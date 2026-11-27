@@ -60,6 +60,14 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Los numéricos entran en un programa awk (crossfade) y en comparaciones
+# aritméticas (concurrencia): solo enteros (barrido de interpolación 2026-11-27).
+for _n in MAX_CHARS CROSSFADE_MS CONCURRENCY; do
+  if [[ ! "${!_n}" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: $_n must be a non-negative integer" >&2
+    exit 2
+  fi
+done
 # 1. Resolve input text
 if [[ -n "$TEXT" ]]; then
   INPUT="$TEXT"

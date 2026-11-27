@@ -254,3 +254,17 @@ FAKE
   [ "$(sed -n 1p "$log")" = "1" ]
   [ "$(sed -n 2p "$log")" = 'Uno "dos" $HOME & tres.' ]
 }
+
+@test "seguridad: --crossfade-ms con programa awk se rechaza y no ejecuta" {
+  rec_tts_setup
+  run bash "$CHUNK_ABS" --text "Uno. Dos." --out "$BATS_TEST_TMPDIR/o.wav" --crossfade-ms '1;system("touch '"$BATS_TEST_TMPDIR"'/PWNED_cf");x'
+  [ "$status" -eq 2 ]
+  [ ! -e "$BATS_TEST_TMPDIR/PWNED_cf" ]
+}
+
+@test "seguridad: --concurrency no numérico se rechaza (sin evaluación aritmética)" {
+  rec_tts_setup
+  run bash "$CHUNK_ABS" --text "Uno. Dos." --out "$BATS_TEST_TMPDIR/o.wav" --concurrency 'a[$(touch '"$BATS_TEST_TMPDIR"'/PWNED_cc)]'
+  [ "$status" -eq 2 ]
+  [ ! -e "$BATS_TEST_TMPDIR/PWNED_cc" ]
+}
