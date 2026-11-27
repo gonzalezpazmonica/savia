@@ -137,10 +137,17 @@ allocate_ports() {
 # Build resolved command per spec (placeholder substitution)
 resolve_cmd() {
   local cmd="$1" worktree="$2" spec_id="$3" budget="$4" ports="$5"
-  cmd="${cmd//\{worktree\}/${worktree}}"
-  cmd="${cmd//\{spec_id\}/${spec_id}}"
-  cmd="${cmd//\{budget\}/${budget}}"
-  cmd="${cmd//\{ports\}/${ports}}"
+  # El resultado va a bash -c: cada valor entra entrecomillado con %q para que
+  # un id de spec como 'SE-9$(orden)' llegue como texto y no se ejecute
+  # (barrido de interpolación 2026-11-27). Reemplazo entre comillas: sin
+  # patsub_replacement sobre '&'.
+  local q_wt q_id q_budget q_ports
+  q_wt=$(printf '%q' "$worktree"); q_id=$(printf '%q' "$spec_id")
+  q_budget=$(printf '%q' "$budget"); q_ports=$(printf '%q' "$ports")
+  cmd="${cmd//\{worktree\}/"$q_wt"}"
+  cmd="${cmd//\{spec_id\}/"$q_id"}"
+  cmd="${cmd//\{budget\}/"$q_budget"}"
+  cmd="${cmd//\{ports\}/"$q_ports"}"
   echo "${cmd}"
 }
 

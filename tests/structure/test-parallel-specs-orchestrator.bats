@@ -303,3 +303,19 @@ SPEC
   [ "$status" -eq 0 ]
   [[ "$output" == *"run timestamp"* ]]
 }
+
+# ── Barrido de interpolación 2026-11-27: el id de spec no se ejecuta ─────────
+
+@test "seguridad: un id de spec con \$() en el nombre del fichero no ejecuta órdenes" {
+  printf -- '---\neffort: S 1h\n---\n' > "$SPECS_TMP/SE-9\$(touch PWNED).md"
+  cd "$BATS_TEST_TMPDIR"
+  SPEC_WORKER_CMD='true {spec_id}' run bash "$SCRIPT" 'SE-9$(touch PWNED)'
+  [ ! -e "$BATS_TEST_TMPDIR/PWNED" ]
+}
+
+@test "seguridad: el worker recibe el id de spec literal como un solo argumento" {
+  printf -- '---\neffort: S 1h\n---\n' > "$SPECS_TMP/SE-9 a;b.md"
+  cd "$BATS_TEST_TMPDIR"
+  SPEC_WORKER_CMD="printf '%s\n' {spec_id} > $BATS_TEST_TMPDIR/got" run bash "$SCRIPT" 'SE-9 a;b'
+  [ "$(cat "$BATS_TEST_TMPDIR/got")" = 'SE-9 a;b' ]
+}
