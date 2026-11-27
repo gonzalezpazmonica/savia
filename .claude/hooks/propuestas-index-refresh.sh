@@ -47,6 +47,9 @@ esac
 NOW=$(date +%s)
 if [[ -f "$LOCK_FILE" ]]; then
   LAST=$(cat "$LOCK_FILE" 2>/dev/null || echo 0)
+  # El lock vive en /tmp: otro usuario puede plantarlo. Solo un entero entra en
+  # la aritmética; 'HOME[$(orden)]' ejecutaría la orden.
+  [[ "$LAST" =~ ^[0-9]{1,12}$ ]] || LAST=0
   DIFF=$(( NOW - LAST ))
   if [[ $DIFF -lt 60 ]]; then
     exit 0
