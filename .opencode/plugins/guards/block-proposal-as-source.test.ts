@@ -6,9 +6,10 @@
  */
 
 // Mock de child_process para tests que no dependen de git real
+// El guard llama a git con execFileSync(file, args) y sin shell; el mock recibe la orden unida.
 const mockExecSync = jest.fn();
 jest.mock("child_process", () => ({
-  execSync: mockExecSync,
+  execFileSync: (file: string, args: string[]) => mockExecSync([file, ...args].join(" ")),
 }));
 
 // Importar funciones a testear

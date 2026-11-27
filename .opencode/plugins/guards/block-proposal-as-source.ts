@@ -13,7 +13,12 @@
  * Referencia: docs/propuestas/SE-235-dual-pool-proposal-result.md
  */
 
-import { execSync } from "child_process";
+import { execFileSync } from "child_process";
+
+/** git sin shell: la ruta sale del contenido que escribe el modelo y no debe interpretarse (barrido TS 2026-11-27). */
+function git(args: string[]): string {
+  return execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+}
 
 /** Patrones que indican una referencia/importación de otro fichero */
 const IMPORT_PATTERNS: RegExp[] = [
@@ -70,10 +75,7 @@ function getProposalBranch(filePath: string): string | null {
 
   try {
     // Obtener la rama actual
-    const currentBranch = execSync("git branch --show-current 2>/dev/null", {
-      encoding: "utf8",
-      stdio: ["pipe", "pipe", "pipe"],
-    }).trim();
+    const currentBranch = git(["branch", "--show-current"]);
 
     // Si estamos en una rama agent/*, todos los ficheros son proposal
     for (const prefix of PROPOSAL_BRANCH_PREFIXES) {
@@ -82,18 +84,14 @@ function getProposalBranch(filePath: string): string | null {
       }
     }
 
-    // Verificar si el fichero referenciado solo existe en ramas agent/*
-    const gitLog = execSync(
-      `git log --oneline --all --follow -- "${filePath}" 2>/dev/null | head -5`,
-      { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }
-    ).trim();
+    // Verificar si el fichero referenciado solo existe en ramas agent/*.
+    // `--all` también aquí: sin él se buscaba solo en HEAD y, si el fichero estaba solo en una
+    // rama agent/*, `--contains` recibía un vacío y listaba las ramas de HEAD (nunca detectaba).
+    const lastCommit = git(["log", "--all", "--format=%H", "-1", "--", filePath]);
 
-    if (gitLog) {
+    if (lastCommit) {
       // Verificar en qué ramas existe este fichero
-      const branches = execSync(
-        `git branch --all --contains $(git log --oneline -1 -- "${filePath}" 2>/dev/null | cut -d' ' -f1) 2>/dev/null`,
-        { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }
-      ).trim();
+      const branches = git(["branch", "--all", "--format=%(refname:short)", "--contains", lastCommit]);
 
       const branchLines = branches.split("\n").map((b) => b.trim());
       const onlyInProposal = branchLines.every((branch) =>
