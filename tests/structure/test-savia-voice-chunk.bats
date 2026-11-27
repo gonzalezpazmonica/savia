@@ -222,3 +222,35 @@ FAKE
   [ "$status" -eq 0 ]
   [ -s "$TMPDIR_VC/cf.wav" ]
 }
+
+# ── Barrido de interpolación 2026-11-27: el texto no se evalúa como orden ─────
+
+rec_tts_setup() {
+  cat > "$BATS_TEST_TMPDIR/rec-tts.sh" <<'FAKE'
+#!/usr/bin/env bash
+out="$1"; shift
+printf '%s\n' "$#" "$@" >> "$REC_LOG"
+: > "$out"
+FAKE
+  chmod +x "$BATS_TEST_TMPDIR/rec-tts.sh"
+  export REC_LOG="$BATS_TEST_TMPDIR/args.log"
+  export SAVIA_TTS_CMD="$BATS_TEST_TMPDIR/rec-tts.sh {out} {text}"
+}
+
+@test "seguridad: el texto con ; y \$() no ejecuta órdenes en el TTS" {
+  rec_tts_setup
+  local s="$BATS_TEST_TMPDIR/PWNED"
+  run bash "$CHUNK_ABS" --text "Hola; touch $s; echo \$(touch ${s}2) & touch ${s}3." --out "$BATS_TEST_TMPDIR/o.wav" --no-fade
+  [ ! -e "$s" ]
+  [ ! -e "${s}2" ]
+  [ ! -e "${s}3" ]
+}
+
+@test "seguridad: el TTS recibe el texto literal como un solo argumento" {
+  rec_tts_setup
+  run bash "$CHUNK_ABS" --text 'Uno "dos" $HOME & tres.' --out "$BATS_TEST_TMPDIR/o.wav" --no-fade
+  local log="$REC_LOG"
+  [ -f "$log" ]
+  [ "$(sed -n 1p "$log")" = "1" ]
+  [ "$(sed -n 2p "$log")" = 'Uno "dos" $HOME & tres.' ]
+}
