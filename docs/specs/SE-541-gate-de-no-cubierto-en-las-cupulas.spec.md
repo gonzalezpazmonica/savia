@@ -13,7 +13,7 @@ timeline:
   - from: "2026-11-28"
     learned: "2026-11-28"
     value: "PROPOSED"
-    source: "orquestadora; decisión de adopción de la operadora en pregunta interactiva del 2026-11-28; escenas sin confirmar"
+    source: "orquestadora; decisión de adopción de la operadora en pregunta interactiva del 2026-11-28; escenas confirmadas por la operadora el 2026-11-28 («Sí, es eso»); prototipo de S0 pendiente"
 ---
 # SE-541 — Gate de «no cubierto» antes de responder desde las cúpulas
 
@@ -37,7 +37,7 @@ Esta spec cubre «Gate de no cubierto». El esquema va en la enmienda R7 de SE-4
 
 ## Lo que he entendido
 
-> **Escenas propuestas, sin confirmar.** Las escribe la orquestadora a partir de la decisión del 2026-11-28. Se enseñan a la persona por pregunta interactiva antes de pedir la aprobación; hasta entonces esta spec no puede pasar a APPROVED.
+> **Escenas confirmadas.** Las escribió la orquestadora a partir de la decisión del 2026-11-28 y la operadora las confirmó por pregunta interactiva el mismo día (ver «Confirmación»). Falta la confirmación del prototipo de S0 antes de poner S1 en curso.
 
 ### Qué ve la persona hoy
 
@@ -153,4 +153,4 @@ cd projects/savia-vaults && npx vitest run tests/unit
 
 ## Aprobación
 
-Pendiente. Antes: confirmación de las escenas por pregunta interactiva (puerta de comprensión, SE-505). La decisión del 2026-11-28 fija qué se adopta; aprobar esta spec es otra decisión.
+Pendiente. Hecho: confirmación de las escenas por pregunta interactiva el 2026-11-28 (puerta de comprensión, SE-505). Falta: confirmación del prototipo de S0, obligatoria antes de poner S1 en curso. La decisión del 2026-11-28 fija qué se adopta; aprobar esta spec es otra decisión.
