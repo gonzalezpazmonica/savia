@@ -44,6 +44,9 @@ CANONICAL_REMOTE = "https://github.com/gonzalezpazmonica/savia.git"
 
 CATALOG_PATH = "config/mcp-effect-catalog.yaml"
 HOSTS_PATH = "config/webfetch-allow-hosts"
+# Lista de webs de cada instalación, fuera del repo. Si existe sustituye a la del árbol como lista local; el
+# guard sigue usando la intersección con la del `main` remoto, así que solo puede estrecharla.
+PERSON_HOSTS_REL = ".savia/webfetch-allow-hosts"
 CORE_PATH = ".claude/hooks/lib/mcp_effect_guard.py"
 
 LS_REMOTE_TIMEOUT = 3
@@ -162,6 +165,21 @@ def read_tree(root: str, rel: str) -> str | None:
             return f.read()
     except (OSError, UnicodeDecodeError) as e:
         raise Unreadable(str(e)) from e
+
+
+def local_hosts(root: str, env) -> set[str]:
+    """Lista local de webs: la de la persona (~/.savia/webfetch-allow-hosts) si existe, si no la del árbol.
+    Fichero de la persona vacío o ilegible → ningún host (no vuelve a la lista por defecto)."""
+    home = env.get("HOME") or ""
+    try:
+        if home:
+            ptext = read_tree(home, PERSON_HOSTS_REL)
+            if ptext is not None:
+                return parse_hosts(ptext)
+        htext = read_tree(root, HOSTS_PATH)
+        return parse_hosts(htext) if htext is not None else set()
+    except Unreadable:
+        return set()
 
 
 # ---------------------------------------------------------------- remoto
@@ -336,10 +354,21 @@ def check_url(url: str, hosts: set[str]) -> tuple[bool, str, str, int]:
     allowed = host in hosts
     if allowed and not detail:
         return True, "", host, 0
-    extra = f"La dirección lleva {excess} caracteres de más" + (f" ({', '.join(detail)})." if detail else ".")
+    # Texto de las escenas confirmadas (2026-11-28): sin datos de más no se habla de caracteres.
+    extra = (f"La dirección lleva {excess} caracteres de más ({', '.join(detail)}). " if detail else "")
     if allowed:
-        return False, f"Savia quiere abrir una web de tu lista con datos en la dirección. Sitio: {host}. {extra} ¿La abro?", host, excess
-    return False, f"Savia quiere abrir una web que no está en tu lista. Sitio: {host}. {extra} ¿La abro?", host, excess
+        return False, f"Savia quiere abrir una web de tu lista con datos en la dirección. Sitio: {host}. {extra}¿La abro?", host, excess
+    return False, f"Savia quiere abrir una web que no está en tu lista. Sitio: {host}. {extra}¿La abro?", host, excess
+
+
+def blocked_notice(reason: str, host: str) -> str:
+    """Línea del aviso de la mañana para una web rechazada sin persona (escena 2 de S0, 2026-11-28)."""
+    shown = host or "desconocido"
+    if reason.startswith("Savia quiere abrir una web de tu lista"):
+        return f"se bloqueó una web de tu lista con datos en la dirección: {shown}"
+    if reason.startswith("Savia quiere abrir una web que no está en tu lista"):
+        return f"se bloqueó una web fuera de tu lista: {shown}"
+    return f"se bloqueó una dirección que no se puede comprobar: {shown}"
 
 
 # ---------------------------------------------------------------- decisión
@@ -373,7 +402,13 @@ def decide(raw: bytes, root: str, env, frontend: str = "claude", pin_fixed: bool
     if auto and v.decision == "ask":
         log = dict(v.log or {})
         log["decision"] = "deny"
-        v = Verdict("deny", v.reason, log)
+        reason = v.reason
+        if log.get("class") == "webfetch":
+            # Nadie puede contestar «¿La abro?»: rechazo en afirmativo y la línea para el aviso de la mañana.
+            log["summary"] = blocked_notice(v.reason, log.get("host", ""))
+            reason = (f"Rechazado sin preguntar: no hay nadie delante (ejecución sin persona); "
+                      f"{log['summary']}. Queda en el aviso de la mañana.")
+        v = Verdict("deny", reason, log)
     return v
 
 
@@ -416,11 +451,7 @@ def _decide(raw: bytes, root: str, env, frontend: str, pin_fixed: bool, auto: bo
         tree_cat = None
         bad_tree = _ask(f"Guard de efectos: el catálogo {CATALOG_PATH} falta o es ilegible ({e}); no se puede clasificar {tool}. ¿Sigo?",
                         tool, "invalid", "catálogo ilegible")
-    try:
-        htext = read_tree(root, HOSTS_PATH)
-        tree_hosts = parse_hosts(htext) if htext is not None else set()
-    except Unreadable:
-        tree_hosts = set()
+    tree_hosts = local_hosts(root, env)
     try:
         tree_until = parse_until(read_tree(root, CORE_PATH))
     except Unreadable:
