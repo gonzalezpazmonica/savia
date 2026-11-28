@@ -94,7 +94,7 @@ def main():
     # P2-2: nombre ⊆ id del esquema; id con la clave completa.
     id_pat = schema["properties"]["peticiones"]["items"]["properties"]["id"]["pattern"]
     id_chars = char_class(id_pat)
-    m = re.search(r"`nombre` es una etiqueta para el aviso \(`(\^[^`]+\$)`\)", text)
+    m = re.search(r"`nombre` es una etiqueta para el aviso \(`(\^[^`]+\$)`", text)
     if not m:
         err("D5: no encuentro el patrón de `nombre`")
     else:

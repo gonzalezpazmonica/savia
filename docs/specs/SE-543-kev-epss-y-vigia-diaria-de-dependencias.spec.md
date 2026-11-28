@@ -107,13 +107,13 @@ La lista de repos a vigilar vive fuera del repositorio, en `~/.config/pulse/depe
 ```
 
 - En el repositorio solo hay un `dependencias.example.json` con rutas ficticias. Ninguna ruta, nombre de repo ni dueño de esta máquina entra en el código, los tests o la documentación.
-- `nombre` es una etiqueta para el aviso (`^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$`). `ruta` se resuelve con `expanduser` y tiene que ser un checkout git propio de la persona. `visibilidad` solo admite `publica` o `privada`. Si falta, se trata como `privada` (fail-closed: no se envía nada a OSV).
+- `nombre` es una etiqueta para el aviso (`^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$`, sin punto: tiene que caber en el patrón de `id` de `peticiones.schema.json`, `^[A-Za-z0-9_-]{1,100}$`). `ruta` se resuelve con `expanduser` y tiene que ser un checkout git propio de la persona. `visibilidad` solo admite `publica` o `privada`. Si falta, se trata como `privada` (fail-closed: no se envía nada a OSV).
 - **Sin fichero de configuración**, `pulse dependencias` sale con 1, no descarga ni consulta nada, y `pulse status` dice «vigía de dependencias sin configurar». Es el patrón de `pulse nocturna`.
 - El estado de la pasada anterior se guarda en el directorio de datos de Pulse (`store.data_dir()`), en `dependencias-anterior.json`. Solo contiene, por repo, el conjunto de claves `(aviso, paquete, versión)` con su `kev` y su severidad. Nunca va al repositorio.
 
 ### D6 — Integración con el gate de SE-466
 
-El gate de SE-466 S3/S4 se está conectando en `agent/feat-20261128-se466-gate-conectado`. Su encargo fija el contrato: `--fail-on high`, línea base versionada con id del aviso, motivo y caducidad, una excepción caducada vuelve a bloquear y fallo cerrado si falla la red o la herramienta. A la hora de escribir esta spec, esa rama aún no tiene commits. **S3 no arranca hasta que esa PR esté fusionada**, y se ajusta a lo que se fusione, no a este resumen. El gate **no** depende de KEV ni de EPSS para funcionar: si el enriquecimiento falla, el gate se comporta exactamente como SE-466.
+El gate de SE-466 S3/S4 se está conectando en `agent/feat-20261128-se466-gate-conectado`. Su encargo fija el contrato: `--fail-on high`, línea base versionada con id del aviso, motivo y caducidad, una excepción caducada vuelve a bloquear y fallo cerrado si falla la red o la herramienta. Cuando se escribió esta spec, esa rama no tenía commits; después recibió d114f6c (S4), cuyo contrato (`id` o alias, `motivo` con prefijo, `caduca`) es compatible con lo de abajo. **S3 no arranca hasta que esa PR esté fusionada**, y se ajusta a lo que se fusione, no a este resumen. El gate **no** depende de KEV ni de EPSS para funcionar: si el enriquecimiento falla, el gate se comporta exactamente como SE-466.
 
 Lo que añade esta spec, solo en el sentido de endurecer:
 
@@ -132,7 +132,7 @@ La vigía deja una petición en `pulse inbox` por cada aviso **nuevo** respecto 
 
 «Nuevo» significa que la clave `(repo, aviso, paquete, versión)` no estaba en `dependencias-anterior.json`. Los moderados y bajos que no están en KEV no avisan. Tampoco se repite lo ya avisado. La primera pasada **no** inunda la bandeja: guarda la foto inicial y deja una sola petición con el recuento («he empezado a vigilar: 143 avisos altos o críticos ya conocidos, ninguno en KEV»).
 
-Forma: la de las peticiones de Pulse (`peticiones.schema.json`). Cada campo tiene como máximo 300 caracteres, `fuente: AVISO_RUN` e id `dependencias-<repo>-<aviso>`. `critica` es `true` solo si está en KEV. Caduca en 7 días. Si sigue sin resolverse, la pasada no lo repite, porque ya no es nuevo. Lo que sigue vivo lo cuenta `pulse status` en una línea («vigía de dependencias: 2 avisos en KEV sin resolver»). Por cada aviso, el texto dice cinco cosas:
+Forma: la de las peticiones de Pulse (`peticiones.schema.json`). Cada campo tiene como máximo 300 caracteres, `fuente: AVISO_RUN` e id `dependencias-<repo>-<huella>`, donde `<huella>` son los 12 primeros hexadecimales del sha256 de `aviso\0paquete\0versión`: el id distingue la misma clave que la novedad, así que dos versiones afectadas por el mismo aviso no chocan, y mide como mucho 13 + 40 + 1 + 12 = 66 caracteres. `critica` es `true` solo si está en KEV. Caduca en 7 días. Si sigue sin resolverse, la pasada no lo repite, porque ya no es nuevo. **Las peticiones vigentes de `dependencias-` se conservan hasta su `caduca`**: cada pasada lee las vigentes, deja las suyas que no han caducado y solo añade las nuevas. No se copia la reescritura de `nocturna.py`, que sustituye en cada pasada todas las peticiones de su prefijo, porque así un aviso KEV sin resolver desaparecería de la bandeja al día siguiente. Lo que sigue vivo lo cuenta `pulse status` en una línea («vigía de dependencias: 2 avisos en KEV sin resolver»). Por cada aviso, el texto dice cinco cosas:
 
 1. qué paquete y versión en qué repo;
 2. qué pasa, en una frase sin siglas: «se está explotando ahora» en lugar de «KEV»; «probabilidad de explotación en 30 días» en lugar de «EPSS»;
@@ -153,18 +153,18 @@ Pendiente de ti (1):
     Vale hasta: 05/12 08:40
 ```
 
-**Ejemplo 2 — aviso alto nuevo, fuera de KEV.** Es real del repo público a 2026-11-28: GHSA-w889-685w-c8fh, crítico, pillow 12.2.0 y 12.3.0 en Sonora, EPSS 0,013, percentil 0,706. La copia de KEV es de hace 3 días, para enseñar el modo sin red:
+**Ejemplo 2 — aviso alto nuevo, fuera de KEV.** Es real del repo público a 2026-11-28: GHSA-w889-685w-c8fh, crítico, pillow 12.2.0 en Sonora y 12.3.0 en los workers de Vaults, EPSS 0,013, percentil 0,706, corregido en 13.0.0 según OSV. La copia de KEV es de hace 3 días, para enseñar el modo sin red:
 
 ```
 Pendiente de ti (1):
-- savia usa pillow 12.2.0 y 12.3.0 (Sonora) y esas versiones tienen un fallo nuevo de gravedad crítica. No consta que se esté explotando. Aviso GHSA-w889-685w-c8fh (CVE-2026-112900).
+- savia usa pillow 12.2.0 (Sonora) y 12.3.0 (workers de Vaults), con un fallo nuevo de gravedad crítica. No consta que se esté explotando. Arreglo: subir a 13.0.0 o posterior. Aviso GHSA-w889-685w-c8fh (CVE-2026-112900).
     Por qué ahora: Ha aparecido en la vigía de hoy. Probabilidad de explotación en 30 días: 1,3 %, más que el 71 % de los fallos conocidos. Ojo: la lista de fallos explotados es de hace 3 días (hoy no he podido descargarla).
-    Si no contestas: El gate de dependencias bloqueará la próxima PR que toque Sonora, salvo que se suba de versión o se aparte con motivo.
+    Si no contestas: El gate de dependencias bloqueará la próxima PR que toque Sonora o los workers de Vaults, salvo que se suba de versión o se aparte con motivo.
     Si aplazas: No te lo repito mañana; «pulse status» lo seguirá contando hasta que se resuelva.
     Vale hasta: 05/12 08:40
 ```
 
-La versión corregida del ejemplo 2 sale de OSV en S1. Si OSV no da ninguna, el texto dice «no hay versión corregida todavía» en lugar de inventarla.
+La versión corregida sale de OSV (`affected[].ranges[].events[].fixed`, S1). Si OSV no da ninguna, el texto dice «no hay versión corregida todavía» en lugar de inventarla.
 
 ### D8 — Decisiones pendientes de la operadora
 
@@ -226,7 +226,7 @@ systemctl --user enable --now pulse-dependencias.timer
 |---|---|---|
 | S0 | Medida, sin código de producto. (1) Con las URL de D1, repetir la descarga tres días seguidos y anotar tamaño, `catalogVersion`/`score_date`, ETag y si el ETag sigue coincidiendo con el MD5. (2) Comprobar el consumo de memoria de leer el EPSS completo en un dict (414 131 filas) y fijar el límite de D2. (3) Grabar los fixtures recortados (KEV de 20 entradas, EPSS de 50 filas, más los casos corruptos de D2) que usarán los tests offline. Sale una tabla en la PR | 1 |
 | S1 | `scripts/lib/vuln_feeds.py` (solo stdlib): descarga, verificación de D2, caché de D1.3, modo sin red de D3 y `--feeds-offline <dir>` para tests. `osv-lockfile-audit.py` conserva `cves` y `version_corregida` y gana `--enrich` (lee la caché y no descarga) con los campos y el orden de D4. Tests offline sobre los fixtures de S0 | 2 |
-| S2 | `pulse dependencias` en `projects/pulse/pulse/dependencias.py`, con el patrón de `nocturna.py`: configuración de D5, comparación con la pasada anterior, peticiones de D7 y línea en `pulse status`. Ficheros de ejemplo de systemd y `dependencias.example.json`. Tests multioperador: dos configuraciones de prueba con repos distintos, sin rutas reales | 2 |
+| S2 | `pulse dependencias` en `projects/pulse/pulse/dependencias.py`, con el patrón de `nocturna.py` salvo en las peticiones, que conserva las vigentes de `dependencias-` hasta su `caduca` (D7): configuración de D5, comparación con la pasada anterior, peticiones de D7 y línea en `pulse status`. Ficheros de ejemplo de systemd y `dependencias.example.json`. Tests multioperador: dos configuraciones de prueba con repos distintos, sin rutas reales | 2 |
 | S3 | Gate (D6): KEV bloquea sea cual sea la severidad, el ratchet exige `revisado_kev` y una entrada antigua de la línea base que entra en KEV vuelve a bloquear. Arranca tras fusionarse la PR de `agent/feat-20261128-se466-gate-conectado`. Si toca `.github/workflows/`, sale tier 4 y lo revisa la operadora | 3–4 |
 
 ## Criterios de aceptación
@@ -248,6 +248,7 @@ systemctl --user enable --now pulse-dependencias.timer
 | AC-13 | Ningún fichero de S2 instala ni activa unidades: `grep` de `systemctl.*enable` fuera del README de ejemplo da 0 | S2 |
 | AC-14 | **Negativo (gate):** un aviso moderado en KEV fuera de la línea base hace salir el gate con código ≠ 0. Sin `--enrich`, el mismo fixture sale con el veredicto de SE-466. Una entrada de línea base KEV sin `revisado_kev` la rechaza el ratchet. Una entrada antigua cuyo aviso entra en KEV vuelve a bloquear | S3 |
 | AC-15 | Con la descarga de KEV fallida en CI, el gate da el mismo veredicto que SE-466 sin enriquecimiento, y el resumen del job dice «sin enriquecimiento KEV» | S3 |
+| AC-16 | **No perder lo vigente:** día 1 deja una petición KEV; en la tercera pasada sin cambios, con la petición del día 1 aún vigente (antes de su `caduca`), `pulse inbox` la sigue mostrando, no se ha añadido otra igual y `pulse status` la cuenta. Pasada su `caduca`, desaparece y no se repite. Dos versiones afectadas por el mismo aviso dejan dos peticiones con ids distintos | S2 |
 
 ## Fuera de alcance
 
