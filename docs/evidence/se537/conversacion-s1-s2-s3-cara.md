@@ -32,20 +32,21 @@
 | S3: aviso de envío solo con el atajo de conversación | `ConversationView.s3.test.tsx`, `TestEndToEnd` paso 1 |
 | S3: el aviso convive con SaviaFace | `ConversationFace.test.tsx::los avisos de S3 conviven con la cara fuera de su hueco` |
 | SE-538 S1: sin cara, mismo texto; movimiento reducido; sin red al montar; activo externo rechazado | `SaviaFace.test.tsx`, `ConversationView.test.tsx` |
+| Caché fría de Whisper: con la caché vacía y la red bloqueada no se carga ni se baja nada, la vista y el modal dicen «falta el modelo de voz», el atajo no graba ni envía, y la descarga solo la pide la persona; con caché, carga igual que antes | `test_whisper_cold_cache.py` (5 tests), `ConversationView.model.test.tsx`, `ModelRecoveryModal.test.tsx` |
 | SE-538 S2: época vieja, corte en ≤ 1 fotograma, micrófono, PCM en contrafase/NaN | `useSpeechMouth.test.ts`, `speechMouth.test.ts`, `test_speech_level.py`, `TestMouthFollowsCurrentEpoch`, `ConversationFace.test.tsx` |
 
 Punta a punta (`TestEndToEnd`) con la sesión falsa: se pulsa el atajo y sale el aviso; el texto simulado de Whisper va a la sesión; la respuesta llega en 3 partes; la primera frase suena antes del final; al volver a pulsar se calla la voz y el turno termina sin error; al soltar sale un turno largo; «Parar trabajo» calla la voz y corta ese turno con el mismo pid; un tercer turno sin red da la frase fija como texto y con voz.
 
 ## Sin cubrir aquí
 
-- Caché fría de **Whisper**: solo Kokoro tiene test («falta el modelo de voz»). Whisper sigue sin test con la caché vacía y la red bloqueada.
 - Tests en el CI raíz: dependen de `agent/ci-20261128-sonora-tests`, que no está en esta rama.
 - Guardar la conversación en `~/.savia/transcriptor/conversaciones/`: no está implementado.
 
 ## Pendiente, solo en el Mac
 
-1. Arrancar Sonora en macOS: Pyloid, Qt WebEngine, micrófono y atajos (`keyboard` necesita el permiso de Accesibilidad).
+1. Arrancar Sonora en macOS: Pyloid, Qt WebEngine y micrófono. Los atajos van por `services/hotkey_macos.py` (pynput y Quartz); lo que falta probar de ellos está en `p3-atajos-macos.md`.
 2. Sesión real con `claude`: comprobar que el `text-delta` llega por partes, que el `interrupt` por stdin corta el turno real en ~10 ms (medido solo en Linux, 2.1.330) y que sin red llega `api_retry`.
 3. Voz real con Kokoro y `SoundDeviceSink`: la frase sin red se oye; «Parar trabajo» corta el audio en un bloque (40 ms); hace falta `freeze_support()` en la build.
 4. Latencia de la primera frase y desfase de la boca, medidos con audio real.
 5. Barge-in con el eco del altavoz: la boca no debe moverse con el micrófono.
+6. Caché fría de verdad: con `~/.cache/huggingface/hub` sin el modelo de Whisper, abrir Sonora no descarga nada y sale «Falta el modelo de voz»; al pulsar Descargar (o en Ajustes) se baja y, al terminar, la conversación funciona sin reiniciar.
