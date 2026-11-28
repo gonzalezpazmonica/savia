@@ -101,6 +101,33 @@ esto no es un host'
   [ "$(last_summary)" = "se bloqueó una web de tu lista con datos en la dirección: docs.ejemplo.org" ]
 }
 
+@test "escena 2: el rechazo sin persona dice dónde queda la línea (registro de decisiones), no promete un aviso que nadie entrega" {
+  export SAVIA_AUTONOMOUS_RUN=1
+  r=$(hook_reason "$(fetch https://otro.test/x)")
+  [[ "$r" == *"se bloqueó una web fuera de tu lista: otro.test. Queda en el registro de decisiones." ]]
+  [[ "$r" != *"aviso de la mañana"* ]]
+  [ "$(last_summary)" = "se bloqueó una web fuera de tu lista: otro.test" ]
+}
+
+@test "negativo: sin persona y con el registro sin poder escribirse, el rechazo no dice que la línea quedó guardada" {
+  export SAVIA_AUTONOMOUS_RUN=1
+  : > "$TMPD/no-es-dir"
+  export SAVIA_MCP_GUARD_TEST_LOG="$TMPD/no-es-dir/decisions.jsonl"
+  [ "$(hook_decision "$(fetch https://otro.test/x)")" = deny ]
+  r=$(hook_reason "$(fetch https://otro.test/x)")
+  [[ "$r" == *"se bloqueó una web fuera de tu lista: otro.test. No se pudo guardar en el registro de decisiones." ]]
+  [[ "$r" != *"Queda en"* ]]
+}
+
+@test "paridad: rechazo sin persona con registro bueno y roto, mismo motivo en hook y binding" {
+  require_ts
+  export SAVIA_AUTONOMOUS_RUN=1
+  [ "$(hook_reason "$(fetch https://otro.test/x)")" = "$(ts_reason "$(fetch https://otro.test/x)")" ]
+  : > "$TMPD/no-es-dir"
+  export SAVIA_MCP_GUARD_TEST_LOG="$TMPD/no-es-dir/decisions.jsonl"
+  [[ "$(ts_reason "$(fetch https://otro.test/x)")" == *"No se pudo guardar en el registro de decisiones." ]]
+}
+
 @test "escena 2: con persona, la línea de registro no dice «se bloqueó» (solo se preguntó)" {
   hook_decision "$(fetch https://otro.test/x)" >/dev/null
   [[ "$(last_summary)" != "se bloqueó"* ]]
