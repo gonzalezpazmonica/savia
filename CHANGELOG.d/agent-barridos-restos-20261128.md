@@ -10,3 +10,4 @@ section: Fixed
   - `sovereignty-decide.sh` ya no mete la confianza ni la ruta de la política dentro de código Python (una comilla ejecutaba código), arma la salida con `jq` (una etiqueta con comillas ya no puede pisar `action`) y bloquea si la confianza no es un número, en vez de dejar pasar.
   - `knowledge-lint.sh --fix` borra las entradas huérfanas de `MEMORY.md` comparando el enlace como texto. Antes lo metía en una orden de `sed`: un enlace como `a|e orden;#` ejecutaba la orden y `.*` vaciaba el índice.
   - `sdd-research-lane.sh` actualiza la línea de frescura sin `sed`: una fecha `--fetched` como `0|;e orden;#` ejecutaba la orden. Los claims con barras invertidas ya no se alteran al guardarse.
+  - `model-capability-resolver.sh` entrecomilla cada valor de su salida. Se carga con `source`, y un nombre de modelo como `x;orden` (de `SAVIA_MODEL` o `--model`) ejecutaba la orden.
