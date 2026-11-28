@@ -84,23 +84,29 @@ function getProposalBranch(filePath: string): string | null {
       }
     }
 
-    // Verificar si el fichero referenciado solo existe en ramas agent/*.
-    // `--all` también aquí: sin él se buscaba solo en HEAD y, si el fichero estaba solo en una
-    // rama agent/*, `--contains` recibía un vacío y listaba las ramas de HEAD (nunca detectaba).
-    const lastCommit = git(["log", "--all", "--format=%H", "-1", "--", filePath]);
-
-    if (lastCommit) {
-      // Verificar en qué ramas existe este fichero
-      const branches = git(["branch", "--all", "--format=%(refname:short)", "--contains", lastCommit]);
-
-      const branchLines = branches.split("\n").map((b) => b.trim());
-      const onlyInProposal = branchLines.every((branch) =>
-        PROPOSAL_BRANCH_PREFIXES.some((prefix) => branch.includes(prefix))
-      );
-
-      if (onlyInProposal && branchLines.length > 0 && branchLines[0] !== "") {
-        return branchLines[0];
+    // Verificar si el fichero referenciado solo existe en ramas agent/*, mirando si la ruta está
+    // en el árbol de cada rama. Antes se miraba el último commit que tocó la ruta: si un fichero
+    // de main se modificaba luego en agent/x, ese commit solo estaba en agent/x y el guard lo
+    // declaraba proposal (revisión 2026-11-28). ls-tree acepta rutas relativas al cwd y absolutas.
+    const refs = git(["for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes"])
+      .split("\n")
+      .map((r) => r.trim())
+      .filter((r) => r !== "");
+    const isProposal = (ref: string) => PROPOSAL_BRANCH_PREFIXES.some((prefix) => ref.includes(prefix));
+    const existsIn = (ref: string): boolean => {
+      try {
+        return git(["ls-tree", "--name-only", ref, "--", filePath]) !== "";
+      } catch {
+        return false;
       }
+    };
+
+    if (refs.some((ref) => !isProposal(ref) && existsIn(ref))) {
+      return null;
+    }
+    const proposalRef = refs.find((ref) => isProposal(ref) && existsIn(ref));
+    if (proposalRef) {
+      return proposalRef;
     }
   } catch {
     // Si git no está disponible o falla, no bloqueamos (fail-open)
