@@ -1,0 +1,13 @@
+# Plantilla: lanza savia-docs-sync.service una vez al día. La instala la persona (docs/rag.md).
+[Unit]
+Description=Savia Vaults — sincronización diaria de la cúpula savia-docs
+
+[Timer]
+OnCalendar=*-*-* 06:30:00
+RandomizedDelaySec=15min
+# Si la máquina estaba apagada a esa hora, sincroniza al encenderla.
+Persistent=true
+Unit=savia-docs-sync.service
+
+[Install]
+WantedBy=timers.target

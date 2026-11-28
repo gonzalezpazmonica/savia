@@ -1,0 +1,22 @@
+# Plantilla: sincroniza la cúpula savia-docs con la documentación versionada del repo de Savia.
+# La instala la persona en ~/.config/systemd/user/ (pasos en docs/rag.md); el repo no la activa.
+# Ajusta WorkingDirectory (tu copia del repo) y PATH antes de instalarla.
+# Lee del commit de la rama principal (--ref main), no del HEAD de la copia de trabajo: una
+# rama de trabajo sin fusionar no llega a la cúpula. Commitea en el árbol vivo de la cúpula:
+# savia-docs no tiene remoto y una rama de sync sin PR posible se queda huérfana.
+# Solo copia ficheros versionados de docs/ y de la raíz de un repo público (N1); sin red.
+[Unit]
+Description=Savia Vaults — sincroniza la cúpula savia-docs con docs/ (rama principal)
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/savia
+Environment=HOME=%h
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+# Cúpula destino: ${SAVIA_VAULTS_DIR:-$HOME/savia/vaults}/savia-docs. Para otra ruta:
+# Environment=SAVIA_VAULTS_DIR=%h/<tus-cupulas>
+ExecStart=/usr/bin/env bash projects/savia-vaults/scripts/index-docs.sh --ref main
+# vault_search lee del disco y ve el cambio al momento; el índice RAG (vault_rag) lo pone
+# al día el autosync del servicio (savia-vaults.service, SE-480 R2) o el cron de respaldo.
+Nice=10
+NoNewPrivileges=true

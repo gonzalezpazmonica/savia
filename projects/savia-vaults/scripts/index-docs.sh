@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # index-docs.sh — Sincroniza la documentación pública de Savia con la cúpula savia-docs.
-# Uso: index-docs.sh [repo_root] [vault_path] [--branch NOMBRE]
+# Uso: index-docs.sh [repo_root] [vault_path] [--branch NOMBRE] [--ref REV]
 #   repo_root   repo de Savia (defecto: $SAVIA_ROOT o el repo de este script)
 #   vault_path  cúpula destino (defecto: ${SAVIA_VAULTS_DIR:-$HOME/savia/vaults}/savia-docs)
 #   --branch    commitea en esa rama del repo de la cúpula, mediante un worktree temporal:
 #               la rama principal y el árbol vivo de la cúpula no se tocan.
-# Solo se copian ficheros VERSIONADOS de docs/ y de la raíz, leídos del commit HEAD y no del
+#   --ref       commit del repo de Savia del que se lee (defecto HEAD). El temporizador usa
+#               --ref main: una rama de trabajo sin fusionar no llega a la cúpula.
+# Solo se copian ficheros VERSIONADOS de docs/ y de la raíz, leídos del commit de --ref y no del
 # disco, sin symlinks (a savia-docs solo va lo público);
 # lo retirado del origen se retira de docs/ y root/ en la cúpula. El commit lleva el trailer
 # `Source-Commit: <sha>`, que scripts/vaults-freshness.sh usa para medir el atraso.
@@ -15,11 +17,12 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 
-POS=(); BRANCH=""
+POS=(); BRANCH=""; REF="HEAD"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --branch) BRANCH="${2:-}"; [[ -n "$BRANCH" ]] || { echo "index-docs: --branch necesita un nombre" >&2; exit 2; }; shift 2 ;;
-    --help|-h) sed -n '2,11p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    --ref) REF="${2:-}"; shift 2 ;;
+    --help|-h) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) POS+=("$1"); shift ;;
   esac
 done
@@ -32,7 +35,13 @@ if ! git -C "$SAVIA_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   echo "index-docs: $SAVIA_ROOT no es un repo git; sin él no se sabe qué es público (fail-closed)" >&2
   exit 1
 fi
-SOURCE_SHA="$(git -C "$SAVIA_ROOT" rev-parse HEAD 2>/dev/null)" || { echo "index-docs: el repo origen no tiene commits" >&2; exit 1; }
+# --ref llega a git: vacío o con forma de opción se rechaza antes (evita inyección de opciones).
+if [[ -z "$REF" || "$REF" == -* ]]; then
+  echo "index-docs: --ref necesita una revisión (rama, etiqueta o SHA), no una opción" >&2
+  exit 2
+fi
+SOURCE_SHA="$(git -C "$SAVIA_ROOT" rev-parse --verify --quiet "$REF^{commit}" 2>/dev/null)" \
+  || { echo "index-docs: la revisión '$REF' no existe en el repo origen (o no tiene commits)" >&2; exit 1; }
 ROOT_FILES=(CLAUDE.md SKILLS.md AGENTS.md README.md README.es.md CRITERIO.md CONSTITUCION.md)
 
 echo "==> Sincronizando documentación pública de Savia con la cúpula"
