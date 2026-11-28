@@ -10,6 +10,8 @@ from services.transcription import TranscriptionService
 from services.hotkey import HotkeyService
 from services.clipboard import ClipboardService
 from services.dictation import DictationPipeline
+from services.conversation.claude_session import ClaudeSession
+from services.conversation.pipeline import ConversationPipeline
 from services.recording.controller import MeetingsController
 from services.logger import info, error, debug, warning, exception
 from services.gpu import is_cuda_available, get_gpu_name, get_cuda_compute_types, validate_device_setting, get_cudnn_status, reset_cuda_cache, has_nvidia_gpu
@@ -69,10 +71,21 @@ class AppController:
         self._on_amplitude: Optional[Callable[[float], None]] = None
         self._on_error: Optional[Callable[[str], None]] = None
 
+        # Conversation with the Claude session (SE-537). Created lazily on the
+        # first turn from the configured workspace directory.
+        self._conversation_session: Optional[ClaudeSession] = None
+        self._conversation_session_error: Optional[str] = None
+        self._conversation_event_emitter: Optional[Callable[[str, dict], None]] = None
+        self._conversation_lock = threading.Lock()
+
         # Setup hotkey callbacks
         self.hotkey_service.set_callbacks(
             on_activate=self._handle_hotkey_activate,
             on_deactivate=self._handle_hotkey_deactivate,
+        )
+        self.hotkey_service.set_conversation_callbacks(
+            on_start=self._handle_conversation_start,
+            on_end=self._handle_conversation_end,
         )
 
         # Setup audio amplitude callback
@@ -96,6 +109,10 @@ class AppController:
         """Called from main.py once the popup-event signal pathway is ready.
         Routes meeting transcribe/summarize/recording-state events to the frontend."""
         self._meetings_event_emitter = emitter
+
+    def set_conversation_event_emitter(self, emitter: Callable[[str, dict], None]) -> None:
+        """Route conversation events (turn-started, text-delta, ...) to the UI."""
+        self._conversation_event_emitter = emitter
 
     def initialize(self):
         """Initialize the app - load model and start hotkey listener."""
@@ -138,6 +155,8 @@ class AppController:
             hold_enabled=settings.hold_hotkey_enabled,
             toggle_hotkey=settings.toggle_hotkey,
             toggle_enabled=settings.toggle_hotkey_enabled,
+            conversation_hotkey=settings.conversation_hotkey,
+            conversation_enabled=settings.conversation_hotkey_enabled,
         )
 
         # Start hotkey listener
@@ -153,6 +172,7 @@ class AppController:
             return
         self._shutdown_done = True
         self.hotkey_service.stop()
+        self._drop_conversation_session()
         # Stop any active meeting recording before tearing down. parec /
         # sounddevice hold PipeWire / PortAudio handles that, if leaked, can
         # corrupt the global audio routing graph (observed: Teams loses
@@ -207,7 +227,95 @@ class AppController:
                 if self._on_transcription_complete:
                     self._on_transcription_complete("")
 
-        threading.Thread(target=transcribe, daemon=True).start()
+        self._run_in_background(transcribe)
+
+    # ------------------------------------------------------------------
+    # Conversation (SE-537 S1): hold the conversation hotkey, speak, release.
+    # Transcribed locally; only the text goes to the Claude session. Never
+    # pastes at the cursor and never touches the dictation history.
+    # ------------------------------------------------------------------
+
+    def _run_in_background(self, fn):
+        threading.Thread(target=fn, daemon=True).start()
+
+    def _conv_lock(self) -> threading.Lock:
+        # Controllers built with __new__ in tests skip __init__; create lazily.
+        return self.__dict__.setdefault("_conversation_lock", threading.Lock())
+
+    def _emit_conversation(self, name: str, payload: Optional[dict] = None):
+        emitter = self._conversation_event_emitter
+        if emitter is not None:
+            emitter(name, payload or {})
+
+    def _get_conversation_session(self) -> Optional[ClaudeSession]:
+        with self._conv_lock():
+            if self._conversation_session is not None:
+                return self._conversation_session
+            settings_service = getattr(self, "settings_service", None)
+            if settings_service is None:
+                self._conversation_session_error = "ajustes no disponibles"
+                return None
+            settings = settings_service.get_settings()
+            try:
+                self._conversation_session = ClaudeSession(
+                    workspace_dir=settings.conversation_workspace_dir,
+                    emit=self._emit_conversation,
+                    claude_bin=settings.conversation_claude_bin or "claude",
+                )
+                self._conversation_session_error = None
+            except ValueError as exc:
+                self._conversation_session_error = str(exc)
+                return None
+            return self._conversation_session
+
+    def _drop_conversation_session(self):
+        with self._conv_lock():
+            session = getattr(self, "_conversation_session", None)
+            self._conversation_session = None
+        if session is not None:
+            session.stop()
+
+    def _handle_conversation_start(self):
+        """Conversation hotkey pressed: listen."""
+        if not self._popup_enabled:
+            debug("Conversation hotkey ignored - popup disabled (onboarding)")
+            return
+        # Visible while held: what is said here goes to the Claude session.
+        self._emit_conversation("listen-start", {"notice": "esto se envía a tu sesión de Claude"})
+        if self._on_recording_start:
+            self._on_recording_start()
+        self.audio_service.start_recording()
+
+    def _handle_conversation_end(self):
+        """Conversation hotkey released: transcribe locally and send the turn."""
+        if self._on_recording_stop:
+            self._on_recording_stop()
+        audio = self.audio_service.stop_recording()
+        self._emit_conversation("listen-end", {})
+        if len(audio) == 0:
+            warning("No audio recorded (conversation)")
+            if self._on_transcription_complete:
+                self._on_transcription_complete("")
+            return
+
+        def converse():
+            try:
+                session = self._get_conversation_session()
+                if session is None:
+                    self._emit_conversation("session-offline", {
+                        "reason": self._conversation_session_error or "sin sesión",
+                    })
+                    return
+                ConversationPipeline(dictation=self.dictation, session=session).run(audio)
+            except Exception as e:
+                exception(f"Conversation error: {e}")
+                if self._on_error:
+                    self._on_error(f"Conversation failed: {e}")
+            finally:
+                if self._on_transcription_complete:
+                    self._on_transcription_complete("")
+
+        self._run_in_background(converse)
 
     def _handle_amplitude(self, amplitude: float):
         """Forward amplitude to UI."""
@@ -241,14 +349,20 @@ class AppController:
             info(f"Microphone updated to: {mic_id}")
 
         # Reconfigure hotkey service if any hotkey settings changed
-        hotkey_keys = ["hold_hotkey", "hold_hotkey_enabled", "toggle_hotkey", "toggle_hotkey_enabled"]
+        hotkey_keys = ["hold_hotkey", "hold_hotkey_enabled", "toggle_hotkey", "toggle_hotkey_enabled",
+                       "conversation_hotkey", "conversation_hotkey_enabled"]
         if any(k in mapped for k in hotkey_keys):
             self.hotkey_service.configure(
                 hold_hotkey=settings.hold_hotkey,
                 hold_enabled=settings.hold_hotkey_enabled,
                 toggle_hotkey=settings.toggle_hotkey,
                 toggle_enabled=settings.toggle_hotkey_enabled,
+                conversation_hotkey=settings.conversation_hotkey,
+                conversation_enabled=settings.conversation_hotkey_enabled,
             )
+        # A new workspace or binary means a new session on the next turn.
+        if "conversation_workspace_dir" in mapped:
+            self._drop_conversation_session()
 
         return self.get_settings()
 

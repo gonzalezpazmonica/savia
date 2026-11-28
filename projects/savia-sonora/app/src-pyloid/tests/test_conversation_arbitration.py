@@ -174,6 +174,7 @@ def make_controller(db):
     ctrl._on_transcription_complete = None
     ctrl._on_error = None
     ctrl._run_in_background = lambda fn: fn()  # síncrono en el test
+    ctrl.settings_service = Mock(get_settings=lambda: Settings())  # sin workspace
     events = []
     session = SpySession()
     ctrl._conversation_session = session
