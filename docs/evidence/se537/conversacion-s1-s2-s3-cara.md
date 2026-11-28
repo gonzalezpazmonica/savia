@@ -1,0 +1,51 @@
+# SE-537 S1+S2+S3 y SE-538 S1+S2: conversación completa (sesión falsa, voz determinista)
+
+- Fecha: 2026-11-28. Rama: `agent/feat-20261128-se537-conversacion`, derivada de `agent/feat-20261128-se537-integracion` (ver `integracion-s1-s2-cara.md`). Solo Linux, Python 3.12.
+- S3 entra por cherry-pick de `agent/feat-20261128-se537-s1..agent/feat-20261128-se537-s3` (4 commits). Hubo dos choques: la cabecera de `fake_claude_stream.py`, donde se juntan los disparadores «FRASES» y «LARGO», y el `__init__` de `app_controller.py`, que ahora tiene la voz de S2 y el gancho de S3.
+
+## Cableado nuevo
+
+| Flujo | Dónde |
+|---|---|
+| «Parar trabajo» confirmado: primero `SpeechCoordinator.interrupt_speech` (sube la época y vacía la cola), luego el gancho opcional y después el `interrupt` por stdin. El proceso sigue vivo | `AppController.request_cancel_execution` → `_silence_voice` |
+| `session-offline` con la frase fija → época nueva y la frase a la cola de voz. Si el motor falla o no arranca, sale `speech-unavailable` y el texto se muestra igual | `SpeechCoordinator.on_session_event`. `_on_session_event` crea la voz también con `session-offline` |
+| «Sin sesión» del controlador (el directorio no está configurado) pasa por el mismo camino, así que también suena | `_handle_conversation_end` → `_on_session_event` |
+| La cara sale de «sin red» con un turno nuevo, como el aviso de la vista. Ningún backend emite `session-online` | `faceState.ts` |
+
+## Criterios y tests
+
+| AC | Test |
+|---|---|
+| S1: turno con el atajo, transcripción local | `test_conversation_e2e.py::TestEndToEnd`, `test_conversation_arbitration.py` |
+| S1: respuesta por partes | `TestEndToEnd` (≥ 3 `text-delta`), `TestFullTurn::test_session_text_still_reaches_the_ui`, `ConversationView.test.tsx` |
+| S1: el dictado nunca envía nada | `TestDictationNeverReachesSession`, `test_conversation_arbitration.py` |
+| S1: dos turnos, mismo proceso | `test_claude_session.py`, `TestEndToEnd` (el mismo pid en tres turnos) |
+| S1: el permiso se muestra y no se aprueba solo | `test_claude_session.py` (PERMISO/CONTROL) |
+| S2: la primera frase se encola antes de `turn-finished` | `TestFullTurn::test_first_sentence_is_queued_before_turn_finished`, `TestEndToEnd` paso 2 |
+| S2: `interrupt_speech` vacía la cola y sube la época | `test_tts_worker.py`, `TestInterruptWhileSpeaking` |
+| S2: callar la voz no mata el turno | `TestInterruptWhileSpeaking`, `TestEndToEnd` paso 3 |
+| S2: con Kokoro roto, hay texto y no hay voz ni red | `TestBrokenVoice`, `TestWorkerDoesNotStart`, `test_speech_engine.py` |
+| S3: «Parar trabajo» pide confirmación, corta el turno y calla la voz | `test_conversation_e2e.py::TestStopWorkSilencesVoice` (3 tests), `test_conversation_s3.py::TestCancelExecution`, `ConversationView.s3.test.tsx` |
+| S3: una orden hablada no cancela nada | `test_conversation_s3.py::test_spoken_cancel_words_are_just_a_turn` |
+| S3: sin red, el dictado funciona y suena la frase fija | `test_conversation_s3.py::TestOfflineController`, `test_conversation_e2e.py::TestOfflinePhraseSpoken` (4 tests: con voz, con motor roto, con worker que no arranca y sin sesión) |
+| S3: egreso, solo texto hacia la sesión y ningún socket | `test_conversation_s3.py::test_only_turn_text_reaches_the_session_and_no_socket_is_used`, `TestEndToEnd` (a la sesión llegan 3 `user` y 1 `interrupt`, nada más) |
+| S3: aviso de envío solo con el atajo de conversación | `ConversationView.s3.test.tsx`, `TestEndToEnd` paso 1 |
+| S3: el aviso convive con SaviaFace | `ConversationFace.test.tsx::los avisos de S3 conviven con la cara fuera de su hueco` |
+| SE-538 S1: sin cara, mismo texto; movimiento reducido; sin red al montar; activo externo rechazado | `SaviaFace.test.tsx`, `ConversationView.test.tsx` |
+| SE-538 S2: época vieja, corte en ≤ 1 fotograma, micrófono, PCM en contrafase/NaN | `useSpeechMouth.test.ts`, `speechMouth.test.ts`, `test_speech_level.py`, `TestMouthFollowsCurrentEpoch`, `ConversationFace.test.tsx` |
+
+Punta a punta (`TestEndToEnd`) con la sesión falsa: se pulsa el atajo y sale el aviso; el texto simulado de Whisper va a la sesión; la respuesta llega en 3 partes; la primera frase suena antes del final; al volver a pulsar se calla la voz y el turno termina sin error; al soltar sale un turno largo; «Parar trabajo» calla la voz y corta ese turno con el mismo pid; un tercer turno sin red da la frase fija como texto y con voz.
+
+## Sin cubrir aquí
+
+- Caché fría de **Whisper**: solo Kokoro tiene test («falta el modelo de voz»). Whisper sigue sin test con la caché vacía y la red bloqueada.
+- Tests en el CI raíz: dependen de `agent/ci-20261128-sonora-tests`, que no está en esta rama.
+- Guardar la conversación en `~/.savia/transcriptor/conversaciones/`: no está implementado.
+
+## Pendiente, solo en el Mac
+
+1. Arrancar Sonora en macOS: Pyloid, Qt WebEngine, micrófono y atajos (`keyboard` necesita el permiso de Accesibilidad).
+2. Sesión real con `claude`: comprobar que el `text-delta` llega por partes, que el `interrupt` por stdin corta el turno real en ~10 ms (medido solo en Linux, 2.1.330) y que sin red llega `api_retry`.
+3. Voz real con Kokoro y `SoundDeviceSink`: la frase sin red se oye; «Parar trabajo» corta el audio en un bloque (40 ms); hace falta `freeze_support()` en la build.
+4. Latencia de la primera frase y desfase de la boca, medidos con audio real.
+5. Barge-in con el eco del altavoz: la boca no debe moverse con el micrófono.
