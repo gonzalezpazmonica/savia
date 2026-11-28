@@ -28,6 +28,8 @@ export interface ConversationState {
   offlineText: string | null;
   /** «Parar trabajo»: pedido (requested) o hecho (cancelled). */
   cancel: "requested" | "cancelled" | null;
+  /** Whisper sin caché: «falta el modelo de voz», se descarga en Ajustes. */
+  modelMissing: string | null;
 }
 
 export type ConversationEvent =
@@ -40,7 +42,9 @@ export type ConversationEvent =
   | { type: "permission-needed"; turn_id?: number | null; tool: string; text: string }
   | { type: "session-offline"; reason: string; text?: string }
   | { type: "execution-cancel-requested"; turn_id?: number | null }
-  | { type: "execution-cancelled"; turn_id?: number | null };
+  | { type: "execution-cancelled"; turn_id?: number | null }
+  | { type: "model-missing"; model?: string; message?: string }
+  | { type: "model-ready"; model?: string };
 
 export const CONVERSATION_EVENT_NAMES = [
   "listen-start",
@@ -53,6 +57,8 @@ export const CONVERSATION_EVENT_NAMES = [
   "session-offline",
   "execution-cancel-requested",
   "execution-cancelled",
+  "model-missing",
+  "model-ready",
 ] as const;
 
 export const INITIAL_CONVERSATION: ConversationState = {
@@ -64,6 +70,7 @@ export const INITIAL_CONVERSATION: ConversationState = {
   offline: null,
   offlineText: null,
   cancel: null,
+  modelMissing: null,
 };
 
 function lastOpenId(turns: ConversationTurn[]): number | null {
@@ -138,6 +145,10 @@ export function nextConversation(s: ConversationState, e: ConversationEvent): Co
       return { ...s, cancel: "requested" };
     case "execution-cancelled":
       return { ...s, cancel: "cancelled", tool: null };
+    case "model-missing":
+      return { ...s, listening: false, modelMissing: e.message || "falta el modelo de voz" };
+    case "model-ready":
+      return { ...s, modelMissing: null };
   }
 }
 
@@ -156,5 +167,7 @@ export function useConversation(): ConversationState {
   useBackendEvent<Detail>("session-offline", on("session-offline"));
   useBackendEvent<Detail>("execution-cancel-requested", on("execution-cancel-requested"));
   useBackendEvent<Detail>("execution-cancelled", on("execution-cancelled"));
+  useBackendEvent<Detail>("model-missing", on("model-missing"));
+  useBackendEvent<Detail>("model-ready", on("model-ready"));
   return state;
 }

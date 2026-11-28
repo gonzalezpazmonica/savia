@@ -33,8 +33,18 @@ describe("ModelRecoveryModal (caché fría)", () => {
       render(<ModelRecoveryModal open modelName="small" onComplete={() => {}} />);
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /descargar/i }));
+      fireEvent.click(screen.getByRole("button", { name: "Descargar «small»" }));
     });
     expect(start).toHaveBeenCalledWith("small");
+  });
+
+  it("«Ahora no» cierra sin descargar", async () => {
+    const done = vi.fn();
+    await act(async () => {
+      render(<ModelRecoveryModal open modelName="small" onComplete={done} />);
+    });
+    fireEvent.click(screen.getByRole("button", { name: /ahora no/i }));
+    expect(done).toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
   });
 });

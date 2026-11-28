@@ -475,7 +475,16 @@ async def start_model_download(model_name: str):
     Progress updates are sent via 'download-progress' event.
     Completion is signaled via 'download-complete' event.
     """
-    return get_model_manager().start_download(model_name, _emit_download_event)
+    def emit(event_name: str, payload: dict) -> None:
+        _emit_download_event(event_name, payload)
+        # SE-537 caché fría: Whisper no se baja al arrancar; al terminar la
+        # descarga pedida en Ajustes, el controlador lo carga.
+        if event_name == "download-complete":
+            get_controller().on_model_downloaded(
+                payload.get("model", model_name), bool(payload.get("success"))
+            )
+
+    return get_model_manager().start_download(model_name, emit)
 
 
 @server.method()

@@ -16,6 +16,8 @@ CONVERSATION_EVENTS = (
     "session-offline",    # sin sesión: no arranca, se cayó o sin red (frase fija D5)
     "execution-cancel-requested",  # «Parar trabajo» confirmado: interrupt enviado
     "execution-cancelled",         # la sesión cerró el turno interrumpido; sigue viva
+    "model-missing",      # Whisper sin caché: «falta el modelo de voz», se descarga en Ajustes
+    "model-ready",        # Whisper cargado tras descargarlo desde Ajustes
 )
 
 # Voz (SE-537 S2, tts_worker) y nivel de la boca (SE-538 S2). Van por el

@@ -12,6 +12,7 @@ from services.clipboard import ClipboardService
 from services.dictation import DictationPipeline
 from services.conversation.claude_session import OFFLINE_TEXT, ClaudeSession
 from services.conversation.pipeline import ConversationPipeline
+from services.conversation.speech_engine import MODEL_MISSING
 from services.conversation.tts_worker import SpeechCoordinator, TtsWorkerProcess
 from services.recording.controller import MeetingsController
 from services.logger import info, error, debug, warning, exception
@@ -138,22 +139,7 @@ class AppController:
         except Exception as exc:
             warning(f"Meetings recovery sweep failed: {exc}")
 
-        # Load whisper model in background
-        def load_model():
-            self._model_loading = True
-            try:
-                info(f"Loading model: {settings.model} on device: {settings.device}...")
-                self.transcription_service.load_model(settings.model, settings.device)
-                self._model_loaded = True
-                info("Model loaded successfully!")
-            except Exception as e:
-                exception(f"Failed to load model: {e}")
-                if self._on_error:
-                    self._on_error(f"Failed to load model: {e}")
-            finally:
-                self._model_loading = False
-
-        threading.Thread(target=load_model, daemon=True).start()
+        self._load_whisper_at_startup(settings)
 
         # Configure hotkey service with settings
         self.hotkey_service.configure(
@@ -170,6 +156,61 @@ class AppController:
 
         # Clean old history based on retention setting
         self.db.clear_old_history(settings.retention)
+
+    # ------------------------------------------------------------------
+    # Whisper at startup (SE-537 AC «caché fría»): only a cached model is
+    # loaded. faster-whisper would otherwise download it from the network on
+    # first load, without the person asking. The download stays an explicit
+    # action in Ajustes; on_model_downloaded loads it afterwards.
+    # ------------------------------------------------------------------
+
+    def _is_whisper_cached(self, model_name: str) -> bool:
+        from services.model_manager import get_model_manager
+        return get_model_manager().is_model_cached(model_name)
+
+    def _load_whisper(self, model_name: str, device: str) -> bool:
+        self._model_loading = True
+        try:
+            info(f"Loading model: {model_name} on device: {device}...")
+            self.transcription_service.load_model(model_name, device)
+            self._model_loaded = True
+            info("Model loaded successfully!")
+            return True
+        except Exception as e:
+            exception(f"Failed to load model: {e}")
+            if self._on_error:
+                self._on_error(f"Failed to load model: {e}")
+            return False
+        finally:
+            self._model_loading = False
+
+    def _load_whisper_at_startup(self, settings) -> None:
+        if not self._is_whisper_cached(settings.model):
+            self._whisper_missing = True
+            warning(f"Whisper model '{settings.model}' not cached; not downloading")
+            self._emit_model_missing(settings.model)
+            return
+        self._whisper_missing = False
+        self._run_in_background(lambda: self._load_whisper(settings.model, settings.device))
+
+    def _emit_model_missing(self, model_name: str) -> None:
+        self._emit_conversation("model-missing", {
+            "model": model_name,
+            "message": f"{MODEL_MISSING}: descarga «{model_name}» en Ajustes",
+        })
+
+    def on_model_downloaded(self, model_name: str, success: bool) -> None:
+        """A download finished (started by the person from Ajustes)."""
+        settings = self.settings_service.get_settings()
+        if not success or model_name != settings.model:
+            return
+
+        def load():
+            if self._load_whisper(settings.model, settings.device):
+                self._whisper_missing = False
+                self._emit_conversation("model-ready", {"model": model_name})
+
+        self._run_in_background(load)
 
     def shutdown(self):
         """Clean shutdown. Idempotent — wired from both QApplication.aboutToQuit
@@ -374,6 +415,10 @@ class AppController:
         if not self._popup_enabled:
             debug("Conversation hotkey ignored - popup disabled (onboarding)")
             return
+        if self.__dict__.get("_whisper_missing", False):
+            # Nothing to transcribe with: say it, record nothing, send nothing.
+            self._emit_model_missing(self.settings_service.get_settings().model)
+            return
         # Barge-in: pressing while Savia speaks silences her. It only cuts the
         # voice (new epoch, empty queue); the session turn keeps running.
         speech = self.__dict__.get("_speech")
@@ -387,6 +432,8 @@ class AppController:
 
     def _handle_conversation_end(self):
         """Conversation hotkey released: transcribe locally and send the turn."""
+        if self.__dict__.get("_whisper_missing", False):
+            return  # the press already said «falta el modelo de voz»
         if self._on_recording_stop:
             self._on_recording_stop()
         audio = self.audio_service.stop_recording()
