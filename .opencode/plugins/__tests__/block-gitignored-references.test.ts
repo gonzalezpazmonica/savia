@@ -189,3 +189,48 @@ test("mutant: removing the authorizations lookup makes the authorized case block
   const r = fixture("soul-demo\n");
   expect(mod.detectProjectLeakage(`!${P}/soul-demo/`, join(r, ".gitignore"), r).length).toBe(1);
 });
+
+// ── Private-destination exemption limited to what git ignores (barrido-rutas 1) ──
+// Same inputs as tests/test-guards-trusted-path.bats: a public (tracked or not ignored) file under
+// projects/, or a docs/projects/ path, is N1 and must be scanned; only git-ignored destinations or
+// paths outside any repo keep the exemption.
+const OUT_REF = "out" + "put/" + "20260407" + "-audit.md";
+
+function publicRepo(): string {
+  const d = mkdtempSync(join(tmpdir(), "bgr-dest-"));
+  tmpRoots.push(d);
+  spawnSync("git", ["init", "-q", d]);
+  writeFileSync(join(d, ".gitignore"), `${P}/*\n!${P}/publico/\n`);
+  mkdirSync(join(d, P, "publico", "src"), { recursive: true });
+  mkdirSync(join(d, "docs", P), { recursive: true });
+  writeFileSync(join(d, P, "publico", "src", "existente.md"), "x\n");
+  spawnSync("git", ["-C", d, "add", "."]);
+  return d;
+}
+
+test("dest: new public file under projects/ (not ignored) is scanned and blocked", async () => {
+  const r = publicRepo();
+  expect(await run(r, `see ${OUT_REF}`, r, join(r, P, "publico", "src", "nuevo.md"))).toMatch(/BLOCKED/);
+});
+
+test("dest: tracked file under projects/ is scanned and blocked", async () => {
+  const r = publicRepo();
+  expect(await run(r, `see ${OUT_REF}`, r, join(r, P, "publico", "src", "existente.md"))).toMatch(/BLOCKED/);
+});
+
+test("dest: docs/projects/ is not private and is blocked", async () => {
+  const r = publicRepo();
+  expect(await run(r, `see ${OUT_REF}`, r, join(r, "docs", P, "nota.md"))).toMatch(/BLOCKED/);
+});
+
+test("dest (control): git-ignored projects/<private>/ keeps the exemption", async () => {
+  const r = publicRepo();
+  expect(await run(r, `see ${OUT_REF}`, r, join(r, P, "privado", "x.md"))).toBe("allow");
+});
+
+test("dest (control): private-looking path outside any repo keeps the exemption", async () => {
+  const d = mkdtempSync(join(tmpdir(), "bgr-out-"));
+  tmpRoots.push(d);
+  mkdirSync(join(d, "output"), { recursive: true });
+  expect(await run(d, `see ${OUT_REF}`, d, join(d, "output", "x.md"))).toBe("allow");
+});
