@@ -17,17 +17,21 @@ Disparadores por el texto del turno:
 - contiene «CONTROL»: emite un `control_request` can_use_tool y espera la
   respuesta en stdin antes de cerrar el turno; anota la decisión.
 - contiene «MUERE»: el proceso sale con código 3 a mitad de turno.
+- contiene «FRASES»: contesta «Primera frase. Segunda frase.» en tres partes.
 - contiene «SINRED»: emite system/api_retry y termina con un result
   subtype success + is_error true (lo medido sin red).
 
 Variables de entorno:
 - FAKE_CLAUDE_LOG: fichero donde anota cada línea recibida (JSON por línea).
 - FAKE_CLAUDE_EXIT_AT_START=1: sale nada más arrancar (sesión caída).
+- FAKE_CLAUDE_GATE: tras la primera parte del texto espera a que exista ese
+  fichero (máximo 10 s); sirve para interrumpir la voz a mitad de turno.
 """
 
 import json
 import os
 import sys
+import time
 import uuid
 
 
@@ -41,6 +45,16 @@ def log(obj):
     if path:
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(obj, ensure_ascii=False) + "\n")
+
+
+def wait_gate():
+    """With FAKE_CLAUDE_GATE, pause after the first piece until the file exists."""
+    gate = os.environ.get("FAKE_CLAUDE_GATE")
+    if not gate:
+        return
+    deadline = time.monotonic() + 10
+    while not os.path.exists(gate) and time.monotonic() < deadline:
+        time.sleep(0.01)
 
 
 def text_of(msg):
@@ -113,10 +127,14 @@ def main():
             reply = json.loads(sys.stdin.readline())
             log({"control_reply": reply, "pid": os.getpid()})
         pieces = [f"Turno {turn}: ", "hola ", "desde ", "la sesión."]
-        for piece in pieces:
+        if "FRASES" in text:
+            pieces = ["Primera frase. ", "Segunda ", "frase."]
+        for i, piece in enumerate(pieces):
             out({"type": "stream_event", "session_id": session_id,
                  "event": {"type": "content_block_delta", "index": 0,
                            "delta": {"type": "text_delta", "text": piece}}})
+            if i == 0:
+                wait_gate()
         full = "".join(pieces)
         out({"type": "assistant", "session_id": session_id, "message": {
             "role": "assistant", "content": [{"type": "text", "text": full}]}})
