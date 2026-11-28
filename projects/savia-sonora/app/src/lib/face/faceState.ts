@@ -51,7 +51,9 @@ export const FACE_EVENTS = {
 export const INITIAL_FACE_STATE: FaceState = { mode: "idle", working: false };
 
 export function nextFaceState(s: FaceState, e: FaceEvent): FaceState {
-  if (s.mode === "offline" && e.type !== "session-online") return s;
+  // «Sin red» gana a todo salvo a la vuelta de la red o a un turno nuevo: la
+  // sesión se reintenta en el siguiente turno y la vista ya borra su aviso.
+  if (s.mode === "offline" && e.type !== "session-online" && e.type !== "turn-started") return s;
   switch (e.type) {
     case "session-offline":
       return { mode: "offline", working: false };

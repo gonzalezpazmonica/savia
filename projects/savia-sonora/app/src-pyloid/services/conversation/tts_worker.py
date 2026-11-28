@@ -487,6 +487,14 @@ class SpeechCoordinator:
             self._say(self._stream.feed(text))
         elif name in ("turn-finished", "turn-failed"):
             self._say(self._stream.flush())
+        elif name == "session-offline" and payload.get("text"):
+            # D5: the fixed phrase gets its own epoch, so whatever was still
+            # queued is dropped and the phrase is never cut by a stale epoch.
+            self._stream.reset()
+            epoch = self.worker.begin_epoch()
+            with self._lock:
+                self._epoch, self._outstanding = epoch, 0
+            self._say([payload["text"]])
 
     def on_speech_event(self, name: str, payload=None) -> None:
         """Worker events: track whether the current epoch still has voice."""

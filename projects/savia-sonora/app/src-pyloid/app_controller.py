@@ -261,7 +261,9 @@ class AppController:
         events; speech-* never reach this path.
         """
         try:
-            speech = self._get_speech() if name == "turn-started" else self.__dict__.get("_speech")
+            # The offline phrase may be the first thing Savia ever says.
+            wants_voice = name in ("turn-started", "session-offline")
+            speech = self._get_speech() if wants_voice else self.__dict__.get("_speech")
             if speech is not None:
                 speech.on_session_event(name, payload)
         except Exception as e:  # noqa: BLE001 — a voice bug must never hide the text
@@ -334,9 +336,17 @@ class AppController:
             session.stop()
 
     def set_speech_interrupter(self, fn: Optional[Callable[[], None]]) -> None:
-        """Hook to silence the voice (S2's interrupt_speech). Called by
-        request_cancel_execution before interrupting the session turn."""
+        """Extra hook run by request_cancel_execution after Savia's own voice
+        (S2's interrupt_speech) is silenced and before the turn is cut."""
         self._speech_interrupter = fn
+
+    def _silence_voice(self) -> None:
+        speech = self.__dict__.get("_speech")
+        if speech is not None:
+            try:
+                speech.interrupt_speech()
+            except Exception as e:  # noqa: BLE001 — stopping work must not depend on voice
+                exception(f"Speech interrupt failed: {e}")
 
     def request_cancel_execution(self, confirmed: bool = False) -> dict:
         """«Parar trabajo» (SE-537 D4). Only after the person confirms in the
@@ -346,6 +356,7 @@ class AppController:
         says «borra… no, no borres» is just text for the session."""
         if not confirmed:
             return {"cancelled": False, "reason": "sin confirmar"}
+        self._silence_voice()
         interrupter = getattr(self, "_speech_interrupter", None)
         if interrupter is not None:
             try:
@@ -390,7 +401,8 @@ class AppController:
             try:
                 session = self._get_conversation_session()
                 if session is None:
-                    self._emit_conversation("session-offline", {
+                    # Through the session path so the fixed phrase is spoken too.
+                    self._on_session_event("session-offline", {
                         "text": OFFLINE_TEXT,
                         "reason": self._conversation_session_error or "sin sesión",
                     })

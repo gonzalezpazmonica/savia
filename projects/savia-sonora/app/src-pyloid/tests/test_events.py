@@ -30,7 +30,8 @@ def test_every_session_event_is_registered():
 
 def test_every_controller_event_is_registered():
     names = emitted_names(SRC / "app_controller.py",
-                          r'self\._emit_conversation\(\s*"([a-z-]+)"')
+                          # session-offline va por _on_session_event (voz + UI).
+                          r'self\._(?:emit_conversation|on_session_event)\(\s*"([a-z-]+)"')
     assert {"listen-start", "listen-end", "session-offline"} <= names
     # El controlador también emite speech-unavailable si el worker no arranca.
     assert names <= set(UI_EVENTS), names - set(UI_EVENTS)
