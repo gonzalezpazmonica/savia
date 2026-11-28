@@ -84,6 +84,13 @@ GOOD_CLASS='{"label":"public","confidence":0.65,"deterministic_matches":[]}'
   [ "$status" -eq 0 ]
 }
 
+@test "entrada: JSON truncado bloquea; texto plano no" {
+  run bash "$GATE" <<< '{"tool_name":"Write","tool_input":{"file_path":"docs/x.md","content":"clave'
+  [ "$status" -eq 2 ]
+  run bash "$GATE" <<< 'not json at all'
+  [ "$status" -eq 0 ]
+}
+
 # ── 2. Contenido más allá de 20 000 caracteres ──────────────────────────────
 
 @test "truncado (control): la clave al principio bloquea" {
@@ -98,8 +105,10 @@ GOOD_CLASS='{"label":"public","confidence":0.65,"deterministic_matches":[]}'
 }
 
 @test "truncado: la clave tras 200 000 caracteres de relleno bloquea" {
-  pad=$(head -c 200000 /dev/zero | tr '\0' 'a')
-  run gate "$WS/docs/x.md" "$pad clave $KEY"
+  # Por fichero: un argumento de más de 128 KB no cabe en argv (MAX_ARG_STRLEN) y llegaría vacío.
+  { head -c 200000 /dev/zero | tr '\0' 'a'; printf ' clave %s' "$KEY"; } > "$BATS_TEST_TMPDIR/big.txt"
+  run bash -c 'python3 -c "import json,sys; print(json.dumps({\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":sys.argv[1],\"content\":open(sys.argv[2]).read()}}))" "$1" "$2" | bash "$3"' \
+    _ "$WS/docs/x.md" "$BATS_TEST_TMPDIR/big.txt" "$GATE"
   [ "$status" -eq 2 ]
 }
 
