@@ -4,7 +4,7 @@
 # Una sola orden, sin editar nada:
 #   bash projects/savia-sonora/scripts/primer-arranque-mac.sh
 #
-# Siete pasos, cada uno con OK, FALTA o FALLO y qué hacer. Al final deja el informe en
+# Siete pasos, cada uno con OK, FALTA, FALLO, AVISO, OMITIDO o NO PROBADO y qué hacer. Al final deja el informe en
 # ~/sonora-primer-arranque.txt, sin correo, usuario, nombre del equipo ni rutas personales,
 # para pegarlo a Savia.
 #
@@ -26,7 +26,8 @@ INFORME="${SONORA_INFORME:-$HOME/sonora-primer-arranque.txt}"
 ESPERA_APP="${SONORA_ARRANQUE_SEGUNDOS:-20}"
 VENV_PY="$APP/.venv/bin/python"
 CLAUDE_MEDIDA="2.1.330"
-# Flags que mide docs/evidence/se537/s0-medicion-stream-json.md (§0 y §8)
+# Flags medidos en Linux en la medición de stream-json de SE-537 (§0 y §8). Esa medición
+# llega con la medición de SE-537, PR #1678; hasta que se fusione no está en main.
 FLAGS_CLAUDE="--print --input-format --output-format --verbose --include-partial-messages --replay-user-messages --model --setting-sources --strict-mcp-config --disable-slash-commands --permission-mode --permission-prompts"
 
 AUDIO="preguntar"
@@ -59,17 +60,31 @@ LINEAS="$TMP/lineas.txt"
 : > "$LINEAS"
 N_OK=0; N_FALTA=0; N_FALLO=0; N_OTROS=0
 
+# Escapa un texto para usarlo literal dentro de un patrón ERE de sed con «/» o «#»
+literal_ere() { printf '%s' "$1" | sed 's/[][\\/.^$*+?(){}|#]/\\&/g'; }
+
+# Sustituye una palabra entera (no subcadenas: «mod» no toca «modelo» ni «--model»).
+# Límite = inicio, fin o un carácter fuera de [A-Za-z0-9_<>-]. Dos pasadas para casos
+# seguidos («mod mod»); «<» y «>» cuentan como palabra para no re-sanear «<usuario>».
+palabra_a() { # palabra_a <texto> <sustituto>
+  local pat
+  pat="$(literal_ere "$1")"
+  sed -E -e "s/(^|[^A-Za-z0-9_<>-])${pat}([^A-Za-z0-9_<>-]|\$)/\1$2\2/g" \
+         -e "s/(^|[^A-Za-z0-9_<>-])${pat}([^A-Za-z0-9_<>-]|\$)/\1$2\2/g"
+}
+
 # Quita del texto todo lo que identifica a la persona o al equipo
 sanear() {
-  local equipo usuario
+  local equipo usuario home_pat
   equipo="$(hostname -s 2>/dev/null || hostname 2>/dev/null || true)"
   usuario="${USER:-$(id -un 2>/dev/null || true)}"
+  home_pat="$(literal_ere "$HOME")"
   sed -E \
-    -e "s#${HOME}#~#g" \
+    -e "s#${home_pat}#~#g" \
     -e 's#/Users/[^/ ]+#~#g' \
     -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<correo>/g' |
-  { if [ -n "$equipo" ]; then sed "s/${equipo}/<equipo>/g"; else cat; fi; } |
-  { if [ -n "$usuario" ]; then sed "s/${usuario}/<usuario>/g"; else cat; fi; }
+  { if [ -n "$equipo" ]; then palabra_a "$equipo" '<equipo>'; else cat; fi; } |
+  { if [ -n "$usuario" ]; then palabra_a "$usuario" '<usuario>'; else cat; fi; }
 }
 
 # resultado <estado> <paso> <texto> [qué hacer]
@@ -90,7 +105,7 @@ resultado() {
 detalle() { printf '        %s\n' "$1" | sanear | tee -a "$LINEAS"; }
 
 echo "Sonora: comprobación de primer arranque en Mac"
-echo "Tarda menos de un minuto. No cambia nada de tu equipo."
+echo "Solo instala las librerías del proyecto en app/.venv y escribe el informe en ~/sonora-primer-arranque.txt."
 echo
 
 # --- 1. macOS, Apple Silicon y versión -----------------------------------------------
@@ -350,11 +365,14 @@ except Exception:
 fi
 
 # --- 7 (antes). Caché de modelos: foto previa ----------------------------------------
-HUB="${HF_HOME:-$HOME/.cache/huggingface}/hub"
+# La app descarga donde dice huggingface_hub (HF_HUB_CACHE, si no HF_HOME/hub) pero
+# borra en ~/.cache/huggingface/hub (model_manager.py): se miran todos los sitios.
+HUBS="${HF_HUB_CACHE:-${HF_HOME:-$HOME/.cache/huggingface}/hub}
+$HOME/.cache/huggingface/hub"
 cache_modelos() {
-  if [ -d "$HUB" ]; then
-    ls -1 "$HUB" 2>/dev/null | grep -iE '^models--.*(whisper|kokoro)' | sort
-  fi
+  printf '%s\n' "$HUBS" | sort -u | while IFS= read -r hub; do
+    [ -n "$hub" ] && [ -d "$hub" ] && ls -1 "$hub" 2>/dev/null
+  done | grep -iE '^models--.*(whisper|kokoro)' | sort -u
   return 0
 }
 cache_modelos > "$TMP/cache-antes.txt"
@@ -414,10 +432,13 @@ elif [ "$N_MODELOS" -gt 0 ]; then
   resultado AVISO 7 "Ya hay $N_MODELOS modelos de voz o Whisper en caché; la prueba de caché fría no vale en este equipo" \
     "No he borrado nada. Si quieres la prueba en frío, díselo a Savia antes de tocar la caché."
   sed 's/^/          /' "$TMP/cache-despues.txt" | sanear | tee -a "$LINEAS"
+elif [ "$APP_CARGA_WHISPER" = 1 ]; then
+  resultado AVISO 7 "Ningún modelo en caché, pero al arrancar la app intenta cargar Whisper. Aquí no descargó nada porque la lancé sin red de modelos (HF_HUB_OFFLINE=1); abierta a mano lo descargaría sin pedirlo." \
+    "No abras la app a mano todavía: pega este informe a Savia."
 else
   resultado OK 7 "Ningún modelo en caché: la voz (Kokoro) y Whisper se descargarán solo cuando lo pidas en Ajustes"
 fi
-if [ "$APP_CARGA_WHISPER" = 1 ]; then
+if [ "$APP_CARGA_WHISPER" = 1 ] && { [ -n "$NUEVOS" ] || [ "$N_MODELOS" -gt 0 ]; }; then
   detalle "Ojo: al arrancar, la app intenta cargar Whisper. Aquí no descargó nada porque la lancé sin red de modelos; abierta a mano lo descargaría sin pedirlo."
 fi
 
@@ -435,7 +456,7 @@ REV="$(git -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null || echo '?')"
 
 echo
 echo "Resumen: $N_OK OK, $N_FALTA FALTA, $N_FALLO FALLO, $N_OTROS otros."
-RUTA_INFORME="$(printf '%s' "$INFORME" | sed "s#^${HOME}#~#")"
+RUTA_INFORME="$(printf '%s' "$INFORME" | sed -E "s#^$(literal_ere "$HOME")#~#")"
 echo "Informe guardado en $RUTA_INFORME. Para copiarlo, pega: pbcopy < $RUTA_INFORME"
 echo "Luego pégalo en la conversación con Savia."
 

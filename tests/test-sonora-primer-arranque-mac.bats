@@ -79,7 +79,9 @@ case "$all" in
   *SONDA_PERMISOS*) echo "${FAKE_PERMISOS:-mic=3 ax=1 im=0}";;
   *SONDA_DISPOSITIVOS*) echo "${FAKE_DISPOSITIVOS:-entradas=1 salidas=1 entrada=Micrófono del MacBook Pro salida=Altavoces del MacBook Pro}";;
   *SONDA_SONIDO*) echo "${FAKE_SONIDO:-tono=ok rms=0.0213}";;
-  *main.py*) echo "[DEBUG] About to call app.run(), onboarding_complete=False"; trap 'exit 0' TERM; while :; do sleep 0.2; done;;
+  *main.py*) echo "python-app HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-}" >> "$STUB_LOG"
+    [ -n "${FAKE_CARGA_WHISPER:-}" ] && echo "[INFO] Loading model: base"
+    echo "[DEBUG] About to call app.run(), onboarding_complete=False"; trap 'exit 0' TERM; while :; do sleep 0.2; done;;
   *) echo "Python 3.12.7";;
 esac
 EOF
@@ -219,6 +221,22 @@ run_script() {
   run_script --sin-audio
   grep -qE '^\[OK\] +6\.' "$SONORA_INFORME"
   grep -q 'main.py' "$STUB_LOG"
+  grep -qx 'python-app HF_HUB_OFFLINE=1' "$STUB_LOG"
+}
+
+@test "la app carga Whisper al arrancar: AVISO en el paso 7, sin prometer que solo descarga cuando lo pidas" {
+  export FAKE_CARGA_WHISPER=1
+  run_script --sin-audio
+  grep -qE '^\[AVISO\] +7\. Ningún modelo en caché, pero al arrancar la app intenta cargar Whisper' "$SONORA_INFORME"
+  grep -q 'abierta a mano lo descargaría sin pedirlo' "$SONORA_INFORME"
+  ausente '^\[OK\] *7\.' "$SONORA_INFORME"
+  ausente 'solo cuando lo pidas' "$SONORA_INFORME"
+}
+
+@test "sin carga de Whisper al arrancar, el paso 7 sigue en OK" {
+  run_script --sin-audio
+  grep -qE '^\[OK\] +7\.' "$SONORA_INFORME"
+  ausente 'intenta cargar Whisper' "$SONORA_INFORME"
 }
 
 @test "la app muere al arrancar: FALLO en el paso 6" {
@@ -256,6 +274,68 @@ EOF
   ausente "$HOME" "$SONORA_INFORME"
   ausente "personaprueba" "$SONORA_INFORME"
   ausente_i "portatil-persona" "$SONORA_INFORME"
+}
+
+@test "con modelos en HF_HUB_CACHE: AVISO, mira donde descarga la app" {
+  export HF_HUB_CACHE="$T/cache-propia"
+  mkdir -p "$HF_HUB_CACHE/models--hexgrad--Kokoro-82M"
+  run_script --sin-audio --sin-app
+  grep -qE '^\[AVISO\] +7\.' "$SONORA_INFORME"
+}
+
+@test "con HF_HOME en otro sitio también mira la caché por defecto que usa la app" {
+  export HF_HOME="$T/hf-otro"
+  mkdir -p "$HOME/.cache/huggingface/hub/models--Systran--faster-whisper-small"
+  run_script --sin-audio --sin-app
+  grep -qE '^\[AVISO\] +7\.' "$SONORA_INFORME"
+}
+
+@test "usuario corto (mod): el saneado no rompe palabras como modelo ni --model" {
+  export USER="mod"
+  stub uv 'case "$1 $2" in "python find") echo /x/python3.12;; *) [ "$1" = sync ] && { echo "error: mod sin permiso; revisa --model" >&2; exit 1; }; echo uv;; esac'
+  run_script --sin-audio --sin-app
+  grep -q 'Ningún modelo en caché' "$SONORA_INFORME"
+  grep -q -- '--model' "$SONORA_INFORME"
+  grep -q 'error: <usuario> sin permiso' "$SONORA_INFORME"
+  ausente '<usuario>elo' "$SONORA_INFORME"
+}
+
+@test "usuario y equipo con metacaracteres de regex se sanean literalmente" {
+  export USER='a.*'
+  stub hostname 'echo "mac+[1]"'
+  stub uv 'case "$1 $2" in "python find") echo /x/python3.12;; *) [ "$1" = sync ] && { echo "error: a.* en mac+[1] falló" >&2; exit 1; }; echo uv;; esac'
+  run_script --sin-audio --sin-app
+  [ "$status" -eq 1 ]
+  grep -q 'error: <usuario> en <equipo> falló' "$SONORA_INFORME"
+  grep -qE '^Resumen: [0-9]+ OK' "$SONORA_INFORME"
+  grep -q 'Ningún modelo en caché' "$SONORA_INFORME"
+  ausente 'mac+[1]' "$SONORA_INFORME"
+}
+
+@test "la cabecera dice que instala en app/.venv y escribe el informe, sin duración no medida" {
+  run_script --sin-audio --sin-app
+  [[ "$output" == *"app/.venv"* ]]
+  [[ "$output" == *"sonora-primer-arranque.txt"* ]] || [[ "$output" == *"informe"* ]]
+  [[ "$output" != *"menos de un minuto"* ]]
+  [[ "$output" != *"No cambia nada"* ]]
+}
+
+@test "el CLAUDE.md del proyecto enumera todos los estados del guion" {
+  local md="$REPO_ROOT/projects/savia-sonora/CLAUDE.md"
+  for e in OK FALTA FALLO AVISO OMITIDO "NO PROBADO"; do
+    grep -A12 'Primer arranque en Mac' "$md" | grep -q -- "$e"
+  done
+}
+
+@test "las rutas docs/ que citan el guion y el CHANGELOG existen en el repo" {
+  local f p
+  for f in "$REPO_ROOT/$SCRIPT" "$REPO_ROOT/CHANGELOG.d/sonora-primer-arranque-mac.md"; do
+    for p in $(grep -oE 'docs/[A-Za-z0-9_./-]+\.md' "$f"); do
+      [ -f "$REPO_ROOT/$p" ] || { echo "ruta rota: $p en $f"; return 1; }
+    done
+  done
+  grep -q 'PR #1678' "$REPO_ROOT/$SCRIPT"
+  grep -q 'PR #1678' "$REPO_ROOT/CHANGELOG.d/sonora-primer-arranque-mac.md"
 }
 
 @test "nunca usa sudo" {

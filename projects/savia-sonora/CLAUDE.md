@@ -111,11 +111,15 @@ repositorio y pega:
 bash projects/savia-sonora/scripts/primer-arranque-mac.sh
 ```
 
-Comprueba siete cosas y en cada una dice OK, FALTA o FALLO y qué hacer: macOS y chip,
+Comprueba siete cosas y en cada una dice uno de estos estados y qué hacer: OK, FALTA,
+FALLO, AVISO (funciona pero hay algo que mirar), OMITIDO (lo saltaste con una opción) o
+NO PROBADO (depende de un paso anterior que no pasó). Las siete: macOS y chip,
 Python 3.12 y librerías (`uv sync --frozen`), la CLI de Claude y su cuenta (la cuenta solo
 se enseña en pantalla), los permisos de micrófono, Accesibilidad y Monitorización de entrada,
 el audio (pregunta antes de sonar 1 s y grabar 2 s; la grabación no se guarda), el arranque
-de la app durante 20 s sin descargar modelos y que no haya modelos en caché. Deja el informe
+de la app durante 20 s sin descargar modelos y que no haya modelos en caché (si la app
+intenta cargar Whisper al arrancar, el paso 7 es AVISO). Solo instala las librerías del
+proyecto en `app/.venv`. Deja el informe
 en `~/sonora-primer-arranque.txt`, sin correo, usuario, nombre del equipo ni rutas personales:
 `pbcopy < ~/sonora-primer-arranque.txt` y pégalo a Savia. No usa privilegios de administrador
 ni borra nada. Opciones: `--sin-audio`, `--con-audio`, `--sin-app`, `--ayuda`.
