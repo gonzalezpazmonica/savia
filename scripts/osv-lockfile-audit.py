@@ -452,8 +452,22 @@ def _gate_rank(label: str) -> int:
     return LABEL_RANK["high"] if label == "sin severidad" else LABEL_RANK[label]
 
 
-def load_baseline(path: Path) -> list[dict]:
+# Prefijo obligatorio del motivo -> días máximos de caducidad desde hoy. «pendiente de subida» es
+# deuda conocida (hay versión corregida y falta subirla, S2/S5): tope más corto para que vuelva pronto.
+MOTIVO_PREFIXES = {"no alcanzable:": 180, "sin versión corregida:": 180, "pendiente de subida:": 90}
+
+
+def _check_motivo(vid: str, motivo: str) -> int:
+    for pre, days in MOTIVO_PREFIXES.items():
+        if motivo.startswith(pre) and motivo[len(pre):].strip():
+            return days
+    raise AuditError(f"excepción {vid}: «motivo» debe empezar por "
+                     f"{' / '.join(repr(p) for p in MOTIVO_PREFIXES)} seguido de la explicación ({motivo!r})")
+
+
+def load_baseline(path: Path, today: date | None = None) -> list[dict]:
     """Lee y valida la línea base de excepciones; cualquier defecto -> AuditError."""
+    today = today or datetime.now(timezone.utc).date()
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -478,14 +492,55 @@ def load_baseline(path: Path) -> list[dict]:
             expires = date.fromisoformat(caduca)
         except ValueError as exc:
             raise AuditError(f"excepción {vid}: «caduca» debe ser AAAA-MM-DD ({caduca!r})") from exc
+        motivo = motivo.strip()
+        max_days = _check_motivo(vid, motivo)
+        if (expires - today).days > max_days:
+            raise AuditError(f"excepción {vid}: «caduca» {caduca} supera el tope de {max_days} días desde "
+                             f"{today.isoformat()} para «{motivo.split(':', 1)[0]}:»")
         if vid in seen:
             raise AuditError(f"excepción {vid}: duplicada")
         seen.add(vid)
-        out.append({"id": vid, "motivo": motivo.strip(), "caduca": expires})
+        out.append({"id": vid, "motivo": motivo, "caduca": expires})
     return out
 
 
-def apply_gate(rep: dict, exceptions: list[dict], fail_on: str, today: date) -> dict:
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise AuditError(f"ratchet: no se pudo ejecutar git: {exc}") from exc
+
+
+def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, str]:
+    """{id: caduca} de la línea base tal como está en `ref`. Sin fichero en `ref` -> {} (todo es alta)."""
+    if _git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode != 0:
+        raise AuditError(f"ratchet: la referencia {ref!r} no existe en el repo")
+    top = _git(root, "rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        raise AuditError(f"ratchet: {root} no es un repo git")
+    try:
+        rel = Path(baseline).resolve().relative_to(Path(top.stdout.strip()).resolve()).as_posix()
+    except ValueError as exc:
+        raise AuditError(f"ratchet: la línea base {baseline} está fuera del repo") from exc
+    if _git(root, "cat-file", "-e", f"{ref}:{rel}").returncode != 0:
+        return {}
+    shown = _git(root, "show", f"{ref}:{rel}")
+    try:
+        data = json.loads(shown.stdout) if shown.returncode == 0 else None
+        entries = data["exceptions"]
+        return {str(e["id"]).strip(): str(e.get("caduca", "")) for e in entries}
+    except (ValueError, KeyError, TypeError) as exc:
+        raise AuditError(f"ratchet: la línea base en {ref} es ilegible") from exc
+
+
+def apply_ratchet(exceptions: list[dict], base: dict[str, str], ref: str) -> dict:
+    new = sorted(e["id"] for e in exceptions if e["id"] not in base)
+    extended = sorted(e["id"] for e in exceptions
+                      if e["id"] in base and e["caduca"].isoformat() > base[e["id"]])
+    return {"base": ref, "new": new, "extended": extended}
+
+
+def apply_gate(rep: dict, exceptions: list[dict], fail_on: str, today: date, ratchet: dict | None = None) -> dict:
     threshold = FAIL_ON_RANK[fail_on]
     by_id = {e["id"]: e for e in exceptions}
     used: set[str] = set()
@@ -504,9 +559,11 @@ def apply_gate(rep: dict, exceptions: list[dict], fail_on: str, today: date) -> 
             expired.append({**row, "caduca": max(m["caduca"] for m in matches).isoformat()})
         blocking.append(row)
     stale = sorted(e["id"] for e in exceptions if e["id"] not in used)
+    grew = bool(ratchet and (ratchet["new"] or ratchet["extended"]))
     return {"fail_on": fail_on, "today": today.isoformat(),
-            "result": "bloquea" if blocking else "pasa",
-            "blocking": blocking, "excepted": excepted, "expired": expired, "stale": stale}
+            "result": "bloquea" if blocking or grew else "pasa",
+            "blocking": blocking, "excepted": excepted, "expired": expired, "stale": stale,
+            "ratchet": ratchet}
 
 
 def render_gate(g: dict) -> str:
@@ -520,6 +577,12 @@ def render_gate(g: dict) -> str:
         lines.append(f"  exceptuado hasta {e['caduca']}: {e['id']} — {e['motivo']}")
     for s in g["stale"]:
         lines.append(f"  excepción sobrante (sin aviso actual, retírala): {s}")
+    r = g.get("ratchet")
+    if r:
+        for i in r["new"]:
+            lines.append(f"  EXCEPCIÓN NUEVA {i} respecto a {r['base']}: requiere revisión humana")
+        for i in r["extended"]:
+            lines.append(f"  CADUCIDAD AMPLIADA {i} respecto a {r['base']}: requiere revisión humana")
     lines.append(f"Bloquean: {len(g['blocking'])}  |  exceptuados: {len(g['excepted'])}  |  "
                  f"caducados: {len(g['expired'])}  |  sobrantes: {len(g['stale'])}")
     if g["blocking"]:
@@ -566,10 +629,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--list", action="store_true", help="solo lista los lockfiles descubiertos")
     ap.add_argument("--fail-on", choices=sorted(FAIL_ON_RANK), help="gate: sale 1 ante avisos de esta severidad o peor")
     ap.add_argument("--baseline", metavar="EXCEPCIONES.json", help="gate: línea base de excepciones (obligatoria con --fail-on)")
+    ap.add_argument("--ratchet-base", metavar="REF", help="gate: ref de git cuya línea base solo puede encoger "
+                    "(una excepción nueva o una caducidad ampliada sale 1)")
     ap.add_argument("--today", metavar="AAAA-MM-DD", help="fecha para la caducidad de excepciones (por defecto hoy, UTC)")
     args = ap.parse_args(argv)
     if args.fail_on and not args.baseline:
         ap.error("--fail-on exige --baseline")
+    if args.ratchet_base and not args.fail_on:
+        ap.error("--ratchet-base exige --fail-on")
     prefix = "ERROR: el gate de dependencias falla cerrado, no se pudo auditar: " if args.fail_on else "ERROR: "
     try:
         if args.list:
@@ -581,10 +648,14 @@ def main(argv: list[str] | None = None) -> int:
                 today = date.fromisoformat(args.today) if args.today else datetime.now(timezone.utc).date()
             except ValueError as exc:
                 raise AuditError(f"--today no es AAAA-MM-DD: {args.today!r}") from exc
-            exceptions = load_baseline(Path(args.baseline))
+            exceptions = load_baseline(Path(args.baseline), today=today)
+            ratchet = None
+            if args.ratchet_base:
+                base = load_ratchet_base(Path(args.root).resolve(), Path(args.baseline), args.ratchet_base)
+                ratchet = apply_ratchet(exceptions, base, args.ratchet_base)
         rep = run(args)
         if args.fail_on:
-            gate = rep["gate"] = apply_gate(rep, exceptions, args.fail_on, today)
+            gate = rep["gate"] = apply_gate(rep, exceptions, args.fail_on, today, ratchet)
     except AuditError as exc:
         print(f"{prefix}{exc}", file=sys.stderr)
         return 2
@@ -595,7 +666,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(rep, indent=2, ensure_ascii=False))
     else:
         print(render_table(rep) + (render_gate(gate) if gate else ""))
-    return 1 if gate and gate["blocking"] else 0
+    return 1 if gate and gate["result"] == "bloquea" else 0
 
 
 if __name__ == "__main__":
