@@ -18,6 +18,8 @@ Disparadores por el texto del turno:
   respuesta en stdin antes de cerrar el turno; anota la decisión.
 - contiene «MUERE»: el proceso sale con código 3 a mitad de turno.
 - contiene «FRASES»: contesta «Primera frase. Segunda frase.» en tres partes.
+- contiene «LARGO»: emite una parte y espera; un `control_request`
+  interrupt corta el turno sin salir del proceso.
 - contiene «SINRED»: emite system/api_retry y termina con un result
   subtype success + is_error true (lo medido sin red).
 
@@ -105,6 +107,27 @@ def main():
                  "event": {"type": "content_block_delta", "index": 0,
                            "delta": {"type": "text_delta", "text": "Empie"}}})
             sys.exit(3)
+        if "LARGO" in text:
+            # Generación larga: emite una parte y espera la siguiente línea de
+            # stdin. Si es un interrupt (medido: confirmación en ~10 ms, user
+            # «[Request interrupted by user]» y result error_during_execution),
+            # corta el turno y el proceso SIGUE vivo para el siguiente.
+            out({"type": "stream_event", "session_id": session_id,
+                 "event": {"type": "content_block_delta", "index": 0,
+                           "delta": {"type": "text_delta", "text": "Contando: uno "}}})
+            nxt = json.loads(sys.stdin.readline() or "{}")
+            log({"received": nxt, "pid": os.getpid()})
+            req = nxt.get("request") or {}
+            if nxt.get("type") == "control_request" and req.get("subtype") == "interrupt":
+                out({"type": "control_response", "response": {
+                    "subtype": "success", "request_id": nxt.get("request_id"),
+                    "response": {"still_queued": []}}})
+                out({"type": "user", "session_id": session_id, "message": {
+                    "role": "user", "content": [
+                        {"type": "text", "text": "[Request interrupted by user]"}]}})
+                out({"type": "result", "subtype": "error_during_execution",
+                     "is_error": False, "session_id": session_id, "pid": os.getpid()})
+                continue
         denials = []
         if "PERMISO" in text:
             out({"type": "assistant", "session_id": session_id, "message": {
