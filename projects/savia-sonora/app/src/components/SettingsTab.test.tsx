@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SettingsTab } from "./SettingsTab";
 
 vi.mock("@/lib/api", () => ({
@@ -69,5 +69,21 @@ describe("SettingsTab", () => {
   it("renderiza los ajustes con el título en español", async () => {
     render(<SettingsTab />);
     await waitFor(() => expect(screen.getByText("Ajustes")).toBeInTheDocument());
+  });
+
+  // SE-537 D7: el texto de la conversación se guarda en local; el audio solo
+  // si la persona lo activa aquí. Apagado por defecto.
+  it("el audio de las conversaciones se guarda solo si la persona lo activa", async () => {
+    (api.updateSettings as ReturnType<typeof vi.fn>).mockResolvedValue({});
+    render(<SettingsTab />);
+    const toggle = await screen.findByLabelText("Guardar el audio de las conversaciones");
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(
+      screen.getByText(/El texto se guarda siempre en tu equipo/),
+    ).toBeInTheDocument();
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(api.updateSettings).toHaveBeenCalledWith({ conversationSaveAudio: true }),
+    );
   });
 });
