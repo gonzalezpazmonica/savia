@@ -3,23 +3,17 @@
 The core (`TtsCore`) is synchronous and driven step by step with a fake
 clock and a fake sink, so ordering is deterministic. `TtsWorkerProcess`
 runs the same core in a child process; its tests use the deterministic
-engine double and a null sink. Real Kokoro is only exercised by an opt-in
-test and only when its weights are already in the local cache.
+engine double and a null sink. Engine and cold-cache tests live in
+test_speech_engine.py.
 """
 
-import os
 import socket
 import time
 
 import numpy as np
 import pytest
 
-from services.conversation.speech_engine import (
-    DeterministicEngine,
-    KokoroEngine,
-    ModelMissing,
-    kokoro_cached,
-)
+from services.conversation.speech_engine import DeterministicEngine
 from services.conversation.tts_worker import (
     FakeClock,
     FakeSink,
@@ -218,36 +212,6 @@ def test_engine_failing_mid_turn_reports_once_and_no_network(no_network):
     assert no_network == []
 
 
-def test_cold_cache_does_not_download_and_reports_missing_model(tmp_path, no_network, monkeypatch):
-    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
-    assert kokoro_cached(tmp_path) is False
-    engine = KokoroEngine(cache_dir=tmp_path)
-    with pytest.raises(ModelMissing) as exc:
-        engine.load()
-    assert exc.value.message == "falta el modelo de voz"
-    assert list(tmp_path.iterdir()) == []  # nothing written to the cache
-    assert no_network == []
-
-    rec = Recorder()
-    clock = FakeClock()
-    core = TtsCore(KokoroEngine(cache_dir=tmp_path), FakeSink(clock), rec, clock=clock)
-    core.load()
-    assert rec.of("speech-unavailable") == [
-        {"reason": "model-missing", "message": "falta el modelo de voz"}
-    ]
-    assert no_network == []
-
-
-def test_kokoro_cached_requires_weights_config_and_voice(tmp_path):
-    snap = tmp_path / "models--hexgrad--Kokoro-82M" / "snapshots" / "abc"
-    (snap / "voices").mkdir(parents=True)
-    (snap / "config.json").write_text("{}")
-    (snap / "kokoro-v1_0.pth").write_bytes(b"x")
-    assert kokoro_cached(tmp_path, voice="ef_dora") is False
-    (snap / "voices" / "ef_dora.pt").write_bytes(b"x")
-    assert kokoro_cached(tmp_path, voice="ef_dora") is True
-
-
 # ------------------------------------------------- coordinator (D3, D4)
 
 
@@ -389,18 +353,3 @@ def test_worker_process_with_broken_engine_reports_no_voice():
     finally:
         worker.stop()
     assert rec.of("speech-unavailable") == [{"reason": "engine-failed", "message": "no tengo voz"}]
-
-
-# ------------------------------------------------- real Kokoro (opt-in)
-
-
-@pytest.mark.skipif(
-    os.environ.get("VOICEFLOW_KOKORO_TESTS") != "1" or not kokoro_cached(),
-    reason="real Kokoro only when VOICEFLOW_KOKORO_TESTS=1 and weights already cached",
-)
-def test_real_kokoro_from_cache_without_network(no_network):
-    engine = KokoroEngine()
-    engine.load()
-    pcm = engine.synthesize("Hola, soy Savia.")
-    assert pcm.size > 0 and np.all(np.isfinite(pcm))
-    assert no_network == []
