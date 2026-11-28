@@ -12,7 +12,6 @@ import time
 
 import numpy as np
 import pytest
-
 from services.conversation.speech_engine import DeterministicEngine
 from services.conversation.tts_worker import (
     FakeClock,
@@ -185,7 +184,7 @@ def test_broken_engine_says_no_voice_as_text_and_makes_no_network_call(no_networ
     sink = FakeSink(clock)
     core = TtsCore(DeterministicEngine(fail_load=True), sink, rec, clock=clock)
     core.load()
-    coord = SpeechCoordinator(core, rec)
+    coord = SpeechCoordinator(core)
     coord.on_session_event("turn-started", {})
     coord.on_session_event("text-delta", {"text": "Las PR de hoy van bien. "})
     coord.on_session_event("text-delta", {"text": "Hay dos abiertas."})
@@ -227,7 +226,7 @@ class FakeSession:
 
 def test_first_sentence_is_queued_before_turn_finished():
     core, _, rec, clock = make_core()
-    coord = SpeechCoordinator(core, rec, clock=clock)
+    coord = SpeechCoordinator(core)
     coord.on_session_event("turn-started", {})
     clock.advance(1.0)
     coord.on_session_event("text-delta", {"text": "Hola, soy Savia. Ahora "})
@@ -247,10 +246,10 @@ def test_first_sentence_is_queued_before_turn_finished():
 
 
 def test_interrupt_speech_does_not_cancel_the_turn():
-    core, sink, rec, clock = make_core()
+    core, _sink, rec, _clock = make_core()
     session = FakeSession()
     indicator = WorkIndicator()
-    coord = SpeechCoordinator(core, rec, clock=clock)
+    coord = SpeechCoordinator(core)
 
     def session_event(name, payload):
         indicator.on_event(name, payload)
@@ -276,8 +275,8 @@ def test_interrupt_speech_does_not_cancel_the_turn():
 
 
 def test_new_turn_gets_new_epoch_and_speaks_again_after_interrupt():
-    core, _, rec, clock = make_core()
-    coord = SpeechCoordinator(core, rec, clock=clock)
+    core, _, rec, _clock = make_core()
+    coord = SpeechCoordinator(core)
     coord.on_session_event("turn-started", {})
     coord.on_session_event("text-delta", {"text": "Uno. "})
     coord.interrupt_speech()

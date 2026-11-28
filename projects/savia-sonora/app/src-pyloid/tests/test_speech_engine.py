@@ -9,7 +9,6 @@ import socket
 
 import numpy as np
 import pytest
-
 from services.conversation.speech_engine import (
     DeterministicEngine,
     EngineFailed,

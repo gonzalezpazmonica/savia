@@ -10,7 +10,6 @@ import math
 
 import numpy as np
 import pytest
-
 from services.conversation.speech_level import LevelMeter, block_rms, render_block
 
 
@@ -90,8 +89,8 @@ def test_drain_drops_older_epoch_and_coalesces_backlog():
 
 
 def test_accumulate_does_no_serialisation_or_io(monkeypatch):
-    import json
     import builtins
+    import json
 
     def boom(*a, **k):
         raise AssertionError("no JSON or I/O inside the audio path")
