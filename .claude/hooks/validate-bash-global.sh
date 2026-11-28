@@ -45,9 +45,13 @@ if [[ "$STRING_COMMAND" -eq 1 && -n "$COMMAND" ]]; then
   # The legacy grep rules are intentionally not rewritten in F5A. Keep their
   # historical embedded-word matches on the full path as a conservative guard.
   LEGACY_RULE_ERE='git[[:space:]]+(commit|add)|rm[[:space:]]+-rf[[:space:]]+/|chmod[[:space:]]+777|curl[[:space:]]+.*\|[[:space:]]*(ba)?sh|gh[[:space:]]+pr[[:space:]]+review.*--approve|gh[[:space:]]+pr[[:space:]]+merge.*--admin|^[[:space:]]*sudo[[:space:]]'
+  # P1-5: `merge`/`approve`/`review`/`graphql` en cualquier forma (mergePullRequest,
+  # $G pr merge, gh pr review -a, GraphQL desde fichero…) van al analizador.
   if ! [[ "$COMMAND_LOWER" =~ $RELEVANCE_ERE ]] \
     && ! [[ "$COMMAND_LOWER_PLAIN" =~ $RELEVANCE_ERE ]] \
-    && ! [[ "$COMMAND_LOWER" =~ $LEGACY_RULE_ERE ]]; then
+    && ! [[ "$COMMAND_LOWER" =~ $LEGACY_RULE_ERE ]] \
+    && [[ "$COMMAND_LOWER_PLAIN" != *merge* && "$COMMAND_LOWER_PLAIN" != *approve* \
+       && "$COMMAND_LOWER_PLAIN" != *review* && "$COMMAND_LOWER_PLAIN" != *graphql* ]]; then
     exit 0
   fi
 fi
@@ -161,6 +165,30 @@ fi
 if echo "$COMMAND" | grep -iE 'gh[[:space:]]+pr[[:space:]]+merge.*--admin' > /dev/null; then
   echo "BLOQUEADO: --admin bypass de protección de rama. Requiere revisión humana." >&2
   exit 2
+fi
+
+# P1-5: fusión o aprobación de PR por caminos alternativos (`gh api …/pulls/N/merge`,
+# `command|env|exec gh pr merge`, `/usr/bin/gh`, `\gh`, comillas, `bash -c`, `eval`,
+# subshells, GraphQL mergePullRequest, `gh pr review -a`). El analizador normaliza la
+# orden (scripts/lib/merge_path_guard.py): 0 = permitido, 3 = bloqueado con motivo.
+# Sin Python, timeout o cualquier otro fallo: BLOQUEAR (fail-closed). La fusión legítima
+# va por scripts/merge-sprint.sh, cuya orden no contiene nada de esto.
+_PLAIN_LOWER="${_PLAIN,,}"
+if [[ "$_PLAIN_LOWER" == *merge* || "$_PLAIN_LOWER" == *approve* \
+   || "$_PLAIN_LOWER" == *review* || "$_PLAIN_LOWER" == *graphql* ]]; then
+  MERGE_GUARD="$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/merge_path_guard.py"
+  _MG_TIMEOUT=(); command -v timeout >/dev/null 2>&1 && _MG_TIMEOUT=(timeout 5)
+  _mg_rc=1; _mg_out=""
+  if command -v python3 >/dev/null 2>&1 && [[ -f "$MERGE_GUARD" ]]; then
+    _mg_out=$(printf '%s' "$COMMAND" | "${_MG_TIMEOUT[@]}" python3 -I "$MERGE_GUARD" 2>/dev/null); _mg_rc=$?
+  fi
+  if [[ $_mg_rc -eq 3 ]]; then
+    echo "BLOQUEADO: ${_mg_out:-fusión o aprobación de PR}. La fusión va por scripts/merge-sprint.sh con grant de la operadora." >&2
+    exit 2
+  elif [[ $_mg_rc -ne 0 ]]; then
+    echo "BLOQUEADO: analizador de fusiones no disponible o falló (rc=$_mg_rc, fail-closed) con 'merge'/'approve'/'review'/'graphql' en la orden." >&2
+    exit 2
+  fi
 fi
 
 # Bloquear sudo sin excepción explícita
