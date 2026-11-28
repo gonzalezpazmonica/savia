@@ -113,6 +113,14 @@ class TestCommand:
         assert cmd[cmd.index("--output-format") + 1] == "stream-json"
         assert "--include-partial-messages" in cmd
 
+    def test_default_command_uses_manual_permissions_without_prompts(self):
+        # Medición S0: «default» no es un modo válido en 2.1.330; manual +
+        # --permission-prompts none rechaza al momento y nunca se cuelga.
+        cmd = build_claude_command("claude")
+        assert cmd[cmd.index("--permission-mode") + 1] == "manual"
+        assert cmd[cmd.index("--permission-prompts") + 1] == "none"
+        assert "--verbose" in cmd  # stream-json lo exige con -p
+
     def test_default_command_never_skips_permissions(self):
         cmd = " ".join(build_claude_command("claude"))
         assert "dangerously" not in cmd
@@ -211,6 +219,18 @@ class TestPermissions:
         # La herramienta en curso se anuncia por evento real, no por relleno.
         assert rec.of("tool-running")[0]["name"] == "Bash"
 
+    def test_one_denial_shows_one_notice(self, workspace, fake_env):
+        # La misma denegación llega por system/permission_denied, tool_result
+        # y result.permission_denials: un solo aviso.
+        rec = Recorder()
+        s = make_session(workspace, rec)
+        try:
+            s.send_turn("PERMISO")
+            assert rec.wait_count("turn-finished", 1)
+        finally:
+            s.stop()
+        assert len(rec.of("permission-needed")) == 1
+
     def test_control_request_is_denied_never_allowed(self, workspace, fake_env):
         rec = Recorder()
         s = make_session(workspace, rec)
@@ -226,6 +246,42 @@ class TestPermissions:
         assert body["response"]["behavior"] == "deny"
         assert "allow" not in json.dumps(replies[0])
         assert rec.of("permission-needed")[0]["text"] == PERMISSION_TEXT
+
+
+class TestOffline:
+    def test_api_retry_signals_offline_early_and_error_result_is_not_an_answer(
+            self, workspace, fake_env):
+        rec = Recorder()
+        s = make_session(workspace, rec)
+        try:
+            s.send_turn("SINRED")
+            assert rec.wait_count("turn-finished", 1)
+        finally:
+            s.stop()
+        names = rec.names()
+        assert "session-offline" in names
+        assert names.index("session-offline") < names.index("turn-finished")
+        assert len(rec.of("session-offline")) == 1  # una vez por turno, no por reintento
+        finished = rec.of("turn-finished")[0]
+        # subtype success + is_error true: no es una respuesta (no se lee).
+        assert finished["is_error"] is True
+        assert rec.of("text-delta") == []
+        # El texto del error no se presenta como respuesta: va aparte.
+        assert finished["text"] == ""
+        assert "API Error" in finished["error"]
+
+    def test_successful_turn_after_offline_is_normal(self, workspace, fake_env):
+        rec = Recorder()
+        s = make_session(workspace, rec)
+        try:
+            s.send_turn("SINRED")
+            assert rec.wait_count("turn-finished", 1)
+            s.send_turn("hola")
+            assert rec.wait_count("turn-finished", 2)
+        finally:
+            s.stop()
+        assert rec.of("turn-finished")[1]["is_error"] is False
+        assert len([e for e in read_log(fake_env) if "argv" in e]) == 1
 
 
 class TestRestart:

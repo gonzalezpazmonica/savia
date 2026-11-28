@@ -22,8 +22,14 @@ Reglas que este módulo garantiza:
 Eventos (`emit(name, payload)`): turn-started, text-delta, tool-running,
 turn-finished, permission-needed, session-offline.
 
-Estado: probado solo con una sesión falsa (tests/fixtures/). El formato de
-los mensajes sigue la documentación pública de stream-json; el arranque contra
+Formato ajustado a la medición de Claude Code 2.1.330 en Linux
+(docs/evidence/se537/s0-medicion-stream-json.md): `--permission-mode manual`
+con `--permission-prompts none` rechaza al momento sin colgarse;
+`system/permission_denied` informa del rechazo; `system/api_retry` es la señal
+temprana de «sin red» (el `result` tarda ~176 s); un `result` con
+`is_error: true` no es una respuesta aunque su `subtype` sea `success`.
+
+Estado: probado solo con una sesión falsa (tests/fixtures/). El arranque contra
 la CLI real en el Mac está pendiente (SE-537, riesgo «Mac sin probar»).
 """
 
@@ -52,7 +58,10 @@ Emit = Callable[[str, Optional[dict]], None]
 def build_claude_command(
     claude_bin: str = "claude", resume_session_id: Optional[str] = None
 ) -> list[str]:
-    """Orden de la sesión persistente. Sin ningún modo que salte permisos."""
+    """Orden de la sesión persistente. Sin ningún modo que salte permisos.
+
+    `manual` + `--permission-prompts none`: lo que pide permiso se rechaza al
+    instante y la sesión no espera una respuesta que nadie va a dar."""
     cmd = [
         claude_bin,
         "-p",
@@ -62,6 +71,10 @@ def build_claude_command(
         "stream-json",
         "--include-partial-messages",
         "--verbose",
+        "--permission-mode",
+        "manual",
+        "--permission-prompts",
+        "none",
     ]
     if resume_session_id:
         cmd += ["--resume", resume_session_id]
@@ -126,6 +139,7 @@ class ClaudeSession:
         self._deltas_since_assistant = 0
         self._tools: dict[str, str] = {}
         self._permission_seen: set[str] = set()
+        self._offline_signalled = False
         self._starts = 0
         self._starts_since_success = 0
 
@@ -296,6 +310,20 @@ class ClaudeSession:
         if kind == "system":
             if msg.get("session_id"):
                 self._session_id = msg["session_id"]
+            subtype = msg.get("subtype")
+            if subtype == "permission_denied":
+                self._permission_needed(
+                    msg.get("tool_use_id") or msg.get("tool_name") or "?",
+                    msg.get("tool_name") or "herramienta",
+                )
+            elif subtype == "api_retry" and not self._offline_signalled:
+                # Sin red la CLI reintenta ~3 min; se avisa al primer reintento.
+                self._offline_signalled = True
+                self._emit("session-offline", {
+                    "turn_id": self._current_turn(),
+                    "reason": "no hay conexión con la sesión (la CLI está reintentando)",
+                    "retrying": True,
+                })
         elif kind == "stream_event":
             self._handle_stream_event(msg.get("event") or {})
         elif kind == "assistant":
@@ -386,17 +414,26 @@ class ClaudeSession:
         if msg.get("session_id"):
             self._session_id = msg["session_id"]
         turn_id = self._active.popleft() if self._active else None
-        text = msg.get("result")
-        if not isinstance(text, str):
-            text = "".join(self._buffer)
         is_error = bool(msg.get("is_error")) or msg.get("subtype") not in (None, "success")
+        result_text = msg.get("result") if isinstance(msg.get("result"), str) else None
+        payload_extra = {}
+        if is_error:
+            # Un error de API no es una respuesta: el texto es solo lo que la
+            # sesión llegó a escribir; el error va aparte.
+            text = "".join(self._buffer)
+            payload_extra["error"] = result_text or msg.get("subtype") or "error"
+        else:
+            text = result_text if result_text is not None else "".join(self._buffer)
         self._buffer = []
         self._deltas_since_assistant = 0
         self._tools.clear()
         self._permission_seen.clear()
+        self._offline_signalled = False
         if not is_error:
             self._starts_since_success = 0
-        self._emit("turn-finished", {"turn_id": turn_id, "text": text, "is_error": is_error})
+        self._emit("turn-finished", {
+            "turn_id": turn_id, "text": text, "is_error": is_error, **payload_extra,
+        })
 
     def _emit(self, name: str, payload: Optional[dict]) -> None:
         try:
