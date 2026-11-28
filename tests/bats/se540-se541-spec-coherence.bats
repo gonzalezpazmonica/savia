@@ -87,7 +87,8 @@ section() {
   # AC de regresión con los dos casos del hallazgo, Stop bloqueando.
   run grep -n '^| AC-4 |' "$S540"
   [[ "$output" == *'tail -5'* ]]
-  [[ "$output" == *'|| true'* ]]
+  # En una celda de tabla la barra va escapada: `pytest \|\| true`.
+  [[ "$output" == *'\|\| true'* ]]
   [[ "$output" == *'green'* ]]
   [[ "$output" == *'Stop'* ]]
 }

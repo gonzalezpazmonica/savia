@@ -57,11 +57,11 @@ Estado por `session_id` en `${XDG_RUNTIME_DIR:-$TMPDIR}/savia-tdd-gate-<uid>/<se
 | PreToolUse escritura a producción | fase `idle` o `test` | **bloqueo** (exit 2) con el motivo y el paso siguiente |
 | Stop | `PROD_DIRTY=1` | bloqueo: falta una suite verde posterior al último cambio |
 
-**Suite completa** es la orden de test declarada para el proyecto en `**Test command:**` (D2) ejecutada tal cual, sin filtro de ficheros, de tests ni de nombres añadido (`-k`, `-f`, `--filter`, rutas sueltas). Sin orden declarada, la suite completa es la orden reconocida de D2 sin argumentos de selección. Una orden con filtro cuenta como orden de test para las transiciones de fase, nunca para limpiar `PROD_DIRTY`.
+**Suite completa** es la orden de test declarada para el proyecto en `**Test command:**` (D2) ejecutada tal cual, sin filtro de ficheros, de tests ni de nombres añadido (`-k`, `-f`, `--filter`, rutas sueltas). Sin orden declarada no hay suite completa: la forma completa cambia por herramienta (`go test` sin `./...` prueba solo el paquete actual; `bats` sin ruta falla), así que el hook no la adivina, ninguna orden limpia `PROD_DIRTY` y el aviso de Stop dice que falta declarar `**Test command:**`. Una orden con filtro cuenta como orden de test para las transiciones de fase, nunca para limpiar `PROD_DIRTY`.
 
 ### D2 — Qué es una orden de test
 
-Una lista cerrada en el propio hook: `bats`, `pytest`, `python3 -m pytest|unittest`, `npm|pnpm|bun test`, `npx vitest|jest`, `node --test`, `go test`, `cargo test`, `dotnet test`, `mvn test`, `gradle test`, `./gradlew test`, `bash scripts/validate-ci-local.sh`. Un proyecto puede añadir la suya en `projects/<p>/CLAUDE.md` con `**Test command:** …`; el hook la lee como literal, nunca como patrón. Una salida filtrada por `| tail`, `| grep` o `| head` no cuenta como rojo (el código de salida es el del filtro) y el hook lo dice.
+Una lista cerrada en el propio hook: `bats`, `pytest`, `python3 -m pytest|unittest`, `npm|pnpm|bun test`, `npx vitest|jest`, `node --test`, `go test`, `cargo test`, `dotnet test`, `mvn test`, `gradle test`, `./gradlew test`, `bash scripts/validate-ci-local.sh`. Un proyecto puede añadir la suya en `projects/<p>/CLAUDE.md` con `**Test command:** …`; el hook la lee como literal, nunca como patrón. La raíz del workspace (sesiones fuera de `projects/<p>`, el caso más frecuente) declara la suya con la misma línea en el `CLAUDE.md` raíz; hoy no existe, S1 propone una en su PR y la fija la operadora. `bash scripts/validate-ci-local.sh`, con o sin `--quick`, es orden de test para las fases, pero no es suite completa salvo que sea literalmente la orden declarada. Una orden con tubería (`| tail`, `| grep`, `| head`…), encadenada con `;`, `&&` o `||`, dentro de un subshell o de una sustitución, o con el código de salida redirigido, no cuenta como rojo ni como verde (el código de salida que ve el hook puede ser el del último eslabón, como `tail` o `true`), no limpia `PROD_DIRTY` y el hook lo dice. No se confía en `pipefail`: el hook no ve las opciones del shell.
 
 ### D3 — Escrituras a producción por Bash
 
@@ -89,7 +89,7 @@ La cabecera del hook cita la referencia (davila7/claude-code-templates, commit `
 
 **Regla de S0 (b):** las transiciones `test→red` y `red→green` dependen de un código de salida fiable. Hoy ningún hook del repositorio lo lee: todos leen `tool_response.output` o `.content`. Si S0 no encuentra un campo fiable en un frontend, **sin campo fiable no hay rojo-verde en ese frontend**: allí el gate se queda en su comportamiento actual y la spec lo declara; no se infiere el código de salida del texto de la salida.
 
-S1 sale en modo aviso (`additionalContext`, sin bloquear) una semana; pasa a bloqueante con la revisión de la PR de S2 y la cifra de S0 delante.
+S1 sale en modo aviso (`additionalContext`, sin bloquear) una semana; pasa a bloqueante con la revisión de la PR de S2, la cifra de S0 delante y la orden de la raíz declarada (sin ella, Stop bloquearía siempre en la raíz).
 
 ## Criterios de aceptación
 
@@ -98,7 +98,7 @@ S1 sale en modo aviso (`additionalContext`, sin bloquear) una semana; pasa a blo
 | AC-1 | Editar producción en fase `idle` con un test ya existente en el repositorio bloquea (hoy pasa: caso de regresión del problema 1) | S1 |
 | AC-2 | Secuencia test → orden de test que falla → editar producción → orden que pasa: permitido en cada paso y fase final `green` | S1 |
 | AC-3 | **Negativo:** cambiar un test y que la orden pase a la primera no abre producción; el aviso «no ha fallado todavía» aparece | S1 |
-| AC-4 | **Negativo:** `pytest … \| tail -5` con fallo real no cuenta como rojo y el hook explica por qué | S1 |
+| AC-4 | **Negativo:** `pytest … \| tail -5` con fallo real no cuenta como rojo y el hook explica por qué; en fase `green` con `PROD_DIRTY=1`, `pytest \| tail -5` y `pytest \|\| true` con fallos reales no limpian `PROD_DIRTY` y `Stop` sigue bloqueando | S1 |
 | AC-5 | **Negativo:** fichero de estado con `PHASE=$(touch /tmp/x)` no ejecuta nada (fichero testigo ausente) y se trata como `idle` | S1 |
 | AC-6 | **Negativo:** directorio de estado que es un enlace simbólico: bloqueo, no salida 0 | S1 |
 | AC-7 | `Stop` con `PROD_DIRTY=1` bloquea; tras una suite completa en verde, deja cerrar | S1 |
@@ -106,8 +106,8 @@ S1 sale en modo aviso (`additionalContext`, sin bloquear) una semana; pasa a blo
 | AC-9 | Con `.claude/tdd-gate.off` creado por la persona, ninguna transición bloquea y queda una línea en el log | S1 |
 | AC-10 | **Negativo:** `echo x > src/app.py` en fase `idle` bloquea; el mismo texto dentro de un heredoc que escribe un test no | S2 |
 | AC-11 | El corpus de paridad da el mismo veredicto en bash y TS para todas las entradas de AC-1 a AC-10 | S2 |
-| AC-13 | **Negativo (regresión):** rojo → verde con la suite completa → otra edición de producción en `green` (`PROD_DIRTY=1`) → suite completa en verde: `PROD_DIRTY=0` y `Stop` deja cerrar; con la misma secuencia y una orden filtrada al final, `Stop` sigue bloqueando | S1 |
 | AC-12 | Los 22 tests actuales de `tests/hooks/test-tdd-gate.bats` siguen verdes o se reescriben con motivo en la PR (el criterio de «existe test» cambia a propósito) | S1 |
+| AC-13 | **Negativo (regresión):** rojo → verde con la suite completa → otra edición de producción en `green` (`PROD_DIRTY=1`) → suite completa en verde: `PROD_DIRTY=0` y `Stop` deja cerrar; con la misma secuencia y una orden filtrada al final, `Stop` sigue bloqueando | S1 |
 
 ## Fuera de alcance
 
