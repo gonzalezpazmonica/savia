@@ -6,8 +6,10 @@ Imita `claude -p --input-format stream-json --output-format stream-json
 contesta por stdout con líneas JSON del mismo formato que la CLI (system/init,
 stream_event con text_delta, assistant, result).
 
-No es la CLI real: la forma de los mensajes sigue la documentación pública
-de stream-json; la medición real va en docs/evidence/se537/ (otra rama).
+No es la CLI real. La forma de los mensajes sigue la medición de Claude Code
+2.1.330 en Linux (docs/evidence/se537/s0-medicion-stream-json.md, rama
+agent/docs-20261128-se537-medicion): un system/init por turno,
+system/permission_denied, system/api_retry y result con is_error.
 
 Disparadores por el texto del turno:
 - contiene «PERMISO»: pide una herramienta que necesita permiso y el turno
@@ -15,6 +17,8 @@ Disparadores por el texto del turno:
 - contiene «CONTROL»: emite un `control_request` can_use_tool y espera la
   respuesta en stdin antes de cerrar el turno; anota la decisión.
 - contiene «MUERE»: el proceso sale con código 3 a mitad de turno.
+- contiene «SINRED»: emite system/api_retry y termina con un result
+  subtype success + is_error true (lo medido sin red).
 
 Variables de entorno:
 - FAKE_CLAUDE_LOG: fichero donde anota cada línea recibida (JSON por línea).
@@ -70,6 +74,18 @@ def main():
             continue
         turn += 1
         text = text_of(msg)
+        # Medido: cada turno emite otro system/init con el mismo session_id.
+        out({"type": "system", "subtype": "init", "session_id": session_id,
+             "cwd": os.getcwd()})
+        if "SINRED" in text:
+            for attempt in (1, 2):
+                out({"type": "system", "subtype": "api_retry", "attempt": attempt,
+                     "max_retries": 10, "retry_delay_ms": 512, "error_status": None,
+                     "error": "unknown", "session_id": session_id})
+            out({"type": "result", "subtype": "success", "is_error": True,
+                 "session_id": session_id, "pid": os.getpid(),
+                 "result": "API Error: Can't reach the API server — check your internet or DNS (EAI_AGAIN)"})
+            continue
         if "MUERE" in text:
             out({"type": "stream_event", "session_id": session_id,
                  "event": {"type": "content_block_delta", "index": 0,
@@ -81,6 +97,9 @@ def main():
                 "role": "assistant", "content": [
                     {"type": "tool_use", "id": "tu_1", "name": "Bash",
                      "input": {"command": "gh pr list"}}]}})
+            out({"type": "system", "subtype": "permission_denied", "session_id": session_id,
+                 "tool_name": "Bash", "tool_use_id": "tu_1",
+                 "message": "gh in '/tmp' needs approval."})
             out({"type": "user", "session_id": session_id, "message": {
                 "role": "user", "content": [
                     {"type": "tool_result", "tool_use_id": "tu_1", "is_error": True,
