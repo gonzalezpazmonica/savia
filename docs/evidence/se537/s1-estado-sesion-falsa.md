@@ -39,7 +39,7 @@ Además: directorio sin configurar o inexistente → no hay sesión (`TestWorksp
 
 ## Pendiente
 
-1. **Arrancar Sonora en el Mac** (riesgo «Mac sin probar»): Pyloid, Qt WebEngine, micrófono y atajos. `hotkey.py` en macOS usa la librería `keyboard` y necesita permisos de Accesibilidad (pregunta abierta 3).
+1. **Arrancar Sonora en el Mac** (riesgo «Mac sin probar»): Pyloid, Qt WebEngine, micrófono y atajos. Los atajos en macOS tienen backend propio con comprobación de Accesibilidad (pregunta abierta 3, `p3-atajos-macos.md`), probado solo con dobles.
 2. Repetir en el Mac, con la cuenta que toque y el directorio real de Savia, lo que la medición dejó para allí (su sección 8).
 3. Ajustes en la interfaz para el directorio y el atajo de conversación: hoy solo por RPC `update_settings`.
 4. De S3, no de S1: `interrupt` por stdin para cortar el turno sin red (la CLI reintenta ~3 min), frase fija de D5, egreso y caché fría.
