@@ -172,8 +172,10 @@ PY
 # La revisora es identidad de autoridad: va a ~/.savia/preferences.yaml (de la
 # persona, 600, fuera del workspace), nunca a pm-config.local.md, que puede
 # escribir cualquier agente del workspace (savia-env.sh ya no la lee de ahí).
+# Si no puede escribirla (valor no válido, enlace, error), setup termina con
+# fallo: callar y salir con 0 dejaría creer que la revisora quedó puesta.
 apply_reviewer(){
-  python3 -I - "$PREFS_FILE" "$STATE_FILE" <<'PY' || return 0
+  python3 -I - "$PREFS_FILE" "$STATE_FILE" <<'PY' || { err "revisora no escrita en $PREFS_FILE"; APPLY_FAILED=1; }
 import json,os,re,stat,sys
 p,st=sys.argv[1],sys.argv[2]
 s=json.load(open(st)) or {}; reviewer=(s.get("autonomy") or {}).get("autonomous_reviewer")
@@ -183,10 +185,12 @@ if not re.fullmatch(r"@?[A-Za-z0-9][A-Za-z0-9._-]*", reviewer):
     print("! revisora no valida (solo letras, digitos, . _ -):", repr(reviewer)); raise SystemExit(1)
 d=os.path.dirname(p); os.makedirs(d,exist_ok=True)
 if os.stat(d).st_mode & 0o022: os.chmod(d, os.stat(d).st_mode & ~0o022)
+if os.path.islink(d) or os.path.islink(p):
+    print("! preferences.yaml o su carpeta es un enlace; no se escribe:", p); raise SystemExit(1)
 lines=[l.rstrip("\n") for l in open(p)] if os.path.exists(p) else []
 lines=[l for l in lines if not re.match(r"\s*autonomous_reviewer\s*:", l)]
 lines.append(f'autonomous_reviewer: "{reviewer}"')
-fd=os.open(p, os.O_WRONLY|os.O_CREAT|os.O_TRUNC, 0o600)
+fd=os.open(p, os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW, 0o600)
 with os.fdopen(fd,"w") as f: f.write("\n".join(lines)+"\n")
 os.chmod(p, 0o600)
 print("preferences.yaml autonomous_reviewer:", p)
@@ -389,7 +393,7 @@ PY
     vaults) apply_vaults ;; federation) apply_fed ;; backends) apply_backend ;;
     autonomy) apply_pmc ;; *) apply_all ;;
   esac
-  exit 0
+  exit "${APPLY_FAILED:-0}"
 }
 
 mkdir -p "$SHOME"
