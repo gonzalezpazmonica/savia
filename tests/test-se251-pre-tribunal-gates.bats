@@ -21,6 +21,10 @@ SCRIPT="scripts/pre-tribunal-gates.sh"
 
 setup() {
   cd "${BATS_TEST_DIRNAME}/.."
+  # Los tests de G1/G3/G4 usan el savia-env.sh real: necesitan una revisora
+  # resuelta para no detenerse en G2. Sin ella, savia-env devuelve el centinela
+  # @local-user, que G2 trata como «sin revisora» y bloquea.
+  export SAVIA_AUTONOMOUS_REVIEWER="@revisora-de-prueba"
 }
 
 # ── Structure tests ──────────────────────────────────────────────────────────

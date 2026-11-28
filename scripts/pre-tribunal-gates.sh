@@ -119,7 +119,10 @@ fi
 # ── G2: Autonomous Reviewer Gate ─────────────────────────────────────────────
 if [[ -f "$SAVIA_ENV_SCRIPT" ]]; then
   reviewer=$(bash "$SAVIA_ENV_SCRIPT" reviewer 2>/dev/null || true)
-  if [[ -z "$reviewer" || "$reviewer" == '""' || "$reviewer" == "''" ]]; then
+  # @local-user es el centinela de savia-env.sh para «sin revisora»: nunca una
+  # identidad. Se compara sin espacios ni comillas alrededor.
+  reviewer_bare=$(printf '%s' "$reviewer" | tr -d '[:space:]"'\''')
+  if [[ -z "$reviewer_bare" || "$reviewer_bare" == "@local-user" ]]; then
     emit_result "G2" "BLOCK" "AUTONOMOUS_REVIEWER unresolvable — cannot proceed without reviewer"
     exit 1
   fi
