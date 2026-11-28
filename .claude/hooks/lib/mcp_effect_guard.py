@@ -394,6 +394,11 @@ def strictest_class(tool: str, tree: dict[str, str], remote: dict[str, str]) -> 
     return a if RANK[a] >= RANK[b] else b
 
 
+# Lo que el motivo dice del registro: solo es cierto si la línea se escribió (main lo corrige si no).
+LOGGED_NOTE = "Queda en el registro de decisiones."
+NOT_LOGGED_NOTE = "No se pudo guardar en el registro de decisiones."
+
+
 def decide(raw: bytes, root: str, env, frontend: str = "claude", pin_fixed: bool = False,
            remote_reader=read_remote) -> Verdict:
     auto = autonomous(env)
@@ -404,10 +409,11 @@ def decide(raw: bytes, root: str, env, frontend: str = "claude", pin_fixed: bool
         log["decision"] = "deny"
         reason = v.reason
         if log.get("class") == "webfetch":
-            # Nadie puede contestar «¿La abro?»: rechazo en afirmativo y la línea para el aviso de la mañana.
+            # Nadie puede contestar «¿La abro?»: rechazo en afirmativo y la línea queda en el registro de
+            # decisiones. Aún no hay quien la lleve al aviso de la mañana (pendiente en la spec, S1).
             log["summary"] = blocked_notice(v.reason, log.get("host", ""))
             reason = (f"Rechazado sin preguntar: no hay nadie delante (ejecución sin persona); "
-                      f"{log['summary']}. Queda en el aviso de la mañana.")
+                      f"{log['summary']}. {LOGGED_NOTE}")
         v = Verdict("deny", reason, log)
     return v
 
@@ -553,10 +559,11 @@ def log_path(root: str, env) -> str:
     return os.path.join(root, "output", "mcp-effect-guard", "decisions.jsonl")
 
 
-def write_log(v: Verdict, root: str, env, frontend: str) -> None:
-    """Una línea por decisión que no es «pasa en silencio». Si falla, la decisión no cambia."""
+def write_log(v: Verdict, root: str, env, frontend: str) -> bool:
+    """Una línea por decisión que no es «pasa en silencio». Si falla, la decisión no cambia; devuelve si quedó
+    escrita (True también cuando no había nada que escribir)."""
     if not v.log:
-        return
+        return True
     entry = {"ts": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "frontend": frontend,
              "autonomous": autonomous(env), **v.log}
     try:
@@ -565,7 +572,8 @@ def write_log(v: Verdict, root: str, env, frontend: str) -> None:
         with open(path, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except OSError:
-        pass
+        return False
+    return True
 
 
 def main(argv: list[str]) -> int:
@@ -580,7 +588,9 @@ def main(argv: list[str]) -> int:
     a = ap.parse_args(argv)
     raw = sys.stdin.buffer.read()
     v = decide(raw, a.root, os.environ, a.frontend, a.pin_fixed and a.frontend == "opencode")
-    write_log(v, a.root, os.environ, a.frontend)
+    if not write_log(v, a.root, os.environ, a.frontend) and v.reason.endswith(LOGGED_NOTE):
+        # El motivo no puede decir que la línea quedó guardada si no se escribió.
+        v = Verdict(v.decision, v.reason[: -len(LOGGED_NOTE)] + NOT_LOGGED_NOTE, v.log)
     if a.json:
         sys.stdout.write(json.dumps(v.as_dict(), ensure_ascii=False) + "\n")
     elif v.decision in ("ask", "deny"):
