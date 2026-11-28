@@ -98,7 +98,7 @@ consume y alimenta vía A2A HTTP — mismo patrón decoplado que SE-308.
 
 ## Cross-platform (Linux / Windows / macOS)
 
-- **App**: Python 3.10+ + Pyloid (PySide6+Qt WebEngine) + React — multiplataforma nativa. Audio: WASAPI (Win) / PipeWire (Linux) / BlackHole (macOS).
+- **App**: Python 3.11+ + Pyloid (PySide6+Qt WebEngine) + React — multiplataforma nativa. Audio: WASAPI (Win) / PipeWire (Linux) / BlackHole (macOS).
 - **Engine TTS**: `savia-kokoro.py` (Python, multiplataforma) es el entry point canónico. Los wrappers bash son POSIX; la app invoca el engine vía **subprocess Python** (nunca bash) para compatibilidad Windows.
 - **Runtime**: `~/.savia/transcriptor/` se mantiene (compatibilidad con datos existentes); un rename a `~/.savia/sonora/` es fase futura con migración de datos.
 
