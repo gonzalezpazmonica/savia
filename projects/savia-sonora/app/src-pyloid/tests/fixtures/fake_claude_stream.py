@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Sesión de Claude FALSA para los tests de SE-537 S1.
+
+Imita `claude -p --input-format stream-json --output-format stream-json
+--include-partial-messages --verbose`: lee un mensaje JSON por línea en stdin y
+contesta por stdout con líneas JSON del mismo formato que la CLI (system/init,
+stream_event con text_delta, assistant, result).
+
+No es la CLI real: la forma de los mensajes sigue la documentación pública
+de stream-json; la medición real va en docs/evidence/se537/ (otra rama).
+
+Disparadores por el texto del turno:
+- contiene «PERMISO»: pide una herramienta que necesita permiso y el turno
+  termina con `permission_denials` (lo que hace -p sin permiso concedido).
+- contiene «CONTROL»: emite un `control_request` can_use_tool y espera la
+  respuesta en stdin antes de cerrar el turno; anota la decisión.
+- contiene «MUERE»: el proceso sale con código 3 a mitad de turno.
+
+Variables de entorno:
+- FAKE_CLAUDE_LOG: fichero donde anota cada línea recibida (JSON por línea).
+- FAKE_CLAUDE_EXIT_AT_START=1: sale nada más arrancar (sesión caída).
+"""
+
+import json
+import os
+import sys
+import uuid
+
+
+def out(obj):
+    sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def log(obj):
+    path = os.environ.get("FAKE_CLAUDE_LOG")
+    if path:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(obj, ensure_ascii=False) + "\n")
+
+
+def text_of(msg):
+    content = (msg.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content
+    parts = []
+    for block in content or []:
+        if isinstance(block, dict) and block.get("type") == "text":
+            parts.append(block.get("text", ""))
+    return "".join(parts)
+
+
+def main():
+    if os.environ.get("FAKE_CLAUDE_EXIT_AT_START") == "1":
+        sys.exit(2)
+    session_id = "fake-" + uuid.uuid4().hex[:8]
+    if "--resume" in sys.argv:
+        session_id = sys.argv[sys.argv.index("--resume") + 1]
+    log({"argv": sys.argv[1:], "cwd": os.getcwd(), "pid": os.getpid()})
+    out({"type": "system", "subtype": "init", "session_id": session_id,
+         "cwd": os.getcwd()})
+    turn = 0
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        msg = json.loads(line)
+        log({"received": msg, "pid": os.getpid()})
+        if msg.get("type") != "user":
+            continue
+        turn += 1
+        text = text_of(msg)
+        if "MUERE" in text:
+            out({"type": "stream_event", "session_id": session_id,
+                 "event": {"type": "content_block_delta", "index": 0,
+                           "delta": {"type": "text_delta", "text": "Empie"}}})
+            sys.exit(3)
+        denials = []
+        if "PERMISO" in text:
+            out({"type": "assistant", "session_id": session_id, "message": {
+                "role": "assistant", "content": [
+                    {"type": "tool_use", "id": "tu_1", "name": "Bash",
+                     "input": {"command": "gh pr list"}}]}})
+            out({"type": "user", "session_id": session_id, "message": {
+                "role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "tu_1", "is_error": True,
+                     "content": "Claude requested permissions to use Bash, but you haven't granted it yet."}]}})
+            denials = [{"tool_name": "Bash", "tool_use_id": "tu_1",
+                        "tool_input": {"command": "gh pr list"}}]
+        if "CONTROL" in text:
+            out({"type": "control_request", "request_id": "req_1", "request": {
+                "subtype": "can_use_tool", "tool_name": "Bash",
+                "input": {"command": "ls /tmp"}}})
+            reply = json.loads(sys.stdin.readline())
+            log({"control_reply": reply, "pid": os.getpid()})
+        pieces = [f"Turno {turn}: ", "hola ", "desde ", "la sesión."]
+        for piece in pieces:
+            out({"type": "stream_event", "session_id": session_id,
+                 "event": {"type": "content_block_delta", "index": 0,
+                           "delta": {"type": "text_delta", "text": piece}}})
+        full = "".join(pieces)
+        out({"type": "assistant", "session_id": session_id, "message": {
+            "role": "assistant", "content": [{"type": "text", "text": full}]}})
+        out({"type": "result", "subtype": "success", "is_error": False,
+             "session_id": session_id, "result": full, "pid": os.getpid(),
+             "permission_denials": denials})
+
+
+if __name__ == "__main__":
+    main()
