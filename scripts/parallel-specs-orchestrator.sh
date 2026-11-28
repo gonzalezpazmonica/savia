@@ -39,6 +39,8 @@
 # Reference: docs/rules/domain/autonomous-safety.md (gates inviolables)
 
 set -uo pipefail
+# shellcheck source=lib/placeholder-subst.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/placeholder-subst.sh"
 
 ROOT="${PROJECT_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 SPECS_DIR="${SPECS_DIR:-${ROOT}/docs/propuestas}"
@@ -137,17 +139,16 @@ allocate_ports() {
 # Build resolved command per spec (placeholder substitution)
 resolve_cmd() {
   local cmd="$1" worktree="$2" spec_id="$3" budget="$4" ports="$5"
-  # El resultado va a bash -c: cada valor entra entrecomillado con %q para que
-  # un id de spec como 'SE-9$(orden)' llegue como texto y no se ejecute
-  # (barrido de interpolación 2026-11-27). Reemplazo entre comillas: sin
-  # patsub_replacement sobre '&'.
-  local q_wt q_id q_budget q_ports
-  q_wt=$(printf '%q' "$worktree"); q_id=$(printf '%q' "$spec_id")
-  q_budget=$(printf '%q' "$budget"); q_ports=$(printf '%q' "$ports")
-  cmd="${cmd//\{worktree\}/"$q_wt"}"
-  cmd="${cmd//\{spec_id\}/"$q_id"}"
-  cmd="${cmd//\{budget\}/"$q_budget"}"
-  cmd="${cmd//\{ports\}/"$q_ports"}"
+  # El resultado va a bash -c. Cada marcador se sustituye por una referencia a
+  # la variable que spawn_worker exporta (SPEC_WORKER_*), nunca por el valor:
+  # un id de spec como 'SE-9$(orden)' no entra como código, tampoco si la
+  # plantilla entrecomilla el marcador (barrido 2026-11-27, revisión
+  # 2026-11-28). Los valores se reciben para mantener la firma.
+  : "$worktree" "$spec_id" "$budget" "$ports"
+  cmd=$(placeholder_subst "$cmd" worktree SPEC_WORKER_WORKTREE)
+  cmd=$(placeholder_subst "$cmd" spec_id SPEC_WORKER_ID)
+  cmd=$(placeholder_subst "$cmd" budget SPEC_WORKER_BUDGET)
+  cmd=$(placeholder_subst "$cmd" ports SPEC_WORKER_PORTS)
   echo "${cmd}"
 }
 

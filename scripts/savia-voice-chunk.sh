@@ -29,6 +29,8 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SPLITTER="$SCRIPT_DIR/lib/sentence-splitter.py"
+# shellcheck source=lib/placeholder-subst.sh
+source "$SCRIPT_DIR/lib/placeholder-subst.sh"
 
 usage() {
   sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# //; s/^#//'
@@ -142,15 +144,15 @@ synthesize_chunk() {
   local idx="$1" chunk_text="$2"
   local out_wav
   out_wav=$(printf '%s/chunk_%04d.wav' "$WORKDIR" "$idx")
-  # Los valores entran en la plantilla ya entrecomillados con %q: la plantilla
-  # se evalúa, pero el texto del usuario llega como un solo argumento literal
-  # y nunca como orden (barrido de interpolación 2026-11-27). El reemplazo va
-  # entre comillas para que patsub_replacement no convierta '&' en lo casado.
-  local q_out q_text
-  q_out=$(printf '%q' "$out_wav")
-  q_text=$(printf '%q' "$chunk_text")
-  local cmd="${TTS_CMD//\{out\}/"$q_out"}"
-  cmd="${cmd//\{text\}/"$q_text"}"
+  # {out} y {text} se sustituyen por referencias a $SAVIA_TTS_OUT y
+  # $SAVIA_TTS_TEXT, nunca por el valor: el texto del usuario no entra como
+  # código en lo que se evalúa, tanto si la plantilla deja {text} suelto como
+  # si lo entrecomilla (barrido 2026-11-27, revisión 2026-11-28). Cada trozo
+  # corre en su propio subproceso, así que el export no se pisa entre trozos.
+  export SAVIA_TTS_OUT="$out_wav" SAVIA_TTS_TEXT="$chunk_text"
+  local cmd
+  cmd=$(placeholder_subst "$TTS_CMD" out SAVIA_TTS_OUT)
+  cmd=$(placeholder_subst "$cmd" text SAVIA_TTS_TEXT)
   if ! eval "$cmd" >/dev/null 2>"$WORKDIR/chunk_${idx}.err"; then
     echo "ERROR: TTS failed for chunk $idx" >&2
     cat "$WORKDIR/chunk_${idx}.err" >&2
