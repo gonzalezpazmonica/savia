@@ -73,8 +73,8 @@ Cuando no hay nota que cubra la pregunta, una frase al principio de la respuesta
 
 ### Confirmación
 
-- fecha: pendiente
-- respuesta: pendiente (Confirmación pendiente: las escenas no se han enseñado a la persona)
+- fecha: 2026-11-28
+- respuesta: «Sí, es eso». Respuesta de la operadora, por pregunta interactiva, a las escenas 1 a 4 tal como figuran arriba.
 
 ## Slice S0 — Prototipo navegable
 
