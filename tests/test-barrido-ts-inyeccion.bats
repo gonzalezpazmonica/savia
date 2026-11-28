@@ -107,6 +107,30 @@ EOF
   [[ "$output" == *"RES agent/demo"* ]]
 }
 
+@test "block-proposal-as-source: un fichero de main modificado después en una rama agent/* no es proposal" {
+  # Revisión 2026-11-28: con `git log --all -1` el último commit de la ruta solo estaba en agent/x
+  # y el guard declaraba proposal un fichero que existe en main.
+  local r="$T/r3"
+  git init -q -b main "$r"
+  echo base > "$r/doc.md"
+  git -C "$r" add doc.md
+  git -C "$r" -c user.email=t@t -c user.name=t commit -q -m base
+  git -C "$r" checkout -q -b agent/x
+  echo cambio >> "$r/doc.md"
+  git -C "$r" -c user.email=t@t -c user.name=t commit -q -am cambio
+  git -C "$r" checkout -q main
+  cat > "$T/p.ts" <<EOF
+import { getProposalBranch } from "$REPO_ROOT/.opencode/plugins/guards/block-proposal-as-source.ts";
+console.log("RES", getProposalBranch("doc.md"));
+console.log("ABS", getProposalBranch("$r/doc.md"));
+EOF
+  cd "$r"
+  run_ts "$T/p.ts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"RES null"* ]]
+  [[ "$output" == *"ABS null"* ]]
+}
+
 # ── .opencode guard tdd-gate: la extensión de la ruta se metía en una RegExp sin escapar ──
 
 @test "tdd-gate: una ruta con metacaracteres de regex en la extensión no lanza SyntaxError" {

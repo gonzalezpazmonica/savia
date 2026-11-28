@@ -268,3 +268,37 @@ FAKE
   [ "$status" -eq 2 ]
   [ ! -e "$BATS_TEST_TMPDIR/PWNED_cc" ]
 }
+
+# ── Revisión 2026-11-28: plantillas que entrecomillan {text} ──────────────────
+# %q emite $'…' ante un tabulador; dentro de "…" o '…' eso deja $(…) vivo. El
+# texto debe llegar entero, sin barras añadidas y sin ejecutarse, sea cual sea
+# el entrecomillado de la plantilla.
+
+@test "seguridad: plantilla con \"{text}\" y tabulador no ejecuta órdenes ni añade barras" {
+  local d="$BATS_TEST_TMPDIR" t
+  t=$(printf 'hola mundo\tx$(touch %s/pwn1)' "$d")
+  SAVIA_TTS_CMD='printf %s "{text}" > {out}; cp {out} '"$d"'/got1' \
+    run bash "$CHUNK_ABS" --text "$t" --out "$d/o1.wav" --no-fade
+  [ ! -e "$d/pwn1" ]
+  [ -f "$d/got1" ]
+  [ "$(cat "$d/got1")" = "$t" ]
+}
+
+@test "seguridad: plantilla con '{text}' y tabulador no ejecuta órdenes ni añade barras" {
+  local d="$BATS_TEST_TMPDIR" t
+  t=$(printf 'hola mundo\tx$(touch %s/pwn2)' "$d")
+  SAVIA_TTS_CMD="printf %s '{text}' > {out}; cp {out} $d/got2" \
+    run bash "$CHUNK_ABS" --text "$t" --out "$d/o2.wav" --no-fade
+  [ ! -e "$d/pwn2" ]
+  [ -f "$d/got2" ]
+  [ "$(cat "$d/got2")" = "$t" ]
+}
+
+@test "seguridad: {text} dentro de una cadena \"…\" más larga llega literal" {
+  local d="$BATS_TEST_TMPDIR" t
+  t=$(printf 'uno  dos\t$(touch %s/pwn3) *' "$d")
+  SAVIA_TTS_CMD='printf %s "dice: {text}" > {out}; cp {out} '"$d"'/got3' \
+    run bash "$CHUNK_ABS" --text "$t" --out "$d/o3.wav" --no-fade
+  [ ! -e "$d/pwn3" ]
+  [ "$(cat "$d/got3")" = "dice: $t" ]
+}
