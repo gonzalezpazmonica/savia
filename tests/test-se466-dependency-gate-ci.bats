@@ -88,3 +88,50 @@ job_block() {
     "$ROOT/docs/security/osv-baseline.json"
   [ "$status" -eq 0 ]
 }
+
+# --- AC3/AC4 por CLI (solo stdlib: la CI ejecuta BATS, no los .py de pytest) ---
+gate_fixture() {
+  G="$BATS_TEST_TMPDIR/g"; mkdir -p "$G"
+  printf 'pillow==9.0.0\n' > "$G/requirements.txt"
+  printf '{"batch":{"results":[{"vulns":[{"id":"%s"}]}]},"vulns":{"%s":{"id":"%s","aliases":[]%s}}}' \
+    "$1" "$1" "$1" "$2" > "$G/off.json"
+  printf '{"version":1,"exceptions":[%s]}' "$3" > "$G/base.json"
+}
+run_gate() {
+  python3 -I "$ROOT/scripts/osv-lockfile-audit.py" --root "$G" --lockfile requirements.txt \
+    --offline "$G/off.json" --fail-on high --baseline "$G/base.json" --today 2026-11-28
+}
+HIGH_SEV=',"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"}]'
+
+@test "AC3 CLI: aviso alto fuera de la línea base sale 1 y lo nombra" {
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" ""
+  run run_gate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"BLOQUEA GHSA-aaaa-bbbb-cccc"* ]]
+}
+
+@test "AC3 CLI: el mismo aviso con excepción vigente sale 0" {
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable: test","caduca":"2027-01-31"}'
+  run run_gate
+  [ "$status" -eq 0 ]
+}
+
+@test "AC3 CLI: aviso sin severidad fuera de la línea base sale 1" {
+  gate_fixture RUSTSEC-2024-0001 "" ""
+  run run_gate
+  [ "$status" -eq 1 ]
+}
+
+@test "excepción caducada vuelve a bloquear (CLI)" {
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable","caduca":"2026-11-27"}'
+  run run_gate
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"CADUCADA"* ]]
+}
+
+@test "AC4 CLI: excepción sin motivo falla cerrado (2)" {
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","caduca":"2027-01-31"}'
+  run run_gate
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"falla cerrado"* ]]
+}

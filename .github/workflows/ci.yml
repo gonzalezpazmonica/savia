@@ -756,19 +756,15 @@ jobs:
 
   dependency-audit:
     runs-on: ubuntu-latest
-    name: Dependency Audit (SE-258 Slice 5)
+    name: Dependency Audit (SE-466 gate OSV)
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
-      - name: npm audit (lockfiles versionados, SE-425)
-        run: |
-          npm audit --prefix scripts --audit-level=high || true
-          npm audit --prefix projects/savia-vaults --audit-level=high || true
-      - name: Python deps check (venv)
-        run: |
-          command -v python3
-          python3 -m pip list --outdated 2>/dev/null | head -20 || true
+          persist-credentials: false
+      # Bloquea ante avisos altos, críticos o sin severidad de cualquier lockfile versionado
+      # que no tengan excepción vigente. Sin red u OSV caído: sale 2 y el job falla cerrado.
+      - name: Gate OSV de lockfiles (SE-466 S3)
+        run: python3 -I scripts/osv-lockfile-audit.py --fail-on high --baseline docs/security/osv-baseline.json
