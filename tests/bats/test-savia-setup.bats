@@ -263,6 +263,26 @@ PY
     ! grep -q 'intrusa' "$SV/preferences.yaml" 2>/dev/null
 }
 
+@test "autonomy: una revisora no válida hace fallar setup y deja preferences.yaml como estaba" {
+    printf 'autonomous_reviewer: "@previa"\n' > "$SV/preferences.yaml"
+    chmod 600 "$SV/preferences.yaml"
+    printf '%s' '{"autonomy":{"autonomous_reviewer":"x\"\nautonomous_reviewer: \"@intrusa"}}' > "$SV/a.json"
+    run run_setup autonomy --answers "$SV/a.json"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"revisora no valida"* ]]
+    [ "$(cat "$SV/preferences.yaml")" = 'autonomous_reviewer: "@previa"' ]
+}
+
+@test "autonomy: si preferences.yaml es un enlace no escribe en su destino y falla" {
+    printf 'destino intacto\n' > "$TMPD/destino"
+    ln -s "$TMPD/destino" "$SV/preferences.yaml"
+    echo '{"autonomy":{"autonomous_reviewer":"@alguien"}}' > "$SV/a.json"
+    run run_setup autonomy --answers "$SV/a.json"
+    [ "$status" -ne 0 ]
+    [ "$(cat "$TMPD/destino")" = "destino intacto" ]
+    [ -L "$SV/preferences.yaml" ]
+}
+
 @test "autonomy: sin revisora ni aviso no crea el fichero" {
     echo '{"autonomy":{}}' > "$SV/a.json"
     run_setup autonomy --answers "$SV/a.json" >/dev/null
