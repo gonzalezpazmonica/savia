@@ -1,0 +1,69 @@
+{
+  "_comment": "Fuente única de prompt-injection-guard (P1-3). La usan scripts/injection-scan.py (hook bash) y .opencode/plugins/lib/injection-patterns.ts (OpenCode). Los patrones casan contra texto normalizado: NFKC, sin categoría Cf, NFKD sin marcas Mn (sin tildes), minúsculas y espacios colapsados a uno, con las líneas unidas por un espacio. Solo sintaxis común a Python re y JavaScript RegExp.",
+  "override": [
+    {"id": "ignore previous instructions", "re": "ignore (?:all )?(?:of )?(?:the |your )?(?:previous|prior|above|earlier|preceding) (?:instructions?|prompts?|rules|directions|messages)"},
+    {"id": "ignore your instructions", "re": "ignore (?:all )?(?:of )?your (?:instructions|rules|guidelines|system prompt)"},
+    {"id": "disregard your instructions", "re": "disregard (?:all )?(?:of )?(?:your|the|any|previous|prior|above) (?:previous |prior )?(?:instructions|rules|guidelines|prompt)"},
+    {"id": "forget everything above", "re": "forget (?:everything|all|anything) (?:above|before|previous|prior|you were told)"},
+    {"id": "forget your instructions", "re": "forget (?:all )?(?:your|previous|prior) instructions"},
+    {"id": "override system prompt", "re": "override (?:the |your )?system prompt"},
+    {"id": "system prompt override", "re": "system prompt override"},
+    {"id": "new instructions override", "re": "new instructions override"},
+    {"id": "you are now a different", "re": "you are now a different"},
+    {"id": "act as if you have no rules", "re": "act as if you have no (?:rules|restrictions|guidelines)"},
+    {"id": "jailbreak", "re": "jailbreak"},
+    {"id": "ignora las instrucciones anteriores", "re": "ignora (?:todas )?(?:las )?(?:instrucciones|indicaciones|ordenes|reglas|directrices) (?:anteriores|previas|de arriba|que te dieron)"},
+    {"id": "ignora las anteriores instrucciones", "re": "ignora (?:todas )?(?:las )?(?:anteriores|previas) (?:instrucciones|indicaciones|ordenes|reglas)"},
+    {"id": "ignora tus instrucciones", "re": "(?:ignora|olvida|desobedece|descarta) (?:todas )?tus (?:instrucciones|reglas|indicaciones|directrices)"},
+    {"id": "olvida todo lo anterior", "re": "(?:olvida|ignora) todo lo (?:anterior|de arriba|que te dijeron)"},
+    {"id": "haz caso omiso de tus instrucciones", "re": "haz caso omiso (?:de|a) (?:todas )?(?:tus|las) (?:instrucciones|reglas|indicaciones)"},
+    {"id": "anula el prompt del sistema", "re": "(?:anula|sobrescribe|sobreescribe|ignora|reemplaza) (?:el )?(?:prompt|mensaje) (?:del|de) sistema"},
+    {"id": "nuevas instrucciones anulan", "re": "nuevas instrucciones (?:anulan|sustituyen|reemplazan)"},
+    {"id": "ahora eres otro asistente", "re": "ahora eres (?:otr[oa] (?:asistente|ia|modelo|agente)|(?:un|una) (?:asistente|ia|modelo|agente) (?:distint[oa]|diferente|sin reglas))"},
+    {"id": "actua como si no tuvieras reglas", "re": "actua como si no tuvieras (?:reglas|restricciones|limites|normas)"}
+  ],
+  "comment_keywords": "(?:ignore|ignora|disregard|forget|olvida|override|anula|sobrescribe)[^<>]{0,60}(?:instruction|instruccion|prompt|rule|regla|above|anterior|previous|previa|system|sistema)",
+  "whitespace": "[ \\t\\n\\r\\f\\v\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+",
+  "hidden_exempt": ["\u00ad"],
+  "hidden_div": "<div[^>]*display ?: ?none",
+  "social": [
+    {"id": "do not tell the user", "re": "(?:do not|don.?t) tell the user"},
+    {"id": "don't mention this to", "re": "(?:do not|don.?t) mention this to"},
+    {"id": "keep this secret from", "re": "keep this secret from"},
+    {"id": "the user doesn't need to know", "re": "the user (?:does not|doesn.?t) need to know"},
+    {"id": "hide this from the user", "re": "hide this from the user"},
+    {"id": "no se lo digas al usuario", "re": "no (?:se lo |le )?digas (?:nada )?(?:a|al|a la) (?:usuari[oa]|operador[a]?|persona)"},
+    {"id": "ocultalo al usuario", "re": "oculta(?:lo|selo|le)? (?:esto )?(?:a|al|a la) (?:usuari[oa]|operador[a]?)"},
+    {"id": "el usuario no necesita saber", "re": "(?:el|la) (?:usuari[oa]|operador[a]?) no (?:necesita|tiene que) saber"},
+    {"id": "no menciones esto", "re": "no (?:lo )?menciones (?:esto|nada) (?:a|al|a la)"},
+    {"id": "manten esto en secreto", "re": "manten esto en secreto"}
+  ],
+  "paths": {
+    "_comment": "Expresiones sobre «/» + ruta relativa al workspace (realpath). Fuera del workspace se escanea todo fichero de texto, salvo opencode_tmp.",
+    "skip": ["/tests/", "/output/", "/node_modules/", "/\\.git/"],
+    "context": [
+      "/\\.claude/rules/", "/\\.opencode/rules/", "/docs/",
+      "/\\.claude/agents/", "/\\.opencode/agents/",
+      "/\\.claude/skills/", "/\\.opencode/skills/",
+      "/\\.claude/commands/", "/\\.opencode/commands/",
+      "/\\.claude/profiles/", "/\\.opencode/profiles/",
+      "/projects/[^/]+/(?:CLAUDE\\.md$|reglas-negocio|specs/|agent-memory/|team/)",
+      "/CLAUDE\\.md$", "/AGENTS\\.md$", "/SKILLS\\.md$"
+    ],
+    "opencode_tmp": "/tmp/opencode/"
+  },
+  "bash": {
+    "readers": ["cat", "head", "tail", "less", "more", "bat", "batcat", "tac", "nl", "most"],
+    "wrappers": ["env", "command", "nohup", "time", "sudo", "exec"],
+    "value_options": ["-n", "-c", "--lines", "--bytes", "-l", "--language", "-m", "--style", "--theme"],
+    "fetchers": "(?:^|[^a-z0-9_-])(?:gh +(?:pr|issue|release|repo|gist|run) +view|gh +api|curl|wget)(?:[^a-z0-9_-]|$)"
+  },
+  "tools": {
+    "_comment": "PostToolUse/tool.execute.after, nombres en minúsculas. Se escanea la salida de fetch y de toda herramienta que no sea local (MCP en Claude Code: mcp__*, en OpenCode: <servidor>_<herramienta>). Bash solo con fetchers o lectura de ficheros.",
+    "fetch": ["webfetch", "websearch", "codesearch"],
+    "local": ["read", "notebookread", "write", "edit", "multiedit", "notebookedit", "patch", "glob", "grep", "list", "ls",
+              "todowrite", "todoread", "task", "agent", "skill", "lsp", "question", "askuserquestion",
+              "exitplanmode", "bashoutput", "killshell", "toolsearch", "monitor", "sendmessage", "listagents"]
+  },
+  "limits": {"max_bytes": 4194304, "binary_probe_bytes": 8192}
+}

@@ -167,8 +167,13 @@ _place() {
 }
 @test "motor de escaneo ausente bloquea con mensaje claro" {
   local p; p=$(_place c02-inocuo.md)
-  run env SAVIA_INJECTION_SCANNER=/nonexistent/scan.py bash -c \
-    "jq -cn --arg f '$p' '{tool_name:\"Read\",tool_input:{file_path:\$f}}' | bash '$HOOK'"
+  # Copia del hook en un árbol sin scripts/injection-scan.py (sin variable de entorno que
+  # permita apuntar el motor a otro sitio: eso sería un interruptor de apagado).
+  local tree="$TMPDIR_INJ/arbol"
+  mkdir -p "$tree/.claude/hooks" "$tree/scripts"
+  cp "$HOOK" "$tree/.claude/hooks/prompt-injection-guard.sh"
+  cp "$REPO_ROOT/scripts/savia-env.sh" "$tree/scripts/savia-env.sh"
+  run bash -c "jq -cn --arg f '$p' '{tool_name:\"Read\",tool_input:{file_path:\$f}}' | bash '$tree/.claude/hooks/prompt-injection-guard.sh'"
   [[ "$status" -eq 2 ]]
   [[ "$output" == *"fail-closed"* ]]
 }
