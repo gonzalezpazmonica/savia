@@ -39,6 +39,21 @@ Peso por pieza en OpenCode (caracteres / 4): `SKILLS.md` 6.739, `AGENTS.md` 4.08
 - **OpenCode en ejecución real.** OpenCode 1.19.6 rechaza el `opencode.json` del repo («V2 permissions are not supported by OpenCode V1»). Con `opencode2` 2.0.16, `run --standalone -m ollama/qwen2.5:3b-32k` da «Model unavailable» y sin `--standalone` se colgó hasta el timeout. No se usaron los modelos gratuitos de OpenCode Zen para no enviar el texto a un tercero sin decisión. La cifra de OpenCode es la de los ficheros que lista su configuración, contados con el tokenizador de Claude; los plugins `chat.message` de `.opencode/plugins` no están incluidos.
 - El endpoint de conteo de tokens del proveedor (D2) no se usó: no hay `ANTHROPIC_API_KEY` en esta máquina. El recuento sale de `usage` de `claude -p`.
 
+## Precio de los recortes candidatos (mismo método, 2026-11-28)
+
+Mismo método (Haiku, 5 llamadas, mediana − vacío), sobre el total de AC-3 (`--versioned` + `--hooks`). Se vuelve a medir el texto actual y sale igual: 6.273. Cada variante quita secciones enteras del texto (`^## <título>` hasta el siguiente `## `); no se ha cambiado ningún fichero del repo. El guion y el crudo están fuera del repo, con el estado del trabajador.
+
+| Variante | Qué se quita del contexto fijo | Caracteres | Proveedor | Ahorro | AC-3 |
+|---|---|---|---|---|---|
+| actual | — | 13.910 | 6.273 | — | no (+1.273) |
+| O1 | `savia-core.md` § Seguridad autónoma | 11.516 | 5.138 | 1.135 | no (+138) |
+| O2 | `savia-core.md` § Voz (sí/no) + Radical Honesty prohibiciones y obligaciones | 11.729 | 5.431 | 842 | no (+431) |
+| O3 | `docs/critical-facts.md` entero + `CLAUDE.md` § Lazy Reference, § Estructura, § Savia Mobile | 11.734 | 5.234 | 1.039 | no (+234) |
+| O1 + O3 | las dos | 9.336 | 4.098 | 2.175 | sí (−902) |
+| O2 + O3 | las dos | 9.549 | 4.392 | 1.881 | sí (−608) |
+
+O1 + O2 no se midió bien: las dos tocan `savia-core.md` y la combinación conservó solo O1. Ningún recorte suelto basta; hacen falta dos. Cualquier variante cambia el bloque que validó D4d, así que necesitaría otra pasada de D4 antes de S2.
+
 ## Qué falta para AC-3
 
 En Claude Code faltan **1.273 tokens del proveedor** (el 20 % del total) con la regla de D2. No hay ningún recorte aprobado por la spec sin aplicar: D1 (bloque generado, CLAUDE.md sin la tabla «Lazy Reference») ya está en main desde #1527. Cualquier recorte adicional decide qué deja de cargarse, y eso lo decide la operadora (ver la marca de fin del trabajador `c-se511-estado`).
