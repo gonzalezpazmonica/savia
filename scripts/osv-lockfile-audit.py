@@ -15,8 +15,16 @@ Fail-closed:
     listan por fichero en «unpinned» y se cuentan en el resumen;
   - los avisos retirados (`withdrawn`) no cuentan; se informa cuántos.
 
-Salida: 0 = auditoría completa (haya o no avisos; este script informa, el
-gate de CI es otro slice), 2 = no se pudo auditar.
+Salida sin --fail-on: 0 = auditoría completa (haya o no avisos), 2 = no se
+pudo auditar.
+
+Gate (SE-466 S3): `--fail-on high --baseline docs/security/osv-baseline.json`.
+Sale 1 si queda algún aviso de severidad >= umbral («sin severidad» cuenta
+como alto) que no esté cubierto por una excepción vigente de la línea base.
+Cada excepción lleva `id` (el aviso o uno de sus alias), `motivo` y `caduca`
+(AAAA-MM-DD, vigente hasta ese día incluido); una caducada no cubre nada y
+el aviso vuelve a bloquear. Una línea base ausente, rota o con entradas
+incompletas o duplicadas sale 2 (falla cerrado), igual que la red.
 
 Modo offline: `--offline respuesta.json` con la forma
   {"batch": <respuesta de /v1/querybatch>, "vulns": {"<id>": <vuln OSV>}}
@@ -36,6 +44,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
@@ -375,6 +384,8 @@ def build_report(locks: dict[str, set], batch: dict, vulns: dict, queries: list,
                     "id": canon, "ids": [], "severity": label, "cvss": score, "packages": []})
                 if vid not in adv["ids"]:
                     adv["ids"].append(vid)
+                adv.setdefault("aliases", set()).update(
+                    a for a in vuln.get("aliases") or [] if isinstance(a, str))
                 # un alias con severidad conocida gana a uno sin ella (PYSEC suele no traerla)
                 if _known_rank(label) > _known_rank(adv["severity"]):
                     adv["severity"], adv["cvss"] = label, score
@@ -392,6 +403,7 @@ def build_report(locks: dict[str, set], batch: dict, vulns: dict, queries: list,
             e["severity"], e["cvss"] = adv["severity"], adv["cvss"]
     for adv in advisories.values():
         adv["ids"].sort()
+        adv["aliases"] = sorted(adv.get("aliases", set()) - set(adv["ids"]))
         adv["packages"] = sorted(set(adv["packages"]))
     by_sev: dict[str, int] = {}
     for adv in advisories.values():
@@ -431,6 +443,91 @@ def render_table(rep: dict) -> str:
     return "\n".join(lines)
 
 
+# -------------------------------------------------------------------- gate
+FAIL_ON_RANK = {"high": LABEL_RANK["high"], "critical": LABEL_RANK["critical"]}
+
+
+def _gate_rank(label: str) -> int:
+    # fail-closed: «sin severidad» cuenta como alto, no como crítico
+    return LABEL_RANK["high"] if label == "sin severidad" else LABEL_RANK[label]
+
+
+def load_baseline(path: Path) -> list[dict]:
+    """Lee y valida la línea base de excepciones; cualquier defecto -> AuditError."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise AuditError(f"línea base de excepciones ilegible {path}: {exc}") from exc
+    entries = data.get("exceptions") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        raise AuditError(f"línea base {path}: falta la lista «exceptions»")
+    seen: set[str] = set()
+    out = []
+    for n, e in enumerate(entries, 1):
+        if not isinstance(e, dict):
+            raise AuditError(f"excepción #{n}: no es un objeto")
+        vid, motivo, caduca = e.get("id"), e.get("motivo"), e.get("caduca")
+        if not isinstance(vid, str) or not vid.strip():
+            raise AuditError(f"excepción #{n}: falta «id» del aviso")
+        vid = vid.strip()
+        if not isinstance(motivo, str) or not motivo.strip():
+            raise AuditError(f"excepción {vid}: falta «motivo»")
+        try:
+            if not isinstance(caduca, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", caduca):
+                raise ValueError(caduca)
+            expires = date.fromisoformat(caduca)
+        except ValueError as exc:
+            raise AuditError(f"excepción {vid}: «caduca» debe ser AAAA-MM-DD ({caduca!r})") from exc
+        if vid in seen:
+            raise AuditError(f"excepción {vid}: duplicada")
+        seen.add(vid)
+        out.append({"id": vid, "motivo": motivo.strip(), "caduca": expires})
+    return out
+
+
+def apply_gate(rep: dict, exceptions: list[dict], fail_on: str, today: date) -> dict:
+    threshold = FAIL_ON_RANK[fail_on]
+    by_id = {e["id"]: e for e in exceptions}
+    used: set[str] = set()
+    blocking, excepted, expired = [], [], []
+    for adv in rep["advisories"]:
+        if _gate_rank(adv["severity"]) < threshold:
+            continue
+        matches = [by_id[i] for i in sorted({adv["id"], *adv["ids"], *adv.get("aliases", [])}) if i in by_id]
+        used.update(m["id"] for m in matches)
+        live = [m for m in matches if m["caduca"] >= today]
+        row = {"id": adv["id"], "severity": adv["severity"], "cvss": adv["cvss"], "packages": adv["packages"]}
+        if live:
+            excepted.append({**row, "motivo": live[0]["motivo"], "caduca": live[0]["caduca"].isoformat()})
+            continue
+        if matches:
+            expired.append({**row, "caduca": max(m["caduca"] for m in matches).isoformat()})
+        blocking.append(row)
+    stale = sorted(e["id"] for e in exceptions if e["id"] not in used)
+    return {"fail_on": fail_on, "today": today.isoformat(),
+            "result": "bloquea" if blocking else "pasa",
+            "blocking": blocking, "excepted": excepted, "expired": expired, "stale": stale}
+
+
+def render_gate(g: dict) -> str:
+    lines = ["", f"GATE (--fail-on {g['fail_on']}, hoy {g['today']}): {g['result'].upper()}"]
+    for b in g["blocking"]:
+        cv = "-" if b["cvss"] is None else f"{b['cvss']:.1f}"
+        lines.append(f"  BLOQUEA {b['id']}  {b['severity']}  {cv}  {' '.join(b['packages'])}")
+    for e in g["expired"]:
+        lines.append(f"  EXCEPCIÓN CADUCADA el {e['caduca']}: {e['id']} (vuelve a bloquear)")
+    for e in g["excepted"]:
+        lines.append(f"  exceptuado hasta {e['caduca']}: {e['id']} — {e['motivo']}")
+    for s in g["stale"]:
+        lines.append(f"  excepción sobrante (sin aviso actual, retírala): {s}")
+    lines.append(f"Bloquean: {len(g['blocking'])}  |  exceptuados: {len(g['excepted'])}  |  "
+                 f"caducados: {len(g['expired'])}  |  sobrantes: {len(g['stale'])}")
+    if g["blocking"]:
+        lines.append("Para desbloquear: sube la versión afectada o añade una excepción con id, motivo y "
+                     "caduca en la línea base (revisión humana).")
+    return "\n".join(lines)
+
+
 # -------------------------------------------------------------------- main
 def run(args: argparse.Namespace) -> dict:
     root = Path(args.root).resolve()
@@ -467,20 +564,38 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--record", metavar="FICHERO", help="guarda la respuesta de OSV (modo en línea)")
     ap.add_argument("--format", choices=("table", "json"), default="table")
     ap.add_argument("--list", action="store_true", help="solo lista los lockfiles descubiertos")
+    ap.add_argument("--fail-on", choices=sorted(FAIL_ON_RANK), help="gate: sale 1 ante avisos de esta severidad o peor")
+    ap.add_argument("--baseline", metavar="EXCEPCIONES.json", help="gate: línea base de excepciones (obligatoria con --fail-on)")
+    ap.add_argument("--today", metavar="AAAA-MM-DD", help="fecha para la caducidad de excepciones (por defecto hoy, UTC)")
     args = ap.parse_args(argv)
+    if args.fail_on and not args.baseline:
+        ap.error("--fail-on exige --baseline")
+    prefix = "ERROR: el gate de dependencias falla cerrado, no se pudo auditar: " if args.fail_on else "ERROR: "
     try:
         if args.list:
             print("\n".join(discover(Path(args.root).resolve())))
             return 0
+        gate = None
+        if args.fail_on:
+            try:
+                today = date.fromisoformat(args.today) if args.today else datetime.now(timezone.utc).date()
+            except ValueError as exc:
+                raise AuditError(f"--today no es AAAA-MM-DD: {args.today!r}") from exc
+            exceptions = load_baseline(Path(args.baseline))
         rep = run(args)
+        if args.fail_on:
+            gate = rep["gate"] = apply_gate(rep, exceptions, args.fail_on, today)
     except AuditError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"{prefix}{exc}", file=sys.stderr)
         return 2
     except Exception as exc:  # noqa: BLE001 — contrato: cualquier fallo imprevisto es «no se pudo auditar»
-        print(f"ERROR: error inesperado, auditoría no fiable: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(f"{prefix}error inesperado, auditoría no fiable: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
-    print(json.dumps(rep, indent=2, ensure_ascii=False) if args.format == "json" else render_table(rep))
-    return 0
+    if args.format == "json":
+        print(json.dumps(rep, indent=2, ensure_ascii=False))
+    else:
+        print(render_table(rep) + (render_gate(gate) if gate else ""))
+    return 1 if gate and gate["blocking"] else 0
 
 
 if __name__ == "__main__":

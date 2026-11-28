@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "doc": "SE-466 S3. Excepciones del gate OSV (scripts/osv-lockfile-audit.py --fail-on high). Cada entrada: {\"id\": aviso o alias, \"motivo\": \"no alcanzable: ...\" o \"sin versión corregida: ...\", \"caduca\": \"AAAA-MM-DD\"}. Una caducada vuelve a bloquear. La lista solo encoge: cada alta la revisa una persona en su PR.",
+  "exceptions": []
+}
