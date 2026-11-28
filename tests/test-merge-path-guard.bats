@@ -321,3 +321,8 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   guard_passes 'echo hola | base64 -d'
   guard_passes 'at -l'
 }
+
+@test "HOLD P1-1: sin ninguna palabra literal, el atajo inicial del hook no deja pasar" {
+  both_block "\${G}h pr mer\$'g'e 1"
+  both_block "\${G}\${H} \${P}r m\${X}erge 1"
+}
