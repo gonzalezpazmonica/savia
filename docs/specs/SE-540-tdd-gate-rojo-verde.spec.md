@@ -17,7 +17,7 @@ timeline:
 ---
 # SE-540 — El TDD gate exige rojo antes de verde
 
-> **Qué es y qué no es.** Cambia el comportamiento de un gate que ya existe: pasa de «hay un fichero de test» a «un test falló en esta sesión antes de tocar producción y la suite pasó después». No crea autoridad nueva: no concede nada, solo bloquea antes y mejor. No copia código del repositorio externo; se reescribe con su diseño como referencia y con atribución MIT.
+> **Qué es y qué no es.** Cambia el comportamiento de un gate que ya existe: pasa de «hay un fichero de test» a «un test falló en esta sesión antes de tocar producción y la suite pasó después». No concede nada: solo bloquea antes y mejor. Pero D4 añade un límite de autoridad (el interruptor solo lo crea la persona), así que se trata como pieza de autoridad (ver «Choque con la congelación de autoridad»). No copia código del repositorio externo; se reescribe con su diseño como referencia y con atribución MIT.
 
 ## Problema (verificado en main 232c55af6, 2026-11-28)
 
@@ -35,6 +35,10 @@ La referencia externa (`cli-tool/components/hooks/quality-gates/tdd-gate.sh`, 20
 
 Esta spec cubre «tdd-gate rojo-verde». El guard de solo lectura L1 va como enmienda de SE-354; la nota de la puerta queda en Labs, fuera de esta spec.
 
+## Choque con la congelación de autoridad (#1668)
+
+La congelación del 2026-11-25 (`docs/ROADMAP.md`) prohíbe fases nuevas de autoridad hasta conectar las fusionadas. Esta spec cambia un gate bloqueante y D4 añade un límite de autoridad, así que **es una fase nueva de una pieza de autoridad**, aunque solo restringe, igual que la enmienda de SE-354. Por eso D4 y el bloqueo de D1 se prueban con **TDD cruzado** (tests de Claude y de Codex escritos por separado y sumados; el código pasa los dos juegos). Que entre o no bajo la congelación lo decide la operadora en la revisión de la PR; esta spec no lo presupone. Si lo deja congelado, S0 (medición de solo lectura) puede hacerse igual porque no cambia ningún comportamiento.
+
 ## Qué decide esta spec
 
 ### D1 — Máquina de estados por sesión
@@ -47,9 +51,12 @@ Estado por `session_id` en `${XDG_RUNTIME_DIR:-$TMPDIR}/savia-tdd-gate-<uid>/<se
 | PostToolUse `Bash` | orden de test con salida ≠ 0 y fase `test` | → `red` |
 | PostToolUse `Bash` | orden de test con salida 0 y fase `red` | → `green`; `PROD_DIRTY=0` si fue la suite completa |
 | PostToolUse `Bash` | orden de test con salida 0 justo tras cambiar un test | se queda en `test` y avisa: «el test nuevo no ha fallado todavía» |
+| PostToolUse `Bash` | suite completa con salida 0 en cualquier fase | `PROD_DIRTY=0`; la fase no cambia salvo en `red`, que pasa a `green` |
 | PreToolUse escritura a producción | fase `red` o `green` | permitido; `PROD_DIRTY=1` |
 | PreToolUse escritura a producción | fase `idle` o `test` | **bloqueo** (exit 2) con el motivo y el paso siguiente |
 | Stop | `PROD_DIRTY=1` | bloqueo: falta una suite verde posterior al último cambio |
+
+**Suite completa** es la orden de test declarada para el proyecto en `**Test command:**` (D2) ejecutada tal cual, sin filtro de ficheros, de tests ni de nombres añadido (`-k`, `-f`, `--filter`, rutas sueltas). Sin orden declarada, la suite completa es la orden reconocida de D2 sin argumentos de selección. Una orden con filtro cuenta como orden de test para las transiciones de fase, nunca para limpiar `PROD_DIRTY`.
 
 ### D2 — Qué es una orden de test
 
@@ -75,9 +82,11 @@ La cabecera del hook cita la referencia (davila7/claude-code-templates, commit `
 
 | Slice | Entrega | Tier |
 |---|---|---|
-| S0 | Medición de solo lectura: con el gate actual en modo auditoría, cuántas sesiones de `agent/*` de la última semana habrían quedado bloqueadas por D1 y D3 (de `output/agent-runs/` y los transcripts). Sale una cifra y la lista de proyectos sin orden de test reconocible | 1 |
+| S0 | Medición de solo lectura: (a) con el gate actual en modo auditoría, cuántas sesiones de `agent/*` de la última semana habrían quedado bloqueadas por D1 y D3 (de `output/agent-runs/` y los transcripts); sale una cifra y la lista de proyectos sin orden de test reconocible. (b) Captura de la entrada real de PostToolUse Bash en Claude Code y en OpenCode, con una orden que sale con 0 y otra que sale con ≠ 0 (hook de registro de solo nombres de campo y su tipo, sin argumentos ni salida): qué campo trae el código de salida, si existe, y si una orden fallida llega por PostToolUse o por otro evento | 1 |
 | S1 | Máquina de estados, D2 y D4 en bash, con bats; registro en `PostToolUse Bash` y `Stop` | 2 |
 | S2 | D3 (escrituras por Bash) y port TS con el corpus de paridad (D5) | 2 |
+
+**Regla de S0 (b):** las transiciones `test→red` y `red→green` dependen de un código de salida fiable. Hoy ningún hook del repositorio lo lee: todos leen `tool_response.output` o `.content`. Si S0 no encuentra un campo fiable en un frontend, **sin campo fiable no hay rojo-verde en ese frontend**: allí el gate se queda en su comportamiento actual y la spec lo declara; no se infiere el código de salida del texto de la salida.
 
 S1 sale en modo aviso (`additionalContext`, sin bloquear) una semana; pasa a bloqueante con la revisión de la PR de S2 y la cifra de S0 delante.
 
@@ -96,6 +105,7 @@ S1 sale en modo aviso (`additionalContext`, sin bloquear) una semana; pasa a blo
 | AC-9 | Con `.claude/tdd-gate.off` creado por la persona, ninguna transición bloquea y queda una línea en el log | S1 |
 | AC-10 | **Negativo:** `echo x > src/app.py` en fase `idle` bloquea; el mismo texto dentro de un heredoc que escribe un test no | S2 |
 | AC-11 | El corpus de paridad da el mismo veredicto en bash y TS para todas las entradas de AC-1 a AC-10 | S2 |
+| AC-13 | **Negativo (regresión):** rojo → verde con la suite completa → otra edición de producción en `green` (`PROD_DIRTY=1`) → suite completa en verde: `PROD_DIRTY=0` y `Stop` deja cerrar; con la misma secuencia y una orden filtrada al final, `Stop` sigue bloqueando | S1 |
 | AC-12 | Los 22 tests actuales de `tests/hooks/test-tdd-gate.bats` siguen verdes o se reescriben con motivo en la PR (el criterio de «existe test» cambia a propósito) | S1 |
 
 ## Fuera de alcance
