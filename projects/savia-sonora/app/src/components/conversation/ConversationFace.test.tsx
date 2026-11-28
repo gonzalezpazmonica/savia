@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ConversationView } from "./ConversationView";
 import { ConversationFace } from "./ConversationFace";
 
@@ -63,6 +63,36 @@ describe("ConversationFace dentro de ConversationView", () => {
     backend("speech-started", { epoch: 1, seq: 0, text: "Hola." });
     backend("speech-finished", { epoch: 1, seq: 0 });
     expect(face().getAttribute("data-face-mode")).toBe("idle");
+  });
+
+  it("los avisos de S3 conviven con la cara fuera de su hueco", () => {
+    const { face, container } = renderStage();
+    const region = () => container.querySelector("[data-face-region]") as HTMLElement;
+    // Aviso de envío mientras se pulsa.
+    backend("listen-start", { notice: "esto se envía a tu sesión de Claude" });
+    expect(screen.getByRole("status").textContent).toMatch(/se envía a tu sesión de Claude/);
+    expect(face().getAttribute("data-face-mode")).toBe("listening");
+    expect(region().contains(screen.getByRole("status"))).toBe(false);
+    backend("listen-end", {});
+    // «Parar trabajo» y su confirmación con la cara pintada.
+    backend("turn-started", { turn_id: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Parar trabajo" }));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+    expect(face()).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "No, que siga" }));
+    backend("turn-finished", { turn_id: 1, text: "hecho", is_error: false });
+    // Sin red: frase fija en texto y cara en «sin red»; la voz que la dice no la cambia.
+    backend("session-offline", { text: "Ahora no puedo pensar: no hay conexión con mi sesión" });
+    expect(screen.getByTestId("session-offline").textContent).toContain(
+      "Ahora no puedo pensar: no hay conexión con mi sesión",
+    );
+    expect(face().getAttribute("data-face-mode")).toBe("offline");
+    backend("speech-started", { epoch: 3, seq: 0, text: "Ahora no puedo pensar." });
+    expect(face().getAttribute("data-face-mode")).toBe("offline");
+    // Turno nuevo: se borra el aviso y la cara deja «sin red».
+    backend("turn-started", { turn_id: 2 });
+    expect(screen.queryByTestId("session-offline")).toBeNull();
+    expect(face().getAttribute("data-face-mode")).not.toBe("offline");
   });
 
   it("el indicador de trabajo depende solo de los eventos de la sesión", () => {
