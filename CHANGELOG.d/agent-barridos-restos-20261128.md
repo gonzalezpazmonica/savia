@@ -11,3 +11,4 @@ section: Fixed
   - `knowledge-lint.sh --fix` borra las entradas huérfanas de `MEMORY.md` comparando el enlace como texto. Antes lo metía en una orden de `sed`: un enlace como `a|e orden;#` ejecutaba la orden y `.*` vaciaba el índice.
   - `sdd-research-lane.sh` actualiza la línea de frescura sin `sed`: una fecha `--fetched` como `0|;e orden;#` ejecutaba la orden. Los claims con barras invertidas ya no se alteran al guardarse.
   - `model-capability-resolver.sh` entrecomilla cada valor de su salida. Se carga con `source`, y un nombre de modelo como `x;orden` (de `SAVIA_MODEL` o `--model`) ejecutaba la orden.
+  - `azdevops-queries.sh update` pasa campo y valor a `jq` como datos. Antes iban dentro del filtro: un valor como `",x:$ENV.AZURE_DEVOPS_EXT_PAT,y:"` sacaba el PAT por la salida, y un valor con espacios rompía la respuesta después de haber escrito en Azure DevOps.
