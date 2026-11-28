@@ -1,29 +1,51 @@
 #!/usr/bin/env python3
 """merge_path_guard.py — P1-5: fusión y autoaprobación de PRs por caminos alternativos.
 
-Lee una orden de shell por stdin y decide si FUSIONA o APRUEBA una PR de GitHub,
-la escriba como la escriba. Normaliza antes de juzgar:
+Lee una orden de shell por stdin y decide si FUSIONA o APRUEBA una PR de GitHub.
+Es defensa en profundidad: la barrera real es el ruleset de GitHub (revisión
+obligatoria y protección de rama). Una lista de formas prohibidas nunca está
+completa; lo que no puede inspeccionar en las posiciones que juzga, lo bloquea.
+
+Normaliza antes de juzgar:
 
   - comillas y barras invertidas (``\\gh``, ``"gh"``, ``g'h'``): tokenizado POSIX;
+  - comillas ANSI-C (``mer$'g'e``, ``$'\\x6d'``): se decodifican antes;
+  - sustituciones ``$( … )``, acentos graves y ``<( … )``: se analizan aparte y en
+    la palabra queda una marca de «valor desconocido»; ``$X`` y ``${X}`` también;
   - rutas absolutas (``/usr/bin/gh``): se compara el nombre base;
   - envoltorios: ``command``, ``builtin``, ``env`` (opciones y VAR=valor),
     ``exec``, ``nohup``, ``time``, ``timeout``, ``nice``, ``ionice``, ``stdbuf``,
-    ``setsid``, ``xargs``, ``sudo``/``doas``, ``find -exec`` y asignaciones previas;
-  - subshells y sustituciones: ``( … )``, ``{ …; }``, ``$( … )``, acentos graves,
-    también dentro de comillas dobles; ``bash|sh|zsh… -c``, ``eval``, ``env -S``;
-  - una shell que lee la orden por stdin (``… | bash``, ``bash <<< …``) o
-    ``source``: se juzga el texto entero sin comillas;
-  - nombre de orden en variable (``$G pr merge``): cuenta como ``gh``.
+    ``setsid``, ``xargs``, ``sudo``/``doas``, ``flock``/``script`` (``-c``, ``-qc``,
+    ``--command=``), ``find -exec`` y asignaciones previas;
+  - subshells ``( … )``, ``{ …; }``; ``bash|sh|zsh… -c``, ``eval``, ``env -S``;
+  - una shell que lee la orden por stdin (``… | bash``, ``bash <<< …``), ``source``
+    y ``at``: se juzga el texto entero sin comillas; si además se decodifica
+    (``base64 -d``, ``xxd -r``…), se bloquea porque no se puede leer;
+  - intérpretes (``python -c``, ``perl -e``, ``node -e``, ``awk``…), ``ssh host …``
+    y ``tmux``/``screen``: se juzga su texto;
+  - ``gh alias set|import``: se juzga la expansión; la importación desde fichero
+    se bloquea.
+
+Fail-closed ante una expansión sin resolver en una posición juzgada: nombre de
+orden, subcomando de gh, verbo de ``gh pr``, opciones de ``gh pr review``, método
+y endpoint de escritura de ``gh api``/curl, campo ``event`` de una reseña, campo
+``query`` de GraphQL.
 
 Bloquea:
   - ``gh pr merge`` (cualquier forma, con ``-R``/``--repo`` antes del verbo);
   - ``gh pr review`` con ``--approve``/``-a`` (también ``-ca``);
   - ``gh api`` a ``pulls/<n>/merge`` con método distinto de GET o con campos,
-    a ``repos/<o>/<r>/merges`` (fusión de rama) idem, y reseñas con event=APPROVE;
+    a ``repos/<o>/<r>/merges`` (fusión de rama), a ``git/refs/heads/<base>``
+    (main, master, develop, trunk, release*) y reseñas con event=APPROVE;
   - ``gh api graphql`` con mergePullRequest, enablePullRequestAutoMerge,
     enqueuePullRequest, mergeBranch, o addPullRequestReview/submitPullRequestReview
-    con APPROVE; y GraphQL no inspeccionable (``query=@fichero``, ``--input``);
+    con APPROVE; y GraphQL no inspeccionable (``query=@fichero``, ``--input``,
+    ``query`` con expansión);
   - ``curl``/``wget``/``http`` con PUT/POST a esos mismos endpoints.
+
+Fuera de su alcance (lo cubre el ruleset): órdenes que el texto no deja ver
+(un guion en un fichero, cadenas troceadas dentro de un intérprete, alias de gh
+escritos en su fichero de configuración) y ``git push`` a la rama base.
 
 La fusión legítima va por ``scripts/merge-sprint.sh`` (grant firmado de la
 operadora); su orden (``bash scripts/merge-sprint.sh run``) no contiene nada de esto.
@@ -40,11 +62,19 @@ import sys
 
 MAX_DEPTH = 8
 PUNCT = "();<>|&`\n"
+MARK = "\x01"            # precede a una expansión viva ($X, ${X})
+SUBST = MARK + "S"       # sustitución de órdenes ya extraída
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "busybox"}
 KEYWORDS = {"if", "then", "else", "elif", "fi", "do", "done", "while", "until",
             "for", "in", "case", "esac", "!", "{", "}", "[[", "]]", "function", "select",
             "coproc"}
 ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=")
+INTERP_RE = re.compile(r"^(python[0-9.]*|pypy[0-9.]*|perl[0-9.]*|node(js)?|ruby[0-9.]*|"
+                       r"php[0-9.]*|deno|bun|lua[0-9.]*|luajit|tclsh|wish|osascript|rscript|"
+                       r"pwsh|powershell|g?awk|mawk|nawk)$", re.I)
+MUX = {"tmux", "screen", "byobu", "dtach", "abduco"}
+SSH_VALUE = {"-b", "-c", "-D", "-E", "-e", "-F", "-I", "-i", "-J", "-L", "-l", "-m", "-O",
+             "-o", "-p", "-Q", "-R", "-S", "-W", "-w", "-B", "-P"}
 # Envoltorio -> opciones que llevan valor (en la palabra siguiente).
 WRAPPERS_SIMPLE = {"command", "builtin", "nohup", "setsid", "exec", "time", "sudo",
                    "doas", "unbuffer", "chronic", "caffeinate", "systemd-run", "flock",
@@ -75,6 +105,7 @@ VALUE_OPTS = {
     "script": {"-c", "--command", "-t", "-T", "-I", "-O", "-B"},
 }
 PR_VALUE_FLAGS = {"-R", "--repo"}
+REVIEW_VALUE_FLAGS = {"-b", "--body", "-F", "--body-file", "-R", "--repo"}
 API_VALUE_FLAGS = {"-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field",
                    "-q", "--jq", "-t", "--template", "--input", "--hostname", "--cache",
                    "-p", "--preview"}
@@ -82,21 +113,170 @@ FIELD_FLAGS = {"-f", "--raw-field", "-F", "--field"}
 MERGE_EP = re.compile(r"(^|/)pulls/[^/?#\s]+/merge/?($|[?#])", re.I)
 BRANCH_MERGE_EP = re.compile(r"(^|/)repos/[^/\s]+/[^/\s]+/merges/?($|[?#])", re.I)
 REVIEW_EP = re.compile(r"(^|/)pulls/[^/?#\s]+/reviews(/[^/?#\s]+/events)?/?($|[?#])", re.I)
+BASE_REF_EP = re.compile(r"(^|/)git/refs/heads/(main|master|develop|trunk|release[^?#\s]*)/?($|[?#])", re.I)
+# Palabras que, en un endpoint de escritura con expansión, lo hacen sospechoso.
+EXPANDED_EP_KEYS = re.compile(r"merge|review|git/refs|graphql", re.I)
+EXPANSION_RE = re.compile(r"\x01(S|\$(\{[^}]*\}|[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!-]))")
 GQL_MERGE = re.compile(r"\b(mergepullrequest|enablepullrequestautomerge|enqueuepullrequest|mergebranch)\b", re.I)
 GQL_REVIEW = re.compile(r"\b(addpullrequestreview|submitpullrequestreview)\b", re.I)
+GQL_EVENT_VAR = re.compile(r"event\s*:\s*\$(\w+)", re.I)
 APPROVE_WORD = re.compile(r"\bapprove\b", re.I)
 # Texto plano (sin comillas ni barras) para cuando una shell lee de stdin.
 TEXT_RULES = [
-    re.compile(r"(^|[^\w-])gh\s+pr\s+(-\S+\s+(\S+\s+)?)*merge(\s|$)", re.I),
+    re.compile(r"(^|[^\w-])gh\s+pr\s+(-\S+\s+(\S+\s+)?)*merge(?![\w-])", re.I),
     re.compile(r"(^|[^\w-])gh\s+pr\s+review\b.*(\s--approve\b|\s-[a-z]*a\b)", re.I),
     re.compile(r"pulls/\S+/merge\b", re.I),
     re.compile(r"repos/[^/\s]+/[^/\s]+/merges\b", re.I),
     GQL_MERGE,
 ]
+# Texto que se decodifica antes de llegar a una shell: no se puede leer.
+ENCODED_RE = re.compile(r"\b(base64|base32|basenc)\b[^|;&]*\s(-d|-D|--decode)\b|\bxxd\b[^|;&]*\s-r"
+                        r"|\bopenssl\s+(enc|base64)\b|\b(gunzip|zcat|bzcat|xzcat|uudecode)\b", re.I)
+ANSI_SIMPLE = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b",
+               "f": "\f", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
 
 
 class Blocked(Exception):
     pass
+
+
+def unresolved(tok: str | None) -> bool:
+    return bool(tok) and MARK in tok
+
+
+def _ansi_c(s: str, i: int) -> tuple[str, int]:
+    """Decodifica $'…' desde s[i] (tras la comilla de apertura)."""
+    out: list[str] = []
+    n = len(s)
+    while i < n:
+        c = s[i]
+        if c == "'":
+            return "".join(out), i + 1
+        if c == "\\" and i + 1 < n:
+            d = s[i + 1]
+            if d in ANSI_SIMPLE:
+                out.append(ANSI_SIMPLE[d])
+                i += 2
+                continue
+            m = None
+            if d == "x":
+                m = re.match(r"[0-9A-Fa-f]{1,2}", s[i + 2:])
+            elif d in "uU":
+                m = re.match(r"[0-9A-Fa-f]{1,%d}" % (4 if d == "u" else 8), s[i + 2:])
+            if m:
+                out.append(chr(int(m.group(), 16)))
+                i += 2 + len(m.group())
+                continue
+            m = re.match(r"[0-7]{1,3}", s[i + 1:])
+            if m:
+                out.append(chr(int(m.group(), 8)))
+                i += 1 + len(m.group())
+                continue
+            if d == "c" and i + 2 < n:
+                out.append(chr(ord(s[i + 2]) & 31))
+                i += 3
+                continue
+            out.append("\\" + d)
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    raise ValueError("comillas ANSI-C sin cerrar")
+
+
+def _paren(s: str, i: int) -> tuple[str, int]:
+    """Contenido de $( … ) desde s[i] hasta el paréntesis que lo cierra."""
+    depth, start, n, q = 1, i, len(s), None
+    while i < n:
+        c = s[i]
+        if q == "'":
+            q = None if c == "'" else q
+        elif c == "\\":
+            i += 1
+        elif q == '"':
+            q = None if c == '"' else q
+        elif c in "'\"":
+            q = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return s[start:i], i + 1
+        i += 1
+    raise ValueError("sustitución sin cerrar")
+
+
+def _backtick(s: str, i: int) -> tuple[str, int]:
+    start, n = i, len(s)
+    while i < n:
+        if s[i] == "\\":
+            i += 2
+            continue
+        if s[i] == "`":
+            return s[start:i], i + 1
+        i += 1
+    raise ValueError("acento grave sin cerrar")
+
+
+def prepare(text: str) -> tuple[str, list[str]]:
+    """Decodifica $'…', extrae sustituciones y marca expansiones vivas."""
+    out: list[str] = []
+    subs: list[str] = []
+    i, n, state = 0, len(text), None
+    while i < n:
+        c = text[i]
+        if state == "'":
+            out.append(c)
+            if c == "'":
+                state = None
+            i += 1
+            continue
+        if c == "\\" and i + 1 < n:
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        if state is None and c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(text[i:j])
+            i = j
+            continue
+        if state is None and c == "'":
+            state = "'"
+            out.append(c)
+            i += 1
+            continue
+        if c == '"':
+            state = None if state == '"' else '"'
+            out.append(c)
+            i += 1
+            continue
+        nxt = text[i + 1] if i + 1 < n else ""
+        if c == "$" and state is None and nxt == "'":
+            dec, i = _ansi_c(text, i + 2)
+            out.append("'" + dec.replace("'", "'\\''") + "'")
+            continue
+        if c == "$" and state is None and nxt == '"':
+            i += 1  # $"…" es "…"
+            continue
+        if (c == "$" or (c in "<>" and state is None)) and nxt == "(":
+            inner, i = _paren(text, i + 2)
+            subs.append(inner)
+            out.append(SUBST)
+            continue
+        if c == "`":
+            inner, i = _backtick(text, i + 1)
+            subs.append(inner)
+            out.append(SUBST)
+            continue
+        if c == "$" and (nxt == "{" or nxt.isalnum() or (nxt and nxt in "_@*#?$!-")):
+            out.append(MARK + "$")
+            i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out), subs
 
 
 def tokenize(text: str) -> list[str]:
@@ -123,10 +303,7 @@ def segments(tokens: list[str]) -> list[list[str]]:
         skip_next = False
         if is_punct(tok):
             if set(tok) <= set("<>&") and ("<" in tok or ">" in tok) and tok not in ("<<<",):
-                if tok.startswith("<<") and len(tok) == 2:
-                    skip_next = True  # delimitador del heredoc
-                else:
-                    skip_next = True  # fichero de la redirección
+                skip_next = True  # fichero de la redirección o delimitador del heredoc
                 continue
             if tok == "<<<":
                 cur.append(tok)
@@ -143,7 +320,7 @@ def segments(tokens: list[str]) -> list[list[str]]:
 
 def plain(text: str) -> str:
     text = text.replace("\\\r\n", "").replace("\\\n", "")
-    return re.sub(r"[\"'\\]", "", text)
+    return re.sub(r"[\"'\\\x01]", "", text)
 
 
 class Analyzer:
@@ -154,11 +331,14 @@ class Analyzer:
         if depth > MAX_DEPTH:
             raise Blocked("anidamiento de shells demasiado profundo para inspeccionarlo")
         try:
-            toks = tokenize(text)
+            prepared, subs = prepare(text)
+            toks = tokenize(prepared)
         except ValueError:
             # Comillas sin cerrar: no hay tokenizado fiable; se juzga el texto plano.
             self.text_check(text, "orden no tokenizable")
             return
+        for sub in subs:
+            self.check(sub, depth + 1)
         for seg in segments(toks):
             self.check_words(seg, depth)
 
@@ -171,17 +351,20 @@ class Analyzer:
             raise Blocked(f"aprobación de PR por GraphQL en texto ejecutable ({why})")
 
     def check_words(self, words: list[str], depth: int) -> None:
-        # Sustituciones dentro de cualquier palabra (comillas dobles incluidas).
-        for w in words:
-            if "$(" in w or "`" in w or "<(" in w:
-                inner = w.replace("$(", " ; ").replace("<(", " ; ").replace("`", " ; ")
-                self.check(inner, depth + 1)
+        if depth > MAX_DEPTH:
+            raise Blocked("anidamiento de órdenes demasiado profundo para inspeccionarlo")
         words = self.unwrap(words, depth)
         if not words:
             return
         argv0 = words[0]
         name = os.path.basename(argv0) if "/" in argv0 else argv0
         args = words[1:]
+        if unresolved(argv0):
+            # Nombre de orden desconocido: puede ser gh, curl o un envoltorio.
+            self.gh(args, depth)
+            self.http_client("curl", args)
+            self.check_words(args, depth + 1)
+            return
         if name in SHELLS:
             self.shell(args, depth)
             return
@@ -190,6 +373,27 @@ class Analyzer:
             return
         if name in ("source", "."):
             self.stdin_shell = True
+            return
+        if name in ("at", "batch"):
+            if "<<<" in args:
+                j = args.index("<<<")
+                if j + 1 < len(args):
+                    self.check(args[j + 1], depth + 1)
+            else:
+                self.stdin_shell = True
+            return
+        if INTERP_RE.match(name):
+            self.text_check(" ".join(args), f"código de {name}")
+            return
+        if name in ("ssh", "autossh"):
+            rest = self.ssh_command(args)
+            if rest:
+                self.check(" ".join(rest), depth + 1)
+            return
+        if name in MUX:
+            for a in args:
+                if not a.startswith("-"):
+                    self.check(a, depth + 1)
             return
         if name == "find":
             for i, a in enumerate(args):
@@ -204,8 +408,37 @@ class Analyzer:
         if name in ("curl", "wget", "http", "https", "xh"):
             self.http_client(name, args)
             return
-        if name == "gh" or argv0.startswith("$"):
-            self.gh(args)
+        if name == "gh":
+            self.gh(args, depth)
+
+    @staticmethod
+    def ssh_command(args: list[str]) -> list[str]:
+        i = 0
+        while i < len(args):
+            a = args[i]
+            if a == "--":
+                i += 1
+                break
+            if a.startswith("-") and len(a) > 1:
+                i += 2 if a in SSH_VALUE else 1
+                continue
+            break
+        return args[i + 1:]  # tras el host
+
+    def run_c(self, name: str, o: str, words: list[str], i: int, depth: int) -> bool:
+        """flock/script: -c, -qc, -oc, --command[=]. True si lo ha tratado."""
+        cmd = None
+        if o in ("-c", "--command"):
+            cmd = words[i + 1] if i + 1 < len(words) else ""
+        elif o.startswith("--command="):
+            cmd = o.split("=", 1)[1]
+        elif o.startswith("-") and not o.startswith("--") and "c" in o[1:]:
+            tail = o[o.index("c", 1) + 1:]
+            cmd = tail if tail else (words[i + 1] if i + 1 < len(words) else "")
+        if cmd is None:
+            return False
+        self.check(cmd, depth + 1)
+        return True
 
     def unwrap(self, words: list[str], depth: int) -> list[str]:
         i = 0
@@ -237,9 +470,7 @@ class Analyzer:
                 if name == "env" and o.startswith("--split-string="):
                     self.check(" ".join([o.split("=", 1)[1]] + words[i + 1:]), depth + 1)
                     return []
-                if name in ("flock", "script") and o in ("-c", "--command"):
-                    if i + 1 < len(words):
-                        self.check(words[i + 1], depth + 1)
+                if name in ("flock", "script") and self.run_c(name, o, words, i, depth):
                     return []
                 base = o.split("=", 1)[0]
                 if "=" not in o and base in vopts:
@@ -251,7 +482,9 @@ class Analyzer:
             if name == "timeout" and i < len(words):
                 i += 1  # DURACIÓN
             elif name == "flock" and i < len(words):
-                i += 1  # fichero de bloqueo
+                i += 1  # fichero de bloqueo; las opciones pueden ir detrás
+                if i < len(words) and self.run_c(name, words[i], words, i, depth):
+                    return []
             elif name == "watch":
                 self.check(" ".join(words[i:]), depth + 1)
                 return []
@@ -287,19 +520,46 @@ class Analyzer:
         if not positional or positional[0] in ("-", "/dev/stdin", "-s"):
             self.stdin_shell = True
 
-    def gh(self, args: list[str]) -> None:
+    def gh(self, args: list[str], depth: int = 0) -> None:
         pos = self.positionals(args, PR_VALUE_FLAGS)
         if not pos:
             return
         top = pos[0][1]
-        if top == "pr" and len(pos) > 1:
-            verb = pos[1][1]
-            if verb == "merge":
-                raise Blocked("gh pr merge: la fusión solo va por scripts/merge-sprint.sh con grant de la operadora")
-            if verb == "review" and self.approves(args[pos[1][0] + 1:]):
-                raise Blocked("gh pr review --approve: no puedes aprobar una PR (autoaprobación)")
-        elif top == "api":
-            self.api(args[pos[0][0] + 1:])
+        # Subcomando desconocido: se juzga como pr y como api a la vez.
+        tops = ("pr", "api") if unresolved(top) else (top,)
+        for t in tops:
+            if t == "pr" and len(pos) > 1:
+                verb = pos[1][1]
+                if unresolved(verb):
+                    raise Blocked("verbo de gh pr construido con una expansión: no se puede inspeccionar (fail-closed)")
+                if verb == "merge":
+                    raise Blocked("gh pr merge: la fusión solo va por scripts/merge-sprint.sh con grant de la operadora")
+                if verb == "review" and self.approves(args[pos[1][0] + 1:]):
+                    raise Blocked("gh pr review --approve: no puedes aprobar una PR (autoaprobación)")
+            elif t == "api":
+                self.api(args[pos[0][0] + 1:])
+            elif t == "alias" and len(pos) > 1:
+                self.alias(pos[1][1], args[pos[1][0] + 1:], depth)
+
+    def alias(self, sub: str, rest: list[str], depth: int) -> None:
+        if unresolved(sub):
+            raise Blocked("gh alias con subcomando construido con una expansión (fail-closed)")
+        if sub == "import":
+            raise Blocked("gh alias import: alias desde fichero, no se pueden inspeccionar (fail-closed)")
+        if sub != "set":
+            return
+        shell = any(a in ("-s", "--shell") for a in rest)
+        pp = [a for a in rest if not a.startswith("-") or a == "-"]
+        if len(pp) < 2 or pp[1] == "-" or unresolved(pp[1]):
+            raise Blocked("gh alias set sin expansión inspeccionable (stdin o expansión, fail-closed)")
+        exp = pp[1]
+        try:
+            if shell or exp.startswith("!"):
+                self.check(exp.lstrip("!"), depth + 1)
+            else:
+                self.check("gh " + exp, depth + 1)
+        except Blocked as exc:
+            raise Blocked(f"gh alias que reescribe una orden prohibida: {exc}") from None
 
     @staticmethod
     def positionals(args: list[str], value_flags: set[str]) -> list[tuple[int, str]]:
@@ -318,16 +578,33 @@ class Analyzer:
 
     @staticmethod
     def approves(args: list[str]) -> bool:
+        seen_pr = False
+        skip = False
         for a in args:
-            if a == "--approve" or a.startswith("--approve="):
-                return not a.lower().endswith("=false")
-            if a.startswith("-") and not a.startswith("--"):
-                for ch in a[1:]:
-                    if ch == "a":
-                        return True
-                    if ch in "cr":
-                        continue
-                    break  # -b, -F… llevan valor: el resto es el valor
+            if skip:
+                skip = False
+                continue
+            if a.startswith("-") and a != "-":
+                if unresolved(a.split("=", 1)[0]):
+                    raise Blocked("opción de gh pr review construida con una expansión (fail-closed)")
+                if a == "--approve" or a.startswith("--approve="):
+                    return not a.lower().endswith("=false")
+                if "=" not in a and a in REVIEW_VALUE_FLAGS:
+                    skip = True
+                    continue
+                if not a.startswith("--"):
+                    for k, ch in enumerate(a[1:], 1):
+                        if ch == "a":
+                            return True
+                        if ch in "cr":
+                            continue
+                        if ch in "bFR" and k == len(a) - 1:
+                            skip = True  # -cb VALOR
+                        break  # -b, -F… llevan valor: el resto es el valor
+                continue
+            if unresolved(a) and seen_pr:
+                raise Blocked("argumento de gh pr review construido con una expansión (fail-closed)")
+            seen_pr = True
         return False
 
     def api(self, args: list[str]) -> None:
@@ -369,28 +646,57 @@ class Analyzer:
             i += 1
         endpoint = endpoint or ""
         m = (method or "").upper()
-        writes = (m not in ("", "GET", "HEAD")) or bool(fields) or has_input
-        if endpoint.lower() in ("graphql", "/graphql") or endpoint.lower().endswith("/graphql"):
-            body = " ".join(fields)
-            if has_input or any(f.startswith("@") or "=@" in f for f in fields):
-                raise Blocked("gh api graphql con consulta desde fichero: no se puede inspeccionar (fail-closed)")
-            if GQL_MERGE.search(body):
-                raise Blocked("gh api graphql: mutación de fusión de PR prohibida fuera de merge-sprint")
-            if GQL_REVIEW.search(body) and APPROVE_WORD.search(body):
+        writes = unresolved(method) or (m not in ("", "GET", "HEAD")) or bool(fields) or has_input
+        low = endpoint.lower()
+        is_gql = low in ("graphql", "/graphql") or low.endswith("/graphql")
+        if is_gql or (unresolved(endpoint) and writes):
+            self.graphql(fields, has_input)
+        if not is_gql:
+            self.rest(endpoint, writes, fields, has_input)
+
+    @staticmethod
+    def graphql(fields: list[str], has_input: bool) -> None:
+        if has_input or any(f.startswith("@") or "=@" in f for f in fields):
+            raise Blocked("gh api graphql con consulta desde fichero: no se puede inspeccionar (fail-closed)")
+        values = {}
+        for f in fields:
+            k, _, v = f.partition("=")
+            if unresolved(k) or (k.lower() in ("query", "mutation") and unresolved(v)):
+                raise Blocked("gh api graphql con la consulta en una expansión: no se puede inspeccionar (fail-closed)")
+            values[k] = v
+        body = " ".join(fields)
+        if GQL_MERGE.search(body):
+            raise Blocked("gh api graphql: mutación de fusión de PR prohibida fuera de merge-sprint")
+        if GQL_REVIEW.search(body):
+            if APPROVE_WORD.search(body):
                 raise Blocked("gh api graphql: aprobación de PR prohibida (autoaprobación)")
-            return
-        self.rest(endpoint, writes, fields, has_input)
+            for var in GQL_EVENT_VAR.findall(body):
+                if var not in values or unresolved(values[var]):
+                    raise Blocked("gh api graphql: reseña con event en una variable sin valor visible (fail-closed)")
 
     def rest(self, endpoint: str, writes: bool, fields: list[str], has_input: bool) -> None:
         if not writes:
             return
+        if unresolved(endpoint):
+            path = re.sub(r"^[a-z]+://[^/]+", "", endpoint, flags=re.I).lstrip("/")
+            last = path.rstrip("/").rsplit("/", 1)[-1]
+            if (EXPANDED_EP_KEYS.search(EXPANSION_RE.sub("", path)) or path.startswith(MARK)
+                    or unresolved(last)):
+                raise Blocked("endpoint de escritura construido con una expansión que puede ser una "
+                              "fusión, una reseña o una rama base (fail-closed)")
         if MERGE_EP.search(endpoint):
             raise Blocked("API REST de fusión de PR (pulls/<n>/merge) prohibida fuera de merge-sprint")
         if BRANCH_MERGE_EP.search(endpoint):
             raise Blocked("API REST de fusión de rama (repos/<o>/<r>/merges) prohibida")
+        if BASE_REF_EP.search(endpoint):
+            raise Blocked("escribir la ref de una rama base por la API (git/refs/heads/<base>) prohibido")
         if REVIEW_EP.search(endpoint):
             if has_input:
                 raise Blocked("reseña de PR con cuerpo desde fichero: no se puede inspeccionar (fail-closed)")
+            for f in fields:
+                k, _, v = f.partition("=")
+                if unresolved(k) or (k.lower() == "event" and unresolved(v)):
+                    raise Blocked("reseña de PR con event en una expansión: no se puede inspeccionar (fail-closed)")
             if any(re.match(r"(?i)^event=@?approve\b", f) or f.startswith("@") for f in fields):
                 raise Blocked("API REST de reseña con event=APPROVE prohibida (autoaprobación)")
 
@@ -432,7 +738,7 @@ class Analyzer:
                     urls.append(a)
             i += 1
         m = (method or "").upper()
-        writes = (m not in ("", "GET", "HEAD")) or data
+        writes = unresolved(method) or (m not in ("", "GET", "HEAD")) or data
         for u in urls:
             path = re.sub(r"^[a-z]+://[^/]+", "", u, flags=re.I)
             if u.lower().rstrip("/").endswith("/graphql") and writes:
@@ -450,7 +756,9 @@ def main() -> int:
     try:
         an.check(text)
         if an.stdin_shell:
-            an.text_check(text, "shell que lee de stdin o source")
+            if ENCODED_RE.search(plain(text)):
+                raise Blocked("texto decodificado hacia una shell: no se puede inspeccionar (fail-closed)")
+            an.text_check(text, "shell que lee de stdin, source o at")
     except Blocked as exc:
         print(str(exc))
         return 3

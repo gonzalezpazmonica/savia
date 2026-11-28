@@ -19,6 +19,10 @@ fi
 # non-empty string outside the closed lexical trigger set may use the fast exit.
 COMMAND=""
 STRING_COMMAND=0
+# Disparadores del analizador de fusiones (P1-5, HOLD P1-1/P2-1): palabras de fusión
+# o aprobación, clientes de GitHub/HTTP, shells, ejecutores de texto, decodificadores
+# y cualquier expansión (`$`, acento grave). Se aplica al texto en minúsculas y sin comillas.
+_MG_ERE='merge|approve|review|graphql|gh|curl|wget|http|xh|sh|tmux|screen|alias|python|perl|node|ruby|php|awk|base64|xxd|openssl|zcat|gunzip|eval|source|(^|[^a-z])at([^a-z]|$)|[$`]'
 if [[ -n "$INPUT" ]]; then
   PARSED=$(printf '%s' "$INPUT" | jq -r '
     if ((.tool_input.command? // null) | type) == "string" then
@@ -47,11 +51,13 @@ if [[ "$STRING_COMMAND" -eq 1 && -n "$COMMAND" ]]; then
   LEGACY_RULE_ERE='git[[:space:]]+(commit|add)|rm[[:space:]]+-rf[[:space:]]+/|chmod[[:space:]]+777|curl[[:space:]]+.*\|[[:space:]]*(ba)?sh|gh[[:space:]]+pr[[:space:]]+review.*--approve|gh[[:space:]]+pr[[:space:]]+merge.*--admin|^[[:space:]]*sudo[[:space:]]'
   # P1-5: `merge`/`approve`/`review`/`graphql` en cualquier forma (mergePullRequest,
   # $G pr merge, gh pr review -a, GraphQL desde fichero…) van al analizador.
+  # HOLD P1-1/P2-1: una orden con expansiones (`${G}h pr mer$'g'e`) no muestra ninguna
+  # palabra, y un intérprete, ssh, tmux o `base64 -d | bash` la esconden: con
+  # cualquiera de los disparadores del analizador (_MG_ERE) no se sale por el atajo.
   if ! [[ "$COMMAND_LOWER" =~ $RELEVANCE_ERE ]] \
     && ! [[ "$COMMAND_LOWER_PLAIN" =~ $RELEVANCE_ERE ]] \
     && ! [[ "$COMMAND_LOWER" =~ $LEGACY_RULE_ERE ]] \
-    && [[ "$COMMAND_LOWER_PLAIN" != *merge* && "$COMMAND_LOWER_PLAIN" != *approve* \
-       && "$COMMAND_LOWER_PLAIN" != *review* && "$COMMAND_LOWER_PLAIN" != *graphql* ]]; then
+    && ! [[ "$COMMAND_LOWER_PLAIN" =~ $_MG_ERE ]]; then
     exit 0
   fi
 fi
@@ -173,9 +179,10 @@ fi
 # orden (scripts/lib/merge_path_guard.py): 0 = permitido, 3 = bloqueado con motivo.
 # Sin Python, timeout o cualquier otro fallo: BLOQUEAR (fail-closed). La fusión legítima
 # va por scripts/merge-sprint.sh, cuya orden no contiene nada de esto.
+# HOLD P1-1: no basta con la palabra literal (`gh pr mer$'g'e`, `m${X}erge`): se llama
+# al analizador ante cualquier cliente de GitHub/HTTP, ejecutor de texto o expansión.
 _PLAIN_LOWER="${_PLAIN,,}"
-if [[ "$_PLAIN_LOWER" == *merge* || "$_PLAIN_LOWER" == *approve* \
-   || "$_PLAIN_LOWER" == *review* || "$_PLAIN_LOWER" == *graphql* ]]; then
+if [[ "$_PLAIN_LOWER" =~ $_MG_ERE ]]; then
   MERGE_GUARD="$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/merge_path_guard.py"
   _MG_TIMEOUT=(); command -v timeout >/dev/null 2>&1 && _MG_TIMEOUT=(timeout 5)
   _mg_rc=1; _mg_out=""
@@ -186,7 +193,7 @@ if [[ "$_PLAIN_LOWER" == *merge* || "$_PLAIN_LOWER" == *approve* \
     echo "BLOQUEADO: ${_mg_out:-fusión o aprobación de PR}. La fusión va por scripts/merge-sprint.sh con grant de la operadora." >&2
     exit 2
   elif [[ $_mg_rc -ne 0 ]]; then
-    echo "BLOQUEADO: analizador de fusiones no disponible o falló (rc=$_mg_rc, fail-closed) con 'merge'/'approve'/'review'/'graphql' en la orden." >&2
+    echo "BLOQUEADO: analizador de fusiones no disponible o falló (rc=$_mg_rc, fail-closed); la orden puede fusionar o aprobar una PR." >&2
     exit 2
   fi
 fi

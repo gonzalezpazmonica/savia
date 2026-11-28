@@ -85,7 +85,16 @@ echo "$CONTENT" | grep -qE '\b[a-zA-Z0-9_/-]+\.(sh|py|md|ts|js|tsx|jsx|yaml|yml|
 
 # 4. frontmatter type: reference|feedback|user|project (implicit provenance)
 #    (top-level o anidado bajo `metadata:`, formato actual de la auto-memoria)
-[[ "$has_citation" -eq 0 ]] && echo "$CONTENT" | head -12 | grep -qE '^([[:space:]]+)?type:[[:space:]]*(reference|feedback|user|project)' && has_citation=1
+#    Solo dentro del bloque `---…---` inicial y cerrado: un `type:` sangrado en el
+#    cuerpo (lista, bloque de código) no es procedencia (HOLD P2-4).
+_frontmatter() {
+  awk 'NR==1 { sub(/\r$/, ""); if ($0 != "---") exit; next }
+       { sub(/\r$/, "") }
+       $0 == "---" { closed = 1; exit }
+       { buf = buf $0 "\n" }
+       END { if (closed) printf "%s", buf }'
+}
+[[ "$has_citation" -eq 0 ]] && printf '%s\n' "$CONTENT" | head -40 | _frontmatter | grep -qE '^([[:space:]]+)?type:[[:space:]]*(reference|feedback|user|project)' && has_citation=1
 
 # 5. URL reference (https://, github.com/, etc.)
 [[ "$has_citation" -eq 0 ]] && echo "$CONTENT" | grep -qE 'https?://[a-zA-Z0-9.-]+' && has_citation=1
