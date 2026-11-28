@@ -75,7 +75,7 @@ const INTERNAL_IP_RX =
 
 export function extractBase64Blobs(content: string): string[] {
   const matches = content.match(/[A-Za-z0-9+/]{40,}={0,2}/g);
-  // Todos los bloques distintos: con slice(0, 3) un secreto en el cuarto bloque pasaba (barrido-rutas 2).
+  // Todos los bloques distintos: con slice(0, 3) un secreto en el cuarto bloque pasaba.
   return matches ? [...new Set(matches)] : [];
 }
 

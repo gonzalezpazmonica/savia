@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { dataSovereigntyGate } from "../guards/data-sovereignty-gate.ts";
 
-// Paridad TS de tests/test-guards-fail-closed.bats (L10, barrido-rutas 1/2): salida malformada del
+// Paridad TS de tests/test-guards-fail-closed.bats (guards que fallaban en abierto): salida malformada del
 // clasificador, recortes del contenido y exención del directorio de proyectos público. Todo en temporales.
 
 // Clave sintética armada en tiempo de ejecución (un literal la bloquearía el propio shield).

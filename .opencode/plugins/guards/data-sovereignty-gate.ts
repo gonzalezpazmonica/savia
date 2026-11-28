@@ -36,6 +36,7 @@ import { posix, dirname, isAbsolute, resolve, join } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { bashExecutable } from "../lib/bash-runtime.ts";
+import { trustedBin } from "../lib/trusted-bin.ts";
 
 // ── Daemon path REMOVED 2026-05-06 (OpenCode-native migration) ──────────
 // Shield daemons no longer run. Guard relies on inline regex + base64
@@ -77,18 +78,27 @@ async function readExistingFile(filePath: string): Promise<string> {
   }
 }
 
-// ── Exención de destinos privados limitada a lo que git ignora (barrido-rutas 1) ──
+// ── Exención de destinos privados limitada a lo que git ignora ──
 //
 // El nombre del directorio no basta: en el repo público hay más de 1600 ficheros versionados bajo
 // projects/. Dentro de un repo git el destino solo es privado si git lo ignora (un fichero versionado
-// nunca lo está); fuera de todo repo se conserva la exención por patrón. Sin git no se puede saber:
-// se escanea. Mismo criterio que el gate bash.
+// nunca lo está); fuera de todo repo se conserva la exención por patrón. Mismo criterio que el gate bash.
+// git sale de un directorio de confianza (uno plantado delante en PATH que sale con 128 dejaba exento
+// todo projects/), sin configuración global ni del sistema (un ~/.gitconfig roto hacía lo mismo) y en
+// inglés: solo «not a git repository» cuenta como fuera de repo; cualquier otro error, o no tener git
+// de confianza, escanea.
 
-const SAFE_GIT_ENV = (() => {
-  const env = { ...process.env };
-  for (const v of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES"]) delete env[v];
-  return env;
-})();
+function gitEnv(): NodeJS.ProcessEnv {
+  // Se construye en cada llamada: los cambios de entorno posteriores a la carga del módulo cuentan.
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(process.env)) if (!k.startsWith("GIT_")) env[k] = v;
+  delete env.LANGUAGE;
+  return { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" };
+}
+
+function gitExecutable(): string | null {
+  return process.platform === "win32" ? "git" : trustedBin("git");
+}
 
 export function isGitIgnoredDestination(path: string): boolean {
   const abs = isAbsolute(path) ? path : resolve(process.cwd(), path);
@@ -101,11 +111,22 @@ export function isGitIgnoredDestination(path: string): boolean {
     }
     dir = dirname(dir);
   }
-  const top = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { env: SAFE_GIT_ENV, encoding: "utf-8" });
-  if (top.error) return false; // sin git: escanear
-  if (top.status !== 0) return true; // fuera de todo repo
-  const ign = spawnSync("git", ["-C", dir, "check-ignore", "-q", "--", abs], { env: SAFE_GIT_ENV });
+  const git = gitExecutable();
+  if (!git) return false; // sin git de confianza: escanear
+  const env = gitEnv();
+  const top = spawnSync(git, ["-C", dir, "rev-parse", "--show-toplevel"], { env, encoding: "utf-8" });
+  if (top.error) return false;
+  if (top.status !== 0) return /not a git repository/i.test(String(top.stderr ?? ""));
+  const ign = spawnSync(git, ["-C", dir, "check-ignore", "-q", "--", abs], { env });
   return !ign.error && ign.status === 0;
+}
+
+// bash del clasificador: SAVIA_BASH si la operadora lo fija, el de Git for Windows en Windows y, en el
+// resto, solo uno de confianza (uno plantado delante en PATH podía inventarse el veredicto).
+function classifierBash(): string | null {
+  if (process.env.SAVIA_BASH) return process.env.SAVIA_BASH;
+  if (process.platform === "win32") return bashExecutable();
+  return trustedBin("bash");
 }
 
 // Fixtures de tests (SPEC-032): directorio deliberadamente exento, contiene credenciales de mentira.
@@ -116,7 +137,7 @@ const PUBLIC_PROJECT_RX = /(^|\/)projects\//;
 
 interface RunResult { code: number | null; stdout: string; error?: Error; timedOut: boolean }
 
-function runWithInput(args: string[], input: string, timeoutMs: number): Promise<RunResult> {
+function runWithInput(bash: string, args: string[], input: string, timeoutMs: number): Promise<RunResult> {
   return new Promise((done) => {
     let stdout = "";
     let timedOut = false;
@@ -124,7 +145,7 @@ function runWithInput(args: string[], input: string, timeoutMs: number): Promise
     const finish = (r: RunResult) => { if (!settled) { settled = true; done(r); } };
     let child;
     try {
-      child = spawn(bashExecutable(), args, { stdio: ["pipe", "pipe", "ignore"] });
+      child = spawn(bash, args, { stdio: ["pipe", "pipe", "ignore"] });
     } catch (e) {
       finish({ code: null, stdout: "", error: e as Error, timedOut: false });
       return;
@@ -231,13 +252,15 @@ export async function dataSovereigntyGate(
   // confianza alta o hard-block determinista.
   // El clasificador lee solo los primeros 20 000 caracteres (su tope de contexto); el resto ya lo han
   // recorrido las regex deterministas. Antes no recibía el contenido por stdin (execFile sin entrada)
-  // y cualquier error se leía como «permitido» (L10): ahora una salida vacía, no JSON o sin acción
+  // y cualquier error se leía como «permitido»: ahora una salida vacía, no JSON o sin acción
   // reconocible bloquea, igual que en el gate bash.
   const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const classifyScript = join(root, "scripts/sovereignty-classify.sh");
   const decideScript = join(root, "scripts/sovereignty-decide.sh");
   if (content.length > 50 && existsSync(classifyScript) && existsSync(decideScript)) {
-    const cls = await runWithInput([classifyScript, "--context-path", normPath], content.slice(0, 20000), 25000);
+    const bash = classifierBash();
+    if (!bash) blockMalformed(normPath, "bash");
+    const cls = await runWithInput(bash, [classifyScript, "--context-path", normPath], content.slice(0, 20000), 25000);
     if (cls.error || cls.timedOut) blockMalformed(normPath, cls.timedOut ? "timeout" : "error");
     const classObj = parseObject(cls.stdout);
     if (!classObj) blockMalformed(normPath, "output");
@@ -245,7 +268,7 @@ export async function dataSovereigntyGate(
     const conf = Number(classObj.confidence ?? 0);
     const dest = isN1Destination(normPath) ? "n1" : "n4";
     // El decisor sale con 1 en BLOCK: lo que cuenta es su salida, no el código.
-    const dec = await runWithInput([decideScript, "--dest", dest], cls.stdout, 10000);
+    const dec = await runWithInput(bash, [decideScript, "--dest", dest], cls.stdout, 10000);
     if (dec.error || dec.timedOut) blockMalformed(normPath, dec.timedOut ? "timeout" : "error");
     const decObj = parseObject(dec.stdout);
     const action = decObj ? String(decObj.action ?? "") : "";

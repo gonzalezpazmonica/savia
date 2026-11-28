@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# tests/test-guards-fail-closed.bats — guards de autoridad que fallaban en abierto (L10, barrido-rutas 1/2/3/5).
+# tests/test-guards-fail-closed.bats — guards de autoridad que fallaban en abierto (veredictos rotos, recortes, exención por nombre, revisor ausente y PATH).
 #
 #   1. data-sovereignty-gate: salida malformada del clasificador o del decisor contada como ALLOW.
 #   2. data-sovereignty-gate: el respaldo solo escaneaba los 20 000 primeros caracteres.
