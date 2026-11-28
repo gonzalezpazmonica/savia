@@ -326,3 +326,37 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   both_block "\${G}h pr mer\$'g'e 1"
   both_block "\${G}\${H} \${P}r m\${X}erge 1"
 }
+
+# ── Revisión r1 (HOLD): fusiones en una sola orden que aún pasaban ─────────────
+
+@test "HOLD r1 P1-1: la orden entera en una variable sin argumentos visibles" {
+  both_block "c='gh pr merge 1'; \$c"
+  both_block "read -r c <<< 'gh pr merge 1'; \$c"
+  both_block 'IFS=_; c=gh_pr_merge_1; $c'
+  guard_passes "c='ls -la'; \$c"
+  guard_passes 'CMD=make; $CMD test'
+}
+
+@test "HOLD r1 P1-2: shell con guion o -c en una sustitución" {
+  both_block 'bash -c "$(echo gh pr merge 1)"'
+  both_block 'bash <(echo gh pr merge 1)'
+  both_block "sh <(printf 'gh pr merge 1')"
+  guard_passes 'bash -c "$(echo ls)"'
+  guard_passes 'bash <(echo echo hola)'
+}
+
+@test "HOLD r1 P1-3: xargs mete en gh el verbo que lee por stdin" {
+  both_block 'echo merge 1 | xargs gh pr'
+  both_block "echo 'pr merge 1' | xargs gh"
+  both_block 'xargs -I{} gh pr {} 1 <<< merge'
+  both_block 'xargs gh pr < /tmp/args'
+  guard_passes 'echo 1 2 | xargs gh pr view'
+  guard_passes 'ls | xargs wc -l'
+}
+
+@test "HOLD r1 P1-4: busybox sh -c y busybox ash -c" {
+  both_block "busybox sh -c 'gh pr merge 1'"
+  both_block "busybox ash -c 'gh pr merge 1'"
+  guard_passes "busybox sh -c 'ls'"
+  guard_passes 'busybox ls -la'
+}
