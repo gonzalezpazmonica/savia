@@ -181,7 +181,8 @@ class TestSettingsChangeClearsMissing:
         ctrl._load_whisper_at_startup(Settings(model="tiny"))
         assert ctrl._whisper_missing is True
         ctrl.update_settings(model="base")
-        ctrl.transcription_service.load_model.assert_called_once_with("base", s.device)
+        ctrl.transcription_service.load_model.assert_called_once_with(
+            "base", s.device, local_files_only=True)
         assert ctrl._model_loaded is True
         assert ctrl._whisper_missing is False
         assert ("model-ready", {"model": "base"}) in events

@@ -173,7 +173,8 @@ class AppController:
         self._model_loading = True
         try:
             info(f"Loading model: {model_name} on device: {device}...")
-            self.transcription_service.load_model(model_name, device)
+            # Cache only, like Kokoro: whatever is missing is never fetched.
+            self.transcription_service.load_model(model_name, device, local_files_only=True)
             self._model_loaded = True
             info("Model loaded successfully!")
             return True

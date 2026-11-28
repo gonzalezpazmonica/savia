@@ -41,12 +41,16 @@ class TranscriptionService:
         self._loading = False
         self._lock = threading.Lock()
 
-    def load_model(self, model_name: str = "tiny", device_preference: str = "auto"):
+    def load_model(self, model_name: str = "tiny", device_preference: str = "auto",
+                   local_files_only: bool = False):
         """Load or switch Whisper model.
 
         Args:
             model_name: Name of the Whisper model
             device_preference: "auto", "cpu", or "cuda"
+            local_files_only: load only from the local cache, never download
+                (SE-537 «caché fría», same rule as Kokoro). Meetings keep the
+                default.
         """
         # Resolve device and compute type
         device = resolve_device(device_preference)
@@ -72,6 +76,7 @@ class TranscriptionService:
                     repo_id,
                     device=device,
                     compute_type=compute_type,
+                    local_files_only=local_files_only,
                 )
                 self._current_model_name = model_name
                 self._current_device = device
@@ -86,6 +91,7 @@ class TranscriptionService:
                         repo_id,
                         device="cpu",
                         compute_type="int8",
+                        local_files_only=local_files_only,
                     )
                     self._current_model_name = model_name
                     self._current_device = "cpu"
