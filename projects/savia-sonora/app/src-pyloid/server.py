@@ -70,6 +70,9 @@ async def update_settings(
     holdHotkeyEnabled: Optional[bool] = None,
     toggleHotkey: Optional[str] = None,
     toggleHotkeyEnabled: Optional[bool] = None,
+    conversationHotkey: Optional[str] = None,
+    conversationHotkeyEnabled: Optional[bool] = None,
+    conversationWorkspaceDir: Optional[str] = None,
     prependSpace: Optional[bool] = None,
     recordingsAutoRenameTitle: Optional[bool] = None,
 ):
@@ -89,6 +92,9 @@ async def update_settings(
         "holdHotkeyEnabled": holdHotkeyEnabled,
         "toggleHotkey": toggleHotkey,
         "toggleHotkeyEnabled": toggleHotkeyEnabled,
+        "conversationHotkey": conversationHotkey,
+        "conversationHotkeyEnabled": conversationHotkeyEnabled,
+        "conversationWorkspaceDir": conversationWorkspaceDir,
         "prependSpace": prependSpace,
         "recordingsAutoRenameTitle": recordingsAutoRenameTitle,
     }

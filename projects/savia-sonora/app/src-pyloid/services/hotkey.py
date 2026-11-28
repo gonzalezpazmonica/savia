@@ -179,10 +179,15 @@ class HotkeyService:
         # Callbacks
         self._on_activate: Optional[Callable[[], None]] = None
         self._on_deactivate: Optional[Callable[[], None]] = None
+        # Conversation callbacks (SE-537): a separate push-to-talk that talks
+        # to the Claude session instead of pasting at the cursor.
+        self._on_conversation_start: Optional[Callable[[], None]] = None
+        self._on_conversation_end: Optional[Callable[[], None]] = None
 
         # Recording state
         self._hold_active = False
         self._toggle_active = False
+        self._conversation_active = False
         self._running = False
         self._max_recording_timer: Optional[threading.Timer] = None
 
@@ -191,6 +196,10 @@ class HotkeyService:
         self._hold_hotkey_enabled: bool = True
         self._toggle_hotkey: str = "ctrl+shift+win"
         self._toggle_hotkey_enabled: bool = False
+        # Conversation hotkey: off until the person configures the Savia
+        # workspace (SE-537 D2: the directory is configured, never guessed).
+        self._conversation_hotkey: str = "alt+win"
+        self._conversation_hotkey_enabled: bool = False
 
         # Status tracking - exposed to UI so users see why hotkeys are silent
         self._status: dict = {"available": True, "code": "ok", "message": "", "device_count": 0}
@@ -210,12 +219,40 @@ class HotkeyService:
         self._on_activate = on_activate
         self._on_deactivate = on_deactivate
 
+    def set_conversation_callbacks(
+        self,
+        on_start: Callable[[], None],
+        on_end: Callable[[], None],
+    ):
+        """Callbacks for the conversation hotkey (press = listen, release = send)."""
+        self._on_conversation_start = on_start
+        self._on_conversation_end = on_end
+
+    def conversation_enabled(self) -> bool:
+        """Effective state: enabled, set, and not colliding with a dictation hotkey.
+
+        A conversation hotkey identical to an enabled dictation hotkey is
+        disabled, so one key combo can never both paste and send to the session."""
+        if not (self._conversation_hotkey_enabled and self._conversation_hotkey):
+            return False
+        if self._hold_hotkey_enabled and are_hotkeys_conflicting(
+            self._conversation_hotkey, self._hold_hotkey
+        ):
+            return False
+        if self._toggle_hotkey_enabled and are_hotkeys_conflicting(
+            self._conversation_hotkey, self._toggle_hotkey
+        ):
+            return False
+        return True
+
     def configure(
         self,
         hold_hotkey: str = None,
         hold_enabled: bool = None,
         toggle_hotkey: str = None,
         toggle_enabled: bool = None,
+        conversation_hotkey: str = None,
+        conversation_enabled: bool = None,
     ):
         """Update hotkey configuration and re-register handlers if running."""
         needs_restart = False
@@ -237,6 +274,18 @@ class HotkeyService:
         if toggle_enabled is not None and toggle_enabled != self._toggle_hotkey_enabled:
             self._toggle_hotkey_enabled = toggle_enabled
             needs_restart = True
+        if conversation_hotkey is not None:
+            conversation_hotkey = normalize_hotkey(conversation_hotkey)
+            if conversation_hotkey != self._conversation_hotkey:
+                self._conversation_hotkey = conversation_hotkey
+                needs_restart = True
+        if (conversation_enabled is not None
+                and conversation_enabled != self._conversation_hotkey_enabled):
+            self._conversation_hotkey_enabled = conversation_enabled
+            needs_restart = True
+        if self._conversation_hotkey_enabled and not self.conversation_enabled():
+            log.warning("Conversation hotkey collides with dictation; disabled",
+                        hotkey=self._conversation_hotkey)
 
         if needs_restart and self._running:
             log.info("Hotkey configuration changed, re-registering hotkeys")
@@ -258,7 +307,7 @@ class HotkeyService:
     # Hold mode handlers
     def _on_hold_press(self):
         """Called when hold hotkey is pressed."""
-        if self._hold_active or self._toggle_active:
+        if self._hold_active or self._toggle_active or self._conversation_active:
             return  # Already recording in some mode
 
         self._hold_active = True
@@ -279,8 +328,8 @@ class HotkeyService:
     # Toggle mode handlers
     def _on_toggle_press(self):
         """Called when toggle hotkey is pressed - toggles recording state."""
-        if self._hold_active:
-            return  # Hold mode is active, ignore toggle
+        if self._hold_active or self._conversation_active:
+            return  # Another mode is active, ignore toggle
 
         if not self._toggle_active:
             # Start recording
@@ -301,6 +350,24 @@ class HotkeyService:
         log.info("Toggle hotkey deactivated - recording stopped")
         if self._on_deactivate:
             self._on_deactivate()
+
+    # Conversation mode handlers (SE-537) — hold to talk, release to send.
+    def _on_conversation_press(self):
+        """Called when the conversation hotkey is pressed."""
+        if self._hold_active or self._toggle_active or self._conversation_active:
+            return  # Arbitration: one mode at a time
+        self._conversation_active = True
+        log.info("Conversation hotkey activated")
+        if self._on_conversation_start:
+            self._on_conversation_start()
+
+    def _deactivate_conversation(self):
+        if not self._conversation_active:
+            return
+        self._conversation_active = False
+        log.info("Conversation hotkey deactivated")
+        if self._on_conversation_end:
+            self._on_conversation_end()
 
     # Timer management
     def _start_max_timer(self):
@@ -323,6 +390,8 @@ class HotkeyService:
             self._deactivate_hold()
         elif self._toggle_active:
             self._deactivate_toggle()
+        elif self._conversation_active:
+            self._deactivate_conversation()
 
     # ========================================================================
     # Platform-specific hotkey registration
@@ -351,6 +420,8 @@ class HotkeyService:
             self._register_hold_hotkey_keyboard()
         if self._toggle_hotkey_enabled and self._toggle_hotkey:
             self._register_toggle_hotkey_keyboard()
+        if self.conversation_enabled():
+            self._register_conversation_hotkey_keyboard()
 
     def _unregister_hotkeys_keyboard(self):
         """Unregister all hotkeys (Windows)."""
@@ -403,6 +474,30 @@ class HotkeyService:
         if not all_pressed:
             log.debug("Hold key released", key=event.name)
             self._deactivate_hold()
+
+    def _register_conversation_hotkey_keyboard(self):
+        """Register the conversation hold hotkey (Windows/macOS keyboard lib)."""
+        import keyboard
+        try:
+            keyboard.add_hotkey(self._conversation_hotkey, self._on_conversation_press,
+                                suppress=False)
+            for key in self._parse_hotkey_keys(self._conversation_hotkey):
+                try:
+                    keyboard.on_release_key(key, self._check_conversation_release_keyboard)
+                except Exception as e:
+                    log.warning("Failed to register release handler for key", key=key, error=str(e))
+        except Exception as e:
+            log.error("Failed to register conversation hotkey",
+                      hotkey=self._conversation_hotkey, error=str(e))
+
+    def _check_conversation_release_keyboard(self, event):
+        import keyboard
+        if not self._conversation_active:
+            return
+        for key in self._parse_hotkey_keys(self._conversation_hotkey):
+            if not keyboard.is_pressed(key):
+                self._deactivate_conversation()
+                return
 
     def _register_toggle_hotkey_keyboard(self):
         """Register toggle hotkey using keyboard library (Windows)."""
@@ -488,14 +583,25 @@ class HotkeyService:
             self._pressed_keys.add(name)
             self._check_hotkey_combo_press()
         elif event.value == 0:  # Key release
-            # Check hold release before removing the key
-            if self._hold_active:
-                hold_keys = set(self._parse_hotkey_keys(self._hold_hotkey))
-                if name in hold_keys:
-                    log.debug("Hold key released (evdev)", key=name)
-                    self._deactivate_hold()
-            self._pressed_keys.discard(name)
+            self._release_key(name)
         # value == 2 is key repeat, ignore
+
+    def _release_key(self, name: str):
+        """Handle the release of one key: end hold/conversation if it was theirs."""
+        # Check hold release before removing the key
+        if self._hold_active:
+            hold_keys = set(self._parse_hotkey_keys(self._hold_hotkey))
+            if name in hold_keys:
+                log.debug("Hold key released", key=name)
+                self._deactivate_hold()
+        if self._conversation_active:
+            conv_keys = set(self._parse_hotkey_keys(self._conversation_hotkey))
+            if name in conv_keys:
+                log.debug("Conversation key released", key=name)
+                self._deactivate_conversation()
+        pressed = getattr(self, "_pressed_keys", None)
+        if pressed is not None:
+            pressed.discard(name)
 
     def _check_hotkey_combo_press(self):
         """Check if the currently pressed keys match any registered hotkey combo."""
@@ -511,6 +617,12 @@ class HotkeyService:
             if toggle_keys.issubset(self._pressed_keys):
                 if not self._hold_active:
                     self._on_toggle_press()
+
+        # Check conversation hotkey (arbitrated inside _on_conversation_press)
+        if self.conversation_enabled():
+            conv_keys = set(self._parse_hotkey_keys(self._conversation_hotkey))
+            if conv_keys.issubset(self._pressed_keys):
+                self._on_conversation_press()
 
     def _unregister_hotkeys_evdev(self):
         """Stop evdev listener thread."""
@@ -537,14 +649,17 @@ class HotkeyService:
         self._cancel_max_timer()
         self._hold_active = False
         self._toggle_active = False
+        self._conversation_active = False
 
     def force_deactivate(self):
-        """Manually force deactivation of either mode."""
+        """Manually force deactivation of any mode."""
         log.debug("Force deactivate called")
         if self._hold_active:
             self._deactivate_hold()
         elif self._toggle_active:
             self._deactivate_toggle()
+        elif self._conversation_active:
+            self._deactivate_conversation()
 
     def manual_start(self) -> bool:
         """Start a recording session triggered from the UI (not a hotkey).
@@ -554,7 +669,7 @@ class HotkeyService:
         hotkey-driven session. Returns True if we started, False if a
         recording was already active.
         """
-        if self._hold_active or self._toggle_active:
+        if self._hold_active or self._toggle_active or self._conversation_active:
             log.debug("manual_start ignored - already recording")
             return False
         self._toggle_active = True
@@ -581,15 +696,17 @@ class HotkeyService:
         return self._running
 
     def is_recording(self) -> bool:
-        """Return True if currently recording in either mode."""
-        return self._hold_active or self._toggle_active
+        """Return True if currently recording in any mode."""
+        return self._hold_active or self._toggle_active or self._conversation_active
 
     def get_active_mode(self) -> Optional[str]:
-        """Return current active mode ('hold', 'toggle') or None."""
+        """Return current active mode ('hold', 'toggle', 'conversation') or None."""
         if self._hold_active:
             return "hold"
         elif self._toggle_active:
             return "toggle"
+        elif self._conversation_active:
+            return "conversation"
         return None
 
     def get_status(self) -> dict:
