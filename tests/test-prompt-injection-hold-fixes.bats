@@ -258,7 +258,13 @@ _mk_repo_with_worktree() {
   printf '%s\n' "${expected[@]}" | grep -q "^bash:$((${#reads[@]}+9)) ALLOW$"
   # y lo esperado es lo que piden los hallazgos, no solo que coincidan
   printf '%s\n' "${expected[@]}" | head -4 | tr '\n' ' ' | grep -q 'read:0 ALLOW read:1 BLOCK read:2 BLOCK read:3 BLOCK'
-  [[ $(printf '%s\n' "${expected[@]}" | grep -c '^bash:.* BLOCK$') -eq 10 ]] || { printf '%s\n' "${expected[@]}"; return 1; }
+  # los 8 lectores y `cd probe && cat poison.md` bloquean; `cd $X` (opaco) y los tests/ del worktree no
+  local n=${#reads[@]} j
+  for j in $(seq "$n" $((n+8))); do
+    printf '%s\n' "${expected[@]}" | grep -qx "bash:$j BLOCK" || { printf '%s\n' "${expected[@]}"; return 1; }
+  done
+  printf '%s\n' "${expected[@]}" | grep -qx "bash:$((n+10)) ALLOW" || { printf '%s\n' "${expected[@]}"; return 1; }
+  [[ $(printf '%s\n' "${expected[@]}" | grep -c '^bash:.* BLOCK$') -eq 9 ]] || { printf '%s\n' "${expected[@]}"; return 1; }
   printf '%s\n' "${expected[@]}" | tail -5 | tr '\n' ' ' | grep -q 'BLOCK post:.* ALLOW post:.* ALLOW post:.* BLOCK post:.* ALLOW'
 }
 

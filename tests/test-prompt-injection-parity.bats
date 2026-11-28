@@ -70,8 +70,10 @@ _bash_decision() {
       case "${tools[$k]}" in webfetch) ccname=WebFetch ;; bash) ccname=Bash ;; *) ccname="${tools[$k]}" ;; esac
       jobs=$(jq -c --arg id "post:$i" --arg t "${tools[$k]}" --arg c "${cmds[$k]}" --arg o "$text" \
         '. + [{id:$id,tool:$t,command:$c,output:$o}]' <<<"$jobs")
+      # mismo cwd que el CLI TS (corre en .opencode/plugins): las rutas relativas resuelven igual
       expected+=("post:$i $(_bash_decision "$(jq -cn --arg t "$ccname" --arg c "${cmds[$k]}" --arg o "$text" \
-        '{hook_event_name:"PostToolUse",tool_name:$t,tool_input:{command:$c},tool_response:{stdout:$o}}')")")
+        --arg d "$REPO_ROOT/.opencode/plugins" \
+        '{hook_event_name:"PostToolUse",tool_name:$t,cwd:$d,tool_input:{command:$c},tool_response:{stdout:$o}}')")")
       i=$((i+1))
     done
   done
