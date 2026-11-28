@@ -360,3 +360,17 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   guard_passes "busybox sh -c 'ls'"
   guard_passes 'busybox ls -la'
 }
+
+@test "HOLD r1: variantes de la misma clase (sustitución, printf -v, IFS, xargs -i, toybox)" {
+  both_block '$(echo gh pr merge 1)'
+  both_block 'c=$(echo gh pr merge 1); $c'
+  both_block "printf -v c 'gh pr merge 1'; \$c"
+  both_block "c='gh pr'; \$c merge 1"
+  both_block 'IFS=x; c=ghxprxmergex1; $c'
+  both_block 'xargs -i gh pr {} 1 <<< merge'
+  both_block 'echo --approve | xargs gh pr review 1'
+  both_block "toybox sh -c 'gh pr merge 1'"
+  both_block 'c=(gh pr merge 1); "${c[@]}"'
+  guard_passes 'for f in a.sh b.sh; do bash "$f"; done'
+  guard_passes 'bash -c "$(cat install.sh)"'
+}
