@@ -51,6 +51,16 @@ describe("ConversationView (SE-537 S3)", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("si el turno acaba mientras se confirma, la pregunta no reaparece en el siguiente", () => {
+    render(<ConversationView />);
+    backend("turn-started", { turn_id: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Parar trabajo" }));
+    backend("turn-finished", { turn_id: 1, text: "hecho", is_error: false });
+    backend("turn-started", { turn_id: 2 });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
   it("muestra «parando» y luego «trabajo parado» con los eventos de la sesión", () => {
     render(<ConversationView />);
     backend("turn-started", { turn_id: 1 });

@@ -24,6 +24,10 @@ export interface ConversationState {
   tool: string | null;
   permission: { tool: string; text: string } | null;
   offline: string | null;
+  /** Frase fija de D5 que manda la sesión con session-offline. */
+  offlineText: string | null;
+  /** «Parar trabajo»: pedido (requested) o hecho (cancelled). */
+  cancel: "requested" | "cancelled" | null;
 }
 
 export type ConversationEvent =
@@ -34,7 +38,9 @@ export type ConversationEvent =
   | { type: "tool-running"; turn_id?: number | null; name: string }
   | { type: "turn-finished"; turn_id: number | null; text: string; is_error: boolean }
   | { type: "permission-needed"; turn_id?: number | null; tool: string; text: string }
-  | { type: "session-offline"; reason: string };
+  | { type: "session-offline"; reason: string; text?: string }
+  | { type: "execution-cancel-requested"; turn_id?: number | null }
+  | { type: "execution-cancelled"; turn_id?: number | null };
 
 export const CONVERSATION_EVENT_NAMES = [
   "listen-start",
@@ -45,6 +51,8 @@ export const CONVERSATION_EVENT_NAMES = [
   "turn-finished",
   "permission-needed",
   "session-offline",
+  "execution-cancel-requested",
+  "execution-cancelled",
 ] as const;
 
 export const INITIAL_CONVERSATION: ConversationState = {
@@ -54,6 +62,8 @@ export const INITIAL_CONVERSATION: ConversationState = {
   tool: null,
   permission: null,
   offline: null,
+  offlineText: null,
+  cancel: null,
 };
 
 function lastOpenId(turns: ConversationTurn[]): number | null {
@@ -87,7 +97,9 @@ export function nextConversation(s: ConversationState, e: ConversationEvent): Co
       return withWorking({
         ...s,
         offline: null,
+        offlineText: null,
         permission: null,
+        cancel: null,
         turns: upsert(s.turns, e.turn_id, (t) => t),
       });
     case "text-delta": {
@@ -117,10 +129,15 @@ export function nextConversation(s: ConversationState, e: ConversationEvent): Co
       return {
         ...s,
         offline: e.reason || "sin sesión",
+        offlineText: e.text || null,
         tool: null,
         working: false,
         turns: s.turns.map((t) => (t.done ? t : { ...t, done: true, error: true })),
       };
+    case "execution-cancel-requested":
+      return { ...s, cancel: "requested" };
+    case "execution-cancelled":
+      return { ...s, cancel: "cancelled", tool: null };
   }
 }
 
@@ -137,5 +154,7 @@ export function useConversation(): ConversationState {
   useBackendEvent<Detail>("turn-finished", on("turn-finished"));
   useBackendEvent<Detail>("permission-needed", on("permission-needed"));
   useBackendEvent<Detail>("session-offline", on("session-offline"));
+  useBackendEvent<Detail>("execution-cancel-requested", on("execution-cancel-requested"));
+  useBackendEvent<Detail>("execution-cancelled", on("execution-cancelled"));
   return state;
 }

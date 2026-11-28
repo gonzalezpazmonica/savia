@@ -60,6 +60,11 @@ export const api = {
     await rpc.call("copy_to_clipboard", { text });
   },
 
+  /** «Parar trabajo» (SE-537 D4). Solo tras la confirmación de la persona. */
+  async requestCancelExecution(confirmed: boolean): Promise<{ cancelled: boolean; reason?: string }> {
+    return rpc.call("request_cancel_execution", { confirmed });
+  },
+
   async stopRecording(): Promise<void> {
     await rpc.call("stop_recording");
   },
