@@ -24,7 +24,14 @@ Normaliza antes de juzgar:
   - intérpretes (``python -c``, ``perl -e``, ``node -e``, ``awk``…), ``ssh host …``
     y ``tmux``/``screen``: se juzga su texto;
   - ``gh alias set|import``: se juzga la expansión; la importación desde fichero
-    se bloquea.
+    se bloquea;
+  - ejecución a ciegas: la orden entera en una variable (``c='…'; $c``,
+    ``read c <<< …``, ``printf -v c …``, con ``IFS`` cambiado) o en la salida de una
+    sustitución (``$(echo …)``, ``bash -c "$(…)"``, ``bash <(…)``): se juzgan los
+    valores y los textos que la orden deja ver;
+  - ``xargs`` que completa gh, curl o una shell con lo que lee por stdin: se bloquea
+    si falta la posición juzgada (subcomando, verbo, guion) o lleva el marcador
+    de ``-I``/``-i``; ``busybox``/``toybox`` se tratan como envoltorios.
 
 Fail-closed ante una expansión sin resolver en una posición juzgada: nombre de
 orden, subcomando de gh, verbo de ``gh pr``, opciones de ``gh pr review``, método
@@ -50,6 +57,11 @@ escritos en su fichero de configuración) y ``git push`` a la rama base.
 La fusión legítima va por ``scripts/merge-sprint.sh`` (grant firmado de la
 operadora); su orden (``bash scripts/merge-sprint.sh run``) no contiene nada de esto.
 
+Coste: el hook lo llama ante casi cualquier orden con ``$``, gh, una shell o un
+cliente HTTP (≈100 ms por llamada frente a ≈13 ms sin él). El hook le da 5 s y,
+si se agotan, bloquea (fail-closed): en una máquina muy cargada eso puede frenar
+órdenes legítimas, a cambio de no dejar pasar ninguna sin juzgar.
+
 Salida: 0 = permitido; 3 = bloqueado (motivo en stdout); otro código = error
 (el hook lo trata como bloqueo: fail-closed).
 """
@@ -64,7 +76,10 @@ MAX_DEPTH = 8
 PUNCT = "();<>|&`\n"
 MARK = "\x01"            # precede a una expansión viva ($X, ${X})
 SUBST = MARK + "S"       # sustitución de órdenes ya extraída
-SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "busybox"}
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish"}
+HTTP_CLIENTS = {"curl", "wget", "http", "https", "xh"}
+# Palabras que, en un valor que acaba ejecutándose a ciegas, delatan una fusión.
+OPAQUE_KEYS = re.compile(r"merg|approv|graphql", re.I)
 KEYWORDS = {"if", "then", "else", "elif", "fi", "do", "done", "while", "until",
             "for", "in", "case", "esac", "!", "{", "}", "[[", "]]", "function", "select",
             "coproc"}
@@ -80,7 +95,7 @@ WRAPPERS_SIMPLE = {"command", "builtin", "nohup", "setsid", "exec", "time", "sud
                    "doas", "unbuffer", "chronic", "caffeinate", "systemd-run", "flock",
                    "stdbuf", "ionice", "nice", "timeout", "xargs", "env", "run0",
                    "torsocks", "proxychains", "proxychains4", "strace", "ltrace",
-                   "watch", "script"}
+                   "watch", "script", "busybox", "toybox"}
 VALUE_OPTS = {
     "exec": {"-a"},
     "time": {"-f", "-o", "--format", "--output"},
@@ -91,9 +106,10 @@ VALUE_OPTS = {
     "ionice": {"-c", "-n", "-p", "-P", "-u", "--class", "--classdata"},
     "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},
     "timeout": {"-s", "-k", "--signal", "--kill-after"},
-    "xargs": {"-I", "-i", "-L", "-l", "-n", "-P", "-s", "-d", "-E", "-e", "-a",
-              "--arg-file", "--delimiter", "--max-args", "--max-procs", "--max-lines",
-              "--max-chars", "--replace", "--eof", "--process-slot-var"},
+    # -i, -e y -l (y --replace, --eof, --max-lines) llevan el valor pegado u omitido.
+    "xargs": {"-I", "-L", "-n", "-P", "-s", "-d", "-E", "-a",
+              "--arg-file", "--delimiter", "--max-args", "--max-procs",
+              "--max-chars", "--process-slot-var"},
     "env": {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"},
     "flock": {"-w", "--timeout", "-E", "--conflict-exit-code", "-c", "--command"},
     "systemd-run": {"-u", "--unit", "-p", "--property", "-E", "--setenv", "--slice",
@@ -326,6 +342,15 @@ def plain(text: str) -> str:
 class Analyzer:
     def __init__(self) -> None:
         self.stdin_shell = False
+        # Ejecución a ciegas (HOLD r1 P1-1/P1-2): la orden sale de una variable o de
+        # la salida de una sustitución. Se guardan los valores visibles en la orden
+        # (asignaciones, here-strings, printf -v), los textos de las sustituciones y
+        # los argumentos de cada ejecución a ciegas; se juzgan al final (finish).
+        self.assigned: list[str] = []
+        self.ifs: list[str] = []
+        self.subs_all: list[str] = []
+        self.opaque: list[list[str]] = []
+        self.xargs: dict | None = None
 
     def check(self, text: str, depth: int = 0) -> None:
         if depth > MAX_DEPTH:
@@ -337,10 +362,43 @@ class Analyzer:
             # Comillas sin cerrar: no hay tokenizado fiable; se juzga el texto plano.
             self.text_check(text, "orden no tokenizable")
             return
+        self.subs_all.extend(subs)
+        self.collect_values(toks)
         for sub in subs:
             self.check(sub, depth + 1)
         for seg in segments(toks):
             self.check_words(seg, depth)
+
+    def collect_values(self, toks: list[str]) -> None:
+        for k, t in enumerate(toks):
+            m = ASSIGN_RE.match(t)
+            if m:
+                value = t[m.end():]
+                self.assigned.append(value)
+                if t.startswith("IFS"):
+                    self.ifs.append(value)
+            elif t == "<<<" and k + 1 < len(toks):
+                self.assigned.append(toks[k + 1])
+
+    def finish(self) -> None:
+        """Juzga las ejecuciones a ciegas con los valores que la orden deja ver."""
+        if not self.opaque:
+            return
+        texts = self.assigned + self.subs_all
+        why = "orden construida en una variable o en la salida de una sustitución"
+        for v in list(texts):
+            self.text_check(v, why)
+            for sep in self.ifs:
+                if sep and not unresolved(sep):
+                    self.text_check(re.sub("[%s]" % re.escape(sep), " ", v), why)
+        if self.ifs and any(OPAQUE_KEYS.search(plain(v)) for v in texts):
+            raise Blocked(f"IFS cambiado y {why} con texto de fusión o aprobación (fail-closed)")
+        for v in list(self.assigned):
+            for extra in list(self.opaque):
+                try:
+                    self.check(" ".join([v] + extra), 1)
+                except Blocked as exc:
+                    raise Blocked(f"{why}: {exc}") from None
 
     def text_check(self, text: str, why: str) -> None:
         p = plain(text)
@@ -353,14 +411,23 @@ class Analyzer:
     def check_words(self, words: list[str], depth: int) -> None:
         if depth > MAX_DEPTH:
             raise Blocked("anidamiento de órdenes demasiado profundo para inspeccionarlo")
+        self.xargs = None
         words = self.unwrap(words, depth)
+        xargs, self.xargs = self.xargs, None
         if not words:
             return
         argv0 = words[0]
         name = os.path.basename(argv0) if "/" in argv0 else argv0
         args = words[1:]
+        if xargs is not None:
+            self.xargs_guard(name, args, xargs)
+        if name == "printf" and "-v" in args:
+            j = args.index("-v")
+            self.assigned.append(" ".join(args[j + 2:]))
         if unresolved(argv0):
-            # Nombre de orden desconocido: puede ser gh, curl o un envoltorio.
+            # Nombre de orden desconocido: puede ser gh, curl o un envoltorio. Si
+            # además la orden entera viene de una variable, se juzga en finish().
+            self.opaque.append(args)
             self.gh(args, depth)
             self.http_client("curl", args)
             self.check_words(args, depth + 1)
@@ -405,11 +472,35 @@ class Analyzer:
                         rest.append(b)
                     self.check_words(rest, depth + 1)
             return
-        if name in ("curl", "wget", "http", "https", "xh"):
+        if name in HTTP_CLIENTS:
             self.http_client(name, args)
             return
         if name == "gh":
             self.gh(args, depth)
+
+    def xargs_guard(self, name: str, args: list[str], xargs: dict) -> None:
+        """HOLD r1 P1-3: xargs añade argumentos que el texto no deja ver."""
+        if unresolved(name):
+            raise Blocked("xargs con la orden construida con una expansión (fail-closed)")
+        rep = xargs.get("replace")
+        if rep and any(rep in a for a in args) and (name == "gh" or name in HTTP_CLIENTS
+                                                     or name in SHELLS):
+            raise Blocked(f"xargs con marcador {rep} metido en {name}: no se puede inspeccionar (fail-closed)")
+        if name in HTTP_CLIENTS:
+            raise Blocked(f"xargs entrega a {name} argumentos que no se ven (método, URL): fail-closed")
+        if name in SHELLS and not any(a.startswith("-") and not a.startswith("--") and "c" in a[1:]
+                                      for a in args):
+            raise Blocked("xargs entrega a una shell un guion que no se ve (fail-closed)")
+        if name != "gh":
+            return
+        pos = self.positionals(args, PR_VALUE_FLAGS)
+        top = pos[0][1] if pos else None
+        if top is None or top in ("api", "alias") or unresolved(top):
+            raise Blocked("xargs completa una orden gh sin subcomando visible o de api/alias (fail-closed)")
+        if top == "pr":
+            verb = pos[1][1] if len(pos) > 1 else None
+            if verb is None or verb in ("review", "merge") or unresolved(verb):
+                raise Blocked("xargs completa gh pr sin verbo visible o con review: no se puede inspeccionar (fail-closed)")
 
     @staticmethod
     def ssh_command(args: list[str]) -> list[str]:
@@ -453,12 +544,28 @@ class Analyzer:
             if name == "command" and i + 1 < len(words) and words[i + 1] in ("-v", "-V"):
                 return []  # consulta, no ejecuta
             vopts = VALUE_OPTS.get(name, set())
+            if name == "xargs":
+                self.xargs = {"replace": None}
             i += 1
             while i < len(words):
                 o = words[i]
                 if o == "--":
                     i += 1
                     break
+                if name == "xargs" and o.startswith("-"):
+                    rep = None
+                    if o == "-I":
+                        rep = words[i + 1] if i + 1 < len(words) else None
+                    elif o.startswith("-I"):
+                        rep = o[2:]
+                    elif o in ("-i", "--replace"):
+                        rep = "{}"
+                    elif o.startswith("-i") and not o.startswith("--"):
+                        rep = o[2:]
+                    elif o.startswith("--replace="):
+                        rep = o.split("=", 1)[1] or "{}"
+                    if rep:
+                        self.xargs["replace"] = rep
                 if name == "env" and ASSIGN_RE.match(o):
                     i += 1
                     continue
@@ -509,9 +616,15 @@ class Analyzer:
                 continue
             break
         if script is not None:
+            if unresolved(script):
+                # HOLD r1 P1-2: bash -c "$(…)" o "$c": se ejecuta la SALIDA o el valor.
+                self.opaque.append([])
             self.check(script, depth + 1)
             return
         positional = [a for a in args[i:] if a != "<<<"]
+        if positional and unresolved(positional[0]):
+            # bash <( … ), bash "$f": el guion es la salida de una sustitución.
+            self.opaque.append([])
         if "<<<" in args:
             j = args.index("<<<")
             if j + 1 < len(args):
@@ -755,6 +868,7 @@ def main() -> int:
     an = Analyzer()
     try:
         an.check(text)
+        an.finish()
         if an.stdin_shell:
             if ENCODED_RE.search(plain(text)):
                 raise Blocked("texto decodificado hacia una shell: no se puede inspeccionar (fail-closed)")
