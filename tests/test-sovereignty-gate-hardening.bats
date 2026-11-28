@@ -172,6 +172,17 @@ make_repo() {
   [ "$status" -eq 2 ]
 }
 
+@test "gitignore: un ~/.gitconfig con core.excludesFile «*» no deja exento un fichero nuevo de projects/" {
+  make_repo
+  H="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$H"
+  printf '*\n' > "$H/ignora-todo"
+  printf '[core]\n\texcludesFile = %s/ignora-todo\n' "$H" > "$H/.gitconfig"
+  json=$(write_json "$R/projects/pub/nuevo.md" "clave $KEY")
+  run env HOME="$H" bash -c 'printf "%s" "$1" | bash "$2"' _ "$json" "$GATE"
+  [ "$status" -eq 2 ]
+}
+
 @test "gitignore: un .git/config roto del repo no cuenta como fuera de repo" {
   make_repo
   printf '[core\n  roto = \n' >> "$R/.git/config"

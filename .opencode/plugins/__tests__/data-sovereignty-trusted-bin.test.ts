@@ -13,6 +13,8 @@ const GATE = resolve(import.meta.dir, "../guards/data-sovereignty-gate.ts");
 const k = (...p: string[]) => p.join("");
 const KEY = k("AK", "IA", "ABCDEFGHIJKLMNOP");
 const PJ = "projects";
+// git falso que imita «fuera de todo repo» (mensaje incluido), lo que haría un atacante.
+const FAKE_GIT = "#!/bin/sh\necho 'fatal: not a git repository (or any of the parent directories): .git' >&2\nexit 128\n";
 
 function tmp(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix));
@@ -50,7 +52,7 @@ function runChild(code: string, env: Record<string, string | undefined>): { out:
 test("git plantado delante en PATH no deja exento un fichero público de projects/", () => {
   const r = makeRepo();
   const fake = tmp("dsg-tb-fake-");
-  exe(fake, "git", "#!/bin/sh\nexit 128\n");
+  exe(fake, "git", FAKE_GIT);
   const res = runChild(
     `console.log(String(mod.isGitIgnoredDestination(${JSON.stringify(join(r, PJ, "pub", "README.md"))})));`,
     { PATH: `${fake}:${process.env.PATH}` },
@@ -73,6 +75,18 @@ test("~/.gitconfig malformado no cuenta como fuera de todo repo", () => {
   writeFileSync(join(home, ".gitconfig"), "[core\n  roto = \n");
   const res = runChild(
     `console.log(String(mod.isGitIgnoredDestination(${JSON.stringify(join(r, PJ, "pub", "README.md"))})));`,
+    { HOME: home },
+  );
+  expect(res.out).toBe("false");
+});
+
+test("~/.gitconfig con core.excludesFile «*» no deja exento un fichero nuevo de projects/", () => {
+  const r = makeRepo();
+  const home = tmp("dsg-tb-home-");
+  writeFileSync(join(home, "ignora-todo"), "*\n");
+  writeFileSync(join(home, ".gitconfig"), `[core]\n\texcludesFile = ${join(home, "ignora-todo")}\n`);
+  const res = runChild(
+    `console.log(String(mod.isGitIgnoredDestination(${JSON.stringify(join(r, PJ, "pub", "nuevo.md"))})));`,
     { HOME: home },
   );
   expect(res.out).toBe("false");
@@ -116,7 +130,7 @@ test("bash plantado delante en PATH no decide el veredicto del clasificador", ()
 test("clave en un fichero público de projects/ bloquea aunque haya un git plantado", () => {
   const r = makeRepo();
   const fake = tmp("dsg-tb-fake2-");
-  exe(fake, "git", "#!/bin/sh\nexit 128\n");
+  exe(fake, "git", FAKE_GIT);
   const res = runChild(
     `try { await mod.dataSovereigntyGate({ tool: "write" }, { args: { filePath: ${JSON.stringify(join(r, PJ, "pub", "README.md"))}, content: ${JSON.stringify("clave " + KEY)} } }); console.log("ALLOWED"); } catch (e) { console.log(String(e.message).includes("BLOCKED") ? "BLOCKED" : "ERR " + e.message); }`,
     { PATH: `${fake}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: r },
