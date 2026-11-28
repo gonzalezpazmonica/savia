@@ -44,6 +44,7 @@ plant_workspace_reviewer() {
 
 prefs_for() {  # prefs_for HOME handle
   mkdir -p "$1/.savia"
+  chmod 700 "$1/.savia"
   printf 'autonomous_reviewer: "%s"\n' "$2" > "$1/.savia/preferences.yaml"
   chmod 600 "$1/.savia/preferences.yaml"
 }

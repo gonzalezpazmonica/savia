@@ -169,13 +169,37 @@ open(p,"w").write(f'---\nactive_slug: "{slug}"\nactive_name: "{name}"\nactive_ro
 print("perfil activo:", slug)
 PY
 }
+# La revisora es identidad de autoridad: va a ~/.savia/preferences.yaml (de la
+# persona, 600, fuera del workspace), nunca a pm-config.local.md, que puede
+# escribir cualquier agente del workspace (savia-env.sh ya no la lee de ahí).
+apply_reviewer(){
+  python3 -I - "$PREFS_FILE" "$STATE_FILE" <<'PY' || return 0
+import json,os,re,stat,sys
+p,st=sys.argv[1],sys.argv[2]
+s=json.load(open(st)) or {}; reviewer=(s.get("autonomy") or {}).get("autonomous_reviewer")
+if not reviewer: raise SystemExit
+reviewer=str(reviewer).strip()
+if not re.fullmatch(r"@?[A-Za-z0-9][A-Za-z0-9._-]*", reviewer):
+    print("! revisora no valida (solo letras, digitos, . _ -):", repr(reviewer)); raise SystemExit(1)
+d=os.path.dirname(p); os.makedirs(d,exist_ok=True)
+if os.stat(d).st_mode & 0o022: os.chmod(d, os.stat(d).st_mode & ~0o022)
+lines=[l.rstrip("\n") for l in open(p)] if os.path.exists(p) else []
+lines=[l for l in lines if not re.match(r"\s*autonomous_reviewer\s*:", l)]
+lines.append(f'autonomous_reviewer: "{reviewer}"')
+fd=os.open(p, os.O_WRONLY|os.O_CREAT|os.O_TRUNC, 0o600)
+with os.fdopen(fd,"w") as f: f.write("\n".join(lines)+"\n")
+os.chmod(p, 0o600)
+print("preferences.yaml autonomous_reviewer:", p)
+PY
+}
 apply_pmc(){
+  apply_reviewer
   python3 - "$PM_CONFIG_LOCAL" "$STATE_FILE" <<'PY' || return 0
 import json,os,sys
 p,st=sys.argv[1],sys.argv[2]
 s=json.load(open(st)) or {}; au=s.get("autonomy") or {}
-reviewer=au.get("autonomous_reviewer"); notify=au.get("research_notify")
-if not reviewer and not notify: raise SystemExit
+notify=au.get("research_notify")
+if not notify: raise SystemExit
 os.makedirs(os.path.dirname(p),exist_ok=True)
 body=""
 if os.path.exists(p): body=open(p).read()
@@ -184,7 +208,6 @@ def ensure(k,v):
     import re
     body=re.sub(rf"^{k}=.*$","",body,flags=re.M)
     body=(body+"\n"+f'{k}="{v}"').strip()+"\n"
-if reviewer: ensure("AUTONOMOUS_REVIEWER",reviewer)
 if notify: ensure("AUTONOMOUS_RESEARCH_NOTIFY",notify)
 open(p,"w").write(body)
 print("pm-config.local:", p)
