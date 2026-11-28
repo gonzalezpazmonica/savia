@@ -236,12 +236,12 @@ def tokenize(cmd):
             toks.append(("op", cmd[i:j], False))
             i = j
             continue
-        if c in "<>":
+        if c in "<>()":
             toks.append(("op", c, False))
             i += 1
             continue
         word, opaque = "", False
-        while i < n and cmd[i] not in " \t\n;&|<>":
+        while i < n and cmd[i] not in " \t\n;&|<>()":
             c = cmd[i]
             if c == "'":
                 j = cmd.find("'", i + 1)
@@ -270,15 +270,21 @@ def tokenize(cmd):
     return toks
 
 
+GROUP_WORDS = {"{", "}", "!", "if", "then", "elif", "else", "do", "while", "until", "time"}
+
+
 def bash_read_targets(cmd, cwd=None):
     """(rutas leídas por órdenes lectoras o redirección <, hay_lectura_opaca).
 
     Con cwd, las rutas salen absolutas y se sigue cada `cd`/`pushd` de la orden (P2-5):
     tras un `cd` a un destino que no se puede resolver, una ruta relativa es opaca."""
-    targets, opaque, seg = [], False, []
+    targets, opaque, seg, stack = [], False, [], []
     cur = cwd
     for tok in tokenize(cmd) + [("op", ";", False)]:
         if tok[0] == "op" and tok[1] != "<" and tok[1] != ">":
+            # r2 P2-1: `( … )` y `{ …; }` agrupan; las palabras reservadas no son la orden
+            while seg and seg[0][0] == "word" and seg[0][1] in GROUP_WORDS:
+                seg = seg[1:]
             words = [t for t in seg if t[0] == "word"]
             if words and words[0][1] in CD:
                 cur = _cd_target([(t[1], t[2]) for t in words[1:]], cur)
@@ -294,6 +300,11 @@ def bash_read_targets(cmd, cwd=None):
                     else:
                         targets.append(os.path.join(cur, x))
             seg = []
+            # el `cd` de un subshell no sale del paréntesis; el de las llaves sí persiste
+            if tok[1] == "(":
+                stack.append(cur)
+            elif tok[1] == ")" and stack:
+                cur = stack.pop()
         else:
             seg.append(tok)
     return targets, opaque

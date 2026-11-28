@@ -326,14 +326,14 @@ export function tokenize(cmd: string): Tok[] {
       i = j;
       continue;
     }
-    if (c === "<" || c === ">") {
+    if ("<>()".includes(c)) {
       toks.push(["op", c, false]);
       i++;
       continue;
     }
     let word = "";
     let opaque = false;
-    while (i < n && !" \t\n;&|<>".includes(cmd[i])) {
+    while (i < n && !" \t\n;&|<>()".includes(cmd[i])) {
       c = cmd[i];
       if (c === "'") {
         let j = cmd.indexOf("'", i + 1);
@@ -434,6 +434,8 @@ function cdTarget(args: [string, boolean][], cur: string | null): string | null 
   return isAbsolute(v) ? v : join(cur, v);
 }
 
+const GROUP_WORDS = new Set(["{", "}", "!", "if", "then", "elif", "else", "do", "while", "until", "time"]);
+
 /** (rutas leídas por órdenes lectoras o redirección <, hay_lectura_opaca).
  *  Con cwd, las rutas salen absolutas y se sigue cada `cd`/`pushd` de la orden (P2-5):
  *  tras un `cd` a un destino que no se puede resolver, una ruta relativa es opaca. */
@@ -441,10 +443,13 @@ export function bashReadTargets(cmd: string, cwd?: string): [string[], boolean] 
   const targets: string[] = [];
   let opaque = false;
   let seg: Tok[] = [];
+  const stack: (string | null)[] = [];
   let cur: string | null = cwd ?? null;
   const CD: string[] = cfg().bash.cd;
   for (const tok of [...tokenize(cmd), ["op", ";", false] as Tok]) {
     if (tok[0] === "op" && tok[1] !== "<" && tok[1] !== ">") {
+      // r2 P2-1: `( … )` y `{ …; }` agrupan; las palabras reservadas no son la orden
+      while (seg.length && seg[0][0] === "word" && GROUP_WORDS.has(seg[0][1])) seg = seg.slice(1);
       const words = seg.filter((t) => t[0] === "word");
       if (words.length && CD.includes(words[0][1])) {
         cur = cdTarget(words.slice(1).map((t) => [t[1], t[2]] as [string, boolean]), cur);
@@ -459,6 +464,9 @@ export function bashReadTargets(cmd: string, cwd?: string): [string[], boolean] 
         }
       }
       seg = [];
+      // el `cd` de un subshell no sale del paréntesis; el de las llaves sí persiste
+      if (tok[1] === "(") stack.push(cur);
+      else if (tok[1] === ")" && stack.length) cur = stack.pop() as string | null;
     } else {
       seg.push(tok);
     }
