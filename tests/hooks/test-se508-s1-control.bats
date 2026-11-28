@@ -162,3 +162,29 @@ esto no es un host'
   [ "$(ts_decision "$(fetch https://otro.test/x)")" = deny ]
   [[ "$(ts_reason "$(fetch https://otro.test/x)")" == *"se bloqueó una web fuera de tu lista: otro.test"* ]]
 }
+
+# --- revisión r1 (P2-4): esta batería corre en la CI de cada PR, en el paso fijo de SE-508
+@test "revisión r1 P2-4: ci.yml ejecuta esta batería de S1 en el paso de SE-508 con SAVIA_REQUIRE_TS=1" {
+  run python3 - "$REPO_ROOT/.github/workflows/ci.yml" <<'PY'
+import sys, yaml
+wf = yaml.safe_load(open(sys.argv[1]))
+need = "tests/hooks/test-se508-s1-control.bats"
+for job in wf["jobs"].values():
+    steps = job.get("steps", [])
+    for i, st in enumerate(steps):
+        live = [l.strip() for l in str(st.get("run", "")).splitlines()]
+        live = [l for l in live if l and not l.startswith("#")]
+        hits = [l for l in live if need in l]
+        if not hits:
+            continue
+        assert not any(x in l for l in hits for x in ("|| true", "|| :", "|| exit 0")), f"fallo oculto: {hits}"
+        assert not any(l.startswith("set +e") for l in live), "set +e oculta fallos"
+        assert str(st.get("env", {}).get("SAVIA_REQUIRE_TS")) == "1", "sin SAVIA_REQUIRE_TS=1"
+        assert any("setup-bun" in str(s.get("uses", "")) for s in steps[:i]), "Bun no está preparado antes"
+        print("OK")
+        sys.exit(0)
+sys.exit("ningún paso de CI ejecuta tests/hooks/test-se508-s1-control.bats")
+PY
+  [ "$status" -eq 0 ]
+  [ "$output" = OK ]
+}
