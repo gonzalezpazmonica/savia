@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Strict linter for SaviaDomains glossaries (Markdown with yaml/tsv blocks)."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+
+GLOSSARY_KEYS = {
+    "id",
+    "prefLabel",
+    "altLabel",
+    "definition",
+    "broader",
+    "scopeNote",
+    "status",
+}
+STATUS_KEYS = {"state", "person", "date"}
+SSSOM_HEADER = ("subject_id", "predicate_id", "object_id", "justification")
+GENERATED_MARKERS = ("automátic", "automatic", "generad", "codex", "claude", "savia", "borrador")
+PREDICATES = {"skos:exactMatch", "skos:closeMatch", "skos:broadMatch"}
+
+
+class LintError(ValueError):
+    """Invalid or unsupported glossary input."""
+
+
+def _nonempty_string(value: Any, field: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise LintError(f"{field} debe ser una cadena no vacía")
+    if value != value.strip():
+        raise LintError(f"{field} no puede tener espacios exteriores")
+    return value
+
+
+def _read_block(path: Path, lang: str) -> list[tuple[int, str]]:
+    """Return the lines (with 1-based file number) of the single ```lang block."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError) as exc:
+        raise LintError(f"no se pudo leer {path.name}: {exc}") from exc
+    blocks: list[list[tuple[int, str]]] = []
+    current: list[tuple[int, str]] | None = None
+    for number, line in enumerate(lines, start=1):
+        if current is None:
+            if line.rstrip() == f"```{lang}":
+                current = []
+        elif line.rstrip() == "```":
+            blocks.append(current)
+            current = None
+        else:
+            current.append((number, line))
+    if current is not None:
+        raise LintError(f"{path.name}: bloque ```{lang} sin cerrar")
+    if len(blocks) != 1:
+        raise LintError(f"{path.name}: se esperaba exactamente un bloque ```{lang}, hay {len(blocks)}")
+    return blocks[0]
+
+
+def load_glossary(path: Path) -> list[dict[str, Any]]:
+    """Read the ```yaml block: `terms:` plus one JSON object per row.
+
+    JSON objects are valid YAML 1.2 flow collections. Restricting the profile
+    lets the linter use only the stdlib and reject ambiguous YAML.
+    """
+    lines = _read_block(path, "yaml")
+    if not lines or lines[0][1] != "terms:":
+        raise LintError("la primera línea del bloque yaml debe ser exactamente 'terms:'")
+
+    entries: list[dict[str, Any]] = []
+    for number, line in lines[1:]:
+        if not line:
+            continue
+        if not line.startswith("  - "):
+            raise LintError(f"línea {number}: formato YAML no admitido")
+        try:
+            item = json.loads(line[4:])
+        except json.JSONDecodeError as exc:
+            raise LintError(f"línea {number}: objeto YAML/JSON inválido: {exc.msg}") from exc
+        if not isinstance(item, dict):
+            raise LintError(f"línea {number}: cada entrada debe ser un objeto")
+        entries.append(item)
+    if not entries:
+        raise LintError("el glosario debe contener al menos una entrada")
+    return entries
+
+
+def validate_entries(entries: list[dict[str, Any]]) -> None:
+    if not entries:
+        raise LintError("el glosario debe contener al menos una entrada")
+    by_id: dict[str, dict[str, Any]] = {}
+    for index, entry in enumerate(entries, start=1):
+        where = f"entrada {index}"
+        missing = GLOSSARY_KEYS - entry.keys()
+        extra = entry.keys() - GLOSSARY_KEYS
+        if missing:
+            raise LintError(f"{where}: faltan claves obligatorias: {', '.join(sorted(missing))}")
+        if extra:
+            raise LintError(f"{where}: claves no admitidas: {', '.join(sorted(extra))}")
+
+        term_id = _nonempty_string(entry["id"], f"{where}.id")
+        if term_id in by_id:
+            raise LintError(f"id duplicado: {term_id}")
+        by_id[term_id] = entry
+        for field in ("prefLabel", "definition", "scopeNote"):
+            _nonempty_string(entry[field], f"{where}.{field}")
+        if not isinstance(entry["altLabel"], list):
+            raise LintError(f"{where}.altLabel debe ser una lista")
+        labels = [_nonempty_string(value, f"{where}.altLabel") for value in entry["altLabel"]]
+        if len(labels) != len(set(labels)):
+            raise LintError(f"{where}.altLabel contiene duplicados")
+        if entry["broader"] is not None:
+            _nonempty_string(entry["broader"], f"{where}.broader")
+
+        status = entry["status"]
+        if not isinstance(status, dict) or status.keys() != STATUS_KEYS:
+            raise LintError(f"{where}.status debe contener state, person y date")
+        if not isinstance(status["state"], str) or status["state"] not in {"draft", "certified"}:
+            raise LintError(f"{where}.status.state debe ser draft o certified")
+        person = _nonempty_string(status["person"], f"{where}.status.person")
+        if status["state"] == "certified" and any(m in person.lower() for m in GENERATED_MARKERS):
+            raise LintError(
+                f"{where}: un término generado ({person}) no puede figurar como certified"
+            )
+        date_text = _nonempty_string(status["date"], f"{where}.status.date")
+        try:
+            parsed_date = dt.date.fromisoformat(date_text)
+        except ValueError as exc:
+            raise LintError(f"{where}.status.date debe ser AAAA-MM-DD") from exc
+        if parsed_date.isoformat() != date_text:
+            raise LintError(f"{where}.status.date debe ser AAAA-MM-DD")
+
+    for term_id, entry in by_id.items():
+        parent = entry["broader"]
+        if parent is not None and parent not in by_id:
+            raise LintError(f"{term_id}.broader apunta a una entrada inexistente: {parent}")
+
+    # Three-state DFS also catches self-loops and longer broader cycles.
+    state: dict[str, int] = {}
+
+    def visit(term_id: str) -> None:
+        mark = state.get(term_id, 0)
+        if mark == 1:
+            raise LintError(f"ciclo en broader que incluye {term_id}")
+        if mark == 2:
+            return
+        state[term_id] = 1
+        parent = by_id[term_id]["broader"]
+        if parent is not None:
+            visit(parent)
+        state[term_id] = 2
+
+    for term_id in by_id:
+        visit(term_id)
+
+
+def validate_sssom(path: Path) -> None:
+    try:
+        rows = _read_block(path, "tsv")
+        reader = csv.reader([text for _, text in rows], delimiter="\t", strict=True)
+        header = next(reader, None)
+        if tuple(header or ()) != SSSOM_HEADER:
+            raise LintError("cabecera SSSOM esperada: " + "\t".join(SSSOM_HEADER))
+        for (number, _), row in zip(rows[1:], reader):
+            if len(row) != len(SSSOM_HEADER):
+                raise LintError(f"SSSOM línea {number}: se esperaban cuatro columnas")
+            for column, value in zip(SSSOM_HEADER, row):
+                _nonempty_string(value, f"SSSOM línea {number}.{column}")
+            if row[1] not in PREDICATES:
+                raise LintError(f"SSSOM línea {number}: predicate_id no permitido: {row[1]}")
+    except csv.Error as exc:
+        raise LintError(f"no se pudo leer SSSOM: {exc}") from exc
+
+
+def lint(glossary: Path, mappings: Path) -> None:
+    validate_entries(load_glossary(glossary))
+    validate_sssom(mappings)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("glossary", type=Path, help="glosario .md con bloque yaml")
+    parser.add_argument("mappings", type=Path, help="correspondencias .md con bloque tsv")
+    args = parser.parse_args()
+    try:
+        lint(args.glossary, args.mappings)
+    except LintError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    print("OK: glosario y correspondencias válidos")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
