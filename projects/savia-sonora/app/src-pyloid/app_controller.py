@@ -12,6 +12,7 @@ from services.clipboard import ClipboardService
 from services.dictation import DictationPipeline
 from services.conversation.claude_session import ClaudeSession
 from services.conversation.pipeline import ConversationPipeline
+from services.conversation.tts_worker import SpeechCoordinator, TtsWorkerProcess
 from services.recording.controller import MeetingsController
 from services.logger import info, error, debug, warning, exception
 from services.gpu import is_cuda_available, get_gpu_name, get_cuda_compute_types, validate_device_setting, get_cudnn_status, reset_cuda_cache, has_nvidia_gpu
@@ -77,6 +78,10 @@ class AppController:
         self._conversation_session_error: Optional[str] = None
         self._conversation_event_emitter: Optional[Callable[[str, dict], None]] = None
         self._conversation_lock = threading.Lock()
+        # Savia's voice (SE-537 S2): sentence queue in its own process, fed by
+        # the session's text-delta. Created on first use; None = not yet.
+        self._speech: Optional[SpeechCoordinator] = None
+        self._speech_worker_factory: Callable = self._default_speech_worker
 
         # Setup hotkey callbacks
         self.hotkey_service.set_callbacks(
@@ -173,6 +178,7 @@ class AppController:
         self._shutdown_done = True
         self.hotkey_service.stop()
         self._drop_conversation_session()
+        self._drop_speech()
         # Stop any active meeting recording before tearing down. parec /
         # sounddevice hold PipeWire / PortAudio handles that, if leaked, can
         # corrupt the global audio routing graph (observed: Teams loses
@@ -247,6 +253,57 @@ class AppController:
         if emitter is not None:
             emitter(name, payload or {})
 
+    def _on_session_event(self, name: str, payload: Optional[dict] = None):
+        """Session emit: voice first (sentences queue as text arrives), then UI.
+
+        The work indicator lives in the UI and only reads these session
+        events; speech-* never reach this path.
+        """
+        try:
+            speech = self._get_speech() if name == "turn-started" else self.__dict__.get("_speech")
+            if speech is not None:
+                speech.on_session_event(name, payload)
+        except Exception as e:  # noqa: BLE001 — a voice bug must never hide the text
+            exception(f"Speech feed error: {e}")
+        self._emit_conversation(name, payload)
+
+    def _on_speech_event(self, name: str, payload: Optional[dict] = None):
+        """Worker emit: track speaking state, then UI (speech-level → mouth)."""
+        speech = self.__dict__.get("_speech")
+        if speech is not None:
+            speech.on_speech_event(name, payload)
+        self._emit_conversation(name, payload)
+
+    def _default_speech_worker(self, emit):
+        worker = TtsWorkerProcess(emit=emit, engine="kokoro", sink="sounddevice")
+        worker.start()
+        return worker
+
+    def _get_speech(self) -> Optional[SpeechCoordinator]:
+        with self._conv_lock():
+            speech = self.__dict__.get("_speech")
+            if speech is not None:
+                return speech
+            factory = self.__dict__.get("_speech_worker_factory") or self._default_speech_worker
+            try:
+                worker = factory(self._on_speech_event)
+            except Exception as e:  # noqa: BLE001 — no voice, text still flows
+                exception(f"Speech worker failed to start: {e}")
+                self._emit_conversation("speech-unavailable", {
+                    "reason": "engine-failed", "message": "no tengo voz",
+                })
+                return None
+            self._speech = SpeechCoordinator(worker)
+            return self._speech
+
+    def _drop_speech(self):
+        with self._conv_lock():
+            speech = self.__dict__.get("_speech")
+            self._speech = None
+        stop = getattr(getattr(speech, "worker", None), "stop", None)
+        if callable(stop):
+            stop()
+
     def _get_conversation_session(self) -> Optional[ClaudeSession]:
         with self._conv_lock():
             if self._conversation_session is not None:
@@ -259,7 +316,7 @@ class AppController:
             try:
                 self._conversation_session = ClaudeSession(
                     workspace_dir=settings.conversation_workspace_dir,
-                    emit=self._emit_conversation,
+                    emit=self._on_session_event,
                     claude_bin=settings.conversation_claude_bin or "claude",
                 )
                 self._conversation_session_error = None
@@ -280,6 +337,11 @@ class AppController:
         if not self._popup_enabled:
             debug("Conversation hotkey ignored - popup disabled (onboarding)")
             return
+        # Barge-in: pressing while Savia speaks silences her. It only cuts the
+        # voice (new epoch, empty queue); the session turn keeps running.
+        speech = self.__dict__.get("_speech")
+        if speech is not None and speech.is_speaking:
+            speech.interrupt_speech()
         # Visible while held: what is said here goes to the Claude session.
         self._emit_conversation("listen-start", {"notice": "esto se envía a tu sesión de Claude"})
         if self._on_recording_start:

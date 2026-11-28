@@ -462,14 +462,25 @@ class SpeechCoordinator:
         self.worker = worker
         self._stream = SentenceStream(max_chars=max_chars)
         self._epoch = None
+        self._outstanding = 0  # sentences accepted in this epoch, not yet finished
+        self._voice_down = False
+        self._lock = threading.Lock()
         self.turn_text = ""
+
+    @property
+    def is_speaking(self) -> bool:
+        """Sentences of the current epoch are queued or sounding."""
+        with self._lock:
+            return self._outstanding > 0
 
     def on_session_event(self, name: str, payload=None) -> None:
         payload = payload or {}
         if name == "turn-started":
             self.turn_text = ""
             self._stream.reset()
-            self._epoch = self.worker.begin_epoch()
+            epoch = self.worker.begin_epoch()
+            with self._lock:
+                self._epoch, self._outstanding = epoch, 0
         elif name == "text-delta":
             text = payload.get("text", "")
             self.turn_text += text
@@ -477,14 +488,42 @@ class SpeechCoordinator:
         elif name in ("turn-finished", "turn-failed"):
             self._say(self._stream.flush())
 
+    def on_speech_event(self, name: str, payload=None) -> None:
+        """Worker events: track whether the current epoch still has voice."""
+        payload = payload or {}
+        with self._lock:
+            if name == "speech-finished" and payload.get("epoch") == self._epoch:
+                self._outstanding = max(0, self._outstanding - 1)
+            elif name == "speech-started" and payload.get("epoch") == self._epoch:
+                self._voice_down = False
+                self._outstanding = max(self._outstanding, 1)
+            elif name == "speech-ready":
+                self._voice_down = False
+            elif name == "speech-unavailable":
+                # The worker drops sentences silently from now on: stop counting.
+                self._voice_down = True
+                self._outstanding = 0
+            elif name == "speech-interrupted":
+                self._outstanding = 0
+
     def interrupt_speech(self) -> int:
-        return self.worker.interrupt_speech()
+        epoch = self.worker.interrupt_speech()
+        with self._lock:
+            self._outstanding = 0
+        return epoch
 
     def _say(self, sentences) -> None:
         if self._epoch is None:
             return
         for sentence in sentences:
-            self.worker.say(self._epoch, sentence)
+            # Count before handing over: an in-process worker may finish at once.
+            with self._lock:
+                counted = not self._voice_down
+                if counted:
+                    self._outstanding += 1
+            if not self.worker.say(self._epoch, sentence) and counted:
+                with self._lock:
+                    self._outstanding = max(0, self._outstanding - 1)
 
 
 class WorkIndicator:
@@ -499,6 +538,7 @@ class WorkIndicator:
         if name == "turn-started":
             self.working, self.tool = True, None
         elif name == "tool-running":
-            self.tool = payload.get("tool")
+            # ClaudeSession emits `name`; `tool` is kept for older callers.
+            self.tool = payload.get("name") or payload.get("tool")
         elif name in ("turn-finished", "turn-failed", "execution-cancelled"):
             self.working, self.tool = False, None

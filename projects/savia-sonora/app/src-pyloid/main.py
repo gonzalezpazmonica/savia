@@ -694,10 +694,11 @@ _bridge.on("ptt-amplitude", _on_amplitude_slot)
 # and push paths.
 _bridge.on("meeting-state", lambda payload: _on_meeting_state_slot(payload or {}))
 
-# Conversation with the Claude session (SE-537 S1). Session threads emit
+# Conversation with the Claude session (SE-537 S1) and Savia's voice (S2,
+# speech-* incl. speech-level for the mouth, SE-538). Session threads emit
 # through the bridge; on the main thread each event fans out to both windows
 # (dashboard conversation view and popup) as a document CustomEvent.
-from services.conversation.events import CONVERSATION_EVENTS
+from services.conversation.events import UI_EVENTS
 
 
 def _make_conversation_slot(event_name):
@@ -707,7 +708,7 @@ def _make_conversation_slot(event_name):
     return _slot
 
 
-for _conversation_event in CONVERSATION_EVENTS:
+for _conversation_event in UI_EVENTS:
     _bridge.on(_conversation_event, _make_conversation_slot(_conversation_event))
 
 controller.set_conversation_event_emitter(

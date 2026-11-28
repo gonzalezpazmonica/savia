@@ -296,7 +296,8 @@ class TestMouthFollowsCurrentEpoch:
     def test_no_speech_level_of_an_interrupted_epoch(self, make_rig, tmp_path, monkeypatch):
         gate = tmp_path / "gate"
         monkeypatch.setenv("FAKE_CLAUDE_GATE", str(gate))
-        rig = make_rig()
+        # 40 ms por carácter: la primera frase dura 14 bloques y sigue sonando.
+        rig = make_rig(engine=DeterministicEngine(ms_per_char=40))
         rig.talk()
         assert wait_for(lambda: rig.core is not None and rig.core.pending == ["Primera frase."])
         for _ in range(4):
@@ -305,9 +306,11 @@ class TestMouthFollowsCurrentEpoch:
         rig.core.publish_levels()
         assert [p["epoch"] for p in rig.ui("speech-level")] == [old_epoch]
         for _ in range(2):  # niveles medidos que aún no se han publicado
-            rig.core._play_next_block() if rig.core._current else None
+            rig.core.step()
+        assert rig.ui("speech-finished") == []  # sigue hablando
         rig.press(("alt", "win"))
         cut = rig.index(lambda e: e[0] == "ui" and e[1] == "speech-interrupted")
+        assert cut is not None
         rig.core.publish_levels()
         gate.write_text("ok")
         assert wait_for(lambda: rig.finished())
@@ -335,3 +338,18 @@ class TestWorkIndicatorOnlySession:
         assert not wi.working
         wi.on_event("speech-started", {"epoch": 2})
         assert not wi.working
+
+
+class TestWorkerDoesNotStart:
+    def test_text_flows_when_the_voice_process_cannot_start(self, make_rig):
+        rig = make_rig()
+
+        def broken(emit):
+            raise OSError("spawn failed")
+
+        rig.ctrl._speech_worker_factory = broken
+        rig.talk()
+        assert wait_for(lambda: rig.finished())
+        assert rig.finished()[-1]["is_error"] is False
+        assert "".join(p["text"] for p in rig.ui("text-delta")) == "Primera frase. Segunda frase."
+        assert rig.ui("speech-unavailable")[0]["message"] == "no tengo voz"
