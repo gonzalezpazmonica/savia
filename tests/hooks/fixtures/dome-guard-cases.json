@@ -196,6 +196,9 @@
         }
       }
     },
+    "vaults-default-n2": {"base": {"version": 1, "defaultDome": "gallinero", "domes": {"gallinero": {"path": "@WS@/vaults/gallinero", "confidentiality": "N2"}, "abierta": {"path": "@WS@/vaults/abierta", "confidentiality": "N1"}, "secreta": {"path": "@WS@/vaults/secreta", "confidentiality": "N3"}, "otra": {"path": "@WS@/vaults/otra", "confidentiality": "N2"}}}},
+    "vaults-default-n3": {"base": {"version": 1, "defaultDome": "secreta", "domes": {"gallinero": {"path": "@WS@/vaults/gallinero", "confidentiality": "N2"}, "abierta": {"path": "@WS@/vaults/abierta", "confidentiality": "N1"}, "secreta": {"path": "@WS@/vaults/secreta", "confidentiality": "N3"}, "otra": {"path": "@WS@/vaults/otra", "confidentiality": "N2"}}}},
+    "vaults-local-default": {"base": {"version": 1, "defaultDome": "gallinero", "domes": {"gallinero": {"path": "@WS@/vaults/gallinero", "confidentiality": "N2"}, "abierta": {"path": "@WS@/vaults/abierta", "confidentiality": "N1"}, "secreta": {"path": "@WS@/vaults/secreta", "confidentiality": "N3"}, "otra": {"path": "@WS@/vaults/otra", "confidentiality": "N2"}}}, "local": {"version": 1, "defaultDome": "secreta", "domes": {}}},
     "only-n1-vault": {
       "base": {
         "version": 1,
@@ -822,6 +825,33 @@
     {"name": "ronda 9: alcanzar una N3 por un ancestro pregunta, no deniega (no la nombra)", "registry": "std", "tool": "bash", "input": {"command": "mv vaults /tmp/v"}, "expect": "ask"},
     {"name": "ronda 9: una variable que podría alcanzar una N3 pregunta, no deniega", "registry": "std", "tool": "bash", "input": {"command": "docker run $img"}, "expect": "ask"},
     {"name": "ronda 9: un escritor que nombra vault con solo una N1 homónima pregunta con el aviso de escritura", "registry": "only-n1-vault", "tool": "bash", "input": {"command": "echo x > projects/a/vault/n.md"}, "expect": "ask", "reason": "@WRITE@"},
-    {"name": "ronda 9: cwd desconocido sin N3: ask con el aviso de cwd", "registry": "gallinero", "tool": "bash", "input": {"command": "cat vaults/gallinero/x.md", "x": 1}, "expect": "ask", "reason": "@UNKNOWN_CWD@"}
+    {"name": "ronda 9: cwd desconocido sin N3: ask con el aviso de cwd", "registry": "gallinero", "tool": "bash", "input": {"command": "cat vaults/gallinero/x.md", "x": 1}, "expect": "ask", "reason": "@UNKNOWN_CWD@"},
+    {"name": "SE-436 §5 MCP vault_*: vault_read de una N3 con nube deniega", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_read", "input": {"vault": "secreta", "path": "a.md"}, "expect": "deny", "reason_has": "«secreta» es N3"},
+    {"name": "SE-436 §5 MCP vault_*: vault_search de una N3 con nube deniega", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_search", "input": {"vault": "secreta", "query": "x"}, "expect": "deny", "reason_has": "no sale a la nube"},
+    {"name": "SE-436 §5 MCP vault_*: vault_graph de una N3 con nube deniega", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_graph", "input": {"vault": "secreta", "action": "search", "query": "x"}, "expect": "deny"},
+    {"name": "SE-436 §5 MCP vault_*: vault_log de una N3 con nube deniega", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_log", "input": {"vault": "secreta"}, "expect": "deny"},
+    {"name": "SE-436 §5 MCP vault_*: nombre de OpenCode (savia-vaults_vault_read) también", "registry": "vaults-default-n2", "tool": "savia-vaults_vault_read", "input": {"vault": "secreta", "path": "a.md"}, "expect": "deny"},
+    {"name": "SE-436 §5 MCP vault_*: nombre en mayúsculas también", "registry": "vaults-default-n2", "tool": "MCP__SAVIA-VAULTS__VAULT_READ", "input": {"vault": "secreta", "path": "a.md"}, "expect": "deny"},
+    {"name": "SE-436 §5 MCP vault_*: vault_read de una N2 no cambia (pasa)", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_read", "input": {"vault": "gallinero", "path": "a.md"}, "expect": "pass"},
+    {"name": "SE-436 §5 MCP vault_*: vault_read de una N3 con proveedor local pasa", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_read", "input": {"vault": "secreta", "path": "a.md"}, "expect": "pass", "ctx": {"cloud": false}},
+    {"name": "SE-436 §5 MCP vault_*: sin vault, cúpula por defecto N2: pasa", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_search", "input": {"query": "x"}, "expect": "pass"},
+    {"name": "SE-436 §5 MCP vault_*: sin vault, cúpula por defecto N3: deniega", "registry": "vaults-default-n3", "tool": "mcp__savia-vaults__vault_search", "input": {"query": "x"}, "expect": "deny", "reason_has": "secreta"},
+    {"name": "SE-436 §5 MCP vault_*: sin vault, la cúpula por defecto del registro local manda", "registry": "vaults-local-default", "tool": "mcp__savia-vaults__vault_read", "input": {"path": "a.md"}, "expect": "deny"},
+    {"name": "SE-436 §5 MCP vault_*: sin vault y sin cúpula por defecto: cuenta como todas (falla cerrado)", "registry": "std", "tool": "mcp__savia-vaults__vault_read", "input": {"path": "a.md"}, "expect": "deny"},
+    {"name": "SE-436 §5 MCP vault_*: vault que no es texto: cuenta como todas", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_read", "input": {"vault": ["secreta"], "path": "a.md"}, "expect": "deny"},
+    {"name": "SE-436 §5 MCP vault_*: nivel del registro local (gallinero n3) manda", "registry": "merged", "tool": "mcp__savia-vaults__vault_read", "input": {"vault": "gallinero", "path": "a.md"}, "expect": "deny"},
+    {"name": "SE-436 §5 MCP vault_*: vault_rag con una N3 nombrada deniega", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_rag", "input": {"queries": ["x"], "domes": ["gallinero", "secreta"]}, "expect": "deny"},
+    {"name": "SE-436 §5 MCP vault_*: vault_rag «*»: pasa (el servidor excluye N3+ con cliente de nube)", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_rag", "input": {"queries": ["x"], "domes": "*"}, "expect": "pass"},
+    {"name": "SE-436 §5 MCP vault_*: vault_rag sin domes: pasa (es «*»)", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_rag", "input": {"queries": ["x"]}, "expect": "pass"},
+    {"name": "SE-436 §5 MCP vault_*: vault_rag «*» con el servidor declarado local y sesión de nube deniega", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_rag", "input": {"queries": ["x"], "domes": "*"}, "expect": "deny", "env": {"SAVIA_VAULTS_CLIENT": "local"}, "reason_has": "SAVIA_VAULTS_CLIENT=local"},
+    {"name": "SE-436 §5 MCP vault_*: vault_rag «*» con servidor local y sesión local pasa", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_rag", "input": {"queries": ["x"], "domes": "*"}, "expect": "pass", "env": {"SAVIA_VAULTS_CLIENT": "local"}, "ctx": {"cloud": false}},
+    {"name": "SE-436 §5 MCP vault_*: vault_rag con domes no válido: cuenta como todas", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_rag", "input": {"queries": ["x"], "domes": 7}, "expect": "deny"},
+    {"name": "SE-436 §5 MCP vault_*: vault_files sobre una N3 deniega", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_files", "input": {"action": "list", "dome": "secreta"}, "expect": "deny"},
+    {"name": "SE-436 §5 MCP vault_*: herramienta vault_* desconocida sin cúpula: cuenta como todas", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_nueva", "input": {}, "expect": "deny"},
+    {"name": "SE-436 §5 MCP vault_*: vault_rag_status es metadato: pasa", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_rag_status", "input": {"domes": ["secreta"]}, "expect": "pass"},
+    {"name": "SE-436 §5 MCP vault_*: vault_write no es lectura: no cambia", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_write", "input": {"vault": "secreta", "path": "a.md", "content": "x"}, "expect": "pass"},
+    {"name": "SE-436 §5 MCP vault_*: vault_domes es metadato: pasa", "registry": "vaults-default-n2", "tool": "mcp__savia-vaults__vault_domes", "input": {}, "expect": "pass"},
+    {"name": "SE-436 §5 MCP vault_*: vault_* con registro ilegible pregunta", "registry": "broken", "tool": "mcp__savia-vaults__vault_read", "input": {"vault": "secreta", "path": "a.md"}, "expect": "ask"},
+    {"name": "SE-436 §5 MCP vault_*: vault_* sin registro pasa", "registry": "none", "tool": "mcp__savia-vaults__vault_read", "input": {"vault": "secreta", "path": "a.md"}, "expect": "pass"}
   ]
 }
