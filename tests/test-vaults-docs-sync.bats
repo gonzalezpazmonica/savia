@@ -312,3 +312,84 @@ mk_stale_docs_vault() {
   run bash scripts/validate-ci-local.sh --quick
   [[ "$output" != *"Cúpula savia-docs"* ]]
 }
+
+# ── Sincronización desatendida (temporizador que instala la persona) ─────────
+# Causa del parón 2026-11-14 → 2026-11-28: el sync se hizo con --branch en un repo de
+# cúpula sin remoto; la rama no tenía PR posible y nunca se fusionó. El temporizador
+# sincroniza la cúpula desde la rama principal del repo (--ref), no desde el HEAD de
+# la copia de trabajo, que puede estar en una rama de trabajo sin fusionar.
+
+@test "sync --ref: copia el contenido de la ref pedida, no el HEAD de otra rama" {
+  git -C "$SRC" checkout -q -b trabajo
+  echo "borrador de rama sin fusionar" > "$SRC/docs/specs/SE-2.spec.md"
+  git -C "$SRC" add -A; git -C "$SRC" commit -qm "rama de trabajo"
+  run sync_vault --ref main
+  [ "$status" -eq 0 ]
+  [ -f "$VAULT/docs/specs/SE-1.spec.md" ]
+  [ ! -e "$VAULT/docs/specs/SE-2.spec.md" ]
+  git -C "$VAULT" log -1 --format=%B | grep -q "^Source-Commit: $(git -C "$SRC" rev-parse main)$"
+}
+
+@test "sync --ref negativo: ref inexistente o con forma de opción falla sin commitear" {
+  local before; before=$(git -C "$VAULT" rev-parse HEAD)
+  run sync_vault --ref no-existe
+  [ "$status" -ne 0 ]
+  run sync_vault --ref "--output=$T/pwned"
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/pwned" ]
+  [ "$(git -C "$VAULT" rev-parse HEAD)" = "$before" ]
+  [ ! -e "$VAULT/docs/a.md" ]
+}
+
+DEPLOY="projects/savia-vaults/deploy"
+
+@test "temporizador: plantillas versionadas de servicio y timer de usuario" {
+  [ -f "$REPO/$DEPLOY/savia-docs-sync.service" ]
+  [ -f "$REPO/$DEPLOY/savia-docs-sync.timer" ]
+  grep -q '^Type=oneshot' "$REPO/$DEPLOY/savia-docs-sync.service"
+  grep -q '^ExecStart=.*index-docs.sh.*--ref main' "$REPO/$DEPLOY/savia-docs-sync.service"
+  grep -q '^OnCalendar=' "$REPO/$DEPLOY/savia-docs-sync.timer"
+  grep -q '^Persistent=true' "$REPO/$DEPLOY/savia-docs-sync.timer"
+  grep -q '^Unit=savia-docs-sync.service' "$REPO/$DEPLOY/savia-docs-sync.timer"
+}
+
+@test "temporizador negativo: sin rutas de una máquina concreta ni --branch (rama huérfana)" {
+  run grep -nE '/home/|/Users/|C:\\' "$REPO/$DEPLOY/savia-docs-sync.service" "$REPO/$DEPLOY/savia-docs-sync.timer"
+  [ "$status" -eq 1 ]
+  run grep -n -- '--branch' "$REPO/$DEPLOY/savia-docs-sync.service"
+  [ "$status" -eq 1 ]
+}
+
+@test "temporizador: docs/rag.md explica cómo lo instala la persona" {
+  grep -q 'savia-docs-sync.timer' "$REPO/projects/savia-vaults/docs/rag.md"
+  grep -q 'systemctl --user enable --now savia-docs-sync.timer' "$REPO/projects/savia-vaults/docs/rag.md"
+}
+
+# ── Punto de llamada: arranque de Savia (SessionStart) ───────────────────────
+
+run_session_init() {
+  env CLAUDE_PROJECT_DIR="$REPO" SAVIA_PROBE_STATE="$T/probes.state" TMPDIR="$T" \
+    bash "$REPO/.claude/hooks/session-init.sh" </dev/null
+}
+
+@test "arranque: session-init avisa si la cúpula savia-docs va atrasada, con JSON válido" {
+  unset SAVIA_ROOT
+  mk_stale_docs_vault "2026-01-01T00:00:00"
+  run run_session_init
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Cúpula savia-docs atrasada"* ]]
+  [[ "$output" == *"index-docs.sh"* ]]
+  printf '%s' "$output" | tail -1 | python3 -c 'import json,sys; json.loads(sys.stdin.read())'
+}
+
+@test "arranque negativo: cúpula al día o ausente no añade aviso de cúpula" {
+  unset SAVIA_ROOT
+  mk_stale_docs_vault "2099-01-01T00:00:00"
+  run run_session_init
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"Cúpula savia-docs"* ]]
+  export SAVIA_VAULTS_DIR="$T/no-hay"
+  run run_session_init
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"Cúpula savia-docs"* ]]
+}
