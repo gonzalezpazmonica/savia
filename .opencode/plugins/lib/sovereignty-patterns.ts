@@ -75,7 +75,8 @@ const INTERNAL_IP_RX =
 
 export function extractBase64Blobs(content: string): string[] {
   const matches = content.match(/[A-Za-z0-9+/]{40,}={0,2}/g);
-  return matches ? matches.slice(0, 3) : []; // limit to first 3
+  // Todos los bloques distintos: con slice(0, 3) un secreto en el cuarto bloque pasaba (barrido-rutas 2).
+  return matches ? [...new Set(matches)] : [];
 }
 
 export function decodeBase64(blob: string): string {
@@ -118,7 +119,8 @@ export function detectCrossWrite(
   newContent: string,
 ): boolean {
   if (!existingFileContent) return false;
-  const combined = existingFileContent + " " + newContent;
+  // Sin los saltos finales, como `$(cat fichero)` en el gate bash: las dos mitades quedan en la misma línea.
+  const combined = existingFileContent.replace(/\n+$/, "") + " " + newContent;
   return CROSSWRITE_RX.test(combined);
 }
 
