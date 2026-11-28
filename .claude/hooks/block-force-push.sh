@@ -10,11 +10,20 @@ if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
   source "$LIB_DIR/profile-gate.sh" && profile_gate "security"
 fi
 
+# Binarios solo de directorios del sistema no escribibles (barrido-rutas 3): un jq plantado delante en
+# PATH devolvía 0 con salida vacía y la orden se leía como vacía. Sin la librería: fallo cerrado.
+# shellcheck source=/dev/null
+source "$LIB_DIR/safe-env.sh" 2>/dev/null || { echo "BLOQUEADO [block-force-push]: falta lib/safe-env.sh; no se puede evaluar." >&2; exit 2; }
+savia_safe_path
+
 # Read stdin with timeout to avoid hanging if no input arrives
 # Uses timeout+cat to handle input that may lack trailing newline
+# (sin timeout en los directorios de confianza, macOS sin coreutils, se lee con cat a secas).
 INPUT=""
-if INPUT=$(timeout 3 cat 2>/dev/null); then
-  :
+if command -v timeout >/dev/null 2>&1; then
+  INPUT=$(timeout 3 cat 2>/dev/null) || true
+else
+  INPUT=$(cat 2>/dev/null) || true
 fi
 
 # SE-453 S2: sin jq se degrada a un parseo con grep; si tampoco se puede evaluar, sale 2 (nunca 0 sin evaluar).

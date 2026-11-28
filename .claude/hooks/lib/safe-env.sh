@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# safe-env.sh — binarios de confianza para los guards de autoridad (barrido-rutas 3, L10).
+#
+# El PATH heredado por la sesión empieza por directorios que el propio agente puede escribir
+# (~/.savia/node/bin, ~/.local/bin, ~/.bun/bin, a veces /usr/local/bin). Un `jq` plantado ahí que
+# sale 0 con salida vacía hacía que block-force-push y data-sovereignty-gate leyeran «nada que
+# evaluar» y dejaran pasar. Esta librería resuelve los binarios solo desde directorios del sistema
+# que el usuario actual NO puede escribir.
+#
+#   savia_safe_path      → fija PATH a esos directorios y quita variables que redirigen git/python/bash.
+#   savia_trusted_bin X  → imprime la ruta absoluta de X en esos directorios (rc 1 si no hay).
+#   savia_jq_ok          → 0 si el jq resuelto responde como un jq de verdad.
+#
+# SAVIA_TRUSTED_BIN_DIRS (separado por «:») sustituye la lista por defecto, para instalaciones donde
+# jq o python3 solo están en un directorio del usuario (macOS con Homebrew:
+# SAVIA_TRUSTED_BIN_DIRS=/usr/bin:/bin:/opt/homebrew/bin). Es decisión de la operadora y se acepta tal
+# cual: un directorio escribible por el agente vuelve a abrir el vector. No añade una vía nueva: quien
+# controla el entorno del hook ya puede apagarlo (SAVIA_SHIELD_ENABLED=false).
+
+_savia_trusted_dirs() {
+  local d out="" uid="${EUID:-1}" explicit=0 list="/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin:/opt/local/bin"
+  if [[ -n "${SAVIA_TRUSTED_BIN_DIRS:-}" ]]; then list="$SAVIA_TRUSTED_BIN_DIRS"; explicit=1; fi
+  local IFS=':'
+  for d in $list; do
+    [[ -n "$d" && "$d" == /* && -d "$d" ]] || continue
+    case ":$out:" in *":$d:"*) continue ;; esac
+    # Por defecto, solo directorios que el usuario actual no puede escribir.
+    [[ $explicit -eq 0 && "$uid" != "0" && -w "$d" ]] && continue
+    out="${out:+$out:}$d"
+  done
+  printf '%s' "${out:-/usr/bin:/bin}"
+}
+
+savia_safe_path() {
+  PATH="$(_savia_trusted_dirs)"
+  export PATH
+  unset BASH_ENV ENV GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_EXEC_PATH GIT_CEILING_DIRECTORIES PYTHONPATH PYTHONHOME PYTHONSTARTUP
+  hash -r 2>/dev/null || true
+}
+
+savia_trusted_bin() {
+  local name="$1" d
+  local IFS=':'
+  for d in $(_savia_trusted_dirs); do
+    if [[ -x "$d/$name" && ! -d "$d/$name" ]]; then
+      printf '%s\n' "$d/$name"
+      return 0
+    fi
+  done
+  return 1
+}
+
+savia_jq_ok() {
+  command -v jq >/dev/null 2>&1 || return 1
+  [[ "$(printf '{"a":"savia-jq-ok"}' | jq -r '.a' 2>/dev/null)" == "savia-jq-ok" ]]
+}
