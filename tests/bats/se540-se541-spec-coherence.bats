@@ -73,3 +73,43 @@ section() {
     [ "$status" -eq 0 ] || { echo "sin resource: en $f"; false; }
   done
 }
+
+# ── Segunda ronda de revisión (HOLD en d92103a81) ──
+
+@test "ronda 2, P2 bloqueante 1: una orden con tubería o encadenada no cuenta como verde ni limpia PROD_DIRTY" {
+  run section "$S540" "D2 — Qué es una orden de test"
+  # Regla simétrica: tampoco verde, y cubre los encadenamientos, no solo los filtros.
+  [[ "$output" == *"ni como verde"* ]]
+  for tok in '`;`' '`&&`' '`||`' 'subshell'; do
+    [[ "$output" == *"$tok"* ]] || { echo "D2 no cubre $tok"; false; }
+  done
+  [[ "$output" == *"no limpia \`PROD_DIRTY\`"* ]]
+  # AC de regresión con los dos casos del hallazgo, Stop bloqueando.
+  run grep -n '^| AC-4 |' "$S540"
+  [[ "$output" == *'tail -5'* ]]
+  [[ "$output" == *'|| true'* ]]
+  [[ "$output" == *'green'* ]]
+  [[ "$output" == *'Stop'* ]]
+}
+
+@test "ronda 2, P2 2: sin **Test command:** no hay limpieza de PROD_DIRTY (no se adivina la forma completa)" {
+  # La regla que daba suite parcial (go test) o ninguna (bats) ya no está.
+  run grep -n 'la suite completa es la orden reconocida de D2 sin argumentos de selección' "$S540"
+  [ "$status" -ne 0 ]
+  grep -q 'Sin orden declarada no hay suite completa' "$S540"
+  grep -q 'go test' "$S540"
+}
+
+@test "ronda 2, P2 3: la spec dice dónde se declara la orden de la raíz del workspace y si --quick cuenta" {
+  run section "$S540" "D2 — Qué es una orden de test"
+  [[ "$output" == *"raíz del workspace"* ]]
+  [[ "$output" == *"\`CLAUDE.md\` raíz"* ]]
+  [[ "$output" == *"--quick"* ]]
+  # Precondición para pasar a bloqueante: la orden de la raíz declarada.
+  grep -q 'orden de la raíz declarada' "$S540"
+}
+
+@test "ronda 2, P2 4: las filas de AC van en orden numérico" {
+  nums=$(grep -oE '^\| AC-[0-9]+ \|' "$S540" | grep -oE '[0-9]+')
+  [ "$nums" = "$(printf '%s\n' $nums | sort -n)" ]
+}
