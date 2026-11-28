@@ -484,10 +484,19 @@ class AppController:
         # at execution time (not the snapshot from this call) so two rapid
         # updates converge on the latest model regardless of thread scheduling;
         # load_model itself serializes and short-circuits redundant loads.
+        # Never downloads: an uncached model says «falta el modelo de voz»
+        # (SE-537); a good load unblocks the conversation again.
         if "model" in mapped or "device" in mapped:
             def reload():
                 latest = self.settings_service.get_settings()
-                self.transcription_service.load_model(latest.model, latest.device)
+                if not self._is_whisper_cached(latest.model):
+                    self._whisper_missing = True
+                    warning(f"Whisper model '{latest.model}' not cached; not downloading")
+                    self._emit_model_missing(latest.model)
+                    return
+                if self._load_whisper(latest.model, latest.device):
+                    self._whisper_missing = False
+                    self._emit_conversation("model-ready", {"model": latest.model})
             threading.Thread(target=reload, daemon=True).start()
 
         # Update microphone if changed
