@@ -14,7 +14,8 @@
 #   agent-schema agents-opencode-convert.sh --check (idempotente)
 #   drift       claude-md-drift-check.sh + readme-drift + spec-status-drift
 #   rules       validacion de reglas (resolucion de referencias minimas)
-#   confid      confidentiality-scan.sh --pr (PII/confidencialidad)
+#   confid      confidentiality-scan.sh de la base (--base, por defecto origin/main o main)
+#               con --pr-base: nunca el escáner de la PR (L7)
 #
 # Exit: 0 = PASS, 1 = FAIL (con el check que fallo)
 
@@ -26,7 +27,7 @@ ROOT="${SLDC_GATE_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 BASE_REF=""; JSON=0; REPORT=""; ONLY=""
 CHECKS=(file-size skill-audit agent-schema drift rules confid)
 
-usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -92,8 +93,27 @@ check_rules() {
 check_confid() {
   # Exit code contract del scan: 0 = clean (incluye diff vacio), 1 = violaciones, 2 = error.
   # Grep de "CLEAN|PASSED" daba falso FAIL en push a main: diff vacio imprime "No content to scan."
-  local rc=0
-  "$SCRIPT_DIR/confidentiality-scan.sh" --pr >/dev/null 2>&1 || rc=$?
+  # L7: un gate nunca ejecuta el código que juzga. El escáner sale de la BASE (git show), se copia
+  # fuera del checkout y se lanza con --pr-base, como .github/workflows/confidentiality-gate.yml.
+  # Sin arranque con el escáner de la PR: base irresoluble o sin modo --pr-base → FAIL (fail-closed).
+  local base="$BASE_REF" sha tmp rc=0
+  if [[ -z "$base" ]]; then
+    base=main
+    git -C "$ROOT" rev-parse -q --verify 'origin/main^{commit}' >/dev/null 2>&1 && base=origin/main
+  fi
+  if ! sha=$(git -C "$ROOT" rev-parse -q --verify "${base}^{commit}" 2>/dev/null); then
+    echo "FAIL: scan de confidencialidad (base '$base' no resoluble; fail-closed)"; return
+  fi
+  if ! tmp=$(mktemp -d 2>/dev/null); then
+    echo "FAIL: scan de confidencialidad (sin directorio temporal; fail-closed)"; return
+  fi
+  if ! git -C "$ROOT" show "$sha:scripts/confidentiality-scan.sh" > "$tmp/base-scan.sh" 2>/dev/null \
+    || ! grep -q -- '--pr-base)' "$tmp/base-scan.sh"; then
+    rm -rf "$tmp"
+    echo "FAIL: scan de confidencialidad (la base '$base' no tiene escáner con --pr-base; fail-closed)"; return
+  fi
+  bash "$tmp/base-scan.sh" --pr-base "$sha" --repo "$ROOT" >/dev/null 2>&1 || rc=$?
+  rm -rf "$tmp"
   if [[ $rc -eq 0 ]]; then echo "PASS"; else echo "FAIL: scan de confidencialidad"; fi
 }
 
