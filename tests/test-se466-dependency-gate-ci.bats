@@ -99,7 +99,7 @@ gate_fixture() {
 }
 run_gate() {
   python3 -I "$ROOT/scripts/osv-lockfile-audit.py" --root "$G" --lockfile requirements.txt \
-    --offline "$G/off.json" --fail-on high --baseline "$G/base.json" --today 2026-11-28
+    --offline "$G/off.json" --fail-on high --baseline "$G/base.json" --today 2026-11-28 "$@"
 }
 HIGH_SEV=',"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"}]'
 
@@ -123,7 +123,7 @@ HIGH_SEV=',"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S
 }
 
 @test "excepción caducada vuelve a bloquear (CLI)" {
-  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable","caduca":"2026-11-27"}'
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable: test","caduca":"2026-11-27"}'
   run run_gate
   [ "$status" -eq 1 ]
   [[ "$output" == *"CADUCADA"* ]]
@@ -134,4 +134,68 @@ HIGH_SEV=',"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S
   run run_gate
   [ "$status" -eq 2 ]
   [[ "$output" == *"falla cerrado"* ]]
+}
+
+# --- Revisión (HOLD revisora-sonora-depgate): P1-1, P1-2, P2-1 ---
+
+@test "P1-2 CLI: motivo sin prefijo de la spec falla cerrado (2)" {
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","motivo":"x","caduca":"2027-01-31"}'
+  run run_gate
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"motivo"* ]]
+}
+
+@test "P1-2 CLI: caducidad en 9999 falla cerrado (2)" {
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable: test","caduca":"9999-12-31"}'
+  run run_gate
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"caduca"* ]]
+}
+
+@test "P1-2 CLI: el ratchet bloquea una excepción nueva respecto a la base de git y lo dice" {
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable: test","caduca":"2027-01-31"}'
+  git -C "$G" init -q
+  git -C "$G" add -A
+  git -C "$G" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m base
+  printf '{"version":1,"exceptions":[{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable: test","caduca":"2027-01-31"},{"id":"GHSA-zzzz-zzzz-zzzz","motivo":"no alcanzable: otro","caduca":"2027-01-31"}]}' > "$G/base.json"
+  run run_gate --ratchet-base HEAD
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"EXCEPCIÓN NUEVA GHSA-zzzz-zzzz-zzzz"* ]]
+  [[ "$output" == *"requiere revisión humana"* ]]
+}
+
+@test "P1-2: el job de ci.yml pasa el ratchet contra main en las PR" {
+  run job_block "$CI" dependency-audit
+  [[ "$output" == *"--ratchet-base"* ]]
+  [[ "$output" == *"git fetch"* ]]
+}
+
+@test "P1-1: la línea base versionada cubre los 143 avisos reales del 2026-11-28" {
+  run python3 -I -c '
+import json, sys
+ids = {l.strip() for l in open(sys.argv[2]) if l.strip() and not l.startswith("#")}
+base = {e["id"] for e in json.load(open(sys.argv[1]))["exceptions"]}
+missing = sorted(ids - base)
+print(len(ids), "faltan:", missing[:5])
+sys.exit(1 if missing or len(ids) != 143 else 0)' \
+    "$ROOT/docs/security/osv-baseline.json" "$ROOT/tests/fixtures/se466-osv-bloqueantes-20261128.txt"
+  [ "$status" -eq 0 ]
+}
+
+@test "P1-1: la línea base versionada pasa la validación estricta del gate" {
+  run python3 -I -c '
+import importlib.util, sys
+from datetime import date
+s = importlib.util.spec_from_file_location("g", sys.argv[1]); g = importlib.util.module_from_spec(s); s.loader.exec_module(g)
+print(len(g.load_baseline(sys.argv[2], today=date(2026, 11, 28))))' \
+    "$ROOT/scripts/osv-lockfile-audit.py" "$ROOT/docs/security/osv-baseline.json"
+  [ "$status" -eq 0 ]
+  [ "$output" -ge 143 ]
+}
+
+@test "P2-1: el CHANGELOG no promete que el check impida fusionar" {
+  F="$ROOT/CHANGELOG.d/se466-gate-osv-conectado.md"
+  run grep -c "bloquea de verdad" "$F"
+  [ "$output" = "0" ]
+  grep -q "checks requeridos" "$F"
 }

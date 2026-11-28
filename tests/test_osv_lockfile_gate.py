@@ -70,7 +70,7 @@ def test_ac3_el_mismo_aviso_con_excepcion_vigente_pasa(repo, tmp_path, capsys):
 
 def test_excepcion_por_alias_cubre_el_aviso(repo, tmp_path):
     off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
-    base = baseline(tmp_path, [{"id": "PYSEC-2022-1", "motivo": "sin versión corregida", "caduca": "2027-01-31"}])
+    base = baseline(tmp_path, [{"id": "PYSEC-2022-1", "motivo": "sin versión corregida: aún no publicada", "caduca": "2027-01-31"}])
     assert gate(repo, off, "--baseline", str(base)) == 0
 
 
@@ -88,7 +88,7 @@ def test_critico_bloquea_y_moderado_no(repo, tmp_path):
 
 def test_excepcion_caducada_vuelve_a_bloquear(repo, tmp_path, capsys):
     off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
-    base = baseline(tmp_path, [{"id": "GHSA-aaaa-bbbb-cccc", "motivo": "no alcanzable", "caduca": "2026-11-27"}])
+    base = baseline(tmp_path, [{"id": "GHSA-aaaa-bbbb-cccc", "motivo": "no alcanzable: solo tests", "caduca": "2026-11-27"}])
     assert gate(repo, off, "--baseline", str(base)) == 1
     rep = json.loads(capsys.readouterr().out)
     assert [e["id"] for e in rep["gate"]["expired"]] == ["GHSA-aaaa-bbbb-cccc"]
@@ -97,17 +97,17 @@ def test_excepcion_caducada_vuelve_a_bloquear(repo, tmp_path, capsys):
 
 def test_excepcion_que_caduca_hoy_sigue_vigente(repo, tmp_path):
     off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
-    base = baseline(tmp_path, [{"id": "GHSA-aaaa-bbbb-cccc", "motivo": "no alcanzable", "caduca": TODAY}])
+    base = baseline(tmp_path, [{"id": "GHSA-aaaa-bbbb-cccc", "motivo": "no alcanzable: solo tests", "caduca": TODAY}])
     assert gate(repo, off, "--baseline", str(base)) == 0
 
 
 @pytest.mark.parametrize("entry", [
     {"id": "GHSA-aaaa-bbbb-cccc", "caduca": "2027-01-31"},                      # sin motivo
     {"id": "GHSA-aaaa-bbbb-cccc", "motivo": "   ", "caduca": "2027-01-31"},     # motivo vacío
-    {"id": "GHSA-aaaa-bbbb-cccc", "motivo": "x"},                               # sin caducidad
-    {"id": "GHSA-aaaa-bbbb-cccc", "motivo": "x", "caduca": "31/01/2027"},       # fecha mal formada
-    {"motivo": "x", "caduca": "2027-01-31"},                                    # sin id
-    {"id": "", "motivo": "x", "caduca": "2027-01-31"},                          # id vacío
+    {"id": "GHSA-aaaa-bbbb-cccc", "motivo": "no alcanzable: fixture"},                             # sin caducidad
+    {"id": "GHSA-aaaa-bbbb-cccc", "motivo": "no alcanzable: fixture", "caduca": "31/01/2027"},       # fecha mal formada
+    {"motivo": "no alcanzable: fixture", "caduca": "2027-01-31"},                                    # sin id
+    {"id": "", "motivo": "no alcanzable: fixture", "caduca": "2027-01-31"},                          # id vacío
 ])
 def test_ac4_entrada_incompleta_se_rechaza_y_falla_cerrado(repo, tmp_path, capsys, entry):
     off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
@@ -117,7 +117,7 @@ def test_ac4_entrada_incompleta_se_rechaza_y_falla_cerrado(repo, tmp_path, capsy
 
 def test_ac4_entrada_duplicada_se_rechaza(repo, tmp_path):
     off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
-    e = {"id": "GHSA-aaaa-bbbb-cccc", "motivo": "x", "caduca": "2027-01-31"}
+    e = {"id": "GHSA-aaaa-bbbb-cccc", "motivo": "no alcanzable: fixture", "caduca": "2027-01-31"}
     assert gate(repo, off, "--baseline", str(baseline(tmp_path, [e, dict(e)]))) == 2
 
 
@@ -145,7 +145,7 @@ def test_fallo_de_red_en_modo_gate_falla_cerrado_con_mensaje(repo, tmp_path, cap
 
 def test_excepcion_sin_aviso_actual_se_informa_como_sobrante(repo, tmp_path, capsys):
     off = offline(tmp_path, [], {})
-    base = baseline(tmp_path, [{"id": "GHSA-zzzz-zzzz-zzzz", "motivo": "x", "caduca": "2027-01-31"}])
+    base = baseline(tmp_path, [{"id": "GHSA-zzzz-zzzz-zzzz", "motivo": "no alcanzable: fixture", "caduca": "2027-01-31"}])
     assert gate(repo, off, "--baseline", str(base)) == 0
     assert json.loads(capsys.readouterr().out)["gate"]["stale"] == ["GHSA-zzzz-zzzz-zzzz"]
 
@@ -175,3 +175,144 @@ def test_linea_base_versionada_es_valida():
     root = SCRIPT.parent.parent
     entries = osv.load_baseline(root / "docs" / "security" / "osv-baseline.json")
     assert isinstance(entries, list)
+
+
+# ---------------------------------------------------------------- revisión: P1-2
+# Motivo con prefijo de la spec, tope de caducidad y ratchet contra la línea base de git.
+@pytest.mark.parametrize("motivo", ["x", "alcanzable pero da igual", "no alcanzable:", "no alcanzable:   ",
+                                    "pendiente: algún día"])
+def test_p1_2_motivo_sin_prefijo_valido_falla_cerrado(repo, tmp_path, capsys, motivo):
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    base = baseline(tmp_path, [{"id": "GHSA-aaaa-bbbb-cccc", "motivo": motivo, "caduca": "2027-01-31"}])
+    assert gate(repo, off, "--baseline", str(base)) == 2
+    err = capsys.readouterr().err
+    assert "motivo" in err and "no alcanzable:" in err
+
+
+@pytest.mark.parametrize("motivo", ["no alcanzable: solo en tests", "sin versión corregida: upstream sin parche",
+                                    "pendiente de subida: pillow en Sonora (S2)"])
+def test_p1_2_motivos_con_prefijo_valido_pasan(repo, tmp_path, motivo):
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    base = baseline(tmp_path, [{"id": "GHSA-aaaa-bbbb-cccc", "motivo": motivo, "caduca": "2027-01-31"}])
+    assert gate(repo, off, "--baseline", str(base)) == 0
+
+
+@pytest.mark.parametrize("motivo,caduca,rc", [
+    ("no alcanzable: x", "2027-05-27", 0),         # hoy + 180: en el tope
+    ("no alcanzable: x", "2027-05-28", 2),         # hoy + 181
+    ("no alcanzable: x", "9999-12-31", 2),
+    ("pendiente de subida: x", "2027-02-26", 0),   # hoy + 90: en el tope de la deuda sin revisar
+    ("pendiente de subida: x", "2027-02-27", 2),   # hoy + 91
+])
+def test_p1_2_caducidad_con_tope(repo, tmp_path, capsys, motivo, caduca, rc):
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    base = baseline(tmp_path, [{"id": "GHSA-aaaa-bbbb-cccc", "motivo": motivo, "caduca": caduca}])
+    assert gate(repo, off, "--baseline", str(base)) == rc
+    if rc == 2:
+        assert "caduca" in capsys.readouterr().err
+
+
+def _git(cwd, *args):
+    import subprocess
+    subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                    *args], check=True, capture_output=True)
+
+
+@pytest.fixture
+def gitrepo(tmp_path):
+    r = tmp_path / "r"
+    (r / "docs").mkdir(parents=True)
+    (r / "requirements.txt").write_text("pillow==9.0.0\n")
+    _git(r, "init", "-q")
+    return r
+
+
+def _write_base(r, exceptions):
+    p = r / "docs" / "osv-baseline.json"
+    p.write_text(json.dumps({"version": 1, "exceptions": exceptions}))
+    return p
+
+
+A = {"id": "GHSA-aaaa-bbbb-cccc", "motivo": "no alcanzable: a", "caduca": "2027-01-31"}
+B = {"id": "GHSA-dddd-eeee-ffff", "motivo": "no alcanzable: b", "caduca": "2027-01-31"}
+
+
+def _commit(r):
+    _git(r, "add", "-A")
+    _git(r, "commit", "-q", "-m", "base")
+
+
+def ratchet_gate(r, off, ref="HEAD"):
+    return osv.main(["--root", str(r), "--lockfile", "requirements.txt", "--offline", str(off), "--format", "json",
+                     "--fail-on", "high", "--today", TODAY, "--baseline", str(r / "docs" / "osv-baseline.json"),
+                     "--ratchet-base", ref])
+
+
+def test_p1_2_ratchet_rechaza_excepcion_nueva(gitrepo, tmp_path, capsys):
+    _write_base(gitrepo, [A])
+    _commit(gitrepo)
+    _write_base(gitrepo, [A, B])
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert ratchet_gate(gitrepo, off) == 1
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["gate"]["ratchet"]["new"] == ["GHSA-dddd-eeee-ffff"]
+    assert rep["gate"]["result"] == "bloquea"
+
+
+def test_p1_2_ratchet_rechaza_caducidad_ampliada(gitrepo, tmp_path, capsys):
+    _write_base(gitrepo, [A])
+    _commit(gitrepo)
+    _write_base(gitrepo, [{**A, "caduca": "2027-03-31"}])
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert ratchet_gate(gitrepo, off) == 1
+    assert json.loads(capsys.readouterr().out)["gate"]["ratchet"]["extended"] == ["GHSA-aaaa-bbbb-cccc"]
+
+
+def test_p1_2_ratchet_deja_encoger_y_acortar(gitrepo, tmp_path, capsys):
+    _write_base(gitrepo, [A, B])
+    _commit(gitrepo)
+    _write_base(gitrepo, [{**A, "caduca": "2026-12-31"}])
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert ratchet_gate(gitrepo, off) == 0
+    r = json.loads(capsys.readouterr().out)["gate"]["ratchet"]
+    assert r["new"] == [] and r["extended"] == []
+
+
+def test_p1_2_ratchet_sin_linea_base_en_la_base_cuenta_todo_como_nuevo(gitrepo, tmp_path, capsys):
+    _commit(gitrepo)  # la base no tiene línea base: todas las entradas son altas
+    _write_base(gitrepo, [A])
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert ratchet_gate(gitrepo, off) == 1
+    assert json.loads(capsys.readouterr().out)["gate"]["ratchet"]["new"] == ["GHSA-aaaa-bbbb-cccc"]
+
+
+def test_p1_2_ratchet_tabla_lo_dice_en_voz_alta(gitrepo, tmp_path, capsys):
+    _write_base(gitrepo, [A])
+    _commit(gitrepo)
+    _write_base(gitrepo, [A, B])
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    rc = osv.main(["--root", str(gitrepo), "--lockfile", "requirements.txt", "--offline", str(off),
+                   "--fail-on", "high", "--today", TODAY, "--baseline", str(gitrepo / "docs" / "osv-baseline.json"),
+                   "--ratchet-base", "HEAD"])
+    assert rc == 1
+    out = capsys.readouterr().out
+    assert "EXCEPCIÓN NUEVA GHSA-dddd-eeee-ffff" in out and "requiere revisión humana" in out
+
+
+def test_p1_2_ratchet_ref_inexistente_falla_cerrado(gitrepo, tmp_path, capsys):
+    _write_base(gitrepo, [A])
+    _commit(gitrepo)
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert ratchet_gate(gitrepo, off, ref="no-existe-esta-ref") == 2
+    assert "falla cerrado" in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- revisión: P1-1
+def test_p1_1_linea_base_versionada_cubre_los_avisos_reales_del_2026_11_28():
+    root = SCRIPT.parent.parent
+    entries = osv.load_baseline(root / "docs" / "security" / "osv-baseline.json", today=osv.date(2026, 11, 28))
+    snap = root / "tests" / "fixtures" / "se466-osv-bloqueantes-20261128.txt"
+    ids = {ln.strip() for ln in snap.read_text().splitlines() if ln.strip() and not ln.startswith("#")}
+    assert len(ids) == 143
+    missing = ids - {e["id"] for e in entries}
+    assert not missing, f"avisos sin excepción en la línea base: {sorted(missing)[:10]}"
