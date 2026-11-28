@@ -9,6 +9,7 @@ risk: L2
 human_surface: true
 related_specs: [SE-482, SE-489, SE-485, SE-410, SE-335, SE-505]
 origin: "Análisis de NVIDIA/auto-ontology del 2026-11-28 (commit 086b25ec1d, Apache-2.0), idea check_answerable: medir la cobertura antes de responder y preguntar si falta. Se adopta la idea, no el software. Adopción decidida por la operadora por pregunta interactiva el 2026-11-28. Código de vault_rag leído en main 232c55af6."
+resource: https://github.com/NVIDIA/auto-ontology/tree/086b25ec1d
 timeline:
   - from: "2026-11-28"
     learned: "2026-11-28"

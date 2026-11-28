@@ -9,6 +9,7 @@ risk: L2
 human_surface: false
 related_specs: [SPEC-127, SE-336, SE-520, SE-354]
 origin: "Análisis de davila7/claude-code-templates del 2026-11-28 (commit 0f656c8787, MIT), pieza «hooks/quality-gates/tdd-gate.sh», que declara derivar de pm-workspace. Adopción decidida por la operadora por pregunta interactiva el 2026-11-28. Verificado en main 232c55af6."
+resource: https://github.com/davila7/claude-code-templates/blob/0f656c8787/cli-tool/components/hooks/quality-gates/tdd-gate.sh
 timeline:
   - from: "2026-11-28"
     learned: "2026-11-28"
