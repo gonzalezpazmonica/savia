@@ -19,7 +19,8 @@ Disparadores por el texto del turno:
 - contiene «MUERE»: el proceso sale con código 3 a mitad de turno.
 - contiene «FRASES»: contesta «Primera frase. Segunda frase.» en tres partes.
 - contiene «LARGO»: emite una parte y espera; un `control_request`
-  interrupt corta el turno sin salir del proceso.
+  interrupt corta el turno sin salir del proceso. Con «FRASES» además, la
+  parte emitida es «Primera frase. ».
 - contiene «SINRED»: emite system/api_retry y termina con un result
   subtype success + is_error true (lo medido sin red).
 
@@ -114,7 +115,11 @@ def main():
             # corta el turno y el proceso SIGUE vivo para el siguiente.
             out({"type": "stream_event", "session_id": session_id,
                  "event": {"type": "content_block_delta", "index": 0,
-                           "delta": {"type": "text_delta", "text": "Contando: uno "}}})
+                           "delta": {"type": "text_delta",
+                                     # Con «FRASES» la parte es una frase entera:
+                                     # la voz ya suena cuando llega el interrupt.
+                                     "text": "Primera frase. " if "FRASES" in text
+                                     else "Contando: uno "}}})
             nxt = json.loads(sys.stdin.readline() or "{}")
             log({"received": nxt, "pid": os.getpid()})
             req = nxt.get("request") or {}
