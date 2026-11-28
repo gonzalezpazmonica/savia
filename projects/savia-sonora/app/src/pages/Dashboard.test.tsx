@@ -23,6 +23,9 @@ vi.mock("@/components/meetings/MeetingRecorderPage", () => ({
 vi.mock("@/components/meetings/MeetingDetailPage", () => ({
   MeetingDetailPage: () => <div>detail</div>,
 }));
+vi.mock("@/components/conversation/ConversationView", () => ({
+  ConversationView: () => <div>conversation-view</div>,
+}));
 vi.mock("@/components/HotkeyStatusBanner", () => ({
   HotkeyStatusBanner: () => <div />,
 }));
@@ -38,5 +41,14 @@ describe("Dashboard", () => {
     );
     expect(screen.getByTestId("sidebar")).toBeInTheDocument();
     expect(screen.getByAltText("Savia Sonora")).toBeInTheDocument();
+  });
+
+  it("monta la vista de conversación en su ruta (SE-537 S1)", () => {
+    render(
+      <MemoryRouter initialEntries={["/conversation"]}>
+        <Dashboard />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("conversation-view")).toBeInTheDocument();
   });
 });

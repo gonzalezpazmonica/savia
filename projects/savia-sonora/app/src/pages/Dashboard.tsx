@@ -10,6 +10,7 @@ import { MeetingRecorderPage } from "@/components/meetings/MeetingRecorderPage";
 import { MeetingDetailPage } from "@/components/meetings/MeetingDetailPage";
 import { MeetingRecorderProvider } from "@/components/meetings/MeetingRecorderContext";
 import { HotkeyStatusBanner } from "@/components/HotkeyStatusBanner";
+import { ConversationView } from "@/components/conversation/ConversationView";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -56,7 +57,7 @@ export function Dashboard() {
         >
           <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
           <SheetDescription className="sr-only">
-            Muévete entre las secciones de Savia Sonora — Inicio, Historial, Reuniones y Ajustes.
+            Muévete entre las secciones de Savia Sonora — Inicio, Historial, Reuniones, Conversación y Ajustes.
           </SheetDescription>
           <Sidebar onNavigate={() => setMobileMenuOpen(false)} />
         </SheetContent>
@@ -72,6 +73,7 @@ export function Dashboard() {
             <Route path="meetings" element={<MeetingsListPage />} />
             <Route path="meetings/record" element={<MeetingRecorderPage />} />
             <Route path="meetings/:id" element={<MeetingDetailPage />} />
+            <Route path="conversation" element={<ConversationView />} />
             <Route path="settings" element={<SettingsTab />} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
