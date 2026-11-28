@@ -1,3 +1,4 @@
+import { cloudBlocked, isLocalClient } from '../security/egress.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { HashEmbedder, OllamaEmbedder, type Embedder } from './embedder.js';
@@ -467,7 +468,10 @@ export class RagService {
   private targetDomes(req: RagRequest): RagDomeRef[] {
     const all = this.o.domes();
     if (!req.domes || req.domes === '*') {
-      return all.filter(d => d.confidentiality !== 'N4' && d.confidentiality !== 'N4B' && this.config(d).enabled);
+      // SE-436 §5: con un cliente de nube, «*» tampoco incluye N3 (N4 y N4b nunca entran en «*»).
+      const local = isLocalClient(this.env);
+      return all.filter(d => d.confidentiality !== 'N4' && d.confidentiality !== 'N4B'
+        && (local || !cloudBlocked(d.confidentiality)) && this.config(d).enabled);
     }
     return [...new Set(req.domes)].map(n => this.dome(n));
   }

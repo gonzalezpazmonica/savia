@@ -26,6 +26,7 @@ import { UserStore, AccessController, AuthError, AuditLogger, UserQuotaStore } f
 import type { AuthAction, Authorization } from '../auth/index.js';
 import { howToProceed } from './how-to-proceed.js';
 import { writeWarningsResult } from './write-warnings.js';
+import { cloudEgressDenial } from '../security/egress.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -169,6 +170,11 @@ export class MCPVaultServer {
   }
 
   private async authorize(dome: string, action: AuthAction, tool?: string): Promise<Authorization | undefined> {
+    // SE-436 §5: antes que cualquier permiso, N3+ no sale a un cliente de nube (también sin usuarios ni ACL).
+    if (action !== 'write') {
+      const denial = cloudEgressDenial(dome, this.domeRegistry?.get(dome)?.confidentiality, tool);
+      if (denial) throw new AuthError('forbidden', denial);
+    }
     if (!this.accessController) return undefined;
     // SE-424 H3: revocaciones, altas y tokens regenerados valen en la siguiente llamada, sin reiniciar.
     this.userStore?.reloadIfChanged();
