@@ -766,5 +766,9 @@ jobs:
           persist-credentials: false
       # Bloquea ante avisos altos, críticos o sin severidad de cualquier lockfile versionado
       # que no tengan excepción vigente. Sin red u OSV caído: sale 2 y el job falla cerrado.
+      # Ratchet: la línea base solo encoge respecto a la rama destino (main en un push); una
+      # excepción nueva o una caducidad ampliada sale 1 hasta que la revise una persona.
+      - name: Rama destino para el ratchet de la línea base
+        run: git fetch --no-tags --depth=1 origin "${GITHUB_BASE_REF:-main}"
       - name: Gate OSV de lockfiles (SE-466 S3)
-        run: python3 -I scripts/osv-lockfile-audit.py --fail-on high --baseline docs/security/osv-baseline.json
+        run: python3 -I scripts/osv-lockfile-audit.py --fail-on high --baseline docs/security/osv-baseline.json --ratchet-base FETCH_HEAD
