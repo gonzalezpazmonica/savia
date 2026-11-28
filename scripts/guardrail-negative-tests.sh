@@ -9,7 +9,8 @@ HOOKS="$ROOT/.claude/hooks"
 # Aislar de GIT_DIR/GIT_WORK_TREE/config del entorno: los repos del sandbox no pueden tocar el real.
 # shellcheck source=lib/mock-env.sh
 source "$ROOT/scripts/lib/mock-env.sh"; git_env_clean --isolate-config
-SANDBOX="$(mktemp -d)"
+# Sin sandbox, `git -C ""` actuaría sobre el repo del directorio actual: fallo inmediato.
+SANDBOX="$(mktemp -d)" && [[ -d "$SANDBOX" ]] || { echo "ERROR: no se pudo crear el sandbox temporal (TMPDIR=${TMPDIR:-/tmp})" >&2; exit 2; }
 JSON_OUT="false"
 if [[ "${1:-}" == "--json" ]]; then JSON_OUT="true"; fi
 

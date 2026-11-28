@@ -15,3 +15,4 @@ section: Fixed
 - Un `~/.gitconfig` roto o con una lista de exclusiones que lo ignora todo ya no deja exento un fichero público de `projects/`: la comprobación de git no lee la configuración global y solo «no es un repositorio git» cuenta como fuera de repo; cualquier otro error revisa el fichero.
 - El clasificador se ejecuta con el mismo bash que el gate (en macOS el del sistema es demasiado viejo y dejaba al clasificador sin respuesta).
 - El aviso del pre-commit ya no recomienda mover datos sensibles a `projects/`, que ahora también se revisa.
+- Los tests negativos de guardas (`scripts/guardrail-negative-tests.sh`) se paran si no pueden crear su carpeta temporal. Antes seguían sin ella y hacían un commit vacío «init» en el repo desde el que se lanzaban, por ejemplo al correr la validación local con `/tmp` lleno.
