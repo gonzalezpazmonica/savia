@@ -280,3 +280,10 @@ sys.exit(1 if bad else 0)
 PY
   [ "$status" -eq 0 ]
 }
+
+@test "P2-c el temporal .wg.* que deja un SIGKILL junto al destino no se versiona" {
+  run git check-ignore -q "references/.wg.AbC123/guides/x.md"
+  [ "$status" -eq 0 ]
+  run git check-ignore -q "references/modern-web-guidance/README.md"
+  [ "$status" -ne 0 ]
+}
