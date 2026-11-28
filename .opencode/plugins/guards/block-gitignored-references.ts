@@ -20,6 +20,8 @@ import {
   type ToolOutput,
 } from "../lib/hook-input.ts";
 import { detectLeakage, detectProjectLeakage } from "../lib/leakage-patterns.ts";
+import { isGitIgnoredDestination } from "./data-sovereignty-gate.ts";
+import { isAbsolute, resolve } from "node:path";
 
 const PRIVATE_DESTINATIONS = [
   /\/projects\//,
@@ -44,8 +46,12 @@ const SOURCE_SELF_REFS = [
   /\/\.opencode\/plugins\/block-gitignored-references/,
 ];
 
-function isPrivateDestination(p: string): boolean {
-  return PRIVATE_DESTINATIONS.some((rx) => rx.test(p));
+// El patrón solo propone; decide git (barrido-rutas 1): projects/ tiene más de 1600 ficheros públicos
+// versionados y docs/projects/ casaba igual. Dentro de un repo, privado = ignorado por git; fuera de
+// todo repo se conserva la exención. Mismo criterio que el hook bash y que data-sovereignty-gate.
+function isPrivateDestination(p: string, projectDir: string): boolean {
+  if (!PRIVATE_DESTINATIONS.some((rx) => rx.test(p))) return false;
+  return isGitIgnoredDestination(isAbsolute(p) ? p : resolve(projectDir, p));
 }
 
 function isSourceSelfRef(p: string): boolean {
@@ -58,13 +64,13 @@ export async function blockGitignoredReferences(input: ToolInput, output: ToolOu
 
   const filePath = extractFilePath(input, output);
   if (!filePath) return;
-  if (isPrivateDestination(filePath)) return;
+  const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  if (isPrivateDestination(filePath, projectDir)) return;
   if (isSourceSelfRef(filePath)) return;
 
   const content = extractContent(input, output);
   if (!content) return;
 
-  const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const violations = [...detectLeakage(content), ...detectProjectLeakage(content, filePath, projectDir)];
   if (violations.length > 0) {
     const list = violations.map((v) => `  - ${v}`).join("\n");
