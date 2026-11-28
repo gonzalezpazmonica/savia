@@ -8,14 +8,14 @@
 //
 // Si el JSON no se puede cargar, detectInjection lanza (fail-closed): el guard bloquea.
 
-import { readFileSync, openSync, readSync, closeSync, statSync, realpathSync } from "node:fs";
+import { readFileSync, openSync, readSync, closeSync, statSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export type InjectionVerdict = {
   blocked: boolean;
   warned: boolean;
-  category?: "override" | "hidden" | "social";
+  category?: "override" | "hidden" | "social" | "limit";
   match?: string;
   line?: number;
 };
@@ -50,6 +50,8 @@ const compiled = (() => {
     skip: CFG.paths.skip.map((r: string) => mk(r)) as RegExp[],
     context: CFG.paths.context.map((r: string) => mk(r)) as RegExp[],
     fetchers: mk(CFG.bash.fetchers),
+    confusables: CFG.confusables as Record<string, string>,
+    confusablesRx: new RegExp("[" + Object.keys(CFG.confusables).join("") + "]", "gu"),
   };
 })();
 
@@ -63,18 +65,25 @@ const CF_G = /\p{Cf}/gu;
 const MN_G = /\p{Mn}/gu;
 const BOM = "﻿";
 const COMMENT = /<!--([\s\S]*?)(?:-->|$)/gu;
+const ASCII = /^[\x00-\x7f]*$/;
 
 function normLine(line: string): string {
+  const c = C();
+  if (ASCII.test(line)) {
+    // Camino rápido (P2-4): en ASCII, NFKC/Cf/Mn/homoglifos no cambian nada.
+    return line.toLowerCase().replace(c.ws, " ").replace(/^ +| +$/g, "");
+  }
   let s = line.normalize("NFKC").replace(CF_G, "");
   s = s.normalize("NFKD").replace(MN_G, "").toLowerCase();
-  return s.replace(C().ws, " ").replace(/^ +| +$/g, "");
+  s = s.replace(c.confusablesRx, (ch) => c.confusables[ch]);
+  return s.replace(c.ws, " ").replace(/^ +| +$/g, "");
 }
 
 function normalize(text: string): { joined: string; starts: number[]; hidden: boolean } {
   const exempt = new Set<string>(cfg().hidden_exempt);
   let hidden = false;
   let i = 0;
-  for (const ch of text) {
+  for (const ch of ASCII.test(text) ? "" : text) {
     if (CF.test(ch) && !exempt.has(ch) && !(ch === BOM && i === 0)) {
       hidden = true;
       break;
@@ -102,7 +111,48 @@ function lineOf(starts: number[], offset: number): number {
   return line;
 }
 
+const TOO_LARGE: InjectionVerdict = { blocked: true, warned: false, category: "limit", match: "too-large-to-scan", line: 0 };
+
+function countNl(text: string, end: number): number {
+  let n = 0;
+  for (let i = text.indexOf("\n"); i >= 0 && i < end; i = text.indexOf("\n", i + 1)) n++;
+  return n;
+}
+
+/** Veredicto del texto entero: por bloques solapados si pasa de max_bytes (P2-4).
+ *  BLOCK en cualquier bloque gana; si no, el primer WARN. Más de max_scan_bytes (UTF-8): BLOCK. */
 export function detectInjection(content: string): InjectionVerdict {
+  C();
+  if (!content) return { blocked: false, warned: false };
+  const L = cfg().limits;
+  const max: number = L.max_bytes;
+  if (content.length <= max) return detectOne(content);
+  if (content.length > L.max_scan_bytes || Buffer.byteLength(content, "utf8") > L.max_scan_bytes) return { ...TOO_LARGE };
+  let warn: InjectionVerdict | null = null;
+  let start = 0;
+  while (start < content.length) {
+    const v = detectOne(content.slice(start, start + max));
+    if ((v.blocked || v.warned) && v.line) v.line += countNl(content, start);
+    if (v.blocked) return v;
+    if (v.warned && !warn) warn = v;
+    if (start + max >= content.length) break;
+    start += max - L.chunk_overlap;
+  }
+  return warn ?? { blocked: false, warned: false };
+}
+
+/** Como detectInjection, pero un fichero de más de max_scan_bytes bloquea aunque su texto sea corto. */
+export function detectFile(path: string, text: string): InjectionVerdict {
+  let size = 0;
+  try {
+    size = statSync(path).size;
+  } catch {
+    size = 0;
+  }
+  return size > cfg().limits.max_scan_bytes ? { ...TOO_LARGE } : detectInjection(text);
+}
+
+function detectOne(content: string): InjectionVerdict {
   const c = C();
   if (!content) return { blocked: false, warned: false };
   const { joined, starts, hidden } = normalize(content);
@@ -130,13 +180,14 @@ export function detectInjection(content: string): InjectionVerdict {
 export function readTextFile(path: string): string | null {
   try {
     if (!statSync(path).isFile()) return null;
-    const max = cfg().limits.max_bytes;
-    const buf = Buffer.alloc(max);
+    // Hasta max_scan_bytes + 1: si hay más, detectFile lo bloquea por tamaño (fail-closed).
+    const max = cfg().limits.max_scan_bytes + 1;
+    const buf = Buffer.alloc(Math.min(max, statSync(path).size + 1));
     const fd = openSync(path, "r");
     let n = 0;
     try {
       let r: number;
-      while (n < max && (r = readSync(fd, buf, n, max - n, null)) > 0) n += r;
+      while (n < buf.length && (r = readSync(fd, buf, n, buf.length - n, null)) > 0) n += r;
     } finally {
       closeSync(fd);
     }
@@ -161,11 +212,88 @@ export function workspaceDir(): string {
   return process.env.SAVIA_WORKSPACE_DIR || process.env.CLAUDE_PROJECT_DIR || process.cwd();
 }
 
+function readSmall(path: string): string | null {
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const buf = Buffer.alloc(4096);
+      const n = readSync(fd, buf, 0, 4096, 0);
+      return new TextDecoder("utf-8", { fatal: true }).decode(buf.subarray(0, n)).trim();
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
+function absFrom(base: string, p: string): string {
+  return realpath(isAbsolute(p) ? p : join(base, p));
+}
+
+function isDir(p: string): boolean {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function isFile(p: string): boolean {
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function lexists(p: string): boolean {
+  try {
+    lstatSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Directorio git común del clon o worktree con raíz en root, o null. Un worktree solo
+ *  cuenta si el repo le devuelve el puntero (gitdir/gitdir → root/.git). */
+export function gitCommonDir(root: string): string | null {
+  const dotgit = join(root, ".git");
+  if (isDir(dotgit)) return realpath(dotgit);
+  const line = isFile(dotgit) ? readSmall(dotgit) : null;
+  if (!line || !line.startsWith("gitdir:")) return null;
+  const admin = absFrom(root, line.slice("gitdir:".length).trim());
+  const back = readSmall(join(admin, "gitdir"));
+  const common = readSmall(join(admin, "commondir"));
+  if (!back || !common || absFrom(admin, back) !== realpath(dotgit)) return null;
+  return absFrom(admin, common);
+}
+
+function gitRoot(real: string): string | null {
+  let d = dirname(real);
+  for (;;) {
+    if (lexists(join(d, ".git"))) return d;
+    const parent = dirname(d);
+    if (parent === d) return null;
+    d = parent;
+  }
+}
+
+function inside(real: string, root: string): boolean {
+  return real === root || real.startsWith(root.replace(/\/+$/, "") + "/");
+}
+
 export function shouldScanPath(path: string, workspace: string): boolean {
   const real = realpath(path);
-  const ws = workspace ? realpath(workspace) : "";
-  const inside = !!ws && (real === ws || real.startsWith(ws.replace(/\/+$/, "") + "/"));
-  if (!inside) return !real.startsWith(cfg().paths.opencode_tmp);
+  let ws = workspace ? realpath(workspace) : "";
+  if (ws && !inside(real, ws)) {
+    // P1-1: otro worktree (o el clon principal) del mismo repo cuenta como el workspace.
+    const root = gitRoot(real);
+    const common = root ? gitCommonDir(ws) : null;
+    if (common && root && gitCommonDir(root) === common) ws = root;
+  }
+  if (!(ws && inside(real, ws))) return !real.startsWith(cfg().paths.opencode_tmp);
   const rel = "/" + relative(ws, real);
   if (C().skip.some((rx) => rx.test(rel))) return false;
   return C().context.some((rx) => rx.test(rel));
@@ -261,14 +389,27 @@ function segmentTargets(seg: Tok[]): [string[], boolean] {
   let k = 0;
   while (k < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k][0]) || B.wrappers.includes(basename(words[k][0])))) k++;
   if (k >= words.length || !B.readers.includes(basename(words[k][0]))) return [targets, opaque];
+  const script = B.script_readers.includes(basename(words[k][0]));
+  const valueOpts: string[] = script ? B.script_value_options : B.value_options;
+  const longScript: string[] = B.script_options.filter((o: string) => o.startsWith("--"));
+  let needScript = script;
   let skipNext = false;
   for (const [val, op] of words.slice(k + 1)) {
     if (skipNext) {
       skipNext = false;
       continue;
     }
-    if (B.value_options.includes(val)) {
+    if (valueOpts.includes(val)) {
+      needScript = needScript && !B.script_options.includes(val);
       skipNext = true;
+      continue;
+    }
+    if (script && longScript.some((o) => val.startsWith(o + "="))) {
+      needScript = false;
+      continue;
+    }
+    if (needScript && !val.startsWith("-")) {
+      needScript = false; // el script de sed/awk o el patrón de grep (P2-3), aunque sea ''
       continue;
     }
     if (val.startsWith("-") || val === "") continue;
@@ -278,15 +419,45 @@ function segmentTargets(seg: Tok[]): [string[], boolean] {
   return [targets, opaque];
 }
 
-export function bashReadTargets(cmd: string): [string[], boolean] {
-  let targets: string[] = [];
+function expandUser(p: string): string {
+  const home = process.env.HOME ?? "";
+  return p === "~" || p.startsWith("~/") ? home + p.slice(1) : p;
+}
+
+/** Directorio tras `cd args` desde cur; null si no se sabe (variable, glob, `cd -`). */
+function cdTarget(args: [string, boolean][], cur: string | null): string | null {
+  const a = args.filter(([v]) => !(v.startsWith("-") && v !== "-"));
+  if (a.length === 0) return expandUser("~");
+  const [val, op] = a[0];
+  if (op || val === "-" || cur === null) return null;
+  const v = expandUser(val);
+  return isAbsolute(v) ? v : join(cur, v);
+}
+
+/** (rutas leídas por órdenes lectoras o redirección <, hay_lectura_opaca).
+ *  Con cwd, las rutas salen absolutas y se sigue cada `cd`/`pushd` de la orden (P2-5):
+ *  tras un `cd` a un destino que no se puede resolver, una ruta relativa es opaca. */
+export function bashReadTargets(cmd: string, cwd?: string): [string[], boolean] {
+  const targets: string[] = [];
   let opaque = false;
   let seg: Tok[] = [];
+  let cur: string | null = cwd ?? null;
+  const CD: string[] = cfg().bash.cd;
   for (const tok of [...tokenize(cmd), ["op", ";", false] as Tok]) {
     if (tok[0] === "op" && tok[1] !== "<" && tok[1] !== ">") {
-      const [t, o] = segmentTargets(seg);
-      targets = targets.concat(t);
-      opaque = opaque || o;
+      const words = seg.filter((t) => t[0] === "word");
+      if (words.length && CD.includes(words[0][1])) {
+        cur = cdTarget(words.slice(1).map((t) => [t[1], t[2]] as [string, boolean]), cur);
+      } else {
+        const [t, o] = segmentTargets(seg);
+        opaque = opaque || o;
+        for (const x0 of t) {
+          const x = expandUser(x0);
+          if (cwd === undefined || isAbsolute(x)) targets.push(x);
+          else if (cur === null) opaque = true;
+          else targets.push(join(cur, x));
+        }
+      }
       seg = [];
     } else {
       seg.push(tok);
@@ -309,9 +480,10 @@ export function postShouldScan(tool: string, cmd: string, workspace: string, cwd
   if (T.fetch.includes(t)) return true;
   if (t !== "bash") return t !== "" && !T.local.includes(t);
   if (C().fetchers.test(cmd.toLowerCase())) return true;
-  const [targets, opaque] = bashReadTargets(cmd);
+  const [targets, opaque] = bashReadTargets(cmd, cwd || process.cwd());
   if (opaque) return true;
-  return targets.some((x) => shouldScanPath(resolveFrom(x, cwd), workspace));
+  // Un directorio (grep -r PATRÓN DIR) no es un fichero leído: su salida no se escanea.
+  return targets.some((x) => !isDir(x) && shouldScanPath(x, workspace));
 }
 
 export function maxBytes(): number {

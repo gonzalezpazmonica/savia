@@ -26,11 +26,10 @@ import {
 } from "../lib/hook-input.ts";
 import {
   bashReadTargets,
+  detectFile,
   detectInjection,
-  maxBytes,
   postShouldScan,
   readTextFile,
-  resolveFrom,
   shouldScanPath,
   shouldScanWritePath,
   workspaceDir,
@@ -69,8 +68,7 @@ export async function promptInjectionGuard(input: ToolInput, output: ToolOutput)
   } else if (tool === "read" || tool === "bash" || tool === "notebookread") {
     let paths: string[];
     if (tool === "bash") {
-      const [targets] = bashReadTargets(extractCommand(input, output));
-      paths = targets.map((t) => resolveFrom(t, process.cwd()));
+      [paths] = bashReadTargets(extractCommand(input, output), process.cwd());
     } else {
       const fp = extractFilePath(input, output);
       paths = fp ? [fp] : [];
@@ -80,7 +78,7 @@ export async function promptInjectionGuard(input: ToolInput, output: ToolOutput)
       if (!shouldScanPath(p, ws)) continue;
       const text = readTextFile(p);
       if (text === null) continue;
-      const v = detectInjection(text);
+      const v = detectFile(p, text);
       if (v.blocked || v.warned) {
         verdict = v;
         source = p;
@@ -105,7 +103,8 @@ export async function promptInjectionAfter(input: ToolInput, output: ToolOutput)
   let verdict: InjectionVerdict;
   try {
     if (!postShouldScan(tool, cmd, workspaceDir(), process.cwd())) return;
-    verdict = detectInjection(output.output.slice(0, maxBytes()));
+    // Sin truncar (P2-4): detectInjection escanea por bloques y bloquea lo que pase del tope.
+    verdict = detectInjection(output.output);
   } catch (e) {
     // fail-closed: sin motor no se entrega la salida no fiable
     output.output = `BLOCKED [Prompt Injection Guard]: fail-closed — ${(e as Error).message}`;

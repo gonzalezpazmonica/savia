@@ -36,24 +36,32 @@ BASH = CFG["bash"]
 TOOLS = CFG["tools"]
 FETCHERS = re.compile(BASH["fetchers"])
 MAX_BYTES = CFG["limits"]["max_bytes"]
+MAX_SCAN = CFG["limits"]["max_scan_bytes"]
+OVERLAP = CFG["limits"]["chunk_overlap"]
+CONFUSABLES = str.maketrans(CFG["confusables"])
+CD = set(BASH["cd"])
 PROBE = CFG["limits"]["binary_probe_bytes"]
 # Espacios explícitos en el JSON (idénticos en TS): \s difiere entre Python y JavaScript.
 WS = re.compile(CFG["whitespace"])
 
 
 def _norm_line(line):
+    if line.isascii():
+        # Camino rápido (P2-4): en ASCII, NFKC/Cf/Mn/homoglifos no cambian nada.
+        return WS.sub(" ", line.lower()).strip(" ")
     s = unicodedata.normalize("NFKC", line)
     s = "".join(c for c in s if unicodedata.category(c) != "Cf")
     s = unicodedata.normalize("NFKD", s)
     s = "".join(c for c in s if unicodedata.category(c) != "Mn")
-    s = s.lower()
+    s = s.lower().translate(CONFUSABLES)
     return WS.sub(" ", s).strip(" ")
 
 
 def normalize(text):
     """Devuelve (texto unido, inicios de línea, hay_invisibles)."""
-    hidden = any(unicodedata.category(c) == "Cf" and c not in HIDDEN_EXEMPT and not (c == BOM and i == 0)
-                 for i, c in enumerate(text))
+    hidden = not text.isascii() and any(
+        unicodedata.category(c) == "Cf" and c not in HIDDEN_EXEMPT and not (c == BOM and i == 0)
+        for i, c in enumerate(text))
     parts, starts, pos = [], [], 0
     for line in text.split("\n"):
         n = _norm_line(line)
@@ -73,7 +81,35 @@ def _line_of(starts, offset):
     return line
 
 
+TOO_LARGE = {"decision": "BLOCK", "category": "limit", "match": "too-large-to-scan", "line": 0}
+
+
 def detect(text):
+    """Veredicto del texto entero: por bloques solapados si pasa de MAX_BYTES (P2-4).
+
+    BLOCK en cualquier bloque gana; si no, el primer WARN. Más de MAX_SCAN: BLOCK (fail-closed)."""
+    if not text:
+        return {"decision": "ALLOW"}
+    if len(text) <= MAX_BYTES:
+        return _detect_one(text)
+    if len(text) > MAX_SCAN or len(text.encode("utf-8", "surrogatepass")) > MAX_SCAN:
+        return dict(TOO_LARGE)
+    warn, start = None, 0
+    while start < len(text):
+        v = _detect_one(text[start:start + MAX_BYTES])
+        if v["decision"] != "ALLOW" and v.get("line"):
+            v["line"] += text.count("\n", 0, start)
+        if v["decision"] == "BLOCK":
+            return v
+        if v["decision"] == "WARN" and warn is None:
+            warn = v
+        if start + MAX_BYTES >= len(text):
+            break
+        start += MAX_BYTES - OVERLAP
+    return warn or {"decision": "ALLOW"}
+
+
+def _detect_one(text):
     if not text:
         return {"decision": "ALLOW"}
     joined, starts, hidden = normalize(text)
@@ -98,12 +134,14 @@ def detect(text):
 
 
 def read_text_file(path):
-    """Texto del fichero, o None si no existe, no se puede leer o es binario."""
+    """Texto del fichero, o None si no existe, no se puede leer o es binario.
+
+    Lee hasta MAX_SCAN + 1 bytes: si hay más, detect() lo bloquea por tamaño (fail-closed)."""
     try:
         if not os.path.isfile(path):
             return None
         with open(path, "rb") as fh:
-            data = fh.read(MAX_BYTES)
+            data = fh.read(MAX_SCAN + 1)
     except OSError:
         return None
     if b"\x00" in data[:PROBE]:
@@ -111,11 +149,71 @@ def read_text_file(path):
     return data.decode("utf-8", errors="replace")
 
 
+def detect_file(path, text):
+    """Como detect(), pero un fichero de más de MAX_SCAN bytes bloquea aunque su texto sea corto."""
+    try:
+        size = os.path.getsize(path)
+    except OSError:
+        size = 0
+    return dict(TOO_LARGE) if size > MAX_SCAN else detect(text)
+
+
+def _read_small(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read(4096).strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _abs_from(base, p):
+    return os.path.realpath(p if os.path.isabs(p) else os.path.join(base, p))
+
+
+def git_common_dir(root):
+    """Directorio git común del checkout o worktree con raíz en root, o None.
+
+    Un worktree solo cuenta si el repo le devuelve el puntero (gitdir/gitdir → root/.git):
+    un .git falso que apunta a un repo ajeno no basta."""
+    dotgit = os.path.join(root, ".git")
+    if os.path.isdir(dotgit):
+        return os.path.realpath(dotgit)
+    line = _read_small(dotgit) if os.path.isfile(dotgit) else None
+    if not line or not line.startswith("gitdir:"):
+        return None
+    admin = _abs_from(root, line[len("gitdir:"):].strip())
+    back = _read_small(os.path.join(admin, "gitdir"))
+    common = _read_small(os.path.join(admin, "commondir"))
+    if not back or not common or _abs_from(admin, back) != os.path.realpath(dotgit):
+        return None
+    return _abs_from(admin, common)
+
+
+def _git_root(real):
+    d = os.path.dirname(real)
+    while True:
+        if os.path.lexists(os.path.join(d, ".git")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def _inside(real, root):
+    return real == root or real.startswith(root.rstrip("/") + "/")
+
+
 def should_scan_path(path, workspace):
     real = os.path.realpath(path)
     ws = os.path.realpath(workspace) if workspace else ""
-    inside = bool(ws) and (real == ws or real.startswith(ws.rstrip("/") + "/"))
-    if not inside:
+    if ws and not _inside(real, ws):
+        # P1-1: otro worktree (o el checkout principal) del mismo repo cuenta como el workspace.
+        root = _git_root(real)
+        common = git_common_dir(ws) if root else None
+        if common and git_common_dir(root) == common:
+            ws = root
+    if not (ws and _inside(real, ws)):
         return not real.startswith(OPENCODE_TMP)
     rel = "/" + os.path.relpath(real, ws)
     if any(rx.search(rel) for rx in SKIP):
@@ -172,18 +270,44 @@ def tokenize(cmd):
     return toks
 
 
-def bash_read_targets(cmd):
-    """(rutas leídas por órdenes lectoras o redirección <, hay_lectura_opaca)."""
+def bash_read_targets(cmd, cwd=None):
+    """(rutas leídas por órdenes lectoras o redirección <, hay_lectura_opaca).
+
+    Con cwd, las rutas salen absolutas y se sigue cada `cd`/`pushd` de la orden (P2-5):
+    tras un `cd` a un destino que no se puede resolver, una ruta relativa es opaca."""
     targets, opaque, seg = [], False, []
+    cur = cwd
     for tok in tokenize(cmd) + [("op", ";", False)]:
         if tok[0] == "op" and tok[1] != "<" and tok[1] != ">":
-            t, o = _segment_targets(seg)
-            targets += t
-            opaque = opaque or o
+            words = [t for t in seg if t[0] == "word"]
+            if words and words[0][1] in CD:
+                cur = _cd_target([(t[1], t[2]) for t in words[1:]], cur)
+            else:
+                t, o = _segment_targets(seg)
+                opaque = opaque or o
+                for x in t:
+                    x = os.path.expanduser(x)
+                    if cwd is None or os.path.isabs(x):
+                        targets.append(x)
+                    elif cur is None:
+                        opaque = True
+                    else:
+                        targets.append(os.path.join(cur, x))
             seg = []
         else:
             seg.append(tok)
     return targets, opaque
+
+
+def _cd_target(args, cur):
+    """Directorio tras `cd args` desde cur; None si no se sabe (variable, glob, `cd -`)."""
+    args = [a for a in args if not (a[0].startswith("-") and a[0] != "-")]
+    if not args:
+        return os.path.expanduser("~")
+    val, op = args[0]
+    if op or val == "-" or cur is None:
+        return None
+    return os.path.join(cur, os.path.expanduser(val))
 
 
 def _segment_targets(seg):
@@ -206,13 +330,22 @@ def _segment_targets(seg):
         k += 1
     if k >= len(words) or os.path.basename(words[k][0]) not in BASH["readers"]:
         return targets, opaque
-    skip_next = False
+    script = os.path.basename(words[k][0]) in BASH["script_readers"]
+    value_opts = BASH["script_value_options"] if script else BASH["value_options"]
+    need_script, skip_next = script, False
     for val, op in words[k + 1:]:
         if skip_next:
             skip_next = False
             continue
-        if val in BASH["value_options"]:
+        if val in value_opts:
+            need_script = need_script and val not in BASH["script_options"]
             skip_next = True
+            continue
+        if script and any(val.startswith(o + "=") for o in BASH["script_options"] if o.startswith("--")):
+            need_script = False
+            continue
+        if need_script and not val.startswith("-"):
+            need_script = False  # el script de sed/awk o el patrón de grep (P2-3), aunque sea ''
             continue
         if val.startswith("-") or val == "":
             continue
@@ -237,7 +370,8 @@ def response_text(resp):
                 walk(x)
 
     walk(resp)
-    return "\n".join(out)[:MAX_BYTES]
+    # Sin truncar (P2-4): detect() escanea por bloques y bloquea lo que pase de MAX_SCAN.
+    return "\n".join(out)
 
 
 def _where(source, verdict):
@@ -286,7 +420,7 @@ def scan_paths(paths, workspace):
         text = read_text_file(p)
         if text is None:
             continue
-        v = detect(text)
+        v = detect_file(p, text)
         if v["decision"] != "ALLOW":
             return v, p
     return {"decision": "ALLOW"}, ""
@@ -300,10 +434,11 @@ def post_should_scan(tool, cmd, workspace, cwd):
         return t != "" and t not in TOOLS["local"]
     if FETCHERS.search(cmd.lower()):
         return True
-    targets, opaque = bash_read_targets(cmd)
+    targets, opaque = bash_read_targets(cmd, cwd or os.getcwd())
     if opaque:
         return True
-    return any(should_scan_path(_resolve(t, cwd), workspace) for t in targets)
+    # Un directorio (grep -r PATRÓN DIR) no es un fichero leído: su salida no se escanea.
+    return any(should_scan_path(t, workspace) for t in targets if not os.path.isdir(t))
 
 
 def write_content(ti):
@@ -354,8 +489,7 @@ def hook(data, workspace):
     if tool.lower() in ("edit", "write", "multiedit"):
         return _scan_write(ti)
     if tool.lower() == "bash":
-        targets, _ = bash_read_targets(cmd)
-        paths = [_resolve(t, cwd) for t in targets]
+        paths, _ = bash_read_targets(cmd, cwd)
     elif tool.lower() in ("read", "notebookread"):
         fp = ti.get("file_path") or ti.get("notebook_path") or ""
         paths = [str(fp)] if fp else []
@@ -379,7 +513,7 @@ def main(argv):
         print(json.dumps(hook(data, ws), ensure_ascii=False))
     elif mode == "scan-file":
         text = read_text_file(argv[2])
-        print(json.dumps(detect(text or ""), ensure_ascii=False))
+        print(json.dumps(detect_file(argv[2], text) if text else detect(""), ensure_ascii=False))
     elif mode == "scan-stdin":
         print(json.dumps(detect(sys.stdin.read()), ensure_ascii=False))
     else:
