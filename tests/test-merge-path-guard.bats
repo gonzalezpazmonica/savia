@@ -312,3 +312,12 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   passes 'gh pr view "$N" --json mergeable'
   passes 'echo "$HOME"'
 }
+
+@test "HOLD P2-1: at por stdin y texto codificado hacia una shell" {
+  both_block "at now <<< 'gh pr merge 1'"
+  both_block "echo 'gh pr merge 1' | at now"
+  both_block 'echo Z2ggcHIgbWVyZ2UgMQ== | base64 -d | bash'
+  both_block 'xxd -r -p /tmp/x | sh'
+  guard_passes 'echo hola | base64 -d'
+  guard_passes 'at -l'
+}
