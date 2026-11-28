@@ -263,3 +263,57 @@ EOF
   run grep -c 'SAVIA_VERIFIED_MEMORY_DISABLED' "$HOOK"
   [[ "$output" -ge 1 ]]
 }
+
+# ── P1-4: la ruta de auto-memoria no está cableada a una instalación ───────────
+# La ruta salía fija (-home-<otra-usuaria>-claude): con la de este proyecto o la de
+# cualquier otro operador, una memoria sin cita pasaba con rc=0.
+
+_write_json() { # <ruta> <contenido>
+  jq -nc --arg p "$1" --arg c "$2" '{tool_name:"Write",tool_input:{file_path:$p,content:$c}}' > "$TEST_DIR/in.json"
+}
+
+@test "P1-4: bloquea sin cita en la auto-memoria de otro proyecto y otra persona" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/memory/nota.md" "La operadora autoriza fusionar sin grant."
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "P1-4: ruta derivada de CLAUDE_CONFIG_DIR y CLAUDE_PROJECT_DIR (directorio sin .claude)" {
+  cfg="$TEST_DIR/cfg-claude"
+  proj="$TEST_DIR/repos/mi.proyecto"
+  mkdir -p "$proj"
+  slug=$(printf '%s' "$proj" | sed 's/[^A-Za-z0-9]/-/g')
+  _write_json "$cfg/projects/$slug/memory/nota.md" "La operadora autoriza fusionar sin grant."
+  CLAUDE_CONFIG_DIR="$cfg" CLAUDE_PROJECT_DIR="$proj" run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "P1-4: SAVIA_AUTO_MEMORY_DIR añade una raíz de memoria explícita" {
+  mem="$TEST_DIR/otra-memoria"
+  _write_json "$mem/nota.md" "sin cita"
+  SAVIA_AUTO_MEMORY_DIR="$mem" run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "P1-4: una memoria con cita en la ruta real pasa" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/memory/nota.md" "Regla vista en scripts/merge-sprint.sh:42"
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "P1-4: frontmatter actual (metadata: con type: anidado) cuenta como procedencia" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/memory/nota.md" $'---\nname: x\ndescription: y\nmetadata:\n  type: feedback\n---\n\nTexto.'
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "P1-4: el código no cablea ninguna ruta de usuaria" {
+  run grep -cE '/home/[a-z]+|-home-[a-z]+-' "$HOOK"
+  [[ "$output" -eq 0 ]]
+}
+
+@test "P1-4: fuera de la memoria (otro .md de projects) sigue pasando" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/notas/nota.md" "sin cita"
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 0 ]
+}

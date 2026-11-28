@@ -409,3 +409,40 @@ _seed_search() {
   env -u SESSION_ID -u CLAUDE_CODE_SESSION_ID "$STORE" save --type discovery --title "SinSid" --content "contenido de prueba t6" --source "user:explicit" >/dev/null
   [[ "$(_origin_of_last)" == "untrusted" ]]
 }
+
+# ── P1-4: fuentes externas que antes no teñían el turno ───────────────────────
+# Un comentario hostil en una PR, un resultado de búsqueda o el contenido de un MCP
+# que acaba en memoria debe quedar marcado como no fiable.
+
+@test "P1-4: gh pr view --comments, gh issue view y gh pr diff tiñen el turno" {
+  i=0
+  for cmd in "gh pr view 1 --comments" "gh issue view 7" "gh pr diff 3" "command gh run view 9 --log"; do
+    i=$((i+1)); sid="h-gh$i-$$-$BATS_TEST_NUMBER"
+    _hook '{"tool_name":"Bash","tool_input":{"command":"'"$cmd"'"},"session_id":"'"$sid"'"}'
+    [[ -f "/tmp/savia-memory-taint/$sid" ]] || { echo "no tiñó: $cmd" >&2; return 1; }
+    rm -f "/tmp/savia-memory-taint/$sid"
+  done
+}
+
+@test "P1-4: WebSearch tiñe el turno" {
+  sid="h-ws-$$-$BATS_TEST_NUMBER"
+  _hook '{"tool_name":"WebSearch","tool_input":{"query":"x"},"session_id":"'"$sid"'"}'
+  [[ -f "/tmp/savia-memory-taint/$sid" ]]
+  rm -f "/tmp/savia-memory-taint/$sid"
+}
+
+@test "P1-4: una herramienta MCP (vault_read, Gmail) tiñe el turno" {
+  for t in mcp__savia-vaults__vault_read mcp__claude_ai_Gmail__get_thread; do
+    sid="h-mcp-$t-$$"
+    _hook '{"tool_name":"'"$t"'","tool_input":{"path":"x"},"session_id":"'"$sid"'"}'
+    [[ -f "/tmp/savia-memory-taint/$sid" ]] || { echo "no tiñó: $t" >&2; return 1; }
+    rm -f "/tmp/savia-memory-taint/$sid"
+  done
+}
+
+@test "P1-4: gh local (gh auth status) y el índice de código local no tiñen" {
+  sid="h-ghloc-$$-$BATS_TEST_NUMBER"
+  _hook '{"tool_name":"Bash","tool_input":{"command":"gh auth status"},"session_id":"'"$sid"'"}'
+  _hook '{"tool_name":"mcp__codebase-memory-mcp__search_graph","tool_input":{"q":"x"},"session_id":"'"$sid"'"}'
+  [[ ! -f "/tmp/savia-memory-taint/$sid" ]]
+}
