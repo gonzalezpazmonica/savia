@@ -13,7 +13,9 @@ CONVERSATION_EVENTS = (
     "tool-running",       # la sesión usa una herramienta (evento real)
     "turn-finished",      # fin del turno (is_error si falló)
     "permission-needed",  # «Necesito tu permiso en la terminal.»
-    "session-offline",    # sin sesión: no arranca, se cayó o sin configurar
+    "session-offline",    # sin sesión: no arranca, se cayó o sin red (frase fija D5)
+    "execution-cancel-requested",  # «Parar trabajo» confirmado: interrupt enviado
+    "execution-cancelled",         # la sesión cerró el turno interrumpido; sigue viva
 )
 
 # Voz (SE-537 S2, tts_worker) y nivel de la boca (SE-538 S2). Van por el

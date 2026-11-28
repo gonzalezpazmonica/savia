@@ -272,6 +272,14 @@ async def stop_recording():
 
 
 @server.method()
+async def request_cancel_execution(confirmed: bool = False):
+    """«Parar trabajo» (SE-537 D4): the window calls this only after the
+    person confirms. Interrupts the session turn; the process stays alive."""
+    controller = get_controller()
+    return controller.request_cancel_execution(confirmed=bool(confirmed))
+
+
+@server.method()
 async def start_test_recording():
     """Start recording for onboarding test (no hotkey needed)."""
     controller = get_controller()

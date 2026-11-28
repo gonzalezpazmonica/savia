@@ -20,7 +20,13 @@ Reglas que este módulo garantiza:
   correcto; después se rinde sin bucle.
 
 Eventos (`emit(name, payload)`): turn-started, text-delta, tool-running,
-turn-finished, permission-needed, session-offline.
+turn-finished, permission-needed, session-offline, execution-cancel-requested,
+execution-cancelled.
+
+Cancelar (S3, D4): `interrupt()` escribe en stdin un `control_request`
+interrupt. Medido: la CLI confirma en ~10 ms, cierra el turno con un `result`
+`error_during_execution` y el proceso sigue vivo con la misma sesión. Nunca se
+mata el proceso para cancelar.
 
 Formato ajustado a la medición de Claude Code 2.1.330 en Linux
 (docs/evidence/se537/s0-medicion-stream-json.md): `--permission-mode manual`
@@ -48,6 +54,9 @@ from services.logger import get_logger
 log = get_logger("conversation")
 
 PERMISSION_TEXT = "Necesito tu permiso en la terminal."
+# D5: frase fija de «sin red». Va en el payload de todo session-offline; la voz
+# (S2) la dirá en local si Kokoro está disponible. Sin red no se inventa nada.
+OFFLINE_TEXT = "Ahora no puedo pensar: no hay conexión con mi sesión"
 DENY_MESSAGE = (
     "Sonora no concede permisos por voz. La persona debe aprobarlo en la terminal."
 )
@@ -142,6 +151,8 @@ class ClaudeSession:
         self._offline_signalled = False
         self._starts = 0
         self._starts_since_success = 0
+        self._interrupt_seq = 0
+        self._cancelled: set[int] = set()
 
     # ----------------------------------------------------------- public API
 
@@ -183,6 +194,28 @@ class ClaudeSession:
                     "reason": "no he podido enviar el turno a la sesión",
                 })
                 return False
+        return True
+
+    def interrupt(self) -> bool:
+        """Interrumpe el turno en curso por stdin sin matar el proceso.
+
+        False (y ningún evento) si no hay turno en curso o no se pudo escribir.
+        El turno termina con `turn-finished` (`cancelled: True`) seguido de
+        `execution-cancelled` cuando la CLI lo cierra."""
+        with self._lock:
+            turn_id = self._current_turn()
+            if turn_id is None or not self.is_alive():
+                return False
+            self._interrupt_seq += 1
+            request_id = f"sonora-interrupt-{self._interrupt_seq}"
+            if not self._write({
+                "type": "control_request",
+                "request_id": request_id,
+                "request": {"subtype": "interrupt"},
+            }):
+                return False
+            self._cancelled.add(turn_id)
+            self._emit("execution-cancel-requested", {"turn_id": turn_id})
         return True
 
     def stop(self) -> None:
@@ -291,10 +324,15 @@ class ClaudeSession:
             self._buffer = []
             stopping = self._stopping
         for turn_id in pending:
+            cancelled = turn_id in self._cancelled
+            self._cancelled.discard(turn_id)
             self._emit("turn-finished", {
                 "turn_id": turn_id, "text": text, "is_error": True,
                 "reason": "la sesión terminó a mitad de turno",
+                "cancelled": cancelled,
             })
+            if cancelled:
+                self._emit("execution-cancelled", {"turn_id": turn_id})
             text = ""
         if not stopping:
             log.warning("la sesión de Claude ha terminado", returncode=rc)
@@ -431,11 +469,21 @@ class ClaudeSession:
         self._offline_signalled = False
         if not is_error:
             self._starts_since_success = 0
+        cancelled = turn_id is not None and turn_id in self._cancelled
+        if cancelled:
+            self._cancelled.discard(turn_id)
+            is_error = True
+            payload_extra.pop("error", None)
         self._emit("turn-finished", {
-            "turn_id": turn_id, "text": text, "is_error": is_error, **payload_extra,
+            "turn_id": turn_id, "text": text, "is_error": is_error,
+            "cancelled": cancelled, **payload_extra,
         })
+        if cancelled:
+            self._emit("execution-cancelled", {"turn_id": turn_id})
 
     def _emit(self, name: str, payload: Optional[dict]) -> None:
+        if name == "session-offline":
+            payload = {"text": OFFLINE_TEXT, **(payload or {})}
         try:
             self._emit_cb(name, payload)
         except Exception:

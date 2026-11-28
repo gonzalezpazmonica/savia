@@ -10,7 +10,7 @@ from services.transcription import TranscriptionService
 from services.hotkey import HotkeyService
 from services.clipboard import ClipboardService
 from services.dictation import DictationPipeline
-from services.conversation.claude_session import ClaudeSession
+from services.conversation.claude_session import OFFLINE_TEXT, ClaudeSession
 from services.conversation.pipeline import ConversationPipeline
 from services.conversation.tts_worker import SpeechCoordinator, TtsWorkerProcess
 from services.recording.controller import MeetingsController
@@ -82,6 +82,7 @@ class AppController:
         # the session's text-delta. Created on first use; None = not yet.
         self._speech: Optional[SpeechCoordinator] = None
         self._speech_worker_factory: Callable = self._default_speech_worker
+        self._speech_interrupter: Optional[Callable[[], None]] = None
 
         # Setup hotkey callbacks
         self.hotkey_service.set_callbacks(
@@ -332,6 +333,31 @@ class AppController:
         if session is not None:
             session.stop()
 
+    def set_speech_interrupter(self, fn: Optional[Callable[[], None]]) -> None:
+        """Hook to silence the voice (S2's interrupt_speech). Called by
+        request_cancel_execution before interrupting the session turn."""
+        self._speech_interrupter = fn
+
+    def request_cancel_execution(self, confirmed: bool = False) -> dict:
+        """«Parar trabajo» (SE-537 D4). Only after the person confirms in the
+        window. Interrupts the session turn over stdin without killing the
+        process; the session emits execution-cancel-requested and then
+        execution-cancelled. Spoken words never reach this path: a turn that
+        says «borra… no, no borres» is just text for the session."""
+        if not confirmed:
+            return {"cancelled": False, "reason": "sin confirmar"}
+        interrupter = getattr(self, "_speech_interrupter", None)
+        if interrupter is not None:
+            try:
+                interrupter()
+            except Exception as e:
+                exception(f"Speech interrupter failed: {e}")
+        with self._conv_lock():
+            session = getattr(self, "_conversation_session", None)
+        if session is None or not session.interrupt():
+            return {"cancelled": False, "reason": "no hay trabajo en curso"}
+        return {"cancelled": True}
+
     def _handle_conversation_start(self):
         """Conversation hotkey pressed: listen."""
         if not self._popup_enabled:
@@ -365,6 +391,7 @@ class AppController:
                 session = self._get_conversation_session()
                 if session is None:
                     self._emit_conversation("session-offline", {
+                        "text": OFFLINE_TEXT,
                         "reason": self._conversation_session_error or "sin sesión",
                     })
                     return
