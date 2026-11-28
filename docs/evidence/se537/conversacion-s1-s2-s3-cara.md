@@ -32,7 +32,7 @@
 | S3: aviso de envío solo con el atajo de conversación | `ConversationView.s3.test.tsx`, `TestEndToEnd` paso 1 |
 | S3: el aviso convive con SaviaFace | `ConversationFace.test.tsx::los avisos de S3 conviven con la cara fuera de su hueco` |
 | SE-538 S1: sin cara, mismo texto; movimiento reducido; sin red al montar; activo externo rechazado | `SaviaFace.test.tsx`, `ConversationView.test.tsx` |
-| Caché fría de Whisper: con la caché vacía y la red bloqueada no se carga ni se baja nada, la vista y el modal dicen «falta el modelo de voz», el atajo no graba ni envía, y la descarga solo la pide la persona; con caché, carga igual que antes | `test_whisper_cold_cache.py` (5 tests), `ConversationView.model.test.tsx`, `ModelRecoveryModal.test.tsx` |
+| Caché fría de Whisper: con la caché vacía y la red bloqueada no se carga ni se baja nada, la vista y el modal dicen «falta el modelo de voz», el atajo no graba ni envía, y la descarga solo la pide la persona; cambiar el dispositivo o el modelo en Ajustes tampoco descarga nada; elegir en Ajustes un modelo en caché desbloquea la conversación sin reiniciar, y pulsar el modelo activo que falta abre su descarga; con caché, carga igual que antes | `test_whisper_cold_cache.py` (9 tests), `ConversationView.model.test.tsx`, `ModelRecoveryModal.test.tsx`, `SettingsTab.model.test.tsx` |
 | SE-538 S2: época vieja, corte en ≤ 1 fotograma, micrófono, PCM en contrafase/NaN | `useSpeechMouth.test.ts`, `speechMouth.test.ts`, `test_speech_level.py`, `TestMouthFollowsCurrentEpoch`, `ConversationFace.test.tsx` |
 
 Punta a punta (`TestEndToEnd`) con la sesión falsa: se pulsa el atajo y sale el aviso; el texto simulado de Whisper va a la sesión; la respuesta llega en 3 partes; la primera frase suena antes del final; al volver a pulsar se calla la voz y el turno termina sin error; al soltar sale un turno largo; «Parar trabajo» calla la voz y corta ese turno con el mismo pid; un tercer turno sin red da la frase fija como texto y con voz.
@@ -41,6 +41,7 @@ Punta a punta (`TestEndToEnd`) con la sesión falsa: se pulsa el atajo y sale el
 
 - Tests en el CI raíz: dependen de `agent/ci-20261128-sonora-tests`, que no está en esta rama.
 - Guardar la conversación en `~/.savia/transcriptor/conversaciones/`: no está implementado.
+- Transcribir una reunión con la caché fría: `services/recording/controller.py` (trabajo `transcribe`) llama a `load_model` sin mirar la caché, así que con red baja el modelo sin pedirlo. Viene de antes de esta rama y el AC habla de la conversación; queda pendiente.
 
 ## Pendiente, solo en el Mac
 

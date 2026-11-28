@@ -169,10 +169,11 @@ export function SettingsTab() {
     async (newModel: string) => {
       const current = settingsRef.current;
       if (!current) return;
-      if (newModel === current.model) return;
       try {
         const modelInfo = await api.getModelInfo(newModel);
         if (modelInfo.cached) {
+          // The active model, already cached: nothing to do.
+          if (newModel === current.model) return;
           updateSetting("model", newModel);
         } else {
           setPendingModel(newModel);
