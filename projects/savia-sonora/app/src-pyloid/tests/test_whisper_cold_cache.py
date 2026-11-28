@@ -117,6 +117,84 @@ class TestDownloadFromSettings:
         assert ctrl._whisper_missing is True
 
 
+def sync_threads(monkeypatch):
+    import threading
+
+    class RunNow:
+        def __init__(self, target=None, daemon=None, **kwargs):
+            self._target = target
+
+        def start(self):
+            self._target()
+
+    monkeypatch.setattr(threading, "Thread", RunNow)
+
+
+def settings_controller(monkeypatch, s):
+    ctrl, events = bare_controller()
+    ctrl.settings_service = Mock(get_settings=lambda: s, update_settings=lambda **kw: s)
+    ctrl.audio_service = Mock()
+    ctrl.hotkey_service = Mock()
+    sync_threads(monkeypatch)
+    return ctrl, events
+
+
+class TestSettingsChangeWithColdCache:
+    """Revisión sonora-junta P1-1: Ajustes recargaba Whisper sin mirar la caché."""
+
+    def test_device_change_downloads_nothing(self, empty_hf_cache, no_network, monkeypatch):
+        from services.transcription import TranscriptionService
+        s = Settings()
+        ctrl, events = settings_controller(monkeypatch, s)
+        ctrl._load_whisper_at_startup(s)
+        assert ctrl._whisper_missing is True
+        ctrl.transcription_service = TranscriptionService()
+        events.clear()
+        ctrl.update_settings(device="cpu")
+        assert no_network == []
+        assert ctrl._model_loaded is False
+        assert ctrl._whisper_missing is True
+        missing = [p for n, p in events if n == "model-missing"]
+        assert len(missing) == 1
+        assert missing[0]["model"] == s.model
+
+    def test_model_change_to_uncached_model_loads_nothing(self, monkeypatch):
+        s = Settings(model="base")
+        ctrl, events = settings_controller(monkeypatch, s)
+        ctrl._whisper_missing = False
+        ctrl._is_whisper_cached = lambda model: False
+        ctrl.update_settings(model="base")
+        ctrl.transcription_service.load_model.assert_not_called()
+        assert ctrl._whisper_missing is True
+        assert "model-missing" in names(events)
+
+
+class TestSettingsChangeClearsMissing:
+    """Revisión sonora-junta P1-2: elegir otro modelo no desbloqueaba la conversación."""
+
+    def test_selecting_a_cached_model_unblocks_conversation(self, monkeypatch):
+        s = Settings(model="base")
+        ctrl, events = settings_controller(monkeypatch, s)
+        ctrl._is_whisper_cached = lambda model: model == "base"
+        ctrl._load_whisper_at_startup(Settings(model="tiny"))
+        assert ctrl._whisper_missing is True
+        ctrl.update_settings(model="base")
+        ctrl.transcription_service.load_model.assert_called_once_with("base", s.device)
+        assert ctrl._model_loaded is True
+        assert ctrl._whisper_missing is False
+        assert ("model-ready", {"model": "base"}) in events
+
+    def test_failed_load_keeps_conversation_blocked(self, monkeypatch):
+        s = Settings(model="base")
+        ctrl, events = settings_controller(monkeypatch, s)
+        ctrl._is_whisper_cached = lambda model: True
+        ctrl._whisper_missing = True
+        ctrl.transcription_service.load_model.side_effect = RuntimeError("corrupt")
+        ctrl.update_settings(model="base")
+        assert ctrl._whisper_missing is True
+        assert "model-ready" not in names(events)
+
+
 @pytest.fixture
 def db(tmp_path):
     from services.database import DatabaseService
