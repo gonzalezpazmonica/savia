@@ -108,7 +108,8 @@ Conclusión: el hueco es real. Se reutiliza el patrón de `dome-guard.sh` con su
 - candidatos medidos: [catálogo](assets/SE-508-s0-catalogo-candidato.json) y [webs](assets/SE-508-s0-hosts-candidatos.txt). No son los ficheros de `config/` de S1.
 - los datos medidos son estado operativo: se quedan fuera del repo; a la PR solo llegan cifras agregadas.
 - convivencia: el `PostToolUse` de `prompt-injection-guard` (WebFetch, WebSearch, Bash, `mcp__.*`) escanea lo que vuelve; esta medida no añade hook y el `PreToolUse` de S1 mira la llamada antes de salir. Son eventos distintos y no se pisan.
-- escenas de la medida: pendientes de confirmación de la operadora; sin ella no empieza S1.
+- escenas de la medida: confirmadas por la operadora el 2026-11-28 («Sí, es eso»), con la lista de webs «Documentación + GitHub + claude.com». Con persona, una web fuera de la lista pregunta «Savia quiere abrir una web que no está en tu lista. Sitio: X. ¿La abro?»; sin persona se rechaza sin pregunta y queda la línea «se bloqueó una web fuera de tu lista: X» para el aviso de la mañana.
+- lista por instalación: `config/webfetch-allow-hosts` es la lista por defecto; si existe `~/.savia/webfetch-allow-hosts`, la sustituye como lista local. La intersección con el `main` remoto del punto 2 se mantiene, así que la lista de la persona solo puede quitar hosts; vacía o ilegible, ninguno pasa.
 
 ## Criterios de aceptación
 
