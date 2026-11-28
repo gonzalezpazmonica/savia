@@ -266,6 +266,33 @@ _verd() { echo "$output" | jq -r .verdict; }
   done
 }
 
+@test "G2: el centinela @local-user es «sin revisora» y bloquea" {
+  for r in "@local-user" '"@local-user"' " @local-user "; do
+    _w "$r"
+    run _g --decision deploy --context '{}'
+    [ "$status" -eq 1 ]
+    [ "$(_gate)" = "G2" ]
+    [[ "$output" == *"AUTONOMOUS_REVIEWER unresolvable"* ]]
+  done
+}
+
+@test "G2: un handle que solo contiene local-user no es el centinela y pasa" {
+  _w "@local-user-2"
+  run _g --decision deploy --context '{}'
+  [ "$status" -eq 0 ]
+}
+
+@test "G2: con el savia-env.sh real y sin revisora configurada, bloquea" {
+  _w
+  cp "${BATS_TEST_DIRNAME}/../scripts/savia-env.sh" "$W/scripts/"
+  cp -r "${BATS_TEST_DIRNAME}/../scripts/lib" "$W/scripts/"
+  mkdir -p "$BATS_TEST_TMPDIR/home"
+  run env -u SAVIA_AUTONOMOUS_REVIEWER -u AUTONOMOUS_REVIEWER HOME="$BATS_TEST_TMPDIR/home" \
+    bash "$ABS" --decision deploy --context '{}'
+  [ "$status" -eq 1 ]
+  [ "$(_gate)" = "G2" ]
+}
+
 @test "G2: sin savia-env.sh el gate no se evalúa" {
   _w
   run _g --decision deploy --context '{}'
