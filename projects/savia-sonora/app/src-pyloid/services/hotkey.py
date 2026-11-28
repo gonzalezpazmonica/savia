@@ -8,6 +8,19 @@ log = get_logger("hotkey")
 # Platform detection
 IS_LINUX = sys.platform.startswith('linux')
 
+
+def select_backend(platform: str) -> str:
+    """Keyboard backend for a sys.platform value.
+
+    linux → evdev (/dev/input, works under Wayland) · darwin → macos
+    (pynput + Quartz event tap, needs Accessibility) · rest → keyboard
+    (Windows; the `keyboard` lib is only installed on win32)."""
+    if platform.startswith('linux'):
+        return 'evdev'
+    if platform == 'darwin':
+        return 'macos'
+    return 'keyboard'
+
 # Canonical modifier order for consistent hotkey strings
 MODIFIER_ORDER = ['ctrl', 'alt', 'shift', 'win']
 VALID_MODIFIERS = {'ctrl', 'alt', 'shift', 'win', 'windows', 'left windows', 'right windows'}
@@ -175,7 +188,11 @@ if IS_LINUX:
 
 
 class HotkeyService:
-    def __init__(self):
+    def __init__(self, backend: Optional[str] = None):
+        # 'evdev' | 'macos' | 'keyboard'; injectable so tests can drive the
+        # macOS path on Linux with a fake listener.
+        self._backend = backend or select_backend(sys.platform)
+        self._mac_backend = None
         # Callbacks
         self._on_activate: Optional[Callable[[], None]] = None
         self._on_deactivate: Optional[Callable[[], None]] = None
@@ -204,11 +221,13 @@ class HotkeyService:
         # Status tracking - exposed to UI so users see why hotkeys are silent
         self._status: dict = {"available": True, "code": "ok", "message": "", "device_count": 0}
 
+        # Keys currently held (evdev and macOS backends)
+        self._pressed_keys: set[str] = set()
+
         # Linux evdev state
         if IS_LINUX:
             self._evdev_thread: Optional[threading.Thread] = None
             self._evdev_stop = threading.Event()
-            self._pressed_keys: set[str] = set()
 
     def set_callbacks(
         self,
@@ -399,17 +418,42 @@ class HotkeyService:
 
     def _register_hotkeys(self):
         """Register all enabled hotkeys."""
-        if IS_LINUX:
+        if self._backend == 'evdev':
             self._register_hotkeys_evdev()
+        elif self._backend == 'macos':
+            self._register_hotkeys_macos()
         else:
             self._register_hotkeys_keyboard()
 
     def _unregister_hotkeys(self):
         """Unregister all hotkeys and release handlers."""
-        if IS_LINUX:
+        if self._backend == 'evdev':
             self._unregister_hotkeys_evdev()
+        elif self._backend == 'macos':
+            self._unregister_hotkeys_macos()
         else:
             self._unregister_hotkeys_keyboard()
+
+    # --- macOS: pynput + Quartz event tap (services/hotkey_macos.py) ---
+
+    def _register_hotkeys_macos(self):
+        from services.hotkey_macos import MacHotkeyBackend
+        self._pressed_keys = set()
+        if self._mac_backend is None:
+            self._mac_backend = MacHotkeyBackend(self)
+        self._status = self._mac_backend.start()
+
+    def _unregister_hotkeys_macos(self):
+        if self._mac_backend is not None:
+            self._mac_backend.stop()
+        self._pressed_keys = set()
+
+    def _press_key(self, name: str):
+        """Handle one key press; OS auto-repeat of a held key is ignored."""
+        if name in self._pressed_keys:
+            return
+        self._pressed_keys.add(name)
+        self._check_hotkey_combo_press()
 
     # --- Windows: keyboard library ---
 
@@ -476,7 +520,7 @@ class HotkeyService:
             self._deactivate_hold()
 
     def _register_conversation_hotkey_keyboard(self):
-        """Register the conversation hold hotkey (Windows/macOS keyboard lib)."""
+        """Register the conversation hold hotkey (Windows, keyboard lib)."""
         import keyboard
         try:
             keyboard.add_hotkey(self._conversation_hotkey, self._on_conversation_press,
@@ -580,8 +624,7 @@ class HotkeyService:
             return
 
         if event.value == 1:  # Key press
-            self._pressed_keys.add(name)
-            self._check_hotkey_combo_press()
+            self._press_key(name)
         elif event.value == 0:  # Key release
             self._release_key(name)
         # value == 2 is key repeat, ignore
