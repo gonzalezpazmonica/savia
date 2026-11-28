@@ -384,6 +384,12 @@ export function SettingsTab() {
             onChange={(v) => updateSetting("saveAudioToHistory", v)}
           />
           <ToggleRow
+            label="Guardar el audio de las conversaciones"
+            helper="El texto se guarda siempre en tu equipo, en conversaciones/. El audio, solo si lo activas: se queda en tu equipo y nunca se envía a tu sesión de Claude."
+            checked={settings.conversationSaveAudio ?? false}
+            onChange={(v) => updateSetting("conversationSaveAudio", v)}
+          />
+          <ToggleRow
             label="Prepend space"
             helper="Adds a leading space before pasted text. Prevents sentences from running together when you dictate continuously."
             checked={settings.prependSpace}

@@ -47,3 +47,8 @@ def cuda_dir() -> Path:
 def meetings_dir() -> Path:
     """Meeting sessions: ~/.savia/transcriptor/reuniones/YYYY-MM-DD-HH-MM/."""
     return data_root() / "reuniones"
+
+
+def conversations_dir() -> Path:
+    """Conversations with Savia (SE-537): ~/.savia/transcriptor/conversaciones/."""
+    return data_root() / "conversaciones"
