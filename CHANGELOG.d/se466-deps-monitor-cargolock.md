@@ -1,0 +1,8 @@
+---
+version_bump: patch
+section: Security
+---
+
+### Security
+
+- savia-monitor: el Cargo.lock sube tauri 2.10.3→2.11.1, openssl 0.10.76→0.10.80, rustls-webpki 0.103.10→0.103.16, url 2.5.8→2.5.9, quick-xml 0.37/0.38→0.41.0 (vía plist), tokio 1.50.0→1.51.6, h2 0.4.13→0.4.16, rustix 1.1.4→1.1.6, anyhow 1.0.102→1.0.103 y event-listener 5.4.1→5.4.2, las versiones mínimas que corrigen sus avisos. El gate OSV de SE-466 pasa de 27 bloqueos a 6, todos de crates sin versión corregida (chrono, zvariant, zbus_names, zvariant_derive, fxhash, proc-macro-error). Cargo.toml no cambia.
