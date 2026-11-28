@@ -446,3 +446,17 @@ _seed_search() {
   _hook '{"tool_name":"mcp__codebase-memory-mcp__search_graph","tool_input":{"q":"x"},"session_id":"'"$sid"'"}'
   [[ ! -f "/tmp/savia-memory-taint/$sid" ]]
 }
+
+# ── HOLD P2-3: decisión explícita sobre las cúpulas ───────────────────────────
+# Las cúpulas (SaviaVaults) guardan material digerido de fuera (informes de
+# investigación web, PDF, transcripciones): su lectura tiñe el turno igual que
+# cualquier MCP. Solo el índice de código local (equivalente a un Read) no tiñe.
+
+@test "HOLD P2-3: leer de las cúpulas (search, rag, graph) tiñe el turno" {
+  for t in mcp__savia-vaults__vault_search mcp__savia-vaults__vault_rag mcp__savia-vaults__vault_graph; do
+    sid="h-vault-$t-$$"
+    _hook '{"tool_name":"'"$t"'","tool_input":{"q":"x"},"session_id":"'"$sid"'"}'
+    [[ -f "/tmp/savia-memory-taint/$sid" ]] || { echo "no tiñó: $t" >&2; return 1; }
+    rm -f "/tmp/savia-memory-taint/$sid"
+  done
+}

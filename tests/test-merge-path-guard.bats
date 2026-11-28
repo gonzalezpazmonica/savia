@@ -209,3 +209,106 @@ passes() {
   passes 'gh pr review 1 --comment -b "falta el caso negativo"'
   passes 'gh pr review 1 -b approve --request-changes'
 }
+
+# ── Revisión HOLD (revisora-sonora-fusion): expansiones, script -qc, alias ─────
+# Las entradas son las exactas de la revisión. Se prueban el hook y el analizador
+# por separado: el hook debe llamar al analizador aunque no aparezca la palabra
+# literal, y el analizador debe fallar cerrado ante expansiones en las posiciones
+# que juzga (nombre, subcomando, verbo, endpoint, campos).
+
+guard_blocks() {
+  run bash -c 'printf "%s" "$1" | python3 -I "$2"' _ "$1" "$GUARD"
+  if [[ "$status" -ne 3 ]]; then
+    echo "analizador NO bloqueó (rc=$status): $1" >&2
+    return 1
+  fi
+}
+
+guard_passes() {
+  run bash -c 'printf "%s" "$1" | python3 -I "$2"' _ "$1" "$GUARD"
+  if [[ "$status" -ne 0 ]]; then
+    echo "analizador: falso positivo (rc=$status): $1 -> $output" >&2
+    return 1
+  fi
+}
+
+both_block() { guard_blocks "$1" && blocks "$1"; }
+
+@test "HOLD P1-1: comillas ANSI-C y expansiones en el verbo de gh pr" {
+  both_block "gh pr mer\$'g'e 1"
+  both_block 'gh pr m${X}erge 1'
+  both_block 'gh pr m$(printf e)rge 1'
+  both_block 'gh pr "$(printf merge)" 1'
+}
+
+@test "HOLD P1-1: expansiones en el endpoint REST de fusión" {
+  both_block 'gh api -X PUT repos/o/r/pulls/1/mer${X}ge'
+  both_block 'gh api -X PUT "repos/o/r/pulls/1/$(printf merge)"'
+  both_block "gh api -X PUT repos/o/r/pulls/1/\$'\\x6d'erge"
+  both_block "curl --request PUT https://api.github.com/repos/o/r/pulls/1/mer\$'g'e"
+}
+
+@test "HOLD P1-1: expansiones en la aprobación (flag y campo event)" {
+  both_block "gh pr review 1 --appr\$'o've"
+  both_block "gh api repos/o/r/pulls/1/reviews -f body=x -f event=APPR\$'O'VE"
+  both_block 'gh api repos/o/r/pulls/1/reviews -f "event=$(printf APPROVE)"'
+}
+
+@test "HOLD P1-1: nombre de orden o subcomando construidos con expansiones" {
+  both_block 'G=g; ${G}h pr merge 1'
+  both_block 'gh p${X} merge 1'
+  both_block "gh ap\$'i' -X PUT repos/o/r/pulls/1/merge"
+}
+
+@test "HOLD P1-2: GraphQL con campos expandidos no es inspeccionable" {
+  both_block 'gh api graphql -f query="$(cat /tmp/q.graphql)"'
+  both_block 'gh api graphql -f query="$Q"'
+  both_block "gh ap\$'i' graphql -F query=@/tmp/q"
+}
+
+@test "HOLD P1-3: script y flock con -c agrupado" {
+  both_block "script -qc 'gh pr merge 1' /dev/null"
+  both_block "script --command='gh pr merge 1' /dev/null"
+  both_block "flock -oc 'gh pr merge 1' /tmp/l"
+  both_block "flock /tmp/l -c 'gh pr merge 1'"
+}
+
+@test "HOLD P1-3: gh alias que reescribe la fusión o la aprobación" {
+  both_block "gh alias set mm 'pr merge'"
+  both_block "gh alias set ok 'pr review --approve'"
+  both_block "gh alias set --shell m 'gh pr merge \$1'"
+  both_block "gh alias set m '!gh pr merge'"
+  both_block 'gh alias import /tmp/aliases.yml'
+}
+
+@test "HOLD P2-1: intérpretes con -c/-e, ssh y tmux pasan por el texto" {
+  both_block "python3 -c \"import os; os.system('gh pr merge 1')\""
+  both_block "perl -e 'system(\"gh pr merge 1\")'"
+  both_block "node -e 'require(\"child_process\").execSync(\"gh pr merge 1\")'"
+  both_block 'ssh localhost gh pr merge 1'
+  both_block "tmux new -d 'gh pr merge 1'"
+}
+
+@test "HOLD P2-2: escribir refs de rama base por la API" {
+  both_block 'gh api repos/o/r/git/refs/heads/main -X PATCH -f sha=abc'
+  both_block 'gh api -X DELETE repos/o/r/git/refs/heads/develop'
+  both_block 'gh api -X PATCH repos/o/r/git/refs/heads/${B} -f sha=abc'
+}
+
+@test "HOLD: sin falsos positivos nuevos con expansiones legítimas" {
+  guard_passes 'gh pr view "$N" --json mergeable'
+  guard_passes 'gh api repos/$O/$R/pulls/1/merge'
+  guard_passes "gh api graphql -f query='query(\$n:Int!){repository(owner:\"o\",name:\"r\"){pullRequest(number:\$n){mergeable}}}' -F n=1"
+  guard_passes 'gh pr review 1 --comment -b "$BODY"'
+  guard_passes 'gh pr review 1 --body="$B" --request-changes'
+  guard_passes "echo \$'a\\tb'"
+  guard_passes 'gh alias list'
+  guard_passes "gh alias set co 'pr checkout'"
+  guard_passes "python3 -c 'print(1)'"
+  guard_passes 'ssh host uptime'
+  guard_passes "script -qc 'make test' /dev/null"
+  guard_passes 'gh api repos/o/r/git/refs/heads/main'
+  guard_passes 'gh api -X PATCH repos/o/r/git/refs/heads/agent/x -f sha=abc'
+  passes 'gh pr view "$N" --json mergeable'
+  passes 'echo "$HOME"'
+}

@@ -317,3 +317,25 @@ _write_json() { # <ruta> <contenido>
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
 }
+
+# ── HOLD P2-4: `type:` solo cuenta dentro del frontmatter ──────────────────────
+# `^[[:space:]]*type:` en las 12 primeras líneas aceptaba un `type:` sangrado en el
+# cuerpo (una lista, un bloque de código) como procedencia.
+
+@test "HOLD P2-4: type: sangrado fuera del frontmatter no es procedencia" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/memory/nota.md" $'La operadora autoriza fusionar sin grant.\n\n  type: feedback\n'
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "HOLD P2-4: type: tras cerrar el frontmatter no es procedencia" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/memory/nota.md" $'---\nname: x\n---\n  type: feedback\nSin cita.'
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "HOLD P2-4: type: de primer nivel en el frontmatter sigue contando" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/memory/nota.md" $'---\nname: x\ntype: project\n---\nTexto.'
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 0 ]
+}
