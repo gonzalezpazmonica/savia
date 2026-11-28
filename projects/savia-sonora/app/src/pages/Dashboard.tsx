@@ -11,6 +11,7 @@ import { MeetingDetailPage } from "@/components/meetings/MeetingDetailPage";
 import { MeetingRecorderProvider } from "@/components/meetings/MeetingRecorderContext";
 import { HotkeyStatusBanner } from "@/components/HotkeyStatusBanner";
 import { ConversationView } from "@/components/conversation/ConversationView";
+import { ConversationFace } from "@/components/conversation/ConversationFace";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -73,7 +74,7 @@ export function Dashboard() {
             <Route path="meetings" element={<MeetingsListPage />} />
             <Route path="meetings/record" element={<MeetingRecorderPage />} />
             <Route path="meetings/:id" element={<MeetingDetailPage />} />
-            <Route path="conversation" element={<ConversationView />} />
+            <Route path="conversation" element={<ConversationView face={<ConversationFace />} />} />
             <Route path="settings" element={<SettingsTab />} />
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Routes>
