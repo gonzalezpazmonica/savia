@@ -6,9 +6,10 @@
  */
 
 // Mock de child_process para tests que no dependen de git real
+// El guard llama a git con execFileSync(file, args) y sin shell; el mock recibe la orden unida.
 const mockExecSync = jest.fn();
 jest.mock("child_process", () => ({
-  execSync: mockExecSync,
+  execFileSync: (file: string, args: string[]) => mockExecSync([file, ...args].join(" ")),
 }));
 
 // Importar funciones a testear
@@ -102,8 +103,9 @@ describe("guard — Write sin contenido problemático", () => {
   test("no bloquea Write con referencia a fichero en main", () => {
     mockExecSync.mockImplementation((cmd: string) => {
       if (cmd.includes("branch --show-current")) return "main\n";
-      if (cmd.includes("git log")) return "abc1234 commit msg\n";
-      if (cmd.includes("git branch --all")) return "* main\n  origin/main\n";
+      // El guard decide por existencia de la ruta en el árbol de cada rama (for-each-ref + ls-tree).
+      if (cmd.includes("git for-each-ref")) return "main\norigin/main\nagent/x\n";
+      if (cmd.includes("git ls-tree")) return "docs/rules/domain/autonomous-safety.md\n";
       return "";
     });
 
