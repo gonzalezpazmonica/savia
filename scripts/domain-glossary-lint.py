@@ -192,6 +192,7 @@ def validate_entries(
 def validate_sssom(path: Path) -> list[tuple[int, list[str]]]:
     """Validate the ```tsv block and return its data rows with file line numbers."""
     seen: set[tuple[str, str, str]] = set()
+    pairs: set[tuple[str, str]] = set()
     try:
         rows = _read_block(path, "tsv")
         # QUOTE_NONE: un registro por línea, así el número es siempre el del fichero.
@@ -213,6 +214,12 @@ def validate_sssom(path: Path) -> list[tuple[int, list[str]]]:
             if triple in seen:
                 raise LintError(f"SSSOM línea {number}: mapeo duplicado: {' '.join(triple)}")
             seen.add(triple)
+            # Un predicado por par: exactMatch es disjunto de broadMatch (SKOS S46)
+            # y exactMatch+closeMatch es redundante; elegir uno obliga a decidir.
+            pair = (row[0], row[2])
+            if pair in pairs:
+                raise LintError(f"SSSOM línea {number}: ya hay un mapeo para {row[0]} {row[2]}")
+            pairs.add(pair)
     except csv.Error as exc:
         raise LintError(f"no se pudo leer SSSOM: {exc}") from exc
     return parsed[1:]
