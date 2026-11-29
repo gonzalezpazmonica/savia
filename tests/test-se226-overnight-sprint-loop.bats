@@ -1,10 +1,18 @@
 #!/usr/bin/env bats
 # SE-226 — overnight-sprint-loop.sh smoke tests
 
+load fixtures/savia-control/setup
+
 setup() {
     cd "$BATS_TEST_DIRNAME/.."
-    LOOP="$PWD/scripts/overnight-sprint-loop.sh"
-    STATE="$PWD/scripts/overnight-sprint-state.sh"
+    # El bucle consulta el plano de control (SE-498 F1) desde la ubicación del script:
+    # se ejecuta una copia en un repo temporal, nunca contra ~/.savia ni la marca real.
+    setup_control
+    for f in overnight-sprint-loop.sh overnight-sprint-state.sh recursion-guard-export.sh; do
+        cp -p "$SRC_ROOT/scripts/$f" "$R/scripts/"
+    done
+    LOOP="$R/scripts/overnight-sprint-loop.sh"
+    STATE="$R/scripts/overnight-sprint-state.sh"
 }
 
 @test "overnight-sprint-loop.sh exists and is executable" {
