@@ -98,6 +98,22 @@ if ! command -v openssl >/dev/null 2>&1; then
   exit 5
 fi
 
+if ! command -v jq >/dev/null 2>&1; then
+  echo "ERROR: jq not found — required to build the JWT payload." >&2
+  exit 5
+fi
+
+# Solo UTF-8 válido: jq --arg cambia los bytes inválidos por U+FFFD y el token firmado diría otra
+# cosa que la fila registrada. jq devuelve el texto tal cual solo si ya era UTF-8 válido (la «x»
+# final protege los saltos de línea del final frente a la sustitución de orden).
+_utf8_ok() { local o; o="$(jq -rjn --arg v "$1" '$v'; printf x)" && [[ "${o%x}" == "$1" ]]; }
+for _pair in "--agent-id:$AGENT_ID" "--session-id:$SESSION_ID" "--scope:$SCOPE_CSV"; do
+  if ! _utf8_ok "${_pair#*:}"; then
+    echo "ERROR: ${_pair%%:*} must be valid UTF-8" >&2
+    exit 2
+  fi
+done
+
 # ── Validate API key + downscope ─────────────────────────────────────────────
 
 # Build SQL array literal for scope CSV, escaping single-quotes.
