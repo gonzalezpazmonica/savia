@@ -222,3 +222,83 @@ FAKE
   [ "$status" -eq 0 ]
   [ -s "$TMPDIR_VC/cf.wav" ]
 }
+
+# ── Barrido de interpolación 2026-11-27: el texto no se evalúa como orden ─────
+
+rec_tts_setup() {
+  cat > "$BATS_TEST_TMPDIR/rec-tts.sh" <<'FAKE'
+#!/usr/bin/env bash
+out="$1"; shift
+printf '%s\n' "$#" "$@" >> "$REC_LOG"
+: > "$out"
+FAKE
+  chmod +x "$BATS_TEST_TMPDIR/rec-tts.sh"
+  export REC_LOG="$BATS_TEST_TMPDIR/args.log"
+  export SAVIA_TTS_CMD="$BATS_TEST_TMPDIR/rec-tts.sh {out} {text}"
+}
+
+@test "seguridad: el texto con ; y \$() no ejecuta órdenes en el TTS" {
+  rec_tts_setup
+  local s="$BATS_TEST_TMPDIR/PWNED"
+  run bash "$CHUNK_ABS" --text "Hola; touch $s; echo \$(touch ${s}2) & touch ${s}3." --out "$BATS_TEST_TMPDIR/o.wav" --no-fade
+  [ ! -e "$s" ]
+  [ ! -e "${s}2" ]
+  [ ! -e "${s}3" ]
+}
+
+@test "seguridad: el TTS recibe el texto literal como un solo argumento" {
+  rec_tts_setup
+  run bash "$CHUNK_ABS" --text 'Uno "dos" $HOME & tres.' --out "$BATS_TEST_TMPDIR/o.wav" --no-fade
+  local log="$REC_LOG"
+  [ -f "$log" ]
+  [ "$(sed -n 1p "$log")" = "1" ]
+  [ "$(sed -n 2p "$log")" = 'Uno "dos" $HOME & tres.' ]
+}
+
+@test "seguridad: --crossfade-ms con programa awk se rechaza y no ejecuta" {
+  rec_tts_setup
+  run bash "$CHUNK_ABS" --text "Uno. Dos." --out "$BATS_TEST_TMPDIR/o.wav" --crossfade-ms '1;system("touch '"$BATS_TEST_TMPDIR"'/PWNED_cf");x'
+  [ "$status" -eq 2 ]
+  [ ! -e "$BATS_TEST_TMPDIR/PWNED_cf" ]
+}
+
+@test "seguridad: --concurrency no numérico se rechaza (sin evaluación aritmética)" {
+  rec_tts_setup
+  run bash "$CHUNK_ABS" --text "Uno. Dos." --out "$BATS_TEST_TMPDIR/o.wav" --concurrency 'a[$(touch '"$BATS_TEST_TMPDIR"'/PWNED_cc)]'
+  [ "$status" -eq 2 ]
+  [ ! -e "$BATS_TEST_TMPDIR/PWNED_cc" ]
+}
+
+# ── Revisión 2026-11-28: plantillas que entrecomillan {text} ──────────────────
+# %q emite $'…' ante un tabulador; dentro de "…" o '…' eso deja $(…) vivo. El
+# texto debe llegar entero, sin barras añadidas y sin ejecutarse, sea cual sea
+# el entrecomillado de la plantilla.
+
+@test "seguridad: plantilla con \"{text}\" y tabulador no ejecuta órdenes ni añade barras" {
+  local d="$BATS_TEST_TMPDIR" t
+  t=$(printf 'hola mundo\tx$(touch %s/pwn1)' "$d")
+  SAVIA_TTS_CMD='printf %s "{text}" > {out}; cp {out} '"$d"'/got1' \
+    run bash "$CHUNK_ABS" --text "$t" --out "$d/o1.wav" --no-fade
+  [ ! -e "$d/pwn1" ]
+  [ -f "$d/got1" ]
+  [ "$(cat "$d/got1")" = "$t" ]
+}
+
+@test "seguridad: plantilla con '{text}' y tabulador no ejecuta órdenes ni añade barras" {
+  local d="$BATS_TEST_TMPDIR" t
+  t=$(printf 'hola mundo\tx$(touch %s/pwn2)' "$d")
+  SAVIA_TTS_CMD="printf %s '{text}' > {out}; cp {out} $d/got2" \
+    run bash "$CHUNK_ABS" --text "$t" --out "$d/o2.wav" --no-fade
+  [ ! -e "$d/pwn2" ]
+  [ -f "$d/got2" ]
+  [ "$(cat "$d/got2")" = "$t" ]
+}
+
+@test "seguridad: {text} dentro de una cadena \"…\" más larga llega literal" {
+  local d="$BATS_TEST_TMPDIR" t
+  t=$(printf 'uno  dos\t$(touch %s/pwn3) *' "$d")
+  SAVIA_TTS_CMD='printf %s "dice: {text}" > {out}; cp {out} '"$d"'/got3' \
+    run bash "$CHUNK_ABS" --text "$t" --out "$d/o3.wav" --no-fade
+  [ ! -e "$d/pwn3" ]
+  [ "$(cat "$d/got3")" = "dice: $t" ]
+}

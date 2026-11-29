@@ -1,0 +1,9 @@
+# SE-508 S0 — lista CANDIDATA de webs permitidas, solo para medir con
+# scripts/se508-observe.py. No es config/webfetch-allow-hosts (S1); la lista
+# real la decide la operadora en S1 con lo observado.
+# Criterio: documentación pública de solo lectura.
+code.claude.com
+platform.claude.com
+docs.python.org
+www.first.org
+www.cisa.gov
