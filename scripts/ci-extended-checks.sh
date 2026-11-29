@@ -286,6 +286,20 @@ else
   fail "Gates del contexto fijo: bash scripts/context-fixed-measure.sh --gates (SE-511 AC-8)"
 fi
 
+# 13. Fail-open (L10, PR #1727): ningún fail-open nuevo fuera de la lista base congelada.
+# LINT_FAIL_OPEN_BASELINE: override para tests que fijan otra lista sin tocar el repo.
+echo "--- 13. Fail-open (L10) ---"
+fo_rc=0
+fo_out=$(bash "$ROOT/scripts/lint-fail-open.sh" --root "$ROOT" \
+  --baseline "${LINT_FAIL_OPEN_BASELINE:-$ROOT/scripts/lint-fail-open.baseline}" 2>&1) || fo_rc=$?
+fo_sum=$(printf '%s\n' "$fo_out" | grep -E '^(NUEVOS|ANALIZADOS):' | tr '\n' ' ')
+if [[ $fo_rc -eq 0 ]]; then
+  pass "Fail-open (L10): ${fo_sum}"
+else
+  printf '%s\n' "$fo_out" | grep -vE '^(BASE|NUEVOS|OMITIDOS|NO_REGULARES|ANALIZADOS):' | head -20 | sed 's/^/     /'
+  fail "Fail-open (L10): rc=$fo_rc ${fo_sum}(bash scripts/lint-fail-open.sh; congelar solo con causa en la lista base)"
+fi
+
 echo "" && echo "═════════════════════════════════════════════════════════════"
 echo "  Results: $PASS passed, $FAIL failed ($TOTAL total checks)"
 echo "═════════════════════════════════════════════════════════════"

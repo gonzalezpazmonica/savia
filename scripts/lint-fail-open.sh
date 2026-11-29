@@ -24,7 +24,8 @@
 #
 # Salida: `fichero:línea:clase:texto` por hallazgo nuevo (texto = línea normalizada),
 # `BASE: …` con los conocidos por clase, `OMITIDOS: N` (versionados en git pero
-# ausentes del árbol) y al final `ANALIZADOS: N ficheros` (invariante de conteo, L8).
+# ausentes del árbol), `NO_REGULARES: N` (enlaces simbólicos u otros no regulares, no se
+# siguen) y al final `ANALIZADOS: N ficheros` (invariante de conteo, L8).
 # Un fichero listado que no se puede inspeccionar (p. ej. directorio sin permiso) da 2. Entradas de la lista base que ya no casan: AVISO por
 # stderr, no fallo. --emit-baseline imprime todos los hallazgos en formato de lista.
 # Lista base: `clase<TAB>fichero<TAB>texto normalizado`, sin número de línea.
@@ -39,7 +40,8 @@
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-exec python3 - "$SCRIPT_DIR" "$@" <<'PY'
+# -I: sin el cwd ni PYTHONPATH en sys.path; un subprocess.py ajeno no apaga el lint (r2 #1727).
+exec python3 -I - "$SCRIPT_DIR" "$@" <<'PY'
 import os, re, stat, subprocess, sys
 from collections import Counter
 
@@ -85,13 +87,15 @@ def in_scope(rel):
     return ((p[0] == "scripts" and len(p) > 1) or (p[:2] == [".claude", "hooks"] and len(p) > 2)
             or (p[0] == "projects" and len(p) > 3 and p[2] == "scripts"))
 
-missing = []
+missing, nonreg = [], []
+# core.fsmonitor=false: --root puede ser un repo ajeno y su config no debe ejecutar nada.
+GIT = ["git", "-c", "core.fsmonitor=false", "-C"]
 
 def candidates():
-    top = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel"],
+    top = subprocess.run(GIT + [root, "rev-parse", "--show-toplevel"],
                          capture_output=True, text=True)
     if top.returncode == 0 and os.path.realpath(top.stdout.strip()) == root:
-        ls = subprocess.run(["git", "-C", root, "ls-files", "-z", "-co", "--exclude-standard",
+        ls = subprocess.run(GIT + [root, "ls-files", "-z", "-co", "--exclude-standard",
                              "--", "scripts", ".claude/hooks", "projects"], capture_output=True)
         if ls.returncode != 0:
             die("git ls-files falló")
@@ -102,7 +106,8 @@ def candidates():
             die(f"no se pudo leer el directorio {e.filename}: {e.strerror}")
         for dirpath, dirs, files in os.walk(root, onerror=onerr):
             dirs.sort()
-            for f in files:
+            # os.walk no entra en enlaces a directorio: se listan para contarlos en NO_REGULARES
+            for f in files + [d for d in dirs if os.path.islink(os.path.join(dirpath, d))]:
                 rels.append(os.path.relpath(os.path.join(dirpath, f), root).replace(os.sep, "/"))
     for rel in rels:
         if not in_scope(rel):
@@ -119,6 +124,8 @@ def candidates():
             die(f"no se pudo inspeccionar {rel}: {e.strerror}")
         if stat.S_ISREG(st.st_mode):
             yield rel, full
+        else:
+            nonreg.append(rel)  # enlace u otro no regular: no se sigue, pero se cuenta (L8)
 
 SH_BANG = re.compile(rb"^#!.*[/ ](ba|da|z|k)?sh(\s|$)")
 PY_BANG = re.compile(rb"^#!.*[/ ]python[0-9.]*(\s|$)")
@@ -236,6 +243,7 @@ if emit:
     for rel, n, cls, txt in sorted(findings, key=lambda f: (f[0], f[2], f[3])):
         print(f"{cls}\t{rel}\t{txt}")
     print(f"OMITIDOS: {len(missing)} versionados ausentes del arbol", file=sys.stderr)
+    print(f"NO_REGULARES: {len(nonreg)} sin analizar (enlaces simbolicos u otros no regulares)", file=sys.stderr)
     print(f"ANALIZADOS: {analyzed} ficheros", file=sys.stderr)
     sys.exit(0)
 
@@ -273,6 +281,7 @@ if use_baseline:
     print(f"BASE: {sum(known.values())} conocidos ({detail})")
 print(f"NUEVOS: {len(new)}")
 print(f"OMITIDOS: {len(missing)} versionados ausentes del arbol")
+print(f"NO_REGULARES: {len(nonreg)} sin analizar (enlaces simbolicos u otros no regulares)")
 print(f"ANALIZADOS: {analyzed} ficheros")
 sys.exit(1 if new else 0)
 PY

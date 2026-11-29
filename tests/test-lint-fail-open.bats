@@ -311,3 +311,11 @@ gitfix() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ Fail-open (L10)"* ]]
 }
+@test "r2 P2: un enlace simbolico a directorio en modo sin git se cuenta en NO_REGULARES" {
+  mkdir -p "$R/otro"
+  printf '#!/usr/bin/env bash\necho x\n' > "$R/otro/b.sh"
+  ln -s ../otro "$R/scripts/dirlink"
+  lint
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"NO_REGULARES: 1 sin analizar"* ]]
+}
