@@ -563,6 +563,33 @@ prt_wf() {  # prt_wf <fichero> <pasos YAML ya sangrados a 6>: workflow pull_requ
         with:
           sha: ${{ github.event.pull_request.head.sha }}'
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # rev-son-c-nocturna-roja-r1 P1-1/P2-3: con la cabeza en el env del paso, el run solo puede traerla
+  # como datos. Archive, show a un intérprete, continuación de línea y git -c … checkout dan FAIL.
+  local run_cmd
+  for run_cmd in 'run: git fetch origin "$H" && git archive "$H" | tar -x && ./build.sh' \
+      'run: git fetch origin "$H" && git show "$H":run.sh | bash' \
+      $'run: |\n          git \\\n            checkout "$H"' \
+      'run: git -c advice.detachedHead=false checkout "$H"' \
+      'run: git fetch origin "$H" && git cat-file -p "$H":run.sh | sh' \
+      'run: git fetch origin "$H" && bash -c "git checkout $H"'; do
+    prt_wf "$f" "      - env:
+          H: \${{ github.event.pull_request.head.sha }}
+        $run_cmd"
+    run python3 "$W" pr-secrets "$f"
+    [ "$status" -eq 1 ] || { echo "PASS indebido: $run_cmd"; false; }
+  done
+  # La cabeza en el env de un paso uses: la recibe código de terceros.
+  prt_wf "$f" '      - uses: some/act@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          REF: ${{ github.event.pull_request.head.sha }}'
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # Sin la cabeza en el env, la continuación de línea o git archive de lo traído tampoco evaden la regla.
+  for run_cmd in $'run: |\n          git \\\n            checkout refs/remotes/pr/head' \
+      'run: git archive refs/remotes/pr/head | tar -x'; do
+    prt_wf "$f" "      - $run_cmd"
+    run python3 "$W" pr-secrets "$f"
+    [ "$status" -eq 1 ] || { echo "PASS indebido: $run_cmd"; false; }
+  done
   # Control: el mismo env de paso con pull_request (no _target) no es asunto de esta regla.
   printf 'on:\n  pull_request:\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: %s\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n' "$pin" > "$f"
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 0 ]
