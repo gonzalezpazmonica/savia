@@ -181,10 +181,11 @@ EOF
 
 # ── Revisión r1, P1-1: el modo se decide por el modo, nunca por el texto del motivo ──
 
-# _publish_task <pid>: fichero de PID tal como lo publica el bucle.
+# _publish_task <pid>: fichero de PID tal como lo publica el bucle (PID y hora de arranque).
 _publish_task() {
   mkdir -p "$HOME/.savia/run/overnight-loop"
-  printf '%s\n' "$1" > "$HOME/.savia/run/overnight-loop/${2:-424242}.pid"
+  printf '%s %s\n' "$1" "$(LC_ALL=C ps -p "$1" -o lstart= | sed 's/^ *//')" \
+    > "$HOME/.savia/run/overnight-loop/${2:-424242}.pid"
 }
 
 @test "F1 r1 P1-1: status con pause cuyo motivo contiene REVOKED y tarea viva → STOPPED" {
@@ -227,4 +228,37 @@ EOF
   echo "$output"
   [ -e "$T/finished-z" ]
   [ "$(grep -c TASK_DONE "$WS/output/agent-runs/z-audit.log")" -eq 1 ]
+}
+
+# ── Revisión r1, P2-3: un PID obsoleto reutilizado por otro timeout no recibe TERM ──
+
+@test "F1 r1 P2-3: halt REVOKED no mata un timeout cuyo arranque no coincide con el publicado" {
+  timeout 20 sleep 20 &
+  other=$!
+  mkdir -p "$HOME/.savia/run/overnight-loop"
+  printf '%s Thu Jan  1 00:00:00 1970\n' "$other" > "$HOME/.savia/run/overnight-loop/99998.pid"
+  run "$ADP" halt 1 REVOKED x
+  [ "$status" -eq 0 ]
+  kill -0 "$other"
+  kill "$other"
+}
+
+@test "F1 r1 P2-3: halt REVOKED no mata un timeout publicado sin hora de arranque" {
+  timeout 20 sleep 20 &
+  other=$!
+  mkdir -p "$HOME/.savia/run/overnight-loop"
+  printf '%s\n' "$other" > "$HOME/.savia/run/overnight-loop/99997.pid"
+  run "$ADP" halt 1 REVOKED x
+  kill -0 "$other"
+  kill "$other"
+}
+
+@test "F1 r1 P2-3 negativo: halt REVOKED sí mata el timeout con PID y arranque que coinciden" {
+  timeout 20 sleep 20 &
+  live=$!
+  _publish_task "$live"
+  run "$ADP" halt 1 REVOKED x
+  [ "$status" -eq 0 ]
+  for _ in $(seq 1 50); do kill -0 "$live" 2>/dev/null || break; sleep 0.1; done
+  ! kill -0 "$live" 2>/dev/null
 }
