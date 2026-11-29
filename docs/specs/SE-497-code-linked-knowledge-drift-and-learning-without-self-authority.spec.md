@@ -376,7 +376,7 @@ Cada slice es una PR aparte; revertirla devuelve el comportamiento anterior. `co
 
 > No cambia el estado de esta spec (APPROVED, alcance solo S0) ni sus AC aprobados. Los AC nuevos son de S1 (y uno de S3), que siguen sin aprobar; entran en vigor si la operadora aprueba esos slices con esta enmienda.
 
-**Motivo de la versión:** decisión humana — la operadora aprobó el 2026-11-28 adoptar en S1 los cuatro planos, el espejo estabilidad/plasticidad y la hipótesis H09r, tomados de EDOA TC06/TC07 (documento privado de la operadora).
+**Motivo de la versión:** dato nuevo — los cuatro planos, el espejo estabilidad/plasticidad y la hipótesis H09r vienen de EDOA TC06/TC07 (documento privado de la operadora), que la versión anterior no citaba. La adopción la decidió la operadora el 2026-11-28, pero su texto literal no consta en esta rama; por eso no se declara como «decisión humana» (`document-cycle-stop.md`, «Quién decide»). Si quiere, lo añade al aprobar.
 
 **Cuatro planos.** El estado de deriva es del plano epistémico (¿la nota sigue correspondiendo al código?). No es del normativo (¿está autorizada?), ni del operativo (¿se sirve?), ni del evolutivo (¿es un cambio candidato?). R4 ya lo aplica («invalidar es marcar»); estos AC lo fijan con test.
 

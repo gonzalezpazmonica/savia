@@ -61,6 +61,8 @@ Retirar ambos, cada uno en su PR. No se sustituyen por nada. Si algún día se q
 
 ## Salvaguarda de retirada (añadida 2026-11-28)
 
+**Motivo de la versión:** dato nuevo — la salvaguarda viene de EDOA TC06/TC07 (documento privado de la operadora), que la versión anterior no citaba. La adopción la decidió la operadora el 2026-11-28, pero su texto literal no consta en esta rama; por eso no se declara como «decisión humana» (`document-cycle-stop.md`, «Quién decide»). Si quiere, lo añade al aprobar.
+
 Añadida por decisión de la operadora del 2026-11-28, que adoptó esta salvaguarda de EDOA TC06/TC07 (documento privado de la operadora). Retirar por falta de uso es correcto para piezas que deberían usarse a menudo; es un error para piezas que existen precisamente para usarse poco. Antes de retirar cada pieza, la PR de cada slice incluye una tabla con tres comprobaciones:
 
 | Comprobación | Pregunta | Si la respuesta es «sí» |
