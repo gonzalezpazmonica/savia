@@ -177,6 +177,17 @@ pir_run() {
   [ -e "$BATS_TEST_TMPDIR/ran" ]
 }
 
+@test "propuestas-index-refresh: pir_run sin lock previo no deja el lock global plantado" {
+  # El lock es global (/tmp): dejar '08' rompería cada ejecución real del hook.
+  local lock="/tmp/propuestas-index-refresh.lock" saved=""
+  if [[ -f "$lock" ]]; then saved="$(cat "$lock")"; fi
+  rm -f "$lock" || skip "no se puede borrar $lock (otro usuario)"
+  pir_run "08"
+  local left="no"; [[ -e "$lock" ]] && left="sí"
+  if [[ -n "$saved" ]]; then printf '%s\n' "$saved" > "$lock"; else rm -f "$lock"; fi
+  [ "$left" = "no" ]
+}
+
 # ── cognitive-debt-check.sh ─────────────────────────────────────────────────
 # Marca corrupta = sesión que empieza ahora: sin aviso (no 56 años de sesión).
 
