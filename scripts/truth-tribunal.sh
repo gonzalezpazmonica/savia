@@ -107,6 +107,21 @@ cache_store() {
   cp "$verdict_file" "$CACHE_DIR/$hash.truth.crc"
 }
 
+# ── Judge score validation (lessons L1/L2) ────────────────────────────────
+# A judge's YAML is written by a model: untrusted. Only a closed number
+# 0-100 (up to 2 decimals) is accepted; anything else ("9 + __import__…",
+# "100 or 1", "1e9", "101", empty) prints 0, the same fail-closed value a
+# judge without score already gets.
+valid_score() {
+  local s="${1:-}"
+  s="${s%"${s##*[![:space:]]}"}"
+  if [[ "$s" =~ ^(100(\.0{1,2})?|[1-9]?[0-9](\.[0-9]{1,2})?)$ ]]; then
+    printf '%s\n' "$s"
+  else
+    printf '0\n'
+  fi
+}
+
 # ── Aggregate 7 per-judge YAML outputs into a single .truth.crc ───────────
 # Input: directory with factuality.yaml, source-traceability.yaml, etc.
 # Computes weighted score and final verdict.
@@ -134,7 +149,7 @@ aggregate() {
       verdicts[$judge]="missing"
       continue
     fi
-    scores[$judge]=$(awk '/^score:[[:space:]]*[0-9]/ {gsub(/^.*:[[:space:]]*/,""); print; exit}' "$file")
+    scores[$judge]=$(valid_score "$(awk '/^score:[[:space:]]*[0-9]/ {gsub(/^.*:[[:space:]]*/,""); print; exit}' "$file")")
     verdicts[$judge]=$(awk '/^verdict:[[:space:]]*/ {gsub(/^.*:[[:space:]]*/,""); gsub(/"/,""); print; exit}' "$file")
     confidence[$judge]=$(awk '/^confidence:[[:space:]]*/ {gsub(/^.*:[[:space:]]*/,""); print; exit}' "$file")
     [[ "${verdicts[$judge]}" == "abstain" ]] && abstentions=$((abstentions + 1))
@@ -146,17 +161,21 @@ aggregate() {
   # Compute weighted score
   read -r w_f w_s w_h w_coh w_cal w_cmp w_comp <<< "$(weights "$type")"
   local weighted
-  weighted=$(python3 -c "
-print(round(
-  ${scores[factuality]:-0} * $w_f +
-  ${scores[source-traceability]:-0} * $w_s +
-  ${scores[hallucination]:-0} * $w_h +
-  ${scores[coherence]:-0} * $w_coh +
-  ${scores[calibration]:-0} * $w_cal +
-  ${scores[completeness]:-0} * $w_cmp +
-  ${scores[compliance]:-0} * $w_comp,
-  1))
-")
+  # Constant program; scores (validated above) and weights travel via argv.
+  weighted=$(python3 - \
+    "${scores[factuality]:-0}" "$w_f" \
+    "${scores[source-traceability]:-0}" "$w_s" \
+    "${scores[hallucination]:-0}" "$w_h" \
+    "${scores[coherence]:-0}" "$w_coh" \
+    "${scores[calibration]:-0}" "$w_cal" \
+    "${scores[completeness]:-0}" "$w_cmp" \
+    "${scores[compliance]:-0}" "$w_comp" <<'PY'
+import sys
+v = [float(x) for x in sys.argv[1:]]
+print(round(sum(v[i] * v[i + 1] for i in range(0, len(v), 2)), 1))
+PY
+)
+  [[ "$weighted" =~ ^[0-9]+(\.[0-9]+)?$ ]] || weighted="0.0"
 
   # Determine verdict
   local final_verdict

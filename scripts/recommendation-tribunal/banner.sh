@@ -56,34 +56,28 @@ else
   AGG=$(cat)
 fi
 
-# Extract verdict using python (consistent with aggregate.sh)
-VERDICT=$(python3 -c "
-import json,sys
+# Extract fields with a constant Python program. AGG carries judge text
+# (untrusted): it travels through an environment variable, never inside the
+# program source (lesson L2). Parse failure keeps the historical defaults.
+_agg_field() {
+  AGG_JSON="$AGG" python3 -c '
+import json, os, sys
+field = sys.argv[1]
+defaults = {"verdict": "PASS", "consensus_score": "null", "veto_judges": ""}
 try:
-  d = json.loads('''$AGG''')
-  print(d.get('verdict','PASS'))
+    d = json.loads(os.environ.get("AGG_JSON", ""))
+    if field == "veto_judges":
+        print(",".join(d.get("veto_judges", [])))
+    else:
+        print(d.get(field, defaults[field]))
 except Exception:
-  print('PASS')
-" 2>/dev/null)
+    print(defaults[field])
+' "$1" 2>/dev/null
+}
 
-CONSENSUS=$(python3 -c "
-import json,sys
-try:
-  d = json.loads('''$AGG''')
-  s = d.get('consensus_score', 'null')
-  print(s)
-except Exception:
-  print('null')
-" 2>/dev/null)
-
-VETO_JUDGES=$(python3 -c "
-import json,sys
-try:
-  d = json.loads('''$AGG''')
-  print(','.join(d.get('veto_judges', [])))
-except Exception:
-  print('')
-" 2>/dev/null)
+VERDICT=$(_agg_field verdict)
+CONSENSUS=$(_agg_field consensus_score)
+VETO_JUDGES=$(_agg_field veto_judges)
 
 # ── Render per verdict ──────────────────────────────────────────────────────
 

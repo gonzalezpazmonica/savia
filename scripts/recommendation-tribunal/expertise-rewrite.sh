@@ -73,26 +73,27 @@ if [[ -n "$JUDGE_JSON" ]]; then
     echo "ERROR: judge JSON not readable: $JUDGE_JSON" >&2
     exit 3
   fi
-  parsed=$(python3 -c "
+  # Constant program; the path travels via argv (lesson L2).
+  parsed=$(python3 -c '
 import json,sys
 try:
-  with open('$JUDGE_JSON') as f: d = json.load(f)
-  print(d.get('audit_level','medium'))
-  print(d.get('reasoning',''))
-  print(d.get('domain',''))
-  alts = d.get('alternatives_considered',[])
+  with open(sys.argv[1]) as f: d = json.load(f)
+  print(d.get("audit_level","medium"))
+  print(d.get("reasoning",""))
+  print(d.get("domain",""))
+  alts = d.get("alternatives_considered",[])
   if isinstance(alts, list):
-    print('|'.join(json.dumps(a) for a in alts))
+    print("|".join(json.dumps(a) for a in alts))
   else:
-    print('')
-  vrf = d.get('verification_steps',[])
+    print("")
+  vrf = d.get("verification_steps",[])
   if isinstance(vrf, list):
-    print('|'.join(vrf))
+    print("|".join(vrf))
   else:
     print(str(vrf))
 except Exception as e:
-  print(f'PARSE_ERROR:{e}', file=sys.stderr); sys.exit(4)
-" 2>&1)
+  print(f"PARSE_ERROR:{e}", file=sys.stderr); sys.exit(4)
+' "$JUDGE_JSON" 2>&1)
   ec=$?
   if [[ $ec -ne 0 ]]; then
     echo "ERROR: malformed judge JSON: $parsed" >&2
@@ -145,19 +146,22 @@ if [[ -n "$ALTERNATIVES" ]]; then
   for a in "${alt_arr[@]}"; do
     [[ -z "$a" ]] && continue
     # Try JSON decode; fall back to literal
-    decoded=$(python3 -c "
+    # Constant program; the judge-written alternative travels via argv,
+    # never inside the program source (lesson L2).
+    decoded=$(python3 -c '
 import json,sys
+a = sys.argv[1]
 try:
-  d = json.loads('''$a''')
+  d = json.loads(a)
   if isinstance(d, dict):
-    opt = d.get('option', d.get('label', ''))
-    rej = d.get('rejected_because', d.get('reason', ''))
-    print(f'- {opt}: {rej}' if opt else f'- {d}')
+    opt = d.get("option", d.get("label", ""))
+    rej = d.get("rejected_because", d.get("reason", ""))
+    print(f"- {opt}: {rej}" if opt else f"- {d}")
   else:
-    print(f'- {d}')
+    print(f"- {d}")
 except Exception:
-  print('- $a')
-" 2>/dev/null) || decoded="- $a"
+  print(f"- {a}")
+' "$a" 2>/dev/null) || decoded="- $a"
     section_alts+="$decoded"$'\n'
   done
 else

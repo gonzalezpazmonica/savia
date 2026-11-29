@@ -6,6 +6,15 @@ set -uo pipefail
 
 THRESHOLD=${SAVIA_CRITIC_THRESHOLD:-80}
 MAX_ITER=${SAVIA_CRITIC_MAX_ITERATIONS:-3}
+
+# Closed integer 0-100 (no leading zeros) before any arithmetic: bash
+# evaluates names and subscripts inside $(( )) and [[ -ge ]] (lesson L1).
+_is_pct() { [[ "${1:-}" =~ ^(0|[1-9][0-9]?|100)$ ]]; }
+
+if ! _is_pct "$THRESHOLD"; then
+  echo "ERROR: SAVIA_CRITIC_THRESHOLD must be an integer 0-100" >&2
+  exit 1
+fi
 SCORES_DIR="${SAVIA_CRITIC_SCORES_DIR:-${PROJECT_ROOT:-$(pwd)}/.savia}"
 SCORES_FILE="$SCORES_DIR/tribunal-scores.jsonl"
 
@@ -75,38 +84,24 @@ if [[ -n "$RUBRIC_FILE" ]]; then
   fi
   # Parse JSON rubric if python3 available
   if command -v python3 >/dev/null 2>&1; then
-    WEIGHT_CORRECTNESS=$(python3 -c "
+    # Constant program; the rubric path travels via argv (lesson L2).
+    # Malformed JSON keeps the historical default of 25 per dimension.
+    weights_raw=$(python3 -c '
 import json, sys
+keys = ("correctness", "completeness", "security", "spec_compliance")
 try:
-    r = json.load(open('$RUBRIC_FILE'))
-    print(r.get('correctness', 25))
-except Exception as e:
-    print(25)
-" 2>/dev/null)
-    WEIGHT_COMPLETENESS=$(python3 -c "
-import json, sys
-try:
-    r = json.load(open('$RUBRIC_FILE'))
-    print(r.get('completeness', 25))
-except Exception as e:
-    print(25)
-" 2>/dev/null)
-    WEIGHT_SECURITY=$(python3 -c "
-import json, sys
-try:
-    r = json.load(open('$RUBRIC_FILE'))
-    print(r.get('security', 25))
-except Exception as e:
-    print(25)
-" 2>/dev/null)
-    WEIGHT_SPEC_COMPLIANCE=$(python3 -c "
-import json, sys
-try:
-    r = json.load(open('$RUBRIC_FILE'))
-    print(r.get('spec_compliance', 25))
-except Exception as e:
-    print(25)
-" 2>/dev/null)
+    r = json.load(open(sys.argv[1]))
+    print(" ".join(json.dumps(r.get(k, 25)) for k in keys))
+except Exception:
+    print("25 25 25 25")
+' "$RUBRIC_FILE" 2>/dev/null)
+    read -r WEIGHT_CORRECTNESS WEIGHT_COMPLETENESS WEIGHT_SECURITY WEIGHT_SPEC_COMPLIANCE _extra <<< "$weights_raw"
+    for _w in "$WEIGHT_CORRECTNESS" "$WEIGHT_COMPLETENESS" "$WEIGHT_SECURITY" "$WEIGHT_SPEC_COMPLIANCE"; do
+      if [[ -n "${_extra:-}" ]] || ! _is_pct "$_w"; then
+        echo "ERROR: invalid rubric weight in $RUBRIC_FILE (integers 0-100 expected)" >&2
+        exit 1
+      fi
+    done
   fi
 fi
 
