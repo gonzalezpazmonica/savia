@@ -2,8 +2,10 @@
 # La instala la persona en ~/.config/systemd/user/ (pasos en docs/rag.md); el repo no la activa.
 # Ajusta WorkingDirectory (tu copia del repo) y PATH antes de instalarla.
 # Lee del commit de la rama principal (--ref main), no del HEAD de la copia de trabajo: una
-# rama de trabajo sin fusionar no llega a la cúpula. Commitea en el árbol vivo de la cúpula:
-# savia-docs no tiene remoto y una rama de sync sin PR posible se queda huérfana.
+# rama de trabajo sin fusionar no llega a la cúpula. Si tu rama principal no es main (p. ej.
+# master), cambia --ref: con una ref inexistente el sync falla sin tocar nada (exit 1).
+# Commitea en el árbol vivo de la cúpula, provisional hasta decidir si savia-docs tiene remoto
+# (y entonces --branch + PR); sin remoto, una rama de sync sin PR posible se queda huérfana.
 # Solo copia ficheros versionados de docs/ y de la raíz de un repo público (N1); sin red.
 [Unit]
 Description=Savia Vaults — sincroniza la cúpula savia-docs con docs/ (rama principal)
