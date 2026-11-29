@@ -85,7 +85,12 @@ function Shape({ shape }: { shape: FaceShape }) {
 export interface SaviaFaceProps {
   /** Estilo incluido o «sin cara». Por defecto, la buhita. */
   styleId?: FaceStyleId;
-  /** JSON de estilo propio; se valida y, si no pasa, se usa el de defecto. */
+  /**
+   * JSON de estilo propio; se valida y, si no pasa, se usa el de defecto.
+   * Se memoriza por identidad: pasa un objeto estable (constante de módulo o
+   * `useMemo` en quien llama). Un literal en línea se revalida, y si es inválido
+   * avisa, en cada render.
+   */
   styleDef?: unknown;
   mode: FaceMode;
   /** Nivel 0..1 de la voz que suena. Solo mueve la boca en «habla». */
