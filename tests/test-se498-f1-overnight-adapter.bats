@@ -262,3 +262,20 @@ EOF
   for _ in $(seq 1 50); do kill -0 "$live" 2>/dev/null || break; sleep 0.1; done
   ! kill -0 "$live" 2>/dev/null
 }
+
+# ── Revisión r1, P2-4: parado por el plano no se confunde con terminado bien ──
+
+@test "F1 r1 P2-4: bucle parado por el plano sale con 6 y LOOP_END halted=1" {
+  _tasks h
+  sc pause --reason "parar"
+  _loop h
+  [ "$status" -eq 6 ]
+  grep -q "LOOP_END .* halted=1" "$WS/output/agent-runs/h-audit.log"
+}
+
+@test "F1 r1 P2-4 negativo: bucle que termina bien sale con 0 y LOOP_END halted=0" {
+  _tasks g
+  _loop g
+  [ "$status" -eq 0 ]
+  grep -q "LOOP_END .* halted=0" "$WS/output/agent-runs/g-audit.log"
+}
