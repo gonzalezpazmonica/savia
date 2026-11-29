@@ -357,6 +357,49 @@ feed_bash() { bash "$HOOK" <<< "$(cc_bash "$1" "$2")"; }
   [ ! -f "$(LOG)" ]
 }
 
+@test "grep por Bash tras asignaciones, sudo, command, time, env, nice, bash -c y xargs con opciones" {
+  n=0
+  while IFS='|' read -r want cmd; do
+    n=$((n+1))
+    feed_bash "$cmd" "p$n" >/dev/null
+    feed mcp__savia-vaults__vault_search "p$n" >/dev/null
+    got=$(field first_tools)
+    [ "$got" = "Bash:$want,mcp__savia-vaults__vault_search" ] || { echo "cmd=[$cmd] got=[$got]"; return 1; }
+    [ "$(field order_ok)" = "false" ] || { echo "order_ok != false con [$cmd]"; return 1; }
+  done <<'CASES'
+grep|LC_ALL=C grep -r x .
+grep|sudo grep x f
+grep|command grep x
+rg|time rg foo
+grep|bash -c "grep x"
+grep|sh -c 'grep -rn x docs'
+grep|ls | xargs -0 grep x
+grep|find . -print0 | xargs -0 -n 1 -P 4 grep x
+grep|env FOO=1 nice -n 5 grep x
+rg|sudo -u nobody rg foo
+git-grep|LANG=C git grep x
+CASES
+}
+
+@test "los envoltorios sin herramienta de busqueda siguen siendo Bash de ejecucion" {
+  n=0
+  while IFS= read -r cmd; do
+    n=$((n+1))
+    feed_bash "$cmd" "q$n" >/dev/null
+    feed mcp__savia-vaults__vault_search "q$n" >/dev/null
+    got=$(field first_tools)
+    [ "$got" = "Bash,mcp__savia-vaults__vault_search" ] || { echo "cmd=[$cmd] got=[$got]"; return 1; }
+    [ "$(field order_ok)" = "true" ] || { echo "order_ok != true con [$cmd]"; return 1; }
+  done <<'CASES'
+sudo systemctl restart x
+LC_ALL=C sort f
+env
+time make test
+bash -c "echo hola"
+ls | xargs -0 echo grep
+CASES
+}
+
 @test "Grep despues de vault_rag en el mismo turno: rag cierra true y el Grep abre turno nuevo" {
   feed mcp__savia-vaults__vault_rag c12 >/dev/null
   feed Grep c12 >/dev/null; feed mcp__savia-vaults__vault_search c12 >/dev/null
