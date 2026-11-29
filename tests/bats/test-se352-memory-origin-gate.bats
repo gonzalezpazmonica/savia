@@ -9,10 +9,11 @@ setup() {
   export REPO_ROOT STORE HOOK
 
   # Isolated store per test
-  export PROJECT_ROOT="$(mktemp -d)"
+  # Bajo BATS_TEST_TMPDIR, que bats borra al acabar: el HOME aislado no se borraba nunca.
+  export PROJECT_ROOT="$(mktemp -d "$BATS_TEST_TMPDIR/project.XXXXXX")"
   export SAVIA_TEST_MODE=true
   export SAVIA_VERIFIED_MEMORY_DISABLED=false
-  export HOME="$(mktemp -d)"
+  export HOME="$(mktemp -d "$BATS_TEST_TMPDIR/home.XXXXXX")"
   export SAVIA_EMBED_PORT=0
   # El taint de turno depende del entorno de la sesión que ejecuta los tests: se
   # aísla el id heredado y el directorio de marcas que lee el guardado.
