@@ -10,7 +10,7 @@ if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
   source "$LIB_DIR/profile-gate.sh" && profile_gate "security"
 fi
 
-# Binarios solo de directorios del sistema no escribibles (barrido-rutas 3): un jq plantado delante en
+# Binarios solo de directorios del sistema no escribibles: un jq plantado delante en
 # PATH devolvía 0 con salida vacía y la orden se leía como vacía. Sin la librería: fallo cerrado.
 # shellcheck source=/dev/null
 source "$LIB_DIR/safe-env.sh" 2>/dev/null || { echo "BLOQUEADO [block-force-push]: falta lib/safe-env.sh; no se puede evaluar." >&2; exit 2; }
