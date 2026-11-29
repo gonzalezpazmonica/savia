@@ -125,7 +125,8 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   lint
   [ "$status" -eq 0 ]
 }
-@test "FO4: except: pass fuera de un fichero de gate no sale" {
+@test "FO4: manejador vacio fuera de un fichero de gate no sale; «aggregate» no es gate" {
+  mk scripts/aggregate.py "$(printf 'try:\n    f()\nexcept %s:\n    %s' OSError pass)"
   mk scripts/util.py $'try:\n    f()\nexcept Exception:\n    pass'
   lint
   [ "$status" -eq 0 ]
