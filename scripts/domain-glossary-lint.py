@@ -195,11 +195,15 @@ def validate_entries(
 def validate_sssom(path: Path) -> None:
     try:
         rows = _read_block(path, "tsv")
-        reader = csv.reader([text for _, text in rows], delimiter="\t", strict=True)
-        header = next(reader, None)
+        # QUOTE_NONE: un registro por línea, así el número es siempre el del fichero.
+        parsed = [
+            (number, next(csv.reader([text], delimiter="\t", quoting=csv.QUOTE_NONE, strict=True), []))
+            for number, text in rows
+        ]
+        header = parsed[0][1] if parsed else None
         if tuple(header or ()) != SSSOM_HEADER:
             raise LintError("cabecera SSSOM esperada: " + "\t".join(SSSOM_HEADER))
-        for (number, _), row in zip(rows[1:], reader):
+        for number, row in parsed[1:]:
             if len(row) != len(SSSOM_HEADER):
                 raise LintError(f"SSSOM línea {number}: se esperaban cuatro columnas")
             for column, value in zip(SSSOM_HEADER, row):
