@@ -22,7 +22,7 @@ timeline:
 
 ## Problema (verificado en origin/main 2fd251e46, 2026-11-29)
 
-1. SaviaDomains (repo privado) va a publicar glosarios por dominio en formato SKOS con correspondencias SSSOM. El primer consumidor es el piloto del dominio SFT: PR #6 de `savia-domains` (borrador, cabeza `a0476689a`, 14 términos en `draft`, correspondencias vacías). Su documentación de formato (`docs/domain-glossary-format.md` en esa PR) remite a este lint.
+1. SaviaDomains (repo privado) va a publicar glosarios por dominio en formato SKOS con correspondencias SSSOM. El primer consumidor es el piloto del dominio SFT: PR #6 de `savia-domains` (borrador; cabeza `a0476689a` el 2026-11-29, dato que caduca en cuanto la PR avance; 14 términos en `draft`, correspondencias vacías). Su documentación de formato (`docs/domain-glossary-format.md` en esa PR) remite a este lint.
 2. SaviaDomains no tiene CI propio: su repo no contiene `.github/workflows` (comprobado con la API de GitHub). Nada valida hoy un glosario antes de fusionarlo.
 3. El riesgo principal es de autoridad, no de formato: un término `certified` dice a cualquier lector que una persona lo ha validado. Si un agente puede escribir `certified`, la certificación no vale nada.
 
