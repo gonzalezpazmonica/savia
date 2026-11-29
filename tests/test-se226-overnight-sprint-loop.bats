@@ -46,6 +46,8 @@ setup() {
     # dry-run should succeed
     [[ "$status" -eq 0 ]]
     [[ -f "$tmpdir/ws/output/agent-runs/test-smoke/state.json" ]]
+    # y la tarea pasó el plano de control (no basta con que se inicialice el estado)
+    [[ "$output" == *"DRY-RUN: would execute task 1 'test'"* ]]
 }
 
 # ── SE-350 Coherence Court wiring ───────────────────────────────────────────
@@ -72,6 +74,8 @@ setup() {
     run bash "$LOOP" --sprint-id "coh-smoke" --tasks "$tmpdir/tasks.json" --max-tasks 1 --dry-run
     # la tarea arrancó de verdad (si no, el test no prueba el cableado de coherencia)
     grep -q "TASK_START task_id=1" "$tmpdir/output/agent-runs/coh-smoke-audit.log"
+    # TASK_START se anota antes de consultar el plano de control: hace falta TASK_DONE
+    grep -q "TASK_DONE task_id=1" "$tmpdir/output/agent-runs/coh-smoke-audit.log"
     unset OVERNIGHT_COHERENCE_GATE
     rm -rf "$tmpdir"
     [[ "$status" -eq 0 ]]
