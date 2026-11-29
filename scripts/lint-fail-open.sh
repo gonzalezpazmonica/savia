@@ -6,14 +6,16 @@
 # *.py o shebang de python) y marca:
 #
 #   FO1  (shell) `cmd || true` (o `|| :`) y, en esa línea tras el `||` o en las 5
-#        siguientes, una lectura de `$?` o de una variable `rc`/`*_rc` (`$rc`, `${x_rc}`;
-#        sin distinguir mayúsculas). `|| x=$?` no cuenta como lectura.
+#        siguientes, una lectura de `$?` o de una variable `rc`/`*_rc` (`$rc`, `${x_rc}`,
+#        o sin `$` en aritmética: `(( rc ))`, `[[ rc -ne 0 ]]`; sin distinguir
+#        mayúsculas). `|| x=$?` no cuenta como lectura.
 #   FO2  (shell) defecto permisivo en jq: `// "ALLOW"`, `// "allow"`, `// "pass"` o
 #        `// true` (allow/pass sin distinguir mayúsculas).
 #   FO3  (shell) rama de `case` que junta ALLOW o PASS con el comodín: `ALLOW|*)`.
 #   FO4  (fichero de gate: una palabra del nombre, separada por - _ o ., empieza por
 #        guard, gate o check; «aggregate» no cuenta; Python o Python embebido
-#        en shell) manejador `except …:` cuyo cuerpo es solo `pass`.
+#        en shell) manejador `except …:` cuyo cuerpo es solo `pass` (la cabecera
+#        puede partirse en varias líneas dentro de paréntesis, hasta 10).
 #
 # Forma correcta: `rc=0; cmd || rc=$?`; defecto DENY o sin defecto y validar el valor;
 # `*)` que deniega; manejador que registra y sale con error.
@@ -21,8 +23,9 @@
 # Uso: lint-fail-open.sh [--root DIR] [--baseline FILE | --no-baseline] [--emit-baseline]
 #
 # Salida: `fichero:línea:clase:texto` por hallazgo nuevo (texto = línea normalizada),
-# `BASE: …` con los conocidos por clase y al final `ANALIZADOS: N ficheros`
-# (invariante de conteo, L8). Entradas de la lista base que ya no casan: AVISO por
+# `BASE: …` con los conocidos por clase, `OMITIDOS: N` (versionados en git pero
+# ausentes del árbol) y al final `ANALIZADOS: N ficheros` (invariante de conteo, L8).
+# Un fichero listado que no se puede inspeccionar (p. ej. directorio sin permiso) da 2. Entradas de la lista base que ya no casan: AVISO por
 # stderr, no fallo. --emit-baseline imprime todos los hallazgos en formato de lista.
 # Lista base: `clase<TAB>fichero<TAB>texto normalizado`, sin número de línea.
 # Códigos: 0 sin hallazgos nuevos · 1 hallazgos nuevos · 2 error (fichero o lista
@@ -37,7 +40,7 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 exec python3 - "$SCRIPT_DIR" "$@" <<'PY'
-import os, re, subprocess, sys
+import os, re, stat, subprocess, sys
 from collections import Counter
 
 CLASSES = ("FO1", "FO2", "FO3", "FO4")
@@ -82,6 +85,8 @@ def in_scope(rel):
     return ((p[0] == "scripts" and len(p) > 1) or (p[:2] == [".claude", "hooks"] and len(p) > 2)
             or (p[0] == "projects" and len(p) > 3 and p[2] == "scripts"))
 
+missing = []
+
 def candidates():
     top = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel"],
                          capture_output=True, text=True)
@@ -100,8 +105,19 @@ def candidates():
             for f in files:
                 rels.append(os.path.relpath(os.path.join(dirpath, f), root).replace(os.sep, "/"))
     for rel in rels:
+        if not in_scope(rel):
+            continue
         full = os.path.join(root, rel)
-        if in_scope(rel) and os.path.isfile(full) and not os.path.islink(full):
+        # lstat y no isfile: isfile se traga el error de permisos y el fichero
+        # desaparecería del recuento sin aviso (L10, L8).
+        try:
+            st = os.lstat(full)
+        except (FileNotFoundError, NotADirectoryError):
+            missing.append(rel)  # versionado y borrado del árbol: se cuenta aparte
+            continue
+        except OSError as e:
+            die(f"no se pudo inspeccionar {rel}: {e.strerror}")
+        if stat.S_ISREG(st.st_mode):
             yield rel, full
 
 SH_BANG = re.compile(rb"^#!.*[/ ](ba|da|z|k)?sh(\s|$)")
@@ -125,6 +141,12 @@ def kind(rel, full):
 OR_TRUE = re.compile(r"\|\|\s*(?:true|:)(?=$|[\s;&|)}])")
 OR_ASSIGN = re.compile(r"\|\|\s*[A-Za-z_]\w*=\$\?")
 RC_READ = re.compile(r"\$\?|\$\{?(?:[A-Za-z0-9_]*_)?rc(?![A-Za-z0-9_])", re.I)
+# lecturas sin `$` en contexto aritmético: `(( rc != 0 ))`, `(( gate_rc ))`, `[[ rc -ne 0 ]]`
+_RC = r"(?<![\w$])(?:[A-Za-z0-9_]*_)?rc(?!\w)"
+_CMP = r"-(?:eq|ne|lt|le|gt|ge)\b"
+RC_ARITH = re.compile(r"\(\((?:(?!\)\)).)*?" + _RC + "|" + _RC + r"\s+" + _CMP + "|" + _CMP
+                      + r"\s+" + _RC, re.I)
+EXCEPT_START = re.compile(r"^\s*except\b")
 JQ_DEFAULT = re.compile(r"(?<![:/])//\s*(?:\\?\"(?i:allow|pass|true)\\?\"|true\b)")
 CASE_ARM = re.compile(r"(?:^|;;|\bin\b)\s*\(?\s*((?:[^|()\s;]+\s*\|\s*)+[^|()\s;]+)\s*\)")
 EXCEPT = re.compile(r"^(\s*)except\b[^:]*:\s*(.*)$")
@@ -153,7 +175,8 @@ def scan(rel, text, k):
             m = OR_TRUE.search(line)
             if m:
                 window = [line[m.end():]] + [l for l in lines[n:n + 5] if not is_comment(l)]
-                if any(RC_READ.search(OR_ASSIGN.sub("", w)) for w in window):
+                if any(RC_READ.search(w) or RC_ARITH.search(w)
+                       for w in (OR_ASSIGN.sub("", x) for x in window)):
                     found.add((n, "FO1"))
             if JQ_DEFAULT.search(line):
                 found.add((n, "FO2"))
@@ -163,7 +186,15 @@ def scan(rel, text, k):
                     found.add((n, "FO3"))
     if GATE_NAME.search(os.path.basename(rel)):
         for n, line in enumerate(lines, 1):
-            m = EXCEPT.match(line)
+            m, end = EXCEPT.match(line), n
+            if not m and EXCEPT_START.match(line):
+                # cabecera partida: `except (A,\n    B):` — unir hasta cerrar paréntesis y `:`
+                joined = strip_py_comment(line)
+                for j in range(n, min(n + 10, len(lines))):
+                    joined += " " + strip_py_comment(lines[j])
+                    if joined.count("(") <= joined.count(")"):
+                        m, end = EXCEPT.match(line[:indent(line)] + joined.lstrip()), j + 1
+                        break
             if not m:
                 continue
             rest = strip_py_comment(m.group(2))
@@ -172,7 +203,7 @@ def scan(rel, text, k):
                     found.add((n, "FO4"))
                 continue
             base, body = len(m.group(1)), []
-            for nxt in lines[n:]:
+            for nxt in lines[end:]:
                 s = strip_py_comment(nxt)
                 if not s:
                     continue
@@ -204,6 +235,7 @@ if analyzed == 0:
 if emit:
     for rel, n, cls, txt in sorted(findings, key=lambda f: (f[0], f[2], f[3])):
         print(f"{cls}\t{rel}\t{txt}")
+    print(f"OMITIDOS: {len(missing)} versionados ausentes del arbol", file=sys.stderr)
     print(f"ANALIZADOS: {analyzed} ficheros", file=sys.stderr)
     sys.exit(0)
 
@@ -240,6 +272,7 @@ if use_baseline:
     detail = " ".join(f"{c}={known[c]}" for c in CLASSES)
     print(f"BASE: {sum(known.values())} conocidos ({detail})")
 print(f"NUEVOS: {len(new)}")
+print(f"OMITIDOS: {len(missing)} versionados ausentes del arbol")
 print(f"ANALIZADOS: {analyzed} ficheros")
 sys.exit(1 if new else 0)
 PY

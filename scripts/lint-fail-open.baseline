@@ -1,6 +1,7 @@
 # Lista base de scripts/lint-fail-open.sh (lección L10), congelada de origin/main 7a66d1a37.
 # clase<TAB>fichero<TAB>texto normalizado. No añadir entradas a mano: arreglar el hallazgo.
 # data-sovereignty-gate.sh (FO2, FO3) lo arregla la PR #1695: al dejar de casar solo avisa.
+# action-review.sh no tiene entradas: su fail-open de #1695 (falta action-review.py o python3) no es FO1-FO4.
 FO1	.claude/hooks/agents-md-auto-regenerate.sh	diff_out=$(git diff -- AGENTS.md 2>/dev/null | head -40 || true)
 FO1	.claude/hooks/cache-hygiene-hook.sh	_log() { mkdir -p "$(dirname "$LOG")"; printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo '?')" "$1" >> "$LOG" 2>/dev/null || true; }
 FO2	.claude/hooks/data-sovereignty-gate.sh	ACTION=$(printf '%s' "$DEC" | jq -r '.action // "ALLOW"' 2>/dev/null)
@@ -22,11 +23,13 @@ FO4	scripts/enterprise/rbac-check.sh	except Exception:
 FO1	scripts/eval-workspace.sh	TEST_OUT=$(bash scripts/test-workspace.sh --mock 2>&1 || true)
 FO4	scripts/guard_blocks.py	except FileExistsError:
 FO4	scripts/guard_blocks.py	except json.JSONDecodeError:
+FO1	scripts/lib/llm-healer.sh	last_stderr=$(cat "$stderr_file" 2>/dev/null || true)
 FO4	scripts/model-gateway.py	except OSError:
 FO4	scripts/opencode-gates-real.py	except Exception:
 FO4	scripts/opencode-gates-real.py	except Exception:
 FO1	scripts/opencode-monthly-canary.sh	pr_plan_gates=$(bash scripts/pr-plan.sh 2>&1 | grep -E '^\s*G[0-9]+' | sed 's/^\s*//' || true)
 FO1	scripts/opencode-monthly-canary.sh	pushd "${workdir}" >/dev/null 2>&1 || true
+FO1	scripts/operator-grant.sh	if [[ ! -t 0 ]]; then input=$(timeout 3 cat 2>/dev/null) || true; fi
 FO1	scripts/parallel-dispatch.sh	cd "$dir" 2>/dev/null || true
 FO4	scripts/pre-push-security-gate.sh	except Exception:
 FO4	scripts/pre-push-security-gate.sh	except Exception:
