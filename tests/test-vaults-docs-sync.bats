@@ -341,6 +341,60 @@ mk_stale_docs_vault() {
   [ ! -e "$VAULT/docs/a.md" ]
 }
 
+@test "sync --ref negativo: --ref sin valor al final falla enseguida (sin bucle) y no commitea" {
+  local before; before=$(git -C "$VAULT" rev-parse HEAD)
+  run timeout 10 bash "$SYNC" "$SRC" "$VAULT" --ref
+  [ "$status" -ne 124 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--ref"* ]]
+  [ "$(git -C "$VAULT" rev-parse HEAD)" = "$before" ]
+}
+
+# La frescura mide y recomienda la misma ref que lee el temporizador (main), no el HEAD de
+# la copia de trabajo: seguir el aviso en una rama sin fusionar no debe llevar el borrador.
+
+@test "frescura --ref: la orden recomendada lee de la rama principal (--ref main)" {
+  sync_vault --ref main
+  src_commit docs/nueva.md "2026-01-11T00:00:00"
+  run bash "$FRESH" --path "$VAULT" --summary
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"index-docs.sh --ref main"* ]]
+}
+
+@test "frescura --ref negativo: un commit de docs solo en una rama de trabajo NO hace STALE" {
+  sync_vault --ref main
+  git -C "$SRC" checkout -q -b trabajo
+  src_commit docs/borrador.md "2026-03-01T00:00:00"
+  run bash "$FRESH" --path "$VAULT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"FRESH"* ]]
+  [[ "$output" != *"1 commits de docs"* ]]
+}
+
+@test "frescura --ref: mide contra la ref pedida; inexistente o con forma de opción = UNKNOWN" {
+  sync_vault --ref main
+  git -C "$SRC" checkout -q -b trabajo
+  src_commit docs/borrador.md "2026-03-01T00:00:00"
+  run bash "$FRESH" --path "$VAULT" --ref trabajo
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"index-docs.sh --ref trabajo"* ]]
+  run bash "$FRESH" --path "$VAULT" --ref no-existe
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"UNKNOWN"* ]]
+  run bash "$FRESH" --path "$VAULT" --ref "--output=$T/pwned"
+  [ "$status" -eq 64 ]
+  [ ! -e "$T/pwned" ]
+  run timeout 10 bash "$FRESH" --path "$VAULT" --ref
+  [ "$status" -eq 64 ]
+}
+
+@test "frescura negativo: --path o --max-hours sin valor al final dan uso incorrecto (sin bucle)" {
+  run timeout 10 bash "$FRESH" --path
+  [ "$status" -eq 64 ]
+  run timeout 10 bash "$FRESH" --path "$VAULT" --max-hours
+  [ "$status" -eq 64 ]
+}
+
 DEPLOY="projects/savia-vaults/deploy"
 
 @test "temporizador: plantillas versionadas de servicio y timer de usuario" {
