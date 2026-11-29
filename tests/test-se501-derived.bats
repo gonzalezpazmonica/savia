@@ -571,7 +571,9 @@ prt_wf() {  # prt_wf <fichero> <pasos YAML ya sangrados a 6>: workflow pull_requ
       $'run: |\n          git \\\n            checkout "$H"' \
       'run: git -c advice.detachedHead=false checkout "$H"' \
       'run: git fetch origin "$H" && git cat-file -p "$H":run.sh | sh' \
-      'run: git fetch origin "$H" && bash -c "git checkout $H"'; do
+      'run: git fetch origin "$H" && bash -c "git checkout $H"' \
+      'run: git fetch origin "$H" && eval "g""it checkout $H"' \
+      'run: git fetch origin "$H" && git cat-file -p "$H":run.sh > base/run.sh'; do
     prt_wf "$f" "      - env:
           H: \${{ github.event.pull_request.head.sha }}
         $run_cmd"

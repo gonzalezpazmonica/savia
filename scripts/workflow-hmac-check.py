@@ -6,7 +6,9 @@ Uso:
       pull_request, pull_request_target o workflow_run referencia CONFIDENTIALITY_HMAC_KEY ni expone
       todos los secretos (toJSON(secrets), secrets: inherit); ninguno declara
       pull_request_target junto a un checkout de la ref de la PR (AC-6): checkout de algo que no sea
-      la base, una orden git que materialice otra ref, o la cabeza nombrada fuera del env de un paso.
+      la base, una orden git que materialice otra ref, o la cabeza nombrada fuera del env de un paso
+      run:. Ese paso solo puede traerla como datos (git fetch, rev-parse, merge-base, cat-file -e|-t
+      y test); un paso uses: nunca la recibe.
   workflow-hmac-check.py main-audit <workflow.yml>       AC-6: el workflow de auditoría de main solo
       se dispara con push a main, sus permisos son exactamente contents: read (a nivel de workflow y de
       cada job), no referencia secrets., y cada acción va fijada por SHA de 40 hex.
@@ -43,7 +45,36 @@ SAFE_CHECKOUT = {
 # Órdenes que dejan contenido de otra ref en el árbol de trabajo. Un fetch a una ref remota y su
 # rev-parse solo traen datos y no casan.
 MATERIALIZE = re.compile(r"\bgit\b[^\n;&|]*?\s(checkout|switch|worktree|restore|read-tree|reset|merge|rebase|"
-                         r"cherry-pick|am|apply|pull|stash)\b|\bgh\s+pr\s+checkout\b")
+                         r"cherry-pick|am|apply|pull|stash|archive)\b|\bgh\s+pr\s+checkout\b")
+# Un paso con la cabeza en su env solo puede traerla y contrastarla: lista permitida, no de exclusión
+# (rev-son-c-nocturna-roja-r1 P1-1). Cada orden debe ser git con un verbo de solo datos, o test / [.
+HEAD_ENV_COMMANDS = {"git", "test", "["}
+HEAD_ENV_GIT_VERBS = {"fetch", "rev-parse", "merge-base", "cat-file"}
+COMMAND_START = re.compile(r"(?:^|&&|\|\||[;\n|(`!]|(?<!\$)\{)\s*([^\s;&|()`]*)")
+
+
+def join_continuations(script):
+    return re.sub(r"\\\r?\n", " ", script)
+
+
+def head_env_run_is_data_only(script):
+    """True si el run solo trae la cabeza como datos: git fetch/rev-parse/merge-base/cat-file -e|-t y test."""
+    script = join_continuations(script)
+    for start in COMMAND_START.finditer(script):
+        word = start.group(1).strip("'\"")
+        if word == "" or word == "]":
+            continue
+        if word not in HEAD_ENV_COMMANDS:
+            return False
+    for git in re.finditer(r"(?:^|(?<=[\s;&|(`{!\"']))git(?=\s)", script):
+        args = script[git.end():].split()
+        while args and args[0] in ("-C", "--no-pager"):
+            args = args[2:] if args[0] == "-C" else args[1:]
+        if not args or args[0] not in HEAD_ENV_GIT_VERBS:
+            return False
+        if args[0] == "cat-file" and (len(args) < 2 or args[1] not in ("-e", "-t")):
+            return False
+    return True
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 DIAGNOSTICS = {
     "pr-hmac": "un workflow disparado por PR o workflow_run referencia CONFIDENTIALITY_HMAC_KEY",
@@ -156,8 +187,13 @@ def checks_out_pr_head(doc):
             for key, safe in SAFE_CHECKOUT.items():
                 if key in with_ and str(with_[key]).strip() not in safe:
                     return True
-        if MATERIALIZE.search(str(step.get("run", ""))):
+        run = str(step.get("run", ""))
+        if MATERIALIZE.search(join_continuations(run)):
             return True
+        if PR_HEAD_REF.search(yaml.safe_dump(step.get("env"), allow_unicode=True, width=10**9)):
+            # La cabeza en el env de un paso uses: la recibe código de terceros.
+            if "uses" in step or not head_env_run_is_data_only(run):
+                return True
     stripped = {k: v for k, v in doc.items() if k != "jobs"}
     jobs = {}
     for name, job in (doc.get("jobs") or {}).items() if isinstance(doc.get("jobs"), dict) else ():
