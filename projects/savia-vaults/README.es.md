@@ -116,6 +116,20 @@ Agentes IA (Claude, GPT, Codex, Cursor, Gemini)
 | **Límites de profundidad** | Rutas >10 niveles bloqueadas |
 | **Firma de contenido** | Recibos Ed25519 en cada escritura para trazabilidad de conocimiento |
 
+### Modelo local y cúpulas N3+ (SE-436 §5)
+
+Salvo declaración expresa, el servidor trata a todo cliente como **nube**: las lecturas por MCP de una
+cúpula N3, N4 o N4b se rechazan (`LEVEL_NOT_ALLOWED`) y `vault_rag` con `"*"` las deja fuera. Solo el valor
+exacto `SAVIA_VAULTS_CLIENT=local` declara un modelo local que puede leerlas.
+
+**Al actualizar:** con un modelo local, las cúpulas N3 dejan de verse hasta declarar la variable en el
+entorno del servidor MCP, en tu configuración local:
+
+- OpenCode (`opencode.json`, servidor `savia-vaults`): `"environment": { "SAVIA_VAULTS_CLIENT": "local" }`.
+- Claude Code (`.mcp.json`, local y fuera de git): `"env": { "SAVIA_VAULTS_CLIENT": "local" }`.
+
+No la declares si el cliente usa un proveedor de nube.
+
 ## Instalación
 
 ### Linux / macOS

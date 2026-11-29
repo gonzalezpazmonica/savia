@@ -112,6 +112,22 @@ Lee el [modelo de amenaza](docs/threat-model.md) para entender que se protege y 
 recibe 401. Crea un token `writer` y pásalo (`SLDC_VAULTS_TOKEN` en ese script). Pasos exactos en
 [`docs/USAGE.md`](docs/USAGE.md#escribir-por-a2a-se-424-h5).
 
+## Modelo local y cúpulas N3+ (SE-436 §5)
+
+El servidor no sabe qué modelo lee lo que devuelve. Por eso, salvo que se declare lo contrario,
+trata a todo cliente como **nube**: las lecturas por MCP de una cúpula N3, N4 o N4b se rechazan
+(`LEVEL_NOT_ALLOWED`) y `vault_rag` con `"*"` deja fuera esas cúpulas. Solo el valor exacto
+`SAVIA_VAULTS_CLIENT=local` (sin mayúsculas ni espacios) declara un modelo local que puede leerlas.
+
+**Al actualizar:** si lees cúpulas N3 con un modelo local, dejarás de verlas hasta declarar la
+variable en el entorno del servidor MCP, en tu configuración local:
+
+- OpenCode (`opencode.json`, servidor `savia-vaults`): `"environment": { "SAVIA_VAULTS_CLIENT": "local" }`.
+- Claude Code (`.mcp.json`, local y fuera de git): `"env": { "SAVIA_VAULTS_CLIENT": "local" }`.
+
+No la declares si el cliente usa un proveedor de nube: el guard de cúpulas deniega además una
+`vault_rag` `"*"` de una sesión de nube contra un servidor declarado local.
+
 ## Quick Start
 
 ```bash
