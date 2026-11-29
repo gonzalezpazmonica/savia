@@ -57,7 +57,7 @@ Un agente nunca figura en la lista. Añadir o quitar a alguien es una decisión 
 
 - AC1. `python3 -m unittest tests/test_domain_glossary_lint.py` pasa y lo ejecuta CI a través de `tests/bats/test-domain-glossary-lint.bats`.
 - AC2. Un `certified` sin `--certifier` da rc=1; con la persona exacta en la lista da rc=0; con mayúsculas distintas da rc=1.
-- AC3. Sobre el piloto SFT de la PR #6 de `savia-domains` (todo `draft`), el lint da rc=0. La revisora de esa PR lo midió sobre `a047668`.
+- AC3. Sobre el piloto SFT de la PR #6 de `savia-domains` (todo `draft`), el lint da rc=0. Pendiente de medir: ninguna revisión ha podido ejecutarlo sobre esos ficheros (el guard de cúpulas impide leerlos desde la cadena) y no hay informe de medición; se citará aquí cuando exista.
 - AC4. La pieza de autoridad (D1, último punto) tiene tests escritos por dos proveedores distintos y el código pasa ambos antes de fusionar.
 - AC5. Las decisiones D2 y D3 constan como aceptadas por la operadora en el body de la PR o en el `timeline` de esta spec.
 
