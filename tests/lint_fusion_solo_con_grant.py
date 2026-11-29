@@ -105,7 +105,9 @@ def logical_lines(lines, ext, state):
         while True:
             code = code_part(lines[i], ext, state)
             body = code.rstrip()
-            if body.endswith(cont) and i + 1 < n:
+            # Un número par de caracteres de escape al final son escapes literales (`\\`), no continuación.
+            trailing = len(body) - len(body.rstrip(cont))
+            if trailing % 2 == 1 and i + 1 < n:
                 parts.append(body[:-1])
                 i += 1
                 continue
