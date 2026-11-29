@@ -374,3 +374,42 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   guard_passes 'for f in a.sh b.sh; do bash "$f"; done'
   guard_passes 'bash -c "$(cat install.sh)"'
 }
+
+# ── Revisión r1 (reanudación, HOLD): subcomando en variable, here-string, xargs con -c, parallel ──
+
+@test "HOLD r1b P1-1: subcomando de gh en una variable de varias palabras" {
+  both_block "d='pr merge 1'; gh \$d"
+  both_block "c=gh; d='pr merge 1'; \$c \$d"
+  both_block 'd=(pr merge 1); gh "${d[@]}"'
+  both_block 'set -- pr merge 1; gh "$@"'
+  both_block 'IFS=_; d=pr_merge_1; gh $d'
+  guard_passes "d='pr view 1'; gh \$d"
+  guard_passes 'set -- pr list; gh "$@"'
+  guard_passes 'gh $SUB --version'
+}
+
+@test "HOLD r1b P1-2: xargs con el verbo en un here-string" {
+  both_block "xargs gh pr <<< 'merge 1'"
+  both_block "xargs gh <<< 'pr merge 1'"
+  both_block "busybox xargs gh pr <<< 'merge 1'"
+  guard_passes "xargs gh pr view <<< '1'"
+  guard_passes "xargs echo <<< 'hola'"
+}
+
+@test "HOLD r1b P1-3: xargs entrega el guion a bash -c o sh -c" {
+  both_block "echo 'gh pr merge 1' | xargs -0 bash -c"
+  both_block "echo 'gh pr merge 1' | xargs -0 sh -c"
+  both_block "echo \"'gh pr merge 1'\" | xargs bash -c"
+  both_block "xargs -0 sh -c <<< 'gh pr merge 1'"
+  guard_passes "ls | xargs -n1 bash -c 'echo \"\$0\"'"
+  guard_passes 'xargs -n1 echo'
+}
+
+@test "HOLD r1b P1-4: GNU parallel como envoltorio" {
+  both_block "parallel ::: 'gh pr merge 1'"
+  both_block "echo 'gh pr merge 1' | parallel"
+  both_block 'parallel gh pr ::: merge'
+  both_block 'parallel -j1 gh pr {} 1 ::: merge'
+  guard_passes 'parallel echo ::: a b'
+  guard_passes 'parallel -j2 gzip ::: a.txt b.txt'
+}
