@@ -111,11 +111,31 @@ describe('SE-436 §5: N3+ no sale por MCP a un cliente de nube', () => {
   it('con modelo local declarado (SAVIA_VAULTS_CLIENT=local) la N3 se lee', async () => {
     const c = await start('local');
     try {
-      const all = await c.callTool({ name: 'vault_rag', arguments: { ...QUERY, domes: '*' } });
-      expect(text(all)).toContain(SENTINEL);
+      // Revisión r1 P1-A: la N3 se lee nombrándola; «*» no la incluye (ver el caso siguiente).
+      const named = await c.callTool({ name: 'vault_rag', arguments: { ...QUERY, domes: ['conf'] } });
+      expect(named.isError).not.toBe(true);
+      expect(text(named)).toContain(SENTINEL);
       const read = await c.callTool({ name: 'vault_read', arguments: { vault: 'conf', path: 'nota.md' } });
       expect(read.isError).not.toBe(true);
       expect(text(read)).toContain(SENTINEL);
+    } finally {
+      await c.close();
+    }
+  }, 60000);
+
+  // Revisión r1 P1-A: `SAVIA_VAULTS_CLIENT` se fija en el entorno del servidor MCP, que el guard del motor no ve.
+  // Si el servidor está declarado local y la sesión es de nube (OpenCode alternando Ollama y Claude), un «*» que
+  // incluyera N3 devolvería N3 a la nube sin que nadie lo pare. Por eso «*» nunca incluye N3+, tampoco en local:
+  // una cúpula N3 se lee nombrándola, y esa llamada sí la ve el guard (y la deniega en una sesión de nube).
+  it('servidor declarado local: vault_rag "*" (o sin cúpulas) tampoco incluye la N3', async () => {
+    const c = await start('local');
+    try {
+      const all = await c.callTool({ name: 'vault_rag', arguments: { ...QUERY, domes: '*' } });
+      expect(all.isError).not.toBe(true);
+      expect(text(all)).toContain('cúpula pública');
+      expect(text(all)).not.toContain(SENTINEL);
+      const byDefault = await c.callTool({ name: 'vault_rag', arguments: QUERY });
+      expect(text(byDefault)).not.toContain(SENTINEL);
     } finally {
       await c.close();
     }
