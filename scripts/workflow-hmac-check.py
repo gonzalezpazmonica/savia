@@ -85,6 +85,35 @@ def git_is_data_only(args, extra=()):
     return args[0] != "cat-file" or (len(args) >= 2 and args[1] in ("-e", "-t"))
 
 
+CLONE_VALUE_OPTIONS = {"-b", "--branch", "--depth", "-o", "--origin", "-c", "--config", "--reference",
+                       "--filter", "-j", "--jobs", "--template", "-u", "--upload-pack", "--separate-git-dir",
+                       "--shallow-since", "--shallow-exclude", "--server-option"}
+# Nombres con los que otro paso del job llega a lo traído (rev-son-c-nocturna-roja-r2 P1-B).
+FETCHED_REF = re.compile(r"FETCH_HEAD|refs/(?:remotes|pull)/")
+
+
+def clone_is_remote(args):
+    """git clone solo de una URL https:// (instalar una herramienta), nunca del repo local con lo traído."""
+    rest = args[1:]
+    while rest and rest[0].startswith("-"):
+        rest = rest[2:] if rest[0] in CLONE_VALUE_OPTIONS else rest[1:]
+    return bool(rest) and rest[0].startswith("https://")
+
+
+def sibling_run_keeps_fetch_as_data(script):
+    """Otro paso del job que trajo la cabeza: sin nombrar lo traído y con git solo de datos o clone https."""
+    script = unquoted(script)
+    if FETCHED_REF.search(script):
+        return False
+    for args in git_invocations(script):
+        if args[:1] == ["clone"]:
+            if not clone_is_remote(args):
+                return False
+        elif not git_is_data_only(args, extra=("ls-remote", "version")):
+            return False
+    return True
+
+
 def head_env_run_is_data_only(script):
     """True si el run solo trae la cabeza como datos: git fetch/rev-parse/merge-base/cat-file -e|-t y test."""
     script = unquoted(script)
@@ -198,6 +227,16 @@ def checks_out_pr_head(doc):
     Se permite nombrar la cabeza solo en el env de un paso (p. ej. contrastar head.sha con lo traído
     como datos, SE-498); en cualquier otro sitio del workflow cuenta como uso de la cabeza.
     """
+    for job in (doc.get("jobs") or {}).values() if isinstance(doc.get("jobs"), dict) else ():
+        steps = [s for s in job.get("steps") or [] if isinstance(s, dict)] if isinstance(job, dict) else []
+        if not isinstance(job, dict) or not isinstance(job.get("steps"), list):
+            continue
+        head = [PR_HEAD_REF.search(yaml.safe_dump(s.get("env"), allow_unicode=True, width=10**9)) is not None
+                for s in steps]
+        # La exención del env es por paso, pero el árbol es del job: lo traído no se lee en otro paso.
+        if any(head) and not all(h or sibling_run_keeps_fetch_as_data(str(s.get("run", "")))
+                                 for s, h in zip(steps, head)):
+            return True
     for step in steps_of(doc):
         uses = str(step.get("uses", ""))
         if uses.startswith("actions/checkout@"):

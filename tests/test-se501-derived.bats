@@ -623,10 +623,18 @@ prt_wf() {  # prt_wf <fichero> <pasos YAML ya sangrados a 6>: workflow pull_requ
       'git clone --branch pr base copia && bash copia/build.sh' \
       'python3 -c "import os; os.system(\"cat FETCH_HEAD\")"'; do
     prt_wf "$f" "$fetch
-      - run: $run_cmd"
+      - run: |
+          $run_cmd"
     run python3 "$W" pr-secrets "$f"
-    [ "$status" -eq 1 ] || { echo "PASS indebido: $run_cmd"; false; }
+    [ "$status" -eq 1 ] || { echo "PASS indebido ($status): $run_cmd"; false; }
   done
+  # Traída a una rama propia, el otro paso no nombra FETCH_HEAD: lo para la lista de verbos.
+  prt_wf "$f" '      - env:
+          H: ${{ github.event.pull_request.head.sha }}
+        run: git fetch origin "$H:refs/heads/pr"
+      - run: git show pr:build.sh | bash'
+  run python3 "$W" pr-secrets "$f"
+  [ "$status" -eq 1 ] || { echo "PASS indebido ($status): git show pr:build.sh | bash"; false; }
   # Control: instalar una herramienta fijada y ejecutar el test de la base en el mismo job sigue en PASS.
   prt_wf "$f" "$fetch
       - run: |
