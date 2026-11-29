@@ -98,6 +98,17 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   [ "$status" -eq 1 ]
   [[ "$output" == *"scripts/a.sh:2:"* ]]
 }
+@test "dd of=, sort -o, destino de rsync y git worktree add a /tmp fijo salen 1" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\ndd if=a of=/tmp/dd.bin bs=1M\nsort -o /tmp/sorted.txt in\nsort --output=/tmp/s2.txt in\nrsync -a src/ /tmp/rs/\ngit worktree add /tmp/wt main\ngit worktree add -b x /tmp/wt2'
+  lint
+  [ "$status" -eq 1 ]
+  for n in 2 3 4 5 6 7; do [[ "$output" == *"scripts/a.sh:$n:"* ]]; done
+}
+@test "dd if=, rsync con origen en /tmp y git worktree remove no salen" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\ndd if=/tmp/entrada.bin of=salida.bin\nrsync -a /tmp/origen/ destino/\ngit worktree remove /tmp/wt\nsort /tmp/lee.txt'
+  lint
+  [ "$status" -eq 0 ]
+}
 @test "variable python a /tmp fijo con .mkdir sale 1" {
   mk scripts/t.py $'from pathlib import Path\nD = Path(os.environ.get("X", "/tmp/savia-spec-cache"))\nD.mkdir(parents=True)'
   lint
@@ -166,11 +177,37 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   run bash "$REPO/$LINT" --root "$R" --baseline "$R/base"
   [ "$status" -eq 0 ]
 }
-@test "lista base real: entradas de #1704 ausentes solo avisan (sale 0)" {
+@test "lista base real: entradas ausentes solo avisan (sale 0), una por entrada" {
+  # Genérico: no depende de qué entradas haya (al fusionarse #1704 se borran las suyas).
   run bash "$REPO/$LINT" --root "$R" --baseline "$REPO/scripts/lint-tmp-fijo.baseline"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"AVISO"*"scripts/pr-plan-gates.sh"* ]]
-  [[ "$output" == *"AVISO"*"scripts/resolve-pr-conflicts.sh"* ]]
+  entries="$(grep -vc -e '^#' -e '^$' "$REPO/scripts/lint-tmp-fijo.baseline")"
+  [ "$entries" -gt 0 ]
+  [ "$(grep -c '^AVISO: entrada de la lista base que ya no casa: ' <<<"$output")" -eq "$entries" ]
+  while IFS=$'\t' read -r f _; do
+    [[ "$output" == *"AVISO"*"$f"* ]]
+  done < <(grep -v -e '^#' -e '^$' "$REPO/scripts/lint-tmp-fijo.baseline")
+}
+@test "fuera de git los hallazgos salen ordenados por fichero" {
+  # orden de creación a, z, m: tmpfs lista al revés (m, z, a) y ext4 por hash
+  mk scripts/a.sh $'#!/usr/bin/env bash\necho x > /tmp/a.log'
+  mk scripts/z.sh $'#!/usr/bin/env bash\necho x > /tmp/z.log'
+  mk scripts/m.sh $'#!/usr/bin/env bash\necho x > /tmp/m.log'
+  lint
+  [ "$status" -eq 1 ]
+  got="$(grep -o '^scripts/[a-z]\.sh' <<<"$output" | tr '\n' ' ')"
+  [ "$got" = "scripts/a.sh scripts/m.sh scripts/z.sh " ]
+}
+@test "un modulo plantado en el directorio actual no se importa (python3 -I)" {
+  mkdir "$R/cwd"
+  printf 'import sys\nsys.exit(97)\n' > "$R/cwd/subprocess.py"
+  printf 'import sys\nsys.exit(97)\n' > "$R/cwd/re.py"
+  mk scripts/a.sh $'#!/usr/bin/env bash\necho x > /tmp/a.log'
+  cd "$R/cwd"
+  run bash "$REPO/$LINT" --root "$R" --no-baseline
+  cd "$REPO"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/a.sh:2:"* ]]
 }
 @test "AC: copia de un script real con echo x > /tmp/savia-fijo.log sale 1" {
   mkdir -p "$R/scripts"

@@ -235,6 +235,23 @@ lock_dir() {
   [[ "$output" == *"FAIL Generado desfasado: fake-artefacto"* ]]
 }
 
+@test "PR #1718: la tabla por defecto (que la CI ejecuta con --fresh-only) rechaza una ruta fija nueva en /tmp" {
+  table="$(awk "/^FRESH_CHECKS_DEFAULT='/{f=1;sub(/^FRESH_CHECKS_DEFAULT='/,\"\")} f{print} f&&/'\$/{exit}" "$REPO_ROOT/$SCRIPT")"
+  row="$(grep -F 'lint-tmp-fijo.sh' <<<"$table")"
+  [ -n "$row" ]
+  IFS='|' read -r _ check _ <<<"$row"
+  # --quick no la omite
+  [[ "$check" != *"sam.py check"* && "$check" != *"verify --only scm"* ]]
+  mkdir -p "$TMP/scripts"
+  cp "$REPO_ROOT/scripts/lint-tmp-fijo.sh" "$REPO_ROOT/scripts/lint-tmp-fijo.baseline" "$TMP/scripts/"
+  printf '#!/usr/bin/env bash\necho hola\n' > "$TMP/scripts/limpio.sh"
+  run bash -c "cd '$TMP' && $check"
+  [ "$status" -eq 0 ]
+  printf '#!/usr/bin/env bash\necho x > /tmp/savia-fijo.log\n' > "$TMP/scripts/malo.sh"
+  run bash -c "cd '$TMP' && $check"
+  [ "$status" -ne 0 ]
+}
+
 @test "CI: el paso --fresh-only no es opcional (sin continue-on-error ni if) y esta suite se ejecuta en CI" {
   ci="$REPO_ROOT/.github/workflows/ci.yml"
   step="$(awk '/- name: Generated artifacts fresh/{f=1;print;next} f&&/^      - name:/{exit} f' "$ci")"
