@@ -487,6 +487,26 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   passes 'gh pr -R o/r list'
 }
 
+# HOLD r4 P1-1: con el nombre de la orden sin resolver ($(echo gh), ${G:-gh}, "$G") la zona
+# previa al verbo no era cerrada: -$f se trataba como booleana y o/r pasaba por verbo. Una opción
+# con el NOMBRE sin resolver en esa zona bloquea; las opciones literales siguen sin juzgarse.
+@test "HOLD r4 P1-1: orden sin resolver con una opción construida con una expansión antes del verbo bloquea" {
+  both_block 'f=R; $(echo gh) pr -$f o/r merge 1'
+  both_block 'f=R; ${G:-gh} pr -$f o/r merge 1'
+  both_block 'f=R; `echo gh` pr -$f o/r merge 1'
+  both_block 'f=R; $(printf gh) pr -$f o/r merge 1'
+  both_block 'f=R; "$G" pr -$f o/r merge 1'
+  both_block 'f=R; "$G" pr -$f o/r review 1 -a'
+}
+
+@test "HOLD r4 P1-1: orden sin resolver con opciones literales o detrás del verbo sigue pasando" {
+  guard_passes '"$EDITOR" -x file.txt'
+  guard_passes '$PAGER -R log.txt'
+  guard_passes 'f=x; "$G" pr view 1 -$f'
+  passes '"$EDITOR" -x file.txt'
+  passes '$PAGER -R log.txt'
+}
+
 # HOLD r3 P2-1: bordes y seguridad del propio hook (calidad SPEC-055).
 @test "seguridad: el hook declara set -uo pipefail" {
   run grep -c 'set -uo pipefail' "$SCRIPT"
