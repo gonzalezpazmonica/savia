@@ -6,7 +6,7 @@
 
 | Total hooks | TS Guards | Git Hook mitigated | CI Job mitigated | NONE |
 |---|---|---|---|---|
-| 133 | 20 (15.0%) | 4 | 5 | 104 |
+| 134 | 21 (15.7%) | 4 | 5 | 104 |
 
 ## Bloqueantes sin cobertura ni mitigacion
 
@@ -14,8 +14,8 @@ Ninguno — AC-2.2 satisfecho.
 
 ## Cobertura real OpenCode
 
-- **TS Guards activos**: 20/133 (15.0%)
-- **Hooks sin cobertura TS**: 104 (78.2%)
+- **TS Guards activos**: 21/134 (15.7%)
+- **Hooks sin cobertura TS**: 104 (77.6%)
   - De los cuales son bloqueantes sin ninguna mitigacion: 0
   - Eventos no disponibles en OpenCode (degradacion aceptada): 36
 
@@ -28,6 +28,7 @@ Ninguno — AC-2.2 satisfecho.
 | FileChanged | file-changed-staleness.sh | no | NONE | telemetria | evento FileChanged no disponible en OpenCode — degradacion_documentada |
 | InstructionsLoaded | instructions-tracker.sh | no | NONE | telemetria | evento InstructionsLoaded no disponible en OpenCode — degradacion_documentada |
 | PostCompact | post-compaction.sh | no | NONE | warning | evento PostCompact no disponible en OpenCode — degradacion_documentada |
+| PostToolUse | prompt-injection-guard.sh | si | TS_GUARD | bloqueante | promptInjectionGuard |
 | PostToolUse | repeat-tool-guard.sh | no | NONE | bloqueante | degradacion_documentada: solo Claude Code |
 | PostToolUse | sycophancy-strip.sh | si | TS_GUARD | bloqueante | sycophancyGuard |
 | PostToolUse | agent-trace-log.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
