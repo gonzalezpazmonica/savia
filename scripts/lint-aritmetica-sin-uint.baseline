@@ -1,0 +1,474 @@
+# Lista base congelada de scripts/lint-aritmetica-sin-uint.sh (L1, regla 2) sobre origin/main 7a66d1a37.
+# Formato: fichero<TAB>variable<TAB>texto normalizado de la línea (sin número de línea).
+# Solo se quitan entradas: al arreglar un caso, borra su línea. Nunca se añaden para tapar uno nuevo.
+# Ramas en vuelo que arreglan entradas (al fusionarse solo avisan «ya no casa»): uint-lib-comun
+# (court-review.sh, coherence-court.sh), mut2b-supervivientes (overnight-sprint-loop.sh), #1701 barridos-restos.
+.claude/hooks/agent-hook-premerge.sh	LINES	if [[ "$LINES" -gt 150 ]]; then
+.claude/hooks/agent-trace-log.sh	TOKEN_BUDGET	OVERAGE=$((TOTAL_TOKENS - TOKEN_BUDGET))
+.claude/hooks/agent-trace-log.sh	TOKEN_BUDGET	OVERAGE_PCT=$(( (OVERAGE * 100) / TOKEN_BUDGET ))
+.claude/hooks/agent-trace-log.sh	TOKEN_BUDGET	if [[ "$TOKEN_BUDGET" -gt 0 ]] && [[ "$TOTAL_TOKENS" -gt "$TOKEN_BUDGET" ]]; then
+.claude/hooks/bash-output-compress.sh	SPILL_MAX_BYTES	if [[ -x "$SPILL_SCRIPT" ]] && { [[ $LINE_COUNT -gt $SPILL_MAX_LINES ]] || [[ $OUTPUT_BYTES -gt $SPILL_MAX_BYTES ]]; }; then
+.claude/hooks/bash-output-compress.sh	SPILL_MAX_LINES	if [[ -x "$SPILL_SCRIPT" ]] && { [[ $LINE_COUNT -gt $SPILL_MAX_LINES ]] || [[ $OUTPUT_BYTES -gt $SPILL_MAX_BYTES ]]; }; then
+.claude/hooks/context-drop-after-use.sh	MIN_LINES	if [[ "$LINE_COUNT" -lt "$MIN_LINES" ]]; then
+.claude/hooks/context-greedy-inject.sh	MIN_FILE_TOKENS	if (( TOKENS_GRAPH < MIN_FILE_TOKENS )); then
+.claude/hooks/context-greedy-inject.sh	TOKENS_GRAPH	if (( TOKENS_GRAPH < MIN_FILE_TOKENS )); then
+.claude/hooks/context-origin-stamp.sh	MIN_LINES	if [[ "$LINE_COUNT" -lt "$MIN_LINES" ]]; then
+.claude/hooks/context-sanitize-input.sh	THRESHOLD_WARN	elif [[ "$SCORE" -gt "$THRESHOLD_WARN" ]]; then
+.claude/hooks/context-sanitize-input.sh	THRESHOLD_BLOCK	if [[ "$SCORE" -ge "$THRESHOLD_BLOCK" ]]; then
+.claude/hooks/context-sanitize-input.sh	THRESHOLD_WARN	if [[ "$SCORE" -gt "$THRESHOLD_WARN" ]]; then
+.claude/hooks/cwd-changed-hook.sh	SPEC_COUNT	if [[ "$SPEC_COUNT" -gt 0 ]]; then
+.claude/hooks/delegation-guard.sh	DEPTH	if [[ "$DEPTH" -ge 1 ]]; then
+.claude/hooks/delegation-guard.sh	DEPTH	if [[ -n "$PROMPT" ]] && [[ "$DEPTH" -ge 1 ]]; then
+.claude/hooks/emotional-regulation-monitor.sh	SCORE	elif [[ $SCORE -ge 7 ]]; then LEVEL="high_stress"
+.claude/hooks/emotional-regulation-monitor.sh	SCORE	if [[ "$SCORE" -lt 5 ]]; then
+.claude/hooks/emotional-regulation-monitor.sh	SCORE	if [[ $SCORE -ge 9 ]]; then LEVEL="overload"
+.claude/hooks/live-progress-emitter.sh	START_TS	ELAPSED=$(( NOW_MS - START_TS ))
+.claude/hooks/memory-auto-capture.sh	last_ts	elapsed=$((now - last_ts))
+.claude/hooks/post-spec-edit-reindex.sh	last	elapsed=$((now - last))
+.claude/hooks/post-spec-edit-reindex.sh	COOLDOWN_SECONDS	if [[ "$elapsed" -lt "$COOLDOWN_SECONDS" ]]; then
+.claude/hooks/pre-llm-tabular-detect.sh	CSV_LINES	TOTAL_TABULAR=$((CSV_LINES + MD_LINES))
+.claude/hooks/pre-llm-tabular-detect.sh	MD_LINES	TOTAL_TABULAR=$((CSV_LINES + MD_LINES))
+.claude/hooks/pre-llm-tabular-detect.sh	mode	if ((mode == "keep") == (t == 1)) print line[i]
+.claude/hooks/protected-job-guard.sh	SAVIA_DELEGATION_DEPTH	elif [[ "${SAVIA_DELEGATION_DEPTH:-0}" -ge 1 ]]; then
+.claude/hooks/re-anchor-redlines.sh	ANCHOR_INTERVAL	if [[ "$((TURN_COUNT % ANCHOR_INTERVAL))" -eq 0 ]] && [[ "$TURN_COUNT" -gt 0 ]]; then
+.claude/hooks/session-init.sh	LP_ACTIVE	if [ "${LP_ACTIVE:-0}" -gt 0 ]; then
+.claude/hooks/spec156-token-budget-projection.sh	CTX_TARGET	PROJECTED=$(( PROMPT_TOKENS + CTX_TARGET ))
+.claude/hooks/stop-quality-gate.sh	SECRETS_FOUND	if [ "$SECRETS_FOUND" -gt 0 ]; then
+.claude/hooks/token-tracker-middleware.sh	MAX	PCT=$(( USED * 100 / MAX ))
+.claude/hooks/token-tracker-middleware.sh	USED	PCT=$(( USED * 100 / MAX ))
+.claude/hooks/token-tracker-middleware.sh	USED	[[ "$USED" -eq 0 ]] && exit 0 # Variables no disponibles → fail-safe
+projects/savia-vaults/scripts/install.sh	NODE_VERSION	if [[ "$NODE_VERSION" -lt 22 ]]; then
+scripts/agent-depth-limit.sh	MAX_DEPTH	[[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]] && depth_ok="false"
+scripts/agent-depth-limit.sh	MAX_DEPTH	[[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]] && depth_status="FAIL"
+scripts/agent-depth-limit.sh	MAX_DEPTH	if [[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]]; then
+scripts/agent-depth-limit.sh	MAX_DEPTH	if [[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]]; then
+scripts/agent-run-logger.sh	status	.[$status] = ((.[$status] // 0) + 1)
+scripts/agent-run-logger.sh	tool	.tools_invoked[$tool] = ((.tools_invoked[$tool] // 0) + 1) |
+scripts/agent-run-report.sh	count	if [[ "$count" -eq 0 ]]; then
+scripts/agent-size-audit.sh	baseline	if [[ "$violations" -gt "$baseline" ]]; then
+scripts/agent-size-audit.sh	baseline	if [[ "$violations" -lt "$baseline" ]]; then
+scripts/agent-size-remediation-plan.sh	BUDGET	TOTAL_BYTES_OVER=$((TOTAL_BYTES_OVER + size - BUDGET))
+scripts/agent-size-remediation-plan.sh	BUDGET	[[ "$size" -le "$BUDGET" ]] && continue
+scripts/agent-size-remediation-plan.sh	BUDGET	[[ "$size" -le "$BUDGET" ]] && continue
+scripts/agent-size-remediation-plan.sh	TOP	[[ $n -ge $TOP ]] && break
+scripts/agent-size-remediation-plan.sh	TOP	[[ $n -ge $TOP ]] && break
+scripts/agent-size-remediation-plan.sh	size	echo $(( size * 15 / 100 )) # 15%
+scripts/agent-size-remediation-plan.sh	size	echo $(( size * 3 / 10 )) # 30% savings
+scripts/agent-size-remediation-plan.sh	block_count	elif [[ "$block_count" -ge 1 ]]; then
+scripts/agent-size-remediation-plan.sh	block_count	if [[ "$block_count" -ge 3 ]]; then
+scripts/agent-size-remediation-plan.sh	BUDGET	if [[ "$size" -gt "$BUDGET" ]]; then
+scripts/agent-size-remediation-plan.sh	BUDGET	offenders_json+="{\"file\":\"$rel\",\"size_bytes\":$size,\"over_budget\":$((size - BUDGET)),\"extractable_blocks\":\"$blocks\",\"estimated_savings_bytes\":$savings},"
+scripts/agent-size-remediation-plan.sh	BUDGET	over=$((size - BUDGET))
+scripts/agent-wait-idle.sh	TIMEOUT	if [[ $ELAPSED -ge $TIMEOUT ]]; then
+scripts/agent-wait-idle.sh	IDLE_THRESHOLD	if [[ $IDLE_DURATION -ge $IDLE_THRESHOLD ]]; then
+scripts/agents-catalog-sync.sh	catalog_rows	[[ "$catalog_rows" -gt 0 ]] && catalog_rows=$((catalog_rows - 1))
+scripts/always-on/detectors/memory-consolidation.sh	THRESHOLD	if [[ "$TOTAL" -ge "$THRESHOLD" ]] || [[ "$DAYS_SINCE" -ge 7 ]]; then
+scripts/always-on/detectors/memory-consolidation.sh	TOTAL	if [[ "$TOTAL" -ge "$THRESHOLD" ]] || [[ "$DAYS_SINCE" -ge 7 ]]; then
+scripts/always-on/detectors/memory-consolidation.sh	TOTAL	if [[ -z "$TOTAL" ]] || [[ "$TOTAL" -eq 0 ]]; then
+scripts/architectural-vocabulary-audit.sh	VIOLATIONS	if [ "$VIOLATIONS" -gt 0 ]; then
+scripts/audit-all-bats.sh	MIN_SCORE	if [[ "$score" -lt "$MIN_SCORE" ]]; then
+scripts/audit-all-bats.sh	MAX_PARALLEL	while [[ $(jobs -rp | wc -l) -ge $MAX_PARALLEL ]]; do
+scripts/audit-receipts.sh	seq	seq=$((seq + 1))
+scripts/backlog-pbi-crud.sh	counter	counter=$((counter + 1))
+scripts/baseline-tighten.sh	PREVIOUS	elif [[ "$CURRENT" -lt "$PREVIOUS" ]]; then
+scripts/baseline-tighten.sh	PREVIOUS	if [[ "$CURRENT" -gt "$PREVIOUS" ]]; then
+scripts/blast-radius.sh	max_depth	[[ "$cdepth" -gt "$max_depth" ]] && continue
+scripts/blast-radius.sh	d	elif [[ "$d" -eq 2 ]]; then echo "MEDIUM"
+scripts/blast-radius.sh	d	elif [[ "$d" -eq 2 ]]; then echo 6
+scripts/blast-radius.sh	s	elif [[ "$s" -le 50 ]]; then echo "MEDIUM"
+scripts/blast-radius.sh	s	elif [[ "$s" -le 80 ]]; then echo "HIGH"
+scripts/blast-radius.sh	d	if [[ "$d" -eq 1 ]]; then echo "HIGH"
+scripts/blast-radius.sh	d	if [[ "$d" -eq 1 ]]; then echo 10
+scripts/blast-radius.sh	s	if [[ "$s" -le 20 ]]; then echo "LOW"
+scripts/changelog-consolidate.sh	first_header	sed -n "1,$((first_header-1))p" "$CHANGELOG"
+scripts/check-daemon-auth.sh	STALE_THRESHOLD_SECONDS	if [ "$age_minutes" != "null" ] && [ "$age_minutes" -gt $(( STALE_THRESHOLD_SECONDS / 60 )) ]; then
+scripts/ci-bats-deps.sh	bats_latest	if [[ "${bats_latest%.*}" -gt "${deps_latest%.*}" ]]; then
+scripts/ci-extended-checks.sh	compliance	if [[ "$compliance" -ge "$floor" ]]; then
+scripts/ci-extended-checks.sh	baseline_count	if [[ "$current_count" -le "$baseline_count" ]]; then
+scripts/ci-extended-checks.sh	current_count	if [[ "$current_count" -le "$baseline_count" ]]; then
+scripts/ci-extended-checks.sh	baseline_count	if [[ "$current_count" -lt "$baseline_count" ]]; then
+scripts/ci-extended-checks.sh	current_count	if [[ "$current_count" -lt "$baseline_count" ]]; then
+scripts/ci-extended-checks.sh	hook_base	if [[ "$hook_cur" -le "$hook_base" ]]; then
+scripts/ci-extended-checks.sh	hook_cur	if [[ "$hook_cur" -le "$hook_base" ]]; then
+scripts/ci-extended-checks.sh	hook_base	if [[ "$hook_cur" -lt "$hook_base" ]]; then
+scripts/ci-extended-checks.sh	hook_cur	if [[ "$hook_cur" -lt "$hook_base" ]]; then
+scripts/ci-failure-tracker.sh	failures	[[ "$total" -gt 0 ]] && fail_pct=$(( failures * 100 / total ))
+scripts/ci-select-bats.sh	FULL_THRESHOLD	if [[ "$SELECTED_COUNT" -gt $(( TOTAL_TESTS * FULL_THRESHOLD / 100 )) ]]; then
+scripts/code-twin-load.sh	CONTEXT_USED	if [[ "$CONTEXT_USED" -ge 80 ]]; then
+scripts/coherence-court.sh	max	[[ "$value" -le "$max" ]] || die "$name out of range 0-$max: '$value'"
+scripts/context-aging.sh	epoch	echo $(( (NOW_EPOCH - epoch) / 86400 ))
+scripts/context-aging.sh	epoch	if [ "$epoch" -eq 0 ]; then
+scripts/context-capability-check.sh	VERBOSE	OK|OK_DEFAULT) [[ "${VERBOSE:-0}" -eq 1 ]] && echo "ok [$status] $file — $msg" ;;
+scripts/context-compaction-policy.sh	max	if [[ "$max" -eq 0 ]]; then
+scripts/context-compaction-policy.sh	max	local pct=$(( (used * 100) / max ))
+scripts/context-compaction-policy.sh	used	local pct=$(( (used * 100) / max ))
+scripts/context-condenser.sh	KEEP_HEAD	MIDDLE=$(( LINE_COUNT - KEEP_HEAD - KEEP_TAIL ))
+scripts/context-condenser.sh	KEEP_HEAD	MIDDLE=$(( LINE_COUNT - KEEP_HEAD - KEEP_TAIL ))
+scripts/context-condenser.sh	KEEP_TAIL	MIDDLE=$(( LINE_COUNT - KEEP_HEAD - KEEP_TAIL ))
+scripts/context-condenser.sh	KEEP_TAIL	MIDDLE=$(( LINE_COUNT - KEEP_HEAD - KEEP_TAIL ))
+scripts/context-condenser.sh	MAX_SIZE	if [[ "$LINE_COUNT" -gt "$MAX_SIZE" ]]; then
+scripts/context-condenser.sh	MAX_SIZE	if [[ "$LINE_COUNT" -le "$MAX_SIZE" ]]; then
+scripts/context-drop-metrics.sh	N_TOTAL	if [[ "$N_TOTAL" -gt 0 ]]; then
+scripts/context-jit-lint.sh	pt	total_preload_tokens=$(( total_preload_tokens + pt ))
+scripts/context-jit-lint.sh	tokens	total_tokens_all=$(( total_tokens_all + tokens ))
+scripts/context-meter.sh	ROT_CRITICAL	"$BAND" "$ACTION" "$((10#$ROT_YELLOW))" "$((10#$ROT_RED))" "$((10#$ROT_CRITICAL))")
+scripts/context-meter.sh	ROT_RED	"$BAND" "$ACTION" "$((10#$ROT_YELLOW))" "$((10#$ROT_RED))" "$((10#$ROT_CRITICAL))")
+scripts/context-meter.sh	ROT_YELLOW	"$BAND" "$ACTION" "$((10#$ROT_YELLOW))" "$((10#$ROT_RED))" "$((10#$ROT_CRITICAL))")
+scripts/context-meter.sh	ROT_CRITICAL	(( 10#$ROT_YELLOW < 10#$ROT_RED && 10#$ROT_RED < 10#$ROT_CRITICAL )) \
+scripts/context-meter.sh	ROT_RED	(( 10#$ROT_YELLOW < 10#$ROT_RED && 10#$ROT_RED < 10#$ROT_CRITICAL )) \
+scripts/context-meter.sh	ROT_YELLOW	(( 10#$ROT_YELLOW < 10#$ROT_RED && 10#$ROT_RED < 10#$ROT_CRITICAL )) \
+scripts/context-meter.sh	PCT_ARG	check_pct "$PCT_ARG"; PCT=$((10#$PCT_ARG)); HAVE_PCT=true; SOURCE="arg"
+scripts/context-meter.sh	ROT_RED	elif (( PCT >= 10#$ROT_RED )); then BAND="rojo"; ACTION="compact"
+scripts/context-meter.sh	ROT_YELLOW	elif (( PCT >= 10#$ROT_YELLOW )); then BAND="amarillo"; ACTION="plan-cut"
+scripts/context-meter.sh	THRESHOLD_WARN	elif (( PCT >= 10#$THRESHOLD_WARN )); then STATUS="warn"
+scripts/context-meter.sh	1	if (( 10#$2 > 0 && 10#$1 > 10#$2 )); then die "used $1 exceeds max $2"; fi
+scripts/context-meter.sh	2	if (( 10#$2 > 0 && 10#$1 > 10#$2 )); then die "used $1 exceeds max $2"; fi
+scripts/context-meter.sh	ROT_CRITICAL	if (( PCT >= 10#$ROT_CRITICAL )); then BAND="critico"; ACTION="clear"
+scripts/context-meter.sh	THRESHOLD_CRITICAL	if (( PCT >= 10#$THRESHOLD_CRITICAL )); then STATUS="critical"
+scripts/context-meter.sh	1	is_uint "$1" && (( 10#$1 <= 100 )) || die "pct '$1' must be an integer 0-100"
+scripts/context-preflight-check.sh	CTX_TARGET	PROJECTED=$(( PROMPT_TOKENS + CTX_TARGET + FILE_TOKENS + SKILL_TOKENS ))
+scripts/context-restate-anchor.sh	RATIO_INT	if ! $FORCE && (( RATIO_INT <= 20 )); then
+scripts/contract-pin.sh	cv	[ "$pv" -lt "$cv" ] || violations+=("$name: previous v$pv >= current v$cv")
+scripts/contract-pin.sh	max_ver	[ "$ver" -gt "$max_ver" ] || die "pin: --version $ver debe ser > $max_ver (una versión vieja nunca recupera autoridad)"
+scripts/contract-pin.sh	ver	[ "$ver" -gt "$max_ver" ] || die "pin: --version $ver debe ser > $max_ver (una versión vieja nunca recupera autoridad)"
+scripts/contract-pin.sh	cur	if [ "$schema" -gt "$cur" ]; then
+scripts/contract-pin.sh	schema	if [ "$schema" -gt "$cur" ]; then
+scripts/contract-pin.sh	cur	if [ "$schema" -lt "$cur" ]; then
+scripts/contract-pin.sh	schema	if [ "$schema" -lt "$cur" ]; then
+scripts/contract-pin.sh	max_ver	new_ver=$((10#$max_ver + 1))
+scripts/court-review.sh	n	if [[ "$n" -gt "$max" ]]; then
+scripts/court-review.sh	max	if [[ "$value" -gt "$max" ]]; then
+scripts/credential-proxy.sh	path	age_h=$(( ($(date +%s) - $(stat -c %Y "$path" 2>/dev/null || stat -f %m "$path" 2>/dev/null || echo 0)) / 3600 ))
+scripts/criticality-engine.sh	mod	echo $(( (ref - mod) / 86400 ))
+scripts/criticality-scoring.sh	v	(( v > 5 )) && v=5
+scripts/criticality-scoring.sh	sp	c=$(( (sp + 3) / 4 )); (( c > 5 )) && c=5; (( c < 1 )) && c=1
+scripts/criticality-scoring.sh	1	conf_tenths() { echo $(( 50 * ${1:-100} / 100 )); }
+scripts/criticality-scoring.sh	deps	echo $(( impact*W_IMPACT + urgency*W_URGENCY + deps*W_DEPS + c10*W_CONF/10 + ei*W_EFFORT ))
+scripts/criticality-scoring.sh	impact	echo $(( impact*W_IMPACT + urgency*W_URGENCY + deps*W_DEPS + c10*W_CONF/10 + ei*W_EFFORT ))
+scripts/criticality-scoring.sh	urgency	echo $(( impact*W_IMPACT + urgency*W_URGENCY + deps*W_DEPS + c10*W_CONF/10 + ei*W_EFFORT ))
+scripts/criticality-scoring.sh	days	elif (( days <= 30 )); then echo 90
+scripts/criticality-scoring.sh	days	elif (( days <= 60 )); then echo 75
+scripts/criticality-scoring.sh	days	elif (( days <= 90 )); then echo 50
+scripts/criticality-scoring.sh	base	elif (( days_left <= 14 )); then v=$((base + 1))
+scripts/criticality-scoring.sh	days_left	elif (( days_left <= 14 )); then v=$((base + 1))
+scripts/criticality-scoring.sh	base	elif (( days_left <= 2 )); then v=$((base + 3))
+scripts/criticality-scoring.sh	days_left	elif (( days_left <= 2 )); then v=$((base + 3))
+scripts/criticality-scoring.sh	base	elif (( days_left <= 7 )); then v=$((base + 2))
+scripts/criticality-scoring.sh	days_left	elif (( days_left <= 7 )); then v=$((base + 2))
+scripts/criticality-scoring.sh	s	elif (( s >= 200 )); then echo "P2 Medium"
+scripts/criticality-scoring.sh	s	elif (( s >= 300 )); then echo "P1 High"
+scripts/criticality-scoring.sh	v	for i in 1 2 3 4 5; do if (( i <= v )); then b+="█"; else b+="░"; fi; done
+scripts/criticality-scoring.sh	days	if (( days <= 14 )); then echo 100
+scripts/criticality-scoring.sh	days_left	if (( days_left <= 0 )); then v=5
+scripts/criticality-scoring.sh	s	if (( s >= 400 )); then echo "P0 Critical"
+scripts/criticality-scoring.sh	1	score_display() { printf '%d.%02d\n' $(( $1 / 100 )) $(( $1 % 100 )); }
+scripts/debt-budget-check.sh	TARGET	[[ -n "$OLD_TARGET" && "$TARGET" -gt "$OLD_TARGET" ]] && {
+scripts/debt-budget-check.sh	TARGET	if [[ "$CURRENT" -gt "$TARGET" ]]; then
+scripts/doc-counts-check.sh	declared_agents	diff_agents=$(( real_agents - declared_agents ))
+scripts/doc-health-audit.sh	count	TBD_COUNT=$((TBD_COUNT + count))
+scripts/dual-estimate.sh	team_h	local net_h=$(echo "scale=1; $team_h - $total_review_h" | bc 2>/dev/null || echo "$((team_h - total_review_min / 60))")
+scripts/dual-estimate.sh	total_review_min	local pct=$((total_review_min * 100 / team_min))
+scripts/dual-estimate.sh	team_h	local team_min=$((team_h * 60))
+scripts/dual-estimate.sh	agent_tasks	local total_review_min=$((agent_tasks * review_per_task))
+scripts/dual-estimate.sh	review_per_task	local total_review_min=$((agent_tasks * review_per_task))
+scripts/emergency-plan.sh	2	else RAM_GB=$(( $(grep MemTotal /proc/meminfo 2>/dev/null | awk '{print $2}' || echo 0) / 1024 / 1024 )); fi
+scripts/emergency-setup.sh	RAM_KB	RAM_GB=$(( (${RAM_KB:-0} + 524288) / 1048576 ))
+scripts/emergency-status.sh	RAM_FREE_KB	RAM_FREE_GB=$(( ${RAM_FREE_KB:-0} / 1048576 ))
+scripts/emergency-status.sh	RAM_KB	RAM_GB=$(( (${RAM_KB:-0} + 524288) / 1048576 ))
+scripts/emotional-state-tracker.sh	current	local new=$((current + 1))
+scripts/emotional-state-tracker.sh	count	total=$((total + count * weight))
+scripts/enterprise/bench-match.sh	THRESHOLD	if (( $(awk -v p="$match_pct" -v t="$THRESHOLD" 'BEGIN{print (p >= t) ? 1 : 0}') == 0 )); then
+scripts/enterprise/bench-match.sh	t	if (( $(awk -v p="$match_pct" -v t="$THRESHOLD" 'BEGIN{print (p >= t) ? 1 : 0}') == 0 )); then
+scripts/enterprise/client-health-score.sh	done	score=$(( done * 100 / total ))
+scripts/enterprise/client-health-score.sh	nps_val	score=$(( nps_val * 10 ))
+scripts/enterprise/compliance-check.sh	1	[[ "$(substantive_lines "$1")" -ge "$MIN_LINES" ]] || return 2
+scripts/enterprise/compliance-check.sh	1	need_val() { [[ "$1" -ge 2 ]] || die "$2 requires a value"; }
+scripts/enterprise/daily-activation-plan.sh	BUDGET_TOKENS	AVAILABLE_AGENTS=$(( BUDGET_TOKENS - RESERVED_CONVERSATION ))
+scripts/enterprise/daily-activation-plan.sh	BUDGET_TOKENS	RESERVED_CONVERSATION=$(( BUDGET_TOKENS * 32 / 100 ))
+scripts/enterprise/governance-audit-trail.sh	1	[[ "$(tr -d '\000' < "$1" | wc -c)" -eq "$(wc -c < "$1")" ]]
+scripts/enterprise/governance-audit-trail.sh	1	need_val() { [[ "$1" -ge 2 ]] || usage_err "$2 requires a value"; }
+scripts/enterprise/project-valuation.sh	1	elif (( $(echo "$strategic_value >= 4" | awk '{print ($1 >= 4)}') )); then
+scripts/enterprise/project-valuation.sh	1	if (( $(echo "$strategic_value >= 7" | awk '{print ($1 >= 7)}') )); then
+scripts/enterprise/rbac-check.sh	exit_code	**{'allowed': $([[ $exit_code -eq 0 ]] && echo 'True' || echo 'False')})
+scripts/enterprise/rbac-check.sh	exit_code	d['allowed'] = $([[ $exit_code -eq 0 ]] && echo 'True' || echo 'False')
+scripts/estimate-calibrate.sh	COUNT	elif [[ "$COUNT" -gt 0 ]]; then
+scripts/estimate-calibrate.sh	COUNT	if [[ "$COUNT" -ge "$MIN_SAMPLES" ]]; then
+scripts/estimate-calibrate.sh	MIN_SAMPLES	if [[ "$COUNT" -ge "$MIN_SAMPLES" ]]; then
+scripts/estimate-convert.sh	MIN_SAMPLES	if [[ -z "$EMPIRICAL_SPEEDUP" ]] || [[ "$SAMPLE_COUNT" -lt "$MIN_SAMPLES" ]]; then
+scripts/eval-agent.sh	ci	local drop=$((pi - ci))
+scripts/eval-agent.sh	pi	local drop=$((pi - ci))
+scripts/eval-lint.sh	nnot	[[ "$nnot" == "null" || "$nnot" -lt 1 ]] && fail_case "$file:${idx}[${id}]: should_not_trigger vacío"
+scripts/eval-lint.sh	ntrig	[[ "$ntrig" == "null" || "$ntrig" -lt 1 ]] && fail_case "$file:${idx}[${id}]: should_trigger vacío"
+scripts/eval-lint.sh	cap	[[ "${cap:-0}" -lt 1 ]] && fail_case "$file: cobertura capabilities=$cap < 1"
+scripts/eval-lint.sh	nnot	[[ "${nnot:-0}" -lt 4 ]] && fail_case "$file: cobertura route_to=$nnot < 4"
+scripts/eval-lint.sh	ntrig	[[ "${ntrig:-0}" -lt 5 ]] && fail_case "$file: cobertura should_trigger=$ntrig < 5"
+scripts/eval-lint.sh	nnot	while [[ $i -lt ${nnot:-0} ]]; do
+scripts/eval-workspace.sh	max	if [[ $lines -le $max ]]; then pass "$label: $lines líneas (≤$max)"
+scripts/executive-audit.sh	COVERAGE_PCT	COVERAGE_CONTRIB=$(( (COVERAGE_PCT * 20) / 100 ))
+scripts/executive-audit.sh	HEALTH_SCORE	HEALTH_CONTRIB=$(( (HEALTH_SCORE * 20) / 100 ))
+scripts/executive-audit.sh	SEC_FINDINGS	SEC_CONTRIB=0; [ "$SEC_FINDINGS" -eq 0 ] && SEC_CONTRIB=20
+scripts/executive-audit.sh	1	pct() { [ "$2" -eq 0 ] && echo 0 || echo $(( ($1 * 100) / $2 )); }
+scripts/executive-audit.sh	2	pct() { [ "$2" -eq 0 ] && echo 0 || echo $(( ($1 * 100) / $2 )); }
+scripts/exit-drill-execute.sh	t0	local duration=$((t1 - t0))
+scripts/fix-survival-check.sh	1	since_date() { date -u -d "$1 days ago" +"%Y-%m-%d" 2>/dev/null || python3 -c "from datetime import date, timedelta; print((date.today()-timedelta(days=$1)).isoformat())"; }
+scripts/focal-status.sh	switches	elif [[ $switches -le 6 ]]; then
+scripts/focal-status.sh	switches	if [[ $switches -le 3 ]]; then
+scripts/focal-status.sh	n	if [[ ${#s} -gt $n ]]; then
+scripts/focal-status.sh	n	printf '%s' "${s:0:$((n-1))}…"
+scripts/fork-agents.sh	cac	total_cached=$(( total_cached + cac ))
+scripts/fork-agents.sh	inp	total_input=$(( total_input + inp ))
+scripts/git-history-secret-scan.sh	TOTAL_COMMITS	if [[ "$TOTAL_COMMITS" -gt "$MAX_COMMITS" ]]; then
+scripts/guardrail-audit.sh	AGENTS	echo "| **total guardrails** | **$((HOOKS + AGENTS + RULES + SKILLS))** |"
+scripts/guardrail-audit.sh	HOOKS	echo "| **total guardrails** | **$((HOOKS + AGENTS + RULES + SKILLS))** |"
+scripts/guardrail-audit.sh	RULES	echo "| **total guardrails** | **$((HOOKS + AGENTS + RULES + SKILLS))** |"
+scripts/guardrail-audit.sh	SKILLS	echo "| **total guardrails** | **$((HOOKS + AGENTS + RULES + SKILLS))** |"
+scripts/hashline-edit.sh	MATCH_LINENO	CENTER_LINENO=$(( MATCH_LINENO + CENTER_OFFSET ))
+scripts/hashline-guard.sh	anchor_line_count	file_section=$(sed -n "${match_lineno},$((match_lineno + anchor_line_count - 1))p" "$file")
+scripts/hashline-guard.sh	match_lineno	file_section=$(sed -n "${match_lineno},$((match_lineno + anchor_line_count - 1))p" "$file")
+scripts/hashline-guard.sh	match_lineno	local center_lineno=$(( match_lineno + center_offset ))
+scripts/hashline-guard.sh	anchor_line_count	local center_offset=$(( anchor_line_count / 2 ))
+scripts/hashline-guard.sh	lineno	local end=$(( lineno + 1 ))
+scripts/hashline-guard.sh	lineno	local start=$(( lineno - 1 ))
+scripts/hook-assignment-rule.sh	doc_score	elif [[ "$doc_score" -gt "$hook_score" ]]; then
+scripts/hook-assignment-rule.sh	boost	hook_score=$((hook_score + boost))
+scripts/hook-assignment-rule.sh	hook_score	hook_score=$((hook_score + boost))
+scripts/hook-assignment-rule.sh	doc_score	if [[ "$hook_score" -gt "$doc_score" ]]; then
+scripts/hook-bench-all.sh	RUNS	if [[ "$RUNS" -lt 1 || "$RUNS" -gt 20 ]]; then
+scripts/hook-bench-all.sh	CONFIRM_RUNS	if [[ "$p50" -gt "$SLA_CRITICAL_MS" && "$CONFIRM_RUNS" -gt "$RUNS" ]]; then
+scripts/hook-bench-all.sh	RUNS	if [[ "$p50" -gt "$SLA_CRITICAL_MS" && "$CONFIRM_RUNS" -gt "$RUNS" ]]; then
+scripts/hook-latency-audit.sh	iters	echo $(( total_ns / iters / 1000000 )) # ms average
+scripts/hook-latency-audit.sh	iters	for ((i=0; i<iters; i++)); do
+scripts/hook-latency-audit.sh	BASELINE	if [[ "$LATENCY_VIOLATIONS" -gt "$BASELINE" ]]; then
+scripts/hook-latency-audit.sh	sla	if [[ "$latency" -gt "$sla" ]]; then
+scripts/hook-latency-bench.sh	effective_threshold	if [[ "$avg_ms" -gt "$effective_threshold" ]]; then
+scripts/hook-latency-bench.sh	THRESHOLD_MS	stop_threshold_ms=$(( THRESHOLD_MS * 5 / 2 )) # 500ms for 200ms base
+scripts/hook-latency-budget.sh	iters	echo $(( total_ns / iters / 1000000 ))
+scripts/hook-latency-budget.sh	iters	for ((i=0; i<iters; i++)); do
+scripts/hook-latency-budget.sh	hbudget	if [[ "$latency" -gt "$hbudget" ]]; then
+scripts/hook-multihandler-baseline.sh	expected_exit	elif [[ "$expected_exit" -eq 0 && "$actual_exit" -eq 0 ]]; then outcome="tn"
+scripts/hook-multihandler-baseline.sh	expected_exit	elif [[ "$expected_exit" -ne 0 && "$actual_exit" -eq 0 ]]; then outcome="fn"
+scripts/hook-multihandler-baseline.sh	expected_exit	if [[ "$expected_exit" -eq 0 && "$actual_exit" -ne 0 ]]; then outcome="fp"
+scripts/hook-pii-gate.sh	TOTAL	if [[ "$TOTAL" -gt 0 ]]; then
+scripts/hook-pii-gate.sh	count	local count; count=$(cat "$FINDINGS_FILE"); echo $((count + 1)) > "$FINDINGS_FILE"
+scripts/hook-pii-gate.sh	count	printf "%b[%d] %s:%d — %s%b\n" "$RED" "$((count + 1))" "$1" "$2" "$3" "$NC"
+scripts/hook-test-coverage-audit.sh	BASELINE	[[ "$COUNT" -gt "$BASELINE" ]] && EXIT=1
+scripts/hook-test-coverage-audit.sh	MIN_LINES	if [[ "$lines" -ge "$MIN_LINES" ]]; then
+scripts/iac-security-baseline.sh	COUNT	if [[ "$COUNT" -eq 0 ]]; then
+scripts/image-relevance-filter.sh	count	if [[ "$count" -ge 3 ]] && ! grep -qFx "$sha" "$SKIP_LIST" 2>/dev/null; then
+scripts/judge-trigger-detector.sh	ignored_count	if [[ "$ignored_count" -ge "$max_ignored" ]]; then
+scripts/judge-trigger-detector.sh	max_ignored	if [[ "$ignored_count" -ge "$max_ignored" ]]; then
+scripts/jwt-mint.sh	ttl	local exp=$(( now + ttl ))
+scripts/learning-guard.sh	vendor_hits	if [[ $vendor_hits -gt 0 ]]; then violations=$((violations + 1)); fi
+scripts/learning-guard.sh	1	need_value() { [[ $1 -ge 2 ]] || { echo "ERROR: $2 needs a value" >&2; exit 2; }; }
+scripts/learning-report.sh	ACTIVATED	if awk -v d="$DELTA" 'BEGIN{exit !(d<=0)}' && [[ "$ACTIVATED" -eq 0 ]]; then
+scripts/lib/adb-wrapper.sh	interval	if ! _adb_is_uint "$interval" || (( interval < 1 )); then
+scripts/lib/adb-wrapper.sh	timeout	local deadline=$(( SECONDS + timeout ))
+scripts/lib/adb-wrapper.sh	seconds	printf '%s.000' "$(( now - seconds ))"
+scripts/llm-training/prepare-training-data.sh	LIMIT	[[ $LIMIT -gt 0 && $count -ge $LIMIT ]] && break
+scripts/loop-budget-check.sh	UPDATE_TOKENS_N	NEW_TOTAL=$(( TOKENS_USED_TODAY + UPDATE_TOKENS_N ))
+scripts/loop-budget-check.sh	CI_STREAK	if [[ "$CI_STREAK" -ge 3 ]]; then
+scripts/loop-budget-check.sh	DAILY_TOKEN_CAP	if [[ "$DAILY_TOKEN_CAP" -eq 0 ]]; then
+scripts/loop-budget-check.sh	DAILY_TOKEN_CAP	if [[ "$DAILY_TOKEN_CAP" -eq 0 ]]; then
+scripts/loop-budget-check.sh	DAILY_TOKEN_CAP	if [[ "$DAILY_TOKEN_CAP" -gt 0 ]] && [[ "$TOKENS_USED_TODAY" -ge "$DAILY_TOKEN_CAP" ]]; then
+scripts/mcp-security-audit.sh	code	[[ "$code" -eq 0 ]] && { code=2; result=unknown; gap="osv-receipt:unreadable"; reason="recibo no escrito"; }
+scripts/mcp-security-audit.sh	MIN_SEVERITY	if [[ "$(sev_rank "$MIN_SEVERITY")" -eq 0 ]]; then
+scripts/memory-canary-check.sh	SOFT_CAP	[[ "$LINES" -gt "$SOFT_CAP" ]] && ERRORS+=("lines_over_cap:$LINES/$SOFT_CAP")
+scripts/memory-canary-check.sh	DUPS	[[ "${DUPS:-0}" -gt 0 ]] && ERRORS+=("topic_key_duplicates:$DUPS")
+scripts/memory-canary-check.sh	MALFORMED	[[ "${MALFORMED:-0}" -gt 0 ]] && ERRORS+=("malformed_entries:$MALFORMED")
+scripts/memory-hygiene.sh	dup_count	if (( dup_count > 0 )); then
+scripts/memory-hygiene.sh	MAX_INDEX_LINES	if (( line_count > MAX_INDEX_LINES )) && ! is_dry_run; then
+scripts/memory-hygiene.sh	MAX_INDEX_LINES	truncated=$(( line_count - MAX_INDEX_LINES ))
+scripts/memory-recall-audit.sh	cap	additional=$((sim_k - cap))
+scripts/memory-recall-audit.sh	sim_k	additional=$((sim_k - cap))
+scripts/memory-recall-audit.sh	util_num	elif [[ $util_num -ge 60 ]]; then
+scripts/memory-recall-audit.sh	cap	excluded=$((total_entries - cap))
+scripts/memory-recall-audit.sh	cap	if [[ $cap -gt 0 ]]; then
+scripts/memory-recall-audit.sh	cap	if [[ $sim_k -gt $cap ]]; then
+scripts/memory-recall-audit.sh	sim_k	if [[ $sim_k -gt $cap ]]; then
+scripts/memory-recall-audit.sh	cap	if [[ $total_entries -gt $cap ]]; then
+scripts/memory-recall-audit.sh	util_num	if [[ $util_num -ge 80 ]]; then
+scripts/memory-recall-audit.sh	cap	recommendation="WARN: Utilización ≥80% ($utilization%). Considerar subir cap a $((cap * 2))."
+scripts/memory-store.sh	soft_cap	if (( entry_count > soft_cap )); then
+scripts/memory-tier-rotate.sh	MEMORY_TIER_A_CAP	TIER_B=$(echo "${INDEX_DATA}" | tail -n +$((MEMORY_TIER_A_CAP + 1)))
+scripts/memory-tier-rotate.sh	TOTAL_FILES	if [[ "${TOTAL_FILES}" -eq 0 ]]; then
+scripts/memory-write-gate.sh	CONFIDENCE_THRESHOLD	if (( $(echo "$confidence < $CONFIDENCE_THRESHOLD" | bc -l 2>/dev/null || echo 0) )); then
+scripts/memory-write-gate.sh	RELEVANCE_MIN_CONCEPTS	if (( concept_count < RELEVANCE_MIN_CONCEPTS )); then
+scripts/memory-write-gate.sh	STABILITY_MAX_UPDATES	if (( update_count >= STABILITY_MAX_UPDATES )); then
+scripts/memvid-probe.sh	DISK_FREE_GB	if [[ "${DISK_FREE_GB:-0}" -lt 2 ]]; then
+scripts/nidos-dev-lib.sh	port	port=$((port + 1))
+scripts/ollama-hardware-check.sh	ram_mb	echo $(( ram_mb * 4 / 10 ))
+scripts/ollama-hardware-check.sh	vram_mb	echo $(( vram_mb * 8 / 10 ))
+scripts/ollama-hardware-check.sh	max_size_mb	elif [[ "$max_size_mb" -ge 1000 ]]; then
+scripts/ollama-hardware-check.sh	max_size_mb	elif [[ "$max_size_mb" -ge 2000 ]]; then
+scripts/ollama-hardware-check.sh	max_size_mb	elif [[ "$max_size_mb" -ge 3400 ]]; then
+scripts/ollama-hardware-check.sh	max_size_mb	elif [[ "$max_size_mb" -ge 4500 ]]; then
+scripts/ollama-hardware-check.sh	max_size_mb	elif [[ "$max_size_mb" -ge 8000 ]]; then
+scripts/ollama-hardware-check.sh	max_size_mb	if [[ "$max_size_mb" -ge 15000 ]]; then
+scripts/ollama-hardware-check.sh	vram_mb	if [[ "$vram_mb" -gt 0 ]]; then
+scripts/ollama-hardware-check.sh	model_size_mb	tps=$(( (bandwidth * 1024 * 55) / (model_size_mb * 100) ))
+scripts/opencode-migration-smoke.sh	ROWS	if [[ "$ROWS" -ge 50 ]]; then
+scripts/opencode-parity-audit.sh	base	if [[ "$gap" -gt "$base" ]]; then
+scripts/operational-point-selector.sh	applied_ratio	plan_words=$(( words / applied_ratio ))
+scripts/operator-grant.sh	ttl	exp=$(( now + ttl * 3600 ))
+scripts/opus47-calibration-scorecard.sh	model	echo "- Opus-4-7 agents ($((total - sonnet_count - $(grep -l "^model: claude-haiku" "$AGENTS_DIR"/*.md 2>/dev/null | wc -l)))) and haiku agents are NOT in scope for this scorecard."
+scripts/orchestration-protocol.sh	timeout_sec	local deadline=$(( $(date +%s) + timeout_sec ))
+scripts/oumi-probe.sh	DISK_FREE_GB	if [[ "${DISK_FREE_GB:-0}" -lt 10 ]]; then
+scripts/output-compress.sh	MAX_LINES	[[ $MAX_LINES -lt 10 ]] && MAX_LINES=10; [[ $MAX_LINES -gt 200 ]] && MAX_LINES=200
+scripts/overnight-sprint-state.sh	task_id	local idx=$(( task_id - 1 ))
+scripts/overnight-sprint-state.sh	task_id	local idx=$(( task_id - 1 ))
+scripts/overnight-sprint-state.sh	task_id	local idx=$(( task_id - 1 ))
+scripts/parallel-specs-orchestrator.sh	MAX_PARALLEL_SPECS	if [[ "${MAX_PARALLEL_SPECS}" -gt 5 ]]; then
+scripts/parallel-specs-orchestrator.sh	hash	local slot=$(( (hash + index) % 100 ))
+scripts/parallel-specs-orchestrator.sh	index	local slot=$(( (hash + index) % 100 ))
+scripts/parallel-specs-orchestrator.sh	MAX_PARALLEL_SPECS	while [[ "${SLOT_COUNT}" -ge "${MAX_PARALLEL_SPECS}" ]]; do
+scripts/pdf-extract-probe.sh	JAVA_MAJOR	if [[ "$JAVA_MAJOR" -ge 11 ]]; then
+scripts/pdf-extract-probe.sh	JAVA_MAJOR	if [[ "$JAVA_MAJOR" -lt 11 ]]; then
+scripts/poc-verify.sh	exit_code	if [[ "$exit_code" -eq 124 || "$exit_code" -eq 137 ]]; then
+scripts/pr-context-loader.sh	team_size	team_size=$((team_size > 1 ? team_size - 1 : 0)) # subtract header
+scripts/pr-plan-gates.sh	dels	local size=$(( ${ins:-0} + ${dels:-0} ))
+scripts/pr-plan-gates.sh	ins	local size=$(( ${ins:-0} + ${dels:-0} ))
+scripts/pr-plan-queue-check.sh	pr_count	if [[ "$pr_count" -eq 0 ]]; then
+scripts/prompt-security-scan.sh	TOTAL_F	[[ "$TOTAL_F" -gt 0 ]] && exit 1
+scripts/prompt-security-scan.sh	TOTAL_F	if [[ "$TOTAL_F" -gt 0 ]]; then RESULT="findings"; elif [[ ${#GAPS[@]} -gt 0 ]]; then RESULT="unknown"; fi
+scripts/prompt-security-scan.sh	c	local c; c=$(cat "$FINDINGS_FILE"); echo $((c + 1)) > "$FINDINGS_FILE"
+scripts/prompt-security-scan.sh	c	local c; c=$(cat "$WARNINGS_FILE"); echo $((c + 1)) > "$WARNINGS_FILE"
+scripts/prompt-suggestion-engine.sh	budget_rate	if (( $(echo "$budget_rate > 30" | bc -l 2>/dev/null || echo 0) )); then
+scripts/prompt-suggestion-engine.sh	failure_rate	if (( $(echo "$failure_rate > 20" | bc -l 2>/dev/null || echo 0) )); then
+scripts/propuestas-index-gen.sh	count	[[ "$count" -eq 0 ]] && continue
+scripts/pursuit-validate.sh	bant_fields	if (( bant_fields < 4 )); then
+scripts/pursuit-validate.sh	meddic_fields	if (( meddic_fields < 6 )); then
+scripts/rca-eval-runner.sh	s	if [[ "$s" -ge 80 ]]; then pass+=1; fi
+scripts/readiness-check.sh	DISK_FREE_MB	check critical "Disk free >= 2 GB" "test $DISK_FREE_MB -ge 2048"
+scripts/release-backfill.sh	LIMIT	if [[ "$LIMIT" -gt 0 && "$LIMIT" -lt "$MISSING_COUNT" ]]; then
+scripts/reranker-probe.sh	DISK_FREE_GB	if [[ "${DISK_FREE_GB:-0}" -lt 3 ]]; then
+scripts/resolve-pr-conflicts.sh	ours_next_line	ours_entry=$(sed -n "${ours_top_line},$((ours_next_line-1))p" /tmp/changelog-ours.md)
+scripts/resolve-pr-conflicts.sh	theirs_header_line	sed -n "1,$((theirs_header_line-1))p" /tmp/changelog-theirs.md
+scripts/roadmap.sh	NIMP	elif (( NIMP > WIP )); then
+scripts/roadmap.sh	NIMP	if (( NIMP >= WIP )); then
+scripts/run-agent-evals.sh	THRESHOLD	echo "| Result | $([ "$score" -ge "$THRESHOLD" ] && echo PASS || echo FAIL) |"
+scripts/run-agent-evals.sh	THRESHOLD	if (( score < THRESHOLD )); then
+scripts/run-agent-evals.sh	SAVIA_EVAL_THRESHOLD	if [[ "${SAVIA_EVAL_AUTO_SUGGEST:-false}" == "true" && "$score" -lt "${SAVIA_EVAL_THRESHOLD:-80}" ]]; then
+scripts/sagi-e2e.sh	steps_done	if (( steps_done >= 1 )); then quality=$(( quality + 15 )); fi # LEER
+scripts/sagi-e2e.sh	steps_done	if (( steps_done >= 2 )); then quality=$(( quality + 15 )); fi # DECIDIR
+scripts/sagi-e2e.sh	steps_done	if (( steps_done >= 3 )); then quality=$(( quality + 20 )); fi # VALIDAR
+scripts/sagi-e2e.sh	steps_done	if (( steps_done >= 4 )); then quality=$(( quality + 20 )); fi # PERSISTIR
+scripts/sagi-e2e.sh	steps_done	if (( steps_done >= 5 )); then quality=$(( quality + 30 )); fi # MEDIR
+scripts/savia-flow-ops.sh	num	[ -n "$num" ] && [ "$num" -gt "$max_id" ] 2>/dev/null && max_id="$num"
+scripts/savia-flow-ops.sh	max_id	local next_id=$((max_id + 1))
+scripts/savia-flow-timesheet.sh	2	if (!(($2) in sum)) order[++n] = $2
+scripts/savia-flow-timesheet.sh	from	local y=$((10#${from:0:4})) m=$((10#${from:5:2})) ym all=""
+scripts/savia-hub-sync.sh	BR	[ "$(g rev-list --count "HEAD..origin/$BR")" -eq 0 ] || die 7 "El remote tiene cambios nuevos: ejecuta pull antes de push"
+scripts/savia-hub-sync.sh	BR	if [ "$(g rev-list --count "HEAD..origin/$BR")" -eq 0 ]; then echo "Ya actualizado"; mark_synced; exit 0; fi
+scripts/savia-messaging.sh	max_pos	if [ "${#CLI_POS[@]}" -gt "$max_pos" ]; then
+scripts/savia-runs.sh	wait_s	local dir="$LEDGER.lockdir" deadline=$(( SECONDS + ${wait_s%.*} + 1 ))
+scripts/savia-school-security.sh	1	need() { [ "$1" -ge "$2" ] || usage; }
+scripts/savia-school-security.sh	2	need() { [ "$1" -ge "$2" ] || usage; }
+scripts/savia-school.sh	1	need() { [ "$1" -ge "$2" ] || usage; }
+scripts/savia-school.sh	2	need() { [ "$1" -ge "$2" ] || usage; }
+scripts/savia-voice-chunk.sh	CONCURRENCY	[[ "${#pids[@]}" -ge "$CONCURRENCY" ]] && sleep 0.05
+scripts/savia-voice-chunk.sh	CONCURRENCY	while [[ "${#pids[@]}" -ge "$CONCURRENCY" ]]; do
+scripts/savia-watchdog.sh	FAIL_THRESHOLD	if [[ $fail_count -ge $FAIL_THRESHOLD ]] && [[ $(get_state) != "emergency" ]]; then
+scripts/scrapling-probe.sh	DISK_FREE_GB	if [[ "${DISK_FREE_GB:-0}" -lt 2 ]]; then
+scripts/se397-f4-corpus.sh	ended	echo $(( (ended - started) / 1000000 ))
+scripts/se397-f4-corpus.sh	started	echo $(( (ended - started) / 1000000 ))
+scripts/security-audit-all.sh	PS_FINDINGS	TOTAL_HIGH=$((TOTAL_HIGH + PS_FINDINGS))
+scripts/security-audit-all.sh	PS_FINDINGS	if [[ $PS_RC -ge 2 || -z "$PS_FINDINGS" || ( $PS_RC -eq 1 && "$PS_FINDINGS" -eq 0 ) ]]; then
+scripts/security-benchmark-runner.sh	found	local total_findings=$((found + fp))
+scripts/security-benchmark-runner.sh	fp	local total_findings=$((found + fp))
+scripts/self-audit.sh	slice_count	if [ "${slice_count:-0}" -gt 0 ]; then
+scripts/semantic-map.sh	max_tokens	local max_chars=$(( max_tokens * 4 ))
+scripts/sentinel-regen.sh	end	if (( end - start <= 1 )); then
+scripts/sentinel-regen.sh	start	if (( end - start <= 1 )); then
+scripts/session-event-log.sh	last_n	if (( last_n > 0 )); then
+scripts/setup-savia-dual.sh	ram	if [[ "$ram" -ge 32 ]]; then
+scripts/setup-savia-dual.sh	ram	if [[ "$ram" -lt 12 ]]; then
+scripts/setup-savia-dual.sh	ram	if [[ "$ram" -lt 24 ]]; then
+scripts/setup-savia-dual.sh	vram	if [[ "$vram" -ge 12 ]]; then
+scripts/setup-savia-web.sh	NODE_VERSION	if [ "$NODE_VERSION" -lt 18 ]; then
+scripts/skill-catalog-audit.sh	FAIL_COUNT	TOTAL=$((WARN_COUNT + FAIL_COUNT))
+scripts/skill-catalog-audit.sh	WARN_COUNT	TOTAL=$((WARN_COUNT + FAIL_COUNT))
+scripts/skill-catalog-audit.sh	n	echo "${s:0:$((n-3))}..."
+scripts/skill-catalog-audit.sh	FAIL_COUNT	if [ "$FAIL_COUNT" -gt 0 ]; then
+scripts/skill-catalog-audit.sh	n	if [ "${#s}" -gt "$n" ]; then
+scripts/skill-catalog-auditor.sh	desc_chars	if [[ "$desc_chars" -gt 200 ]]; then
+scripts/skill-feedback-rank.sh	TOTAL	if [[ "$TOTAL" -gt 0 ]]; then
+scripts/skills-md-generate.sh	max	[[ $n -eq $((max - 2)) ]] && cut=$i
+scripts/skills-md-generate.sh	max	if [[ $len -le $max ]]; then printf '%s' "$s"; return 0; fi
+scripts/skills-md-generate.sh	max	if [[ $n -gt $max ]]; then printf '%s...' "${s:0:cut}"; else printf '%s' "$s"; fi
+scripts/skills-usage-audit.sh	other_skills	elif [[ "$refs" -eq 0 && "$other_skills" -gt 0 ]]; then
+scripts/skills-usage-audit.sh	refs	elif [[ "$refs" -eq 0 && "$other_skills" -gt 0 ]]; then
+scripts/skills-usage-audit.sh	other_skills	total=$((refs + other_skills))
+scripts/skills-usage-audit.sh	refs	total=$((refs + other_skills))
+scripts/slm-train.sh	vram_mb	elif [[ "$vram_mb" -ge 12000 ]]; then
+scripts/slm-train.sh	vram_mb	elif [[ "$vram_mb" -ge 6000 ]]; then
+scripts/slm-train.sh	vram_mb	elif [[ "$vram_mb" -ge 8000 ]]; then
+scripts/slm-train.sh	vram_mb	if [[ "$vram_mb" -ge 20000 ]]; then
+scripts/slm-train.sh	lora_rank	lora_alpha=$((lora_rank * 2)),
+scripts/sovereignty-pack.sh	TIER	[[ $TIER -ge 2 ]] && download_node
+scripts/spec-budget.sh	SEED	RANDOM=$((SEED % 32768))
+scripts/spec-budget.sh	hi	if [[ "$v" -gt "$hi" ]]; then v=$hi; fi
+scripts/spec-budget.sh	v	if [[ "$v" -gt "$hi" ]]; then v=$hi; fi
+scripts/spec-budget.sh	lo	if [[ "$v" -lt "$lo" ]]; then v=$lo; fi
+scripts/spec-budget.sh	v	if [[ "$v" -lt "$lo" ]]; then v=$lo; fi
+scripts/spec-quality-auditor.sh	MIN_SCORE	if [[ $score -ge $MIN_SCORE ]]; then
+scripts/spec-quality-auditor.sh	score	if [[ $score -ge $MIN_SCORE ]]; then
+scripts/spec-status-drift-audit.sh	MIN_REFS	if [[ "$refs" -ge "$MIN_REFS" ]]; then
+scripts/spec-status-normalize.sh	close_line	if [[ -n "$close_line" && "$close_line" -ge 2 ]]; then
+scripts/tabular-summarize.sh	lines	if [[ "$lines" -ge 5 ]]; then return 0; fi
+scripts/task-decomposer.sh	MAX_DEPTH	--max-depth) MAX_DEPTH="$2"; [[ "$MAX_DEPTH" -gt 3 ]] && MAX_DEPTH=3; [[ "$MAX_DEPTH" -lt 1 ]] && MAX_DEPTH=1; shift 2 ;;
+scripts/telemetry-alert.sh	THRESHOLD	if (( COUNT_JSON >= THRESHOLD )); then
+scripts/test-accessibility.sh	2	(( lines <= $2 )) && pass "$1 ≤ $2 lines ($lines)" || fail "$1 exceeds $2 lines ($lines)"
+scripts/test-accessibility.sh	lines	(( lines <= $2 )) && pass "$1 ≤ $2 lines ($lines)" || fail "$1 exceeds $2 lines ($lines)"
+scripts/test-auditor-sweep.sh	TARGET_COMPLIANCE_PCT	if [[ "$compliance" -lt "$TARGET_COMPLIANCE_PCT" ]]; then
+scripts/test-coverage-ratchet.sh	persisted	THRESHOLD=$((10#$persisted))
+scripts/test-coverage-ratchet.sh	THRESHOLD_ARG	[[ -n "$THRESHOLD_ARG" ]] && THRESHOLD_ARG=$((10#$THRESHOLD_ARG))
+scripts/test-era18-commands.sh	max	[ "$c" -le "$max" ] && ok "$label: $c lines (≤$max)" || fail "$label: $c lines (>$max)"
+scripts/test-memory-improvements.sh	T100	[[ -n "$T100" && $T100 -ge 20 && $T100 -le 30 ]] && ok "100-char → ~25 tokens (got $T100)" || fail "100-char tokens (got $T100)"
+scripts/test-memory-improvements.sh	T400	[[ -n "$T400" && $T400 -ge 90 && $T400 -le 110 ]] && ok "400-char → ~100 tokens (got $T400)" || fail "400-char tokens (got $T400)"
+scripts/test-pbi-spec-links.sh	has_parent	assert "$spec_name does NOT have parent_pbi" "$([ "$has_parent" -eq 0 ] && echo 0 || echo 1)"
+scripts/test-pbi-spec-links.sh	has_parent	assert "$spec_name has parent_pbi: in metadatos" "$([ "$has_parent" -ge 1 ] && echo 0 || echo 1)"
+scripts/test-pbi-spec-links.sh	pbi_count	assert "Validator scans PBI files (count > 0)" "$([ "$pbi_count" -gt 0 ] && echo 0 || echo 1)"
+scripts/test-pbi-spec-links.sh	spec_count	assert "Validator scans spec files (count > 0)" "$([ "$spec_count" -gt 0 ] && echo 0 || echo 1)"
+scripts/test-pbi-spec-links.sh	result	if [ "$result" -eq 0 ]; then
+scripts/test-stress-hooks.sh	LINES	[ "$LINES" -eq 150 ] && ok "150-line file counts correctly" || fail "150-line file miscounted ($LINES)"
+scripts/test-stress-hooks.sh	LINES	[ "$LINES" -eq 151 ] && ok "151 lines (no trailing newline) counted correctly" || fail "151 lines miscounted ($LINES)"
+scripts/test-stress-runner.sh	f	TOTAL_FAIL=$((TOTAL_FAIL + f))
+scripts/test-stress-runner.sh	p	TOTAL_PASS=$((TOTAL_PASS + p))
+scripts/test-trace-intelligence.sh	max_lines	if [ "$lines" -gt "$max_lines" ]; then
+scripts/tool-result-trim.sh	MAX_CHARS	if [[ -z "$content" ]] || [[ ${#content} -le $MAX_CHARS ]]; then
+scripts/tribunal-critic.sh	THRESHOLD	[[ $TOTAL_SCORE -ge $THRESHOLD ]] && PASS_BOOL="true"
+scripts/twin-linter.sh	now_epoch	delta_days=$(( (now_epoch - ref_epoch) / 86400 ))
+scripts/twin-load.sh	TOKEN_BUDGET	TWIN_CONTENT="${TWIN_CONTENT:0:$(( TOKEN_BUDGET * 4 ))}"
+scripts/twin-load.sh	TOKEN_BUDGET	if [[ "$TOKEN_EST" -gt "$TOKEN_BUDGET" ]]; then
+scripts/twin-refresh.sh	SLIP_NUM	if [[ "$SLIP_NUM" -ge 4 ]] || [[ "$NEXT_BLOCKER_VAL" != "no blockers detected" ]]; then
+scripts/twin-refresh.sh	SLIP_NUM	if [[ "$SLIP_NUM" -ge 6 ]]; then
+scripts/validate-ci-local.sh	DIRTY	if [[ "$DIRTY" -eq 0 ]]; then
+scripts/validate-critical-facts-cap.sh	l_end	if [[ "$n_start" -ne 1 || "$n_end" -ne 1 || "${l_start:-0}" -ge "${l_end:-0}" ]]; then
+scripts/validate-critical-facts-cap.sh	l_start	if [[ "$n_start" -ne 1 || "$n_end" -ne 1 || "${l_start:-0}" -ge "${l_end:-0}" ]]; then
+scripts/validate-devops-checks.sh	with_dates	elif [[ "$with_dates" -eq 0 ]]; then
+scripts/validate-devops-checks.sh	total	if [[ "$total" -eq 0 ]]; then
+scripts/validate-devops.sh	REPORT	[[ "$(jq '.summary.fail' <<<"$REPORT")" -eq 0 ]] || exit 1
+scripts/validate-spec.sh	AMBIGUOUS	if [[ "$AMBIGUOUS" -gt 2 ]]; then
+scripts/vaults-export.sh	doc_rank	if [[ "$doc_rank" -le "$MAX_RANK" ]]; then
+scripts/verification-middleware.sh	consistency_score	if [[ "$consistency_score" -lt "$CONSISTENCY_THRESHOLD" ]] || [[ "$has_crit" == "true" ]]; then
+scripts/verification-middleware.sh	consistency_score	if [[ "$consistency_score" -lt "$CONSISTENCY_THRESHOLD" ]]; then
+scripts/verification-middleware.sh	trace_score	if [[ "$trace_score" -lt "$TRACEABILITY_THRESHOLD" ]]; then
+scripts/verification-middleware.sh	trace_score	if [[ "$trace_score" -lt "$TRACEABILITY_THRESHOLD" ]]; then
+scripts/wave-executor-lib.sh	count	[[ $count -gt 100 ]] && { echo "too many tasks: $count (max 100)" >&2; return 1; }
+scripts/wave-executor.sh	DEF_TMO_MIN	TMO=$(jq -r --arg id "$tid" --argjson d "$((DEF_TMO_MIN * 60))" \
+scripts/wave-executor.sh	WAVE_COUNT	for rw in $(seq $((w + 1)) $((WAVE_COUNT - 1))); do
+scripts/wave-executor.sh	WAVE_COUNT	for w in $(seq 0 $((WAVE_COUNT - 1))); do
+scripts/wave-executor.sh	TASK_COUNT	if [[ $TASK_COUNT -eq 0 ]]; then
+scripts/web-guidance-import.sh	NBYTES	[ "$NBYTES" -le "$MAX_BYTES" ] || die "demasiado grande: $NBYTES > $MAX_BYTES bytes"
+scripts/web-headers-check.sh	MAX_AGE	if [[ "${MAX_AGE:-0}" -lt 31536000 ]]; then
+scripts/workspace-doctor.sh	CONFLICTS	if (( CONFLICTS == 0 )); then
+scripts/workspace-health.sh	max_blast	BLAST_SCORE=$((100 - max_blast))
+scripts/workspace-health.sh	risk	[[ "$risk" -gt "$max_blast" ]] && max_blast=$risk
+scripts/workspace-health.sh	den	echo $(( (num * 100) / den ))
+scripts/workspace-health.sh	num	echo $(( (num * 100) / den ))
+scripts/workspace-health.sh	score	elif [ "$score" -ge 60 ]; then echo "D"
+scripts/workspace-health.sh	score	elif [ "$score" -ge 70 ]; then echo "C"
+scripts/workspace-health.sh	score	elif [ "$score" -ge 80 ]; then echo "B"
+scripts/workspace-health.sh	den	if [ "$den" -eq 0 ]; then echo 0; return; fi
+scripts/workspace-health.sh	score	if [ "$score" -ge 90 ]; then echo "A"
+scripts/workspace-health.sh	impacted	if [[ "$impacted" -gt 0 ]]; then
