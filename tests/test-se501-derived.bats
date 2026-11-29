@@ -509,6 +509,65 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
 }
 
+# Nightly roja desde el 2026-11-23: control-epoch.yml (SE-498) nombra head.sha en el env de un paso
+# solo para contrastar la cabeza traída como datos (TOCTOU) y la regla pr-head lo tomaba por checkout.
+prt_wf() {  # prt_wf <fichero> <pasos YAML ya sangrados a 6>: workflow pull_request_target de un job
+  printf 'on:\n  pull_request_target:\npermissions:\n  contents: read\njobs:\n  a:\n    runs-on: x\n    steps:\n%s\n' "$2" > "$1"
+}
+
+@test "AC-6 pr-head: head.sha solo en el env de un paso que trae la cabeza como datos da PASS; el workflow real también" {
+  local f="$T/w.yml" co='      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false'
+  prt_wf "$f" "$co
+      - env:
+          PR_NUMBER: \${{ github.event.pull_request.number }}
+          HEAD_SHA: \${{ github.event.pull_request.head.sha }}
+        run: git -C base fetch --no-tags origin \"+refs/pull/\${PR_NUMBER}/head:refs/remotes/pr/head\" && test \"\$(git -C base rev-parse refs/remotes/pr/head)\" = \"\$HEAD_SHA\""
+  run python3 "$W" pr-secrets "$f"
+  [ "$status" -eq 0 ]
+  run python3 "$W" pr-secrets "$REPO/.github/workflows/control-epoch.yml"
+  [ "$status" -eq 0 ]
+}
+
+@test "AC-6 pr-head negativo: checkout o materialización de la cabeza por cualquier vía da FAIL" {
+  local f="$T/w.yml" pin='actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' with
+  # Checkout cuya ref o repo apunta a la PR: directa, por head_ref, por refs/pull o indirecta por env.
+  for with in 'ref: ${{ github.event.pull_request.head.ref }}' 'ref: ${{ github.head_ref }}' \
+      'ref: refs/pull/${{ github.event.number }}/merge' 'ref: ${{ env.HEAD_SHA }}' \
+      'repository: ${{ github.event.pull_request.head.repo.full_name }}'; do
+    prt_wf "$f" "      - uses: $pin
+        with:
+          $with"
+    run python3 "$W" pr-secrets "$f"
+    [ "$status" -eq 1 ] || { echo "PASS indebido: $with"; false; }
+    [[ "$output" == *"pull_request_target con checkout de la ref de la PR"* ]]
+  done
+  # head.sha en el env del paso, pero el run la materializa.
+  for cmd in 'git checkout "$HEAD_SHA"' 'git -C base switch --detach "$HEAD_SHA"' \
+      'git worktree add w "$HEAD_SHA"' 'gh pr checkout 1'; do
+    prt_wf "$f" "      - env:
+          HEAD_SHA: \${{ github.event.pull_request.head.sha }}
+        run: $cmd"
+    run python3 "$W" pr-secrets "$f"
+    [ "$status" -eq 1 ] || { echo "PASS indebido: $cmd"; false; }
+  done
+  # Fuera del env de un paso la expresión sigue prohibida: en el run, en el env del job o en otra acción.
+  prt_wf "$f" '      - run: echo ${{ github.event.pull_request.head.sha }}'
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  printf 'on:\n  pull_request_target:\njobs:\n  a:\n    runs-on: x\n    env:\n      H: ${{ github.event.pull_request.head.sha }}\n    steps:\n      - run: echo\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  prt_wf "$f" '      - uses: some/action@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          sha: ${{ github.event.pull_request.head.sha }}'
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # Control: el mismo env de paso con pull_request (no _target) no es asunto de esta regla.
+  printf 'on:\n  pull_request:\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: %s\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n' "$pin" > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 0 ]
+}
+
 @test "AC-6 negativo: main-audit rechaza índice, casing, contexto completo e inherit de secretos" {
   for expression in "secrets['FIXTURE_TOKEN']" 'SeCrEtS.FIXTURE_TOKEN' 'toJSON(secrets)' \
       'secrets[env.KEY]'; do

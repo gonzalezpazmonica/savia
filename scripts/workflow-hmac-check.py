@@ -5,7 +5,8 @@ Uso:
   workflow-hmac-check.py pr-secrets <workflow.yml>...   AC-15/I3: ningún workflow disparado por
       pull_request, pull_request_target o workflow_run referencia CONFIDENTIALITY_HMAC_KEY ni expone
       todos los secretos (toJSON(secrets), secrets: inherit); ninguno declara
-      pull_request_target junto a un checkout de la ref de la PR (AC-6).
+      pull_request_target junto a un checkout de la ref de la PR (AC-6): checkout de algo que no sea
+      la base, una orden git que materialice otra ref, o la cabeza nombrada fuera del env de un paso.
   workflow-hmac-check.py main-audit <workflow.yml>       AC-6: el workflow de auditoría de main solo
       se dispara con push a main, sus permisos son exactamente contents: read (a nivel de workflow y de
       cada job), no referencia secrets., y cada acción va fijada por SHA de 40 hex.
@@ -31,7 +32,18 @@ SECRET_BULK = re.compile(r"tojson\(\s*secrets\s*\)", re.I)
 EXPR_TOKEN = re.compile(r"'(?:[^']|'')*'|\bsecrets\b", re.I)
 STATIC_SECRET = re.compile(r"secrets\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|"
                            r"\[\s*'([A-Za-z_][A-Za-z0-9_]*)'\s*\])", re.I)
-PR_HEAD_REF = re.compile(r"github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref")
+PR_HEAD_REF = re.compile(r"github\.event\.pull_request\.head\.(sha|ref|repo)|github\.head_ref")
+# pull_request_target: un checkout solo puede traer la base. Cualquier otra ref o repo (la cabeza, el
+# merge de refs/pull, una indirección por env/steps/inputs) es código de la PR con el token de la base.
+SAFE_CHECKOUT = {
+    "ref": {"${{ github.event.pull_request.base.sha }}", "${{ github.event.pull_request.base.ref }}",
+            "${{ github.sha }}", "${{ github.base_ref }}"},
+    "repository": {"${{ github.repository }}"},
+}
+# Órdenes que dejan contenido de otra ref en el árbol de trabajo. Un fetch a una ref remota y su
+# rev-parse solo traen datos y no casan.
+MATERIALIZE = re.compile(r"\bgit\b[^\n;&|]*?\s(checkout|switch|worktree|restore|read-tree|reset|merge|rebase|"
+                         r"cherry-pick|am|apply|pull|stash)\b|\bgh\s+pr\s+checkout\b")
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 DIAGNOSTICS = {
     "pr-hmac": "un workflow disparado por PR o workflow_run referencia CONFIDENTIALITY_HMAC_KEY",
@@ -123,6 +135,40 @@ def inherits_secrets(doc):
                for j in jobs.values())
 
 
+def steps_of(doc):
+    for job in (doc.get("jobs") or {}).values() if isinstance(doc.get("jobs"), dict) else ():
+        if isinstance(job, dict) and isinstance(job.get("steps"), list):
+            yield from (s for s in job["steps"] if isinstance(s, dict))
+
+
+def checks_out_pr_head(doc):
+    """AC-6: pull_request_target sin ejecutar ni dejar en el árbol el código de la PR.
+
+    Se permite nombrar la cabeza solo en el env de un paso (p. ej. contrastar head.sha con lo traído
+    como datos, SE-498); en cualquier otro sitio del workflow cuenta como uso de la cabeza.
+    """
+    for step in steps_of(doc):
+        uses = str(step.get("uses", ""))
+        if uses.startswith("actions/checkout@"):
+            with_ = step.get("with") or {}
+            if not isinstance(with_, dict):
+                return True
+            for key, safe in SAFE_CHECKOUT.items():
+                if key in with_ and str(with_[key]).strip() not in safe:
+                    return True
+        if MATERIALIZE.search(str(step.get("run", ""))):
+            return True
+    stripped = {k: v for k, v in doc.items() if k != "jobs"}
+    jobs = {}
+    for name, job in (doc.get("jobs") or {}).items() if isinstance(doc.get("jobs"), dict) else ():
+        if isinstance(job, dict) and isinstance(job.get("steps"), list):
+            job = dict(job, steps=[{k: v for k, v in s.items() if k != "env"} if isinstance(s, dict) else s
+                                   for s in job["steps"]])
+        jobs[name] = job
+    stripped["jobs"] = jobs
+    return bool(PR_HEAD_REF.search(yaml.safe_dump(stripped, allow_unicode=True, width=10**9)))
+
+
 def check_pr_secrets(path):
     text, doc, on = load(path)
     ev = events(on)
@@ -134,7 +180,7 @@ def check_pr_secrets(path):
             bad.append("pr-bulk")
         if dynamic_secret_access(doc):
             bad.append("pr-dynamic")
-    if "pull_request_target" in ev and PR_HEAD_REF.search(text):
+    if "pull_request_target" in ev and checks_out_pr_head(doc):
         bad.append("pr-head")
     return bad
 
