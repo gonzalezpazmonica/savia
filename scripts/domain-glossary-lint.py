@@ -23,7 +23,6 @@ GLOSSARY_KEYS = {
 }
 STATUS_KEYS = {"state", "person", "date"}
 SSSOM_HEADER = ("subject_id", "predicate_id", "object_id", "justification")
-GENERATED_MARKERS = ("automátic", "automatic", "generad", "codex", "claude", "savia", "borrador")
 PREDICATES = {"skos:exactMatch", "skos:closeMatch", "skos:broadMatch"}
 
 
@@ -103,7 +102,14 @@ def load_glossary(path: Path) -> list[dict[str, Any]]:
     return entries
 
 
-def validate_entries(entries: list[dict[str, Any]]) -> None:
+def validate_entries(
+    entries: list[dict[str, Any]], certifiers: frozenset[str] = frozenset()
+) -> None:
+    """Validate glossary entries.
+
+    `certified` exige que status.person esté, tal cual, en `certifiers` (lista
+    positiva de personas certificadoras). Sin lista, ningún término es certified.
+    """
     if not entries:
         raise LintError("el glosario debe contener al menos una entrada")
     by_id: dict[str, dict[str, Any]] = {}
@@ -136,9 +142,10 @@ def validate_entries(entries: list[dict[str, Any]]) -> None:
         if not isinstance(status["state"], str) or status["state"] not in {"draft", "certified"}:
             raise LintError(f"{where}.status.state debe ser draft o certified")
         person = _nonempty_string(status["person"], f"{where}.status.person")
-        if status["state"] == "certified" and any(m in person.lower() for m in GENERATED_MARKERS):
+        if status["state"] == "certified" and person not in certifiers:
             raise LintError(
-                f"{where}: un término generado ({person}) no puede figurar como certified"
+                f"{where}: {person} no está entre las certificadoras autorizadas;"
+                " no puede figurar como certified"
             )
         date_text = _nonempty_string(status["date"], f"{where}.status.date")
         try:
@@ -190,8 +197,8 @@ def validate_sssom(path: Path) -> None:
         raise LintError(f"no se pudo leer SSSOM: {exc}") from exc
 
 
-def lint(glossary: Path, mappings: Path) -> None:
-    validate_entries(load_glossary(glossary))
+def lint(glossary: Path, mappings: Path, certifiers: frozenset[str] = frozenset()) -> None:
+    validate_entries(load_glossary(glossary), certifiers)
     validate_sssom(mappings)
 
 
@@ -199,9 +206,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("glossary", type=Path, help="glosario .md con bloque yaml")
     parser.add_argument("mappings", type=Path, help="correspondencias .md con bloque tsv")
+    parser.add_argument(
+        "--certifier",
+        action="append",
+        default=[],
+        help="persona autorizada a certificar (repetible); sin ninguna, certified falla",
+    )
     args = parser.parse_args()
     try:
-        lint(args.glossary, args.mappings)
+        lint(args.glossary, args.mappings, frozenset(args.certifier))
     except LintError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
