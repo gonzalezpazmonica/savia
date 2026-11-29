@@ -1,0 +1,9 @@
+{
+  "id": "SE-542",
+  "status": "PROPOSED",
+  "priority": "P0",
+  "phase": "A",
+  "title": "Egreso controlado: un agente engañado no puede sacar datos por Bash (S0 prueba + 3 slices)",
+  "evidence": "docs/specs/SE-542-egreso-controlado.spec.md",
+  "note": "Cierra el P0-2 del mapa de amenazas del 2026-11-28: 10 órdenes reproducidas (curl, python, nslookup con secretos, git push a remoto ajeno, datos en rama o título de PR, y tres fusiones por envoltorio) pasan los 8 hooks Bash. Capas: sandbox de red de Claude Code con lista estricta para los trabajadores claude -p (lo aplica la persona), guard de salida bash y TS, control de ramas, commits y PR contra lo N2+, y paridad con un solo corpus. Configuración por instalación fuera del repo. Decisión de la operadora del 2026-11-28: «Spec primero». Sigue PROPOSED."
+}

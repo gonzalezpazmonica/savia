@@ -1,11 +1,11 @@
 ---
 context_tier: L3
-token_budget: 9673
+token_budget: 9711
 ---
 
 # INDEX
 
-Auto-generated. 326 files / 39 cats. Regen: `bash scripts/rules-domain-index.sh`. CI check: `--check`. SPEC-115.
+Auto-generated. 327 files / 39 cats. Regen: `bash scripts/rules-domain-index.sh`. CI check: `--check`. SPEC-115.
 
 | Cat | File | Description |
 |---|---|---|
@@ -99,7 +99,7 @@ Auto-generated. 326 files / 39 cats. Regen: `bash scripts/rules-domain-index.sh`
 | Memory | [`session-memory-protocol.md`](./session-memory-protocol.md) | Session Memory Protocol [SPEC-013 + SPEC-016 + SPEC-041] |
 | Memory | [`verified-memory-axiom.md`](./verified-memory-axiom.md) | <!-- context_tier: L2 token_budget: 1200 --> |
 | Meta Rules | [`code-review-rules.md`](./code-review-rules.md) | Reglas para el hook de code review pre-commit y `/pr-review`. Cada proyecto puede override en `proje |
-| Meta Rules | [`critical-rules-extended.md`](./critical-rules-extended.md) | Reglas Criticas — Referencia Extendida (9-26) |
+| Meta Rules | [`critical-rules-extended.md`](./critical-rules-extended.md) | Reglas Criticas — Referencia Extendida (9-27) |
 | Meta Rules | [`dormant-rules-review-2026-Q2.md`](./dormant-rules-review-2026-Q2.md) | Dormant Rules Review — Q2 2026 |
 | Meta Rules | [`pre-output-rules.md`](./pre-output-rules.md) | Pre-Output Rules — TTSR-inspired validator (SE-150) |
 | Orchestration | [`orchestration-protocol.md`](./orchestration-protocol.md) | Orchestration Protocol — SE-205 |
@@ -151,6 +151,7 @@ Auto-generated. 326 files / 39 cats. Regen: `bash scripts/rules-domain-index.sh`
 | Other | [`dev-session-protocol.md`](./dev-session-protocol.md) | Dev Session Protocol — Desarrollo con contexto limitado |
 | Other | [`diagram-config.md`](./diagram-config.md) | Regla: Configuración de Diagramas de Arquitectura |
 | Other | [`digest-traceability.md`](./digest-traceability.md) | Regla: Trazabilidad de Digestiones — Idempotencia Universal |
+| Other | [`document-cycle-stop.md`](./document-cycle-stop.md) | Parada de ciclos documentales — sin dato ni consumidor nuevo, no hay versión nueva |
 | Other | [`double-optin-protocol.md`](./double-optin-protocol.md) | Double opt-in protocol for autonomous skills — SPEC-186 |
 | Other | [`dual-estimation.md`](./dual-estimation.md) | Dual Estimation Rule (SE-013) |
 | Other | [`ellipsis-guardrail.md`](./ellipsis-guardrail.md) | Guardrail: Puntos Suspensivos NO son Truncamiento |
