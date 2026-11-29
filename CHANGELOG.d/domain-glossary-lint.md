@@ -1,6 +1,7 @@
 ---
 version_bump: patch
 section: Added
+spec: SE-545
 ---
 
 ### Added

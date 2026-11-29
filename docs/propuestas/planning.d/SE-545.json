@@ -1,0 +1,9 @@
+{
+  "id": "SE-545",
+  "status": "PROPOSED",
+  "title": "Lint de glosarios de dominio (SKOS + SSSOM)",
+  "evidence": "docs/specs/SE-545-lint-de-glosarios-de-dominio.spec.md",
+  "priority": "P2",
+  "phase": "A",
+  "note": "Documenta el lint construido en agent/feat-20261128-domain-glossary-lint (adopción de open-ontologies decidida por la operadora el 2026-11-28) y propone gate y fuente de certificadoras para SaviaDomains. Sigue PROPOSED: decidir la adopción no es aprobar la spec."
+}
