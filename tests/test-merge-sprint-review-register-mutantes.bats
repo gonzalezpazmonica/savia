@@ -138,7 +138,7 @@ last() { tail -1 "$REG" | jq -r ".$1"; }
   [ "$status" -eq 0 ]; [[ "$output" == *"íntegro"* ]]
 }
 
-@test "un registro manipulado a mano (HOLD → APPROVE en una línea encadenada) rompe la cadena" {
+@test "un registro manipulado a mano (HOLD → APPROVE en una línea con otra detrás) rompe la cadena" {
   run bash "$SCRIPT" review-register 92 "$(report 92 HOLD rev-a impl-agent)"; [ "$status" -eq 0 ]
   run bash "$SCRIPT" review-register 93 "$(report 93 HOLD rev-b impl-agent)"; [ "$status" -eq 0 ]
   sed -i '1s/"verdict":"HOLD"/"verdict":"APPROVE"/' "$REG"
