@@ -597,6 +597,19 @@ prt_wf() {  # prt_wf <fichero> <pasos YAML ya sangrados a 6>: workflow pull_requ
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 0 ]
 }
 
+@test "AC-6 pr-head r2 P1-A: un git entre comillas en el paso con la cabeza no evade la lista de verbos" {
+  local f="$T/w.yml" run_cmd
+  for run_cmd in 'run: git fetch origin "$H" && "git" show "$H":run.sh > base/run.sh' \
+      'run: git fetch origin "$H" && git"" show "$H":run.sh > base/run.sh' \
+      "run: git fetch origin \"\$H\" && 'git' cat-file -p \"\$H\":run.sh > base/run.sh"; do
+    prt_wf "$f" "      - env:
+          H: \${{ github.event.pull_request.head.sha }}
+        $run_cmd"
+    run python3 "$W" pr-secrets "$f"
+    [ "$status" -eq 1 ] || { echo "PASS indebido: $run_cmd"; false; }
+  done
+}
+
 @test "AC-6 negativo: main-audit rechaza índice, casing, contexto completo e inherit de secretos" {
   for expression in "secrets['FIXTURE_TOKEN']" 'SeCrEtS.FIXTURE_TOKEN' 'toJSON(secrets)' \
       'secrets[env.KEY]'; do
