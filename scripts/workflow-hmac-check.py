@@ -57,24 +57,44 @@ def join_continuations(script):
     return re.sub(r"\\\r?\n", " ", script)
 
 
+def unquoted(script):
+    """Une continuaciones y quita comillas y barras: «"git"», «git""» y «'g''it'» quedan como git.
+
+    Las órdenes y los verbos se miran sobre este mismo texto (rev-son-c-nocturna-roja-r2 P1-A). Un ; o un
+    # entre comillas pasa a contar como separador u orden: la lista permitida falla cerrado.
+    """
+    return re.sub(r"['\"\\]", "", join_continuations(script))
+
+
+GIT_WORD = re.compile(r"(?:^|(?<=[\s;&|(`{!/]))git(?=\s|$)")
+
+
+def git_invocations(script):
+    """Argumentos de cada git del texto ya sin comillas, hasta el separador, tras -C <dir> y --no-pager."""
+    for git in GIT_WORD.finditer(script):
+        args = re.split(r"[;&|()`\n]", script[git.end():], maxsplit=1)[0].split()
+        while args and args[0] in ("-C", "--no-pager"):
+            args = args[2:] if args[0] == "-C" else args[1:]
+        yield args
+
+
+def git_is_data_only(args, extra=()):
+    """fetch, rev-parse, merge-base y cat-file -e|-t (más los verbos de extra); cualquier otra cosa no."""
+    if not args or args[0] not in HEAD_ENV_GIT_VERBS.union(extra):
+        return False
+    return args[0] != "cat-file" or (len(args) >= 2 and args[1] in ("-e", "-t"))
+
+
 def head_env_run_is_data_only(script):
     """True si el run solo trae la cabeza como datos: git fetch/rev-parse/merge-base/cat-file -e|-t y test."""
-    script = join_continuations(script)
+    script = unquoted(script)
     for start in COMMAND_START.finditer(script):
-        word = start.group(1).strip("'\"")
+        word = start.group(1)
         if word == "" or word == "]":
             continue
         if word not in HEAD_ENV_COMMANDS:
             return False
-    for git in re.finditer(r"(?:^|(?<=[\s;&|(`{!\"']))git(?=\s)", script):
-        args = script[git.end():].split()
-        while args and args[0] in ("-C", "--no-pager"):
-            args = args[2:] if args[0] == "-C" else args[1:]
-        if not args or args[0] not in HEAD_ENV_GIT_VERBS:
-            return False
-        if args[0] == "cat-file" and (len(args) < 2 or args[1] not in ("-e", "-t")):
-            return False
-    return True
+    return all(git_is_data_only(args) for args in git_invocations(script))
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 DIAGNOSTICS = {
     "pr-hmac": "un workflow disparado por PR o workflow_run referencia CONFIDENTIALITY_HMAC_KEY",
