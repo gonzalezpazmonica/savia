@@ -250,3 +250,27 @@ in_w() { (cd "$W" && bash "$@"); }
   [ "$status" -eq 1 ]
   [[ "$output" == *"is not valid JSON"* ]]
 }
+
+# ── Barrido de interpolación 2026-11-27: el digest guardado no entra en sed ──
+@test "seguridad: glm-verify no ejecuta un digest con órdenes sed y falla cerrado" {
+  mkdir -p "$BATS_TEST_TMPDIR/r/.well-known"
+  printf '{"manifest_digest": {"value": "x/y/;e touch PWNED #"}}\n' \
+    > "$BATS_TEST_TMPDIR/r/.well-known/governance-layer-manifest.json"
+  cd "$BATS_TEST_TMPDIR/r"
+  run bash "$VERIFY"
+  [ ! -e "$BATS_TEST_TMPDIR/r/PWNED" ]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL"* ]]
+}
+
+@test "seguridad: glm-verify sigue verificando un digest hexadecimal correcto" {
+  mkdir -p "$BATS_TEST_TMPDIR/r2/.well-known"
+  local m="$BATS_TEST_TMPDIR/r2/.well-known/governance-layer-manifest.json"
+  printf '{"manifest_digest": {"value": "<computed>"}}\n' > "$m"
+  local d; d=$(sha256sum "$m" | awk '{print $1}')
+  printf '{"manifest_digest": {"value": "%s"}}\n' "$d" > "$m"
+  cd "$BATS_TEST_TMPDIR/r2"
+  run bash "$VERIFY"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS"* ]]
+}
