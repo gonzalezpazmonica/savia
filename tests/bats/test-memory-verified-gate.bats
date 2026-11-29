@@ -6,7 +6,7 @@
 HOOK=".opencode/hooks/memory-verified-gate.sh"
 
 setup() {
-  cd "$BATS_TEST_DIRNAME/.."
+  cd "$BATS_TEST_DIRNAME/../.."
   export TMPDIR="${BATS_TEST_TMPDIR:-/tmp}"
   TEST_DIR=$(mktemp -d "$TMPDIR/mvg-XXXXXX")
 }

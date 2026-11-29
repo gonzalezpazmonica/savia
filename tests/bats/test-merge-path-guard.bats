@@ -13,7 +13,7 @@ SCRIPT=".opencode/hooks/validate-bash-global.sh"
 GUARD="scripts/lib/merge_path_guard.py"
 
 setup() {
-  cd "$BATS_TEST_DIRNAME/.."
+  cd "$BATS_TEST_DIRNAME/../.."
   export TMPDIR="${BATS_TEST_TMPDIR:-/tmp}"
   export SAVIA_HOOK_PROFILE="standard"
   export CLAUDE_PROJECT_DIR="$(pwd)"

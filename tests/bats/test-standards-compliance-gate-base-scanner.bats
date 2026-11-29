@@ -12,7 +12,7 @@
 GATE_SRC="scripts/standards-compliance-gate.sh"
 
 setup() {
-  cd "$BATS_TEST_DIRNAME/.."
+  cd "$BATS_TEST_DIRNAME/../.."
   SRC_ROOT="$PWD"
   export TMPDIR="${BATS_TEST_TMPDIR:-/tmp}"
   R="$(mktemp -d "$TMPDIR/scg-XXXXXX")/repo"
