@@ -11,7 +11,8 @@
 # *.bash o shebang de sh/bash/dash/zsh/ksh) y de Python (*.py o shebang python).
 # Un literal /tmp/<nombre> o ${TMPDIR:-/tmp}/<nombre> se marca cuando es destino de:
 #   shell   >, >>, 2>, &>, tee [-a], mkdir, touch, cp/mv/install/ln (último argumento),
-#           curl/wget -o/-O/--output, tar c…f, openssl -out, sed -i
+#           curl/wget -o/-O/--output, tar c…f, openssl -out, sed -i, dd of=,
+#           sort -o/--output=, rsync (último argumento), git worktree add
 #   python  open(…, 'w'|'a'|'x'|'+'), Path(…).mkdir/write_text/write_bytes/touch,
 #           os.makedirs(…)   (también en Python incrustado en un heredoc de shell)
 #   variable asignada a un valor con ese literal (también `local`, `${X:-/tmp/…}` y
@@ -37,7 +38,7 @@
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-exec python3 - "$SCRIPT_DIR" "$@" <<'PY'
+exec python3 -I - "$SCRIPT_DIR" "$@" <<'PY'
 import os, re, subprocess, sys
 from collections import Counter
 
@@ -97,7 +98,7 @@ def candidates():
             die(f"no se pudo leer el directorio {e.filename}: {e.strerror}")
         for dirpath, dirs, files in os.walk(root, onerror=onerr):
             dirs.sort()
-            for f in files:
+            for f in sorted(files):
                 rels.append(os.path.relpath(os.path.join(dirpath, f), root).replace(os.sep, "/"))
     for rel in rels:
         full = os.path.join(root, rel)
@@ -201,7 +202,13 @@ def is_write(line, s, e, st):
         return True
     if cmd in ("tee", "mkdir", "touch"):
         return True
-    if cmd in ("cp", "mv", "install", "ln") and DEST_LAST.match(post):
+    if cmd in ("cp", "mv", "install", "ln", "rsync") and DEST_LAST.match(post):
+        return True
+    if cmd == "dd" and re.search(r"(?:^|\s)of=[\"']?$", pre_nq):
+        return True
+    if cmd == "sort" and re.search(r"(?:\s-o\s*|\s--output=)[\"']?$", pre_nq):
+        return True
+    if cmd == "git" and re.search(r"\bworktree\s+add\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*[\"']?$", pre_nq):
         return True
     # -o/--output: en curl, wget y openssl, o en la continuación (`\`) de una orden larga
     if re.search(r"(?:^|\s)(?:-o|--output|-O|-out)[ =]\s*$", pre_nq) and (
