@@ -139,7 +139,7 @@ pir_run() {
   printf 'touch "%s"\n' "$BATS_TEST_TMPDIR/ran" > "$PROJ/scripts/propuestas-index-gen.sh"
   run bash -c "printf '%s' '{\"tool_input\":{\"file_path\":\"$PROJ/docs/propuestas/SE-1.md\"}}' \
     | CLAUDE_PROJECT_DIR='$PROJ' bash '$HOOKS/propuestas-index-refresh.sh'"
-  if [[ -n "$backup" ]]; then printf '%s\n' "$backup" > "$lock"; fi
+  if [[ -n "$backup" ]]; then printf '%s\n' "$backup" > "$lock"; else rm -f "$lock"; fi
 }
 
 @test "propuestas-index-refresh: lock con payload terminado en dígito no ejecuta y refresca" {
