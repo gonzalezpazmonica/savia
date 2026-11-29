@@ -1,0 +1,217 @@
+#!/usr/bin/env bats
+# nightly: serial (recorre el repo real; otra suite que crea o borra ficheros a la vez lo da por ilegible y sale 2)
+# Ref: lección de seguridad L10 (fail-open: un error o un valor inesperado se lee como «pasa»),
+# regla comprobable 1, e invariante de conteo L8.
+# Contrato de scripts/lint-fail-open.sh: un positivo y un negativo por clase (FO1-FO4),
+# el repo real contra la lista base da 0, el conteo de ficheros analizados casa con
+# un recuento independiente y un fichero ilegible da 2 (falla cerrado).
+# Los fixtures se generan en un directorio temporal; LINT se puede sobrescribir.
+
+LINT="${LINT:-scripts/lint-fail-open.sh}"
+
+setup() {
+  REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  R="$(mktemp -d)"
+  mkdir -p "$R/scripts" "$R/.claude/hooks" "$R/projects/demo/scripts"
+  # un fichero limpio para que el fixture nunca tenga 0 ficheros
+  printf '#!/usr/bin/env bash\necho hola\n' > "$R/scripts/limpio.sh"
+}
+teardown() { chmod -R u+rwx "$R" 2>/dev/null || true; rm -rf "$R"; }
+
+mk() { mkdir -p "$R/$(dirname "$1")"; printf '%s\n' "$2" > "$R/$1"; }
+lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
+
+# ------------------------------------------------------------ FO1 || true + $? / rc
+@test "FO1: || true seguido de gate_rc=\$? sale 1 y lo nombra (caso corporate-adopt)" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\nout=$(bash gate.sh "$c" 2>&1) || true\ngate_rc=$?\necho "$out"'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'scripts/a.sh:2:FO1:out=$(bash gate.sh "$c" 2>&1) || true'* ]]
+}
+@test "FO1: || true seguido de [ \"\$?\" -eq 0 ] a 4 lineas sale 1" {
+  mk .claude/hooks/h.sh $'#!/usr/bin/env bash\ncheck || true\n:\n:\n:\nif [ "$?" -eq 0 ]; then echo ok; fi'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".claude/hooks/h.sh:2:FO1:check || true"* ]]
+}
+@test "FO1: || true seguido de lectura de \${rc} sale 1" {
+  mk projects/demo/scripts/run.sh $'#!/usr/bin/env bash\ncmd || true\n[[ ${rc:-0} -ne 0 ]] && exit 1'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"projects/demo/scripts/run.sh:2:FO1:"* ]]
+}
+@test "FO1: rc=0; cmd || rc=\$? no sale" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\nrc=0; cmd || rc=$?\nif [ "$rc" -ne 0 ]; then exit 1; fi'
+  lint
+  [ "$status" -eq 0 ]
+}
+@test "FO1: || true sin lectura de \$? ni rc en 5 lineas no sale; la lectura en la sexta tampoco" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\nmkdir -p d || true\n:\n:\n:\n:\n:\necho "$?"'
+  lint
+  [ "$status" -eq 0 ]
+}
+@test "FO1: || true en un comentario no sale" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\n# cmd || true\nrc=$?'
+  lint
+  [ "$status" -eq 0 ]
+}
+
+# ------------------------------------------------------------ FO2 jq // permisivo
+@test "FO2: jq -r '.action // \"ALLOW\"' sale 1 y lo nombra (caso sovereignty-gate)" {
+  mk .claude/hooks/g.sh $'#!/usr/bin/env bash\nACTION=$(printf \'%s\' "$DEC" | jq -r \'.action // "ALLOW"\' 2>/dev/null)'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".claude/hooks/g.sh:2:FO2:ACTION=\$(printf '%s' \"\$DEC\" | jq -r '.action // \"ALLOW\"' 2>/dev/null)"* ]]
+}
+@test "FO2: // \"pass\", // \"allow\" y // true salen 1" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\nv=$(jq -r \'.verdict // "pass"\' f)\nw=$(jq -r \'.d // "allow"\' f)\nok=$(jq -r \'.ok // true\' f)'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/a.sh:2:FO2:"* ]]
+  [[ "$output" == *"scripts/a.sh:3:FO2:"* ]]
+  [[ "$output" == *"scripts/a.sh:4:FO2:"* ]]
+}
+@test "FO2: defecto DENY, sin defecto o // \"\" no salen; una URL https:// tampoco" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\na=$(jq -r \'.action // "DENY"\' f)\nb=$(jq -r \'.action\' f)\nc=$(jq -r \'.reason // ""\' f)\ncurl https://allow.example'
+  lint
+  [ "$status" -eq 0 ]
+}
+
+# ------------------------------------------------------------ FO3 case ALLOW|*)
+@test "FO3: rama ALLOW|*) sale 1 y lo nombra" {
+  mk .claude/hooks/g.sh $'#!/usr/bin/env bash\ncase "$A" in\n  BLOCK) exit 2 ;;\n  ALLOW|*)\n    : ;;\nesac'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".claude/hooks/g.sh:4:FO3:ALLOW|*)"* ]]
+}
+@test "FO3: rama *|\"PASS\") en una linea sale 1" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\ncase "$v" in FAIL) exit 1 ;; *|"PASS") echo ok ;; esac'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/a.sh:2:FO3:"* ]]
+}
+@test "FO3: case cuyo *) deniega y ALLOW en su propia rama no sale" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\ncase "$A" in\n  ALLOW) : ;;\n  PASS|OK) : ;;\n  *) exit 2 ;;\nesac'
+  lint
+  [ "$status" -eq 0 ]
+}
+
+# ------------------------------------------------------------ FO4 except: pass en gates
+@test "FO4: except: pass en un .py de gate sale 1 y lo nombra" {
+  mk scripts/risk-gate.py $'#!/usr/bin/env python3\ntry:\n    x = int(v)\nexcept ValueError:\n    pass\nprint(x)'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/risk-gate.py:4:FO4:except ValueError:"* ]]
+}
+@test "FO4: except Exception: pass en la misma linea, en un guard de hooks, sale 1" {
+  mk .claude/hooks/path-guard.py $'try:\n    f()\nexcept Exception: pass'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".claude/hooks/path-guard.py:3:FO4:except Exception: pass"* ]]
+}
+@test "FO4: python embebido en un .sh de check con except: pass sale 1" {
+  mk scripts/foo-check.sh $'#!/usr/bin/env bash\npython3 - <<\'PY\'\ntry:\n    g()\nexcept:\n    # nada\n    pass\nPY'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/foo-check.sh:5:FO4:except:"* ]]
+}
+@test "FO4: manejador que registra y sale con error no sale" {
+  mk scripts/risk-gate.py $'import sys\ntry:\n    x = int(v)\nexcept ValueError as e:\n    print(f"ERROR: {e}", file=sys.stderr)\n    sys.exit(2)'
+  lint
+  [ "$status" -eq 0 ]
+}
+@test "FO4: pass seguido de otra sentencia en el manejador no sale" {
+  mk scripts/risk-gate.py $'try:\n    f()\nexcept OSError:\n    pass\n    raise SystemExit(2)'
+  lint
+  [ "$status" -eq 0 ]
+}
+@test "FO4: except: pass fuera de un fichero de gate no sale" {
+  mk scripts/util.py $'try:\n    f()\nexcept Exception:\n    pass'
+  lint
+  [ "$status" -eq 0 ]
+}
+
+# ------------------------------------------------------------ alcance
+@test "alcance: shell y python en rutas cuentan; docs/ y ficheros de otro tipo no" {
+  mk projects/demo/scripts/tool $'#!/usr/bin/env bash\ncase $x in ALLOW|*) : ;; esac'
+  mk scripts/thing.py $'print(1)'
+  mk scripts/notas.md $'case $x in ALLOW|*) : ;; esac'
+  mk docs/ejemplo.sh $'#!/usr/bin/env bash\ncase $x in ALLOW|*) : ;; esac'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"projects/demo/scripts/tool:2:FO3:"* ]]
+  [[ "$output" != *"notas.md"* ]]
+  [[ "$output" != *"docs/ejemplo.sh"* ]]
+  [[ "$output" == *"ANALIZADOS: 3 ficheros"* ]]
+}
+
+# ------------------------------------------------------------ lista base
+@test "lista base: hallazgo conocido no falla, uno nuevo si; entrada obsoleta solo avisa" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\nx=$(jq -r \'.a // "ALLOW"\' f)\ny=$(jq -r \'.b // "ALLOW"\' f)'
+  printf 'FO2\tscripts/a.sh\tx=$(jq -r %s.a // "ALLOW"%s f)\nFO3\tscripts/borrado.sh\tALLOW|*)\n' "'" "'" > "$R/base"
+  run bash "$REPO/$LINT" --root "$R" --baseline "$R/base"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/a.sh:3:FO2:"* ]]
+  [[ "$output" != *"scripts/a.sh:2:"* ]]
+  [[ "$output" == *"AVISO"*"scripts/borrado.sh"* ]]
+}
+@test "lista base: casa por texto normalizado aunque cambie la linea y los espacios" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\n\n\ncase $x in\n    ALLOW|*)    : ;;\nesac'
+  printf 'FO3\tscripts/a.sh\tALLOW|*) : ;;\n' > "$R/base"
+  run bash "$REPO/$LINT" --root "$R" --baseline "$R/base"
+  [ "$status" -eq 0 ]
+}
+@test "lista base mal formada da 2" {
+  printf 'FO3 sin tabuladores\n' > "$R/base"
+  run bash "$REPO/$LINT" --root "$R" --baseline "$R/base"
+  [ "$status" -eq 2 ]
+}
+@test "lista base real: || true + [ \"\$?\" -eq 0 ] nuevo en scripts/ sale 1 y lo nombra" {
+  mk scripts/nuevo-fo-fixture.sh $'#!/usr/bin/env bash\nbash gate.sh || true\n[ "$?" -eq 0 ] && echo pasa'
+  run bash "$REPO/$LINT" --root "$R" --baseline "$REPO/scripts/lint-fail-open.baseline"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/nuevo-fo-fixture.sh:2:FO1:bash gate.sh || true"* ]]
+}
+@test "lista base real: incluye los casos de data-sovereignty-gate.sh (PR #1695)" {
+  grep -qF $'FO2\t.claude/hooks/data-sovereignty-gate.sh\t' "$REPO/scripts/lint-fail-open.baseline"
+  grep -qF $'FO3\t.claude/hooks/data-sovereignty-gate.sh\tALLOW|*)' "$REPO/scripts/lint-fail-open.baseline"
+}
+
+# ------------------------------------------------------------ falla cerrado
+@test "fichero ilegible da 2" {
+  [ "$(id -u)" -ne 0 ] || skip "root lee ficheros con modo 000"
+  mk scripts/x.sh $'#!/usr/bin/env bash\necho x'
+  chmod 000 "$R/scripts/x.sh"
+  lint
+  [ "$status" -eq 2 ]
+}
+@test "lista base ilegible da 2" {
+  run bash "$REPO/$LINT" --root "$R" --baseline "$R/no-existe"
+  [ "$status" -eq 2 ]
+}
+@test "sin ficheros que analizar da 2" {
+  E="$(mktemp -d)"
+  run bash "$REPO/$LINT" --root "$E" --no-baseline
+  rmdir "$E"
+  [ "$status" -eq 2 ]
+}
+
+# ------------------------------------------------------------ repo real
+@test "repo real contra la lista base da 0" {
+  run bash "$REPO/$LINT" --root "$REPO"
+  [ "$status" -eq 0 ]
+}
+@test "repo real: ficheros analizados > 0 e igual al recuento independiente de shell y python" {
+  run bash "$REPO/$LINT" --root "$REPO"
+  n="$(printf '%s\n' "$output" | sed -n 's/^ANALIZADOS: \([0-9][0-9]*\) ficheros$/\1/p')"
+  expected="$(cd "$REPO" && git ls-files -co --exclude-standard -- scripts .claude/hooks projects \
+    | awk -F/ '$1=="scripts" || ($1==".claude" && $2=="hooks") || ($1=="projects" && $3=="scripts")' \
+    | while IFS= read -r f; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        case "$f" in *.sh|*.bash|*.py) echo "$f"; continue ;; esac
+        head -n1 "$f" | grep -qE '^#!.*([/ ](ba|da|z|k)?sh|[/ ]python[0-9.]*)([[:space:]]|$)' && echo "$f"
+      done | sort -u | wc -l)"
+  [ -n "$n" ]
+  [ "$n" -gt 0 ]
+  [ "$n" -eq "$expected" ]
+}
