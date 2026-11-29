@@ -178,3 +178,53 @@ EOF
   kill -0 "$victim"
   kill "$victim"
 }
+
+# ── Revisión r1, P1-1: el modo se decide por el modo, nunca por el texto del motivo ──
+
+# _publish_task <pid>: fichero de PID tal como lo publica el bucle.
+_publish_task() {
+  mkdir -p "$HOME/.savia/run/overnight-loop"
+  printf '%s\n' "$1" > "$HOME/.savia/run/overnight-loop/${2:-424242}.pid"
+}
+
+@test "F1 r1 P1-1: status con pause cuyo motivo contiene REVOKED y tarea viva → STOPPED" {
+  timeout 20 sleep 20 &
+  live=$!
+  _publish_task "$live"
+  sc pause --reason "como el REVOKED de ayer"
+  run "$ADP" status
+  kill "$live" 2>/dev/null || true
+  echo "$output"
+  [ "$(jget <(echo "$output") 'd["native_state"]')" = STOPPED ]
+}
+
+@test "F1 r1 P1-1 negativo: status con revoke y tarea viva → RUNNING (no ha parado)" {
+  timeout 20 sleep 20 &
+  live=$!
+  _publish_task "$live"
+  sc revoke --reason "revocar" >/dev/null
+  run "$ADP" status
+  kill "$live" 2>/dev/null || true
+  [ "$(jget <(echo "$output") 'd["native_state"]')" = RUNNING ]
+}
+
+@test "F1 r1 P1-1: pause con «REVOKED» en el motivo entre el check y el PID no mata la tarea" {
+  _tasks z
+  # La pausa llega justo después del primer check (en el checkpoint previo al lanzamiento).
+  cat > "$T/state-wrap.sh" <<EOF
+#!/usr/bin/env bash
+[[ "\$1" == checkpoint ]] && python3 -I "$R/scripts/savia-control.py" pause --reason "no es un REVOKED" >/dev/null
+exec bash "$R/scripts/overnight-sprint-state.sh" "\$@"
+EOF
+  cat > "$T/caller.sh" <<EOF
+source "$LOOP"
+STATE_SCRIPT="$T/state-wrap.sh"
+run_agent_task() { sleep 1; echo finished > "$T/finished-z"; return 0; }
+SPRINT_ID=z; TASKS_FILE="$T/tasks-z.json"; MAX_TASKS=2
+run_loop
+EOF
+  run env SAVIA_WORKSPACE_DIR="$WS" bash "$T/caller.sh"
+  echo "$output"
+  [ -e "$T/finished-z" ]
+  [ "$(grep -c TASK_DONE "$WS/output/agent-runs/z-audit.log")" -eq 1 ]
+}
