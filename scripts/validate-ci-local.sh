@@ -211,7 +211,8 @@ settings-hooks pin|bash scripts/contract-pin.sh check settings-hooks|revisar el 
 docs/propuestas/INDEX.md|bash scripts/propuestas-index-gen.sh --check|bash scripts/propuestas-index-gen.sh
 planning-state.json|bash scripts/roadmap.sh validate --diff origin/main|registrar o corregir la spec con bash scripts/roadmap.sh register SE-NNN --status ... (escribe docs/propuestas/planning.d/SE-NNN.json y LOG.d/SE-NNN-ESTADO.md; la base solo cambia con roadmap.sh consolidate) y bash scripts/roadmap.sh render
 docs/critical-facts.md|bash scripts/generate-critical-facts.sh --check|bash scripts/generate-critical-facts.sh
-arranque sin datos personales (SE-487)|bash scripts/validate-critical-facts-cap.sh --clean-clone|mover el dato personal a un fichero local gitignored (CLAUDE.local.md, perfil activo)'
+arranque sin datos personales (SE-487)|bash scripts/validate-critical-facts-cap.sh --clean-clone|mover el dato personal a un fichero local gitignored (CLAUDE.local.md, perfil activo)
+lint dato en programa (L2, L3)|bash scripts/lint-dato-en-programa.sh && bash scripts/lint-dato-en-programa.sh --baseline-shrinks-from origin/main|bash scripts/lint-dato-en-programa.sh nombra el caso nuevo: pasar el dato por argv (python3 - con heredoc citado y sys.argv; bash -c con argumentos); la lista base solo encoge, nunca se le añaden entradas'
 REPO_ROOT_CI="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 FRESH_EXPECTED=0  # nº de comprobaciones lanzadas; --fresh-only exige una línea PASS por cada una

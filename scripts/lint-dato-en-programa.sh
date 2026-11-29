@@ -8,14 +8,21 @@
 #
 #   L2-python-c  python[3] -c "…$x…"   cuerpo entre comillas dobles con $ seguido
 #                                       de nombre, {, (, dígito, @ o *
-#   L3-shell-c   bash -c "…$x…" / sh -c "…$x…"   (mismo criterio)
-#   L3-eval      eval con $ en su argumento
+#   L3-shell-c   bash|sh|dash|zsh|ksh -c "…$x…"   (mismo criterio; cuentan las
+#                opciones cortas, las largas y las que llevan argumento antes de -c)
+#   L3-eval      eval con $ en su argumento (también tras command o builtin)
 #   L3-source    source <(…$…) / . <(…$…)
 #
 # Forma correcta: `python3 - "$a" <<'PY'` con sys.argv; `bash -c 'f "$@"' _ "$arg"`
 # con `export -f f`; comillas simples sin $ interpolado.
 #
 # Uso: lint-dato-en-programa.sh [--root DIR] [--baseline FILE | --no-baseline] [--emit-baseline]
+#      lint-dato-en-programa.sh [--root DIR] [--baseline FILE] --baseline-shrinks-from REF
+#
+# --baseline-shrinks-from REF: no analiza; compara la lista base con la de REF y sale 1
+# con `CRECE: clase fichero texto` por cada entrada que no estaba (la lista solo encoge).
+# REF sin lista base (alta del lint) da 0; REF que no existe da 2. La CI lo ejecuta
+# contra origin/main desde validate-ci-local.sh --fresh-only.
 #
 # Salida: `fichero:línea:clase:texto` por hallazgo nuevo (texto = línea normalizada),
 # `BASE: …` con los conocidos por clase y al final `ANALIZADOS: N ficheros`
@@ -25,21 +32,25 @@
 # Códigos: 0 sin hallazgos nuevos · 1 hallazgos nuevos · 2 error (fichero o lista
 # ilegible, lista mal formada, cadena sin cerrar, ningún fichero que analizar).
 #
-# Fuera de alcance: sed/awk/jq y printf-JSON (lint-dato-en-filtro), execSync en TS.
+# Fuera de alcance: sed/awk/jq y printf-JSON (lint-dato-en-filtro), execSync en TS,
+# perl -e, node -e y ruby -e, y los ficheros fuera de las tres rutas (instaladores de
+# la raíz, tests/). .opencode/hooks es un enlace a .claude/hooks: ya se analiza.
+# Una opción con argumento solo cuenta si el argumento no parece un fichero: en
+# `python3 -u tool.py -c "…"` el -c es de tool.py y no se marca.
 # Límites: análisis textual; un patrón dentro de comillas simples o de un heredoc
 # también cuenta (falso positivo posible, se congela en la lista base).
 
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-exec python3 - "$SCRIPT_DIR" "$@" <<'PY'
+exec python3 -I - "$SCRIPT_DIR" "$@" <<'PY'
 import os, re, subprocess, sys
 from collections import Counter
 
 script_dir, args = sys.argv[1], sys.argv[2:]
 root = os.path.dirname(script_dir)
 baseline = os.path.join(script_dir, "lint-dato-en-programa.baseline")
-use_baseline, emit = True, False
+use_baseline, emit, shrinks_ref = True, False, None
 
 def die(msg):
     print(f"ERROR: {msg}", file=sys.stderr)
@@ -48,13 +59,15 @@ def die(msg):
 i = 0
 while i < len(args):
     a = args[i]
-    if a in ("--root", "--baseline"):
+    if a in ("--root", "--baseline", "--baseline-shrinks-from"):
         if i + 1 >= len(args):
             die(f"{a} necesita un valor")
         if a == "--root":
             root = args[i + 1]
-        else:
+        elif a == "--baseline":
             baseline = args[i + 1]
+        else:
+            shrinks_ref = args[i + 1]
         i += 2
         continue
     if a == "--no-baseline":
@@ -62,7 +75,8 @@ while i < len(args):
     elif a == "--emit-baseline":
         emit, use_baseline = True, False
     elif a in ("-h", "--help"):
-        print("uso: lint-dato-en-programa.sh [--root DIR] [--baseline FILE | --no-baseline] [--emit-baseline]")
+        print("uso: lint-dato-en-programa.sh [--root DIR] [--baseline FILE | --no-baseline] [--emit-baseline]"
+              " | [--root DIR] [--baseline FILE] --baseline-shrinks-from REF")
         sys.exit(0)
     else:
         die(f"opción desconocida: {a}")
@@ -71,6 +85,55 @@ while i < len(args):
 root = os.path.realpath(root)
 if not os.path.isdir(root):
     die(f"--root no es un directorio: {root}")
+
+def norm(s):
+    return " ".join(s.split())
+
+def parse_baseline(raw, src):
+    out = Counter()
+    for k, line in enumerate(raw, 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) != 3 or not all(parts):
+            die(f"lista base mal formada en {src}, línea {k}: {line!r}")
+        out[(parts[0], parts[1], norm(parts[2]))] += 1
+    return out
+
+def read_baseline():
+    try:
+        with open(baseline, encoding="utf-8") as fh:
+            raw = fh.read().split("\n")
+    except OSError as e:
+        die(f"no se pudo leer la lista base {baseline}: {e.strerror}")
+    return parse_baseline(raw, baseline)
+
+if shrinks_ref is not None:
+    # La lista base solo encoge: toda entrada que no estaba en REF es un caso tapado.
+    def git(*a):
+        return subprocess.run(["git", "-C", root, *a], capture_output=True)
+    cur = read_baseline()
+    top = git("rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        die(f"--baseline-shrinks-from necesita un repositorio git en {root}")
+    rel = os.path.relpath(os.path.realpath(baseline),
+                          os.path.realpath(top.stdout.decode().strip())).replace(os.sep, "/")
+    if rel == ".." or rel.startswith("../"):
+        die(f"la lista base {baseline} está fuera del repositorio")
+    if git("rev-parse", "--verify", "--quiet", shrinks_ref + "^{commit}").returncode != 0:
+        die(f"referencia desconocida: {shrinks_ref}")
+    if git("cat-file", "-e", f"{shrinks_ref}:{rel}").returncode != 0:
+        print(f"CRECE: 0 (la lista base no existe en {shrinks_ref})")
+        sys.exit(0)
+    old = git("show", f"{shrinks_ref}:{rel}")
+    if old.returncode != 0:
+        die(f"no se pudo leer {rel} en {shrinks_ref}")
+    grown = cur - parse_baseline(old.stdout.decode("utf-8", "replace").split("\n"), f"{shrinks_ref}:{rel}")
+    for (cls, f, txt), n in sorted(grown.items()):
+        for _ in range(n):
+            print(f"CRECE: {cls} {f} {txt}")
+    print(f"CRECE: {sum(grown.values())} entradas nuevas respecto a {shrinks_ref}")
+    sys.exit(1 if grown else 0)
 
 def in_scope(rel):
     p = rel.split("/")
@@ -110,17 +173,17 @@ def is_shell(rel, full):
         die(f"no se pudo leer {rel}: {e.strerror}")
 
 PRE = r"(?:^|(?<=[\s;&|(`/{]))"
-FLAGS = r"(?:\s+-[A-Za-z]+)*\s+-[A-Za-z]*c\s*\""
+# opciones cortas o largas antes de -c; cada una puede llevar un argumento que no
+# empieza por - ni por comilla y no tiene . ni / (`-W ignore`, `-X utf8`; no `tool.py`)
+FLAGS = r"(?:\s+--?[A-Za-z][\w-]*(?:\s+(?![-\"'])[^\s\"';&|./]+)?)*\s+-[A-Za-z]*c\s*\""
 PROG = [("L2-python-c", re.compile(PRE + r"python[0-9.]*" + FLAGS)),
-        ("L3-shell-c", re.compile(PRE + r"(?:ba)?sh" + FLAGS))]
+        ("L3-shell-c", re.compile(PRE + r"(?:ba|da|z|k)?sh" + FLAGS))]
 # eval y source solo en posición de orden: «echo "no eval $x"» no es un eval
 CMD = r"(?:^\s*|[;&|(`{]\s*|\b(?:then|do|else|if|elif|while|until|time|!)\s+)"
-EVAL = re.compile(CMD + r"eval\s+(\S.*)$")
-SRC = re.compile(CMD + r"(?:source|\.)\s+<\((.*)$")
+WRAP = r"(?:(?:command|builtin)\s+)?"
+EVAL = re.compile(CMD + WRAP + r"eval\s+(\S.*)$")
+SRC = re.compile(CMD + WRAP + r"(?:source|\.)\s+<\((.*)$")
 INTERP = re.compile(r"(?<!\\)\$[A-Za-z_{(0-9@*]")
-
-def norm(s):
-    return " ".join(s.split())
 
 def scan(rel, text):
     lines = text.split("\n")
@@ -193,20 +256,7 @@ if emit:
     print(f"ANALIZADOS: {analyzed} ficheros", file=sys.stderr)
     sys.exit(0)
 
-base = Counter()
-if use_baseline:
-    try:
-        with open(baseline, encoding="utf-8") as fh:
-            raw = fh.read().split("\n")
-    except OSError as e:
-        die(f"no se pudo leer la lista base {baseline}: {e.strerror}")
-    for k, line in enumerate(raw, 1):
-        if not line.strip() or line.startswith("#"):
-            continue
-        parts = line.split("\t")
-        if len(parts) != 3 or not all(parts):
-            die(f"lista base mal formada en la línea {k}: {line!r}")
-        base[(parts[0], parts[1], norm(parts[2]))] += 1
+base = read_baseline() if use_baseline else Counter()
 
 new, known = [], Counter()
 for rel, n, cls, txt in findings:
