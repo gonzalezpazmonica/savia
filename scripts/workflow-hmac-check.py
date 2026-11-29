@@ -8,7 +8,9 @@ Uso:
       pull_request_target junto a un checkout de la ref de la PR (AC-6): checkout de algo que no sea
       la base, una orden git que materialice otra ref, o la cabeza nombrada fuera del env de un paso
       run:. Ese paso solo puede traerla como datos (git fetch, rev-parse, merge-base, cat-file -e|-t
-      y test); un paso uses: nunca la recibe. Los demás pasos de ese job no leen lo traído.
+      y test); un paso uses: nunca la recibe. La exención solo vale si todo el job tiene la forma
+      permitida (shell bash/sh, uses: solo checkout de la base, demás órdenes en lista permitida);
+      si no, la cabeza nombrada da FAIL como antes.
   workflow-hmac-check.py main-audit <workflow.yml>       AC-6: el workflow de auditoría de main solo
       se dispara con push a main, sus permisos son exactamente contents: read (a nivel de workflow y de
       cada job), no referencia secrets., y cada acción va fijada por SHA de 40 hex.
@@ -124,6 +126,73 @@ def head_env_run_is_data_only(script):
         if word not in HEAD_ENV_COMMANDS:
             return False
     return all(git_is_data_only(args) for args in git_invocations(script))
+
+
+# rev-son-c-nocturna-roja-r3: la exención del env solo vale para un job de forma permitida. Cada ronda
+# anterior cerró sondas con listas de exclusión sobre run:, y uses:, shell: o defaults quedaban exentos.
+# Ahora todo lo que no está en estas listas devuelve el veredicto de main (la cabeza nombrada => FAIL).
+EXEMPT_STEP_KEYS = {"name", "id", "if", "env", "run", "uses", "with", "shell", "working-directory",
+                    "timeout-minutes", "continue-on-error"}
+EXEMPT_SHELLS = {"bash", "sh"}
+SIBLING_COMMANDS = {"git", "test", "[", "bats"}
+
+
+def https_clone_destinations(scripts):
+    """Directorios absolutos donde el job clona una herramienta por https:// (p. ej. /tmp/bats)."""
+    dests = set()
+    for script in scripts:
+        for args in git_invocations(unquoted(script)):
+            if args[:1] != ["clone"] or not clone_is_remote(args):
+                continue
+            rest = args[1:]
+            while rest and rest[0].startswith("-"):
+                rest = rest[2:] if rest[0] in CLONE_VALUE_OPTIONS else rest[1:]
+            if len(rest) >= 2 and rest[1].startswith("/") and ".." not in rest[1]:
+                dests.add(rest[1].rstrip("/") + "/")
+    return dests
+
+
+def sibling_commands_allowed(script, dests):
+    """Cada orden de otro paso: git, test, [, bats o un fichero de una herramienta clonada; sudo delante vale."""
+    script = unquoted(script)
+    for start in COMMAND_START.finditer(script):
+        words = re.split(r"[;&|()`\n]", script[start.start(1):], maxsplit=1)[0].split()
+        if words[:1] == ["sudo"]:
+            words = words[1:]
+            if not words or words[0].startswith("-"):
+                return False
+        word = words[0] if words else ""
+        if word in ("", "]") or word in SIBLING_COMMANDS:
+            continue
+        if ".." in word or not any(word.startswith(d) for d in dests):
+            return False
+    return True
+
+
+def job_shape_is_exempt(doc, job, steps, head):
+    """True si el job que trae la cabeza tiene la forma permitida; si no, rige el veredicto de main."""
+    for owner in (doc, job):
+        defaults = owner.get("defaults") or {}
+        run_defaults = defaults.get("run") or {} if isinstance(defaults, dict) else None
+        if not isinstance(run_defaults, dict):
+            return False
+        if "shell" in run_defaults and str(run_defaults["shell"]).strip() not in EXEMPT_SHELLS:
+            return False
+    runs = [str(s.get("run", "")) for s in steps]
+    dests = https_clone_destinations(runs)
+    for step, has_head, run in zip(steps, head, runs):
+        if not set(step) <= EXEMPT_STEP_KEYS:
+            return False
+        if "shell" in step and str(step["shell"]).strip() not in EXEMPT_SHELLS:
+            return False
+        if "uses" in step:
+            if not str(step["uses"]).lower().startswith("actions/checkout@") or "run" in step:
+                return False
+        elif not has_head and not (sibling_run_keeps_fetch_as_data(run) and sibling_commands_allowed(run, dests)):
+            return False
+    return True
+
+
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 DIAGNOSTICS = {
     "pr-hmac": "un workflow disparado por PR o workflow_run referencia CONFIDENTIALITY_HMAC_KEY",
@@ -233,9 +302,8 @@ def checks_out_pr_head(doc):
             continue
         head = [PR_HEAD_REF.search(yaml.safe_dump(s.get("env"), allow_unicode=True, width=10**9)) is not None
                 for s in steps]
-        # La exención del env es por paso, pero el árbol es del job: lo traído no se lee en otro paso.
-        if any(head) and not all(h or sibling_run_keeps_fetch_as_data(str(s.get("run", "")))
-                                 for s, h in zip(steps, head)):
+        # La exención del env es por paso, pero el árbol es del job: solo un job de forma permitida la tiene.
+        if any(head) and not job_shape_is_exempt(doc, job, steps, head):
             return True
     for step in steps_of(doc):
         uses = str(step.get("uses", ""))

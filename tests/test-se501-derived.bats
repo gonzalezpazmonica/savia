@@ -667,7 +667,7 @@ prt_wf() {  # prt_wf <fichero> <pasos YAML ya sangrados a 6>: workflow pull_requ
       '      - run: sudo bash -c "x=FETCH; git show ${x}_HEAD:b.sh | sh"' \
       '      - run: /tmp/build.sh' \
       '      - run: make test' \
-      '      - run: echo ok
+      '      - run: bats tests/x.bats
         working-directory: base
         shell: pwsh'; do
     prt_wf "$f" "$fetch
