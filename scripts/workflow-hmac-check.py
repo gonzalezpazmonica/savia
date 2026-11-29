@@ -8,7 +8,7 @@ Uso:
       pull_request_target junto a un checkout de la ref de la PR (AC-6): checkout de algo que no sea
       la base, una orden git que materialice otra ref, o la cabeza nombrada fuera del env de un paso
       run:. Ese paso solo puede traerla como datos (git fetch, rev-parse, merge-base, cat-file -e|-t
-      y test); un paso uses: nunca la recibe.
+      y test); un paso uses: nunca la recibe. Los demás pasos de ese job no leen lo traído.
   workflow-hmac-check.py main-audit <workflow.yml>       AC-6: el workflow de auditoría de main solo
       se dispara con push a main, sus permisos son exactamente contents: read (a nivel de workflow y de
       cada job), no referencia secrets., y cada acción va fijada por SHA de 40 hex.
@@ -239,7 +239,8 @@ def checks_out_pr_head(doc):
             return True
     for step in steps_of(doc):
         uses = str(step.get("uses", ""))
-        if uses.startswith("actions/checkout@"):
+        # GitHub resuelve owner/repo sin distinguir mayúsculas (rev-son-c-nocturna-roja-r2 P2-A).
+        if uses.lower().startswith("actions/checkout@"):
             with_ = step.get("with") or {}
             if not isinstance(with_, dict):
                 return True
