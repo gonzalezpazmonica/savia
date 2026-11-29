@@ -165,3 +165,11 @@ PY
   [ "$before" = "$(h "$F")" ]
   [ ! -e "$LED" ]
 }
+
+# ── El informe de evidencia vive en un repo público: sin rutas locales ni carriles internos ──
+@test "informe: la evidencia no expone rutas absolutas locales ni el carril operativo" {
+  rep="$REPO_ROOT/docs/evidence/mutacion/20261129-pr1667.md"
+  [ -f "$rep" ]
+  run grep -nE '/home/|/Users/|/tmp/|quema' "$rep"
+  [ "$status" -eq 1 ] || { echo "$output"; false; }
+}
