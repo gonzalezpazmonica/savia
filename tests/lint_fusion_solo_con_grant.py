@@ -10,6 +10,8 @@ Detecta, en la parte de código de cada línea (sin comentarios):
   - las mutaciones GraphQL mergePullRequest y enqueuePullRequest;
   - `git [-C dir] push … main` con main como destino (main, HEAD:main, +main, refs/heads/main).
 
+Une antes las líneas cuyo código acaba en `\\` (acento grave en PowerShell); un `\\` en un comentario no une.
+
 Permitidos:
   --allow-file RUTA          el fichero entero.
   --allow-grant-block RUTA   solo dentro del bloque de nivel superior `if $MERGE; then … fi` y después de
@@ -27,8 +29,10 @@ ROOTS_FIXED = ("scripts", ".claude/hooks", ".opencode/plugins", "scripts/opencod
 ROOTS_PROJECT = ("scripts", "src")
 SKIP_DIRS = {"node_modules", ".git", "dist", "build", "target", "coverage", "vendor", "__pycache__",
              "__tests__", "tests", "test", ".venv", "venv"}
-CODE_EXT = {".sh", ".bash", ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"}
-HASH_EXT = {".sh", ".bash", ".py"}
+CODE_EXT = {".sh", ".bash", ".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
+            ".ps1", ".psm1", ".vue", ".go", ".cs"}
+HASH_EXT = {".sh", ".bash", ".py", ".ps1", ".psm1"}
+PS_EXT = {".ps1", ".psm1"}  # en PowerShell el acento grave es escape y continuación, no comilla
 TEST_NAME = re.compile(r"(^test[-_]|[-_.]tests?\.[^.]+$|\.(test|spec)\.[^.]+$|\.bats$)")
 
 PATTERNS = (
@@ -47,6 +51,7 @@ def code_part(line, ext, state):
     """Devuelve la parte de código de la línea. state['block'] marca un /* … */ abierto (TS/JS)."""
     out, i, quote, n = [], 0, None, len(line)
     hash_lang = ext in HASH_EXT or ext == ""
+    quotes = "\"'" if ext in PS_EXT else "\"'`"
     while i < n:
         c = line[i]
         if state.get("block"):
@@ -58,7 +63,7 @@ def code_part(line, ext, state):
             continue
         if quote:
             out.append(c)
-            if c == "\\" and quote != "'" and i + 1 < n:
+            if c in ("`" if ext in PS_EXT else "\\") and quote != "'" and i + 1 < n:
                 out.append(line[i + 1])
                 i += 2
                 continue
@@ -66,7 +71,7 @@ def code_part(line, ext, state):
                 quote = None
             i += 1
             continue
-        if c in "\"'`":
+        if c in quotes:
             quote = c
             out.append(c)
         elif hash_lang and c == "#" and (i == 0 or line[i - 1] in " \t;"):
@@ -84,6 +89,30 @@ def code_part(line, ext, state):
     if not hash_lang and code.lstrip().startswith("*"):
         return ""  # continuación de un bloque /** … */ con el cierre en otra línea ya tratado
     return code
+
+
+def logical_lines(lines, ext, state):
+    """Une las líneas cuyo código acaba en continuación (barra invertida; acento grave en PowerShell).
+
+    Solo mira la parte de código: una barra invertida al final de un comentario no continúa nada.
+    Devuelve (número de la primera línea, línea física de apertura, código unido).
+    """
+    cont = "`" if ext in PS_EXT else "\\"
+    i, n = 0, len(lines)
+    while i < n:
+        start, first = i + 1, lines[i]
+        parts = []
+        while True:
+            code = code_part(lines[i], ext, state)
+            body = code.rstrip()
+            if body.endswith(cont) and i + 1 < n:
+                parts.append(body[:-1])
+                i += 1
+                continue
+            parts.append(code)
+            break
+        i += 1
+        yield start, first, " ".join(parts)
 
 
 def hits(code):
@@ -146,13 +175,12 @@ def main():
             bad += 1
             continue
         state, in_block, granted = {}, False, False
-        for no, line in enumerate(lines, 1):
+        for no, line, code in logical_lines(lines, ext, state):
             if rel in a.allow_grant_block:
                 if not in_block and MERGE_BLOCK_OPEN.match(line):
                     in_block, granted = True, False
                 elif in_block and re.match(r"^fi\s*$", line):
                     in_block, granted = False, False
-            code = code_part(line, ext, state)
             if not code.strip():
                 continue
             if in_block and GRANT_CHECK.search(code):
@@ -162,7 +190,7 @@ def main():
                 continue
             ok = rel in a.allow_file or (rel in a.allow_grant_block and in_block and granted)
             tag = "permitido" if ok else "hallazgo"
-            print(f"{tag}: {rel}:{no}: {', '.join(found)}: {line.strip()[:160]}")
+            print(f"{tag}: {rel}:{no}: {', '.join(found)}: {code.strip()[:160]}")
             bad += 0 if ok else 1
     print(f"ficheros analizados: {nfiles}")
     print(f"hallazgos: {bad}")

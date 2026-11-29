@@ -10,6 +10,15 @@
 #     re-comprobación `grant_ok ||` (camino con grant, SE-343). push-pr.sh no tiene una función propia
 #     para el merge: el ancla es la función guarda `grant_ok`.
 # Se excluyen comentarios y los propios tests (test-*, *.test.*, *.bats, __tests__, *-tests.*).
+# Extensiones: .sh .bash .py .ts .tsx .js .jsx .mjs .cjs .ps1 .psm1 .vue .go .cs y ficheros sin extensión con
+# shebang. Las líneas acabadas en `\` (o en acento grave en PowerShell) se unen antes de buscar.
+# Límites conocidos (no se analizan o no se ven):
+#   - cualquier fichero test-*/…-test.* y cualquier directorio test, tests, build, dist, vendor, target,
+#     coverage o __tests__ bajo las raíces; un guion operativo con ese nombre o ahí dentro queda fuera
+#     (hoy, p. ej., scripts/test-stress-hooks.sh y scripts/test-review-community.sh contienen `pr merge`);
+#   - la forma de lista partida en varias líneas dentro de paréntesis (continuación implícita de Python)
+#     y las órdenes construidas con variables;
+#   - los comentarios `<!-- -->` de .vue y `<# #>` de PowerShell se analizan como código (falla cerrado).
 
 SCANNER="$BATS_TEST_DIRNAME/lint_fusion_solo_con_grant.py"
 REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
