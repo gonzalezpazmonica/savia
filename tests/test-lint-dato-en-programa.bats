@@ -136,7 +136,7 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   run bash "$REPO/$LINT" --root "$R" --baseline "$R/base"
   [ "$status" -eq 0 ]
 }
-@test "lista base: dos lineas iguales con una sola entrada da una nueva" {
+@test "boundary: dos lineas iguales con una sola entrada en la lista base da una nueva" {
   mk scripts/a.sh $'#!/usr/bin/env bash\neval "$x"\neval "$x"'
   printf 'L3-eval\tscripts/a.sh\teval "$x"\n' > "$R/base"
   run bash "$REPO/$LINT" --root "$R" --baseline "$R/base"
@@ -151,18 +151,18 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
 }
 
 # ------------------------------------------------------------ falla cerrado
-@test "fichero ilegible da 2" {
+@test "error: fichero ilegible da 2 (falla cerrado)" {
   [ "$(id -u)" -ne 0 ] || skip "root lee ficheros con modo 000"
   mk scripts/x.sh $'#!/usr/bin/env bash\necho x'
   chmod 000 "$R/scripts/x.sh"
   lint
   [ "$status" -eq 2 ]
 }
-@test "lista base ilegible da 2" {
+@test "error: lista base nonexistent da 2" {
   run bash "$REPO/$LINT" --root "$R" --baseline "$R/no-existe"
   [ "$status" -eq 2 ]
 }
-@test "sin ficheros que analizar da 2" {
+@test "edge: zero ficheros que analizar (empty root) da 2" {
   E="$(mktemp -d)"
   run bash "$REPO/$LINT" --root "$E" --no-baseline
   rmdir "$E"
@@ -176,6 +176,7 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
 }
 @test "repo real: ficheros analizados > 0 e igual al recuento independiente de shell" {
   run bash "$REPO/$LINT" --root "$REPO"
+  [ "$status" -eq 0 ]
   n="$(printf '%s\n' "$output" | sed -n 's/^ANALIZADOS: \([0-9][0-9]*\) ficheros$/\1/p')"
   expected="$(cd "$REPO" && git ls-files -co --exclude-standard -- scripts .claude/hooks projects \
     | awk -F/ '$1=="scripts" || ($1==".claude" && $2=="hooks") || ($1=="projects" && $3=="scripts")' \
