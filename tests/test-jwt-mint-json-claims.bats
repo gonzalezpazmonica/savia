@@ -403,3 +403,35 @@ EOF
   run bash "$SCRIPT" --json list
   [ "$(jq -c . <<<"$output")" = '{"ok":true,"data":[]}' ]
 }
+
+# ── enterprise: bytes no UTF-8 (revisión r1, P2) ────────────────────────────────
+# jq --arg cambia los bytes UTF-8 inválidos por U+FFFD: el token diría otra cosa que la base.
+# Se rechaza la entrada antes de verificar la clave, firmar o registrar.
+
+@test "enterprise: --agent-id, --session-id o --scope con bytes no UTF-8 se rechazan sin token ni registro" {
+  bad=$'x\xffy'
+  for flag in --agent-id --session-id --scope; do
+    : > "$STUB_LOG"
+    if [[ "$flag" == --scope ]]; then run ent_mint --scope "$bad"
+    else run ent_mint --scope read "$flag" "$bad"; fi
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"$flag"*UTF-8* ]]
+    [[ "$output" != *eyJ* ]]
+    [ "$(grep -c -e api_key_record_mint -e api_key_verify "$STUB_LOG")" -eq 0 ]
+  done
+}
+
+@test "enterprise: SAVIA_AGENT_ID por entorno con bytes no UTF-8 se rechaza" {
+  SAVIA_AGENT_ID=$'a\xc3' run ent_mint --scope read
+  [ "$status" -eq 2 ]
+  [[ "$output" != *eyJ* ]]
+}
+
+@test "enterprise: UTF-8 válido multibyte en agente, sesión y scope vuelve intacto" {
+  run ent_mint --scope 'lectura:año' --agent-id 'ñandú' --session-id 'sesión-€'
+  [ "$status" -eq 0 ]
+  p="$(payload_of "$output")"
+  [ "$(jq -r .agent_id <<<"$p")" = 'ñandú' ]
+  [ "$(jq -r .session_id <<<"$p")" = 'sesión-€' ]
+  [ "$(jq -c .scope <<<"$p")" = '["lectura:año"]' ]
+}
