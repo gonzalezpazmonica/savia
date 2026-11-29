@@ -78,7 +78,14 @@ class Base(unittest.TestCase):
             self.assertIsNone(proc.poll(), "la suite terminó antes de poder cortarla")
             time.sleep(1.5)  # en mitad de la tabla compartida
             proc.send_signal(signal.SIGTERM)
-            proc.wait(timeout=30)
+            # Cortar es parar: la suite no puede tragarse la señal y seguir con los casos que faltan
+            # (unittest captura SystemExit en cada test y continúa; revisión r1, P1-1).
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.fail("la suite siguió viva más de 2 s tras SIGTERM")
+            self.assertIn(proc.returncode, (128 + signal.SIGTERM, -signal.SIGTERM),
+                          "la suite no salió con el código de SIGTERM")
         finally:
             if proc.poll() is None:
                 proc.kill()
