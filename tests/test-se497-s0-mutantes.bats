@@ -136,8 +136,9 @@ rejected_intact() {  # rejected_intact <trailer>: salida 4 y lección byte a byt
 }
 
 # ── S0-7: ningún sed lleva una variable dentro de su expresión ──
-@test "M09: ninguna expresion sed del guion contiene una variable de shell" {
-  run python3 - "$LC" <<'PY'
+# sed_vars <fichero>: lista las líneas que invocan sed con una variable de shell en su expresión.
+sed_vars() {
+  python3 - "$1" <<'PY'
 import re, sys
 bad = []
 for n, line in enumerate(open(sys.argv[1], encoding="utf-8"), 1):
@@ -150,7 +151,30 @@ for n, line in enumerate(open(sys.argv[1], encoding="utf-8"), 1):
 print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
+}
+@test "M09: ninguna expresion sed del guion contiene una variable de shell" {
+  run sed_vars "$LC"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+@test "M09: el detector caza comillas concatenadas, variable sin comillas y ordenes partidas con barra" {
+  fx="$T/fx.sh"
+  cat > "$fx" <<'EOF'
+sed 's/x/'"$v"'/' f
+sed -e 's/'$v'/y/' f
+sed -i \
+  "s/a/$v/" f
+sed 's/a/b/' f
+echo "$v" | sed 's/a/b/'
+sed 's/\$/x/' f
+EOF
+  run sed_vars "$fx"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"1: "* ]] || { echo "no caza la concatenacion: $output"; false; }
+  [[ "$output" == *"2: "* ]] || { echo "no caza la variable sin comillas: $output"; false; }
+  [[ "$output" == *"3: "* ]] || { echo "no caza la orden partida: $output"; false; }
+  [[ "$output" != *"5: "* ]] || { echo "falso positivo en sed literal: $output"; false; }
+  [[ "$output" != *"6: "* ]] || { echo "falso positivo, la variable va a echo y no a sed: $output"; false; }
+  [[ "$output" != *"7: "* ]] || { echo "falso positivo, \$ entre comillas simples: $output"; false; }
 }
 
 # ── Modo estricto y usage ──
