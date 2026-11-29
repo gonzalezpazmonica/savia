@@ -188,3 +188,106 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   [ "$n" -gt 0 ]
   [ "$n" -eq "$expected" ]
 }
+
+# ------------------------------------------------------------ revisión PR #1715
+# P1-1: el lint corre en la CI (ci.yml ejecuta validate-ci-local.sh --fresh-only --quick).
+fresh_table() {
+  awk "/^FRESH_CHECKS_DEFAULT='/{on=1} on{print} on && /'\$/{exit}" "$REPO/scripts/validate-ci-local.sh"
+}
+@test "CI: la tabla que ejecuta validate-ci-local --fresh-only lanza el lint y la comprobacion de lista base" {
+  row="$(fresh_table | grep -F 'lint-dato-en-programa.sh')"
+  [ -n "$row" ]
+  [[ "$row" == *"bash scripts/lint-dato-en-programa.sh &&"* ]]
+  [[ "$row" == *"lint-dato-en-programa.sh --baseline-shrinks-from origin/main"* ]]
+}
+@test "CI: la fila del lint pasa en el repo real" {
+  cmd="$(fresh_table | grep -F 'lint-dato-en-programa.sh' | cut -d'|' -f2)"
+  [ -n "$cmd" ]
+  run bash -c "cd '$REPO' && $cmd"
+  [ "$status" -eq 0 ]
+}
+
+# P2-2 (corrección): la lista base solo encoge.
+mkgit() {
+  git -C "$R" init -q
+  git -C "$R" -c user.email=t@t -c user.name=t add -A
+  git -C "$R" -c user.email=t@t -c user.name=t commit -qm base
+}
+B() { printf '%s\n' "$R/scripts/lint-dato-en-programa.baseline"; }
+shrinks() { run bash "$REPO/$LINT" --root "$R" --baseline "$(B)" --baseline-shrinks-from "$1"; }
+@test "lista base: crecer respecto a la referencia fails con 1 y nombra la entrada nueva" {
+  printf '# cab\nL3-eval\tscripts/a.sh\teval "$x"\n' > "$(B)"
+  mkgit
+  printf 'L2-python-c\tscripts/b.sh\tpython3 -c "$y"\n' >> "$(B)"
+  shrinks HEAD
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'CRECE: L2-python-c scripts/b.sh python3 -c "$y"'* ]]
+}
+@test "lista base: encoger o quedar igual respecto a la referencia da 0" {
+  printf '# cab\nL3-eval\tscripts/a.sh\teval "$x"\nL3-eval\tscripts/a.sh\teval "$z"\n' > "$(B)"
+  mkgit
+  shrinks HEAD
+  [ "$status" -eq 0 ]
+  printf '# otra cabecera\nL3-eval\tscripts/a.sh\teval "$x"\n' > "$(B)"
+  shrinks HEAD
+  [ "$status" -eq 0 ]
+}
+@test "lista base: duplicar una entrada existente tambien fails con 1" {
+  printf 'L3-eval\tscripts/a.sh\teval "$x"\n' > "$(B)"
+  mkgit
+  printf 'L3-eval\tscripts/a.sh\teval "$x"\n' >> "$(B)"
+  shrinks HEAD
+  [ "$status" -eq 1 ]
+}
+@test "lista base: la referencia sin lista base (alta del lint) da 0; referencia invalid da 2" {
+  mkgit
+  printf 'L3-eval\tscripts/a.sh\teval "$x"\n' > "$(B)"
+  shrinks HEAD
+  [ "$status" -eq 0 ]
+  shrinks no-existe-ref
+  [ "$status" -eq 2 ]
+}
+
+# P2-1 (seguridad): python3 -I, un re.py en el directorio actual no secuestra los imports.
+@test "un re.py plantado en el directorio actual no se importa (python3 -I)" {
+  C="$R/cwd-hostil"
+  mkdir -p "$C"
+  printf 'raise SystemExit(42)\n' > "$C/re.py"
+  run bash -c "cd '$C' && bash '$REPO/$LINT' --root '$R' --no-baseline"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"NUEVOS: 0"* ]]
+}
+
+# P2-2 (seguridad): evasiones reproducidas por la revisora.
+@test "L2: python3 -W ignore -c (opcion con argumento) sale 1" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\npython3 -W ignore -c "print($x)"'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/a.sh:2:L2-python-c:"* ]]
+}
+@test "L3: bash --norc -c (opcion larga) sale 1" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\nbash --norc -c "echo $x"'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/a.sh:2:L3-shell-c:"* ]]
+}
+@test "L3: zsh -c, dash -c y ksh -c salen 1" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\nzsh -c "echo $x"\ndash -c "echo $y"\nksh -c "echo $z"'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/a.sh:2:L3-shell-c:"* ]]
+  [[ "$output" == *"scripts/a.sh:3:L3-shell-c:"* ]]
+  [[ "$output" == *"scripts/a.sh:4:L3-shell-c:"* ]]
+}
+@test "L3: command eval y builtin eval salen 1" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\ncommand eval "$x"\nbuiltin eval "$y"'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/a.sh:2:L3-eval:"* ]]
+  [[ "$output" == *"scripts/a.sh:3:L3-eval:"* ]]
+}
+@test "L2: python3 -u fichero.py -c no es python -c (negative: sin falso positivo)" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\npython3 -u tool.py -c "$x"'
+  lint
+  [ "$status" -eq 0 ]
+}
