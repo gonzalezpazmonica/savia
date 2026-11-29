@@ -153,25 +153,18 @@ fi
 NOW=$(date +%s)
 EXP=$((NOW + TTL))
 
-# Build scope JSON array
-SCOPE_JSON=$(printf '%s' "$SCOPE_CSV" | awk -F, '
-  BEGIN { printf "[" }
-  {
-    for (i=1;i<=NF;i++) {
-      gsub(/^[ \t]+|[ \t]+$/, "", $i)
-      if ($i == "") continue
-      gsub(/"/, "\\\"", $i)
-      if (printed) printf ","
-      printf "\"%s\"", $i
-      printed=1
-    }
-  }
-  END { printf "]" }
-')
-
+# Payload con jq (L5): ningún dato entra como texto del JSON. El scope se reparte igual que en
+# SCOPE_ARR (awk: registros por salto de línea, campos por coma, sin espacios ni tabuladores en
+# los extremos, sin vacíos), así que se firma exactamente el array que comprobó la base.
 HEADER_JSON='{"alg":"HS256","typ":"JWT"}'
-PAYLOAD_JSON=$(printf '{"tenant_id":"%s","agent_id":"%s","session_id":"%s","scope":%s,"iat":%d,"exp":%d}' \
-  "$TENANT_ID" "${AGENT_ID//\"/}" "${SESSION_ID//\"/}" "$SCOPE_JSON" "$NOW" "$EXP")
+PAYLOAD_JSON=$(jq -nc --arg tenant "$TENANT_ID" --arg agent "$AGENT_ID" --arg session "$SESSION_ID" \
+  --arg scope "$SCOPE_CSV" --argjson iat "$NOW" --argjson exp "$EXP" \
+  '{"tenant_id":$tenant, "agent_id":$agent, "session_id":$session,
+    "scope":[$scope | split("\n")[] | split(",")[] | gsub("^[ \t]+|[ \t]+$"; "") | select(. != "")],
+    "iat":$iat, "exp":$exp}') || {
+  echo "ERROR: could not build the JWT payload" >&2
+  exit 9
+}
 
 # base64url encode (RFC 4648 §5): standard b64 with +/ → -_ and trailing = stripped
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
