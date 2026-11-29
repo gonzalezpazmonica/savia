@@ -140,14 +140,79 @@ rejected_intact() {  # rejected_intact <trailer>: salida 4 y lección byte a byt
 sed_vars() {
   python3 - "$1" <<'PY'
 import re, sys
+VAR = re.compile(r"[A-Za-z0-9_{(@*#?!-]")
+
+def segments(code):
+    """Órdenes simples de una línea lógica: [[(palabra, lleva_$_expandible)]]."""
+    segs, words, w, var, q, i = [], [], "", False, None, 0
+    def cut():
+        nonlocal w, var
+        if w: words.append((w, var))
+        w, var = "", False
+    while i < len(code):
+        c = code[i]
+        if q == "'":
+            if c == "'": q = None
+            else: w += c
+        elif c == "\\" and q != "'":
+            w += code[i:i + 2]; i += 1
+        elif c == "$" and i + 1 < len(code) and code[i + 1] == "'" and q is None:
+            q = "'"; i += 1                       # $'...': comillas ANSI, no variable
+        elif c == "$" and i + 1 < len(code) and VAR.match(code[i + 1]):
+            var = True; w += c
+        elif q == '"':
+            if c == '"': q = None
+            else: w += c
+        elif c in "'\"":
+            q = c
+        elif c == "#" and not w:
+            break                                 # comentario
+        elif c in " \t\n":
+            cut()
+        elif c in "|;&()`":
+            cut()
+            if words: segs.append(words)
+            words = []
+        else:
+            w += c
+        i += 1
+    cut()
+    if words: segs.append(words)
+    return segs
+
+def expr_has_var(words):
+    k = 0
+    while k < len(words) and (re.match(r"^[A-Za-z_]\w*=", words[k][0]) or words[k][0] in ("command", "!", "then", "do", "else", "if", "while", "until", "time")):
+        k += 1
+    if k >= len(words) or not re.search(r"(^|/)sed$", words[k][0]):
+        return False
+    args, exprs, with_e, j = words[k + 1:], [], False, 0
+    while j < len(args):
+        a, v = args[j]
+        if a in ("-e", "--expression") and j + 1 < len(args):
+            exprs.append(args[j + 1]); with_e = True; j += 2; continue
+        if a.startswith("--expression="):
+            exprs.append(args[j]); with_e = True
+        elif a in ("-f", "--file", "-l", "--line-length") and j + 1 < len(args):
+            j += 1                                # opción con argumento propio
+        j += 1
+    if not with_e:
+        rest = [x for x in args if not x[0].startswith("-")]
+        exprs = rest[:1]
+    return any(v for _, v in exprs)
+
 bad = []
-for n, line in enumerate(open(sys.argv[1], encoding="utf-8"), 1):
-    if line.lstrip().startswith("#"):
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+n = 0
+while n < len(lines):
+    start, code = n + 1, lines[n]
+    while code.endswith("\\") and n + 1 < len(lines):  # une las órdenes partidas con barra
+        n += 1; code = code[:-1] + " " + lines[n]
+    n += 1
+    if code.lstrip().startswith("#"):
         continue
-    code = line
-    # sed [opciones] "...$..."  ó  sed ... -e "...$..."
-    if re.search(r'\bsed\b(\s+-[A-Za-z]+)*\s+"[^"]*\$', code) or re.search(r'\bsed\b.*\s-e\s+"[^"]*\$', code):
-        bad.append("%d: %s" % (n, line.strip()))
+    if any(expr_has_var(s) for s in segments(code)):
+        bad.append("%d: %s" % (start, code.strip()))
 print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
