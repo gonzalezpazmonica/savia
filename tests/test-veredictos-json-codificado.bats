@@ -87,6 +87,15 @@ _sov_check() {  # $1=label esperado
   [ "$(printf '%s' "$output" | jq -r '.confidence')" = "0.99" ]
 }
 
+@test "sovereignty: dos detecciones son dos elementos de la lista" {
+  _sov_env
+  key="$(printf 'AKI%s%s' A ABCDEFGHIJKLMNOP)"; ip="$(printf '192.%s.1.4' 168)"
+  run bash -c 'printf "k %s y %s" "$2" "$3" | bash "$1" --no-cache' _ "$REPO/scripts/sovereignty-classify.sh" "$key" "$ip"
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s' "$output" | jq -c '.deterministic_matches')" = '["aws_key","internal_ip"]' ]
+  [ "$(printf '%s' "$output" | jq -r '.label')" = "confidential" ]
+}
+
 @test "sovereignty: texto corto con modelo hostil da public con JSON válido" {
   _sov_env
   run bash -c 'printf "%s" "hola" | bash "$1" --no-cache --model "$2"' _ "$REPO/scripts/sovereignty-classify.sh" "$HOSTILE"
