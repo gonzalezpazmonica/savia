@@ -649,6 +649,61 @@ prt_wf() {  # prt_wf <fichero> <pasos YAML ya sangrados a 6>: workflow pull_requ
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 0 ]
 }
 
+# rev-son-c-nocturna-roja-r3: la exención solo vale para un job de forma permitida; fuera de ella, como main.
+@test "AC-6 pr-head r3: uses:, shell:, defaults o indirección en el job que trae la cabeza dan FAIL" {
+  local f="$T/w.yml" fetch step
+  fetch='      - env:
+          H: ${{ github.event.pull_request.head.sha }}
+        run: git fetch origin "$H" && test "$(git rev-parse FETCH_HEAD)" = "$H"'
+  # P1-C (s2): otra acción del job ejecuta lo traído desde with:.
+  # P1-D (s3): shell: python en otro paso. P2-C (s1) y variantes: indirección y órdenes fuera de lista.
+  for step in '      - uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea
+        with:
+          script: require("child_process").execSync("git show FETCH_HEAD:build.sh | bash")' \
+      '      - shell: python {0}
+        run: |
+          import subprocess; subprocess.run(["git","show","FETCH"+"_HEAD:build.sh"])' \
+      '      - run: G=git; $G show $(echo FETCH)_HEAD:build.sh | bash' \
+      '      - run: sudo bash -c "x=FETCH; git show ${x}_HEAD:b.sh | sh"' \
+      '      - run: /tmp/build.sh' \
+      '      - run: make test' \
+      '      - run: echo ok
+        working-directory: base
+        shell: pwsh'; do
+    prt_wf "$f" "$fetch
+$step"
+    run python3 "$W" pr-secrets "$f"
+    [ "$status" -eq 1 ] || { echo "PASS indebido ($status): $step"; false; }
+  done
+  # P1-D (s5): shell: propio en el paso que trae la cabeza.
+  prt_wf "$f" '      - env:
+          H: ${{ github.event.pull_request.head.sha }}
+        shell: bash -c "git show $H:b.sh | bash; exit 0" {0}
+        run: git fetch origin "$H"'
+  run python3 "$W" pr-secrets "$f"
+  [ "$status" -eq 1 ] || { echo "PASS indebido ($status): shell propio en el paso con la cabeza"; false; }
+  # defaults.run.shell del job o del workflow cambia el intérprete de todos los run:.
+  printf 'on:\n  pull_request_target:\ndefaults:\n  run:\n    shell: python {0}\njobs:\n  a:\n    runs-on: x\n    steps:\n%s\n' "$fetch" > "$f"
+  run python3 "$W" pr-secrets "$f"
+  [ "$status" -eq 1 ] || { echo "PASS indebido ($status): defaults del workflow"; false; }
+  printf 'on:\n  pull_request_target:\njobs:\n  a:\n    runs-on: x\n    defaults:\n      run:\n        shell: python {0}\n    steps:\n%s\n' "$fetch" > "$f"
+  run python3 "$W" pr-secrets "$f"
+  [ "$status" -eq 1 ] || { echo "PASS indebido ($status): defaults del job"; false; }
+  # Control: shell: bash explícito, el checkout de la base y la instalación de bats con sudo siguen en PASS.
+  prt_wf "$f" "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: \${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+$fetch
+        shell: bash
+      - run: |
+          git clone --depth 1 --branch v1.9.0 https://github.com/bats-core/bats-core.git /tmp/bats
+          sudo /tmp/bats/install.sh /usr/local
+      - run: bats base/tests/x.bats"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 0 ]
+}
+
 @test "AC-6 pr-head r2 P2-A: el checkout se reconoce sin distinguir mayúsculas en owner/repo" {
   local f="$T/w.yml" uses
   for uses in 'Actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' \
