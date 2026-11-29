@@ -2,7 +2,7 @@
 # Ref: auditoría de mutación de la interpolación en órdenes de la PR #1683 (L3/L4), 2026-11-29.
 # Informe: docs/evidence/mutacion/20261129-pr1683-interpolacion.md
 # Cada test mata un mutante que sobrevivía a las suites de #1683: ancla del digest de
-# glm-verify, {worktree} del orquestador, escape \" en placeholder-subst, ancla de la
+# glm-verify, {worktree} del orquestador, escape \" en placeholder-subst, {out} y ancla de la
 # validación numérica de voice-chunk, comilla simple en probe-devops y las puntuaciones
 # SPEC-192/193 del agregado del tribunal que no tenían test.
 # Safety: set -uo pipefail; todo ocurre en $BATS_TEST_TMPDIR, sin red.
@@ -92,6 +92,15 @@ _orq_env() {
     run bash "$ROOT/scripts/savia-voice-chunk.sh" --text "$t" --out "$D/o.wav" --no-fade
   [ ! -e "$D/PWNED_VS" ]
   [ "$(cat "$D/got_vs")" = "$t" ]
+}
+
+@test "voice-chunk: TMPDIR con espacio y \$(touch …) no ejecuta por {out} y el TTS escribe en la ruta literal" {
+  local td="$D/tmp dir \$(touch $D/PWNED_OUT)"
+  mkdir -p "$td"
+  TMPDIR="$td" SAVIA_TTS_CMD="printf x > {out}; cp {out} $D/got_out" \
+    run bash "$ROOT/scripts/savia-voice-chunk.sh" --text "hola" --out "$D/o.wav" --no-fade
+  [ ! -e "$D/PWNED_OUT" ]
+  [ "$(cat "$D/got_out")" = "x" ]
 }
 
 _rec_tts() {
