@@ -371,3 +371,24 @@ Cada slice es una PR aparte; revertirla devuelve el comportamiento anterior. `co
 | S0-7 | Ningún `sed` del guion interpola un valor recibido por argumento |
 
 **Límite declarado.** S0 cierra la inyección y la firma trivial. No prueba que quien escribe el trailer sea una persona: un agente que conozca el formato puede escribirlo. Eso lo resuelve R10 (estado derivado de un recibo y de un commit fusionado), en S5 y S6. Pieza de autoridad: lleva TDD cruzado, con tests de dos proveedores.
+
+## Enmienda 2026-11-28 (pendiente de aprobación)
+
+> No cambia el estado de esta spec (APPROVED, alcance solo S0) ni sus AC aprobados. Los AC nuevos son de S1 (y uno de S3), que siguen sin aprobar; entran en vigor si la operadora aprueba esos slices con esta enmienda.
+
+**Motivo de la versión:** decisión humana — la operadora aprobó el 2026-11-28 adoptar en S1 los cuatro planos, el espejo estabilidad/plasticidad y la hipótesis H09r, tomados de EDOA TC06/TC07 (documento privado de la operadora).
+
+**Cuatro planos.** El estado de deriva es del plano epistémico (¿la nota sigue correspondiendo al código?). No es del normativo (¿está autorizada?), ni del operativo (¿se sirve?), ni del evolutivo (¿es un cambio candidato?). R4 ya lo aplica («invalidar es marcar»); estos AC lo fijan con test.
+
+**Espejo estabilidad/plasticidad.** El resolutor puede fallar por dos lados: dar `FRESH` a una nota cuyo símbolo cambió (falla la estabilidad: deja pasar contenido inválido) o dar `CHANGED` a una nota cuyo símbolo solo cambió de formato (falla la plasticidad: no acepta un cambio legítimo y genera ruido de revisión). Se informan los dos, por separado.
+
+**H09r — garantías ligadas a sus premisas.** Una garantía declarada (en una regla, spec o informe: «este gate es fail-closed», «esta ruta exige revisión humana») descansa en premisas concretas de código. Si una premisa cambia, la garantía queda caducada hasta que una persona la revise. No es un mecanismo nuevo: una sección Markdown que declara la garantía es una nota más (R1, resolutor Markdown de R2), con `code_refs` a sus premisas; su estado sale de R3. Comparador fuerte: la CI convencional (tests que ya ejercitan esas premisas en cada PR). Criterio adverso: si en el banco de S3 la CI detecta todos los casos que detecta la marca de deriva, H09r no aporta y no se extiende más allá de S1.
+
+| AC | Verificación |
+|---|---|
+| AC-1b (S1, planos) | `code-refs.py check` es de solo lectura: tras ejecutarlo en el fixture, el árbol queda byte a byte igual y ningún `baseline_reviewed_by` cambia, también cuando todos los vínculos salen `FRESH`. Ningún código de salida ni campo de la salida se llama ni se usa como aprobación (test que recorre la salida JSON buscando campos de autoridad). |
+| AC-2b (S1, espejo) | Sobre los fixtures de AC-1/AC-2, la salida de `check --json` permite calcular por separado (a) estabilidad: vínculos con cuerpo o firma cambiados que salen `FRESH` (debe ser 0) y (b) plasticidad: vínculos con cambio solo de comentario o formato que salen distinto de `FRESH` (debe ser 0). Test negativo: un resolutor mutado que devuelve siempre `CHANGED` pasa (a) y falla (b); uno que devuelve siempre `FRESH` falla (a). |
+| AC-3b (S1, H09r) | Fixture con una sección de garantía en Markdown anclada a dos premisas (una función Python y una Bash). Cambiar el cuerpo de una premisa → la garantía sale `CHANGED` con la premisa nombrada; cambiar solo el formato → sigue `FRESH`; mover la premisa a dos sitios → `AMBIGUOUS`. Sin `baseline_reviewed_by` → `UNVERIFIED`, nunca `FRESH`. |
+| AC-9b (S3, H09r) | El banco de deriva incluye ≥ 10 garantías ancladas con premisas mutadas, y para cada mutación se registra si la marca de deriva la detecta, si la detecta algún test de la CI existente, ambas o ninguna. El informe publica la tabla 2×2 con intervalos, sea cual sea el resultado. |
+
+**DECISION D-H09r (operadora).** AC-9b pertenece a S3, que no está aprobado, y el criterio adverso de H09r solo se puede evaluar con él. Si S1 se aprueba sin S3, AC-3b demuestra el mecanismo pero no que aporte frente a la CI; la garantía se informa como `NOT_GUARANTEED` frente al comparador hasta tener los datos. No se fuerza la aprobación de S3 desde aquí.

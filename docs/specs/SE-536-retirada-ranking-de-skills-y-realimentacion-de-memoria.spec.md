@@ -59,6 +59,18 @@ Retirar ambos, cada uno en su PR. No se sustituyen por nada. Si algún día se q
 - `scripts/memory-decay.py` y `/memory-prune`: decaimiento por tiempo, de uso manual. No es realimentación automática.
 - El fichero local `output/memory-feedback-telemetry.jsonl` no está versionado; no se toca.
 
+## Salvaguarda de retirada (añadida 2026-11-28)
+
+Añadida por decisión de la operadora del 2026-11-28, que adoptó esta salvaguarda de EDOA TC06/TC07 (documento privado de la operadora). Retirar por falta de uso es correcto para piezas que deberían usarse a menudo; es un error para piezas que existen precisamente para usarse poco. Antes de retirar cada pieza, la PR de cada slice incluye una tabla con tres comprobaciones:
+
+| Comprobación | Pregunta | Si la respuesta es «sí» |
+|---|---|---|
+| Control de emergencia o de uso raro | ¿Es un mecanismo de reversión, parada, modo de emergencia, recuperación o seguridad cuyo bajo uso es lo esperado? | No se retira por falta de uso; necesita otra razón documentada |
+| Retención | ¿Produjo datos, registros o evidencia que alguien deba poder consultar después? | Se conservan (o se declara dónde) antes de retirar el código que los lee |
+| Dependencias | ¿Algún flujo, script, test, índice o configuración lo llama o lo lista? | Se corta o se migra en la misma PR (AC-1, AC-3, AC-8) |
+
+Para las dos piezas de esta spec la respuesta prevista es «no» en la primera (ninguna es control de emergencia: el ranking informa y la realimentación estaba apagada), «no versionado» en la segunda (`output/memory-feedback-telemetry.jsonl` es local y no se toca) y las dependencias ya listadas en S1 y S2. La PR lo confirma contra el árbol, no lo copia de aquí.
+
 ## Criterios de aceptación
 
 | AC | Criterio | Slice | autoridad_requerida |
@@ -71,6 +83,7 @@ Retirar ambos, cada uno en su PR. No se sustituyen por nada. Si algún día se q
 | AC-6 | Los recuentos de órdenes y de hooks declarados coinciden con el árbol; las comprobaciones de deriva pasan | S1, S2 | real |
 | AC-7 | Cada slice se revierte con una sola PR | S1, S2 | estatica |
 | AC-8 | **Negativo:** la selección dinámica de suites de la CI (`scripts/ci-bats-deps.sh`, `scripts/ci-select-bats.sh`) no lista ninguna suite inexistente; se comprueba recorriendo `CORE_TESTS` y el mapa de dependencias contra el árbol | S2 | real |
+| AC-9 | La descripción de la PR de cada slice incluye la tabla de la salvaguarda de retirada, con una fila por pieza retirada y la evidencia de cada respuesta (búsqueda en el árbol, ruta de los datos conservados). **Negativo:** si una pieza resulta ser control de emergencia o de uso raro, no se retira en esa PR y se devuelve a la operadora | S1, S2 | estatica |
 
 ## Riesgos
 

@@ -118,3 +118,21 @@ SE-449 (estado epistémico).
 - **Nueva dimensión que S1 debe incluir**: tipo de acción y punto de control al que aplica la lección. Sin ella SE-515 no puede decidir aplicabilidad por metadatos y recae en similitud.
 - **Contraejemplos**: `refuted_by` se conserva; una lección refutada no se borra y no bloquea.
 - S1 pasa a ser entrada de SE-515 S2.
+
+## Enmienda 2026-11-28 (pendiente de aprobación)
+
+> No cambia el estado de esta spec (APPROVED, alcance solo S0) ni sus AC aprobados. Los AC nuevos son de S1 y S2, que siguen sin aprobar; entran en vigor si la operadora aprueba esos slices con esta enmienda.
+
+**Motivo de la versión:** decisión humana — la operadora aprobó el 2026-11-28 adoptar los cuatro planos y el espejo estabilidad/plasticidad como criterios de aceptación, tomados de EDOA TC06/TC07 (documento privado de la operadora).
+
+**Cuatro planos.** Una lección tiene cuatro propiedades que no se deducen unas de otras: si es cierta (plano epistémico: `scope`, `evidence_refs`, `refuted_by`), quién la autorizó (plano normativo: `human_authored`, revisión), si actúa (plano operativo: sale o no en recall) y si es un cambio candidato (plano evolutivo: `INFERRED`, canary). Una lección cierta no queda autorizada por serlo; una autorizada no queda certificada como cierta.
+
+**Espejo estabilidad/plasticidad.** Un sistema que rechaza todo parece seguro y no aprende; uno que acepta todo aprende basura. Se miden los dos lados a la vez y se informan por separado, nunca como una sola cifra.
+
+| AC | Verificación |
+|---|---|
+| AC8 (S2, planos) | Test: refutar una lección `human_authored` cambia su plano epistémico (`refuted_by` poblado) y su efecto (sale de recall), pero conserva el registro de quién la autorizó y cuándo. Quitar `refuted_by` no la vuelve a activar: reactivarla exige revisión humana (plano normativo), no basta con que desaparezca el contraejemplo. |
+| AC9 (S1, planos) | El informe del verificador da en columnas separadas el estado epistémico (ámbito, evidencia, vigencia), el normativo (`INFERRED`/`human_authored`) y el operativo (en recall o no). Ninguna columna se calcula a partir de otra. |
+| AC10 (S2, espejo) | Fixture con lecciones válidas y lecciones con contraejemplo verificado. El informe da por separado (a) estabilidad: lecciones con contraejemplo que siguen saliendo en recall (debe ser 0) y (b) plasticidad: lecciones a las que se registró evidencia válida nueva —refutación o ampliación de ámbito— y no cambiaron de estado (debe ser 0). Test negativo: una implementación que no degrada nada falla (b) aunque pase (a); una que degrada todo falla el caso de lección válida sin contraejemplo. |
+
+**DECISION D3 (operadora).** El criterio de cierre AC2 de S0 (aprobado) mide un solo lado: lecciones sin ámbito o con contraejemplo. No se cambia aquí. Propuesta: que el informe de S0 añada, solo como dato, cuántas lecciones activas se actualizaron alguna vez tras evidencia nueva (lado de plasticidad), sin tocar el umbral de AC2. Decide la operadora.

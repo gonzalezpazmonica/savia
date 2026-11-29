@@ -116,3 +116,21 @@ alguien la cambió después de aprobarla. Medido sobre `main` (0dd2ea30b):
 
 - **Límite a declarar**: el sello HMAC con clave local no separa a la persona del agente (argumento de SE-491 y SE-496). S1–S2 son higiene de vigencia y procedencia, no prueba de aprobación humana. Una aprobación con autoridad pasa por SE-488.
 - S2 (revalidar en cada disparo) es el antecedente de la revalidación antes del efecto de SE-515 S4.
+
+## Enmienda 2026-11-28 (pendiente de aprobación)
+
+> No cambia el estado de esta spec (APPROVED) ni sus AC aprobados. Vale cuando la operadora la apruebe y se fusione su PR.
+
+**Motivo de la versión:** decisión humana — la operadora aprobó el 2026-11-28 adoptar como criterio de aceptación la idea «una fuente revocada no reaparece por una derivada», tomada de EDOA TC06/TC07 (documento privado de la operadora).
+
+**Hueco que cubre.** S3 filtra la entrada original, pero la memoria tiene copias derivadas que se sirven por otro camino. Verificado en main (c2789a179): la capa L3 de `scripts/memory-stack-load.sh` consulta primero la caché SQLite `~/.savia/memory-cache.db` (la rellena `scripts/memory-cache-rebuild.sh`) y esa consulta no filtra vigencia ni origen. También derivan de la memoria el índice vectorial (`memory-store.sh rebuild-index`), el grafo (`build-graph`) y los resúmenes (`consolidate`, `session-summary`). Filtrar solo la fuente deja abierta la vuelta por la copia.
+
+«Revocada» significa aquí cualquiera de los estados que S3 ya excluye: caducada (`valid_to`/`--expires` vencido), de origen `untrusted` o sin origen en sesión autónoma, o sustituida (`supersedes`, SE-366).
+
+| AC | Verificación |
+|---|---|
+| AC10 | BATS con un fixture de memoria aislado (`HOME` temporal): guardar una entrada con un marcador único, reconstruir la caché, revocarla (caducarla) y llamar a `memory-stack-load.sh L3 <marcador>` → el marcador no aparece en la salida. Negativo: sin revocar, sí aparece. Falla contra main por la consulta sin filtro a la caché. |
+| AC11 | El mismo caso por las otras derivadas que existan al implementar (índice vectorial, grafo, resumen consolidado): tras revocar la fuente, ninguna búsqueda o carga que use la derivada devuelve el marcador. Cada derivada tiene su caso o se declara en el test que no sirve contexto a la sesión. |
+| AC12 | Revocar no exige reconstruir: si la derivada está desfasada respecto a la fuente, se filtra contra la vigencia de la fuente al servir, no solo al reconstruir. Caso: revocar sin `memory-cache-rebuild.sh` → AC10 sigue en verde. |
+
+**DECISION D4 (operadora).** `vault_rag` y las cúpulas también sirven copias derivadas (fragmentos indexados), pero esta spec trata memoria y automatizaciones, no cúpulas. Propuesta: dejar las cúpulas fuera de SE-460 y llevar el mismo caso a la spec de admisión de Vaults (SE-486) cuando se apruebe; no se fuerza aquí.
