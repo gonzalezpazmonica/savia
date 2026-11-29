@@ -256,6 +256,23 @@ pj_run() { # $1 = contenido del contador (o "__none__"), resto = entorno extra
   [ -z "$output" ]
 }
 
+@test "postponement-judge: POSTPONEMENT_JUDGE_MAX con payload terminado en dígito no ejecuta y vale 2" {
+  pj_run "1" POSTPONEMENT_JUDGE_MAX="$PAYLOAD1"
+  [ ! -e "$SENTINEL" ]
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"decision": "block"'* ]]
+  pj_run "2" POSTPONEMENT_JUDGE_MAX="$PAYLOAD1"
+  [ ! -e "$SENTINEL" ]
+  [ -z "$output" ]
+}
+
+@test "postponement-judge: POSTPONEMENT_JUDGE_MAX de 20 cifras que desborda a 1 vale 2" {
+  # 2^64 + 1: sin tope de longitud, bash lo reduce a 1 y el contador 1 ya no interviene.
+  pj_run "1" POSTPONEMENT_JUDGE_MAX="18446744073709551617"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"decision": "block"'* ]]
+}
+
 # ── discovery-order-telemetry.sh ────────────────────────────────────────────
 
 dot_run() { # $1 = contenido del estado (dos líneas), resto = entorno extra
@@ -276,6 +293,26 @@ dot_run() { # $1 = contenido del estado (dos líneas), resto = entorno extra
     [ "$(tail -1 "$DOT_STATE")" = "1" ]
   done
   [ ! -e "$SENTINEL" ]
+}
+
+@test "discovery-order-telemetry: MAX_TOOLS con payload terminado en dígito no ejecuta y vale 12" {
+  dot_run "$(printf 'grep,\n3\n')" SAVIA_DISCOVERY_TELEMETRY_MAX_TOOLS="$PAYLOAD1"
+  [ ! -e "$SENTINEL" ]
+  [ "$status" -eq 0 ]
+  [ "$(head -1 "$DOT_STATE")" = "grep,read," ]
+  [ "$(tail -1 "$DOT_STATE")" = "4" ]
+  dot_run "$(printf 'grep,\n12\n')" SAVIA_DISCOVERY_TELEMETRY_MAX_TOOLS="$PAYLOAD1"
+  [ ! -e "$SENTINEL" ]
+  [ "$(head -1 "$DOT_STATE")" = "read," ]
+  [ "$(tail -1 "$DOT_STATE")" = "1" ]
+}
+
+@test "discovery-order-telemetry: MAX_TOOLS de 20 cifras que desborda a 2 vale 12" {
+  # 2^64 + 2: sin tope de longitud, bash lo reduce a 2 y la ventana se cerraría con COUNT 3.
+  dot_run "$(printf 'grep,\n3\n')" SAVIA_DISCOVERY_TELEMETRY_MAX_TOOLS="18446744073709551618"
+  [ "$status" -eq 0 ]
+  [ "$(head -1 "$DOT_STATE")" = "grep,read," ]
+  [ "$(tail -1 "$DOT_STATE")" = "4" ]
 }
 
 @test "discovery-order-telemetry: MAX_TOOLS con payload no ejecuta y vale 12" {
