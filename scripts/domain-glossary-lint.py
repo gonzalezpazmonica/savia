@@ -31,6 +31,16 @@ class LintError(ValueError):
     """Invalid or unsupported glossary input."""
 
 
+def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """object_pairs_hook: YAML 1.2 exige claves únicas; json se quedaría con la última."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise LintError(f"clave duplicada: {key}")
+        result[key] = value
+    return result
+
+
 def _nonempty_string(value: Any, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise LintError(f"{field} debe ser una cadena no vacía")
@@ -80,9 +90,11 @@ def load_glossary(path: Path) -> list[dict[str, Any]]:
         if not line.startswith("  - "):
             raise LintError(f"línea {number}: formato YAML no admitido")
         try:
-            item = json.loads(line[4:])
+            item = json.loads(line[4:], object_pairs_hook=_unique_keys)
         except json.JSONDecodeError as exc:
             raise LintError(f"línea {number}: objeto YAML/JSON inválido: {exc.msg}") from exc
+        except LintError as exc:
+            raise LintError(f"línea {number}: {exc}") from exc
         if not isinstance(item, dict):
             raise LintError(f"línea {number}: cada entrada debe ser un objeto")
         entries.append(item)
