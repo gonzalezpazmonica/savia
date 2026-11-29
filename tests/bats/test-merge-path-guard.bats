@@ -427,3 +427,27 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   guard_passes "find . -name '*.sh' | xargs bash -n"
   guard_passes "find . -name '*.sh' | parallel bash -n"
 }
+
+# HOLD r2 P2-2: el marcador de xargs -I solo bloquea en una posición juzgada (subcomando de gh,
+# verbo de pr, api o guion de shell); detrás de un verbo ya resuelto es un argumento más.
+@test "HOLD r2 P2-2: xargs -I con el marcador detrás de un verbo resuelto pasa" {
+  guard_passes "gh pr list --json number -q '.[].number' | xargs -I{} gh pr checks {}"
+  passes "gh pr list --json number -q '.[].number' | xargs -I{} gh pr checks {}"
+  guard_passes 'xargs -I{} gh pr view {}'
+  guard_passes 'xargs -I % gh pr view %'
+  guard_passes 'xargs -I{} gh pr view -R o/r {}'
+  passes 'xargs -I % gh pr view %'
+}
+
+@test "HOLD r2 P2-2: xargs -I con el marcador en una posición juzgada sigue bloqueando" {
+  both_block 'xargs -I{} gh pr {} 1'
+  both_block 'xargs -I{} gh {} merge 1'
+  both_block 'xargs -I{} gh pr merg{} 1'
+  both_block 'xargs -I{} gh pr -R {} {} 1'
+  both_block 'xargs -I{} gh api {}'
+  both_block 'xargs -I{} gh pr merge {}'
+  both_block 'xargs -I{} gh pr review --approve {}'
+  both_block 'xargs -I{} bash -c {}'
+  both_block 'xargs -I{} sh -c "echo {}"'
+  both_block 'xargs -I{} curl {}'
+}
