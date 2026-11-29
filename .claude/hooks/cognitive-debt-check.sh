@@ -33,6 +33,8 @@ fi
 # ── compute elapsed hours ──────────────────────────────────────────────────────
 SESSION_START=$(cat "$SESSION_START_FILE" 2>/dev/null || date +%s)
 NOW=$(date +%s)
+# La marca vive en /tmp por defecto: solo un entero entra en la aritmética.
+[[ "$SESSION_START" =~ ^[0-9]{1,12}$ ]] || SESSION_START=$NOW
 ELAPSED_SECONDS=$(( NOW - SESSION_START ))
 ELAPSED_HOURS=$(echo "scale=1; $ELAPSED_SECONDS / 3600" | bc 2>/dev/null || echo "0")
 

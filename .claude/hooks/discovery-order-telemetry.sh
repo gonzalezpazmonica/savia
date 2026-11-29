@@ -65,7 +65,10 @@ COUNT=0
 if [[ -f "$STATE_FILE" ]]; then
   SEQUENCE=$(head -1 "$STATE_FILE")
   COUNT=$(tail -1 "$STATE_FILE")
+  # El estado vive en $TMPDIR o /tmp: solo un entero entra en (( )).
+  [[ "$COUNT" =~ ^[0-9]{1,9}$ ]] || { SEQUENCE=""; COUNT=0; }
 fi
+[[ "$MAX_TOOLS" =~ ^[0-9]{1,9}$ ]] || MAX_TOOLS=12
 
 # ventana: al superar MAX_TOOLS sin herramienta de conocimiento, consolida na
 if (( COUNT >= MAX_TOOLS )); then
