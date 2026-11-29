@@ -21,7 +21,9 @@ POS=(); BRANCH=""; REF="HEAD"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --branch) BRANCH="${2:-}"; [[ -n "$BRANCH" ]] || { echo "index-docs: --branch necesita un nombre" >&2; exit 2; }; shift 2 ;;
-    --ref) REF="${2:-}"; shift 2 ;;
+    # Sin valor, `shift 2` no desplaza nada y el bucle no termina: se rechaza aquí.
+    --ref) [[ $# -ge 2 ]] || { echo "index-docs: --ref necesita una revisión (rama, etiqueta o SHA)" >&2; exit 2; }
+           REF="$2"; shift 2 ;;
     --help|-h) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) POS+=("$1"); shift ;;
   esac
@@ -35,7 +37,7 @@ if ! git -C "$SAVIA_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   echo "index-docs: $SAVIA_ROOT no es un repo git; sin él no se sabe qué es público (fail-closed)" >&2
   exit 1
 fi
-# --ref llega a git: vacío o con forma de opción se rechaza antes (evita inyección de opciones).
+# --ref llega a git: vacío (--ref "") o con forma de opción se rechaza (evita inyección de opciones).
 if [[ -z "$REF" || "$REF" == -* ]]; then
   echo "index-docs: --ref necesita una revisión (rama, etiqueta o SHA), no una opción" >&2
   exit 2
