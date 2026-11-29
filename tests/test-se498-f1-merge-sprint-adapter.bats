@@ -10,7 +10,7 @@ load fixtures/savia-control/setup
 
 setup() {
   setup_control
-  cp "$SRC_ROOT/scripts/merge-sprint.sh" "$R/scripts/"
+  cp "$SRC_ROOT/scripts/merge-sprint.sh" "$SRC_ROOT/scripts/derived.sh" "$R/scripts/"
   mkdir -p "$R/scripts/control-adapters" "$MERGE_SPRINT_HOME"
   if [[ -f "$SRC_ROOT/scripts/control-adapters/merge-sprint.sh" ]]; then
     cp "$SRC_ROOT/scripts/control-adapters/merge-sprint.sh" "$R/scripts/control-adapters/"
