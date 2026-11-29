@@ -99,7 +99,7 @@ Auto-generated. 327 files / 39 cats. Regen: `bash scripts/rules-domain-index.sh`
 | Memory | [`session-memory-protocol.md`](./session-memory-protocol.md) | Session Memory Protocol [SPEC-013 + SPEC-016 + SPEC-041] |
 | Memory | [`verified-memory-axiom.md`](./verified-memory-axiom.md) | <!-- context_tier: L2 token_budget: 1200 --> |
 | Meta Rules | [`code-review-rules.md`](./code-review-rules.md) | Reglas para el hook de code review pre-commit y `/pr-review`. Cada proyecto puede override en `proje |
-| Meta Rules | [`critical-rules-extended.md`](./critical-rules-extended.md) | Reglas Criticas — Referencia Extendida (9-26) |
+| Meta Rules | [`critical-rules-extended.md`](./critical-rules-extended.md) | Reglas Criticas — Referencia Extendida (9-27) |
 | Meta Rules | [`dormant-rules-review-2026-Q2.md`](./dormant-rules-review-2026-Q2.md) | Dormant Rules Review — Q2 2026 |
 | Meta Rules | [`pre-output-rules.md`](./pre-output-rules.md) | Pre-Output Rules — TTSR-inspired validator (SE-150) |
 | Orchestration | [`orchestration-protocol.md`](./orchestration-protocol.md) | Orchestration Protocol — SE-205 |

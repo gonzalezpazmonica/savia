@@ -46,7 +46,7 @@ En toda versión nueva fechada de `docs/specs/` desde el 2026-11-28 —sección 
 
 Con `decisión humana`, el detalle lleva la fecha y el texto literal de la persona entre comillas angulares («…»). `scripts/document-cycle-check.sh` avisa (WARN, nunca bloquea) de cada versión fechada sin esa línea, con un motivo fuera de la tabla o con `decisión humana` sin fecha ni cita; ignora los bloques de código cercados. El aviso no juzga si el motivo es verdadero: eso lo comprueba la revisión humana de la PR. Las enmiendas anteriores al 2026-11-28 no se reabren.
 
-Fuera de `docs/specs/` (documentos de Labs, informes, expedientes) la regla aplica igual, sin aviso automático: la revisora pide el motivo antes de aceptar otra versión.
+Fuera de `docs/specs/` (documentos de Labs, informes, expedientes) la regla aplica igual, sin aviso automático: la revisora pide el motivo antes de aceptar otra versión (Rule 27 de `critical-rules-extended.md`, que se lee al tocar docs).
 
 ## Relacionadas
 
