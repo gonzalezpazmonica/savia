@@ -350,7 +350,9 @@ run_loop() {
         "$sprint_id" "$task_id" "$description" "$model_tier" <&0 &
       local task_pid=$!
       mkdir -p "$CONTROL_RUN_DIR" 2>/dev/null \
-        && printf '%s\n' "$task_pid" > "$CONTROL_RUN_DIR/$$.pid" 2>/dev/null
+        && printf '%s %s\n' "$task_pid" \
+             "$(LC_ALL=C ps -p "$task_pid" -o lstart= 2>/dev/null | sed 's/^ *//;s/ *$//')" \
+             > "$CONTROL_RUN_DIR/$$.pid" 2>/dev/null
       # A `revoke` between the check and the publication of the PID would miss it.
       if ! _control_check && [[ "$CONTROL_MODE" == REVOKED ]]; then
         kill -TERM "$task_pid" 2>/dev/null
