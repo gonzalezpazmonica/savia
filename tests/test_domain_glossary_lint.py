@@ -1,4 +1,6 @@
 import importlib.util
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -35,8 +37,8 @@ class Base(unittest.TestCase):
         p.write_text(text, encoding="utf-8")
         return p
 
-    def check(self, text):
-        lint.validate_entries(lint.load_glossary(self.glossary(text)))
+    def check(self, text, certifiers=frozenset({"Ana Pérez"})):
+        lint.validate_entries(lint.load_glossary(self.glossary(text)), certifiers)
 
 
 class GlossaryTests(Base):
@@ -80,7 +82,46 @@ class GlossaryTests(Base):
                 self.check(md(row("SFT:a", state="certified", person=person)))
 
     def test_human_can_be_certified(self):
-        self.check(md(row("SFT:a", state="certified", person="Mónica")))
+        self.check(md(row("SFT:a", state="certified", person="Ana Pérez")))
+
+    # P1-1: claves repetidas; json.loads se quedaba con la última.
+    def test_duplicate_keys_rejected(self):
+        dup_person = row("SFT:a", state="certified", person="Claude").replace(
+            '"person":"Claude"', '"person":"Claude","person":"Ana Pérez"'
+        )
+        with self.assertRaisesRegex(LintError, "clave duplicada: person"):
+            self.check(md(dup_person))
+        dup_id = row("SFT:a").replace('"id":"SFT:a"', '"id":"SFT:a","id":"SFT:b"')
+        with self.assertRaisesRegex(LintError, "clave duplicada: id"):
+            self.check(md(dup_id))
+
+    # P1-2: certified exige persona de la lista positiva, no una lista negra de subcadenas.
+    def test_certified_requires_listed_certifier(self):
+        for person in ("GPT-5", "Gemini", "Ollama llama3", "IA", "agente", "Copilot"):
+            with self.assertRaisesRegex(LintError, "no puede figurar como certified"):
+                self.check(md(row("SFT:a", state="certified", person=person)))
+
+    def test_certified_without_certifiers_fails_closed(self):
+        with self.assertRaisesRegex(LintError, "no puede figurar como certified"):
+            self.check(md(row("SFT:a", state="certified", person="Ana Pérez")), frozenset())
+
+    def test_listed_name_with_marker_substring_ok(self):
+        self.check(
+            md(row("SFT:a", state="certified", person="Saviana Pérez")),
+            frozenset({"Saviana Pérez"}),
+        )
+
+    def test_draft_needs_no_certifier(self):
+        self.check(md(row("SFT:a", person="Codex")), frozenset())
+
+    # P2-3: un ```yaml de ejemplo dentro de otra valla no es el glosario.
+    def test_nested_fence_ignored(self):
+        nested = "````md\n```yaml\nterms:\n" + row("SFT:x") + "```\n````\n"
+        with self.assertRaisesRegex(LintError, "exactamente un bloque.*hay 0"):
+            self.check("# t\n\n" + nested)
+        self.check("# t\n\n" + nested + md(row("SFT:a")))
+        tilde = "~~~\n```yaml\nterms:\n" + row("SFT:x") + "```\n~~~\n"
+        self.check("# t\n\n" + tilde + md(row("SFT:a")))
 
     def test_requires_terms_header(self):
         with self.assertRaisesRegex(LintError, "terms:"):
@@ -127,6 +168,51 @@ class SssomTests(Base):
     def test_missing_block(self):
         with self.assertRaisesRegex(LintError, "exactamente un bloque"):
             lint.validate_sssom(self.glossary("nada\n"))
+
+    # P2-2: el número de línea es el del fichero aunque haya comillas.
+    def test_line_number_with_quotes(self):
+        body = 'SFT:a\tskos:exactMatch\tLOG:a\t"x\ny"\nSFT:b\trdfs:seeAlso\tLOG:b\tz\n'
+        # Cabecera en la línea 4; las comillas no unen registros: la 6 queda partida.
+        with self.assertRaisesRegex(LintError, "SSSOM línea 6: se esperaban cuatro columnas"):
+            lint.validate_sssom(self.sssom(body))
+        quoted_ok = 'SFT:a\tskos:exactMatch\tLOG:a\t"cita"\nSFT:b\trdfs:seeAlso\tLOG:b\tz\n'
+        with self.assertRaisesRegex(LintError, "SSSOM línea 6: predicate_id"):
+            lint.validate_sssom(self.sssom(quoted_ok))
+
+    # P2-4: sin mapeos repetidos.
+    def test_duplicate_mapping_rejected(self):
+        line = "SFT:a\tskos:exactMatch\tLOG:a\tigual\n"
+        with self.assertRaisesRegex(LintError, "SSSOM línea 6: mapeo duplicado"):
+            lint.validate_sssom(self.sssom(line + line))
+
+
+class CliTests(Base):
+    SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "domain-glossary-lint.py"
+
+    def run_cli(self, glossary, mappings, *extra):
+        g = self.glossary(glossary)
+        m = g.with_name("map.md")
+        m.write_text(md(mappings, "tsv", HEAD), encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, "-I", str(self.SCRIPT), str(g), str(m), *extra],
+            capture_output=True, text=True,
+        )
+
+    def test_cli_certifier_flag(self):
+        text = md(row("SFT:a", state="certified", person="Ana Pérez"))
+        ok = self.run_cli(text, "", "--certifier", "Ana Pérez")
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        bad = self.run_cli(text, "")
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("no puede figurar como certified", bad.stderr)
+
+    # P2-4: subject_id debe existir en el glosario que recibe el CLI.
+    def test_cli_subject_must_exist(self):
+        res = self.run_cli(md(row("SFT:a")), "SFT:zz\tskos:exactMatch\tLOG:a\tx\n")
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("subject_id no existe en el glosario: SFT:zz", res.stderr)
+        ok = self.run_cli(md(row("SFT:a")), "SFT:a\tskos:exactMatch\tLOG:a\tx\n")
+        self.assertEqual(ok.returncode, 0, ok.stderr)
 
 
 if __name__ == "__main__":
