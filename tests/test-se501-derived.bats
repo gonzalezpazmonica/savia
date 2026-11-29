@@ -610,6 +610,37 @@ prt_wf() {  # prt_wf <fichero> <pasos YAML ya sangrados a 6>: workflow pull_requ
   done
 }
 
+@test "AC-6 pr-head r2 P1-B: en el job que trae la cabeza, ningún otro paso lee ni ejecuta lo traído" {
+  local f="$T/w.yml" fetch run_cmd
+  fetch='      - env:
+          H: ${{ github.event.pull_request.head.sha }}
+        run: git fetch origin "$H"'
+  for run_cmd in 'git show FETCH_HEAD:build.sh | bash' \
+      'git cat-file -p FETCH_HEAD:build.sh > b.sh && bash b.sh' \
+      'git show FETCH_HEAD:build.sh > b.sh && bash b.sh' \
+      '"git" show FETCH_HEAD:build.sh | bash' \
+      'git log -p FETCH_HEAD | sh' \
+      'git clone --branch pr base copia && bash copia/build.sh' \
+      'python3 -c "import os; os.system(\"cat FETCH_HEAD\")"'; do
+    prt_wf "$f" "$fetch
+      - run: $run_cmd"
+    run python3 "$W" pr-secrets "$f"
+    [ "$status" -eq 1 ] || { echo "PASS indebido: $run_cmd"; false; }
+  done
+  # Control: instalar una herramienta fijada y ejecutar el test de la base en el mismo job sigue en PASS.
+  prt_wf "$f" "$fetch
+      - run: |
+          git clone --depth 1 --branch v1.9.0 https://github.com/bats-core/bats-core.git /tmp/bats
+          test \"\$(git -C /tmp/bats rev-parse HEAD)\" = 6636e2c2ef5ffe361535cb45fc61682c5ef46b71
+      - env:
+          CONTROL_EPOCH_HEAD: refs/remotes/pr/head
+        run: bats base/tests/x.bats"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 0 ]
+  # Sin paso que traiga la cabeza, la regla nueva no toca otros jobs: git show de la base sigue en PASS.
+  prt_wf "$f" '      - run: git show HEAD:README.md'
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 0 ]
+}
+
 @test "AC-6 negativo: main-audit rechaza índice, casing, contexto completo e inherit de secretos" {
   for expression in "secrets['FIXTURE_TOKEN']" 'SeCrEtS.FIXTURE_TOKEN' 'toJSON(secrets)' \
       'secrets[env.KEY]'; do
