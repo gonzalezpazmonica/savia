@@ -451,3 +451,37 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   both_block 'xargs -I{} sh -c "echo {}"'
   both_block 'xargs -I{} curl {}'
 }
+
+# HOLD r3 P1-1/P1-2 (causa común): antes del subcomando de gh y del verbo de gh pr, una opción
+# que el analizador no conoce puede llevar valor (gh pr -R o/r merge) y comerse el token
+# siguiente. La zona previa al verbo es cerrada: solo opciones conocidas; una opción con el
+# nombre sin resolver ($f, $(…), ${X:-R}) o con el marcador de xargs -I bloquea (fail-closed).
+@test "HOLD r3 P1-1: el marcador de xargs -I en una opción antes del verbo bloquea" {
+  both_block 'echo R | xargs -I{} gh pr -{} o/r merge 1'
+  both_block 'echo repo | xargs -I{} gh pr --{} o/r merge 1'
+  both_block 'echo R | xargs -I{} gh pr -{} o/r review 1 --approve'
+  both_block 'echo R | xargs -I{} gh -{} o/r pr merge 1'
+}
+
+@test "HOLD r3 P1-2: el nombre de una opción construido con una expansión antes del verbo bloquea" {
+  both_block 'f=R; gh pr -$f o/r merge 1'
+  both_block 'gh pr -$(echo R) o/r merge 1'
+  both_block 'gh pr -${X:-R} o/r review 1 -a'
+  both_block 'f=repo; gh pr --$f o/r merge 1'
+  both_block 'f=R; gh -$f o/r pr merge 1'
+  both_block 'gh pr --bogus o/r merge 1'
+}
+
+@test "HOLD r3: la zona cerrada antes del verbo no bloquea órdenes legítimas" {
+  guard_passes 'xargs -I{} gh pr view {}'
+  guard_passes 'f=x; gh pr view 1 -$f'
+  guard_passes 'echo X | xargs -I{} gh pr view 1 -{} merge'
+  guard_passes 'gh pr -R o/r list'
+  guard_passes 'gh pr --repo=o/r list'
+  guard_passes 'gh pr -Ro/r view 1'
+  guard_passes 'gh pr --help'
+  guard_passes 'gh --version'
+  guard_passes 'gh $SUB --version'
+  passes 'f=x; gh pr view 1 -$f'
+  passes 'gh pr -R o/r list'
+}
