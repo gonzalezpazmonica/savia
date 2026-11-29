@@ -185,3 +185,13 @@ PY
   shield
   wired_missing
 }
+
+# ── E17: regex literal tras `if (...)` ───────────────────────────────────────
+# Una `/` tras el `)` de un `if` abre una regex en JS. El contrato pide fallo cerrado
+# ante esa ambigüedad. El caso existente (`if (1) /'/...` con señuelo) no distingue el
+# mutante porque el señuelo cae en otra regla; este no tiene señuelo.
+@test "E17: regex literal tras if (...) en la fundacion da inactivo" {
+  printf '%s\n' 'if (1) /x/.test("");' >> "$FOUNDATION"
+  shield
+  wired_missing
+}
