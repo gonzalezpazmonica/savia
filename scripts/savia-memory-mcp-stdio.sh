@@ -22,18 +22,21 @@ if [[ ! -x "$MEMORY_STORE" ]]; then
   exit 1
 fi
 
-# JSON-RPC response helper
+# JSON-RPC response helpers. L5: el JSON se arma con jq; $id llega ya
+# validado y codificado como JSON (número, cadena o null) desde el bucle.
 respond() {
   local id="$1" result="$2"
   # SE-388 B: compacto y validado — un mensaje JSON por línea en stdout
   local compact
   compact=$(printf '%s' "$result" | jq -c . 2>/dev/null) || compact='{"content":[{"type":"text","text":"serialization-error"}]}'
-  printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$compact"
+  jq -cn --argjson id "$id" --argjson result "$compact" \
+    '{jsonrpc:"2.0",id:$id,result:$result}'
 }
 
 respond_error() {
   local id="$1" code="$2" msg="$3"
-  printf '{"jsonrpc":"2.0","id":%s,"error":{"code":%s,"message":"%s"}}\n' "$id" "$code" "$msg"
+  jq -cn --argjson id "$id" --argjson code "$code" --arg message "$msg" \
+    '{jsonrpc:"2.0",id:$id,error:{code:$code,message:$message}}'
 }
 
 TOOLS_LIST='[
@@ -88,15 +91,31 @@ invariant: reported==derivable_from_canonical"
 # Main loop: read JSON-RPC requests from stdin
 while IFS= read -r line; do
   [[ -z "$line" ]] && continue
+  # JSON-RPC 2.0: una línea = un objeto; si no es JSON, -32700 con id null.
+  if ! req=$(printf '%s' "$line" | jq -cs '.' 2>/dev/null); then
+    respond_error null -32700 "Parse error"
+    continue
+  fi
+  if [[ "$(printf '%s' "$req" | jq -r 'length == 1 and (.[0] | type) == "object"')" != "true" ]]; then
+    respond_error null -32600 "Invalid Request"
+    continue
+  fi
+  line=$(printf '%s' "$req" | jq -c '.[0]')
+  # id: cadena, número o null (JSON-RPC 2.0); cualquier otro tipo => -32600
+  # con id null. Sin id se conserva el 0 heredado. Se guarda ya codificado.
+  case "$(printf '%s' "$line" | jq -r 'if has("id") then (.id | type) else "absent" end')" in
+    number|string|null) id=$(printf '%s' "$line" | jq -c '.id') ;;
+    absent) id=0 ;;
+    *) respond_error null -32600 "Invalid Request: id must be string, number or null"; continue ;;
+  esac
   method=$(printf '%s' "$line" | jq -r '.method // ""')
-  id=$(printf '%s' "$line" | jq -r '.id // 0')
 
   case "$method" in
     initialize)
       respond "$id" '{"protocolVersion":"2024-11-05","capabilities":{"tools":{}},"serverInfo":{"name":"savia-memory","version":"1.0.0"}}'
       ;;
     tools/list)
-      respond "$id" "$(printf '{"tools":%s}' "$TOOLS_LIST")"
+      respond "$id" "$(jq -cn --argjson tools "$TOOLS_LIST" '{tools:$tools}')"
       ;;
     tools/call)
       tool=$(printf '%s' "$line" | jq -r '.params.name // ""')
