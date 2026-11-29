@@ -517,7 +517,9 @@ class AppController:
                 conversation_hotkey=settings.conversation_hotkey,
                 conversation_enabled=settings.conversation_hotkey_enabled,
             )
-        # A new workspace or binary means a new session on the next turn.
+        # A new workspace means a new session on the next turn. The claude
+        # binary is not settable over RPC (not in RPC_SETTINGS_FIELDS), so it
+        # cannot change here.
         if "conversation_workspace_dir" in mapped:
             self._drop_conversation_session()
 
