@@ -84,6 +84,12 @@ write_fx() { printf '%s\n' "$2" > "$FX/$1"; }
   [ "$status" -eq 0 ]
 }
 
+@test "exec( y execSync( dentro de cadenas o plantillas no cuentan (caso block-force-push)" {
+  write_fx .opencode/plugins/r.ts $'const rx = String.raw`${S}-exec(?:dir)?${S}` + "execSync(x)";\nconst msg = \'usa exec(cmd) con cuidado\';'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 0 ]
+}
+
 # ── Casos reales anteriores a #1683 ────────────────────────────────────
 
 @test "código anterior a #1683 de los dos ficheros reales da hallazgos en 31, 111, 86 y 93" {
