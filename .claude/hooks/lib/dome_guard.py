@@ -1246,6 +1246,91 @@ def decide_unknown(registry: dict, project: str, tool_input: dict) -> tuple[str,
     return "pass", ""
 
 
+# ── Tools MCP de SaviaVaults (SE-436 §5) ─────────────────────────────────────
+# «La regla vale igual para las lecturas por las tools MCP `vault_*`»: N3+ con proveedor de nube → deny. Nombres de
+# Claude Code (`mcp__savia-vaults__vault_read`) y de OpenCode (`savia-vaults_vault_read`). La N2 por MCP no cambia
+# aquí (pregunta con recibo: pendiente de decisión). `vault_rag` con «*» la resuelve el servidor, que con un cliente
+# de nube excluye N3+ (`SAVIA_VAULTS_CLIENT`, projects/savia-vaults/src/security/egress.ts).
+VAULTS_TOOL = re.compile(r"(?:mcp__)?savia[-_]vaults(?:__|_)(vault_[a-z0-9_]+)")
+# No devuelven contenido de notas: escrituras (la gobierna el permiso del servidor) y metadatos.
+VAULTS_NO_CONTENT = {"vault_write", "vault_index", "vault_rag_sync", "vault_domes", "vault_rag_status"}
+VAULTS_DOME_KEYS = {"vault", "dome", "domes"}
+# Lecturas que, sin `vault`, leen la cúpula por defecto. Una tool `vault_*` que no esté aquí sin cúpula nombrada
+# cuenta como todas.
+VAULTS_DEFAULT_READS = {"vault_read", "vault_search", "vault_list", "vault_stats", "vault_diff", "vault_log",
+                        "vault_tags", "vault_introspect", "vault_graph", "vault_query", "vault_health",
+                        "vault_wikilink_health"}
+VAULTS_LOCAL_MISMATCH = ("el servidor de cúpulas está declarado local (SAVIA_VAULTS_CLIENT=local) y la sesión es "
+                         "de nube: «*» incluiría la cúpula «{id}» ({level}). Nombra las cúpulas que quieres leer")
+
+
+def vaults_tool(permission: str) -> str | None:
+    m = VAULTS_TOOL.fullmatch(permission)
+    return m.group(1) if m else None
+
+
+def dome_values(value, depth: int = 0) -> list:
+    """Valores bajo las claves `vault`, `dome` o `domes`, también anidados (hasta 8 niveles)."""
+    out: list = []
+    if depth > 8:
+        return out
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if k in VAULTS_DOME_KEYS:
+                out.append(v)
+            elif isinstance(v, (dict, list)):
+                out += dome_values(v, depth + 1)
+    elif isinstance(value, list):
+        for v in value:
+            out += dome_values(v, depth + 1)
+    return out
+
+
+def vaults_targets(registry: dict, tool: str, tool_input) -> list[dict] | None:
+    """Cúpulas que lee la llamada. `None` = «*» de `vault_rag` (lo resuelve el servidor). Lo que no se entiende
+    cuenta como todas las cúpulas (falla cerrado)."""
+    domes = registry["domes"]
+    if not isinstance(tool_input, dict):
+        return domes
+    by_id = {d["id"]: d for d in domes}
+    if tool == "vault_rag":
+        v = tool_input.get("domes")
+        if v is None or v == "*":
+            return None
+        if isinstance(v, list) and all(isinstance(x, str) for x in v):
+            return [by_id[x] for x in v if x in by_id]
+        return domes
+    values = dome_values(tool_input)
+    if not values:
+        default = registry.get("default")
+        return [by_id[default]] if tool in VAULTS_DEFAULT_READS and default in by_id else domes
+    out: list[dict] = []
+    for v in values:
+        names = [v] if isinstance(v, str) else v
+        if not isinstance(names, list) or not all(isinstance(x, str) for x in names):
+            return domes
+        out += [by_id[x] for x in names if x in by_id]
+    return out
+
+
+def decide_vaults(registry: dict, tool: str, tool_input, ctx: dict) -> tuple[str, str]:
+    if "error" in registry:
+        return "ask", f"registro de cúpulas ilegible ({registry['error']}): {WRITE_NOTICE}"
+    if not registry["domes"] or not ctx["cloud"]:
+        return "pass", ""
+    targets = vaults_targets(registry, tool, tool_input)
+    if targets is None:
+        if os.environ.get("SAVIA_VAULTS_CLIENT") == "local":
+            for d in registry["domes"]:
+                if d["level"] >= 3:
+                    return "deny", VAULTS_LOCAL_MISMATCH.format(id=d["id"], level=level_name(d["level"]))
+        return "pass", ""
+    for d in targets:
+        if d["level"] >= 3:
+            return "deny", f"la cúpula «{d['id']}» es {level_name(d['level'])}: {CLOUD_DENIED}"
+    return "pass", ""
+
+
 # Una llamada sin herramienta se evalúa como cada una de ellas y gana la más estricta: quitar la herramienta
 # nunca da un veredicto menos estricto (monotonía). La desconocida va primero: su motivo es el que vale.
 ANY_TOOL = ("", "edit", "bash", "read", "grep", "glob", "list")
@@ -1261,6 +1346,9 @@ def decide(registry: dict, project: str, tool: str, tool_input, ctx: dict, cwd_k
 
 def decide_tool(registry: dict, project: str, tool: str, tool_input, ctx: dict, cwd_known: bool) -> tuple[str, str]:
     permission = tool_permission(tool)
+    vaults = vaults_tool(permission)
+    if vaults is not None and vaults not in VAULTS_NO_CONTENT:
+        return decide_vaults(registry, vaults, tool_input, ctx)
     raw_input = tool_input
     if not isinstance(tool_input, dict):
         tool_input = {}
@@ -1403,7 +1491,7 @@ def reject_constant(name: str):
     raise ValueError(name)
 
 
-def read_registry_file(file: str) -> list[dict]:
+def read_registry_file(file: str, meta: dict | None = None) -> list[dict]:
     try:
         if not stat.S_ISREG(os.stat(file).st_mode):
             raise ValueError(f"{file}: no es un fichero")
@@ -1429,6 +1517,8 @@ def read_registry_file(file: str) -> list[dict]:
         if level is None:
             raise ValueError(f"{file}: nivel «{conf}» de «{dome_id}» no válido")
         out.append({"id": dome_id, "root": join(folder, e["path"]), "level": level})
+    if meta is not None and isinstance(data.get("defaultDome"), str) and data["defaultDome"]:
+        meta["default"] = data["defaultDome"]
     return out
 
 
@@ -1455,13 +1545,14 @@ def load_registry(file: str, required: bool) -> dict:
     """Registro fusionado: base más local, con el mismo id gana el local."""
     base = base_registry_path(file)
     merged: list[dict] = []
+    meta: dict = {}
     found = False
     try:
         for f in (base, local_registry_path(base)):
             if not registry_entry_exists(f):
                 continue
             found = True
-            for d in read_registry_file(f):
+            for d in read_registry_file(f, meta):
                 merged = [m for m in merged if m["id"] != d["id"]] + [d]
     except ValueError as e:
         return {"error": str(e)}
@@ -1469,7 +1560,12 @@ def load_registry(file: str, required: bool) -> dict:
         return {"error": f"{base}: no existe"}
     # Orden fijo por id: decide qué cúpula nombra el aviso cuando la orden toca varias. `files`: el registro
     # base y el local, que el motor no puede escribir (si los vaciara, el guard dejaría de proteger).
-    return {"domes": sorted(merged, key=lambda d: d["id"]), "files": [base, local_registry_path(base)]}
+    # `default`: la cúpula por defecto de SaviaVaults (la del local gana, como en el servidor); la usan las tools
+    # MCP `vault_*` que no nombran cúpula.
+    out = {"domes": sorted(merged, key=lambda d: d["id"]), "files": [base, local_registry_path(base)]}
+    if "default" in meta:
+        out["default"] = meta["default"]
+    return out
 
 
 def registry_file(root: str) -> tuple[str, bool]:
