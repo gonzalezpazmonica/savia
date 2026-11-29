@@ -47,6 +47,10 @@ print(" ".join(conf["bundle"]["linux"][sys.argv[2]]["depends"]))
 PY
 }
 
+# Fail-closed a propósito. Si una subida quita libdbus-sys del lock (por ejemplo,
+# desactivando la feature `dbus` de tauri/tao), este test se pone rojo. En ese caso
+# no hay que relajarlo: se retira la suite entera, junto con libdbus-1-dev/dbus-devel
+# del README y libdbus-1-3/dbus-libs de los `depends` de tauri.conf.json.
 @test "el lock trae libdbus-sys (precondición de esta suite)" {
   run lock_has_libdbus
   [ "$status" -eq 0 ]
