@@ -26,9 +26,10 @@ MUTANTS = {
     "M06": [(RE_LINE, RE_LINE.replace("{1,64}", "{1,}"))],
     "M07": [(GUARD_LF, "")],
     "M08": [("  LC_ALL=C; [[ \"$v\" =~", "  [[ \"$v\" =~")],
-    "M09": [('record "$TO" "" "$REVERT"\n',
-             '[[ -n "$TR" ]] && sed -i "s/^human_trailer: .*/human_trailer: $TR/" "$FILE"\n'
-             'record "$TO" "" "$REVERT"\n')],
+    # Anclado en la línea TR=..., que comparten main y #1675 (esta reescribe el bloque de apply_state).
+    "M09": [('TR=""; [[ "$TO" == "active" ]] && TR="$HUMAN_TRAILER"\n',
+             'TR=""; [[ "$TO" == "active" ]] && TR="$HUMAN_TRAILER"\n'
+             '[[ -n "$TR" ]] && sed -i "s/^human_trailer: .*/human_trailer: $TR/" "$FILE"\n')],
     "M10": [("    L[lo:hi] = [L[k] for k in keep]; hi = lo + len(keep)\n", "")],
     "M11": [('f.write(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\\n")',
              'f.write("{" + ",".join(\'"%s":"%s"\' % (k, v) for k, v in d.items()) + "}\\n")')],
