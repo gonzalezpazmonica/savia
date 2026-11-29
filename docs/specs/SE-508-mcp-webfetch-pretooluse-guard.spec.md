@@ -103,6 +103,13 @@ Conclusión: el hueco es real. Se reutiliza el patrón de `dome-guard.sh` con su
 - fecha: 2026-11-10
 - respuesta: «Confirmo, 7 de 13 vale (Recommended)». Opción elegida por la operadora en pregunta interactiva el 2026-11-10, con el prototipo delante. Acepta 7 preguntas de 13 acciones; la lista de webs permitidas se afina en S1.
 
+### Medida sobre llamadas reales (S0, 2026-11-28)
+- herramienta: `scripts/se508-observe.py` (test `tests/test-se508-s0-observe.bats`). Lee transcripts de Claude Code ya escritos y calcula qué habría hecho cada política candidata (`spec`, `sin_persona`, `webfetch_siempre_pregunta`, `sin_remoto` y la `efectiva` según haya persona o sea `claude -p`). No decide en vivo, no registra ningún hook y no guarda queries, prompts, argumentos ni paths: solo tool, destino, longitudes y decisión.
+- candidatos medidos: [catálogo](assets/SE-508-s0-catalogo-candidato.json) y [webs](assets/SE-508-s0-hosts-candidatos.txt). No son los ficheros de `config/` de S1.
+- los datos medidos son estado operativo: se quedan fuera del repo; a la PR solo llegan cifras agregadas.
+- convivencia: el `PostToolUse` de `prompt-injection-guard` (WebFetch, WebSearch, Bash, `mcp__.*`) escanea lo que vuelve; esta medida no añade hook y el `PreToolUse` de S1 mira la llamada antes de salir. Son eventos distintos y no se pisan.
+- escenas de la medida: pendientes de confirmación de la operadora; sin ella no empieza S1.
+
 ## Criterios de aceptación
 
 | AC | Criterio | Tipo | Test |
