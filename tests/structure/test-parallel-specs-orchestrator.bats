@@ -303,3 +303,42 @@ SPEC
   [ "$status" -eq 0 ]
   [[ "$output" == *"run timestamp"* ]]
 }
+
+# ── Barrido de interpolación 2026-11-27: el id de spec no se ejecuta ─────────
+
+@test "seguridad: un id de spec con \$() en el nombre del fichero no ejecuta órdenes" {
+  printf -- '---\neffort: S 1h\n---\n' > "$SPECS_TMP/SE-9\$(touch PWNED).md"
+  cd "$BATS_TEST_TMPDIR"
+  SPEC_WORKER_CMD='true {spec_id}' run bash "$SCRIPT" 'SE-9$(touch PWNED)'
+  [ ! -e "$BATS_TEST_TMPDIR/PWNED" ]
+}
+
+@test "seguridad: el worker recibe el id de spec literal como un solo argumento" {
+  printf -- '---\neffort: S 1h\n---\n' > "$SPECS_TMP/SE-9 a;b.md"
+  cd "$BATS_TEST_TMPDIR"
+  SPEC_WORKER_CMD="printf '%s\n' {spec_id} > $BATS_TEST_TMPDIR/got" run bash "$SCRIPT" 'SE-9 a;b'
+  [ "$(cat "$BATS_TEST_TMPDIR/got")" = 'SE-9 a;b' ]
+}
+
+# ── Revisión 2026-11-28: plantillas que entrecomillan {spec_id} ───────────────
+# %q emite $'…' ante un tabulador; dentro de "…" eso deja $(…) vivo.
+
+@test "seguridad: id con tabulador y \$() dentro de \"{spec_id}\" no ejecuta y llega literal" {
+  local id
+  id=$(printf 'SE-9\tx$(touch PWNED_DQ)')
+  printf -- '---\neffort: S 1h\n---\n' > "$SPECS_TMP/$id.md"
+  cd "$BATS_TEST_TMPDIR"
+  SPEC_WORKER_CMD="printf '%s' \"got {spec_id}\" > $BATS_TEST_TMPDIR/got" run bash "$SCRIPT" "$id"
+  [ ! -e "$BATS_TEST_TMPDIR/PWNED_DQ" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/got")" = "got $id" ]
+}
+
+@test "seguridad: id con tabulador y \$() dentro de '{spec_id}' no ejecuta y llega literal" {
+  local id
+  id=$(printf 'SE-9\tx$(touch PWNED_SQ)')
+  printf -- '---\neffort: S 1h\n---\n' > "$SPECS_TMP/$id.md"
+  cd "$BATS_TEST_TMPDIR"
+  SPEC_WORKER_CMD="printf '%s' '{spec_id}' > $BATS_TEST_TMPDIR/got" run bash "$SCRIPT" "$id"
+  [ ! -e "$BATS_TEST_TMPDIR/PWNED_SQ" ]
+  [ "$(cat "$BATS_TEST_TMPDIR/got")" = "$id" ]
+}
