@@ -86,7 +86,9 @@ cmd_pin() {
     max_ver="$(jq -r --arg n "$name" \
       '([.[$n].current.version] + [.[$n].previous[]?.version] | map(select(. != null)) | max // 0)' \
       "$CATALOG")"
-    new_ver=$((max_ver + 1))
+    # El catálogo es un fichero editable: solo un entero entra en $(( )).
+    is_int "$max_ver" || die "pin: versión no entera en el catálogo para $name: '$max_ver'"
+    new_ver=$((10#$max_ver + 1))
     if [ -n "$ver" ]; then
       [ "$ver" -gt "$max_ver" ] || die "pin: --version $ver debe ser > $max_ver (una versión vieja nunca recupera autoridad)"
       new_ver="$ver"

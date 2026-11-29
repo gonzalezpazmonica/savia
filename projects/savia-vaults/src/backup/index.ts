@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 
 interface BackupEntry {
   id: string;
@@ -28,7 +28,8 @@ export class BackupManager {
     const vaultBase = path.basename(vaultPath);
 
     try {
-      execSync(`tar -czf "${tarFile}" -C "${vaultDir}" "${vaultBase}"`, { stdio: 'pipe' });
+      // Argumentos sin shell: un nombre de carpeta con $(…) o comillas es solo un nombre (barrido TS 2026-11-27).
+      execFileSync('tar', ['-czf', tarFile, '-C', vaultDir, '--', vaultBase], { stdio: 'pipe' });
     } catch {
       throw new Error(`Failed to create backup of ${vaultPath}`);
     }
@@ -65,13 +66,21 @@ export class BackupManager {
       try {
         const fileName = path.basename(tarFile);
         const content = fs.readFileSync(tarFile);
-        const auth = Buffer.from(`${ncUser}:${ncPass}`).toString('base64');
-        const webdavUrl = `${ncUrl}/remote.php/dav/files/${ncUser}/SaviaVaults/${fileName}`;
-        execSync(`curl -s -X PUT -H "Authorization: Basic ${auth}" --data-binary @- "${webdavUrl}"`, {
-          input: content,
-          stdio: 'pipe',
-          timeout: 30000,
-        });
+        const webdavUrl = `${ncUrl}/remote.php/dav/files/${encodeURIComponent(ncUser)}/SaviaVaults/${encodeURIComponent(fileName)}`;
+        // Sin shell y sin la credencial en argv (visible en ps): curl lee la cabecera de un fichero 0600.
+        const hdrDir = fs.mkdtempSync(path.join(os.tmpdir(), 'savia-bk-'));
+        const hdr = path.join(hdrDir, 'auth');
+        try {
+          const auth = Buffer.from(`${ncUser}:${ncPass}`).toString('base64');
+          fs.writeFileSync(hdr, `Authorization: Basic ${auth}\n`, { mode: 0o600 });
+          execFileSync('curl', ['-s', '-X', 'PUT', '-H', `@${hdr}`, '--data-binary', '@-', '--', webdavUrl], {
+            input: content,
+            stdio: 'pipe',
+            timeout: 30000,
+          });
+        } finally {
+          fs.rmSync(hdrDir, { recursive: true, force: true });
+        }
       } catch {
         // Non-fatal
       }
@@ -108,7 +117,7 @@ export class BackupManager {
     fs.mkdirSync(targetDir, { recursive: true });
 
     try {
-      execSync(`tar -xzf "${tarFile}" -C "${targetDir}"`, { stdio: 'pipe' });
+      execFileSync('tar', ['-xzf', tarFile, '-C', targetDir], { stdio: 'pipe' });
     } catch {
       throw new Error(`Failed to restore backup ${backupId}`);
     }
