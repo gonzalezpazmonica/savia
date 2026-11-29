@@ -14,7 +14,9 @@
 #     acentos graves, salvo que la última etapa sea `wc` o `grep -c`;
 #   - otra variable marcada (`y="$x"`);
 # y no ha pasado antes (posición en el fichero) por `require_uint`, `_require_uint`,
-# `[[ $v =~ <regex con [0-9], [1-9], [[:digit:]] o $VAR> ]]` o
+# `[[ $v =~ <regex> ]]` con la regex anclada `^…$` y de solo dígitos (clases de
+# dígitos, `-`, `\.`, `[.]`, cuantificadores, `|`, paréntesis), o `$VAR` cuyas
+# asignaciones en el fichero son todas así (`^[0-9]+$`, `^-?[0-9]+(\.[0-9]+)?$`), o
 # `case $v in … *[!0-9]* …` sobre esa variable. Una reasignación sin origen externo
 # la limpia.
 #
@@ -266,7 +268,32 @@ def classify(value, state):
 ASSIGN = re.compile(r"(?:^|(?<=[\s;&|(]))([A-Za-z_]\w*)=(?!=)")
 VALID_FN = re.compile(r"(?:^|(?<=[\s;&|(!]))_?require_uint\s+\S+\s+\"?\$\{?([A-Za-z_]\w*|[1-9])")
 VALID_RE = re.compile(r"\[\[\s*(?:!\s*)?\"?\$\{?([A-Za-z_]\w*|[1-9])\}?\"?\s*=~\s*(\S+)")
-DIGIT_RE = re.compile(r"\[0-9\]|\[1-9\]|\[\[:digit:\]\]|^\"?\$")
+# Regex de validador (r1 P2-2): anclada ^…$ y sin admitir más que dígitos, signo,
+# punto decimal escapado o en clase, y separadores; `$VAR` solo si todas sus
+# asignaciones literales en el fichero cumplen lo mismo (y hay al menos una).
+RX_CLASS = re.compile(r"\[(?:[0-9.]|[0-9]-[0-9]|\[:digit:\])+\]")
+RX_ATOM = re.compile(r"\\\.|[0-9]|-|[+*?|()]|\{[0-9]+(?:,[0-9]*)?\}")
+RX_VAR = re.compile(r"^\$\{?([A-Za-z_]\w*)\}?$")
+
+def digit_regex(rx):
+    if len(rx) >= 2 and rx[0] == rx[-1] and rx[0] in "'\"":
+        rx = rx[1:-1]
+    if len(rx) < 3 or rx[0] != "^" or rx[-1] != "$":
+        return False
+    body, i = rx[1:-1], 0
+    while i < len(body):
+        m = RX_CLASS.match(body, i) or RX_ATOM.match(body, i)
+        if not m:
+            return False
+        i = m.end()
+    return True
+
+def regex_validates(rx, text):
+    v = RX_VAR.match(rx.strip("\""))
+    if not v:
+        return digit_regex(rx)
+    vals = re.findall(r"(?:^|(?<=[\s;&|(]))" + re.escape(v.group(1)) + r"=(\S+)", text, re.M)
+    return bool(vals) and all(digit_regex(x) for x in vals)
 CASE = re.compile(r"\bcase\s+\"?\$\{?([A-Za-z_]\w*|[1-9])\}?\"?\s+in\b")
 CASE_DIGIT = re.compile(r"\[[!^](?:0-9|\[:digit:\])\]")
 LET = re.compile(r"(?:^\s*|[;&|(]\s*|\b(?:then|do|else)\s+)let\s+([^;&|]*)")
@@ -306,7 +333,7 @@ def operand_around(s, k, after):
         j -= 1
     return j, s[j:e]
 
-def line_events(line, unquoted_heredoc):
+def line_events(line, unquoted_heredoc, text=""):
     """Eventos (posición, orden, tipo, nombre, extra) de una línea de código."""
     ev = []
     for a, b, inner in arith_regions(line):
@@ -328,7 +355,7 @@ def line_events(line, unquoted_heredoc):
     for m in VALID_FN.finditer(line):
         ev.append((m.start(), 0, "valid", m.group(1), None))
     for m in VALID_RE.finditer(line):
-        if DIGIT_RE.search(m.group(2)):
+        if regex_validates(re.sub(r"\]\]$", "", m.group(2)), text):
             ev.append((m.start(), 0, "valid", m.group(1), None))
     for m in ASSIGN.finditer(line):
         end = read_word(line, m.end())
@@ -389,7 +416,7 @@ def scan(rel, text):
         if skip[k]:
             continue
         state = states.setdefault(owner[k], {})
-        ev = line_events(line, uq[k])
+        ev = line_events(line, uq[k], text)
         for cm in ([] if uq[k] else CASE.finditer(line)):
             window = "\n".join(lines[k:k + 7])
             if CASE_DIGIT.search(window):

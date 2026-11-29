@@ -1,8 +1,7 @@
 # Lista base congelada de scripts/lint-aritmetica-sin-uint.sh (L1, regla 2) sobre origin/main 7a66d1a37.
 # Formato: fichero<TAB>variable<TAB>texto normalizado de la línea (sin número de línea).
 # Solo se quitan entradas: al arreglar un caso, borra su línea. Nunca se añaden para tapar uno nuevo.
-# Ramas en vuelo que arreglan entradas (al fusionarse solo avisan «ya no casa»): uint-lib-comun
-# (court-review.sh, coherence-court.sh), mut2b-supervivientes (overnight-sprint-loop.sh), #1701 barridos-restos.
+# Al arreglar un caso en otra rama, su entrada deja de casar y solo avisa (AVISO por stderr).
 .claude/hooks/agent-hook-premerge.sh	LINES	if [[ "$LINES" -gt 150 ]]; then
 .claude/hooks/agent-trace-log.sh	TOKEN_BUDGET	OVERAGE=$((TOTAL_TOKENS - TOKEN_BUDGET))
 .claude/hooks/agent-trace-log.sh	TOKEN_BUDGET	OVERAGE_PCT=$(( (OVERAGE * 100) / TOKEN_BUDGET ))
