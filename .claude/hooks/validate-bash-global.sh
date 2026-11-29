@@ -3,7 +3,8 @@ set -uo pipefail
 ENTRY_PWD="$PWD"  # SE-383 P8: cwd de entrada, capturado antes de que las libs puedan cambiarlo
 # validate-bash-global.sh — Validación global de comandos Bash peligrosos
 # Usado por: settings.json (PreToolUse hook para toda la sesión)
-# Profile tier: standard
+# Profile tier: security — guard de autoridad (fusiones, sudo, borrado de la raíz,
+# aprobaciones): corre en todos los perfiles, también en minimal (P0-1).
 # hook-audit-detector: HOOK-03,HOOK-06
 # (contiene regex de detección para `curl | bash` y `sudo`; SE-060 skip intencional)
 
@@ -58,7 +59,7 @@ export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
 if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
   # shellcheck source=/dev/null
-  source "$LIB_DIR/profile-gate.sh" && profile_gate "standard"
+  source "$LIB_DIR/profile-gate.sh" && profile_gate "security"
 fi
 
 # Preserve the legacy jq behavior for malformed, missing and non-string input.
