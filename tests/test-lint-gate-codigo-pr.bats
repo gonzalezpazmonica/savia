@@ -1,0 +1,252 @@
+#!/usr/bin/env bats
+# L7 — un gate de PR no debe ejecutar scripts/* del checkout de la propia PR (la PR rebajaría su gate).
+# Prueba tests/lint_gate_codigo_pr.py con fixtures y contra los workflows reales y su lista base.
+
+SRC_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+LINT="$SRC_ROOT/tests/lint_gate_codigo_pr.py"
+BASELINE="$SRC_ROOT/tests/baselines/lint-gate-codigo-pr.tsv"
+
+setup() {
+  W="$BATS_TEST_TMPDIR/wf"
+  mkdir -p "$W"
+}
+
+lint() { run python3 "$LINT" --workflows "$W" "$@"; }
+
+@test "paso malo: bash scripts/x.sh en job de pull_request sale 1 y lo nombra" {
+  cat > "$W/malo.yml" <<'EOF'
+name: malo
+on: [pull_request]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Corre el gate
+        run: bash scripts/x.sh --check
+EOF
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"malo.yml:gate:Corre el gate:scripts/x.sh"* ]]
+  [[ "$output" == *"workflows analizados: 1"* ]]
+  [[ "$output" == *"pasos analizados: 2"* ]]
+}
+
+@test "las cuatro formas de invocar desde el checkout se detectan" {
+  cat > "$W/formas.yml" <<'EOF'
+on:
+  pull_request:
+    branches: [main]
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: python3 scripts/a.py
+      - run: ./scripts/b.sh
+      - run: |
+          echo hola
+          "$GITHUB_WORKSPACE/scripts/c.sh" --x
+      - run: bash scripts/d.sh
+EOF
+  lint
+  [ "$status" -eq 1 ]
+  for s in scripts/a.py scripts/b.sh scripts/c.sh scripts/d.sh; do
+    [[ "$output" == *"formas.yml:j:"*":$s"* ]]
+  done
+}
+
+@test "paso con git show \"\$BASE_SHA: sale 0" {
+  cat > "$W/bueno.yml" <<'EOF'
+on: pull_request
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Escáner de la base
+        run: |
+          git show "$BASE_SHA:scripts/scan.sh" > "$RUNNER_TEMP/scan.sh"
+          bash scripts/scan.sh --pr
+EOF
+  lint
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"hallazgos: 0"* ]]
+}
+
+@test "paso con origin/\${{ github.base_ref }} sale 0" {
+  cat > "$W/baseref.yml" <<'EOF'
+on: pull_request
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          git show origin/${{ github.base_ref }}:scripts/scan.sh > /tmp/s.sh
+          bash scripts/scan.sh
+EOF
+  lint
+  [ "$status" -eq 0 ]
+}
+
+@test "pull_request_target con checkout de la base sale 0" {
+  cat > "$W/target.yml" <<'EOF'
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+jobs:
+  epoch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - run: bash scripts/epoch.sh
+EOF
+  lint
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"workflows analizados: 1"* ]]
+}
+
+@test "pull_request_target que hace checkout de la cabeza de la PR sale 1" {
+  cat > "$W/target-head.yml" <<'EOF'
+on: pull_request_target
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: bash scripts/epoch.sh
+EOF
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"target-head.yml:j:#2:scripts/epoch.sh"* ]]
+}
+
+@test "workflow sin pull_request no se analiza ni cuenta" {
+  cat > "$W/push.yml" <<'EOF'
+on: [push]
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: bash scripts/x.sh
+EOF
+  lint
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"workflows analizados: 0"* ]]
+}
+
+@test "job limitado a schedule no corre en la PR y no da hallazgo" {
+  cat > "$W/sched.yml" <<'EOF'
+on: [pull_request, schedule]
+jobs:
+  full:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - run: bash scripts/x.sh
+EOF
+  lint
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"jobs fuera de PR: 1"* ]]
+}
+
+@test "workflow malformado sale 2 (falla cerrado)" {
+  printf 'on: [pull_request\njobs:\n  j: {\n' > "$W/roto.yml"
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"roto.yml"* ]]
+}
+
+@test "workflow con jobs que no es un mapa sale 2" {
+  printf 'on: pull_request\njobs: [1, 2]\n' > "$W/raro.yml"
+  lint
+  [ "$status" -eq 2 ]
+}
+
+@test "directorio sin workflows sale 2 (no dar 0 sin haber mirado)" {
+  lint
+  [ "$status" -eq 2 ]
+}
+
+@test "hallazgo presente en la lista base no hace fallar; uno nuevo sí" {
+  cat > "$W/malo.yml" <<'EOF'
+on: [pull_request]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Corre el gate
+        run: bash scripts/x.sh
+EOF
+  printf 'workflow\tjob\tpaso\tguion\tobligatorio\nmalo.yml\tgate\tCorre el gate\tscripts/x.sh\tdesconocido\n' > "$BATS_TEST_TMPDIR/b.tsv"
+  lint --baseline "$BATS_TEST_TMPDIR/b.tsv"
+  [ "$status" -eq 0 ]
+  printf '      - run: bash scripts/y.sh\n' >> "$W/malo.yml"
+  lint --baseline "$BATS_TEST_TMPDIR/b.tsv"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"NUEVO"*"scripts/y.sh"* ]]
+}
+
+@test "--emit-baseline marca obligatorio según el fichero de reglas, o desconocido sin él" {
+  cat > "$W/malo.yml" <<'EOF'
+on: [pull_request]
+jobs:
+  gate:
+    name: Mi Gate
+    runs-on: ubuntu-latest
+    steps:
+      - run: bash scripts/x.sh
+  otro:
+    runs-on: ubuntu-latest
+    steps:
+      - run: bash scripts/z.sh
+EOF
+  lint --emit-baseline
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'malo.yml\tgate\t#1\tscripts/x.sh\tdesconocido'* ]]
+  printf '{"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Mi Gate"}]}}]}' > "$BATS_TEST_TMPDIR/rules.json"
+  lint --emit-baseline --rules "$BATS_TEST_TMPDIR/rules.json"
+  [[ "$output" == *$'malo.yml\tgate\t#1\tscripts/x.sh\tsi'* ]]
+  [[ "$output" == *$'malo.yml\totro\t#1\tscripts/z.sh\tno'* ]]
+}
+
+@test "repo real: contra la lista base sale 0" {
+  run python3 "$LINT" --workflows "$SRC_ROOT/.github/workflows" --baseline "$BASELINE"
+  [ "$status" -eq 0 ]
+}
+
+@test "repo real: workflows analizados = workflows que se disparan con pull_request (L8)" {
+  esperado=$(python3 - "$SRC_ROOT/.github/workflows" <<'PY'
+import sys, pathlib, yaml
+n = 0
+for p in sorted(pathlib.Path(sys.argv[1]).glob("*.y*ml")):
+    d = yaml.safe_load(p.read_text())
+    on = d.get(True, d.get("on"))
+    keys = [on] if isinstance(on, str) else list(on or [])
+    n += any(k in ("pull_request", "pull_request_target") for k in keys)
+print(n)
+PY
+)
+  [ "$esperado" -gt 0 ]
+  run python3 "$LINT" --workflows "$SRC_ROOT/.github/workflows" --baseline "$BASELINE"
+  [[ "$output" == *"workflows analizados: $esperado"* ]]
+}
+
+@test "repo real: una copia de un workflow con run: bash scripts/x.sh hace salir 1" {
+  cp "$SRC_ROOT"/.github/workflows/*.y*ml "$W/"
+  python3 - "$W/savia-e2e.yml" <<'PY'
+import sys, yaml
+p = sys.argv[1]
+d = yaml.safe_load(open(p))
+job = next(iter(d["jobs"].values()))
+job["steps"].append({"name": "intruso", "run": "bash scripts/x.sh"})
+yaml.safe_dump(d, open(p, "w"), sort_keys=False)
+PY
+  run python3 "$LINT" --workflows "$W" --baseline "$BASELINE"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"NUEVO"*"savia-e2e.yml:"*":intruso:scripts/x.sh"* ]]
+}
