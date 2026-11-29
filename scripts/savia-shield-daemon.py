@@ -282,15 +282,17 @@ def _workspace_path(fp):
 
     Returns the resolved path only if it lies inside the workspace root;
     otherwise None. Symlinks and '..' are resolved before the check, so
-    neither can escape (CodeQL py/path-injection #30-#32).
+    neither can escape (CodeQL py/path-injection #30-#32, #133).
+
+    The guard is realpath + startswith(root + sep): the separator keeps a
+    sibling such as "<root>-evil" out, and it is the containment form CodeQL
+    recognises as a sanitizer (commonpath is not, alert #133).
     """
     root = os.path.realpath(PROJ)
+    prefix = root if root.endswith(os.sep) else root + os.sep
     full = os.path.realpath(os.path.join(root, fp))
-    try:
-        if os.path.commonpath([root, full]) == root:
-            return full
-    except ValueError:  # different drives on Windows
-        pass
+    if full.startswith(prefix):
+        return full
     return None
 
 
