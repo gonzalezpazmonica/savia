@@ -55,14 +55,23 @@ _timeout_bin() { command -v timeout 2>/dev/null || command -v gtimeout 2>/dev/nu
 # control-plane error, python3 missing) means no launch (fail-closed).
 CONTROL_EXECUTOR="overnight-loop"
 CONTROL_RUN_DIR="${HOME}/.savia/run/overnight-loop"   # read by scripts/control-adapters/overnight-loop.sh
+# CONTROL_MODE: RUNNING, PAUSED o REVOKED según el modo que `check` pone como primera
+# palabra (exit 6); cualquier otro fallo es ERROR. Nunca se mira el motivo, que es texto libre.
 _control_check() {
   local rc=0 out
+  CONTROL_MODE=ERROR
   if ! command -v python3 >/dev/null 2>&1; then
     CONTROL_DENY="exit=127 python3 no está en PATH"
     return 1
   fi
   out="$(python3 -I "$SCRIPT_DIR/savia-control.py" check --executor "$CONTROL_EXECUTOR" 2>&1)" || rc=$?
-  [[ "$rc" -eq 0 ]] && return 0
+  if [[ "$rc" -eq 0 ]]; then CONTROL_MODE=RUNNING; return 0; fi
+  if [[ "$rc" -eq 6 ]]; then
+    case "$out" in
+      "PAUSED por "*) CONTROL_MODE=PAUSED ;;
+      "REVOKED por "*) CONTROL_MODE=REVOKED ;;
+    esac
+  fi
   CONTROL_DENY="exit=$rc $(printf '%s' "$out" | head -1 | tr -cd '[:print:]' | cut -c1-200)"
   return 1
 }
@@ -343,7 +352,7 @@ run_loop() {
       mkdir -p "$CONTROL_RUN_DIR" 2>/dev/null \
         && printf '%s\n' "$task_pid" > "$CONTROL_RUN_DIR/$$.pid" 2>/dev/null
       # A `revoke` between the check and the publication of the PID would miss it.
-      if ! _control_check && [[ "$CONTROL_DENY" == *REVOKED* ]]; then
+      if ! _control_check && [[ "$CONTROL_MODE" == REVOKED ]]; then
         kill -TERM "$task_pid" 2>/dev/null
       fi
       wait "$task_pid" || task_exit_code=$?

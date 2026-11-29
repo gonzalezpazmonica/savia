@@ -66,7 +66,8 @@ case "${1:-}" in
     fi
     if [[ "$rc" -eq 0 ]]; then
       ack RUNNING
-    elif [[ "$out" == *REVOKED* && -n "$(_live_tasks)" ]]; then
+    elif [[ "$rc" -eq 6 && "$out" == "REVOKED por "* && -n "$(_live_tasks)" ]]; then
+      # El modo es la primera palabra de `check`; el motivo (texto libre) nunca decide.
       # Revocado con una tarea aún viva: no ha parado de verdad (status lo verá como discrepancia).
       ack RUNNING
     else
