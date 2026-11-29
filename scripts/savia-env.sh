@@ -350,6 +350,13 @@ savia_handback_chain() {
 # This is the canonical place to declare workspace-wide flags like
 # SAVIA_HEURISTIC_ENFORCE — opencode.json's "env" key is unsupported and
 # Claude Code's / OpenCode's settings.json shouldn't carry workspace-specific runtime flags.
+#
+# P0-1: ~50 hooks source this file, and .env is gitignored and writable by any
+# agent in the workspace. Only the keys below are accepted: plain configuration
+# that cannot lower a guard (SAVIA_HOOK_PROFILE, *_DISABLED, *_GATE, …) nor
+# hijack execution (PATH, BASH_ENV, LD_PRELOAD, PYTHONPATH, *_CMD, base URLs…).
+# Anything else must come from the person's real environment.
+SAVIA_DOTENV_KEYS="SAVIA_PROVIDER SAVIA_PROJECT_SLUG SAVIA_HEURISTIC_ENFORCE SAVIA_QUALITY_GATE_ADAPTIVE SAVIA_JUDGE_VERDICT_VALIDATE"
 _savia_load_dotenv() {
   local envfile="$1/.env"
   [[ -f "$envfile" ]] || return 0
@@ -362,6 +369,10 @@ _savia_load_dotenv() {
     key="${line%%=*}"
     val="${line#*=}"
     [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if [[ " $SAVIA_DOTENV_KEYS " != *" $key "* ]]; then
+      [[ -t 2 ]] && echo "savia-env: .env: clave '$key' ignorada (solo se aceptan: $SAVIA_DOTENV_KEYS)" >&2
+      continue
+    fi
     if [[ "$val" =~ ^\".*\"$ ]] || [[ "$val" =~ ^\'.*\'$ ]]; then
       val="${val:1:${#val}-2}"
     fi
@@ -371,24 +382,20 @@ _savia_load_dotenv() {
   done < "$envfile"
 }
 
-# ── Workspace .venv auto-activator ────────────────────────────────────────────
-# If $SAVIA_WORKSPACE_DIR/.venv/bin/activate exists and we're not already in a
-# venv, source it so hooks/scripts get celpy/pyyaml/jsonschema without each
-# caller having to remember. Idempotent (skips if VIRTUAL_ENV already set).
-_savia_activate_venv() {
-  [[ -n "${VIRTUAL_ENV:-}" ]] && return 0
-  local activate="$1/.venv/bin/activate"
-  [[ -f "$activate" ]] || return 0
-  # shellcheck disable=SC1090
-  source "$activate"
-}
+# ── Workspace .venv: never activated here (P0-1) ─────────────────────────────
+# This file used to `source $WORKSPACE/.venv/bin/activate`. That file is
+# gitignored and writable by any agent: an `exit 0` in it switched off every
+# guard that sources savia-env.sh. Prepending .venv/bin to PATH is the same
+# hole (a planted `jq` or `git` answers for the guard). So nothing from the
+# workspace .venv is sourced or put on PATH. Python deps for hooks live in
+# ~/.savia/venv (scripts/install-memory-deps.sh); a person who wants the
+# workspace venv in their own shell activates it themselves.
 
 if [[ "${BASH_SOURCE[0]}" != "${0}" ]]; then
   # Sourced from another script: export variables
   export SAVIA_WORKSPACE_DIR="${SAVIA_WORKSPACE_DIR:-$(_resolve_workspace)}"
   # Load workspace .env BEFORE provider detection so .env can influence it
   _savia_load_dotenv "$SAVIA_WORKSPACE_DIR"
-  _savia_activate_venv "$SAVIA_WORKSPACE_DIR"
   export SAVIA_PROVIDER="${SAVIA_PROVIDER:-$(_resolve_provider)}"
   export SAVIA_PROJECT_SLUG="${SAVIA_PROJECT_SLUG:-$(_resolve_project_slug)}"
   # ── Telemetry pilot defaults (SPEC-198/200, 30d window from 2026-06-13) ────
