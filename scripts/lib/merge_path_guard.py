@@ -139,6 +139,7 @@ PARALLEL_VALUE_OPTS = {"-j", "--jobs", "-P", "--max-procs", "-S", "--sshlogin", 
                        "--id", "--semaphorename", "--sql", "--sqlmaster",
                        "--sqlworker", "--ssh", "--cleanup-cmd"}
 PR_VALUE_FLAGS = {"-R", "--repo"}
+GH_PRE_VERB_BOOL = {"-h", "--help", "--version"}  # opciones sin valor válidas antes del verbo
 REVIEW_VALUE_FLAGS = {"-b", "--body", "-F", "--body-file", "-R", "--repo"}
 API_VALUE_FLAGS = {"-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field",
                    "-q", "--jq", "-t", "--template", "--input", "--hostname", "--cache",
@@ -486,7 +487,7 @@ class Analyzer:
             # Nombre de orden desconocido: puede ser gh, curl o un envoltorio. Si
             # además la orden entera viene de una variable, se juzga en finish().
             self.opaque.append(args)
-            self.gh(args, depth)
+            self.gh(args, depth, closed=False)
             self.http_client("curl", args)
             self.check_words(args, depth + 1)
             return
@@ -575,7 +576,7 @@ class Analyzer:
                 raise Blocked("xargs entrega a una shell un guion que no se ve (fail-closed)")
         if name != "gh":
             return
-        pos = self.positionals(args, PR_VALUE_FLAGS)
+        pos = self.gh_positionals(args)
         top = pos[0][1] if pos else None
         if top is None or top in ("api", "alias") or unresolved(top) or marked(top):
             raise Blocked("xargs completa una orden gh sin subcomando visible o de api/alias (fail-closed)")
@@ -782,8 +783,8 @@ class Analyzer:
         if not positional or positional[0] in ("-", "/dev/stdin", "-s"):
             self.stdin_shell = True
 
-    def gh(self, args: list[str], depth: int = 0) -> None:
-        pos = self.positionals(args, PR_VALUE_FLAGS)
+    def gh(self, args: list[str], depth: int = 0, closed: bool = True) -> None:
+        pos = self.gh_positionals(args, closed)
         if not pos:
             return
         top = pos[0][1]
@@ -825,6 +826,43 @@ class Analyzer:
                 self.check("gh " + exp, depth + 1)
         except Blocked as exc:
             raise Blocked(f"gh alias que reescribe una orden prohibida: {exc}") from None
+
+    @staticmethod
+    def gh_positionals(args: list[str], closed: bool = True) -> list[tuple[int, str]]:
+        """Posicionales de gh con la zona previa al verbo CERRADA (HOLD r3 P1-1, P1-2).
+
+        Antes del subcomando de gh y del verbo de ``gh pr`` (o de un subcomando sin
+        resolver), una opción desconocida puede llevar valor y comerse el token
+        siguiente: ``gh pr -$f o/r merge`` con f=R es ``gh pr -R o/r merge``. Ahí solo
+        valen las opciones conocidas; cualquier otra (incluida la que tiene el nombre
+        en una expansión o el marcador de ``xargs -I``) bloquea. Detrás del verbo no
+        cambia nada. ``closed=False`` cuando no se sabe si la orden es gh (``$c …``).
+        """
+        out: list[tuple[int, str]] = []
+        skip = False
+        end = False
+        for idx, a in enumerate(args):
+            if skip:
+                skip = False
+                continue
+            if end or not a.startswith("-") or a == "-":
+                out.append((idx, a))
+                continue
+            zone = len(out) == 0 or (len(out) == 1 and (out[0][1] == "pr" or unresolved(out[0][1])))
+            if a == "--":
+                end = True
+                continue
+            if "=" not in a and a in PR_VALUE_FLAGS:
+                skip = True
+                continue
+            if not zone or not closed:
+                continue
+            if a.split("=", 1)[0] == "--repo" or (a.startswith("-R") and not a.startswith("--")):
+                continue  # --repo=VALOR, -RVALOR
+            if a not in GH_PRE_VERB_BOOL:
+                raise Blocked(f"opción {a!r} antes del verbo de gh que el analizador no conoce o construida "
+                              "con una expansión: puede llevar valor y ocultar el verbo (fail-closed)")
+        return out
 
     @staticmethod
     def positionals(args: list[str], value_flags: set[str]) -> list[tuple[int, str]]:
