@@ -110,6 +110,54 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   [ "$status" -eq 1 ]
   [[ "$output" == *"scripts/v.sh:4:c:"* ]]
 }
+# Revisión r1 P2-2: una regex vale como validador solo si está anclada (^…$) y no
+# admite más que dígitos, signo, punto decimal y separadores de dígitos.
+@test "validador: regex sin anclar [0-9] no limpia (HOME[\$(id)]0 casa)" {
+  mk scripts/v.sh $'#!/usr/bin/env bash\nv=$(cat f)\n[[ $v =~ [0-9] ]] && echo $((v+1))'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/v.sh:3:v:"* ]]
+}
+@test "validador: regex anclada solo al inicio (^[0-9]) no limpia" {
+  mk scripts/v.sh $'#!/usr/bin/env bash\nv="${N:-3}"\n[[ $v =~ ^[0-9] ]] || exit 2\necho $(( v + 1 ))'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/v.sh:4:v:"* ]]
+}
+@test "validador: regex anclada que admite letras (^[0-9a-f]+\$) no limpia" {
+  mk scripts/v.sh $'#!/usr/bin/env bash\nv="$1"\n[[ $v =~ ^[0-9a-f]+$ ]] || exit 2\necho $(( v + 1 ))'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/v.sh:4:v:"* ]]
+}
+@test "validador: regex con punto sin escapar (^[0-9].*\$) no limpia" {
+  mk scripts/v.sh $'#!/usr/bin/env bash\nv="$1"\n[[ $v =~ ^[0-9].*$ ]] || exit 2\necho $(( v + 1 ))'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/v.sh:4:v:"* ]]
+}
+@test "validador: \$RE sin asignacion literal de digitos en el fichero no limpia" {
+  mk scripts/v.sh $'#!/usr/bin/env bash\nRE="${2:-.}"\nv="$1"\n[[ $v =~ $RE ]] || exit 2\necho $(( v + 1 ))'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/v.sh:5:v:"* ]]
+}
+@test "validador: \$RE asignado a una regex de solo letras no limpia" {
+  mk scripts/v.sh $'#!/usr/bin/env bash\nRE=\'^[a-z]+$\'\nv="$1"\n[[ $v =~ $RE ]] || exit 2\necho $(( v + 1 ))'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/v.sh:5:v:"* ]]
+}
+@test "validador: \$RE asignado a ^[0-9]+\$ limpia" {
+  mk scripts/v.sh $'#!/usr/bin/env bash\nreadonly UINT_RE=\'^[0-9]+$\'\nv="$1"\n[[ $v =~ $UINT_RE ]] || exit 2\necho $(( v + 1 ))'
+  lint
+  [ "$status" -eq 0 ]
+}
+@test "validador: regex ancladas de solo digitos (decimal, signo, fecha, [[:digit:]]) limpian" {
+  mk scripts/v.sh $'#!/usr/bin/env bash\na="$1"; b="$2"; c="$3"; d="$4"; e="$5"\n[[ $a =~ ^[0-9]+(\\.[0-9]+)?$ ]] || exit 2\n[[ $b =~ ^-?[0-9]+$ ]] || exit 2\n[[ $c =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || exit 2\n[[ "$d" =~ ^[[:digit:]]+$ ]] || exit 2\n[[ $e =~ ^(0([.][0-9]+)?|1([.]0+)?)$ ]] || exit 2\necho $(( a + b + c + d + e ))'
+  lint
+  [ "$status" -eq 0 ]
+}
 @test "validador en otra funcion no limpia (alcance por funcion)" {
   mk scripts/v.sh $'#!/usr/bin/env bash\na() {\n  local c="$1"\n  require_uint c "$c"\n}\nb() {\n  local c="$1"\n  echo $((c + 1))\n}'
   lint
@@ -215,6 +263,14 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   [ "$n" -gt 0 ]
   [ "$nf" -gt 0 ]
   [ "$n" -eq "$expected" ]
+}
+# Revisión r1 P2-1: la cabecera no puede atribuir entradas a scripts que no tienen.
+@test "lista base real: todo script que nombra la cabecera tiene entradas" {
+  bl="$REPO/scripts/lint-aritmetica-sin-uint.baseline"
+  names="$(grep '^#' "$bl" | grep -oE '[A-Za-z0-9_.-]+\.(sh|bash)' | grep -v '^lint-aritmetica-sin-uint\.sh$' | sort -u)"
+  for s in $names; do
+    grep -v '^#' "$bl" | cut -f1 | grep -qE "(^|/)${s//./\\.}\$" || { echo "sin entradas: $s"; return 1; }
+  done
 }
 @test "repo real: la lista base no esta vacia (conteo > 0)" {
   run bash "$REPO/$LINT" --root "$REPO"
