@@ -435,3 +435,20 @@ EOF
   [ "$(jq -r .session_id <<<"$p")" = 'sesión-€' ]
   [ "$(jq -c .scope <<<"$p")" = '["lectura:año"]' ]
 }
+
+@test "enterprise: --agent-id UTF-8 con salto de línea final no se toma por no UTF-8" {
+  run ent_mint --scope read --agent-id $'a\n'
+  [ "$status" -eq 0 ]
+  p="$(payload_of "$output")"
+  [ "$(jq .agent_id <<<"$p")" = '"a\n"' ]
+}
+
+@test "enterprise: sin jq sale con 5 y lo dice, no lo confunde con un dato no UTF-8" {
+  nojq="$TMP_DIR/nojq"; mkdir -p "$nojq"
+  for b in dirname openssl; do ln -s "$(command -v "$b")" "$nojq/$b"; done
+  ln -s "$STUB/psql" "$nojq/psql"
+  run env PATH="$nojq" "$(command -v bash)" "$ENT" --key k --scope read --agent-id ag
+  [ "$status" -eq 5 ]
+  [[ "$output" == *"jq not found"* ]]
+  [[ "$output" != *UTF-8* ]]
+}
