@@ -6,7 +6,8 @@
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  LC="$REPO_ROOT/scripts/learning-lifecycle.sh"
+  SCRIPT="scripts/learning-lifecycle.sh"
+  LC="$REPO_ROOT/$SCRIPT"
   T="$BATS_TEST_TMPDIR"
   F="$T/LP-M.md"; LED="$T/led/lifecycle.jsonl"
   SHA="sha:0123456789abcdef0123456789abcdef01234567"
@@ -31,7 +32,7 @@ rejected_intact() {  # rejected_intact <trailer>: salida 4 y lección byte a byt
   [ "$before" = "$(h "$F")" ] || { echo "lección modificada"; return 1; }
 }
 
-# ── Anclas y clase de caracteres ──
+# ── trailer_ok: anclas y clase de caracteres ──
 @test "M02/M04: trailer con barra / se rechaza y la lección no cambia" {
   rejected_intact 'se488:a/b'
 }
@@ -54,7 +55,7 @@ rejected_intact() {  # rejected_intact <trailer>: salida 4 y lección byte a byt
 }
 
 # ── Vacío y longitud ──
-@test "M20: trailer vacio sale con 4, no toca la leccion y registra refused-no-human" {
+@test "M20: trailer vacio (empty) sale con 4, no toca la leccion y registra refused-no-human" {
   rejected_intact ""
   [ "$(rows)" -eq 1 ]
   [ "$(last status)" = "refused-no-human" ]
@@ -62,12 +63,12 @@ rejected_intact() {  # rejected_intact <trailer>: salida 4 y lección byte a byt
 @test "M05: se488 sin identificador se rechaza" {
   rejected_intact "se488:"
 }
-@test "M06: se488 de 10 000 caracteres se rechaza" {
+@test "M06: se488 de 10 000 caracteres (large, sobre el boundary de 64) se rechaza" {
   long=$(head -c 10000 /dev/zero | tr '\0' 'a')
   [ "${#long}" -eq 10000 ]
   rejected_intact "se488:$long"
 }
-@test "M03: sha de 10 000 hex se rechaza" {
+@test "M03: sha de 10 000 hex (large) se rechaza" {
   long=$(head -c 10000 /dev/zero | tr '\0' 'a')
   rejected_intact "sha:$long"
 }
@@ -85,7 +86,7 @@ rejected_intact() {  # rejected_intact <trailer>: salida 4 y lección byte a byt
   done
 }
 
-# ── Registro ──
+# ── record: registro de los rechazos ──
 @test "M19: un trailer con formato invalido deja una fila refused-invalid-trailer" {
   rejected_intact 'firma-libre'
   [ "$(rows)" -eq 1 ]
@@ -93,7 +94,7 @@ rejected_intact() {  # rejected_intact <trailer>: salida 4 y lección byte a byt
   [ "$(last to)" = "active" ]
 }
 
-# ── Idempotencia ──
+# ── Idempotencia y apply_state ──
 @test "M15: doble registro identico: la segunda activacion no añade fila ni cambia el fichero" {
   act --human-trailer "$SHA"
   [ "$status" -eq 0 ]
@@ -150,4 +151,17 @@ print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
   [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
+# ── Modo estricto y usage ──
+@test "safety: el guion objetivo mantiene set -uo pipefail" {
+  grep -q '^set -uo pipefail$' "$REPO_ROOT/$SCRIPT"
+}
+@test "usage: sin --to (no arg) sale con 2, no toca la leccion ni crea registro" {
+  before=$(h "$F")
+  run bash "$LC" --file "$F" --ledger "$LED" --human-trailer "$SHA"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Usage:"* ]]
+  [ "$before" = "$(h "$F")" ]
+  [ ! -e "$LED" ]
 }
