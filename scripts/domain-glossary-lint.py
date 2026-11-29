@@ -7,6 +7,7 @@ import argparse
 import csv
 import datetime as dt
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ GLOSSARY_KEYS = {
 }
 STATUS_KEYS = {"state", "person", "date"}
 SSSOM_HEADER = ("subject_id", "predicate_id", "object_id", "justification")
+_FENCE = re.compile(r"^(`{3,}|~{3,})(.*)$")
 PREDICATES = {"skos:exactMatch", "skos:closeMatch", "skos:broadMatch"}
 
 
@@ -56,17 +58,28 @@ def _read_block(path: Path, lang: str) -> list[tuple[int, str]]:
         raise LintError(f"no se pudo leer {path.name}: {exc}") from exc
     blocks: list[list[tuple[int, str]]] = []
     current: list[tuple[int, str]] | None = None
+    other: str | None = None  # valla ajena abierta: su contenido no cuenta
     for number, line in enumerate(lines, start=1):
-        if current is None:
-            if line.rstrip() == f"```{lang}":
+        text = line.rstrip()
+        if other is not None:
+            fence = _FENCE.match(text)
+            if fence and fence.group(2) == "" and fence.group(1)[0] == other[0] \
+                    and len(fence.group(1)) >= len(other):
+                other = None
+        elif current is None:
+            if text == f"```{lang}":
                 current = []
-        elif line.rstrip() == "```":
+            elif (fence := _FENCE.match(text)) is not None:
+                other = fence.group(1)
+        elif text == "```":
             blocks.append(current)
             current = None
         else:
             current.append((number, line))
     if current is not None:
         raise LintError(f"{path.name}: bloque ```{lang} sin cerrar")
+    if other is not None:
+        raise LintError(f"{path.name}: valla {other} sin cerrar")
     if len(blocks) != 1:
         raise LintError(f"{path.name}: se esperaba exactamente un bloque ```{lang}, hay {len(blocks)}")
     return blocks[0]
