@@ -32,6 +32,8 @@
 #     de un bucle `for t in "$A" "$B"` (falso positivo, se congela en la lista base);
 #   - que el validador corte de verdad (un `[[ =~ ]]` cuyo resultado se ignora
 #     cuenta como validación), ni ramas: valida en orden textual;
+#   - un segundo `=~` dentro del mismo `[[ a =~ r && b =~ r ]]` (solo cuenta el que
+#     sigue a `[[`; falso positivo: valida cada variable en su propio `[[ ]]`);
 #   - funciones anidadas (se funden con la exterior) ni funciones cuyo `}` de cierre
 #     no está a la misma sangría que su cabecera (llegan hasta el fin del fichero);
 #   - código dentro de cadenas (`python3 -c "…"`): se lee como shell (falso positivo
