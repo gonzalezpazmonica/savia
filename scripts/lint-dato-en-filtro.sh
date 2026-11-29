@@ -13,7 +13,8 @@
 # extensión con shebang de shell). Las líneas de comentario no cuentan. Si la raíz es un
 # repo git, solo entra lo versionado (git ls-files): lo no versionado o ignorado (proyectos
 # privados) no se analiza ni se copia a la lista base pública, y el resultado no depende
-# del checkout. Fuera de git recorre el árbol con find.
+# del checkout; un versionado borrado sin commitear se salta y uno nuevo sin `git add` no
+# entra hasta que se añada. Fuera de git recorre el árbol con find.
 # Salida: una línea por hallazgo nuevo `fichero:línea:clase:texto`, avisos de entradas de la
 # lista base que ya no casan y, al final, el conteo de ficheros analizados (L8).
 # Códigos: 0 sin hallazgos nuevos · 1 con nuevos · 2 si no pudo leer algo, no analizó nada
@@ -77,17 +78,25 @@ fi
 
 if [[ $in_git -eq 1 ]]; then
   # Solo lo versionado. Mismos podados que find: node_modules, .git, target, dist.
+  # Lo versionado que se ha borrado del árbol sin commitear (git ls-files -d) no se lee:
+  # ya no existe y no es un error. Un fichero presente pero ilegible sigue saliendo 2.
   ls_err="$(mktemp)"
+  declare -A deleted=()
+  while IFS= read -r -d '' rel; do
+    deleted["$rel"]=1
+  done < <(git -C "$ROOT" ls-files -d -z -- scripts .claude/hooks ':(glob)projects/*/scripts/**' 2>>"$ls_err" \
+             || echo "git ls-files -d falló" >>"$ls_err")
   while IFS= read -r -d '' rel; do
     case "/$rel/" in */node_modules/*|*/.git/*|*/target/*|*/dist/*) continue ;; esac
     f="$ROOT/$rel"
     [[ -L "$f" ]] && continue
+    [[ -n "${deleted["$rel"]+x}" && ! -e "$f" ]] && continue
     if [[ ! -f "$f" || ! -r "$f" ]]; then
       echo "ERROR: no puedo leer $rel" >&2
       errors=$((errors + 1)); continue
     fi
     is_shell "$f" && files+=("$f")
-  done < <(git -C "$ROOT" ls-files -z -- scripts .claude/hooks ':(glob)projects/*/scripts/**' 2>"$ls_err" \
+  done < <(git -C "$ROOT" ls-files -z -- scripts .claude/hooks ':(glob)projects/*/scripts/**' 2>>"$ls_err" \
              || echo "git ls-files falló" >>"$ls_err")
   if [[ -s "$ls_err" ]]; then
     sed 's/^/ERROR: /' "$ls_err" >&2
