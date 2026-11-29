@@ -8,6 +8,7 @@
 # en .github/workflows/confidentiality-gate.yml, y se ejecuta con --pr-base.
 #
 # Todo ocurre en un repo git temporal: sin red, sin ~/.savia, sin el repo real.
+# Ref: CHANGELOG.d/seg-fix-fusion-sin-rodeos.md
 
 GATE_SRC="scripts/standards-compliance-gate.sh"
 
@@ -108,4 +109,49 @@ EOF
 @test "L7: el gate no ejecuta confidentiality-scan.sh desde \$SCRIPT_DIR" {
   run grep -nE '"\$SCRIPT_DIR/confidentiality-scan\.sh"' "$GATE_SRC"
   [[ "$status" -ne 0 ]]
+}
+
+# HOLD r3 P2-1: bordes del escáner de la base (calidad SPEC-055).
+@test "seguridad: el gate declara set -uo pipefail" {
+  run grep -c 'set -uo pipefail' "$GATE_SRC"
+  [ "$status" -eq 0 ]
+  [ "$output" -ge 1 ]
+}
+
+@test "edge: escáner empty en la base → FAIL, aunque la PR traiga uno limpio" {
+  export SCG_LOG="$R/../scanner.log"
+  : > "$R/scripts/confidentiality-scan.sh"; commit_all base
+  git -C "$R" checkout -q -b pr
+  lenient_scanner; commit_all "rellena el escáner"
+  run bash "$R/scripts/standards-compliance-gate.sh" --check confid --base main
+  [[ "$status" -eq 1 ]]
+  [[ "$output" == *"confid: FAIL"* ]]
+  [[ ! -f "$SCG_LOG" ]] || ! grep -q '^pr ' "$SCG_LOG"
+}
+
+@test "edge: el escáner de la base sale con rc distinto de zero (2, error) → FAIL" {
+  export SCG_LOG="$R/../scanner.log"
+  cat > "$R/scripts/confidentiality-scan.sh" <<'EOF'
+#!/usr/bin/env bash
+# escáner de la base: --pr-base) que se rompe
+printf 'base %s\n' "$*" >> "${SCG_LOG:?}"
+exit 2
+EOF
+  commit_all base
+  git -C "$R" checkout -q -b pr
+  echo cambio > "$R/README.md"; commit_all "cambio"
+  run bash "$R/scripts/standards-compliance-gate.sh" --check confid --base main
+  [[ "$status" -eq 1 ]]
+  [[ "$output" == *"confid: FAIL"* ]]
+  grep -q '^base .*--pr-base' "$SCG_LOG"
+}
+
+@test "edge: escáner nonexistent en la base y en la PR → FAIL (fail-closed)" {
+  export SCG_LOG="$R/../scanner.log"
+  echo x > "$R/README.md"; commit_all base
+  git -C "$R" checkout -q -b pr
+  echo y > "$R/README.md"; commit_all "cambio"
+  run bash "$R/scripts/standards-compliance-gate.sh" --check confid --base main
+  [[ "$status" -eq 1 ]]
+  [[ "$output" == *"no tiene escáner con --pr-base"* ]]
 }
