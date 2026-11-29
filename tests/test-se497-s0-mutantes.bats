@@ -173,3 +173,28 @@ PY
   run grep -nE '/home/|/Users/|/tmp/|quema' "$rep"
   [ "$status" -eq 1 ] || { echo "$output"; false; }
 }
+
+# ── Reproducibilidad: el aplicador de mutantes casa con el guion y con la tabla del informe ──
+@test "apendice: cada mutante M01..M21 se aplica exactamente una vez sobre el guion actual" {
+  MUT="$REPO_ROOT/docs/evidence/mutacion/20261129-pr1667-mutantes.py"
+  [ -f "$MUT" ]
+  run python3 "$MUT" --check "$LC"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  # mismos ids que la tabla del informe (sin el control M00)
+  ids_tabla=$(grep -oE '^\| M[0-9]{2} ' "$REPO_ROOT/docs/evidence/mutacion/20261129-pr1667.md" | tr -d '| ' | grep -v '^M00$' | sort | tr '\n' ' ')
+  ids_mut=$(python3 "$MUT" --list | sort | tr '\n' ' ')
+  [ -n "$ids_tabla" ]
+  [ "$ids_tabla" = "$ids_mut" ]
+}
+@test "apendice: el mutante aplicado difiere del original y el original queda intacto" {
+  MUT="$REPO_ROOT/docs/evidence/mutacion/20261129-pr1667-mutantes.py"
+  before=$(h "$LC")
+  run python3 "$MUT" --apply M13 "$LC" "$T/mutado.sh"
+  [ "$status" -eq 0 ]
+  [ "$before" = "$(h "$LC")" ]
+  [ "$(h "$T/mutado.sh")" != "$before" ]
+  grep -q 'grep -qF "human_trailer: ' "$T/mutado.sh"
+  run python3 "$MUT" --apply M99 "$LC" "$T/otro.sh"
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/otro.sh" ]
+}
