@@ -107,9 +107,11 @@ make_input() {
   [ "$status" -eq 2 ]
 }
 
-@test "safe gh pr merge passes" {
+# La fusión desde un agente va solo por scripts/merge-sprint.sh: sin --admin también se bloquea
+# (fusion-sin-rodeos; antes este test esperaba que pasara).
+@test "BLOCKS gh pr merge without --admin too" {
   run_hook "$(make_input 'gh pr merge 42 --merge --delete-branch')"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
 # ── Gate 7: sudo ──
