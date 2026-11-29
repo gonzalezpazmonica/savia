@@ -8,6 +8,7 @@
 # barras invertidas, comillas, subshells, bash -c, eval y las API REST/GraphQL.
 # La fusión legítima va por scripts/merge-sprint.sh, cuyo texto no contiene
 # la orden gh de fusión: sigue pasando.
+# Ref: docs/rules/domain/autonomous-safety.md (NUNCA merge sin grant expreso de la operadora)
 
 SCRIPT=".opencode/hooks/validate-bash-global.sh"
 GUARD="scripts/lib/merge_path_guard.py"
@@ -484,4 +485,32 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   guard_passes 'gh $SUB --version'
   passes 'f=x; gh pr view 1 -$f'
   passes 'gh pr -R o/r list'
+}
+
+# HOLD r3 P2-1: bordes y seguridad del propio hook (calidad SPEC-055).
+@test "seguridad: el hook declara set -uo pipefail" {
+  run grep -c 'set -uo pipefail' "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$output" -ge 1 ]
+}
+
+@test "edge: entrada empty al analizador pasa (rc 0)" {
+  guard_passes ''
+}
+
+@test "edge: analizador nonexistent, el hook bloquea gh (fail-closed) y deja pasar ls" {
+  local d="$BATS_TEST_TMPDIR/sin-analizador"
+  mkdir -p "$d/.claude/hooks"
+  cp .claude/hooks/validate-bash-global.sh "$d/.claude/hooks/"
+  run bash -c 'jq -nc --arg c "gh pr view 1" "{tool_name:\"Bash\",tool_input:{command:\$c}}" | CLAUDE_PROJECT_DIR="$1" bash "$1/.claude/hooks/validate-bash-global.sh"' _ "$d"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOQUEADO"* ]]
+  run bash -c 'jq -nc --arg c "ls -la" "{tool_name:\"Bash\",tool_input:{command:\$c}}" | CLAUDE_PROJECT_DIR="$1" bash "$1/.claude/hooks/validate-bash-global.sh"' _ "$d"
+  [ "$status" -eq 0 ]
+}
+
+@test "edge: orden large (20 000 palabras) con la fusión al final bloquea" {
+  local big
+  big="echo $(printf 'a %.0s' $(seq 1 20000)); gh pr merge 1"
+  guard_blocks "$big"
 }

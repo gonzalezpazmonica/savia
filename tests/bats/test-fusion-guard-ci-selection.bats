@@ -83,3 +83,45 @@ assert_selects() {
   [ "$status" -eq 0 ]
   [[ " $output " != *" test-merge-path-guard.bats "* ]]
 }
+
+# HOLD r3 P2-1: bordes del selector (calidad SPEC-055). Si el selector no puede decidir, la CI
+# ejecuta todo (FULL, rc 1): nunca deja fuera la suite del analizador.
+@test "seguridad: el selector declara set -euo pipefail" {
+  run grep -c 'set -euo pipefail' "$SELECT_SCRIPT"
+  [ "$status" -eq 0 ]
+  [ "$output" -ge 1 ]
+}
+
+@test "missing .deps.json: el selector falla hacia FULL (fail-closed)" {
+  git -C "$FIX" rm -q tests/bats/.deps.json
+  git -C "$FIX" commit -q -m "sin mapa"
+  run bash -c 'cd "$1" && bash "$2" --base "$3"' _ "$FIX" "$SELECT_SCRIPT" "$BASE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"FULL"* ]]
+}
+
+@test "boundary: con umbral 0 % un cambio en el analizador falla hacia FULL" {
+  mkdir -p "$FIX/scripts/lib"
+  echo "# cambio" > "$FIX/scripts/lib/merge_path_guard.py"
+  git -C "$FIX" add -A
+  git -C "$FIX" commit -q -m cambio
+  run env SAVIA_BATS_FULL_THRESHOLD_PCT=0 bash -c 'cd "$1" && bash "$2" --base "$3"' _ "$FIX" "$SELECT_SCRIPT" "$BASE"
+  [ "$status" -ne 0 ]
+  [[ "$output" == "FULL" ]]
+}
+
+@test "edge: empty diff (sin cambios) no falla y no elige la suite del analizador" {
+  run env SAVIA_BATS_FULL_THRESHOLD_PCT=50 bash -c 'cd "$1" && bash "$2" --base "$3"' _ "$FIX" "$SELECT_SCRIPT" "$BASE"
+  [ "$status" -eq 0 ]
+  [[ " $output " != *" test-merge-path-guard.bats "* ]]
+}
+
+@test "edge: base nonexistent, usa HEAD~1 y sigue eligiendo la suite del analizador" {
+  mkdir -p "$FIX/scripts/lib"
+  echo "# cambio" > "$FIX/scripts/lib/merge_path_guard.py"
+  git -C "$FIX" add -A
+  git -C "$FIX" commit -q -m cambio
+  run env SAVIA_BATS_FULL_THRESHOLD_PCT=50 bash -c 'cd "$1" && bash "$2" --base no-existe' _ "$FIX" "$SELECT_SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ " $output " == *" test-merge-path-guard.bats "* ]]
+}
