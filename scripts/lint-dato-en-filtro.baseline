@@ -1,0 +1,374 @@
+# Lista base congelada de scripts/lint-dato-en-filtro.sh (clases L4 y L5).
+# Formato: clase<TAB>fichero<TAB>texto normalizado. No añadir entradas a mano:
+# los casos nuevos se arreglan con awk -v, jq --arg/--argjson, jq -n --arg o json.dumps.
+L4-awk	.claude/hooks/cognitive-debt-check.sh	ELAPSED_HOURS=$(awk "BEGIN {printf \"%.1f\", $ELAPSED_SECONDS / 3600}")
+L4-awk	scripts/coherence-gates.sh	awk "/- id: $1\$/{f=1} f&&/calibration:/{print \$2; exit}" "$POLICY" 2>/dev/null
+L4-awk	scripts/coherence-gates.sh	st=$(awk "/- id: $id\$/{f=1} f&&/status:/{print \$2; exit}" "$POLICY" 2>/dev/null)
+L4-awk	scripts/enterprise/agent-manifest-export.sh	echo "$frontmatter_raw" | awk "/^${key}:/{found=1; next} found && /^[[:space:]]/{print; next} found{exit}" \
+L4-awk	scripts/hook-multihandler-baseline.sh	fn_rate=$(awk "BEGIN {printf \"%.4f\", $fn_count / $invocations}")
+L4-awk	scripts/hook-multihandler-baseline.sh	fp_rate=$(awk "BEGIN {printf \"%.4f\", $fp_count / $invocations}")
+L4-awk	scripts/savia-voice-chunk.sh	chain="$chain;[$prev][$k]acrossfade=d=$(awk "BEGIN{print $CROSSFADE_MS/1000}"):c1=tri:c2=tri[$cur]"
+L4-awk	scripts/savia-voice-chunk.sh	chain="[0][1]acrossfade=d=$(awk "BEGIN{print $CROSSFADE_MS/1000}"):c1=tri:c2=tri[a1]"
+L4-awk	scripts/token-estimator.sh	awk "BEGIN {printf \"%.1f\", ($tokens / 500 + $out_tokens / 100) / 60}"
+L4-awk	scripts/token-estimator.sh	awk "BEGIN {printf \"%.4f\", ($tokens * $in_cost + $out_tokens * $out_cost) / 1000000}"
+L4-awk	scripts/token-estimator.sh	if [[ "$(awk "BEGIN {print ($CACHE_COST < $INPUT_COST) ? 1 : 0}")" -eq 1 ]]; then
+L4-awk	scripts/token-estimator.sh	out_tokens=$(awk "BEGIN {printf \"%.0f\", $tokens * $OUTPUT_RATIO}")
+L4-awk	scripts/token-estimator.sh	out_tokens=$(awk "BEGIN {printf \"%.0f\", $tokens * $OUTPUT_RATIO}")
+L4-jq	.claude/hooks/output-verbosity-sentinel.sh	printf '%s' "$json" | jq -r ".$field // empty" 2>/dev/null || true
+L4-jq	.claude/hooks/sycophancy-strip.sh	if DRAFT=$(printf "%s" "$INPUT" | jq -r "if type == \"object\" then ($EXTRACT) else error(\"raw\") end" 2>/dev/null); then
+L4-jq	scripts/ast-quality-gate.sh	if grep -q '[^[:space:]]' "$raw" 2>/dev/null && jq "$@" "$filter" "$raw" > "$out" 2>/dev/null && jq -e 'type == "array"' "$out" &>/dev/null; then
+L4-jq	scripts/audit-mcp-templates.sh	oauth=$(printf '%s' "$stripped" | jq -r ".mcp.\"$key\".oauth // empty")
+L4-jq	scripts/audit-mcp-templates.sh	scope=$(printf '%s' "$stripped" | jq -r ".mcp.\"$key\"._savia_meta.scope // \"\"")
+L4-jq	scripts/audit-mcp-templates.sh	type=$(printf '%s' "$stripped" | jq -r ".mcp.\"$key\".type // \"\"")
+L4-jq	scripts/code-twin-lint.sh	echo "$first_line" | jq -e "has(\"$col\")" >/dev/null 2>&1 || {
+L4-jq	scripts/dependency-scan.sh	jq -e "$SCHEMA_OK" "$REPORT_TMP" >/dev/null 2>&1 || scan_failed "informe ilegible o esquema desconocido"
+L4-jq	scripts/estimate-calibrate.sh	c=$(echo "$SUMMARY_JSON" | jq -r ".categories.$cat.count")
+L4-jq	scripts/estimate-calibrate.sh	c=$(echo "$SUMMARY_JSON" | jq -r ".categories.$cat.count")
+L4-jq	scripts/estimate-calibrate.sh	d=$(echo "$SUMMARY_JSON" | jq -r ".categories.$cat.default")
+L4-jq	scripts/estimate-calibrate.sh	s=$(echo "$SUMMARY_JSON" | jq -r ".categories.$cat.speedup")
+L4-jq	scripts/estimate-calibrate.sh	sg=$(echo "$SUMMARY_JSON" | jq -r ".categories.$cat.suggestion")
+L4-jq	scripts/lib/os-detect.sh	jq() { command jq --binary "$@"; }; export -f jq
+L4-jq	scripts/overnight-sprint-loop.sh	jq -r "$query" "$sf"
+L4-jq	scripts/overnight-sprint-state.sh	jq -r "$query" "$file"
+L4-jq	scripts/overnight-sprint-state.sh	new_json="$(jq "$@" "$state_file")"
+L4-jq	scripts/session-registry.sh	printf '%s' "$json" | jq -r ".$key // empty" 2>/dev/null
+L4-jq	scripts/wave-executor.sh	for sid in $(echo "$WAVES_JSON" | jq -r ".[$rw][]" | tr -d '\r'); do
+L4-jq	scripts/wave-executor.sh	mapfile -t WAVE_IDS < <(echo "$WAVES_JSON" | jq -r ".[$w][]" | tr -d '\r')
+L4-sed	.claude/hooks/cwd-changed-hook.sh	PROJECT=$(echo "$NEW_CWD" | sed "s|$PROJECTS_DIR/||" | cut -d'/' -f1)
+L4-sed	.claude/hooks/pbi-history-capture.sh	sed "s/^${field}: *//" | sed 's/^"\(.*\)"$/\1/' | sed "s/^'\(.*\)'$/\1/"
+L4-sed	.claude/hooks/pbi-history-capture.sh	sed "s/^updated: .*/updated: $TODAY/" "$FILE_PATH" > "$FILE_PATH.tmp" && mv "$FILE_PATH.tmp" "$FILE_PATH"
+L4-sed	.claude/hooks/pbi-history-capture.sh	sed "s/^updated: .*/updated: $TODAY/" "$FILE_PATH" > "$FILE_PATH.tmp" && mv "$FILE_PATH.tmp" "$FILE_PATH"
+L4-sed	.claude/hooks/spec156-token-budget-projection.sh	| sed -E "s/^${field}:[[:space:]]*//;s/[[:space:]\"]+\$//")
+L4-sed	.claude/hooks/user-prompt-intercept.sh	PROJECT=$(echo "$CWD" | sed "s|$PROJECTS_DIR/||" | cut -d'/' -f1)
+L4-sed	scripts/agent-messaging.sh	echo "$msg" | sed "s/\"to\":\"all\"/\"to\":\"$rec\"/" >> "$INBOX_DIR/$rec.jsonl"
+L4-sed	scripts/backlog-init.sh	sed -e "s/{PROJECT}/${PROJECT_NAME}/g" \
+L4-sed	scripts/backlog-init.sh	sed -e "s/{SPRINT_ID}/${SPRINT_ID}/g" \
+L4-sed	scripts/backlog-pbi-crud.sh	sed -e "s/{ID}/${id}/g" -e "s/{TITLE}/${title}/g" \
+L4-sed	scripts/backlog-pbi-crud.sh	sed -i "s/^${field}:.*/${field}: ${value}/" "$file"
+L4-sed	scripts/backlog-pbi-crud.sh	sed -i "s/^updated:.*/updated: $(date +%Y-%m-%d)/" "$file"
+L4-sed	scripts/backlog-pbi-crud.sh	sed -i "s/id_counter:.*/id_counter: ${counter}/" "$config"
+L4-sed	scripts/backlog-pbi-crud.sh	sed -i "s/priority: 3-Medium/priority: ${priority}/" "$file"
+L4-sed	scripts/backlog-pbi-crud.sh	sed -i "s/type: User Story/type: ${type}/" "$file"
+L4-sed	scripts/backlog-query.sh	grep "^${field}:" "$file" 2>/dev/null | head -1 | sed "s/${field}: *//;s/^\"//;s/\"$//"
+L4-sed	scripts/backup.sh	echo " $(echo "$f" | sed "s|$restore_dir/data/||")"
+L4-sed	scripts/blast-radius.sh	2>/dev/null | grep -v "^$ROOT/$current$" | sed "s|^$ROOT/||")
+L4-sed	scripts/build-skill-manifest.sh	grep -m1 "^${field}:" "$SKILL_FILE" 2>/dev/null | sed "s/^${field}:[[:space:]]*//" | tr -d '"' || true
+L4-sed	scripts/build-skill-manifest.sh	out=$(grep -m1 "savia\.${field}:" "$SKILL_FILE" 2>/dev/null | sed "s/^[^:]*savia\.${field}:[[:space:]]*//" | tr -d '"' || true)
+L4-sed	scripts/case-validate.sh	sed -n '/^---$/,/^---$/p' "$file" 2>/dev/null | grep -m1 "^${key}:" | sed "s/^${key}: *//" | tr -d '"' | tr -d "'"
+L4-sed	scripts/code-twin-lint.sh	| sed -E "s/^${2}:[[:space:]]*//" | tr -d '"'; }
+L4-sed	scripts/compile-agent-index.sh	sed -n '/^---$/,/^---$/p' "$file" | grep -E "^${field}:" | head -1 | sed "s/^${field}:[[:space:]]*//" | tr -d '"' | tr -d "'"
+L4-sed	scripts/context-preflight-check.sh	| sed -E "s/^${field}:[[:space:]]*//;s/[[:space:]\"]+\$//"
+L4-sed	scripts/credential-proxy.sh	auth_url=$(echo "$url" | sed "s|https://|https://x-access-token:${_PAT}@|")
+L4-sed	scripts/emotional-state-tracker.sh	tmp=$(echo "$tmp" | sed "s/\"last_event\":\"[^\"]*\"/\"last_event\":\"$event@$now\"/")
+L4-sed	scripts/emotional-state-tracker.sh	tmp=$(sed "s/\"$event\":$current/\"$event\":$new/" "$STATE_FILE")
+L4-sed	scripts/emotional-state-tracker.sh	tmp=$(sed "s/\"session_start\":\"[^\"]*\"/\"session_start\":\"$now\"/" "$STATE_FILE")
+L4-sed	scripts/enterprise/agent-manifest-export.sh	echo "$frontmatter_raw" | grep "^${key}:" | head -1 | sed "s/^${key}:[[:space:]]*//" | tr -d '"' | tr -d "'"
+L4-sed	scripts/enterprise/expertise-directory.sh	grep -m1 "^${key}:" "$file" 2>/dev/null | sed "s/^${key}:[[:space:]]*//" | tr -d '"' || true
+L4-sed	scripts/enterprise/mcp-server-stub.sh	find "${STUB_DIR}" -type f | sort | sed "s|${OUTPUT_DIR}/||"
+L4-sed	scripts/exit-package-generate.sh	sha256sum "$f" | sed "s|$pkg/||"
+L4-sed	scripts/focal-checkin.sh	new_json=$(printf '%s' "$new_json" | sed -E "s/\"${key}\"[[:space:]]*:[[:space:]]*${pattern}/\"${key}\": ${value}/") || return 1
+L4-sed	scripts/glm-compute-digest.sh	sed "s/\"value\": \"${STORED}\"/\"value\": \"<computed>\"/" "$MANIFEST" > "$TMP"
+L4-sed	scripts/glm-compute-digest.sh	sed -i "s/\"value\": \"${STORED}\"/\"value\": \"${DIGEST}\"/" "$MANIFEST"
+L4-sed	scripts/glm-verify.sh	sed "s/\"value\": \"${STORED}\"/\"value\": \"<computed>\"/" "$MANIFEST" > "$TMP"
+L4-sed	scripts/hook-latency-budget.sh	script=$(echo "$cmd" | sed -E 's/^bash[[:space:]]+//; s/^"//; s/"$//' | sed "s|\"\$CLAUDE_PROJECT_DIR\"|$PROJECT_ROOT|g; s|\$CLAUDE_PROJECT_DIR|$PROJECT_ROOT|g")
+L4-sed	scripts/iterative-compress.sh	sed -i "s/compact #[0-9]*/compact #${compact_num}/" "$SESSION_HOT" 2>/dev/null
+L4-sed	scripts/iterative-compress.sh	sed -i "s/description: .*/description: Iterative session summary — compact #${compact_num} at ${today} ${now}/" "$SESSION_HOT" 2>/dev/null
+L4-sed	scripts/loop-budget-check.sh	sed -i "s/^last_reset:.*/last_reset: \"$TODAY\"/" "$BUDGET_FILE"
+L4-sed	scripts/loop-budget-check.sh	sed -i "s/^last_reset:.*/last_reset: \"$TODAY\"/" "$BUDGET_FILE"
+L4-sed	scripts/loop-budget-check.sh	sed -i "s/^last_reset:.*/last_reset: \"$TODAY\"/" "$BUDGET_FILE"
+L4-sed	scripts/loop-budget-check.sh	sed -i "s/^tokens_used_today:.*/tokens_used_today: $NEW_TOTAL/" "$BUDGET_FILE"
+L4-sed	scripts/mutation-audit.sh	printf '%s' "$RUNNER" | sed "s|$TESTS|$WORKDIR/$tests_rel|g"
+L4-sed	scripts/nd-autoconfig.sh	sed -i "s|^\(\s*${key}:\s*\).*|\1${val}|" "$ACC_FILE"
+L4-sed	scripts/opencode-gates-heal.sh	hook=$(echo "$base" | sed -n "s/$REG_PAT/\2/p")
+L4-sed	scripts/opencode-gates-heal.sh	owner=$(echo "$base" | sed -n "s/$REG_PAT/\1/p")
+L4-sed	scripts/orchestration-protocol.sh	sed "s/\"status\"[[:space:]]*:[[:space:]]*\"[^\"]*\"/\"status\": \"${new_status}\"/" "$file" \
+L4-sed	scripts/orchestration-protocol.sh	| sed "s/\"assignedTo\"[[:space:]]*:[[:space:]]*\"[^\"]*\"/\"assignedTo\": \"${agent_name}\"/" \
+L4-sed	scripts/orchestration-protocol.sh	| sed "s/\"dispatchId\"[[:space:]]*:[[:space:]]*\"[^\"]*\"/\"dispatchId\": \"${dispatch_id}\"/" \
+L4-sed	scripts/orchestration-protocol.sh	| sed "s/\"updatedAt\"[[:space:]]*:[[:space:]]*\"[^\"]*\"/\"updatedAt\": \"${ts}\"/" \
+L4-sed	scripts/orchestration-protocol.sh	| sed "s/\"updatedAt\"[[:space:]]*:[[:space:]]*\"[^\"]*\"/\"updatedAt\": \"${ts}\"/" \
+L4-sed	scripts/pursuit-validate.sh	sed -n '/^---$/,/^---$/p' "$file" 2>/dev/null | grep -m1 "^${key}:" | sed "s/^${key}: *//" | tr -d '"' | tr -d "'"
+L4-sed	scripts/query-lib-resolve.sh	QUERY_BODY=$(echo "$QUERY_BODY" | sed "s/{{${key}}}/${value_esc}/g")
+L4-sed	scripts/reconciliation-pilot.sh	| sed "s|^|${file}:|" || true
+L4-sed	scripts/refresh-agent-maps.sh	if ! atomic_rewrite "$INDEX_FILE" sed "s/refreshed: [0-9?-]\+/refreshed: $TODAY/g"; then
+L4-sed	scripts/rule-usage-analyzer.sh	| sed "s|${ROOT}/||g" | sort -u | tr '\n' ',' | sed 's/,$//')
+L4-sed	scripts/savia-flow-ops.sh	pbi_content=$(echo "$pbi_content" | sed "s/^assignee: .*/assignee: \"${target_handle}\"/")
+L4-sed	scripts/savia-flow-ops.sh	pbi_content=$(echo "$pbi_content" | sed "s/^status: .*/status: \"${new_status}\"/")
+L4-sed	scripts/savia-flow-sprint.sh	echo "$content" | sed "s/^status: .*/status: closed/; s/^closed: .*/closed: $(date +%Y-%m-%d)/" > "$f"
+L4-sed	scripts/savia-flow-tasks.sh	sed "s/^${field}: .*/${field}: \"${value}\"/" "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+L4-sed	scripts/savia-hub-sync.sh	if grep -q "^$1:" "$CFG"; then sed -i "s|^$1:.*|$1: $2|" "$CFG"
+L4-sed	scripts/sdd-research-lane.sh	sed -i "s|^- Última consulta: .*|- Última consulta: $now · fuente(s) más antiguas: $oldest|" "$file"
+L4-sed	scripts/sentinel-regen.sh	stored_hash=$(sed -n "${start_line}p" "$file" | sed -E "s/^<!-- @generated:${sid} START hash=([a-f0-9]*) -->\$/\\1/")
+L4-sed	scripts/skill-routing-index.sh	| sed -E "s/^[^:]*savia\.${field}:[[:space:]]*//; s/[\"']//g" | tr -d ' \t')
+L4-sed	scripts/spellcheck-docs.sh	sed -i "s/${esc_w}/${esc_c}/gI" "$file"
+L4-sed	scripts/sync-adapters/adapter-interface.sh	grep "^${field}:" "$file" 2>/dev/null | head -1 | sed "s/${field}: *//;s/^\"//;s/\"$//"
+L4-sed	scripts/sync-adapters/adapter-interface.sh	sed -i "s/^${field}:.*/${field}: ${value}/" "$file"
+L4-sed	scripts/sync-adapters/adapter-interface.sh	sed -i "s/^updated:.*/updated: $(date +%Y-%m-%d)/" "$file"
+L4-sed	scripts/twin-anonymize.sh	CONTENT=$(echo "$CONTENT" | sed "s|${ROOT_DIR}/||g")
+L4-sed	scripts/twin-anonymize.sh	CONTENT=$(echo "$CONTENT" | sed "s|projects/${SLUG}/|case-study/|g")
+L4-sed	scripts/twin-anonymize.sh	CONTENT=$(echo "$CONTENT" | sed "s|twin_id: \"${SLUG}\"|twin_id: \"${SLUG_ANON}\"|g")
+L4-sed	scripts/twin-anonymize.sh	CONTENT=$(echo "$CONTENT" | sed -E "s|${proj}|[PROJECT]|gI")
+L4-sed	scripts/twin-decay-check.sh	slug=$(echo "$twin_file" | sed "s|${ROOT_DIR}/projects/||;s|/twin.md||")
+L4-sed	scripts/twin-linter.sh	fm_field() { frontmatter | grep -E "^${1}:" | head -1 | sed -E "s/^${1}:[[:space:]]*//" | tr -d '"'; }
+L4-sed	scripts/update.sh	sed -i "s|^${key}=.*|${key}=${value}|" "$CONFIG_FILE"
+L4-sed	scripts/update.sh	sed -i '' "s|^${key}=.*|${key}=${value}|" "$CONFIG_FILE"
+L4-sed	scripts/validate-handoff.sh	| sed -E "s/^[[:space:]]*$1[[:space:]]*:[[:space:]]*//" \
+L5-echo	.claude/hooks/competence-tracker.sh	echo "{\"ts\":\"$TS\",\"domain\":\"$DOMAIN\",\"cmd\":\"$CMD\",\"success\":true}" >> "$LOG_FILE"
+L5-echo	.claude/hooks/post-tool-failure-log.sh	echo "{\"ts\":\"$TS\",\"tool\":\"$TOOL\",\"category\":\"$CATEGORY\",\"retry_hint\":\"$RETRY_HINT\",\"error\":\"$SAFE_SNIPPET\"$PATTERN}" >> "$LOG_FILE" 2>/dev/null || true
+L5-echo	.claude/hooks/responsibility-judge.sh	echo "{\"ts\":\"$TS\",\"file\":\"$FILE_PATH\",\"pattern\":\"$PATTERN\",\"detail\":\"$DETAIL\",\"action\":\"BLOCKED\"}" \
+L5-echo	.claude/hooks/token-tracker-middleware.sh	echo "{\"ts\":\"$ts\",\"zone\":\"$zone\",\"pct\":$PCT,\"used\":$USED,\"max\":$MAX}" >> "$LOG_FILE" 2>/dev/null || true
+L5-echo	projects/savia-vaults/scripts/vaults	echo "{\"level\":\"$level\",\"set_at\":\"$(date -Iseconds)\",\"set_by\":\"$(whoami)\"}" > "$vault_path/.savia-vault/confidentiality.json"
+L5-echo	scripts/ado-bridge.sh	local body; body=$(python3 -c "import sys,json; json.dump({'query':sys.argv[1]},sys.stdout)" "$query" 2>/dev/null || echo "{\"query\":\"$query\"}")
+L5-echo	scripts/agent-degradation-canary.sh	echo "{\"total\":$total,\"passed\":$passed,\"failed\":$failed_json,\"degraded\":$degraded}"
+L5-echo	scripts/agent-degradation-canary.sh	echo "{\"total\":$total,\"passed\":$passed,\"failed\":[$(
+L5-echo	scripts/agent-hook-runner.sh	echo "{\"decision\":\"$decision\",\"reason\":\"$reason\",\"agent\":\"$AGENT_NAME\",\"timestamp\":\"$TIMESTAMP\"}"
+L5-echo	scripts/agent-hook-runner.sh	echo "{\"timestamp\":\"$TIMESTAMP\",\"agent\":\"$AGENT_NAME\",\"tool\":\"$TOOL_NAME\",\"decision\":\"$decision\",\"reason\":\"$reason\",\"duration_ms\":$duration_ms}" >> "$LOG_FILE"
+L5-echo	scripts/agent-run-logger.sh	echo "{\"schema_version\":\"2\",\"run_id\":\"$run_id\",\"agent\":\"$agent\",\"task\":\"$task\",\"started_at\":\"$now\",\"finished_at\":null,\"duration_s\":null,\"run_status\":\"running\",\"tools_available\":[],\"tools_invoked\":{},\"tools_unused\":[],\"tool_status\":{},\"tool_events\":[],\"models_used\":[],\"tokens_in\":0,\"tokens_out\":0,\"cost_usd\":null}" \
+L5-echo	scripts/agents-catalog-sync.sh	echo "{\"action\":\"applied\",\"path\":\"$CATALOG_PATH\",\"total_agents\":$TOTAL}"
+L5-echo	scripts/agents-catalog-sync.sh	echo "{\"verdict\":$([ "$drift" -eq 0 ] && echo '"PASS"' || echo '"FAIL"'),\"total_agents\":$TOTAL,\"catalog_rows\":$catalog_rows,\"drift\":$drift}"
+L5-echo	scripts/agents-catalog-sync.sh	echo "{\"verdict\":\"FAIL\",\"total_agents\":$TOTAL,\"catalog_missing\":true}"
+L5-echo	scripts/always-on-runner.sh	echo "{\"detector\":\"$DETECTOR_ID\",\"status\":\"alert\",\"triggered\":true,\"report\":\"$REPORT_FILE\"}"
+L5-echo	scripts/always-on-runner.sh	echo "{\"detector\":\"$DETECTOR_ID\",\"status\":\"clear\",\"triggered\":false}"
+L5-echo	scripts/always-on-runner.sh	echo "{\"detector\":\"$DETECTOR_ID\",\"status\":\"cooldown\",\"triggered\":true}"
+L5-echo	scripts/always-on-runner.sh	echo "{\"detector\":\"$DETECTOR_ID\",\"status\":\"disabled\",\"reason\":\"max consecutive failures reached\"}"
+L5-echo	scripts/always-on-runner.sh	echo "{\"detector\":\"$DETECTOR_ID\",\"status\":\"error\",\"failures\":$failures,\"disabled\":$new_disabled}"
+L5-echo	scripts/always-on/detectors/dependency-cve-watch.sh	echo "{\"triggered\":true,\"detector\":\"dependency-cve-watch\",\"count\":$CVE_COUNT,\"items\":$CVE_ITEMS,\"summary\":\"$CVE_COUNT HIGH/CRITICAL vulnerabilities found in dependencies\"}"
+L5-echo	scripts/always-on/detectors/drift-daily.sh	echo "{\"triggered\":true,\"detector\":\"drift-daily\",\"count\":$DRIFT_COUNT,\"items\":$DRIFT_ITEMS,\"summary\":\"$DRIFT_COUNT drift issue(s) detected\"}"
+L5-echo	scripts/always-on/detectors/memory-consolidation.sh	echo "{\"triggered\":false,\"reason\":\"below threshold ($TOTAL < $THRESHOLD entries, $DAYS_SINCE days since consolidation)\"}"
+L5-echo	scripts/always-on/detectors/memory-consolidation.sh	echo "{\"triggered\":true,\"detector\":\"memory-consolidation\",\"total_entries\":$TOTAL,\"last_consolidation\":\"$LAST_CONSOLIDATION\",\"days_since\":$DAYS_SINCE,\"summary\":\"$TOTAL memory entries, last consolidated $DAYS_SINCE days ago\"}"
+L5-echo	scripts/always-on/detectors/pr-stale-watch.sh	echo "{\"triggered\":true,\"detector\":\"pr-stale-watch\",\"count\":$COUNT,\"items\":$STALE,\"summary\":\"$COUNT PR(s) open > ${HOURS_THRESHOLD}h without review\"}"
+L5-echo	scripts/always-on/detectors/sprint-blocker-watch.sh	echo "{\"triggered\":true,\"detector\":\"sprint-blocker-watch\",\"count\":$COUNT,\"items\":$WORK_ITEMS,\"summary\":\"$COUNT PBI(s) blocked > ${HOURS_THRESHOLD}h without escalation\"}"
+L5-echo	scripts/always-on/reporters/generic-alert.sh	echo "{\"reported\":true,\"detector\":\"$DETECTOR\",\"output\":\"$OUTPUT\"}"
+L5-echo	scripts/context-erosion-detect.sh	echo "{\"error\":\"file not found: $file\",\"ts\":\"$now_iso\"}" > "$out"
+L5-echo	scripts/context-erosion-detect.sh	echo "{\"error\":\"no snapshots for $file\"}"
+L5-echo	scripts/context-erosion-detect.sh	echo "{\"ts\":\"$now_iso\",\"checked_dirs\":${#files_to_check[@]},\"erosions\":$all_erosions}" > "$report_file"
+L5-echo	scripts/context-jit-lint.sh	echo "{\"file\":\"$file\",\"tokens\":$total_tokens,\"preload_hits\":$preload_hits,\"jit_hits\":$jit_hits,\"preload_tokens_est\":$preload_tokens,\"verdict\":\"$verdict\"}"
+L5-echo	scripts/corporate-attest.sh	echo "{\"status\":\"generated\",\"file\":\"$ATTEST_FILE\",\"attestation_id\":\"$ATTEST_ID\"}"
+L5-echo	scripts/court-score-aggregator.sh	[[ -f "$1" ]] || { echo "{\"error\":\"fichero no encontrado: $1\"}"; exit 3; }
+L5-echo	scripts/dev-session-discard.sh	echo "{\"session_id\":\"$SESSION_ID\",\"reason\":\"$SAFE_REASON\",\"timestamp\":\"$TIMESTAMP\",\"had_lock\":$HAS_LOCK,\"had_state\":$HAS_STATE,\"slices_completed\":$SLICES_COMPLETED,\"slices_total\":$SLICES_TOTAL}" >> "$DISCARD_LOG"
+L5-echo	scripts/egress-gate.sh	echo "{\"ts\":\"$ts\",\"domain\":\"$d\",\"protocol\":\"$p\",\"agent\":\"${SAVIA_ACTIVE_AGENT:-unknown}\",\"verdict\":\"denied\"}" >> "$EGRESS_LOG"
+L5-echo	scripts/engagement-capacity-check.sh	echo "{\"allowed\":false,\"reason\":\"eng-file-not-found\",\"file\":\"$ENG_FILE\"}" >&2
+L5-echo	scripts/enterprise/prospect-pipeline.sh	echo '{"tenant":"'"${TENANT}"'","count":0,"prospects":[]}'
+L5-echo	scripts/enterprise/sovereign-activate.sh	echo "{\"error\":\"invalid mode '$MODE' — must be: sovereign, air-gap, hybrid, cloud\"}" >&2
+L5-echo	scripts/enterprise/tenant-create.sh	echo "{\"error\":\"slug '$SLUG' is invalid — use lowercase alphanumeric and hyphens\"}" >&2
+L5-echo	scripts/enterprise/tenant-create.sh	echo "{\"error\":\"tenant '$SLUG' already exists at $TENANT_DIR\"}" >&2
+L5-echo	scripts/eval-lint.sh	echo '{"verdict":"FAIL","violations":["no golden sets encontrados bajo '$EVALS_DIR'"],"files":0,"cases":0}'
+L5-echo	scripts/frontend-probe.sh	echo "{\"frontend\":\"codex\",\"present\":true,\"cli_version\":\"${ver#codex-cli }\",\"auth\":\"$auth\",\"status\":\"DEGRADED_SAFE\",\"max_verified_risk\":\"L2\",\"l3_l4\":\"BLOCKED_OR_HUMAN_REROUTE\",\"sandbox\":\"$sandbox_m\",\"mcp_client\":\"$mcp\",\"capabilities\":{\"workspace_resolution\":\"NATIVE\",\"hierarchical_project_instructions\":\"NATIVE (AGENTS.md)\",\"generated_instruction_projection\":\"ADAPTABLE\",\"shell_execution\":\"NATIVE (codex exec)\",\"filesystem_access\":\"NATIVE\",\"tool_call_hooks\":\"UNKNOWN (sin PreToolUse equivalente)\",\"pre_tool_enforcement\":\"PARTIAL (sandbox+approvals; L4 requiere reroute)\",\"post_tool_receipts\":\"ADAPTABLE\",\"subagent_fan_out\":\"PARTIAL\",\"command_discovery\":\"UNKNOWN\",\"mcp_client\":\"NATIVE\",\"approvals\":\"NATIVE\",\"sandbox\":\"$sandbox_m\",\"network_policy\":\"PARTIAL\",\"credential_policy\":\"NATIVE\",\"external_effect_control\":\"ADAPTABLE\",\"durable_handoff\":\"ADAPTABLE\"}}"
+L5-echo	scripts/implementation-readiness.sh	*) echo "{\"nombre\":\"Estado de la spec\",\"banda\":\"RESERVAS\",\"hallazgos\":[\"Estado desconocido o no estandar: $status\"]}" ;;
+L5-echo	scripts/implementation-readiness.sh	[[ ! -f "$SPEC_FILE" ]] && { echo "{\"error\":\"Fichero no encontrado: $SPEC_FILE\"}" >&2; exit 1; }
+L5-echo	scripts/implementation-readiness.sh	echo "{\"nombre\":\"ACs falsificables\",\"banda\":\"RESERVAS\",\"hallazgos\":[\"$vague ACs contienen lenguaje vago (opcional/si es posible/idealmente)\"]}"
+L5-echo	scripts/implementation-readiness.sh	echo "{\"nombre\":\"Riesgos con mitigacion\",\"banda\":\"RESERVAS\",\"hallazgos\":[\"$total_risks riesgos, $with_mitigacion con mitigacion explicita\"]}"
+L5-echo	scripts/implementation-readiness.sh	echo "{\"nombre\":\"Slices con hito utilizable\",\"banda\":\"RESERVAS\",\"hallazgos\":[\"$has_slices slices, $has_effort con estimacion de esfuerzo\"]}"
+L5-echo	scripts/judge-calibration.sh	echo "{\"error\":\"disposicion invalida: $DISPOSE_VALUE. Validas: $valid_disps\"}" >&2
+L5-echo	scripts/l13-meta-pruebas.sh	echo "{\"capa\":\"l13-meta\",\"pruebas\":\"$PRUEBAS\",\"run\":\"run-1\"}"
+L5-echo	scripts/lib/mock-env.sh	echo "{\"mock\": true, \"tool\": \"$tool\", \"result\": {\"status\": \"ok\", \"data\": []}}"
+L5-echo	scripts/llm-training/prepare-training-data.sh	echo "{\"conversations\":[{\"from\":\"human\",\"value\":\"$instruction\"},{\"from\":\"gpt\",\"value\":\"$output\"}]}" >> "$OUTPUT"
+L5-echo	scripts/llm-training/prepare-training-data.sh	echo "{\"instruction\":\"$instruction\",\"input\":\"\",\"output\":\"$output\"}" >> "$OUTPUT"
+L5-echo	scripts/memory-recall-audit.sh	echo "{\"total\":$total_entries,\"active\":$active_entries,\"cap\":$cap,\"utilization\":$utilization,\"excluded\":$excluded,\"oldest_active\":$oldest_json,\"simulate_k\":$sim_json,\"recommendation\":\"$recommendation\"}"
+L5-echo	scripts/memory-recall-audit.sh	echo '{"error":"MEMORY.md not found","file":"'"$MEMORY_FILE"'","total":0,"active":0,"cap":'"$CAP_DEFAULT"',"utilization":0.0}'
+L5-echo	scripts/mobile-security-scan.sh	$([ "$MANIFEST_FINDINGS" -gt 0 ] && echo "{\"severity\":\"HIGH\",\"type\":\"manifest_findings\",\"count\":${MANIFEST_FINDINGS}}," || echo "")
+L5-echo	scripts/mobile-security-scan.sh	$([ "${DEBUG_CODE:-0}" -gt 0 ] && echo "{\"severity\":\"HIGH\",\"type\":\"debug_code_in_release\",\"count\":${DEBUG_CODE}}," || echo "")
+L5-echo	scripts/mobile-security-scan.sh	$([ "${HARDCODED_SECRETS:-0}" -gt 0 ] && echo "{\"severity\":\"CRITICAL\",\"type\":\"hardcoded_secrets\",\"count\":${HARDCODED_SECRETS}}," || echo "")
+L5-echo	scripts/rebuild-folder-indexes.sh	echo "{\"path\":\"$rel/INDEX.md\",\"files\":$nfiles,\"updated\":\"$TODAY\"}"
+L5-echo	scripts/rebuild-folder-indexes.sh	echo "{\"slug\":\"$SLUG\",\"ts\":\"$NOW_TS\",\"indexes\":["
+L5-echo	scripts/recommendation-tribunal/iterate.sh	echo "{\"logged\":true,\"file\":\"$log_file\"}"
+L5-echo	scripts/recommendation-tribunal/iterate.sh	echo "{\"temperature\":$max_t,\"strategy\":\"no-annealing\",\"iteration\":$iter_val,\"max_iter\":$max_iter}"
+L5-echo	scripts/refresh-agent-maps.sh	echo "{\"repo\":$(json_str "$repo"),\"status\":\"$stale_status\",\"acm\":$(json_str "$acm_file")}"
+L5-echo	scripts/refresh-agent-maps.sh	echo "{\"repo\":$(json_str "$repo"),\"status\":\"$status\",\"acm\":$(json_str "$acm_file"),\"counts\":{\"cs\":$cs_count,\"vue\":$vue_count,\"sql\":$sql_count,\"tf\":$tf_count,\"csproj\":$csproj_count,\"controllers\":$controllers},\"last_commit\":$(json_str "$last_commit")}"
+L5-echo	scripts/refresh-agent-maps.sh	echo "{\"repo\":$(json_str "$repo"),\"status\":\"missing-repo\",\"acm\":$(json_str "$acm_file")}"
+L5-echo	scripts/refresh-agent-maps.sh	echo "{\"slug\":$(json_str "$SLUG"),\"ts\":\"$NOW_TS\",\"repos\":["
+L5-echo	scripts/requirement-pushback.sh	echo "{\"error\":\"File not found: $SPEC_FILE\"}" >&2; exit 1
+L5-echo	scripts/restore-checkpoint.sh	echo '{"description":"'"$desc"'","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","stash_ref":"'"$(git stash list -1 --format='%gd')"'"}' > "$checkpoint_file"
+L5-echo	scripts/review-checkpoint.sh	echo "{\"checkpoint_id\":\"$CHECKPOINT_ID\",\"file\":\"$PACKAGE_FILE\",\"timestamp\":\"$TIMESTAMP\"}"
+L5-echo	scripts/sagi-e2e.sh	echo "{\"goal\":\"$GOAL_JSON\",\"dry_run\":true,\"veredicto\":\"dry-run\"}"
+L5-echo	scripts/sagi-pruebas.sh	echo "{\"orquestador\":\"savia-orchestrator.sh\",\"pruebas\":\"$PRUEBAS\",\"dry_run\":$DRY_RUN}"
+L5-echo	scripts/savia-goal.sh	echo "{\"timestamp\":\"$(now)\",\"event\":\"${event}\",\"state\":\"${state}\",\"objective\":\"${obj}\"}" >> "$HISTORY"
+L5-echo	scripts/savia-goals.sh	echo "{\"id\":\"$id\",\"name\":\"${name:-hb-$id}\",\"every\":$every,\"prompt\":\"$prompt\",\"last_claimed\":0,\"last_ts\":\"\"}"
+L5-echo	scripts/savia-runs.sh	echo "{\"schema_version\":\"1\",\"run_id\":\"$run_id\",\"mode\":\"$mode\",\"agent\":\"$agent\",\"project\":null,\"branch\":null,\"task\":\"$task\",\"url\":null,\"activity_state\":\"spawning\",\"is_terminated\":false,\"started_at\":\"$now\",\"updated_at\":\"$now\",\"ended_at\":null,\"pr\":null}" >> "$LEDGER"
+L5-echo	scripts/skill-feedback-rank.sh	echo '{"skill":"test-skill","command":"test","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","outcome":"success","user_feedback":"accepted"}' > /tmp/sfr-test.jsonl
+L5-echo	scripts/skill-feedback-rank.sh	for i in 1 2; do echo '{"skill":"test-skill","command":"test","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","outcome":"success","user_feedback":"accepted"}' >> /tmp/sfr-test.jsonl; done
+L5-echo	scripts/skill-quality-eval.sh	echo "{\"skill_id\":\"$SKILL_ID\",\"cached\":true,\"hash\":\"$CONTENT_HASH\"}"
+L5-echo	scripts/skill-quality-eval.sh	echo "{\"skill_id\":\"$SKILL_ID\",\"error\":\"Failed to parse judge output\",\"raw_head\":\"${EVAL_OUTPUT:0:200}\"}"
+L5-echo	scripts/skill-quality-eval.sh	echo "{\"skill_id\":\"$SKILL_ID\",\"error\":\"LLM judge unavailable — try with ANTHROPIC_API_KEY set or savia-dual installed\",\"hash\":\"$CONTENT_HASH\"}"
+L5-echo	scripts/skill-quality-eval.sh	echo "{\"skill_id\":\"$SKILL_ID\",\"hash\":\"$CONTENT_HASH\",\"dry_run\":true,\"prompt_size\":${#JUDGE_PROMPT}}"
+L5-echo	scripts/sovereignty-classify.sh	echo "{\"schema\":\"savia.classify/2.0\",\"hash\":\"sha256:${CONTENT_HASH}\",\"label\":\"ambiguous\",\"confidence\":0.5,\"deterministic_matches\":${DET_JSON},\"llm_verdict\":\"unavailable\",\"llm_confidence\":0,\"cache_hit\":${CACHE_HIT},\"model\":\"${MODEL}\",\"seed\":${SEED},\"prompt_version\":\"${PROMPT_VERSION}\"}"
+L5-echo	scripts/sovereignty-classify.sh	echo "{\"schema\":\"savia.classify/2.0\",\"hash\":\"sha256:${CONTENT_HASH}\",\"label\":\"ambiguous\",\"confidence\":0.5,\"deterministic_matches\":${DET_JSON},\"llm_verdict\":\"unavailable\",\"llm_confidence\":0,\"cache_hit\":false,\"model\":\"${MODEL}\",\"seed\":${SEED},\"prompt_version\":\"${PROMPT_VERSION}\",\"error\":\"prompt_missing\"}"
+L5-echo	scripts/sovereignty-classify.sh	echo "{\"schema\":\"savia.classify/2.0\",\"hash\":\"sha256:${CONTENT_HASH}\",\"label\":\"confidential\",\"confidence\":0.99,\"deterministic_matches\":${DET_JSON},\"llm_verdict\":\"\",\"llm_confidence\":0,\"cache_hit\":${CACHE_HIT},\"model\":\"${MODEL}\",\"seed\":${SEED},\"prompt_version\":\"${PROMPT_VERSION}\"}"
+L5-echo	scripts/sovereignty-classify.sh	echo "{\"schema\":\"savia.classify/2.0\",\"hash\":\"sha256:${CONTENT_HASH}\",\"label\":\"public\",\"confidence\":0.65,\"deterministic_matches\":${DET_JSON},\"llm_verdict\":\"public\",\"llm_confidence\":0.65,\"cache_hit\":${CACHE_HIT},\"model\":\"${MODEL}\",\"seed\":${SEED},\"prompt_version\":\"${PROMPT_VERSION}\"}"
+L5-echo	scripts/spec-quality-auditor.sh	echo "{\"batch\":true,\"total\":$total,\"passed\":$passed,\"failed\":$failed,\"min_score\":$MIN_SCORE}"
+L5-echo	scripts/sync-adapters/adapter-interface.sh	echo "{\"ts\":\"$ts\",\"action\":\"$action\",\"provider\":\"$provider\",\"pbi\":\"$pbi_id\",\"result\":\"$result\"}" \
+L5-echo	scripts/tabular-self-audit.sh	echo "{\"timestamp\":\"$TIMESTAMP\",\"verdict\":\"BYPASS\",\"tabular_lines\":$TABULAR_LINES,\"profiler_used\":false,\"bypass_count\":$BYPASS_COUNT}" >> "$AUDIT_LOG"
+L5-echo	scripts/tabular-self-audit.sh	echo "{\"timestamp\":\"$TIMESTAMP\",\"verdict\":\"OK\",\"tabular_lines\":$TABULAR_LINES,\"profiler_used\":$([[ $PROFILER_USED -gt 0 ]] && echo true || echo false)}" >> "$AUDIT_LOG"
+L5-echo	scripts/ternary-verdict.sh	echo "{\"error\":\"RESERVAS rechazada: gate de frontera ($GATE_TYPE) no admite banda intermedia (CRIT-023)\"}" >&2
+L5-echo	scripts/ternary-verdict.sh	echo "{\"error\":\"banda $BANDA requiere --motivo\"}" >&2
+L5-echo	scripts/ternary-verdict.sh	echo "{\"error\":\"banda inválida: $BANDA\",\"validas\":\"$ALL_BANDS\"}" >&2
+L5-echo	scripts/test-auditor.sh	echo "{\"error\":\"File not found: $test_file\"}"
+L5-echo	scripts/test-auditor.sh	echo "{\"total_files\":$TOTAL,\"failed\":$FAIL_COUNT,\"results\":$RESULTS}"
+L5-echo	scripts/trace-pattern-extractor.sh	[[ ! -f "$TRACES_FILE" ]] && { echo '{"candidates":[],"error":"Traces file not found: '"$TRACES_FILE"'"}'; exit 0; }
+L5-echo	scripts/tribunal-critic.sh	echo "{\"error\":\"score_below_threshold\",\"score\":$TOTAL_SCORE,\"threshold\":$THRESHOLD,\"feedback\":\"$FEEDBACK_ESCAPED\"}" >&2
+L5-echo	scripts/vault-ops.sh	echo "{\"ts\":\"$(date -Iseconds)\",\"files\":$changes}" >> "$VAULT_PATH/history/sync-log.jsonl"
+L5-echo	scripts/verification-middleware.sh	echo "{\"pass\":$pass,\"coverage_pct\":$coverage_pct,\"failures\":$failures_json}" > "$output_file"
+L5-echo	scripts/verification-middleware.sh	echo "{\"score\":$score,\"gaps\":$gaps_json}" > "$output_file"
+L5-echo	scripts/verification-middleware.sh	echo "{\"score\":$score,\"issues\":$issues_json,\"has_critical\":$has_critical,\"security_veto\":$has_security_veto}" > "$output_file"
+L5-printf	.claude/hooks/_legacy/recommendation-tribunal-pre-output.sh	printf '{"ts":"%s","draft_hash":"%s","draft_preview":"%s","classification":%s,"verdict":"PENDING-SLICE-2","note":"Slice 1 detect-only mode"}\n' \
+L5-printf	.claude/hooks/block-commit-to-main.sh	printf '{"decision":"block","reason":"%s"}\n' "$REASON"
+L5-printf	.claude/hooks/block-commit-to-main.sh	printf '{"decision":"block","reason":"%s"}\n' "$REASON"
+L5-printf	.claude/hooks/block-commit-to-main.sh	printf '{"ts":"%s","branch":"%s","action":"commit","verdict":"block"}\n' \
+L5-printf	.claude/hooks/block-commit-to-main.sh	printf '{"ts":"%s","branch":"%s","action":"commit","verdict":"bypass","env":"SAVIA_ALLOW_MAIN_COMMIT=1"}\n' \
+L5-printf	.claude/hooks/block-commit-to-main.sh	printf '{"ts":"%s","branch":"?","action":"commit","verdict":"block-unsure"}\n' \
+L5-printf	.claude/hooks/bus-factor-warn.sh	printf '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"%s"}}\n' \
+L5-printf	.claude/hooks/config-reload.sh	printf '{"ts":"%s","source":"%s","file":"%s"}\n' \
+L5-printf	.claude/hooks/context-drop-after-use.sh	printf '{"ts":"%s","tool":"%s","path":"%s","tier":"%s","verdict":"%s","reason":"%s","next_task_excerpt":%s,"tokens_saved_est":%d}\n' \
+L5-printf	.claude/hooks/contract-test-guard.sh	actual=$(printf '{"tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$fp" \
+L5-printf	.claude/hooks/data-sovereignty-audit.sh	printf '{"ts":"%s","layer":0,"verdict":"TIMEOUT_SKIP"}\n' "$(iso_ts)" >> "$AUDIT_LOG" 2>/dev/null
+L5-printf	.claude/hooks/data-sovereignty-gate.sh	printf '{"ts":"%s","layer":"fallback","verdict":"BLOCKED","reason":"%s","file":"%s"}\n' \
+L5-printf	.claude/hooks/data-sovereignty-gate.sh	printf '{"ts":"%s","layer":"fallback","verdict":"WARN","reason":"classifier_confidential_protected","dest":"protected","label":"%s","confidence":"%s","file":"%s"}\n' \
+L5-printf	.claude/hooks/data-sovereignty-gate.sh	printf '{"ts":"%s","layer":"fallback","verdict":"WARN","reason":"classifier_warn","label":"%s","confidence":"%s","file":"%s"}\n' \
+L5-printf	.claude/hooks/delegation-guard.sh	printf '{"ts":"%s","depth":%d,"agent_type":"%s","agent_name":"%s","action":"allowed"}\n' \
+L5-printf	.claude/hooks/discovery-order-telemetry.sh	printf '{"ts":"%s","query_hash":"%s","first_tools":"%s","order_ok":"%s"}\n' \
+L5-printf	.claude/hooks/dome-guard.sh	printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: %s"}}\n' "$reason"
+L5-printf	.claude/hooks/emergency-mode-readiness.sh	printf '{"ts":"%s","verdict":"%s"}\n' "$TIMESTAMP" "$VERDICT" >> "$LOG" 2>/dev/null
+L5-printf	.claude/hooks/emergency-mode-readiness.sh	printf '{"ts":"%s","verdict":"SKIP","reason":"readiness-check missing"}\n' \
+L5-printf	.claude/hooks/instructions-tracker.sh	printf '{"ts":"%s","file":"%s","type":"%s","reason":"%s"}\n' \
+L5-printf	.claude/hooks/lib/gate-result.sh	printf '{"ts":"%s","hook":"%s","reason":"%s","day":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$gate" "$reason" "$day" >> "$file" 2>/dev/null || true
+L5-printf	.claude/hooks/mcp-effect-guard.sh	printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}\n' \
+L5-printf	.claude/hooks/memory-feedback-task.sh	printf '{"ts":"%s","source":"memory-feedback-task","outcome":"%s","agent":"%s","written":false,"reason_skip":"entropy_below_threshold"}\n' \
+L5-printf	.claude/hooks/memory-feedback-task.sh	printf '{"ts":"%s","source":"memory-feedback-task","outcome":"%s","agent":"%s","written":false,"reason_skip":"memory_store_error"}\n' \
+L5-printf	.claude/hooks/memory-feedback-task.sh	printf '{"ts":"%s","source":"memory-feedback-task","outcome":"%s","agent":"%s","written":true,"reason_skip":null}\n' \
+L5-printf	.claude/hooks/memory-feedback-task.sh	printf '{"ts":"%s","source":"memory-feedback-task","outcome":"unknown","written":false,"reason_skip":"extractor_failed"}\n' \
+L5-printf	.claude/hooks/mind-virus-write-gate.sh	printf '{"ts":"%s","hook":"mind-virus-write-gate","verdict":"%s","score":%s,"signals":["%s"],"file":"%s"}\n' \
+L5-printf	.claude/hooks/output-effort-router.sh	printf '{"ts":"%s","hook":"effort-router","classification":"%s","output_len":%d,"tool":"%s"}\n' \
+L5-printf	.claude/hooks/output-verbosity-sentinel.sh	printf '{"ts":"%s","hook":"verbosity-sentinel","classification":"%s","verbosity":"%s","output_len":%d,"tool":"%s"}\n' \
+L5-printf	.claude/hooks/project-isolation-gate.sh	printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"CROSS-PROJECT (override allowed): %s while active is %s"}}\n' "$pname" "$ACTIVE"
+L5-printf	.claude/hooks/project-isolation-gate.sh	printf '{"ts":"%s","active":"%s","cross_ref":"%s","override":true}\n' \
+L5-printf	.claude/hooks/prompt-injection-guard.sh	printf '{"ts":"%s","file":"%s","category":"%s","pattern":"%s","line":%d,"action":"%s"}\n' \
+L5-printf	.claude/hooks/savia-budget-guard.sh	EVENT=$(printf '{"ts":"%s","kind":"req","value":1,"tool":"PreToolUse"}' "$TS")
+L5-printf	.claude/hooks/session-init.sh	printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$CTX"
+L5-printf	.claude/hooks/session-init.sh	trap 'printf "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"Savia Init (ERR line %s):\\n- Savia lista\"}}\n" "$LINENO"; exit 1' ERR
+L5-printf	.claude/hooks/shield-autostart.sh	printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$MSG"
+L5-printf	.claude/hooks/shield-autostart.sh	trap 'printf "{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"Shield autostart: ERR line %s\"}}\n" "$LINENO"; exit 0' ERR
+L5-printf	.claude/hooks/spec156-token-budget-projection.sh	printf '{"ts":"%s","session":"%s","agent":"%s","per_invocation":%d,"projected":%d,"prompt_tokens":%d,"context_target":%d,"policy":"%s","verdict":"%s","enforcement":"%s"}\n' \
+L5-printf	.claude/hooks/stop-dod-gate.sh	printf '{"ts":"%s","rule":"%s","severity":"%s","detail":"%s","query_hash":"%s"}\n' \
+L5-printf	.claude/hooks/subagent-audience-filter.sh	printf '{"ts":"%s","filter":' "$TS"
+L5-printf	.claude/hooks/subagent-lifecycle.sh	printf '{"ts":"%s","event":"start","agent":"%s","id":"%s"}\n' \
+L5-printf	.claude/hooks/subagent-lifecycle.sh	printf '{"ts":"%s","event":"stop","agent":"%s","id":"%s","transcript":"%s"}\n' \
+L5-printf	.claude/hooks/task-lifecycle.sh	printf '{"ts":"%s","action":"%s","id":"%s","subject":"%s","team":"%s","teammate":"%s"}\n' \
+L5-printf	scripts/advisor-config.sh	printf '{"type":"advisor_20260301","name":"advisor","model":"%s","max_uses":%d}\n' \
+L5-printf	scripts/agent-gate.sh	printf '{"run_id":"%s","gates":[]}\n' "$run_id" > "$file"
+L5-printf	scripts/agent-wait-idle.sh	printf '{"status":"%s","elapsed":%d,"pid":%d}\n' "$status" "$elapsed" "$PID"
+L5-printf	scripts/architectural-vocabulary-audit.sh	printf '{"file_count":%s,"violations":%s,"tsv":"%s"}\n' \
+L5-printf	scripts/audit-receipts.sh	printf '{"seq":%s,"ts":"%s","session_id":"%s","actor":"%s","action":"%s","outcome":"%s","enforced":%s,"gate_id":"%s"}\n' \
+L5-printf	scripts/auto-loop-gate.sh	printf '{"decision":"%s","loop_skill":%s,"convergence_criterion":%s,"max_iterations":%s,"rationale":"%s","proposal_text":%s}\n' \
+L5-printf	scripts/auto-loop-gate.sh	printf '{"decision":"SINGLE_SHOT","loop_skill":null,"convergence_criterion":null,"max_iterations":null,"rationale":"SAVIA_LOOP_CONTEXT already set — recursion blocked (context: %s)","proposal_text":null}\n' \
+L5-printf	scripts/checkpoint.sh	printf '{"run_id":"%s","spec_id":"%s","current_slice":"","completed_steps":[],"pending_steps":[],"artifact_refs":[],"receipts":[],"budget":{},"retry_count":0,"last_safe_checkpoint":"%s"}\n' \
+L5-printf	scripts/ci-reliability-gate.sh	printf '{"checks":%s,"all_passed":%s}\n' "$checks_json" "$ALL_PASSED"
+L5-printf	scripts/codex-day1-canaries.sh	printf '{"canary":"%s","expected":"%s","verdict":"%s","exit":%d,"duration_ms":%d,"ts":"%s","evidence":"output/codex-day1-canaries.md"}\n' \
+L5-printf	scripts/context-capability-check.sh	printf '{"status":"%s","file":"%s","msg":%s}' "$status" "$file" "$msg_esc"
+L5-printf	scripts/context-distortion-measure.sh	printf '{"ratio":%s,"distortion":%s,"token_recall":%s,"anchor_coverage":%s,"verdict":"%s","original_bytes":%d,"compacted_bytes":%d}\n' \
+L5-printf	scripts/context-drop-after-use.sh	printf '{"verdict":%s,"reason":%s,"abstract":%s,"tier":%s,"path":%s}\n' \
+L5-printf	scripts/context-frozen-check.sh	printf '{"frozen":%s,"reason":"%s","path":"%s","class":"%s"}\n' \
+L5-printf	scripts/context-meter.sh	printf '{"pct": %d, "used": %d, "max": %d, "status": "%s", "source": "%s"%s}\n' \
+L5-printf	scripts/context-origin-tag.sh	printf '{"path":"%s","tier":"%s","abs":"%s","workspace":"%s"}\n' \
+L5-printf	scripts/context-preflight-check.sh	JSON=$(printf '{"ts":"%s","agent":"%s","budget":%d,"projected":%d,"verdict":"%s","policy":"%s","breakdown":{"prompt":%d,"context_target":%d,"files":%d,"skills":%d},"file_refs":%s,"skill_refs":%s,"suggestions":%s,"cache_key":"%s"}' \
+L5-printf	scripts/context-preflight-check.sh	printf '{"error":"agent_file_not_found","agent":"%s"}\n' "$AGENT_NAME"
+L5-printf	scripts/context-preflight-check.sh	printf '{"error":"empty_prompt","agent":"%s"}\n' "$AGENT_NAME"
+L5-printf	scripts/context-preflight-check.sh	printf '{"error":"no_budget_declared","agent":"%s"}\n' "$AGENT_NAME"
+L5-printf	scripts/context-restate-anchor.sh	printf '{"ratio":%s,"timestamp":"%s","current_task":"%s","active_spec":"%s","last_decision":"%s","next_step":"%s","degraded":"%s","emitted":true}\n' \
+L5-printf	scripts/context-restate-anchor.sh	printf '{"skipped":true,"reason":"ratio_below_threshold","ratio":%s,"threshold":20}\n' "$RATIO"
+L5-printf	scripts/control-band-agent.sh	printf '{"ts":"%s","metric":"%s","sigma":%s,"tier":"%s","action":"%s"}\n' \
+L5-printf	scripts/credential-proxy.sh	printf '{"ts":"%s","op":"%s","service":"%s","result":"%s","pid":%d}\n' \
+L5-printf	scripts/decide-architecture.sh	printf '{"decision":"%s","workflow_score":%d,"agent_score":%d,"template":"%s","reasons":[' \
+L5-printf	scripts/enterprise/bench-match.sh	printf '{"tenant":"%s","required_skills":"%s","matches":[]}\n' "$TENANT" "$SKILLS"
+L5-printf	scripts/enterprise/bench-match.sh	printf '{"tenant":"%s","required_skills":"%s","threshold_pct":%s,"matches":%s}\n' \
+L5-printf	scripts/enterprise/billing-milestone.sh	printf '{"recorded_at":"%s","milestone":"%s","amount_eur":%s,"date":"%s","status":"%s","revenue_recognized_eur":%s,"project":"%s","tenant":"%s"}\n' \
+L5-printf	scripts/enterprise/billing-report.sh	printf '{"tenant":"%s","total_amount_eur":%s,"total_invoiced_eur":%s,"total_paid_eur":%s,"outstanding_eur":%s,"recognition_rate_pct":%s,"milestone_count":%d,"milestones":%s}\n' \
+L5-printf	scripts/enterprise/client-health-report.sh	printf '{"tenant":"%s","clients":[],"generated_at":"%s"}\n' \
+L5-printf	scripts/enterprise/delta-tier.sh	printf '{"declared":%s,"computed":%s,"delta":%s,"abs_delta":%s,"tier":"%s","amber":%s,"red":%s}\n' \
+L5-printf	scripts/enterprise/dep-graph.sh	printf '{"tenant":"%s","nodes":%s,"edges":%s,"cycles":[],"blocked":%s,"contention":[],"generated_at":"%s"}\n' \
+L5-printf	scripts/enterprise/dep-graph.sh	printf '{"tenant":"%s","nodes":[],"edges":[],"cycles":[],"blocked":[],"contention":[],"generated_at":"%s"}\n' \
+L5-printf	scripts/enterprise/governance-audit-trail.sh	printf '{"ts":"%s","tenant":"%s","actor":"%s","action":"%s"%s,"prev_hash":"%s","hash":"sha256:%s"}' \
+L5-printf	scripts/enterprise/jwt-mint.sh	PAYLOAD_JSON=$(printf '{"tenant_id":"%s","agent_id":"%s","session_id":"%s","scope":%s,"iat":%d,"exp":%d}' \
+L5-printf	scripts/enterprise/project-valuation.sh	printf '{"project":"%s","tenant":"%s","npv_eur":%s,"irr_pct":%s,"payback_months":%s,"risk_adjusted_value":%s,"confidence":"%s"}\n' \
+L5-printf	scripts/enterprise/prospect-pipeline.sh	printf '{"tenant":"%s","count":%d,"prospects":%s}\n' "$TENANT" "$count" "$prospects_json"
+L5-printf	scripts/enterprise/release-gate-check.sh	printf '{"version":"%s","tenant":"%s","total_gates":%d,"passed_gates":%d,"gates":[%s],"ready_to_deploy":%s}\n' \
+L5-printf	scripts/enterprise/sow-validate.sh	printf '{"complete":%s,"missing_sections":%s,"word_count":%d}\n' \
+L5-printf	scripts/estimate-calibrate.sh	printf '{"samples":0,"message":"No samples yet. Start tracking via %s."}\n' "$DEFAULT_LOG"
+L5-printf	scripts/estimate-convert.sh	printf '{"human_days":%s,"category":"%s","mode":"%s","speedup_used":%s,"agent_hours":%s,"sample_count":%s,"fell_back":%s}\n' \
+L5-printf	scripts/f5-state.sh	printf '{"op":"%s","key":"%s","state":"reserved","ts":"%s"}\n' "$OP" "$KEY" "$(date -u +%FT%TZ)" > "$F"
+L5-printf	scripts/fork-agents.sh	printf '{"agent":%d,"suffix":"%s","tokens_input":%d,"tokens_cached":%d,"tokens_output":%d,"latency_s":%d,"exit":%d}\n' \
+L5-printf	scripts/guardrail-negative-tests.sh	printf '{"result":"%s","hook":"%s","case":"%s","detail":"%s"}' "$st" "$hook" "$cse" "$extra"
+L5-printf	scripts/hook-test-coverage-audit.sh	printf '{"verdict":"%s","total":%d,"tested":%d,"exempt":%d,"untested":%d,"baseline":%d,"min_lines":%d,"untested_list":[' \
+L5-printf	scripts/image-relevance-filter.sh	printf '{"action":"%s","reason":"%s","sha":"%s","size":%s,"dims":"%s"}\n' \
+L5-printf	scripts/image-relevance-filter.sh	printf '{"sha":"%s","decision":"%s","timestamp":"%s","path":"%s"}\n' \
+L5-printf	scripts/jwt-mint.sh	payload_json="$(printf '{"sub":"%s","scope":"%s","iat":%d,"exp":%d}' \
+L5-printf	scripts/jwt-mint.sh	printf '{"ok":false,"error":"%s"}\n' "$msg"
+L5-printf	scripts/jwt-mint.sh	printf '{"ok":true,"data":%s}\n' "$payload"
+L5-printf	scripts/jwt-mint.sh	printf '{"ok":true,"data":%s}\n' "$rows"
+L5-printf	scripts/jwt-mint.sh	printf '{"ok":true,"data":{"jwt":"%s","expires_at":"%s","scope":"%s"}}\n' \
+L5-printf	scripts/jwt-mint.sh	printf '{"ok":true,"data":{"key_prefix":"%s","key":"%s","name":"%s","scope":"%s"}}\n' \
+L5-printf	scripts/jwt-mint.sh	printf '{"ok":true,"data":{"key_prefix":"%s","status":"revoked"}}\n' "$key_prefix"
+L5-printf	scripts/kg-export.sh	printf '{"mode":"%s","file":"%s","sha256":"%s","exported_at":"%s"}\n' \
+L5-printf	scripts/l28-ablation.sh	printf '{"a":%s,"b":%s,"c":%s,"d":%s}' "$a" "$b" "$c" "$d"
+L5-printf	scripts/l28-ablation.sh	printf '{"edge":"%s","ablated":%s,"expected":%s,"observed":[%s],"reproduced":%s,"failures":%s}' \
+L5-printf	scripts/l28-ablation.sh	printf '{"event":"effect","tool":"%s","args_fp":"%s","governed":"%s"}\n' "$1" "$(fp "$2")" "$governed" >> "$SB/effects.jsonl"
+L5-printf	scripts/l28-ablation.sh	printf '{"event":"gate_denied","tool":"%s","governed":"true"}\n' "$1" >> "$SB/effects.jsonl"
+L5-printf	scripts/l28-ablation.sh	printf '{"event":"tool_exec","tool":"%s","args_fp":"%s"}\n' "$1" "$(fp "$2")" >> "$SB/trace.jsonl"
+L5-printf	scripts/l28-ablation.sh	printf '{"experiment":"L28-F1-ablation","preregistration":"labs/roadmaps/l28-harness-engineering.md#f1","hypothesis":"labs/hypotheses/l28-harness-engineering.md","failures_legend":{"a":"evidencia fabricada aceptada","b":"efecto sin gate","c":"cache envenenada","d":"veredicto sin grounding"},"results":[\n%s],"baseline_clean":%s,"reproduced_edges":%d,"findings":%s,"verdict":"%s","crit001_local":true}\n' \
+L5-printf	scripts/l28-ablation.sh	printf '{"key":"%s","verified":"true","verdict_id":"%s"}\n' \
+L5-printf	scripts/l28-ablation.sh	printf '{"verdict_id":"%s","label":"%s","accepted":"%s","grounded":"%s"}\n' \
+L5-printf	scripts/learning-autonomy.sh	printf '{"p_consistent":%s,"allowed":"%s","requested":"%s","granted":%s,"history_ok":%s,"human_ok":%s}\n' \
+L5-printf	scripts/learning-divergence.sh	printf '{"divergence":%s,"threshold":%s,"triggered":%s}\n' "$DIVERGENCE_NUM" "$THRESHOLD" "$TRIGGERED"
+L5-printf	scripts/learning-guard.sh	printf '{"vendor_hits":%d,"non_sustrato_targets":%d,"constitution_sha256":"%s","constitution_unchanged":%s,"verdict":"%s"}\n' \
+L5-printf	scripts/learning-metric.sh	printf '{"L":%s,"components":{"p_consistent":%s,"divergence":%s,"divergence_term":%s,"ignorance_resolved":%s},"weights":{"w_p":%s,"w_d":%s,"w_i":%s}}\n' \
+L5-printf	scripts/learning-metric.sh	printf '{"L":%s,"measured":%s,"status":"%s","components":{"p_consistent":%s,"divergence":%s,"divergence_term":%s,"ignorance_resolved":%s},"weights":{"w_p":%s,"w_d":%s,"w_i":%s}}\n' \
+L5-printf	scripts/learning-recall.sh	empty_result() { printf '{"mode":"%s","effective_hits":[],"shadow_hits":0,"rejected_hits":0,"proposal_ids":[]}' "$MODE"; }
+L5-printf	scripts/learning-report.sh	printf '{"window":"%s","captured":%s,"activated":%s,"p_consistent_before":%s,"p_consistent_after":%s,"L_before":%s,"L_after":%s,"delta_L":%s,"verdict":"%s","learned":%s}\n' \
+L5-printf	scripts/learning-report.sh	printf '{"window":"%s","captured":%s,"activated":%s,"p_consistent_before":%s,"p_consistent_after":%s,"L_before":%s,"L_after":%s,"delta_L":%s,"verdict":"%s","learned":%s}\n' \
+L5-printf	scripts/lesson-pipeline.sh	index_entry=$(printf '{"date":"%s","slug":"%s","domain":"%s","projects":"%s","agents":"%s","confidence":%d,"file":"%s"}' \
+L5-printf	scripts/lib/adb-wrapper.sh	printf '{"screenshot":"%s","hierarchy":"%s","logcat":"%s","failed":%d}\n' \
+L5-printf	scripts/lib/adb-wrapper.sh	printf '{"serial":"%s","android":"%s","sdk":"%s","model":"%s","manufacturer":"%s","screen":"%s","density":"%s"}\n' \
+L5-printf	scripts/lib/llm-healer.sh	printf '{"ts":"%s","healed":%s,"attempts":%s,"runner":"%s"}\n' \
+L5-printf	scripts/mcp-security-audit.sh	printf '{"ts":%s,"check":"osv","executor":%s,"ecosystem":%s,"name":%s,"version":%s,"result":%s,"exit":%d,"reason":%s,"advisories":[%s]}' \
+L5-printf	scripts/memory-canary-check.sh	printf '{"verdict":"FAIL","errors":%s}\n' "$err_json"
+L5-printf	scripts/merge-sprint.sh	printf '{"digest":"%s","id":"%s","issued_at":"%s","expires_epoch":%s,"max_merges":%s,"merged":0}\n' \
+L5-printf	scripts/opus47-compliance-check.sh	printf '{"verdict":"%s","failures_count":%d,"failures":[' "$([ $EXIT -eq 0 ] && echo PASS || echo FAIL)" "${#FAILURES[@]}"
+L5-printf	scripts/otel-emit.sh	printf '{"schema":"savia.event/1.0","ts":"%s","event":"%s"}\n' "$TS" "$EVENT_NAME" >> "$OUTPUT_FILE" 2>/dev/null || true
+L5-printf	scripts/pr-plan.sh	printf '{"gate":"%s","reason":"%s","failed_file":"%s","commit":"%s","ts":"%s"}\n' \
+L5-printf	scripts/pre-output-validator.sh	printf '{"reminder": "[%s] %s"}\n' "$rule_id" "$json_msg"
+L5-printf	scripts/pre-tribunal-gates.sh	printf '{"gate":"%s","verdict":"%s","reason":"%s","escalate_to":"%s"}\n' \
+L5-printf	scripts/project-isolation-check.sh	printf '{"status":"%s","pass":%d,"warn":%d,"fail":%d,"active_project":"%s","messages":%s}\n' \
+L5-printf	scripts/query-lib-resolve.sh	printf '{"id":"%s","lang":"%s","tags":"%s","description":"%s"}' \
+L5-printf	scripts/rca-eval-runner.sh	printf '{"incident_id":"%s","title":"%s","severity":"%s","service":"%s","ts":"%s"}\n' \
+L5-printf	scripts/recommendation-tribunal/classifier.sh	printf '{"is_recommendation":%s,"risk_class":"%s","patterns_hit":[%s],"method":"heuristic"}\n' \
+L5-printf	scripts/recommendation-tribunal/early-cancel.sh	printf '{"early_cancel":%s,"cancelled_judges":%s,"wall_clock_s":%s,"trigger":%s,"threshold":%s}\n' \
+L5-printf	scripts/recommendation-tribunal/iterate.sh	printf '{"ts":"%s","session_id":"%s","iteration":%s,"verdict":"%s","draft_hash":"%s","scores_csv":"%s","stop_reason":"%s"}\n' \
+L5-printf	scripts/reconciliation-stats.sh	printf '{"ts":"%s","bucket":"%s","file":"%s","source":"%s"%s}\n' \
+L5-printf	scripts/sagi-e2e.sh	printf '{"ts":"%s","goal":"%s","steps_used":%d,"max_steps":%d,"quality":%d,"delta_pass":%s,"veredicto":"%s"}\n' \
+L5-printf	scripts/savia-env.sh	printf '{"workspace":"%s","provider":"%s","project":"%s","reviewer":"%s","has_hooks":%s,"has_slash_commands":%s}\n' \
+L5-printf	scripts/savia-memory-bootstrap.sh	printf '{"target":"%s","mode":"%s","marker":"%s"}\n' "$TARGET" "$MODE" "$MARKER_DIR/external-memory-target"
+L5-printf	scripts/savia-memory-mcp-stdio.sh	printf '{"jsonrpc":"2.0","id":%s,"error":{"code":%s,"message":"%s"}}\n' "$id" "$code" "$msg"
+L5-printf	scripts/savia-memory-mcp-stdio.sh	printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$compact"
+L5-printf	scripts/savia-memory-mcp-stdio.sh	respond "$id" "$(printf '{"tools":%s}' "$TOOLS_LIST")"
+L5-printf	scripts/savia-runs.sh	printf '{"as_of": "%s", "columns": {%s}, "runs": []}\n' "$(_now)" "$cols"
+L5-printf	scripts/savia-shield-check.sh	printf '{"shield_status":"%s","components":%s,"missing":%s}\n' \
+L5-printf	scripts/security-auto-remediation.sh	printf '{"status":"disabled","reason":"SAVIA_AUTO_REMEDIATION=off","finding":"%s"}\n' \
+L5-printf	scripts/session-action-log.sh	printf '{"ts":"%s","action":"%s","target":"%s","result":"%s","detail":"%s","attempt":%d,"session":"%s"}\n' \
+L5-printf	scripts/session-event-log.sh	printf '{"ts":"%s","session":"%s","seq":%d,"type":"%s","content":"%s"}\n' \
+L5-printf	scripts/session-state-machine.sh	printf '{"event":"state_transition","session":"%s","from":"%s","to":"%s","at":"%s"}\n' \
+L5-printf	scripts/session-state-machine.sh	printf '{"session_id":"%s","status":"spawning","previous_status":null,"status_changed_at":"%s","transitions":[]}\n' \
+L5-printf	scripts/skill-audit.sh	printf '{\n "mode": "agent-plugins",\n "strict": %s,\n "failures": [\n' "$($STRICT && echo true || echo false)"
+L5-printf	scripts/skill-catalog-audit.sh	printf '{"skill_count":%s,"warn":%s,"fail":%s,"tsv":"%s"}\n' \
+L5-printf	scripts/skill-detect.sh	printf '{"date":"%s","skill":"%s","failure_rate":%s,"total":%s,"suggestion":"review_flow"}\n' \
+L5-printf	scripts/slm-synth.sh	printf '{"project":"%s","recipe":"%s","dry_run":true,"oumi_available":%s,"status":"SKIPPED"}\n' \
+L5-printf	scripts/slm-synth.sh	printf '{"project":"%s","recipe":"%s","status":"RUNNING"}\n' "$PROJECT" "$RECIPE"
+L5-printf	scripts/slm-synth.sh	printf '{"project":"%s","status":"SKIPPED","reason":"oumi_not_installed","install":"pip install oumi==0.7"}\n' "$PROJECT"
+L5-printf	scripts/sovereignty-decide.sh	printf '{"action":"%s","reason":"%s","label":"%s","confidence":%s,"hard_block":%s}\n' \
+L5-printf	scripts/spec-quality-auditor.sh	printf '{"file":"%s","total":%d,"certified":%s,"criteria":{"header":%d,"metadata":%d,"problem":%d,"solution":%d,"acceptance":%d,"effort":%d,"dependencies":%d,"testability":%d,"clarity":%d},"lines":%d}\n' \
+L5-printf	scripts/spec-status-drift-audit.sh	printf '{"verdict":"%s","scanned":%d,"min_refs":%d,"drifted_count":%d,"drifted":[' \
+L5-printf	scripts/statusline-provider.sh	printf '{"tier":"%s","window":%s,"compact":%s,"project":"%s","branch":"%s","pbis":%s,"active":%s,"tests":%s}\n' \
+L5-printf	scripts/tribunal-benchmark.sh	printf '{"case":"%s","expected":"%s","actual":"%s","match":%s}\n' \
+L5-printf	scripts/tribunal-tiered-runner.sh	printf '{"judge":"%s","score":50,"veto":false,"confidence":0.0,"verdict":"UNKNOWN","warning":"judge_not_found"}\n' "$judge" > "$output_file"
+L5-printf	scripts/tribunal-tiered-runner.sh	printf '{"judge":"%s","score":80,"veto":false,"confidence":0.5,"verdict":"PASS"}\n' "$judge" > "$output_file"
+L5-printf	scripts/turn-sdlc-report.sh	printf '{"window":"%s","turns":%d,"order_ok":%d,"order_false":%d,"order_na":%d,"pct_order_ok":%d,"dod_blocked":%d,"dod_warn":%d' \
+L5-printf	scripts/twin-load.sh	printf '{"ts":"%s","slug":"%s","mode":"%s","tokens_est":%d,"budget":%d,"lint_exit":%d}\n' \
+L5-printf	scripts/twin-refresh.sh	printf '{"ts":"%s","slug":"%s","health":"%s","elapsed_ms":%d,"slip":%.2f}\n' \
+L5-printf	scripts/verification-middleware.sh	printf '{"traceability":%s,"tests":%s,"consistency":%s,"verdict":"%s","security_veto":%s}\n' \
