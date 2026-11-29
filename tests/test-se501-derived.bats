@@ -649,6 +649,31 @@ prt_wf() {  # prt_wf <fichero> <pasos YAML ya sangrados a 6>: workflow pull_requ
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 0 ]
 }
 
+@test "AC-6 pr-head r2 P2-A: el checkout se reconoce sin distinguir mayúsculas en owner/repo" {
+  local f="$T/w.yml" uses
+  for uses in 'Actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' \
+      'ACTIONS/Checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'; do
+    prt_wf "$f" "      - uses: $uses
+        with:
+          ref: refs/pull/\${{ github.event.number }}/merge"
+    run python3 "$W" pr-secrets "$f"
+    [ "$status" -eq 1 ] || { echo "PASS indebido: $uses"; false; }
+  done
+}
+
+@test "AC-6 pr-head r2 P2-B: el paso con la cabeza falla cerrado ante comentario, if/then y ; entre comillas" {
+  local f="$T/w.yml" run_cmd
+  for run_cmd in $'run: |\n          # traer la cabeza\n          git fetch origin "$H"' \
+      $'run: |\n          if git fetch origin "$H"; then test -n "$H"; fi' \
+      'run: git fetch origin "$H" && test "$H;x" = y'; do
+    prt_wf "$f" "      - env:
+          H: \${{ github.event.pull_request.head.sha }}
+        $run_cmd"
+    run python3 "$W" pr-secrets "$f"
+    [ "$status" -eq 1 ] || { echo "PASS indebido ($status): $run_cmd"; false; }
+  done
+}
+
 @test "AC-6 negativo: main-audit rechaza índice, casing, contexto completo e inherit de secretos" {
   for expression in "secrets['FIXTURE_TOKEN']" 'SeCrEtS.FIXTURE_TOKEN' 'toJSON(secrets)' \
       'secrets[env.KEY]'; do
