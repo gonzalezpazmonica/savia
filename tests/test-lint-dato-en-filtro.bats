@@ -215,6 +215,25 @@ EOF
   ! grep -q 'privado\|scripts/b.sh' "$T/base"
 }
 
+@test "raíz con git: un versionado borrado sin commitear no hace salir 2; uno ilegible sí" {
+  git -C "$T" init -q
+  mk scripts/a.sh <<<'echo hola'
+  mk scripts/borrado.sh <<<'echo adios'
+  git -C "$T" add scripts/a.sh scripts/borrado.sh
+  unlink "$T/scripts/borrado.sh"
+  run_lint
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ficheros analizados: 1 "* ]]
+  [[ "$output" != *"no puedo leer"* ]]
+  if [[ $(id -u) -ne 0 ]]; then
+    chmod 000 "$T/scripts/a.sh"
+    run_lint
+    chmod 644 "$T/scripts/a.sh"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"no puedo leer scripts/a.sh"* ]]
+  fi
+}
+
 @test "la ayuda documenta los huecos de detección" {
   run bash "$LINT" --help
   [ "$status" -eq 0 ]
