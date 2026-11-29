@@ -192,7 +192,9 @@ def validate_entries(
         visit(term_id)
 
 
-def validate_sssom(path: Path) -> None:
+def validate_sssom(path: Path) -> list[tuple[int, list[str]]]:
+    """Validate the ```tsv block and return its data rows with file line numbers."""
+    seen: set[tuple[str, str, str]] = set()
     try:
         rows = _read_block(path, "tsv")
         # QUOTE_NONE: un registro por línea, así el número es siempre el del fichero.
@@ -210,13 +212,22 @@ def validate_sssom(path: Path) -> None:
                 _nonempty_string(value, f"SSSOM línea {number}.{column}")
             if row[1] not in PREDICATES:
                 raise LintError(f"SSSOM línea {number}: predicate_id no permitido: {row[1]}")
+            triple = (row[0], row[1], row[2])
+            if triple in seen:
+                raise LintError(f"SSSOM línea {number}: mapeo duplicado: {' '.join(triple)}")
+            seen.add(triple)
     except csv.Error as exc:
         raise LintError(f"no se pudo leer SSSOM: {exc}") from exc
+    return parsed[1:]
 
 
 def lint(glossary: Path, mappings: Path, certifiers: frozenset[str] = frozenset()) -> None:
-    validate_entries(load_glossary(glossary), certifiers)
-    validate_sssom(mappings)
+    entries = load_glossary(glossary)
+    validate_entries(entries, certifiers)
+    ids = {entry["id"] for entry in entries}
+    for number, row in validate_sssom(mappings):
+        if row[0] not in ids:
+            raise LintError(f"SSSOM línea {number}: subject_id no existe en el glosario: {row[0]}")
 
 
 def main() -> int:
