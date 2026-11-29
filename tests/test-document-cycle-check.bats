@@ -161,3 +161,19 @@ echo hola
   run bash "$SCRIPT" --root "$FIX"
   [[ "$output" != *"WARN"* ]] || { echo "$output"; return 1; }
 }
+
+@test "B1: «decisión humana» con fecha pero sin cita literal avisa" {
+  spec_with SE-999-o.spec.md "## Enmienda 2026-11-28
+
+**Motivo de la versión:** decisión humana — 2026-11-28, la operadora aprobó adoptar la idea."
+  run bash "$SCRIPT" --root "$FIX"
+  [[ "$output" == *"SE-999-o.spec.md"* ]]
+}
+
+@test "B1: «decisión humana» con cita pero sin fecha avisa" {
+  spec_with SE-999-p.spec.md "## Enmienda 2026-11-28
+
+**Motivo de la versión:** decisión humana — la persona: «sí, adóptalo»."
+  run bash "$SCRIPT" --root "$FIX"
+  [[ "$output" == *"SE-999-p.spec.md"* ]]
+}
