@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # L7 — un gate de PR no debe ejecutar scripts/* del checkout de la propia PR (la PR rebajaría su gate).
 # Prueba tests/lint_gate_codigo_pr.py con fixtures y contra los workflows reales y su lista base.
+# Ref: docs/rules/domain/gate-result-contract.md · lección L7; patrón bueno en confidentiality-gate.yml y control-epoch.yml.
 
 SRC_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
 LINT="$SRC_ROOT/tests/lint_gate_codigo_pr.py"
@@ -9,11 +10,16 @@ BASELINE="$SRC_ROOT/tests/baselines/lint-gate-codigo-pr.tsv"
 setup() {
   W="$BATS_TEST_TMPDIR/wf"
   mkdir -p "$W"
+  REAL_SUM=$(cat "$SRC_ROOT"/.github/workflows/*.y*ml | cksum)
+}
+
+teardown() {  # los tests copian workflows reales: ninguno puede modificar los originales
+  [ "$(cat "$SRC_ROOT"/.github/workflows/*.y*ml | cksum)" = "$REAL_SUM" ]
 }
 
 lint() { run python3 "$LINT" --workflows "$W" "$@"; }
 
-@test "paso malo: bash scripts/x.sh en job de pull_request sale 1 y lo nombra" {
+@test "bad step: bash scripts/x.sh en job de pull_request sale 1 (block) y lo nombra" {
   cat > "$W/malo.yml" <<'EOF'
 name: malo
 on: [pull_request]
@@ -41,6 +47,7 @@ jobs:
   j:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - run: python3 scripts/a.py
       - run: ./scripts/b.sh
       - run: |
@@ -108,7 +115,7 @@ EOF
   [[ "$output" == *"workflows analizados: 1"* ]]
 }
 
-@test "pull_request_target que hace checkout de la cabeza de la PR sale 1" {
+@test "bad checkout: pull_request_target con checkout de la cabeza de la PR sale 1" {
   cat > "$W/target-head.yml" <<'EOF'
 on: pull_request_target
 jobs:
@@ -125,7 +132,21 @@ EOF
   [[ "$output" == *"target-head.yml:j:#2:scripts/epoch.sh"* ]]
 }
 
-@test "workflow sin pull_request no se analiza ni cuenta" {
+@test "nonexistent checkout: job sin checkout no tiene código de la PR y no da hallazgo" {
+  cat > "$W/nockout.yml" <<'EOF'
+on: pull_request
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - run: bash scripts/x.sh
+EOF
+  lint
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"pasos analizados: 1"* ]]
+}
+
+@test "zero workflows de PR: workflow solo de push no se analiza ni cuenta" {
   cat > "$W/push.yml" <<'EOF'
 on: [push]
 jobs:
@@ -154,20 +175,20 @@ EOF
   [[ "$output" == *"jobs fuera de PR: 1"* ]]
 }
 
-@test "workflow malformado sale 2 (falla cerrado)" {
+@test "invalid YAML: workflow malformado sale 2 (fail closed)" {
   printf 'on: [pull_request\njobs:\n  j: {\n' > "$W/roto.yml"
   lint
   [ "$status" -eq 2 ]
   [[ "$output" == *"roto.yml"* ]]
 }
 
-@test "workflow con jobs que no es un mapa sale 2" {
+@test "invalid jobs: workflow con jobs que no es un mapa sale 2" {
   printf 'on: pull_request\njobs: [1, 2]\n' > "$W/raro.yml"
   lint
   [ "$status" -eq 2 ]
 }
 
-@test "directorio sin workflows sale 2 (no dar 0 sin haber mirado)" {
+@test "empty dir: directorio sin workflows sale 2 (no dar 0 sin haber mirado)" {
   lint
   [ "$status" -eq 2 ]
 }
@@ -179,6 +200,7 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - name: Corre el gate
         run: bash scripts/x.sh
 EOF
@@ -199,19 +221,21 @@ jobs:
     name: Mi Gate
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - run: bash scripts/x.sh
   otro:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - run: bash scripts/z.sh
 EOF
   lint --emit-baseline
   [ "$status" -eq 0 ]
-  [[ "$output" == *$'malo.yml\tgate\t#1\tscripts/x.sh\tdesconocido'* ]]
+  [[ "$output" == *$'malo.yml\tgate\t#2\tscripts/x.sh\tdesconocido'* ]]
   printf '{"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"Mi Gate"}]}}]}' > "$BATS_TEST_TMPDIR/rules.json"
   lint --emit-baseline --rules "$BATS_TEST_TMPDIR/rules.json"
-  [[ "$output" == *$'malo.yml\tgate\t#1\tscripts/x.sh\tsi'* ]]
-  [[ "$output" == *$'malo.yml\totro\t#1\tscripts/z.sh\tno'* ]]
+  [[ "$output" == *$'malo.yml\tgate\t#2\tscripts/x.sh\tsi'* ]]
+  [[ "$output" == *$'malo.yml\totro\t#2\tscripts/z.sh\tno'* ]]
 }
 
 @test "repo real: contra la lista base sale 0" {
