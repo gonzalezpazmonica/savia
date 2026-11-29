@@ -10,13 +10,23 @@
 # La primera mitad (python3 -c, bash -c, eval, source) es scripts/lint-dato-en-programa.sh.
 #
 # Recorre scripts/, .claude/hooks/ y projects/*/scripts (solo shell: *.sh, *.bash o sin
-# extensión con shebang de shell). Las líneas de comentario no cuentan.
+# extensión con shebang de shell). Las líneas de comentario no cuentan. Si la raíz es un
+# repo git, solo entra lo versionado (git ls-files): lo no versionado o ignorado (proyectos
+# privados) no se analiza ni se copia a la lista base pública, y el resultado no depende
+# del checkout. Fuera de git recorre el árbol con find.
 # Salida: una línea por hallazgo nuevo `fichero:línea:clase:texto`, avisos de entradas de la
 # lista base que ya no casan y, al final, el conteo de ficheros analizados (L8).
-# Códigos: 0 sin hallazgos nuevos · 1 con nuevos · 2 si no pudo leer algo o no analizó nada.
+# Códigos: 0 sin hallazgos nuevos · 1 con nuevos · 2 si no pudo leer algo, no analizó nada
+# o no pudo cotejar con la lista base.
 #
 # Lista base: líneas `clase<TAB>fichero<TAB>texto normalizado` (espacios colapsados). Cada
 # aparición cuenta: una copia idéntica de una línea congelada en el mismo fichero es nueva.
+#
+# Límites (un 0 no garantiza que no haya L4/L5): analiza línea a línea y no detecta
+#   jq con opciones que llevan argumento antes del filtro (jq -r --arg a b ".x.$k"),
+#   comillas que se cierran y reabren ('s/x/'"$v"'/', awk '…'"$x"'…'),
+#   direcciones de sed que no son s (sed "/$x/d"), gawk ni mawk,
+#   ni programas repartidos en varias líneas con \ (sed -E \ / -e "s#$x#…#").
 #
 # Uso: lint-dato-en-filtro.sh [--root DIR] [--baseline FICHERO] [--write-baseline]
 set -uo pipefail
@@ -31,7 +41,7 @@ while [[ $# -gt 0 ]]; do
     --root) ROOT="${2:?--root necesita un directorio}"; shift 2 ;;
     --baseline) BASELINE="${2:?--baseline necesita un fichero}"; shift 2 ;;
     --write-baseline) WRITE=1; shift ;;
-    -h|--help) sed -n '2,21p' "${BASH_SOURCE[0]}"; exit 0 ;;
+    -h|--help) sed -n '2,/^set /{/^#/p;}' "${BASH_SOURCE[0]}"; exit 0 ;;
     *) echo "lint-dato-en-filtro: opción desconocida: $1" >&2; exit 2 ;;
   esac
 done
@@ -59,7 +69,32 @@ is_shell() { # is_shell <ruta absoluta>
   [[ "$first" =~ ^#!.*(/|env[[:space:]]+)(ba|da|k|z)?sh([[:space:]]|$) ]]
 }
 
-if [[ ${#dirs[@]} -gt 0 ]]; then
+in_git=0
+if top="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" \
+   && [[ "$(cd "$top" && pwd -P)" == "$(cd "$ROOT" && pwd -P)" ]]; then
+  in_git=1
+fi
+
+if [[ $in_git -eq 1 ]]; then
+  # Solo lo versionado. Mismos podados que find: node_modules, .git, target, dist.
+  ls_err="$(mktemp)"
+  while IFS= read -r -d '' rel; do
+    case "/$rel/" in */node_modules/*|*/.git/*|*/target/*|*/dist/*) continue ;; esac
+    f="$ROOT/$rel"
+    [[ -L "$f" ]] && continue
+    if [[ ! -f "$f" || ! -r "$f" ]]; then
+      echo "ERROR: no puedo leer $rel" >&2
+      errors=$((errors + 1)); continue
+    fi
+    is_shell "$f" && files+=("$f")
+  done < <(git -C "$ROOT" ls-files -z -- scripts .claude/hooks ':(glob)projects/*/scripts/**' 2>"$ls_err" \
+             || echo "git ls-files falló" >>"$ls_err")
+  if [[ -s "$ls_err" ]]; then
+    sed 's/^/ERROR: /' "$ls_err" >&2
+    errors=$((errors + 1))
+  fi
+  cat /dev/null > "$ls_err"; unlink "$ls_err"
+elif [[ ${#dirs[@]} -gt 0 ]]; then
   find_err="$(mktemp)"
   while IFS= read -r -d '' f; do
     if [[ ! -r "$f" ]]; then
@@ -129,9 +164,15 @@ summary="$(LINT_BFILE="$BASELINE" awk -F'\t' '
     s = ""; for (c in bcls) s = s " " c "=" bcls[c]
     printf "#SUMMARY\t%d\t%d\t%d\t%d\t%s\n", new + 0, old + 0, stale + 0, nb + 0, s
   }' "$BASELINE" "$findings")"
+summary_rc=$?
 
 printf '%s\n' "$summary" | grep -v '^#SUMMARY'
+n_new=""; n_old=""; n_stale=""; n_base=""; by_cls=""
 IFS=$'\t' read -r _ n_new n_old n_stale n_base by_cls < <(printf '%s\n' "$summary" | grep '^#SUMMARY')
+if [[ $summary_rc -ne 0 || ! "$n_new" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: no pude cotejar los hallazgos con la lista base (awk salió $summary_rc, nuevos='$n_new')" >&2
+  exit 2
+fi
 echo "lint-dato-en-filtro: ficheros analizados: $nfiles · nuevos: $n_new · congelados: $n_old · obsoletos: $n_stale · lista base: $n_base (${by_cls# })"
 
 if [[ $errors -gt 0 || $nfiles -eq 0 ]]; then

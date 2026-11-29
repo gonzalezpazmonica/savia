@@ -58,7 +58,6 @@ L4-sed	scripts/case-validate.sh	sed -n '/^---$/,/^---$/p' "$file" 2>/dev/null | 
 L4-sed	scripts/code-twin-lint.sh	| sed -E "s/^${2}:[[:space:]]*//" | tr -d '"'; }
 L4-sed	scripts/compile-agent-index.sh	sed -n '/^---$/,/^---$/p' "$file" | grep -E "^${field}:" | head -1 | sed "s/^${field}:[[:space:]]*//" | tr -d '"' | tr -d "'"
 L4-sed	scripts/context-preflight-check.sh	| sed -E "s/^${field}:[[:space:]]*//;s/[[:space:]\"]+\$//"
-L4-sed	scripts/credential-proxy.sh	auth_url=$(echo "$url" | sed "s|https://|https://x-access-token:${_PAT}@|")
 L4-sed	scripts/emotional-state-tracker.sh	tmp=$(echo "$tmp" | sed "s/\"last_event\":\"[^\"]*\"/\"last_event\":\"$event@$now\"/")
 L4-sed	scripts/emotional-state-tracker.sh	tmp=$(sed "s/\"$event\":$current/\"$event\":$new/" "$STATE_FILE")
 L4-sed	scripts/emotional-state-tracker.sh	tmp=$(sed "s/\"session_start\":\"[^\"]*\"/\"session_start\":\"$now\"/" "$STATE_FILE")
@@ -96,7 +95,6 @@ L4-sed	scripts/savia-flow-ops.sh	pbi_content=$(echo "$pbi_content" | sed "s/^sta
 L4-sed	scripts/savia-flow-sprint.sh	echo "$content" | sed "s/^status: .*/status: closed/; s/^closed: .*/closed: $(date +%Y-%m-%d)/" > "$f"
 L4-sed	scripts/savia-flow-tasks.sh	sed "s/^${field}: .*/${field}: \"${value}\"/" "$f" > "$f.tmp" && mv "$f.tmp" "$f"
 L4-sed	scripts/savia-hub-sync.sh	if grep -q "^$1:" "$CFG"; then sed -i "s|^$1:.*|$1: $2|" "$CFG"
-L4-sed	scripts/sdd-research-lane.sh	sed -i "s|^- Última consulta: .*|- Última consulta: $now · fuente(s) más antiguas: $oldest|" "$file"
 L4-sed	scripts/sentinel-regen.sh	stored_hash=$(sed -n "${start_line}p" "$file" | sed -E "s/^<!-- @generated:${sid} START hash=([a-f0-9]*) -->\$/\\1/")
 L4-sed	scripts/skill-routing-index.sh	| sed -E "s/^[^:]*savia\.${field}:[[:space:]]*//; s/[\"']//g" | tr -d ' \t')
 L4-sed	scripts/spellcheck-docs.sh	sed -i "s/${esc_w}/${esc_c}/gI" "$file"
@@ -299,13 +297,8 @@ L5-printf	scripts/guardrail-negative-tests.sh	printf '{"result":"%s","hook":"%s"
 L5-printf	scripts/hook-test-coverage-audit.sh	printf '{"verdict":"%s","total":%d,"tested":%d,"exempt":%d,"untested":%d,"baseline":%d,"min_lines":%d,"untested_list":[' \
 L5-printf	scripts/image-relevance-filter.sh	printf '{"action":"%s","reason":"%s","sha":"%s","size":%s,"dims":"%s"}\n' \
 L5-printf	scripts/image-relevance-filter.sh	printf '{"sha":"%s","decision":"%s","timestamp":"%s","path":"%s"}\n' \
-L5-printf	scripts/jwt-mint.sh	payload_json="$(printf '{"sub":"%s","scope":"%s","iat":%d,"exp":%d}' \
-L5-printf	scripts/jwt-mint.sh	printf '{"ok":false,"error":"%s"}\n' "$msg"
 L5-printf	scripts/jwt-mint.sh	printf '{"ok":true,"data":%s}\n' "$payload"
 L5-printf	scripts/jwt-mint.sh	printf '{"ok":true,"data":%s}\n' "$rows"
-L5-printf	scripts/jwt-mint.sh	printf '{"ok":true,"data":{"jwt":"%s","expires_at":"%s","scope":"%s"}}\n' \
-L5-printf	scripts/jwt-mint.sh	printf '{"ok":true,"data":{"key_prefix":"%s","key":"%s","name":"%s","scope":"%s"}}\n' \
-L5-printf	scripts/jwt-mint.sh	printf '{"ok":true,"data":{"key_prefix":"%s","status":"revoked"}}\n' "$key_prefix"
 L5-printf	scripts/kg-export.sh	printf '{"mode":"%s","file":"%s","sha256":"%s","exported_at":"%s"}\n' \
 L5-printf	scripts/l28-ablation.sh	printf '{"a":%s,"b":%s,"c":%s,"d":%s}' "$a" "$b" "$c" "$d"
 L5-printf	scripts/l28-ablation.sh	printf '{"edge":"%s","ablated":%s,"expected":%s,"observed":[%s],"reproduced":%s,"failures":%s}' \
@@ -361,7 +354,6 @@ L5-printf	scripts/skill-detect.sh	printf '{"date":"%s","skill":"%s","failure_rat
 L5-printf	scripts/slm-synth.sh	printf '{"project":"%s","recipe":"%s","dry_run":true,"oumi_available":%s,"status":"SKIPPED"}\n' \
 L5-printf	scripts/slm-synth.sh	printf '{"project":"%s","recipe":"%s","status":"RUNNING"}\n' "$PROJECT" "$RECIPE"
 L5-printf	scripts/slm-synth.sh	printf '{"project":"%s","status":"SKIPPED","reason":"oumi_not_installed","install":"pip install oumi==0.7"}\n' "$PROJECT"
-L5-printf	scripts/sovereignty-decide.sh	printf '{"action":"%s","reason":"%s","label":"%s","confidence":%s,"hard_block":%s}\n' \
 L5-printf	scripts/spec-quality-auditor.sh	printf '{"file":"%s","total":%d,"certified":%s,"criteria":{"header":%d,"metadata":%d,"problem":%d,"solution":%d,"acceptance":%d,"effort":%d,"dependencies":%d,"testability":%d,"clarity":%d},"lines":%d}\n' \
 L5-printf	scripts/spec-status-drift-audit.sh	printf '{"verdict":"%s","scanned":%d,"min_refs":%d,"drifted_count":%d,"drifted":[' \
 L5-printf	scripts/statusline-provider.sh	printf '{"tier":"%s","window":%s,"compact":%s,"project":"%s","branch":"%s","pbis":%s,"active":%s,"tests":%s}\n' \

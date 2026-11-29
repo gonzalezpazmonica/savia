@@ -5,4 +5,9 @@ section: Added
 
 ### Added
 
-- `scripts/lint-dato-en-filtro.sh`: lint de las clases L4 (dato interpolado en el programa de `sed "s/…/$x/"`, `awk "…$x…"` o `jq "…$x…"`) y L5 (JSON montado con `printf '{…%s…}'` o `echo "{…$x…}"`) en `scripts/`, `.claude/hooks/` y `projects/*/scripts`. Una línea `fichero:línea:clase:texto` por hallazgo nuevo, conteo de ficheros analizados (L8) y salida 0/1/2. Los 371 hallazgos de main quedan congelados en `scripts/lint-dato-en-filtro.baseline` (L4-sed 78, L4-awk 13, L4-jq 20, L5-echo 97, L5-printf 163; incluye `merge-sprint.sh:341`); una entrada que ya no casa da aviso, no fallo. Tests en `tests/test-lint-dato-en-filtro.bats`.
+- `scripts/lint-dato-en-filtro.sh`: lint de las clases L4 (dato interpolado en el programa de `sed "s/…/$x/"`, `awk "…$x…"` o `jq "…$x…"`) y L5 (JSON montado con `printf '{…%s…}'` o `echo "{…$x…}"`) en `scripts/`, `.claude/hooks/` y `projects/*/scripts`. Una línea `fichero:línea:clase:texto` por hallazgo nuevo, conteo de ficheros analizados (L8) y salida 0/1/2. Los 363 hallazgos de main quedan congelados en `scripts/lint-dato-en-filtro.baseline` (L4-sed 76, L4-awk 13, L4-jq 20, L5-echo 97, L5-printf 157; incluye `merge-sprint.sh:341`); una entrada que ya no casa da aviso, no fallo. Tests en `tests/test-lint-dato-en-filtro.bats`.
+- En un repo git el lint solo mira lo versionado: lo no versionado o ignorado (proyectos privados) no se analiza ni se copia a la lista base pública, y el resultado es el mismo en cualquier máquina. Si no puede cotejar con la lista base sale 2 en vez de 0. La ayuda (`--help`) lista lo que no detecta, para que un 0 no se lea como «no hay casos».
+
+### Fixed
+
+- Sonora, `primer-arranque-mac.sh`: el saneado del informe (quitar la carpeta personal, el usuario y el nombre del equipo) ya no mete esos datos en un programa de `sed`; los sustituye como texto literal con `awk`, que los lee del entorno. Mismo resultado, y una carpeta personal vacía ya no rompe el saneado.
