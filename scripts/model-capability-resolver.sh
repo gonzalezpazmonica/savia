@@ -26,6 +26,10 @@ if [[ "$MODEL" == */* ]]; then
 fi
 QUALIFIED_MODEL="$MODEL"
 
+# La salida se hace `source`: cada valor sale entrecomillado con %q. El nombre del modelo
+# viene del entorno o de --model y antes un «x;orden» se ejecutaba en la shell que lo cargaba.
+emit() { printf 'export %s=%q\n' "$1" "$2"; }
+
 # ── Locate config file ──────────────────────────────────────────────────────
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_FILE="${SCRIPT_DIR}/../config/model-capabilities.yaml"
@@ -33,17 +37,17 @@ REGISTRY_FILE="${SCRIPT_DIR}/../config/model-registry.json"
 
 if [ ! -f "$CONFIG_FILE" ]; then
   # Missing metadata does not authorize optimistic planning.
-  echo "export SAVIA_CONTEXT_WINDOW=0"
-  echo "export SAVIA_MODEL_TIER=unknown"
-  echo "export SAVIA_COMPACT_THRESHOLD=0"
-  echo "export SAVIA_SUPPORTS_THINKING=false"
-  echo "export SAVIA_DETECTED_MODEL=${QUALIFIED_MODEL}"
-  echo "export SAVIA_MODEL_PROVIDER=${PROVIDER}"
-  echo "export SAVIA_MODEL_ID=${MODEL_ID}"
-  echo "export SAVIA_MODEL_METADATA_STATUS=unknown"
-  echo "export SAVIA_MODEL_METADATA_SOURCE=${CONFIG_FILE}"
-  echo "export SAVIA_MODEL_REGISTRY_SOURCE=${REGISTRY_FILE}"
-  echo "export SAVIA_MODEL_METADATA_REVISION=unknown"
+  emit SAVIA_CONTEXT_WINDOW "0"
+  emit SAVIA_MODEL_TIER "unknown"
+  emit SAVIA_COMPACT_THRESHOLD "0"
+  emit SAVIA_SUPPORTS_THINKING "false"
+  emit SAVIA_DETECTED_MODEL "${QUALIFIED_MODEL}"
+  emit SAVIA_MODEL_PROVIDER "${PROVIDER}"
+  emit SAVIA_MODEL_ID "${MODEL_ID}"
+  emit SAVIA_MODEL_METADATA_STATUS "unknown"
+  emit SAVIA_MODEL_METADATA_SOURCE "${CONFIG_FILE}"
+  emit SAVIA_MODEL_REGISTRY_SOURCE "${REGISTRY_FILE}"
+  emit SAVIA_MODEL_METADATA_REVISION "unknown"
   exit 0
 fi
 
@@ -84,18 +88,18 @@ if [ "$MODEL_ID" = "default" ] || [ -z "$CONTEXT_WINDOW" ] || [ -z "$TIER" ] || 
 fi
 
 # ── Output env vars ──────────────────────────────────────────────────────────
-echo "export SAVIA_CONTEXT_WINDOW=${CONTEXT_WINDOW}"
-echo "export SAVIA_MODEL_TIER=${TIER}"
-echo "export SAVIA_COMPACT_THRESHOLD=${COMPACT_PCT}"
-echo "export SAVIA_SUPPORTS_THINKING=${THINKING}"
-echo "export SAVIA_DETECTED_MODEL=${QUALIFIED_MODEL}"
-echo "export SAVIA_MODEL_PROVIDER=${PROVIDER}"
-echo "export SAVIA_MODEL_ID=${MODEL_ID}"
-echo "export SAVIA_MODEL_METADATA_STATUS=${STATUS}"
-echo "export SAVIA_MODEL_METADATA_SOURCE=${CONFIG_FILE}"
-echo "export SAVIA_MODEL_REGISTRY_SOURCE=${REGISTRY_FILE}"
+emit SAVIA_CONTEXT_WINDOW "${CONTEXT_WINDOW}"
+emit SAVIA_MODEL_TIER "${TIER}"
+emit SAVIA_COMPACT_THRESHOLD "${COMPACT_PCT}"
+emit SAVIA_SUPPORTS_THINKING "${THINKING}"
+emit SAVIA_DETECTED_MODEL "${QUALIFIED_MODEL}"
+emit SAVIA_MODEL_PROVIDER "${PROVIDER}"
+emit SAVIA_MODEL_ID "${MODEL_ID}"
+emit SAVIA_MODEL_METADATA_STATUS "${STATUS}"
+emit SAVIA_MODEL_METADATA_SOURCE "${CONFIG_FILE}"
+emit SAVIA_MODEL_REGISTRY_SOURCE "${REGISTRY_FILE}"
 if [ -f "$CONFIG_FILE" ] && [ -f "$REGISTRY_FILE" ]; then
   echo "export SAVIA_MODEL_METADATA_REVISION=$(sha256sum "$CONFIG_FILE" "$REGISTRY_FILE" | sha256sum | cut -d' ' -f1)"
 else
-  echo "export SAVIA_MODEL_METADATA_REVISION=unknown"
+  emit SAVIA_MODEL_METADATA_REVISION "unknown"
 fi

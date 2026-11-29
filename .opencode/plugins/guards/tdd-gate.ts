@@ -53,7 +53,8 @@ export function tddGateForPath(rawPath: string): TddVerdict {
   const filePath = toSlash(rawPath);
   const e = ext(filePath);
   const bn = basename(filePath);
-  const nameNoExt = bn.replace(new RegExp(`\\.${e}$`), "");
+  // Sin RegExp: la extensión sale de la ruta y un «(» la volvía un patrón inválido (barrido TS 2026-11-27).
+  const nameNoExt = bn.endsWith(`.${e}`) ? bn.slice(0, bn.length - e.length - 1) : bn;
 
   if (!PRODUCTION_EXT.has(e)) return { needsTest: false, nameNoExt, ext: e };
   if (EXEMPT_BASENAME_PATTERNS.some((rx) => rx.test(bn))) {
