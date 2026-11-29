@@ -3,14 +3,21 @@
 > Fecha: 2026-11-29 · Rama: `agent/fix-20261129-jwt-mint-json-mutacion` · Base: `origin/main` (c1ee55877)
 > Alcance A: las líneas que cambió #1701 en `scripts/jwt-mint.sh` (`git show 98e7a217c -- scripts/jwt-mint.sh`).
 > Alcance B: las líneas de esta rama (`scripts/jwt-mint.sh` y `scripts/enterprise/jwt-mint.sh`).
-> Suite nueva: `tests/test-jwt-mint-json-claims.bats` (33 tests). Pieza de autoridad: es la mitad
+> Suite nueva: `tests/test-jwt-mint-json-claims.bats` (33 tests; 38 tras la revisión r1). Pieza de autoridad: es la mitad
 > Claude del TDD cruzado; falta la mitad Codex.
 
 ## Método
 
-Cada mutante es un reemplazo literal único en una copia de la rama fuera del repo
-(`~/.cache/quema-tmp/jwt-mint-json-mutacion/copia`). El arnés cambia la línea, pasa las suites
-existentes, pasa la suite nueva y restaura la línea. Muere si falla al menos un test.
+Cada mutante es un reemplazo literal único en una copia de la rama fuera del repo. El arnés
+(`docs/evidence/mutacion/pr1701-jwt-mint-arnes.py`, con la lista literal de reemplazos) cambia la
+línea, pasa las suites existentes, pasa la suite nueva y restaura la línea. Muere si falla al menos
+un test. Para repetirlo desde la raíz del repo:
+
+```bash
+d="$(mktemp -d)"; git archive HEAD scripts tests docs | tar -x -C "$d"
+python3 docs/evidence/mutacion/pr1701-jwt-mint-arnes.py "$d"          # todos
+python3 docs/evidence/mutacion/pr1701-jwt-mint-arnes.py "$d" B6 A21   # solo esos
+```
 
 Suites existentes: `tests/test-jwt-mint-injection.bats` (la de #1701), `tests/test-spec-se-036-jwt-mint.bats`
 y `tests/structure/test-jwt-mint-primitive.bats`.
@@ -24,9 +31,9 @@ y `tests/structure/test-jwt-mint-primitive.bats`.
 | tests/structure/test-jwt-mint-primitive.bats | 36 |
 | **tests/test-jwt-mint-json-claims.bats (nueva)** | 33 |
 
-Contra `origin/main` la suite nueva da 10 de 33 en rojo: los seis de claims de enterprise con `"` o `\`
+Contra `origin/main` la suite nueva da 9 de 33 en rojo: los seis de claims de enterprise con `"` o `\`
 en agente, sesión, tenant o scope (1–5, 8), enterprise sin parar si jq falla (32) y `list --json` con la
-tabla vacía o con sqlite fallando a medias (12, 33). En la rama, 33/33. Los otros 23 pasan en main
+tabla vacía o con sqlite fallando a medias (12, 33). En la rama, 33/33. Los otros 24 pasan en main
 porque cubren lo que ya arregló #1701 o son los que matan mutantes.
 
 ## Mutantes
@@ -80,9 +87,19 @@ porque cubren lo que ya arregló #1701 o son los que matan mutantes.
 | B13 | E | `tenant_id` sin `"` | **sobrevive** | muere | tenant_id devuelto por la base con comillas vuelve intacto |
 | B14 | E | `exp` desplazado | **sobrevive** | muere | ídem al B10 |
 | B15 | E | scope repartido por `;` | **sobrevive** | muere | `--scope` con barra final no convierte el array en claims propios |
+| U1 | E | rechazo no UTF-8 sin `exit` | **sobrevive** | muere | `--agent-id`, `--session-id` o `--scope` con bytes no UTF-8 se rechazan |
+| U2 | E | `_utf8_ok` siempre cierto | **sobrevive** | muere | ídem + `SAVIA_AGENT_ID` no UTF-8 se rechaza |
+| U3 | E | sin comprobar `--scope` | **sobrevive** | muere | ídem |
+| U4 | E | sin comprobar `--session-id` | **sobrevive** | muere | ídem |
+| U5 | E | rechazo con `exit 0` | **sobrevive** | muere | ídem |
+| U6 | E | sin la `x` que guarda el salto final | **sobrevive** | muere | `--agent-id` con salto de línea final no se toma por no UTF-8 |
+| J1 | E | sin comprobar que hay `jq` | **sobrevive** | muere | sin jq sale con 5 y lo dice |
+| J2 | E | sin jq sale con 0 | **sobrevive** | muere | ídem |
 
 **Puntuación: antes 11/45 (24 %), después 44/45; 44/44 no equivalentes (100 %).**
-A17 lo mata solo la suite existente de #1701; cuenta como muerto.
+A17 lo mata solo la suite existente de #1701; cuenta como muerto. Con los ocho mutantes de la
+revisión r1 (U1–U6, J1–J2): 52/53, 52/52 no equivalentes. Tabla entera reejecutada con el arnés
+sobre una copia de la rama tras la r1: mismos resultados que arriba fila a fila.
 
 ### Equivalente justificado
 
@@ -90,6 +107,15 @@ A17 lo mata solo la suite existente de #1701; cuenta como muerto.
   exige `^[0-9a-f]{8}$` (A20 y A3–A6 prueban que esa validación está y es exacta), así que el único
   dato es de 8 hex: sin comillas, barras ni controles. `printf` y `jq -nc` emiten los mismos bytes,
   salto de línea final incluido. No hay entrada que los distinga. Se mantiene `jq` por la regla L5.
+
+## Bytes no UTF-8 en enterprise (revisión r1)
+
+`jq --arg` cambia los bytes UTF-8 inválidos por U+FFFD (`jq -nc --arg a $'x\xffy'` da
+`"x\357\277\275y"`). Un `--agent-id`, `--session-id` o `--scope` así quedaba en el token distinto
+de lo que se manda a la base. En main el JSON ya era inválido en ese caso: no era regresión, pero sí
+divergencia entre token y auditoría. Ahora `scripts/enterprise/jwt-mint.sh` rechaza esa entrada con
+salida 2 antes de verificar la clave, y comprueba `jq` en el pre-flight (salida 5) para que su
+ausencia no se lea como dato no UTF-8. `tenant_id` lo devuelve Postgres, que ya valida la codificación.
 
 ## Firma y formato para valores normales
 
