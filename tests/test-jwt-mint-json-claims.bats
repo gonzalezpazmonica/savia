@@ -354,6 +354,19 @@ ent_mint() { bash "$ENT" --key k "$@"; }
   [ "$(sqlite3 "$TMP_DIR/.savia/api-keys.db" 'SELECT count(*) FROM api_key_mints;')" = 0 ]
 }
 
+@test "jwt-mint mint y revoke: prefijo corto o en mayúsculas falla por formato, no por no encontrado" {
+  need_sqlite
+  seed_key abcdef01 read
+  for cmd in mint revoke; do
+    for v in 'abcdef0' 'a' 'ABCDEF01' 'Abcdef01'; do
+      run bash "$SCRIPT" --json "$cmd" "$v"
+      [ "$status" -ne 0 ]
+      [ "$(jq -r .error <<<"$output")" = 'invalid key_prefix (8 hex chars)' ]
+    done
+  done
+  [ "$(sqlite3 "$TMP_DIR/.savia/api-keys.db" 'SELECT status FROM api_keys;')" = active ]
+}
+
 stub_jq_fails_on() {  # stub_jq_fails_on <texto del filtro>: jq falla si el filtro lo contiene
   local real; real="$(command -v jq)"
   cat > "$STUB/jq" <<EOF
