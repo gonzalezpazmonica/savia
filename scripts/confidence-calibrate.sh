@@ -30,6 +30,14 @@ cmd_report() {
         local success=$(echo "$line" | jq -r '.success // false')
         local actual=$([ "$success" = "true" ] && echo "1" || echo "0")
 
+        # El log lo escribe el modelo: solo un entero 0-100 entra en (( )).
+        # 'HOME[$(orden)]' ejecutaría la orden al evaluar el índice.
+        if [[ ! "$conf" =~ ^[0-9]{1,3}$ ]] || (( 10#$conf > 100 )); then
+            echo "⚠ entrada ignorada: confidence no es un entero 0-100" >&2
+            continue
+        fi
+        conf=$((10#$conf))
+
         # Band segmentation
         if (( conf < 60 )); then
             low=$((low + 1))
