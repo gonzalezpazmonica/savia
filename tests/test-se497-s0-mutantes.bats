@@ -176,7 +176,7 @@ PY
 
 # ── Reproducibilidad: el aplicador de mutantes casa con el guion y con la tabla del informe ──
 @test "apendice: cada mutante M01..M21 se aplica exactamente una vez sobre el guion actual" {
-  MUT="$REPO_ROOT/docs/evidence/mutacion/20261129-pr1667-mutantes.py"
+  MUT="$REPO_ROOT/tests/mutacion/pr1667-mutantes.py"
   [ -f "$MUT" ]
   run python3 "$MUT" --check "$LC"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
@@ -187,7 +187,7 @@ PY
   [ "$ids_tabla" = "$ids_mut" ]
 }
 @test "apendice: el mutante aplicado difiere del original y el original queda intacto" {
-  MUT="$REPO_ROOT/docs/evidence/mutacion/20261129-pr1667-mutantes.py"
+  MUT="$REPO_ROOT/tests/mutacion/pr1667-mutantes.py"
   before=$(h "$LC")
   run python3 "$MUT" --apply M13 "$LC" "$T/mutado.sh"
   [ "$status" -eq 0 ]
