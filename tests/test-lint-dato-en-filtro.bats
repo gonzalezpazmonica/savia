@@ -182,6 +182,48 @@ EOF
   [[ "$output" == *"scripts/b.sh"* ]]
 }
 
+@test "si falla el resumen contra la lista base sale 2, no 0" {
+  mk scripts/a.sh <<'EOF'
+sed -i "s/^owner:.*/owner: $OWNER/" f.yaml
+EOF
+  # awk de pega: el del detector funciona; el del resumen (lleva LINT_BFILE) falla sin salida
+  real_awk="$(command -v awk)"
+  mkdir -p "$BATS_TEST_TMPDIR/fakebin"
+  printf '#!/usr/bin/env bash\n[ -n "${LINT_BFILE:-}" ] && exit 3\nexec %q "$@"\n' "$real_awk" \
+    > "$BATS_TEST_TMPDIR/fakebin/awk"
+  chmod +x "$BATS_TEST_TMPDIR/fakebin/awk"
+  PATH="$BATS_TEST_TMPDIR/fakebin:$PATH" run_lint
+  [ "$status" -eq 2 ]
+}
+
+@test "raíz con git: solo analiza lo versionado (lo no versionado no entra ni en la lista base)" {
+  git -C "$T" init -q
+  mk scripts/a.sh <<<'echo hola'
+  git -C "$T" add scripts/a.sh
+  mk scripts/b.sh <<'EOF'
+sed -i "s/x/$Y/" f
+EOF
+  mkdir -p "$T/projects/privado/scripts"
+  mk projects/privado/scripts/c.sh <<'EOF'
+jq ".x = \"$v\"" f
+EOF
+  run_lint
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ficheros analizados: 1 "* ]]
+  run bash "$LINT" --root "$T" --baseline "$T/base" --write-baseline
+  [ "$status" -eq 0 ]
+  ! grep -q 'privado\|scripts/b.sh' "$T/base"
+}
+
+@test "la ayuda documenta los huecos de detección" {
+  run bash "$LINT" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Límites"* ]]
+  [[ "$output" == *"--arg"* ]]
+  [[ "$output" == *"gawk"* ]]
+  [[ "$output" == *"varias líneas"* ]]
+}
+
 @test "lista base ilegible o ausente sale 2" {
   mk scripts/a.sh <<<'echo hola'
   run bash "$LINT" --root "$T" --baseline "$T/no-existe"
