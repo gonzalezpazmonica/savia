@@ -110,6 +110,23 @@ race() {  # race <runner>
     echo "rpc: iteraciones=$N ajenas=$FOREIGN marcas=$MARKERS sin_propia=$MISSING"; false; }
 }
 
+@test "limpieza: tras G4 y resolve-pr-conflicts no queda nada en TMPDIR" {
+  run_g4 A
+  run_rpc B
+  grep -q entrada-de-A "$SB/A/CHANGELOG.md"
+  grep -q entrada-de-B "$SB/B/CHANGELOG.md"
+  [ -z "$(ls -A "$TMPDIR")" ]
+}
+
+@test "fail-closed: si mktemp falla, G4 aborta el merge y no deja marcas en el CHANGELOG" {
+  mkdir -p "$SB/shim"; printf '#!/bin/sh\nexit 1\n' > "$SB/shim/mktemp"; chmod +x "$SB/shim/mktemp"
+  run bash -c 'cd "$1" || exit 9; PATH="$2:$PATH"; STOPPED=""; FAILED_FILE=""; BRANCH=feature-A; ROOT="$1"; source "$3"; g4' \
+    _ "$SB/A" "$SB/shim" "$ROOT_DIR/scripts/pr-plan-gates.sh"
+  [[ "$output" == *"FAIL:"* ]]
+  ! grep -qE '^(<<<<<<<|=======|>>>>>>>)' "$SB/A/CHANGELOG.md"
+  [ "$(git -C "$SB/A" rev-parse HEAD)" = "$(cat "$SB/A.tip")" ]
+}
+
 @test "ninguno de los dos guiones usa ya rutas fijas /tmp/_cl_ ni /tmp/changelog-" {
   run grep -nE '/tmp/_cl_|/tmp/changelog-' "$ROOT_DIR/scripts/pr-plan-gates.sh" "$ROOT_DIR/scripts/resolve-pr-conflicts.sh"
   [ "$status" -eq 1 ]
