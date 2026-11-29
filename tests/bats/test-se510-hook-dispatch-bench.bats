@@ -149,6 +149,14 @@ results() { # $1 = lista de pared, $2 = cpu medio
     [[ "$output" == *"wall_p95"* ]]
 }
 
+@test "check: p95 por rango más cercano; dos colas de 400 ms en 40 caben en el 5 %" {
+    budget
+    w="$(python3 -c 'print([100]*38+[400,400])')"
+    results "$w" 300
+    run bash "$BENCH" check --budget "$T/b.json" --results "$T/r.json"
+    [ "$status" -eq 0 ]
+}
+
 @test "check: pared peor que la línea base en paralelo en más de un 10 % -> 1" {
     cat > "$T/b.json" <<'EOF'
 {"wall_p95_ms_max":150,"parallel_baseline_wall_ms":100,"parallel_regression_max":0.10,
