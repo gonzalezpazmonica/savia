@@ -174,5 +174,14 @@ EOF
     > "$FX/projects/p/src/m.py"
   run scan "$FX"
   [ "$status" -eq 1 ]
+  [[ "$output" == *"projects/p/src/m.py:2"* ]]
   [[ "$output" == *"projects/p/src/m.py:3"* ]]
+}
+
+@test "control: git push origin main dentro de una cadena de Python falla" {
+  mkdir -p "$FX/projects/p/scripts"
+  printf '%s\n' 'import subprocess' 'subprocess.run("git push origin main", shell=True)' > "$FX/projects/p/scripts/p.py"
+  run scan "$FX"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"projects/p/scripts/p.py:2"* ]]
 }
