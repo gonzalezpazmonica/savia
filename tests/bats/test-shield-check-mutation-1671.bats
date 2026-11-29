@@ -195,3 +195,19 @@ PY
   shield
   wired_missing
 }
+
+# ── N6: mutación de BEFORE_GUARDS escondida tras typeof ──────────────────────
+# La regla de mutación (`BEFORE_GUARDS.` / `[` / `=`) corre antes de neutralizar
+# `typeof BEFORE_GUARDS`. Sin ella, `typeof BEFORE_GUARDS.splice(0)` pierde el nombre al
+# neutralizar y no cuenta como uso: el plugin vacía la lista y el escudo diría «active».
+@test "N6: typeof BEFORE_GUARDS.splice(0) en la fundacion da inactivo" {
+  printf '\n%s\n' 'void typeof BEFORE_GUARDS.splice(0);' >> "$FOUNDATION"
+  shield
+  wired_missing
+}
+
+@test "N6: lectura typeof BEFORE_GUARDS.length en la fundacion da inactivo" {
+  printf '\n%s\n' 'const n = typeof BEFORE_GUARDS.length;' >> "$FOUNDATION"
+  shield
+  wired_missing
+}
