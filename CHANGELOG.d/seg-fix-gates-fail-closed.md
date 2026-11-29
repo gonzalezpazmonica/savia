@@ -16,3 +16,4 @@ section: Fixed
 - El clasificador se ejecuta con el mismo bash que el gate (en macOS el del sistema es demasiado viejo y dejaba al clasificador sin respuesta).
 - El aviso del pre-commit ya no recomienda mover datos sensibles a `projects/`, que ahora también se revisa.
 - Los tests negativos de guardas (`scripts/guardrail-negative-tests.sh`) se paran si no pueden crear su carpeta temporal. Antes seguían sin ella y hacían un commit vacío «init» en el repo desde el que se lanzaban, por ejemplo al correr la validación local con `/tmp` lleno.
+- El test de contrato «sin jq» de SE-453 vuelve a probar de verdad la rama sin jq de `block-force-push`: como el guard ahora rehace su PATH desde los directorios del sistema, quitar `jq` del PATH ya no bastaba y el test volvía a encontrar el `jq` real; ahora también fija la lista de directorios de confianza.
