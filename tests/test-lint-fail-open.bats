@@ -40,6 +40,16 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   [ "$status" -eq 1 ]
   [[ "$output" == *"projects/demo/scripts/run.sh:2:FO1:"* ]]
 }
+@test "FO1: || true seguido de lectura aritmetica de rc sin \$ sale 1" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\nfoo || true\n(( rc != 0 )) && exit 1'
+  mk scripts/b.sh $'#!/usr/bin/env bash\nbar || true\n[[ rc -ne 0 ]] && exit 1'
+  mk scripts/c.sh $'#!/usr/bin/env bash\nbaz || true\nif (( gate_rc )); then exit 1; fi'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/a.sh:2:FO1:foo || true"* ]]
+  [[ "$output" == *"scripts/b.sh:2:FO1:bar || true"* ]]
+  [[ "$output" == *"scripts/c.sh:2:FO1:baz || true"* ]]
+}
 @test "FO1: rc=0; cmd || rc=\$? no sale" {
   mk scripts/a.sh $'#!/usr/bin/env bash\nrc=0; cmd || rc=$?\nif [ "$rc" -ne 0 ]; then exit 1; fi'
   lint
@@ -115,6 +125,17 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   [ "$status" -eq 1 ]
   [[ "$output" == *"scripts/foo-check.sh:5:FO4:except:"* ]]
 }
+@test "FO4: cabecera except partida en varias lineas con cuerpo pass sale 1" {
+  mk scripts/risk-gate.py $'try:\n    f()\nexcept (OSError,\n        ValueError):\n    pass\nprint(1)'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/risk-gate.py:3:FO4:except (OSError,"* ]]
+}
+@test "FO4: cabecera except partida con cuerpo que registra no sale" {
+  mk scripts/risk-gate.py $'import sys\ntry:\n    f()\nexcept (OSError,\n        ValueError) as e:\n    sys.exit(2)'
+  lint
+  [ "$status" -eq 0 ]
+}
 @test "FO4: manejador que registra y sale con error no sale" {
   mk scripts/risk-gate.py $'import sys\ntry:\n    x = int(v)\nexcept ValueError as e:\n    print(f"ERROR: {e}", file=sys.stderr)\n    sys.exit(2)'
   lint
@@ -185,6 +206,29 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   chmod 000 "$R/scripts/x.sh"
   lint
   [ "$status" -eq 2 ]
+}
+gitfix() {
+  git -C "$R" init -q
+  git -C "$R" -c user.name=t -c user.email=t@t add -A
+  git -C "$R" -c user.name=t -c user.email=t@t commit -qm fixture
+}
+@test "modo git: directorio versionado ilegible da 2 (no lo descarta en silencio)" {
+  [ "$(id -u)" -ne 0 ] || skip "root lee directorios con modo 000"
+  mk scripts/sub/y.sh $'#!/usr/bin/env bash\necho y'
+  gitfix
+  chmod 000 "$R/scripts/sub"
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"ERROR"*"scripts/sub/y.sh"* ]]
+}
+@test "modo git: fichero versionado borrado del arbol se omite y se cuenta aparte" {
+  mk scripts/borrado.sh $'#!/usr/bin/env bash\necho b'
+  gitfix
+  rm "$R/scripts/borrado.sh"
+  lint
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OMITIDOS: 1 versionados ausentes del arbol"* ]]
+  [[ "$output" == *"ANALIZADOS: 1 ficheros"* ]]
 }
 @test "lista base ilegible da 2" {
   run bash "$REPO/$LINT" --root "$R" --baseline "$R/no-existe"
