@@ -292,3 +292,101 @@ ent_mint() { bash "$ENT" --key k "$@"; }
   run bash "$SCRIPT" revoke 'abcdef0"'
   [ "$status" -ne 0 ]
 }
+
+# ── mutantes de la auditoría (docs/evidence/mutacion/pr1701-jwt-mint.md) ───────
+
+@test "jwt-mint mint: scope guardado en la base con comillas se firma intacto, sin claims añadidos" {
+  need_sqlite
+  seed_key abcdef01 'x","scope":"admin'
+  run bash "$SCRIPT" mint abcdef01
+  [ "$status" -eq 0 ]
+  p="$(payload_of "$output")"
+  [ "$(jq -r .scope <<<"$p")" = 'x","scope":"admin' ]
+  [ "$(jq -c keys <<<"$p")" = '["exp","iat","scope","sub"]' ]
+  run bash "$SCRIPT" --json mint abcdef01
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .data.scope <<<"$output")" = 'x","scope":"admin' ]
+  [ "$(jq -c '.data | keys' <<<"$output")" = '["expires_at","jwt","scope"]' ]
+}
+
+@test "jwt-mint mint: scope guardado con comilla simple llega intacto a la fila de auditoría" {
+  need_sqlite
+  seed_key abcdef01 "o''k"   # literal SQL: se guarda o'k
+  run bash "$SCRIPT" mint abcdef01
+  [ "$status" -eq 0 ]
+  [ "$(sqlite3 "$TMP_DIR/.savia/api-keys.db" 'SELECT scope FROM api_key_mints;')" = "o'k" ]
+}
+
+@test "jwt-mint --json: estado de la clave con comillas en la base da un error JSON válido" {
+  need_sqlite
+  seed_key abcdef01 read
+  sqlite3 "$TMP_DIR/.savia/api-keys.db" "UPDATE api_keys SET status='x\"y\\z';"
+  run bash "$SCRIPT" --json mint abcdef01
+  [ "$status" -ne 0 ]
+  [ "$(jq -r .error <<<"$output")" = "key 'abcdef01' is x\"y\\z" ]
+}
+
+@test "jwt-mint create: si la base no admite el INSERT, falla sin entregar la clave" {
+  need_sqlite
+  printf 'no es una base\n' > "$TMP_DIR/.savia/api-keys.db"
+  run bash "$SCRIPT" create --name agente
+  [ "$status" -ne 0 ]
+  [[ "$output" != *key:* ]]
+}
+
+@test "jwt-mint revoke: key_prefix con SQL no revoca otras claves" {
+  need_sqlite
+  seed_key abcdef01 read
+  run bash "$SCRIPT" revoke "x' OR '1'='1"
+  [ "$status" -ne 0 ]
+  [ "$(sqlite3 "$TMP_DIR/.savia/api-keys.db" 'SELECT status FROM api_keys;')" = active ]
+}
+
+@test "jwt-mint mint: key_prefix con SQL que empieza o acaba en 8 hex no firma con otra clave" {
+  need_sqlite
+  seed_key abcdef01 read
+  sqlite3 "$TMP_DIR/.savia/api-keys.db" "INSERT INTO api_keys VALUES ('12345678', 'ff', 'otra', 'admin', 'x', 'active');"
+  for v in "zz' OR key_prefix='12345678' AND 'x'<>'abcdef01" "abcdef01' AND 'a'='a"; do
+    run bash "$SCRIPT" mint "$v"
+    [ "$status" -ne 0 ]
+    [[ "$output" != *.*.* ]]
+  done
+  [ "$(sqlite3 "$TMP_DIR/.savia/api-keys.db" 'SELECT count(*) FROM api_key_mints;')" = 0 ]
+}
+
+stub_jq_fails_on() {  # stub_jq_fails_on <texto del filtro>: jq falla si el filtro lo contiene
+  local real; real="$(command -v jq)"
+  cat > "$STUB/jq" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do [[ "\$a" == *'$1'* ]] && exit 5; done
+exec "$real" "\$@"
+EOF
+  chmod +x "$STUB/jq"
+}
+
+@test "jwt-mint mint: si jq no puede montar el payload, no firma ni audita" {
+  need_sqlite
+  seed_key abcdef01 read
+  stub_jq_fails_on 'sub:$sub'
+  run bash "$SCRIPT" mint abcdef01
+  [ "$status" -ne 0 ]
+  [[ "$output" != *.*.* ]]
+  [ "$(sqlite3 "$TMP_DIR/.savia/api-keys.db" 'SELECT count(*) FROM api_key_mints;')" = 0 ]
+}
+
+@test "enterprise: si jq no puede montar el payload, no firma ni registra" {
+  stub_jq_fails_on '"tenant_id":$tenant'
+  run ent_mint --scope read
+  [ "$status" -ne 0 ]
+  [[ "$output" != *.*.* ]]
+  ! grep -q api_key_record_mint "$STUB_LOG"
+}
+
+@test "jwt-mint list --json: sqlite que falla a medias no deja JSON roto" {
+  need_sqlite
+  bash "$SCRIPT" init >/dev/null
+  printf '#!/usr/bin/env bash\nprintf %s\nexit 1\n' "'[{\"key_prefix\":'" > "$STUB/sqlite3"
+  chmod +x "$STUB/sqlite3"
+  run bash "$SCRIPT" --json list
+  [ "$(jq -c . <<<"$output")" = '{"ok":true,"data":[]}' ]
+}
