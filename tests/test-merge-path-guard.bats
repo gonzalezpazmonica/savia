@@ -413,3 +413,17 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   guard_passes 'parallel echo ::: a b'
   guard_passes 'parallel -j2 gzip ::: a.txt b.txt'
 }
+
+@test "HOLD r1b: variantes (valores concatenados, parallel con {1}, sem, -a) y bash -n" {
+  both_block 'd="pr mer"; e="ge 1"; gh $d$e'
+  both_block 'a="gh pr mer"; b="ge 1"; $a$b'
+  both_block 'parallel gh pr {1} {2} ::: merge ::: 1'
+  both_block "parallel gh {} ::: 'pr merge 1'"
+  both_block 'sem gh pr merge 1'
+  both_block 'parallel -a /tmp/f gh pr'
+  both_block 'env parallel -q gh pr ::: merge'
+  guard_passes 'x=1; y=2; echo $x$y'
+  guard_passes 'parallel gh pr view {} ::: 1 2 3'
+  guard_passes "find . -name '*.sh' | xargs bash -n"
+  guard_passes "find . -name '*.sh' | parallel bash -n"
+}
