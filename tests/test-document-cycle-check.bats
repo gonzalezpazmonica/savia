@@ -35,7 +35,7 @@ Sin motivo aquí."
 }
 
 @test "enmienda reciente con motivo admitido no avisa" {
-  for m in "dato nuevo" "consumidor nuevo" "decisión humana" "errata" "seguridad"; do
+  for m in "dato nuevo" "consumidor nuevo" "decisión humana — 2026-11-28 «sí»" "errata" "seguridad"; do
     spec_with SE-999-c.spec.md "## Enmienda 2026-11-28
 
 **Motivo de la versión:** $m (detalle)"
@@ -93,4 +93,71 @@ Nada."
 @test "validate-ci-local lanza el aviso también en --quick" {
   grep -q 'check_document_cycle &' "$REPO_ROOT/scripts/validate-ci-local.sh"
   grep -q 'scripts/document-cycle-check.sh' "$REPO_ROOT/scripts/validate-ci-local.sh"
+}
+
+# ── Revisión r1 ────────────────────────────────────────────────────────────
+
+@test "B1: una sección fechada «(añadida AAAA-MM-DD)» sin motivo avisa" {
+  spec_with SE-999-h.spec.md "## Salvaguarda de retirada (añadida 2026-11-28)
+
+Texto añadido sin motivo."
+  run bash "$SCRIPT" --root "$FIX"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"SE-999-h.spec.md"* ]]
+  [[ "$output" == *"Salvaguarda de retirada"* ]]
+}
+
+@test "B1: sección «(añadida …)» anterior a la entrada en vigor no avisa" {
+  spec_with SE-999-i.spec.md "## Salvaguarda (añadida 2026-11-01)
+
+Sin motivo."
+  run bash "$SCRIPT" --root "$FIX"
+  [[ "$output" != *"WARN"* ]]
+}
+
+@test "B1: «decisión humana» sin fecha ni texto literal entre comillas avisa" {
+  spec_with SE-999-j.spec.md "## Enmienda 2026-11-28
+
+**Motivo de la versión:** decisión humana — la operadora aprobó adoptar la idea."
+  run bash "$SCRIPT" --root "$FIX"
+  [[ "$output" == *"SE-999-j.spec.md"* ]]
+}
+
+@test "B1: «decisión humana» con fecha y cita literal no avisa" {
+  spec_with SE-999-k.spec.md "## Enmienda 2026-11-28
+
+**Motivo de la versión:** decisión humana — 2026-11-28, la persona: «sí, adóptalo como criterio»."
+  run bash "$SCRIPT" --root "$FIX"
+  [[ "$output" != *"WARN"* ]] || { echo "$output"; return 1; }
+}
+
+@test "N1: un comentario «# …» dentro de un bloque cercado no cierra la enmienda" {
+  spec_with SE-999-l.spec.md "## Enmienda 2026-11-28
+
+\`\`\`bash
+# comentario de ejemplo
+echo hola
+\`\`\`
+
+**Motivo de la versión:** errata — referencia rota."
+  run bash "$SCRIPT" --root "$FIX"
+  [[ "$output" != *"WARN"* ]] || { echo "$output"; return 1; }
+}
+
+@test "N2: un motivo que solo empieza por la palabra admitida avisa" {
+  for m in "erratas varias y reescritura" "seguridades de estilo"; do
+    spec_with SE-999-m.spec.md "## Enmienda 2026-11-28
+
+**Motivo de la versión:** $m"
+    run bash "$SCRIPT" --root "$FIX"
+    [[ "$output" == *"SE-999-m.spec.md"* ]] || { echo "motivo '$m' aceptado"; return 1; }
+  done
+}
+
+@test "N3: «Motivo de la Versión:» con mayúscula se reconoce" {
+  spec_with SE-999-n.spec.md "## Enmienda 2026-11-28
+
+**Motivo de la Versión:** dato nuevo — medición en main."
+  run bash "$SCRIPT" --root "$FIX"
+  [[ "$output" != *"WARN"* ]] || { echo "$output"; return 1; }
 }
