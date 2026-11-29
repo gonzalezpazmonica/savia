@@ -50,6 +50,23 @@ _jq_available() { command -v jq &>/dev/null; }
 # Resolve timeout(1): GNU coreutils name, or gtimeout (Homebrew coreutils).
 _timeout_bin() { command -v timeout 2>/dev/null || command -v gtimeout 2>/dev/null; }
 
+# SE-498 R4: the loop is the control-plane executor `overnight-loop`. Before each
+# launch it asks `savia-control.py check`; any exit other than 0 (stopped scope,
+# control-plane error, python3 missing) means no launch (fail-closed).
+CONTROL_EXECUTOR="overnight-loop"
+CONTROL_RUN_DIR="${HOME}/.savia/run/overnight-loop"   # read by scripts/control-adapters/overnight-loop.sh
+_control_check() {
+  local rc=0 out
+  if ! command -v python3 >/dev/null 2>&1; then
+    CONTROL_DENY="exit=127 python3 no está en PATH"
+    return 1
+  fi
+  out="$(python3 -I "$SCRIPT_DIR/savia-control.py" check --executor "$CONTROL_EXECUTOR" 2>&1)" || rc=$?
+  [[ "$rc" -eq 0 ]] && return 0
+  CONTROL_DENY="exit=$rc $(printf '%s' "$out" | head -1 | tr -cd '[:print:]' | cut -c1-200)"
+  return 1
+}
+
 # Read a single value from state.json
 _state_value() {
   local sprint_id="$1"
@@ -290,9 +307,18 @@ run_loop() {
     local succeeded=0
     local task_exit_code=0
     local used_model="fast"
+    local halted=0
 
     for model_tier in "${MODEL_TIERS[@]}"; do
       used_model="$model_tier"
+
+      # SE-498: ask the control plane before every launch (each attempt is an effect).
+      if ! _control_check; then
+        _log "CONTROL_HALTED: el plano de control no permite lanzar la tarea $task_id ($CONTROL_DENY)"
+        _audit "$sprint_id" "LOOP_STOP reason=control_halted task_id=$task_id $CONTROL_DENY"
+        halted=1
+        break
+      fi
 
       # Checkpoint BEFORE
       bash "$STATE_SCRIPT" checkpoint \
@@ -309,9 +335,29 @@ run_loop() {
       local timeout_secs=$(( TASK_TIMEOUT_MIN * 60 ))
       task_exit_code=0
 
+      # Started in the background (stdin kept) so the PID of timeout(1) can be
+      # published for the control-plane adapter, which kills it on `revoke`.
       "$timeout_bin" "$timeout_secs" bash -c 'run_agent_task "$@"' run_agent_task \
-        "$sprint_id" "$task_id" "$description" "$model_tier" \
-        || task_exit_code=$?
+        "$sprint_id" "$task_id" "$description" "$model_tier" <&0 &
+      local task_pid=$!
+      mkdir -p "$CONTROL_RUN_DIR" 2>/dev/null \
+        && printf '%s\n' "$task_pid" > "$CONTROL_RUN_DIR/$$.pid" 2>/dev/null
+      # A `revoke` between the check and the publication of the PID would miss it.
+      if ! _control_check && [[ "$CONTROL_DENY" == *REVOKED* ]]; then
+        kill -TERM "$task_pid" 2>/dev/null
+      fi
+      wait "$task_pid" || task_exit_code=$?
+      rm -f "$CONTROL_RUN_DIR/$$.pid" 2>/dev/null
+
+      # Killed or failed while the control plane was stopped: the effect is in
+      # flight / unknown, not a plain failure. Leave it in_progress and stop.
+      if [[ "$task_exit_code" -ne 0 ]] && ! _control_check; then
+        _log "CONTROL_HALTED: tarea $task_id interrumpida con el plano parado ($CONTROL_DENY)"
+        _audit "$sprint_id" "TASK_INTERRUPTED task_id=$task_id exit=$task_exit_code"
+        _audit "$sprint_id" "LOOP_STOP reason=control_halted task_id=$task_id $CONTROL_DENY"
+        halted=1
+        break
+      fi
 
       if [[ "$task_exit_code" -eq 0 ]]; then
         succeeded=1
@@ -337,6 +383,9 @@ run_loop() {
         break
       fi
     done
+
+    # Stopped by the control plane: no checkpoint, no failure count, no next task.
+    [[ "$halted" -eq 1 ]] && break
 
     # Checkpoint AFTER
     if [[ "$succeeded" -eq 1 ]]; then
