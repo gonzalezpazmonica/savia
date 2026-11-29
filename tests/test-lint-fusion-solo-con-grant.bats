@@ -262,3 +262,19 @@ EOF
   [ "$status" -eq 1 ]
   [[ "$output" == *"scripts/g.sh:3"* ]]
 }
+
+@test "control: barra invertida escapada (\\\\) al final no une la línea siguiente" {
+  printf '%s\n' '#!/usr/bin/env bash' 'echo a\\' 'gh pr merge 9 --squash' > "$FX/scripts/h.sh"
+  run scan "$FX"
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/h.sh:3"* ]]
+}
+
+@test "control: tres barras invertidas al final (\\\\ y continuación) sí unen la línea siguiente" {
+  printf '%s\n' '#!/usr/bin/env bash' 'echo a\\\' 'gh pr merge 9 --squash' > "$FX/scripts/i.sh"
+  run scan "$FX"
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/i.sh:2"* ]]
+}
