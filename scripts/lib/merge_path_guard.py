@@ -38,7 +38,10 @@ Normaliza antes de juzgar:
 
 Fail-closed ante una expansión sin resolver en una posición juzgada (verbo de
 ``gh pr``, opciones de ``gh pr review``, método y endpoint de escritura de
-``gh api``/curl, campo ``event`` de una reseña, campo ``query`` de GraphQL). Con el
+``gh api``/curl, campo ``event`` de una reseña, campo ``query`` de GraphQL). Antes del
+subcomando de gh y del verbo de ``gh pr`` la gramática es cerrada: solo valen las opciones
+conocidas (``-R``/``--repo``, ``-h``, ``--help``, ``--version``); cualquier otra puede llevar
+valor y esconder el verbo, así que bloquea (``gh_positionals``). Con el
 nombre de la orden o el subcomando de gh sin resolver se juzgan los valores
 visibles; si gh sigue sin subcomando visible y la orden contiene texto de fusión o
 aprobación, se bloquea. Un valor que viene de un fichero, de un argumento o del
