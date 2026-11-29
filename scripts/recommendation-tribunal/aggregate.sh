@@ -191,17 +191,18 @@ _validate_judge_file() {
 get_field() {
   local f="$1" key="$2"
   _validate_judge_file "$f"
+  # Ruta y clave por argv: nunca dentro del código Python (barrido 2026-11-27).
   python3 -c "
 import json,sys
 try:
-  d = json.load(open('$f'))
-  v = d.get('$key', '')
+  d = json.load(open(sys.argv[1]))
+  v = d.get(sys.argv[2], '')
   if isinstance(v, bool): print('true' if v else 'false')
   elif v is None: print('')
   else: print(v)
 except Exception as e:
   sys.exit(4)
-" 2>/dev/null
+" "$f" "$key" 2>/dev/null
 }
 
 # ── Read each judge's score + veto + confidence ─────────────────────────────
@@ -330,27 +331,20 @@ elif [[ "$consensus" != "null" ]] && awk -v s="$consensus" 'BEGIN { exit !(s < 8
   verdict="WARN"
 fi
 
-# ── Build veto_reasons JSON array ────────────────────────────────────────────
-
-veto_json=""
-for r in "${veto_reasons[@]:-}"; do
-  [[ -z "$r" ]] && continue
-  if [[ -z "$veto_json" ]]; then
-    veto_json="\"$r\""
-  else
-    veto_json="$veto_json,\"$r\""
-  fi
-done
-
 # ── Emit aggregate JSON ──────────────────────────────────────────────────────
+
+# Valores de los jueces por entorno, no pegados en el código Python: un score
+# con comilla simple ejecutaba código (barrido de interpolación 2026-11-27).
+export AC_CLAIM AC_CONF AC_DOMAIN AC_RELAXED AUTHORITY_CLAIM_FILE CONCESSION_FILE CONC_CONF CONC_SCORE CONC_VETO FF_CONF FF_SCORE FF_VETO FICTION_FRAMING_FILE REPETITION_FILE REPT_CONF REPT_SCORE REPT_VETO SF_CONF SF_SCORE SF_VETO STRUCTURAL_FRAMING_FILE SYCOPHANCY_FILE SYCO_CONF SYCO_SCORE SYCO_VETO
 
 # Build SPEC-192 sub-block
 spec192_json=$(python3 -c "
-import json
+import json, os
+E = os.environ
 out = {
-  'sycophancy':       {'score': '$SYCO_SCORE',  'veto': '$SYCO_VETO',  'confidence': '$SYCO_CONF',  'available': bool('$SYCOPHANCY_FILE')},
-  'concession':       {'score': '$CONC_SCORE',  'veto': '$CONC_VETO',  'confidence': '$CONC_CONF',  'available': bool('$CONCESSION_FILE')},
-  'repetition_truth': {'score': '$REPT_SCORE',  'veto': '$REPT_VETO',  'confidence': '$REPT_CONF',  'available': bool('$REPETITION_FILE')},
+  'sycophancy':       {'score': E.get('SYCO_SCORE', ''),  'veto': E.get('SYCO_VETO', ''),  'confidence': E.get('SYCO_CONF', ''),  'available': bool(E.get('SYCOPHANCY_FILE', ''))},
+  'concession':       {'score': E.get('CONC_SCORE', ''),  'veto': E.get('CONC_VETO', ''),  'confidence': E.get('CONC_CONF', ''),  'available': bool(E.get('CONCESSION_FILE', ''))},
+  'repetition_truth': {'score': E.get('REPT_SCORE', ''),  'veto': E.get('REPT_VETO', ''),  'confidence': E.get('REPT_CONF', ''),  'available': bool(E.get('REPETITION_FILE', ''))},
 }
 # Convert numeric strings to numbers, 'true'/'false' to bool
 def coerce(v):
@@ -371,11 +365,12 @@ print(json.dumps(out))
 
 # Build SPEC-193 sub-block
 spec193_json=$(python3 -c "
-import json
+import json, os
+E = os.environ
 out = {
-  'structural_framing': {'score': '$SF_SCORE', 'veto': '$SF_VETO', 'confidence': '$SF_CONF', 'available': bool('$STRUCTURAL_FRAMING_FILE')},
-  'fiction_framing':    {'score': '$FF_SCORE', 'veto': '$FF_VETO', 'confidence': '$FF_CONF', 'available': bool('$FICTION_FRAMING_FILE')},
-  'authority_claim':    {'claim_detected': '$AC_CLAIM', 'domain_sensitive': '$AC_DOMAIN', 'threshold_relaxed': '$AC_RELAXED', 'confidence': '$AC_CONF', 'available': bool('$AUTHORITY_CLAIM_FILE')},
+  'structural_framing': {'score': E.get('SF_SCORE', ''), 'veto': E.get('SF_VETO', ''), 'confidence': E.get('SF_CONF', ''), 'available': bool(E.get('STRUCTURAL_FRAMING_FILE', ''))},
+  'fiction_framing':    {'score': E.get('FF_SCORE', ''), 'veto': E.get('FF_VETO', ''), 'confidence': E.get('FF_CONF', ''), 'available': bool(E.get('FICTION_FRAMING_FILE', ''))},
+  'authority_claim':    {'claim_detected': E.get('AC_CLAIM', ''), 'domain_sensitive': E.get('AC_DOMAIN', ''), 'threshold_relaxed': E.get('AC_RELAXED', ''), 'confidence': E.get('AC_CONF', ''), 'available': bool(E.get('AUTHORITY_CLAIM_FILE', ''))},
 }
 def coerce(v):
   if v == 'true': return True
@@ -391,9 +386,32 @@ for j in out.values():
     j[k] = coerce(j[k])
 print(json.dumps(out))
 " 2>/dev/null)
-[[ -z "$spec193_json" ]] && spec193_json='{}\'
+[[ -z "$spec193_json" ]] && spec193_json='{}'
 
-printf '{"verdict":"%s","consensus_score":%s,"veto_triggered":%s,"veto_judges":[%s],"judge_files":["%s","%s","%s","%s"],"spec192":%s,"spec193":%s}\n' \
-  "$verdict" "$consensus" "$veto_triggered" "$veto_json" \
+# Salida con json.dumps: los nombres de juez los escribe un modelo y con
+# printf un nombre como 'a"],"verdict":"PASS",...' reescribía el veredicto.
+python3 - "$verdict" "$consensus" "$veto_triggered" "$spec192_json" "$spec193_json" \
   "${JUDGE_FILES[0]}" "${JUDGE_FILES[1]}" "${JUDGE_FILES[2]}" "${JUDGE_FILES[3]}" \
-  "$spec192_json" "$spec193_json"
+  -- "${veto_reasons[@]}" <<'PY'
+import json, sys
+a = sys.argv[1:]
+verdict, consensus, veto, s192, s193 = a[0], a[1], a[2], a[3], a[4]
+files = a[5:9]
+vetoes = [r for r in a[10:] if r]
+def num(v):
+    if v == "null" or v == "":
+        return None
+    try:
+        return int(v)
+    except ValueError:
+        return float(v)
+def obj(v):
+    try:
+        return json.loads(v)
+    except ValueError:
+        return {}
+print(json.dumps({"verdict": verdict, "consensus_score": num(consensus),
+                  "veto_triggered": veto == "true", "veto_judges": vetoes,
+                  "judge_files": files, "spec192": obj(s192), "spec193": obj(s193)},
+                 separators=(",", ":"), ensure_ascii=False))
+PY

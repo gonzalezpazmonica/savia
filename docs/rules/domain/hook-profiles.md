@@ -27,10 +27,17 @@ Hooks que **nunca se saltan** porque protegen datos o infraestructura:
 - `block-force-push.sh` — bloquea git push --force a main
 - `block-infra-destructive.sh` — bloquea comandos terraform destroy, etc.
 - `data-sovereignty-gate.sh` — Savia Shield, bloquea datos N4 en ficheros N1
+- `prompt-injection-guard.sh` — bloquea instrucciones inyectadas en ficheros leídos
+- `validate-bash-global.sh` — guard de autoridad: fusiones (`--admin`, aprobaciones), `sudo`, borrado de la raíz (P0-1)
+
+El perfil solo se lee de la variable `SAVIA_HOOK_PROFILE` del entorno de la
+persona. El `.env` del workspace no puede fijarlo: `scripts/savia-env.sh` solo
+acepta de ese fichero una lista cerrada de claves de configuración, y nunca
+hace `source` de `.venv/bin/activate` (ambos son gitignorados y escribibles por
+cualquier agente).
 
 ### Tier `standard` (activo en standard, ci y strict)
 Gates de calidad del workflow diario:
-- `validate-bash-global.sh` — valida scripts bash
 - `plan-gate.sh` — verifica spec aprobada antes de editar
 - `block-project-whitelist.sh` — protege privacidad de proyectos
 - `tdd-gate.sh` — requiere tests antes de código de producción
