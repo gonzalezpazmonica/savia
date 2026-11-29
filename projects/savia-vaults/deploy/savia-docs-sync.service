@@ -5,7 +5,7 @@
 # rama de trabajo sin fusionar no llega a la cúpula. Si tu rama principal no es main (p. ej.
 # master), cambia --ref: con una ref inexistente el sync falla sin tocar nada (exit 1).
 # Commitea en el árbol vivo de la cúpula, provisional hasta decidir si savia-docs tiene remoto
-# (y entonces --branch + PR); sin remoto, una rama de sync sin PR posible se queda huérfana.
+# (y entonces sync en rama propia + PR); sin remoto, una rama de sync sin PR posible se queda huérfana.
 # Solo copia ficheros versionados de docs/ y de la raíz de un repo público (N1); sin red.
 [Unit]
 Description=Savia Vaults — sincroniza la cúpula savia-docs con docs/ (rama principal)
