@@ -374,7 +374,7 @@ rg|time rg foo
 grep|bash -c "grep x"
 grep|sh -c 'grep -rn x docs'
 grep|ls | xargs -0 grep x
-grep|find . -print0 | xargs -0 -n 1 -P 4 grep x
+grep|cat lista | xargs -0 -n 1 -P 4 grep x
 grep|env FOO=1 nice -n 5 grep x
 rg|sudo -u nobody rg foo
 git-grep|LANG=C git grep x
