@@ -34,12 +34,17 @@ _py3() { command -v python3 &>/dev/null; }
 _jq() { command -v jq &>/dev/null; }
 
 # ── Resolve target command, replacing {poc} with the poc path ───────────────
+# Modo exec (por defecto): {poc} se sustituye por "$POC_VERIFY_POC", que
+# run_target exporta. La ruta nunca entra como texto en la orden que se
+# evalúa, así que un fichero llamado 'x$(orden)' no ejecuta nada, tanto si la
+# plantilla deja {poc} suelto como dentro de sh -c '...' (barrido 2026-11-27).
+# Modo display (solo sample): imprime la ruta literal, nunca se ejecuta.
 resolve_command() {
-  local oracle="$1" poc_path="$2"
+  local oracle="$1" poc_path="$2" mode="${3:-exec}"
   _py3 || infra_err "python3 required for poc-verify"
-  python3 - "$oracle" "$poc_path" <<'PY'
+  python3 - "$oracle" "$poc_path" "$mode" <<'PY'
 import json, sys
-oracle_path, poc = sys.argv[1], sys.argv[2]
+oracle_path, poc, mode = sys.argv[1], sys.argv[2], sys.argv[3]
 with open(oracle_path, encoding="utf-8") as f:
     cfg = json.load(f)
 target = cfg.get("target", {})
@@ -55,7 +60,7 @@ elif ttype == "http":
     method = target.get("method", "GET")
     print(f"http|{method}|{url}")
 else:
-    print(cmd.replace("{poc}", poc))
+    print(cmd.replace("{poc}", poc if mode == "display" else '"$POC_VERIFY_POC"'))
 PY
 }
 
@@ -101,7 +106,7 @@ run_target() {
       ;;
     *)
       # command exec via sh -c, time-boxed
-      timeout "$timeout_secs" bash -c "$resolved" > "$tmp_out" 2>&1
+      POC_VERIFY_POC="$poc_path" timeout "$timeout_secs" bash -c "$resolved" > "$tmp_out" 2>&1
       local rc=$?
       ;;
   esac
@@ -240,7 +245,7 @@ cmd_sample() {
   [[ -z "$poc" ]] && die "sample requires --poc"
   [[ -f "$oracle" ]] || die "oracle not found: $oracle"
   [[ -f "$poc" ]] || die "poc not found: $poc"
-  resolve_command "$oracle" "$(realpath "$poc")"
+  resolve_command "$oracle" "$(realpath "$poc")" display
 }
 
 usage() {

@@ -285,6 +285,15 @@ check_vault_freshness() {
   return 0
 }
 
+# ── Parada de ciclos documentales (advisory, nunca bloquea; también en --quick) ──
+# Enmiendas de spec fechadas sin «Motivo de la versión:» admitido (docs/rules/domain/document-cycle-stop.md).
+check_document_cycle() {
+  local out
+  out=$(timeout 10 bash "$REPO_ROOT_CI/scripts/document-cycle-check.sh" --root "$REPO_ROOT_CI" 2>/dev/null)
+  [[ -n "$out" ]] && echo "WARN Ciclo documental: $(grep -c '^WARN' <<< "$out") enmienda(s) sin motivo de versión → bash scripts/document-cycle-check.sh" > "$TMPDIR_CI/9d-document-cycle"
+  return 0
+}
+
 check_clean_state() {
   clean_state_report "$REPO_ROOT_CI" 2>&1 | grep -E '^(PASS|WARN) ' > "$TMPDIR_CI/9b-clean-state"
 }
@@ -349,6 +358,7 @@ check_generated_fresh &
 check_lockfiles &
 check_gate_unknown &
 check_vault_freshness &
+check_document_cycle &
 $CLEAN_STATE && check_clean_state &
 if ! $QUICK_MODE; then
   check_required_files &
