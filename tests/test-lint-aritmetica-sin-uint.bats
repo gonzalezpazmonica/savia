@@ -118,8 +118,20 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   [ "$status" -eq 1 ]
   [[ "$output" == *"scripts/v.sh:3:v:"* ]]
 }
-@test "validador: regex anclada solo al inicio (^[0-9]) no limpia" {
-  mk scripts/v.sh $'#!/usr/bin/env bash\nv="${N:-3}"\n[[ $v =~ ^[0-9] ]] || exit 2\necho $(( v + 1 ))'
+@test "validador: regex anclada solo al inicio (^[0-9]+) no limpia" {
+  mk scripts/v.sh $'#!/usr/bin/env bash\nv="${N:-3}"\n[[ $v =~ ^[0-9]+ ]] || exit 2\necho $(( v + 1 ))'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/v.sh:4:v:"* ]]
+}
+@test "validador: regex anclada solo al final (([0-9]+)\$) no limpia" {
+  mk scripts/v.sh $'#!/usr/bin/env bash\nv="${N:-3}"\n[[ $v =~ ([0-9]+)$ ]] || exit 2\necho $(( v + 1 ))'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/v.sh:4:v:"* ]]
+}
+@test "validador: regex con \\\$ final escapado (^[0-9]+\\\$) no esta anclada y no limpia" {
+  mk scripts/v.sh $'#!/usr/bin/env bash\nv="${N:-3}"\n[[ $v =~ ^[0-9]+\\$ ]] || exit 2\necho $(( v + 1 ))'
   lint
   [ "$status" -eq 1 ]
   [[ "$output" == *"scripts/v.sh:4:v:"* ]]
