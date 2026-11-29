@@ -274,6 +274,7 @@ run_loop() {
   _log "Loop started: sprint=$sprint_id max_tasks=$MAX_TASKS timeout=${TASK_TIMEOUT_MIN}m dry_run=$DRY_RUN"
   local tasks_run=0
   local tasks_done=0
+  local loop_halted=0   # 1 = parado por el plano de control (SE-498): sale con 6
   local tasks_failed=0
   local consecutive_failures=0
 
@@ -396,7 +397,7 @@ run_loop() {
     done
 
     # Stopped by the control plane: no checkpoint, no failure count, no next task.
-    [[ "$halted" -eq 1 ]] && break
+    if [[ "$halted" -eq 1 ]]; then loop_halted=1; break; fi
 
     # Checkpoint AFTER
     if [[ "$succeeded" -eq 1 ]]; then
@@ -422,7 +423,7 @@ run_loop() {
 
   local ended_at
   ended_at="$(_now)"
-  _audit "$sprint_id" "LOOP_END started_at=$started_at ended_at=$ended_at done=$tasks_done failed=$tasks_failed"
+  _audit "$sprint_id" "LOOP_END started_at=$started_at ended_at=$ended_at done=$tasks_done failed=$tasks_failed halted=$loop_halted"
 
   _log "Loop ended: done=$tasks_done failed=$tasks_failed"
   _coherence_gate "$sprint_id"
@@ -430,6 +431,8 @@ run_loop() {
   # Final status summary to stdout
   bash "$STATE_SCRIPT" status 2>/dev/null || true
 
+  # Parado por el plano de control: exit 6, como `savia-control.py check` (no es «terminado bien»).
+  [[ "$loop_halted" -eq 1 ]] && return 6
   return 0
 }
 

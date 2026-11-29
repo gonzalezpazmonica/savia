@@ -163,7 +163,8 @@ EOF
   loop_pid=$!
   for _ in $(seq 1 100); do [[ -e "$T/started-w" ]] && break; sleep 0.1; done
   sc pause --reason x
-  wait "$loop_pid"
+  loop_rc=0; wait "$loop_pid" || loop_rc=$?
+  [ "$loop_rc" -eq 6 ]   # parado por el plano tras la tarea en curso (r1 P2-4)
   [ -e "$T/finished-w" ]
   [ "$(grep -c TASK_DONE "$WS/output/agent-runs/w-audit.log")" -eq 1 ]
 }
