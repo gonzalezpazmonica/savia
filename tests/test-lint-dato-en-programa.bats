@@ -83,7 +83,7 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   [[ "$output" == *"scripts/c.sh:2:L3-eval:"* ]]
 }
 @test "L3: eval de literal sin \$ y la palabra eval en comentario no salen" {
-  mk scripts/c.sh $'#!/usr/bin/env bash\neval \'set -o pipefail\'\n# no usar eval $x\necho evaluado'
+  mk scripts/c.sh $'#!/usr/bin/env bash\neval \'set -o pipefail\'\n# no usar eval $x\necho evaluado\necho "WARNING: No eval at $pf"'
   lint
   [ "$status" -eq 0 ]
 }
