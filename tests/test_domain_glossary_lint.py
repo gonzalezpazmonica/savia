@@ -140,6 +140,17 @@ class GlossaryTests(Base):
         with self.assertRaisesRegex(LintError, "sin cerrar"):
             self.check("```yaml\nterms:\n")
 
+    # r1 P2-a: una cadena broader profunda no agota la pila de Python.
+    def test_deep_broader_chain_no_recursion_error(self):
+        depth = 5000
+        rows = "".join(
+            row(f"SFT:t{i}", f"SFT:t{i + 1}" if i + 1 < depth else "null") for i in range(depth)
+        )
+        self.check(md(rows))
+        cyclic = rows.replace('"broader":null', '"broader":"SFT:t0"')
+        with self.assertRaisesRegex(LintError, "ciclo en broader"):
+            self.check(md(cyclic))
+
     def test_missing_file(self):
         with self.assertRaisesRegex(LintError, "no se pudo leer"):
             lint.load_glossary(Path("/nonexistent/g.md"))
@@ -184,6 +195,15 @@ class SssomTests(Base):
         line = "SFT:a\tskos:exactMatch\tLOG:a\tigual\n"
         with self.assertRaisesRegex(LintError, "SSSOM línea 6: mapeo duplicado"):
             lint.validate_sssom(self.sssom(line + line))
+
+    # r1 P2-b: un solo predicado por par (subject_id, object_id); SKOS S46
+    # declara exactMatch disjunto de broadMatch.
+    def test_two_predicates_same_pair_rejected(self):
+        body = "SFT:a\tskos:exactMatch\tLOG:a\tigual\nSFT:a\tskos:broadMatch\tLOG:a\tmás amplio\n"
+        with self.assertRaisesRegex(LintError, "SSSOM línea 6: ya hay un mapeo para SFT:a LOG:a"):
+            lint.validate_sssom(self.sssom(body))
+        other = "SFT:a\tskos:exactMatch\tLOG:a\tigual\nSFT:a\tskos:broadMatch\tLOG:b\tmás amplio\n"
+        lint.validate_sssom(self.sssom(other))
 
 
 class CliTests(Base):
