@@ -30,7 +30,11 @@ def _purge_run_tmp() -> None:
 
 
 def _exit_on_signal(signum, _frame):
-    raise SystemExit(128 + signum)  # los finally y atexit corren; la salida por defecto no los ejecuta
+    # Limpia y muere de la propia señal. No basta con SystemExit: unittest la captura como error del test en
+    # curso y sigue con los demás, así que el proceso no paraba (revisión r1, P1-1).
+    _purge_run_tmp()
+    signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
 
 
 atexit.register(_purge_run_tmp)
