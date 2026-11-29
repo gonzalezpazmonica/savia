@@ -839,7 +839,9 @@ class Analyzer:
         siguiente: ``gh pr -$f o/r merge`` con f=R es ``gh pr -R o/r merge``. Ahí solo
         valen las opciones conocidas; cualquier otra (incluida la que tiene el nombre
         en una expansión o el marcador de ``xargs -I``) bloquea. Detrás del verbo no
-        cambia nada. ``closed=False`` cuando no se sabe si la orden es gh (``$c …``).
+        cambia nada. ``closed=False`` cuando no se sabe si la orden es gh (``$c …``): ahí
+        solo bloquea la opción con el nombre en una expansión (``"$G" pr -$f o/r merge``),
+        para no romper ``"$EDITOR" -x f`` (HOLD r4 P1-1).
         """
         out: list[tuple[int, str]] = []
         skip = False
@@ -858,7 +860,15 @@ class Analyzer:
             if "=" not in a and a in PR_VALUE_FLAGS:
                 skip = True
                 continue
-            if not zone or not closed:
+            if not zone:
+                continue
+            if not closed:
+                # HOLD r4 P1-1: con la orden sin resolver (``$(echo gh) pr -$f o/r merge``)
+                # solo cuenta la opción cuyo NOMBRE está sin resolver: puede llevar valor y
+                # comerse el verbo. Las literales (``"$EDITOR" -x f``) siguen sin juzgarse.
+                if unresolved(a.lstrip("-").split("=", 1)[0]):
+                    raise Blocked(f"opción {a!r} antes del verbo de una orden sin resolver, construida con "
+                                  "una expansión: puede llevar valor y ocultar el verbo (fail-closed)")
                 continue
             if a.split("=", 1)[0] == "--repo" or (a.startswith("-R") and not a.startswith("--")):
                 continue  # --repo=VALOR, -RVALOR
