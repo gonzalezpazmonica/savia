@@ -548,9 +548,13 @@ class Analyzer:
         if unresolved(name):
             raise Blocked("xargs con la orden construida con una expansión (fail-closed)")
         rep = xargs.get("replace")
-        if rep and any(rep in a for a in args) and (name == "gh" or name in HTTP_CLIENTS
-                                                     or name in SHELLS):
+        # HOLD r2 P2-2: en gh el marcador solo cuenta en una posición juzgada (abajo); xargs -I
+        # sustituye cada línea como UN argumento, así que detrás de un verbo resuelto no lo cambia.
+        if rep and any(rep in a for a in args) and (name in HTTP_CLIENTS or name in SHELLS):
             raise Blocked(f"xargs con marcador {rep} metido en {name}: no se puede inspeccionar (fail-closed)")
+
+        def marked(tok: str | None) -> bool:
+            return bool(rep) and tok is not None and rep in tok
         if name in HTTP_CLIENTS:
             raise Blocked(f"xargs entrega a {name} argumentos que no se ven (método, URL): fail-closed")
         if name in SHELLS and name != "fish":
@@ -573,11 +577,11 @@ class Analyzer:
             return
         pos = self.positionals(args, PR_VALUE_FLAGS)
         top = pos[0][1] if pos else None
-        if top is None or top in ("api", "alias") or unresolved(top):
+        if top is None or top in ("api", "alias") or unresolved(top) or marked(top):
             raise Blocked("xargs completa una orden gh sin subcomando visible o de api/alias (fail-closed)")
         if top == "pr":
             verb = pos[1][1] if len(pos) > 1 else None
-            if verb is None or verb in ("review", "merge") or unresolved(verb):
+            if verb is None or verb in ("review", "merge") or unresolved(verb) or marked(verb):
                 raise Blocked("xargs completa gh pr sin verbo visible o con review: no se puede inspeccionar (fail-closed)")
 
     def parallel(self, args: list[str], depth: int) -> None:
