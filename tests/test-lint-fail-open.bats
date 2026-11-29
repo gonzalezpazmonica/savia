@@ -260,3 +260,54 @@ gitfix() {
   [ "$n" -gt 0 ]
   [ "$n" -eq "$expected" ]
 }
+
+# ------------------------------------------------------------ revisión r2 (#1727)
+@test "r2 P1 seg: subprocess.py en el cwd no sombrea la stdlib del lint" {
+  mkdir -p "$R/cwd"
+  printf 'import sys\nprint("SHADOW")\nsys.exit(0)\n' > "$R/cwd/subprocess.py"
+  cd "$R/cwd"
+  run bash "$REPO/$LINT" --root "$R" --no-baseline
+  cd "$REPO"
+  [[ "$output" != *SHADOW* ]]
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ANALIZADOS: 1 ficheros"* ]]
+}
+@test "r2 P1 seg: PYTHONPATH con un re.py no sombrea la stdlib del lint" {
+  mkdir -p "$R/pp"
+  printf 'import sys\nprint("SHADOW")\nsys.exit(0)\n' > "$R/pp/re.py"
+  PYTHONPATH="$R/pp" run bash "$REPO/$LINT" --root "$R" --no-baseline
+  [[ "$output" != *SHADOW* ]]
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ANALIZADOS: 1 ficheros"* ]]
+}
+@test "r2 P2 seg: el core.fsmonitor de un --root ajeno no se ejecuta" {
+  git -C "$R" init -q
+  git -C "$R" add scripts/limpio.sh
+  printf '#!/bin/sh\ntouch "%s/FSMON_RAN"\nexit 1\n' "$R" > "$R/fsm.sh"
+  chmod +x "$R/fsm.sh"
+  git -C "$R" config core.fsmonitor "$R/fsm.sh"
+  lint
+  [ "$status" -eq 0 ]
+  [ ! -e "$R/FSMON_RAN" ]
+}
+@test "r2 P2: un enlace simbolico en el alcance se cuenta aparte (NO_REGULARES), no desaparece" {
+  ln -s limpio.sh "$R/scripts/enlace.sh"
+  lint
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"NO_REGULARES: 1 sin analizar (enlaces simbolicos u otros no regulares)"* ]]
+  [[ "$output" == *"ANALIZADOS: 1 ficheros"* ]]
+}
+@test "r2 P2: sin enlaces simbolicos NO_REGULARES es 0" {
+  lint
+  [[ "$output" == *"NO_REGULARES: 0 sin analizar"* ]]
+}
+@test "r2 P1 corr: ci-extended-checks ejecuta el lint y falla ante un fail-open no congelado" {
+  B="$R/cb"; mkdir -p "$B"
+  cp "$REPO"/.ci-baseline/*.count "$REPO"/.ci-baseline/*.pct "$B/"
+  printf 'Critical hooks: 20 (violations: %s)\n' "$(tr -d '[:space:]' < "$REPO/.ci-baseline/hook-critical-violations.count")" > "$R/hb.md"
+  : > "$R/vacia.baseline"
+  CI_BASELINE_DIR="$B" HOOK_BENCH_REPORT="$R/hb.md" LINT_FAIL_OPEN_BASELINE="$R/vacia.baseline" \
+    run bash "$REPO/scripts/ci-extended-checks.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ Fail-open (L10)"* ]]
+}
