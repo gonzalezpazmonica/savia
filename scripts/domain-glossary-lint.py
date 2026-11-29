@@ -173,23 +173,20 @@ def validate_entries(
         if parent is not None and parent not in by_id:
             raise LintError(f"{term_id}.broader apunta a una entrada inexistente: {parent}")
 
-    # Three-state DFS also catches self-loops and longer broader cycles.
+    # Recorrido iterativo de tres estados (cada término tiene un solo broader):
+    # detecta autobucles y ciclos largos sin depender de la pila de Python.
     state: dict[str, int] = {}
-
-    def visit(term_id: str) -> None:
-        mark = state.get(term_id, 0)
-        if mark == 1:
-            raise LintError(f"ciclo en broader que incluye {term_id}")
-        if mark == 2:
-            return
-        state[term_id] = 1
-        parent = by_id[term_id]["broader"]
-        if parent is not None:
-            visit(parent)
-        state[term_id] = 2
-
-    for term_id in by_id:
-        visit(term_id)
+    for start in by_id:
+        path: list[str] = []
+        current: str | None = start
+        while current is not None and state.get(current, 0) != 2:
+            if state.get(current, 0) == 1:
+                raise LintError(f"ciclo en broader que incluye {current}")
+            state[current] = 1
+            path.append(current)
+            current = by_id[current]["broader"]
+        for term_id in path:
+            state[term_id] = 2
 
 
 def validate_sssom(path: Path) -> list[tuple[int, list[str]]]:
