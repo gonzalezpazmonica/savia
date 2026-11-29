@@ -24,6 +24,15 @@ TS_SUITE = "__tests__/dome-guard.test.ts"
 BUN = shutil.which("bun")
 
 
+def require_bun(case: unittest.TestCase) -> None:
+    """Sin bun salta; con SAVIA_REQUIRE_TS=1 falla, igual que los pasos de paridad de CI."""
+    if BUN:
+        return
+    if os.environ.get("SAVIA_REQUIRE_TS") == "1":
+        case.fail("bun no está instalado y SAVIA_REQUIRE_TS=1 exige ejecutar la suite TS")
+    case.skipTest("bun no está instalado: la suite TS no se puede ejecutar aquí")
+
+
 def leftovers(tmp: str) -> list[str]:
     return sorted(n for n in os.listdir(tmp) if n.startswith(("dome-guard", "dome-read")))
 
@@ -106,8 +115,10 @@ class PythonSuite(Base):
         self.assertEqual(self.killed_midway(self.ARGV, ROOT), [])
 
 
-@unittest.skipUnless(BUN, "bun no está instalado: la suite TS no se puede ejecutar aquí")
 class TypeScriptSuite(Base):
+    def setUp(self):
+        require_bun(self)
+
     def test_full_run_leaves_nothing(self):
         tmp = self.tmpdir()
         r = subprocess.run([BUN, "test", TS_SUITE], cwd=TS_DIR, env=self.env(tmp), capture_output=True, text=True,

@@ -19,6 +19,15 @@ BATS = shutil.which("bats")
 BUN = shutil.which("bun")
 PLUGINS = ROOT / ".opencode/plugins"
 
+
+def require_bun(case: unittest.TestCase) -> None:
+    """Sin bun salta; con SAVIA_REQUIRE_TS=1 falla, igual que los pasos de paridad de CI."""
+    if BUN:
+        return
+    if os.environ.get("SAVIA_REQUIRE_TS") == "1":
+        case.fail("bun no está instalado y SAVIA_REQUIRE_TS=1 exige ejecutar la suite TS")
+    case.skipTest("bun no está instalado: la suite TS no se puede ejecutar aquí")
+
 BATS_SUITES = [
     "tests/bats/test-se352-memory-origin-gate.bats",
     "tests/bats/test-standards-compliance-gate.bats",
@@ -54,8 +63,10 @@ class BatsSuites(Base):
                 self.assertEqual(self.run_suite([BATS, suite], ROOT), [])
 
 
-@unittest.skipUnless(BUN, "bun no está instalado")
 class TypeScriptSuites(Base):
+    def setUp(self):
+        require_bun(self)
+
     def test_each_suite_leaves_the_temp_dir_empty(self):
         for suite in TS_SUITES:
             with self.subTest(suite=suite):
