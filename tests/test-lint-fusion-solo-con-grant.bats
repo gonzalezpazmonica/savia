@@ -185,3 +185,71 @@ EOF
   [ "$status" -eq 1 ]
   [[ "$output" == *"projects/p/scripts/p.py:2"* ]]
 }
+
+@test "control: gh pr merge en un .ps1 de scripts/ falla" {
+  printf '%s\n' 'gh pr merge 1 --squash' > "$FX/scripts/b.ps1"
+  run scan "$FX"
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/b.ps1:1"* ]]
+}
+
+@test "control: gh pr merge en un .ps1 con continuación por acento grave falla" {
+  printf '%s\n' 'gh pr `' '  merge 1 --squash' > "$FX/scripts/c.ps1"
+  run scan "$FX"
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/c.ps1:1"* ]]
+}
+
+@test "control: la mención en un comentario de .ps1 no falla" {
+  printf '%s\n' '# nunca gh pr merge 1' 'Write-Host ok # gh pr merge 1' > "$FX/scripts/d.ps1"
+  run scan "$FX"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "control: mergePullRequest en un .vue de projects/*/src falla" {
+  mkdir -p "$FX/projects/p/src"
+  printf '%s\n' '<script setup>' 'const q = "mutation { mergePullRequest(input: {}) { clientMutationId } }"' '</script>' \
+    > "$FX/projects/p/src/M.vue"
+  run scan "$FX"
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"projects/p/src/M.vue:2"* ]]
+}
+
+@test "control: gh pr merge en .go y .cs de projects/*/src falla" {
+  mkdir -p "$FX/projects/p/src"
+  printf '%s\n' 'exec.Command("gh", "pr", "merge", "1")' > "$FX/projects/p/src/m.go"
+  printf '%s\n' 'Process.Start("gh", "pr merge 1 --squash");' > "$FX/projects/p/src/M.cs"
+  run scan "$FX"
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"projects/p/src/m.go:1"* ]]
+  [[ "$output" == *"projects/p/src/M.cs:1"* ]]
+}
+
+@test "control: gh pr merge partido con barra invertida al final de línea falla" {
+  printf '%s\n' '#!/usr/bin/env bash' 'gh pr \' '  merge 1 --squash' > "$FX/scripts/e.sh"
+  run scan "$FX"
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/e.sh:2"* ]]
+}
+
+@test "control: git push partido en tres líneas hacia main falla" {
+  printf '%s\n' '#!/usr/bin/env bash' 'git push \' '  origin \' '  main' > "$FX/scripts/f.sh"
+  run scan "$FX"
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/f.sh:2"* ]]
+}
+
+@test "control: barra invertida al final de un comentario no se come la línea siguiente" {
+  printf '%s\n' '#!/usr/bin/env bash' 'echo ok # nota \' 'gh pr merge 1 --squash' > "$FX/scripts/g.sh"
+  run scan "$FX"
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/g.sh:3"* ]]
+}
