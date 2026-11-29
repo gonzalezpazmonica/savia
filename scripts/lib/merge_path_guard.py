@@ -25,18 +25,25 @@ Normaliza antes de juzgar:
     y ``tmux``/``screen``: se juzga su texto;
   - ``gh alias set|import``: se juzga la expansión; la importación desde fichero
     se bloquea;
-  - ejecución a ciegas: la orden entera en una variable (``c='…'; $c``,
-    ``read c <<< …``, ``printf -v c …``, con ``IFS`` cambiado) o en la salida de una
-    sustitución (``$(echo …)``, ``bash -c "$(…)"``, ``bash <(…)``): se juzgan los
-    valores y los textos que la orden deja ver;
-  - ``xargs`` que completa gh, curl o una shell con lo que lee por stdin: se bloquea
-    si falta la posición juzgada (subcomando, verbo, guion) o lleva el marcador
-    de ``-I``/``-i``; ``busybox``/``toybox`` se tratan como envoltorios.
+  - ejecución a ciegas: la orden entera o el subcomando de gh en una variable
+    (``c='…'; $c``, ``gh $d``, ``gh "${d[@]}"``, ``set -- …; gh "$@"``,
+    ``read c <<< …``, ``printf -v c …``, con ``IFS`` cambiado, valores concatenados)
+    o en la salida de una sustitución (``$(echo …)``, ``bash -c "$(…)"``,
+    ``bash <(…)``): se juzgan los valores y los textos que la orden deja ver;
+  - ``xargs`` y GNU ``parallel``/``sem`` que completan gh, curl o una shell con lo
+    que leen por stdin, here-string o fichero: se bloquea si falta la posición
+    juzgada (subcomando, verbo, guion tras ``-c``) o lleva un marcador sin resolver;
+    lo que va tras ``:::`` se sustituye y se juzga, y sin orden se juzga como orden;
+    ``busybox``/``toybox`` se tratan como envoltorios.
 
-Fail-closed ante una expansión sin resolver en una posición juzgada: nombre de
-orden, subcomando de gh, verbo de ``gh pr``, opciones de ``gh pr review``, método
-y endpoint de escritura de ``gh api``/curl, campo ``event`` de una reseña, campo
-``query`` de GraphQL.
+Fail-closed ante una expansión sin resolver en una posición juzgada (verbo de
+``gh pr``, opciones de ``gh pr review``, método y endpoint de escritura de
+``gh api``/curl, campo ``event`` de una reseña, campo ``query`` de GraphQL). Con el
+nombre de la orden o el subcomando de gh sin resolver se juzgan los valores
+visibles; si gh sigue sin subcomando visible y la orden contiene texto de fusión o
+aprobación, se bloquea. Un valor que viene de un fichero, de un argumento o del
+entorno (``c=$1; $c``, ``read c < f``) no se ve: bloquearlo rompería
+``$EDITOR fichero`` y queda en la categoría de guion en fichero.
 
 Bloquea:
   - ``gh pr merge`` (cualquier forma, con ``-R``/``--repo`` antes del verbo);
@@ -120,6 +127,17 @@ VALUE_OPTS = {
     "ltrace": {"-e", "-o", "-p", "-s", "-u"},
     "script": {"-c", "--command", "-t", "-T", "-I", "-O", "-B"},
 }
+# GNU parallel: opciones que llevan valor en la palabra siguiente.
+PARALLEL_VALUE_OPTS = {"-j", "--jobs", "-P", "--max-procs", "-S", "--sshlogin", "--slf",
+                       "--sshloginfile", "-a", "--arg-file", "-d", "--delimiter", "-I", "-n",
+                       "--max-args", "-N", "-L", "--max-lines", "-l", "-C", "--colsep",
+                       "--tmpdir", "--joblog", "--results", "--res", "--env", "--timeout",
+                       "-E", "--tagstring", "--tag-string", "--workdir", "--wd", "--load",
+                       "--memfree", "--delay", "--retries", "--halt", "--rpl", "--basefile",
+                       "--bf", "--transferfile", "--tf", "--return", "--nice", "--block",
+                       "--recstart", "--recend", "--header", "--trim", "-s", "--max-chars",
+                       "--id", "--semaphorename", "--sql", "--sqlmaster",
+                       "--sqlworker", "--ssh", "--cleanup-cmd"}
 PR_VALUE_FLAGS = {"-R", "--repo"}
 REVIEW_VALUE_FLAGS = {"-b", "--body", "-F", "--body-file", "-R", "--repo"}
 API_VALUE_FLAGS = {"-X", "--method", "-H", "--header", "-f", "--raw-field", "-F", "--field",
@@ -350,6 +368,10 @@ class Analyzer:
         self.ifs: list[str] = []
         self.subs_all: list[str] = []
         self.opaque: list[list[str]] = []
+        # HOLD r1b P1-1: gh con el subcomando en una expansión (``gh $d``, ``gh "$@"``):
+        # se guarda lo que va detrás para juzgar ``gh <valor> <resto>`` en finish().
+        self.gh_opaque: list[list[str]] = []
+        self.text = ""
         self.xargs: dict | None = None
 
     def check(self, text: str, depth: int = 0) -> None:
@@ -374,6 +396,14 @@ class Analyzer:
             m = ASSIGN_RE.match(t)
             if m:
                 value = t[m.end():]
+                if value == "" and k + 1 < len(toks) and toks[k + 1] == "(":
+                    # d=(pr merge 1): el valor es la lista hasta el paréntesis.
+                    items = []
+                    for x in toks[k + 2:]:
+                        if x == ")" or (is_punct(x) and ")" in x):
+                            break
+                        items.append(x)
+                    value = " ".join(items)
                 self.assigned.append(value)
                 if t.startswith("IFS"):
                     self.ifs.append(value)
@@ -382,9 +412,11 @@ class Analyzer:
 
     def finish(self) -> None:
         """Juzga las ejecuciones a ciegas con los valores que la orden deja ver."""
-        if not self.opaque:
+        if not self.opaque and not self.gh_opaque:
             return
-        texts = self.assigned + self.subs_all
+        # Los valores también se juntan: ``a='gh pr mer'; b='ge 1'; $a$b``.
+        joined = ["".join(self.assigned)] if len(self.assigned) > 1 else []
+        texts = self.assigned + joined + self.subs_all
         why = "orden construida en una variable o en la salida de una sustitución"
         for v in list(texts):
             self.text_check(v, why)
@@ -393,12 +425,32 @@ class Analyzer:
                     self.text_check(re.sub("[%s]" % re.escape(sep), " ", v), why)
         if self.ifs and any(OPAQUE_KEYS.search(plain(v)) for v in texts):
             raise Blocked(f"IFS cambiado y {why} con texto de fusión o aprobación (fail-closed)")
-        for v in list(self.assigned):
+        for v in self.assigned + joined:
             for extra in list(self.opaque):
                 try:
                     self.check(" ".join([v] + extra), 1)
                 except Blocked as exc:
                     raise Blocked(f"{why}: {exc}") from None
+        self.finish_gh()
+
+    def finish_gh(self) -> None:
+        """HOLD r1b P1-1: ``gh $d`` con d='pr merge 1', ``gh "$@"`` tras ``set --``."""
+        if not self.gh_opaque:
+            return
+        why = "subcomando de gh construido en una variable"
+        values = self.assigned + (["".join(self.assigned)] if len(self.assigned) > 1 else [])
+        for v in list(values):
+            for sep in self.ifs:
+                if sep and not unresolved(sep):
+                    values.append(re.sub("[%s]" % re.escape(sep), " ", v))
+        for v in values:
+            for extra in list(self.gh_opaque):
+                try:
+                    self.check(" ".join(["gh", v] + extra), 1)
+                except Blocked as exc:
+                    raise Blocked(f"{why}: {exc}") from None
+        if OPAQUE_KEYS.search(plain(self.text)):
+            raise Blocked(f"{why} sin valor visible y con texto de fusión o aprobación (fail-closed)")
 
     def text_check(self, text: str, why: str) -> None:
         p = plain(text)
@@ -421,6 +473,12 @@ class Analyzer:
         args = words[1:]
         if xargs is not None:
             self.xargs_guard(name, args, xargs)
+        if name == "set":
+            # set -- pr merge 1: los posicionales son un valor visible ("$@").
+            self.assigned.append(" ".join(a for a in args if not a.startswith(("-", "+"))))
+        if name in ("parallel", "sem"):
+            self.parallel(args, depth)
+            return
         if name == "printf" and "-v" in args:
             j = args.index("-v")
             self.assigned.append(" ".join(args[j + 2:]))
@@ -480,6 +538,13 @@ class Analyzer:
 
     def xargs_guard(self, name: str, args: list[str], xargs: dict) -> None:
         """HOLD r1 P1-3: xargs añade argumentos que el texto no deja ver."""
+        here = None
+        if "<<<" in args:
+            # HOLD r1b P1-2: el here-string es la entrada de xargs, no un argumento.
+            j = args.index("<<<")
+            here = args[j + 1] if j + 1 < len(args) else ""
+            args = args[:j]
+            self.check(" ".join([name] + args + [here]), 1)
         if unresolved(name):
             raise Blocked("xargs con la orden construida con una expansión (fail-closed)")
         rep = xargs.get("replace")
@@ -488,9 +553,22 @@ class Analyzer:
             raise Blocked(f"xargs con marcador {rep} metido en {name}: no se puede inspeccionar (fail-closed)")
         if name in HTTP_CLIENTS:
             raise Blocked(f"xargs entrega a {name} argumentos que no se ven (método, URL): fail-closed")
-        if name in SHELLS and not any(a.startswith("-") and not a.startswith("--") and "c" in a[1:]
-                                      for a in args):
-            raise Blocked("xargs entrega a una shell un guion que no se ve (fail-closed)")
+        if name in SHELLS and name != "fish":
+            # bash -n (noexec, opción antes del guion) solo comprueba la sintaxis.
+            for a in args:
+                if not a.startswith("-") or a.startswith("--"):
+                    break
+                if "n" in a[1:] and "c" not in a[1:]:
+                    return
+        if name in SHELLS:
+            # HOLD r1b P1-3: con -c y sin guion literal detrás, xargs pone el guion.
+            script = None
+            for k, a in enumerate(args):
+                if a.startswith("-") and not a.startswith("--") and "c" in a[1:]:
+                    script = args[k + 1] if k + 1 < len(args) else None
+                    break
+            if script is None or unresolved(script):
+                raise Blocked("xargs entrega a una shell un guion que no se ve (fail-closed)")
         if name != "gh":
             return
         pos = self.positionals(args, PR_VALUE_FLAGS)
@@ -501,6 +579,73 @@ class Analyzer:
             verb = pos[1][1] if len(pos) > 1 else None
             if verb is None or verb in ("review", "merge") or unresolved(verb):
                 raise Blocked("xargs completa gh pr sin verbo visible o con review: no se puede inspeccionar (fail-closed)")
+
+    def parallel(self, args: list[str], depth: int) -> None:
+        """HOLD r1b P1-4: GNU parallel (y sem) ejecuta una orden con argumentos de
+        ``:::``, de un fichero o de stdin; sin orden, cada entrada ES la orden."""
+        i = 0
+        while i < len(args):
+            a = args[i]
+            if a == "--":
+                i += 1
+                break
+            if not a.startswith("-") or a == "-":
+                break
+            i += 2 if ("=" not in a and a in PARALLEL_VALUE_OPTS) else 1
+        head, groups, unseen = [], [], False
+        cur = head
+        for a in args[i:]:
+            if a in (":::", ":::+"):
+                cur = []
+                groups.append(cur)
+            elif a in ("::::", "::::+"):
+                unseen = True
+                cur = []
+            else:
+                cur.append(a)
+        unseen = unseen or any(o.split("=", 1)[0] in ("-a", "--arg-file") for o in args[:i])
+        if not groups and not unseen and not head:
+            self.stdin_shell = True  # echo 'orden' | parallel
+            return
+        for g in groups:
+            for v in g:
+                if not head:
+                    self.check(v, depth + 1)  # la entrada es la orden
+                self.text_check(v, "entrada de parallel")
+        if not head:
+            return
+        self.check(" ".join(head), depth + 1)  # parallel pasa la orden a una shell
+        name = os.path.basename(head[0])
+        if unseen or not groups:
+            self.xargs_guard(name, head[1:], {"replace": "{}" if any("{" in h for h in head) else None})
+            self.check_words(head, depth + 1)
+            return
+        combos: list[list[str]] = [[]]
+        for g in groups:
+            combos = [c + [v] for c in combos for v in g] if g else combos
+            if len(combos) > 256:
+                if name == "gh" or name in HTTP_CLIENTS or name in SHELLS or unresolved(name):
+                    raise Blocked("parallel con demasiadas combinaciones para inspeccionarlas (fail-closed)")
+                return
+        for combo in combos:
+            words, used = [], False
+            for h in head:
+                def sub(m: re.Match) -> str:
+                    nonlocal used
+                    used = True
+                    n = m.group(1)
+                    if n and int(n) - 1 < len(combo):
+                        return combo[int(n) - 1]
+                    return " ".join(combo)
+                words.append(re.sub(r"\{(?:([0-9]+))?[./#%]*/?\.?\}", sub, h))
+            if not used:
+                words += combo
+            if any(re.search(r"\{[^}\s]*\}", w) for w in words) and (
+                    name == "gh" or name in HTTP_CLIENTS or name in SHELLS):
+                raise Blocked("parallel con marcador que no se puede resolver en "
+                              f"{name} (fail-closed)")
+            self.check_words(words, depth + 1)
+            self.text_check(" ".join(words), "orden de parallel")
 
     @staticmethod
     def ssh_command(args: list[str]) -> list[str]:
@@ -638,6 +783,9 @@ class Analyzer:
         if not pos:
             return
         top = pos[0][1]
+        if unresolved(top):
+            # El valor puede traer varias palabras (subcomando, verbo y PR).
+            self.gh_opaque.append(args[pos[0][0] + 1:])
         # Subcomando desconocido: se juzga como pr y como api a la vez.
         tops = ("pr", "api") if unresolved(top) else (top,)
         for t in tops:
@@ -866,6 +1014,7 @@ def main() -> int:
     except UnicodeDecodeError:
         text = raw.decode("utf-8", "replace")
     an = Analyzer()
+    an.text = text
     try:
         an.check(text)
         an.finish()
