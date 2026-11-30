@@ -1,7 +1,7 @@
 ---
 id: SE-145
 title: "Description Trap Fix — Rewrite skill and agent descriptions as trigger-only"
-status: APPROVED
+status: IMPLEMENTED
 created: 2026-05-26
 author: savia
 branch: feature/SE-145-description-trap-fix
@@ -88,6 +88,36 @@ sdd-spec-writer, security-attacker, security-auditor, security-defender,
 security-guardian, security-judge, source-traceability-judge, spec-judge,
 tech-writer, terraform-developer, test-architect, test-engineer, test-runner,
 truth-tribunal-orchestrator, typescript-developer, word-digest
+
+## Enmienda 2026-12-01 (aprobada por la operadora en pregunta interactiva)
+
+Decisión A4 (cerrar SE-145..147 antes de importar nada más de Superpowers).
+Reconstrucción del estado real al 2026-12-01:
+
+- **Criterio de «disparo»**: SE-209 (posterior, IMPLEMENTED) fijó el formato
+  canónico `[qué hace]. Usar cuando [trigger]` y la regla de disparo «contiene
+  `when`, `cuando`, `usar` o `use` como palabra completa». Ese es el criterio
+  con el que se verifican AC-1, AC-2 y AC-3; el prefijo obligatorio de AC-3 se
+  sustituye por esa regla, que ya aplica `scripts/skill-catalog-auditor.sh`.
+- **Skills**: 139/139 cumplen la regla SE-209 (auditor sin avisos de disparo).
+- **Agentes** (la slice que faltaba): 48 de `.opencode/agents/` (40 con par en
+  `.claude/agents/`) no decían cuándo usarlos. Se añade la frase de disparo
+  sin tocar el resto de la description, igual en ambos frontends.
+- **Ámbito**: todos los agentes de primer nivel de `.claude/agents/` y
+  `.opencode/agents/`, no solo los 65 de la lista original.
+- **AC-4** (rama `feature/SE-145-description-trap-fix`): obsoleto; el trabajo
+  entra por rama `agent/*` según `autonomous-safety`.
+- **AC-5**: `AGENTS.md` regenerado (`agents-md-generate.sh --check` en verde);
+  `SKILLS.md` no cambia porque no se tocan skills.
+
+Prueba: `tests/test-se145-agent-description-trigger.bats` (10 tests) con
+`scripts/agent-description-trigger-check.py`, que además exige la misma
+description en los agentes presentes en ambos frontends.
+
+**DECISION pendiente (no incluida)**: una lectura estricta de «trigger-only»
+(la description empieza por el disparo, sin decir qué hace) choca con SE-209 y
+obligaría a reescribir ~30 skills y los 86 agentes. No se aplica sin decisión
+expresa de la operadora.
 
 ## References
 
