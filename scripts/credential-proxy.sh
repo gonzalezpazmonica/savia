@@ -45,6 +45,11 @@ sanitize_output() {
 
 # ── Operations ─────────────────────────────────────────────────────────────
 
+# Git credential helper: literal text, the PAT comes from CP_GIT_PAT in the
+# environment of the git process (not visible in ps like argv is).
+# shellcheck disable=SC2016
+CP_GIT_HELPER='!f() { test "$1" = get || return 0; echo username=x-access-token; printf "password=%s\n" "$CP_GIT_PAT"; }; f'
+
 cmd_git_push() {
   local remote="${1:-origin}" branch="${2:-}"
   [[ -z "$branch" ]] && branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")
@@ -58,9 +63,11 @@ cmd_git_push() {
   # Read PAT in subshell — never exported to caller environment
   local result
   result=$(
-    _PAT=$(cat "$GITHUB_PAT_FILE" 2>/dev/null | tr -d '[:space:]')
-    # Temporarily configure credential helper
-    git -c credential.helper="!f() { echo password=$_PAT; };" \
+    CP_GIT_PAT=$(cat "$GITHUB_PAT_FILE" 2>/dev/null | tr -d '[:space:]')
+    export CP_GIT_PAT
+    # The helper reads the PAT from the environment of git only: the
+    # secret never appears in argv (ps, /proc/*/cmdline).
+    git -c credential.helper= -c credential.helper="$CP_GIT_HELPER" \
       push "$remote" "$branch" 2>&1
   ) || {
     echo "$result" | sanitize_output >&2
@@ -88,13 +95,11 @@ cmd_git_clone() {
 
   local result
   result=$(
-    _PAT=$(cat "$GITHUB_PAT_FILE" 2>/dev/null | tr -d '[:space:]')
-    # Inject PAT into URL for clone (stripped after)
-    local auth_url
-    auth_url=$(echo "$url" | sed "s|https://|https://x-access-token:${_PAT}@|")
-    git clone "$auth_url" "$dest" 2>&1
-    # Remove credential from remote config
-    cd "$dest" 2>/dev/null && git remote set-url origin "$url" 2>/dev/null
+    CP_GIT_PAT=$(cat "$GITHUB_PAT_FILE" 2>/dev/null | tr -d '[:space:]')
+    export CP_GIT_PAT
+    # Same helper as git-push: no PAT in the URL, in argv or in .git/config.
+    git -c credential.helper= -c credential.helper="$CP_GIT_HELPER" \
+      clone -- "$url" "$dest" 2>&1
   ) || {
     echo "$result" | sanitize_output >&2
     log_audit "git-clone" "github" "error:clone-failed"
@@ -118,10 +123,11 @@ cmd_api_call() {
       local result
       result=$(
         _PAT=$(cat "$AZDO_PAT_FILE" 2>/dev/null | tr -d '[:space:]')
-        _AUTH=$(printf ':%.0s' {1..1}; printf '%s' "$_PAT" | base64 -w0 2>/dev/null || printf '%s' "$_PAT" | base64 2>/dev/null)
-        curl -s -X "$method" "$endpoint" \
-          -H "Authorization: Basic $_AUTH" \
-          -H "Content-Type: application/json" 2>&1
+        _AUTH=$(printf ':%s' "$_PAT" | base64 | tr -d '\n')
+        # Header via curl config on stdin: the PAT never reaches argv.
+        printf 'header = "Authorization: Basic %s"\n' "$_AUTH" |
+          curl -s --config - -X "$method" \
+            -H "Content-Type: application/json" -- "$endpoint" 2>&1
       )
       echo "$result" | sanitize_output
       log_audit "api-call" "azdo" "ok"
