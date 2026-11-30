@@ -1388,13 +1388,16 @@ function decideVaults(registry: Registry, tool: string, rawInput: unknown, ctx: 
   if (registry.domes.length === 0 || !ctx.cloud) return { decision: "pass", reason: "" }
   const targets = vaultsTargets(registry, tool, rawInput)
   if (targets === null) {
+    // El servidor actual nunca incluye N3+ en «*», pero el guard no ve qué versión corre: con el servidor declarado
+    // local y una N3+ en el registro, deniega por si acaso (defensa en profundidad), sin afirmar lo que no sabe.
     if (ctx.serverLocal) {
       for (const d of registry.domes) {
         if (d.level >= 3) {
           return {
             decision: "deny",
             reason: `el servidor de cúpulas está declarado local (SAVIA_VAULTS_CLIENT=local) y la sesión es de nube: ` +
-              `«*» incluiría la cúpula «${d.id}» (${levelName(d.level)}). Nombra las cúpulas que quieres leer`,
+              `con «*» el guard no puede comprobar qué cúpulas lee el servidor, y la cúpula «${d.id}» es ` +
+              `${levelName(d.level)}. Nombra las cúpulas que quieres leer`,
           }
         }
       }
