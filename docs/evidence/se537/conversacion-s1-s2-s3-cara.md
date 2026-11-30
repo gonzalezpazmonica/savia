@@ -49,6 +49,22 @@ Punta a punta (`TestEndToEnd`) con la sesión falsa: se pulsa el atajo y sale el
 - Herramientas ya permitidas: las reglas `allow` del espacio de trabajo valen también en esta sesión, así que un turno mal transcrito puede usarlas sin que la persona lo vea antes. Sonora nunca concede permisos nuevos (`can_use_tool` siempre `deny`). Mejora propuesta: `--disallowedTools` o una lista más corta para el modo voz.
 - Directorio de trabajo: `conversationWorkspaceDir` se cambia por RPC y solo se comprueba que exista; `claude -p` carga el `.claude/settings.json` de ese directorio, con sus hooks. Con el renderer local y empaquetado, el riesgo es bajo. Mejora propuesta: confirmar el cambio en una ventana nativa.
 
+## Cómo se enciende la conversación
+
+Viene apagada. En Ajustes → Behavior → «Conversación con Savia»:
+
+1. Escribe en «Directorio de Savia» la carpeta donde abres Claude Code con Savia y pulsa «Guardar directorio». Sin directorio, el interruptor no se puede encender.
+2. Enciende «Conversar con Savia».
+3. El atajo por defecto es Alt+Win (Option+Cmd en el Mac). Para cambiarlo, pulsa sobre él y marca el nuevo; si choca con un atajo de dictado, Ajustes lo rechaza.
+
+Tests: `SettingsTab.conversation.test.tsx` y `tests/test_conversation_hotkey_validation.py`.
+
+## Dependencias del lock (revisión de la #1682)
+
+- Al declarar `kokoro==0.9.4`, uv re-resolvió el lock: `pyobjc-core` y `pyobjc-framework-{applicationservices,cocoa,coretext,quartz}` suben de 12.1 a 13.1 (versión mayor), `huggingface-hub` de 1.12.0 a 1.33.0 (acotado a `<2`), `hf-xet` de 1.4.3 a 1.8.0 y `click` de 8.3.3 a 8.5.1. El permiso de Accesibilidad (`hotkey_macos.py`, `AXIsProcessTrustedWithOptions`) depende de pyobjc y solo se ha probado con dobles: queda en la lista del Mac (punto 7).
+- En Linux, kokoro trae torch con CUDA 13 (`nvidia-*-cu13`, `triton`) junto a las bibliotecas cu12 de faster-whisper: varios GB más por `uv sync` y dos generaciones de CUDA en el mismo venv. No rompe nada (pytest pasa). Mejora propuesta: torch de solo CPU para la voz.
+- La superficie crece (torch, transformers, spaCy, phonemizer). Todo viene de PyPI con `sha256`. Antes de fusionar: pasar `dependency-scanner` (Trivy) sobre `uv.lock`.
+
 ## Pendiente, solo en el Mac
 
 1. Arrancar Sonora en macOS: Pyloid, Qt WebEngine y micrófono. Los atajos van por `services/hotkey_macos.py` (pynput y Quartz); lo que falta probar de ellos está en `p3-atajos-macos.md`.
@@ -57,3 +73,5 @@ Punta a punta (`TestEndToEnd`) con la sesión falsa: se pulsa el atajo y sale el
 4. Latencia de la primera frase y desfase de la boca, medidos con audio real.
 5. Barge-in con el eco del altavoz: la boca no debe moverse con el micrófono.
 6. Caché fría de verdad: con `~/.cache/huggingface/hub` sin el modelo de Whisper, abrir Sonora no descarga nada y sale «Falta el modelo de voz»; al pulsar Descargar (o en Ajustes) se baja y, al terminar, la conversación funciona sin reiniciar.
+7. pyobjc 13.1: el aviso de Accesibilidad y los atajos con Quartz funcionan con la versión que trae el lock (antes 12.1). Si falla, fijar `pyobjc<13` hasta arreglarlo.
+8. Encender la conversación desde Ajustes como arriba, sin tocar el JSON, y que Option+Cmd abra un turno.
