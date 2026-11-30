@@ -16,7 +16,7 @@ teardown() { unset SAVIA_EFFECT_LEDGER SAVIA_CONTROL_DIR MERGE_SPRINT_HOME GH_ST
 
 ledger() { printf '%s\n' "$@" > "$SAVIA_EFFECT_LEDGER"; }
 
-@test "M17: 'abandoned' en minúsculas no es ABANDONED y queda INDETERMINATE" {
+@test "M17 invalid: 'abandoned' en minúsculas no es ABANDONED y queda INDETERMINATE" {
   ledger '{"effect_id":"lo1","state":"abandoned","executor":"a"}'
   sc pause --scope executor:a --reason x
   run sc reconcile; echo "$output"
@@ -34,15 +34,16 @@ ledger() { printf '%s\n' "$@" > "$SAVIA_EFFECT_LEDGER"; }
   [[ "$output" != *"REJECTED sub1"* ]]
 }
 
-@test "M18: una lista con ABANDONED como estado no es el estado ABANDONED" {
+@test "M18 invalid: una lista con ABANDONED como estado no es el estado ABANDONED" {
   ledger '{"effect_id":"lst1","state":["ABANDONED"],"executor":"a"}'
   sc pause --scope executor:a --reason x
   run sc reconcile; echo "$output"
   [ "$status" -eq 5 ]
   [[ "$output" == *"INDETERMINATE lst1"* ]]
+  [[ "$output" != *"REJECTED lst1"* ]]
 }
 
-@test "M19: ' ABANDONED ' con espacios no se normaliza y queda INDETERMINATE" {
+@test "M19 boundary: ' ABANDONED ' con espacios no se normaliza y queda INDETERMINATE" {
   ledger '{"effect_id":"sp1","state":" ABANDONED ","executor":"a"}'
   sc pause --scope executor:a --reason x
   run sc reconcile; echo "$output"
@@ -58,10 +59,17 @@ ledger() { printf '%s\n' "$@" > "$SAVIA_EFFECT_LEDGER"; }
   [ "$status" -eq 5 ]
   [[ "$output" == *"REJECTED ab1"* ]]
   [[ "$output" == *"INDETERMINATE p1"* ]]
-  tail -1 "$SAVIA_CONTROL_DIR/control.jsonl" | grep -q '"indeterminate":\["p1"\],"resolved":\["ab1"\]'
+  tail -1 "$SAVIA_CONTROL_DIR/control.jsonl" | python3 -I -c '
+import json, sys
+rec = json.load(sys.stdin)
+assert rec["op"] == "reconcile", rec
+scope = [s for s in rec["scopes"] if s["scope"] == "executor:a"]
+assert len(scope) == 1, rec
+assert scope[0]["indeterminate"] == ["p1"], rec
+assert scope[0]["resolved"] == ["ab1"], rec'
 }
 
-@test "R5 negativo: con el guion retirado presente y fallando, PREPARED sigue INDETERMINATE y no se invoca" {
+@test "R5 negativo (fail): con el guion retirado presente y fallando, PREPARED sigue INDETERMINATE y no se invoca" {
   local viejo="$R/scripts/effect-""ledger.py"
   printf '#!/usr/bin/env python3\nimport pathlib,sys\npathlib.Path(sys.argv[0]+".llamado").write_text("x")\nsys.exit(1)\n' > "$viejo"
   ledger '{"effect_id":"p2","state":"PREPARED","executor":"a","irreversible":true}'
@@ -70,4 +78,31 @@ ledger() { printf '%s\n' "$@" > "$SAVIA_EFFECT_LEDGER"; }
   [ "$status" -eq 5 ]
   [[ "$output" == *"INDETERMINATE p2 [executor:a] (irreversible"* ]]
   [ ! -e "$viejo.llamado" ]
+}
+
+@test "M18 empty: un estado de cadena vacía no es ABANDONED y queda INDETERMINATE" {
+  ledger '{"effect_id":"vac1","state":"","executor":"a"}'
+  sc pause --scope executor:a --reason x
+  run sc reconcile; echo "$output"
+  [ "$status" -eq 5 ]
+  [[ "$output" == *"INDETERMINATE vac1"* ]]
+  [[ "$output" != *"REJECTED vac1"* ]]
+}
+
+@test "M18 boundary: ABANDONED con sufijo (ABANDONED_OK) no es ABANDONED y queda INDETERMINATE" {
+  ledger '{"effect_id":"suf1","state":"ABANDONED_OK","executor":"a"}'
+  sc pause --scope executor:a --reason x
+  run sc reconcile; echo "$output"
+  [ "$status" -eq 5 ]
+  [[ "$output" == *"INDETERMINATE suf1"* ]]
+  [[ "$output" != *"REJECTED suf1"* ]]
+}
+
+@test "R5 zero: un estado numérico 0 no casa con ninguna fila y queda INDETERMINATE" {
+  ledger '{"effect_id":"cero1","state":0,"executor":"a"}'
+  sc pause --scope executor:a --reason x
+  run sc reconcile; echo "$output"
+  [ "$status" -eq 5 ]
+  [[ "$output" == *"INDETERMINATE cero1"* ]]
+  [[ "$output" != *"REJECTED cero1"* ]]
 }
