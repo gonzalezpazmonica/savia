@@ -293,3 +293,17 @@ git_fx() {
   [[ "$output" == *".opencode/plugins/p.ts:2:"* ]]
   [[ "$output" == *".opencode/plugins/m.ts:2:"* ]]
 }
+
+@test "D4b/M32b: un < con espacio antes de la regex sigue abriendo regex" {
+  write_fx .opencode/plugins/c.ts $'if (n < /`/.source.length) n = 0;\nexecSync(cmd);'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".opencode/plugins/c.ts:2:"* ]]
+}
+
+@test "M30: una / en contexto de regex sin cierre en su línea no se cierra en la siguiente" {
+  write_fx .opencode/plugins/n.tsx $'const el = <span>/\n{execSync(`ls ${x}`)}\n</span>;'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".opencode/plugins/n.tsx:2:"* ]]
+}

@@ -2,7 +2,7 @@
 
 Fecha: 2026-11-30. Objeto: `scripts/lint-execsync-cadena.sh` de `e964388be`.
 Suite base: `tests/test-lint-execsync-cadena.bats` (16 tests, verde).
-Suite nueva: `tests/test-lint-execsync-mutantes.bats` (22 tests, verde).
+Suite nueva: `tests/test-lint-execsync-mutantes.bats` (27 tests, verde).
 
 Es un detector: un mutante vivo significa que el lint deja pasar un
 `execSync(`…${x}…`)` nuevo y sale 0 (lección L8). Un test que pasa también con el
@@ -10,9 +10,12 @@ mutante no protege nada (L15).
 
 Método: 49 mutantes dirigidos. Cada uno es una sustitución de texto única, con
 comprobación de que el patrón aparece una sola vez. Se aplica a una copia del lint
-ya arreglado bajo `~/.cache/quema-tmp/`. Cada copia corre las dos suites con bats
-(`LINT_UNDER_TEST` apunta a la copia). La columna «suite base» indica si la suite
-de #1716 sola lo mataba. Los mutantes M18, M20 y M25-M30 tocan el código
+ya arreglado bajo `~/.cache/quema-tmp/`. Cada copia corre las dos suites con bats.
+La suite nueva lee `LINT_UNDER_TEST`, que apunta a la copia. La suite base no lo
+lee (`LINT` es fijo), así que el arnés la ejecuta desde una copia derivada fuera
+del repo con dos sustituciones de texto: `REPO_ROOT` fijo al worktree y
+`LINT="${LINT_UNDER_TEST:-…}"`. Los tests de la base no cambian. La columna
+«suite base» indica si la suite de #1716 sola lo mataba. Los mutantes M18, M20 y M25-M30 tocan el código
 añadido por los arreglos de esta auditoría.
 
 ## Defectos encontrados (los cuatro daban 0 hallazgos)
@@ -86,10 +89,24 @@ arreglos en `21f4bdc26` y `141538b8c`.
 | M28 | regex sin escapes | sobrevive | muere |
 | M29 | regex tras `return` no reconocida | sobrevive | muere |
 | M30 | regex sin cerrar en la línea se toma por regex | sobrevive | muere |
+| M31 | `++`/`--` postfijo abre regex (D4b revertido) | — | muere |
+| M31b | solo `++` reconocido, `--` abre regex | — | muere |
+| M31c | solo `--` reconocido, `++` abre regex | — | muere |
+| M31d | todo `+`/`-` anula la regex (también el binario) | — | muere |
+| M32 | `</` de JSX abre regex (D4b revertido) | — | muere |
+| M32b | todo `<` anula la regex (también `n < /x/`) | — | muere |
 
-Puntuación: suite base 17/49 (34,7 %); base + nueva 49/49 (100 %). No hay
-mutantes equivalentes. M30 sobrevivió a la primera pasada de la suite nueva;
-lo mata el fichero `s.ts` (`c++ / 2` … `1 / 3`) del primer test D4.
+Puntuación: suite base 17/49 (34,7 %); base + nueva 49/49 (100 %) en la primera
+ronda. «100 %» vale para los mutantes elegidos, no para todo el lexer: la
+revisión de la ronda 1 encontró que el contexto de regex de D4 daba falsos
+negativos con `c++ / 2; execSync(…); 1 / 3` o `</td>…{execSync(…)}…</td>` en
+una sola línea (D4b), y ningún mutante lo cubría. Ronda 2: D4b arreglado y
+seis mutantes más (M31-M32b, «—» en suite base: el código no existe en #1716),
+todos muertos por la suite nueva. Los 49 de la primera ronda se repitieron contra
+el lint con D4b: 48 seguían muertos y M30 revivió, porque `c++ / 2` (el
+fichero `s.ts` que lo mataba) ya no abre regex. Lo mata ahora el test «M30»
+(`<span>/` sin cierre en su línea, `execSync` en la siguiente). Total: 55/55.
+No hay mutantes equivalentes.
 
 ## TDD (rojo contra el código o el mutante)
 
@@ -111,11 +128,29 @@ not ok 1 D4: regex con acento grave o comilla no oculta las llamadas siguientes
 not ok 2 D4: la división no se toma por regex y exec( dentro de una regex no cuenta
 ```
 
-Contra el mutante M30:
+Contra el mutante M30 (ronda 1, antes de D4b):
 
 ```
 not ok 1 D4: regex con acento grave o comilla no oculta las llamadas siguientes
 #   `[[ "$output" == *".opencode/plugins/s.ts:2:"* ]]' failed
+```
+
+Contra el mutante M30 (ronda 2, sobre el lint con D4b):
+
+```
+not ok 27 M30: una / en contexto de regex sin cierre en su línea no se cierra en la siguiente
+```
+
+Contra el mutante M32b:
+
+```
+not ok 26 D4b/M32b: un < con espacio antes de la regex sigue abriendo regex
+```
+
+Contra el lint antes de D4b (`a92c0c7a6`):
+
+```
+not ok 23 D4b/M31-M32: ++, -- y </ de JSX no abren regex aunque haya otra / en la línea
 ```
 
 Los demás supervivientes de la suite base mueren con el test que lleva su id en
