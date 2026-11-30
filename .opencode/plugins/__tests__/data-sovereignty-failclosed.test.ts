@@ -122,3 +122,39 @@ test("proyectos: docs/<proyectos>/ (no ignorado) bloquea", async () => {
 test("proyectos: fuera de todo repo se conserva la exención", async () => {
   await expect(write(join(ws, "norepo", PJ, "a", "x.md"), "clave " + KEY)).resolves.toBeUndefined();
 });
+
+// ── Revisión de #1695 (corrección, P2-4): «IP interna avisa» solo en $CLAUDE_PROJECT_DIR/projects/ ──
+
+const IP_TXT = ["Servidor en 192", "168", "1", "100 puerto 8080"].join(".");
+function gitInit(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  spawnSync("/usr/bin/git", ["-C", dir, "init", "-q"]);
+}
+
+test("projects/: IP interna en docs/projects/ (no es un proyecto del workspace) bloquea", async () => {
+  gitInit(ws);
+  await expect(write(join(ws, "docs", PJ, "x.md"), IP_TXT)).rejects.toThrow(/BLOCKED/);
+});
+
+test("projects/: IP interna en un projects/ de otro repo (fuera del workspace) bloquea", async () => {
+  gitInit(ws);
+  const other = mkdtempSync(join(tmpdir(), "dsg-otro-"));
+  gitInit(other);
+  await expect(write(join(other, PJ, "pub", "x.md"), IP_TXT)).rejects.toThrow(/BLOCKED/);
+});
+
+test("projects/ (control): IP interna en un proyecto público del workspace avisa, no bloquea", async () => {
+  gitInit(ws);
+  await expect(write(join(ws, PJ, "pub", "x.md"), IP_TXT)).resolves.toBeUndefined();
+});
+
+test("projects/ (control): ruta relativa a un proyecto público del workspace avisa, no bloquea", async () => {
+  gitInit(ws);
+  const prev = process.cwd();
+  process.chdir(ws);
+  try {
+    await expect(write(`${PJ}/pub/x.md`, IP_TXT)).resolves.toBeUndefined();
+  } finally {
+    process.chdir(prev);
+  }
+});

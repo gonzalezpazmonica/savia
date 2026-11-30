@@ -154,6 +154,42 @@ make_repo() {
   [ "$status" -eq 2 ]
 }
 
+# Revisión de #1695 (corrección, P2-4): la rebaja «IP interna avisa» es solo para los proyectos de
+# producto de este workspace ($CLAUDE_PROJECT_DIR/projects/), no para cualquier segmento «projects/».
+IP_TXT="Servidor en 192.168""1.100 puerto 8080"
+IP_TXT="${IP_TXT/168/168.}"
+
+@test "projects/: IP interna en docs/projects/ (no es un proyecto del workspace) bloquea" {
+  make_repo
+  run gate "$R/docs/projects/x.md" "$IP_TXT"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"internal_ip"* ]]
+}
+
+@test "projects/: IP interna en un projects/ de otro repo (fuera del workspace) bloquea" {
+  make_repo
+  O="$BATS_TEST_TMPDIR/otro"
+  mkdir -p "$O/projects/pub"
+  git -C "$O" init -q
+  run gate "$O/projects/pub/x.md" "$IP_TXT"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"internal_ip"* ]]
+}
+
+@test "projects/ (control): IP interna en un proyecto público del workspace avisa, no bloquea" {
+  make_repo
+  run gate "$R/projects/pub/src/x.md" "$IP_TXT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"IP interna"* ]]
+}
+
+@test "projects/ (control): ruta relativa a un proyecto público del workspace avisa, no bloquea" {
+  make_repo
+  cd "$R"
+  run gate "projects/pub/src/x.md" "$IP_TXT"
+  [ "$status" -eq 0 ]
+}
+
 @test "projects/: fuera de todo repo se conserva la exención" {
   run gate "$BATS_TEST_TMPDIR/norepo/projects/a/x.md" "clave $KEY"
   [ "$status" -eq 0 ]
