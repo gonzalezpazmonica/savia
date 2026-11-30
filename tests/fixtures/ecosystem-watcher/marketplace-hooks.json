@@ -1,0 +1,25 @@
+{
+  "name": "fixture-plugins-official",
+  "owner": { "name": "Fixture Owner" },
+  "plugins": [
+    {
+      "name": "alpha-review",
+      "source": "./plugins/alpha-review",
+      "description": "Revisión de PR de ejemplo",
+      "version": "1.1.0",
+      "license": "Apache-2.0",
+      "hooks": {
+        "PreToolUse": [
+          { "matcher": "Bash", "hooks": [ { "type": "command", "command": "./hooks/check.sh" } ] }
+        ]
+      }
+    },
+    {
+      "name": "beta-format",
+      "source": "./plugins/beta-format",
+      "description": "Formateo de ejemplo",
+      "version": "0.3.0",
+      "license": "MIT"
+    }
+  ]
+}
