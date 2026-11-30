@@ -231,6 +231,7 @@ no están unificados como **métrica de aprendizaje del bucle**.
 Evidencia: `lifecycle.jsonl` local tenía 0 de 30 transiciones con métrica y las activaciones
 de la operadora alimentaban la curva de calibración como acierto. Regla: en el gate de promoción
 una métrica ausente, parcial o no numérica cuenta como **«no medido»** y nunca como gate pasado.
+Motivo de la versión: decisión humana (dato nuevo: recuento del registro de ciclo de vida).
 
 - AC-3.6. `canary → active` sin `--metric-before` y `--metric-after` numéricas sale con 5, deja
          el fichero intacto y registra `metric: "no medido"` con el motivo (`reason`) de la persona.
