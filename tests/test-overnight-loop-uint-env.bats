@@ -11,10 +11,17 @@
 # para con un mensaje que nombra la variable y no lanza ninguna tarea.
 # Ref: ~/.savia lecciones L1 (clase), docs/evidence/mutacion/20261129-barridos-b-supervivientes.md
 
+load fixtures/savia-control/setup
+
 setup() {
     cd "$BATS_TEST_DIRNAME/.."
-    LOOP="$PWD/scripts/overnight-sprint-loop.sh"
-    T="$BATS_TEST_TMPDIR"
+    # El bucle consulta el plano de control (SE-498 F1) desde la ubicación del script:
+    # se ejecuta una copia en un repo temporal, nunca contra ~/.savia ni la marca real.
+    setup_control
+    for f in overnight-sprint-loop.sh overnight-sprint-state.sh recursion-guard-export.sh; do
+        cp "$SRC_ROOT/scripts/$f" "$R/scripts/"
+    done
+    LOOP="$R/scripts/overnight-sprint-loop.sh"
     export OVERNIGHT_COHERENCE_GATE=off
     python3 -I -c 'import json,sys; json.dump([{"id":1,"description":"tarea normal","status":"pending"}], open(sys.argv[1],"w"))' "$T/tasks.json"
     # Centinela creado hoy: no puede existir antes del test.
