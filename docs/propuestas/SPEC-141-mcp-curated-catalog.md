@@ -175,6 +175,11 @@ Slice 1 actúa como probe: si Context7 stdio se integra sin OAuth complicado y r
 
 ## Enmienda 2026-12-01 (aprobada por la operadora en pregunta interactiva)
 
+**Motivo de la versión:** decisión humana — la operadora adoptó A3 el
+2026-12-01 en pregunta interactiva: «la plantilla de Context7 fija la versión y
+declara su egreso y su nivel N1; la auditoría de MCP falla si una plantilla se
+ejecuta sin versión fijada».
+
 Origen: análisis de ideas externas del 2026-11-29, propuesta A3. La plantilla
 de Context7 se ejecutaba con `npx -y @upstash/context7-mcp` sin versión, así
 que cada arranque corría lo que el registro hubiera publicado en ese momento.
