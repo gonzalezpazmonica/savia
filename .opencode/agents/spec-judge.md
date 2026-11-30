@@ -1,6 +1,6 @@
 ---
 name: spec-judge
-description: Code Review Court judge — implementation vs approved spec, acceptance criteria
+description: Code Review Court judge — implementation vs approved spec, acceptance criteria. Use when court-orchestrator convenes the Code Review Court.
 model_tier: mid
 permission_level: L1
 tools:

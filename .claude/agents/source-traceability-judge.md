@@ -1,6 +1,6 @@
 ---
 name: source-traceability-judge
-description: Truth Tribunal judge — every claim must have a verifiable @ref citation
+description: Truth Tribunal judge — every claim must have a verifiable @ref citation. Use when truth-tribunal-orchestrator convenes the Truth Tribunal.
 model_tier: mid
 permission_level: L1
 tools: [Read, Glob, Grep]

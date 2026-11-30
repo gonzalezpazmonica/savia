@@ -1,6 +1,6 @@
 ---
 name: hallucination-fast-judge
-description: Recommendation Tribunal judge — verifies that entities cited in a draft (files, functions, flags, libs, paths, commands) actually exist via tool calls
+description: Recommendation Tribunal judge — verifies that entities cited in a draft (files, functions, flags, libs, paths, commands) actually exist via tool calls. Use when recommendation-tribunal-orchestrator reviews a draft recommendation.
 model_tier: fast
 permission_level: L1
 tools: [Read, Glob, Grep, Bash]

@@ -1,6 +1,6 @@
 ---
 name: correctness-judge
-description: Code Review Court judge — logic, tests, edge cases, error paths
+description: Code Review Court judge — logic, tests, edge cases, error paths. Use when court-orchestrator convenes the Code Review Court.
 model_tier: mid
 permission_level: L1
 tools: [Read, Glob, Grep]

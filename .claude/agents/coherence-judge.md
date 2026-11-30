@@ -1,6 +1,6 @@
 ---
 name: coherence-judge
-description: Truth Tribunal judge — internal consistency (sums, dates, entities)
+description: Truth Tribunal judge — internal consistency (sums, dates, entities). Use when truth-tribunal-orchestrator convenes the Truth Tribunal.
 model_tier: mid
 permission_level: L1
 tools: [Read, Bash]

@@ -1,6 +1,6 @@
 ---
 name: architecture-judge
-description: Code Review Court judge — boundaries, coupling, layer violations, patterns
+description: Code Review Court judge — boundaries, coupling, layer violations, patterns. Use when court-orchestrator convenes the Code Review Court.
 model_tier: mid
 permission_level: L1
 tools: [Read, Glob, Grep]
