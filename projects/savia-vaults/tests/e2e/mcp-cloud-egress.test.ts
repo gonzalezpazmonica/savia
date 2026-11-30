@@ -123,6 +123,36 @@ describe('SE-436 §5: N3+ no sale por MCP a un cliente de nube', () => {
     }
   }, 60000);
 
+  // Revisión r2 P1-1 (corrección y seguridad): `vault_write` no es lectura, pero sus avisos (título duplicado, notas
+  // vecinas, conflictos abiertos) citan títulos y valores de OTRAS notas de la cúpula. En una N3+ con cliente de nube,
+  // la escritura se hace y los avisos no salen; con modelo local declarado salen como siempre.
+  const WRITE = { vault: 'conf', path: 'nueva.md', content: '# Nueva\n\nVer [[nota]].\n' };
+  it('vault_write en una cúpula N3 con cliente de nube no devuelve títulos de otras notas en los avisos', async () => {
+    const c = await start();
+    try {
+      const w = await c.callTool({ name: 'vault_write', arguments: WRITE });
+      expect(w.isError, text(w)).not.toBe(true);
+      expect(text(w)).not.toContain('Confidencial');
+      expect(text(w)).not.toContain('NEIGHBOR_NOTE');
+      expect(text(w)).toContain('warnings_unavailable');
+      expect(text(w)).toContain('LEVEL_NOT_ALLOWED');
+    } finally {
+      await c.close();
+    }
+  }, 60000);
+
+  it('vault_write en una cúpula N3 con modelo local declarado sí devuelve los avisos', async () => {
+    const c = await start('local');
+    try {
+      const w = await c.callTool({ name: 'vault_write', arguments: WRITE });
+      expect(w.isError, text(w)).not.toBe(true);
+      expect(text(w)).toContain('NEIGHBOR_NOTE');
+      expect(text(w)).toContain('Confidencial');
+    } finally {
+      await c.close();
+    }
+  }, 60000);
+
   // Revisión r1 P1-A: `SAVIA_VAULTS_CLIENT` se fija en el entorno del servidor MCP, que el guard del motor no ve.
   // Si el servidor está declarado local y la sesión es de nube (OpenCode alternando Ollama y Claude), un «*» que
   // incluyera N3 devolvería N3 a la nube sin que nadie lo pare. Por eso «*» nunca incluye N3+, tampoco en local:
