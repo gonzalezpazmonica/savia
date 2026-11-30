@@ -58,6 +58,13 @@ run_gate() {
   echo "$output"
 }
 
+# una_sola_linea — la salida del gate tiene una sola línea de resultado («confid: …»): una rama de
+# fallo que no corte con return añade una segunda línea («PASS …» o «FAIL: …») tras la primera.
+# Se cuentan solo esas líneas; el stderr de mkdir o git que recoge `run` no cuenta.
+una_sola_linea() {
+  [ "$(printf '%s\n' "$output" | grep -cE '^(confid: |PASS|FAIL)')" -eq 1 ]
+}
+
 @test "mut: el escáner de la base recibe --pr-base <sha de la base> --repo <raíz> y TMPDIR propio" {
   recording_scanner; commit_all base
   local base; base=$(git -C "$FX" rev-parse HEAD)
@@ -89,6 +96,7 @@ run_gate() {
   run_gate
   [ "$status" -eq 1 ]
   [[ "$output" == *"confid: FAIL: no se pudo resolver la base de merge con origin/main"* ]]
+  una_sola_linea
 }
 
 @test "mut: no se puede crear el temporal → FAIL cerrado" {
@@ -99,6 +107,7 @@ run_gate() {
   run_gate
   [ "$status" -eq 1 ]
   [[ "$output" == *"confid: FAIL: no se pudo crear el directorio temporal"* ]]
+  una_sola_linea
 }
 
 @test "mut: el temporal se borra tras ejecutar el escáner de la base" {
@@ -117,6 +126,7 @@ run_gate() {
   run_gate
   [ "$status" -eq 1 ]
   [[ "$output" == *"no tiene scripts/confidentiality-scan.sh"* ]]
+  una_sola_linea
   [ -d "$RT" ]
   [ -z "$(ls -A "$RT")" ]
 }
@@ -128,6 +138,7 @@ run_gate() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"no tiene el modo --pr-base"* ]]
   [ -d "$RT" ]
+  una_sola_linea
   [ -z "$(ls -A "$RT")" ]
 }
 
@@ -154,6 +165,7 @@ run_gate() {
   run_gate --base no-existe-esta-ref
   [ "$status" -eq 1 ]
   [[ "$output" == *"confid: FAIL: base desconocida: no-existe-esta-ref"* ]]
+  una_sola_linea
 }
 
 @test "mut: fuera de git, el escáner del árbol que bloquea → FAIL, sin pasar a la ruta de la base" {
@@ -184,4 +196,45 @@ run_gate() {
   [[ "$output" != *"origin/main"* ]]
   [[ "$output" != *"FAIL"* ]]
   [ ! -e "$RT" ]
+}
+
+@test "mut: con SLDC_GATE_ROOT y el gate fuera del repo, escanea ROOT con el escáner de la base" {
+  recording_scanner; commit_all base
+  local base; base=$(git -C "$FX" rev-parse HEAD)
+  mark_base
+  echo cambio > "$FX/b.txt"; commit_all cambio
+  local g="$BATS_TEST_TMPDIR/g"
+  mkdir -p "$g/scripts"
+  cp "$GATE" "$g/scripts/standards-compliance-gate.sh"
+  # Escáner del árbol junto al gate: aprueba siempre. Si el gate lo usa, el mensaje lo delata.
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$g/scripts/confidentiality-scan.sh"
+  chmod +x "$g/scripts/confidentiality-scan.sh"
+  cd "$g"
+  GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" run env SLDC_GATE_ROOT="$FX" RUNNER_TEMP="$RT" \
+    bash "$g/scripts/standards-compliance-gate.sh" --check confid
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"confid: PASS (escáner de la base ${base:0:12})"* ]]
+  [[ "$output" != *"árbol de trabajo"* ]]
+  [ "$(sed -n 3p "$LOG")" = "--repo" ]
+  [ "$(cd "$(sed -n 4p "$LOG")" && pwd -P)" = "$(cd "$FX" && pwd -P)" ]
+}
+
+@test "mut: fuera de git, el escáner del árbol recibe solo --pr" {
+  local nogit="$BATS_TEST_TMPDIR/nogit"
+  mkdir -p "$nogit/scripts"
+  cat > "$nogit/scripts/confidentiality-scan.sh" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$@" > "$LOG"
+exit 0
+EOF
+  chmod +x "$nogit/scripts/confidentiality-scan.sh"
+  cp "$GATE" "$nogit/scripts/standards-compliance-gate.sh"
+  cd "$nogit"
+  GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" run env -u SLDC_GATE_ROOT RUNNER_TEMP="$RT" \
+    bash "$nogit/scripts/standards-compliance-gate.sh" --check confid
+  echo "$output"
+  cat "$LOG"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$LOG")" = "--pr" ]
 }
