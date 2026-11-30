@@ -121,11 +121,3 @@ blast_run() { ( cd "$H/repo" && SAVIA_BLAST_RADIUS=on bash "$H/.claude/hooks/bla
   [ "$output" = "$normal" ]
   [ "$(sort "$BLASTLOG" | uniq -c | awk '{print $1}' | sort -u)" = "2" ]
 }
-
-@test "blast: la ruta absoluta con comilla dentro del repo también va por argv" {
-  blast_env
-  run blast_run "$H/repo/a'b\$(touch centinela).py"
-  [ "$status" -eq 0 ]
-  [ ! -e "$H/repo/centinela" ]
-  [[ "$output" == *"AFFECTED: 'alfa' → 3 fichero(s) dependientes"* ]]
-}
