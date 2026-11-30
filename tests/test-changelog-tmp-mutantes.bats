@@ -4,15 +4,16 @@
 # Mata los supervivientes de la suite base: limpieza por glob que alcanza temporales ajenos,
 # rm sin comillas, fallo de mktemp no comprobado, merge sin abortar o rc 0 al fallar mktemp,
 # y nombre de mktemp -u ya ocupado por otro proceso. Informe: docs/evidence/mutacion/pr1704-changelog-tmp.md
-# Safety: sandbox propio bajo ~/.cache/quema-tmp (o BATS_TEST_TMPDIR); nunca toca red ni repos reales.
+# Safety: sandbox propio bajo BATS_TEST_TMPDIR (o QUEMA_TMP_BASE si viene en el entorno);
+# nunca toca red ni repos reales.
 
 ROOT_DIR="$BATS_TEST_DIRNAME/.."
 GATES="$ROOT_DIR/scripts/pr-plan-gates.sh"
 RPC="$ROOT_DIR/scripts/resolve-pr-conflicts.sh"
 
 setup() {
-  local base="${QUEMA_TMP_BASE:-$HOME/.cache/quema-tmp/test-changelog-tmp-mutantes}"
-  mkdir -p "$base" 2>/dev/null || base="$BATS_TEST_TMPDIR"
+  local base="${QUEMA_TMP_BASE:-$BATS_TEST_TMPDIR}"
+  mkdir -p "$base"
   SB=$(mktemp -d "$base/mut.XXXXXX")
   export TMPDIR="$SB/tmp"; mkdir -p "$TMPDIR"
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
