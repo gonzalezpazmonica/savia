@@ -5,13 +5,13 @@ Fecha: 2026-11-30. Objeto: commit 111975196 en `origin/main`, solo las líneas q
 resolución de la base, temporal, `git show` del escáner de la base, comprobación de `--pr-base)`,
 ejecución y veredicto).
 Suite base: `tests/test-standards-gate-escaner-base.bats` (8 tests, verde).
-Suite nueva: `tests/test-standards-gate-escaner-base-mutantes.bats` (12 tests, verde).
+Suite nueva: `tests/test-standards-gate-escaner-base-mutantes.bats` (14 tests, verde).
 
 Por qué importa (L7): si un mutante de estas líneas sobrevive, una PR puede volver a rebajar el gate
 que la juzga sin que ningún test lo note.
 
-Método: 32 mutantes dirigidos. Cada uno es una sustitución de texto con una sola aparición en una
-copia del gate bajo `~/.cache/quema-tmp/mut-1711-standards-gate/` (M22 son dos sustituciones). Las dos
+Método: 32 mutantes dirigidos (M01-M32), más los 7 que añadió la revisión r1 (M33-M39). Cada uno es una sustitución de texto con una sola aparición en una
+copia temporal del gate fuera del repo (M22 son dos sustituciones). Las dos
 suites corren contra cada copia con `GATE_SRC=<mutante>`, igual que la suite base enseña el rojo contra
 otra versión del gate. Además se pasó `scripts/mutation-audit.sh --mutants 10` como contraste. El
 código de producción no se ha tocado: el gate está en las PR abiertas #1706 y #1712.
@@ -22,8 +22,9 @@ código de producción no se ha tocado: el gate está en las PR abiertas #1706 y
 Los 2 en verde son «escáner igual en base y rama, que bloquea/aprueba»: no distinguen base de checkout
 y fijan que el comportamiento de siempre no cambia. Eso es lo que debían fijar.
 
-`tests/test-standards-gate-escaner-base-mutantes.bats` contra `111975196^`: 11 de 12 en rojo. El verde
-es el 12 («fuera de git y en verde, no intenta la ruta de la base»). En el padre no existía esa ruta.
+`tests/test-standards-gate-escaner-base-mutantes.bats` contra `111975196^`: 12 de 14 en rojo. Los verdes
+son el 12 («fuera de git y en verde, no intenta la ruta de la base»), porque en el padre no existía esa
+ruta, y el 14 («fuera de git, solo `--pr`»), porque el padre ya llamaba al escáner con `--pr`.
 
 ## Resultado
 
@@ -42,6 +43,11 @@ los de la suite nueva. Numeración de la suite nueva:
 10. `--base` desconocida → el mensaje dice «base desconocida»
 11. fuera de git, el escáner del árbol que bloquea → FAIL
 12. fuera de git y en verde, no intenta además la ruta de la base
+13. con `SLDC_GATE_ROOT` y el gate fuera del repo, escanea ROOT con el escáner de la base
+14. fuera de git, el escáner del árbol recibe solo `--pr`
+
+Los tests 3, 4, 6, 7 y 10 afirman además que el gate da una sola línea de resultado
+(`una_sola_linea`): una rama de fallo que no corte con `return` añade una segunda.
 
 | Mutante | Qué rompe | Base | Nueva |
 |---|---|---|---|
@@ -62,7 +68,7 @@ los de la suite nueva. Numeración de la suite nueva:
 | M15 | ignora `--base` (siempre merge-base) | 6, 7 | 9, 10 |
 | M16 | `--pr-base HEAD` en vez de la base | **sobrevivía** | 1 |
 | M17 | modo `--pr` en vez de `--pr-base <base>` | **sobrevivía** | 1 |
-| M18 | sin `--repo "$ROOT"` | **sobrevivía** | 1 |
+| M18 | sin `--repo "$ROOT"`, o `--repo` con otra raíz (`$SCRIPT_DIR/..`, R09) | **sobrevivía** | 1 (sin `--repo`), 13 (otra raíz) |
 | M19 | `git show` sin comprobar: temporal vacío si la base no tiene escáner | **sobrevivía** | 6 |
 | M20 | sin comprobar `--pr-base)` en el escáner de la base | 3 | 7, 8 |
 | M21 | patrón laxo `--pr-base` (sin «)») | **sobrevivía** | 8 |
@@ -77,8 +83,23 @@ los de la suite nueva. Numeración de la suite nueva:
 | M30 | PASS con rc ≠ 0 en la ruta de la base | 1, 4, 5, 6 | 1, 2, 5 |
 | M31 | fuera de git: condición de PASS invertida | 8 | 11, 12 |
 | M32 | sin `mkdir -p` de la raíz del temporal | **sobrevivía** | 1, 2, 5, 6, 7, 8 |
+| M33 (R30) | comprobación de git sobre `$SCRIPT_DIR` en vez de `$ROOT`: con el gate fuera del repo, ejecuta el escáner del árbol | **sobrevivía** | 13 |
+| M34 (R14) | `--base` desconocida: sin `return 0`, sigue con base vacía | **sobrevivía** | 10 |
+| M35 (R15) | sin merge-base: sin `return 0`, sigue con base vacía y ejecuta el escáner del índice de la PR | **sobrevivía** | 3 |
+| M36 (R16) | temporal no creable: sin `return 0` | **sobrevivía** | 4 |
+| M37 (R17) | la base no tiene escáner: sin `return 0` | **sobrevivía** | 6 |
+| M38 (R18) | escáner de la base sin `--pr-base)`: sin `return 0` | **sobrevivía** | 7 |
+| M39 (R20) | fuera de git: modo `--pr-base` en vez de `--pr` | **sobrevivía** | 14 |
 
-Supervivientes de la suite base: 19 de 32. Con las dos suites: 0 de 32.
+Supervivientes de la suite base: 26 de 39. Con las dos suites: 0 de 39.
+
+M33-M39 y la variante R09 de M18 los encontró la revisión r1 con una batería independiente (R01-R31);
+los 31 mueren ahora con las dos suites. R09 y M33 solo se ven si `SLDC_GATE_ROOT` apunta a un repo
+distinto del que contiene el gate: con el gate dentro del fixture, `ROOT == $SCRIPT_DIR/..` y no se
+distinguen. Hoy la CI no fija `SLDC_GATE_ROOT`, pero R09 escanea otro repo y M33 vuelve al escáner del
+checkout (L7). M34-M38 no cambian el veredicto (la primera línea sigue siendo FAIL), pero M35 ejecuta el
+escáner del índice de la PR. M39 falla cerrado con el escáner real (`--pr-base` sin commit sale 2), pero
+dejaba el modo sin fijar.
 
 Los mutantes que pedía el encargo, por su nombre:
 
@@ -108,7 +129,7 @@ superviviente, 5 equivalentes (líneas sin mutador aplicable). Puntuación: 80 %
 
 ## Defectos
 
-En las líneas de #1711: ninguno. Los 32 mutantes mueren y no hay supervivientes no equivalentes.
+En las líneas de #1711: ninguno. Los 39 mutantes mueren y no hay supervivientes no equivalentes.
 
 Fuera del alcance de la auditoría, pero de la misma clase L7 (**pendiente**, no es un test del bats):
 el job «Standards Compliance Gate» (`.github/workflows/ci.yml:719`) ejecuta
