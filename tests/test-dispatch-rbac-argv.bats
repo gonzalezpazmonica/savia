@@ -1,0 +1,169 @@
+#!/usr/bin/env bats
+# Clase L2 (dato dentro del programa) y L10 (fallo cerrado) en dos gates de permiso:
+#   scripts/subagent-dispatch-gate.sh  — decide si un modelo está permitido
+#   scripts/enterprise/rbac-check.sh   — decide si una persona puede ejecutar un comando
+# Ids, frontends, personas y comandos hostiles deben salir DENEGADOS, sin
+# ejecutar nada (centinela ausente) y, en rbac-check, con una decisión JSON
+# válida que coincide con el código de salida.
+
+DISPATCH="scripts/subagent-dispatch-gate.sh"
+RBAC="scripts/enterprise/rbac-check.sh"
+
+setup() {
+  cd "$BATS_TEST_DIRNAME/.."
+  REPO="$(pwd)"
+  T="$BATS_TEST_TMPDIR"
+  SENT="$T/centinela"
+  export HOME="$T/home"; mkdir -p "$HOME/.savia"
+  printf 'provider: real\n' > "$HOME/.savia/preferences.yaml"
+  # Proyecto falso: registro propio, sin otel-emit.
+  export CLAUDE_PROJECT_DIR="$T/proj"
+  mkdir -p "$CLAUDE_PROJECT_DIR/config" "$CLAUDE_PROJECT_DIR/tenants/acme"
+  cat > "$CLAUDE_PROJECT_DIR/config/model-registry.json" <<'JSON'
+{"models": ["real/model-a"], "native_aliases": {"claude-code": ["sonnet"]}}
+JSON
+  # opencode falso: lista un único modelo (la vía de respaldo del gate).
+  mkdir -p "$T/bin"
+  printf '#!/bin/sh\necho real/model-b\n' > "$T/bin/opencode"
+  chmod +x "$T/bin/opencode"
+  export PATH="$T/bin:$PATH"
+  unset SAVIA_MODEL_HEAVY SAVIA_MODEL_MID SAVIA_MODEL_FAST
+  cat > "$CLAUDE_PROJECT_DIR/tenants/acme/rbac.yaml" <<'YAML'
+roles:
+  dev:
+    commands: ["sprint-*"]
+users:
+  ana:
+    role: dev
+YAML
+}
+
+teardown() { cd /; }
+
+dispatch() { run bash "$REPO/$DISPATCH" --agent x --model "$1"; }
+
+hostile_ids() {
+  printf '%s\n' "x' or True or '" "'''" "\$(touch $SENT)" "'+__import__('os').system('touch $SENT')+'" ".*" "-e"
+}
+
+@test "dispatch: un id válido del registro sigue permitido" {
+  dispatch real/model-a
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK: x → real/model-a"* ]]
+}
+
+@test "dispatch: un id válido de opencode sigue permitido" {
+  dispatch real/model-b
+  [ "$status" -eq 0 ]
+}
+
+@test "dispatch: ids hostiles salen denegados y sin centinela" {
+  while IFS= read -r id; do
+    dispatch "$id"
+    [ "$status" -eq 1 ] || { echo "PERMITIDO: $id"; return 1; }
+    [ ! -e "$SENT" ] || { echo "CENTINELA: $id"; return 1; }
+  done < <(hostile_ids)
+}
+
+@test "dispatch: id con salto de línea sale denegado" {
+  dispatch "$(printf 'real/model-a\nx')"
+  [ "$status" -eq 1 ]
+  dispatch "$(printf 'x\nreal/model-b')"
+  [ "$status" -eq 1 ]
+}
+
+@test "dispatch: frontend hostil no permite ni ejecuta" {
+  for fe in "x', []) or True or ('" "'''" "\$(touch $SENT)" "x'+__import__('os').system('touch $SENT')+'"; do
+    SAVIA_FRONTEND="$fe" run bash "$REPO/$DISPATCH" --agent x --model "nada/nada"
+    [ "$status" -eq 1 ] || { echo "PERMITIDO con frontend: $fe"; return 1; }
+    [ ! -e "$SENT" ] || { echo "CENTINELA con frontend: $fe"; return 1; }
+  done
+}
+
+@test "dispatch: ruta de registro con comilla sigue funcionando" {
+  q="$T/pro'j"; mkdir -p "$q/config"
+  cp "$CLAUDE_PROJECT_DIR/config/model-registry.json" "$q/config/"
+  CLAUDE_PROJECT_DIR="$q" run bash "$REPO/$DISPATCH" --agent x --model real/model-a
+  [ "$status" -eq 0 ]
+}
+
+@test "dispatch: registro ilegible deniega" {
+  printf '{no es json' > "$CLAUDE_PROJECT_DIR/config/model-registry.json"
+  dispatch real/model-a
+  [ "$status" -eq 1 ]
+  printf '["real/model-a"]' > "$CLAUDE_PROJECT_DIR/config/model-registry.json"
+  dispatch real/model-a
+  [ "$status" -eq 1 ]
+}
+
+# ---------- rbac-check ----------
+
+rbac() { run bash "$REPO/$RBAC" --user "$1" --command "$2" --tenant "${3:-acme}"; }
+
+# La decisión es JSON válido y allowed coincide con el código de salida.
+assert_decision() {
+  local want="$1" rc="$status" out="$output"
+  printf '%s' "$out" | jq -e . >/dev/null || { echo "JSON inválido: $out"; return 1; }
+  local allowed; allowed="$(printf '%s' "$out" | jq -r '.allowed')"
+  if [ "$rc" -eq 0 ]; then [ "$allowed" = "true" ]; else [ "$allowed" = "false" ]; fi
+  [ "$rc" -eq "$want" ]
+  [ ! -e "$SENT" ] || { echo "CENTINELA"; return 1; }
+}
+
+@test "rbac: persona válida y comando de su rol sigue permitido" {
+  rbac ana sprint-status
+  assert_decision 0
+  [ "$(printf '%s' "$output" | jq -r .role)" = "dev" ]
+  [ "$(printf '%s' "$output" | jq -r .reason)" = "role-allowed" ]
+}
+
+@test "rbac: comando fuera del rol deniega con JSON" {
+  rbac ana deploy-prod
+  assert_decision 1
+  [ "$(printf '%s' "$output" | jq -r .reason)" = "role-denied" ]
+}
+
+@test "rbac: personas hostiles salen denegadas, JSON válido, sin centinela" {
+  for u in 'x" + __import__("os").system("touch '"$SENT"'") + "' '"""' "\$(touch $SENT)" "$(printf 'ana\nx')" 'a"b\c'; do
+    rbac "$u" sprint-status
+    assert_decision 1 || { echo "persona: $u"; return 1; }
+  done
+}
+
+@test "rbac: comando hostil sale denegado y vuelve intacto en el JSON" {
+  for c in 'sprint-x" + __import__("os").system("touch '"$SENT"'") + "' 'a"b\c' "\$(touch $SENT)"; do
+    rbac ana "$c"
+    assert_decision 1 || { echo "comando: $c"; return 1; }
+    [ "$(printf '%s' "$output" | jq -r .command)" = "$c" ]
+  done
+}
+
+@test "rbac: tenant con comilla doble en la ruta no ejecuta código" {
+  t='ac"+__import__("os").system("touch '"$SENT"'")+"me'
+  mkdir -p "$CLAUDE_PROJECT_DIR/tenants/$t"
+  cp "$CLAUDE_PROJECT_DIR/tenants/acme/rbac.yaml" "$CLAUDE_PROJECT_DIR/tenants/$t/"
+  rbac ana sprint-status "$t"
+  assert_decision 0
+  [ "$(printf '%s' "$output" | jq -r .tenant)" = "$t" ]
+}
+
+@test "rbac: sin PyYAML deniega aunque el comando aparezca en el fichero" {
+  mkdir -p "$T/noyaml"
+  printf 'raise ImportError("sin yaml")\n' > "$T/noyaml/yaml.py"
+  # python3 envoltorio: quita -I y antepone un yaml que falla al importar.
+  real="$(command -v python3)"; mkdir -p "$T/py"
+  printf '#!/bin/bash\na=(); for x in "$@"; do [ "$x" = -I ] || a+=("$x"); done\nPYTHONPATH=%q exec %q "${a[@]}"\n' "$T/noyaml" "$real" > "$T/py/python3"
+  chmod +x "$T/py/python3"
+  PATH="$T/py:$PATH" run bash "$REPO/$RBAC" --user ana --command "sprint-*" --tenant acme
+  assert_decision 1
+  [ "$(printf '%s' "$output" | jq -r .reason)" = "pyyaml-unavailable" ]
+}
+
+@test "rbac: rbac.yaml ilegible deniega con JSON" {
+  printf 'roles: [\n' > "$CLAUDE_PROJECT_DIR/tenants/acme/rbac.yaml"
+  rbac ana sprint-status
+  assert_decision 1
+  printf -- '- solo\n- una lista\n' > "$CLAUDE_PROJECT_DIR/tenants/acme/rbac.yaml"
+  rbac ana sprint-status
+  assert_decision 1
+}
