@@ -16,7 +16,7 @@
 
 En `tests/test-auditor-engine-una-linea.bats`, para cada `.bats` de `tests/`, las unidades del motor tienen que coincidir con `grep -cE '^@test '`.
 
-- En main fallan **87 ficheros** (2458 unidades analizadas frente a 2827 `@test`).
+- En main fallan **87 ficheros** (2207 unidades analizadas frente a 2588 `@test`). En todo `tests/`, el motor de main ve 24065 unidades y `grep` cuenta 24447 `@test`; con la rama son 24446 (la diferencia de 1 es la exclusión de abajo).
 - En la rama no falla ninguno, sobre 1067 ficheros.
 - Exclusión explícita, cuya necesidad también se comprueba: `tests/structure/test-se404-g13-v2.bats`. Tiene un `@test` generado dentro de un heredoc que grep cuenta, pero no es un test del fichero.
 
@@ -24,8 +24,8 @@ En `tests/test-auditor-engine-una-linea.bats`, para cada `.bats` de `tests/`, la
 
 Medido con el motor de main y con el de la rama sobre el mismo árbol:
 
-- Unidades analizadas: 2458 → 2827 (+369).
-- Hallazgos V1/V2 (los que bloquean) en el escaneo de repo: 0 → 0. Los 369 tests que ahora se ven no tienen aserciones anuladas, y `.ci-baseline/test-vacuity.count` (0) sigue cumpliéndose. **Ningún gate se pone rojo** y no se ha tocado ningún umbral ni ninguna línea base.
+- Unidades analizadas: 2207 → 2588 (+381) en los 87 ficheros que fallan el invariante en main; es la suma de la tabla de abajo. Una versión anterior de este informe decía 2458 → 2827 (+369), cifra que no sale de ninguna medida reproducible.
+- Hallazgos V1/V2 (los que bloquean) en el escaneo de repo: 0 → 0. Los 381 tests que ahora se ven no tienen aserciones anuladas, y `.ci-baseline/test-vacuity.count` (0) sigue cumpliéndose. **Ningún gate se pone rojo** y no se ha tocado ningún umbral ni ninguna línea base.
 - Puntuación (`total`) y `certified`: sin cambios en ningún fichero. Los nueve criterios miran el fichero entero, no los bloques, así que el arreglo solo afecta al análisis de vacuidad.
 - V3 (débiles, informativos): 106 → 106.
 - Prueba de que ahora bloquea: en una copia de `tests/test-se496-authority-kernel.bats`, la línea 38 se cambió a `{ run $X check D01; [ "$output" = "OK" ] || true; }`. El motor de main informa `[]` y el de la rama, `V1` en la línea 38.
