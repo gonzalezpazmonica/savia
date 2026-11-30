@@ -78,13 +78,14 @@ lint() { run bash "$LINT" --root "$FX"; }
 }
 
 @test "R11: una entrada de la lista base no cubre el mismo texto en otro fichero" {
-  write_fx .opencode/plugins/a.ts 'const rx = new RegExp(x);'
+  # a.ts ya no tiene el caso; el mismo texto aparece en z.ts: es nuevo.
+  write_fx .opencode/plugins/a.ts 'const ok = 1;'
   write_fx .opencode/plugins/z.ts 'const rx = new RegExp(x);'
   base_fx $'.opencode/plugins/a.ts\tconst rx = new RegExp(x);'
   lint
   [ "$status" -eq 1 ]
   [[ "$output" == *".opencode/plugins/z.ts:1:"* ]]
-  [[ "$output" != *".opencode/plugins/a.ts:1:"* ]]
+  [[ "$output" == *"AVISO"*"a.ts"* ]]
 }
 
 @test "R12: una entrada de la lista base cubre una sola aparición" {

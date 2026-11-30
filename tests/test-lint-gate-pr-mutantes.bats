@@ -141,6 +141,18 @@ EOF
   [ "$status" -eq 1 ]
 }
 
+@test "G32: cargar de la base scripts/x.sh.bak no blanquea scripts/x.sh" {
+  wf pref.yml pull_request '"git show \"$BASE_SHA:scripts/x.sh.bak\" > /dev/null; bash scripts/x.sh"'
+  lint
+  [ "$status" -eq 1 ]
+  wf pref.yml pull_request '"git show origin/${{ github.base_ref }}:scripts/x.sh.bak; bash scripts/x.sh"'
+  lint
+  [ "$status" -eq 1 ]
+  wf pref.yml pull_request '"git show \"$BASE_SHA:scripts/x.sh\" > scripts/x.sh; bash scripts/x.sh"'
+  lint
+  [ "$status" -eq 0 ]
+}
+
 @test "G08: cargar un guion de la base no blanquea otro guion del checkout en el mismo paso" {
   cat > "$W/mezcla.yml" <<'EOF'
 on: pull_request
