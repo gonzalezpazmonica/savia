@@ -2,7 +2,7 @@
 
 Fecha: 2026-11-30. Objeto: `scripts/lint-execsync-cadena.sh` de `e964388be`.
 Suite base: `tests/test-lint-execsync-cadena.bats` (16 tests, verde).
-Suite nueva: `tests/test-lint-execsync-mutantes.bats` (27 tests, verde).
+Suite nueva: `tests/test-lint-execsync-mutantes.bats` (32 tests, verde).
 
 Es un detector: un mutante vivo significa que el lint deja pasar un
 `execSync(`…${x}…`)` nuevo y sale 0 (lección L8). Un test que pasa también con el
@@ -95,8 +95,13 @@ arreglos en `21f4bdc26` y `141538b8c`.
 | M31d | todo `+`/`-` anula la regex (también el binario) | — | muere |
 | M32 | `</` de JSX abre regex (D4b revertido) | — | muere |
 | M32b | todo `<` anula la regex (también `n < /x/`) | — | muere |
+| M33 | `>` que cierra etiqueta JSX abre regex (D4c revertido) | — | muere |
+| M33b | todo `>` con un `<` antes en la línea anula la regex (también `a < b && n > /x/`) | — | muere |
+| M33c | `=>` en una línea con etiqueta no abre regex | — | muere |
+| M33d | `>` de un cierre `</b>` abre regex | — | muere |
+| M33e | `>` de un fragmento `<>` abre regex | — | muere |
 
-Puntuación: suite base 17/49 (34,7 %); base + nueva 49/49 (100 %) en la primera
+Puntuación: suite base 16/49 (32,7 %); base + nueva 49/49 (100 %) en la primera
 ronda. «100 %» vale para los mutantes elegidos, no para todo el lexer: la
 revisión de la ronda 1 encontró que el contexto de regex de D4 daba falsos
 negativos con `c++ / 2; execSync(…); 1 / 3` o `</td>…{execSync(…)}…</td>` en
@@ -106,7 +111,19 @@ todos muertos por la suite nueva. Los 49 de la primera ronda se repitieron contr
 el lint con D4b: 48 seguían muertos y M30 revivió, porque `c++ / 2` (el
 fichero `s.ts` que lo mataba) ya no abre regex. Lo mata ahora el test «M30»
 (`<span>/` sin cierre en su línea, `execSync` en la siguiente). Total: 55/55.
-No hay mutantes equivalentes.
+
+Ronda 3: la revisión de la ronda 2 encontró la misma clase con `>`: en
+`<td>/{execSync(…)}</td>` el `>` que cierra la etiqueta abría una regex que se
+cerraba en la `/` de `</td>` (D4c). Arreglo: un `>` no abre regex si el último
+`<` de la línea va seguido de letra, `/` o `>` (etiqueta, cierre o fragmento),
+salvo que sea `=>`. Cinco mutantes más (M33-M33e). Los 55 anteriores se
+repitieron contra el lint con D4c: 54 seguían muertos y M30 revivió otra vez,
+porque `<span>/` ya no es contexto de regex. Lo mata ahora el test «M30 tras
+D4c» (`<p>ruta: /`, `execSync` en la línea siguiente, `</p>` después).
+Total: 60/60. No hay mutantes equivalentes. Límite de D4c: si la etiqueta
+abre en otra línea, o en `a<b && n>/re/` sin espacios, la `/` se toma por
+división (la regex no se pone en blanco; solo oculta algo si su cuerpo lleva
+comillas).
 
 ## TDD (rojo contra el código o el mutante)
 
@@ -145,6 +162,23 @@ Contra el mutante M32b:
 
 ```
 not ok 26 D4b/M32b: un < con espacio antes de la regex sigue abriendo regex
+```
+
+Contra el lint antes de D4c (`4b72fd919`), suite nueva completa:
+
+```
+not ok 28 D4c/M33: > que cierra una etiqueta JSX no abre regex aunque el texto empiece por /
+not ok 30 D4c/M33c-M33e: => dentro de una etiqueta abre regex; fragmento <>/ y cierre </b>/ son texto
+```
+
+Contra M33b-M33e y M30 (ronda 3, sobre el lint con D4c), suite nueva:
+
+```
+M33b: not ok 29 D4c/M33b: tras un > de comparación o un => la regex con acento grave sigue reconocida
+M33c: not ok 30 D4c/M33c-M33e: => dentro de una etiqueta abre regex; fragmento <>/ y cierre </b>/ son texto
+M33d: not ok 28 D4c/M33 … y not ok 30 D4c/M33c-M33e …
+M33e: not ok 30 D4c/M33c-M33e …
+M30:  not ok 31 M30 tras D4c: «ruta: /» sin cierre en su línea no se cierra en el </p> de dos líneas después
 ```
 
 Contra el lint antes de D4b (`a92c0c7a6`):
