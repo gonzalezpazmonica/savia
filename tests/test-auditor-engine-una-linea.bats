@@ -6,6 +6,8 @@
 set -uo pipefail
 
 ENGINE="scripts/test-auditor-engine.py"
+# SCRIPT no se usa en los tests: es la declaración de objetivo que lee find_target() del auditor
+# (solo reconoce SCRIPT= o HOOK=). Sin ella, el auditor no asocia este fichero al motor.
 SCRIPT="scripts/test-auditor-engine.py"
 
 # Ficheros cuyo `grep -cE '^@test '` no es el número real de tests, por razones ajenas al motor.
