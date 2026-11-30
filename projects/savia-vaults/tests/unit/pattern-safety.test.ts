@@ -23,6 +23,38 @@ describe('unsafePatternReason', () => {
     }
   });
 
+  // Revisión r2 P1-1: un literal dentro de un grupo opcional, una alternancia o una aserción
+  // no separa; los escapes \x.. y \u.... son un solo átomo; {n,m} con m alta repite como sin cota.
+  it('rechaza secuencias cuyo separador no es obligatorio o cuya cota es alta (r2 P1-1)', () => {
+    const rep = (s: string, n: number) => s.repeat(n);
+    for (const p of [
+      `^${rep('a*(@)?', 7)}a*b$`,
+      `^${rep('a*(?:@)?', 6)}a*b$`,
+      `^${rep('a*(@|)', 8)}a*b$`,
+      `^${rep('a*(?!@)', 6)}a*b$`,
+      `^${rep('a*\\x40?', 4)}a*b$`,
+      `^${rep('a*\\x40', 4)}a*b$`,
+      `^${rep('a*\\u0040', 4)}a*b$`,
+      '^a{0,999}a{0,999}a{0,999}a{0,999}b$',
+      '^(a?a)*$',
+      '^(a?){25}a{25}$',
+      `^${rep('(a|a)', 22)}b$`,
+    ]) {
+      expect(unsafePatternReason(p), p).toMatch(/ReDoS/);
+    }
+  });
+
+  it('trata cada rama de la alternancia superior por separado (r2 P2-1)', () => {
+    for (const p of ['^a+|b+$', '^[a-z]+$|^[0-9]+$']) expect(unsafePatternReason(p), p).toBeUndefined();
+    expect(unsafePatternReason('^a+|a*a*b$')).toMatch(/ReDoS/);
+  });
+
+  it('sigue aceptando patrones habituales con grupos y escapes', () => {
+    for (const p of ['^-?\\d+(\\.\\d+)?$', '^[a-z]+(_|-)[0-9]+$', '^[a-z]+\\x40[a-z]+$', '^(?:https?://)?[^/]+$']) {
+      expect(unsafePatternReason(p), p).toBeUndefined();
+    }
+  });
+
   it('registry reexporta el mismo detector', () => {
     expect(fromRegistry).toBe(unsafePatternReason);
   });
