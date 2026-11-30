@@ -22,9 +22,9 @@ setup() {
   git -C "$REPO" config commit.gpgsign false
   git -C "$REPO" config core.hooksPath .git/hooks
 
-  # Objetivo: una sola línea mutable (la suma).
+  # Objetivo: biblioteca sourced con una sola línea candidata (la suma); sin
+  # shebang, que el selector de líneas también tomaría por candidata.
   cat > "$REPO/scripts/lib/suma.sh" <<'EOF'
-#!/usr/bin/env bash
 suma() { echo $(( $1 + $2 )); }
 EOF
   # Consumidor del objetivo.
@@ -88,7 +88,7 @@ teardown() { cd /; }
 
 @test "los cambios sin commitear del objetivo entran en el árbol aislado" {
   # Objetivo roto solo en el working tree: la línea base debe verlo y abortar.
-  printf '#!/usr/bin/env bash\nsuma() { echo $(( $1 * $2 )); }\n' > "$REPO/scripts/lib/suma.sh"
+  printf 'suma() { echo $(( $1 * $2 )); }\n' > "$REPO/scripts/lib/suma.sh"
   run bash "$SCRIPT_ABS" --target scripts/lib/suma.sh --tests tests/test-suma.bats --mutants 1 --json
   [ "$status" -eq 3 ]
 }
