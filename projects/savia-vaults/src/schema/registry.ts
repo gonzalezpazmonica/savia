@@ -1,6 +1,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import YAML from 'yaml';
+import { unsafePatternReason } from './pattern-safety.js';
+
+export { unsafePatternReason };
 
 interface PropertyDef {
   type: string;
@@ -27,39 +30,6 @@ export interface ValidationError {
 export const MAX_PATTERN_LENGTH = 256;
 /** Tope de longitud de un valor comparado con un patrón (L12). */
 export const MAX_PATTERN_VALUE_LENGTH = 1024;
-
-/**
- * Rechaza patrones con riesgo de backtracking exponencial: un grupo cuantificado
- * sin cota (`+`, `*`, `{`) que contiene otro cuantificador o una alternancia,
- * p. ej. `(a+)+`, `(a|aa)*`. Conservador: un falso positivo rechaza el esquema
- * con error explícito; es una defensa en profundidad, no una prueba (L11).
- */
-export function unsafePatternReason(pattern: string): string | undefined {
-  const stack: { quant: boolean; alt: boolean }[] = [{ quant: false, alt: false }];
-  for (let i = 0; i < pattern.length; i++) {
-    const c = pattern[i];
-    if (c === '\\') { i++; continue; }
-    if (c === '[') {
-      for (i++; i < pattern.length && pattern[i] !== ']'; i++) if (pattern[i] === '\\') i++;
-      continue;
-    }
-    const top = stack[stack.length - 1];
-    if (c === '(') { stack.push({ quant: false, alt: false }); continue; }
-    if (c === '|') { top.alt = true; continue; }
-    if (c === '+' || c === '*' || c === '{') { top.quant = true; continue; }
-    if (c === ')') {
-      if (stack.length === 1) return 'unbalanced parenthesis';
-      const g = stack.pop()!;
-      const next = pattern[i + 1];
-      const quantified = next === '+' || next === '*' || next === '{';
-      if (quantified && (g.quant || g.alt)) return 'nested quantifier (ReDoS risk)';
-      const parent = stack[stack.length - 1];
-      parent.quant = parent.quant || g.quant || quantified;
-      parent.alt = parent.alt || g.alt;
-    }
-  }
-  return undefined;
-}
 
 export class SchemaRegistry {
   private schemas: Map<string, EntitySchema> = new Map();
@@ -110,7 +80,7 @@ export class SchemaRegistry {
       const unsafe = unsafePatternReason(p);
       if (unsafe) return `${where} ${JSON.stringify(p)}: ${unsafe}`;
       try {
-        // Patrón dinámico por diseño (lista base L12): validado arriba (tipo, tope, anidamiento).
+        // Patrón dinámico por diseño (lista base L12): validado arriba (tipo, tope, anidamiento, secuencia).
         const re = new RegExp(propDef.pattern);
         out.set(propName, re);
       } catch (e) {
