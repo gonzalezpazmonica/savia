@@ -110,7 +110,9 @@ export class SchemaRegistry {
       const unsafe = unsafePatternReason(p);
       if (unsafe) return `${where} ${JSON.stringify(p)}: ${unsafe}`;
       try {
-        out.set(propName, new RegExp(p));
+        // Patrón dinámico por diseño (lista base L12): validado arriba (tipo, tope, anidamiento).
+        const re = new RegExp(propDef.pattern);
+        out.set(propName, re);
       } catch (e) {
         return `${where} ${JSON.stringify(p)} invalid: ${(e as Error).message}`;
       }
