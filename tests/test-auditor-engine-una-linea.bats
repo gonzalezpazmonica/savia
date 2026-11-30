@@ -90,6 +90,15 @@ vac_kinds() {
   [ "$output" = "V2" ]
 }
 
+@test "edge: tras una sustitución \$(…) el cuerpo se sigue partiendo y run sin comprobar es V2" {
+  printf '@test "x" { out=$(echo x); run foo; true; }\n' > "$FX/tests/una.bats"
+  printf '@test "x" {\n  out=$(echo x)\n  run foo\n  true\n}\n' > "$FX/tests/multi.bats"
+  run vac_kinds "$FX/tests/multi.bats"
+  [ "$output" = "V2" ]
+  run vac_kinds "$FX/tests/una.bats"
+  [ "$output" = "V2" ]
+}
+
 @test "aserción anulada seguida de otra en la misma línea se detecta (V1)" {
   printf '@test "x" { [ "$a" = b ] || true; [ -n "$a" ]; }\n' > "$FX/tests/una.bats"
   run vac_kinds "$FX/tests/una.bats"
