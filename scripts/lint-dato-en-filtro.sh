@@ -56,6 +56,10 @@ fi
 errors=0
 files=()
 dirs=()
+# Todos los temporales en un solo trap, registrado antes del primer mktemp: una señal
+# en cualquier punto no deja huérfanos.
+tmps=()
+trap 'for t in "${tmps[@]}"; do unlink "$t" 2>/dev/null; done' EXIT
 for d in "$ROOT/scripts" "$ROOT/.claude/hooks" "$ROOT"/projects/*/scripts; do
   [[ -d "$d" ]] && dirs+=("$d")
 done
@@ -80,7 +84,7 @@ if [[ $in_git -eq 1 ]]; then
   # Solo lo versionado. Mismos podados que find: node_modules, .git, target, dist.
   # Lo versionado que se ha borrado del árbol sin commitear (git ls-files -d) no se lee:
   # ya no existe y no es un error. Un fichero presente pero ilegible sigue saliendo 2.
-  ls_err="$(mktemp)"
+  ls_err="$(mktemp)" || { echo "ERROR: mktemp falló" >&2; exit 2; }; tmps+=("$ls_err")
   declare -A deleted=()
   while IFS= read -r -d '' rel; do
     deleted["$rel"]=1
@@ -104,7 +108,7 @@ if [[ $in_git -eq 1 ]]; then
   fi
   cat /dev/null > "$ls_err"; unlink "$ls_err"
 elif [[ ${#dirs[@]} -gt 0 ]]; then
-  find_err="$(mktemp)"
+  find_err="$(mktemp)" || { echo "ERROR: mktemp falló" >&2; exit 2; }; tmps+=("$find_err")
   while IFS= read -r -d '' f; do
     if [[ ! -r "$f" ]]; then
       echo "ERROR: no puedo leer ${f#"$ROOT"/}" >&2
@@ -120,15 +124,15 @@ elif [[ ${#dirs[@]} -gt 0 ]]; then
   cat /dev/null > "$find_err"; unlink "$find_err"
 fi
 
-findings="$(mktemp)"
-trap 'unlink "$findings" 2>/dev/null' EXIT
+findings="$(mktemp)" || { echo "ERROR: mktemp falló" >&2; exit 2; }; tmps+=("$findings")
 
 # Detector. Un dato se expande con $nombre, ${…}, $(…), $1, $@, $*, $#, $?, $!, $$; un `\$`
 # escapado o un `$` seguido de / o de fin de cadena (ancla de regex) no es interpolación.
 # Dentro de comillas dobles el cuerpo se recorre como ([^"\\]|\\.)* para no cortar en \".
 if [[ ${#files[@]} -gt 0 ]]; then
   for f in "${files[@]}"; do
-    awk -v rel="${f#"$ROOT"/}" '
+    LINT_REL="${f#"$ROOT"/}" awk '
+      BEGIN { rel = ENVIRON["LINT_REL"] }
       function norm(s) { gsub(/[ \t]+/, " ", s); sub(/^ /, "", s); sub(/ $/, "", s); return s }
       function hit(cls) { print rel "\t" FNR "\t" cls "\t" norm($0) }
       /^[ \t]*#/ { next }
