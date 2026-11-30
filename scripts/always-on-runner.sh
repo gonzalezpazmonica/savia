@@ -90,7 +90,7 @@ state=$(read_state)
 disabled=$(echo "$state" | python3 -c "import sys,json; print(json.load(sys.stdin).get('disabled',False))" 2>/dev/null || echo "false")
 
 if [[ "$disabled" == "True" ]] && ! $ONCE; then
-  echo "{\"detector\":\"$DETECTOR_ID\",\"status\":\"disabled\",\"reason\":\"max consecutive failures reached\"}"
+  jq -nc --arg d "$DETECTOR_ID" '{detector:$d,status:"disabled",reason:"max consecutive failures reached"}'
   exit 0
 fi
 
@@ -105,42 +105,45 @@ now_iso=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 if [[ $DETECT_EXIT -ne 0 ]] || echo "$DETECT_OUTPUT" | python3 -c "import sys,json; d=json.load(sys.stdin); exit(0 if d.get('error') else 1)" 2>/dev/null; then
   # Detector failed
   failures=$(echo "$state" | python3 -c "import sys,json; print(json.load(sys.stdin).get('consecutive_failures',0)+1)" 2>/dev/null || echo 1)
+  [[ "$failures" =~ ^[0-9]+$ ]] || failures=1
   new_disabled="false"
   if [[ $failures -ge $MAX_CONSECUTIVE_FAILURES ]]; then
     new_disabled="true"
   fi
-  new_state=$(python3 -c "
-import json
+  # Datos por argv a un programa constante (L2); el estado conserva el formato de json.dumps.
+  new_state=$(python3 -c '
+import json, sys
 print(json.dumps({
-    'last_run': '$now_iso',
-    'last_alert': None,
-    'consecutive_failures': $failures,
-    'disabled': $new_disabled
+    "last_run": sys.argv[1],
+    "last_alert": None,
+    "consecutive_failures": int(sys.argv[2]),
+    "disabled": sys.argv[3] == "true"
 }))
-" 2>/dev/null)
+' "$now_iso" "$failures" "$new_disabled" 2>/dev/null)
   write_state "$new_state"
-  echo "{\"detector\":\"$DETECTOR_ID\",\"status\":\"error\",\"failures\":$failures,\"disabled\":$new_disabled}"
+  jq -nc --arg d "$DETECTOR_ID" --argjson f "$failures" --argjson x "$new_disabled" \
+    '{detector:$d,status:"error",failures:$f,disabled:$x}'
   exit $DETECT_EXIT
 fi
 
 # Reset failures on success
-state=$(echo "$state" | python3 -c "
+state=$(echo "$state" | python3 -c '
 import sys, json
 d = json.load(sys.stdin)
-d['last_run'] = '$now_iso'
-d['consecutive_failures'] = 0
+d["last_run"] = sys.argv[1]
+d["consecutive_failures"] = 0
 print(json.dumps(d))
-" 2>/dev/null)
+' "$now_iso" 2>/dev/null)
 write_state "$state"
 
 if [[ "$TRIGGERED" != "True" ]]; then
-  echo "{\"detector\":\"$DETECTOR_ID\",\"status\":\"clear\",\"triggered\":false}"
+  jq -nc --arg d "$DETECTOR_ID" '{detector:$d,status:"clear",triggered:false}'
   exit 0
 fi
 
 # Cooldown check (skip if --once)
 if ! $ONCE && ! check_cooldown; then
-  echo "{\"detector\":\"$DETECTOR_ID\",\"status\":\"cooldown\",\"triggered\":true}"
+  jq -nc --arg d "$DETECTOR_ID" '{detector:$d,status:"cooldown",triggered:true}'
   exit 0
 fi
 
@@ -183,12 +186,12 @@ fi
 
 # Update alert timestamp
 state=$(read_state)
-state=$(echo "$state" | python3 -c "
+state=$(echo "$state" | python3 -c '
 import sys, json
 d = json.load(sys.stdin)
-d['last_alert'] = '$now_iso'
+d["last_alert"] = sys.argv[1]
 print(json.dumps(d))
-" 2>/dev/null)
+' "$now_iso" 2>/dev/null)
 write_state "$state"
 
-echo "{\"detector\":\"$DETECTOR_ID\",\"status\":\"alert\",\"triggered\":true,\"report\":\"$REPORT_FILE\"}"
+jq -nc --arg d "$DETECTOR_ID" --arg r "$REPORT_FILE" '{detector:$d,status:"alert",triggered:true,report:$r}'
