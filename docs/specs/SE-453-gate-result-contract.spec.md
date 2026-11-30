@@ -118,6 +118,8 @@ S0 S, S1 S, S2 S, S3 M, S4 S.
 
 ## Enmienda 2026-12-01 (aprobada por la operadora en pregunta interactiva)
 
+**Motivo de la versión:** decisión humana — 2026-12-01, pregunta interactiva: «A2: la capa Semgrep del gate de AST deja de estar inerte. Instrucciones de instalación con versión fijada (la instala la persona), --metrics=off obligatorio, y readiness avisa si falta. Sin Semgrep el gate lo dice, no da verde en silencio.»
+
 Origen: análisis de ideas externas del 2026-11-29, propuesta A2. La capa Semgrep de
 `scripts/ast-quality-gate.sh` corre en cada edición (hook PostToolUse) pero, sin Semgrep instalado,
 registra `missing` y no analiza nada. Cambio, sin gate nuevo:
