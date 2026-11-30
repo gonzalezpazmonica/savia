@@ -164,6 +164,19 @@ _fixture() {
   [[ "$status" -ne 0 ]]
 }
 
+@test "lint: con locale no C compara en orden de bytes (comm sin avisos de orden)" {
+  # En es_ES/en_US, sort y comm ordenan distinto las líneas con tabulador y
+  # comm avisa de entrada desordenada: la diferencia puede salir mal.
+  local loc=""
+  for l in es_ES.utf8 en_US.utf8; do
+    locale -a 2>/dev/null | grep -qx "$l" && { loc="$l"; break; }
+  done
+  [[ -n "$loc" ]] || skip "sin locale es_ES ni en_US instalado"
+  run env LC_ALL="$loc" bash "$LINT" --root "$REPO"
+  echo "$output"
+  [[ "$output" != *"comm:"* ]]
+}
+
 @test "lint de repo: scripts/ contra scripts/path-contain.baseline sin entradas nuevas" {
   run bash "$LINT" --root "$REPO"
   echo "$output"
