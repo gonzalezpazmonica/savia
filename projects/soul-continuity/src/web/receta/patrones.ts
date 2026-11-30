@@ -18,7 +18,8 @@ import type { PatronUrl } from "./tipos.ts";
 // equivalente (`(?:[^/?&=#%]|%(?!…))+` por comodín) retrocedía de forma
 // polinómica con varios comodines en un segmento: 10 comodines, ruta de 40
 // caracteres, 2,6 s.
-const SEPARADORES = new Set(["/", "?", "&", "=", "#"]);
+// Se recorre por unidades UTF-16, como la RegExp sin bandera `u`.
+const PCT = 0x25;
 const PROHIBIDOS_PCT = new Set(["2F", "3F", "26", "3D", "23", "5C", "25"]);
 const ABSOLUTO = /^(https?|wss?):\/\/([^/?#*{}@]+)(\/.*)$/;
 const SOLO_ORIGEN = /^(https?):\/\/([^/?#*{}@]+)$/;
@@ -28,13 +29,12 @@ export interface Coincidor {
   test(ruta: string): boolean;
 }
 
-const COMODIN = null;
-type Token = string | typeof COMODIN;
+/** Token: código UTF-16 de un carácter literal, o COMODIN. */
+const COMODIN = -1;
 
-function unidadComodin(ruta: string, i: number, login: boolean): boolean {
-  const c = ruta[i];
-  if (SEPARADORES.has(c)) return false;
-  if (login || c !== "%") return true;
+function unidadComodin(ruta: string, i: number, c: number, login: boolean): boolean {
+  if (c === 0x2f || c === 0x3f || c === 0x26 || c === 0x3d || c === 0x23) return false; // / ? & = #
+  if (login || c !== PCT) return true;
   return !PROHIBIDOS_PCT.has(ruta.slice(i + 1, i + 3).toUpperCase());
 }
 
@@ -44,42 +44,51 @@ export function compilarPatron(patron: PatronUrl, login = false): Coincidor {
   if (ruta.includes("**")) throw new Error(`patrón con **: ${patron}`);
   if (ruta.includes("#")) throw new Error(`patrón con fragmento: ${patron}`);
   // Cada carácter del patrón es literal salvo `*`: nada que escapar.
-  const tokens: Token[] = [];
+  const tokens: number[] = [];
   ruta.split("*").forEach((parte, i) => {
     if (i > 0) tokens.push(COMODIN);
-    for (const c of parte) tokens.push(c);
+    for (let k = 0; k < parte.length; k++) tokens.push(parte.charCodeAt(k));
   });
   return { test: (texto: string) => casaTokens(tokens, texto, login) };
 }
 
-/** Simulación del autómata: `antes[j]` = listo para el token j; `dentro[j]` = en
- *  el comodín j con al menos un carácter consumido (puede seguir o cerrarse). */
-function casaTokens(tokens: Token[], texto: string, login: boolean): boolean {
+/** Simulación del autómata con la lista de estados activos. Estado 2j: listo
+ *  para el token j; 2j+1: dentro del comodín j con al menos un carácter consumido
+ *  (puede seguir o cerrarse, y cerrarlo activa 2(j+1)). Coste O(texto × activos). */
+function casaTokens(tokens: number[], texto: string, login: boolean): boolean {
   const m = tokens.length;
-  let antes = new Uint8Array(m + 1);
-  let dentro = new Uint8Array(m);
-  antes[0] = 1;
-  const cerrar = (): void => {
-    for (let j = 0; j < m; j++) if (dentro[j]) antes[j + 1] = 1;
-  };
-  let i = 0;
-  for (const c of texto) {
-    const sigAntes = new Uint8Array(m + 1);
-    const sigDentro = new Uint8Array(m);
-    let vivo = false;
-    for (let j = 0; j < m; j++) {
+  const sello = new Int32Array(2 * m + 2); // generación en la que se añadió cada estado
+  let actual = new Int32Array(2 * m + 2);
+  let siguiente = new Int32Array(2 * m + 2);
+  let nActual = 1;
+  actual[0] = 0;
+  for (let i = 0, gen = 1; i < texto.length; i++, gen++) {
+    const c = texto.charCodeAt(i);
+    let n = 0;
+    let unidad = -1; // -1 sin calcular; 0/1 una vez calculada para esta posición
+    for (let k = 0; k < nActual; k++) {
+      const e = actual[k];
+      const j = e >> 1;
+      if (j === m) continue; // patrón completo y aún queda texto
       const t = tokens[j];
-      if (t === COMODIN) {
-        if ((antes[j] || dentro[j]) && unidadComodin(texto, i, login)) { sigDentro[j] = 1; vivo = true; }
-      } else if (antes[j] && t === c) { sigAntes[j + 1] = 1; vivo = true; }
+      if ((e & 1) === 0 && t !== COMODIN) {
+        const d = 2 * (j + 1);
+        if (t === c && sello[d] !== gen) { sello[d] = gen; siguiente[n++] = d; }
+        continue;
+      }
+      if (unidad < 0) unidad = unidadComodin(texto, i, c, login) ? 1 : 0;
+      if (unidad === 0) continue;
+      const w = 2 * j + 1;
+      if (sello[w] !== gen) { sello[w] = gen; siguiente[n++] = w; }
+      const d = 2 * (j + 1);
+      if (sello[d] !== gen) { sello[d] = gen; siguiente[n++] = d; }
     }
-    if (!vivo) return false;
-    antes = sigAntes;
-    dentro = sigDentro;
-    cerrar();
-    i += c.length;
+    if (n === 0) return false;
+    const tmp = actual; actual = siguiente; siguiente = tmp;
+    nActual = n;
   }
-  return antes[m] === 1;
+  for (let k = 0; k < nActual; k++) if (actual[k] === 2 * m) return true;
+  return false;
 }
 
 export function esAbsoluto(patron: PatronUrl): boolean {
