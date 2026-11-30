@@ -33,8 +33,7 @@ describe('unsafePatternReason', () => {
       `^${rep('a*(@|)', 8)}a*b$`,
       `^${rep('a*(?!@)', 6)}a*b$`,
       `^${rep('a*\\x40?', 4)}a*b$`,
-      `^${rep('a*\\x40', 4)}a*b$`,
-      `^${rep('a*\\u0040', 4)}a*b$`,
+      `^${rep('a*\\u0040?', 4)}a*b$`,
       '^a{0,999}a{0,999}a{0,999}a{0,999}b$',
       '^(a?a)*$',
       '^(a?){25}a{25}$',
@@ -50,7 +49,8 @@ describe('unsafePatternReason', () => {
   });
 
   it('sigue aceptando patrones habituales con grupos y escapes', () => {
-    for (const p of ['^-?\\d+(\\.\\d+)?$', '^[a-z]+(_|-)[0-9]+$', '^[a-z]+\\x40[a-z]+$', '^(?:https?://)?[^/]+$']) {
+    for (const p of ['^-?\\d+(\\.\\d+)?$', '^[a-z]+(_|-)[0-9]+$', '^[a-z]+\\x40[a-z]+$', '^(?:https?://)?[^/]+$',
+      '^a*\\x40a*\\x40a*\\x40a*\\x40a*b$', '^a*\\u0040a*\\u0040a*b$']) {
       expect(unsafePatternReason(p), p).toBeUndefined();
     }
   });
