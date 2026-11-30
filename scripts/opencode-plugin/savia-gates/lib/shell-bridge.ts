@@ -242,9 +242,11 @@ const MAX_MATCHER_LENGTH = 512
 /**
  * Cuantificador ilimitado (`*`, `+`, `{n,…}`) sobre un grupo que ya contiene otro: `(a+)+`.
  * Es la forma de la vuelta atrás exponencial (L12). Heurística conservadora: no ve
- * alternancias solapadas como `(a|a)*`.
+ * alternancias solapadas como `(a|a)*`. Copia de isUnsafePattern en
+ * .opencode/plugins/guards/sycophancy-guard.ts (otro paquete): la paridad la fija
+ * __tests__/nested-quantifier-parity.test.ts.
  */
-function hasNestedQuantifier(source: string): boolean {
+export function hasNestedQuantifier(source: string): boolean {
   const stack: boolean[] = []
   let inner = false
   for (let i = 0; i < source.length; i++) {

@@ -34,7 +34,9 @@ const MAX_PATTERNS = 200;
  * Cuantificador ilimitado (`*`, `+`, `{n,…}`) aplicado a un grupo que ya contiene otro:
  * `(a+)+`, `(\w+\s?)+`. Es la forma de la vuelta atrás exponencial (L12). Heurística
  * conservadora: no ve alternancias solapadas como `(a|a)*`; el tope de entrada (200
- * caracteres) acota el resto.
+ * caracteres) acota el resto. Gemela de hasNestedQuantifier en
+ * scripts/opencode-plugin/savia-gates/lib/shell-bridge.ts; paridad en
+ * scripts/opencode-plugin/savia-gates/__tests__/nested-quantifier-parity.test.ts.
  */
 export function isUnsafePattern(source: string): boolean {
   const stack: boolean[] = [];
