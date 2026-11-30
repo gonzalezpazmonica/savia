@@ -236,9 +236,99 @@ export function matcherExpression(matcher: string): string {
   return out.length === 1 ? out[0] : out.map((p) => `(?:${p})`).join("|")
 }
 
+/** Tope del matcher (L12): sale de la configuración y se compila como expresión regular. */
+const MAX_MATCHER_LENGTH = 512
+
+/**
+ * Cuantificador ilimitado (`*`, `+`, `{n,…}`) sobre un grupo que ya contiene otro: `(a+)+`.
+ * Es la forma de la vuelta atrás exponencial (L12). Heurística conservadora: no ve
+ * alternancias solapadas como `(a|a)*`.
+ */
+function hasNestedQuantifier(source: string): boolean {
+  const stack: boolean[] = []
+  let inner = false
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]
+    if (c === "\\") { i++; continue }
+    if (c === "[") {
+      for (i++; i < source.length && source[i] !== "]"; i++) if (source[i] === "\\") i++
+      continue
+    }
+    if (c === "(") { stack.push(inner); inner = false; continue }
+    if (c === ")") {
+      const groupHasQuantifier = inner
+      inner = (stack.pop() ?? false) || groupHasQuantifier
+      const next = source[i + 1]
+      if (next === "*" || next === "+" || next === "{") {
+        if (groupHasQuantifier) return true
+        inner = true
+      }
+      continue
+    }
+    if (c === "*" || c === "+" || c === "{") inner = true
+  }
+  return false
+}
+
+/**
+ * Matcher compilado. Las alternativas `Tool(glob)` no pasan por RegExp: su glob con varios `*`
+ * daba `.*a.*a…`, con vuelta atrás polinómica sobre la orden del modelo (>1 s con 60
+ * caracteres, L12). Se comprueban con `globIn`, lineal. El resto sigue siendo expresión
+ * regular de la configuración (semántica de Claude Code), con tope de tamaño y sin
+ * cuantificadores anidados. `null` = matcher inválido: quien llama falla cerrado.
+ */
+interface CompiledMatcher {
+  scoped: { tool: string; pieces: string[] }[]
+  regex: RegExp | null
+}
+
+function compileMatcher(matcher: string): CompiledMatcher | null {
+  if (matcher.length > MAX_MATCHER_LENGTH) return null
+  if (matcher === "*") return { scoped: [], regex: /[\s\S]*/ }
+  const scoped: CompiledMatcher["scoped"] = []
+  const rest: string[] = []
+  for (const part of matcherAlternatives(matcher)) {
+    const m = SCOPED_MATCHER.exec(part)
+    if (m) scoped.push({ tool: m[1].toLowerCase(), pieces: m[2].toLowerCase().split("*") })
+    else rest.push(part)
+  }
+  if (rest.length === 0) return { scoped, regex: null }
+  const restMatcher = rest.join("|")
+  if (hasNestedQuantifier(matcherExpression(restMatcher))) return null
+  try {
+    return { scoped, regex: toMatcherRegex(restMatcher) }
+  } catch {
+    return null
+  }
+}
+
 function toMatcherRegex(matcher: string): RegExp {
   // "s" (dotAll): a heredoc or multi-line `-m` commit must still match `Bash(git commit*)`.
   return new RegExp(matcherExpression(matcher), "is")
+}
+
+/**
+ * ¿Aparece `tool(` + piezas separadas por cualquier texto + `)` en `text`? Equivale a la
+ * búsqueda sin anclar de `tool\(p0.*p1…\)` con flags "is"; se resuelve con indexOf
+ * voraces de izquierda a derecha (correcto para globs que solo tienen `*`).
+ */
+function globIn(text: string, tool: string, pieces: string[]): boolean {
+  const lower = text.toLowerCase()
+  const parts = [`${tool}(${pieces[0]}`, ...pieces.slice(1)]
+  parts[parts.length - 1] += ")"
+  let pos = 0
+  for (const part of parts) {
+    const at = lower.indexOf(part, pos)
+    if (at < 0) return false
+    pos = at + part.length
+  }
+  return true
+}
+
+/** Matcher que no se puede interpretar con seguridad (SyntaxError, tope, anidados). */
+export function isInvalidMatcher(matcher: string | undefined): boolean {
+  if (matcher === undefined || matcher === null || matcher === "") return false
+  return typeof matcher !== "string" || compileMatcher(matcher) === null
 }
 
 export function matcherApplies(
@@ -253,15 +343,13 @@ export function matcherApplies(
   // matchers (`Bash(git commit*)`) are written for. The serialized payload is a candidate only for an
   // event without a tool (UserPromptSubmit, CommandExecuteBefore). It used to be one for every tool
   // call, so a Read of `docs/Bash.md` or a Grep for `Agent` ran the Bash or Agent hooks in OpenCode only.
-  let re: RegExp
-  try {
-    re = toMatcherRegex(matcher)
-  } catch {
-    if (tool && matcher === tool) return true
-    if (payload && payload.includes(matcher)) return true
-    return false
-  }
-  if (tool && re.test(tool)) return true
+  const compiled = typeof matcher === "string" ? compileMatcher(matcher) : null
+  // Matcher inválido: el hook aplica (fallo cerrado). Antes devolvía false y el gate no corría.
+  if (!compiled) return true
+  const re = compiled.regex
+  const test = (c: string) =>
+    (re !== null && re.test(c)) || compiled.scoped.some((s) => globIn(c, s.tool, s.pieces))
+  if (tool && test(tool)) return true
   const candidates: string[] = []
   if (!tool && payload) candidates.push(payload)
   let cmd: string | undefined
@@ -278,11 +366,7 @@ export function matcherApplies(
     candidates.push(`${tool} ${cmd}`)
   }
   for (const c of candidates) {
-    try {
-      if (re.test(c)) return true
-    } catch {
-      /* already handled */
-    }
+    if (test(c)) return true
   }
   return false
 }
@@ -760,6 +844,13 @@ export async function runHooksForEvent(
   }
   const hooks = hookMap[event] || []
   for (const h of hooks) {
+    // Mismo veredicto que dual-cli/hooks.py (_deny("INVALID_MATCHER")): un matcher que no se
+    // puede interpretar con seguridad bloquea; antes se saltaba el hook (L12).
+    if (isInvalidMatcher(h.matcher)) {
+      result.blocked = true
+      result.stderr = "INVALID_MATCHER"
+      return result
+    }
     if (!matcherApplies(h.matcher, tool, payload)) continue
     if (h.type === "unsupported") {
       result.blocked = true
