@@ -280,11 +280,14 @@ rpc_copy() {  # rpc_copy [con-D]: copia del resolutor como la hace el workflow; 
   [[ "$n" -ge 2 ]]
 }
 
-@test "edge: resolve-pr-conflicts cleans temp files" {
-  run grep -c '/tmp/changelog-' "scripts/resolve-pr-conflicts.sh"
-  [[ "$output" -ge 3 ]]
-  run grep -c 'rm -f /tmp/changelog' "scripts/resolve-pr-conflicts.sh"
+@test "edge: resolve-pr-conflicts cleans temp files (own mktemp -d dir, removed on EXIT)" {
+  # Antes: /tmp/changelog-*.md fijos + rm -f (carrera entre procesos). Ahora: directorio propio.
+  run grep -c 'tmpd=$(mktemp -d)' "scripts/resolve-pr-conflicts.sh"
   [[ "$output" -ge 1 ]]
+  run grep -c "trap 'rm -rf -- \"\$tmpd\"' EXIT" "scripts/resolve-pr-conflicts.sh"
+  [[ "$output" -ge 1 ]]
+  run grep -c '/tmp/changelog-' "scripts/resolve-pr-conflicts.sh"
+  [[ "$output" -eq 0 ]]
 }
 
 @test "edge: orchestrator operates on a copy via git fetch (no direct branch mutation)" {

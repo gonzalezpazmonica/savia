@@ -1,0 +1,30 @@
+# lint-regexp-dinamico: lista base congelada (L12). fichero<TAB>texto normalizado
+.opencode/plugins/guards/block-force-push.ts	const rx = (body: string) => new RegExp(GIT_AT + body, "im");
+.opencode/plugins/guards/block-force-push.ts	const PUSH_MENTIONS_MAIN = new RegExp(
+.opencode/plugins/guards/block-force-push.ts	rx: new RegExp(String.raw`git${S}+push${S}+(?:.*${S})?(?:--force(?!-with-lease)|-f)(?:${S}|$)`, "im"),
+.opencode/plugins/guards/block-force-push.ts	rx: new RegExp(String.raw`git${S}+push${S}+(?:.*${S})?origin${S}+(?:main|master)(?![\w./-])`, "im"),
+.opencode/plugins/guards/block-force-push.ts	rx: new RegExp(String.raw`git${S}+reset${S}+--hard`, "im"),
+.opencode/plugins/guards/block-infra-destructive.ts	rx: new RegExp(`\\bterraform\\s+apply\\b.*${ENV_TOKEN}`, "i"),
+.opencode/plugins/guards/block-proposal-as-source.ts	const regex = new RegExp(pattern.source, pattern.flags);
+.opencode/plugins/guards/sycophancy-guard.ts	return obvious.map((pattern) => new RegExp(pattern, "i"));
+.opencode/plugins/lib/leakage-patterns.ts	const localCfgRx = new RegExp(part("conf") + part("ig") + "\\.local/");
+.opencode/plugins/lib/leakage-patterns.ts	const outDateRx = new RegExp(part("out") + part("put") + "/[0-9]{8}");
+.opencode/plugins/lib/leakage-patterns.ts	const privMemRx = new RegExp(part("priv") + part("ate-agent-memory") + "/[a-z]");
+.opencode/plugins/lib/leakage-patterns.ts	const auditScoreRx = new RegExp(
+.opencode/plugins/lib/leakage-patterns.ts	const debtScoreRx = new RegExp(part("debt") + "-score: [0-9]+/10");
+.opencode/plugins/lib/leakage-patterns.ts	const humanMapsRx = new RegExp(part("pro") + part("jects") + "/[a-z][a-z0-9-]+/" + "\\.human-maps/");
+.opencode/plugins/lib/leakage-patterns.ts	const projRefRx = new RegExp(PROJ + "/([a-z][a-z0-9_-]+)/", "g");
+projects/savia-vaults/src/compliance/transparency.ts	const match = block.match(new RegExp(`${field}:\\s*(.+)`));
+projects/savia-vaults/src/schema/registry.ts	const re = new RegExp(propDef.pattern);
+projects/savia-vaults/src/search/identifiers.ts	return new RegExp(`(?<![A-Za-z0-9-])${esc}(?![A-Za-z0-9]|-\\d)`, 'i').test(text);
+projects/savia-vaults/src/storage/note-level.ts	const FORBIDDEN_ALL = new RegExp(FORBIDDEN.source, 'gu');
+projects/soul-continuity/src/adapters/oauth.ts	const ADMIN = new RegExp(`AADSTS(${ADMIN_CODES.join("|")})\\b`);
+projects/soul-continuity/src/api/schema.ts	if (s.pattern && !new RegExp(s.pattern).test(v)) errores.push(`${r}: no casa ${s.pattern}`);
+projects/soul-continuity/src/web/adaptador/grabacion.ts	const ESCRITURA = new RegExp(`(^|[^a-z])(${VERBOS})`, "i");
+projects/soul-continuity/src/web/adaptador/grabacion.ts	const VERBO = new RegExp(`^(${VERBOS})$`, "i");
+projects/soul-continuity/src/web/receta/patrones.ts	return new RegExp(`^${partes.join(login ? COMODIN_LOGIN : COMODIN)}$`);
+scripts/opencode-plugin/savia-gates/lib/dome-guard.ts	const TOKEN_SPLIT = new RegExp(WS_CLASS + "'\"`;&|()<>=]+")
+scripts/opencode-plugin/savia-gates/lib/dome-guard.ts	const COMPONENT_SPLIT = new RegExp(WS_CLASS + "/'\"`;&|()<>=:]+")
+scripts/opencode-plugin/savia-gates/lib/dome-guard.ts	const LOWER_SPLIT = new RegExp(WS_CLASS + "/{},=@:]")
+scripts/opencode-plugin/savia-gates/lib/shell-bridge.ts	return new RegExp(matcherExpression(matcher), "is")
+scripts/opencode-plugin/savia-gates/lib/shell-targets.ts	return new RegExp(`^(?:${globRegex(pattern)})$`, ci ? "si" : "s")
