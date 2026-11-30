@@ -429,7 +429,12 @@ export class MCPVaultServer {
             const receipt = await inst.storage.write(args.path as string, args.content as string, args.message as string);
             this.rag.scheduleSync(dome);
             // Avisos: nunca bloquean ni cambian la escritura ya hecha; fail-open solo en ellos.
-            const extra = await writeWarningsResult(inst.storage, receipt.path, inst.dome.confidentiality ?? 'N2');
+            // SE-436 §5 (revisión r2 P1-1): los avisos citan títulos y valores de otras notas de la cúpula; en una N3+
+            // con cliente de nube no salen (la escritura sí se hace).
+            const withheld = cloudEgressDenial(dome, this.domeRegistry?.get(dome)?.confidentiality ?? inst.dome.confidentiality, 'vault_write');
+            const extra = withheld
+              ? { warnings_unavailable: true as const, warnings_withheld: withheld }
+              : await writeWarningsResult(inst.storage, receipt.path, inst.dome.confidentiality ?? 'N2');
             return { content: [{ type: 'text', text: JSON.stringify({ ...receipt, ...extra }, null, 2) }] };
           }
 
