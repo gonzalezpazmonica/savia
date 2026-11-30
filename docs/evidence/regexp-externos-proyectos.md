@@ -56,4 +56,13 @@
 - **Test:** `projects/soul-continuity/src/web/test/patrones-redos.test.ts`. Mide tiempos con 12 comodines (n = 40, 200 y 5000) y con una ruta de 100 000 caracteres, y fija la semántica: se probaron 14 aserciones con el código viejo y siguen verdes.
   - Antes: `not ok 1 - muchos comodines… duration_ms: 3112 error: 'n=40'`, `# pass 2 # fail 1`.
   - Después: `# pass 3 # fail 0`. `test/patrones.test.ts` sigue en verde.
-- **Huella del banco web:** `bench/mapa-mutantes.ts` firma el código de `receta/`. La batería se regeneró con este código: `resultados/bateria-ninguno.json`, con 356 aprobadas y 0 fallidas. Los mutantes: MUTANTES_PENDIENTE.
+- **Huella del banco web:** `bench/mapa-mutantes.ts` firma el código de `receta/`. La batería se regeneró con este código: `resultados/bateria-ninguno.json`, con 356 aprobadas y 0 fallidas. Los mutantes, en `resultados/mutantes.json`: 22 de 22 muertos. Huella del código: `33c5ae9fa7b37588`.
+- **Rendimiento:** con una ruta de 100 000 caracteres, el autómata (lista de estados activos sobre `Int32Array`) tarda 4-5 ms. La primera versión, que reservaba memoria por carácter, tardaba 15-18 ms y pasaba de 100 ms con la suite en paralelo y Chrome cargado.
+
+## Suites, al cierre y sin carga
+
+- **savia-vaults** (`npx vitest run`): 148 ficheros; 1461 tests pasan y 2 se saltan.
+  - Durante la batería de Chrome fallaron dos e2e por tiempo (`mcp-files`, `mcp-registry-reload`). Aislados pasan, y sin carga también.
+- **soul-continuity, raíz** (`npm test`): 826 tests; 825 pasan y 0 fallan.
+- **soul-continuity, web**: `test:unit` 154 de 154; `test:navegador` 11 de 11.
+- **Lint L12:** 0 hallazgos nuevos. Queda un aviso: la entrada de `patrones.ts` en la lista base ya no casa. Debe borrarla quien lleve la lista base (#1755).
