@@ -244,7 +244,11 @@ def oneline_body(rest):
             stack.append("p")
             k += 2
             continue
-        elif rest.startswith("$(", k) or ch == "(":
+        elif rest.startswith("$(", k):
+            paren += 1  # `$(` abre un solo nivel: saltar también su `(`
+            k += 2
+            continue
+        elif ch == "(":
             paren += 1
         elif ch == ")" and paren:
             paren -= 1
