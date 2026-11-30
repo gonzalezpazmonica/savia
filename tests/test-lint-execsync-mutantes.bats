@@ -258,3 +258,38 @@ git_fx() {
   run bash "$LINT" --root "$FX"
   [ "$status" -eq 0 ]
 }
+
+@test "D4b/M31-M32: ++, -- y </ de JSX no abren regex aunque haya otra / en la línea" {
+  write_fx .opencode/plugins/t.tsx 'const row = <tr><td>{r.a}</td><td>{execSync(`cat ${f}`)}</td></tr>;'
+  write_fx .opencode/plugins/i.tsx 'const html = <div>a</div>; execSync(`ls ${x}`); const w = 1 / 2'
+  write_fx .opencode/plugins/j.tsx 'const el = <a href="x">t</a>; execSync(`ls ${x}`); q / 2'
+  write_fx .opencode/plugins/a.ts 'let c = 0; c++ / 2; execSync(`ls ${x}`); const z = 1 / 3;'
+  write_fx .opencode/plugins/l.ts 'x = y-- / 2; execSync(`ls ${x}`); z / 1'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".opencode/plugins/t.tsx:1:"* ]]
+  [[ "$output" == *".opencode/plugins/i.tsx:1:"* ]]
+  [[ "$output" == *".opencode/plugins/j.tsx:1:"* ]]
+  [[ "$output" == *".opencode/plugins/a.ts:1:"* ]]
+  [[ "$output" == *".opencode/plugins/l.ts:1:"* ]]
+}
+
+@test "D4b: control multilínea, los mismos casos con la segunda / en otra línea" {
+  write_fx .opencode/plugins/t.tsx $'const row = <tr><td>{r.a}</td>\n<td>{execSync(`cat ${f}`)}</td></tr>;'
+  write_fx .opencode/plugins/a.ts $'let c = 0; c++ / 2;\nexecSync(`ls ${x}`); const z = 1 / 3;'
+  write_fx .opencode/plugins/l.ts $'x = y-- / 2;\nexecSync(`ls ${x}`); z / 1'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".opencode/plugins/t.tsx:2:"* ]]
+  [[ "$output" == *".opencode/plugins/a.ts:2:"* ]]
+  [[ "$output" == *".opencode/plugins/l.ts:2:"* ]]
+}
+
+@test "D4b: tras un + o - binario la regex con acento grave sigue reconocida" {
+  write_fx .opencode/plugins/p.ts $'const s = a + /`/.source;\nexecSync(cmd);'
+  write_fx .opencode/plugins/m.ts $'const s = a - /`/.lastIndex;\nexecSync(cmd);'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".opencode/plugins/p.ts:2:"* ]]
+  [[ "$output" == *".opencode/plugins/m.ts:2:"* ]]
+}
