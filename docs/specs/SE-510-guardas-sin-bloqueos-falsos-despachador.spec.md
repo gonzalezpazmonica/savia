@@ -237,3 +237,13 @@ APPROVED por la operadora el 2026-11-09 por pregunta interactiva («Savia Viva +
 ## Enmienda 2026-11-20 — perfil de hooks (K11-a)
 
 Retirada/enmienda 2026-11-20 por decisión de la operadora (pregunta interactiva). `scripts/hook-profile.sh set` ya no guarda el perfil en un fichero de la carpeta personal: valida el nombre e indica cómo exportar `SAVIA_HOOK_PROFILE`, que es lo único que leen los hooks. Un fichero que los hooks leyeran permitiría a un agente bajar las protecciones escribiéndolo. No cambia el estado de esta spec. Queda fuera: que `minimal` conserve los bloqueos de `sudo` y del commit en `main` (K11-b, toca `.claude/hooks/`).
+
+## Enmienda 2026-12-01 (aprobada por la operadora en pregunta interactiva) — paridad de D3.5 en CI sin esperar al despachador
+
+No cambia el estado de esta spec. El punto 5 de D3 (paridad bash/TS) sale como pieza propia, antes de S3: la comparación ya existía (`scripts/ablation_kernel.py guard-corpus --ts`, AC-7), pero ninguna suite de CI la ejecutaba y su corpus no tenía las evasiones reales que divergieron (PR #1237, #1239, #1240, #1241).
+
+- **Corpus de paridad**: `config/guard-parity-corpus.json`, mismo esquema que D1, con las evasiones reales (envoltorio `bwrap … bash -c '…'`, `LANG=C`, `$(…)`, `git -C`, órdenes encadenadas) y órdenes legítimas de la misma forma con su par. Tier 3, como `config/guard-allow-corpus.json`.
+- **Gate**: `scripts/guard-parity-check.sh` corre ese corpus y el de D1 contra los hooks bash y contra `BEFORE_GUARDS`. Falla si los veredictos difieren; en el corpus de paridad falla también si el veredicto no es el esperado. Sin bun falla cerrado. Lo ejecuta `scripts/ci-extended-checks.sh` en el job de CI que ya instala bun.
+- **Clasificación**: `agent-git-discipline` pasa a `not_exposed` en `config/guard-ts-parity.json`; en OpenCode corre el mismo bash por el puente de savia-gates.
+- **Divergencia hallada al cablearlo**: `sudo` dentro de un envoltorio `bwrap` limpio lo bloquea TS (`unwrapSandbox`, #1237) y no el hook bash. Arreglo en `.claude/hooks/validate-bash-global.sh` (misma regla sobre la orden desenvuelta), con su test en `tests/hooks/test-validate-bash-global-sudo.bats`.
+- **Fuera**: el rodeo de #1238 es de Write (`projects/../docs/x`) y el runner solo compara órdenes de Bash; lo siguen cubriendo sus tests propios. Medir falsos positivos con órdenes reales de las transcripciones antes de endurecer guardas sigue siendo trabajo de D2.
