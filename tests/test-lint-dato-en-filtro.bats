@@ -234,6 +234,39 @@ EOF
   fi
 }
 
+@test "ruta con barra invertida: se informa tal cual, sin interpretar escapes (ni en la lista base)" {
+  mk 'scripts/a\tb.sh' <<'EOF'
+sed -i "s/^owner:.*/owner: $OWNER/" f.yaml
+EOF
+  run_lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'scripts/a\tb.sh:2:L4-sed:'* ]]
+  run bash "$LINT" --root "$T" --baseline "$T/base" --write-baseline
+  [ "$status" -eq 0 ]
+  grep -qF "$(printf 'L4-sed\tscripts/a\\tb.sh\t')" "$T/base"
+}
+
+@test "una señal mientras lista lo versionado no deja temporales huérfanos" {
+  git -C "$T" init -q
+  mk scripts/a.sh <<<'echo hola'
+  git -C "$T" add scripts/a.sh
+  real_git="$(command -v git)"
+  mkdir -p "$BATS_TEST_TMPDIR/fakebin" "$BATS_TEST_TMPDIR/tmp"
+  # git de pega: en `ls-files -d` manda TERM al lint (padre del subshell que lo lanza)
+  cat > "$BATS_TEST_TMPDIR/fakebin/git" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do
+  if [[ "\$a" == "-d" ]]; then kill -TERM "\$(ps -o ppid= -p "\$PPID" | tr -d ' ')"; sleep 1; exit 0; fi
+done
+exec $(printf %q "$real_git") "\$@"
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/fakebin/git"
+  TMPDIR="$BATS_TEST_TMPDIR/tmp" PATH="$BATS_TEST_TMPDIR/fakebin:$PATH" run_lint
+  [ "$status" -ne 0 ]
+  run find "$BATS_TEST_TMPDIR/tmp" -mindepth 1
+  [ -z "$output" ]
+}
+
 @test "la ayuda documenta los huecos de detección" {
   run bash "$LINT" --help
   [ "$status" -eq 0 ]
