@@ -472,28 +472,28 @@ cmd_self_test() {
 
   # 3. checkpoint updates status
   bash "$0" checkpoint --task-id 1 --status in_progress --model fast >/dev/null 2>&1
-  _assert "checkpoint sets in_progress" bash -c "grep -q 'in_progress' '$sf'"
+  _assert "checkpoint sets in_progress" grep -q 'in_progress' "$sf"
 
   # 4. complete marks done
   bash "$0" complete --task-id 1 --pr "https://github.com/test/1" >/dev/null 2>&1
-  _assert "complete sets done" bash -c "grep -q '\"done\"' '$sf'"
+  _assert "complete sets done" grep -q '"done"' "$sf"
 
   # 5. complete resets consecutive_failures
-  _assert "complete resets failures" bash -c "python3 -c \"import json; d=json.load(open('$sf')); exit(0 if d['consecutive_failures']==0 else 1)\""
+  _assert "complete resets failures" python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["consecutive_failures"]==0 else 1)' "$sf"
 
   # 6. fail increments consecutive_failures
   bash "$0" fail --task-id 2 --reason "timeout" >/dev/null 2>&1
-  _assert "fail increments consecutive_failures" bash -c "python3 -c \"import json; d=json.load(open('$sf')); exit(0 if d['consecutive_failures']==1 else 1)\""
+  _assert "fail increments consecutive_failures" python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["consecutive_failures"]==1 else 1)' "$sf"
 
   # 7. status returns valid JSON
   local st
   st="$(bash "$0" status 2>/dev/null)"
-  _assert "status returns JSON" bash -c "printf '%s' '$st' | python3 -c 'import sys,json; json.load(sys.stdin)'"
+  _assert "status returns JSON" python3 -c 'import sys,json; json.loads(sys.argv[1])' "$st"
 
   # 8. export returns TSV with header
   local tsv
   tsv="$(bash "$0" export 2>/dev/null)"
-  _assert "export has header" bash -c "printf '%s\n' \"$tsv\" | head -1 | grep -q 'task_id'"
+  _assert "export has header" bash -c 'printf "%s\n" "$1" | head -1 | grep -q task_id' _ "$tsv"
 
   # 9. export has data rows
   local row_count
@@ -520,7 +520,7 @@ cmd_self_test() {
   # 12. status json has expected fields
   local st2
   st2="$(bash "$0" status 2>/dev/null)"
-  _assert "status has sprint_id field" bash -c "printf '%s' '$st2' | python3 -c \"import sys,json; d=json.load(sys.stdin); exit(0 if 'sprint_id' in d else 1)\""
+  _assert "status has sprint_id field" python3 -c 'import sys,json; d=json.loads(sys.argv[1]); sys.exit(0 if "sprint_id" in d else 1)' "$st2"
 
   # Cleanup
   unset OVERNIGHT_SPRINT_ID AGENT_RUNS_DIR

@@ -68,7 +68,7 @@ chown -R "${SAVIA_USER}:${SAVIA_USER}" "${LOG_DIR}"
 # ── Claude directory (symlink or clone) ───────────────────────────────────────
 if [[ ! -d "${SAVIA_DIR}" ]]; then
   # If the main ~/savia repo exists, create a symlink (read-only reference)
-  MAIN_SAVIA="$(eval echo ~"$(logname 2>/dev/null || echo monica)")/savia"
+  MAIN_SAVIA="$(getent passwd "$(logname 2>/dev/null || echo monica)" | cut -d: -f6 || true)/savia"
   if [[ -d "${MAIN_SAVIA}" ]]; then
     ln -s "${MAIN_SAVIA}" "${SAVIA_DIR}"
     echo "✅ Symlinked ${SAVIA_DIR} → ${MAIN_SAVIA}"
