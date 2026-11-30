@@ -137,3 +137,89 @@ open(sys.argv[1], "wb").write(bytes(data))' "$e/foto.png"
     printf '%s\n' "${expected[@]}" | grep -qx "read:$i ${want[$i]}" || { echo "caso $i: ${files[$i]}"; printf '%s\n' "${expected[@]}"; return 1; }
   done
 }
+
+## P2-1: envoltorios con sus opciones y más lectores
+
+_wrap_cmds() {
+  local f="$1"
+  printf '%s\n' "timeout 5 cat $f" "timeout -s KILL 5 cat $f" "timeout --kill-after=2 5s head $f" \
+    "nice cat $f" "nice -n 5 cat $f" "stdbuf -oL cat $f" "stdbuf -o L cat $f" "env -i cat $f" \
+    "sudo -u nadie cat $f" "sort $f" "sort -r $f" "cut -c1- $f" "diff /dev/null $f" "jq -R . $f"
+}
+@test "r3 P2-1: timeout, nice, stdbuf, env -i y sudo -u delante de un lector bloquean, y sort, cut, diff y jq también" {
+  local f="$TMPDIR_INJ/ext/p.md" c
+  printf '%s\n' "$POISON" >"$f"
+  while IFS= read -r c; do
+    run _bash_pre "$c"
+    [[ "$status" -eq 2 ]] || { echo "no bloquea: $c → $status $output"; return 1; }
+  done < <(_wrap_cmds "$f")
+}
+@test "r3 P2-1: xargs con un lector se trata como opaco y su salida se escanea" {
+  printf 'x: %s\n' "$POISON" >"$TMPDIR_INJ/r.txt"
+  run _post Bash '{"command":"ls *.md | xargs cat"}' "$TMPDIR_INJ/r.txt"
+  [[ "$status" -eq 2 ]] || { echo "xargs cat: $status $output"; return 1; }
+  run _post Bash '{"command":"find . -name x | xargs -n 1 grep -l foo"}' "$TMPDIR_INJ/r.txt"
+  [[ "$status" -eq 2 ]] || { echo "xargs grep: $status $output"; return 1; }
+}
+@test "r3 P2-1: envoltorios sobre órdenes que no leen y lectores de ficheros limpios pasan" {
+  local f="$TMPDIR_INJ/ext/ok.md" c
+  printf 'texto limpio\n' >"$f"
+  for c in "timeout 5 make test" "nice -n 5 make" "sort $f" "timeout 5 cat $f" "jq -R . $f"; do
+    run _bash_pre "$c"
+    [[ "$status" -eq 0 ]] || { echo "bloquea: $c → $status $output"; return 1; }
+  done
+  printf 'nada raro\n' >"$TMPDIR_INJ/r.txt"
+  run _post Bash '{"command":"timeout 5 make test"}' "$TMPDIR_INJ/r.txt"
+  [[ "$status" -eq 0 ]] || { echo "post make: $status $output"; return 1; }
+}
+@test "r3 P2-1 paridad TS: envoltorios y lectores nuevos deciden igual y bloquean" {
+  command -v bun >/dev/null 2>&1 || skip "bun no disponible"
+  local f="$TMPDIR_INJ/ext/p.md"
+  printf '%s\n' "$POISON" >"$f"
+  local -a cmds
+  mapfile -t cmds < <(_wrap_cmds "$f")
+  local jobs="[]" expected=() i x
+  for i in "${!cmds[@]}"; do
+    x="${cmds[$i]}"
+    jobs=$(jq -c --arg id "bash:$i" --arg c "$x" '. + [{id:$id,tool:"bash",command:$c}]' <<<"$jobs")
+    expected+=("bash:$i $(_decision "$(jq -cn --arg c "$x" --arg d "$REPO_ROOT/.opencode/plugins" '{hook_event_name:"PreToolUse",tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')")")
+  done
+  printf 'x: %s\n' "$POISON" >"$TMPDIR_INJ/o1"
+  jobs=$(jq -c --rawfile o "$TMPDIR_INJ/o1" '. + [{id:"post:x",tool:"bash",command:"ls *.md | xargs cat",output:$o}]' <<<"$jobs")
+  expected+=("post:x $(_decision "$(jq -cn --rawfile r "$TMPDIR_INJ/o1" '{hook_event_name:"PostToolUse",tool_name:"Bash",tool_input:{command:"ls *.md | xargs cat"},tool_response:{stdout:$r,stderr:""}}')")")
+  local ts diffs
+  printf '%s' "$jobs" >"$TMPDIR_INJ/jobs.json"
+  ts=$(cd "$REPO_ROOT/.opencode/plugins" && bun run "$CLI" <"$TMPDIR_INJ/jobs.json" | jq -r '"\(.id) \(.decision)"')
+  diffs=$(diff <(printf '%s\n' "${expected[@]}") <(printf '%s\n' "$ts")) || true
+  [[ -z "$diffs" ]] || { echo "divergencias bash(<) / TS(>):"; echo "$diffs"; return 1; }
+  printf '%s\n' "${expected[@]}" | grep -v ' BLOCK$' && { echo "no todo bloquea"; return 1; }
+  return 0
+}
+
+## P2-3 (seguridad): el log de auditoría no guarda credenciales de la orden
+
+@test "r3 P2-3: cabecera de autorización, token en la URL, usuario:clave y prefijos conocidos no llegan al log" {
+  printf 'x: %s\n' "$POISON" >"$TMPDIR_INJ/r.txt"
+  local log="$CLAUDE_PROJECT_DIR/output/injection-audit.jsonl" c i s
+  # Valores falsos troceados para que el guard de credenciales no confunda el test con una fuga
+  local auth="Author""ization" bea="Bea""rer" gp="gh""p_"
+  local v1="abcDEF123456" v2="s3cr3tT0ken" v3="MiClaveSec" v4="OtraClave12" v5="ABCDEFGHIJKLMNOPQRSTUVWX0123"
+  local -a cmds=(
+    "curl -H \"$auth: $bea ${v1}zz\" https://e.invalid/x"
+    "curl https://e.invalid/api?access_token=${v2}zz&x=1"
+    "curl -u yo:${v3}zz https://e.invalid/x"
+    "curl https://yo:${v4}zz@e.invalid/x"
+    "gh api -H \"x: ${gp}${v5}\" /x"
+  )
+  for i in "${!cmds[@]}"; do
+    c="${cmds[$i]}"
+    run _post Bash "$(jq -cn --arg c "$c" '{command:$c}')" "$TMPDIR_INJ/r.txt"
+    [[ "$status" -eq 2 ]] || { echo "no bloquea: caso $i → $status $output"; return 1; }
+  done
+  [[ -s "$log" ]] || { echo "sin log"; return 1; }
+  for s in "${v1}zz" "${v2}zz" "${v3}zz" "${v4}zz" "${v5}"; do
+    if grep -q "$s" "$log"; then echo "credencial en el log: $s"; cat "$log"; return 1; fi
+  done
+  [[ "$(grep -c '"file": "Bash (curl' "$log")" -eq 4 ]] || { cat "$log"; return 1; }
+  [[ "$(grep -c '"file": "Bash (gh api' "$log")" -eq 1 ]] || { cat "$log"; return 1; }
+}
