@@ -23,8 +23,49 @@ export interface ValidationError {
   rule: string;
 }
 
+/** Tope de longitud de un patrón de esquema (L12). */
+export const MAX_PATTERN_LENGTH = 256;
+/** Tope de longitud de un valor comparado con un patrón (L12). */
+export const MAX_PATTERN_VALUE_LENGTH = 1024;
+
+/**
+ * Rechaza patrones con riesgo de backtracking exponencial: un grupo cuantificado
+ * sin cota (`+`, `*`, `{`) que contiene otro cuantificador o una alternancia,
+ * p. ej. `(a+)+`, `(a|aa)*`. Conservador: un falso positivo rechaza el esquema
+ * con error explícito; es una defensa en profundidad, no una prueba (L11).
+ */
+export function unsafePatternReason(pattern: string): string | undefined {
+  const stack: { quant: boolean; alt: boolean }[] = [{ quant: false, alt: false }];
+  for (let i = 0; i < pattern.length; i++) {
+    const c = pattern[i];
+    if (c === '\\') { i++; continue; }
+    if (c === '[') {
+      for (i++; i < pattern.length && pattern[i] !== ']'; i++) if (pattern[i] === '\\') i++;
+      continue;
+    }
+    const top = stack[stack.length - 1];
+    if (c === '(') { stack.push({ quant: false, alt: false }); continue; }
+    if (c === '|') { top.alt = true; continue; }
+    if (c === '+' || c === '*' || c === '{') { top.quant = true; continue; }
+    if (c === ')') {
+      if (stack.length === 1) return 'unbalanced parenthesis';
+      const g = stack.pop()!;
+      const next = pattern[i + 1];
+      const quantified = next === '+' || next === '*' || next === '{';
+      if (quantified && (g.quant || g.alt)) return 'nested quantifier (ReDoS risk)';
+      const parent = stack[stack.length - 1];
+      parent.quant = parent.quant || g.quant || quantified;
+      parent.alt = parent.alt || g.alt;
+    }
+  }
+  return undefined;
+}
+
 export class SchemaRegistry {
   private schemas: Map<string, EntitySchema> = new Map();
+  private patterns: Map<string, Map<string, RegExp>> = new Map();
+  private rejected: Map<string, string> = new Map();
+  private errors: string[] = [];
   private schemaDir: string;
 
   constructor(schemaDir: string) {
@@ -40,10 +81,46 @@ export class SchemaRegistry {
         const raw = fs.readFileSync(path.join(this.schemaDir, f), 'utf-8');
         const schema = YAML.parse(raw) as EntitySchema;
         if (schema?.type && schema?.properties) {
+          const compiled = this.compilePatterns(schema);
+          if (typeof compiled === 'string') {
+            this.schemas.delete(schema.type);
+            this.patterns.delete(schema.type);
+            this.rejected.set(schema.type, compiled);
+            this.errors.push(`${f}: schema ${schema.type} rejected: ${compiled}`);
+            continue;
+          }
           this.schemas.set(schema.type, schema);
+          this.patterns.set(schema.type, compiled);
         }
-      } catch {}
+      } catch (e) {
+        this.errors.push(`${f}: ${(e as Error).message}`);
+      }
     }
+  }
+
+  /** Compila cada patrón una vez; devuelve el motivo si alguno no es aceptable. */
+  private compilePatterns(schema: EntitySchema): Map<string, RegExp> | string {
+    const out = new Map<string, RegExp>();
+    for (const [propName, propDef] of Object.entries(schema.properties)) {
+      if (propDef?.pattern === undefined) continue;
+      const p = propDef.pattern;
+      const where = `property ${propName} pattern`;
+      if (typeof p !== 'string') return `${where} is not a string`;
+      if (p.length > MAX_PATTERN_LENGTH) return `${where} longer than ${MAX_PATTERN_LENGTH}`;
+      const unsafe = unsafePatternReason(p);
+      if (unsafe) return `${where} ${JSON.stringify(p)}: ${unsafe}`;
+      try {
+        out.set(propName, new RegExp(p));
+      } catch (e) {
+        return `${where} ${JSON.stringify(p)} invalid: ${(e as Error).message}`;
+      }
+    }
+    return out;
+  }
+
+  /** Errores de carga (YAML ilegible, esquemas rechazados). */
+  loadErrors(): string[] {
+    return [...this.errors];
   }
 
   getSchema(entityType: string): EntitySchema | undefined {
@@ -61,6 +138,10 @@ export class SchemaRegistry {
   }
 
   validate(entityType: string, properties: Record<string, unknown>): ValidationError[] {
+    const rejectedReason = this.rejected.get(entityType);
+    if (rejectedReason) {
+      return [{ field: 'entity.type', value: entityType, rule: `Schema rejected: ${rejectedReason}` }];
+    }
     const schema = this.schemas.get(entityType);
     if (!schema) {
       const available = this.listTypes().join(', ');
@@ -87,13 +168,14 @@ export class SchemaRegistry {
         errors.push({ field: propName, value, rule: `Must be one of: ${propDef.vocabulary.join(', ')}` });
       }
 
-      if (propDef.pattern) {
-        try {
-          const re = new RegExp(propDef.pattern);
-          if (!re.test(String(value))) {
-            errors.push({ field: propName, value, rule: `Must match pattern: ${propDef.pattern}` });
-          }
-        } catch {}
+      const re = this.patterns.get(entityType)?.get(propName);
+      if (re) {
+        const text = String(value);
+        if (text.length > MAX_PATTERN_VALUE_LENGTH) {
+          errors.push({ field: propName, value, rule: `Too long to match pattern (max ${MAX_PATTERN_VALUE_LENGTH})` });
+        } else if (!re.test(text)) {
+          errors.push({ field: propName, value, rule: `Must match pattern: ${propDef.pattern}` });
+        }
       }
     }
 

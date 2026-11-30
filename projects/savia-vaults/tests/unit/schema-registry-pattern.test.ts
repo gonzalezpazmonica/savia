@@ -1,0 +1,68 @@
+// L10 + L12: el patrón de un esquema viene de un YAML de la cúpula (entrada externa).
+// Un patrón inválido o peligroso rechaza el esquema (fallo cerrado), no se ignora.
+import { describe, it, expect, afterEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as os from 'node:os';
+import { SchemaRegistry } from '../../src/schema/registry.js';
+
+const dirs: string[] = [];
+function registryWith(pattern: string): SchemaRegistry {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'savia-schema-pattern-'));
+  dirs.push(dir);
+  fs.writeFileSync(path.join(dir, 'thing.yaml'), [
+    'type: thing',
+    'label: Cosa',
+    'properties:',
+    '  code:',
+    '    type: string',
+    `    pattern: ${JSON.stringify(pattern)}`,
+  ].join('\n'));
+  return new SchemaRegistry(dir);
+}
+
+afterEach(() => {
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+});
+
+describe('SchemaRegistry: patrones de esquema fail-closed', () => {
+  it('patrón inválido: el esquema se rechaza con error explícito y validate no deja pasar nada', () => {
+    const r = registryWith('^(abc$');
+    expect(r.listTypes()).not.toContain('thing');
+    expect(r.loadErrors().some(e => e.includes('thing') && e.includes('code'))).toBe(true);
+    const errs = r.validate('thing', { code: 'cualquier cosa' });
+    expect(errs.length).toBeGreaterThan(0);
+    expect(errs[0].rule).toMatch(/rejected/i);
+  });
+
+  it('patrón más largo que el tope: rechazado', () => {
+    const r = registryWith('^' + 'a'.repeat(600) + '$');
+    expect(r.listTypes()).not.toContain('thing');
+    expect(r.validate('thing', { code: 'a' }).length).toBeGreaterThan(0);
+  });
+
+  it('cuantificador anidado (ReDoS): rechazado sin colgarse', () => {
+    for (const p of ['^(a+)+$', '^(a*)*b$', '^(a|aa)+$', '^(\\w+\\s?)*$']) {
+      const r = registryWith(p);
+      expect(r.listTypes(), p).not.toContain('thing');
+      const t0 = performance.now();
+      r.validate('thing', { code: 'a'.repeat(40) + '!' });
+      expect(performance.now() - t0, p).toBeLessThan(100);
+    }
+  });
+
+  it('valor más largo que el tope: error, sin evaluar el patrón', () => {
+    const r = registryWith('^[a-z]+$');
+    expect(r.listTypes()).toContain('thing');
+    expect(r.validate('thing', { code: 'a'.repeat(5000) }).length).toBeGreaterThan(0);
+  });
+
+  it('patrones legítimos siguen funcionando', () => {
+    const r = registryWith('^CRIT-[0-9]{3}$');
+    expect(r.validate('thing', { code: 'CRIT-001' })).toEqual([]);
+    expect(r.validate('thing', { code: 'CRIT-1' }).length).toBe(1);
+    const p = registryWith('^(ab)?c$');
+    expect(p.validate('thing', { code: 'abc' })).toEqual([]);
+    expect(registryWith('^[^@]+@[^@]+$').validate('thing', { code: 'a@b' })).toEqual([]);
+  });
+});
