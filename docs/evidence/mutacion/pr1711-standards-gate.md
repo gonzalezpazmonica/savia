@@ -5,12 +5,12 @@ Fecha: 2026-11-30. Objeto: commit 111975196 en `origin/main`, solo las líneas q
 resolución de la base, temporal, `git show` del escáner de la base, comprobación de `--pr-base)`,
 ejecución y veredicto).
 Suite base: `tests/test-standards-gate-escaner-base.bats` (8 tests, verde).
-Suite nueva: `tests/test-standards-gate-escaner-base-mutantes.bats` (14 tests, verde).
+Suite nueva: `tests/test-standards-gate-escaner-base-mutantes.bats` (15 tests, verde).
 
 Por qué importa (L7): si un mutante de estas líneas sobrevive, una PR puede volver a rebajar el gate
 que la juzga sin que ningún test lo note.
 
-Método: 32 mutantes dirigidos (M01-M32), más los 7 que añadió la revisión r1 (M33-M39). Cada uno es una sustitución de texto con una sola aparición en una
+Método: 32 mutantes dirigidos (M01-M32), más los 7 que añadió la revisión r1 (M33-M39) y el que añadió la revisión r2 (M40). Cada uno es una sustitución de texto con una sola aparición en una
 copia temporal del gate fuera del repo (M22 son dos sustituciones). Las dos
 suites corren contra cada copia con `GATE_SRC=<mutante>`, igual que la suite base enseña el rojo contra
 otra versión del gate. Además se pasó `scripts/mutation-audit.sh --mutants 10` como contraste. El
@@ -22,7 +22,7 @@ código de producción no se ha tocado: el gate está en las PR abiertas #1706 y
 Los 2 en verde son «escáner igual en base y rama, que bloquea/aprueba»: no distinguen base de checkout
 y fijan que el comportamiento de siempre no cambia. Eso es lo que debían fijar.
 
-`tests/test-standards-gate-escaner-base-mutantes.bats` contra `111975196^`: 12 de 14 en rojo. Los verdes
+`tests/test-standards-gate-escaner-base-mutantes.bats` contra `111975196^`: 13 de 15 en rojo. Los verdes
 son el 12 («fuera de git y en verde, no intenta la ruta de la base»), porque en el padre no existía esa
 ruta, y el 14 («fuera de git, solo `--pr`»), porque el padre ya llamaba al escáner con `--pr`.
 
@@ -45,6 +45,7 @@ los de la suite nueva. Numeración de la suite nueva:
 12. fuera de git y en verde, no intenta además la ruta de la base
 13. con `SLDC_GATE_ROOT` y el gate fuera del repo, escanea ROOT con el escáner de la base
 14. fuera de git, el escáner del árbol recibe solo `--pr`
+15. main avanzó tras la bifurcación → escáner del punto de bifurcación, no de la punta de origin/main
 
 Los tests 3, 4, 6, 7 y 10 afirman además que el gate da una sola línea de resultado
 (`una_sola_linea`): una rama de fallo que no corte con `return` añade una segunda.
@@ -90,8 +91,9 @@ Los tests 3, 4, 6, 7 y 10 afirman además que el gate da una sola línea de resu
 | M37 (R17) | la base no tiene escáner: sin `return 0` | **sobrevivía** | 6 |
 | M38 (R18) | escáner de la base sin `--pr-base)`: sin `return 0` | **sobrevivía** | 7 |
 | M39 (R20) | fuera de git: modo `--pr-base` en vez de `--pr` | **sobrevivía** | 14 |
+| M40 (X01) | `merge-base origin/main HEAD` → `rev-parse origin/main`: escáner de la punta de main, no del punto de bifurcación | **sobrevivía** | 15 |
 
-Supervivientes de la suite base: 26 de 39. Con las dos suites: 0 de 39.
+Supervivientes de la suite base: 27 de 40. Con las dos suites: 0 de 40.
 
 M33-M39 y la variante R09 de M18 los encontró la revisión r1 con una batería independiente (R01-R31);
 los 31 mueren ahora con las dos suites. R09 y M33 solo se ven si `SLDC_GATE_ROOT` apunta a un repo
@@ -100,6 +102,15 @@ distinguen. Hoy la CI no fija `SLDC_GATE_ROOT`, pero R09 escanea otro repo y M33
 checkout (L7). M34-M38 no cambian el veredicto (la primera línea sigue siendo FAIL), pero M35 ejecuta el
 escáner del índice de la PR. M39 falla cerrado con el escáner real (`--pr-base` sin commit sale 2), pero
 dejaba el modo sin fijar.
+
+M40 lo encontró la revisión r2 (X01). En todos los fixtures anteriores `origin/main` era el punto de
+bifurcación, así que merge-base y punta coincidían. No es equivalente: si main avanza tras bifurcar la PR
+y cambia su escáner, el mutante ejecuta otro escáner y cambia veredicto y SHA del mensaje. No rebaja L7
+(la PR tampoco puede tocar la punta de main), pero rompe el contrato «base de merge con origin/main».
+
+Equivalente justificado (r2, X05): `mkdir -p "$tmproot" && tmp=$(mktemp -d …)` → `mkdir -p "$tmproot"; tmp=…`.
+Si `mkdir -p` falla, `mktemp -d` en ese mismo directorio también falla y se toma el mismo `FAIL` con
+`return 0`. Solo cambia el stderr, que el gate no muestra en su resultado.
 
 Los mutantes que pedía el encargo, por su nombre:
 
@@ -129,7 +140,7 @@ superviviente, 5 equivalentes (líneas sin mutador aplicable). Puntuación: 80 %
 
 ## Defectos
 
-En las líneas de #1711: ninguno. Los 39 mutantes mueren y no hay supervivientes no equivalentes.
+En las líneas de #1711: ninguno. Los 40 mutantes mueren y no hay supervivientes no equivalentes (X05 es equivalente, ver arriba).
 
 Fuera del alcance de la auditoría, pero de la misma clase L7 (**pendiente**, no es un test del bats):
 el job «Standards Compliance Gate» (`.github/workflows/ci.yml:719`) ejecuta
