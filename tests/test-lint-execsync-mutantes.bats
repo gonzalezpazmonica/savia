@@ -331,3 +331,21 @@ git_fx() {
   [[ "$output" == *".opencode/plugins/k.ts:2:"* ]]
   [[ "$output" == *".opencode/plugins/g.ts:2:"* ]]
 }
+
+@test "D4c/M33c-M33e: => dentro de una etiqueta abre regex; fragmento <>/ y cierre </b>/ son texto" {
+  write_fx .opencode/plugins/o.tsx $'const g = <b onClick={() => /`/.test(s)}>x</b>;\nexecSync(cmd);'
+  write_fx .opencode/plugins/q.tsx 'const q = <>/{execSync(`ls ${x}`)}</>;'
+  write_fx .opencode/plugins/r.tsx 'const r = <p><b>x</b>/{execSync(`ls ${x}`)}</p>;'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".opencode/plugins/o.tsx:2:"* ]]
+  [[ "$output" == *".opencode/plugins/q.tsx:1:"* ]]
+  [[ "$output" == *".opencode/plugins/r.tsx:1:"* ]]
+}
+
+@test "M30 tras D4c: «ruta: /» sin cierre en su línea no se cierra en el </p> de dos líneas después" {
+  write_fx .opencode/plugins/v.tsx $'const el = <p>ruta: /\n{execSync(`ls ${x}`)}\n</p>;'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".opencode/plugins/v.tsx:2:"* ]]
+}
