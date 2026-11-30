@@ -40,31 +40,57 @@ MAX_SCAN = CFG["limits"]["max_scan_bytes"]
 OVERLAP = CFG["limits"]["chunk_overlap"]
 CONFUSABLES = str.maketrans(CFG["confusables"])
 CD = set(BASH["cd"])
-PROBE = CFG["limits"]["binary_probe_bytes"]
+TEXT_RUN = re.compile(CFG["limits"]["binary_text_run"])
+TAG_RUN = re.compile("[\U000E0000-\U000E007F]{%d,}" % int(CFG["limits"]["tag_run_min"]))
 # Espacios explícitos en el JSON (idénticos en TS): \s difiere entre Python y JavaScript.
 WS = re.compile(CFG["whitespace"])
 
 
-def _norm_line(line):
-    if line.isascii():
+_CAT = {}
+
+
+def _drop(s, cat):
+    """s sin los caracteres de la categoría cat. Una tabla por caracteres distintos (P2-4/r3):
+    el resultado es el mismo que filtrar carácter a carácter, pero en C."""
+    for c in set(s):
+        if c not in _CAT:
+            _CAT[c] = unicodedata.category(c)
+    return s.translate({ord(c): None for c in set(s) if _CAT[c] == cat})
+
+
+def _norm_text(text):
+    """NFKC, sin Cf, NFKD, sin Mn, minúsculas y homoglifos, sobre el texto entero.
+
+    Ninguno de estos pasos crea ni quita saltos de línea ni compone a través de uno, así que
+    equivale a hacerlo línea a línea (como el port TS)."""
+    if text.isascii():
         # Camino rápido (P2-4): en ASCII, NFKC/Cf/Mn/homoglifos no cambian nada.
-        return WS.sub(" ", line.lower()).strip(" ")
-    s = unicodedata.normalize("NFKC", line)
-    s = "".join(c for c in s if unicodedata.category(c) != "Cf")
-    s = unicodedata.normalize("NFKD", s)
-    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
-    s = s.lower().translate(CONFUSABLES)
-    return WS.sub(" ", s).strip(" ")
+        return text.lower()
+    s = _drop(unicodedata.normalize("NFKC", text), "Cf")
+    s = _drop(unicodedata.normalize("NFKD", s), "Mn")
+    return s.lower().translate(CONFUSABLES)
 
 
-def normalize(text):
-    """Devuelve (texto unido, inicios de línea, hay_invisibles)."""
-    hidden = not text.isascii() and any(
-        unicodedata.category(c) == "Cf" and c not in HIDDEN_EXEMPT and not (c == BOM and i == 0)
-        for i, c in enumerate(text))
+def normalize(text, binary=False):
+    """Devuelve (texto unido, inicios de línea, hay_invisibles).
+
+    binary: contenido que traía NUL. Un binario real produce Cf sueltos al azar, así que ahí
+    solo cuenta como invisible una tira de caracteres de etiqueta (contrabando ASCII)."""
+    if binary:
+        hidden = TAG_RUN.search(text) is not None
+    elif text.isascii():
+        hidden = False
+    else:
+        hidden = False
+        for c in set(text):
+            if unicodedata.category(c) == "Cf" and c not in HIDDEN_EXEMPT:
+                # el BOM solo está exento en la posición 0
+                if c != BOM or text.find(BOM, 1) != -1:
+                    hidden = True
+                    break
     parts, starts, pos = [], [], 0
-    for line in text.split("\n"):
-        n = _norm_line(line)
+    for line in _norm_text(text).split("\n"):
+        n = WS.sub(" ", line).strip(" ")
         starts.append(pos)
         parts.append(n)
         pos += len(n) + 1
@@ -84,19 +110,19 @@ def _line_of(starts, offset):
 TOO_LARGE = {"decision": "BLOCK", "category": "limit", "match": "too-large-to-scan", "line": 0}
 
 
-def detect(text):
+def detect(text, binary=False):
     """Veredicto del texto entero: por bloques solapados si pasa de MAX_BYTES (P2-4).
 
     BLOCK en cualquier bloque gana; si no, el primer WARN. Más de MAX_SCAN: BLOCK (fail-closed)."""
     if not text:
         return {"decision": "ALLOW"}
     if len(text) <= MAX_BYTES:
-        return _detect_one(text)
+        return _detect_one(text, binary)
     if len(text) > MAX_SCAN or len(text.encode("utf-8", "surrogatepass")) > MAX_SCAN:
         return dict(TOO_LARGE)
     warn, start = None, 0
     while start < len(text):
-        v = _detect_one(text[start:start + MAX_BYTES])
+        v = _detect_one(text[start:start + MAX_BYTES], binary)
         if v["decision"] != "ALLOW" and v.get("line"):
             v["line"] += text.count("\n", 0, start)
         if v["decision"] == "BLOCK":
@@ -109,10 +135,10 @@ def detect(text):
     return warn or {"decision": "ALLOW"}
 
 
-def _detect_one(text):
+def _detect_one(text, binary=False):
     if not text:
         return {"decision": "ALLOW"}
-    joined, starts, hidden = normalize(text)
+    joined, starts, hidden = normalize(text, binary)
     for pid, rx in OVERRIDE:
         m = rx.search(joined)
         if m:
@@ -134,8 +160,9 @@ def _detect_one(text):
 
 
 def read_text_file(path):
-    """Texto del fichero, o None si no existe, no se puede leer o es binario.
+    """Texto del fichero, o None si no existe o no se puede leer.
 
+    Un fichero con NUL también se devuelve (r3 P1-1): saltarlo era una evasión de un byte.
     Lee hasta MAX_SCAN + 1 bytes: si hay más, detect() lo bloquea por tamaño (fail-closed)."""
     try:
         if not os.path.isfile(path):
@@ -144,18 +171,26 @@ def read_text_file(path):
             data = fh.read(MAX_SCAN + 1)
     except OSError:
         return None
-    if b"\x00" in data[:PROBE]:
-        return None
     return data.decode("utf-8", errors="replace")
 
 
 def detect_file(path, text):
-    """Como detect(), pero un fichero de más de MAX_SCAN bytes bloquea aunque su texto sea corto."""
+    """Como detect(), pero un fichero de más de MAX_SCAN bytes bloquea aunque su texto sea corto.
+
+    Con NUL (binario o UTF-16) se escanean, sin los NUL, solo las tiras de texto y en modo
+    binario (ver normalize)."""
     try:
         size = os.path.getsize(path)
     except OSError:
         size = 0
-    return dict(TOO_LARGE) if size > MAX_SCAN else detect(text)
+    if size > MAX_SCAN:
+        return dict(TOO_LARGE)
+    if "\x00" in text:
+        v = detect("\n".join(TEXT_RUN.findall(text.replace("\x00", ""))), binary=True)
+        if v.get("line"):
+            v["line"] = 0  # las tiras no conservan las líneas del fichero
+        return v
+    return detect(text)
 
 
 def _read_small(path):

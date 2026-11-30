@@ -80,6 +80,9 @@
   },
   "limits": {
     "_comment": "max_bytes: tamaño del bloque de escaneo en caracteres. Lo que sea más largo se escanea por bloques solapados (chunk_overlap) hasta max_scan_bytes; por encima, BLOCK (fail-closed).",
-    "max_bytes": 4194304, "binary_probe_bytes": 8192, "max_scan_bytes": 33554432, "chunk_overlap": 65536
+    "_binary_comment": "Un fichero con NUL no se salta (r3 P1-1): se escanea sin los NUL, lo que cubre también UTF-16. En ese modo los Cf sueltos no bloquean (un binario real los produce al azar); solo una tira de tag_run_min o más caracteres de etiqueta U+E0000-E007F, el contrabando ASCII.",
+    "_binary_run_comment": "En modo binario solo se escanean las tiras de texto (como strings): sin NUL, sin controles salvo tabulador y salto, sin U+FFFD. Así un binario real de varios MB no agota el timeout y la carga de un atacante, que es una tira larga, se escanea entera.",
+    "binary_text_run": "[^\\ufffd\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f]{4,}",
+    "max_bytes": 4194304, "tag_run_min": 4, "max_scan_bytes": 33554432, "chunk_overlap": 65536
   }
 }

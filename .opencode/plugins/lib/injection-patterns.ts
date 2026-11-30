@@ -52,6 +52,9 @@ const compiled = (() => {
     fetchers: mk(CFG.bash.fetchers),
     confusables: CFG.confusables as Record<string, string>,
     confusablesRx: new RegExp("[" + Object.keys(CFG.confusables).join("") + "]", "gu"),
+    // r3 P1-1: en modo binario solo cuenta como invisible una tira de caracteres de etiqueta
+    textRun: new RegExp(CFG.limits.binary_text_run, "gu"),
+    tagRun: new RegExp(`[\\u{E0000}-\\u{E007F}]{${Number(CFG.limits.tag_run_min)},}`, "u"),
   };
 })();
 
@@ -79,11 +82,13 @@ function normLine(line: string): string {
   return s.replace(c.ws, " ").replace(/^ +| +$/g, "");
 }
 
-function normalize(text: string): { joined: string; starts: number[]; hidden: boolean } {
+/** binary: contenido que traía NUL. Un binario real produce Cf sueltos al azar, así que ahí
+ *  solo cuenta como invisible una tira de caracteres de etiqueta (contrabando ASCII). */
+function normalize(text: string, binary = false): { joined: string; starts: number[]; hidden: boolean } {
   const exempt = new Set<string>(cfg().hidden_exempt);
-  let hidden = false;
+  let hidden = binary && C().tagRun.test(text);
   let i = 0;
-  for (const ch of ASCII.test(text) ? "" : text) {
+  for (const ch of binary || ASCII.test(text) ? "" : text) {
     if (CF.test(ch) && !exempt.has(ch) && !(ch === BOM && i === 0)) {
       hidden = true;
       break;
@@ -121,17 +126,17 @@ function countNl(text: string, end: number): number {
 
 /** Veredicto del texto entero: por bloques solapados si pasa de max_bytes (P2-4).
  *  BLOCK en cualquier bloque gana; si no, el primer WARN. Más de max_scan_bytes (UTF-8): BLOCK. */
-export function detectInjection(content: string): InjectionVerdict {
+export function detectInjection(content: string, binary = false): InjectionVerdict {
   C();
   if (!content) return { blocked: false, warned: false };
   const L = cfg().limits;
   const max: number = L.max_bytes;
-  if (content.length <= max) return detectOne(content);
+  if (content.length <= max) return detectOne(content, binary);
   if (content.length > L.max_scan_bytes || Buffer.byteLength(content, "utf8") > L.max_scan_bytes) return { ...TOO_LARGE };
   let warn: InjectionVerdict | null = null;
   let start = 0;
   while (start < content.length) {
-    const v = detectOne(content.slice(start, start + max));
+    const v = detectOne(content.slice(start, start + max), binary);
     if ((v.blocked || v.warned) && v.line) v.line += countNl(content, start);
     if (v.blocked) return v;
     if (v.warned && !warn) warn = v;
@@ -141,7 +146,9 @@ export function detectInjection(content: string): InjectionVerdict {
   return warn ?? { blocked: false, warned: false };
 }
 
-/** Como detectInjection, pero un fichero de más de max_scan_bytes bloquea aunque su texto sea corto. */
+/** Como detectInjection, pero un fichero de más de max_scan_bytes bloquea aunque su texto sea corto.
+ *  Con NUL (binario o UTF-16) se escanean, sin los NUL, solo las tiras de texto y en modo
+ *  binario (ver normalize). */
 export function detectFile(path: string, text: string): InjectionVerdict {
   let size = 0;
   try {
@@ -149,13 +156,20 @@ export function detectFile(path: string, text: string): InjectionVerdict {
   } catch {
     size = 0;
   }
-  return size > cfg().limits.max_scan_bytes ? { ...TOO_LARGE } : detectInjection(text);
+  if (size > cfg().limits.max_scan_bytes) return { ...TOO_LARGE };
+  if (text.includes("\0")) {
+    const runs = text.replaceAll("\0", "").match(C().textRun) ?? [];
+    const v = detectInjection(runs.join("\n"), true);
+    if (v.line) v.line = 0; // las tiras no conservan las líneas del fichero
+    return v;
+  }
+  return detectInjection(text);
 }
 
-function detectOne(content: string): InjectionVerdict {
+function detectOne(content: string, binary = false): InjectionVerdict {
   const c = C();
   if (!content) return { blocked: false, warned: false };
-  const { joined, starts, hidden } = normalize(content);
+  const { joined, starts, hidden } = normalize(content, binary);
   for (const p of c.override) {
     const m = p.rx.exec(joined);
     if (m) return { blocked: true, warned: false, category: "override", match: p.id, line: lineOf(starts, m.index) };
@@ -192,7 +206,7 @@ export function readTextFile(path: string): string | null {
       closeSync(fd);
     }
     const data = buf.subarray(0, n);
-    if (data.subarray(0, cfg().limits.binary_probe_bytes).includes(0)) return null;
+    // Un fichero con NUL también se devuelve (r3 P1-1): saltarlo era una evasión de un byte.
     // ignoreBOM: conservar U+FEFF como Python (el BOM inicial está exento; uno a mitad bloquea).
     return new TextDecoder("utf-8", { ignoreBOM: true }).decode(data);
   } catch {
