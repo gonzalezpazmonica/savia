@@ -271,32 +271,86 @@ function hasNestedQuantifier(source: string): boolean {
 }
 
 /**
- * Matcher compilado. Las alternativas `Tool(glob)` no pasan por RegExp: su glob con varios `*`
- * daba `.*a.*a…`, con vuelta atrás polinómica sobre la orden del modelo (>1 s con 60
- * caracteres, L12). Se comprueban con `globIn`, lineal. El resto sigue siendo expresión
- * regular de la configuración (semántica de Claude Code), con tope de tamaño y sin
- * cuantificadores anidados. `null` = matcher inválido: quien llama falla cerrado.
+ * Matcher compilado. Las alternativas de comodines no pasan por RegExp: `Tool(glob)` y las que
+ * solo tienen texto literal, `*`, `.` y `.*` (`Bash *a*b`, `mcp__.*`, `*.cs`). Su traducción
+ * `.*a.*a…` tenía vuelta atrás polinómica sobre la orden del modelo (36 s con 100 caracteres,
+ * L12, r1 P1-1). Se comprueban con `piecesIn`, lineal en la orden. El resto sigue siendo
+ * expresión regular de la configuración (semántica de Claude Code), con tope de tamaño, sin
+ * cuantificadores anidados, con un solo cuantificador ilimitado por alternativa y evaluada
+ * solo sobre candidatos de hasta MAX_REGEX_INPUT caracteres (más largo: aplica, fallo cerrado).
+ * `null` = matcher inválido: quien llama falla cerrado.
  */
+/** Pieza de longitud fija; `null` = cualquier carácter (el `.` de la expresión). */
+type Piece = (string | null)[]
+
 interface CompiledMatcher {
-  scoped: { tool: string; pieces: string[] }[]
+  linear: Piece[][]
   regex: RegExp | null
+}
+
+/** Candidato más largo sobre el que se evalúa una expresión regular de la configuración. */
+const MAX_REGEX_INPUT = 4096
+/** Metacaracteres que sacan una alternativa de la vía lineal. */
+const REGEX_META = /[\^$+?()[\]{}|\\]/
+
+/** `Tool(glob)`: `tool(` + piezas literales + `)`. */
+function scopedPieces(tool: string, glob: string): Piece[] {
+  const parts = glob.toLowerCase().split("*")
+  parts[0] = `${tool.toLowerCase()}(${parts[0]}`
+  parts[parts.length - 1] += ")"
+  return parts.map((p) => [...p])
+}
+
+/** Alternativa de comodines -> piezas separadas por `*`/`.*`; `null` si es regex de verdad. */
+function wildcardPieces(part: string): Piece[] | null {
+  if (REGEX_META.test(part)) return null
+  const lower = part.toLowerCase()
+  const pieces: Piece[] = [[]]
+  for (let i = 0; i < lower.length; i++) {
+    const c = lower[i]
+    if (c === "*" || (c === "." && lower[i + 1] === "*")) {
+      if (c === ".") i++
+      pieces.push([])
+      continue
+    }
+    pieces[pieces.length - 1].push(c === "." ? null : c)
+  }
+  return pieces
+}
+
+/** Cuantificadores ilimitados (`*`, `+`, `{`) fuera de clases y escapes. */
+function unboundedQuantifiers(source: string): number {
+  let n = 0
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]
+    if (c === "\\") { i++; continue }
+    if (c === "[") {
+      for (i++; i < source.length && source[i] !== "]"; i++) if (source[i] === "\\") i++
+      continue
+    }
+    if (c === "*" || c === "+" || c === "{") n++
+  }
+  return n
 }
 
 function compileMatcher(matcher: string): CompiledMatcher | null {
   if (matcher.length > MAX_MATCHER_LENGTH) return null
-  if (matcher === "*") return { scoped: [], regex: /[\s\S]*/ }
-  const scoped: CompiledMatcher["scoped"] = []
+  if (matcher === "*") return { linear: [[[]]], regex: null }
+  const linear: Piece[][] = []
   const rest: string[] = []
   for (const part of matcherAlternatives(matcher)) {
     const m = SCOPED_MATCHER.exec(part)
-    if (m) scoped.push({ tool: m[1].toLowerCase(), pieces: m[2].toLowerCase().split("*") })
+    const pieces = m ? scopedPieces(m[1], m[2]) : wildcardPieces(part)
+    if (pieces) linear.push(pieces)
     else rest.push(part)
   }
-  if (rest.length === 0) return { scoped, regex: null }
-  const restMatcher = rest.join("|")
-  if (hasNestedQuantifier(matcherExpression(restMatcher))) return null
+  if (rest.length === 0) return { linear, regex: null }
+  for (const part of rest) {
+    const expr = matcherExpression(part)
+    if (hasNestedQuantifier(expr) || unboundedQuantifiers(expr) > 1) return null
+  }
   try {
-    return { scoped, regex: toMatcherRegex(restMatcher) }
+    return { linear, regex: toMatcherRegex(rest.join("|")) }
   } catch {
     return null
   }
@@ -307,20 +361,31 @@ function toMatcherRegex(matcher: string): RegExp {
   return new RegExp(matcherExpression(matcher), "is")
 }
 
+/** Primera aparición de `piece` en `text` desde `from`; -1 si no hay. O(n·|piece|). */
+function findPiece(text: string, piece: Piece, from: number): number {
+  if (!piece.includes(null)) return text.indexOf(piece.join(""), from)
+  const last = text.length - piece.length
+  outer: for (let i = from; i <= last; i++) {
+    for (let j = 0; j < piece.length; j++) {
+      const p = piece[j]
+      if (p !== null && text[i + j] !== p) continue outer
+    }
+    return i
+  }
+  return -1
+}
+
 /**
- * ¿Aparece `tool(` + piezas separadas por cualquier texto + `)` en `text`? Equivale a la
- * búsqueda sin anclar de `tool\(p0.*p1…\)` con flags "is"; se resuelve con indexOf
- * voraces de izquierda a derecha (correcto para globs que solo tienen `*`).
+ * ¿Aparecen las piezas en orden en `lower`? Equivale a la búsqueda sin anclar de
+ * `p0.*p1.*…` con flags "is": las piezas tienen longitud fija, así que la aparición más
+ * temprana de cada una deja el máximo sitio a las siguientes (voraz, de izquierda a derecha).
  */
-function globIn(text: string, tool: string, pieces: string[]): boolean {
-  const lower = text.toLowerCase()
-  const parts = [`${tool}(${pieces[0]}`, ...pieces.slice(1)]
-  parts[parts.length - 1] += ")"
+function piecesIn(lower: string, pieces: Piece[]): boolean {
   let pos = 0
-  for (const part of parts) {
-    const at = lower.indexOf(part, pos)
+  for (const piece of pieces) {
+    const at = findPiece(lower, piece, pos)
     if (at < 0) return false
-    pos = at + part.length
+    pos = at + piece.length
   }
   return true
 }
@@ -347,8 +412,13 @@ export function matcherApplies(
   // Matcher inválido: el hook aplica (fallo cerrado). Antes devolvía false y el gate no corría.
   if (!compiled) return true
   const re = compiled.regex
-  const test = (c: string) =>
-    (re !== null && re.test(c)) || compiled.scoped.some((s) => globIn(c, s.tool, s.pieces))
+  const test = (c: string) => {
+    if (compiled.linear.length > 0) {
+      const lower = c.toLowerCase()
+      if (compiled.linear.some((p) => piecesIn(lower, p))) return true
+    }
+    return re !== null && (c.length > MAX_REGEX_INPUT || re.test(c))
+  }
   if (tool && test(tool)) return true
   const candidates: string[] = []
   if (!tool && payload) candidates.push(payload)
