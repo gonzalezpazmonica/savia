@@ -123,6 +123,31 @@ describe("SettingsTab — conversación con Savia", () => {
     );
   });
 
+  it("capturar un atajo nuevo lo valida sin compararlo consigo mismo y lo guarda", async () => {
+    fn(api.getSettings).mockResolvedValue(
+      baseSettings({
+        conversationWorkspaceDir: "/home/persona/savia",
+        conversationHotkeyEnabled: true,
+      })
+    );
+    render(<SettingsTab />);
+    const group = await screen.findByTestId("conversation-settings");
+    const capture = Array.from(group.querySelectorAll("button")).find(
+      (b) => !b.getAttribute("role") && b.textContent !== "Guardar directorio"
+    );
+    expect(capture).toBeTruthy();
+    fireEvent.click(capture!);
+    fireEvent.keyDown(window, { key: "Control" });
+    fireEvent.keyDown(window, { key: "k" });
+    fireEvent.keyUp(window, { key: "k" });
+    await waitFor(() =>
+      expect(api.validateHotkey).toHaveBeenCalledWith("ctrl+k", "conversationHotkey")
+    );
+    await waitFor(() =>
+      expect(api.updateSettings).toHaveBeenCalledWith({ conversationHotkey: "ctrl+k" })
+    );
+  });
+
   it("muestra el atajo de conversación vigente dentro del bloque", async () => {
     fn(api.getSettings).mockResolvedValue(
       baseSettings({

@@ -124,7 +124,8 @@ async def validate_hotkey(hotkey: str, excludeCurrent: Optional[str] = None):
 
     Args:
         hotkey: The hotkey string to validate (e.g., "ctrl+shift+r")
-        excludeCurrent: Field to exclude from conflict check ("holdHotkey" or "toggleHotkey")
+        excludeCurrent: Field to exclude from conflict check ("holdHotkey",
+            "toggleHotkey" or "conversationHotkey")
 
     Returns:
         {"valid": bool, "error": str or None, "conflicts": bool, "normalized": str}
@@ -152,6 +153,15 @@ async def validate_hotkey(hotkey: str, excludeCurrent: Optional[str] = None):
     elif excludeCurrent != "toggleHotkey" and are_hotkeys_conflicting(normalized, settings.get("toggleHotkey", "")):
         conflicts = True
         conflict_with = "Toggle Mode"
+    elif (
+        excludeCurrent != "conversationHotkey"
+        and settings.get("conversationHotkeyEnabled", False)
+        and are_hotkeys_conflicting(normalized, settings.get("conversationHotkey", ""))
+    ):
+        # SE-537: only an enabled conversation hotkey blocks a dictation one;
+        # when off it never fires, so it must not get in the way.
+        conflicts = True
+        conflict_with = "Conversation"
 
     return {
         "valid": not conflicts,

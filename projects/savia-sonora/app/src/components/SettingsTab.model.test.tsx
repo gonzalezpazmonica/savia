@@ -61,8 +61,12 @@ function setup(cached: Record<string, boolean>, delayMs = 0) {
   });
 }
 
+// Revisión #1682 P2-1: la cadena getOptions → refreshModelStatus →
+// getModelInfo pasa de 1 s con la máquina cargada; se espera con margen.
+const SLOW = { timeout: 5000 };
+
 async function clickModel(name: string) {
-  const label = await screen.findByText(name, { selector: "span" });
+  const label = await screen.findByText(name, { selector: "span" }, SLOW);
   const button = label.closest("button");
   expect(button).not.toBeNull();
   fireEvent.click(button!);
@@ -74,9 +78,9 @@ describe("SettingsTab, modelo activo que falta", () => {
   it("pulsar el modelo activo sin caché abre su descarga", async () => {
     setup({ small: false, base: true });
     render(<SettingsTab />);
-    await screen.findAllByText("↓ download required");
+    await screen.findAllByText("↓ download required", undefined, SLOW);
     await clickModel("small");
-    const modal = await screen.findByTestId("download-modal");
+    const modal = await screen.findByTestId("download-modal", undefined, SLOW);
     expect(modal).toHaveTextContent("small");
     expect(api.updateSettings).not.toHaveBeenCalled();
   });
@@ -86,9 +90,9 @@ describe("SettingsTab, modelo activo que falta", () => {
   it("con la cadena lenta (máquina cargada) también abre la descarga", async () => {
     setup({ small: false, base: true }, 1200);
     render(<SettingsTab />);
-    await screen.findAllByText("↓ download required");
+    await screen.findAllByText("↓ download required", undefined, SLOW);
     await clickModel("small");
-    const modal = await screen.findByTestId("download-modal");
+    const modal = await screen.findByTestId("download-modal", undefined, SLOW);
     expect(modal).toHaveTextContent("small");
     expect(api.updateSettings).not.toHaveBeenCalled();
   }, 15000);

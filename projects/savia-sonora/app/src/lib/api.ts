@@ -20,6 +20,7 @@ import type {
   LLMConfig,
   LLMPreset,
   LLMTestResult,
+  HotkeyField,
 } from "./types";
 
 export const api = {
@@ -153,7 +154,7 @@ export const api = {
   // Hotkey validation
   async validateHotkey(
     hotkey: string,
-    excludeCurrent?: "holdHotkey" | "toggleHotkey"
+    excludeCurrent?: HotkeyField
   ): Promise<HotkeyValidation> {
     return rpc.call("validate_hotkey", { hotkey, excludeCurrent });
   },

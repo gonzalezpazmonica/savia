@@ -12,6 +12,7 @@ import {
   Moon,
   Monitor,
   ExternalLink,
+  MessagesSquare,
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,6 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -36,7 +38,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { api } from "@/lib/api";
-import type { Settings, Options, GpuInfo } from "@/lib/types";
+import type { Settings, Options, GpuInfo, HotkeyField } from "@/lib/types";
 import { getModelOption, modelSizeMb, modelVram } from "@/lib/models";
 import { ModelDownloadModal } from "./ModelDownloadModal";
 import { HotkeyCapture } from "./HotkeyCapture";
@@ -224,7 +226,7 @@ export function SettingsTab() {
   const validateHotkey = useCallback(
     async (
       hotkey: string,
-      excludeField: "holdHotkey" | "toggleHotkey"
+      excludeField: HotkeyField
     ): Promise<{ valid: boolean; error: string | null }> => {
       try {
         const result = await api.validateHotkey(hotkey, excludeField);
@@ -365,6 +367,17 @@ export function SettingsTab() {
             helper="Bind a global hold or toggle shortcut. Use either, both, or neither."
           >
             <HotkeysPanel
+              settings={settings}
+              onUpdate={updateSetting}
+              onValidate={validateHotkey}
+            />
+          </SectionBlock>
+
+          <SectionBlock
+            label="Conversación con Savia"
+            helper="Habla con tu sesión de Claude con un atajo propio. Apagada hasta que elijas el directorio de Savia."
+          >
+            <ConversationSettingsPanel
               settings={settings}
               onUpdate={updateSetting}
               onValidate={validateHotkey}
@@ -1013,7 +1026,7 @@ function HotkeysPanel({
   onUpdate: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
   onValidate: (
     hotkey: string,
-    exclude: "holdHotkey" | "toggleHotkey"
+    exclude: HotkeyField
   ) => Promise<{ valid: boolean; error: string | null }>;
 }) {
   return (
@@ -1037,6 +1050,102 @@ function HotkeysPanel({
         onToggle={(v) => onUpdate("toggleHotkeyEnabled", v)}
         onChange={(h) => onUpdate("toggleHotkey", h)}
         onValidate={(h) => onValidate(h, "toggleHotkey")}
+      />
+    </div>
+  );
+}
+
+// SE-537 revisión #1682 P1: la conversación se activa desde Ajustes. La
+// persona escribe el directorio de Savia (nunca se adivina), enciende el
+// interruptor y elige el atajo. Sin directorio, el interruptor no se puede
+// encender: la sesión no arrancaría.
+function ConversationSettingsPanel({
+  settings,
+  onUpdate,
+  onValidate,
+}: {
+  settings: Settings;
+  onUpdate: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
+  onValidate: (
+    hotkey: string,
+    exclude: HotkeyField
+  ) => Promise<{ valid: boolean; error: string | null }>;
+}) {
+  const savedDir = settings.conversationWorkspaceDir ?? "";
+  const [dir, setDir] = useState(savedDir);
+  useEffect(() => setDir(savedDir), [savedDir]);
+
+  const hasDir = savedDir.trim() !== "";
+  const enabled = Boolean(settings.conversationHotkeyEnabled) && hasDir;
+  const draft = dir.trim();
+  const canSave = draft !== "" && draft !== savedDir;
+
+  return (
+    <div
+      data-testid="conversation-settings"
+      className={cn("panel p-5 space-y-4 transition-opacity", !enabled && "opacity-90")}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3">
+          <MessagesSquare
+            className={cn(
+              "w-4 h-4 mt-0.5 flex-shrink-0",
+              enabled ? "text-accent-500" : "text-cream-muted/50"
+            )}
+            strokeWidth={2}
+          />
+          <div>
+            <h4 className="text-sm font-medium text-cream">Conversar con Savia</h4>
+            <p className="text-xs text-cream-muted mt-0.5 leading-relaxed">
+              Lo que digas se envía a tu sesión de Claude, como si lo escribieras.
+            </p>
+          </div>
+        </div>
+        <Switch
+          aria-label="Conversar con Savia"
+          checked={enabled}
+          disabled={!hasDir}
+          onCheckedChange={(v) => onUpdate("conversationHotkeyEnabled", v)}
+        />
+      </div>
+
+      <div className="space-y-2">
+        <label
+          htmlFor="conversation-workspace-dir"
+          className="text-xs font-medium text-cream"
+        >
+          Directorio de Savia
+        </label>
+        <div className="flex gap-2">
+          <Input
+            id="conversation-workspace-dir"
+            value={dir}
+            placeholder="/ruta/a/tu/copia/de/savia"
+            onChange={(e) => setDir(e.target.value)}
+            spellCheck={false}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={!canSave}
+            onClick={() => onUpdate("conversationWorkspaceDir", draft)}
+          >
+            Guardar directorio
+          </Button>
+        </div>
+        {!hasDir && (
+          <p className="text-xs text-cream-muted">
+            Primero elige el directorio de Savia: la carpeta donde abres Claude
+            Code con Savia. Después podrás encender la conversación.
+          </p>
+        )}
+      </div>
+
+      <HotkeyCapture
+        value={settings.conversationHotkey ?? ""}
+        onChange={(h) => onUpdate("conversationHotkey", h)}
+        onValidate={(h) => onValidate(h, "conversationHotkey")}
+        disabled={!enabled}
       />
     </div>
   );
