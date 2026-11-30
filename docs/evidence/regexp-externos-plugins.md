@@ -39,17 +39,30 @@ Regla: test con tiempo acotado (menos de 100 ms), tope de tamaño y fallo cerrad
 - **Veredicto: ARREGLADO.**
   - `runHooksForEvent` bloquea con `INVALID_MATCHER` si el matcher no es una cadena, mide más de
     512 caracteres, tiene cuantificadores anidados o no compila. `matcherApplies` devuelve true en ese caso.
-  - Las alternativas `Tool(glob)` ya no pasan por RegExp: `globIn` busca las piezas en orden con `indexOf`,
-    en tiempo lineal y con la misma semántica (sin anclar, sin distinguir mayúsculas, multilínea).
-  - El resto de alternativas siguen siendo expresiones regulares de la configuración (semántica de Claude Code).
+  - Las alternativas de comodines ya no pasan por RegExp: `Tool(glob)` y, desde la revisión r1 (P1-1), también
+    las que solo tienen literales, `*`, `.` y `.*` (`Bash *a*b`, `mcp__.*`, `*.cs`). `piecesIn` busca las piezas
+    de longitud fija en orden, en tiempo lineal en la orden y con la misma semántica (sin anclar, sin distinguir
+    mayúsculas, multilínea).
+  - El resto de alternativas siguen siendo expresiones regulares de la configuración (semántica de Claude Code),
+    con un único cuantificador ilimitado por alternativa (más: `INVALID_MATCHER`) y evaluadas solo sobre
+    candidatos de hasta 4 096 caracteres (más largo: el hook aplica, fallo cerrado). Hoy ningún matcher real
+    toma esta vía.
+- **Revisión r1, P1-1:** la primera versión solo cubría `Tool(glob)`. `Bash *a*a*a*a*a*a*b` (forma `Tool cmd`)
+  tardaba 34,7 s con 100 «a», `Bash .*a.*…*b` 38,2 s, y el matcher real de FileChanged `*.cs|*.py|…`
+  5,1 s con 20 000 caracteres de carga útil (cuadrático). Ahora, menos de 100 ms los tres.
 - **Comprobaciones:**
-  - Los 78 matchers reales de `.claude/settings.json` siguen siendo válidos.
-  - El test de paridad cubre 15 casos de `matcher_expression`.
-- **Sigue en la lista base:** la línea es la misma y solo compila las alternativas que no son `Tool(glob)`.
+  - Los matchers reales de `.claude/settings.json` siguen siendo válidos: 60 claves `matcher`, 58 no vacías,
+    27 valores distintos no vacíos, ninguno inválido con `isInvalidMatcher` (recorrido de `hooks.*[].matcher`).
+    La cifra «78» de la primera versión no era reproducible (r1 P2-1).
+  - El test de paridad cubre 15 casos de `matcher_expression` y 12 más de las alternativas sin paréntesis.
+  - `nested-quantifier-parity.test.ts` fija que `hasNestedQuantifier` e `isUnsafePattern` (sycophancy-guard)
+    dicen lo mismo en 17 casos (r1 P2-3): los dos paquetes no comparten código en tiempo de ejecución.
+- **Sigue en la lista base:** la línea es la misma y solo compila las alternativas que no son de comodines.
   Son expresiones regulares de configuración por diseño.
 - **Test:** `scripts/opencode-plugin/savia-gates/__tests__/matcher-redos.test.ts`.
   - Antes: 16 pass, 5 fail (722 ms en el caso de 50 caracteres).
   - Después: 21 pass, en 16 ms.
+  - r1, antes: 34 pass, 5 fail (34,7 s, 38,2 s y 5,1 s). Después: 39 pass.
 
 ## Entradas construidas solo con constantes (sin cambios)
 
@@ -77,4 +90,4 @@ Regla: test con tiempo acotado (menos de 100 ms), tope de tamaño y fallo cerrad
 - Pieza de autoridad (guards): falta la mitad de Codex del TDD cruzado.
 - `savia-foundation.ts:runAfterGuards` se traga las excepciones de los after-guards. Por eso, el modo `block`
   de sycophancy-guard y su fallo cerrado no bloquean nada en OpenCode: solo dejan de decir «limpio».
-  Este hallazgo queda fuera de este encargo.
+  Este hallazgo queda fuera de este encargo. La revisión r1 (P2-2) lo confirma; queda para una tarea aparte.
