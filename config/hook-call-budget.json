@@ -1,0 +1,8 @@
+{
+  "_spec": "SE-510 D4. Cambiar estas cifras exige otra medición y una enmienda de la spec.",
+  "wall_p95_ms_max": 150,
+  "parallel_baseline_wall_ms": 150,
+  "parallel_regression_max": 0.10,
+  "serial_baseline_cpu_ms": 730,
+  "cpu_reduction_min": 0.50
+}

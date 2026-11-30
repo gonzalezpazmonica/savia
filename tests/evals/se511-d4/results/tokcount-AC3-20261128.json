@@ -1,0 +1,128 @@
+{
+ "metodo": "run.py::call haiku, mensaje 'Hola.', 5 llamadas por texto; mediana de tokens_in; bloque = mediana − mediana(vacío)",
+ "orden": "python3 tests/evals/se511-d4/ac3_measure.py --reps 5 --model haiku --out results/tokcount-AC3-20261128.json",
+ "head": "16575017e",
+ "medidor": {
+  "versioned": 3334,
+  "versioned_opencode": 4248,
+  "hooks": 142
+ },
+ "oc_config_files": [
+  "AGENTS.md",
+  "SKILLS.md",
+  "CLAUDE.md",
+  "docs/rules/domain/savia-core.md",
+  "docs/rules/domain/knowledge-discovery-priority.md",
+  ".claude/CONSTITUCION.md"
+ ],
+ "textos": {
+  "vacio": {
+   "chars": 1,
+   "bytes": 1,
+   "chars_div4": 0,
+   "tokens_in": [
+    583,
+    583,
+    583,
+    583,
+    582
+   ],
+   "model_resolved": [
+    "claude-haiku-5-5"
+   ],
+   "proveedor": 0,
+   "chars_por_token": null,
+   "mayor_de_dos": 0
+  },
+  "cc_versioned": {
+   "chars": 13342,
+   "bytes": 13514,
+   "chars_div4": 3335,
+   "tokens_in": [
+    6586,
+    6586,
+    6585,
+    6585,
+    6585
+   ],
+   "model_resolved": [
+    "claude-haiku-5-5"
+   ],
+   "proveedor": 6002,
+   "chars_por_token": 2.22,
+   "mayor_de_dos": 6002
+  },
+  "cc_hooks": {
+   "chars": 571,
+   "bytes": 585,
+   "chars_div4": 142,
+   "tokens_in": [
+    853,
+    853,
+    851,
+    851,
+    851
+   ],
+   "model_resolved": [
+    "claude-haiku-5-5"
+   ],
+   "proveedor": 268,
+   "chars_por_token": 2.13,
+   "mayor_de_dos": 268
+  },
+  "oc_script": {
+   "chars": 16996,
+   "bytes": 17358,
+   "chars_div4": 4249,
+   "tokens_in": [
+    8341,
+    8340,
+    8341,
+    8339,
+    8340
+   ],
+   "model_resolved": [
+    "claude-haiku-5-5"
+   ],
+   "proveedor": 7757,
+   "chars_por_token": 2.19,
+   "mayor_de_dos": 7757
+  },
+  "oc_config": {
+   "chars": 60780,
+   "bytes": 61417,
+   "chars_div4": 15195,
+   "tokens_in": [
+    26879,
+    26877,
+    26877,
+    26877,
+    26879
+   ],
+   "model_resolved": [
+    "claude-haiku-5-5"
+   ],
+   "proveedor": 26294,
+   "chars_por_token": 2.31,
+   "mayor_de_dos": 26294
+  },
+  "cc_total": {
+   "chars": 13914,
+   "bytes": 14100,
+   "chars_div4": 3478,
+   "tokens_in": [
+    6855,
+    6856,
+    6857,
+    6856,
+    6855
+   ],
+   "model_resolved": [
+    "claude-haiku-5-5"
+   ],
+   "proveedor": 6273,
+   "chars_por_token": 2.22,
+   "mayor_de_dos": 6273
+  }
+ }
+}
