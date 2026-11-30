@@ -45,29 +45,27 @@ vac_kinds() {
 }
 
 @test "dos @test de una línea y uno normal dan 3 unidades" {
-  cat > "$FX/tests/mixto.bats" <<'EOF'
-#!/usr/bin/env bats
-@test "existe" { [[ -f "$F" ]]; }
-@test "sintaxis" { run bash -n "$F"; [ "$status" -eq 0 ]; }
-@test "normal" {
-  run cat "$F"
-  [ "$status" -eq 0 ]
-}
-EOF
+  printf '%s\n' \
+    '#!/usr/bin/env bats' \
+    '@test "existe" { [[ -f "$F" ]]; }' \
+    '@test "sintaxis" { run bash -n "$F"; [ "$status" -eq 0 ]; }' \
+    '@test "normal" {' \
+    '  run cat "$F"' \
+    '  [ "$status" -eq 0 ]' \
+    '}' > "$FX/tests/mixto.bats"
   run units "$FX/tests/mixto.bats"
   [ "$status" -eq 0 ]
   [ "$output" -eq 3 ]
 }
 
 @test "el informe del motor dice cuántas unidades ha analizado" {
-  cat > "$FX/tests/mixto.bats" <<'EOF'
-#!/usr/bin/env bats
-@test "a" { [[ -f "$F" ]]; }
-@test "b" { true; }
-@test "c" {
-  [ -n "$F" ]
-}
-EOF
+  printf '%s\n' \
+    '#!/usr/bin/env bats' \
+    '@test "a" { [[ -f "$F" ]]; }' \
+    '@test "b" { true; }' \
+    '@test "c" {' \
+    '  [ -n "$F" ]' \
+    '}' > "$FX/tests/mixto.bats"
   run python3 "$ENGINE" "$FX/tests/mixto.bats" "$FX"
   [ "$status" -eq 0 ]
   n=$(printf '%s' "$output" | python3 -c "import json,sys; print(json.load(sys.stdin)['units_analyzed'])")
@@ -106,11 +104,10 @@ EOF
 }
 
 @test "edge: llaves dentro de cadenas no cierran el cuerpo antes de tiempo" {
-  cat > "$FX/tests/llaves.bats" <<'EOF'
-@test "a" { [[ "$output" == *"}"* ]] || true; }
-@test "b" { run echo '{ }'; [ "$status" -eq 0 ]; }
-@test "c" { [[ "${x}" == "}" ]]; }
-EOF
+  printf '%s\n' \
+    '@test "a" { [[ "$output" == *"}"* ]] || true; }' \
+    '@test "b" { run echo '\''{ }'\''; [ "$status" -eq 0 ]; }' \
+    '@test "c" { [[ "${x}" == "}" ]]; }' > "$FX/tests/llaves.bats"
   run units "$FX/tests/llaves.bats"
   [ "$output" -eq 3 ]
   run vac_kinds "$FX/tests/llaves.bats"
@@ -118,12 +115,11 @@ EOF
 }
 
 @test "edge: cuerpo abierto en la línea del @test y cerrado en otra no se come el siguiente test" {
-  cat > "$FX/tests/abierto.bats" <<'EOF'
-@test "a" { run foo
-  [ "$status" -eq 0 ]
-}
-@test "b" { [ "$x" = y ] || true; }
-EOF
+  printf '%s\n' \
+    '@test "a" { run foo' \
+    '  [ "$status" -eq 0 ]' \
+    '}' \
+    '@test "b" { [ "$x" = y ] || true; }' > "$FX/tests/abierto.bats"
   run units "$FX/tests/abierto.bats"
   [ "$output" -eq 2 ]
   run vac_kinds "$FX/tests/abierto.bats"
