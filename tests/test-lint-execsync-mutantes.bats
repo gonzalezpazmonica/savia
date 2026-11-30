@@ -231,3 +231,22 @@ git_fx() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"lista base"* ]]
 }
+
+# ── Literales de regex con comillas (defecto D4, L8/L11) ───────────────
+
+@test "D4: regex con acento grave o comilla no oculta las llamadas siguientes" {
+  write_fx .opencode/plugins/x.ts $'const re = /`/g;\nexecSync(`rm ${x}`);'
+  write_fx .opencode/plugins/y.ts $'const q = s.replace(/[\'"]/g, "");execSync(cmd);'
+  write_fx .opencode/plugins/z.ts $'if (/\\/`/.test(s)) return;\nexec(cmd);'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".opencode/plugins/x.ts:2:"* ]]
+  [[ "$output" == *".opencode/plugins/y.ts:1:"* ]]
+  [[ "$output" == *".opencode/plugins/z.ts:2:"* ]]
+}
+
+@test "D4: la división no se toma por regex y exec( dentro de una regex no cuenta" {
+  write_fx .opencode/plugins/w.ts $'const r = a / b / c;\nconst t = (x) / 2; const msg = "execSync(cmd)";\nconst rx = /usa execSync (cmd) o exec (y)/i;\nexecFileSync("git", [a / 2, b]);'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 0 ]
+}
