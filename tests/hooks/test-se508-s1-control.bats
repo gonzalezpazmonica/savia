@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # SE-508 S1 (control) — lista de webs por instalación, textos de las escenas confirmadas el 2026-11-28 y
-# línea del aviso de la mañana. Mismas entradas contra el hook de Claude Code y el binding de OpenCode.
+# línea del registro de decisiones sin persona. Mismas entradas contra el hook de Claude Code y el binding de OpenCode.
 # Ref: docs/specs/SE-508-mcp-webfetch-pretooluse-guard.spec.md (puntos 2, 4 y 8; AC-6, AC-8b, AC-9)
 # Hook: .claude/hooks/mcp-effect-guard.sh · Núcleo: .claude/hooks/lib/mcp_effect_guard.py
 # Binding: scripts/opencode-plugin/savia-gates/lib/mcp-effect-guard.ts
@@ -84,7 +84,7 @@ esto no es un host'
   [[ "$r" == *"¿La abro?" ]]
 }
 
-# --- escena 2 (sin persona): rechazo sin pregunta y aviso de la mañana
+# --- escena 2 (sin persona): rechazo sin pregunta y línea del registro de decisiones
 
 @test "escena 2: sin persona, web fuera de la lista → deny sin pregunta y aviso «se bloqueó una web fuera de tu lista: X»" {
   export SAVIA_AUTONOMOUS_RUN=1

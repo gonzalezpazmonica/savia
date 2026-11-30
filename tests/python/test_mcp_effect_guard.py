@@ -6,14 +6,19 @@ Corre con `python3 -m unittest` o con pytest.
 """
 import importlib.util
 import json
+import os
 import pathlib
+import subprocess
+import sys
 import tempfile
+import types
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("mcp_effect_guard", ROOT / ".claude/hooks/lib/mcp_effect_guard.py")
 g = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(g)
+CORE = ROOT / ".claude/hooks/lib/mcp_effect_guard.py"
 
 CATALOG = """# fixture
 mcp__claude_ai_Gmail__send_message: write
@@ -314,6 +319,121 @@ class GuardTest(unittest.TestCase):
     def test_real_constant_is_a_date(self):
         text = (ROOT / ".claude/hooks/lib/mcp_effect_guard.py").read_text(encoding="utf-8")
         self.assertIsNotNone(g.parse_until(text))
+
+
+# ---------------------------------------------------------------- revisión PR #1725
+# c P2-2: la línea sin persona se elige por `kind` (lo pone check_url), no por el prefijo del motivo.
+# s P2-2: el fichero de la persona se lee con tope y solo si es fichero normal; si no, ningún host.
+# s P2-3: sin HOME, la lista de la persona se busca en el directorio de la cuenta (pwd).
+# HOME y pwd apuntan a directorios temporales: nada toca el ~/.savia real.
+
+R_HOSTS = "docs.ejemplo.org\ndocs.otro.org\n"
+
+
+def r_remote(url):
+    return {g.CATALOG_PATH: "# vacío\n", g.HOSTS_PATH: R_HOSTS, g.CORE_PATH: 'OBSERVE_UNTIL = "2026-11-24"\n'}
+
+
+def r_env(**kw):
+    base = {"SAVIA_MCP_GUARD_TEST": "1", "BATS_TEST_FILENAME": "x", "SAVIA_MCP_GUARD_TEST_TODAY": "2026-11-28"}
+    base.update(kw)
+    return base
+
+
+def r_fetch(url):
+    return json.dumps({"tool_name": "WebFetch", "tool_input": {"url": url}}).encode()
+
+
+class ReviewBase(unittest.TestCase):
+    def setUp(self):
+        self._d = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self._d.name)
+        self.root = self.tmp / "repo"
+        (self.root / "config").mkdir(parents=True)
+        (self.root / "config/webfetch-allow-hosts").write_text(R_HOSTS, encoding="utf-8")
+        (self.root / "config/mcp-effect-catalog.yaml").write_text("# vacío\n", encoding="utf-8")
+        self.home = self.tmp / "home"
+        (self.home / ".savia").mkdir(parents=True)
+        self.person = self.home / ".savia/webfetch-allow-hosts"
+
+    def tearDown(self):
+        self._d.cleanup()
+
+
+class KindTest(ReviewBase):
+    """c P2-2: el tipo de rechazo viaja en el registro, no se deduce del texto."""
+
+    def test_blocked_notice_uses_kind_not_reason_text(self):
+        self.assertEqual(g.blocked_notice("outside", "h.test"), "se bloqueó una web fuera de tu lista: h.test")
+        self.assertEqual(g.blocked_notice("listed_with_data", "h.test"),
+                         "se bloqueó una web de tu lista con datos en la dirección: h.test")
+        self.assertEqual(g.blocked_notice("unverifiable", "h.test"),
+                         "se bloqueó una dirección que no se puede comprobar: h.test")
+
+    def test_unknown_kind_is_the_cautious_line(self):
+        self.assertEqual(g.blocked_notice("", ""), "se bloqueó una dirección que no se puede comprobar: desconocido")
+
+    def test_log_carries_kind_for_each_case(self):
+        e = r_env(SAVIA_AUTONOMOUS_RUN="1", HOME=str(self.home))
+        cases = (("https://fuera.test/x", "outside"), ("https://docs.ejemplo.org/a?q=1", "listed_with_data"),
+                 ("http://docs.ejemplo.org/", "unverifiable"))
+        for url, kind in cases:
+            v = g.decide(r_fetch(url), str(self.root), e, remote_reader=r_remote)
+            self.assertEqual(v.decision, "deny", url)
+            self.assertEqual(v.log.get("kind"), kind, url)
+            self.assertEqual(v.log["summary"], g.blocked_notice(kind, v.log["host"]), url)
+
+
+class PersonFileTest(ReviewBase):
+    """s P2-2: fichero de la persona con tope de tamaño y solo si es fichero normal."""
+
+    def test_small_person_file_still_narrows(self):
+        self.person.write_text("docs.otro.org\n", encoding="utf-8")
+        self.assertEqual(g.local_hosts(str(self.root), {"HOME": str(self.home)}), {"docs.otro.org"})
+
+    def test_oversized_person_file_allows_no_host(self):
+        # Líneas válidas, pero el fichero pasa del tope: ilegible → ningún host (no la lista por defecto).
+        line = "docs.ejemplo.org\n"
+        self.person.write_text(line * (g.PERSON_HOSTS_MAX_BYTES // len(line) + 2), encoding="utf-8")
+        self.assertEqual(g.local_hosts(str(self.root), {"HOME": str(self.home)}), set())
+
+    def test_person_file_at_limit_is_read(self):
+        line = "docs.ejemplo.org\n"
+        n = g.PERSON_HOSTS_MAX_BYTES // len(line)
+        self.person.write_text(line * n, encoding="utf-8")
+        self.assertEqual(g.local_hosts(str(self.root), {"HOME": str(self.home)}), {"docs.ejemplo.org"})
+
+    def test_fifo_person_file_does_not_hang_and_allows_no_host(self):
+        os.mkfifo(self.person)
+        code = ("import importlib.util,sys;"
+                "s=importlib.util.spec_from_file_location('m',sys.argv[1]);m=importlib.util.module_from_spec(s);"
+                "s.loader.exec_module(m);print(sorted(m.local_hosts(sys.argv[2],{'HOME':sys.argv[3]})))")
+        try:
+            out = subprocess.run([sys.executable, "-I", "-c", code, str(CORE), str(self.root), str(self.home)],
+                                 capture_output=True, text=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            self.fail("leer un FIFO como lista de la persona cuelga el guard")
+        self.assertEqual(out.stdout.strip(), "[]", out.stderr)
+
+
+class HomeFallbackTest(ReviewBase):
+    """s P2-3: sin HOME, la lista de la persona sale del directorio de la cuenta."""
+
+    def setUp(self):
+        super().setUp()
+        self._pwd = g.pwd.getpwuid
+        g.pwd.getpwuid = lambda uid: types.SimpleNamespace(pw_dir=str(self.home))
+
+    def tearDown(self):
+        g.pwd.getpwuid = self._pwd
+        super().tearDown()
+
+    def test_no_home_uses_account_dir(self):
+        self.person.write_text("docs.otro.org\n", encoding="utf-8")
+        self.assertEqual(g.local_hosts(str(self.root), {}), {"docs.otro.org"})
+
+    def test_no_home_and_no_person_file_uses_tree(self):
+        self.assertEqual(g.local_hosts(str(self.root), {}), {"docs.ejemplo.org", "docs.otro.org"})
 
 
 if __name__ == "__main__":
