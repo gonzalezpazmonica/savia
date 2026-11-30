@@ -307,3 +307,27 @@ git_fx() {
   [ "$status" -eq 1 ]
   [[ "$output" == *".opencode/plugins/n.tsx:2:"* ]]
 }
+
+@test "D4c/M33: > que cierra una etiqueta JSX no abre regex aunque el texto empiece por /" {
+  write_fx .opencode/plugins/a.tsx 'const a = <td>/{execSync(`du ${d}`)}</td>;'
+  write_fx .opencode/plugins/c.tsx 'const c = <a href={u}>/{execSync(`cat ${f}`)}</a>;'
+  write_fx .opencode/plugins/e.tsx 'const e = <td>/{execSync(`du ${d}`)}/x</td>;'
+  write_fx .opencode/plugins/f.tsx 'const f = <><b>x</b>/{execSync(`ls ${x}`)}</>;'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".opencode/plugins/a.tsx:1:"* ]]
+  [[ "$output" == *".opencode/plugins/c.tsx:1:"* ]]
+  [[ "$output" == *".opencode/plugins/e.tsx:1:"* ]]
+  [[ "$output" == *".opencode/plugins/f.tsx:1:"* ]]
+}
+
+@test "D4c/M33b: tras un > de comparación o un => la regex con acento grave sigue reconocida" {
+  write_fx .opencode/plugins/h.ts $'if (n > /`/.source.length) n = 0;\nexecSync(cmd);'
+  write_fx .opencode/plugins/k.ts $'const f = (s) => /`/.test(s);\nexecSync(cmd);'
+  write_fx .opencode/plugins/g.ts $'if (a < b && n > /`/.source.length) n = 0;\nexecSync(cmd);'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".opencode/plugins/h.ts:2:"* ]]
+  [[ "$output" == *".opencode/plugins/k.ts:2:"* ]]
+  [[ "$output" == *".opencode/plugins/g.ts:2:"* ]]
+}
