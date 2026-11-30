@@ -340,23 +340,24 @@ YAML
 
 # ── carga de .env y exportaciones al hacer source ────────────────────────────
 
-@test "dotenv: claves válidas se cargan; comentarios, export, comillas y claves inválidas se manejan" {
+@test "dotenv: claves de la lista se cargan; comentarios, export, comillas, claves inválidas y ajenas se manejan" {
   cat > "$T/ws/.env" <<'ENV'
 # comentario
-export UNA=valor1
-DOS="con espacios"
-TRES='simple'
+export SAVIA_HEURISTIC_ENFORCE=valor1
+SAVIA_QUALITY_GATE_ADAPTIVE="con espacios"
+SAVIA_JUDGE_VERDICT_VALIDATE='simple'
 no es clave valida
 9MAL=x
+UNA=fuera-de-lista
 ENV
-  run envrun -- "source '$REPO/$SCRIPT'; echo \"[\$UNA][\$DOS][\$TRES][\${MAL:-vacio}]\""
-  [ "$output" = "[valor1][con espacios][simple][vacio]" ]
+  run envrun -- "source '$REPO/$SCRIPT'; echo \"[\$SAVIA_HEURISTIC_ENFORCE][\$SAVIA_QUALITY_GATE_ADAPTIVE][\$SAVIA_JUDGE_VERDICT_VALIDATE][\${MAL:-vacio}][\${UNA:-vacio}]\""
+  [ "$output" = "[valor1][con espacios][simple][vacio][vacio]" ]
 }
 
 @test "dotenv: una variable ya presente en el entorno gana sobre .env" {
   echo 'SAVIA_PROJECT_SLUG=desde-env-file' > "$T/ws/.env"
-  echo 'PREEXISTENTE=file' >> "$T/ws/.env"
-  run envrun PREEXISTENTE=entorno -- "source '$REPO/$SCRIPT'; echo \$PREEXISTENTE \$SAVIA_PROJECT_SLUG"
+  echo 'SAVIA_HEURISTIC_ENFORCE=file' >> "$T/ws/.env"
+  run envrun SAVIA_HEURISTIC_ENFORCE=entorno -- "source '$REPO/$SCRIPT'; echo \$SAVIA_HEURISTIC_ENFORCE \$SAVIA_PROJECT_SLUG"
   [ "$output" = "entorno desde-env-file" ]
 }
 
@@ -380,11 +381,11 @@ ENV
   [ "$output" = "off" ]
 }
 
-@test "venv: se activa .venv del workspace salvo que ya haya VIRTUAL_ENV" {
+@test "venv: nunca se hace source del .venv/bin/activate del workspace (P0-1)" {
   mkdir -p "$T/ws/.venv/bin"
   echo 'export VENV_MARK=activado' > "$T/ws/.venv/bin/activate"
   run envrun -- "source '$REPO/$SCRIPT'; echo \${VENV_MARK:-no}"
-  [ "$output" = "activado" ]
+  [ "$output" = "no" ]
   run envrun VIRTUAL_ENV=/otro -- "source '$REPO/$SCRIPT'; echo \${VENV_MARK:-no}"
   [ "$output" = "no" ]
 }

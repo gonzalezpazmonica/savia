@@ -236,3 +236,6 @@ school-savia/
 /docs/rules/INDEX.md
 /docs/rules/domain/rule-manifest.json
 /docs/rules/.derived-stamp
+
+# Temporal de scripts/web-guidance-import.sh junto al destino; un SIGKILL antes del trap lo deja ahí.
+/references/.wg.*/
