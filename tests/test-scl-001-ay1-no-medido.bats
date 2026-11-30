@@ -60,6 +60,7 @@ _field() {  # _field <ledger> <campo>: valor del campo en la última fila
 {"id":"LP-M","from":"canary","to":"active","actor":"operadora","metric_before":"0.4","metric_after":"0.9","revert":"false"}
 {"id":"LP-N","from":"canary","to":"active","actor":"operadora","metric_before":"","metric_after":"","revert":"false"}
 {"id":"LP-V","from":"canary","to":"active","actor":"operadora","revert":"false"}
+{"id":"LP-R","from":"canary","to":"active","actor":"operadora","status":"refused-invalid-trailer","reason":"","ts":"x"}
 EOF
   run bash "$RECAL" --ledger "$D/l.jsonl" --calibration-file "$D/cal.json" --predicted 70
   [ "$status" -eq 0 ]

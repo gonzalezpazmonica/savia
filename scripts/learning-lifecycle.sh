@@ -99,13 +99,17 @@ case "$CURRENT" in
 esac
 
 # ── Registro: una línea JSON por evento, codificada (S0-3) ──
+# AY-1 (enmienda 2026-12-01 de SCL-001 S3): los eventos canary→active llevan
+# metric «medido» o «no medido»; una métrica ausente nunca cuenta como gate 2 pasado.
+METRIC_STATE=""
 record() {  # record <to> <status|""> <revert>
   mkdir -p "$(dirname "$LEDGER")"
-  python3 - "$LEDGER" "$ID" "$CURRENT" "$1" "$ACTOR" "$REASON" "$METRIC_BEFORE" "$METRIC_AFTER" "$2" "$3" <<'PY'
+  python3 - "$LEDGER" "$ID" "$CURRENT" "$1" "$ACTOR" "$REASON" "$METRIC_BEFORE" "$METRIC_AFTER" "$2" "$3" "$METRIC_STATE" <<'PY'
 import json, sys, time
-led, lid, cur, to, actor, reason, mb, ma, status, revert = sys.argv[1:11]
+led, lid, cur, to, actor, reason, mb, ma, status, revert, metric = sys.argv[1:12]
 d = {"id": lid, "from": cur, "to": to, "actor": actor}
 if status: d["status"] = status
+if metric: d["metric"] = metric
 d.update({"reason": reason, "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
 if not status: d.update({"metric_before": mb, "metric_after": ma, "revert": revert})
 with open(led, "a", encoding="utf-8") as f: f.write(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n")
@@ -186,10 +190,12 @@ REVERT=false
 if [[ "$CURRENT" == "canary" && "$TO" == "active" ]]; then
   NUM_RE='^-?[0-9]+(\.[0-9]+)?$'
   if ! [[ "$METRIC_BEFORE" =~ $NUM_RE && "$METRIC_AFTER" =~ $NUM_RE ]]; then
-    echo "BLOCKED [learning-lifecycle]: canary → active exige --metric-before y --metric-after numéricas; sigue en canary" >&2
+    echo "BLOCKED [learning-lifecycle]: canary → active exige --metric-before y --metric-after numéricas; queda registrado «no medido» y sigue en canary" >&2
+    METRIC_STATE="no medido"
     record active refused-no-metrics ""
     exit 5
   fi
+  METRIC_STATE="medido"
   if ! awk -v b="$METRIC_BEFORE" -v a="$METRIC_AFTER" 'BEGIN{exit (a < b)}'; then
     echo "BLOCKED [learning-lifecycle]: canary metric regression (before=$METRIC_BEFORE after=$METRIC_AFTER) — no asciende, vuelve a proposed" >&2
     TO="proposed"
