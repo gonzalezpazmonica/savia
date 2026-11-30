@@ -28,7 +28,8 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-cd "$REPO_ROOT"
+# python3 en Linux/macOS, python en Windows (Git Bash).
+PY="$(command -v python3 || command -v python || echo python)"
 
 ACCOUNTS_FILE="$HOME/.savia/mail-accounts.json"
 STATUS_DIR="${SAVIA_DAEMON_STATUS_DIR:-$HOME/.savia/outlook-inbox}"
@@ -36,12 +37,6 @@ SIGNAL_FILE="$HOME/.savia/browser-ready.signal"
 AUTH_WAIT_SECONDS="${AUTH_WAIT_SECONDS:-540}"
 AUTH_POLL_SECONDS="${AUTH_POLL_SECONDS:-5}"
 LOG_DIR="/tmp/savia-auth-logs"
-mkdir -p "$LOG_DIR"
-
-if [ ! -f "$ACCOUNTS_FILE" ]; then
-  echo "ERROR: $ACCOUNTS_FILE missing" >&2
-  exit 2
-fi
 
 # CDP ports by alias (must match browser-daemon.py DEFAULT_CDP_PORTS)
 cdp_port_for() {
@@ -52,8 +47,11 @@ cdp_port_for() {
   esac
 }
 
+# Lección L2: ruta y alias van por argv a programas constantes.
 session_dir_for() {
-  python -c "import json; a=json.load(open(r'$ACCOUNTS_FILE')); print(a.get('$1',{}).get('session_dir',''))" 2>/dev/null
+  "$PY" -c 'import json, sys
+a = json.load(open(sys.argv[1]))
+print(a.get(sys.argv[2], {}).get("session_dir", ""))' "$ACCOUNTS_FILE" "$1" 2>/dev/null
 }
 
 daemon_status() {
@@ -61,7 +59,7 @@ daemon_status() {
   local alias="$1"
   local f="$STATUS_DIR/${alias}-status.json"
   [ -f "$f" ] || { echo ""; return; }
-  python -c "import json; print(json.load(open(r'$f')).get('status',''))" 2>/dev/null
+  "$PY" -c 'import json, sys; print(json.load(open(sys.argv[1])).get("status", ""))' "$f" 2>/dev/null
 }
 
 daemon_status_fresh() {
@@ -69,7 +67,7 @@ daemon_status_fresh() {
   local alias="$1"
   local f="$STATUS_DIR/${alias}-status.json"
   [ -f "$f" ] || return 1
-  python - "$f" <<'PY' 2>/dev/null
+  "$PY" - "$f" <<'PY' 2>/dev/null
 import json, sys, datetime
 try:
     d = json.load(open(sys.argv[1]))
@@ -106,7 +104,7 @@ wait_for_login() {
     sleep "$AUTH_POLL_SECONDS"
     local url
     url=$(curl -s --max-time 3 "http://localhost:${port}/json/list" 2>/dev/null \
-          | python -c "import sys,json
+          | "$PY" -c "import sys,json
 try:
   tabs=json.load(sys.stdin)
   print(tabs[0].get('url','') if tabs else '')
@@ -139,7 +137,7 @@ ensure_one() {
 
   local logf="$LOG_DIR/${alias}-auth-$(date +%Y%m%d-%H%M%S).log"
   : > "$logf"
-  (python scripts/browser-daemon.py "$alias" --auth > "$logf" 2>&1) &
+  ("$PY" scripts/browser-daemon.py "$alias" --auth > "$logf" 2>&1) &
   local daemon_pid=$!
   echo "$alias daemon pid=$daemon_pid log=$logf" >&2
 
@@ -166,6 +164,15 @@ ensure_one() {
   return 1
 }
 
+main() {
+cd "$REPO_ROOT" || exit 2
+mkdir -p "$LOG_DIR"
+
+if [ ! -f "$ACCOUNTS_FILE" ]; then
+  echo "ERROR: $ACCOUNTS_FILE missing" >&2
+  exit 2
+fi
+
 # Run check-daemon-auth first; skip work if everything is already green.
 if bash "$SCRIPT_DIR/check-daemon-auth.sh" >/dev/null 2>&1; then
   echo '{"ensure":"skipped","reason":"already_ok"}'
@@ -187,3 +194,9 @@ fi
 
 echo '{"ensure":"failed","hint":"run manually: python scripts/browser-daemon.py <alias> --auth"}' >&2
 exit 1
+}
+
+# Con `source` solo se cargan las funciones (tests); ejecutado, corre main.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi
