@@ -1,0 +1,4 @@
+# lint-execsync-cadena: lista base congelada (L3, TS/JS). fichero<TAB>texto normalizado
+# Congelada de origin/main 7a66d1a37 (2026-11-29): 0 casos. Los dos reales
+# (savia-vaults backup, block-proposal-as-source) se arreglaron en #1683.
+# Las PR abiertas #1699, #1698 y #1695 no añaden casos (spawn/spawnSync sin shell).
