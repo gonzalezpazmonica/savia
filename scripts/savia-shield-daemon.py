@@ -266,6 +266,11 @@ def load_token():
                 f.write(secrets.token_hex(32) + "\n")
             print("  Auth: token created (0600)", file=sys.stderr)
         with open(tp) as f:
+            # PR #1672 (security P2-3): a pre-existing token readable by group
+            # or others is narrowed to 0600 on the open descriptor, with a warning.
+            if os.fstat(f.fileno()).st_mode & 0o077:
+                os.fchmod(f.fileno(), 0o600)
+                print("  Auth: el token tenía permisos abiertos; corregidos a 0600", file=sys.stderr)
             TOKEN = f.read().strip()
     except OSError as e:
         print(f"  Auth: cannot load or create token: {e}", file=sys.stderr)
@@ -294,6 +299,45 @@ def _workspace_path(fp):
     if full.startswith(prefix):
         return full
     return None
+
+
+def _read_contained(path, limit):
+    """Read up to `limit` characters of `path`, already resolved by _workspace_path.
+
+    Closes the window between realpath and open (PR #1672, security P2-2): a
+    caller who writes in the workspace could swap a component for a symlink in
+    between. The final component is opened with O_NOFOLLOW and containment is
+    checked again on the opened descriptor (/proc/self/fd on Linux; elsewhere
+    the descriptor must be the very inode the path resolves to inside the
+    workspace). Anything else returns None: nothing is read.
+    """
+    import stat as _stat
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not _stat.S_ISREG(st.st_mode):
+            return None
+        proc = f"/proc/self/fd/{fd}"
+        if os.path.isdir("/proc/self/fd"):
+            opened = os.readlink(proc)
+        else:
+            if _workspace_path(path) != path or not os.path.samestat(st, os.stat(path)):
+                return None
+            opened = path
+        if _workspace_path(opened) != opened:
+            return None
+        data = b""
+        while len(data) < limit * 4:
+            chunk = os.read(fd, limit * 4 - len(data))
+            if not chunk:
+                break
+            data += chunk
+        return data.decode("utf-8", errors="ignore")[:limit]
+    finally:
+        os.close(fd)
 
 
 def gate(hook_input):
@@ -360,8 +404,9 @@ def gate(hook_input):
     fp_disk = _workspace_path(fp_disk)
     if fp_disk is not None and os.path.isfile(fp_disk):
         try:
-            with open(fp_disk, 'r', encoding='utf-8', errors='ignore') as f:
-                existing = f.read(10000)
+            existing = _read_contained(fp_disk, 10000)
+            if existing is None:
+                raise OSError("not readable inside the workspace")
             combined = existing + " " + content
             if crosswrite_pat.search(combined):
                 return {"verdict": "BLOCK",
