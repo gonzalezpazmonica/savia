@@ -36,7 +36,7 @@ import { posix, dirname, isAbsolute, resolve, join } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { bashExecutable } from "../lib/bash-runtime.ts";
-import { trustedBin } from "../lib/trusted-bin.ts";
+import { trustedBin, trustedDirs } from "../lib/trusted-bin.ts";
 
 // ── Daemon path REMOVED 2026-05-06 (OpenCode-native migration) ──────────
 // Shield daemons no longer run. Guard relies on inline regex + base64
@@ -129,6 +129,25 @@ function classifierBash(): string | null {
   return trustedBin("bash");
 }
 
+// Entorno de los scripts del clasificador (paridad con savia_safe_path de .claude/hooks/lib/safe-env.sh):
+// los hijos resuelven jq, python3 y curl por PATH, así que heredar el PATH del agente dejaba que un jq
+// plantado en ~/.local/bin se inventara el ALLOW del decisor; BASH_ENV/ENV cargaban código antes del
+// script y PYTHON* redirigían los módulos de python3. En Windows no hay lista de confianza: PATH intacto.
+const CLASSIFIER_ENV_DROP = [
+  "BASH_ENV", "ENV", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_EXEC_PATH", "GIT_CEILING_DIRECTORIES",
+  "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP",
+];
+
+export function classifierEnv(src: NodeJS.ProcessEnv = process.env, platform: string = process.platform): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...src };
+  for (const k of CLASSIFIER_ENV_DROP) delete env[k];
+  if (platform !== "win32") {
+    const dirs = trustedDirs(src);
+    env.PATH = dirs.length ? dirs.join(":") : "/usr/bin:/bin";
+  }
+  return env;
+}
+
 // Fixtures de tests (SPEC-032): directorio deliberadamente exento, contiene credenciales de mentira.
 const TEST_FIXTURES_RX = /(^|\/)tests\/fixtures\//;
 const PUBLIC_PROJECT_RX = /(^|\/)projects\//;
@@ -145,7 +164,7 @@ function runWithInput(bash: string, args: string[], input: string, timeoutMs: nu
     const finish = (r: RunResult) => { if (!settled) { settled = true; done(r); } };
     let child;
     try {
-      child = spawn(bash, args, { stdio: ["pipe", "pipe", "ignore"] });
+      child = spawn(bash, args, { stdio: ["pipe", "pipe", "ignore"], env: classifierEnv() });
     } catch (e) {
       finish({ code: null, stdout: "", error: e as Error, timedOut: false });
       return;
