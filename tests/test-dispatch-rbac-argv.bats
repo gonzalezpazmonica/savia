@@ -143,12 +143,24 @@ assert_decision() {
   done
 }
 
-@test "rbac: comando hostil sale denegado y vuelve intacto en el JSON" {
-  for c in 'sprint-x" + __import__("os").system("touch '"$SENT"'") + "' 'a"b\c' "\$(touch $SENT)"; do
+@test "rbac: comando hostil fuera del rol sale denegado y vuelve intacto en el JSON" {
+  for c in 'deploy-x" + __import__("os").system("touch '"$SENT"'") + "' 'a"b\c' "\$(touch $SENT)"; do
     rbac ana "$c"
     assert_decision 1 || { echo "comando: $c"; return 1; }
-    [ "$(printf '%s' "$output" | jq -r .command)" = "$c" ]
+    [ "$(printf '%s' "$output" | jq -r .command)" = "$c" ] || return 1
+    [ "$(printf '%s' "$output" | jq -r .reason)" = "role-denied" ] || return 1
   done
+}
+
+# Contrato: rbac-check decide por glob (fnmatch). Un comando con comillas que
+# casa con sprint-* está permitido por el rol; lo que no puede hacer es
+# ejecutar código ni salir alterado en el JSON.
+@test "rbac: comando hostil que casa con el glob del rol se permite sin ejecutar nada" {
+  c='sprint-x" + __import__("os").system("touch '"$SENT"'") + "'
+  rbac ana "$c"
+  assert_decision 0
+  [ "$(printf '%s' "$output" | jq -r .command)" = "$c" ]
+  [ "$(printf '%s' "$output" | jq -r .reason)" = "role-allowed" ]
 }
 
 @test "rbac: tenant con comilla doble en la ruta no ejecuta código" {
