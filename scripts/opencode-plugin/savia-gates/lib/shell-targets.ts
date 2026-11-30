@@ -713,6 +713,10 @@ function globAtoms(pattern: string): (string | null)[] {
 
 export type GlobMatcher = { test(text: string): boolean }
 
+/** PR #1672 (P2-1 de seguridad): each text character walks every pattern position, so the cost grows with the
+ * atoms. A glob of more atoms than this cannot be a real name (≤255 bytes) save through its `*`: INVALID_EVENT. */
+export const MAX_GLOB_ATOMS = 512
+
 /**
  * Port of _rx. Alert #116: the glob was one regex (`*` -> `[^/]*`) and `a*a*…*b`, written by the agent in a
  * `find -name`, backtracks exponentially against a long name and hangs the guard. Each atom is now a one-character
@@ -721,9 +725,11 @@ export type GlobMatcher = { test(text: string): boolean }
  */
 export function globMatcher(pattern: string, ci = false): GlobMatcher {
   const flags = ci ? "si" : "s"
+  const raw = globAtoms(pattern)
+  if (raw.length > MAX_GLOB_ATOMS) invalid()
   let atoms: (RegExp | null)[]
   try {
-    atoms = globAtoms(pattern).map((a) => (a === null ? null : new RegExp(`^${a}$`, flags)))
+    atoms = raw.map((a) => (a === null ? null : new RegExp(`^${a}$`, flags)))
   } catch {
     invalid()
   }

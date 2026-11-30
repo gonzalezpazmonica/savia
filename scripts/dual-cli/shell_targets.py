@@ -700,9 +700,17 @@ class _Glob:
         return bool(cur >> len(self.atoms) & 1)
 
 
+# PR #1672 (P2-1 de seguridad): each text character walks every pattern position, so the cost grows with the
+# atoms. A glob of more atoms than this cannot be a real name (≤255 bytes) save through its `*`: INVALID_EVENT.
+MAX_GLOB_ATOMS = 512
+
+
 def _rx(pattern, flags=0):
+    atoms = _glob_atoms(pattern)
+    if len(atoms) > MAX_GLOB_ATOMS:
+        raise ProtocolError("INVALID_EVENT")
     try:
-        return _Glob([None if a is None else re.compile(a, re.S | flags) for a in _glob_atoms(pattern)])
+        return _Glob([None if a is None else re.compile(a, re.S | flags) for a in atoms])
     except re.error as exc:  # `[z-a]`: the same refusal as the port's RegExp error
         raise ProtocolError("INVALID_EVENT") from exc
 
