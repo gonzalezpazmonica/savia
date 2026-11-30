@@ -267,3 +267,13 @@ lock_dir() {
   b=$(cd "$REPO_ROOT" && LC_ALL=es_ES.UTF-8 bash scripts/propuestas-index-gen.sh --dry-run | grep -v 'Last regenerated')
   [ "$a" = "$b" ]
 }
+
+@test "sin directorio temporal propio (mktemp -d falla) sale con error, sin ruta fija de reserva en /tmp" {
+  mkdir -p "$TMP/bin"
+  printf '#!/bin/sh\nexit 1\n' > "$TMP/bin/mktemp"; chmod +x "$TMP/bin/mktemp"
+  run env PATH="$TMP/bin:$PATH" SAVIA_FRESH_CHECKS_FOR_TESTS="$(fake_table true true)" \
+    bash "$REPO_ROOT/$SCRIPT" --fresh-only
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"mktemp -d"* ]]
+  ! grep -q '"/tmp/ci-' "$REPO_ROOT/$SCRIPT"
+}
