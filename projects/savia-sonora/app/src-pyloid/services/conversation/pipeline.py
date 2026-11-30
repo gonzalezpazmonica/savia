@@ -10,9 +10,11 @@ import numpy as np
 
 
 class ConversationPipeline:
-    def __init__(self, *, dictation, session):
+    def __init__(self, *, dictation, session, on_text=None):
         self._dictation = dictation
         self._session = session
+        # Se llama con el texto justo antes de enviarlo (guardado local, D7).
+        self._on_text = on_text
 
     def run(self, audio: np.ndarray) -> str:
         """Bloqueante. Devuelve el texto enviado, o "" si no se envió nada."""
@@ -20,6 +22,8 @@ class ConversationPipeline:
         text = (text or "").strip()
         if not text:
             return ""
+        if self._on_text is not None:
+            self._on_text(text, audio)
         if not self._session.send_turn(text):
             return ""
         return text

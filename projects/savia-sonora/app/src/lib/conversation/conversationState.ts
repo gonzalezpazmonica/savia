@@ -30,6 +30,8 @@ export interface ConversationState {
   cancel: "requested" | "cancelled" | null;
   /** Whisper sin caché: «falta el modelo de voz», se descarga en Ajustes. */
   modelMissing: string | null;
+  // Kokoro sin pesos o roto (SE-537 D3): no hay voz, la conversación sigue.
+  voiceMissing: string | null;
 }
 
 export type ConversationEvent =
@@ -44,7 +46,9 @@ export type ConversationEvent =
   | { type: "execution-cancel-requested"; turn_id?: number | null }
   | { type: "execution-cancelled"; turn_id?: number | null }
   | { type: "model-missing"; model?: string; message?: string }
-  | { type: "model-ready"; model?: string };
+  | { type: "model-ready"; model?: string }
+  | { type: "speech-unavailable"; reason?: string; message?: string }
+  | { type: "speech-started"; text?: string };
 
 export const CONVERSATION_EVENT_NAMES = [
   "listen-start",
@@ -59,6 +63,8 @@ export const CONVERSATION_EVENT_NAMES = [
   "execution-cancelled",
   "model-missing",
   "model-ready",
+  "speech-unavailable",
+  "speech-started",
 ] as const;
 
 export const INITIAL_CONVERSATION: ConversationState = {
@@ -71,6 +77,7 @@ export const INITIAL_CONVERSATION: ConversationState = {
   offlineText: null,
   cancel: null,
   modelMissing: null,
+  voiceMissing: null,
 };
 
 function lastOpenId(turns: ConversationTurn[]): number | null {
@@ -149,6 +156,10 @@ export function nextConversation(s: ConversationState, e: ConversationEvent): Co
       return { ...s, listening: false, modelMissing: e.message || "falta el modelo de voz" };
     case "model-ready":
       return { ...s, modelMissing: null };
+    case "speech-unavailable":
+      return { ...s, voiceMissing: e.message || "no tengo voz" };
+    case "speech-started":
+      return s.voiceMissing ? { ...s, voiceMissing: null } : s;
   }
 }
 
@@ -169,5 +180,7 @@ export function useConversation(): ConversationState {
   useBackendEvent<Detail>("execution-cancelled", on("execution-cancelled"));
   useBackendEvent<Detail>("model-missing", on("model-missing"));
   useBackendEvent<Detail>("model-ready", on("model-ready"));
+  useBackendEvent<Detail>("speech-unavailable", on("speech-unavailable"));
+  useBackendEvent<Detail>("speech-started", on("speech-started"));
   return state;
 }

@@ -34,6 +34,10 @@ from services.model_catalog import (
 
 log = get_logger("model")
 
+# What faster-whisper needs from a snapshot to load without the network:
+# without tokenizer.json it would fetch one from the hub.
+WHISPER_REQUIRED_FILES = ("config.json", "model.bin", "tokenizer.json")
+
 
 @dataclass
 class CancelToken:
@@ -188,8 +192,10 @@ class ModelManager:
 
             repo_id = _get_repo_id(model_name)
             # Try to get model path with local_files_only - raises if not cached
-            snapshot_download(repo_id, local_files_only=True)
-            return True
+            snapshot = Path(snapshot_download(repo_id, local_files_only=True))
+            # Same rule as Kokoro (kokoro_snapshot): the files must be there,
+            # not just the snapshot folder. A half download is not cached.
+            return all((snapshot / name).is_file() for name in WHISPER_REQUIRED_FILES)
         except Exception:
             # Model not found in cache
             return False

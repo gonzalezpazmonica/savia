@@ -77,7 +77,8 @@ class TestStartup:
         ctrl._is_whisper_cached = lambda model: True
         s = Settings()
         ctrl._load_whisper_at_startup(s)
-        ctrl.transcription_service.load_model.assert_called_once_with(s.model, s.device)
+        ctrl.transcription_service.load_model.assert_called_once_with(
+            s.model, s.device, local_files_only=True)
         assert ctrl._model_loaded is True
         assert "model-missing" not in names(events)
 
@@ -103,7 +104,8 @@ class TestDownloadFromSettings:
         ctrl._whisper_missing = True
         s = Settings()
         ctrl.on_model_downloaded(s.model, True)
-        ctrl.transcription_service.load_model.assert_called_once_with(s.model, s.device)
+        ctrl.transcription_service.load_model.assert_called_once_with(
+            s.model, s.device, local_files_only=True)
         assert ctrl._model_loaded is True
         assert ctrl._whisper_missing is False
         assert "model-ready" in names(events)
@@ -179,7 +181,8 @@ class TestSettingsChangeClearsMissing:
         ctrl._load_whisper_at_startup(Settings(model="tiny"))
         assert ctrl._whisper_missing is True
         ctrl.update_settings(model="base")
-        ctrl.transcription_service.load_model.assert_called_once_with("base", s.device)
+        ctrl.transcription_service.load_model.assert_called_once_with(
+            "base", s.device, local_files_only=True)
         assert ctrl._model_loaded is True
         assert ctrl._whisper_missing is False
         assert ("model-ready", {"model": "base"}) in events
@@ -199,3 +202,66 @@ class TestSettingsChangeClearsMissing:
 def db(tmp_path):
     from services.database import DatabaseService
     return DatabaseService(tmp_path / "test.db")
+
+
+# Mismo patrón que Kokoro (speech_engine.KokoroEngine.load): comprobar que los
+# ficheros están en la caché y, además, cargar sin permiso de red. Antes,
+# Whisper solo miraba que hubiera un snapshot y cargaba con WhisperModel(repo),
+# que baja lo que falte de Hugging Face.
+
+def fake_whisper_snapshot(cache, model_name, files):
+    from services.model_catalog import get_repo_id
+    repo = cache / ("models--" + get_repo_id(model_name).replace("/", "--"))
+    snap = repo / "snapshots" / "abc123"
+    snap.mkdir(parents=True)
+    (repo / "refs").mkdir()
+    (repo / "refs" / "main").write_text("abc123")
+    for name in files:
+        (snap / name).write_text("x")
+    return snap
+
+
+class TestCacheCheckLikeKokoro:
+    def test_snapshot_without_weights_is_not_cached(self, empty_hf_cache, no_network):
+        from services.model_manager import ModelManager
+        fake_whisper_snapshot(empty_hf_cache, "small", ["config.json", "tokenizer.json"])
+        assert ModelManager().is_model_cached("small") is False
+        assert no_network == []
+
+    def test_complete_snapshot_is_cached(self, empty_hf_cache, no_network):
+        from services.model_manager import ModelManager
+        fake_whisper_snapshot(empty_hf_cache, "small", ["config.json", "model.bin", "tokenizer.json"])
+        assert ModelManager().is_model_cached("small") is True
+        assert no_network == []
+
+
+class TestLoadWithoutNetwork:
+    def test_conversation_load_is_cache_only(self, monkeypatch):
+        import services.transcription as transcription
+        fake = Mock()
+        monkeypatch.setattr(transcription, "WhisperModel", fake)
+        transcription.TranscriptionService().load_model("small", "cpu", local_files_only=True)
+        assert fake.call_args.kwargs["local_files_only"] is True
+
+    def test_cpu_fallback_stays_cache_only(self, monkeypatch):
+        import services.transcription as transcription
+        calls = []
+
+        def fake(repo, **kwargs):
+            calls.append(kwargs)
+            if kwargs.get("device") == "cuda":
+                raise RuntimeError("no cuda")
+            return Mock()
+
+        monkeypatch.setattr(transcription, "WhisperModel", fake)
+        monkeypatch.setattr(transcription, "resolve_device", lambda pref: "cuda")
+        transcription.TranscriptionService().load_model("small", "cuda", local_files_only=True)
+        assert [c["local_files_only"] for c in calls] == [True, True]
+
+    def test_meetings_load_keeps_its_behaviour(self, monkeypatch):
+        # La vista de reuniones no cambia en SE-537: su carga no se toca.
+        import services.transcription as transcription
+        fake = Mock()
+        monkeypatch.setattr(transcription, "WhisperModel", fake)
+        transcription.TranscriptionService().load_model("small", "cpu")
+        assert fake.call_args.kwargs.get("local_files_only", False) is False
