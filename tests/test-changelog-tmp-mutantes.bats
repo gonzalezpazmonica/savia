@@ -104,6 +104,16 @@ shim_mktemp() {  # shim_mktemp <modo>: falla-con-ruta | ocupado
   fi
 }
 
+# ── Gate G6b de pr-plan: este fichero certifica en el auditor (≥80) ────────────────
+
+@test "auditor: este fichero certifica en scripts/test-auditor.sh con total >= 80 (gate G6b)" {
+  run bash "$ROOT_DIR/scripts/test-auditor.sh" "$BATS_TEST_FILENAME"
+  [ "$status" -eq 0 ]
+  local total
+  total=$(printf '%s\n' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["total"])')
+  [ "$total" -ge 80 ]
+}
+
 # ── Centinela: dos ejecuciones simultáneas con el mismo TMPDIR propio ─────────────
 
 @test "G4: dos ejecuciones simultáneas no borran temporales ajenos del TMPDIR y no dejan restos" {
