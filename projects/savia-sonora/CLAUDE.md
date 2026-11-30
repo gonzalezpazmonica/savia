@@ -102,6 +102,34 @@ consume y alimenta vía A2A HTTP — mismo patrón decoplado que SE-308.
 - **Engine TTS**: `savia-kokoro.py` (Python, multiplataforma) es el entry point canónico. Los wrappers bash son POSIX; la app invoca el engine vía **subprocess Python** (nunca bash) para compatibilidad Windows.
 - **Runtime**: `~/.savia/transcriptor/` se mantiene (compatibilidad con datos existentes); un rename a `~/.savia/sonora/` es fase futura con migración de datos.
 
+**Browser Support:** Chromium 130 (130.0.6723.192) de Qt WebEngine 6.9.2 (PySide6 6.9.2) con Pyloid 0.27.2 fijado en `app/uv.lock`; admite lo que esa versión soporta, sin polyfills (SE-539 D5). Medido en la biblioteca `libQt6WebEngineCore` de ese PySide6.
+
+## Primer arranque en Mac (una orden)
+
+Para validar Sonora en un Mac con Apple Silicon, abre la Terminal en la carpeta del
+repositorio y pega:
+
+```
+bash projects/savia-sonora/scripts/primer-arranque-mac.sh
+```
+
+Comprueba siete cosas y en cada una dice uno de estos estados y qué hacer: OK, FALTA,
+FALLO, AVISO (funciona pero hay algo que mirar), OMITIDO (lo saltaste con una opción) o
+NO PROBADO (depende de un paso anterior que no pasó). Las siete: macOS y chip,
+Python 3.12 y librerías (`uv sync --frozen`), la CLI de Claude y su cuenta (la cuenta solo
+se enseña en pantalla), los permisos de micrófono, Accesibilidad y Monitorización de entrada,
+el audio (pregunta antes de sonar 1 s y grabar 2 s; la grabación no se guarda), el arranque
+de la app durante 20 s sin descargar modelos y que no haya modelos en caché (si la app
+intenta cargar Whisper al arrancar, el paso 7 es AVISO). Solo instala las librerías del
+proyecto en `app/.venv`. Deja el informe
+en `~/sonora-primer-arranque.txt`, sin correo, usuario, nombre del equipo ni rutas personales:
+`pbcopy < ~/sonora-primer-arranque.txt` y pégalo a Savia. No usa privilegios de administrador
+ni borra nada. Opciones: `--sin-audio`, `--con-audio`, `--sin-app`, `--ayuda`.
+
+Tests en Linux con los comandos de macOS simulados: `tests/test-sonora-primer-arranque-mac.bats`.
+Las sondas de permisos (AVFoundation, `AXIsProcessTrusted`, `IOHIDCheckAccess`) solo se han
+probado con dobles: la primera pasada real en el Mac es su validación.
+
 ## Referencias
 
 | Recurso | Path |

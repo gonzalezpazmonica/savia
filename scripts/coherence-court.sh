@@ -28,18 +28,12 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 
 _py3() { command -v python3 &>/dev/null; }
 
-# Enteros no negativos validados ANTES de cualquier contexto aritmético:
-# $(( )) y [[ -ge ]] evalúan subíndices, así que "HOME[$(cmd)]" ejecutaría cmd.
-# Además bash envuelve en 64 bits sin aviso (2^64-4 * 25 da score=200), así que
-# la regex acota la longitud a 6 dígitos y sin ceros a la izquierda (evita la
-# base octal de "08"); solo entonces se compara con el máximo, ya sin desbordar.
-COHERENCE_COUNT_MAX=999999
-_require_uint() {
-  local name="$1" value="$2" max="${3:-$COHERENCE_COUNT_MAX}"
-  [[ "$value" =~ ^(0|[1-9][0-9]{0,5})$ ]] \
-    || die "$name must be an integer 0-$max without leading zeros: '$value'"
-  [[ "$value" -le "$max" ]] || die "$name out of range 0-$max: '$value'"
-}
+# Enteros no negativos: scripts/lib/uint.sh (L1), cargada desde el directorio
+# de este script y no desde el cwd. Sin ella no hay validación: falla cerrado.
+# Contrato propio: los rechazos salen con 1, como die().
+# shellcheck source=lib/uint.sh
+source "$SCRIPT_DIR/lib/uint.sh" 2>/dev/null || die "cannot load $SCRIPT_DIR/lib/uint.sh"
+UINT_FAIL_RC=1
 
 # El flujo forma parte del nombre de fichero: sin "/" no puede salir del directorio.
 _require_flow() {

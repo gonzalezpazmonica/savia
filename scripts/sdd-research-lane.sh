@@ -55,7 +55,9 @@ level_num() {
 # si aún no había entradas. Uso: _append_to_section <file> <heading> <placeholder> <line>
 _append_to_section() {
   local file="$1" heading="$2" placeholder="$3" line="$4"
-  awk -v heading="$heading" -v placeholder="$placeholder" -v newline="$line" '
+  # Por entorno y no con -v: awk -v interpreta las barras invertidas del claim y lo altera.
+  SDD_HEADING="$heading" SDD_PLACEHOLDER="$placeholder" SDD_LINE="$line" awk '
+    BEGIN { heading = ENVIRON["SDD_HEADING"]; placeholder = ENVIRON["SDD_PLACEHOLDER"]; newline = ENVIRON["SDD_LINE"] }
     $0 == placeholder { next }
     /^## / {
       if (sect) { print newline; sect = 0 }
@@ -73,7 +75,12 @@ _update_freshness() {
   now="$(_now_iso)"
   oldest="$(grep -o 'fetched: [^·]*' "$file" | sed 's/^fetched: //; s/ *$//' | sort | head -1)"
   [[ -n "$oldest" ]] || oldest="-"
-  sed -i "s|^- Última consulta: .*|- Última consulta: $now · fuente(s) más antiguas: $oldest|" "$file"
+  # Los valores van por entorno a awk, nunca dentro de un script de sed: «fetched» lo da quien
+  # registra el claim y «0|;e orden;#» ejecutaba la orden.
+  local tmp="$file.tmp.$$"
+  SDD_NOW="$now" SDD_OLDEST="$oldest" awk '
+    index($0, "- Última consulta: ") == 1 { print "- Última consulta: " ENVIRON["SDD_NOW"] " · fuente(s) más antiguas: " ENVIRON["SDD_OLDEST"]; next }
+    { print }' "$file" > "$tmp" && mv -f "$tmp" "$file"
 }
 
 usage() {

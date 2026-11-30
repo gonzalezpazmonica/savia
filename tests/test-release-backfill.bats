@@ -221,3 +221,44 @@ teardown() {
   # Script handles any positive integer; bash arithmetic handles up to INT64
   grep -q "LIMIT" "$SCRIPT"
 }
+
+# ── Barrido de interpolación 2026-11-27: el nombre del tag no entra en awk ───
+
+_rb_fake_repo() {
+  local r="$BATS_TEST_TMPDIR/repo" bin="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$r" "$bin"
+  cat > "$bin/gh" <<'GH'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "auth status"|"release list") exit 0 ;;
+  "release create")
+    while [[ $# -gt 0 ]]; do [[ "$1" == --notes-file ]] && cat "$2" > "$GH_NOTES_OUT"; shift; done
+    exit 0 ;;
+esac
+exit 1
+GH
+  export GH_NOTES_OUT="$BATS_TEST_TMPDIR/notes"
+  chmod +x "$bin/gh"
+  git -C "$r" init -q
+  printf '# Changelog\n\n## [1.2.3] - 2026-01-01\n\nnotas de la 1.2.3\n\n## [1.2.2]\n\nvieja\n' > "$r/CHANGELOG.md"
+  git -C "$r" add CHANGELOG.md
+  git -C "$r" -c user.name=t -c user.email=t@t commit -q -m init
+}
+
+@test "seguridad: un tag con un programa awk no ejecuta órdenes" {
+  _rb_fake_repo
+  git -C "$BATS_TEST_TMPDIR/repo" tag 'v1.2.3/{system("touch"FS"PWNED")}/x'
+  cd "$BATS_TEST_TMPDIR/repo"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run bash "$SCRIPT"
+  [ ! -e "$BATS_TEST_TMPDIR/repo/PWNED" ]
+}
+
+@test "seguridad: las notas de un tag normal siguen saliendo de su sección" {
+  _rb_fake_repo
+  git -C "$BATS_TEST_TMPDIR/repo" tag v1.2.3
+  cd "$BATS_TEST_TMPDIR/repo"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  grep -q 'notas de la 1.2.3' "$GH_NOTES_OUT"
+  ! grep -q 'vieja' "$GH_NOTES_OUT"
+}
