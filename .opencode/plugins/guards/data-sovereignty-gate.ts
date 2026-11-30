@@ -36,6 +36,7 @@ import { posix, dirname, isAbsolute, resolve, join } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { bashExecutable } from "../lib/bash-runtime.ts";
+import { trustedBin, trustedBinDirs } from "../lib/trusted-bin.ts";
 
 // ── Daemon path REMOVED 2026-05-06 (OpenCode-native migration) ──────────
 // Shield daemons no longer run. Guard relies on inline regex + base64
@@ -84,13 +85,21 @@ async function readExistingFile(filePath: string): Promise<string> {
 // nunca lo está); fuera de todo repo se conserva la exención por patrón. Sin git no se puede saber:
 // se escanea. Mismo criterio que el gate bash.
 
+// git solo de directorios de confianza (paridad con .claude/hooks/lib/safe-env.sh): un `git` plantado
+// delante en el PATH que sale 128 se leía como «fuera de todo repo» y reabría la exención.
 const SAFE_GIT_ENV = (() => {
-  const env = { ...process.env };
-  for (const v of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES"]) delete env[v];
+  const env: NodeJS.ProcessEnv = { ...process.env, PATH: trustedBinDirs().join(":"), LC_ALL: "C" };
+  for (const v of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES", "GIT_EXEC_PATH"]) delete env[v];
   return env;
 })();
+const TRUSTED_GIT = trustedBin("git");
+
+// Solo «not a git repository» significa fuera de todo repo; cualquier otro error (dubious ownership,
+// índice roto…) no permite saberlo y se escanea.
+const NOT_A_REPO_RX = /not a git repository/i;
 
 export function isGitIgnoredDestination(path: string): boolean {
+  if (!TRUSTED_GIT) return false; // sin git de confianza: escanear
   const abs = isAbsolute(path) ? path : resolve(process.cwd(), path);
   let dir = dirname(abs);
   while (dir !== dirname(dir)) {
@@ -101,10 +110,10 @@ export function isGitIgnoredDestination(path: string): boolean {
     }
     dir = dirname(dir);
   }
-  const top = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { env: SAFE_GIT_ENV, encoding: "utf-8" });
+  const top = spawnSync(TRUSTED_GIT, ["-C", dir, "rev-parse", "--show-toplevel"], { env: SAFE_GIT_ENV, encoding: "utf-8" });
   if (top.error) return false; // sin git: escanear
-  if (top.status !== 0) return true; // fuera de todo repo
-  const ign = spawnSync("git", ["-C", dir, "check-ignore", "-q", "--", abs], { env: SAFE_GIT_ENV });
+  if (top.status !== 0) return NOT_A_REPO_RX.test(top.stderr || ""); // fuera de todo repo; otro error: escanear
+  const ign = spawnSync(TRUSTED_GIT, ["-C", dir, "check-ignore", "-q", "--", abs], { env: SAFE_GIT_ENV });
   return !ign.error && ign.status === 0;
 }
 
