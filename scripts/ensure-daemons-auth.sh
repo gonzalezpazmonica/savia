@@ -30,6 +30,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # python3 en Linux/macOS, python en Windows (Git Bash).
 PY="$(command -v python3 || command -v python || echo python)"
+# shellcheck source=lib/uint.sh
+source "$SCRIPT_DIR/lib/uint.sh"
 
 ACCOUNTS_FILE="$HOME/.savia/mail-accounts.json"
 STATUS_DIR="${SAVIA_DAEMON_STATUS_DIR:-$HOME/.savia/outlook-inbox}"
@@ -165,6 +167,14 @@ ensure_one() {
 }
 
 main() {
+# L1: validar antes de $(( )) — un subíndice como "X[$(cmd)]" ejecutaría cmd,
+# y AUTH_POLL_SECONDS=0 dividiría por cero. Configuración inválida → exit 2.
+require_uint AUTH_WAIT_SECONDS "$AUTH_WAIT_SECONDS" 86400 2
+require_uint AUTH_POLL_SECONDS "$AUTH_POLL_SECONDS" 3600 2
+if [ "$AUTH_POLL_SECONDS" -lt 1 ]; then
+  echo "ERROR: AUTH_POLL_SECONDS must be at least 1: '$AUTH_POLL_SECONDS'" >&2
+  exit 2
+fi
 cd "$REPO_ROOT" || exit 2
 mkdir -p "$LOG_DIR"
 
