@@ -1,0 +1,47 @@
+# Lista base de scripts/lint-fail-open.sh (lección L10), congelada de origin/main 7a66d1a37.
+# clase<TAB>fichero<TAB>texto normalizado. No añadir entradas a mano: arreglar el hallazgo.
+# data-sovereignty-gate.sh (FO2, FO3) lo arregla la PR #1695: al dejar de casar solo avisa.
+# action-review.sh no tiene entradas: su fail-open de #1695 (falta action-review.py o python3) no es FO1-FO4.
+FO1	.claude/hooks/agents-md-auto-regenerate.sh	diff_out=$(git diff -- AGENTS.md 2>/dev/null | head -40 || true)
+FO1	.claude/hooks/cache-hygiene-hook.sh	_log() { mkdir -p "$(dirname "$LOG")"; printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo '?')" "$1" >> "$LOG" 2>/dev/null || true; }
+FO2	.claude/hooks/data-sovereignty-gate.sh	ACTION=$(printf '%s' "$DEC" | jq -r '.action // "ALLOW"' 2>/dev/null)
+FO3	.claude/hooks/data-sovereignty-gate.sh	ALLOW|*)
+FO4	.claude/hooks/lib/dome_guard.py	except FileExistsError:
+FO4	.claude/hooks/lib/dome_guard.py	except FileNotFoundError:
+FO4	.claude/hooks/lib/dome_guard.py	except OSError:
+FO4	.claude/hooks/lib/mcp_effect_guard.py	except OSError:
+FO4	.claude/hooks/lib/mcp_effect_guard.py	except OSError:
+FO4	.claude/hooks/repeat-tool-guard.sh	except Exception:
+FO4	.claude/hooks/scope-guard.sh	except: pass
+FO1	scripts/backup.sh	"$nc_url/remote.php/dav/files/$nc_user/pm-workspace-backups/" 2>/dev/null || true
+FO1	scripts/ci-bats-deps.sh	grep -oP '(?<=")\$?REPO_ROOT/(scripts|docs|\.opencode|\.claude|projects|\.github|tests)/[^"]+' "$bats_file" 2>/dev/null | sed 's/^\$REPO_ROOT\///' | sort -u || true
+FO4	scripts/comprehension-gate.py	except ValueError:
+FO1	scripts/derived.sh	CMD="${1:-}"; shift || true
+FO4	scripts/dual-cli/gates.py	except (ProcessLookupError, PermissionError):
+FO4	scripts/dual-cli/gates.py	except ProcessLookupError:
+FO4	scripts/enterprise/rbac-check.sh	except Exception:
+FO1	scripts/eval-workspace.sh	TEST_OUT=$(bash scripts/test-workspace.sh --mock 2>&1 || true)
+FO4	scripts/guard_blocks.py	except FileExistsError:
+FO4	scripts/guard_blocks.py	except json.JSONDecodeError:
+FO1	scripts/lib/llm-healer.sh	last_stderr=$(cat "$stderr_file" 2>/dev/null || true)
+FO4	scripts/model-gateway.py	except OSError:
+FO4	scripts/opencode-gates-real.py	except Exception:
+FO4	scripts/opencode-gates-real.py	except Exception:
+FO1	scripts/opencode-monthly-canary.sh	pr_plan_gates=$(bash scripts/pr-plan.sh 2>&1 | grep -E '^\s*G[0-9]+' | sed 's/^\s*//' || true)
+FO1	scripts/opencode-monthly-canary.sh	pushd "${workdir}" >/dev/null 2>&1 || true
+FO1	scripts/operator-grant.sh	if [[ ! -t 0 ]]; then input=$(timeout 3 cat 2>/dev/null) || true; fi
+FO1	scripts/parallel-dispatch.sh	cd "$dir" 2>/dev/null || true
+FO4	scripts/pre-push-security-gate.sh	except Exception:
+FO4	scripts/pre-push-security-gate.sh	except Exception:
+FO1	scripts/release-backfill.sh	EXISTING=$(gh release list --limit 1000 2>/dev/null | awk '{print $1}' | grep -E "^v[0-9]" || true)
+FO4	scripts/repeat-tool-guard.py	except Exception:
+FO4	scripts/repeat-tool-guard.py	except OSError:
+FO4	scripts/repeat-tool-guard.py	except ValueError:
+FO1	scripts/resolve-all-open-prs.sh	git merge --abort 2>/dev/null || true
+FO1	scripts/savia-branch.sh	[ "$rc" -eq 0 ] && git -C "$repo_dir" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
+FO1	scripts/savia-branch.sh	git -C "$repo_dir" worktree prune >/dev/null 2>&1 || true
+FO4	scripts/teams-check.py	except Exception:
+FO4	scripts/teams-check.py	except Exception:
+FO4	scripts/teams-check.py	except Exception:
+FO1	scripts/test-memory-improvements.sh	RC=$(run search Bulk 2>&1 | grep -c 'score:' || true)
+FO1	scripts/tribunal-tiered-runner.sh	wait "$pid" || true
