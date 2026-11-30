@@ -8,23 +8,78 @@
 
 import type { PatronUrl } from "./tipos.ts";
 
-// Un segmento comodín no cruza / ? & = # ni su forma codificada (%2F, %3F,
-// %26, %3D, %23) ni la barra invertida (%5C): hay servidores que las decodifican.
-// Tampoco el propio `%` codificado (%25): `%252F` es `/` tras dos decodificaciones.
-// Los patrones de login son detección (más ancho = más seguro) y sí los admiten:
-// `/login?vuelta=%2Ftareas`.
-const COMODIN = "(?:[^/?&=#%]|%(?!2[Ff]|3[Ff]|26|3[Dd]|23|5[Cc]|25))+";
-const COMODIN_LOGIN = "[^/?&=#]+";
+// Un segmento comodín (uno o más caracteres) no cruza / ? & = # ni su forma
+// codificada (%2F, %3F, %26, %3D, %23) ni la barra invertida (%5C): hay
+// servidores que las decodifican. Tampoco el propio `%` codificado (%25):
+// `%252F` es `/` tras dos decodificaciones. Los patrones de login son detección
+// (más ancho = más seguro) y sí los admiten: `/login?vuelta=%2Ftareas`.
+//
+// L12: la coincidencia es un autómata sin retroceso, O(ruta × patrón). La RegExp
+// equivalente (`(?:[^/?&=#%]|%(?!…))+` por comodín) retrocedía de forma
+// polinómica con varios comodines en un segmento: 10 comodines, ruta de 40
+// caracteres, 2,6 s.
+const SEPARADORES = new Set(["/", "?", "&", "=", "#"]);
+const PROHIBIDOS_PCT = new Set(["2F", "3F", "26", "3D", "23", "5C", "25"]);
 const ABSOLUTO = /^(https?|wss?):\/\/([^/?#*{}@]+)(\/.*)$/;
 const SOLO_ORIGEN = /^(https?):\/\/([^/?#*{}@]+)$/;
 
-export function compilarPatron(patron: PatronUrl, login = false): RegExp {
+/** Lo que devuelve compilarPatron: solo `test`, como la RegExp a la que sustituye. */
+export interface Coincidor {
+  test(ruta: string): boolean;
+}
+
+const COMODIN = null;
+type Token = string | typeof COMODIN;
+
+function unidadComodin(ruta: string, i: number, login: boolean): boolean {
+  const c = ruta[i];
+  if (SEPARADORES.has(c)) return false;
+  if (login || c !== "%") return true;
+  return !PROHIBIDOS_PCT.has(ruta.slice(i + 1, i + 3).toUpperCase());
+}
+
+export function compilarPatron(patron: PatronUrl, login = false): Coincidor {
   const ruta = esAbsoluto(patron) ? partirAbsoluto(patron).ruta : patron;
   if (!ruta.startsWith("/")) throw new Error(`patrón sin barra inicial: ${patron}`);
   if (ruta.includes("**")) throw new Error(`patrón con **: ${patron}`);
   if (ruta.includes("#")) throw new Error(`patrón con fragmento: ${patron}`);
-  const partes = ruta.split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`^${partes.join(login ? COMODIN_LOGIN : COMODIN)}$`);
+  // Cada carácter del patrón es literal salvo `*`: nada que escapar.
+  const tokens: Token[] = [];
+  ruta.split("*").forEach((parte, i) => {
+    if (i > 0) tokens.push(COMODIN);
+    for (const c of parte) tokens.push(c);
+  });
+  return { test: (texto: string) => casaTokens(tokens, texto, login) };
+}
+
+/** Simulación del autómata: `antes[j]` = listo para el token j; `dentro[j]` = en
+ *  el comodín j con al menos un carácter consumido (puede seguir o cerrarse). */
+function casaTokens(tokens: Token[], texto: string, login: boolean): boolean {
+  const m = tokens.length;
+  let antes = new Uint8Array(m + 1);
+  let dentro = new Uint8Array(m);
+  antes[0] = 1;
+  const cerrar = (): void => {
+    for (let j = 0; j < m; j++) if (dentro[j]) antes[j + 1] = 1;
+  };
+  let i = 0;
+  for (const c of texto) {
+    const sigAntes = new Uint8Array(m + 1);
+    const sigDentro = new Uint8Array(m);
+    let vivo = false;
+    for (let j = 0; j < m; j++) {
+      const t = tokens[j];
+      if (t === COMODIN) {
+        if ((antes[j] || dentro[j]) && unidadComodin(texto, i, login)) { sigDentro[j] = 1; vivo = true; }
+      } else if (antes[j] && t === c) { sigAntes[j + 1] = 1; vivo = true; }
+    }
+    if (!vivo) return false;
+    antes = sigAntes;
+    dentro = sigDentro;
+    cerrar();
+    i += c.length;
+  }
+  return antes[m] === 1;
 }
 
 export function esAbsoluto(patron: PatronUrl): boolean {
