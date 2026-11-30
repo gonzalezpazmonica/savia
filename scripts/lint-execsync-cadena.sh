@@ -5,14 +5,18 @@
 #
 # Prohibido pasar a una shell una orden construida con datos. Lista cada:
 #   - execSync( / exec( / execAsync( (también child_process.X, cp.X),
-#   - spawn( / spawnSync( con `shell: true` (o `shell: "<shell>"`),
+#   - spawn( / spawnSync( / execFile( / execFileSync( con `shell: true` (o
+#     `shell: "<shell>"`),
 # cuyo primer argumento no es un literal: plantilla con ${..}, concatenación
 # con alguna parte no literal, o una variable o llamada. `regex.exec(` y
-# `function spawn(` no cuentan. La forma correcta es
+# `function spawn(` no cuentan. También cuentan los alias de child_process del
+# propio fichero: `import * as X` / `import X` / `const X = require(..)` /
+# `await import(..)` (X.exec), `{ execSync as sh }` / `{ exec: run }` (sh(,
+# run() y `const r = promisify(exec)` (r(). La forma correcta es
 # `execFileSync(bin, [args])` o `spawn(bin, [args])` sin shell.
 #
 # Alcance: .opencode/, scripts/opencode-plugin/, projects/*/src (ficheros .ts
-# .tsx .js .jsx .mjs .cjs; excluye node_modules, dist, __tests__, test, tests y
+# .tsx .js .jsx .mjs .cjs .mts .cts; excluye node_modules, dist, __tests__, test, tests y
 # *.test.* / *.spec.*). Con .git en la raíz usa los ficheros que git conoce
 # (versionados y nuevos no ignorados); sin .git recorre el árbol.
 #
@@ -34,7 +38,7 @@ while [[ $# -gt 0 ]]; do
     --root) ROOT="${2:-}"; shift 2 ;;
     --baseline) BASELINE="${2:-}"; shift 2 ;;
     --print-baseline) PRINT_BASELINE=true; shift ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) echo "lint-execsync-cadena: argumento desconocido: $1" >&2; exit 2 ;;
   esac
 done
@@ -53,18 +57,63 @@ root = os.path.realpath(os.environ["ROOT"])
 baseline_path = os.environ["BASELINE"]
 print_baseline = os.environ["PRINT_BASELINE"] == "true"
 
-EXTS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
+EXTS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts")
 SKIP_DIRS = {"node_modules", "dist", "test", "tests", "__tests__"}
 TEST_FILE = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
 # Nombres de módulo con los que se suele importar child_process.
 CP_RECEIVERS = {"child_process", "childProcess", "cp"}
 EXEC_FNS = {"execSync", "exec", "execAsync"}
-SPAWN_FNS = {"spawn", "spawnSync"}
-# execSync/execAsync/spawnSync son nombres propios: cuentan con cualquier
-# receptor. exec/spawn con receptor solo si es child_process (regex.exec no).
-UNIQUE_FNS = {"execSync", "execAsync", "spawnSync"}
-CALL = re.compile(r"(?<![\w$])(execSync|execAsync|exec|spawnSync|spawn)\s*\(")
+# Solo con shell: true (o shell: "<shell>").
+SPAWN_FNS = {"spawn", "spawnSync", "execFile", "execFileSync"}
+# execSync/execAsync/spawnSync/execFileSync son nombres propios: cuentan con
+# cualquier receptor. exec/spawn/execFile con receptor solo si es child_process
+# (regex.exec no).
+UNIQUE_FNS = {"execSync", "execAsync", "spawnSync", "execFileSync"}
+BASE_FNS = EXEC_FNS | SPAWN_FNS
 SHELL_OPT = re.compile(r"\bshell\s*:\s*(?:true\b|['\"`])")
+
+IDENT = r"[A-Za-z_$][\w$]*"
+CP_MOD = r"""['"`](?:node:)?child_process['"`]"""
+CP_SRC = r"(?:require|(?:await\s+)?import)\s*\(\s*" + CP_MOD + r"\s*\)"
+NS_IMPORTS = [
+    re.compile(rf"\bimport\s+\*\s+as\s+({IDENT})\s+from\s*{CP_MOD}"),
+    re.compile(rf"\bimport\s+({IDENT})\s*(?:,\s*\{{[^}}]*\}}\s*)?from\s*{CP_MOD}"),
+    re.compile(rf"\b(?:const|let|var)\s+({IDENT})\s*=\s*{CP_SRC}"),
+]
+NAMED_IMPORTS = [
+    re.compile(rf"\bimport\s+(?:{IDENT}\s*,\s*)?\{{([^}}]*)\}}\s*from\s*{CP_MOD}"),
+    re.compile(rf"\b(?:const|let|var)\s*\{{([^}}]*)\}}\s*=\s*{CP_SRC}"),
+]
+PROMISIFY = re.compile(
+    rf"\b(?:const|let|var)\s+({IDENT})\s*=\s*(?:{IDENT}\s*\.\s*)?promisify\s*\(\s*"
+    rf"(?:({IDENT})\s*\.\s*)?({IDENT})\s*\)")
+
+
+def cp_aliases(code):
+    """Alias de child_process en el fichero: (receptores, {nombre: función})."""
+    recvs, fns = set(CP_RECEIVERS), {}
+    for rx in NS_IMPORTS:
+        recvs.update(m.group(1) for m in rx.finditer(code))
+    for rx in NAMED_IMPORTS:
+        for m in rx.finditer(code):
+            for item in m.group(1).split(","):
+                item = re.sub(r"=.*$", "", item, flags=re.S).strip()
+                item = re.sub(r"^type\s+", "", item)
+                pair = re.split(r"\s+as\s+|\s*:\s*", item)
+                if len(pair) == 2 and pair[0] in BASE_FNS and re.fullmatch(IDENT, pair[1]):
+                    if pair[1] != pair[0]:
+                        fns[pair[1]] = pair[0]
+    for m in PROMISIFY.finditer(code):
+        recv, target = m.group(2), m.group(3)
+        canon = fns.get(target, target) if recv is None else target
+        if canon in EXEC_FNS and (recv is None or recv in recvs):
+            fns[m.group(1)] = "execAsync"
+    return recvs, fns
+
+
+def call_regex(names):
+    alt = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+    return re.compile(rf"(?<![\w$])({alt})\s*\(")
 
 
 def in_scope(rel):
@@ -325,11 +374,18 @@ for rel in files:
         continue
     code = strip_comments(src)
     lines = src.split("\n")
-    for m in CALL.finditer(mask_strings(code)):
-        fn = m.group(1)
+    recvs, aliases = cp_aliases(code)
+    for m in call_regex(BASE_FNS | set(aliases)).finditer(mask_strings(code)):
+        name = m.group(1)
         recv = receiver(code, m.start())
-        if recv is not None and fn not in UNIQUE_FNS and recv not in CP_RECEIVERS:
-            continue
+        if name in aliases and name not in BASE_FNS:
+            if recv is not None:
+                continue
+            fn = aliases[name]
+        else:
+            fn = name
+            if recv is not None and fn not in UNIQUE_FNS and recv not in recvs:
+                continue
         if is_declaration(code, m.start()):
             continue
         first, rest = call_args(code, m.end())

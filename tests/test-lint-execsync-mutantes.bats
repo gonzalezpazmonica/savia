@@ -106,7 +106,7 @@ git_fx() {
 }
 
 @test "D1: alias de otro módulo, alias literal y spawn sin shell salen 0" {
-  write_fx .opencode/plugins/o.ts $'import { exec as run } from "./mine";\nrun(cmd);\nimport * as proc from "child_process";\nproc.exec("git status");\nproc.spawn(cmd, ["a"]);\nother.exec(cmd);'
+  write_fx .opencode/plugins/o.ts $'import { exec as run } from "./mine";\nrun(cmd);\nimport * as proc from "child_process";\nproc.exec("git status");\nproc.spawn(cmd, ["a"]);\nother.exec(cmd);\nimport { execSync as sh } from "child_process";\nobj.sh(cmd);'
   run bash "$LINT" --root "$FX"
   [ "$status" -eq 0 ]
 }
