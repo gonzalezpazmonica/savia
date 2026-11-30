@@ -5,6 +5,10 @@
 // Aquí solo se aceptan binarios de directorios del sistema que el usuario actual no puede escribir.
 // SAVIA_TRUSTED_BIN_DIRS (separado por «:») sustituye la lista y se acepta tal cual (decisión de la
 // operadora, p. ej. macOS con Homebrew). En Windows no hay lista de confianza: devuelve null.
+// SAVIA_BASH (ruta del bash que ejecuta el clasificador del gate de soberanía) tiene el mismo modelo:
+// se acepta tal cual porque viene del entorno del proceso de OpenCode, que fija la operadora, no el
+// agente; quien controla ese entorno ya puede apagar el guard. No debe apuntar a un directorio que el
+// agente pueda escribir.
 import { accessSync, constants, statSync } from "node:fs";
 
 const DEFAULT_DIRS = ["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/local/bin", "/opt/homebrew/bin", "/opt/local/bin"];
