@@ -4,10 +4,11 @@ Fecha: 2026-11-29. Objeto: `scripts/savia-control.py` en `origin/main` (c1ee5587
 alcance en las líneas que cambió 1368d9188 y en la función que las contiene: `classify()`,
 incluida la `abandon()` que se borró (se siembra de nuevo como mutante).
 Suite base: `tests/test-savia-control-reconcile.bats` (10 tests, verde).
-Suite nueva: `tests/test-savia-control-1664-mutantes.bats` (6 tests, verde).
+Suite nueva: `tests/test-savia-control-1664-mutantes.bats` (9 tests, verde; tras la revisión de
+corrección se añadieron los tests 7-9 y la aserción del test 5 parsea el diario).
 
 Método: 19 mutantes dirigidos, cada uno una sustitución de texto aplicada a una copia del
-script bajo `~/.cache/quema-tmp/`. Cada copia lleva su banco (`tests/fixtures/savia-control/`)
+script en un directorio temporal. Cada copia lleva su banco (`tests/fixtures/savia-control/`)
 y corre las suites con bats. El código de producción no se ha tocado.
 
 ## Tests de #1664 contra el padre (1368d9188^)
@@ -60,19 +61,32 @@ matando solo el test 10 de la base.
 Cada test nuevo falla contra su superviviente (salida de `bats` sobre la copia mutada):
 
 ```
-M17  not ok 1 M17: 'abandoned' en minúsculas no es ABANDONED y queda INDETERMINATE
+M17  not ok 1 M17 invalid: 'abandoned' en minúsculas no es ABANDONED y queda INDETERMINATE
 M18  not ok 2 M18: un estado que solo contiene ABANDONED (NOT_ABANDONED) queda INDETERMINATE
-     not ok 3 M18: una lista con ABANDONED como estado no es el estado ABANDONED
-     not ok 4 M19: ' ABANDONED ' con espacios no se normaliza y queda INDETERMINATE
-M19  not ok 4 M19: ' ABANDONED ' con espacios no se normaliza y queda INDETERMINATE
+     not ok 3 M18 invalid: una lista con ABANDONED como estado no es el estado ABANDONED
+     not ok 4 M19 boundary: ' ABANDONED ' con espacios no se normaliza y queda INDETERMINATE
+M19  not ok 4 M19 boundary: ' ABANDONED ' con espacios no se normaliza y queda INDETERMINATE
 ```
 
 Los tests 5 y 6 de la suite nueva refuerzan, no rescatan: el 5 mata M06, M09, M13, M14 y M16;
-el 6 mata M01-M03, M05, M06, M11, M12, M14-M16. Contra `origin/main` las 16 pruebas de las
-dos suites pasan.
+el 6 mata M01-M03, M05, M06, M11, M12, M14-M16.
+
+Los tests 7-9 cubren bordes de la misma comparación y cada uno mata un mutante propio
+(M20-M22, fuera de la tabla porque no sobrevivían a la suite de origen):
+
+```
+M20 st.startswith("ABANDONED")         not ok 8 M18 boundary: ABANDONED con sufijo (ABANDONED_OK)...
+M21 st in "ABANDONED" (subcadena)       not ok 7 M18 empty: un estado de cadena vacía...
+M22 st == "ABANDONED" or st == 0       not ok 9 R5 zero: un estado numérico 0...
+```
+
+El test 5 comprueba el diario parseando el JSON (`op`, `scopes[].indeterminate/resolved`), no
+con un patrón sobre el texto serializado: un cambio inocuo de separadores en `json.dumps` ya no
+lo pone en rojo, y M14 lo sigue matando. Contra `origin/main` las 19 pruebas de las dos suites
+pasan.
 
 ## Defectos
 
 Ninguno en producción: `classify()` compara el estado exacto y no invoca el guion retirado.
-Los supervivientes eran huecos de la suite, no del código. Sin cambio de código, sin fragmento
-de CHANGELOG.
+Los supervivientes eran huecos de la suite, no del código. Sin cambio de código de producción;
+el fragmento `CHANGELOG.d/mut-1664-control.md` recoge los tests (lo exige PR Guardian, Gate 8).
