@@ -1,0 +1,138 @@
+// SE-537 revisión #1682 P1: la conversación se activa desde Ajustes, sin
+// editar el JSON a mano. Directorio de Savia, interruptor y atajo, con el aviso
+// de que lo dicho se envía a la sesión de Claude.
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { SettingsTab } from "./SettingsTab";
+
+vi.mock("@/lib/api", () => ({
+  api: {
+    getSettings: vi.fn(),
+    getOptions: vi.fn(),
+    getGpuInfo: vi.fn(),
+    getModelInfo: vi.fn(),
+    updateSettings: vi.fn(),
+    openDataFolder: vi.fn(),
+    openModelCacheDir: vi.fn(),
+    getModelCacheDir: vi.fn().mockResolvedValue({}),
+    validateDevice: vi.fn().mockResolvedValue({ ok: true }),
+    validateHotkey: vi.fn().mockResolvedValue({ valid: true, error: null }),
+    deleteModel: vi.fn().mockResolvedValue({}),
+    clearModelCache: vi.fn().mockResolvedValue({}),
+    clearCudaLibs: vi.fn().mockResolvedValue({}),
+  },
+}));
+vi.mock("@/components/meetings/LLMSettingsSection", () => ({
+  LLMSettingsSection: () => <div data-testid="llm" />,
+}));
+vi.mock("@/components/meetings/MeetingsSettingsSection", () => ({
+  MeetingsSettingsSection: () => <div data-testid="meetings-settings" />,
+}));
+
+import { api } from "@/lib/api";
+
+const fn = (f: unknown) => f as ReturnType<typeof vi.fn>;
+
+function baseSettings(over: Record<string, unknown> = {}) {
+  return {
+    theme: "system",
+    model: "small",
+    language: "es",
+    microphone: 1,
+    device: "cpu",
+    onboardingComplete: true,
+    holdHotkey: "ctrl+win",
+    holdHotkeyEnabled: true,
+    toggleHotkey: "",
+    toggleHotkeyEnabled: false,
+    conversationHotkey: "alt+win",
+    conversationHotkeyEnabled: false,
+    conversationWorkspaceDir: "",
+    showPopup: true,
+    saveAudioToHistory: false,
+    prependSpace: true,
+    autoStart: false,
+    retention: 30,
+    ...over,
+  };
+}
+
+describe("SettingsTab — conversación con Savia", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fn(api.getOptions).mockResolvedValue({
+      microphones: [{ id: 1, name: "Micrófono", channels: 1 }],
+      models: ["small"],
+      languages: ["es"],
+      retentionOptions: { "30 días": 30 },
+      themeOptions: ["light", "dark", "system"],
+      deviceOptions: ["cpu"],
+    });
+    fn(api.getGpuInfo).mockResolvedValue({ cudaAvailable: false, gpuName: null });
+    fn(api.getModelInfo).mockResolvedValue({ cached: true });
+    fn(api.updateSettings).mockResolvedValue({});
+  });
+
+  it("muestra el bloque con el aviso de envío a la sesión de Claude", async () => {
+    fn(api.getSettings).mockResolvedValue(baseSettings());
+    render(<SettingsTab />);
+    expect(await screen.findByText("Conversación con Savia")).toBeInTheDocument();
+    expect(screen.getByText(/se envía a tu sesión de Claude/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Directorio de Savia")).toBeInTheDocument();
+  });
+
+  it("sin directorio, el interruptor está desactivado y dice por qué", async () => {
+    fn(api.getSettings).mockResolvedValue(baseSettings());
+    render(<SettingsTab />);
+    const sw = await screen.findByRole("switch", { name: "Conversar con Savia" });
+    expect(sw).toBeDisabled();
+    expect(screen.getByText(/Primero elige el directorio de Savia/)).toBeInTheDocument();
+  });
+
+  it("guarda el directorio escrito, sin espacios alrededor", async () => {
+    fn(api.getSettings).mockResolvedValue(baseSettings());
+    render(<SettingsTab />);
+    const input = await screen.findByLabelText("Directorio de Savia");
+    fireEvent.change(input, { target: { value: "  /home/persona/savia  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar directorio" }));
+    await waitFor(() =>
+      expect(api.updateSettings).toHaveBeenCalledWith({
+        conversationWorkspaceDir: "/home/persona/savia",
+      })
+    );
+  });
+
+  it("no guarda un directorio vacío", async () => {
+    fn(api.getSettings).mockResolvedValue(baseSettings());
+    render(<SettingsTab />);
+    const input = await screen.findByLabelText("Directorio de Savia");
+    fireEvent.change(input, { target: { value: "   " } });
+    expect(screen.getByRole("button", { name: "Guardar directorio" })).toBeDisabled();
+  });
+
+  it("con directorio, encender el interruptor activa el atajo de conversación", async () => {
+    fn(api.getSettings).mockResolvedValue(
+      baseSettings({ conversationWorkspaceDir: "/home/persona/savia" })
+    );
+    render(<SettingsTab />);
+    const sw = await screen.findByRole("switch", { name: "Conversar con Savia" });
+    expect(sw).not.toBeDisabled();
+    fireEvent.click(sw);
+    await waitFor(() =>
+      expect(api.updateSettings).toHaveBeenCalledWith({ conversationHotkeyEnabled: true })
+    );
+  });
+
+  it("muestra el atajo de conversación vigente dentro del bloque", async () => {
+    fn(api.getSettings).mockResolvedValue(
+      baseSettings({
+        conversationWorkspaceDir: "/home/persona/savia",
+        conversationHotkeyEnabled: true,
+      })
+    );
+    render(<SettingsTab />);
+    const group = await screen.findByTestId("conversation-settings");
+    expect(group.textContent).toMatch(/Alt/);
+    expect(group.textContent).toMatch(/Win/);
+  });
+});

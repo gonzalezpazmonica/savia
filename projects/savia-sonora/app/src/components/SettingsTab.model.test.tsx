@@ -37,7 +37,7 @@ import { api } from "@/lib/api";
 
 const mocked = (f: unknown) => f as ReturnType<typeof vi.fn>;
 
-function setup(cached: Record<string, boolean>) {
+function setup(cached: Record<string, boolean>, delayMs = 0) {
   mocked(api.getSettings).mockResolvedValue({
     theme: "system",
     model: "small",
@@ -55,7 +55,10 @@ function setup(cached: Record<string, boolean>) {
     deviceOptions: ["cpu"],
   });
   mocked(api.getGpuInfo).mockResolvedValue({ cudaAvailable: false, gpuName: null });
-  mocked(api.getModelInfo).mockImplementation(async (m: string) => ({ cached: cached[m] }));
+  mocked(api.getModelInfo).mockImplementation(async (m: string) => {
+    if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
+    return { cached: cached[m] };
+  });
 }
 
 async function clickModel(name: string) {
@@ -77,6 +80,18 @@ describe("SettingsTab, modelo activo que falta", () => {
     expect(modal).toHaveTextContent("small");
     expect(api.updateSettings).not.toHaveBeenCalled();
   });
+
+  // Revisión #1682 P2-1: con la máquina cargada la cadena getOptions →
+  // refreshModelStatus → getModelInfo pasaba de 1 s y el test fallaba.
+  it("con la cadena lenta (máquina cargada) también abre la descarga", async () => {
+    setup({ small: false, base: true }, 1200);
+    render(<SettingsTab />);
+    await screen.findAllByText("↓ download required");
+    await clickModel("small");
+    const modal = await screen.findByTestId("download-modal");
+    expect(modal).toHaveTextContent("small");
+    expect(api.updateSettings).not.toHaveBeenCalled();
+  }, 15000);
 
   it("pulsar el modelo activo en caché no descarga ni guarda nada", async () => {
     setup({ small: true, base: true });
