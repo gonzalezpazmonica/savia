@@ -51,6 +51,30 @@ describe('SchemaRegistry: patrones de esquema fail-closed', () => {
     }
   });
 
+  it('cuantificadores sin cota en secuencia sobre átomos solapados (ReDoS polinómico): rechazado', () => {
+    // Revisión r1 P1-1: medidos 3,9 s con "a"×40+"!" y 11 s con "x"×100+"!" antes del arreglo.
+    for (const p of ['^a*a*a*a*a*a*a*a*b$', '^.*.*.*.*.*.*=$', '^\\d+\\d+\\d+\\d+\\d+\\d+x$', '^a+a+$',
+      '^(a+)b+$', '^[a-z]+[0-9a-z]+$', '^[^@]+@?[^@]+$', '^\\w+\\.?\\w+$', '^[^-]+-[a-z]*x*$']) {
+      const r = registryWith(p);
+      expect(r.listTypes(), p).not.toContain('thing');
+      expect(r.loadErrors().some(e => e.includes('thing') && /ReDoS/.test(e)), p).toBe(true);
+      const t0 = performance.now();
+      r.validate('thing', { code: 'a'.repeat(60) + '!' });
+      expect(performance.now() - t0, p).toBeLessThan(100);
+    }
+  });
+
+  it('cuantificadores sin cota separados por un literal que el átomo previo no admite: aceptados', () => {
+    for (const [p, ok] of [
+      ['^[^@]+@[^@]+$', 'a@b'], ['^[a-z]+-[0-9]+$', 'ab-12'], ['^\\d+\\.\\d+$', '3.14'],
+      ['^[A-Z]+_[a-z]*$', 'AB_c'], ['^\\w+@\\w+\\.[a-z]+$', 'a@b.es'], ['^x[^/]*/[^/]*$', 'xa/b'],
+    ] as const) {
+      const r = registryWith(p);
+      expect(r.listTypes(), p).toContain('thing');
+      expect(r.validate('thing', { code: ok }), p).toEqual([]);
+    }
+  });
+
   it('valor más largo que el tope: error, sin evaluar el patrón', () => {
     const r = registryWith('^[a-z]+$');
     expect(r.listTypes()).toContain('thing');
