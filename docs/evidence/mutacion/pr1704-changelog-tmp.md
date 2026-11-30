@@ -86,7 +86,15 @@ equivalente por contrato, el test 8 lo mata.
 7. Lo mismo con un mktemp que falla pero imprime una ruta válida (manda el rc, no la salida).
 8. G4 llamado en la misma shell no pisa la variable `tmpd` del llamador ni deja `trap RETURN`.
 9. y 10. Carrera de `mktemp -u`: si el nombre devuelto ya lo ocupa otro proceso, ese directorio
-   ajeno sobrevive y el CHANGELOG se resuelve.
+   ajeno sobrevive y el CHANGELOG se resuelve. Alcance: el shim `ocupado` solo cambia de
+   comportamiento cuando recibe `-u`. El código real no usa `-u`, así que contra él estos dos
+   tests son una ejecución normal. Matan a G02 y R02 (vuelta a `mktemp -u`), pero no prueban la
+   robustez del código real frente a una carrera de `-u`: esa carrera no existe en él.
+11. Sin `QUEMA_TMP_BASE`, el sandbox vive bajo `BATS_TEST_TMPDIR`: en CI o en otra máquina no
+    crea nada bajo el `$HOME` del operador (revisión r1, P2).
+12. Los dos guiones conservan `set -uo pipefail` en la cabecera.
+13. El propio fichero certifica en `scripts/test-auditor.sh` con total ≥ 80 (gate G6b de
+    pr-plan; revisión r1, P1). Hoy: 91.
 
 ## TDD (rojo contra mutante)
 
@@ -109,7 +117,13 @@ R09  not ok 6, 7 resolve-pr-conflicts: mktemp que falla → exit 3, …
        `[ "$(cat "$SB/A.rc")" = 3 ]' failed
 ```
 
-Contra el código real: 10/10 verdes. Las tres suites juntas: 57/57.
+Contra el código real: 13/13 verdes. Las tres suites juntas: 60/60 (57 antes de los tests
+11-13 de la revisión r1).
+
+Rojo de los tests 11-13 antes de su arreglo: 11 falla con el sandbox por defecto en
+`~/.cache/quema-tmp` (`[[ "$SB" == "$BATS_TEST_TMPDIR"/* ]]' failed`); 13 falla con el auditor en
+51 y `certified: false` (`[ "$status" -eq 0 ]' failed`); 12 falla en una copia sin
+`set -uo pipefail` en cualquiera de los dos guiones.
 
 ## Notas
 
