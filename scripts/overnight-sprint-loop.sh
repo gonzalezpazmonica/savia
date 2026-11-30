@@ -25,8 +25,8 @@ AGENT_RUNS_DIR="$WORKSPACE_DIR/output/agent-runs"
 STATE_SCRIPT="$SCRIPT_DIR/overnight-sprint-state.sh"
 
 # ── Defaults ─────────────────────────────────────────────────────────────────
-MAX_CONSECUTIVE_FAILURES="${AGENT_MAX_CONSECUTIVE_FAILURES:-3}"
-TASK_TIMEOUT_MIN="${AGENT_TASK_TIMEOUT_MINUTES:-15}"
+MAX_CONSECUTIVE_FAILURES="${AGENT_MAX_CONSECUTIVE_FAILURES-3}"  # set-but-empty → rejected, not defaulted
+TASK_TIMEOUT_MIN="${AGENT_TASK_TIMEOUT_MINUTES-15}"
 MAX_TASKS=10
 DRY_RUN=0
 SPRINT_ID=""
@@ -46,6 +46,24 @@ _err()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 _warn() { printf 'WARN:  %s\n' "$*" >&2; }
 
 _jq_available() { command -v jq &>/dev/null; }
+
+# Validate a limit before it reaches arithmetic context (review-1673 P2-2).
+# Bash evaluates array subscripts inside $(( )) and [[ -ge ]]: an unvalidated
+# HOME[$(cmd)] runs cmd. Decimal only (no leading zeros → no octal), bounded
+# (no 64-bit overflow). Invalid → stop with a message, never a silent default.
+# Local on purpose: no dependency on a shared library.
+_require_uint() { # _require_uint <name> <value> <min> <max>
+  local name="$1" value="$2" min="$3" max="$4"
+  if [[ ! "$value" =~ ^(0|[1-9][0-9]{0,8})$ ]] || (( 10#$value < min || 10#$value > max )); then
+    _err "$name inválido: se espera un entero decimal entre $min y $max (review-1673 P2-2)"
+  fi
+}
+
+_validate_limits() {
+  _require_uint AGENT_TASK_TIMEOUT_MINUTES "$TASK_TIMEOUT_MIN" 1 1440
+  _require_uint AGENT_MAX_CONSECUTIVE_FAILURES "$MAX_CONSECUTIVE_FAILURES" 1 1000
+  _require_uint --max-tasks "$MAX_TASKS" 0 100000
+}
 
 # Resolve timeout(1): GNU coreutils name, or gtimeout (Homebrew coreutils).
 _timeout_bin() { command -v timeout 2>/dev/null || command -v gtimeout 2>/dev/null; }
@@ -252,6 +270,8 @@ parse_args() {
 run_loop() {
   local sprint_id="$SPRINT_ID"
   local audit_file="$AGENT_RUNS_DIR/${sprint_id}-audit.log"
+  # Limits first: nothing below may evaluate them before they are validated.
+  _validate_limits
   # Fail closed: without timeout(1) a task would run with no time-box (SE-498 AC-10).
   local timeout_bin
   timeout_bin="$(_timeout_bin)" \
