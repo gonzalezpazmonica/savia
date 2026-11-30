@@ -93,6 +93,16 @@ shim_mktemp() {  # shim_mktemp <modo>: falla-con-ruta | ocupado
   chmod +x "$SB/shim/mktemp"
 }
 
+# ── Sandbox: sin QUEMA_TMP_BASE no escribe bajo el HOME del operador ───────────────
+
+@test "setup: sin QUEMA_TMP_BASE el sandbox vive bajo BATS_TEST_TMPDIR, nunca bajo HOME" {
+  if [ -n "${QUEMA_TMP_BASE:-}" ]; then
+    [[ "$SB" == "$QUEMA_TMP_BASE"/* ]]
+  else
+    [[ "$SB" == "$BATS_TEST_TMPDIR"/* ]]
+  fi
+}
+
 # ── Centinela: dos ejecuciones simultáneas con el mismo TMPDIR propio ─────────────
 
 @test "G4: dos ejecuciones simultáneas no borran temporales ajenos del TMPDIR y no dejan restos" {
