@@ -349,3 +349,11 @@ git_fx() {
   [ "$status" -eq 1 ]
   [[ "$output" == *".opencode/plugins/v.tsx:2:"* ]]
 }
+
+@test "Informe: la puntuación de la suite base casa con las filas «muere» de la tabla" {
+  doc="$REPO_ROOT/docs/evidence/mutacion/pr1716-lint-execsync.md"
+  total=$(grep -cE '^\| M[0-9]+[a-z]? \| .* \| (muere|sobrevive) \| (muere|sobrevive) \|$' "$doc")
+  muertos=$(grep -cE '^\| M[0-9]+[a-z]? \| .* \| muere \| muere \|$' "$doc")
+  [ "$total" -eq 49 ]
+  grep -q "suite base ${muertos}/${total} " "$doc"
+}
