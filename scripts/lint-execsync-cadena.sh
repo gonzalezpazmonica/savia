@@ -242,6 +242,18 @@ def regex_context(out, i):
     # '</' pegado: cierre de etiqueta JSX (</td>), no una regex.
     if c == "<" and k == i - 1:
         return False
+    # '>' que cierra una etiqueta JSX (<td>/..., <a href={u}>/...): texto, no
+    # regex. Etiqueta = el último '<' de la línea va seguido de letra, '/' o
+    # '>'. No aplica a '=>' (flecha) ni a 'n > /re/' sin etiqueta en la línea.
+    if c == ">" and not (k > 0 and out[k - 1] == "="):
+        start = k
+        while start > 0 and out[start - 1] != "\n":
+            start -= 1
+        lt = "".join(out[start:k]).rfind("<")
+        if lt >= 0:
+            nxt = out[start + lt + 1]
+            if nxt.isalpha() or nxt in "/>":
+                return False
     if c in "(,=:[!&|?{};+-*%<>~^":
         return True
     if c.isalnum() or c in "_$":
