@@ -147,7 +147,7 @@ run_push() {
 }
 
 @test "A02 boundary: si el reintento forzado falla, el error se propaga" {
-  stub_git 1 "(non-fast-forward)" 1
+  stub_git 1 " ! [rejected]        rama-de-prueba -> rama-de-prueba (non-fast-forward)" 1
   run run_push
   [ "$status" -ne 0 ]
   run grep -c 'force-with-lease' "$LOG"
@@ -158,5 +158,74 @@ run_push() {
   run grep -cE 'git push origin "\$BRANCH" 2>&1 \| tail -3 \|\|' "$REPO_DIR/scripts/push-pr.sh"
   [ "$output" -eq 0 ]
   run grep -c '_push_branch "\$BRANCH" ||' "$REPO_DIR/scripts/push-pr.sh"
+  [ "$output" -eq 1 ]
+}
+
+# ── Auditoría de mutación de #1662 (docs/evidence/mutacion/20261129-pr1662.md) ──
+
+# git falso que, como el real, escribe el rechazo por stderr y nada por stdout.
+stub_git_stderr() {  # stub_git_stderr <rc_push> <texto_stderr>
+  cat > "$STUB/git" <<EOF
+#!/usr/bin/env bash
+echo "git \$*" >> "$LOG"
+case "\$*" in
+  *force-with-lease*) exit 0 ;;
+  push*) echo "$2" >&2; exit $1 ;;
+esac
+exit 0
+EOF
+  chmod +x "$STUB/git"
+}
+
+# Como push-pr.sh: la función se llama a la izquierda de «||», así que set -e no
+# corta dentro y lo único que cuenta es lo que la función devuelve (L15).
+run_push_like_caller() {
+  local fn
+  fn="$(sed -n '/^_push_branch() {$/,/^}$/p' "$REPO_DIR/scripts/push-pr.sh")"
+  [ -n "$fn" ] || { echo "no se pudo extraer _push_branch"; return 99; }
+  PATH="$STUB:$PATH" bash -c "set -euo pipefail; $fn; rc=0; _push_branch rama-de-prueba || rc=\$?; exit \$rc"
+}
+
+@test "A02 mutación: el código del reintento forzado fallido llega al llamador real" {
+  stub_git 1 " ! [rejected]        rama-de-prueba -> rama-de-prueba (non-fast-forward)" 5
+  run run_push_like_caller
+  [ "$status" -eq 5 ]
+  run grep -c 'force-with-lease' "$LOG"
+  [ "$output" -eq 1 ]
+}
+
+@test "A02 mutación: el rechazo que git escribe por stderr también se detecta" {
+  stub_git_stderr 1 " ! [rejected]        rama-de-prueba -> rama-de-prueba (non-fast-forward)"
+  run run_push_like_caller
+  [ "$status" -eq 0 ]
+  run grep -c 'force-with-lease origin rama-de-prueba' "$LOG"
+  [ "$output" -eq 1 ]
+}
+
+@test "A02 mutación: si el push falla, push-pr.sh aborta antes de abrir la PR" {
+  run grep -cE '^_push_branch "\$BRANCH" \|\| \{ _supervisor "Push failed"; exit 1; \}$' "$REPO_DIR/scripts/push-pr.sh"
+  [ "$output" -eq 1 ]
+}
+
+@test "A02 P2-2: un «non-fast-forward» solo en líneas remote: no dispara el forzado" {
+  stub_git 1 "remote: error: el servidor rechaza la subida; no admite non-fast-forward (fetch first)
+remote:  ! [rejected] rama-de-prueba -> rama-de-prueba (non-fast-forward)
+ ! [remote rejected] rama-de-prueba -> rama-de-prueba (pre-receive hook declined)
+error: failed to push some refs to 'https://example.invalid/repo.git'"
+  run run_push_like_caller
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no se fuerza"* ]]
+  run grep -c 'force-with-lease' "$LOG"
+  [ "$output" -eq 0 ]
+}
+
+@test "A02 P2-2 contraprueba: la salida real de git con «fetch first» sí reintenta" {
+  stub_git 1 "To https://example.invalid/repo.git
+ ! [rejected]        rama-de-prueba -> rama-de-prueba (fetch first)
+error: failed to push some refs to 'https://example.invalid/repo.git'
+hint: Updates were rejected because the remote contains work that you do not have locally."
+  run run_push_like_caller
+  [ "$status" -eq 0 ]
+  run grep -c 'force-with-lease' "$LOG"
   [ "$output" -eq 1 ]
 }
