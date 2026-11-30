@@ -34,7 +34,14 @@ Normaliza antes de juzgar:
     que leen por stdin, here-string o fichero: se bloquea si falta la posición
     juzgada (subcomando, verbo, guion tras ``-c``) o lleva un marcador sin resolver;
     lo que va tras ``:::`` se sustituye y se juzga, y sin orden se juzga como orden;
-    ``busybox``/``toybox`` se tratan como envoltorios.
+    ``busybox``/``toybox`` se tratan como envoltorios;
+  - configuración de git que ejecuta un valor (``git -c alias.x='!…'``, ``core.pager``,
+    ``core.sshCommand``, editores, ``credential.helper``…; ``--config-env`` con esas
+    claves bloquea) y variables como ``GIT_PAGER``, ``EDITOR`` o ``GIT_SSH_COMMAND``;
+  - la orden de gh en forma de lista dentro de un intérprete (``['gh','pr','merge']``),
+    recetas de ``make`` y órdenes de editor (``vim -c``, ``+``);
+  - rutas de la API ofuscadas (``%XX``, ``//``, ``/./``, ``/../``): se juzga la ruta
+    normalizada y, si es una escritura, se bloquea igualmente (fail-closed).
 
 Fail-closed ante una expansión sin resolver en una posición juzgada (verbo de
 ``gh pr``, opciones de ``gh pr review``, método y endpoint de escritura de
@@ -78,9 +85,11 @@ Salida: 0 = permitido; 3 = bloqueado (motivo en stdout); otro código = error
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import shlex
 import sys
+import urllib.parse
 
 MAX_DEPTH = 8
 PUNCT = "();<>|&`\n"
@@ -170,12 +179,51 @@ TEXT_RULES = [
 # Texto que se decodifica antes de llegar a una shell: no se puede leer.
 ENCODED_RE = re.compile(r"\b(base64|base32|basenc)\b[^|;&]*\s(-d|-D|--decode)\b|\bxxd\b[^|;&]*\s-r"
                         r"|\bopenssl\s+(enc|base64)\b|\b(gunzip|zcat|bzcat|xzcat|uudecode)\b", re.I)
+# HOLD r5 P1-2: configuración de git cuyo valor git ejecuta como orden (o como alias de git).
+GIT_EXEC_KEYS = re.compile(
+    r"^(alias\..+|core\.(pager|sshcommand|editor|askpass|fsmonitor|gitproxy)|sequence\.editor"
+    r"|diff\.external|credential\.(.+\.)?helper|pager\..+|gpg(\..+)?\.program"
+    r"|interactive\.difffilter|uploadpack\.packobjectshook|ssh\.variant"
+    r"|(diff|merge|filter|remote)\..+\.(textconv|command|driver|clean|smudge|process|uploadpack"
+    r"|receivepack|proxy)|(merge|diff)tool\..+\.cmd|sendemail\.(smtpserver|tocmd|cccmd))$", re.I)
+GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env",
+                  "--super-prefix", "--exec-path", "--list-cmds", "--attr-source"}
+# Variables de entorno cuyo valor ejecuta git u otra orden (pager, editor, ssh…).
+EXEC_VARS = re.compile(r"^(GIT_PAGER|PAGER|MANPAGER|GIT_EDITOR|EDITOR|VISUAL|GIT_SEQUENCE_EDITOR"
+                       r"|GIT_SSH_COMMAND|GIT_SSH|GIT_ASKPASS|SSH_ASKPASS|GIT_EXTERNAL_DIFF"
+                       r"|GIT_PROXY_COMMAND|LESSOPEN|BROWSER|GIT_CONFIG_PARAMETERS"
+                       r"|GIT_CONFIG_(KEY|VALUE)_[0-9]+)$")
+# HOLD r5 P2-2: ejecutores de texto que no son shells (recetas de make, órdenes de editor).
+TEXT_RUNNERS = {"make", "gmake", "bmake", "vim", "vi", "nvim", "gvim", "view", "ex", "vimdiff",
+                "emacs", "emacsclient"}
 ANSI_SIMPLE = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b",
                "f": "\f", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
 
 
 class Blocked(Exception):
     pass
+
+
+def normalize_endpoint(endpoint: str) -> tuple[str, bool]:
+    """HOLD r5 P1-1: ruta de la API como la ve GitHub. Devuelve (ruta normalizada, ofuscada).
+
+    Decodifica %XX (varias pasadas: %252F), colapsa ``//`` y resuelve ``.``/``..`` como
+    curl. La consulta y el fragmento no cuentan como ruta."""
+    m = re.match(r"^([a-z][a-z0-9+.-]*://[^/?#]*)?([^?#]*)(.*)$", endpoint, re.I | re.S)
+    prefix, path, tail = m.group(1) or "", m.group(2), m.group(3)
+    obfuscated = "%" in path or bool(re.search(r"//|(^|/)\.\.?(/|$)", path))
+    if not obfuscated:
+        return endpoint, False
+    for _ in range(4):
+        dec = urllib.parse.unquote(path)
+        if dec == path:
+            break
+        path = dec
+    rel = not path.startswith("/")
+    path = posixpath.normpath("/" + path)
+    if rel:
+        path = path.lstrip("/")
+    return prefix + path + tail, True
 
 
 def unresolved(tok: str | None) -> bool:
@@ -389,17 +437,21 @@ class Analyzer:
             self.text_check(text, "orden no tokenizable")
             return
         self.subs_all.extend(subs)
-        self.collect_values(toks)
+        self.collect_values(toks, depth)
         for sub in subs:
             self.check(sub, depth + 1)
         for seg in segments(toks):
             self.check_words(seg, depth)
 
-    def collect_values(self, toks: list[str]) -> None:
+    def collect_values(self, toks: list[str], depth: int = 0) -> None:
         for k, t in enumerate(toks):
             m = ASSIGN_RE.match(t)
             if m:
                 value = t[m.end():]
+                var = t[:m.end()].rstrip("+=")
+                if EXEC_VARS.match(var) and value and not unresolved(value):
+                    # HOLD r5 P1-2: GIT_PAGER='gh pr merge 1' git log ejecuta el valor.
+                    self.exec_value(value, depth, f"orden en la variable {var}")
                 if value == "" and k + 1 < len(toks) and toks[k + 1] == "(":
                     # d=(pr merge 1): el valor es la lista hasta el paréntesis.
                     items = []
@@ -464,6 +516,48 @@ class Analyzer:
         if GQL_REVIEW.search(p) and APPROVE_WORD.search(p):
             raise Blocked(f"aprobación de PR por GraphQL en texto ejecutable ({why})")
 
+    def exec_value(self, value: str, depth: int, why: str) -> None:
+        """Un valor que otra orden ejecuta como orden de shell: se juzga como tal."""
+        self.text_check(value, why)
+        try:
+            self.check(value[1:] if value.startswith("!") else value, depth + 1)
+        except Blocked as exc:
+            raise Blocked(f"{why}: {exc}") from None
+
+    def git(self, args: list[str], depth: int) -> None:
+        """HOLD r5 P1-2: ``git -c alias.x='!gh pr merge 1' x``, ``-c core.pager=…``."""
+        i = 0
+        while i < len(args):
+            a = args[i]
+            if a == "--" or not a.startswith("-"):
+                break
+            pair = None
+            if a in ("-c", "--config-env"):
+                pair = args[i + 1] if i + 1 < len(args) else ""
+                i += 2
+            elif a.startswith("-c") and not a.startswith("--"):
+                pair, i = a[2:], i + 1
+            elif a.startswith("--config-env="):
+                pair, i = a.split("=", 1)[1], i + 1
+            elif "=" not in a and a in GIT_VALUE_OPTS:
+                i += 2
+                continue
+            else:
+                i += 1
+                continue
+            key, _, value = pair.partition("=")
+            if unresolved(key):
+                raise Blocked("git -c con la clave construida con una expansión (fail-closed)")
+            self.text_check(value, f"git -c {key}")
+            if not GIT_EXEC_KEYS.match(key):
+                continue
+            if a.startswith("--config-env") or unresolved(value) or "$" in value or "`" in value:
+                raise Blocked(f"git -c {key} ejecuta un valor que no se ve (fail-closed)")
+            if key.lower().startswith("alias.") and not value.startswith("!"):
+                self.check("git " + value, depth + 1)  # alias de git: otra orden de git
+            else:
+                self.exec_value(value, depth, f"git -c {key}")
+
     def check_words(self, words: list[str], depth: int) -> None:
         if depth > MAX_DEPTH:
             raise Blocked("anidamiento de órdenes demasiado profundo para inspeccionarlo")
@@ -512,7 +606,21 @@ class Analyzer:
                 self.stdin_shell = True
             return
         if INTERP_RE.match(name):
-            self.text_check(" ".join(args), f"código de {name}")
+            code = " ".join(args)
+            self.text_check(code, f"código de {name}")
+            # HOLD r5 P2-1: la orden en forma de lista (['gh','pr','merge','1']).
+            self.text_check(re.sub(r"[,\[\](){}]", " ", code), f"orden en lista en código de {name}")
+            return
+        if name == "git":
+            self.git(args, depth)
+            return
+        if name in TEXT_RUNNERS:
+            # HOLD r5 P2-2: recetas de make y órdenes de editor (-c, +): se juzga su texto.
+            self.text_check(" ".join(args), f"texto ejecutable de {name}")
+            if name in ("make", "gmake", "bmake") and any(
+                    a in ("-", "/dev/stdin") or a in ("-f-", "--file=-", "--makefile=-")
+                    for a in args):
+                self.stdin_shell = True
             return
         if name in ("ssh", "autossh"):
             rest = self.ssh_command(args)
@@ -1000,6 +1108,16 @@ class Analyzer:
                     or unresolved(last)):
                 raise Blocked("endpoint de escritura construido con una expansión que puede ser una "
                               "fusión, una reseña o una rama base (fail-closed)")
+        # HOLD r5 P1-1: curl colapsa /./ y /../ y GitHub decodifica %XX; se juzga la ruta
+        # normalizada y, si estaba ofuscada, la escritura se bloquea de todas formas.
+        endpoint, obfuscated = normalize_endpoint(endpoint)
+        self.rest_rules(endpoint, fields, has_input)
+        if obfuscated:
+            raise Blocked("escritura a la API con la ruta ofuscada (%XX, //, /./ o /../): "
+                          "no se puede inspeccionar (fail-closed)")
+
+    @staticmethod
+    def rest_rules(endpoint: str, fields: list[str], has_input: bool) -> None:
         if MERGE_EP.search(endpoint):
             raise Blocked("API REST de fusión de PR (pulls/<n>/merge) prohibida fuera de merge-sprint")
         if BRANCH_MERGE_EP.search(endpoint):
