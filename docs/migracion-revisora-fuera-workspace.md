@@ -36,6 +36,17 @@ nadie más pueda escribirlo) las pasa igual un fichero que haya escrito un
 agente. Tampoco lo impide `savia-setup.sh autonomy --answers`, que acepta un
 fichero de respuestas preparado por cualquiera.
 
+La variable `SAVIA_AUTONOMOUS_REVIEWER` tiene el mismo límite, y es aún más
+fácil de usar: un agente puede ponerla delante de una orden
+(`SAVIA_AUTONOMOUS_REVIEWER=@alguien bash scripts/pre-tribunal-gates.sh …`) y la
+puerta G2 la acepta, porque no distingue quién definió la variable. Sirve para
+que tú fijes la revisora en tu sesión, no como prueba de que la eligió una
+persona.
+
+Si tu carpeta personal la puede escribir el grupo u otras personas, alguien
+podría sustituir `~/.savia` entera. Savia no lo comprueba; deja tu carpeta
+personal sin escritura para grupo y otros (lo normal es 750 o 700).
+
 Lo que cierra este cambio es el camino fácil: la carpeta del proyecto, donde
 los agentes escriben todo el día. Para cerrar también la carpeta personal hace
 falta que el propio Claude Code o OpenCode impida a los agentes escribir en

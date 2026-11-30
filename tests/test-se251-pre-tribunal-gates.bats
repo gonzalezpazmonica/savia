@@ -135,15 +135,19 @@ setup() {
 }
 
 # ── Comportamiento: precedencia de gates, fronteras y JSON exacto ─────────
-# Se ejecuta desde un directorio temporal: los gates leen scripts/savia-env.sh
-# relativo al cwd, así que cada test controla el revisor con un stub.
+# Se ejecuta desde un directorio temporal. La puerta lee savia-env.sh junto a
+# sí misma (no relativo al cwd), así que para controlar la revisora con un stub
+# se ejecuta una copia de la puerta con el stub al lado. Sin argumento se usa la
+# puerta real con el savia-env.sh real (revisora del entorno, ver setup).
 
-_w() {  # _w [reviewer]  → crea cwd aislado; con argumento instala stub de savia-env
+_w() {  # _w [reviewer]  → cwd aislado; con argumento, copia de la puerta + stub de savia-env
   W="$BATS_TEST_TMPDIR/w"; rm -rf "$W"; mkdir -p "$W/scripts"; cd "$W"
+  ABS="${BATS_TEST_DIRNAME}/../$SCRIPT"
   if [[ $# -gt 0 ]]; then
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q\n' "$1" > "$W/scripts/savia-env.sh"
+    cp "$ABS" "$W/scripts/pre-tribunal-gates.sh"
+    ABS="$W/scripts/pre-tribunal-gates.sh"
   fi
-  ABS="${BATS_TEST_DIRNAME}/../$SCRIPT"
 }
 
 _g() { bash "$ABS" "$@"; }

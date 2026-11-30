@@ -183,10 +183,14 @@ if not reviewer: raise SystemExit
 reviewer=str(reviewer).strip()
 if not re.fullmatch(r"@?[A-Za-z0-9][A-Za-z0-9._-]*", reviewer):
     print("! revisora no valida (solo letras, digitos, . _ -):", repr(reviewer)); raise SystemExit(1)
-d=os.path.dirname(p); os.makedirs(d,exist_ok=True)
-if os.stat(d).st_mode & 0o022: os.chmod(d, os.stat(d).st_mode & ~0o022)
+d=os.path.dirname(p)
+# Enlace primero: un chmod sobre un enlace actúa sobre su destino.
 if os.path.islink(d) or os.path.islink(p):
     print("! preferences.yaml o su carpeta es un enlace; no se escribe:", p); raise SystemExit(1)
+os.makedirs(d,exist_ok=True)
+if os.path.islink(d):
+    print("! la carpeta de preferences.yaml es un enlace; no se escribe:", p); raise SystemExit(1)
+if os.lstat(d).st_mode & 0o022: os.chmod(d, os.lstat(d).st_mode & ~0o022)
 lines=[l.rstrip("\n") for l in open(p)] if os.path.exists(p) else []
 lines=[l for l in lines if not re.match(r"\s*autonomous_reviewer\s*:", l)]
 lines.append(f'autonomous_reviewer: "{reviewer}"')
