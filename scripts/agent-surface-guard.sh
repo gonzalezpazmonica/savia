@@ -27,10 +27,23 @@ EOF
   exit 1
 }
 
-# run_id es un nombre de directorio bajo .evo, nunca una ruta: expresión cerrada.
+# Contención de rutas común (L13). Sin el helper no se sigue: falla cerrado.
+# shellcheck source=lib/path-contain.sh
+source "${SCRIPT_DIR}/lib/path-contain.sh" || {
+  echo "ERROR: cannot load ${SCRIPT_DIR}/lib/path-contain.sh" >&2
+  exit 1
+}
+
+# run_id es un nombre de directorio bajo .evo, nunca una ruta: expresión cerrada
+# (más estricta que require_safe_id: empieza por alfanumérico y tiene tope de 128)
+# y la ruta derivada, resuelta, debe quedar dentro de EVO_DIR.
 _check_run_id() {
-  if [[ ! "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then
+  if [[ ! "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || ! require_safe_id "$1"; then
     echo "ERROR: invalid --run-id '$1' (allowed: [A-Za-z0-9][A-Za-z0-9._-]{0,127})" >&2
+    exit 1
+  fi
+  if ! require_contained "$EVO_DIR" "${EVO_DIR}/$1"; then
+    echo "ERROR: invalid --run-id '$1' (resolves outside ${EVO_DIR})" >&2
     exit 1
   fi
 }

@@ -1,0 +1,171 @@
+#!/usr/bin/env bats
+# tests/test-path-contain-lib.bats — L13: contención de rutas por identificadores.
+# Helper común scripts/lib/path-contain.sh, su consumidor agent-surface-guard.sh
+# y el lint de `rm -rf "$…"` contra la lista base scripts/path-contain.baseline.
+
+REPO="${BATS_TEST_DIRNAME}/.."
+LIB="${REPO}/scripts/lib/path-contain.sh"
+LINT="${REPO}/scripts/path-contain-lint.sh"
+GUARD="${REPO}/scripts/agent-surface-guard.sh"
+
+setup() {
+  W="$(mktemp -d)"
+  ROOT="${W}/r/ws"
+  mkdir -p "$ROOT" "${W}/r/ws-evil" "${W}/fuera"
+  # shellcheck source=/dev/null
+  source "$LIB"
+}
+
+teardown() {
+  [[ -n "${W:-}" && -d "$W" ]] && rm -rf "$W"
+}
+
+# ── require_safe_id ──────────────────────────────────────────────────────────
+
+@test "require_safe_id rechaza recorridos, barras, vacío, punto y salto de línea" {
+  local bad
+  for bad in ".." "../x" "a/b" "/abs" "" "." $'a\nb' "a b" "x..y"; do
+    run require_safe_id "$bad"
+    [[ "$status" -ne 0 ]] || { echo "aceptó: [$bad]"; return 1; }
+  done
+}
+
+@test "require_safe_id acepta run-1.a_b" {
+  run require_safe_id "run-1.a_b"
+  [[ "$status" -eq 0 ]]
+}
+
+# ── require_contained ────────────────────────────────────────────────────────
+
+@test "require_contained acepta ROOT y rutas bajo ROOT, también inexistentes" {
+  run require_contained "$ROOT" "$ROOT"
+  [[ "$status" -eq 0 ]]
+  run require_contained "$ROOT" "${ROOT}/run-1/surface.json"
+  [[ "$status" -eq 0 ]]
+}
+
+@test "require_contained rechaza ../ que sale de ROOT" {
+  run require_contained "$ROOT" "${ROOT}/../fuera"
+  [[ "$status" -ne 0 ]]
+  run require_contained "$ROOT" "${ROOT}/a/../../ws-evil"
+  [[ "$status" -ne 0 ]]
+}
+
+@test "require_contained rechaza un ROOT con prefijo engañoso (/r/ws frente a /r/ws-evil)" {
+  run require_contained "$ROOT" "${W}/r/ws-evil"
+  [[ "$status" -ne 0 ]]
+  run require_contained "$ROOT" "${W}/r/ws-evil/x"
+  [[ "$status" -ne 0 ]]
+}
+
+@test "require_contained rechaza un enlace simbólico dentro de ROOT que apunta fuera" {
+  ln -s "${W}/fuera" "${ROOT}/escape"
+  run require_contained "$ROOT" "${ROOT}/escape"
+  [[ "$status" -ne 0 ]]
+  run require_contained "$ROOT" "${ROOT}/escape/sub/file"
+  [[ "$status" -ne 0 ]]
+}
+
+@test "require_contained acepta un enlace simbólico que se queda dentro de ROOT" {
+  mkdir -p "${ROOT}/real"
+  ln -s "${ROOT}/real" "${ROOT}/alias"
+  run require_contained "$ROOT" "${ROOT}/alias/x"
+  [[ "$status" -eq 0 ]]
+}
+
+@test "require_contained rechaza argumentos vacíos" {
+  run require_contained "" "${ROOT}/x"
+  [[ "$status" -ne 0 ]]
+  run require_contained "$ROOT" ""
+  [[ "$status" -ne 0 ]]
+}
+
+@test "require_contained falla cerrado si realpath no está disponible" {
+  # Un PATH sin realpath: la función debe rechazar, no aceptar por defecto.
+  mkdir -p "${W}/bin"
+  run env PATH="${W}/bin" /bin/bash -c 'source "$1"; require_contained "$2" "$2/x"' _ "$LIB" "$ROOT"
+  [[ "$status" -ne 0 ]]
+}
+
+@test "require_contained falla cerrado si realpath falla" {
+  mkdir -p "${W}/bin"
+  printf '#!/bin/sh\nexit 3\n' > "${W}/bin/realpath"
+  chmod +x "${W}/bin/realpath"
+  run env PATH="${W}/bin:/usr/bin:/bin" bash -c 'source "$1"; require_contained "$2" "$2/x"' _ "$LIB" "$ROOT"
+  [[ "$status" -ne 0 ]]
+}
+
+# ── Consumidor real: agent-surface-guard.sh ──────────────────────────────────
+
+@test "agent-surface-guard.sh carga el helper y lo usa sobre run_dir" {
+  grep -q 'lib/path-contain.sh' "$GUARD"
+  grep -q 'require_safe_id' "$GUARD"
+  grep -qE 'require_contained "\$\{?EVO_DIR\}?"' "$GUARD"
+}
+
+@test "agent-surface-guard declare no escribe por un enlace simbólico de .evo que sale fuera" {
+  git -C "$W" init -q
+  mkdir -p "${W}/.evo"
+  ln -s "${W}/fuera" "${W}/.evo/run-x"
+  run env SAVIA_WORKSPACE_DIR="$W" SAVIA_EVO_DIR="${W}/.evo" bash "$GUARD" declare --run-id run-x --editable "output/"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" == *"run-id"* ]]
+  [[ ! -e "${W}/fuera/surface.json" ]]
+}
+
+# ── Lint de repo: rm -rf "$…" sin pasar por el helper ───────────────────────
+
+_fixture() {
+  mkdir -p "${W}/repo/scripts"
+  : > "${W}/repo/scripts/path-contain.baseline"
+}
+
+@test "lint: un rm -rf \"\$var\" nuevo sin helper ni lista base falla" {
+  _fixture
+  printf '#!/bin/bash\nrm -rf "$vault_path"\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" == *"scripts/a.sh"*"vault_path"* ]]
+}
+
+@test "lint: la misma entrada en la lista base pasa" {
+  _fixture
+  printf '#!/bin/bash\nrm -rf "${vault_path}/x"\n' > "${W}/repo/scripts/a.sh"
+  printf 'scripts/a.sh\tvault_path\n' > "${W}/repo/scripts/path-contain.baseline"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -eq 0 ]]
+}
+
+@test "lint: una variable que pasó por require_contained pasa sin lista base" {
+  _fixture
+  printf '#!/bin/bash\nrequire_contained "$ROOT" "$vault_path" || exit 1\nrm -rf "$vault_path"\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -eq 0 ]]
+}
+
+@test "lint: require_contained después del rm no cuenta" {
+  _fixture
+  printf '#!/bin/bash\nrm -rf "$vault_path"\nrequire_contained "$ROOT" "$vault_path"\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+}
+
+@test "lint: una entrada de la lista base que ya no casa avisa sin fallar" {
+  _fixture
+  printf 'scripts/gone.sh\told_dir\n' > "${W}/repo/scripts/path-contain.baseline"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *"scripts/gone.sh"*"old_dir"* ]]
+}
+
+@test "lint: sin lista base falla cerrado" {
+  mkdir -p "${W}/repo/scripts"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+}
+
+@test "lint de repo: scripts/ contra scripts/path-contain.baseline sin entradas nuevas" {
+  run bash "$LINT" --root "$REPO"
+  echo "$output"
+  [[ "$status" -eq 0 ]]
+}
