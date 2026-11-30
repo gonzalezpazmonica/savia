@@ -173,9 +173,28 @@ fi
 
 [[ "$valid" == "true" ]] || { echo "ERROR: invalid transition $CURRENT → $TO" >&2; exit 1; }
 
+# ── ¿La cabecera ya lleva esta firma? Solo mira el frontmatter (entre los dos primeros
+#    `---`, mismos límites que apply_state); una cita en el cuerpo no cuenta (D1 de #1667).
+#    Sin sed, awk ni python -c: lectura en bash y la misma expresión cerrada TRAILER_RE.
+header_has_trailer() {  # header_has_trailer <trailer>
+  # Sin frontmatter, apply_state trata el fichero entero como cabecera; aquí igual.
+  local want="$1" line n=0 in_fm=false v
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n + 1))
+    if [[ "${line//[[:space:]]/}" == "---" ]]; then
+      [[ $n -eq 1 ]] && { in_fm=true; continue; }
+      $in_fm && break
+    fi
+    [[ "$line" == "human_trailer: "* ]] || continue
+    v="${line#human_trailer: }"
+    ( trailer_ok "$v" ) && [[ "$v" == "$want" ]] && return 0
+  done < "$FILE"
+  return 1
+}
+
 # ── Idempotencia (S0-5): repetir un estado que no cambia nada no escribe ni registra ──
 if [[ "$CURRENT" == "$TO" ]]; then
-  if [[ "$TO" != "active" ]] || grep -qxF "human_trailer: $HUMAN_TRAILER" "$FILE"; then
+  if [[ "$TO" != "active" ]] || header_has_trailer "$HUMAN_TRAILER"; then
     echo "SIN CAMBIO: $CURRENT → $TO (id=$ID)"
     exit 0
   fi
