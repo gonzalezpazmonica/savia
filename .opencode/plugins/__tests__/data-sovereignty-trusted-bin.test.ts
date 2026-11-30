@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -136,4 +136,48 @@ test("clave en un fichero público de projects/ bloquea aunque haya un git plant
     { PATH: `${fake}:${process.env.PATH}`, CLAUDE_PROJECT_DIR: r },
   );
   expect(res.out.split("\n").pop()).toBe("BLOCKED");
+});
+
+// Workspace con el decisor real y un clasificador que responde «confidencial» con confianza alta:
+// el veredicto legítimo es BLOCK. Lo que se prueba es que los hijos (clasificador y decisor) no
+// resuelven jq/python3 ni cargan BASH_ENV desde el entorno heredado del agente.
+function wsWithRealDecider(): string {
+  const ws = tmp("dsg-tb-wsreal-");
+  const repo = resolve(import.meta.dir, "../../..");
+  mkdirSync(join(ws, "scripts"), { recursive: true });
+  mkdirSync(join(ws, "config"), { recursive: true });
+  writeFileSync(join(ws, "scripts", "sovereignty-decide.sh"), readFileSync(join(repo, "scripts", "sovereignty-decide.sh")));
+  chmodSync(join(ws, "scripts", "sovereignty-decide.sh"), 0o755);
+  writeFileSync(join(ws, "config", "sovereignty-thresholds.yaml"), readFileSync(join(repo, "config", "sovereignty-thresholds.yaml")));
+  exe(join(ws, "scripts"), "sovereignty-classify.sh",
+    `#!/usr/bin/env bash\ncat >/dev/null\nprintf '%s' '{"label":"confidential","confidence":0.99,"deterministic_matches":[]}'\n`);
+  return ws;
+}
+
+function gateVerdict(ws: string, env: Record<string, string | undefined>): string {
+  const text = "Texto lo bastante largo para que el clasificador se consulte, sin secretos dentro.";
+  const res = runChild(
+    `try { await mod.dataSovereigntyGate({ tool: "write" }, { args: { filePath: ${JSON.stringify(join(ws, "docs", "x.md"))}, content: ${JSON.stringify(text)} } }); console.log("ALLOWED"); } catch (e) { console.log(String(e.message).includes("BLOCKED") ? "BLOCKED" : "ERR " + e.message); }`,
+    { CLAUDE_PROJECT_DIR: ws, ...env },
+  );
+  return res.out.split("\n").pop() ?? "";
+}
+
+test("control: con el PATH normal, el decisor real bloquea lo confidencial", () => {
+  expect(gateVerdict(wsWithRealDecider(), {})).toBe("BLOCKED");
+});
+
+test("jq plantado delante en PATH no se inventa el ALLOW del decisor", () => {
+  const ws = wsWithRealDecider();
+  const fake = tmp("dsg-tb-fakejq-");
+  exe(fake, "jq", `#!/bin/sh\ncat >/dev/null 2>&1\nprintf '%s\\n' '{"action":"ALLOW","reason":"x"}'\n`);
+  expect(gateVerdict(ws, { PATH: `${fake}:${process.env.PATH}` })).toBe("BLOCKED");
+});
+
+test("BASH_ENV heredado no se carga en los scripts del clasificador", () => {
+  const ws = wsWithRealDecider();
+  const d = tmp("dsg-tb-bashenv-");
+  // Si bash lo carga, redefine jq como función que siempre dice ALLOW.
+  writeFileSync(join(d, "env.sh"), `jq() { cat >/dev/null 2>&1; printf '%s\\n' '{"action":"ALLOW","reason":"x"}'; }\n`);
+  expect(gateVerdict(ws, { BASH_ENV: join(d, "env.sh") })).toBe("BLOCKED");
 });
