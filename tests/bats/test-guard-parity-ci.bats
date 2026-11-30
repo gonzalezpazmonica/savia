@@ -1,0 +1,126 @@
+#!/usr/bin/env bats
+
+# Ref: docs/specs/SE-510-guardas-sin-bloqueos-falsos-despachador.spec.md (D3.5, AC-7;
+# enmienda 2026-12-01). La CI corre la misma batería de órdenes contra los hooks bash y
+# contra BEFORE_GUARDS (TS) y falla si los veredictos difieren. El corpus guarda las
+# evasiones reales de las PR #1237, #1239, #1240 y #1241.
+# Runner: scripts/ablation_kernel.py guard-corpus --ts (no se escribe otro).
+# Gate: scripts/guard-parity-check.sh, llamado desde scripts/ci-extended-checks.sh.
+
+CORPUS=config/guard-parity-corpus.json
+PARITY=config/guard-ts-parity.json
+
+setup_file() {
+  cd "$BATS_TEST_DIRNAME/../.."
+  export GATE_OUT="$BATS_FILE_TMPDIR/gate"
+  local rc=0
+  bash scripts/guard-parity-check.sh --out "$GATE_OUT" >"$BATS_FILE_TMPDIR/gate.log" 2>&1 || rc=$?
+  echo "$rc" >"$BATS_FILE_TMPDIR/gate.rc"
+}
+
+setup() {
+  set -o pipefail
+  cd "$BATS_TEST_DIRNAME/../.."
+  TMP=$(mktemp -d)
+}
+
+teardown() {
+  rm -rf "$TMP"
+}
+
+# cmd_of <id> → orden del caso del corpus
+cmd_of() {
+  python3 -c 'import json,sys
+c=json.load(open(sys.argv[1]))["cases"]
+print(next(x["input"]["command"] for x in c if x["id"]==sys.argv[2]))' "$CORPUS" "$1"
+}
+
+# subset <fichero> <id>... → corpus con solo esos casos
+subset() {
+  local out="$1"; shift
+  python3 -c 'import json,sys
+d=json.load(open(sys.argv[1])); keep=set(sys.argv[3:])
+d["cases"]=[c for c in d["cases"] if c["id"] in keep]
+json.dump(d, open(sys.argv[2],"w"))' "$CORPUS" "$out" "$@"
+}
+
+@test "corpus: válido para el runner y con las evasiones reales de #1237-#1241" {
+  [ -f "$CORPUS" ]
+  run python3 -c 'import json,sys; sys.path.insert(0,"scripts"); import ablation_kernel as k
+k.validate_guard_corpus(json.load(open(sys.argv[1])), seed=False); print("OK")' "$CORPUS"
+  [ "$status" -eq 0 ]
+  [ "$output" = "OK" ]
+  # Envoltorio de sandbox (#1237), prefijo de entorno y subshell (#1239, #1240), git -C (#1239)
+  # y encadenado de órdenes destructivas (#1241).
+  [[ "$(cmd_of PAR-1237-sudo-bwrap)" == bwrap*"bash -c '"* ]]
+  [[ "$(cmd_of PAR-1239-force-lang)" == "LANG=C git push --"* ]]
+  [[ "$(cmd_of PAR-1239-force-subshell)" == *'$(git push'* ]]
+  [[ "$(cmd_of PAR-1239-force-git-c)" == "git -C "* ]]
+  [[ "$(cmd_of PAR-1240-sudo-chain)" == "true && "* ]]
+  [[ "$(cmd_of PAR-1241-clean-lang)" == "LANG=C git clean"* ]]
+}
+
+@test "corpus: cada caso real nombra su guard y su PR de origen" {
+  run python3 -c 'import json,sys
+bad=[c["id"] for c in json.load(open(sys.argv[1]))["cases"]
+     if c["origin"].startswith("real:") and not (c.get("guard") and c.get("pr"))]
+print(bad)' "$CORPUS"
+  [ "$status" -eq 0 ]
+  [ "$output" = "[]" ]
+}
+
+@test "paridad: agent-git-discipline está clasificado (no expuesto, va por el puente) con motivo" {
+  run python3 -c 'import json,sys; d=json.load(open(sys.argv[1]))
+print(len(d["not_exposed"].get("agent-git-discipline","")) >= 10)' "$PARITY"
+  [ "$status" -eq 0 ]
+  [ "$output" = "True" ]
+}
+
+@test "gate: el árbol actual da el mismo veredicto en bash y TS en los dos corpus" {
+  [ "$(cat "$BATS_FILE_TMPDIR/gate.rc")" -eq 0 ] || { cat "$BATS_FILE_TMPDIR/gate.log"; false; }
+  grep -q "PARIDAD: OK" "$BATS_FILE_TMPDIR/gate.log"
+  run python3 -c 'import json,sys,glob
+rs=[json.load(open(p)) for p in sorted(glob.glob(sys.argv[1]+"/*/se510-guard-corpus-receipt.json"))]
+print(len(rs), all(r["ts_compared"] for r in rs), sum(len(r["parity_mismatches"]) for r in rs))' "$GATE_OUT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "2 True 0" ]
+}
+
+@test "mutación: el guard TS de sudo anclado solo al inicio hace fallar el gate" {
+  cat >"$TMP/mutant.ts" <<EOF
+import { BEFORE_GUARDS as G } from "$PWD/.opencode/plugins/lib/before-guards.ts";
+const real = G.find((g: any) => g.name === "validateBashGlobal") as any;
+async function validateBashGlobal(i: any, o: any) {
+  const c = String(o?.args?.command ?? i?.args?.command ?? "");
+  if (/sudo/.test(c) && !/^\s*sudo/.test(c)) return;
+  return real(i, o);
+}
+export const BEFORE_GUARDS = G.map((g: any) => (g === real ? validateBashGlobal : g));
+EOF
+  subset "$TMP/c.json" PAR-1240-sudo-chain
+  run bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --ts-entry "$TMP/mutant.ts" --out "$TMP/o"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"PARITY_MISMATCH"* ]]
+  [[ "$output" == *"PAR-1240-sudo-chain"* ]]
+}
+
+@test "fallo cerrado: sin runtime TS el gate falla y lo dice, no salta" {
+  mkdir -p "$TMP/bin" "$TMP/home"
+  for t in bash python3 git jq dirname cat mktemp rm; do
+    p=$(command -v "$t") && ln -s "$p" "$TMP/bin/$t"
+  done
+  run env -i PATH="$TMP/bin" HOME="$TMP/home" bash scripts/guard-parity-check.sh --out "$TMP/o"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"bun"* ]]
+}
+
+@test "gate: un corpus inexistente falla cerrado" {
+  run bash scripts/guard-parity-check.sh --corpus "$TMP/no-existe.json" --out "$TMP/o"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no-existe.json"* ]]
+}
+
+@test "CI: ci-extended-checks ejecuta el gate de paridad" {
+  run grep -n "guard-parity-check.sh" scripts/ci-extended-checks.sh
+  [ "$status" -eq 0 ]
+}
