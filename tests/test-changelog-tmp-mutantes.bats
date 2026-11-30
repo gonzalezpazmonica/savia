@@ -3,7 +3,8 @@
 # (scripts/pr-plan-gates.sh) y en scripts/resolve-pr-conflicts.sh.
 # Mata los supervivientes de la suite base: limpieza por glob que alcanza temporales ajenos,
 # rm sin comillas, fallo de mktemp no comprobado, merge sin abortar o rc 0 al fallar mktemp,
-# y nombre de mktemp -u ya ocupado por otro proceso. Informe: docs/evidence/mutacion/pr1704-changelog-tmp.md
+# y nombre de mktemp -u ya ocupado por otro proceso.
+# Ref: docs/evidence/mutacion/pr1704-changelog-tmp.md (informe de mutación, 27/27)
 # Safety: sandbox propio bajo BATS_TEST_TMPDIR (o QUEMA_TMP_BASE si viene en el entorno);
 # nunca toca red ni repos reales.
 
@@ -104,6 +105,13 @@ shim_mktemp() {  # shim_mktemp <modo>: falla-con-ruta | ocupado
   fi
 }
 
+# ── Seguridad de cabecera: los dos guiones conservan set -uo pipefail ──────────────
+
+@test "safety: pr-plan-gates.sh y resolve-pr-conflicts.sh declaran set -uo pipefail" {
+  grep -qE '^set -[eu]*o pipefail' "$GATES"
+  grep -qE '^set -[eu]*o pipefail' "$RPC"
+}
+
 # ── Gate G6b de pr-plan: este fichero certifica en el auditor (≥80) ────────────────
 
 @test "auditor: este fichero certifica en scripts/test-auditor.sh con total >= 80 (gate G6b)" {
@@ -139,7 +147,7 @@ shim_mktemp() {  # shim_mktemp <modo>: falla-con-ruta | ocupado
 
 # ── TMPDIR con espacio: la limpieza borra solo su directorio ───────────────────────
 
-@test "G4: con TMPDIR con espacio, la limpieza no borra el prefijo partido ni deja restos" {
+@test "edge boundary G4: con TMPDIR con espacio, la limpieza no borra el prefijo partido ni deja restos" {
   mkdir -p "$SB/t"; echo vivo > "$SB/t/dato"
   export TMPDIR="$SB/t mp"; mkdir -p "$TMPDIR"
   run_g4 A
@@ -148,7 +156,7 @@ shim_mktemp() {  # shim_mktemp <modo>: falla-con-ruta | ocupado
   [ -z "$(ls -A "$TMPDIR")" ]
 }
 
-@test "resolve-pr-conflicts: con TMPDIR con espacio, la limpieza no borra el prefijo partido ni deja restos" {
+@test "edge boundary resolve-pr-conflicts: con TMPDIR con espacio, la limpieza no borra el prefijo partido ni deja restos" {
   mkdir -p "$SB/t"; echo vivo > "$SB/t/dato"
   export TMPDIR="$SB/t mp"; mkdir -p "$TMPDIR"
   run_rpc A
@@ -160,21 +168,21 @@ shim_mktemp() {  # shim_mktemp <modo>: falla-con-ruta | ocupado
 
 # ── Fallo de mktemp: el rc manda; aborta el merge y no sigue ───────────────────────
 
-@test "G4: mktemp que falla aunque imprima una ruta → FAIL, merge abortado, clon intacto" {
+@test "fail G4: mktemp que falla aunque imprima una ruta → FAIL, merge abortado, clon intacto" {
   shim_mktemp falla-con-ruta
   PATH="$SB/shim:$PATH" run_g4 A
   grep -q '^FAIL:' "$SB/A.out"
   untouched A
 }
 
-@test "resolve-pr-conflicts: mktemp que falla → exit 3, merge abortado, clon intacto" {
+@test "fail resolve-pr-conflicts: mktemp que falla → exit 3, merge abortado, clon intacto" {
   mkdir -p "$SB/shim"; printf '#!/bin/sh\nexit 1\n' > "$SB/shim/mktemp"; chmod +x "$SB/shim/mktemp"
   PATH="$SB/shim:$PATH" run_rpc A
   [ "$(cat "$SB/A.rc")" = 3 ]
   untouched A
 }
 
-@test "resolve-pr-conflicts: mktemp que falla aunque imprima una ruta → exit 3, merge abortado, clon intacto" {
+@test "fail resolve-pr-conflicts: mktemp que falla aunque imprima una ruta → exit 3, merge abortado, clon intacto" {
   shim_mktemp falla-con-ruta
   PATH="$SB/shim:$PATH" run_rpc A
   [ "$(cat "$SB/A.rc")" = 3 ]
@@ -195,14 +203,14 @@ shim_mktemp() {  # shim_mktemp <modo>: falla-con-ruta | ocupado
 
 # ── Nombre ya ocupado (carrera de mktemp -u): nunca usar ni borrar lo de otro ───────
 
-@test "G4: un directorio ajeno con el nombre que daría mktemp -u sobrevive y el CHANGELOG se resuelve" {
+@test "edge boundary reject G4: un directorio ajeno con el nombre que daría mktemp -u sobrevive y el CHANGELOG se resuelve" {
   shim_mktemp ocupado
   PATH="$SB/shim:$PATH" run_g4 A
   resolved_ok A B
   [ "$(cat "$SB/ocupado/dato" 2>/dev/null)" = vivo ]
 }
 
-@test "resolve-pr-conflicts: un directorio ajeno con el nombre que daría mktemp -u sobrevive" {
+@test "edge boundary reject resolve-pr-conflicts: un directorio ajeno con el nombre que daría mktemp -u sobrevive" {
   shim_mktemp ocupado
   PATH="$SB/shim:$PATH" run_rpc A
   [ "$(cat "$SB/A.rc")" = 0 ]
