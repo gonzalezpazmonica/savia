@@ -3,6 +3,8 @@
 # versión por debajo de la mínima que corrige sus avisos altos o sin severidad
 # de OSV (consulta del 2026-11-28). Cargo admite varias versiones de un mismo
 # crate: todas deben estar en o por encima del suelo.
+# Límite: los suelos son una foto de esa fecha escrita a mano. Detectan que el
+# lock vuelva atrás, no avisos nuevos; esos los caza el gate OSV de SE-466.
 # MONITOR_CARGO_LOCK permite pasar el test sobre otro lock (p. ej. el de main).
 # Ref: docs/specs/SE-466-dependency-vulnerability-triage.spec.md
 
