@@ -32,11 +32,19 @@ spec: SCL-001
 
 ### Política de publicidad (CRIT-001, decisión 2026-08-21)
 
-Este workspace es un repo **público** en `gonzalezpazmonica/pm-workspace`. `docs/learning-proposals/` (fuente local versionada) es visible en el repo público; `labs/` (experimentos) es gitignored y repo local **sin remote**.
+Este workspace es un repo **público** en `gonzalezpazmonica/pm-workspace`.
+`docs/learning-proposals/` (fuente local versionada) es visible en el repo
+público; `labs/` (experimentos) es gitignored y repo local **sin remote**.
 
-**Regla**: en `docs/learning-proposals/` solo se publican LPs **sanitizadas** — la lección genérica, sin datos del experimento (métricas, puntuaciones, modelo de inferencia, run-XXX, nombres de línea de investigación). El detalle completo vive en el vault `SaviaLearning` (privado) y en `labs/` (privado). El `evidence_hash` apunta a evidencia sanitizada o se omite el path del run.
+**Regla**: en `docs/learning-proposals/` solo se publican LPs **sanitizadas** —
+la lección genérica, sin datos del experimento (métricas, puntuaciones, modelo
+de inferencia, run-XXX, nombres de línea de investigación). El detalle completo
+vive en el vault `SaviaLearning` (privado) y en `labs/` (privado). El
+`evidence_hash` apunta a evidencia sanitizada o se omite el path del run.
 
-Antes de mergear una LP derivada de Savia Labs: verificar que NO contenga paths de `labs/`, puntuaciones, modelo, ni datos del experimento. Decisión de la operadora 2026-08-21: "solo LPs sanitizadas".
+Antes de mergear una LP derivada de Savia Labs: verificar que NO contenga
+paths de `labs/`, puntuaciones, modelo, ni datos del experimento. Decisión de
+la operadora 2026-08-21: "solo LPs sanitizadas".
 
 ## Recall operativo (SCL-003 + SCL-005)
 
