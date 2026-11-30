@@ -81,3 +81,62 @@ describe("semántica conservada (paridad con matcher_expression)", () => {
     expect(matcherApplies(matcher, tool, cmd(command))).toBe(expected)
   })
 })
+
+// Revisión r1, P1-1: el mismo ReDoS seguía vivo en las alternativas sin la forma
+// `Tool(glob)` (`Bash *a*…*b` se prueba contra `Bash <orden>`: 36 s con 100 «a»), en
+// su forma regex `.*a.*…` y en el matcher real de FileChanged `*.cs|*.py|…`
+// (cuadrático: 2,7 s con 20 000 caracteres de carga útil).
+describe("alternativas sin paréntesis: coste lineal (r1 P1-1)", () => {
+  const fast = (matcher: string, tool: string | null, payload: string, expected: boolean) => {
+    const t0 = performance.now()
+    expect(matcherApplies(matcher, tool, payload)).toBe(expected)
+    expect(performance.now() - t0).toBeLessThan(100)
+  }
+
+  test("Bash *a*a*a*a*a*a*b contra 100 «a»: menos de 100 ms y no casa", () => {
+    fast("Bash *a*a*a*a*a*a*b", "Bash", cmd("a".repeat(100)), false)
+  })
+
+  test("Bash .*a.*a.*a.*a.*a.*a.*b contra 100 «a»: menos de 100 ms y no casa", () => {
+    fast("Bash .*a.*a.*a.*a.*a.*a.*b", "Bash", cmd("a".repeat(100)), false)
+  })
+
+  test("Bash *a*a*a*a*a*a*b contra 200 000 «a» + b: menos de 100 ms y casa", () => {
+    fast("Bash *a*a*a*a*a*a*b", "Bash", cmd("a".repeat(200_000) + "b"), true)
+  })
+
+  test("matcher real *.cs|*.py|… contra 20 000 caracteres sin herramienta: menos de 100 ms", () => {
+    const real = "*.cs|*.py|*.ts|*.tsx|*.js|*.jsx|*.go|*.java|*.rs|*.rb|*.php"
+    fast(real, null, JSON.stringify({ file_path: "a".repeat(20_000) }), false)
+    fast(real, null, JSON.stringify({ file_path: "a".repeat(20_000) + ".py" }), true)
+  })
+
+  test("regex con dos cuantificadores ilimitados en una alternativa: INVALID_MATCHER", async () => {
+    const map: HookMap = {
+      PreToolUse: [{ type: "unsupported", matcher: "Bash [a-z]+a[a-z]+b", declared_event: "PreToolUse" }],
+    }
+    const r = await runHooksForEvent("/nonexistent", map, "PreToolUse", "Read", "{}")
+    expect(r.stderr).toBe("INVALID_MATCHER")
+  })
+
+  test("regex con un cuantificador y candidato de más de 4096 caracteres: aplica sin evaluarla", () => {
+    fast("Bash [a-z]+b", "Bash", cmd("a".repeat(200_000)), true)
+  })
+
+  test.each([
+    ["*.cs|*.py", null, '{"file_path":"src/x.cs"}', true],
+    ["*.cs|*.py", null, '{"file_path":"src/x.md"}', false],
+    ["*.cs", null, "cs", false],
+    ["*.cs", null, "xCS", true],
+    ["Bash *git*", "Bash", cmd("echo; git status"), true],
+    ["Bash *git*", "Bash", cmd("echo"), false],
+    ["Bash .*a.*b", "Bash", cmd("x\naYb"), true],
+    ["Bash .*a.*b", "Bash", cmd("xbYa"), false],
+    ["Bash .**", "Bash", cmd("x"), true],
+    ["mcp__.*|WebFetch", "WEBFETCH", "", true],
+    ["Bash [a-z]+b", "Bash", cmd("zzb"), true],
+    ["Bash [a-z]+b", "Bash", cmd("ZZ9"), false],
+  ])("paridad: %s · %s · %j → %s", (matcher, tool, payload, expected) => {
+    expect(matcherApplies(matcher as string, tool as string | null, payload as string)).toBe(expected as boolean)
+  })
+})
