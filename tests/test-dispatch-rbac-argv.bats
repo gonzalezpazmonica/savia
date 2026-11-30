@@ -72,10 +72,29 @@ hostile_ids() {
   [ "$status" -eq 1 ]
 }
 
-@test "dispatch: frontend hostil no permite ni ejecuta" {
+# Este test NO llega al programa: savia-env.sh pisa SAVIA_FRONTEND con
+# savia_frontend (codex|opencode|claude|unknown). Comprueba solo que el entorno
+# no abre el gate; el vector por argv lo cubre el test siguiente.
+@test "dispatch: frontend hostil en el entorno no permite ni ejecuta" {
   for fe in "x', []) or True or ('" "'''" "\$(touch $SENT)" "x'+__import__('os').system('touch $SENT')+'"; do
     SAVIA_FRONTEND="$fe" run bash "$REPO/$DISPATCH" --agent x --model "nada/nada"
     [ "$status" -eq 1 ] || { echo "PERMITIDO con frontend: $fe"; return 1; }
+    [ ! -e "$SENT" ] || { echo "CENTINELA con frontend: $fe"; return 1; }
+  done
+}
+
+# exists_in_registry aislado del guion: aquí el frontend hostil sí llega al
+# programa. En main, x', 0) or ['nada/nada'] or (' abría el gate.
+@test "dispatch: exists_in_registry con frontend hostil deniega y no ejecuta" {
+  fn="$(sed -n '/^exists_in_registry() {/,/^}/p' "$REPO/$DISPATCH")"
+  [ -n "$fn" ]
+  eval "$fn"
+  REGISTRY="$CLAUDE_PROJECT_DIR/config/model-registry.json"
+  SAVIA_FRONTEND=claude-code
+  exists_in_registry sonnet || { echo "control: alias nativo no permitido"; return 1; }
+  for fe in "x', 0) or ['nada/nada'] or ('" "x', []) or True or ('" "'''" "x'+__import__('os').system('touch $SENT')+'"; do
+    SAVIA_FRONTEND="$fe"
+    if exists_in_registry nada/nada; then echo "PERMITIDO con frontend: $fe"; return 1; fi
     [ ! -e "$SENT" ] || { echo "CENTINELA con frontend: $fe"; return 1; }
   done
 }
