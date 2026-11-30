@@ -236,6 +236,12 @@ def regex_context(out, i):
     if k < 0:
         return True
     c = out[k]
+    # x++ / 2 y y-- / 2: postfijo, la '/' divide (++/re/ no es JS válido).
+    if c in "+-" and k > 0 and out[k - 1] == c:
+        return False
+    # '</' pegado: cierre de etiqueta JSX (</td>), no una regex.
+    if c == "<" and k == i - 1:
+        return False
     if c in "(,=:[!&|?{};+-*%<>~^":
         return True
     if c.isalnum() or c in "_$":
