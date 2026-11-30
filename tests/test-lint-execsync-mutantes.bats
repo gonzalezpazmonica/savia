@@ -238,8 +238,14 @@ git_fx() {
   write_fx .opencode/plugins/x.ts $'const re = /`/g;\nexecSync(`rm ${x}`);'
   write_fx .opencode/plugins/y.ts $'const q = s.replace(/[\'"]/g, "");execSync(cmd);'
   write_fx .opencode/plugins/z.ts $'if (/\\/`/.test(s)) return;\nexec(cmd);'
+  write_fx .opencode/plugins/v.ts $'const r = /[/`]/;\nexecSync(cmd);'
+  write_fx .opencode/plugins/u.ts $'function f(s) { return /`/.test(s); }\nexecSync(cmd);'
+  write_fx .opencode/plugins/t.ts $'const r = a / b; execSync(cmd); const s = c / d;'
   run bash "$LINT" --root "$FX"
   [ "$status" -eq 1 ]
+  [[ "$output" == *".opencode/plugins/v.ts:2:"* ]]
+  [[ "$output" == *".opencode/plugins/u.ts:2:"* ]]
+  [[ "$output" == *".opencode/plugins/t.ts:1:"* ]]
   [[ "$output" == *".opencode/plugins/x.ts:2:"* ]]
   [[ "$output" == *".opencode/plugins/y.ts:1:"* ]]
   [[ "$output" == *".opencode/plugins/z.ts:2:"* ]]

@@ -6,3 +6,4 @@ section: Fixed
 ### Fixed
 
 - `scripts/lint-execsync-cadena.sh` (auditoría de mutación de #1716): ahora ve tres formas que dejaba pasar con 0 hallazgos. Los alias de child_process del propio fichero (`import * as proc`, `import { execSync as sh }`, `const { exec: run } = require(..)`, `await import("node:child_process")` y `const r = promisify(exec)`), los ficheros `.mts` y `.cts`, y `execFile(`/`execFileSync(` con `shell: true`. Sobre el árbol de main sigue dando 0 nuevos. Tests de los mutantes en `tests/test-lint-execsync-mutantes.bats`; informe en `docs/evidence/mutacion/pr1716-lint-execsync.md`.
+- `scripts/lint-execsync-cadena.sh`: reconoce los literales de regex (`/`/g`, `/['"]/`) y deja su cuerpo en blanco. Antes, una comilla o un acento grave dentro de una regex abría una cadena falsa y ocultaba las llamadas que venían detrás (lección L8).

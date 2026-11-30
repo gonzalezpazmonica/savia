@@ -212,8 +212,59 @@ def strip_comments(src):
                     out[k] = " "
             i = j
             continue
+        if c == "/" and regex_context(out, i):
+            j = regex_end(src, i)
+            if j is not None:
+                # Cuerpo de la regex en blanco: sus comillas no abren cadenas.
+                for k in range(i + 1, j - 1):
+                    out[k] = " "
+                i = j
+                continue
         i += 1
     return "".join(out)
+
+
+REGEX_PREV_WORDS = {"return", "typeof", "case", "do", "else", "in", "of", "new",
+                    "delete", "void", "throw", "yield", "await", "instanceof"}
+
+
+def regex_context(out, i):
+    """¿Un '/' en out[i] abre una regex (y no es una división)?"""
+    k = i - 1
+    while k >= 0 and out[k] in " \t\r\n":
+        k -= 1
+    if k < 0:
+        return True
+    c = out[k]
+    if c in "(,=:[!&|?{};+-*%<>~^":
+        return True
+    if c.isalnum() or c in "_$":
+        end = k + 1
+        while k >= 0 and (out[k].isalnum() or out[k] in "_$"):
+            k -= 1
+        return "".join(out[k + 1:end]) in REGEX_PREV_WORDS
+    return False
+
+
+def regex_end(src, i):
+    """src[i] == '/' que abre regex: índice tras la '/' de cierre, o None si
+    la línea acaba antes (entonces no era una regex)."""
+    j, n, in_class = i + 1, len(src), False
+    while j < n:
+        c = src[j]
+        if c == "\n":
+            return None
+        if c == "\\":
+            j += 2
+            continue
+        if c == "[":
+            in_class = True
+        elif c == "]":
+            in_class = False
+        elif c == "/" and not in_class:
+            return j + 1
+        j += 1
+    return None
 
 
 def call_args(src, i):
