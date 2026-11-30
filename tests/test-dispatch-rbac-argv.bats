@@ -101,13 +101,26 @@ hostile_ids() {
 rbac() { run bash "$REPO/$RBAC" --user "$1" --command "$2" --tenant "${3:-acme}"; }
 
 # La decisión es JSON válido y allowed coincide con el código de salida.
+# Cada línea lleva su propio `|| return 1`: si se llama dentro de `a || b`,
+# bash suspende errexit y una comprobación suelta no cortaría la función.
 assert_decision() {
   local want="$1" rc="$status" out="$output"
   printf '%s' "$out" | jq -e . >/dev/null || { echo "JSON inválido: $out"; return 1; }
-  local allowed; allowed="$(printf '%s' "$out" | jq -r '.allowed')"
-  if [ "$rc" -eq 0 ]; then [ "$allowed" = "true" ]; else [ "$allowed" = "false" ]; fi
-  [ "$rc" -eq "$want" ]
+  local allowed; allowed="$(printf '%s' "$out" | jq -r '.allowed')" || return 1
+  if [ "$rc" -eq 0 ]; then
+    [ "$allowed" = "true" ] || { echo "rc=0 con allowed=$allowed"; return 1; }
+  else
+    [ "$allowed" = "false" ] || { echo "rc=$rc con allowed=$allowed"; return 1; }
+  fi
+  [ "$rc" -eq "$want" ] || { echo "rc=$rc, se esperaba $want: $out"; return 1; }
   [ ! -e "$SENT" ] || { echo "CENTINELA"; return 1; }
+}
+
+@test "assert_decision falla dentro de || cuando el código no es el esperado" {
+  status=0; output='{"allowed": true, "reason": "role-allowed"}'
+  if assert_decision 1 || false; then echo "aceptó rc=0 como denegado"; return 1; fi
+  status=1; output='{"allowed": true}'
+  if assert_decision 1 || false; then echo "aceptó rc=1 con allowed=true"; return 1; fi
 }
 
 @test "rbac: persona válida y comando de su rol sigue permitido" {
