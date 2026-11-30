@@ -238,3 +238,21 @@ EOF
   [ "$status" -eq 0 ]
   [ "$(cat "$LOG")" = "--pr" ]
 }
+
+@test "mut: main avanzó tras la bifurcación → escáner del punto de bifurcación, no de la punta" {
+  recording_scanner; commit_all base
+  local fork; fork=$(git -C "$FX" rev-parse HEAD)
+  git -C "$FX" checkout -q -b pr
+  echo cambio > "$FX/b.txt"; commit_all cambio
+  # main avanza y su escáner bloquea: si el gate usara la punta de origin/main, daría FAIL con su SHA.
+  git -C "$FX" checkout -q main
+  exit_scanner 1; commit_all "main avanza"
+  local tip; tip=$(git -C "$FX" rev-parse HEAD)
+  git -C "$FX" update-ref refs/remotes/origin/main HEAD
+  git -C "$FX" checkout -q pr
+  run_gate
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"confid: PASS (escáner de la base ${fork:0:12})"* ]]
+  [[ "$output" != *"${tip:0:12}"* ]]
+  [ "$(sed -n 2p "$LOG")" = "$fork" ]
+}
