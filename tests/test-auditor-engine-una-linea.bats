@@ -168,6 +168,27 @@ PY
   [ "$status" -eq 0 ] || { printf '%s\n' "$output" | head -20; false; }
 }
 
+@test "evidencia: las cifras de la prosa y del CHANGELOG son la suma de la tabla de ficheros" {
+  run python3 - docs/evidence/test-auditor-una-linea.md CHANGELOG.d/auditor-test-una-linea.md <<'PY'
+import re, sys
+ev = open(sys.argv[1], encoding="utf-8").read()
+cl = open(sys.argv[2], encoding="utf-8").read()
+rows = re.findall(r"(?m)^\| `tests/[^`]+` \| (\d+) \| (\d+) \|", ev)
+a = sum(int(r[0]) for r in rows); b = sum(int(r[1]) for r in rows); n = len(rows)
+want = [
+    (f"Unidades analizadas: {a} → {b} (+{b - a})", ev),
+    (f"fallan **{n} ficheros** ({a} unidades analizadas frente a {b} `@test`)", ev),
+    (f"Los {b - a} tests que ahora se ven", ev),
+    (f"invisibles {b - a} tests en {n} ficheros", cl),
+]
+miss = [w for w, txt in want if w not in txt]
+print(f"tabla: ficheros={n} antes={a} despues={b}")
+print("\n".join(f"falta: {w}" for w in miss))
+sys.exit(1 if miss or n == 0 else 0)
+PY
+  [ "$status" -eq 0 ] || { printf '%s\n' "$output"; false; }
+}
+
 @test "invariante: cada exclusión tiene motivo y sigue siendo necesaria" {
   while IFS=$'\t' read -r rel why; do
     [ -n "$why" ]
