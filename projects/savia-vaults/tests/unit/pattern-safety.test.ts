@@ -44,13 +44,13 @@ describe('unsafePatternReason', () => {
   });
 
   it('trata cada rama de la alternancia superior por separado (r2 P2-1)', () => {
-    for (const p of ['^a+|b+$', '^[a-z]+$|^[0-9]+$']) expect(unsafePatternReason(p), p).toBeUndefined();
+    for (const p of ['^a+|b+$', '^[a-z]+$|^[0-9]+$', '^a+|a+$']) expect(unsafePatternReason(p), p).toBeUndefined();
     expect(unsafePatternReason('^a+|a*a*b$')).toMatch(/ReDoS/);
   });
 
   it('sigue aceptando patrones habituales con grupos y escapes', () => {
     for (const p of ['^-?\\d+(\\.\\d+)?$', '^[a-z]+(_|-)[0-9]+$', '^[a-z]+\\x40[a-z]+$', '^(?:https?://)?[^/]+$',
-      '^a*\\x40a*\\x40a*\\x40a*\\x40a*b$', '^a*\\u0040a*\\u0040a*b$']) {
+      '^a*\\x40a*\\x40a*\\x40a*\\x40a*b$', '^a*\\u0040a*\\u0040a*b$', '^[^@]+@+[^@]+$']) {
       expect(unsafePatternReason(p), p).toBeUndefined();
     }
   });
