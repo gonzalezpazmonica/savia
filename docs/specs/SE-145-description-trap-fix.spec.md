@@ -91,6 +91,8 @@ truth-tribunal-orchestrator, typescript-developer, word-digest
 
 ## Enmienda 2026-12-01 (aprobada por la operadora en pregunta interactiva)
 
+**Motivo de la versión:** decisión humana — la operadora, 2026-12-01, en pregunta interactiva (texto tal como lo recibió la ejecutora): «A4: cerrar SE-145, SE-146 y SE-147 (APPROVED, que vienen de Superpowers): reconstruye qué slices faltan de cada una y complétalos en pequeño, antes de importar nada más de ese origen».
+
 Decisión A4 (cerrar SE-145..147 antes de importar nada más de Superpowers).
 Reconstrucción del estado real al 2026-12-01:
 
