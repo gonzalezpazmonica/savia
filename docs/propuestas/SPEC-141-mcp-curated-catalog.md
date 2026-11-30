@@ -172,3 +172,24 @@ Slice 1 actúa como probe: si Context7 stdio se integra sin OAuth complicado y r
 - **Lock-in al ecosistema MCP**: mitigación — todos los servers propios son stdio (no necesitan red), seguimos siendo sovereign.
 - **Token leakage en plantillas**: gatekeeping vía `audit-mcp-templates.sh` corriendo en pre-commit hook.
 - **Drift de upstream**: Atlassian deprecate SSE 2026-06-30 — la plantilla debe usar Streamable HTTP de entrada. Vigilancia via SPEC-146 (watcher mensual).
+
+## Enmienda 2026-12-01 (aprobada por la operadora en pregunta interactiva)
+
+Origen: análisis de ideas externas del 2026-11-29, propuesta A3. La plantilla
+de Context7 se ejecutaba con `npx -y @upstash/context7-mcp` sin versión, así
+que cada arranque corría lo que el registro hubiera publicado en ese momento.
+
+- **Versión fijada**: toda plantilla cuyo `command` empiece por `npx` fija el
+  paquete a una versión exacta (`nombre@x.y.z`). Sin versión, `@latest` o un
+  rango hacen fallar `scripts/audit-mcp-templates.sh`. Aplica a todas las
+  plantillas de `.opencode/mcp-templates/` (context7, atlassian, github).
+- **Egreso y nivel de Context7**: `_savia_meta.egress: ["context7.com"]`
+  (API en `https://context7.com/api`, comprobado en el paquete 4.9.1) y
+  `_savia_meta.data_class: N1`. Solo nombres públicos de librería y preguntas
+  genéricas; nunca código, prompts ni datos N2+.
+- **Fuera de alcance**: activar Context7 por defecto (descartado, D4), renovar
+  la revisión BlueRock y el resultado de la sonda de Slice 1. Subir una versión
+  fijada es un cambio revisado en PR, no automático.
+- **AC**: bats rojo→verde en `tests/test-mcp-catalog.bats` (sin versión,
+  scoped sin versión, `@latest` y rango fallan; versión exacta pasa; Context7
+  declara versión, egreso y N1).
