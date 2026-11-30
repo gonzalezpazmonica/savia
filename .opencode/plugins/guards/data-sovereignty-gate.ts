@@ -150,7 +150,13 @@ export function classifierEnv(src: NodeJS.ProcessEnv = process.env, platform: st
 
 // Fixtures de tests (SPEC-032): directorio deliberadamente exento, contiene credenciales de mentira.
 const TEST_FIXTURES_RX = /(^|\/)tests\/fixtures\//;
-const PUBLIC_PROJECT_RX = /(^|\/)projects\//;
+// Proyecto de producto del workspace: solo $CLAUDE_PROJECT_DIR/projects/ (ruta relativa resuelta desde
+// cwd). Cualquier otro segmento «projects/» (docs/projects/, otro repo) no rebaja nada.
+function inWorkspaceProject(normPath: string): boolean {
+  const root = normalizePath(resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd()));
+  const abs = normalizePath(isAbsolute(normPath) ? normPath : resolve(process.cwd(), normPath));
+  return abs.startsWith(`${root.replace(/\/$/, "")}/projects/`);
+}
 
 // ── Ejecución de los scripts del clasificador con stdin ──
 
@@ -215,7 +221,7 @@ export async function dataSovereigntyGate(
   if (isHookSelfRef(normPath)) return; // hooks + tests/hooks self-references
   // Proyecto de producto público: sus tests y docs usan IPs de LAN como datos de ejemplo; ahí una IP
   // interna avisa en vez de bloquear. Las credenciales bloquean igual (paridad con el gate bash).
-  const inPublicProject = PUBLIC_PROJECT_RX.test(normPath);
+  const inPublicProject = inWorkspaceProject(normPath);
 
   const content = extractContent(input, output);
   if (!content) return;
