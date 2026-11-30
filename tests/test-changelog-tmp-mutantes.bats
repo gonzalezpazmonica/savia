@@ -160,6 +160,18 @@ shim_mktemp() {  # shim_mktemp <modo>: falla-con-ruta | ocupado
   untouched A
 }
 
+# ── Ámbito: g4 en la misma shell no pisa variables ni deja trampas al llamador ─────
+
+@test "G4: llamado en la misma shell, no pisa la variable tmpd del llamador ni deja trap RETURN" {
+  run bash -c 'cd "$1" || exit 9; STOPPED=""; FAILED_FILE=""; BRANCH=feature-A; ROOT="$1"
+    source "$2"; tmpd="del-llamador"; g4 >/dev/null 2>&1
+    echo "tmpd=$tmpd"; echo "trap=[$(trap -p RETURN)]"' _ "$SB/A" "$GATES"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"tmpd=del-llamador"* ]]
+  [[ "$output" == *"trap=[]"* ]]
+  resolved_ok A B
+}
+
 # ── Nombre ya ocupado (carrera de mktemp -u): nunca usar ni borrar lo de otro ───────
 
 @test "G4: un directorio ajeno con el nombre que daría mktemp -u sobrevive y el CHANGELOG se resuelve" {
