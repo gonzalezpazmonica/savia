@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseModelTierMap, resolveTierInPlace, applyModelTiers } from "./model-tiers.ts";
@@ -38,10 +38,14 @@ test("resolveTierInPlace: model_tier (top-level or options) and legacy model: <t
 
 test("applyModelTiers: resolves commands from their file frontmatter", () => {
   const dir = mkdtempSync(join(tmpdir(), "tiers-"));
-  mkdirSync(join(dir, ".opencode", "commands"), { recursive: true });
-  writeFileSync(join(dir, ".opencode", "commands", "x.md"), "---\nname: x\nmodel_tier: fast\n---\nbody\n");
-  const cfg: any = { command: { x: { template: "t" }, y: { template: "t" } }, agent: null };
-  applyModelTiers(cfg, dir);
-  expect(cfg.command.y.model).toBeUndefined();
-  expect(cfg.command.x.model_tier).toBeUndefined();
+  try {
+    mkdirSync(join(dir, ".opencode", "commands"), { recursive: true });
+    writeFileSync(join(dir, ".opencode", "commands", "x.md"), "---\nname: x\nmodel_tier: fast\n---\nbody\n");
+    const cfg: any = { command: { x: { template: "t" }, y: { template: "t" } }, agent: null };
+    applyModelTiers(cfg, dir);
+    expect(cfg.command.y.model).toBeUndefined();
+    expect(cfg.command.x.model_tier).toBeUndefined();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
