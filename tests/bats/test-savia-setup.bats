@@ -260,6 +260,7 @@ PY
 @test "autonomy: una revisora con comillas o saltos de línea no se escribe" {
     printf '%s' '{"autonomy":{"autonomous_reviewer":"x\"\nautonomous_reviewer: \"@intrusa"}}' > "$SV/a.json"
     run run_setup autonomy --answers "$SV/a.json"
+    [ "$status" -ne 0 ]
     ! grep -q 'intrusa' "$SV/preferences.yaml" 2>/dev/null
 }
 

@@ -174,3 +174,54 @@ prefs_for() {  # prefs_for HOME handle
   [ "$(grep -c '^autonomous_reviewer:' "$T/sv/preferences.yaml")" = "1" ]
   grep -qx 'autonomous_reviewer: "@otra"' "$T/sv/preferences.yaml"
 }
+
+# ── G2 no depende del directorio desde el que se invoca ─────────────────────
+# Antes, pre-tribunal-gates.sh buscaba scripts/savia-env.sh relativo al
+# directorio actual: invocado desde fuera de la raíz del repo, G2 se saltaba
+# entero y el resultado era ALL PASS sin revisora.
+
+@test "G2: invocado desde otro directorio y sin revisora, bloquea" {
+  mkdir -p "$T/otro"
+  cd "$T/otro"
+  run env -i PATH="$PATH" HOME="$T/home" SAVIA_WORKSPACE_DIR="$T/ws" \
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+    bash "$REPO/scripts/pre-tribunal-gates.sh" --decision merge --context '{}'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'"gate":"G2"'* ]]
+  [[ "$output" == *'"verdict":"BLOCK"'* ]]
+}
+
+@test "G2: invocado desde otro directorio con revisora de la persona, pasa" {
+  prefs_for "$T/home" "@ana"
+  mkdir -p "$T/otro"
+  cd "$T/otro"
+  run env -i PATH="$PATH" HOME="$T/home" SAVIA_WORKSPACE_DIR="$T/ws" \
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+    bash "$REPO/scripts/pre-tribunal-gates.sh" --decision merge --context '{}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"gate":"ALL","verdict":"PASS"'* ]]
+}
+
+@test "G2: si falta savia-env.sh junto a la puerta, bloquea en vez de saltarse" {
+  mkdir -p "$T/copia/scripts"
+  cp "$REPO/scripts/pre-tribunal-gates.sh" "$T/copia/scripts/"
+  cd "$T/copia"
+  run env -i PATH="$PATH" HOME="$T/home" SAVIA_AUTONOMOUS_REVIEWER="@ana" \
+    bash "$T/copia/scripts/pre-tribunal-gates.sh" --decision merge --context '{}'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'"gate":"G2"'* ]]
+}
+
+# ── savia-setup no cambia permisos a través de un enlace ─────────────────────
+
+@test "savia-setup: si ~/.savia es un enlace, no toca los permisos del destino y falla" {
+  mkdir -p "$T/root/.claude/rules" "$T/destino"
+  chmod 775 "$T/destino"
+  ln -s "$T/destino" "$T/sv"
+  echo '{"mcp":{}}' > "$T/root/opencode.json"
+  echo '{"autonomy":{"autonomous_reviewer":"@ana"}}' > "$T/a.json"
+  run env SAVIA_HOME_OVERRIDE="$T/sv" bash "$REPO/scripts/savia-setup.sh" --root "$T/root" autonomy --answers "$T/a.json"
+  [ "$status" -ne 0 ]
+  [ "$(stat -c %a "$T/destino" 2>/dev/null || stat -f %Lp "$T/destino")" = "775" ]
+  [ ! -e "$T/destino/preferences.yaml" ]
+}
