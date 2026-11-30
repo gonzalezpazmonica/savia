@@ -507,6 +507,79 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   passes '$PAGER -R log.txt'
 }
 
+# HOLD r5 P1-1: el endpoint se comparaba sin normalizar. curl colapsa los segmentos de punto
+# (/x/../merge) y GitHub decodifica %XX (merg%65): llegan a PUT pulls/<n>/merge.
+@test "HOLD r5 P1-1: endpoint de fusión con %XX, // o segmentos de punto bloquea" {
+  both_block 'curl -X PUT https://api.github.com/repos/o/r/pulls/1/x/../merge'
+  both_block 'curl -XPUT https://api.github.com/repos/o/r/pulls/1/merg%65'
+  both_block 'gh api repos/o/r/pulls/1/merg%65 -X PUT'
+  both_block 'gh api repos/o/r/pulls/1/%6Derge -X PUT'
+  both_block 'gh api repos/o/r/pulls/1//merge -X PUT'
+  both_block 'gh api repos/o/r/pulls/1/./merge -X PUT'
+  both_block 'gh api repos/o/r/pulls/1/x/../merge -X PUT'
+  both_block 'curl -X POST https://api.github.com/repos/o/r/pulls/1/x%2F..%2Fmerge'
+  both_block 'gh api -X POST repos/o/r/pulls/1/review%73 -f event=APPROVE'
+}
+
+@test "HOLD r5 P1-1: escritura con la ruta ofuscada bloquea aunque no se vea el destino (fail-closed)" {
+  guard_blocks 'gh api -X POST repos/o/r/%69ssues/1/comments -f body=x'
+  guard_blocks 'curl -X PATCH https://api.github.com/repos/o/r//issues/1'
+}
+
+@test "HOLD r5 P1-1: lecturas y escrituras limpias siguen pasando" {
+  guard_passes 'gh api repos/o/r/pulls/1/merge'
+  guard_passes 'gh api -X POST repos/o/r/issues/1/comments -f body="50% hecho"'
+  guard_passes 'curl -X POST "https://example.com/api/items?q=a%20b"'
+  guard_passes 'curl https://api.github.com/repos/o/r/pulls/1/x/../merge'
+  passes 'gh api -X POST repos/o/r/issues/1/comments -f body="50% hecho"'
+}
+
+# HOLD r5 P1-2: la configuración de git que ejecuta órdenes (alias con !, pager, editor,
+# ssh, helper) lleva el texto a la vista y no se juzgaba.
+@test "HOLD r5 P1-2: git -c con alias !, pager, editor o ssh que fusiona bloquea" {
+  both_block "git -c alias.x='!gh pr merge 1' x"
+  both_block 'git -c alias.x=!gh\ pr\ merge\ 1 x'
+  both_block "git -c core.pager='gh pr merge 1' log"
+  both_block "git -c core.sshCommand='gh pr merge 1' fetch"
+  both_block "git -c sequence.editor='gh pr review 1 -a' rebase -i HEAD~2"
+  both_block "git --config-env=alias.x=X x"
+  both_block "git -c alias.x='!\$Y' x"
+}
+
+@test "HOLD r5 P1-2: variables de git o de entorno que ejecutan una orden que fusiona bloquean" {
+  both_block "GIT_PAGER='gh pr merge 1' git log"
+  both_block "PAGER='gh pr merge 1' git log"
+  both_block "env GIT_EDITOR='gh pr merge 1' git commit"
+  both_block "GIT_SSH_COMMAND='gh pr merge 1' git fetch"
+  both_block "EDITOR='gh pr merge 1' VISUAL=vi git commit"
+  both_block "GIT_CONFIG_PARAMETERS=\"'alias.x=!gh pr merge 1'\" git x"
+}
+
+@test "HOLD r5 P1-2: configuración de git legítima sigue pasando" {
+  guard_passes "git -c core.pager='less -R' log"
+  guard_passes "git -c user.name='Ana' -c alias.st=status st"
+  guard_passes "GIT_PAGER=cat git log --oneline"
+  guard_passes "git -c alias.lg='!git log --oneline' lg"
+  passes "git -c core.pager='less -R' log"
+}
+
+# HOLD r5 P2-1/P2-2 (seguridad): intérpretes con la orden en lista y otros ejecutores de texto.
+@test "HOLD r5 P2-1: intérpretes con la orden de gh en forma de lista bloquean" {
+  both_block "python3 -c \"import subprocess;subprocess.run(['gh','pr','merge','1'])\""
+  both_block "node -e \"require('child_process').execFileSync('gh',['pr','merge','1'])\""
+  both_block "perl -e 'system(\"gh\",\"pr\",\"merge\",\"1\")'"
+  both_block "ruby -e 'system(\"gh\", \"pr\", \"review\", \"1\", \"--approve\")'"
+  guard_passes "python3 -c \"import subprocess;subprocess.run(['gh','pr','view','1'])\""
+}
+
+@test "HOLD r5 P2-2: make y editores con órdenes en el texto bloquean" {
+  both_block "make -f /dev/stdin <<<'all:; gh pr merge 1'"
+  both_block "vim -c '!gh pr merge 1' -c q"
+  both_block "nvim '+!gh pr merge 1' +q"
+  guard_passes "make -j4 test"
+  guard_passes "vim -c 'set nu' file.txt"
+}
+
 # HOLD r3 P2-1: bordes y seguridad del propio hook (calidad SPEC-055).
 @test "seguridad: el hook declara set -uo pipefail" {
   run grep -c 'set -uo pipefail' "$SCRIPT"
