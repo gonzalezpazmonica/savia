@@ -1,0 +1,60 @@
+import { test, expect, afterAll } from "bun:test";
+import { mkdtempSync, writeFileSync, mkdirSync, chmodSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// La exención de destinos privados pregunta a git (isGitIgnoredDestination). Revisión #1698 (P2 seg):
+// ese git salía del PATH heredado y cualquier código distinto de 0 contaba como «fuera de todo repo».
+// Un `git` plantado delante en el PATH que sale 128 reabría la exención y una credencial entraba en un
+// fichero público bajo projects/. El gate corre en un proceso bun nuevo para que herede el PATH plantado
+// (en uso real el PATH queda fijado al arrancar OpenCode).
+
+const GATE = join(import.meta.dir, "../guards/data-sovereignty-gate.ts");
+const P = "pro" + "jects";
+const k = (...p: string[]) => p.join("");
+const secret = "conexion: " + k("Ser", "ver=db.interna;") + k("User ", "Id=sa;") + k("Pass", "word=") + "Sint3tic0Secreto!;";
+
+const roots: string[] = [];
+afterAll(() => { for (const d of roots) rmSync(d, { recursive: true, force: true }); });
+const tmp = (p: string) => { const d = mkdtempSync(join(tmpdir(), p)); roots.push(d); return d; };
+
+function publicRepo(): string {
+  const d = tmp("dsg-repo-");
+  spawnSync("git", ["init", "-q", d]);
+  writeFileSync(join(d, ".gitignore"), `${P}/*\n!${P}/publico/\n`);
+  mkdirSync(join(d, P, "publico"), { recursive: true });
+  return d;
+}
+
+function fakeGit(stderr: string): string {
+  const d = tmp("dsg-fakegit-");
+  writeFileSync(join(d, "git"), `#!/bin/sh\necho '${stderr}' >&2\nexit 128\n`);
+  chmodSync(join(d, "git"), 0o755);
+  return d;
+}
+
+function gateInFreshProcess(file: string, env: Record<string, string>): string {
+  const script = join(tmp("dsg-proc-"), "probe.ts");
+  writeFileSync(
+    script,
+    `import { dataSovereigntyGate } from ${JSON.stringify(GATE)};\n` +
+      `try { await dataSovereigntyGate({ tool: "write" } as any, { args: { filePath: ${JSON.stringify(file)}, content: ${JSON.stringify(secret)} } } as any); console.log("allow"); }\n` +
+      `catch (e) { console.log(String(e).split("\\n")[0]); }\n`,
+  );
+  const base: Record<string, string> = {};
+  for (const [key, v] of Object.entries(process.env)) if (v !== undefined && key !== "SAVIA_TRUSTED_BIN_DIRS") base[key] = v;
+  const r = spawnSync(process.execPath, [script], { env: { ...base, ...env }, encoding: "utf-8" });
+  return (r.stdout || "").trim() + (r.status === 0 ? "" : ` [rc=${r.status}] ${r.stderr}`);
+}
+
+test("git plantado delante en el PATH (sale 128) no exime una credencial hacia projects/ público", () => {
+  const r = publicRepo();
+  const plant = fakeGit("fatal: not a git repository (or any of the parent directories): .git");
+  expect(gateInFreshProcess(join(r, P, "publico", "fuga.md"), { PATH: `${plant}:/usr/bin:/bin` })).toMatch(/BLOCKED/);
+});
+
+test("(control) con el git del sistema, projects/<privado>/ ignorado sigue exento", () => {
+  const r = publicRepo();
+  expect(gateInFreshProcess(join(r, P, "privado", "notas.md"), { PATH: "/usr/bin:/bin" })).toBe("allow");
+});
