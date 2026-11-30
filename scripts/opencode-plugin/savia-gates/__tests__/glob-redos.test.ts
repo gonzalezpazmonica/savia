@@ -49,16 +49,25 @@ function child(code: string, timeoutMs = 5000): { ok: boolean; out: string; ms: 
   return { ok: run.exitCode === 0, out: run.stdout.toString().trim() + run.stderr.toString().trim(), ms: performance.now() - t0 }
 }
 
+// PR #1672 (P2-1 de corrección): una sola medición en frío fallaba con la máquina cargada (191-738 ms con carga
+// 63-77) sin que el matcher fuera lento. `best` calienta una vez y se queda con el mínimo de 5: la cota de 100 ms
+// no cambia y el exponencial sigue fallando, porque ya el calentamiento agota el timeout del hijo.
+const BEST = `const best = (f) => { f(); let m = Infinity; for (let k = 0; k < 5; k++) { const t = performance.now(); f(); m = Math.min(m, performance.now() - t) } return m }`
+
 test("30 estrellas contra un nombre de 5 000 caracteres resuelve en menos de 100 ms", () => {
   const pattern = "a*".repeat(30) + "b"
   const name = "a".repeat(5000)
   const run = child(`
     const { globMatcher } = await import(${JSON.stringify(LIB)})
+    ${BEST}
     const m = globMatcher(${JSON.stringify(pattern)})
-    const t0 = performance.now()
     const r = m.test(${JSON.stringify(name)})
     const r2 = globMatcher(${JSON.stringify("*".repeat(30) + "?")}).test(${JSON.stringify(name)})
-    console.log(JSON.stringify({ r, r2, ms: performance.now() - t0 }))
+    const ms = best(() => {
+      m.test(${JSON.stringify(name)})
+      globMatcher(${JSON.stringify("*".repeat(30) + "?")}).test(${JSON.stringify(name)})
+    })
+    console.log(JSON.stringify({ r, r2, ms }))
   `)
   expect(run.ok).toBe(true)
   const got = JSON.parse(run.out)
@@ -188,10 +197,14 @@ test("4 000 estrellas seguidas contra un nombre de 255 caracteres resuelven en m
   const name = "a".repeat(252) + ".sh"
   const run = child(`
     const { globMatcher } = await import(${JSON.stringify(LIB)})
-    const t0 = performance.now()
+    ${BEST}
     const miss = globMatcher(${JSON.stringify("*".repeat(4000) + "b")}).test(${JSON.stringify(name)})
     const hit = globMatcher(${JSON.stringify("*".repeat(4000) + ".sh")}).test(${JSON.stringify(name)})
-    console.log(JSON.stringify({ miss, hit, ms: performance.now() - t0 }))
+    const ms = best(() => {
+      globMatcher(${JSON.stringify("*".repeat(4000) + "b")}).test(${JSON.stringify(name)})
+      globMatcher(${JSON.stringify("*".repeat(4000) + ".sh")}).test(${JSON.stringify(name)})
+    })
+    console.log(JSON.stringify({ miss, hit, ms }))
   `)
   expect(run.ok).toBe(true)
   const got = JSON.parse(run.out)

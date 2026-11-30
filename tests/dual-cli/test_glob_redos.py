@@ -65,6 +65,18 @@ NAMES = [
 ]
 
 
+# PR #1672 (P2-1 de corrección): una sola medición en frío fallaba con la máquina cargada sin que el matcher
+# fuera lento. `best` calienta una vez y se queda con el mínimo de 5 (milisegundos): la cota de 100 ms no
+# cambia y el exponencial sigue fallando, porque ya el calentamiento agota el timeout del hijo.
+BEST = (
+    "def best(f):\n"
+    "    f(); m = float('inf')\n"
+    "    for _ in range(5):\n"
+    "        t = time.perf_counter(); f(); m = min(m, (time.perf_counter() - t) * 1000)\n"
+    "    return m\n"
+)
+
+
 def python_child(code, timeout=5):
     t0 = time.monotonic()
     try:
@@ -79,9 +91,11 @@ class GlobRedosTest(unittest.TestCase):
     def test_thirty_stars_against_five_thousand_chars_under_100_ms(self):
         code = (
             "import sys, time, json; sys.path.insert(0, 'scripts/dual-cli'); import shell_targets as s\n"
-            "m = s._rx('a*' * 30 + 'b'); t0 = time.perf_counter(); r = m.fullmatch('a' * 5000)\n"
+            + BEST +
+            "m = s._rx('a*' * 30 + 'b'); r = m.fullmatch('a' * 5000)\n"
             "r2 = s._rx('*' * 30 + '?').fullmatch('a' * 5000)\n"
-            "print(json.dumps({'r': bool(r), 'r2': bool(r2), 'ms': (time.perf_counter() - t0) * 1000}))\n"
+            "ms = best(lambda: (m.fullmatch('a' * 5000), s._rx('*' * 30 + '?').fullmatch('a' * 5000)))\n"
+            "print(json.dumps({'r': bool(r), 'r2': bool(r2), 'ms': ms}))\n"
         )
         run, _ = python_child(code)
         self.assertIsNotNone(run, "the matcher hung (timeout)")
@@ -96,9 +110,11 @@ class GlobRedosTest(unittest.TestCase):
         el puerto TS era cuadrático en estrellas por carácter."""
         code = (
             "import sys, time, json; sys.path.insert(0, 'scripts/dual-cli'); import shell_targets as s\n"
-            "name = 'a' * 252 + '.sh'; t0 = time.perf_counter()\n"
+            + BEST +
+            "name = 'a' * 252 + '.sh'\n"
             "miss = s._rx('*' * 4000 + 'b').fullmatch(name); hit = s._rx('*' * 4000 + '.sh').fullmatch(name)\n"
-            "print(json.dumps({'miss': bool(miss), 'hit': bool(hit), 'ms': (time.perf_counter() - t0) * 1000}))\n"
+            "ms = best(lambda: (s._rx('*' * 4000 + 'b').fullmatch(name), s._rx('*' * 4000 + '.sh').fullmatch(name)))\n"
+            "print(json.dumps({'miss': bool(miss), 'hit': bool(hit), 'ms': ms}))\n"
         )
         run, _ = python_child(code)
         self.assertIsNotNone(run, "the matcher hung (timeout)")
