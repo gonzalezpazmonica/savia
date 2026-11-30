@@ -331,7 +331,7 @@ R_HOSTS = "docs.ejemplo.org\ndocs.otro.org\n"
 
 
 def r_remote(url):
-    return {g.CATALOG_PATH: "# vacío\n", g.HOSTS_PATH: R_HOSTS, g.CORE_PATH: 'OBSERVE_UNTIL = "2026-11-24"\n'}
+    return {g.CATALOG_PATH: CATALOG, g.HOSTS_PATH: R_HOSTS, g.CORE_PATH: 'OBSERVE_UNTIL = "2026-11-24"\n'}
 
 
 def r_env(**kw):
@@ -351,7 +351,7 @@ class ReviewBase(unittest.TestCase):
         self.root = self.tmp / "repo"
         (self.root / "config").mkdir(parents=True)
         (self.root / "config/webfetch-allow-hosts").write_text(R_HOSTS, encoding="utf-8")
-        (self.root / "config/mcp-effect-catalog.yaml").write_text("# vacío\n", encoding="utf-8")
+        (self.root / "config/mcp-effect-catalog.yaml").write_text(CATALOG, encoding="utf-8")
         self.home = self.tmp / "home"
         (self.home / ".savia").mkdir(parents=True)
         self.person = self.home / ".savia/webfetch-allow-hosts"
