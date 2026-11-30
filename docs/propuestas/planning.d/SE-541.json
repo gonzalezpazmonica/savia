@@ -1,0 +1,9 @@
+{
+  "id": "SE-541",
+  "status": "PROPOSED",
+  "priority": "P2",
+  "phase": "D",
+  "title": "Gate de «no cubierto» antes de responder desde las cúpulas (S0 prototipo + 2 slices)",
+  "evidence": "docs/specs/SE-541-gate-de-no-cubierto-en-las-cupulas.spec.md",
+  "note": "Nace del análisis de NVIDIA/auto-ontology del 2026-11-28 (idea check_answerable, sin adoptar el software). Hoy vault_rag devuelve siempre los k mejores sin umbral; solo avisa de identificadores literales ausentes y la abstención existe solo en la ruta M5 con asOf. Señal coverage covered/partial/not_covered determinista (nunca sobre el score RRF), regla de respuesta en knowledge-discovery-priority y medición con el banco de SE-489 (dev para elegir, test para informar). human_surface true: escenas confirmadas por la operadora el 2026-11-28, prototipo de S0 pendiente. Adopción decidida por la operadora por pregunta interactiva el 2026-11-28 («Esquema de Vaults falla cerrado, Estado certified, Gate de no cubierto»). Sigue PROPOSED."
+}

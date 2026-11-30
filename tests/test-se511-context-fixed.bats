@@ -464,3 +464,63 @@ mklocalbroken() {
   grep -q '^set -uo pipefail' "$S"
   grep -q 'exec python3 -I' "$S"
 }
+
+# ── Entrada OpenCode: lo que carga es `instructions` de opencode.json (medición AC-3, 2026-11-28) ──
+
+mkroot_oc() {
+  mkroot
+  mkdir -p "$T/r/.opencode"
+  printf 'redirección que OpenCode no lista\n' > "$T/r/.opencode/CLAUDE.md"
+  printf 'agentes\n' > "$T/r/AGENTS.md"
+  printf 'b\n' > "$T/r/docs/b.md"
+  printf '{"instructions": ["AGENTS.md", "CLAUDE.md", "docs/b.md", "perfil.md"]}\n' > "$T/r/opencode.json"
+  printf 'perfil.md\n' > "$T/r/.gitignore"
+  git -C "$T/r" init -q
+}
+
+@test "entry opencode: mide los ficheros de instructions de opencode.json con sus @imports" {
+  mkroot_oc
+  CONTEXT_FIXED_ROOT="$T/r" run --separate-stderr bash "$S" --versioned --entry opencode --json
+  [ "$status" -eq 0 ]
+  names=$(echo "$output" | jq_py '" ".join(p["name"] for p in d["pieces"])')
+  [ "$names" = "AGENTS.md CLAUDE.md docs/a.md docs/b.md" ]
+}
+
+@test "entry opencode: .opencode/CLAUDE.md no cuenta si no está en instructions" {
+  mkroot_oc
+  CONTEXT_FIXED_ROOT="$T/r" run --separate-stderr bash "$S" --versioned --entry opencode --json
+  [ "$status" -eq 0 ]
+  [[ "$output" != *".opencode/CLAUDE.md"* ]]
+}
+
+@test "entry opencode: sin opencode.json sale con 1 y sin total" {
+  mkroot_oc; mv "$T/r/opencode.json" "$T/oc.bak"
+  CONTEXT_FIXED_ROOT="$T/r" run bash "$S" --versioned --entry opencode
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"opencode.json"* ]]
+  [[ "$output" != *TOTAL* ]]
+}
+
+@test "entry opencode: una instrucción versionada inexistente sale con 1" {
+  mkroot_oc
+  printf '{"instructions": ["AGENTS.md", "docs/no-existe.md"]}\n' > "$T/r/opencode.json"
+  CONTEXT_FIXED_ROOT="$T/r" run bash "$S" --versioned --entry opencode
+  [ "$status" -eq 1 ]
+  [[ "$output" != *TOTAL* ]]
+}
+
+@test "entry opencode: un glob en instructions sale con 1 (no se mide a medias)" {
+  mkroot_oc
+  printf '{"instructions": ["docs/*.md"]}\n' > "$T/r/opencode.json"
+  CONTEXT_FIXED_ROOT="$T/r" run bash "$S" --versioned --entry opencode
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"glob"* ]]
+}
+
+@test "entry opencode: el perfil gitignored de instructions cuenta en --local, sin nombre ni contenido" {
+  mkroot_oc; printf 'secreto-del-perfil\n' > "$T/r/perfil.md"
+  CONTEXT_FIXED_ROOT="$T/r" run --separate-stderr bash "$S" --local --entry opencode --json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq_py 'sum(1 for p in d["pieces"] if p["kind"]=="local")')" = "1" ]
+  [[ "$output" != *perfil.md* ]] && [[ "$output" != *secreto* ]]
+}
