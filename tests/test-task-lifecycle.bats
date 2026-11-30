@@ -53,6 +53,13 @@ teardown() {
   [ "$status" -eq 0 ]
 }
 
+@test "pass-through: event without hook_event_name writes no log" {
+  CLAUDE_PROJECT_DIR="$TEST_REPO" run bash "$HOOK" <<< \
+    '{"tool_name":"Bash","tool_input":{"command":"ls"},"session_id":"bench"}'
+  [ "$status" -eq 0 ]
+  [[ ! -e "$TEST_REPO/output/task-lifecycle/lifecycle.jsonl" ]]
+}
+
 # ── TaskCreated logging ───────────────────────────
 
 @test "created: logs action=created" {

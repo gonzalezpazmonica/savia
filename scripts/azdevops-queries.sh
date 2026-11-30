@@ -238,7 +238,8 @@ update_workitem() {
   az boards work-item update \
     --id "$item_id" \
     --fields "$field=$value" \
-    --output json | jq '{id: .id, campo: "'$field'", nuevoValor: "'$value'"}'
+    --output json | jq --arg campo "$field" --arg valor "$value" '{id: .id, campo: $campo, nuevoValor: $valor}'
+  # Campo y valor van como datos (--arg): dentro del filtro, «",x:$ENV.AZURE_DEVOPS_EXT_PAT,y:"» sacaba el PAT.
 }
 
 # ── MAIN ──────────────────────────────────────────────────────────────────────

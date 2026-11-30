@@ -25,6 +25,14 @@ if [[ -z "$STORED" || "$STORED" == "<computed>" ]]; then
   exit 1
 fi
 
+# El valor viene de un fichero versionado (lo puede cambiar una PR) y entra en
+# un script de sed: solo se acepta un SHA-256 hexadecimal, como en
+# glm-compute-digest.sh (barrido de interpolación 2026-11-27).
+if [[ ! "$STORED" =~ ^[a-f0-9]{64}$ ]]; then
+  echo "FAIL: manifest_digest.value is not a sha256 hex digest." >&2
+  exit 1
+fi
+
 # Compute digest with placeholder in place of stored value
 TMP=$(mktemp /tmp/glm-verify.XXXXXX)
 trap 'rm -f "$TMP"' EXIT
