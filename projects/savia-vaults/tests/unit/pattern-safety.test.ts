@@ -55,6 +55,27 @@ describe('unsafePatternReason', () => {
     }
   });
 
+  // Revisión r3 P1-1: sin la bandera `u`, la RegExp trabaja por unidades UTF-16; cualquier
+  // unidad sustituta (D800-DFFF), literal o escapada, rechaza el patrón (fail-closed).
+  it('rechaza cualquier unidad sustituta, literal o escapada (r3 P1-1)', () => {
+    for (const p of ['^[😀]+[😀]+x$', '^(?:😀)+(?:😀)+x$', '^[😀]+[😁]+x$', '^😀$', '^[a😀]$',
+      '^\\uD83D+\\uDE00+x$', '^[\\uD800-\\uDBFF]$', '^\\uDE00$', '^\\u{1F600}$']) {
+      expect(unsafePatternReason(p), p).toMatch(/surrogate|unsupported/);
+    }
+  });
+
+  // r4: el solapamiento de clases es exacto (intervalos), no por muestreo, y un rango con
+  // extremo escapado se lee como rango. Lo que el analizador no modela con certeza, rechaza.
+  it('el solapamiento de clases es exacto, sin muestreo (r4)', () => {
+    for (const p of ['^[!-\\]]+A[!-\\]]+Ax$', '^[丁-七]+[^丁七]+$', '^[\\x21-\\x5d]+A+$', '^[\\0-z]+[^\\0z]+$'])
+      expect(unsafePatternReason(p), p).toMatch(/sequence.*ReDoS/);
+  });
+
+  it('rechaza construcciones que el analizador no modela con certeza (r4)', () => {
+    for (const p of ['^\\p{L}+$', '^[\\q]+$', '^\\e$', '^\\xZZ$', '^\\c1$', '^(?i)a$', '^[\\d-z]+$'])
+      expect(unsafePatternReason(p), p).toMatch(/unsupported/);
+  });
+
   it('registry reexporta el mismo detector', () => {
     expect(fromRegistry).toBe(unsafePatternReason);
   });
