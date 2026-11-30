@@ -84,7 +84,9 @@ Verificado sobre `main` el 2026-12-01:
 
 Faltaba un test de regresión sobre las 8 skills (solo lo había sobre la
 plantilla, `tests/test-skill-template.bats`). Prueba:
-`tests/test-se146-subagent-scope-guard.bats` (5 tests, con casos negativos).
+`scripts/subagent-scope-guard-check.sh` y
+`tests/test-se146-subagent-scope-guard.bats` (10 tests, con casos negativos y
+de borde).
 Duplicado histórico: `SPEC-146-subagent-stop-gate.spec.md`.
 
 ## Referencia

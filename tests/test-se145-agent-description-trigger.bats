@@ -5,7 +5,8 @@
 # Ref: docs/specs/SE-145-description-trap-fix.spec.md
 # Ref: docs/rules/domain/skill-template-protocol.md (Description Protocol, SE-209)
 
-CHECKER="scripts/agent-description-trigger-check.py"
+SCRIPT="scripts/agent-description-trigger-check.py"
+CHECKER="$SCRIPT"
 
 setup() {
   ROOT="$(cd "$(dirname "${BATS_TEST_FILENAME}")/.." && pwd)"
@@ -62,9 +63,41 @@ make_agent() {
   [[ "$output" == *"nodesc"* ]]
 }
 
-@test "SE-145: missing directory is an error, not a silent pass" {
+@test "SE-145: nonexistent directory is an error, not a silent pass" {
   run python3 "$CHECKER" "$TMPDIR_TEST/no-such-dir"
   [ "$status" -eq 2 ]
+}
+
+@test "SE-145: empty quoted description fails (description() returns empty)" {
+  make_agent "$TMPDIR_TEST/f" empty-agent 'description: ""'
+  run python3 "$CHECKER" "$TMPDIR_TEST/f"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"empty-agent"* ]]
+}
+
+@test "SE-145: zero arguments is a usage error (main)" {
+  run python3 "$CHECKER"
+  [ "$status" -eq 2 ]
+}
+
+@test "SE-145: --parity with a single directory is a usage error" {
+  run python3 "$CHECKER" --parity .claude/agents
+  [ "$status" -eq 2 ]
+}
+
+@test "SE-145: check_parity flags a divergent description between frontends" {
+  make_agent "$TMPDIR_TEST/x" twin 'description: "Hace X. Usar cuando A."'
+  make_agent "$TMPDIR_TEST/y" twin 'description: "Hace X. Usar cuando B."'
+  run python3 "$CHECKER" --parity "$TMPDIR_TEST/x" "$TMPDIR_TEST/y"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"twin.md"* ]]
+}
+
+@test "SE-145: agents() ignores subdirectories (only top-level agents count)" {
+  make_agent "$TMPDIR_TEST/g" top 'description: "Hace X. Usar cuando A."'
+  make_agent "$TMPDIR_TEST/g/sub" nested 'description: "sin disparo"'
+  run python3 "$CHECKER" "$TMPDIR_TEST/g"
+  [ "$status" -eq 0 ]
 }
 
 @test "SE-145: every .claude/agents description has a trigger (integration)" {

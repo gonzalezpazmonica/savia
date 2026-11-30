@@ -3,12 +3,9 @@
 # SE-146 — las 8 skills de mayor criticidad llevan el bloque
 # `## Subagent Scope Guard` justo tras el frontmatter, con los estados de
 # retorno canónicos, y siguen bajo 150 líneas.
-# Ref: docs/specs/SE-146-subagent-stop-gate.spec.md
+# Ref: docs/specs/SE-146-subagent-stop-gate.spec.md (duplicado: SPEC-146)
 
-SKILLS_DIR=".claude/skills"
-GUARDED=(spec-driven-development adversarial-security overnight-sprint
-  code-improvement-loop tdd-vertical-slices dag-scheduling
-  consensus-validation verification-lattice)
+SCRIPT="scripts/subagent-scope-guard-check.sh"
 
 setup() {
   ROOT="$(cd "$(dirname "${BATS_TEST_FILENAME}")/.." && pwd)"
@@ -20,50 +17,68 @@ teardown() {
   rm -rf "$TMPDIR_TEST"
 }
 
-# Primer heading tras cerrar el frontmatter.
-first_heading() {
-  awk 'NR==1 && /^---$/ {fm=1; next} fm && /^---$/ {fm=0; next} !fm && /^#/ {print; exit}' "$1"
+canonical() {
+  printf -- '---\nname: x\ndescription: "Usar cuando x."\n---\n\n## Subagent Scope Guard\n\n> Reporta DONE/DONE_WITH_CONCERNS/BLOCKED.\n\n# Skill x\n' > "$1"
 }
 
-guard_body() {
-  awk '/^## Subagent Scope Guard/{f=1;next} /^#/{f=0} f' "$1" | tr '\n' ' '
+@test "SE-146: script declares set -euo pipefail" {
+  grep -q "^set -euo pipefail" "$SCRIPT"
 }
 
-check_guard() {
-  local f="$1"
-  [ -f "$f" ] || { echo "falta $f"; return 1; }
-  [ "$(first_heading "$f")" = "## Subagent Scope Guard" ] || { echo "guard no es el primer heading: $f"; return 1; }
-  local body; body="$(guard_body "$f")"
-  for state in DONE DONE_WITH_CONCERNS BLOCKED; do
-    [[ "$body" == *"$state"* ]] || { echo "sin estado $state: $f"; return 1; }
-  done
-  [ "$(wc -l < "$f")" -le 150 ] || { echo ">150 líneas: $f"; return 1; }
-}
-
-@test "SE-146: checker rejects a skill whose first heading is not the guard" {
-  printf -- '---\nname: x\ndescription: "Usar cuando x."\n---\n\n# Skill x\n\n## Subagent Scope Guard\n\n> DONE/DONE_WITH_CONCERNS/BLOCKED\n' > "$TMPDIR_TEST/SKILL.md"
-  run check_guard "$TMPDIR_TEST/SKILL.md"
-  [ "$status" -ne 0 ]
-}
-
-@test "SE-146: checker rejects a guard without DONE_WITH_CONCERNS" {
-  printf -- '---\nname: x\ndescription: "Usar cuando x."\n---\n\n## Subagent Scope Guard\n\n> Reporta DONE o BLOCKED.\n\n# Skill x\n' > "$TMPDIR_TEST/SKILL.md"
-  run check_guard "$TMPDIR_TEST/SKILL.md"
-  [ "$status" -ne 0 ]
-}
-
-@test "SE-146: checker accepts the canonical layout" {
-  printf -- '---\nname: x\ndescription: "Usar cuando x."\n---\n\n## Subagent Scope Guard\n\n> Reporta DONE/DONE_WITH_CONCERNS/BLOCKED.\n\n# Skill x\n' > "$TMPDIR_TEST/SKILL.md"
-  run check_guard "$TMPDIR_TEST/SKILL.md"
+@test "SE-146: check_guard accepts the canonical layout" {
+  canonical "$TMPDIR_TEST/SKILL.md"
+  run bash "$SCRIPT" "$TMPDIR_TEST/SKILL.md"
   [ "$status" -eq 0 ]
 }
 
-@test "SE-146: the 8 critical skills carry the guard right after the frontmatter" {
-  for s in "${GUARDED[@]}"; do
-    run check_guard "$SKILLS_DIR/$s/SKILL.md"
-    echo "$output"
-    [ "$status" -eq 0 ]
-  done
+@test "SE-146: first_heading — rejects a skill whose first heading is not the guard" {
+  printf -- '---\nname: x\n---\n\n# Skill x\n\n## Subagent Scope Guard\n\n> DONE/DONE_WITH_CONCERNS/BLOCKED\n' > "$TMPDIR_TEST/SKILL.md"
+  run bash "$SCRIPT" "$TMPDIR_TEST/SKILL.md"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"primer heading"* ]]
+}
+
+@test "SE-146: guard_body — rejects a guard without DONE_WITH_CONCERNS" {
+  printf -- '---\nname: x\n---\n\n## Subagent Scope Guard\n\n> Reporta DONE o BLOCKED.\n\n# Skill x\n' > "$TMPDIR_TEST/SKILL.md"
+  run bash "$SCRIPT" "$TMPDIR_TEST/SKILL.md"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"DONE_WITH_CONCERNS"* ]]
+}
+
+@test "SE-146: rejects an empty file" {
+  : > "$TMPDIR_TEST/SKILL.md"
+  run bash "$SCRIPT" "$TMPDIR_TEST/SKILL.md"
+  [ "$status" -ne 0 ]
+}
+
+@test "SE-146: rejects a nonexistent skill file" {
+  run bash "$SCRIPT" "$TMPDIR_TEST/no-such/SKILL.md"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"falta"* ]]
+}
+
+@test "SE-146: boundary — 150 lines passes, 151 lines fails" {
+  canonical "$TMPDIR_TEST/SKILL.md"
+  while [ "$(wc -l < "$TMPDIR_TEST/SKILL.md")" -lt 150 ]; do echo "x" >> "$TMPDIR_TEST/SKILL.md"; done
+  run bash "$SCRIPT" "$TMPDIR_TEST/SKILL.md"
+  [ "$status" -eq 0 ]
+  echo "x" >> "$TMPDIR_TEST/SKILL.md"
+  run bash "$SCRIPT" "$TMPDIR_TEST/SKILL.md"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"150"* ]]
+}
+
+@test "SE-146: one bad file among good ones still fails the whole run" {
+  canonical "$TMPDIR_TEST/ok.md"
+  : > "$TMPDIR_TEST/bad.md"
+  run bash "$SCRIPT" "$TMPDIR_TEST/ok.md" "$TMPDIR_TEST/bad.md"
+  [ "$status" -eq 1 ]
+}
+
+@test "SE-146: the 8 critical skills carry the guard right after the frontmatter (no args)" {
+  run bash "$SCRIPT"
+  echo "$output"
+  [ "$status" -eq 0 ]
 }
 
 @test "SE-146: autonomous-safety documents the pattern" {

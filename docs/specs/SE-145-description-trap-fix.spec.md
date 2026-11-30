@@ -112,7 +112,7 @@ Reconstrucción del estado real al 2026-12-01:
 - **AC-5**: `AGENTS.md` regenerado (`agents-md-generate.sh --check` en verde);
   `SKILLS.md` no cambia porque no se tocan skills.
 
-Prueba: `tests/test-se145-agent-description-trigger.bats` (10 tests) con
+Prueba: `tests/test-se145-agent-description-trigger.bats` (15 tests) con
 `scripts/agent-description-trigger-check.py`, que además exige la misma
 description en los agentes presentes en ambos frontends.
 
