@@ -593,6 +593,12 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   both_block "git config -f .git/config alias.x '!gh pr merge 1'"
   both_block "git -C repo config --file=x --system alias.x '!gh pr merge 1'"
   both_block "git config set --comment=c alias.x '!gh pr merge 1'"
+  # El valor de la opción no es la clave: con -f/--comment mal saltados se leería core.pager=alias.x.
+  both_block "git config --file core.pager alias.x '!gh pr merge 1'"
+  both_block "git config set --comment core.pager alias.x '!gh pr merge 1'"
+  # Una opción con valor que el guard no conoce no desplaza la clave fuera del juicio.
+  both_block "git config --opcion-nueva v alias.x '!gh pr merge 1'"
+  guard_passes "git config --opcion-nueva v user.name Ana"
 }
 
 @test "HOLD pr1706-r1 P1-1: git config con la clave o el valor que ejecuta en una expansión bloquea" {
