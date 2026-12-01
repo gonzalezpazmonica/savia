@@ -151,3 +151,20 @@ run_gate() {
   [[ "$output" == *"confid: PASS"* ]]
   [[ "$output" == *"escáner del árbol de trabajo, no de la base"* ]]
 }
+
+@test "L7: sin lib/path-contain.sh falla cerrado y no deja el temporal del escáner huérfano" {
+  blocking_scanner; commit_all base
+  mark_base
+  echo cambio > "$FX/b.txt"; commit_all cambio
+  cp "$GATE" "$FX/scripts/standards-compliance-gate.sh"   # sin scripts/lib/
+  local cache="$BATS_TEST_TMPDIR/cache"
+  cd "$FX"
+  run env -u SLDC_GATE_ROOT -u RUNNER_TEMP XDG_CACHE_HOME="$cache" \
+    bash "$FX/scripts/standards-compliance-gate.sh" --check confid
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"falta"*"path-contain.sh"* ]]
+  run find "$cache" -mindepth 2 -name 'confid.*'
+  echo "huérfanos: $output"
+  [ -z "$output" ]
+}

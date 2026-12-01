@@ -103,3 +103,16 @@ JSON
   [ "$status" -ne 0 ]
   [[ "$output" == *"0 hooks"* ]]
 }
+
+@test "sin lib/path-contain.sh el barrido muere sin dejar su temporal huérfano" {
+  local copia="$BATS_TEST_TMPDIR/copia" tmpd="$BATS_TEST_TMPDIR/tmpd"
+  mkdir -p "$copia/scripts" "$tmpd"
+  cp "$SWEEP" "$copia/scripts/gates-basura-sweep.sh"   # sin scripts/lib/
+  run env TMPDIR="$tmpd" bash "$copia/scripts/gates-basura-sweep.sh" --root "$REPO"
+  echo "$output"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"path-contain.sh"* ]]
+  run find "$tmpd" -mindepth 1 -name 'gates-basura.*'
+  echo "huérfanos: $output"
+  [ -z "$output" ]
+}
