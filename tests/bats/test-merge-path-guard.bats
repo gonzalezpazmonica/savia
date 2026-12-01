@@ -656,6 +656,40 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   passes "git -c alias.st='status -sb' st"
 }
 
+# HOLD pr1706-r3 P1-1: una expansión delante de la ruta puede ser una opción (-XPUT,
+# --method=PUT, -f …): no ocupa el sitio del endpoint y la ruta visible se juzga como escritura.
+@test "HOLD pr1706-r3 P1-1: gh api con una expansión antes de la ruta de fusión bloquea" {
+  both_block 'M=-XPUT; gh api $M repos/o/r/pulls/1/merge'
+  both_block 'gh api "$M" repos/o/r/pulls/1/merge'
+  both_block 'gh api "$(printf -- -XPUT)" repos/o/r/pulls/1/merge'
+  both_block 'gh api $(cat m.txt) repos/o/r/pulls/1/merge'
+  both_block 'gh api repos/o/r/pulls/1/merge "$M"'
+  both_block 'gh api "$M" repos/o/r/pulls/1/reviews'
+  both_block 'gh api graphql "$F"'
+  both_block 'gh api "$A" "$B"'
+  guard_passes 'gh api "$URL"'
+  guard_passes 'gh api "$URL" --jq .name'
+  guard_passes 'gh api repos/o/r/issues "$F"'
+  passes 'gh api "$URL"'
+}
+
+# HOLD pr1706-r3 P1-2: un alias guardado que deja abierta la orden entera (o gh api) se juzga
+# también con argumentos testigo visibles; cada escritura en su propia orden.
+@test "HOLD pr1706-r3 P1-2: alias de git que deja abierta la orden entera bloquea al escribirlo" {
+  local v
+  for v in '!gh api' '!env' '!sh -c' '!exec' '!command' '!sudo' '!nohup' '!timeout 5' \
+           '!git' '!bash' '!eval' '!perl -e' '!node -e' '!python3 -c'; do
+    both_block "git config alias.g '$v'"
+  done
+  both_block "git -c alias.g='!env' status"
+  for v in '!gh pr view' '!gh pr list' '!gh pr checks' '!git log --oneline' '!gitk' '!echo' \
+           'status -sb' 'log --oneline' 'commit --amend --no-edit' 'push --force-with-lease' \
+           'reset HEAD --'; do
+    guard_passes "git config alias.g '$v'"
+  done
+  passes "git config alias.g '!git log --oneline'"
+}
+
 # HOLD pr1706-r1 P2-1: la lista de la orden se parte con + o * (concatenación, desempaquetado).
 @test "HOLD pr1706-r1 P2-1: intérpretes con la lista de gh concatenada o desempaquetada bloquean" {
   both_block "python3 -c \"import subprocess as s;s.run(['gh']+['pr','merge','1'])\""
