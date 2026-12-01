@@ -185,3 +185,49 @@ PY
   b=$(echo "$output" | jq_py '[(k, f["versioned_tokens"]) for k, f in sorted(d["frontends"].items())]')
   [ -n "$a" ] && [ "$a" = "$b" ]
 }
+
+# P1-1 (revisión r1): Claude Code carga sin @import todo .claude/rules/**/*.md y CLAUDE.local.md.
+@test "frontends: .claude/rules/**/*.md cuenta en claude y no en opencode; sin .md ni paths: condicionales" {
+  mkroot
+  mkdir -p "$T/r/.claude/rules/domain"
+  printf 'regla sintetica\n' > "$T/r/.claude/rules/domain/x.md"
+  printf '{}\n' > "$T/r/.claude/rules/rule-manifest.json"
+  printf -- '---\npaths:\n  - "src/**"\n---\ncondicional\n' > "$T/r/.claude/rules/cond.md"
+  CONTEXT_FIXED_ROOT="$T/r" run --separate-stderr bash "$S" --frontends --json
+  [ "$status" -eq 0 ]
+  cc=$(echo "$output" | jq_py '" ".join(p["name"] for p in d["frontends"]["claude"]["pieces"])')
+  oc=$(echo "$output" | jq_py '" ".join(p["name"] for p in d["frontends"]["opencode"]["pieces"])')
+  [ "$cc" = "CLAUDE.md docs/a.md .claude/rules/domain/x.md" ]
+  [[ "$oc" != *rules* ]]
+  [[ "$cc" != *cond.md* ]] && [[ "$cc" != *rule-manifest* ]]
+  # lo condicional no se cuenta, pero queda declarado en la salida
+  [ "$(echo "$output" | jq_py 'd["frontends"]["claude"]["conditional_rules"]')" = "1" ]
+}
+
+@test "frontends: .claude/rules/ gitignored y CLAUDE.local.md cuentan como locales con etiqueta, sin ruta" {
+  mkroot
+  mkdir -p "$T/r/.claude/rules"
+  printf '.claude/rules/priv.local.md\nCLAUDE.local.md\n' >> "$T/r/.gitignore"
+  printf 'SecretoRegla999\n' > "$T/r/.claude/rules/priv.local.md"
+  printf 'SecretoLocal888\n' > "$T/r/CLAUDE.local.md"
+  CONTEXT_FIXED_ROOT="$T/r" run --separate-stderr bash "$S" --frontends --json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq_py 'sum(1 for p in d["frontends"]["claude"]["pieces"] if p["kind"]=="local")')" = "2" ]
+  [ "$(echo "$output" | jq_py 'sum(1 for p in d["frontends"]["opencode"]["pieces"] if p["kind"]=="local")')" = "0" ]
+  [[ "$output$stderr" != *Secreto* ]] && [[ "$output$stderr" != *priv.local* ]] && [[ "$output$stderr" != *CLAUDE.local* ]]
+}
+
+@test "frontends: --versioned (trinquete) no cambia por las reglas de .claude/rules" {
+  mkroot
+  mkdir -p "$T/r/.claude/rules"; printf 'regla\n' > "$T/r/.claude/rules/x.md"
+  CONTEXT_FIXED_ROOT="$T/r" run --separate-stderr bash "$S" --versioned --json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq_py '" ".join(p["name"] for p in d["pieces"])')" = "CLAUDE.md docs/a.md" ]
+}
+
+@test "frontends: el repo real cuenta sus reglas versionadas de .claude/rules en claude" {
+  run --separate-stderr bash "$S" --frontends --json; [ "$status" -eq 0 ]
+  n=$(echo "$output" | jq_py 'sum(1 for p in d["frontends"]["claude"]["pieces"] if p["name"].startswith(".claude/rules/"))')
+  want=$(git -C "$ROOT" ls-files '.claude/rules/*.md' | wc -l | tr -d ' ')
+  [ "$n" -ge 1 ] && [ "$n" = "$want" ]
+}
