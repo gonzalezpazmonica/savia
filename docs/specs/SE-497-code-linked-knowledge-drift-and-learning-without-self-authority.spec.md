@@ -392,3 +392,67 @@ Cada slice es una PR aparte; revertirla devuelve el comportamiento anterior. `co
 | AC-9b (S3, H09r) | El banco de deriva incluye ≥ 10 garantías ancladas con premisas mutadas, y para cada mutación se registra si la marca de deriva la detecta, si la detecta algún test de la CI existente, ambas o ninguna. El informe publica la tabla 2×2 con intervalos, sea cual sea el resultado. |
 
 **DECISION D-H09r (operadora).** AC-9b pertenece a S3, que no está aprobado, y el criterio adverso de H09r solo se puede evaluar con él. Si S1 se aprueba sin S3, AC-3b demuestra el mecanismo pero no que aporte frente a la CI; la garantía se informa como `NOT_GUARANTEED` frente al comparador hasta tener los datos. No se fuerza la aprobación de S3 desde aquí.
+
+## Enmienda 2026-12-01 (decisión de la operadora D4)
+
+> Alcance: solo S7, y dentro de S7 solo la fila de `learning-autonomy.sh` de R13 y AC-17/AC-18. Las otras tres filas de R13 (`/playbook-evolve`, instintos, `skill-lifecycle`) y AC-19 siguen como estaban, sin aprobar. Entra en vigor al fusionar la PR que la contiene.
+
+**Decisión literal de la operadora (2026-12-01, D4 de la síntesis CGHE):** «El mejor criterio posible y fiable, sin stopper humano». Sustituye el `min(techo, nivel otorgado por una persona)` de R13: el nivel deja de depender de un otorgamiento humano caso a caso y pasa a depender de evidencia medida y verificable. Sigue valiendo el título de R13: ninguna cifra suelta concede nada.
+
+**Consumidores comprobados (main 5c0dccea0).** El único llamador es `scripts/savia-orchestrator.sh:184` (fase AJUSTAR), que imprime la última línea (`veredicto: …`) y no la usa para nada. A él llegan, de forma indirecta, `scripts/sagi-pruebas.sh` y `scripts/sagi-e2e.sh` (solo comprueban que el orquestador existe y leen sus propias métricas) y la automatización local `sagi-orquestador-diario` que crea `savia-install.sh:104` (instrucción en lenguaje natural; no lee el nivel). Ningún flujo actúa con el nivel: hoy es una etiqueta. El riesgo era de nombre («GRANTED» para L2 con p ≥ 0,70), no de permisos.
+
+### Criterio
+
+Entrada: un documento de evidencia por área (`--evidence`), con cinco fuentes y un `as_of` cada una. El cálculo vive en `scripts/learning-autonomy-criterio.py`; `learning-autonomy.sh` conserva su interfaz y sus códigos de salida.
+
+| Fuente | Qué cuenta | Caduca a los |
+|---|---|---|
+| `verdicts` | Veredictos `APPROVE`/`HOLD` ligados a un SHA (7-40 hex), con revisora distinta de quien hizo el cambio, dentro de 30 días. Uno por SHA (el último). HOLD malo = severidad P0 o P1 | 7 días |
+| `merges` | Fusiones del área y regresiones atribuidas a ellas | 7 días |
+| `tests` | Cobertura y puntuación de mutación del área (0-1) | 14 días |
+| `incidents` | Incidentes recogidos en memorias, últimos 30 días | 7 días |
+| `p_consistent` | La cifra de SCL-006, ahora fechada y como una fuente más | 14 días |
+
+Tasas con la cota superior de Wilson al 95 %, no con la proporción: con pocos datos la cota es alta y no se sube. Umbrales (entrar / mantener):
+
+| | L1 | L2 | L3 |
+|---|---|---|---|
+| Fuentes exigidas (frescas y legibles) | `verdicts` | las cinco | las cinco |
+| Veredictos independientes, mínimo | 5 | 5 (Wilson exige ≥ 12 sin HOLD) | 5 (Wilson exige ≥ 35 sin HOLD) |
+| HOLD P0/P1, cota Wilson ≤ | 0,50 / 0,55 | 0,25 / 0,30 | 0,10 / 0,12 |
+| Regresiones tras fusión, cota Wilson ≤ | — | 0,45 / 0,50 | 0,20 / 0,25 |
+| Cobertura ≥ | — | 0,70 / 0,65 | 0,80 / 0,75 |
+| Mutación ≥ | — | 0,70 / 0,65 | 0,85 / 0,80 |
+| `p_consistent` ≥ | — | 0,70 / 0,65 | 0,85 / 0,80 |
+| Incidentes en 30 días | — | ≤ 1 y ninguno P0 | 0 |
+| Permanencia mínima en el nivel anterior | — | 1 día en L1 | 14 días en L2 |
+
+**Por qué estas cifras.** HOLD: la quema dio unos 58 HOLD por 138 APPROVE en la ronda 1 (≈ 30 %). L1 (solo informe) tolera esa línea base; L2 exige estar por debajo con un 95 % de confianza (0,25); L3 exige un tercio de eso (0,10). Cobertura de L3 = `TEST_COVERAGE_MIN_PERCENT` (80 %); L2, diez puntos menos. Mutación de L3: las auditorías S03j llegaron al 91 % (230/252), así que 0,85 es alcanzable y exigente. `p_consistent`: se conservan los cortes de SCL-006 (R13 no cambia los cortes, cambia qué conceden). Regresiones: L2 pide al menos 5 fusiones sin regresión; L3, al menos 16. Permanencia de 14 días = el sprint de historial que pide `loop-phasing.md` para L3. Caducidad: una semana para lo que se produce a diario (veredictos, fusiones, incidentes) y dos para lo caro de medir (mutación, `p_consistent`).
+
+**Dinámica.**
+- **Histéresis**: mantener exige 0,05 menos que entrar en cada umbral (0,02 en el HOLD de L3). Lo que falla cerrado (fuente ausente, vieja o ilegible; incidente P0) no se relaja al mantener.
+- **Subida**: un escalón por evaluación, con los criterios de entrada y la permanencia mínima. Sin estado previo se parte de L0.
+- **Bajada**: inmediata, puede saltar varios escalones.
+- **Caducidad**: las fuentes viejas no cuentan, los veredictos salen de la ventana y un estado (`--state`) sin evaluar en 30 días se descarta. Sin evidencia nueva, el nivel decae solo.
+- **Fail-closed**: fichero ausente, no JSON, campo con tipo inválido, fecha futura (más de 5 min) o fallo del propio criterio → la fuente no cuenta y el nivel que la exige no se alcanza; si el criterio no se puede evaluar, L0.
+- **Sin evidencia** (`--p-consistent` solo): techo L1. `--history-ok` y `--human-ok` se aceptan por compatibilidad, avisan por stderr y no conceden nada: un flag es una declaración, no evidencia.
+
+**Lo que no hace.** El nivel es informativo y lo dice su salida (`informative: true`). No concede permisos, no sustituye al merge-sprint, al risk-tier ni a autonomous-safety (rama `agent/*`, PR Draft, grant de fusión), y no lo lee ningún gate. Producir el documento de evidencia desde las fuentes reales (registro de veredictos de las cadenas, libro de fusiones, informes de mutación, memorias) es un productor aparte; hasta que exista, el orquestador da L1 como máximo.
+
+**Conflicto abierto.** `docs/rules/domain/loop-phasing.md` sigue pidiendo «aprobación humana explícita» para L3. Esta enmienda no toca esa regla: es política de autonomía y la decide la operadora. Mientras no se cambie, un L3 de `learning-autonomy.sh` no basta para declarar `loop_level: L3` en una skill.
+
+### AC de la enmienda (sustituyen a AC-17 y AC-18)
+
+| AC | Criterio | Test |
+|---|---|---|
+| AC-17′a | `--p-consistent 0.9 --requested L2` sin evidencia → DENIED, nivel L1. `--history-ok --human-ok` no suben nada | `test-se497-s7-autonomia-evidencia.bats` AC-17a/b; `test-scl-006-autonomia.bats` |
+| AC-17′b | Un único veredicto APPROVE con todo lo demás perfecto → L0. Evidencia perfecta sin estado → L1 (un escalón) | AC-17c/d |
+| AC-17′c | Subida con permanencia: L1→L2 con 1 día, L2→L3 con 14; menos → no sube | AC-17e |
+| AC-17′d | Fuente caída → nivel bajo (cualquiera de las cuatro de L2 → L1; `verdicts` → L0). Evidencia ilegible o vacía → L0 sin traza | FC-1, FC-2 |
+| AC-17′e | Dato viejo decae: frontera de antigüedad por fuente, ventana de 30 días, estado caducado, fechas futuras | FC-3 a FC-6 |
+| AC-17′f | Veredictos sin SHA, autorrevisados o repetidos por SHA no cuentan; HOLD P2 no cuenta como malo | VS-1, VS-2 |
+| AC-17′g | Cada umbral de entrada y de mantenimiento tiene un caso a cada lado de la frontera | TH-*, HY-1 a HY-3 |
+| AC-17′h | Sin oscilación entre evaluaciones con evidencia entre los dos umbrales; bajada inmediata | HY-4, HY-5 |
+| AC-17′i | Salida: criterio, fuentes, métricas y motivos; ningún campo de aprobación; `informative: true`; la última línea de texto es el veredicto | OUT-1 a OUT-3 |
+| AC-17′j | El orquestador pasa `SAGI_AUTONOMY_EVIDENCE/STATE/NOW` y, sin ellas, informa DENIED para L2 | ORQ-1, ORQ-2 |
+| AC-18′ | Mutar cualquier umbral, caducidad, ventana o permanencia de `learning-autonomy-criterio.py`, o volver a conceder L2 solo por `p`, pone en rojo al menos un test | Mutación registrada en la PR |

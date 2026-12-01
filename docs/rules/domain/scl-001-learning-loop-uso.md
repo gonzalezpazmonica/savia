@@ -26,7 +26,10 @@ bash scripts/learning-guard.sh --loop-dir scripts/ [--expect-constitution-sha256
 # SCL-004 — divergencia grafo-modelo (Labs L1)
 bash scripts/learning-divergence.sh --claim "<declaracion>" --graph-query "<tema>" \
   --threshold 0.6 [--propose]
-# SCL-006 — autonomía graduada por p_consistent
+# SCL-006 + SE-497 S7 (D4) — autonomía por evidencia combinada (informativa)
 bash scripts/learning-autonomy.sh --p-consistent 0.8 --requested L2
-#   p<0.5→L0 · 0.5-0.7→L1 · 0.7-0.85→L2 · ≥0.85→L3 (+historial+humano)
+#   sin evidencia: p<0.5→L0 · p≥0.5→L1 (techo); ninguna cifra suelta da L2/L3
+bash scripts/learning-autonomy.sh --evidence ev.json --state estado.json --requested L2
+#   veredictos por SHA (Wilson), regresiones, cobertura/mutación, incidentes, p fechado;
+#   histéresis, caducidad y fail-closed (umbrales en la enmienda D4 de SE-497)
 ```

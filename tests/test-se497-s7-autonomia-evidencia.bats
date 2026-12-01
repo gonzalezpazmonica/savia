@@ -15,7 +15,8 @@ setup_file() {
 }
 
 setup() {
-  AUT="$REPO_ROOT/scripts/learning-autonomy.sh"
+  # LA_AUT permite ejecutar la suite contra una copia mutada (auditoría de mutación)
+  AUT="${LA_AUT:-$REPO_ROOT/scripts/learning-autonomy.sh}"
   GEN="$BATS_TEST_TMPDIR/gen.py"
   cat > "$GEN" <<'PY'
 import datetime as dt, json, sys
@@ -94,7 +95,8 @@ chk() {
 @test "AC-17b: --history-ok y --human-ok declarados no suben nada (no son evidencia)" {
   run bash "$AUT" --p-consistent 0.99 --requested L3 --history-ok --human-ok --json
   [ "$status" -eq 1 ]
-  python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["allowed"]=="L1" and d["criterion"]=="p_only", d' "$output"
+  python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["allowed"]=="L1" and d["criterion"]=="p_only", d' "${lines[-1]}"
+  [[ "$output" == *"no conceden nada"* ]]
 }
 
 @test "AC-17c: evidencia de L3 sin estado previo sube un solo escalón (L0→L1)" {
