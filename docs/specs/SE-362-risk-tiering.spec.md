@@ -149,11 +149,12 @@ Lista exacta (la fija la operadora; en el código vive como constante de `risk-t
 | N10 | `scripts/operator-grant.sh`, `config/operator-grant-signers`, `scripts/push-pr.sh` | grant de merge de SE-343 y su raíz de confianza |
 | N11 | `docs/rules/domain/savia-core.md`, `scripts/generate-savia-core.py` | copia generada de las reglas de autonomía que se carga en cada turno |
 | N12 | `.github/workflows/**` | definen la CI que §E.4 exige en verde: una PR que los cambie correría su propia versión |
+| N13 | `docs/rules/domain/savia-ethical-principles.md` | **provisional, pendiente de la operadora (§E.10)**: §3 y §9 («la IA propone, el humano dispone») definen autoridad. Mientras ella no decida, cuenta como núcleo (lo más restrictivo) |
 
 N1-N7 los enumeró la operadora (N7 añade `opencode.json`, el fichero de permisos de OpenCode, por
 simetría con los de `.claude`; N6 añade `AGENTS.md`, la regla de autoridad humana de OpenCode, por la
 misma simetría: hasta ahora se listaba como tier 4 en `autonomous-safety-merge-sprint.md` aunque el
-clasificador lo dejaba en tier 1). N8-N12 los añade esta enmienda aplicando su criterio («todo lo que
+clasificador lo dejaba en tier 1). N8-N13 los añade esta enmienda aplicando su criterio («todo lo que
 define quién fusiona y con qué autoridad»); cada uno lleva su motivo. Si la operadora quita alguno, se quita
 de la constante y de esta tabla en la misma PR.
 
@@ -166,8 +167,9 @@ llamarlo, entra en N9 en esa misma PR.
 **Tier 4 (no núcleo).** Todo lo demás que hoy es tier 4: guardas de `.claude/hooks/`,
 `.claude/enterprise/hooks/` y `.opencode/`, `scripts/*-guard.*`, `scripts/savia-control*`, el puente
 (`scripts/savia-bridge*`, `scripts/bridge_auth.py`), los `CLAUDE.md` que no son el de la raíz, las
-suites del freno, `docs/rules/domain/savia-ethical-principles.md`, `radical-honesty.md` y los paths
-críticos de `TIER_4_PATHS` (infra, prod, PII).
+suites del freno, `radical-honesty.md` y los paths críticos de `TIER_4_PATHS` (infra, prod, PII).
+`radical-honesty.md` define el tono, no quién fusiona; además, cambiarlo obliga a regenerar
+`savia-core.md` (N11) y la PR pasa a ser núcleo.
 
 ### E.3 Veredicto externo: que no lo pueda falsificar un agente de Claude
 
@@ -324,7 +326,7 @@ proveedor.
 
 Clasificador:
 
-- **AC-E1** Cada ruta N1-N12 (también en mayúsculas distintas) da `tier 4, core true`; un hook de
+- **AC-E1** Cada ruta N1-N13 (también en mayúsculas distintas) da `tier 4, core true`; un hook de
   `.claude/hooks/`, `scripts/x-guard.sh` y `docs/CLAUDE.md` dan `tier 4, core false`.
 - **AC-E1b** Un diff con `opencode.json` sola da `tier 4, core true`, y lo mismo cada ruta del núcleo
   que hoy es tier 1-3: nunca entra en `merge-sprint` como tier 1, 2 o 3.
@@ -393,6 +395,16 @@ Calidad de la verificación (TDD cruzado y mutación):
 2. Savia escribe la suite de Claude (AC-E1..E20) en una rama propia.
 3. Codex implementa §E.7 con su suite y la auditoría de mutación. Esa PR es núcleo: la fusiona ella.
 4. Primer uso con #1769 y #1770 como piloto, con el informe del sprint delante de la operadora.
+
+### E.10 Decisiones pendientes de la operadora
+
+Esta enmienda no las decide; las resuelve ella al revisar la PR. Mientras tanto rige la opción más
+restrictiva.
+
+1. **Principios éticos** (`docs/rules/domain/savia-ethical-principles.md`). Su §3 y su §9 dicen quién
+   decide lo irreversible, que es su criterio de núcleo. Si quedaran como tier 4 no núcleo, Codex y dos
+   instancias de Claude podrían fusionar un cambio de esas secciones. Por defecto, núcleo (N13). Si ella
+   lo quiere fuera, se quita N13 de la tabla y de la constante en la misma PR.
 
 ---
 

@@ -13,13 +13,13 @@ setup() {
   cp "$SPEC" "$MS"
 }
 
-# mutate <fichero> <regex> <nuevo>: sustitución por regex; falla si no casa.
+# mutate <fichero> <regex> <nuevo>: sustitución por regex (\1 expande el grupo); falla si no casa.
 mutate() {
   python3 -I - "$1" "$2" "$3" <<'PY'
 import re, sys
 p, pat, new = sys.argv[1:4]
 s = open(p, encoding="utf-8").read()
-t, n = re.subn(pat, lambda m: new, s, count=1)
+t, n = re.subn(pat, lambda m: m.expand(new), s, count=1)
 if not n:
     sys.exit("mutación sin efecto: " + pat[:60])
 open(p, "w", encoding="utf-8").write(t)
