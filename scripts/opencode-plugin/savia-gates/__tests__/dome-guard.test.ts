@@ -69,7 +69,7 @@ function payloadText(c: any, ws: string): string {
 async function runCase(table: any, c: any): Promise<{ decision: string; reason: string }> {
   const ws = await workspace(table, c)
   const env = sub(c.env ?? {}, ws) as Record<string, string>
-  return decidePayload(payloadText(c, ws), ws, { SAVIA_SPACE_DOMES_FILE: env.SAVIA_SPACE_DOMES_FILE, SAVIA_DOME_READ_DIR: MARKS })
+  return decidePayload(payloadText(c, ws), ws, { ...env, SAVIA_SPACE_DOMES_FILE: env.SAVIA_SPACE_DOMES_FILE, SAVIA_DOME_READ_DIR: MARKS })
 }
 
 test("every shared case gives the expected decision and reason", async () => {
