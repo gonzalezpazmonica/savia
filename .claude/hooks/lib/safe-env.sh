@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# safe-env.sh — binarios de confianza para los guards de autoridad (barrido-rutas 3, L10).
+# safe-env.sh — binarios de confianza para los guards de autoridad.
 #
 # El PATH heredado por la sesión empieza por directorios que el propio agente puede escribir
 # (~/.savia/node/bin, ~/.local/bin, ~/.bun/bin, a veces /usr/local/bin). Un `jq` plantado ahí que

@@ -36,7 +36,7 @@ import { posix, dirname, isAbsolute, resolve, join } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { bashExecutable } from "../lib/bash-runtime.ts";
-import { trustedBin, trustedBinDirs } from "../lib/trusted-bin.ts";
+import { trustedBin, trustedBinDirs, trustedDirs } from "../lib/trusted-bin.ts";
 
 // ── Daemon path REMOVED 2026-05-06 (OpenCode-native migration) ──────────
 // Shield daemons no longer run. Guard relies on inline regex + base64
@@ -78,34 +78,44 @@ async function readExistingFile(filePath: string): Promise<string> {
   }
 }
 
-// ── Exención de destinos privados limitada a lo que git ignora (barrido-rutas 1) ──
+// ── Exención de destinos privados limitada a lo que git ignora ──
 //
 // El nombre del directorio no basta: en el repo público hay más de 1600 ficheros versionados bajo
 // projects/. Dentro de un repo git el destino solo es privado si git lo ignora (un fichero versionado
-// nunca lo está); fuera de todo repo se conserva la exención por patrón. Sin git no se puede saber:
-// se escanea. Mismo criterio que el gate bash.
+// nunca lo está); fuera de todo repo se conserva la exención por patrón. Mismo criterio que el gate bash.
+// git sale de un directorio de confianza (uno plantado delante en PATH que sale con 128 dejaba exento
+// todo projects/), sin configuración global ni del sistema (un ~/.gitconfig roto hacía lo mismo) y en
+// inglés: solo «not a git repository» cuenta como fuera de repo; cualquier otro error, o no tener git
+// de confianza, escanea.
 
-// git solo de directorios de confianza (paridad con .claude/hooks/lib/safe-env.sh): un `git` plantado
-// delante en el PATH que sale 128 se leía como «fuera de todo repo» y reabría la exención.
+// El binario sale solo de directorios de confianza (paridad con .claude/hooks/lib/safe-env.sh): uno
+// plantado delante en el PATH que sale 128 se leía como «fuera de todo repo» y reabría la exención.
 // Además, solo cuenta lo que ignora el propio repo: la configuración global/de sistema (excludesFile en
 // ~/.gitconfig o ~/.config/git/ignore) y la inyectada por entorno (GIT_CONFIG_COUNT/PARAMETERS) la puede
 // escribir el agente, y un `*` ahí hacía «ignorado» cualquier destino (revisión #1698 r1, P2-3).
-const SAFE_GIT_ENV = (() => {
+function gitEnv(): NodeJS.ProcessEnv {
+  // Se construye en cada llamada: los cambios de entorno posteriores a la carga del módulo cuentan.
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) if (!k.startsWith("GIT_")) env[k] = v;
-  return { ...env, PATH: trustedBinDirs().join(":"), LC_ALL: "C", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
-})();
-// excludesFile explícito vacío: sin él, git usa por defecto $XDG_CONFIG_HOME/git/ignore aunque no haya
+  delete env.LANGUAGE;
+  const out: NodeJS.ProcessEnv = { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" };
+  if (process.platform !== "win32") out.PATH = trustedBinDirs().join(":");
+  return out;
+}
+
+function gitExecutable(): string | null {
+  return process.platform === "win32" ? "git" : trustedBin("git");
+}
+
+// excludesFile explícito vacío: sin él, se usa por defecto $XDG_CONFIG_HOME/git/ignore aunque no haya
 // configuración global.
 const NO_GLOBAL_EXCLUDES = ["-c", "core.excludesFile=/dev/null"];
-const TRUSTED_GIT = trustedBin("git");
 
 // Solo «not a git repository» significa fuera de todo repo; cualquier otro error (dubious ownership,
 // índice roto…) no permite saberlo y se escanea.
 const NOT_A_REPO_RX = /not a git repository/i;
 
 export function isGitIgnoredDestination(path: string): boolean {
-  if (!TRUSTED_GIT) return false; // sin git de confianza: escanear
   const abs = isAbsolute(path) ? path : resolve(process.cwd(), path);
   let dir = dirname(abs);
   while (dir !== dirname(dir)) {
@@ -116,22 +126,58 @@ export function isGitIgnoredDestination(path: string): boolean {
     }
     dir = dirname(dir);
   }
-  const top = spawnSync(TRUSTED_GIT, [...NO_GLOBAL_EXCLUDES, "-C", dir, "rev-parse", "--show-toplevel"], { env: SAFE_GIT_ENV, encoding: "utf-8" });
+  const git = gitExecutable();
+  if (!git) return false; // sin git de confianza: escanear
+  const env = gitEnv();
+  const top = spawnSync(git, [...NO_GLOBAL_EXCLUDES, "-C", dir, "rev-parse", "--show-toplevel"], { env, encoding: "utf-8" });
   if (top.error) return false; // sin git: escanear
-  if (top.status !== 0) return NOT_A_REPO_RX.test(top.stderr || ""); // fuera de todo repo; otro error: escanear
-  const ign = spawnSync(TRUSTED_GIT, [...NO_GLOBAL_EXCLUDES, "-C", dir, "check-ignore", "-q", "--", abs], { env: SAFE_GIT_ENV });
+  if (top.status !== 0) return NOT_A_REPO_RX.test(String(top.stderr ?? "")); // fuera de todo repo; otro error: escanear
+  const ign = spawnSync(git, [...NO_GLOBAL_EXCLUDES, "-C", dir, "check-ignore", "-q", "--", abs], { env });
   return !ign.error && ign.status === 0;
+}
+
+// bash del clasificador: SAVIA_BASH si la operadora lo fija, el de Git for Windows en Windows y, en el
+// resto, solo uno de confianza (uno plantado delante en PATH podía inventarse el veredicto).
+function classifierBash(): string | null {
+  if (process.env.SAVIA_BASH) return process.env.SAVIA_BASH;
+  if (process.platform === "win32") return bashExecutable();
+  return trustedBin("bash");
+}
+
+// Entorno de los scripts del clasificador (paridad con savia_safe_path de .claude/hooks/lib/safe-env.sh):
+// los hijos resuelven jq, python3 y curl por PATH, así que heredar el PATH del agente dejaba que un jq
+// plantado en ~/.local/bin se inventara el ALLOW del decisor; BASH_ENV/ENV cargaban código antes del
+// script y PYTHON* redirigían los módulos de python3. En Windows no hay lista de confianza: PATH intacto.
+const CLASSIFIER_ENV_DROP = [
+  "BASH_ENV", "ENV", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_EXEC_PATH", "GIT_CEILING_DIRECTORIES",
+  "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP",
+];
+
+export function classifierEnv(src: NodeJS.ProcessEnv = process.env, platform: string = process.platform): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...src };
+  for (const k of CLASSIFIER_ENV_DROP) delete env[k];
+  if (platform !== "win32") {
+    const dirs = trustedDirs(src);
+    env.PATH = dirs.length ? dirs.join(":") : "/usr/bin:/bin";
+  }
+  return env;
 }
 
 // Fixtures de tests (SPEC-032): directorio deliberadamente exento, contiene credenciales de mentira.
 const TEST_FIXTURES_RX = /(^|\/)tests\/fixtures\//;
-const PUBLIC_PROJECT_RX = /(^|\/)projects\//;
+// Proyecto de producto del workspace: solo $CLAUDE_PROJECT_DIR/projects/ (ruta relativa resuelta desde
+// cwd). Cualquier otro segmento «projects/» (docs/projects/, otro repo) no rebaja nada.
+function inWorkspaceProject(normPath: string): boolean {
+  const root = normalizePath(resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd()));
+  const abs = normalizePath(isAbsolute(normPath) ? normPath : resolve(process.cwd(), normPath));
+  return abs.startsWith(`${root.replace(/\/$/, "")}/projects/`);
+}
 
 // ── Ejecución de los scripts del clasificador con stdin ──
 
 interface RunResult { code: number | null; stdout: string; error?: Error; timedOut: boolean }
 
-function runWithInput(args: string[], input: string, timeoutMs: number): Promise<RunResult> {
+function runWithInput(bash: string, args: string[], input: string, timeoutMs: number): Promise<RunResult> {
   return new Promise((done) => {
     let stdout = "";
     let timedOut = false;
@@ -139,7 +185,7 @@ function runWithInput(args: string[], input: string, timeoutMs: number): Promise
     const finish = (r: RunResult) => { if (!settled) { settled = true; done(r); } };
     let child;
     try {
-      child = spawn(bashExecutable(), args, { stdio: ["pipe", "pipe", "ignore"] });
+      child = spawn(bash, args, { stdio: ["pipe", "pipe", "ignore"], env: classifierEnv() });
     } catch (e) {
       finish({ code: null, stdout: "", error: e as Error, timedOut: false });
       return;
@@ -190,7 +236,7 @@ export async function dataSovereigntyGate(
   if (isHookSelfRef(normPath)) return; // hooks + tests/hooks self-references
   // Proyecto de producto público: sus tests y docs usan IPs de LAN como datos de ejemplo; ahí una IP
   // interna avisa en vez de bloquear. Las credenciales bloquean igual (paridad con el gate bash).
-  const inPublicProject = PUBLIC_PROJECT_RX.test(normPath);
+  const inPublicProject = inWorkspaceProject(normPath);
 
   const content = extractContent(input, output);
   if (!content) return;
@@ -246,13 +292,15 @@ export async function dataSovereigntyGate(
   // confianza alta o hard-block determinista.
   // El clasificador lee solo los primeros 20 000 caracteres (su tope de contexto); el resto ya lo han
   // recorrido las regex deterministas. Antes no recibía el contenido por stdin (execFile sin entrada)
-  // y cualquier error se leía como «permitido» (L10): ahora una salida vacía, no JSON o sin acción
+  // y cualquier error se leía como «permitido»: ahora una salida vacía, no JSON o sin acción
   // reconocible bloquea, igual que en el gate bash.
   const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const classifyScript = join(root, "scripts/sovereignty-classify.sh");
   const decideScript = join(root, "scripts/sovereignty-decide.sh");
   if (content.length > 50 && existsSync(classifyScript) && existsSync(decideScript)) {
-    const cls = await runWithInput([classifyScript, "--context-path", normPath], content.slice(0, 20000), 25000);
+    const bash = classifierBash();
+    if (!bash) blockMalformed(normPath, "bash");
+    const cls = await runWithInput(bash, [classifyScript, "--context-path", normPath], content.slice(0, 20000), 25000);
     if (cls.error || cls.timedOut) blockMalformed(normPath, cls.timedOut ? "timeout" : "error");
     const classObj = parseObject(cls.stdout);
     if (!classObj) blockMalformed(normPath, "output");
@@ -260,7 +308,7 @@ export async function dataSovereigntyGate(
     const conf = Number(classObj.confidence ?? 0);
     const dest = isN1Destination(normPath) ? "n1" : "n4";
     // El decisor sale con 1 en BLOCK: lo que cuenta es su salida, no el código.
-    const dec = await runWithInput([decideScript, "--dest", dest], cls.stdout, 10000);
+    const dec = await runWithInput(bash, [decideScript, "--dest", dest], cls.stdout, 10000);
     if (dec.error || dec.timedOut) blockMalformed(normPath, dec.timedOut ? "timeout" : "error");
     const decObj = parseObject(dec.stdout);
     const action = decObj ? String(decObj.action ?? "") : "";

@@ -19,13 +19,13 @@ fi
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 REVIEWER="$PROJECT_DIR/scripts/action-review.py"
 
-# Sin revisor que decida: fail-closed en tier 3/4, igual que sin python3 (barrido-rutas 5: antes salía 0).
+# Sin revisor que decida: fail-closed en tier 3/4, igual que sin python3 (antes salía 0).
 fail_closed() {
   case "${SAVIA_RISK_TIER:-3}" in 1|2) exit 0 ;; *) echo "[action-review] $1; fail-closed." >&2; exit 2 ;; esac
 }
 [[ -f "$REVIEWER" ]] || fail_closed "falta $REVIEWER"
 
-# python3 de un directorio del sistema no escribible (barrido-rutas 3): uno plantado delante en PATH
+# python3 de un directorio del sistema no escribible: uno plantado delante en PATH
 # decidiría por el revisor. Solo se fija el intérprete; el PATH del revisor no cambia (lanza el CLI).
 # shellcheck source=/dev/null
 source "$(dirname "${BASH_SOURCE[0]}")/lib/safe-env.sh" 2>/dev/null || fail_closed "falta lib/safe-env.sh"

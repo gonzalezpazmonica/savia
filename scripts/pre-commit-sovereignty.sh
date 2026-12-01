@@ -76,7 +76,7 @@ done <<< "$STAGED"
 if [[ $BLOCKED -gt 0 ]]; then
   echo -e "${RED}SAVIA SHIELD: $BLOCKED file(s) contain sensitive data${NC}" >&2
   echo -e "$FINDINGS" >&2
-  echo "Move sensitive data to projects/, config.local/ or .local files." >&2
+  echo "Remove the data or keep it in a git-ignored local file (config.local/, *.local.*); tracked files under projects/ are public and blocked too." >&2
   echo "To inspect: grep -rn 'pattern' <file>" >&2
   exit 1
 fi
