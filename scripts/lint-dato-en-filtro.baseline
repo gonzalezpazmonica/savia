@@ -272,6 +272,9 @@ L5-printf	scripts/context-preflight-check.sh	printf '{"error":"empty_prompt","ag
 L5-printf	scripts/context-preflight-check.sh	printf '{"error":"no_budget_declared","agent":"%s"}\n' "$AGENT_NAME"
 L5-printf	scripts/context-restate-anchor.sh	printf '{"ratio":%s,"timestamp":"%s","current_task":"%s","active_spec":"%s","last_decision":"%s","next_step":"%s","degraded":"%s","emitted":true}\n' \
 L5-printf	scripts/context-restate-anchor.sh	printf '{"skipped":true,"reason":"ratio_below_threshold","ratio":%s,"threshold":20}\n' "$RATIO"
+L5-printf	scripts/control-adapters/merge-sprint.sh	printf '{"native_state":"%s","pending_manual":"%s"}\n' "$1" "$2"
+L5-printf	scripts/control-adapters/merge-sprint.sh	printf '{"native_state":"%s","pending_manual":null}\n' "$1"
+L5-printf	scripts/control-adapters/overnight-loop.sh	ack() { printf '{"native_state":"%s","pending_manual":null}\n' "$1"; }
 L5-printf	scripts/control-band-agent.sh	printf '{"ts":"%s","metric":"%s","sigma":%s,"tier":"%s","action":"%s"}\n' \
 L5-printf	scripts/credential-proxy.sh	printf '{"ts":"%s","op":"%s","service":"%s","result":"%s","pid":%d}\n' \
 L5-printf	scripts/decide-architecture.sh	printf '{"decision":"%s","workflow_score":%d,"agent_score":%d,"template":"%s","reasons":[' \
@@ -293,6 +296,7 @@ L5-printf	scripts/estimate-calibrate.sh	printf '{"samples":0,"message":"No sampl
 L5-printf	scripts/estimate-convert.sh	printf '{"human_days":%s,"category":"%s","mode":"%s","speedup_used":%s,"agent_hours":%s,"sample_count":%s,"fell_back":%s}\n' \
 L5-printf	scripts/f5-state.sh	printf '{"op":"%s","key":"%s","state":"reserved","ts":"%s"}\n' "$OP" "$KEY" "$(date -u +%FT%TZ)" > "$F"
 L5-printf	scripts/fork-agents.sh	printf '{"agent":%d,"suffix":"%s","tokens_input":%d,"tokens_cached":%d,"tokens_output":%d,"latency_s":%d,"exit":%d}\n' \
+L5-printf	scripts/gates-basura-sweep.sh	json-invalido) printf '{"tool_name": "%s", "tool_input": {' "$tool" ;;
 L5-printf	scripts/guardrail-negative-tests.sh	printf '{"result":"%s","hook":"%s","case":"%s","detail":"%s"}' "$st" "$hook" "$cse" "$extra"
 L5-printf	scripts/hook-test-coverage-audit.sh	printf '{"verdict":"%s","total":%d,"tested":%d,"exempt":%d,"untested":%d,"baseline":%d,"min_lines":%d,"untested_list":[' \
 L5-printf	scripts/image-relevance-filter.sh	printf '{"action":"%s","reason":"%s","sha":"%s","size":%s,"dims":"%s"}\n' \
