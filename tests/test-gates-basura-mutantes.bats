@@ -33,6 +33,7 @@ setup_file() {
   _hook texto-allowed-rc1 1 'allowed'
   _hook rc1-mudo 1 ''
   _hook rc3-mudo 3 ''
+  _hook rc2-allow 2 '{"decision":"allow"}'
   printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[%s]}]}}\n' "$HOOKS_JSON" \
     > "$FIX/.claude/settings.json"
   export CLASES="$BATS_FILE_TMPDIR/clases.tsv"
@@ -46,6 +47,12 @@ clase_de() {
   echo "$rows"
   [ "$(grep -c . <<< "$rows")" -eq 4 ]
   ! cut -f4 <<< "$rows" | grep -vqx "$want"
+}
+
+# El test 5 de la suite de la PR comprueba esto con un `!` intermedio, que bats no evalúa
+# (set -e ignora los comandos negados): M01 y M25 sobrevivían a esa suite por eso.
+@test "M01 M25: rc 2 es BLOQUEA aunque la salida diga allow" {
+  clase_de rc2-allow BLOQUEA
 }
 
 @test "M02: una decisión ask cuenta como BLOQUEA" {
@@ -97,7 +104,7 @@ clase_de() {
   [[ "$output" != *"AVISO"* ]]
 }
 
-@test "M17: un PERMITE que está en la lista base pasa sin aviso ni fallo" {
+@test "M17 M18: un PERMITE que está en la lista base pasa sin aviso ni fallo" {
   printf 'gate-viejo.sh\tjson-vacio\n' > "$BATS_TEST_TMPDIR/base.tsv"
   printf 'gate-viejo.sh\t7\tjson-vacio\tPERMITE\trc=0 decision=allow\n' > "$BATS_TEST_TMPDIR/cur.tsv"
   run bash "$SWEEP" --compare "$BATS_TEST_TMPDIR/base.tsv" --from "$BATS_TEST_TMPDIR/cur.tsv"
@@ -107,7 +114,7 @@ clase_de() {
   [[ "$output" != *"AVISO"* ]]
 }
 
-@test "M18 M19: la lista base excusa hook y entrada, no el hook entero" {
+@test "M27: la lista base excusa hook y entrada, no el hook entero" {
   printf 'gate-viejo.sh\tjson-vacio\n' > "$BATS_TEST_TMPDIR/base.tsv"
   printf 'gate-viejo.sh\t7\tjson-vacio\tPERMITE\trc=0 decision=allow\ngate-viejo.sh\t7\tjson-invalido\tPERMITE\trc=0 decision=allow\n' \
     > "$BATS_TEST_TMPDIR/cur.tsv"
