@@ -123,6 +123,18 @@ describe('unsafePatternReason', () => {
       expect(unsafePatternReason(p), p).toBeUndefined();
   });
 
+  // r2 (cadena r1c3) P1-1: al salir de un grupo con alternancia u opcional se conservaba lo que
+  // su interior deja abierto, pero no su presupuesto de combinaciones (rw): una rama
+  // `a[ab]{0,15}a` deja abierto `[ab]` con 16 longitudes y el grupo salía con peso 2.
+  // Medidos aceptados: 9,2 s (×6, "a"×128+"!") y 7,7 s (×3 con dos cotas, "a"×128+"!").
+  it('un grupo con alternancia u opcional sale con el presupuesto de lo que deja abierto (r2 P1-1)', () => {
+    for (const p of ['(?:a[ab]{0,15}a|c)'.repeat(6) + 'x$', '(?:a[ab]{0,15}a[ab]{0,15}a|c)'.repeat(3) + 'x$',
+      '(?:a[ab]{0,15}a)?'.repeat(6) + 'x$'])
+      expect(unsafePatternReason(p), p).toMatch(/sequence.*ReDoS/);
+    for (const p of ['^(?:a[ab]{0,15}c|d)(?:e|f)x$', '^(?:[a-z]{1,10}-|x)[0-9]{1,5}$', '^[a-z]{2,8}(?:-[a-z]{2,8})?$'])
+      expect(unsafePatternReason(p), p).toBeUndefined();
+  });
+
   it('registry reexporta el mismo detector', () => {
     expect(fromRegistry).toBe(unsafePatternReason);
   });

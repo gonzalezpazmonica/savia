@@ -94,6 +94,19 @@ describe('SchemaRegistry: patrones de esquema fail-closed', () => {
     }
   });
 
+  it('grupo con alternancia u opcional con cotas solapadas en tirada: rechazado (r2 P1-1)', () => {
+    // Medido aceptado extremo a extremo antes del arreglo: 8,9 s con "a"×128+"!" (×6, 110 caracteres).
+    for (const p of ['(?:a[ab]{0,15}a|c)'.repeat(6) + 'x$', '(?:a[ab]{0,15}a[ab]{0,15}a|c)'.repeat(3) + 'x$',
+      '(?:a[ab]{0,15}a)?'.repeat(6) + 'x$']) {
+      const r = registryWith(p);
+      expect(r.listTypes(), p).not.toContain('thing');
+      expect(r.loadErrors().some(e => e.includes('thing') && /ReDoS/.test(e)), p).toBe(true);
+      const t0 = performance.now();
+      r.validate('thing', { code: 'a'.repeat(128) + '!' });
+      expect(performance.now() - t0, p).toBeLessThan(100);
+    }
+  });
+
   it('cuantificadores sin cota separados por un literal que el átomo previo no admite: aceptados', () => {
     for (const [p, ok] of [
       ['^[^@]+@[^@]+$', 'a@b'], ['^[a-z]+-[0-9]+$', 'ab-12'], ['^\\d+\\.\\d+$', '3.14'],
