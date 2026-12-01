@@ -1260,8 +1260,11 @@ VAULTS_DOME_KEYS = {"vault", "dome", "domes"}
 VAULTS_DEFAULT_READS = {"vault_read", "vault_search", "vault_list", "vault_stats", "vault_diff", "vault_log",
                         "vault_tags", "vault_introspect", "vault_graph", "vault_query", "vault_health",
                         "vault_wikilink_health"}
+# El servidor actual nunca incluye N3+ en «*», pero el guard no ve qué versión corre: con el servidor declarado local
+# y una N3+ en el registro, deniega por si acaso (defensa en profundidad), sin afirmar lo que no sabe (revisión r2 P2).
 VAULTS_LOCAL_MISMATCH = ("el servidor de cúpulas está declarado local (SAVIA_VAULTS_CLIENT=local) y la sesión es "
-                         "de nube: «*» incluiría la cúpula «{id}» ({level}). Nombra las cúpulas que quieres leer")
+                         "de nube: con «*» el guard no puede comprobar qué cúpulas lee el servidor, y la cúpula "
+                         "«{id}» es {level}. Nombra las cúpulas que quieres leer")
 
 
 def vaults_tool(permission: str) -> str | None:
