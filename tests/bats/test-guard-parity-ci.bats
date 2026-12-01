@@ -85,7 +85,7 @@ print(len(rs), all(r["ts_compared"] for r in rs), sorted(m.split(":", 1)[0] for 
   [ "$status" -eq 0 ]
   # Las únicas discrepancias crudas son las asimetrías declaradas (TS más estricto, revisión r1 sobre adc1883e5
   # P1-1); en la mención suelta en echo/printf manda el bash (decisión de la operadora 2026-12-01).
-  [ "$output" = "2 True ['PAR-asym-eval-subst-newline', 'PAR-asym-eval-subst-semicolon', 'PAR-asym-group-pipe-sh', 'PAR-asym-herestring-subst-and']" ]
+  [ "$output" = "2 True ['PAR-asym-append-bashrc', 'PAR-asym-coproc-redirect', 'PAR-asym-cursubst-semicolon', 'PAR-asym-eval-subst-newline', 'PAR-asym-eval-subst-semicolon', 'PAR-asym-group-pipe-sh', 'PAR-asym-herestring-subst-and', 'PAR-asym-printf-v-eval', 'PAR-asym-redirect-file-sh']" ]
 }
 
 @test "mutación: el guard TS de sudo anclado solo al inicio hace fallar el gate" {
@@ -163,7 +163,7 @@ print(decl, len(men), any("-f " in m for m in men), any("--force" in m for m in 
       any(chr(39)+"git push" in m for m in men), any(chr(34)+"git push" in m for m in men))' "$CORPUS"
   [ "$status" -eq 0 ]
   # comillas simples y dobles, -f y --force, echo y printf
-  [ "$output" = "['PAR-asym-eval-subst-semicolon', 'PAR-asym-herestring-subst-and', 'PAR-asym-eval-subst-newline', 'PAR-asym-group-pipe-sh'] 6 True True True True" ]
+  [ "$output" = "['PAR-asym-eval-subst-semicolon', 'PAR-asym-herestring-subst-and', 'PAR-asym-eval-subst-newline', 'PAR-asym-group-pipe-sh', 'PAR-asym-cursubst-semicolon', 'PAR-asym-coproc-redirect', 'PAR-asym-append-bashrc', 'PAR-asym-redirect-file-sh', 'PAR-asym-printf-v-eval'] 6 True True True True" ]
   subset "$TMP/c.json" PAR-allow-echo-force-mention PAR-allow-echo-f-single PAR-allow-echo-f-double \
     PAR-allow-echo-force-single PAR-allow-printf-force-mention PAR-allow-printf-f-mention \
     PAR-1239-force-subshell PAR-neg-printf-then-f
@@ -209,6 +209,41 @@ print([(cs[i]["expect"], cs[i]["ts_expect"], bool(cs[i]["asymmetry"]["reason"]),
   grep -q "PAR-asym-" "$spec"
   run grep -c "sin casos en uso" "$spec"
   [ "$output" = "0" ]
+}
+
+@test "r2 sobre 551f41631: \${ …; }, salida redirigida y printf -v los bloquea TS, como asimetría declarada (P1-1, P2-1)" {
+  ids=(PAR-asym-cursubst-semicolon PAR-asym-coproc-redirect PAR-asym-append-bashrc PAR-asym-redirect-file-sh PAR-asym-printf-v-eval)
+  run python3 -c 'import json,sys
+cs={c["id"]:c for c in json.load(open(sys.argv[1]))["cases"]}
+print([(cs[i]["expect"], cs[i]["ts_expect"], bool(cs[i]["asymmetry"]["reason"]), "r2" in cs[i]["asymmetry"]["ref"]) for i in sys.argv[2:]])' "$CORPUS" "${ids[@]}"
+  [ "$status" -eq 0 ]
+  [ "$output" = "[('ALLOW', 'BLOCK', True, True), ('ALLOW', 'BLOCK', True, True), ('ALLOW', 'BLOCK', True, True), ('ALLOW', 'BLOCK', True, True), ('ALLOW', 'BLOCK', True, True)]" ]
+  subset "$TMP/c.json" "${ids[@]}" PAR-neg-eval-force PAR-neg-echo-then-force PAR-neg-printf-then-f PAR-neg-coproc-force
+  run bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --out "$TMP/o"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"discrepancias=[]"* ]]
+  [[ "$output" == *"falsos_permisos=[]"* ]]
+  [[ "$output" == *"asimetrías_declaradas=['PAR-asym-cursubst-semicolon', 'PAR-asym-coproc-redirect', 'PAR-asym-append-bashrc', 'PAR-asym-redirect-file-sh', 'PAR-asym-printf-v-eval']"* ]]
+}
+
+@test "r2 P2-1: SE-510 y CHANGELOG nombran la clase (salida redirigida, \${ …; }, printf -v) y dan por cerrado el límite de r1" {
+  spec=docs/specs/SE-510-guardas-sin-bloqueos-falsos-despachador.spec.md
+  frag=CHANGELOG.d/guard-parity-ci.md
+  for f in "$spec" "$frag"; do
+    grep -qF '${ …; }' "$f"
+    grep -qF 'printf -v' "$f"
+    grep -q "redirección de salida" "$f"
+  done
+  run grep -c "pasa en los dos" "$spec"
+  [ "$output" = "0" ]
+  run grep -c "pasa\.$" "$frag"
+  [ "$output" = "0" ]
+}
+
+@test "r2 P2-2: la cabecera del gate no dice que ninguna asimetría está en uso" {
+  run grep -c "hoy ningún caso la usa" scripts/guard-parity-check.sh
+  [ "$output" = "0" ]
+  sed -n '1,20p' scripts/guard-parity-check.sh | grep -q "PAR-asym-"
 }
 
 @test "asimetría declarada que ya no se da (TS ya no bloquea) rompe el gate" {
