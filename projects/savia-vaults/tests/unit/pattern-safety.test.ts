@@ -76,6 +76,14 @@ describe('unsafePatternReason', () => {
       expect(unsafePatternReason(p), p).toMatch(/unsupported/);
   });
 
+  // r4, hallado por el fuzz: una aserción de longitud variable vuelve a recorrer lo que consume
+  // el cuantificador de fuera (O(n³) sin anclar; 5,9 s con 1024 unidades). Solo longitud fija.
+  it('rechaza aserciones de longitud variable (r4, fuzz)', () => {
+    for (const p of ['(?=a)?-+(?![ab]*?-+\\x40)$', 'a+(?=a*b)', '^a*(?=a*$)', '(?=a{0,999}b)', '(?<!a?)b', '(?=(?:ab)+)'])
+      expect(unsafePatternReason(p), p).toMatch(/lookaround/);
+    for (const p of ['^(?!-)[a-z]+$', '^\\d+(?=px)', '^(?<=x)a$']) expect(unsafePatternReason(p), p).toBeUndefined();
+  });
+
   it('registry reexporta el mismo detector', () => {
     expect(fromRegistry).toBe(unsafePatternReason);
   });
