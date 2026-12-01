@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""SE-362 (enmienda 2026-12-01): comprobador de coherencia de la spec de tier 4 externo.
+
+Uso: python3 -I tests/se362_spec_check.py <spec.md> [<raiz-repo>]
+Exit 0 si es coherente; 1 con un motivo por línea en stderr; 2 si no se puede leer.
+
+Cubre los hallazgos de la revisión independiente r1:
+- P1-1: `is_core` implica tier 4. Toda ruta exacta del núcleo que el clasificador actual deja por
+  debajo de tier 4 está nombrada en §E.7 como subida; no queda «en tiers 1-3, core: false» ni «sin
+  cambios en el tier numérico» sin acotar; hay un AC con `opencode.json` sola → tier 4 núcleo.
+Límite declarado: lo textual solo prueba que la regla está escrita, no que el código la cumpla.
+"""
+import os
+import re
+import subprocess
+import sys
+
+ERR = []
+
+
+def err(msg):
+    ERR.append(msg)
+
+
+def amendment(text):
+    i = text.find("## Enmienda 2026-12-01")
+    if i < 0:
+        return ""
+    j = text.find("\n## ", i + 1)
+    return text[i:j if j > 0 else len(text)]
+
+
+def section(text, title):
+    i = text.find("### " + title)
+    if i < 0:
+        return ""
+    j = text.find("\n### ", i + 1)
+    return text[i:j if j > 0 else len(text)]
+
+
+def core_rows(am):
+    """{N: [rutas entre comillas invertidas]} de la tabla del núcleo."""
+    rows = {}
+    for line in am.splitlines():
+        m = re.match(r"\|\s*(N\d+)\s*\|([^|]*)\|", line)
+        if m:
+            rows[m.group(1)] = re.findall(r"`([^`]+)`", m.group(2))
+    return rows
+
+
+def current_tier(root, path):
+    try:
+        out = subprocess.run(
+            [sys.executable, "-I", os.path.join(root, "scripts/risk-tier.py"), "--diff", path, "--json"],
+            cwd=root, capture_output=True, text=True, timeout=60)
+        m = re.search(r'"tier"\s*:\s*(\d)', out.stdout)
+        return int(m.group(1)) if m else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def check_p1_1(am, root, rows):
+    e2, e7, e8 = section(am, "E.2"), section(am, "E.7"), section(am, "E.8")
+    if re.search(r"en tiers 1-3, `core: false`", e2):
+        err("P1-1: §E.2 fija «en tiers 1-3, core: false»: contradice que el núcleo sea tier 4")
+    if re.search(r"Sin cambios en el tier numérico\.", e7):
+        err("P1-1: §E.7 dice «Sin cambios en el tier numérico» sin acotarlo a rutas no núcleo")
+    if not re.search(r"`is_core`[^.\n]*⇒[^.\n]*tier[^.\n]*4", am):
+        err("P1-1: falta la regla explícita «is_core ⇒ tier 4»")
+    rt = [l for l in e7.split("\n- ") if "scripts/risk-tier.py" in l.split(":")[0]]
+    rt = rt[0] if rt else ""
+    for n, paths in sorted(rows.items()):
+        for p in paths:
+            if any(c in p for c in "*{} ") or p.endswith("/") or not os.path.isfile(os.path.join(root, p)):
+                continue
+            t = current_tier(root, p)
+            if t is None:
+                err("P1-1: no se pudo clasificar %s" % p)
+            elif t < 4 and "`%s`" % p not in rt:
+                err("P1-1: %s (%s) es tier %d hoy y §E.7 no la sube a tier 4" % (p, n, t))
+    if not re.search(r"\*\*AC-E\d+\*\*[^\n]*`opencode\.json`[^\n]*sol[ao][^\n]*tier 4[^\n]*core true", e8):
+        err("P1-1: falta el AC «opencode.json sola → tier 4, core true»")
+
+
+def main():
+    if len(sys.argv) < 2:
+        print("uso: se362_spec_check.py <spec.md> [raiz]", file=sys.stderr)
+        return 2
+    spec_path = sys.argv[1]
+    root = sys.argv[2] if len(sys.argv) > 2 else os.getcwd()
+    try:
+        text = open(spec_path, encoding="utf-8").read()
+    except (OSError, UnicodeDecodeError) as e:
+        print("no se puede leer: %s" % e, file=sys.stderr)
+        return 2
+    am = amendment(text)
+    if not am:
+        print("falta la sección «Enmienda 2026-12-01»", file=sys.stderr)
+        return 1
+    rows = core_rows(am)
+    if not rows:
+        err("no se encuentra la tabla del núcleo (filas N1..)")
+    check_p1_1(am, root, rows)
+    for m in ERR:
+        print(m, file=sys.stderr)
+    return 1 if ERR else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
