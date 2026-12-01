@@ -117,3 +117,31 @@ make_agent() {
   echo "$output"
   [ "$status" -eq 0 ]
 }
+
+# --- Revisión r1 (P1-1, P2-2): la spec no se cierra con la decisión abierta ---
+
+SPEC="docs/specs/SE-145-description-trap-fix.spec.md"
+
+@test "SE-145 spec: not IMPLEMENTED while its DECISION on trigger-only is pending" {
+  if grep -q "DECISION pendiente" "$SPEC"; then
+    run grep -E "^status: IMPLEMENTED" "$SPEC"
+    [ "$status" -ne 0 ]
+  fi
+}
+
+@test "SE-145 spec: the amendment does not claim the operator approved replacing AC-3" {
+  run grep -E "^## Enmienda.*aprobada por la operadora" "$SPEC"
+  [ "$status" -ne 0 ]
+}
+
+@test "SE-145 spec: names every skill that skill-validator still warns about (handover from SE-147)" {
+  run bash tests/skill-behavior/skill-validator.sh
+  warned="$(printf '%s\n' "$output" | awk '/^── .* ──$/ {name=$2} /WARN  description may be process-summary/ {print name}' | sort -u)"
+  [ -n "$warned" ]
+  # Solo cuenta la enmienda: la lista original de 98 skills ya nombra algunas.
+  amendment="$(awk '/^## Enmienda/ {on=1} /^## References/ {on=0} on' "$SPEC")"
+  [ -n "$amendment" ]
+  for skill in $warned; do
+    grep -q -- "$skill" <<<"$amendment" || { echo "falta $skill en la enmienda de $SPEC"; return 1; }
+  done
+}
