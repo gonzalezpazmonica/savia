@@ -121,6 +121,23 @@ const ECHO_HEAD = new RegExp(
 // `printf -v NAME` (also `-vNAME`, quoted or not) stores the text in a variable instead of printing it.
 const PRINTF_V = new RegExp(String.raw`printf${S}+["']?-v`);
 
+// An output redirection (the unquoted `>` at `at`) that cannot get the echo's text run: to /dev/null, stdout or
+// stderr, to fd 1/2 or closed (`&-`), or to a plain data file name (no `/`, `~`, `$`, quotes or leading dot) that
+// appears nowhere else in the command (so the same command does not run it, source it or read it from a shell).
+// Anything else — a hidden file (~/.bashrc, .profile), a path (.git/hooks/…), a variable, another fd (a coproc),
+// a reused name (`> x.sh; sh x.sh`, a fifo) — is not harmless.
+function harmlessRedirect(cmd: string, at: number): boolean {
+  let j = at + 1;
+  if (cmd[j] === ">" || cmd[j] === "|") j++;
+  if (cmd[j] === "&") return /^[12-](?![^\s;&|<>()])/.test(cmd.slice(j + 1));
+  while (cmd[j] === " " || cmd[j] === "\t") j++;
+  const target = /^[^\s;&|<>()]*/.exec(cmd.slice(j))?.[0] ?? "";
+  if (/^\/dev\/(?:null|stdout|stderr)$/.test(target)) return true;
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/.test(target)) return false;
+  const word = new RegExp(String.raw`(?<![\w./~-])${target.replace(/[.+]/g, "\\$&")}(?![\w./-])`, "g");
+  return (cmd.match(word) ?? []).length === 1;
+}
+
 // Blanks (keeping newlines) each echo/printf simple command whose arguments cannot run anything. Nothing is
 // blanked if the whole command has a `$(`, backtick, process substitution or bash 5.3 current-shell
 // substitution `${ …; }` / `${| …; }` anywhere (quoted or not), or an unquoted pipe `|`/`|&` anywhere: the
@@ -173,7 +190,7 @@ function blankEchoMentions(cmd: string): string {
       i++;
       continue;
     }
-    if (ch === ">") unsafe = true; // unquoted output redirection: the echo's text goes somewhere that may run it
+    if (ch === ">" && !harmlessRedirect(cmd, i)) unsafe = true; // the echo's text goes somewhere that may run it
     const redirect = (ch === "&" && (prev === ">" || prev === "<" || next === ">")) || (ch === "|" && prev === ">");
     if (!redirect && (ch === ";" || ch === "&" || ch === "|" || ch === "\n")) {
       const double = (ch === "&" || ch === "|") && next === ch;
