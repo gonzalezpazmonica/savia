@@ -12,6 +12,8 @@ Cubre los hallazgos de la revisión independiente r1:
   corre al cargarse, antes de su guarda `return 0`), está en la tabla del núcleo; `derived_canon.py`
   se nombra con su motivo si queda fuera.
 - P2-2: `AGENTS.md` (regla de autoridad humana de OpenCode) está en la tabla del núcleo.
+- P2-3: los principios éticos no se dan por no núcleo sin decisión de la operadora: quedan en el núcleo
+  (fail-closed) y la pregunta figura en «Decisiones pendientes de la operadora».
 Límite declarado: lo textual solo prueba que la regla está escrita, no que el código la cumpla.
 """
 import fnmatch
@@ -134,6 +136,20 @@ def check_p2_2(rows):
         err("P2-2: AGENTS.md (autoridad humana en OpenCode) no está en la tabla del núcleo")
 
 
+ETHICS = "docs/rules/domain/savia-ethical-principles.md"
+
+
+def check_p2_3(am, rows):
+    m = re.search(r"\*\*Tier 4 \(no núcleo\)\.\*\*(.*?)\n\n", am, re.S)
+    if m and "savia-ethical-principles.md" in m.group(1):
+        err("P2-3: los principios éticos figuran como tier 4 no núcleo sin decisión de la operadora")
+    if not in_core(rows, ETHICS):
+        err("P2-3: %s no está en el núcleo mientras la operadora no decida" % ETHICS)
+    pend = section(am, "E.10 Decisiones pendientes de la operadora")
+    if "savia-ethical-principles.md" not in pend:
+        err("P2-3: falta la pregunta sobre los principios éticos en «Decisiones pendientes de la operadora»")
+
+
 def main():
     if len(sys.argv) < 2:
         print("uso: se362_spec_check.py <spec.md> [raiz]", file=sys.stderr)
@@ -155,6 +171,7 @@ def main():
     check_p1_1(am, root, rows)
     check_p2_1(am, root, rows)
     check_p2_2(rows)
+    check_p2_3(am, rows)
     for m in ERR:
         print(m, file=sys.stderr)
     return 1 if ERR else 0
