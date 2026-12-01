@@ -11,6 +11,9 @@
 #
 # Uso: path-contain-lint.sh [--root DIR] [--print-current]
 set -uo pipefail
+# sort y comm deben ordenar igual: en es_ES/en_US discrepan con el tabulador y
+# comm compara mal. Orden de bytes siempre.
+export LC_ALL=C
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PRINT=0

@@ -127,6 +127,36 @@ race() {  # race <runner>
   [ "$(git -C "$SB/A" rev-parse HEAD)" = "$(cat "$SB/A.tip")" ]
 }
 
+# L13 (path-contain): un temporal fuera de TMPDIR no se usa ni se borra.
+mktemp_fuera() {  # shim de mktemp que devuelve un directorio fuera de TMPDIR
+  mkdir -p "$SB/shim" "$SB/fuera"; echo testigo > "$SB/fuera/testigo"
+  printf '#!/bin/sh\necho "%s/fuera"\n' "$SB" > "$SB/shim/mktemp"; chmod +x "$SB/shim/mktemp"
+}
+
+@test "L13: si el temporal de G4 cae fuera de TMPDIR, falla y no lo borra" {
+  mktemp_fuera
+  run bash -c 'cd "$1" || exit 9; PATH="$2:$PATH"; STOPPED=""; FAILED_FILE=""; BRANCH=feature-A; ROOT="$1"; source "$3"; g4' \
+    _ "$SB/A" "$SB/shim" "$ROOT_DIR/scripts/pr-plan-gates.sh"
+  [[ "$output" == *"FAIL:"* ]]
+  [ -f "$SB/fuera/testigo" ]
+}
+
+@test "L13: si el temporal de resolve-pr-conflicts cae fuera de TMPDIR, sale con 3 y no lo borra" {
+  mktemp_fuera
+  run env PATH="$SB/shim:$PATH" RESOLVE_REPO_ROOT="$SB/A" bash "$ROOT_DIR/scripts/resolve-pr-conflicts.sh" --no-push
+  [ "$status" -eq 3 ]
+  [ -f "$SB/fuera/testigo" ]
+}
+
+@test "L13: resolve-pr-conflicts desde una copia sin lib/ (como auto-rebase) resuelve el CHANGELOG" {
+  mkdir -p "$SB/copia/scripts"
+  cp "$ROOT_DIR/scripts/resolve-pr-conflicts.sh" "$ROOT_DIR/scripts/derived.sh" "$ROOT_DIR/scripts/derived-paths.txt" "$SB/copia/scripts/"
+  RESOLVE_REPO_ROOT="$SB/A" bash "$SB/copia/scripts/resolve-pr-conflicts.sh" --no-push >/dev/null 2>&1
+  grep -q entrada-de-A "$SB/A/CHANGELOG.md"
+  grep -q entrada-de-main "$SB/A/CHANGELOG.md"
+  ! grep -qE '^(<<<<<<<|=======|>>>>>>>)' "$SB/A/CHANGELOG.md"
+}
+
 @test "ninguno de los dos guiones usa ya rutas fijas /tmp/_cl_ ni /tmp/changelog-" {
   run grep -nE '/tmp/_cl_|/tmp/changelog-' "$ROOT_DIR/scripts/pr-plan-gates.sh" "$ROOT_DIR/scripts/resolve-pr-conflicts.sh"
   [ "$status" -eq 1 ]
