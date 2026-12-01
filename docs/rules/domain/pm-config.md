@@ -87,7 +87,7 @@ AGENT_ACTUALS_LOG           = "data/agent-actuals.jsonl"
 
 # ── Modos Autónomos ─────────────────────────────────────────────────────────
 # Regla completa: @docs/rules/domain/autonomous-safety.md
-AUTONOMOUS_REVIEWER         = ""                                     # handle del humano que revisa PRs autónomos (OBLIGATORIO para arrancar)
+# AUTONOMOUS_REVIEWER ya no se lee de aquí: va en ~/.savia/preferences.yaml (docs/migracion-revisora-fuera-workspace.md)
 AUTONOMOUS_RESEARCH_NOTIFY  = ""                                     # handle del humano que recibe informes de investigación
 OVERNIGHT_SPRINT_ENABLED    = false                                  # activar/desactivar modo nocturno
 OVERNIGHT_MAX_TASKS         = 20                                     # máximo de tareas por sesión nocturna
