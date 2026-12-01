@@ -1,0 +1,9 @@
+{
+  "id": "SE-546",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "Firma de notas de Vaults persistida y verificable, y recibo que no afirma una escritura que git no registró (S0 + 2 slices)",
+  "evidence": "docs/specs/SE-546-firma-de-notas-de-vaults-persistida-y-verificable.spec.md",
+  "note": "Ficha V-VI-2 del contraste de la tesis de ejecución verificable. write firma y tira la firma, verify busca _signature que nadie escribe (FAIL en toda nota con código 0) y el fallo de registro en git se silencia. Alinea las notas con el recibo firmado de Files (dominio versionado, keyId, registro con rotación), recibo con estado committed y verify tipado con fallo cerrado. Reproducido con test en rojo y con la CLI real en main eb5ce0fe9. Sigue PROPOSED."
+}
