@@ -13,6 +13,9 @@ setup() {
   mkdir -p "$CLAUDE_PROJECT_DIR/.opencode/hooks"
   SRC="${BATS_TEST_DIRNAME}/.."
   cp "$SRC/.opencode/hooks/data-sovereignty-gate.sh" "$CLAUDE_PROJECT_DIR/.opencode/hooks/"
+  # El gate resuelve jq/git/python3 con lib/safe-env.sh y falla cerrado si no la encuentra.
+  mkdir -p "$CLAUDE_PROJECT_DIR/.opencode/hooks/lib"
+  cp "$SRC/.opencode/hooks/lib/safe-env.sh" "$CLAUDE_PROJECT_DIR/.opencode/hooks/lib/"
   cp "$SRC/.opencode/hooks/data-sovereignty-audit.sh" "$CLAUDE_PROJECT_DIR/.opencode/hooks/"
   cp "$SRC/scripts/ollama-classify.sh" "$CLAUDE_PROJECT_DIR/scripts/"
   chmod +x "$CLAUDE_PROJECT_DIR/.opencode/hooks/"*.sh

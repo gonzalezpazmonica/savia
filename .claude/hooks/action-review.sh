@@ -18,10 +18,17 @@ fi
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 REVIEWER="$PROJECT_DIR/scripts/action-review.py"
-[[ -f "$REVIEWER" ]] || exit 0
 
-if ! command -v python3 >/dev/null 2>&1; then
-  # Sin python3 el revisor no puede decidir: fail-closed en tier 3/4, igual en Claude Code y OpenCode.
-  case "${SAVIA_RISK_TIER:-3}" in 1|2) exit 0 ;; *) echo "[action-review] python3 no disponible; fail-closed." >&2; exit 2 ;; esac
-fi
-exec python3 "$REVIEWER" "$@"
+# Sin revisor que decida: fail-closed en tier 3/4, igual que sin python3 (antes salía 0).
+fail_closed() {
+  case "${SAVIA_RISK_TIER:-3}" in 1|2) exit 0 ;; *) echo "[action-review] $1; fail-closed." >&2; exit 2 ;; esac
+}
+[[ -f "$REVIEWER" ]] || fail_closed "falta $REVIEWER"
+
+# python3 de un directorio del sistema no escribible: uno plantado delante en PATH
+# decidiría por el revisor. Solo se fija el intérprete; el PATH del revisor no cambia (lanza el CLI).
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/lib/safe-env.sh" 2>/dev/null || fail_closed "falta lib/safe-env.sh"
+PY=$(savia_trusted_bin python3) || fail_closed "python3 no disponible"  # en los directorios de confianza
+unset PYTHONPATH PYTHONHOME PYTHONSTARTUP
+exec "$PY" "$REVIEWER" "$@"
