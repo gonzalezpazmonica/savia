@@ -203,7 +203,12 @@ GIT_CONFIG_OPTS = GIT_CONFIG_READ_OPTS | GIT_CONFIG_VALUE_OPTS | {
     "--show-scope", "--includes", "--no-includes", "--no-value", "--no-comment"}
 # HOLD pr1706-r2 P1-2: git añade los argumentos de la invocación al alias. Se modelan como
 # palabras sin resolver, para que un subcomando o verbo de gh abierto bloquee (fail-closed).
-ALIAS_ARGS = ('', ' "$GIT_ALIAS_ARGS"', ' "$GIT_ALIAS_ARGS" "$GIT_ALIAS_ARGS"')
+# HOLD pr1706-r3 P1-2: y con argumentos testigo visibles, para que un alias que deja abierta la
+# orden entera (!env, !sh -c, !eval, !git, !gh api…) se juzgue con la fusión que admitiría.
+ALIAS_ARGS = ('', ' "$GIT_ALIAS_ARGS"', ' "$GIT_ALIAS_ARGS" "$GIT_ALIAS_ARGS"',
+              ' gh pr merge 1', " 'gh pr merge 1'", ' pr merge 1', ' merge 1',
+              ' -XPUT repos/o/r/pulls/1/merge', " -c 'gh pr merge 1'",
+              " -c 'alias.x=!gh pr merge 1' x", " 'system(\"gh pr merge 1\")'")
 GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env",
                   "--super-prefix", "--exec-path", "--list-cmds", "--attr-source"}
 # Variables de entorno cuyo valor ejecuta git u otra orden (pager, editor, ssh…).
@@ -595,9 +600,16 @@ class Analyzer:
 
     def git_alias(self, value: str, rest: list[str], depth: int, why: str, extra: str = "") -> None:
         """Un alias de git invocado con ``rest`` y ``extra`` (argumentos que no se ven)."""
-        tail = (" " + shlex.join(rest) if rest else "") + extra
+        shown = " " + shlex.join(rest) if rest else ""
+        tail = shown + extra
         if value.startswith("!"):
-            self.exec_value(value + tail, depth, why)
+            # HOLD pr1706-r3 P1-2: el texto de los testigos no cuenta como texto ejecutable
+            # (`!echo` con «gh pr merge 1» de argumento no fusiona); la orden sí se juzga.
+            self.text_check(value + shown, why)
+            try:
+                self.check(value[1:] + tail, depth + 1)
+            except Blocked as exc:
+                raise Blocked(f"{why}: {exc}") from None
             return
         try:
             self.check("git " + value + tail, depth + 1)  # alias de git: otra orden de git
@@ -1129,7 +1141,7 @@ class Analyzer:
         method = None
         fields: list[str] = []
         has_input = False
-        endpoint = None
+        positional: list[str] = []
         i = 0
         while i < len(args):
             a = args[i]
@@ -1159,12 +1171,26 @@ class Analyzer:
                 if "=" not in a and a in API_VALUE_FLAGS:
                     i += 2
                     continue
-            elif endpoint is None:
-                endpoint = a
+            else:
+                positional.append(a)
             i += 1
-        endpoint = endpoint or ""
         m = (method or "").upper()
         writes = unresolved(method) or (m not in ("", "GET", "HEAD")) or bool(fields) or has_input
+        hidden = [p for p in positional if unresolved(p)]
+        if len(positional) > 1 and hidden:
+            # HOLD pr1706-r3 P1-1: gh api acepta un solo endpoint; con más posicionales, una
+            # expansión es una opción que no se ve (-XPUT, --method=PUT, -fevent=APPROVE): no
+            # ocupa el sitio del endpoint y cada ruta visible se juzga como escritura.
+            if len(hidden) > 1:
+                raise Blocked("gh api con varias expansiones: el endpoint o el método no se ven "
+                              "(fail-closed)")
+            for endpoint in positional:
+                if not unresolved(endpoint):
+                    self.api_endpoint(endpoint, True, fields + hidden, has_input)
+            return
+        self.api_endpoint(positional[0] if positional else "", writes, fields, has_input)
+
+    def api_endpoint(self, endpoint: str, writes: bool, fields: list[str], has_input: bool) -> None:
         low = endpoint.lower()
         is_gql = low in ("graphql", "/graphql") or low.endswith("/graphql")
         if is_gql or (unresolved(endpoint) and writes):
