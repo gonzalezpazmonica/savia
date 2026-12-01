@@ -84,6 +84,13 @@ echo "$CONTENT" | grep -qE '\b[a-zA-Z0-9_/-]+\.(sh|py|md|ts|js|tsx|jsx|yaml|yml|
 
 # 4. frontmatter type: reference|feedback|user|project (implicit provenance)
 [[ "$has_citation" -eq 0 ]] && echo "$CONTENT" | head -10 | grep -qE '^type:[[:space:]]*(reference|feedback|user|project)' && has_citation=1
+# 4b. Formato actual de memoria: `type:` anidado (p. ej. bajo `metadata:`) dentro del bloque de
+# frontmatter que abre la primera línea `---`. Solo cuenta dentro de ese bloque, no en el cuerpo
+# (revisión r1-son #1698, P1-1: el gate ampliado bloqueaba 20 de 61 memorias reales). awk y grep leen
+# toda la entrada (sin exit ni -q) para que pipefail no convierta un SIGPIPE en «sin cita».
+[[ "$has_citation" -eq 0 ]] && printf '%s\n' "$CONTENT" \
+  | awk 'NR==1 { inb = ($0 ~ /^---[[:space:]]*$/); next } inb && /^---[[:space:]]*$/ { inb = 0 } inb { print }' \
+  | grep -E '^[[:space:]]*type:[[:space:]]*["'"'"']?(reference|feedback|user|project)["'"'"']?[[:space:]]*$' >/dev/null && has_citation=1
 
 # 5. URL reference (https://, github.com/, etc.)
 [[ "$has_citation" -eq 0 ]] && echo "$CONTENT" | grep -qE 'https?://[a-zA-Z0-9.-]+' && has_citation=1
