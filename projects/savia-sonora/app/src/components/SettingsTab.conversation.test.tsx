@@ -34,6 +34,7 @@ vi.mock("@/components/meetings/MeetingsSettingsSection", () => ({
 
 import { api } from "@/lib/api";
 import { toast } from "sonner";
+import { setLocale } from "@/lib/i18n";
 
 const fn = (f: unknown) => f as ReturnType<typeof vi.fn>;
 
@@ -207,5 +208,23 @@ describe("SettingsTab — conversación con Savia", () => {
     render(<SettingsTab />);
     fireEvent.click(await screen.findByRole("switch", { name: "Conversar con Savia" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Failed to save settings"));
+  });
+
+  // Revisión #1682 P2-4: el bloque pasa por i18n.ts como el resto de la app.
+  it("en inglés, el bloque de conversación sale en inglés", async () => {
+    setLocale("en");
+    try {
+      fn(api.getSettings).mockResolvedValue(baseSettings());
+      render(<SettingsTab />);
+      expect(await screen.findByText("Conversation with Savia")).toBeInTheDocument();
+      expect(screen.getByRole("switch", { name: "Talk to Savia" })).toBeDisabled();
+      expect(screen.getByLabelText("Savia folder")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Save folder" })).toBeInTheDocument();
+      expect(screen.getByText(/is sent to your Claude session/)).toBeInTheDocument();
+      const group = screen.getByTestId("conversation-settings");
+      expect(group.textContent).not.toMatch(/Directorio|Conversar|Guardar|Primero/);
+    } finally {
+      setLocale("es");
+    }
   });
 });
