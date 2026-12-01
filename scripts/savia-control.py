@@ -387,7 +387,31 @@ class Ctx:
         atomic_write(self.state_path, json.dumps(st, sort_keys=True, ensure_ascii=False, indent=1) + "\n")
         self.state, self.kind = st, "OK"
 
+    def guard_first_marker(self):
+        """Sin marca, rechaza fijar un control_dir temporal en un repo que no es temporal (incidente 2026-12-01).
+
+        La marca vive en el git-common-dir, compartido por todos los worktrees, y la primera escritura fija el
+        SAVIA_CONTROL_DIR del entorno. Un savia-control.py del checkout real lanzado con el directorio de un test
+        dejó la marca apuntando a /tmp; al limpiarse, el plano quedó en LOST_STATE. Un repo de test bajo un temporal
+        con su control_dir también temporal sigue siendo válido. Con marca ya creada no se aplica.
+        """
+        if self.marker is not None:
+            return
+        roots = {"/tmp", "/var/tmp", tempfile.gettempdir()}
+        roots |= {os.environ[v] for v in ("TMPDIR", "BATS_RUN_TMPDIR", "BATS_TMPDIR", "BATS_TEST_TMPDIR",
+                                          "BATS_FILE_TMPDIR", "BATS_SUITE_TMPDIR") if os.environ.get(v)}
+        roots = {os.path.realpath(r) for r in roots if os.path.isabs(r)}
+
+        def under(path):
+            return any(os.path.commonpath([path, r]) == r for r in roots)
+
+        if under(self.cdir) and not under(os.path.realpath(self.root)):
+            raise Fail(2, f"CONTROL_DIR_TEMPORARY: el directorio de control {self.cdir} está bajo un temporal y el "
+                          f"repo {self.root} no; no se fija en la marca de instalación. Usa un SAVIA_CONTROL_DIR "
+                          "persistente (por defecto ~/.savia/control)")
+
     def save_marker(self, consumed=None):
+        self.guard_first_marker()
         m = dict(self.marker or {"version": VERSION, "consumed": []})
         m["control_dir"] = self.cdir
         for key in PINNED_PATHS:
@@ -420,6 +444,7 @@ class Ctx:
 
 
 def lock(ctx):
+    ctx.guard_first_marker()  # antes de crear nada en el directorio de control
     os.makedirs(ctx.cdir, exist_ok=True)
     fd = os.open(os.path.join(ctx.cdir, ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
     fcntl.flock(fd, fcntl.LOCK_EX)
