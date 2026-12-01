@@ -48,8 +48,15 @@ mark_base() {
   git -C "$FX" checkout -q -b pr
 }
 
+# El gate y su dependencia scripts/lib/path-contain.sh (contención del temporal, L13), como en el repo.
+copy_gate() {  # copy_gate <raíz del fixture>
+  cp "$GATE" "$1/scripts/standards-compliance-gate.sh"
+  mkdir -p "$1/scripts/lib"
+  cp "$REPO_ROOT/scripts/lib/path-contain.sh" "$1/scripts/lib/"
+}
+
 run_gate() {
-  cp "$GATE" "$FX/scripts/standards-compliance-gate.sh"
+  copy_gate "$FX"
   cd "$FX"
   run env -u SLDC_GATE_ROOT bash "$FX/scripts/standards-compliance-gate.sh" --check confid
 }
@@ -112,7 +119,7 @@ run_gate() {
   lowered_scanner; commit_all "rebaja"
   mark_base
   echo cambio > "$FX/b.txt"; commit_all cambio
-  cp "$GATE" "$FX/scripts/standards-compliance-gate.sh"
+  copy_gate "$FX"
   cd "$FX"
   run env -u SLDC_GATE_ROOT bash "$FX/scripts/standards-compliance-gate.sh" --check confid --base "$bloqueante"
   echo "$output"
@@ -123,7 +130,7 @@ run_gate() {
 @test "L7: --base que no existe → falla cerrado" {
   lowered_scanner; commit_all base
   mark_base
-  cp "$GATE" "$FX/scripts/standards-compliance-gate.sh"
+  copy_gate "$FX"
   cd "$FX"
   run env -u SLDC_GATE_ROOT bash "$FX/scripts/standards-compliance-gate.sh" --check confid --base no-existe-esta-ref
   echo "$output"
@@ -136,7 +143,7 @@ run_gate() {
   mkdir -p "$nogit/scripts"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$nogit/scripts/confidentiality-scan.sh"
   chmod +x "$nogit/scripts/confidentiality-scan.sh"
-  cp "$GATE" "$nogit/scripts/standards-compliance-gate.sh"
+  copy_gate "$nogit"
   cd "$nogit"
   GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" run env -u SLDC_GATE_ROOT bash "$nogit/scripts/standards-compliance-gate.sh" --check confid
   echo "$output"
