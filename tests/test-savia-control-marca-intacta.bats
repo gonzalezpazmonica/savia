@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # SE-498 — las suites del plano de control no tocan la marca del repo que las ejecuta.
 #
-# Causa raíz del incidente 2026-12-01 (marca del repo real con control_dir=/tmp/bats-run-AUwxVq/test/1/control):
+# Causa raíz más probable (mecanismo reproducido por el test 1; no hay log de esa ejecución) del incidente 2026-12-01 (marca del repo real con control_dir=/tmp/bats-run-AUwxVq/test/1/control):
 # el 2026-11-16 a las 21:28:20 (nacimiento de <git-common-dir>/savia-control) una prueba de mutación de F0
 # lanzó `bats -f cwd tests/test-savia-control-state.bats` con el mutante «marca desde cwd» desde el worktree
 # de SE-498. El test filtrado (test 1 de esa ejecución, de ahí test/1) hace `sc revoke` con el cwd heredado de
@@ -92,6 +92,8 @@ setup() {
     grep -q 'fixtures/savia-control/setup' "$f" && suites+=("$f")
   done
   [ "${#suites[@]}" -gt 5 ]
+  # Alcance: vigila fugas futuras del código real, no la regresión del banco (la cubre el test 1). Coste ~220 s.
+  # El cwd de cada test lo fija setup_control; este cd solo ancla la invocación de bats.
   cd "$SRC_ROOT"
   run env -u SAVIA_CONTROL_DIR -u SAVIA_EFFECT_LEDGER -u MERGE_SPRINT_HOME HOME="$ORIG_HOME" bats "${suites[@]}"
   echo "$output" | grep -E '^not ok' || true

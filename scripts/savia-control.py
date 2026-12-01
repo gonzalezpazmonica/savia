@@ -405,9 +405,13 @@ class Ctx:
         def under(path):
             return any(os.path.commonpath([path, r]) == r for r in roots)
 
-        if under(self.cdir) and not under(os.path.realpath(self.root)):
+        # La marca vive en el git-common-dir, compartido por todos los worktrees: el repo "temporal" es el que la
+        # contiene, no el toplevel del worktree (un worktree bajo /tmp de un repo real escribiría la marca real).
+        repo_dir = os.path.dirname(os.path.dirname(self.marker_path))
+        repo_dir = os.path.realpath(os.path.dirname(repo_dir) if os.path.basename(repo_dir) == ".git" else repo_dir)
+        if under(self.cdir) and not under(repo_dir):
             raise Fail(2, f"CONTROL_DIR_TEMPORARY: el directorio de control {self.cdir} está bajo un temporal y el "
-                          f"repo {self.root} no; no se fija en la marca de instalación. Usa un SAVIA_CONTROL_DIR "
+                          f"repo {repo_dir} no; no se fija en la marca de instalación. Usa un SAVIA_CONTROL_DIR "
                           "persistente (por defecto ~/.savia/control)")
 
     def save_marker(self, consumed=None):
