@@ -142,3 +142,46 @@ SE-244 (escaneo de dependencias).
 ### Portability classification
 
 - [x] **DUAL_BINDING**: S2 en ambos desde la primera slice; S1, S3 y S4 son PURE_BASH.
+
+## Enmienda 2026-12-01 (propuesta, pendiente de aprobación)
+
+> No cambia el estado de esta spec (APPROVED) ni sus AC vigentes. Origen: contraste de la tesis «De la indagación
+> verificable a la empresa verificable» (documento de la operadora, 2026-12-01) con el código. La tesis propone seis
+> estados de verificación (`PASS/FAIL/UNKNOWN/ERROR/NOT_RUN/STALE`, su §5.4). Evidencia en `origin/main` **eb5ce0fe9**.
+
+**Oportunidad.** VI-OP02 (verificación y resultado tipados), mutante M09 (timeout, error o unknown).
+
+**Evidencia AS-IS.** Ya hay vocabularios coherentes en el punto que importa (inconcluso ≠ éxito):
+`docs/rules/domain/gate-result-contract.md:21-24` (`clean/findings/unknown`, «un elemento omitido no es un elemento
+limpio»); `scripts/dual-cli/codex_executor.py:273-279` (`succeeded/failed/unknown`, rc 0 sin postcondición =
+`RC0_NOT_VERIFIED`); `scripts/hecho-verificado.py:166-168` (SHA distinto no cuenta); `scripts/savia-control.py:16`
+(efecto PREPARED = `INDETERMINATE`); `scripts/lib/planning-completion.sh:66-76` (SE-444: `ausente`/`insuficiente`).
+Consumidores de este contrato en main: `evals-runner.sh`, `git-history-secret-scan.sh`, `iac-security-scan.sh`,
+`mcp-audit.sh`, `security-audit-all.sh` y `trace-tamper-scan.py`.
+
+**Decisión: REUTILIZAR; descartar un esquema nuevo de seis estados.** Se añade solo una **tabla de correspondencia** en
+`gate-result-contract.md` (hoy 109 líneas; la tabla cabe sin pasar de 150):
+
+| Estado de la tesis | Contrato de gates | Ejecutor Codex | Hecho verificado (SE-530) |
+|---|---|---|---|
+| PASS | `clean` | `succeeded` | cuenta para `verificado` |
+| FAIL | `findings` | `failed` | `refutado` si es independiente |
+| UNKNOWN | `unknown` + `gaps[]` | `unknown` | `declarado` con motivo |
+| ERROR | `unknown`, `reason` del hueco | `unknown` (`EXECUTOR_DIED`) | `declarado`; un error interno nunca es `refutado` |
+| NOT_RUN | `unknown`, `reason: not_run` | `cancelled` | `declarado` |
+| STALE | `unknown`, `reason: stale_sha` | — | no cuenta (SHA distinto) |
+
+`ERROR` y `NOT_RUN` se pliegan en `unknown` con motivo porque hoy ningún consumidor decide distinto entre ellos.
+Separarlos solo compensa cuando aparezca uno que lo haga.
+
+| AC | Verificación |
+|---|---|
+| E1 | La tabla está en `gate-result-contract.md` y el fichero sigue ≤ 150 líneas (Standards Compliance Gate). |
+| E2 | `tests/test-gate-result-contract.bats` gana un caso por fila: para cada consumidor listado, un error de entorno (herramienta ausente, plazo vencido) sale como `unknown`, nunca como `clean`. Mutación: forzar `clean` ante el error pone el caso en rojo. |
+
+**Falsador.** Buscar un gate cuyo error de entorno salga con el mismo resultado que un pase. Si aparece, es errata de ese
+gate (se arregla con su test), no motivo para un esquema nuevo.
+
+**Comparador.** Coste de mantener la tabla frente a un incidente de `unknown` tratado como pase en el periodo.
+
+**Riesgos.** Que la tabla se lea como esquema obligatorio para gates nuevos: no lo es; es una traducción.

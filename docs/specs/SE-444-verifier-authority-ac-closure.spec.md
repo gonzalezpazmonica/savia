@@ -117,3 +117,36 @@ SE-396 (graduación operacional), SE-376 (deuda de calidad con pruebas de compor
 ### Portability classification
 
 - [x] **PURE_BASH**
+
+## Enmienda 2026-12-01 (propuesta, pendiente de aprobación)
+
+> No cambia el estado de esta spec (IMPLEMENTED) ni sus AC. Origen: contraste de la tesis «De la indagación verificable
+> a la empresa verificable» (documento de la operadora, 2026-12-01) y su corpus de mutantes. Evidencia en `origin/main`
+> **eb5ce0fe9**.
+
+**Oportunidad.** VI-OP02, mutante M07 («lo verificado no es lo instalado»).
+
+**Evidencia AS-IS.** `scripts/lib/planning-completion.sh:66-76` ordena `estatica < simulada < real`, pero `real` no
+dice **qué artefacto** se observó. Caso comprobado en la fase de contraste: los tests de Yema pasan en su `origin/main`
+(Landlock, #17), mientras el `yema` que se ejecuta en la máquina de la operadora sale de un checkout anterior a ese
+cambio. La ficha de runtime `contracts/runtime/yema.yaml` (SE-531) tiene sus 7 campos en `no_medido`. Ningún detector
+compara el SHA verificado con el SHA instalado.
+
+**Decisión: ADAPTAR (sin mecanismo nuevo).** Una evidencia `authority: real` lleva `artifact_sha` (el commit o hash del
+binario observado). Si el consumidor puede leer el SHA instalado y no coincide, la autoridad obtenida baja a
+`insuficiente` con motivo `artefacto_distinto`; si no lo puede leer, `ausente`. Es el mismo informe de cobertura no
+verificada de S4, sin bloqueo nuevo (D1 de esta spec sigue igual).
+
+| AC | Verificación |
+|---|---|
+| E1 | Test que falla hoy: un AC con `authority: real` y `artifact_sha` distinto del instalado aparece en `planning_unverified_authority_list` como `insuficiente`. |
+| E2 | Negativo: `authority: real` sin `artifact_sha` sale como `ausente`, no como `real`. Control positivo: SHA igual → no aparece. |
+| E3 | El predicado `planning_acceptance_evidence_valid` no cambia de resultado (compatibilidad, como S3). |
+
+**Falsador.** Si en las próximas 10 specs cerradas con `real` ninguna tiene SHA observado distinto del instalado, el
+campo es ruido y se retira.
+
+**Comparador.** Informe actual (S4) frente a informe con `artifact_sha`, mismas specs.
+
+**Riesgos.** El SHA instalado no siempre es legible (binarios de terceros): por eso `ausente` y no bloqueo. Lo que se
+instala en la máquina de la operadora es decisión suya; esta enmienda solo hace visible la diferencia.

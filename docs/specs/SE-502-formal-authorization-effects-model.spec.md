@@ -189,3 +189,48 @@ No es una prueba del software. Se prueban propiedades **del modelo** en un espac
 ## Aprobación
 
 Spec PROPOSED. La aprueba la operadora o la orquestadora con autoridad delegada en su PR. Esta PR solo añade documentación; ningún agente la fusiona sin grant.
+
+## Enmienda 2026-12-01 (propuesta, pendiente de aprobación)
+
+> No cambia el estado de esta spec (DEFERRED). Origen: contraste de la tesis «De la indagación verificable a la empresa
+> verificable» (documento de la operadora, 2026-12-01), que propone modelos formales de autorización (VI-OP06, VI-OP07);
+> esta es la única spec de Savia donde un modelo TLA+ tiene consumidor nombrado. Evidencia en `origin/main` **eb5ce0fe9**.
+
+**Oportunidad.** VI-OP06/VI-OP07 (modelo de autorización y efectos), mutante M11 (revocación entre comprobación y efecto).
+
+**Evidencia AS-IS.**
+
+- La condición de reactivación es «hasta tener SE-493, SE-496 y SE-498 implementadas y la herramienta de modelado»
+  (`docs/propuestas/LOG.d/SE-502-DEFERRED.md:3`, `docs/evidence/planning-repriorization-20261109.md:104`).
+- **SE-493 está RETIRED** desde el 2026-11-14 (`docs/specs/SE-493-effect-ledger-ambiguous-reconciliation.spec.md:2,28`):
+  su código se retiró por «conectar antes de construir». La condición no se puede cumplir nunca.
+- Esta spec depende de SE-493 en `:35`, `:41`, `:50`, `:57`, `:70`, `:109` (calibración con su H3), `:110`, `:114` y
+  AC-3 (`:129`).
+- SE-498 tiene consumidor en main (`scripts/overnight-sprint-loop.sh:54-67`, #1713). SE-496 corre en sombra
+  (`scripts/lib/authority_shadow_se343.py`, «No decide nada»).
+- El merge-sprint ya cubre M11 para la fusión: `live_gate` antes de cada fusión con la ventana TOCTOU declarada y acotada
+  con `--match-head-commit` (`scripts/merge-sprint.sh:143-144`).
+
+**Decisión: ADAPTAR la condición; la elección es de la operadora.** Dos opciones con su coste, sin recomendada:
+
+- **(a) Reformular.** Condición nueva: «SE-496 deja de correr en sombra y la herramienta de modelado está disponible».
+  El contrato vivo de efectos es `scripts/f5-state.sh` (el que citó la retirada de SE-493): el modelo se calibra con un
+  caso real de `f5-state.sh` en vez de con H3 de SE-493, y AC-3 se reescribe en ese sentido. Coste: rehacer la
+  calibración sin el caso que la motivó.
+- **(b) Retirar.** Pasar a RETIRED con la misma regla que retiró SE-493: no hubo ninguna fusión de resultado incierto
+  en el último mes y M11 ya está acotado en la fusión. Coste: TLA+ se queda sin consumidor en Savia; la propuesta de la
+  tesis queda como investigación en Labs.
+
+| AC (si se elige a) | Verificación |
+|---|---|
+| E1 | Ninguna referencia a SE-493 queda como dependencia: las que se conserven dicen «histórico, retirada 2026-11-14». |
+| E2 | La calibración reproduce como contraejemplo un caso de `f5-state.sh` documentado con fichero:línea; quitarlo del modelo lo hace desaparecer. |
+
+**Falsador.** Si en los 30 días siguientes no hay ninguna fusión con resultado incierto ni ninguna revocación que caiga
+entre comprobación y efecto, (b) gana por la regla de «conectar antes de construir».
+
+**Comparador.** Tests de carreras concretas del merge-sprint (`tests/test-merge-sprint.bats`) frente a modelo + tests
+derivados de sus contraejemplos.
+
+**Riesgos.** Mantener una condición imposible deja la spec como deuda silenciosa: cualquiera de las dos opciones la
+cierra.
