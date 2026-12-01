@@ -648,6 +648,7 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   # Con los argumentos reales visibles también se juzga la orden completa.
   both_block "git -c alias.x='!gh pr merge' x 1"
   both_block "git -c alias.x='pr' -c alias.y='!gh' y pr merge 1"
+  both_block "git -c alias.x='!sh -c' x 'gh pr merge 1'"
   guard_passes "git -c alias.st='status -sb' st"
   guard_passes "git config alias.lg 'log --oneline'"
   guard_passes "git -c alias.lg='!git log --oneline' lg -5"

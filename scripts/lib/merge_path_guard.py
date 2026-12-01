@@ -194,6 +194,16 @@ GIT_CONFIG_READ_OPTS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", 
                         "--get-colorbool", "--unset", "--unset-all", "-l", "--list", "-e", "--edit",
                         "--rename-section", "--remove-section"}
 GIT_CONFIG_SUBCMDS = {"set", "get", "list", "unset", "edit", "rename-section", "remove-section"}
+# HOLD pr1706-r2 P1-1: opciones de git config sin valor aparte. Detrás de la clave, el
+# argumento siguiente es su valor aunque empiece por «-»; otra opción desconocida bloquea.
+GIT_CONFIG_OPTS = GIT_CONFIG_READ_OPTS | GIT_CONFIG_VALUE_OPTS | {
+    "--global", "--system", "--local", "--worktree", "--add", "--replace-all", "--all",
+    "--regexp", "--append", "--fixed-value", "--bool", "--int", "--bool-or-int", "--path",
+    "--expiry-date", "--no-type", "-z", "--null", "--name-only", "--show-origin",
+    "--show-scope", "--includes", "--no-includes", "--no-value", "--no-comment"}
+# HOLD pr1706-r2 P1-2: git añade los argumentos de la invocación al alias. Se modelan como
+# palabras sin resolver, para que un subcomando o verbo de gh abierto bloquee (fail-closed).
+ALIAS_ARGS = ('', ' "$GIT_ALIAS_ARGS"', ' "$GIT_ALIAS_ARGS" "$GIT_ALIAS_ARGS"')
 GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env",
                   "--super-prefix", "--exec-path", "--list-cmds", "--attr-source"}
 # Variables de entorno cuyo valor ejecuta git u otra orden (pager, editor, ssh…).
@@ -537,6 +547,7 @@ class Analyzer:
 
     def git(self, args: list[str], depth: int) -> None:
         """HOLD r5 P1-2: ``git -c alias.x='!gh pr merge 1' x``, ``-c core.pager=…``."""
+        aliases: dict[str, str] = {}
         i = 0
         while i < len(args):
             a = args[i]
@@ -558,8 +569,14 @@ class Analyzer:
                 continue
             key, _, value = pair.partition("=")
             self.git_setting(key, value, depth, "git -c", a.startswith("--config-env"))
+            if key.lower().startswith("alias."):
+                aliases[key[6:].lower()] = value
         if i < len(args) and args[i] == "config":
             self.git_config(args[i + 1:], depth)
+        elif i < len(args) and args[i].lower() in aliases:
+            # HOLD pr1706-r2 P1-2: el alias con los argumentos reales que recibe.
+            self.git_alias(aliases[args[i].lower()], args[i + 1:], depth,
+                           f"git -c alias.{args[i]}")
 
     def git_setting(self, key: str, value: str, depth: int, how: str, hidden: bool = False) -> None:
         """Una clave de configuración de git con su valor: si git ejecuta el valor, se juzga."""
@@ -570,23 +587,44 @@ class Analyzer:
             return
         if hidden or unresolved(value) or "$" in value or "`" in value:
             raise Blocked(f"{how} {key} ejecuta un valor que no se ve (fail-closed)")
-        if key.lower().startswith("alias.") and not value.startswith("!"):
-            self.check("git " + value, depth + 1)  # alias de git: otra orden de git
+        if key.lower().startswith("alias."):
+            for extra in ALIAS_ARGS:
+                self.git_alias(value, [], depth, f"{how} {key}", extra)
         else:
             self.exec_value(value, depth, f"{how} {key}")
+
+    def git_alias(self, value: str, rest: list[str], depth: int, why: str, extra: str = "") -> None:
+        """Un alias de git invocado con ``rest`` y ``extra`` (argumentos que no se ven)."""
+        tail = (" " + shlex.join(rest) if rest else "") + extra
+        if value.startswith("!"):
+            self.exec_value(value + tail, depth, why)
+            return
+        try:
+            self.check("git " + value + tail, depth + 1)  # alias de git: otra orden de git
+        except Blocked as exc:
+            raise Blocked(f"{why}: {exc}") from None
 
     def git_config(self, args: list[str], depth: int) -> None:
         """HOLD pr1706-r1 P1-1: ``git config [set] [opciones] <clave> <valor>`` persiste una
         clave que ejecuta (alias con !, core.pager…); la orden que la dispara llega después."""
         pos: list[str] = []
         reads = False
+        unknown = ""
         i = 0
         while i < len(args):
             a = args[i]
             if a == "--":
                 pos.extend(args[i + 1:])
                 break
+            keys = pos[1:] if pos and pos[0] in GIT_CONFIG_SUBCMDS else pos
+            if len(keys) == 1:
+                # HOLD pr1706-r2 P1-1: lo que sigue a la clave es su valor, aunque empiece por «-».
+                pos.append(a)
+                i += 1
+                continue
             if a.startswith("-") and len(a) > 1:
+                if keys and not unknown and a.split("=", 1)[0] not in GIT_CONFIG_OPTS:
+                    unknown = a
                 if a in GIT_CONFIG_READ_OPTS:
                     reads = True
                 if "=" not in a and a in GIT_CONFIG_VALUE_OPTS:
@@ -602,6 +640,8 @@ class Analyzer:
             pos = pos[1:]
         elif reads:
             return
+        if unknown:
+            raise Blocked(f"git config con una opción desconocida detrás de la clave: {unknown} (fail-closed)")
         if len(pos) < 2:
             return
         self.git_setting(pos[0], pos[1], depth, "git config")
