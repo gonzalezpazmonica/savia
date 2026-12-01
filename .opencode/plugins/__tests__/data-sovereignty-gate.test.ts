@@ -58,3 +58,59 @@ test("(control) con el git del sistema, projects/<privado>/ ignorado sigue exent
   const r = publicRepo();
   expect(gateInFreshProcess(join(r, P, "privado", "notas.md"), { PATH: "/usr/bin:/bin" })).toBe("allow");
 });
+
+// ── Configuración global de git que el agente puede escribir (revisión #1698 r1, P2-3) ──
+// `git check-ignore` lee también el excludesFile global (~/.gitconfig, ~/.config/git/ignore) y la
+// configuración inyectada por entorno (GIT_CONFIG_PARAMETERS/GIT_CONFIG_COUNT). Un `*` ahí hacía
+// «ignorado» cualquier destino y lo dejaba exento. Solo cuenta lo que ignora el propio repo.
+function ignoredInFreshProcess(file: string, env: Record<string, string>): string {
+  const script = join(tmp("dsg-proc-"), "probe.ts");
+  writeFileSync(
+    script,
+    `import { isGitIgnoredDestination } from ${JSON.stringify(GATE)};\n` +
+      `console.log(String(isGitIgnoredDestination(${JSON.stringify(file)})));\n`,
+  );
+  const base: Record<string, string> = {};
+  for (const [key, v] of Object.entries(process.env)) if (v !== undefined && key !== "SAVIA_TRUSTED_BIN_DIRS") base[key] = v;
+  const r = spawnSync(process.execPath, [script], { env: { ...base, ...env }, encoding: "utf-8" });
+  return (r.stdout || "").trim() + (r.status === 0 ? "" : ` [rc=${r.status}] ${r.stderr}`);
+}
+
+function starIgnore(): string {
+  const d = tmp("dsg-star-");
+  writeFileSync(join(d, "ignore-todo"), "*\n");
+  return join(d, "ignore-todo");
+}
+
+test("un core.excludesFile global con `*` (vía HOME/.gitconfig) no exime projects/ público", () => {
+  const r = publicRepo();
+  const home = tmp("dsg-home-");
+  writeFileSync(join(home, ".gitconfig"), `[core]\n\texcludesFile = ${starIgnore()}\n`);
+  expect(ignoredInFreshProcess(join(r, P, "publico", "fuga.md"), { HOME: home, XDG_CONFIG_HOME: join(home, ".config") })).toBe("false");
+});
+
+test("un ~/.config/git/ignore con `*` (excludesFile por defecto) no exime projects/ público", () => {
+  const r = publicRepo();
+  const home = tmp("dsg-home-");
+  mkdirSync(join(home, ".config", "git"), { recursive: true });
+  writeFileSync(join(home, ".config", "git", "ignore"), "*\n");
+  expect(ignoredInFreshProcess(join(r, P, "publico", "fuga.md"), { HOME: home, XDG_CONFIG_HOME: join(home, ".config") })).toBe("false");
+});
+
+test("configuración inyectada por GIT_CONFIG_COUNT no exime projects/ público", () => {
+  const r = publicRepo();
+  expect(
+    ignoredInFreshProcess(join(r, P, "publico", "fuga.md"), {
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: "core.excludesFile",
+      GIT_CONFIG_VALUE_0: starIgnore(),
+    }),
+  ).toBe("false");
+});
+
+test("(control) con configuración global hostil, lo que ignora el .gitignore del repo sigue exento", () => {
+  const r = publicRepo();
+  const home = tmp("dsg-home-");
+  writeFileSync(join(home, ".gitconfig"), `[core]\n\texcludesFile = ${starIgnore()}\n`);
+  expect(ignoredInFreshProcess(join(r, P, "privado", "notas.md"), { HOME: home, XDG_CONFIG_HOME: join(home, ".config") })).toBe("true");
+});
