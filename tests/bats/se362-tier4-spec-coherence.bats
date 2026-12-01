@@ -107,3 +107,24 @@ PY
   [ "$status" -eq 1 ]
   [[ "$output" == *"P2-2"* ]]
 }
+
+@test "P2-3: principios éticos fuera del núcleo → falla" {
+  mutate "$MS" '(\| N\d+ \|[^\n]*)`docs/rules/domain/savia-ethical-principles\.md`' '\1`docs/rules/domain/otro.md`'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"P2-3"*"no está en el núcleo"* ]]
+}
+
+@test "P2-3: principios éticos listados como no núcleo → falla" {
+  mutate "$MS" '(\*\*Tier 4 \(no núcleo\)\.\*\*[^\n]*)' '\1 `docs/rules/domain/savia-ethical-principles.md`,'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"P2-3: los principios éticos figuran como tier 4 no núcleo"* ]]
+}
+
+@test "P2-3: sin la pregunta pendiente a la operadora → falla" {
+  mutate "$MS" '### E\.10 Decisiones pendientes de la operadora' '### E.10 Otra cosa'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Decisiones pendientes"* ]]
+}
