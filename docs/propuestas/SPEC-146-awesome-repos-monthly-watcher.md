@@ -178,4 +178,4 @@ Motivo de la versión: decisión humana (propuesta A1 del análisis de ideas ext
 - [ ] AC-E2: un manifiesto de fixture con un `hooks` nuevo produce la señal «permisos».
 - [ ] AC-E3: no se instala ningún plugin. Solo hay lecturas `gh api`, y los guiones no contienen órdenes de instalación.
 
-**Límites conocidos.** La señal es léxica sobre las claves y no lee el código de los hooks: una llamada de telemetría escondida en un script de hook solo aparece como «permisos: añadido/cambiado» del fichero. Si la API trunca el árbol, el informe lo dice.
+**Límites conocidos.** La señal es léxica sobre las claves y no lee el código de los hooks: una llamada de telemetría escondida en un script de hook solo aparece como «permisos: añadido/cambiado» del fichero. Si la API trunca cualquiera de los dos árboles, el informe lo dice y no da señales de ficheros, porque compararlos daría «añadido» o «eliminado» falsos. Cuentan como ficheros de hooks todos los que cuelgan de un directorio `hooks*` del plugin (`hooks/scripts/…`, `hooks-handlers/…`); un plugin llamado `hooks-…` no es señal por su nombre.

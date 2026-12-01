@@ -22,7 +22,10 @@ SIGNALS="$HERE/ecosystem-manifest-signals.sh"
 MAX_COMMITS=30
 MAX_MANIFESTS=30
 # Ficheros cuya aparición o cambio es señal por sí misma (se comparan por blob).
-RELEVANT_RE='(^|/)(hooks/[^/]+|\.mcp\.json|settings\.json|LICEN[CS]E[^/]*)$'
+# Hooks: cualquier fichero bajo un directorio hooks* (hooks/scripts/a.py,
+# hooks-handlers/a.sh), salvo que ese directorio sea el propio plugin
+# (plugins/hooks-helper/…): un nombre de plugin no es señal.
+RELEVANT_RE='(^|/)((?<!^plugins/)(?<!^external_plugins/)hooks[^/]*/.+|\.mcp\.json|settings\.json|LICEN[CS]E[^/]*)$'
 PLUGIN_RE='(^|/)\.claude-plugin/plugin\.json$'
 
 unavailable() {
@@ -78,8 +81,10 @@ if [[ -n "$old_sha" ]]; then
 else
   echo '{"tree":[]}' > "$tmp/tree-old.json"
 fi
-if jq -e '.truncated == true' "$tmp/tree-new.json" "$tmp/tree-old.json" >/dev/null 2>&1; then
-  echo "- _árbol truncado por la API: señales de ficheros incompletas_"
+# Con un árbol truncado faltan ficheros: compararlo daría «eliminado»/«añadido»
+# falsos. -s junta los dos árboles; sin él, jq -e solo mira el último fichero.
+if jq -se 'any(.[]; .truncated == true)' "$tmp/tree-new.json" "$tmp/tree-old.json" >/dev/null 2>&1; then
+  unavailable "árbol truncado por la API"
 fi
 
 # plugin.json que cambian entre los dos árboles (nuevos, borrados o con otro blob).

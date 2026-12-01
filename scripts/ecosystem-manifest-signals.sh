@@ -33,9 +33,15 @@ jq -rn --argjson o "$old" --argjson n "$new" '
                     and all(.[]; type == "object" and has("name"))
                  then map({key: ("\u001f" + (.name | tostring)), value: .}) | from_entries
                  else . end);
-  # Rutas de fichero (claves con "/"): solo cuenta el fichero, o hooks/<f>;
-  # los directorios del plugin son nombres, no señal.
-  def fname: split("/") | if length > 1 and .[-2] == "hooks" then .[-2:] else .[-1:] end | join("/");
+  # Rutas de fichero (claves con "/"): solo cuenta el fichero, o desde el
+  # directorio hooks* (hooks/scripts/a.py, hooks-handlers/a.sh); el directorio
+  # del plugin (plugins/hooks-helper) es un nombre, no señal.
+  def fname: split("/") as $s
+    | [range(0; ($s | length) - 1) as $i
+       | select(($s[$i] | startswith("hooks"))
+                and ($i != 1 or (($s[0] | IN("plugins", "external_plugins")) | not)))
+       | $i] as $h
+    | if ($h | length) > 0 then $s[$h[0]:] else $s[-1:] end | join("/");
   def cat: (tostring | ascii_downcase) as $s0
     | if ($s0 | startswith("\u001f")) then null else
       ($s0 | if contains("/") then fname else . end) as $s
