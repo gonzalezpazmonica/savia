@@ -114,6 +114,19 @@ const ES: Dict = {
   "onboarding.themeSub": "Elige cómo se ve Savia Sonora.",
   "onboarding.final": "Lista",
   "onboarding.finalSub": "Tu configuración está completa. ¡A dictar!",
+
+  // Ajustes — conversación con Savia (SE-537)
+  "settings.conversation.label": "Conversación con Savia",
+  "settings.conversation.helper":
+    "Habla con tu sesión de Claude con un atajo propio. Apagada hasta que elijas el directorio de Savia.",
+  "settings.conversation.title": "Conversar con Savia",
+  "settings.conversation.notice":
+    "Lo que digas se envía a tu sesión de Claude, como si lo escribieras.",
+  "settings.conversation.dir": "Directorio de Savia",
+  "settings.conversation.dirPlaceholder": "/ruta/a/tu/copia/de/savia",
+  "settings.conversation.saveDir": "Guardar directorio",
+  "settings.conversation.dirHint":
+    "Primero elige el directorio de Savia: la carpeta donde abres Claude Code con Savia. Después podrás encender la conversación.",
 };
 
 const EN: Dict = {
@@ -210,6 +223,19 @@ const EN: Dict = {
   "onboarding.themeSub": "Choose how Savia Sonora looks.",
   "onboarding.final": "You're set",
   "onboarding.finalSub": "Your setup is complete. Start dictating!",
+
+  // Settings — conversation with Savia (SE-537)
+  "settings.conversation.label": "Conversation with Savia",
+  "settings.conversation.helper":
+    "Talk to your Claude session with its own hotkey. Off until you choose the Savia folder.",
+  "settings.conversation.title": "Talk to Savia",
+  "settings.conversation.notice":
+    "What you say is sent to your Claude session, as if you typed it.",
+  "settings.conversation.dir": "Savia folder",
+  "settings.conversation.dirPlaceholder": "/path/to/your/savia/copy",
+  "settings.conversation.saveDir": "Save folder",
+  "settings.conversation.dirHint":
+    "First choose the Savia folder: the one where you open Claude Code with Savia. Then you can turn the conversation on.",
 };
 
 let locale: "es" | "en" = "es";

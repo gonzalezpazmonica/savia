@@ -45,6 +45,7 @@ import { HotkeyCapture } from "./HotkeyCapture";
 import { LLMSettingsSection } from "./meetings/LLMSettingsSection";
 import { MeetingsSettingsSection } from "./meetings/MeetingsSettingsSection";
 import { cn } from "@/lib/utils";
+import { t } from "@/lib/i18n";
 
 const THEME_ICONS: Record<string, React.ElementType> = {
   light: Sun,
@@ -384,8 +385,8 @@ export function SettingsTab() {
           </SectionBlock>
 
           <SectionBlock
-            label="Conversación con Savia"
-            helper="Habla con tu sesión de Claude con un atajo propio. Apagada hasta que elijas el directorio de Savia."
+            label={t("settings.conversation.label")}
+            helper={t("settings.conversation.helper")}
           >
             <ConversationSettingsPanel
               settings={settings}
@@ -1105,14 +1106,14 @@ function ConversationSettingsPanel({
             strokeWidth={2}
           />
           <div>
-            <h4 className="text-sm font-medium text-cream">Conversar con Savia</h4>
+            <h4 className="text-sm font-medium text-cream">{t("settings.conversation.title")}</h4>
             <p className="text-xs text-cream-muted mt-0.5 leading-relaxed">
-              Lo que digas se envía a tu sesión de Claude, como si lo escribieras.
+              {t("settings.conversation.notice")}
             </p>
           </div>
         </div>
         <Switch
-          aria-label="Conversar con Savia"
+          aria-label={t("settings.conversation.title")}
           checked={enabled}
           disabled={!hasDir}
           onCheckedChange={(v) => onUpdate("conversationHotkeyEnabled", v)}
@@ -1124,13 +1125,13 @@ function ConversationSettingsPanel({
           htmlFor="conversation-workspace-dir"
           className="text-xs font-medium text-cream"
         >
-          Directorio de Savia
+          {t("settings.conversation.dir")}
         </label>
         <div className="flex gap-2">
           <Input
             id="conversation-workspace-dir"
             value={dir}
-            placeholder="/ruta/a/tu/copia/de/savia"
+            placeholder={t("settings.conversation.dirPlaceholder")}
             onChange={(e) => setDir(e.target.value)}
             spellCheck={false}
           />
@@ -1140,13 +1141,12 @@ function ConversationSettingsPanel({
             disabled={!canSave}
             onClick={() => onUpdate("conversationWorkspaceDir", draft)}
           >
-            Guardar directorio
+            {t("settings.conversation.saveDir")}
           </Button>
         </div>
         {!hasDir && (
           <p className="text-xs text-cream-muted">
-            Primero elige el directorio de Savia: la carpeta donde abres Claude
-            Code con Savia. Después podrás encender la conversación.
+            {t("settings.conversation.dirHint")}
           </p>
         )}
       </div>
