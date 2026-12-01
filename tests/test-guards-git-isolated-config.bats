@@ -106,3 +106,37 @@ run_env() {
   run_env "$GIR" "$R/projects/priv/x.md" "ver $OUTREF" HOME="$H" XDG_CONFIG_HOME="$H/.config"
   [ "$status" -eq 0 ]
 }
+
+# ── Solo «not a git repository» conserva la exención (paridad con el TS) ────
+# Al aislar la configuración global, un safe.directory global deja de contar y un repo ajeno da
+# «dubious ownership» (rc 128). Leer cualquier rc≠0 como «fuera de repo» reabría la exención.
+
+# fake_git <mensaje> → directorio con un git que imprime <mensaje> y sale 128.
+fake_git() {
+  F="$BATS_TEST_TMPDIR/fakegit"; mkdir -p "$F"
+  printf '#!/bin/sh\necho "%s" >&2\nexit 128\n' "$1" > "$F/git"; chmod +x "$F/git"
+}
+
+@test "soberanía: un error de git distinto de «not a git repository» escanea" {
+  fake_git "fatal: detected dubious ownership in repository at '/x'"
+  run_env "$GATE" "$R/projects/priv/x.md" "clave $KEY" SAVIA_TRUSTED_BIN_DIRS="$F:/usr/bin:/bin"
+  [ "$status" -eq 2 ]
+}
+
+@test "soberanía (control): «not a git repository» conserva la exención" {
+  fake_git "fatal: not a git repository (or any of the parent directories): .git"
+  run_env "$GATE" "$R/projects/priv/x.md" "clave $KEY" SAVIA_TRUSTED_BIN_DIRS="$F:/usr/bin:/bin"
+  [ "$status" -eq 0 ]
+}
+
+@test "refs: un error de git distinto de «not a git repository» no exime" {
+  fake_git "fatal: detected dubious ownership in repository at '/x'"
+  run_env "$GIR" "$R/projects/priv/x.md" "ver $OUTREF" SAVIA_TRUSTED_BIN_DIRS="$F:/usr/bin:/bin"
+  [ "$status" -eq 2 ]
+}
+
+@test "refs (control): «not a git repository» conserva la exención" {
+  fake_git "fatal: not a git repository (or any of the parent directories): .git"
+  run_env "$GIR" "$R/projects/priv/x.md" "ver $OUTREF" SAVIA_TRUSTED_BIN_DIRS="$F:/usr/bin:/bin"
+  [ "$status" -eq 0 ]
+}
