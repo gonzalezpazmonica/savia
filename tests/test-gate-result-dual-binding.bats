@@ -295,6 +295,7 @@ rep() { local i out=""; for ((i = 0; i < $2; i++)); do out+="$1"; done; printf '
   require_ts
   local c t fails=""
   for c in "echo 'git push $SF origin feat' | sh" "printf 'git push $FP x' | bash" \
+    "echo 'git push $SF x' 2>&1 | sh" "echo 'git push $SF x' &>/dev/stderr | sh" "echo 'git push $SF x' |& sh" \
     "echo \"\$(firejail git push $SF origin x)\"" "echo \"a \`firejail git push $SF origin x\`\"" \
     "echo 'a' ; firejail git push $SF origin x" "echo 'a'|firejail git push $SF x" "echo 'x' || firejail git push $SF x" \
     "echo 'a' & firejail git push $SF x" "echo 'a' && proxychains git push $FP origin x" \

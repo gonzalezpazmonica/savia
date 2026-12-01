@@ -66,7 +66,7 @@ const PUSH_MENTIONS_MAIN = new RegExp(
 // `origin main`, `HEAD:main`, `+main`, `refs/heads/main`, `heads/main`, `main:main`, `'main'`.
 const PUSH_MAIN = String.raw`push${S}+(?:[^;&|\n]*(?:[${WS}:+"']|(?:refs/|[${WS}:+"'])heads/|refs/remotes/[^/\s]+/))?(?:main|master)(?:[${WS}:]|$|[;&|)"'\x60])`;
 
-const BLOCK_RULES: Array<{ rx: RegExp; msg: string }> = [
+const ANCHORED_RULES: Array<{ rx: RegExp; msg: string }> = [
   {
     rx: rx(PUSH_MAIN),
     msg: "Cannot push directly to main/master. Use a feature branch and PR.",
@@ -79,11 +79,15 @@ const BLOCK_RULES: Array<{ rx: RegExp; msg: string }> = [
     rx: rx(String.raw`reset${S}+--hard`),
     msg: "git reset --hard blocked. It destroys working directory changes.",
   },
-  // OpenCode-only rules (stricter than the bash hook; kept from SPEC-OC-01).
-  // Floor: the unanchored rules of the TS port in main, so a prefix missing from WRAPPERS (`watch '…'`,
-  // `firejail`, `proxychains`…) never blocks less than before SE-453 (security review #1348, round 3, P1-1).
-  // Like main, a flag followed by a quote (`echo 'git push --force'`) does not match; unlike main, no rule
-  // crosses a newline and `main-fix` does not count as main.
+];
+
+// OpenCode-only rules (stricter than the bash hook; kept from SPEC-OC-01).
+// Floor: the unanchored rules of the TS port in main, so a prefix missing from WRAPPERS (`watch '…'`,
+// `firejail`, `proxychains`…) never blocks less than before SE-453 (security review #1348, round 3, P1-1).
+// Unlike main, no rule crosses a newline and `main-fix` does not count as main. They run on the command with
+// the literal arguments of echo/printf blanked (see blankEchoMentions): a mention there is printed, not run,
+// and the bash hook lets it pass (operator decision 2026-12-01, SE-510 D3.5: the bash verdict rules).
+const FLOOR_RULES: Array<{ rx: RegExp; msg: string }> = [
   {
     rx: new RegExp(String.raw`git${S}+push${S}+(?:.*${S})?(?:--force(?!-with-lease)|-f)(?:${S}|$)`, "im"),
     msg: "git push --force blocked. Use --force-with-lease instead.",
@@ -110,6 +114,69 @@ const BLOCK_RULES: Array<{ rx: RegExp; msg: string }> = [
   },
 ];
 
+// A simple command that is echo/printf, optionally after shell keywords, `(`, `{`, `!`, builtin/command or a path.
+const ECHO_HEAD = new RegExp(
+  String.raw`^${S}*(?:(?:then|do|else|elif|if|while|until|!|\{|\()${S}*)*(?:(?:builtin|command)${S}+)?(?:\S*/)?(?:echo|printf)(?:${S}|$)`,
+);
+
+// Blanks (keeping newlines) each echo/printf simple command whose arguments cannot run anything: no `$(`,
+// backtick or process substitution anywhere in it, and its output not piped (`… | sh` runs the text).
+// Simple commands end at an unquoted `;`, `&`, `&&`, `|`, `||`, `|&` or newline; `>&`, `<&`, `&>` and `>|`
+// are redirections, not separators. Quotes and backslashes follow the shell; an unterminated quote runs to the end.
+function blankEchoMentions(cmd: string): string {
+  const out = cmd.split("");
+  let start = 0;
+  let quote = "";
+  let unsafe = false;
+  const close = (end: number, pipe: boolean) => {
+    if (!unsafe && !pipe && ECHO_HEAD.test(cmd.slice(start, end))) {
+      for (let k = start; k < end; k++) if (out[k] !== "\n") out[k] = " ";
+    }
+    unsafe = false;
+  };
+  let i = 0;
+  while (i < cmd.length) {
+    const ch = cmd[i];
+    const next = cmd[i + 1] ?? "";
+    const prev = i > 0 ? cmd[i - 1] : "";
+    if (quote === "'") {
+      if (ch === "'") quote = "";
+      i++;
+      continue;
+    }
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "`" || (ch === "$" && next === "(") || (!quote && (ch === "<" || ch === ">") && next === "(")) {
+      unsafe = true;
+      i++;
+      continue;
+    }
+    if (quote === '"') {
+      if (ch === '"') quote = "";
+      i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      i++;
+      continue;
+    }
+    const redirect = (ch === "&" && (prev === ">" || prev === "<" || next === ">")) || (ch === "|" && prev === ">");
+    if (!redirect && (ch === ";" || ch === "&" || ch === "|" || ch === "\n")) {
+      const double = (ch === "&" || ch === "|") && next === ch;
+      close(i, ch === "|" && !double);
+      i += double || (ch === "|" && next === "&") ? 2 : 1;
+      start = i;
+      continue;
+    }
+    i++;
+  }
+  close(cmd.length, false);
+  return out.join("");
+}
+
 export async function blockForcePush(input: ToolInput, output: ToolOutput): Promise<void> {
   if (extractToolName(input) !== "bash") return;
   const raw = extractCommand(input, output);
@@ -126,8 +193,14 @@ export async function blockForcePush(input: ToolInput, output: ToolOutput): Prom
   if (FORCE_WITH_LEASE.test(command) && PUSH_MENTIONS_MAIN.test(command)) {
     throw new Error("BLOCKED [force-push]: Cannot force-push to main/master. Create a branch.");
   }
-  for (const r of BLOCK_RULES) {
+  for (const r of ANCHORED_RULES) {
     if (r.rx.test(command)) {
+      throw new Error(`BLOCKED [force-push]: ${r.msg}`);
+    }
+  }
+  const floor = blankEchoMentions(command);
+  for (const r of FLOOR_RULES) {
+    if (r.rx.test(floor)) {
       throw new Error(`BLOCKED [force-push]: ${r.msg}`);
     }
   }

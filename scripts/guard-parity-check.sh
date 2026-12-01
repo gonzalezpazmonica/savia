@@ -10,8 +10,9 @@
 #   corpus de paridad (config/guard-parity-corpus.json, evasiones reales de #1237-#1241):
 #     falla con cualquier resultado distinto de PASS (veredicto distinto entre motores o del esperado).
 #     Excepción declarada: un caso con «ts_expect»: "BLOCK" y «asymmetry» {reason, ref} admite que TS
-#     sea más estricto que bash (p. ej. el respaldo sin anclar de block-force-push, #1348). Si la
-#     asimetría deja de darse, o se declara en el otro sentido (TS más permisivo), el gate falla.
+#     sea más estricto que bash (hoy ningún caso la usa). Si la asimetría deja de darse, o se
+#     declara en el otro sentido (TS más permisivo), el gate falla.
+#   Sin --out usa un directorio temporal propio y lo borra al salir.
 #
 # Uso: guard-parity-check.sh [--out DIR] [--corpus FICHERO]... [--ts-entry MODULO.ts]
 #   --corpus sustituye los dos corpus por defecto y exige PASS en cada uno.
@@ -39,7 +40,9 @@ if ! command -v bun >/dev/null 2>&1 && [[ ! -x "${HOME:-}/.bun/bin/bun" ]]; then
 fi
 
 if [[ -z "$OUT" ]]; then
-  OUT="$(mktemp -d)"
+  # Directorio propio: se borra al salir (en local /tmp va justo de inodos). Con --out los recibos se quedan.
+  OUT="$(mktemp -d)" || { echo "PARIDAD: FALLO no se puede crear el directorio temporal" >&2; exit 2; }
+  trap 'rm -rf -- "$OUT"' EXIT
 fi
 mkdir -p "$OUT" || { echo "PARIDAD: FALLO no se puede crear $OUT" >&2; exit 2; }
 
@@ -118,9 +121,11 @@ PY
   fi
 done
 
+where="recibos en $OUT"
+[[ -n "$(trap -p EXIT)" ]] && where="recibos no conservados; --out DIR para guardarlos"
 if [[ $status -eq 0 ]]; then
-  echo "PARIDAD: OK (bash = TS en ${#JOBS[@]} corpus; recibos en $OUT)"
+  echo "PARIDAD: OK (bash = TS en ${#JOBS[@]} corpus; $where)"
 else
-  echo "PARIDAD: FALLO veredictos distintos entre bash y TS (recibos en $OUT)"
+  echo "PARIDAD: FALLO veredictos distintos entre bash y TS ($where)"
 fi
 exit "$status"
