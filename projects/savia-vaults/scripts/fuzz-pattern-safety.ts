@@ -7,6 +7,9 @@
 // - r1c2: grupos fijos de varios caracteres (`(?:ab)`, `(?:a\d)`…) cuantificados en tirada,
 //   cuantificadores `{…}` largos (ceros a la izquierda) y valores que repiten el contenido de
 //   cada grupo, que es lo que hace competir a dos iteraciones o a un grupo opcional y el siguiente.
+// - r1c3: grupos con alternancia u opcionales cuya rama lleva un átomo sin cota seguido de un
+//   literal que ese átomo admite (`(?:a[ab]*a|c)`, `(?:x\w+x)?`), en tirada con piezas sueltas,
+//   y valores que alternan cada par de letras o dígitos del patrón.
 // - Con un detector anterior, cuenta los patrones que el actual acepta y el anterior rechazaba
 //   (deben ser 0: r4 no amplía aceptaciones).
 import { unsafePatternReason } from '../src/schema/pattern-safety.js';
@@ -43,7 +46,21 @@ function seq(depth: number, len: number): string {
   for (let k = 0; k < len; k++) s += atom(depth) + pick(QUANTS);
   return s;
 }
+/** r1c3: rama `L X* L` (X admite L) en un grupo con alternancia u opcional. */
+const OPENG: readonly [string, string][] = [['a', '[ab]'], ['a', '[a-z]'], ['x', '\\w'], ['0', '\\d'], ['b', '.'], ['a', '[^@]']];
+function openGroup(): string {
+  const [l, x] = pick(OPENG);
+  const branch = l + x + pick(['*', '+', '{0,}', '*?', '{1,}']) + l;
+  return rnd() < 0.5 ? `(?:${branch}|${pick(['c', '@', '', '-'])})` + pick(['', '', '?'])
+    : `(?:${branch})` + pick(['?', '{0,1}', '??']);
+}
 function pattern(): string {
+  if (rnd() < 0.15) {
+    let s = '';
+    for (let k = 0, n = 2 + Math.floor(rnd() * 5); k < n; k++)
+      s += rnd() < 0.6 ? openGroup() : pick(['b', 'x', '@', '-', '[ab]', '\\w', '\\d']) + pick(['+', '*', '', '', '?']);
+    return (rnd() < 0.3 ? '^' : '') + s + pick(['x$', '!$', '$', '']);
+  }
   if (rnd() < 0.25) {
     // Tirada de grupos fijos cuantificados (r1c2 P1-2), con mezcla de piezas sueltas.
     let s = '';
@@ -72,6 +89,8 @@ function worst(re: RegExp, p: string, n: number): number {
   vals.push('😀'.repeat(n >> 1) + '!');
   for (const m of p.matchAll(/\(\?:([^()|?*+{}[\]\\]+)\)/g)) vals.push(m[1].repeat(Math.max(1, Math.floor(n / m[1].length))) + '!');
   vals.push('ab'.repeat(n >> 1) + '!', 'a1'.repeat(n >> 1) + '!');
+  const lw = us.filter(u => /^[a-z0-9]$/.test(u));
+  for (const a of lw) for (const b of lw) if (a !== b) vals.push((a + b).repeat(n >> 1));
   for (const v of vals) { const t = performance.now(); re.test(v); w = Math.max(w, performance.now() - t); }
   return w;
 }

@@ -336,13 +336,15 @@ function walk(seq: Node[], open: Open[]): Open[] {
       continue;
     }
     if (!contentsFixed && n.max > 1) throw new Unsafe(NESTED);
-    for (const b of n.branches) walk(b, []);
+    // r1c3 P1-1: lo que cada rama deja abierto por dentro (`[ab]*` antes de una `a` que admite)
+    // sigue abierto al salir del grupo; no basta su borde final (lastSet).
+    const inner = n.branches.flatMap(b => walk(b, []).map(o => o.set));
     const weight = n.branches.length * span(n);
     const heavy = unbounded(n) || n.branches.some(heavyIn);
     const first = union(n.branches.map(firstSet));
     // r1c2 P1-2: un grupo repetible puede seguir consumiendo su siguiente iteración, que empieza
     // por su firstSet: queda abierto con todo lo que puede consumir, no solo con su borde final.
-    const set = n.max > 1 ? union(n.branches.map(allSet)) : union(n.branches.map(lastSet));
+    const set = n.max > 1 ? union(n.branches.map(allSet)) : union([...n.branches.map(lastSet), ...inner]);
     // Uno opcional (o con rama vacía) puede saltarse: lo que siga puede empezar donde empezaba él.
     const skip = n.max === 1 && nullable(n) ? { set: first, heavy, rw: 0, need: mandatory(n) } : undefined;
     add(first, set, heavy, weight, undefined, undefined, skip);
