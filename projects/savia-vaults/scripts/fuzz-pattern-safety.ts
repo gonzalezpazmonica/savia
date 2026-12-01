@@ -4,6 +4,9 @@
 //   extremo escapado, grupos, alternancias, aserciones, retrorreferencias, cotas).
 // - Para cada patrón ACEPTADO mide el peor tiempo de RegExp.test con valores adversos de 64 y
 //   1024 unidades (el tope de valor del registro) y lista los más lentos.
+// - r1c2: grupos fijos de varios caracteres (`(?:ab)`, `(?:a\d)`…) cuantificados en tirada,
+//   cuantificadores `{…}` largos (ceros a la izquierda) y valores que repiten el contenido de
+//   cada grupo, que es lo que hace competir a dos iteraciones o a un grupo opcional y el siguiente.
 // - Con un detector anterior, cuenta los patrones que el actual acepta y el anterior rechazaba
 //   (deben ser 0: r4 no amplía aceptaciones).
 import { unsafePatternReason } from '../src/schema/pattern-safety.js';
@@ -19,7 +22,9 @@ const ESC = ['\\x40', '\\x61', '\\u0061', '\\u4e02', '\\uD83D', '\\uDE00', '\\u{
   '\\.', '\\-', '\\]', '\\n', '\\0', '\\ca', '\\b'];
 const CLASSES = ['[a-z]', '[^@]', '[^a]', '[ab]', '[丁-七]', '[^丁七]', '[😀]', '[a😀]', '[!-\\]]', '[\\x21-\\x5d]',
   '[\\u4e00-\\u4e05]', '[\\w.-]', '[^\\s]', '[\\b]', '[\\uD800-\\uDBFF]', '[^]', '.', '\\d', '\\w', '\\S'];
-const QUANTS = ['', '', '', '*', '+', '?', '{2}', '{0,3}', '{1,}', '{0,15}', '{0,999}', '*?', '+?'];
+const QUANTS = ['', '', '', '*', '+', '?', '{2}', '{0,3}', '{1,}', '{0,15}', '{0,999}', '*?', '+?',
+  `{${'0'.repeat(31)},}`, `{0,${'0'.repeat(31)}999}`, `{${'0'.repeat(31)}1}`, '{0,1}'];
+const FIXEDG = ['(?:ab)', '(?:a\\d)', '(?:xy)', '(?:a-)', '(?:ab|)', '(?:aba)', '(?:a/?)', '(?:ab+)', '(?:https?://)'];
 
 function atom(depth: number): string {
   const r = rnd();
@@ -39,6 +44,13 @@ function seq(depth: number, len: number): string {
   return s;
 }
 function pattern(): string {
+  if (rnd() < 0.25) {
+    // Tirada de grupos fijos cuantificados (r1c2 P1-2), con mezcla de piezas sueltas.
+    let s = '';
+    for (let k = 0, n = 2 + Math.floor(rnd() * 9); k < n; k++)
+      s += rnd() < 0.8 ? pick(FIXEDG) + pick(['+', '*', '?', '{0,1}', '{1,}', '{0,3}', '']) : atom(1) + pick(QUANTS);
+    return (rnd() < 0.7 ? '^' : '') + s + pick(['x$', '!$', '$', '']);
+  }
   const body = seq(0, 1 + Math.floor(rnd() * 8)) + (rnd() < 0.1 ? '\\1' : '');
   const p = (rnd() < 0.7 ? '^' : '') + body + (rnd() < 0.7 ? pick(['$', 'x$', '!$']) : '');
   return p;
@@ -58,6 +70,8 @@ function worst(re: RegExp, p: string, n: number): number {
   for (const u of us) vals.push(u.repeat(n) + '!', u.repeat(n) + '\uD83D');
   for (let k = 0; k < 6; k++) { const a = pick(us), b = pick(us); vals.push((a + b).repeat(n >> 1) + '!'); }
   vals.push('😀'.repeat(n >> 1) + '!');
+  for (const m of p.matchAll(/\(\?:([^()|?*+{}[\]\\]+)\)/g)) vals.push(m[1].repeat(Math.max(1, Math.floor(n / m[1].length))) + '!');
+  vals.push('ab'.repeat(n >> 1) + '!', 'a1'.repeat(n >> 1) + '!');
   for (const v of vals) { const t = performance.now(); re.test(v); w = Math.max(w, performance.now() - t); }
   return w;
 }
