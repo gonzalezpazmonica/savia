@@ -140,3 +140,21 @@ fake_git() {
   run_env "$GIR" "$R/projects/priv/x.md" "ver $OUTREF" SAVIA_TRUSTED_BIN_DIRS="$F:/usr/bin:/bin"
   [ "$status" -eq 0 ]
 }
+
+# Con git traducido, «no es un repositorio git» tiene que seguir leyéndose como fuera de repo: el
+# hook fija LC_ALL=C. Sin eso, un falso positivo bloquearía todo destino privado fuera de repo.
+es_git_or_skip() {
+  LANGUAGE= LC_ALL=es_ES.UTF-8 git -C / rev-parse 2>&1 | grep -q "no es un repositorio" || skip "git sin traducción al español"
+}
+
+@test "soberanía (control): fuera de repo con git en español conserva la exención" {
+  es_git_or_skip
+  run_env "$GATE" "$BATS_TEST_TMPDIR/norepo/projects/a/x.md" "clave $KEY" LC_ALL=es_ES.UTF-8 LANGUAGE=es
+  [ "$status" -eq 0 ]
+}
+
+@test "refs (control): fuera de repo con git en español conserva la exención" {
+  es_git_or_skip
+  run_env "$GIR" "$BATS_TEST_TMPDIR/norepo/projects/a/x.md" "ver $OUTREF" LC_ALL=es_ES.UTF-8 LANGUAGE=es
+  [ "$status" -eq 0 ]
+}
