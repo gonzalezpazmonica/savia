@@ -129,7 +129,7 @@ make_input() {
 # ── Edge cases ──
 
 @test "command with special characters does not crash" {
-  run_hook "$(make_input 'echo "hello world" | cat')"
+  run_hook "$(make_input 'echo \"hello world\" | cat')"
   [ "$status" -eq 0 ]
   [[ ! "$output" == *"BLOCK"* ]]
 }
