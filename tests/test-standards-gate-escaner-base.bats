@@ -157,7 +157,7 @@ run_gate() {
   mark_base
   echo cambio > "$FX/b.txt"; commit_all cambio
   cp "$GATE" "$FX/scripts/standards-compliance-gate.sh"   # sin scripts/lib/
-  local cache="$BATS_TEST_TMPDIR/cache"
+  local cache="$BATS_TEST_TMPDIR/cache"; mkdir -p "$cache"
   cd "$FX"
   run env -u SLDC_GATE_ROOT -u RUNNER_TEMP XDG_CACHE_HOME="$cache" \
     bash "$FX/scripts/standards-compliance-gate.sh" --check confid

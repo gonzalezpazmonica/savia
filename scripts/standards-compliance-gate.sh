@@ -109,12 +109,13 @@ check_confid() {
     base=$(git -C "$ROOT" merge-base origin/main HEAD 2>/dev/null) \
       || { echo "FAIL: no se pudo resolver la base de merge con origin/main; no hay escáner de confianza"; return 0; }
   fi
-  local tmproot="${RUNNER_TEMP:-${XDG_CACHE_HOME:-$HOME/.cache}/savia-gate-tmp}"
-  mkdir -p "$tmproot" && tmp=$(mktemp -d "$tmproot/confid.XXXXXX") \
-    || { echo "FAIL: no se pudo crear el directorio temporal del escáner de la base"; return 0; }
+  # La librería antes que el temporal: si falta, no queda un temporal huérfano sin poder borrarlo.
   # shellcheck source=lib/path-contain.sh
   source "$SCRIPT_DIR/lib/path-contain.sh" 2>/dev/null \
     || { echo "FAIL: falta $SCRIPT_DIR/lib/path-contain.sh; no se puede contener el temporal del escáner de la base"; return 0; }
+  local tmproot="${RUNNER_TEMP:-${XDG_CACHE_HOME:-$HOME/.cache}/savia-gate-tmp}"
+  mkdir -p "$tmproot" && tmp=$(mktemp -d "$tmproot/confid.XXXXXX") \
+    || { echo "FAIL: no se pudo crear el directorio temporal del escáner de la base"; return 0; }
   require_contained "$tmproot" "$tmp" \
     || { echo "FAIL: temporal del escáner de la base fuera de $tmproot: $tmp"; return 0; }
   if ! git -C "$ROOT" show "$base:scripts/confidentiality-scan.sh" > "$tmp/confidentiality-scan.sh" 2>/dev/null; then
