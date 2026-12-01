@@ -1,7 +1,7 @@
 ---
 name: court-orchestrator
 decision_tree: decision-trees/court-orchestrator-decisions.md
-description: Convenes the Code Review Court, manages fix cycles, produces .review.crc
+description: Convenes the Code Review Court, manages fix cycles, produces .review.crc. Use when an implementation is ready for review before merge.
 model_tier: heavy
 permission_level: L4
 tools:

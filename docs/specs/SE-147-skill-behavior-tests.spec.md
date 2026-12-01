@@ -8,7 +8,7 @@
 **Developer Type:** agent-single
 **Asignado a:**     claude-agent
 **Estimación:**     2h
-**Estado:**         APPROVED
+**Estado:**         IMPLEMENTED
 
 ---
 
@@ -50,7 +50,15 @@ tests/skill-behavior/
 - Las palabras de alerta (Description Trap): `pipeline|workflow|executes|runs|generates|produces`
 - 7 skills del repo tienen WARNs de Description Trap — son candidatos a revisión en SE-145
 - 98 skills validados, 0 FAILs, exit 0
-- BATS disponible en `/home/monica/.local/bin/bats`
+- BATS disponible en el PATH (`bats`)
+
+## Cierre 2026-12-01 (decisión A4 de la operadora, pregunta interactiva)
+
+Verificado el 2026-12-01: `tests/skill-behavior/` existe con la estructura
+prevista. `skill-validator.sh` valida 139 skills con 0 FAIL y 3 WARN de
+Description Trap no bloqueantes (adversarial-security, agent-runs-board,
+tdd-vertical-slices), exit 0 (AC-1, AC-2, AC-3, AC-6). `skill-validator.bats`
+pasa 12/12, por encima de los 5 de AC-4, con las fixtures de AC-5.
 
 ## Referencias
 

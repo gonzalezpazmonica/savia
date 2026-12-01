@@ -6,6 +6,7 @@ description: >
   NUNCA ejecutar terraform apply automáticamente. El agente genera plans, valida
   sintaxis, y propone cambios que REQUIEREN revisión y confirmación humana antes
   de aplicarse a producción.
+  Usar cuando hay una spec aprobada de infraestructura como código.
 tools:
   read: true
   write: true
