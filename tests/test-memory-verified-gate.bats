@@ -279,3 +279,35 @@ EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
 }
+
+# ── Formato actual de memoria: tipo anidado en metadata (revisión r1-son PR #1698, P1-1) ──
+# Al ampliar el gate a cualquier proyecto, la procedencia implícita solo aceptaba `type:` en la
+# columna 0; el formato vigente anida `metadata:` + `  type: feedback` y bloqueaba 20 de 61 memorias.
+
+@test "frontmatter: type anidado bajo metadata (formato actual) pasa" {
+  jq -n --arg c $'---\nname: x\ndescription: "algo"\nmetadata:\n  node_type: memory\n  type: feedback\n---\n\nSin otras citas.' \
+    '{tool_name:"Write",tool_input:{file_path:"/home/u/.claude/projects/-home-u-proyecto/memory/x.md",content:$c}}' > "$TEST_DIR/in.json"
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "frontmatter: type anidado tras una descripción larga (fuera de las 10 primeras líneas) pasa" {
+  jq -n --arg c $'---\nname: x\ndescription: >\n  l1\n  l2\n  l3\n  l4\n  l5\n  l6\n  l7\nmetadata:\n  type: project\n---\nSin otras citas.' \
+    '{tool_name:"Write",tool_input:{file_path:"/home/u/.claude/projects/-home-u-proyecto/memory/x.md",content:$c}}' > "$TEST_DIR/in.json"
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "frontmatter (control): type indentado en el cuerpo, sin frontmatter, sigue bloqueando" {
+  jq -n --arg c $'notas sueltas\n  type: feedback\nsin cita' \
+    '{tool_name:"Write",tool_input:{file_path:"/home/u/.claude/projects/-home-u-proyecto/memory/x.md",content:$c}}' > "$TEST_DIR/in.json"
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "frontmatter (control): type de un valor no admitido bajo metadata sigue bloqueando" {
+  jq -n --arg c $'---\nname: x\nmetadata:\n  type: borrador\n---\nsin cita' \
+    '{tool_name:"Write",tool_input:{file_path:"/home/u/.claude/projects/-home-u-proyecto/memory/x.md",content:$c}}' > "$TEST_DIR/in.json"
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 2 ]
+}
