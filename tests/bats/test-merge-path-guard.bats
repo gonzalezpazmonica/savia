@@ -708,6 +708,55 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   both_block 'gh api -X PUT repos/o/r/pulls/1/merge%20'
 }
 
+# HOLD pr1706-r1b P1-1: una expansión sin comillas en gh api puede traer el método y la ruta
+# a la vez; con el valor visible en la orden se juzga gh api <valor>, y una expansión delante
+# de un sufijo visible de fusión o reseña ($P/merge) cuenta como escritura posible.
+@test "HOLD pr1706-r1b P1-1: gh api con método y ruta dentro de una expansión bloquea" {
+  both_block "M='-XPUT repos/o/r/pulls/1/merge'; gh api \$M"
+  both_block 'M="-XPUT repos/o/r/pulls/1/merge"; gh api $M'
+  both_block "P='-XPUT repos/o/r/pulls/1'; gh api \$P/merge"
+  both_block "M='-XPUT repos/o/r/pulls/1/merge'; eval gh api \$M"
+  both_block 'gh api $P/merge'
+  both_block 'gh api "$P/reviews" -f event=APPROVE'
+  guard_passes 'gh api "$URL"'
+  guard_passes 'gh api repos/o/r/pulls/$N/merge'
+  guard_passes "U='repos/o/r/pulls/1'; gh api \$U"
+  passes 'gh api repos/o/r/pulls/$N/merge'
+}
+
+# HOLD pr1706-r1b P2-1: su y runuser ejecutan la orden de -c (o la que va tras -u USUARIO).
+@test "HOLD pr1706-r1b P2-1: su -c y runuser con la fusión bloquean" {
+  both_block "su -c 'gh pr merge 1'"
+  both_block "su - root -c 'gh pr merge 1'"
+  both_block "su -lc 'gh pr merge 1' root"
+  both_block "su --command='gh pr merge 1'"
+  both_block "su --session-command 'gh pr merge 1'"
+  both_block "runuser -u root -- gh pr merge 1"
+  both_block "runuser -l root -c 'gh pr merge 1'"
+  both_block "git config alias.g '!su -c'"
+  guard_passes "su -c 'gh pr view 1'"
+  guard_passes "runuser -u root -- gh pr list"
+}
+
+# HOLD pr1706-r1b P2-2: los parámetros posicionales de un alias de función ($1, "$@") se juzgan
+# sustituidos por testigos; solo bloquea si el alias los ejecuta. Las expansiones con nombre
+# ($X) y las sustituciones siguen bloqueando (fail-closed).
+@test "HOLD pr1706-r1b P2-2: alias de función con \$1 corriente pasa y el que lo ejecuta bloquea" {
+  local v
+  for v in '!f() { git log -n "$1"; }; f' '!f() { echo "$1"; }; f' \
+           '!f() { gh pr view "$1"; }; f' '!f() { git commit -m "fix: $1"; }; f' \
+           '!f() { git checkout -b "$1" && git push -u origin "$@"; }; f'; do
+    guard_passes "git config alias.g '$v'"
+  done
+  passes "git config alias.g '!f() { gh pr view \"\$1\"; }; f'"
+  for v in '!f() { eval "$1"; }; f' '!sh -c "$1" -' '!f() { gh "$@"; }; f' \
+           '!f() { gh pr "$1" 1; }; f' '!f() { "$@"; }; f' '!f() { bash -c "$*"; }; f' \
+           '!f() { gh api "$1"; }; f' '!f() { gh $X; }; f' '!f() { $(echo gh) pr merge; }; f' \
+           '!f() { gh pr merge "${1}"; }; f'; do
+    both_block "git config alias.g '$v'"
+  done
+}
+
 # HOLD r3 P2-1: bordes y seguridad del propio hook (calidad SPEC-055).
 @test "seguridad: el hook declara set -uo pipefail" {
   run grep -c 'set -uo pipefail' "$SCRIPT"
