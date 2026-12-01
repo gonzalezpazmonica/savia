@@ -175,3 +175,24 @@ SPEC="docs/specs/SE-145-description-trap-fix.spec.md"
   run python3 "$CHECKER" --parity "$TMPDIR_TEST/k" "$TMPDIR_TEST/l"
   [ "$status" -eq 1 ]
 }
+
+# --- Revisión r1 (P2-1): la frase de disparo no mete verbos de proceso de AC-1 ---
+
+@test "SE-145: no agent trigger clause says 'convenes' (AC-1 process word added by the trigger)" {
+  run python3 - <<'PY'
+import importlib.util, os, re
+spec = importlib.util.spec_from_file_location("c", "scripts/agent-description-trigger-check.py")
+c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
+bad = []
+for d in (".claude/agents", ".opencode/agents"):
+    for f in c.agents(d):
+        desc = c.description(os.path.join(d, f)) or ""
+        m = c.TRIGGER.search(desc)
+        if m and re.search(r"(?i)\bconvenes\b", desc[m.start():]):
+            bad.append(f"{d}/{f}")
+print("\n".join(bad))
+raise SystemExit(1 if bad else 0)
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
