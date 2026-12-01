@@ -115,6 +115,10 @@ WRAPPERS_SIMPLE = {"command", "builtin", "nohup", "setsid", "exec", "time", "sud
                    "stdbuf", "ionice", "nice", "timeout", "xargs", "env", "run0",
                    "torsocks", "proxychains", "proxychains4", "strace", "ltrace",
                    "watch", "script", "busybox", "toybox"}
+# HOLD pr1706-r1b P2-1: su y runuser ejecutan la orden de -c como sh -c.
+SU_LIKE = {"su", "runuser"}
+RUNUSER_VALUE = {"-u", "--user", "-g", "--group", "-G", "--supp-group", "-s", "--shell",
+                 "-w", "--whitelist-environment"}
 VALUE_OPTS = {
     "exec": {"-a"},
     "time": {"-f", "-o", "--format", "--output"},
@@ -205,6 +209,12 @@ GIT_CONFIG_OPTS = GIT_CONFIG_READ_OPTS | GIT_CONFIG_VALUE_OPTS | {
 # palabras sin resolver, para que un subcomando o verbo de gh abierto bloquee (fail-closed).
 # HOLD pr1706-r3 P1-2: y con argumentos testigo visibles, para que un alias que deja abierta la
 # orden entera (!env, !sh -c, !eval, !git, !gh api…) se juzgue con la fusión que admitiría.
+# HOLD pr1706-r1b P2-2: parámetros posicionales de un alias de shell ($1, ${2}, "$@", $*) y
+# testigos con que se sustituyen (dentro de sus comillas y, si son la palabra entera, sin ellas).
+POS_PARAM = re.compile(r"\$(\{[1-9@*][0-9]*\}|[1-9@*])")
+POS_QUOTED = re.compile(r"\"\$(\{[1-9@*][0-9]*\}|[1-9@*])\"")
+POS_WITNESSES = ("gh pr merge 1", "pr merge 1", "merge 1", "-XPUT repos/o/r/pulls/1/merge",
+                 "api -XPUT repos/o/r/pulls/1/merge")
 ALIAS_ARGS = ('', ' "$GIT_ALIAS_ARGS"', ' "$GIT_ALIAS_ARGS" "$GIT_ALIAS_ARGS"',
               ' gh pr merge 1', " 'gh pr merge 1'", ' pr merge 1', ' merge 1',
               ' -XPUT repos/o/r/pulls/1/merge', " -c 'gh pr merge 1'",
@@ -449,6 +459,9 @@ class Analyzer:
         # HOLD r1b P1-1: gh con el subcomando en una expansión (``gh $d``, ``gh "$@"``):
         # se guarda lo que va detrás para juzgar ``gh <valor> <resto>`` en finish().
         self.gh_opaque: list[list[str]] = []
+        # HOLD pr1706-r1b P1-1: gh api con una expansión en los argumentos (``gh api $M`` con
+        # M='-XPUT …/merge'): se guardan los argumentos para juzgar ``gh api`` con cada valor.
+        self.api_opaque: list[list[str]] = []
         self.text = ""
         self.xargs: dict | None = None
 
@@ -494,7 +507,7 @@ class Analyzer:
 
     def finish(self) -> None:
         """Juzga las ejecuciones a ciegas con los valores que la orden deja ver."""
-        if not self.opaque and not self.gh_opaque:
+        if not self.opaque and not self.gh_opaque and not self.api_opaque:
             return
         # Los valores también se juntan: ``a='gh pr mer'; b='ge 1'; $a$b``.
         joined = ["".join(self.assigned)] if len(self.assigned) > 1 else []
@@ -514,6 +527,23 @@ class Analyzer:
                 except Blocked as exc:
                     raise Blocked(f"{why}: {exc}") from None
         self.finish_gh()
+        self.finish_api()
+
+    def finish_api(self) -> None:
+        """HOLD pr1706-r1b P1-1: ``gh api $M`` se juzga con cada valor visible en lugar de la
+        expansión y sin comillas, porque la shell la parte en palabras (-XPUT y la ruta)."""
+        if not self.api_opaque:
+            return
+        why = "argumentos de gh api construidos en una variable"
+        values = self.assigned + (["".join(self.assigned)] if len(self.assigned) > 1 else [])
+        for v in [x for x in values if x and not unresolved(x)]:
+            for args in list(self.api_opaque):
+                words = [EXPANSION_RE.sub(lambda _m: v, a) if unresolved(a) else shlex.quote(a)
+                         for a in args]
+                try:
+                    self.check(" ".join(["gh", "api"] + words), 1)
+                except Blocked as exc:
+                    raise Blocked(f"{why}: {exc}") from None
 
     def finish_gh(self) -> None:
         """HOLD r1b P1-1: ``gh $d`` con d='pr merge 1', ``gh "$@"`` tras ``set --``."""
@@ -590,18 +620,40 @@ class Analyzer:
         self.text_check(value, f"{how} {key}")
         if not GIT_EXEC_KEYS.match(key):
             return
-        if hidden or unresolved(value) or "$" in value or "`" in value:
+        is_alias = key.lower().startswith("alias.")
+        # HOLD pr1706-r1b P2-2: en un alias de shell, $1, "$@"… son los argumentos del alias y
+        # se juzgan sustituidos por testigos; cualquier otra expansión sigue sin verse.
+        rest = POS_PARAM.sub("", value) if is_alias and value.startswith("!") else value
+        if hidden or unresolved(value) or "$" in rest or "`" in value:
             raise Blocked(f"{how} {key} ejecuta un valor que no se ve (fail-closed)")
-        if key.lower().startswith("alias."):
-            for extra in ALIAS_ARGS:
-                self.git_alias(value, [], depth, f"{how} {key}", extra)
+        if is_alias:
+            bodies = [value]
+            if rest != value:
+                bodies = []
+                for w in POS_WITNESSES:
+                    sub = lambda _m, w=w: w  # noqa: E731
+                    bodies.append(POS_PARAM.sub(sub, value))
+                    bodies.append(POS_PARAM.sub(sub, POS_QUOTED.sub(sub, value)))
+            for body in bodies:
+                for extra in ALIAS_ARGS:
+                    self.git_alias(value, [], depth, f"{how} {key}", extra, body)
         else:
             self.exec_value(value, depth, f"{how} {key}")
 
-    def git_alias(self, value: str, rest: list[str], depth: int, why: str, extra: str = "") -> None:
-        """Un alias de git invocado con ``rest`` y ``extra`` (argumentos que no se ven)."""
+    def git_alias(self, value: str, rest: list[str], depth: int, why: str, extra: str = "",
+                  body: str | None = None) -> None:
+        """Un alias de git invocado con ``rest`` y ``extra`` (argumentos que no se ven).
+        ``body`` es el alias con los posicionales sustituidos por testigos: se juzga como
+        orden, pero su texto no cuenta como texto ejecutable (HOLD pr1706-r1b P2-2)."""
         shown = " " + shlex.join(rest) if rest else ""
         tail = shown + extra
+        if body is not None:
+            self.text_check(value, why)
+            try:
+                self.check(body[1:] + tail, depth + 1)
+            except Blocked as exc:
+                raise Blocked(f"{why}: {exc}") from None
+            return
         if value.startswith("!"):
             # HOLD pr1706-r3 P1-2: el texto de los testigos no cuenta como texto ejecutable
             # (`!echo` con «gh pr merge 1» de argumento no fusiona); la orden sí se juzga.
@@ -906,6 +958,12 @@ class Analyzer:
             if w in KEYWORDS or ASSIGN_RE.match(w):
                 i += 1
                 continue
+            if name in SU_LIKE:
+                rest = self.su(name, words[i + 1:], depth)
+                if rest is None:
+                    return []
+                words, i = rest, 0
+                continue
             if name not in WRAPPERS_SIMPLE:
                 break
             if name == "command" and i + 1 < len(words) and words[i + 1] in ("-v", "-V"):
@@ -963,6 +1021,33 @@ class Analyzer:
                 self.check(" ".join(words[i:]), depth + 1)
                 return []
         return words[i:]
+
+    def su(self, name: str, args: list[str], depth: int) -> list[str] | None:
+        """HOLD pr1706-r1b P2-1: ``su [opciones] [usuario] -c ORDEN`` (también --command,
+        --session-command, -lc) ejecuta ORDEN con una shell; ``runuser -u USUARIO [--] ORDEN``
+        ejecuta ORDEN directamente (se devuelve para seguir desenvolviendo). Sin orden, la
+        shell lee de stdin. getopt permuta: -c puede ir detrás del usuario o de ``--``."""
+        for k, o in enumerate(args):
+            if o == "--session-command" or o.startswith("--session-command="):
+                cmd = o.split("=", 1)[1] if "=" in o else (args[k + 1] if k + 1 < len(args) else "")
+                self.check(cmd, depth + 1)
+                return None
+            if o.startswith("-") and len(o) > 1 and self.run_c(name, o, args, k, depth):
+                return None
+        if name == "runuser" and any(a in ("-u", "--user") or a.startswith("--user=")
+                                     or (a.startswith("-u") and not a.startswith("--"))
+                                     for a in args):
+            i = 0
+            while i < len(args):
+                a = args[i]
+                if a == "--":
+                    return args[i + 1:]
+                if not a.startswith("-") or a == "-":
+                    return args[i:]
+                i += 2 if "=" not in a and a in RUNUSER_VALUE else 1
+            return None
+        self.stdin_shell = True
+        return None
 
     def shell(self, args: list[str], depth: int) -> None:
         i = 0
@@ -1177,6 +1262,14 @@ class Analyzer:
         m = (method or "").upper()
         writes = unresolved(method) or (m not in ("", "GET", "HEAD")) or bool(fields) or has_input
         hidden = [p for p in positional if unresolved(p)]
+        if hidden:
+            # HOLD pr1706-r1b P1-1: la expansión puede traer método y ruta (M='-XPUT …/merge').
+            self.api_opaque.append(list(args))
+            # Una expansión delante de un sufijo visible de fusión o reseña ($P/merge) puede
+            # traer el método: escritura posible (fail-closed). pulls/$N/merge sigue siendo GET.
+            if any(p.startswith(MARK) and EXPANDED_EP_KEYS.search(EXPANSION_RE.sub("", p))
+                   for p in hidden):
+                writes = True
         if len(positional) > 1 and hidden:
             # HOLD pr1706-r3 P1-1: gh api acepta un solo endpoint; con más posicionales, una
             # expansión es una opción que no se ve (-XPUT, --method=PUT, -fevent=APPROVE): no
