@@ -26,6 +26,7 @@ case "$endpoint" in
   "$R/git/trees/bbbbbbb"*) file="tree-new.json" ;;
   "$R/contents/.claude-plugin/marketplace.json?ref=aaaaaaa"*) file="marketplace-base.json" ;;
   "$R/contents/.claude-plugin/marketplace.json?ref=bbbbbbb"*) file="marketplace-hooks.json" ;;
+  "$R/contents/plugins/alpha-review/.claude-plugin/plugin.json?ref="*) file="alpha-plugin.json" ;;
   "$R/contents/plugins/beta-format/.claude-plugin/plugin.json?ref=aaaaaaa"*) file="beta-plugin-old.json" ;;
   "$R/contents/plugins/beta-format/.claude-plugin/plugin.json?ref=bbbbbbb"*) file="beta-plugin-new.json" ;;
   "$R") echo '{"stargazers_count":1}'; exit 0 ;;

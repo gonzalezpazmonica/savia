@@ -60,9 +60,16 @@ old_sha=$(jq -r 'if type == "array" then (.[0].sha // "") else error end' "$tmp/
 fetch_tree() { # sha out
   gh api "repos/$REPO/git/trees/$1?recursive=1" > "$2" 2>/dev/null && jq -e '.tree' "$2" >/dev/null 2>&1
 }
-fetch_raw() { # path sha out — vacío si no existe
+fetch_raw() { # path sha out tree — vacío solo si la ruta no está en el árbol de ese lado
+  # Un fallo de gh (red, límite, 5xx) no es un fichero ausente: tomarlo por vacío
+  # daría «eliminado»/«añadido» falsos y taparía señales reales.
+  if ! jq -e --arg p "$1" 'any(.tree[]; .type == "blob" and .path == $p)' "$4" >/dev/null 2>&1; then
+    : > "$3"
+    return 0
+  fi
   gh api -H "Accept: application/vnd.github.raw" "repos/$REPO/contents/$1?ref=$2" > "$3" 2>/dev/null \
-    && jq -e '.' "$3" >/dev/null 2>&1 || : > "$3"
+    || unavailable "gh api $1 falló"
+  jq -e '.' "$3" >/dev/null 2>&1 || unavailable "$1 ilegible"
 }
 
 fetch_tree "$new_sha" "$tmp/tree-new.json" || unavailable "gh api árbol falló"
@@ -87,8 +94,8 @@ while IFS= read -r path; do
   count=$((count + 1))
   [[ "$count" -gt "$MAX_MANIFESTS" ]] && continue
   key="$(printf '%s' "$path" | tr '/' '_')"
-  [[ -n "$old_sha" ]] && fetch_raw "$path" "$old_sha" "$tmp/old/$key" || : > "$tmp/old/$key"
-  fetch_raw "$path" "$new_sha" "$tmp/new/$key"
+  if [[ -n "$old_sha" ]]; then fetch_raw "$path" "$old_sha" "$tmp/old/$key" "$tmp/tree-old.json"; else : > "$tmp/old/$key"; fi
+  fetch_raw "$path" "$new_sha" "$tmp/new/$key" "$tmp/tree-new.json"
   printf '%s\t%s\n' "$path" "$key" >> "$tmp/manifests.tsv"
 done <<< "$changed"
 [[ "$count" -gt "$MAX_MANIFESTS" ]] && echo "- _$count plugin.json cambiados; solo se comparan $MAX_MANIFESTS_"
@@ -96,7 +103,7 @@ done <<< "$changed"
 snapshot() { # side(old|new) sha tree out
   local side="$1" sha="$2" tree="$3" out="$4"
   local mkt="$tmp/$side-marketplace.json"
-  if [[ -n "$sha" ]]; then fetch_raw ".claude-plugin/marketplace.json" "$sha" "$mkt"; else : > "$mkt"; fi
+  if [[ -n "$sha" ]]; then fetch_raw ".claude-plugin/marketplace.json" "$sha" "$mkt" "$tree"; else : > "$mkt"; fi
   local manifests='{}'
   if [[ -f "$tmp/manifests.tsv" ]]; then
     while IFS=$'\t' read -r path key; do
