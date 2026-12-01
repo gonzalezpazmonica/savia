@@ -338,8 +338,11 @@ function walk(seq: Node[], open: Open[]): Open[] {
     if (!contentsFixed && n.max > 1) throw new Unsafe(NESTED);
     // r1c3 P1-1: lo que cada rama deja abierto por dentro (`[ab]*` antes de una `a` que admite)
     // sigue abierto al salir del grupo; no basta su borde final (lastSet).
-    const inner = n.branches.flatMap(b => walk(b, []).map(o => o.set));
-    const weight = n.branches.length * span(n);
+    const innerOpen = n.branches.flatMap(b => walk(b, []));
+    const inner = innerOpen.map(o => o.set);
+    // r2 P1-1: y sale con su presupuesto. Lo abierto por dentro (`[ab]{0,15}` en `a[ab]{0,15}a`)
+    // ya combina `rw` longitudes; el grupo las multiplica por sus ramas, no las reinicia.
+    const weight = n.branches.length * span(n) * Math.max(1, ...innerOpen.map(o => o.rw));
     const heavy = unbounded(n) || n.branches.some(heavyIn);
     const first = union(n.branches.map(firstSet));
     // r1c2 P1-2: un grupo repetible puede seguir consumiendo su siguiente iteración, que empieza
