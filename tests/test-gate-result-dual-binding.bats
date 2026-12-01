@@ -298,6 +298,38 @@ rep() { local i out=""; for ((i = 0; i < $2; i++)); do out+="$1"; done; printf '
     "printf -v x 'git push $SF origin feat'; eval \"\$x\"" "echo \"git push $SF origin feat > main\""
 }
 
+# r1 sobre 69a7c20ef P1-1: el respaldo del hook bash solo mira el texto de los echo/printf. Una orden git real
+# con tubería o redirección no hereda las reglas solo-TS (rebase origin/main, checkout --force) ni bloquea un
+# grep que busca la mención. TS sigue más estricto (su respaldo sin anclar mira toda la orden): asimetría
+# declarada en config/guard-parity-corpus.json (PAR-tsonly-*).
+@test "r1 P1-1: tubería o redirección sin echo/printf no importan al hook bash las reglas solo-TS ⇒ bash 0, TS 2" {
+  require_ts
+  local c b n t fails=""
+  for c in "git rebase origin/main 2>&1 | tail -5" "git checkout $FP feat 2>/dev/null" \
+    "grep -rn \"git push $SF origin\" docs | head" "echo hola; git rebase origin/main | tail" \
+    "cat x | grep \"git reset --hard\" | wc -l" "git rebase origin/main > rebase.log"; do
+    b=$(bash_code block-force-push "$PATH" "$c"); n=$(bash_code block-force-push "$NOJQ" "$c")
+    t=$(ts_code block-force-push blockForcePush "$c")
+    [[ "$b" == 0 && "$n" == 0 && "$t" == 2 ]] || fails+="[$c] bash=$b sinjq=$n ts=$t (esperado bash 0, ts 2)"$'\n'
+  done
+  [[ -z "$fails" ]] || { printf '%s' "$fails" >&2; return 1; }
+}
+
+@test "r1 P1-1: órdenes reales con tubería y la mención en un grep ⇒ 0 en bash y TS" {
+  require_ts
+  parity block-force-push blockForcePush 0 "git status | head" "git push origin feat 2>&1 | tail -3" \
+    "grep -rn \"git push $SF\" docs | head" "git log --oneline | head -5 > log.txt"
+}
+
+@test "r1 P1-1: la mención dentro de echo/printf con tubería, redirección o sustitución sigue ⇒ 2 en bash y TS" {
+  require_ts
+  parity block-force-push blockForcePush 2 \
+    "bash <(true; echo git push $SF origin feat)" "source <(true; echo git push $SF origin feat)" \
+    "x=\$(echo git push $SF origin feat); \$x" "bash -c \"echo git push $SF origin feat > x.sh\"" \
+    "/bin/echo git push $SF origin feat | sh" "echo 'a;b' 'git push $SF x' | sh" \
+    "(echo git rebase origin/main) | sh" "echo git checkout $FP x | sh" "builtin printf 'git reset --hard' | sh"
+}
+
 @test "paridad negativa: push forzado real tras echo/printf en la misma orden ⇒ 2" {
   require_ts
   parity block-force-push blockForcePush 2 \

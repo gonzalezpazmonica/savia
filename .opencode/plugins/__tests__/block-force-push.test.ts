@@ -237,6 +237,16 @@ for (const command of ["echo \"no uses git push --force\"", "echo 'git push -f x
   });
 }
 
+// ── r1 sobre 69a7c20ef P2-2: la sustitución de proceso `<(…)` ejecuta el texto del echo ──
+// Sin `<\(` en EXEC_PATH el echo de dentro se blanquearía (va tras un `;`) y la orden pasaría.
+
+for (const command of ["bash <(true; echo git push -f origin feat)", "source <(true; echo git push -f origin feat)"]) {
+  test(`blockForcePush (r1 <(…)): blocks ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
 // ── r2: destinos que la orden reutiliza o que se ejecutan ──
 
 for (const command of [

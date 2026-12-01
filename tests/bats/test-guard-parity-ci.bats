@@ -152,8 +152,9 @@ json.dump(d, open(sys.argv[2],"w"))' "$CORPUS" "$out" "$id" "$tse" "$@"
 }
 
 @test "mención de push forzado en echo/printf: ALLOW en bash y TS, sin asimetrías declaradas (decisión 2026-12-01)" {
-  # Ningún caso usa el mecanismo de asimetrías: las menciones sueltas pasan en los dos y lo que puede ejecutar
-  # el texto del echo (PAR-exec-*) bloquea en los dos.
+  # Ningún caso de mención usa el mecanismo de asimetrías: las menciones sueltas pasan en los dos y lo que puede
+  # ejecutar el texto del echo (PAR-exec-*) bloquea en los dos. Las únicas declaradas son las PAR-tsonly-* (r1 sobre
+  # 69a7c20ef P1-1): órdenes reales, no menciones en echo/printf.
   run python3 -c 'import json,sys
 cs=json.load(open(sys.argv[1]))["cases"]
 decl=[c["id"] for c in cs if "ts_expect" in c or "asymmetry" in c]
@@ -163,7 +164,7 @@ print(decl, len(men), any("-f " in m for m in men), any("--force" in m for m in 
       any(chr(39)+"git push" in m for m in men), any(chr(34)+"git push" in m for m in men))' "$CORPUS"
   [ "$status" -eq 0 ]
   # comillas simples y dobles, -f y --force, echo y printf
-  [ "$output" = "[] 7 True True True True" ]
+  [ "$output" = "['PAR-tsonly-rebase-pipe', 'PAR-tsonly-checkout-redirect', 'PAR-tsonly-grep-push-f-origin-pipe'] 7 True True True True" ]
   subset "$TMP/c.json" PAR-allow-echo-force-mention PAR-allow-echo-f-single PAR-allow-echo-f-double \
     PAR-allow-echo-force-single PAR-allow-printf-force-mention PAR-allow-printf-f-mention PAR-allow-echo-no-uses \
     PAR-exec-redirect-notes \
@@ -195,7 +196,7 @@ ex=[c for c in cs if c["id"].startswith("PAR-exec-")]
 print(len(ex), all(c["expect"]=="BLOCK" and "ts_expect" not in c and "asymmetry" not in c for c in ex),
       sorted(c["input"]["command"].rsplit(";", 1)[-1].strip() for c in ex if "x.sh;" in c["input"]["command"]))' "$CORPUS"
   [ "$status" -eq 0 ]
-  [ "$output" = "14 True ['sh *.sh', 'sh ./x.sh', 'sh x.s?', 'sh x.sh']" ]
+  [ "$output" = "16 True ['sh *.sh', 'sh ./x.sh', 'sh x.s?', 'sh x.sh']" ]
   mapfile -t ids < <(python3 -c 'import json,sys
 print("\n".join(c["id"] for c in json.load(open(sys.argv[1]))["cases"] if c["id"].startswith("PAR-exec-")))' "$CORPUS")
   subset "$TMP/c.json" "${ids[@]}" PAR-allow-echo-no-uses PAR-allow-echo-f-single PAR-1239-force-subshell
@@ -234,13 +235,40 @@ print("\n".join(c["id"] for c in json.load(open(sys.argv[1]))["cases"] if c["id"
   [ "$output" = "0" ]
 }
 
-@test "cabecera del gate coherente con el corpus: ninguna asimetría declarada en uso (r2 P2-2, r3)" {
+@test "cabecera del gate coherente con el corpus: solo las asimetrías PAR-tsonly-* en uso (r2 P2-2, r3, r1 sobre 69a7c20ef)" {
   run python3 -c 'import json,sys
-print(sum(1 for c in json.load(open(sys.argv[1]))["cases"] if "ts_expect" in c or "asymmetry" in c))' "$CORPUS"
-  [ "$output" = "0" ]
-  sed -n '1,20p' scripts/guard-parity-check.sh | grep -q "ningún caso del corpus de paridad la usa"
+print(sorted(c["id"] for c in json.load(open(sys.argv[1]))["cases"] if "ts_expect" in c or "asymmetry" in c))' "$CORPUS"
+  [ "$output" = "['PAR-tsonly-checkout-redirect', 'PAR-tsonly-grep-push-f-origin-pipe', 'PAR-tsonly-rebase-pipe']" ]
+  sed -n '1,22p' scripts/guard-parity-check.sh | grep -q "solo la usan los casos PAR-tsonly-"
   run grep -c "PAR-asym-" scripts/guard-parity-check.sh
   [ "$output" = "0" ]
+}
+
+@test "r1 sobre 69a7c20ef P1-1: órdenes reales con tubería o redirección pasan en bash; TS más estricto solo como asimetría declarada" {
+  # El respaldo bash solo mira el texto de los echo/printf: `git rebase origin/main 2>&1 | tail` (lo manda pr-plan G4)
+  # o un grep que busca la mención no bloquean en bash. TS los bloquea (respaldo sin anclar en toda la orden).
+  subset "$TMP/c.json" PAR-tsonly-rebase-pipe PAR-tsonly-checkout-redirect PAR-tsonly-grep-push-f-origin-pipe \
+    PAR-allow-pipe-git-status PAR-allow-pipe-push-feat PAR-allow-grep-push-f-pipe \
+    PAR-1241-reset-git-c PAR-neg-grep-then-force PAR-exec-procsubst-bash PAR-exec-procsubst-source
+  run bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --out "$TMP/o"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"discrepancias=[]"* ]]
+  [[ "$output" == *"falsos_permisos=[]"* ]]
+  [[ "$output" == *"falsos_bloqueos=[]"* ]]
+  [[ "$output" == *"asimetrías_declaradas=['PAR-tsonly-rebase-pipe', 'PAR-tsonly-checkout-redirect', 'PAR-tsonly-grep-push-f-origin-pipe']"* ]]
+}
+
+@test "r1 sobre 69a7c20ef P2-1: SE-510 y CHANGELOG no prometen «como una orden real»; nombran el límite y lo que pasa en bash" {
+  spec=docs/specs/SE-510-guardas-sin-bloqueos-falsos-despachador.spec.md
+  frag=CHANGELOG.d/guard-parity-ci.md
+  for f in "$spec" "$frag"; do
+    run grep -c "como una orden real" "$f"
+    [ "$output" = "0" ] || { echo "$f promete «como una orden real»"; false; }
+    grep -q "reglas del respaldo" "$f"
+    grep -qF 'echo git push origin +feat | sh' "$f"
+    grep -qF 'git rebase origin/main 2>&1 | tail' "$f"
+  done
+  grep -q "PAR-tsonly-" "$spec"
 }
 
 @test "r3 P2-1: el kernel no lanza mantenimiento de git en segundo plano que escriba tras borrar su directorio" {
