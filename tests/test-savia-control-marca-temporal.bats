@@ -99,3 +99,17 @@ psc() { python3 -I "$P/scripts/savia-control.py" "$@"; }
   [ "$status" -eq 0 ]
   [ ! -e "$(pmarker)" ]
 }
+
+@test "repo fuera de temporal + worktree suyo bajo un temporal: la defensa decide por el git-common-dir y sale 2 sin marca" {
+  mkdir -p "$OUT/tmp-propio"
+  local wt="$OUT/tmp-propio/wt"
+  git -C "$P" worktree add -q -b wt-temporal "$wt"
+  [ -f "$wt/scripts/savia-control.py" ]
+  run env TMPDIR="$OUT/tmp-propio" SAVIA_CONTROL_DIR="$OUT/tmp-propio/c2" \
+    python3 -I "$wt/scripts/savia-control.py" pause --reason fuga
+  echo "$output"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *CONTROL_DIR_TEMPORARY* ]]
+  [ ! -e "$(pmarker)" ]
+  [ ! -e "$OUT/tmp-propio/c2/state.json" ]
+}
