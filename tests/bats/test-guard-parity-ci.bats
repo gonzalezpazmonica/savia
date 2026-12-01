@@ -166,6 +166,7 @@ print(decl, len(men), any("-f " in m for m in men), any("--force" in m for m in 
   [ "$output" = "[] 7 True True True True" ]
   subset "$TMP/c.json" PAR-allow-echo-force-mention PAR-allow-echo-f-single PAR-allow-echo-f-double \
     PAR-allow-echo-force-single PAR-allow-printf-force-mention PAR-allow-printf-f-mention PAR-allow-echo-no-uses \
+    PAR-exec-redirect-notes \
     PAR-1239-force-subshell PAR-neg-printf-then-f
   run bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --out "$TMP/o"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
@@ -197,7 +198,7 @@ print(len(ex), all(c["expect"]=="BLOCK" and "ts_expect" not in c and "asymmetry"
   [ "$output" = "14 True ['sh *.sh', 'sh ./x.sh', 'sh x.s?', 'sh x.sh']" ]
   mapfile -t ids < <(python3 -c 'import json,sys
 print("\n".join(c["id"] for c in json.load(open(sys.argv[1]))["cases"] if c["id"].startswith("PAR-exec-")))' "$CORPUS")
-  subset "$TMP/c.json" "${ids[@]}" PAR-allow-echo-no-uses PAR-allow-echo-f-single
+  subset "$TMP/c.json" "${ids[@]}" PAR-allow-echo-no-uses PAR-allow-echo-f-single PAR-1239-force-subshell
   run bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --out "$TMP/o"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" == *"discrepancias=[]"* ]]
