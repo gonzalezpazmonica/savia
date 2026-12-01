@@ -114,3 +114,11 @@ test("(control) con configuración global hostil, lo que ignora el .gitignore de
   writeFileSync(join(home, ".gitconfig"), `[core]\n\texcludesFile = ${starIgnore()}\n`);
   expect(ignoredInFreshProcess(join(r, P, "privado", "notas.md"), { HOME: home, XDG_CONFIG_HOME: join(home, ".config") })).toBe("true");
 });
+
+test("GIT_COMMON_DIR hacia un repo con info/exclude `*` no exime projects/ público", () => {
+  const r = publicRepo();
+  const otro = tmp("dsg-otro-");
+  spawnSync("git", ["init", "-q", otro]);
+  writeFileSync(join(otro, ".git", "info", "exclude"), "*\n");
+  expect(ignoredInFreshProcess(join(r, P, "publico", "fuga.md"), { GIT_COMMON_DIR: join(otro, ".git") })).toBe("false");
+});
