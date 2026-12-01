@@ -173,8 +173,43 @@ GQL_REVIEW = re.compile(r"\b(addpullrequestreview|submitpullrequestreview)\b", r
 GQL_EVENT_VAR = re.compile(r"event\s*:\s*\$(\w+)", re.I)
 APPROVE_WORD = re.compile(r"\bapprove\b", re.I)
 # Texto plano (sin comillas ni barras) para cuando una shell lee de stdin.
+# `gh pr [-opción [valor]]… merge` no es una expresión regular (los cuantificadores anidados
+# daban retroceso exponencial, CodeQL py/redos): se recorre por palabras, en tiempo lineal.
+GH_PR_HEAD = re.compile(r"(?<![\w-])gh\s+pr\s+", re.I)
+WORD_RE = re.compile(r"\S+")
+MERGE_WORD = re.compile(r"merge(?![\w-])", re.I)
+
+
+def gh_pr_merge_in_text(p: str) -> bool:
+    """``gh pr`` seguido de opciones (cada una con un valor opcional) y de ``merge``.
+
+    Fail-closed: tras una opción, la palabra siguiente se prueba como valor y como verbo.
+    """
+    for head in GH_PR_HEAD.finditer(p):
+        reach = {0}  # índices de palabra alcanzables tras consumir opciones
+        words = []
+        it = WORD_RE.finditer(p, head.end())
+        i = 0
+        while reach:
+            if i >= len(words):
+                m = next(it, None)
+                if m is None:
+                    break
+                words.append(m.group())
+            w = words[i]
+            nxt = set()
+            if i in reach:
+                if MERGE_WORD.match(w):
+                    return True
+                if w.startswith("-") and len(w) > 1:
+                    nxt.add(i + 1)
+                    nxt.add(i + 2)
+            reach = {r for r in reach if r > i} | nxt
+            i += 1
+    return False
+
+
 TEXT_RULES = [
-    re.compile(r"(^|[^\w-])gh\s+pr\s+(-\S+\s+(\S+\s+)?)*merge(?![\w-])", re.I),
     re.compile(r"(^|[^\w-])gh\s+pr\s+review\b.*(\s--approve\b|\s-[a-z]*a\b)", re.I),
     re.compile(r"pulls/\S+/merge\b", re.I),
     re.compile(r"repos/[^/\s]+/[^/\s]+/merges\b", re.I),
@@ -566,6 +601,8 @@ class Analyzer:
 
     def text_check(self, text: str, why: str) -> None:
         p = plain(text)
+        if gh_pr_merge_in_text(p):
+            raise Blocked(f"fusión o aprobación de PR en texto ejecutable ({why})")
         for rx in TEXT_RULES:
             if rx.search(p):
                 raise Blocked(f"fusión o aprobación de PR en texto ejecutable ({why})")
