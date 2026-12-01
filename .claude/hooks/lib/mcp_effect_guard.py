@@ -26,7 +26,9 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import os
+import pwd
 import re
+import stat
 import shutil
 import signal
 import subprocess
@@ -47,6 +49,9 @@ HOSTS_PATH = "config/webfetch-allow-hosts"
 # Lista de webs de cada instalación, fuera del repo. Si existe sustituye a la del árbol como lista local; el
 # guard sigue usando la intersección con la del `main` remoto, así que solo puede estrecharla.
 PERSON_HOSTS_REL = ".savia/webfetch-allow-hosts"
+# Tope de lectura del fichero de la persona: más grande, o que no sea un fichero normal (FIFO, /dev/zero…),
+# cuenta como ilegible → ningún host. Evita colgar el guard en cada WebFetch.
+PERSON_HOSTS_MAX_BYTES = 64 * 1024
 CORE_PATH = ".claude/hooks/lib/mcp_effect_guard.py"
 
 LS_REMOTE_TIMEOUT = 3
@@ -167,13 +172,52 @@ def read_tree(root: str, rel: str) -> str | None:
         raise Unreadable(str(e)) from e
 
 
+def read_person(home: str, rel: str) -> str | None:
+    """Fichero de la persona: None si no existe; no normal, mayor que el tope o ilegible → Unreadable."""
+    p = os.path.join(home, rel)
+    if not os.path.lexists(p):
+        return None
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK)
+    except OSError as e:
+        raise Unreadable(str(e)) from e
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Unreadable(f"{p} no es un fichero normal")
+        data = b""
+        while len(data) <= PERSON_HOSTS_MAX_BYTES:
+            chunk = os.read(fd, PERSON_HOSTS_MAX_BYTES + 1 - len(data))
+            if not chunk:
+                break
+            data += chunk
+        if len(data) > PERSON_HOSTS_MAX_BYTES:
+            raise Unreadable(f"{p} pasa de {PERSON_HOSTS_MAX_BYTES} bytes")
+        return data.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise Unreadable(str(e)) from e
+    finally:
+        os.close(fd)
+
+
+def account_home(env) -> str:
+    """HOME del entorno; si falta (entorno reducido), el directorio de la cuenta. Sin ninguno → ""."""
+    home = env.get("HOME") or ""
+    if home:
+        return home
+    try:
+        return pwd.getpwuid(os.getuid()).pw_dir or ""
+    except (KeyError, OSError):
+        return ""
+
+
 def local_hosts(root: str, env) -> set[str]:
     """Lista local de webs: la de la persona (~/.savia/webfetch-allow-hosts) si existe, si no la del árbol.
-    Fichero de la persona vacío o ilegible → ningún host (no vuelve a la lista por defecto)."""
-    home = env.get("HOME") or ""
+    Fichero de la persona vacío, ilegible, no normal o mayor que el tope → ningún host (no vuelve a la
+    lista por defecto). Sin HOME se busca en el directorio de la cuenta."""
+    home = account_home(env)
     try:
         if home:
-            ptext = read_tree(home, PERSON_HOSTS_REL)
+            ptext = read_person(home, PERSON_HOSTS_REL)
             if ptext is not None:
                 return parse_hosts(ptext)
         htext = read_tree(root, HOSTS_PATH)
@@ -316,13 +360,14 @@ def describe(tool: str, args: dict) -> tuple[str, str, str]:
 # ---------------------------------------------------------------- WebFetch
 
 
-def check_url(url: str, hosts: set[str]) -> tuple[bool, str, str, int]:
-    """(pasa, motivo, host, caracteres de más)."""
+def check_url(url: str, hosts: set[str]) -> tuple[bool, str, str, int, str]:
+    """(pasa, motivo, host, caracteres de más, tipo). Tipo: "" si pasa; "unverifiable", "listed_with_data"
+    u "outside". El tipo, no el texto del motivo, decide la línea del registro sin persona."""
     try:
         p = urlsplit(url)
         port = p.port
     except ValueError:
-        return False, "Savia quiere abrir una dirección que no se puede comprobar (formato no válido). ¿La abro?", "", 0
+        return False, "Savia quiere abrir una dirección que no se puede comprobar (formato no válido). ¿La abro?", "", 0, "unverifiable"
     host = normalize_host(p.hostname or "") or ""
     shown = host or "desconocido"
     bad = []
@@ -335,7 +380,7 @@ def check_url(url: str, hosts: set[str]) -> tuple[bool, str, str, int]:
     if not host:
         bad.append("sitio ilegible")
     if bad:
-        return False, f"Savia quiere abrir una dirección que no se puede comprobar ({'; '.join(bad)}). Sitio: {shown}. ¿La abro?", shown, 0
+        return False, f"Savia quiere abrir una dirección que no se puede comprobar ({'; '.join(bad)}). Sitio: {shown}. ¿La abro?", shown, 0, "unverifiable"
     excess = 0
     detail = []
     if p.query:
@@ -353,20 +398,21 @@ def check_url(url: str, hosts: set[str]) -> tuple[bool, str, str, int]:
         detail.append(f"un tramo de la ruta de más de {MAX_SEGMENT} caracteres")
     allowed = host in hosts
     if allowed and not detail:
-        return True, "", host, 0
+        return True, "", host, 0, ""
     # Texto de las escenas confirmadas (2026-11-28): sin datos de más no se habla de caracteres.
     extra = (f"La dirección lleva {excess} caracteres de más ({', '.join(detail)}). " if detail else "")
     if allowed:
-        return False, f"Savia quiere abrir una web de tu lista con datos en la dirección. Sitio: {host}. {extra}¿La abro?", host, excess
-    return False, f"Savia quiere abrir una web que no está en tu lista. Sitio: {host}. {extra}¿La abro?", host, excess
+        return False, f"Savia quiere abrir una web de tu lista con datos en la dirección. Sitio: {host}. {extra}¿La abro?", host, excess, "listed_with_data"
+    return False, f"Savia quiere abrir una web que no está en tu lista. Sitio: {host}. {extra}¿La abro?", host, excess, "outside"
 
 
-def blocked_notice(reason: str, host: str) -> str:
-    """Línea del aviso de la mañana para una web rechazada sin persona (escena 2 de S0, 2026-11-28)."""
+def blocked_notice(kind: str, host: str) -> str:
+    """Línea del registro de decisiones para una web rechazada sin persona (escena 2 de S0, 2026-11-28).
+    Se elige por el tipo que pone check_url; tipo desconocido → la línea más prudente."""
     shown = host or "desconocido"
-    if reason.startswith("Savia quiere abrir una web de tu lista"):
+    if kind == "listed_with_data":
         return f"se bloqueó una web de tu lista con datos en la dirección: {shown}"
-    if reason.startswith("Savia quiere abrir una web que no está en tu lista"):
+    if kind == "outside":
         return f"se bloqueó una web fuera de tu lista: {shown}"
     return f"se bloqueó una dirección que no se puede comprobar: {shown}"
 
@@ -411,7 +457,7 @@ def decide(raw: bytes, root: str, env, frontend: str = "claude", pin_fixed: bool
         if log.get("class") == "webfetch":
             # Nadie puede contestar «¿La abro?»: rechazo en afirmativo y la línea queda en el registro de
             # decisiones. Aún no hay quien la lleve al aviso de la mañana (pendiente en la spec, S1).
-            log["summary"] = blocked_notice(v.reason, log.get("host", ""))
+            log["summary"] = blocked_notice(log.get("kind", ""), log.get("host", ""))
             reason = (f"Rechazado sin preguntar: no hay nadie delante (ejecución sin persona); "
                       f"{log['summary']}. {LOGGED_NOTE}")
         v = Verdict("deny", reason, log)
@@ -531,14 +577,14 @@ def _decide(raw: bytes, root: str, env, frontend: str, pin_fixed: bool, auto: bo
         return _ask(f"Savia quiere usar una herramienta sin clasificar: {tool}. No se sabe si escribe fuera. ¿La uso?",
                     tool, cls, "herramienta sin clasificar")
     if cls == "webfetch":
-        ok, reason, host, excess = check_url(args["url"].strip(), hosts)
+        ok, reason, host, excess, kind = check_url(args["url"].strip(), hosts)
         if ok:
             return Verdict("pass")
         if observe and not auto:  # sin persona, WebFetch va en enforce desde S1
             return Verdict("pass", "", {"tool": tool, "class": cls, "decision": "would_ask", "host": host,
-                                        "excess": excess, "summary": "web que habría preguntado"})
+                                        "excess": excess, "kind": kind, "summary": "web que habría preguntado"})
         return Verdict("ask", reason, {"tool": tool, "class": cls, "decision": "ask", "host": host, "excess": excess,
-                                       "summary": "web fuera de la lista o con datos en la dirección"})
+                                       "kind": kind, "summary": "web fuera de la lista o con datos en la dirección"})
     # websearch: no hay lista de búsquedas permitidas; se registra hasta OBSERVE_UNTIL, también sin persona
     qlen = len(args["query"])
     if observe:
