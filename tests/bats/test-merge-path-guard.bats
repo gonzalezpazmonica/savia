@@ -580,6 +580,61 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   guard_passes "vim -c 'set nu' file.txt"
 }
 
+# HOLD pr1706-r1 P1-1: git config escribe una clave que ejecuta (alias !, pager, sshCommand,
+# editor). La configuración persiste y la orden que la dispara llega después sin nada que juzgar.
+@test "HOLD pr1706-r1 P1-1: git config que escribe una clave que ejecuta una fusión bloquea" {
+  both_block "git config alias.x '!gh pr merge 1' && git x"
+  both_block "git config --local alias.x '!gh pr merge 1'"
+  both_block "git config set alias.x '!gh pr merge 1'"
+  both_block "git config --global core.pager 'gh pr merge 1' && git log"
+  both_block "git config core.sshCommand 'gh pr merge 1'"
+  both_block "git config --replace-all core.editor 'gh pr review 1 -a'"
+  both_block "git config --add alias.x '!sh -c \"gh pr merge 1\"'"
+  both_block "git config -f .git/config alias.x '!gh pr merge 1'"
+  both_block "git -C repo config --file=x --system alias.x '!gh pr merge 1'"
+  both_block "git config set --comment=c alias.x '!gh pr merge 1'"
+}
+
+@test "HOLD pr1706-r1 P1-1: git config con la clave o el valor que ejecuta en una expansión bloquea" {
+  both_block 'git config alias.x "!$Y"'
+  both_block 'git config core.pager "$(cat p)"'
+  both_block 'git config "$K" "$V"'
+  both_block 'git config set "$K" x'
+}
+
+@test "HOLD pr1706-r1 P1-1: git config legítima sigue pasando" {
+  guard_passes "git config user.name Ana"
+  guard_passes "git config --get alias.x"
+  guard_passes "git config get alias.x"
+  guard_passes "git config --list"
+  guard_passes "git config --unset alias.x"
+  guard_passes 'git config user.name "$NAME"'
+  guard_passes 'git config --get "$K"'
+  guard_passes "git config --global core.pager 'less -R'"
+  guard_passes "git config core.editor 'code --wait'"
+  guard_passes "git config alias.lg '!git log --oneline'"
+  guard_passes "git config alias.st status"
+  passes "git config user.name Ana"
+}
+
+# HOLD pr1706-r1 P2-1: la lista de la orden se parte con + o * (concatenación, desempaquetado).
+@test "HOLD pr1706-r1 P2-1: intérpretes con la lista de gh concatenada o desempaquetada bloquean" {
+  both_block "python3 -c \"import subprocess as s;s.run(['gh']+['pr','merge','1'])\""
+  both_block "python3 -c \"import subprocess as s;s.run(['gh',*['pr','merge'],'1'])\""
+  guard_passes "python3 -c \"print(2*3+1)\""
+}
+
+# HOLD pr1706-r1 P2-2: falso positivo; %20 en un nombre de fichero o una escritura a un host
+# que no es GitHub no son ofuscación de la API de GitHub.
+@test "HOLD pr1706-r1 P2-2: escrituras con %20 o a hosts ajenos a GitHub pasan" {
+  guard_passes 'gh api -X PUT repos/o/r/contents/docs/a%20b.md -f message=x'
+  guard_passes 'curl -X POST https://example.com/api//items'
+  guard_passes 'curl -X POST https://example.com/api/items%20x'
+  passes 'gh api -X PUT repos/o/r/contents/docs/a%20b.md -f message=x'
+  both_block 'curl -X PUT https://example.com/repos/o/r/pulls/1/merg%65'
+  both_block 'gh api -X PUT repos/o/r/pulls/1/merge%20'
+}
+
 # HOLD r3 P2-1: bordes y seguridad del propio hook (calidad SPEC-055).
 @test "seguridad: el hook declara set -uo pipefail" {
   run grep -c 'set -uo pipefail' "$SCRIPT"
