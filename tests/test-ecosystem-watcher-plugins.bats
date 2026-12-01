@@ -7,9 +7,8 @@
 set -uo pipefail
 
 REPO_ROOT="${BATS_TEST_DIRNAME}/.."
-SKILL_SCRIPTS="$REPO_ROOT/.claude/skills/ecosystem-watcher/scripts"
-SIGNALS="$SKILL_SCRIPTS/manifest-signals.sh"
-MKT_WATCH="$SKILL_SCRIPTS/marketplace-watch.sh"
+SIGNALS="$REPO_ROOT/scripts/ecosystem-manifest-signals.sh"
+MKT_WATCH="$REPO_ROOT/scripts/ecosystem-marketplace-watch.sh"
 LIST="$REPO_ROOT/docs/rules/domain/ecosystem-watch-list.yaml"
 FIX="$REPO_ROOT/tests/fixtures/ecosystem-watcher"
 OFFICIAL="anthropics/claude-plugins-official"
@@ -105,7 +104,8 @@ teardown() {
 run_watch_stubbed() {
   mkdir -p "$TMPDIR/.claude" "$TMPDIR/output" "$TMPDIR/.savia-memory/ecosystem-snapshots"
   cp -r "$REPO_ROOT/.claude/skills" "$TMPDIR/.claude/"
-  mkdir -p "$TMPDIR/docs/rules/domain"
+  mkdir -p "$TMPDIR/scripts" "$TMPDIR/docs/rules/domain"
+  cp "$SIGNALS" "$MKT_WATCH" "$TMPDIR/scripts/"
   cp "$LIST" "$TMPDIR/docs/rules/domain/"
   echo "2026-11-01T00:00:00Z" > "$TMPDIR/.savia-memory/ecosystem-snapshots/last-run.txt"
   # Sin red: gh es el stub y curl falla siempre (los docs no se descargan).
@@ -123,8 +123,8 @@ run_watch_stubbed() {
   run_watch_stubbed
   run cat "$REPORT"
   [[ "$output" == *"### Repo: $OFFICIAL"* ]]
-  [[ "$output" == *"bbbbbbb Add hooks to alpha-review"* ]]
-  [[ "$output" == *"ccccccc beta-format: MCP server"* ]]
+  [[ "$output" == *'`bbbbbbb` Add hooks to alpha-review'* ]]
+  [[ "$output" == *'`ccccccc` beta-format: MCP server'* ]]
   [[ "$output" == *"v2026.11.15"* ]]
   [[ "$output" != *"v2026.09.01"* ]]
 }

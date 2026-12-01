@@ -158,3 +158,22 @@ Slice 1: correr el watcher manualmente sobre 3 repos durante una semana, observa
 - **Rate limits GitHub API**: mitigación — usar `gh api` con auth del workspace, cap a 5 repos/run si necesario.
 - **Snapshot bloat**: `.savia-memory/ecosystem-snapshots/` puede crecer. Mitigación — TTL 6 meses, compresión gzip.
 - **Falsa señal**: cambios cosméticos disparan alertas. Mitigación — Slice 3 clasifica heurísticamente "high signal" = changelog entry / new release / breaking.
+
+## Enmienda 2026-12-01 (aprobada por la operadora en pregunta interactiva)
+
+**Qué cambia.** El watcher vigila también el catálogo oficial de plugins de Anthropic, `anthropics/claude-plugins-official`, con una señal propia para cambios de licencia, permisos (hooks, `mcpServers`, `permissions`, `allowed-tools`, `.mcp.json`, `settings.json`) y telemetría en los manifiestos. No es un vigilante nuevo: el consumidor es el informe mensual `output/research-skills-update-{YYYY-MM}.md` que ya se genera.
+
+**Mecanismo.**
+
+- `docs/rules/domain/ecosystem-watch-list.yaml`: entrada del repo con `manifest_signals: true`.
+- `scripts/ecosystem-marketplace-watch.sh <repo> <since>`: lista los commits de la ventana (máx. 30) y compara una instantánea del último commit anterior a `since` con la del más reciente. La instantánea reúne `.claude-plugin/marketplace.json`, los `plugin.json` que cambian entre los dos árboles (máx. 30) y los ficheros de hooks, MCP, settings y licencia por blob. Sin estado entre ejecuciones, para que funcione en el runner de la Action, que no conserva `.savia-memory/`.
+- `scripts/ecosystem-manifest-signals.sh <anterior> <nuevo>`: diff con jq por clave. Agrupa por la primera clave sensible del camino, indexa las listas de plugins por `name` (reordenar no es señal) e ignora descripción y versión.
+- `run-watch.sh` llama al guion para los repos con `manifest_signals: true`.
+
+**Criterios de aceptación** (`tests/test-ecosystem-watcher-plugins.bats`, con `gh` simulado y sin red):
+
+- [ ] AC-E1: el informe lista los commits y las releases de la ventana del repo.
+- [ ] AC-E2: un manifiesto de fixture con un `hooks` nuevo produce la señal «permisos».
+- [ ] AC-E3: no se instala ningún plugin. Solo hay lecturas `gh api`, y los guiones no contienen órdenes de instalación.
+
+**Límites conocidos.** La señal es léxica sobre las claves y no lee el código de los hooks: una llamada de telemetría escondida en un script de hook solo aparece como «permisos: añadido/cambiado» del fichero. Si la API trunca el árbol, el informe lo dice.
