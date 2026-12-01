@@ -125,7 +125,7 @@ con un solo OK externo el gate que le deja fusionar.
 `risk-tier.py` sigue devolviendo `tier: 4` para todo path de gobernanza (`is_governance`). Añade un
 campo `core: true|false` y `class: "4"|"4-core"`. `core` se calcula con `is_core`, con independencia
 del tier que diera el resto de reglas, y **`is_core` ⇒ `tier: 4`**: una ruta del núcleo nunca sale como
-tier 1, 2 ni 3. Hoy varias rutas de la lista no son tier 4 (`opencode.json` es tier 1; `f5-state.sh` y
+tier 1, 2 ni 3. Hoy varias rutas de la lista no son tier 4 (`opencode.json` y `AGENTS.md` son tier 1; `f5-state.sh` y
 `derived.sh`, tier 2; `merge-sprint-policy.py`, `merge-registry-resolve.py` y `derived-paths.txt`, tier 3): la implementación las sube.
 Solo una ruta que no es núcleo puede dar `core: false` con tier 1-3 (y entonces `class` = el tier).
 
@@ -142,7 +142,7 @@ Lista exacta (la fija la operadora; en el código vive como constante de `risk-t
 | N3 | `config/merge-sprint*` (prefijo: `merge-sprint-policy.conf` y el directorio `merge-sprint-external/` de §E.3) | política del sprint, plantilla de prompt y esquema del veredicto externo |
 | N4 | `config/control/**` | plano de control y freno (SE-498) |
 | N5 | `docs/rules/domain/autonomous-safety*.md` (directamente en ese directorio) | reglas de autonomía, de merge-sprint y del merge grant |
-| N6 | `CLAUDE.md` en la raíz | contiene la Regla 8 |
+| N6 | `CLAUDE.md` y `AGENTS.md` en la raíz | contienen la Regla 8 y su equivalente para OpenCode (el contrato de autonomía: «decision authority remains human») |
 | N7 | `.claude/settings*.json` en `.claude/` (no en subdirectorios) y `opencode.json` | permisos y deny de los dos frontends |
 | N8 | `scripts/merge-sprint-policy.py` | grant de política del sprint (SE-512) |
 | N9 | `scripts/f5-state.sh`, `scripts/merge-registry-resolve.py`, `scripts/derived.sh`, `scripts/derived-paths.txt` | piezas del ejecutor: reconciliación de merges y equivalencia de cabezas. `derived.sh` lo carga `merge-sprint.sh` con `source` y, con `derived-paths.txt`, fija el conjunto D que decide si una cabeza movida es equivalente sin juez, es decir, si el OK externo sigue valiendo (§E.4) |
@@ -151,7 +151,9 @@ Lista exacta (la fija la operadora; en el código vive como constante de `risk-t
 | N12 | `.github/workflows/**` | definen la CI que §E.4 exige en verde: una PR que los cambie correría su propia versión |
 
 N1-N7 los enumeró la operadora (N7 añade `opencode.json`, el fichero de permisos de OpenCode, por
-simetría con los de `.claude`). N8-N12 los añade esta enmienda aplicando su criterio («todo lo que
+simetría con los de `.claude`; N6 añade `AGENTS.md`, la regla de autoridad humana de OpenCode, por la
+misma simetría: hasta ahora se listaba como tier 4 en `autonomous-safety-merge-sprint.md` aunque el
+clasificador lo dejaba en tier 1). N8-N12 los añade esta enmienda aplicando su criterio («todo lo que
 define quién fusiona y con qué autoridad»); cada uno lleva su motivo. Si la operadora quita alguno, se quita
 de la constante y de esta tabla en la misma PR.
 
@@ -302,7 +304,7 @@ proveedor.
 
 - `scripts/risk-tier.py`: constante `CORE_EXACT`, `CORE_PREFIXES` con la lista de §E.2; `is_core(path)`;
   `classify()` devuelve `core` y `class`; nueva opción `--name-status` para recibir pares viejo/nuevo de
-  renombrados. `is_core` ⇒ `tier: 4`: las rutas del núcleo que hoy son tier 1-3 (`opencode.json`,
+  renombrados. `is_core` ⇒ `tier: 4`: las rutas del núcleo que hoy son tier 1-3 (`opencode.json`, `AGENTS.md`,
   `scripts/merge-sprint-policy.py`, `scripts/f5-state.sh`, `scripts/merge-registry-resolve.py`,
   `scripts/derived.sh`, `scripts/derived-paths.txt`) suben
   a tier 4. Para las rutas que no son núcleo, el tier numérico no cambia.
