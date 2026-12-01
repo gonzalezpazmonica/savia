@@ -1,51 +1,141 @@
 // L12: defensa en profundidad contra ReDoS en los patrones de esquema (YAML de la cúpula).
 // Heurística conservadora, no prueba (L11): ante la duda rechaza, con error explícito.
+// r4: lista permitida. El analizador solo acepta construcciones que modela con exactitud
+// (RegExp sin bandera `u`, por unidades UTF-16); cualquier otra rechaza el patrón. Los
+// conjuntos de caracteres son intervalos exactos de unidades: el solapamiento no se muestrea.
 
-type Pred = (ch: string) => boolean;
-const ANY: Pred = () => true;
-const DIGIT: Pred = c => c >= '0' && c <= '9';
-const WORD: Pred = c => /^[A-Za-z0-9_]$/.test(c);
-const SPACE: Pred = c => /^\s$/.test(c);
-const CONTROL: Record<string, string> = { n: '\n', t: '\t', r: '\r', f: '\f', v: '\v' };
+/** Conjunto de unidades UTF-16 como intervalos [lo, hi] ordenados, disjuntos y no contiguos. */
+type CharSet = readonly (readonly [number, number])[];
+const MAXU = 0xffff;
+const ANY: CharSet = [[0, MAXU]];
+const NONE: CharSet = [];
+const one = (c: number): CharSet => [[c, c]];
 
-/** Predicado de una clase de escape (`\d`, `\W`…); undefined si no es una de ellas. */
-function escapeClass(e: string): Pred | undefined {
-  const base = ({ d: DIGIT, w: WORD, s: SPACE } as Record<string, Pred>)[e.toLowerCase()];
+function norm(iv: (readonly [number, number])[]): CharSet {
+  const s = [...iv].sort((x, y) => x[0] - y[0]);
+  const out: [number, number][] = [];
+  for (const [a, b] of s) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1] + 1) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+const union = (ss: CharSet[]): CharSet => norm(ss.flat());
+function complement(s: CharSet): CharSet {
+  const out: [number, number][] = [];
+  let from = 0;
+  for (const [a, b] of s) {
+    if (a > from) out.push([from, a - 1]);
+    from = b + 1;
+  }
+  if (from <= MAXU) out.push([from, MAXU]);
+  return out;
+}
+/** Intersección no vacía, exacta. */
+function meet(x: CharSet, y: CharSet): boolean {
+  let i = 0, j = 0;
+  while (i < x.length && j < y.length) {
+    if (x[i][1] < y[j][0]) i++;
+    else if (y[j][1] < x[i][0]) j++;
+    else return true;
+  }
+  return false;
+}
+const has = (s: CharSet, c: number): boolean => s.some(([a, b]) => c >= a && c <= b);
+
+const DIGIT: CharSet = [[0x30, 0x39]];
+const WORD: CharSet = norm([[0x30, 0x39], [0x41, 0x5a], [0x5f, 0x5f], [0x61, 0x7a]]);
+/** `\s` de ECMAScript: WhiteSpace + LineTerminator. */
+const SPACE: CharSet = norm([[0x09, 0x0d], [0x20, 0x20], [0xa0, 0xa0], [0x1680, 0x1680], [0x2000, 0x200a],
+  [0x2028, 0x2029], [0x202f, 0x202f], [0x205f, 0x205f], [0x3000, 0x3000], [0xfeff, 0xfeff]]);
+const CONTROL: Record<string, number> = { n: 0x0a, t: 0x09, r: 0x0d, f: 0x0c, v: 0x0b };
+
+class Unsafe extends Error {}
+const UNSUPPORTED = (what: string) => new Unsafe(`unsupported construct ${what} (fail-closed)`);
+const SURROGATE = 'surrogate code unit (UTF-16 D800-DFFF; unsupported without the u flag, fail-closed)';
+
+/** Conjunto de una clase de escape (`\d`, `\W`…); undefined si no es una de ellas. */
+function escapeClass(e: string): CharSet | undefined {
+  const base = ({ d: DIGIT, w: WORD, s: SPACE } as Record<string, CharSet>)[e.toLowerCase()];
   if (!base) return undefined;
-  return e === e.toLowerCase() ? base : c => !base(c);
+  return e === e.toLowerCase() ? base : complement(base);
 }
 
-/** Lee la clase que empieza en `start` (`[`): su predicado (ANY si no se entiende) y el índice del `]`. */
-function readClass(p: string, start: number): { pred: Pred; end: number } {
+const HEX2 = /^[0-9A-Fa-f]{2}$/;
+const HEX4 = /^[0-9A-Fa-f]{4}$/;
+
+/**
+ * Escape de un solo carácter válido tanto dentro como fuera de clase: unidad y longitud.
+ * undefined si no es de este tipo (lo decide quien llama). Lanza ante sustitutos.
+ */
+function charEscape(p: string, i: number): { code: number; next: number } | undefined {
+  const e = p[i + 1];
+  if (e === undefined) throw UNSUPPORTED('trailing backslash');
+  if (CONTROL[e] !== undefined) return { code: CONTROL[e], next: i + 2 };
+  if (e === 'x') {
+    if (!HEX2.test(p.slice(i + 2, i + 4))) throw UNSUPPORTED('\\x without two hex digits');
+    return { code: parseInt(p.slice(i + 2, i + 4), 16), next: i + 4 };
+  }
+  if (e === 'u') {
+    if (!HEX4.test(p.slice(i + 2, i + 6))) throw UNSUPPORTED('\\u without four hex digits (\\u{…} needs the u flag)');
+    const code = parseInt(p.slice(i + 2, i + 6), 16);
+    if (code >= 0xd800 && code <= 0xdfff) throw new Unsafe(SURROGATE);
+    return { code, next: i + 6 };
+  }
+  if (e === 'c') {
+    if (!/[A-Za-z]/.test(p[i + 2] ?? '')) throw UNSUPPORTED('\\c without a letter');
+    return { code: p.charCodeAt(i + 2) % 32, next: i + 3 };
+  }
+  if (e === '0' && !/[0-9]/.test(p[i + 2] ?? '')) return { code: 0, next: i + 2 };
+  if (!/[A-Za-z0-9]/.test(e)) return { code: e.charCodeAt(0), next: i + 2 };
+  return undefined;
+}
+
+/** Lee la clase que empieza en `start` (`[`): su conjunto exacto y el índice del `]`. */
+function readClass(p: string, start: number): { set: CharSet; end: number } {
   let i = start + 1;
   const neg = p[i] === '^';
   if (neg) i++;
-  const items: Pred[] = [];
-  let unknown = false;
-  for (; i < p.length && p[i] !== ']'; i++) {
-    let lo = p[i];
-    if (lo === '\\') {
-      const e = p[++i] ?? '';
-      const cls = escapeClass(e);
-      if (cls) { items.push(cls); continue; }
-      if (/[A-Za-z0-9]/.test(e) && !CONTROL[e]) { unknown = true; continue; }
-      lo = CONTROL[e] ?? e;
-    }
-    if (p[i + 1] === '-' && p[i + 2] !== undefined && p[i + 2] !== ']' && p[i + 2] !== '\\') {
-      const a = lo.charCodeAt(0), b = p[i + 2].charCodeAt(0);
-      items.push(c => c.charCodeAt(0) >= a && c.charCodeAt(0) <= b);
-      i += 2;
+  const items: CharSet[] = [];
+  // Escapes alfanuméricos (\x, \u, \c, \0, \b) y rangos con extremo escapado: la clase entera
+  // cuenta como ANY (sobreaproximación). Nunca más estrecha que la lectura de 04445dc68, así
+  // que r4 no amplía ninguna aceptación; solo valida su sintaxis (sustitutos incluidos).
+  let wide = false;
+  /** Un miembro: unidad concreta o conjunto (clase de escape); `esc` si venía escapado. */
+  const member = (): { code?: number; set?: CharSet; esc?: boolean } => {
+    if (p[i] !== '\\') return { code: p.charCodeAt(i++) };
+    const e = p[i + 1] ?? '';
+    const cls = escapeClass(e);
+    if (cls) { i += 2; return { set: cls, esc: true }; }
+    if (e === 'b') { i += 2; wide = true; return { code: 0x08, esc: true }; }
+    const ce = charEscape(p, i);
+    if (!ce) throw UNSUPPORTED(`\\${e} inside a class`);
+    if (/[A-Za-z0-9]/.test(e) && CONTROL[e] === undefined) wide = true;
+    i = ce.next;
+    return { code: ce.code, esc: true };
+  };
+  while (i < p.length && p[i] !== ']') {
+    const lo = member();
+    if (p[i] === '-' && p[i + 1] !== undefined && p[i + 1] !== ']') {
+      i++;
+      const hi = member();
+      if (lo.code === undefined || hi.code === undefined) throw UNSUPPORTED('class escape as a range bound');
+      if (lo.code > hi.code) throw UNSUPPORTED('reversed range');
+      if (lo.esc || hi.esc) wide = true;
+      items.push([[lo.code, hi.code]]);
       continue;
     }
-    const lit = lo;
-    items.push(c => c === lit);
+    items.push(lo.set ?? one(lo.code!));
   }
-  if (unknown) return { pred: ANY, end: i };
-  const inSet: Pred = c => items.some(f => f(c));
-  return { pred: neg ? c => !inSet(c) : inSet, end: i };
+  if (p[i] !== ']') throw UNSUPPORTED('unterminated class');
+  if (wide) return { set: ANY, end: i };
+  const inSet = union(items);
+  return { set: neg ? complement(inSet) : inSet, end: i };
 }
 
 interface Quant { min: number; max: number; next: number }
+const QUANT = /^\{(\d+)(,(\d*))?\}/;
 
 /** Lee el cuantificador que empieza en `i` (si no hay, {1,1}) y el `?` perezoso que lo siga. */
 function readQuant(p: string, i: number): Quant {
@@ -54,10 +144,11 @@ function readQuant(p: string, i: number): Quant {
   if (c === '*' || c === '+') r = { min: c === '*' ? 0 : 1, max: Infinity, next: i + 1 };
   else if (c === '?') r = { min: 0, max: 1, next: i + 1 };
   else if (c === '{') {
-    const m = /^\{(\d+)(,(\d*))?\}/.exec(p.slice(i, i + 32));
+    const m = QUANT.exec(p.slice(i, i + 32));
     if (m) {
       const min = Number(m[1]);
       const max = m[2] === undefined ? min : m[3] === '' ? Infinity : Number(m[3]);
+      if (min > max) throw UNSUPPORTED('reversed {n,m}');
       r = { min, max, next: i + m[0].length };
     }
   }
@@ -65,46 +156,42 @@ function readQuant(p: string, i: number): Quant {
   return r;
 }
 
-/** Salta el prefijo de un grupo especial (`?:`, `?=`, `?!`, `?<=`, `?<!`, `?<nombre>`) tras `(`. */
+/** Salta el prefijo de grupo tras `(`: solo `?:`, `?=`, `?!`, `?<=`, `?<!` y `?<nombre>`. */
 function skipGroupPrefix(p: string, i: number): number {
   if (p[i] !== '?') return i;
-  i++;
-  if (p[i] === '<' && p[i + 1] !== '=' && p[i + 1] !== '!') {
-    while (i < p.length && p[i] !== '>') i++;
-    return i + 1;
-  }
-  return i + (p[i] === '<' ? 2 : 1);
+  const rest = p.slice(i + 1);
+  if (/^(?::|=|!)/.test(rest)) return i + 2;
+  if (/^<(?:=|!)/.test(rest)) return i + 3;
+  const named = /^<[A-Za-z_$][A-Za-z0-9_$]*>/.exec(rest);
+  if (named) return i + 1 + named[0].length;
+  throw UNSUPPORTED(`group prefix (${p.slice(i, i + 3)}`);
 }
 
-/** Átomo (`lit` si es un carácter concreto; `backref` si su longitud depende de otro grupo) o grupo. */
+/** Átomo (`lit` si es una unidad concreta; `backref` si su longitud depende de otro grupo) o grupo. */
 type Node =
-  | { t: 'atom'; pred: Pred; lit?: string; backref?: boolean; min: number; max: number }
+  | { t: 'atom'; set: CharSet; lit?: number; backref?: boolean; min: number; max: number }
   | { t: 'group'; look: boolean; branches: Node[][]; min: number; max: number };
+type Atom = { set: CharSet; lit?: number; backref?: boolean };
 
-const HEX = /^[0-9A-Fa-f]+$/;
-
-/** Lee el escape de `p[i] === '\\'`: nodo (o null si es `\b`/`\B`) y siguiente índice. */
-function readEscape(p: string, i: number): { atom: { pred: Pred; lit?: string; backref?: boolean } | null; next: number } {
+/** Lee el escape de `p[i] === '\\'` fuera de clase: átomo (o null si es `\b`/`\B`) y siguiente índice. */
+function readEscape(p: string, i: number): { atom: Atom | null; next: number } {
   const e = p[i + 1] ?? '';
-  const lit = (ch: string, next: number) => ({ atom: { pred: (c: string) => c === ch, lit: ch }, next });
   if (e === 'b' || e === 'B') return { atom: null, next: i + 2 };
   const cls = escapeClass(e);
-  if (cls) return { atom: { pred: cls }, next: i + 2 };
-  if (CONTROL[e]) return lit(CONTROL[e], i + 2);
-  if (e === 'x' && HEX.test(p.slice(i + 2, i + 4)) && p.slice(i + 2, i + 4).length === 2)
-    return lit(String.fromCharCode(parseInt(p.slice(i + 2, i + 4), 16)), i + 4);
-  if (e === 'u' && HEX.test(p.slice(i + 2, i + 6)) && p.slice(i + 2, i + 6).length === 4)
-    return lit(String.fromCharCode(parseInt(p.slice(i + 2, i + 6), 16)), i + 6);
-  if (e === 'c' && /[A-Za-z]/.test(p[i + 2] ?? '')) return lit(String.fromCharCode(p.charCodeAt(i + 2) % 32), i + 3);
-  if (e === '0' && !/[0-9]/.test(p[i + 2] ?? '')) return lit('\0', i + 2);
+  if (cls) return { atom: { set: cls }, next: i + 2 };
   if (/[1-9]/.test(e)) {
     let j = i + 2;
     while (/[0-9]/.test(p[j] ?? '')) j++;
-    return { atom: { pred: ANY, backref: true }, next: j };
+    return { atom: { set: ANY, backref: true }, next: j };
   }
-  if (e === 'k' && p[i + 2] === '<' && p.indexOf('>', i) > 0) return { atom: { pred: ANY, backref: true }, next: p.indexOf('>', i) + 1 };
-  if (/[A-Za-z0-9]/.test(e)) return { atom: { pred: ANY }, next: i + 2 };
-  return lit(e, i + 2);
+  if (e === 'k') {
+    const m = /^<[A-Za-z_$][A-Za-z0-9_$]*>/.exec(p.slice(i + 2));
+    if (!m) throw UNSUPPORTED('\\k without <name>');
+    return { atom: { set: ANY, backref: true }, next: i + 2 + m[0].length };
+  }
+  const ce = charEscape(p, i);
+  if (!ce) throw UNSUPPORTED(`\\${e}`);
+  return { atom: { set: one(ce.code), lit: ce.code }, next: ce.next };
 }
 
 /** Árbol de ramas desde `i` hasta el `)` que cierra (o el final). */
@@ -115,14 +202,17 @@ function parseBranches(p: string, i: number): { branches: Node[][]; next: number
     let node: Node | undefined;
     if (c === '|') { branches.push([]); i++; continue; }
     if (c === '^' || c === '$') { i++; continue; }
+    if (c === '*' || c === '+' || c === '?' || (c === '{' && QUANT.test(p.slice(i, i + 32))))
+      throw UNSUPPORTED('quantifier without an atom');
     if (c === '(') {
-      const look = p[i + 1] === '?' && (p[i + 2] === '=' || p[i + 2] === '!' || (p[i + 2] === '<' && (p[i + 3] === '=' || p[i + 3] === '!')));
+      const look = /^\?(?:=|!|<=|<!)/.test(p.slice(i + 1, i + 4));
       const inner = parseBranches(p, skipGroupPrefix(p, i + 1));
+      if (p[inner.next] !== ')') throw UNSUPPORTED('unterminated group');
       node = { t: 'group', look, branches: inner.branches, min: 1, max: 1 };
       i = inner.next + 1;
     } else if (c === '[') {
       const k = readClass(p, i);
-      node = { t: 'atom', pred: k.pred, min: 1, max: 1 };
+      node = { t: 'atom', set: k.set, min: 1, max: 1 };
       i = k.end + 1;
     } else if (c === '\\') {
       const e = readEscape(p, i);
@@ -130,7 +220,8 @@ function parseBranches(p: string, i: number): { branches: Node[][]; next: number
       if (!e.atom) continue;
       node = { t: 'atom', ...e.atom, min: 1, max: 1 };
     } else {
-      node = c === '.' ? { t: 'atom', pred: ANY, min: 1, max: 1 } : { t: 'atom', pred: ch => ch === c, lit: c, min: 1, max: 1 };
+      const code = p.charCodeAt(i);
+      node = c === '.' ? { t: 'atom', set: ANY, min: 1, max: 1 } : { t: 'atom', set: one(code), lit: code, min: 1, max: 1 };
       i++;
     }
     const q = readQuant(p, i);
@@ -150,73 +241,69 @@ const NESTED = 'nested quantifier (ReDoS risk)';
  */
 const BUDGET = 256;
 
-class Unsafe extends Error {}
+/** Elemento variable aún «abierto»: puede seguir consumiendo caracteres de `set`. */
+interface Open { set: CharSet; heavy: boolean; rw: number }
 
-/** Elemento variable aún «abierto»: puede seguir consumiendo caracteres que admite `pred`. */
-interface Open { pred: Pred; heavy: boolean; rw: number }
-
-const NONE: Pred = () => false;
-const union = (ps: Pred[]): Pred => (ps.length === 0 ? NONE : c => ps.some(f => f(c)));
 const fixed = (n: Node): boolean =>
   n.t === 'atom' ? !n.backref && n.min === n.max : n.look || (n.min === n.max && n.branches.length === 1 && n.branches[0].every(fixed));
 const unbounded = (n: Node) => n.max === Infinity;
 const nullable = (n: Node): boolean =>
   n.min === 0 || (n.t === 'atom' ? !!n.backref : n.look || n.branches.some(b => b.every(nullable)));
 /** Caracteres con los que puede terminar la secuencia: lo único que sigue abierto tras ella. */
-function lastPred(seq: Node[]): Pred {
-  const ps: Pred[] = [];
+function lastSet(seq: Node[]): CharSet {
+  const ss: CharSet[] = [];
   for (const n of [...seq].reverse()) {
-    ps.push(n.t === 'atom' ? n.pred : n.look ? NONE : union(n.branches.map(lastPred)));
+    ss.push(n.t === 'atom' ? n.set : n.look ? NONE : union(n.branches.map(lastSet)));
     if (!nullable(n)) break;
   }
-  return union(ps);
+  return union(ss);
 }
-function firstPred(seq: Node[]): Pred {
-  const ps: Pred[] = [];
+function firstSet(seq: Node[]): CharSet {
+  const ss: CharSet[] = [];
   for (const n of seq) {
-    ps.push(n.t === 'atom' ? n.pred : n.look ? NONE : union(n.branches.map(firstPred)));
+    ss.push(n.t === 'atom' ? n.set : n.look ? NONE : union(n.branches.map(firstSet)));
     if (!nullable(n)) break;
   }
-  return union(ps);
+  return union(ss);
 }
 const span = (n: Node) => n.max - n.min + 1;
 const heavyIn = (seq: Node[]): boolean => seq.some(n =>
   n.t === 'atom' ? !!n.backref || unbounded(n) : !n.look && (unbounded(n) || n.branches.some(heavyIn)));
 
 /** Recorre una secuencia con los elementos abiertos `open`; lanza Unsafe si hay ambigüedad. */
-function walk(seq: Node[], open: Open[], meet: (a: Pred, b: Pred) => boolean): Open[] {
-  const add = (first: Pred, pred: Pred, heavy: boolean, weight: number, lit?: string) => {
-    const hit = open.filter(o => meet(o.pred, first));
+function walk(seq: Node[], open: Open[]): Open[] {
+  const add = (first: CharSet, set: CharSet, heavy: boolean, weight: number, lit?: number) => {
+    const hit = open.filter(o => meet(o.set, first));
     let rw = weight;
     if (hit.length) {
       if (heavy || hit.some(o => o.heavy)) throw new Unsafe(SEQ);
       rw = weight * Math.max(...hit.map(o => o.rw));
       if (rw > BUDGET) throw new Unsafe(SEQ);
     }
-    if (lit !== undefined) open = open.filter(o => o.pred(lit));
-    open.push({ pred, heavy, rw });
+    if (lit !== undefined) open = open.filter(o => has(o.set, lit));
+    open.push({ set, heavy, rw });
   };
   for (const n of seq) {
     if (n.t === 'atom') {
       if (n.backref) add(ANY, ANY, true, Infinity);
-      else if (n.min !== n.max) add(n.pred, n.pred, unbounded(n), span(n), n.min >= 1 ? n.lit : undefined);
-      else if (n.min >= 1 && n.lit !== undefined) { const l = n.lit; open = open.filter(o => o.pred(l)); }
+      else if (n.min !== n.max) add(n.set, n.set, unbounded(n), span(n), n.min >= 1 ? n.lit : undefined);
+      else if (n.min >= 1 && n.lit !== undefined) { const l = n.lit; open = open.filter(o => has(o.set, l)); }
       continue;
     }
-    if (n.look) { for (const b of n.branches) walk(b, [], meet); continue; }
+    if (n.look) { for (const b of n.branches) walk(b, []); continue; }
     const contentsFixed = n.branches.length === 1 && n.branches[0].every(fixed);
     if (n.branches.length === 1 && n.min === n.max) {
       const reps = contentsFixed ? Math.min(n.min, 1) : Math.min(n.min, 9); // 2^9 > BUDGET
-      for (let r = 0; r < reps; r++) open = walk(n.branches[0], open, meet);
+      for (let r = 0; r < reps; r++) open = walk(n.branches[0], open);
       // Fail-closed (r1): lo que queda abierto al salir de un grupo cuenta como «admite cualquier carácter».
-      open = open.map(o => ({ ...o, pred: ANY }));
+      open = open.map(o => ({ ...o, set: ANY }));
       continue;
     }
     if (!contentsFixed && n.max > 1) throw new Unsafe(NESTED);
-    for (const b of n.branches) walk(b, [], meet);
+    for (const b of n.branches) walk(b, []);
     const weight = n.branches.length * span(n);
     const heavy = unbounded(n) || n.branches.some(heavyIn);
-    add(union(n.branches.map(firstPred)), union(n.branches.map(lastPred)), heavy, weight);
+    add(union(n.branches.map(firstSet)), union(n.branches.map(lastSet)), heavy, weight);
   }
   return open;
 }
@@ -227,17 +314,13 @@ function walk(seq: Node[], open: Open[], meet: (a: Pred, b: Pred) => boolean): O
  * obligatorio en medio que el primero no admita forman una tirada: se rechaza si alguno no
  * tiene cota o si el producto de longitudes y alternativas pasa de BUDGET.
  * Un literal solo separa fuera de grupos opcionales, alternancias y aserciones.
+ * r4: el solapamiento es exacto (intervalos) y lo que el analizador no modela rechaza.
  */
 function sequenceReason(p: string): string | undefined {
-  const sample = new Set<string>(p);
-  for (let c = 0; c < 256; c++) sample.add(String.fromCharCode(c));
-  for (const c of '\u0100\u00a0\u1680\u2000\u2028\u2029\u202f\u3000\ufeff\u4e00\uffff') sample.add(c);
-  const { branches } = parseBranches(p, 0);
-  for (const s of [...p.matchAll(/\\(?:x([0-9A-Fa-f]{2})|u([0-9A-Fa-f]{4}))/g)]) sample.add(String.fromCharCode(parseInt(s[1] ?? s[2], 16)));
-  const chars = [...sample];
-  const meet = (a: Pred, b: Pred) => chars.some(c => a(c) && b(c));
   try {
-    for (const b of branches) walk(b, [], meet);
+    const { branches, next } = parseBranches(p, 0);
+    if (next < p.length) throw UNSUPPORTED('unbalanced parenthesis');
+    for (const b of branches) walk(b, []);
   } catch (e) {
     if (e instanceof Unsafe) return e.message;
     throw e;
@@ -264,7 +347,7 @@ function nestingReason(pattern: string): string | undefined {
       const g = stack.pop()!;
       const next = pattern[i + 1];
       const quantified = next === '+' || next === '*' || next === '{';
-      if (quantified && (g.quant || g.alt)) return 'nested quantifier (ReDoS risk)';
+      if (quantified && (g.quant || g.alt)) return NESTED;
       const parent = stack[stack.length - 1];
       parent.quant = parent.quant || g.quant || quantified;
       parent.alt = parent.alt || g.alt;
@@ -276,7 +359,9 @@ function nestingReason(pattern: string): string | undefined {
 /**
  * Motivo de rechazo de un patrón de esquema, o undefined si se acepta. Conservador:
  * un falso positivo rechaza el esquema con error explícito (L11).
+ * r3 P1-1: cualquier unidad sustituta, literal o escapada, rechaza (la bandera `u` no se usa).
  */
 export function unsafePatternReason(pattern: string): string | undefined {
+  if (/[\uD800-\uDFFF]/.test(pattern)) return SURROGATE;
   return nestingReason(pattern) ?? sequenceReason(pattern);
 }
