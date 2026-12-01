@@ -268,7 +268,7 @@ EOF
 # Antes, `jq … || exit 0` dejaba pasar un JSON roto que apuntaba a la memoria automática.
 
 @test "fail-closed: JSON truncado hacia la memoria automática bloquea" {
-  printf '%s' '{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"sin cita' > "$TEST_DIR/in.json"
+  printf '%s' '{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"sin cita' > "$TEST_DIR/in.json"
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 2 ]
   [[ "$output" == *"malformada"* ]]

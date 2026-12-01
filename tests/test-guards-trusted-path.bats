@@ -173,3 +173,52 @@ GIR=block-gitignored-references
   run_hook $GIR "$(write_json "$WS/docs/nota.md" "texto limpio")"
   [ "$status" -eq 0 ]
 }
+
+# ── 3. Revisión r1 PR #1698 (cabeza 28ea57148): P2-1 y P2-3 ─────────────────
+
+# P2-1: el guard solo casaba el slug literal de una instalación concreta; la memoria automática de
+# cualquier otro proyecto (el propio repo de Savia incluido) quedaba sin la exigencia de cita.
+@test "memoria: una escritura sin cita a la memoria automática de otro proyecto bloquea" {
+  run_hook memory-verified-gate "$(write_json "/home/u/.claude/projects/-home-u-proyecto/memory/x-feedback.md" "random thoughts")"
+  [ "$status" -eq 2 ]
+}
+
+@test "memoria (control): con cita a la memoria de otro proyecto pasa; fuera de projects/*/memory pasa" {
+  run_hook memory-verified-gate "$(write_json "/home/u/.claude/projects/-home-u-proyecto/memory/x.md" "Ref: scripts/foo.sh:42")"
+  [ "$status" -eq 0 ]
+  run_hook memory-verified-gate "$(write_json "/home/u/.claude/projects/-home-u-proyecto/notas/x.md" "random thoughts")"
+  [ "$status" -eq 0 ]
+}
+
+# P2-3a: con content que no es texto, `[:30000]` fallaba y `|| exit 0` dejaba pasar sin medir.
+@test "gitignored: content no textual hacia un fichero público falla cerrado" {
+  run_hook $GIR "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$WS/docs/nota.md\",\"content\":{\"x\":\"ver $OUTREF\"}}}"
+  [ "$status" -eq 2 ]
+}
+
+# P2-3b: sin jq de confianza, «pat» casaba en la clave «file_path» y bloqueaba todo Write/Edit.
+sin_jq_dir() {
+  mkdir -p "$BATS_TEST_TMPDIR/vacio"
+  for b in bash cat dirname timeout grep sed sort git basename tr; do
+    ln -sf "$(command -v $b)" "$BATS_TEST_TMPDIR/vacio/$b"
+  done
+}
+run_sin_jq() { run env SAVIA_TRUSTED_BIN_DIRS="$BATS_TEST_TMPDIR/vacio" bash -c 'cd "$3" && printf "%s" "$1" | bash "$2"' _ "$2" "$HOOKS/$1.sh" "${3:-$WS}"; }
+
+@test "pat sin jq: un Write a una ruta normal no bloquea por la clave file_path" {
+  sin_jq_dir
+  run_sin_jq block-pat-file-write '{"tool_name":"Write","tool_input":{"file_path":"README.md","content":"hola"}}'
+  [ "$status" -eq 0 ]
+}
+
+@test "pat sin jq (control): una ruta con PAT, token o secreto sigue bloqueando" {
+  sin_jq_dir
+  run_sin_jq block-pat-file-write '{"tool_name":"Write","tool_input":{"file_path":"scripts/devops-pat"}}'
+  [ "$status" -eq 2 ]
+  run_sin_jq block-pat-file-write '{"tool_name":"Write","tool_input":{"filePath":"scripts/my_token.txt"}}'
+  [ "$status" -eq 2 ]
+  run_sin_jq block-pat-file-write '{"tool_name":"Edit","tool_input":{"path":"cfg/client-secret.json"}}'
+  [ "$status" -eq 2 ]
+  run_sin_jq block-pat-file-write '{"tool_name":"Write","tool_input":{"file_path":"x/PAT"}}'
+  [ "$status" -eq 2 ]
+}
