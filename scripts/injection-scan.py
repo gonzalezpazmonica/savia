@@ -465,7 +465,7 @@ _SECRETS = [
      r"\1***"),
     (re.compile(r"(?i)((?:^|\s)(?:-u|--user|--password|--token|--api-key|--secret)[\s=]+)[^\s\"']+"), r"\1***"),
     (re.compile(r"(://[^/\s:@\"']+:)[^@\s\"']+@"), r"\1***@"),
-    (re.compile(r"\b(?:gh[pousr]_|github_pat_|glpat-|sk-|xox[abprs]-)[A-Za-z0-9_-]{8,}"), "***"),
+    (re.compile(r"\b(?:gh[pousr]_|github_pat_|glpat-|sk-|xox[abprs]-)[A-Za-z0-9_-]{8,}"), "***"),  # regex de redacción, no credencial
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "***"),
 ]
 
