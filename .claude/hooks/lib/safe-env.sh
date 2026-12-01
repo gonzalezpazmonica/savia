@@ -50,6 +50,26 @@ savia_trusted_bin() {
   return 1
 }
 
+# savia_git_repo_state <dir> <abs> → ignored | public | norepo | nogit | error. Solo cuenta lo que ignora
+# el propio repo (revisión #1698 r1, P2-3; paridad con data-sovereignty-gate.ts): sin configuración
+# global ni de sistema, sin excludesFile global (git usa ~/.config/git/ignore aunque no haya
+# configuración) y sin ninguna variable GIT_* heredada (GIT_CONFIG_COUNT, GIT_COMMON_DIR…). Todo eso lo
+# puede escribir el agente, y un `*` ahí hacía «ignorado» cualquier destino. Solo «not a git
+# repository» es «fuera de repo»; cualquier otro error (dubious ownership…) es «error» y no exime.
+savia_git_repo_state() {
+  local dir="$1" abs="$2" g err
+  g="$(savia_trusted_bin git)" || { echo nogit; return; }
+  (
+    for _v in $(compgen -e GIT_); do unset "$_v"; done
+    export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 LC_ALL=C
+    if ! err=$("$g" -c core.excludesFile=/dev/null -C "$dir" rev-parse --show-toplevel 2>&1 >/dev/null); then
+      case "$err" in *"not a git repository"*) echo norepo ;; *) echo error ;; esac
+      exit 0
+    fi
+    if "$g" -c core.excludesFile=/dev/null -C "$dir" check-ignore -q -- "$abs" 2>/dev/null; then echo ignored; else echo public; fi
+  )
+}
+
 savia_jq_ok() {
   command -v jq >/dev/null 2>&1 || return 1
   [[ "$(printf '{"a":"savia-jq-ok"}' | jq -r '.a' 2>/dev/null)" == "savia-jq-ok" ]]

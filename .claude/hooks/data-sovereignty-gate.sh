@@ -97,9 +97,8 @@ dest_is_git_ignored() {
   case "$p" in /*) abs="$p" ;; *) abs="$PWD/$p" ;; esac
   dir=$(dirname "$abs")
   while [[ ! -d "$dir" && "$dir" != "/" ]]; do dir=$(dirname "$dir"); done
-  command -v git >/dev/null 2>&1 || return 1
-  git -C "$dir" rev-parse --show-toplevel >/dev/null 2>&1 || return 0
-  git -C "$dir" check-ignore -q -- "$abs" 2>/dev/null
+  # Solo lo que ignora el propio repo; fuera de todo repo, exención por patrón; sin git o error: escanear.
+  case "$(savia_git_repo_state "$dir" "$abs")" in ignored|norepo) return 0 ;; *) return 1 ;; esac
 }
 case "$NORM_PATH" in
   */projects/*|projects/*|*/tenants/*|tenants/*|*.local.*|*/output/*|*private-agent-memory*|*/config.local/*|*/.savia/*|*/.claude/sessions/*|*settings.local.json*)

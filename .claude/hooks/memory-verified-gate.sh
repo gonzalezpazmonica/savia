@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 set -uo pipefail
+# Binarios solo de directorios del sistema no escribibles (barrido-rutas 3): un jq o un python3
+# plantado delante en PATH salía 0 sin escribir nada y el guard leía «nada que evaluar». Sin la
+# librería no se puede garantizar: fallo cerrado.
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/lib/safe-env.sh" 2>/dev/null || { echo "BLOQUEADO [memory-verified-gate]: falta lib/safe-env.sh; no se puede evaluar." >&2; exit 2; }
+savia_safe_path
 # memory-verified-gate.sh — SE-072 Verified Memory axiom (No Execution, No Memory)
 # Event: PreToolUse | Matcher: Write | Tier: standard
 #
@@ -24,6 +30,14 @@ LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
 # Read tool call JSON.
 INPUT=$(timeout 2 cat 2>/dev/null) || true
 [[ -z "$INPUT" ]] && exit 0
+
+# Sin un jq de confianza no se sabe si el destino es la memoria: si la entrada la menciona, fallo cerrado.
+if ! savia_jq_ok; then
+  case "$INPUT" in
+    *"/memory/"*) echo "BLOQUEADO [memory-verified-gate]: jq no disponible en un directorio de confianza; no se puede evaluar." >&2; exit 2 ;;
+    *) exit 0 ;;
+  esac
+fi
 
 TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
 [[ "$TOOL" != "Write" ]] && exit 0
