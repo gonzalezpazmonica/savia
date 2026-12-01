@@ -110,7 +110,7 @@ describe('SchemaRegistry: patrones de esquema fail-closed', () => {
   it('cuantificadores sin cota separados por un literal que el átomo previo no admite: aceptados', () => {
     for (const [p, ok] of [
       ['^[^@]+@[^@]+$', 'a@b'], ['^[a-z]+-[0-9]+$', 'ab-12'], ['^\\d+\\.\\d+$', '3.14'],
-      ['^[A-Z]+_[a-z]*$', 'AB_c'], ['^\\w+@\\w+\\.[a-z]+$', 'a@b.es'], ['^x[^/]*/[^/]*$', 'xa/b'],
+      ['^[A-Z]+_[a-z]*$', 'AB_c'], ['^\\w+@\\w+\\.[a-z]+$', 'a@b.test'], ['^x[^/]*/[^/]*$', 'xa/b'],
     ] as const) {
       const r = registryWith(p);
       expect(r.listTypes(), p).toContain('thing');
