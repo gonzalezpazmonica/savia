@@ -119,11 +119,15 @@ const ECHO_HEAD = new RegExp(
   String.raw`^${S}*(?:(?:then|do|else|elif|if|while|until|!|\{|\()${S}*)*(?:(?:builtin|command)${S}+)?(?:\S*/)?(?:echo|printf)(?:${S}|$)`,
 );
 
-// Blanks (keeping newlines) each echo/printf simple command whose arguments cannot run anything: no `$(`,
-// backtick or process substitution anywhere in it, and its output not piped (`… | sh` runs the text).
+// Blanks (keeping newlines) each echo/printf simple command whose arguments cannot run anything. Nothing is
+// blanked if the whole command has a `$(`, backtick or process substitution anywhere (quoted or not), or an
+// unquoted pipe `|`/`|&` anywhere: the segmenter does not track nesting, so `eval $(true; echo …)` or
+// `{ true; echo …; } | sh` would run a text it blanked.
 // Simple commands end at an unquoted `;`, `&`, `&&`, `|`, `||`, `|&` or newline; `>&`, `<&`, `&>` and `>|`
 // are redirections, not separators. Quotes and backslashes follow the shell; an unterminated quote runs to the end.
 function blankEchoMentions(cmd: string): string {
+  if (/\$\(|`|[<>]\(/.test(cmd)) return cmd;
+  let piped = false;
   const out = cmd.split("");
   let start = 0;
   let quote = "";
@@ -166,6 +170,7 @@ function blankEchoMentions(cmd: string): string {
     const redirect = (ch === "&" && (prev === ">" || prev === "<" || next === ">")) || (ch === "|" && prev === ">");
     if (!redirect && (ch === ";" || ch === "&" || ch === "|" || ch === "\n")) {
       const double = (ch === "&" || ch === "|") && next === ch;
+      if (ch === "|" && !double) piped = true;
       close(i, ch === "|" && !double);
       i += double || (ch === "|" && next === "&") ? 2 : 1;
       start = i;
@@ -174,7 +179,7 @@ function blankEchoMentions(cmd: string): string {
     i++;
   }
   close(cmd.length, false);
-  return out.join("");
+  return piped ? cmd : out.join("");
 }
 
 export async function blockForcePush(input: ToolInput, output: ToolOutput): Promise<void> {

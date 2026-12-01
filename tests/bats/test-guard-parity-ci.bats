@@ -151,7 +151,7 @@ for c in d["cases"]:
 json.dump(d, open(sys.argv[2],"w"))' "$CORPUS" "$out" "$id" "$tse" "$@"
 }
 
-@test "mención de push forzado en echo/printf: ALLOW en bash y TS, sin asimetrías declaradas (decisión 2026-12-01)" {
+@test "mención de push forzado en echo/printf: ALLOW en bash y TS; solo los PAR-asym-* declaran asimetría (decisión 2026-12-01)" {
   # Las menciones sueltas no usan el mecanismo de asimetrías; solo lo usan los casos PAR-asym-* (el texto del
   # echo se ejecuta), fijados en el test «sustitución o tubería» de abajo.
   run python3 -c 'import json,sys
