@@ -66,7 +66,7 @@ EOF
 
 @test "skip: MEMORY.md index file passes silently" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/MEMORY.md","content":"no citations"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/MEMORY.md","content":"no citations"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -74,7 +74,7 @@ EOF
 
 @test "skip: session-journal.md ephemeral passes silently" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/session-journal.md","content":"draft notes"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/session-journal.md","content":"draft notes"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -82,7 +82,7 @@ EOF
 
 @test "skip: session-hot.md ephemeral passes silently" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/session-hot.md","content":"hot scratchpad"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/session-hot.md","content":"hot scratchpad"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -92,7 +92,7 @@ EOF
 
 @test "block: write without citation exits 2" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/test-feedback.md","content":"random thoughts about something"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/test-feedback.md","content":"random thoughts about something"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 2 ]
@@ -100,7 +100,7 @@ EOF
 
 @test "block: error message references SE-072" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/no-cite.md","content":"empty content"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/no-cite.md","content":"empty content"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 2 ]
@@ -109,7 +109,7 @@ EOF
 
 @test "block: error message lists 5 citation options" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"nothing"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"nothing"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [[ "$stderr" == *"File reference"* || "$output" == *"File reference"* ]]
@@ -119,7 +119,7 @@ EOF
 
 @test "pass: file:path:line reference" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"Pattern from scripts/foo.sh:42 was applied"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"Pattern from scripts/foo.sh:42 was applied"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -127,7 +127,7 @@ EOF
 
 @test "pass: markdown link to repo file" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"See [config](docs/rules/pm-config.md)"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"See [config](docs/rules/pm-config.md)"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -135,7 +135,7 @@ EOF
 
 @test "pass: explicit Source: keyword" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"Note about a thing\nSource: bash session 2026-04-25"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"Note about a thing\nSource: bash session 2026-04-25"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -143,7 +143,7 @@ EOF
 
 @test "pass: explicit Ref: keyword" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"Some text\nRef: SPEC-NNN"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"Some text\nRef: SPEC-NNN"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -151,7 +151,7 @@ EOF
 
 @test "pass: URL reference" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"Discovered at https://github.com/foo/bar"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"Discovered at https://github.com/foo/bar"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -159,7 +159,7 @@ EOF
 
 @test "pass: frontmatter type:reference implicit provenance" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"---\ntype: reference\n---\nNo other refs needed"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"---\ntype: reference\n---\nNo other refs needed"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -169,7 +169,7 @@ EOF
 
 @test "escape hatch: SAVIA_VERIFIED_MEMORY_DISABLED=true bypasses gate" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"no citation pattern"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"no citation pattern"}}
 EOF
   SAVIA_VERIFIED_MEMORY_DISABLED=true run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -203,7 +203,7 @@ EOF
 
 @test "edge: empty content blocks (no citation possible)" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":""}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":""}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 2 ]
@@ -213,7 +213,7 @@ EOF
   local big
   big=$(printf 'word %.0s' {1..200})
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"$big scripts/foo.sh:1"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"$big scripts/foo.sh:1"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -226,7 +226,7 @@ EOF
 
 @test "edge: nonexistent path pattern still evaluates citation" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/sub/dir/x.md","content":"Includes path/to/file.py:1"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/sub/dir/x.md","content":"Includes path/to/file.py:1"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -236,7 +236,7 @@ EOF
 
 @test "isolation: hook does not modify input file" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"with [link](docs/x.md)"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"with [link](docs/x.md)"}}
 EOF
   before_sha=$(sha256sum "$TEST_DIR/in.json" | awk '{print $1}')
   bash "$HOOK" < "$TEST_DIR/in.json" || true
@@ -247,7 +247,7 @@ EOF
 @test "isolation: read-only — never writes anywhere" {
   before=$(find "$TEST_DIR" -type f | wc -l)
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"text"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"text"}}
 EOF
   bash "$HOOK" < "$TEST_DIR/in.json" || true
   after=$(find "$TEST_DIR" -type f | wc -l)

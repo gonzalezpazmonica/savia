@@ -129,7 +129,7 @@ GIR=block-gitignored-references
 }
 
 @test "PATH: memory-verified-gate bloquea con un jq plantado" {
-  run_planted memory-verified-gate "$(write_json "/home/u/.claude/projects/-home-monica-claude/memory/x-feedback.md" "random thoughts")"
+  run_planted memory-verified-gate "$(write_json "/home/u/.claude/projects/-home-u-proyecto/memory/x-feedback.md" "random thoughts")"
   [ "$status" -eq 2 ]
 }
 
@@ -159,7 +159,7 @@ GIR=block-gitignored-references
   [ "$status" -eq 2 ]
   run_hook validate-bash-global "$(bash_json 'sudo apt install x')"
   [ "$status" -eq 2 ]
-  run_hook memory-verified-gate "$(write_json "/home/u/.claude/projects/-home-monica-claude/memory/x-feedback.md" "random thoughts")"
+  run_hook memory-verified-gate "$(write_json "/home/u/.claude/projects/-home-u-proyecto/memory/x-feedback.md" "random thoughts")"
   [ "$status" -eq 2 ]
   run_hook block-commit-to-main "$(bash_json "git -C $WS commit -m x")"
   [[ "$output" == *'"decision"'*'"block"'* ]]
