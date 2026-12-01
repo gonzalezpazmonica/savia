@@ -55,8 +55,8 @@ ncalls() {
   printf '%s' "$output" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["calls"]))'
 }
 
-@test "M04/M07: https://User@Example.COM.:443/x pregunta por usuario y el registro solo guarda el host" {
-  call cli WebFetch '{"url":"https://User@Example.COM.:443/x"}'
+@test "M04/M07: https://User@example.COM.:443/x pregunta por usuario y el registro solo guarda el host" {
+  call cli WebFetch '{"url":"https://User@example.COM.:443/x"}'
   observe
   [ "$status" -eq 0 ]
   [ "$(dec 0 spec)" = "preguntaría" ]
