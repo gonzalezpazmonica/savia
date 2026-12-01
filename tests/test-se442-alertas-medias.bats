@@ -144,3 +144,94 @@ EOF
 @test "#59 SECURITY.md enlaza el reporte privado de vulnerabilidades" {
   grep -q 'https://github.com/gonzalezpazmonica/savia/security/advisories/new' "$ROOT/SECURITY.md"
 }
+
+# ── Supervivientes de la auditoría de mutación 2b (A10, A11, A12, A14, A15) ──
+# Ref: docs/evidence/mutacion/20261129-barridos-b-supervivientes.md
+
+# curl simulado que deja marca de cada invocación y sirve el instalador.
+mk_curl_marked() {
+  mk_curl "$1"
+  sed -i "2i echo called >> '$T/CURL_CALLED'" "$T/bin/curl"
+}
+
+@test "A10: hash fijado de 63, 65 hex o 'abc' → status 2 y no se invoca curl" {
+  mk_curl_marked "touch '$T/EJECUTADO'"
+  for h in abc "$(printf 'a%.0s' {1..63})" "$(printf 'a%.0s' {1..65})" "$(printf 'A%.0s' {1..64})"; do
+    run env PATH="$T/bin:$PATH" bash -c "source '$LIB'; savia_run_verified_installer https://example.invalid/i.sh '$h'"
+    echo "h=$h status=$status"
+    [ "$status" -eq 2 ]
+  done
+  [ ! -e "$T/CURL_CALLED" ]
+  [ ! -e "$T/EJECUTADO" ]
+}
+
+@test "A11: un argumento que no es VAR=valor → status 2, no se ejecuta ni se descarga" {
+  mk_curl_marked "true"
+  sha="$(sha256sum "$T/served.sh" | cut -d' ' -f1)"
+  run env PATH="$T/bin:$PATH" bash -c "source '$LIB'; savia_run_verified_installer https://example.invalid/i.sh $sha 'touch $T/X'"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"VAR=valor"* ]]
+  [ ! -e "$T/X" ]
+  [ ! -e "$T/CURL_CALLED" ]
+}
+
+@test "A12: el código de salida del instalador verificado se propaga (exit 7 → 7)" {
+  mk_curl "exit 7"
+  sha="$(sha256sum "$T/served.sh" | cut -d' ' -f1)"
+  run env PATH="$T/bin:$PATH" bash -c "source '$LIB'; savia_run_verified_installer https://example.invalid/i.sh $sha"
+  [ "$status" -eq 7 ]
+}
+
+# PATH sin ollama: curl simulado delante y solo /usr/bin y /bin detrás.
+# Contesta OK a las sondas (conectividad, modelo, salud) y falla la descarga
+# del instalador, así que savia_install_ollama_pinned devuelve error.
+mk_caller_env() {
+  mkdir -p "$T/bin" "$T/home"
+  cat > "$T/bin/curl" <<'EOF2'
+#!/usr/bin/env bash
+for a in "$@"; do [ "$a" = "-o" ] && exit 22; done
+echo '{"models":[{"name":"qwen2.5:7b"}]}'
+EOF2
+  chmod +x "$T/bin/curl"
+  # python3: las sondas de import de Presidio/spaCy responden «instalado»;
+  # todo lo demás va al intérprete real.
+  local real_py; real_py="$(command -v python3)"
+  printf '#!/usr/bin/env bash\ncase "$*" in *presidio_analyzer*|*spacy*) exit 0 ;; esac\nexec %q "$@"\n' "$real_py" > "$T/bin/python3"
+  chmod +x "$T/bin/python3"
+  CALLER_PATH="$T/bin:/usr/bin:/bin"
+  run env PATH="$CALLER_PATH" bash -c 'command -v ollama'
+  [ "$status" -ne 0 ]
+}
+
+@test "A15: emergency-setup.sh aborta si el instalador verificado de Ollama falla" {
+  [ "$(uname -s)" = Linux ] || skip "rama Linux del instalador"
+  mk_caller_env
+  cd "$T"
+  run env -i HOME="$T/home" PATH="$CALLER_PATH" EMERGENCY_MEMINFO=/dev/null \
+    bash "$ROOT/scripts/emergency-setup.sh"
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Instalación de Ollama fallida"* ]]
+  [[ "$output" != *"✓"*"Ollama instalado"* ]]
+  [[ "$output" != *"[3/5]"* ]]
+}
+
+@test "A14: savia-shield-setup.sh no da Ollama por instalado si el instalador falla" {
+  [ "$(uname -s)" = Linux ] || skip "rama Linux del instalador"
+  mk_caller_env
+  # El guion mira además /usr/local/bin/ollama a pelo; en una máquina con Ollama
+  # instalado esa ruta existe. La copia solo cambia esa ruta: la rama de fallo
+  # del instalador (la que se prueba) queda intacta.
+  mkdir -p "$T/scripts"
+  cp -r "$ROOT/scripts/lib" "$T/scripts/lib"
+  sed "s#/usr/local/bin/ollama#$T/no-ollama/ollama#" "$ROOT/scripts/savia-shield-setup.sh" > "$T/scripts/savia-shield-setup.sh"
+  ! grep -q /usr/local/bin/ollama "$T/scripts/savia-shield-setup.sh"
+  diff <(grep -n 'PIPESTATUS\|Instalación de Ollama fallida\|instalador verificado' "$ROOT/scripts/savia-shield-setup.sh") \
+       <(grep -n 'PIPESTATUS\|Instalación de Ollama fallida\|instalador verificado' "$T/scripts/savia-shield-setup.sh")
+  mkdir -p "$T/home/.savia"; echo tok > "$T/home/.savia/shield-token"
+  cd "$T"
+  run env -i HOME="$T/home" PATH="$CALLER_PATH" bash "$T/scripts/savia-shield-setup.sh"
+  echo "$output"
+  [[ "$output" == *"WARN"*"Instalación de Ollama fallida"* ]]
+  [[ "$output" != *"instalado (instalador verificado)"* ]]
+}
