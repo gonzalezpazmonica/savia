@@ -128,3 +128,17 @@ PY
   [ "$status" -eq 1 ]
   [[ "$output" == *"Decisiones pendientes"* ]]
 }
+
+@test "P2-4: el deny local no se declara requisito de instalación → falla" {
+  mutate "$MS" '(\| Credencial compartida[^\n]*?)requisito de instalación' '\1configuración'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"P2-4"*"requisito de instalación"* ]]
+}
+
+@test "P2-4: residuo sin la instalación que no tiene el deny → falla" {
+  mutate "$MS" '(\| Credencial compartida[^\n]*?)sin ese deny' '\1con ese deny'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"P2-4: el residuo"* ]]
+}
