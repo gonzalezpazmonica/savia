@@ -145,3 +145,33 @@ SPEC="docs/specs/SE-145-description-trap-fix.spec.md"
     grep -q -- "$skill" <<<"$amendment" || { echo "falta $skill en la enmienda de $SPEC"; return 1; }
   done
 }
+
+# --- Revisión r1 (P2-3): escalares planos o entre comillas de varias líneas ---
+
+@test "SE-145: multi-line plain scalar is read whole (trigger on the 2nd line passes)" {
+  make_agent "$TMPDIR_TEST/h" plain-agent $'description: Analiza cosas con mucho detalle\n  y Usar cuando hay dudas.'
+  run python3 "$CHECKER" "$TMPDIR_TEST/h"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-145: multi-line double-quoted scalar is read whole (trigger on the 2nd line passes)" {
+  make_agent "$TMPDIR_TEST/i" dq-agent $'description: "Analiza cosas con mucho detalle.\n  Use when there are doubts."'
+  run python3 "$CHECKER" "$TMPDIR_TEST/i"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-145: multi-line plain scalar without trigger still fails" {
+  make_agent "$TMPDIR_TEST/j" plain-bad $'description: Analiza cosas con mucho detalle\n  y genera informes.'
+  run python3 "$CHECKER" "$TMPDIR_TEST/j"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"plain-bad"* ]]
+}
+
+@test "SE-145: parity compares the whole multi-line scalar, not just its first line" {
+  make_agent "$TMPDIR_TEST/k" twin2 $'description: "Hace X.\n  Usar cuando A."'
+  make_agent "$TMPDIR_TEST/l" twin2 $'description: "Hace X.\n  Usar cuando B."'
+  run python3 "$CHECKER" --parity "$TMPDIR_TEST/k" "$TMPDIR_TEST/l"
+  [ "$status" -eq 1 ]
+}
