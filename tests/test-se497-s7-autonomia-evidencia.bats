@@ -391,3 +391,52 @@ PY
   [[ "$output" != *$'\n'"p_consistent: 0.3"* && "${lines[0]}" != "p_consistent: 0.3" ]]
   [[ "$output" == *"ignorado con --evidence"* ]]
 }
+
+# ── Revisión r2: un HOLD mal formado no puede desaparecer y subir el nivel ───
+
+# holds10 DEFECTO → 10 HOLD P0 (SHA distintos) con un defecto aplicado a cada uno
+holds10() {
+  python3 - "$1" <<'PY'
+import json, sys
+d = sys.argv[1]
+out = []
+for i in range(10):
+    it = {"sha": "%040x" % (0xa000 + i), "verdict": "HOLD", "severity": "P0",
+          "maker": "maker-a", "reviewer": "revisora-b", "ts": "2026-11-30T12:00:00Z"}
+    if d == "nomaker": del it["maker"]
+    elif d == "noreviewer": del it["reviewer"]
+    elif d == "ts": it["ts"] = "basura"
+    elif d == "nots": del it["ts"]
+    elif d == "verdict": it["verdict"] = "hold"
+    elif d == "sha": it["sha"] = "abc"
+    elif d == "self": it["reviewer"] = "maker-a"
+    out.append(it)
+if d == "noobj": out[0] = "no-es-objeto"
+print(json.dumps(out))
+PY
+}
+
+@test "P1-A: un HOLD mal formado deja verdicts ilegible; 40 APPROVE + 10 HOLD defectuosos nunca suben de L1" {
+  chk L1 L2 30 1 n=40 "extra_v=$(holds10 ok)"
+  for d in nomaker noreviewer ts nots verdict sha noobj; do
+    chk L0 L2 30 1 n=40 "extra_v=$(holds10 "$d")" || { echo "defecto $d"; return 1; }
+  done
+  run bash "$AUT" --evidence "$(ev n=40 "extra_v=$(holds10 nomaker)")" --now "$NOW" --json
+  python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["sources"]["verdicts"]["status"]=="unreadable", d' "${lines[-1]}"
+}
+
+@test "P1-A: la autorrevisión solo descarta APPROVE; un HOLD de la propia autora cuenta como evidencia negativa" {
+  chk L1 L2 30 1 n=40 "extra_v=$(holds10 self)"
+  run bash "$AUT" --evidence "$(ev n=40 "extra_v=$(holds10 self)")" --now "$NOW" --json
+  python3 -c 'import json,sys; m=json.loads(sys.argv[1])["metrics"]; assert (m["verdicts_independent"], m["hold_p01"]) == (50, 10), m' "${lines[-1]}"
+}
+
+@test "P2-A: un incidente sin severidad o con severidad no reconocida cuenta como P0" {
+  for sev in '"p0"' '"P0 "' 'null' '"none"' '1'; do
+    chk L1 L1 2 1 "extra_i=[{\"ts\":\"2026-11-30T12:00:00Z\",\"severity\":$sev}]" || { echo "severidad $sev"; return 1; }
+  done
+  chk L1 L1 2 1 'extra_i=[{"ts":"2026-11-30T12:00:00Z"}]'
+  for sev in P1 P2 P3; do
+    chk L2 L1 2 1 "extra_i=[{\"ts\":\"2026-11-30T12:00:00Z\",\"severity\":\"$sev\"}]"
+  done
+}
