@@ -88,8 +88,10 @@ echo "$CONTENT" | grep -qE '\b[a-zA-Z0-9_/-]+\.(sh|py|md|ts|js|tsx|jsx|yaml|yml|
 # frontmatter que abre la primera línea `---`. Solo cuenta dentro de ese bloque, no en el cuerpo
 # (revisión r1-son #1698, P1-1: el gate ampliado bloqueaba 20 de 61 memorias reales). awk y grep leen
 # toda la entrada (sin exit ni -q) para que pipefail no convierta un SIGPIPE en «sin cita».
+# Las líneas del bloque solo se emiten al llegar su `---` de cierre: un bloque sin cerrar no es
+# frontmatter (revisión r1-son #1698 sobre a4e1ae65b, P2-1).
 [[ "$has_citation" -eq 0 ]] && printf '%s\n' "$CONTENT" \
-  | awk 'NR==1 { inb = ($0 ~ /^---[[:space:]]*$/); next } inb && /^---[[:space:]]*$/ { inb = 0 } inb { print }' \
+  | awk 'NR==1 { inb = ($0 ~ /^---[[:space:]]*$/); next } inb && /^---[[:space:]]*$/ { inb = 0; printf "%s", buf } inb { buf = buf $0 "\n" }' \
   | grep -E '^[[:space:]]*type:[[:space:]]*["'"'"']?(reference|feedback|user|project)["'"'"']?[[:space:]]*$' >/dev/null && has_citation=1
 
 # 5. URL reference (https://, github.com/, etc.)
