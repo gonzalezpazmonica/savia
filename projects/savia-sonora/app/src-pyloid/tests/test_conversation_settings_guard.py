@@ -112,17 +112,24 @@ def test_workspace_dir_with_claude_folder_is_saved(controller, savia_dir):
     assert controller._dropped == 1
 
 
-@pytest.mark.parametrize("make", [
-    lambda base: base / "no-existe",
-    lambda base: base,  # existe, pero sin .claude/
-    lambda base: "relativa/savia",
+@pytest.mark.parametrize("make, reason", [
+    (lambda base: base / "no-existe", "no existe"),
+    (lambda base: base, "no tiene .claude/"),  # existe, pero sin .claude/
+    (lambda base: "relativa/savia", "ruta absoluta"),
 ])
-def test_invalid_workspace_dir_is_rejected_and_not_saved(controller, tmp_path, make):
+def test_invalid_workspace_dir_is_rejected_and_not_saved(controller, tmp_path, make, reason):
     bad = make(tmp_path)
-    with pytest.raises(SettingsRejected, match="Directorio de Savia"):
+    with pytest.raises(SettingsRejected, match=f"Directorio de Savia.*{reason}"):
         controller.update_settings(conversationWorkspaceDir=str(bad))
     assert controller.get_settings()["conversationWorkspaceDir"] == ""
     assert controller._dropped == 0
+
+
+def test_relative_workspace_dir_is_rejected_even_if_it_resolves(controller, savia_dir, monkeypatch):
+    # La sesión arranca con otro cwd: una ruta relativa válida aquí no lo es allí.
+    monkeypatch.chdir(savia_dir.parent)
+    with pytest.raises(SettingsRejected, match="ruta absoluta"):
+        controller.update_settings(conversationWorkspaceDir=savia_dir.name)
 
 
 def test_workspace_dir_that_is_a_file_is_rejected(controller, tmp_path):
