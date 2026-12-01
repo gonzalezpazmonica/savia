@@ -395,7 +395,7 @@ jobs:
           SAVIA_REQUIRE_TS: "1"
         run: |
           python3 -m unittest tests/python/test_mcp_effect_guard.py
-          bats tests/hooks/test-se508-mcp-effect-guard.bats tests/hooks/test-se508-mcp-guard-parity.bats
+          bats tests/hooks/test-se508-mcp-effect-guard.bats tests/hooks/test-se508-mcp-guard-parity.bats tests/hooks/test-se508-s1-control.bats
           cd scripts/opencode-plugin/savia-gates && bun test __tests__/mcp-effect-guard.test.ts
 
       # PR #1399: the agent permission gate and its suites live in tests/*.bats, which
