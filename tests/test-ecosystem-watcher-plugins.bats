@@ -274,3 +274,63 @@ watch_without() {
   [[ "$output" == *"no disponibles"* ]]
   [[ "$output" == *"## Stats"* ]]
 }
+
+# ── Revisión r1 (cadena reanudada, sobre 5f80e72): P2-1 y P2-2 ───────────────
+
+# Lanza el vigilante con uno de los árboles marcado truncated y sin el
+# plugin.json de alpha-review (la API lo ha dejado fuera del recorte).
+watch_truncated() { # tree-new.json | tree-old.json
+  stub_env
+  jq '.truncated = true | .tree |= map(select(.path != "plugins/alpha-review/.claude-plugin/plugin.json"))' \
+    "$FIX/$1" > "$TMPDIR/fx/$1"
+  PATH="$TMPDIR/bin:/usr/bin:/bin" GH_STUB_FIXTURES="$TMPDIR/fx" \
+    run bash "$MKT_WATCH" "$OFFICIAL" "2026-11-01T00:00:00Z"
+}
+
+@test "r1b P2-1: con el árbol nuevo truncado se avisa y no salen señales falsas" {
+  watch_truncated tree-new.json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"truncado"* ]]
+  [[ "$output" == *"no disponibles"* ]]
+  [[ "$output" != *"eliminado"* ]]
+  [[ "$output" != *"Señales de manifiesto"* ]]
+}
+
+@test "r1b P2-1: con el árbol anterior truncado se avisa y no salen señales falsas" {
+  watch_truncated tree-old.json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"truncado"* ]]
+  [[ "$output" == *"no disponibles"* ]]
+  [[ "$output" != *"añadido"* ]]
+  [[ "$output" != *"Señales de manifiesto"* ]]
+}
+
+# Añade una ruta al árbol nuevo (blob nuevo, ausente del anterior).
+watch_with_new_path() {
+  stub_env
+  jq --arg p "$1" '.tree += [{"path": $p, "type": "blob", "sha": "z9"}]' \
+    "$FIX/tree-new.json" > "$TMPDIR/fx/tree-new.json"
+  PATH="$TMPDIR/bin:/usr/bin:/bin" GH_STUB_FIXTURES="$TMPDIR/fx" \
+    run bash "$MKT_WATCH" "$OFFICIAL" "2026-11-01T00:00:00Z"
+}
+
+@test "r1b P2-2: un script de hook en un subdirectorio de hooks/ da señal permisos" {
+  watch_with_new_path "plugins/beta-format/hooks/scripts/guard.py"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'**permisos**: añadido `files › plugins/beta-format/hooks/scripts/guard.py`'* ]]
+}
+
+@test "r1b P2-2: un directorio hooks-handlers/ da señal permisos" {
+  watch_with_new_path "plugins/beta-format/hooks-handlers/on-stop.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'**permisos**: añadido `files › plugins/beta-format/hooks-handlers/on-stop.sh`'* ]]
+}
+
+@test "r1b P2-2 negativo: un plugin llamado hooks-helper no es señal por su nombre" {
+  watch_with_new_path "plugins/hooks-helper/README.md"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"hooks-helper"* ]]
+  watch_with_new_path "external_plugins/hooks/docs/uso.md"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"external_plugins/hooks"* ]]
+}
