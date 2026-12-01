@@ -1,6 +1,6 @@
 ---
 name: completeness-judge
-description: Truth Tribunal judge — report covers what its title/abstract promises. Use when truth-tribunal-orchestrator convenes the Truth Tribunal.
+description: Truth Tribunal judge — report covers what its title/abstract promises. Use when the Truth Tribunal (truth-tribunal-orchestrator) is in session.
 model_tier: mid
 permission_level: L1
 tools:
