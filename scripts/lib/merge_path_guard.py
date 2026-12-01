@@ -186,6 +186,14 @@ GIT_EXEC_KEYS = re.compile(
     r"|interactive\.difffilter|uploadpack\.packobjectshook|ssh\.variant"
     r"|(diff|merge|filter|remote)\..+\.(textconv|command|driver|clean|smudge|process|uploadpack"
     r"|receivepack|proxy)|(merge|diff)tool\..+\.cmd|sendemail\.(smtpserver|tocmd|cccmd))$", re.I)
+# HOLD pr1706-r1 P1-1: git config. Opciones con valor aparte, modos que solo leen o borran y
+# subcomandos (git ≥ 2.46); solo «set» y la forma posicional <clave> <valor> escriben.
+GIT_CONFIG_VALUE_OPTS = {"-f", "--file", "--blob", "--type", "--default", "--comment", "--value",
+                         "--url"}
+GIT_CONFIG_READ_OPTS = {"--get", "--get-all", "--get-regexp", "--get-urlmatch", "--get-color",
+                        "--get-colorbool", "--unset", "--unset-all", "-l", "--list", "-e", "--edit",
+                        "--rename-section", "--remove-section"}
+GIT_CONFIG_SUBCMDS = {"set", "get", "list", "unset", "edit", "rename-section", "remove-section"}
 GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env",
                   "--super-prefix", "--exec-path", "--list-cmds", "--attr-source"}
 # Variables de entorno cuyo valor ejecuta git u otra orden (pager, editor, ssh…).
@@ -211,9 +219,12 @@ def normalize_endpoint(endpoint: str) -> tuple[str, bool]:
     curl. La consulta y el fragmento no cuentan como ruta."""
     m = re.match(r"^([a-z][a-z0-9+.-]*://[^/?#]*)?([^?#]*)(.*)$", endpoint, re.I | re.S)
     prefix, path, tail = m.group(1) or "", m.group(2), m.group(3)
-    obfuscated = "%" in path or bool(re.search(r"//|(^|/)\.\.?(/|$)", path))
-    if not obfuscated:
+    if "%" not in path and not re.search(r"//|(^|/)\.\.?(/|$)", path):
         return endpoint, False
+    # HOLD pr1706-r1 P2-2: un %20 dentro de un nombre (docs/a%20b.md) no es ofuscación; en
+    # el borde de un segmento (merge%20) sí. La ruta se normaliza igual para las reglas.
+    rest = re.sub(r"(?<=[^/])%20(?=[^/?#%])", "", path)
+    obfuscated = "%" in rest or bool(re.search(r"//|(^|/)\.\.?(/|$)", rest))
     for _ in range(4):
         dec = urllib.parse.unquote(path)
         if dec == path:
@@ -223,7 +234,7 @@ def normalize_endpoint(endpoint: str) -> tuple[str, bool]:
     path = posixpath.normpath("/" + path)
     if rel:
         path = path.lstrip("/")
-    return prefix + path + tail, True
+    return prefix + path + tail, obfuscated
 
 
 def unresolved(tok: str | None) -> bool:
@@ -546,17 +557,59 @@ class Analyzer:
                 i += 1
                 continue
             key, _, value = pair.partition("=")
-            if unresolved(key):
-                raise Blocked("git -c con la clave construida con una expansión (fail-closed)")
-            self.text_check(value, f"git -c {key}")
-            if not GIT_EXEC_KEYS.match(key):
+            self.git_setting(key, value, depth, "git -c", a.startswith("--config-env"))
+        if i < len(args) and args[i] == "config":
+            self.git_config(args[i + 1:], depth)
+
+    def git_setting(self, key: str, value: str, depth: int, how: str, hidden: bool = False) -> None:
+        """Una clave de configuración de git con su valor: si git ejecuta el valor, se juzga."""
+        if unresolved(key):
+            raise Blocked(f"{how} con la clave construida con una expansión (fail-closed)")
+        self.text_check(value, f"{how} {key}")
+        if not GIT_EXEC_KEYS.match(key):
+            return
+        if hidden or unresolved(value) or "$" in value or "`" in value:
+            raise Blocked(f"{how} {key} ejecuta un valor que no se ve (fail-closed)")
+        if key.lower().startswith("alias.") and not value.startswith("!"):
+            self.check("git " + value, depth + 1)  # alias de git: otra orden de git
+        else:
+            self.exec_value(value, depth, f"{how} {key}")
+
+    def git_config(self, args: list[str], depth: int) -> None:
+        """HOLD pr1706-r1 P1-1: ``git config [set] [opciones] <clave> <valor>`` persiste una
+        clave que ejecuta (alias con !, core.pager…); la orden que la dispara llega después."""
+        pos: list[str] = []
+        reads = False
+        i = 0
+        while i < len(args):
+            a = args[i]
+            if a == "--":
+                pos.extend(args[i + 1:])
+                break
+            if a.startswith("-") and len(a) > 1:
+                if a in GIT_CONFIG_READ_OPTS:
+                    reads = True
+                if "=" not in a and a in GIT_CONFIG_VALUE_OPTS:
+                    i += 2
+                    continue
+                i += 1
                 continue
-            if a.startswith("--config-env") or unresolved(value) or "$" in value or "`" in value:
-                raise Blocked(f"git -c {key} ejecuta un valor que no se ve (fail-closed)")
-            if key.lower().startswith("alias.") and not value.startswith("!"):
-                self.check("git " + value, depth + 1)  # alias de git: otra orden de git
-            else:
-                self.exec_value(value, depth, f"git -c {key}")
+            pos.append(a)
+            i += 1
+        if pos and pos[0] in GIT_CONFIG_SUBCMDS:
+            if pos[0] != "set":
+                return
+            pos = pos[1:]
+        elif reads:
+            return
+        if len(pos) < 2:
+            return
+        self.git_setting(pos[0], pos[1], depth, "git config")
+        # Una opción con valor que no conocemos desplazaría la clave: cualquier par
+        # <clave que ejecuta> <valor> entre los posicionales se juzga también.
+        for k in range(1, len(pos) - 1):
+            if GIT_EXEC_KEYS.match(pos[k]):
+                self.git_setting(pos[k], pos[k + 1], depth, "git config")
 
     def check_words(self, words: list[str], depth: int) -> None:
         if depth > MAX_DEPTH:
@@ -609,7 +662,8 @@ class Analyzer:
             code = " ".join(args)
             self.text_check(code, f"código de {name}")
             # HOLD r5 P2-1: la orden en forma de lista (['gh','pr','merge','1']).
-            self.text_check(re.sub(r"[,\[\](){}]", " ", code), f"orden en lista en código de {name}")
+            # HOLD pr1706-r1 P2-1: también concatenada o desempaquetada (['gh']+[…], *[…]).
+            self.text_check(re.sub(r"[,\[\](){}+*]", " ", code), f"orden en lista en código de {name}")
             return
         if name == "git":
             self.git(args, depth)
@@ -1098,7 +1152,8 @@ class Analyzer:
                 if var not in values or unresolved(values[var]):
                     raise Blocked("gh api graphql: reseña con event en una variable sin valor visible (fail-closed)")
 
-    def rest(self, endpoint: str, writes: bool, fields: list[str], has_input: bool) -> None:
+    def rest(self, endpoint: str, writes: bool, fields: list[str], has_input: bool,
+             github: bool = True) -> None:
         if not writes:
             return
         if unresolved(endpoint):
@@ -1112,7 +1167,7 @@ class Analyzer:
         # normalizada y, si estaba ofuscada, la escritura se bloquea de todas formas.
         endpoint, obfuscated = normalize_endpoint(endpoint)
         self.rest_rules(endpoint, fields, has_input)
-        if obfuscated:
+        if obfuscated and github:
             raise Blocked("escritura a la API con la ruta ofuscada (%XX, //, /./ o /../): "
                           "no se puede inspeccionar (fail-closed)")
 
@@ -1175,9 +1230,13 @@ class Analyzer:
         writes = unresolved(method) or (m not in ("", "GET", "HEAD")) or data
         for u in urls:
             path = re.sub(r"^[a-z]+://[^/]+", "", u, flags=re.I)
+            host = re.match(r"^[a-z]+://([^/?#]*)", u, re.I)
+            # HOLD pr1706-r1 P2-2: la ruta ofuscada solo bloquea hacia GitHub (o sin host
+            # visible); a otros hosts se juzga la ruta normalizada con las mismas reglas.
+            github = not host or unresolved(host.group(1)) or "github" in host.group(1).lower()
             if u.lower().rstrip("/").endswith("/graphql") and writes:
                 raise Blocked(f"{name} a la API GraphQL de GitHub: no se puede inspeccionar (fail-closed)")
-            self.rest(path, writes, [], data)
+            self.rest(path, writes, [], data, github)
 
 
 def main() -> int:
