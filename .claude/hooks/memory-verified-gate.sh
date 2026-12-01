@@ -39,6 +39,15 @@ if ! savia_jq_ok; then
   esac
 fi
 
+# Entrada que no es JSON válido: si menciona la memoria, fallo cerrado (paridad con
+# block-gitignored-references). Antes `jq … || exit 0` dejaba pasar la entrada rota.
+if ! printf '%s' "$INPUT" | jq empty >/dev/null 2>&1; then
+  case "$INPUT" in
+    *"/memory/"*) echo "BLOQUEADO [memory-verified-gate]: entrada del hook malformada; no se puede evaluar." >&2; exit 2 ;;
+    *) exit 0 ;;
+  esac
+fi
+
 TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
 [[ "$TOOL" != "Write" ]] && exit 0
 
