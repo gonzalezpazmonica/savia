@@ -1,5 +1,6 @@
 # Banco común de los tests de SE-498 (savia-control.py). Cada test tiene su repo temporal
-# con una copia del script, un remoto origin desnudo, SAVIA_CONTROL_DIR propio y un gh simulado.
+# con una copia del script, un remoto origin desnudo, SAVIA_CONTROL_DIR propio, un gh simulado
+# y su cwd en otro git init propio (nunca el checkout que ejecuta la suite).
 SRC_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 
 setup_control() {
@@ -24,6 +25,11 @@ setup_control() {
   cp "$SRC_ROOT/tests/fixtures/savia-control/gh-stub.py" "$T/bin/gh"; chmod +x "$T/bin/gh"
   export PATH="$T/bin:$PATH"
   unset SAVIA_ACTOR AUTONOMOUS_REVIEWER
+  # cwd neutro: un git init propio del test. Sin esto el test hereda el cwd de bats (el checkout que ejecuta
+  # la suite) y una regresión o un mutante que resuelva la marca desde el cwd escribe en su .git común
+  # (incidente 2026-12-01, ver tests/test-savia-control-marca-intacta.bats).
+  git init -q "$T/cwd"
+  cd "$T/cwd" || return 1
 }
 
 sc() { python3 -I "$R/scripts/savia-control.py" "$@"; }
