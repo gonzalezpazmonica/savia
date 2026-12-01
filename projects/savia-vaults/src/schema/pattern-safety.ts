@@ -235,6 +235,7 @@ function parseBranches(p: string, i: number): { branches: Node[][]; next: number
 
 const SEQ = 'unbounded quantifiers in sequence over overlapping atoms (ReDoS risk)';
 const NESTED = 'nested quantifier (ReDoS risk)';
+const LOOK = 'variable-length lookaround (ReDoS risk)';
 /**
  * Producto máximo de longitudes y alternativas que se solapan en una misma tirada
  * (`a?a?…`, `(a|a)…`, `a{0,999}a{0,999}` en r2). Una cota alta lo agota sola.
@@ -290,7 +291,12 @@ function walk(seq: Node[], open: Open[]): Open[] {
       else if (n.min >= 1 && n.lit !== undefined) { const l = n.lit; open = open.filter(o => has(o.set, l)); }
       continue;
     }
-    if (n.look) { for (const b of n.branches) walk(b, []); continue; }
+    if (n.look) {
+      // r4 (fuzz): una aserción variable vuelve a recorrer lo que consume lo de fuera (O(n³)).
+      if (!n.branches.every(b => b.every(fixed))) throw new Unsafe(LOOK);
+      for (const b of n.branches) walk(b, []);
+      continue;
+    }
     const contentsFixed = n.branches.length === 1 && n.branches[0].every(fixed);
     if (n.branches.length === 1 && n.min === n.max) {
       const reps = contentsFixed ? Math.min(n.min, 1) : Math.min(n.min, 9); // 2^9 > BUDGET
