@@ -13,7 +13,9 @@
 #   --local       versionado + ficheros locales gitignored (perfil activo, memoria externa).
 #                 Solo cifras por pieza: ni rutas ni contenido. Aviso (sin gate) por encima de 6000.
 # Opciones:
-#   --entry claude|opencode   punto de entrada (opencode suma .opencode/CLAUDE.md). Por defecto claude.
+#   --entry claude|opencode   punto de entrada. Por defecto claude. opencode mide los ficheros de
+#                 `instructions` de opencode.json (lo que OpenCode carga) con sus @imports como cota
+#                 superior; un glob en la lista es error (fail-closed).
 #   --check       compara con .ci-baseline/context-fixed-*.count; falla (exit 1) si la cifra sube.
 #                 Solo con --versioned (entry claude) o --hooks; en otra combinación sale con 2.
 #   --json        salida JSON pura en stdout (veredicto del trinquete y avisos en el JSON y en stderr).
@@ -134,13 +136,20 @@ def resolve(entry_rel):
 
 def entries():
     if ENTRY == "claude": return ["CLAUDE.md"]
-    return [".opencode/CLAUDE.md", "CLAUDE.md"]
+    # OpenCode carga como instrucciones la lista `instructions` de opencode.json (no .opencode/CLAUDE.md).
+    try:
+        with open(os.path.join(ROOT, "opencode.json"), encoding="utf-8") as f: ins = json.load(f)["instructions"]
+        if not isinstance(ins, list) or not all(isinstance(x, str) for x in ins): raise TypeError
+    except (OSError, KeyError, ValueError, TypeError) as e:
+        die("opencode.json sin lista `instructions` legible: " + type(e).__name__)
+    if any(re.search(r'[*?\[{]', x) for x in ins): die("glob en instructions de opencode.json: no soportado")
+    return [os.path.normpath(x) for x in ins]
 
 def measure_files():
     v, l, a = [], [], 0
     seen = set()
     for e in entries():
-        if not os.path.exists(os.path.join(ROOT, e)): die("entrada ausente: " + e)
+        if not os.path.exists(os.path.join(ROOT, e)) and not is_ignored(e): die("entrada ausente: " + e)
         vv, ll, aa = resolve(e)
         for x in vv:
             if x[0] not in seen: seen.add(x[0]); v.append(x)

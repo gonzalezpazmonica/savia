@@ -120,7 +120,9 @@ for tag in "${MISSING[@]}"; do
   echo "-- Processing $tag --"
 
   # Extract changelog section
-  NOTES=$(awk "/^## \[${SEMVER}\]/{found=1; next} /^## \[/{if(found) exit} found{print}" CHANGELOG.md)
+  # El tag viene de git (remoto): entra como dato con -v y se compara como
+  # texto literal, nunca como parte del programa awk (barrido 2026-11-27).
+  NOTES=$(awk -v hdr="## [${SEMVER}]" 'index($0, hdr) == 1 {found=1; next} /^## \[/{if(found) exit} found{print}' CHANGELOG.md)
 
   if [[ -z "$NOTES" ]]; then
     NOTES="No changelog entry found for version ${SEMVER}. See CHANGELOG.md for full history."

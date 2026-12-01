@@ -14,8 +14,7 @@
 #   agent-schema agents-opencode-convert.sh --check (idempotente)
 #   drift       claude-md-drift-check.sh + readme-drift + spec-status-drift
 #   rules       validacion de reglas (resolucion de referencias minimas)
-#   confid      confidentiality-scan.sh de la base (--base, por defecto origin/main o main)
-#               con --pr-base: nunca el escáner de la PR (L7)
+#   confid      confidentiality-scan.sh --pr-base de la BASE (--base o merge-base con origin/main), L7
 #
 # Exit: 0 = PASS, 1 = FAIL (con el check que fallo)
 
@@ -27,7 +26,7 @@ ROOT="${SLDC_GATE_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 BASE_REF=""; JSON=0; REPORT=""; ONLY=""
 CHECKS=(file-size skill-audit agent-schema drift rules confid)
 
-usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -93,28 +92,36 @@ check_rules() {
 check_confid() {
   # Exit code contract del scan: 0 = clean (incluye diff vacio), 1 = violaciones, 2 = error.
   # Grep de "CLEAN|PASSED" daba falso FAIL en push a main: diff vacio imprime "No content to scan."
-  # L7: un gate nunca ejecuta el código que juzga. El escáner sale de la BASE (git show), se copia
-  # fuera del checkout y se lanza con --pr-base, como .github/workflows/confidentiality-gate.yml.
-  # Sin arranque con el escáner de la PR: base irresoluble o sin modo --pr-base → FAIL (fail-closed).
-  local base="$BASE_REF" sha tmp rc=0
-  if [[ -z "$base" ]]; then
-    base=main
-    git -C "$ROOT" rev-parse -q --verify 'origin/main^{commit}' >/dev/null 2>&1 && base=origin/main
+  # L7: el escáner sale de la BASE (--base o, sin él, la base de merge con origin/main), como el job
+  # «Confidentiality scan (PR)»: una PR que rebaja su escáner no pone en verde el gate que la juzga.
+  # Sin base, sin escáner en la base o con git show fallido: FAIL, nunca el escáner del checkout.
+  local rc=0 base="" tmp=""
+  if ! git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    "$SCRIPT_DIR/confidentiality-scan.sh" --pr >/dev/null 2>&1 || rc=$?
+    if [[ $rc -eq 0 ]]; then echo "PASS (escáner del árbol de trabajo, no de la base: fuera de un repo git)"
+    else echo "FAIL: scan de confidencialidad (escáner del árbol de trabajo, no de la base: fuera de un repo git)"; fi
+    return 0
   fi
-  if ! sha=$(git -C "$ROOT" rev-parse -q --verify "${base}^{commit}" 2>/dev/null); then
-    echo "FAIL: scan de confidencialidad (base '$base' no resoluble; fail-closed)"; return
+  if [[ -n "$BASE_REF" ]]; then
+    base=$(git -C "$ROOT" rev-parse --verify --quiet "$BASE_REF^{commit}") \
+      || { echo "FAIL: base desconocida: $BASE_REF; no hay escáner de confianza"; return 0; }
+  else
+    base=$(git -C "$ROOT" merge-base origin/main HEAD 2>/dev/null) \
+      || { echo "FAIL: no se pudo resolver la base de merge con origin/main; no hay escáner de confianza"; return 0; }
   fi
-  if ! tmp=$(mktemp -d 2>/dev/null); then
-    echo "FAIL: scan de confidencialidad (sin directorio temporal; fail-closed)"; return
+  local tmproot="${RUNNER_TEMP:-${XDG_CACHE_HOME:-$HOME/.cache}/savia-gate-tmp}"
+  mkdir -p "$tmproot" && tmp=$(mktemp -d "$tmproot/confid.XXXXXX") \
+    || { echo "FAIL: no se pudo crear el directorio temporal del escáner de la base"; return 0; }
+  if ! git -C "$ROOT" show "$base:scripts/confidentiality-scan.sh" > "$tmp/confidentiality-scan.sh" 2>/dev/null; then
+    rm -rf "$tmp"; echo "FAIL: la base ${base:0:12} no tiene scripts/confidentiality-scan.sh (o git show falló)"; return 0
   fi
-  if ! git -C "$ROOT" show "$sha:scripts/confidentiality-scan.sh" > "$tmp/base-scan.sh" 2>/dev/null \
-    || ! grep -q -- '--pr-base)' "$tmp/base-scan.sh"; then
-    rm -rf "$tmp"
-    echo "FAIL: scan de confidencialidad (la base '$base' no tiene escáner con --pr-base; fail-closed)"; return
+  if ! grep -q -- '--pr-base)' "$tmp/confidentiality-scan.sh"; then
+    rm -rf "$tmp"; echo "FAIL: el escáner de la base ${base:0:12} no tiene el modo --pr-base"; return 0
   fi
-  bash "$tmp/base-scan.sh" --pr-base "$sha" --repo "$ROOT" >/dev/null 2>&1 || rc=$?
+  TMPDIR="$tmp" bash "$tmp/confidentiality-scan.sh" --pr-base "$base" --repo "$ROOT" >/dev/null 2>&1 || rc=$?
   rm -rf "$tmp"
-  if [[ $rc -eq 0 ]]; then echo "PASS"; else echo "FAIL: scan de confidencialidad"; fi
+  if [[ $rc -eq 0 ]]; then echo "PASS (escáner de la base ${base:0:12})"
+  else echo "FAIL: scan de confidencialidad (escáner de la base ${base:0:12})"; fi
 }
 
 run_check() {

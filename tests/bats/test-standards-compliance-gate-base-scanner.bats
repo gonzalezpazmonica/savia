@@ -6,6 +6,8 @@
 # la PR: una PR que rebaja el escáner se juzgaba con su escáner rebajado y daba
 # PASS (#1676). Ahora el escáner sale de la base (git show "$BASE:…"), igual que
 # en .github/workflows/confidentiality-gate.yml, y se ejecuta con --pr-base.
+# Desde la fusión con main (#1711) el arreglo es el de main: sin --base, la base es
+# la base de merge con origin/main; estos casos fijan --base main.
 #
 # Todo ocurre en un repo git temporal: sin red, sin ~/.savia, sin el repo real.
 # Ref: CHANGELOG.d/seg-fix-fusion-sin-rodeos.md
@@ -106,10 +108,9 @@ EOF
   [[ "$output" == *"confid: FAIL"* ]]
 }
 
-@test "L7: el gate no ejecuta confidentiality-scan.sh desde \$SCRIPT_DIR" {
-  run grep -nE '"\$SCRIPT_DIR/confidentiality-scan\.sh"' "$GATE_SRC"
-  [[ "$status" -ne 0 ]]
-}
+# El test que prohibía toda llamada a "$SCRIPT_DIR/confidentiality-scan.sh" se retiró al
+# fusionar main (#1711): fuera de un repo git no hay base de la que sacar el escáner y main
+# usa el del árbol de trabajo, avisándolo (tests/test-standards-gate-escaner-base.bats).
 
 # HOLD r3 P2-1: bordes del escáner de la base (calidad SPEC-055).
 @test "seguridad: el gate declara set -uo pipefail" {
@@ -153,5 +154,6 @@ EOF
   echo y > "$R/README.md"; commit_all "cambio"
   run bash "$R/scripts/standards-compliance-gate.sh" --check confid --base main
   [[ "$status" -eq 1 ]]
-  [[ "$output" == *"no tiene escáner con --pr-base"* ]]
+  [[ "$output" == *"no tiene scripts/confidentiality-scan.sh"* ]]
+  [[ ! -f "$SCG_LOG" ]]
 }

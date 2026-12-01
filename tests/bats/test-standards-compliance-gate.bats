@@ -82,20 +82,9 @@ mk_gate() {
   stub skill-catalog-audit.sh 'echo "{\"fail\": 0}"'
   stub agents-opencode-convert.sh 'echo "agents in sync"'
   stub claude-md-drift-check.sh 'exit 0'
-  stub confidentiality-scan.sh '# modo --pr-base) de la base
-exit 0'
+  stub confidentiality-scan.sh 'exit 0'
   touch "$GD/docs/rules/domain/critical-rules-extended.md" "$GD/docs/rules/domain/pm-config.md"
   export SLDC_GATE_ROOT="$GD"
-  # L7: confid ejecuta el escáner de la base (git show main:…), no el del árbol de trabajo.
-  git -C "$GD" init -q -b main
-  base_commit
-}
-
-# base_commit — fija como base (main) el estado actual del fixture.
-base_commit() {
-  git -C "$GD" add -A
-  git -C "$GD" -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false \
-    commit -q --allow-empty -m base
 }
 
 gate() { bash "$GD/scripts/gate.sh" "$@"; }
@@ -210,12 +199,10 @@ lines_file() { python3 -c "print('\n'.join(['x']*$1))" > "$2"; }
   run gate --check confid
   [ "$status" -eq 0 ]
   for rc in 1 2; do
-    printf '#!/usr/bin/env bash\n# modo --pr-base) de la base\nexit %s\n' "$rc" > "$GD/scripts/confidentiality-scan.sh"
-    base_commit
+    printf '#!/usr/bin/env bash\nexit %s\n' "$rc" > "$GD/scripts/confidentiality-scan.sh"
     run gate --check confid
     [ "$status" -eq 1 ]
-    [[ "$output" == "confid: FAIL: scan de confidencialidad"* ]]
-    [[ "$output" != *"fail-closed"* ]]
+    [[ "$output" == *"FAIL: scan de confidencialidad"* ]]
   done
 }
 

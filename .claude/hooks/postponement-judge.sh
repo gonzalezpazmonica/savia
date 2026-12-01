@@ -37,6 +37,10 @@ MAX_INTERVENTIONS="${POSTPONEMENT_JUDGE_MAX:-2}"
 
 CURRENT_COUNT=0
 [[ -f "$COUNTER_FILE" ]] && CURRENT_COUNT=$(cat "$COUNTER_FILE" 2>/dev/null || echo 0)
+# El contador vive en /tmp: solo un entero entra en (( )); 'HOME[$(orden)]'
+# ejecutaría la orden. Un contador corrupto cuenta como tope alcanzado.
+[[ "$MAX_INTERVENTIONS" =~ ^[0-9]{1,9}$ ]] || MAX_INTERVENTIONS=2
+[[ "$CURRENT_COUNT" =~ ^[0-9]{1,9}$ ]] || CURRENT_COUNT="$MAX_INTERVENTIONS"
 if (( CURRENT_COUNT >= MAX_INTERVENTIONS )); then
   exit 0
 fi
