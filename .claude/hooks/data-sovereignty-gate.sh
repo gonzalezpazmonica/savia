@@ -120,8 +120,11 @@ esac
 
 # Ficheros públicos de proyectos de producto (projects/<x>/ versionado): sus tests y docs usan IPs de
 # LAN como datos de ejemplo; ahí una IP interna avisa en vez de bloquear. Las credenciales bloquean igual.
+# Solo $PROJECT_DIR/projects/ (ruta relativa resuelta desde $PWD): docs/projects/ u otro repo con un
+# directorio projects/ no rebajan nada.
 IN_PUBLIC_PROJECT=false
-case "$NORM_PATH" in */projects/*|projects/*) IN_PUBLIC_PROJECT=true ;; esac
+case "$NORM_PATH" in /*) _dsg_abs="$NORM_PATH" ;; *) _dsg_abs="$PWD/$NORM_PATH" ;; esac
+case "$_dsg_abs" in "${PROJECT_DIR%/}"/projects/*) IN_PUBLIC_PROJECT=true ;; esac
 
 # Contenido COMPLETO: antes se recortaba a 20 000 caracteres y un secreto
 # colocado después pasaba. Las regex deterministas recorren todo; solo el clasificador usa un tramo.
