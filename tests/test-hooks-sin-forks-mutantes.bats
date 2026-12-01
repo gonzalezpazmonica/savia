@@ -97,3 +97,15 @@ JSON
   run jq -e '.session_id == "c1a2u3d4"' "$SAVIA_TELEMETRY_FILE"
   [ "$status" -eq 0 ]
 }
+
+@test "O01/O03 respaldo: sin CLAUDE_SESSION_ID (ausente o vacío) session_id sale de OPENCODE_SESSION_ID" {
+  env -u CLAUDE_SESSION_ID OPENCODE_SESSION_ID="0a0b0c0d0e" \
+    bash "$EMIT" agent.started agent_name=x
+  run jq -e '.session_id == "0a0b0c0d"' "$SAVIA_TELEMETRY_FILE"
+  [ "$status" -eq 0 ]
+  export SAVIA_TELEMETRY_FILE="$BATS_TEST_TMPDIR/telemetry-vacio.jsonl"
+  CLAUDE_SESSION_ID="" OPENCODE_SESSION_ID="0a0b0c0d0e" \
+    bash "$EMIT" agent.started agent_name=x
+  run jq -e '.session_id == "0a0b0c0d"' "$SAVIA_TELEMETRY_FILE"
+  [ "$status" -eq 0 ]
+}
