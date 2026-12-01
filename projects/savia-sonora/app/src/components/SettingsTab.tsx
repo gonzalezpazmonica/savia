@@ -79,6 +79,16 @@ function shortenGpuName(name: string): string {
   return name.replace("NVIDIA ", "").replace(" Laptop GPU", "");
 }
 
+// SE-537 revisión #1682 P2-2/P2-3: el backend rechaza un ajuste que no
+// funcionaría (atajo que choca, directorio sin .claude/) con un motivo legible.
+// pyloid-js lo envuelve como «RPC Error: <motivo> (Code: N)».
+function rejectionReason(err: unknown): string | null {
+  if (!(err instanceof Error)) return null;
+  const match = /^RPC Error: (.+) \(Code: -?\d+\)$/s.exec(err.message);
+  if (!match || match[1].startsWith("Server error")) return null;
+  return match[1];
+}
+
 export function SettingsTab() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [options, setOptions] = useState<Options | null>(null);
@@ -160,7 +170,7 @@ export function SettingsTab() {
         toast.success("Settings saved");
       } catch (err) {
         console.error("Failed to update setting:", err);
-        toast.error("Failed to save settings");
+        toast.error(rejectionReason(err) ?? "Failed to save settings");
         setSettings(current);
       }
     },

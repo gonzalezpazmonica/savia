@@ -18,6 +18,54 @@ from services.recording.controller import MeetingsController
 from services.logger import info, error, debug, warning, exception
 from services.gpu import is_cuda_available, get_gpu_name, get_cuda_compute_types, validate_device_setting, get_cudnn_status, reset_cuda_cache, has_nvidia_gpu
 from services.cudnn_downloader import download_cudnn, is_cuda_libs_installed, get_download_size_mb, get_download_progress, clear_cuda_dir
+from services.hotkey import are_hotkeys_conflicting
+
+
+class SettingsRejected(ValueError):
+    """A settings update that would leave the conversation broken. Nothing is
+    written; the message is shown to the person as is (SE-537 #1682 P2-2/P2-3)."""
+
+
+_HOTKEY_KEYS = ("hold_hotkey", "hold_hotkey_enabled", "toggle_hotkey", "toggle_hotkey_enabled",
+                "conversation_hotkey", "conversation_hotkey_enabled")
+
+
+def check_settings_update(current, mapped: dict) -> None:
+    """Reject, before writing, what would not work.
+
+    * An enabled conversation hotkey equal to an enabled dictation one:
+      `HotkeyService.conversation_enabled()` would turn it off silently while
+      the window shows it on. Same rule as the service: only enabled hotkeys
+      count, and turning the conversation off is always allowed.
+    * A Savia directory that is not an absolute path to an existing folder
+      with `.claude/`: the session would only fail on the first turn. Empty
+      clears it.
+    """
+    if any(k in mapped for k in _HOTKEY_KEYS):
+        def value(key):
+            return mapped[key] if mapped.get(key) is not None else getattr(current, key)
+
+        conversation = value("conversation_hotkey")
+        if value("conversation_hotkey_enabled") and conversation:
+            for mode, prefix in (("Hold Mode", "hold"), ("Toggle Mode", "toggle")):
+                if value(f"{prefix}_hotkey_enabled") and are_hotkeys_conflicting(
+                    conversation, value(f"{prefix}_hotkey")
+                ):
+                    raise SettingsRejected(
+                        f"El atajo de conversación choca con el de {mode}: "
+                        "cambia uno de los dos o apaga uno antes"
+                    )
+
+    workspace = mapped.get("conversation_workspace_dir")
+    if workspace:
+        if not os.path.isabs(workspace):
+            raise SettingsRejected(f"Directorio de Savia: tiene que ser una ruta absoluta ({workspace})")
+        if not os.path.isdir(workspace):
+            raise SettingsRejected(f"Directorio de Savia: no existe la carpeta {workspace}")
+        if not os.path.isdir(os.path.join(workspace, ".claude")):
+            raise SettingsRejected(
+                f"Directorio de Savia: {workspace} no tiene .claude/; elige la carpeta donde abres Claude Code con Savia"
+            )
 
 
 class AppController:
@@ -478,6 +526,7 @@ class AppController:
         debug(f"update_settings called with: {kwargs}")
         mapped = rpc_to_settings_kwargs(kwargs)
         debug(f"Mapped settings: {mapped}")
+        check_settings_update(self.settings_service.get_settings(), mapped)
         settings = self.settings_service.update_settings(**mapped)
 
         # Reload model if model or device changed. The thread re-reads settings

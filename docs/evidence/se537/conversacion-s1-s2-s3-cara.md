@@ -47,17 +47,17 @@ Punta a punta (`TestEndToEnd`) con la sesión falsa: se pulsa el atajo y sale el
 
 - Nivel de lo dicho: todo lo que Whisper transcribe va a la sesión de Claude en la nube, sin filtro de nivel antes de `send_turn`. Equivale a escribirlo, con el aviso «esto se envía a tu sesión de Claude», pero hablando es más fácil decir un dato N3+ que no se teclearía. Mejora propuesta: pasar el texto por el detector local de PII/N3 antes de enviar.
 - Herramientas ya permitidas: las reglas `allow` del espacio de trabajo valen también en esta sesión, así que un turno mal transcrito puede usarlas sin que la persona lo vea antes. Sonora nunca concede permisos nuevos (`can_use_tool` siempre `deny`). Mejora propuesta: `--disallowedTools` o una lista más corta para el modo voz.
-- Directorio de trabajo: `conversationWorkspaceDir` se cambia por RPC y solo se comprueba que exista; `claude -p` carga el `.claude/settings.json` de ese directorio, con sus hooks. Con el renderer local y empaquetado, el riesgo es bajo. Mejora propuesta: confirmar el cambio en una ventana nativa.
+- Directorio de trabajo: `conversationWorkspaceDir` se cambia por RPC; desde la revisión r1 de la #1682 (P2-3) el backend exige una ruta absoluta a una carpeta existente con `.claude/`, pero no confirma con la persona; `claude -p` carga el `.claude/settings.json` de ese directorio, con sus hooks. Con el renderer local y empaquetado, el riesgo es bajo. Mejora propuesta: confirmar el cambio en una ventana nativa.
 
 ## Cómo se enciende la conversación
 
 Viene apagada. En Ajustes → Behavior → «Conversación con Savia»:
 
-1. Escribe en «Directorio de Savia» la carpeta donde abres Claude Code con Savia y pulsa «Guardar directorio». Sin directorio, el interruptor no se puede encender.
+1. Escribe en «Directorio de Savia» la ruta absoluta de la carpeta donde abres Claude Code con Savia y pulsa «Guardar directorio». Si no existe o no tiene `.claude/`, Ajustes la rechaza y dice por qué. Sin directorio, el interruptor no se puede encender.
 2. Enciende «Conversar con Savia».
-3. El atajo por defecto es Alt+Win (Option+Cmd en el Mac). Para cambiarlo, pulsa sobre él y marca el nuevo; si choca con un atajo de dictado, Ajustes lo rechaza.
+3. El atajo por defecto es Alt+Win (Option+Cmd en el Mac). Para cambiarlo, pulsa sobre él y marca el nuevo; si choca con un atajo de dictado, Ajustes lo rechaza. También rechaza encender la conversación, o un atajo de dictado, si el atajo guardado choca con otro encendido, y muestra el motivo.
 
-Tests: `SettingsTab.conversation.test.tsx` y `tests/test_conversation_hotkey_validation.py`.
+Tests: `SettingsTab.conversation.test.tsx`, `tests/test_conversation_hotkey_validation.py` y `tests/test_conversation_settings_guard.py`.
 
 ## Dependencias del lock (revisión de la #1682)
 

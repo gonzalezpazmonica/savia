@@ -1,6 +1,6 @@
 from typing import Optional
-from pyloid.rpc import PyloidRPC, RPCContext
-from app_controller import get_controller
+from pyloid.rpc import PyloidRPC, RPCContext, RPCError
+from app_controller import SettingsRejected, get_controller
 from services.logger import get_logger
 from services.model_manager import get_model_manager
 import threading
@@ -104,7 +104,12 @@ async def update_settings(
     old_settings = controller.get_settings()
     was_onboarding_complete = old_settings.get("onboardingComplete", False)
 
-    result = controller.update_settings(**kwargs)
+    try:
+        result = controller.update_settings(**kwargs)
+    except SettingsRejected as rejected:
+        # SE-537 #1682 P2-2/P2-3: the reason reaches the window; pyloid would
+        # otherwise reply only «Server error: SettingsRejected».
+        raise RPCError(str(rejected)) from rejected
 
     # If onboarding JUST NOW completed (was false, now true), trigger the callback
     if onboardingComplete is True and not was_onboarding_complete and _on_onboarding_complete:
