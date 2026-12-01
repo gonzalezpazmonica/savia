@@ -30,15 +30,15 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -z "$OUT" ]]; then
-  OUT="$(mktemp -d)"
-fi
-mkdir -p "$OUT" || { echo "PARIDAD: FALLO no se puede crear $OUT" >&2; exit 2; }
-
 if ! command -v bun >/dev/null 2>&1 && [[ ! -x "${HOME:-}/.bun/bin/bun" ]]; then
   echo "PARIDAD: FALLO bun no disponible: los guards TS no se pueden ejecutar y la paridad no se mide" >&2
   exit 2
 fi
+
+if [[ -z "$OUT" ]]; then
+  OUT="$(mktemp -d)"
+fi
+mkdir -p "$OUT" || { echo "PARIDAD: FALLO no se puede crear $OUT" >&2; exit 2; }
 
 # Cada entrada: nombre|fichero de corpus («-» = el de por defecto del runner)|modo (parity|strict)
 JOBS=()
