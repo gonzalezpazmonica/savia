@@ -84,6 +84,32 @@ describe('unsafePatternReason', () => {
     for (const p of ['^(?!-)[a-z]+$', '^\\d+(?=px)', '^(?<=x)a$']) expect(unsafePatternReason(p), p).toBeUndefined();
   });
 
+  // Revisión r1 (cadena 2) P1-1: un `{…}` de más de 32 caracteres se leía como literales y su
+  // `{` hacía de separador. Medidos aceptados: 4826 ms y 2003 ms. Todo `{` seguido de un
+  // dígito que no sea un cuantificador válido rechaza; las cotas enormes también.
+  it('lee cuantificadores largos y rechaza `{dígito` que no sea cuantificador (r1c2 P1-1)', () => {
+    const z = '0'.repeat(31);
+    for (const p of [`^${`a{${z},}`.repeat(7)}b$`, `^${`a{0,${z}999}`.repeat(4)}b$`])
+      expect(unsafePatternReason(p), p).toMatch(/ReDoS/);
+    for (const p of ['^a{1x}$', '^a{1,2x$', `^a{${'9'.repeat(12)},}a+$`, `^a{${'9'.repeat(12)}}$`])
+      expect(unsafePatternReason(p), p).toMatch(/unsupported/);
+    for (const p of ['^a{,5}$', '^\\{x\\}$', `^a{${z}2}$`]) expect(unsafePatternReason(p), p).toBeUndefined();
+  });
+
+  // r1c2 P1-2: un grupo fijo repetible quedaba abierto solo con su último carácter, pero su
+  // siguiente iteración empieza por el primero: `(?:ab)+(?:ab)+` es `a*a*` con átomo de dos
+  // unidades. Medidos aceptados: 1520 ms (×6, 121 unidades), más de 90 s (×8). Lo mismo con un
+  // grupo opcional (hallado en esta ronda): `(?:ab)?` ×30 tardaba 78 s con 31 unidades.
+  it('un grupo repetible u opcional queda abierto con todo lo que puede consumir (r1c2 P1-2)', () => {
+    for (const p of ['^' + '(?:ab)+'.repeat(6) + 'x$', '^' + '(?:ab)+'.repeat(8) + 'x$',
+      '(?:ab)+(?:ab)+(?:ab)+x$', '^' + '(?:ab)*'.repeat(6) + 'x$', '^' + '(?:a\\d)+'.repeat(6) + 'x$',
+      '^(?:ab)+a+x$', '^' + '(?:ab)?'.repeat(30) + 'x$', '^' + '(?:ab){0,1}'.repeat(20) + 'x$',
+      '^' + '(?:ab+)?'.repeat(6) + 'x$', '^' + '(?:ab|)'.repeat(20) + 'x$'])
+      expect(unsafePatternReason(p), p).toMatch(/ReDoS/);
+    for (const p of ['^(?:ab)+c$', '^(?:ab)?c(?:ab)?$', '^(?:https?://)?[^/]+$', '^-?\\d+(\\.\\d+)?$'])
+      expect(unsafePatternReason(p), p).toBeUndefined();
+  });
+
   it('registry reexporta el mismo detector', () => {
     expect(fromRegistry).toBe(unsafePatternReason);
   });

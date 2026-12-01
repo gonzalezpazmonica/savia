@@ -64,6 +64,24 @@ describe('SchemaRegistry: patrones de esquema fail-closed', () => {
     }
   });
 
+  it('cuantificador largo y grupo repetible u opcional en secuencia: rechazados (r1c2 P1-1, P1-2)', () => {
+    // Medidos aceptados extremo a extremo antes del arreglo: de 1,5 s a 4,8 s por validate.
+    const z = '0'.repeat(31);
+    for (const [p, v] of [
+      [`^${`a{${z},}`.repeat(7)}b$`, 'a'.repeat(40) + '!'],
+      [`^${`a{0,${z}999}`.repeat(4)}b$`, 'a'.repeat(150) + '!'],
+      ['^' + '(?:ab)+'.repeat(6) + 'x$', 'ab'.repeat(60) + '!'],
+      ['^' + '(?:ab)?'.repeat(24) + 'x$', 'ab'.repeat(12) + '!'],
+    ] as const) {
+      const r = registryWith(p);
+      expect(r.listTypes(), p).not.toContain('thing');
+      expect(r.loadErrors().some(e => e.includes('thing') && /ReDoS|unsupported/.test(e)), p).toBe(true);
+      const t0 = performance.now();
+      r.validate('thing', { code: v });
+      expect(performance.now() - t0, p).toBeLessThan(100);
+    }
+  });
+
   it('cuantificadores sin cota separados por un literal que el átomo previo no admite: aceptados', () => {
     for (const [p, ok] of [
       ['^[^@]+@[^@]+$', 'a@b'], ['^[a-z]+-[0-9]+$', 'ab-12'], ['^\\d+\\.\\d+$', '3.14'],
