@@ -63,7 +63,7 @@ PY
 }
 
 @test "P1-1: §E.7 no sube opencode.json → falla" {
-  mutate "$MS" '(- `scripts/risk-tier.py`:[^\n]*)`opencode\.json`' '\1`otro.json`'
+  mutate "$MS" '(- `scripts/risk-tier.py`:(?:(?!\n- )[\s\S])*?)`opencode\.json`' '\1`otro.json`'
   run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
   [ "$status" -eq 1 ]
   [[ "$output" == *"opencode.json (N7) es tier 1"* ]]

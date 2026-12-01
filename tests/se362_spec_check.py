@@ -65,8 +65,8 @@ def check_p1_1(am, root, rows):
         err("P1-1: §E.2 fija «en tiers 1-3, core: false»: contradice que el núcleo sea tier 4")
     if re.search(r"Sin cambios en el tier numérico\.", e7):
         err("P1-1: §E.7 dice «Sin cambios en el tier numérico» sin acotarlo a rutas no núcleo")
-    if not re.search(r"`is_core`[^.\n]*⇒[^.\n]*tier[^.\n]*4", am):
-        err("P1-1: falta la regla explícita «is_core ⇒ tier 4»")
+    if not re.search(r"`is_core`[^.\n]*⇒[^.\n]*tier[^.\n]*4", e2):
+        err("P1-1: §E.2 no fija la regla explícita «is_core ⇒ tier 4»")
     rt = [l for l in e7.split("\n- ") if "scripts/risk-tier.py" in l.split(":")[0]]
     rt = rt[0] if rt else ""
     for n, paths in sorted(rows.items()):
@@ -78,7 +78,7 @@ def check_p1_1(am, root, rows):
                 err("P1-1: no se pudo clasificar %s" % p)
             elif t < 4 and "`%s`" % p not in rt:
                 err("P1-1: %s (%s) es tier %d hoy y §E.7 no la sube a tier 4" % (p, n, t))
-    if not re.search(r"\*\*AC-E\d+\*\*[^\n]*`opencode\.json`[^\n]*sol[ao][^\n]*tier 4[^\n]*core true", e8):
+    if not re.search(r"\*\*AC-E\d+\w*\*\*[^\n]*`opencode\.json`[^\n]*sol[ao][^\n]*tier 4[^\n]*core true", e8):
         err("P1-1: falta el AC «opencode.json sola → tier 4, core true»")
 
 
