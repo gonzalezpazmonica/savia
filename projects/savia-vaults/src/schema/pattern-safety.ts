@@ -136,6 +136,23 @@ function readClass(p: string, start: number): { set: CharSet; end: number } {
 
 interface Quant { min: number; max: number; next: number }
 const QUANT = /^\{(\d+)(,(\d*))?\}/;
+/** Cota más alta que se modela; por encima V8 satura y la lectura dejaría de ser exacta. */
+const MAX_BOUND = 1e9;
+
+/**
+ * Cuantificador `{…}` en `i`, sin tope de longitud (r1c2 P1-1: con tope, `a{000…0,}` largo se
+ * leía como literales). Un `{` seguido de dígito que no lo sea rechaza; undefined si es literal.
+ */
+function braceQuant(p: string, i: number): { min: number; max: number; len: number } | undefined {
+  if (!/^\{\d/.test(p.slice(i, i + 2))) return undefined;
+  const m = QUANT.exec(p.slice(i));
+  if (!m) throw UNSUPPORTED('{ followed by a digit that is not a quantifier');
+  const min = Number(m[1]);
+  const max = m[2] === undefined ? min : m[3] === '' ? Infinity : Number(m[3]);
+  if (min > MAX_BOUND || (max !== Infinity && max > MAX_BOUND)) throw UNSUPPORTED('quantifier bound too large');
+  if (min > max) throw UNSUPPORTED('reversed {n,m}');
+  return { min, max, len: m[0].length };
+}
 
 /** Lee el cuantificador que empieza en `i` (si no hay, {1,1}) y el `?` perezoso que lo siga. */
 function readQuant(p: string, i: number): Quant {
@@ -144,13 +161,8 @@ function readQuant(p: string, i: number): Quant {
   if (c === '*' || c === '+') r = { min: c === '*' ? 0 : 1, max: Infinity, next: i + 1 };
   else if (c === '?') r = { min: 0, max: 1, next: i + 1 };
   else if (c === '{') {
-    const m = QUANT.exec(p.slice(i, i + 32));
-    if (m) {
-      const min = Number(m[1]);
-      const max = m[2] === undefined ? min : m[3] === '' ? Infinity : Number(m[3]);
-      if (min > max) throw UNSUPPORTED('reversed {n,m}');
-      r = { min, max, next: i + m[0].length };
-    }
+    const b = braceQuant(p, i);
+    if (b) r = { min: b.min, max: b.max, next: i + b.len };
   }
   if (r.next > i && p[r.next] === '?') r.next++;
   return r;
@@ -202,7 +214,7 @@ function parseBranches(p: string, i: number): { branches: Node[][]; next: number
     let node: Node | undefined;
     if (c === '|') { branches.push([]); i++; continue; }
     if (c === '^' || c === '$') { i++; continue; }
-    if (c === '*' || c === '+' || c === '?' || (c === '{' && QUANT.test(p.slice(i, i + 32))))
+    if (c === '*' || c === '+' || c === '?' || (c === '{' && braceQuant(p, i)))
       throw UNSUPPORTED('quantifier without an atom');
     if (c === '(') {
       const look = /^\?(?:=|!|<=|<!)/.test(p.slice(i + 1, i + 4));
@@ -242,8 +254,13 @@ const LOOK = 'variable-length lookaround (ReDoS risk)';
  */
 const BUDGET = 256;
 
-/** Elemento variable aún «abierto»: puede seguir consumiendo caracteres de `set`. */
-interface Open { set: CharSet; heavy: boolean; rw: number }
+/**
+ * Elemento variable aún «abierto»: puede seguir consumiendo caracteres de `set`.
+ * `need` (r1c2 P1-2): entrada de «salto» de un grupo opcional; `set` es su firstSet y un átomo
+ * variable solo choca con ella si admite todo lo obligatorio del grupo (`need`), porque solo
+ * entonces el camino que salta el grupo puede volver a converger con el que lo toma.
+ */
+interface Open { set: CharSet; heavy: boolean; rw: number; need?: CharSet[] }
 
 const fixed = (n: Node): boolean =>
   n.t === 'atom' ? !n.backref && n.min === n.max : n.look || (n.min === n.max && n.branches.length === 1 && n.branches[0].every(fixed));
@@ -267,14 +284,26 @@ function firstSet(seq: Node[]): CharSet {
   }
   return union(ss);
 }
+/** Todo lo que puede consumir la secuencia (aserciones aparte). */
+function allSet(seq: Node[]): CharSet {
+  return union(seq.map(n => (n.t === 'atom' ? n.set : n.look ? NONE : union(n.branches.map(allSet)))));
+}
+/** Conjuntos de los átomos obligatorios de un grupo de una sola rama; [] (choca siempre) si no. */
+function mandatory(n: Node & { t: 'group' }): CharSet[] {
+  if (n.branches.length !== 1) return [];
+  return n.branches[0].flatMap(m => (m.t === 'atom' && !m.backref && m.min >= 1 ? [m.set] : []));
+}
 const span = (n: Node) => n.max - n.min + 1;
 const heavyIn = (seq: Node[]): boolean => seq.some(n =>
   n.t === 'atom' ? !!n.backref || unbounded(n) : !n.look && (unbounded(n) || n.branches.some(heavyIn)));
 
 /** Recorre una secuencia con los elementos abiertos `open`; lanza Unsafe si hay ambigüedad. */
 function walk(seq: Node[], open: Open[]): Open[] {
-  const add = (first: CharSet, set: CharSet, heavy: boolean, weight: number, lit?: number) => {
-    const hit = open.filter(o => meet(o.set, first));
+  /** `absorb`: conjunto del átomo variable que se añade (undefined si es grupo o retrorreferencia). */
+  const add = (first: CharSet, set: CharSet, heavy: boolean, weight: number, lit?: number,
+    absorb?: CharSet, skip?: Open) => {
+    const hit = open.filter(o => meet(o.set, first) &&
+      (!o.need || absorb === undefined || o.need.every(s => meet(absorb, s))));
     let rw = weight;
     if (hit.length) {
       if (heavy || hit.some(o => o.heavy)) throw new Unsafe(SEQ);
@@ -283,11 +312,12 @@ function walk(seq: Node[], open: Open[]): Open[] {
     }
     if (lit !== undefined) open = open.filter(o => has(o.set, lit));
     open.push({ set, heavy, rw });
+    if (skip) open.push({ ...skip, rw });
   };
   for (const n of seq) {
     if (n.t === 'atom') {
       if (n.backref) add(ANY, ANY, true, Infinity);
-      else if (n.min !== n.max) add(n.set, n.set, unbounded(n), span(n), n.min >= 1 ? n.lit : undefined);
+      else if (n.min !== n.max) add(n.set, n.set, unbounded(n), span(n), n.min >= 1 ? n.lit : undefined, n.set);
       else if (n.min >= 1 && n.lit !== undefined) { const l = n.lit; open = open.filter(o => has(o.set, l)); }
       continue;
     }
@@ -302,14 +332,20 @@ function walk(seq: Node[], open: Open[]): Open[] {
       const reps = contentsFixed ? Math.min(n.min, 1) : Math.min(n.min, 9); // 2^9 > BUDGET
       for (let r = 0; r < reps; r++) open = walk(n.branches[0], open);
       // Fail-closed (r1): lo que queda abierto al salir de un grupo cuenta como «admite cualquier carácter».
-      open = open.map(o => ({ ...o, set: ANY }));
+      open = open.map(o => ({ ...o, set: ANY, need: undefined }));
       continue;
     }
     if (!contentsFixed && n.max > 1) throw new Unsafe(NESTED);
     for (const b of n.branches) walk(b, []);
     const weight = n.branches.length * span(n);
     const heavy = unbounded(n) || n.branches.some(heavyIn);
-    add(union(n.branches.map(firstSet)), union(n.branches.map(lastSet)), heavy, weight);
+    const first = union(n.branches.map(firstSet));
+    // r1c2 P1-2: un grupo repetible puede seguir consumiendo su siguiente iteración, que empieza
+    // por su firstSet: queda abierto con todo lo que puede consumir, no solo con su borde final.
+    const set = n.max > 1 ? union(n.branches.map(allSet)) : union(n.branches.map(lastSet));
+    // Uno opcional (o con rama vacía) puede saltarse: lo que siga puede empezar donde empezaba él.
+    const skip = n.max === 1 && nullable(n) ? { set: first, heavy, rw: 0, need: mandatory(n) } : undefined;
+    add(first, set, heavy, weight, undefined, undefined, skip);
   }
   return open;
 }

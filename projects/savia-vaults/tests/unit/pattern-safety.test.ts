@@ -104,7 +104,9 @@ describe('unsafePatternReason', () => {
     for (const p of ['^' + '(?:ab)+'.repeat(6) + 'x$', '^' + '(?:ab)+'.repeat(8) + 'x$',
       '(?:ab)+(?:ab)+(?:ab)+x$', '^' + '(?:ab)*'.repeat(6) + 'x$', '^' + '(?:a\\d)+'.repeat(6) + 'x$',
       '^(?:ab)+a+x$', '^' + '(?:ab)?'.repeat(30) + 'x$', '^' + '(?:ab){0,1}'.repeat(20) + 'x$',
-      '^' + '(?:ab+)?'.repeat(6) + 'x$', '^' + '(?:ab|)'.repeat(20) + 'x$'])
+      '^' + '(?:ab+)?'.repeat(6) + 'x$', '^' + '(?:ab|)'.repeat(20) + 'x$',
+      // `[^/]+` absorbe lo obligatorio de `(?:a/?)` (la `a`): saltar o tomar el grupo convergen.
+      '^(?:a/?)?[^/]+$'])
       expect(unsafePatternReason(p), p).toMatch(/ReDoS/);
     for (const p of ['^(?:ab)+c$', '^(?:ab)?c(?:ab)?$', '^(?:https?://)?[^/]+$', '^-?\\d+(\\.\\d+)?$'])
       expect(unsafePatternReason(p), p).toBeUndefined();
