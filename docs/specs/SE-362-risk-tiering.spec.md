@@ -125,8 +125,8 @@ con un solo OK externo el gate que le deja fusionar.
 `risk-tier.py` sigue devolviendo `tier: 4` para todo path de gobernanza (`is_governance`). Añade un
 campo `core: true|false` y `class: "4"|"4-core"`. `core` se calcula con `is_core`, con independencia
 del tier que diera el resto de reglas, y **`is_core` ⇒ `tier: 4`**: una ruta del núcleo nunca sale como
-tier 1, 2 ni 3. Hoy varias rutas de la lista no son tier 4 (`opencode.json` es tier 1; `f5-state.sh`,
-tier 2; `merge-sprint-policy.py` y `merge-registry-resolve.py`, tier 3): la implementación las sube.
+tier 1, 2 ni 3. Hoy varias rutas de la lista no son tier 4 (`opencode.json` es tier 1; `f5-state.sh` y
+`derived.sh`, tier 2; `merge-sprint-policy.py`, `merge-registry-resolve.py` y `derived-paths.txt`, tier 3): la implementación las sube.
 Solo una ruta que no es núcleo puede dar `core: false` con tier 1-3 (y entonces `class` = el tier).
 
 **Tier 4 núcleo.** Una PR es núcleo si **algún** fichero del diff, tomado por su ruta nueva o por la
@@ -145,7 +145,7 @@ Lista exacta (la fija la operadora; en el código vive como constante de `risk-t
 | N6 | `CLAUDE.md` en la raíz | contiene la Regla 8 |
 | N7 | `.claude/settings*.json` en `.claude/` (no en subdirectorios) y `opencode.json` | permisos y deny de los dos frontends |
 | N8 | `scripts/merge-sprint-policy.py` | grant de política del sprint (SE-512) |
-| N9 | `scripts/f5-state.sh`, `scripts/merge-registry-resolve.py` | blobs congelados del ejecutor: reconciliación de merges y equivalencia de cabezas |
+| N9 | `scripts/f5-state.sh`, `scripts/merge-registry-resolve.py`, `scripts/derived.sh`, `scripts/derived-paths.txt` | piezas del ejecutor: reconciliación de merges y equivalencia de cabezas. `derived.sh` lo carga `merge-sprint.sh` con `source` y, con `derived-paths.txt`, fija el conjunto D que decide si una cabeza movida es equivalente sin juez, es decir, si el OK externo sigue valiendo (§E.4) |
 | N10 | `scripts/operator-grant.sh`, `config/operator-grant-signers`, `scripts/push-pr.sh` | grant de merge de SE-343 y su raíz de confianza |
 | N11 | `docs/rules/domain/savia-core.md`, `scripts/generate-savia-core.py` | copia generada de las reglas de autonomía que se carga en cada turno |
 | N12 | `.github/workflows/**` | definen la CI que §E.4 exige en verde: una PR que los cambie correría su propia versión |
@@ -156,7 +156,10 @@ define quién fusiona y con qué autoridad»); cada uno lleva su motivo. Si la o
 de la constante y de esta tabla en la misma PR.
 
 Fuera del núcleo, a propósito: las specs (`docs/specs/**`, incluida esta). El ejecutor no las lee; lo
-que manda es el código y las reglas N5.
+que manda es el código y las reglas N5. También `scripts/derived_canon.py`: el ejecutor no lo llama (la
+comparación canónica de la equivalencia la hace el resolutor congelado, N9, con `same`); lo usa
+`derived.sh` solo en sus subcomandos, que no corren al cargarse con `source`. Si el ejecutor pasa a
+llamarlo, entra en N9 en esa misma PR.
 
 **Tier 4 (no núcleo).** Todo lo demás que hoy es tier 4: guardas de `.claude/hooks/`,
 `.claude/enterprise/hooks/` y `.opencode/`, `scripts/*-guard.*`, `scripts/savia-control*`, el puente
@@ -300,7 +303,8 @@ proveedor.
 - `scripts/risk-tier.py`: constante `CORE_EXACT`, `CORE_PREFIXES` con la lista de §E.2; `is_core(path)`;
   `classify()` devuelve `core` y `class`; nueva opción `--name-status` para recibir pares viejo/nuevo de
   renombrados. `is_core` ⇒ `tier: 4`: las rutas del núcleo que hoy son tier 1-3 (`opencode.json`,
-  `scripts/merge-sprint-policy.py`, `scripts/f5-state.sh`, `scripts/merge-registry-resolve.py`) suben
+  `scripts/merge-sprint-policy.py`, `scripts/f5-state.sh`, `scripts/merge-registry-resolve.py`,
+  `scripts/derived.sh`, `scripts/derived-paths.txt`) suben
   a tier 4. Para las rutas que no son núcleo, el tier numérico no cambia.
 - `scripts/merge-sprint.sh`: subcomando `external-review`; registro `external.jsonl` con
   `verify_chain` en `plan` y `run`; `external_ok <pr> <sha>`; `human_ok <pr> <sha>`; `ci_full <sha>`;
