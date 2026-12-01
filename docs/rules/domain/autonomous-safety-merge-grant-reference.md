@@ -83,8 +83,9 @@ Qué protege y qué no:
   según la lista de ficheros del PR en GitHub (basta una; si alguna no se puede
   leer, no hay merge). Ese PR lo mergea la operadora a mano.
 - `risk-tier.py` clasifica `config/operator-grant-signers`,
-  `scripts/operator-grant.sh` y `scripts/push-pr.sh` como gobernanza (tier 4):
-  `push-pr.sh --merge` rechaza tier ≥ 3 y `merge-sprint.sh` no admite tier 4.
+  `scripts/operator-grant.sh` y `scripts/push-pr.sh` como gobernanza (tier 4)
+  y núcleo (SE-362, enmienda 2026-12-01): `push-pr.sh --merge` rechaza tier ≥ 3
+  y `merge-sprint.sh` no admite el núcleo ni con OK de parte tercera.
 - Un grant de merge no puede durar más de 24 h (`--ttl-hours` solo dígitos, y
   `check` rechaza vigencias mayores aunque estén firmadas).
 
