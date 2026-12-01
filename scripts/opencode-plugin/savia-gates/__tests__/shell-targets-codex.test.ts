@@ -121,9 +121,16 @@ async function boundedProbe(probe: Probe): Promise<void> {
     import { protectedTarget } from ${JSON.stringify(modulePath)};
     const { command, gates } = ${JSON.stringify(probe)};
     const root = ${JSON.stringify(root)};
-    const start = performance.now();
     const result = protectedTarget(command, root, root, gates);
-    console.log(JSON.stringify({ result, elapsedMs: performance.now() - start }));
+    // PR #1672 (P2-1 de corrección): una medición única en frío fallaba con la máquina cargada. Tras la primera
+    // llamada (calentamiento), el mínimo de 5; la cota no cambia y un exponencial agota ya la primera llamada.
+    let elapsedMs = Infinity;
+    for (let k = 0; k < 5; k++) {
+      const start = performance.now();
+      protectedTarget(command, root, root, gates);
+      elapsedMs = Math.min(elapsedMs, performance.now() - start);
+    }
+    console.log(JSON.stringify({ result, elapsedMs }));
   `
   const child = Bun.spawn([process.execPath, "--eval", source], { stdout: "pipe", stderr: "pipe" })
   let timedOut = false
