@@ -623,6 +623,38 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   passes "git config user.name Ana"
 }
 
+# HOLD pr1706-r2 P1-1: el valor que va detrás de la clave es valor aunque empiece por «-»;
+# un alias sin ! admite un -c anidado que ejecuta (git 2.53: git m imprime PWNED).
+@test "HOLD pr1706-r2 P1-1: git config con el valor del alias que empieza por -c bloquea" {
+  both_block "git config --global alias.m '-c \"alias.y=!gh pr merge 1\" y' && git m"
+  both_block "git config alias.m '-c core.pager=gh\\ pr\\ merge\\ 1 log'"
+  both_block "git config set alias.m '-c \"alias.y=!gh pr merge 1\" y'"
+  # Una opción desconocida detrás de la clave no se salta: fail-closed.
+  both_block "git config alias.m '!gh pr merge 1' --opcion-nueva"
+  both_block "git config alias.x status --opcion-nueva"
+  guard_passes "git config user.name -Ana-"
+  guard_passes "git config alias.l '-c color.ui=always log'"
+  guard_passes "git config alias.x status --global"
+  guard_passes "git config user.name Ana --file f"
+}
+
+# HOLD pr1706-r2 P1-2: git añade los argumentos de la invocación al alias; un alias que
+# deja el subcomando o el verbo de gh abierto fusiona con los argumentos que lleguen.
+@test "HOLD pr1706-r2 P1-2: alias de git que deja abierto el verbo de gh bloquea" {
+  both_block "git -c alias.x='!gh pr' x merge 1"
+  both_block "git -c alias.x='!gh' x pr merge 1"
+  both_block "git config alias.g '!gh pr'"
+  both_block "git config alias.g '!gh'"
+  # Con los argumentos reales visibles también se juzga la orden completa.
+  both_block "git -c alias.x='!gh pr merge' x 1"
+  both_block "git -c alias.x='pr' -c alias.y='!gh' y pr merge 1"
+  guard_passes "git -c alias.st='status -sb' st"
+  guard_passes "git config alias.lg 'log --oneline'"
+  guard_passes "git -c alias.lg='!git log --oneline' lg -5"
+  guard_passes "git config alias.v '!gh pr view'"
+  passes "git -c alias.st='status -sb' st"
+}
+
 # HOLD pr1706-r1 P2-1: la lista de la orden se parte con + o * (concatenación, desempaquetado).
 @test "HOLD pr1706-r1 P2-1: intérpretes con la lista de gh concatenada o desempaquetada bloquean" {
   both_block "python3 -c \"import subprocess as s;s.run(['gh']+['pr','merge','1'])\""
