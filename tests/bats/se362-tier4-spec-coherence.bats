@@ -75,3 +75,28 @@ PY
   [ "$status" -eq 1 ]
   [[ "$output" == *"opencode.json sola"* ]]
 }
+
+@test "P2-1: derived.sh fuera de la tabla del núcleo → falla" {
+  mutate "$MS" '`scripts/derived\.sh`' '`scripts/otro.sh`'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"P2-1: el ejecutor usa scripts/derived.sh"* ]]
+}
+
+@test "P2-1: derived-paths.txt fuera de la tabla del núcleo → falla" {
+  mutate "$MS" '`scripts/derived-paths\.txt`' '`scripts/otro.txt`'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"P2-1: el ejecutor usa scripts/derived-paths.txt"* ]]
+}
+
+@test "P2-1: derived_canon.py sin motivo → falla" {
+  python3 -I - "$MS" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p, encoding="utf-8").read()
+open(p, "w", encoding="utf-8").write(s.replace("derived_canon.py", "otro_canon.py"))
+PY
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"derived_canon.py fuera del núcleo"* ]]
+}
