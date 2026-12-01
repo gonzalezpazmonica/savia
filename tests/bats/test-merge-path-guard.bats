@@ -784,3 +784,11 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   big="echo $(printf 'a %.0s' $(seq 1 20000)); gh pr merge 1"
   guard_blocks "$big"
 }
+
+@test "py/redos: la detección de gh pr merge en texto es lineal y conserva los bloqueos" {
+  # Cierra P2-1 de la r1: este bats sí lo elige la CI; el unittest solo existía en local.
+  run python3 tests/python/test_merge_path_guard_redos.py
+  echo "$output" >&2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK"* ]]
+}
