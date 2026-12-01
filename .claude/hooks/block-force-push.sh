@@ -113,4 +113,26 @@ if echo "$COMMAND" | grep -iE "${GIT_AT}reset[[:space:]]+--hard" > /dev/null; th
   exit 2
 fi
 
+# Mención que puede llegar a ejecutarse (SE-510 D3.5, revisión r3; misma expresión que EXEC_PATH en el puerto TS).
+# Las reglas de arriba van ancladas a una orden real, así que una mención dentro de un echo/printf pasa. Pero si la
+# orden tiene, en cualquier parte y con o sin comillas, una redirección de salida (`>`, `>>`, `>|`, `&>`), una
+# tubería (`| sh`, `| tee`, `| xargs`; `||` no lo es), una sustitución (`$(`, comilla invertida, `<(`, `${ …; }`
+# de bash 5.3) o `printf -v`, el texto del echo puede ejecutarse (`echo … > x.sh; sh *.sh`): entonces se aplican
+# sin anclar las reglas del respaldo del puerto TS, como a una orden real (fail-closed).
+EXEC_PATH='>|(^|[^|])\|([^|]|$)|\$\(|`|<\(|\$\{([[:space:]|]|$)|printf[[:space:]]+["'"'"']?-v'
+if printf '%s\n' "$COMMAND" | grep -E "$EXEC_PATH" > /dev/null; then
+  for FLOOR in \
+    'git[[:space:]]+push[[:space:]]+(.*[[:space:]])?(--force|-f)([[:space:]]|$)' \
+    'git[[:space:]]+push[[:space:]]+(.*[[:space:]])?origin[[:space:]]+(main|master)([^[:alnum:]_./-]|$)' \
+    'git[[:space:]]+reset[[:space:]]+--hard' \
+    'git[[:space:]]+push[[:space:]]+.*--delete[[:space:]]+origin[[:space:]]+main' \
+    'git[[:space:]]+checkout[[:space:]]+--force' \
+    'git[[:space:]]+rebase[[:space:]]+origin/(main|master)'; do
+    if printf '%s\n' "$COMMAND" | grep -iE "$FLOOR" > /dev/null; then
+      echo "BLOQUEADO: la orden menciona una operación git destructiva y tiene redirección, tubería o sustitución por la que puede ejecutarse. Quita la redirección o la mención." >&2
+      exit 2
+    fi
+  done
+fi
+
 exit 0
