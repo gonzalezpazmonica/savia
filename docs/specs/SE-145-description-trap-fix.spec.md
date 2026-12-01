@@ -91,7 +91,7 @@ truth-tribunal-orchestrator, typescript-developer, word-digest
 
 ## Enmienda 2026-12-01 (slice de agentes hecha; la spec sigue APPROVED)
 
-**Motivo de la versión:** encargo humano — la operadora, 2026-12-01, en pregunta interactiva (texto tal como lo recibió la ejecutora): «A4: cerrar SE-145, SE-146 y SE-147 (APPROVED, que vienen de Superpowers): reconstruye qué slices faltan de cada una y complétalos en pequeño, antes de importar nada más de ese origen». La cita encarga completar slices; no aprueba cambiar el criterio de AC-1..AC-3. Por eso esta enmienda registra la slice hecha y deja la spec en APPROVED hasta que la operadora resuelva la DECISION de abajo.
+**Motivo de la versión:** decisión humana — la operadora, 2026-12-01, en pregunta interactiva (texto tal como lo recibió la ejecutora): «A4: cerrar SE-145, SE-146 y SE-147 (APPROVED, que vienen de Superpowers): reconstruye qué slices faltan de cada una y complétalos en pequeño, antes de importar nada más de ese origen». La cita encarga completar slices; no aprueba cambiar el criterio de AC-1..AC-3. Por eso esta enmienda registra la slice hecha y deja la spec en APPROVED hasta que la operadora resuelva la DECISION de abajo.
 
 Decisión A4 (cerrar SE-145..147 antes de importar nada más de Superpowers).
 Reconstrucción del estado real al 2026-12-01:
