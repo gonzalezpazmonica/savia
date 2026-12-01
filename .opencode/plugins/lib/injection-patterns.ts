@@ -381,6 +381,30 @@ function basename(s: string): string {
   return s.slice(s.lastIndexOf("/") + 1);
 }
 
+/** [índice de la orden real, hay xargs]: salta asignaciones y envoltorios con sus opciones (r3 P2-1). */
+function skipWrappers(words: [string, boolean][]): [number, boolean] {
+  const B = cfg().bash;
+  let k = 0;
+  let xargs = false;
+  while (k < words.length) {
+    const w = words[k][0];
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) {
+      k++;
+      continue;
+    }
+    const name = basename(w);
+    if (!B.wrappers.includes(name)) break;
+    xargs = xargs || name === "xargs";
+    k++;
+    const vopts: string[] = B.wrapper_value_options[name] ?? [];
+    while (k < words.length && words[k][0].startsWith("-") && words[k][0] !== "-") {
+      k += vopts.includes(words[k][0]) ? 2 : 1;
+    }
+    if (name === "timeout" && k < words.length) k++; // la duración
+  }
+  return [k, xargs];
+}
+
 function segmentTargets(seg: Tok[]): [string[], boolean] {
   const B = cfg().bash;
   const targets: string[] = [];
@@ -400,9 +424,9 @@ function segmentTargets(seg: Tok[]): [string[], boolean] {
     words.push([val, op]);
     i++;
   }
-  let k = 0;
-  while (k < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[k][0]) || B.wrappers.includes(basename(words[k][0])))) k++;
+  const [k, xargs] = skipWrappers(words);
   if (k >= words.length || !B.readers.includes(basename(words[k][0]))) return [targets, opaque];
+  if (xargs) opaque = true; // r3 P2-1: los ficheros llegan por stdin; se escanea la salida
   const script = B.script_readers.includes(basename(words[k][0]));
   const valueOpts: string[] = script ? B.script_value_options : B.value_options;
   const longScript: string[] = B.script_options.filter((o: string) => o.startsWith("--"));

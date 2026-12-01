@@ -60,11 +60,20 @@
   "bash": {
     "readers": ["cat", "head", "tail", "less", "more", "bat", "batcat", "tac", "nl", "most",
                 "sed", "awk", "gawk", "mawk", "grep", "egrep", "fgrep", "rg", "strings", "base64",
-                "xxd", "od", "rev", "fold"],
-    "wrappers": ["env", "command", "nohup", "time", "sudo", "exec"],
+                "xxd", "od", "rev", "fold", "sort", "cut", "diff", "jq"],
+    "wrappers": ["env", "command", "nohup", "time", "sudo", "exec", "timeout", "nice", "stdbuf", "xargs"],
+    "_wrapper_comment": "r3 P2-1: tras un envoltorio se saltan sus opciones (y el valor de las que lo llevan); timeout lleva además la duración. xargs delante de un lector lo hace opaco: los ficheros llegan por stdin y se escanea la salida.",
+    "wrapper_value_options": {
+      "timeout": ["-s", "--signal", "-k", "--kill-after"],
+      "nice": ["-n", "--adjustment"],
+      "stdbuf": ["-i", "-o", "-e", "--input", "--output", "--error"],
+      "sudo": ["-u", "-g", "-C", "-h", "-p", "-U", "-r", "-t", "-D", "--user", "--group", "--host", "--prompt", "--chdir"],
+      "env": ["-u", "--unset", "-C", "--chdir", "-S", "--split-string"],
+      "xargs": ["-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "-L", "-n", "-P", "-s", "--max-args", "--max-procs", "--max-chars", "--max-lines", "--replace"]
+    },
     "value_options": ["-n", "-c", "--lines", "--bytes", "-l", "--language", "-m", "--style", "--theme"],
     "_script_comment": "sed/awk/grep/rg: el primer argumento posicional es el script o el patrón, no un fichero, salvo que lo dé una de script_options. Sus opciones con valor van aparte (en grep, -n y -l no llevan valor).",
-    "script_readers": ["sed", "awk", "gawk", "mawk", "grep", "egrep", "fgrep", "rg"],
+    "script_readers": ["sed", "awk", "gawk", "mawk", "grep", "egrep", "fgrep", "rg", "jq"],
     "script_options": ["-e", "-f", "--expression", "--file", "--regexp"],
     "script_value_options": ["-e", "-f", "--expression", "--file", "--regexp", "-A", "-B", "-C", "-m",
                              "--max-count", "-g", "--glob", "-t", "--type"],
