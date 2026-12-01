@@ -158,8 +158,19 @@ SE-244 (escaneo de dependencias).
 limpio»); `scripts/dual-cli/codex_executor.py:273-279` (`succeeded/failed/unknown`, rc 0 sin postcondición =
 `RC0_NOT_VERIFIED`); `scripts/hecho-verificado.py:166-168` (SHA distinto no cuenta); `scripts/savia-control.py:16`
 (efecto PREPARED = `INDETERMINATE`); `scripts/lib/planning-completion.sh:66-76` (SE-444: `ausente`/`insuficiente`).
-Consumidores de este contrato en main: `evals-runner.sh`, `git-history-secret-scan.sh`, `iac-security-scan.sh`,
-`mcp-audit.sh`, `security-audit-all.sh` y `trace-tamper-scan.py`.
+Ficheros de `scripts/` que declaran o leen este contrato en main, medidos con
+`git grep -lE 'gate-result\.sh|gate_result_emit|gate-result: |gate-result-contract' -- scripts` (17):
+
+- **Emisores** (15), que devuelven `clean/findings/unknown`: `confidentiality-scan.sh` (gate de confidencialidad de PR),
+  `dependency-scan.sh`, `evals-paired-delta.py`, `evals-runner.sh`, `git-history-secret-scan.sh`,
+  `iac-security-scan.sh`, `mcp-audit.sh`, `mcp-security-audit.sh`, `mobile-security-scan.sh`,
+  `pre-push-security-gate.sh`, `prompt-security-scan.sh`, `security-audit-all.sh`, `security-scan.sh`,
+  `trace-tamper-scan.py` y `vuln-scan.sh`.
+- **Lectores** (2), que no emiten resultado propio: `merge-sprint.sh` (invoca `confidentiality-scan.sh`) y
+  `validate-ci-local.sh` (compara los `unknown` con el baseline).
+
+La orden casa por texto; un gate que siga el contrato sin nombrarlo no aparece. Por eso E2 se define sobre lo que la
+orden devuelva al implementarla, no sobre esta lista.
 
 **Decisión: REUTILIZAR; descartar un esquema nuevo de seis estados.** Se añade solo una **tabla de correspondencia** en
 `gate-result-contract.md` (hoy 109 líneas; la tabla cabe sin pasar de 150):
@@ -179,7 +190,7 @@ Separarlos solo compensa cuando aparezca uno que lo haga.
 | AC | Verificación |
 |---|---|
 | E1 | La tabla está en `gate-result-contract.md` y el fichero sigue ≤ 150 líneas (Standards Compliance Gate). |
-| E2 | `tests/test-gate-result-contract.bats` gana un caso por fila: para cada consumidor listado, un error de entorno (herramienta ausente, plazo vencido) sale como `unknown`, nunca como `clean`. Mutación: forzar `clean` ante el error pone el caso en rojo. |
+| E2 | `tests/test-gate-result-contract.bats` gana un caso por fila: para cada emisor que devuelva la orden de arriba, un error de entorno (herramienta ausente, plazo vencido) sale como `unknown`, nunca como `clean`. Mutación: forzar `clean` ante el error pone el caso en rojo. |
 
 **Falsador.** Buscar un gate cuyo error de entorno salga con el mismo resultado que un pase. Si aparece, es errata de ese
 gate (se arregla con su test), no motivo para un esquema nuevo.
