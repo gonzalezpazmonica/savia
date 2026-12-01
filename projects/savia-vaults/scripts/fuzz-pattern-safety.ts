@@ -10,6 +10,8 @@
 // - r1c3: grupos con alternancia u opcionales cuya rama lleva un átomo sin cota seguido de un
 //   literal que ese átomo admite (`(?:a[ab]*a|c)`, `(?:x\w+x)?`), en tirada con piezas sueltas,
 //   y valores que alternan cada par de letras o dígitos del patrón.
+// - r2 (cadena r1c3): esas ramas también con cotas acotadas solapadas (`{0,15}`, `{0,7}`), solas
+//   o en dos tiradas (`(?:a[ab]{0,15}a[ab]{0,15}a|c)`), para que se vea el presupuesto del grupo.
 // - Con un detector anterior, cuenta los patrones que el actual acepta y el anterior rechazaba
 //   (deben ser 0: r4 no amplía aceptaciones).
 import { unsafePatternReason } from '../src/schema/pattern-safety.js';
@@ -50,15 +52,21 @@ function seq(depth: number, len: number): string {
 const OPENG: readonly [string, string][] = [['a', '[ab]'], ['a', '[a-z]'], ['x', '\\w'], ['0', '\\d'], ['b', '.'], ['a', '[^@]']];
 function openGroup(): string {
   const [l, x] = pick(OPENG);
-  const branch = l + x + pick(['*', '+', '{0,}', '*?', '{1,}']) + l;
+  // r2 P1-1: también cotas acotadas solapadas (`a[ab]{0,15}a`, dos tiradas), cuyo presupuesto
+  // debe salir del grupo; antes solo había cuantificadores sin cota en la rama.
+  const q = () => pick(['*', '+', '{0,}', '*?', '{1,}', '{0,15}', '{0,7}', '{1,9}', '{0,15}?']);
+  const branch = l + x + q() + l + (rnd() < 0.3 ? x + q() + l : '');
   return rnd() < 0.5 ? `(?:${branch}|${pick(['c', '@', '', '-'])})` + pick(['', '', '?'])
     : `(?:${branch})` + pick(['?', '{0,1}', '??']);
 }
 function pattern(): string {
   if (rnd() < 0.15) {
     let s = '';
-    for (let k = 0, n = 2 + Math.floor(rnd() * 5); k < n; k++)
-      s += rnd() < 0.6 ? openGroup() : pick(['b', 'x', '@', '-', '[ab]', '\\w', '\\d']) + pick(['+', '*', '', '', '?']);
+    // r2 P1-1: a veces la tirada repite el mismo grupo (`(?:a[ab]{0,15}a|c)` ×6), que es lo que
+    // acumula el presupuesto de un grupo a otro; mezclado, un separador suele cortarla antes.
+    const same = rnd() < 0.4 ? openGroup() : undefined;
+    for (let k = 0, n = 2 + Math.floor(rnd() * 7); k < n; k++)
+      s += rnd() < (same ? 0.9 : 0.6) ? same ?? openGroup() : pick(['b', 'x', '@', '-', '[ab]', '\\w', '\\d']) + pick(['+', '*', '', '', '?']);
     return (rnd() < 0.3 ? '^' : '') + s + pick(['x$', '!$', '$', '']);
   }
   if (rnd() < 0.25) {
