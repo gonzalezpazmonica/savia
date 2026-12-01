@@ -152,6 +152,13 @@ assert_fail() {
   [[ "$output" =~ \.claude/commands/ejemplo\.md:(3|4): ]]
 }
 
+@test "P03 comillas: subagent_type con comilla abierta y el nombre seguido de más texto es un hallazgo" {
+  printf '# Fixture\n\nsubagent_type: "%s, otro-judge"\n' "$GHOST" > "$CMD"
+  check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ejemplo.md:3:"* ]]
+}
+
 @test "P08 negativo: una clave que termina en -agent no es la clave agent" {
   printf '# Fixture\n\nrevisor-agent: %s\n' "$GHOST" > "$CMD"
   check
