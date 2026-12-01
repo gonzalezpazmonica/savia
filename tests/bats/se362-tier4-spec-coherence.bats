@@ -100,3 +100,10 @@ PY
   [ "$status" -eq 1 ]
   [[ "$output" == *"derived_canon.py fuera del núcleo"* ]]
 }
+
+@test "P2-2: AGENTS.md fuera de la tabla del núcleo → falla" {
+  mutate "$MS" '(\| N6 \|[^\n]*)`AGENTS\.md`' '\1`OTRO.md`'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"P2-2"* ]]
+}

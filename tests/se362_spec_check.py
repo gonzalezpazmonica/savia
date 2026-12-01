@@ -11,6 +11,7 @@ Cubre los hallazgos de la revisión independiente r1:
 - P2-1: todo fichero de `scripts/` que el ejecutor ejecuta, o carga con `source` (solo la parte que
   corre al cargarse, antes de su guarda `return 0`), está en la tabla del núcleo; `derived_canon.py`
   se nombra con su motivo si queda fuera.
+- P2-2: `AGENTS.md` (regla de autoridad humana de OpenCode) está en la tabla del núcleo.
 Límite declarado: lo textual solo prueba que la regla está escrita, no que el código la cumpla.
 """
 import fnmatch
@@ -128,6 +129,11 @@ def check_p2_1(am, root, rows):
         err("P2-1: derived_canon.py fuera del núcleo sin motivo escrito")
 
 
+def check_p2_2(rows):
+    if not in_core(rows, "AGENTS.md"):
+        err("P2-2: AGENTS.md (autoridad humana en OpenCode) no está en la tabla del núcleo")
+
+
 def main():
     if len(sys.argv) < 2:
         print("uso: se362_spec_check.py <spec.md> [raiz]", file=sys.stderr)
@@ -148,6 +154,7 @@ def main():
         err("no se encuentra la tabla del núcleo (filas N1..)")
     check_p1_1(am, root, rows)
     check_p2_1(am, root, rows)
+    check_p2_2(rows)
     for m in ERR:
         print(m, file=sys.stderr)
     return 1 if ERR else 0
