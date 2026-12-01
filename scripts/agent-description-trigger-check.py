@@ -23,7 +23,7 @@ TRIGGER = re.compile(r"(?i)(^|[^\w])(when|cuando|usar|use)([^\w]|$)")
 
 
 def description(path):
-    """Devuelve la description del frontmatter (escalar, comillas o bloque > |)."""
+    """Devuelve la description del frontmatter (escalar, comillas o bloque > |), también de varias líneas."""
     with open(path, encoding="utf-8") as fh:
         lines = fh.read().split("\n")
     if not lines or lines[0].strip() != "---":
@@ -45,6 +45,13 @@ def description(path):
                     break
                 block.append(nxt.strip())
             return " ".join(b for b in block if b).strip()
+        # Escalar plano o entre comillas que sigue en líneas sangradas (YAML
+        # lo pliega con un espacio): se lee entero, no solo la primera línea.
+        for nxt in fm[i + 1:]:
+            if nxt and not nxt[0].isspace():
+                break
+            if nxt.strip():
+                value = f"{value} {nxt.strip()}"
         if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
             value = value[1:-1]
         return value.strip()
