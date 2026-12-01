@@ -70,6 +70,26 @@ JSON
   [ ! -e "$LOG" ]
 }
 
+@test "defecto: el texto \"hook_event_name\" como valor, sin el campo, no registra un created fantasma" {
+  CLAUDE_PROJECT_DIR="$TEST_REPO" run bash "$HOOK" <<< \
+    '{"tool_name":"Grep","tool_input":{"pattern":"hook_event_name"}}'
+  [ "$status" -eq 0 ]
+  [ ! -s "$LOG" ]
+}
+
+@test "defecto negativo: hook_event_name vacío o null no registra; TaskCreated sí" {
+  CLAUDE_PROJECT_DIR="$TEST_REPO" run bash "$HOOK" <<< '{"hook_event_name":"","task_id":"e1"}'
+  [ "$status" -eq 0 ]
+  CLAUDE_PROJECT_DIR="$TEST_REPO" run bash "$HOOK" <<< '{"hook_event_name":null,"task_id":"n1"}'
+  [ "$status" -eq 0 ]
+  [ ! -s "$LOG" ]
+  CLAUDE_PROJECT_DIR="$TEST_REPO" run bash "$HOOK" <<< '{"hook_event_name":"TaskCreated","task_id":"ok1"}'
+  [ "$status" -eq 0 ]
+  run cat "$LOG"
+  [ "${#lines[@]}" -eq 1 ]
+  [[ "$output" == *'"id":"ok1"'* ]]
+}
+
 @test "O02 prioridad: con las dos variables, session_id sale de CLAUDE_SESSION_ID" {
   CLAUDE_SESSION_ID="c1a2u3d4e5" OPENCODE_SESSION_ID="0a0b0c0d0e" \
     run bash "$EMIT" agent.started agent_name=x
