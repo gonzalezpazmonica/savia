@@ -311,3 +311,14 @@ EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 2 ]
 }
+
+# ── Frontmatter sin cerrar (revisión r1-son PR #1698 sobre a4e1ae65b, P2-1) ──
+# Si la línea 1 es `---` y el bloque nunca se cierra, no hay frontmatter: un `  type:` indentado
+# en el resto del documento no debe contar como procedencia.
+
+@test "frontmatter (control): bloque sin cerrar con type indentado en el cuerpo sigue bloqueando" {
+  jq -n --arg c $'---\nname: x\nsin cierre\n\ncuerpo\n  type: feedback' \
+    '{tool_name:"Write",tool_input:{file_path:"/home/u/.claude/projects/-home-u-proyecto/memory/x.md",content:$c}}' > "$TEST_DIR/in.json"
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 2 ]
+}
