@@ -67,6 +67,8 @@ p ≥ 0.85            → L3 (unattended) — solo con historial + aprobación h
 
 ## Enmienda 2026-12-01 (SE-497 S7, decisión de la operadora D4)
 
+**Motivo de la versión:** decisión humana — D4 de la operadora, 2026-12-01: «El mejor criterio posible y fiable, sin stopper humano».
+
 > Vale al fusionar la PR que la contiene. Detalle, umbrales y AC en SE-497, «Enmienda 2026-12-01 (decisión de la operadora D4)».
 
 - AC-3, AC-4 y AC-5 quedan sustituidos: sin `--evidence`, `p_consistent` solo fija un techo de L1; `--history-ok` y `--human-ok` no conceden nada.

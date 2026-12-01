@@ -395,6 +395,8 @@ Cada slice es una PR aparte; revertirla devuelve el comportamiento anterior. `co
 
 ## Enmienda 2026-12-01 (decisión de la operadora D4)
 
+**Motivo de la versión:** decisión humana — D4 de la operadora, 2026-12-01: «El mejor criterio posible y fiable, sin stopper humano».
+
 > Alcance: solo S7, y dentro de S7 solo la fila de `learning-autonomy.sh` de R13 y AC-17/AC-18. Las otras tres filas de R13 (`/playbook-evolve`, instintos, `skill-lifecycle`) y AC-19 siguen como estaban, sin aprobar. Entra en vigor al fusionar la PR que la contiene.
 
 **Decisión literal de la operadora (2026-12-01, D4 de la síntesis CGHE):** «El mejor criterio posible y fiable, sin stopper humano». Sustituye el `min(techo, nivel otorgado por una persona)` de R13: el nivel deja de depender de un otorgamiento humano caso a caso y pasa a depender de evidencia medida y verificable. Sigue valiendo el título de R13: ninguna cifra suelta concede nada.
