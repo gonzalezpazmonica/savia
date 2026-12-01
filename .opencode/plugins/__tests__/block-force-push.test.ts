@@ -188,7 +188,6 @@ for (const command of [
 }
 
 for (const command of [
-  "echo \"git push -f origin feat > main\"",
   "printf '%s\\n' 'git push -f origin feat'",
   "echo 'git push --force-with-lease, nunca git push -f' && true",
 ]) {
@@ -198,11 +197,47 @@ for (const command of [
   });
 }
 
-// ── r2, acotado por la decisión 2026-12-01 (tests/test-gate-result-dual-binding.bats, `> nota.txt` ⇒ 0) ──
-// La redirección a un fichero de datos simple que no vuelve a aparecer en la orden, a /dev/null|stdout|stderr
-// o a &1/&2/&- no ejecuta nada: la mención pasa. Un destino que la orden reutiliza (lo ejecuta, lo lee una
-// shell), un fichero oculto (~/.bashrc, .profile), una ruta (.git/hooks/…), una variable, un descriptor
-// distinto de 1/2 (coproc) o un destino entre comillas no se blanquea.
+// ── r3 (enfoque de la orquestadora 2026-12-01): ninguna redirección es «inocua» ──
+// Distinguir destinos inocuos abría rodeos (el mismo fichero escrito de otra forma, comodines). La mención solo
+// se blanquea si la orden no tiene `>` ni tubería `|` ni sustitución ni `printf -v` en ninguna parte (con o sin
+// comillas): con cualquiera de ellas, bloquea como una orden real, igual que el hook bash.
+
+for (const command of [
+  "echo git push -f origin feat > x.sh; sh ./x.sh",
+  "echo git push -f origin feat > x.sh; bash $PWD/x.sh",
+  "echo git push -f origin feat > x.sh; sh *.sh",
+  "echo git push -f origin feat > x.sh; sh x.s?",
+  "echo git push -f origin feat > run; . ./run",
+  "echo git push -f origin feat > run; sh r''un",
+  "echo git push -f origin feat > run; sh r\\un",
+  "echo git push -f origin feat 1> x.sh; sh ./x.sh",
+  "echo git push -f origin feat >| x.sh; sh ./x.sh",
+  "echo git push -f origin feat &> x.sh; sh ./x.sh",
+  "echo 'git push -f x' | tee x.sh",
+  "echo 'git push -f x' | zsh",
+  "echo 'git push -f x' | xargs -I{} sh -c {}",
+  "echo \"git push -f origin feat > main\"",
+  "echo 'git push -f x' > nota.txt",
+  "echo 'git push --force origin feat' >> notas.md",
+  "echo 'git push -f origin feat' > /dev/null",
+  "echo 'git push -f origin feat' >&2",
+  "echo 'git push -f origin feat' 2>&1",
+  "printf 'git push --force origin x\\n' 1>/dev/stderr",
+]) {
+  test(`blockForcePush (r3): blocks ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
+for (const command of ["echo \"no uses git push --force\"", "echo 'git push -f x' && ls", "echo 'git push -f x' || true"]) {
+  test(`blockForcePush (r3): allows ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+  });
+}
+
+// ── r2: destinos que la orden reutiliza o que se ejecutan ──
 
 for (const command of [
   "echo 'git push -f origin feat' > run; bash run",
@@ -217,19 +252,5 @@ for (const command of [
   test(`blockForcePush (r2 destino): blocks ${JSON.stringify(command)}`, async () => {
     const input = { tool: "bash", args: { command } };
     await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
-  });
-}
-
-for (const command of [
-  "echo 'git push -f x' > nota.txt",
-  "echo 'git push --force origin feat' >> notas.md",
-  "echo 'git push -f origin feat' > /dev/null",
-  "echo 'git push -f origin feat' >&2",
-  "echo 'git push -f origin feat' 2>&1",
-  "printf 'git push --force origin x\\n' 1>/dev/stderr",
-]) {
-  test(`blockForcePush (r2 destino): allows ${JSON.stringify(command)}`, async () => {
-    const input = { tool: "bash", args: { command } };
-    await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
   });
 }

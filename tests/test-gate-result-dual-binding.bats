@@ -278,7 +278,24 @@ rep() { local i out=""; for ((i = 0; i < $2; i++)); do out+="$1"; done; printf '
     "echo 'git push $SF origin feat'" "echo \"git push $SF origin feat\"" "echo 'git push $FP origin feat'" \
     "echo \"git push $FP solo lo lanza la persona\"" "printf 'git push $FP origin x\\n'" "printf \"git push $SF origin x\"" \
     "echo -e 'git push $SF x'" "echo 'a' \"b\" 'git push $SF x'" "echo git push $SF x" "echo 'git reset --hard'" \
-    "if true; then echo 'git push $SF x'; fi" "echo 'git push $SF x' > nota.txt"
+    "if true; then echo 'git push $SF x'; fi" "echo \"no uses git push $FP\""
+}
+
+# r3 (enfoque de la orquestadora 2026-12-01): la exención por mención solo vale si la orden no tiene redirección
+# (`>`, `>>`, `>|`, `&>`), tubería (`| sh`, `| tee`, `| xargs`…), sustitución (`$(…)`, backtick, `<(…)`, `${ …; }`)
+# ni `printf -v`. Con cualquiera de ellas la mención bloquea en los dos lados, como una orden real (fail-closed).
+@test "paridad r3: mención con redirección, tubería, sustitución o printf -v ⇒ 2 en bash y TS" {
+  require_ts
+  parity block-force-push blockForcePush 2 \
+    "echo git push $SF origin feat > x.sh; sh ./x.sh" "echo git push $SF origin feat > x.sh; sh *.sh" \
+    "echo git push $SF origin feat > x.sh; sh x.s?" "echo git push $SF origin feat > x.sh; bash \$PWD/x.sh" \
+    "echo git push $SF origin feat > run; . ./run" "echo git push $SF origin feat > run; sh r''un" \
+    "echo git push $SF origin feat 1> x.sh; sh ./x.sh" "echo git push $SF origin feat >| x.sh; sh ./x.sh" \
+    "echo git push $SF origin feat &> x.sh; sh ./x.sh" "echo 'git push $SF x' > nota.txt" \
+    "echo 'git push $FP x' >> ~/.bashrc" "echo 'git push $SF x' > /dev/null" \
+    "echo 'git push $SF x' | tee x.sh" "echo 'git push $SF x' | zsh" "echo 'git push $SF x' | xargs -I{} sh -c {}" \
+    "eval \$(true; echo git push $SF origin feat)" "eval \${ true; echo git push $SF origin feat; }" \
+    "printf -v x 'git push $SF origin feat'; eval \"\$x\"" "echo \"git push $SF origin feat > main\""
 }
 
 @test "paridad negativa: push forzado real tras echo/printf en la misma orden ⇒ 2" {

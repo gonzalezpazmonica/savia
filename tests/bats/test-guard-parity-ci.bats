@@ -83,9 +83,9 @@ print(len(d["not_exposed"].get("agent-git-discipline","")) >= 10)' "$PARITY"
 rs=[json.load(open(p)) for p in sorted(glob.glob(sys.argv[1]+"/*/se510-guard-corpus-receipt.json"))]
 print(len(rs), all(r["ts_compared"] for r in rs), sorted(m.split(":", 1)[0] for r in rs for m in r["parity_mismatches"]))' "$GATE_OUT"
   [ "$status" -eq 0 ]
-  # Las únicas discrepancias crudas son las asimetrías declaradas (TS más estricto, revisión r1 sobre adc1883e5
-  # P1-1); en la mención suelta en echo/printf manda el bash (decisión de la operadora 2026-12-01).
-  [ "$output" = "2 True ['PAR-asym-append-bashrc', 'PAR-asym-coproc-redirect', 'PAR-asym-cursubst-semicolon', 'PAR-asym-eval-subst-newline', 'PAR-asym-eval-subst-semicolon', 'PAR-asym-group-pipe-sh', 'PAR-asym-herestring-subst-and', 'PAR-asym-printf-v-eval', 'PAR-asym-redirect-file-sh']" ]
+  # Sin discrepancias crudas: el texto de un echo/printf que puede ejecutarse bloquea en bash y en TS (r3,
+  # enfoque de la orquestadora 2026-12-01); la mención suelta pasa en los dos (decisión de la operadora 2026-12-01).
+  [ "$output" = "2 True []" ]
 }
 
 @test "mutación: el guard TS de sudo anclado solo al inicio hace fallar el gate" {
@@ -151,9 +151,9 @@ for c in d["cases"]:
 json.dump(d, open(sys.argv[2],"w"))' "$CORPUS" "$out" "$id" "$tse" "$@"
 }
 
-@test "mención de push forzado en echo/printf: ALLOW en bash y TS; solo los PAR-asym-* declaran asimetría (decisión 2026-12-01)" {
-  # Las menciones sueltas no usan el mecanismo de asimetrías; solo lo usan los casos PAR-asym-* (el texto del
-  # echo se ejecuta), fijados en el test «sustitución o tubería» de abajo.
+@test "mención de push forzado en echo/printf: ALLOW en bash y TS, sin asimetrías declaradas (decisión 2026-12-01)" {
+  # Ningún caso usa el mecanismo de asimetrías: las menciones sueltas pasan en los dos y lo que puede ejecutar
+  # el texto del echo (PAR-exec-*) bloquea en los dos.
   run python3 -c 'import json,sys
 cs=json.load(open(sys.argv[1]))["cases"]
 decl=[c["id"] for c in cs if "ts_expect" in c or "asymmetry" in c]
@@ -163,9 +163,9 @@ print(decl, len(men), any("-f " in m for m in men), any("--force" in m for m in 
       any(chr(39)+"git push" in m for m in men), any(chr(34)+"git push" in m for m in men))' "$CORPUS"
   [ "$status" -eq 0 ]
   # comillas simples y dobles, -f y --force, echo y printf
-  [ "$output" = "['PAR-asym-eval-subst-semicolon', 'PAR-asym-herestring-subst-and', 'PAR-asym-eval-subst-newline', 'PAR-asym-group-pipe-sh', 'PAR-asym-cursubst-semicolon', 'PAR-asym-coproc-redirect', 'PAR-asym-append-bashrc', 'PAR-asym-redirect-file-sh', 'PAR-asym-printf-v-eval'] 6 True True True True" ]
+  [ "$output" = "[] 7 True True True True" ]
   subset "$TMP/c.json" PAR-allow-echo-force-mention PAR-allow-echo-f-single PAR-allow-echo-f-double \
-    PAR-allow-echo-force-single PAR-allow-printf-force-mention PAR-allow-printf-f-mention \
+    PAR-allow-echo-force-single PAR-allow-printf-force-mention PAR-allow-printf-f-mention PAR-allow-echo-no-uses \
     PAR-1239-force-subshell PAR-neg-printf-then-f
   run bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --out "$TMP/o"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
@@ -185,45 +185,38 @@ print([(cs[i]["expect"], cs[i]["input"]["command"].split()[0]) for i in ids])' "
   [[ "$output" == *"falsos_permisos=[]"* ]]
 }
 
-@test "sustitución o tubería: el texto del echo que se ejecuta lo bloquea TS, como asimetría declarada (r1 sobre adc1883e5 P1-1)" {
-  ids=(PAR-asym-eval-subst-semicolon PAR-asym-herestring-subst-and PAR-asym-eval-subst-newline PAR-asym-group-pipe-sh)
+@test "r3: redirección, tubería, sustitución o printf -v: la mención bloquea en bash y en TS, sin asimetría" {
+  # Enfoque de la orquestadora tras r3: la exención por mención solo vale sin ninguna de esas cosas en la orden.
+  # Incluye los rodeos de r3 (`sh ./x.sh`, `sh *.sh`, `sh x.s?`) y la nota a fichero (`> nota.txt`).
   run python3 -c 'import json,sys
-cs={c["id"]:c for c in json.load(open(sys.argv[1]))["cases"]}
-print([(cs[i]["expect"], cs[i]["ts_expect"], bool(cs[i]["asymmetry"]["reason"]), bool(cs[i]["asymmetry"]["ref"])) for i in sys.argv[2:]])' "$CORPUS" "${ids[@]}"
+cs=json.load(open(sys.argv[1]))["cases"]
+ex=[c for c in cs if c["id"].startswith("PAR-exec-")]
+print(len(ex), all(c["expect"]=="BLOCK" and "ts_expect" not in c and "asymmetry" not in c for c in ex),
+      sorted(c["input"]["command"].rsplit(";", 1)[-1].strip() for c in ex if "x.sh;" in c["input"]["command"]))' "$CORPUS"
   [ "$status" -eq 0 ]
-  [ "$output" = "[('ALLOW', 'BLOCK', True, True), ('ALLOW', 'BLOCK', True, True), ('ALLOW', 'BLOCK', True, True), ('ALLOW', 'BLOCK', True, True)]" ]
-  subset "$TMP/c.json" "${ids[@]}" PAR-neg-eval-force PAR-neg-sh-c-force PAR-neg-group-force
-  run bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --out "$TMP/o"
-  [ "$status" -eq 0 ] || { echo "$output"; false; }
-  [[ "$output" == *"discrepancias=[]"* ]]
-  [[ "$output" == *"asimetrías_declaradas=['PAR-asym-eval-subst-semicolon', 'PAR-asym-herestring-subst-and', 'PAR-asym-eval-subst-newline', 'PAR-asym-group-pipe-sh']"* ]]
-}
-
-@test "SE-510 y CHANGELOG: dicen lo que se mide (sustitución o tubería en cualquier parte; límite «echo > fichero; sh fichero»)" {
-  spec=docs/specs/SE-510-guardas-sin-bloqueos-falsos-despachador.spec.md
-  frag=CHANGELOG.d/guard-parity-ci.md
-  grep -q "en cualquier parte de la orden" "$spec"
-  grep -q "en cualquier parte de la orden" "$frag"
-  grep -q "Límite conocido" "$spec"
-  grep -qF 'echo … > fichero; sh fichero' "$spec"
-  grep -q "PAR-asym-" "$spec"
-  run grep -c "sin casos en uso" "$spec"
-  [ "$output" = "0" ]
-}
-
-@test "r2 sobre 551f41631: \${ …; }, salida redirigida y printf -v los bloquea TS, como asimetría declarada (P1-1, P2-1)" {
-  ids=(PAR-asym-cursubst-semicolon PAR-asym-coproc-redirect PAR-asym-append-bashrc PAR-asym-redirect-file-sh PAR-asym-printf-v-eval)
-  run python3 -c 'import json,sys
-cs={c["id"]:c for c in json.load(open(sys.argv[1]))["cases"]}
-print([(cs[i]["expect"], cs[i]["ts_expect"], bool(cs[i]["asymmetry"]["reason"]), "r2" in cs[i]["asymmetry"]["ref"]) for i in sys.argv[2:]])' "$CORPUS" "${ids[@]}"
-  [ "$status" -eq 0 ]
-  [ "$output" = "[('ALLOW', 'BLOCK', True, True), ('ALLOW', 'BLOCK', True, True), ('ALLOW', 'BLOCK', True, True), ('ALLOW', 'BLOCK', True, True), ('ALLOW', 'BLOCK', True, True)]" ]
-  subset "$TMP/c.json" "${ids[@]}" PAR-neg-eval-force PAR-neg-echo-then-force PAR-neg-printf-then-f PAR-neg-coproc-force
+  [ "$output" = "14 True ['sh *.sh', 'sh ./x.sh', 'sh x.s?', 'sh x.sh']" ]
+  mapfile -t ids < <(python3 -c 'import json,sys
+print("\n".join(c["id"] for c in json.load(open(sys.argv[1]))["cases"] if c["id"].startswith("PAR-exec-")))' "$CORPUS")
+  subset "$TMP/c.json" "${ids[@]}" PAR-allow-echo-no-uses PAR-allow-echo-f-single
   run bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --out "$TMP/o"
   [ "$status" -eq 0 ] || { echo "$output"; false; }
   [[ "$output" == *"discrepancias=[]"* ]]
   [[ "$output" == *"falsos_permisos=[]"* ]]
-  [[ "$output" == *"asimetrías_declaradas=['PAR-asym-cursubst-semicolon', 'PAR-asym-coproc-redirect', 'PAR-asym-append-bashrc', 'PAR-asym-redirect-file-sh', 'PAR-asym-printf-v-eval']"* ]]
+  [[ "$output" == *"falsos_bloqueos=[]"* ]]
+  [[ "$output" == *"asimetrías_declaradas=[]"* ]]
+}
+
+@test "SE-510 y CHANGELOG: dicen lo que se mide (exención solo sin redirección, tubería ni sustitución; sin asimetrías)" {
+  spec=docs/specs/SE-510-guardas-sin-bloqueos-falsos-despachador.spec.md
+  frag=CHANGELOG.d/guard-parity-ci.md
+  for f in "$spec" "$frag"; do
+    grep -q "en cualquier parte de la orden" "$f"
+    grep -qF '> nota.txt' "$f"
+    grep -qF 'sh *.sh' "$f"
+  done
+  grep -q "PAR-exec-" "$spec"
+  run grep -c "PAR-asym-\|Límite conocido\|nombre simple\|harmlessRedirect" "$spec" "$frag"
+  [ "$output" = "$spec:0"$'\n'"$frag:0" ]
 }
 
 @test "r2 P2-1: SE-510 y CHANGELOG nombran la clase (salida redirigida, \${ …; }, printf -v) y dan por cerrado el límite de r1" {
@@ -240,10 +233,25 @@ print([(cs[i]["expect"], cs[i]["ts_expect"], bool(cs[i]["asymmetry"]["reason"]),
   [ "$output" = "0" ]
 }
 
-@test "r2 P2-2: la cabecera del gate no dice que ninguna asimetría está en uso" {
-  run grep -c "hoy ningún caso la usa" scripts/guard-parity-check.sh
+@test "cabecera del gate coherente con el corpus: ninguna asimetría declarada en uso (r2 P2-2, r3)" {
+  run python3 -c 'import json,sys
+print(sum(1 for c in json.load(open(sys.argv[1]))["cases"] if "ts_expect" in c or "asymmetry" in c))' "$CORPUS"
   [ "$output" = "0" ]
-  sed -n '1,20p' scripts/guard-parity-check.sh | grep -q "PAR-asym-"
+  sed -n '1,20p' scripts/guard-parity-check.sh | grep -q "ningún caso del corpus de paridad la usa"
+  run grep -c "PAR-asym-" scripts/guard-parity-check.sh
+  [ "$output" = "0" ]
+}
+
+@test "r3 P2-1: el kernel no lanza mantenimiento de git en segundo plano que escriba tras borrar su directorio" {
+  # Causa del test 7 intermitente: el snapshot «full» tiene miles de ficheros; el commit de materialize()
+  # lanzaba `git maintenance run --auto --detach` (repack + update-server-info), que escribía en .git después
+  # del rmtree. Con gc.auto=0 y maintenance.auto=false no se lanza.
+  subset "$TMP/c.json" PAR-1240-sudo-chain
+  run env GIT_TRACE="$TMP/trace" python3 scripts/ablation_kernel.py guard-corpus --root . --out "$TMP/o" --corpus "$TMP/c.json"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  grep -q "built-in: git commit" "$TMP/trace"
+  run grep -cE "run_command: git (maintenance run|gc) --auto" "$TMP/trace"
+  [ "$output" = "0" ] || { grep -E "maintenance|gc --auto" "$TMP/trace"; false; }
 }
 
 @test "asimetría declarada que ya no se da (TS ya no bloquea) rompe el gate" {
