@@ -22,6 +22,9 @@ vi.mock("@/lib/api", () => ({
     clearCudaLibs: vi.fn().mockResolvedValue({}),
   },
 }));
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
+}));
 vi.mock("@/components/meetings/LLMSettingsSection", () => ({
   LLMSettingsSection: () => <div data-testid="llm" />,
 }));
@@ -30,6 +33,7 @@ vi.mock("@/components/meetings/MeetingsSettingsSection", () => ({
 }));
 
 import { api } from "@/lib/api";
+import { toast } from "sonner";
 
 const fn = (f: unknown) => f as ReturnType<typeof vi.fn>;
 
@@ -159,5 +163,49 @@ describe("SettingsTab — conversación con Savia", () => {
     const group = await screen.findByTestId("conversation-settings");
     expect(group.textContent).toMatch(/Alt/);
     expect(group.textContent).toMatch(/Win/);
+  });
+
+  // Revisión #1682 P2-2 y P2-3: el backend rechaza lo que no funcionaría y la
+  // persona ve el motivo, no un «Failed to save settings» genérico.
+  it("si el backend rechaza encender la conversación, el interruptor vuelve y se ve el motivo", async () => {
+    fn(api.getSettings).mockResolvedValue(
+      baseSettings({ conversationWorkspaceDir: "/home/persona/savia", conversationHotkey: "ctrl+win" })
+    );
+    fn(api.updateSettings).mockRejectedValue(
+      new Error("RPC Error: El atajo de conversación choca con el de Hold Mode (Code: -32000)")
+    );
+    render(<SettingsTab />);
+    const sw = await screen.findByRole("switch", { name: "Conversar con Savia" });
+    fireEvent.click(sw);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "El atajo de conversación choca con el de Hold Mode"
+      )
+    );
+    expect(sw).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("si el backend rechaza el directorio, se ve el motivo", async () => {
+    fn(api.getSettings).mockResolvedValue(baseSettings());
+    fn(api.updateSettings).mockRejectedValue(
+      new Error("RPC Error: Directorio de Savia: no existe /no/existe (Code: -32000)")
+    );
+    render(<SettingsTab />);
+    const input = await screen.findByLabelText("Directorio de Savia");
+    fireEvent.change(input, { target: { value: "/no/existe" } });
+    fireEvent.click(screen.getByRole("button", { name: "Guardar directorio" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Directorio de Savia: no existe /no/existe")
+    );
+  });
+
+  it("un fallo sin motivo legible sigue diciendo que no se guardó", async () => {
+    fn(api.getSettings).mockResolvedValue(
+      baseSettings({ conversationWorkspaceDir: "/home/persona/savia" })
+    );
+    fn(api.updateSettings).mockRejectedValue(new Error("Failed to fetch"));
+    render(<SettingsTab />);
+    fireEvent.click(await screen.findByRole("switch", { name: "Conversar con Savia" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Failed to save settings"));
   });
 });
