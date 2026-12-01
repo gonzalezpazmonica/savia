@@ -112,6 +112,17 @@ describe('unsafePatternReason', () => {
       expect(unsafePatternReason(p), p).toBeUndefined();
   });
 
+  // r1c3 P1-1: un grupo con alternancia u opcional quedaba abierto solo con su lastSet y perdía
+  // lo que su recorrido interno dejaba abierto (`[ab]*` antes de una `a` que admite). Medido
+  // aceptado: 27,7 s con "ab"×512 (O(n⁴)). El mismo contenido en secuencia plana ya se rechazaba.
+  it('un grupo con alternancia u opcional queda abierto con lo que su interior deja abierto (r1c3 P1-1)', () => {
+    for (const p of ['(?:a[ab]*a|c)b+(?:a[ab]*a|c)b(?:a[ab]*a|c)x$', '(?:a[ab]*a)?b+(?:a[ab]*a)?x$',
+      '(?:a[ab]*a|c)b+(?:a[ab]*a|c)$'])
+      expect(unsafePatternReason(p), p).toMatch(/ReDoS/);
+    for (const p of ['^(?:a[ab]*c|d)b+$', '^(?:https?://)?[^/]+$', '^-?\\d+(\\.\\d+)?$', '^[a-z]+(_|-)[0-9]+$'])
+      expect(unsafePatternReason(p), p).toBeUndefined();
+  });
+
   it('registry reexporta el mismo detector', () => {
     expect(fromRegistry).toBe(unsafePatternReason);
   });

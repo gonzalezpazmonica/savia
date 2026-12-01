@@ -82,6 +82,18 @@ describe('SchemaRegistry: patrones de esquema fail-closed', () => {
     }
   });
 
+  it('grupo con alternancia u opcional que deja abierto un átomo sin cota: rechazado (r1c3 P1-1)', () => {
+    // Medidos aceptados extremo a extremo antes del arreglo: 8,8 s ("ab"×256) y 24,2 s ("ab"×512).
+    for (const p of ['(?:a[ab]*a|c)b+(?:a[ab]*a|c)b(?:a[ab]*a|c)x$', '(?:a[ab]*a)?b+(?:a[ab]*a)?x$']) {
+      const r = registryWith(p);
+      expect(r.listTypes(), p).not.toContain('thing');
+      expect(r.loadErrors().some(e => e.includes('thing') && /ReDoS/.test(e)), p).toBe(true);
+      const t0 = performance.now();
+      r.validate('thing', { code: 'ab'.repeat(512) });
+      expect(performance.now() - t0, p).toBeLessThan(100);
+    }
+  });
+
   it('cuantificadores sin cota separados por un literal que el átomo previo no admite: aceptados', () => {
     for (const [p, ok] of [
       ['^[^@]+@[^@]+$', 'a@b'], ['^[a-z]+-[0-9]+$', 'ab-12'], ['^\\d+\\.\\d+$', '3.14'],
