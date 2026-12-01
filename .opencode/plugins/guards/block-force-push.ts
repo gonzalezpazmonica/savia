@@ -118,56 +118,33 @@ const FLOOR_RULES: Array<{ rx: RegExp; msg: string }> = [
 const ECHO_HEAD = new RegExp(
   String.raw`^${S}*(?:(?:then|do|else|elif|if|while|until|!|\{|\()${S}*)*(?:(?:builtin|command)${S}+)?(?:\S*/)?(?:echo|printf)(?:${S}|$)`,
 );
-// `printf -v NAME` (also `-vNAME`, quoted or not) stores the text in a variable instead of printing it.
-const PRINTF_V = new RegExp(String.raw`printf${S}+["']?-v`);
+// Anything through which the text of an echo/printf may get run, anywhere in the command, quoted or not: an
+// output redirection (`>`, `>>`, `>|`, `&>`, `>&`: a file run later, ~/.bashrc, a coproc's input), a pipe
+// (`| sh`, `| tee`, `| xargs`, `|&`; `||` is not a pipe), a substitution (`$(`, backtick, `<(`, `>(`, bash 5.3
+// `${ …; }` / `${| …; }`) or `printf -v` (the text lands in a variable that can be evaluated). With any of them
+// no mention is blanked: it blocks like a real command (fail-closed; telling harmless targets apart opened
+// bypasses in three review rounds). Same expression as EXEC_PATH in the bash hook.
+const EXEC_PATH = new RegExp(String.raw`>|(?:^|[^|])\|(?!\|)|\$\(|\x60|<\(|\$\{(?:\s|\||$)|printf${S}+["']?-v`, "m");
 
-// An output redirection (the unquoted `>` at `at`) that cannot get the echo's text run: to /dev/null, stdout or
-// stderr, to fd 1/2 or closed (`&-`), or to a plain data file name (no `/`, `~`, `$`, quotes or leading dot) that
-// appears nowhere else in the command (so the same command does not run it, source it or read it from a shell).
-// Anything else — a hidden file (~/.bashrc, .profile), a path (.git/hooks/…), a variable, another fd (a coproc),
-// a reused name (`> x.sh; sh x.sh`, a fifo) — is not harmless.
-function harmlessRedirect(cmd: string, at: number): boolean {
-  let j = at + 1;
-  if (cmd[j] === ">" || cmd[j] === "|") j++;
-  if (cmd[j] === "&") return /^[12-](?![^\s;&|<>()])/.test(cmd.slice(j + 1));
-  while (cmd[j] === " " || cmd[j] === "\t") j++;
-  const target = /^[^\s;&|<>()]*/.exec(cmd.slice(j))?.[0] ?? "";
-  if (/^\/dev\/(?:null|stdout|stderr)$/.test(target)) return true;
-  if (!/^[A-Za-z0-9_][A-Za-z0-9_.+-]*$/.test(target)) return false;
-  const word = new RegExp(String.raw`(?<![\w./~-])${target.replace(/[.+]/g, "\\$&")}(?![\w./-])`, "g");
-  return (cmd.match(word) ?? []).length === 1;
-}
-
-// Blanks (keeping newlines) each echo/printf simple command whose arguments cannot run anything. Nothing is
-// blanked if the whole command has a `$(`, backtick, process substitution or bash 5.3 current-shell
-// substitution `${ …; }` / `${| …; }` anywhere (quoted or not), or an unquoted pipe `|`/`|&` anywhere: the
-// segmenter does not track nesting, so `eval $(true; echo …)`, `eval ${ true; echo …; }` or
-// `{ true; echo …; } | sh` would run a text it blanked. An echo/printf is not blanked either if it has an
-// unquoted output redirection (`>`, `>>`, `>&`, `&>`, `>|`: a file later run, ~/.bashrc, a coproc's input)
-// or is `printf -v` (the text lands in a variable that can be evaluated).
-// Simple commands end at an unquoted `;`, `&`, `&&`, `|`, `||`, `|&` or newline; `>&`, `<&`, `&>` and `>|`
-// are redirections, not separators. Quotes and backslashes follow the shell; an unterminated quote runs to the end.
+// Blanks (keeping newlines) each echo/printf simple command, unless the command matches EXEC_PATH.
+// Simple commands end at an unquoted `;`, `&`, `&&`, `||` or newline (`<&` is a redirection, not a separator).
+// Quotes and backslashes follow the shell; an unterminated quote runs to the end.
 function blankEchoMentions(cmd: string): string {
-  if (/\$\(|`|[<>]\(|\$\{[\s|]/.test(cmd)) return cmd;
-  let piped = false;
+  if (EXEC_PATH.test(cmd)) return cmd;
   const out = cmd.split("");
   let start = 0;
   let quote = "";
-  let unsafe = false;
-  const close = (end: number, pipe: boolean) => {
-    const seg = cmd.slice(start, end);
-    if (!unsafe && !pipe && ECHO_HEAD.test(seg) && !PRINTF_V.test(seg)) {
+  const close = (end: number) => {
+    if (ECHO_HEAD.test(cmd.slice(start, end))) {
       for (let k = start; k < end; k++) if (out[k] !== "\n") out[k] = " ";
     }
-    unsafe = false;
   };
   let i = 0;
   while (i < cmd.length) {
     const ch = cmd[i];
-    const next = cmd[i + 1] ?? "";
-    const prev = i > 0 ? cmd[i - 1] : "";
-    if (quote === "'") {
-      if (ch === "'") quote = "";
+    if (quote) {
+      if (ch === quote) quote = "";
+      else if (ch === "\\" && quote === '"') i++;
       i++;
       continue;
     }
@@ -175,35 +152,21 @@ function blankEchoMentions(cmd: string): string {
       i += 2;
       continue;
     }
-    if (ch === "`" || (ch === "$" && next === "(") || (!quote && (ch === "<" || ch === ">") && next === "(")) {
-      unsafe = true;
-      i++;
-      continue;
-    }
-    if (quote === '"') {
-      if (ch === '"') quote = "";
-      i++;
-      continue;
-    }
     if (ch === "'" || ch === '"') {
       quote = ch;
       i++;
       continue;
     }
-    if (ch === ">" && !harmlessRedirect(cmd, i)) unsafe = true; // the echo's text goes somewhere that may run it
-    const redirect = (ch === "&" && (prev === ">" || prev === "<" || next === ">")) || (ch === "|" && prev === ">");
-    if (!redirect && (ch === ";" || ch === "&" || ch === "|" || ch === "\n")) {
-      const double = (ch === "&" || ch === "|") && next === ch;
-      if (ch === "|" && !double) piped = true;
-      close(i, ch === "|" && !double);
-      i += double || (ch === "|" && next === "&") ? 2 : 1;
+    if ((ch === "&" && cmd[i - 1] !== "<") || ch === ";" || ch === "|" || ch === "\n") {
+      close(i);
+      i += (ch === "&" || ch === "|") && cmd[i + 1] === ch ? 2 : 1;
       start = i;
       continue;
     }
     i++;
   }
-  close(cmd.length, false);
-  return piped ? cmd : out.join("");
+  close(cmd.length);
+  return out.join("");
 }
 
 export async function blockForcePush(input: ToolInput, output: ToolOutput): Promise<void> {
