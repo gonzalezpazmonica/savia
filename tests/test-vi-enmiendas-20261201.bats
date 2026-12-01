@@ -61,8 +61,21 @@ enmienda() {
   done
   echo "faltan:$missing"
   [ -z "$missing" ]
-  # El gate de confidencialidad de PR queda cubierto por E2.
-  [[ "$sec" == *'`confidentiality-scan.sh`'* ]]
+  # Cada fichero está en un solo bloque (emisores o lectores), y el gate de confidencialidad de PR
+  # está entre los emisores, que son los que cubre E2.
+  emis="$(printf '%s\n' "$sec" | awk '/^- \*\*Emisores\*\*/{on=1} /^- \*\*Lectores\*\*/{on=0} on')"
+  lect="$(printf '%s\n' "$sec" | awk '/^- \*\*Lectores\*\*/{on=1; print; next} on && /^- \*\*|^$/{exit} on')"
+  [ -n "$emis" ] && [ -n "$lect" ]
+  [[ "$emis" == *'`confidentiality-scan.sh` (gate de confidencialidad de PR)'* ]]
+  for f in $files; do
+    b="$(basename "$f")"
+    n=0
+    [[ "$emis" == *"\`$b\`"* ]] && n=$((n + 1))
+    # En lectores, cada entrada es «`fichero` (qué hace)»; un nombre citado dentro del paréntesis no cuenta.
+    [[ "$lect" == *"\`$b\` ("* ]] && n=$((n + 1))
+    echo "$b → $n"
+    [ "$n" -eq 1 ]
+  done
 }
 
 @test "SE-530: la enmienda no publica recuentos de la operación local sin fuente versionada" {
