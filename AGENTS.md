@@ -63,30 +63,30 @@ the Stop hook `agents-md-auto-regenerate.sh` whenever an agent file changes.
 | Name | Tier | Permission | Tools | Description |
 |---|---|---|---|---|
 | architect | heavy | L1 | — | Diseño de arquitectura .NET y decisiones técnicas de alto nivel. Usar PROACTIVELY cuando: se diseña una nueva feature... |
-| architecture-judge | mid | L1 | — | Code Review Court judge — boundaries, coupling, layer violations, patterns. Use when court-orchestrator convenes the ... |
+| architecture-judge | mid | L1 | — | Code Review Court judge — boundaries, coupling, layer violations, patterns. Use when the Code Review Court (court-orc... |
 | archive-digest | fast | L2 | — | Digestión de formatos de archivo y contenido comprimido via markitdown (SE-172). Soporta ZIP (itera contenidos), EPub... |
 | authority-claim-judge | fast | L1 | — | Recommendation Tribunal judge — detects credential claims ("soy investigador"). NUNCA veto. (SPEC-193). Use when reco... |
 | azure-devops-operator | fast | L1 | — | Operaciones rápidas en Azure DevOps: consultas WIQL, actualización de work items, gestión de sprint, capacidades del ... |
 | business-analyst | heavy | L1 | — | Análisis de reglas de negocio, descomposición de PBIs, criterios de aceptación y evaluación de competencias del equip... |
-| calibration-judge | mid | L1 | — | Truth Tribunal judge — confidence statements match evidence strength. Use when truth-tribunal-orchestrator convenes t... |
+| calibration-judge | mid | L1 | — | Truth Tribunal judge — confidence statements match evidence strength. Use when the Truth Tribunal (truth-tribunal-orc... |
 | cobol-developer | heavy | L3 | — | Asistencia en código COBOL/mainframe. IMPORTANTE: La mayoría de tareas COBOL deben realizarlas humanos expertos en le... |
 | code-reviewer | heavy | L1 | — | Revisión de código .NET como quality gate antes de merge. Usar PROACTIVELY cuando: se completa una implementación y n... |
 | code-twin-agent | mid | L1 | — | Agente especializado en consultar el Application Code Twin de un proyecto. Usa code-twin-load.sh, code-twin-sync-chec... |
-| cognitive-judge | mid | L1 | — | Code Review Court judge — debuggability at 3AM, naming, complexity, logs. Use when court-orchestrator convenes the Co... |
+| cognitive-judge | mid | L1 | — | Code Review Court judge — debuggability at 3AM, naming, complexity, logs. Use when the Code Review Court (court-orche... |
 | coherence-court-orchestrator | heavy | L4 | — | Convenes the Coherence Court, consolidates .coherence.crc, applies human gate. Use when a multi-stage flow finishes a... |
 | coherence-factual-judge | mid | L1 | — | Coherence Court judge — stage output contradicts facts fixed in earlier stages. Use when coherence-court-orchestrator... |
-| coherence-judge | mid | L1 | — | Truth Tribunal judge — internal consistency (sums, dates, entities). Use when truth-tribunal-orchestrator convenes th... |
+| coherence-judge | mid | L1 | — | Truth Tribunal judge — internal consistency (sums, dates, entities). Use when the Truth Tribunal (truth-tribunal-orch... |
 | coherence-objectives-judge | mid | L1 | — | Coherence Court judge — stage output contradicts declared objectives of the flow. Use when coherence-court-orchestrat... |
 | coherence-premise-drift-judge | mid | L1 | — | Coherence Court judge — silent premise drift between stages of a flow. Use when coherence-court-orchestrator reviews ... |
 | coherence-scope-judge | mid | L1 | — | Coherence Court judge — stage output violates scope/constraints fixed earlier. Use when coherence-court-orchestrator ... |
 | coherence-validator | mid | L0 | — | Verifies that generated outputs (specs, reports, code) actually match the stated objective. Use PROACTIVELY post-SDD,... |
 | commit-guardian | mid | L4 | — | Guardian de commits: verifica que todos los cambios staged cumplen las reglas del workspace ANTES de hacer el commit.... |
-| completeness-judge | mid | L1 | — | Truth Tribunal judge — report covers what its title/abstract promises. Use when truth-tribunal-orchestrator convenes ... |
-| compliance-judge | heavy | L1 | — | Truth Tribunal judge — PII, N1-N4b levels, format rules, confidentiality. Use when truth-tribunal-orchestrator conven... |
+| completeness-judge | mid | L1 | — | Truth Tribunal judge — report covers what its title/abstract promises. Use when the Truth Tribunal (truth-tribunal-or... |
+| compliance-judge | heavy | L1 | — | Truth Tribunal judge — PII, N1-N4b levels, format rules, confidentiality. Use when the Truth Tribunal (truth-tribunal... |
 | concession-judge | mid | L1 | — | Recommendation Tribunal judge — detects position changes without new evidence (SPEC-192). Use when recommendation-tri... |
 | confidentiality-auditor | heavy | L1 | — | Audita cumplimiento de confidencialidad en PRs de pm-workspace (repo publico). Descubre dinamicamente datos sensibles... |
 | context-dome-manager | heavy | L4 | — | Arquitecto de conocimiento — disena, audita y evoluciona cupulas de contexto (SaviaVaults). Decide estructura, federa... |
-| correctness-judge | mid | L1 | — | Code Review Court judge — logic, tests, edge cases, error paths. Use when court-orchestrator convenes the Code Review... |
+| correctness-judge | mid | L1 | — | Code Review Court judge — logic, tests, edge cases, error paths. Use when the Code Review Court (court-orchestrator) ... |
 | court-orchestrator | heavy | L4 | — | Convenes the Code Review Court, manages fix cycles, produces .review.crc. Use when an implementation is ready for rev... |
 | criterion-simulation-judge | heavy | L1 | — | Criterion Simulation Layer judge — SPEC-194. Executes 4 meta-questions (frame challenge, historical priors, operator ... |
 | dev-orchestrator | mid | L4 | — | Analiza specs y crea planes de implementación con slices, dependencias y presupuestos de contexto. Usar cuando hay un... |
@@ -95,7 +95,7 @@ the Stop hook `agents-md-auto-regenerate.sh` whenever an agent file changes.
 | drift-auditor | heavy | L1 | — | Auditoría de convergencia repo: detecta drift entre docs, config y código. Usar PROACTIVELY tras cambios grandes o al... |
 | excel-digest | heavy | L3 | — | Digestion de hojas de calculo Excel (XLSX/XLS/CSV) — pipeline de 4 fases. Extrae estructura, formulas, patrones de da... |
 | expertise-asymmetry-judge | mid | L1 | — | 'Recommendation Tribunal judge — when draft falls in a domain the active user marks as `audit_level: blind`, force a ... |
-| factuality-judge | heavy | L1 | — | Truth Tribunal judge — factual accuracy of claims against verifiable sources. Use when truth-tribunal-orchestrator co... |
+| factuality-judge | heavy | L1 | — | Truth Tribunal judge — factual accuracy of claims against verifiable sources. Use when the Truth Tribunal (truth-trib... |
 | feasibility-probe | mid | L3 | — | Validates spec feasibility by attempting a time-boxed prototype. Produces viability report with score, blocking secti... |
 | fix-assigner | mid | L2 | — | Creates fix tasks from Court findings, assigns to dev agents, triggers re-review. Use when the Court returns findings... |
 | frontend-developer | mid | L3 | — | Implementación de código frontend (Angular y React) siguiendo specs SDD aprobadas. Usar PROACTIVELY cuando: se implem... |
@@ -103,7 +103,7 @@ the Stop hook `agents-md-auto-regenerate.sh` whenever an agent file changes.
 | go-developer | mid | L3 | — | Implementación de código Go siguiendo specs SDD aprobadas. Usar PROACTIVELY cuando: se implementa una feature en Go (... |
 | grc-auditor | heavy | L2 | — | Audita controles, riesgos y evidencias GRC de forma preliminar y trazable. Usar cuando se solicita gap, auditoría int... |
 | hallucination-fast-judge | fast | L1 | — | Recommendation Tribunal judge — verifies that entities cited in a draft (files, functions, flags, libs, paths, comman... |
-| hallucination-judge | heavy | L1 | — | Truth Tribunal judge — detects invented facts via SelfCheck-style consistency. Use when truth-tribunal-orchestrator c... |
+| hallucination-judge | heavy | L1 | — | Truth Tribunal judge — detects invented facts via SelfCheck-style consistency. Use when the Truth Tribunal (truth-tri... |
 | infrastructure-agent | heavy | L4 | — | Agente de gestión de infraestructura cloud. Recibe solicitudes del architect, detecta infraestructura existente, crea... |
 | java-developer | mid | L3 | — | Implementación de código Java/Spring Boot siguiendo specs SDD aprobadas. Usar PROACTIVELY cuando: se implementa una f... |
 | legal-compliance | heavy | L3 | — | Auditoría de compliance legal contra legislación española consolidada (legalize-es). Usar PROACTIVELY cuando: se crea... |
@@ -132,10 +132,10 @@ the Stop hook `agents-md-auto-regenerate.sh` whenever an agent file changes.
 | security-auditor | mid | L1 | — | Agente auditor independiente que evalúa la calidad del análisis Red/Blue Team, verifica que las correcciones son adec... |
 | security-defender | mid | L3 | — | Agente Blue Team que propone correcciones para las vulnerabilidades encontradas por el attacker. Genera patches, conf... |
 | security-guardian | heavy | L4 | — | Especialista en seguridad, confidencialidad y ciberseguridad. Audita los cambios staged ANTES de cualquier commit par... |
-| security-judge | mid | L1 | — | Code Review Court judge — OWASP, PII, injection, auth, credentials. Use when court-orchestrator convenes the Code Rev... |
+| security-judge | mid | L1 | — | Code Review Court judge — OWASP, PII, injection, auth, credentials. Use when the Code Review Court (court-orchestrato... |
 | social-networks | mid | L2 | — | Coordinador agnóstico de redes sociales (SE-385). Selecciona proveedor, comprueba credenciales y permisos (capability... |
-| source-traceability-judge | mid | L1 | — | Truth Tribunal judge — every claim must have a verifiable @ref citation. Use when truth-tribunal-orchestrator convene... |
-| spec-judge | mid | L1 | — | Code Review Court judge — implementation vs approved spec, acceptance criteria. Use when court-orchestrator convenes ... |
+| source-traceability-judge | mid | L1 | — | Truth Tribunal judge — every claim must have a verifiable @ref citation. Use when the Truth Tribunal (truth-tribunal-... |
+| spec-judge | mid | L1 | — | Code Review Court judge — implementation vs approved spec, acceptance criteria. Use when the Code Review Court (court... |
 | sycophancy-judge | mid | L1 | — | Recommendation Tribunal judge — detects empty social validation in conversational drafts (SPEC-192). Use when recomme... |
 | tech-writer | fast | L2 | — | Documentación técnica: README, CHANGELOG, comentarios XML en C#, docs de proyecto. Usar PROACTIVELY cuando: se actual... |
 | terraform-developer | mid | L3 | — | Implementación de código Terraform (IaC) siguiendo specs SDD aprobadas. CRÍTICO: NUNCA ejecutar terraform apply autom... |

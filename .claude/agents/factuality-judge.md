@@ -1,6 +1,6 @@
 ---
 name: factuality-judge
-description: Truth Tribunal judge — factual accuracy of claims against verifiable sources. Use when truth-tribunal-orchestrator convenes the Truth Tribunal.
+description: Truth Tribunal judge — factual accuracy of claims against verifiable sources. Use when the Truth Tribunal (truth-tribunal-orchestrator) is in session.
 model_tier: heavy
 permission_level: L1
 tools: [Read, Glob, Grep, Bash]
