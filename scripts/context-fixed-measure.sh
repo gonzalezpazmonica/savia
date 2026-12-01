@@ -16,7 +16,8 @@
 #                 opencode.json), con desglose por fichero, subtotal versionado y TOTAL por frontend.
 #                 Suma lo local con etiqueta (perfil-activo, memoria-externa) y lo de usuario fuera del
 #                 repo: claude-md-usuario y memoria-frontend (las 200 primeras líneas del MEMORY.md de
-#                 la memoria auto de Claude Code) en claude; agents-md-usuario en opencode. Dos métodos:
+#                 la memoria auto de Claude Code) en claude; en claude también `.claude/rules/**/*.md`
+#                 (los que declaran `paths:` son condicionales: no cuentan y se declaran) y CLAUDE.local.md; agents-md-usuario en opencode. Dos métodos:
 #                 caracteres / 4 y el proxy calibrado caracteres / 2,2 (error −3,0 %..+5,1 % frente al
 #                 proveedor). Sin gate: la parte local cambia por máquina.
 # Opciones:
@@ -160,10 +161,29 @@ def entries(entry=None):
     if any(re.search(r'[*?\[{]', x) for x in ins): die("glob en instructions de opencode.json: no soportado")
     return [os.path.normpath(x) for x in ins]
 
-def measure_files(entry=None):
+def claude_extra_entries():
+    """Lo que Claude Code carga en cada turno sin @import: todo .claude/rules/**/*.md (salvo los que declaran
+    `paths:` en su frontmatter, que son condicionales) y CLAUDE.local.md. Devuelve (entradas, condicionales)."""
+    out, cond = [], 0
+    base = os.path.join(ROOT, ".claude", "rules")
+    for dp, dn, fn in os.walk(base):
+        dn.sort()
+        for f in sorted(fn):
+            if not f.endswith(".md"): continue
+            path = os.path.join(dp, f)
+            try:
+                with open(path, encoding="utf-8") as fh: head = fh.read(4096)
+            except (OSError, UnicodeDecodeError): die("fichero ilegible: <fichero local>" if is_ignored(os.path.relpath(path, ROOT)) else "fichero ilegible: " + os.path.relpath(path, ROOT))
+            m = re.match(r'---\r?\n(.*?)\r?\n---', head, re.S)
+            if m and re.search(r'^paths\s*:', m.group(1), re.M): cond += 1; continue
+            out.append(os.path.relpath(path, ROOT))
+    if os.path.isfile(os.path.join(ROOT, "CLAUDE.local.md")): out.append("CLAUDE.local.md")
+    return out, cond
+
+def measure_files(entry=None, extra=()):
     v, l, a = [], [], 0
     seen = set()
-    for e in entries(entry):
+    for e in list(entries(entry)) + list(extra):
         if not os.path.exists(os.path.join(ROOT, e)) and not is_ignored(e): die("entrada ausente: " + e)
         vv, ll, aa = resolve(e)
         for x in vv:
@@ -180,7 +200,8 @@ def measure_files(entry=None):
 CAL_CHARS_PER_TOKEN = 2.2
 def tokcal(chars): return -(-chars * 10 // 22)
 LOCAL_LABELS = {".claude/profiles/active-user.md": "perfil-activo",
-                ".claude/external-memory/auto/MEMORY.md": "memoria-externa"}
+                ".claude/external-memory/auto/MEMORY.md": "memoria-externa",
+                "CLAUDE.local.md": "claude-local", ".claude/rules/pm-config.local.md": "regla-local"}
 CC_MEMORY_LINES = 200   # Claude Code carga las 200 primeras líneas de MEMORY.md
 
 def project_root_for_memory():
@@ -215,7 +236,8 @@ def user_pieces(entry):
     return [g for g in got if g]
 
 def measure_frontend(entry):
-    v, l, absent = measure_files(entry)
+    extra, cond = claude_extra_entries() if entry == "claude" else ([], 0)
+    v, l, absent = measure_files(entry, extra)
     pieces = [(rel, b, c, "versionado") for rel, b, c in v]
     pieces += [(LOCAL_LABELS.get(rel, "local-%d" % (i + 1)), b, c, "local") for i, (rel, b, c) in enumerate(l)]
     pieces += [(lab, b, c, "local") for lab, b, c in user_pieces(entry)]
@@ -224,7 +246,7 @@ def measure_frontend(entry):
                              kind=p[3]) for p in pieces],
                 bytes=sum(p[1] for p in pieces), chars=tc, tokens=tok(tc), tokens_calibrated=tokcal(tc),
                 versioned_chars=vc, versioned_tokens=tok(vc), versioned_tokens_calibrated=tokcal(vc),
-                local_absent=absent)
+                local_absent=absent, conditional_rules=cond)
 
 # --- hooks -----------------------------------------------------------------
 # Todos los hooks registrados se miden (sin exclusiones): corren en una copia desechable, así que los
@@ -370,6 +392,7 @@ elif MODE == "frontends":
                                                    f["versioned_tokens"], f["versioned_tokens_calibrated"]))
             print("%-52s %-10s %8d %8d %7d %7d" % ("TOTAL " + e, "", f["bytes"], f["chars"], f["tokens"],
                                                    f["tokens_calibrated"]))
+            if f["conditional_rules"]: print("reglas condicionales (paths:), no cuentan: %d" % f["conditional_rules"])
             if f["local_absent"]: print("locales ausentes (gitignored, no cuentan): %d" % f["local_absent"])
 elif MODE == "gates":
     table = os.path.join(ROOT, "docs/rules/domain/savia-core-gates.tsv")
