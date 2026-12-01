@@ -45,10 +45,17 @@ fi
 echo "- commits de la ventana (máx. $MAX_COMMITS):"
 jq -r --argjson max "$MAX_COMMITS" \
   '.[:$max][] | "  - `\(.sha[0:7])` \(.commit.message | split("\n")[0])"' "$tmp/commits.json"
-[[ "$n" -gt "$MAX_COMMITS" ]] && echo "  - _… y $((n - MAX_COMMITS)) más_"
+# Solo se pide una página: si viene llena puede haber más commits que no se cuentan.
+plus=""; [[ "$n" -ge 100 ]] && plus="+"
+[[ "$n" -gt "$MAX_COMMITS" ]] && echo "  - _… y $((n - MAX_COMMITS))$plus más_"
 
 new_sha=$(jq -r '.[0].sha' "$tmp/commits.json")
-old_sha=$(gh api "repos/$REPO/commits?until=$SINCE&per_page=1" 2>/dev/null | jq -r '.[0].sha // empty' 2>/dev/null)
+# Un fallo de gh no es lo mismo que un repo sin historia previa (respuesta []):
+# tomarlo por árbol vacío daría todo como «añadido».
+gh api "repos/$REPO/commits?until=$SINCE&per_page=1" > "$tmp/until.json" 2>/dev/null \
+  || unavailable "gh api commit anterior falló"
+old_sha=$(jq -r 'if type == "array" then (.[0].sha // "") else error end' "$tmp/until.json" 2>/dev/null) \
+  || unavailable "respuesta del commit anterior ilegible"
 
 fetch_tree() { # sha out
   gh api "repos/$REPO/git/trees/$1?recursive=1" > "$2" 2>/dev/null && jq -e '.tree' "$2" >/dev/null 2>&1

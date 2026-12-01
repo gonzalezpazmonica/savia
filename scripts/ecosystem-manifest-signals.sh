@@ -27,15 +27,22 @@ new="$(load "$2")" || exit 2
 
 jq -rn --argjson o "$old" --argjson n "$new" '
   # Listas de objetos con "name" se indexan por nombre: reordenar no es señal.
+  # La clave lleva la marca \u001f: un nombre (hookify, metrics-dashboard) no
+  # es clave sensible y no se clasifica; al imprimir se quita la marca.
   def norm: walk(if type == "array" and length > 0
                     and all(.[]; type == "object" and has("name"))
-                 then map({key: (.name | tostring), value: .}) | from_entries
+                 then map({key: ("\u001f" + (.name | tostring)), value: .}) | from_entries
                  else . end);
-  def cat: (tostring | ascii_downcase) as $s
+  # Rutas de fichero (claves con "/"): solo cuenta el fichero, o hooks/<f>;
+  # los directorios del plugin son nombres, no señal.
+  def fname: split("/") | if length > 1 and .[-2] == "hooks" then .[-2:] else .[-1:] end | join("/");
+  def cat: (tostring | ascii_downcase) as $s0
+    | if ($s0 | startswith("\u001f")) then null else
+      ($s0 | if contains("/") then fname else . end) as $s
     | if ($s | test("licen[cs]e")) then "licencia"
       elif ($s | test("telemetr|analytics|tracking|metrics")) then "telemetría"
       elif ($s | test("hook|permission|allowed.?tools|mcpservers|\\.mcp\\.json|settings\\.json")) then "permisos"
-      else null end;
+      else null end end;
   def leaves: [paths(if type == "object" or type == "array" then length == 0 else true end)];
   def at($p): try getpath($p) catch null;
 
@@ -50,5 +57,5 @@ jq -rn --argjson o "$old" --argjson n "$new" '
               elif ($n | at($pre)) == null then "eliminado"
               else "cambiado" end) } ]
   | unique_by([.c, .pre]) | .[]
-  | "- **\(.c)**: \(.t) `\(.pre | map(tostring) | join(" › "))`"
+  | "- **\(.c)**: \(.t) `\(.pre | map(tostring | ltrimstr("\u001f")) | join(" › "))`"
 '
