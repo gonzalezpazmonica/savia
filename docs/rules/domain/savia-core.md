@@ -1,6 +1,6 @@
 ---
 context_tier: L1
-token_budget: 2050
+token_budget: 2150
 ---
 
 # Savia — núcleo de arranque
@@ -112,11 +112,16 @@ NUNCA   marcar ready for merge sin grant expreso y gates de riesgo/CI
 SIEMPRE PR Draft; body con métricas antes/después, cambio y riesgo
 SIEMPRE reviewer distinto y elegible → pedir revisión; operadora única → Draft
         para su revisión, sin pedir self-review a GitHub
-SIEMPRE tier 3/4: revisión humana explícita del PR concreto (SE-362)
 SIEMPRE tier 1/2: grant de merge expreso vigente (SE-343) + CI
+SIEMPRE tier 3: revisión humana explícita del PR concreto (SE-362)
+SIEMPRE tier 4: OK de parte tercera sobre el SHA exacto (persona distinta
+        o CLI de otro proveedor; otra instancia de Claude no cuenta)
+        + APPROVE correctness y security + CI completa en verde
+NUNCA   fusionar el núcleo de gobernanza (quién fusiona y con qué
+        autoridad): solo la operadora; una PR mixta es núcleo
 ```
 
-Merge: `autonomous-safety-merge-grant.md`. Merges en serie bajo autorización previa: `autonomous-safety-merge-sprint.md` (SE-433, APPROVED). Sin operadora ni reviewer elegible (`AUTONOMOUS_REVIEWER`, fuentes locales gitignored): abortar.
+Tier 4 y núcleo: enmienda 2026-12-01 de SE-362 (lista exacta del núcleo, veredicto externo, cuota). Merge: `autonomous-safety-merge-grant.md`. Merges en serie bajo autorización previa: `autonomous-safety-merge-sprint.md` (SE-433, APPROVED). Sin operadora ni reviewer elegible (`AUTONOMOUS_REVIEWER`, fuentes locales gitignored): abortar.
 
 #### Investigación
 

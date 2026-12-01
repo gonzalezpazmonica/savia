@@ -97,6 +97,10 @@ bash scripts/risk-tier.sh --diff <files>
 
 ## Enmienda 2026-12-01 — tier 4 con contra-evaluación externa
 
+**Motivo de la versión:** decisión humana — 2026-12-01, la operadora en sesión: «una PR tier 4 "normal" (hooks, guards, guiones de seguridad) se puede fusionar sin ella si una PARTE TERCERA da el OK» y «el NÚCLEO de gobernanza lo sigue fusionando ella sola».
+Citas del encargo de la
+orquestadora que transcribe su decisión, no de su mensaje original; la confirma ella al fusionar esta
+PR, que es núcleo.
 **Origen:** decisión de la operadora en la sesión del 2026-12-01. No es una propuesta de agente.
 **Estado:** regla decidida; el texto entra en vigor cuando la operadora fusione esta enmienda (toca
 el núcleo). El ejecutor la aplica cuando se fusione su implementación (§E.9). Hasta entonces
