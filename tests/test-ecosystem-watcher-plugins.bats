@@ -148,6 +148,68 @@ run_watch_stubbed() {
   [ "$status" -ne 0 ]
 }
 
+# ── Revisión r1: P2-1, P2-2 y P2-3 ───────────────────────────────────────────
+
+# Copia de los fixtures en $TMPDIR/fx y bin con el stub de gh y jq.
+stub_env() {
+  cp -r "$FIX" "$TMPDIR/fx"
+  mkdir -p "$TMPDIR/bin"
+  ln -sf "$FIX/bin/gh" "$TMPDIR/bin/gh"
+  ln -sf "$(command -v jq)" "$TMPDIR/bin/jq"
+}
+
+@test "P2-1: si falla la consulta del commit anterior no salen señales falsas de añadido" {
+  stub_env
+  rm "$TMPDIR/fx/commits-until.json"
+  PATH="$TMPDIR/bin:/usr/bin:/bin" GH_STUB_FIXTURES="$TMPDIR/fx" \
+    run bash "$MKT_WATCH" "$OFFICIAL" "2026-11-01T00:00:00Z"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no disponibles"* ]]
+  [[ "$output" != *"añadido"* ]]
+}
+
+@test "P2-1 borde: un repo sin historia anterior (respuesta []) sí compara contra vacío" {
+  stub_env
+  echo '[]' > "$TMPDIR/fx/commits-until.json"
+  PATH="$TMPDIR/bin:/usr/bin:/bin" GH_STUB_FIXTURES="$TMPDIR/fx" \
+    run bash "$MKT_WATCH" "$OFFICIAL" "2026-11-01T00:00:00Z"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"no disponibles"* ]]
+  [[ "$output" == *"**permisos**: añadido"* ]]
+}
+
+@test "P2-2 negativo: un plugin llamado hookify o metrics-dashboard no es señal por su nombre" {
+  jq '.plugins[0].name = "hookify" | .plugins[1].name = "metrics-dashboard"' \
+    "$FIX/marketplace-base.json" > "$TMPDIR/old.json"
+  jq '.plugins[0].description = "otra" | .plugins[1].version = "9.9.9"' \
+    "$TMPDIR/old.json" > "$TMPDIR/new.json"
+  run bash "$SIGNALS" "$TMPDIR/old.json" "$TMPDIR/new.json"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  # Un hooks real dentro de hookify sigue siendo señal, con el nombre en la ruta.
+  jq '.plugins[0].hooks = {"PreToolUse": []}' "$TMPDIR/old.json" > "$TMPDIR/new.json"
+  run bash "$SIGNALS" "$TMPDIR/old.json" "$TMPDIR/new.json"
+  [[ "$output" == *'**permisos**: añadido `plugins › hookify › hooks`'* ]]
+}
+
+@test "P2-2 negativo: cambiar solo la versión del plugin.json de hookify no es señal" {
+  echo '{"plugin.json": {"plugins/hookify/.claude-plugin/plugin.json": {"name": "hookify", "version": "1.0.0"}}}' > "$TMPDIR/old.json"
+  echo '{"plugin.json": {"plugins/hookify/.claude-plugin/plugin.json": {"name": "hookify", "version": "1.1.0"}}}' > "$TMPDIR/new.json"
+  run bash "$SIGNALS" "$TMPDIR/old.json" "$TMPDIR/new.json"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "P2-3: con la página de 100 commits llena el recorte dice «70+ más»" {
+  stub_env
+  jq '[range(0; 100) as $i | .[0] | .sha = "bbbbbbb\($i)"]' \
+    "$FIX/commits-since.json" > "$TMPDIR/fx/commits-since.json"
+  PATH="$TMPDIR/bin:/usr/bin:/bin" GH_STUB_FIXTURES="$TMPDIR/fx" \
+    run bash "$MKT_WATCH" "$OFFICIAL" "2026-11-01T00:00:00Z"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"… y 70+ más"* ]]
+}
+
 @test "fail-safe: un fallo del catálogo no aborta el run ni el resto del informe" {
   run_watch_stubbed
   PATH="$TMPDIR/bin:/usr/bin:/bin" GH_STUB_FIXTURES="$TMPDIR/vacio" run bash "$MKT_WATCH" "$OFFICIAL" "2026-11-01T00:00:00Z"
