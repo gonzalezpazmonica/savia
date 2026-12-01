@@ -77,14 +77,18 @@ CONTENT=$(printf '%s' "$INPUT" | jq -r '(.tool_input.content // .tool_input.new_
 
 # Try daemon /gate (fast path: one HTTP call does everything)
 if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
-  RESULT=$(curl -s --max-time 10 \
+  # -f: un 403 (token ausente o distinto) o un 500 deja RESULT vacío.
+  RESULT=$(curl -sf --max-time 10 \
     -X POST "$SHIELD_URL/gate" \
     -H "Content-Type: application/json" \
     $TOKEN_HEADER \
-    -d "$INPUT" 2>/dev/null)
+    -d "$INPUT" 2>/dev/null) || RESULT=""
+  # Solo un veredicto ALLOW/BLOCK válido decide (PR #1672 P1-1). Cualquier otra
+  # respuesta (error HTTP, JSON sin veredicto, cuerpo no JSON) cae al fallback.
+  VERDICT=$(printf '%s' "$RESULT" | jq -r 'if type=="object" then (.verdict // "") else "" end' 2>/dev/null) || VERDICT=""
 
-  if [[ -n "$RESULT" ]]; then
-    if echo "$RESULT" | grep -q '"BLOCK"'; then
+  if [[ "$VERDICT" == "ALLOW" || "$VERDICT" == "BLOCK" ]]; then
+    if [[ "$VERDICT" == "BLOCK" ]]; then
       # SPEC-SH01: code-pattern allowlist override
       # If BLOCK was caused only by code-like tokens (kwargs, method names,
       # framework types) in a script file, downgrade to WARN.
@@ -126,6 +130,7 @@ if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
     fi
     exit 0
   fi
+  echo "WARNING [Savia Shield]: el daemon no dio veredicto válido (¿token?); se aplica el fallback regex" >&2
 fi
 
 # Fallback: daemon down — inline regex (path + private skip already done above)
