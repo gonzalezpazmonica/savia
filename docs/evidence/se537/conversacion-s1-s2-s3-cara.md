@@ -63,7 +63,8 @@ Tests: `SettingsTab.conversation.test.tsx`, `tests/test_conversation_hotkey_vali
 
 - Al declarar `kokoro==0.9.4`, uv re-resolvió el lock: `pyobjc-core` y `pyobjc-framework-{applicationservices,cocoa,coretext,quartz}` suben de 12.1 a 13.1 (versión mayor), `huggingface-hub` de 1.12.0 a 1.33.0 (acotado a `<2`), `hf-xet` de 1.4.3 a 1.8.0 y `click` de 8.3.3 a 8.5.1. El permiso de Accesibilidad (`hotkey_macos.py`, `AXIsProcessTrustedWithOptions`) depende de pyobjc y solo se ha probado con dobles: queda en la lista del Mac (punto 7).
 - En Linux, kokoro trae torch con CUDA 13 (`nvidia-*-cu13`, `triton`) junto a las bibliotecas cu12 de faster-whisper: varios GB más por `uv sync` y dos generaciones de CUDA en el mismo venv. No rompe nada (pytest pasa). Mejora propuesta: torch de solo CPU para la voz.
-- La superficie crece (torch, transformers, spaCy, phonemizer). Todo viene de PyPI con `sha256`. Antes de fusionar: pasar `dependency-scanner` (Trivy) sobre `uv.lock`.
+- La superficie crece (torch, transformers, spaCy, phonemizer). Todo viene de PyPI con `sha256`. Antes de fusionar: pasar `dependency-scanner` (Trivy) sobre `uv.lock`. Sin hacer a 2026-12-01: Trivy no está instalado en la máquina de la revisión ni en la de los arreglos, y aquí no se instalan dependencias; lo pasa la operadora antes del grant.
+- Python: `requires-python = ">=3.10"` y `kokoro==0.9.4; python_version < '3.13'`. Con 3.13 o posterior la instalación sale sin kokoro y sin aviso en `uv sync`; en uso, la voz dice «no tengo voz» desde el primer turno y ya no pide descargar el modelo de voz (`kokoro_installed()`, `tests/test_speech_engine.py`). Acotar `requires-python` a `<3.13` re-resolvería el lock entero: decisión pendiente de la operadora.
 
 ## Pendiente, solo en el Mac
 
