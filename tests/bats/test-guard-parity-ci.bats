@@ -81,9 +81,10 @@ print(len(d["not_exposed"].get("agent-git-discipline","")) >= 10)' "$PARITY"
   grep -q "PARIDAD: OK" "$BATS_FILE_TMPDIR/gate.log"
   run python3 -c 'import json,sys,glob
 rs=[json.load(open(p)) for p in sorted(glob.glob(sys.argv[1]+"/*/se510-guard-corpus-receipt.json"))]
-print(len(rs), all(r["ts_compared"] for r in rs), sum(len(r["parity_mismatches"]) for r in rs))' "$GATE_OUT"
+print(len(rs), all(r["ts_compared"] for r in rs), sum((r["parity_mismatches"] for r in rs), []))' "$GATE_OUT"
   [ "$status" -eq 0 ]
-  [ "$output" = "2 True 0" ]
+  # La única discrepancia cruda es la asimetría declarada (TS más estricto, #1348); ninguna otra.
+  [ "$output" = "2 True ['PAR-asym-echo-force-mention:PARITY_MISMATCH']" ]
 }
 
 @test "mutación: el guard TS de sudo anclado solo al inicio hace fallar el gate" {

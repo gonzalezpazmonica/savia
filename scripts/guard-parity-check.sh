@@ -9,6 +9,9 @@
 #     Sus bloqueos falsos los juzga su propia suite (tests/test-se510-guard-allow-corpus.bats).
 #   corpus de paridad (config/guard-parity-corpus.json, evasiones reales de #1237-#1241):
 #     falla con cualquier resultado distinto de PASS (veredicto distinto entre motores o del esperado).
+#     Excepción declarada: un caso con «ts_expect»: "BLOCK" y «asymmetry» {reason, ref} admite que TS
+#     sea más estricto que bash (p. ej. el respaldo sin anclar de block-force-push, #1348). Si la
+#     asimetría deja de darse, o se declara en el otro sentido (TS más permisivo), el gate falla.
 #
 # Uso: guard-parity-check.sh [--out DIR] [--corpus FICHERO]... [--ts-entry MODULO.ts]
 #   --corpus sustituye los dos corpus por defecto y exige PASS en cada uno.
@@ -68,16 +71,42 @@ for job in "${JOBS[@]}"; do
     echo "PARIDAD: FALLO $name no se pudo medir (rc=$rc): $(tail -n 3 "$OUT/$name.log")" >&2
     exit 2
   fi
-  summary=$(python3 - "$receipt" "$mode" <<'PY'
+  summary=$(python3 - "$receipt" "$mode" "$corpus" <<'PY'
 import json, sys
 r = json.load(open(sys.argv[1], encoding="utf-8"))
+mode, corpus = sys.argv[2], sys.argv[3]
 mism = r.get("parity_mismatches")
 if not r.get("ts_compared") or not isinstance(mism, list):
     print("ERROR recibo sin comparación TS"); sys.exit(2)
-ok = not mism and (sys.argv[2] == "parity" or r.get("decision") == "PASS")
-print(("OK" if ok else "FALLO") + f" decision={r.get('decision')} discrepancias={mism}"
+# Asimetrías declaradas: casos con «ts_expect» y «asymmetry» {reason, ref}. Solo se admite que TS sea
+# más estricto (bash ALLOW esperado, TS BLOCK); nunca que TS deje pasar lo que bash bloquea.
+decl = {}
+if corpus != "-":
+    for c in json.load(open(corpus, encoding="utf-8")).get("cases", []):
+        if "ts_expect" in c or "asymmetry" in c:
+            decl[c["id"]] = c
+errors, accepted = [], []
+for c in r.get("cases", []):
+    d = decl.get(c["id"])
+    if d is None:
+        continue
+    a = d.get("asymmetry") or {}
+    if d.get("ts_expect") != "BLOCK" or c["expected"] != "ALLOW" or not a.get("reason") or not a.get("ref"):
+        errors.append(f"asimetría no admitida (solo TS más estricto, con reason y ref): {c['id']}")
+    elif c["observed"] != c["expected"] or c.get("ts", {}).get("observed") != d["ts_expect"]:
+        errors.append(f"asimetría declarada que no se da (bash={c['observed']} ts={c.get('ts', {}).get('observed')}): {c['id']}")
+    else:
+        accepted.append(c["id"])
+mism = [m for m in mism if m.split(":", 1)[0] not in accepted]
+tsfb = [i for i in r.get("ts_false_blocks", []) if i not in accepted]
+bash_ok = bool(r.get("cases")) and all(c["verdict"] == "MATCH" for c in r["cases"])
+ok = not mism and not errors and (mode == "parity" or (bash_ok and not tsfb))
+label = "FALLO" if not ok else "OK solo paridad (sus bloqueos falsos los juzga tests/test-se510-guard-allow-corpus.bats)" \
+    if mode == "parity" else "OK"
+print(f"{label} decision={r.get('decision')} discrepancias={mism}"
       f" falsos_permisos={r.get('false_allows')} falsos_bloqueos={r.get('false_blocks')}"
-      f" ts_falsos_bloqueos={r.get('ts_false_blocks')}")
+      f" ts_falsos_bloqueos={tsfb} asimetrías_declaradas={accepted}"
+      + "".join(f"\n  {e}" for e in errors))
 sys.exit(0 if ok else 1)
 PY
   ) ; src=$?
