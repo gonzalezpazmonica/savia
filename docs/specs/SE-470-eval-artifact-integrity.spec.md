@@ -117,6 +117,8 @@ SE-453 (contrato de resultado), SE-468 y SE-469 (evals y tribunales).
 
 **Oportunidad.** VI-OP01 (referencia y obligaciones protegidas), mutantes M01 y M04 de la tesis.
 
+**Motivo de la versión:** seguridad — `contract-test-guard.sh:51` acepta como excepción del sello un mensaje de commit que escribe el propio agente, sin test negativo, y el detector S2 no tiene llamador.
+
 **Evidencia AS-IS (eb5ce0fe9).**
 
 | Hueco | Evidencia |

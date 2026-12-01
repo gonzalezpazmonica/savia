@@ -126,6 +126,8 @@ SE-396 (graduación operacional), SE-376 (deuda de calidad con pruebas de compor
 
 **Oportunidad.** VI-OP02, mutante M07 («lo verificado no es lo instalado»).
 
+**Motivo de la versión:** dato nuevo — fallo observado el 2026-12-01: el `yema` instalado apunta a un checkout que no contiene el `origin/main` de Yema donde pasan los tests.
+
 **Evidencia AS-IS.** `scripts/lib/planning-completion.sh:66-76` ordena `estatica < simulada < real`, pero `real` no
 dice **qué artefacto** se observó. Caso comprobado en la fase de contraste: los tests de Yema pasan en su `origin/main`
 (Landlock, #17), mientras el `yema` que se ejecuta en la máquina de la operadora sale de un checkout anterior a ese

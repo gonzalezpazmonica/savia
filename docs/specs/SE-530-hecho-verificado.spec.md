@@ -308,6 +308,8 @@ Confirmadas el 2026-11-13 por pregunta interactiva («Confirmo todo como está»
 > describen como mecanismo, sin rutas ni datos de sesión.
 
 **Oportunidad.** VI-OP01 (referencia y obligaciones protegidas), mutantes M01, M04 y M08; VI-OP03 (significado y
+
+**Motivo de la versión:** seguridad — el veredicto de las cadenas no se liga al SHA ni a quien lo escribe, y `pruebas_base` es un entero sin lista de ficheros (`hecho-verificado.py:160-162`).
 desviaciones), práctica HT-LHR-08 ya adoptada.
 
 ### E-1. «Prueba de la base» que el diff no tocó, y quién la produce

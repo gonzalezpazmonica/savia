@@ -151,6 +151,8 @@ SE-244 (escaneo de dependencias).
 
 **Oportunidad.** VI-OP02 (verificación y resultado tipados), mutante M09 (timeout, error o unknown).
 
+**Motivo de la versión:** dato nuevo — la tesis del 2026-12-01 propone seis estados de verificación; el contraste con los vocabularios existentes, citados abajo, muestra que basta una tabla.
+
 **Evidencia AS-IS.** Ya hay vocabularios coherentes en el punto que importa (inconcluso ≠ éxito):
 `docs/rules/domain/gate-result-contract.md:21-24` (`clean/findings/unknown`, «un elemento omitido no es un elemento
 limpio»); `scripts/dual-cli/codex_executor.py:273-279` (`succeeded/failed/unknown`, rc 0 sin postcondición =

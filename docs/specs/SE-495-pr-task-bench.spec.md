@@ -300,6 +300,8 @@ UHP. Las cifras externas del radar no están reproducidas y no fijan umbrales.
 
 **Oportunidad.** VI-OP11 (economía: coste por entrega válida) y VI-OP04 (biblioteca de propiedades y mutantes).
 
+**Motivo de la versión:** dato nuevo — recuentos de la operación local (cadenas y merge-sprint) y ausencia de oráculo de validez tras la fusión, observados en el contraste del 2026-12-01.
+
 **Evidencia AS-IS.**
 
 - El coste por entrega aceptada con IC95 pareado y conjunto sellado ya está en la enmienda del 2026-11-25 de esta spec.

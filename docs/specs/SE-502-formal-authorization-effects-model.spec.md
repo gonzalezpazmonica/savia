@@ -198,6 +198,8 @@ Spec PROPOSED. La aprueba la operadora o la orquestadora con autoridad delegada 
 
 **Oportunidad.** VI-OP06/VI-OP07 (modelo de autorización y efectos), mutante M11 (revocación entre comprobación y efecto).
 
+**Motivo de la versión:** errata — la condición de reactivación cita SE-493, retirada el 2026-11-14, y no se puede cumplir.
+
 **Evidencia AS-IS.**
 
 - La condición de reactivación es «hasta tener SE-493, SE-496 y SE-498 implementadas y la herramienta de modelado»
