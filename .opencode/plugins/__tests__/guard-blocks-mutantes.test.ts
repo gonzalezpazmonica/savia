@@ -43,6 +43,30 @@ test("T04: cmd_hmac es el HMAC-SHA256 de la orden bloqueada con la clave local (
   });
 });
 
+// Defecto hallado en la auditoría: el corredor TS mandaba siempre {command}, y un bloqueo de
+// edit/write (tdd-gate, block-gitignored-references…) firmaba la constante {"command": ""}:
+// todos esos bloqueos compartían cmd_hmac y el opt-in guardaba '{"command": ""}'. El hook bash
+// (command_of) firma la ruta del fichero; el TS tiene que dar la misma línea.
+test("defecto: un bloqueo de edit firma la ruta del fichero, como en bash", () => {
+  withLog((log, key) => {
+    writeFileSync(key, "e".repeat(64));
+    chmodSync(key, 0o600);
+    process.env.SAVIA_GUARD_LOG_INPUT = "1";
+    try {
+      const edit = (filePath: string) => ({ tool: "edit", args: { filePath } }) as any;
+      expect(recordGuardBlock(new Error("BLOCKED [tdd-gate]: sin test"), edit("/w/src/a.ts"), {})).toBe(true);
+      expect(recordGuardBlock(new Error("BLOCKED [tdd-gate]: sin test"), edit("/w/src/b.ts"), {})).toBe(true);
+    } finally {
+      delete process.env.SAVIA_GUARD_LOG_INPUT;
+    }
+    const [a, b] = readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(a.tool).toBe("edit");
+    expect(a.input).toBe("/w/src/a.ts");
+    expect(a.cmd_hmac).toBe(createHmac("sha256", "e".repeat(64)).update("/w/src/a.ts").digest("hex"));
+    expect(b.cmd_hmac).not.toBe(a.cmd_hmac);
+  });
+});
+
 test("B01/C01: cada guard portado en la paridad está en BEFORE_GUARDS con ese nombre", () => {
   const ported: Record<string, string> = JSON.parse(readFileSync(PARITY, "utf8")).ported;
   const names = new Set(BEFORE_GUARDS.map((g: any) => g.name));
