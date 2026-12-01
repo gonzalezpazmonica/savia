@@ -196,3 +196,9 @@ PY
   echo "$output"
   [ "$status" -eq 0 ]
 }
+
+@test "SE-145 spec: the amendment declares an admitted 'Motivo de la versión' (document-cycle)" {
+  run bash scripts/document-cycle-check.sh
+  echo "$output" | grep "SE-145" || true
+  ! grep -q "SE-145-description-trap-fix.spec.md" <<<"$output"
+}
