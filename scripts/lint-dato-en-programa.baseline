@@ -339,9 +339,6 @@ L2-python-c	scripts/slm-train.sh	v['status'] = '$status'
 L2-python-c	scripts/slm-train.sh	with open('$manifest') as f:
 L2-python-c	scripts/slm-train.sh	with open('$manifest', 'w') as f:
 L2-python-c	scripts/sovereignty-classify.sh	ge() { python3 -c "import sys; sys.exit(0 if float('$1') >= float('$2') else 1)" 2>/dev/null; }
-L2-python-c	scripts/sovereignty-decide.sh	if python3 -c "import sys; sys.exit(0 if float('$CONF') >= float('$CB') else 1)" 2>/dev/null; then
-L2-python-c	scripts/sovereignty-decide.sh	if python3 -c "import sys; sys.exit(0 if float('$CONF') >= float('$WARN_ABOVE') else 1)" 2>/dev/null; then
-L2-python-c	scripts/sovereignty-decide.sh	p = yaml.safe_load(open('$POLICY'))
 L2-python-c	scripts/subagent-dispatch-gate.sh	native = reg.get('native_aliases', {}).get('${SAVIA_FRONTEND:-unknown}', [])
 L2-python-c	scripts/subagent-dispatch-gate.sh	reg = json.load(open('$REGISTRY'))
 L2-python-c	scripts/subagent-dispatch-gate.sh	sys.exit(0 if '$id' in reg.get('models', []) or '$id' in native else 1)
@@ -410,3 +407,6 @@ L3-shell-c	scripts/validate-ci-local.sh	( if (cd "$REPO_ROOT_CI" && bash -c "$ch
 L2-python-c	scripts/verify-principal.sh	with open('$ROOT/.claude/settings.local.json') as f:
 L3-shell-c	scripts/wave-executor.sh	else bash -c "$CMD" >"$TMPF" 2>&1 </dev/null & fi
 L3-shell-c	scripts/wave-executor.sh	if [[ -n "$TIMEOUT_CMD" ]]; then $TIMEOUT_CMD -k "$KILL_AFTER" "$TMO" bash -c "$CMD" >"$TMPF" 2>&1 </dev/null &
+# gates-basura-sweep.sh (#1732, llegó a main después de congelar esta lista): $cmd es la orden del hook
+# leída de settings.json, código por diseño y no un dato; el shell debe expandir su "$CLAUDE_PROJECT_DIR".
+L3-shell-c	scripts/gates-basura-sweep.sh	CLAUDE_PROJECT_DIR="$ROOT" timeout "$TIMEOUT_S" bash -c "$cmd" \

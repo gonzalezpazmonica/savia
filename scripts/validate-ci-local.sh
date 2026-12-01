@@ -95,7 +95,8 @@ if $CLEAN_ONLY; then
   clean_state_report "$CLEAN_REPO"
   exit $?
 fi
-TMPDIR_CI=$(mktemp -d 2>/dev/null || echo "/tmp/ci-$$"); mkdir -p "$TMPDIR_CI/raw"
+TMPDIR_CI=$(mktemp -d) || { echo "ERROR: no se pudo crear el directorio temporal (mktemp -d); sin ruta fija de reserva" >&2; exit 2; }
+mkdir -p "$TMPDIR_CI/raw"
 trap 'rm -rf "$TMPDIR_CI"' EXIT
 
 echo ""

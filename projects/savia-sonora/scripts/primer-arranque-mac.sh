@@ -298,6 +298,8 @@ print("entradas=%d salidas=%d entrada=%s salida=%s" % (ent, sal, nombre(di) if e
   SAL="$(printf '%s' "$D" | sed -n 's/.*salidas=\([0-9]*\).*/\1/p')"
   N_ENT="$(printf '%s' "$D" | sed -n 's/.* entrada=\(.*\) salida=.*/\1/p')"
   N_SAL="$(printf '%s' "$D" | sed -n 's/.* salida=\(.*\)$/\1/p')"
+  [[ "$ENT" =~ ^[0-9]+$ ]] || ENT=""
+  [[ "$SAL" =~ ^[0-9]+$ ]] || SAL=""
   if [ -z "$ENT" ] || [ -z "$SAL" ]; then
     resultado FALLO 5 "No pude listar los dispositivos de audio (sounddevice)" \
       "Pega este informe a Savia: el final del error va debajo."

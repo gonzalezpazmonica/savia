@@ -161,6 +161,9 @@ if echo "$conflicted" | grep -q '^CHANGELOG.md$'; then
   ours_top_line=$(grep -nE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' "$tmpd/ours.md" | head -1 | cut -d: -f1)
   ours_next_line=$(grep -nE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' "$tmpd/ours.md" | sed -n '2p' | cut -d: -f1)
 
+  # Números de línea validados como enteros antes de entrar en aritmética.
+  [[ "$ours_top_line" =~ ^[0-9]+$ ]] || ours_top_line=""
+  [[ "$ours_next_line" =~ ^[0-9]+$ ]] || ours_next_line=""
   if [[ -z "$ours_top_line" || -z "$ours_next_line" ]]; then
     echo "  ERROR: cannot parse OURS CHANGELOG structure" >&2
     git merge --abort
@@ -175,6 +178,11 @@ if echo "$conflicted" | grep -q '^CHANGELOG.md$'; then
 
   # Insert OURS entry into THEIRS above the first "## [" header.
   theirs_header_line=$(grep -nE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' "$tmpd/theirs.md" | head -1 | cut -d: -f1)
+  if ! [[ "$theirs_header_line" =~ ^[0-9]+$ ]]; then
+    echo "  ERROR: cannot parse THEIRS CHANGELOG structure (no version header)" >&2
+    git merge --abort
+    exit 3
+  fi
   {
     sed -n "1,$((theirs_header_line-1))p" "$tmpd/theirs.md"
     echo "$ours_entry"
