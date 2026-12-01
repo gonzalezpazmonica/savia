@@ -83,9 +83,10 @@ print(len(d["not_exposed"].get("agent-git-discipline","")) >= 10)' "$PARITY"
 rs=[json.load(open(p)) for p in sorted(glob.glob(sys.argv[1]+"/*/se510-guard-corpus-receipt.json"))]
 print(len(rs), all(r["ts_compared"] for r in rs), sorted(m.split(":", 1)[0] for r in rs for m in r["parity_mismatches"]))' "$GATE_OUT"
   [ "$status" -eq 0 ]
-  # Sin discrepancias crudas: el texto de un echo/printf que puede ejecutarse bloquea en bash y en TS (r3,
-  # enfoque de la orquestadora 2026-12-01); la mención suelta pasa en los dos (decisión de la operadora 2026-12-01).
-  [ "$output" = "2 True []" ]
+  # Sin más discrepancias crudas que las tres asimetrías declaradas (PAR-tsonly-*, r1 sobre 69a7c20ef P1-1): el
+  # texto de un echo/printf que puede ejecutarse bloquea en bash y en TS (r3, enfoque de la orquestadora
+  # 2026-12-01); la mención suelta pasa en los dos (decisión de la operadora 2026-12-01).
+  [ "$output" = "2 True ['PAR-tsonly-checkout-redirect', 'PAR-tsonly-grep-push-f-origin-pipe', 'PAR-tsonly-rebase-pipe']" ]
 }
 
 @test "mutación: el guard TS de sudo anclado solo al inicio hace fallar el gate" {
