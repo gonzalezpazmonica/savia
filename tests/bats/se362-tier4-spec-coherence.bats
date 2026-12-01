@@ -1,0 +1,77 @@
+#!/usr/bin/env bats
+# SE-362 enmienda 2026-12-01 — coherencia de la spec de tier 4 con contra-evaluación externa.
+# Ref: docs/specs/SE-362-risk-tiering.spec.md
+# Comprobador: tests/se362_spec_check.py. Caso positivo (la spec real pasa) y casos negativos
+# (copias mutadas reproducen cada hallazgo de la revisión r1 y fallan).
+
+REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
+SPEC="$REPO_ROOT/docs/specs/SE-362-risk-tiering.spec.md"
+CHECK="$REPO_ROOT/tests/se362_spec_check.py"
+
+setup() {
+  MS="$BATS_TEST_TMPDIR/spec.md"
+  cp "$SPEC" "$MS"
+}
+
+# mutate <fichero> <regex> <nuevo>: sustitución por regex; falla si no casa.
+mutate() {
+  python3 -I - "$1" "$2" "$3" <<'PY'
+import re, sys
+p, pat, new = sys.argv[1:4]
+s = open(p, encoding="utf-8").read()
+t, n = re.subn(pat, lambda m: new, s, count=1)
+if not n:
+    sys.exit("mutación sin efecto: " + pat[:60])
+open(p, "w", encoding="utf-8").write(t)
+PY
+}
+
+@test "real: coherente" {
+  run python3 -I "$CHECK" "$SPEC" "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "uso: sin argumentos sale 2" {
+  run python3 -I "$CHECK"
+  [ "$status" -eq 2 ]
+}
+
+@test "fichero ausente sale 2" {
+  run python3 -I "$CHECK" "$BATS_TEST_TMPDIR/no-existe.md" "$REPO_ROOT"
+  [ "$status" -eq 2 ]
+}
+
+@test "sin sección de enmienda sale 1" {
+  mutate "$MS" '## Enmienda 2026-12-01' '## Otra cosa'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+}
+
+@test "P1-1: vuelve «en tiers 1-3, core: false» → falla" {
+  mutate "$MS" '(Añade un\s+campo `core: true\|false` y `class: "4"\|"4-core"`)' '\1 (en tiers 1-3, `core: false` y `class` = el tier)'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"P1-1"* ]]
+}
+
+@test "P1-1: sin la regla is_core ⇒ tier 4 → falla" {
+  mutate "$MS" '`is_core`([^.\n]*)⇒' '`is_core`\1->'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"is_core ⇒ tier 4"* ]]
+}
+
+@test "P1-1: §E.7 no sube opencode.json → falla" {
+  mutate "$MS" '(- `scripts/risk-tier.py`:[^\n]*)`opencode\.json`' '\1`otro.json`'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"opencode.json (N7) es tier 1"* ]]
+}
+
+@test "P1-1: sin AC de opencode.json sola → falla" {
+  mutate "$MS" '`opencode\.json` sol' '`opencode.json` junto a otra'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"opencode.json sola"* ]]
+}
