@@ -173,7 +173,7 @@ chk() {
 }
 
 @test "VS-2: un HOLD por P2 no cuenta como HOLD P0/P1; uno por P1 sí" {
-  chk L3 L2 20 1 n=53 holds_p2=1
+  chk L3 L2 20 1 n=52 holds_p2=1
   chk L2 L2 20 1 n=52 holds=1
 }
 
@@ -182,6 +182,7 @@ chk() {
 @test "TH-L1: n mínimo 5 y Wilson HOLD ≤ 0.50" {
   chk L0 - 0 0 n=4;  chk L1 - 0 0 n=5
   chk L1 - 0 0 n=8 holds=1;  chk L0 - 0 0 n=7 holds=1
+  chk L1 - 0 0 n=21 holds=6; chk L0 - 0 0 n=13 holds=3   # 0.4996 / 0.5026
 }
 
 @test "TH-L2: Wilson HOLD ≤ 0.25" {
@@ -191,6 +192,7 @@ chk() {
 @test "TH-L2: regresiones tras fusión Wilson ≤ 0.45" {
   chk L2 L1 2 1 merged=5;  chk L1 L1 2 1 merged=4
   chk L2 L1 2 1 merged=9 regr=1;  chk L1 L1 2 1 merged=8 regr=1
+  chk L2 L1 2 1 merged=12 regr=2; chk L1 L1 2 1 merged=21 regr=5   # 0.4480 / 0.4509
 }
 
 @test "TH-L2: cobertura ≥ 0.70, mutación ≥ 0.70, p ≥ 0.70" {
@@ -211,17 +213,22 @@ chk() {
   chk L3 L2 20 1 mut=0.85;     chk L2 L2 20 1 mut=0.84
   chk L3 L2 20 1 p=0.85;       chk L2 L2 20 1 p=0.84
   chk L2 L2 20 1 inc=1
+  chk L2 L3 20 1 inc=1   # mantener L3 tampoco admite incidentes
 }
 
 # ── Histéresis: mantener exige menos que entrar, pero no relaja fail-closed ─
 
 @test "HY-1: L1 se mantiene con Wilson ≤ 0.55 (entraría con 0.50)" {
   chk L1 L1 5 1 n=7 holds=1; chk L0 L1 5 1 n=6 holds=1
+  chk L1 L1 5 1 n=9 holds=2; chk L0 L1 5 1 n=23 holds=8   # 0.5474 / 0.5511
 }
 
 @test "HY-2: L2 se mantiene con HOLD ≤ 0.30, regresión ≤ 0.50, cobertura/mutación/p ≥ 0.65" {
   chk L2 L2 2 1 n=15 holds=1;  chk L1 L2 2 1 n=14 holds=1
+  chk L2 L2 2 1 n=25 holds=3;  chk L1 L2 2 1 n=20 holds=2   # 0.2996 / 0.3010
   chk L2 L2 2 1 merged=4;      chk L1 L2 2 1 merged=7 regr=1
+  chk L2 L2 2 1 merged=21 regr=6; chk L1 L2 2 1 merged=13 regr=3   # 0.4996 / 0.5026
+  chk L2 L2 2 1 inc=1;         chk L1 L2 2 1 inc=2
   chk L2 L2 2 1 cov=0.65;      chk L1 L2 2 1 cov=0.64
   chk L2 L2 2 1 mut=0.65;      chk L1 L2 2 1 mut=0.64
   chk L2 L2 2 1 p=0.65;        chk L1 L2 2 1 p=0.64
@@ -308,4 +315,13 @@ PY
     run bash scripts/savia-orchestrator.sh --task "fixture d4" --iterations 1 --p-consistent 0.7
   [[ "$output" == *"veredicto: GRANTED"* ]]
   python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["level"]=="L2"' "$s"
+}
+
+@test "FC-7: si falta el criterio, falla cerrado (L0, denegado), no sale como uso" {
+  local d="$BATS_TEST_TMPDIR/sin-criterio"; mkdir -p "$d"
+  cp "$AUT" "$d/learning-autonomy.sh"
+  run bash "$d/learning-autonomy.sh" --evidence "$(ev)" --now "$NOW" --requested L1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"nivel permitido: L0"* ]]
+  [[ "$output" == *"criterio no evaluable"* ]]
 }

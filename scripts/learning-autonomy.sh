@@ -74,8 +74,13 @@ $HUMAN_OK && IGNORED="$IGNORED human_ok"
 if [[ -n "$EVIDENCE" ]]; then
   # ── Criterio por evidencia; cualquier fallo del criterio → L0 (fail-closed) ──
   [[ -n "$NOW" ]] || NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-  CJSON=$(python3 "$CRIT" "$EVIDENCE" "$STATE" "$NOW"); rc=$?
-  [[ $rc -eq 2 ]] && exit 2
+  # Sin el criterio, python3 sale con 2 («no existe el fichero»): no es un error de uso.
+  if [[ -f "$CRIT" ]]; then
+    CJSON=$(python3 "$CRIT" "$EVIDENCE" "$STATE" "$NOW"); rc=$?
+    [[ $rc -eq 2 ]] && exit 2
+  else
+    rc=1
+  fi
   if [[ $rc -ne 0 ]] || ! ALLOWED=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["allowed"])' "$CJSON" 2>/dev/null); then
     ALLOWED="L0"
     CJSON='{"criterion":"evidence","allowed":"L0","previous":"L0","sources":{},"metrics":{},"reasons":["criterio no evaluable: fail-closed"]}'
