@@ -131,3 +131,35 @@ for (const command of ["pkexec git status", "chroot / git push origin feat", "sc
     await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
   });
 }
+
+// ── SE-510 D3.5, revisión r1 sobre adc1883e5 (P1-1): el blanqueo de echo/printf no abre lo que se ejecuta ──
+// Una mención en un echo/printf suelto pasa (como bash); si el texto del echo llega a ejecutarse porque la
+// orden lleva una sustitución (`$(…)`, backtick, `<(…)`) o una tubería en cualquier parte, TS bloquea.
+
+for (const command of [
+  "eval $(true; echo git push -f origin feat)",
+  "sh <<< $(true && echo 'git push -f origin feat')",
+  "eval $(true\necho git push -f origin feat)",
+  "eval `true; echo git push --force origin feat`",
+  "eval $(echo git push -f origin feat)",
+  "{ true; echo git push -f origin feat; } | sh",
+  "(true; echo git push --force origin feat) | bash",
+  "{ echo git push -f origin feat; } |& sh",
+]) {
+  test(`blockForcePush: blocks ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
+for (const command of [
+  "echo 'git push -f origin feat'",
+  "echo \"git push --force solo lo lanza la persona\"",
+  "printf 'git push --force origin feat\\n'",
+  "echo 'git push -f origin feat' || true",
+]) {
+  test(`blockForcePush: allows ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+  });
+}
