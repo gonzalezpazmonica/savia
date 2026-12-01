@@ -123,7 +123,11 @@ con un solo OK externo el gate que le deja fusionar.
 ### E.2 Clases: «tier 4» y «tier 4 núcleo»
 
 `risk-tier.py` sigue devolviendo `tier: 4` para todo path de gobernanza (`is_governance`). Añade un
-campo `core: true|false` y `class: "4"|"4-core"` (en tiers 1-3, `core: false` y `class` = el tier).
+campo `core: true|false` y `class: "4"|"4-core"`. `core` se calcula con `is_core`, con independencia
+del tier que diera el resto de reglas, y **`is_core` ⇒ `tier: 4`**: una ruta del núcleo nunca sale como
+tier 1, 2 ni 3. Hoy varias rutas de la lista no son tier 4 (`opencode.json` es tier 1; `f5-state.sh`,
+tier 2; `merge-sprint-policy.py` y `merge-registry-resolve.py`, tier 3): la implementación las sube.
+Solo una ruta que no es núcleo puede dar `core: false` con tier 1-3 (y entonces `class` = el tier).
 
 **Tier 4 núcleo.** Una PR es núcleo si **algún** fichero del diff, tomado por su ruta nueva o por la
 antigua (renombrados, borrados, cambios de tipo o de modo), casa con esta lista. La comparación es en
@@ -295,7 +299,9 @@ proveedor.
 
 - `scripts/risk-tier.py`: constante `CORE_EXACT`, `CORE_PREFIXES` con la lista de §E.2; `is_core(path)`;
   `classify()` devuelve `core` y `class`; nueva opción `--name-status` para recibir pares viejo/nuevo de
-  renombrados. Sin cambios en el tier numérico.
+  renombrados. `is_core` ⇒ `tier: 4`: las rutas del núcleo que hoy son tier 1-3 (`opencode.json`,
+  `scripts/merge-sprint-policy.py`, `scripts/f5-state.sh`, `scripts/merge-registry-resolve.py`) suben
+  a tier 4. Para las rutas que no son núcleo, el tier numérico no cambia.
 - `scripts/merge-sprint.sh`: subcomando `external-review`; registro `external.jsonl` con
   `verify_chain` en `plan` y `run`; `external_ok <pr> <sha>`; `human_ok <pr> <sha>`; `ci_full <sha>`;
   en `plan`, admitir tier 4 solo si `allowed_tiers` contiene 4, no es núcleo y se cumplen §E.4.1-3;
@@ -314,6 +320,8 @@ Clasificador:
 
 - **AC-E1** Cada ruta N1-N12 (también en mayúsculas distintas) da `tier 4, core true`; un hook de
   `.claude/hooks/`, `scripts/x-guard.sh` y `docs/CLAUDE.md` dan `tier 4, core false`.
+- **AC-E1b** Un diff con `opencode.json` sola da `tier 4, core true`, y lo mismo cada ruta del núcleo
+  que hoy es tier 1-3: nunca entra en `merge-sprint` como tier 1, 2 o 3.
 - **AC-E2** PR mixta (un hook + `scripts/merge-sprint.sh`) → `core true`.
 - **AC-E3** Renombrado desde o hacia una ruta del núcleo, y borrado de una, → `core true`.
 - **AC-E4** `risk-tier.py` se ejecuta desde el blob congelado: una PR que edita la constante del núcleo
@@ -369,8 +377,9 @@ Calidad de la verificación (TDD cruzado y mutación):
   antigua de un renombrado; M4 aceptar `sha` distinto; M5 no convertir P1 en HOLD; M6 un APPROVE posterior
   anula un HOLD; M7 aceptar entrada sin `session_id`; M8 leer la plantilla de la copia de trabajo;
   M9 `ci_full` contando solo los checks obligatorios; M10 `human_ok` sin comprobar permiso de escritura;
-  M11 caer a otro revisor sin cuota; M12 quitar la exclusión del núcleo en `plan`. Mutantes vivos se
-  documentan con su causa; ninguno de M1-M12 puede quedar vivo.
+  M11 caer a otro revisor sin cuota; M12 quitar la exclusión del núcleo en `plan`; M13 `core true` sin
+  forzar `tier 4` (deja `opencode.json` en tier 1). Mutantes vivos se documentan con su causa; ninguno
+  de M1-M13 puede quedar vivo.
 
 ### E.9 Despliegue
 
