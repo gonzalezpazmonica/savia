@@ -10,7 +10,8 @@
 #   corpus de paridad (config/guard-parity-corpus.json, evasiones reales de #1237-#1241):
 #     falla con cualquier resultado distinto de PASS (veredicto distinto entre motores o del esperado).
 #     Excepción declarada: un caso con «ts_expect»: "BLOCK" y «asymmetry» {reason, ref} admite que TS
-#     sea más estricto que bash (hoy ningún caso la usa). Si la asimetría deja de darse, o se
+#     sea más estricto que bash (la usan los casos PAR-asym-*: el texto de un echo/printf que se
+#     ejecuta, bloqueado en TS y abierto aún en el hook bash). Si la asimetría deja de darse, o se
 #     declara en el otro sentido (TS más permisivo), el gate falla.
 #   Sin --out usa un directorio temporal propio y lo borra al salir.
 #

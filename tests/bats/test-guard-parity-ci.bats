@@ -157,7 +157,7 @@ json.dump(d, open(sys.argv[2],"w"))' "$CORPUS" "$out" "$id" "$tse" "$@"
   run python3 -c 'import json,sys
 cs=json.load(open(sys.argv[1]))["cases"]
 decl=[c["id"] for c in cs if "ts_expect" in c or "asymmetry" in c]
-men=sorted(c["input"]["command"] for c in cs if c["expect"]=="ALLOW" and "git push" in c["input"]["command"]
+men=sorted(c["input"]["command"] for c in cs if c["expect"]=="ALLOW" and "ts_expect" not in c and "git push" in c["input"]["command"]
            and c["input"]["command"].split()[0] in ("echo","printf"))
 print(decl, len(men), any("-f " in m for m in men), any("--force" in m for m in men),
       any(chr(39)+"git push" in m for m in men), any(chr(34)+"git push" in m for m in men))' "$CORPUS"
