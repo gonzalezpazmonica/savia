@@ -24,10 +24,12 @@ NOW = dt.datetime(2026, 12, 1, 12, tzinfo=dt.timezone.utc)
 a = {"n": 60, "holds": 0, "holds_p2": 0, "merged": 30, "regr": 0, "cov": 0.9,
      "mut": 0.9, "inc": 0, "inc_p0": 0, "p": 0.95, "age_v": 0, "age_m": 0,
      "age_t": 0, "age_i": 0, "age_p": 0, "item_age": 1, "drop": "", "indep": 1,
-     "nosha": 0, "dup": 0, "out": "", "raw": ""}
+     "nosha": 0, "dup": 0, "out": "", "raw": "", "maker": "maker-a",
+     "extra_v": "[]", "extra_i": "[]"}
+STR = ("drop", "out", "raw", "maker", "extra_v", "extra_i")
 for kv in sys.argv[1:]:
     k, v = kv.split("=", 1)
-    a[k] = v if k in ("drop", "out", "raw") else float(v)
+    a[k] = v if k in STR else float(v)
 iso = lambda d: (NOW - dt.timedelta(days=float(d))).strftime("%Y-%m-%dT%H:%M:%SZ")
 if a["raw"]:
     open(a["out"], "w").write(a["raw"]); sys.exit(0)
@@ -36,12 +38,15 @@ n, h, h2 = int(a["n"]), int(a["holds"]), int(a["holds_p2"])
 for i in range(n):
     v, s = ("HOLD", "P1") if i < h else (("HOLD", "P2") if i < h + h2 else ("APPROVE", "none"))
     it = {"sha": "%040x" % (0 if a["dup"] else i + 1), "verdict": v, "severity": s,
-          "maker": "maker-a", "reviewer": "maker-a" if not a["indep"] else "revisora-b",
+          "maker": a["maker"], "reviewer": "maker-a" if not a["indep"] else "revisora-b",
           "ts": iso(a["item_age"])}
     if a["nosha"]: del it["sha"]
+    if a["maker"] == "__none__": del it["maker"]
     items.append(it)
+items += json.loads(a["extra_v"])
 inc = [{"ts": iso(1), "severity": "P1", "ref": "memoria-x"} for _ in range(int(a["inc"]))]
 inc += [{"ts": iso(1), "severity": "P0", "ref": "memoria-y"} for _ in range(int(a["inc_p0"]))]
+inc += json.loads(a["extra_i"])
 ev = {"area": "fixture",
       "verdicts": {"as_of": iso(a["age_v"]), "items": items},
       "merges": {"as_of": iso(a["age_m"]), "merged": int(a["merged"]), "regressions": int(a["regr"])},
@@ -324,4 +329,65 @@ PY
   [ "$status" -eq 1 ]
   [[ "$output" == *"nivel permitido: L0"* ]]
   [[ "$output" == *"criterio no evaluable"* ]]
+}
+
+# ── Revisión r1: fail-closed en campos de los ítems (P1-1..3) y fronteras (P2) ─
+
+@test "P1-1: un HOLD sin severidad o con severidad no reconocida cuenta como HOLD P0/P1" {
+  # n=51 base + 1 HOLD extra → n=52, k=1 → L2 (si contara como P2, L3)
+  local x='"sha":"%s","verdict":"HOLD","maker":"maker-a","reviewer":"revisora-b","ts":"2026-11-30T12:00:00Z"'
+  local sha="ffffffffffffffffffffffffffffffffffffffff"
+  chk L2 L2 20 1 n=51 "extra_v=[{$(printf "$x" "$sha")}]"
+  for sev in '"p0"' '"p1"' '"P2 "' '"none"' '""' 'null' '1'; do
+    chk L2 L2 20 1 n=51 "extra_v=[{$(printf "$x" "$sha"),\"severity\":$sev}]"
+  done
+  chk L3 L2 20 1 n=51 "extra_v=[{$(printf "$x" "$sha"),\"severity\":\"P2\"}]"
+  chk L3 L2 20 1 n=51 "extra_v=[{$(printf "$x" "$sha"),\"severity\":\"P3\"}]"
+}
+
+@test "P1-2: un incidente con fecha ausente, ilegible o futura invalida la fuente (no se descarta en silencio)" {
+  chk L1 L2 20 1 'extra_i=[{"ts":"2026-11-30T12:00:00Z","severity":"P0"}]'
+  chk L1 L2 20 1 'extra_i=[{"severity":"P0"}]'
+  chk L1 L2 20 1 'extra_i=[{"ts":"basura","severity":"P0"}]'
+  chk L1 L2 20 1 'extra_i=[{"ts":"2026-12-03T12:00:00Z","severity":"P0"}]'
+  chk L1 L2 20 1 'extra_i=["no-es-objeto"]'
+  # un incidente antiguo y bien fechado, fuera de la ventana, sí puede no contar
+  chk L3 L2 20 1 'extra_i=[{"ts":"2026-10-01T12:00:00Z","severity":"P0"}]'
+}
+
+@test "P1-3: sin maker verificable, o maker igual a la revisora tras normalizar, el veredicto no es independiente" {
+  chk L0 L2 20 1 maker=__none__
+  chk L0 L2 20 1 maker=
+  chk L0 L2 20 1 "maker=  "
+  chk L0 L2 20 1 "maker=Revisora-B "
+  chk L3 L2 20 1 maker=otra-autora
+}
+
+@test "P2-1: frontera de 5 minutos de reloj en fechas futuras (4 min cuenta, 6 no)" {
+  chk L3 L2 20 1 item_age=-0.0027778; chk L0 L2 20 1 item_age=-0.0041667
+  chk L3 L2 20 1 age_v=-0.0027778;    chk L0 L2 20 1 age_v=-0.0041667
+}
+
+@test "P2-2: con varios veredictos del mismo SHA cuenta el más reciente por fecha, no por posición" {
+  local h='{"sha":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","verdict":"HOLD","severity":"P1","maker":"maker-a","reviewer":"revisora-b","ts":"%s"}'
+  local a='{"sha":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","verdict":"APPROVE","severity":"none","maker":"maker-a","reviewer":"revisora-b","ts":"%s"}'
+  local old="2026-11-28T12:00:00Z" new="2026-11-29T12:00:00Z"
+  chk L3 L2 20 1 n=51 "extra_v=[$(printf "$h" "$old"),$(printf "$a" "$new")]"
+  chk L3 L2 20 1 n=51 "extra_v=[$(printf "$a" "$new"),$(printf "$h" "$old")]"
+  chk L2 L2 20 1 n=51 "extra_v=[$(printf "$a" "$old"),$(printf "$h" "$new")]"
+  chk L2 L2 20 1 n=51 "extra_v=[$(printf "$h" "$new"),$(printf "$a" "$old")]"
+}
+
+@test "P2-3: con --evidence, el --p-consistent de la CLI no se publica como p_consistent usado" {
+  run bash "$AUT" --evidence "$(ev)" --now "$NOW" --p-consistent 0.3 --json
+  python3 - "${lines[-1]}" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+assert "p_consistent" not in d, d
+assert d["p_consistent_cli_ignored"] == 0.3, d
+assert d["metrics"]["p_consistent"] == 0.95, d
+PY
+  run bash "$AUT" --evidence "$(ev)" --now "$NOW" --p-consistent 0.3
+  [[ "$output" != *$'\n'"p_consistent: 0.3"* && "${lines[0]}" != "p_consistent: 0.3" ]]
+  [[ "$output" == *"ignorado con --evidence"* ]]
 }
