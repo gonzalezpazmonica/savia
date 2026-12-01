@@ -161,6 +161,8 @@ Slice 1: correr el watcher manualmente sobre 3 repos durante una semana, observa
 
 ## Enmienda 2026-12-01 (aprobada por la operadora en pregunta interactiva)
 
+Motivo de la versión: decisión humana (propuesta A1 del análisis de ideas externas del 2026-11-29).
+
 **Qué cambia.** El watcher vigila también el catálogo oficial de plugins de Anthropic, `anthropics/claude-plugins-official`, con una señal propia para cambios de licencia, permisos (hooks, `mcpServers`, `permissions`, `allowed-tools`, `.mcp.json`, `settings.json`) y telemetría en los manifiestos. No es un vigilante nuevo: el consumidor es el informe mensual `output/research-skills-update-{YYYY-MM}.md` que ya se genera.
 
 **Mecanismo.**
