@@ -308,19 +308,25 @@ Confirmadas el 2026-11-13 por pregunta interactiva («Confirmo todo como está»
 > describen como mecanismo, sin rutas ni datos de sesión.
 
 **Oportunidad.** VI-OP01 (referencia y obligaciones protegidas), mutantes M01, M04 y M08; VI-OP03 (significado y
+desviaciones), práctica HT-LHR-08 ya adoptada.
 
 **Motivo de la versión:** seguridad — el veredicto de las cadenas no se liga al SHA ni a quien lo escribe, y `pruebas_base` es un entero sin lista de ficheros (`hecho-verificado.py:160-162`).
-desviaciones), práctica HT-LHR-08 ya adoptada.
 
 ### E-1. «Prueba de la base» que el diff no tocó, y quién la produce
 
 - **AS-IS.** D2.3 (`:125`) y la tabla (`:133`) dicen «prueba que ya estaba en la base y sigue en verde», pero no exigen
   que el diff no la modifique. En el código, `scripts/hecho-verificado.py:160-162` convierte `ci` en `ci_base` si
-  `pruebas_base` es un entero ≥ 1: un número que escribe quien genera el registro, sin lista de ficheros. Nadie produce
-  ese campo (`git grep pruebas_base` → solo `hecho-verificado.py:161`).
-- **Decisión: ADAPTAR.** «Prueba de la base» = fichero de test presente en `origin/main` antes del trabajo **y** fuera
-  de `git diff --name-only <base>..<sha>`. `pruebas_base` pasa de entero a lista de rutas (con el entero aceptado como
-  `ci_propio`, conservador, para recibos viejos). El productor es el recolector mecánico de CI, no el ejecutor.
+  `pruebas_base` es un entero ≥ 1: un número que escribe quien genera el registro, sin lista de ficheros. El
+  prerregistro de S1 (`docs/evidence/SE-530-S1-prerregistro.md:26`) asigna el campo al recolector de evidencia, pero
+  ningún guion del repo lo escribe: `git grep -l pruebas_base -- scripts` → solo `scripts/hecho-verificado.py`, que lo
+  lee (`:161`). Los demás usos son el prerregistro y los fixtures de `tests/bats/hecho-verificado.bats`.
+- **Decisión: ADAPTAR, compatible con lo vigente.** «Prueba de la base» = fichero de test presente en `origin/main`
+  antes del trabajo **y** fuera de `git diff --name-only <base>..<sha>`. `pruebas_base` admite además una lista de
+  rutas; con lista, solo cuentan las rutas que cumplen esa definición. El entero **sigue** dando `ci_base`: lo fijan
+  AC-1.5 (`tests/bats/hecho-verificado.bats:44-52`) y la definición congelada de H9
+  (`docs/evidence/SE-530-S1-prerregistro.md:29`, `ci_base` = `pruebas_base >= 1`), y esta enmienda no los cambia. El
+  productor es el recolector mecánico de CI, no el ejecutor. Retirar el entero sería cambiar AC-1.5 y redefinir H9
+  después de medir: si se quiere, va en otra enmienda que lo declare y lo anote en `## Desviaciones` del prerregistro.
 
 ### E-2. Veredicto de revisora ligado al SHA y a quien lo escribe
 
@@ -371,9 +377,9 @@ desviaciones), práctica HT-LHR-08 ya adoptada.
 
 | AC | Verificación |
 |---|---|
-| E1 | Test que falla hoy: registro `clase: ci` con `pruebas_base: 3` (entero) → `ci_propio`, no `ci_base`. Con `pruebas_base` = lista de rutas que existen en la base y no están en el diff → `ci_base`. |
+| E1 | Test que falla hoy: registro `clase: ci` con `pruebas_base` = lista de rutas que existen en la base y no están en el diff → `ci_base`. El entero sigue dando `ci_base` (AC-1.5 sin cambios, sus tests siguen en verde). |
 | E2 | Negativo: lista con una ruta que el diff modifica → `ci_propio` y anomalía «prueba de la base modificada en el diff». |
-| E3 | Mutación: volver a aceptar el entero pone E1 en rojo. |
+| E3 | Mutación: aceptar como `ci_base` una lista cuya única ruta está en el diff pone E2 en rojo. |
 | E4 | Registro `revision` cuyo `sha` no tiene 40 hex o no es igual al vigente → no cuenta (hoy el SHA distinto ya no cuenta, `:166-168`; se añade el caso truncado). |
 | E5 | Registro `revision` sin `independencia` → se lee como `sesion`. La salida de `receipt` muestra la independencia; ningún texto dice «independiente» para `sesion`. |
 | E6 | Recibo de TDD cruzado con un fichero de tests del otro proveedor modificado tras su commit → la pieza queda `declarado` con el motivo. Sin cambio → cuenta como `ci_base` frente a la implementación. |
@@ -387,7 +393,7 @@ base editada en el diff. Si los gates actuales ya rechazan todos, no se cambia n
 **Comparador.** B = `hecho-verificado.py`, merge-sprint y operación local en eb5ce0fe9; D = B + E-1…E-4. Mismas tareas.
 Se informa falsa aceptación y falso rechazo de trabajos legítimos (M16).
 
-**Riesgos.** (1) Más trabajos en `declarado` mientras no exista el productor de `pruebas_base`: es el estado
-conservador (D1). (2) Etiquetar `sesion` puede leerse como desconfianza hacia la revisora: el dato de la quema (41 HOLD
-de 162 en ronda 1) muestra que la revisión de sesión sí caza defectos; la etiqueta dice qué independencia tiene, no
+**Riesgos.** (1) Mientras no exista el productor de la lista, los registros con entero siguen contando como `ci_base`
+sin saber qué pruebas son: E-1 cierra el hueco solo para registros con lista, y no se rebaja nada de lo vigente. (2) Etiquetar `sesion` puede leerse como desconfianza hacia la revisora: los HOLD registrados en el
+merge-sprint muestran que la revisión de sesión separada sí caza defectos; la etiqueta dice qué independencia tiene, no
 cuánto vale. (3) E-2 y E-3 dependen de guiones que no están en el repo: sin E8 citado, quedan como propuesta.
