@@ -197,3 +197,39 @@ for (const command of [
     await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
   });
 }
+
+// ── r2, acotado por la decisión 2026-12-01 (tests/test-gate-result-dual-binding.bats, `> nota.txt` ⇒ 0) ──
+// La redirección a un fichero de datos simple que no vuelve a aparecer en la orden, a /dev/null|stdout|stderr
+// o a &1/&2/&- no ejecuta nada: la mención pasa. Un destino que la orden reutiliza (lo ejecuta, lo lee una
+// shell), un fichero oculto (~/.bashrc, .profile), una ruta (.git/hooks/…), una variable, un descriptor
+// distinto de 1/2 (coproc) o un destino entre comillas no se blanquea.
+
+for (const command of [
+  "echo 'git push -f origin feat' > run; bash run",
+  "mkfifo p; sh p & echo git push -f origin feat > p",
+  "echo git push -f origin feat > .profile",
+  "echo git push -f origin feat > .git/hooks/pre-push",
+  "echo git push -f origin feat > \"$f\"",
+  "echo git push -f origin feat >&3",
+  "echo git push -f origin feat > 'x.sh'; . x.sh",
+  "echo git push -f origin feat > x; source x",
+]) {
+  test(`blockForcePush (r2 destino): blocks ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
+for (const command of [
+  "echo 'git push -f x' > nota.txt",
+  "echo 'git push --force origin feat' >> notas.md",
+  "echo 'git push -f origin feat' > /dev/null",
+  "echo 'git push -f origin feat' >&2",
+  "echo 'git push -f origin feat' 2>&1",
+  "printf 'git push --force origin x\\n' 1>/dev/stderr",
+]) {
+  test(`blockForcePush (r2 destino): allows ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+  });
+}
