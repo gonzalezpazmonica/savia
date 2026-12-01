@@ -44,6 +44,12 @@ TH = {
         "mutation": (0.85, 0.80), "p": (0.85, 0.80), "incidents": (0, 0)},
 }
 SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
+HOLD_MINOR = ("P2", "P3")   # cualquier otra severidad en un HOLD cuenta como P0/P1
+
+
+def norm_id(v):
+    """Identidad comparable (sin espacios ni mayúsculas); '' si no es una cadena útil."""
+    return v.strip().lower() if isinstance(v, str) else ""
 
 
 def parse_ts(v):
@@ -107,14 +113,16 @@ def assess(ev, now):
         for it in ev["verdicts"].get("items") or []:
             if not isinstance(it, dict):
                 continue
-            sha, rev, mk = it.get("sha"), it.get("reviewer"), it.get("maker")
-            if not (isinstance(sha, str) and SHA_RE.match(sha) and isinstance(rev, str) and rev.strip()
-                    and rev != mk and it.get("verdict") in ("APPROVE", "HOLD") and in_window(it.get("ts"), now)):
+            sha, rev, mk = it.get("sha"), norm_id(it.get("reviewer")), norm_id(it.get("maker"))
+            # sin maker no se puede verificar que la revisora sea otra persona → no cuenta
+            if not (isinstance(sha, str) and SHA_RE.match(sha) and rev and mk and rev != mk
+                    and it.get("verdict") in ("APPROVE", "HOLD") and in_window(it.get("ts"), now)):
                 continue
             if sha not in latest or parse_ts(it["ts"]) >= parse_ts(latest[sha]["ts"]):
                 latest[sha] = it
         n = len(latest)
-        k = sum(1 for it in latest.values() if it["verdict"] == "HOLD" and it.get("severity") in ("P0", "P1"))
+        # fail-closed: un HOLD solo es menor si declara exactamente P2 o P3
+        k = sum(1 for it in latest.values() if it["verdict"] == "HOLD" and it.get("severity") not in HOLD_MINOR)
         m.update(verdicts_independent=n, hold_p01=k, hold_wilson=round(wilson_upper(k, n), 4))
     if ok("merges"):
         mg, rg = ev["merges"].get("merged"), ev["merges"].get("regressions")
@@ -130,8 +138,11 @@ def assess(ev, now):
             sources["tests"]["status"] = "unreadable"
     if ok("incidents"):
         items = ev["incidents"].get("items")
-        if isinstance(items, list):
-            rec = [i for i in items if isinstance(i, dict) and in_window(i.get("ts"), now)]
+        # un ítem sin fecha legible o con fecha futura invalida la fuente: no se descarta en silencio
+        if isinstance(items, list) and all(
+                isinstance(i, dict) and parse_ts(i.get("ts")) is not None
+                and (now - parse_ts(i["ts"])).total_seconds() >= -SKEW_S for i in items):
+            rec = [i for i in items if in_window(i["ts"], now)]
             m.update(incidents_30d=len(rec), incidents_p0_30d=sum(1 for i in rec if i.get("severity") == "P0"))
         else:
             sources["incidents"]["status"] = "unreadable"
