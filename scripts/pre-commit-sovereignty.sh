@@ -18,10 +18,13 @@ FINDINGS=""
 while IFS= read -r file; do
   [[ ! -f "$file" ]] && continue
 
-  # Skip private paths (N2-N4)
-  case "$file" in
-    projects/*|output/*|*.local.*|config.local/*|private-agent-memory/*) continue ;;
-  esac
+  # Sin exenciones por ruta: lo que llega al índice se publica con el commit. Antes se saltaban
+  # projects/* y otras rutas «privadas», pero en este repo hay más de 1600 ficheros versionados bajo
+  # projects/. Lo privado de verdad está en .gitignore y nunca llega al stage.
+  # En projects/ (código de producto) una IP interna avisa en vez de bloquear: sus tests y docs usan
+  # IPs de LAN como datos de ejemplo. Las credenciales bloquean igual.
+  IN_PROJECT=false
+  case "$file" in projects/*) IN_PROJECT=true ;; esac
 
   # Skip binary files (portable: use git diff numstat, binary shows as -)
   git diff --cached --numstat -- "$file" 2>/dev/null | grep -q "^-" && continue
@@ -45,7 +48,11 @@ while IFS= read -r file; do
   elif grep -qE "(192[.]168[.][0-9]+[.][0-9]+|10[.][0-9]+[.][0-9]+[.][0-9]+|172[.](1[6-9]|2[0-9]|3[01])[.][0-9]+[.][0-9]+)" "$file" 2>/dev/null; then
     # Exclude RFC 5737 documentation IPs (used by Savia Shield masking)
     if ! grep -qE "(192[.]0[.]2[.]|198[.]51[.]100[.]|203[.]0[.]113[.])" "$file" 2>/dev/null; then
-      HIT="internal_ip"
+      if [[ "$IN_PROJECT" == "true" ]]; then
+        echo "SAVIA SHIELD (aviso): IP interna en $file; revisa que sea un dato de ejemplo." >&2
+      else
+        HIT="internal_ip"
+      fi
     fi
   fi
 
@@ -69,7 +76,7 @@ done <<< "$STAGED"
 if [[ $BLOCKED -gt 0 ]]; then
   echo -e "${RED}SAVIA SHIELD: $BLOCKED file(s) contain sensitive data${NC}" >&2
   echo -e "$FINDINGS" >&2
-  echo "Move sensitive data to projects/, config.local/ or .local files." >&2
+  echo "Remove the data or keep it in a git-ignored local file (config.local/, *.local.*); tracked files under projects/ are public and blocked too." >&2
   echo "To inspect: grep -rn 'pattern' <file>" >&2
   exit 1
 fi

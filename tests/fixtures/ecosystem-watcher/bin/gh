@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Stub de `gh` para tests del ecosystem-watcher (SPEC-146, enmienda 2026-12-01).
+# Solo responde a `gh api <endpoint>` del repo de plugins oficiales con fixtures;
+# cualquier otro repo falla como si no hubiera red. Aplica --jq con jq real.
+set -uo pipefail
+FIX="${GH_STUB_FIXTURES:?GH_STUB_FIXTURES no definido}"
+[[ -n "${GH_STUB_LOG:-}" ]] && printf '%s\n' "$*" >> "$GH_STUB_LOG"
+
+[[ "${1:-}" == "api" ]] || exit 1
+shift
+endpoint="" jqexpr=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --jq) jqexpr="$2"; shift 2 ;;
+    -H) shift 2 ;;
+    *) [[ -z "$endpoint" ]] && endpoint="$1"; shift ;;
+  esac
+done
+
+R="repos/anthropics/claude-plugins-official"
+case "$endpoint" in
+  "$R/commits?since="*) file="commits-since.json" ;;
+  "$R/commits?until="*) file="commits-until.json" ;;
+  "$R/releases"*) file="releases.json" ;;
+  "$R/git/trees/aaaaaaa"*) file="tree-old.json" ;;
+  "$R/git/trees/bbbbbbb"*) file="tree-new.json" ;;
+  "$R/contents/.claude-plugin/marketplace.json?ref=aaaaaaa"*) file="marketplace-base.json" ;;
+  "$R/contents/.claude-plugin/marketplace.json?ref=bbbbbbb"*) file="marketplace-hooks.json" ;;
+  "$R/contents/plugins/alpha-review/.claude-plugin/plugin.json?ref="*) file="alpha-plugin.json" ;;
+  "$R/contents/plugins/beta-format/.claude-plugin/plugin.json?ref=aaaaaaa"*) file="beta-plugin-old.json" ;;
+  "$R/contents/plugins/beta-format/.claude-plugin/plugin.json?ref=bbbbbbb"*) file="beta-plugin-new.json" ;;
+  "$R") echo '{"stargazers_count":1}'; exit 0 ;;
+  *) echo "stub: sin fixture para $endpoint" >&2; exit 1 ;;
+esac
+
+if [[ -n "$jqexpr" ]]; then
+  jq -r "$jqexpr" "$FIX/$file"
+else
+  cat "$FIX/$file"
+fi
