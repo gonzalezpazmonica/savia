@@ -113,7 +113,8 @@ run_watch_stubbed() {
   ln -s "$FIX/bin/gh" "$TMPDIR/bin/gh"
   ln -s "$(command -v false)" "$TMPDIR/bin/curl"
   ln -s "$(command -v jq)" "$TMPDIR/bin/jq"
-  GH_STUB_FIXTURES="$FIX" GH_STUB_LOG="$TMPDIR/gh.log" \
+  # WATCH_FIX permite lanzar el run con fixtures recortados (fallos simulados).
+  GH_STUB_FIXTURES="${WATCH_FIX:-$FIX}" GH_STUB_LOG="$TMPDIR/gh.log" \
     PATH="$TMPDIR/bin:/usr/bin:/bin" REPO_ROOT="$TMPDIR" \
     bash "$TMPDIR/.claude/skills/ecosystem-watcher/scripts/run-watch.sh" >/dev/null 2>&1
   REPORT="$(ls "$TMPDIR"/output/research-skills-update-*.md)"
@@ -216,5 +217,60 @@ stub_env() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"no disponibles"* ]]
   run cat "$REPORT"
+  [[ "$output" == *"## Stats"* ]]
+}
+
+# ── Revisión r1 (re-pasada): P2-A y P2-C ─────────────────────────────────────
+
+# Lanza el vigilante con un fixture quitado (fallo de red simulado en esa lectura).
+watch_without() {
+  stub_env
+  rm "$TMPDIR/fx/$1"
+  PATH="$TMPDIR/bin:/usr/bin:/bin" GH_STUB_FIXTURES="$TMPDIR/fx" \
+    run bash "$MKT_WATCH" "$OFFICIAL" "2026-11-01T00:00:00Z"
+}
+
+@test "P2-A: si falla la lectura del marketplace.json nuevo no salen licencias «eliminado»" {
+  watch_without marketplace-hooks.json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no disponibles"* ]]
+  [[ "$output" != *"eliminado"* ]]
+  [[ "$output" != *"**licencia**"* ]]
+}
+
+@test "P2-A: si falla la lectura del marketplace.json anterior no sale todo como «añadido»" {
+  watch_without marketplace-base.json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no disponibles"* ]]
+  [[ "$output" != *"añadido"* ]]
+}
+
+@test "P2-A: si falla la lectura de un plugin.json nuevo se avisa en vez de callar la señal" {
+  watch_without beta-plugin-new.json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no disponibles"* ]]
+  [[ "$output" != *"eliminado"* ]]
+}
+
+@test "P2-A borde: un plugin.json ausente del árbol nuevo (plugin retirado) se compara contra vacío" {
+  stub_env
+  jq '.tree |= map(select(.path != "plugins/beta-format/.claude-plugin/plugin.json"))' \
+    "$FIX/tree-new.json" > "$TMPDIR/fx/tree-new.json"
+  rm "$TMPDIR/fx/beta-plugin-new.json"
+  PATH="$TMPDIR/bin:/usr/bin:/bin" GH_STUB_FIXTURES="$TMPDIR/fx" \
+    run bash "$MKT_WATCH" "$OFFICIAL" "2026-11-01T00:00:00Z"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"no disponibles"* ]]
+  [[ "$output" == *"Señales de manifiesto"* ]]
+}
+
+@test "P2-C: run-watch con el catálogo fallando avisa y completa el informe" {
+  # Copia propia de los fixtures sin el commit anterior (run_watch_stubbed crea bin/).
+  cp -r "$FIX" "$TMPDIR/fx"
+  mv "$TMPDIR/fx/commits-until.json" "$TMPDIR/commits-until.fuera"
+  WATCH_FIX="$TMPDIR/fx" run_watch_stubbed
+  run cat "$REPORT"
+  [[ "$output" == *"### Repo: $OFFICIAL"* ]]
+  [[ "$output" == *"no disponibles"* ]]
   [[ "$output" == *"## Stats"* ]]
 }
