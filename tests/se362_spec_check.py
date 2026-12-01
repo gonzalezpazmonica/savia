@@ -14,6 +14,9 @@ Cubre los hallazgos de la revisión independiente r1:
 - P2-2: `AGENTS.md` (regla de autoridad humana de OpenCode) está en la tabla del núcleo.
 - P2-3: los principios éticos no se dan por no núcleo sin decisión de la operadora: quedan en el núcleo
   (fail-closed) y la pregunta figura en «Decisiones pendientes de la operadora».
+- P2-4: si el deny de escritura en `~/.savia/merge-sprint/` no está versionado en `.claude/settings.json`,
+  la fila de la credencial compartida de §E.6 lo declara requisito de instalación y su residuo cubre la
+  máquina sin ese deny.
 Límite declarado: lo textual solo prueba que la regla está escrita, no que el código la cumpla.
 """
 import fnmatch
@@ -150,6 +153,30 @@ def check_p2_3(am, rows):
         err("P2-3: falta la pregunta sobre los principios éticos en «Decisiones pendientes de la operadora»")
 
 
+MS_DENY = "~/.savia/merge-sprint/"
+
+
+def check_p2_4(am, root):
+    try:
+        st = open(os.path.join(root, ".claude/settings.json"), encoding="utf-8").read()
+    except OSError:
+        st = ""
+    if MS_DENY in st:
+        return
+    row = [l for l in section(am, "E.6").splitlines() if l.startswith("| Credencial compartida")]
+    if not row:
+        err("P2-4: falta la fila «Credencial compartida» en §E.6")
+        return
+    cells = [c.strip() for c in row[0].strip().strip("|").split("|")]
+    if len(cells) < 3:
+        err("P2-4: la fila «Credencial compartida» de §E.6 no tiene tres columnas")
+        return
+    if "requisito de instalación" not in cells[1]:
+        err("P2-4: el deny de %s no está versionado y §E.6 no lo declara requisito de instalación" % MS_DENY)
+    if "sin ese deny" not in cells[2]:
+        err("P2-4: el residuo de la credencial compartida no cubre la instalación sin ese deny")
+
+
 def main():
     if len(sys.argv) < 2:
         print("uso: se362_spec_check.py <spec.md> [raiz]", file=sys.stderr)
@@ -172,6 +199,7 @@ def main():
     check_p2_1(am, root, rows)
     check_p2_2(rows)
     check_p2_3(am, rows)
+    check_p2_4(am, root)
     for m in ERR:
         print(m, file=sys.stderr)
     return 1 if ERR else 0
