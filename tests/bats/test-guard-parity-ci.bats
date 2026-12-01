@@ -124,3 +124,70 @@ EOF
   run grep -n "guard-parity-check.sh" scripts/ci-extended-checks.sh
   [ "$status" -eq 0 ]
 }
+
+# with_decl <salida> <id> <ts_expect> [ids extra...] → subconjunto con una asimetría declarada en <id>
+with_decl() {
+  local out="$1" id="$2" tse="$3"; shift 3
+  python3 -c 'import json,sys
+d=json.load(open(sys.argv[1])); id_, tse = sys.argv[3], sys.argv[4]; keep={id_, *sys.argv[5:]}
+d["cases"]=[c for c in d["cases"] if c["id"] in keep]
+for c in d["cases"]:
+    if c["id"]==id_:
+        c["ts_expect"]=tse
+        c["asymmetry"]={"reason":"test","ref":"#1348"}
+json.dump(d, open(sys.argv[2],"w"))' "$CORPUS" "$out" "$id" "$tse" "$@"
+}
+
+@test "asimetría declarada: la mención de git push --force en un echo la bloquea TS (#1348) y bash no, y consta" {
+  run python3 -c 'import json,sys
+cs=[c for c in json.load(open(sys.argv[1]))["cases"] if c.get("ts_expect")]
+ok=[c["id"] for c in cs if c["expect"]=="ALLOW" and c["ts_expect"]=="BLOCK"
+    and "git push --force" in c["input"]["command"] and "1348" in c["asymmetry"]["ref"]
+    and len(c["asymmetry"]["reason"])>=20]
+print(len(cs), len(ok))' "$CORPUS"
+  [ "$status" -eq 0 ]
+  [ "$output" = "1 1" ]
+  # La asimetría se da de verdad en los dos motores: el gate la acepta solo porque consta.
+  local id
+  id=$(python3 -c 'import json,sys
+print(next(c["id"] for c in json.load(open(sys.argv[1]))["cases"] if c.get("ts_expect")))' "$CORPUS")
+  subset "$TMP/c.json" "$id" PAR-1239-force-subshell
+  run bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --out "$TMP/o"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"asimetrías_declaradas=['$id']"* ]]
+}
+
+@test "asimetría declarada que ya no se da (TS ya no bloquea) rompe el gate" {
+  with_decl "$TMP/c.json" PAR-allow-git-status BLOCK PAR-1241-reset-git-c
+  run bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --out "$TMP/o"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"asimetría declarada que no se da"*"PAR-allow-git-status"* ]]
+}
+
+@test "asimetría en sentido contrario (TS permite lo que bash bloquea) nunca se acepta, aunque conste" {
+  cat >"$TMP/mutant.ts" <<EOF
+import { BEFORE_GUARDS as G } from "$PWD/.opencode/plugins/lib/before-guards.ts";
+const real = G.find((g: any) => g.name === "validateBashGlobal") as any;
+async function validateBashGlobal(i: any, o: any) {
+  const c = String(o?.args?.command ?? i?.args?.command ?? "");
+  if (/sudo/.test(c) && !/^\s*sudo/.test(c)) return;
+  return real(i, o);
+}
+export const BEFORE_GUARDS = G.map((g: any) => (g === real ? validateBashGlobal : g));
+EOF
+  with_decl "$TMP/c.json" PAR-1240-sudo-chain ALLOW
+  run bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --ts-entry "$TMP/mutant.ts" --out "$TMP/o"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"asimetría no admitida"*"PAR-1240-sudo-chain"* ]]
+}
+
+@test "salida: en el corpus de permitidas el OK dice que los bloqueos falsos se juzgan en su suite" {
+  run grep "^PARIDAD permitidas:" "$BATS_FILE_TMPDIR/gate.log"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK solo paridad"*"tests/test-se510-guard-allow-corpus.bats"* ]]
+}
+
+@test "SE-510: la enmienda 2026-12-01 declara «Motivo de la versión:» y no deja aviso en el ciclo documental" {
+  run bash scripts/document-cycle-check.sh
+  [[ "$output" != *"SE-510-guardas-sin-bloqueos-falsos-despachador.spec.md"*"sin «Motivo de la versión:»"* ]]
+}
