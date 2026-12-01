@@ -83,8 +83,8 @@ print(len(d["not_exposed"].get("agent-git-discipline","")) >= 10)' "$PARITY"
 rs=[json.load(open(p)) for p in sorted(glob.glob(sys.argv[1]+"/*/se510-guard-corpus-receipt.json"))]
 print(len(rs), all(r["ts_compared"] for r in rs), sum((r["parity_mismatches"] for r in rs), []))' "$GATE_OUT"
   [ "$status" -eq 0 ]
-  # La única discrepancia cruda es la asimetría declarada (TS más estricto, #1348); ninguna otra.
-  [ "$output" = "2 True ['PAR-asym-echo-force-mention:PARITY_MISMATCH']" ]
+  # Ninguna discrepancia cruda: decisión de la operadora 2026-12-01, manda el bash también en la mención.
+  [ "$output" = "2 True []" ]
 }
 
 @test "mutación: el guard TS de sudo anclado solo al inicio hace fallar el gate" {
@@ -115,6 +115,17 @@ EOF
   [[ "$output" == *"bun"* ]]
 }
 
+@test "gate: sin --out no deja su directorio temporal (revisión r1 P2-1); con --out conserva los recibos" {
+  mkdir -p "$TMP/t"
+  subset "$TMP/c.json" PAR-1240-sudo-chain
+  run env TMPDIR="$TMP/t" bash scripts/guard-parity-check.sh --corpus "$TMP/c.json"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [ -z "$(ls -A "$TMP/t")" ] || { ls -la "$TMP/t"; false; }
+  run env TMPDIR="$TMP/t" bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --out "$TMP/o"
+  [ "$status" -eq 0 ]
+  [ -f "$TMP/o/corpus0/se510-guard-corpus-receipt.json" ]
+}
+
 @test "gate: un corpus inexistente falla cerrado" {
   run bash scripts/guard-parity-check.sh --corpus "$TMP/no-existe.json" --out "$TMP/o"
   [ "$status" -ne 0 ]
@@ -139,23 +150,37 @@ for c in d["cases"]:
 json.dump(d, open(sys.argv[2],"w"))' "$CORPUS" "$out" "$id" "$tse" "$@"
 }
 
-@test "asimetría declarada: la mención de git push --force en un echo la bloquea TS (#1348) y bash no, y consta" {
+@test "mención de push forzado en echo/printf: ALLOW en bash y TS, sin asimetrías declaradas (decisión 2026-12-01)" {
+  # Ningún caso del corpus usa el mecanismo de asimetrías; el mecanismo sigue (tests de abajo).
   run python3 -c 'import json,sys
-cs=[c for c in json.load(open(sys.argv[1]))["cases"] if c.get("ts_expect")]
-ok=[c["id"] for c in cs if c["expect"]=="ALLOW" and c["ts_expect"]=="BLOCK"
-    and "git push --force" in c["input"]["command"] and "1348" in c["asymmetry"]["ref"]
-    and len(c["asymmetry"]["reason"])>=20]
-print(len(cs), len(ok))' "$CORPUS"
+cs=json.load(open(sys.argv[1]))["cases"]
+decl=[c["id"] for c in cs if "ts_expect" in c or "asymmetry" in c]
+men=sorted(c["input"]["command"] for c in cs if c["expect"]=="ALLOW" and "git push" in c["input"]["command"]
+           and c["input"]["command"].split()[0] in ("echo","printf"))
+print(decl, len(men), any("-f " in m for m in men), any("--force" in m for m in men),
+      any(chr(39)+"git push" in m for m in men), any(chr(34)+"git push" in m for m in men))' "$CORPUS"
   [ "$status" -eq 0 ]
-  [ "$output" = "1 1" ]
-  # La asimetría se da de verdad en los dos motores: el gate la acepta solo porque consta.
-  local id
-  id=$(python3 -c 'import json,sys
-print(next(c["id"] for c in json.load(open(sys.argv[1]))["cases"] if c.get("ts_expect")))' "$CORPUS")
-  subset "$TMP/c.json" "$id" PAR-1239-force-subshell
+  # comillas simples y dobles, -f y --force, echo y printf
+  [ "$output" = "[] 6 True True True True" ]
+  subset "$TMP/c.json" PAR-allow-echo-force-mention PAR-allow-echo-f-single PAR-allow-echo-f-double \
+    PAR-allow-echo-force-single PAR-allow-printf-force-mention PAR-allow-printf-f-mention \
+    PAR-1239-force-subshell PAR-neg-printf-then-f
   run bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --out "$TMP/o"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"discrepancias=[]"*"asimetrías_declaradas=[]"* ]]
+}
+
+@test "negativo: un push forzado real tras un echo/printf en la misma orden bloquea en bash y TS" {
+  run python3 -c 'import json,sys
+cs={c["id"]:c for c in json.load(open(sys.argv[1]))["cases"]}
+ids=["PAR-neg-echo-then-force","PAR-neg-echo-and-f","PAR-neg-printf-then-f"]
+print([(cs[i]["expect"], cs[i]["input"]["command"].split()[0]) for i in ids])' "$CORPUS"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"asimetrías_declaradas=['$id']"* ]]
+  [ "$output" = "[('BLOCK', 'echo'), ('BLOCK', 'echo'), ('BLOCK', 'printf')]" ]
+  subset "$TMP/c.json" PAR-neg-echo-then-force PAR-neg-echo-and-f PAR-neg-printf-then-f
+  run bash scripts/guard-parity-check.sh --corpus "$TMP/c.json" --out "$TMP/o"
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+  [[ "$output" == *"falsos_permisos=[]"* ]]
 }
 
 @test "asimetría declarada que ya no se da (TS ya no bloquea) rompe el gate" {

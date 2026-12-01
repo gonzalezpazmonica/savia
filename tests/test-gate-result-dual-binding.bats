@@ -270,6 +270,42 @@ rep() { local i out=""; for ((i = 0; i < $2; i++)); do out+="$1"; done; printf '
     "echo \"ejemplo: eval git push $SF\"" "echo 'usa sh -c \"git reset --hard\"'"
 }
 
+# Decisión de la operadora 2026-12-01 (SE-510 D3.5): manda el bash. La mención de un push forzado o de otra orden
+# del respaldo sin anclar dentro de los argumentos literales de echo/printf pasa también en TS.
+@test "paridad: mención en echo/printf con comillas simples o dobles, -f o --force ⇒ 0 (decisión 2026-12-01)" {
+  require_ts
+  parity block-force-push blockForcePush 0 \
+    "echo 'git push $SF origin feat'" "echo \"git push $SF origin feat\"" "echo 'git push $FP origin feat'" \
+    "echo \"git push $FP solo lo lanza la persona\"" "printf 'git push $FP origin x\\n'" "printf \"git push $SF origin x\"" \
+    "echo -e 'git push $SF x'" "echo 'a' \"b\" 'git push $SF x'" "echo git push $SF x" "echo 'git reset --hard'" \
+    "if true; then echo 'git push $SF x'; fi" "echo 'git push $SF x' > nota.txt"
+}
+
+@test "paridad negativa: push forzado real tras echo/printf en la misma orden ⇒ 2" {
+  require_ts
+  parity block-force-push blockForcePush 2 \
+    "echo x; git push $FP origin feat" "echo x && git push $SF origin feat" "printf 'x'; git push $SF origin feat" \
+    "echo 'git push $SF x' || git push $SF origin feat" "echo \"a\" && git reset --hard"
+}
+
+# Solo TS: neutralizar la mención no abre hueco en el respaldo sin anclar (revisión #1348 ronda 3 P1-1).
+# Lo que sigue ejecutándose (pipe a un intérprete, $(…) o `…` dentro de las comillas, una orden con un
+# envoltorio desconocido tras el echo) bloquea como antes.
+@test "TS sin hueco: echo/printf que ejecuta o va seguido de un envoltorio desconocido sigue ⇒ 2" {
+  require_ts
+  local c t fails=""
+  for c in "echo 'git push $SF origin feat' | sh" "printf 'git push $FP x' | bash" \
+    "echo \"\$(firejail git push $SF origin x)\"" "echo \"a \`firejail git push $SF origin x\`\"" \
+    "echo 'a' ; firejail git push $SF origin x" "echo 'a'|firejail git push $SF x" "echo 'x' || firejail git push $SF x" \
+    "echo 'a' & firejail git push $SF x" "echo 'a' && proxychains git push $FP origin x" \
+    "echo \"a\" && firejail git reset --hard" $'echo \'a\'\nfirejail git push '"$SF"' x' \
+    "echo \"\$X\" && firejail git push $SF x" "echo \"b\\\"\" ; firejail git push $SF x"; do
+    t=$(ts_code block-force-push blockForcePush "$c")
+    [[ "$t" == 2 ]] || fails+="[$c] ts=$t (esperado 2)"$'\n'
+  done
+  [[ -z "$fails" ]] || { printf '%s' "$fails" >&2; return 1; }
+}
+
 @test "paridad sin bloqueo: inocuos, --force-with-lease a rama y mención en echo ⇒ 0" {
   require_ts
   parity block-force-push blockForcePush 0 "ls -la" "git push $FP-with-lease origin feat" \
