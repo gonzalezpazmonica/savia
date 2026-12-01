@@ -38,8 +38,10 @@ else
     :
   fi
   # Sin un jq de confianza no hay ruta fiable: si la entrada nombra un PAT, token o secreto, fallo cerrado.
+  # «pat» solo como palabra (no letra a ambos lados): antes casaba en la clave «file_path» y bloqueaba
+  # todo Write/Edit (revisión r1 #1698, P2-3).
   if [[ -n "$INPUT" ]] && ! savia_jq_ok; then
-    if printf '%s' "$INPUT" | grep -qiE 'pat|token|secret'; then
+    if printf '%s' "$INPUT" | grep -qiE '(^|[^a-z])pat([^a-z]|$)|token|secret'; then
       echo "BLOQUEADO [block-pat-file-write]: jq no disponible en un directorio de confianza; no se puede evaluar." >&2
       exit 2
     fi

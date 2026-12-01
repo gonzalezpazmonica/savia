@@ -82,7 +82,11 @@ esac
 [[ "$DEST_STATE" == "ignored" ]] && exit 0
 
 # Extract content being written
-CONTENT=$(printf '%s' "$INPUT" | jq -r '(.tool_input.content // .tool_input.new_string // "")[:30000]' 2>/dev/null) || exit 0
+# Un content que no es texto hacía fallar el recorte y `|| exit 0` dejaba pasar sin medir (revisión r1 #1698, P2-3).
+if ! CONTENT=$(printf '%s' "$INPUT" | jq -r '(.tool_input.content // .tool_input.new_string // "")[:30000]' 2>/dev/null); then
+  echo "BLOQUEADO [block-gitignored-references]: contenido del hook ilegible; no se puede evaluar." >&2
+  exit 2
+fi
 [[ -z "$CONTENT" ]] && exit 0
 
 # === PATTERNS: gitignored paths that should never appear in N1 files ===

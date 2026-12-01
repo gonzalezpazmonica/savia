@@ -9,7 +9,7 @@ savia_safe_path
 # memory-verified-gate.sh — SE-072 Verified Memory axiom (No Execution, No Memory)
 # Event: PreToolUse | Matcher: Write | Tier: standard
 #
-# Blocks Write to ~/.claude/projects/-home-monica-claude/memory/*.md unless
+# Blocks Write to ~/.claude/projects/<proyecto>/memory/*.md (any project slug) unless
 # the content includes a citation pattern proving provenance:
 #   - file:path[:line] reference (e.g. scripts/foo.sh:42)
 #   - Markdown link [name](path) pointing to a file in repo
@@ -54,9 +54,10 @@ TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
 FILE=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null) || exit 0
 CONTENT=$(printf '%s' "$INPUT" | jq -r '.tool_input.content // empty' 2>/dev/null) || exit 0
 
-# Only enforce on auto-memory writes.
+# Only enforce on auto-memory writes, de cualquier proyecto: antes solo se casaba el slug literal de una
+# instalación y la memoria de los demás proyectos quedaba sin exigencia de cita (revisión r1 #1698, P2-1).
 case "$FILE" in
-  *"/.claude/projects/-home-monica-claude/memory/"*) ;;
+  */.claude/projects/*/memory/*) ;;
   *) exit 0 ;;
 esac
 
