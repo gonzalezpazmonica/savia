@@ -106,15 +106,23 @@ if $JSON; then
   python3 -c '
 import json, sys
 c, p, allowed, req, granted, ign = sys.argv[1:7]
-out = {"p_consistent": float(p) if p else None, "allowed": allowed, "requested": req,
+crit = json.loads(c)
+# Con --evidence, la p que cuenta es la fechada de la evidencia (metrics.p_consistent);
+# la de la CLI se declara ignorada para que nadie lea la cifra que no se usó.
+pkey = "p_consistent_cli_ignored" if crit.get("criterion") == "evidence" else "p_consistent"
+out = {pkey: float(p) if p else None, "allowed": allowed, "requested": req,
        "granted": granted == "true"}
-out.update({k: v for k, v in json.loads(c).items() if k != "allowed"})
+out.update({k: v for k, v in crit.items() if k != "allowed"})
 out["informative"] = True
 out["ignored_flags"] = ign.split()
 print(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
 ' "$CJSON" "$P" "$ALLOWED" "${REQUESTED:-none}" "$GRANTED" "$IGNORED"
 else
-  [[ -n "$P" ]] && echo "p_consistent: $P"
+  if [[ -n "$P" && -n "$EVIDENCE" ]]; then
+    echo "p_consistent (CLI, ignorado con --evidence): $P"
+  elif [[ -n "$P" ]]; then
+    echo "p_consistent: $P"
+  fi
   if [[ -n "$EVIDENCE" ]]; then
     echo "criterio: evidencia (informativo)"
     python3 -c 'import json,sys
