@@ -60,11 +60,14 @@ esac
 RELPATH="${INPUT_PATH#$REPO_ROOT/}"
 total_affected=0
 if [[ -f "$INPUT_PATH" ]] && command -v timeout >/dev/null 2>&1; then
-  syms=$(timeout 4 bash -c "
-    git -C '$REPO_ROOT' grep -hE '([[:space:]]|^)(def|func|function|class|fn|sub)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*|^[a-zA-Z_][a-zA-Z0-9_]*\(\)' -- '$RELPATH' 2>/dev/null \
-    | grep -oE '(def|func|function|class|fn|sub)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*|[a-zA-Z_][a-zA-Z0-9_]*\(\)' \
-    | sed -E 's/^(def|func|function|class|fn|sub)[[:space:]]+//; s/\(\)//' \
-    | grep -vE '^(def|func|function|class|fn|sub)$' | sort -u" 2>/dev/null) || syms=""
+  # Programa constante entre comillas simples; raíz y ruta van como $1 y $2
+  # (L3: una comilla en el nombre del fichero no puede cerrar el programa).
+  # shellcheck disable=SC2016
+  syms=$(timeout 4 bash -c '
+    git -C "$1" grep -hE "([[:space:]]|^)(def|func|function|class|fn|sub)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*|^[a-zA-Z_][a-zA-Z0-9_]*\(\)" -- "$2" 2>/dev/null \
+    | grep -oE "(def|func|function|class|fn|sub)[[:space:]]+[a-zA-Z_][a-zA-Z0-9_]*|[a-zA-Z_][a-zA-Z0-9_]*\(\)" \
+    | sed -E "s/^(def|func|function|class|fn|sub)[[:space:]]+//; s/\(\)//" \
+    | grep -vE "^(def|func|function|class|fn|sub)$" | sort -u' _ "$REPO_ROOT" "$RELPATH" 2>/dev/null) || syms=""
   if [[ -n "$syms" ]]; then
     while IFS= read -r s; do
       [[ -z "$s" ]] && continue

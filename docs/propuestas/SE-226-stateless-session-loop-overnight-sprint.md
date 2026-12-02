@@ -2,6 +2,9 @@
 id: SE-226
 title: SantanderAI stateless-session loop para overnight-sprint
 status: PROPOSED
+# Las referencias a la retirada de SE-472 y a los adaptadores de SE-498
+# describen mantenimiento del prototipo. Su adopción operativa sigue pendiente.
+drift_audit_exempt: true
 priority: P1
 effort: M (5h)
 origin: Research 2026-06-24 — github.com/SantanderAI/ralph (stateless agent loop, stdlib-only)

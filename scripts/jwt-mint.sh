@@ -51,16 +51,6 @@ _hmac_sha256_b64url() {
     | _base64url_encode
 }
 
-_json_ok() {
-  # output JSON success envelope
-  local payload="$1"
-  if [[ "$JSON_MODE" -eq 1 ]]; then
-    printf '{"ok":true,"data":%s}\n' "$payload"
-  else
-    printf '%s\n' "$payload"
-  fi
-}
-
 _json_err() {
   local msg="$1"
   if [[ "$JSON_MODE" -eq 1 ]]; then
@@ -158,8 +148,9 @@ cmd_list() {
     local rows
     rows="$(sqlite3 -json "$DB_FILE" \
       "SELECT key_prefix, name, scope, created_at, status FROM api_keys ORDER BY created_at;" \
-      2>/dev/null || echo '[]')"
-    printf '{"ok":true,"data":%s}\n' "$rows"
+      2>/dev/null)" || rows=""
+    # sqlite3 -json no imprime nada si no hay filas: sin filas (o sin base legible), data es [].
+    jq -nc --argjson rows "${rows:-[]}" '{ok:true, data:$rows}'
   else
     sqlite3 -column -header "$DB_FILE" \
       "SELECT key_prefix, name, scope, created_at, status FROM api_keys ORDER BY created_at;"
