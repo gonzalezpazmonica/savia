@@ -5,14 +5,14 @@ Wants=network.target
 
 [Service]
 Type=simple
-User=monica
-WorkingDirectory=/home/monica/claude
+User=savia
+WorkingDirectory=/home/savia/savia
 ExecStart=/usr/bin/python3 -m zeroclaw.host.saviaclaw_daemon
 Restart=always
 RestartSec=10
-Environment=HOME=/home/monica
-StandardOutput=append:/home/monica/.savia/zeroclaw/daemon.log
-StandardError=append:/home/monica/.savia/zeroclaw/daemon.log
+Environment=HOME=/home/savia
+StandardOutput=append:/home/savia/.savia/zeroclaw/daemon.log
+StandardError=append:/home/savia/.savia/zeroclaw/daemon.log
 
 [Install]
 WantedBy=multi-user.target

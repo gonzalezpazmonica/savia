@@ -149,7 +149,7 @@ run_json() {
 # ── POR-005: rm -rf dangerous paths ──────────────────────────────────────────
 
 @test "POR-005 blocks rm -rf /home path" {
-  run_raw 'rm -rf /home/monica/data'
+  run_raw 'rm -rf /home/alguien/data'
   [ "$status" -eq 2 ]
   [[ "$output" == *"POR-005"* ]]
 }

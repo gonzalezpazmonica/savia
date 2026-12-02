@@ -364,6 +364,24 @@ if [ -n "$PROJS" ]; then
   WARNS=$((WARNS + 1))
 else echo "  OK"; fi
 
+# ── Check 9: Home path con el usuario real ─────────────────────────────────
+# /home/<usuario-real>/… publica el nombre de usuario de la operadora (repo público). El usuario sale
+# del entorno (SAVIA_HOME_USER o `id -un`), nunca del repo. Los genéricos no activan el check.
+echo "-- Check 9: Home path"
+HOME_USER="${SAVIA_HOME_USER:-$(id -un 2>/dev/null || true)}"
+case "$HOME_USER" in
+  ""|root|runner|user|users|ubuntu|vagrant|node|you|u|me|x|usuario|savia|home) HOME_USER="" ;;
+esac
+if [ -n "$HOME_USER" ]; then
+  HOME_RE="/home/$(printf '%s' "$HOME_USER" | sed 's/[][\.*^$+?(){}|/]/\\&/g')([^A-Za-z0-9_.-]|\$)"
+  HOMES=$(echo "$ADDED_LINES" | grep -E "$HOME_RE" || true)
+  if [ -n "$HOMES" ]; then
+    echo "::error::BLOCKED: Home path con el usuario real (usa ~, \$HOME o <repo>)"
+    echo "$HOMES" | head -10 | while read -r l; do echo "  FAIL $l"; done
+    FAILS=$((FAILS + 1))
+  else echo "  OK"; fi
+else echo "  OK (usuario genérico, nada que buscar)"; fi
+
 # ── Results ────────────────────────────────────────────────────────────────
 echo ""; echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 if [ $FAILS -gt 0 ]; then echo "BLOCKED — $FAILS violation(s), $WARNS warning(s)"

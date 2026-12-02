@@ -50,7 +50,7 @@ tests/skill-behavior/
 - Las palabras de alerta (Description Trap): `pipeline|workflow|executes|runs|generates|produces`
 - 7 skills del repo tienen WARNs de Description Trap — son candidatos a revisión en SE-145
 - 98 skills validados, 0 FAILs, exit 0
-- BATS disponible en `/home/monica/.local/bin/bats`
+- BATS disponible en `~/.local/bin/bats`
 
 ## Referencias
 
