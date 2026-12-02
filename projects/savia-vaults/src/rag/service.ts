@@ -1,3 +1,4 @@
+import { cloudBlocked } from '../security/egress.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { HashEmbedder, OllamaEmbedder, type Embedder } from './embedder.js';
@@ -467,7 +468,10 @@ export class RagService {
   private targetDomes(req: RagRequest): RagDomeRef[] {
     const all = this.o.domes();
     if (!req.domes || req.domes === '*') {
-      return all.filter(d => d.confidentiality !== 'N4' && d.confidentiality !== 'N4B' && this.config(d).enabled);
+      // SE-436 §5 (revisión r1 P1-A): «*» nunca incluye N3+, tampoco con SAVIA_VAULTS_CLIENT=local. Esa variable
+      // vive en el entorno del servidor y el guard del motor no la ve: una sesión de nube contra un servidor
+      // declarado local recibiría N3 sin que nadie lo pare. La N3 se lee nombrándola, y eso sí lo ve el guard.
+      return all.filter(d => !cloudBlocked(d.confidentiality) && this.config(d).enabled);
     }
     return [...new Set(req.domes)].map(n => this.dome(n));
   }

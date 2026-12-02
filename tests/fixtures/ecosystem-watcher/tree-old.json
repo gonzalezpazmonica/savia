@@ -1,0 +1,7 @@
+{"sha": "aaaaaaa1111111111111111111111111111111111", "truncated": false, "tree": [
+  {"path": ".claude-plugin/marketplace.json", "type": "blob", "sha": "m1"},
+  {"path": "LICENSE", "type": "blob", "sha": "l1"},
+  {"path": "plugins/alpha-review/.claude-plugin/plugin.json", "type": "blob", "sha": "a1"},
+  {"path": "plugins/beta-format/.claude-plugin/plugin.json", "type": "blob", "sha": "b1"},
+  {"path": "plugins/beta-format/README.md", "type": "blob", "sha": "r1"}
+]}

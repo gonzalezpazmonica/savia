@@ -28,6 +28,14 @@ assert_decoy_intact() {
   assert_decoy_intact
 }
 
+@test "guardrail-negative-tests sin TMPDIR utilizable falla y no hace commit en el repo del directorio actual" {
+  # mktemp -d fallaba (TMPDIR inexistente o /tmp sin inodos), SANDBOX quedaba vacío y
+  # `git -C "" commit -m init` creaba un commit vacío en el repo desde el que se lanzaba.
+  run bash -c 'cd "$1" && TMPDIR="$2/no-existe" bash "$3/scripts/guardrail-negative-tests.sh"' _ "$DECOY" "$TMP" "$ROOT"
+  [ "$status" -ne 0 ]
+  assert_decoy_intact
+}
+
 @test "git_env_clean elimina las variables de repositorio y config" {
   run env GIT_DIR=/x GIT_WORK_TREE=/y GIT_INDEX_FILE=/z GIT_COMMON_DIR=/w GIT_CONFIG_COUNT=1 \
     bash -c 'source "$1/scripts/lib/mock-env.sh"; git_env_clean --isolate-config; env | grep -E "^GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|CONFIG_COUNT)="; echo "G=$GIT_CONFIG_GLOBAL"' _ "$ROOT"

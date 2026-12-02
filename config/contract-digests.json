@@ -1,8 +1,8 @@
 {
   "settings-hooks": {
     "current": {
-      "version": 15,
-      "digest": "sha256:9fe7e4bc952be76e4afd05c9cedd7438f28852cec5a652a44c52c7774d5c5087",
+      "version": 16,
+      "digest": "sha256:83d8560ccb1ff5aa7e2274cf7730ad051b1333f712f7a7c1244bc87c7a060a93",
       "path": ".claude/settings.json"
     },
     "previous": [
@@ -100,6 +100,13 @@
       {
         "version": 14,
         "digest": "sha256:6936d6f428c30e2750d535c1f08cd7046946e735a7253c35629ccca5cab701cc",
+        "path": ".claude/settings.json",
+        "compat": true,
+        "authoritative": false
+      },
+      {
+        "version": 15,
+        "digest": "sha256:9fe7e4bc952be76e4afd05c9cedd7438f28852cec5a652a44c52c7774d5c5087",
         "path": ".claude/settings.json",
         "compat": true,
         "authoritative": false

@@ -1,7 +1,7 @@
 ---
 name: coherence-court-orchestrator
 decision_tree: decision-trees/coherence-court-orchestrator-decisions.md
-description: Convenes the Coherence Court, consolidates .coherence.crc, applies human gate
+description: Convenes the Coherence Court, consolidates .coherence.crc, applies human gate. Use when a multi-stage flow finishes a stage that needs a coherence review.
 model_tier: heavy
 permission_level: L4
 tools:
