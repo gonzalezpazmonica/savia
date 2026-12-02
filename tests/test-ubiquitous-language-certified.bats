@@ -241,6 +241,45 @@ EOF
     grep -F "| Era |" "$CTX" | grep -F "[INCONSISTENT]"
 }
 
+@test "export (R2 P1-1): --export-glossary no asciende a stable una fila [REVIEW] ni draft, y no escribe existing" {
+    printf '\nThe Backlog holds PBIs. Backlog refinement happens weekly. The Backlog is ordered.\n' >> "$INPUT_FILE"
+    printf '# Domain Glossary — t\n\n| Term | Definition | Status |\n|------|------------|--------|\n| Backlog | Ordered list of work | [REVIEW] |\n| Sprint | The Sprint is the core cadence | {state: draft} |\n' > "$CTX"
+    run_ex --export-glossary
+    [ "$status" -eq 0 ]
+    grep -F "| Backlog |" "$CTX" | grep -F "[REVIEW]"
+    grep -F "| Sprint |" "$CTX" | grep -F "{state: draft}"
+    ! grep -F "existing" "$CTX"
+    OUT="$TMP_DIR/output2"
+    run_ex
+    [ "$status" -eq 0 ]
+    REPORT="$(ls "$OUT"/domain-entity-report-t-*.md)"
+    grep -F -- "- Glossary stable: 0" "$REPORT"
+    grep -F -- "- Glossary draft: 2" "$REPORT"
+}
+
+@test "certify (R2 P2-1): una definición con \\| no se trunca al certificar" {
+    printf '# Domain Glossary — t\n\n| Term | Definition | Status |\n|------|------------|--------|\n| Sprint | Iteration a \\| b | stable |\n' > "$CTX"
+    run python3 "$SCRIPT" --project t --context "$CTX" --certify Sprint --person Ana --date 2026-12-02
+    [ "$status" -eq 0 ]
+    grep -F '| Sprint | Iteration a \| b | {state: certified, person: Ana, date: 2026-12-02} |' "$CTX"
+}
+
+@test "inconsistent (R2 P2-1): marcar [INCONSISTENT] conserva una definición con \\|" {
+    printf '# Domain Glossary — t\n\n| Term | Definition | Status |\n|------|------------|--------|\n| Sprint | Iteration a \\| b | {state: certified, person: Ana, date: 2026-12-02} |\n' > "$CTX"
+    add_source_table
+    run_ex --auto-update
+    [ "$status" -eq 0 ]
+    grep -F '| Sprint | Iteration a \| b | [INCONSISTENT] {state: certified, person: Ana, date: 2026-12-02} |' "$CTX"
+}
+
+@test "AC3 (R2 P2-2): una tabla Term|Mentions|Definition no toma las menciones como definición" {
+    write_ctx "{state: certified, person: Ana, date: 2026-12-02}" "Time-boxed iteration of two weeks"
+    printf '\n| Term | Mentions | Definition | Status |\n|------|----------|------------|--------|\n| Sprint | 3 | Time-boxed iteration of two weeks | certified |\n' >> "$INPUT_FILE"
+    run_ex --auto-update
+    [ "$status" -eq 0 ]
+    ! grep -F "[INCONSISTENT]" "$CTX"
+}
+
 @test "AC3 neg: sin --auto-update el fichero no se toca aunque la definición difiera" {
     write_ctx "{state: certified, person: Ana, date: 2026-12-02}" "Otra definición certificada por Ana"
     cp "$CTX" "$TMP_DIR/antes.md"
