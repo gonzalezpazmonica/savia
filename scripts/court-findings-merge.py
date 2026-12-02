@@ -13,6 +13,11 @@ confirmed > needs_review > not_actionable (nunca se rebaja un confirmed),
 `path` del primero que lo lleve, `proof_gaps` unidos y, en `merged_from`, la
 prueba y descripción de cada id (counter_evidence, path, proof_gaps,
 description, suggestion).
+Atribución: los campos principales (id, judge, category, owasp_ref, description,
+auto_fixable) salen del hallazgo de mayor gravedad (security gana el empate) y
+`merged_from` guarda juez, gravedad, categoría, owasp_ref y auto_fixable de cada
+id, para que el veto de security se evalúe sobre su propia gravedad. Un
+`confirmed` fusionado no lleva `proof_gaps` arriba (quedan en `merged_from`).
 Familia común entre jueces: FAMILY_MAP agrupa categorías equivalentes de
 jueces distintos (p. ej. validation de security y edge-case de correctness);
 las categorías sin equivalencia declarada solo se fusionan dentro del mismo
@@ -49,6 +54,7 @@ SEVERITY = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 CONF_WORDS = {"low": 0, "medium": 1, "high": 2}
 REQUIRED = ("id", "file", "line", "severity")
 DISP_RANK = {"confirmed": 2, "needs_review": 1, "not_actionable": 0}
+ATTR_KEYS = ("judge", "severity", "category", "owasp_ref", "auto_fixable")
 PROOF_KEYS = ("disposition", "counter_evidence", "path", "proof_gaps", "description", "suggestion")
 # categoría de juez -> familia común (equivalencias entre jueces distintos)
 FAMILY_MAP = {
@@ -122,7 +128,9 @@ def merge_group(group):
         if j and j not in judges:
             judges.append(j)
     top = max(group, key=lambda g: DISP_RANK.get(g.get("disposition"), -1))
-    merged = dict(first)
+    # principal = mayor gravedad; en empate gana security-judge, después el primero
+    lead = max(group, key=lambda g: (SEVERITY[g["severity"]], g.get("judge") == "security-judge"))
+    merged = dict(lead)
     if top.get("disposition") is not None:
         for k in ("disposition", "counter_evidence", "path"):
             merged.pop(k, None)
@@ -137,10 +145,12 @@ def merge_group(group):
         for gap in g.get("proof_gaps") or []:
             if gap not in gaps:
                 gaps.append(gap)
-    if gaps:
-        merged["proof_gaps"] = gaps
+    merged.pop("proof_gaps", None)
+    if gaps and merged.get("disposition") != "confirmed":
+        merged["proof_gaps"] = gaps  # un confirmed no lleva huecos arriba; quedan en merged_from
     merged["merged_from"] = [
-        dict({"id": g["id"]}, **{k: g[k] for k in PROOF_KEYS if g.get(k) not in (None, "", [])})
+        dict({"id": g["id"]}, **{k: g[k] for k in ATTR_KEYS + PROOF_KEYS
+                                 if g.get(k) not in (None, "", [])})
         for g in group]
     merged["file"] = norm_file(first["file"])
     merged["ids"] = ids
