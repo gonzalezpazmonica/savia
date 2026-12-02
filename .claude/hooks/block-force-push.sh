@@ -118,9 +118,30 @@ fi
 # orden tiene, en cualquier parte y con o sin comillas, una redirección de salida (`>`, `>>`, `>|`, `&>`), una
 # tubería (`| sh`, `| tee`, `| xargs`; `||` no lo es), una sustitución (`$(`, comilla invertida, `<(`, `${ …; }`
 # de bash 5.3) o `printf -v`, el texto del echo puede ejecutarse (`echo … > x.sh; sh *.sh`): entonces se aplican
-# sin anclar las reglas del respaldo del puerto TS, como a una orden real (fail-closed).
+# sin anclar las reglas del respaldo del puerto TS al texto de cada echo/printf (fail-closed).
+# Solo a ese texto (revisión r1 sobre 69a7c20ef, P1-1): desde la palabra echo/printf —esté o no entre comillas, con
+# ruta o sin ella— hasta el siguiente `;`, `&`, `|` o salto de línea fuera de comillas (`>&`/`<&` son redirecciones).
+# Una orden real con tubería (`git rebase origin/main 2>&1 | tail`) o un grep que busca la mención no hereda las
+# reglas solo-TS. TS es más estricto ahí, su respaldo mira toda la orden: asimetrías PAR-tsonly-* del corpus.
 EXEC_PATH='>|(^|[^|])\|([^|]|$)|\$\(|`|<\(|\$\{([[:space:]|]|$)|printf[[:space:]]+["'"'"']?-v'
 if printf '%s\n' "$COMMAND" | grep -E "$EXEC_PATH" > /dev/null; then
+  ECHO_TEXT=$(printf '%s\n' "$COMMAND" | LC_ALL=C awk 'BEGIN { RS = "\001" } {
+    n = length($0); q = ""; cap = 0; buf = ""
+    for (i = 1; i <= n; i++) {
+      ch = substr($0, i, 1)
+      if (!cap && (ch == "e" || ch == "p") && (i == 1 || substr($0, i - 1, 1) !~ /[A-Za-z0-9_.-]/) &&
+          substr($0, i, 7) ~ /^(echo|printf)([^A-Za-z0-9_.-]|$)/) cap = 1
+      if (cap) buf = buf ch
+      if (q == "\047") { if (ch == "\047") q = ""; continue }
+      if (ch == "\\") { i++; if (cap && i <= n) buf = buf substr($0, i, 1); continue }
+      if (q == "\"") { if (ch == "\"") q = ""; continue }
+      if (ch == "\047" || ch == "\"") { q = ch; continue }
+      if (cap && (ch == ";" || ch == "|" || ch == "\n" || (ch == "&" && (i == 1 || substr($0, i - 1, 1) !~ /[<>]/)))) {
+        print buf; buf = ""; cap = 0
+      }
+    }
+    if (cap) print buf
+  }') || ECHO_TEXT="$COMMAND" # sin awk o con error, la orden entera (fail-closed)
   for FLOOR in \
     'git[[:space:]]+push[[:space:]]+(.*[[:space:]])?(--force|-f)([[:space:]]|$)' \
     'git[[:space:]]+push[[:space:]]+(.*[[:space:]])?origin[[:space:]]+(main|master)([^[:alnum:]_./-]|$)' \
@@ -128,8 +149,8 @@ if printf '%s\n' "$COMMAND" | grep -E "$EXEC_PATH" > /dev/null; then
     'git[[:space:]]+push[[:space:]]+.*--delete[[:space:]]+origin[[:space:]]+main' \
     'git[[:space:]]+checkout[[:space:]]+--force' \
     'git[[:space:]]+rebase[[:space:]]+origin/(main|master)'; do
-    if printf '%s\n' "$COMMAND" | grep -iE "$FLOOR" > /dev/null; then
-      echo "BLOQUEADO: la orden menciona una operación git destructiva y tiene redirección, tubería o sustitución por la que puede ejecutarse. Quita la redirección o la mención." >&2
+    if printf '%s\n' "$ECHO_TEXT" | grep -iE "$FLOOR" > /dev/null; then
+      echo "BLOQUEADO: un echo/printf menciona una operación git destructiva y la orden tiene redirección, tubería o sustitución por la que puede ejecutarse. Quita la redirección o la mención." >&2
       exit 2
     fi
   done
