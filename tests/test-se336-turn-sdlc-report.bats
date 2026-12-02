@@ -23,7 +23,7 @@ setup() {
 }
 
 # turn <order_ok> <first_tools>
-turn() { printf '{"ts":"t","query_hash":"h","first_tools":"%s","order_ok":"%s"}\n' "$2" "$1" >> "$DISC"; }
+turn() { printf '{"ts":"2026-11-20T10:00:00Z","query_hash":"h","first_tools":"%s","order_ok":"%s"}\n' "$2" "$1" >> "$DISC"; }
 # dod <rule> <severity>
 dod() { printf '{"ts":"t","rule":"%s","severity":"%s","detail":"d","query_hash":"h"}\n' "$1" "$2" >> "$DOD"; }
 # js <expresion-python-sobre-d>: evalua sobre el JSON de --json
@@ -91,7 +91,7 @@ has() { grep -qF -- "$2" "$OUT/turn-sdlc-report-$1.md"; }
 
 @test "un order_ok con valor desconocido o ausente cuenta como na" {
   turn raro "x,"
-  printf '%s\n' '{"first_tools":"y,"}' >> "$DISC"
+  printf '%s\n' '{"ts":"2026-11-20T10:00:00Z","first_tools":"y,"}' >> "$DISC"
   js "d['order_na']==2 and d['order_ok']==0 and d['order_false']==0"
 }
 
@@ -191,7 +191,7 @@ has() { grep -qF -- "$2" "$OUT/turn-sdlc-report-$1.md"; }
   turn false "grep,"; dod R warn
   run bash "$SCRIPT" --window W1 --json
   [ "$(printf '%s\n' "$output" | wc -l)" -eq 1 ]
-  python3 -c 'import json,sys;d=json.loads(sys.argv[1]);assert set(d)=={"window","turns","order_ok","order_false","order_na","pct_order_ok","dod_blocked","dod_warn","top_violations","dod_rules"},d' "$output"
+  python3 -c 'import json,sys;d=json.loads(sys.argv[1]);assert set(d)=={"window","turns","order_ok","order_false","order_na","pct_order_ok","dod_blocked","dod_warn","top_violations","dod_rules","excluded_rows"},d' "$output"
 }
 
 @test "sin logs existentes → reporte vacío pero válido (exit 0)" {
@@ -211,4 +211,22 @@ has() { grep -qF -- "$2" "$OUT/turn-sdlc-report-$1.md"; }
 @test "un argumento valido seguido de uno invalido tambien falla con 2" {
   run bash "$SCRIPT" --window W1 --nope
   [ "$status" -eq 2 ]
+}
+
+# ── Filas de test en el log real (P3 an-vaults): ts no ISO → fuera del indicador ──
+
+@test "las filas con ts que no es ISO-8601 UTC no cuentan como turnos y se informan aparte" {
+  turn true "vault_search,"
+  printf '%s\n' '{"ts":"t","query_hash":"a","first_tools":"grep,","order_ok":"false"}' >> "$DISC"
+  printf '%s\n' '{"query_hash":"a","first_tools":"grep,","order_ok":"false"}' >> "$DISC"
+  js "d['turns']==1 and d['order_ok']==1 and d['order_false']==0 and d['pct_order_ok']==100 and d['excluded_rows']==2 and d['top_violations']=={}"
+}
+
+@test "el informe markdown muestra las filas excluidas" {
+  turn true a
+  printf '%s\n' '{"ts":"t","query_hash":"a","first_tools":"grep,","order_ok":"false"}' >> "$DISC"
+  run bash "$SCRIPT" --window W1
+  [ "$status" -eq 0 ]
+  has W1 "| Filas excluidas (ts no ISO, restos de test) | 1 |"
+  has W1 "| Turnos observados | 1 |"
 }

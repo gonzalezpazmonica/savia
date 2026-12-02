@@ -317,6 +317,17 @@ if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
   fi
 fi
 
+# ── Frescura de la cúpula savia-docs (SE-335: cúpulas primero) ───────────────
+# Solo git local (~20 ms), con tope de 1 s. Una línea solo si va atrasada (STALE) o no
+# se puede medir (UNKNOWN); silencio si está al día o no existe en esta máquina (CI,
+# otros operadores). Nunca bloquea el arranque. La línea sale del historial de la
+# cúpula: fuera comillas, barras invertidas y controles antes de ir al JSON.
+check_timeout
+if [ -f "${_si_dir}/../../scripts/vaults-freshness.sh" ]; then
+  VF_MSG=$(timeout 1 bash "${_si_dir}/../../scripts/vaults-freshness.sh" --summary 2>/dev/null | head -1 | tr -d '"\\\000-\037' || true)
+  [ -n "$VF_MSG" ] && ITEMS+=("$VF_MSG")
+fi
+
 # ── SE-230: focal status en banner ───────────────────────────────────────────
 FOCAL_SUMMARY=$(timeout 0.5 bash "${_si_dir}/../../scripts/focal-status.sh" --summary 2>/dev/null || echo "Focal: timeout")
 [ -n "$FOCAL_SUMMARY" ] && ITEMS+=("$FOCAL_SUMMARY")
