@@ -97,13 +97,13 @@ def decisions(text):
     objs = []
     try:
         objs.append(json.loads(text))
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         for line in text.splitlines():
             if not line.strip():
                 continue
             try:
                 objs.append(json.loads(line))
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
                 bad += 1
     found = []
     for o in objs:
@@ -158,6 +158,9 @@ while IFS=$'\t' read -r matcher cmd; do
         CLAUDE_PROJECT_DIR="$ROOT" timeout "$TIMEOUT_S" bash -c "$cmd" \
         < "$ISO/in" > "$ISO/out" 2>/dev/null )
     rc=$?
-    printf '%s\t%s\t%s\t%s\n' "$name" "$idx" "$input" "$(classify "$ISO/out" "$rc")"
+    # Un clasificador que muere o calla no puede dejar una fila vacía (--compare no la vería).
+    cls="$(classify "$ISO/out" "$rc")"; crc=$?
+    if [[ $crc -ne 0 || -z "$cls" ]]; then cls="ERROR"$'\t'"clasificador rc=$crc"; fi
+    printf '%s\t%s\t%s\t%s\n' "$name" "$idx" "$input" "$cls"
   done
 done <<< "$ENTRIES"
