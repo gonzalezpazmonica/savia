@@ -1,0 +1,9 @@
+{
+  "id": "SE-548",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "Aprobar contratos de Yema fusionando una PR",
+  "evidence": "docs/specs/SE-548-aprobar-contratos-de-yema-por-pr.spec.md",
+  "note": "Vía de aprobación sin TTY: la fusión por la operadora de una PR que añade o enmienda un contrato es el acto humano; Yema verifica cuenta, main, huella y recibo, falla cerrado. Resuelve el contrato único activo con sustituye atómico (C-0009/C-0010). Núcleo de autoridad: TDD cruzado y PR que fusiona ella. Sigue PROPOSED."
+}
