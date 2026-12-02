@@ -163,3 +163,40 @@ run_csc() { # caso [args...]
   run_csc s2
   [[ "$output" == *"antes del corte"* ]]
 }
+
+@test "R-P2-1: marca que encaja con la regex pero no es fecha: huérfana, sin traceback" {
+  run_csc s3 --formato json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | pj "[h['fichero'] for h in d['huerfanas']]")" = "['c-maker-20261399T999999.jsonl']" ]
+  [ "$(echo "$output" | pj "round(d['cohorte']['coste_usd'],6)")" = "1.0" ]
+}
+
+@test "R-P2-2: con --desde, cadena sin INICIO legible se cuenta aparte" {
+  run_csc s4 --desde 2026-12-01T00:00:00+01:00 --formato json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | pj "d['sin_inicio_con_desde']")" = "1" ]
+  run_csc s4 --desde 2026-12-01T00:00:00+01:00
+  [[ "$output" == *"sin INICIO legible"* ]]
+}
+
+@test "R-P2-3: INICIO en UTC se convierte a la zona de las marcas locales" {
+  TZ=Europe/Madrid run_csc s5 --desde --formato json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | pj "d['excluidas_censura_izquierda']")" = "0" ]
+  [ "$(echo "$output" | pj "d['cohorte']['cadenas']")" = "2" ]
+}
+
+@test "R-P2-4: total_cost_usd>0 sin modelUsage: advertencia" {
+  run_csc s6 --formato json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | pj "len(d['advertencias'])")" = "1" ]
+}
+
+@test "R-P2-5: rechazados de la cohorte separados del total global" {
+  run_csc s7 --formato json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | pj "d['rechazados_por_limite']['intentos']")" = "2" ]
+  [ "$(echo "$output" | pj "d['rechazados_por_limite']['intentos_cohorte']")" = "1" ]
+  run_csc s7
+  [[ "$output" == *"cohorte"*"global"* ]]
+}
