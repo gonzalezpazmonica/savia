@@ -98,6 +98,22 @@ if ! command -v openssl >/dev/null 2>&1; then
   exit 5
 fi
 
+if ! command -v jq >/dev/null 2>&1; then
+  echo "ERROR: jq not found — required to build the JWT payload." >&2
+  exit 5
+fi
+
+# Solo UTF-8 válido: jq --arg cambia los bytes inválidos por U+FFFD y el token firmado diría otra
+# cosa que la fila registrada. jq devuelve el texto tal cual solo si ya era UTF-8 válido (la «x»
+# final protege los saltos de línea del final frente a la sustitución de orden).
+_utf8_ok() { local o; o="$(jq -rjn --arg v "$1" '$v'; printf x)" && [[ "${o%x}" == "$1" ]]; }
+for _pair in "--agent-id:$AGENT_ID" "--session-id:$SESSION_ID" "--scope:$SCOPE_CSV"; do
+  if ! _utf8_ok "${_pair#*:}"; then
+    echo "ERROR: ${_pair%%:*} must be valid UTF-8" >&2
+    exit 2
+  fi
+done
+
 # ── Validate API key + downscope ─────────────────────────────────────────────
 
 # Build SQL array literal for scope CSV, escaping single-quotes.
@@ -153,25 +169,18 @@ fi
 NOW=$(date +%s)
 EXP=$((NOW + TTL))
 
-# Build scope JSON array
-SCOPE_JSON=$(printf '%s' "$SCOPE_CSV" | awk -F, '
-  BEGIN { printf "[" }
-  {
-    for (i=1;i<=NF;i++) {
-      gsub(/^[ \t]+|[ \t]+$/, "", $i)
-      if ($i == "") continue
-      gsub(/"/, "\\\"", $i)
-      if (printed) printf ","
-      printf "\"%s\"", $i
-      printed=1
-    }
-  }
-  END { printf "]" }
-')
-
+# Payload con jq (L5): ningún dato entra como texto del JSON. El scope se reparte igual que en
+# SCOPE_ARR (awk: registros por salto de línea, campos por coma, sin espacios ni tabuladores en
+# los extremos, sin vacíos), así que se firma exactamente el array que comprobó la base.
 HEADER_JSON='{"alg":"HS256","typ":"JWT"}'
-PAYLOAD_JSON=$(printf '{"tenant_id":"%s","agent_id":"%s","session_id":"%s","scope":%s,"iat":%d,"exp":%d}' \
-  "$TENANT_ID" "${AGENT_ID//\"/}" "${SESSION_ID//\"/}" "$SCOPE_JSON" "$NOW" "$EXP")
+PAYLOAD_JSON=$(jq -nc --arg tenant "$TENANT_ID" --arg agent "$AGENT_ID" --arg session "$SESSION_ID" \
+  --arg scope "$SCOPE_CSV" --argjson iat "$NOW" --argjson exp "$EXP" \
+  '{"tenant_id":$tenant, "agent_id":$agent, "session_id":$session,
+    "scope":[$scope | split("\n")[] | split(",")[] | gsub("^[ \t]+|[ \t]+$"; "") | select(. != "")],
+    "iat":$iat, "exp":$exp}') || {
+  echo "ERROR: could not build the JWT payload" >&2
+  exit 9
+}
 
 # base64url encode (RFC 4648 §5): standard b64 with +/ → -_ and trailing = stripped
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
