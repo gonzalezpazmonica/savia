@@ -177,6 +177,11 @@ def parse_status(cell: str) -> dict:
     return {"state": "draft", "person": "", "date": "", "raw": raw}
 
 
+def split_row(line: str) -> list[str]:
+    """Split a markdown table row on unescaped pipes; `\\|` stays in the cell."""
+    return [p.strip() for p in re.split(r'(?<!\\)\|', line.strip().strip("|"))]
+
+
 def load_context_rows(context_path: Path) -> dict[str, dict]:
     """Parse CONTEXT.md glossary table → {term.lower(): row}.
 
@@ -194,7 +199,7 @@ def load_context_rows(context_path: Path) -> dict[str, dict]:
         if in_table and line.startswith("|---"):
             continue
         if in_table and line.startswith("|"):
-            parts = [p.strip() for p in line.strip("|").split("|")]
+            parts = split_row(line)
             if len(parts) >= 2:
                 term = parts[0].strip()
                 if term and not term.startswith("---"):
@@ -202,7 +207,8 @@ def load_context_rows(context_path: Path) -> dict[str, dict]:
                         st = parse_status(parts[2] if len(parts) >= 3 else "")
                     except GlossaryError as exc:
                         raise GlossaryError(f"{context_path}: term {term!r}: {exc}") from exc
-                    rows[term.lower()] = {"term": term, "definition": parts[1].strip(), **st}
+                    rows[term.lower()] = {"term": term, "definition": parts[1].replace("\\|", "|"),
+                                          **st}
         elif in_table and not line.startswith("|"):
             in_table = False
     return rows
@@ -230,9 +236,10 @@ def certify_term(context_path: Path, term: str, person: str, iso_date: str) -> N
         if re.match(r'\|\s*Term\s*\|', line, re.I):
             in_table = True
         elif in_table and line.startswith("|") and not line.startswith("|---") and not done:
-            parts = [p.strip() for p in line.strip("|").split("|")]
+            parts = split_row(line)
             if len(parts) >= 2 and parts[0].lower() == term.lower():
-                line = f"| {parts[0]} | {parts[1]} | {cell} |"
+                extra = "".join(f" {p} |" for p in parts[3:])
+                line = f"| {parts[0]} | {parts[1]} | {cell} |{extra}"
                 done = True
         elif in_table and not line.startswith("|"):
             in_table = False
@@ -259,8 +266,11 @@ def source_definitions(text: str) -> dict[str, str]:
     """Explicit definitions in the source: rows of a `| Term | Definition |` table."""
     defs: dict[str, str] = {}
     in_table = False
+    def_col: int | None = None  # column of "Definition"; None → table ignored
     for line in text.splitlines():
         if re.match(r'\s*\|\s*Term\s*\|', line, re.I):
+            header = [h.lower() for h in split_row(line)]
+            def_col = header.index("definition") if "definition" in header else None
             in_table = True
             continue
         if not in_table:
@@ -268,11 +278,11 @@ def source_definitions(text: str) -> dict[str, str]:
         if not line.lstrip().startswith("|"):
             in_table = False
             continue
-        if re.match(r'\s*\|[\s:|-]+\|?\s*$', line):
+        if def_col is None or re.match(r'\s*\|[\s:|-]+\|?\s*$', line):
             continue
-        parts = [p.strip() for p in line.strip().strip("|").split("|")]
-        if len(parts) >= 2 and parts[0] and parts[1]:
-            defs[parts[0].lower()] = parts[1]
+        parts = split_row(line)
+        if len(parts) > def_col and parts[0] and parts[def_col]:
+            defs[parts[0].lower()] = parts[def_col].replace("\\|", "|")
     return defs
 
 
@@ -383,7 +393,7 @@ def mark_inconsistent(rows: list[dict], context_path: Path) -> int:
         if re.match(r'\|\s*Term\s*\|', line, re.I):
             in_table = True
         elif in_table and line.startswith("|") and not line.startswith("|---"):
-            parts = [p.strip() for p in line.strip("|").split("|")]
+            parts = split_row(line)
             if len(parts) >= 3 and parts[0].lower() in targets and parts[2].startswith("{"):
                 line = f"| {parts[0]} | {parts[1]} | [INCONSISTENT] {parts[2]} |"
                 changed += 1
@@ -450,7 +460,9 @@ def export_glossary(project: str, rows: list[dict], context_path: Path,
         prev = context_rows.get(r["term"].lower())
         status = "[REVIEW]"
         if r["status"] == "existing":
-            status = prev["raw"] if prev and prev["state"] in ("stable", "inconsistent") else "existing"
+            status = prev["raw"] if prev and prev["state"] != "certified" else "[REVIEW]"
+            if status.lower() == "existing":  # legacy export output reads as stable
+                status = "stable"
         if r.get("certified_raw"):
             status = (r["certified_raw"] if r["status"] == "existing"
                       else f"[INCONSISTENT] {r['certified_raw']}")
