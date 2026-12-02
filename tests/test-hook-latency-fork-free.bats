@@ -67,16 +67,3 @@ setup() {
   # Reaches savia-env.sh/jq: with an empty PATH it must not take the silent path.
   [ -n "$output" ] || [ "$status" -ne 0 ]
 }
-
-# Un comando que solo cita el texto hook_event_name (sin comillas) no es un
-# evento: la guarda textual lo descarta antes de savia-env.sh y jq. Mata el
-# mutante T09 (guarda sin comillas), que deja pasar la entrada y fork-ea.
-@test "task-lifecycle: text hook_event_name without quotes exits without forking" {
-  run env -i PATH="$EMPTY_BIN" HOME="$BATS_TEST_TMPDIR" \
-    CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/ws" \
-    "$BASH_BIN" .claude/hooks/task-lifecycle.sh \
-    <<<'{"tool_name":"Bash","tool_input":{"command":"grep -n hook_event_name f"}}'
-  [ "$status" -eq 0 ]
-  [ -z "$output" ]
-  [ ! -e "$BATS_TEST_TMPDIR/ws/output" ]
-}

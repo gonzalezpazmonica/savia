@@ -16,6 +16,9 @@ setup() {
   mkdir -p "$TEST_REPO"
   LOG="$TEST_REPO/output/task-lifecycle/lifecycle.jsonl"
   export SAVIA_TELEMETRY_FILE="$BATS_TEST_TMPDIR/telemetry-events.jsonl"
+  EMPTY_BIN="$BATS_TEST_TMPDIR/empty-bin"
+  mkdir -p "$EMPTY_BIN"
+  BASH_BIN="$(command -v bash)"
 }
 
 @test "T08 formato: hook_event_name con espacio tras los dos puntos se registra" {
@@ -108,4 +111,16 @@ JSON
     bash "$EMIT" agent.started agent_name=x
   run jq -e '.session_id == "0a0b0c0d"' "$SAVIA_TELEMETRY_FILE"
   [ "$status" -eq 0 ]
+}
+
+# Mata el mutante T09 (guarda sin comillas): con PATH vacío cualquier fork
+# (savia-env.sh, jq) falla o ensucia la salida; la guarda textual debe salir antes.
+@test "T09 sin forks: un comando que solo cita hook_event_name sin comillas sale sin forkear" {
+  run env -i PATH="$EMPTY_BIN" HOME="$BATS_TEST_TMPDIR" \
+    CLAUDE_PROJECT_DIR="$TEST_REPO" \
+    "$BASH_BIN" "$HOOK" \
+    <<<'{"tool_name":"Bash","tool_input":{"command":"grep -n hook_event_name f"}}'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e "$TEST_REPO/output" ]
 }

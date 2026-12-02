@@ -10,8 +10,8 @@ cambios posteriores en los dos ficheros). Alcance: las líneas que cambió la PR
 
 Suite base (los tests de la PR, 67, verde): `tests/test-hook-latency-fork-free.bats`,
 `tests/test-otel-emit.bats`, `tests/test-task-lifecycle.bats`.
-Suite nueva: `tests/test-hooks-sin-forks-mutantes.bats` (9 tests, verde) y un test añadido a
-`tests/test-hook-latency-fork-free.bats` (que pasa de 7 a 8).
+Suite nueva: `tests/test-hooks-sin-forks-mutantes.bats` (10 tests, verde). Los tests de la PR
+no se han tocado: `tests/test-hook-latency-fork-free.bats` queda idéntico al de origin/main.
 
 Método: 25 mutantes dirigidos, cada uno una sustitución de texto exacta (una sola aparición)
 sobre una copia de `.claude/hooks/` y `scripts/` en un directorio temporal, con las suites
@@ -34,7 +34,7 @@ mutantes T08, T10, T11, T12, T14 y T16 son de esa clase.
 | T06 | quitar `INPUT=""` (con `set -u`) | sobrevive | EQUIVALENTE |
 | T07 | ancla: `hook_event_name` exigido al principio | muere | muere |
 | T08 | guarda exige formato compacto `"hook_event_name":"` | **sobrevive** | muere |
-| T09 | guarda sin comillas (más permisiva) | **sobrevive** | muere (test sin forks del banco de latencia) |
+| T09 | guarda sin comillas (más permisiva) | **sobrevive** | muere (test 10 de la suite nueva, sin forks) |
 | T10 | `read` sin `-r` (procesa barras invertidas) | **sobrevive** | muere |
 | T11 | `read` sin `-d ''` (solo la primera línea) | **sobrevive** | muere |
 | T12 | `read` sin tiempo límite | **sobrevive** | muere |
@@ -81,7 +81,7 @@ Sobre los 25 en bruto: antes 15/25, después 22/25.
 | 7 «defecto negativo: hook_event_name vacío o null no registra; TaskCreated sí» | quitar el arreglo; invertirlo (`-n`) |
 | 8 «O02 prioridad: con las dos variables, session_id sale de CLAUDE_SESSION_ID» | O02 |
 | 9 «O01/O03 respaldo: sin CLAUDE_SESSION_ID (ausente o vacío) session_id sale de OPENCODE_SESSION_ID» | O01, O03 |
-| banco de latencia «task-lifecycle: text hook_event_name without quotes exits without forking» (PATH vacío) | T09 |
+| 10 «T09 sin forks: un comando que solo cita hook_event_name sin comillas sale sin forkear» (PATH vacío, `EMPTY_BIN`/`BASH_BIN` propios en `setup`) | T09 |
 
 Fragilidad residual: O09 (volver a `python3`) solo lo mata el test de la PR «session_id se resuelve
 sin arrancar python3» (su marca `python-used`). O01 y O03 ya tienen test propio (el 9).
@@ -93,7 +93,7 @@ Rojo (salida de `bats` de la suite nueva sobre cada copia mutada):
 ```
 T08  not ok 1 T08 formato: hook_event_name con espacio tras los dos puntos se registra
 T08  not ok 3 T11 multilínea: un evento JSON indentado se lee entero y se registra
-T09  not ok 8 task-lifecycle: text hook_event_name without quotes exits without forking  (banco de latencia)
+T09  not ok 10 T09 sin forks: un comando que solo cita hook_event_name sin comillas sale sin forkear
 T10  not ok 2 T10 escape: subject con comillas escapadas llega intacto al log
 T11  not ok 3 T11 multilínea: un evento JSON indentado se lee entero y se registra
 T12  not ok 4 T12/T14 límite: stdin abierto sin datos no cuelga el hook más de 3 s
@@ -137,5 +137,5 @@ Verde con el arreglo: las cuatro suites, 77/77.
 
 Consecuencia sobre T09: con el arreglo, la guarda sin comillas ya no cambia lo que se registra
 (`jq` devuelve vacío y el hook sale sin escribir), así que solo se distingue por los procesos
-que arranca. Lo cubre el test sin forks del banco de latencia, que usa el comando
+que arranca. Lo cubre el test 10 de la suite nueva, que usa el comando
 `grep -n hook_event_name f` con PATH vacío.
