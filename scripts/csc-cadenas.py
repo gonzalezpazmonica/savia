@@ -40,9 +40,17 @@ def num(v):
 
 
 def leer_traza(ruta):
-    """Devuelve dict con resultados útiles, rechazados, malformadas y advertencias."""
+    """Devuelve dict con resultados útiles, rechazados, malformadas y advertencias.
+
+    `total_cost_usd` y `modelUsage` son ACUMULADOS por `session_id`: de cada sesión
+    se toma el resultado de mayor coste y se suma entre sesiones. Un resultado sin
+    `session_id` se trata como sesión propia. Todo `api_error` es un intento
+    rechazado; el coste consumido antes del corte se informa aparte.
+    """
     r = {"coste": 0.0, "modelos": {}, "tok_total": 0, "tok_cache": 0,
-         "rechazados": 0, "resultados": 0, "malformadas": 0, "advertencias": []}
+         "rechazados": 0, "coste_corte": 0.0, "resultados": 0, "malformadas": 0,
+         "advertencias": []}
+    utiles, cortes = {}, {}
     with open(ruta, encoding="utf-8", errors="replace") as fh:
         for n, linea in enumerate(fh, 1):
             linea = linea.strip()
@@ -57,26 +65,40 @@ def leer_traza(ruta):
                 continue
             r["resultados"] += 1
             total = num(d.get("total_cost_usd"))
-            if d.get("terminal_reason") == "api_error" and total == 0:
-                r["rechazados"] += 1  # coste no medido: no se suma como 0 útil
+            sid = d.get("session_id")
+            clave = sid if isinstance(sid, str) and sid else ("anon", n)
+            if d.get("terminal_reason") == "api_error":
+                r["rechazados"] += 1
+                if total > cortes.get(clave, 0.0):
+                    cortes[clave] = total
                 continue
-            r["coste"] += total
-            mu = d.get("modelUsage") if isinstance(d.get("modelUsage"), dict) else {}
-            suma_mu = 0.0
-            for modelo, u in mu.items():
-                if not isinstance(u, dict):
-                    continue
-                c = num(u.get("costUSD"))
-                suma_mu += c
-                r["modelos"][modelo] = r["modelos"].get(modelo, 0.0) + c
-                cr = num(u.get("cacheReadInputTokens"))
-                r["tok_cache"] += cr
-                r["tok_total"] += cr + num(u.get("inputTokens")) + num(u.get("cacheCreationInputTokens"))
-            if mu and abs(total - suma_mu) > TOLERANCIA_USD:
-                r["advertencias"].append(
-                    f"{ruta.name} línea {n}: total_cost_usd={total:.6f} "
-                    f"!= suma de modelUsage={suma_mu:.6f}")
+            previo = utiles.get(clave)
+            if previo is None or total >= previo[0]:
+                utiles[clave] = (total, n, d)
+    r["coste_corte"] = sum(cortes.values())
+    for total, n, d in utiles.values():
+        r["coste"] += total
+        mu = d.get("modelUsage") if isinstance(d.get("modelUsage"), dict) else {}
+        suma_mu = 0.0
+        for modelo, u in mu.items():
+            if not isinstance(u, dict):
+                continue
+            c = num(u.get("costUSD"))
+            suma_mu += c
+            r["modelos"][modelo] = r["modelos"].get(modelo, 0.0) + c
+            cr = num(u.get("cacheReadInputTokens"))
+            r["tok_cache"] += cr
+            r["tok_total"] += cr + num(u.get("inputTokens")) + num(u.get("cacheCreationInputTokens"))
+        if (mu or total > 0) and abs(total - suma_mu) > TOLERANCIA_USD:
+            r["advertencias"].append(
+                f"{ruta.name} línea {n}: total_cost_usd={total:.6f} "
+                f"!= suma de modelUsage={suma_mu:.6f}")
     return r
+
+
+def con_zona(dt):
+    """Instante con zona: una marca ingenua se interpreta en la hora local."""
+    return dt if dt.tzinfo else dt.astimezone()
 
 
 def leer_cadena(ruta):
@@ -89,7 +111,7 @@ def leer_cadena(ruta):
         ts, ev = partes[0], partes[1]
         if ev == "INICIO" and inicio is None:
             try:
-                inicio = datetime.fromisoformat(ts).replace(tzinfo=None)
+                inicio = con_zona(datetime.fromisoformat(ts))
             except ValueError:
                 pass
         elif ev == "APPROVE":
@@ -105,6 +127,7 @@ def calcular(trazas_dir, cadenas_dir, desde):
     acum = {}  # cadena -> acumulados
     huerfanas, advertencias = [], []
     malformadas = sin_resultado = n_trazas = rechazados = 0
+    coste_corte = 0.0
     marcas = []
     for p in sorted(trazas_dir.glob("*.jsonl")):
         n_trazas += 1
@@ -112,16 +135,21 @@ def calcular(trazas_dir, cadenas_dir, desde):
         malformadas += t["malformadas"]
         advertencias += t["advertencias"]
         rechazados += t["rechazados"]
+        coste_corte += t["coste_corte"]
         if t["resultados"] == 0:
             sin_resultado += 1
         m = NOMBRE_TRAZA.match(p.name)
         if m:
-            marcas.append(datetime.strptime(m["marca"], "%Y%m%dT%H%M%S"))
+            try:
+                marcas.append(con_zona(datetime.strptime(m["marca"], "%Y%m%dT%H%M%S")))
+            except ValueError:
+                m = None  # marca con forma de fecha pero inválida: huérfana
         if not m or m["cadena"] not in cadenas:
             huerfanas.append({"fichero": p.name, "coste_usd": t["coste"]})
             continue
         a = acum.setdefault(m["cadena"], {"coste": 0.0, "fases": {}, "modelos": {},
-                                          "tok_total": 0, "tok_cache": 0})
+                                          "tok_total": 0, "tok_cache": 0, "rechazados": 0})
+        a["rechazados"] += t["rechazados"]
         a["coste"] += t["coste"]
         g = grupo_fase(m["fase"])
         a["fases"][g] = a["fases"].get(g, 0.0) + t["coste"]
@@ -134,12 +162,14 @@ def calcular(trazas_dir, cadenas_dir, desde):
     if desde == "primera-traza":
         corte = min(marcas) if marcas else None
     elif desde:
-        corte = datetime.fromisoformat(desde).replace(tzinfo=None)
+        corte = con_zona(datetime.fromisoformat(desde))
 
-    cohorte, abiertas, excluidas = [], [], 0
+    cohorte, abiertas, excluidas, sin_inicio = [], [], 0, 0
     for nombre, a in sorted(acum.items()):
         c = cadenas[nombre]
-        if corte and c["inicio"] and c["inicio"] < corte:
+        if corte and c["inicio"] is None:
+            sin_inicio += 1  # no se puede decidir: queda dentro, pero se cuenta
+        elif corte and c["inicio"] < corte:
             excluidas += 1
             continue
         if c["estado"] == "abierta":
@@ -158,6 +188,7 @@ def calcular(trazas_dir, cadenas_dir, desde):
             por_modelo[k] = por_modelo.get(k, 0.0) + v
         tok_total += a["tok_total"]
         tok_cache += a["tok_cache"]
+    rech_cohorte = sum(a["rechazados"] for _, _, a in cohorte)
     sat = sum(1 for _, c, _ in cohorte if c["estado"] == "satisfecha")
     return {
         "cabecera": [CAB_COSTE, CAB_SATISFACCION],
@@ -167,8 +198,10 @@ def calcular(trazas_dir, cadenas_dir, desde):
             "csc_usd": (coste / sat) if sat else None,
         },
         "abiertas": abiertas,
-        "rechazados_por_limite": {"intentos": rechazados, "coste_usd": None},
+        "rechazados_por_limite": {"intentos": rechazados, "intentos_cohorte": rech_cohorte,
+                                  "coste_usd": None, "coste_antes_corte_usd": coste_corte},
         "excluidas_censura_izquierda": excluidas,
+        "sin_inicio_con_desde": sin_inicio,
         "huerfanas": huerfanas,
         "malformadas": malformadas,
         "advertencias": advertencias,
@@ -193,13 +226,18 @@ def texto(i):
         L.append(f"CSC: indefinido (coste {c['coste_usd']:.2f} USD, tasa de satisfacción {tasa})")
     else:
         L.append(f"CSC: {c['csc_usd']:.2f} USD (tasa de satisfacción {tasa})")
+    if i["sin_inicio_con_desde"]:
+        L.append(f"Cadenas sin INICIO legible con --desde (dentro de la cohorte): {i['sin_inicio_con_desde']}")
     if i["excluidas_censura_izquierda"]:
         L.append(f"Excluidas por censura izquierda (--desde): {i['excluidas_censura_izquierda']}")
     L.append("Por fase (USD): " + " · ".join(f"{k} {v:.2f}" for k, v in i["por_fase"].items()))
     L.append("Por modelo (USD): " + (" · ".join(f"{k} {v:.2f}" for k, v in sorted(i["por_modelo"].items())) or "n/a"))
     L.append("Caché leída: " + ("n/a" if i["cache_leida"] is None else f"{100 * i['cache_leida']:.1f} % de los tokens de entrada"))
     r = i["rechazados_por_limite"]
-    L.append(f"Intentos rechazados por límite (api_error): {r['intentos']} · coste: no medido")
+    L.append(f"Intentos rechazados por límite (api_error): {r['intentos_cohorte']} de la cohorte, "
+             f"{r['intentos']} global (incluye huérfanas y excluidas) · coste de los rechazados: no medido")
+    L.append(f"Coste consumido antes del corte por límite (aparte, no entra en el CSC): "
+             f"{r['coste_antes_corte_usd']:.2f} USD")
     if i["abiertas"]:
         L.append(f"Cadenas abiertas (fuera del denominador): {len(i['abiertas'])}")
         L += [f"  - {a['cadena']}: {a['coste_usd']:.2f} USD" for a in i["abiertas"]]
