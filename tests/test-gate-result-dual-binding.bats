@@ -270,6 +270,92 @@ rep() { local i out=""; for ((i = 0; i < $2; i++)); do out+="$1"; done; printf '
     "echo \"ejemplo: eval git push $SF\"" "echo 'usa sh -c \"git reset --hard\"'"
 }
 
+# Decisión de la operadora 2026-12-01 (SE-510 D3.5): manda el bash. La mención de un push forzado o de otra orden
+# del respaldo sin anclar dentro de los argumentos literales de echo/printf pasa también en TS.
+@test "paridad: mención en echo/printf con comillas simples o dobles, -f o --force ⇒ 0 (decisión 2026-12-01)" {
+  require_ts
+  parity block-force-push blockForcePush 0 \
+    "echo 'git push $SF origin feat'" "echo \"git push $SF origin feat\"" "echo 'git push $FP origin feat'" \
+    "echo \"git push $FP solo lo lanza la persona\"" "printf 'git push $FP origin x\\n'" "printf \"git push $SF origin x\"" \
+    "echo -e 'git push $SF x'" "echo 'a' \"b\" 'git push $SF x'" "echo git push $SF x" "echo 'git reset --hard'" \
+    "if true; then echo 'git push $SF x'; fi" "echo \"no uses git push $FP\""
+}
+
+# r3 (enfoque de la orquestadora 2026-12-01): la exención por mención solo vale si la orden no tiene redirección
+# (`>`, `>>`, `>|`, `&>`), tubería (`| sh`, `| tee`, `| xargs`…), sustitución (`$(…)`, backtick, `<(…)`, `${ …; }`)
+# ni `printf -v`. Con cualquiera de ellas la mención bloquea en los dos lados, como una orden real (fail-closed).
+@test "paridad r3: mención con redirección, tubería, sustitución o printf -v ⇒ 2 en bash y TS" {
+  require_ts
+  parity block-force-push blockForcePush 2 \
+    "echo git push $SF origin feat > x.sh; sh ./x.sh" "echo git push $SF origin feat > x.sh; sh *.sh" \
+    "echo git push $SF origin feat > x.sh; sh x.s?" "echo git push $SF origin feat > x.sh; bash \$PWD/x.sh" \
+    "echo git push $SF origin feat > run; . ./run" "echo git push $SF origin feat > run; sh r''un" \
+    "echo git push $SF origin feat 1> x.sh; sh ./x.sh" "echo git push $SF origin feat >| x.sh; sh ./x.sh" \
+    "echo git push $SF origin feat &> x.sh; sh ./x.sh" "echo 'git push $SF x' > nota.txt" \
+    "echo 'git push $FP x' >> ~/.bashrc" "echo 'git push $SF x' > /dev/null" \
+    "echo 'git push $SF x' | tee x.sh" "echo 'git push $SF x' | zsh" "echo 'git push $SF x' | xargs -I{} sh -c {}" \
+    "eval \$(true; echo git push $SF origin feat)" "eval \${ true; echo git push $SF origin feat; }" \
+    "printf -v x 'git push $SF origin feat'; eval \"\$x\"" "echo \"git push $SF origin feat > main\""
+}
+
+# r1 sobre 69a7c20ef P1-1: el respaldo del hook bash solo mira el texto de los echo/printf. Una orden git real
+# con tubería o redirección no hereda las reglas solo-TS (rebase origin/main, checkout --force) ni bloquea un
+# grep que busca la mención. TS sigue más estricto (su respaldo sin anclar mira toda la orden): asimetría
+# declarada en config/guard-parity-corpus.json (PAR-tsonly-*).
+@test "r1 P1-1: tubería o redirección sin echo/printf no importan al hook bash las reglas solo-TS ⇒ bash 0, TS 2" {
+  require_ts
+  local c b n t fails=""
+  for c in "git rebase origin/main 2>&1 | tail -5" "git checkout $FP feat 2>/dev/null" \
+    "grep -rn \"git push $SF origin\" docs | head" "echo hola; git rebase origin/main | tail" \
+    "cat x | grep \"git reset --hard\" | wc -l" "git rebase origin/main > rebase.log"; do
+    b=$(bash_code block-force-push "$PATH" "$c"); n=$(bash_code block-force-push "$NOJQ" "$c")
+    t=$(ts_code block-force-push blockForcePush "$c")
+    [[ "$b" == 0 && "$n" == 0 && "$t" == 2 ]] || fails+="[$c] bash=$b sinjq=$n ts=$t (esperado bash 0, ts 2)"$'\n'
+  done
+  [[ -z "$fails" ]] || { printf '%s' "$fails" >&2; return 1; }
+}
+
+@test "r1 P1-1: órdenes reales con tubería y la mención en un grep ⇒ 0 en bash y TS" {
+  require_ts
+  parity block-force-push blockForcePush 0 "git status | head" "git push origin feat 2>&1 | tail -3" \
+    "grep -rn \"git push $SF\" docs | head" "git log --oneline | head -5 > log.txt"
+}
+
+@test "r1 P1-1: la mención dentro de echo/printf con tubería, redirección o sustitución sigue ⇒ 2 en bash y TS" {
+  require_ts
+  parity block-force-push blockForcePush 2 \
+    "bash <(true; echo git push $SF origin feat)" "source <(true; echo git push $SF origin feat)" \
+    "x=\$(echo git push $SF origin feat); \$x" "bash -c \"echo git push $SF origin feat > x.sh\"" \
+    "/bin/echo git push $SF origin feat | sh" "echo 'a;b' 'git push $SF x' | sh" \
+    "(echo git rebase origin/main) | sh" "echo git checkout $FP x | sh" "builtin printf 'git reset --hard' | sh"
+}
+
+@test "paridad negativa: push forzado real tras echo/printf en la misma orden ⇒ 2" {
+  require_ts
+  parity block-force-push blockForcePush 2 \
+    "echo x; git push $FP origin feat" "echo x && git push $SF origin feat" "printf 'x'; git push $SF origin feat" \
+    "echo 'git push $SF x' || git push $SF origin feat" "echo \"a\" && git reset --hard"
+}
+
+# Solo TS: neutralizar la mención no abre hueco en el respaldo sin anclar (revisión #1348 ronda 3 P1-1).
+# Lo que sigue ejecutándose (pipe a un intérprete, $(…) o `…` dentro de las comillas, una orden con un
+# envoltorio desconocido tras el echo) bloquea como antes.
+@test "TS sin hueco: echo/printf que ejecuta o va seguido de un envoltorio desconocido sigue ⇒ 2" {
+  require_ts
+  local c t fails=""
+  for c in "echo 'git push $SF origin feat' | sh" "printf 'git push $FP x' | bash" \
+    "echo 'git push $SF x' 2>&1 | sh" "echo 'git push $SF x' &>/dev/stderr | sh" "echo 'git push $SF x' |& sh" \
+    "echo \"\$(firejail git push $SF origin x)\"" "echo \"a \`firejail git push $SF origin x\`\"" \
+    "echo 'a' ; firejail git push $SF origin x" "echo 'a'|firejail git push $SF x" "echo 'x' || firejail git push $SF x" \
+    "echo 'a' & firejail git push $SF x" "echo 'a' && proxychains git push $FP origin x" \
+    "echo \"a\" && firejail git reset --hard" $'echo \'a\'\nfirejail git push '"$SF"' x' \
+    "echo \"\$X\" && firejail git push $SF x" "echo \"b\\\"\" ; firejail git push $SF x"; do
+    t=$(ts_code block-force-push blockForcePush "$c")
+    [[ "$t" == 2 ]] || fails+="[$c] ts=$t (esperado 2)"$'\n'
+  done
+  [[ -z "$fails" ]] || { printf '%s' "$fails" >&2; return 1; }
+}
+
 @test "paridad sin bloqueo: inocuos, --force-with-lease a rama y mención en echo ⇒ 0" {
   require_ts
   parity block-force-push blockForcePush 0 "ls -la" "git push $FP-with-lease origin feat" \
