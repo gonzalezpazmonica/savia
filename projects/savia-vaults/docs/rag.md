@@ -41,3 +41,23 @@ curl -s http://127.0.0.1:8923/health
 ```
 
 Rollback: volver a la unidad anterior, reiniciar y borrar `<rag-home>/autosync-state.json` (caduca solo, pero así no queda rastro); el sync usa el almacén existente.
+
+## Cúpula savia-docs al día con docs/
+
+El autosync mantiene el índice al día respecto a la cúpula, pero no la cúpula respecto a su fuente. `savia-docs` es una copia de los ficheros versionados de `docs/` y de la raíz del repo, y solo se pone al día con `projects/savia-vaults/scripts/index-docs.sh`. Si nadie lo lanza, la cúpula se queda atrás aunque `vault_rag_status` esté en verde. `scripts/vaults-freshness.sh` mide ese atraso, y el arranque de Savia (session-init) y `validate-ci-local.sh --quick` avisan con una línea cuando pasa de 168 h.
+
+La plantilla `deploy/savia-docs-sync.timer` lanza el sync una vez al día (con `Persistent=true`, si la máquina estaba apagada, al encenderla). Lee de la rama principal (`--ref main`), no del HEAD de tu copia de trabajo. `vaults-freshness.sh` mide el atraso contra esa misma rama (`--ref`, por defecto `main`) y su aviso recomienda la misma orden, así que seguir el aviso desde una rama de trabajo no lleva tu borrador a la cúpula. Si tu rama principal no se llama `main`, cambia `--ref` en la plantilla y pasa `--ref` a `vaults-freshness.sh`.
+
+Commitea en el árbol vivo de la cúpula. **Esto está pendiente de una decisión**: el análisis de origen pedía `--branch sync/docs-<sha>` y una PR que fusiona la operadora, pero `savia-docs` no tiene remoto. Una rama de sync sin PR posible no la fusiona nadie, y así se quedó atrasada desde el 2026-11-14. Las dos salidas son dar un remoto a la cúpula (y entonces la plantilla pasa a `--branch`) o aceptar commits directos en su rama principal, que es lo que hace la plantilla mientras tanto (contenido N1 de un repo público). La instala cada persona en su máquina; el repo no activa nada:
+
+```
+mkdir -p ~/.config/systemd/user
+cp projects/savia-vaults/deploy/savia-docs-sync.service projects/savia-vaults/deploy/savia-docs-sync.timer ~/.config/systemd/user/
+# edita WorkingDirectory (tu copia del repo) y, si tus cúpulas no están en ~/savia/vaults, SAVIA_VAULTS_DIR
+systemctl --user daemon-reload
+systemctl --user start savia-docs-sync.service      # primera sincronización, ahora
+systemctl --user enable --now savia-docs-sync.timer
+bash scripts/vaults-freshness.sh                    # debe dar FRESH
+```
+
+`vault_search` ve el cambio al momento porque lee del disco. `vault_rag` lo ve en el siguiente ciclo del autosync, o antes con `savia-vaults rag sync --dome savia-docs`. Rollback: `systemctl --user disable --now savia-docs-sync.timer`. Los snapshots son commits normales de la cúpula y se revierten con git.
