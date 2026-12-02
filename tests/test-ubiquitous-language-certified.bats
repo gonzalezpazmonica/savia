@@ -123,7 +123,7 @@ run_ex() {
     write_ctx "stable" "The Sprint is the core cadence"
     run_ex --auto-update
     [ "$status" -eq 0 ]
-    ! grep -qi "certified" "$CTX"
+    if grep -qi "certified" "$CTX"; then false; fi
     grep -F "| Sprint |" "$CTX" | grep -F "stable"
 }
 
@@ -248,7 +248,7 @@ EOF
     [ "$status" -eq 0 ]
     grep -F "| Backlog |" "$CTX" | grep -F "[REVIEW]"
     grep -F "| Sprint |" "$CTX" | grep -F "{state: draft}"
-    ! grep -F "existing" "$CTX"
+    if grep -F "existing" "$CTX"; then false; fi
     OUT="$TMP_DIR/output2"
     run_ex
     [ "$status" -eq 0 ]
