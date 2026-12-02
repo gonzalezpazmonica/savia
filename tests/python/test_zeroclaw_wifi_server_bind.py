@@ -114,6 +114,49 @@ class WifiServerBindTest(unittest.TestCase):
                 out = json.loads(srv._handle(_req(method, path, TOKEN, body)))
                 self.assertIs(out.get("ok"), True)
 
+    # ── Supervivientes de la auditoría de mutación 2b (A2, A4, A7) ──────────
+    # Ref: docs/evidence/mutacion/20261129-barridos-b-supervivientes.md
+
+    def test_token_del_mismo_largo_con_un_caracter_distinto(self):
+        # A2: la comparación acumula con |=; con = solo contaría el último
+        # carácter y aceptaría un token del mismo largo que acabe igual.
+        n = len(TOKEN)
+        for pos in (0, n // 2, n - 1):
+            otro = "Z" if TOKEN[pos] != "Z" else "Y"
+            casi = TOKEN[:pos] + otro + TOKEN[pos + 1:]
+            self.assertEqual(len(casi), n)
+            with self.subTest(pos=pos):
+                srv = self._server()
+                out = json.loads(srv._handle(_req("GET", "/status", casi)))
+                self.assertEqual(out, {"error": "unauthorized"})
+                self.assertEqual(srv.handler.calls, [])
+        # Mismo último carácter y todo lo demás distinto: el caso que el
+        # mutante aceptaba.
+        mismo_final = "q" * (n - 1) + TOKEN[-1]
+        srv = self._server()
+        out = json.loads(srv._handle(_req("GET", "/status", mismo_final)))
+        self.assertEqual(out, {"error": "unauthorized"})
+
+    def test_limite_de_longitud_del_token(self):
+        # A4: MIN_TOKEN_LEN es 16; 15 no arranca, 16 sí.
+        with self.assertRaises(ValueError):
+            self._server("a" * 15).start()
+        self.assertIsNone(FakeSocket.bound)
+        self.assertEqual(self._server("a" * 16).start(), STA_IP)
+
+    def test_cabecera_en_el_cuerpo_no_cuenta(self):
+        # A7: las cabeceras terminan en la línea vacía; una línea del cuerpo
+        # no pisa la cabecera legítima ni autoriza por sí sola.
+        head = "POST /cmd HTTP/1.0\r\nX-Zeroclaw-Token: %s\r\n\r\n"
+        body = "info\r\nX-Zeroclaw-Token: otro-token-0000000"
+        srv = self._server()
+        out = json.loads(srv._handle(head % TOKEN + body))
+        self.assertIs(out.get("ok"), True)
+        srv = self._server()
+        out = json.loads(srv._handle("POST /cmd HTTP/1.0\r\n\r\ninfo\r\nX-Zeroclaw-Token: " + TOKEN))
+        self.assertEqual(out, {"error": "unauthorized"})
+        self.assertEqual(srv.handler.calls, [])
+
     def test_ping_sigue_abierto(self):
         srv = self._server()
         out = json.loads(srv._handle(_req("GET", "/ping")))

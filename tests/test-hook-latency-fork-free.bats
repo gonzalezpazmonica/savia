@@ -45,3 +45,25 @@ setup() {
   run grep -c 'focal-switch.sh' .claude/hooks/session-end-snapshot.sh
   [ "$output" -eq 1 ]
 }
+
+# task-lifecycle.sh: the bench sends a Bash event (no hook_event_name). Without
+# an event there is nothing to log, so it must return before savia-env.sh, jq
+# and otel-emit.sh (main 51d54eb6 went red at 204 ms on that path).
+@test "task-lifecycle: bench input exits without forking" {
+  run env -i PATH="$EMPTY_BIN" HOME="$BATS_TEST_TMPDIR" \
+    CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/ws" \
+    "$BASH_BIN" .claude/hooks/task-lifecycle.sh \
+    <<<'{"tool_name":"Bash","tool_input":{"command":"ls"},"session_id":"bench"}'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e "$BATS_TEST_TMPDIR/ws/output" ]
+}
+
+@test "task-lifecycle: negative - TaskCreated still proceeds past the early exit" {
+  run env -i PATH="$EMPTY_BIN" HOME="$BATS_TEST_TMPDIR" \
+    CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/ws" \
+    "$BASH_BIN" .claude/hooks/task-lifecycle.sh \
+    <<<'{"hook_event_name":"TaskCreated","task_id":"t","task_subject":"x"}'
+  # Reaches savia-env.sh/jq: with an empty PATH it must not take the silent path.
+  [ -n "$output" ] || [ "$status" -ne 0 ]
+}

@@ -49,6 +49,7 @@ Ninguno — AC-2.2 satisfecho.
 | PostToolUse | live-progress-emitter.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PostToolUse | memory-auto-capture.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PostToolUse | memory-feedback-task.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
+| PostToolUse | memory-origin-gate.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PostToolUse | output-verbosity-sentinel.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PostToolUse | pbi-history-capture.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PostToolUse | post-report-write.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
@@ -60,7 +61,6 @@ Ninguno — AC-2.2 satisfecho.
 | PostToolUse | ast-quality-gate-hook.sh | no | CI_JOB | warning | CI validate-ci-local.sh |
 | PostToolUse | bus-factor-warn.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
 | PostToolUse | compress-agent-output.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
-| PostToolUse | memory-origin-gate.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
 | PostToolUse | post-digestion-kg-extract.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
 | PostToolUse | post-edit-lint.sh | no | CI_JOB | warning | CI validate-ci-local.sh |
 | PostToolUse | post-write-validate.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |

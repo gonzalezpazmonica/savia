@@ -8,9 +8,14 @@ set -uo pipefail
 
 SPEC_FILE="${1:-}"
 [[ -z "$SPEC_FILE" ]] && { echo '{"error":"Se requiere fichero spec"}' >&2; echo "Uso: $0 <spec-file>" >&2; exit 1; }
-[[ ! -f "$SPEC_FILE" ]] && { echo "{\"error\":\"Fichero no encontrado: $SPEC_FILE\"}" >&2; exit 1; }
+[[ ! -f "$SPEC_FILE" ]] && { jq -nc --arg e "Fichero no encontrado: $SPEC_FILE" '{error:$e}' >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+
+# ── dim_json: dimension {nombre, banda, hallazgos} con datos por argv (L5) ──
+dim_json() {
+  jq -nc --arg n "$1" --arg b "$2" '{nombre:$n,banda:$b,hallazgos:$ARGS.positional}' --args "${@:3}"
+}
 
 # ── safe_grep_count: robust grep -c that always returns a single int ──
 safe_grep_count() {
@@ -28,7 +33,7 @@ check_acs_falsifiable() {
   fi
   local vague; vague=$(safe_grep_count '(opcional|si es posible|cuando se pueda|idealmente|tal vez)' "$SPEC_FILE")
   if [[ "$vague" -gt 0 ]]; then
-    echo "{\"nombre\":\"ACs falsificables\",\"banda\":\"RESERVAS\",\"hallazgos\":[\"$vague ACs contienen lenguaje vago (opcional/si es posible/idealmente)\"]}"
+    dim_json "ACs falsificables" RESERVAS "$vague ACs contienen lenguaje vago (opcional/si es posible/idealmente)"
   else
     echo '{"nombre":"ACs falsificables","banda":"PASA","hallazgos":[]}'
   fi
@@ -49,7 +54,7 @@ check_riesgos() {
     if [[ "$with_mitigacion" -ge "$total_risks" ]]; then
       echo '{"nombre":"Riesgos con mitigacion","banda":"PASA","hallazgos":[]}'
     else
-      echo "{\"nombre\":\"Riesgos con mitigacion\",\"banda\":\"RESERVAS\",\"hallazgos\":[\"$total_risks riesgos, $with_mitigacion con mitigacion explicita\"]}"
+      dim_json "Riesgos con mitigacion" RESERVAS "$total_risks riesgos, $with_mitigacion con mitigacion explicita"
     fi
   else
     echo '{"nombre":"Riesgos con mitigacion","banda":"RESERVAS","hallazgos":["La spec no identifica riesgos pre-flight"]}'
@@ -71,7 +76,7 @@ check_slices_utilizables() {
   if [[ "$has_slices" -gt 0 && "$has_effort" -ge "$has_slices" ]]; then
     echo '{"nombre":"Slices con hito utilizable","banda":"PASA","hallazgos":[]}'
   elif [[ "$has_slices" -gt 0 ]]; then
-    echo "{\"nombre\":\"Slices con hito utilizable\",\"banda\":\"RESERVAS\",\"hallazgos\":[\"$has_slices slices, $has_effort con estimacion de esfuerzo\"]}"
+    dim_json "Slices con hito utilizable" RESERVAS "$has_slices slices, $has_effort con estimacion de esfuerzo"
   else
     echo '{"nombre":"Slices con hito utilizable","banda":"RESERVAS","hallazgos":["La spec no esta descompuesta en slices con esfuerzo estimado"]}'
   fi
@@ -82,7 +87,7 @@ check_status() {
   case "$status" in
     APPROVED|APPROVED*|IMPLEMENTING*) echo '{"nombre":"Estado de la spec","banda":"PASA","hallazgos":[]}' ;;
     PROPOSED) echo '{"nombre":"Estado de la spec","banda":"RESERVAS","hallazgos":["Spec en estado PROPOSED — no aprobada aun"]}' ;;
-    *) echo "{\"nombre\":\"Estado de la spec\",\"banda\":\"RESERVAS\",\"hallazgos\":[\"Estado desconocido o no estandar: $status\"]}" ;;
+    *) dim_json "Estado de la spec" RESERVAS "Estado desconocido o no estandar: $status" ;;
   esac
 }
 
@@ -118,17 +123,18 @@ fi
 # ── Write audit log ──
 AUDIT_LOG="${AUDIT_LOG:-output/ternary-ratio-audit.jsonl}"
 mkdir -p "$(dirname "$AUDIT_LOG")" 2>/dev/null
-python3 -c "
-import json, os
+# Datos por argv a un programa constante (L2).
+python3 - "$VEREDICTO" "$SPEC_FILE" "$PASA_COUNT" "$RESERVAS_COUNT" "$FALLA_COUNT" "$AUDIT_LOG" <<'PY' 2>/dev/null
+import json, os, sys
 
 entry = {
-    'veredicto': '$VEREDICTO',
-    'spec': '$SPEC_FILE',
-    'pasa': $PASA_COUNT,
-    'reservas': $RESERVAS_COUNT,
-    'falla': $FALLA_COUNT
+    'veredicto': sys.argv[1],
+    'spec': sys.argv[2],
+    'pasa': int(sys.argv[3]),
+    'reservas': int(sys.argv[4]),
+    'falla': int(sys.argv[5])
 }
-log_path = '$AUDIT_LOG'
+log_path = sys.argv[6]
 logs = []
 if os.path.exists(log_path):
     with open(log_path) as f:
@@ -144,22 +150,23 @@ if total >= 10:
 with open(log_path, 'w') as f:
     for l in logs:
         f.write(json.dumps(l, ensure_ascii=False) + '\n')
-" 2>/dev/null
+PY
 
 # ── Emit final verdict (safe: one JSONL entry per line in temp file) ──
 DIMS_TMP="$(mktemp)"
 printf '%s\n' "${DIMENSIONS[@]}" > "$DIMS_TMP"
 
-DIMS_JSON=$(python3 -c "
-import json
+DIMS_JSON=$(python3 - "$DIMS_TMP" 2>/dev/null <<'PY' || echo "[]"
+import json, sys
 dims = []
-with open('$DIMS_TMP') as f:
+with open(sys.argv[1]) as f:
     for line in f:
         line = line.strip()
         if line:
             dims.append(json.loads(line))
 print(json.dumps(dims, ensure_ascii=False))
-" 2>/dev/null || echo "[]")
+PY
+)
 rm -f "$DIMS_TMP"
 
 GATE_TYPE="juicio" bash "$SCRIPT_DIR/ternary-verdict.sh" \
