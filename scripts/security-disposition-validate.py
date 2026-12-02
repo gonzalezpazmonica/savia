@@ -25,7 +25,7 @@ import re
 import sys
 
 DISPOSITIONS = ("confirmed", "not_actionable", "needs_review")
-LOC = re.compile(r"\S+:\d+")
+LOC = re.compile(r"[\w./@+-]+:\d+")
 PATH_KEYS = ("source", "control", "sink")
 
 
@@ -61,7 +61,7 @@ def check_finding(f, label):
         else:
             for k in PATH_KEYS:
                 v = p.get(k)
-                if not (isinstance(v, str) and LOC.search(v)):
+                if not (isinstance(v, str) and LOC.fullmatch(v.strip())):
                     errs.append(f"{label}: path.{k} sin fichero:línea ({v!r})")
     elif disp == "needs_review":
         gaps = f.get("proof_gaps")

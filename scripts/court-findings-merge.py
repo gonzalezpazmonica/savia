@@ -10,11 +10,18 @@ y sumidero. Cada grupo de 2+ sale como un único hallazgo que:
     la gravedad). Confianza: low/medium/high o numérica; no se mezclan tipos.
 Hallazgos sin duplicado salen intactos. Ficheros distintos nunca se fusionan.
 
-Entrada: lista JSON o {"findings": [...]}. Cada hallazgo exige id, family,
-file, line, severity y confidence; source/control/sink son opcionales (ausente
-= vacío). Una entrada vacía o rota NO sale en silencio: error y exit 3.
+Entrada: lista o {"findings": [...]} en JSON o YAML (el formato real de los
+jueces del tribunal es YAML). Cada hallazgo exige id, file, line, severity y
+una familia: `family`, o si falta, `category` (el campo que sí emiten los
+jueces). `confidence` es opcional (los jueces no la emiten): si se declara en
+algún hallazgo del grupo, se toma la mínima declarada; si en ninguno, la
+salida no la lleva. source/control/sink son opcionales (ausente = vacío). Si el
+informe lleva `judge` en la raíz, cada hallazgo lo hereda. Una entrada vacía o
+rota NO sale en silencio: error y exit 3.
 
-Uso: court-findings-merge.py [informe.json]   (sin argumento lee stdin)
+Uso: court-findings-merge.py [informe ...]   (sin argumento lee stdin)
+  Con varios informes (uno por juez) salen combinados en un único
+  {"findings": [...]} y la fusión actúa entre jueces.
 Variable: COURT_FINDINGS_MERGE=off devuelve la entrada sin tocar (como antes).
 Salida: JSON en stdout, misma forma que la entrada. Exit 0 ok, 3 entrada rota.
 
@@ -27,7 +34,7 @@ import sys
 
 SEVERITY = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 CONF_WORDS = {"low": 0, "medium": 1, "high": 2}
-REQUIRED = ("id", "family", "file", "line", "severity", "confidence")
+REQUIRED = ("id", "file", "line", "severity")
 
 
 class BadInput(Exception):
@@ -47,15 +54,26 @@ def check(f, i):
     for k in REQUIRED:
         if k not in f or f[k] in (None, ""):
             raise BadInput(f"hallazgo #{i + 1} ({f.get('id', '?')}): falta el campo '{k}'")
+    if family(f) == "":
+        raise BadInput(f"hallazgo #{i + 1} ({f['id']}): falta el campo 'family' (o 'category')")
     if f["severity"] not in SEVERITY:
         raise BadInput(f"hallazgo #{i + 1} ({f['id']}): severity '{f['severity']}' desconocida")
-    c = f["confidence"]
+    c = f.get("confidence")
+    if c is None:
+        return
     if isinstance(c, bool) or not (isinstance(c, (int, float)) or c in CONF_WORDS):
         raise BadInput(f"hallazgo #{i + 1} ({f['id']}): confidence '{c}' desconocida")
 
 
+def family(f):
+    for k in ("family", "category"):
+        if f.get(k) not in (None, ""):
+            return str(f[k])
+    return ""
+
+
 def key(f):
-    return (str(f["family"]), norm_file(f["file"]), str(f["line"]),
+    return (family(f), norm_file(f["file"]), str(f["line"]),
             str(f.get("source", "")), str(f.get("control", "")), str(f.get("sink", "")))
 
 
@@ -65,7 +83,8 @@ def conf_rank(c, group_id):
 
 def merge_group(group):
     first = group[0]
-    kinds = {isinstance(g["confidence"], (int, float)) for g in group}
+    confs = [g["confidence"] for g in group if g.get("confidence") is not None]
+    kinds = {isinstance(c, (int, float)) for c in confs}
     if len(kinds) > 1:
         raise BadInput(f"{first['id']}: confidence de tipos mezclados (palabra y número) en un grupo fusionable")
     ids, judges = [], []
@@ -81,7 +100,8 @@ def merge_group(group):
     merged["judges"] = judges
     merged["locations"] = [f"{merged['file']}:{first['line']}"]
     merged["severity"] = max((g["severity"] for g in group), key=SEVERITY.__getitem__)
-    merged["confidence"] = min((g["confidence"] for g in group), key=lambda c: conf_rank(c, first["id"]))
+    if confs:
+        merged["confidence"] = min(confs, key=lambda c: conf_rank(c, first["id"]))
     return merged
 
 
@@ -102,29 +122,59 @@ def merge(findings):
     return out
 
 
-def main(argv):
+def parse(text):
     try:
-        text = open(argv[1], encoding="utf-8").read() if len(argv) > 1 else sys.stdin.read()
+        return json.loads(text)
+    except json.JSONDecodeError as exc_json:
+        try:
+            import yaml
+        except ImportError:
+            raise BadInput(f"JSON ilegible ({exc_json}) y PyYAML no está disponible para YAML")
+        try:
+            return yaml.safe_load(text)
+        except yaml.YAMLError as exc:
+            raise BadInput(f"ni JSON ni YAML legible: {exc}")
+
+
+def load_findings(data):
+    """Devuelve (lista de hallazgos, forma de salida). Hereda `judge` de la raíz."""
+    if isinstance(data, list):
+        return data, None
+    if isinstance(data, dict) and isinstance(data.get("findings"), list):
+        fs = data["findings"]
+        j = data.get("judge")
+        if j:
+            fs = [dict(f, judge=f.get("judge") or j) if isinstance(f, dict) else f for f in fs]
+        return fs, data
+    raise BadInput("la entrada no es una lista ni un objeto con 'findings'")
+
+
+def main(argv):
+    paths = argv[1:]
+    try:
+        texts = [open(p, encoding="utf-8").read() for p in paths] if paths else [sys.stdin.read()]
     except OSError as exc:
         print(json.dumps({"error": f"no se puede leer la entrada: {exc}"}))
         return 3
     if os.environ.get("COURT_FINDINGS_MERGE", "on").lower() == "off":
-        sys.stdout.write(text)
+        sys.stdout.write("".join(texts))
         return 0
     try:
-        if not text.strip():
-            raise BadInput("entrada vacía")
-        try:
-            data = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise BadInput(f"JSON ilegible: {exc}")
-        if isinstance(data, list):
-            result = merge(data)
-        elif isinstance(data, dict) and isinstance(data.get("findings"), list):
-            result = dict(data)
-            result["findings"] = merge(data["findings"])
+        findings, shape = [], None
+        for text in texts:
+            if not text.strip():
+                raise BadInput("entrada vacía")
+            fs, sh = load_findings(parse(text))
+            findings += fs
+            shape = sh if shape is None else shape
+        merged = merge(findings)
+        if len(texts) == 1 and shape is None:
+            result = merged
+        elif len(texts) == 1:
+            result = dict(shape)
+            result["findings"] = merged
         else:
-            raise BadInput("la entrada no es una lista ni un objeto con 'findings'")
+            result = {"findings": merged}
     except BadInput as exc:
         print(json.dumps({"error": str(exc)}, ensure_ascii=False))
         return 3
