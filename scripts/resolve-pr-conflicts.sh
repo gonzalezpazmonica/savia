@@ -149,13 +149,17 @@ if echo "$conflicted" | grep -q '^CHANGELOG.md$'; then
   # 3. Prepend OURS entry to the top (after the header preamble).
   # 4. Merge link tables: append OURS link lines that don't exist in THEIRS.
 
+  # Directorio propio por invocación: con /tmp fijo, resoluciones en paralelo se pisaban el CHANGELOG.
+  tmpd=$(mktemp -d) || { echo "  ERROR: mktemp -d failed" >&2; git merge --abort; exit 3; }
+  trap 'rm -rf -- "$tmpd"' EXIT
+
   # Save OURS and THEIRS versions.
-  git show ":2:CHANGELOG.md" > /tmp/changelog-ours.md
-  git show ":3:CHANGELOG.md" > /tmp/changelog-theirs.md
+  git show ":2:CHANGELOG.md" > "$tmpd/ours.md"
+  git show ":3:CHANGELOG.md" > "$tmpd/theirs.md"
 
   # Find OURS top version entry.
-  ours_top_line=$(grep -nE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' /tmp/changelog-ours.md | head -1 | cut -d: -f1)
-  ours_next_line=$(grep -nE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' /tmp/changelog-ours.md | sed -n '2p' | cut -d: -f1)
+  ours_top_line=$(grep -nE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' "$tmpd/ours.md" | head -1 | cut -d: -f1)
+  ours_next_line=$(grep -nE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' "$tmpd/ours.md" | sed -n '2p' | cut -d: -f1)
 
   if [[ -z "$ours_top_line" || -z "$ours_next_line" ]]; then
     echo "  ERROR: cannot parse OURS CHANGELOG structure" >&2
@@ -163,35 +167,34 @@ if echo "$conflicted" | grep -q '^CHANGELOG.md$'; then
     exit 3
   fi
 
-  ours_entry=$(sed -n "${ours_top_line},$((ours_next_line-1))p" /tmp/changelog-ours.md)
+  ours_entry=$(sed -n "${ours_top_line},$((ours_next_line-1))p" "$tmpd/ours.md")
 
   # Find OURS link line.
   ours_version=$(echo "$ours_entry" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-  ours_link=$(grep -E "^\[${ours_version}\]:" /tmp/changelog-ours.md || echo "")
+  ours_link=$(grep -E "^\[${ours_version}\]:" "$tmpd/ours.md" || echo "")
 
   # Insert OURS entry into THEIRS above the first "## [" header.
-  theirs_header_line=$(grep -nE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' /tmp/changelog-theirs.md | head -1 | cut -d: -f1)
+  theirs_header_line=$(grep -nE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' "$tmpd/theirs.md" | head -1 | cut -d: -f1)
   {
-    sed -n "1,$((theirs_header_line-1))p" /tmp/changelog-theirs.md
+    sed -n "1,$((theirs_header_line-1))p" "$tmpd/theirs.md"
     echo "$ours_entry"
-    sed -n "${theirs_header_line},\$p" /tmp/changelog-theirs.md
-  } > /tmp/changelog-merged.md
+    sed -n "${theirs_header_line},\$p" "$tmpd/theirs.md"
+  } > "$tmpd/merged.md"
 
   # Append OURS link line if not already in THEIRS.
-  if [[ -n "$ours_link" ]] && ! grep -qF "$ours_link" /tmp/changelog-merged.md; then
+  if [[ -n "$ours_link" ]] && ! grep -qF "$ours_link" "$tmpd/merged.md"; then
     # Find the first link line; insert OURS above it (newer on top).
-    first_link_line=$(grep -nE '^\[[0-9]+\.[0-9]+\.[0-9]+\]:' /tmp/changelog-merged.md | head -1 | cut -d: -f1)
+    first_link_line=$(grep -nE '^\[[0-9]+\.[0-9]+\.[0-9]+\]:' "$tmpd/merged.md" | head -1 | cut -d: -f1)
     if [[ -n "$first_link_line" ]]; then
       sed -i "${first_link_line}i\\
-$ours_link" /tmp/changelog-merged.md
+$ours_link" "$tmpd/merged.md"
     else
-      echo "$ours_link" >> /tmp/changelog-merged.md
+      echo "$ours_link" >> "$tmpd/merged.md"
     fi
   fi
 
-  cp /tmp/changelog-merged.md CHANGELOG.md
+  cp "$tmpd/merged.md" CHANGELOG.md
   git add CHANGELOG.md
-  rm -f /tmp/changelog-ours.md /tmp/changelog-theirs.md /tmp/changelog-merged.md
   echo "  CHANGELOG.md resolved (kept OURS v$ours_version entry + link)"
 fi
 
