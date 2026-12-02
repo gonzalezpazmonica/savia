@@ -1,73 +1,119 @@
 #!/usr/bin/env bats
-# SE-548 (PROPOSED): contrato de la spec tras la revisión r1 (HOLD). La spec es el
-# contrato de S1-S5; si pierde una de estas decisiones, la implementación no tiene
-# contra qué medirse. Cada comprobación se puede romper con SPEC=<copia mutada>
-# (SE-456: un test que no puede fallar no vale).
+# SE-548 (PROPOSED): contrato de la spec final. SE-548 extiende SE-488 al caso de los
+# contratos de Yema: reutiliza su verificación y deja aquí solo lo propio de Yema.
+# Cada comprobación se puede romper con SPEC=<copia mutada> (SE-456: un test que no
+# puede fallar no vale). Sustituye a los tres bats de las rondas r1-r3.
 
 setup() {
   REPO_DIR="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SPEC="${SPEC:-$REPO_DIR/docs/specs/SE-548-aprobar-contratos-de-yema-por-pr.spec.md}"
+  SE488="$REPO_DIR/docs/specs/SE-488-approvals-by-pr-merge.spec.md"
   [ -f "$SPEC" ]
 }
 
-# Línea o bloque que empieza por un prefijo literal.
+seccion() { sed -n "/^##\{1,2\} $1/,/^##/p" "$SPEC" | sed '1!{/^##/d}' ; }
 linea() { grep -F -- "$1" "$SPEC" | head -1; }
 
-@test "P1-1: D1 decide cómo viajan las rutas y S4, AC-8 y AC-10 dependen de OQ-3" {
-  sed -n '/^### D1/,/^### D2/p' "$SPEC" | grep -q 'marcadores'
-  linea '- **OQ-3' | grep -q 'bloqueante'
-  linea '| S4 |' | grep -q 'OQ-3'
-  linea '- **AC-8.' | grep -q 'OQ-3'
-  linea '- **AC-10.' | grep -q 'OQ-3'
+@test "extensión: cita SE-488 en related_specs y declara que manda SE-488" {
+  sed -n '1,/^---$/p;' "$SPEC" | grep -q '^related_specs:.*SE-488'
+  grep -q 'manda SE-488' "$SPEC"
+  [ -f "$SE488" ]
 }
 
-@test "P1-2: D3.5 exige cuenta_agentes distinta, autor = cuenta_agentes, fallo cerrado" {
-  sed -n '/^### D2/,/^### D3/p' "$SPEC" | grep -q '"cuenta_agentes"'
-  l=$(grep -E '^5\. \*\*' "$SPEC")
-  grep -q 'cuenta_agentes' <<<"$l"
-  grep -q 'falta o coincide' <<<"$l"
+@test "extensión: reutiliza el verificador y el formato de SE-488, sin segundo formato" {
+  grep -q 'scripts/approval-receipt.py' "$SPEC"
+  grep -q 'yema-contrato' "$SPEC"
+  grep -q 'aprobacion/1' "$SPEC"
+  grep -q 'libro de consumidos' "$SPEC"
+  grep -q 'No crea un segundo formato' "$SPEC"
 }
 
-@test "P1-2: AC de habilitación (credencial inaccesible, ruleset) y N2 cubre credencial compartida" {
-  linea '- **AC-11.' | grep -q 'no es accesible'
-  linea '- **AC-11.' | grep -q 'ruleset'
-  linea '| N2 |' | grep -q 'credencial compartida'
+@test "contradicciones: la tabla anota lo retirado y cita SE-488 R2" {
+  seccion 'Contradicciones' | grep -q 'merged_by'
+  seccion 'Contradicciones' | grep -q 'R2.4'
+  seccion 'Contradicciones' | grep -q 'aprobacion_github'
+  seccion 'Contradicciones' | grep -q 'merge_sha_base'
 }
 
-@test "P2-1: sin ruta personal ni detalle operativo de tokens en la spec pública" {
-  run grep -nE '/home/|tokens de `gh` de los agentes' "$SPEC"
-  [ "$status" -ne 0 ]
+@test "retirado: sin API de merged_by como decisión, sin repo público de contratos ni recibo propio" {
+  ! grep -q 'aprobar-pr' "$SPEC"
+  ! grep -q 'aprobacion_por_pr' "$SPEC"
+  ! grep -q 'descartada' "$SPEC"
+  ! grep -q 'huella_vista' "$SPEC"
+  ! grep -q '{{ESTADO}}' "$SPEC"
 }
 
-@test "P2-2: D4 define materialización y no promete revivir un revocado; D6 no reactiva desde suspendido sin decirlo" {
-  grep -q 'Materialización' "$SPEC"
-  run grep -F 'revivir un contrato revocado exige' "$SPEC"
-  [ "$status" -ne 0 ]
-  linea '| Enmendar C-0010 con C-0009 activo |' | grep -q 'contrato nuevo'
+@test "propio de Yema D1: huella completa de contrato.huella(c) y el contrato no viaja" {
+  seccion 'D1' | grep -q 'contrato.huella'
+  seccion 'D1' | grep -q '64'
+  seccion 'D1' | grep -q 'no viaja'
 }
 
-@test "P2-3: aprobar-pr recibe --huella y N3 la usa" {
-  linea '### D3' | grep -q 'aprobar-pr'
-  grep -q -- '--huella' <(sed -n '/^### D3/,/^### D4/p' "$SPEC")
-  linea '| N3 |' | grep -q -- '--huella'
+@test "propio de Yema D2: contrato activo único, sustituye material y atómico" {
+  seccion 'D2' | grep -q 'sustituye'
+  seccion 'D2' | grep -q 'huella'
+  seccion 'D2' | grep -q 'atómic'
+  seccion 'D2' | grep -q 'puntero `ACTIVO`'
 }
 
-@test "P2-4: errores() es el paso 0 de D3 y AC-1 cuenta once" {
-  sed -n '/^### D3/,/^### D4/p' "$SPEC" | grep -qE '^0\. \*\*.*errores\(\)'
-  linea '- **AC-1.' | grep -q 'once'
+@test "propio de Yema D3: puerta.activo() None tras encender, sustituye obligatorio con puntero" {
+  seccion 'D3' | grep -q 'puerta.activo()'
+  seccion 'D3' | grep -q 'huella_politica'
+  seccion 'D3' | grep -q 'enmienda'
+  seccion 'D3' | grep -qi 'no se puede aprobar desde el estado activo'
 }
 
-@test "P2-5: AC-8 no promete independencia de orden y hay caso N18 de desorden" {
-  run bash -c "grep -F -- '- **AC-8.' '$SPEC' | grep -q 'en cualquier orden de fusión'"
-  [ "$status" -ne 0 ]
-  linea '| N18 |' | grep -q 'orden'
+@test "P1: las precondiciones de Yema van antes de consumir y un orden erróneo no gasta el recibo" {
+  seccion 'D4' | grep -q 'antes de consumir'
+  seccion 'D4' | grep -q 'R2.8'
+  seccion 'D4' | grep -q 'no se consume'
+  seccion 'D4' | grep -q 'sin cola'
 }
 
-@test "P2-6: una PR, un contrato (D3.6)" {
-  grep -E '^6\. \*\*' "$SPEC" | grep -q 'un solo contrato'
+@test "P1: --huella o id erróneos no escriben nada ni descartan el recibo" {
+  seccion 'D4' | grep -q -- '--huella'
+  grep -q 'huella errónea' "$SPEC"
+  grep -q 'id erróneo' "$SPEC"
 }
 
-@test "nit: la cabeza de Yema se cita como verificada, no con fecha de commit falsa" {
-  run grep -F 'main 0ab314c, 2026-12-02' "$SPEC"
-  [ "$status" -ne 0 ]
+@test "P1: fallo tras consumir deja el recibo gastado (R2.8 manda) y ACTIVO intacto" {
+  seccion 'D4' | grep -q 'fallo inyectado'
+  seccion 'D4' | grep -q 'gastado'
+  seccion 'D4' | grep -q 'ACTIVO'
+}
+
+@test "C-0009 y C-0010: tabla de resolución y OQ-2 abierta" {
+  seccion 'D5' | grep -q 'C-0009'
+  seccion 'D5' | grep -q 'C-0010'
+  seccion 'D5' | grep -q 'C-0011'
+  grep -q 'OQ-2' "$SPEC"
+}
+
+@test "D6: yema revocar y suspender siguen sin TTY; no hay reactivar" {
+  seccion 'D6' | grep -q 'revocar'
+  seccion 'D6' | grep -q 'suspender'
+  seccion 'D6' | grep -q 'no existe «reactivar»'
+}
+
+@test "dependencias: R5 de SE-488 y AC-7 son precondición, no se reimplementan" {
+  grep -q 'R5 de SE-488' "$SPEC"
+  grep -q 'AC-7' "$SPEC"
+  grep -q 'tipo `yema-contrato`' "$SPEC"
+}
+
+@test "revisión: núcleo de autoridad, TDD cruzado y PR que fusiona ella" {
+  grep -q 'TDD cruzado' "$SPEC"
+  grep -q 'SE-362' "$SPEC"
+  grep -q 'fusiona la operadora' "$SPEC"
+  grep -q 'Codex' "$SPEC"
+}
+
+@test "privacidad: sin rutas absolutas del equipo ni datos personales" {
+  ! grep -qE '/home/[a-z]+' "$SPEC"
+  ! grep -qE '[A-Za-z0-9._-]+@[A-Za-z0-9.-]+\.(com|es|org)' "$SPEC"
+}
+
+@test "casos negativos propios numerados y con AC que los cubre" {
+  for n in 1 2 3 4 5 6 7 8; do grep -qE "^\| N$n \|" "$SPEC"; done
+  grep -q 'Cada caso N1–N8' "$SPEC"
 }
