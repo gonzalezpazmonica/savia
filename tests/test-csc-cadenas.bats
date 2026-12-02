@@ -153,3 +153,13 @@ run_csc() { # caso [args...]
   [ "$(echo "$output" | pj "round(d['por_modelo']['claude-opus-5-5'],6)")" = "2.0" ]
   [ "$(echo "$output" | pj "d['advertencias']")" = "[]" ]
 }
+
+@test "R-P1-2: api_error con coste >0 es rechazado, no coste útil; su coste va aparte" {
+  run_csc s2 --formato json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | pj "d['rechazados_por_limite']['intentos']")" = "1" ]
+  [ "$(echo "$output" | pj "round(d['cohorte']['coste_usd'],6)")" = "1.0" ]
+  [ "$(echo "$output" | pj "round(d['rechazados_por_limite']['coste_antes_corte_usd'],6)")" = "0.7" ]
+  run_csc s2
+  [[ "$output" == *"antes del corte"* ]]
+}
