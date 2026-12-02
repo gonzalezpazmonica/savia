@@ -33,7 +33,8 @@ Usage:
   memory-prune.sh --confidence-threshold 0.2 --age-days 60
   memory-prune.sh --help
 
-Exit: 0 always (never blocks)
+Exit: 0 (never blocks); 2 if --confidence-threshold is not a decimal in [0,1]
+      or --age-days is not a non-negative integer (fail closed, store untouched)
 USAGE
   exit 0
 }
@@ -45,15 +46,26 @@ while [[ $# -gt 0 ]]; do
     --report) REPORT_ONLY=true; shift ;;
     --quiet) QUIET=true; shift ;;
     --confidence-threshold)
-      CONFIDENCE_THRESHOLD="${2:-$CONFIDENCE_THRESHOLD}"; shift 2 ;;
+      CONFIDENCE_THRESHOLD="${2-}"; shift; [[ $# -gt 0 ]] && shift ;;
     --age-days)
-      AGE_DAYS="${2:-$AGE_DAYS}"; shift 2 ;;
+      AGE_DAYS="${2-}"; shift; [[ $# -gt 0 ]] && shift ;;
     --store) STORE_FILE="${2:-$STORE_FILE}"; shift 2 ;;
     --tombstone) TOMBSTONE_FILE="${2:-$TOMBSTONE_FILE}"; shift 2 ;;
     --help|-h) usage ;;
     *) shift ;;
   esac
 done
+
+# ── Validate numbers (L2/L10: fail closed, never prune more than asked) ──────
+
+if [[ ! "$CONFIDENCE_THRESHOLD" =~ ^(0(\.[0-9]{1,6})?|1(\.0{1,6})?|\.[0-9]{1,6})$ ]]; then
+  log "ERROR: --confidence-threshold must be a decimal in [0,1]: '$CONFIDENCE_THRESHOLD'"
+  exit 2
+fi
+if [[ ! "$AGE_DAYS" =~ ^[0-9]{1,6}$ ]]; then
+  log "ERROR: --age-days must be a non-negative integer: '$AGE_DAYS'"
+  exit 2
+fi
 
 if [[ ! -f "$STORE_FILE" ]]; then
   log "store file not found: $STORE_FILE — nothing to prune"
@@ -184,22 +196,24 @@ report_file="$REPORT_DIR/prune-${report_date}.json"
 
 mkdir -p "$REPORT_DIR"
 
-report_json=$(python3 -c "
-import json
-result = json.loads('''$result''')
+# L2: constant program; every datum travels by argv or stdin, never as code.
+report_json=$(printf '%s' "$result" | python3 -I -c '
+import json, sys
+now_iso, store_file, tombstone_file, threshold, age_days, mode = sys.argv[1:7]
+result = json.loads(sys.stdin.read())
 report = {
-    'ts': '$now_iso',
-    'store_file': '$STORE_FILE',
-    'tombstone_file': '$TOMBSTONE_FILE',
-    'config': {
-        'confidence_threshold': $CONFIDENCE_THRESHOLD,
-        'age_days': ${AGE_DAYS},
-        'mode': '$stats_mode',
+    "ts": now_iso,
+    "store_file": store_file,
+    "tombstone_file": tombstone_file,
+    "config": {
+        "confidence_threshold": float(threshold) if "." in threshold else int(threshold),
+        "age_days": int(age_days),
+        "mode": mode,
     },
-    'stats': result,
+    "stats": result,
 }
 print(json.dumps(report, indent=2, ensure_ascii=False))
-" 2>/dev/null || echo '{"error":"report generation failed"}')
+' "$now_iso" "$STORE_FILE" "$TOMBSTONE_FILE" "$CONFIDENCE_THRESHOLD" "$AGE_DAYS" "$stats_mode" 2>/dev/null || echo '{"error":"report generation failed"}')
 
 echo "$report_json" > "$report_file"
 

@@ -76,3 +76,27 @@ _card() {  # _card <ruta> <entry_id> [ambito]
   [ "$status" -eq 0 ]
   [[ "$output" == *"No conflicts with personal criterion."* ]]
 }
+
+# ── Supervivientes de la auditoría de mutación 2b (B10, B11) ──────────────────
+# Ref: docs/evidence/mutacion/20261129-barridos-b-supervivientes.md
+
+@test "adopt (B10): un ámbito '.*', 'otra|calidad' o 'cal.dad' es literal, no casa con otro ámbito" {
+  printf 'CRIT-001 — Algo\n- ambito: calidad\n' > "$T/CRITERIO.md"
+  for amb in '.*' 'otra|calidad' 'cal.dad'; do
+    _card "$T/card.json" CRIT-900 "$amb"
+    CRITERIO="$T/CRITERIO.md" GATE_SCRIPT="$T/gate-ok.sh" run bash "$REPO/$ADOPT" "$T/card.json" <<< $'n\n'
+    echo "amb=$amb $output"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"No conflicts with personal criterion."* ]]
+    [[ "$output" != *"CONFLICT"* ]]
+  done
+}
+
+@test "adopt (B11): una entrada sin ámbito no choca con todo el criterio personal" {
+  printf 'CRIT-001 — Algo\n- ambito: calidad\n' > "$T/CRITERIO.md"
+  python3 -c 'import json,sys; json.dump({"body_id":"corp","version":"1","entries":[{"id":"CRIT-900","dureza":"blanda","principio":"p"}]}, open(sys.argv[1],"w"))' "$T/card.json"
+  CRITERIO="$T/CRITERIO.md" GATE_SCRIPT="$T/gate-ok.sh" run bash "$REPO/$ADOPT" "$T/card.json" <<< $'n\n'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No conflicts with personal criterion."* ]]
+  [[ "$output" != *"CONFLICT"* ]]
+}
