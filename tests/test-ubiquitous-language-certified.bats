@@ -1,0 +1,209 @@
+#!/usr/bin/env bats
+# tests/test-ubiquitous-language-certified.bats — estado «certified» del glosario (A1)
+# Formato de estado: el de los glosarios SKOS de SaviaDomains,
+#   status: {state: draft|certified, person, date ISO}
+# Nada sale certified por extracción automática; solo la orden --certify.
+# Ref: scripts/extract-domain-entities.py, .claude/skills/ubiquitous-language/SKILL.md
+
+ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
+SCRIPT="$ROOT/scripts/extract-domain-entities.py"
+SKILL="$ROOT/.claude/skills/ubiquitous-language/SKILL.md"
+
+setup() {
+    TMP_DIR="$(mktemp -d)"
+    INPUT_FILE="$TMP_DIR/input.md"
+    cat > "$INPUT_FILE" <<'EOF'
+# Test Domain Document
+
+The Sprint is the core cadence. Each Sprint contains PBIs decomposed into Slices.
+An Era groups several Sprints around a theme. Each PBI has Acceptance Criteria (AC).
+The Sprint velocity is measured in story points. Slices map to vertical cuts of a PBI.
+The Era ends with a retrospective. AC items are verified before closing a Sprint.
+EOF
+    CTX="$TMP_DIR/CONTEXT.md"
+    OUT="$TMP_DIR/output"
+}
+
+teardown() {
+    [[ -n "${TMP_DIR:-}" && -d "$TMP_DIR" ]] && rm -rf "$TMP_DIR"
+}
+
+write_ctx() {  # $1 = celda de estado de la fila Sprint, $2 = definición
+    cat > "$CTX" <<EOF
+# Domain Glossary — t
+
+| Term | Definition | Status |
+|------|------------|--------|
+| Sprint | $2 | $1 |
+EOF
+}
+
+run_ex() {
+    run python3 "$SCRIPT" --project t --input "$INPUT_FILE" --context "$CTX" \
+        --output-dir "$OUT" "$@"
+}
+
+# ── AC1: formato ──────────────────────────────────────────────────────────────
+
+@test "AC1: --certify escribe state, person y date ISO" {
+    write_ctx "stable" "The Sprint is the core cadence"
+    run python3 "$SCRIPT" --project t --context "$CTX" --certify Sprint --person Ana --date 2026-12-02
+    [ "$status" -eq 0 ]
+    grep -F '| Sprint | The Sprint is the core cadence | {state: certified, person: Ana, date: 2026-12-02} |' "$CTX"
+}
+
+@test "AC1: --certify sin --date usa la fecha de hoy en ISO" {
+    write_ctx "[REVIEW]" "The Sprint is the core cadence"
+    run python3 "$SCRIPT" --project t --context "$CTX" --certify Sprint --person Ana
+    [ "$status" -eq 0 ]
+    grep -E "state: certified, person: Ana, date: [0-9]{4}-[0-9]{2}-[0-9]{2}\}" "$CTX"
+}
+
+@test "AC1 neg: --certify sin --person es rechazado y no escribe" {
+    write_ctx "stable" "The Sprint is the core cadence"
+    cp "$CTX" "$TMP_DIR/antes.md"
+    run python3 "$SCRIPT" --project t --context "$CTX" --certify Sprint
+    [ "$status" -ne 0 ]
+    cmp "$CTX" "$TMP_DIR/antes.md"
+}
+
+@test "AC1 neg: --certify con fecha inválida es rechazado y no escribe" {
+    write_ctx "stable" "The Sprint is the core cadence"
+    cp "$CTX" "$TMP_DIR/antes.md"
+    run python3 "$SCRIPT" --project t --context "$CTX" --certify Sprint --person Ana --date 2026-13-45
+    [ "$status" -ne 0 ]
+    cmp "$CTX" "$TMP_DIR/antes.md"
+}
+
+@test "AC1 neg: --certify de un término inexistente es rechazado" {
+    write_ctx "stable" "The Sprint is the core cadence"
+    run python3 "$SCRIPT" --project t --context "$CTX" --certify Nada --person Ana
+    [ "$status" -ne 0 ]
+}
+
+@test "AC1 neg: --certify no se combina con --auto-update" {
+    write_ctx "stable" "The Sprint is the core cadence"
+    run python3 "$SCRIPT" --project t --context "$CTX" --certify Sprint --person Ana --auto-update
+    [ "$status" -ne 0 ]
+}
+
+@test "AC1 neg: certified sin persona en el fichero es rechazado" {
+    write_ctx "{state: certified, date: 2026-12-02}" "The Sprint is the core cadence"
+    run_ex
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"certified"* ]]
+}
+
+@test "AC1 neg: certified con fecha inválida en el fichero es rechazado" {
+    write_ctx "{state: certified, person: Ana, date: ayer}" "The Sprint is the core cadence"
+    run_ex
+    [ "$status" -ne 0 ]
+}
+
+@test "AC1 neg: la palabra certified suelta, sin persona ni fecha, es rechazada" {
+    write_ctx "certified" "The Sprint is the core cadence"
+    run_ex
+    [ "$status" -ne 0 ]
+}
+
+# ── AC2: la extracción nunca certifica ────────────────────────────────────────
+
+@test "AC2: --auto-update no produce ninguna fila certified en un glosario nuevo" {
+    run_ex --auto-update
+    [ "$status" -eq 0 ]
+    [ -f "$CTX" ]
+    ! grep -qi "certified" "$CTX"
+}
+
+@test "AC2: --auto-update no promociona una fila stable a certified" {
+    write_ctx "stable" "The Sprint is the core cadence"
+    run_ex --auto-update
+    [ "$status" -eq 0 ]
+    ! grep -qi "certified" "$CTX"
+    grep -F "| Sprint |" "$CTX" | grep -F "stable"
+}
+
+@test "AC2: --export-glossary no produce filas certified" {
+    run_ex --export-glossary
+    [ "$status" -eq 0 ]
+    ! grep -qi "certified" "$CTX"
+}
+
+# ── AC3: una fila certified no se degrada ─────────────────────────────────────
+
+@test "AC3: reextraer con --auto-update conserva sin cambios la fila certified" {
+    write_ctx "{state: certified, person: Ana, date: 2026-12-02}" "The Sprint is the core cadence"
+    grep -F "| Sprint |" "$CTX" > "$TMP_DIR/fila-antes.txt"
+    run_ex --auto-update
+    [ "$status" -eq 0 ]
+    grep -F "| Sprint |" "$CTX" > "$TMP_DIR/fila-despues.txt"
+    cmp "$TMP_DIR/fila-antes.txt" "$TMP_DIR/fila-despues.txt"
+    ! grep -F "| Sprint |" "$CTX" | grep -F "[REVIEW]"
+}
+
+@test "AC3: --export-glossary conserva la fila certified" {
+    write_ctx "{state: certified, person: Ana, date: 2026-12-02}" "The Sprint is the core cadence"
+    run_ex --export-glossary
+    [ "$status" -eq 0 ]
+    grep -F "{state: certified, person: Ana, date: 2026-12-02}" "$CTX"
+}
+
+@test "AC3: --export-glossary no borra una fila certified que la extracción no menciona" {
+    cat > "$CTX" <<'EOF'
+# Domain Glossary — t
+
+| Term | Definition | Status |
+|------|------------|--------|
+| Zeta | Término no mencionado en el texto | {state: certified, person: Ana, date: 2026-12-02} |
+EOF
+    run_ex --export-glossary
+    [ "$status" -eq 0 ]
+    grep -F "| Zeta |" "$CTX" | grep -F "{state: certified, person: Ana, date: 2026-12-02}"
+}
+
+@test "AC3 neg: definición distinta en una fila certified pasa a [INCONSISTENT] sin sobrescribir" {
+    write_ctx "{state: certified, person: Ana, date: 2026-12-02}" "Otra definición certificada por Ana"
+    run_ex --auto-update
+    [ "$status" -eq 0 ]
+    grep -F "| Sprint |" "$CTX" | grep -F "Otra definición certificada por Ana"
+    grep -F "| Sprint |" "$CTX" | grep -F "[INCONSISTENT]"
+    ! grep -F "The Sprint is the core cadence" "$CTX"
+}
+
+@test "AC3 neg: sin --auto-update el fichero no se toca aunque la definición difiera" {
+    write_ctx "{state: certified, person: Ana, date: 2026-12-02}" "Otra definición certificada por Ana"
+    cp "$CTX" "$TMP_DIR/antes.md"
+    run_ex
+    [ "$status" -eq 0 ]
+    cmp "$CTX" "$TMP_DIR/antes.md"
+}
+
+# ── AC4: el informe cuenta por estado ─────────────────────────────────────────
+
+@test "AC4: el informe cuenta los términos del glosario por estado" {
+    cat > "$CTX" <<'EOF'
+# Domain Glossary — t
+
+| Term | Definition | Status |
+|------|------------|--------|
+| Sprint | The Sprint is the core cadence | {state: certified, person: Ana, date: 2026-12-02} |
+| Era | Ciclo con nombre | stable |
+| PBI | Elemento de backlog | [REVIEW] |
+| Zeta | Otro | [INCONSISTENT] |
+EOF
+    run_ex
+    [ "$status" -eq 0 ]
+    REPORT="$(ls "$OUT"/domain-entity-report-t-*.md)"
+    grep -F -- "- Glossary certified: 1" "$REPORT"
+    grep -F -- "- Glossary stable: 1" "$REPORT"
+    grep -F -- "- Glossary draft: 1" "$REPORT"
+    grep -F -- "- Glossary inconsistent: 1" "$REPORT"
+}
+
+# ── Skill: cita el formato de origen ──────────────────────────────────────────
+
+@test "skill: documenta el estado certified y cita el formato SKOS de SaviaDomains" {
+    grep -q "certified" "$SKILL"
+    grep -q "SaviaDomains" "$SKILL"
+    grep -q "state: certified, person" "$SKILL"
+}
