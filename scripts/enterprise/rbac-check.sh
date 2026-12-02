@@ -34,30 +34,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-emit() {
-  # emit JSON result and exit with code $1
-  local exit_code="$1"
-  shift
-  python3 -c "import json,sys; print(json.dumps(dict(zip(sys.argv[1::2],
-    [v if v not in ('true','false') else v=='true' for v in sys.argv[2::2]]),
-    **{'allowed': $([[ $exit_code -eq 0 ]] && echo 'True' || echo 'False')})
-    ))" "$@" 2>/dev/null || \
-  python3 -c "
-import json, sys
-args = sys.argv[1:]
-d = {}
-for i in range(0, len(args), 2):
-    k, v = args[i], args[i+1]
-    if v in ('true', 'false'):
-        d[k] = (v == 'true')
-    else:
-        d[k] = v
-d['allowed'] = $([[ $exit_code -eq 0 ]] && echo 'True' || echo 'False')
-print(json.dumps(d, indent=2))
-" "$@"
-  exit "$exit_code"
-}
-
 if [[ -z "$USER_SLUG" || -z "$COMMAND_ARG" || -z "$TENANT_SLUG" ]]; then
   python3 -c "import json; print(json.dumps({'allowed': False, 'error': 'missing required arguments: --user, --command, --tenant', 'role': '', 'command': '', 'reason': 'invalid-args', 'tenant': ''}))"
   exit 1
@@ -76,7 +52,9 @@ print(json.dumps({'allowed': False, 'role': '', 'command': sys.argv[1],
 fi
 
 # ---------- check via Python (PyYAML) ----------
-python3 << PYEOF
+# Programa constante con heredoc entre comillas: los datos llegan por argv (L2).
+# Toda forma inesperada deniega con JSON (L10, fallo cerrado).
+python3 -I - "$RBAC_FILE" "$USER_SLUG" "$COMMAND_ARG" "$TENANT_SLUG" <<'PYEOF'
 import json, sys, os
 
 try:
@@ -85,10 +63,15 @@ try:
 except ImportError:
     HAS_YAML = False
 
-rbac_file = "$RBAC_FILE"
-user_slug = "$USER_SLUG"
-command = "$COMMAND_ARG"
-tenant = "$TENANT_SLUG"
+rbac_file, user_slug, command, tenant = sys.argv[1:5]
+
+def deny(reason, role='', error=None):
+    d = {'allowed': False, 'role': role, 'command': command,
+         'reason': reason, 'tenant': tenant}
+    if error is not None:
+        d['error'] = error
+    print(json.dumps(d))
+    sys.exit(1)
 
 def fnmatch_pattern(pattern, command):
     """Simple glob matching: * matches any sequence."""
@@ -119,47 +102,40 @@ def role_allows(roles, role_name, command, visited=None):
     return False
 
 if not HAS_YAML:
-    # Fallback: try simple grep
-    try:
-        with open(rbac_file) as f:
-            content = f.read()
-        # If file mentions the command literally, allow
-        if command in content:
-            print(json.dumps({'allowed': True, 'role': 'unknown', 'command': command,
-                'reason': 'yaml-unavailable-fallback', 'tenant': tenant}))
-            sys.exit(0)
-    except Exception:
-        pass
-    print(json.dumps({'allowed': False, 'role': '', 'command': command,
-        'reason': 'pyyaml-unavailable', 'tenant': tenant,
-        'error': 'PyYAML not installed — cannot parse rbac.yaml'}))
-    sys.exit(1)
+    # Sin parser no hay decision: deniega (antes, mencionar el comando en el
+    # fichero bastaba para permitir).
+    deny('pyyaml-unavailable', error='PyYAML not installed — cannot parse rbac.yaml')
 
 try:
     with open(rbac_file) as f:
         rbac = yaml.safe_load(f)
 except Exception as e:
-    print(json.dumps({'allowed': False, 'role': '', 'command': command,
-        'reason': 'rbac-parse-error', 'tenant': tenant, 'error': str(e)}))
-    sys.exit(1)
+    deny('rbac-parse-error', error=str(e))
 
-roles = rbac.get('roles', {})
-users = rbac.get('users', {})
-
-# Look up user role
-user_info = users.get(user_slug, {})
-user_role = user_info.get('role', '')
+try:
+    roles = rbac.get('roles', {}) or {}
+    users = rbac.get('users', {}) or {}
+    if not isinstance(roles, dict) or not isinstance(users, dict):
+        raise TypeError('roles/users must be mappings')
+    # Look up user role
+    user_info = users.get(user_slug, {}) or {}
+    user_role = user_info.get('role', '') if isinstance(user_info, dict) else ''
+    if not isinstance(user_role, str):
+        raise TypeError('role must be a string')
+except Exception as e:
+    deny('rbac-parse-error', error=str(e))
 
 if not user_role:
-    print(json.dumps({'allowed': False, 'role': '', 'command': command,
-        'reason': 'user-not-found', 'tenant': tenant,
-        'error': f"User '{user_slug}' not found in rbac.yaml"}))
-    sys.exit(1)
+    deny('user-not-found', error=f"User '{user_slug}' not found in rbac.yaml")
 
-allowed = role_allows(roles, user_role, command)
-reason = 'role-allowed' if allowed else 'role-denied'
+try:
+    allowed = role_allows(roles, user_role, command) is True
+except Exception as e:
+    deny('rbac-parse-error', role=user_role, error=str(e))
+if not allowed:
+    deny('role-denied', role=user_role)
 
-print(json.dumps({'allowed': allowed, 'role': user_role, 'command': command,
-    'reason': reason, 'tenant': tenant}))
-sys.exit(0 if allowed else 1)
+print(json.dumps({'allowed': True, 'role': user_role, 'command': command,
+    'reason': 'role-allowed', 'tenant': tenant}))
+sys.exit(0)
 PYEOF
