@@ -14,7 +14,8 @@ Un informe mixto (unos con y otros sin) falla: el formato no se adopta a medias.
 Uso: security-disposition-validate.py <informe.json|yaml> [--expect-ids ID,ID]
   --expect-ids: ids que el juez examinó; cada uno debe aparecer en `findings`
                 (un not_actionable no puede desaparecer del informe).
-Salida: 0 válido (los avisos van a stdout), 1 inválido, 2 uso/lectura.
+Salida: 0 válido (los avisos van a stdout), 1 veredicto inválido (o contenido
+ilegible), 2 uso o fichero que no se puede leer.
 
 Idea adaptada de openai/codex-security (Apache-2.0); reimplementada, sin
 dependencias de ese proyecto. Política de cobertura:
@@ -121,7 +122,10 @@ def main(argv):
         return 2
     try:
         report = load(args[0])
-    except (OSError, ValueError) as exc:
+    except OSError as exc:
+        print(f"error: no se puede leer la entrada: {exc}")
+        return 2
+    except ValueError as exc:
         print(f"error: {exc}")
         return 1
     errs, warns = validate(report, expect)

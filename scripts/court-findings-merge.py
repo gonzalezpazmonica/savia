@@ -8,7 +8,19 @@ y sumidero. Cada grupo de 2+ sale como un único hallazgo que:
     (`locations`, "fichero:línea");
   - toma la gravedad MÁS ALTA y la confianza MÁS BAJA declarada (nunca rebaja
     la gravedad). Confianza: low/medium/high o numérica; no se mezclan tipos.
+Además conserva el veredicto tripartito: `disposition` con precedencia
+confirmed > needs_review > not_actionable (nunca se rebaja un confirmed),
+`path` del primero que lo lleve, `proof_gaps` unidos y, en `merged_from`, la
+prueba y descripción de cada id (counter_evidence, path, proof_gaps,
+description, suggestion).
+Familia común entre jueces: FAMILY_MAP agrupa categorías equivalentes de
+jueces distintos (p. ej. validation de security y edge-case de correctness);
+las categorías sin equivalencia declarada solo se fusionan dentro del mismo
+nombre.
 Hallazgos sin duplicado salen intactos. Ficheros distintos nunca se fusionan.
+Un hallazgo con `line: null` (p. ej. missing-criteria de spec-judge) no es
+fusionable: sale intacto con un aviso en stderr y el tribunal sigue. La clave
+`line` ausente sigue siendo entrada rota.
 
 Entrada: lista o {"findings": [...]} en JSON o YAML (el formato real de los
 jueces del tribunal es YAML). Cada hallazgo exige id, file, line, severity y
@@ -22,7 +34,8 @@ rota NO sale en silencio: error y exit 3.
 Uso: court-findings-merge.py [informe ...]   (sin argumento lee stdin)
   Con varios informes (uno por juez) salen combinados en un único
   {"findings": [...]} y la fusión actúa entre jueces.
-Variable: COURT_FINDINGS_MERGE=off devuelve la entrada sin tocar (como antes).
+Variable: COURT_FINDINGS_MERGE=off devuelve la entrada sin tocar (como antes);
+  con varios informes los combina en un único JSON válido, sin fusionar.
 Salida: JSON en stdout, misma forma que la entrada. Exit 0 ok, 3 entrada rota.
 
 Idea adaptada de openai/codex-security (Apache-2.0); reimplementada, sin
@@ -35,6 +48,14 @@ import sys
 SEVERITY = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 CONF_WORDS = {"low": 0, "medium": 1, "high": 2}
 REQUIRED = ("id", "file", "line", "severity")
+DISP_RANK = {"confirmed": 2, "needs_review": 1, "not_actionable": 0}
+PROOF_KEYS = ("disposition", "counter_evidence", "path", "proof_gaps", "description", "suggestion")
+# categoría de juez -> familia común (equivalencias entre jueces distintos)
+FAMILY_MAP = {
+    "validation": "input-validation", "edge-case": "input-validation",
+    "error-handling": "error-handling", "silent-failure": "error-handling",
+    "complexity": "complexity", "nesting": "complexity", "over-engineering": "complexity",
+}
 
 
 class BadInput(Exception):
@@ -52,6 +73,8 @@ def check(f, i):
     if not isinstance(f, dict):
         raise BadInput(f"hallazgo #{i + 1}: no es un objeto")
     for k in REQUIRED:
+        if k == "line" and k in f and f[k] is None:
+            continue  # línea desconocida: hallazgo no fusionable, no entrada rota
         if k not in f or f[k] in (None, ""):
             raise BadInput(f"hallazgo #{i + 1} ({f.get('id', '?')}): falta el campo '{k}'")
     if family(f) == "":
@@ -66,13 +89,17 @@ def check(f, i):
 
 
 def family(f):
-    for k in ("family", "category"):
-        if f.get(k) not in (None, ""):
-            return str(f[k])
+    if f.get("family") not in (None, ""):
+        return str(f["family"])
+    c = f.get("category")
+    if c not in (None, ""):
+        return FAMILY_MAP.get(str(c), str(c))
     return ""
 
 
-def key(f):
+def key(f, n=0):
+    if f["line"] is None:
+        return ("__sin_linea__", n)
     return (family(f), norm_file(f["file"]), str(f["line"]),
             str(f.get("source", "")), str(f.get("control", "")), str(f.get("sink", "")))
 
@@ -94,7 +121,27 @@ def merge_group(group):
         j = g.get("judge")
         if j and j not in judges:
             judges.append(j)
+    top = max(group, key=lambda g: DISP_RANK.get(g.get("disposition"), -1))
     merged = dict(first)
+    if top.get("disposition") is not None:
+        for k in ("disposition", "counter_evidence", "path"):
+            merged.pop(k, None)
+            if top.get(k) is not None:
+                merged[k] = top[k]
+    if "path" not in merged:
+        withpath = next((g["path"] for g in group if g.get("path")), None)
+        if withpath is not None:
+            merged["path"] = withpath
+    gaps = []
+    for g in group:
+        for gap in g.get("proof_gaps") or []:
+            if gap not in gaps:
+                gaps.append(gap)
+    if gaps:
+        merged["proof_gaps"] = gaps
+    merged["merged_from"] = [
+        dict({"id": g["id"]}, **{k: g[k] for k in PROOF_KEYS if g.get(k) not in (None, "", [])})
+        for g in group]
     merged["file"] = norm_file(first["file"])
     merged["ids"] = ids
     merged["judges"] = judges
@@ -110,10 +157,13 @@ def merge(findings):
         check(f, i)
     groups = {}
     for f in findings:
-        groups.setdefault(key(f), []).append(f)
+        if f["line"] is None:
+            print(f"aviso: {f['id']} sin línea; no se fusiona", file=sys.stderr)
+    for n, f in enumerate(findings):
+        groups.setdefault(key(f, n), []).append(f)
     out, done = [], set()
-    for f in findings:  # conserva el orden de primera aparición
-        k = key(f)
+    for n, f in enumerate(findings):  # conserva el orden de primera aparición
+        k = key(f, n)
         if k in done:
             continue
         done.add(k)
@@ -157,7 +207,17 @@ def main(argv):
         print(json.dumps({"error": f"no se puede leer la entrada: {exc}"}))
         return 3
     if os.environ.get("COURT_FINDINGS_MERGE", "on").lower() == "off":
-        sys.stdout.write("".join(texts))
+        if len(texts) == 1:
+            sys.stdout.write(texts[0])
+            return 0
+        try:
+            allf = []
+            for text in texts:
+                allf += load_findings(parse(text))[0]
+        except BadInput as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 3
+        print(json.dumps({"findings": allf}, ensure_ascii=False))
         return 0
     try:
         findings, shape = [], None
