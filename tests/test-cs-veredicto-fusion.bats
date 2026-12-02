@@ -333,6 +333,136 @@ EOF
   [ "$status" -eq 3 ]
 }
 
+# ── Revisión r1: formato real de los jueces ──────────────────
+
+@test "A2 r1: hallazgo con el formato literal de security-judge (YAML, category, sin family ni confidence) se acepta" {
+  cat > "$TMP/sec.yaml" <<'EOF'
+judge: "security-judge"
+reviewed_at: "2026-12-02T10:00:00Z"
+files_reviewed: ["a.sh"]
+verdict: "fail"
+findings:
+  - id: "SEC-001"
+    file: "a.sh"
+    line: 10
+    severity: "high"
+    category: "injection"
+    description: "entrada sin sanear"
+    suggestion: "validar"
+    auto_fixable: false
+    owasp_ref: "A03:2021"
+summary:
+  total_findings: 1
+EOF
+  run python3 "$MERGE" "$TMP/sec.yaml"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"SEC-001"* ]]
+}
+
+@test "A2 r1: category de dos jueces distintos fusiona como familia común y conserva judges" {
+  cat > "$TMP/sec.yaml" <<'EOF'
+judge: "security-judge"
+findings:
+  - id: "SEC-001"
+    file: "a.sh"
+    line: 10
+    severity: "medium"
+    category: "injection"
+EOF
+  cat > "$TMP/cor.yaml" <<'EOF'
+judge: "correctness-judge"
+findings:
+  - id: "COR-004"
+    file: "./a.sh"
+    line: 10
+    severity: "high"
+    category: "injection"
+EOF
+  run python3 "$MERGE" "$TMP/sec.yaml" "$TMP/cor.yaml"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+f=d["findings"]
+assert len(f)==1, f
+assert f[0]["ids"]==["SEC-001","COR-004"], f
+assert f[0]["judges"]==["security-judge","correctness-judge"], f
+assert f[0]["severity"]=="high", f
+assert "confidence" not in f[0], f
+'
+}
+
+@test "A2 r1: category distinta en la misma ubicación no fusiona" {
+  cat > "$TMP/x.json" <<'EOF'
+{"findings":[
+ {"id":"S1","file":"a.sh","line":1,"severity":"high","category":"injection"},
+ {"id":"S2","file":"a.sh","line":1,"severity":"high","category":"crypto"}
+]}
+EOF
+  run python3 "$MERGE" "$TMP/x.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c 'import json,sys; assert len(json.load(sys.stdin)["findings"])==2'
+}
+
+@test "A2 r1: sin family ni category sigue siendo entrada rota" {
+  echo '{"findings":[{"id":"S1","file":"a.sh","line":1,"severity":"high"}]}' > "$TMP/x.json"
+  run python3 "$MERGE" "$TMP/x.json"
+  [ "$status" -eq 3 ]
+}
+
+@test "A2 r1: confianza declarada se sigue fusionando a la menor aunque otro hallazgo no la declare" {
+  cat > "$TMP/x.json" <<'EOF'
+{"findings":[
+ {"id":"S1","category":"auth","file":"a.sh","line":1,"severity":"high","confidence":"high"},
+ {"id":"S2","category":"auth","file":"a.sh","line":1,"severity":"high"},
+ {"id":"S3","category":"auth","file":"a.sh","line":1,"severity":"low","confidence":"low"}
+]}
+EOF
+  run python3 "$MERGE" "$TMP/x.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c '
+import json,sys
+f=json.load(sys.stdin)["findings"]
+assert len(f)==1 and f[0]["confidence"]=="low", f'
+}
+
+# ── Revisión r1: A1 fichero:línea anclado ────────────────────
+
+@test "A1 r1: path.sink con texto libre que contiene x:1 NO cuenta como fichero:línea" {
+  cat > "$TMP/bad.json" <<'EOF'
+{"findings":[
+ {"id":"SEC-001","file":"a.sh","line":10,"severity":"high","disposition":"confirmed",
+  "path":{"source":"a.sh:5","control":"a.sh:8","sink":"ver http://host:80 quizá"}}
+]}
+EOF
+  run python3 "$VALIDATE" "$TMP/bad.json"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"path.sink"* ]]
+}
+
+@test "A1 r1: rutas con directorios y guiones siguen valiendo como fichero:línea" {
+  cat > "$TMP/ok.json" <<'EOF'
+{"findings":[
+ {"id":"SEC-001","file":"a.sh","line":10,"severity":"high","disposition":"confirmed",
+  "path":{"source":"src/api/v1-x/a.py:5","control":"./b_c.sh:8","sink":"a.sh:10"}}
+]}
+EOF
+  run python3 "$VALIDATE" "$TMP/ok.json"
+  [ "$status" -eq 0 ]
+}
+
+# ── Revisión r1: conexión del validador y del formato en el orquestador ──
+
+@test "A2 r1: court-orchestrator invoca el validador A1 y describe el formato de entrada de la fusión" {
+  f="$REPO_ROOT/.claude/agents/court-orchestrator.md"
+  grep -q "security-disposition-validate.py" "$f"
+  grep -q "category" "$f"
+}
+
+@test "r1: el fragmento de CHANGELOG no dice que los agentes van aparte" {
+  ! grep -q "parche aparte" "$REPO_ROOT/CHANGELOG.d/cs-veredicto-fusion.md"
+}
+
 # ── Atribución ───────────────────────────────────────────────
 
 @test "los scripts citan el origen openai/codex-security Apache-2.0" {
