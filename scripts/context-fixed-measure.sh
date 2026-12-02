@@ -172,7 +172,7 @@ def claude_extra_entries():
             if not f.endswith(".md"): continue
             path = os.path.join(dp, f)
             try:
-                with open(path, encoding="utf-8") as fh: head = fh.read(4096)
+                with open(path, encoding="utf-8") as fh: head = fh.read()
             except (OSError, UnicodeDecodeError): die("fichero ilegible: <fichero local>" if is_ignored(os.path.relpath(path, ROOT)) else "fichero ilegible: " + os.path.relpath(path, ROOT))
             m = re.match(r'---\r?\n(.*?)\r?\n---', head, re.S)
             if m and re.search(r'^paths\s*:', m.group(1), re.M): cond += 1; continue

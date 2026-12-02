@@ -247,7 +247,7 @@ sys.stdout.write('---\n' + 'descripcion: ' + 'x'*5000 + '\npaths: [\"src/**\"]\n
 # Evidencia y CHANGELOG públicos: las cifras publicadas deben coincidir entre sí (P2-a, P2-b, P2-c de la r1).
 EV() { echo "$ROOT/docs/evidence/SE-511-linea-base-frontends-20261201.md"; }
 ev_cell() { # $1 = frontend, $2 = columna (2 versionado, 3 local, 4 total, 5 car/4), sin puntos ni asteriscos
-  grep -E "^\| $1 \|" "$(EV)" | head -1 | awk -F'|' -v c="$2" '{print $c}' | tr -d ' .*'
+  grep -E "^\| $1 \| [0-9]" "$(EV)" | head -1 | awk -F'|' -v c="$2" '{print $c}' | tr -d ' .*'
 }
 
 @test "evidencia: Versionado + Local = TOTAL en cada frontend (la columna Local es TOTAL - Versionado)" {
@@ -267,7 +267,7 @@ ev_cell() { # $1 = frontend, $2 = columna (2 versionado, 3 local, 4 total, 5 car
 }
 
 @test "evidencia: la explicación de la cifra del worktree nombra los cuatro locales ausentes" {
-  linea=$(grep -E "^En un worktree" "$(EV)")
+  linea=$(grep -F "En un worktree" "$(EV)")
   [[ "$linea" == *perfil* ]] && [[ "$linea" == *"memoria externa"* ]]
   [[ "$linea" == *CLAUDE.local.md* ]] && [[ "$linea" == *pm-config.local.md* ]]
 }

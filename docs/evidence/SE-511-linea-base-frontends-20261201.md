@@ -31,10 +31,10 @@ No hay tokenizador exacto de Claude disponible en local. Límite del proxy: la c
 
 | Frontend | Versionado (cal) | Local (cal) | **TOTAL cal** | TOTAL car/4 |
 |---|---|---|---|---|
-| Claude Code | 7.104 | 10.476 | **17.577** | 9.667 |
-| OpenCode | 28.095 | 6.642 | **34.735** | 19.104 |
+| Claude Code | 7.104 | 10.473 | **17.577** | 9.667 |
+| OpenCode | 28.095 | 6.640 | **34.735** | 19.104 |
 
-En un worktree (sin perfil ni memoria externa, que son gitignored) bajan a 11.930 (Claude Code) y 29.391 (OpenCode): la parte versionada no cambia.
+Local = TOTAL − Versionado (el TOTAL redondea una sola vez sobre los caracteres totales; sumar techos por pieza daría 3 y 2 más). En un worktree (sin perfil, memoria externa, `CLAUDE.local.md` ni `.claude/rules/pm-config.local.md`, que son gitignored) bajan a 11.930 (Claude Code) y 29.391 (OpenCode): la parte versionada no cambia.
 
 ### Claude Code
 
