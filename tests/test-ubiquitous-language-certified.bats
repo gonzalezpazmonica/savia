@@ -326,3 +326,10 @@ EOF
     [ "$status" -eq 0 ]
     grep -F '| Sprint | Iteration a | [INCONSISTENT] {state: certified, person: Ana, date: 2026-12-02} | nota-uno |' "$CTX"
 }
+
+@test "export (R1 nit): una fila previa de dos columnas se exporta como [REVIEW], no con la celda vacía" {
+    printf '# Domain Glossary — t\n\n| Term | Definition |\n|------|------------|\n| Sprint | The Sprint is the core cadence |\n' > "$CTX"
+    run_ex --export-glossary
+    [ "$status" -eq 0 ]
+    grep -F "| Sprint |" "$CTX" | grep -F "[REVIEW]"
+}
