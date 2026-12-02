@@ -627,3 +627,101 @@ assert [f["id"] for f in d]==["SEC-001","AUD-001"], d
   [ "$status" -eq 0 ]
   [ "$output" == "$(cat "$TMP/sec1.json")" ]
 }
+
+# ── r1 tercera pasada: P2-1 atribución y veto de seguridad, P2-3 proof_gaps ──
+
+mk_sec_cor() {
+  cat > "$TMP/c.json" <<'EOT'
+{"judge":"correctness-judge","findings":[{"id":"COR-001","category":"edge-case","file":"a.py","line":10,"severity":"medium","description":"empty list not handled","auto_fixable":true}]}
+EOT
+  cat > "$TMP/s.json" <<'EOT'
+{"judge":"security-judge","findings":[{"id":"SEC-001","category":"validation","file":"a.py","line":10,"severity":"high","owasp_ref":"A03:2021","description":"input not validated","auto_fixable":false}]}
+EOT
+}
+
+@test "A2 r3 P2-1: la gravedad alta de security manda en los campos principales, en los dos órdenes" {
+  mk_sec_cor
+  for order in "$TMP/c.json $TMP/s.json" "$TMP/s.json $TMP/c.json"; do
+    run python3 "$MERGE" $order
+    [ "$status" -eq 0 ]
+    echo "$output" | python3 -c '
+import json,sys
+f=json.load(sys.stdin)["findings"][0]
+assert f["id"]=="SEC-001", f
+assert f["judge"]=="security-judge", f
+assert f["category"]=="validation", f
+assert f["owasp_ref"]=="A03:2021", f
+assert f["severity"]=="high", f
+'
+  done
+}
+
+@test "A2 r3 P2-1: merged_from conserva juez, gravedad, categoría, owasp_ref y auto_fixable de cada id" {
+  mk_sec_cor
+  run python3 "$MERGE" "$TMP/c.json" "$TMP/s.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c '
+import json,sys
+f=json.load(sys.stdin)["findings"][0]
+m={e["id"]:e for e in f["merged_from"]}
+assert m["SEC-001"]["judge"]=="security-judge" and m["SEC-001"]["severity"]=="high", m
+assert m["SEC-001"]["owasp_ref"]=="A03:2021" and m["SEC-001"]["category"]=="validation", m
+assert m["SEC-001"]["auto_fixable"] is False, m
+assert m["COR-001"]["judge"]=="correctness-judge" and m["COR-001"]["severity"]=="medium", m
+assert m["COR-001"]["auto_fixable"] is True, m
+'
+}
+
+@test "A2 r3 P2-1: con gravedad empatada gana security en los campos principales, en los dos órdenes" {
+  mk_sec_cor
+  sed -i 's/"medium"/"high"/' "$TMP/c.json"
+  for order in "$TMP/c.json $TMP/s.json" "$TMP/s.json $TMP/c.json"; do
+    run python3 "$MERGE" $order
+    [ "$status" -eq 0 ]
+    echo "$output" | python3 -c '
+import json,sys
+f=json.load(sys.stdin)["findings"][0]
+assert f["judge"]=="security-judge" and f["id"]=="SEC-001", f
+'
+  done
+}
+
+@test "A2 r3 P2-1: si correctness dice high y security medium, el veto es distinguible por merged_from" {
+  mk_sec_cor
+  sed -i 's/"medium"/"high"/; ' "$TMP/c.json"
+  sed -i 's/"high"/"medium"/' "$TMP/s.json"
+  run python3 "$MERGE" "$TMP/s.json" "$TMP/c.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c '
+import json,sys
+f=json.load(sys.stdin)["findings"][0]
+assert f["judge"]=="correctness-judge", f
+sec=[e for e in f["merged_from"] if e["judge"]=="security-judge"]
+assert len(sec)==1 and sec[0]["severity"]=="medium", f
+'
+}
+
+@test "A2 r3 P2-1: court-orchestrator evalúa el veto sobre merged_from con judge security-judge" {
+  grep -q 'merged_from.*security-judge' "$BATS_TEST_DIRNAME/../.claude/agents/court-orchestrator.md"
+}
+
+@test "A2 r3 P2-3: un confirmed fusionado no hereda proof_gaps arriba (quedan en merged_from)" {
+  cat > "$TMP/a.json" <<'EOT'
+{"judge":"security-judge","findings":[{"id":"SEC-1","category":"injection","file":"a.sh","line":4,"severity":"high","disposition":"confirmed"}]}
+EOT
+  cat > "$TMP/b.json" <<'EOT'
+{"judge":"security-auditor","findings":[{"id":"AUD-1","category":"injection","file":"a.sh","line":4,"severity":"high","disposition":"needs_review","proof_gaps":["falta la entrada real"]}]}
+EOT
+  for order in "$TMP/a.json $TMP/b.json" "$TMP/b.json $TMP/a.json"; do
+    run python3 "$MERGE" $order
+    [ "$status" -eq 0 ]
+    echo "$output" | python3 -c '
+import json,sys
+f=json.load(sys.stdin)["findings"][0]
+assert f["disposition"]=="confirmed", f
+assert "proof_gaps" not in f, f
+m={e["id"]:e for e in f["merged_from"]}
+assert m["AUD-1"]["proof_gaps"]==["falta la entrada real"], m
+'
+  done
+}
