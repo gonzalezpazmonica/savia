@@ -333,3 +333,8 @@ EOF
     [ "$status" -eq 0 ]
     grep -F "| Sprint |" "$CTX" | grep -F "[REVIEW]"
 }
+
+@test "skill (R1 P2-3): describe el disparador real de [INCONSISTENT] y que conserva el estado certified" {
+    grep -F "explícita" "$SKILL"
+    grep -F "{state: certified, person, date}" "$SKILL"
+}
