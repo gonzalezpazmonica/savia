@@ -156,6 +156,18 @@ op_started() {
   [ "$status" -eq 0 ]
 }
 
+@test "session_id se resuelve sin arrancar python3 (coste por hook)" {
+  fake="$BATS_TEST_TMPDIR/fakebin"; mkdir -p "$fake"
+  printf '#!/bin/sh\necho used >"%s/python-used"\nexit 1\n' "$BATS_TEST_TMPDIR" >"$fake/python3"
+  chmod +x "$fake/python3"
+  PATH="$fake:$PATH" OPENCODE_SESSION_ID="ffeeddccbbaa" CLAUDE_SESSION_ID="" \
+    run bash "$SCRIPT" sdd.phase kind=sdd status=ok
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/python-used" ]
+  run jq -e '.session_id == "ffeeddcc"' "$SAVIA_TELEMETRY_FILE"
+  [ "$status" -eq 0 ]
+}
+
 @test "sin sesión no se emite session_id" {
   env -u CLAUDE_SESSION_ID -u OPENCODE_SESSION_ID bash "$SCRIPT" agent.started agent_name=x
   run jq -e 'has("session_id") | not' "$SAVIA_TELEMETRY_FILE"

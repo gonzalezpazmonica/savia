@@ -1,0 +1,33 @@
+workflow	job	paso	guion	obligatorio
+ci.yml	validate	SE-487: clon limpio neutral (ficheros de arranque)	scripts/validate-critical-facts-cap.sh	desconocido
+ci.yml	validate	SE-487: clon limpio neutral (ficheros de arranque)	scripts/generate-critical-facts.sh	desconocido
+ci.yml	validate	Generate derived artifacts (SE-501)	scripts/derived.sh	desconocido
+ci.yml	validate	SE-253: Changelog spec-field check (warn -- promoted to block after Sprint 30)	scripts/changelog-spec-field-check.sh	desconocido
+ci.yml	validate	SE-253 errata: Validate opencode.json schema keys	scripts/opencode-config-validate.sh	desconocido
+ci.yml	validate	SE-257: Memory liveness check	scripts/memory-liveness-check.sh	desconocido
+ci.yml	validate	Run workspace test suite (mock mode)	scripts/test-workspace.sh	desconocido
+ci.yml	eval-lint	Run eval-lint (SE-316 golden sets)	scripts/eval-lint.sh	desconocido
+ci.yml	scope-creep	Run scope-creep-check (SE-315)	scripts/spec-resolve.sh	desconocido
+ci.yml	scope-creep	Run scope-creep-check (SE-315)	scripts/scope-creep-check.sh	desconocido
+ci.yml	incident-rca-eval	Run RCA synthetic suite (SE-323 S3)	scripts/rca-eval-runner.sh	desconocido
+ci.yml	blast-radius	Run blast-radius on PR diff (SE-318 S2)	scripts/blast-radius.sh	desconocido
+ci.yml	vault-graph	Run vault-links extract+validate (SE-325)	scripts/vault-links.sh	desconocido
+ci.yml	bats-tests	Generate derived artifacts (SE-501)	scripts/derived.sh	desconocido
+ci.yml	bats-tests	Derived generation verified (SE-501)	scripts/derived.sh	desconocido
+ci.yml	bats-tests	Agent permission levels gate	scripts/validate-agent-permissions.sh	desconocido
+ci.yml	bats-tests	Generated artifacts fresh	scripts/validate-ci-local.sh	desconocido
+ci.yml	bats-tests	Generate BATS dependency map	scripts/ci-bats-deps.sh	desconocido
+ci.yml	bats-tests	Select BATS tests based on changes	scripts/ci-select-bats.sh	desconocido
+ci.yml	bats-tests	Run test quality audit	scripts/audit-test-quality.sh	desconocido
+ci.yml	bats-tests	Gate: Test Quality (SPEC-055 — all tests >= 80)	scripts/ci-test-quality-gate.sh	desconocido
+ci.yml	bats-tests	Run coverage report	scripts/coverage-report.sh	desconocido
+ci.yml	bats-tests	Run security scan	scripts/security-scan.sh	desconocido
+ci.yml	bats-tests	Run vulnerability scan	scripts/vuln-scan.sh	desconocido
+ci.yml	bats-tests	Run extended CI checks	scripts/ci-extended-checks.sh	desconocido
+ci.yml	skill-agent-plugins-gate	Run skill-audit --agent-plugins --strict	scripts/skill-audit.sh	desconocido
+ci.yml	hook-perf-gate	Run hook latency benchmark (strict — fail if any hook > 200ms)	scripts/hook-latency-bench.sh	desconocido
+ci.yml	agent-sync-check	SE-253 Agent sync guard — verify .claude/agents ↔ .opencode/agents	scripts/agents-catalog-sync.sh	desconocido
+ci.yml	standards-compliance	SE-311 Standards Compliance Gate (determinista, diff final)	scripts/standards-compliance-gate.sh	desconocido
+evals-ci.yaml	deepeval-skills	Run paired-delta vs baseline	scripts/evals-runner.sh	desconocido
+evals-ci.yaml	deepeval-skills	Check delta threshold	scripts/evals-paired-delta.py	desconocido
+savia-e2e.yml	e2e-mock	Run structure tests	scripts/test-savia-e2e-harness.sh	desconocido
