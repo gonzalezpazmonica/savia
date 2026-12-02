@@ -96,9 +96,11 @@ Reglas:
   `python3 scripts/extract-domain-entities.py --project X --certify TERM --person NOMBRE [--date YYYY-MM-DD]`
   (sin `--date`, la de hoy). No se combina con `--auto-update`.
 - Al reextraer, una fila `certified` no se degrada a `[REVIEW]` y se conserva
-  tal cual. Si la extracción propone una definición distinta, la fila pasa a
-  `[INCONSISTENT]` con la definición certificada intacta; recertificar es
-  decisión de la persona.
+  tal cual. Solo pasa a `[INCONSISTENT]` si la fuente trae una fila explícita
+  `| Term | Definition |` con otra definición; la frase que la heurística
+  infiere no lo provoca. La celda conserva `{state: certified, person, date}`
+  y la definición certificada queda intacta; recertificar es decisión de la
+  persona.
 - El informe cuenta los términos del glosario por estado (certified, stable,
   draft, inconsistent).
 
