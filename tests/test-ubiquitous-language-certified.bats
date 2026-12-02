@@ -39,7 +39,7 @@ EOF
 }
 
 add_source_table() {  # la fuente trae una definición explícita de Sprint
-    printf '\n| Term | Definition |\n|------|------------|\n| Sprint | The Sprint is the core cadence |\n' >> "$INPUT_FILE"
+    printf '\n| Term | Definition |\n|------|------------|\n| Sprint | Cadencia fija de dos semanas |\n' >> "$INPUT_FILE"
 }
 
 run_ex() {
@@ -222,6 +222,15 @@ EOF
     [ "$status" -eq 0 ]
     REPORT="$(ls "$OUT"/domain-entity-report-t-*.md)"
     grep -F -- "- Glossary stable: 1" "$REPORT"
+}
+
+@test "AC4 (R1 P2-1): una fila con estado existing (salida antigua del export) cuenta como stable" {
+    write_ctx "existing" "The Sprint is the core cadence"
+    run_ex
+    [ "$status" -eq 0 ]
+    REPORT="$(ls "$OUT"/domain-entity-report-t-*.md)"
+    grep -F -- "- Glossary stable: 1" "$REPORT"
+    grep -F -- "- Glossary draft: 0" "$REPORT"
 }
 
 @test "export (R1 P2-2): --export-glossary no degrada stable ni [INCONSISTENT]" {

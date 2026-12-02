@@ -166,7 +166,13 @@ def parse_status(cell: str) -> dict:
                             "{state: certified, person: <name>, date: YYYY-MM-DD}")
     if low == "[inconsistent]":
         return {"state": "inconsistent", "person": "", "date": "", "raw": raw}
-    if low == "stable":
+    if low.startswith("[inconsistent]"):
+        # [INCONSISTENT] {state: certified, person, date}: keeps who certified and when
+        rest = raw[len("[inconsistent]"):].strip()
+        prev = parse_status(rest) if rest else {"person": "", "date": ""}
+        return {"state": "inconsistent", "person": prev["person"], "date": prev["date"],
+                "raw": raw}
+    if low in ("stable", "existing"):
         return {"state": "stable", "person": "", "date": "", "raw": raw}
     return {"state": "draft", "person": "", "date": "", "raw": raw}
 
@@ -249,6 +255,27 @@ def infer_definition(term: str, text: str) -> str:
     return "[REVIEW]"
 
 
+def source_definitions(text: str) -> dict[str, str]:
+    """Explicit definitions in the source: rows of a `| Term | Definition |` table."""
+    defs: dict[str, str] = {}
+    in_table = False
+    for line in text.splitlines():
+        if re.match(r'\s*\|\s*Term\s*\|', line, re.I):
+            in_table = True
+            continue
+        if not in_table:
+            continue
+        if not line.lstrip().startswith("|"):
+            in_table = False
+            continue
+        if re.match(r'\s*\|[\s:|-]+\|?\s*$', line):
+            continue
+        parts = [p.strip() for p in line.strip().strip("|").split("|")]
+        if len(parts) >= 2 and parts[0] and parts[1]:
+            defs[parts[0].lower()] = parts[1]
+    return defs
+
+
 def classify_term(
     term: str,
     count: int,
@@ -258,14 +285,16 @@ def classify_term(
 ) -> tuple[str, str]:
     """Return (status, definition).
 
-    A certified row keeps its definition; if the text now yields a different
-    definition the status is "inconsistent" (the certified one is not replaced).
+    A certified row keeps its definition; it becomes "inconsistent" only when
+    the source states an explicit, different definition of the term (a
+    `| Term | Definition |` row). The first-sentence heuristic never overrides
+    a human definition. The certified one is not replaced.
     """
     key = term.lower()
     if certified and key in certified:
         current = certified[key]["definition"]
-        inferred = infer_definition(term, text)
-        if inferred != "[REVIEW]" and norm_def(inferred) != norm_def(current):
+        explicit = source_definitions(text).get(key)
+        if explicit is not None and norm_def(explicit) != norm_def(current):
             return "inconsistent", current
         return "existing", current
     if key in existing:
@@ -356,7 +385,7 @@ def mark_inconsistent(rows: list[dict], context_path: Path) -> int:
         elif in_table and line.startswith("|") and not line.startswith("|---"):
             parts = [p.strip() for p in line.strip("|").split("|")]
             if len(parts) >= 3 and parts[0].lower() in targets and parts[2].startswith("{"):
-                line = f"| {parts[0]} | {parts[1]} | [INCONSISTENT] |"
+                line = f"| {parts[0]} | {parts[1]} | [INCONSISTENT] {parts[2]} |"
                 changed += 1
         elif in_table and not line.startswith("|"):
             in_table = False
@@ -400,9 +429,11 @@ def auto_update_context(context_path: Path, rows: list[dict], project: str) -> i
 
 
 def export_glossary(project: str, rows: list[dict], context_path: Path,
-                    certified_rows: dict[str, dict] | None = None) -> Path:
+                    certified_rows: dict[str, dict] | None = None,
+                    context_rows: dict[str, dict] | None = None) -> Path:
     """Generate projects/{slug}/CONTEXT.md from extracted rows (Slice 1)."""
     certified_rows = certified_rows or {}
+    context_rows = context_rows or {}
     context_path.parent.mkdir(parents=True, exist_ok=True)
     stamp = date.today().isoformat()
     lines = [
@@ -416,9 +447,13 @@ def export_glossary(project: str, rows: list[dict], context_path: Path,
     ]
     for r in rows:
         defn = r["definition"].replace("|", "\\|")
-        status = r["status"] if r["status"] == "existing" else "[REVIEW]"
+        prev = context_rows.get(r["term"].lower())
+        status = "[REVIEW]"
+        if r["status"] == "existing":
+            status = prev["raw"] if prev and prev["state"] in ("stable", "inconsistent") else "existing"
         if r.get("certified_raw"):
-            status = r["certified_raw"] if r["status"] == "existing" else "[INCONSISTENT]"
+            status = (r["certified_raw"] if r["status"] == "existing"
+                      else f"[INCONSISTENT] {r['certified_raw']}")
         lines.append(f"| {r['term']} | {defn} | {status} |")
     exported = {r["term"].lower() for r in rows}
     for key, old in certified_rows.items():
@@ -566,7 +601,7 @@ def main() -> None:
 
     # Slice 1: --export-glossary
     if args.export_glossary:
-        glossary_path = export_glossary(args.project, rows, context_path, certified)
+        glossary_path = export_glossary(args.project, rows, context_path, certified, context_rows)
         print(f"  Glossary exported → {glossary_path}")
 
     # Slice 2: --sync-graph
