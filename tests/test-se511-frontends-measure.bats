@@ -231,3 +231,43 @@ PY
   want=$(git -C "$ROOT" ls-files '.claude/rules/*.md' | wc -l | tr -d ' ')
   [ "$n" -ge 1 ] && [ "$n" = "$want" ]
 }
+
+@test "frontends: una regla con frontmatter de más de 4096 bytes y paths: al final es condicional" {
+  mkroot
+  mkdir -p "$T/r/.claude/rules"
+  python3 -c "
+import sys
+sys.stdout.write('---\n' + 'descripcion: ' + 'x'*5000 + '\npaths: [\"src/**\"]\n---\ncuerpo\n')" > "$T/r/.claude/rules/larga.md"
+  CONTEXT_FIXED_ROOT="$T/r" run --separate-stderr bash "$S" --frontends --json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq_py 'd["frontends"]["claude"]["conditional_rules"]')" = "1" ]
+  [ "$(echo "$output" | jq_py 'sum(1 for p in d["frontends"]["claude"]["pieces"] if p["name"].startswith(".claude/rules/"))')" = "0" ]
+}
+
+# Evidencia y CHANGELOG públicos: las cifras publicadas deben coincidir entre sí (P2-a, P2-b, P2-c de la r1).
+EV() { echo "$ROOT/docs/evidence/SE-511-linea-base-frontends-20261201.md"; }
+ev_cell() { # $1 = frontend, $2 = columna (2 versionado, 3 local, 4 total, 5 car/4), sin puntos ni asteriscos
+  grep -E "^\| $1 \|" "$(EV)" | head -1 | awk -F'|' -v c="$2" '{print $c}' | tr -d ' .*'
+}
+
+@test "evidencia: Versionado + Local = TOTAL en cada frontend (la columna Local es TOTAL - Versionado)" {
+  for f in "Claude Code" "OpenCode"; do
+    v=$(ev_cell "$f" 3); l=$(ev_cell "$f" 4); t=$(ev_cell "$f" 5)
+    [ -n "$v" ] && [ -n "$l" ] && [ -n "$t" ]
+    [ $((v + l)) -eq "$t" ]
+  done
+}
+
+@test "CHANGELOG: la línea base publicada coincide con el TOTAL cal de la evidencia" {
+  cc=$(ev_cell "Claude Code" 5); oc=$(ev_cell "OpenCode" 5)
+  f="$ROOT/CHANGELOG.d/se511-medicion-frontends.md"
+  fmt() { python3 -c "print(f'{int($1):,}'.replace(',', '.'))"; }
+  grep -q "$(fmt "$cc") (Claude Code)" "$f"
+  grep -q "$(fmt "$oc") (OpenCode)" "$f"
+}
+
+@test "evidencia: la explicación de la cifra del worktree nombra los cuatro locales ausentes" {
+  linea=$(grep -E "^En un worktree" "$(EV)")
+  [[ "$linea" == *perfil* ]] && [[ "$linea" == *"memoria externa"* ]]
+  [[ "$linea" == *CLAUDE.local.md* ]] && [[ "$linea" == *pm-config.local.md* ]]
+}
