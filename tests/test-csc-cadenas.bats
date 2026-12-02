@@ -143,3 +143,13 @@ run_csc() { # caso [args...]
   after="$(git status --porcelain | wc -l)"
   [ "$before" = "$after" ]
 }
+
+# ── Revisión r0: P1-1 (coste acumulado por session_id) ──────────────
+
+@test "R-P1-1: dos result de la misma session_id (acumulado) cuentan el último, sesiones distintas suman" {
+  run_csc s1 --formato json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | pj "round(d['cohorte']['coste_usd'],6)")" = "2.0" ]
+  [ "$(echo "$output" | pj "round(d['por_modelo']['claude-opus-5-5'],6)")" = "2.0" ]
+  [ "$(echo "$output" | pj "d['advertencias']")" = "[]" ]
+}
