@@ -1,0 +1,343 @@
+#!/usr/bin/env bats
+# test-cs-veredicto-fusion.bats
+#
+# A1: validación del veredicto tripartito (disposition + proof_gaps).
+# A2: fusión sin pérdida de hallazgos del tribunal por clave de instancia.
+# Idea adaptada de openai/codex-security (Apache-2.0); reimplementada aquí.
+
+REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+VALIDATE="$REPO_ROOT/scripts/security-disposition-validate.py"
+MERGE="$REPO_ROOT/scripts/court-findings-merge.py"
+
+setup() {
+  TMP="$(mktemp -d)"
+}
+
+teardown() {
+  rm -rf "$TMP"
+}
+
+# ── A1: positivos ────────────────────────────────────────────────────────────
+
+@test "A1: informe con confirmed, needs_review y not_actionable válidos pasa" {
+  cat > "$TMP/ok.json" <<'EOF'
+{"findings":[
+ {"id":"SEC-001","file":"a.sh","line":10,"severity":"high","confidence":"high",
+  "disposition":"confirmed","proof_gaps":[],
+  "path":{"source":"a.sh:5","control":"a.sh:8","sink":"a.sh:10"}},
+ {"id":"SEC-002","file":"b.sh","line":3,"severity":"medium","confidence":"low",
+  "disposition":"needs_review","proof_gaps":["no consta si el valor llega sin sanear desde la API"]},
+ {"id":"SEC-003","file":"c.sh","line":7,"severity":"low","confidence":"medium",
+  "disposition":"not_actionable","counter_evidence":"c.sh:6 valida con allowlist antes del sumidero"}
+]}
+EOF
+  run python3 "$VALIDATE" "$TMP/ok.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "A1: informe antiguo sin campos nuevos pasa con aviso" {
+  cat > "$TMP/old.json" <<'EOF'
+{"findings":[{"id":"SEC-001","file":"a.sh","line":1,"severity":"high","confidence":"high"}]}
+EOF
+  run python3 "$VALIDATE" "$TMP/old.json"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"aviso"* ]]
+}
+
+@test "A1: acepta YAML además de JSON" {
+  cat > "$TMP/ok.yaml" <<'EOF'
+findings:
+  - id: SEC-002
+    file: b.sh
+    line: 3
+    severity: medium
+    confidence: low
+    disposition: needs_review
+    proof_gaps:
+      - "falta saber si el cliente controla el parámetro"
+EOF
+  run python3 "$VALIDATE" "$TMP/ok.yaml"
+  [ "$status" -eq 0 ]
+}
+
+# ── A1: negativos ────────────────────────────────────────────────────────────
+
+@test "A1: needs_review con proof_gaps vacío falla" {
+  echo '{"findings":[{"id":"S1","disposition":"needs_review","proof_gaps":[]}]}' > "$TMP/r.json"
+  run python3 "$VALIDATE" "$TMP/r.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"proof_gaps"* ]]
+}
+
+@test "A1: needs_review con proof_gaps solo en blanco falla" {
+  echo '{"findings":[{"id":"S1","disposition":"needs_review","proof_gaps":["  "]}]}' > "$TMP/r.json"
+  run python3 "$VALIDATE" "$TMP/r.json"
+  [ "$status" -ne 0 ]
+}
+
+@test "A1: needs_review sin el campo proof_gaps falla" {
+  echo '{"findings":[{"id":"S1","disposition":"needs_review"}]}' > "$TMP/r.json"
+  run python3 "$VALIDATE" "$TMP/r.json"
+  [ "$status" -ne 0 ]
+}
+
+@test "A1: confirmed sin ruta fichero:línea falla" {
+  echo '{"findings":[{"id":"S1","disposition":"confirmed"}]}' > "$TMP/r.json"
+  run python3 "$VALIDATE" "$TMP/r.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"fichero:línea"* ]]
+}
+
+@test "A1: confirmed con ruta sin número de línea falla" {
+  echo '{"findings":[{"id":"S1","disposition":"confirmed","path":{"source":"a.sh","control":"a.sh:8","sink":"a.sh:10"}}]}' > "$TMP/r.json"
+  run python3 "$VALIDATE" "$TMP/r.json"
+  [ "$status" -ne 0 ]
+}
+
+@test "A1: confirmed con ruta incompleta (sin sumidero) falla" {
+  echo '{"findings":[{"id":"S1","disposition":"confirmed","path":{"source":"a.sh:1","control":"a.sh:8"}}]}' > "$TMP/r.json"
+  run python3 "$VALIDATE" "$TMP/r.json"
+  [ "$status" -ne 0 ]
+}
+
+@test "A1: not_actionable sin contraprueba falla" {
+  echo '{"findings":[{"id":"S1","disposition":"not_actionable"}]}' > "$TMP/r.json"
+  run python3 "$VALIDATE" "$TMP/r.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"counter_evidence"* ]]
+}
+
+@test "A1: not_actionable ausente del informe falla (--expect-ids)" {
+  echo '{"findings":[{"id":"S1","disposition":"needs_review","proof_gaps":["x concreto"]}]}' > "$TMP/r.json"
+  run python3 "$VALIDATE" "$TMP/r.json" --expect-ids S1,S2
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"S2"* ]]
+}
+
+@test "A1: summary.not_actionable no coincide con los hallazgos falla" {
+  cat > "$TMP/r.json" <<'EOF'
+{"findings":[{"id":"S1","disposition":"not_actionable","counter_evidence":"a.sh:2 control efectivo"}],
+ "summary":{"not_actionable":2}}
+EOF
+  run python3 "$VALIDATE" "$TMP/r.json"
+  [ "$status" -ne 0 ]
+}
+
+@test "A1: disposition fuera del conjunto falla" {
+  echo '{"findings":[{"id":"S1","disposition":"maybe"}]}' > "$TMP/r.json"
+  run python3 "$VALIDATE" "$TMP/r.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"maybe"* ]]
+}
+
+@test "A1: informe mixto (unos con disposition y otros sin) falla" {
+  echo '{"findings":[{"id":"S1","disposition":"needs_review","proof_gaps":["dato concreto"]},{"id":"S2"}]}' > "$TMP/r.json"
+  run python3 "$VALIDATE" "$TMP/r.json"
+  [ "$status" -ne 0 ]
+}
+
+@test "A1: entrada ilegible falla" {
+  echo 'no es json {' > "$TMP/r.json"
+  run python3 "$VALIDATE" "$TMP/r.json"
+  [ "$status" -ne 0 ]
+}
+
+# ── A2: positivos ────────────────────────────────────────────────────────────
+
+mk_dup() {
+  cat > "$TMP/dup.json" <<'EOF'
+{"findings":[
+ {"id":"SEC-001","judge":"security-judge","family":"injection","file":"a.sh","line":10,
+  "severity":"medium","confidence":"high","source":"argv","control":"none","sink":"eval"},
+ {"id":"AUD-007","judge":"security-auditor","family":"injection","file":"a.sh","line":10,
+  "severity":"high","confidence":"medium","source":"argv","control":"none","sink":"eval"}
+]}
+EOF
+}
+
+@test "A2: mismo fichero, línea, familia y sumidero de dos jueces: un hallazgo con ambos ids y gravedad máxima" {
+  mk_dup
+  run python3 "$MERGE" "$TMP/dup.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c '
+import sys, json
+d = json.load(sys.stdin)
+f = d["findings"]
+assert len(f) == 1, f
+assert sorted(f[0]["ids"]) == ["AUD-007", "SEC-001"], f
+assert f[0]["severity"] == "high", f
+assert f[0]["confidence"] == "medium", f
+assert sorted(f[0]["judges"]) == ["security-auditor", "security-judge"], f
+assert f[0]["locations"] == ["a.sh:10"], f
+'
+}
+
+@test "A2: entrada sin duplicados sale idéntica" {
+  cat > "$TMP/uniq.json" <<'EOF'
+{"findings":[
+ {"id":"SEC-001","family":"injection","file":"a.sh","line":10,"severity":"low","confidence":"high","sink":"eval"},
+ {"id":"SEC-002","family":"auth","file":"b.sh","line":4,"severity":"high","confidence":"low","sink":"x"}
+]}
+EOF
+  run python3 "$MERGE" "$TMP/uniq.json"
+  [ "$status" -eq 0 ]
+  python3 - "$TMP/uniq.json" "$output" <<'EOF'
+import sys, json
+assert json.load(open(sys.argv[1])) == json.loads(sys.argv[2])
+EOF
+}
+
+@test "A2: con la fusión desactivada la salida es idéntica a la entrada" {
+  mk_dup
+  COURT_FINDINGS_MERGE=off run python3 "$MERGE" "$TMP/dup.json"
+  [ "$status" -eq 0 ]
+  python3 - "$TMP/dup.json" "$output" <<'EOF'
+import sys, json
+assert json.load(open(sys.argv[1])) == json.loads(sys.argv[2])
+EOF
+}
+
+@test "A2: acepta una lista JSON desnuda" {
+  mk_dup
+  python3 -c 'import json;print(json.dumps(json.load(open("'"$TMP"'/dup.json"))["findings"]))' > "$TMP/list.json"
+  run python3 "$MERGE" "$TMP/list.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c 'import sys,json; d=json.load(sys.stdin); assert isinstance(d,list) and len(d)==1, d'
+}
+
+# ── A2: negativos ────────────────────────────────────────────────────────────
+
+@test "A2: misma familia en a.sh:10 y b.sh:10 no se fusionan" {
+  cat > "$TMP/f.json" <<'EOF'
+{"findings":[
+ {"id":"S1","family":"injection","file":"a.sh","line":10,"severity":"low","confidence":"high","sink":"eval"},
+ {"id":"S2","family":"injection","file":"b.sh","line":10,"severity":"low","confidence":"high","sink":"eval"}
+]}
+EOF
+  run python3 "$MERGE" "$TMP/f.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c 'import sys,json; assert len(json.load(sys.stdin)["findings"])==2'
+}
+
+@test "A2: misma ubicación con sumidero distinto no se fusionan" {
+  cat > "$TMP/s.json" <<'EOF'
+{"findings":[
+ {"id":"S1","family":"injection","file":"a.sh","line":10,"severity":"low","confidence":"high","sink":"eval"},
+ {"id":"S2","family":"injection","file":"a.sh","line":10,"severity":"low","confidence":"high","sink":"curl"}
+]}
+EOF
+  run python3 "$MERGE" "$TMP/s.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c 'import sys,json; assert len(json.load(sys.stdin)["findings"])==2'
+}
+
+@test "A2: misma ubicación con fuente o control distintos no se fusionan" {
+  cat > "$TMP/c.json" <<'EOF'
+{"findings":[
+ {"id":"S1","family":"injection","file":"a.sh","line":10,"severity":"low","confidence":"high","source":"argv","control":"none","sink":"eval"},
+ {"id":"S2","family":"injection","file":"a.sh","line":10,"severity":"low","confidence":"high","source":"env","control":"none","sink":"eval"},
+ {"id":"S3","family":"injection","file":"a.sh","line":10,"severity":"low","confidence":"high","source":"argv","control":"allowlist","sink":"eval"}
+]}
+EOF
+  run python3 "$MERGE" "$TMP/c.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c 'import sys,json; assert len(json.load(sys.stdin)["findings"])==3'
+}
+
+@test "A2: fusionar gravedad alta y baja nunca da baja (en cualquier orden)" {
+  for pair in "low high" "high low"; do
+    set -- $pair
+    cat > "$TMP/o.json" <<EOF
+{"findings":[
+ {"id":"S1","family":"auth","file":"a.sh","line":1,"severity":"$1","confidence":"high","sink":"x"},
+ {"id":"S2","family":"auth","file":"a.sh","line":1,"severity":"$2","confidence":"high","sink":"x"}
+]}
+EOF
+    run python3 "$MERGE" "$TMP/o.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | python3 -c 'import sys,json; f=json.load(sys.stdin)["findings"]; assert len(f)==1 and f[0]["severity"]=="high", f'
+  done
+}
+
+@test "A2: confianza numérica fusiona a la menor" {
+  cat > "$TMP/n.json" <<'EOF'
+{"findings":[
+ {"id":"S1","family":"auth","file":"a.sh","line":1,"severity":"high","confidence":0.9,"sink":"x"},
+ {"id":"S2","family":"auth","file":"a.sh","line":1,"severity":"high","confidence":0.4,"sink":"x"}
+]}
+EOF
+  run python3 "$MERGE" "$TMP/n.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c 'import sys,json; f=json.load(sys.stdin)["findings"]; assert f[0]["confidence"]==0.4, f'
+}
+
+@test "A2: fusiona tres y conserva todos los ids sin repetir" {
+  cat > "$TMP/t.json" <<'EOF'
+{"findings":[
+ {"id":"S1","judge":"j1","family":"auth","file":"./a.sh","line":1,"severity":"low","confidence":"high","sink":"x"},
+ {"id":"S2","judge":"j2","family":"auth","file":"a.sh","line":1,"severity":"critical","confidence":"high","sink":"x"},
+ {"id":"S1","judge":"j3","family":"auth","file":"a.sh","line":1,"severity":"medium","confidence":"low","sink":"x"}
+]}
+EOF
+  run python3 "$MERGE" "$TMP/t.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c '
+import sys,json
+f=json.load(sys.stdin)["findings"]
+assert len(f)==1, f
+assert f[0]["ids"]==["S1","S2"], f
+assert f[0]["severity"]=="critical" and f[0]["confidence"]=="low", f
+'
+}
+
+@test "A2: entrada vacía informa error, no sale en silencio" {
+  : > "$TMP/e.json"
+  run python3 "$MERGE" "$TMP/e.json"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"error"* ]]
+}
+
+@test "A2: objeto sin findings informa error" {
+  echo '{}' > "$TMP/e.json"
+  run python3 "$MERGE" "$TMP/e.json"
+  [ "$status" -eq 3 ]
+}
+
+@test "A2: hallazgo con campos ausentes informa la entrada rota" {
+  echo '{"findings":[{"id":"S1","family":"auth","file":"a.sh"}]}' > "$TMP/e.json"
+  run python3 "$MERGE" "$TMP/e.json"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"line"* ]]
+}
+
+@test "A2: gravedad desconocida informa error y no fusiona" {
+  echo '{"findings":[{"id":"S1","family":"auth","file":"a.sh","line":1,"severity":"enorme","confidence":"high"}]}' > "$TMP/e.json"
+  run python3 "$MERGE" "$TMP/e.json"
+  [ "$status" -eq 3 ]
+}
+
+@test "A2: confianza de tipos mezclados en un mismo grupo informa error" {
+  cat > "$TMP/m.json" <<'EOF'
+{"findings":[
+ {"id":"S1","family":"auth","file":"a.sh","line":1,"severity":"high","confidence":"high","sink":"x"},
+ {"id":"S2","family":"auth","file":"a.sh","line":1,"severity":"high","confidence":0.5,"sink":"x"}
+]}
+EOF
+  run python3 "$MERGE" "$TMP/m.json"
+  [ "$status" -eq 3 ]
+}
+
+@test "A2: JSON ilegible informa error" {
+  echo '{rota' > "$TMP/e.json"
+  run python3 "$MERGE" "$TMP/e.json"
+  [ "$status" -eq 3 ]
+}
+
+# ── Atribución ───────────────────────────────────────────────
+
+@test "los scripts citan el origen openai/codex-security Apache-2.0" {
+  grep -q "openai/codex-security" "$VALIDATE"
+  grep -q "Apache-2.0" "$VALIDATE"
+  grep -q "openai/codex-security" "$MERGE"
+  grep -q "Apache-2.0" "$MERGE"
+}
