@@ -395,7 +395,8 @@ def mark_inconsistent(rows: list[dict], context_path: Path) -> int:
         elif in_table and line.startswith("|") and not line.startswith("|---"):
             parts = split_row(line)
             if len(parts) >= 3 and parts[0].lower() in targets and parts[2].startswith("{"):
-                line = f"| {parts[0]} | {parts[1]} | [INCONSISTENT] {parts[2]} |"
+                extra = "".join(f" {p} |" for p in parts[3:])
+                line = f"| {parts[0]} | {parts[1]} | [INCONSISTENT] {parts[2]} |{extra}"
                 changed += 1
         elif in_table and not line.startswith("|"):
             in_table = False
