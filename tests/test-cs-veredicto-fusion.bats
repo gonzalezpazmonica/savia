@@ -471,3 +471,159 @@ EOF
   grep -q "openai/codex-security" "$MERGE"
   grep -q "Apache-2.0" "$MERGE"
 }
+
+# ── Revisión r1 (segunda ronda): veredicto y prueba no se pierden en la fusión ──
+
+mk_disp_reports() {
+  cat > "$TMP/sec1.json" <<'EOT'
+{"judge":"security-judge","findings":[
+ {"id":"SEC-001","category":"injection","file":"a.sh","line":10,"severity":"low",
+  "disposition":"not_actionable","counter_evidence":"a.sh:9 valida con allowlist"}]}
+EOT
+  cat > "$TMP/aud1.json" <<'EOT'
+{"judge":"security-auditor","findings":[
+ {"id":"AUD-001","category":"injection","file":"a.sh","line":10,"severity":"high",
+  "disposition":"confirmed","path":{"source":"a.sh:5","control":"a.sh:8","sink":"a.sh:10"}}]}
+EOT
+}
+
+@test "A2 r2 P2-A: confirmed gana a not_actionable aunque no vaya primero y conserva su ruta" {
+  mk_disp_reports
+  run python3 "$MERGE" "$TMP/sec1.json" "$TMP/aud1.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)["findings"]
+assert len(d)==1, d
+f=d[0]
+assert f["disposition"]=="confirmed", f
+assert f["path"]["sink"]=="a.sh:10", f
+'
+}
+
+@test "A2 r2 P2-A: el resultado no depende del orden de los informes" {
+  mk_disp_reports
+  run python3 "$MERGE" "$TMP/aud1.json" "$TMP/sec1.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c '
+import json,sys
+f=json.load(sys.stdin)["findings"][0]
+assert f["disposition"]=="confirmed", f
+assert f["path"]["source"]=="a.sh:5", f
+'
+}
+
+@test "A2 r2 P2-A: needs_review gana a not_actionable y se unen los proof_gaps" {
+  cat > "$TMP/x.json" <<'EOT'
+{"findings":[
+ {"id":"S1","category":"auth","file":"a.sh","line":1,"severity":"medium","disposition":"not_actionable","counter_evidence":"a.sh:0 control"},
+ {"id":"S2","category":"auth","file":"a.sh","line":1,"severity":"medium","disposition":"needs_review","proof_gaps":["falta saber A"]},
+ {"id":"S3","category":"auth","file":"a.sh","line":1,"severity":"medium","disposition":"needs_review","proof_gaps":["falta saber B"]}
+]}
+EOT
+  run python3 "$MERGE" "$TMP/x.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c '
+import json,sys
+f=json.load(sys.stdin)["findings"][0]
+assert f["disposition"]=="needs_review", f
+assert f["proof_gaps"]==["falta saber A","falta saber B"], f
+'
+}
+
+@test "A2 r2 P2-A: merged_from conserva la prueba y la descripción de cada id" {
+  mk_disp_reports
+  run python3 "$MERGE" "$TMP/sec1.json" "$TMP/aud1.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c '
+import json,sys
+f=json.load(sys.stdin)["findings"][0]
+m={e["id"]:e for e in f["merged_from"]}
+assert set(m)=={"SEC-001","AUD-001"}, m
+assert m["SEC-001"]["counter_evidence"]=="a.sh:9 valida con allowlist", m
+assert m["AUD-001"]["path"]["sink"]=="a.sh:10", m
+'
+}
+
+# ── P2-B: familia común entre jueces ──
+
+@test "A2 r2 P2-B: categorías equivalentes de jueces distintos (validation / edge-case) se fusionan" {
+  cat > "$TMP/s.json" <<'EOT'
+{"judge":"security-judge","findings":[{"id":"SEC-1","category":"validation","file":"a.sh","line":4,"severity":"medium"}]}
+EOT
+  cat > "$TMP/c.json" <<'EOT'
+{"judge":"correctness-judge","findings":[{"id":"COR-1","category":"edge-case","file":"a.sh","line":4,"severity":"high"}]}
+EOT
+  run python3 "$MERGE" "$TMP/s.json" "$TMP/c.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)["findings"]
+assert len(d)==1, d
+assert d[0]["ids"]==["SEC-1","COR-1"], d
+assert d[0]["severity"]=="high", d
+'
+}
+
+@test "A2 r2 P2-B: categorías sin equivalencia declarada no se fusionan (injection vs logic-error)" {
+  cat > "$TMP/s.json" <<'EOT'
+{"judge":"security-judge","findings":[{"id":"SEC-1","category":"injection","file":"a.sh","line":4,"severity":"medium"}]}
+EOT
+  cat > "$TMP/c.json" <<'EOT'
+{"judge":"correctness-judge","findings":[{"id":"COR-1","category":"logic-error","file":"a.sh","line":4,"severity":"high"}]}
+EOT
+  run python3 "$MERGE" "$TMP/s.json" "$TMP/c.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c '
+import json,sys
+assert len(json.load(sys.stdin)["findings"])==2
+'
+}
+
+# ── P2-C: line null no detiene el tribunal ──
+
+@test "A2 r2 P2-C: un hallazgo con line null sale intacto con aviso y sin abortar" {
+  cat > "$TMP/n.json" <<'EOT'
+{"judge":"spec-judge","findings":[
+ {"id":"SPEC-1","category":"missing-criteria","file":"spec.md","line":null,"severity":"medium"},
+ {"id":"SPEC-2","category":"missing-criteria","file":"spec.md","line":null,"severity":"low"}]}
+EOT
+  run python3 "$MERGE" "$TMP/n.json"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"aviso"* ]]
+  [[ "$output" == *"SPEC-1"* ]]
+  [[ "$output" == *"SPEC-2"* ]]
+}
+
+@test "A2 r2 P2-C: la clave line ausente sigue siendo entrada rota" {
+  echo '{"findings":[{"id":"S1","family":"auth","file":"a.sh","severity":"low"}]}' > "$TMP/e.json"
+  run python3 "$MERGE" "$TMP/e.json"
+  [ "$status" -eq 3 ]
+}
+
+# ── P2-D: exit 2 para lectura ──
+
+@test "A1 r2 P2-D: un fichero inexistente devuelve 2 (uso/lectura), no 1 (veredicto inválido)" {
+  run python3 "$VALIDATE" "$TMP/no-existe.json"
+  [ "$status" -eq 2 ]
+}
+
+# ── P2-E: fusión desactivada con varios informes ──
+
+@test "A2 r2 P2-E: COURT_FINDINGS_MERGE=off con varios informes produce un único JSON válido sin fusionar" {
+  mk_disp_reports
+  COURT_FINDINGS_MERGE=off run python3 "$MERGE" "$TMP/sec1.json" "$TMP/aud1.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)["findings"]
+assert [f["id"] for f in d]==["SEC-001","AUD-001"], d
+'
+}
+
+@test "A2 r2 P2-E: COURT_FINDINGS_MERGE=off con un informe lo devuelve sin tocar" {
+  mk_disp_reports
+  COURT_FINDINGS_MERGE=off run python3 "$MERGE" "$TMP/sec1.json"
+  [ "$status" -eq 0 ]
+  [ "$output" == "$(cat "$TMP/sec1.json")" ]
+}
