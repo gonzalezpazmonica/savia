@@ -36,6 +36,16 @@ EOF
   exit 1
 }
 
+# err_json <mensaje> [validas]: error JSON a stderr codificado con jq (clase L5):
+# una banda o un tipo de gate con comillas no rompe el objeto ni añade claves.
+err_json() {
+  if [[ $# -ge 2 ]]; then
+    jq -cn --arg error "$1" --arg validas "$2" '{error:$error, validas:$validas}' >&2
+  else
+    jq -cn --arg error "$1" '{error:$error}' >&2
+  fi
+}
+
 # Parse args
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -51,7 +61,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-[[ -z "$BANDA" ]] && { echo '{"error":"--banda es obligatorio"}' >&2; exit 1; }
+[[ -z "$BANDA" ]] && { err_json "--banda es obligatorio"; exit 1; }
 
 # Normalize
 BANDA=$(echo "$BANDA" | tr '[:lower:]' '[:upper:]')
@@ -64,7 +74,7 @@ for b in $ALL_BANDS; do
 done
 
 if ! $valid; then
-  echo "{\"error\":\"banda inválida: $BANDA\",\"validas\":\"$ALL_BANDS\"}" >&2
+  err_json "banda inválida: $BANDA" "$ALL_BANDS"
   exit 2
 fi
 
@@ -73,7 +83,7 @@ if [[ -n "${GATE_TYPE:-}" ]]; then
   case "$GATE_TYPE" in
     security|confidencialidad|linea_roja)
       if [[ "$BANDA" == "RESERVAS" ]]; then
-        echo "{\"error\":\"RESERVAS rechazada: gate de frontera ($GATE_TYPE) no admite banda intermedia (CRIT-023)\"}" >&2
+        err_json "RESERVAS rechazada: gate de frontera ($GATE_TYPE) no admite banda intermedia (CRIT-023)"
         exit 1
       fi
       ;;
@@ -82,19 +92,19 @@ fi
 
 # Validate RESERVAS must have owner (AC-2.3)
 if [[ "$BANDA" == "RESERVAS" && -z "$OWNER" ]]; then
-  echo "{\"error\":\"RESERVAS requiere --owner (dueño del follow-up)\"}" >&2
+  err_json "RESERVAS requiere --owner (dueño del follow-up)"
   exit 1
 fi
 
 # Validate non-PASA must have motivo
 if [[ "$BANDA" != "PASA" && "$BANDA" != "ENDURECIDA" && "$BANDA" != "APROBAR" && -z "$MOTIVO" ]]; then
-  echo "{\"error\":\"banda $BANDA requiere --motivo\"}" >&2
+  err_json "banda $BANDA requiere --motivo"
   exit 1
 fi
 
 # Validate dimensiones JSON
 if ! echo "$DIMENSIONES_JSON" | python3 -m json.tool >/dev/null 2>&1; then
-  echo "{\"error\":\"--dimensiones no es JSON válido\"}" >&2
+  err_json "--dimensiones no es JSON válido"
   exit 1
 fi
 
