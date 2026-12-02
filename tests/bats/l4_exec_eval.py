@@ -81,6 +81,15 @@ def jq_value(path: str, stdout: str):
         return NOT_JSON
 
 
+def link_lib(orig: str, script: str) -> None:
+    """Una copia mutada fuera del repo carga su lib/ hermana (p. ej. scripts/lib/uint.sh)
+    como el original: se enlaza la lib/ del original junto a la copia si no hay ninguna."""
+    src = os.path.join(os.path.dirname(os.path.abspath(orig)), "lib")
+    dst = os.path.join(os.path.dirname(script), "lib")
+    if os.path.abspath(orig) != script and os.path.isdir(src) and not os.path.lexists(dst):
+        os.symlink(src, dst)
+
+
 def run_case(case: dict, overrides: dict, base_tmp: str) -> str | None:
     """Devuelve None si cumple, o el motivo de la discrepancia."""
     agg = case["aggregate"]
@@ -128,6 +137,7 @@ def run_case(case: dict, overrides: dict, base_tmp: str) -> str | None:
     if not os.path.isfile(script):
         raise Invalid(f"script ausente: {script}")
     script = os.path.abspath(script)
+    link_lib(agg["script"], script)
     args = [sub(text(a, "args"), d) for a in agg.get("args") or []]
     cwd = sub(text(agg["cwd"], "cwd"), d) if "cwd" in agg else None
     if cwd is not None and not os.path.isdir(cwd):

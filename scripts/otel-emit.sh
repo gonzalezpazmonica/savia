@@ -46,11 +46,11 @@ else
 fi
 
 # ── Sesión ───────────────────────────────────────────────────────────────────
-SESSION_ID="$(python3 -c "
-import os
-s = os.environ.get('CLAUDE_SESSION_ID') or os.environ.get('OPENCODE_SESSION_ID') or ''
-print(s[:8])
-" 2>/dev/null)"
+# En bash puro: 15 emisores llaman a este script, varios desde hooks, y
+# arrancar python3 solo para truncar la variable costaba más que el resto.
+# ":-" trata vacío como ausente, igual que el "or" de Python que sustituye.
+SESSION_ID="${CLAUDE_SESSION_ID:-${OPENCODE_SESSION_ID:-}}"
+SESSION_ID="${SESSION_ID:0:8}"
 
 # ── SE-313 S5: redacción ─────────────────────────────────────────────────────
 # SAVIA_TELEMETRY_REDACT=1 → solo {schema, ts, event}. Nunca contiene PII.

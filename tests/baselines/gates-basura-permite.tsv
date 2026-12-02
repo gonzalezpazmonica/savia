@@ -1,0 +1,5 @@
+# Lista base L10 regla 2: PERMITE heredados de main ante entrada basura (hook<TAB>entrada).
+# Generada con scripts/gates-basura-sweep.sh sobre main 7a66d1a37 (2026-11-29): 0 PERMITE.
+# Un PERMITE nuevo hace fallar tests/test-gates-basura-bloquea.bats; uno de esta lista que
+# ya no permite solo avisa. Solo se añaden filas con issue y arreglo propuesto en
+# docs/evidence/barridos/20261129-gates-basura.md.
