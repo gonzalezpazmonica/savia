@@ -269,3 +269,140 @@ assert re.fullmatch(r"[0-9a-f]{16}", d["query_hash"]), d' "$(LOG)"
   SAVIA_DISCOVERY_TELEMETRY=on feed vault_search sv >/dev/null
   [ "$(lines)" -eq 1 ]
 }
+
+# ── Nombres reales de Claude Code, grep por Bash y resto de vault_* (P3 an-vaults) ──
+# Claude Code emite Grep/Glob/Read/Bash con mayúscula y mcp__savia-vaults__vault_*;
+# el comando de Bash llega en tool_input.command.
+
+cc_bash() { python3 -c 'import json,sys;print(json.dumps({"tool_name":"Bash","session_id":sys.argv[2],"tool_input":{"command":sys.argv[1]}}))' "$1" "$2"; }
+feed_bash() { bash "$HOOK" <<< "$(cc_bash "$1" "$2")"; }
+
+@test "Claude Code: turno Grep → vault_search da order_ok=false" {
+  feed Grep c1 >/dev/null; feed mcp__savia-vaults__vault_search c1 >/dev/null
+  [ "$(lines)" -eq 1 ]
+  [ "$(field order_ok)" = "false" ]
+  [ "$(field first_tools)" = "Grep,mcp__savia-vaults__vault_search" ]
+}
+
+@test "Claude Code: Read y Glob tambien cuentan como busqueda en ficheros" {
+  feed Read c2 >/dev/null; feed mcp__savia-vaults__vault_read c2 >/dev/null
+  [ "$(field order_ok)" = "false" ]
+  feed Glob c3 >/dev/null; feed mcp__savia-vaults__vault_search c3 >/dev/null
+  [ "$(field order_ok)" = "false" ]
+}
+
+@test "Claude Code: tres Grep/Glob/Read sin conocimiento consolidan order_ok=false" {
+  feed Glob c4 >/dev/null; feed Read c4 >/dev/null; feed Grep c4 >/dev/null
+  [ "$(lines)" -eq 1 ]
+  [ "$(field order_ok)" = "false" ]
+}
+
+@test "Claude Code: Bash, Edit y Write no son busqueda en ficheros" {
+  feed Bash c5 >/dev/null; feed Edit c5 >/dev/null; feed Write c5 >/dev/null
+  feed mcp__savia-vaults__vault_search c5 >/dev/null
+  [ "$(field order_ok)" = "true" ]
+}
+
+@test "grep por Bash cuenta como busqueda y se registra distinto de la herramienta Grep" {
+  feed_bash "grep -rn SE-335 docs/" c6 >/dev/null
+  feed Grep c6 >/dev/null
+  feed mcp__savia-vaults__vault_search c6 >/dev/null
+  [ "$(field order_ok)" = "false" ]
+  [ "$(field first_tools)" = "Bash:grep,Grep,mcp__savia-vaults__vault_search" ]
+}
+
+@test "rg, find y git grep por Bash tambien son busqueda, tambien tras una tuberia" {
+  feed_bash "rg -n foo" c7 >/dev/null
+  feed_bash "cd docs && find . -name '*.md'" c7 >/dev/null
+  feed_bash "git log --oneline | git grep -n x" c7 >/dev/null
+  [ "$(lines)" -eq 1 ]
+  [ "$(field order_ok)" = "false" ]
+  [ "$(field first_tools)" = "Bash:rg,Bash:find,Bash:git-grep" ]
+}
+
+@test "un Bash que no busca se registra como Bash y no penaliza" {
+  feed_bash "bash scripts/validate-ci-local.sh --quick" c8 >/dev/null
+  feed_bash "echo grep" c8 >/dev/null
+  feed mcp__savia-vaults__vault_rag c8 >/dev/null
+  [ "$(field order_ok)" = "true" ]
+  [ "$(field first_tools)" = "Bash,Bash,mcp__savia-vaults__vault_rag" ]
+}
+
+@test "memory-store recall por Bash es herramienta de conocimiento" {
+  feed_bash "bash scripts/memory-store.sh recall vaults" c9 >/dev/null
+  [ "$(lines)" -eq 1 ]
+  [ "$(field order_ok)" = "true" ]
+  [ "$(field first_tools)" = "Bash:memory-recall" ]
+}
+
+@test "vault_rag y el resto de vault_* de consulta cierran el turno con order_ok=true" {
+  n=0
+  for t in vault_rag vault_query vault_files vault_introspect vault_tags vault_stats \
+           vault_health vault_log vault_diff vault_wikilink_health vault_rag_status; do
+    n=$((n+1))
+    feed "mcp__savia-vaults__$t" "v$n" >/dev/null
+    [ "$(lines)" -eq "$n" ] || { echo "no emite con $t"; return 1; }
+    [ "$(field order_ok)" = "true" ] || { echo "order_ok != true con $t"; return 1; }
+  done
+}
+
+@test "un turno solo con vault_rag cuenta como turno de conocimiento" {
+  feed mcp__savia-vaults__vault_rag c10 >/dev/null
+  [ "$(lines)" -eq 1 ]
+  [ "$(field first_tools)" = "mcp__savia-vaults__vault_rag" ]
+}
+
+@test "las vault_* que escriben o reindexan no cierran el turno" {
+  for t in vault_write vault_rag_sync vault_index; do feed "mcp__savia-vaults__$t" c11 >/dev/null; done
+  [ ! -f "$(LOG)" ]
+}
+
+@test "grep por Bash tras asignaciones, sudo, command, time, env, nice, bash -c y xargs con opciones" {
+  n=0
+  while IFS='|' read -r want cmd; do
+    n=$((n+1))
+    feed_bash "$cmd" "p$n" >/dev/null
+    feed mcp__savia-vaults__vault_search "p$n" >/dev/null
+    got=$(field first_tools)
+    [ "$got" = "Bash:$want,mcp__savia-vaults__vault_search" ] || { echo "cmd=[$cmd] got=[$got]"; return 1; }
+    [ "$(field order_ok)" = "false" ] || { echo "order_ok != false con [$cmd]"; return 1; }
+  done <<'CASES'
+grep|LC_ALL=C grep -r x .
+grep|sudo grep x f
+grep|command grep x
+rg|time rg foo
+grep|bash -c "grep x"
+grep|sh -c 'grep -rn x docs'
+grep|ls | xargs -0 grep x
+grep|cat lista | xargs -0 -n 1 -P 4 grep x
+grep|env FOO=1 nice -n 5 grep x
+rg|sudo -u nobody rg foo
+git-grep|LANG=C git grep x
+CASES
+}
+
+@test "los envoltorios sin herramienta de busqueda siguen siendo Bash de ejecucion" {
+  n=0
+  while IFS= read -r cmd; do
+    n=$((n+1))
+    feed_bash "$cmd" "q$n" >/dev/null
+    feed mcp__savia-vaults__vault_search "q$n" >/dev/null
+    got=$(field first_tools)
+    [ "$got" = "Bash,mcp__savia-vaults__vault_search" ] || { echo "cmd=[$cmd] got=[$got]"; return 1; }
+    [ "$(field order_ok)" = "true" ] || { echo "order_ok != true con [$cmd]"; return 1; }
+  done <<'CASES'
+sudo systemctl restart x
+LC_ALL=C sort f
+env
+time make test
+bash -c "echo hola"
+ls | xargs -0 echo grep
+CASES
+}
+
+@test "Grep despues de vault_rag en el mismo turno: rag cierra true y el Grep abre turno nuevo" {
+  feed mcp__savia-vaults__vault_rag c12 >/dev/null
+  feed Grep c12 >/dev/null; feed mcp__savia-vaults__vault_search c12 >/dev/null
+  [ "$(field order_ok 0)" = "true" ]
+  [ "$(field order_ok 1)" = "false" ]
+}
