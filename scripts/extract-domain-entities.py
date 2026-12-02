@@ -461,7 +461,7 @@ def export_glossary(project: str, rows: list[dict], context_path: Path,
         prev = context_rows.get(r["term"].lower())
         status = "[REVIEW]"
         if r["status"] == "existing":
-            status = prev["raw"] if prev and prev["state"] != "certified" else "[REVIEW]"
+            status = (prev["raw"] or "[REVIEW]") if prev and prev["state"] != "certified" else "[REVIEW]"
             if status.lower() == "existing":  # legacy export output reads as stable
                 status = "stable"
         if r.get("certified_raw"):
