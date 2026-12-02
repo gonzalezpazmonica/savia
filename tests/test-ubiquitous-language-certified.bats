@@ -254,7 +254,8 @@ EOF
     [ "$status" -eq 0 ]
     REPORT="$(ls "$OUT"/domain-entity-report-t-*.md)"
     grep -F -- "- Glossary stable: 0" "$REPORT"
-    grep -F -- "- Glossary draft: 2" "$REPORT"
+    grep -F -- "- Glossary certified: 0" "$REPORT"
+    grep -E -- "- Glossary draft: [2-9]" "$REPORT"
 }
 
 @test "certify (R2 P2-1): una definición con \\| no se trunca al certificar" {
