@@ -38,6 +38,10 @@ write_ctx() {  # $1 = celda de estado de la fila Sprint, $2 = definición
 EOF
 }
 
+add_source_table() {  # la fuente trae una definición explícita de Sprint
+    printf '\n| Term | Definition |\n|------|------------|\n| Sprint | The Sprint is the core cadence |\n' >> "$INPUT_FILE"
+}
+
 run_ex() {
     run python3 "$SCRIPT" --project t --input "$INPUT_FILE" --context "$CTX" \
         --output-dir "$OUT" "$@"
@@ -163,11 +167,69 @@ EOF
 
 @test "AC3 neg: definición distinta en una fila certified pasa a [INCONSISTENT] sin sobrescribir" {
     write_ctx "{state: certified, person: Ana, date: 2026-12-02}" "Otra definición certificada por Ana"
+    add_source_table
     run_ex --auto-update
     [ "$status" -eq 0 ]
     grep -F "| Sprint |" "$CTX" | grep -F "Otra definición certificada por Ana"
     grep -F "| Sprint |" "$CTX" | grep -F "[INCONSISTENT]"
     ! grep -F "The Sprint is the core cadence" "$CTX"
+}
+
+@test "AC3 (R1 P1-1): definición humana distinta de la primera frase y sin cambio real en la fuente se conserva" {
+    write_ctx "{state: certified, person: Ana, date: 2026-12-02}" "Time-boxed iteration of two weeks"
+    grep -F "| Sprint |" "$CTX" > "$TMP_DIR/fila-antes.txt"
+    run_ex --auto-update
+    [ "$status" -eq 0 ]
+    grep -F "| Sprint |" "$CTX" > "$TMP_DIR/fila-despues.txt"
+    cmp "$TMP_DIR/fila-antes.txt" "$TMP_DIR/fila-despues.txt"
+    ! grep -F "[INCONSISTENT]" "$CTX"
+}
+
+@test "AC3 (R1 P1-2): al pasar a [INCONSISTENT] sobreviven persona y fecha" {
+    write_ctx "{state: certified, person: Ana, date: 2026-12-02}" "Otra definición certificada por Ana"
+    add_source_table
+    run_ex --auto-update
+    [ "$status" -eq 0 ]
+    grep -F "| Sprint |" "$CTX" | grep -F "[INCONSISTENT]"
+    grep -F "| Sprint |" "$CTX" | grep -F "person: Ana"
+    grep -F "| Sprint |" "$CTX" | grep -F "date: 2026-12-02"
+}
+
+@test "AC3 (R1 P1-2): una fila [INCONSISTENT] con procedencia cuenta como inconsistent" {
+    write_ctx "[INCONSISTENT] {state: certified, person: Ana, date: 2026-12-02}" "Otra definición certificada por Ana"
+    run_ex
+    [ "$status" -eq 0 ]
+    REPORT="$(ls "$OUT"/domain-entity-report-t-*.md)"
+    grep -F -- "- Glossary inconsistent: 1" "$REPORT"
+    grep -F -- "- Glossary certified: 0" "$REPORT"
+}
+
+@test "AC3 (R1 P1-2): --export-glossary conserva persona y fecha en una fila inconsistente" {
+    write_ctx "{state: certified, person: Ana, date: 2026-12-02}" "Otra definición certificada por Ana"
+    add_source_table
+    run_ex --export-glossary
+    [ "$status" -eq 0 ]
+    grep -F "| Sprint |" "$CTX" | grep -F "[INCONSISTENT]"
+    grep -F "| Sprint |" "$CTX" | grep -F "person: Ana"
+    grep -F "Otra definición certificada por Ana" "$CTX"
+}
+
+@test "AC4 (R1 P2-1): un glosario exportado con filas stable se cuenta como stable al reextraer" {
+    write_ctx "stable" "The Sprint is the core cadence"
+    run_ex --export-glossary
+    [ "$status" -eq 0 ]
+    run_ex
+    [ "$status" -eq 0 ]
+    REPORT="$(ls "$OUT"/domain-entity-report-t-*.md)"
+    grep -F -- "- Glossary stable: 1" "$REPORT"
+}
+
+@test "export (R1 P2-2): --export-glossary no degrada stable ni [INCONSISTENT]" {
+    printf '# Domain Glossary — t\n\n| Term | Definition | Status |\n|------|------------|--------|\n| Sprint | The Sprint is the core cadence | stable |\n| Era | Ciclo con nombre | [INCONSISTENT] |\n' > "$CTX"
+    run_ex --export-glossary
+    [ "$status" -eq 0 ]
+    grep -F "| Sprint |" "$CTX" | grep -F "| stable |"
+    grep -F "| Era |" "$CTX" | grep -F "[INCONSISTENT]"
 }
 
 @test "AC3 neg: sin --auto-update el fichero no se toca aunque la definición difiera" {
