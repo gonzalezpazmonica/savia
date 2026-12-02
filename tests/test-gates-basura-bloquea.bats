@@ -138,3 +138,29 @@ _sweep_fixture() {
   run bash -c "bash '$SWEEP' --root '$d' 2>/dev/null"
   grep -q $'\tNEUTRO\trc=0$' <<< "$output"
 }
+
+# ── r1 P1-1: ni un anidamiento profundo ni un clasificador roto dejan una fila vacía ──
+
+@test "anidamiento profundo (RecursionError) no deja la fila sin clase y el --compare sigue viendo el PERMITE" {
+  local d; d="$(_sweep_fixture "printf '{\"decision\": \"allow\", \"x\": '; head -c 200000 /dev/zero | tr '\\0' '['")"
+  run bash -c "bash '$SWEEP' --root '$d' 2>/dev/null"
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <<< "$output")" -eq 4 ]
+  while IFS=$'\t' read -r _h _i _in cls _rest; do
+    [[ "$cls" =~ ^(BLOQUEA|NEUTRO|PERMITE|ERROR)$ ]]
+  done <<< "$output"
+  printf '%s\n' "$output" > "$BATS_TEST_TMPDIR/deep.tsv"
+  : > "$BATS_TEST_TMPDIR/vacia.tsv"
+  run bash "$SWEEP" --compare "$BATS_TEST_TMPDIR/vacia.tsv" --from "$BATS_TEST_TMPDIR/deep.tsv"
+  [ "$status" -eq 1 ]
+}
+
+@test "si el clasificador muere, la fila sale ERROR clasificador y no vacía" {
+  local d; d="$(_sweep_fixture ":")"
+  mkdir -p "$BATS_TEST_TMPDIR/shim"
+  printf '#!/bin/sh\nexit 3\n' > "$BATS_TEST_TMPDIR/shim/python3"
+  chmod +x "$BATS_TEST_TMPDIR/shim/python3"
+  run bash -c "PATH='$BATS_TEST_TMPDIR/shim:$PATH' bash '$SWEEP' --root '$d' 2>/dev/null"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c $'\tERROR\tclasificador' <<< "$output")" -eq 4 ]
+}
