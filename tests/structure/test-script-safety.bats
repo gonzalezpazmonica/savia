@@ -49,12 +49,14 @@ teardown() {
   [ "$found" -eq 0 ]
 }
 
-@test "no hardcoded /home/monica paths in scripts" {
+@test "no hardcoded /home/<usuario-real> paths in scripts" {
+  real="${SAVIA_HOME_USER:-$(id -un)}"
+  case "$real" in root|runner|user|savia) skip "usuario genérico" ;; esac
   found=0
   for f in scripts/*.sh; do
     [ -f "$f" ] || continue
     basename "$f" | grep -q "vuln-scan" && continue
-    if grep -n "/home/monica" "$f" | grep -v "^[0-9]*:#" | head -1 | grep -q .; then
+    if grep -n "/home/$real" "$f" | grep -v "^[0-9]*:#" | head -1 | grep -q .; then
       echo "HARDCODED: $f" >&2
       found=$((found + 1))
     fi

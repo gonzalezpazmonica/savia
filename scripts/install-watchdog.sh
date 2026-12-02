@@ -13,7 +13,13 @@ if [[ $EUID -ne 0 ]]; then
   exit 1
 fi
 
-cp "$SERVICE_FILE" "$DEST"
+# La unidad versionada usa /home/savia y User=savia como marcadores: se sustituyen por la persona que ejecuta sudo.
+TARGET_USER="${SUDO_USER:-root}"
+TARGET_HOME=$(getent passwd "$TARGET_USER" | cut -d: -f6)
+REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+sed -e "s|/home/savia/savia|$REPO_DIR|g" -e "s|/home/savia|$TARGET_HOME|g" \
+    -e "s|^User=savia|User=$TARGET_USER|" -e "s|^Group=savia|Group=$TARGET_USER|" \
+    "$SERVICE_FILE" > "$DEST"
 systemctl daemon-reload
 systemctl enable savia-watchdog
 systemctl start savia-watchdog

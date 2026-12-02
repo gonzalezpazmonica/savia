@@ -5612,7 +5612,7 @@ new rule that applies them to pm-workspace.
   language packs, agent ops tables). Also a "what NOT to copy from
   the kernel" section so Savia doesn't over-engineer in directions
   that don't fit her I/O-bound architecture. References the research
-  tree under `/home/monica/research/linux-kernel/` (outside the repo).
+  tree under `~/research/linux-kernel/` (outside the repo).
 
 ## [4.47.0] — 2026-04-12
 
@@ -6017,10 +6017,10 @@ per-project Agent Code Map (ACM) for the Savia Claw subsystem. Era 204.
 
 ### Changed
 
-- `scripts/savia-bridge.service` — corrected ExecStart path from `/home/monica/savia/scripts/`
+- `scripts/savia-bridge.service` — corrected ExecStart path from `<repo>/scripts/`
 
-  to `/home/monica/claude/scripts/`. Added explicit `User=monica`, `Group=monica`, narrowed
-  `ReadWritePaths` to `/home/monica/.savia/bridge`, added `ReadOnlyPaths=/home/monica/claude`.
+  to `<repo>/scripts/`. Added explicit `User=<usuario>`, `Group=<usuario>`, narrowed
+  `ReadWritePaths` to `~/.savia/bridge`, added `ReadOnlyPaths=<repo>`.
 
 ### Fixed
 
