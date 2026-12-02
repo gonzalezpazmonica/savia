@@ -19,23 +19,13 @@ COURT_SCORE_CONDITIONAL="${COURT_SCORE_CONDITIONAL:-70}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
-# Enteros no negativos validados ANTES de cualquier contexto aritmético:
-# $(( )) y [[ -gt ]] evalúan subíndices, así que "HOME[$(cmd)]" ejecutaría cmd.
-# Bash además envuelve en 64 bits sin aviso, así que la regex acota a 6 dígitos
-# sin ceros a la izquierda (evita la base octal de "08"); solo entonces se
-# compara con el máximo. Mismo criterio que coherence-court.sh. Sale con 2.
-COURT_COUNT_MAX=999999
-_require_uint() {
-  local name="$1" value="$2" max="${3:-$COURT_COUNT_MAX}"
-  if ! [[ "$value" =~ ^(0|[1-9][0-9]{0,5})$ ]]; then
-    echo "ERROR: $name must be an integer 0-$max without leading zeros: '$value'" >&2
-    exit 2
-  fi
-  if [[ "$value" -gt "$max" ]]; then
-    echo "ERROR: $name out of range 0-$max: '$value'" >&2
-    exit 2
-  fi
-}
+# Enteros no negativos: scripts/lib/uint.sh (L1), cargada desde el directorio
+# de este script y no desde el cwd. Sin ella no hay validación: falla cerrado.
+# Las aritméticas de este script solo reciben valores ya validados. Sale con 2.
+_UINT_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/uint.sh"
+# shellcheck source=lib/uint.sh
+source "$_UINT_LIB" 2>/dev/null || { echo "ERROR: cannot load $_UINT_LIB" >&2; exit 2; }
+UINT_FAIL_RC=2
 
 cmd_check() {
   _require_uint COURT_MAX_LOC "$COURT_MAX_LOC"
