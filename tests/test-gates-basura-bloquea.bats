@@ -103,3 +103,38 @@ JSON
   [ "$status" -ne 0 ]
   [[ "$output" == *"0 hooks"* ]]
 }
+
+# ── lint fail-open FO4: líneas ilegibles en la salida de un gate ────────────────
+# Un hook que escribe basura (no JSON) con rc 0 no puede dar un resultado limpio
+# (NEUTRO) sin aviso: el barrido cuenta las líneas ilegibles, avisa por stderr y lo
+# clasifica ERROR.
+
+_sweep_fixture() {
+  local d="$BATS_TEST_TMPDIR/fx"
+  mkdir -p "$d/.claude/hooks"
+  printf '#!/usr/bin/env bash\ncat >/dev/null\n%s\n' "$1" > "$d/.claude/hooks/h.sh"
+  jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash .claude/hooks/h.sh"}]}]}}' \
+    > "$d/.claude/settings.json"
+  echo "$d"
+}
+
+@test "salida con línea basura y rc 0 no da NEUTRO limpio: ERROR con recuento y aviso" {
+  local d; d="$(_sweep_fixture "echo 'esto no es json'")"
+  run bash -c "bash '$SWEEP' --root '$d' 2>'$BATS_TEST_TMPDIR/err'"
+  [ "$status" -eq 0 ]
+  ! grep -q $'\tNEUTRO\t' <<< "$output"
+  grep -q $'\tERROR\trc=0 ilegibles=1' <<< "$output"
+  grep -qi 'ilegible' "$BATS_TEST_TMPDIR/err"
+}
+
+@test "JSON por líneas con una línea basura mantiene la decisión y cuenta la ilegible" {
+  local d; d="$(_sweep_fixture "printf '%s\n%s\n' '{\"decision\":\"block\"}' 'basura'")"
+  run bash -c "bash '$SWEEP' --root '$d' 2>/dev/null"
+  grep -q $'\tBLOQUEA\trc=0 decision=block ilegibles=1' <<< "$output"
+}
+
+@test "salida vacía sigue siendo NEUTRO (sin líneas ilegibles)" {
+  local d; d="$(_sweep_fixture ":")"
+  run bash -c "bash '$SWEEP' --root '$d' 2>/dev/null"
+  grep -q $'\tNEUTRO\trc=0$' <<< "$output"
+}

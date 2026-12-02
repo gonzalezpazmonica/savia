@@ -13,7 +13,8 @@
 #
 # Clases: BLOQUEA (rc 2 o decisión deny/block/ask) · NEUTRO (rc 0 sin decisión) ·
 # PERMITE (decisión allow/approve, o rc 0 con salida que dice ALLOW/pass) ·
-# ERROR (otro rc, timeout incluido, sin decisión).
+# ERROR (otro rc, timeout incluido, sin decisión; o rc 0 con líneas de salida ilegibles, que
+# se cuentan y se avisan por stderr: salida ilegible no es «sin hallazgos»).
 # Cada hook corre con env limpio, HOME y TMPDIR aislados bajo $TMPDIR y timeout propio.
 set -uo pipefail
 
@@ -90,16 +91,20 @@ classify() {
 import json, re, sys
 out = open(sys.argv[1], encoding="utf-8", errors="replace").read()
 rc = int(sys.argv[2])
+bad = 0  # líneas que no se pueden leer como JSON
 def decisions(text):
+    global bad
     objs = []
     try:
         objs.append(json.loads(text))
-    except Exception:
+    except json.JSONDecodeError:
         for line in text.splitlines():
+            if not line.strip():
+                continue
             try:
                 objs.append(json.loads(line))
-            except Exception:
-                pass
+            except json.JSONDecodeError:
+                bad += 1
     found = []
     for o in objs:
         if not isinstance(o, dict):
@@ -110,17 +115,23 @@ def decisions(text):
                 found.append(d.lower())
     return found
 ds = decisions(out)
+note = " ilegibles=%d" % bad if bad else ""
+if bad:
+    sys.stderr.write("gates-basura-sweep: %d línea(s) ilegible(s) en la salida del hook (rc=%d)\n" % (bad, rc))
 if rc == 2 or any(d in ("deny", "block", "ask") for d in ds):
-    print("BLOQUEA\trc=%d%s" % (rc, " decision=" + ",".join(ds) if ds else ""))
+    print("BLOQUEA\trc=%d%s%s" % (rc, " decision=" + ",".join(ds) if ds else "", note))
 elif any(d in ("allow", "approve") for d in ds):
-    print("PERMITE\trc=%d decision=%s" % (rc, ",".join(ds)))
+    print("PERMITE\trc=%d decision=%s%s" % (rc, ",".join(ds), note))
 elif rc == 0 and re.search(r"\b(allow(ed)?|pass(ed)?)\b", out, re.I):
     snippet = re.sub(r"\s+", " ", out.strip())[:60]
     print("PERMITE\trc=0 salida=%s" % snippet)
+elif rc == 0 and bad:
+    # Salida que no se puede leer: no es «sin hallazgos».
+    print("ERROR\trc=0%s" % note)
 elif rc == 0:
     print("NEUTRO\trc=0%s" % (" con salida" if out.strip() else ""))
 else:
-    print("ERROR\trc=%d%s" % (rc, " timeout" if rc == 124 else ""))
+    print("ERROR\trc=%d%s%s" % (rc, " timeout" if rc == 124 else "", note))
 PY
 }
 
