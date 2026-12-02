@@ -59,14 +59,37 @@ EXPECTED=$(grep -m1 '^expected_p_consistent: ' "$FILE" | sed 's/^expected_p_cons
 
 [[ -z "$ID" ]] && { echo "ERROR: proposal missing id" >&2; exit 3; }
 
+# ── Validación de campos que forman ruta o comparación (L13, L4/L12) ──
+# El id es un componente de ruta: expresión cerrada, sin separadores ni '..'.
+if [[ ! "$ID" =~ ^[A-Za-z0-9._-]+$ || "$ID" == *..* ]]; then
+  echo "ERROR: invalid proposal id (allowed: [A-Za-z0-9._-], no '..')" >&2
+  exit 3
+fi
+# evidence_hash: sha256 hex que produce learning-proposal.sh, con prefijo opcional.
+if [[ ! "$EHASH" =~ ^(sha256:)?[0-9a-f]{64}$ ]]; then
+  echo "ERROR: invalid evidence_hash (expected 64 hex, optional sha256: prefix)" >&2
+  exit 3
+fi
+
 # ── Target path in the vault ──
 VAULT_REL="learning/${ID}.md"
 VAULT_FILE="$VAULT/$VAULT_REL"
 
+# La carpeta learning/ debe ser un directorio real dentro de la cúpula.
+if [[ -L "$VAULT/learning" ]] || { [[ -e "$VAULT/learning" ]] && [[ ! -d "$VAULT/learning" ]]; }; then
+  echo "ERROR: vault learning/ is not a plain directory: $VAULT/learning" >&2
+  exit 3
+fi
+if [[ -L "$VAULT_FILE" ]]; then
+  echo "ERROR: target note is a symlink: $VAULT_FILE" >&2
+  exit 3
+fi
+
 # ── Skip if already persisted (idempotencia cross-instancia) ──
 if [[ -f "$VAULT_FILE" ]]; then
-  # evidence_hash aparece indentado bajo entity: (  evidence_hash: ...)
-  if grep -qE "^[[:space:]]*evidence_hash: $EHASH" "$VAULT_FILE" 2>/dev/null; then
+  # evidence_hash aparece indentado bajo entity: (  evidence_hash: ...).
+  # Comparación literal de línea completa: el hash nunca se interpreta como regex.
+  if sed 's/^[[:space:]]*//' "$VAULT_FILE" 2>/dev/null | grep -qxF "evidence_hash: $EHASH"; then
     echo "ALREADY: $ID persists in vault ($VAULT_REL)"
     exit 1
   fi

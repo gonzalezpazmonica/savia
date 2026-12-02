@@ -7,8 +7,9 @@ set -uo pipefail
 
 # -- Recursion guard
 if [[ "${SAVIA_LOOP_CONTEXT:-}" != "" ]]; then
-  printf '{"decision":"SINGLE_SHOT","loop_skill":null,"convergence_criterion":null,"max_iterations":null,"rationale":"SAVIA_LOOP_CONTEXT already set — recursion blocked (context: %s)","proposal_text":null}\n' \
-    "${SAVIA_LOOP_CONTEXT}"
+  # L5: el contexto va codificado con jq; no puede cambiar decision.
+  jq -cn --arg ctx "${SAVIA_LOOP_CONTEXT}" \
+    '{decision:"SINGLE_SHOT",loop_skill:null,convergence_criterion:null,max_iterations:null,rationale:("SAVIA_LOOP_CONTEXT already set — recursion blocked (context: " + $ctx + ")"),proposal_text:null}'
   exit 0
 fi
 
@@ -110,45 +111,23 @@ elif [[ "$DECISION" == "CLARIFY_NEEDED" ]]; then
 fi
 
 # -- JSON output
-# Escape backslashes and quotes in strings for valid JSON
-escape_json() {
-  local s="$1"
-  s="${s//\\/\\\\}"
-  s="${s//\"/\\\"}"
-  printf '%s' "$s"
-}
-
-R_ESC=$(escape_json "$RATIONALE")
-P_ESC=$(escape_json "$PROPOSAL_TEXT")
-
-if [[ "$LOOP_SKILL" == "null" ]]; then
-  SKILL_JSON="null"
-else
-  SKILL_JSON="\"$LOOP_SKILL\""
+# L5: JSON armado con jq. Cadenas con --arg; "null" de los marcadores internos
+# pasa a null JSON; max_iterations solo entra con --argjson si es un entero.
+if [[ "$MAX_ITER" != "null" && ! "$MAX_ITER" =~ ^[0-9]+$ ]]; then
+  MAX_ITER="null"
 fi
 
-if [[ "$CONVERGENCE" == "" || "$CONVERGENCE" == "null" ]]; then
-  CONV_JSON="null"
-else
-  CONV_JSON="\"$CONVERGENCE\""
-fi
-
-if [[ "$MAX_ITER" == "null" ]]; then
-  ITER_JSON="null"
-else
-  ITER_JSON="$MAX_ITER"
-fi
-
-if [[ "$PROPOSAL_TEXT" == "null" ]]; then
-  PROP_JSON="null"
-else
-  PROP_JSON="\"$P_ESC\""
-fi
-
-printf '{"decision":"%s","loop_skill":%s,"convergence_criterion":%s,"max_iterations":%s,"rationale":"%s","proposal_text":%s}\n' \
-  "$DECISION" \
-  "$SKILL_JSON" \
-  "$CONV_JSON" \
-  "$ITER_JSON" \
-  "$R_ESC" \
-  "$PROP_JSON"
+jq -cn \
+  --arg decision "$DECISION" \
+  --arg skill "$LOOP_SKILL" \
+  --arg conv "$CONVERGENCE" \
+  --argjson iter "$MAX_ITER" \
+  --arg rationale "$RATIONALE" \
+  --arg proposal "$PROPOSAL_TEXT" \
+  'def nul: if . == "" or . == "null" then null else . end;
+   {decision:$decision,
+    loop_skill:($skill | nul),
+    convergence_criterion:($conv | nul),
+    max_iterations:$iter,
+    rationale:$rationale,
+    proposal_text:(if $proposal == "null" then null else $proposal end)}'
