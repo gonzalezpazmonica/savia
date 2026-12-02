@@ -1,10 +1,18 @@
 #!/usr/bin/env bats
 # SE-226 — overnight-sprint-loop.sh smoke tests
 
+load fixtures/savia-control/setup
+
 setup() {
     cd "$BATS_TEST_DIRNAME/.."
-    LOOP="$PWD/scripts/overnight-sprint-loop.sh"
-    STATE="$PWD/scripts/overnight-sprint-state.sh"
+    # El bucle consulta el plano de control (SE-498 F1) desde la ubicación del script:
+    # se ejecuta una copia en un repo temporal, nunca contra ~/.savia ni la marca real.
+    setup_control
+    for f in overnight-sprint-loop.sh overnight-sprint-state.sh recursion-guard-export.sh; do
+        cp -p "$SRC_ROOT/scripts/$f" "$R/scripts/"
+    done
+    LOOP="$R/scripts/overnight-sprint-loop.sh"
+    STATE="$R/scripts/overnight-sprint-state.sh"
 }
 
 @test "overnight-sprint-loop.sh exists and is executable" {
@@ -46,6 +54,8 @@ setup() {
     # dry-run should succeed
     [[ "$status" -eq 0 ]]
     [[ -f "$tmpdir/ws/output/agent-runs/test-smoke/state.json" ]]
+    # y la tarea pasó el plano de control (no basta con que se inicialice el estado)
+    [[ "$output" == *"DRY-RUN: would execute task 1 'test'"* ]]
 }
 
 # ── SE-350 Coherence Court wiring ───────────────────────────────────────────
@@ -72,6 +82,8 @@ setup() {
     run bash "$LOOP" --sprint-id "coh-smoke" --tasks "$tmpdir/tasks.json" --max-tasks 1 --dry-run
     # la tarea arrancó de verdad (si no, el test no prueba el cableado de coherencia)
     grep -q "TASK_START task_id=1" "$tmpdir/output/agent-runs/coh-smoke-audit.log"
+    # TASK_START se anota antes de consultar el plano de control: hace falta TASK_DONE
+    grep -q "TASK_DONE task_id=1" "$tmpdir/output/agent-runs/coh-smoke-audit.log"
     unset OVERNIGHT_COHERENCE_GATE
     rm -rf "$tmpdir"
     [[ "$status" -eq 0 ]]
