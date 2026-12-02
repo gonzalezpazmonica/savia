@@ -8,7 +8,7 @@ phase: A
 risk: L4
 human_surface: true
 related_specs: [SE-343, SE-362, SE-501, SE-544]
-origin: "Bloqueo de tres trabajos (Y-VI-1, AY-3/C-0009, parte «yema revocar» de D2): el único camino para aprobar un contrato de Yema exige TTY o ticket de diálogo, y la operadora trabaja desde el móvil (CRIT-036). Código de Yema leído en /home/monica/yema (main 0ab314c, 2026-12-02). Solo spec."
+origin: "Bloqueo de tres trabajos (Y-VI-1, AY-3/C-0009, parte «yema revocar» de D2): el único camino para aprobar un contrato de Yema exige TTY o ticket de diálogo, y la operadora trabaja desde el móvil (CRIT-036). Código de Yema leído en el repo de Yema (main 0ab314c, cabeza remota verificada el 2026-12-02). Solo spec."
 timeline:
   - from: "2026-12-02"
     learned: "2026-12-02"
@@ -36,7 +36,9 @@ La fusión de la PR es el acto humano de aprobación; todo lo demás es verifica
 
 ### D1 — Contratos candidatos versionados en el repo
 
-Los contratos que se aprueban por PR viven en `gobierno/contratos/<id>.json` del repo de Yema (público). Consecuencia: **solo pueden entrar por esta vía contratos sin datos N2+ ni rutas privadas**; los demás siguen exigiendo TTY o ticket. Yema valida el contrato con `contrato.errores()` antes de cualquier otra cosa.
+Los contratos que se aprueban por PR viven en `gobierno/contratos/<id>.json` del repo de Yema (público). Consecuencia: **solo pueden entrar por esta vía contratos sin datos N2+ ni rutas privadas**; los demás siguen exigiendo TTY o ticket. Yema valida el contrato con `contrato.errores()` antes de cualquier otra cosa (paso 0 de D3).
+
+**Rutas del equipo (C-0009, C-0010).** Los dos contratos que motivan la spec llevan hoy rutas absolutas privadas, así que tal cual **no pueden** ir por esta vía. Opción recomendada: parametrizarlas con marcadores (`{{ESTADO}}`, `{{REPO}}`) que Yema resuelve contra el estado privado al aplicar; la huella se calcula sobre la forma parametrizada, que es lo que ve y fusiona la persona. Hasta que la persona decida (OQ-3, bloqueante), S4, AC-8 y AC-10 no pueden darse por cumplidos con esos dos contratos. Un contrato que conserve rutas privadas literales falla en `errores()` (N11).
 
 ### D2 — Configuración en la política
 
@@ -47,24 +49,26 @@ Los contratos que se aprueban por PR viven en `gobierno/contratos/<id>.json` del
   "repo": "<propietario>/yema",
   "rama": "main",
   "cuenta_aprobadora": "<login de GitHub de la operadora>",
+  "cuenta_agentes": "<login de la identidad de los agentes>",
   "carpeta": "gobierno/contratos",
   "ventana_horas": 72
 }
 ```
 
-`cuenta_aprobadora` debe corresponder a una persona de `aprobadoras`. Cambiar este bloque cambia `huella_politica` y por tanto invalida las aprobaciones firmadas anteriores (comportamiento ya existente con `firma_aprobacion`).
+`cuenta_aprobadora` debe corresponder a una persona de `aprobadoras`; `cuenta_agentes` es obligatoria y distinta de `cuenta_aprobadora`. Cambiar este bloque cambia `huella_politica` y por tanto invalida las aprobaciones firmadas anteriores (comportamiento ya existente con `firma_aprobacion`).
 
-### D3 — Orden `yema aprobar-pr <id> --pr <n>`
+### D3 — Orden `yema aprobar-pr <id> --pr <n> --huella <64 hex>`
 
-Sin TTY y sin ticket: la orden **no** concede nada por sí misma; **verifica** y aplica. La puede lanzar un agente, porque su resultado depende solo de hechos que el agente no controla. Verificaciones, todas obligatorias, en este orden; la primera que falla aborta y no escribe nada:
+Sin TTY y sin ticket: la orden **no** concede nada por sí misma; **verifica** y aplica. La puede lanzar un agente, porque su resultado depende solo de hechos que el agente no controla. `--huella` es la huella completa del contrato que la persona vio en el cuerpo de la PR (D5); sin ella la orden falla. Verificaciones, todas obligatorias, en este orden; la primera que falla aborta y no escribe nada:
 
-1. **Vía encendida**: existe `aprobacion_por_pr` y `cuenta_aprobadora ∈ aprobadoras`.
+0. **Contrato válido**: `contrato.errores()` vacío sobre el fichero de `origin/<rama>`; si no, rechazo antes de consultar GitHub.
+1. **Vía encendida**: existe `aprobacion_por_pr`, `cuenta_aprobadora ∈ aprobadoras` y `cuenta_agentes` presente y distinta de `cuenta_aprobadora`.
 2. **PR fusionada de verdad**: la API de GitHub devuelve `merged == true`, `base.ref == rama`, `base.repo == repo` y `merge_commit_sha` no vacío.
 3. **El commit está en main**: tras un `git fetch` de `origin/<rama>`, `merge_commit_sha` es ancestro de `origin/<rama>` (no basta la API: se comprueba en el grafo local).
 4. **Quién fusionó**: `merged_by.login == cuenta_aprobadora`. Cualquier otra cuenta, incluida una app o un bot, falla.
-5. **Nadie se autoaprueba**: el autor de la PR no puede ser la cuenta que fusiona **si esa misma cuenta es también la de los agentes** (ver «Riesgo residual»). Con la configuración actual, en la que los agentes usan la cuenta de la operadora, la verificación falla cerrado hasta que exista una identidad de agente distinta (open question OQ-1).
-6. **La PR solo toca contratos**: los ficheros de la PR están todos bajo `carpeta`, y el contrato `<id>` es uno de ellos. Una PR que además toque política, núcleo, pruebas o `.github/` no sirve como aprobación de contrato.
-7. **La huella coincide**: `huella(contrato en merge_commit_sha) == huella(gobierno/contratos/<id>.json en origin/<rama>)`, y ambas son la huella completa de 64 caracteres, no los 8 del atajo de terminal. Además, el fichero en el commit de fusión es idéntico al de `origin/<rama>` hoy (un cambio posterior a la fusión invalida el recibo hasta nueva PR).
+5. **Nadie se autoaprueba**: el autor de la PR (`user.login`) debe ser `cuenta_agentes` y `merged_by.login` debe ser `cuenta_aprobadora`. Si `cuenta_agentes` falta o coincide con `cuenta_aprobadora`, la verificación falla cerrado. Esto solo prueba una persona si la credencial de la aprobadora no está al alcance de los agentes: es una precondición de habilitación (AC-11), no algo que Yema pueda comprobar desde dentro.
+6. **La PR solo toca contratos**: los ficheros de la PR están todos bajo `carpeta`, y el contrato `<id>` es **el único** fichero de contrato de la PR (una PR, un solo contrato). Una PR que además toque política, núcleo, pruebas o `.github/` no sirve como aprobación de contrato.
+7. **La huella coincide**: `--huella == huella(contrato en merge_commit_sha) == huella(gobierno/contratos/<id>.json en origin/<rama>)`, y ambas son la huella completa de 64 caracteres, no los 8 del atajo de terminal. Además, el fichero en el commit de fusión es idéntico al de `origin/<rama>` hoy (un cambio posterior a la fusión invalida el recibo hasta nueva PR).
 8. **Frescura**: la fusión es de hace menos de `ventana_horas`.
 9. **Recibo no reutilizado** (D4).
 10. **Un solo contrato activo** (D6).
@@ -81,7 +85,8 @@ Al verificar con éxito, Yema escribe en el estado privado `aprobaciones-pr/<id>
   "fusionada": "<ISO>", "verificada": "<ISO>", "via": "pr" }
 ```
 
-- La clave de unicidad es `(pr, merge_sha)` **y** `(id, version)`. Reutilizar un recibo para otra huella, otro id, otra versión o después de una revocación falla: revivir un contrato revocado exige una PR nueva con `version` mayor.
+- La clave de unicidad es `(pr, merge_sha)` **y** `(id, version)`; como una PR lleva un solo contrato, no hay ambigüedad. Reutilizar un recibo para otra huella, otro id, otra versión o después de una revocación falla. `revocado` es terminal (`contrato.py` `TERMINALES`): un contrato revocado no revive; lo que se aprueba después es un contrato nuevo (id nuevo).
+- **Materialización.** Al aplicar, Yema copia el fichero de `gobierno/contratos/<id>.json` en `~/.yema/contratos/<id>.json` con el estado inicial `aprobado` (versión del fichero), le añade la aprobación `via: "pr"` y lo lleva a `activo` por las mismas transiciones que `yema aprobar`. Si ya existe un `<id>` en `suspendido`, no se reactiva: `_aprobar` no admite ese estado, así que la reactivación se hace con un contrato nuevo (D6).
 - El recibo entra en `autoridad.aprobacion` del contrato con `via: "pr"`, `pr`, `merge_sha` y `por: cuenta_aprobadora`, y se firma con la misma clave HMAC que hoy usa `firma.py`. La firma cubre ahora también `via`, `pr` y `merge_sha` (ampliar `_mensaje` en `nucleo/firma.py`; las aprobaciones antiguas, sin esos campos, siguen verificando).
 - `puerta.activo()` sigue comprobando firma, política y huella en cada decisión; no se añade ninguna rama que se salte `contrato.vigente()`.
 
@@ -106,7 +111,7 @@ Aplicado a lo que hoy se bloquea mutuamente:
 |---|---|
 | Enmienda de C-0010 (mismo id) | PR que modifica `gobierno/contratos/C-0010.json` con `version` mayor. Sin `sustituye`: el id coincide con el activo y ya se admite. |
 | Activar C-0009 | PR con `C-0009.json` y `"sustituye": "C-0010"`. Al fusionar, C-0010 pasa a `suspendido` y C-0009 a activo, en un solo paso. |
-| Enmendar C-0010 con C-0009 activo | Ya no es una enmienda: C-0010 está suspendido. Se reactiva con una PR que trae C-0010 con versión mayor y `"sustituye": "C-0009"`. |
+| Enmendar C-0010 con C-0009 activo | Ya no es una enmienda: C-0010 está suspendido y `suspendido` no es un origen válido de aprobación. Se aprueba un **contrato nuevo** (id nuevo, p. ej. C-0011, con las cláusulas de C-0010 enmendadas) con `"sustituye": "C-0009"`. |
 | Que ambos rijan a la vez | **No se admite.** Si la operadora los quiere simultáneos, la salida es fusionar las cláusulas de C-0009 en la enmienda de C-0010 y retirar C-0009 como contrato aparte (decisión de la persona, OQ-2). |
 
 La dirección «sustituir» nunca amplía la autoridad total: el nuevo contrato pasa por los mismos `errores()` y por la misma huella que cualquier otro, y la suspensión del anterior es fail-safe.
@@ -120,8 +125,8 @@ La dirección «sustituir» nunca amplía la autoridad total: el nuevo contrato 
 | # | Caso | Resultado esperado |
 |---|---|---|
 | N1 | PR fusionada por otra cuenta (agente, bot, otro usuario) | rechazo: «fusionó <x>, no la aprobadora» |
-| N2 | PR fusionada por la cuenta correcta pero el autor es esa misma cuenta y los agentes la comparten | rechazo hasta que exista identidad de agente distinta (OQ-1) |
-| N3 | Huella del fichero fusionado distinta de la huella del contrato que se pide activar | rechazo, sin escribir recibo |
+| N2 | PR fusionada por la cuenta correcta pero el autor no es `cuenta_agentes`; `cuenta_agentes` falta o coincide con la aprobadora; o la fusionadora es una credencial compartida con los agentes | rechazo hasta que exista identidad de agente distinta (OQ-1) y se cumpla AC-11 |
+| N3 | Huella del fichero fusionado distinta de `--huella` (la que vio la persona) | rechazo, sin escribir recibo |
 | N4 | Fichero cambiado en main después de la fusión | rechazo: «el contrato cambió tras la fusión» |
 | N5 | PR cerrada sin fusionar, borrador o aún abierta | rechazo |
 | N6 | PR fusionada en una rama que no es main | rechazo: «rama base distinta» |
@@ -136,11 +141,12 @@ La dirección «sustituir» nunca amplía la autoridad total: el nuevo contrato 
 | N15 | `cuenta_aprobadora` no es una de `aprobadoras` | rechazo al arrancar la orden |
 | N16 | Un agente edita `aprobaciones-pr/` o `gobierno/politica.json` para fabricar un recibo | la firma HMAC no casa; la puerta ya veta esas rutas al agente (`firma.CARPETA`; ampliar a `aprobaciones-pr/`) |
 | N17 | Intento de que `aprobar-pr` falle a medias dejando `ACTIVO` apuntando a un id no vigente | transacción: o todo o nada; test con fallo inyectado tras suspender |
+| N18 | `aprobar-pr` llamado en un orden distinto del de `merge_sha` (la segunda PR primero) | rechazo con causa «hay una aprobación anterior sin aplicar», sin tocar `ACTIVO` |
 
 ## Riesgo residual y lo que esta spec no resuelve
 
 - **GitHub es el árbitro.** La verificación se apoya en que la cuenta de la operadora no está comprometida y en el estado que devuelve la API. Si GitHub miente o la cuenta cae, esta vía cae con ella. No es peor que el botón de fusionar que ya gobierna `main` de Yema.
-- **Si agente y operadora comparten cuenta, la fusión no prueba una persona** (OQ-1). Hoy los tokens de `gh` de los agentes salen de esa cuenta. La spec no lo disimula: N2 mantiene la vía **cerrada** hasta que exista una identidad de agente distinta (cuenta de máquina o app con permiso solo de abrir PR, sin fusionar) y la ruleset de `main` impida que esa identidad fusione. Habilitarlo es una acción de la operadora (crear la identidad, retocar la ruleset), no del agente.
+- **Si agente y operadora comparten cuenta, la fusión no prueba una persona** (OQ-1). Si los agentes pueden usar la credencial de la persona aprobadora, la fusión no es prueba suficiente. La spec no lo disimula: N2 mantiene la vía **cerrada** hasta que exista una identidad de agente distinta (cuenta de máquina o app con permiso solo de abrir PR, sin fusionar) y la ruleset de `main` impida que esa identidad fusione. Habilitarlo es una acción de la operadora (crear la identidad, retocar la ruleset), no del agente.
 - **Un agente nunca fusiona esa PR.** Se refuerza en tres sitios: la identidad de agente no tiene permiso de fusión (OQ-1); `aprobar-pr` rechaza `merged_by != cuenta_aprobadora`; la regla de Savia sobre merges (grant expreso, SE-343) no cambia.
 - **El contrato aprobado por PR es público.** Por eso D1 limita la vía a contratos sin datos N2+.
 
@@ -155,7 +161,7 @@ La dirección «sustituir» nunca amplía la autoridad total: el nuevo contrato 
 ## Riesgo y revisión
 
 - **Riesgo L4, núcleo de autoridad de Yema.** Toca el único punto donde Yema decide que una persona aprobó. Un fallo aquí convierte la autoridad en una casilla que un agente puede marcar.
-- **TDD cruzado obligatorio.** Dos juegos de tests independientes, escritos antes del código y sin verse entre ellos: uno de Claude y otro de Codex (otro proveedor). El código pasa **ambos** sumados. Los 17 casos de arriba se reparten así: los pares los escribe Claude, los impares Codex; cada juego añade al menos tres casos propios. Sin el juego de Codex la implementación no se da por completa.
+- **TDD cruzado obligatorio.** Dos juegos de tests independientes, escritos antes del código y sin verse entre ellos: uno de Claude y otro de Codex (otro proveedor). El código pasa **ambos** sumados. Los 18 casos de arriba se reparten así: los pares los escribe Claude, los impares Codex; cada juego añade al menos tres casos propios. Sin el juego de Codex la implementación no se da por completa.
 - **PR que fusiona ella.** La implementación va por rama `agent/*` y PR en borrador en el repo de Yema; la fusiona la operadora, y esta spec en Savia también. Ningún agente la aprueba ni la fusiona. Esta spec, por tocar su autoridad, no se aprueba por la vía que define; la primera activación por PR se hace tras fusionar la propia implementación, no antes.
 - **Puerta de comprensión.** Toca a una persona (D5). Antes de implementar, la escena de D5 se confirma con ella y se prueba con la PR real de C-0009 en el móvil.
 
@@ -167,24 +173,25 @@ La dirección «sustituir» nunca amplía la autoridad total: el nuevo contrato 
 | S1 | Tests rojos de Claude (N pares) y de Codex (N impares) sobre un GitHub simulado (`gh` y `git fetch` inyectables). | S0 |
 | S2 | `nucleo/aprobacion_pr.py`: verificación D3 y recibo D4; ampliar `_mensaje` de `firma.py`; veto de `aprobaciones-pr/` a los agentes. | S1 |
 | S3 | `yema aprobar-pr` y `sustituye` transaccional (D6), con el caso N17. | S2 |
-| S4 | Guion que genera el cuerpo de la PR (D5) y mueve C-0009/C-0010 a `gobierno/contratos/`. | S3 |
-| S5 | Prueba real: PR de C-0009 fusionada desde la app en el móvil. | S4 |
+| S4 | Guion que genera el cuerpo de la PR (D5) y mueve C-0009/C-0010 a `gobierno/contratos/` solo si OQ-3 se ha resuelto (rutas parametrizadas). | S3, OQ-3 |
+| S5 | Prueba real: PR de un contrato sin rutas privadas (C-0009 si OQ-3 lo permite) fusionada desde la app en el móvil. | S4 |
 
 ## Criterios de aceptación
 
-- **AC-1.** `yema aprobar-pr C-XXXX --pr N` activa el contrato sin TTY ni ticket cuando se cumplen las diez comprobaciones de D3, y solo entonces.
-- **AC-2.** Cada caso N1–N17 tiene un test que falla antes de la implementación y pasa después; se muestran las dos salidas.
+- **AC-1.** `yema aprobar-pr C-XXXX --pr N` activa el contrato sin TTY ni ticket cuando se cumplen las once comprobaciones de D3 (0-10), y solo entonces.
+- **AC-2.** Cada caso N1–N18 tiene un test que falla antes de la implementación y pasa después; se muestran las dos salidas.
 - **AC-3.** Existen dos juegos de tests independientes (Claude y Codex) y el código pasa ambos.
 - **AC-4.** Ninguna comprobación de D3 se puede omitir por configuración, variable de entorno ni argumento. Sin red, el resultado es rechazo.
 - **AC-5.** Con `aprobacion_por_pr` ausente, los tests actuales de aprobación por TTY y por ticket pasan sin cambios.
 - **AC-6.** `puerta.activo()` rechaza un contrato cuya aprobación `via: "pr"` tenga la firma alterada, el `merge_sha` cambiado o la política modificada.
 - **AC-7.** `sustituye` es atómico: un fallo inyectado en cualquier paso deja `ACTIVO` y los estados como estaban (N17).
-- **AC-8.** La enmienda de C-0010 y la activación de C-0009 se pueden hacer una tras otra, en cualquier orden de fusión, sin ninguna orden con TTY y sin que una bloquee a la otra por la regla de contrato único; si el orden hace imposible la segunda, falla con causa clara, no se cuelga.
+- **AC-8.** Condicionado a OQ-3. La enmienda de C-0010 y la activación de C-0009 se aplican por orden de fusión, sin orden con TTY. No se promete independencia del orden: si una PR se preparó con un `sustituye` que ya no es el activo, falla cerrada con causa clara y hace falta una PR nueva; nunca se cuelga (N9, N18).
 - **AC-9.** Los agentes no pueden escribir en `aprobaciones-pr/` (test de la puerta).
-- **AC-10.** La operadora aprueba C-0009 pulsando fusionar en la app de GitHub en el móvil, sin teclear nada, y recibe el aviso de D5.
+- **AC-10.** Condicionado a OQ-3 (si no, se prueba con un contrato sin rutas privadas). La operadora aprueba C-0009 pulsando fusionar en la app de GitHub en el móvil, sin teclear nada, y recibe el aviso de D5.
+- **AC-11.** Precondición de habilitación: la credencial de GitHub de la persona aprobadora no es accesible desde el entorno de los agentes, y la ruleset de `main` del repo de Yema no deja fusionar a `cuenta_agentes`. Sin esto la vía queda apagada.
 
 ## Preguntas abiertas (decide la persona)
 
 - **OQ-1. Identidad de agente distinta.** Sin una cuenta o app de GitHub propia de los agentes que no pueda fusionar, la vía no puede arrancar con seguridad (N2). Propuesta recomendada: cuenta de máquina con permiso de abrir PR y empujar a `agent/*`, sin permiso de fusionar, y la ruleset de `main` de Yema sin bypass. La crea la operadora desde la web.
 - **OQ-2. C-0009 y C-0010.** ¿Rigen en sucesión (una sustituye a la otra) o se funden en un solo contrato? Recomendada: fundir las cláusulas de C-0009 en la enmienda de C-0010 si el alcance es el mismo; si no, sucesión con `sustituye`.
-- **OQ-3. Contratos privados.** Los que lleven datos N2+ no pueden ir en una PR pública. ¿Se deja TTY/ticket para ellos o se abre un repo privado con la misma vía? Recomendada: dejar TTY/ticket; no abrir un repo nuevo todavía.
+- **OQ-3 (bloqueante). Contratos privados y rutas de C-0009/C-0010.** Los que lleven datos N2+ no pueden ir en una PR pública. ¿Se deja TTY/ticket para ellos o se abre un repo privado con la misma vía? Además, C-0009 y C-0010 llevan hoy rutas privadas: ¿se parametrizan (recomendada, ver D1) o se quedan en TTY/ticket? Hasta decidirlo no se cumplen S4, AC-8 ni AC-10 con ellos. Para el resto: dejar TTY/ticket; no abrir un repo nuevo todavía.
