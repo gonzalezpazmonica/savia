@@ -45,6 +45,7 @@ TH = {
 }
 SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
 HOLD_MINOR = ("P2", "P3")   # cualquier otra severidad en un HOLD cuenta como P0/P1
+INC_MINOR = ("P1", "P2", "P3")   # cualquier otra severidad en un incidente cuenta como P0
 
 
 def norm_id(v):
@@ -86,6 +87,18 @@ def load_json(path):
         return None
 
 
+def verdict_ok(it, now):
+    """Ítem de veredicto legible: SHA, veredicto, maker, reviewer y fecha no futura."""
+    if not isinstance(it, dict):
+        return False
+    sha, t = it.get("sha"), parse_ts(it.get("ts"))
+    # sin maker no se puede verificar que la revisora sea otra persona
+    return (isinstance(sha, str) and SHA_RE.match(sha) is not None
+            and it.get("verdict") in ("APPROVE", "HOLD")
+            and norm_id(it.get("maker")) != "" and norm_id(it.get("reviewer")) != ""
+            and t is not None and (now - t).total_seconds() >= -SKEW_S)
+
+
 def in_window(ts, now):
     t = parse_ts(ts)
     return t is not None and -SKEW_S <= (now - t).total_seconds() <= WINDOW_DAYS * 86400
@@ -109,21 +122,26 @@ def assess(ev, now):
         sources[name] = {"status": st, "age_days": round(age, 2)}
     ok = lambda n: sources[n]["status"] == "ok"
     if ok("verdicts"):
-        latest = {}
-        for it in ev["verdicts"].get("items") or []:
-            if not isinstance(it, dict):
-                continue
-            sha, rev, mk = it.get("sha"), norm_id(it.get("reviewer")), norm_id(it.get("maker"))
-            # sin maker no se puede verificar que la revisora sea otra persona → no cuenta
-            if not (isinstance(sha, str) and SHA_RE.match(sha) and rev and mk and rev != mk
-                    and it.get("verdict") in ("APPROVE", "HOLD") and in_window(it.get("ts"), now)):
-                continue
-            if sha not in latest or parse_ts(it["ts"]) >= parse_ts(latest[sha]["ts"]):
-                latest[sha] = it
-        n = len(latest)
-        # fail-closed: un HOLD solo es menor si declara exactamente P2 o P3
-        k = sum(1 for it in latest.values() if it["verdict"] == "HOLD" and it.get("severity") not in HOLD_MINOR)
-        m.update(verdicts_independent=n, hold_p01=k, hold_wilson=round(wilson_upper(k, n), 4))
+        items = ev["verdicts"].get("items")
+        # un ítem mal formado invalida la fuente: descartarlo en silencio quitaría
+        # un HOLD de n y de k a la vez y bajaría la tasa de HOLD (fail-open)
+        if isinstance(items, list) and all(verdict_ok(i, now) for i in items):
+            latest = {}
+            for it in items:
+                if not in_window(it["ts"], now):
+                    continue
+                # la autorrevisión solo descarta APPROVE: un HOLD propio sigue siendo evidencia negativa
+                if it["verdict"] == "APPROVE" and norm_id(it["reviewer"]) == norm_id(it["maker"]):
+                    continue
+                sha = it["sha"]
+                if sha not in latest or parse_ts(it["ts"]) >= parse_ts(latest[sha]["ts"]):
+                    latest[sha] = it
+            n = len(latest)
+            # fail-closed: un HOLD solo es menor si declara exactamente P2 o P3
+            k = sum(1 for it in latest.values() if it["verdict"] == "HOLD" and it.get("severity") not in HOLD_MINOR)
+            m.update(verdicts_independent=n, hold_p01=k, hold_wilson=round(wilson_upper(k, n), 4))
+        else:
+            sources["verdicts"]["status"] = "unreadable"
     if ok("merges"):
         mg, rg = ev["merges"].get("merged"), ev["merges"].get("regressions")
         if all(isinstance(x, int) and not isinstance(x, bool) for x in (mg, rg)) and 0 <= rg <= mg:
@@ -143,7 +161,8 @@ def assess(ev, now):
                 isinstance(i, dict) and parse_ts(i.get("ts")) is not None
                 and (now - parse_ts(i["ts"])).total_seconds() >= -SKEW_S for i in items):
             rec = [i for i in items if in_window(i["ts"], now)]
-            m.update(incidents_30d=len(rec), incidents_p0_30d=sum(1 for i in rec if i.get("severity") == "P0"))
+            # fail-closed: un incidente solo es no-P0 si declara exactamente P1, P2 o P3
+            m.update(incidents_30d=len(rec), incidents_p0_30d=sum(1 for i in rec if i.get("severity") not in INC_MINOR))
         else:
             sources["incidents"]["status"] = "unreadable"
     if ok("p_consistent"):
