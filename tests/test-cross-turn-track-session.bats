@@ -27,3 +27,13 @@ setup() {
   [ "$status" -eq 0 ]
   [ -f "$CLAUDE_PROJECT_DIR/output/cross-turn/abc-123_X.jsonl" ]
 }
+
+# ── Casi equivalente de la auditoría de mutación 2b (B12) ────────────────────
+# main valida --session con argparse: exit 2 y mensaje, no una traza ValueError.
+# Ref: docs/evidence/mutacion/20261129-barridos-b-supervivientes.md
+@test "session inválida (B12): exit 2 de argparse con 'invalid --session', sin traza" {
+  run python3 "$TRACK" --session "../x" --turn t1 --text "hola"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"invalid --session"* ]]
+  [[ "$output" != *"Traceback"* ]]
+}

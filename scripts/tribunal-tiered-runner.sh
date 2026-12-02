@@ -211,7 +211,8 @@ print(json.dumps(result))
 PYEOF
 }
 
-# ── Helper: run a single judge (returns 0=PASS, 1=VETO) ─────────────────────
+# ── Helper: run a single judge — el JSON de cada juez se codifica con jq --arg
+# (clase L5): un nombre de juez con comillas no añade claves ni cambia verdict. (returns 0=PASS, 1=VETO) ─────────────────────
 _run_judge() {
   local judge="$1"
   local output_file="$2"
@@ -267,13 +268,15 @@ PYEOF
   # No mock, no run script — agent file existence check (dry run → PASS)
   local agent_file="${ROOT}/.opencode/agents/${judge}.md"
   if [[ -f "$agent_file" ]]; then
-    printf '{"judge":"%s","score":80,"veto":false,"confidence":0.5,"verdict":"PASS"}\n' "$judge" > "$output_file"
+    jq -cn --arg judge "$judge" \
+      '{judge:$judge, score:80, veto:false, confidence:0.5, verdict:"PASS"}' > "$output_file"
     return 0
   fi
 
   # Judge not found — warn but do not block
   echo "WARNING: judge not found: $judge" >&2
-  printf '{"judge":"%s","score":50,"veto":false,"confidence":0.0,"verdict":"UNKNOWN","warning":"judge_not_found"}\n' "$judge" > "$output_file"
+  jq -cn --arg judge "$judge" \
+    '{judge:$judge, score:50, veto:false, confidence:0.0, verdict:"UNKNOWN", warning:"judge_not_found"}' > "$output_file"
   return 0
 }
 
