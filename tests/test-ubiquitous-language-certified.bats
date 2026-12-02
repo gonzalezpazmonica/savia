@@ -318,3 +318,11 @@ EOF
     grep -q "SaviaDomains" "$SKILL"
     grep -q "state: certified, person" "$SKILL"
 }
+
+@test "inconsistent (R1 P2-2): marcar [INCONSISTENT] conserva las columnas extra" {
+    printf '# Domain Glossary — t\n\n| Term | Definition | Status | Notes |\n|------|------------|--------|-------|\n| Sprint | Iteration a | {state: certified, person: Ana, date: 2026-12-02} | nota-uno |\n' > "$CTX"
+    add_source_table
+    run_ex --auto-update
+    [ "$status" -eq 0 ]
+    grep -F '| Sprint | Iteration a | [INCONSISTENT] {state: certified, person: Ana, date: 2026-12-02} | nota-uno |' "$CTX"
+}
