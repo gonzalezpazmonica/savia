@@ -6017,9 +6017,7 @@ per-project Agent Code Map (ACM) for the Savia Claw subsystem. Era 204.
 
 ### Changed
 
-- `scripts/savia-bridge.service` — corrected ExecStart path from `<repo>/scripts/`
-
-  to `<repo>/scripts/`. Added explicit `User=<usuario>`, `Group=<usuario>`, narrowed
+- `scripts/savia-bridge.service` — corrected ExecStart path to the repo-root marker (`<repo>/scripts/`). Added explicit `User=<usuario>`, `Group=<usuario>`, narrowed
   `ReadWritePaths` to `~/.savia/bridge`, added `ReadOnlyPaths=<repo>`.
 
 ### Fixed

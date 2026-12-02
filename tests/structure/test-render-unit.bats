@@ -44,7 +44,7 @@ teardown() { command rm -rf "$TMP"; }
 
 @test "lista de usuarios genericos del test = la del escaner (Check 9)" {
   scan=$(grep -A1 'case "$HOME_USER" in' "$ROOT/scripts/confidentiality-scan.sh" | grep -o '""|[^)]*' | tr -d '"' | tr '|' '\n' | grep -v '^$' | sort)
-  tst=$(grep -o 'case "\$real" in [^)]*' "$ROOT/tests/structure/test-script-safety.bats" | sed 's/case "\$real" in //' | tr '|' '\n' | grep -v '^$' | sort)
+  tst=$(grep -o 'case "\$real" in [^)]*' "$ROOT/tests/structure/test-script-safety.bats" | sed 's/case "\$real" in //' | tr -d '"' | tr '|' '\n' | grep -v '^$' | sort)
   [ -n "$scan" ]
   [ "$scan" = "$tst" ]
 }

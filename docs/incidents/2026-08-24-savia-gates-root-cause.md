@@ -102,7 +102,7 @@ reiniciar opencode y comprobar que existe
 `~/.savia/opencode/plugins/savia-gates/manifest.json`.
 
 **OPCIÓN B — añadir savia-gates al plugin[] del config del proyecto.**
-Añadir la ruta a `~/savia/opencode.json`. Menos robusto: exige editar un
+Añadir la ruta a `<ruta-absoluta-del-repo>/opencode.json`. Menos robusto: exige editar un
 fichero versionado y hace dependiente al proyecto de un path del usuario.
 
 **Complemento — no depender de un solo cargador.**

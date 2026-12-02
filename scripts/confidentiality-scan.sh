@@ -366,7 +366,8 @@ else echo "  OK"; fi
 
 # ── Check 9: Home path con el usuario real ─────────────────────────────────
 # /home/<usuario-real>/… publica el nombre de usuario de la operadora (repo público). El usuario sale
-# del entorno (SAVIA_HOME_USER o `id -un`), nunca del repo. Los genéricos no activan el check.
+# del entorno (SAVIA_HOME_USER o `id -un`), nunca del repo. Los genéricos no activan el check; en CI
+# (usuario runner) no actúa: solo protege en local. tests/structure/test-script-safety.bats comparte esta lista.
 echo "-- Check 9: Home path"
 HOME_USER="${SAVIA_HOME_USER:-$(id -un 2>/dev/null || true)}"
 case "$HOME_USER" in
