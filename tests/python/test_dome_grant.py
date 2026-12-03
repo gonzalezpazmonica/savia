@@ -114,6 +114,12 @@ class ActiveGrants(unittest.TestCase):
             self.put("g.json", GOOD)
             self.assertEqual(dg.decide_payload(payload, self.tmp)[0], "pass")
 
+    def test_clock_override_needs_the_grants_dir_override(self):
+        """P2-2 (r1): `SAVIA_DOME_GRANT_NOW` sola no congela el reloj de producción; con el directorio de pruebas sí."""
+        import time
+        self.assertAlmostEqual(dg.grant_now({dg.GRANT_NOW_ENV: NOW}), time.time(), delta=5)
+        self.assertEqual(dg.grant_now(self.env), dg.grant_time(NOW))
+
 
 if __name__ == "__main__":
     unittest.main()

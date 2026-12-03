@@ -117,3 +117,11 @@ field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.ar
   out=$(printf '%s' "$payload" | SAVIA_DOME_READ_DIR="$WS/marks" CLAUDE_PROJECT_DIR="$WS" bash "$REPO_ROOT/.claude/hooks/dome-guard.sh")
   [ -z "$out" ]
 }
+
+@test "el día que se atrasa la hora la concesión de 16 h no pasa de 16 h reales (r1 P2-3)" {
+  # 2026-11-01 en Nueva York: a las 02:00 el reloj vuelve a la 01:00; desde las 00:30 hay 16 h reales hasta las 15:30.
+  TZ=America/New_York SAVIA_DOME_GRANT_NOW="2026-11-01T00:30:00" run bash "$SCRIPT" g
+  [ "$status" -eq 0 ]
+  [ -f "$SAVIA_DOME_GRANTS_DIR/g.json" ]
+  [ "$(field caduca)" = "2026-11-01T15:30:00" ]
+}
