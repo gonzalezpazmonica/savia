@@ -522,6 +522,33 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   [[ "$output" == *"checkout de la ref de la PR"* ]]
 }
 
+@test "AC-6 fail-closed: cada vía de llevar la cabeza de la PR a un árbol de trabajo falla (hueco r1)" {
+  f="$T/prt.yml"
+  hdr='on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'
+  H='${{ github.event.pull_request.head.sha }}'
+  # 1. el sha viaja por GITHUB_ENV y un paso siguiente lo usa
+  printf "$hdr"'      - run: echo "H='"$H"'" >> $GITHUB_ENV\n      - run: git checkout "$H"\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 2. el sha viaja por GITHUB_OUTPUT y actions/checkout lo usa
+  printf "$hdr"'      - id: s\n        run: echo "sha='"$H"'" >> $GITHUB_OUTPUT\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ steps.s.outputs.sha }}\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 3. acción local/compuesta que recibe la cabeza
+  printf "$hdr"'      - uses: ./.github/actions/prep\n        with:\n          ref: '"$H"'\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 4. fetch + restore desde FETCH_HEAD
+  printf "$hdr"'      - env:\n          H: '"$H"'\n        run: git fetch origin "$H" && git restore --source=FETCH_HEAD .\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 5. read-tree -u deja el árbol en la cabeza
+  printf "$hdr"'      - env:\n          H: '"$H"'\n        run: git fetch origin "$H" && git read-tree -u --reset FETCH_HEAD\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 6. la cabeza en el env del job, usada por un checkout vía env
+  printf 'on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    env:\n      H: '"$H"'\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ env.H }}\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 7. interpolación directa en run (inyección), aunque solo compare
+  printf "$hdr"'      - run: git fetch origin "+refs/pull/1/head:refs/remotes/pr/head" && test "$(git rev-parse refs/remotes/pr/head)" = "'"$H"'"\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+}
+
 @test "AC-6 negativo: main-audit rechaza índice, casing, contexto completo e inherit de secretos" {
   for expression in "secrets['FIXTURE_TOKEN']" 'SeCrEtS.FIXTURE_TOKEN' 'toJSON(secrets)' \
       'secrets[env.KEY]'; do
