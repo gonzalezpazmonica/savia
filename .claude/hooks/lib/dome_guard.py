@@ -30,14 +30,18 @@ programa no sea un lector conocido (`base64`, `cp`, `curl -F file=@`). Una llama
 como cada herramienta y gana la más estricta.
 Falsos positivos aceptados (preguntan sin tocar una cúpula): un programa desconocido con `.` o una variable
 (`prettier --write .`), `rm -rf $X`, `mv a ..` y un literal entre comillas de un guion `-c`/`-e` que nombra
-un ancestro de una cúpula o del registro.
+un ancestro de una cúpula o del registro. Las órdenes que mencionan `dome-grant.sh` o `dome-grants` preguntan solo
+si pueden escribirlo o ejecutarlo; las lecturas (`cat`, `grep`, `ls`, `git log|diff|show`) y los tests (`bats`,
+`pytest`) pasan. En una rama `agent/*` o en modo autónomo el `ask` pasa a `deny` (r1 P2-2).
 
 Límite de la concesión diaria (decisión de la operadora, 2026-12-03, «Límite declarado»): el guard es léxico y la
 concesión no es infalsificable. Un agente con el mismo usuario puede fabricar un fichero válido con formas que no
-reconoce (`cd ~/.sav* && cd dome-gr* && touch g.json` sí pregunta; una ruta troceada en `python3 -c`, una variable
-calculada o un comodín que el guard no prevé, no). Lo que protege de verdad son las reglas deny de la operadora
+reconoce (una ruta troceada en `python3 -c`, una variable calculada o cualquier comodín, p. ej.
+`cd ~/.sav* && cd dome-gr* && touch g.json`: no hay regla de comodín porque bloqueaba órdenes normales). Lo que protege de verdad son las reglas deny de la operadora
 (`Edit(//**/.savia/dome-grants/**)`, `Write(//**/.savia/dome-grants/**)`, `Bash(*/.savia/dome-grants*)`); el guard solo
-impide lo evidente. Impacto acotado: solo lectura de cúpulas N2, N3+ sigue en deny y la concesión caduca a medianoche.
+impide lo evidente. El entorno del proceso también es raíz de confianza: `SAVIA_DOME_GRANTS_DIR=/ruta claude -p ...`
+hace que el hook hijo acepte una concesión fabricada fuera de `~/.savia`, donde las reglas deny no llegan (r1 P2-3).
+Impacto acotado: solo lectura de cúpulas N2, N3+ sigue en deny y la concesión caduca a medianoche.
 
 Uso: `dome_guard.py --root DIR [--hook]` con el payload PreToolUse por stdin. Imprime
 `{"decision", "reason"}`; con `--hook`, la salida PreToolUse de Claude Code (nada si pasa).
@@ -1106,56 +1110,53 @@ def strictest(verdicts: list[tuple[str, str]]) -> tuple[str, str]:
 
 
 GRANT_MENTIONS = ("dome-grant.sh", "dome-grants")
-GRANT_SAVIA_SEGMENT = re.compile(r"""(?:^|[\s/'"=:])\.savia(?:[/\s'";&|)]|$)""")
+GIT_READ = {"log", "diff", "show", "status", "blame", "ls-files", "ls-tree", "grep", "rev-parse", "shortlog", "cat-file"}
 
 
-def only_readers(script: list[dict]) -> bool:
-    """Todas las órdenes son lectores conocidos sin redirección de salida; una palabra dinámica (`~`, `$HOME`) no lo estropea."""
-    return bool(script) and all(
-        not c["control"] and not outputs(c) and base_name((literal(c["words"][0]) if c["words"] else None) or "") in READ_ONLY
-        for c in script)
+def grant_mention_is_read(cmds: list[dict]) -> bool:
+    """La orden que menciona `dome-grant.sh` o `dome-grants` solo lee o corre sus tests (r1 P2-2): lectores conocidos
+    (`cat`, `grep`, `ls`...), `git log|diff|show|...` sin `-c` (puede fijar un programa) ni `--output` (escribe), y
+    `bats`/`pytest`/`python -m unittest|pytest` cuando lo que mencionan es un fichero de prueba. Sin redirección de
+    salida ni asignaciones, y con cada orden anidada (`$(...)`) también segura; lo demás puede escribir o ejecutar
+    el guion y pregunta. Gemela de `grantMentionIsRead` (TS)."""
+    def mention(w: str) -> bool:
+        return any(m in w.lower() for m in GRANT_MENTIONS)
 
+    def test_file(a: str) -> bool:
+        return not mention(a) or a.endswith(".bats") or a.endswith(".py")
 
-HOME_WILD = re.compile(r"[*?\[{]")
-
-
-def hidden_wildcard(rest: str, dotglob: bool) -> bool:
-    """Un comodín en el primer componente de `rest` que puede casar con un directorio oculto (`.sav*`, `[.]s*`, `{.savia,x}`)."""
-    comp = rest.lstrip("/").split("/", 1)[0]
-    return bool(HOME_WILD.search(comp)) and (dotglob or comp[:1] in (".", "[", "{"))
-
-
-def wildcard_under_home(script: list[dict], lower: str) -> bool:
-    """La orden puede llegar a un directorio oculto del HOME (`~/.savia`) por un comodín sin nombrarlo: una palabra
-    enraizada en `~`, `$HOME` o la ruta del HOME con el comodín en su primer componente, o un `cd` al HOME (o sin
-    argumento) con una palabra relativa que lo lleva. Regla de forma, gemela de `wildcardUnderHome` (TS)."""
-    dotglob = "dotglob" in lower
-    home = os.path.expanduser("~").rstrip("/")
-    home_cd = rel_hit = False
-    for c in script:
-        prog = base_name(literal(c["words"][0]) or "") if c["words"] else ""
-        is_cd = prog in ("cd", "pushd")
-        args = c["words"][1:]
-        if is_cd and not args:
-            home_cd = True
-        for w in args + [r["target"] for r in c["redirs"]]:
-            rooted = bool(w) and w[0][0] == "var" and w[0][1] == "HOME"
-            text = "".join(p[1] for p in w if p[0] == "lit")
-            if rooted:
-                rest = "".join(p[1] if p[0] == "lit" else "" for p in w[1:])
-                if hidden_wildcard(rest, dotglob):
-                    return True
-                if is_cd and rest.replace("/", "") == "":
-                    home_cd = True
-            elif w and w[0][0] == "lit":
-                if home and text.startswith(home + "/"):
-                    if hidden_wildcard(text[len(home):], dotglob):
-                        return True
-                elif home and is_cd and text == home:
-                    home_cd = True
-                elif not text.startswith("/") and hidden_wildcard(text, dotglob):
-                    rel_hit = True
-    return home_cd and rel_hit
+    if not cmds:
+        return False
+    for c in cmds:
+        if c["control"] or c["assigns"] or outputs(c) or not c["words"]:
+            return False
+        args = [literal(w) for w in c["words"]]
+        if any(a is None for a in args):
+            # Una palabra dinámica (`~`, `$HOME`) solo vale en un lector conocido.
+            if base_name(args[0] or "") not in READ_ONLY:
+                return False
+            continue
+        prog = base_name(args[0])
+        if prog in READ_ONLY:
+            continue
+        if prog == "git":
+            i = 1
+            while i < len(args) and args[i].startswith("-"):
+                if args[i] != "-C" or i + 1 >= len(args):
+                    return False
+                i += 2
+            if i >= len(args) or args[i] not in GIT_READ or any(a.startswith("--output") for a in args[i:]):
+                return False
+        elif prog in ("bats", "pytest"):
+            if not all(test_file(a) for a in args[1:]):
+                return False
+        elif re.fullmatch(r"python[0-9.]*", prog):
+            if not (len(args) > 2 and args[1] == "-m" and args[2] in ("unittest", "pytest")
+                    and all(test_file(a) for a in args[3:])):
+                return False
+        else:
+            return False
+    return True
 
 
 def file_notice(f: str) -> str:
@@ -1199,21 +1200,13 @@ def analyse_bash(domes: list[dict], files: list[str], project: str, ctx: dict, t
     plain = unquoted(script)
     # Una concesión baja un `ask` a `pass`: el guion y su directorio se mencionen como se mencionen, preguntan
     # (el aviso es el acto humano; no depende de que una regla de permisos case el texto de la orden).
-    if any(m in t for t in (command.lower(), plain.lower()) for m in GRANT_MENTIONS):
+    # Solo si la orden puede escribirlo o ejecutarlo: las lecturas y los tests del guion pasan (r1 P2-2).
+    if any(m in t for t in (command.lower(), plain.lower()) for m in GRANT_MENTIONS) and not grant_mention_is_read(cmds):
         return "ask", GRANT_NOTICE
     lower_tokens = re.split("[" + re.escape(WS) + "/{},=@:]", plain.lower())
     words = [lit_or_dollar(w) for c in script for w in c["words"] + [r["target"] for r in c["redirs"]]]
     pathlike = [w for w in words if "/" in w and not any(ch in w for ch in "*?$")]
     reads_only = bash_reads_only(script)
-    # Cinturón de la concesión: una orden que escribe y combina el directorio `.savia` con un comodín o llaves
-    # (`~/.savia/dome-grant{s,x}/`, `cd ~/.savia && cp x dome-gr*/`) puede llegar al directorio sin nombrarlo; la
-    # comprobación por ruta no ve `~` ni `$HOME`. Es una regla de FORMA, no de destino: el literal `.savia` con un
-    # comodín, o un comodín en el primer componente bajo el HOME (`~/.sav*`, `cd ~ && cd .s*/dome*`). No es una
-    # garantía: una ruta construida en un intérprete o por una forma que no reconoce escapa (límite declarado,
-    # decisión de la operadora del 2026-12-03; protegen las reglas deny, no este texto).
-    if not only_readers(script) and ((GRANT_SAVIA_SEGMENT.search(command.lower()) and re.search(r"[*?\[{]", command))
-                                     or wildcard_under_home(script, command.lower())):
-        return "ask", GRANT_NOTICE
     # Solo un lector conocido con rutas literales y limpias puede aflojar el nombre: cualquier otro programa
     # (`env -C`, `sh -c`, `dd if=`, `curl -F file=@`) puede cambiar de directorio o esconder la ruta en una
     # palabra mayor, y entonces vale el nombre. Con otro directorio de trabajo, también.
@@ -1251,7 +1244,10 @@ def analyse_bash(domes: list[dict], files: list[str], project: str, ctx: dict, t
         # `base64`, `awk`): si la persona aprueba, el contenido sale; deja constancia (revisión de la PR #1611).
         mark_reads(ctx, read_hit)
         return "ask", WRITE_NOTICE if writes(cmds) else UNKNOWN_NOTICE
-    hit = next((f for f in files if direct({"root": f})), None) if not reads_only else None
+    # Leer o listar el directorio de concesiones (`ls ~/.savia/dome-grants/`) no lo modifica: pasa (r1 P2-2).
+    grant_read = grant_mention_is_read(cmds)
+    hit = (next((f for f in files if direct({"root": f}) and not (grant_read and f == grants_dir(os.environ))), None)
+           if not reads_only else None)
     if hit is not None:
         return "ask", file_notice(hit)
     touched = list(direct_hit)
