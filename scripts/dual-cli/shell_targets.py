@@ -8,8 +8,8 @@ coreutils, `sed/perl -i`, `dd of=`, `git` subcommands that rewrite the worktree 
 `-C`/`--work-tree`), and the text of `bash -c`/`-lc`/`eval` and of a heredoc fed to a shell,
 analysed recursively. `cd`/`pushd` move the base of the relative paths that follow; after a
 `cd` to an unknown place a literal relative path is judged against every directory on the way
-to a gate. Code of other interpreters (`python -c`) is not analysed: that gap is stated, not
-hidden. A text the tokenizer cannot close (open quote, unbalanced substitution) is an error,
+to a gate. Code of other interpreters (`python -c`, `node -e`, `perl -e`, awk programs, code on stdin, `sh -c`
+built at run time) cannot be read here: it is an error, not "no targets", so the gate denies it. A text the tokenizer cannot close (open quote, unbalanced substitution) is an error,
 never "no targets".
 
 Ported line by line to savia-gates lib/shell-targets.ts; parity is tested against a
@@ -61,6 +61,22 @@ _XARGS_VALUED = {"-I", "-n", "-L", "-P", "-d", "-s", "-E", "-a", "--max-args", "
                  "--delimiter", "--max-chars", "--arg-file", "--eof", "--process-slot-var"}
 _SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
 _SHELL_VALUED = {"-o", "+o", "-O", "+O", "--rcfile", "--init-file"}
+# Interpreters of other languages: code on the command line or on stdin is not shell text, so it cannot
+# be read here. name -> (flag regex that carries code, options with a value, flags that end the options
+# with something harmless, subcommands that run a file or a module).
+_INTERPRETERS = {
+    "python": (r"-[a-zA-Z]*c", {"-W", "-X", "--check-hash-based-pycs"}, {"-V", "--version", "-h", "--help"}, {"-m"}),
+    "node": (r"-[a-zA-Z]*[ep]|--eval|--print", {"-r", "--require", "--import", "--loader"},
+             {"-v", "--version", "-h", "--help", "--check", "-c"}, set()),
+    "perl": (r"-[a-zA-Z]*[eE]", {"-I", "-M", "-m"}, {"-v", "--version", "-h", "--help", "-c"}, set()),
+    "ruby": (r"-[a-zA-Z]*e", {"-I", "-r", "-C"}, {"-v", "--version", "-h", "--help", "-c"}, set()),
+    "php": (r"-[a-zA-Z]*[rRBE]", {"-c", "-d", "-z"}, {"-v", "--version", "-h", "--help", "-l", "-m", "-i"}, set()),
+    "lua": (r"-[a-zA-Z]*e", {"-l"}, {"-v", "-h"}, set()),
+    "awk": (None, {"-F", "-v", "-f"}, {"--version", "-V", "--help"}, set()),
+}
+_INTERPRETER_ALIASES = {"python2": "python", "python3": "python", "pypy": "python", "pypy3": "python",
+                        "nodejs": "node", "bun": "node", "deno": "node", "gawk": "awk", "mawk": "awk",
+                        "nawk": "awk", "busybox": None}
 _RECURSIVE_COPY = re.compile(r"-[a-zA-Z]*[rRa][a-zA-Z]*|--recursive|--archive")
 # `find` predicates: names narrow the walk; these take one value and do not widen it.
 _FIND_NAME = {"-name", "-iname"}
@@ -476,20 +492,72 @@ def _command_targets(words, depth, bodies=()):
             for w, d in _targets_of(os.path.basename(words[i].text), words[i + 1:], depth, bodies)]
 
 
+def _interpreter(name):
+    """The `_INTERPRETERS` key for a command name (`python3.12` -> python), or None."""
+    name = re.sub(r"[0-9.]+$", "", name) if re.fullmatch(r"(python|pypy|ruby|perl|php|lua)[0-9.]+", name) else name
+    key = _INTERPRETER_ALIASES.get(name, name)
+    return key if key in _INTERPRETERS else None
+
+
+def _check_interpreter(key, args):
+    """Fail closed on an interpreter that runs code this text does not hold: inline (`-c`, `-e`), from
+    stdin (`-`, or no script at all) or an awk program. A script file or module is judged by its path
+    elsewhere; what it writes is not in the command."""
+    code_flag, valued, harmless, runs_file = _INTERPRETERS[key]
+    k, program = 0, False
+    while k < len(args):
+        t = args[k].text
+        if t == "--":
+            k += 1
+            break
+        if t == "-":
+            raise ProtocolError("INVALID_EVENT")
+        if code_flag and t.startswith("-") and re.fullmatch(code_flag, t.split("=", 1)[0]):
+            raise ProtocolError("INVALID_EVENT")
+        if t in harmless:
+            return
+        if t in runs_file:
+            return
+        if t in valued:
+            k += 2
+        elif t.startswith("-"):
+            k += 1
+        else:
+            program = True
+            break
+    if key == "awk":
+        if any(w.text == "-f" or w.text.startswith("--file") for w in args):
+            return  # the program is a file
+        raise ProtocolError("INVALID_EVENT")  # the program text is awk code
+    if not program and not (k < len(args)):
+        raise ProtocolError("INVALID_EVENT")  # no script: the code comes from stdin
+
+
 def _targets_of(name, args, depth, bodies):
+    key = _interpreter(name)
+    if key:
+        _check_interpreter(key, args)
     if name in _SHELLS:
         k = 0
         while k < len(args):
             t = args[k].text
             if re.fullmatch(r"-[a-zA-Z]*c[a-zA-Z]*", t):  # -c, -lc, -ec, -xec …
-                return analyse(args[k + 1].text, depth + 1) if k + 1 < len(args) else []
+                if k + 1 >= len(args):
+                    return []
+                # A script built at run time, or one with positional arguments (`-c 'rm "$1"' _ .claude`),
+                # is not what the text says.
+                if args[k + 1].dynamic or k + 2 < len(args):
+                    raise ProtocolError("INVALID_EVENT")
+                return analyse(args[k + 1].text, depth + 1)
             if t in _SHELL_VALUED:
                 k += 2
             elif t.startswith(("-", "+")):
                 k += 1
             else:
                 return []  # a script file: what it writes is not in this text
-        # The script comes from stdin: a heredoc or here-string is in the text.
+        # The script comes from stdin: a heredoc or here-string is in the text; a pipe is not.
+        if not bodies:
+            raise ProtocolError("INVALID_EVENT")
         return [t for body in bodies for t in analyse(body, depth + 1)]
     if name == "eval":
         return analyse(" ".join(w.text for w in args), depth + 1)

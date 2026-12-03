@@ -47,6 +47,59 @@ const GIT_INDEX_ONLY: Record<string, [Set<string>, Set<string>]> = {
 const GIT_BRANCH_VALUED = new Set(["-b", "-B", "--orphan", "-c", "-C"])
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"])
 const SHELL_VALUED = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"])
+// Interpreters of other languages: code on the command line or on stdin is not shell text, so it cannot be
+// read here. key -> [flag regex that carries code, options with a value, flags that end the options with
+// something harmless, options that run a file or a module].
+type InterpreterSpec = [RegExp | null, Set<string>, Set<string>, Set<string>]
+const INTERPRETERS: Record<string, InterpreterSpec> = {
+  python: [/^-[a-zA-Z]*c$/, new Set(["-W", "-X", "--check-hash-based-pycs"]), new Set(["-V", "--version", "-h", "--help"]), new Set(["-m"])],
+  node: [/^(-[a-zA-Z]*[ep]|--eval|--print)$/, new Set(["-r", "--require", "--import", "--loader"]),
+    new Set(["-v", "--version", "-h", "--help", "--check", "-c"]), new Set()],
+  perl: [/^-[a-zA-Z]*[eE]$/, new Set(["-I", "-M", "-m"]), new Set(["-v", "--version", "-h", "--help", "-c"]), new Set()],
+  ruby: [/^-[a-zA-Z]*e$/, new Set(["-I", "-r", "-C"]), new Set(["-v", "--version", "-h", "--help", "-c"]), new Set()],
+  php: [/^-[a-zA-Z]*[rRBE]$/, new Set(["-c", "-d", "-z"]), new Set(["-v", "--version", "-h", "--help", "-l", "-m", "-i"]), new Set()],
+  lua: [/^-[a-zA-Z]*e$/, new Set(["-l"]), new Set(["-v", "-h"]), new Set()],
+  awk: [null, new Set(["-F", "-v", "-f"]), new Set(["--version", "-V", "--help"]), new Set()],
+}
+const INTERPRETER_ALIASES: Record<string, string> = {
+  python2: "python", python3: "python", pypy: "python", pypy3: "python", nodejs: "node", bun: "node", deno: "node",
+  gawk: "awk", mawk: "awk", nawk: "awk",
+}
+
+function interpreterKey(name: string): string | null {
+  if (/^(python|pypy|ruby|perl|php|lua)[0-9.]+$/.test(name)) name = name.replace(/[0-9.]+$/, "")
+  const key = INTERPRETER_ALIASES[name] ?? name
+  return Object.prototype.hasOwnProperty.call(INTERPRETERS, key) ? key : null
+}
+
+/** Fail closed on an interpreter that runs code this text does not hold: inline (`-c`, `-e`), from stdin (`-`,
+ * or no script at all) or an awk program. A script file or module is not analysed. Port of _check_interpreter. */
+function checkInterpreter(key: string, args: Word[]): void {
+  const [codeFlag, valued, harmless, runsFile] = INTERPRETERS[key]
+  let k = 0
+  let program = false
+  while (k < args.length) {
+    const t = args[k].text
+    if (t === "--") {
+      k += 1
+      break
+    }
+    if (t === "-") throw new Error("INVALID_EVENT")
+    if (codeFlag && t.startsWith("-") && codeFlag.test(t.split("=")[0])) throw new Error("INVALID_EVENT")
+    if (harmless.has(t) || runsFile.has(t)) return
+    if (valued.has(t)) k += 2
+    else if (t.startsWith("-")) k += 1
+    else {
+      program = true
+      break
+    }
+  }
+  if (key === "awk") {
+    if (args.some((w) => w.text === "-f" || w.text.startsWith("--file"))) return
+    throw new Error("INVALID_EVENT")
+  }
+  if (!program && !(k < args.length)) throw new Error("INVALID_EVENT")
+}
 const RECURSIVE_COPY = /^(?:-[a-zA-Z]*[rRa][a-zA-Z]*|--recursive|--archive)$/
 const XARGS_VALUED = new Set(["-I", "-n", "-L", "-P", "-d", "-s", "-E", "-a", "--max-args", "--max-lines",
   "--max-procs", "--delimiter", "--max-chars", "--arg-file", "--eof", "--process-slot-var"])
@@ -482,15 +535,23 @@ function commandTargets(words: Word[], depth: number, bodies: string[] = []): Ta
 }
 
 function targetsOf(name: string, args: Word[], depth: number, bodies: string[]): Target[] {
+  const key = interpreterKey(name)
+  if (key) checkInterpreter(key, args)
   if (SHELLS.has(name)) {
     let k = 0
     while (k < args.length) {
       const t = args[k].text
-      if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(t)) return k + 1 < args.length ? analyse(args[k + 1].text, depth + 1) : []
+      if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(t)) {
+        if (k + 1 >= args.length) return []
+        // A script built at run time, or one with positional arguments, is not what the text says.
+        if (args[k + 1].dynamic || k + 2 < args.length) throw new Error("INVALID_EVENT")
+        return analyse(args[k + 1].text, depth + 1)
+      }
       if (SHELL_VALUED.has(t)) k += 2
       else if (t.startsWith("-") || t.startsWith("+")) k += 1
       else return []
     }
+    if (bodies.length === 0) throw new Error("INVALID_EVENT")  // a pipe is not in the text
     return bodies.flatMap((body) => analyse(body, depth + 1))
   }
   if (name === "eval") return analyse(args.map((w) => w.text).join(" "), depth + 1)
