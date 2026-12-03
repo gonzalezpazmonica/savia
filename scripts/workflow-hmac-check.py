@@ -35,7 +35,8 @@ PR_HEAD_REF = re.compile(r"github\.event\.pull_request\.head\.(sha|ref)|github\.
 # Lista blanca de forma completa (r2 P1-1). El único paso que puede nombrar la cabeza de la PR es
 # uno cuyo `run` casa ENTERO (fullmatch) con: git [-C ruta] fetch [--no-tags] origin
 # "+refs/pull/${NUM}/head:refs/remotes/X" && test "$(git [-C ruta] rev-parse refs/remotes/X)" = "$SHA".
-# Sin `|`, `>`, `;`, saltos de línea ni ninguna otra orden: todo lo demás falla.
+# El `-C ruta` de rev-parse es idéntico letra a letra al de fetch (o ambos faltan): una sola orden
+# no puede comprobar un repositorio distinto del que descargó. Sin `|`, `>`, `;`, saltos de línea ni ninguna otra orden: todo lo demás falla.
 _PATH = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
 # Nombres de variable en lista cerrada (nunca BASH_ENV, GIT_*, PATH...). El número de la PR puede ir
 # como literal o por env; el sha siempre por env.
@@ -43,9 +44,9 @@ _NUMVAR = r"(?:PR_NUMBER|PR_NUM|PR_ID|NUMBER)"
 _SHAVAR = r"(?:H|SHA|HEAD|HEAD_SHA|PR_SHA|PR_HEAD_SHA)"
 _REF = r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*"
 DATA_RUN = re.compile(
-    rf'git(?: -C {_PATH})? fetch(?: --no-tags)? origin '
+    rf'git(?P<c> -C {_PATH})? fetch(?: --no-tags)? origin '
     rf'"\+refs/pull/(?:[0-9]{{1,9}}|\$\{{(?P<num>{_NUMVAR})\}})/head:refs/remotes/(?P<ref>{_REF})" && '
-    rf'test "\$\(git(?: -C {_PATH})? rev-parse refs/remotes/(?P=ref)\)" = "\$(?P<sha>{_SHAVAR})"')
+    rf'test "\$\(git(?(c)(?P=c)) rev-parse refs/remotes/(?P=ref)\)" = "\$(?P<sha>{_SHAVAR})"')
 EXPR_NUM = re.compile(r"\$\{\{\s*github\.event\.pull_request\.number\s*\}\}")
 EXPR_SHA = re.compile(r"\$\{\{\s*github\.event\.pull_request\.head\.sha\s*\}\}")
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
