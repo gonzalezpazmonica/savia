@@ -29,6 +29,13 @@
 // Límite conocido: es un guard léxico. Una ruta montada en tiempo de ejecución dentro de un guion
 // (`python3 -c "open('gall'+'inero/a','w')"`, variables calculadas) no se ve. La defensa en profundidad es el
 // sandbox del motor o el modo mediado de Savia Space (SE-434).
+//
+// Límite de la concesión diaria (decisión de la operadora, 2026-12-03, «Límite declarado»): el guard es léxico y la
+// concesión no es infalsificable. Un agente con el mismo usuario puede fabricar un fichero válido con formas que no
+// reconoce (una ruta troceada en `python3 -c`, una variable calculada o un comodín no previsto). Lo que protege de
+// verdad son las reglas deny de la operadora (`Edit(//**/.savia/dome-grants/**)`, `Write(//**/.savia/dome-grants/**)`,
+// `Bash(*/.savia/dome-grants*)`); el guard solo impide lo evidente. Impacto acotado: solo lectura de cúpulas N2, N3+
+// sigue en deny y la concesión caduca a medianoche.
 
 import {
   chmodSync, closeSync, fstatSync, futimesSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync,
