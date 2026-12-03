@@ -262,6 +262,8 @@ Datos de prueba comunes:
 
 ## Enmienda 2026-12-03: concesión diaria de cúpula (S5b)
 
+**Motivo de la versión:** decisión humana — el 2026-12-03 la operadora eligió «Concesión diaria de cúpula»; también seguridad: es un camino nuevo que baja un `ask` a `pass`, con falla cerrado y paridad TS.
+
 Decidida por la operadora el 2026-12-03 («Concesión diaria de cúpula»). Problema: Claude Code no aporta `dome_context`, así que el guard asume nube y nada adjunto y pregunta por cada lectura de una cúpula N2 (por ejemplo Labs): un aviso por fichero. La enmienda no cambia ningún otro delta: N3 o superior sigue en `deny` y la escritura del motor dentro de una cúpula sigue en `ask`.
 
 **Concesión.** Un fichero local, fuera del repositorio, `~/.savia/dome-grants/<cúpula>.json` (el directorio se redirige con `SAVIA_DOME_GRANTS_DIR`, solo para pruebas; el reloj, con `SAVIA_DOME_GRANT_NOW`, solo para pruebas). Campos, todos obligatorios:
