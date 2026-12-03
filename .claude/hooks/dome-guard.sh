@@ -63,10 +63,17 @@ if [[ -z "${SAVIA_SPACE_DOMES_FILE:-}" ]] && absent "$BASE" && absent "${BASE%.j
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: no se pudo leer la llamada entera; no se sabe si toca una cúpula o la concesión"}}\n'
     exit 0
   fi
-  if ! grep -qai 'dome-grant' "$PAYLOAD_TMP" \
-     && ! { [[ -n "${SAVIA_DOME_GRANTS_DIR:-}" ]] && grep -qaF -- "$SAVIA_DOME_GRANTS_DIR" "$PAYLOAD_TMP"; }; then
+  # Solo «no aparece» (grep 1) deja pasar; un error de grep (2 o más, o grep ausente) pregunta (falla cerrado;
+  # contra-evaluación de Codex de #1784, r3d).
+  grep -qai 'dome-grant' "$PAYLOAD_TMP"; rc=$?
+  if [[ $rc -eq 1 && -n "${SAVIA_DOME_GRANTS_DIR:-}" ]]; then
+    grep -qaF -- "$SAVIA_DOME_GRANTS_DIR" "$PAYLOAD_TMP"; rc=$?
+  fi
+  if [[ $rc -gt 1 ]]; then
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: no se pudo comprobar si la llamada toca la concesión"}}\n'
     exit 0
   fi
+  [[ $rc -eq 1 ]] && exit 0
   exec < "$PAYLOAD_TMP"
 fi
 

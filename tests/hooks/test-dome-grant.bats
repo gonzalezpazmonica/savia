@@ -156,3 +156,20 @@ field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.ar
   [ "$status" -eq 0 ]
   [[ "$output" != *permissionDecision* ]]
 }
+
+@test "sin registro, si grep falla, pregunta en vez de dejar pasar (falla cerrado, Codex r3d)" {
+  unset SAVIA_SPACE_DOMES_FILE SAVIA_DOME_GRANTS_DIR
+  mkdir -p "$WS/proj" "$WS/shimg"
+  printf '#!/bin/sh\nexit 2\n' >"$WS/shimg/grep"
+  chmod +x "$WS/shimg/grep"
+  hook="$REPO_ROOT/.claude/hooks/dome-guard.sh"
+  payload='{"tool_name":"Bash","tool_input":{"command":"bash scripts/dome-grant.sh g"},"cwd":"'"$WS/proj"'"}'
+  run bash -c 'printf "%s" "$1" | PATH="$4:$PATH" CLAUDE_PROJECT_DIR="$2" bash "$3"' _ "$payload" "$WS/proj" "$hook" "$WS/shimg"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"permissionDecision":"ask"'* ]]
+  # Negativo: con grep sano, una orden sin mención a la concesión pasa sin decisión.
+  normal='{"tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"'"$WS/proj"'"}'
+  run bash -c 'printf "%s" "$1" | CLAUDE_PROJECT_DIR="$2" bash "$3"' _ "$normal" "$WS/proj" "$hook"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *permissionDecision* ]]
+}
