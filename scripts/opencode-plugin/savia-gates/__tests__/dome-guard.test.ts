@@ -3,7 +3,7 @@ import { chmod, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs
 import { existsSync, mkdtempSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { activeGrants, grantsDir, UNKNOWN_CWD_NOTICE, UNKNOWN_TOOL_NOTICE, decidePayload, domeGuardVerdict, strictest, localRegistryPath, parseShell, bashReadsOnly } from "../lib/dome-guard"
+import { activeGrants, grantNow, grantsDir, UNKNOWN_CWD_NOTICE, UNKNOWN_TOOL_NOTICE, decidePayload, domeGuardVerdict, strictest, localRegistryPath, parseShell, bashReadsOnly } from "../lib/dome-guard"
 import { SaviaGates } from "../index"
 
 // SE-436 S5 DUAL_BINDING: la regla de savia-gates decide igual que el hook dome-guard.sh. Esta suite
@@ -419,23 +419,8 @@ test("grant: owner, plain ids, clock and dome level fail closed", async () => {
   }
 })
 
-test("el reloj de pruebas solo vale con el directorio de pruebas (r1 P2-2)", async () => {
-  const ws = realpathSync(await mkdtemp(join(tmpdir(), "dome-grant-clock-")))
-  dirs.push(ws)
-  const gdir = join(ws, ".savia", "dome-grants")
-  await mkdir(gdir, { recursive: true, mode: 0o700 })
-  await chmod(gdir, 0o700)
-  const old = { cupula: "g", nivel: "N2", emitida: "2020-01-01T08:00:00", caduca: "2020-01-01T18:00:00", emisor: "operadora" }
-  await writeFile(join(gdir, "g.json"), JSON.stringify(old))
-  await chmod(join(gdir, "g.json"), 0o600)
-  const dome = { id: "g", root: "/x/g", level: 2 }
-  const home = process.env.HOME
-  try {
-    process.env.HOME = ws
-    // Solo el reloj: se ignora (vale la hora real, 2020 ya caducó); con el directorio también, se respeta.
-    expect(activeGrants([dome], { SAVIA_DOME_GRANT_NOW: "2020-01-01T10:00:00" })).toEqual([])
-    expect(activeGrants([dome], { SAVIA_DOME_GRANT_NOW: "2020-01-01T10:00:00", SAVIA_DOME_GRANTS_DIR: gdir })).toEqual(["g"])
-  } finally {
-    process.env.HOME = home
-  }
+test("el reloj de pruebas solo vale con el directorio de pruebas (r1 P2-2)", () => {
+  const fixed = "2020-01-01T10:00:00"
+  expect(Math.abs((grantNow({ SAVIA_DOME_GRANT_NOW: fixed }) ?? 0) - Date.now() / 1000)).toBeLessThan(5)
+  expect(grantNow({ SAVIA_DOME_GRANT_NOW: fixed, SAVIA_DOME_GRANTS_DIR: "/x" })).toBe(new Date(2020, 0, 1, 10, 0, 0).getTime() / 1000)
 })

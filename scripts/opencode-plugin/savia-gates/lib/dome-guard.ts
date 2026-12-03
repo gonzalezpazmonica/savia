@@ -1497,7 +1497,7 @@ function grantTime(text: unknown): number | null {
   return date.getTime() / 1000
 }
 
-function grantNow(env: Record<string, string | undefined>): number | null {
+export function grantNow(env: Record<string, string | undefined>): number | null {
   return env[GRANT_NOW_ENV] !== undefined ? grantTime(env[GRANT_NOW_ENV]) : Date.now() / 1000
 }
 
