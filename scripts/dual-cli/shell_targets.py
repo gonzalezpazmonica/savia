@@ -11,14 +11,33 @@ analysed recursively. `cd`/`pushd` move the base of the relative paths that foll
 to a gate. A text the tokenizer cannot close (open quote, unbalanced substitution) is an error,
 never "no targets".
 
-Code of other interpreters cannot be read here, so it is an error and the gate denies it: `python -c`,
-`node -e`, `perl -e`, `ruby -e`, `php -r`, `lua -e`, awk programs, a script from stdin (`-`, `/dev/stdin`,
+Code of other interpreters cannot be read here, so a blacklist of the shapes below is an error and the
+gate denies it: `python -c`, `node -e`, `perl -e`, `ruby -e`, `php -r`, `lua -e` (the option as its own
+word), awk programs, a script from stdin when it is named by a word of its own (`-`, `/dev/stdin`,
 `/dev/fd/N`, `/proc/*/fd/N`, `-i`, `python -m code|pdb|timeit|runpy`), options that load code or a URL
-(`perl -M...`, `node --import data:...`: anything but a module name or a path), `sh -c` built at run time or
-with positional arguments, `xargs -I` whose replacement string sits in a shell or interpreter, `busybox APPLET`
-(the applet is analysed), `deno eval|repl`, and a command whose own name is a variable or a substitution.
+as their own word (`perl -M...`, `node --import data:...`: anything but a module name or a path),
+`sh -c` built at run time or with positional arguments, `xargs -I` whose replacement string sits in a
+shell or interpreter, `busybox APPLET` (the applet is analysed), `deno eval|repl`, and a command whose
+own name is a variable or a substitution. It is strictly stricter than before: nothing that was denied
+is allowed now.
 
-What it does NOT cover (a table of interpreters cannot be complete): interpreters outside the table
+This is a LIST OF KNOWN SHAPES, not a guarantee. It has known holes (independent review r2 of PR #1782,
+report review-son-integra-20261203-0801-r2), four of which let code through:
+  1. code stuck to its option: `python3 -c'open(...)' x`, `perl -e'...' f`, `perl -we'...' f`
+     (the option regex only matches the whole word);
+  2. `-m` stuck to its module (`python3 -mtimeit CODE`) and a module that chains another one
+     (`python3 -m cProfile -m timeit CODE`);
+  3. a script that arrives as `/dev/fd/N` through process substitution (`python3 <(echo CODE)`,
+     `bash <(echo CMD)`) and shells or `source` reading `/dev/stdin`;
+  4. options that load code passed through the environment (`PERL5OPT`, `NODE_OPTIONS`, `RUBYOPT`).
+Also open: `busybox env|timeout sh -c ...` (wrappers are not resolved after the applet), `deno` global
+options before the subcommand, and `awk --file=`, `-e`, `--source`. Open and already in main: a glob in the
+command name (`/bin/r[m]`) and unknown wrappers (`setsid`, `flock`, `strace`, `uv run`).
+The gap is the pattern "enumerate dangerous shapes", which a guard cannot close. The replacement is the
+allowlist proposed in docs/propuestas/SE-549-lista-blanca-de-interpretes-en-el-gate-de-shell.md (PROPOSED, not
+implemented). Until then, do not rely on this gate to stop an interpreter that is invoked on purpose.
+
+Also NOT covered (a table of interpreters cannot be complete): interpreters outside the table
 (`pwsh -c`, `fish -c`, `Rscript -e`, `osascript -e`, `tclsh`, `vim -c`, `git -c core.pager=...`, `sed s///e`);
 what a script FILE or module writes (`python3 script.py` is judged only by its own path); wrappers around a
 shell that substitute text at run time other than `xargs -I`; code reached by PATH shadowing or aliases.

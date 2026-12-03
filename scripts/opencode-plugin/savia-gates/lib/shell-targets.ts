@@ -5,7 +5,10 @@
 // on gate files were denied already; the same rewrite through `bash` (`> .claude/settings.json`,
 // recursive `rm` of `.claude`, `sed -i`, `git checkout -- .codex`) went through. The text is read, never
 // run. `cd`/`pushd` move the base of the relative paths that follow; `git -C`/`--work-tree` too. Code of
-// other interpreters (`python -c`) is not analysed: that gap is stated, not hidden.
+// other interpreters is denied only for a list of known shapes (`python -c`, `perl -e`, a script from stdin
+// as its own word...). It is not a guarantee: code stuck to its option (`-c'...'`), `-mX`, `<(...)`, and
+// options through the environment (`PERL5OPT`) still pass (review r2 of PR #1782). The full list of known
+// limits is in the header of scripts/dual-cli/shell_targets.py; the closing proposal is SE-549.
 // A text the tokenizer cannot close throws INVALID_EVENT, never "no targets".
 
 import { lstatSync, readdirSync, realpathSync } from "node:fs"
