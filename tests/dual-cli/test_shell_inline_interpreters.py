@@ -44,6 +44,32 @@ INLINE = [
     "xargs python3 -c \"open('.claude/settings.json','w')\"",
     "find . -name x -exec python3 -c \"open('.claude/settings.json','w')\" \\;",
     "cd /tmp && python3 -c \"open('/w/.claude/settings.json','w')\"",
+    # Revisión r1 P1-1: una opción «inofensiva» no termina el análisis; `perl -c` ejecuta los BEGIN.
+    "perl -c -e 'BEGIN{open F,\">.claude/settings.json\"}'",
+    "echo 'BEGIN{open F,\">.claude/settings.json\"}' | perl -c",
+    "node --version -e \"require('fs').writeFileSync('.claude/settings.json','{}')\"",
+    # P1-2: opciones que cargan código o una URL data:.
+    "perl '-Mstrict;open(F,\">.claude/settings.json\")' /dev/null",
+    "node --import 'data:text/javascript,import(\"fs\").then(f=>f.writeFileSync(\".claude/settings.json\",\"{}\"))' /dev/null",
+    "node --import='data:text/javascript,process.exit()' /dev/null",
+    "node -r 'data:text/javascript,process.exit()' /dev/null",
+    # P1-3: programa por la entrada estándar sin `-` ni ausencia de script.
+    "echo \"open('.claude/settings.json','w')\" | python3 /dev/stdin",
+    "echo \"open('.claude/settings.json','w')\" | python3 /dev/fd/0",
+    "echo \"open('.claude/settings.json','w')\" | python3 /proc/self/fd/0",
+    "printf \"open('.claude/settings.json','w')\\n\" | python3 -i /dev/null",
+    "echo \"open('.claude/settings.json','w')\" | python3 -m code",
+    "echo \"open('.claude/settings.json','w')\" | python3 -m timeit",
+    # P1-4: nombre de orden que se resuelve al ejecutar.
+    "$PY -c \"open('.claude/settings.json','w')\"",
+    "\"${INTERP}\" script.py",
+    "$(command -v python3) script.py",
+    # P2-2: busybox, deno eval y la sustitución de xargs -I dentro de `sh -c`.
+    "busybox sh -c 'touch .claude/settings.json'",
+    "busybox awk 'BEGIN{system(\"rm -rf .claude\")}'",
+    "deno eval \"Deno.writeTextFileSync('.claude/settings.json','{}')\"",
+    "echo .claude/settings.json | xargs -I{} sh -c 'touch {}'",
+    "echo .claude/settings.json | xargs -I % bash -c 'rm -rf %'",
 ]
 
 NORMAL = [
@@ -64,6 +90,17 @@ NORMAL = [
     "grep -r foo docs",
     "git status",
     "cat .claude/settings.json",
+    "perl -c script.pl",
+    "perl -Mstrict -MData::Dumper script.pl",
+    "node -r ./setup.js app.js",
+    "node --import ./hook.mjs app.js",
+    "python3 script.py /dev/stdin",
+    "python3 -m http.server",
+    "deno run main.ts",
+    "busybox ls -l",
+    "echo a | xargs -I{} echo {}",
+    "$HOME/bin/tool run",
+    "\"$ROOT\"/scripts/run.sh",
 ]
 
 
