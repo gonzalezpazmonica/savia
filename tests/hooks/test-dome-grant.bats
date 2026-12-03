@@ -140,3 +140,19 @@ field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.ar
   [ "$status" -eq 0 ]
   [[ "$output" != *permissionDecision* ]]
 }
+
+@test "sin registro, si falla la copia de la llamada, pregunta en vez de dejar pasar (falla cerrado, Codex r3c)" {
+  unset SAVIA_SPACE_DOMES_FILE
+  mkdir -p "$WS/proj" "$WS/shim"
+  printf '#!/bin/sh\nexit 1\n' >"$WS/shim/cat"
+  chmod +x "$WS/shim/cat"
+  hook="$REPO_ROOT/.claude/hooks/dome-guard.sh"
+  payload='{"tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"'"$WS/proj"'"}'
+  run bash -c 'printf "%s" "$1" | PATH="$4:$PATH" CLAUDE_PROJECT_DIR="$2" bash "$3"' _ "$payload" "$WS/proj" "$hook" "$WS/shim"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"permissionDecision":"ask"'* ]]
+  # Negativo: con la copia sana, la misma orden pasa sin decisión.
+  run bash -c 'printf "%s" "$1" | CLAUDE_PROJECT_DIR="$2" bash "$3"' _ "$payload" "$WS/proj" "$hook"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *permissionDecision* ]]
+}

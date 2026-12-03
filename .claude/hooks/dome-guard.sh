@@ -57,7 +57,12 @@ PAYLOAD_TMP=""
 if [[ -z "${SAVIA_SPACE_DOMES_FILE:-}" ]] && absent "$BASE" && absent "${BASE%.json}.local.json" \
    && PAYLOAD_TMP=$(mktemp 2>/dev/null) && [[ -n "$PAYLOAD_TMP" ]]; then
   trap 'rm -f "$PAYLOAD_TMP"' EXIT
-  cat > "$PAYLOAD_TMP"
+  # Si la copia falla, la entrada ya está consumida y no se puede dar intacta al núcleo: pregunta (falla
+  # cerrado; contra-evaluación de Codex de #1784, r3c).
+  if ! cat > "$PAYLOAD_TMP"; then
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: no se pudo leer la llamada entera; no se sabe si toca una cúpula o la concesión"}}\n'
+    exit 0
+  fi
   if ! grep -qai 'dome-grant' "$PAYLOAD_TMP" \
      && ! { [[ -n "${SAVIA_DOME_GRANTS_DIR:-}" ]] && grep -qaF -- "$SAVIA_DOME_GRANTS_DIR" "$PAYLOAD_TMP"; }; then
     exit 0
