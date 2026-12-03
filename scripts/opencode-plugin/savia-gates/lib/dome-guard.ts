@@ -71,6 +71,16 @@ export const UNKNOWN_NOTICE =
 export const CLOUD_DENIED =
   "contenido N3 o superior no sale a la nube: esta cúpula no se lee con el motor. " +
   "Pide a la persona una tarea del carril local; el resultado lo ve ella y no vuelve a ti"
+export const GRANT_NOTICE =
+  "la concesión diaria de una cúpula no la crea el motor: la crea la persona con scripts/dome-grant.sh y confirmando este aviso"
+const GRANT_MENTIONS = ["dome-grant.sh", "dome-grants"]
+
+/** Aviso del fichero protegido que se toca: la concesión diaria tiene el suyo; el resto es el registro. */
+let protectedGrantsDir = ""
+function fileNotice(f: string): string {
+  return protectedGrantsDir !== "" && f === protectedGrantsDir ? GRANT_NOTICE : REGISTRY_NOTICE
+}
+
 export const REGISTRY_NOTICE =
   "el registro de cúpulas no lo cambia el motor: lo cambia la persona desde Savia Space o con savia-vaults dome create"
 export const PAYLOAD_NOTICE = "la llamada no se puede leer; no se sabe si toca una cúpula"
@@ -1216,6 +1226,8 @@ function analyseBash(domes: Dome[], files: string[], project: string, ctx: Ctx, 
     throw e
   }
   const plain = unquoted(script)
+  // Una concesión baja un `ask` a `pass`: el guion y su directorio se mencionen como se mencionen, preguntan.
+  if ([command.toLowerCase(), plain.toLowerCase()].some((t) => GRANT_MENTIONS.some((m) => t.includes(m)))) return { decision: "ask", reason: GRANT_NOTICE }
   const lowerTokens = plain.toLowerCase().split(LOWER_SPLIT)
   const words = script.flatMap((c) => [...c.words, ...c.redirs.map((r) => r.target)]).map(litOrDollar)
   const pathlike = words.filter((w) => w.includes("/") && ![..."*?$"].some((ch) => w.includes(ch)))
@@ -1250,7 +1262,8 @@ function analyseBash(domes: Dome[], files: string[], project: string, ctx: Ctx, 
     markReads(ctx, readHit)
     return { decision: "ask", reason: writes(cmds) ? WRITE_NOTICE : UNKNOWN_NOTICE }
   }
-  if (!readsOnly && files.some((f) => direct({ root: f }))) return { decision: "ask", reason: REGISTRY_NOTICE }
+  const fileHit = readsOnly ? undefined : files.find((f) => direct({ root: f }))
+  if (fileHit !== undefined) return { decision: "ask", reason: fileNotice(fileHit) }
   const touched = [...directHit]
   for (const d of domes) {
     if (!touched.some((t) => t.id === d.id) && traversalReaches(cmds, base, d.root)) touched.push(d)
@@ -1314,7 +1327,8 @@ function decideUnknown(registry: Registry, project: string, input: Record<string
   if ("error" in registry) return { decision: "ask", reason: `registro de cúpulas ilegible (${registry.error}): ${WRITE_NOTICE}` }
   if (registry.domes.length === 0) return { decision: "pass", reason: "" }
   if (paths.some((p) => registry.domes.some((d) => touches(d.root, project, p, true)))) return { decision: "ask", reason: UNKNOWN_TOOL_NOTICE }
-  if (paths.some((p) => registry.files.some((f) => touches(f, project, p, true)))) return { decision: "ask", reason: REGISTRY_NOTICE }
+  const fileHit = registry.files.find((f) => paths.some((p) => touches(f, project, p, true)))
+  if (fileHit !== undefined) return { decision: "ask", reason: fileNotice(fileHit) }
   return { decision: "pass", reason: "" }
 }
 
@@ -1343,7 +1357,8 @@ function decideTool(registry: Registry, project: string, tool: string, rawInput:
     }
     if (paths.length === 0) return { decision: "ask", reason: `no se sabe qué ruta escribe el motor: ${WRITE_NOTICE}` }
     if (paths.some((p) => domes.some((d) => touches(d.root, project, p, false)))) return { decision: "ask", reason: WRITE_NOTICE }
-    if (paths.some((p) => files.some((f) => touches(f, project, p, false)))) return { decision: "ask", reason: REGISTRY_NOTICE }
+    const fileHit = files.find((f) => paths.some((p) => touches(f, project, p, false)))
+    if (fileHit !== undefined) return { decision: "ask", reason: fileNotice(fileHit) }
     return { decision: "pass", reason: "" }
   }
   if (permission === "bash") return decideBash(domes, files, project, ctx, rawInput, cwdKnown)
@@ -1498,7 +1513,7 @@ function grantTime(text: unknown): number | null {
 }
 
 export function grantNow(env: Record<string, string | undefined>): number | null {
-  return env[GRANT_NOW_ENV] !== undefined ? grantTime(env[GRANT_NOW_ENV]) : Date.now() / 1000
+  return env[GRANT_NOW_ENV] !== undefined && env[GRANTS_DIR_ENV] ? grantTime(env[GRANT_NOW_ENV]) : Date.now() / 1000
 }
 
 function grantDirOk(path: string, uid: number): boolean {
@@ -1643,7 +1658,10 @@ export function decideDome(req: DomeRequest): DomeVerdict {
   const env = req.env.SAVIA_SPACE_DOMES_FILE ?? ""
   const file = env || join(req.root, "projects/savia-vaults/savia-vaults.domes.json")
   const ctx = sessionContext(req.context)
-  const registry = loadRegistry(file, env !== "")
+  const loaded = loadRegistry(file, env !== "")
+  // La concesión baja un `ask` a `pass`: su directorio se protege como el registro.
+  protectedGrantsDir = grantsDir(req.env)
+  const registry: Registry = "error" in loaded ? loaded : { ...loaded, files: [...loaded.files, protectedGrantsDir] }
   if (!("error" in registry)) {
     try {
       ctx.granted = [...ctx.granted, ...activeGrants(registry.domes, req.env)]
@@ -1652,6 +1670,7 @@ export function decideDome(req: DomeRequest): DomeVerdict {
     }
   }
   const verdict = decide(registry, req.project, req.tool, req.input, ctx, req.cwdKnown ?? true)
+  if (verdict.reason === GRANT_NOTICE && verdict.decision === "ask" && autonomousRun(req.env, req.project)) return { decision: "deny", reason: GRANT_NOTICE }
   if (verdict.decision === "deny" || !ctx.marks || ctx.marks.length === 0) return verdict
   // SE-462 S1: lectura N2+ permitida o preguntada → constancia en la sesión. Sin constancia posible, falla cerrado.
   const valid = validSession(req.sessionId)
