@@ -31,7 +31,7 @@
 // sandbox del motor o el modo mediado de Savia Space (SE-434).
 
 import {
-  chmodSync, closeSync, fstatSync, futimesSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync,
+  chmodSync, closeSync, fstatSync, futimesSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync,
   statSync, unlinkSync, writeSync, constants as fsc,
 } from "node:fs"
 import { execFileSync } from "node:child_process"
@@ -1468,6 +1468,100 @@ function sessionContext(raw: unknown): Ctx {
 }
 
 
+// ── Concesión diaria de cúpula (SE-436 S5b, enmienda 2026-12-03) ─────────────
+// Gemelo de `active_grants` de lib/dome_guard.py: misma validación, mismo formato, mismo directorio. Una
+// concesión es un fichero local `<dir>/<cúpula>.json` que solo crea `scripts/dome-grant.sh`; vale solo para
+// leer una cúpula N2 (caduca como mucho a las 16 h y nunca pasada la medianoche local). Cualquier duda la ignora.
+
+const GRANTS_DIR_ENV = "SAVIA_DOME_GRANTS_DIR" // solo pruebas: redirige el directorio de concesiones
+const GRANT_NOW_ENV = "SAVIA_DOME_GRANT_NOW" // solo pruebas: fija el reloj (YYYY-MM-DDTHH:MM:SS, hora local)
+const GRANT_MAX_SECONDS = 16 * 3600
+const GRANT_MAX_BYTES = 4096
+const GRANT_FIELDS = ["cupula", "nivel", "emitida", "caduca", "emisor"]
+const GRANT_ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/
+const GRANT_TIME_RE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})$/
+
+export function grantsDir(env: Record<string, string | undefined>): string {
+  return env[GRANTS_DIR_ENV] || pathJoin(homedir(), ".savia", "dome-grants")
+}
+
+/** Segundos desde la época de `YYYY-MM-DDTHH:MM:SS` en hora local; `null` si no es una fecha real. */
+function grantTime(text: unknown): number | null {
+  const m = isStr(text) ? GRANT_TIME_RE.exec(text) : null
+  if (!m) return null
+  const [y, mo, d, h, mi, sec] = m.slice(1).map(Number)
+  if (y < 1970) return null
+  const date = new Date(y, mo - 1, d, h, mi, sec)
+  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d || date.getHours() !== h ||
+      date.getMinutes() !== mi || date.getSeconds() !== sec) return null
+  return date.getTime() / 1000
+}
+
+function grantNow(env: Record<string, string | undefined>): number | null {
+  return env[GRANT_NOW_ENV] !== undefined ? grantTime(env[GRANT_NOW_ENV]) : Date.now() / 1000
+}
+
+function grantDirOk(path: string, uid: number): boolean {
+  try {
+    const st = lstatSync(path)
+    return st.isDirectory() && st.uid === uid && (st.mode & 0o022) === 0
+  } catch {
+    return false
+  }
+}
+
+function readGrant(path: string, uid: number): unknown {
+  let fd: number
+  try {
+    fd = openSync(path, fsc.O_RDONLY | fsc.O_NOFOLLOW | fsc.O_NONBLOCK)
+  } catch {
+    return null
+  }
+  try {
+    const st = fstatSync(fd)
+    if (!st.isFile() || st.uid !== uid || (st.mode & 0o022) !== 0 || st.size > GRANT_MAX_BYTES) return null
+    const buf = Buffer.alloc(GRANT_MAX_BYTES + 1)
+    const n = readSync(fd, buf, 0, buf.length, 0)
+    if (n > GRANT_MAX_BYTES) return null
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buf.subarray(0, n)))
+  } catch {
+    return null
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function grantValid(id: string, g: unknown, now: number): boolean {
+  if (!g || typeof g !== "object" || Array.isArray(g)) return false
+  const o = g as Record<string, unknown>
+  const keys = Object.keys(o)
+  if (keys.length !== GRANT_FIELDS.length || !GRANT_FIELDS.every((k) => keys.includes(k)) || !keys.every((k) => isStr(o[k]))) return false
+  const [cupula, nivel, emitida, caduca, emisor] = GRANT_FIELDS.map((k) => o[k] as string)
+  if (cupula !== id || nivel !== "N2" || emisor.replace(/^[ \t\n\r\x0b\x0c]+|[ \t\n\r\x0b\x0c]+$/g, "") === "") return false
+  const e = grantTime(emitida)
+  const c = grantTime(caduca)
+  if (e === null || c === null || emitida.slice(0, 10) !== caduca.slice(0, 10)) return false
+  return e <= now && now < c && c - e <= GRANT_MAX_SECONDS
+}
+
+/** Ids de las cúpulas N2 con una concesión vigente y de fiar. Cualquier fallo: ninguna. */
+export function activeGrants(domes: Dome[], env: Record<string, string | undefined>): string[] {
+  const now = grantNow(env)
+  if (now === null) return []
+  const dir = grantsDir(env)
+  const uid = process.getuid?.() ?? -1
+  const out: string[] = []
+  let dirOk: boolean | null = null
+  for (const d of domes) {
+    if (d.level !== 2 || !GRANT_ID_RE.test(d.id)) continue
+    dirOk ??= grantDirOk(dir, uid)
+    if (!dirOk) return []
+    if (grantValid(d.id, readGrant(pathJoin(dir, d.id + ".json"), uid), now)) out.push(d.id)
+  }
+  return out
+}
+
+
 // ── Marca de sesión (SE-462 S1) ──────────────────────────────────────────────
 // Gemelo de `write_marks` de lib/dome_guard.py: mismo formato (una línea JSON por cúpula y nivel), mismo
 // directorio, misma validación del identificador. El PreToolUse no sabe si la persona aprobó un «ask»: se
@@ -1549,7 +1643,15 @@ export function decideDome(req: DomeRequest): DomeVerdict {
   const env = req.env.SAVIA_SPACE_DOMES_FILE ?? ""
   const file = env || join(req.root, "projects/savia-vaults/savia-vaults.domes.json")
   const ctx = sessionContext(req.context)
-  const verdict = decide(loadRegistry(file, env !== ""), req.project, req.tool, req.input, ctx, req.cwdKnown ?? true)
+  const registry = loadRegistry(file, env !== "")
+  if (!("error" in registry)) {
+    try {
+      ctx.granted = [...ctx.granted, ...activeGrants(registry.domes, req.env)]
+    } catch {
+      /* sin concesión se decide como antes (falla cerrado) */
+    }
+  }
+  const verdict = decide(registry, req.project, req.tool, req.input, ctx, req.cwdKnown ?? true)
   if (verdict.decision === "deny" || !ctx.marks || ctx.marks.length === 0) return verdict
   // SE-462 S1: lectura N2+ permitida o preguntada → constancia en la sesión. Sin constancia posible, falla cerrado.
   const valid = validSession(req.sessionId)
