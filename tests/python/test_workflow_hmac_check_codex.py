@@ -129,9 +129,8 @@ class DataOnlyStepTests(unittest.TestCase):
                 step = {**valid, "env": {**valid["env"], key: value}}
                 self.assertFalse(CHECKER._data_only_step(step))
 
-    def test_finding_paths_for_fetch_and_rev_parse_can_differ(self):
-        # Hallazgo de Codex, cerrado: ambos comandos apuntaban a repos distintos y el paso
-        # obtenía la exención. El contrato vincula ambas rutas: distintas -> sin exención.
+    def test_fetch_and_rev_parse_must_use_same_repo_path(self):
+        # La versión original de Codex documentaba el hueco; la orquestadora decidió la inversión el 2026-12-03.
         run = (
             'git -C fetched-repo fetch origin '
             '"+refs/pull/42/head:refs/remotes/pr-head" && '
