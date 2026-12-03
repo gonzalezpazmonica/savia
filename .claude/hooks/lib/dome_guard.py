@@ -30,9 +30,9 @@ programa no sea un lector conocido (`base64`, `cp`, `curl -F file=@`). Una llama
 como cada herramienta y gana la más estricta.
 Falsos positivos aceptados (preguntan sin tocar una cúpula): un programa desconocido con `.` o una variable
 (`prettier --write .`), `rm -rf $X`, `mv a ..` y un literal entre comillas de un guion `-c`/`-e` que nombra
-un ancestro de una cúpula o del registro. Las órdenes que mencionan `dome-grant.sh` o `dome-grants` preguntan solo
-si pueden escribirlo o ejecutarlo; las lecturas (`cat`, `grep`, `ls`, `git log|diff|show`) y los tests (`bats`,
-`pytest`) pasan. En una rama `agent/*` o en modo autónomo el `ask` pasa a `deny` (r1 P2-2).
+un ancestro de una cúpula o del registro. Cualquier orden que mencione `dome-grant.sh` o `dome-grants` y no sea un
+lector conocido (`cat`, `grep`, `ls`, `git log|diff|show`) ni un test (`bats`, `pytest`) pregunta, aunque no lo
+escriba ni lo ejecute (p. ej. `echo scripts/dome-grant.sh`); esos lectores y tests pasan. En una rama `agent/*` o en modo autónomo el `ask` pasa a `deny` (r1 P2-2).
 
 Límite de la concesión diaria (decisión de la operadora, 2026-12-03, «Límite declarado»): el guard es léxico y la
 concesión no es infalsificable. Un agente con el mismo usuario puede fabricar un fichero válido con formas que no
@@ -1200,7 +1200,7 @@ def analyse_bash(domes: list[dict], files: list[str], project: str, ctx: dict, t
     plain = unquoted(script)
     # Una concesión baja un `ask` a `pass`: el guion y su directorio se mencionen como se mencionen, preguntan
     # (el aviso es el acto humano; no depende de que una regla de permisos case el texto de la orden).
-    # Solo si la orden puede escribirlo o ejecutarlo: las lecturas y los tests del guion pasan (r1 P2-2).
+    # Cualquier mención que no sea un lector o un test conocido pregunta, aunque no escriba ni ejecute (conservador, r1 P2-2).
     if any(m in t for t in (command.lower(), plain.lower()) for m in GRANT_MENTIONS) and not grant_mention_is_read(cmds):
         return "ask", GRANT_NOTICE
     lower_tokens = re.split("[" + re.escape(WS) + "/{},=@:]", plain.lower())
