@@ -36,7 +36,8 @@ PR_HEAD_REF = re.compile(r"github\.event\.pull_request\.head\.(sha|ref)|github\.
 # uno cuyo `run` casa ENTERO (fullmatch) con: git [-C ruta] fetch [--no-tags] origin
 # "+refs/pull/${NUM}/head:refs/remotes/X" && test "$(git [-C ruta] rev-parse refs/remotes/X)" = "$SHA".
 # El `-C ruta` de rev-parse es idéntico letra a letra al de fetch (o ambos faltan): una sola orden
-# no puede comprobar un repositorio distinto del que descargó. Sin `|`, `>`, `;`, saltos de línea ni ninguna otra orden: todo lo demás falla.
+# no puede comprobar un repositorio distinto del que descargó. Sin `|`, `>`, `;`, saltos de línea
+# ni ninguna otra orden: todo lo demás falla.
 _PATH = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
 # Nombres de variable en lista cerrada (nunca BASH_ENV, GIT_*, PATH...). El número de la PR puede ir
 # como literal o por env; el sha siempre por env.
