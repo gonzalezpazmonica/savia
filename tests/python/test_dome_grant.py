@@ -120,6 +120,12 @@ class ActiveGrants(unittest.TestCase):
         self.assertAlmostEqual(dg.grant_now({dg.GRANT_NOW_ENV: NOW}), time.time(), delta=5)
         self.assertEqual(dg.grant_now(self.env), dg.grant_time(NOW))
 
+    def test_clock_override_ignored_with_empty_grants_dir(self):
+        """r1 P2-1: un directorio vacío es «sin redirección» (el real); el reloj no se fija, igual que en TS."""
+        import time
+        env = {dg.GRANT_NOW_ENV: NOW, dg.GRANTS_DIR_ENV: ""}
+        self.assertAlmostEqual(dg.grant_now(env), time.time(), delta=5)
+
 
 if __name__ == "__main__":
     unittest.main()

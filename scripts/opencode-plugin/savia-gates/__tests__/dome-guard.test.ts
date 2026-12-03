@@ -423,4 +423,6 @@ test("el reloj de pruebas solo vale con el directorio de pruebas (r1 P2-2)", () 
   const fixed = "2020-01-01T10:00:00"
   expect(Math.abs((grantNow({ SAVIA_DOME_GRANT_NOW: fixed }) ?? 0) - Date.now() / 1000)).toBeLessThan(5)
   expect(grantNow({ SAVIA_DOME_GRANT_NOW: fixed, SAVIA_DOME_GRANTS_DIR: "/x" })).toBe(new Date(2020, 0, 1, 10, 0, 0).getTime() / 1000)
+  // r1 P2-1: un directorio vacío es «sin redirección»; el reloj tampoco se fija (paridad con Python).
+  expect(Math.abs((grantNow({ SAVIA_DOME_GRANT_NOW: fixed, SAVIA_DOME_GRANTS_DIR: "" }) ?? 0) - Date.now() / 1000)).toBeLessThan(5)
 })
