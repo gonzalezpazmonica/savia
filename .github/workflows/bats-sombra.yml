@@ -7,7 +7,7 @@ name: BATS sombra (piloto)
 #   y misma selección de suites (ci-bats-deps.sh + ci-select-bats.sh con la misma base y el mismo umbral).
 # - Mismos fallos: en modo dinámico cada grupo para en la primera suite roja, como el paso original; en modo FULL
 #   cada grupo sigue hasta el final y falla al terminar, como tests/run-all.sh.
-# - La comparación con el job actual la hace scripts/ci-bats-sombra-compare.sh sobre el mismo SHA.
+# - La comparación con el job actual la hace scripts/ci-bats-sombra-compare.py sobre el mismo SHA.
 
 on:
   pull_request:
@@ -272,7 +272,7 @@ jobs:
         run: bash scripts/ci-extended-checks.sh
 
   # Autotest del piloto: el selector global no elige tests/bats/test-ci-bats-sombra.bats. Su nombre no lleva el
-  # prefijo «BATS sombra / », así que el comparador no lo cuenta entre los ocho jobs; se informa aparte.
+  # prefijo «BATS sombra / », así que el comparador no lo cuenta entre los nueve jobs; se informa aparte.
   autotest:
     name: Piloto sombra / autotest
     runs-on: ubuntu-latest
