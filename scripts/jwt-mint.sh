@@ -51,27 +51,24 @@ _hmac_sha256_b64url() {
     | _base64url_encode
 }
 
-_json_ok() {
-  # output JSON success envelope
-  local payload="$1"
-  if [[ "$JSON_MODE" -eq 1 ]]; then
-    printf '{"ok":true,"data":%s}\n' "$payload"
-  else
-    printf '%s\n' "$payload"
-  fi
-}
-
 _json_err() {
   local msg="$1"
   if [[ "$JSON_MODE" -eq 1 ]]; then
-    printf '{"ok":false,"error":"%s"}\n' "$msg"
+    jq -nc --arg e "$msg" '{ok:false, error:$e}'
   else
     echo "ERROR: $msg" >&2
   fi
   exit 1
 }
 
-# ── subcommands ────────────────────────────────────────────────────────────────
+# Validación y escape (barridos del 27-11): los valores llegan por CLI, a menudo de un agente.
+# Nada entra en SQL, JSON ni $(( )) como texto de la orden.
+_sql_q() { local q="'"; printf '%s' "${1//$q/$q$q}"; }          # literal SQL: ' → ''
+_valid_prefix() { [[ "$1" =~ ^[0-9a-f]{8}$ ]]; }                # lo genera create: 8 hex
+_valid_scope() { [[ "$1" =~ ^[A-Za-z0-9:._,*-]{1,128}$ ]]; }    # sin comillas, | ni espacios
+_valid_ttl() { [[ "$1" =~ ^[1-9][0-9]{0,6}$ ]]; }               # segundos, entero positivo
+
+# ── subcommands────────────────────────────────────────────────────────────────
 
 cmd_init() {
   _require_sqlite
@@ -120,6 +117,7 @@ cmd_create() {
   done
 
   [[ -n "$name" ]] || _json_err "missing --name"
+  _valid_scope "$scope" || _json_err "invalid --scope (allowed: letters, digits and : . _ , * -)"
 
   # Generate 32-byte (64 hex char) random key
   local key
@@ -132,11 +130,12 @@ cmd_create() {
 
   sqlite3 "$DB_FILE" \
     "INSERT INTO api_keys (key_prefix, key_hash, name, scope, created_at, status)
-     VALUES ('${key_prefix}', '${key_hash}', '${name}', '${scope}', '${created_at}', 'active');"
+     VALUES ('${key_prefix}', '${key_hash}', '$(_sql_q "$name")', '${scope}', '${created_at}', 'active');" \
+    || _json_err "could not store the key"
 
   if [[ "$JSON_MODE" -eq 1 ]]; then
-    printf '{"ok":true,"data":{"key_prefix":"%s","key":"%s","name":"%s","scope":"%s"}}\n' \
-      "$key_prefix" "$key" "$name" "$scope"
+    jq -nc --arg p "$key_prefix" --arg k "$key" --arg n "$name" --arg s "$scope" \
+      '{ok:true, data:{key_prefix:$p, key:$k, name:$n, scope:$s}}'
   else
     printf 'key_prefix: %s\nkey: %s\n' "$key_prefix" "$key"
   fi
@@ -149,8 +148,9 @@ cmd_list() {
     local rows
     rows="$(sqlite3 -json "$DB_FILE" \
       "SELECT key_prefix, name, scope, created_at, status FROM api_keys ORDER BY created_at;" \
-      2>/dev/null || echo '[]')"
-    printf '{"ok":true,"data":%s}\n' "$rows"
+      2>/dev/null)" || rows=""
+    # sqlite3 -json no imprime nada si no hay filas: sin filas (o sin base legible), data es [].
+    jq -nc --argjson rows "${rows:-[]}" '{ok:true, data:$rows}'
   else
     sqlite3 -column -header "$DB_FILE" \
       "SELECT key_prefix, name, scope, created_at, status FROM api_keys ORDER BY created_at;"
@@ -170,6 +170,7 @@ cmd_revoke() {
   done
 
   [[ -n "$key_prefix" ]] || _json_err "missing key_prefix argument"
+  _valid_prefix "$key_prefix" || _json_err "invalid key_prefix (8 hex chars)"
 
   local rows_affected
   rows_affected="$(sqlite3 "$DB_FILE" \
@@ -181,7 +182,7 @@ cmd_revoke() {
   fi
 
   if [[ "$JSON_MODE" -eq 1 ]]; then
-    printf '{"ok":true,"data":{"key_prefix":"%s","status":"revoked"}}\n' "$key_prefix"
+    jq -nc --arg p "$key_prefix" '{ok:true, data:{key_prefix:$p, status:"revoked"}}'
   else
     printf 'revoked: %s\n' "$key_prefix"
   fi
@@ -203,6 +204,9 @@ cmd_mint() {
   done
 
   [[ -n "$key_prefix" ]] || _json_err "missing key_prefix argument"
+  _valid_prefix "$key_prefix" || _json_err "invalid key_prefix (8 hex chars)"
+  _valid_ttl "$ttl" || _json_err "invalid --ttl (positive integer seconds)"
+  [[ -z "$scope" ]] || _valid_scope "$scope" || _json_err "invalid --scope (allowed: letters, digits and : . _ , * -)"
 
   # Lookup key — must exist and be active
   local row
@@ -229,8 +233,8 @@ cmd_mint() {
 
   local header_json='{"alg":"HS256","typ":"JWT"}'
   local payload_json
-  payload_json="$(printf '{"sub":"%s","scope":"%s","iat":%d,"exp":%d}' \
-    "$key_prefix" "$effective_scope" "$now" "$exp")"
+  payload_json="$(jq -nc --arg sub "$key_prefix" --arg scope "$effective_scope" --argjson iat "$now" --argjson exp "$exp" \
+    '{sub:$sub, scope:$scope, iat:$iat, exp:$exp}')" || _json_err "could not build the JWT payload"
 
   local header_b64
   header_b64="$(printf '%s' "$header_json" | _base64url_encode)"
@@ -254,12 +258,11 @@ cmd_mint() {
 
   sqlite3 "$DB_FILE" \
     "INSERT INTO api_key_mints (mint_id, key_prefix, scope, ttl, minted_at, expires_at)
-     VALUES ('${mint_id}', '${key_prefix}', '${effective_scope}', ${ttl},
+     VALUES ('${mint_id}', '${key_prefix}', '$(_sql_q "$effective_scope")', ${ttl},
              '${minted_at}', '${expires_at}');"
 
   if [[ "$JSON_MODE" -eq 1 ]]; then
-    printf '{"ok":true,"data":{"jwt":"%s","expires_at":"%s","scope":"%s"}}\n' \
-      "$jwt" "$expires_at" "$effective_scope"
+    jq -nc --arg j "$jwt" --arg e "$expires_at" --arg s "$effective_scope" '{ok:true, data:{jwt:$j, expires_at:$e, scope:$s}}'
   else
     printf '%s\n' "$jwt"
   fi
