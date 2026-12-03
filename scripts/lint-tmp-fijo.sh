@@ -26,16 +26,20 @@
 #
 # Salida: `fichero:línea:texto` por hallazgo nuevo (texto = línea normalizada), luego
 # `BASE: N conocidos`, `NUEVOS: N` y al final `ANALIZADOS: N ficheros` (invariante de
-# conteo, L8). Entradas de la lista base que ya no casan: AVISO por stderr, no fallo.
+# conteo, L8). Entradas de la lista base que ya no casan: `OBSOLETA: fichero texto` por
+# stdout, un ERROR que pide borrarlas y salida 1.
 # Lista base: `fichero<TAB>texto normalizado`, sin número de línea.
-# Códigos: 0 sin hallazgos nuevos · 1 hallazgos nuevos · 2 error (fichero o lista
+# Códigos: 0 sin hallazgos nuevos ni entradas obsoletas · 1 hallazgos nuevos o entradas
+# obsoletas en la lista base · 2 error (fichero o lista
 # ilegible, lista mal formada, ningún fichero que analizar).
 #
 # Fuera de alcance (no detectado; revisión de seguridad de #1718):
 #   - Un fichero que git lista pero no se puede comprobar (directorio sin permiso x) o un
 #     enlace simbólico en scripts/ se omiten sin error; ANALIZADOS solo vigila el caso de 0.
-#   - El AVISO de entrada obsoleta va a stderr y la fila de CI lo descarta; lo exige el
-#     test «lista base real: sin entradas obsoletas», no el código de salida del lint.
+# Lo que hace cumplir la CI: la fila de `validate-ci-local.sh --fresh-only --quick`
+# («Generated artifacts fresh») ejecuta este lint y falla con salida 1 ante una ruta
+# fija nueva o ante una entrada obsoleta de la lista base. La suite
+# tests/test-lint-tmp-fijo.bats NO se ejecuta en CI; no se confía en ella para esto.
 #
 # Límites: análisis textual por línea. Un literal pasado como argumento a una función
 # que escribe dentro (adb_screenshot /tmp/x.png) no se ve; uno en un mensaje que no
@@ -410,13 +414,17 @@ for rel, n, txt in findings:
 
 for line in new:
     print(line)
+stale = 0
 for (rel, txt), left in sorted(base.items()):
     for _ in range(left):
-        print(f"AVISO: entrada de la lista base que ya no casa: {rel} {txt}", file=sys.stderr)
-sys.stderr.flush()
+        stale += 1
+        print(f"OBSOLETA: {rel} {txt}")
+if stale:
+    print(f"ERROR: {stale} entrada(s) de la lista base ya no casan con nada en el árbol: "
+          "borra esas líneas de la lista base (solo se recorta, nunca se amplía).")
 if use_baseline:
     print(f"BASE: {known} conocidos")
 print(f"NUEVOS: {len(new)}")
 print(f"ANALIZADOS: {analyzed} ficheros")
-sys.exit(1 if new else 0)
+sys.exit(1 if (new or stale) else 0)
 PY

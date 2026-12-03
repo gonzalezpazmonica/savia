@@ -162,14 +162,14 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
 }
 
 # ------------------------------------------------------------ lista base
-@test "lista base: conocido no falla, nuevo si; entrada obsoleta solo avisa" {
+@test "lista base: conocido no falla, nuevo si; entrada obsoleta tambien falla" {
   mk scripts/a.sh $'#!/usr/bin/env bash\necho a > /tmp/conocido.log\necho b > /tmp/nuevo.log'
   printf 'scripts/a.sh\techo a > /tmp/conocido.log\nscripts/borrado.sh\techo c > /tmp/viejo.log\n' > "$R/base"
   run bash "$REPO/$LINT" --root "$R" --baseline "$R/base"
   [ "$status" -eq 1 ]
   [[ "$output" == *"scripts/a.sh:3:echo b > /tmp/nuevo.log"* ]]
   [[ "$output" != *"scripts/a.sh:2:"* ]]
-  [[ "$output" == *"AVISO"*"scripts/borrado.sh"* ]]
+  [[ "$output" == *"OBSOLETA"*"scripts/borrado.sh"* ]]
 }
 @test "lista base: casa por texto normalizado aunque cambien linea y espacios" {
   mk scripts/a.sh $'#!/usr/bin/env bash\n\n\n   echo   a >   /tmp/conocido.log'
@@ -177,29 +177,52 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   run bash "$REPO/$LINT" --root "$R" --baseline "$R/base"
   [ "$status" -eq 0 ]
 }
-@test "lista base real: entradas ausentes solo avisan (sale 0), una por entrada" {
-  # Genérico: no depende de qué entradas haya (al fusionarse #1704 se borran las suyas).
+@test "lista base real contra repo vacio: todas obsoletas, sale 1, una por entrada" {
+  # Genérico: no depende de qué entradas haya.
   run bash "$REPO/$LINT" --root "$R" --baseline "$REPO/scripts/lint-tmp-fijo.baseline"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   entries="$(grep -vc -e '^#' -e '^$' "$REPO/scripts/lint-tmp-fijo.baseline")"
   [ "$entries" -gt 0 ]
-  [ "$(grep -c '^AVISO: entrada de la lista base que ya no casa: ' <<<"$output")" -eq "$entries" ]
+  [ "$(grep -c '^OBSOLETA: ' <<<"$output")" -eq "$entries" ]
   while IFS=$'\t' read -r f _; do
-    [[ "$output" == *"AVISO"*"$f"* ]]
+    [[ "$output" == *"OBSOLETA"*"$f"* ]]
   done < <(grep -v -e '^#' -e '^$' "$REPO/scripts/lint-tmp-fijo.baseline")
+}
+@test "entrada obsoleta: falla con la entrada, el motivo y la regla de solo recortar" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\necho a > /tmp/conocido.log'
+  printf 'scripts/a.sh\techo a > /tmp/conocido.log\nscripts/a.sh\techo z > /tmp/muerta.log\n' > "$R/base"
+  run bash "$REPO/$LINT" --root "$R" --baseline "$R/base"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OBSOLETA: scripts/a.sh echo z > /tmp/muerta.log"* ]]
+  [[ "$output" == *"borra"* && "$output" == *"solo se recorta"* ]]
+  [[ "$output" == *"NUEVOS: 0"* ]]
+}
+@test "entrada obsoleta hace fallar la fila de validate-ci-local --fresh-only --quick" {
+  mkdir -p "$R/scripts"
+  cp "$REPO/scripts/lint-tmp-fijo.sh" "$R/scripts/"
+  mk scripts/a.sh $'#!/usr/bin/env bash\necho a > /tmp/conocido.log'
+  printf 'scripts/a.sh\techo a > /tmp/conocido.log\nscripts/a.sh\techo z > /tmp/muerta.log\n' > "$R/scripts/lint-tmp-fijo.baseline"
+  table="$(awk "/^FRESH_CHECKS_DEFAULT='/{f=1;sub(/^FRESH_CHECKS_DEFAULT='/,\"\")} f{print} f&&/'\$/{exit}" "$REPO/scripts/validate-ci-local.sh")"
+  check="$(grep -F 'lint-tmp-fijo.sh' <<<"$table" | cut -d'|' -f2)"
+  [ -n "$check" ]
+  run bash -c "cd '$R' && $check"
+  [ "$status" -eq 1 ]
+  printf 'scripts/a.sh\techo a > /tmp/conocido.log\n' > "$R/scripts/lint-tmp-fijo.baseline"
+  run bash -c "cd '$R' && $check"
+  [ "$status" -eq 0 ]
 }
 @test "lista base real: sin entradas obsoletas (cada una casa con un hallazgo actual)" {
   # Una entrada que ya no casa deja volver sin aviso la línea que arregló un PR.
   run bash "$REPO/$LINT" --root "$REPO" --baseline "$REPO/scripts/lint-tmp-fijo.baseline"
   [ "$status" -eq 0 ]
-  [[ "$output" != *"AVISO: entrada de la lista base que ya no casa"* ]]
+  [[ "$output" != *"OBSOLETA"* ]]
 }
-@test "lista base sin muertas: ninguna entrada obsoleta, sin AVISO (caso negativo)" {
+@test "lista base sin muertas: ninguna entrada obsoleta, sin OBSOLETA" {
   mk scripts/a.sh $'#!/usr/bin/env bash\necho a > /tmp/conocido.log'
   printf 'scripts/a.sh\techo a > /tmp/conocido.log\n' > "$R/base"
   run bash "$REPO/$LINT" --root "$R" --baseline "$R/base"
   [ "$status" -eq 0 ]
-  [[ "$output" != *"AVISO"* ]]
+  [[ "$output" != *"OBSOLETA"* ]]
 }
 @test "fuera de git los hallazgos salen ordenados por fichero" {
   # orden de creación a, z, m: tmpfs lista al revés (m, z, a) y ext4 por hash
