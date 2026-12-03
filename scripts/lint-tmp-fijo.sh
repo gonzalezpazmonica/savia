@@ -31,6 +31,12 @@
 # Códigos: 0 sin hallazgos nuevos · 1 hallazgos nuevos · 2 error (fichero o lista
 # ilegible, lista mal formada, ningún fichero que analizar).
 #
+# Fuera de alcance (no detectado; revisión de seguridad de #1718):
+#   - Un fichero que git lista pero no se puede comprobar (directorio sin permiso x) o un
+#     enlace simbólico en scripts/ se omiten sin error; ANALIZADOS solo vigila el caso de 0.
+#   - El AVISO de entrada obsoleta va a stderr y la fila de CI lo descarta; lo exige el
+#     test «lista base real: sin entradas obsoletas», no el código de salida del lint.
+#
 # Límites: análisis textual por línea. Un literal pasado como argumento a una función
 # que escribe dentro (adb_screenshot /tmp/x.png) no se ve; uno en un mensaje que no
 # empieza por echo/printf/log… sí cuenta (falso positivo posible, se congela en la base).

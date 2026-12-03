@@ -1,7 +1,6 @@
 # Lista base congelada de scripts/lint-tmp-fijo.sh sobre origin/main 7a66d1a37.
 # Formato: fichero<TAB>texto normalizado de la línea (sin número de línea).
 # Solo se quitan entradas: al arreglar un caso, borra su línea. Nunca se añaden para tapar uno nuevo.
-# Las de scripts/pr-plan-gates.sh y scripts/resolve-pr-conflicts.sh las arregla #1704: al fusionarse solo avisan; bórralas entonces.
 .claude/hooks/acm-turn-marker.sh	MARKER_DIR="${TMPDIR:-/tmp}/savia-turn-${TURN_ID}"
 .claude/hooks/cognitive-debt-check.sh	SESSION_START_FILE="${SAVIA_SESSION_START_FILE:-/tmp/savia-session-start}"
 .claude/hooks/cognitive-debt-hypothesis-first.sh	MARKER="/tmp/cognitive-debt-nudge-$SESSION"
@@ -31,20 +30,10 @@ scripts/mobile-security-scan.sh	DECOMPILE_DIR="/tmp/mobsf-basic-${DATE}-$$"
 scripts/parallel-specs-orchestrator.sh	local tmp_dir="/tmp/savia-${worktree_name}"
 scripts/poc-verify.sh	echo "$rc" > /tmp/poc-verify-rc.$$
 scripts/poc-verify.sh	head -c "$MAX_OUTPUT_BYTES" "$tmp_out" > /tmp/poc-verify-out.$$
-scripts/pr-plan-gates.sh	[[ -n "$link_line" ]] && sed -i "${link_line}i\\$link" /tmp/_cl_new.md
-scripts/pr-plan-gates.sh	echo "" >> /tmp/_cl_new.md
-scripts/pr-plan-gates.sh	echo "$my_entry" >> /tmp/_cl_new.md
-scripts/pr-plan-gates.sh	git show origin/main:CHANGELOG.md > /tmp/_cl_base.md 2>/dev/null || true
-scripts/pr-plan-gates.sh	head -"$header_end" /tmp/_cl_base.md > /tmp/_cl_new.md
-scripts/pr-plan-gates.sh	tail -n +"$((header_end + 1))" /tmp/_cl_base.md >> /tmp/_cl_new.md
 scripts/pr-rebase.sh	git -c core.editor=true rebase --continue >>/tmp/pr-rebase-output.log 2>&1 || true
 scripts/pr-rebase.sh	git -c core.editor=true rebase --skip >>/tmp/pr-rebase-output.log 2>&1 || true
 scripts/pr-rebase.sh	git rebase origin/main >/tmp/pr-rebase-output.log 2>&1 || true
 scripts/recover-savia.sh	SANDBOX="${TMPDIR:-/tmp}/savia-recovery-$TS"
-scripts/resolve-pr-conflicts.sh	echo "$ours_link" >> /tmp/changelog-merged.md
-scripts/resolve-pr-conflicts.sh	git show ":2:CHANGELOG.md" > /tmp/changelog-ours.md
-scripts/resolve-pr-conflicts.sh	git show ":3:CHANGELOG.md" > /tmp/changelog-theirs.md
-scripts/resolve-pr-conflicts.sh	} > /tmp/changelog-merged.md
 scripts/restore-checkpoint.sh	checkpoint_file="/tmp/savia-checkpoint.json"
 scripts/savia-install.sh	if curl -fsSL --max-time 90 "https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz" -o /tmp/savia-node.tar.xz 2>/dev/null \
 scripts/savia-travel.sh	-out /tmp/savia.tar.gz || { echo "❌ Decryption failed"; return 1; }

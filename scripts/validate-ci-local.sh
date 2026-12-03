@@ -95,8 +95,9 @@ if $CLEAN_ONLY; then
   clean_state_report "$CLEAN_REPO"
   exit $?
 fi
-TMPDIR_CI=$(mktemp -d) || { echo "ERROR: mktemp -d fallo; no se usa una ruta fija en /tmp" >&2; exit 2; }; mkdir -p "$TMPDIR_CI/raw"
+TMPDIR_CI=$(mktemp -d) || { echo "ERROR: mktemp -d fallo; no se usa una ruta fija en /tmp" >&2; exit 2; }
 trap 'rm -rf "$TMPDIR_CI"' EXIT
+mkdir -p "$TMPDIR_CI/raw"
 
 echo ""
 echo "--- Validacion CI Local — pm-workspace (parallel) ---"

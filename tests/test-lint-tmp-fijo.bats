@@ -188,6 +188,19 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
     [[ "$output" == *"AVISO"*"$f"* ]]
   done < <(grep -v -e '^#' -e '^$' "$REPO/scripts/lint-tmp-fijo.baseline")
 }
+@test "lista base real: sin entradas obsoletas (cada una casa con un hallazgo actual)" {
+  # Una entrada que ya no casa deja volver sin aviso la línea que arregló un PR.
+  run bash "$REPO/$LINT" --root "$REPO" --baseline "$REPO/scripts/lint-tmp-fijo.baseline"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"AVISO: entrada de la lista base que ya no casa"* ]]
+}
+@test "lista base sin muertas: ninguna entrada obsoleta, sin AVISO (caso negativo)" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\necho a > /tmp/conocido.log'
+  printf 'scripts/a.sh\techo a > /tmp/conocido.log\n' > "$R/base"
+  run bash "$REPO/$LINT" --root "$R" --baseline "$R/base"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"AVISO"* ]]
+}
 @test "fuera de git los hallazgos salen ordenados por fichero" {
   # orden de creación a, z, m: tmpfs lista al revés (m, z, a) y ext4 por hash
   mk scripts/a.sh $'#!/usr/bin/env bash\necho x > /tmp/a.log'
