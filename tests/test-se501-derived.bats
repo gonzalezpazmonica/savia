@@ -610,6 +610,29 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
 }
 
+@test "AC-6 misma ruta: fetch y rev-parse con rutas -C distintas, o -C solo en uno, fallan; iguales pasan (r1 P2-1)" {
+  f="$T/prt.yml"
+  hdr='on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'
+  H='${{ github.event.pull_request.head.sha }}'
+  N='${{ github.event.pull_request.number }}'
+  two() { # two <-C del fetch o vacío> <-C del rev-parse o vacío>
+    printf "$hdr"'      - env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: git'"$1"' fetch origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git'"$2"' rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"\n' > "$f"
+    run python3 "$W" pr-secrets "$f"
+  }
+  two ' -C base' ' -C base'; [ "$status" -eq 0 ]
+  two '' ''; [ "$status" -eq 0 ]
+  two ' -C base' ' -C otra'; [ "$status" -eq 1 ]
+  two ' -C base' ' -C base/'; [ "$status" -eq 1 ]
+  two ' -C base' ' -C base2'; [ "$status" -eq 1 ]
+  two ' -C base' ''; [ "$status" -eq 1 ]
+  two '' ' -C base'; [ "$status" -eq 1 ]
+}
+
+@test "AC-6 misma ruta: las suites unittest de workflow-hmac-check corren en CI y pasan (r1 P2-1)" {
+  run python3 -m unittest discover -s "$REPO/tests/python" -p 'test_workflow_hmac_check*.py'
+  [ "$status" -eq 0 ]
+}
+
 @test "AC-6 negativo: main-audit rechaza índice, casing, contexto completo e inherit de secretos" {
   for expression in "secrets['FIXTURE_TOKEN']" 'SeCrEtS.FIXTURE_TOKEN' 'toJSON(secrets)' \
       'secrets[env.KEY]'; do
