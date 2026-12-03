@@ -1099,6 +1099,14 @@ def strictest(verdicts: list[tuple[str, str]]) -> tuple[str, str]:
 
 
 GRANT_MENTIONS = ("dome-grant.sh", "dome-grants")
+GRANT_SAVIA_SEGMENT = re.compile(r"""(?:^|[\s/'"=:])\.savia(?:[/\s'";&|)]|$)""")
+
+
+def only_readers(script: list[dict]) -> bool:
+    """Todas las órdenes son lectores conocidos sin redirección de salida; una palabra dinámica (`~`, `$HOME`) no lo estropea."""
+    return bool(script) and all(
+        not c["control"] and not outputs(c) and base_name((literal(c["words"][0]) if c["words"] else None) or "") in READ_ONLY
+        for c in script)
 
 
 def file_notice(f: str) -> str:
@@ -1148,6 +1156,11 @@ def analyse_bash(domes: list[dict], files: list[str], project: str, ctx: dict, t
     words = [lit_or_dollar(w) for c in script for w in c["words"] + [r["target"] for r in c["redirs"]]]
     pathlike = [w for w in words if "/" in w and not any(ch in w for ch in "*?$")]
     reads_only = bash_reads_only(script)
+    # Cinturón de la concesión: una orden que escribe y combina el directorio `.savia` con un comodín o llaves
+    # (`~/.savia/dome-grant{s,x}/`, `cd ~/.savia && cp x dome-gr*/`) puede llegar al directorio sin nombrarlo; la
+    # comprobación por ruta no ve `~` ni `$HOME`. Se decide por destino, no por forma (r1 P1).
+    if not only_readers(script) and GRANT_SAVIA_SEGMENT.search(command.lower()) and re.search(r"[*?\[{]", command):
+        return "ask", GRANT_NOTICE
     # Solo un lector conocido con rutas literales y limpias puede aflojar el nombre: cualquier otro programa
     # (`env -C`, `sh -c`, `dd if=`, `curl -F file=@`) puede cambiar de directorio o esconder la ruta en una
     # palabra mayor, y entonces vale el nombre. Con otro directorio de trabajo, también.
