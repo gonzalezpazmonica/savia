@@ -15,7 +15,7 @@ timeline:
   - from: "2026-12-03"
     learned: "2026-12-03"
     value: "PROPOSED"
-    source: "orquestadora; encargo integra-20261203-specs"
+    source: "orquestadora, 2026-12-03"
 ---
 # SE-553 — Reglas deny de la concesión de cúpula: proponerlas, verificarlas y avisar si faltan
 

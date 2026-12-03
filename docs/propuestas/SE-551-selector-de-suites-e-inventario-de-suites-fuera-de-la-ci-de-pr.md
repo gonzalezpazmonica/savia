@@ -15,7 +15,7 @@ timeline:
   - from: "2026-12-03"
     learned: "2026-12-03"
     value: "PROPOSED"
-    source: "orquestadora; encargo integra-20261203-specs"
+    source: "orquestadora, 2026-12-03"
 ---
 # SE-551 — Selector de suites e inventario de las suites que la CI de PR no ejecuta
 
@@ -25,9 +25,9 @@ timeline:
 
 La CI de PR no ejecuta todo lo que hay en el repositorio. Dos mecanismos lo causan.
 
-**1. El selector no elige lo que la PR cambia.** `scripts/ci-select-bats.sh` mira los ficheros cambiados y consulta `tests/bats/.deps.json` (`mappings`, `dir_rules`, patrones y `core_tests`). Un fichero `tests/bats/test-*.bats` nuevo o modificado solo entra si `.deps.json` lo mapea. La PR #1781 lo mostró: su suite nueva (`tests/bats/test-ci-bats-sombra.bats`, 27 tests) no entró en la selección de ningún flujo; hizo falta añadir un job de autotest a mano. Pasa con cualquier suite nueva hasta que alguien regenere `.deps.json`.
+**1. El selector no elige lo que la PR cambia.** `scripts/ci-select-bats.sh` mira los ficheros cambiados y consulta `tests/bats/.deps.json` (`mappings`, `dir_rules`, patrones y `core_tests`). Un fichero `tests/bats/test-*.bats` nuevo o modificado solo entra si `.deps.json` lo mapea. La PR #1781 lo mostró: su suite nueva (`tests/bats/test-ci-bats-sombra.bats`, 27 tests) no entró en la selección de ningún flujo; hizo falta añadir un job de autotest a mano. Pasa con cualquier suite nueva: `.deps.json` no está versionado, la CI lo regenera en cada ejecución (`bash scripts/ci-bats-deps.sh --generate`, `ci.yml`) a partir de las referencias de cada test y de `tests/bats/.deps-rules.yaml`, y el generador mapea fichero referenciado → test, nunca test → sí mismo.
 
-**2. Hay suites fuera del selector.** El selector solo conoce `tests/bats/` (156 ficheros). Existen unas 780 suites `tests/*.bats` y suites `tests/python/` que el selector no elige. Algunas corren en la CI de PR porque `ci.yml` tiene un paso explícito para ellas (p. ej. `python3 -m unittest tests/python/test_dome_guard.py`, `test_approval_receipt.py`, `test_merge_sprint_policy.py`). Las demás solo corren en la suite nocturna (`nightly-full-bats.yml`). Caso concreto: los tests de `workflow-hmac-check` (`scripts/workflow-hmac-check.py`, pieza de autoridad) viven según el hallazgo en `tests/python/` y no tienen paso en `ci.yml`: un fallo en ellos no pararía el check obligatorio. Dato a verificar antes de implementar: en `origin/main` de hoy existe el guion y no se ven esos tests (`tests/python/test_workflow_hmac_check*` no aparece); pertenecen a una rama aún no fusionada. El paso de D4 se escribe cuando lleguen, y el glob que falla en vacío evita que quede apuntando a nada. Lo mismo ocurre con las suites de lints en `tests/*.bats`.
+**2. Hay suites fuera del selector.** El selector solo conoce `tests/bats/` (150 ficheros). Existen unas 780 suites `tests/*.bats` y suites `tests/python/` que el selector no elige. Algunas corren en la CI de PR porque `ci.yml` tiene un paso explícito para ellas (p. ej. `python3 -m unittest tests/python/test_dome_guard.py`, `test_approval_receipt.py`, `test_merge_sprint_policy.py`). Las demás solo corren en la suite nocturna (`nightly-full-bats.yml`). Caso concreto: los tests de `workflow-hmac-check` (`scripts/workflow-hmac-check.py`, pieza de autoridad) viven según el hallazgo en `tests/python/` y no tienen paso en `ci.yml`: un fallo en ellos no pararía el check obligatorio. Dato a verificar antes de implementar: en `origin/main` de hoy existe el guion y no se ven esos tests (`tests/python/test_workflow_hmac_check*` no aparece); pertenecen a una rama aún no fusionada. El paso de D4 se escribe cuando lleguen, y el glob que falla en vacío evita que quede apuntando a nada. Lo mismo ocurre con las suites de lints en `tests/*.bats`.
 
 La consecuencia es la misma en los dos casos: un cambio en una pieza de autoridad puede fusionarse con su suite en rojo y enterarse a la mañana siguiente. Cada suite fuera de la CI de PR es una garantía que existe en el repositorio y no en el gate.
 
@@ -81,7 +81,7 @@ Un generador `scripts/suites-inventory.py --check` recorre `tests/` y los pasos 
 
 ### D3. Control que falla
 
-`bash scripts/suites-inventory.py --check` (en `validate-ci-local.sh` y en la CI de PR) falla si:
+`python3 scripts/suites-inventory.py --check` (en `validate-ci-local.sh` y en la CI de PR) falla si:
 
 - una suite existe en `tests/` y no está en el inventario;
 - una suite con `authority: true` tiene `ci_step: nightly-only`;

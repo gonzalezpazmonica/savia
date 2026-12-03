@@ -15,7 +15,7 @@ timeline:
   - from: "2026-12-03"
     learned: "2026-12-03"
     value: "PROPOSED"
-    source: "orquestadora; encargo integra-20261203-specs"
+    source: "orquestadora, 2026-12-03"
 ---
 # SE-552 — Recibos de merge-sprint fieles al veredicto independiente ligado al SHA
 
@@ -23,7 +23,7 @@ timeline:
 
 ## Problema
 
-Un merge-sprint fusiona PR en serie bajo un grant. Cada fusión deja un recibo: la entrada `MERGED` del ledger (`pr`, `head`, `tier`, `merge_commit`, `equivalence`, `grant`) más las revisiones que la autorizaron en `reviews.jsonl` y las copias de los informes. El recibo solo vale si dice lo que la revisora independiente dijo, sobre el SHA que se fusionó.
+Un merge-sprint fusiona PR en serie bajo un grant. Cada fusión deja un recibo: la entrada `MERGED` del ledger (`pr`, `digest`, `grant`, `tier`, `head`, `merge_commit`, `equivalence`, y según el caso `judge_ref`, `resolver_blob` y `registry_hashes`) más las revisiones que la autorizaron en `reviews.jsonl` y las copias de los informes. El recibo solo vale si dice lo que la revisora independiente dijo, sobre el SHA que se fusionó.
 
 Cómo funciona hoy `review-register` (leído en `scripts/merge-sprint.sh`, no inferido):
 
@@ -43,7 +43,7 @@ Sin confirmar por la operadora. No aprueban nada.
 1. Son las 23:00, un informe empieza con `VERDICT: APPROVE …` y su cuerpo lista dos bloqueantes. El registro dice APPROVE. Un control sin red marca la discrepancia entre primera línea y cuerpo antes del grant.
 2. Son las 23:30, alguien con acceso al directorio de estado edita `reviews.jsonl`, cambia `HOLD` por `APPROVE` y recalcula la cadena. `verify-ledger` dice «íntegro». Un control que relee cada copia del informe y la reparsea detecta que el informe sigue diciendo HOLD.
 3. Son las 8:00, el operador mira un recibo y pregunta «¿este MERGED lo autorizó una revisora que vio este SHA?». Hoy hay que cruzar a mano ledger, registro e informes. Con el control, un comando responde sí/no por PR y explica por qué.
-4. Son las 9:00, una PR se fusiona con un SHA distinto del revisado porque el re-sync lo cambió (equivalencia). El recibo conserva los dos SHA y el control comprueba, con git local, que el fusionado es descendiente equivalente del revisado.
+4. Son las 9:00, una PR se fusiona con un SHA distinto del revisado porque el re-sync lo cambió (equivalencia). El MERGED guarda solo la cabeza fusionada (`head`) y el `digest` del manifiesto; el SHA revisado se recupera del manifiesto ligado por ese `digest`. El control los cruza y comprueba, con git local, que el revisado es ascendiente del fusionado. Si falta el manifiesto, lo declara NO VERIFICADO.
 5. Son las 10:00, el operador quiere saber si tener recibo reduce las correcciones posteriores. El estudio no se lanza: antes pasan los controles de las escenas 1-4. Si no pasan, el estudio mediría recibos no fieles.
 
 ### Palabras de la persona
@@ -73,11 +73,11 @@ respuesta: pendiente
 
 Un guion nuevo y de solo lectura, `scripts/merge-receipts-audit.py <dir-estado>`, que lee ledger, registros y copias y usa git local. Sin red, sin `gh`. Fail-closed: cualquier fichero ilegible o campo inesperado es fallo.
 
-- **V1. Reparseo de la copia.** Para cada entrada de `reviews.jsonl`, releer la copia, comprobar el hash y volver a parsear su primera línea con la misma gramática. `verdict`, `pr`, `sha`, `role`, `tier`, `reviewer` y `author` deben coincidir con la entrada del registro.
+- **V1. Reparseo de la copia.** Para cada entrada de `reviews.jsonl`, releer la copia, comprobar el hash y volver a parsear su primera línea con la misma gramática. `verdict`, `pr`, `sha`, `role`, `tier`, `reviewer` y `author` deben coincidir con la entrada del registro. Límite: la copia del informe, su `hash` y `reviews.jsonl` viven en el mismo directorio de estado; quien pueda reescribir todo a la vez (informe, hash y cadena) no es detectado por V1. Detecta la edición de una sola de las piezas, no la reescritura coordinada.
 - **V2. Primera línea contra cuerpo.** Si la primera línea es APPROVE y el cuerpo contiene líneas de veredicto distintas (`VERDICT:` más abajo, `HOLD`, `P0`/`P1` o `bloqueante` con recuento mayor que cero), la entrada se marca como discrepante.
-- **V3. Esquema cerrado.** Cada línea del registro es JSON con exactamente las claves esperadas, tipos correctos, `sha` de 40 hex y sin caracteres de control ni saltos de línea en ningún valor. Un campo extra o un valor con salto de línea falla.
-- **V4. Recibo contra registro.** Cada `MERGED` del ledger tiene, para su `head`, las revisiones exigidas por su tier (correctness; más security si tier ≥ 3), todas APPROVE, íntegras, sin HOLD posterior (misma semántica que `hold_blocks`), y con revisora no autora.
-- **V5. SHA ligado.** El `head` del recibo es el SHA revisado o su equivalente declarado; con `git merge-base --is-ancestor` local se comprueba que el SHA revisado precede al fusionado. Un SHA que git local no conoce es «NO VERIFICADO», nunca «bien».
+- **V3. Esquema cerrado.** Cada línea del registro es JSON con exactamente las claves esperadas, tipos correctos (`pr` es entero en `reviews.jsonl` y cadena en el ledger: el auditor normaliza ambos a entero antes de cruzarlos), `sha` de 40 hex y sin caracteres de control ni saltos de línea en ningún valor. Un campo extra o un valor con salto de línea falla.
+- **V4. Recibo contra registro.** El SHA revisado es el `head` del manifiesto ligado al `digest` del MERGED (el MERGED no lo guarda). Cada `MERGED` del ledger tiene, para ese SHA revisado, las revisiones exigidas por su tier (correctness; más security si tier ≥ 3), todas APPROVE, íntegras, sin HOLD posterior (misma semántica que `hold_blocks`), y con revisora no autora.
+- **V5. SHA ligado.** SHA revisado = el del manifiesto ligado por `digest`; cabeza fusionada = `head` del MERGED. Con `git merge-base --is-ancestor` local se comprueba que el revisado precede al fusionado (el resync tras cada fusión hace que sean distintos en el caso normal; V4 usa el revisado, no `head`). Un SHA que git local no conoce, o un manifiesto ausente, es «NO VERIFICADO», nunca «bien». Alternativa que decide la operadora (Pregunta 5): que MERGED guarde también el SHA revisado.
 - **V6. Monotonía.** Los `ts` del registro y del ledger no retroceden; `ts_epoch` del juez coincide con `ts`.
 - **V7. Cadena.** Reutiliza lo que ya hace `verify-ledger` y lo informa junto al resto, sin sustituirlo.
 
@@ -158,6 +158,9 @@ respuesta: pendiente
 4. **¿Cómo se entiende «refutar con intervalos solapados»?**
    - A. Se refuta que el recibo reduzca las correcciones (recomendada; es la lectura de esta spec).
    - B. Se refuta que las tasas difieran de forma relevante.
+5. **¿Guardar el SHA revisado en el MERGED?** (cambia `merge-sprint.sh`, núcleo)
+   - A. No: el auditor lo recupera del manifiesto por `digest` (recomendada; no toca el núcleo).
+   - B. Sí, un campo `reviewed_sha` en el MERGED.
 
 ## Dependencias y relación
 

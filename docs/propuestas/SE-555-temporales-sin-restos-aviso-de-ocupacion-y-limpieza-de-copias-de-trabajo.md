@@ -15,7 +15,7 @@ timeline:
   - from: "2026-12-03"
     learned: "2026-12-03"
     value: "PROPOSED"
-    source: "orquestadora; encargo integra-20261203-specs"
+    source: "orquestadora, 2026-12-03"
 ---
 # SE-555 — Temporales sin restos: aviso temprano de espacio e inodos y limpieza de copias de trabajo
 

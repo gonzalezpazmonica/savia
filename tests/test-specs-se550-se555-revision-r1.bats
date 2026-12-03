@@ -97,9 +97,9 @@ setup() {
 }
 
 @test "P2-5: SE-550 cuenta 4 mediciones equivalentes" {
-  run grep -F 'equivalencia en 3 mediciones' "$S550"
+  run grep -F 'sí, en 3 mediciones' "$S550"
   [ "$status" -ne 0 ]
-  run grep -F 'equivalencia en 4 mediciones' "$S550"
+  run grep -F 'sí, en 4 mediciones' "$S550"
   [ "$status" -eq 0 ]
 }
 
