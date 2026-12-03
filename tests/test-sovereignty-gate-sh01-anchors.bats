@@ -78,8 +78,33 @@ run_gate() {
   [ "$status" -eq 2 ]
 }
 
-@test "SH01 anclado: 'Google Cliente Demo' en .py sigue BLOQUEADO" {
-  run_gate "/srv/app/mod.py" "Google Cliente Demo"
+@test "SH01 anclado: 'REST Ficticia Demo' en .py sigue BLOQUEADO" {
+  run_gate "/srv/app/mod.py" "REST Ficticia Demo"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 anclado: 'SDK Consultores Demo' en .py sigue BLOQUEADO" {
+  run_gate "/srv/app/mod.py" "SDK Consultores Demo"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 anclado: 'Selenium Ficticia Demo' en .py sigue BLOQUEADO" {
+  run_gate "/srv/app/mod.py" "Selenium Ficticia Demo"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 anclado: 'Dedup Ficticia SA' en .py sigue BLOQUEADO" {
+  run_gate "/srv/app/mod.py" "Dedup Ficticia SA"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 anclado: host interno con puerto 'srv.bancoficticio.corp:8443' BLOQUEADO" {
+  run_gate "/srv/app/mod.py" "srv.bancoficticio.corp:8443"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 anclado: 'Banco Ficticio host:8080' BLOQUEADO" {
+  run_gate "/srv/app/mod.py" "Banco Ficticio host:8080"
   [ "$status" -eq 2 ]
 }
 
@@ -122,6 +147,26 @@ run_gate() {
 
 @test "SH01 permitido: Microsoft.Extensions.Logging y Azure.Storage.Blobs" {
   run_gate "/srv/app/mod.py" "Microsoft.Extensions.Logging" "Azure.Storage.Blobs"
+  [ "$status" -eq 0 ]
+}
+
+@test "SH01 permitido: puertos de desarrollo solos o con localhost/127.0.0.1" {
+  run_gate "/srv/app/mod.py" "8080" "localhost:8443" "127.0.0.1:9222" "0.0.0.0:9223" ":8080" "port=8443"
+  [ "$status" -eq 0 ]
+}
+
+@test "SH01 permitido: identificadores de codigo habituales (P2-1 de la revision)" {
+  run_gate "/srv/app/mod.py" "datetime.now()" "System.LinkTypes.Hierarchy-Forward" \
+    "Hierarchy-Forward" "System.Collections.Generic.List<T>" "HTTPServer" \
+    "APIRouter" "RESTful" "ChromeDriver" "github.com" "websocket-client" "Dedupe"
+  [ "$status" -eq 0 ]
+}
+
+@test "SH01 documentado: organizacion con punto 'Amazon.com' pasa por la rama de namespaces" {
+  # Limitacion conocida (revision r1 P2-2): ^(Microsoft|...)(\.x)+$ no distingue
+  # un namespace de un nombre comercial con punto. Este test fija el
+  # comportamiento actual; si se endurece, se invierte.
+  run_gate "/srv/app/mod.py" "Amazon.com"
   [ "$status" -eq 0 ]
 }
 
