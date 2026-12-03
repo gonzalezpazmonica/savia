@@ -51,9 +51,11 @@ absent() {
 # Camino rápido: sin registro no hay cúpulas que proteger, salvo la concesión diaria: una llamada que menciona
 # `dome-grant` (el guion o su directorio) pasa por el núcleo, que pregunta si la crea o la escribe (r8).
 # La llamada se guarda en un fichero temporal para poder dársela luego al núcleo byte a byte.
+# Si no se puede crear el temporal, no hay camino rápido: el payload intacto va al núcleo, que decide (falla
+# cerrado; contra-evaluación de Codex de #1784, r3b).
 PAYLOAD_TMP=""
-if [[ -z "${SAVIA_SPACE_DOMES_FILE:-}" ]] && absent "$BASE" && absent "${BASE%.json}.local.json"; then
-  PAYLOAD_TMP=$(mktemp) || exit 0
+if [[ -z "${SAVIA_SPACE_DOMES_FILE:-}" ]] && absent "$BASE" && absent "${BASE%.json}.local.json" \
+   && PAYLOAD_TMP=$(mktemp 2>/dev/null) && [[ -n "$PAYLOAD_TMP" ]]; then
   trap 'rm -f "$PAYLOAD_TMP"' EXIT
   cat > "$PAYLOAD_TMP"
   if ! grep -qai 'dome-grant' "$PAYLOAD_TMP" \

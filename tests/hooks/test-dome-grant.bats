@@ -125,3 +125,18 @@ field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.ar
   [ -f "$SAVIA_DOME_GRANTS_DIR/g.json" ]
   [ "$(field caduca)" = "2026-11-01T15:30:00" ]
 }
+
+@test "sin registro y sin poder crear temporal, ejecutar dome-grant.sh sigue preguntando (falla cerrado, Codex r3b)" {
+  unset SAVIA_SPACE_DOMES_FILE
+  mkdir -p "$WS/proj"
+  hook="$REPO_ROOT/.claude/hooks/dome-guard.sh"
+  payload='{"tool_name":"Bash","tool_input":{"command":"bash scripts/dome-grant.sh g"},"cwd":"'"$WS/proj"'"}'
+  run bash -c 'printf "%s" "$1" | CLAUDE_PROJECT_DIR="$2" TMPDIR="$2/no-existe" bash "$3"' _ "$payload" "$WS/proj" "$hook"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"permissionDecision": "ask"'* ]]
+  # Negativo: una orden normal, sin temporal, pasa sin decisión.
+  normal='{"tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"'"$WS/proj"'"}'
+  run bash -c 'printf "%s" "$1" | CLAUDE_PROJECT_DIR="$2" TMPDIR="$2/no-existe" bash "$3"' _ "$normal" "$WS/proj" "$hook"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *permissionDecision* ]]
+}
