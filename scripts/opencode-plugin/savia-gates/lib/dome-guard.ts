@@ -76,6 +76,50 @@ export const GRANT_NOTICE =
 const GRANT_MENTIONS = ["dome-grant.sh", "dome-grants"]
 const GRANT_SAVIA_SEGMENT = /(?:^|[\s/'"=:])\.savia(?:[/\s'";&|)]|$)/
 
+const HOME_WILD = /[*?[{]/
+
+/** Un comodín en el primer componente de `rest` que puede casar con un directorio oculto (`.sav*`, `[.]s*`, `{.savia,x}`). */
+function hiddenWildcard(rest: string, dotglob: boolean): boolean {
+  const comp = rest.replace(/^\/+/, "").split("/", 1)[0]
+  return HOME_WILD.test(comp) && (dotglob || ".[{".includes(comp[0]))
+}
+
+/**
+ * La orden puede llegar a un directorio oculto del HOME (`~/.savia`) por un comodín sin nombrarlo: una palabra
+ * enraizada en `~`, `$HOME` o la ruta del HOME con el comodín en su primer componente, o un `cd` al HOME (o sin
+ * argumento) con una palabra relativa que lo lleva (r1 P1-1: el destino manda, no el literal `.savia`).
+ */
+function wildcardUnderHome(cmds: Cmd[], lower: string): boolean {
+  const dotglob = lower.includes("dotglob")
+  const home = homedir().replace(/\/+$/, "")
+  let homeCd = false
+  let relHit = false
+  for (const c of cmds) {
+    const prog = c.words.length > 0 ? baseName(literal(c.words[0]) ?? "") : ""
+    const isCd = prog === "cd" || prog === "pushd"
+    const args = c.words.slice(1)
+    if (isCd && args.length === 0) homeCd = true
+    for (const w of [...args, ...c.redirs.map((r) => r.target)]) {
+      const rooted = w.length > 0 && w[0][0] === "var" && w[0][1] === "HOME"
+      const text = w.filter((p) => p[0] === "lit").map((p) => p[1]).join("")
+      if (rooted) {
+        const rest = w.slice(1).map((p) => (p[0] === "lit" ? p[1] : "")).join("")
+        if (hiddenWildcard(rest, dotglob)) return true
+        if (isCd && rest.replace(/\/+/g, "") === "") homeCd = true
+      } else if (w.length > 0 && w[0][0] === "lit") {
+        if (home !== "" && text.startsWith(home + "/")) {
+          if (hiddenWildcard(text.slice(home.length), dotglob)) return true
+        } else if (home !== "" && isCd && text === home) {
+          homeCd = true
+        } else if (!text.startsWith("/") && hiddenWildcard(text, dotglob)) {
+          relHit = true
+        }
+      }
+    }
+  }
+  return homeCd && relHit
+}
+
 /** Aviso del fichero protegido que se toca: la concesión diaria tiene el suyo; el resto es el registro. */
 let protectedGrantsDir = ""
 function fileNotice(f: string): string {
@@ -1240,8 +1284,11 @@ function analyseBash(domes: Dome[], files: string[], project: string, ctx: Ctx, 
   const readsOnly = bashReadsOnly(script)
   // Cinturón de la concesión: una orden que escribe y combina el directorio `.savia` con un comodín o llaves
   // (`~/.savia/dome-grant{s,x}/`, `cd ~/.savia && cp x dome-gr*/`) puede llegar al directorio sin nombrarlo; la
-  // comprobación por ruta no ve `~` ni `$HOME`. Se decide por destino, no por forma (r1 P1).
-  if (!onlyReaders(script) && GRANT_SAVIA_SEGMENT.test(command.toLowerCase()) && /[*?[{]/.test(command)) return { decision: "ask", reason: GRANT_NOTICE }
+  // comprobación por ruta no ve `~` ni `$HOME`. Es una regla de forma con dos ramas: el literal `.savia` con un
+  // comodín, y un comodín en el primer componente bajo el HOME (`~/.sav*`, `cd ~ && cd .s*/dome*`), que es por
+  // donde se llega a `.savia` sin escribirlo. Una ruta construida en un intérprete queda fuera (límite conocido).
+  if (!onlyReaders(script) && ((GRANT_SAVIA_SEGMENT.test(command.toLowerCase()) && /[*?[{]/.test(command)) ||
+      wildcardUnderHome(cmds, command.toLowerCase()))) return { decision: "ask", reason: GRANT_NOTICE }
   // Solo un lector conocido con rutas literales y limpias puede aflojar el nombre (ronda 4 de dome_guard.rs).
   const nameOnlyOk = shifted || pathlike.length === 0 || !readsOnly ||
     words.some((w) => [..."*?=@{}" + WS].some((ch) => w.includes(ch)))
