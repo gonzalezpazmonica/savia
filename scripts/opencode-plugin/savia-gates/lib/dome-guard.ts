@@ -74,6 +74,7 @@ export const CLOUD_DENIED =
 export const GRANT_NOTICE =
   "la concesión diaria de una cúpula no la crea el motor: la crea la persona con scripts/dome-grant.sh y confirmando este aviso"
 const GRANT_MENTIONS = ["dome-grant.sh", "dome-grants"]
+const GRANT_SAVIA_SEGMENT = /(?:^|[\s/'"=:])\.savia(?:[/\s'";&|)]|$)/
 
 /** Aviso del fichero protegido que se toca: la concesión diaria tiene el suyo; el resto es el registro. */
 let protectedGrantsDir = ""
@@ -955,6 +956,11 @@ export function bashReadsOnly(script: Cmd[]): boolean {
   })
 }
 
+/** Todas las órdenes son lectores conocidos sin redirección de salida; una palabra dinámica (`~`, `$HOME`) no lo estropea. */
+function onlyReaders(script: Cmd[]): boolean {
+  return script.length > 0 && script.every((c) => !c.control && !outputs(c) && READ_ONLY.has(baseName((c.words.length > 0 ? literal(c.words[0]) : null) || "")))
+}
+
 function isRecursive(prog: string, flags: string[]): boolean {
   const short = (ch: string) => flags.some((f) => !f.startsWith("--") && f.includes(ch))
   if (["rg", "find", "tree", "du", "tar", "rsync", "cpio", "7z"].includes(prog)) return true
@@ -1232,6 +1238,10 @@ function analyseBash(domes: Dome[], files: string[], project: string, ctx: Ctx, 
   const words = script.flatMap((c) => [...c.words, ...c.redirs.map((r) => r.target)]).map(litOrDollar)
   const pathlike = words.filter((w) => w.includes("/") && ![..."*?$"].some((ch) => w.includes(ch)))
   const readsOnly = bashReadsOnly(script)
+  // Cinturón de la concesión: una orden que escribe y combina el directorio `.savia` con un comodín o llaves
+  // (`~/.savia/dome-grant{s,x}/`, `cd ~/.savia && cp x dome-gr*/`) puede llegar al directorio sin nombrarlo; la
+  // comprobación por ruta no ve `~` ni `$HOME`. Se decide por destino, no por forma (r1 P1).
+  if (!onlyReaders(script) && GRANT_SAVIA_SEGMENT.test(command.toLowerCase()) && /[*?[{]/.test(command)) return { decision: "ask", reason: GRANT_NOTICE }
   // Solo un lector conocido con rutas literales y limpias puede aflojar el nombre (ronda 4 de dome_guard.rs).
   const nameOnlyOk = shifted || pathlike.length === 0 || !readsOnly ||
     words.some((w) => [..."*?=@{}" + WS].some((ch) => w.includes(ch)))
