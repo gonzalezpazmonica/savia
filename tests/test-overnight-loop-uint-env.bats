@@ -120,7 +120,7 @@ _assert_rejected() { # _assert_rejected <nombre de la variable>
 }
 
 @test "r1 P2-1: sin scripts/lib/uint.sh el bucle falla cerrado y no lanza tareas" {
-    mkdir -p "$R/scripts/lib"
+    mv "$R/scripts/lib/uint.sh" "$T/uint.sh.fuera"
     [[ ! -e "$R/scripts/lib/uint.sh" ]]
     _loop nolib
     [[ "$status" -ne 0 ]]
