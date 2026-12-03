@@ -129,7 +129,7 @@ setup() {
 }
 
 @test "SE-552 Pregunta 5 ofrece tres opciones (A, B, C)" {
-  run bash -c "sed -n '/^5\\. /,/^## Dependencias/p' '$S552' | grep -cE '^   - [ABC]\\. '"
+  run bash -c "sed -n '/^5\\. \\*\\*/,/^## Dependencias/p' '$S552' | grep -cE '^   - [ABC]\\. '"
   [ "$output" -eq 3 ]
 }
 
@@ -139,7 +139,7 @@ setup() {
 }
 
 @test "SE-552 Pregunta 5 nombra reviews.jsonl, archivar por digest y sprints futuros" {
-  run bash -c "sed -n '/^5\\. /,/^## Dependencias/p' '$S552' > \"\$BATS_TEST_TMPDIR/q5\"; grep -c 'reviews.jsonl' \"\$BATS_TEST_TMPDIR/q5\"; grep -ci 'archivar' \"\$BATS_TEST_TMPDIR/q5\"; grep -ci 'sprints futuros' \"\$BATS_TEST_TMPDIR/q5\""
+  run bash -c "sed -n '/^5\\. \\*\\*/,/^## Dependencias/p' '$S552' > \"\$BATS_TEST_TMPDIR/q5\"; grep -c 'reviews.jsonl' \"\$BATS_TEST_TMPDIR/q5\"; grep -ci 'archivar' \"\$BATS_TEST_TMPDIR/q5\"; grep -ci 'sprints futuros' \"\$BATS_TEST_TMPDIR/q5\""
   [ "${lines[0]}" -ge 1 ]
   [ "${lines[1]}" -ge 1 ]
   [ "${lines[2]}" -ge 1 ]
