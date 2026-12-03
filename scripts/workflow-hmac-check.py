@@ -32,10 +32,15 @@ EXPR_TOKEN = re.compile(r"'(?:[^']|'')*'|\bsecrets\b", re.I)
 STATIC_SECRET = re.compile(r"secrets\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|"
                            r"\[\s*'([A-Za-z_][A-Za-z0-9_]*)'\s*\])", re.I)
 PR_HEAD_REF = re.compile(r"github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref")
-# Orden que deja el árbol de trabajo en la ref de la PR (leer el sha para compararlo tras un
-# fetch de datos no lo es).
-CHECKOUT_CMD = re.compile(r"\bgit\b[^\n;|&]*\b(checkout|switch|reset|worktree|merge|cherry-pick)\b"
-                          r"|\bgh\s+pr\s+checkout\b")
+# Un paso que solo trae la cabeza de la PR como datos: sin `uses`, la cabeza llega solo por
+# `env` (nunca interpolada en `run`), hace `git fetch` a refs/remotes/ y compara con test/[,
+# sin ninguna orden ni fichero que pase el sha o el árbol a otro paso o lo deje en el árbol.
+FETCH_DATA = re.compile(r"\bgit\b[^\n;|&]*\bfetch\b[^\n;|&]*refs/remotes/")
+COMPARE = re.compile(r"(?:^|[\s;&|(])(?:test|\[)\s")
+FORBIDDEN_IN_DATA_STEP = re.compile(
+    r"checkout|switch|reset|restore|worktree|merge|cherry-pick|read-tree|\bapply\b|archive|"
+    r"stash|rebase|\bam\b|FETCH_HEAD|--source|GITHUB_(?:ENV|OUTPUT|PATH|STATE|STEP_SUMMARY)|"
+    r"\bgh\b|\bcurl\b|\bwget\b|\beval\b|\bbash\b|\bsh\b\s+-c|\bsource\b|\.\s+/", re.I)
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 DIAGNOSTICS = {
     "pr-hmac": "un workflow disparado por PR o workflow_run referencia CONFIDENTIALITY_HMAC_KEY",
@@ -135,30 +140,40 @@ def _values(node):
     return "" if node is None else str(node)
 
 
-def checks_out_pr_head(doc):
-    """Algún paso deja la ref de la PR en el árbol de trabajo: un actions/checkout cuya
-    configuración nombra la cabeza de la PR, o una orden git de checkout con ella (también
-    por una variable de entorno del flujo, del job o del paso). Nombrarla en otro lado
-    (p. ej. para comparar el sha tras un fetch de datos) no es un checkout."""
-    jobs = doc.get("jobs") if isinstance(doc, dict) else None
-    if not isinstance(jobs, dict):
+def _data_only_step(step):
+    """Paso que solo trae la cabeza de la PR como datos para comparar su sha."""
+    if not isinstance(step, dict) or step.get("uses") is not None:
         return False
-    top_env = _values(doc.get("env"))
-    for job in jobs.values():
-        if not isinstance(job, dict):
-            continue
-        job_env = top_env + " " + _values(job.get("env"))
-        for step in job.get("steps") or []:
-            if not isinstance(step, dict):
-                continue
-            env = job_env + " " + _values(step.get("env"))
-            run = str(step.get("run") or "")
-            if "checkout" in str(step.get("uses") or "").lower():
-                if PR_HEAD_REF.search(_values(step.get("with")) + " " + env):
-                    return True
-            elif CHECKOUT_CMD.search(run) and PR_HEAD_REF.search(run + " " + env):
-                return True
-    return False
+    run = step.get("run")
+    if not isinstance(run, str) or PR_HEAD_REF.search(run):
+        return False
+    others = {k: v for k, v in step.items() if k not in ("run", "env", "name")}
+    if others and PR_HEAD_REF.search(_values(others)):
+        return False
+    return bool(FETCH_DATA.search(run) and COMPARE.search(run)
+                and not FORBIDDEN_IN_DATA_STEP.search(run))
+
+
+def checks_out_pr_head(doc):
+    """Fallo cerrado: cualquier mención de la cabeza de la PR (head.sha, head.ref, head_ref)
+    en un workflow con pull_request_target es hallazgo, salvo en un paso que solo la trae como
+    datos (_data_only_step). Cuenta aunque el árbol cambie en otro paso, por GITHUB_ENV,
+    por GITHUB_OUTPUT o por una acción local."""
+    if not isinstance(doc, dict):
+        return bool(PR_HEAD_REF.search(str(doc)))
+    rest = dict(doc)
+    jobs = rest.get("jobs")
+    if isinstance(jobs, dict):
+        kept = {}
+        for name, job in jobs.items():
+            if isinstance(job, dict) and isinstance(job.get("steps"), list):
+                job = dict(job)
+                # El env de un paso de datos se descarta; cualquier otro paso conserva todo.
+                job["steps"] = [{k: v for k, v in st.items() if k != "env"}
+                                if _data_only_step(st) else st for st in job["steps"]]
+            kept[name] = job
+        rest["jobs"] = kept
+    return bool(PR_HEAD_REF.search(_values(rest)))
 
 
 def check_pr_secrets(path):

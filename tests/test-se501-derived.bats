@@ -544,6 +544,17 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   # 6. la cabeza en el env del job, usada por un checkout vía env
   printf 'on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    env:\n      H: '"$H"'\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ env.H }}\n' > "$f"
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 8. un paso de datos legítimo (fetch a refs/remotes + test) que además escribe el sha en
+  #    GITHUB_ENV, o toca el árbol: ya no es solo datos
+  F='git fetch origin "+refs/pull/1/head:refs/remotes/pr/head" && test "$(git rev-parse refs/remotes/pr/head)" = "$H"'
+  for extra in 'echo "H=$H" >> $GITHUB_ENV' 'git checkout refs/remotes/pr/head' \
+      'git restore --source=refs/remotes/pr/head .' 'git read-tree -u refs/remotes/pr/head'; do
+    printf "$hdr"'      - env:\n          H: '"$H"'\n        run: |\n          '"$F"'\n          '"$extra"'\n' > "$f"
+    run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  done
+  # 9. un guion arbitrario que recibe la cabeza por env: no es un paso de datos demostrable
+  printf "$hdr"'      - env:\n          H: '"$H"'\n        run: ./prepara-entorno\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
   # 7. interpolación directa en run (inyección), aunque solo compare
   printf "$hdr"'      - run: git fetch origin "+refs/pull/1/head:refs/remotes/pr/head" && test "$(git rev-parse refs/remotes/pr/head)" = "'"$H"'"\n' > "$f"
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
