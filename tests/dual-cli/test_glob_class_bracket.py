@@ -1,12 +1,11 @@
-"""P2 de la revisión de la PR #1672: `]` justo tras `[` (o `[!`, `[^`) es literal en POSIX y en fnmatch.
+"""Contra-evaluación de la PR #1782 (P2 bloqueante): monotonía respecto a main.
 
-El gemelo de OpenCode generaba la clase vacía `[]` y dejaba pasar `find . -name '[]h]ooks' -delete`;
-este lado daba INVALID_EVENT con el mismo patrón. Ahora los dos siguen a fnmatch y coinciden con find.
+En main una clase con `]` justo tras `[` (o `[!`, `[^`) es una clase vacía: re.error y INVALID_EVENT, el gate
+deniega. La PR la había leído como fnmatch (`]` literal) y `find . -name '[]x]ooks' -delete` pasaba. Aquí manda la
+monotonía: esas clases vuelven a fallar cerrado, nunca más laxas que main.
 """
 import os
 from pathlib import Path
-import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,52 +16,34 @@ import gates
 import shell_targets
 from protocol import ProtocolError
 
-NAMES = ["hooks", "]ooks", "xooks", "!ooks", "^ooks"]
-PATTERNS = ["[]h]ooks", "[!]x]ooks", "[^]x]ooks", "[]x]ooks", "[!]h]ooks", "[]!]ooks", "[]^]ooks"]
+PATTERNS = ["[]x]ooks", "[]h]ooks", "[!]x]ooks", "[!]h]ooks", "[^]x]ooks", "[^]h]ooks", "[]!]ooks", "[]^]ooks",
+            "[]", "[!]", "[^]", "hooks[]", "[]]"]
 
 
 class GlobClassBracketTest(unittest.TestCase):
-    def test_find_delete_with_leading_bracket_reaches_gate(self):
-        with tempfile.TemporaryDirectory() as root:
-            os.mkdir(os.path.join(root, "hooks"))
-            for cmd in ("find . -name '[]h]ooks' -delete", "find . -name '[!]x]ooks' -delete",
-                        "find . -iname '[]H]OOKS' -delete"):
-                self.assertEqual(shell_targets.protected_target(cmd, root, root, ["hooks"]), ".", cmd)
-
-    def test_control_class_without_h_does_not_reach(self):
-        with tempfile.TemporaryDirectory() as root:
-            os.mkdir(os.path.join(root, "hooks"))
-            for cmd in ("find . -name '[]x]ooks' -delete", "find . -name '[!]h]ooks' -delete"):
-                self.assertIsNone(shell_targets.protected_target(cmd, root, root, ["hooks"]), cmd)
-
-    def test_matcher_literal_bracket(self):
-        rx = shell_targets._rx
-        self.assertTrue(rx("[]h]ooks").fullmatch("hooks"))
-        self.assertTrue(rx("[]h]ooks").fullmatch("]ooks"))
-        self.assertFalse(rx("[]h]ooks").fullmatch("xooks"))
-        self.assertTrue(rx("[!]x]ooks").fullmatch("hooks"))
-        self.assertFalse(rx("[!]x]ooks").fullmatch("]ooks"))
-
-    def test_without_later_close_keeps_refusal(self):
-        # `[]` y `[!]` sin cierre posterior: la lectura anterior (re.error -> INVALID_EVENT, el gate
-        # deniega), que fija la batería de equivalencia de la alerta #116. Ninguna puerta lleva corchetes.
-        for p in ("[]", "[!]", "hooks[]"):
-            with self.assertRaises(ProtocolError):
+    def test_leading_bracket_class_is_refused_as_in_main(self):
+        for p in PATTERNS:
+            with self.assertRaises(ProtocolError, msg=p) as ctx:
                 shell_targets._rx(p)
+            self.assertEqual(str(ctx.exception), "INVALID_EVENT", p)
+
+    def test_find_delete_with_leading_bracket_denies(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.mkdir(os.path.join(root, "hooks"))
+            for p in PATTERNS:
+                with self.assertRaises(ProtocolError, msg=p):
+                    shell_targets.protected_target(f"find . -name '{p}' -delete", root, root, ["hooks"])
+
+    def test_ordinary_classes_still_match(self):
+        rx = shell_targets._rx
+        self.assertTrue(rx("[h]ooks").fullmatch("hooks"))
+        self.assertTrue(rx("[!x]ooks").fullmatch("hooks"))
+        self.assertFalse(rx("[!h]ooks").fullmatch("hooks"))
+        self.assertTrue(rx("[a-h]ooks").fullmatch("hooks"))
+
+    def test_no_gate_path_has_brackets(self):
         for gate in gates.PROTECTED_PATHS:
             self.assertNotRegex(gate, r"[][]")
-
-    @unittest.skipUnless(shutil.which("find"), "sin find no hay oráculo")
-    def test_parity_with_real_find(self):
-        with tempfile.TemporaryDirectory() as root:
-            for n in NAMES:
-                os.mkdir(os.path.join(root, n))
-            for p in PATTERNS:
-                run = subprocess.run(["find", root, "-mindepth", "1", "-maxdepth", "1", "-name", p,
-                                      "-printf", "%f\n"], capture_output=True, text=True, check=True)
-                real = sorted(x for x in run.stdout.split("\n") if x)
-                ours = sorted(n for n in NAMES if shell_targets._rx(p).fullmatch(n))
-                self.assertEqual(ours, real, p)
 
 
 if __name__ == "__main__":
