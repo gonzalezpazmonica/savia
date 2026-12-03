@@ -32,6 +32,13 @@ Falsos positivos aceptados (preguntan sin tocar una cúpula): un programa descon
 (`prettier --write .`), `rm -rf $X`, `mv a ..` y un literal entre comillas de un guion `-c`/`-e` que nombra
 un ancestro de una cúpula o del registro.
 
+Límite de la concesión diaria (decisión de la operadora, 2026-12-03, «Límite declarado»): el guard es léxico y la
+concesión no es infalsificable. Un agente con el mismo usuario puede fabricar un fichero válido con formas que no
+reconoce (`cd ~/.sav* && cd dome-gr* && touch g.json` sí pregunta; una ruta troceada en `python3 -c`, una variable
+calculada o un comodín que el guard no prevé, no). Lo que protege de verdad son las reglas deny de la operadora
+(`Edit(//**/.savia/dome-grants/**)`, `Write(//**/.savia/dome-grants/**)`, `Bash(*/.savia/dome-grants*)`); el guard solo
+impide lo evidente. Impacto acotado: solo lectura de cúpulas N2, N3+ sigue en deny y la concesión caduca a medianoche.
+
 Uso: `dome_guard.py --root DIR [--hook]` con el payload PreToolUse por stdin. Imprime
 `{"decision", "reason"}`; con `--hook`, la salida PreToolUse de Claude Code (nada si pasa).
 """
@@ -1109,6 +1116,48 @@ def only_readers(script: list[dict]) -> bool:
         for c in script)
 
 
+HOME_WILD = re.compile(r"[*?\[{]")
+
+
+def hidden_wildcard(rest: str, dotglob: bool) -> bool:
+    """Un comodín en el primer componente de `rest` que puede casar con un directorio oculto (`.sav*`, `[.]s*`, `{.savia,x}`)."""
+    comp = rest.lstrip("/").split("/", 1)[0]
+    return bool(HOME_WILD.search(comp)) and (dotglob or comp[:1] in (".", "[", "{"))
+
+
+def wildcard_under_home(script: list[dict], lower: str) -> bool:
+    """La orden puede llegar a un directorio oculto del HOME (`~/.savia`) por un comodín sin nombrarlo: una palabra
+    enraizada en `~`, `$HOME` o la ruta del HOME con el comodín en su primer componente, o un `cd` al HOME (o sin
+    argumento) con una palabra relativa que lo lleva. Regla de forma, gemela de `wildcardUnderHome` (TS)."""
+    dotglob = "dotglob" in lower
+    home = os.path.expanduser("~").rstrip("/")
+    home_cd = rel_hit = False
+    for c in script:
+        prog = base_name(literal(c["words"][0]) or "") if c["words"] else ""
+        is_cd = prog in ("cd", "pushd")
+        args = c["words"][1:]
+        if is_cd and not args:
+            home_cd = True
+        for w in args + [r["target"] for r in c["redirs"]]:
+            rooted = bool(w) and w[0][0] == "var" and w[0][1] == "HOME"
+            text = "".join(p[1] for p in w if p[0] == "lit")
+            if rooted:
+                rest = "".join(p[1] if p[0] == "lit" else "" for p in w[1:])
+                if hidden_wildcard(rest, dotglob):
+                    return True
+                if is_cd and rest.replace("/", "") == "":
+                    home_cd = True
+            elif w and w[0][0] == "lit":
+                if home and text.startswith(home + "/"):
+                    if hidden_wildcard(text[len(home):], dotglob):
+                        return True
+                elif home and is_cd and text == home:
+                    home_cd = True
+                elif not text.startswith("/") and hidden_wildcard(text, dotglob):
+                    rel_hit = True
+    return home_cd and rel_hit
+
+
 def file_notice(f: str) -> str:
     """Aviso del fichero protegido que se toca: la concesión diaria tiene el suyo; el resto es el registro."""
     return GRANT_NOTICE if f == grants_dir(os.environ) else REGISTRY_NOTICE
@@ -1158,8 +1207,12 @@ def analyse_bash(domes: list[dict], files: list[str], project: str, ctx: dict, t
     reads_only = bash_reads_only(script)
     # Cinturón de la concesión: una orden que escribe y combina el directorio `.savia` con un comodín o llaves
     # (`~/.savia/dome-grant{s,x}/`, `cd ~/.savia && cp x dome-gr*/`) puede llegar al directorio sin nombrarlo; la
-    # comprobación por ruta no ve `~` ni `$HOME`. Se decide por destino, no por forma (r1 P1).
-    if not only_readers(script) and GRANT_SAVIA_SEGMENT.search(command.lower()) and re.search(r"[*?\[{]", command):
+    # comprobación por ruta no ve `~` ni `$HOME`. Es una regla de FORMA, no de destino: el literal `.savia` con un
+    # comodín, o un comodín en el primer componente bajo el HOME (`~/.sav*`, `cd ~ && cd .s*/dome*`). No es una
+    # garantía: una ruta construida en un intérprete o por una forma que no reconoce escapa (límite declarado,
+    # decisión de la operadora del 2026-12-03; protegen las reglas deny, no este texto).
+    if not only_readers(script) and ((GRANT_SAVIA_SEGMENT.search(command.lower()) and re.search(r"[*?\[{]", command))
+                                     or wildcard_under_home(script, command.lower())):
         return "ask", GRANT_NOTICE
     # Solo un lector conocido con rutas literales y limpias puede aflojar el nombre: cualquier otro programa
     # (`env -C`, `sh -c`, `dd if=`, `curl -F file=@`) puede cambiar de directorio o esconder la ruta en una
@@ -1556,7 +1609,7 @@ def grant_time(text) -> float | None:
 
 
 def grant_now(env: dict) -> float | None:
-    if GRANT_NOW_ENV in env and GRANTS_DIR_ENV in env:  # el reloj fijo solo con el directorio de pruebas
+    if env.get(GRANT_NOW_ENV) is not None and env.get(GRANTS_DIR_ENV):  # el reloj fijo solo con el directorio de pruebas (no vacío)
         return grant_time(env[GRANT_NOW_ENV])
     return time.time()
 
