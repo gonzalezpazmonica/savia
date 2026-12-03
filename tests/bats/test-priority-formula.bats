@@ -200,5 +200,5 @@ PYEOF
   [[ -f "$VALIDATE_SH" ]]
   [[ -f "$ADAPTERS_DIR/rice_to_vue.py" ]]
   [[ -f "$ADAPTERS_DIR/wsjf_to_vue.py" ]]
-  [[ -f "$ADAPTERS_DIR/adhoc_to_vue.py.rojo-controlado" ]]
+  [[ -f "$ADAPTERS_DIR/adhoc_to_vue.py" ]]
 }
