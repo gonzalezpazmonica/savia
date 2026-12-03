@@ -130,14 +130,14 @@ class DataOnlyStepTests(unittest.TestCase):
                 self.assertFalse(CHECKER._data_only_step(step))
 
     def test_finding_paths_for_fetch_and_rev_parse_can_differ(self):
-        # Hallazgo conocido: ambos comandos pueden apuntar a repos distintos y aun así el paso
-        # obtiene la exención. El contrato de comparación debería vincular ambas rutas.
+        # Hallazgo de Codex, cerrado: ambos comandos apuntaban a repos distintos y el paso
+        # obtenía la exención. El contrato vincula ambas rutas: distintas -> sin exención.
         run = (
             'git -C fetched-repo fetch origin '
             '"+refs/pull/42/head:refs/remotes/pr-head" && '
             'test "$(git -C checked-repo rev-parse refs/remotes/pr-head)" = "$H"'
         )
-        self.assertTrue(CHECKER._data_only_step(data_step(run)))
+        self.assertFalse(CHECKER._data_only_step(data_step(run)))
 
     def test_only_validated_data_step_suppresses_head_reference(self):
         valid = data_step(
