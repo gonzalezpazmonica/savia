@@ -65,7 +65,8 @@ if now is None:
     fail("el reloj de pruebas no es una fecha válida")
 start = datetime.datetime.fromtimestamp(int(now))
 end_of_day = start.replace(hour=23, minute=59, second=59)
-expires = min(start + datetime.timedelta(hours=hours), end_of_day)
+# Horas reales, no de reloj de pared: el día que se atrasa la hora, 16 h de pared son 17 reales y el guard las rechaza.
+expires = min(datetime.datetime.fromtimestamp(int(now) + hours * 3600), end_of_day)
 fmt = "%Y-%m-%dT%H:%M:%S"
 if expires <= start:
     fail("queda menos de un segundo del día de hoy")
