@@ -126,6 +126,17 @@ class ActiveGrants(unittest.TestCase):
         env = {dg.GRANT_NOW_ENV: NOW, dg.GRANTS_DIR_ENV: ""}
         self.assertAlmostEqual(dg.grant_now(env), time.time(), delta=5)
 
+    def test_wildcard_dotdir_under_absolute_home_asks(self):
+        """r1 P1-1: el destino manda, no el literal `.savia`; la ruta absoluta del HOME también cuenta."""
+        home = os.path.expanduser("~")
+        for cmd in (f"cd {home}/.sav* && cd dome-gr* && touch g.json", f"cd {home} && cd .s*/dome* && touch g.json"):
+            payload = json.dumps({"tool_name": "bash", "tool_input": {"command": cmd}, "cwd": self.tmp})
+            with mock.patch.dict(os.environ, {**os.environ, **self.env}, clear=False):
+                os.environ.pop("SAVIA_SPACE_DOMES_FILE", None)
+                v = dg.decide_payload(payload, self.tmp)
+            self.assertEqual(v[0], "ask", cmd)
+            self.assertIn("dome-grant.sh", v[1], cmd)
+
 
 if __name__ == "__main__":
     unittest.main()
