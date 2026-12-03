@@ -1384,6 +1384,22 @@ function decideUnknown(registry: Registry, project: string, input: Record<string
   return { decision: "pass", reason: "" }
 }
 
+/** La orden menciona el guion de concesión o su directorio y no solo lo lee (gemela de `grant_mention_blocked`, Python).
+ *  Una orden que no se puede analizar y lo menciona, pregunta. */
+function grantMentionBlocked(command: string): boolean {
+  let script: Cmd[]
+  let cmds: Cmd[]
+  try {
+    script = parseShell(command)
+    cmds = flatten(script)
+  } catch (e) {
+    if (e instanceof ShellParseError) return GRANT_MENTIONS.some((m) => command.toLowerCase().includes(m))
+    throw e
+  }
+  const plain = unquoted(script)
+  return [command.toLowerCase(), plain.toLowerCase()].some((t) => GRANT_MENTIONS.some((m) => t.includes(m))) && !grantMentionIsRead(cmds)
+}
+
 /** `cwdKnown`: el directorio de la llamada se conoce (en Claude Code, el `cwd` del payload es texto). */
 // Una llamada sin herramienta se evalúa como cada una de ellas y gana la más estricta: quitar la herramienta
 // nunca da un veredicto menos estricto (monotonía). La desconocida va primero: su motivo es el que vale.
@@ -1400,7 +1416,12 @@ function decideTool(registry: Registry, project: string, tool: string, rawInput:
   if (!(permission === "bash" || FILE_TOOLS.has(permission) || WRITE_TOOLS.has(permission))) return decideUnknown(registry, project, input)
   if ("error" in registry) return { decision: "ask", reason: `registro de cúpulas ilegible (${registry.error}): ${WRITE_NOTICE}` }
   const { domes, files } = registry
-  if (domes.length === 0) return { decision: "pass", reason: "" }
+  if (domes.length === 0) {
+    // Sin cúpulas no hay nada que proteger, salvo la concesión: una orden que ejecute o escriba el guion dejaría
+    // una concesión que valdría cuando se registre la cúpula (r7).
+    if (permission === "bash" && isStr(input.command) && grantMentionBlocked(input.command)) return { decision: "ask", reason: GRANT_NOTICE }
+    return { decision: "pass", reason: "" }
+  }
   if (WRITE_TOOLS.has(permission)) {
     const paths = WRITE_PATH_KEYS.map((k) => input[k]).filter(isStr)
     for (const k of ["patchText", "patch"]) {
