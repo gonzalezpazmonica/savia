@@ -28,7 +28,9 @@
 # `BASE: …` con los conocidos por clase y al final `ANALIZADOS: N ficheros`
 # (invariante de conteo, L8). Entradas de la lista base que ya no casan: AVISO por
 # stderr, no fallo. --emit-baseline imprime todos los hallazgos en formato de lista.
-# Lista base: `clase<TAB>fichero<TAB>texto normalizado`, sin número de línea.
+# Lista base: `clase<TAB>fichero<TAB>texto normalizado`, sin número de línea. Sin entradas
+# muertas: un test exige 0 AVISO en el repo real (una entrada muerta es una exención viva
+# que deja reintroducir un caso ya arreglado).
 # Códigos: 0 sin hallazgos nuevos · 1 hallazgos nuevos · 2 error (fichero o lista
 # ilegible, lista mal formada, cadena sin cerrar, ningún fichero que analizar).
 #
@@ -37,6 +39,13 @@
 # la raíz, tests/). .opencode/hooks es un enlace a .claude/hooks: ya se analiza.
 # Una opción con argumento solo cuenta si el argumento no parece un fichero: en
 # `python3 -u tool.py -c "…"` el -c es de tool.py y no se marca.
+# Fuera de alcance, revisión de seguridad de la PR #1715 (P2-2, P2-3); formas que hoy
+# NO se detectan y quedan para una slice aparte (cada una exige su clase y su lista base):
+#   - heredoc sin citar: `python3 - <<EOF` con `$x` dentro del cuerpo
+#   - concatenación de comillas: `bash -c 'echo '"$x"`
+#   - intérprete en una variable: `"$PY" -c "…$x…"`
+#   - `-c` con el programa sin comillas: `bash -c $x`
+# Sí se detectan los backticks y `sh -c -- "…"` (misma revisión, P2-3).
 # Límites: análisis textual; un patrón dentro de comillas simples o de un heredoc
 # también cuenta (falso positivo posible, se congela en la lista base).
 
@@ -175,7 +184,7 @@ def is_shell(rel, full):
 PRE = r"(?:^|(?<=[\s;&|(`/{]))"
 # opciones cortas o largas antes de -c; cada una puede llevar un argumento que no
 # empieza por - ni por comilla y no tiene . ni / (`-W ignore`, `-X utf8`; no `tool.py`)
-FLAGS = r"(?:\s+--?[A-Za-z][\w-]*(?:\s+(?![-\"'])[^\s\"';&|./]+)?)*\s+-[A-Za-z]*c\s*\""
+FLAGS = r"(?:\s+--?[A-Za-z][\w-]*(?:\s+(?![-\"'])[^\s\"';&|./]+)?)*\s+-[A-Za-z]*c(?:\s+--)?\s*\""
 PROG = [("L2-python-c", re.compile(PRE + r"python[0-9.]*" + FLAGS)),
         ("L3-shell-c", re.compile(PRE + r"(?:ba|da|z|k)?sh" + FLAGS))]
 # eval y source solo en posición de orden: «echo "no eval $x"» no es un eval
@@ -183,7 +192,7 @@ CMD = r"(?:^\s*|[;&|(`{]\s*|\b(?:then|do|else|if|elif|while|until|time|!)\s+)"
 WRAP = r"(?:(?:command|builtin)\s+)?"
 EVAL = re.compile(CMD + WRAP + r"eval\s+(\S.*)$")
 SRC = re.compile(CMD + WRAP + r"(?:source|\.)\s+<\((.*)$")
-INTERP = re.compile(r"(?<!\\)\$[A-Za-z_{(0-9@*]")
+INTERP = re.compile(r"(?<!\\)(?:\$[A-Za-z_{(0-9@*]|`)")
 
 def scan(rel, text):
     lines = text.split("\n")
@@ -213,9 +222,9 @@ def scan(rel, text):
                 if c == "\\":
                     j += 2
                     continue
-                if c == "$" and j + 1 < len(text) and INTERP.match(text, j):
+                if c in "$`" and j + 1 < len(text) and INTERP.match(text, j):
                     found.add((lineno(j), cls))
-                    if text[j + 1] == "(":
+                    if c == "$" and text[j + 1] == "(":
                         depth += 1
                         j += 2
                         continue
