@@ -1,3 +1,0 @@
-SOMBRA-SUITE tests/bats/test-a.bats
-2026-12-03T07:01:00.1Z ok 1 guard bloquea rm
-2026-12-03T07:01:00.3Z ok 2 otro # skip sin red

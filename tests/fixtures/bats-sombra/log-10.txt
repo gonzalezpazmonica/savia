@@ -1,5 +1,0 @@
-2026-12-03T07:01:00.1Z ok 1 guard bloquea rm
-2026-12-03T07:01:00.2Z not ok 2 guard deja pasar ls
-2026-12-03T07:01:00.3Z ok 3 otro # skip sin red
-test_a (tests.python.test_x.T.test_a) ... ok
-- texto de pip que no es prueba

@@ -55,6 +55,12 @@ jobs:
           echo "tests=$SELECTED" >> "$GITHUB_OUTPUT"
           { echo "### Selección"; echo; echo "\`$SELECTED\`"; } >> "$GITHUB_STEP_SUMMARY"
 
+      # El reparto queda en el log: el comparador exige que cada grupo ejecute lo que aquí se le asigna.
+      - name: Reparto por grupos
+        env:
+          SELECTED: ${{ steps.select.outputs.tests }}
+        run: bash scripts/ci-bats-sombra-grupo.sh --plan "$SOMBRA_GRUPOS_BATS" "$SELECTED"
+
   grupo:
     name: BATS sombra / ${{ matrix.grupo }}
     needs: plan

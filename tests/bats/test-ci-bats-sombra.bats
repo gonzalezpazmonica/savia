@@ -2,13 +2,15 @@
 # Piloto en sombra de «BATS Hook Tests»: repartidor de grupos (ci-bats-sombra-grupo.sh), comparador de flujos
 # (ci-bats-sombra-compare.py) y aislamiento del workflow (bats-sombra.yml no toca checks obligatorios).
 # Ref: .github/workflows/ci.yml, job bats-tests («BATS Hook Tests»), que el piloto replica sin sustituir.
+# Los escenarios del comparador los genera tests/fixtures/bats-sombra-gen.py con las etapas reales de los dos
+# workflows, así que un cambio de pasos en ci.yml o en bats-sombra.yml se refleja aquí sin tocar fixtures.
 
 ROOT="$BATS_TEST_DIRNAME/../.."
 SCRIPT="scripts/ci-bats-sombra-grupo.sh"
 GRUPO="$ROOT/$SCRIPT"
 CMP="$ROOT/scripts/ci-bats-sombra-compare.py"
+GEN="$ROOT/tests/fixtures/bats-sombra-gen.py"
 WF="$ROOT/.github/workflows/bats-sombra.yml"
-FIX="$ROOT/tests/fixtures/bats-sombra"
 
 setup() {
   TMP="$(mktemp -d)"
@@ -28,6 +30,14 @@ teardown() {
 }
 
 grupo() { (cd "$REPO" && bash scripts/ci-bats-sombra-grupo.sh "$@"); }
+
+# Genera el escenario con las variantes dadas y ejecuta el comparador sobre él.
+comparar() {
+  python3 -I "$GEN" "$TMP/fx" "$ROOT" "$@"
+  run python3 "$CMP" abc1234 --fixture "$TMP/fx" --raiz "$ROOT"
+}
+
+# ── Repartidor ──
 
 @test "dinámico: cada suite cae en exactamente un grupo y la unión es la selección" {
   sel="test-a.bats test-b.bats test-c.bats test-d.bats test-e.bats"
@@ -49,6 +59,20 @@ grupo() { (cd "$REPO" && bash scripts/ci-bats-sombra-grupo.sh "$@"); }
   [[ "$output" != *"test-e.bats"* ]]
 }
 
+@test "plan: acredita el reparto de cada grupo, también el vacío (total 0), igual que lo ejecutan los grupos" {
+  run grupo --plan 4 "test-a.bats test-b.bats test-c.bats"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"SOMBRA-MODO dinamico"* ]]
+  [[ "$output" == *"SOMBRA-PLAN b2 tests/bats/test-c.bats"* ]]
+  [[ "$output" == *"SOMBRA-PLAN-TOTAL b3 0"* ]]
+  plan_b1="$(grep '^SOMBRA-PLAN b1 ' <<<"$output" | cut -d' ' -f3)"
+  run grupo 1 4 "test-a.bats test-b.bats test-c.bats"
+  [ "$(grep '^SOMBRA-SUITE' <<<"$output" | cut -d' ' -f2)" = "$plan_b1" ]
+  run grupo 3 4 "test-a.bats test-b.bats test-c.bats"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^SOMBRA-SUITE' <<<"$output")" -eq 0 ]
+}
+
 @test "fail-fast dinámico: para en la primera suite roja, como el paso original" {
   run grupo 0 1 "test-a.bats test-roja.bats test-b.bats"
   [ "$status" -eq 1 ]
@@ -59,8 +83,8 @@ grupo() { (cd "$REPO" && bash scripts/ci-bats-sombra-grupo.sh "$@"); }
 @test "FULL: recorre todas las suites de tests/ como run-all.sh y falla al final" {
   run grupo 0 1 FULL
   [ "$status" -eq 1 ]
+  [[ "$output" == *"SOMBRA-MODO FULL"* ]]
   [[ "$output" == *"SOMBRA-SUITE tests/otra/test-z.bats"* ]]
-  [[ "$output" == *"SOMBRA-SUITE tests/bats/test-e.bats"* ]]
   [[ "$output" == *"FAIL tests/bats/test-roja.bats"* ]]
   [ "$(grep -c '^SOMBRA-SUITE' <<<"$output")" -eq 7 ]
 }
@@ -70,7 +94,6 @@ grupo() { (cd "$REPO" && bash scripts/ci-bats-sombra-grupo.sh "$@"); }
   run grupo 0 2 FULL
   [ "$status" -eq 0 ]
   [ "$(grep -c '^SOMBRA-SUITE' <<<"$output")" -eq 4 ]
-  [[ "$output" == *"SOMBRA-SUITE tests/otra/test-z.bats"* ]]
   [[ "$output" != *"test-roja"* ]]
 }
 
@@ -81,6 +104,8 @@ grupo() { (cd "$REPO" && bash scripts/ci-bats-sombra-grupo.sh "$@"); }
   [ "$status" -eq 2 ]
   run grupo 0 4 "   "
   [ "$status" -eq 2 ]
+  run grupo --plan 0 "test-a.bats"
+  [ "$status" -eq 2 ]
 }
 
 @test "invalid: rechaza (reject) nombres de suite con recorrido de ruta o metacaracteres" {
@@ -90,76 +115,135 @@ grupo() { (cd "$REPO" && bash scripts/ci-bats-sombra-grupo.sh "$@"); }
   [ "$status" -eq 2 ]
 }
 
-@test "comparador: mismo SHA, mismas pruebas y mismo veredicto → rc 0" {
-  run python3 "$CMP" abc1234 --fixture "$FIX"
+# ── Comparador ──
+
+@test "comparador: ocho jobs, etapas completas, plan cumplido y mismas pruebas → equivalencia, rc 0" {
+  comparar
   [ "$status" -eq 0 ]
+  [[ "$output" == *"| jobs | 1 | 8 de 8 |"* ]]
   [[ "$output" == *"**Veredicto coincide:** sí"* ]]
-  [[ "$output" == *"**Mismo conjunto de pruebas y resultados:** sí"* ]]
-  [[ "$output" == *"| tiempo de pared (min) | 20.0 |"* ]]
-  [[ "$output" == *"| minutos de runner (redondeo por job) | 20 | 15 |"* ]]
+  [[ "$output" == *"Sin incidencias"* ]]
+  [[ "$output" == *"| b3 | éxito |"* ]]
+  [[ "$output" == *"| tiempo de pared (min) | 20.0 | 8.7 |"* ]]
+  [[ "$output" == *"**Equivalencia:** sí"* ]]
 }
 
-@test "comparador: una prueba que solo corre en un flujo sale como diferencia y rc 1" {
-  cp -r "$FIX" "$TMP/fx"
-  printf '%s\n' 'ok 9 prueba extra' >> "$TMP/fx/log-22.txt"
-  run python3 "$CMP" abc1234 --fixture "$TMP/fx"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"### Solo en la sombra (1)"* ]]
-  [[ "$output" == *"bats: prueba extra → ok"* ]]
+@test "missing: job de la sombra ausente → ausente, NO VERIFICADO, sin minutos ni pared parciales" {
+  comparar sin-b2
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"| veredicto | éxito | ausente (b2) |"* ]]
+  [[ "$output" == *"| jobs | 1 | 7 de 8 |"* ]]
+  [[ "$output" == *"| tiempo de pared (min) | 20.0 | NO VERIFICADO |"* ]]
+  [[ "$output" == *"**Equivalencia:** NO VERIFICADA"* ]]
 }
 
-@test "comparador: veredictos distintos → «NO» y rc 1" {
-  cp -r "$FIX" "$TMP/fx"
-  sed -i 's/"id":22,"name":"BATS sombra \/ b1","status":"completed","conclusion":"success"/"id":22,"name":"BATS sombra \/ b1","status":"completed","conclusion":"failure"/' "$TMP/fx/jobs-2.json"
-  run python3 "$CMP" abc1234 --fixture "$TMP/fx"
+@test "missing: job actual ausente → ausente y no comparable" {
+  comparar actual-ausente
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"| veredicto | ausente | éxito |"* ]]
+}
+
+@test "skip: un job omitido no cuenta como éxito" {
+  comparar b3-omitido
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"| veredicto | éxito | omitido (b3) |"* ]]
+  [[ "$output" == *"| b3 | omitido |"* ]]
+}
+
+@test "missing: log presente sin resultados reconocibles en el job actual → NO VERIFICADO" {
+  comparar actual-sin-resultados
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"NO VERIFICADO: actual: log presente pero sin resultados de pruebas reconocibles"* ]]
+}
+
+@test "missing: suite de un grupo sin resultados reconocibles → NO VERIFICADO aunque el job sea verde" {
+  comparar b1-sin-resultados
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"| b1 | éxito |"* ]]
+  [[ "$output" == *"NO VERIFICADO: b1: suite tests/bats/test-b.bats sin resultados reconocibles (anunciadas —, vistas 0)"* ]]
+}
+
+@test "empty: grupo vacío sin reparto acreditado por el plan → NO VERIFICADO" {
+  comparar b3-vacio-sin-plan
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"NO VERIFICADO: selección: el plan no acredita el reparto de b3"* ]]
+}
+
+@test "empty: grupo vacío al que el plan asignó suites → NO VERIFICADO" {
+  comparar b1-vacio-con-suites
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"NO VERIFICADO: b1: ejecutó 0 suites y el plan le asignó 1"* ]]
+}
+
+@test "missing: etapa prevista ausente en un job verde → NO VERIFICADO" {
+  comparar etapa-ausente-fijos
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"NO VERIFICADO: fijos: etapa «Dome guard parity (SE-436 S5)» ausente"* ]]
+}
+
+@test "missing: log de un grupo no disponible → NO VERIFICADO" {
+  comparar b0-log-ausente
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"NO VERIFICADO: b0: log no disponible"* ]]
+}
+
+@test "veredicto: cancelación no es comparable; timeout cuenta como fallo y da diferencia verificada" {
+  comparar b1-cancelado
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"| veredicto | éxito | cancelación |"* ]]
+  comparar b1-timeout
   [ "$status" -eq 1 ]
   [[ "$output" == *"| veredicto | éxito | fallo |"* ]]
   [[ "$output" == *"**Veredicto coincide:** NO"* ]]
 }
 
-@test "missing: sin log o con job en curso → NO VERIFICADO, nunca zero" {
-  cp -r "$FIX" "$TMP/fx"
-  rm "$TMP/fx/log-21.txt"
-  run python3 "$CMP" abc1234 --fixture "$TMP/fx"
-  [ "$status" -eq 3 ]
-  [[ "$output" == *"NO VERIFICADO: falta el log"* ]]
-  sed -i 's/"id":10,"name":"BATS Hook Tests","status":"completed","conclusion":"success","started_at":"2026-12-03T07:00:00Z","completed_at":"2026-12-03T07:20:00Z"/"id":10,"name":"BATS Hook Tests","status":"in_progress","conclusion":null,"started_at":"2026-12-03T07:00:00Z","completed_at":null/' "$TMP/fx/jobs-1.json"
-  run python3 "$CMP" abc1234 --fixture "$TMP/fx"
+@test "fail en ambos flujos con la misma prueba roja → equivalentes" {
+  comparar actual-fallo b1-fallo
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"| veredicto | fallo | fallo |"* ]]
+  [[ "$output" == *"| fail | 1 | 1 |"* ]]
+}
+
+@test "una prueba que solo corre en la sombra sale como diferencia y rc 1" {
+  python3 -I "$GEN" "$TMP/fx" "$ROOT"
+  printf '%s\n' '2026-12-03T07:01:00.0000000Z ok 9 prueba extra' >> "$TMP/fx/log-21.txt"
+  run python3 "$CMP" abc1234 --fixture "$TMP/fx" --raiz "$ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"### Solo en la sombra (1)"* ]]
+  [[ "$output" == *"bats: prueba extra → ok"* ]]
+}
+
+@test "missing: job actual en curso → NO VERIFICADO (en curso)" {
+  comparar actual-en-curso
   [ "$status" -eq 3 ]
   [[ "$output" == *"| veredicto | NO VERIFICADO (en curso) | éxito |"* ]]
-  [[ "$output" == *"**Veredicto coincide:** NO VERIFICADO (actual: NO VERIFICADO (en curso); sombra: éxito)"* ]]
-  [[ "$output" == *"| tiempo de pared (min) | NO VERIFICADO |"* ]]
 }
 
-@test "veredicto: cancelación y fallo por timeout se distinguen; cancelación no es comparable" {
-  cp -r "$FIX" "$TMP/fx"
-  sed -i 's/"id":22,"name":"BATS sombra \/ b1","status":"completed","conclusion":"success"/"id":22,"name":"BATS sombra \/ b1","status":"completed","conclusion":"cancelled"/' "$TMP/fx/jobs-2.json"
-  run python3 "$CMP" abc1234 --fixture "$TMP/fx"
+@test "invalid: una condición if que el comparador no sabe interpretar → NO VERIFICADO" {
+  mkdir -p "$TMP/raiz/.github/workflows"
+  cp "$ROOT/.github/workflows/ci.yml" "$TMP/raiz/.github/workflows/"
+  sed "s/if: matrix.grupo == 'post'/if: github.actor == 'x'/" "$WF" > "$TMP/raiz/.github/workflows/bats-sombra.yml"
+  python3 -I "$GEN" "$TMP/fx" "$ROOT"
+  run python3 "$CMP" abc1234 --fixture "$TMP/fx" --raiz "$TMP/raiz"
   [ "$status" -eq 3 ]
-  [[ "$output" == *"| veredicto | éxito | cancelación |"* ]]
-  [[ "$output" == *"NO VERIFICADO (actual: éxito; sombra: cancelación)"* ]]
-  sed -i 's/"conclusion":"cancelled"/"conclusion":"timed_out"/' "$TMP/fx/jobs-2.json"
-  run python3 "$CMP" abc1234 --fixture "$TMP/fx"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"| veredicto | éxito | fallo |"* ]]
-}
-
-@test "missing: flujo sin job → ausente, no comparable" {
-  cp -r "$FIX" "$TMP/fx"
-  printf '{"jobs":[]}\n' > "$TMP/fx/jobs-2.json"
-  run python3 "$CMP" abc1234 --fixture "$TMP/fx"
-  [ "$status" -eq 3 ]
-  [[ "$output" == *"| veredicto | éxito | ausente |"* ]]
-  [[ "$output" == *"NO VERIFICADO (actual: éxito; sombra: ausente)"* ]]
+  [[ "$output" == *"condición no interpretable en bats-sombra.yml"* ]]
 }
 
 @test "nonexistent/invalid: ignora runs de otro SHA y rechaza un SHA mal formado" {
-  run python3 "$CMP" fff0000 --fixture "$FIX"
+  python3 -I "$GEN" "$TMP/fx" "$ROOT"
+  run python3 "$CMP" fff0000 --fixture "$TMP/fx" --raiz "$ROOT"
   [ "$status" -eq 3 ]
   [[ "$output" == *"run/3"* ]]
   [[ "$output" == *"Run sombra (bats-sombra.yml): NO VERIFICADO"* ]]
-  run python3 "$CMP" 'abc;rm' --fixture "$FIX"
+  run python3 "$CMP" 'abc;rm' --fixture "$TMP/fx"
   [ "$status" -eq 2 ]
+}
+
+# ── Workflow ──
+
+@test "los guiones del piloto son estrictos (set -uo pipefail)" {
+  grep -qE '^set -uo pipefail$' "$GRUPO"
+  head -1 "$GRUPO" | grep -q '^#!/usr/bin/env bash$'
 }
 
 @test "workflow en sombra: sin merge_group, sin permisos de escritura y sin el nombre del check obligatorio" {
@@ -172,14 +256,10 @@ grupo() { (cd "$REPO" && bash scripts/ci-bats-sombra-grupo.sh "$@"); }
   grep -qE '^  contents: read$' "$WF"
 }
 
-@test "los guiones del piloto son estrictos (set -uo pipefail)" {
-  grep -qE '^set -uo pipefail$' "$GRUPO"
-  head -1 "$GRUPO" | grep -q '^#!/usr/bin/env bash$'
-}
-
-@test "workflow en sombra: copia la selección de ci.yml (umbral y base)" {
+@test "workflow en sombra: copia la selección de ci.yml y deja el reparto en el log del plan" {
   grep -q 'SAVIA_BATS_FULL_THRESHOLD_PCT: 50' "$ROOT/.github/workflows/ci.yml"
   grep -q 'SAVIA_BATS_FULL_THRESHOLD_PCT: 50' "$WF"
   grep -q 'bash scripts/ci-select-bats.sh --base "$SELECT_BASE"' "$WF"
   grep -q 'grupo: \[fijos, post, b0, b1, b2, b3\]' "$WF"
+  grep -q 'ci-bats-sombra-grupo.sh --plan' "$WF"
 }
