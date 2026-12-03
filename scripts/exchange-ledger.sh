@@ -60,18 +60,20 @@ cmd_append() {
   local entry_hash
   entry_hash=$(echo -n "${ts}${INSTANCE_ID}${ENTRY_TYPE}${CONTENT}${prev_hash}" | sha256sum | awk '{print $1}')
 
-  python3 -c "
-import json
+  # L2: programa constante; los datos llegan solo por argv.
+  python3 -I - "$ts" "$INSTANCE_ID" "$ENTRY_TYPE" "$CONTENT" "$prev_hash" "$entry_hash" <<'PY' >> "$LEDGER"
+import json, sys
+ts, instance, entry_type, content, prev_hash, entry_hash = sys.argv[1:7]
 entry = {
-    'ts': '$ts',
-    'instance': '$INSTANCE_ID',
-    'type': '$ENTRY_TYPE',
-    'content': '''$CONTENT''',
-    'prev_hash': '$prev_hash',
-    'hash': '$entry_hash'
+    'ts': ts,
+    'instance': instance,
+    'type': entry_type,
+    'content': content,
+    'prev_hash': prev_hash,
+    'hash': entry_hash
 }
 print(json.dumps(entry))
-" >> "$LEDGER"
+PY
 
   echo "Appended: $LEDGER (hash=$entry_hash)"
 }
