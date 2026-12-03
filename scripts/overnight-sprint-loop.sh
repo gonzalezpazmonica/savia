@@ -55,7 +55,9 @@ _UINT_LIB="${SCRIPT_DIR}/lib/uint.sh"
 # shellcheck source=lib/uint.sh
 source "$_UINT_LIB" 2>/dev/null || _err "no se puede cargar $_UINT_LIB (validación de enteros, L1)"
 
-_check_min() { # _check_min <name> <value> <min> (value ya validado por require_uint)
+_check_min() { # _check_min <name> <value> <min>: valida ambos con la biblioteca antes de comparar (r2 P1-2)
+  require_uint "$1" "$2" 999999 1
+  require_uint "$1" "$3" 999999 1
   (( $2 >= $3 )) || _err "$1 inválido: se espera un entero decimal >= $3 (review-1673 P2-2)"
 }
 
