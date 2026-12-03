@@ -24,14 +24,26 @@
 // como cada herramienta y gana la más estricta.
 // Falsos positivos aceptados (preguntan sin tocar una cúpula): un programa desconocido con `.` o una variable
 // (`prettier --write .`), `rm -rf $X`, `mv a ..` y un literal entre comillas de un guion `-c`/`-e` que nombra
-// un ancestro de una cúpula o del registro.
+// un ancestro de una cúpula o del registro. Las órdenes que mencionan `dome-grant.sh` o `dome-grants` preguntan solo
+// si pueden escribirlo o ejecutarlo; las lecturas (`cat`, `grep`, `ls`, `git log|diff|show`) y los tests (`bats`,
+// `pytest`) pasan. En una rama `agent/*` o en modo autónomo el `ask` pasa a `deny` (r1 P2-2).
 //
 // Límite conocido: es un guard léxico. Una ruta montada en tiempo de ejecución dentro de un guion
 // (`python3 -c "open('gall'+'inero/a','w')"`, variables calculadas) no se ve. La defensa en profundidad es el
 // sandbox del motor o el modo mediado de Savia Space (SE-434).
+//
+// Límite de la concesión diaria (decisión de la operadora, 2026-12-03, «Límite declarado»): el guard es léxico y la
+// concesión no es infalsificable. Un agente con el mismo usuario puede fabricar un fichero válido con formas que no
+// reconoce (una ruta troceada en `python3 -c`, una variable calculada o cualquier comodín, p. ej.
+// `cd ~/.sav* && cd dome-gr* && touch g.json`: no hay regla de comodín porque bloqueaba órdenes normales). Lo que protege de
+// verdad son las reglas deny de la operadora (`Edit(//**/.savia/dome-grants/**)`, `Write(//**/.savia/dome-grants/**)`,
+// `Bash(*/.savia/dome-grants*)`); el guard solo impide lo evidente. El entorno del proceso
+// también es raíz de confianza: `SAVIA_DOME_GRANTS_DIR=/ruta claude -p …` hace que el hook hijo acepte una concesión
+// fabricada fuera de `~/.savia`, donde las reglas deny no llegan (r1 P2-3). Impacto acotado: solo lectura de cúpulas N2, N3+
+// sigue en deny y la concesión caduca a medianoche.
 
 import {
-  chmodSync, closeSync, fstatSync, futimesSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync,
+  chmodSync, closeSync, fstatSync, futimesSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync,
   statSync, unlinkSync, writeSync, constants as fsc,
 } from "node:fs"
 import { execFileSync } from "node:child_process"
@@ -71,6 +83,51 @@ export const UNKNOWN_NOTICE =
 export const CLOUD_DENIED =
   "contenido N3 o superior no sale a la nube: esta cúpula no se lee con el motor. " +
   "Pide a la persona una tarea del carril local; el resultado lo ve ella y no vuelve a ti"
+export const GRANT_NOTICE =
+  "la concesión diaria de una cúpula no la crea el motor: la crea la persona con scripts/dome-grant.sh y confirmando este aviso"
+const GRANT_MENTIONS = ["dome-grant.sh", "dome-grants"]
+/** Subcomandos de git que solo leen (sin `-c`, que puede fijar un programa, ni `--output`, que escribe). */
+const GIT_READ = new Set(["log", "diff", "show", "status", "blame", "ls-files", "ls-tree", "grep", "rev-parse", "shortlog", "cat-file"])
+
+/**
+ * La orden que menciona `dome-grant.sh` o `dome-grants` solo lee o corre sus tests (r1 P2-2): lectores conocidos
+ * (`cat`, `grep`, `ls`…), `git log|diff|show|…` sin `-c` ni `--output`, y `bats`/`pytest`/`python -m unittest|pytest`
+ * cuando lo que mencionan es un fichero de prueba. Sin redirección de salida, sin asignaciones y con cada orden
+ * anidada (`$(…)`) también segura; cualquier otra cosa puede escribir o ejecutar el guion y pregunta.
+ */
+function grantMentionIsRead(cmds: Cmd[]): boolean {
+  const mention = (w: string) => GRANT_MENTIONS.some((m) => w.toLowerCase().includes(m))
+  return cmds.length > 0 && cmds.every((c) => {
+    if (c.control || c.assigns.length > 0 || outputs(c) || c.words.length === 0) return false
+    const args = c.words.map(literal)
+    if (args.some((a) => a === null)) {
+      // Una palabra dinámica (`~`, `$HOME`) solo vale en un lector conocido.
+      return READ_ONLY.has(baseName(args[0] ?? ""))
+    }
+    const w = args as string[]
+    const prog = baseName(w[0])
+    if (READ_ONLY.has(prog)) return true
+    if (prog === "git") {
+      let i = 1
+      while (i < w.length && w[i].startsWith("-")) {
+        if (w[i] !== "-C" || i + 1 >= w.length) return false
+        i += 2
+      }
+      return i < w.length && GIT_READ.has(w[i]) && !w.slice(i).some((a) => a.startsWith("--output"))
+    }
+    const testFile = (a: string) => !mention(a) || a.endsWith(".bats") || a.endsWith(".py")
+    if (prog === "bats" || prog === "pytest") return w.slice(1).every(testFile)
+    if (/^python[0-9.]*$/.test(prog)) return w[1] === "-m" && ["unittest", "pytest"].includes(w[2]) && w.slice(3).every(testFile)
+    return false
+  })
+}
+
+/** Aviso del fichero protegido que se toca: la concesión diaria tiene el suyo; el resto es el registro. */
+let protectedGrantsDir = ""
+function fileNotice(f: string): string {
+  return protectedGrantsDir !== "" && f === protectedGrantsDir ? GRANT_NOTICE : REGISTRY_NOTICE
+}
+
 export const REGISTRY_NOTICE =
   "el registro de cúpulas no lo cambia el motor: lo cambia la persona desde Savia Space o con savia-vaults dome create"
 export const PAYLOAD_NOTICE = "la llamada no se puede leer; no se sabe si toca una cúpula"
@@ -1216,6 +1273,11 @@ function analyseBash(domes: Dome[], files: string[], project: string, ctx: Ctx, 
     throw e
   }
   const plain = unquoted(script)
+  // Una concesión baja un `ask` a `pass`: el guion y su directorio se mencionen como se mencionen, preguntan.
+  // Solo si la orden puede escribirlo o ejecutarlo: las lecturas y los tests del guion pasan (r1 P2-2).
+  if ([command.toLowerCase(), plain.toLowerCase()].some((t) => GRANT_MENTIONS.some((m) => t.includes(m))) && !grantMentionIsRead(cmds)) {
+    return { decision: "ask", reason: GRANT_NOTICE }
+  }
   const lowerTokens = plain.toLowerCase().split(LOWER_SPLIT)
   const words = script.flatMap((c) => [...c.words, ...c.redirs.map((r) => r.target)]).map(litOrDollar)
   const pathlike = words.filter((w) => w.includes("/") && ![..."*?$"].some((ch) => w.includes(ch)))
@@ -1250,7 +1312,10 @@ function analyseBash(domes: Dome[], files: string[], project: string, ctx: Ctx, 
     markReads(ctx, readHit)
     return { decision: "ask", reason: writes(cmds) ? WRITE_NOTICE : UNKNOWN_NOTICE }
   }
-  if (!readsOnly && files.some((f) => direct({ root: f }))) return { decision: "ask", reason: REGISTRY_NOTICE }
+  // Leer o listar el directorio de concesiones (`ls ~/.savia/dome-grants/`) no lo modifica: pasa (r1 P2-2).
+  const grantRead = grantMentionIsRead(cmds)
+  const fileHit = readsOnly ? undefined : files.find((f) => direct({ root: f }) && !(grantRead && f === protectedGrantsDir))
+  if (fileHit !== undefined) return { decision: "ask", reason: fileNotice(fileHit) }
   const touched = [...directHit]
   for (const d of domes) {
     if (!touched.some((t) => t.id === d.id) && traversalReaches(cmds, base, d.root)) touched.push(d)
@@ -1314,7 +1379,8 @@ function decideUnknown(registry: Registry, project: string, input: Record<string
   if ("error" in registry) return { decision: "ask", reason: `registro de cúpulas ilegible (${registry.error}): ${WRITE_NOTICE}` }
   if (registry.domes.length === 0) return { decision: "pass", reason: "" }
   if (paths.some((p) => registry.domes.some((d) => touches(d.root, project, p, true)))) return { decision: "ask", reason: UNKNOWN_TOOL_NOTICE }
-  if (paths.some((p) => registry.files.some((f) => touches(f, project, p, true)))) return { decision: "ask", reason: REGISTRY_NOTICE }
+  const fileHit = registry.files.find((f) => paths.some((p) => touches(f, project, p, true)))
+  if (fileHit !== undefined) return { decision: "ask", reason: fileNotice(fileHit) }
   return { decision: "pass", reason: "" }
 }
 
@@ -1343,7 +1409,8 @@ function decideTool(registry: Registry, project: string, tool: string, rawInput:
     }
     if (paths.length === 0) return { decision: "ask", reason: `no se sabe qué ruta escribe el motor: ${WRITE_NOTICE}` }
     if (paths.some((p) => domes.some((d) => touches(d.root, project, p, false)))) return { decision: "ask", reason: WRITE_NOTICE }
-    if (paths.some((p) => files.some((f) => touches(f, project, p, false)))) return { decision: "ask", reason: REGISTRY_NOTICE }
+    const fileHit = files.find((f) => paths.some((p) => touches(f, project, p, false)))
+    if (fileHit !== undefined) return { decision: "ask", reason: fileNotice(fileHit) }
     return { decision: "pass", reason: "" }
   }
   if (permission === "bash") return decideBash(domes, files, project, ctx, rawInput, cwdKnown)
@@ -1468,6 +1535,100 @@ function sessionContext(raw: unknown): Ctx {
 }
 
 
+// ── Concesión diaria de cúpula (SE-436 S5b, enmienda 2026-12-03) ─────────────
+// Gemelo de `active_grants` de lib/dome_guard.py: misma validación, mismo formato, mismo directorio. Una
+// concesión es un fichero local `<dir>/<cúpula>.json` que solo crea `scripts/dome-grant.sh`; vale solo para
+// leer una cúpula N2 (caduca como mucho a las 16 h y nunca pasada la medianoche local). Cualquier duda la ignora.
+
+const GRANTS_DIR_ENV = "SAVIA_DOME_GRANTS_DIR" // solo pruebas: redirige el directorio de concesiones
+const GRANT_NOW_ENV = "SAVIA_DOME_GRANT_NOW" // solo pruebas: fija el reloj (YYYY-MM-DDTHH:MM:SS, hora local)
+const GRANT_MAX_SECONDS = 16 * 3600
+const GRANT_MAX_BYTES = 4096
+const GRANT_FIELDS = ["cupula", "nivel", "emitida", "caduca", "emisor"]
+const GRANT_ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/
+const GRANT_TIME_RE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})$/
+
+export function grantsDir(env: Record<string, string | undefined>): string {
+  return env[GRANTS_DIR_ENV] || pathJoin(homedir(), ".savia", "dome-grants")
+}
+
+/** Segundos desde la época de `YYYY-MM-DDTHH:MM:SS` en hora local; `null` si no es una fecha real. */
+function grantTime(text: unknown): number | null {
+  const m = isStr(text) ? GRANT_TIME_RE.exec(text) : null
+  if (!m) return null
+  const [y, mo, d, h, mi, sec] = m.slice(1).map(Number)
+  if (y < 1970) return null
+  const date = new Date(y, mo - 1, d, h, mi, sec)
+  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d || date.getHours() !== h ||
+      date.getMinutes() !== mi || date.getSeconds() !== sec) return null
+  return date.getTime() / 1000
+}
+
+export function grantNow(env: Record<string, string | undefined>): number | null {
+  return env[GRANT_NOW_ENV] !== undefined && env[GRANTS_DIR_ENV] ? grantTime(env[GRANT_NOW_ENV]) : Date.now() / 1000
+}
+
+function grantDirOk(path: string, uid: number): boolean {
+  try {
+    const st = lstatSync(path)
+    return st.isDirectory() && st.uid === uid && (st.mode & 0o022) === 0
+  } catch {
+    return false
+  }
+}
+
+function readGrant(path: string, uid: number): unknown {
+  let fd: number
+  try {
+    fd = openSync(path, fsc.O_RDONLY | fsc.O_NOFOLLOW | fsc.O_NONBLOCK)
+  } catch {
+    return null
+  }
+  try {
+    const st = fstatSync(fd)
+    if (!st.isFile() || st.uid !== uid || (st.mode & 0o022) !== 0 || st.size > GRANT_MAX_BYTES) return null
+    const buf = Buffer.alloc(GRANT_MAX_BYTES + 1)
+    const n = readSync(fd, buf, 0, buf.length, 0)
+    if (n > GRANT_MAX_BYTES) return null
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buf.subarray(0, n)))
+  } catch {
+    return null
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function grantValid(id: string, g: unknown, now: number): boolean {
+  if (!g || typeof g !== "object" || Array.isArray(g)) return false
+  const o = g as Record<string, unknown>
+  const keys = Object.keys(o)
+  if (keys.length !== GRANT_FIELDS.length || !GRANT_FIELDS.every((k) => keys.includes(k)) || !keys.every((k) => isStr(o[k]))) return false
+  const [cupula, nivel, emitida, caduca, emisor] = GRANT_FIELDS.map((k) => o[k] as string)
+  if (cupula !== id || nivel !== "N2" || emisor.replace(/^[ \t\n\r\x0b\x0c]+|[ \t\n\r\x0b\x0c]+$/g, "") === "") return false
+  const e = grantTime(emitida)
+  const c = grantTime(caduca)
+  if (e === null || c === null || emitida.slice(0, 10) !== caduca.slice(0, 10)) return false
+  return e <= now && now < c && c - e <= GRANT_MAX_SECONDS
+}
+
+/** Ids de las cúpulas N2 con una concesión vigente y de fiar. Cualquier fallo: ninguna. */
+export function activeGrants(domes: Dome[], env: Record<string, string | undefined>): string[] {
+  const now = grantNow(env)
+  if (now === null) return []
+  const dir = grantsDir(env)
+  const uid = process.getuid?.() ?? -1
+  const out: string[] = []
+  let dirOk: boolean | null = null
+  for (const d of domes) {
+    if (d.level !== 2 || !GRANT_ID_RE.test(d.id)) continue
+    dirOk ??= grantDirOk(dir, uid)
+    if (!dirOk) return []
+    if (grantValid(d.id, readGrant(pathJoin(dir, d.id + ".json"), uid), now)) out.push(d.id)
+  }
+  return out
+}
+
+
 // ── Marca de sesión (SE-462 S1) ──────────────────────────────────────────────
 // Gemelo de `write_marks` de lib/dome_guard.py: mismo formato (una línea JSON por cúpula y nivel), mismo
 // directorio, misma validación del identificador. El PreToolUse no sabe si la persona aprobó un «ask»: se
@@ -1549,7 +1710,19 @@ export function decideDome(req: DomeRequest): DomeVerdict {
   const env = req.env.SAVIA_SPACE_DOMES_FILE ?? ""
   const file = env || join(req.root, "projects/savia-vaults/savia-vaults.domes.json")
   const ctx = sessionContext(req.context)
-  const verdict = decide(loadRegistry(file, env !== ""), req.project, req.tool, req.input, ctx, req.cwdKnown ?? true)
+  const loaded = loadRegistry(file, env !== "")
+  // La concesión baja un `ask` a `pass`: su directorio se protege como el registro.
+  protectedGrantsDir = grantsDir(req.env)
+  const registry: Registry = "error" in loaded ? loaded : { ...loaded, files: [...loaded.files, protectedGrantsDir] }
+  if (!("error" in registry)) {
+    try {
+      ctx.granted = [...ctx.granted, ...activeGrants(registry.domes, req.env)]
+    } catch {
+      /* sin concesión se decide como antes (falla cerrado) */
+    }
+  }
+  const verdict = decide(registry, req.project, req.tool, req.input, ctx, req.cwdKnown ?? true)
+  if (verdict.reason === GRANT_NOTICE && verdict.decision === "ask" && autonomousRun(req.env, req.project)) return { decision: "deny", reason: GRANT_NOTICE }
   if (verdict.decision === "deny" || !ctx.marks || ctx.marks.length === 0) return verdict
   // SE-462 S1: lectura N2+ permitida o preguntada → constancia en la sesión. Sin constancia posible, falla cerrado.
   const valid = validSession(req.sessionId)

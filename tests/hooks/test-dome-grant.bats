@@ -1,0 +1,127 @@
+#!/usr/bin/env bats
+# scripts/dome-grant.sh (SE-436 S5b, enmienda 2026-12-03 «concesión diaria de cúpula», AC30).
+# El guion es el único que crea concesiones; las lee dome_guard.py / dome-guard.ts. Todo en un directorio
+# temporal: ni ~/.savia ni el registro real.
+
+setup() {
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  SCRIPT="$REPO_ROOT/scripts/dome-grant.sh"
+  WS="$(cd "$(mktemp -d)" && pwd -P)"
+  mkdir -p "$WS/vaults/g" "$WS/vaults/s"
+  cat >"$WS/domes.json" <<EOF
+{"version":1,"domes":{"g":{"path":"$WS/vaults/g","confidentiality":"N2"},
+ "s":{"path":"$WS/vaults/s","confidentiality":"N3"},
+ "u":{"path":"$WS/vaults/u","confidentiality":"N1"}}}
+EOF
+  export SAVIA_SPACE_DOMES_FILE="$WS/domes.json"
+  export SAVIA_DOME_GRANTS_DIR="$WS/grants"
+  export SAVIA_DOME_GRANT_NOW="2026-12-03T06:00:00"
+  unset SAVIA_DOME_GUARD SAVIA_GATES_PIN
+}
+
+teardown() {
+  [[ -n "${WS:-}" && -d "$WS" ]] && find "$WS" -mindepth 1 -delete 2>/dev/null; rmdir "$WS" 2>/dev/null || true
+}
+
+field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$SAVIA_DOME_GRANTS_DIR/g.json" "$1"; }
+
+@test "crea la concesión de una N2 con 16 h por defecto, 0600 en un directorio 0700" {
+  run bash "$SCRIPT" g
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$SAVIA_DOME_GRANTS_DIR")" = "700" ]
+  [ "$(stat -c %a "$SAVIA_DOME_GRANTS_DIR/g.json")" = "600" ]
+  [ "$(field cupula)" = "g" ]
+  [ "$(field nivel)" = "N2" ]
+  [ "$(field emitida)" = "2026-12-03T06:00:00" ]
+  [ "$(field caduca)" = "2026-12-03T22:00:00" ]
+  [ -n "$(field emisor)" ]
+}
+
+@test "las horas se respetan" {
+  run bash "$SCRIPT" g 2
+  [ "$status" -eq 0 ]
+  [ "$(field caduca)" = "2026-12-03T08:00:00" ]
+}
+
+@test "la caducidad se recorta a las 23:59:59 del día de emisión" {
+  SAVIA_DOME_GRANT_NOW="2026-12-03T20:30:00" run bash "$SCRIPT" g 10
+  [ "$status" -eq 0 ]
+  [ "$(field caduca)" = "2026-12-03T23:59:59" ]
+}
+
+@test "volver a emitir sustituye la concesión" {
+  bash "$SCRIPT" g 2
+  SAVIA_DOME_GRANT_NOW="2026-12-03T09:00:00" run bash "$SCRIPT" g 3
+  [ "$status" -eq 0 ]
+  [ "$(field emitida)" = "2026-12-03T09:00:00" ]
+  [ "$(field caduca)" = "2026-12-03T12:00:00" ]
+}
+
+@test "horas fuera de 1..16 o no enteras se rechazan sin crear nada" {
+  for h in 0 17 -1 1.5 x "" 016x 99999999999999999999; do
+    run bash "$SCRIPT" g "$h"
+    [ "$status" -ne 0 ]
+    [ ! -e "$SAVIA_DOME_GRANTS_DIR/g.json" ]
+  done
+}
+
+@test "cúpula desconocida, N1, N3, id no simple o sin argumento se rechazan" {
+  for c in nada u s "../g" ".g" "g/x" ""; do
+    run bash "$SCRIPT" "$c"
+    [ "$status" -ne 0 ]
+  done
+  run bash "$SCRIPT"
+  [ "$status" -ne 0 ]
+  run bash "$SCRIPT" g 2 extra
+  [ "$status" -ne 0 ]
+  [ -z "$(ls -A "$SAVIA_DOME_GRANTS_DIR" 2>/dev/null)" ]
+}
+
+@test "la N3 se rechaza con un mensaje que lo dice" {
+  run bash "$SCRIPT" s
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"N3"* ]]
+}
+
+@test "un directorio de concesiones con escritura de grupo no se acepta y no deja fichero" {
+  mkdir -p "$SAVIA_DOME_GRANTS_DIR"
+  chmod 770 "$SAVIA_DOME_GRANTS_DIR"
+  run bash "$SCRIPT" g
+  [ "$status" -ne 0 ]
+  [ ! -e "$SAVIA_DOME_GRANTS_DIR/g.json" ]
+}
+
+@test "un directorio de concesiones que es un enlace no se acepta" {
+  mkdir "$WS/real"
+  ln -s "$WS/real" "$SAVIA_DOME_GRANTS_DIR"
+  run bash "$SCRIPT" g
+  [ "$status" -ne 0 ]
+  [ -z "$(ls -A "$WS/real")" ]
+}
+
+@test "un enlace en lugar del fichero no se sigue" {
+  mkdir -p "$SAVIA_DOME_GRANTS_DIR"
+  chmod 700 "$SAVIA_DOME_GRANTS_DIR"
+  echo victima >"$WS/victima"
+  ln -s "$WS/victima" "$SAVIA_DOME_GRANTS_DIR/g.json"
+  run bash "$SCRIPT" g
+  [ "$(cat "$WS/victima")" = "victima" ]
+  [ ! -L "$SAVIA_DOME_GRANTS_DIR/g.json" ] || [ "$status" -ne 0 ]
+}
+
+@test "lo que escribe lo acepta el guard y la lectura de la N2 pasa" {
+  run bash "$SCRIPT" g
+  [ "$status" -eq 0 ]
+  payload=$(printf '{"tool_name":"read","tool_input":{"filePath":"%s/vaults/g/a.md"},"session_id":"s1","cwd":"%s"}' "$WS" "$WS")
+  mkdir -p "$WS/projects/savia-vaults"
+  out=$(printf '%s' "$payload" | SAVIA_DOME_READ_DIR="$WS/marks" CLAUDE_PROJECT_DIR="$WS" bash "$REPO_ROOT/.claude/hooks/dome-guard.sh")
+  [ -z "$out" ]
+}
+
+@test "el día que se atrasa la hora la concesión de 16 h no pasa de 16 h reales (r1 P2-3)" {
+  # 2026-11-01 en Nueva York: a las 02:00 el reloj vuelve a la 01:00; desde las 00:30 hay 16 h reales hasta las 15:30.
+  TZ=America/New_York SAVIA_DOME_GRANT_NOW="2026-11-01T00:30:00" run bash "$SCRIPT" g
+  [ "$status" -eq 0 ]
+  [ -f "$SAVIA_DOME_GRANTS_DIR/g.json" ]
+  [ "$(field caduca)" = "2026-11-01T15:30:00" ]
+}
