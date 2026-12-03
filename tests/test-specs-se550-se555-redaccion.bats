@@ -159,3 +159,59 @@ setup() {
   run bash -c "grep -A1 '^- \\*\\*V5' '$S552' | grep -ci 'm.s estricto'"
   [ "$output" -ge 1 ]
 }
+
+# --- SE-552: una sola regla para elegir el SHA revisado ---
+
+@test "SE-552 V5, AC-13 y opcion A comparten la regla de plan cortada en el ts del GRANT" {
+  run bash -c "grep -A1 '^- \\*\\*V5' '$S552' | grep -c 'GRANT'"
+  [ "$output" -ge 1 ]
+  run bash -c "grep -A1 '^- \\*\\*AC-13' '$S552' | grep -c 'GRANT'"
+  [ "$output" -ge 1 ]
+  run bash -c "sed -n '/^5\\. \\*\\*/,/^## Dependencias/p' '$S552' | grep -E '^   - A\\. ' | grep -c 'GRANT'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-552 la opcion A no dice que no se puede saber que revision autorizo la fusion" {
+  run bash -c "sed -n '/^5\\. \\*\\*/,/^## Dependencias/p' '$S552' | grep -E '^   - A\\. ' | grep -c 'no se puede saber'"
+  [ "$output" -eq 0 ]
+}
+
+@test "SE-552 la opcion A no elige la entrada mas reciente a secas" {
+  run bash -c "sed -n '/^5\\. \\*\\*/,/^## Dependencias/p' '$S552' | grep -E '^   - A\\. ' | grep -c 'APPROVE m.s reciente'"
+  [ "$output" -eq 0 ]
+}
+
+@test "SE-552 V5 no marca ambiguo por tener dos APPROVE de cabezas ascendientes" {
+  run bash -c "grep -A1 '^- \\*\\*V5' '$S552' | grep -c 'm.s de una candidata distinta'"
+  [ "$output" -eq 0 ]
+}
+
+@test "SE-552 AC-13 cubre revisada, rebasada y re-revisada como reconstruido" {
+  run bash -c "grep -A1 '^- \\*\\*AC-13' '$S552' | grep -ci 're-revisada'"
+  [ "$output" -ge 1 ]
+  run bash -c "grep -A1 '^- \\*\\*AC-13' '$S552' | grep -c 'reconstruido'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-552 ambiguo solo con revisiones entre plan y grant" {
+  run bash -c "grep -A1 '^- \\*\\*V5' '$S552' | grep -i 'ambiguo' | grep -ci 'entre'"
+  [ "$output" -ge 1 ]
+}
+
+# --- SE-552: significado unico del umbral ---
+
+@test "SE-552 AC-12 deja los NO VERIFICADO siempre fuera del estudio y el umbral decide lo concluyente" {
+  run bash -c "grep -A1 '^- \\*\\*AC-12' '$S552' | grep -c 'siempre fuera'"
+  [ "$output" -ge 1 ]
+  run bash -c "grep -A1 '^- \\*\\*AC-12' '$S552' | grep -c 'concluyente'"
+  [ "$output" -ge 1 ]
+  run bash -c "grep -A1 '^- \\*\\*AC-12' '$S552' | grep -c 'se limita a los recibos verificados'"
+  [ "$output" -eq 0 ]
+}
+
+# --- Titulos de tests sin estado operativo ---
+
+@test "ningun titulo de test lleva etiqueta de ronda de revision" {
+  run grep -E '^@test "P[0-9]-[0-9]+:' "$BATS_TEST_FILENAME"
+  [ "$status" -ne 0 ]
+}
