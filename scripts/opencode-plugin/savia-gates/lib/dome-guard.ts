@@ -24,7 +24,9 @@
 // como cada herramienta y gana la más estricta.
 // Falsos positivos aceptados (preguntan sin tocar una cúpula): un programa desconocido con `.` o una variable
 // (`prettier --write .`), `rm -rf $X`, `mv a ..` y un literal entre comillas de un guion `-c`/`-e` que nombra
-// un ancestro de una cúpula o del registro.
+// un ancestro de una cúpula o del registro. También preguntan, aunque solo lean, las órdenes que mencionan
+// `dome-grant.sh` o `dome-grants` (`cat scripts/dome-grant.sh`, `git add scripts/dome-grant.sh`, `ls ~/.savia/dome-grants/`):
+// en una rama `agent/*` o en modo autónomo el `ask` pasa a `deny`, así que un worker no toca ese guion por Bash (r1 P2-2).
 //
 // Límite conocido: es un guard léxico. Una ruta montada en tiempo de ejecución dentro de un guion
 // (`python3 -c "open('gall'+'inero/a','w')"`, variables calculadas) no se ve. La defensa en profundidad es el
@@ -34,7 +36,9 @@
 // concesión no es infalsificable. Un agente con el mismo usuario puede fabricar un fichero válido con formas que no
 // reconoce (una ruta troceada en `python3 -c`, una variable calculada o un comodín no previsto). Lo que protege de
 // verdad son las reglas deny de la operadora (`Edit(//**/.savia/dome-grants/**)`, `Write(//**/.savia/dome-grants/**)`,
-// `Bash(*/.savia/dome-grants*)`); el guard solo impide lo evidente. Impacto acotado: solo lectura de cúpulas N2, N3+
+// `Bash(*/.savia/dome-grants*)`); el guard solo impide lo evidente. El entorno del proceso
+// también es raíz de confianza: `SAVIA_DOME_GRANTS_DIR=/ruta claude -p …` hace que el hook hijo acepte una concesión
+// fabricada fuera de `~/.savia`, donde las reglas deny no llegan (r1 P2-3). Impacto acotado: solo lectura de cúpulas N2, N3+
 // sigue en deny y la concesión caduca a medianoche.
 
 import {
@@ -88,7 +92,38 @@ const HOME_WILD = /[*?[{]/
 /** Un comodín en el primer componente de `rest` que puede casar con un directorio oculto (`.sav*`, `[.]s*`, `{.savia,x}`). */
 function hiddenWildcard(rest: string, dotglob: boolean): boolean {
   const comp = rest.replace(/^\/+/, "").split("/", 1)[0]
-  return HOME_WILD.test(comp) && (dotglob || ".[{".includes(comp[0]))
+  if (!HOME_WILD.test(comp)) return false
+  return dotglob || comp[0] === "." || (comp[0] === "{" && braceReachesHidden(comp)) || (comp[0] === "[" && classReachesHidden(comp))
+}
+
+/** Una llave llega a un directorio oculto si alguna alternativa empieza por `.`, está vacía (puede ser dinámica) o anida otra; sin cerrar, se asume que sí. */
+function braceReachesHidden(comp: string): boolean {
+  let depth = 0
+  let start = 1
+  const alts: string[] = []
+  for (let i = 0; i < comp.length; i++) {
+    const ch = comp[i]
+    if (ch === "{") depth++
+    else if (ch === "}") {
+      depth--
+      if (depth === 0) {
+        alts.push(comp.slice(start, i))
+        return alts.some((a) => a === "" || ".[{".includes(a[0]))
+      }
+    } else if (ch === "," && depth === 1) {
+      alts.push(comp.slice(start, i))
+      start = i + 1
+    }
+  }
+  return true
+}
+
+/** Una clase llega a un directorio oculto si admite `.` o está negada; sin cerrar, se asume que sí. */
+function classReachesHidden(comp: string): boolean {
+  const end = comp.indexOf("]", 2)
+  if (end < 0) return true
+  const body = comp.slice(1, end)
+  return body.includes(".") || body[0] === "^" || body[0] === "!"
 }
 
 /**
@@ -125,6 +160,20 @@ function wildcardUnderHome(cmds: Cmd[], lower: string): boolean {
     }
   }
   return homeCd && relHit
+}
+
+/**
+ * El literal `.savia` y un comodín o llave se combinan en la orden (r1 P2-1): en la misma orden simple, o con un `cd`
+ * a `.savia` y un comodín en otra. Se miran las palabras y los destinos de redirección, no el texto de un heredoc
+ * con comillas ni una nota que mencione `{` o `?`.
+ */
+function saviaWildcard(cmds: Cmd[], script: Cmd[]): boolean {
+  const texts = (c: Cmd) => [...c.words, ...c.redirs.map((r) => r.target)].map((w) => w.map((p) => (p[0] === "lit" ? p[1] : "")).join("").toLowerCase())
+  const all = [...cmds, ...script]
+  const wild = (c: Cmd) => texts(c).some((t) => /[*?[{]/.test(t))
+  const savia = (c: Cmd) => texts(c).some((t) => GRANT_SAVIA_SEGMENT.test(t))
+  const isCd = (c: Cmd) => c.words.length > 0 && ["cd", "pushd"].includes(baseName(literal(c.words[0]) ?? ""))
+  return all.some((c) => savia(c) && wild(c)) || (all.some((c) => isCd(c) && savia(c)) && all.some(wild))
 }
 
 /** Aviso del fichero protegido que se toca: la concesión diaria tiene el suyo; el resto es el registro. */
@@ -1294,7 +1343,7 @@ function analyseBash(domes: Dome[], files: string[], project: string, ctx: Ctx, 
   // comprobación por ruta no ve `~` ni `$HOME`. Es una regla de forma con dos ramas: el literal `.savia` con un
   // comodín, y un comodín en el primer componente bajo el HOME (`~/.sav*`, `cd ~ && cd .s*/dome*`), que es por
   // donde se llega a `.savia` sin escribirlo. Una ruta construida en un intérprete queda fuera (límite conocido).
-  if (!onlyReaders(script) && ((GRANT_SAVIA_SEGMENT.test(command.toLowerCase()) && /[*?[{]/.test(command)) ||
+  if (!onlyReaders(script) && ((GRANT_SAVIA_SEGMENT.test(command.toLowerCase()) && saviaWildcard(cmds, script)) ||
       wildcardUnderHome(cmds, command.toLowerCase()))) return { decision: "ask", reason: GRANT_NOTICE }
   // Solo un lector conocido con rutas literales y limpias puede aflojar el nombre (ronda 4 de dome_guard.rs).
   const nameOnlyOk = shifted || pathlike.length === 0 || !readsOnly ||
