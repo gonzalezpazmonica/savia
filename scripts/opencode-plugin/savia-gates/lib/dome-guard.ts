@@ -24,9 +24,9 @@
 // como cada herramienta y gana la más estricta.
 // Falsos positivos aceptados (preguntan sin tocar una cúpula): un programa desconocido con `.` o una variable
 // (`prettier --write .`), `rm -rf $X`, `mv a ..` y un literal entre comillas de un guion `-c`/`-e` que nombra
-// un ancestro de una cúpula o del registro. Las órdenes que mencionan `dome-grant.sh` o `dome-grants` preguntan solo
-// si pueden escribirlo o ejecutarlo; las lecturas (`cat`, `grep`, `ls`, `git log|diff|show`) y los tests (`bats`,
-// `pytest`) pasan. En una rama `agent/*` o en modo autónomo el `ask` pasa a `deny` (r1 P2-2).
+// un ancestro de una cúpula o del registro. Cualquier orden que mencione `dome-grant.sh` o `dome-grants` y no sea un
+// lector conocido (`cat`, `grep`, `ls`, `git log|diff|show`) ni un test (`bats`, `pytest`) pregunta, aunque no lo
+// escriba ni lo ejecute (p. ej. `echo scripts/dome-grant.sh`); esos lectores y tests pasan. En una rama `agent/*` o en modo autónomo el `ask` pasa a `deny` (r1 P2-2).
 //
 // Límite conocido: es un guard léxico. Una ruta montada en tiempo de ejecución dentro de un guion
 // (`python3 -c "open('gall'+'inero/a','w')"`, variables calculadas) no se ve. La defensa en profundidad es el
@@ -93,7 +93,7 @@ const GIT_READ = new Set(["log", "diff", "show", "status", "blame", "ls-files", 
  * La orden que menciona `dome-grant.sh` o `dome-grants` solo lee o corre sus tests (r1 P2-2): lectores conocidos
  * (`cat`, `grep`, `ls`…), `git log|diff|show|…` sin `-c` ni `--output`, y `bats`/`pytest`/`python -m unittest|pytest`
  * cuando lo que mencionan es un fichero de prueba. Sin redirección de salida, sin asignaciones y con cada orden
- * anidada (`$(…)`) también segura; cualquier otra cosa puede escribir o ejecutar el guion y pregunta.
+ * anidada (`$(…)`) también segura; cualquier otra cosa pregunta, aunque no escriba ni ejecute el guion (conservador).
  */
 function grantMentionIsRead(cmds: Cmd[]): boolean {
   const mention = (w: string) => GRANT_MENTIONS.some((m) => w.toLowerCase().includes(m))
@@ -1274,7 +1274,7 @@ function analyseBash(domes: Dome[], files: string[], project: string, ctx: Ctx, 
   }
   const plain = unquoted(script)
   // Una concesión baja un `ask` a `pass`: el guion y su directorio se mencionen como se mencionen, preguntan.
-  // Solo si la orden puede escribirlo o ejecutarlo: las lecturas y los tests del guion pasan (r1 P2-2).
+  // Cualquier mención que no sea un lector o un test conocido pregunta, aunque no escriba ni ejecute (conservador, r1 P2-2).
   if ([command.toLowerCase(), plain.toLowerCase()].some((t) => GRANT_MENTIONS.some((m) => t.includes(m))) && !grantMentionIsRead(cmds)) {
     return { decision: "ask", reason: GRANT_NOTICE }
   }
