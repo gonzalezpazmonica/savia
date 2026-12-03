@@ -610,24 +610,27 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
 }
 
-@test "AC-6 misma ruta -C: fetch y rev-parse deben apuntar al mismo repositorio (integra r1 P1-1)" {
+@test "AC-6 misma ruta: fetch y rev-parse con rutas -C distintas, o -C solo en uno, fallan; iguales pasan (r1 P2-1)" {
   f="$T/prt.yml"
   hdr='on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'
   H='${{ github.event.pull_request.head.sha }}'
   N='${{ github.event.pull_request.number }}'
-  one() {
-    printf "$hdr"'      - name: datos\n        env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: |\n          '"$1"'\n' > "$f"
+  two() { # two <-C del fetch o vacío> <-C del rev-parse o vacío>
+    printf "$hdr"'      - env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: git'"$1"' fetch origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git'"$2"' rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"\n' > "$f"
     run python3 "$W" pr-secrets "$f"
   }
-  local fetch='fetch origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr" && test "$(git'
-  local tail='rev-parse refs/remotes/pr)" = "$HEAD_SHA"'
-  # misma ruta (o ninguna) en ambos: pasa
-  one "git -C work $fetch -C work $tail"; [ "$status" -eq 0 ]
-  one "git $fetch $tail"; [ "$status" -eq 0 ]
-  # rutas distintas, o -C solo en uno de los dos: la cabeza traída no se verifica
-  one "git -C work $fetch -C other $tail"; [ "$status" -eq 1 ]
-  one "git -C work $fetch $tail"; [ "$status" -eq 1 ]
-  one "git $fetch -C other $tail"; [ "$status" -eq 1 ]
+  two ' -C base' ' -C base'; [ "$status" -eq 0 ]
+  two '' ''; [ "$status" -eq 0 ]
+  two ' -C base' ' -C otra'; [ "$status" -eq 1 ]
+  two ' -C base' ' -C base/'; [ "$status" -eq 1 ]
+  two ' -C base' ' -C base2'; [ "$status" -eq 1 ]
+  two ' -C base' ''; [ "$status" -eq 1 ]
+  two '' ' -C base'; [ "$status" -eq 1 ]
+}
+
+@test "AC-6 misma ruta: las suites unittest de workflow-hmac-check corren en CI y pasan (r1 P2-1)" {
+  run python3 -m unittest discover -s "$REPO/tests/python" -p 'test_workflow_hmac_check*.py'
+  [ "$status" -eq 0 ]
 }
 
 @test "AC-6 negativo: main-audit rechaza índice, casing, contexto completo e inherit de secretos" {

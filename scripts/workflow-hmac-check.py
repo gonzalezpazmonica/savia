@@ -31,12 +31,19 @@ SECRET_BULK = re.compile(r"tojson\(\s*secrets\s*\)", re.I)
 EXPR_TOKEN = re.compile(r"'(?:[^']|'')*'|\bsecrets\b", re.I)
 STATIC_SECRET = re.compile(r"secrets\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|"
                            r"\[\s*'([A-Za-z_][A-Za-z0-9_]*)'\s*\])", re.I)
-PR_HEAD_REF = re.compile(r"github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref")
+# Cabeza de la PR: se compara la cadena de acceso al contexto github ya normalizada (ver
+# context_chains), no el texto: GitHub acepta puntos, índices con comillas, espacios y mayúsculas.
+PR_HEAD_PATHS = (("event", "pull_request", "head", "sha"), ("event", "pull_request", "head", "ref"),
+                 ("head_ref",))
+_DYN = None  # segmento no calculable en estático (índice computado o «*»): casa con cualquier clave
+_GITHUB = re.compile(r"(?<![\w.@/-])github(?![\w-])", re.I)
+_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 # Lista blanca de forma completa (r2 P1-1). El único paso que puede nombrar la cabeza de la PR es
 # uno cuyo `run` casa ENTERO (fullmatch) con: git [-C ruta] fetch [--no-tags] origin
 # "+refs/pull/${NUM}/head:refs/remotes/X" && test "$(git [-C ruta] rev-parse refs/remotes/X)" = "$SHA".
-# La ruta de -C, si existe, es la MISMA en fetch y rev-parse (integra r1 P1-1: si no, la cabeza
-# traída no es la que se compara). Sin `|`, `>`, `;`, saltos de línea ni ninguna otra orden: todo lo demás falla.
+# El `-C ruta` de rev-parse es idéntico letra a letra al de fetch (o ambos faltan): una sola orden
+# no puede comprobar un repositorio distinto del que descargó. Sin `|`, `>`, `;`, saltos de línea
+# ni ninguna otra orden: todo lo demás falla.
 _PATH = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
 # Nombres de variable en lista cerrada (nunca BASH_ENV, GIT_*, PATH...). El número de la PR puede ir
 # como literal o por env; el sha siempre por env.
@@ -44,11 +51,12 @@ _NUMVAR = r"(?:PR_NUMBER|PR_NUM|PR_ID|NUMBER)"
 _SHAVAR = r"(?:H|SHA|HEAD|HEAD_SHA|PR_SHA|PR_HEAD_SHA)"
 _REF = r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*"
 DATA_RUN = re.compile(
-    rf'git(?P<c> -C (?P<cpath>{_PATH}))? fetch(?: --no-tags)? origin '
+    rf'git(?P<c> -C {_PATH})? fetch(?: --no-tags)? origin '
     rf'"\+refs/pull/(?:[0-9]{{1,9}}|\$\{{(?P<num>{_NUMVAR})\}})/head:refs/remotes/(?P<ref>{_REF})" && '
-    rf'test "\$\(git(?(c) -C (?P=cpath)) rev-parse refs/remotes/(?P=ref)\)" = "\$(?P<sha>{_SHAVAR})"')
-EXPR_NUM = re.compile(r"\$\{\{\s*github\.event\.pull_request\.number\s*\}\}")
-EXPR_SHA = re.compile(r"\$\{\{\s*github\.event\.pull_request\.head\.sha\s*\}\}")
+    rf'test "\$\(git(?(c)(?P=c)) rev-parse refs/remotes/(?P=ref)\)" = "\$(?P<sha>{_SHAVAR})"')
+EXPR_WHOLE = re.compile(r"\s*\$\{\{(.*)\}\}\s*", re.S)
+CTX_NUM = ("event", "pull_request", "number")
+CTX_SHA = ("event", "pull_request", "head", "sha")
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 DIAGNOSTICS = {
     "pr-hmac": "un workflow disparado por PR o workflow_run referencia CONFIDENTIALITY_HMAC_KEY",
@@ -148,6 +156,98 @@ def _values(node):
     return "" if node is None else str(node)
 
 
+def _skip_ws(t, i):
+    while i < len(t) and t[i].isspace():
+        i += 1
+    return i
+
+
+def _chain(t, i):
+    """Lee desde t[i] (justo tras «github») la cadena de accesos y devuelve (segmentos, fin).
+    Segmento = clave en minúsculas (los contextos no distinguen mayúsculas) o _DYN. Puntos e
+    índices con comillas simples o dobles, con espacios, son la misma cadena."""
+    segs = []
+    while True:
+        j = _skip_ws(t, i)
+        if j < len(t) and t[j] == ".":
+            j = _skip_ws(t, j + 1)
+            if j < len(t) and t[j] == "*":
+                segs.append(_DYN)
+                i = j + 1
+                continue
+            m = _IDENT.match(t, j)
+            if not m:
+                return segs, i
+            segs.append(m.group().lower())
+            i = m.end()
+        elif j < len(t) and t[j] == "[":
+            k = _skip_ws(t, j + 1)
+            if k < len(t) and t[k] in "'\"":
+                q, e = t[k], k + 1
+                while e < len(t):
+                    if t[e] == q:
+                        if q == "'" and t[e:e + 2] == "''":
+                            e += 2
+                            continue
+                        break
+                    e += 1
+                end = _skip_ws(t, e + 1)
+                if e < len(t) and end < len(t) and t[end] == "]":
+                    segs.append(t[k + 1:e].replace("''", "'").lower())
+                    i = end + 1
+                    continue
+            # Índice calculado o ilegible: se salta hasta su «]» y casa con cualquier clave.
+            depth, e, quoted = 1, j + 1, None
+            while e < len(t) and depth:
+                c = t[e]
+                if quoted:
+                    quoted = None if c == quoted else quoted
+                elif c in "'\"":
+                    quoted = c
+                elif c == "[":
+                    depth += 1
+                elif c == "]":
+                    depth -= 1
+                e += 1
+            segs.append(_DYN)
+            i = e
+            if depth:  # sin cierre: nada más que leer
+                return segs, i
+        else:
+            return segs, i
+
+
+def context_chains(text):
+    """(segmentos, tras_github) de cada acceso al contexto github que aparece en el texto."""
+    for m in _GITHUB.finditer(text):
+        segs, _ = _chain(text, m.end())
+        yield segs
+
+
+def _covers(segs, path):
+    # Casa si coinciden los segmentos comunes: un acceso más corto (github, github.event...) o
+    # con índice calculado puede llegar a la cabeza, así que cuenta. Fallo cerrado.
+    return all(a is _DYN or a == b for a, b in zip(segs, path))
+
+
+def names_pr_head(text, allow_bare_context=False):
+    return any((segs or allow_bare_context) and any(_covers(segs, p) for p in PR_HEAD_PATHS)
+               for segs in context_chains(text))
+
+
+def _exact_expr(value, path):
+    """La cadena es exactamente `${{ github<acceso> }}` y su forma canónica es path."""
+    m = EXPR_WHOLE.fullmatch(str(value))
+    if not m:
+        return False
+    body = m.group(1).strip()
+    g = _GITHUB.match(body)
+    if not g or g.start() != 0:
+        return False
+    segs, end = _chain(body, g.end())
+    return _skip_ws(body, end) == len(body) and tuple(segs) == path
+
+
 def _data_only_step(step):
     """Paso que solo trae la cabeza de la PR como datos para comparar su sha: claves exactas
     (name, env, run), env exactamente {número, sha} con sus expresiones y run con la forma
@@ -160,8 +260,14 @@ def _data_only_step(step):
     m = DATA_RUN.fullmatch(run[:-1] if run.endswith("\n") else run)
     if not m or set(env) != {v for v in (m["num"], m["sha"]) if v}:
         return False
-    return bool(EXPR_SHA.fullmatch(str(env[m["sha"]]).strip())
-                and (not m["num"] or EXPR_NUM.fullmatch(str(env[m["num"]]).strip())))
+    return bool(_exact_expr(env[m["sha"]], CTX_SHA)
+                and (not m["num"] or _exact_expr(env[m["num"]], CTX_NUM)))
+
+
+def _mentions_head(node):
+    # Texto completo (cubre `if:` sin llaves) y cuerpos de ${{ }} (donde «github» a secas, p. ej.
+    # toJSON(github), también llega a la cabeza). Fallo cerrado.
+    return names_pr_head(_values(node)) or any(names_pr_head(e, True) for e in expressions(node))
 
 
 def checks_out_pr_head(doc):
@@ -170,7 +276,7 @@ def checks_out_pr_head(doc):
     datos (_data_only_step). Cuenta aunque el árbol cambie en otro paso, por GITHUB_ENV,
     por GITHUB_OUTPUT o por una acción local."""
     if not isinstance(doc, dict):
-        return bool(PR_HEAD_REF.search(str(doc)))
+        return _mentions_head(doc)
     rest = dict(doc)
     jobs = rest.get("jobs")
     if isinstance(jobs, dict):
@@ -183,7 +289,7 @@ def checks_out_pr_head(doc):
                                 if _data_only_step(st) else st for st in job["steps"]]
             kept[name] = job
         rest["jobs"] = kept
-    return bool(PR_HEAD_REF.search(_values(rest)))
+    return _mentions_head(rest)
 
 
 def check_pr_secrets(path):
