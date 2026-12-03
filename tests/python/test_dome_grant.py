@@ -129,6 +129,11 @@ class ActiveGrants(unittest.TestCase):
     def test_wildcard_dotdir_under_absolute_home_asks(self):
         """r1 P1-1: el destino manda, no el literal `.savia`; la ruta absoluta del HOME también cuenta."""
         home = os.path.expanduser("~")
+        reg = Path(self.tmp, "projects/savia-vaults")
+        reg.mkdir(parents=True)
+        (reg / "savia-vaults.domes.json").write_text(
+            json.dumps({"version": 1, "domes": {"g": {"path": str(Path(self.tmp, "vaults/g")), "confidentiality": "N2"}}}),
+            encoding="utf-8")
         for cmd in (f"cd {home}/.sav* && cd dome-gr* && touch g.json", f"cd {home} && cd .s*/dome* && touch g.json"):
             payload = json.dumps({"tool_name": "bash", "tool_input": {"command": cmd}, "cwd": self.tmp})
             with mock.patch.dict(os.environ, {**os.environ, **self.env}, clear=False):
