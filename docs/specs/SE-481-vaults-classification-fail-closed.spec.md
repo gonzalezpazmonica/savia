@@ -158,6 +158,8 @@ Revert de la PR. El índice BM25 v2 se reconstruye solo a v1 al bajar la versió
 
 Esta enmienda cubre «Esquema de Vaults falla cerrado». «Estado certified» va como enmienda de SE-086 y «Gate de no cubierto» en SE-541.
 
+**Motivo de la versión:** decisión humana — 2026-11-28: «Esquema de Vaults falla cerrado, Estado certified, Gate de no cubierto» (la cita ya constaba arriba, en la pregunta interactiva).
+
 ### Problema (verificado en main 232c55af6)
 
 Rutas relativas a `projects/savia-vaults/`.

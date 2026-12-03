@@ -32,6 +32,22 @@ EXPR_TOKEN = re.compile(r"'(?:[^']|'')*'|\bsecrets\b", re.I)
 STATIC_SECRET = re.compile(r"secrets\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|"
                            r"\[\s*'([A-Za-z_][A-Za-z0-9_]*)'\s*\])", re.I)
 PR_HEAD_REF = re.compile(r"github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref")
+# Lista blanca de forma completa (r2 P1-1). El único paso que puede nombrar la cabeza de la PR es
+# uno cuyo `run` casa ENTERO (fullmatch) con: git [-C ruta] fetch [--no-tags] origin
+# "+refs/pull/${NUM}/head:refs/remotes/X" && test "$(git [-C ruta] rev-parse refs/remotes/X)" = "$SHA".
+# Sin `|`, `>`, `;`, saltos de línea ni ninguna otra orden: todo lo demás falla.
+_PATH = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
+# Nombres de variable en lista cerrada (nunca BASH_ENV, GIT_*, PATH...). El número de la PR puede ir
+# como literal o por env; el sha siempre por env.
+_NUMVAR = r"(?:PR_NUMBER|PR_NUM|PR_ID|NUMBER)"
+_SHAVAR = r"(?:H|SHA|HEAD|HEAD_SHA|PR_SHA|PR_HEAD_SHA)"
+_REF = r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*"
+DATA_RUN = re.compile(
+    rf'git(?: -C {_PATH})? fetch(?: --no-tags)? origin '
+    rf'"\+refs/pull/(?:[0-9]{{1,9}}|\$\{{(?P<num>{_NUMVAR})\}})/head:refs/remotes/(?P<ref>{_REF})" && '
+    rf'test "\$\(git(?: -C {_PATH})? rev-parse refs/remotes/(?P=ref)\)" = "\$(?P<sha>{_SHAVAR})"')
+EXPR_NUM = re.compile(r"\$\{\{\s*github\.event\.pull_request\.number\s*\}\}")
+EXPR_SHA = re.compile(r"\$\{\{\s*github\.event\.pull_request\.head\.sha\s*\}\}")
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 DIAGNOSTICS = {
     "pr-hmac": "un workflow disparado por PR o workflow_run referencia CONFIDENTIALITY_HMAC_KEY",
@@ -123,6 +139,52 @@ def inherits_secrets(doc):
                for j in jobs.values())
 
 
+def _values(node):
+    if isinstance(node, dict):
+        return " ".join(_values(v) for v in node.values())
+    if isinstance(node, (list, tuple)):
+        return " ".join(_values(v) for v in node)
+    return "" if node is None else str(node)
+
+
+def _data_only_step(step):
+    """Paso que solo trae la cabeza de la PR como datos para comparar su sha: claves exactas
+    (name, env, run), env exactamente {número, sha} con sus expresiones y run con la forma
+    completa de DATA_RUN. Cualquier otra cosa no es un paso de datos."""
+    if not isinstance(step, dict) or not set(step) <= {"name", "env", "run"}:
+        return False
+    run, env = step.get("run"), step.get("env")
+    if not isinstance(run, str) or not isinstance(env, dict):
+        return False
+    m = DATA_RUN.fullmatch(run[:-1] if run.endswith("\n") else run)
+    if not m or set(env) != {v for v in (m["num"], m["sha"]) if v}:
+        return False
+    return bool(EXPR_SHA.fullmatch(str(env[m["sha"]]).strip())
+                and (not m["num"] or EXPR_NUM.fullmatch(str(env[m["num"]]).strip())))
+
+
+def checks_out_pr_head(doc):
+    """Fallo cerrado: cualquier mención de la cabeza de la PR (head.sha, head.ref, head_ref)
+    en un workflow con pull_request_target es hallazgo, salvo en un paso que solo la trae como
+    datos (_data_only_step). Cuenta aunque el árbol cambie en otro paso, por GITHUB_ENV,
+    por GITHUB_OUTPUT o por una acción local."""
+    if not isinstance(doc, dict):
+        return bool(PR_HEAD_REF.search(str(doc)))
+    rest = dict(doc)
+    jobs = rest.get("jobs")
+    if isinstance(jobs, dict):
+        kept = {}
+        for name, job in jobs.items():
+            if isinstance(job, dict) and isinstance(job.get("steps"), list):
+                job = dict(job)
+                # El env de un paso de datos se descarta; cualquier otro paso conserva todo.
+                job["steps"] = [{k: v for k, v in st.items() if k != "env"}
+                                if _data_only_step(st) else st for st in job["steps"]]
+            kept[name] = job
+        rest["jobs"] = kept
+    return bool(PR_HEAD_REF.search(_values(rest)))
+
+
 def check_pr_secrets(path):
     text, doc, on = load(path)
     ev = events(on)
@@ -134,7 +196,7 @@ def check_pr_secrets(path):
             bad.append("pr-bulk")
         if dynamic_secret_access(doc):
             bad.append("pr-dynamic")
-    if "pull_request_target" in ev and PR_HEAD_REF.search(text):
+    if "pull_request_target" in ev and checks_out_pr_head(doc):
         bad.append("pr-head")
     return bad
 
