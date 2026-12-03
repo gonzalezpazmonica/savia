@@ -52,6 +52,8 @@ UNKNOWN_NOTICE = ("la orden toca una cúpula y no es una lectura conocida; si es
                   "Guardar como nota")
 REGISTRY_NOTICE = ("el registro de cúpulas no lo cambia el motor: lo cambia la persona desde Savia Space "
                    "o con savia-vaults dome create")
+GRANT_NOTICE = ("la concesión diaria de una cúpula no la crea el motor: la crea la persona con "
+                "scripts/dome-grant.sh y confirmando este aviso")
 PAYLOAD_NOTICE = "la llamada no se puede leer; no se sabe si toca una cúpula"
 UNKNOWN_TOOL_NOTICE = ("el guard no conoce esta herramienta y una de sus rutas toca una cúpula; si escribe, usa una "
                        "propuesta: Guardar como nota")
@@ -1096,6 +1098,14 @@ def strictest(verdicts: list[tuple[str, str]]) -> tuple[str, str]:
     return best
 
 
+GRANT_MENTIONS = ("dome-grant.sh", "dome-grants")
+
+
+def file_notice(f: str) -> str:
+    """Aviso del fichero protegido que se toca: la concesión diaria tiene el suyo; el resto es el registro."""
+    return GRANT_NOTICE if f == grants_dir(os.environ) else REGISTRY_NOTICE
+
+
 def decide_bash(domes: list[dict], files: list[str], project: str, ctx: dict, tool_input,
                 cwd_known: bool = True) -> tuple[str, str]:
     # El directorio de trabajo decide contra qué se resuelven las rutas de la orden.
@@ -1130,6 +1140,10 @@ def analyse_bash(domes: list[dict], files: list[str], project: str, ctx: dict, t
     except ParseError:
         return "ask", f"la orden de shell no se puede analizar: {WRITE_NOTICE}"
     plain = unquoted(script)
+    # Una concesión baja un `ask` a `pass`: el guion y su directorio se mencionen como se mencionen, preguntan
+    # (el aviso es el acto humano; no depende de que una regla de permisos case el texto de la orden).
+    if any(m in t for t in (command.lower(), plain.lower()) for m in GRANT_MENTIONS):
+        return "ask", GRANT_NOTICE
     lower_tokens = re.split("[" + re.escape(WS) + "/{},=@:]", plain.lower())
     words = [lit_or_dollar(w) for c in script for w in c["words"] + [r["target"] for r in c["redirs"]]]
     pathlike = [w for w in words if "/" in w and not any(ch in w for ch in "*?$")]
@@ -1171,8 +1185,9 @@ def analyse_bash(domes: list[dict], files: list[str], project: str, ctx: dict, t
         # `base64`, `awk`): si la persona aprueba, el contenido sale; deja constancia (revisión de la PR #1611).
         mark_reads(ctx, read_hit)
         return "ask", WRITE_NOTICE if writes(cmds) else UNKNOWN_NOTICE
-    if not reads_only and any(direct({"root": f}) for f in files):
-        return "ask", REGISTRY_NOTICE
+    hit = next((f for f in files if direct({"root": f})), None) if not reads_only else None
+    if hit is not None:
+        return "ask", file_notice(hit)
     touched = list(direct_hit)
     for d in domes:
         if not any(t["id"] == d["id"] for t in touched) and traversal_reaches(cmds, base, d["root"]):
@@ -1244,8 +1259,9 @@ def decide_unknown(registry: dict, project: str, tool_input: dict) -> tuple[str,
         return "pass", ""
     if any(touches(d["root"], project, p, True) for p in paths for d in registry["domes"]):
         return "ask", UNKNOWN_TOOL_NOTICE
-    if any(touches(f, project, p, True) for p in paths for f in registry["files"]):
-        return "ask", REGISTRY_NOTICE
+    hit = next((f for p in paths for f in registry["files"] if touches(f, project, p, True)), None)
+    if hit is not None:
+        return "ask", file_notice(hit)
     return "pass", ""
 
 
@@ -1285,8 +1301,9 @@ def decide_tool(registry: dict, project: str, tool: str, tool_input, ctx: dict, 
             return "ask", f"no se sabe qué ruta escribe el motor: {WRITE_NOTICE}"
         if any(touches(d["root"], project, p, False) for p in paths for d in domes):
             return "ask", WRITE_NOTICE
-        if any(touches(f, project, p, False) for p in paths for f in files):
-            return "ask", REGISTRY_NOTICE
+        hit = next((f for p in paths for f in files if touches(f, project, p, False)), None)
+        if hit is not None:
+            return "ask", file_notice(hit)
         return "pass", ""
     if permission == "bash":
         return decide_bash(domes, files, project, ctx, raw_input, cwd_known)
@@ -1526,7 +1543,7 @@ def grant_time(text) -> float | None:
 
 
 def grant_now(env: dict) -> float | None:
-    if GRANT_NOW_ENV in env:
+    if GRANT_NOW_ENV in env and GRANTS_DIR_ENV in env:  # el reloj fijo solo con el directorio de pruebas
         return grant_time(env[GRANT_NOW_ENV])
     return time.time()
 
@@ -1621,6 +1638,8 @@ def decide_payload(raw: str, root: str) -> tuple[str, str]:
         payload = None
     file, required = registry_file(root)
     registry = load_registry(file, required)
+    if "files" in registry:  # la concesión baja un `ask` a `pass`: su directorio se protege como el registro
+        registry = {**registry, "files": registry["files"] + [grants_dir(os.environ)]}
     if not isinstance(payload, dict) or not clean_strings(payload):
         return ("ask", PAYLOAD_NOTICE) if ("error" in registry or registry["domes"]) else ("pass", "")
     cwd = payload.get("cwd")
@@ -1635,6 +1654,8 @@ def decide_payload(raw: str, root: str) -> tuple[str, str]:
             pass
     verdict = decide(registry, project, tool if isinstance(tool, str) else "", payload.get("tool_input"),
                      ctx, cwd_known)
+    if verdict[1] == GRANT_NOTICE and verdict[0] == "ask" and autonomous_run(os.environ, project):
+        return "deny", GRANT_NOTICE  # nadie contesta a un «ask»: el motor autónomo no se concede nada
     if verdict[0] == "deny" or not ctx.get("marks"):
         return verdict
     # SE-462 S1: lectura N2+ permitida o preguntada → constancia en la sesión. Sin constancia posible, falla cerrado.
