@@ -52,19 +52,28 @@ const SHELL_VALUED = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"]
 // something harmless, options that run a file or a module].
 type InterpreterSpec = [RegExp | null, Set<string>, Set<string>, Set<string>]
 const INTERPRETERS: Record<string, InterpreterSpec> = {
-  python: [/^-[a-zA-Z]*c$/, new Set(["-W", "-X", "--check-hash-based-pycs"]), new Set(["-V", "--version", "-h", "--help"]), new Set(["-m"])],
-  node: [/^(-[a-zA-Z]*[ep]|--eval|--print)$/, new Set(["-r", "--require", "--import", "--loader"]),
+  python: [/^-[a-zA-Z]*[ci]$/, new Set(["-W", "-X", "--check-hash-based-pycs"]), new Set(["-V", "--version", "-h", "--help"]), new Set(["-m"])],
+  node: [/^(-[a-zA-Z]*[epi]|--eval|--print|--interactive)$/, new Set(),
     new Set(["-v", "--version", "-h", "--help", "--check", "-c"]), new Set()],
-  perl: [/^-[a-zA-Z]*[eE]$/, new Set(["-I", "-M", "-m"]), new Set(["-v", "--version", "-h", "--help", "-c"]), new Set()],
-  ruby: [/^-[a-zA-Z]*e$/, new Set(["-I", "-r", "-C"]), new Set(["-v", "--version", "-h", "--help", "-c"]), new Set()],
+  perl: [/^-[a-zA-Z]*[eE]$/, new Set(["-I"]), new Set(["-v", "--version", "-h", "--help"]), new Set()],
+  ruby: [/^-[a-zA-Z]*e$/, new Set(["-I", "-C"]), new Set(["-v", "--version", "-h", "--help", "-c"]), new Set()],
   php: [/^-[a-zA-Z]*[rRBE]$/, new Set(["-c", "-d", "-z"]), new Set(["-v", "--version", "-h", "--help", "-l", "-m", "-i"]), new Set()],
-  lua: [/^-[a-zA-Z]*e$/, new Set(["-l"]), new Set(["-v", "-h"]), new Set()],
+  lua: [/^-[a-zA-Z]*[ei]$/, new Set(), new Set(["-v", "-h"]), new Set()],
   awk: [null, new Set(["-F", "-v", "-f"]), new Set(["--version", "-V", "--help"]), new Set()],
 }
 const INTERPRETER_ALIASES: Record<string, string> = {
   python2: "python", python3: "python", pypy: "python", pypy3: "python", nodejs: "node", bun: "node", deno: "node",
   gawk: "awk", mawk: "awk", nawk: "awk",
 }
+// Options whose value is loaded and run: a module name or a path, or it is code (see _LOADERS).
+const LOADERS: Record<string, Set<string>> = {
+  node: new Set(["-r", "--require", "--import", "--loader", "--experimental-loader"]),
+  perl: new Set(["-M", "-m"]), ruby: new Set(["-r"]), lua: new Set(["-l"]),
+}
+const MODULE_LIKE = /^-?[\w@./+-]+(?:::\w+)*(?:=[\w,]+)?$/
+const STDIN_PATH = /^\/(?:dev\/(?:stdin|fd\/.*)|proc\/[^/]+\/fd\/.*)$/s
+const STDIN_MODULES = new Set(["code", "codeop", "pdb", "ipdb", "idlelib", "timeit", "runpy", "IPython"])
+const dynamicName = (w: Word): boolean => w.dynamic && pyBasename(w.text).includes("$")
 
 function interpreterKey(name: string): string | null {
   if (/^(python|pypy|ruby|perl|php|lua)[0-9.]+$/.test(name)) name = name.replace(/[0-9.]+$/, "")
@@ -76,29 +85,57 @@ function interpreterKey(name: string): string | null {
  * or no script at all) or an awk program. A script file or module is not analysed. Port of _check_interpreter. */
 function checkInterpreter(key: string, args: Word[]): void {
   const [codeFlag, valued, harmless, runsFile] = INTERPRETERS[key]
+  const loaders = LOADERS[key] ?? new Set<string>()
   let k = 0
   let program = false
+  let quiet = false
   while (k < args.length) {
     const t = args[k].text
+    const opt = t.split("=")[0]
     if (t === "--") {
       k += 1
+      program = k < args.length
+      if (program && STDIN_PATH.test(args[k].text)) throw new Error("INVALID_EVENT")
       break
     }
     if (t === "-") throw new Error("INVALID_EVENT")
-    if (codeFlag && t.startsWith("-") && codeFlag.test(t.split("=")[0])) throw new Error("INVALID_EVENT")
-    if (harmless.has(t) || runsFile.has(t)) return
+    const loader = [...loaders].find((o) => t === o || (opt === o && o.startsWith("--")) ||
+      (o.length === 2 && t.startsWith(o) && !t.startsWith("--")))
+    if (loader) {
+      const attached: string | null = loader.length === 2 && t !== loader ? t.slice(2) : (t.includes("=") ? t.slice(t.indexOf("=") + 1) : null)
+      const value = attached ?? (k + 1 < args.length ? args[k + 1].text : null)
+      const dynamic = attached === null && k + 1 < args.length ? args[k + 1].dynamic : false
+      if (value === null || dynamic || !MODULE_LIKE.test(value)) throw new Error("INVALID_EVENT")
+      k += attached !== null ? 1 : 2
+      continue
+    }
+    if (codeFlag && t.startsWith("-") && codeFlag.test(opt)) throw new Error("INVALID_EVENT")
+    if (harmless.has(t)) {
+      quiet = true
+      k += 1
+      continue
+    }
+    if (runsFile.has(t)) {
+      const mod = k + 1 < args.length ? args[k + 1] : null
+      if (mod === null || mod.dynamic || STDIN_MODULES.has(mod.text.split(".")[0])) throw new Error("INVALID_EVENT")
+      return
+    }
     if (valued.has(t)) k += 2
     else if (t.startsWith("-")) k += 1
     else {
+      if (STDIN_PATH.test(t)) throw new Error("INVALID_EVENT")
       program = true
       break
     }
   }
   if (key === "awk") {
+    for (let j = 0; j < args.length; j++) {
+      if (args[j].text === "-f" && j + 1 < args.length && STDIN_PATH.test(args[j + 1].text)) throw new Error("INVALID_EVENT")
+    }
     if (args.some((w) => w.text === "-f" || w.text.startsWith("--file"))) return
     throw new Error("INVALID_EVENT")
   }
-  if (!program && !(k < args.length)) throw new Error("INVALID_EVENT")
+  if (!program && !quiet) throw new Error("INVALID_EVENT")
 }
 const RECURSIVE_COPY = /^(?:-[a-zA-Z]*[rRa][a-zA-Z]*|--recursive|--archive)$/
 const XARGS_VALUED = new Set(["-I", "-n", "-L", "-P", "-d", "-s", "-E", "-a", "--max-args", "--max-lines",
@@ -530,11 +567,21 @@ function commandTargets(words: Word[], depth: number, bodies: string[] = []): Ta
     }
   }
   if (i >= words.length) return []
+  if (dynamicName(words[i])) throw new Error("INVALID_EVENT")
   return targetsOf(pyBasename(words[i].text), words.slice(i + 1), depth, bodies)
     .map(([w, d]) => [rebase(w, base, loose), d])
 }
 
 function targetsOf(name: string, args: Word[], depth: number, bodies: string[]): Target[] {
+  if (name === "busybox") {  // `busybox sh -c …`: the applet is the command
+    if (args.length === 0) return []
+    if (dynamicName(args[0])) throw new Error("INVALID_EVENT")
+    return targetsOf(pyBasename(args[0].text), args.slice(1), depth, bodies)
+  }
+  if (name === "deno" && args.length > 0) {  // `deno eval CODE`, `deno repl`; `deno run FILE` is a file
+    if (args[0].text === "eval" || args[0].text === "repl") throw new Error("INVALID_EVENT")
+    if (args[0].text === "run") args = args.slice(1)
+  }
   const key = interpreterKey(name)
   if (key) checkInterpreter(key, args)
   if (SHELLS.has(name)) {
@@ -557,8 +604,25 @@ function targetsOf(name: string, args: Word[], depth: number, bodies: string[]):
   if (name === "eval") return analyse(args.map((w) => w.text).join(" "), depth + 1)
   if (name === "xargs") {
     let k = 0
-    while (k < args.length && args[k].text.startsWith("-")) k += XARGS_VALUED.has(args[k].text) ? 2 : 1
-    return commandTargets(args.slice(k), depth)
+    let repl: string | null = null
+    while (k < args.length && args[k].text.startsWith("-")) {
+      const t = args[k].text
+      if (t === "-I" && k + 1 < args.length) repl = args[k + 1].text
+      else if (t.startsWith("-I") && !t.startsWith("--")) repl = t.slice(2)
+      else if (t === "-i" || t === "--replace") repl = "{}"
+      else if (t.startsWith("-i") || t.startsWith("--replace=")) repl = t.includes("=") ? t.slice(t.indexOf("=") + 1) : t.slice(2)
+      k += XARGS_VALUED.has(t) ? 2 : 1
+    }
+    const inner = args.slice(k)
+    // `-I{}` puts each input line inside the text of `sh -c 'touch {}'`: code built from stdin.
+    if (repl) {
+      const j = inner.findIndex((w) => {
+        const b = pyBasename(w.text)
+        return SHELLS.has(b) || b === "eval" || b === "busybox" || interpreterKey(b) !== null
+      })
+      if (j >= 0 && inner.slice(j + 1).some((w) => w.text.includes(repl as string))) throw new Error("INVALID_EVENT")
+    }
+    return commandTargets(inner, depth)
   }
   if (name === "find") return findTargets(args, depth)
   if (ALL_ARGS.has(name)) {
