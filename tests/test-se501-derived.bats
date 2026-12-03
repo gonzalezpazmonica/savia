@@ -610,6 +610,26 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
 }
 
+@test "AC-6 misma ruta -C: fetch y rev-parse deben apuntar al mismo repositorio (integra r1 P1-1)" {
+  f="$T/prt.yml"
+  hdr='on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'
+  H='${{ github.event.pull_request.head.sha }}'
+  N='${{ github.event.pull_request.number }}'
+  one() {
+    printf "$hdr"'      - name: datos\n        env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: |\n          '"$1"'\n' > "$f"
+    run python3 "$W" pr-secrets "$f"
+  }
+  local fetch='fetch origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr" && test "$(git'
+  local tail='rev-parse refs/remotes/pr)" = "$HEAD_SHA"'
+  # misma ruta (o ninguna) en ambos: pasa
+  one "git -C work $fetch -C work $tail"; [ "$status" -eq 0 ]
+  one "git $fetch $tail"; [ "$status" -eq 0 ]
+  # rutas distintas, o -C solo en uno de los dos: la cabeza traída no se verifica
+  one "git -C work $fetch -C other $tail"; [ "$status" -eq 1 ]
+  one "git -C work $fetch $tail"; [ "$status" -eq 1 ]
+  one "git $fetch -C other $tail"; [ "$status" -eq 1 ]
+}
+
 @test "AC-6 negativo: main-audit rechaza índice, casing, contexto completo e inherit de secretos" {
   for expression in "secrets['FIXTURE_TOKEN']" 'SeCrEtS.FIXTURE_TOKEN' 'toJSON(secrets)' \
       'secrets[env.KEY]'; do
