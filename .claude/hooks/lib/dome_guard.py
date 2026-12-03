@@ -1159,6 +1159,18 @@ def grant_mention_is_read(cmds: list[dict]) -> bool:
     return True
 
 
+def grant_mention_blocked(command: str) -> bool:
+    """La orden menciona el guion de concesión o su directorio y no solo lo lee (gemela de `grantMentionBlocked`, TS).
+    Una orden que no se puede analizar y lo menciona, pregunta."""
+    try:
+        script = parse(command)
+        cmds = flatten(script)
+    except ParseError:
+        return any(m in command.lower() for m in GRANT_MENTIONS)
+    plain = unquoted(script)
+    return any(m in t for t in (command.lower(), plain.lower()) for m in GRANT_MENTIONS) and not grant_mention_is_read(cmds)
+
+
 def file_notice(f: str) -> str:
     """Aviso del fichero protegido que se toca: la concesión diaria tiene el suyo; el resto es el registro."""
     return GRANT_NOTICE if f == grants_dir(os.environ) else REGISTRY_NOTICE
@@ -1351,7 +1363,15 @@ def decide_tool(registry: dict, project: str, tool: str, tool_input, ctx: dict, 
         return "ask", f"registro de cúpulas ilegible ({registry['error']}): {WRITE_NOTICE}"
     domes, files = registry["domes"], registry.get("files", [])
     if not domes:
-        return "pass", ""
+        # Sin cúpulas no hay nada que proteger, salvo la concesión: una orden que ejecute o escriba el guion
+        # dejaría una concesión que valdría cuando se registre la cúpula (r7).
+        command = tool_input.get("command")
+        if permission == "bash" and isinstance(command, str) and grant_mention_blocked(command):
+            return "ask", GRANT_NOTICE
+        # Las herramientas de fichero siguen la rama de escritura: sin cúpulas solo queda la comprobación de
+        # `files` (registro y directorio de concesiones), la misma que con cúpulas (r8).
+        if permission not in WRITE_TOOLS:
+            return "pass", ""
     if not isinstance(tool_input, dict):
         tool_input = {}
     if permission in WRITE_TOOLS:
@@ -1360,7 +1380,8 @@ def decide_tool(registry: dict, project: str, tool: str, tool_input, ctx: dict, 
             if isinstance(tool_input.get(k), str):
                 paths.extend(patch_paths(tool_input[k]))
         if not paths:
-            return "ask", f"no se sabe qué ruta escribe el motor: {WRITE_NOTICE}"
+            # Sin cúpulas, una escritura sin ruta legible no toca nada que proteger.
+            return ("ask", f"no se sabe qué ruta escribe el motor: {WRITE_NOTICE}") if domes else ("pass", "")
         if any(touches(d["root"], project, p, False) for p in paths for d in domes):
             return "ask", WRITE_NOTICE
         hit = next((f for p in paths for f in files if touches(f, project, p, False)), None)

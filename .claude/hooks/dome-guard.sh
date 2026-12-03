@@ -48,9 +48,19 @@ absent() {
   [[ -d "$d" && -x "$d" ]]
 }
 
-# Camino rápido: sin registro no hay cúpulas que proteger.
+# Camino rápido: sin registro no hay cúpulas que proteger, salvo la concesión diaria: una llamada que menciona
+# `dome-grant` (el guion o su directorio) pasa por el núcleo, que pregunta si la crea o la escribe (r8).
+# La llamada se guarda en un fichero temporal para poder dársela luego al núcleo byte a byte.
+PAYLOAD_TMP=""
 if [[ -z "${SAVIA_SPACE_DOMES_FILE:-}" ]] && absent "$BASE" && absent "${BASE%.json}.local.json"; then
-  exit 0
+  PAYLOAD_TMP=$(mktemp) || exit 0
+  trap 'rm -f "$PAYLOAD_TMP"' EXIT
+  cat > "$PAYLOAD_TMP"
+  if ! grep -qai 'dome-grant' "$PAYLOAD_TMP" \
+     && ! { [[ -n "${SAVIA_DOME_GRANTS_DIR:-}" ]] && grep -qaF -- "$SAVIA_DOME_GRANTS_DIR" "$PAYLOAD_TMP"; }; then
+    exit 0
+  fi
+  exec < "$PAYLOAD_TMP"
 fi
 
 # Con registro, un payload vacío o ilegible no pasa: el núcleo pregunta (no se sabe qué toca la llamada).
