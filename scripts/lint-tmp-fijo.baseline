@@ -58,4 +58,3 @@ scripts/setup-savia-dual.sh	run "sudo systemctl start ollama" || run "nohup olla
 scripts/skill-feedback-rank.sh	echo '{"skill":"test-skill","command":"test","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","outcome":"success","user_feedback":"accepted"}' > /tmp/sfr-test.jsonl
 scripts/skill-feedback-rank.sh	for i in 1 2; do echo '{"skill":"test-skill","command":"test","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","outcome":"success","user_feedback":"accepted"}' >> /tmp/sfr-test.jsonl; done
 scripts/speculative-tool-execution.py	_CACHE_DIR = Path(os.environ.get("SAVIA_SPECULATIVE_CACHE_DIR", "/tmp/savia-speculative-cache"))
-scripts/validate-ci-local.sh	TMPDIR_CI=$(mktemp -d 2>/dev/null || echo "/tmp/ci-$$"); mkdir -p "$TMPDIR_CI"
