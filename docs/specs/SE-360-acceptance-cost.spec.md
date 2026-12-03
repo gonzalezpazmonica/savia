@@ -88,3 +88,4 @@ bash scripts/acceptance-cost.sh --days 7 --format json
 ## Referencias
 - Anthropic: claude.com/blog/the-ai-native-sdlc-playbook (métrica de aceptación)
 - Savia: SE-349 (ledger runs), SE-355 (audit), SE-534 (telemetría), CRIT-001
+- Savia: `scripts/csc-cadenas.py` (ECDE A1) calcula el coste por contrato satisfecho de las cadenas maker→revisora→arreglo desde las trazas `claude -p`; mide el coste de una cadena aprobada, no el time-to-acceptance de un cambio. Coste acumulado por `session_id` (se toma el último resultado de cada sesión).

@@ -1,0 +1,2 @@
+{"type": "system"}
+{"type": "result", "subtype": "success", "is_error": false, "terminal_reason": "completed", "total_cost_usd": 1.0, "usage": {"input_tokens": 10}, "session_id": "S1"}
