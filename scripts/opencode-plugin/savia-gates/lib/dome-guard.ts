@@ -1420,7 +1420,9 @@ function decideTool(registry: Registry, project: string, tool: string, rawInput:
     // Sin cúpulas no hay nada que proteger, salvo la concesión: una orden que ejecute o escriba el guion dejaría
     // una concesión que valdría cuando se registre la cúpula (r7).
     if (permission === "bash" && isStr(input.command) && grantMentionBlocked(input.command)) return { decision: "ask", reason: GRANT_NOTICE }
-    return { decision: "pass", reason: "" }
+    // Las herramientas de fichero siguen la rama de escritura: sin cúpulas solo queda la comprobación de `files`
+    // (registro y directorio de concesiones), la misma que con cúpulas (r8).
+    if (!WRITE_TOOLS.has(permission)) return { decision: "pass", reason: "" }
   }
   if (WRITE_TOOLS.has(permission)) {
     const paths = WRITE_PATH_KEYS.map((k) => input[k]).filter(isStr)
@@ -1428,7 +1430,8 @@ function decideTool(registry: Registry, project: string, tool: string, rawInput:
       const v = input[k]
       if (isStr(v)) paths.push(...patchPathsOf(v))
     }
-    if (paths.length === 0) return { decision: "ask", reason: `no se sabe qué ruta escribe el motor: ${WRITE_NOTICE}` }
+    // Sin cúpulas, una escritura sin ruta legible no toca nada que proteger (la rama de abajo la preguntaría).
+    if (paths.length === 0 && domes.length > 0) return { decision: "ask", reason: `no se sabe qué ruta escribe el motor: ${WRITE_NOTICE}` }
     if (paths.some((p) => domes.some((d) => touches(d.root, project, p, false)))) return { decision: "ask", reason: WRITE_NOTICE }
     const fileHit = files.find((f) => paths.some((p) => touches(f, project, p, false)))
     if (fileHit !== undefined) return { decision: "ask", reason: fileNotice(fileHit) }
