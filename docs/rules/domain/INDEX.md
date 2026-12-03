@@ -1,11 +1,11 @@
 ---
 context_tier: L3
-token_budget: 9711
+token_budget: 9743
 ---
 
 # INDEX
 
-Auto-generated. 327 files / 39 cats. Regen: `bash scripts/rules-domain-index.sh`. CI check: `--check`. SPEC-115.
+Auto-generated. 328 files / 39 cats. Regen: `bash scripts/rules-domain-index.sh`. CI check: `--check`. SPEC-115.
 
 | Cat | File | Description |
 |---|---|---|
@@ -242,6 +242,7 @@ Auto-generated. 327 files / 39 cats. Regen: `bash scripts/rules-domain-index.sh`
 | Other | [`role-workflows.md`](./role-workflows.md) | Workflows por Rol — Rutinas Adaptativas de Savia |
 | Other | [`sandbox-os-policy.md`](./sandbox-os-policy.md) | Sandbox OS-level Policy (SPEC-149) |
 | Other | [`scaling-patterns.md`](./scaling-patterns.md) | Regla: Patrones de Escalabilidad |
+| Other | [`scl-001-learning-loop-uso.md`](./scl-001-learning-loop-uso.md) | SCL-001 — órdenes de uso del bucle de aprendizaje |
 | Other | [`scl-001-learning-loop.md`](./scl-001-learning-loop.md) | Savia Continuous Learning — bucle de aprendizaje (SCL-001) |
 | Other | [`scoring-curves.md`](./scoring-curves.md) | Scoring Curves — Piecewise Linear Normalization |
 | Other | [`sdlc-gates.md`](./sdlc-gates.md) | Regla: Configuración de Puertas SDLC |
