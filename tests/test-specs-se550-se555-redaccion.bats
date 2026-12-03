@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
-# Revisión independiente r1 de las specs SE-550..SE-555 (HOLD: 2 P1, 6 P2).
-# Cada test fija una corrección pedida por la revisora; fallan sobre el SHA 5dfb2a73.
+# Contenido mínimo de las specs SE-550..SE-555 mientras estén en PROPOSED:
+# merge_group, recibos de merge-sprint, cifras medidas y limites declarados.
+# Fija el fondo con comprobaciones por sección; se retira o actualiza al pasar a APPROVED.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
@@ -113,4 +114,48 @@ setup() {
 @test "P2-6: ninguna spec SE-550..555 lleva la etiqueta del encargo interno" {
   run bash -c "grep -l 'encargo integra-' '$P'/SE-55[0-5]-*.md"
   [ "$status" -ne 0 ]
+}
+
+# --- SE-552: el manifiesto no sobrevive a un nuevo plan ---
+
+@test "SE-552 dice que el manifiesto se sobrescribe en cada plan" {
+  run bash -c "grep -i 'sobrescribe' '$S552' | grep -ci 'plan'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-552 ya no presenta la falta de manifiesto como excepcion" {
+  run grep -F 'Si falta el manifiesto, lo declara NO VERIFICADO' "$S552"
+  [ "$status" -ne 0 ]
+}
+
+@test "SE-552 Pregunta 5 ofrece tres opciones (A, B, C)" {
+  run bash -c "sed -n '/^5\\. /,/^## Dependencias/p' '$S552' | grep -cE '^   - [ABC]\\. '"
+  [ "$output" -eq 3 ]
+}
+
+@test "SE-552 Pregunta 5 no recomienda recuperar el SHA por digest" {
+  run grep -F 'lo recupera del manifiesto por `digest`' "$S552"
+  [ "$status" -ne 0 ]
+}
+
+@test "SE-552 Pregunta 5 nombra reviews.jsonl, archivar por digest y sprints futuros" {
+  run bash -c "sed -n '/^5\\. /,/^## Dependencias/p' '$S552' > \"\$BATS_TEST_TMPDIR/q5\"; grep -c 'reviews.jsonl' \"\$BATS_TEST_TMPDIR/q5\"; grep -ci 'archivar' \"\$BATS_TEST_TMPDIR/q5\"; grep -ci 'sprints futuros' \"\$BATS_TEST_TMPDIR/q5\""
+  [ "${lines[0]}" -ge 1 ]
+  [ "${lines[1]}" -ge 1 ]
+  [ "${lines[2]}" -ge 1 ]
+}
+
+@test "SE-552 tiene un AC negativo con dos plan sucesivos" {
+  run bash -c "sed -n '/^Casos negativos/,/^## Slice/p' '$S552' | grep -ci 'dos .plan.'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-552 AC-12 distingue NO VERIFICADO de OK en el periodo" {
+  run bash -c "grep -A2 '^- \\*\\*AC-12' '$S552' | grep -c 'NO VERIFICADO'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-552 V5 declara que la ascendencia es mas estricta que la equivalencia de arbol" {
+  run bash -c "grep -A1 '^- \\*\\*V5' '$S552' | grep -ci 'm.s estricto'"
+  [ "$output" -ge 1 ]
 }
