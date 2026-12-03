@@ -48,7 +48,14 @@ check_orphan_index_entries() {
     if [[ ! -f "$MEMORY_DIR/$ref" ]]; then
       log_error "Orphan index entry: $ref (file does not exist)"
       if $FIX_MODE; then
-        sed -i "\|$ref|d" "$index"
+        # La ref la escribe un modelo: se compara como texto literal, nunca dentro de un script de sed
+        # (antes «a|e orden;#» ejecutaba la orden y «.*» borraba todo el índice).
+        local rc=0
+        grep -vF -- "]($ref)" "$index" > "$index.tmp" || rc=$?
+        # «FIXED» solo si el reemplazo se hizo: con la carpeta sin escritura, mv fallaba y se anunciaba igual.
+        if (( rc <= 1 )) && mv -f "$index.tmp" "$index" 2>/dev/null; then :; else
+          rm -f -- "$index.tmp" 2>/dev/null; log_error "no se pudo reescribir $index"; continue
+        fi
         log_fix "Removed orphan entry: $ref from MEMORY.md"
       fi
     fi

@@ -125,30 +125,212 @@ def only_assertions(s):
     """`[ a ] && [ b ] || true` anula aserciones; `[ a ] && accion || true` es preparación condicional."""
     return all(ASSERT_LINE.search(seg.strip()) for seg in s.split("&&"))
 
-def test_blocks(c):
-    """(nombre, [(nº de línea, línea sin espacios)]) por cada @test."""
+HEREDOC_TAG = re.compile(r'-?[ \t]*([\'"]?)(\w+)\1')
+BLOCK_START = re.compile(r'^(?:@test\s|(?:setup|setup_file|teardown|teardown_file)\s*\(\))')
+
+def heredoc_tag(t):
+    """Terminador del heredoc que abre la línea, o None.
+
+    Solo cuenta `<<` fuera de comillas, que no sea `<<<` ni esté dentro de `$((…))`/`((…))`.
+    """
+    quote, arith, k = None, 0, 0
+    while k < len(t):
+        ch = t[k]
+        if quote:
+            if ch == "\\" and quote == '"':
+                k += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch == "\\":
+            k += 2
+            continue
+        elif ch in "'\"":
+            quote = ch
+        elif t.startswith("((", k):
+            arith += 1
+            k += 2
+            continue
+        elif arith and t.startswith("))", k):
+            arith -= 1
+            k += 2
+            continue
+        elif ch == "#" and (k == 0 or t[k - 1] in " \t;"):
+            return None
+        elif not arith and t.startswith("<<", k):
+            if t.startswith("<<<", k):
+                k += 3
+                continue
+            m = HEREDOC_TAG.match(t, k + 2)
+            return m.group(2) if m else None
+        k += 1
+    return None
+
+def heredoc_closes(lines, j, tag):
+    """El terminador aparece antes del siguiente bloque (@test, setup, teardown) o del final."""
+    for x in lines[j + 1:]:
+        if BLOCK_START.match(x):
+            return False
+        if x.strip() == tag:
+            return True
+    return False
+
+TEST_HEAD = re.compile(r'^@test\s+')
+COMPOUND = re.compile(r'^(?:if|then|elif|else|fi|for|while|until|do|done|case|esac)\b|;;')
+
+def test_head(line):
+    """(nombre, resto tras la `{`) si la línea abre un @test como lo reconoce bats, o None.
+
+    El nombre es una palabra de shell (admite comillas internas: `"genera "$F""`); acaba en la
+    primera `{` fuera de comillas que empieza palabra.
+    """
+    h = TEST_HEAD.match(line)
+    if not h:
+        return None
+    start = k = h.end()
+    quote, closed_quote = None, False
+    while k < len(line):
+        ch = line[k]
+        if quote:
+            if ch == "\\" and quote == '"':
+                k += 2
+                continue
+            if ch == quote:
+                quote, closed_quote = None, True
+                k += 1
+                continue
+        elif ch == "\\":
+            k += 2
+            continue
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "{" and k > start and (line[k - 1] in " \t" or closed_quote):
+            raw = line[start:k].strip()
+            m = re.fullmatch(r'"((?:[^"\\]|\\.)*)"|\'([^\']*)\'', raw)
+            name = (m.group(1) if m.group(1) is not None else m.group(2)) if m else raw
+            return name, line[k + 1:]
+        closed_quote = False
+        k += 1
+    return None
+
+def oneline_body(rest):
+    """Cuerpo escrito en la línea del @test: (cerrado, [sentencias]).
+
+    Recorre `rest` (lo que sigue a la `{`) respetando comillas, `${…}`, `$(…)` y grupos `{ …; }`,
+    de modo que una llave dentro de una cadena no cierra el cuerpo. Parte en `;` de primer nivel
+    para que cada sentencia se analice como una línea del cuerpo multilínea; si hay compuestos
+    (`if … fi`, `for … done`, `case`), deja el cuerpo entero en una sola sentencia.
+    """
+    stack, quote, paren, k, seg_start = ["g"], None, 0, 0, 0
+    segs = []
+    end = None
+    while k < len(rest):
+        ch = rest[k]
+        prev = rest[k - 1] if k else " "
+        if quote:
+            if ch == "\\" and quote == '"':
+                k += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch == "\\":
+            k += 2
+            continue
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and prev in " \t;":
+            break  # comentario: el resto de la línea no es código
+        elif rest.startswith("${", k):
+            stack.append("p")
+            k += 2
+            continue
+        elif rest.startswith("$(", k):
+            paren += 1  # `$(` abre un solo nivel: saltar también su `(`
+            k += 2
+            continue
+        elif ch == "(":
+            paren += 1
+        elif ch == ")" and paren:
+            paren -= 1
+        elif ch == "{" and prev in " \t;" and rest[k + 1:k + 2] in (" ", "\t"):
+            stack.append("g")
+        elif ch == "}" and stack and (stack[-1] == "p" or prev in " \t;"):
+            stack.pop()
+            if not stack:
+                end = k
+                break
+        elif ch == ";" and not paren and stack == ["g"]:
+            segs.append(rest[seg_start:k])
+            seg_start = k + 1
+        k += 1
+    body = rest[:end if end is not None else k]
+    segs.append(body[seg_start:])
+    segs = [s.strip() for s in segs if s.strip()]
+    if any(COMPOUND.search(s) for s in segs):
+        segs = [body.strip().rstrip(";").strip()] if body.strip() else []
+    return end is not None, segs
+
+def _blocks(c):
+    """(tipo, nombre, [(nº de línea, línea sin espacios)]) por cada @test (tipo "test") y setup (tipo "hook")."""
     lines = c.splitlines()
     i = 0
     while i < len(lines):
-        m = re.match(r'^@test\s+(?:"((?:[^"\\]|\\.)*)"|\'([^\']*)\')\s*\{\s*(?:#.*)?$', lines[i])
+        m = test_head(lines[i])
+        hook = re.match(r'^(setup|setup_file)\s*\(\)\s*\{\s*(?:#.*)?$', lines[i])
+        if hook:
+            # RESTO-456-a: las aserciones anuladas de setup() también cuentan (solo V1)
+            j, body, tag = i + 1, [], None
+            while j < len(lines) and (tag or lines[j].rstrip() != "}"):
+                t = lines[j].strip()
+                if tag:  # cuerpo de un heredoc (p. ej. un script simulado): no es aserción de setup
+                    if t == tag:
+                        tag = None
+                elif t and not t.startswith("#"):
+                    body.append((j + 1, t))
+                    tag = heredoc_tag(t)
+                    # sin terminador antes del siguiente bloque no es heredoc: se analiza como código
+                    if tag and not heredoc_closes(lines, j, tag):
+                        tag = None
+                j += 1
+            yield "hook", hook.group(1) + "()", body
+            i = j + 1
+            continue
         if not m:
             i += 1
             continue
-        body, j = [], i + 1
+        name, rest = m
+        closed, segs = oneline_body(rest)
+        body = [(i + 1, s) for s in segs]
+        if closed:  # @test "x" { …; }: el cuerpo entero está en la línea
+            yield "test", name, body
+            i += 1
+            continue
+        j = i + 1
         while j < len(lines) and lines[j].rstrip() != "}":
             s = lines[j].strip()
             if s and not s.startswith("#"):
                 body.append((j + 1, s))
             j += 1
-        yield m.group(1) or m.group(2) or "", body
+        yield "test", name, body
         i = j + 1
+
+def test_blocks(c):
+    """(nombre, [(nº de línea, línea sin espacios)]) por cada @test y setup()/setup_file()."""
+    for _, name, body in _blocks(c):
+        yield name, body
+
+def units_analyzed(c):
+    """Número de @test que el motor analiza (L8: comparable con `grep -c '^@test '`)."""
+    return sum(1 for kind, _, _ in _blocks(c) if kind == "test")
 
 def vacuity_all(c):
     found = []
-    for name, body in test_blocks(c):
+    for kind, name, body in _blocks(c):
         for idx, (n, s) in enumerate(body):
             if (ASSERT_LINE.search(s) and NEUTRALIZED.search(s) and only_assertions(s)) or IF_NOOP.match(s):
                 found.append({"test": name, "line": n, "kind": "V1", "text": s[:120]})
+            elif kind == "hook":
+                continue  # en setup() solo se busca V1; un run sin comprobar es preparación
             elif RUN_LINE.match(s) and not RUN_SELF_CHECKED.match(s):
                 same_line = re.split(r';\s*|\s&&\s', s, maxsplit=1)[1:]
                 rest = body[idx + 1:]
@@ -200,7 +382,7 @@ def audit(test_file, root):
     return {
         "file": os.path.relpath(test_file, root),
         "target": os.path.relpath(target, root) if target else None,
-        "test_count": len(get_tests(c)), "criteria": criteria,
+        "test_count": len(get_tests(c)), "units_analyzed": units_analyzed(c), "criteria": criteria,
         "total": total, "certified": total >= 80 and not vac, "vacuity": vac, "weak": weak(c),
         "hash": h, "date": today,
     }
