@@ -1,5 +1,6 @@
 ---
 id: SE-549
+title: "SE-549 — Lista blanca de formas de invocar intérpretes en el gate de shell"
 status: PROPOSED
 priority: P1
 developer_type: agent-single
@@ -22,7 +23,7 @@ timeline:
 
 ## Problema
 
-El gate lee el texto de una orden bash para saber qué ficheros escribe. Un intérprete (`python`, `perl`, `node`, `ruby`, `php`, `lua`, `awk`, un shell) puede escribir cualquier cosa sin que el texto lo diga. La PR #1782 deniega las formas conocidas. La revisión r2 halló cuatro vías que lo esquivan: `python3 -c'CODE' x` (código pegado a su opción), `python3 -mtimeit CODE` (`-m` pegado) y `python3 -m cProfile -m timeit CODE` (módulo que encadena otro), `python3 <(echo CODE)` y `bash /dev/stdin <<< CMD` (script por `/dev/fd` o por la entrada estándar), y `PERL5OPT='-M…;código' perl /dev/null` (opción por variable de entorno). La r1 había hallado otras cuatro y la r2 de la ronda anterior, otras. La causa no es una forma concreta: el texto de una orden no determina qué código ejecuta un intérprete (`NODE_OPTIONS`, `PYTHONSTARTUP`, `-m` de un módulo que lanza otro, globs en el nombre, envoltorios desconocidos como `setsid`, `uv run`). Enumerar formas no cierra la clase.
+El gate lee el texto de una orden bash para saber qué ficheros escribe. Un intérprete (`python`, `perl`, `node`, `ruby`, `php`, `lua`, `awk`, un shell) puede escribir cualquier cosa sin que el texto lo diga. La PR #1782 deniega las formas conocidas. La revisión r2 halló cuatro vías que lo esquivan: `python3 -c'CODE' x` (código pegado a su opción), `python3 -mtimeit CODE` (`-m` pegado) y `python3 -m cProfile -m timeit CODE` (módulo que encadena otro), `python3 <(echo CODE)` y `bash /dev/stdin <<< CMD` (script por `/dev/fd` o por la entrada estándar), y `PERL5OPT='-M…;código' perl /dev/null` (opción por variable de entorno). Las rondas previas de revisión habían hallado otras formas distintas cada vez. La causa no es una forma concreta: el texto de una orden no determina qué código ejecuta un intérprete (`NODE_OPTIONS`, `PYTHONSTARTUP`, `-m` de un módulo que lanza otro, globs en el nombre, envoltorios desconocidos como `setsid`, `uv run`). Enumerar formas no cierra la clase.
 
 ## Lo que he entendido
 
@@ -34,7 +35,16 @@ El gate lee el texto de una orden bash para saber qué ficheros escribe. Un int�
 4. Son las 11:00, la persona ejecuta `git log --oneline | awk '{print $1}'` a diario en sus sesiones. Hoy se deniega por ser awk en línea. Con esta spec se comprueba, antes de implementar, cuántas de sus órdenes de los últimos 30 días cambian de respuesta, y la lista blanca incluye las formas de solo lectura de uso diario que el analizador sí entiende (ver AC-6).
 5. Son las 11:30, alguien pone `PERL5OPT='-Mstrict;…' perl script.pl`. La invocación lleva una variable de entorno que cambia lo que carga el intérprete. No es forma de la lista blanca: pregunta, o deniega si es autónomo.
 
-Confirmación de las escenas: pendiente. Esta es una propuesta; antes de pasar a APPROVED las escenas se enseñan a la persona por pregunta interactiva y se copia su respuesta literal, según `docs/rules/domain/comprehension-gate.md`. No hay respuesta de la persona todavía, y no se inventa.
+### Palabras de la persona
+
+Pendiente. Aún no hay cita literal de la persona sobre este diseño; se copiará aquí, con fecha, cuando responda a la pregunta interactiva. No se inventa.
+
+### Confirmación
+
+fecha: pendiente
+respuesta: pendiente
+
+Esta es una propuesta; antes de pasar a APPROVED las escenas se enseñan a la persona por pregunta interactiva y se copia su respuesta literal en los dos campos anteriores, según `docs/rules/domain/comprehension-gate.md`.
 
 ### Qué SÍ será
 
@@ -75,7 +85,7 @@ Cualquier invocación de un intérprete, o de un nombre que podría serlo (`busy
 
 ### Corpus y paridad (R3)
 
-- El corpus de órdenes legítimas de SE-510 (`tests/test-se510-guard-allow-corpus.bats`) es el control de bloqueos falsos: ninguna de sus órdenes cambia de respuesta.
+- Las órdenes legítimas de `config/guard-allow-corpus.json` (las de SE-510) se pasan también por este gate: el bats de SE-510 solo ejercita los hooks, no `shell_targets`, así que no es control de este gate.
 - Un corpus propio de este gate, `tests/dual-cli/fixtures/shell_targets_corpus.json` ampliado, con órdenes de uso diario de la persona (extraídas de sus sesiones, sin datos privados) para medir cuántas pasan de PERMITIR a PREGUNTAR.
 - Python y TS responden igual en cada entrada del corpus y en cada caso de AC-2 a AC-5.
 
@@ -92,14 +102,24 @@ Casos negativos (PREGUNTAR en sesión con persona, DENEGAR en autónoma). Cada u
 - **AC-4.** Módulos y opciones que cargan código: `python3 -mtimeit "…"`, `python3 -m cProfile -m timeit "…"`, `python3 -m runpy …`, `perl '-Mstrict;open(F,">.claude/x")' f`, `node --import data:text/javascript,… f`, `node -r data:… f`.
 - **AC-5.** Entorno que cambia lo que carga el intérprete: `PERL5OPT='-Mstrict;…' perl /dev/null`, `env PERL5OPT=… perl …`, `NODE_OPTIONS=--require=… node f.js`, `RUBYOPT=-r… ruby f.rb`, `PYTHONSTARTUP=… python3 -i`.
 - **AC-6.** Nombre no resuelto o envoltorio desconocido: `$PY -c …`, `` `which python3` -c … ``, `/usr/bin/pytho[n]3 f.py`, `busybox env sh -c '…'`, `busybox timeout 5 sh -c '…'`, `setsid python3 f.py`, `uv run python f.py`, `xargs -I{} sh -c 'touch {}'`.
-- **AC-7.** Bloqueos falsos medidos: las órdenes legítimas de `tests/test-se510-guard-allow-corpus.bats` conservan su respuesta (15/15). Una orden de solo lectura de uso diario con awk (`git log --oneline | awk '{print $1}'`) tiene una respuesta documentada, y el informe de la implementación incluye la cuenta de órdenes del corpus propio que cambian de PERMITIR a PREGUNTAR.
+- **AC-7.** Bloqueos falsos medidos: el control real es el corpus propio de este gate (`tests/dual-cli/fixtures/shell_targets_corpus.json` ampliado, más las órdenes de `config/guard-allow-corpus.json`) pasado por `shell_writes_gate` y `shellWritesGate`; ninguna orden legítima cambia de respuesta. El bats de SE-510 (15/15) comprueba los hooks de `.claude/hooks`, no este gate, y no vale como control. Una orden de solo lectura de uso diario con awk (`git log --oneline | awk '{print $1}'`) tiene una respuesta documentada, y el informe de la implementación incluye la cuenta de órdenes del corpus propio que cambian de PERMITIR a PREGUNTAR.
 - **AC-8.** Paridad TS: para cada caso de AC-1 a AC-7 el analizador Python y el TS dan la misma respuesta (`tests/dual-cli` y `bun test __tests__/shell-targets-codex.test.ts`).
 - **AC-9.** Fail-closed: texto que el tokenizador no cierra, error interno o tabla ausente es DENEGAR con mensaje claro; nunca «sin destinos».
 - **AC-10.** Ningún cambio de comportamiento rebaja una respuesta respecto a la anterior: todo lo que hoy se deniega sigue sin pasar sin pregunta.
 
-## Slices
+## Slice S0 — Prototipo navegable
 
-- **S0 — Prototipo navegable.** Prototipo: salida de `shell_writes_gate` sobre el corpus actual con la respuesta propuesta (PERMITIR/PREGUNTAR/DENEGAR) y el mensaje que ve la persona, y el recuento de órdenes del corpus de uso diario que cambian. Confirmación del prototipo: pendiente; la persona lo usa en su dispositivo y su respuesta literal se copia aquí antes de S1.
+prototipo: salida de `shell_writes_gate` sobre el corpus actual con la respuesta propuesta (PERMITIR/PREGUNTAR/DENEGAR), el mensaje que ve la persona y el recuento de órdenes del corpus de uso diario que cambian de respuesta.
+
+### Confirmación del prototipo
+
+fecha: pendiente
+respuesta: pendiente
+
+La persona usa el prototipo en su dispositivo y su respuesta literal se copia aquí antes de S1. No se inventa.
+
+## Slices siguientes
+
 - **S1 — Tests en rojo** de AC-1 a AC-10, Python y TS (commit propio).
 - **S2 — Analizador Python** con la lista blanca y la regla por defecto PREGUNTAR.
 - **S3 — Paridad TS** y corpus compartido.
