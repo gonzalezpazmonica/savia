@@ -560,6 +560,50 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
 }
 
+@test "AC-6 lista blanca de forma completa: el paso de datos solo pasa con la forma exacta (r2 P1-1)" {
+  f="$T/prt.yml"
+  hdr='on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'
+  H='${{ github.event.pull_request.head.sha }}'
+  N='${{ github.event.pull_request.number }}'
+  F='git -C base fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git -C base rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"'
+  one() { # one <línea de run> [clave extra del paso]
+    printf "$hdr"'      - name: datos\n        env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n'"${2:-}"'        run: |\n          '"$1"'\n' > "$f"
+    run python3 "$W" pr-secrets "$f"
+  }
+  # la forma exacta de control-epoch pasa (con y sin -C, con y sin --no-tags)
+  one "$F"; [ "$status" -eq 0 ]
+  one 'git fetch origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"'; [ "$status" -eq 0 ]
+  # cada línea extra de la tabla de r2 (todo lo no demostrado seguro) falla
+  local extra
+  for extra in \
+      'git show refs/remotes/pr/head:run.sh > r.sh; ./r.sh' \
+      'git diff refs/remotes/pr/head | patch -p1' \
+      "git -c alias.x='!sh' x" \
+      'python3 -c "import os"' \
+      'git update-ref refs/heads/x refs/remotes/pr/head' \
+      'git branch -f main refs/remotes/pr/head' \
+      'echo "$HEAD_SHA" > sha.txt' \
+      'git archive refs/remotes/pr/head | tar x' \
+      'git checkout-index -a --prefix=out/' \
+      'make'; do
+    one "$F"$'\n          '"$extra"; [ "$status" -eq 1 ]
+    one "$F; $extra"; [ "$status" -eq 1 ]
+  done
+  # variantes de la propia línea: redirección, tubería, ref distinta en el test, shell, clave extra
+  one "$F > sha.txt"; [ "$status" -eq 1 ]
+  one "$F | cat"; [ "$status" -eq 1 ]
+  one "${F/rev-parse refs\/remotes\/pr\/head/rev-parse refs/remotes/otra}"; [ "$status" -eq 1 ]
+  one "$F" '        shell: python3 {0}\n'; [ "$status" -eq 1 ]
+  one "$F" '        working-directory: ..\n'; [ "$status" -eq 1 ]
+  one "${F/ --no-tags/ --upload-pack=./x}"; [ "$status" -eq 1 ]
+  # env con una variable de entorno peligrosa que lleva la cabeza
+  printf "$hdr"'      - env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n          BASH_ENV: '"$H"'\n        run: '"$F"'\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # la variable del número lleva la cabeza (no el número)
+  printf "$hdr"'      - env:\n          PR_NUMBER: '"$H"'\n          HEAD_SHA: '"$H"'\n        run: '"$F"'\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+}
+
 @test "AC-6 negativo: main-audit rechaza índice, casing, contexto completo e inherit de secretos" {
   for expression in "secrets['FIXTURE_TOKEN']" 'SeCrEtS.FIXTURE_TOKEN' 'toJSON(secrets)' \
       'secrets[env.KEY]'; do
