@@ -119,10 +119,23 @@ def pared(jobs: list[dict]) -> str:
     return f"{(max(fin) - min(ini)).total_seconds() / 60:.1f}"
 
 
+FALLO = {"failure", "timed_out", "startup_failure", "action_required"}
+
+
 def veredicto(jobs: list[dict]) -> str:
-    if not jobs or any(j.get("status") != "completed" for j in jobs):
-        return "NO VERIFICADO"
-    return "success" if all(j.get("conclusion") in ("success", "skipped") for j in jobs) else "failure"
+    """éxito | fallo | cancelación | ausente | NO VERIFICADO (motivo)."""
+    if not jobs:
+        return "ausente"
+    if any(j.get("status") != "completed" for j in jobs):
+        return "NO VERIFICADO (en curso)"
+    cs = {j.get("conclusion") for j in jobs}
+    if "cancelled" in cs:
+        return "cancelación"
+    if cs & FALLO:
+        return "fallo"
+    if cs <= {"success", "skipped"}:
+        return "éxito"
+    return f"NO VERIFICADO (conclusión {sorted(str(c) for c in cs - {'success', 'skipped'})})"
 
 
 def informe(sha: str, fuente: Fuente) -> tuple[str, int]:
@@ -148,7 +161,11 @@ def informe(sha: str, fuente: Fuente) -> tuple[str, int]:
             f"| tiempo de pared (min) | {pared(ci_jobs)} | {pared(sb_jobs)} |",
             f"| minutos de runner (suma exacta) | {ci_min} | {sb_min} |",
             f"| minutos de runner (redondeo por job) | {ci_fact} | {sb_fact} |"]
-    coincide = "NO VERIFICADO" if "NO VERIFICADO" in (ci_v, sb_v) else ("sí" if ci_v == sb_v else "NO")
+    # Solo es comparable un veredicto de pruebas terminado en los dos flujos (éxito o fallo).
+    if ci_v in ("éxito", "fallo") and sb_v in ("éxito", "fallo"):
+        coincide = "sí" if ci_v == sb_v else "NO"
+    else:
+        coincide = f"NO VERIFICADO (actual: {ci_v}; sombra: {sb_v})"
     out += ["", f"**Veredicto coincide:** {coincide}", ""]
 
     if sb_jobs:
@@ -189,7 +206,7 @@ def informe(sha: str, fuente: Fuente) -> tuple[str, int]:
                 out += [f"- {n} → {r} ×{c}" for (n, r), c in sorted(dif.items())[:200]]
                 out.append("")
         rc = 0 if coincide == "sí" and not solo_ci and not solo_sb else 1
-    if coincide == "NO VERIFICADO":
+    if coincide.startswith("NO VERIFICADO"):
         rc = 3
     return "\n".join(out) + "\n", rc
 

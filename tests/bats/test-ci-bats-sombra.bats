@@ -113,6 +113,7 @@ grupo() { (cd "$REPO" && bash scripts/ci-bats-sombra-grupo.sh "$@"); }
   sed -i 's/"id":22,"name":"BATS sombra \/ b1","status":"completed","conclusion":"success"/"id":22,"name":"BATS sombra \/ b1","status":"completed","conclusion":"failure"/' "$TMP/fx/jobs-2.json"
   run python3 "$CMP" abc1234 --fixture "$TMP/fx"
   [ "$status" -eq 1 ]
+  [[ "$output" == *"| veredicto | éxito | fallo |"* ]]
   [[ "$output" == *"**Veredicto coincide:** NO"* ]]
 }
 
@@ -125,8 +126,31 @@ grupo() { (cd "$REPO" && bash scripts/ci-bats-sombra-grupo.sh "$@"); }
   sed -i 's/"id":10,"name":"BATS Hook Tests","status":"completed","conclusion":"success","started_at":"2026-12-03T07:00:00Z","completed_at":"2026-12-03T07:20:00Z"/"id":10,"name":"BATS Hook Tests","status":"in_progress","conclusion":null,"started_at":"2026-12-03T07:00:00Z","completed_at":null/' "$TMP/fx/jobs-1.json"
   run python3 "$CMP" abc1234 --fixture "$TMP/fx"
   [ "$status" -eq 3 ]
-  [[ "$output" == *"| veredicto | NO VERIFICADO |"* ]]
+  [[ "$output" == *"| veredicto | NO VERIFICADO (en curso) | éxito |"* ]]
+  [[ "$output" == *"**Veredicto coincide:** NO VERIFICADO (actual: NO VERIFICADO (en curso); sombra: éxito)"* ]]
   [[ "$output" == *"| tiempo de pared (min) | NO VERIFICADO |"* ]]
+}
+
+@test "veredicto: cancelación y fallo por timeout se distinguen; cancelación no es comparable" {
+  cp -r "$FIX" "$TMP/fx"
+  sed -i 's/"id":22,"name":"BATS sombra \/ b1","status":"completed","conclusion":"success"/"id":22,"name":"BATS sombra \/ b1","status":"completed","conclusion":"cancelled"/' "$TMP/fx/jobs-2.json"
+  run python3 "$CMP" abc1234 --fixture "$TMP/fx"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"| veredicto | éxito | cancelación |"* ]]
+  [[ "$output" == *"NO VERIFICADO (actual: éxito; sombra: cancelación)"* ]]
+  sed -i 's/"conclusion":"cancelled"/"conclusion":"timed_out"/' "$TMP/fx/jobs-2.json"
+  run python3 "$CMP" abc1234 --fixture "$TMP/fx"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"| veredicto | éxito | fallo |"* ]]
+}
+
+@test "missing: flujo sin job → ausente, no comparable" {
+  cp -r "$FIX" "$TMP/fx"
+  printf '{"jobs":[]}\n' > "$TMP/fx/jobs-2.json"
+  run python3 "$CMP" abc1234 --fixture "$TMP/fx"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"| veredicto | éxito | ausente |"* ]]
+  [[ "$output" == *"NO VERIFICADO (actual: éxito; sombra: ausente)"* ]]
 }
 
 @test "nonexistent/invalid: ignora runs de otro SHA y rechaza un SHA mal formado" {
