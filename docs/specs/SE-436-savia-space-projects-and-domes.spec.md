@@ -266,7 +266,7 @@ Datos de prueba comunes:
 
 Decidida por la operadora el 2026-12-03 («Concesión diaria de cúpula»). Problema: Claude Code no aporta `dome_context`, así que el guard asume nube y nada adjunto y pregunta por cada lectura de una cúpula N2 (por ejemplo Labs): un aviso por fichero. La enmienda no cambia ningún otro delta: N3 o superior sigue en `deny` y la escritura del motor dentro de una cúpula sigue en `ask`.
 
-**Concesión.** Un fichero local, fuera del repositorio, `~/.savia/dome-grants/<cúpula>.json` (el directorio se redirige con `SAVIA_DOME_GRANTS_DIR`, solo para pruebas; el reloj, con `SAVIA_DOME_GRANT_NOW`, solo para pruebas). Campos, todos obligatorios:
+**Concesión.** Un fichero local, fuera del repositorio, `~/.savia/dome-grants/<cúpula>.json` (el contrato es esa ruta fija; las pruebas la sustituyen con variables de entorno que el guard no promete a nadie). Campos, todos obligatorios:
 
 | Campo | Contenido |
 |---|---|
