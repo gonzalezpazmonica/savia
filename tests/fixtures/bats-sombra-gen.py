@@ -9,7 +9,11 @@ job salen de los workflows reales mediante el propio comparador, para que el fix
 
 Variantes: sin-<job>, <job>-omitido, <job>-cancelado, <job>-timeout, <job>-fallo, <job>-log-ausente,
 <grupo>-sin-resultados, actual-en-curso, actual-sin-resultados, actual-fallo, actual-ausente, b3-vacio-sin-plan,
-b1-vacio-con-suites, prueba-extra, etapa-ausente-fijos.
+b1-vacio-con-suites, prueba-extra, etapa-ausente-fijos, sin-autotest, ci-corta-en-b (la CI para en la primera
+suite roja, b1-fallo en ambos), cruzado y cruzado-distinto (los runs no comparten head_sha; los logs dicen qué SHA
+probó cada uno).
+
+El job «Piloto sombra / autotest» (130 s) está siempre en el run de la sombra y no es uno de los ocho comparados.
 """
 import importlib.util
 import json
@@ -66,6 +70,10 @@ if "actual-fallo" in variantes:
     ci_job = job(10, "BATS Hook Tests", "00:00", "20:00", ci_todos, ci_esp, "failure",
                  fallo_en="Run selected BATS tests (dynamic)")
     ci_lineas = [l.replace("ok 1 b uno", "not ok 1 b uno") for l in ci_lineas]
+elif "ci-corta-en-b" in variantes:
+    ci_job = job(10, "BATS Hook Tests", "00:00", "20:00", ci_todos, ci_esp, "failure",
+                 fallo_en="Run selected BATS tests (dynamic)")
+    ci_lineas = FIJOS + SUITES["tests/bats/test-a.bats"] + ["1..1", "not ok 1 b uno", "FAIL: test-b.bats"]
 elif "actual-en-curso" in variantes:
     ci_job = job(10, "BATS Hook Tests", "00:00", "20:00", ci_todos, ci_esp, status="in_progress")
 else:
@@ -76,6 +84,8 @@ ci_jobs = [] if "actual-ausente" in variantes else [ci_job]
 (out / "jobs-1.json").write_text(json.dumps({"jobs": ci_jobs + [
     {"id": 11, "name": "Validate workspace", "status": "completed", "conclusion": "success",
      "started_at": "2026-12-03T07:00:00Z", "completed_at": "2026-12-03T07:05:00Z", "steps": []}]}))
+if variantes & {"cruzado", "cruzado-distinto"}:
+    ci_lineas = ["HEAD is now at 1111111aaaa Merge de la CI"] + ci_lineas
 log(10, ci_lineas)
 
 # ── Run sombra ──
@@ -112,7 +122,12 @@ for g, i in ids.items():
     if f"{g}-log-ausente" in variantes:
         continue
     if g == "selección":
-        log(i, plan_lineas)
+        cab = []
+        if "cruzado" in variantes:
+            cab = ["HEAD is now at 1111111aaaa Merge de la sombra"]
+        if "cruzado-distinto" in variantes:
+            cab = ["HEAD is now at 2222222bbbb Otro merge"]
+        log(i, cab + plan_lineas)
     elif g == "fijos":
         log(i, FIJOS)
     elif g in plan:
@@ -129,11 +144,16 @@ for g, i in ids.items():
         log(i, lineas)
     else:
         log(i, ["sin pruebas"])
+if "sin-autotest" not in variantes:
+    sb_jobs.append({"id": 28, "name": "Piloto sombra / autotest", "status": "completed", "conclusion": "success",
+                    "started_at": "2026-12-03T07:01:00Z", "completed_at": "2026-12-03T07:03:10Z",
+                    "html_url": "https://example.invalid/job/28", "steps": []})
 (out / "jobs-2.json").write_text(json.dumps({"jobs": sb_jobs}))
 
 (out / "runs.json").write_text(json.dumps({"workflow_runs": [
     {"id": 1, "name": "CI", "event": "pull_request", "head_sha": SHA, "html_url": "https://example.invalid/run/1"},
-    {"id": 2, "name": "BATS sombra (piloto)", "event": "pull_request", "head_sha": SHA,
+    {"id": 2, "name": "BATS sombra (piloto)", "event": "pull_request",
+     "head_sha": "9999999eee" if variantes & {"cruzado", "cruzado-distinto"} else SHA,
      "html_url": "https://example.invalid/run/2"},
     {"id": 3, "name": "CI", "event": "pull_request", "head_sha": "fff0000aaa", "html_url": "https://example.invalid/run/3"},
 ]}))

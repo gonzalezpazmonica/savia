@@ -13,6 +13,15 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      sha:
+        description: "SHA a probar (p. ej. el de fusión que probó la CI); vacío = el de la rama"
+        required: false
+        default: ""
+      base:
+        description: "Base de la selección (p. ej. el primer padre del SHA de fusión); vacío = origin/<base de la PR>"
+        required: false
+        default: ""
 
 concurrency:
   group: bats-sombra-${{ github.event.pull_request.number || github.ref }}
@@ -35,7 +44,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.sha }}
           fetch-depth: 0
+
+      # Los guiones del piloto se ejecutan desde fuera del árbol probado, que queda idéntico al de la CI.
+      - name: Guiones del piloto fuera del árbol
+        env:
+          PILOTO_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/piloto"
+          git rev-parse -q --verify "$PILOTO_SHA^{object}" >/dev/null || git fetch --no-tags origin "$PILOTO_SHA"
+          git show "$PILOTO_SHA:scripts/ci-bats-sombra-grupo.sh" > "$RUNNER_TEMP/piloto/ci-bats-sombra-grupo.sh"
 
       - name: Generate BATS dependency map
         run: bash scripts/ci-bats-deps.sh --generate
@@ -45,7 +64,7 @@ jobs:
         id: select
         env:
           SAVIA_BATS_FULL_THRESHOLD_PCT: 50
-          SELECT_BASE: ${{ format('origin/{0}', github.base_ref) }}
+          SELECT_BASE: ${{ inputs.base || format('origin/{0}', github.base_ref) }}
         run: |
           if bash scripts/ci-select-bats.sh --base "$SELECT_BASE" 2>/dev/null; then
             SELECTED="$(bash scripts/ci-select-bats.sh --base "$SELECT_BASE" 2>/dev/null)"
@@ -59,7 +78,7 @@ jobs:
       - name: Reparto por grupos
         env:
           SELECTED: ${{ steps.select.outputs.tests }}
-        run: bash scripts/ci-bats-sombra-grupo.sh --plan "$SOMBRA_GRUPOS_BATS" "$SELECTED"
+        run: bash "$RUNNER_TEMP/piloto/ci-bats-sombra-grupo.sh" --plan "$SOMBRA_GRUPOS_BATS" "$SELECTED"
 
   grupo:
     name: BATS sombra / ${{ matrix.grupo }}
@@ -75,7 +94,17 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.sha }}
           fetch-depth: 0
+
+      # Los guiones del piloto se ejecutan desde fuera del árbol probado, que queda idéntico al de la CI.
+      - name: Guiones del piloto fuera del árbol
+        env:
+          PILOTO_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/piloto"
+          git rev-parse -q --verify "$PILOTO_SHA^{object}" >/dev/null || git fetch --no-tags origin "$PILOTO_SHA"
+          git show "$PILOTO_SHA:scripts/ci-bats-sombra-grupo.sh" > "$RUNNER_TEMP/piloto/ci-bats-sombra-grupo.sh"
 
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -212,7 +241,7 @@ jobs:
         env:
           SELECTED: ${{ needs.plan.outputs.tests }}
           GRUPO: ${{ matrix.grupo }}
-        run: bash scripts/ci-bats-sombra-grupo.sh "${GRUPO#b}" "$SOMBRA_GRUPOS_BATS" "$SELECTED"
+        run: bash "$RUNNER_TEMP/piloto/ci-bats-sombra-grupo.sh" "${GRUPO#b}" "$SOMBRA_GRUPOS_BATS" "$SELECTED"
 
       # ── Grupo «post»: auditoría, cobertura y escaneos de ci.yml, en el mismo orden ──
       - name: Run test quality audit
@@ -240,6 +269,24 @@ jobs:
       - name: Run extended CI checks
         if: matrix.grupo == 'post'
         run: bash scripts/ci-extended-checks.sh
+
+  # Autotest del piloto: el selector global no elige tests/bats/test-ci-bats-sombra.bats. Su nombre no lleva el
+  # prefijo «BATS sombra / », así que el comparador no lo cuenta entre los ocho jobs; se informa aparte.
+  autotest:
+    name: Piloto sombra / autotest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install BATS
+        run: |
+          git clone --depth 1 --branch v1.9.0 https://github.com/bats-core/bats-core.git /tmp/bats
+          sudo /tmp/bats/install.sh /usr/local
+
+      - name: Tests del piloto
+        run: bats tests/bats/test-ci-bats-sombra.bats
 
   veredicto:
     name: BATS sombra / veredicto

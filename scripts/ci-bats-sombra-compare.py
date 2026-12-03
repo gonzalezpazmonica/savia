@@ -33,6 +33,7 @@ CI_WORKFLOW = "CI"
 CI_JOB = "BATS Hook Tests"
 SOMBRA_WORKFLOW = "BATS sombra (piloto)"
 SOMBRA_PREFIX = "BATS sombra / "
+AUTOTEST_JOB = "Piloto sombra / autotest"  # fuera de los jobs comparados: se informa aparte y suma al coste del piloto
 GRUPOS_B = ["b0", "b1", "b2", "b3"]
 GRUPOS = ["fijos", "post"] + GRUPOS_B
 JOBS_SOMBRA = ["selección"] + GRUPOS + ["veredicto"]
@@ -47,6 +48,7 @@ SUITE = re.compile(r"^SOMBRA-SUITE (\S+)$")
 MODO = re.compile(r"^SOMBRA-MODO (FULL|dinamico)$")
 PLAN = re.compile(r"^SOMBRA-PLAN (b\d+) (\S+)$")
 PLAN_TOTAL = re.compile(r"^SOMBRA-PLAN-TOTAL (b\d+) (\d+)$")
+HEAD_IS = re.compile(r"HEAD is now at ([0-9a-f]{7,40})\b")
 FALLO = {"failure", "timed_out", "startup_failure", "action_required"}
 
 
@@ -123,6 +125,12 @@ class Fuente:
             return json.loads((self.fixture / "runs.json").read_text())["workflow_runs"]
         out = self._gh(f"repos/{self.repo}/actions/runs?head_sha={sha}&per_page=100")
         return json.loads(out)["workflow_runs"] if out else []
+
+    def run(self, run_id: int) -> dict | None:
+        if self.fixture:
+            return next((r for r in self.runs("") if r.get("id") == run_id), None)
+        out = self._gh(f"repos/{self.repo}/actions/runs/{run_id}")
+        return json.loads(out) if out else None
 
     def jobs(self, run_id: int) -> list[dict]:
         if self.fixture:
@@ -279,7 +287,15 @@ def pared(jobs: list[dict]) -> str:
     return f"{(max(fin) - min(ini)).total_seconds() / 60:.1f}"
 
 
-def informe(sha: str, fuente: Fuente, raiz: Path) -> tuple[str, int]:
+def probado(log: str | None) -> str | None:
+    """SHA que dejó el checkout del job (línea «HEAD is now at …»), o None si el log no lo trae."""
+    for line in limpias(log or ""):
+        if m := HEAD_IS.search(line):
+            return m.group(1)
+    return None
+
+
+def informe(sha: str, fuente: Fuente, raiz: Path, run_ci: int | None = None, run_sb: int | None = None) -> tuple[str, int]:
     ci_wf = (raiz / ".github/workflows/ci.yml").read_text()
     sb_wf = (raiz / ".github/workflows/bats-sombra.yml").read_text()
 
@@ -287,9 +303,16 @@ def informe(sha: str, fuente: Fuente, raiz: Path) -> tuple[str, int]:
     ci = [r for r in runs if r.get("name") == CI_WORKFLOW and r.get("event") == "pull_request"]
     sb = [r for r in runs if r.get("name") == SOMBRA_WORKFLOW]
     ci, sb = (max(ci, key=lambda r: r["id"]) if ci else None), (max(sb, key=lambda r: r["id"]) if sb else None)
+    cruzado = run_ci is not None or run_sb is not None  # runs elegidos por id, sin compartir head_sha
+    if run_ci is not None:
+        ci = fuente.run(run_ci)
+    if run_sb is not None:
+        sb = fuente.run(run_sb)
 
     ci_job = next((j for j in fuente.jobs(ci["id"]) if j.get("name") == CI_JOB), None) if ci else None
-    sb_all = [j for j in fuente.jobs(sb["id"]) if j.get("name", "").startswith(SOMBRA_PREFIX)] if sb else []
+    sb_todos = fuente.jobs(sb["id"]) if sb else []
+    sb_all = [j for j in sb_todos if j.get("name", "").startswith(SOMBRA_PREFIX)]
+    autotest = next((j for j in sb_todos if j.get("name") == AUTOTEST_JOB), None)
     sb_jobs = {g: next((j for j in sb_all if j["name"] == SOMBRA_PREFIX + g), None) for g in JOBS_SOMBRA}
 
     inc: list[str] = []
@@ -310,6 +333,13 @@ def informe(sha: str, fuente: Fuente, raiz: Path) -> tuple[str, int]:
                 inc.append(f"selección: el plan no acredita el reparto de {b}")
             elif tot[b] != len(asign.get(b, [])):
                 inc.append(f"selección: {b} anuncia {tot[b]} suites y lista {len(asign.get(b, []))}")
+
+    sha_ci, sha_sb = probado(logs.get("actual")), probado(logs.get("selección"))
+    if cruzado:
+        if not (sha_ci and sha_sb):
+            inc.append("los runs no comparten head_sha y no se puede acreditar el SHA probado en alguno de los logs")
+        elif not (sha_ci.startswith(sha_sb) or sha_sb.startswith(sha_ci)):
+            inc.append(f"los dos flujos probaron SHA distintos ({sha_ci[:9]} y {sha_sb[:9]})")
 
     ci_est = estado_job(ci_job)
     if ci_job is not None and modo:
@@ -359,6 +389,10 @@ def informe(sha: str, fuente: Fuente, raiz: Path) -> tuple[str, int]:
     out.append(f"- Run actual (ci.yml): {ci['html_url'] if ci else 'NO VERIFICADO (sin run)'}")
     out.append(f"- Run sombra (bats-sombra.yml): {sb['html_url'] if sb else 'NO VERIFICADO (sin run)'}")
     out.append(f"- Modo de selección: {modo or 'NO VERIFICADO'}")
+    if cruzado:
+        mismo = bool(sha_ci and sha_sb and (sha_ci.startswith(sha_sb) or sha_sb.startswith(sha_ci)))
+        out.append(f"- SHA probado (línea «HEAD is now at» del checkout): actual {sha_ci or 'NO VERIFICADO'}; "
+                   f"sombra {sha_sb or 'NO VERIFICADO'}; mismo SHA probado: {'sí' if mismo else 'NO VERIFICADO'}")
     out.append("")
     ci_min, ci_fact = minutos([ci_job] if ci_job else [])
     sb_min, sb_fact = minutos(sb_list if len(sb_list) == len(JOBS_SOMBRA) else [])
@@ -369,6 +403,21 @@ def informe(sha: str, fuente: Fuente, raiz: Path) -> tuple[str, int]:
             f"| minutos de runner (suma exacta) | {ci_min} | {sb_min} |",
             f"| minutos de runner (redondeo por job) | {ci_fact} | {sb_fact} |"]
     out += ["", f"**Veredicto coincide:** {coincide}", ""]
+
+    # Autotest del piloto: no entra en la comparación, pero cuenta en el coste total del piloto.
+    a_min, a_fact = minutos([autotest] if autotest else [])
+    a_est = estado_job(autotest)
+    if autotest and a_min != "NO VERIFICADO" and sb_min != "NO VERIFICADO":
+        tot_min, tot_fact = f"{float(sb_min) + float(a_min):.1f}", str(int(sb_fact) + int(a_fact))
+    else:
+        tot_min = tot_fact = "NO VERIFICADO"
+    out += ["## Coste del piloto", "", "| medida | minutos exactos | minutos redondeados por job |", "|---|---|---|",
+            f"| 8 jobs comparados | {sb_min} | {sb_fact} |",
+            f"| autotest ({a_est}) | {a_min} | {a_fact} |",
+            f"| coste total del piloto = 8 jobs comparados + autotest | {tot_min} | {tot_fact} |"]
+    if autotest and autotest.get("html_url"):
+        out.append(f"\nJob autotest: {autotest['html_url']}")
+    out.append("")
 
     out += ["## Jobs de la sombra", "", "| job | estado | duración (min) |", "|---|---|---|"]
     for g, j in sb_jobs.items():
@@ -415,12 +464,14 @@ def main() -> int:
     ap.add_argument("sha")
     ap.add_argument("--repo", default="gonzalezpazmonica/savia")
     ap.add_argument("--fixture", type=Path)
+    ap.add_argument("--run-ci", type=int, help="id del run de CI, si no comparte head_sha con la sombra")
+    ap.add_argument("--run-sombra", type=int, help="id del run de la sombra, si no comparte head_sha con la CI")
     ap.add_argument("--raiz", type=Path, default=Path(__file__).resolve().parent.parent)
     a = ap.parse_args()
     if not re.fullmatch(r"[0-9a-f]{7,40}", a.sha):
         print("ERROR: sha no válido", file=sys.stderr)
         return 2
-    texto, rc = informe(a.sha, Fuente(a.repo, a.fixture), a.raiz)
+    texto, rc = informe(a.sha, Fuente(a.repo, a.fixture), a.raiz, a.run_ci, a.run_sombra)
     sys.stdout.write(texto)
     return rc
 

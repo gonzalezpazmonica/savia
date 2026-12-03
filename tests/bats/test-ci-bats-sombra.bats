@@ -261,5 +261,67 @@ comparar() {
   grep -q 'SAVIA_BATS_FULL_THRESHOLD_PCT: 50' "$WF"
   grep -q 'bash scripts/ci-select-bats.sh --base "$SELECT_BASE"' "$WF"
   grep -q 'grupo: \[fijos, post, b0, b1, b2, b3\]' "$WF"
-  grep -q 'ci-bats-sombra-grupo.sh --plan' "$WF"
+  grep -q 'ci-bats-sombra-grupo.sh" --plan' "$WF"
+}
+
+@test "workflow en sombra: el autotest es un job aparte, fuera del prefijo de los jobs comparados" {
+  grep -q 'name: Piloto sombra / autotest' "$WF"
+  grep -q 'run: bats tests/bats/test-ci-bats-sombra.bats' "$WF"
+  run grep -E 'name: BATS sombra / autotest' "$WF"
+  [ "$status" -eq 1 ]
+}
+
+@test "workflow en sombra: sha y base opcionales; los guiones del piloto salen de fuera del árbol" {
+  grep -q 'sha:' "$WF"
+  grep -q 'base:' "$WF"
+  grep -q 'ref: ${{ inputs.sha }}' "$WF"
+  grep -q 'SELECT_BASE: ${{ inputs.base || ' "$WF"
+  grep -q 'RUNNER_TEMP/piloto/ci-bats-sombra-grupo.sh' "$WF"
+  run grep -E 'run: bash scripts/ci-bats-sombra-grupo.sh' "$WF"
+  [ "$status" -eq 1 ]
+}
+
+@test "comparador: el autotest no cuenta entre los 8 jobs ni en sus minutos; se informa aparte y suma al coste" {
+  comparar
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"| jobs | 1 | 8 de 8 |"* ]]
+  [[ "$output" == *"| autotest (éxito) | 2.2 | 3 |"* ]]
+  [[ "$output" == *"| coste total del piloto = 8 jobs comparados + autotest | "* ]]
+  [[ "$output" == *"Job autotest: https://example.invalid/job/28"* ]]
+  [[ "$output" != *"| Piloto sombra / autotest |"* ]]
+}
+
+@test "missing: sin job de autotest el coste total del piloto es NO VERIFICADO, no cero" {
+  comparar sin-autotest
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"| coste total del piloto = 8 jobs comparados + autotest | NO VERIFICADO | NO VERIFICADO |"* ]]
+}
+
+@test "caso rojo: la CI para en la primera suite roja y la sombra sigue → mismo veredicto, distinto conjunto, rc 1" {
+  comparar ci-corta-en-b b1-fallo
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"| veredicto | fallo | fallo |"* ]]
+  [[ "$output" == *"**Veredicto coincide:** sí"* ]]
+  [[ "$output" == *"**Mismo conjunto de pruebas y resultados:** NO"* ]]
+  [[ "$output" == *"### Solo en la sombra"* ]]
+  [[ "$output" == *"bats: c uno → ok"* ]]
+  [[ "$output" == *"**Equivalencia:** NO"* ]]
+}
+
+@test "runs sin head_sha común: por id, con el mismo SHA probado en los dos logs → comparables" {
+  python3 -I "$GEN" "$TMP/fx" "$ROOT" cruzado
+  run python3 "$CMP" abc1234 --fixture "$TMP/fx" --raiz "$ROOT" --run-ci 1 --run-sombra 2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"mismo SHA probado: sí"* ]]
+}
+
+@test "runs sin head_sha común: SHA probado distinto o no acreditado → NO VERIFICADO" {
+  python3 -I "$GEN" "$TMP/fx" "$ROOT" cruzado-distinto
+  run python3 "$CMP" abc1234 --fixture "$TMP/fx" --raiz "$ROOT" --run-ci 1 --run-sombra 2
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"los dos flujos probaron SHA distintos"* ]]
+  python3 -I "$GEN" "$TMP/fx" "$ROOT"
+  run python3 "$CMP" abc1234 --fixture "$TMP/fx" --raiz "$ROOT" --run-ci 1 --run-sombra 2
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"no se puede acreditar el SHA probado"* ]]
 }
