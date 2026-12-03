@@ -260,6 +260,39 @@ Datos de prueba comunes:
   también las tools MCP `vault_*`. En mediado con motor de nube, las cúpulas N2+ quedan ocultas al
   motor (máscaras N2, FS-6b). AC18 revisado y AC18b nuevo. La spec sigue APPROVED.
 
+## Enmienda 2026-12-03: concesión diaria de cúpula (S5b)
+
+Decidida por la operadora el 2026-12-03 («Concesión diaria de cúpula»). Problema: Claude Code no aporta `dome_context`, así que el guard asume nube y nada adjunto y pregunta por cada lectura de una cúpula N2 (por ejemplo Labs): un aviso por fichero. La enmienda no cambia ningún otro delta: N3 o superior sigue en `deny` y la escritura del motor dentro de una cúpula sigue en `ask`.
+
+**Concesión.** Un fichero local, fuera del repositorio, `~/.savia/dome-grants/<cúpula>.json` (el directorio se redirige con `SAVIA_DOME_GRANTS_DIR`, solo para pruebas; el reloj, con `SAVIA_DOME_GRANT_NOW`, solo para pruebas). Campos, todos obligatorios:
+
+| Campo | Contenido |
+|---|---|
+| `cupula` | id de la cúpula; igual al nombre del fichero sin `.json` |
+| `nivel` | nivel máximo concedido; solo `"N2"` |
+| `emitida` | `YYYY-MM-DDTHH:MM:SS`, hora local |
+| `caduca` | mismo formato; `emitida < caduca`, como mucho 16 h después y en el mismo día local que `emitida` (nunca más allá de las 23:59:59 de ese día) |
+| `emisor` | texto no vacío: quién la emitió (el guion pone el usuario del sistema) |
+
+**Quién la crea.** Solo `scripts/dome-grant.sh <cúpula> [horas]`. La cúpula debe estar en el registro fusionado y ser N2; las horas (por defecto 16) se recortan al fin del día. El guion está pensado para la lista `ask` de permisos: aprobar el aviso es el acto humano, igual que `merge-sprint.sh grant`. Las reglas `deny` de Edit, Write y Bash sobre `~/.savia/dome-grants/` (formato `//**/`) impiden que el motor la cree o la edite por otra vía; las añade la operadora a mano, no esta enmienda.
+
+**Qué hace el guard.** `dome_guard.py` y su gemelo `dome-guard.ts` leen la concesión vigente de la cúpula y la añaden a `granted`. Solo afecta al veredicto de lectura de una cúpula N2 con nube: pasa en vez de preguntar. No cambia nada más. Una lectura concedida sigue dejando la marca de sesión (SE-462 S1).
+
+**Falla cerrado.** La concesión se ignora (el guard decide como antes: `ask`, o `deny` si la cúpula es N3+) si: el directorio de concesiones es un enlace, no es un directorio, es de otro usuario o admite escritura de grupo u otros; el fichero es un enlace, no es regular, es de otro usuario, admite escritura de grupo u otros o pesa más de 4096 bytes; el JSON no es un objeto válido o le falta un campo o sobra uno; `cupula` no coincide con el fichero o con la cúpula; `nivel` no es exactamente `"N2"`; las fechas no cumplen el formato o son imposibles; `emitida` está en el futuro; `caduca` ya pasó; la ventana supera las 16 h o cruza la medianoche local; el id de la cúpula no es un nombre de fichero simple (`[A-Za-z0-9_.-]`, sin empezar por `.`).
+
+**Criterios de aceptación.**
+
+- **AC23:** con una concesión vigente de `gallinero` (N2), un `read` de una nota suya en nube pasa; sin concesión sigue preguntando. El `grep`, el `glob` y un `cat` de bash sobre la cúpula pasan igual.
+- **AC24:** la concesión es por cúpula: la de `gallinero` no afecta a `otra`, que sigue preguntando. Una concesión cuyo `cupula` no coincide con su nombre de fichero se ignora.
+- **AC25:** con la concesión vigente, un `read` de una cúpula N3 sigue en `deny`, también si existe un fichero de concesión con `nivel: "N3"` para ella; una con `nivel` distinto de `"N2"` no concede nada.
+- **AC26:** con la concesión vigente, un `edit`, un `write` o un bash que escribe dentro de la cúpula siguen en `ask` con el aviso de propuesta. La concesión es solo de lectura: escribir en una cúpula es proponer, y la propuesta la revisa la persona (§3).
+- **AC27:** concesión caducada, con `emitida` futura, con ventana de más de 16 h, que cruza la medianoche, con JSON malformado, con campos de más o de menos, con fechas imposibles, con otra cúpula: la lectura pregunta como hoy.
+- **AC28:** concesión como enlace simbólico, con permisos de escritura de grupo u otros, con el directorio de concesiones en las mismas condiciones, o de otro propietario: la lectura pregunta como hoy.
+- **AC29:** el hook bash y la regla TS de savia-gates dan la misma decisión y el mismo motivo para cada caso anterior (tabla compartida `tests/hooks/fixtures/dome-guard-cases.json` y `tests/hooks/test-dome-guard-parity.bats`).
+- **AC30:** `scripts/dome-grant.sh` crea la concesión con el formato anterior y permisos 0600 en un directorio 0700; rechaza una cúpula desconocida, N3 o superior, un id que no es un nombre simple y unas horas fuera de 1..16 o no numéricas; recorta a las 23:59:59; y no deja un fichero que el guard luego ignore.
+
+**Reglas que añade la operadora (no se editan desde el repositorio).** En `ask`: `Bash(bash scripts/dome-grant.sh:*)` con la ruta tal como la use el cliente. En `deny`, sobre la ruta de concesiones: `Edit(//**/.savia/dome-grants/**)`, `Write(//**/.savia/dome-grants/**)` y `Bash(*/.savia/dome-grants*)`, cuidando el formato `//**/` (`**/` no casa en worktrees fuera del proyecto).
+
 ## OpenCode Implementation Plan
 
 ### Bindings touched
