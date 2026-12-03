@@ -100,7 +100,7 @@ test("un find -name hostil no cuelga el guard de punta a punta", async () => {
 
 const PATTERNS = [
   "*", "**", "***", "?", "??", "*.sh", "*.json", "settings*", "settings.*", "*settings*", "s*t*n*s.json",
-  "hooks", "HOOKS", "hook?", "[hH]ooks", "[!x]ooks", "[^x]ooks", "[a-z]*", "[a-z]ooks", "[]", "[!]", "[",
+  "hooks", "HOOKS", "hook?", "[hH]ooks", "[!x]ooks", "[^x]ooks", "[a-z]*", "[a-z]ooks", "[",
   "[abc", "a]b", "*[", "]", "\\", "\\*", ".claude", ".*", "*.", "a/b", "*/hooks", ".claude/*", ".claude/**",
   "*/*", "?/?", "[/]", "a[/]b", "[!a]", "x*y*z", "*.*.*", "opencode.json*", "*.jsonc", "$x", "(a)", "a|b",
   "a+", "a{1}", "^a", "a$", "-", "[a-]", "[-a]", "é*", "[é]", "😀", "?😀", "[😀]", "dual-cli", "dual?cli",
@@ -111,6 +111,13 @@ const NAMES = [
   "opencode.jsonc", "dual-cli", "dual_cli", "dual/cli", "é", "éa", "😀", "a😀", "x", "a", "-", "aa", "$x", "(a)",
   "a|b", "a+", "a{1}", "^a", "a$", "/", "//", ".", "..", "plugin", "scripts", "x.sh", "\n", "a\nb",
 ]
+
+// PR #1782 (contra-evaluación): una clase vacía (`[]`, `[!]`) falla cerrado como en el gemelo Python de main. La
+// regex JS anterior la aceptaba y no casaba nada; ahora es INVALID_EVENT (más estricto, nunca más laxo).
+test("las clases vacías son INVALID_EVENT", async () => {
+  const { globMatcher } = await import(LIB)
+  for (const p of ["[]", "[!]", "[^]"]) expect(() => globMatcher(p)).toThrow("INVALID_EVENT")
+})
 
 test("mismas respuestas que la regex anterior en una batería de patrones normales", async () => {
   const { globMatcher } = await import(LIB)
