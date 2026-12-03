@@ -12,7 +12,8 @@ set -uo pipefail
 #
 # Este guion está pensado para la lista `ask` de permisos: aprobar el aviso es el acto humano de la concesión,
 # igual que `merge-sprint.sh grant`. Las reglas `deny` de Edit, Write y Bash sobre ~/.savia/dome-grants/ (formato
-# `//**/`) impiden que el motor la cree por otra vía; las añade la persona, no este guion.
+# `//**/`) y el guard reducen las vías por las que el motor podría crearla; no las cierran (un intérprete o una ruta
+# construida escapan): esa garantía es del sandbox o del modo mediado. Las reglas las añade la persona, no este guion.
 #
 # Pruebas: SAVIA_DOME_GRANTS_DIR (directorio), SAVIA_DOME_GRANT_NOW (reloj), SAVIA_SPACE_DOMES_FILE (registro).
 # La validación es la del guard (dome_guard.active_grants): no deja un fichero que el guard luego ignore.
