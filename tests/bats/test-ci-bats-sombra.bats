@@ -362,3 +362,16 @@ assert sorted(orden) == sorted(pa + pb) and [x for x in orden if x in pa] == pa 
 PY
   [ "$status" -eq 0 ]
 }
+
+@test "docs del piloto: citan el comparador real (.py) y el recuento de jobs y grupos vigente" {
+  [ -f "$CMP" ]
+  run grep -q "ci-bats-sombra-compare\.sh" "$WF"
+  [ "$status" -eq 1 ]
+  grep -q "ci-bats-sombra-compare\.py" "$WF"
+  run grep -q "entre los ocho jobs" "$WF"
+  [ "$status" -eq 1 ]
+  grep -q "entre los nueve jobs" "$WF"
+  run grep -q "6 grupos paralelos" "$ROOT/CHANGELOG.d/ci-bats-sombra-piloto.md"
+  [ "$status" -eq 1 ]
+  grep -q "7 grupos paralelos" "$ROOT/CHANGELOG.d/ci-bats-sombra-piloto.md"
+}
