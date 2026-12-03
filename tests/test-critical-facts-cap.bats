@@ -19,7 +19,7 @@ teardown() {
 # ── AC1: file exists with markers ────────────────────────────────────────────
 
 @test "AC1: docs/critical-facts.md exists" {
-  [[ -f "$FACTS.rojo-controlado" ]]
+  [[ -f "$FACTS" ]]
 }
 
 @test "AC1: contains CRITICAL_FACTS_START marker" {
