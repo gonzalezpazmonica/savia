@@ -1,0 +1,5 @@
+---
+version_bump: patch
+section: Fixed
+---
+- Suite BATS nocturna del 2026-12-03 (run 47006877848, 15 suites rojas) en verde, cada una por su causa: el motor del auditor de tests ya no descarta como heredoc sin cerrar un heredoc que contiene `@test` (#1761); `workflow-hmac-check.py` solo marca `pull_request_target` cuando un paso deja la cabeza de la PR en el árbol de trabajo (nombrar su sha para compararlo no lo es); `ablation_kernel.py guard-corpus --ts` cae a node (strip-types) si no hay bun, como el runner de CI; `overnight-sprint-loop.sh`, `loop-budget-check.sh`, `resolve-pr-conflicts.sh` y `primer-arranque-mac.sh` validan los enteros con regex antes de la aritmética (lección L1) y `_require_uint` vuelve a vivir solo en `scripts/lib/uint.sh`; los mutantes M13/M14 de #1667 siguen el guion tras #1758; las enmiendas de SE-354 y SE-481 llevan su «Motivo de la versión»; `scl-001-learning-loop-uso.md` lleva `token_budget`; los tests de PATH aislado de SE-498 toleran enlaces simbólicos rotos.

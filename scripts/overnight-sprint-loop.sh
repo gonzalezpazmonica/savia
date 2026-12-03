@@ -52,17 +52,19 @@ _jq_available() { command -v jq &>/dev/null; }
 # HOME[$(cmd)] runs cmd. Decimal only (no leading zeros → no octal), bounded
 # (no 64-bit overflow). Invalid → stop with a message, never a silent default.
 # Local on purpose: no dependency on a shared library.
-_require_uint() { # _require_uint <name> <value> <min> <max>
+_check_uint_range() { # _check_uint_range <name> <value> <min> <max>
   local name="$1" value="$2" min="$3" max="$4"
-  if [[ ! "$value" =~ ^(0|[1-9][0-9]{0,8})$ ]] || (( 10#$value < min || 10#$value > max )); then
+  [[ "$min" =~ ^(0|[1-9][0-9]{0,8})$ ]] || _err "$name: cota mínima inválida '$min'"
+  [[ "$max" =~ ^(0|[1-9][0-9]{0,8})$ ]] || _err "$name: cota máxima inválida '$max'"
+  if [[ ! "$value" =~ ^(0|[1-9][0-9]{0,8})$ ]] || (( 10#$value < 10#$min || 10#$value > 10#$max )); then
     _err "$name inválido: se espera un entero decimal entre $min y $max (review-1673 P2-2)"
   fi
 }
 
 _validate_limits() {
-  _require_uint AGENT_TASK_TIMEOUT_MINUTES "$TASK_TIMEOUT_MIN" 1 1440
-  _require_uint AGENT_MAX_CONSECUTIVE_FAILURES "$MAX_CONSECUTIVE_FAILURES" 1 1000
-  _require_uint --max-tasks "$MAX_TASKS" 0 100000
+  _check_uint_range AGENT_TASK_TIMEOUT_MINUTES "$TASK_TIMEOUT_MIN" 1 1440
+  _check_uint_range AGENT_MAX_CONSECUTIVE_FAILURES "$MAX_CONSECUTIVE_FAILURES" 1 1000
+  _check_uint_range --max-tasks "$MAX_TASKS" 0 100000
 }
 
 # Resolve timeout(1): GNU coreutils name, or gtimeout (Homebrew coreutils).

@@ -110,6 +110,8 @@ SAVIA_PERMISSION_MODE=read-only bash scripts/permission-mode-gate.sh  # negativo
 
 Esta enmienda cubre «Guard de solo lectura L1». El tdd-gate va en SE-540.
 
+**Motivo de la versión:** decisión humana — 2026-11-28: «Guard de solo lectura L1, tdd-gate rojo-verde, Nota de la puerta en Labs» (la cita ya constaba arriba, en la pregunta interactiva).
+
 ### Por qué es una enmienda de esta spec
 
 `docs/rules/domain/agent-permission-levels.md` define L1 como «Bash(readonly)» (línea 18) y nombra a esta spec como el refuerzo en código de los niveles («Enforcement por sesión (SE-354)»). Ninguna otra spec vigente gobierna el cumplimiento en ejecución de `permission_level`: SE-532 solo valida el dominio del campo, SE-533 dice que el destino conserva su nivel sin hacerlo cumplir y SPEC-SE-031 está archivada. Esta enmienda extiende el modo de solo lectura de la sesión entera al subagente L1 concreto.

@@ -464,6 +464,12 @@ PY
   [ "$(vac_count heredoc)" -eq 1 ]
 }
 
+@test "setup() con heredoc que contiene @test: el heredoc termina en su terminador y el @test exterior se ve" {
+  printf '#!/usr/bin/env bats\nsetup() {\n  cat > s.bats <<'"'"'EOS'"'"'\n@test "interno" {\n  grep -q x f || true\n}\nEOS\n}\n\n@test "caso" {\n  grep -q y f || true\n}\n' > "$FX/tests/hdtest.bats"
+  [ "$(blocks_seen "$FX/tests/hdtest.bats")" -eq 1 ]
+  [ "$(vac_count hdtest)" -eq 1 ]
+}
+
 # P2-2 de la revisión de #1675: el escaneo da 0 viendo los @test, no porque setup() se los coma.
 # Se compara cada fichero con su copia con setup() renombrado (sin analizador de setup):
 # el número de @test vistos tiene que ser el mismo.

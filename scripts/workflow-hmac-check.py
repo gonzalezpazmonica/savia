@@ -32,6 +32,10 @@ EXPR_TOKEN = re.compile(r"'(?:[^']|'')*'|\bsecrets\b", re.I)
 STATIC_SECRET = re.compile(r"secrets\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|"
                            r"\[\s*'([A-Za-z_][A-Za-z0-9_]*)'\s*\])", re.I)
 PR_HEAD_REF = re.compile(r"github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref")
+# Orden que deja el árbol de trabajo en la ref de la PR (leer el sha para compararlo tras un
+# fetch de datos no lo es).
+CHECKOUT_CMD = re.compile(r"\bgit\b[^\n;|&]*\b(checkout|switch|reset|worktree|merge|cherry-pick)\b"
+                          r"|\bgh\s+pr\s+checkout\b")
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 DIAGNOSTICS = {
     "pr-hmac": "un workflow disparado por PR o workflow_run referencia CONFIDENTIALITY_HMAC_KEY",
@@ -123,6 +127,40 @@ def inherits_secrets(doc):
                for j in jobs.values())
 
 
+def _values(node):
+    if isinstance(node, dict):
+        return " ".join(_values(v) for v in node.values())
+    if isinstance(node, (list, tuple)):
+        return " ".join(_values(v) for v in node)
+    return "" if node is None else str(node)
+
+
+def checks_out_pr_head(doc):
+    """Algún paso deja la ref de la PR en el árbol de trabajo: un actions/checkout cuya
+    configuración nombra la cabeza de la PR, o una orden git de checkout con ella (también
+    por una variable de entorno del flujo, del job o del paso). Nombrarla en otro lado
+    (p. ej. para comparar el sha tras un fetch de datos) no es un checkout."""
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    if not isinstance(jobs, dict):
+        return False
+    top_env = _values(doc.get("env"))
+    for job in jobs.values():
+        if not isinstance(job, dict):
+            continue
+        job_env = top_env + " " + _values(job.get("env"))
+        for step in job.get("steps") or []:
+            if not isinstance(step, dict):
+                continue
+            env = job_env + " " + _values(step.get("env"))
+            run = str(step.get("run") or "")
+            if "checkout" in str(step.get("uses") or "").lower():
+                if PR_HEAD_REF.search(_values(step.get("with")) + " " + env):
+                    return True
+            elif CHECKOUT_CMD.search(run) and PR_HEAD_REF.search(run + " " + env):
+                return True
+    return False
+
+
 def check_pr_secrets(path):
     text, doc, on = load(path)
     ev = events(on)
@@ -134,7 +172,7 @@ def check_pr_secrets(path):
             bad.append("pr-bulk")
         if dynamic_secret_access(doc):
             bad.append("pr-dynamic")
-    if "pull_request_target" in ev and PR_HEAD_REF.search(text):
+    if "pull_request_target" in ev and checks_out_pr_head(doc):
         bad.append("pr-head")
     return bad
 
