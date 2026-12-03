@@ -325,3 +325,10 @@ comparar() {
   [ "$status" -eq 3 ]
   [[ "$output" == *"no se puede acreditar el SHA probado"* ]]
 }
+
+@test "un despacho manual con el mismo head_sha no sustituye al run de pull_request de la sombra" {
+  comparar
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"/run/2"* ]]
+  [[ "$output" != *"/run/9"* ]]
+}

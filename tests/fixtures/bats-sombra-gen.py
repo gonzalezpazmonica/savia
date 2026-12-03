@@ -155,5 +155,7 @@ if "sin-autotest" not in variantes:
     {"id": 2, "name": "BATS sombra (piloto)", "event": "pull_request",
      "head_sha": "9999999eee" if variantes & {"cruzado", "cruzado-distinto"} else SHA,
      "html_url": "https://example.invalid/run/2"},
+    {"id": 9, "name": "BATS sombra (piloto)", "event": "workflow_dispatch", "head_sha": SHA,
+     "html_url": "https://example.invalid/run/9"},
     {"id": 3, "name": "CI", "event": "pull_request", "head_sha": "fff0000aaa", "html_url": "https://example.invalid/run/3"},
 ]}))

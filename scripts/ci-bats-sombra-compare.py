@@ -301,7 +301,9 @@ def informe(sha: str, fuente: Fuente, raiz: Path, run_ci: int | None = None, run
 
     runs = [r for r in fuente.runs(sha) if str(r.get("head_sha", "")).startswith(sha)]
     ci = [r for r in runs if r.get("name") == CI_WORKFLOW and r.get("event") == "pull_request"]
-    sb = [r for r in runs if r.get("name") == SOMBRA_WORKFLOW]
+    # Por SHA solo cuentan los runs de pull_request: un despacho manual (que prueba otro SHA) comparte head_sha con
+    # la rama del piloto y se elige únicamente con --run-sombra.
+    sb = [r for r in runs if r.get("name") == SOMBRA_WORKFLOW and r.get("event") == "pull_request"]
     ci, sb = (max(ci, key=lambda r: r["id"]) if ci else None), (max(sb, key=lambda r: r["id"]) if sb else None)
     cruzado = run_ci is not None or run_sb is not None  # runs elegidos por id, sin compartir head_sha
     if run_ci is not None:
