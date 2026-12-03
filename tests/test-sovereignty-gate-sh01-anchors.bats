@@ -1,0 +1,131 @@
+#!/usr/bin/env bats
+# SE-453 S27 resto S6 — la lista SH01 de data-sovereignty-gate.sh debe anclar
+# las entradas: un dato real que EMPIEZA como un token de codigo permitido
+# (nombre de organizacion, frase) no puede bajar de BLOCK a WARN.
+# Entidades inventadas; nunca clientes reales.
+#
+# Daemon falso: sirve /health y /gate con un veredicto BLOCK y las entidades
+# indicadas en FAKE_ENTITIES (una por linea, texto literal).
+
+GATE="$BATS_TEST_DIRNAME/../.claude/hooks/data-sovereignty-gate.sh"
+
+setup() {
+  command -v jq >/dev/null || skip "jq requerido"
+  command -v python3 >/dev/null || skip "python3 requerido"
+  WORK="$BATS_TEST_TMPDIR/work"
+  mkdir -p "$WORK/home/.savia" "$WORK/proj"
+  PORT=$((20000 + RANDOM % 20000))
+  cat > "$WORK/fake-daemon.py" <<'PYEOF'
+import json, os, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+ents = [e for e in os.environ.get("FAKE_ENTITIES", "").split("\n") if e]
+
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+    def _send(self, body):
+        data = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+    def do_GET(self):
+        self._send({"status": "ok"})
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        self.rfile.read(n)
+        self._send({"verdict": "BLOCK",
+                    "entities": [{"type": "ORG", "text": t} for t in ents]})
+
+HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
+PYEOF
+}
+
+teardown() {
+  [[ -n "${DAEMON_PID:-}" ]] && kill "$DAEMON_PID" 2>/dev/null || true
+}
+
+# run_gate <ruta> <entidad...>
+run_gate() {
+  local path="$1"; shift
+  local ents
+  ents=$(printf '%s\n' "$@")
+  FAKE_ENTITIES="$ents" python3 "$WORK/fake-daemon.py" "$PORT" &
+  DAEMON_PID=$!
+  local i
+  for i in $(seq 1 50); do
+    curl -sf --max-time 1 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break
+    sleep 0.1
+  done
+  local input
+  input=$(jq -n --arg p "$path" '{tool_name:"Write",tool_input:{file_path:$p,content:"x = 1"}}')
+  run env HOME="$WORK/home" CLAUDE_PROJECT_DIR="$WORK/proj" \
+    SAVIA_SHIELD_PORT="$PORT" SAVIA_SHIELD_ENABLED=true \
+    bash "$GATE" <<<"$input"
+}
+
+# --- Casos positivos: datos reales con prefijo permitido NO se allowlistean ---
+
+@test "SH01 anclado: 'Microsoft Iberica Demo' en .py sigue BLOQUEADO" {
+  run_gate "/srv/app/mod.py" "Microsoft Iberica Demo"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 anclado: 'APIs del Banco Ficticio' en .py sigue BLOQUEADO" {
+  run_gate "/srv/app/mod.py" "APIs del Banco Ficticio"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 anclado: 'Google Cliente Demo' en .py sigue BLOQUEADO" {
+  run_gate "/srv/app/mod.py" "Google Cliente Demo"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 anclado: 'HTTP Soluciones Demo' en .py sigue BLOQUEADO" {
+  run_gate "/srv/app/mod.py" "HTTP Soluciones Demo"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 anclado: 'Chrome Logistica Demo' en .py sigue BLOQUEADO" {
+  run_gate "/srv/app/mod.py" "Chrome Logistica Demo"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 anclado: 'github Consultores Demo' en .py sigue BLOQUEADO" {
+  run_gate "/srv/app/mod.py" "github Consultores Demo"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 anclado: una entidad de organizacion mezclada con codigo bloquea" {
+  run_gate "/srv/app/mod.py" "urllib.parse" "Microsoft Iberica Demo"
+  [ "$status" -eq 2 ]
+}
+
+# --- Casos negativos: codigo legitimo sigue permitido ---
+
+@test "SH01 permitido: urllib.parse sigue permitido" {
+  run_gate "/srv/app/mod.py" "urllib.parse"
+  [ "$status" -eq 0 ]
+}
+
+@test "SH01 permitido: System.IO sigue permitido" {
+  run_gate "/srv/app/mod.py" "System.IO"
+  [ "$status" -eq 0 ]
+}
+
+@test "SH01 permitido: ValueError sigue permitido" {
+  run_gate "/srv/app/mod.py" "ValueError"
+  [ "$status" -eq 0 ]
+}
+
+@test "SH01 permitido: Microsoft.Extensions.Logging y Azure.Storage.Blobs" {
+  run_gate "/srv/app/mod.py" "Microsoft.Extensions.Logging" "Azure.Storage.Blobs"
+  [ "$status" -eq 0 ]
+}
+
+@test "SH01 permitido: HTTP, API, SDK y Chrome como token completo" {
+  run_gate "/srv/app/mod.py" "HTTP" "API" "SDK" "Chrome"
+  [ "$status" -eq 0 ]
+}
