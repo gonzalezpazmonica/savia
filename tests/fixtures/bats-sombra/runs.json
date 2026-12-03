@@ -1,0 +1,4 @@
+{"workflow_runs":[
+ {"id":1,"name":"CI","event":"pull_request","head_sha":"abc1234def","html_url":"https://example.invalid/run/1"},
+ {"id":2,"name":"BATS sombra (piloto)","event":"pull_request","head_sha":"abc1234def","html_url":"https://example.invalid/run/2"},
+ {"id":3,"name":"CI","event":"pull_request","head_sha":"fff0000aaa","html_url":"https://example.invalid/run/3"}]}

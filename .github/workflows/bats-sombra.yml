@@ -1,0 +1,251 @@
+name: BATS sombra (piloto)
+
+# Piloto en sombra: reparte en grupos paralelos el trabajo del job «BATS Hook Tests» de ci.yml, sin sustituirlo.
+# - No es un check obligatorio y sus jobs no se llaman «BATS Hook Tests»: la protección de main, la política de
+#   merge y la cola de fusión no lo ven (sin disparador merge_group).
+# - Mismas pruebas, mismas condiciones (checkout completo, Node 22, BATS v1.9.0, lock de pip, npm ci, Bun, derivados)
+#   y misma selección de suites (ci-bats-deps.sh + ci-select-bats.sh con la misma base y el mismo umbral).
+# - Mismos fallos: en modo dinámico cada grupo para en la primera suite roja, como el paso original; en modo FULL
+#   cada grupo sigue hasta el final y falla al terminar, como tests/run-all.sh.
+# - La comparación con el job actual la hace scripts/ci-bats-sombra-compare.sh sobre el mismo SHA.
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: bats-sombra-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SOMBRA_GRUPOS_BATS: "4"
+
+jobs:
+  plan:
+    name: BATS sombra / selección
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tests: ${{ steps.select.outputs.tests }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Generate BATS dependency map
+        run: bash scripts/ci-bats-deps.sh --generate
+
+      # Copia literal del paso «Select BATS tests based on changes» de ci.yml (sin la rama merge_group).
+      - name: Select BATS tests based on changes
+        id: select
+        env:
+          SAVIA_BATS_FULL_THRESHOLD_PCT: 50
+          SELECT_BASE: ${{ format('origin/{0}', github.base_ref) }}
+        run: |
+          if bash scripts/ci-select-bats.sh --base "$SELECT_BASE" 2>/dev/null; then
+            SELECTED="$(bash scripts/ci-select-bats.sh --base "$SELECT_BASE" 2>/dev/null)"
+          else
+            SELECTED="FULL"
+          fi
+          echo "tests=$SELECTED" >> "$GITHUB_OUTPUT"
+          { echo "### Selección"; echo; echo "\`$SELECTED\`"; } >> "$GITHUB_STEP_SUMMARY"
+
+  grupo:
+    name: BATS sombra / ${{ matrix.grupo }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        grupo: [fijos, post, b0, b1, b2, b3]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+
+      - name: Install BATS and dependencies
+        run: |
+          git clone --depth 1 --branch v1.9.0 https://github.com/bats-core/bats-core.git /tmp/bats
+          sudo /tmp/bats/install.sh /usr/local
+          command -v jq
+          command -v git
+          command -v bash
+          command -v pip3
+          pip3 install --require-hashes --only-binary=:all: -r .github/requirements/ci-pytest.lock.txt
+          npm ci --prefix scripts
+          git config --global user.email "ci@example.com"
+          git config --global user.name "CI Runner"
+
+      - name: Generate derived artifacts (SE-501)
+        run: bash scripts/derived.sh ensure
+
+      # Bun en todos los grupos: en el job original está en el PATH para todos los pasos posteriores.
+      - name: Set up Bun (dual-cli parity)
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+
+      # ── Grupo «fijos»: los pasos con suites fijas de ci.yml, en el mismo orden ──
+      - name: Derived generation verified (SE-501)
+        if: matrix.grupo == 'fijos'
+        run: bash scripts/derived.sh verify
+
+      - name: Run dual-cli contract tests
+        if: matrix.grupo == 'fijos'
+        env:
+          SAVIA_CODEX_TEST_MODE: "1"
+          SAVIA_DUAL_CLI_STRICT: "1"
+        run: python3 -m unittest discover -s tests/dual-cli -v
+
+      - name: Dome guard parity (SE-436 S5)
+        if: matrix.grupo == 'fijos'
+        env:
+          SAVIA_REQUIRE_TS: "1"
+        run: |
+          python3 -m unittest tests/python/test_dome_guard.py
+          bats tests/hooks/test-dome-guard.bats tests/hooks/test-dome-guard-parity.bats tests/hooks/test-dome-read-marks.bats
+
+      - name: MCP effect guard parity (SE-508)
+        if: matrix.grupo == 'fijos'
+        env:
+          SAVIA_REQUIRE_TS: "1"
+        run: |
+          python3 -m unittest tests/python/test_mcp_effect_guard.py
+          bats tests/hooks/test-se508-mcp-effect-guard.bats tests/hooks/test-se508-mcp-guard-parity.bats
+          cd scripts/opencode-plugin/savia-gates && bun test __tests__/mcp-effect-guard.test.ts
+
+      - name: Agent permission levels gate
+        if: matrix.grupo == 'fijos'
+        run: |
+          bash scripts/validate-agent-permissions.sh .claude/agents
+          bats tests/test-validate-agent-permissions.bats tests/test-validate-agent-permissions-excess.bats
+
+      - name: Generated artifacts fresh
+        if: matrix.grupo == 'fijos'
+        run: bash scripts/validate-ci-local.sh --fresh-only --quick
+
+      - name: Plano de control (SE-498)
+        if: matrix.grupo == 'fijos'
+        run: |
+          bats tests/test-savia-control-state.bats tests/test-savia-control-scopes.bats \
+               tests/test-savia-control-epoch.bats tests/test-savia-control-resume.bats \
+               tests/test-savia-control-reconcile.bats tests/test-savia-control-refutacion.bats \
+               tests/test-control-epoch-ci.bats tests/test-savia-control-risk-tier.bats
+
+      - name: Tests de frescura de artefactos (validate-ci-local)
+        if: matrix.grupo == 'fijos'
+        run: bats tests/test-validate-ci-fresh.bats
+
+      - name: Compliance pre-commit y runner (#1413)
+        if: matrix.grupo == 'fijos'
+        run: bats tests/test-compliance-precommit.bats tests/test-compliance-gate.bats tests/hooks/test-compliance-gate.bats
+
+      - name: Corpus de órdenes legítimas (SE-510)
+        if: matrix.grupo == 'fijos'
+        run: bats tests/test-se510-guard-allow-corpus.bats
+
+      - name: Clon limpio neutral (SE-487)
+        if: matrix.grupo == 'fijos'
+        run: bats tests/test-se487-clean-clone.bats tests/test-critical-facts-cap.bats
+
+      - name: Installer contracts, planner and detection (SE-399 F1+F2)
+        if: matrix.grupo == 'fijos'
+        run: python3 -m unittest tests/python/test_installer_plan.py tests/python/test_installer_f2.py
+
+      - name: Trace tamper scan (SE-470 S2)
+        if: matrix.grupo == 'fijos'
+        run: python3 -m unittest tests/python/test_trace_tamper_scan.py
+
+      - name: Approval receipts by PR merge (SE-488 S1)
+        if: matrix.grupo == 'fijos'
+        run: python3 -m unittest tests/python/test_approval_receipt.py
+
+      - name: Night policy grant (SE-512 S1)
+        if: matrix.grupo == 'fijos'
+        run: |
+          python3 -m unittest tests/python/test_merge_sprint_policy.py
+          bats tests/test-merge-sprint-policy.bats
+
+      - name: Gate guards parity (SE-453 S2)
+        if: matrix.grupo == 'fijos'
+        env:
+          SAVIA_REQUIRE_TS: "1"
+        run: bats tests/test-gate-result-contract.bats tests/test-gate-result-dual-binding.bats tests/test-gate-result-scanners.bats
+
+      - name: Recall trazado (SE-515 S1)
+        if: matrix.grupo == 'fijos'
+        env:
+          SAVIA_REQUIRE_TS: "1"
+        run: bats tests/test-se515-s1-recall-trazado.bats tests/test-se515-s1-hook-trace.bats tests/test-scl-003-recall.bats
+
+      - name: Cola de fusión y modo cola de merge-sprint (SE-433)
+        if: matrix.grupo == 'fijos'
+        run: bats tests/test-merge-sprint-queue.bats tests/test-merge-queue-workflows.bats
+
+      # En ci.yml el mapa .deps.json existe ya cuando corren las suites dinámicas y los pasos finales.
+      - name: Generate BATS dependency map
+        if: matrix.grupo != 'fijos'
+        run: bash scripts/ci-bats-deps.sh --generate
+
+      # ── Grupos b0..b3: la selección de «plan», repartida por posición (índice módulo número de grupos) ──
+      - name: Run BATS group (selección repartida)
+        if: startsWith(matrix.grupo, 'b')
+        env:
+          SELECTED: ${{ needs.plan.outputs.tests }}
+          GRUPO: ${{ matrix.grupo }}
+        run: bash scripts/ci-bats-sombra-grupo.sh "${GRUPO#b}" "$SOMBRA_GRUPOS_BATS" "$SELECTED"
+
+      # ── Grupo «post»: auditoría, cobertura y escaneos de ci.yml, en el mismo orden ──
+      - name: Run test quality audit
+        if: matrix.grupo == 'post'
+        run: bash scripts/audit-test-quality.sh --summary
+
+      - name: "Gate: Test Quality (SPEC-055 — all tests >= 80)"
+        if: matrix.grupo == 'post'
+        env:
+          SAVIA_QUALITY_GATE_ADAPTIVE: warn
+        run: bash scripts/ci-test-quality-gate.sh
+
+      - name: Run coverage report
+        if: matrix.grupo == 'post'
+        run: bash scripts/coverage-report.sh --ci
+
+      - name: Run security scan
+        if: matrix.grupo == 'post'
+        run: bash scripts/security-scan.sh --ci
+
+      - name: Run vulnerability scan
+        if: matrix.grupo == 'post'
+        run: bash scripts/vuln-scan.sh --ci
+
+      - name: Run extended CI checks
+        if: matrix.grupo == 'post'
+        run: bash scripts/ci-extended-checks.sh
+
+  veredicto:
+    name: BATS sombra / veredicto
+    needs: [plan, grupo]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Veredicto agregado (verde solo si todos los grupos lo están)
+        env:
+          PLAN: ${{ needs.plan.result }}
+          GRUPOS: ${{ needs.grupo.result }}
+        run: |
+          echo "plan=$PLAN grupos=$GRUPOS"
+          [[ "$PLAN" == success && "$GRUPOS" == success ]]

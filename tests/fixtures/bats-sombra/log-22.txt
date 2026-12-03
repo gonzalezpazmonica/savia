@@ -1,0 +1,3 @@
+SOMBRA-SUITE tests/bats/test-b.bats
+not ok 1 guard deja pasar ls
+test_a (tests.python.test_x.T.test_a) ... ok

@@ -1,0 +1,3 @@
+{"jobs":[{"id":20,"name":"BATS sombra / selección","status":"completed","conclusion":"success","started_at":"2026-12-03T07:00:00Z","completed_at":"2026-12-03T07:00:30Z"},
+ {"id":21,"name":"BATS sombra / b0","status":"completed","conclusion":"success","started_at":"2026-12-03T07:01:00Z","completed_at":"2026-12-03T07:07:00Z"},
+ {"id":22,"name":"BATS sombra / b1","status":"completed","conclusion":"success","started_at":"2026-12-03T07:01:00Z","completed_at":"2026-12-03T07:08:10Z"}]}
