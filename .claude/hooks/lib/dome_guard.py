@@ -11,6 +11,8 @@ Misma entrada, misma decisión: lo comprueba `tests/hooks/test-dome-guard-parity
   una cúpula del registro fusionado: `ask` con el aviso de propuesta («Guardar como nota»).
 - Lectura de una cúpula N2 o superior no adjunta, con proveedor de nube: `ask`. N3 o superior: `deny`.
 - Fuera de cualquier cúpula: `pass` (decide la configuración del motor).
+- Concesión diaria (SE-436 S5b): una concesión local vigente de una cúpula N2 cuenta como `granted`, solo para
+  leer; N3+ y la escritura no cambian. Ver `active_grants`.
 - Falla cerrado: registro ilegible → `ask` en todo lo que mira; sin contexto de sesión → nube sin adjuntos.
 
 Principio (causa común de las variantes de las revisiones r1-r3): el guard no enumera formas peligrosas,
@@ -35,6 +37,7 @@ Uso: `dome_guard.py --root DIR [--hook]` con el payload PreToolUse por stdin. Im
 """
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -1491,6 +1494,105 @@ def session_context(payload: dict) -> dict:
             "granted": ids(raw.get("granted"))}
 
 
+# ── Concesión diaria de cúpula (SE-436 S5b, enmienda 2026-12-03) ─────────────
+# Claude Code no aporta `dome_context`: sin concesión, cada lectura de una cúpula N2 pregunta. Una concesión es
+# un fichero local `<dir>/<cúpula>.json` que solo crea `scripts/dome-grant.sh` (su aviso `ask` es el acto
+# humano). Vale solo para leer una cúpula N2; caduca como mucho a las 16 h y nunca pasada la medianoche local.
+# Cualquier duda (enlace, permisos, propietario, JSON, fechas, nivel, otra cúpula) la ignora: decide como sin
+# ella. Gemelo TS: `activeGrants` en lib/dome-guard.ts.
+
+GRANTS_DIR_ENV = "SAVIA_DOME_GRANTS_DIR"  # solo pruebas: redirige el directorio de concesiones
+GRANT_NOW_ENV = "SAVIA_DOME_GRANT_NOW"  # solo pruebas: fija el reloj (YYYY-MM-DDTHH:MM:SS, hora local)
+GRANT_MAX_SECONDS = 16 * 3600
+GRANT_MAX_BYTES = 4096
+GRANT_FIELDS = {"cupula", "nivel", "emitida", "caduca", "emisor"}
+GRANT_ID_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
+GRANT_TIME_RE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})")
+
+
+def grants_dir(env: dict) -> str:
+    return env.get(GRANTS_DIR_ENV) or os.path.join(os.path.expanduser("~"), ".savia", "dome-grants")
+
+
+def grant_time(text) -> float | None:
+    """Segundos desde la época de `YYYY-MM-DDTHH:MM:SS` en hora local; `None` si no es una fecha real."""
+    m = GRANT_TIME_RE.fullmatch(text) if isinstance(text, str) else None
+    if m is None or int(m.group(1)) < 1970:
+        return None
+    try:
+        return datetime.datetime(*(int(g) for g in m.groups())).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def grant_now(env: dict) -> float | None:
+    if GRANT_NOW_ENV in env:
+        return grant_time(env[GRANT_NOW_ENV])
+    return time.time()
+
+
+def grant_dir_ok(path: str, uid: int) -> bool:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == uid and not st.st_mode & 0o022
+
+
+def read_grant(path: str, uid: int):
+    """El objeto de la concesión, o `None` si el fichero no es de fiar (enlace, no regular, de otro usuario,
+    escribible por grupo u otros, grande) o no es un JSON válido."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != uid or st.st_mode & 0o022
+                or st.st_size > GRANT_MAX_BYTES):
+            return None
+        data = os.read(fd, GRANT_MAX_BYTES + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if len(data) > GRANT_MAX_BYTES:
+        return None
+    try:
+        return json.loads(data.decode("utf-8"), parse_constant=reject_constant)
+    except (ValueError, RecursionError):
+        return None
+
+
+def grant_valid(dome_id: str, g, now: float) -> bool:
+    if not isinstance(g, dict) or set(g) != GRANT_FIELDS or not all(isinstance(v, str) for v in g.values()):
+        return False
+    if g["cupula"] != dome_id or g["nivel"] != "N2" or not g["emisor"].strip(WS):
+        return False
+    emitida, caduca = grant_time(g["emitida"]), grant_time(g["caduca"])
+    if emitida is None or caduca is None or g["emitida"][:10] != g["caduca"][:10]:
+        return False
+    return emitida <= now < caduca and caduca - emitida <= GRANT_MAX_SECONDS
+
+
+def active_grants(domes: list[dict], env: dict) -> list[str]:
+    """Ids de las cúpulas N2 con una concesión vigente y de fiar. Cualquier fallo: ninguna."""
+    now = grant_now(env)
+    if now is None:
+        return []
+    directory, uid, out, dir_ok = grants_dir(env), os.geteuid(), [], None
+    for d in domes:
+        if d["level"] != 2 or not GRANT_ID_RE.fullmatch(d["id"]):
+            continue
+        if dir_ok is None:
+            dir_ok = grant_dir_ok(directory, uid)
+        if not dir_ok:
+            return []
+        if grant_valid(d["id"], read_grant(os.path.join(directory, d["id"] + ".json"), uid), now):
+            out.append(d["id"])
+    return out
+
+
 def clean_strings(value, depth: int = 0) -> bool:
     """Ninguna cadena (ni clave) lleva un NUL o un sustituto UTF-16 suelto: el sistema de ficheros no los
     interpretaría como el guard, así que una llamada así no se decide (pregunta)."""
@@ -1526,6 +1628,11 @@ def decide_payload(raw: str, root: str) -> tuple[str, str]:
     project = os.path.abspath(cwd if cwd_known else root)
     tool = payload.get("tool_name")
     ctx = session_context(payload)
+    if "domes" in registry:
+        try:
+            ctx["granted"] = ctx["granted"] + active_grants(registry["domes"], os.environ)
+        except Exception:  # noqa: BLE001 — sin concesión se decide como antes (falla cerrado)
+            pass
     verdict = decide(registry, project, tool if isinstance(tool, str) else "", payload.get("tool_input"),
                      ctx, cwd_known)
     if verdict[0] == "deny" or not ctx.get("marks"):
