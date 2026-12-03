@@ -32,15 +32,22 @@ EXPR_TOKEN = re.compile(r"'(?:[^']|'')*'|\bsecrets\b", re.I)
 STATIC_SECRET = re.compile(r"secrets\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|"
                            r"\[\s*'([A-Za-z_][A-Za-z0-9_]*)'\s*\])", re.I)
 PR_HEAD_REF = re.compile(r"github\.event\.pull_request\.head\.(sha|ref)|github\.head_ref")
-# Un paso que solo trae la cabeza de la PR como datos: sin `uses`, la cabeza llega solo por
-# `env` (nunca interpolada en `run`), hace `git fetch` a refs/remotes/ y compara con test/[,
-# sin ninguna orden ni fichero que pase el sha o el árbol a otro paso o lo deje en el árbol.
-FETCH_DATA = re.compile(r"\bgit\b[^\n;|&]*\bfetch\b[^\n;|&]*refs/remotes/")
-COMPARE = re.compile(r"(?:^|[\s;&|(])(?:test|\[)\s")
-FORBIDDEN_IN_DATA_STEP = re.compile(
-    r"checkout|switch|reset|restore|worktree|merge|cherry-pick|read-tree|\bapply\b|archive|"
-    r"stash|rebase|\bam\b|FETCH_HEAD|--source|GITHUB_(?:ENV|OUTPUT|PATH|STATE|STEP_SUMMARY)|"
-    r"\bgh\b|\bcurl\b|\bwget\b|\beval\b|\bbash\b|\bsh\b\s+-c|\bsource\b|\.\s+/", re.I)
+# Lista blanca de forma completa (r2 P1-1). El único paso que puede nombrar la cabeza de la PR es
+# uno cuyo `run` casa ENTERO (fullmatch) con: git [-C ruta] fetch [--no-tags] origin
+# "+refs/pull/${NUM}/head:refs/remotes/X" && test "$(git [-C ruta] rev-parse refs/remotes/X)" = "$SHA".
+# Sin `|`, `>`, `;`, saltos de línea ni ninguna otra orden: todo lo demás falla.
+_PATH = r"[A-Za-z0-9_][A-Za-z0-9_./-]*"
+# Nombres de variable en lista cerrada (nunca BASH_ENV, GIT_*, PATH...). El número de la PR puede ir
+# como literal o por env; el sha siempre por env.
+_NUMVAR = r"(?:PR_NUMBER|PR_NUM|PR_ID|NUMBER)"
+_SHAVAR = r"(?:H|SHA|HEAD|HEAD_SHA|PR_SHA|PR_HEAD_SHA)"
+_REF = r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*"
+DATA_RUN = re.compile(
+    rf'git(?: -C {_PATH})? fetch(?: --no-tags)? origin '
+    rf'"\+refs/pull/(?:[0-9]{{1,9}}|\$\{{(?P<num>{_NUMVAR})\}})/head:refs/remotes/(?P<ref>{_REF})" && '
+    rf'test "\$\(git(?: -C {_PATH})? rev-parse refs/remotes/(?P=ref)\)" = "\$(?P<sha>{_SHAVAR})"')
+EXPR_NUM = re.compile(r"\$\{\{\s*github\.event\.pull_request\.number\s*\}\}")
+EXPR_SHA = re.compile(r"\$\{\{\s*github\.event\.pull_request\.head\.sha\s*\}\}")
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 DIAGNOSTICS = {
     "pr-hmac": "un workflow disparado por PR o workflow_run referencia CONFIDENTIALITY_HMAC_KEY",
@@ -141,17 +148,19 @@ def _values(node):
 
 
 def _data_only_step(step):
-    """Paso que solo trae la cabeza de la PR como datos para comparar su sha."""
-    if not isinstance(step, dict) or step.get("uses") is not None:
+    """Paso que solo trae la cabeza de la PR como datos para comparar su sha: claves exactas
+    (name, env, run), env exactamente {número, sha} con sus expresiones y run con la forma
+    completa de DATA_RUN. Cualquier otra cosa no es un paso de datos."""
+    if not isinstance(step, dict) or not set(step) <= {"name", "env", "run"}:
         return False
-    run = step.get("run")
-    if not isinstance(run, str) or PR_HEAD_REF.search(run):
+    run, env = step.get("run"), step.get("env")
+    if not isinstance(run, str) or not isinstance(env, dict):
         return False
-    others = {k: v for k, v in step.items() if k not in ("run", "env", "name")}
-    if others and PR_HEAD_REF.search(_values(others)):
+    m = DATA_RUN.fullmatch(run[:-1] if run.endswith("\n") else run)
+    if not m or set(env) != {v for v in (m["num"], m["sha"]) if v}:
         return False
-    return bool(FETCH_DATA.search(run) and COMPARE.search(run)
-                and not FORBIDDEN_IN_DATA_STEP.search(run))
+    return bool(EXPR_SHA.fullmatch(str(env[m["sha"]]).strip())
+                and (not m["num"] or EXPR_NUM.fullmatch(str(env[m["num"]]).strip())))
 
 
 def checks_out_pr_head(doc):

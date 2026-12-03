@@ -599,6 +599,12 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   # env con una variable de entorno peligrosa que lleva la cabeza
   printf "$hdr"'      - env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n          BASH_ENV: '"$H"'\n        run: '"$F"'\n' > "$f"
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # el sha por env con otra expresión (la rama, controlada por el autor de la PR)
+  printf "$hdr"'      - env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: ${{ github.event.pull_request.head.ref }}\n        run: '"$F"'\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # nombre de variable fuera de la lista cerrada (BASH_ENV) para el número de la PR
+  printf "$hdr"'      - env:\n          BASH_ENV: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: '"${F/PR_NUMBER/BASH_ENV}"'\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
   # la variable del número lleva la cabeza (no el número)
   printf "$hdr"'      - env:\n          PR_NUMBER: '"$H"'\n          HEAD_SHA: '"$H"'\n        run: '"$F"'\n' > "$f"
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
