@@ -7,7 +7,7 @@ Escenario base, en modo dinámico, con selección «test-a test-b test-c» repar
 b3 vacío (el plan acredita 0). Los dos flujos terminan en verde y ejecutan las mismas pruebas. Las etapas de cada
 job salen de los workflows reales mediante el propio comparador, para que el fixture no se desfase de ellos.
 
-Variantes: sin-<job>, <job>-omitido, <job>-cancelado, <job>-timeout, <job>-fallo, <job>-log-ausente,
+Los grupos salen de la matriz de bats-sombra.yml (fijos-a, fijos-b, post, b0..b3). Variantes: sin-<job>, <job>-omitido, <job>-cancelado, <job>-timeout, <job>-fallo, <job>-log-ausente,
 <grupo>-sin-resultados, actual-en-curso, actual-sin-resultados, actual-fallo, actual-ausente, b3-vacio-sin-plan,
 b1-vacio-con-suites, prueba-extra, etapa-ausente-fijos, sin-autotest, ci-corta-en-b (la CI para en la primera
 suite roja, b1-fallo en ambos), cruzado y cruzado-distinto (los runs no comparten head_sha; los logs dicen qué SHA
@@ -34,7 +34,9 @@ SUITES = {
     "tests/bats/test-b.bats": ["1..1", "ok 1 b uno"],
     "tests/bats/test-c.bats": ["1..1", "ok 1 c uno"],
 }
-FIJOS = ["1..1", "ok 1 fijo uno", "test_x (tests.python.test_x.T.test_x) ... ok"]
+FIJOS = {"fijos-a": ["1..1", "ok 1 fijo uno", "test_x (tests.python.test_x.T.test_x) ... ok"],
+         "fijos-b": ["1..1", "ok 1 fijo dos"]}
+FIJOS_TODOS = FIJOS["fijos-a"] + FIJOS["fijos-b"]
 PLAN = {"b0": ["tests/bats/test-a.bats"], "b1": ["tests/bats/test-b.bats"], "b2": ["tests/bats/test-c.bats"], "b3": []}
 
 
@@ -65,7 +67,7 @@ def log(i, lineas):
 # ── Run actual ──
 ci_todos = [n for n, _ in cmp.pasos_job(ci_wf, "bats-tests")]
 ci_esp, _ = cmp.esperados_ci(ci_wf, "dinamico")
-ci_lineas = FIJOS + [l for s in SUITES.values() for l in s]
+ci_lineas = FIJOS_TODOS + [l for s in SUITES.values() for l in s]
 if "actual-fallo" in variantes:
     ci_job = job(10, "BATS Hook Tests", "00:00", "20:00", ci_todos, ci_esp, "failure",
                  fallo_en="Run selected BATS tests (dynamic)")
@@ -73,7 +75,7 @@ if "actual-fallo" in variantes:
 elif "ci-corta-en-b" in variantes:
     ci_job = job(10, "BATS Hook Tests", "00:00", "20:00", ci_todos, ci_esp, "failure",
                  fallo_en="Run selected BATS tests (dynamic)")
-    ci_lineas = FIJOS + SUITES["tests/bats/test-a.bats"] + ["1..1", "not ok 1 b uno", "FAIL: test-b.bats"]
+    ci_lineas = FIJOS_TODOS + SUITES["tests/bats/test-a.bats"] + ["1..1", "not ok 1 b uno", "FAIL: test-b.bats"]
 elif "actual-en-curso" in variantes:
     ci_job = job(10, "BATS Hook Tests", "00:00", "20:00", ci_todos, ci_esp, status="in_progress")
 else:
@@ -99,14 +101,16 @@ if "b1-vacio-con-suites" in variantes:
     plan["b1"] = []  # el grupo no ejecuta nada aunque el plan le asignó test-b
 
 sb_jobs = []
-ids = {"selección": 20, "fijos": 21, "post": 22, "b0": 23, "b1": 24, "b2": 25, "b3": 26, "veredicto": 27}
+IDS = {"selección": 20, "fijos": 21, "fijos-a": 21, "fijos-b": 29, "post": 22, "b0": 23, "b1": 24, "b2": 25, "b3": 26,
+       "veredicto": 27}
+ids = {g: IDS[g] for g in ["selección"] + cmp.grupos_matriz(sb_wf) + ["veredicto"]}
 for g, i in ids.items():
     if f"sin-{g}" in variantes:
         continue
     clave = {"selección": "plan", "veredicto": "veredicto"}.get(g, "grupo")
     todos = [n for n, _ in cmp.pasos_job(sb_wf, clave)]
     esp, _ = cmp.esperados_sombra(sb_wf, g)
-    if g == "fijos" and "etapa-ausente-fijos" in variantes:
+    if g == "fijos-b" and "etapa-ausente-fijos" in variantes:
         todos = [n for n in todos if n != "Dome guard parity (SE-436 S5)"]
     ini, fin = {"selección": ("00:00", "00:30"), "veredicto": ("08:30", "08:40")}.get(g, ("01:00", "07:00"))
     concl, fallo_en = "success", None
@@ -128,8 +132,8 @@ for g, i in ids.items():
         if "cruzado-distinto" in variantes:
             cab = ["HEAD is now at 2222222bbbb Otro merge"]
         log(i, cab + plan_lineas)
-    elif g == "fijos":
-        log(i, FIJOS)
+    elif g in FIJOS:
+        log(i, FIJOS[g])
     elif g in plan:
         lineas = ["SOMBRA-MODO dinamico"]
         for s in plan[g]:

@@ -88,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        grupo: [fijos, post, b0, b1, b2, b3]
+        grupo: [fijos-a, fijos-b, post, b0, b1, b2, b3]
 
     steps:
       - name: Checkout
@@ -133,20 +133,21 @@ jobs:
         with:
           bun-version: 1.4.2
 
-      # ── Grupo «fijos»: los pasos con suites fijas de ci.yml, en el mismo orden ──
+      # ── Grupos «fijos-a» y «fijos-b»: los pasos con suites fijas de ci.yml, repartidos para equilibrar tiempos
+      #    (por las duraciones de paso medidas) y, dentro de cada grupo, en el mismo orden que en ci.yml ──
       - name: Derived generation verified (SE-501)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-a'
         run: bash scripts/derived.sh verify
 
       - name: Run dual-cli contract tests
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-a'
         env:
           SAVIA_CODEX_TEST_MODE: "1"
           SAVIA_DUAL_CLI_STRICT: "1"
         run: python3 -m unittest discover -s tests/dual-cli -v
 
       - name: Dome guard parity (SE-436 S5)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-b'
         env:
           SAVIA_REQUIRE_TS: "1"
         run: |
@@ -154,7 +155,7 @@ jobs:
           bats tests/hooks/test-dome-guard.bats tests/hooks/test-dome-guard-parity.bats tests/hooks/test-dome-read-marks.bats
 
       - name: MCP effect guard parity (SE-508)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-b'
         env:
           SAVIA_REQUIRE_TS: "1"
         run: |
@@ -163,17 +164,17 @@ jobs:
           cd scripts/opencode-plugin/savia-gates && bun test __tests__/mcp-effect-guard.test.ts
 
       - name: Agent permission levels gate
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-b'
         run: |
           bash scripts/validate-agent-permissions.sh .claude/agents
           bats tests/test-validate-agent-permissions.bats tests/test-validate-agent-permissions-excess.bats
 
       - name: Generated artifacts fresh
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-b'
         run: bash scripts/validate-ci-local.sh --fresh-only --quick
 
       - name: Plano de control (SE-498)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-a'
         run: |
           bats tests/test-savia-control-state.bats tests/test-savia-control-scopes.bats \
                tests/test-savia-control-epoch.bats tests/test-savia-control-resume.bats \
@@ -181,58 +182,58 @@ jobs:
                tests/test-control-epoch-ci.bats tests/test-savia-control-risk-tier.bats
 
       - name: Tests de frescura de artefactos (validate-ci-local)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-a'
         run: bats tests/test-validate-ci-fresh.bats
 
       - name: Compliance pre-commit y runner (#1413)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-a'
         run: bats tests/test-compliance-precommit.bats tests/test-compliance-gate.bats tests/hooks/test-compliance-gate.bats
 
       - name: Corpus de órdenes legítimas (SE-510)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-b'
         run: bats tests/test-se510-guard-allow-corpus.bats
 
       - name: Clon limpio neutral (SE-487)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-b'
         run: bats tests/test-se487-clean-clone.bats tests/test-critical-facts-cap.bats
 
       - name: Installer contracts, planner and detection (SE-399 F1+F2)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-b'
         run: python3 -m unittest tests/python/test_installer_plan.py tests/python/test_installer_f2.py
 
       - name: Trace tamper scan (SE-470 S2)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-b'
         run: python3 -m unittest tests/python/test_trace_tamper_scan.py
 
       - name: Approval receipts by PR merge (SE-488 S1)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-b'
         run: python3 -m unittest tests/python/test_approval_receipt.py
 
       - name: Night policy grant (SE-512 S1)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-b'
         run: |
           python3 -m unittest tests/python/test_merge_sprint_policy.py
           bats tests/test-merge-sprint-policy.bats
 
       - name: Gate guards parity (SE-453 S2)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-b'
         env:
           SAVIA_REQUIRE_TS: "1"
         run: bats tests/test-gate-result-contract.bats tests/test-gate-result-dual-binding.bats tests/test-gate-result-scanners.bats
 
       - name: Recall trazado (SE-515 S1)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-b'
         env:
           SAVIA_REQUIRE_TS: "1"
         run: bats tests/test-se515-s1-recall-trazado.bats tests/test-se515-s1-hook-trace.bats tests/test-scl-003-recall.bats
 
       - name: Cola de fusión y modo cola de merge-sprint (SE-433)
-        if: matrix.grupo == 'fijos'
+        if: matrix.grupo == 'fijos-b'
         run: bats tests/test-merge-sprint-queue.bats tests/test-merge-queue-workflows.bats
 
       # En ci.yml el mapa .deps.json existe ya cuando corren las suites dinámicas y los pasos finales.
       - name: Generate BATS dependency map
-        if: matrix.grupo != 'fijos'
+        if: matrix.grupo != 'fijos-a' && matrix.grupo != 'fijos-b'
         run: bash scripts/ci-bats-deps.sh --generate
 
       # ── Grupos b0..b3: la selección de «plan», repartida por posición (índice módulo número de grupos) ──

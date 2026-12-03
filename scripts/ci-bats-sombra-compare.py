@@ -6,7 +6,7 @@ Uso: python3 scripts/ci-bats-sombra-compare.py <sha> [--repo owner/repo] [--fixt
 Lee de la API de GitHub (gh api) los runs de ese SHA, sus jobs (con sus pasos) y sus logs, y escribe en stdout un
 informe en Markdown:
   - veredicto de cada flujo: éxito, fallo, cancelación, omitido, ausente o NO VERIFICADO (en curso);
-  - evidencia: la sombra debe tener sus ocho jobs (selección, fijos, post, b0-b3, veredicto); cada job debe tener
+  - evidencia: la sombra debe tener todos sus jobs (selección, los grupos de la matriz del workflow y veredicto); cada job debe tener
     todas las etapas que su workflow prevé para él; cada grupo b debe ejecutar exactamente lo que el plan le
     asignó (vacío solo si el plan dice 0) y cada suite debe dejar resultados reconocibles;
   - pruebas ejecutadas en cada flujo (TAP de bats y unittest) y las que solo están en uno;
@@ -34,10 +34,8 @@ CI_JOB = "BATS Hook Tests"
 SOMBRA_WORKFLOW = "BATS sombra (piloto)"
 SOMBRA_PREFIX = "BATS sombra / "
 AUTOTEST_JOB = "Piloto sombra / autotest"  # fuera de los jobs comparados: se informa aparte y suma al coste del piloto
-GRUPOS_B = ["b0", "b1", "b2", "b3"]
-GRUPOS = ["fijos", "post"] + GRUPOS_B
-JOBS_SOMBRA = ["selección"] + GRUPOS + ["veredicto"]
-SIN_PRUEBAS = {"selección", "post", "veredicto"}  # jobs cuya evidencia son sus etapas, no resultados de pruebas
+# Los grupos salen de la matriz del workflow (grupo: [...]), así que el comparador sigue al reparto vigente
+# (fijos o fijos-a/fijos-b, post y b0..bN) sin lista copiada. «selección» y «veredicto» son jobs propios.
 
 TS = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
 TAP = re.compile(r"^(not ok|ok) \d+ (.*?)(?: # (skip|SKIP).*)?$")
@@ -88,19 +86,39 @@ def esperados_ci(texto: str, modo: str) -> tuple[list[str], list[str]]:
     return out, raras
 
 
+def grupos_matriz(texto: str) -> list[str]:
+    """Grupos de la matriz del job «grupo» de bats-sombra.yml, en orden."""
+    m = re.search(r"^\s+grupo: \[([^\]]+)\]\s*$", texto, re.M)
+    return [g.strip() for g in m.group(1).split(",")] if m else []
+
+
+def cumple(cond: str, grupo: str) -> bool | None:
+    """Evalúa una condición if de los pasos de la sombra; None si no sabe interpretarla.
+    Admite átomos «matrix.grupo ==/!= 'x'» y startsWith(matrix.grupo, 'x'), unidos con && y ||."""
+    def atomo(a: str) -> bool | None:
+        a = a.strip()
+        if m := re.fullmatch(r"matrix\.grupo == '([\w-]+)'", a):
+            return grupo == m.group(1)
+        if m := re.fullmatch(r"matrix\.grupo != '([\w-]+)'", a):
+            return grupo != m.group(1)
+        if m := re.fullmatch(r"startsWith\(matrix\.grupo, '(\w+)'\)", a):
+            return grupo.startswith(m.group(1))
+        return None
+    total = False
+    for alt in cond.split("||"):
+        vals = [atomo(a) for a in alt.split("&&")]
+        if any(v is None for v in vals):
+            return None
+        total = total or all(vals)
+    return total
+
+
 def esperados_sombra(texto: str, grupo: str) -> tuple[list[str], list[str]]:
     clave = {"selección": "plan", "veredicto": "veredicto"}.get(grupo, "grupo")
     out, raras = [], []
     for nombre, cond in pasos_job(texto, clave):
-        if cond is None:
-            ok = True
-        elif m := re.fullmatch(r"matrix\.grupo == '(\w+)'", cond):
-            ok = grupo == m.group(1)
-        elif m := re.fullmatch(r"matrix\.grupo != '(\w+)'", cond):
-            ok = grupo != m.group(1)
-        elif m := re.fullmatch(r"startsWith\(matrix\.grupo, '(\w+)'\)", cond):
-            ok = grupo.startswith(m.group(1))
-        else:
+        ok = True if cond is None else cumple(cond, grupo)
+        if ok is None:
             raras.append(f"condición no interpretable en bats-sombra.yml: {nombre}: {cond}")
             continue
         if ok:
@@ -298,6 +316,10 @@ def probado(log: str | None) -> str | None:
 def informe(sha: str, fuente: Fuente, raiz: Path, run_ci: int | None = None, run_sb: int | None = None) -> tuple[str, int]:
     ci_wf = (raiz / ".github/workflows/ci.yml").read_text()
     sb_wf = (raiz / ".github/workflows/bats-sombra.yml").read_text()
+    grupos = grupos_matriz(sb_wf)
+    JOBS_SOMBRA = ["selección"] + grupos + ["veredicto"]
+    GRUPOS_B = [g for g in grupos if re.fullmatch(r"b\d+", g)]
+    GRUPOS_FIJOS = [g for g in grupos if g.startswith("fijos")]
 
     runs = [r for r in fuente.runs(sha) if str(r.get("head_sha", "")).startswith(sha)]
     ci = [r for r in runs if r.get("name") == CI_WORKFLOW and r.get("event") == "pull_request"]
@@ -361,8 +383,8 @@ def informe(sha: str, fuente: Fuente, raiz: Path, run_ci: int | None = None, run
         lg = logs.get(g)
         if lg is None:
             continue
-        if g == "fijos" and not pruebas(lg)[1]:
-            inc.append("fijos: log presente pero sin resultados de pruebas reconocibles")
+        if g in GRUPOS_FIJOS and not pruebas(lg)[1]:
+            inc.append(f"{g}: log presente pero sin resultados de pruebas reconocibles")
         if g in GRUPOS_B and estados[g] in ("éxito", "fallo") and g in tot:
             hechas = suites_ejecutadas(lg)
             rutas = [h[0] for h in hechas]
@@ -414,9 +436,9 @@ def informe(sha: str, fuente: Fuente, raiz: Path, run_ci: int | None = None, run
     else:
         tot_min = tot_fact = "NO VERIFICADO"
     out += ["## Coste del piloto", "", "| medida | minutos exactos | minutos redondeados por job |", "|---|---|---|",
-            f"| 8 jobs comparados | {sb_min} | {sb_fact} |",
+            f"| {len(JOBS_SOMBRA)} jobs comparados | {sb_min} | {sb_fact} |",
             f"| autotest ({a_est}) | {a_min} | {a_fact} |",
-            f"| coste total del piloto = 8 jobs comparados + autotest | {tot_min} | {tot_fact} |"]
+            f"| coste total del piloto = {len(JOBS_SOMBRA)} jobs comparados + autotest | {tot_min} | {tot_fact} |"]
     if autotest and autotest.get("html_url"):
         out.append(f"\nJob autotest: {autotest['html_url']}")
     out.append("")
@@ -432,7 +454,7 @@ def informe(sha: str, fuente: Fuente, raiz: Path, run_ci: int | None = None, run
     out.append("")
 
     out += ["## Pruebas ejecutadas", ""]
-    sb_test_logs = [logs.get(g) for g in ["fijos"] + GRUPOS_B]
+    sb_test_logs = [logs.get(g) for g in GRUPOS_FIJOS + GRUPOS_B]
     if logs.get("actual") is None or any(lg is None for lg in sb_test_logs):
         out.append("NO VERIFICADO: falta el log del job actual o de algún grupo con pruebas.")
         mismas = None

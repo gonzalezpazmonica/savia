@@ -117,10 +117,10 @@ comparar() {
 
 # ── Comparador ──
 
-@test "comparador: ocho jobs, etapas completas, plan cumplido y mismas pruebas → equivalencia, rc 0" {
+@test "comparador: nueve jobs, etapas completas, plan cumplido y mismas pruebas → equivalencia, rc 0" {
   comparar
   [ "$status" -eq 0 ]
-  [[ "$output" == *"| jobs | 1 | 8 de 8 |"* ]]
+  [[ "$output" == *"| jobs | 1 | 9 de 9 |"* ]]
   [[ "$output" == *"**Veredicto coincide:** sí"* ]]
   [[ "$output" == *"Sin incidencias"* ]]
   [[ "$output" == *"| b3 | éxito |"* ]]
@@ -132,7 +132,7 @@ comparar() {
   comparar sin-b2
   [ "$status" -eq 3 ]
   [[ "$output" == *"| veredicto | éxito | ausente (b2) |"* ]]
-  [[ "$output" == *"| jobs | 1 | 7 de 8 |"* ]]
+  [[ "$output" == *"| jobs | 1 | 8 de 9 |"* ]]
   [[ "$output" == *"| tiempo de pared (min) | 20.0 | NO VERIFICADO |"* ]]
   [[ "$output" == *"**Equivalencia:** NO VERIFICADA"* ]]
 }
@@ -178,7 +178,7 @@ comparar() {
 @test "missing: etapa prevista ausente en un job verde → NO VERIFICADO" {
   comparar etapa-ausente-fijos
   [ "$status" -eq 3 ]
-  [[ "$output" == *"NO VERIFICADO: fijos: etapa «Dome guard parity (SE-436 S5)» ausente"* ]]
+  [[ "$output" == *"NO VERIFICADO: fijos-b: etapa «Dome guard parity (SE-436 S5)» ausente"* ]]
 }
 
 @test "missing: log de un grupo no disponible → NO VERIFICADO" {
@@ -260,7 +260,7 @@ comparar() {
   grep -q 'SAVIA_BATS_FULL_THRESHOLD_PCT: 50' "$ROOT/.github/workflows/ci.yml"
   grep -q 'SAVIA_BATS_FULL_THRESHOLD_PCT: 50' "$WF"
   grep -q 'bash scripts/ci-select-bats.sh --base "$SELECT_BASE"' "$WF"
-  grep -q 'grupo: \[fijos, post, b0, b1, b2, b3\]' "$WF"
+  grep -q 'grupo: \[fijos-a, fijos-b, post, b0, b1, b2, b3\]' "$WF"
   grep -q 'ci-bats-sombra-grupo.sh" --plan' "$WF"
 }
 
@@ -281,12 +281,12 @@ comparar() {
   [ "$status" -eq 1 ]
 }
 
-@test "comparador: el autotest no cuenta entre los 8 jobs ni en sus minutos; se informa aparte y suma al coste" {
+@test "comparador: el autotest no cuenta entre los 9 jobs ni en sus minutos; se informa aparte y suma al coste" {
   comparar
   [ "$status" -eq 0 ]
-  [[ "$output" == *"| jobs | 1 | 8 de 8 |"* ]]
+  [[ "$output" == *"| jobs | 1 | 9 de 9 |"* ]]
   [[ "$output" == *"| autotest (éxito) | 2.2 | 3 |"* ]]
-  [[ "$output" == *"| coste total del piloto = 8 jobs comparados + autotest | "* ]]
+  [[ "$output" == *"| coste total del piloto = 9 jobs comparados + autotest | "* ]]
   [[ "$output" == *"Job autotest: https://example.invalid/job/28"* ]]
   [[ "$output" != *"| Piloto sombra / autotest |"* ]]
 }
@@ -294,7 +294,7 @@ comparar() {
 @test "missing: sin job de autotest el coste total del piloto es NO VERIFICADO, no cero" {
   comparar sin-autotest
   [ "$status" -eq 0 ]
-  [[ "$output" == *"| coste total del piloto = 8 jobs comparados + autotest | NO VERIFICADO | NO VERIFICADO |"* ]]
+  [[ "$output" == *"| coste total del piloto = 9 jobs comparados + autotest | NO VERIFICADO | NO VERIFICADO |"* ]]
 }
 
 @test "caso rojo: la CI para en la primera suite roja y la sombra sigue → mismo veredicto, distinto conjunto, rc 1" {
@@ -331,4 +331,34 @@ comparar() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"/run/2"* ]]
   [[ "$output" != *"/run/9"* ]]
+}
+
+@test "invalid: un átomo desconocido dentro de una condición con || o && también es NO VERIFICADO" {
+  mkdir -p "$TMP/raiz/.github/workflows"
+  cp "$ROOT/.github/workflows/ci.yml" "$TMP/raiz/.github/workflows/"
+  sed "s/if: matrix.grupo == 'post'/if: matrix.grupo == 'post' || github.actor == 'x'/" "$WF" > "$TMP/raiz/.github/workflows/bats-sombra.yml"
+  python3 -I "$GEN" "$TMP/fx" "$ROOT"
+  run python3 "$CMP" abc1234 --fixture "$TMP/fx" --raiz "$TMP/raiz"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"condición no interpretable en bats-sombra.yml"* ]]
+}
+
+@test "los pasos de fijos-a y fijos-b son disjuntos y juntos cubren los pasos fijos de ci.yml" {
+  run python3 -I - "$ROOT" <<'PY'
+import importlib.util, sys
+from pathlib import Path
+r = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("cmp", r / "scripts/ci-bats-sombra-compare.py")
+c = importlib.util.module_from_spec(spec); spec.loader.exec_module(c)
+wf = (r / ".github/workflows/bats-sombra.yml").read_text()
+a, _ = c.esperados_sombra(wf, "fijos-a"); b, _ = c.esperados_sombra(wf, "fijos-b")
+comunes = {"Checkout", "Guiones del piloto fuera del árbol", "Setup Node.js", "Install BATS and dependencies",
+           "Generate derived artifacts (SE-501)", "Set up Bun (dual-cli parity)"}
+pa, pb = [x for x in a if x not in comunes], [x for x in b if x not in comunes]
+assert pa and pb and not set(pa) & set(pb), (pa, pb)
+ci, _ = c.esperados_ci((r / ".github/workflows/ci.yml").read_text(), "dinamico")
+orden = [x for x in ci if x in set(pa) | set(pb)]
+assert sorted(orden) == sorted(pa + pb) and [x for x in orden if x in pa] == pa and [x for x in orden if x in pb] == pb
+PY
+  [ "$status" -eq 0 ]
 }
