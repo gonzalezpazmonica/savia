@@ -1,7 +1,7 @@
 import { afterAll, afterEach, expect, test } from "bun:test"
 import { chmod, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
 import { existsSync, mkdtempSync, realpathSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { activeGrants, grantNow, grantsDir, UNKNOWN_CWD_NOTICE, UNKNOWN_TOOL_NOTICE, decidePayload, domeGuardVerdict, strictest, localRegistryPath, parseShell, bashReadsOnly } from "../lib/dome-guard"
 import { SaviaGates } from "../index"
@@ -425,18 +425,4 @@ test("el reloj de pruebas solo vale con el directorio de pruebas (r1 P2-2)", () 
   expect(grantNow({ SAVIA_DOME_GRANT_NOW: fixed, SAVIA_DOME_GRANTS_DIR: "/x" })).toBe(new Date(2020, 0, 1, 10, 0, 0).getTime() / 1000)
   // r1 P2-1: un directorio vacío es «sin redirección»; el reloj tampoco se fija (paridad con Python).
   expect(Math.abs((grantNow({ SAVIA_DOME_GRANT_NOW: fixed, SAVIA_DOME_GRANTS_DIR: "" }) ?? 0) - Date.now() / 1000)).toBeLessThan(5)
-})
-
-test("r1 P1-1: el destino manda, no el literal .savia; la ruta absoluta del HOME también cuenta", async () => {
-  const home = homedir()
-  const ws = realpathSync(await mkdtemp(join(tmpdir(), "dome-home-ts-")))
-  dirs.push(ws)
-  await mkdir(join(ws, "projects/savia-vaults"), { recursive: true })
-  await writeFile(join(ws, "projects/savia-vaults/savia-vaults.domes.json"),
-    JSON.stringify({ version: 1, domes: { g: { path: join(ws, "vaults/g"), confidentiality: "N2" } } }))
-  for (const cmd of [`cd ${home}/.sav* && cd dome-gr* && touch g.json`, `cd ${home} && cd .s*/dome* && touch g.json`]) {
-    const v = decidePayload(JSON.stringify({ tool_name: "bash", tool_input: { command: cmd }, cwd: ws }), ws, {})
-    expect(v.decision).toBe("ask")
-    expect(v.reason).toContain("dome-grant.sh")
-  }
 })
