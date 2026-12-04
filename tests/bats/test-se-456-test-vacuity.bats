@@ -464,6 +464,12 @@ PY
   [ "$(vac_count heredoc)" -eq 1 ]
 }
 
+@test "setup() con heredoc que contiene líneas @test: su cuerpo no cuenta y los @test reales sí" {
+  printf '#!/usr/bin/env bats\nsetup() {\n  cat > t.bats <<'"'"'EOT'"'"'\n@test "dentro" {\n  true\n}\n@test "tambien dentro" {\n  true\n}\nEOT\n}\n\n@test "uno" {\n  grep -q y f || true\n}\n\n@test "dos" {\n  grep -q z f || true\n}\n' > "$FX/tests/heredoc-test.bats"
+  [ "$(blocks_seen "$FX/tests/heredoc-test.bats")" -eq 2 ]
+  [ "$(vac_count heredoc-test)" -eq 2 ]
+}
+
 # P2-2 de la revisión de #1675: el escaneo da 0 viendo los @test, no porque setup() se los coma.
 # Se compara cada fichero con su copia con setup() renombrado (sin analizador de setup):
 # el número de @test vistos tiene que ser el mismo.
@@ -481,6 +487,21 @@ for d, _, fs in os.walk("tests"):
             files += 1
             sin_hook = re.sub(r'^(setup|setup_file)(\s*\(\))', r'x_\1\2', c, flags=re.M)
             if seen(c) != seen(sin_hook):
+                # Un .bats generado dentro de un heredoc de setup() lleva líneas `@test` que sin el
+                # analizador de setup() se cuentan como tests: ahí el recuento correcto es el de
+                # las líneas `@test` fuera de todo heredoc, contado aparte.
+                fuera, tag = 0, None
+                for ln in c.splitlines():
+                    if tag:
+                        tag = None if ln.strip() == tag else tag
+                        continue
+                    if ln.startswith("@test "):
+                        fuera += 1
+                    h = re.search(r"<<-?\s*[\x27\"]?(\w+)", ln)
+                    if h and not ln.lstrip().startswith("#"):
+                        tag = h.group(1)
+                if seen(c) == fuera and seen(sin_hook) > fuera:
+                    continue
                 bad.append(f"{d}/{f}: {seen(c)}/{seen(sin_hook)}")
 print("\n".join(bad) if bad else f"OK {files}")
 PY
