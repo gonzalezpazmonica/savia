@@ -188,6 +188,32 @@ field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.ar
   [[ "$output" != *permissionDecision* ]]
 }
 
+@test "sin registro, comillas y barras que parten «dome-grant» tampoco saltan la pregunta (r1 3.ª pasada, P2-1)" {
+  unset SAVIA_SPACE_DOMES_FILE SAVIA_DOME_GRANTS_DIR
+  mkdir -p "$WS/proj"
+  hook="$REPO_ROOT/.claude/hooks/dome-guard.sh"
+  bs=$(printf '\134')
+  q=$(printf '\042')
+  cwdj=',"cwd":"'"$WS/proj"'"}'
+  cmds=(
+    'bash scripts/dome'"${bs}${q}${bs}${q}"'-grant.sh g'
+    'bash scripts/dome-gra'"${bs}${q}"'n'"${bs}${q}"'t.sh g'
+    "bash scripts/dome-gr''ant.sh g"
+    'bash scripts/dome'"${bs}${bs}"'-grant.sh g'
+    "echo {} > ~/.savia/dome-gr''ants/g.json"
+  )
+  for c in "${cmds[@]}"; do
+    payload='{"tool_name":"Bash","tool_input":{"command":"'"$c"'"}'"$cwdj"
+    run bash -c 'printf "%s" "$1" | CLAUDE_PROJECT_DIR="$2" bash "$3"' _ "$payload" "$WS/proj" "$hook"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *'"permissionDecision": "ask"'* ]] || { echo "pasó sin preguntar: $c"; false; }
+  done
+  normal='{"tool_name":"Bash","tool_input":{"command":"ls"}'"$cwdj"
+  run bash -c 'printf "%s" "$1" | CLAUDE_PROJECT_DIR="$2" bash "$3"' _ "$normal" "$WS/proj" "$hook"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *permissionDecision* ]]
+}
+
 @test "sin registro, si grep falla, pregunta en vez de dejar pasar (falla cerrado, Codex r3d)" {
   unset SAVIA_SPACE_DOMES_FILE SAVIA_DOME_GRANTS_DIR
   mkdir -p "$WS/proj" "$WS/shimg"
