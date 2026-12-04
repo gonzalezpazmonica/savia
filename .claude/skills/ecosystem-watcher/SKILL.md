@@ -30,6 +30,7 @@ metadata:
 
 - Watch list: `docs/rules/domain/ecosystem-watch-list.yaml`.
 - Último snapshot timestamp: leído de `.savia-memory/ecosystem-snapshots/last-run.txt`.
+- Endpoints propios para la comprobación PQC: `.savia-memory/pqc-endpoints.txt` (o `PQC_ENDPOINTS_FILE`), un `host[:puerto]` por línea, `#` para comentarios. Configuración local gitignored: nunca hosts en el repo; solo endpoints de Savia, nunca de terceros.
 
 ## Workflow
 
@@ -45,8 +46,9 @@ metadata:
    - **High**: cambios que tocan algún spec PROPOSED (cross-ref con `docs/propuestas/`).
    - **Medium**: relevantes sin acción inmediata.
    - **Low**: ruido informativo.
-5. **Generar informe** `output/research-skills-update-{YYYY-MM}.md`.
-6. **Anotar** una línea en `output/ecosystem-watcher-history.jsonl`.
+5. **Comprobación PQC** (reutiliza este vigilante, sin timer propio): para cada endpoint propio, `bash scripts/tls-security-check.sh --host H --port P --pqc-only` y anotar la clase del grupo TLS 1.3 negociado (`hibrido` / `clasico` / `no_determinado`). `clasico` se marca «revisar»; `no_determinado` lleva su motivo y nunca se lee como clásico. Seguimiento de versiones de rustls, aws-lc-rs y OpenSSL (ML-KEM por defecto) mediante sus repos en la watch list.
+6. **Generar informe** `output/research-skills-update-{YYYY-MM}.md`.
+7. **Anotar** una línea en `output/ecosystem-watcher-history.jsonl`.
 
 ## Fail-safe
 
@@ -67,6 +69,9 @@ metadata:
 
 ## Low signal (ruido)
 - ...
+
+## TLS postcuántico (endpoints propios)
+- host:puerto — hibrido|clasico|no_determinado
 
 ## Stats
 - repos checked: N
