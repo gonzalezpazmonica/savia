@@ -93,6 +93,14 @@ done <<< "$CHANGED"
 CORE=$(python3 -c "import sys; import json; print(' '.join(json.load(open(sys.argv[1]))['core_tests']))" "$DEPS_FILE")
 SELECTED="$SELECTED $CORE"
 
+# Una suite de tests/bats/ que la PR añade o modifica se autoselecciona (el mapa de dependencias solo
+# enlaza ficheros con suites que los citan). Las de fuera de tests/bats/ las ejecuta ci-run-suites.sh.
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$SELF_DIR/ci-changed-suites.sh" ]]; then
+  OWN=$(bash "$SELF_DIR/ci-changed-suites.sh" --base "$BASE_REF" 2>/dev/null | sed -n 's#^tests/bats/##p' || true)
+  [[ -n "$OWN" ]] && SELECTED="$SELECTED $(echo "$OWN" | tr '\n' ' ')"
+fi
+
 SELECTED=$(echo "$SELECTED" | tr ' ' '\n' | sort -u | tr '\n' ' ')
 SELECTED="${SELECTED## }"; SELECTED="${SELECTED%% }"
 
