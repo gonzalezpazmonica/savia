@@ -167,12 +167,13 @@ def heredoc_tag(t):
     return None
 
 def heredoc_closes(lines, j, tag):
-    """El heredoc tiene terminador más adelante.
-
-    Un cuerpo de heredoc puede contener líneas `@test` en columna 0 (un .bats generado con
-    `cat > t.bats <<'EOT'`): no son el siguiente bloque. Sin terminador no hay heredoc.
-    """
-    return any(x.strip() == tag for x in lines[j + 1:])
+    """El terminador aparece antes del siguiente bloque (@test, setup, teardown) o del final."""
+    for x in lines[j + 1:]:
+        if BLOCK_START.match(x):
+            return False
+        if x.strip() == tag:
+            return True
+    return False
 
 TEST_HEAD = re.compile(r'^@test\s+')
 COMPOUND = re.compile(r'^(?:if|then|elif|else|fi|for|while|until|do|done|case|esac)\b|;;')
