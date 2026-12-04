@@ -142,6 +142,53 @@ commit_all() { git add -A; git commit -q -m cambio; }
   [ "$status" -eq 1 ]
 }
 
+# Las suites estilo pytest (sin unittest.TestCase) existen en tests/python/ y el job instala pytest.
+# CI_PYTHON permite apuntar a un intérprete con pytest cuando el python3 del sistema no lo trae.
+@test "ci-run-suites ejecuta una suite python estilo pytest que pasa" {
+  printf 'class TestX:\n    def test_a(self):\n        assert 1 == 1\n' > tests/python/test_pt_ok.py
+  run bash scripts/ci-run-suites.sh tests/python/test_pt_ok.py
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK: tests/python/test_pt_ok.py"* ]]
+}
+
+@test "ci-run-suites falla en una suite python estilo pytest con un assert falso" {
+  printf 'class TestX:\n    def test_a(self):\n        assert 1 == 1\n\ndef test_b():\n    assert False\n' > tests/python/test_pt_rojo.py
+  run bash scripts/ci-run-suites.sh tests/python/test_pt_rojo.py
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL: tests/python/test_pt_rojo.py"* ]]
+  [[ "$output" == *"1 failed"* ]]
+}
+
+@test "ci-run-suites cuenta un skip de pytest como fallo" {
+  printf 'import pytest\n\ndef test_s():\n    pytest.skip("sin runtime")\n' > tests/python/test_pt_skip.py
+  run bash scripts/ci-run-suites.sh tests/python/test_pt_skip.py
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"1 skipped"* ]]
+}
+
+@test "ci-run-suites falla si una suite python no ejecuta ningún test" {
+  printf 'x = 1\n' > tests/python/test_vacia.py
+  run bash scripts/ci-run-suites.sh tests/python/test_vacia.py
+  [ "$status" -eq 1 ]
+}
+
+@test "ci-changed-suites falla en cerrado si git diff no puede listar" {
+  rm -rf .git
+  git init -q -b main .
+  git config user.email t@example.invalid
+  git config user.name t
+  git add -A
+  git commit -q -m unico
+  run bash scripts/ci-changed-suites.sh --base no-existe
+  [ "$status" -ne 0 ]
+}
+
+@test "ci-changed-suites rechaza una opción desconocida" {
+  run bash scripts/ci-changed-suites.sh --base main --outside-bat
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"--outside-bat"* ]]
+}
+
 @test "ci-run-suites sin argumentos no hace nada y sale con 0" {
   run bash scripts/ci-run-suites.sh
   [ "$status" -eq 0 ]
