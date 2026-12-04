@@ -1,0 +1,120 @@
+#!/usr/bin/env bats
+# Tests for scripts/ci-preflight-clean.sh (G21): reproduce en árbol limpio las suites BATS
+# que CI ejecutaría, con el entorno leído del workflow.
+# Quality gate: SPEC-055 (audit score >=80)
+
+REAL_ROOT="$BATS_TEST_DIRNAME/.."
+
+setup() {
+  command -v bats >/dev/null || skip "bats no disponible"
+  python3 -c 'import yaml' 2>/dev/null || skip "PyYAML no disponible"
+  REPO="$BATS_TEST_TMPDIR/repo"
+  export PREFLIGHT_TMPDIR="$BATS_TEST_TMPDIR/wt"
+  export PREFLIGHT_LOG="$BATS_TEST_TMPDIR/preflight.log"
+  mkdir -p "$PREFLIGHT_TMPDIR" "$REPO/scripts" "$REPO/tests/bats" "$REPO/tests/hooks" \
+           "$REPO/.claude/hooks" "$REPO/.github/workflows" "$REPO/docs"
+  cp "$REAL_ROOT/scripts/ci-preflight-clean.sh" "$REAL_ROOT/scripts/ci-preflight-clean.py" \
+     "$REAL_ROOT/scripts/ci-select-bats.sh" "$REPO/scripts/"
+  cat > "$REPO/.github/workflows/ci.yml" <<'EOF'
+name: CI
+jobs:
+  bats-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Paridad estricta
+        env:
+          SAVIA_REQUIRE_TS: "1"
+        run: bats tests/hooks/test-parity.bats
+      - name: Select
+        env:
+          SAVIA_BATS_FULL_THRESHOLD_PCT: 50
+        run: bash scripts/ci-select-bats.sh --base origin/main
+EOF
+  printf '%s\n' '{"version":1,"total_tests":10,"core_tests":[],"mappings":{".claude/hooks/foo.sh":["test-foo.bats"]},"dir_rules":{}}' \
+    > "$REPO/tests/bats/.deps.json"
+  printf '%s\n' '#!/usr/bin/env bats' '@test "foo" { [ -f .claude/hooks/foo.sh ]; }' > "$REPO/tests/bats/test-foo.bats"
+  printf '%s\n' '#!/usr/bin/env bats' \
+    '@test "parity" { [ "$SAVIA_REQUIRE_TS" = "1" ] || skip "sin entorno"; [ -f .claude/hooks/foo.sh ]; }' \
+    > "$REPO/tests/hooks/test-parity.bats"
+  echo 'echo v1' > "$REPO/.claude/hooks/foo.sh"
+  echo base > "$REPO/docs/a.md"
+  cd "$REPO"
+  git init -q -b main
+  git config user.email t@example.com; git config user.name t
+  git add -A; git commit -q -m base
+  git update-ref refs/remotes/origin/main HEAD
+  git checkout -q -b feature
+}
+
+run_pf() { run bash scripts/ci-preflight-clean.sh; }
+
+@test "diff que toca un hook: selecciona y ejecuta su suite" {
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git commit -qam hook
+  run_pf
+  [ "$status" -eq 0 ]
+  [[ "$output" == PASS:*"suite(s) en árbol limpio"* ]]
+  grep -q "tests/bats/test-foo.bats" "$PREFLIGHT_LOG"
+}
+
+@test "suite afectada que falla: FAIL con su nombre" {
+  echo 'echo v2' > .claude/hooks/foo.sh
+  printf '%s\n' '#!/usr/bin/env bats' '@test "foo" { false; }' > tests/bats/test-foo.bats
+  git add -A; git commit -qm hook-roto
+  run_pf
+  [[ "$output" == FAIL:*test-foo.bats* ]]
+}
+
+@test "suite con skip en un paso que CI exige: falla" {
+  printf '%s\n' '#!/usr/bin/env bats' '@test "p" { skip "siempre"; }' > tests/hooks/test-parity.bats
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git add -A; git commit -qm skip
+  run_pf
+  [[ "$output" == FAIL:*"skip donde CI lo exige como fallo"* ]]
+}
+
+@test "la paridad se ejecuta con el entorno del paso de CI (SAVIA_REQUIRE_TS=1)" {
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git commit -qam hook
+  run_pf
+  grep -q "tests/hooks/test-parity.bats (rc=0)" "$PREFLIGHT_LOG"
+  [[ "$output" != FAIL:* ]]
+}
+
+@test "diff solo de docs: no ejecuta BATS" {
+  echo cambio >> docs/a.md
+  git commit -qam docs
+  run_pf
+  [ "$output" = "PASS: diff solo de docs, sin BATS" ]
+  ! grep -q "===" "$PREFLIGHT_LOG"
+}
+
+@test "árbol sucio: ejecuta el commit limpio, no los cambios sin commitear" {
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git commit -qam hook
+  rm .claude/hooks/foo.sh   # solo en el árbol de trabajo: la suite fallaría aquí
+  run_pf
+  [[ "$output" == PASS:* ]]
+  grep -q "árbol sucio" "$PREFLIGHT_LOG"
+}
+
+@test "borra el árbol temporal al terminar" {
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git commit -qam hook
+  run_pf
+  [ -z "$(ls -A "$PREFLIGHT_TMPDIR")" ]
+  [ "$(git worktree list | wc -l)" -eq 1 ]
+}
+
+@test "versión de bats distinta de la de CI: WARN" {
+  sed -i 's|^    steps:|    steps:\n      - name: bats\n        run: git clone --depth 1 --branch v0.0.1 https://example.com/bats-core.git x|' .github/workflows/ci.yml
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git add -A; git commit -qm ver
+  run_pf
+  [[ "$output" == WARN:*"bats local"*"CI 0.0.1"* ]]
+}
+
+@test "el gate G21 está cableado en pr-plan.sh" {
+  grep -q 'g21_clean_tree_bats' "$REAL_ROOT/scripts/pr-plan.sh"
+  grep -q 'ci-preflight-clean.sh' "$REAL_ROOT/scripts/pr-plan-gates.sh"
+}
