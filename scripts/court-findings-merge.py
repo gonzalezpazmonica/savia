@@ -85,12 +85,12 @@ def check(f, i):
             raise BadInput(f"hallazgo #{i + 1} ({f.get('id', '?')}): falta el campo '{k}'")
     if family(f) == "":
         raise BadInput(f"hallazgo #{i + 1} ({f['id']}): falta el campo 'family' (o 'category')")
-    if f["severity"] not in SEVERITY:
+    if not isinstance(f["severity"], str) or f["severity"] not in SEVERITY:
         raise BadInput(f"hallazgo #{i + 1} ({f['id']}): severity '{f['severity']}' desconocida")
     c = f.get("confidence")
     if c is None:
         return
-    if isinstance(c, bool) or not (isinstance(c, (int, float)) or c in CONF_WORDS):
+    if isinstance(c, bool) or not (isinstance(c, (int, float)) or (isinstance(c, str) and c in CONF_WORDS)):
         raise BadInput(f"hallazgo #{i + 1} ({f['id']}): confidence '{c}' desconocida")
 
 
@@ -108,6 +108,31 @@ def key(f, n=0):
         return ("__sin_linea__", n)
     return (family(f), norm_file(f["file"]), str(f["line"]),
             str(f.get("source", "")), str(f.get("control", "")), str(f.get("sink", "")))
+
+
+def path_sig(f):
+    """Ruta de evidencia (source, control, sink) del formato de los jueces; None
+    si el hallazgo no lleva ruta (not_actionable / needs_review sin prueba)."""
+    p = f.get("path")
+    if not isinstance(p, dict) or not any(p.get(k) for k in ("source", "control", "sink")):
+        return None
+    return tuple(json.dumps(p.get(k), sort_keys=True, ensure_ascii=False)
+                 for k in ("source", "control", "sink"))
+
+
+def split_by_path(group):
+    """Rutas de evidencia distintas no se fusionan; los hallazgos sin ruta se
+    unen al primer subgrupo."""
+    subs = {}
+    for g in group:
+        sig = path_sig(g)
+        if sig is not None:
+            subs.setdefault(sig, []).append(g)
+    if len(subs) < 2:
+        return [group]
+    parts = list(subs.values())
+    parts[0] = parts[0] + [g for g in group if path_sig(g) is None]
+    return parts
 
 
 def conf_rank(c, group_id):
@@ -177,8 +202,8 @@ def merge(findings):
         if k in done:
             continue
         done.add(k)
-        g = groups[k]
-        out.append(g[0] if len(g) == 1 else merge_group(g))
+        for g in split_by_path(groups[k]):
+            out.append(g[0] if len(g) == 1 else merge_group(g))
     return out
 
 

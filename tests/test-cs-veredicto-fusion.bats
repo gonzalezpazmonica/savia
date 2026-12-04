@@ -725,3 +725,47 @@ assert m["AUD-1"]["proof_gaps"]==["falta la entrada real"], m
 '
   done
 }
+
+@test "HOLD1779 P1: path.source/control distintos (formato de los jueces) no se fusionan" {
+  for campo in source control sink; do
+    cat > "$TMP/p.json" <<EOF2
+{"findings":[
+ {"id":"S1","category":"injection","file":"a.sh","line":10,"severity":"high","disposition":"confirmed",
+  "path":{"source":"a.sh:1","control":"a.sh:8","sink":"a.sh:10"}},
+ {"id":"S2","category":"injection","file":"a.sh","line":10,"severity":"high","disposition":"confirmed",
+  "path":{"source":"a.sh:1","control":"a.sh:8","sink":"a.sh:10","$campo":"b.sh:2"}}
+]}
+EOF2
+    run python3 "$MERGE" "$TMP/p.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | python3 -c 'import sys,json; f=json.load(sys.stdin)["findings"]; assert len(f)==2, f'
+  done
+}
+
+@test "HOLD1779 P1: path idéntico sí se fusiona" {
+  cat > "$TMP/p.json" <<'EOF2'
+{"findings":[
+ {"id":"S1","category":"injection","file":"a.sh","line":10,"severity":"high","path":{"source":"a.sh:1","control":"a.sh:8","sink":"a.sh:10"}},
+ {"id":"S2","category":"injection","file":"a.sh","line":10,"severity":"low","path":{"source":"a.sh:1","control":"a.sh:8","sink":"a.sh:10"}}
+]}
+EOF2
+  run python3 "$MERGE" "$TMP/p.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c 'import sys,json; f=json.load(sys.stdin)["findings"]; assert len(f)==1, f'
+}
+
+@test "HOLD1779 P2: campos de tipo inválido dan error estructurado y exit 3, sin traceback" {
+  for malo in '"severity":[]' '"severity":{}' '"confidence":[]' '"confidence":{}'; do
+    base='{"id":"S1","family":"auth","file":"a.sh","line":1,"severity":"high","confidence":"high"'
+    echo "{\"findings\":[$base,${malo}}]}" | sed 's/,"severity":"high"//;s/,"confidence":"high"//' > /dev/null
+    case "$malo" in
+      *severity*) doc="{\"findings\":[{\"id\":\"S1\",\"family\":\"auth\",\"file\":\"a.sh\",\"line\":1,$malo}]}" ;;
+      *) doc="{\"findings\":[{\"id\":\"S1\",\"family\":\"auth\",\"file\":\"a.sh\",\"line\":1,\"severity\":\"high\",$malo}]}" ;;
+    esac
+    echo "$doc" > "$TMP/e.json"
+    run python3 "$MERGE" "$TMP/e.json"
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"error"* ]]
+    [[ "$output" != *"Traceback"* ]]
+  done
+}
