@@ -1377,7 +1377,7 @@ function decideUnknown(registry: Registry, project: string, input: Record<string
   const paths = pathValues(input)
   if (paths.length === 0) return { decision: "pass", reason: "" }
   if ("error" in registry) return { decision: "ask", reason: `registro de cúpulas ilegible (${registry.error}): ${WRITE_NOTICE}` }
-  if (registry.domes.length === 0) return { decision: "pass", reason: "" }
+  // Sin cúpulas solo queda la comprobación de `files` (registro y directorio de concesiones), como en Write (r9).
   if (paths.some((p) => registry.domes.some((d) => touches(d.root, project, p, true)))) return { decision: "ask", reason: UNKNOWN_TOOL_NOTICE }
   const fileHit = registry.files.find((f) => paths.some((p) => touches(f, project, p, true)))
   if (fileHit !== undefined) return { decision: "ask", reason: fileNotice(fileHit) }
