@@ -201,3 +201,12 @@ commit_all() { git add -A; git commit -q -m cambio; }
   run bash scripts/ci-run-suites.sh
   [ "$status" -eq 0 ]
 }
+
+@test "si ci-changed-suites.sh falla, el selector pide FULL en vez de seguir sin las suites propias (P1 Codex #1788)" {
+  echo '# cambio' >> tests/bats/viejo.bats
+  commit_all
+  printf '#!/usr/bin/env bash\necho tests/bats/viejo.bats\nexit 3\n' > scripts/ci-changed-suites.sh
+  run bash scripts/ci-select-bats.sh --base main
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FULL"* ]]
+}
