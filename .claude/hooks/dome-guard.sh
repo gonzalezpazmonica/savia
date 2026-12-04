@@ -74,7 +74,11 @@ if [[ -z "${SAVIA_SPACE_DOMES_FILE:-}" ]] && absent "$BASE" && absent "${BASE%.j
     exit 0
   fi
   [[ $rc -eq 1 ]] && exit 0
-  exec < "$PAYLOAD_TMP"
+  # Si no se puede reabrir el temporal, el núcleo leería una entrada vacía: pregunta (falla cerrado; r3e).
+  if ! exec < "$PAYLOAD_TMP"; then
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: no se pudo releer la llamada"}}\n'
+    exit 0
+  fi
 fi
 
 # Con registro, un payload vacío o ilegible no pasa: el núcleo pregunta (no se sabe qué toca la llamada).

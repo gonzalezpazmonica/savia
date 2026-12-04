@@ -157,6 +157,19 @@ field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.ar
   [[ "$output" != *permissionDecision* ]]
 }
 
+@test "sin registro, si no se puede releer el temporal, pregunta (falla cerrado, Codex r3e)" {
+  unset SAVIA_SPACE_DOMES_FILE SAVIA_DOME_GRANTS_DIR
+  mkdir -p "$WS/proj" "$WS/hk/lib"
+  # Copia del hook con la relectura apuntando a un fichero que no existe: simula el fallo de la redirección.
+  sed 's#exec < "$PAYLOAD_TMP"#exec < "$PAYLOAD_TMP.no-existe"#' "$REPO_ROOT/.claude/hooks/dome-guard.sh" >"$WS/hk/dome-guard.sh"
+  cp "$REPO_ROOT/.claude/hooks/lib/dome_guard.py" "$WS/hk/lib/"
+  grep -q 'PAYLOAD_TMP.no-existe' "$WS/hk/dome-guard.sh"
+  payload='{"tool_name":"Bash","tool_input":{"command":"bash scripts/dome-grant.sh g"},"cwd":"'"$WS/proj"'"}'
+  run bash -c 'printf "%s" "$1" | CLAUDE_PROJECT_DIR="$2" bash "$3" 2>/dev/null' _ "$payload" "$WS/proj" "$WS/hk/dome-guard.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"permissionDecision":"ask"'* ]]
+}
+
 @test "sin registro, si grep falla, pregunta en vez de dejar pasar (falla cerrado, Codex r3d)" {
   unset SAVIA_SPACE_DOMES_FILE SAVIA_DOME_GRANTS_DIR
   mkdir -p "$WS/proj" "$WS/shimg"
