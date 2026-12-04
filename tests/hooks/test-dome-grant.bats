@@ -170,6 +170,24 @@ field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.ar
   [[ "$output" == *'"permissionDecision":"ask"'* ]]
 }
 
+@test "sin registro, un escape JSON en la llamada no salta la pregunta (dome\\u002dgrant.sh, Codex r3i)" {
+  unset SAVIA_SPACE_DOMES_FILE SAVIA_DOME_GRANTS_DIR
+  mkdir -p "$WS/proj"
+  hook="$REPO_ROOT/.claude/hooks/dome-guard.sh"
+  # JSON válido: el núcleo decodifica la secuencia de escape (barra, u, 002d) como «-» y ve el guion de la concesión.
+  bs=$(printf '\134')
+  payload='{"tool_name":"Bash","tool_input":{"command":"bash scripts/dome'"${bs}"'u002dgrant.sh g"},"cwd":"'"$WS/proj"'"}'
+  [[ "$payload" == *"${bs}u002d"* ]]
+  run bash -c 'printf "%s" "$1" | CLAUDE_PROJECT_DIR="$2" bash "$3"' _ "$payload" "$WS/proj" "$hook"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"permissionDecision": "ask"'* ]]
+  # Negativo: una orden normal sin escapes sigue pasando sin decisión.
+  normal='{"tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"'"$WS/proj"'"}'
+  run bash -c 'printf "%s" "$1" | CLAUDE_PROJECT_DIR="$2" bash "$3"' _ "$normal" "$WS/proj" "$hook"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *permissionDecision* ]]
+}
+
 @test "sin registro, si grep falla, pregunta en vez de dejar pasar (falla cerrado, Codex r3d)" {
   unset SAVIA_SPACE_DOMES_FILE SAVIA_DOME_GRANTS_DIR
   mkdir -p "$WS/proj" "$WS/shimg"
