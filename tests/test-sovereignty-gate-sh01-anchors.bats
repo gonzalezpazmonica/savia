@@ -45,6 +45,16 @@ PYEOF
 
 teardown() {
   [[ -n "${DAEMON_PID:-}" ]] && kill "$DAEMON_PID" 2>/dev/null || true
+  # P1-1 de la revision: ningun daemon falso de este test puede sobrevivirle
+  # (un huerfano cuelga bats y falsea las aserciones siguientes).
+  sleep 0.2
+  local left
+  left=$(pgrep -f "$WORK/fake-daemon.py" || true)
+  if [[ -n "$left" ]]; then
+    kill $left 2>/dev/null || true
+    echo "daemon falso huerfano: $left" >&2
+    return 1
+  fi
 }
 
 # run_gate <ruta> <entidad...>
@@ -186,6 +196,13 @@ run_gate() {
   [ "$status" -eq 2 ]
 }
 
+@test "SH01 aislamiento: dos llamadas seguidas hablan con daemons distintos" {
+  run_gate "/srv/app/mod.py" "System.IO"
+  [ "$status" -eq 0 ]
+  run_gate "/srv/app/mod.py" "Amazon.com"
+  [ "$status" -eq 2 ]
+}
+
 @test "SH01 prohibido: organizacion con TLD mezclada con codigo bloquea" {
   run_gate "/srv/app/mod.py" "System.IO" "Amazon.com"
   [ "$status" -eq 2 ]
@@ -194,6 +211,16 @@ run_gate() {
 @test "SH01 permitido: namespaces cuyo ultimo segmento coincide con un TLD (System.IO, System.Net)" {
   run_gate "/srv/app/mod.py" "System.IO" "System.Net" "System.Net.Http" "System.IO.Compression"
   [ "$status" -eq 0 ]
+}
+
+@test "SH01 permitido (P2-1): namespaces .NET que acaban en AI/App en mayuscula" {
+  run_gate "/srv/app/mod.py" "Microsoft.Extensions.AI" "Azure.AI" "Microsoft.AspNetCore.App"
+  [ "$status" -eq 0 ]
+}
+
+@test "SH01 prohibido (P2-1): 'Amazon.COM' (TLD en mayusculas) sigue BLOQUEADA" {
+  run_gate "/srv/app/mod.py" "Amazon.COM"
+  [ "$status" -eq 2 ]
 }
 
 @test "SH01 permitido: 'github.com' (lista explicita) y namespaces largos siguen permitidos" {
