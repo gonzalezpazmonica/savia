@@ -18,6 +18,8 @@ ci.yml	bats-tests	Agent permission levels gate	scripts/validate-agent-permission
 ci.yml	bats-tests	Generated artifacts fresh	scripts/validate-ci-local.sh	desconocido
 ci.yml	bats-tests	Generate BATS dependency map	scripts/ci-bats-deps.sh	desconocido
 ci.yml	bats-tests	Select BATS tests based on changes	scripts/ci-select-bats.sh	desconocido
+ci.yml	bats-tests	Run suites changed by the PR (skip = failure)	scripts/ci-changed-suites.sh	desconocido
+ci.yml	bats-tests	Run suites changed by the PR (skip = failure)	scripts/ci-run-suites.sh	desconocido
 ci.yml	bats-tests	Run test quality audit	scripts/audit-test-quality.sh	desconocido
 ci.yml	bats-tests	Gate: Test Quality (SPEC-055 — all tests >= 80)	scripts/ci-test-quality-gate.sh	desconocido
 ci.yml	bats-tests	Run coverage report	scripts/coverage-report.sh	desconocido
