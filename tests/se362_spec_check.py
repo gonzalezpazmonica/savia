@@ -17,6 +17,7 @@ Cubre los hallazgos de la revisión independiente r1:
 - P2-4: si el deny de escritura en `~/.savia/merge-sprint/` no está versionado en `.claude/settings.json`,
   la fila de la credencial compartida de §E.6 lo declara requisito de instalación y su residuo cubre la
   máquina sin ese deny.
+- P1: el OK externo solo sirve para el SHA exacto; cualquier cabeza movida requiere una revisión nueva.
 Límite declarado: lo textual solo prueba que la regla está escrita, no que el código la cumpla.
 """
 import fnmatch
@@ -92,6 +93,18 @@ def check_p1_1(am, root, rows):
         err("P1-1: falta el AC «opencode.json sola → tier 4, core true»")
 
 
+def check_external_sha(am):
+    e4 = section(am, "E.4 Requisitos acumulados de una PR tier 4 no núcleo")
+    if not re.search(r"\*\*Cabeza movida\.\*\*[^\n]*OK externo solo vale para el SHA exacto revisado", e4, re.I):
+        err("P1: §E.4 debe limitar el OK externo al SHA exacto revisado")
+    if not re.search(r"cualquier cabeza nueva,\s*incluido un merge de `main`, exige un OK nuevo", e4, re.I):
+        err("P1: §E.4 debe exigir un OK nuevo para cualquier cabeza, incluido un merge de main")
+    if re.search(r"(?:vale|val[eé]|reutiliza|conserva|hereda)[^\n]{0,100}(?:equivalen|merge de `main`)[^\n]{0,100}OK externo", e4, re.I):
+        err("P1: §E.4 permite conservar el OK externo por equivalencia")
+    if re.search(r"equivalen[^\n]{0,100}OK externo sigue valiendo", am, re.I):
+        err("P1: la spec afirma que la equivalencia conserva el OK externo")
+
+
 def in_core(rows, path):
     pl = path.lower()
     for paths in rows.values():
@@ -119,8 +132,16 @@ def executor_deps(root):
         if f != "scripts/merge-sprint.sh":
             body = re.split(r'\n\[\[ "\$\{BASH_SOURCE\[0\]\}" == "\$0" \]\] \|\| return 0', body)[0]
             deps.update("scripts/" + x for x in re.findall(r"\bscripts/([\w.-]+\.txt)\b", body))
-        for x in re.findall(r"\$ROOT/scripts/([\w.-]+)", body):
-            deps.add("scripts/" + x)
+        used = set(re.findall(r"\$ROOT/scripts/([\w.-]+)", body))
+        # Los gates reciben la raíz congelada o temporal como $2/$fr/$x; también son código
+        # de gobernanza aunque el ejecutable no use la ruta literal bajo $ROOT.
+        used.update(re.findall(r"\$[A-Za-z_][\w]*?/scripts/([\w.-]+)", body))
+        used.update(re.findall(r"\$\d+/scripts/([\w.-]+)", body))
+        for x in used:
+            path = "scripts/" + x
+            deps.add(path)
+            if os.path.isfile(os.path.join(root, path)):
+                todo.append(path)
         for x in re.findall(r'source "\$ROOT/scripts/([\w.-]+\.sh)"', body):
             todo.append("scripts/" + x)
     return deps
@@ -132,6 +153,14 @@ def check_p2_1(am, root, rows):
             err("P2-1: el ejecutor usa %s y no está en la tabla del núcleo" % d)
     if not in_core(rows, "scripts/derived_canon.py") and "derived_canon.py" not in am:
         err("P2-1: derived_canon.py fuera del núcleo sin motivo escrito")
+
+
+def check_merge_gates_core(rows):
+    for path in ("scripts/confidentiality-scan.sh", "scripts/propuestas-index-gen.sh",
+                 "scripts/roadmap.sh", "scripts/generate-blocklist.sh",
+                 "scripts/confidentiality-allowlist.txt", "scripts/confidentiality-blocklist.txt"):
+        if not in_core(rows, path):
+            err("P2-1: gate %s no está en la tabla del núcleo" % path)
 
 
 def check_p2_2(rows):
@@ -196,7 +225,9 @@ def main():
     if not rows:
         err("no se encuentra la tabla del núcleo (filas N1..)")
     check_p1_1(am, root, rows)
+    check_external_sha(am)
     check_p2_1(am, root, rows)
+    check_merge_gates_core(rows)
     check_p2_2(rows)
     check_p2_3(am, rows)
     check_p2_4(am, root)

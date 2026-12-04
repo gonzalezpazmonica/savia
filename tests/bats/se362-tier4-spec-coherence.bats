@@ -62,18 +62,18 @@ PY
   [[ "$output" == *"is_core ⇒ tier 4"* ]]
 }
 
-@test "P1-1: §E.7 no sube opencode.json → falla" {
-  mutate "$MS" '(- `scripts/risk-tier.py`:(?:(?!\n- )[\s\S])*?)`opencode\.json`' '\1`otro.json`'
-  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"opencode.json (N7) es tier 1"* ]]
-}
-
 @test "P1-1: sin AC de opencode.json sola → falla" {
   mutate "$MS" '`opencode\.json` sol' '`opencode.json` junto a otra'
   run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
   [ "$status" -eq 1 ]
   [[ "$output" == *"opencode.json sola"* ]]
+}
+
+@test "P1: reintroducir la equivalencia del SHA externo → falla" {
+  mutate "$MS" '(?i)cualquier cabeza nueva,\s*incluido un merge de `main`, exige un OK nuevo' 'una cabeza equivalente tras un merge de `main` conserva el OK externo'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"P1:"* ]]
 }
 
 @test "P2-1: derived.sh fuera de la tabla del núcleo → falla" {
@@ -88,6 +88,24 @@ PY
   run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
   [ "$status" -eq 1 ]
   [[ "$output" == *"P2-1: el ejecutor usa scripts/derived-paths.txt"* ]]
+}
+
+@test "P2-1: confidentiality-scan.sh fuera del núcleo → falla" {
+  mutate "$MS" '(\| N14 \|[^\n]*)`scripts/confidentiality-scan\.sh`' '\1`scripts/confidentiality-check.sh`'
+  run python3 -I "$CHECK" "$MS" "$REPO_ROOT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/confidentiality-scan.sh"* ]]
+}
+
+@test "N14-N17: scripts de los gates de merge son núcleo; una ruta vecina no lo es" {
+  for path in scripts/confidentiality-scan.sh scripts/propuestas-index-gen.sh scripts/roadmap.sh scripts/generate-blocklist.sh scripts/confidentiality-allowlist.txt scripts/confidentiality-blocklist.txt; do
+    run python3 "$REPO_ROOT/scripts/risk-tier.py" --diff "$path" --json
+    [ "$status" -eq 0 ]
+    [[ "$output" == *'"tier": 4'* && "$output" == *'"core": true'* ]]
+  done
+  run python3 "$REPO_ROOT/scripts/risk-tier.py" --diff scripts/confidentiality-scan.sh.md --json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"core": false'* ]]
 }
 
 @test "P2-1: derived_canon.py sin motivo → falla" {

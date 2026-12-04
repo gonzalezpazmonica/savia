@@ -145,11 +145,15 @@ Lista exacta (la fija la operadora; en el código vive como constante de `risk-t
 | N6 | `CLAUDE.md` y `AGENTS.md` en la raíz | contienen la Regla 8 y su equivalente para OpenCode (el contrato de autonomía: «decision authority remains human») |
 | N7 | `.claude/settings*.json` en `.claude/` (no en subdirectorios) y `opencode.json` | permisos y deny de los dos frontends |
 | N8 | `scripts/merge-sprint-policy.py` | grant de política del sprint (SE-512) |
-| N9 | `scripts/f5-state.sh`, `scripts/merge-registry-resolve.py`, `scripts/derived.sh`, `scripts/derived-paths.txt` | piezas del ejecutor: reconciliación de merges y equivalencia de cabezas. `derived.sh` lo carga `merge-sprint.sh` con `source` y, con `derived-paths.txt`, fija el conjunto D que decide si una cabeza movida es equivalente sin juez, es decir, si el OK externo sigue valiendo (§E.4) |
+| N9 | `scripts/f5-state.sh`, `scripts/merge-registry-resolve.py`, `scripts/derived.sh`, `scripts/derived-paths.txt` | piezas del ejecutor: reconciliación de merges y cálculo de equivalencia de cabezas; `derived.sh` lo carga `merge-sprint.sh` con `source` |
 | N10 | `scripts/operator-grant.sh`, `config/operator-grant-signers`, `scripts/push-pr.sh` | grant de merge de SE-343 y su raíz de confianza |
 | N11 | `docs/rules/domain/savia-core.md`, `scripts/generate-savia-core.py` | copia generada de las reglas de autonomía que se carga en cada turno |
 | N12 | `.github/workflows/**` | definen la CI que §E.4 exige en verde: una PR que los cambie correría su propia versión |
 | N13 | `docs/rules/domain/savia-ethical-principles.md` | **provisional, pendiente de la operadora (§E.10)**: §3 y §9 («la IA propone, el humano dispone») definen autoridad. Mientras ella no decida, cuenta como núcleo (lo más restrictivo) |
+| N14 | `scripts/confidentiality-scan.sh` | gate de confidencialidad ejecutado antes del merge |
+| N15 | `scripts/propuestas-index-gen.sh`, `scripts/roadmap.sh` | gates que regeneran y validan el índice de propuestas y la hoja de ruta antes del merge |
+| N16 | `scripts/generate-blocklist.sh` | genera la blocklist usada por N14; cambiarlo altera el resultado del gate de confidencialidad |
+| N17 | `scripts/confidentiality-allowlist.txt`, `scripts/confidentiality-blocklist.txt` | listas de control que determinan excepciones y patrones vetados del gate N14 |
 
 N1-N7 los enumeró la operadora (N7 añade `opencode.json`, el fichero de permisos de OpenCode, por
 simetría con los de `.claude`; N6 añade `AGENTS.md`, la regla de autoridad humana de OpenCode, por la
@@ -157,6 +161,7 @@ misma simetría: hasta ahora se listaba como tier 4 en `autonomous-safety-merge-
 clasificador lo dejaba en tier 1). N8-N13 los añade esta enmienda aplicando su criterio («todo lo que
 define quién fusiona y con qué autoridad»); cada uno lleva su motivo. Si la operadora quita alguno, se quita
 de la constante y de esta tabla en la misma PR.
+N14-N17 son scripts y listas de control ejecutados por los gates de `merge-sprint.sh`; también se fijan en el núcleo.
 
 Fuera del núcleo, a propósito: las specs (`docs/specs/**`, incluida esta). El ejecutor no las lee; lo
 que manda es el código y las reglas N5. También `scripts/derived_canon.py`: el ejecutor no lo llama (la
@@ -263,11 +268,9 @@ nuevas revisiones de Claude y un `external-review` nuevo. Repetir `external-revi
 no borra el HOLD: con un solo HOLD registrado, la PR queda retenida (impide «comprar» veredictos
 relanzando hasta que salga APPROVE).
 
-**Cabeza movida.** Si `S` ≠ el SHA del OK externo, solo vale si `S` es equivalente **sin juez** (un
-merge de `main`, §2.6 de SE-433). Cualquier delta que necesitaría juez aparca la PR
-(`externo_obsoleto`) en vez de pedir juez: el juez es Claude y no puede sustituir al externo. Esta es
-una decisión de diseño de esta enmienda; si la operadora prefiere SHA exacto sin equivalencia, se
-quita la equivalencia y se aparca siempre.
+**Cabeza movida.** El OK externo solo vale para el SHA exacto revisado. Cualquier cabeza nueva,
+incluido un merge de `main`, exige un OK nuevo antes de entrar al manifiesto o fusionarse. Una cabeza
+distinta aparca la PR (`externo_obsoleto`); no se hereda el OK por equivalencia sin juez.
 
 **El núcleo nunca entra en `merge-sprint`**, diga lo que diga `allowed_tiers`: el ejecutor lo rechaza
 por código, no por política. `push-pr.sh --merge` sigue rechazando tier ≥ 3: el camino de tier 4 no

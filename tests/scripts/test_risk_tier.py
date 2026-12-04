@@ -8,8 +8,24 @@ Ref: SE-362 — gradación de riesgo para auto-merge
 """
 import importlib.util
 from pathlib import Path
+import unittest
 
-import pytest
+try:
+    import pytest
+except ModuleNotFoundError:  # permite ejecutar el caso de gobernanza con unittest si pytest no está instalado
+    class _Mark:
+        @staticmethod
+        def parametrize(*args, **kwargs):
+            return lambda test: test
+
+    class _PytestCompat:
+        mark = _Mark()
+
+        @staticmethod
+        def fixture(*args, **kwargs):
+            return lambda fixture: fixture
+
+    pytest = _PytestCompat()
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "risk-tier.py"
@@ -112,6 +128,25 @@ def test_core_classification_includes_mixed_prs_and_excludes_near_misses(rt):
         result = rt.classify([path])
         assert result["core"] is False
         assert result["tier"] == 4
+
+
+def test_core_governance_includes_merge_sprint_gate_scripts(rt):
+    for path in (
+        "scripts/confidentiality-scan.sh",
+        "scripts/propuestas-index-gen.sh",
+        "scripts/roadmap.sh",
+        "scripts/generate-blocklist.sh",
+        "scripts/confidentiality-allowlist.txt",
+        "scripts/confidentiality-blocklist.txt",
+    ):
+        result = rt.classify([path])
+        assert result["tier"] == 4, path
+        assert result["core"] is True, path
+
+
+class RiskTierUnittest(unittest.TestCase):
+    def test_merge_sprint_gate_scripts_are_core(self):
+        test_core_governance_includes_merge_sprint_gate_scripts(_load())
 
 
 def test_name_status_uses_both_paths_for_rename_and_delete(rt):

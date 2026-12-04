@@ -11,7 +11,7 @@ setup() {
   cat > "$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
-  *'pr view 7 '* ) printf '{"author":{"login":"author"},"headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}\n' ;;
+  *'pr view 7 '* ) printf '{"author":{"login":"author"},"headRefOid":"%s"}\n' "${HEAD_SHA:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}" ;;
   *'pulls/7/files'*) printf 'modified\tsrc/file.py\t\n' ;;
   *'pulls/7/reviews'*) printf '[{"id":41,"commit_id":"%s","state":"%s","user":{"login":"%s"}}]\n' "${REVIEW_SHA:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}" "${REVIEW_STATE:-APPROVED}" "${REVIEWER:-reviewer}" ;;
   'api user') printf '{"login":"sprint"}\n' ;;
@@ -42,6 +42,13 @@ teardown() { rm -rf "$T"; }
   export REVIEW_SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
   run bash "$SCRIPT" external-check 7 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   [ "$status" -eq 3 ]
+}
+
+@test "cualquier cabeza nueva requiere OK ligado al nuevo SHA" {
+  export HEAD_SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  run bash "$SCRIPT" external-check 7 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"sin OK externo válido"* ]]
 }
 
 @test "rechaza P2 bloqueante registrado como revisión ordinaria" {

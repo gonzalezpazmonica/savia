@@ -42,6 +42,10 @@ GOVERNANCE_EXACT = (
     # SE-343: raíz de confianza del grant de merge y quien lo verifica y lo usa.
     # Un PR que los cambie no se mergea sin la operadora (merge-sprint excluye tier 4).
     "config/operator-grant-signers", "scripts/operator-grant.sh", "scripts/push-pr.sh",
+    # Gates y herramientas que fijan el resultado del merge-sprint.
+    "scripts/confidentiality-scan.sh", "scripts/generate-blocklist.sh",
+    "scripts/confidentiality-allowlist.txt", "scripts/confidentiality-blocklist.txt",
+    "scripts/propuestas-index-gen.sh", "scripts/roadmap.sh",
     # SE-511 S2 (revisión de seguridad de #1527, P1-1): el bloque que se carga en cada turno con
     # las reglas de autonomía y honestidad, y el generador que decide qué regiones entran en él.
     "docs/rules/domain/savia-core.md", "scripts/generate-savia-core.py",
@@ -73,6 +77,10 @@ CORE_EXACT = (
     "scripts/merge-sprint-policy.py", "scripts/f5-state.sh",
     "scripts/merge-registry-resolve.py", "scripts/derived.sh", "scripts/derived-paths.txt",
     "scripts/operator-grant.sh", "config/operator-grant-signers", "scripts/push-pr.sh",
+    # Scripts que merge-sprint ejecuta como gates y el generador de la blocklist del escáner.
+    "scripts/confidentiality-scan.sh", "scripts/generate-blocklist.sh",
+    "scripts/propuestas-index-gen.sh", "scripts/roadmap.sh",
+    "scripts/confidentiality-allowlist.txt", "scripts/confidentiality-blocklist.txt",
     "docs/rules/domain/savia-core.md", "scripts/generate-savia-core.py",
     "docs/rules/domain/savia-ethical-principles.md",
 )
