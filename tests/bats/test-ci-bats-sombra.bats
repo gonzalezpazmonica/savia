@@ -407,3 +407,44 @@ matriz() {
   [ "$status" -eq 3 ]
   [[ "$output" == *"job inesperado en el run de la sombra: BATS sombra / post"* ]]
 }
+
+# Cobertura: una matriz recortada con un run coherente con ella (la PR que recorta el piloto) tampoco da verde.
+matriz_coherente() {
+  local d="$TMP/c$RANDOM"
+  mkdir -p "$d/raiz/.github/workflows" "$d/raiz/scripts"
+  cp "$ROOT/.github/workflows/ci.yml" "$d/raiz/.github/workflows/"
+  cp "$CMP" "$d/raiz/scripts/"
+  sed "s/grupo: \[fijos-a, fijos-b, post, b0, b1, b2, b3\]/grupo: [$1]/" "$WF" > "$d/raiz/.github/workflows/bats-sombra.yml"
+  python3 -I "$GEN" "$d/fx" "$d/raiz"
+  run python3 "$CMP" abc1234 --fixture "$d/fx" --raiz "$d/raiz"
+}
+
+@test "cobertura: una matriz sin post, con el run generado desde ella, no da equivalencia" {
+  matriz_coherente "fijos-a, fijos-b, b0, b1, b2, b3"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"etapa de ci.yml sin cubrir en la sombra: Run test quality audit"* ]]
+  [[ "$output" != *"Equivalencia:** sí"* ]]
+}
+
+@test "cobertura: una matriz sin fijos-b, con el run generado desde ella, no da equivalencia" {
+  matriz_coherente "fijos-a, post, b0, b1, b2, b3"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"etapa de ci.yml sin cubrir en la sombra: Dome guard parity (SE-436 S5)"* ]]
+}
+
+@test "cobertura: el reparto vigente completo sigue dando equivalencia (las subidas y la ejecución dinámica son sustituciones de diseño)" {
+  matriz_coherente "fijos-a, fijos-b, post, b0, b1, b2, b3"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Sin incidencias"* ]]
+}
+
+@test "honestidad: con jobs ausentes la sección de evidencia no dice «Sin incidencias»" {
+  comparar sin-b2
+  [[ "$output" != *"Sin incidencias"* ]]
+}
+
+@test "invalid: sin --fixture un SHA corto se rechaza (la API solo casa con el SHA completo)" {
+  run python3 "$CMP" 4f36f7e1aeda --raiz "$ROOT"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"40"* ]]
+}
