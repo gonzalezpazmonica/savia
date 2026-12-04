@@ -135,3 +135,4 @@ ls -la output/security-benchmarks/
 - `scripts/security-benchmark-metrics.py` — calculo de precision/recall/F1
 - `tests/fixtures/security-benchmark/` — fixtures locales
 - `docs/propuestas/SPEC-032-security-benchmarks.md` — spec completa
+

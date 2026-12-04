@@ -37,3 +37,4 @@ con >=5 usos de jq. No bloquea.
 ## Referencia
 
 Origen: SE-253 Slice 7. Detectado en auditoría: 28 scripts con >=5 usos de jq (top: test-workspace.sh 35).
+

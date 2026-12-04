@@ -235,3 +235,4 @@ rm -f "$BAK"
 echo "TRANSITION: $CURRENT → $TO (id=$ID actor=$ACTOR)"
 $REVERT && exit 5
 exit 0
+

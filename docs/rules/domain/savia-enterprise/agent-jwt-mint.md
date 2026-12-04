@@ -299,3 +299,4 @@ Despues de verificar que el flujo JWT funciona durante 1 sprint completo:
 
 Invariante: mientras PAT files existan en disco (aunque gitignored), siguen siendo
 validos como fallback. El hook solo bloquea escrituras nuevas a paths no-gitignored.
+

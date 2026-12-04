@@ -64,3 +64,4 @@ Default: reads data if present; no active data collection.
 - `output/agent-trace/*.jsonl` — agent trace logs (schema_version 2)
 - `data/agent-actuals.jsonl` — predicted vs actual agent hours (SE-013)
 - `output/**/*.review.crc` — Court verdicts per PR (SE-021)
+

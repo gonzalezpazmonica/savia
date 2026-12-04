@@ -264,3 +264,4 @@ bun .opencode/plugins/__tests__/guard-corpus-cli.ts < tests/corpus/egress/cases.
 ## Aprobación
 
 Pendiente. La decisión «Spec primero» del 2026-11-28 pide la spec; aprobarla es otra decisión de la operadora.
+

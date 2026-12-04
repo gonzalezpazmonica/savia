@@ -91,3 +91,4 @@ Recomendación: máximo 3 hooks con Layer 2 activo en producción.
 - SPEC-151: Evals CI (plugins `prompt` necesitan eval continua)
 - SPEC-142: Plugin tool.execute.before (primer caso del patrón)
 - SPEC-192: Anti-adulation (`sycophancy-strip` candidato prioritario)
+

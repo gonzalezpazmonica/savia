@@ -297,3 +297,4 @@ Confirmadas el 2026-11-13 por pregunta interactiva («Confirmo todo como está»
 ## Aprobación
 
 **Aprobada por la operadora el 2026-11-13** por pregunta interactiva («Confirmo todo como está»), con las escenas y las decisiones 1 a 5. Falta la confirmación del prototipo (S0): S1 no se pone en curso sin ella (SE-505). S3 espera además a SE-518 en `main`. Se formaliza al fusionar (SE-488).
+

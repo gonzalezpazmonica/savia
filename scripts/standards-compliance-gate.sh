@@ -173,3 +173,4 @@ else
 fi
 
 [[ -z "$FAILED" ]] && exit 0 || exit 1
+

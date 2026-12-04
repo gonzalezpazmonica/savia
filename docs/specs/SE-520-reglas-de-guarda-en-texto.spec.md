@@ -306,3 +306,4 @@ Ninguna fase arranca antes de la slice de SE-510 de la que depende.
 ## Aprobación
 
 Pendiente. La operadora aprobó la **idea** el 2026-11-12; esta spec está en PROPOSED hasta que confirme las escenas y responda Q1 y Q2.
+

@@ -478,3 +478,4 @@ AC-1 y AC-5 originales quedan sustituidos; AC-3 y AC-4 pasan a F3b sin cambios.
 
 - **D1 — R7 en el aparcado.** (a) Quitar R7 del aparcado: F2 sigue su curso porque R7 no depende de SE-493 (recomendada). (b) Mantenerlo aparcado con F3.
 - **D2 — F3.** (a) Aprobar F3a sobre las reservas F5 y el ledger del merge-sprint, con las pérdidas declaradas (recomendada: el único efecto con registro y riesgo real hoy es la fusión). (b) Retirar F3 y dejar que `reconcile` informe solo de runs abiertos, sin clasificar nada. (c) Mantenerla aparcada hasta que exista un caso real de efecto incierto fuera de las fusiones.
+

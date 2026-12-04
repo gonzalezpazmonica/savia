@@ -130,3 +130,4 @@ funcionan en ambos frontends con la misma sintaxis /nombre-comando.
 - .opencode/install.sh - instalador legacy (wrapper)
 - docs/propuestas/SPEC-INSTALLER-OPENCODE-MIGRATION.md - spec completa
 - docs/rules/domain/provider-agnostic-env.md - variables de entorno
+

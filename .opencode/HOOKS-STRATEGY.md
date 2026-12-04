@@ -124,3 +124,4 @@ estos hooks solo ejecutan en Claude Code nativo y en LocalAI emergency mode (SPE
 
 Para regenerar: `bash scripts/hooks-coverage-matrix.sh`
 Para verificar drift: `bash scripts/hooks-coverage-matrix.sh --check`
+

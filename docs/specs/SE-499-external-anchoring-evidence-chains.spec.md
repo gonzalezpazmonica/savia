@@ -249,3 +249,4 @@ Revertir S1–S3 devuelve `verify_chain` y la salida actual. Los ficheros de anc
 ### Portability classification
 
 - [x] **PURE_BASH**: bash más Python stdlib (`hashlib`, `json`, `subprocess` para `ssh-keygen` y `git`), sin bindings de frontend.
+

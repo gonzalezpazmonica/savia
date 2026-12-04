@@ -118,3 +118,4 @@ fi
 
 green "PASS: all judges have documented routing policy"
 exit 0
+

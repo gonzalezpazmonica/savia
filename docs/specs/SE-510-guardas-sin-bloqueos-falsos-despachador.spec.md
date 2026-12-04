@@ -237,3 +237,4 @@ APPROVED por la operadora el 2026-11-09 por pregunta interactiva («Savia Viva +
 ## Enmienda 2026-11-20 — perfil de hooks (K11-a)
 
 Retirada/enmienda 2026-11-20 por decisión de la operadora (pregunta interactiva). `scripts/hook-profile.sh set` ya no guarda el perfil en un fichero de la carpeta personal: valida el nombre e indica cómo exportar `SAVIA_HOOK_PROFILE`, que es lo único que leen los hooks. Un fichero que los hooks leyeran permitiría a un agente bajar las protecciones escribiéndolo. No cambia el estado de esta spec. Queda fuera: que `minimal` conserve los bloqueos de `sudo` y del commit en `main` (K11-b, toca `.claude/hooks/`).
+

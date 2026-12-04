@@ -291,3 +291,4 @@ S0 S, S1 S, S2 S, S3 S. Total M.
 ## Aprobación
 
 PROPOSED. La aprueba la operadora en la PR de esta spec. D8.1, D8.2 y D8.3 se deciden en esa revisión.
+

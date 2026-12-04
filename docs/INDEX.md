@@ -131,3 +131,4 @@ bash scripts/docs-audit.sh --output auto
 ---
 
 _Actualizado: 2026-06-24 · Maintainer: Savia (scripts/docs-audit.sh)_
+

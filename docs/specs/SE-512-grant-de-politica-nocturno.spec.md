@@ -762,3 +762,4 @@ Aplica la enmienda propuesta el 2026-11-09 (repriorización tras Savia Viva R6).
 2. El uso único de R2.8 de SE-488 se lee aquí como «la activación»; hay que confirmarlo con su verificador.
 3. Si SE-496 acepta el recibo de SE-488 como factor, la proyección de S6 es posible; si no, S6 no se hace.
 4. Si el aviso de parón por regresión debe ser pasivo (cola de la mañana, lo que propone el prototipo) o sonar en el móvil.
+

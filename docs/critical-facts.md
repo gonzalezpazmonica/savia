@@ -13,3 +13,4 @@
 ## Política
 
 Detalle completo en `docs/rules/domain/critical-facts-anchor.md`.
+

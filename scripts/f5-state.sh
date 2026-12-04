@@ -61,3 +61,4 @@ case "$CMD" in
     [[ -f "$F" ]] && jq -r .state "$F" || echo "none"; exit 0 ;;
   *) echo "uso: f5-state.sh reserve|mark_submitted|close|release|status [op] [key]"; exit 1 ;;
 esac
+

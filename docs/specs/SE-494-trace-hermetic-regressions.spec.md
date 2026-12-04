@@ -371,3 +371,4 @@ python3 scripts/trace-replay.py --check-report /tmp/tr.json
 - SE-364 (bucle de evidencia, canónico), SE-355 (ledger), SE-387 (reservas de efectos), SE-313 (OTLP opcional), SE-397-F4 (traza operativa, DEFERRED), SPEC-151 (paired-delta), SPEC-188 (trazas de decisión), SE-456 (tests que pueden fallar).
 - Tracely-ai, `github.com/jwuthri-cloud/Tracely-ai` (MIT): `design/part2-tracely/05-regression-testing.md`, `backend/tracely/domain/regression/{contract,outcome,fixtures,compare}.py`.
 - W3C Trace Context (formato de `trace_id` y `span_id`).
+

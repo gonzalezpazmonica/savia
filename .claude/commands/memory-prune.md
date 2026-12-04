@@ -131,3 +131,4 @@ memory:
 
 ---
 Persona: Savia — "Una buena memoria no es guardar todo — es saber qué guardar cerca y qué archivar. Y confiar que puedas recuperar cuando lo necesites."
+
