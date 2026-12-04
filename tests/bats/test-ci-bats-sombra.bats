@@ -448,3 +448,11 @@ matriz_coherente() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"40"* ]]
 }
+
+@test "seguridad: todo checkout del workflow sombra desactiva persist-credentials (el código de la PR no ve el token)" {
+  wf="$BATS_TEST_DIRNAME/../../.github/workflows/bats-sombra.yml"
+  n_checkout=$(grep -c 'uses: actions/checkout@' "$wf")
+  n_off=$(grep -cE '^\s+persist-credentials: false\s*$' "$wf" || true)
+  [ "$n_checkout" -gt 0 ]
+  [ "$n_off" -eq "$n_checkout" ]
+}
