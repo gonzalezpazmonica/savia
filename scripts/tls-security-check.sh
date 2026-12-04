@@ -2,13 +2,16 @@
 # SE-242 — TLS Security Check
 # Verifica configuración TLS/SSL de un host con testssl.sh (o Docker fallback)
 # También ejecuta wafw00f para detección de WAF si está disponible
-# Uso: ./scripts/tls-security-check.sh --host <hostname> [--port 443] [--severity MEDIUM]
+# Uso: ./scripts/tls-security-check.sh --host <hostname> [--port 443] [--severity MEDIUM] [--pqc-only]
+# Paso PQC: grupo de intercambio de claves negociado en TLS 1.3 (híbrido / clásico /
+# no_determinado) con openssl s_client; no depende de testssl.sh ni de Docker.
 set -uo pipefail
 
 # ── Defaults ──────────────────────────────────────────────────────────────────
 HOST=""
 PORT=443
 MIN_SEVERITY="MEDIUM"
+PQC_ONLY=false
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 OUTPUT_DIR="$REPO_ROOT/output/security"
@@ -20,12 +23,13 @@ while [[ $# -gt 0 ]]; do
     --host)    HOST="$2";         shift 2 ;;
     --port)    PORT="$2";         shift 2 ;;
     --severity) MIN_SEVERITY="$2"; shift 2 ;;
+    --pqc-only) PQC_ONLY=true;     shift ;;
     *) echo "ERROR: argumento desconocido: $1" >&2; exit 1 ;;
   esac
 done
 
 if [[ -z "$HOST" ]]; then
-  echo "Uso: $0 --host <hostname> [--port 443] [--severity HIGH|MEDIUM|LOW]" >&2
+  echo "Uso: $0 --host <hostname> [--port 443] [--severity HIGH|MEDIUM|LOW] [--pqc-only]" >&2
   exit 1
 fi
 
@@ -37,6 +41,49 @@ fi
 if [[ ! "$PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( PORT > 65535 )); then
   echo "ERROR: puerto inválido: $PORT" >&2
   exit 1
+fi
+
+# ── Paso PQC: grupo de intercambio de claves TLS 1.3 ──────────────────────────
+# Ofrece X25519MLKEM768 y X25519: si el servidor elige un grupo ML-KEM es híbrido;
+# si elige otro, clásico. Si el openssl local no soporta ML-KEM o no hay handshake,
+# es no_determinado con motivo: sin ML-KEM en el cliente nunca se ofrece el híbrido
+# y un resultado clásico sería falso.
+PQC_CLASS="no_determinado"
+PQC_GROUP=""
+PQC_REASON=""
+pqc_probe() {
+  if ! command -v openssl &>/dev/null; then
+    PQC_REASON="openssl no disponible en el equipo local"; return
+  fi
+  if ! openssl list -tls-groups 2>/dev/null | grep -qi 'X25519MLKEM768'; then
+    PQC_REASON="el openssl local no soporta ML-KEM (X25519MLKEM768); hace falta OpenSSL 3.5 o superior"; return
+  fi
+  local out="" t=""
+  command -v timeout &>/dev/null && t="timeout 15"
+  out=$($t openssl s_client -connect "${HOST}:${PORT}" -tls1_3 \
+    -groups X25519MLKEM768:X25519 </dev/null 2>&1) || true
+  # openssl 3.5 imprime «Negotiated TLS1.3 group» solo con grupos nuevos (híbridos);
+  # con un grupo clásico lo da en «Peer Temp Key: X25519, 253 bits» o «ECDH, secp256r1, ...».
+  PQC_GROUP=$(printf '%s\n' "$out" | sed -n 's/^Negotiated TLS1\.3 group: *\([A-Za-z0-9_-]*\).*/\1/p' | head -1)
+  if [[ -z "$PQC_GROUP" ]]; then
+    PQC_GROUP=$(printf '%s\n' "$out" | sed -n -e 's/^Peer Temp Key: *ECDH, *\([A-Za-z0-9_-]*\),.*/\1/p' \
+      -e 's/^Peer Temp Key: *\(X25519\|X448\),.*/\1/p' | head -1)
+  fi
+  if [[ -z "$PQC_GROUP" ]]; then
+    PQC_REASON="no se obtuvo un handshake TLS 1.3 con grupo negociado (servidor inaccesible o sin TLS 1.3)"; return
+  fi
+  if [[ "$PQC_GROUP" == *MLKEM* ]]; then
+    PQC_CLASS="hibrido"
+  else
+    PQC_CLASS="clasico"
+  fi
+}
+pqc_probe
+echo "PQC_KEX: ${PQC_CLASS} ${PQC_GROUP:-${PQC_REASON}}"
+PQC_JSON="{\"group\": \"${PQC_GROUP}\", \"class\": \"${PQC_CLASS}\", \"reason\": \"${PQC_REASON}\"}"
+if $PQC_ONLY; then
+  [[ "$PQC_CLASS" == "no_determinado" ]] && exit 2
+  exit 0
 fi
 
 # ── Preparar output dir ───────────────────────────────────────────────────────
@@ -92,6 +139,7 @@ if [[ "$TESTSSL_CMD" == "docker run --rm drwetter/testssl.sh" ]]; then
   "message": "testssl.sh not installed. Run manually: docker run --rm drwetter/testssl.sh --severity ${MIN_SEVERITY} ${HOST}:${PORT}",
   "findings": [],
   "grade": "UNKNOWN",
+  "pqc_kex": ${PQC_JSON},
   "waf": null
 }
 EOF
@@ -204,6 +252,7 @@ cat > "$REPORT_FILE" <<EOF
   "grade": "${GRADE}",
   "min_severity_filter": "${MIN_SEVERITY}",
   "findings": ${FINDINGS},
+  "pqc_kex": ${PQC_JSON},
   "waf": ${WAF_RESULT},
   "report_path": "${REPORT_FILE}"
 }
