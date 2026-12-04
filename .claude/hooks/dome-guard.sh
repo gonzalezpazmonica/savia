@@ -65,7 +65,9 @@ if [[ -z "${SAVIA_SPACE_DOMES_FILE:-}" ]] && absent "$BASE" && absent "${BASE%.j
   fi
   # Solo «no aparece» (grep 1) deja pasar; un error de grep (2 o más, o grep ausente) pregunta (falla cerrado;
   # contra-evaluación de Codex de #1784, r3d).
-  grep -qai 'dome-grant' "$PAYLOAD_TMP"; rc=$?
+  # El payload es JSON sin decodificar: un escape (barra+u, barra+/) puede esconder la mención («dome», escape de «-», «grant»)
+  # que el núcleo sí ve al decodificar. Cualquier escape va al núcleo, que decide (r3i).
+  grep -qaiE 'dome-grant|\\u|\\/' "$PAYLOAD_TMP"; rc=$?
   if [[ $rc -eq 1 && -n "${SAVIA_DOME_GRANTS_DIR:-}" ]]; then
     grep -qaF -- "$SAVIA_DOME_GRANTS_DIR" "$PAYLOAD_TMP"; rc=$?
   fi
