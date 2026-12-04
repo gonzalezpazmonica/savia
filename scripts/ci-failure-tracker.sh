@@ -41,13 +41,14 @@ _normalize_log() {
 }
 
 # _normalize_api_log <raw> <out>: API log (`ts msg`, no job/step columns) -> `step<TAB>msg`.
-# The step is the text of the latest `##[group]` header (e.g. "Run python3 -m unittest ...").
+# The step is the text of the latest `##[group]Run ...` header (e.g. "Run python3 -m unittest ...").
+# Other groups (runner setup, nested checkout groups such as "Fetching the repository") are not steps.
 _normalize_api_log() {
   awk 'BEGIN { step = "(sin paso)" } {
     sub(/\r$/, "")
     m = $0
     sub(/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]*Z ?/, "", m)
-    if (m ~ /^##\[group\]/) { step = substr(m, 10) }
+    if (m ~ /^##\[group\]Run /) { step = substr(m, 10) }
     print step "\t" m
   }' "$1" > "$2"
 }
@@ -101,11 +102,12 @@ _step_env() {
     }' "$1"
 }
 
-# _already_recorded <pr> <sha> <job_id>: true if good evidence is already stored
+# _already_recorded <pr> <sha> <job_id>: true if complete evidence is already stored
+# (`ausente` and `parcial` are retried on the next record)
 _already_recorded() {
   [[ -s "$FAIL_FILE" ]] || return 1
   jq -e --argjson pr "$1" --arg sha "$2" --arg job "$3" \
-    'select(.pr == $pr and .sha == $sha and .job_id == $job and .evidencia != "ausente")' \
+    'select(.pr == $pr and .sha == $sha and .job_id == $job and .evidencia == "presente")' \
     "$FAIL_FILE" >/dev/null 2>&1
 }
 
@@ -155,20 +157,34 @@ _record_red() {
       fi
     else
       local errs
-      # Skip the `##[group]Run` ... `##[endgroup]` block: it echoes the step script
-      # (e.g. `set -o pipefail`), which would match /fail/ without being a failure.
+      # Anchor on the first `##[error]` line: its step is the red step. Look for the
+      # failure only inside that step (the log may hold green noisy steps and nested
+      # checkout groups), skipping the `##[group]Run` echo of the script, green `✅`
+      # lines and substrings such as `pipefail` (whole words only). Prefer `❌`/`FAIL`
+      # style lines; the `##[error]` line itself is the fallback.
       errs=$(awk -F'\t' '
-        $2 ~ /^##\[group\]Run/ { skip = 1; next }
-        skip && $2 ~ /^##\[endgroup\]/ { skip = 0; next }
-        skip { next }
-        tolower($2) ~ /##\[error\]|error|fatal|fail/ && n < 5 { print; n++ }' "$norm")
+        { st[NR] = $1; ms[NR] = $2; if (!e && $2 ~ /^##\[error\]/) e = NR }
+        END {
+          if (!e) exit
+          s = e; while (s > 1 && st[s-1] == st[e]) s--
+          skip = 0; n = 0
+          for (i = s; i < e; i++) {
+            if (ms[i] ~ /^##\[group\]Run /) { skip = 1; continue }
+            if (skip && ms[i] ~ /^##\[endgroup\]/) { skip = 0; continue }
+            if (skip || ms[i] ~ /✅/) continue
+            if (ms[i] ~ /❌/ || ms[i] ~ /[A-Za-z](Error|Exception)([^A-Za-z]|$)/ || tolower(ms[i]) ~ /(^|[^a-z0-9_])(fail|failed|failure|failures|error|errors|fatal)([^a-z0-9_]|$)/) {
+              if (n < 5) { print st[i] "\t" ms[i]; n++ }
+            }
+          }
+          if (n == 0) print st[e] "\t" ms[e]
+        }' "$norm")
       if [[ -n "$errs" ]]; then
         paso=$(head -n1 <<< "$errs" | cut -f1)
         asercion=$(cut -f2- <<< "$errs")
       else
         evid="parcial"
-        motivo="sin líneas de error reconocibles; se guardan las últimas 5 líneas del log"
-        paso=$(tail -n1 "$norm" | cut -f1)
+        motivo="el log no contiene ninguna línea ##[error]; no se puede atribuir el fallo a un paso. Se guardan las últimas 5 líneas del log"
+        paso="(sin determinar)"
         asercion=$(tail -n5 "$norm" | cut -f2-)
       fi
       repro="sin orden automática: reproduce en local el paso '$paso' del job '$check' (workflow $workflow)"
