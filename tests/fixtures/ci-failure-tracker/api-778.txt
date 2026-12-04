@@ -27,7 +27,12 @@
 2026-12-04T11:00:06.0000004Z env:
 2026-12-04T11:00:06.0000005Z   BASELINE_MODE: strict
 2026-12-04T11:00:06.0000006Z ##[endgroup]
+2026-12-04T11:00:06.5000000Z ##[group]Installing helper tools
+2026-12-04T11:00:06.5000001Z helper tools ready
+2026-12-04T11:00:06.5000002Z ##[endgroup]
 2026-12-04T11:00:07.0000000Z ✅ All 127 hooks have set -uo pipefail
+2026-12-04T11:00:07.0000010Z ✅ No failures in lint
+2026-12-04T11:00:07.0000020Z running sub-checks under set -euo pipefail
 2026-12-04T11:00:07.0000001Z ❌ Contexto fijo (versioned): FAIL: versionado 3335 tokens > baseline 3334
 2026-12-04T11:00:07.0000002Z ❌ Contexto fijo total: FAIL: 9001 tokens > baseline 9000
 2026-12-04T11:00:08.0000000Z ##[error]Process completed with exit code 1.
