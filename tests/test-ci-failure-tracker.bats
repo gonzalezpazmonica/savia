@@ -306,6 +306,41 @@ _record() {
   [[ "$output" == *"Sin rojos registrados"* ]]
 }
 
+@test "last: varios rojos sin job_id se muestran todos (P2-2)" {
+  _record pr-sin-url 907
+  run bash scripts/ci-failure-tracker.sh last 907
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *"Job rojo: Externo A"* ]]
+  [[ "$output" == *"Job rojo: Externo B"* ]]
+}
+
+@test "last: avisa si hay registros posteriores en verde (P2-1)" {
+  _record pr-bats-rojo 900
+  _record pr-verde 900
+  run bash scripts/ci-failure-tracker.sh last 900
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *"AVISO"* ]]
+  [[ "$output" == *"1111111111111111111111111111111111111111"* ]]
+}
+
+@test "last: sin registros posteriores no avisa (P2-1)" {
+  _record pr-bats-rojo 900
+  run bash scripts/ci-failure-tracker.sh last 900
+  [[ "$output" != *"AVISO"* ]]
+}
+
+@test "last rechaza un pr no numerico (P2-4)" {
+  run bash scripts/ci-failure-tracker.sh last abc
+  [[ "$status" -ne 0 ]]
+  [[ "$output" == *"numérico"* ]]
+}
+
+@test "record cuenta rojos registrados, no rojos con evidencia (P2-4)" {
+  _record pr-sin-log 901
+  [[ "$output" == *"1 rojos registrados"* ]]
+  [[ "$output" != *"con evidencia"* ]]
+}
+
 @test "last requiere pr" {
   run bash scripts/ci-failure-tracker.sh last
   [[ "$status" -ne 0 ]]
