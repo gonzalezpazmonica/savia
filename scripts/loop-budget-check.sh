@@ -156,8 +156,8 @@ PAUSE_ON_WEEKEND="${PAUSE_ON_WEEKEND:-false}"
 LAST_RESET="${LAST_RESET:-}"
 
 # Fallo cerrado: un tope o un total que no sea entero no se evalúa (exit 1)
-is_uint "$DAILY_TOKEN_CAP" || die "daily_token_cap is not a non-negative integer in $BUDGET_FILE"
-is_uint "$TOKENS_USED_TODAY" || die "tokens_used_today is not a non-negative integer in $BUDGET_FILE"
+[[ "$DAILY_TOKEN_CAP" =~ ^[0-9]+$ ]] || die "daily_token_cap is not a non-negative integer in $BUDGET_FILE"
+[[ "$TOKENS_USED_TODAY" =~ ^[0-9]+$ ]] || die "tokens_used_today is not a non-negative integer in $BUDGET_FILE"
 DAILY_TOKEN_CAP=$((10#$DAILY_TOKEN_CAP))
 TOKENS_USED_TODAY=$((10#$TOKENS_USED_TODAY))
 
@@ -180,6 +180,7 @@ if [[ "$DO_UPDATE_TOKENS" == true ]]; then
     LAST_RESET="$TODAY"
   fi
 
+  [[ "$UPDATE_TOKENS_N" =~ ^[0-9]+$ ]] || die "--update-tokens is not a non-negative integer"
   NEW_TOTAL=$(( TOKENS_USED_TODAY + 10#$UPDATE_TOKENS_N ))
 
   if [[ "$DRY_RUN" == true ]]; then
