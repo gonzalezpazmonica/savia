@@ -97,7 +97,13 @@ SELECTED="$SELECTED $CORE"
 # enlaza ficheros con suites que los citan). Las de fuera de tests/bats/ las ejecuta ci-run-suites.sh.
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "$SELF_DIR/ci-changed-suites.sh" ]]; then
-  OWN=$(bash "$SELF_DIR/ci-changed-suites.sh" --base "$BASE_REF" 2>/dev/null | sed -n 's#^tests/bats/##p' || true)
+  # Si el listado falla no se sabe qué suites tocó la PR: se pide la suite completa (como sin .deps.json).
+  if ! OWN_ALL=$(bash "$SELF_DIR/ci-changed-suites.sh" --base "$BASE_REF"); then
+    echo "ERROR: ci-changed-suites.sh falló; no se puede saber qué suites tocó la PR" >&2
+    echo "FULL"
+    exit 1
+  fi
+  OWN=$(printf '%s\n' "$OWN_ALL" | sed -n 's#^tests/bats/##p')
   [[ -n "$OWN" ]] && SELECTED="$SELECTED $(echo "$OWN" | tr '\n' ' ')"
 fi
 
