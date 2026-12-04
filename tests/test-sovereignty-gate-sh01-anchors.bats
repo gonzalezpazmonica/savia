@@ -62,6 +62,12 @@ run_gate() {
   local path="$1"; shift
   local ents
   ents=$(printf '%s\n' "$@")
+  # Una llamada = un daemon propio: se mata el anterior y se elige puerto nuevo.
+  if [[ -n "${DAEMON_PID:-}" ]]; then
+    kill "$DAEMON_PID" 2>/dev/null || true
+    wait "$DAEMON_PID" 2>/dev/null || true
+  fi
+  PORT=$((20000 + RANDOM % 20000))
   FAKE_ENTITIES="$ents" python3 "$WORK/fake-daemon.py" "$PORT" &
   DAEMON_PID=$!
   local i
