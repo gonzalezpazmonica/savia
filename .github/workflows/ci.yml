@@ -507,11 +507,13 @@ jobs:
           SAVIA_REQUIRE_TS: "1"
           SELECT_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
         run: |
-          mapfile -t OWN < <(bash scripts/ci-changed-suites.sh --base "$SELECT_BASE" --outside-bats)
-          if [ "${#OWN[@]}" -eq 0 ]; then
+          # Asignación aparte: si el listado falla, el paso falla (mapfile con < <(...) descartaba su código).
+          LIST=$(bash scripts/ci-changed-suites.sh --base "$SELECT_BASE" --outside-bats)
+          if [ -z "$LIST" ]; then
             echo "No suites added or modified outside tests/bats/"
             exit 0
           fi
+          mapfile -t OWN <<< "$LIST"
           bash scripts/ci-run-suites.sh "${OWN[@]}"
 
       - name: "Run full BATS test suite (fallback)"
