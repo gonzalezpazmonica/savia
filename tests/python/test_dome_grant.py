@@ -92,7 +92,10 @@ class ActiveGrants(unittest.TestCase):
         fmt = "%Y-%m-%dT%H:%M:%S"
         ts = dg.time.time()
         emitida = dg.time.strftime(fmt, dg.time.localtime(ts - 3600))
-        end = dg.time.strftime("%Y-%m-%dT23:59:59", now)
+        # Igual que scripts/dome-grant.sh: la caducidad es el menor de 23:59:59 y emitida + el máximo.
+        fin_de_dia = dg.time.strftime("%Y-%m-%dT23:59:59", now)
+        tope = dg.time.strftime(fmt, dg.time.localtime(ts - 3600 + dg.GRANT_MAX_SECONDS))
+        end = min(fin_de_dia, tope)
         self.put("g.json", dict(GOOD, emitida=emitida, caduca=end))
         self.assertEqual(dg.active_grants([DOME], {dg.GRANTS_DIR_ENV: self.dir}), ["g"])
 
