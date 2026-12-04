@@ -184,3 +184,108 @@ run_pf() { run bash scripts/ci-preflight-clean.sh; }
 @test "la salida del script documenta el límite de la detección de pasos estrictos" {
   grep -qi 'límite' "$REAL_ROOT/scripts/ci-preflight-clean.sh"
 }
+
+# ── Calidad del test (P1-2): seguridad del script y casos límite ──
+
+@test "el script usa set -uo pipefail y el trap de cleanup" {
+  grep -q 'set -uo pipefail' "$REAL_ROOT/scripts/ci-preflight-clean.sh"
+  grep -q 'trap cleanup EXIT' "$REAL_ROOT/scripts/ci-preflight-clean.sh"
+}
+
+@test "cleanup borra el worktree también cuando la suite falla" {
+  echo 'echo v2' > .claude/hooks/foo.sh
+  printf '%s\n' '#!/usr/bin/env bats' '@test "foo" { false; }' > tests/bats/test-foo.bats
+  git add -A; git commit -qm roto
+  run_pf
+  [[ "$output" == FAIL:* ]]
+  [ -z "$(ls -A "$PREFLIGHT_TMPDIR")" ]
+  [ "$(git worktree list | wc -l)" -eq 1 ]
+}
+
+@test "base inalcanzable (nonexistent ref): WARN sin ejecutar nada" {
+  PREFLIGHT_BASE=origin/no-existe run bash scripts/ci-preflight-clean.sh
+  [[ "$output" == WARN:*"inalcanzable"* ]]
+  ! grep -q "===" "$PREFLIGHT_LOG"
+}
+
+@test "diff empty (sin cambios respecto a la base): PASS sin ejecutar suites" {
+  run_pf
+  [ "$output" = "PASS: sin cambios que reproducir" ]
+  ! grep -q "===" "$PREFLIGHT_LOG"
+}
+
+@test "workflow nonexistent: WARN y no FAIL" {
+  PREFLIGHT_WORKFLOW=.github/workflows/no-existe.yml run bash scripts/ci-preflight-clean.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" == WARN:*"no encontrado"* ]]
+}
+
+@test "workflow malformado (error de lectura): WARN con motivo, nunca PASS" {
+  echo 'echo v2' > .claude/hooks/foo.sh
+  printf '%s\n' 'name: [roto' > .github/workflows/ci.yml
+  git add -A; git commit -qm yml-roto
+  run_pf
+  [[ "$output" == WARN:*"no se pudo leer el workflow"* ]]
+}
+
+@test "timeout de suite: una suite colgada acaba en FAIL" {
+  printf '%s\n' '#!/usr/bin/env bats' '@test "foo" { sleep 30; }' > tests/bats/test-foo.bats
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git add -A; git commit -qm cuelga
+  PREFLIGHT_SUITE_TIMEOUT=1 run bash scripts/ci-preflight-clean.sh
+  [[ "$output" == FAIL:*test-foo.bats* ]]
+  grep -q "test-foo.bats (rc=124)" "$PREFLIGHT_LOG"
+}
+
+@test "selector FULL en el umbral (boundary): WARN, ninguna suite ejecutada" {
+  printf '%s\n' '{"version":1,"total_tests":1,"core_tests":[],"mappings":{".claude/hooks/foo.sh":["test-foo.bats"]},"dir_rules":{}}' \
+    > tests/bats/.deps.json
+  git add -A; git commit -qm deps
+  git update-ref refs/remotes/origin/main HEAD
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git commit -qam hook
+  run_pf
+  [[ "$output" == WARN:*"FULL"* ]]
+  ! grep -q "tests/bats/test-foo.bats (rc" "$PREFLIGHT_LOG"
+}
+
+@test "ningún BATS afectado (zero suites): PASS" {
+  mkdir -p scripts/otro
+  echo x > scripts/otro/ajeno.txt
+  git add -A; git commit -qm ajeno
+  run_pf
+  [[ "$output" == PASS:* ]]
+  ! grep -q "===" "$PREFLIGHT_LOG"
+}
+
+@test "cmp_ver: versión de node mayor distinta de la de CI da WARN, null de python no compara" {
+  sed -i 's|^    runs-on: ubuntu-latest|    runs-on: ubuntu-latest\n    steps_dummy: 1|' .github/workflows/ci.yml
+  sed -i 's|^    steps:|    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: "1"|' .github/workflows/ci.yml
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git add -A; git commit -qm node
+  run_pf
+  [[ "$output" == WARN:*"node local"*"CI 1"* ]]
+  [[ "$output" != *"python local"* ]]
+}
+
+@test "add_suite: una suite listada y seleccionada se ejecuta una sola vez" {
+  sed -i 's|run: bats tests/hooks/test-parity.bats|run: bats tests/hooks/test-parity.bats tests/bats/test-foo.bats|' .github/workflows/ci.yml
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git add -A; git commit -qm dup
+  run_pf
+  [ "$(grep -c '^=== tests/bats/test-foo.bats' "$PREFLIGHT_LOG")" -eq 1 ]
+}
+
+@test "note: el log se trunca en cada ejecución" {
+  echo viejo > "$PREFLIGHT_LOG"
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git commit -qam hook
+  run_pf
+  ! grep -q viejo "$PREFLIGHT_LOG"
+}
+
+@test "jget y to_env_array están definidos y el script no usa env sin comillas" {
+  grep -q 'to_env_array()' "$REAL_ROOT/scripts/ci-preflight-clean.sh"
+  grep -q 'jget()' "$REAL_ROOT/scripts/ci-preflight-clean.sh"
+  ! grep -q 'env \$(echo' "$REAL_ROOT/scripts/ci-preflight-clean.sh"
+}
