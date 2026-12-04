@@ -181,21 +181,32 @@ setup() {
   [ "$output" -eq 0 ]
 }
 
-@test "SE-552 V5 no marca ambiguo por tener dos APPROVE de cabezas ascendientes" {
-  run bash -c "grep -A1 '^- \\*\\*V5' '$S552' | grep -c 'm.s de una candidata distinta'"
+@test "SE-552 V5 marca ambiguo con mas de una candidata porque el manifiesto no guarda la hora del plan" {
+  run bash -c "grep -A1 '^- \\*\\*V5' '$S552' | grep -c 'm.s de una candidata'"
+  [ "$output" -ge 1 ]
+  run bash -c "grep -A1 '^- \\*\\*V5' '$S552' | grep -c 'no guarda la hora del .plan'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-552 V5 no reconstruye eligiendo la revision mas reciente entre varias" {
+  run bash -c "grep -A1 '^- \\*\\*V5' '$S552' | grep -c 'la revisi.n m.s reciente que pasa'"
   [ "$output" -eq 0 ]
 }
 
-@test "SE-552 AC-13 cubre revisada, rebasada y re-revisada como reconstruido" {
+@test "SE-552 AC-13 da NO VERIFICADO ambiguo a revisada, rebasada y re-revisada" {
   run bash -c "grep -A1 '^- \\*\\*AC-13' '$S552' | grep -ci 're-revisada'"
   [ "$output" -ge 1 ]
-  run bash -c "grep -A1 '^- \\*\\*AC-13' '$S552' | grep -c 'reconstruido'"
+  run bash -c "grep -A1 '^- \\*\\*AC-13' '$S552' | grep -c 'sale .reconstruido. con el SHA que habr'"
+  [ "$output" -eq 0 ]
+  run bash -c "grep -A1 '^- \\*\\*AC-13' '$S552' | grep -c 'NO VERIFICADO: ambiguo'"
   [ "$output" -ge 1 ]
 }
 
-@test "SE-552 ambiguo solo con revisiones entre plan y grant" {
-  run bash -c "grep -A1 '^- \\*\\*V5' '$S552' | grep -i 'ambiguo' | grep -ci 'entre'"
+@test "SE-552 la opcion A solo reconstruye con una candidata y B es la que cierra la ambiguedad" {
+  run bash -c "sed -n '/^5\\. \\*\\*/,/^## Dependencias/p' '$S552' | grep -E '^   - A\\. ' | grep -c 'una sola candidata'"
   [ "$output" -ge 1 ]
+  run bash -c "sed -n '/^5\\. \\*\\*/,/^## Dependencias/p' '$S552' | grep -E '^   - A\\. ' | grep -c 'solo es ambigua de verdad si'"
+  [ "$output" -eq 0 ]
 }
 
 # --- SE-552: significado unico del umbral ---
