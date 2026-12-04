@@ -319,6 +319,9 @@ EOF
   mk_fixture
   for i in $(seq 1 48); do echo '@test "x" { true; }' > "$FIX/tests/bats/test-fill-$i.bats"; done
   in_fix bash "$DEPS_SCRIPT" --generate
+  # El relleno va en su propio commit: una suite añadida por la PR se autoselecciona (hallazgo 2026-12-04),
+  # y aquí solo debe contar el cambio de foo.sh.
+  git -C "$FIX" add -A && git -C "$FIX" commit -q -m relleno
   echo 'echo 1' >> "$FIX/scripts/foo.sh"
   git -C "$FIX" add -A && git -C "$FIX" commit -q -m c1
   # 13 core + test-a + test-b = 15 <= 50*30/100 = 15 (justo en el tope) → lista, no FULL
