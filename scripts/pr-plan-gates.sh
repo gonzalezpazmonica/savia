@@ -836,6 +836,8 @@ g20_derived_absent() {
 # (scripts/ci-preflight-clean.sh). Un skip donde CI exige runtime es FAIL; versiones distintas, WARN.
 # Si un rojo de CI NO se reproduce con este mismo SHA es de infraestructura: reintentar solo el job afectado
 # (`gh run rerun <id> --job <job-id>`), no el workflow. Si se reproduce, corregir antes de volver a subir.
+# Solapamiento con G6: G6 ejecuta en el árbol de trabajo (sucio) las suites .bats cambiadas; G21 las suites que CI
+# elegiría, en el commit limpio. Si discrepan, manda G21: es lo que verá CI. Cada pasada suma ~100 s.
 # PR_PLAN_SKIP_CLEAN_PREFLIGHT=1 lo omite (ahorra el coste cuando ya se corrió a mano).
 g21_clean_tree_bats() {
   [[ "${PR_PLAN_SKIP_CLEAN_PREFLIGHT:-0}" == "1" ]] && { echo "WARN: omitido por PR_PLAN_SKIP_CLEAN_PREFLIGHT"; return; }

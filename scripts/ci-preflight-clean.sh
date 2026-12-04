@@ -36,15 +36,24 @@ git rev-parse --verify -q "$BASE" >/dev/null || { echo "WARN: base $BASE inalcan
 changed=$(git diff --name-only "$(git merge-base HEAD "$BASE")" HEAD 2>/dev/null)
 [[ -n "$changed" ]] || { echo "PASS: sin cambios que reproducir"; exit 0; }
 
-# Solo documentación: no hay BATS que reproducir.
-if ! grep -qvE '^(docs/|CHANGELOG\.d/|.*\.md$)' <<< "$changed"; then
-  echo "PASS: diff solo de docs, sin BATS"; exit 0
-fi
-
-cfg=$(python3 -I "$SCRIPT_DIR/ci-preflight-clean.py" "$WORKFLOW" 2>>"$LOG")
+# ── Árbol limpio del commit candidato ─────────────────────────────────────────
+tree=$(mktemp -d "${PREFLIGHT_TMPDIR:-${TMPDIR:-/tmp}}/ci-preflight.XXXXXX") || { echo "WARN: sin directorio temporal"; exit 0; }
+cleanup() { git -C "$ROOT" worktree remove --force "$tree" >/dev/null 2>&1; rm -rf "$tree"; git -C "$ROOT" worktree prune >/dev/null 2>&1; }
+trap cleanup EXIT
+git worktree add --detach -q "$tree" HEAD >>"$LOG" 2>&1 || { echo "WARN: no se pudo crear el árbol limpio"; exit 0; }
+[[ -n "$(git status --porcelain 2>/dev/null)" ]] && note "árbol sucio: se ejecuta el commit HEAD, no los cambios sin commitear"
+# Dependencias de entorno (gitignoradas): las mismas que CI instala con npm ci.
+[[ -d "$ROOT/scripts/node_modules" && ! -e "$tree/scripts/node_modules" ]] && ln -s "$ROOT/scripts/node_modules" "$tree/scripts/node_modules"
+cd "$tree" || exit 0
+# El workflow se lee del commit candidato (el árbol limpio), no del árbol de trabajo: el entorno y las
+# versiones deben ser los del SHA que se reproduce.
+wf="$WORKFLOW"; [[ "$WORKFLOW" != /* && -f "$tree/$WORKFLOW" ]] && wf="$tree/$WORKFLOW"
+cfg=$(python3 -I "$SCRIPT_DIR/ci-preflight-clean.py" "$wf" 2>>"$LOG")
 err=$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1]).get("error",""))' "$cfg" 2>/dev/null)
 [[ -z "$cfg" || -n "$err" ]] && { echo "WARN: no se pudo leer el workflow (${err:-sin salida})"; exit 0; }
 jget() { python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); print(eval(sys.argv[2]))' "$cfg" "$1"; }
+# Lista de KEY=VALUE como array (sin partir por espacios ni expandir comodines).
+to_env_array() { local -n _out="$1"; _out=(); local l; while IFS= read -r l; do [[ -n "$l" ]] && _out+=("$l"); done <<< "$2"; }
 
 # ── Versiones: locales frente a las que fija CI ──────────────────────────────
 warns=()
@@ -66,17 +75,9 @@ py_want=$(jget 'd["versions"]["python"]')
 [[ "$py_want" != "None" ]] && cmp_ver python "$py_want" "$v_py" major
 note "versiones: bats=$v_bats node=$v_node bun=${v_bun:-ausente} python=$v_py"
 
-# ── Árbol limpio del commit candidato ─────────────────────────────────────────
-tree=$(mktemp -d "${PREFLIGHT_TMPDIR:-${TMPDIR:-/tmp}}/ci-preflight.XXXXXX") || { echo "WARN: sin directorio temporal"; exit 0; }
-cleanup() { git -C "$ROOT" worktree remove --force "$tree" >/dev/null 2>&1; rm -rf "$tree"; git -C "$ROOT" worktree prune >/dev/null 2>&1; }
-trap cleanup EXIT
-git worktree add --detach -q "$tree" HEAD >>"$LOG" 2>&1 || { echo "WARN: no se pudo crear el árbol limpio"; exit 0; }
-[[ -n "$(git status --porcelain 2>/dev/null)" ]] && note "árbol sucio: se ejecuta el commit HEAD, no los cambios sin commitear"
-# Dependencias de entorno (gitignoradas): las mismas que CI instala con npm ci.
-[[ -d "$ROOT/scripts/node_modules" && ! -e "$tree/scripts/node_modules" ]] && ln -s "$ROOT/scripts/node_modules" "$tree/scripts/node_modules"
-cd "$tree" || exit 0
-[[ -f scripts/ci-bats-deps.sh ]] && bash scripts/ci-bats-deps.sh --generate >>"$LOG" 2>&1
+# Mismo orden que CI (ci.yml): derivados primero, después el mapa de dependencias de los tests.
 [[ -f scripts/derived.sh ]] && bash scripts/derived.sh ensure >>"$LOG" 2>&1
+[[ -f scripts/ci-bats-deps.sh ]] && bash scripts/ci-bats-deps.sh --generate >>"$LOG" 2>&1
 
 # ── Suites: selector de CI + pasos con suites explícitas que el diff toca ─────
 declare -A suite_env_key suite_strict
@@ -87,11 +88,20 @@ add_suite() { # ruta clave-entorno estricto
 }
 mapfile -t step_names < <(jget '"\n".join(str(i) for i in range(len(d["steps"])))')
 sel_env=$(jget '"\n".join(f"{k}={v}" for k,v in d["select_env"].items())')
-selected=$(env $(echo "$sel_env") bash scripts/ci-select-bats.sh --base "$BASE" 2>>"$LOG"); sel_rc=$?
+to_env_array sel_env_arr "$sel_env"
+selected=$(env "${sel_env_arr[@]}" bash scripts/ci-select-bats.sh --base "$BASE" 2>>"$LOG"); sel_rc=$?
 full=0
 if [[ $sel_rc -ne 0 || "$selected" == "FULL" ]]; then
   full=1; note "selector: FULL (suite completa; no se reproduce aquí)"
 else
+  # Solo documentación: se decide por la salida del selector, no por la extensión. El diff es «solo docs» si
+  # todos sus ficheros son .md/docs/CHANGELOG.d y el selector no devuelve nada más que las core_tests.
+  if ! grep -qvE '^(docs/|CHANGELOG\.d/|.*\.md$)' <<< "$changed"; then
+    core=$(python3 -I -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["core_tests"]))' tests/bats/.deps.json 2>/dev/null)
+    extra=$(comm -23 <(tr ' ' '\n' <<< "$selected" | sed '/^$/d' | sort -u) <(tr ' ' '\n' <<< "$core" | sed '/^$/d' | sort -u))
+    if [[ -z "$extra" ]]; then echo "PASS: diff solo de docs, sin BATS"; exit 0; fi
+    note "diff de docs que el mapa de dependencias asocia a suites: se reproducen"
+  fi
   for s in $selected; do add_suite "tests/bats/$s" "-1" 0; done
 fi
 for i in "${step_names[@]}"; do
@@ -102,7 +112,10 @@ for i in "${step_names[@]}"; do
   for f in "${listed[@]}"; do
     [[ -f "$f" ]] || continue
     if grep -qxF "$f" <<< "$changed"; then hit=1; break; fi
-    # el diff toca algo que la suite nombra (p. ej. un hook probado por la paridad)
+    # el diff toca algo que la suite nombra (p. ej. un hook probado por la paridad).
+    # Límite conocido: solo detecta nombres escritos literalmente en la suite (basename de 6+ caracteres); una
+    # dependencia transitiva no activa el paso estricto, y un basename genérico (ci.yml, README.md) puede dar un
+    # falso positivo que solo cuesta tiempo.
     while IFS= read -r c; do
       b="${c##*/}"; [[ ${#b} -ge 6 ]] && grep -qF -- "$b" "$f" && { hit=1; break; }
     done <<< "$changed"
@@ -122,7 +135,8 @@ for s in "${suites[@]}"; do
   [[ -f "$s" ]] || { note "falta $s en el árbol limpio"; fails+=("$s (no existe)"); continue; }
   key="${suite_env_key[$s]}"
   if [[ "$key" == "-1" ]]; then env_lines="$sel_env"; else env_lines=$(jget "'\n'.join(f'{k}={v}' for k,v in d['steps'][$key]['env'].items())"); fi
-  out=$(env $(echo "$env_lines") timeout "$SUITE_TIMEOUT" bats --tap "$s" 2>&1); rc=$?
+  to_env_array env_arr "$env_lines"
+  out=$(env "${env_arr[@]}" timeout "$SUITE_TIMEOUT" bats --tap "$s" 2>&1); rc=$?
   ran=$((ran + 1))
   { echo "=== $s (rc=$rc)"; echo "$out"; } >> "$LOG"
   if [[ $rc -ne 0 ]]; then fails+=("$s"); continue; fi
