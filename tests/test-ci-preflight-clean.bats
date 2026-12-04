@@ -118,3 +118,69 @@ run_pf() { run bash scripts/ci-preflight-clean.sh; }
   grep -q 'g21_clean_tree_bats' "$REAL_ROOT/scripts/pr-plan.sh"
   grep -q 'ci-preflight-clean.sh' "$REAL_ROOT/scripts/pr-plan-gates.sh"
 }
+
+# ── Revisión r1 (P1-1, P2-2, P2-4, P2-5, P2-6): tests escritos en rojo antes del arreglo ──
+
+@test "diff solo de un .md mapeado en .deps.json: ejecuta la suite mapeada, no PASS de docs" {
+  printf '%s\n' '{"version":1,"total_tests":10,"core_tests":[],"mappings":{"docs/a.md":["test-foo.bats"]},"dir_rules":{}}' \
+    > tests/bats/.deps.json
+  git add -A; git commit -qm deps
+  git update-ref refs/remotes/origin/main HEAD
+  echo cambio >> docs/a.md
+  git commit -qam doc-mapeado
+  run_pf
+  [[ "$output" == PASS:*"suite(s) en árbol limpio"* ]]
+  grep -q "tests/bats/test-foo.bats (rc=0)" "$PREFLIGHT_LOG"
+}
+
+@test "diff de .md mapeado cuya suite falla: FAIL, no PASS de docs" {
+  printf '%s\n' '{"version":1,"total_tests":10,"core_tests":[],"mappings":{"docs/a.md":["test-foo.bats"]},"dir_rules":{}}' \
+    > tests/bats/.deps.json
+  printf '%s\n' '#!/usr/bin/env bats' '@test "foo" { false; }' > tests/bats/test-foo.bats
+  git add -A; git commit -qm deps
+  git update-ref refs/remotes/origin/main HEAD
+  echo cambio >> docs/a.md
+  git commit -qam doc-mapeado
+  run_pf
+  [[ "$output" == FAIL:*test-foo.bats* ]]
+}
+
+@test "el workflow se lee del commit candidato, no del árbol de trabajo sucio" {
+  sed -i 's|^    steps:|    steps:\n      - name: bats\n        run: git clone --depth 1 --branch v0.0.1 https://example.com/bats-core.git x|' .github/workflows/ci.yml
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git add -A; git commit -qm ver
+  # el árbol de trabajo vuelve a un workflow sin versión fijada: no debe contar
+  git show HEAD~1:.github/workflows/ci.yml > .github/workflows/ci.yml
+  run_pf
+  [[ "$output" == WARN:*"CI 0.0.1"* ]]
+}
+
+@test "valores de entorno del workflow con espacios y comodines llegan intactos a la suite" {
+  sed -i 's|^          SAVIA_REQUIRE_TS: "1"|          SAVIA_REQUIRE_TS: "1"\n          FOO_MSG: "a  b *"|' .github/workflows/ci.yml
+  printf '%s\n' '#!/usr/bin/env bats' \
+    '@test "p" { [ "$FOO_MSG" = "a  b *" ]; }' > tests/hooks/test-parity.bats
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git add -A; git commit -qm env
+  run_pf
+  [[ "$output" != FAIL:* ]]
+  grep -q "tests/hooks/test-parity.bats (rc=0)" "$PREFLIGHT_LOG"
+}
+
+@test "deps se regenera después de derived.sh ensure, como en CI" {
+  printf '%s\n' '#!/usr/bin/env bash' 'echo derived >> "$ORDER_FILE"' > scripts/derived.sh
+  printf '%s\n' '#!/usr/bin/env bash' 'echo deps >> "$ORDER_FILE"' > scripts/ci-bats-deps.sh
+  echo 'echo v2' > .claude/hooks/foo.sh
+  git add -A; git commit -qm orden
+  export ORDER_FILE="$BATS_TEST_TMPDIR/order"
+  run_pf
+  [ "$(paste -sd, "$ORDER_FILE")" = "derived,deps" ]
+}
+
+@test "G21 documenta cuál manda frente a G6 (árbol sucio vs limpio)" {
+  grep -qE 'G6.*G21|G21.*G6' "$REAL_ROOT/scripts/pr-plan-gates.sh"
+  grep -qiE 'manda|prevalece' "$REAL_ROOT/scripts/pr-plan-gates.sh"
+}
+
+@test "la salida del script documenta el límite de la detección de pasos estrictos" {
+  grep -qi 'límite' "$REAL_ROOT/scripts/ci-preflight-clean.sh"
+}
