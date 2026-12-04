@@ -1329,11 +1329,10 @@ def decide_unknown(registry: dict, project: str, tool_input: dict) -> tuple[str,
         return "pass", ""
     if "error" in registry:
         return "ask", f"registro de cúpulas ilegible ({registry['error']}): {WRITE_NOTICE}"
-    if not registry["domes"]:
-        return "pass", ""
+    # Sin cúpulas solo queda la comprobación de `files` (registro y directorio de concesiones), como en Write (r9).
     if any(touches(d["root"], project, p, True) for p in paths for d in registry["domes"]):
         return "ask", UNKNOWN_TOOL_NOTICE
-    hit = next((f for p in paths for f in registry["files"] if touches(f, project, p, True)), None)
+    hit = next((f for p in paths for f in registry.get("files", []) if touches(f, project, p, True)), None)
     if hit is not None:
         return "ask", file_notice(hit)
     return "pass", ""
