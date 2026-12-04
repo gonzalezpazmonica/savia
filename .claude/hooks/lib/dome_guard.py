@@ -1615,12 +1615,18 @@ def grants_dir(env: dict) -> str:
 
 
 def grant_time(text) -> float | None:
-    """Segundos desde la época de `YYYY-MM-DDTHH:MM:SS` en hora local; `None` si no es una fecha real."""
+    """Segundos desde la época de `YYYY-MM-DDTHH:MM:SS` en hora local; `None` si no es una fecha real o la hora
+    local no existe (salto de horario de verano): la conversión de vuelta debe dar los mismos componentes, como
+    en `grantTime` (TS)."""
     m = GRANT_TIME_RE.fullmatch(text) if isinstance(text, str) else None
     if m is None or int(m.group(1)) < 1970:
         return None
     try:
-        return datetime.datetime(*(int(g) for g in m.groups())).timestamp()
+        naive = datetime.datetime(*(int(g) for g in m.groups()))
+        ts = naive.timestamp()
+        if datetime.datetime.fromtimestamp(ts) != naive:
+            return None
+        return ts
     except (ValueError, OverflowError, OSError):
         return None
 
