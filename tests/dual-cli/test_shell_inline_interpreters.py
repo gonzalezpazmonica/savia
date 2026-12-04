@@ -81,6 +81,13 @@ INLINE = [
     "ruby -e'File.write(\".claude/settings.json\",\"{}\")' x",
     "php -r'file_put_contents(\".claude/settings.json\",\"{}\");' x",
     "lua -e'io.open(\".claude/settings.json\",\"w\")' x",
+    # Revisión r1 P1-1: opciones de perl/ruby con dígitos detrás (`-0`, `-l012`, `-W0`) no cierran el grupo.
+    "perl -0e'open F,\">.claude/settings.json\"' x",
+    "perl -0777e'open F,\">.claude/settings.json\"' x",
+    "perl -l0e'open F,\">.claude/settings.json\"' x",
+    "perl -l012e'open F,\">.claude/settings.json\"' x",
+    "ruby -0e'File.write(\".claude/settings.json\",\"{}\")' x",
+    "ruby -W0e'File.write(\".claude/settings.json\",\"{}\")' x",
 ]
 
 NORMAL = [
@@ -106,6 +113,8 @@ NORMAL = [
     "python3 -Xfrozen_modules=off script.py",
     "perl -Ilib script.pl",
     "perl -pi.bak script.pl",
+    "perl -0pi.bak script.pl",
+    "perl -l012 script.pl",
     "ruby -Ilib script.rb",
     "perl -Mstrict -MData::Dumper script.pl",
     "node -r ./setup.js app.js",
