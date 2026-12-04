@@ -14,6 +14,10 @@ HIST="$OUT_DIR/ecosystem-watcher-history.jsonl"
 RUN_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 RUN_YM="$(date -u +%Y-%m)"
 REPORT="$OUT_DIR/research-skills-update-$RUN_YM.md"
+# Endpoints propios para la comprobación PQC: configuración local gitignored
+# (un host[:puerto] por línea, # comentarios). Nunca hosts en el repo.
+PQC_ENDPOINTS_FILE="${PQC_ENDPOINTS_FILE:-.savia-memory/pqc-endpoints.txt}"
+PQC_CHECK="${PQC_CHECK:-scripts/tls-security-check.sh}"
 
 mkdir -p "$SNAP_DIR" "$OUT_DIR"
 
@@ -96,6 +100,38 @@ for url in $(parse_docs); do
   fi
 done
 
+# --- PQC: grupo TLS 1.3 de los endpoints propios --------------------------
+{
+  echo ""
+  echo "## TLS postcuántico (endpoints propios)"
+  echo ""
+} >> "$REPORT"
+pqc_checked=0
+if [[ -f "$PQC_ENDPOINTS_FILE" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%#*}"
+    line="${line//[[:space:]]/}"
+    [[ -z "$line" ]] && continue
+    ep_host="${line%%:*}"
+    ep_port="443"
+    [[ "$line" == *:* ]] && ep_port="${line#*:}"
+    if [[ ! "$ep_host" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || ! "$ep_port" =~ ^[1-9][0-9]{0,4}$ ]]; then
+      echo "- _omitido: entrada con formato inválido_" >> "$REPORT"
+      continue
+    fi
+    pqc_checked=$((pqc_checked+1))
+    res=$(bash "$PQC_CHECK" --host "$ep_host" --port "$ep_port" --pqc-only 2>&1 | grep -m1 '^PQC_KEX:' || true)
+    res="${res#PQC_KEX: }"
+    case "$res" in
+      clasico*) echo "- \`$ep_host:$ep_port\` — $res — **revisar**: sin intercambio híbrido" >> "$REPORT" ;;
+      *)        echo "- \`$ep_host:$ep_port\` — ${res:-no_determinado sin respuesta del comprobador}" >> "$REPORT" ;;
+    esac
+  done < "$PQC_ENDPOINTS_FILE"
+fi
+[[ "$pqc_checked" -eq 0 ]] && echo "- _sin endpoints configurados (fichero local \`PQC_ENDPOINTS_FILE\`)_" >> "$REPORT"
+echo "" >> "$REPORT"
+echo "_Versiones de rustls, aws-lc-rs y OpenSSL: ver sus repos en la sección de repos (ML-KEM por defecto)._" >> "$REPORT"
+
 # --- Footer + history -----------------------------------------------------
 {
   echo ""
@@ -109,6 +145,7 @@ done
   echo "- repos failed: $repos_failed"
   echo "- docs checked: $docs_checked"
   echo "- docs failed: $docs_failed"
+  echo "- pqc endpoints checked: $pqc_checked"
   echo "- since: $SINCE"
   echo "- run timestamp: $RUN_TS"
 } >> "$REPORT"
