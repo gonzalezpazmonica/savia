@@ -1,7 +1,8 @@
 ---
 id: SE-224
 title: Headroom effort routing + verbosity ladder para reducir output tokens
-status: IMPLEMENTED
+status: RETIRED
+retired_at: "2026-12-04"
 priority: P2
 effort: S (3h)
 origin: Research 2026-06-24 — github.com/chopratejas/headroom
@@ -17,6 +18,18 @@ note: Slice 1 + Slice 2 implemented 2026-06-25. Slice 3 (ContentRouter) deferred
 ---
 
 # SE-224 — Headroom: effort routing + verbosity ladder
+
+## RETIRED (2026-12-04)
+
+Decisión de la operadora: retirar el hook `output-effort-router.sh`. Nunca tuvo efecto.
+
+Evidencia:
+- Es un hook PreToolUse que sale siempre con 0 y solo escribe `[EFFORT: low ...]` en stderr. Claude Code no pasa ese stderr al modelo y un hook no puede cambiar el esfuerzo de la llamada.
+- Clasifica leyendo `.previous_tool_result.output`, campo que no existe en el payload de PreToolUse. Salida: `output_len` siempre 0, así que todo cae en MECHANICAL.
+- `output/verbosity-telemetry.jsonl` (medido el 2026-12-04 en el repo principal): 156 415 de 156 417 registros MECHANICAL tienen `output_len` 0; solo hay 3 ERROR y 1 NEW_ASK. El fichero ya no parsea entero (línea 66 707 corrupta).
+- El hook era además asíncrono, con lo que ni siquiera podía condicionar la llamada.
+
+Conclusión: el ahorro de ~29 % de output tokens que justificaba la spec nunca se materializó. Si se quiere esfuerzo menor, se fija al lanzar cada agente o cadena, no con un hook. La Slice 1 (`output-verbosity-sentinel.sh`, solo observabilidad, no registrada) se conserva; la Slice 2 queda retirada y la Slice 3 sigue diferida.
 
 ## Problema
 
