@@ -91,6 +91,7 @@ const VALUE_LETTERS: Record<string, string> = { python: "WXm", perl: "IMm", ruby
 function attachedCode(key: string, t: string): boolean {
   if (t.length < 2 || t[0] !== "-" || t[1] === "-") return false
   for (const ch of t.slice(1)) {
+    if (/[0-9]/.test(ch)) continue // digits are the option's own argument (`perl -0e`, `ruby -W0e`)
     if (!/[A-Za-z]/.test(ch) || (VALUE_LETTERS[key] ?? "").includes(ch)) return false
     if ((CODE_LETTERS[key] ?? "").includes(ch)) return true
   }

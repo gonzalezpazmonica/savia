@@ -10,7 +10,7 @@ phase: A
 risk: L3
 human_surface: true
 related_specs: [SE-392, SE-510, SE-362]
-origin: "Revisión independiente r2 de la PR #1782 (review-son-integra-20261203-0801-r2): cuatro P1 en la guarda de intérpretes (código pegado a su opción, -m pegado, /dev/fd por sustitución de procesos, opciones por variable de entorno). Cada ronda aparece otra forma: es el patrón de enumerar formas peligrosas. Decisión de la orquestadora 2026-12-03: no perseguir más variantes; cambiar el modelo. Solo spec, sin implementar."
+origin: "Revisión independiente r2 de la PR #1782: cuatro P1 en la guarda de intérpretes (código pegado a su opción, -m pegado, /dev/fd por sustitución de procesos, opciones por variable de entorno). Cada ronda aparece otra forma: es el patrón de enumerar formas peligrosas. Decisión de la orquestadora 2026-12-03: no perseguir más variantes; cambiar el modelo. Solo spec, sin implementar."
 timeline:
   - from: "2026-12-03"
     learned: "2026-12-03"

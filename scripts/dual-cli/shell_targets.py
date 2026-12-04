@@ -22,7 +22,7 @@ own name is a variable or a substitution. It is strictly stricter than before: n
 is allowed now.
 
 This is a LIST OF KNOWN SHAPES, not a guarantee. It has known holes (independent review r2 of PR #1782,
-report review-son-integra-20261203-0801-r2), four of which let code through:
+second round), four of which let code through:
   1. code stuck to its option: `python3 -c'open(...)' x`, `perl -e'...' f`, `perl -we'...' f`
      (the option regex only matches the whole word);
   2. `-m` stuck to its module (`python3 -mtimeit CODE`) and a module that chains another one
@@ -550,10 +550,13 @@ _VALUE_LETTERS = {"python": "WXm", "perl": "IMm", "ruby": "ICr", "php": "cdz", "
 
 def _attached_code(key, t):
     """True when a short-option cluster (`-Bc'code'`, `-pe'code'`) holds a code letter before any letter that
-    swallows the rest of the word as its value. A non-letter ends the cluster."""
+    swallows the rest of the word as its value. A digit does not end the cluster (`perl -0e`, `-l012e`,
+    `ruby -W0e`: the digits are the option's own argument); any other non-letter does (`-pi.bak`)."""
     if len(t) < 2 or t[0] != "-" or t[1] == "-":
         return False
     for ch in t[1:]:
+        if ch.isdigit() and ch.isascii():
+            continue
         if not ch.isalpha() or ch in _VALUE_LETTERS.get(key, ""):
             return False
         if ch in _CODE_LETTERS.get(key, ""):
