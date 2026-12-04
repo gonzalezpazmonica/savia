@@ -7,7 +7,7 @@
 # Fallos simulados: $FAKE/dequeue_fail (la mutación falla y la PR sigue en la cola), $FAKE/<pr>.state_fail (leer el
 # estado falla), $FAKE/<pr>.lag (la primera consulta de la cola dice «fuera» aunque siga dentro: desfase de GitHub).
 # Entrada en la cola: mutación enqueuePullRequest con expectedHeadOid (GitHub la rechaza si el head no coincide).
-# $FAKE/queue_method (método de la cola; SQUASH si no existe), $FAKE/<pr>.enqueue_lost (encola y sale con error:
+# $FAKE/queue_method (método de la cola; SQUASH si no existe), $FAKE/queue_strategy (ALLGREEN si no existe), $FAKE/<pr>.enqueue_lost (encola y sale con error:
 # respuesta perdida), $FAKE/<pr>.enqueue_auto (no entra: deja un auto-merge pendiente), $FAKE/<pr>.automerge
 # (auto-merge pendiente; lo quita disablePullRequestAutoMerge), $FAKE/<pr>.on_enqueue (se ejecuta al encolar).
 # Con $FAKE/queue_enabled, «gh pr merge» encola aunque se pida --squash (comportamiento documentado de gh).
@@ -86,8 +86,10 @@ case "$1 $2" in
         exit 0 ;;
       "api graphql"*mergeQueue*)
         [[ -f "$F/queue_enabled" ]] || exit 0
-        if [[ -f "$F/queue_method" ]]; then cat "$F/queue_method"; else echo SQUASH; fi; exit 0 ;;
-      "api graphql"*isInMergeQueue*)
+        method=$(cat "$F/queue_method" 2>/dev/null || echo SQUASH)
+        strategy=$(cat "$F/queue_strategy" 2>/dev/null || echo ALLGREEN)
+        echo "$method $strategy"; exit 0 ;;
+  "api graphql"*isInMergeQueue*)
         n=$(sed -E 's/.* -F n=([0-9]+).*/\1/' <<<"$a")
         # La lectura que verifica la entrada (justo tras encolar) solo ve la PR dentro; GitHub decide en las siguientes.
         if [[ -f "$F/$n.fresh" && -f "$F/$n.fresh_lag" ]]; then mv "$F/$n.fresh_lag" "$F/$n.fresh_lag.done"; echo false; exit 0; fi
@@ -99,7 +101,15 @@ case "$1 $2" in
         if [[ -f "$F/$n.on_poll" ]]; then bash "$F/$n.on_poll"; mv "$F/$n.on_poll" "$F/$n.on_poll.done"; fi
         if [[ -f "$F/$n.lag" && -f "$F/$n.inqueue" ]]; then rm "$F/$n.lag"; echo false; exit 0; fi
         if [[ ! -f "$F/$n.inqueue" ]]; then if [[ -f "$F/$n.automerge" ]]; then echo auto; else echo false; fi; exit 0; fi
+        if [[ -f "$F/$n.base_moves" ]]; then
+          epoch=$(cat "$F/main_epoch" 2>/dev/null || echo 1)
+          echo "$n:$epoch" >> "$F/group_checks"
+          echo $((epoch+1)) > "$F/main_epoch"
+          mv "$F/$n.base_moves" "$F/$n.base_moves.done"
+          echo true; exit 0
+        fi
         o=$(cat "$F/$n.queue_outcome" 2>/dev/null || echo merge)
+        [[ "$o" == wait ]] || echo "$n:$(cat "$F/main_epoch" 2>/dev/null || echo 1)" >> "$F/group_checks"
         case "$o" in
           wait) echo true; exit 0 ;;
           merge) echo "$n" >> "$F/merged"; echo MERGED > "$F/$n.state" ;;
@@ -190,6 +200,32 @@ sys.exit(0 if any(e.get("event")==sys.argv[2] and e.get("pr")==sys.argv[3] and (
   [ "$status" -eq 0 ]
 }
 
+@test "lote: tres PR se encolan por orden y el ejecutor no lanza CI serial de main" {
+  queue_on
+  mkpr 140 "scripts/a.sh"; mkpr 141 "scripts/b.sh"; mkpr 142 "scripts/c.sh"
+  review 140 APPROVE correctness; review 141 APPROVE correctness; review 142 APPROVE correctness
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ "$status" -eq 0 ]
+  [ "$(paste -sd, "$FAKE/enqueued")" = "140,141,142" ]
+  [ "$(paste -sd, "$FAKE/merged")" = "140,141,142" ]
+  run grep -c 'api.*check-runs' "$FAKE/calls"
+  [ "$status" -eq 1 ]
+  [ "$output" = 0 ]
+}
+
+@test "negativo: estrategia HEADGREEN no protege las entradas del lote y bloquea la cola" {
+  queue_on; echo HEADGREEN > "$FAKE/queue_strategy"
+  mkpr 170 "scripts/a.sh"; review 170 APPROVE correctness
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ "$status" -eq 5 ]
+  [[ "$output" == *"cola_configuracion_no_segura"* ]]
+  run grep -c 'enqueuePullRequest' "$FAKE/calls"
+  [ "$status" -eq 1 ]
+  [ "$output" = 0 ]
+}
+
 @test "cola negativo: sin MERGE_SPRINT_QUEUE ni política el ejecutor sigue en serie (squash) y no consulta la cola" {
   export MERGE_SPRINT_RESYNC=0
   mkpr 32 "scripts/a.sh"; review 32 APPROVE correctness
@@ -212,6 +248,19 @@ sys.exit(0 if any(e.get("event")==sys.argv[2] and e.get("pr")==sys.argv[3] and (
   grep -qx 33 "$FAKE/merged"
 }
 
+@test "grant: cambiar el modo de fusión después de planificar no altera la autorización ni encola" {
+  mkpr 33 "scripts/a.sh"; review 33 APPROVE correctness
+  plan_and_grant
+  queue_on
+  run bash "$SCRIPT" run
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"modo de cola distinto al congelado en el grant"* ]]
+  run grep -c 'enqueuePullRequest' "$FAKE/calls"
+  [ "$status" -eq 1 ]
+  [ "$output" = 0 ]
+  [ ! -e "$FAKE/merged" ]
+}
+
 @test "cola invalid: un valor de modo que no sea 0 ni 1 falla cerrado sin fusionar" {
   touch "$FAKE/queue_enabled"
   mkpr 34 "scripts/a.sh"; review 34 APPROVE correctness
@@ -223,10 +272,10 @@ sys.exit(0 if any(e.get("event")==sys.argv[2] and e.get("pr")==sys.argv[3] and (
 }
 
 @test "cola invalid: merge_queue con otro valor en la política falla cerrado" {
-  touch "$FAKE/queue_enabled"; echo merge_queue=si >> "$MERGE_SPRINT_POLICY"
+  touch "$FAKE/queue_enabled"
+  echo merge_queue=si >> "$MERGE_SPRINT_POLICY"
   mkpr 48 "scripts/a.sh"; review 48 APPROVE correctness
-  plan_and_grant
-  run bash "$SCRIPT" run
+  run bash "$SCRIPT" plan
   [ "$status" -eq 2 ]
   [ ! -e "$FAKE/enqueued" ]
 }
@@ -257,6 +306,19 @@ sys.exit(0 if any(e.get("event")==sys.argv[2] and e.get("pr")==sys.argv[3] and (
   [ "$status" -eq 0 ]
   [ ! -e "$FAKE/merged" ]
   ledger_has PARK 37 head_movido
+}
+
+@test "main cambia durante la validación del grupo: se invalida la evidencia vieja y se espera a la nueva" {
+  queue_on
+  mkpr 181 "scripts/a.sh"; review 181 APPROVE correctness
+  touch "$FAKE/181.base_moves"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ "$status" -eq 0 ]
+  [ "$(cat "$FAKE/group_checks")" = $'181:1\n181:2' ]
+  grep -qx 181 "$FAKE/merged"
+  run grep -q 'RESYNC' "$MERGE_SPRINT_HOME/ledger.jsonl"
+  [ "$status" -eq 1 ]
 }
 
 @test "cola block: fusionada con una cabeza distinta de la revisada es anomalía (exit 5) y no se registra MERGED" {
@@ -348,18 +410,18 @@ sys.exit(0 if any(e.get("event")==sys.argv[2] and e.get("pr")==sys.argv[3] and (
   [ "$output" = 0 ]
 }
 
-@test "cola fail: main roja tras la fusión para el sprint y saca de la cola las que quedaban" {
+@test "cola: CI posterior en main no sustituye ni invalida la evidencia requerida del merge_group" {
   queue_on
   mkpr 46 "scripts/a.sh"; mkpr 47 "scripts/b.sh"
   review 46 APPROVE correctness; review 47 APPROVE correctness
-  echo wait > "$FAKE/47.queue_outcome"; echo fail > "$FAKE/main_ci"
+  echo fail > "$FAKE/main_ci"
   plan_and_grant
   run bash "$SCRIPT" run
-  [[ "$output" == *"STOP"* ]]
-  grep -qx 46 "$FAKE/merged"
-  run grep -cx 47 "$FAKE/merged"
+  [ "$status" -eq 0 ]
+  [ "$(paste -sd, "$FAKE/merged")" = "46,47" ]
+  run grep -c 'api.*check-runs' "$FAKE/calls"
+  [ "$status" -eq 1 ]
   [ "$output" = 0 ]
-  grep -qx 47 "$FAKE/dequeued"
 }
 
 @test "cola default: la política versionada deja el modo cola apagado (merge_queue=0)" {
@@ -559,20 +621,18 @@ resv_of() { find "$MERGE_SPRINT_HOME/reservations" -name "pr.merge__$1.head"; }
   [ ! -e "$FAKE/merged" ]
 }
 
-@test "cola: grant revocado mientras main espera su CI tras fusionar una PR saca de la cola la siguiente" {
-  queue_on; export MERGE_SPRINT_MAIN_POLLS=3
+@test "cola: la evidencia del merge_group sustituye una CI main por PR" {
+  queue_on
   mkpr 69 "scripts/a.sh"; mkpr 70 "scripts/b.sh"
   review 69 APPROVE correctness; review 70 APPROVE correctness
-  echo wait > "$FAKE/70.queue_outcome"; echo pending > "$FAKE/main_ci"
   plan_and_grant
-  sed -i 's|^      api\*check-runs\*)|      api*check-runs*) bash "$SCRIPT_ABS" revoke >/dev/null;|' "$GH"
   run bash "$SCRIPT" run
-  [ "$status" -eq 5 ]
-  [[ "$output" == *"grant_revocado"* ]]
-  grep -qx 69 "$FAKE/merged"
-  grep -qx 70 "$FAKE/dequeued"
-  run grep -cx 70 "$FAKE/merged"
+  [ "$status" -eq 0 ]
+  merge_output=$output
+  run grep -c 'api.*check-runs' "$FAKE/calls"
+  [ "$status" -eq 1 ]
   [ "$output" = 0 ]
+  [ "$(grep -c 'CI de merge_group verificada' <<<"$merge_output")" = 2 ]
 }
 
 @test "cola: método de la cola distinto de squash es anomalía sin encolar" {
@@ -581,7 +641,7 @@ resv_of() { find "$MERGE_SPRINT_HOME/reservations" -name "pr.merge__$1.head"; }
   plan_and_grant
   run bash "$SCRIPT" run
   [ "$status" -eq 5 ]
-  [[ "$output" == *"cola_metodo_no_squash"* ]]
+  [[ "$output" == *"cola_configuracion_no_segura"* ]]
   run grep -c 'enqueuePullRequest' "$FAKE/calls"
   [ "$output" = 0 ]
 }
@@ -609,7 +669,11 @@ resv_of() { find "$MERGE_SPRINT_HOME/reservations" -name "pr.merge__$1.head"; }
   [ "$(paste -sd, "$FAKE/enqueued")" = "73" ]
   [ "$(paste -sd, "$FAKE/merged")" = "73" ]
   ledger_has MERGED 73
-  grep -q 'check-runs' "$FAKE/calls"     # la CI de main tras la fusión se comprobó
+  merge_output=$output
+  run grep -c 'check-runs' "$FAKE/calls"
+  [ "$status" -eq 1 ]
+  [ "$output" = 0 ]
+  [[ "$merge_output" == *"CI de merge_group verificada"* ]]
   run ledger_has PARK 73 cola_rechazada
   [ "$status" -ne 0 ]
   [ ! -e "$FAKE/dequeued" ]
@@ -673,7 +737,7 @@ resv_of() { find "$MERGE_SPRINT_HOME/reservations" -name "pr.merge__$1.head"; }
   sed -i "s|^  \"pr checks\")|  \"pr checks\") echo MERGE > '$FAKE/queue_method';|" "$GH"
   run bash "$SCRIPT" run
   [ "$status" -eq 5 ]
-  [[ "$output" == *"cola_metodo_no_squash"* ]]
+  [[ "$output" == *"cola_configuracion_no_segura"* ]]
   run grep -c 'enqueuePullRequest' "$FAKE/calls"
   [ "$output" = 0 ]
 }
@@ -717,7 +781,9 @@ resv_of() { find "$MERGE_SPRINT_HOME/reservations" -name "pr.merge__$1.head"; }
   ledger_has MERGED 90
   run ledger_has PARK 90 cola_agotada
   [ "$status" -ne 0 ]
-  grep -q 'check-runs' "$FAKE/calls"      # CI de main comprobada tras la fusión
+  run grep -c 'check-runs' "$FAKE/calls"
+  [ "$status" -eq 1 ]
+  [ "$output" = 0 ]
   [ "$(paste -sd, "$FAKE/enqueued")" = "90" ]   # max_merges=1: la 91 no entra
 }
 

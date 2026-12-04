@@ -260,6 +260,7 @@ PY
 cmd_plan() {
   verify_chain "$REG" || die "registro de revisiones manipulado" 4
   git -C "$GITROOT" fetch -q origin 2>/dev/null
+  local queue_enabled=0; queue_mode && queue_enabled=1
   clean_labels
   local max_prs allowed; max_prs=$(policy max_prs) || exit 2; allowed=$(policy allowed_tiers) || exit 2
   # Código congelado (SE-500 S2): el commit de main y el blob del resolutor entran en el manifiesto y en el digest;
@@ -318,8 +319,8 @@ cmd_plan() {
   python3 -c 'import json,sys; a=json.loads(sys.argv[1])[:int(sys.argv[2])]; o=json.loads(sys.argv[11])
 print(json.dumps({"repo":sys.argv[3],"base":sys.argv[4],"runner_blob":sys.argv[5],"classifier_blob":sys.argv[6],
  "f5_blob":sys.argv[8],"resolver_blob":sys.argv[9],"main_commit":sys.argv[10],"required_checks":sys.argv[7].splitlines(),"prs":a,
- "order":o["order"],"collisions":o["collisions"]},sort_keys=True,separators=(",",":")))' \
-    "$out" "$max_prs" "$REPO" "$BASE" "$rb" "$cb" "$req" "$fb" "$rsb" "$mc" "$ord" > "$MANIFEST"
+ "order":o["order"],"collisions":o["collisions"],"merge_queue":int(sys.argv[12])},sort_keys=True,separators=(",",":")))' \
+    "$out" "$max_prs" "$REPO" "$BASE" "$rb" "$cb" "$req" "$fb" "$rsb" "$mc" "$ord" "$queue_enabled" > "$MANIFEST"
   chmod 600 "$MANIFEST"
   echo "manifiesto: $(python3 -c 'import json,sys; print(" ".join("#%d(t%d)"%(p["pr"],p["tier"]) for p in json.load(open(sys.argv[1]))["prs"]))' "$MANIFEST")"
   # Avisos para la pregunta del grant: colisiones previstas, solapamientos sin conflicto y pares no calculables.
@@ -755,7 +756,7 @@ merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7�
     # una respuesta perdida tras encolar deja la PR dentro, y un auto-merge pendiente no es una entrada en la cola.
     local id rc=1 q st
     # El método se comprobó al empezar, pero alguien puede cambiarlo durante el run: se relee antes de cada entrada.
-    [[ "$(queue_method)" == SQUASH ]] || { queue_release "$pr"; anomaly cola_metodo_no_squash "$pr"; }
+    [[ "$(queue_config)" == "SQUASH ALLGREEN" ]] || { queue_release "$pr"; anomaly cola_configuracion_no_segura "$pr"; }
     id=$($GH pr view "$pr" -R "$REPO" --json id --jq .id 2>/dev/null) && [[ -n "$id" ]] || { queue_release "$pr"; FAIL=pr_ilegible; return 1; }
     # Vigilada antes de emitir la mutación: una señal (SIGTERM) entre la aceptación de GitHub y la lectura de la
     # respuesta deja la PR dentro de la cola, y el trap solo saca las que figuran en QUEUED.
@@ -838,7 +839,14 @@ record_merge() {  # record_merge <pr> <tier> <S> <equivalencia> [judge_ref] → 
   MERGED=$(merged_count); grant_set_merged "$MERGED"
   f5 close pr.merge "$1" >/dev/null || anomaly f5_close "$1"
   echo "  MERGED #$1 → ${mc:0:8}"
-  main_ci_gate "$1" "$mc"
+  if [[ "$QUEUE" == 1 ]]; then
+    # La merge queue ya exigió los checks del merge_group (base actual + entradas delante + esta PR) antes de
+    # fusionar. Consultar aquí los checks de cada mergeCommit por separado pide CI nueva para cada PR del grupo y
+    # además esas SHAs intermedias no son la evidencia que aprobó GitHub para el grupo.
+    echo "  CI de merge_group verificada por GitHub; no se repite por PR"
+  else
+    main_ci_gate "$1" "$mc"
+  fi
 }
 
 # ── Juez de cambios posteriores al grant (§2.7): el ejecutor no usa LLM; solo pide, filtra y verifica ──
@@ -962,9 +970,9 @@ keep_label() { LABELED=$(tr ' ' '\n' <<<"$LABELED" | grep -vx "$1" | paste -sd' 
 # ── Modo cola: GitHub fusiona; el ejecutor solo encola, espera y aparca ──
 QUEUE=0; QUEUED=""   # QUEUED: entradas «pr:tier:head:equivalencia:judge_ref» que esperan en la cola
 gql() { $GH api graphql "$@"; }
-queue_method() {  # método de fusión de la cola de la rama base (SQUASH, MERGE, REBASE); vacío si no hay cola o no se lee
-  gql -f query='query($o:String!,$r:String!,$b:String!){repository(owner:$o,name:$r){mergeQueue(branch:$b){id configuration{mergeMethod}}}}' \
-    -f o="${REPO%%/*}" -f r="${REPO#*/}" -f b="$BASE" --jq '.data.repository.mergeQueue | if . == null then "" else (.configuration.mergeMethod // "") end' 2>/dev/null
+queue_config() {  # método y estrategia de grupo; la cola solo sirve si revisa cada entrada (fail-closed)
+  gql -f query='query($o:String!,$r:String!,$b:String!){repository(owner:$o,name:$r){mergeQueue(branch:$b){id configuration{mergeMethod groupingStrategy}}}}' \
+    -f o="${REPO%%/*}" -f r="${REPO#*/}" -f b="$BASE" --jq '.data.repository.mergeQueue | if . == null then "" else ((.configuration.mergeMethod // "") + " " + (.configuration.groupingStrategy // "")) end' 2>/dev/null
 }
 in_queue() {  # in_queue <pr> → true (en la cola) | auto (fuera, con auto-merge pendiente) | false; otra cosa si no se lee
   gql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){isInMergeQueue autoMergeRequest{enabledAt}}}}' \
@@ -1130,12 +1138,15 @@ cmd_run() {
   verify_chain "$JREG" || die "registro de veredictos del juez manipulado" 4
   DIGEST=$(sha < "$MANIFEST")
   [[ "$DIGEST" == "$(grant_field digest)" ]] || die "manifiesto alterado tras el grant" 4
+  local requested_queue=0
+  queue_mode && requested_queue=1
+  [[ "$(mf merge_queue)" == "$requested_queue" ]] || die "modo de cola distinto al congelado en el grant" 4
+  QUEUE="$requested_queue"
   # Solicitudes al juez acotadas a este grant (§2.7): las de grants anteriores nunca se reutilizan.
   GRANT_ID=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("id") or d["digest"][:12])' "$GRANT")
   JDIR="$HOME_MS/judge/$GRANT_ID"
   local allowed; allowed=$(policy allowed_tiers) || exit 2
   stop_gate   # un sprint parado (anomalía o main no verde) no se reanuda con el mismo grant
-  queue_mode && QUEUE=1
   MERGED=$(merged_count)
   ledger event=RUN digest="$DIGEST" mode="$( [[ "$QUEUE" == 1 ]] && echo cola || echo serie )" candidates="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["prs"]))' "$MANIFEST")"
   # La base de la equivalencia y del juez es la congelada en el manifiesto, no la del entorno.
@@ -1154,9 +1165,9 @@ cmd_run() {
   if [[ "$QUEUE" == 1 ]]; then
     # La cola fusiona con su propio método. Solo squash: con merge commit los commits intermedios de cada PR entrarían
     # en la historia de main (repo público), y el escaneo de confidencialidad solo mira el diff neto.
-    local qm; qm=$(queue_method)
+    local qm; qm=$(queue_config)
     [[ -n "$qm" ]] || anomaly cola_no_activa
-    [[ "$qm" == SQUASH ]] || anomaly cola_metodo_no_squash
+    [[ "$qm" == "SQUASH ALLGREEN" ]] || anomaly cola_configuracion_no_segura
   fi
   # SE-500 S3: run sigue el `order` congelado (en el digest) y no reordena. Debe ser una permutación exacta de
   # las PR del manifiesto; si falta, sobra, se repite (en order o en prs) o no es una lista de enteros, anomalía.
