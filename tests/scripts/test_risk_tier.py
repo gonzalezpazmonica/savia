@@ -83,7 +83,42 @@ def test_tier_independiente_del_orden(rt):
 def test_diff_vacio_fail_closed(rt):
     res = rt.classify([])
     assert res["tier"] == 3
+    assert res["core"] is False and res["class"] == "3"
     assert res["requires_human"] is True
+
+
+def test_core_governance_is_explicit_and_forces_tier_four(rt):
+    core = [
+        "scripts/merge-sprint.sh", "scripts/risk-tier.py", "config/merge-sprint-policy.conf",
+        "config/merge-sprint-external/review-prompt.md", "config/control/a.json",
+        "docs/rules/domain/autonomous-safety-extra.md", "CLAUDE.md", "AGENTS.md",
+        ".claude/settings.json", "opencode.json", "scripts/merge-sprint-policy.py",
+        "scripts/f5-state.sh", "scripts/merge-registry-resolve.py", "scripts/derived.sh",
+        "scripts/derived-paths.txt", "scripts/operator-grant.sh", "config/operator-grant-signers",
+        "scripts/push-pr.sh", "docs/rules/domain/savia-core.md", "scripts/generate-savia-core.py",
+        ".github/workflows/check.yml", "docs/rules/domain/savia-ethical-principles.md",
+    ]
+    for path in core:
+        result = rt.classify([path.upper()])
+        assert result["tier"] == 4
+        assert result["core"] is True
+        assert result["class"] == "4-core"
+
+
+def test_core_classification_includes_mixed_prs_and_excludes_near_misses(rt):
+    mixed = rt.classify([".claude/hooks/new-hook.sh", "scripts/merge-sprint.sh"])
+    assert mixed["core"] is True and mixed["tier"] == 4
+    for path in (".claude/hooks/new-hook.sh", "scripts/x-guard.sh", "docs/CLAUDE.md"):
+        result = rt.classify([path])
+        assert result["core"] is False
+        assert result["tier"] == 4
+
+
+def test_name_status_uses_both_paths_for_rename_and_delete(rt):
+    result = rt.classify_name_status([("R100", "scripts/merge-sprint.sh", "docs/renamed.md")])
+    assert result["core"] is True
+    deleted = rt.classify_name_status([("D", "opencode.json", None)])
+    assert deleted["tier"] == 4 and deleted["core"] is True
 
 
 def test_scm_generado_no_eleva(rt):

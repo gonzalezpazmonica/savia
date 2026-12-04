@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -64,6 +65,34 @@ GOVERNANCE_EXEC_PREFIXES = (
     "tests/test-control-epoch",                                    # suites de la época monótona del freno
 )
 GOVERNANCE_EXEC_EXACT = ("scripts/bridge_auth.py",)  # autenticación del puente
+
+# SE-362 §E.2: núcleo que solo puede fusionar la operadora. Mantener esta lista
+# explícita: una PR mixta hereda el núcleo si cualquier ruta vieja o nueva coincide.
+CORE_EXACT = (
+    "scripts/merge-sprint.sh", "scripts/risk-tier.py", "opencode.json",
+    "scripts/merge-sprint-policy.py", "scripts/f5-state.sh",
+    "scripts/merge-registry-resolve.py", "scripts/derived.sh", "scripts/derived-paths.txt",
+    "scripts/operator-grant.sh", "config/operator-grant-signers", "scripts/push-pr.sh",
+    "docs/rules/domain/savia-core.md", "scripts/generate-savia-core.py",
+    "docs/rules/domain/savia-ethical-principles.md",
+)
+CORE_PREFIXES = (
+    "config/merge-sprint", "config/control/", ".github/workflows/",
+)
+
+
+def is_core(path: str) -> bool:
+    """Clasifica una ruta del diff según la lista inmutable de SE-362 §E.2."""
+    p = path.replace("\\", "/").lower()
+    while p.startswith("./"):
+        p = p[2:]
+    if p in CORE_EXACT or p.startswith(CORE_PREFIXES):
+        return True
+    name = p.rsplit("/", 1)[-1]
+    if p in ("claude.md", "agents.md") or p.startswith(".claude/settings") and "/" not in p[len(".claude/"):] and p.endswith(".json"):
+        return True
+    return p.startswith("docs/rules/domain/") and "/" not in p[len("docs/rules/domain/"):] \
+        and name.startswith("autonomous-safety") and name.endswith(".md")
 
 
 def _is_exec_governance(p: str) -> bool:
@@ -146,10 +175,16 @@ def classify(files: list[str]) -> dict:
     rationale: list[str] = []
     if not files:
         # Fail-closed: sin ficheros no se puede evaluar el riesgo (p. ej. un git diff fallido).
-        return {"tier": 3, "requires_human": True, "rationale": "diff vacío: no se puede evaluar → tier 3", "files": []}
+        return {"tier": 3, "core": False, "class": "3", "requires_human": True,
+                "rationale": "diff vacío: no se puede evaluar → tier 3", "files": []}
 
+    core = any(is_core(f) for f in files)
     for f in files:
         fl = f.lower()
+        if is_core(f):
+            tier = 4
+            rationale.append(f"path del núcleo de gobernanza: {f}")
+            continue
         # SE-433: gobernanza antes que cualquier exención (docs, SCM)
         if is_governance(f):
             tier = max(tier, 4)
@@ -197,17 +232,42 @@ def classify(files: list[str]) -> dict:
         tier = 3
         rationale.append(f"fail-closed: paths sin categoría clara → tier 3: {', '.join(unknown)}")
 
+    if core:
+        tier = 4
     return {
         "tier": tier,
+        "core": core,
+        "class": "4-core" if core else str(tier),
         "requires_human": tier >= 3,
         "rationale": "; ".join(rationale),
         "files": files,
     }
 
 
+def classify_name_status(records: list[tuple[str, str, str | None]]) -> dict:
+    """Clasifica status XY de git diff, comprobando ambos lados de los cambios."""
+    paths: list[str] = []
+    for status, old_path, new_path in records:
+        if re.fullmatch(r"[RC][0-9]{1,3}", status):
+            if not new_path:
+                return {"tier": 4, "core": True, "class": "4-core", "requires_human": True,
+                        "rationale": "name-status ilegible: ruta de renombrado incompleta", "files": []}
+            paths.extend((old_path, new_path))
+        elif status == "D":
+            paths.append(old_path)
+        elif status in ("A", "M", "T"):
+            paths.append(new_path or old_path)
+        else:
+            return {"tier": 4, "core": True, "class": "4-core", "requires_human": True,
+                    "rationale": f"name-status desconocido: {status!r}", "files": [old_path]}
+    return classify(paths)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Clasificador de riesgo (SE-362)")
-    parser.add_argument("--diff", required=True, help="archivos del diff separados por espacio")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--diff", help="archivos del diff separados por espacio")
+    source.add_argument("--name-status", help="pares status/ruta o status/ruta-vieja/ruta-nueva (tabulados)")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--base", default=DEFAULT_BASE,
                         help="ref de la base de la que se lee scripts/derived-paths.txt (por defecto origin/main)")
@@ -215,8 +275,21 @@ def main() -> int:
     global SCM_GENERATED_FILES, SCM_GENERATED_DIRS
     SCM_GENERATED_FILES, SCM_GENERATED_DIRS = _load_scm_generated(args.base)
 
-    files = [f for f in args.diff.split() if f]
-    result = classify(files)
+    if args.name_status is not None:
+        records = []
+        for line in args.name_status.splitlines():
+            cols = line.split("\t")
+            if len(cols) == 2: records.append((cols[0], cols[1], None))
+            elif len(cols) == 3: records.append((cols[0], cols[1], cols[2]))
+            else: records = []; break
+        if not records and args.name_status:
+            result = {"tier": 4, "core": True, "class": "4-core", "requires_human": True,
+                      "rationale": "name-status ilegible", "files": []}
+        else:
+            result = classify_name_status(records)
+    else:
+        files = [f for f in args.diff.split() if f]
+        result = classify(files)
 
     if args.json:
         print(json.dumps(result, indent=2))

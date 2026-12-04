@@ -9,7 +9,7 @@
 #   policy-plan | policy-request | policy-verify   SE-512 S1: grant de política (scripts/merge-sprint-policy.py)
 #
 # Estado: ${MERGE_SPRINT_HOME:-$HOME/.savia/merge-sprint} (fuera del repo). Política: config/merge-sprint-policy.conf.
-# Nunca: rebase, force-push, revert automático, tier 4, reintento de CI.
+# Nunca: rebase, force-push, revert automático, tier 4 núcleo, reintento de CI.
 # Salida de run: 0 terminado o parado (STOP manual, TTL, máximo, main no verde) · 5 anomalía o sprint ya parado
 # (hace falta un grant nuevo) · 6 en pausa, un PR espera al juez (§2.7) · 3/4 sin grant, cerrojo o datos manipulados.
 # Modo cola (apagado por defecto; MERGE_SPRINT_QUEUE=1 o merge_queue=1 en la política): cada PR autorizada entra en
@@ -26,7 +26,7 @@ POLICY="${MERGE_SPRINT_POLICY:-$ROOT/config/merge-sprint-policy.conf}"
 REPO="${MERGE_SPRINT_REPO:-gonzalezpazmonica/savia}"
 GH="${GH:-gh}"
 ORCH="${MERGE_SPRINT_ORCHESTRATOR:-savia-orchestrator savia-orquestadora}"   # ids del orquestador, separados por espacios
-REG="$HOME_MS/reviews.jsonl"; JREG="$HOME_MS/judge.jsonl"; LEDGER="$HOME_MS/ledger.jsonl"; GRANT="$HOME_MS/grant.json"
+REG="$HOME_MS/reviews.jsonl"; JREG="$HOME_MS/judge.jsonl"; EREG="$HOME_MS/external.jsonl"; LEDGER="$HOME_MS/ledger.jsonl"; GRANT="$HOME_MS/grant.json"
 STOPF="$HOME_MS/STOP"; MANIFEST="$HOME_MS/manifest.json"
 GITROOT="${MERGE_SPRINT_GIT_ROOT:-$ROOT}"     # repo git sobre el que se re-sincronizan las ramas
 RESYNC="${MERGE_SPRINT_RESYNC:-1}"           # v2: re-sync con main dentro de run (0 = solo v1)
@@ -92,6 +92,7 @@ cmd_review_register() {
   local pr="$1" file="$2"
   [[ -f "$file" ]] || die "informe inexistente: $file"
   [[ "$pr" =~ ^[0-9]+$ ]] || die "pr inválido: $pr" 3
+  [[ "$(head -c 9 "$file")" != "EXTERNAL:" ]] || die "EXTERNAL no se acepta por review-register" 3
   if [[ "$(head -c 6 "$file")" == "JUDGE:" ]]; then
     # Veredicto del juez de cambios (§2.7): se registra tal cual; run lo valida y, si no es válido, para.
     local copy="$HOME_MS/judge/$pr-$(sha < "$file" | cut -c1-12).verdict.md"
@@ -169,9 +170,93 @@ PY
 }
 
 pr_tier() {  # tier calculado por risk-tier.py sobre los ficheros del PR
-  local files; files=$($GH pr diff "$1" -R "$REPO" --name-only 2>/dev/null | tr '\n' ' ')
+  local rows result files
+  if rows=$($GH api --paginate --slurp "repos/$REPO/pulls/$1/files" --jq '.[][] | [.status,.filename,(.previous_filename // "")] | @tsv' 2>/dev/null); then
+    [[ -n "$rows" ]] || { echo 4; return; }
+    result=$(python3 "$ROOT/scripts/risk-tier.py" --name-status "$rows" --base "origin/$BASE" --json 2>/dev/null) || { echo 4; return; }
+    python3 -c 'import json,sys; print(json.load(sys.stdin).get("tier",4))' <<<"$result" 2>/dev/null || echo 4
+    return
+  fi
+  # Compatibilidad con simuladores históricos que solo exponen `gh pr diff`; rutas nuevas siguen elevando el tier.
+  files=$($GH pr diff "$1" -R "$REPO" --name-only 2>/dev/null | tr '\n' ' ')
   [[ -n "$files" ]] || { echo 4; return; }
   python3 "$ROOT/scripts/risk-tier.py" --diff "$files" --base "origin/$BASE" --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tier",4))' 2>/dev/null || echo 4
+}
+
+pr_core() {  # true si alguna ruta nueva o antigua del PR está en el núcleo; error = fail-closed
+  local rows
+  if ! rows=$($GH api --paginate --slurp "repos/$REPO/pulls/$1/files" --jq '.[][] | [.status,.filename,(.previous_filename // "")] | @tsv' 2>/dev/null); then
+    rows=$($GH pr diff "$1" -R "$REPO" --name-only 2>/dev/null) || return 0
+    [[ -n "$rows" ]] || return 0
+    python3 - "$ROOT/scripts/risk-tier.py" "$rows" <<'PY'
+import importlib.util,sys
+spec=importlib.util.spec_from_file_location("risk_tier",sys.argv[1]); mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+sys.exit(0 if any(mod.is_core(p) for p in sys.argv[2].splitlines() if p) else 1)
+PY
+    return
+  fi
+  python3 - "$ROOT/scripts/risk-tier.py" "$rows" <<'PY'
+import importlib.util, sys
+spec=importlib.util.spec_from_file_location("risk_tier",sys.argv[1]); mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+try:
+    rows=[line.split("\t") for line in sys.argv[2].splitlines() if line]
+    if not rows: raise ValueError("empty PR file list")
+    for row in rows:
+        if len(row)<2: raise ValueError("malformed file row")
+        if mod.is_core(row[1]) or (len(row)>2 and row[2] and mod.is_core(row[2])): sys.exit(0)
+except Exception: sys.exit(0)
+sys.exit(1)
+PY
+}
+
+human_ok() {  # human_ok <pr> <sha>: última revisión de una persona independiente con escritura
+  python3 - "$GH" "$REPO" "$1" "$2" "$ORCH" <<'PY'
+import json, subprocess, sys
+gh, repo, pr, sha, orch=sys.argv[1:]
+def call(*args):
+    r=subprocess.run([gh,*args],capture_output=True,text=True)
+    if r.returncode: raise RuntimeError("gh api failed")
+    return json.loads(r.stdout)
+try:
+    detail=call("pr","view",pr,"-R",repo,"--json","author,headRefOid")
+    if detail.get("headRefOid") != sha: sys.exit(1)
+    author=detail["author"]["login"].lower()
+    sprint=call("api","user")["login"].lower()
+    orchestrators={x.lower() for x in orch.split()}
+    reviews=call("api","--paginate","--slurp",f"repos/{repo}/pulls/{pr}/reviews")
+    if reviews and isinstance(reviews[0], list): reviews=[entry for page in reviews for entry in page]
+    if not isinstance(reviews,list): sys.exit(1)
+    latest={}
+    for review in reviews:
+        login=(review.get("user") or {}).get("login")
+        if login: latest[login.lower()]=review
+    for login, review in latest.items():
+        if login in (author,sprint) or login in orchestrators or review.get("commit_id") != sha or review.get("state") != "APPROVED": continue
+        if call("api",f"users/{login}").get("type") != "User": continue
+        perm=call("api",f"repos/{repo}/collaborators/{login}/permission").get("permission")
+        if perm in ("write","maintain","admin"):
+            print(review.get("id", "")); sys.exit(0)
+except Exception as exc:
+    print(f"merge-sprint: no se pudo validar aprobación humana: {exc}", file=sys.stderr)
+sys.exit(1)
+PY
+}
+
+ci_full() {  # ci_full <sha>: todos los check-runs de la cabeza deben terminar en success
+  local checks; checks=$($GH api --paginate "repos/$REPO/commits/$1/check-runs" --jq '.check_runs[] | [.name,.status,.conclusion] | @tsv' 2>/dev/null) || return 1
+  python3 - "$checks" <<'PY'
+import sys
+rows=[x.split("\t") for x in sys.argv[1].splitlines() if x]
+sys.exit(0 if rows and all(len(r)==3 and r[1]=="completed" and r[2]=="success" for r in rows) else 1)
+PY
+}
+
+external_ok() { human_ok "$1" "$2" >/dev/null; }
+
+tier4_gate() {  # tier4_gate <pr> <sha>: no core, third-party approval and full green CI
+  pr_core "$1" && return 1
+  external_ok "$1" "$2" || return 1
+  ci_full "$2"
 }
 
 blob_on_main() { git -C "$GITROOT" rev-parse -q --verify "origin/$BASE:$1" 2>/dev/null; }
@@ -259,6 +344,7 @@ PY
 
 cmd_plan() {
   verify_chain "$REG" || die "registro de revisiones manipulado" 4
+  verify_chain "$EREG" || die "registro externo manipulado" 4
   git -C "$GITROOT" fetch -q origin 2>/dev/null
   clean_labels
   local max_prs allowed; max_prs=$(policy max_prs) || exit 2; allowed=$(policy allowed_tiers) || exit 2
@@ -277,6 +363,10 @@ cmd_plan() {
     local cur_head="$head"
     tier=$(pr_tier "$n")
     [[ ",$allowed," == *",$tier,"* ]] || continue
+    local third_party=""
+    if (( tier == 4 )); then
+      pr_core "$n" && { echo "excluida PR $n: tier_4_nucleo" >&2; continue; }
+    fi
     # El workflow remoto integra main en las ramas tras cada merge: si el head actual no tiene revisión
     # propia, vale la revisión más reciente cuyo sha sea equivalente al head (§2.6). El manifiesto lleva
     # el sha revisado; run vuelve a exigir la equivalencia con el head de ese momento.
@@ -298,12 +388,16 @@ cmd_plan() {
     if hold_blocks "$n" "$head" "$cur_head"; then
       echo "excluida PR $n: HOLD registrado sobre la cabeza actual o posterior a la revisión usada" >&2; continue
     fi
+    if (( tier == 4 )); then
+      third_party=$(human_ok "$n" "$head") || { echo "excluida PR $n: falta OK de parte tercera sobre SHA exacto" >&2; continue; }
+      ci_full "$head" || { echo "excluida PR $n: CI completa no está verde" >&2; continue; }
+    fi
     local meta files; meta=$(pr_meta "$n") || continue
     # Los checks congelados son los de $BASE: un PR hacia otra rama no los tiene, no entra al manifiesto.
     [[ "${meta%% *}" == "$BASE" ]] || continue
     files=$($GH pr diff "$n" -R "$REPO" --name-only 2>/dev/null) && [[ -n "$files" ]] || continue
     refs=$(pr_refs "$n" "$head")
-    out=$(python3 -c 'import json,sys; a=json.loads(sys.argv[1]); b,r,o=sys.argv[5].split(); a.append({"pr":int(sys.argv[2]),"head":sys.argv[3],"tier":int(sys.argv[4]),"base_ref":b,"head_repo":r,"reopens":int(o),"files":sorted(sys.argv[6].split()),"refs":json.loads(sys.argv[7])}); print(json.dumps(a))' "$out" "$n" "$head" "$tier" "$meta" "$files" "$refs")
+    out=$(python3 -c 'import json,sys; a=json.loads(sys.argv[1]); b,r,o=sys.argv[5].split(); a.append({"pr":int(sys.argv[2]),"head":sys.argv[3],"tier":int(sys.argv[4]),"base_ref":b,"head_repo":r,"reopens":int(o),"files":sorted(sys.argv[6].split()),"refs":json.loads(sys.argv[7]),"third_party":sys.argv[8] or None}); print(json.dumps(a))' "$out" "$n" "$head" "$tier" "$meta" "$files" "$refs" "$third_party")
   done
   # Blobs del ejecutor y del clasificador en origin/<base> y checks obligatorios de la protección (§2.2).
   local rb cb fb req
@@ -734,6 +828,9 @@ merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7�
     *) FAIL=ci_pendiente; return 1 ;;
   esac
   [[ "$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid)" == "$s" ]] || { FAIL=head_movido; return 1; }
+  if [[ "$(mf_entry "$pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tier"])')" == 4 ]]; then
+    tier4_gate "$pr" "$s" || { FAIL=tier4_gate; return 1; }
+  fi
   [[ -e "$STOPF" ]] && { park "$pr" stop_antes_de_merge; ledger event=STOP reason=manual; echo "STOP manual"; exit 0; }
   # La espera de CI puede durar más que el TTL o coincidir con un revoke, y con la cola vacía watch_gate no mira
   # nada: grant y TTL se revalidan aquí, antes de reservar, encolar o fusionar (§2.5).
@@ -834,6 +931,11 @@ record_merge() {  # record_merge <pr> <tier> <S> <equivalencia> [judge_ref] → 
   # Registros recalculados (registry_merge, o judge_safe con registros): blob del resolutor congelado y hashes.
   local rx=()
   [[ "$4" == registry_merge || -n "${REG_HASHES:-}" ]] && rx=(resolver_blob="$(git hash-object "$RESOLVER")" registry_hashes="${REG_HASHES:-}")
+  if [[ "$2" == 4 ]]; then
+    local review_id; review_id=$(mf_entry "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("third_party") or "")')
+    [[ -n "$review_id" ]] || anomaly third_party_ilegible "$1"
+    rx+=(third_party="human:$review_id")
+  fi
   ledger_merged "$1" || ledger event=MERGED pr="$1" digest="$DIGEST" grant="$GRANT_ID" tier="$2" head="$3" merge_commit="$mc" equivalence="$4" ${5:+judge_ref="$5"} "${rx[@]}"
   MERGED=$(merged_count); grant_set_merged "$MERGED"
   f5 close pr.merge "$1" >/dev/null || anomaly f5_close "$1"
@@ -1107,6 +1209,7 @@ try_merge() {  # try_merge <pr> <head> <tier> [to] → RESULT=merged|awaiting_ju
       pf=$(judge_prefilter "$tt" "$cur" "$tier" "$(mf_entry "$pr")") || anomaly judge_prefiltro_fallo "$pr"
       # Derivados o registros manipulados tras la revisión: la PR se aparca; el resto del sprint sigue.
       [[ "$pf" != prefiltro_solo_derivados ]] || { RESULT=derivados_no_equivalentes; return; }
+      [[ "$tier" != 4 ]] || { RESULT=externo_obsoleto; return; }  # tier 4 no puede degradar al juez Claude
       [[ -z "$pf" ]] || anomaly "judge_$pf" "$pr"    # el prefiltro para sin consultar al juez (AC-11)
       judge_request "$pr" "$head" "$cur" "$tt" "$tier" || anomaly judge_solicitud_fallo "$pr"
       AWAIT_TO="$cur"; RESULT=awaiting_judge; return
@@ -1127,6 +1230,7 @@ cmd_run() {
   exec 9>"$HOME_MS/run.lock"; flock -n 9 || die "otro sprint en curso" 3
   verify_chain "$LEDGER" || die "ledger manipulado" 4
   verify_chain "$REG" || die "registro de revisiones manipulado" 4
+  verify_chain "$EREG" || die "registro externo manipulado" 4
   verify_chain "$JREG" || die "registro de veredictos del juez manipulado" 4
   DIGEST=$(sha < "$MANIFEST")
   [[ "$DIGEST" == "$(grant_field digest)" ]] || die "manifiesto alterado tras el grant" 4
@@ -1203,6 +1307,10 @@ for n in o: p=by[n]; print(p["pr"],p["head"],p["tier"],p["base_ref"],p["head_rep
     [[ "$meta" == "$base $hrepo $reopens" ]] || anomaly "pr_alterado" "$pr"   # base, repo de head o reabierto (AC-18)
     local t; t=$(pr_tier "$pr")
     (( t <= tier )) && [[ ",$allowed," == *",$t,"* ]] || { park "$pr" "tier_$t"; continue; }
+    if (( t == 4 )); then
+      pr_core "$pr" && { park "$pr" tier_4_nucleo; continue; }
+      tier4_gate "$pr" "$head" || { park "$pr" tier4_gate; continue; }
+    fi
     reviews_ok "$pr" "$head" "$tier" || { park "$pr" revision; continue; }
     # Solicitud al juez de este grant para el head actual: se espera su veredicto, sin re-sincronizar.
     # Si el head se movió después, la solicitud es obsoleta y el head nuevo se evalúa de cero (§2.7).
@@ -1308,6 +1416,7 @@ PY
 
 case "${1:-}" in
   review-register) shift; [[ $# -eq 2 ]] || die "uso: review-register <pr> <informe>"; cmd_review_register "$@" ;;
+  external-check) shift; [[ $# -eq 2 ]] || die "uso: external-check <pr> <sha>"; verify_chain "$EREG" || die "registro externo manipulado" 4; tier4_gate "$1" "$2" || die "sin OK externo válido" 3 ;;
   plan) cmd_plan ;;
   grant) [[ $# -eq 2 ]] || die "uso: grant <manifest-digest>"; cmd_grant "$2" ;;
   run) cmd_run ;;
@@ -1318,6 +1427,6 @@ case "${1:-}" in
   # SE-512 S1: grant de política (plan, petición de aprobación SE-488 y verificación). Sin run ni fusiones.
   policy-plan|policy-request|policy-verify) sub="${1#policy-}"; shift
     MERGE_SPRINT_HOME="$HOME_MS" MERGE_SPRINT_GIT_ROOT="$GITROOT" GH="$GH" exec python3 "$ROOT/scripts/merge-sprint-policy.py" "$sub" "$@" ;;
-  verify-ledger) verify_chain "$LEDGER" && verify_chain "$REG" && verify_chain "$JREG" && echo "íntegro" || die "cadena rota" 4 ;;
-  *) die "uso: merge-sprint.sh review-register|plan|grant|run|status|stop|revoke|report|verify-ledger|policy-plan|policy-request|policy-verify" ;;
+  verify-ledger) verify_chain "$LEDGER" && verify_chain "$REG" && verify_chain "$JREG" && verify_chain "$EREG" && echo "íntegro" || die "cadena rota" 4 ;;
+  *) die "uso: merge-sprint.sh review-register|external-check|plan|grant|run|status|stop|revoke|report|verify-ledger|policy-plan|policy-request|policy-verify" ;;
 esac
