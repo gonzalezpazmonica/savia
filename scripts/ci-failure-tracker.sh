@@ -189,6 +189,7 @@ _record_red() {
 cmd_last() {
   local pr="${1:-}"
   [[ -z "$pr" ]] && die "usage: ci-failure-tracker.sh last <pr-number>"
+  [[ "$pr" =~ ^[0-9]+$ ]] || die "el número de PR debe ser numérico (recibido: $pr)"
   need jq
   if [[ ! -s "$FAIL_FILE" ]] || ! jq -e --argjson pr "$pr" 'select(.pr == $pr)' "$FAIL_FILE" >/dev/null 2>&1; then
     echo "ℹ️  Sin rojos registrados para PR #$pr. Run: ci-failure-tracker.sh record $pr"
@@ -196,9 +197,18 @@ cmd_last() {
   fi
   local sha
   sha=$(jq -r --argjson pr "$pr" 'select(.pr == $pr) | .sha' "$FAIL_FILE" | tail -n1)
-  jq -rs --argjson pr "$pr" --arg sha "$sha" '
-    map(select(.pr == $pr and .sha == $sha)) | group_by(.job_id) | map(last) as $jobs
+  # Newest sha seen by `record` for this PR (ci-runs.jsonl): if it differs, the red may be fixed.
+  local newest=""
+  if [[ -s "$LOG_FILE" ]]; then
+    newest=$(jq -r --argjson pr "$pr" 'select(.pr == $pr and (.sha // "") != "") | .sha' "$LOG_FILE" 2>/dev/null | tail -n1)
+  fi
+  jq -rs --argjson pr "$pr" --arg sha "$sha" --arg newest "$newest" '
+    map(select(.pr == $pr and .sha == $sha))
+    | group_by(if (.job_id // "") == "" then "job:" + .job else "id:" + .job_id end) | map(last) as $jobs
     | "PR #\($pr) · rama \($jobs[0].branch) · SHA probado: \(if $sha == "" then "(no disponible)" else $sha end)",
+      (if $newest != "" and $newest != $sha then
+        "AVISO: hay registros más recientes (SHA \($newest)) sin este rojo; puede estar ya corregido. Ejecuta: ci-failure-tracker.sh record \($pr)"
+      else empty end),
       ($jobs[] |
         "",
         "Job rojo: \(.job)  (workflow \(.workflow))",
@@ -246,7 +256,8 @@ cmd_record() {
            --arg workflow "$workflow" \
            --arg conclusion "$conclusion" \
            --arg url "$url" \
-      '{ts:$ts, pr:$pr, branch:$branch, workflow:$workflow, check:$check, conclusion:$conclusion, job_url:$url}' \
+           --arg sha "$sha" \
+      '{ts:$ts, pr:$pr, branch:$branch, sha:$sha, workflow:$workflow, check:$check, conclusion:$conclusion, job_url:$url}' \
       >> "$LOG_FILE"
     count=$((count + 1))
     if _is_red "$conclusion"; then
@@ -258,7 +269,7 @@ cmd_record() {
     | [.name, (.workflowName // "-"), .conclusion, (.detailsUrl // "-")]
     | @tsv')
 
-  echo "✓ Recorded $count checks for PR #$pr (branch: $branch) → $LOG_FILE ($reds rojos con evidencia → $FAIL_FILE)"
+  echo "✓ Recorded $count checks for PR #$pr (branch: $branch) → $LOG_FILE ($reds rojos registrados → $FAIL_FILE)"
 }
 
 _filter_by_days() {
