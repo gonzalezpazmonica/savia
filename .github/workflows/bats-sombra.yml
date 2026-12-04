@@ -46,6 +46,7 @@ jobs:
         with:
           ref: ${{ inputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       # Los guiones del piloto se ejecutan desde fuera del árbol probado, que queda idéntico al de la CI.
       - name: Guiones del piloto fuera del árbol
@@ -96,6 +97,7 @@ jobs:
         with:
           ref: ${{ inputs.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       # Los guiones del piloto se ejecutan desde fuera del árbol probado, que queda idéntico al de la CI.
       - name: Guiones del piloto fuera del árbol
@@ -280,6 +282,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install BATS
         run: |
