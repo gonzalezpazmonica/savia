@@ -340,6 +340,14 @@ def informe(sha: str, fuente: Fuente, raiz: Path, run_ci: int | None = None, run
     sb_jobs = {g: next((j for j in sb_all if j["name"] == SOMBRA_PREFIX + g), None) for g in JOBS_SOMBRA}
 
     inc: list[str] = []
+    # Verde estricto: la matriz vigente debe prever grupos fijos y de selección, y el run no puede traer jobs que
+    # ella no prevea (un run de otra versión del workflow, o una matriz recortada, no da verde por casualidad).
+    if not GRUPOS_FIJOS:
+        inc.append("la matriz de bats-sombra.yml queda sin grupos fijos")
+    if not GRUPOS_B:
+        inc.append("la matriz de bats-sombra.yml queda sin grupos de selección (bN)")
+    previstos = {SOMBRA_PREFIX + g for g in JOBS_SOMBRA}
+    inc += [f"job inesperado en el run de la sombra: {j['name']}" for j in sb_all if j["name"] not in previstos]
     logs: dict[str, str | None] = {}
     for g, j in [("actual", ci_job)] + list(sb_jobs.items()):
         if j is not None and j.get("status") == "completed":

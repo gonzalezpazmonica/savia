@@ -375,3 +375,35 @@ PY
   [ "$status" -eq 1 ]
   grep -q "7 grupos paralelos" "$ROOT/CHANGELOG.d/ci-bats-sombra-piloto.md"
 }
+
+# Estricto: verde solo con todos los grupos de la matriz vigente, sin jobs de más ni de menos.
+# Cada caso muta la matriz de la raíz; el run del fixture sale del workflow real y lleva todos los jobs.
+matriz() {
+  local d="$TMP/m$RANDOM"
+  mkdir -p "$d/raiz/.github/workflows"
+  cp "$ROOT/.github/workflows/ci.yml" "$d/raiz/.github/workflows/"
+  sed "s/grupo: \[fijos-a, fijos-b, post, b0, b1, b2, b3\]/grupo: [$1]/" "$WF" > "$d/raiz/.github/workflows/bats-sombra.yml"
+  python3 -I "$GEN" "$d/fx" "$ROOT"
+  run python3 "$CMP" abc1234 --fixture "$d/fx" --raiz "$d/raiz"
+}
+
+@test "estricto: una matriz sin grupos no puede dar verde" {
+  matriz ""
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"NO VERIFICADO: la matriz de bats-sombra.yml"* ]]
+}
+
+@test "estricto: una matriz sin grupos de selección (bN) o sin fijos no puede dar verde" {
+  matriz "fijos-a, fijos-b, post"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"sin grupos de selección"* ]]
+  matriz "post, b0, b1, b2, b3"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"sin grupos fijos"* ]]
+}
+
+@test "estricto: un job del run que la matriz vigente no prevé no puede dar verde" {
+  matriz "fijos-a, fijos-b, b0, b1, b2, b3"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"job inesperado en el run de la sombra: BATS sombra / post"* ]]
+}
