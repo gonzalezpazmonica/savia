@@ -127,5 +127,78 @@ class ActiveGrants(unittest.TestCase):
         self.assertAlmostEqual(dg.grant_now(env), time.time(), delta=5)
 
 
+# r3f P2: horas locales que no existen (salto DST) o son ambiguas; mismas entradas contra Python y TS.
+DST_TZ = "Europe/Madrid"
+DST_CASES = {
+    "2026-03-29T02:30:00": "none",   # no existe: 02:00 pasa a 03:00
+    "2026-03-29T02:00:00": "none",
+    "2026-03-29T02:59:59": "none",
+    "2026-03-29T03:00:00": "real",
+    "2026-03-29T01:59:59": "real",
+    "2026-10-25T02:30:00": "real",   # ambigua (ocurre dos veces): existe, se acepta
+    "2026-12-03T10:00:00": "real",
+}
+_CLOCK_ENV = {"SAVIA_DOME_GRANTS_DIR": "/x", "SAVIA_DOME_GRANT_NOW": ""}
+
+
+def _ts_runtime():
+    for cand in (shutil.which("bun"), os.path.expanduser("~/.bun/bin/bun")):
+        if cand and os.access(cand, os.X_OK):
+            return [cand]
+    node = shutil.which("node")
+    if node:
+        probe = __import__("subprocess").run([node, "--experimental-strip-types", "--no-warnings", "-e", ""],
+                                              capture_output=True)
+        if probe.returncode == 0:
+            return [node, "--experimental-strip-types", "--no-warnings"]
+    return None
+
+
+class GrantTimeDst(unittest.TestCase):
+    def _py(self, text: str):
+        import subprocess
+        import sys
+        code = ("import importlib.util,sys;"
+                f"s=importlib.util.spec_from_file_location('d',{str(ROOT / '.claude/hooks/lib/dome_guard.py')!r});"
+                "m=importlib.util.module_from_spec(s);s.loader.exec_module(m);"
+                "r=m.grant_now({m.GRANTS_DIR_ENV:'/x',m.GRANT_NOW_ENV:sys.argv[1]});"
+                "print('none' if r is None else repr(r))")
+        out = subprocess.run([__import__("sys").executable, "-I", "-c", code, text], capture_output=True, text=True,
+                             env={"PATH": os.environ.get("PATH", ""), "TZ": DST_TZ}, check=True)
+        return out.stdout.strip()
+
+    def _ts(self, text: str):
+        import subprocess
+        rt = _ts_runtime()
+        if rt is None:
+            if os.environ.get("SAVIA_REQUIRE_TS") == "1":
+                self.fail("SAVIA_REQUIRE_TS=1 y no hay runtime TypeScript")
+            self.skipTest("sin runtime TypeScript")
+        lib = ROOT / "scripts/opencode-plugin/savia-gates/lib/dome-guard.ts"
+        code = (f"import {{ grantNow }} from {str(lib)!r};"
+                f"const r = grantNow({{ SAVIA_DOME_GRANTS_DIR: '/x', SAVIA_DOME_GRANT_NOW: {text!r} }});"
+                "console.log(r === null ? 'none' : String(r));")
+        with tempfile.TemporaryDirectory() as d:
+            script = Path(d, "probe.ts")
+            script.write_text(code, encoding="utf-8")
+            out = subprocess.run(rt + [str(script)], capture_output=True, text=True, check=True,
+                                 env={"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""),
+                                      "TZ": DST_TZ})
+        return out.stdout.strip()
+
+    def test_python_rejects_nonexistent_local_time(self):
+        for text, kind in DST_CASES.items():
+            got = self._py(text)
+            self.assertEqual(got == "none", kind == "none", f"{text}: {got}")
+
+    def test_python_and_ts_agree_on_dst_inputs(self):
+        for text, kind in DST_CASES.items():
+            py, ts = self._py(text), self._ts(text)
+            self.assertEqual(py == "none", ts == "none", f"{text}: py={py} ts={ts}")
+            self.assertEqual(ts == "none", kind == "none", f"{text}: ts={ts}")
+            if py != "none":
+                self.assertAlmostEqual(float(py), float(ts), places=3, msg=text)
+
+
 if __name__ == "__main__":
     unittest.main()
