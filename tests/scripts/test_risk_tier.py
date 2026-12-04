@@ -81,12 +81,18 @@ def test_rationale_presente(rt):
     assert "rationale" in res and res["rationale"]
 
 
-def test_codigo_mas_doc_es_tier_2_en_cualquier_orden(rt):
-    # Regresión: all_docs miraba solo el último fichero del bucle (variable `fl` filtrada),
-    # así que un script seguido de un .md salía tier 1.
-    assert rt.classify(["scripts/validate-ci-local.sh", "README.md"])["tier"] == 2
-    assert rt.classify(["README.md", "scripts/validate-ci-local.sh"])["tier"] == 2
+def test_validate_ci_local_es_nucleo_en_cualquier_orden(rt):
+    # SE-362: el gate local de CI forma parte del núcleo; el orden del diff no rebaja el tier.
+    assert rt.classify(["scripts/validate-ci-local.sh", "README.md"])["core"] is True
+    assert rt.classify(["README.md", "scripts/validate-ci-local.sh"])["tier"] == 4
     assert rt.classify(["src/x.py", "docs/guide.md", "README.md"])["tier"] == 2
+
+
+def test_rutas_del_core_ci_y_test_de_gates(rt):
+    for path in (".github/CODEOWNERS", "scripts/validate-ci-local.sh", "tests/bats/gate-example.bats"):
+        assert rt.is_core(path)
+        assert rt.classify([path])["tier"] == 4
+    assert not rt.is_core("scripts/validate-ci-local-extra.sh")
 
 
 def test_tier_independiente_del_orden(rt):

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "additionalProperties": false,
-  "required": ["verdict", "pr", "sha", "p0", "p1", "p2", "findings"],
+  "required": ["verdict", "pr", "sha", "p0", "p1", "p2", "p2_blocking", "findings"],
   "properties": {
     "verdict": {"enum": ["APPROVE", "HOLD"]},
     "pr": {"type": "integer", "minimum": 1},
@@ -10,6 +10,7 @@
     "p0": {"type": "integer", "minimum": 0},
     "p1": {"type": "integer", "minimum": 0},
     "p2": {"type": "integer", "minimum": 0},
+    "p2_blocking": {"type": "integer", "minimum": 0},
     "findings": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["sev", "file", "line", "text"], "properties": {"sev": {"enum": ["P0", "P1", "P2"]}, "file": {"type": "string"}, "line": {"type": "integer", "minimum": 0}, "text": {"type": "string"}}}}
   }
 }

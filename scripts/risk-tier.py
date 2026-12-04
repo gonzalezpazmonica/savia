@@ -83,10 +83,14 @@ CORE_EXACT = (
     "scripts/confidentiality-allowlist.txt", "scripts/confidentiality-blocklist.txt",
     "docs/rules/domain/savia-core.md", "scripts/generate-savia-core.py",
     "docs/rules/domain/savia-ethical-principles.md",
+    # SE-362: protección de PRs, gates de CI local y sus suites forman parte del núcleo.
+    ".github/codeowners", "scripts/validate-ci-local.sh",
 )
 CORE_PREFIXES = (
     "config/merge-sprint", "config/control/", ".github/workflows/",
 )
+CORE_PREFIXES += ("tests/bats/", "tests/test-merge-sprint", "tests/test-risk-tier")
+CORE_EXACT += ("tests/scripts/test_risk_tier.py",)
 
 
 def is_core(path: str) -> bool:

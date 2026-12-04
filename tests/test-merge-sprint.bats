@@ -35,7 +35,7 @@ case "$1 $2" in
                cat "$F/$n.state" 2>/dev/null || echo OPEN ;;
     esac ;;
   "pr diff") cat "$F/$3.files" ;;
-  "pr checks") printf 'CI\t%s\n' "$(cat "$F/$3.checks" 2>/dev/null || echo pass)" ;;
+  "pr checks") printf 'CI\t%s\n' "$(cat "$F/$3.checks" 2>/dev/null || echo pass)"; [[ -f "$F/$3.on_checks" ]] && bash "$F/$3.on_checks" ;;
   "pr ready"|"label create"|"label delete") exit 0 ;;
   "pr edit") exit 1 ;;   # como en GitHub desde la deprecación de Projects (classic)
   "label list") cat "$F/labels" 2>/dev/null ;;
@@ -48,7 +48,10 @@ case "$1 $2" in
   *)
     case "$a" in
       api*protection/required_status_checks*) cat "$F/required" 2>/dev/null ;;
+      api*pulls/*/files*) n=$(sed -E 's|.*/pulls/([0-9]+)/files.*|\1|' <<<"$a"); while IFS= read -r p; do [[ -n "$p" ]] && printf 'M\t%s\t\n' "$p"; done < "$F/$n.files" ;;
+      api*pulls/*/reviews*) : ;;
       api*/issues/*/events*) n=$(sed -E 's|.*/issues/([0-9]+)/events.*|\1|' <<<"$a"); cat "$F/$n.reopens" 2>/dev/null || echo 0 ;;
+      api*check-runs*'.name,.status,.conclusion'*) printf 'CI\tcompleted\tsuccess\n' ;;
       api*check-runs*) cat "$F/main_ci" 2>/dev/null || echo pass ;;
       "api graphql"*isInMergeQueue*) echo false ;;   # sin cola de GitHub: ninguna PR está dentro
       "api user"*) echo executor ;;
@@ -94,6 +97,31 @@ plan_and_grant() {
   run bash "$SCRIPT" plan; [ "$status" -eq 0 ]
   local d; d=$(echo "$output" | sed -n 's/^digest: //p')
   run bash "$SCRIPT" grant "$d"; [ "$status" -eq 0 ]
+}
+
+external_approve() {  # recibo de Codex ligado a la cabeza actual, para integración tier 4
+  python3 - "$MERGE_SPRINT_HOME" "$1" "$(cat "$FAKE/$1.head")" <<'PY'
+import hashlib,json,os,sys
+root,pr,sha=sys.argv[1],int(sys.argv[2]),sys.argv[3]
+directory=os.path.join(root,"external",f"{pr}-{sha}-test"); os.makedirs(directory,mode=0o700,exist_ok=True); os.chmod(directory,0o700)
+report=os.path.join(directory,"report.json")
+doc={"verdict":"APPROVE","pr":pr,"sha":sha,"p0":0,"p1":0,"p2":0,"p2_blocking":0,"findings":[],"provider":"codex-cli","reviewer":"codex"}
+with open(report,"w") as f: json.dump(doc,f,sort_keys=True)
+os.chmod(report,0o600)
+entry={"pr":pr,"sha":sha,"verdict":"APPROVE","report":report,"reviewer":"codex","report_sha256":hashlib.sha256(open(report,"rb").read()).hexdigest()}
+reg=os.path.join(root,"external.jsonl"); prev="genesis"
+if os.path.exists(reg) and os.path.getsize(reg): prev=hashlib.sha256(open(reg,"rb").read().splitlines(keepends=True)[-1]).hexdigest()
+line=json.dumps(dict(entry,prev=prev),sort_keys=True,separators=(",",":"))+"\n"
+with open(reg,"a") as f: f.write(line)
+PY
+}
+
+tier4_setup() {
+  printf 'allowed_tiers=1,2,3,4\nttl_hours=12\nmax_merges=40\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
+  mkpr "$1" infra/tier4.py
+  review "$1" APPROVE correctness
+  review "$1" APPROVE security
+  external_approve "$1"
 }
 
 @test "script es bash estricto (set -uo pipefail)" {
@@ -152,6 +180,36 @@ plan_and_grant() {
   review 17 APPROVE security rev-sec
   run bash "$SCRIPT" plan
   [[ "$output" == *"#17(t3)"* ]]
+}
+
+@test "SE-362 tier 4 integration plan requiere recibo Codex del SHA actual" {
+  printf 'allowed_tiers=1,2,3,4\nttl_hours=12\nmax_merges=40\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
+  mkpr 38 infra/tier4.py; review 38 APPROVE correctness; review 38 APPROVE security
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"#38(t4)"* ]]
+  external_approve 38
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"#38(t4)"* ]]
+}
+
+@test "SE-362 tier 4 integration run fusiona solo con APPROVE de Codex y CI verde" {
+  tier4_setup 39
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ "$status" -eq 0 ]
+  grep -qx 39 "$FAKE/merged"
+}
+
+@test "SE-362 tier 4 integration merge_at revalida el recibo después de CI" {
+  tier4_setup 45
+  plan_and_grant
+  printf 'printf "" > "%s/external.jsonl"\n' "$MERGE_SPRINT_HOME" > "$FAKE/45.on_checks"
+  run bash "$SCRIPT" run
+  [ "$status" -eq 0 ]
+  [ ! -e "$FAKE/merged" ]
+  grep -q '"reason":"tier4_gate"' "$MERGE_SPRINT_HOME/ledger.jsonl"
 }
 
 @test "boundary: tier 4 (gobernanza) nunca entra en el manifiesto" {
