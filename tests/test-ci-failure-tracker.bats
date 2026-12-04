@@ -240,6 +240,65 @@ _record() {
   [[ "$output" != *"GITHUB_TOKEN"* ]]
 }
 
+# Log de job completo (formato API): checkout con grupos anidados y ramas con «fail»
+# en el nombre, un paso verde ruidoso y el paso rojo (r2 P1-1).
+@test "record API log completo: el paso es el Run que contiene el ##[error] (r2 P1-1)" {
+  _record pr-api-completo 910
+  [[ "$status" -eq 0 ]]
+  run jq -r '[.evidencia,.paso] | @tsv' output/ci-failures.jsonl
+  [[ "$output" == $'presente\tRun bash scripts/ci-extended-checks.sh' ]]
+}
+
+@test "record API log completo: la asercion sale del paso rojo, no del checkout ni del paso verde (r2 P1-1)" {
+  _record pr-api-completo 910
+  run jq -r '.asercion' output/ci-failures.jsonl
+  [[ "$output" == *"❌ Contexto fijo (versioned): FAIL: versionado 3335 tokens > baseline 3334"* ]]
+  [[ "$output" != *"new branch"* ]]
+  [[ "$output" != *"threshold 80"* ]]
+  [[ "$output" != *"Broken pipe"* ]]
+}
+
+@test "record API log completo: la reproduccion nombra el paso rojo (r2 P1-1)" {
+  _record pr-api-completo 910
+  run jq -r '.reproduccion' output/ci-failures.jsonl
+  [[ "$output" == *"Run bash scripts/ci-extended-checks.sh"* ]]
+  [[ "$output" != *"Fetching the repository"* ]]
+}
+
+@test "record: pipefail con check verde no cuenta como asercion fallida (r2 P2-1)" {
+  _record pr-api-completo 910
+  run jq -r '.asercion' output/ci-failures.jsonl
+  [[ "$output" != *"✅"* ]]
+  [[ "$output" != *"pipefail"* ]]
+  [[ "$(head -n1 <<< "$output")" == "❌ Contexto fijo (versioned)"* ]]
+}
+
+@test "record API sin ##[error]: evidencia parcial con motivo, sin inventar paso rojo (r2 P1-1)" {
+  _record pr-api-sin-error 911
+  [[ "$status" -eq 0 ]]
+  run jq -r '.evidencia' output/ci-failures.jsonl
+  [[ "$output" == "parcial" ]]
+  run jq -r '.motivo' output/ci-failures.jsonl
+  [[ "$output" == *"##[error]"* ]]
+}
+
+@test "record reintenta un registro parcial del mismo sha y job (r2 P2-2)" {
+  printf '%s\n' '{"ts":"2026-12-04T09:00:00Z","pr":910,"branch":"agent/ejemplo","sha":"4444444444444444444444444444444444444444","run_id":"777","job_id":"778","url":"u","job_url":"j","job":"Extended checks","workflow":"CI","paso":"(sin paso)","asercion":"x","reproduccion":"r","evidencia":"parcial","motivo":"m"}' > output/ci-failures.jsonl
+  _record pr-api-completo 910
+  [[ "$(wc -l < output/ci-failures.jsonl)" -eq 2 ]]
+  run jq -r 'select(.evidencia == "presente") | .paso' output/ci-failures.jsonl
+  [[ "$output" == "Run bash scripts/ci-extended-checks.sh" ]]
+  run bash scripts/ci-failure-tracker.sh last 910
+  [[ "$output" == *"Evidencia: presente"* ]]
+  [[ "$output" != *"Evidencia: parcial"* ]]
+}
+
+@test "record no reintenta un registro presente (r2 P2-2)" {
+  _record pr-api-completo 910
+  _record pr-api-completo 910
+  [[ "$(wc -l < output/ci-failures.jsonl)" -eq 1 ]]
+}
+
 @test "record: si fallan las dos vias el motivo dice cual fallo" {
   _record pr-ambas-vias 906
   run jq -r '[.evidencia,.motivo] | @tsv' output/ci-failures.jsonl
