@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compara el job «BATS Hook Tests» (ci.yml) con el piloto en sombra (bats-sombra.yml) sobre el mismo SHA.
 
-Uso: python3 scripts/ci-bats-sombra-compare.py <sha> [--repo owner/repo] [--fixture DIR] [--raiz DIR]
+Uso: python3 scripts/ci-bats-sombra-compare.py <sha completo de 40 caracteres; con --fixture basta un prefijo> [--repo owner/repo] [--fixture DIR] [--raiz DIR]
 
 Lee de la API de GitHub (gh api) los runs de ese SHA, sus jobs (con sus pasos) y sus logs, y escribe en stdout un
 informe en Markdown:
@@ -47,6 +47,9 @@ MODO = re.compile(r"^SOMBRA-MODO (FULL|dinamico)$")
 PLAN = re.compile(r"^SOMBRA-PLAN (b\d+) (\S+)$")
 PLAN_TOTAL = re.compile(r"^SOMBRA-PLAN-TOTAL (b\d+) (\d+)$")
 HEAD_IS = re.compile(r"HEAD is now at ([0-9a-f]{7,40})\b")
+# Etapas de ci.yml que la sombra sustituye por diseño: la ejecución de suites (dinámica o FULL) la hacen los grupos bN
+# y las subidas de artefactos no tienen consumidor en el piloto. Cualquier otra etapa debe estar en algún job.
+SUSTITUIDAS = ("Run selected BATS tests (dynamic)", "Run full BATS test suite (fallback)")
 FALLO = {"failure", "timed_out", "startup_failure", "action_required"}
 
 
@@ -346,6 +349,9 @@ def informe(sha: str, fuente: Fuente, raiz: Path, run_ci: int | None = None, run
         inc.append("la matriz de bats-sombra.yml queda sin grupos fijos")
     if not GRUPOS_B:
         inc.append("la matriz de bats-sombra.yml queda sin grupos de selección (bN)")
+    if ci_job is None:
+        inc.append("job actual ausente")
+    inc += [f"job de la sombra ausente: {g}" for g, j in sb_jobs.items() if j is None]
     previstos = {SOMBRA_PREFIX + g for g in JOBS_SOMBRA}
     inc += [f"job inesperado en el run de la sombra: {j['name']}" for j in sb_all if j["name"] not in previstos]
     logs: dict[str, str | None] = {}
@@ -377,6 +383,13 @@ def informe(sha: str, fuente: Fuente, raiz: Path, run_ci: int | None = None, run
     if ci_job is not None and modo:
         esp, raras = esperados_ci(ci_wf, modo)
         inc += raras + etapas(ci_job, esp, "actual")
+    if modo:
+        # Cobertura: toda etapa de ci.yml debe estar prevista en algún job de la sombra, o una matriz recortada
+        # (con un run coherente con ella) daría verde habiendo dejado de ejecutar parte del trabajo.
+        prevista = {n for g in JOBS_SOMBRA for n in esperados_sombra(sb_wf, g)[0]}
+        for e in esperados_ci(ci_wf, modo)[0]:
+            if e not in prevista and e not in SUSTITUIDAS and not e.startswith("Upload "):
+                inc.append(f"etapa de ci.yml sin cubrir en la sombra: {e}")
     elif ci_job is not None and ci_est in ("éxito", "fallo"):
         inc.append("actual: sin modo del plan no se pueden fijar sus etapas esperadas")
     if logs.get("actual") is not None and not pruebas(logs["actual"])[1]:
@@ -502,6 +515,9 @@ def main() -> int:
     a = ap.parse_args()
     if not re.fullmatch(r"[0-9a-f]{7,40}", a.sha):
         print("ERROR: sha no válido", file=sys.stderr)
+        return 2
+    if not a.fixture and len(a.sha) != 40:
+        print("ERROR: sin --fixture hace falta el SHA completo (40 caracteres): la API de GitHub no casa SHA cortos", file=sys.stderr)
         return 2
     texto, rc = informe(a.sha, Fuente(a.repo, a.fixture), a.raiz, a.run_ci, a.run_sombra)
     sys.stdout.write(texto)
