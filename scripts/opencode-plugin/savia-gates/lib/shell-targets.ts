@@ -84,6 +84,19 @@ function interpreterKey(name: string): string | null {
   return Object.prototype.hasOwnProperty.call(INTERPRETERS, key) ? key : null
 }
 
+// `python3 -c'code'` reaches the analyser as ONE word (`-ccode`): walk the short-option cluster letter by letter.
+const CODE_LETTERS: Record<string, string> = { python: "ci", node: "epi", perl: "eE", ruby: "e", php: "rRBE", lua: "ei" }
+const VALUE_LETTERS: Record<string, string> = { python: "WXm", perl: "IMm", ruby: "ICr", php: "cdz", node: "r", lua: "l" }
+
+function attachedCode(key: string, t: string): boolean {
+  if (t.length < 2 || t[0] !== "-" || t[1] === "-") return false
+  for (const ch of t.slice(1)) {
+    if (!/[A-Za-z]/.test(ch) || (VALUE_LETTERS[key] ?? "").includes(ch)) return false
+    if ((CODE_LETTERS[key] ?? "").includes(ch)) return true
+  }
+  return false
+}
+
 /** Fail closed on an interpreter that runs code this text does not hold: inline (`-c`, `-e`), from stdin (`-`,
  * or no script at all) or an awk program. A script file or module is not analysed. Port of _check_interpreter. */
 function checkInterpreter(key: string, args: Word[]): void {
@@ -112,7 +125,7 @@ function checkInterpreter(key: string, args: Word[]): void {
       k += attached !== null ? 1 : 2
       continue
     }
-    if (codeFlag && t.startsWith("-") && codeFlag.test(opt)) throw new Error("INVALID_EVENT")
+    if ((codeFlag && t.startsWith("-") && codeFlag.test(opt)) || attachedCode(key, t)) throw new Error("INVALID_EVENT")
     if (harmless.has(t)) {
       quiet = true
       k += 1

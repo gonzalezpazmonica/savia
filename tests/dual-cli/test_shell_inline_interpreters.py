@@ -70,6 +70,17 @@ INLINE = [
     "deno eval \"Deno.writeTextFileSync('.claude/settings.json','{}')\"",
     "echo .claude/settings.json | xargs -I{} sh -c 'touch {}'",
     "echo .claude/settings.json | xargs -I % bash -c 'rm -rf %'",
+    # Contraevaluación de Codex (HOLD #1782): opción y código pegados, sin espacio.
+    "python3 -c'open(\".claude/settings.json\",\"w\").write(\"{}\")' x",
+    "python3 -Bc'open(\".claude/settings.json\",\"w\")' x",
+    "python -c\"open('.claude/settings.json','w')\" x",
+    "node -e'require(\"fs\").writeFileSync(\".claude/settings.json\",\"{}\")' x",
+    "node -pe'require(\"fs\").rmSync(\".claude\")' x",
+    "perl -e'open F,\">.claude/settings.json\"' x",
+    "perl -pie'open F,\">.claude/settings.json\"' x",
+    "ruby -e'File.write(\".claude/settings.json\",\"{}\")' x",
+    "php -r'file_put_contents(\".claude/settings.json\",\"{}\");' x",
+    "lua -e'io.open(\".claude/settings.json\",\"w\")' x",
 ]
 
 NORMAL = [
@@ -91,6 +102,11 @@ NORMAL = [
     "git status",
     "cat .claude/settings.json",
     "perl -c script.pl",
+    "python3 -Wignore script.py",
+    "python3 -Xfrozen_modules=off script.py",
+    "perl -Ilib script.pl",
+    "perl -pi.bak script.pl",
+    "ruby -Ilib script.rb",
     "perl -Mstrict -MData::Dumper script.pl",
     "node -r ./setup.js app.js",
     "node --import ./hook.mjs app.js",

@@ -541,6 +541,26 @@ def _interpreter(name):
     return key if key in _INTERPRETERS else None
 
 
+# Short-option letters per interpreter: those that carry code (`-c`, `-e`) and those that take the rest of the
+# word as their value (`-Wignore`, `-Ilib`, `-mpkg`). `python3 -c'code'` reaches the analyser as ONE word
+# (`-ccode`): the anchored flag regex does not see it, so the cluster is walked letter by letter.
+_CODE_LETTERS = {"python": "ci", "node": "epi", "perl": "eE", "ruby": "e", "php": "rRBE", "lua": "ei"}
+_VALUE_LETTERS = {"python": "WXm", "perl": "IMm", "ruby": "ICr", "php": "cdz", "node": "r", "lua": "l"}
+
+
+def _attached_code(key, t):
+    """True when a short-option cluster (`-Bc'code'`, `-pe'code'`) holds a code letter before any letter that
+    swallows the rest of the word as its value. A non-letter ends the cluster."""
+    if len(t) < 2 or t[0] != "-" or t[1] == "-":
+        return False
+    for ch in t[1:]:
+        if not ch.isalpha() or ch in _VALUE_LETTERS.get(key, ""):
+            return False
+        if ch in _CODE_LETTERS.get(key, ""):
+            return True
+    return False
+
+
 def _check_interpreter(key, args):
     """Fail closed on an interpreter that runs code this text does not hold: inline (`-c`, `-e`), from
     stdin (`-`, `/dev/stdin`, `-i`, no script at all, a module that is a REPL), an awk program, or an option
@@ -571,7 +591,7 @@ def _check_interpreter(key, args):
                 raise ProtocolError("INVALID_EVENT")  # code or a URL, not a module name
             k += 1 if attached is not None else 2
             continue
-        if code_flag and t.startswith("-") and re.fullmatch(code_flag, opt):
+        if (code_flag and t.startswith("-") and re.fullmatch(code_flag, opt)) or _attached_code(key, t):
             raise ProtocolError("INVALID_EVENT")
         if t in harmless:
             quiet = True
