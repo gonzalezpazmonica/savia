@@ -181,4 +181,3 @@ audit-receipts.sh {write|query|governed|prune|stats}
 USAGE
     exit 0 ;;
 esac
-

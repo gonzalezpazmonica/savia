@@ -53,4 +53,3 @@ python3 scripts/hecho-verificado.py measure --done-dir <marcas> --until 2026-11-
 ## Consecuencia según el prerregistro
 
 H9 se confirma: la regla de S2 se mantiene y se vigila el ruido. Antes de S2 conviene un recolector de `ci_base` y `persona`; sin él, el 81,9 % mide la falta de registro tanto como la falta de verificación.
-

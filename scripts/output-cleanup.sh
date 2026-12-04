@@ -166,4 +166,3 @@ done
 echo "Deleted $deleted file(s). $failed failed."
 echo "Log: $LOG_FILE"
 echo "# Result: deleted=$deleted failed=$failed" >> "$LOG_FILE"
-

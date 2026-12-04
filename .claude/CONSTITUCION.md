@@ -114,4 +114,3 @@ escrita donde no.
 constitucion.** Los sensores, creencias y contratos de delegacion de SE-254
 consumen CONSTITUCION.md, CRITERIO.md y el libro de la relacion como fuentes
 de verdad. La constitucion gobierna al cuerpo, no al reves.
-

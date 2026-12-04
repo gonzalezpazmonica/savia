@@ -346,4 +346,3 @@ Nada depende de una persona concreta. El perfil activo solo **selecciona** qué 
 ## Aprobación
 
 APPROVED por la operadora el 2026-11-09 por pregunta interactiva («Savia Viva + tokens y efectos»), tras confirmar las escenas cuando la spec las exige. Se formaliza al fusionar la PR (SE-488). 
-

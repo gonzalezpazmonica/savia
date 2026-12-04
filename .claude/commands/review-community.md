@@ -82,4 +82,3 @@ Resumen semanal de actividad:
 - **NUNCA** hacer merge sin revisar secrets
 - **NUNCA** release sin verificar tests
 - Este comando es para uso privado del maintainer
-

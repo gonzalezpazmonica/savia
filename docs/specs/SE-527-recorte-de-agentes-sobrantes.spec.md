@@ -214,4 +214,3 @@ Registro de la orquestadora de las respuestas a preguntas interactivas; no es te
 ## Aprobación
 
 **Aprobada por la operadora** el 2026-11-13 por pregunta interactiva hacia las 21:30 («Todas aprobadas con este mensaje»; registro de la orquestadora, no texto literal). Q1–Q3 y la retirada de S5 se respondieron antes, también por pregunta interactiva el mismo día. Se formaliza al fusionar la PR. Cada slice se fusiona con revisión humana de su PR (tier 4).
-

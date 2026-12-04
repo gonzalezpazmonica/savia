@@ -32,4 +32,3 @@ docs/specs-archive/
   2026/              <- anio de cierre
     SE-XXX-*.md      <- copia de archivo con closed_by_pr y closed_date anadidos
 ```
-

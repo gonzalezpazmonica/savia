@@ -68,4 +68,3 @@ if [[ -n "$DIVERGENT" ]]; then
 fi
 
 exit 0
-

@@ -830,4 +830,3 @@ g20_derived_absent() {
   FAILED_FILE="scripts/derived-paths.txt"
   echo "FAIL: $(echo "$out" | grep -v '^G20 FAIL' | tr '\n' ' ' | sed 's/  */ /g')"
 }
-

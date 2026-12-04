@@ -64,4 +64,3 @@ de baja latencia y bajo coste de contexto.
 
 <respuesta basada en CTF>
 ```
-
