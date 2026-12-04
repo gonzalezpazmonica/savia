@@ -3,20 +3,169 @@
 # SPEC-SE-012 Module 2
 #
 # Usage:
-#   ci-failure-tracker.sh record <pr-number>       Append current CI state of PR to log
+#   ci-failure-tracker.sh record <pr-number>       Append current CI state of PR to log;
+#                                                  for each red job also saves the evidence
+#                                                  (sha, run, step, first failed assertion,
+#                                                  local reproduction) read from its log now,
+#                                                  because logs expire
+#   ci-failure-tracker.sh last <pr-number>         Human-readable red-CI report for the next
+#                                                  session (latest sha recorded for the PR)
 #   ci-failure-tracker.sh health [--days N]        Show failure rates from log
 #   ci-failure-tracker.sh top [--days N]           Top-5 recurring causes
 #
 # Log: $CLAUDE_PROJECT_DIR/output/ci-runs.jsonl (append-only, N3 local)
+# Red-job evidence: $CLAUDE_PROJECT_DIR/output/ci-failures.jsonl (append-only, N3 local).
+#   Separate file so `health`/`top` keep counting checks, not evidence lines.
+#   Missing evidence is recorded as evidencia=ausente with the reason; nothing is invented.
 
 set -uo pipefail
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 LOG_FILE="$PROJECT_DIR/output/ci-runs.jsonl"
+FAIL_FILE="$PROJECT_DIR/output/ci-failures.jsonl"
 mkdir -p "$(dirname "$LOG_FILE")"
 
 die() { echo "❌ $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null 2>&1 || die "requires: $1"; }
+
+# Conclusions that count as "red" for evidence capture (CANCELLED/SKIPPED do not).
+_is_red() { [[ "$1" == "FAILURE" || "$1" == "TIMED_OUT" || "$1" == "STARTUP_FAILURE" ]]; }
+
+# _normalize_log <raw> <out>: `job<TAB>step<TAB>ts msg` -> `step<TAB>msg`
+_normalize_log() {
+  awk -F'\t' 'NF >= 3 {
+    m = $3; for (i = 4; i <= NF; i++) m = m "\t" $i
+    sub(/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]*Z ?/, "", m)
+    print $2 "\t" m
+  }' "$1" > "$2"
+}
+
+# _step_env <norm> <step>: non-secret NAME<TAB>VALUE of the first env: block of the step
+_step_env() {
+  awk -F'\t' -v step="$2" '
+    $1 != step { next }
+    state == 0 && $2 == "env:" { state = 1; next }
+    state == 1 {
+      if (match($2, /^  [A-Za-z_][A-Za-z0-9_]*: /)) {
+        name = substr($2, 3, RLENGTH - 4); val = substr($2, RLENGTH + 1)
+        if (name ~ /^(GITHUB_|RUNNER_|ACTIONS_)/) next
+        if (toupper(name) ~ /TOKEN|SECRET|PASSWORD|PASS|KEY|CREDENTIAL/) next
+        if (val == "***" || val == "") next
+        print name "\t" val
+      } else { state = 2 }
+    }' "$1"
+}
+
+# _already_recorded <pr> <sha> <job_id>: true if good evidence is already stored
+_already_recorded() {
+  [[ -s "$FAIL_FILE" ]] || return 1
+  jq -e --argjson pr "$1" --arg sha "$2" --arg job "$3" \
+    'select(.pr == $pr and .sha == $sha and .job_id == $job and .evidencia != "ausente")' \
+    "$FAIL_FILE" >/dev/null 2>&1
+}
+
+# _record_red <pr> <branch> <sha> <check> <workflow> <detailsUrl> <ts>
+# Reads the failed-job log now and appends one evidence line to $FAIL_FILE.
+# Returns 1 when skipped (already recorded).
+_record_red() {
+  local pr="$1" branch="$2" sha="$3" check="$4" workflow="$5" url="$6" now="$7"
+  local run_id="" job_id="" run_url="" evid="presente" motivo=""
+  local paso="" asercion="" repro=""
+
+  if [[ "$url" =~ ^(.*/actions/runs/([0-9]+))/job/([0-9]+) ]]; then
+    run_url="${BASH_REMATCH[1]}"; run_id="${BASH_REMATCH[2]}"; job_id="${BASH_REMATCH[3]}"
+  fi
+  if [[ -n "$job_id" ]] && _already_recorded "$pr" "$sha" "$job_id"; then
+    return 1
+  fi
+
+  local raw norm errf
+  raw=$(mktemp); norm=$(mktemp); errf=$(mktemp)
+  if [[ -z "$job_id" ]]; then
+    evid="ausente"; motivo="la URL del check no identifica run y job"
+  elif ! gh run view --job "$job_id" --log-failed > "$raw" 2> "$errf"; then
+    evid="ausente"
+    motivo="no se pudo leer el log del job: $(head -n1 "$errf" | cut -c1-200)"
+  elif [[ ! -s "$raw" ]]; then
+    evid="ausente"; motivo="el log del job está vacío"
+  else
+    _normalize_log "$raw" "$norm"
+    local nl
+    nl=$(awk -F'\t' '$2 ~ /^not ok [0-9]+ / { print NR; exit }' "$norm")
+    if [[ -n "$nl" ]]; then
+      # BATS: first `not ok` line plus its `# ...` block (incl. "# (in test file ...)")
+      local blk
+      blk=$(tail -n +"$nl" "$norm" | awk -F'\t' 'NR == 1 { print; next } $2 ~ /^#/ && n < 10 { print; n++; next } { exit }')
+      paso=$(head -n1 <<< "$blk" | cut -f1)
+      asercion=$(cut -f2- <<< "$blk")
+      local tname tfile
+      tname=$(head -n1 <<< "$asercion" | sed -E 's/^not ok [0-9]+ //')
+      if [[ "$asercion" =~ \(in\ test\ file\ ([^,]+),\ line ]]; then
+        tfile="${BASH_REMATCH[1]}"
+        local esc envs="" n v
+        esc=$(printf '%s' "$tname" | sed -E 's/[][\\.*^$+?(){}|]/\\&/g' | sed "s/'/'\\\\''/g")
+        while IFS=$'\t' read -r n v; do
+          [[ -z "$n" ]] && continue
+          envs+=$(printf '%s=%q ' "$n" "$v")
+        done < <(_step_env "$norm" "$paso")
+        repro="${envs}bats ${tfile} -f '${esc}'"
+      else
+        repro="sin orden automática: el log no indica el fichero de test; reproduce el paso '$paso' del job '$check'"
+      fi
+    else
+      local errs
+      errs=$(awk -F'\t' 'tolower($2) ~ /##\[error\]|error|fatal|fail/ && n < 5 { print; n++ }' "$norm")
+      if [[ -n "$errs" ]]; then
+        paso=$(head -n1 <<< "$errs" | cut -f1)
+        asercion=$(cut -f2- <<< "$errs")
+      else
+        evid="parcial"
+        motivo="sin líneas de error reconocibles; se guardan las últimas 5 líneas del log"
+        paso=$(tail -n1 "$norm" | cut -f1)
+        asercion=$(tail -n5 "$norm" | cut -f2-)
+      fi
+      repro="sin orden automática: reproduce en local el paso '$paso' del job '$check' (workflow $workflow)"
+    fi
+  fi
+  rm -f "$raw" "$norm" "$errf"
+
+  jq -cn --arg ts "$now" --argjson pr "$pr" --arg branch "$branch" --arg sha "$sha" \
+         --arg run_id "$run_id" --arg job_id "$job_id" --arg url "$run_url" --arg job_url "$url" \
+         --arg job "$check" --arg workflow "$workflow" --arg paso "$paso" \
+         --arg asercion "$asercion" --arg reproduccion "$repro" \
+         --arg evidencia "$evid" --arg motivo "$motivo" \
+    '{ts:$ts, pr:$pr, branch:$branch, sha:$sha, run_id:$run_id, job_id:$job_id, url:$url, job_url:$job_url,
+      job:$job, workflow:$workflow, paso:$paso, asercion:$asercion, reproduccion:$reproduccion,
+      evidencia:$evidencia, motivo:$motivo}' >> "$FAIL_FILE"
+}
+
+cmd_last() {
+  local pr="${1:-}"
+  [[ -z "$pr" ]] && die "usage: ci-failure-tracker.sh last <pr-number>"
+  need jq
+  if [[ ! -s "$FAIL_FILE" ]] || ! jq -e --argjson pr "$pr" 'select(.pr == $pr)' "$FAIL_FILE" >/dev/null 2>&1; then
+    echo "ℹ️  Sin rojos registrados para PR #$pr. Run: ci-failure-tracker.sh record $pr"
+    return 0
+  fi
+  local sha
+  sha=$(jq -r --argjson pr "$pr" 'select(.pr == $pr) | .sha' "$FAIL_FILE" | tail -n1)
+  jq -rs --argjson pr "$pr" --arg sha "$sha" '
+    map(select(.pr == $pr and .sha == $sha)) | group_by(.job_id) | map(last) as $jobs
+    | "PR #\($pr) · rama \($jobs[0].branch) · SHA probado: \(if $sha == "" then "(no disponible)" else $sha end)",
+      ($jobs[] |
+        "",
+        "Job rojo: \(.job)  (workflow \(.workflow))",
+        "  Run: \(if .url == "" then "(no disponible)" else .url end)",
+        "  Paso: \(if .paso == "" then "(no disponible)" else .paso end)",
+        (if .evidencia == "ausente" then
+          "  Evidencia: AUSENTE — \(.motivo)"
+        else
+          "  Primera aserción fallida:",
+          (.asercion | split("\n") | map("    " + .) | join("\n")),
+          "  Reproducir: \(.reproduccion)",
+          "  Evidencia: \(.evidencia)\(if .motivo != "" then " — " + .motivo else "" end)"
+        end))' "$FAIL_FILE"
+}
 
 cmd_record() {
   local pr="${1:-}"
@@ -29,7 +178,7 @@ cmd_record() {
 
   # Fetch PR status; exit 0 even if no checks yet
   local json
-  json=$(gh pr view "$pr" --json number,headRefName,statusCheckRollup 2>/dev/null) || {
+  json=$(gh pr view "$pr" --json number,headRefName,headRefOid,statusCheckRollup 2>/dev/null) || {
     echo "⚠️  Could not fetch PR #$pr (may not exist or gh not authed)" >&2
     return 1
   }
@@ -37,7 +186,10 @@ cmd_record() {
   local branch
   branch=$(echo "$json" | jq -r '.headRefName')
 
-  local count=0
+  local sha
+  sha=$(echo "$json" | jq -r '.headRefOid // ""')
+
+  local count=0 reds=0
   while IFS=$'\t' read -r check workflow conclusion url; do
     [[ -z "$check" ]] && continue
     jq -cn --arg ts "$now" \
@@ -50,13 +202,16 @@ cmd_record() {
       '{ts:$ts, pr:$pr, branch:$branch, workflow:$workflow, check:$check, conclusion:$conclusion, job_url:$url}' \
       >> "$LOG_FILE"
     count=$((count + 1))
+    if _is_red "$conclusion"; then
+      _record_red "$pr" "$branch" "$sha" "$check" "$workflow" "$url" "$now" && reds=$((reds + 1))
+    fi
   done < <(echo "$json" | jq -r '
     .statusCheckRollup[]?
     | select(.conclusion != null)
     | [.name, (.workflowName // "-"), .conclusion, (.detailsUrl // "-")]
     | @tsv')
 
-  echo "✓ Recorded $count checks for PR #$pr (branch: $branch) → $LOG_FILE"
+  echo "✓ Recorded $count checks for PR #$pr (branch: $branch) → $LOG_FILE ($reds rojos con evidencia → $FAIL_FILE)"
 }
 
 _filter_by_days() {
@@ -140,6 +295,7 @@ case "${1:-}" in
   record)  shift; cmd_record "$@" ;;
   health)  shift; cmd_health "$@" ;;
   top)     shift; cmd_top "$@" ;;
-  "")      die "usage: ci-failure-tracker.sh {record|health|top} [args]" ;;
+  last)    shift; cmd_last "$@" ;;
+  "")      die "usage: ci-failure-tracker.sh {record|health|top|last} [args]" ;;
   *)       die "unknown command: $1" ;;
 esac

@@ -1,0 +1,1 @@
+{"number":902,"headRefName":"agent/ejemplo","headRefOid":"0123456789abcdef0123456789abcdef01234567","statusCheckRollup":[{"name":"BATS Tests","workflowName":"CI","conclusion":"CANCELLED","detailsUrl":"https://github.com/ejemplo/repo/actions/runs/555/job/556"}]}

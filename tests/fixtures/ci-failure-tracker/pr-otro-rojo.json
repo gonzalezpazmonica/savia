@@ -1,0 +1,1 @@
+{"number":904,"headRefName":"agent/ejemplo","headRefOid":"2222222222222222222222222222222222222222","statusCheckRollup":[{"name":"Compilar","workflowName":"CI","conclusion":"FAILURE","detailsUrl":"https://github.com/ejemplo/repo/actions/runs/888/job/889"}]}

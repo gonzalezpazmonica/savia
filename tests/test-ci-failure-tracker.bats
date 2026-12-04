@@ -38,7 +38,7 @@ _seed_log() {
 }
 
 @test "script uses set -uo pipefail" {
-  head -15 scripts/ci-failure-tracker.sh | grep -q "set -uo pipefail"
+  head -40 scripts/ci-failure-tracker.sh | grep -q "set -uo pipefail"
 }
 
 @test "script shows usage with no args" {
@@ -143,6 +143,133 @@ _seed_log() {
 @test "log file created in output/ci-runs.jsonl" {
   _seed_log 1 "SUCCESS"
   [[ -f "output/ci-runs.jsonl" ]]
+}
+
+# ── Informe de rojo: evidencia por job (gh simulado, sin red) ──────────────
+
+FIX_DIR="$BATS_TEST_DIRNAME/fixtures/ci-failure-tracker"
+
+# gh falso: `pr view` sirve el JSON elegido; `run view --job N` sirve log-N.txt
+# o falla como un log caducado.
+_fake_gh() {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  cat > "$BATS_TEST_TMPDIR/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+case "$1 $2" in
+  "pr view") cat "$FAKE_GH_PR" ;;
+  "run view")
+    job=""
+    for ((i=1; i<=$#; i++)); do
+      if [[ "${!i}" == "--job" ]]; then j=$((i+1)); job="${!j}"; fi
+    done
+    f="$FAKE_GH_FIX/log-$job.txt"
+    if [[ -f "$f" ]]; then cat "$f"; else echo "log expired" >&2; exit 1; fi ;;
+  *) exit 2 ;;
+esac
+EOF
+  chmod +x "$BATS_TEST_TMPDIR/bin/gh"
+  export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  export FAKE_GH_FIX="$FIX_DIR"
+}
+
+_record() {
+  _fake_gh
+  FAKE_GH_PR="$FIX_DIR/$1.json" run bash scripts/ci-failure-tracker.sh record "$2"
+}
+
+@test "record BATS rojo guarda sha, run, job, paso, primera asercion y reproduccion" {
+  _record pr-bats-rojo 900
+  [[ "$status" -eq 0 ]]
+  [[ "$(wc -l < output/ci-failures.jsonl)" -eq 1 ]]
+  run jq -r '[.sha,.run_id,.job,.paso,.evidencia,.url] | @tsv' output/ci-failures.jsonl
+  [[ "$output" == $'abc123def4567890abc123def4567890abc12345\t111\tBATS Tests\tRun bats\tpresente\thttps://github.com/ejemplo/repo/actions/runs/111' ]]
+}
+
+@test "record BATS: la asercion es la primera not ok con su bloque in test file" {
+  _record pr-bats-rojo 900
+  run jq -r '.asercion' output/ci-failures.jsonl
+  [[ "$output" == *"not ok 2 el parser rechaza (entrada) vacía"* ]]
+  [[ "$output" == *"(in test file tests/test-foo.bats, line 42)"* ]]
+  [[ "$output" != *"segundo fallo"* ]]
+}
+
+@test "record BATS: la reproduccion lleva el entorno del paso sin secretos" {
+  _record pr-bats-rojo 900
+  run jq -r '.reproduccion' output/ci-failures.jsonl
+  [[ "$output" == "SAVIA_REQUIRE_TS=1 CI=true bats tests/test-foo.bats -f 'el parser rechaza \(entrada\) vacía'" ]]
+  [[ "$output" != *"GITHUB_TOKEN"* ]]
+}
+
+@test "record rojo sin log: evidencia ausente con motivo, sin inventar" {
+  _record pr-sin-log 901
+  [[ "$status" -eq 0 ]]
+  run jq -r '[.evidencia,.asercion,.reproduccion,.run_id,.job,.sha] | @tsv' output/ci-failures.jsonl
+  [[ "$output" == $'ausente\t\t\t333\tSuite lenta\tfedcba9876543210fedcba9876543210fedcba98' ]]
+  run jq -r '.motivo' output/ci-failures.jsonl
+  [[ -n "$output" && "$output" != "null" ]]
+}
+
+@test "record run cancelado no registra rojo" {
+  _record pr-cancelado 902
+  [[ "$status" -eq 0 ]]
+  [[ ! -s output/ci-failures.jsonl ]]
+  [[ "$output" == *"0 rojos"* ]]
+}
+
+@test "record run verde no registra rojo" {
+  _record pr-verde 903
+  [[ "$status" -eq 0 ]]
+  [[ ! -s output/ci-failures.jsonl ]]
+  [[ "$(wc -l < output/ci-runs.jsonl)" -eq 2 ]]
+}
+
+@test "record rojo no BATS: primeras lineas de error del paso y aviso de reproduccion manual" {
+  _record pr-otro-rojo 904
+  run jq -r '[.paso,.evidencia] | @tsv' output/ci-failures.jsonl
+  [[ "$output" == $'Build\tpresente' ]]
+  run jq -r '.asercion' output/ci-failures.jsonl
+  [[ "$output" == *"src/a.c:10: error: tipo desconocido"* ]]
+  run jq -r '.reproduccion' output/ci-failures.jsonl
+  [[ "$output" == "sin orden automática"* ]]
+}
+
+@test "record repetido no duplica un rojo con evidencia" {
+  _record pr-bats-rojo 900
+  _record pr-bats-rojo 900
+  [[ "$(wc -l < output/ci-failures.jsonl)" -eq 1 ]]
+}
+
+@test "last muestra sha, job, paso, asercion, enlace y reproduccion" {
+  _record pr-bats-rojo 900
+  run bash scripts/ci-failure-tracker.sh last 900
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *"abc123def4567890abc123def4567890abc12345"* ]]
+  [[ "$output" == *"BATS Tests"* ]]
+  [[ "$output" == *"Run bats"* ]]
+  [[ "$output" == *"not ok 2 el parser rechaza"* ]]
+  [[ "$output" == *"/actions/runs/111"* ]]
+  [[ "$output" == *"bats tests/test-foo.bats -f"* ]]
+}
+
+@test "last deja constancia explicita cuando falta evidencia" {
+  _record pr-sin-log 901
+  run bash scripts/ci-failure-tracker.sh last 901
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *"AUSENTE"* ]]
+  [[ "$output" == *"log expired"* ]]
+}
+
+@test "last sin rojos registrados lo dice" {
+  _record pr-verde 903
+  run bash scripts/ci-failure-tracker.sh last 903
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *"Sin rojos registrados"* ]]
+}
+
+@test "last requiere pr" {
+  run bash scripts/ci-failure-tracker.sh last
+  [[ "$status" -ne 0 ]]
+  [[ "$output" == *"usage:"* ]]
 }
 
 @test "multiple health calls do not modify the log" {
