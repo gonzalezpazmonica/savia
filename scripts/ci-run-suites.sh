@@ -14,15 +14,17 @@ for s in "$@"; do
   case "$s" in
     *.bats) out=$(bats --tap "$s" 2>&1); rc=$?
             skipped=false; grep -qE '^ok [0-9]+ .*# skip' <<< "$out" && skipped=true ;;
-    *.py)   out=$(python3 -m unittest "$s" 2>&1); rc=$?
-            skipped=false; grep -qE '^OK \(.*skipped=' <<< "$out" && skipped=true ;;
+    # pytest ejecuta tanto las suites unittest como las de funciones/clases sueltas (el job instala pytest);
+    # unittest da rc 5 («NO TESTS RAN») con las segundas. Cero tests ejecutados es rc 5 también en pytest: fallo.
+    *.py)   out=$(PYTHONPATH="scripts${PYTHONPATH:+:$PYTHONPATH}" "${CI_PYTHON:-python3}" -m pytest -q -rs "$s" 2>&1); rc=$?
+            skipped=false; grep -qE '^SKIPPED|[0-9]+ skipped' <<< "$out" && skipped=true ;;
     *)      echo "FAIL: $s no es una suite reconocida"; fails+=("$s"); continue ;;
   esac
   if [[ $rc -ne 0 ]]; then
     echo "FAIL: $s (rc=$rc)"; echo "$out" | tail -n 30; fails+=("$s")
   elif $skipped; then
     echo "FAIL: $s tiene tests con skip; una suite exigida que salta cuenta como fallo"
-    grep -E '^ok [0-9]+ .*# skip|skipped=' <<< "$out" | head -n 10
+    grep -E '^ok [0-9]+ .*# skip|^SKIPPED|[0-9]+ skipped' <<< "$out" | head -n 10
     fails+=("$s")
   else
     echo "OK: $s"

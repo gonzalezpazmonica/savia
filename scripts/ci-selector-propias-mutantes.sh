@@ -24,7 +24,10 @@ run_mutant "changed-suites ignora --outside-bats" ci-changed-suites.sh 's#\$OUTS
 run_mutant "changed-suites acepta cualquier .py de tests/python" ci-changed-suites.sh 's#tests/python/test_\*\.py\)#tests/python/*.py)#'
 run_mutant "runner: bats skip no es fallo" ci-run-suites.sh 's#elif \$skipped; then#elif false; then#'
 run_mutant "runner: bats rc ignorado" ci-run-suites.sh 's#if \[\[ \$rc -ne 0 \]\]; then#if false; then#'
-run_mutant "runner: skip python no detectado" ci-run-suites.sh "s#skipped=false; grep -qE '\\^OK#skipped=false; grep -qE '^NEVER#"
+run_mutant "runner: python vuelve a unittest" ci-run-suites.sh 's#-m pytest -q -rs#-m unittest#'
+run_mutant "runner: python sin PYTHONPATH=scripts" ci-run-suites.sh 's#PYTHONPATH="scripts\$\{PYTHONPATH:\+:\$PYTHONPATH\}" ##'
+run_mutant "runner: skip de pytest no detectado" ci-run-suites.sh "s#grep -qE '\\^SKIPPED\\|\\[0-9\\]\\+ skipped'#grep -qE '^NEVER'#"
+run_mutant "changed-suites traga opciones desconocidas" ci-changed-suites.sh 's#\*\) echo "ci-changed-suites: opción desconocida: \$1" >&2; exit 2 ;;#*) shift ;;#'
 rm -rf "$W/m"
 echo "supervivientes: $survivors"
 [[ $survivors -eq 0 ]]

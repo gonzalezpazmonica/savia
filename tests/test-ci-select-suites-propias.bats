@@ -151,6 +151,14 @@ commit_all() { git add -A; git commit -q -m cambio; }
   [[ "$output" == *"OK: tests/python/test_pt_ok.py"* ]]
 }
 
+@test "ci-run-suites resuelve los imports de scripts/ en suites python (como tests/python/test_automations_*)" {
+  mkdir -p scripts/paquete_x
+  printf 'VALOR = 7\n' > scripts/paquete_x/__init__.py
+  printf 'from paquete_x import VALOR\n\ndef test_v():\n    assert VALOR == 7\n' > tests/python/test_pt_import.py
+  run bash scripts/ci-run-suites.sh tests/python/test_pt_import.py
+  [ "$status" -eq 0 ]
+}
+
 @test "ci-run-suites falla en una suite python estilo pytest con un assert falso" {
   printf 'class TestX:\n    def test_a(self):\n        assert 1 == 1\n\ndef test_b():\n    assert False\n' > tests/python/test_pt_rojo.py
   run bash scripts/ci-run-suites.sh tests/python/test_pt_rojo.py

@@ -14,7 +14,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --base) BASE_REF="$2"; shift 2 ;;
     --outside-bats) OUTSIDE_BATS=true; shift ;;
-    *) shift ;;
+    *) echo "ci-changed-suites: opción desconocida: $1" >&2; exit 2 ;;
   esac
 done
 
