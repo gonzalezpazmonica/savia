@@ -209,6 +209,34 @@ setup() {
   [ "$output" -eq 0 ]
 }
 
+# --- SE-552: candidatas sin filtrar por ascendencia (revision r1, P1-1) ---
+
+@test "SE-552 V5 cuenta como candidatas todas las revisiones validas sin filtrar por ascendencia" {
+  run bash -c "grep -A1 '^- \\*\\*V5' '$S552' | grep -c 'sin filtrar por ascendencia'"
+  [ "$output" -ge 1 ]
+  run bash -c "grep -A1 '^- \\*\\*V5' '$S552' | grep -c 'y que son ascendientes de .head. o la igualan'"
+  [ "$output" -eq 0 ]
+}
+
+@test "SE-552 V5 solo reconstruye con una candidata que es ascendiente o igual; una sola no ascendiente es DISCREPANTE" {
+  run bash -c "grep -A1 '^- \\*\\*V5' '$S552' | grep -c 'una sola candidata que no es ascendiente'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-552 AC-13 incluye el caso negativo de revision no ascendiente mas re-revision entre plan y GRANT" {
+  run bash -c "grep -A1 '^- \\*\\*AC-13' '$S552' | grep -c 'no ascendiente'"
+  [ "$output" -ge 1 ]
+  run bash -c "grep -A1 '^- \\*\\*AC-13' '$S552' | grep -c 'entre el .plan. y el GRANT'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-552 la opcion A dice que es mas estricta que la regla de plan, no que es la regla de plan" {
+  run bash -c "sed -n '/^5\\. \\*\\*/,/^## Dependencias/p' '$S552' | grep -E '^   - A\\. ' | grep -c 'con la regla de .plan.'"
+  [ "$output" -eq 0 ]
+  run bash -c "sed -n '/^5\\. \\*\\*/,/^## Dependencias/p' '$S552' | grep -E '^   - A\\. ' | grep -c 'm.s estricta'"
+  [ "$output" -ge 1 ]
+}
+
 # --- SE-552: significado unico del umbral ---
 
 @test "SE-552 AC-12 deja los NO VERIFICADO siempre fuera del estudio y el umbral decide lo concluyente" {
