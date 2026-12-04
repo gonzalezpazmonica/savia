@@ -107,7 +107,11 @@ done
   echo ""
 } >> "$REPORT"
 pqc_checked=0
-if [[ -f "$PQC_ENDPOINTS_FILE" ]]; then
+# Los endpoints son privados y locales: el runner de CI no los tiene, así que
+# allí la comprobación no aplica y nunca cuenta como comprobada.
+pqc_in_ci=0
+[[ -n "${GITHUB_ACTIONS:-}" || -n "${CI:-}" ]] && pqc_in_ci=1
+if [[ "$pqc_in_ci" -eq 0 && -f "$PQC_ENDPOINTS_FILE" ]]; then
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%%#*}"
     line="${line//[[:space:]]/}"
@@ -128,7 +132,15 @@ if [[ -f "$PQC_ENDPOINTS_FILE" ]]; then
     esac
   done < "$PQC_ENDPOINTS_FILE"
 fi
-[[ "$pqc_checked" -eq 0 ]] && echo "- _sin endpoints configurados (fichero local \`PQC_ENDPOINTS_FILE\`)_" >> "$REPORT"
+if [[ "$pqc_in_ci" -eq 1 ]]; then
+  pqc_stat="- pqc endpoints: no aplicable en CI (endpoints locales)"
+  echo "- _no aplicable en CI: los endpoints son locales (se comprueban en local con \`PQC_ENDPOINTS_FILE\`)_" >> "$REPORT"
+elif [[ "$pqc_checked" -eq 0 ]]; then
+  pqc_stat="- pqc endpoints: no evaluado"
+  echo "- _no evaluado: sin endpoints válidos (fichero local \`PQC_ENDPOINTS_FILE\`)_" >> "$REPORT"
+else
+  pqc_stat="- pqc endpoints checked: $pqc_checked"
+fi
 echo "" >> "$REPORT"
 echo "_Versiones de rustls, aws-lc-rs y OpenSSL: ver sus repos en la sección de repos (ML-KEM por defecto)._" >> "$REPORT"
 
@@ -145,7 +157,7 @@ echo "_Versiones de rustls, aws-lc-rs y OpenSSL: ver sus repos en la sección de
   echo "- repos failed: $repos_failed"
   echo "- docs checked: $docs_checked"
   echo "- docs failed: $docs_failed"
-  echo "- pqc endpoints checked: $pqc_checked"
+  echo "$pqc_stat"
   echo "- since: $SINCE"
   echo "- run timestamp: $RUN_TS"
 } >> "$REPORT"
