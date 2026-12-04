@@ -16,6 +16,7 @@ name: control-epoch-monotonic
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
 
 permissions:
   contents: read
