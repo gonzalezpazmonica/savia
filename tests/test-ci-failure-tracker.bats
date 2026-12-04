@@ -163,7 +163,13 @@ case "$1 $2" in
       if [[ "${!i}" == "--job" ]]; then j=$((i+1)); job="${!j}"; fi
     done
     f="$FAKE_GH_FIX/log-$job.txt"
-    if [[ -f "$f" ]]; then cat "$f"; else echo "log expired" >&2; exit 1; fi ;;
+    if [[ -f "$f" ]]; then cat "$f"
+    elif [[ -e "$FAKE_GH_FIX/vacio-$job" ]]; then exit 0   # gh 2.46: rc=0 y sin salida
+    else echo "log expired" >&2; exit 1; fi ;;
+  "api "*)
+    job=$(sed -E 's#.*/actions/jobs/([0-9]+)/logs#\1#' <<< "$2")
+    f="$FAKE_GH_FIX/api-$job.txt"
+    if [[ -f "$f" ]]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   *) exit 2 ;;
 esac
 EOF
@@ -207,6 +213,40 @@ _record() {
   [[ "$output" == $'ausente\t\t\t333\tSuite lenta\tfedcba9876543210fedcba9876543210fedcba98' ]]
   run jq -r '.motivo' output/ci-failures.jsonl
   [[ -n "$output" && "$output" != "null" ]]
+}
+
+@test "record: --log-failed vacio con rc=0 recurre a la API de logs del job" {
+  _record pr-api-log 905
+  [[ "$status" -eq 0 ]]
+  run jq -r '[.evidencia,.paso,.job_id] | @tsv' output/ci-failures.jsonl
+  [[ "$output" == $'presente\tRun python3 -m unittest tests/python/test_dome_guard.py\t555' ]]
+  run jq -r '.asercion' output/ci-failures.jsonl
+  [[ "$output" == *"FAIL: test_every_shared_case"* ]]
+  [[ "$output" == *"AssertionError"* ]]
+}
+
+@test "record API: la asercion no es el eco del script del paso (P2-3)" {
+  _record pr-api-log 905
+  run jq -r '.asercion' output/ci-failures.jsonl
+  [[ "$output" == "FAIL: test_every_shared_case"* ]]
+  [[ "$output" != *"pipefail"* ]]
+  [[ "$output" != *"shell:"* ]]
+}
+
+@test "record API: la reproduccion indica manual y no filtra secretos" {
+  _record pr-api-log 905
+  run jq -r '.reproduccion' output/ci-failures.jsonl
+  [[ "$output" == "sin orden automática"* ]]
+  [[ "$output" != *"GITHUB_TOKEN"* ]]
+}
+
+@test "record: si fallan las dos vias el motivo dice cual fallo" {
+  _record pr-ambas-vias 906
+  run jq -r '[.evidencia,.motivo] | @tsv' output/ci-failures.jsonl
+  [[ "$output" == ausente$'\t'* ]]
+  [[ "$output" == *"log-failed"* ]]
+  [[ "$output" == *"API"* ]]
+  [[ "$output" == *"404"* ]]
 }
 
 @test "record run cancelado no registra rojo" {
