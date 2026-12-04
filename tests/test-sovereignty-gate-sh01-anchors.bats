@@ -162,11 +162,42 @@ run_gate() {
   [ "$status" -eq 0 ]
 }
 
-@test "SH01 documentado: organizacion con punto 'Amazon.com' pasa por la rama de namespaces" {
-  # Limitacion conocida (revision r1 P2-2): ^(Microsoft|...)(\.x)+$ no distingue
-  # un namespace de un nombre comercial con punto. Este test fija el
-  # comportamiento actual; si se endurece, se invierte.
+@test "SH01 prohibido: organizacion 'Amazon.com' con prefijo permitido BLOQUEADA" {
   run_gate "/srv/app/mod.py" "Amazon.com"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 prohibido: 'Microsoft.Com' (TLD con mayuscula) BLOQUEADA" {
+  run_gate "/srv/app/mod.py" "Microsoft.Com"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 prohibido: 'Google.org' y 'Azure.io' BLOQUEADAS" {
+  run_gate "/srv/app/mod.py" "Google.org"
+  [ "$status" -eq 2 ]
+  run_gate "/srv/app/mod.py" "Azure.io"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 prohibido: 'Acme.org' y 'Foo.net' como entidad BLOQUEADAS" {
+  run_gate "/srv/app/mod.py" "Acme.org"
+  [ "$status" -eq 2 ]
+  run_gate "/srv/app/mod.py" "Foo.net"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 prohibido: organizacion con TLD mezclada con codigo bloquea" {
+  run_gate "/srv/app/mod.py" "System.IO" "Amazon.com"
+  [ "$status" -eq 2 ]
+}
+
+@test "SH01 permitido: namespaces cuyo ultimo segmento coincide con un TLD (System.IO, System.Net)" {
+  run_gate "/srv/app/mod.py" "System.IO" "System.Net" "System.Net.Http" "System.IO.Compression"
+  [ "$status" -eq 0 ]
+}
+
+@test "SH01 permitido: 'github.com' (lista explicita) y namespaces largos siguen permitidos" {
+  run_gate "/srv/app/mod.py" "Microsoft.Extensions.Logging" "github.com"
   [ "$status" -eq 0 ]
 }
 
