@@ -25,7 +25,7 @@ EOS
 
 teardown() { [[ -n "${T:-}" ]] && find "$T" -delete; true; }
 
-watch() { run env REPO_ROOT="$T" PQC_ENDPOINTS_FILE="$T/endpoints.txt" bash "$WATCH"; }
+watch() { run env -u GITHUB_ACTIONS -u CI REPO_ROOT="$T" PQC_ENDPOINTS_FILE="$T/endpoints.txt" bash "$WATCH"; }
 report() { ls "$T"/output/research-skills-update-*.md | head -1; }
 
 @test "PQCW01: la lista de vigilancia incluye rustls, aws-lc-rs y OpenSSL" {
@@ -53,11 +53,38 @@ report() { ls "$T"/output/research-skills-update-*.md | head -1; }
   grep -q -- '--host host-d.invalid --port 443 --pqc-only' "$FAKE_CALLS"
 }
 
-@test "PQCW04: sin fichero de endpoints el informe lo dice y no llama al comprobador" {
-  watch
+@test "PQCW04: sin fichero de endpoints en local sale «no evaluado», sin llamar al comprobador" {
+  run env -u GITHUB_ACTIONS -u CI REPO_ROOT="$T" PQC_ENDPOINTS_FILE="$T/endpoints.txt" bash "$WATCH"
   [ "$status" -eq 0 ]
-  grep -q 'sin endpoints configurados' "$(report)"
+  grep -q 'no evaluado' "$(report)"
+  grep -q '^- pqc endpoints: no evaluado' "$(report)"
+  ! grep -q 'pqc endpoints checked: 0' "$(report)"
   [ ! -e "$FAKE_CALLS" ]
+}
+
+@test "PQCW07: en CI los endpoints son «no aplicable en CI» y no cuentan como comprobados" {
+  printf 'host-a.invalid:7001\n' > "$T/endpoints.txt"
+  run env GITHUB_ACTIONS=true REPO_ROOT="$T" PQC_ENDPOINTS_FILE="$T/endpoints.txt" bash "$WATCH"
+  [ "$status" -eq 0 ]
+  grep -q 'no aplicable en CI: los endpoints son locales' "$(report)"
+  grep -q '^- pqc endpoints: no aplicable en CI' "$(report)"
+  ! grep -q 'pqc endpoints checked' "$(report)"
+  [ ! -e "$FAKE_CALLS" ]
+}
+
+@test "PQCW08: con fichero y endpoints válidos las estadísticas dan el recuento comprobado" {
+  printf 'host-a.invalid:7001\n' > "$T/endpoints.txt"
+  run env -u GITHUB_ACTIONS -u CI REPO_ROOT="$T" PQC_ENDPOINTS_FILE="$T/endpoints.txt" bash "$WATCH"
+  [ "$status" -eq 0 ]
+  grep -q '^- pqc endpoints checked: 1$' "$(report)"
+}
+
+@test "PQCW09: fichero presente pero sin entradas válidas es «no evaluado», no 0 comprobados" {
+  printf '# solo comentarios\n' > "$T/endpoints.txt"
+  run env -u GITHUB_ACTIONS -u CI REPO_ROOT="$T" PQC_ENDPOINTS_FILE="$T/endpoints.txt" bash "$WATCH"
+  [ "$status" -eq 0 ]
+  grep -q '^- pqc endpoints: no evaluado' "$(report)"
+  ! grep -q 'pqc endpoints checked: 0' "$(report)"
 }
 
 @test "PQCW05: un endpoint con formato inválido se omite y se anota" {
