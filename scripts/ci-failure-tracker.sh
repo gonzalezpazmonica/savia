@@ -40,6 +40,51 @@ _normalize_log() {
   }' "$1" > "$2"
 }
 
+# _normalize_api_log <raw> <out>: API log (`ts msg`, no job/step columns) -> `step<TAB>msg`.
+# The step is the text of the latest `##[group]` header (e.g. "Run python3 -m unittest ...").
+_normalize_api_log() {
+  awk 'BEGIN { step = "(sin paso)" } {
+    sub(/\r$/, "")
+    m = $0
+    sub(/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:.]*Z ?/, "", m)
+    if (m ~ /^##\[group\]/) { step = substr(m, 10) }
+    print step "\t" m
+  }' "$1" > "$2"
+}
+
+# _fetch_log <job_id> <run_url> <raw> <norm> <errf>
+# 1) `gh run view --job --log-failed`; 2) if that fails or is empty (gh 2.46 returns
+# rc=0 and no output for real jobs), the job logs API. Writes the normalized log to
+# <norm>; on failure writes a motivo naming each route that failed to <errf>.
+_fetch_log() {
+  local job="$1" run_url="$2" raw="$3" norm="$4" errf="$5" why1="" why2="" repo=""
+  if gh run view --job "$job" --log-failed > "$raw" 2> "$errf" && [[ -s "$raw" ]]; then
+    _normalize_log "$raw" "$norm"
+    [[ -s "$norm" ]] && return 0
+    why1="log-failed con formato no reconocido"
+  elif [[ -s "$errf" ]]; then
+    why1="log-failed: $(head -n1 "$errf" | cut -c1-200)"
+  else
+    why1="log-failed: salida vacía"
+  fi
+  if [[ "$run_url" =~ ^https?://[^/]+/([^/]+/[^/]+)/actions/runs/ ]]; then
+    repo="${BASH_REMATCH[1]}"
+    if gh api "repos/$repo/actions/jobs/$job/logs" > "$raw" 2> "$errf" && [[ -s "$raw" ]]; then
+      _normalize_api_log "$raw" "$norm"
+      return 0
+    fi
+    if [[ -s "$errf" ]]; then
+      why2="API de logs: $(head -n1 "$errf" | cut -c1-200)"
+    else
+      why2="API de logs: salida vacía"
+    fi
+  else
+    why2="API de logs: no se pudo deducir el repositorio de la URL"
+  fi
+  printf 'no se pudo leer el log del job (%s; %s)' "$why1" "$why2" > "$errf"
+  return 1
+}
+
 # _step_env <norm> <step>: non-secret NAME<TAB>VALUE of the first env: block of the step
 _step_env() {
   awk -F'\t' -v step="$2" '
@@ -83,13 +128,9 @@ _record_red() {
   raw=$(mktemp); norm=$(mktemp); errf=$(mktemp)
   if [[ -z "$job_id" ]]; then
     evid="ausente"; motivo="la URL del check no identifica run y job"
-  elif ! gh run view --job "$job_id" --log-failed > "$raw" 2> "$errf"; then
-    evid="ausente"
-    motivo="no se pudo leer el log del job: $(head -n1 "$errf" | cut -c1-200)"
-  elif [[ ! -s "$raw" ]]; then
-    evid="ausente"; motivo="el log del job está vacío"
+  elif ! _fetch_log "$job_id" "$run_url" "$raw" "$norm" "$errf"; then
+    evid="ausente"; motivo=$(cat "$errf")
   else
-    _normalize_log "$raw" "$norm"
     local nl
     nl=$(awk -F'\t' '$2 ~ /^not ok [0-9]+ / { print NR; exit }' "$norm")
     if [[ -n "$nl" ]]; then
@@ -114,7 +155,13 @@ _record_red() {
       fi
     else
       local errs
-      errs=$(awk -F'\t' 'tolower($2) ~ /##\[error\]|error|fatal|fail/ && n < 5 { print; n++ }' "$norm")
+      # Skip the `##[group]Run` ... `##[endgroup]` block: it echoes the step script
+      # (e.g. `set -o pipefail`), which would match /fail/ without being a failure.
+      errs=$(awk -F'\t' '
+        $2 ~ /^##\[group\]Run/ { skip = 1; next }
+        skip && $2 ~ /^##\[endgroup\]/ { skip = 0; next }
+        skip { next }
+        tolower($2) ~ /##\[error\]|error|fatal|fail/ && n < 5 { print; n++ }' "$norm")
       if [[ -n "$errs" ]]; then
         paso=$(head -n1 <<< "$errs" | cut -f1)
         asercion=$(cut -f2- <<< "$errs")
