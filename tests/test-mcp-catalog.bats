@@ -124,6 +124,55 @@ EOF
   [[ "$output" == *"invalid JSON"* ]]
 }
 
+# ── Enmienda 2026-12-01 (A3): plantillas con versión fijada ─────────────────
+
+_npx_template() {
+  printf '{ "mcp": { "t": { "type": "local", "command": ["npx", "-y", "%s"], "_savia_meta": {"scope": "x"} } } }\n' \
+    "$1" > "$TMPDIR_TEST/t.jsonc.example"
+}
+
+@test "A3 (neg): npx -y package without version fails the audit" {
+  _npx_template "some-mcp"
+  run bash scripts/audit-mcp-templates.sh "$TMPDIR_TEST"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unpinned"* ]]
+}
+
+@test "A3 (neg): scoped npx package without version fails the audit" {
+  _npx_template "@acme/some-mcp"
+  run bash scripts/audit-mcp-templates.sh "$TMPDIR_TEST"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unpinned"* ]]
+}
+
+@test "A3 (neg): npx package with tag or range (latest, ^1.2.3) fails the audit" {
+  _npx_template "@acme/some-mcp@latest"
+  run bash scripts/audit-mcp-templates.sh "$TMPDIR_TEST"
+  [ "$status" -ne 0 ]
+  _npx_template "some-mcp@^1.2.3"
+  run bash scripts/audit-mcp-templates.sh "$TMPDIR_TEST"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unpinned"* ]]
+}
+
+@test "A3 (pos): npx packages pinned to an exact version pass" {
+  _npx_template "@acme/some-mcp@1.2.3"
+  run bash scripts/audit-mcp-templates.sh "$TMPDIR_TEST"
+  [ "$status" -eq 0 ]
+  _npx_template "some-mcp@2025.4.8"
+  run bash scripts/audit-mcp-templates.sh "$TMPDIR_TEST"
+  [ "$status" -eq 0 ]
+}
+
+@test "A3: context7 template pins version and declares egress and N1" {
+  f=.opencode/mcp-templates/context7.jsonc.example
+  stripped=$(python3 -c 'import sys,re; print(re.sub(r"(^|[^:])//[^\n]*", r"\1", sys.stdin.read()))' < "$f")
+  cmd=$(printf '%s' "$stripped" | jq -r '.mcp.context7.command | join(" ")')
+  [[ "$cmd" =~ @upstash/context7-mcp@[0-9]+\.[0-9]+\.[0-9]+ ]]
+  [ "$(printf '%s' "$stripped" | jq -r '.mcp.context7._savia_meta.data_class')" = "N1" ]
+  printf '%s' "$stripped" | jq -e '.mcp.context7._savia_meta.egress | length > 0'
+}
+
 # ── AC-03: Own MCP stdio wrapper ─────────────────────────────────────────────
 
 @test "AC-03: savia-memory MCP stdio wrapper exists and is executable" {

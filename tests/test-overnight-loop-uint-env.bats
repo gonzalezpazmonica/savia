@@ -109,3 +109,21 @@ _assert_rejected() { # _assert_rejected <nombre de la variable>
     [[ "$output" == *"DRY-RUN: would execute task 1 'tarea normal'"* ]]
     [[ "$(cat "$T/secs")" == 1800 ]]
 }
+
+@test "r1 P2-1: el bucle valida enteros con scripts/lib/uint.sh, sin validador propio" {
+    src="$SRC_ROOT/scripts/overnight-sprint-loop.sh"
+    grep -q 'lib/uint.sh' "$src"
+    run grep -nE '^_(check_uint_range|require_uint|uint_[a-z_]*)\(\)' "$src"
+    [ "$status" -eq 1 ]
+    run grep -c 'require_uint' "$src"
+    [ "$output" -ge 3 ]
+}
+
+@test "r1 P2-1: sin scripts/lib/uint.sh el bucle falla cerrado y no lanza tareas" {
+    mv "$R/scripts/lib/uint.sh" "$T/uint.sh.fuera"
+    [[ ! -e "$R/scripts/lib/uint.sh" ]]
+    _loop nolib
+    [[ "$status" -ne 0 ]]
+    [[ "$output" == *"uint.sh"* ]]
+    [[ "$output" != *"DRY-RUN: would execute"* ]]
+}

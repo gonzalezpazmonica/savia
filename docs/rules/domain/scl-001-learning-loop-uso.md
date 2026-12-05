@@ -1,5 +1,6 @@
 ---
 context_tier: L3
+token_budget: 381
 spec: SCL-001
 ---
 

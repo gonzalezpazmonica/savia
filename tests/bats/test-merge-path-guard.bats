@@ -653,7 +653,15 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   guard_passes "git config alias.lg 'log --oneline'"
   guard_passes "git -c alias.lg='!git log --oneline' lg -5"
   guard_passes "git config alias.v '!gh pr view'"
-  passes "git -c alias.st='status -sb' st"
+  # El hook completo también mira la rama del directorio de trabajo (bloquea un git no
+  # reconocido sobre main): se ejecuta desde un repo propio en una rama de agente para que
+  # el veredicto no dependa de la rama del checkout (en CI es main).
+  local abs repo="$BATS_TEST_TMPDIR/rama-agente"
+  abs="$(pwd)/$SCRIPT"
+  git init -q -b agent/prueba-alias "$repo"
+  run bash -c 'cd "$3" && jq -nc --arg c "$1" "{tool_name:\"Bash\",tool_input:{command:\$c}}" | bash "$2"' \
+    _ "git -c alias.st='status -sb' st" "$abs" "$repo"
+  [[ "$status" -eq 0 ]] || { echo "Falso positivo (rc=$status): $output" >&2; false; }
 }
 
 # HOLD pr1706-r3 P1-1: una expansión delante de la ruta puede ser una opción (-XPUT,

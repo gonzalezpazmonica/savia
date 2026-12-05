@@ -479,7 +479,10 @@ EOF
   P=$(no_python_path)
   run env PATH="$P" bash -c "jq -n --arg c '\"\$x\" -C $WT commit -m x' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
   blocked_unsure_vbg
-  # negativo: el mismo ejecutable variable con status no bloquea
+  # con status no es un commit (no sale el aviso de commit), pero desde #1706 el nombre sin
+  # resolver cae al analizador de fusiones, que sin python3 falla cerrado: puede ser gh.
   run env PATH="$P" bash -c "jq -n --arg c '\"\$x\" -C $WT status' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"analizador de fusiones no disponible"* ]]
+  [[ "$output" != *"git -C <ruta>"* ]]
 }
