@@ -64,8 +64,8 @@ teardown() { command rm -rf "$TMP"; }
   grep -q "render_unit_to" "$ROOT/zeroclaw/install-daemon.sh"
 }
 
-@test "el ejemplo del incidente gates no usa ~ en rutas del plugin" {
-  ! grep -n '~/.savia/opencode/plugins/savia-gates' "$ROOT/docs/incidents/2026-08-24-savia-gates-root-cause.md"
+@test "el ejemplo del incidente gates no declara el plugin con ~ (config por ruta absoluta)" {
+  ! grep -n '"~/.savia/opencode/plugins/savia-gates"' "$ROOT/docs/incidents/2026-08-24-savia-gates-root-cause.md"
 }
 
 @test "los tres instaladores usan render_unit" {
