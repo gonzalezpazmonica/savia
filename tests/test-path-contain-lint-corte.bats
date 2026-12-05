@@ -79,3 +79,46 @@ _lint_pasa_fichero() {
 @test "f11 P2-2: continue tras cerrar el bucle no cuenta" {
   _lint_falla 'for x in a; do\n  echo "$x"\ndone\nif ! require_contained "$ROOT" "$v"; then\n  continue\nfi'
 }
+
+# r1 P2-1: el corte con return/continue/break vale solo hasta que se cierra su función o bucle.
+@test "r1 P2-1: || return dentro de una función no protege un rm del nivel superior (c1)" {
+  _lint_falla 'chk() {\n  require_contained "$ROOT" "$v" || return 1\n}\nchk'
+}
+
+@test "r1 P2-1: la comprobación en una función no protege el rm de otra función (c3)" {
+  printf '#!/bin/bash\na() {\n  require_contained "$ROOT" "$v" || return 1\n}\nb() {\n  rm -rf "$v"\n}\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" == *"scripts/a.sh"*"v"* ]]
+}
+
+@test "r1 P2-1: || continue dentro de un bucle no protege un rm tras el bucle" {
+  _lint_falla 'for v in a b; do\n  require_contained "$ROOT" "$v" || continue\ndone'
+}
+
+@test "r1 P2-1: || break dentro de un bucle no protege un rm tras el bucle" {
+  _lint_falla 'for v in a b; do\n  require_contained "$ROOT" "$v" || break\ndone'
+}
+
+@test "r1 P2-1: el rm en la misma función que el return sigue contando" {
+  _lint_pasa_fichero '#!/bin/bash\nb() {\n  require_contained "$ROOT" "$v" || return 1\n  echo x\n  rm -rf "$v"\n}\n'
+}
+
+@test "r1 P2-1: una función anidada o posterior no hereda el return de otra" {
+  printf '#!/bin/bash\na() { require_contained "$ROOT" "$v" || return 1; }\nb() { rm -rf "$v"; }\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+}
+
+# r1 P2-2: exit dentro de una función con cuerpo en subshell solo sale del subshell.
+@test "r1 P2-2: || exit en una función con cuerpo ( ) no protege el rm posterior (c6)" {
+  _lint_falla 'f() (\n  require_contained "$ROOT" "$v" || exit 1\n)\nf'
+}
+
+@test "r1 P2-2: || exit y rm dentro del mismo subshell de función sí cuentan" {
+  _lint_pasa_fichero '#!/bin/bash\nf() (\n  require_contained "$ROOT" "$v" || exit 1\n  rm -rf "$v"\n)\n'
+}
+
+@test "r1 P2-2: || exit en el nivel superior sigue protegiendo" {
+  _lint_pasa_fichero '#!/bin/bash\nrequire_contained "$ROOT" "$v" || exit 1\nrm -rf "$v"\n'
+}
