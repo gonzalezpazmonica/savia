@@ -95,8 +95,9 @@ if $CLEAN_ONLY; then
   clean_state_report "$CLEAN_REPO"
   exit $?
 fi
-TMPDIR_CI=$(mktemp -d 2>/dev/null || echo "/tmp/ci-$$"); mkdir -p "$TMPDIR_CI"
+TMPDIR_CI=$(mktemp -d) || { echo "ERROR: mktemp -d fallo; no se usa una ruta fija en /tmp" >&2; exit 2; }
 trap 'rm -rf "$TMPDIR_CI"' EXIT
+mkdir -p "$TMPDIR_CI/raw"
 
 echo ""
 echo "--- Validacion CI Local — pm-workspace (parallel) ---"
@@ -107,6 +108,7 @@ check_coherence() {
   local out="$TMPDIR_CI/9-coherence"
   local g rc=0 blocks
   g=$(bash "$(dirname "${BASH_SOURCE[0]}")/coherence-gates.sh" 2>&1) || rc=$?
+  printf '%s\n' "$g" > "$TMPDIR_CI/raw/coherence.log"  # SE-387 §17
   # Falla cerrado: un BLOCK (en cualquier posición de línea) o un código ≠ 0
   # nunca pueden acabar en PASS/WARN. FAIL prevalece sobre WARN.
   blocks=$(printf '%s\n' "$g" | grep -E '^BLOCK|BLOCK coherence' | paste -sd'|' - | sed 's/|/ | /g')
@@ -211,7 +213,9 @@ settings-hooks pin|bash scripts/contract-pin.sh check settings-hooks|revisar el 
 docs/propuestas/INDEX.md|bash scripts/propuestas-index-gen.sh --check|bash scripts/propuestas-index-gen.sh
 planning-state.json|bash scripts/roadmap.sh validate --diff origin/main|registrar o corregir la spec con bash scripts/roadmap.sh register SE-NNN --status ... (escribe docs/propuestas/planning.d/SE-NNN.json y LOG.d/SE-NNN-ESTADO.md; la base solo cambia con roadmap.sh consolidate) y bash scripts/roadmap.sh render
 docs/critical-facts.md|bash scripts/generate-critical-facts.sh --check|bash scripts/generate-critical-facts.sh
-arranque sin datos personales (SE-487)|bash scripts/validate-critical-facts-cap.sh --clean-clone|mover el dato personal a un fichero local gitignored (CLAUDE.local.md, perfil activo)'
+arranque sin datos personales (SE-487)|bash scripts/validate-critical-facts-cap.sh --clean-clone|mover el dato personal a un fichero local gitignored (CLAUDE.local.md, perfil activo)
+sin rutas fijas nuevas en /tmp (#1718)|bash scripts/lint-tmp-fijo.sh|usar d=$(mktemp -d) con trap de limpieza; bash scripts/lint-tmp-fijo.sh lista las nuevas (la lista base solo se recorta, nunca se amplía)
+lint dato en programa (L2, L3)|bash scripts/lint-dato-en-programa.sh && bash scripts/lint-dato-en-programa.sh --baseline-shrinks-from origin/main|bash scripts/lint-dato-en-programa.sh nombra el caso nuevo: pasar el dato por argv (python3 - con heredoc citado y sys.argv; bash -c con argumentos); la lista base solo encoge, nunca se le añaden entradas'
 REPO_ROOT_CI="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 FRESH_EXPECTED=0  # nº de comprobaciones lanzadas; --fresh-only exige una línea PASS por cada una
@@ -285,6 +289,15 @@ check_vault_freshness() {
   return 0
 }
 
+# ── Parada de ciclos documentales (advisory, nunca bloquea; también en --quick) ──
+# Enmiendas de spec fechadas sin «Motivo de la versión:» admitido (docs/rules/domain/document-cycle-stop.md).
+check_document_cycle() {
+  local out
+  out=$(timeout 10 bash "$REPO_ROOT_CI/scripts/document-cycle-check.sh" --root "$REPO_ROOT_CI" 2>/dev/null)
+  [[ -n "$out" ]] && echo "WARN Ciclo documental: $(grep -c '^WARN' <<< "$out") enmienda(s) sin motivo de versión → bash scripts/document-cycle-check.sh" > "$TMPDIR_CI/9d-document-cycle"
+  return 0
+}
+
 check_clean_state() {
   clean_state_report "$REPO_ROOT_CI" 2>&1 | grep -E '^(PASS|WARN) ' > "$TMPDIR_CI/9b-clean-state"
 }
@@ -326,6 +339,23 @@ report_unverified_coverage() {
   return 0
 }
 
+# SE-468 AC5: gates de CI que el detector de vacuidad (SE-456) no cubre; solo informa, sin afirmar
+# que sean vacuos ni que no lo sean. Registro: scripts/lib/unverified-gates.tsv.
+report_unverified_gates() {
+  [[ "${SAVIA_AUTHORITY_REPORT:-on}" == "off" ]] && return 0
+  local reg="${SAVIA_UNVERIFIED_GATES_FOR_TESTS:-$REPO_ROOT_CI/scripts/lib/unverified-gates.tsv}"
+  [[ -f "$reg" ]] || return 0
+  local wf name spec reason out=""
+  while IFS=$'\t' read -r wf name spec reason; do
+    [[ -z "$wf" || "$wf" == \#* ]] && continue
+    out+="    $name ($wf, $spec): $reason"$'\n'
+  done < "$reg"
+  [[ -z "$out" ]] && return 0
+  echo "  Gates sin cobertura del detector de vacuidad (no verificado, SE-444):"
+  printf '%s' "$out"
+  return 0
+}
+
 # ── Run checks in parallel ───────────────────────────────────────────────
 if $FRESH_ONLY; then
   check_generated_fresh
@@ -349,12 +379,25 @@ check_generated_fresh &
 check_lockfiles &
 check_gate_unknown &
 check_vault_freshness &
+check_document_cycle &
 $CLEAN_STATE && check_clean_state &
 if ! $QUICK_MODE; then
   check_required_files &
   check_secrets &
 fi
 wait
+
+# ── SE-387 §17: informe de cierre desde la evidencia ya capturada (no repite gates)
+closure_status_report() {
+  local gen; gen="$(dirname "${BASH_SOURCE[0]}")/coherence-closure-status.py"
+  [ -f "$gen" ] || return 0
+  cat "$TMPDIR_CI"/8-fresh-* > "$TMPDIR_CI/raw/fresh.log" 2>/dev/null
+  if ! python3 "$gen" --root "$REPO_ROOT_CI" --gates-log "$TMPDIR_CI/raw/coherence.log" \
+       --fresh-log "$TMPDIR_CI/raw/fresh.log" >/dev/null 2>&1; then
+    echo "WARN Closure status: coherence-closure-status.py falló; informe §17 no regenerado" > "$TMPDIR_CI/9-closure"
+  fi
+}
+closure_status_report
 
 # ── Collect results ──────────────────────────────────────────────────────
 PASS=0; FAIL=0; WARN=0; ERRORS=""
@@ -370,6 +413,7 @@ for f in "$TMPDIR_CI"/*; do
 done
 
 report_unverified_coverage
+report_unverified_gates
 echo ""
 echo "--- Results: $PASS passed, $FAIL failed, $WARN warnings ---"
 

@@ -84,6 +84,11 @@ export function ConversationView({ face }: ConversationViewProps) {
             {s.modelMissing}
           </p>
         )}
+        {s.voiceMissing && (
+          <p role="status" data-testid="voice-missing" className="text-sm rounded-md border px-3 py-2">
+            {s.voiceMissing}
+          </p>
+        )}
         {s.offline && (
           <p data-testid="session-offline" className="text-sm rounded-md border px-3 py-2">
             {s.offlineText ?? OFFLINE_TEXT} <span className="text-muted-foreground">{s.offline}</span>

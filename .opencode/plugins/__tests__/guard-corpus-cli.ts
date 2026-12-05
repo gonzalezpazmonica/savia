@@ -8,6 +8,7 @@
 // lo usa para comprobar que un guard desviado hace fallar la paridad).
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
 import { runGuardsOnVariants } from "../lib/sandbox.ts";
 import { guardNameOf } from "../lib/guard-blocks.ts";
 
@@ -20,7 +21,7 @@ if (!Array.isArray(guards) || guards.length === 0) {
   process.exit(2);
 }
 
-const jobs = JSON.parse(await new Response(Bun.stdin.stream()).text());
+const jobs = JSON.parse(readFileSync(0, "utf8"));
 const home = process.cwd();
 for (const job of jobs) {
   const args = { command: job.command, workdir: job.cwd };

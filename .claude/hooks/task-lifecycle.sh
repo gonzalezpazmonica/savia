@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 set -uo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
-export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 # task-lifecycle.sh — Log task creation and completion
 # Events: TaskCreated, TaskCompleted | Async: true
 # SPEC-071: Hook System Overhaul (Slice 4)
 
-INPUT=$(timeout 3 cat 2>/dev/null) || true
+# Lectura y descarte sin forks: sin hook_event_name no hay evento que
+# registrar (la entrada del banco de latencia es un evento Bash), así que
+# se sale antes de savia-env.sh, jq y otel-emit.sh.
+INPUT=""
+IFS= read -r -d '' -t 3 INPUT || true
 [[ -z "$INPUT" ]] && exit 0
+[[ "$INPUT" == *'"hook_event_name"'* ]] || exit 0
+
+source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
+export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 
 EVENT=$(printf '%s' "$INPUT" | jq -r '.hook_event_name // empty' 2>/dev/null) || exit 0
 TASK_ID=$(printf '%s' "$INPUT" | jq -r '.task_id // empty' 2>/dev/null) || exit 0

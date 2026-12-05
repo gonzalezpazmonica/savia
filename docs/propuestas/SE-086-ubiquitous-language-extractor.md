@@ -120,3 +120,57 @@ Cross-reference desde SE-076 episodic memory: episodes con `entities` field que 
 - Eric Evans "Domain-Driven Design" — origen del término "ubiquitous language"
 - SPEC-027 `scripts/memory-graph.py` — infra Phase 1
 - SE-076 episodic memory — entities field
+
+## Enmienda propuesta 2026-11-28: estado `certified (persona, fecha)` y el extractor nunca certifica
+
+> **Estado de la enmienda: PROPOSED.** No cambia el estado de esta spec (IMPLEMENTED); vale cuando la operadora la apruebe y fusione la PR que la trae.
+> Origen: análisis de NVIDIA/auto-ontology del 2026-11-28 (commit `086b25ec1d`, Apache-2.0): cada término generado lo certifica una persona. Se adopta la idea, no el software. Verificado en main 232c55af6.
+
+### Decisión de la operadora (2026-11-28, pregunta interactiva)
+
+> «Esquema de Vaults falla cerrado, Estado certified, Gate de no cubierto»
+
+Esta enmienda cubre «Estado certified». El esquema de Vaults va en la enmienda R7 de SE-481 y el gate de no cubierto en SE-541.
+
+### Por qué no va junto al gate de no cubierto
+
+Se valoró unirlos (pieza 6 del encargo) y no comparten consumidor: el estado `certified` lo consumen la skill `ubiquitous-language` y los `projects/<p>/CONTEXT.md`, que no están en ninguna cúpula; el gate de SE-541 lo consume la respuesta que sale de `vault_rag`. Juntarlos ataría un cambio de formato de unas horas a una spec con superficie humana y prototipo previo.
+
+### Reconciliación con la implementación A1 (rama glosario-certificado)
+
+La implementación A1 sustituye a C1, C3 y C4 en estos puntos: una certificada cuya definición explícita cambia pasa a `[INCONSISTENT] {state: certified, person, date}` (conserva persona y fecha; no vuelve a `draft` ni usa columna `Anterior`); `stable` y el `existing` que escribía el export antiguo se leen como `stable`, no como `draft`; y el export conserva el estado previo de cada fila y no escribe `existing`. Si se aprueba la enmienda, se alinea con A1.
+
+### Problema (verificado en main 232c55af6)
+
+1. **`stable` no dice quién lo validó ni cuándo.** Estados en `.claude/skills/ubiquitous-language/SKILL.md:78` y `docs/rules/domain/ubiquitous-language.md:39`: `stable`, `[REVIEW]`, `[INCONSISTENT]`. Un término revisado por la persona y uno que alguien escribió como `stable` a mano son indistinguibles.
+2. **El extractor pierde el estado al reescribir.** `scripts/extract-domain-entities.py:98-119` (`load_context_md`) solo lee término y definición, y descarta la columna de estado. `--export-glossary` (`export_glossary`, líneas 229-248) **reescribe el fichero entero**: a un término ya existente le pone como estado la palabra literal `existing` (línea 244), con lo que borra `stable`.
+3. **`--export-glossary` borra términos.** Las filas salen solo de los candidatos de la extracción con al menos dos menciones (`build_report`, líneas 146-167). Un término del `CONTEXT.md` que no se vuelve a mencionar desaparece al exportar. Contradice la restricción de la skill «Never delete existing terms from CONTEXT.md» (`SKILL.md:94`).
+4. `--auto-update` (`auto_update_context`, líneas 198-226) sí respeta lo que hay: solo añade términos nuevos con `[REVIEW]`.
+
+### Qué se propone
+
+- **C1 — Estados.** `draft` (lo propone el extractor o un agente; sustituye a `[REVIEW]`, que se sigue leyendo como `draft`), `certified (persona, AAAA-MM-DD)` e `[INCONSISTENT]`. `stable` se lee como `draft` con la nota «sin certificar (estado anterior)»: no se convierte en certificado sin que nadie lo haya revisado.
+- **C2 — Quién certifica.** Solo la persona, en el paso 4 de la skill (validar con la persona), por pregunta interactiva término a término o en bloque explícito. La persona es la del perfil activo; sin perfil no se certifica. La skill escribe la respuesta literal en el informe de la sesión.
+- **C3 — El extractor nunca certifica.** Ningún camino de `extract-domain-entities.py` escribe `certified`. Si lee un término ya `certified`, lo conserva tal cual (texto y estado). Si la definición cambia, el término vuelve a `draft`, con la anterior en una columna `Anterior` hasta que la persona lo certifique de nuevo.
+- **C4 — Exportar no destruye.** `--export-glossary` conserva todos los términos y estados que ya existían, aunque no se mencionen en esta extracción, y nunca escribe `existing` como estado.
+
+### Criterios de aceptación
+
+| AC | Criterio |
+|---|---|
+| AC-C1 | **Negativo:** ninguna combinación de opciones del extractor (`--auto-update`, `--export-glossary`, ambas) escribe `certified` en `CONTEXT.md` (test sobre el fichero resultante) |
+| AC-C2 | **Negativo:** un `CONTEXT.md` con un término `certified (Ana, 2026-11-20)` sale de `--export-glossary` con el mismo estado y la misma definición (hoy sale `existing`) |
+| AC-C3 | **Negativo:** un término del `CONTEXT.md` que no aparece en la extracción sigue en el fichero tras `--export-glossary` (hoy desaparece) |
+| AC-C4 | Un término `certified` cuya definición cambia vuelve a `draft` con la definición anterior visible |
+| AC-C5 | `stable` y `[REVIEW]` antiguos se leen como `draft`; nada se convierte en `certified` sin el paso de la persona |
+| AC-C6 | **Negativo:** la skill sin perfil activo no certifica y lo dice |
+| AC-C7 | Las dos suites actuales (`tests/test-ubiquitous-language.bats`, `tests/test-se-086-ubiquitous-language.bats`) siguen verdes o se actualizan con motivo en la PR |
+
+### Slice
+
+Uno solo, tier 2: extractor (C3, C4) con tests que fallan antes, `SKILL.md` y `ubiquitous-language.md` (C1, C2). Estimación de unas 3 horas.
+
+### Riesgos
+
+- **Proyectos con `CONTEXT.md` lleno de `stable`** pierden la apariencia de validado. Es intencionado: lo que nadie certificó no se presenta como certificado.
+- **La certificación en bloque** puede volverse un clic sin leer. *Mitigación:* la skill enseña cada término y su definición antes de la pregunta; la respuesta literal queda en el informe.

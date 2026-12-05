@@ -118,3 +118,23 @@ SE-449 (estado epistémico).
 - **Nueva dimensión que S1 debe incluir**: tipo de acción y punto de control al que aplica la lección. Sin ella SE-515 no puede decidir aplicabilidad por metadatos y recae en similitud.
 - **Contraejemplos**: `refuted_by` se conserva; una lección refutada no se borra y no bloquea.
 - S1 pasa a ser entrada de SE-515 S2.
+
+## Enmienda 2026-11-28 (aprobada 2026-12-03 por la operadora)
+
+> No cambia el estado de esta spec (APPROVED, alcance solo S0) ni sus AC aprobados. Los AC nuevos son de S1 y S2, que siguen sin aprobar: la operadora aprobó esta enmienda el 2026-12-03, y los AC entran en vigor cuando apruebe esos slices. S2 no se reescribe hasta entonces.
+
+**Motivo de la versión:** decisión humana — 2026-12-03, la operadora, a la pregunta «¿Apruebas las enmiendas de criterios de #1700, con las decisiones de arriba?»: «Aprobar las cuatro»; y sobre D3 y D5: «Añadir el dato» y «A: conservar autoría». Origen del contenido (dato nuevo, ya declarado en la versión anterior): los cuatro planos y el espejo estabilidad/plasticidad vienen de EDOA TC06/TC07 (documento privado de la operadora), que la versión anterior no citaba. La aprobación consta ahora con su cita literal (arriba).
+
+**Cuatro planos.** Una lección tiene cuatro propiedades que no se deducen unas de otras: si es cierta (plano epistémico: `scope`, `evidence_refs`, `refuted_by`), quién la autorizó (plano normativo: `human_authored`, revisión), si actúa (plano operativo: sale o no en recall) y si es un cambio candidato (plano evolutivo: `INFERRED`, canary). Una lección cierta no queda autorizada por serlo; una autorizada no queda certificada como cierta. AC5 (S2) contradice hoy esta independencia: ver D5.
+
+**Espejo estabilidad/plasticidad.** Un sistema que rechaza todo parece seguro y no aprende; uno que acepta todo aprende basura. Se miden los dos lados a la vez y se informan por separado, nunca como una sola cifra.
+
+| AC | Verificación |
+|---|---|
+| AC8 (S2, planos) | Test: refutar una lección `human_authored` cambia su plano epistémico (`refuted_by` poblado) y su efecto (sale de recall), pero conserva el registro de quién la autorizó y cuándo. Quitar `refuted_by` no la vuelve a activar: reactivarla exige revisión humana (plano normativo), no basta con que desaparezca el contraejemplo. |
+| AC9 (S1, planos) | El informe del verificador da en columnas separadas el estado epistémico (ámbito, evidencia, vigencia), el normativo (`INFERRED`/`human_authored`) y el operativo (en recall o no). Ninguna columna se calcula a partir de otra, salvo la derivación de AC5 (refutar devuelve a `INFERRED`) mientras D5 no se decida. |
+| AC10 (S2, espejo) | Fixture con lecciones válidas y lecciones con contraejemplo verificado. El informe da por separado (a) estabilidad: lecciones con contraejemplo que siguen saliendo en recall (debe ser 0) y (b) plasticidad: lecciones a las que se registró evidencia válida nueva —refutación o ampliación de ámbito— y no cambiaron de estado (debe ser 0). Test negativo: una implementación que no degrada nada falla (b) aunque pase (a); una que degrada todo falla el caso de lección válida sin contraejemplo. |
+
+**DECISION D3 (decidida 2026-12-03 por la operadora: «Añadir el dato»).** El criterio de cierre AC2 de S0 (aprobado) mide un solo lado: lecciones sin ámbito o con contraejemplo. No se cambia aquí. Decidido: el informe de S0 añade, solo como dato, cuántas lecciones activas se actualizaron alguna vez tras evidencia nueva (lado de plasticidad), sin tocar el umbral de AC2.
+
+**DECISION D5 (decidida 2026-12-03 por la operadora: «A: conservar autoría»; elegida la opción A).** AC5 (S2) hace que `refuted_by` (plano epistémico) devuelva una lección `human_authored` a `INFERRED` (plano normativo): es la derivación que los cuatro planos excluyen y choca con AC8, que conserva el registro de quién la autorizó. Opción A: S2 deja de tocar `INFERRED`/`human_authored`; refutar puebla `refuted_by` y saca la lección de recall, y reactivarla exige revisión humana (AC8); AC5 se reescribe así al aprobar S2. A favor: planos independientes y autoría intacta. En contra: el registro normativo dice `human_authored` de una lección refutada y quien lea solo ese campo se equivoca. Opción B: se mantiene AC5 y AC9 declara esa única derivación. A favor: S2 queda como estaba escrita y un solo campo basta para saber si la lección vale. En contra: se pierde la independencia que esta enmienda propone. Decidido: opción A. AC5 se reescribe según la opción A al aprobar S2; S2 no se reescribe ahora porque no está aprobada. Mientras tanto, AC9 conserva su salvedad sobre la derivación de AC5.

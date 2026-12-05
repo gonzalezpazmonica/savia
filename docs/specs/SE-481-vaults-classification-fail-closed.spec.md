@@ -146,3 +146,72 @@ Revert de la PR. El índice BM25 v2 se reconstruye solo a v1 al bajar la versió
 ### Portability classification
 
 - [x] **PURE_BASH** (equivalente: lógica en el servidor MCP, independiente del frontend)
+
+## Enmienda propuesta 2026-11-28: el esquema de entidades falla cerrado y se comprueba de verdad (R7)
+
+> **Estado de la enmienda: PROPOSED.** No cambia el estado de esta spec (IMPLEMENTED); vale cuando la operadora la apruebe y fusione la PR que la trae. Es un requisito nuevo, R7, con el mismo patrón que H1: un error de lectura no puede convertirse en «sin datos».
+> Origen: análisis de fabio-rovai/open-ontologies del 2026-11-28 (commit `ef583f5ed2`, MIT), patrones `vocab_check.py` (vocabulario cerrado) y `shacl.py::_focus_nodes` (una forma que no selecciona nada no es conformidad). No se adopta ningún código, motor ni dependencia. Verificado en main 232c55af6.
+
+### Decisión de la operadora (2026-11-28, pregunta interactiva)
+
+> «Esquema de Vaults falla cerrado, Estado certified, Gate de no cubierto»
+
+Esta enmienda cubre «Esquema de Vaults falla cerrado». «Estado certified» va como enmienda de SE-086 y «Gate de no cubierto» en SE-541.
+
+**Motivo de la versión:** decisión humana — 2026-11-28: «Esquema de Vaults falla cerrado, Estado certified, Gate de no cubierto» (la cita ya constaba arriba, en la pregunta interactiva).
+
+### Problema (verificado en main 232c55af6)
+
+Rutas relativas a `projects/savia-vaults/`.
+
+1. **Un YAML ilegible desaparece en silencio.** `src/schema/registry.ts:39-45`: el `catch {}` vacío de `loadAll()` descarta el fichero y el tipo deja de existir sin aviso.
+2. **Un directorio que falta deja el registro vacío.** `registry.ts:36` sale sin error si `schemaDir` no existe, y `src/knowledge/query.ts:37` e `src/knowledge/introspector.ts:37` construyen el registro con `config.schemaDir || ''`.
+3. **`validate()` no tiene ningún llamador en `src/`.** Solo lo llama `tests/unit/schema-registry.test.ts:53-79`. `vault_write` (`src/server/mcp.ts:419-428`) escribe y calcula avisos (`src/server/write-warnings.ts`) sin mirar el esquema. El tipado de entidades existe en papel.
+4. **Lo que `validate()` comprueba es parcial.**
+   - Solo recorre las propiedades del esquema (`registry.ts:72`): un campo que no está en el esquema pasa sin marca, aunque sea una errata (`staus:`).
+   - Un `pattern` que no compila se ignora (`registry.ts:96`, otro `catch {}` vacío).
+   - El tipo `date` no se comprueba; solo `number` (`registry.ts:82`).
+5. **El introspector también traga errores por nota.** `src/knowledge/introspector.ts:48-54`: una nota que no se puede leer se salta sin contarla.
+6. **Ningún informe distingue «conforme» de «no comprobado».** Hay 12 tipos en `schema/entities/`; si ninguna nota declara `entity.type: experiment`, nada lo dice, y un recuento de cero errores parece conformidad.
+
+No hay incidente conocido. Es código muerto con la forma de un control.
+
+### R7 — Qué se propone
+
+- **R7.1 Carga que falla cerrada.** `SchemaRegistry` lanza un error con fichero y motivo si el directorio configurado no existe, si un YAML no se puede leer o parsear, si le faltan `type` o `properties`, si dos ficheros declaran el mismo tipo o si un `pattern` no compila. Sin `schemaDir` configurado, el registro queda en estado explícito «sin esquema» (las herramientas de esquema ya responden `No schema configured.`, `mcp.ts:550`), nunca en un registro vacío que parezca válido.
+- **R7.2 Vocabulario cerrado.** Dentro de `entity:` y de las propiedades que el tipo declara, un campo que el esquema no conoce sale como `UNKNOWN_FIELD` con el nombre. Los campos generales del frontmatter (`title`, `tags`, `confidentiality`…) no entran: la lista de campos generales es explícita y está en el propio esquema, no en el código.
+- **R7.3 Tipos que se comprueban.** `date` se valida como fecha ISO; un tipo de propiedad desconocido en el YAML es error de carga (R7.1).
+- **R7.4 «No comprobado» no es «conforme».** El informe lista por tipo `notas`, `conformes`, `con errores` y, si `notas = 0`, `no comprobado`. Una nota que no se puede leer cuenta como `ilegible`, no se salta.
+- **R7.5 Dónde se conecta.**
+  - **Lint** (S1): `dome schema-lint <cúpula>` en el CLI y en `vault_health`, con salida distinta de cero si hay errores de carga, `UNKNOWN_FIELD`, notas no conformes o ilegibles. Se ejecuta en la CI de las cúpulas que tengan esquema.
+  - **Escritura** (S2): `vault_write` devuelve los errores de esquema de la nota escrita en `warnings` con código `SCHEMA_*`. **No bloquea la escritura**: los avisos de escritura son fail-open por diseño (`write-warnings.ts:1-5`) y bloquear exigiría medir antes cuántas notas reales no cumplen. Si un error de carga impide comprobar, el aviso es `schema_unavailable: true`, nunca una lista vacía. Pasar a bloquear se decide con la cifra del lint en la mano, en otra enmienda.
+
+### Slices
+
+| Slice | Entrega | Tier |
+|---|---|---|
+| S1 | R7.1-R7.4 y el lint de R7.5, con tests de caso negativo; medición en las cúpulas en uso (cuántas notas por tipo, cuántas no conformes) | 2 |
+| S2 | Avisos `SCHEMA_*` en `vault_write` | 2 |
+
+### Criterios de aceptación
+
+| AC | Criterio | Slice |
+|---|---|---|
+| AC-R7-1 | **Negativo:** un `entities/x.yaml` con YAML roto hace fallar la carga con el nombre del fichero (hoy el tipo desaparece) | S1 |
+| AC-R7-2 | **Negativo:** `schemaDir` configurado que no existe: error, no registro vacío | S1 |
+| AC-R7-3 | **Negativo:** dos ficheros con el mismo `type`, o un `pattern` que no compila: error de carga | S1 |
+| AC-R7-4 | **Negativo:** una nota `entity.type: decision` con `staus: accepted` sale como `UNKNOWN_FIELD staus` y además como falta del requerido `status` | S1 |
+| AC-R7-5 | **Negativo:** `date: ayer` en un campo `date` es error | S1 |
+| AC-R7-6 | Un tipo sin notas aparece como `no comprobado` en el informe y no suma como conforme | S1 |
+| AC-R7-7 | **Negativo:** una nota ilegible cuenta como `ilegible` y el lint sale con código distinto de cero | S1 |
+| AC-R7-8 | `vault_write` de una nota no conforme devuelve el aviso `SCHEMA_*` y la escritura queda hecha; con el registro roto devuelve `schema_unavailable: true` | S2 |
+| AC-R7-9 | Sin esquema configurado, ningún comportamiento actual cambia (la suite de vitest sigue verde) | S1, S2 |
+
+### Fuera
+
+SHACL, OWL, RDF, JSON-LD y cualquier dependencia nueva: el YAML actual basta y lo que falta es conectarlo. Bloquear escrituras por esquema (ver R7.5).
+
+### Riesgos
+
+- **Cúpulas con notas antiguas no conformes** harían fallar la CI del lint de golpe. *Mitigación:* S1 mide primero y la PR trae la cifra; se corrigen las notas o el esquema, nunca se baja el lint.
+- **Lista de campos generales incompleta** produciría `UNKNOWN_FIELD` falsos. *Mitigación:* la lista está en el esquema y se revisa con la medición de S1.

@@ -1,0 +1,3 @@
+2026-12-01T10:00:00+01:00 INICIO rama=agent/x base=origin/main
+2026-12-01T10:00:00+01:00 HOLD ronda 1 sha=abc
+2026-12-01T11:00:00+01:00 APPROVE ronda 1 sha=abc informe=/x

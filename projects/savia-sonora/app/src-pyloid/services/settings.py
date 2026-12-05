@@ -64,6 +64,9 @@ class Settings:
     conversation_hotkey: str = "alt+win"
     conversation_hotkey_enabled: bool = False
     conversation_workspace_dir: str = ""
+    # The text of each conversation is kept locally (N3); its audio only if
+    # the person turns this on in Settings (SE-537 D7). Off by default.
+    conversation_save_audio: bool = False
     # Not exposed over RPC: the renderer must never choose which binary runs.
     conversation_claude_bin: str = "claude"
     # Transcription settings
@@ -117,6 +120,7 @@ RPC_SETTINGS_FIELDS = (
     "conversation_hotkey",
     "conversation_hotkey_enabled",
     "conversation_workspace_dir",
+    "conversation_save_audio",
     "prepend_space",
     "recordings_auto_rename_title",
 )

@@ -7,7 +7,7 @@ Thanks for your interest in contributing to VoiceFlow!
 ### Prerequisites
 
 - Node.js (with pnpm)
-- Python 3.10-3.13 (3.14+ not yet supported due to onnxruntime)
+- Python 3.11-3.13 (3.14+ not yet supported due to onnxruntime)
 - uv (Python package manager)
 
 ### Setup

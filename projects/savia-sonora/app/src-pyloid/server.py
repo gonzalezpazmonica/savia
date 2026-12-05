@@ -73,6 +73,7 @@ async def update_settings(
     conversationHotkey: Optional[str] = None,
     conversationHotkeyEnabled: Optional[bool] = None,
     conversationWorkspaceDir: Optional[str] = None,
+    conversationSaveAudio: Optional[bool] = None,
     prependSpace: Optional[bool] = None,
     recordingsAutoRenameTitle: Optional[bool] = None,
 ):
@@ -95,6 +96,7 @@ async def update_settings(
         "conversationHotkey": conversationHotkey,
         "conversationHotkeyEnabled": conversationHotkeyEnabled,
         "conversationWorkspaceDir": conversationWorkspaceDir,
+        "conversationSaveAudio": conversationSaveAudio,
         "prependSpace": prependSpace,
         "recordingsAutoRenameTitle": recordingsAutoRenameTitle,
     }

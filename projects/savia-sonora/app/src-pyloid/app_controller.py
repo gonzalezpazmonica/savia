@@ -13,6 +13,7 @@ from services.dictation import DictationPipeline
 from services.conversation.claude_session import OFFLINE_TEXT, ClaudeSession
 from services.conversation.pipeline import ConversationPipeline
 from services.conversation.speech_engine import MODEL_MISSING
+from services.conversation.store import ConversationStore
 from services.conversation.tts_worker import SpeechCoordinator, TtsWorkerProcess
 from services.recording.controller import MeetingsController
 from services.logger import info, error, debug, warning, exception
@@ -220,7 +221,8 @@ class AppController:
         self._model_loading = True
         try:
             info(f"Loading model: {model_name} on device: {device}...")
-            self.transcription_service.load_model(model_name, device)
+            # Cache only, like Kokoro: whatever is missing is never fetched.
+            self.transcription_service.load_model(model_name, device, local_files_only=True)
             self._model_loaded = True
             info("Model loaded successfully!")
             return True
@@ -357,6 +359,12 @@ class AppController:
                 speech.on_session_event(name, payload)
         except Exception as e:  # noqa: BLE001 — a voice bug must never hide the text
             exception(f"Speech feed error: {e}")
+        store = self.__dict__.get("_conversation_store")
+        if store is not None:
+            try:
+                store.on_session_event(name, payload)
+            except Exception as e:  # noqa: BLE001 — saving must never block the turn
+                exception(f"Conversation store error: {e}")
         self._emit_conversation(name, payload)
 
     def _on_speech_event(self, name: str, payload: Optional[dict] = None):
@@ -416,6 +424,28 @@ class AppController:
                 self._conversation_session_error = str(exc)
                 return None
             return self._conversation_session
+
+    def _get_conversation_store(self) -> ConversationStore:
+        """Local copy of the conversation (SE-537 D7): next to the index DB,
+        i.e. ~/.savia/transcriptor/conversaciones/, one folder per app run."""
+        with self._conv_lock():
+            store = self.__dict__.get("_conversation_store")
+            if store is None:
+                store = ConversationStore(self.db.db_path.parent / "conversaciones")
+                self._conversation_store = store
+            return store
+
+    def _record_turn(self, text: str, audio) -> None:
+        """Saves the turn locally before it is sent. Text always; audio only
+        if the person turned it on. Never part of what goes to the session."""
+        try:
+            store = self._get_conversation_store()
+            store.add_user(text)
+            if self.settings_service.get_settings().conversation_save_audio:
+                store.save_audio(audio, sample_rate=self.audio_service.SAMPLE_RATE,
+                                 channels=self.audio_service.CHANNELS)
+        except Exception as e:  # noqa: BLE001 — saving must never block the turn
+            exception(f"Conversation store error: {e}")
 
     def _drop_conversation_session(self):
         with self._conv_lock():
@@ -502,7 +532,8 @@ class AppController:
                         "reason": self._conversation_session_error or "sin sesión",
                     })
                     return
-                ConversationPipeline(dictation=self.dictation, session=session).run(audio)
+                ConversationPipeline(dictation=self.dictation, session=session,
+                                     on_text=self._record_turn).run(audio)
             except Exception as e:
                 exception(f"Conversation error: {e}")
                 if self._on_error:

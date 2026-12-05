@@ -22,6 +22,9 @@ export interface Settings {
   conversationHotkey?: string;
   conversationHotkeyEnabled?: boolean;
   conversationWorkspaceDir?: string;
+  // Conversation with Savia (SE-537): text is always kept locally; audio
+  // only if the person turns it on.
+  conversationSaveAudio?: boolean;
   // Transcription settings
   prependSpace: boolean;
   // Recordings (Meetings) — backend-persisted toggles for the long-form flow.
