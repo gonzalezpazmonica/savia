@@ -1,7 +1,7 @@
 ---
 name: feasibility-probe
 permission_level: L3
-description: "Validates spec feasibility by attempting a time-boxed prototype. Produces viability report with score, blocking sections, and decomposition suggestions."
+description: "Validates spec feasibility by attempting a time-boxed prototype. Produces viability report with score, blocking sections, and decomposition suggestions. Use when a spec's viability is uncertain before implementing it."
 tools:
   read: true
   write: true

@@ -116,6 +116,28 @@ Agentes IA (Claude, GPT, Codex, Cursor, Gemini)
 | **Límites de profundidad** | Rutas >10 niveles bloqueadas |
 | **Firma de contenido** | Recibos Ed25519 en cada escritura para trazabilidad de conocimiento |
 
+### Modelo local y cúpulas N3+ (SE-436 §5)
+
+Salvo declaración expresa, el servidor trata a todo cliente como **nube**: las lecturas por MCP de una
+cúpula N3, N4 o N4b se rechazan (`LEVEL_NOT_ALLOWED`). Solo el valor exacto `SAVIA_VAULTS_CLIENT=local`
+declara un modelo local que puede leerlas.
+
+`vault_rag` con `"*"` (o sin `domes`) nunca incluye N3, N4 ni N4b, tampoco con el servidor declarado local:
+una cúpula N3 se lee nombrándola (`"domes": ["mi-cupula-n3"]`). La variable vive en el entorno del servidor
+MCP y el guard de cúpulas del motor no la ve; la llamada que nombra la cúpula sí la ve, y la deniega en una
+sesión de nube.
+
+**Al actualizar:** con un modelo local, las cúpulas N3 dejan de verse hasta declarar la variable en el
+entorno del servidor MCP, fuera de git:
+
+- Claude Code (`.mcp.json`, local y fuera de git): `"env": { "SAVIA_VAULTS_CLIENT": "local" }`.
+- OpenCode: `opencode.json` está versionado; no lo edites. Copia la entrada completa del servidor
+  `savia-vaults` (OpenCode rechaza una entrada parcial) a un fichero fuera del repositorio, añádele
+  `"environment": { "SAVIA_VAULTS_CLIENT": "local" }` y arranca OpenCode con `OPENCODE_CONFIG=<ese fichero>`.
+  OpenCode fusiona ambas configuraciones y conserva el bloque `environment`.
+
+No la declares si el cliente usa un proveedor de nube.
+
 ## Instalación
 
 ### Linux / macOS

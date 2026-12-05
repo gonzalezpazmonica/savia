@@ -112,6 +112,31 @@ Lee el [modelo de amenaza](docs/threat-model.md) para entender que se protege y 
 recibe 401. Crea un token `writer` y pásalo (`SLDC_VAULTS_TOKEN` en ese script). Pasos exactos en
 [`docs/USAGE.md`](docs/USAGE.md#escribir-por-a2a-se-424-h5).
 
+## Modelo local y cúpulas N3+ (SE-436 §5)
+
+El servidor no sabe qué modelo lee lo que devuelve. Por eso, salvo que se declare lo contrario,
+trata a todo cliente como **nube**: las lecturas por MCP de una cúpula N3, N4 o N4b se rechazan
+(`LEVEL_NOT_ALLOWED`). Solo el valor exacto `SAVIA_VAULTS_CLIENT=local` (sin mayúsculas ni espacios)
+declara un modelo local que puede leerlas.
+
+`vault_rag` con `"*"` (o sin `domes`) nunca incluye N3, N4 ni N4b, tampoco con el servidor declarado
+local: una cúpula N3 se lee nombrándola (`"domes": ["mi-cupula-n3"]`). El motivo es que la variable
+vive en el entorno del servidor MCP y el guard de cúpulas del motor no la ve; si alternas un modelo
+local y uno de nube contra el mismo servidor, la llamada que nombra la cúpula sí la ve el guard, y la
+deniega en la sesión de nube.
+
+**Al actualizar:** si lees cúpulas N3 con un modelo local, dejarás de verlas hasta declarar la
+variable en el entorno del servidor MCP, fuera de git:
+
+- Claude Code (`.mcp.json`, local y fuera de git): `"env": { "SAVIA_VAULTS_CLIENT": "local" }`.
+- OpenCode: `opencode.json` está versionado; no lo edites, o el cambio chocará con la próxima
+  actualización. Copia la entrada completa del servidor `savia-vaults` (OpenCode rechaza una entrada
+  parcial) a un fichero fuera del repositorio, añádele `"environment": { "SAVIA_VAULTS_CLIENT": "local" }`
+  y arranca OpenCode con `OPENCODE_CONFIG=<ese fichero>`. OpenCode fusiona ambas configuraciones y
+  conserva el bloque `environment`.
+
+No la declares si el cliente usa un proveedor de nube.
+
 ## Quick Start
 
 ```bash

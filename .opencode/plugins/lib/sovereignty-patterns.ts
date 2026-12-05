@@ -75,7 +75,8 @@ const INTERNAL_IP_RX =
 
 export function extractBase64Blobs(content: string): string[] {
   const matches = content.match(/[A-Za-z0-9+/]{40,}={0,2}/g);
-  return matches ? matches.slice(0, 3) : []; // limit to first 3
+  // Todos los bloques distintos: con slice(0, 3) un secreto en el cuarto bloque pasaba.
+  return matches ? [...new Set(matches)] : [];
 }
 
 export function decodeBase64(blob: string): string {
@@ -118,7 +119,8 @@ export function detectCrossWrite(
   newContent: string,
 ): boolean {
   if (!existingFileContent) return false;
-  const combined = existingFileContent + " " + newContent;
+  // Sin los saltos finales, como `$(cat fichero)` en el gate bash: las dos mitades quedan en la misma línea.
+  const combined = existingFileContent.replace(/\n+$/, "") + " " + newContent;
   return CROSSWRITE_RX.test(combined);
 }
 
@@ -244,4 +246,23 @@ export function isShieldScript(path: string): boolean {
   // SE-314: el spec que rediseña el propio shield es self-reference y debe ser
   // editable (mismo criterio que data-sovereignty/ollama-classify/savia-shield).
   return /(data-sovereignty|ollama-classify|shield-ner|savia-shield|pre-commit-sovereignty|sovereignty-classify|sovereignty-classifier|SE-314|telemetry-schema|telemetry-policies|sovereignty-thresholds|config\/classifier)/.test(path);
+}
+
+// ── Exenciones por ruta relativa a la raíz del repo ─────────────────────────
+// Las funciones de arriba casan por subcadena en cualquier punto de la ruta: docs/tests/hooks/x.md o
+// docs/scripts/data-sovereignty-x.md saltaban todo el escaneo (fusión 10 de Codex). Estas reciben la
+// ruta RELATIVA a la raíz del repo del destino (sin «/» inicial) y casan solo desde el principio.
+// Paridad con las exenciones del gate bash (.claude/hooks/data-sovereignty-gate.sh).
+
+export function isHookSelfRefRel(rel: string): boolean {
+  return /^(\.claude\/hooks\/|\.opencode\/hooks\/|\.opencode\/plugins\/|tests\/hooks\/)/.test(rel);
+}
+
+export function isShieldScriptRel(rel: string): boolean {
+  return /^(scripts\/(data-sovereignty|ollama-classify|shield-ner|savia-shield|pre-commit-sovereignty|sovereignty-classify)|tests\/test-data-sovereignty|docs\/propuestas\/SE-314|config\/telemetry-|config\/classifier\/|config\/sovereignty-thresholds\.yaml$|\.claude\/hooks\/(data-sovereignty|ollama-classify|shield-ner)|hooks\/(data-sovereignty|ollama-classify|shield-ner))/.test(rel);
+}
+
+// Fixtures de tests (SPEC-032): directorio deliberadamente exento, solo el de la raíz del repo.
+export function isTestFixtureRel(rel: string): boolean {
+  return /^tests\/fixtures\//.test(rel);
 }

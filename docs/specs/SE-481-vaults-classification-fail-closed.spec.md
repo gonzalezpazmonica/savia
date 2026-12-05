@@ -122,6 +122,7 @@ Un hit cuya nota ya no existe, ha quedado fuera de nivel o está en cuarentena s
 
 - Estados de admisión, ContextBundle, AEK: SE-482.
 - Migración o reclasificación masiva de notas existentes.
+- Nivel ausente o desconocido de una **cúpula** en el registro del servidor: el filtro de salida a la nube (`src/security/egress.ts`, SE-436 §5) no la bloquea. Deuda declarada en la revisión de la PR #1714; pendiente de decisión.
 - OCR, reranker y ANN.
 
 ## Rollback

@@ -71,6 +71,13 @@ created_at: 2026-08-24
 > el grant firma esa cabeza. Flujo: `push-pr.sh` → grant de `pr:<n>` → `push-pr.sh --merge`. La rama
 > REST del merge (sin `gh`) se retira: `check` ya necesitaba `gh`.
 
+> **Enmienda 2026-12-01 (SE-362, tier 4 con contra-evaluación externa):** `push-pr.sh --merge` no
+> cambia: sigue rechazando tier ≥ 3, así que una PR tier 4 nunca se fusiona por este camino. La
+> fusión de tier 4 no núcleo con OK de parte tercera (persona distinta o CLI de otro proveedor) va
+> solo por `merge-sprint.sh` (SE-433). `scripts/operator-grant.sh`, `config/operator-grant-signers` y
+> `scripts/push-pr.sh` son **núcleo** de gobernanza (N10 de esa enmienda): una PR que los toque la
+> fusiona solo la operadora. Ver `docs/specs/SE-362-risk-tiering.spec.md` § «Enmienda 2026-12-01».
+
 > **Segunda revisión (2026-10-27, #1401):** lo firmado incluye también `repo` (remoto `origin`
 > normalizado, `host/owner/name`): un grant de A#41 no vale en otro checkout B#41, y sin remoto
 > identificable no se pide ni pasa. `revoke` apunta también el id de la petición pendiente (una copia

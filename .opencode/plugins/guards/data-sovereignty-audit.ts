@@ -25,10 +25,12 @@ import {
 import {
   detectSovereigntyLeak,
   isPrivateDestination,
-  isHookSelfRef,
-  isShieldScript,
+  isHookSelfRefRel,
+  isShieldScriptRel,
+  isTestFixtureRel,
   normalizeNFKC,
 } from "../lib/sovereignty-patterns.ts";
+import { isGitIgnoredDestination, repoRelativePath, resolveRealDestination } from "./data-sovereignty-gate.ts";
 
 async function readWrittenFile(filePath: string): Promise<string> {
   try {
@@ -47,11 +49,14 @@ export async function dataSovereigntyAudit(input: ToolInput, output: ToolOutput)
   const rawPath = extractFilePath(input, output);
   if (!rawPath) return;
 
-  const normPath = rawPath.replace(/\\/g, "/");
+  // Mismo criterio que el gate: destino real (symlinks), privado solo si git lo ignora y exenciones
+  // de infraestructura solo desde la raíz del repo.
+  const resolved = resolveRealDestination(rawPath);
+  const normPath = resolved === null ? rawPath.replace(/\\/g, "/") : resolved.replace(/\\/g, "/");
+  const rel = resolved === null ? null : repoRelativePath(normPath);
 
-  if (isPrivateDestination(normPath)) return;
-  if (isHookSelfRef(normPath)) return;
-  if (isShieldScript(normPath)) return;
+  if (resolved !== null && isPrivateDestination(normPath) && isGitIgnoredDestination(normPath)) return;
+  if (rel !== null && (isTestFixtureRel(rel) || isHookSelfRefRel(rel) || isShieldScriptRel(rel))) return;
 
   // Read the complete file (not truncated)
   const fileContent = await readWrittenFile(normPath);

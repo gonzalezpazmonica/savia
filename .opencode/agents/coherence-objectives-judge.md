@@ -1,6 +1,6 @@
 ---
 name: coherence-objectives-judge
-description: Coherence Court judge — stage output contradicts declared objectives of the flow
+description: Coherence Court judge — stage output contradicts declared objectives of the flow. Use when coherence-court-orchestrator reviews a stage of a multi-stage flow.
 model_tier: mid
 permission_level: L1
 tools:

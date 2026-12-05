@@ -39,7 +39,7 @@ run_gate() {
 }
 
 @test "positivo: la ruta se normaliza con posix.normalize" {
-  grep -qF 'import { posix } from "node:path";' "$GATE"
+  grep -qE '^import \{[^}]*\bposix\b[^}]*\} from "node:path";' "$GATE"
   grep -qF 'posix.normalize(' "$GATE"
 }
 

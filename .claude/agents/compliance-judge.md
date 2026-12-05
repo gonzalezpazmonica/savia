@@ -1,6 +1,6 @@
 ---
 name: compliance-judge
-description: Truth Tribunal judge — PII, N1-N4b levels, format rules, confidentiality
+description: Truth Tribunal judge — PII, N1-N4b levels, format rules, confidentiality. Use when the Truth Tribunal (truth-tribunal-orchestrator) is in session.
 model_tier: heavy
 permission_level: L1
 tools: [Read, Glob, Grep, Bash]

@@ -2,7 +2,7 @@
 name: dev-orchestrator
 decision_tree: decision-trees/dev-orchestrator-decisions.md
 permission_level: L4
-description: Analiza specs y crea planes de implementación con slices, dependencias y presupuestos de contexto
+description: Analiza specs y crea planes de implementación con slices, dependencias y presupuestos de contexto. Usar cuando hay una spec aprobada que planificar antes de implementar.
 tools: [Read, Glob, Grep, Bash]
 model_tier: mid
 permissionMode: plan
