@@ -38,6 +38,8 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+# Cita un valor para sh: comillas simples, cada ' como '\''.
+sh_quote() { local s=${1//\'/\'\\\'\'}; printf "'%s'" "$s"; }
 say() { [[ "$QUIET" -eq 1 ]] || echo "$*"; }
 log() {
   local step="$1" code="$2" msg="${3:-}"
@@ -101,7 +103,9 @@ if [[ -x "$ROOT/scripts/savia-automations.sh" ]]; then
   have_orch=$("$ROOT/scripts/savia-automations.sh" list 2>/dev/null | grep -c "sagi-orquestador-diario" || true)
   if [[ "$have_orch" -eq 0 ]]; then
     run_step "orchestrator-daily" "orquestador SAGI diario (LLM local)" \
-      bash -c "SAVIA_AUTOMATIONS_DIR='$ROOT/.savia/automations' $ROOT/scripts/savia-automations.sh create --name sagi-orquestador-diario --schedule 'daily 08:30' --instructions 'Ejecutar el orquestador SAGI con LLM local (bash scripts/savia-orchestrator.sh --task \"consolidar aprendizaje\" --decide llm --iterations 1). CRIT-001: solo Ollama 127.0.0.1:11434, NUNCA cloud.' || true"
+      env SAVIA_AUTOMATIONS_DIR="$ROOT/.savia/automations" "$ROOT/scripts/savia-automations.sh" create \
+        --name sagi-orquestador-diario --schedule 'daily 08:30' \
+        --instructions 'Ejecutar el orquestador SAGI con LLM local (bash scripts/savia-orchestrator.sh --task "consolidar aprendizaje" --decide llm --iterations 1). CRIT-001: solo Ollama 127.0.0.1:11434, NUNCA cloud.'
   else
     log "orchestrator-daily" 0 "ya existe"
   fi
@@ -137,7 +141,10 @@ fi
 if command -v crontab >/dev/null 2>&1; then
   marker="# >>> savia-automations-run-due >>>"
   end_marker="# <<< savia-automations-run-due <<<"
-  entry="*/30 * * * * cd '$ROOT' && bash scripts/savia-automations.sh run-due --max 2 >> '$ROOT/output/install-logs/automations.log' 2>&1"
+  # cron ejecuta la línea con sh: la ruta va citada para sh, nunca en crudo.
+  q_root="$(sh_quote "$ROOT")"
+  q_log="$(sh_quote "$ROOT/output/install-logs/automations.log")"
+  entry="*/30 * * * * cd $q_root && bash scripts/savia-automations.sh run-due --max 2 >> $q_log 2>&1"
   if [[ "$DRY_RUN" -eq 1 ]]; then
     log "automations-cron" 0 "dry-run"
   else

@@ -227,6 +227,20 @@ no están unificados como **métrica de aprendizaje del bucle**.
          ejecutada por dos tiers distintos produce `L` comparable sobre el MISMO baseline
          (asercion de agnosticismo de la métrica, no del resultado).
 
+**Enmienda 2026-12-01 (aprobada por la operadora en pregunta interactiva) — AY-1, SE-497 p2 R10.**
+Evidencia: `lifecycle.jsonl` local tenía 0 de 30 transiciones con métrica y las activaciones
+de la operadora alimentaban la curva de calibración como acierto. Regla: en el gate de promoción
+una métrica ausente, parcial o no numérica cuenta como **«no medido»** y nunca como gate pasado.
+Motivo de la versión: decisión humana (dato nuevo: recuento del registro de ciclo de vida).
+
+- AC-3.6. `canary → active` sin `--metric-before` y `--metric-after` numéricas sale con 5, deja
+         el fichero intacto y registra `metric: "no medido"` con el motivo (`reason`) de la persona.
+- AC-3.7. Una promoción con las dos métricas registra `metric: "medido"`.
+- AC-3.8. `meta-recalibra-ledger.sh` no cuenta como éxito una activación sin las dos métricas
+         numéricas ni un intento rechazado (`status`); las primeras las reporta como `no_medido`.
+
+Tests: `tests/test-scl-001-ay1-no-medido.bats`.
+
 **Esfuerzo:** 8h
 
 ---
