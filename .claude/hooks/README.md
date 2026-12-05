@@ -35,6 +35,7 @@ Ports TypeScript en `.opencode/plugins/guards/`. Cobertura dual .sh + .ts.
 | `compliance-gate` | CHANGELOG, tamaño ficheros, frontmatter |
 | `data-sovereignty-gate` | Gate de soberanía de datos |
 | `dome-guard` | Guard de cúpulas (SE-436 S5): escritura en una cúpula → ask (propuesta); lectura N2 no adjunta en nube → ask; N3+ → deny. Gemelo nativo en savia-gates (`lib/dome-guard.ts`), con prueba de paridad |
+| `subagent-readonly-guard` | Subagentes de solo lectura (SE-146): si las cabeceras `tools:` del agente declaran solo Read, Glob y Grep, niega Write, Edit, MultiEdit, NotebookEdit y Bash que no sea una lectura conocida. Un agente con `read_only_except:` escribe solo en esas rutas. Sin `agent_id` ni `agent_type` no decide; subagente sin tipo legible, fallo cerrado. Sin gemelo nativo: OpenCode no entrega la identidad del subagente. Doc: `docs/rules/domain/subagent-readonly-guard.md` |
 
 ### Hooks PreToolUse (26)
 Validación previa a ejecución de herramientas. Bloquean con exit 2.

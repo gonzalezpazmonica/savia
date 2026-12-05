@@ -6,7 +6,7 @@
 
 | Total hooks | TS Guards | Git Hook mitigated | CI Job mitigated | NONE |
 |---|---|---|---|---|
-| 134 | 21 (15.7%) | 4 | 5 | 104 |
+| 135 | 21 (15.6%) | 4 | 5 | 105 |
 
 ## Bloqueantes sin cobertura ni mitigacion
 
@@ -14,8 +14,8 @@ Ninguno — AC-2.2 satisfecho.
 
 ## Cobertura real OpenCode
 
-- **TS Guards activos**: 21/134 (15.7%)
-- **Hooks sin cobertura TS**: 104 (77.6%)
+- **TS Guards activos**: 21/135 (15.6%)
+- **Hooks sin cobertura TS**: 105 (77.8%)
   - De los cuales son bloqueantes sin ninguna mitigacion: 0
   - Eventos no disponibles en OpenCode (degradacion aceptada): 36
 
@@ -125,6 +125,7 @@ Ninguno — AC-2.2 satisfecho.
 | PreToolUse | model-tier-inject.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
 | PreToolUse | operator-grant.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
 | PreToolUse | plan-gate.sh | no | CI_JOB | warning | CI validate-ci-local.sh |
+| PreToolUse | subagent-readonly-guard.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
 | PreToolUse | turn-budget-inject.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
 | SessionEnd | cache-hygiene-hook.sh | no | NONE | telemetria | evento SessionEnd no disponible en OpenCode — degradacion_documentada |
 | SessionEnd | session-end-memory.sh | no | NONE | telemetria | evento SessionEnd no disponible en OpenCode — degradacion_documentada |
