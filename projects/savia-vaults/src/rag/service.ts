@@ -1,4 +1,4 @@
-import { cloudBlocked } from '../security/egress.js';
+import { cloudBlocked, cloudEgressDenial } from '../security/egress.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { HashEmbedder, OllamaEmbedder, type Embedder } from './embedder.js';
@@ -489,6 +489,10 @@ export class RagService {
     const principals = new Map<string, Principal | undefined>();
     for (const d of targets) {
       try {
+        // SE-436 §5: la salida N3+ a la nube se decide aquí, no solo en el autorizador del servidor (opcional):
+        // sin autorizador, el servicio no puede quedar abierto.
+        const denial = cloudEgressDenial(d.name, d.confidentiality, tool);
+        if (denial) throw new Error(denial);
         principals.set(d.name, asPrincipal(await this.o.authorize?.(d.name, 'read', tool)));
         allowed.push(d);
       } catch (e) {
