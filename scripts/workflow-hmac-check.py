@@ -265,7 +265,28 @@ def _data_only_step(step):
 
 
 CONSUMER_RUN = re.compile(r"bats base/tests/[A-Za-z0-9_][A-Za-z0-9_.-]*\.bats\n?")
-CONSUMER_ENV = re.compile(r"[A-Z][A-Z0-9_]*")
+# Claves de entorno permitidas al consumidor y su único valor (la ref solo en CONTROL_EPOCH_HEAD).
+CONSUMER_ENV = {
+    "CONTROL_EPOCH_HEAD": None,  # None = "refs/remotes/<ref>"
+    "CONTROL_EPOCH_REPO": "${{ github.workspace }}/base",
+    "CONTROL_EPOCH_BASE": "${{ github.event.pull_request.base.sha }}",
+}
+# Única otra forma de paso permitida tras un paso de datos: instalar bats fijado por sha.
+SAFE_RUN_LINES = (
+    re.compile(r"git clone --depth 1 --branch v[0-9.]+ https://github\.com/bats-core/bats-core\.git /tmp/bats"),
+    re.compile(r'test "\$\(git -C /tmp/bats rev-parse HEAD\)" = [0-9a-f]{40}'),
+    re.compile(r"sudo /tmp/bats/install\.sh /usr/local"),
+)
+
+
+def _safe_step(step):
+    if not isinstance(step, dict) or not set(step) <= {"name", "run"}:
+        return False
+    run = step.get("run")
+    if not isinstance(run, str):
+        return False
+    lines = [ln.strip() for ln in run.splitlines() if ln.strip()]
+    return bool(lines) and all(any(p.fullmatch(ln) for p in SAFE_RUN_LINES) for ln in lines)
 
 
 def _data_ref(step):
@@ -286,7 +307,7 @@ def _consumer_step(step, ref):
     env, run = step.get("env"), step.get("run")
     if not isinstance(env, dict) or not isinstance(run, str) or not CONSUMER_RUN.fullmatch(run):
         return False
-    return all(CONSUMER_ENV.fullmatch(str(k)) and (ref not in str(v) or str(v) == "refs/remotes/" + ref)
+    return all(k in CONSUMER_ENV and str(v) == (CONSUMER_ENV[k] or "refs/remotes/" + ref)
                for k, v in env.items())
 
 
@@ -298,12 +319,16 @@ def consumes_downloaded_ref(doc):
         if not isinstance(steps, list):
             continue
         refs = {r for r in map(_data_ref, steps) if r}
-        for st in steps:
-            if _data_ref(st) or not refs:
+        if not refs:
+            continue
+        # Lista de permitidos (no de prohibidos): tras el primer paso de datos solo valen otro
+        # paso de datos, el consumidor fijo o la instalación de bats. FETCH_HEAD, for-each-ref,
+        # comillas partidas, etc. llegan a la cabeza sin nombrar la ref y no se pueden listar.
+        first = next(i for i, st in enumerate(steps) if _data_ref(st))
+        for st in steps[first + 1:]:
+            if _data_ref(st) or _safe_step(st) or any(_consumer_step(st, r) for r in refs):
                 continue
-            text = repr(st)
-            if any(r in text and not _consumer_step(st, r) for r in refs):
-                return True
+            return True
     return False
 
 
