@@ -264,3 +264,32 @@ for (const command of [
     await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
   });
 }
+
+// ── HOLD f11 P1-1 (Codex, PR #1775): opciones globales de git en el respaldo de echo con tubería ──
+// `echo 'git -C /tmp/x push --force origin feat' | sh` ejecuta el push; el respaldo buscaba `git push` pegado.
+
+for (const text of [
+  "git -C /tmp/x push --force origin feat",
+  "git -c user.name=x push -f origin feat",
+  "git --no-pager push origin main",
+  "git --git-dir=/x/.git push +feat",
+  "git -C /x push --delete origin main",
+  "git -C /x reset --hard HEAD~3",
+  "git -C /x checkout --force main",
+  "git -C /x rebase origin/main",
+]) {
+  test(`blockForcePush (f11 P1-1): blocks echo '${text}' | sh`, async () => {
+    const input = { tool: "bash", args: { command: `echo '${text}' | sh` } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
+test("blockForcePush (f11 P1-1): lease con --all y -C cuenta como push a main", async () => {
+  const input = { tool: "bash", args: { command: "git -C /x push --force-with-lease --all" } };
+  await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+});
+
+test("blockForcePush (f11 P1-1): un push normal con -C en echo | sh pasa", async () => {
+  const input = { tool: "bash", args: { command: "echo 'git -C /tmp/x push origin feat' | sh" } };
+  await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+});
