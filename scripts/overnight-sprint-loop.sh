@@ -47,22 +47,26 @@ _warn() { printf 'WARN:  %s\n' "$*" >&2; }
 
 _jq_available() { command -v jq &>/dev/null; }
 
-# Validate a limit before it reaches arithmetic context (review-1673 P2-2).
-# Bash evaluates array subscripts inside $(( )) and [[ -ge ]]: an unvalidated
-# HOME[$(cmd)] runs cmd. Decimal only (no leading zeros → no octal), bounded
-# (no 64-bit overflow). Invalid → stop with a message, never a silent default.
-# Local on purpose: no dependency on a shared library.
-_require_uint() { # _require_uint <name> <value> <min> <max>
-  local name="$1" value="$2" min="$3" max="$4"
-  if [[ ! "$value" =~ ^(0|[1-9][0-9]{0,8})$ ]] || (( 10#$value < min || 10#$value > max )); then
-    _err "$name inválido: se espera un entero decimal entre $min y $max (review-1673 P2-2)"
-  fi
+# Enteros: scripts/lib/uint.sh (L1, una sola biblioteca). Se carga desde el directorio de
+# este script; sin ella no hay validación y el bucle para (fail-closed). Cada límite se valida
+# con regex y tope ANTES de cualquier aritmética (review-1673 P2-2); el mínimo se comprueba
+# después, ya con el valor validado.
+_UINT_LIB="${SCRIPT_DIR}/lib/uint.sh"
+# shellcheck source=lib/uint.sh
+source "$_UINT_LIB" 2>/dev/null || _err "no se puede cargar $_UINT_LIB (validación de enteros, L1)"
+
+_check_min() { # _check_min <name> <value> <min>: valida ambos con la biblioteca antes de comparar (r2 P1-2)
+  require_uint "$1" "$2" 999999 1
+  require_uint "$1" "$3" 999999 1
+  (( $2 >= $3 )) || _err "$1 inválido: se espera un entero decimal >= $3 (review-1673 P2-2)"
 }
 
 _validate_limits() {
-  _require_uint AGENT_TASK_TIMEOUT_MINUTES "$TASK_TIMEOUT_MIN" 1 1440
-  _require_uint AGENT_MAX_CONSECUTIVE_FAILURES "$MAX_CONSECUTIVE_FAILURES" 1 1000
-  _require_uint --max-tasks "$MAX_TASKS" 0 100000
+  require_uint AGENT_TASK_TIMEOUT_MINUTES "$TASK_TIMEOUT_MIN" 1440 1
+  _check_min AGENT_TASK_TIMEOUT_MINUTES "$TASK_TIMEOUT_MIN" 1
+  require_uint AGENT_MAX_CONSECUTIVE_FAILURES "$MAX_CONSECUTIVE_FAILURES" 1000 1
+  _check_min AGENT_MAX_CONSECUTIVE_FAILURES "$MAX_CONSECUTIVE_FAILURES" 1
+  require_uint --max-tasks "$MAX_TASKS" 100000 1
 }
 
 # Resolve timeout(1): GNU coreutils name, or gtimeout (Homebrew coreutils).
