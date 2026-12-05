@@ -25,8 +25,8 @@ AGENT_RUNS_DIR="$WORKSPACE_DIR/output/agent-runs"
 STATE_SCRIPT="$SCRIPT_DIR/overnight-sprint-state.sh"
 
 # ── Defaults ─────────────────────────────────────────────────────────────────
-MAX_CONSECUTIVE_FAILURES="${AGENT_MAX_CONSECUTIVE_FAILURES:-3}"
-TASK_TIMEOUT_MIN="${AGENT_TASK_TIMEOUT_MINUTES:-15}"
+MAX_CONSECUTIVE_FAILURES="${AGENT_MAX_CONSECUTIVE_FAILURES-3}"  # set-but-empty → rejected, not defaulted
+TASK_TIMEOUT_MIN="${AGENT_TASK_TIMEOUT_MINUTES-15}"
 MAX_TASKS=10
 DRY_RUN=0
 SPRINT_ID=""
@@ -47,6 +47,53 @@ _warn() { printf 'WARN:  %s\n' "$*" >&2; }
 
 _jq_available() { command -v jq &>/dev/null; }
 
+# Validate a limit before it reaches arithmetic context (review-1673 P2-2).
+# Bash evaluates array subscripts inside $(( )) and [[ -ge ]]: an unvalidated
+# HOME[$(cmd)] runs cmd. Decimal only (no leading zeros → no octal), bounded
+# (no 64-bit overflow). Invalid → stop with a message, never a silent default.
+# Local on purpose: no dependency on a shared library.
+_require_uint() { # _require_uint <name> <value> <min> <max>
+  local name="$1" value="$2" min="$3" max="$4"
+  if [[ ! "$value" =~ ^(0|[1-9][0-9]{0,8})$ ]] || (( 10#$value < min || 10#$value > max )); then
+    _err "$name inválido: se espera un entero decimal entre $min y $max (review-1673 P2-2)"
+  fi
+}
+
+_validate_limits() {
+  _require_uint AGENT_TASK_TIMEOUT_MINUTES "$TASK_TIMEOUT_MIN" 1 1440
+  _require_uint AGENT_MAX_CONSECUTIVE_FAILURES "$MAX_CONSECUTIVE_FAILURES" 1 1000
+  _require_uint --max-tasks "$MAX_TASKS" 0 100000
+}
+
+# Resolve timeout(1): GNU coreutils name, or gtimeout (Homebrew coreutils).
+_timeout_bin() { command -v timeout 2>/dev/null || command -v gtimeout 2>/dev/null; }
+
+# SE-498 R4: the loop is the control-plane executor `overnight-loop`. Before each
+# launch it asks `savia-control.py check`; any exit other than 0 (stopped scope,
+# control-plane error, python3 missing) means no launch (fail-closed).
+CONTROL_EXECUTOR="overnight-loop"
+CONTROL_RUN_DIR="${HOME}/.savia/run/overnight-loop"   # read by scripts/control-adapters/overnight-loop.sh
+# CONTROL_MODE: RUNNING, PAUSED o REVOKED según el modo que `check` pone como primera
+# palabra (exit 6); cualquier otro fallo es ERROR. Nunca se mira el motivo, que es texto libre.
+_control_check() {
+  local rc=0 out
+  CONTROL_MODE=ERROR
+  if ! command -v python3 >/dev/null 2>&1; then
+    CONTROL_DENY="exit=127 python3 no está en PATH"
+    return 1
+  fi
+  out="$(python3 -I "$SCRIPT_DIR/savia-control.py" check --executor "$CONTROL_EXECUTOR" 2>&1)" || rc=$?
+  if [[ "$rc" -eq 0 ]]; then CONTROL_MODE=RUNNING; return 0; fi
+  if [[ "$rc" -eq 6 ]]; then
+    case "$out" in
+      "PAUSED por "*) CONTROL_MODE=PAUSED ;;
+      "REVOKED por "*) CONTROL_MODE=REVOKED ;;
+    esac
+  fi
+  CONTROL_DENY="exit=$rc $(printf '%s' "$out" | head -1 | tr -cd '[:print:]' | cut -c1-200)"
+  return 1
+}
+
 # Read a single value from state.json
 _state_value() {
   local sprint_id="$1"
@@ -56,11 +103,12 @@ _state_value() {
   if _jq_available; then
     jq -r "$query" "$sf"
   else
-    python3 -c "
+    # Datos por argv, nunca interpolados en el código (SE-498 AC-10).
+    python3 - "$sf" "$query" <<'PY'
 import sys, json
-data = json.load(open('$sf'))
+data = json.load(open(sys.argv[1]))
 import re
-parts = [p for p in re.split(r'[.\[\]]+', '$query') if p]
+parts = [p for p in re.split(r'[.\[\]]+', sys.argv[2]) if p]
 val = data
 for p in parts:
     if p.lstrip('-').isdigit():
@@ -68,7 +116,7 @@ for p in parts:
     else:
         val = val.get(p, '')
 print(val if not isinstance(val, (dict, list)) else json.dumps(val))
-"
+PY
   fi
 }
 
@@ -80,13 +128,13 @@ _pending_tasks() {
   if _jq_available; then
     jq -r '.tasks[] | select(.status == "pending") | .id' "$sf"
   else
-    python3 -c "
-import json
-data = json.load(open('$sf'))
+    python3 - "$sf" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
 for t in data.get('tasks', []):
     if t.get('status') == 'pending':
         print(t['id'])
-"
+PY
   fi
 }
 
@@ -98,14 +146,14 @@ _task_description() {
   if _jq_available; then
     jq -r --argjson id "$task_id" '.tasks[] | select(.id == $id) | .description' "$sf"
   else
-    python3 -c "
-import json
-data = json.load(open('$sf'))
+    python3 - "$sf" "$task_id" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1]))
 for t in data.get('tasks', []):
-    if str(t.get('id')) == '$task_id':
+    if str(t.get('id')) == sys.argv[2]:
         print(t.get('description', ''))
         break
-"
+PY
   fi
 }
 
@@ -114,6 +162,10 @@ _audit() {
   local sprint_id="$1"
   local message="$2"
   local audit_file="$AGENT_RUNS_DIR/${sprint_id}-audit.log"
+  # One entry per line: escape CR/LF so a task description cannot forge
+  # extra audit lines (SE-498 AC-10).
+  message="${message//$'\r'/\\r}"
+  message="${message//$'\n'/\\n}"
   printf '[%s] %s\n' "$(_now)" "$message" >> "$audit_file"
 }
 
@@ -177,6 +229,10 @@ _coherence_gate() {
 #     2 → TOKEN_EXHAUSTION (trigger model escalation)
 #     3 → OOM | TIMEOUT | INFRA_ERROR (abort without escalation)
 #     * → generic failure
+#
+#   It runs in a child `bash` under timeout(1), with its arguments as positional
+#   parameters. run_loop exports it with `export -f`; an override that calls
+#   other functions of its own must export them too.
 
 run_agent_task() {
   local sprint_id="$1"
@@ -214,10 +270,20 @@ parse_args() {
 run_loop() {
   local sprint_id="$SPRINT_ID"
   local audit_file="$AGENT_RUNS_DIR/${sprint_id}-audit.log"
+  # Limits first: nothing below may evaluate them before they are validated.
+  _validate_limits
+  # Fail closed: without timeout(1) a task would run with no time-box (SE-498 AC-10).
+  local timeout_bin
+  timeout_bin="$(_timeout_bin)" \
+    || _err "timeout (coreutils) no está en PATH: el bucle no lanza tareas sin límite de tiempo (SE-498 AC-10)"
+
   mkdir -p "$AGENT_RUNS_DIR"
 
   export OVERNIGHT_SPRINT_ID="$sprint_id"
-  export AGENT_RUNS_DIR
+  export AGENT_RUNS_DIR DRY_RUN
+  # The task runs in a child `bash` under timeout: export the runner (the
+  # caller's override, if any) and the helpers the default stub uses.
+  export -f run_agent_task _now _log _warn _err _audit
 
   # Initialize state (idempotent — no-op if state already exists)
   bash "$STATE_SCRIPT" init --sprint-id "$sprint_id" --tasks-file "$TASKS_FILE" >/dev/null
@@ -228,6 +294,7 @@ run_loop() {
   _log "Loop started: sprint=$sprint_id max_tasks=$MAX_TASKS timeout=${TASK_TIMEOUT_MIN}m dry_run=$DRY_RUN"
   local tasks_run=0
   local tasks_done=0
+  local loop_halted=0   # 1 = parado por el plano de control (SE-498): sale con 6
   local tasks_failed=0
   local consecutive_failures=0
 
@@ -270,9 +337,18 @@ run_loop() {
     local succeeded=0
     local task_exit_code=0
     local used_model="fast"
+    local halted=0
 
     for model_tier in "${MODEL_TIERS[@]}"; do
       used_model="$model_tier"
+
+      # SE-498: ask the control plane before every launch (each attempt is an effect).
+      if ! _control_check; then
+        _log "CONTROL_HALTED: el plano de control no permite lanzar la tarea $task_id ($CONTROL_DENY)"
+        _audit "$sprint_id" "LOOP_STOP reason=control_halted task_id=$task_id $CONTROL_DENY"
+        halted=1
+        break
+      fi
 
       # Checkpoint BEFORE
       bash "$STATE_SCRIPT" checkpoint \
@@ -282,18 +358,37 @@ run_loop() {
 
       _log "  Attempting with model=$model_tier (timeout=${TASK_TIMEOUT_MIN}m)"
 
-      # Execute with time-box
+      # Execute with time-box (SE-498 AC-10). Arguments travel as positional
+      # parameters, never interpolated into the `bash -c` code: a quote in the
+      # description can no longer break out and run commands. There is no
+      # fallback without timeout — run_loop refuses to start without one.
       local timeout_secs=$(( TASK_TIMEOUT_MIN * 60 ))
       task_exit_code=0
 
-      if command -v timeout &>/dev/null; then
-        timeout "$timeout_secs" bash -c \
-          "run_agent_task '$sprint_id' '$task_id' '$description' '$model_tier'" \
-          || task_exit_code=$?
-      else
-        # Fallback without timeout (stdlib only)
-        run_agent_task "$sprint_id" "$task_id" "$description" "$model_tier" \
-          || task_exit_code=$?
+      # Started in the background (stdin kept) so the PID of timeout(1) can be
+      # published for the control-plane adapter, which kills it on `revoke`.
+      "$timeout_bin" "$timeout_secs" bash -c 'run_agent_task "$@"' run_agent_task \
+        "$sprint_id" "$task_id" "$description" "$model_tier" <&0 &
+      local task_pid=$!
+      mkdir -p "$CONTROL_RUN_DIR" 2>/dev/null \
+        && printf '%s %s\n' "$task_pid" \
+             "$(LC_ALL=C ps -p "$task_pid" -o lstart= 2>/dev/null | sed 's/^ *//;s/ *$//')" \
+             > "$CONTROL_RUN_DIR/$$.pid" 2>/dev/null
+      # A `revoke` between the check and the publication of the PID would miss it.
+      if ! _control_check && [[ "$CONTROL_MODE" == REVOKED ]]; then
+        kill -TERM "$task_pid" 2>/dev/null
+      fi
+      wait "$task_pid" || task_exit_code=$?
+      rm -f "$CONTROL_RUN_DIR/$$.pid" 2>/dev/null
+
+      # Killed or failed while the control plane was stopped: the effect is in
+      # flight / unknown, not a plain failure. Leave it in_progress and stop.
+      if [[ "$task_exit_code" -ne 0 ]] && ! _control_check; then
+        _log "CONTROL_HALTED: tarea $task_id interrumpida con el plano parado ($CONTROL_DENY)"
+        _audit "$sprint_id" "TASK_INTERRUPTED task_id=$task_id exit=$task_exit_code"
+        _audit "$sprint_id" "LOOP_STOP reason=control_halted task_id=$task_id $CONTROL_DENY"
+        halted=1
+        break
       fi
 
       if [[ "$task_exit_code" -eq 0 ]]; then
@@ -321,6 +416,9 @@ run_loop() {
       fi
     done
 
+    # Stopped by the control plane: no checkpoint, no failure count, no next task.
+    if [[ "$halted" -eq 1 ]]; then loop_halted=1; break; fi
+
     # Checkpoint AFTER
     if [[ "$succeeded" -eq 1 ]]; then
       bash "$STATE_SCRIPT" complete --task-id "$task_id" >/dev/null 2>&1
@@ -345,7 +443,7 @@ run_loop() {
 
   local ended_at
   ended_at="$(_now)"
-  _audit "$sprint_id" "LOOP_END started_at=$started_at ended_at=$ended_at done=$tasks_done failed=$tasks_failed"
+  _audit "$sprint_id" "LOOP_END started_at=$started_at ended_at=$ended_at done=$tasks_done failed=$tasks_failed halted=$loop_halted"
 
   _log "Loop ended: done=$tasks_done failed=$tasks_failed"
   _coherence_gate "$sprint_id"
@@ -353,6 +451,8 @@ run_loop() {
   # Final status summary to stdout
   bash "$STATE_SCRIPT" status 2>/dev/null || true
 
+  # Parado por el plano de control: exit 6, como `savia-control.py check` (no es «terminado bien»).
+  [[ "$loop_halted" -eq 1 ]] && return 6
   return 0
 }
 

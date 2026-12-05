@@ -19,7 +19,16 @@ COURT_SCORE_CONDITIONAL="${COURT_SCORE_CONDITIONAL:-70}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
+# Enteros no negativos: scripts/lib/uint.sh (L1), cargada desde el directorio
+# de este script y no desde el cwd. Sin ella no hay validación: falla cerrado.
+# Las aritméticas de este script solo reciben valores ya validados. Sale con 2.
+_UINT_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/uint.sh"
+# shellcheck source=lib/uint.sh
+source "$_UINT_LIB" 2>/dev/null || { echo "ERROR: cannot load $_UINT_LIB" >&2; exit 2; }
+UINT_FAIL_RC=2
+
 cmd_check() {
+  _require_uint COURT_MAX_LOC "$COURT_MAX_LOC"
   local loc
   loc=$(git diff origin/main..HEAD --stat 2>/dev/null | tail -1 | grep -oP '[0-9]+ insertion' | grep -oP '[0-9]+') || loc=0
   local del
@@ -87,7 +96,10 @@ EOF
 }
 
 cmd_score() {
-  local c="${1:-0}" h="${2:-0}" m="${3:-0}" l="${4:-0}"
+  local c="${1-0}" h="${2-0}" m="${3-0}" l="${4-0}"
+  _require_uint C "$c"; _require_uint H "$h"; _require_uint M "$m"; _require_uint L "$l"
+  _require_uint COURT_SCORE_PASS "$COURT_SCORE_PASS" 100
+  _require_uint COURT_SCORE_CONDITIONAL "$COURT_SCORE_CONDITIONAL" 100
   local score=$((100 - c * 25 - h * 10 - m * 3 - l * 1))
   [[ "$score" -lt 0 ]] && score=0
 
@@ -111,6 +123,7 @@ cmd_validate() {
   [[ -z "$file" ]] && { echo "Usage: court-review.sh validate FILE" >&2; exit 2; }
   [[ -f "$file" ]] || { echo "ERROR: not found: $file" >&2; exit 2; }
   local max="${COURT_MAX_FIX_ROUNDS:-1}"
+  _require_uint COURT_MAX_FIX_ROUNDS "$max"
   local n
   n=$(awk '/^rounds:/{inr=1; next} inr && /^[^ ]/{inr=0} inr && /^  - /{c++} END{print c+0}' "$file")
   if [[ "$n" -gt "$max" ]]; then

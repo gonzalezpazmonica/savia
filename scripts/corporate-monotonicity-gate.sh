@@ -15,8 +15,17 @@ LEDGER="${LEDGER:-$LEDGER_DIR/monotonicity-ledger.jsonl}"
 
 # Minúsculas y sin tildes: «excepción», «exceptúa» o «no aplicará» deben contar como «excepcion»,
 # «exceptua» y «no aplicara». Sin esto, el texto en español correcto esquivaba las señales.
-FOLD_PY='import unicodedata
-def fold(t): return "".join(c for c in unicodedata.normalize("NFKD", str(t).lower()) if not unicodedata.combining(c))'
+# fold_field <campo>: lee la entrada JSON por stdin e imprime el campo en minúsculas y sin tildes.
+# Programa completo y constante entre comillas simples: la entrada llega por stdin y el nombre
+# del campo por argv; ningún dato ni fragmento se concatena al texto que ejecuta Python (L2).
+fold_field() {
+  python3 -c '
+import json, sys, unicodedata
+def fold(t): return "".join(c for c in unicodedata.normalize("NFKD", str(t).lower()) if not unicodedata.combining(c))
+d = json.load(sys.stdin)
+print(fold(d.get(sys.argv[1], "")))
+' "$1"
+}
 
 usage() {
   cat <<EOF
@@ -82,8 +91,8 @@ check_entry() {
   # id normalizado (espacios y mayúsculas): " crit-026" no debe esquivar el suelo ético inmune.
   entry_id=$(echo "$entry_json" | python3 -c "import json,sys; d=json.load(sys.stdin); print(str(d.get('id','UNKNOWN')).strip().upper())" 2>/dev/null || echo "UNKNOWN")
   dureza=$(echo "$entry_json" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('dureza',''))" 2>/dev/null || echo "")
-  principio=$(echo "$entry_json" | python3 -c "$FOLD_PY"$'\n'"import json,sys; d=json.load(sys.stdin); print(fold(d.get('principio','')))" 2>/dev/null || echo "")
-  contraejemplo=$(echo "$entry_json" | python3 -c "$FOLD_PY"$'\n'"import json,sys; d=json.load(sys.stdin); print(fold(d.get('contraejemplo','')))" 2>/dev/null || echo "")
+  principio=$(echo "$entry_json" | fold_field principio 2>/dev/null || echo "")
+  contraejemplo=$(echo "$entry_json" | fold_field contraejemplo 2>/dev/null || echo "")
 
   echo "  [$idx] $entry_id (dureza=$dureza)"
 
@@ -178,7 +187,7 @@ main() {
     exit 2
   fi
 
-  if ! python3 -c "import json; json.load(open('$CANDIDATE')); print('OK')" 2>/dev/null | grep -q OK; then
+  if ! python3 -c 'import json,sys; json.load(open(sys.argv[1])); print("OK")' "$CANDIDATE" 2>/dev/null | grep -q OK; then
     echo "ERROR: Body card is not valid JSON: $CANDIDATE" >&2
     exit 2
   fi
@@ -201,14 +210,14 @@ print('entry:%d' % bad[0] if bad else 'ok')
   fi
 
   local body_id body_version entry_count
-  body_id=$(python3 -c "import json; d=json.load(open('$CANDIDATE')); print(d.get('body_id','UNKNOWN'))" 2>/dev/null || echo "UNKNOWN")
-  body_version=$(python3 -c "import json; d=json.load(open('$CANDIDATE')); print(d.get('version','0'))" 2>/dev/null || echo "0")
-  entry_count=$(python3 -c "
-import json
-card=json.load(open('$CANDIDATE'))
-entries=card.get('entries',card.get('criterios',[]))
+  body_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("body_id","UNKNOWN"))' "$CANDIDATE" 2>/dev/null || echo "UNKNOWN")
+  body_version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version","0"))' "$CANDIDATE" 2>/dev/null || echo "0")
+  entry_count=$(python3 -c '
+import json, sys
+card=json.load(open(sys.argv[1]))
+entries=card.get("entries",card.get("criterios",[]))
 print(len(entries))
-" 2>/dev/null || echo "0")
+' "$CANDIDATE" 2>/dev/null || echo "0")
 
   echo "=== Monotonicity Gate ==="
   echo "Body: $body_id v$body_version"
@@ -225,13 +234,14 @@ print(len(entries))
 
   for i in $(seq 0 $((entry_count - 1))); do
     local entry_json
-    entry_json=$(python3 -c "
-import json
-card=json.load(open('$CANDIDATE'))
-entries=card.get('entries',card.get('criterios',[]))
-if $i < len(entries):
-    print(json.dumps(entries[$i],ensure_ascii=False))
-" 2>/dev/null)
+    entry_json=$(python3 -c '
+import json, sys
+card=json.load(open(sys.argv[1]))
+i=int(sys.argv[2])
+entries=card.get("entries",card.get("criterios",[]))
+if i < len(entries):
+    print(json.dumps(entries[i],ensure_ascii=False))
+' "$CANDIDATE" "$i" 2>/dev/null)
 
     if [[ -z "$entry_json" ]]; then
       continue

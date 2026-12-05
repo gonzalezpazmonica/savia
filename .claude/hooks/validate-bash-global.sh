@@ -3,7 +3,8 @@ set -uo pipefail
 ENTRY_PWD="$PWD"  # SE-383 P8: cwd de entrada, capturado antes de que las libs puedan cambiarlo
 # validate-bash-global.sh — Validación global de comandos Bash peligrosos
 # Usado por: settings.json (PreToolUse hook para toda la sesión)
-# Profile tier: standard
+# Profile tier: security — guard de autoridad (fusiones, sudo, borrado de la raíz,
+# aprobaciones): corre en todos los perfiles, también en minimal (P0-1).
 # hook-audit-detector: HOOK-03,HOOK-06
 # (contiene regex de detección para `curl | bash` y `sudo`; SE-060 skip intencional)
 
@@ -19,6 +20,10 @@ fi
 # non-empty string outside the closed lexical trigger set may use the fast exit.
 COMMAND=""
 STRING_COMMAND=0
+# Disparadores del analizador de fusiones (P1-5, HOLD P1-1/P2-1): palabras de fusión
+# o aprobación, clientes de GitHub/HTTP, shells, ejecutores de texto, decodificadores
+# y cualquier expansión (`$`, acento grave). Se aplica al texto en minúsculas y sin comillas.
+_MG_ERE='merge|approve|review|graphql|gh|curl|wget|http|xh|sh|tmux|screen|alias|python|perl|node|ruby|php|awk|base64|xxd|openssl|zcat|gunzip|eval|source|(^|[^a-z])at([^a-z]|$)|[$`]'
 if [[ -n "$INPUT" ]]; then
   PARSED=$(printf '%s' "$INPUT" | jq -r '
     if ((.tool_input.command? // null) | type) == "string" then
@@ -45,9 +50,15 @@ if [[ "$STRING_COMMAND" -eq 1 && -n "$COMMAND" ]]; then
   # The legacy grep rules are intentionally not rewritten in F5A. Keep their
   # historical embedded-word matches on the full path as a conservative guard.
   LEGACY_RULE_ERE='git[[:space:]]+(commit|add)|rm[[:space:]]+-rf[[:space:]]+/|chmod[[:space:]]+777|curl[[:space:]]+.*\|[[:space:]]*(ba)?sh|gh[[:space:]]+pr[[:space:]]+review.*--approve|gh[[:space:]]+pr[[:space:]]+merge.*--admin|^[[:space:]]*sudo[[:space:]]'
+  # P1-5: `merge`/`approve`/`review`/`graphql` en cualquier forma (mergePullRequest,
+  # $G pr merge, gh pr review -a, GraphQL desde fichero…) van al analizador.
+  # HOLD P1-1/P2-1: una orden con expansiones (`${G}h pr mer$'g'e`) no muestra ninguna
+  # palabra, y un intérprete, ssh, tmux o `base64 -d | bash` la esconden: con
+  # cualquiera de los disparadores del analizador (_MG_ERE) no se sale por el atajo.
   if ! [[ "$COMMAND_LOWER" =~ $RELEVANCE_ERE ]] \
     && ! [[ "$COMMAND_LOWER_PLAIN" =~ $RELEVANCE_ERE ]] \
-    && ! [[ "$COMMAND_LOWER" =~ $LEGACY_RULE_ERE ]]; then
+    && ! [[ "$COMMAND_LOWER" =~ $LEGACY_RULE_ERE ]] \
+    && ! [[ "$COMMAND_LOWER_PLAIN" =~ $_MG_ERE ]]; then
     exit 0
   fi
 fi
@@ -58,7 +69,7 @@ export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
 if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
   # shellcheck source=/dev/null
-  source "$LIB_DIR/profile-gate.sh" && profile_gate "standard"
+  source "$LIB_DIR/profile-gate.sh" && profile_gate "security"
 fi
 
 # Preserve the legacy jq behavior for malformed, missing and non-string input.
@@ -161,6 +172,31 @@ fi
 if echo "$COMMAND" | grep -iE 'gh[[:space:]]+pr[[:space:]]+merge.*--admin' > /dev/null; then
   echo "BLOQUEADO: --admin bypass de protección de rama. Requiere revisión humana." >&2
   exit 2
+fi
+
+# P1-5: fusión o aprobación de PR por caminos alternativos (`gh api …/pulls/N/merge`,
+# `command|env|exec gh pr merge`, `/usr/bin/gh`, `\gh`, comillas, `bash -c`, `eval`,
+# subshells, GraphQL mergePullRequest, `gh pr review -a`). El analizador normaliza la
+# orden (scripts/lib/merge_path_guard.py): 0 = permitido, 3 = bloqueado con motivo.
+# Sin Python, timeout o cualquier otro fallo: BLOQUEAR (fail-closed). La fusión legítima
+# va por scripts/merge-sprint.sh, cuya orden no contiene nada de esto.
+# HOLD P1-1: no basta con la palabra literal (`gh pr mer$'g'e`, `m${X}erge`): se llama
+# al analizador ante cualquier cliente de GitHub/HTTP, ejecutor de texto o expansión.
+_PLAIN_LOWER="${_PLAIN,,}"
+if [[ "$_PLAIN_LOWER" =~ $_MG_ERE ]]; then
+  MERGE_GUARD="$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/merge_path_guard.py"
+  _MG_TIMEOUT=(); command -v timeout >/dev/null 2>&1 && _MG_TIMEOUT=(timeout 5)
+  _mg_rc=1; _mg_out=""
+  if command -v python3 >/dev/null 2>&1 && [[ -f "$MERGE_GUARD" ]]; then
+    _mg_out=$(printf '%s' "$COMMAND" | "${_MG_TIMEOUT[@]}" python3 -I "$MERGE_GUARD" 2>/dev/null); _mg_rc=$?
+  fi
+  if [[ $_mg_rc -eq 3 ]]; then
+    echo "BLOQUEADO: ${_mg_out:-fusión o aprobación de PR}. La fusión va por scripts/merge-sprint.sh con grant de la operadora." >&2
+    exit 2
+  elif [[ $_mg_rc -ne 0 ]]; then
+    echo "BLOQUEADO: analizador de fusiones no disponible o falló (rc=$_mg_rc, fail-closed); la orden puede fusionar o aprobar una PR." >&2
+    exit 2
+  fi
 fi
 
 # Bloquear sudo sin excepción explícita

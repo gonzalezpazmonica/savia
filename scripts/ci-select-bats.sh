@@ -48,7 +48,7 @@ fi
 
 if [[ -z "${CHANGED// /}" ]]; then
   log "No file changes detected"
-  SELECTED=$(python3 -c "import json; print(' '.join(json.load(open('$DEPS_FILE'))['core_tests']))")
+  SELECTED=$(python3 -c "import sys; import json; print(' '.join(json.load(open(sys.argv[1]))['core_tests']))" "$DEPS_FILE")
   echo "$SELECTED"
   exit 0
 fi
@@ -56,16 +56,16 @@ fi
 log "Changed files:"
 $VERBOSE && echo "$CHANGED" | sed 's/^/  /' >&2
 
-TOTAL_TESTS=$(python3 -c "import json; print(json.load(open('$DEPS_FILE'))['total_tests'])")
+TOTAL_TESTS=$(python3 -c "import sys; import json; print(json.load(open(sys.argv[1]))['total_tests'])" "$DEPS_FILE")
 SELECTED=""
 
 while IFS= read -r file; do
   [[ -z "$file" ]] && continue
 
-  matched=$(python3 -c "
+  matched=$(python3 -c "import sys
 import fnmatch, json, sys
-deps = json.load(open('$DEPS_FILE'))
-f = sys.argv[1].strip()
+deps = json.load(open(sys.argv[1]))
+f = sys.argv[2].strip()
 tests = set()
 
 if f in deps.get('mappings', {}):
@@ -81,7 +81,7 @@ for pattern, pt in deps.get('mappings', {}).items():
 
 for t in sorted(tests):
     print(t)
-" "$file")
+" "$DEPS_FILE" "$file")
 
   if [[ -n "$matched" ]]; then
     while IFS= read -r t; do
@@ -90,8 +90,22 @@ for t in sorted(tests):
   fi
 done <<< "$CHANGED"
 
-CORE=$(python3 -c "import json; print(' '.join(json.load(open('$DEPS_FILE'))['core_tests']))")
+CORE=$(python3 -c "import sys; import json; print(' '.join(json.load(open(sys.argv[1]))['core_tests']))" "$DEPS_FILE")
 SELECTED="$SELECTED $CORE"
+
+# Una suite de tests/bats/ que la PR añade o modifica se autoselecciona (el mapa de dependencias solo
+# enlaza ficheros con suites que los citan). Las de fuera de tests/bats/ las ejecuta ci-run-suites.sh.
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$SELF_DIR/ci-changed-suites.sh" ]]; then
+  # Si el listado falla no se sabe qué suites tocó la PR: se pide la suite completa (como sin .deps.json).
+  if ! OWN_ALL=$(bash "$SELF_DIR/ci-changed-suites.sh" --base "$BASE_REF"); then
+    echo "ERROR: ci-changed-suites.sh falló; no se puede saber qué suites tocó la PR" >&2
+    echo "FULL"
+    exit 1
+  fi
+  OWN=$(printf '%s\n' "$OWN_ALL" | sed -n 's#^tests/bats/##p')
+  [[ -n "$OWN" ]] && SELECTED="$SELECTED $(echo "$OWN" | tr '\n' ' ')"
+fi
 
 SELECTED=$(echo "$SELECTED" | tr ' ' '\n' | sort -u | tr '\n' ' ')
 SELECTED="${SELECTED## }"; SELECTED="${SELECTED%% }"

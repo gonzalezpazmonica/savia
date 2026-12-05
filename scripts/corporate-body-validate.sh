@@ -51,7 +51,7 @@ main() {
   echo ""
 
   # Check valid JSON
-  if ! python3 -c "import json; json.load(open('$CARD')); print('OK')" 2>/dev/null | grep -q OK; then
+  if ! python3 -c 'import json,sys; json.load(open(sys.argv[1])); print("OK")' "$CARD" 2>/dev/null | grep -q OK; then
     echo "FAIL: Not valid JSON."
     exit 1
   fi
@@ -64,7 +64,7 @@ from datetime import datetime
 
 errors = []
 warnings = []
-card = json.load(open('$CARD'))
+card = json.load(open(sys.argv[1]))
 
 # ── Required top-level fields ──
 required = ['body_id', 'name', 'version', 'issued_by',
@@ -136,7 +136,7 @@ for w in warnings:
 print(f'ERRORS: {len(errors)}')
 print(f'WARNINGS: {len(warnings)}')
 sys.exit(1 if errors else 0)
-" 2>&1)
+" "$CARD" 2>&1)
   local rc=$?
 
   echo "$result"

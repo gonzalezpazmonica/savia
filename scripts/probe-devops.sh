@@ -30,15 +30,16 @@ fi
 
 # Resolve PAT path + URL pieces; export ONLY to env, don't echo
 eval "$(python3 - "$CFG_FILE" <<'PYEOF'
-import json, sys, os
+import json, sys, os, shlex
 d = json.load(open(sys.argv[1], encoding='utf-8'))
 pat_file = d.get('pat_file') or ''
 org      = d.get('org') or ''
 project  = d.get('project') or ''
-# Output bash-eval'able assignments (no logging)
-print(f'export _PAT_FILE={json.dumps(pat_file)}')
-print(f'export _ORG={json.dumps(org)}')
-print(f'export _PROJECT={json.dumps(project)}')
+# Output bash-eval'able assignments (no logging). shlex.quote, no json.dumps:
+# las comillas dobles de JSON dejan pasar $() y `` al eval (barrido 2026-11-27).
+print(f'export _PAT_FILE={shlex.quote(str(pat_file))}')
+print(f'export _ORG={shlex.quote(str(org))}')
+print(f'export _PROJECT={shlex.quote(str(project))}')
 PYEOF
 )"
 

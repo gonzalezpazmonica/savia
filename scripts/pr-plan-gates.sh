@@ -4,7 +4,7 @@ set -uo pipefail
 
 g0() {
   [[ ! -f "$FAILURE_FILE" ]] && return
-  local info; info=$(python3 -c "import json;d=json.load(open('$FAILURE_FILE'));print(d['failed_file'],d['ts'],d['gate'])" 2>/dev/null) || { rm -f "$FAILURE_FILE"; return; }
+  local info; info=$(python3 -c "import sys; import json;d=json.load(open(sys.argv[1]));print(d['failed_file'],d['ts'],d['gate'])" "$FAILURE_FILE" 2>/dev/null) || { rm -f "$FAILURE_FILE"; return; }
   local ff ts gate; read -r ff ts gate <<< "$info"
   [[ -z "$ff" || "$ff" == "unknown" ]] && { rm -f "$FAILURE_FILE"; return; }
   local file_ts; file_ts=$(git log -1 --format=%cI -- "$ff" 2>/dev/null) || file_ts=""
@@ -72,7 +72,10 @@ g3() {
 _resolve_changelog_conflict() {
   local mv; mv=$(git show origin/main:CHANGELOG.md 2>/dev/null | grep -oP '## \[\K[0-9.]+' | head -1) || true
   [[ -z "$mv" ]] && { sed -i '/^<<<<<<< HEAD$/d; /^=======$/d; /^>>>>>>> origin\/main$/d' CHANGELOG.md; return; }
-  git show origin/main:CHANGELOG.md > /tmp/_cl_base.md 2>/dev/null || true
+  # Directorio propio por invocación: con /tmp fijo, trabajadores en paralelo se pisaban el CHANGELOG.
+  local tmpd; tmpd=$(mktemp -d) || { echo "FAIL: mktemp -d failed resolving CHANGELOG.md"; return 1; }
+  trap 'rm -rf -- "$tmpd"; trap - RETURN' RETURN
+  git show origin/main:CHANGELOG.md > "$tmpd/base.md" 2>/dev/null || true
   local my_entry=""
   my_entry=$(sed -n "1,/^## \[$mv\]/{ /^## \[$mv\]/d; p; }" CHANGELOG.md \
     | sed '/^<<<<<<</d; /^=======/d; /^>>>>>>>/d' \
@@ -81,12 +84,12 @@ _resolve_changelog_conflict() {
     sed -i '/^<<<<<<< HEAD$/d; /^=======$/d; /^>>>>>>> origin\/main$/d' CHANGELOG.md; return
   fi
   local header_end
-  header_end=$(grep -n '^## \[' /tmp/_cl_base.md | head -1 | cut -d: -f1) || header_end=8
+  header_end=$(grep -n '^## \[' "$tmpd/base.md" | head -1 | cut -d: -f1) || header_end=8
   header_end=$((header_end - 1))
-  head -"$header_end" /tmp/_cl_base.md > /tmp/_cl_new.md
-  echo "" >> /tmp/_cl_new.md
-  echo "$my_entry" >> /tmp/_cl_new.md
-  tail -n +"$((header_end + 1))" /tmp/_cl_base.md >> /tmp/_cl_new.md
+  head -"$header_end" "$tmpd/base.md" > "$tmpd/new.md"
+  echo "" >> "$tmpd/new.md"
+  echo "$my_entry" >> "$tmpd/new.md"
+  tail -n +"$((header_end + 1))" "$tmpd/base.md" >> "$tmpd/new.md"
   local lv; lv=$(echo "$my_entry" | grep -oP '## \[\K[0-9.]+' | head -1) || true
   if [[ -n "$lv" ]]; then
     local prev
@@ -97,12 +100,11 @@ _resolve_changelog_conflict() {
       | sed 's/\.git$//; s|git@github.com:|https://github.com/|; s|https://[^@]*@|https://|') || repo_url=""
     if [[ -n "$repo_url" ]]; then
       local link="[$lv]: $repo_url/compare/v$prev...v$lv"
-      local link_line; link_line=$(grep -n "^\[$mv\]:" /tmp/_cl_new.md | head -1 | cut -d: -f1) || true
-      [[ -n "$link_line" ]] && sed -i "${link_line}i\\$link" /tmp/_cl_new.md
+      local link_line; link_line=$(grep -n "^\[$mv\]:" "$tmpd/new.md" | head -1 | cut -d: -f1) || true
+      [[ -n "$link_line" ]] && sed -i "${link_line}i\\$link" "$tmpd/new.md"
     fi
   fi
-  cp /tmp/_cl_new.md CHANGELOG.md
-  rm -f /tmp/_cl_base.md /tmp/_cl_new.md
+  cp "$tmpd/new.md" CHANGELOG.md
 }
 
 g4() {
@@ -110,7 +112,6 @@ g4() {
   if git merge-base --is-ancestor origin/main HEAD 2>/dev/null; then
     echo "0 behind"; return
   fi
-  trap 'rm -f /tmp/_cl_base.md /tmp/_cl_new.md' RETURN
   git merge origin/main --no-ff --no-edit 2>&1 >/dev/null || true
   local hard_conflicts
   hard_conflicts=$(git diff --name-only --diff-filter=U 2>/dev/null \
@@ -120,7 +121,10 @@ g4() {
     echo "FAIL: Merge conflicts in: $hard_conflicts"; return
   fi
   if grep -q '^<<<<<<<' CHANGELOG.md 2>/dev/null; then
-    _resolve_changelog_conflict
+    if ! _resolve_changelog_conflict; then
+      git merge --abort 2>/dev/null || true
+      return
+    fi
     git add CHANGELOG.md
   fi
   # SE-501: la firma ya no se versiona; G4 no la resuelve. Un conflicto en D es un fallo (G20 lo explica).
@@ -825,4 +829,24 @@ g20_derived_absent() {
   if (( rc == 0 )); then echo "PASS"; return; fi
   FAILED_FILE="scripts/derived-paths.txt"
   echo "FAIL: $(echo "$out" | grep -v '^G20 FAIL' | tr '\n' ' ' | sed 's/  */ /g')"
+}
+
+# G21 — preflight dirigido en árbol limpio: las suites BATS que CI elegiría para este diff (ci-select-bats.sh),
+# ejecutadas en un worktree temporal del commit candidato con el entorno y las versiones del workflow
+# (scripts/ci-preflight-clean.sh). Un skip donde CI exige runtime es FAIL; versiones distintas, WARN.
+# Si un rojo de CI NO se reproduce con este mismo SHA es de infraestructura: reintentar solo el job afectado
+# (`gh run rerun <id> --job <job-id>`), no el workflow. Si se reproduce, corregir antes de volver a subir.
+# Solapamiento con G6: G6 ejecuta en el árbol de trabajo (sucio) las suites .bats cambiadas; G21 las suites que CI
+# elegiría, en el commit limpio. Si discrepan, manda G21: es lo que verá CI. Cada pasada suma ~100 s.
+# PR_PLAN_SKIP_CLEAN_PREFLIGHT=1 lo omite (ahorra el coste cuando ya se corrió a mano).
+g21_clean_tree_bats() {
+  [[ "${PR_PLAN_SKIP_CLEAN_PREFLIGHT:-0}" == "1" ]] && { echo "WARN: omitido por PR_PLAN_SKIP_CLEAN_PREFLIGHT"; return; }
+  [[ -f scripts/ci-preflight-clean.sh ]] || { echo "WARN: ci-preflight-clean.sh missing"; return; }
+  local out; out=$(bash scripts/ci-preflight-clean.sh 2>&1 | tail -1)
+  case "$out" in
+    FAIL:*) FAILED_FILE="output/ci-preflight-clean.log"; echo "$out" ;;
+    WARN:*) echo "$out" ;;
+    PASS:*) echo "${out#PASS: }" ;;
+    *) echo "WARN: salida inesperada del preflight limpio" ;;
+  esac
 }
