@@ -28,6 +28,15 @@ repos:
   - github: sst/opencode
     interest: "releases de OpenCode, breaking changes en hook events"
     high_signal_patterns: ["plugin", "hook", "permission", "mcp"]
+  - github: rustls/rustls
+    interest: "ML-KEM/X25519MLKEM768 por defecto (solo con proveedor aws-lc-rs; ring no lo implementa)"
+    high_signal_patterns: ["mlkem", "ml-kem", "post-quantum", "prefer-post-quantum", "ring"]
+  - github: aws/aws-lc-rs
+    interest: "soporte ML-KEM/ML-DSA del proveedor criptográfico de rustls"
+    high_signal_patterns: ["mlkem", "ml-kem", "ml-dsa", "fips"]
+  - github: openssl/openssl
+    interest: "releases con ML-KEM por defecto (3.5+); fallos que afecten al grupo híbrido"
+    high_signal_patterns: ["ml-kem", "mlkem", "x25519mlkem768", "post-quantum"]
 
 docs:
   - url: https://code.claude.com/docs/en/hooks

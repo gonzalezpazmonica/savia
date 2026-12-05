@@ -1,0 +1,1 @@
+- dome-guard (TS): la cabecera enumera la lista completa de lectores y subcomandos git exentos de la guarda de `dome-grant.sh` (P2-1 de Codex, ronda 3); la cabecera Python va en parche.

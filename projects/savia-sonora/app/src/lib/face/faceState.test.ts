@@ -44,6 +44,16 @@ describe("nextFaceState", () => {
     s = nextFaceState(s, { type: "session-online" });
     expect(s.mode).toBe("idle");
   });
+
+  it("un turno nuevo saca la cara de «sin red», igual que la vista borra el aviso", () => {
+    // Nadie emite session-online: la sesión se reintenta al siguiente turno.
+    let s = nextFaceState(INITIAL_FACE_STATE, { type: "session-offline" });
+    s = nextFaceState(s, { type: "listen-start" });
+    expect(s.mode).toBe("offline");
+    s = nextFaceState(s, { type: "turn-started" });
+    expect(s.mode).toBe("thinking");
+    expect(s.working).toBe(true);
+  });
 });
 
 describe("useFaceState", () => {
