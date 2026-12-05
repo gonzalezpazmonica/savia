@@ -50,13 +50,15 @@ teardown() {
 }
 
 @test "no hardcoded /home/<usuario-real> paths in scripts" {
-  real="${SAVIA_HOME_USER:-$(id -un)}"
-  case "$real" in ""|root|runner|user|users|ubuntu|vagrant|node|you|u|me|x|usuario|savia|home) skip "usuario genérico (en CI es runner: Check 10 y este test solo protegen en local)" ;; esac
+  # Runs everywhere (CI user is "runner"): flags any /home/<name> literal in non-comment
+  # lines unless <name> is a generic placeholder. SAVIA_HOME_USER adds the local real user.
+  generic="root|runner|user|users|ubuntu|vagrant|node|you|u|me|x|usuario|savia|home|nobody"
+  [ -n "${SAVIA_HOME_USER:-}" ] && generic="$generic|$SAVIA_HOME_USER" && generic="${generic//|$SAVIA_HOME_USER/}"
   found=0
   for f in scripts/*.sh; do
     [ -f "$f" ] || continue
     basename "$f" | grep -q "vuln-scan" && continue
-    if grep -n "/home/$real" "$f" | grep -v "^[0-9]*:#" | head -1 | grep -q .; then
+    if grep -v '^[[:space:]]*#' "$f" | grep -oE '/home/[A-Za-z0-9_.-]+' | sed 's|/home/||' | grep -Evx "$generic" | head -1 | grep -q .; then
       echo "HARDCODED: $f" >&2
       found=$((found + 1))
     fi

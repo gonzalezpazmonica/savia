@@ -215,7 +215,12 @@ run_json() {
 @test "POR-007 blocks git push -f shorthand" {
   # Note: -f shorthand is NOT caught by POR-007 pattern (--force specific)
   # This is intentional: -f is less common, block-force-push.sh catches it
-  skip "POR-007 targets --force flag specifically; -f covered by block-force-push.sh"
+  run_raw 'git push origin feature/x -f'
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"POR-007"* ]]
+  # The shorthand is blocked by the dedicated hook instead.
+  run bash -c 'echo "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git push origin feature/x -f\"}}" | bash "$1"' _ "${BATS_TEST_DIRNAME}/../.claude/hooks/block-force-push.sh"
+  [ "$status" -eq 2 ]
 }
 
 @test "POR-007 allows git push --force-with-lease" {
