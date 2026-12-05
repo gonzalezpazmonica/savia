@@ -164,6 +164,27 @@ teardown() { rm -rf "$R"; }
   [[ "$output" == *"SKILL.md:3"* ]]
 }
 
+@test "orden inline cuyo cierre va seguido de otra comilla invertida falla" {
+  printf 'Caso A: !`echo AAA$((2*3))``\n' > "$R/.claude/commands/pa.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"pa.md:1"* ]]
+}
+
+@test "fence de ejecucion en mitad de una linea falla" {
+  printf 'Caso B: texto ```!\necho BBB\n```\n' > "$R/.claude/commands/pb.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"pb.md:1"* ]]
+}
+
+@test "orden inline que ocupa dos lineas falla con la linea de inicio" {
+  printf 'Intro\nCaso C: !`echo CCC &&\necho CC2`\n' > "$R/.claude/commands/pc.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"pc.md:2"* ]]
+}
+
 @test "main (el repo real) pasa" {
   run bash "$LINT" --root "$REPO"
   [ "$status" -eq 0 ]
