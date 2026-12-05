@@ -36,6 +36,23 @@ savia_safe_path() {
   export PATH
   unset BASH_ENV ENV GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_EXEC_PATH GIT_CEILING_DIRECTORIES PYTHONPATH PYTHONHOME PYTHONSTARTUP
   hash -r 2>/dev/null || true
+  savia_timeout_fallback
+}
+
+# Sin un `timeout` de confianza (macOS sin coreutils, Homebrew excluido por escribible) `timeout 3 cat`
+# fallaba con «command not found», stdin quedaba vacío y los guards permitían sin analizar (revisión
+# #1698 fusion5, P1). Se define una función `timeout` que quita las opciones y la duración y ejecuta el
+# programa tal cual; las funciones las heredan las subshells `$(...)`. El hook ya corre con el tope
+# propio de Claude Code, y stdin llega cerrado.
+savia_timeout_fallback() {
+  savia_trusted_bin timeout >/dev/null 2>&1 && return 0
+  timeout() {
+    while [[ $# -gt 0 && "$1" == -* ]]; do
+      case "$1" in -s|-k|--signal|--kill-after) shift 2 ;; *) shift ;; esac
+    done
+    shift  # duración
+    "$@"
+  }
 }
 
 savia_trusted_bin() {

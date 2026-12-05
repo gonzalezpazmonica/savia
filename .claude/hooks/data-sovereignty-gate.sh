@@ -238,12 +238,17 @@ fi
 B64_RE='[A-Za-z0-9+/]{40,}={0,2}'
 B64_SECRET_RE='(jdbc:|mongodb|AKIA[0-9A-Z]{16})'
 B64_MAX_LOOP=1000
+B64_MAX_PY=20000   # la ruta Python es un proceso único: tope mucho mayor, pero finito
 if command -v python3 >/dev/null 2>&1; then
   B64_VERDICT=$(printf '%s' "$NORM_CONTENT" | python3 -c '
 import base64, binascii, re, sys
 text = sys.stdin.read()
 secret = re.compile(sys.argv[2], re.I)
-for blob in set(re.findall(sys.argv[1], text)):
+blobs = set(re.findall(sys.argv[1], text))
+if len(blobs) > int(sys.argv[3]):
+    print("many")
+    sys.exit(0)
+for blob in blobs:
     s = blob.rstrip("=")
     if len(s) % 4 == 1:
         s = s[:-1]
@@ -255,10 +260,11 @@ for blob in set(re.findall(sys.argv[1], text)):
         print("hit")
         sys.exit(0)
 print("ok")
-' "$B64_RE" "$B64_SECRET_RE" 2>/dev/null) || B64_VERDICT=""
+' "$B64_RE" "$B64_SECRET_RE" "$B64_MAX_PY" 2>/dev/null) || B64_VERDICT=""
   case "$B64_VERDICT" in
     ok) ;;
     hit) block_fallback "base64_credential" ;;
+    many) block_fallback "base64_too_many_blocks" ;;
     *) block_fallback "base64_check_failed" ;;
   esac
 elif command -v base64 >/dev/null 2>&1; then
@@ -321,16 +327,23 @@ if [[ "$DAEMON_DECIDED" != "true" ]] && [[ -x "$CLASSIFY" ]] && [[ -x "$DECIDE" 
   # El clasificador lee solo los primeros 20 000 caracteres (su propio tope de contexto); el resto
   # ya lo han recorrido las regex deterministas de arriba.
   CLASS_OUT=$(printf '%s' "${NORM_CONTENT:0:20000}" | "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null)
-  # Fallo cerrado: una salida vacía o que no sea un objeto JSON no es un veredicto.
-  if [[ -z "$CLASS_OUT" ]] || ! printf '%s' "$CLASS_OUT" | jq -e 'type == "object"' >/dev/null 2>&1; then
+  CLASSIFY_RC=$?
+  # Fallo cerrado: una salida vacía, que no sea un objeto JSON o con código de salida distinto de 0
+  # no es un veredicto (revisión #1698 fusion5).
+  if [[ $CLASSIFY_RC -ne 0 ]] || [[ -z "$CLASS_OUT" ]] || ! printf '%s' "$CLASS_OUT" | jq -e 'type == "object"' >/dev/null 2>&1; then
     block_fallback "classifier_malformed_output"
   fi
   {
     DEST="n4"; [[ "$IS_N1_DEST" == "true" ]] && DEST="n1"
     DEC=$(printf '%s' "$CLASS_OUT" | "$HOOK_BASH" "$DECIDE" --dest "$DEST" 2>/dev/null)
+    DECIDE_RC=$?
     # Sin acción reconocible no hay veredicto: antes `.action // "ALLOW"` lo contaba como permitido.
     ACTION=$(printf '%s' "$DEC" | jq -r 'if type == "object" then (.action // "") else "" end' 2>/dev/null) || ACTION=""
     case "$ACTION" in ALLOW|WARN|BLOCK) ;; *) block_fallback "classifier_malformed_decision" ;; esac
+    # El decisor sale con 1 en BLOCK; ALLOW/WARN con código distinto de 0, o un código > 1, es incoherente.
+    if [[ "$ACTION" != "BLOCK" && $DECIDE_RC -ne 0 ]] || [[ $DECIDE_RC -gt 1 ]]; then
+      block_fallback "classifier_malformed_decision"
+    fi
     REASON=$(printf '%s' "$DEC" | jq -r '.reason // ""' 2>/dev/null)
     LABEL=$(printf '%s' "$CLASS_OUT" | jq -r '.label // ""' 2>/dev/null)
     CONF=$(printf '%s' "$CLASS_OUT" | jq -r '.confidence // 0' 2>/dev/null)
