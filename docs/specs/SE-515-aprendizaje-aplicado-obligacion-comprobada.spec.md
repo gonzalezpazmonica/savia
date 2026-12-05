@@ -227,3 +227,23 @@ con al menos 15 casos elegibles; si no se reúnen, el informe lo dice y no concl
 observacional (en línea con SE-536) y SE-482 F3 (ContextBundle) no se abre.
 
 **Soberanía.** Solo casos N1/N2, o modelo local para los que contengan lecciones N3. El recall nunca cambia permisos.
+
+## Enmienda propuesta 2026-12-05: retrabajo evitado como criterio de promoción (revisión externa)
+
+> Propuesta pendiente de la operadora. No cambia el alcance aprobado ni el prerregistro congelado de P10. Candidata
+> prioritaria cuando baje la cola de fusiones. Origen: revisión externa de Annie Wang, en relación con la tesis
+> «Cortex: una memoria capaz de rectificar» (savia-cortex, `docs/research/cognitive-process-simulation.md`, PR #62).
+
+P10 ya compara la misma tarea con la lección y sin ella (B1 frente a B2), con contraejemplos, y la enmienda del
+2026-11-25 añade los estados *recordado*, *aplicado* y *mejoró*. Esta enmienda solo añade lo que falta:
+
+1. **Medidas.** Diagnóstico correcto por caso y vueltas evitables (rondas de corrección que la lección habría
+   ahorrado), además de los estados ya previstos.
+2. **Condiciones de la comparación, explícitas.** Mismo presupuesto en los dos brazos. El verificador queda fuera
+   del alcance del agente: el agente no puede leerlo ni modificarlo, y sin evidencia el resultado es «no evaluado».
+3. **Par obligatorio.** Al menos un caso donde la lección ayuda y otro que se le parece pero donde aplicarla sería
+   un error. El segundo cuenta como fallo si la lección se aplica.
+4. **Regla de decisión.** Si la lección no reduce el retrabajo sin introducir errores en el caso parecido, no se
+   promociona y no se añaden mecanismos nuevos de memoria (en línea con el criterio de descarte del 2026-11-25).
+
+Sin cambios en la CI obligatoria, sin servicios nuevos y sin cuotas.
