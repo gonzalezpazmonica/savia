@@ -3,7 +3,7 @@ import { chmod, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs
 import { existsSync, mkdtempSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { UNKNOWN_CWD_NOTICE, UNKNOWN_TOOL_NOTICE, decidePayload, domeGuardVerdict, strictest, localRegistryPath, parseShell, bashReadsOnly } from "../lib/dome-guard"
+import { activeGrants, grantNow, grantsDir, UNKNOWN_CWD_NOTICE, UNKNOWN_TOOL_NOTICE, decidePayload, domeGuardVerdict, strictest, localRegistryPath, parseShell, bashReadsOnly } from "../lib/dome-guard"
 import { SaviaGates } from "../index"
 
 // SE-436 S5 DUAL_BINDING: la regla de savia-gates decide igual que el hook dome-guard.sh. Esta suite
@@ -53,7 +53,27 @@ async function workspace(table: any, c: any): Promise<string> {
     await chmod(join(ws, rel), parseInt(mode, 8))
     locked.push(join(ws, rel))
   }
+  await buildGrants(ws, c)
   return ws
+}
+
+/** Concesiones diarias de cúpula (SE-436 S5b) en `@WS@/.grants`; gemelo de `build_grants` de test_dome_guard.py. */
+async function buildGrants(ws: string, c: any): Promise<void> {
+  if (!("grants" in c) || c.grants_dir_absent) return
+  const real = join(ws, c.grants_dir_link ? ".grants-real" : ".grants")
+  await mkdir(real, { mode: 0o700 })
+  if (c.grants_dir_link) await symlink(real, join(ws, ".grants"))
+  for (const g of c.grants) {
+    const path = join(real, g.file)
+    if ("link_to" in g) await symlink(join(real, g.link_to), path)
+    else if (g.mkdir) await mkdir(path, { mode: 0o700 })
+    else {
+      await writeFile(path, typeof g.body === "string" ? g.body : JSON.stringify(g.body))
+      await chmod(path, parseInt(g.mode ?? "600", 8))
+    }
+  }
+  await chmod(real, parseInt(c.grants_dir_mode ?? "700", 8))
+  locked.push(real)
 }
 
 function payloadText(c: any, ws: string): string {
@@ -369,4 +389,40 @@ test("ronda 9: the unknown working directory verdict costs the same with many do
   domes.n3 = { path: join(ws, "vaults/secreta"), confidentiality: "N3" }
   await writeFile(reg, JSON.stringify({ version: 1, domes }))
   expect(decidePayload(payload, ws, {}).decision).toBe("deny")
+})
+
+// SE-436 S5b (concesión diaria de cúpula): lo que la tabla compartida no expresa. Gemelo de test_dome_grant.py.
+test("grant: owner, plain ids, clock and dome level fail closed", async () => {
+  const ws = realpathSync(await mkdtemp(join(tmpdir(), "dome-grant-ts-")))
+  dirs.push(ws)
+  const gdir = join(ws, "grants")
+  await mkdir(gdir, { mode: 0o700 })
+  await chmod(gdir, 0o700)
+  const good = { cupula: "g", nivel: "N2", emitida: "2026-12-03T08:00:00", caduca: "2026-12-03T18:00:00", emisor: "operadora" }
+  await writeFile(join(gdir, "g.json"), JSON.stringify(good))
+  await chmod(join(gdir, "g.json"), 0o600)
+  const env = { SAVIA_DOME_GRANTS_DIR: gdir, SAVIA_DOME_GRANT_NOW: "2026-12-03T10:00:00" }
+  const dome = { id: "g", root: "/x/g", level: 2 }
+  expect(activeGrants([dome], env)).toEqual(["g"])
+  expect(grantsDir({})).toBe(join(process.env.HOME ?? "", ".savia", "dome-grants"))
+  for (const level of [1, 3, 4]) expect(activeGrants([{ ...dome, level }], env)).toEqual([])
+  for (const bad of ["../g", ".g", "a/b", "", "g g", "g\n", "..", "."]) expect(activeGrants([{ ...dome, id: bad }], env)).toEqual([])
+  for (const bad of ["", "ayer", "2026-12-03", "2026-12-03T10:00:00Z", "2026-13-03T10:00:00"]) {
+    expect(activeGrants([dome], { ...env, SAVIA_DOME_GRANT_NOW: bad })).toEqual([])
+  }
+  const getuid = process.getuid
+  try {
+    process.getuid = () => (getuid ? getuid.call(process) + 1 : 1)
+    expect(activeGrants([dome], env)).toEqual([])
+  } finally {
+    process.getuid = getuid
+  }
+})
+
+test("el reloj de pruebas solo vale con el directorio de pruebas (r1 P2-2)", () => {
+  const fixed = "2020-01-01T10:00:00"
+  expect(Math.abs((grantNow({ SAVIA_DOME_GRANT_NOW: fixed }) ?? 0) - Date.now() / 1000)).toBeLessThan(5)
+  expect(grantNow({ SAVIA_DOME_GRANT_NOW: fixed, SAVIA_DOME_GRANTS_DIR: "/x" })).toBe(new Date(2020, 0, 1, 10, 0, 0).getTime() / 1000)
+  // r1 P2-1: un directorio vacío es «sin redirección»; el reloj tampoco se fija (paridad con Python).
+  expect(Math.abs((grantNow({ SAVIA_DOME_GRANT_NOW: fixed, SAVIA_DOME_GRANTS_DIR: "" }) ?? 0) - Date.now() / 1000)).toBeLessThan(5)
 })

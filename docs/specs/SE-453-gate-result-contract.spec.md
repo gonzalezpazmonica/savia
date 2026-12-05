@@ -116,6 +116,28 @@ S0 S, S1 S, S2 S, S3 M, S4 S.
 - **D3**: `unknown` bloquea CI desde el primer día o tras un ciclo de aviso con contador baseline
   (propuesta: un ciclo).
 
+## Enmienda 2026-12-01 (aprobada por la operadora en pregunta interactiva)
+
+**Motivo de la versión:** decisión humana — 2026-12-01, pregunta interactiva: «A2: la capa Semgrep del gate de AST deja de estar inerte. Instrucciones de instalación con versión fijada (la instala la persona), --metrics=off obligatorio, y readiness avisa si falta. Sin Semgrep el gate lo dice, no da verde en silencio.»
+
+Origen: análisis de ideas externas del 2026-11-29, propuesta A2. La capa Semgrep de
+`scripts/ast-quality-gate.sh` corre en cada edición (hook PostToolUse) pero, sin Semgrep instalado,
+registra `missing` y no analiza nada. Cambio, sin gate nuevo:
+
+- **Versión fijada**: `scripts/semgrep-check.sh` es la fuente única (`--pinned`). Savia no instala
+  Semgrep; la instalación es de la persona con la orden exacta (`pipx install semgrep==<versión>`)
+  que dan el gate, readiness y `SKILL.md`.
+- **`--metrics=off` obligatorio** en la orden del gate.
+- **Readiness avisa** (WARN + orden de instalación) si falta Semgrep o no está en la versión fijada.
+- Sin Semgrep el informe sigue marcando la capa `missing` y la cobertura `partial`, y la salida lo
+  dice («AVISO semgrep/semgrep: missing», «Cobertura parcial»): nunca verde en silencio.
+
+AC de la enmienda: bats rojo→verde en `tests/test-semgrep-check.bats` y
+`tests/test-ast-quality-gate.bats` (`--metrics=off`, versión exacta en el aviso, cobertura parcial
+dicha). Pendiente: con Semgrep instalado en la versión fijada, comprobar que las reglas de
+`semgrep-rules.yaml` pasan sus casos positivos y negativos. Si el gate pasa algún día a CI, reglas y
+guion salen de la base, no de la PR.
+
 ## Referencias cruzadas
 
 `docs/rules/domain/checker-fail-closed.md` (regla de texto que esta spec hace ejecutable),
