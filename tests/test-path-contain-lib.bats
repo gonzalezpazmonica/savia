@@ -248,6 +248,40 @@ _lint_pasa() {
   _lint_pasa 'require_contained "$ROOT" "$v" \\\n  || { echo mal; return 0; }'
 }
 
+# r2 P2-1: heredoc con delimitador entre comillas (la forma más habitual del repo).
+@test "lint r2 P2-1: require_contained dentro de un heredoc <<'EOF' no cuenta" {
+  _lint_falla "cat <<'EOF'\nrequire_contained \"\$ROOT\" \"\$v\" || exit 1\nEOF"
+}
+
+@test "lint r2 P2-1: require_contained dentro de un heredoc <<\"EOF\" no cuenta" {
+  _lint_falla "cat <<\"EOF\"\nrequire_contained \"\$ROOT\" \"\$v\" || exit 1\nEOF"
+}
+
+@test "lint r2 P2-1: require_contained dentro de un heredoc <<-'EOF' no cuenta" {
+  _lint_falla "cat <<-'EOF'\n\trequire_contained \"\$ROOT\" \"\$v\" || exit 1\n\tEOF"
+}
+
+@test "lint r2 P2-1: tras un heredoc entrecomillado, una comprobación real sigue contando" {
+  _lint_pasa "cat <<'EOF'\nhola\nEOF\nrequire_contained \"\$ROOT\" \"\$v\" || exit 1"
+}
+
+# r2 P2-2: exit dentro de un subshell solo sale del subshell.
+@test "lint r2 P2-2: ( require_contained || exit 1 ) en subshell no cuenta" {
+  _lint_falla '( require_contained "$ROOT" "$v" || exit 1 )'
+}
+
+@test "lint r2 P2-2: { require_contained || exit 1; } en grupo sí cuenta" {
+  _lint_pasa '{ require_contained "$ROOT" "$v" || exit 1; }'
+}
+
+# r2 P2-3: un ! sin if/while delante no abre una ventana de corte.
+@test "lint r2 P2-3: ! require_contained sin if, con exit posterior al rm, no cuenta" {
+  _fixture
+  printf '#!/bin/bash\n! require_contained "$ROOT" "$v"\nrm -rf "$v"\nexit 0\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+}
+
 # r1 P2-2: una cadena con separador delante no es una orden.
 @test "lint P2-2: una cadena con ; require_contained dentro no cuenta" {
   _lint_falla 'msg="; require_contained $ROOT $v || exit 1"'

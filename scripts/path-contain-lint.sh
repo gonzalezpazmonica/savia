@@ -42,17 +42,19 @@ cut_re = re.compile(r'\b(?:exit|return|die|abort)\b')
 def mask(s):
     # Quita el comentario y vacía el contenido de las comillas (mismas posiciones):
     # lo que queda es solo la estructura de la orden.
-    out, q, i = [], None, 0
+    out, q, i, keep = [], None, 0, False
     while i < len(s):
         c = s[i]
         if q:
             if c == "\\" and q == '"' and i + 1 < len(s):
                 out.append("  "); i += 2; continue
-            out.append(c if c == q else " ")
+            # El delimitador de un heredoc entre comillas (<<'EOF') se conserva.
+            out.append(c if (c == q or keep) else " ")
             if c == q:
-                q = None
+                q = None; keep = False
         elif c in "'\"":
             q = c; out.append(c)
+            keep = re.search(r'<<-?\s*$', "".join(out[:-1])) is not None
         elif c == "#" and (i == 0 or s[i-1].isspace()):
             break
         else:
@@ -104,15 +106,19 @@ def count_calls(M, L, ahead):
     for m in re.finditer(r'\brequire_contained\b', M):
         s, e = m.start(), m.end()
         seg = re.split(r';|(?<!&)&(?!&)', M[:s])[-1]
-        seg = re.sub(r'^\s*(?:(?:then|do|else)\b|[{(])\s*', '', seg)
+        # Solo `{` es agrupador: `exit` dentro de `( … )` sale del subshell y el rm sigue.
+        seg = re.sub(r'^\s*(?:(?:then|do|else)\b|\{)\s*', '', seg)
         pre = seg.rstrip()
         if "||" in seg or re.search(r'(?<!\|)\|(?!\|)', seg):
             continue
         k = re.search(r'&&|\|\||;|\||&|\brm\b', M[e:])
         k = k.start() if k else len(M) - e
         tail = M[e + k:]
-        if pre.endswith("!"):
-            win = re.split(r'\bfi\b', tail + " " + ahead)[0]
+        if re.search(r'(?:^|\s)(?:if|elif|while|until)\s+!$', pre):
+            # La ventana de corte empieza en then/do y acaba en fi/done.
+            comb = tail + " " + ahead
+            th = re.search(r'\b(?:then|do)\b', comb)
+            win = re.split(r'\b(?:fi|done)\b', comb[th.end():])[0] if th else ""
             ok = bool(cut_re.search(win) or re.search(r'\b(?:continue|break)\b', win))
         elif pre == "" or pre.endswith("&&"):
             ok = cuts_flow(tail, ahead)
