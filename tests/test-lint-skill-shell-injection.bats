@@ -143,6 +143,27 @@ teardown() { rm -rf "$R"; }
   [[ "$output" == *"SKILL.md:4"* ]]
 }
 
+@test "fichero con un byte no UTF-8 se analiza igual (bypass medido en r1: LATIN42)" {
+  printf 'Caf\xe9\n!`id`\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SKILL.md:2"* ]]
+}
+
+@test "fichero no UTF-8 sin sintaxis cuenta como analizado" {
+  printf 'Caf\xe9 limpio\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ANALIZADOS: 1 ficheros"* ]]
+}
+
+@test "orden con delimitador de comillas invertidas dobles falla" {
+  printf 'Hoy\n\n!``echo `date` ``\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SKILL.md:3"* ]]
+}
+
 @test "main (el repo real) pasa" {
   run bash "$LINT" --root "$REPO"
   [ "$status" -eq 0 ]
