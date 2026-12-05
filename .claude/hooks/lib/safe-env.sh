@@ -76,6 +76,21 @@ savia_trusted_bin() {
 savia_git_repo_state() {
   local dir="$1" abs="$2" g err
   g="$(savia_trusted_bin git)" || { echo nogit; return; }
+  # Un symlink ignorado puede apuntar a un fichero público (revisión #1698 f8, P1): se juzga el destino
+  # real. Sin poder resolverlo (ni realpath -m ni python3 de confianza) o con un enlace colgante: error
+  # (no exime, se escanea). El destino puede no existir todavía: se resuelve el tramo existente.
+  local real="" rp py
+  if [[ -L "$abs" && ! -e "$abs" ]]; then echo error; return; fi
+  if rp="$(savia_trusted_bin realpath)"; then real="$("$rp" -m -- "$abs" 2>/dev/null)" || real=""; fi
+  if [[ -z "$real" ]] && py="$(savia_trusted_bin python3)"; then
+    real="$("$py" -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$abs" 2>/dev/null)" || real=""
+  fi
+  [[ -n "$real" ]] || { echo error; return; }
+  if [[ "$real" != "$abs" ]]; then
+    abs="$real"
+    dir=$(dirname "$abs")
+    while [[ ! -d "$dir" && "$dir" != "/" ]]; do dir=$(dirname "$dir"); done
+  fi
   (
     for _v in $(compgen -e GIT_); do unset "$_v"; done
     export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 LC_ALL=C

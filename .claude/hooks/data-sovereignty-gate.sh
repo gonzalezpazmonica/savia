@@ -244,10 +244,13 @@ if command -v python3 >/dev/null 2>&1; then
 import base64, binascii, re, sys
 text = sys.stdin.read()
 secret = re.compile(sys.argv[2], re.I)
-blobs = set(re.findall(sys.argv[1], text))
-if len(blobs) > int(sys.argv[3]):
-    print("many")
-    sys.exit(0)
+limit = int(sys.argv[3])
+blobs = set()
+for m in re.finditer(sys.argv[1], text):
+    blobs.add(m.group(0))
+    if len(blobs) > limit:
+        print("many")
+        sys.exit(0)
 for blob in blobs:
     s = blob.rstrip("=")
     if len(s) % 4 == 1:
