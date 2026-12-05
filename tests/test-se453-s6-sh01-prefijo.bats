@@ -47,6 +47,15 @@ rebaja() {
 @test "espacio de nombres + apellido: Amazon.Garcia, System.Lopez, Azure.Restrepo bloquean" {
   no_rebaja PERSON "Amazon.Garcia" "System.Lopez" "Azure.Restrepo" "Microsoft.Perez"
 }
+@test "prefijo + nombre de dos tramos: Microsoft.Juan.Garcia, Amazon.Pedro.Restrepo bloquean (P1-1 r1)" {
+  no_rebaja PERSON "Microsoft.Juan.Garcia" "Amazon.Pedro.Restrepo" "Google.Maria.Lopez" \
+    "System.Ana.Ruiz-Perez" "Microsoft.Extensions.Garcia" "Azure.Storage.Lopez"
+}
+@test "prefijo + 3 segmentos de código de lista cerrada siguen rebajándose" {
+  rebaja "Microsoft.Extensions.Logging" "System.IO.Compression" "System.LinkTypes.Hierarchy-Forward" \
+    "System.Collections.Generic.List<T>" "Azure.Storage.Blobs" "Microsoft.AspNetCore.App" \
+    "Microsoft.Extensions.AI"
+}
 @test "clave=número fuera de la lista cerrada: dni, pin, cvv, nif bloquean" {
   no_rebaja CARDINAL "dni=12345" "pin=1234" "cvv=123" "nif=12345"
 }
