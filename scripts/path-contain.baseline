@@ -27,7 +27,6 @@ scripts/operational-point-selector.sh	tmpdir
 scripts/operator-grant.sh	_TMP_DIRS
 scripts/overnight-sprint-state.sh	tmpdir
 scripts/parallel-specs-orchestrator.sh	WORKER_TMP
-scripts/path-contain-lint.sh	VAR
 scripts/planning-transition.sh	VIEW_DIR
 scripts/pr-plan-gates.sh	wt
 scripts/pulse-probe-macos.sh	TMP_PROBE

@@ -37,23 +37,92 @@ current="$(python3 - "$ROOT" <<'PY'
 import os, re, sys
 root = sys.argv[1]
 rm_re = re.compile(r'\brm\s+-(?:rf|fr|Rf|fR)\b(?:\s+--)?\s+"\$\{?([A-Za-z_][A-Za-z0-9_]*)')
-# require_contained solo cuenta como orden: al inicio de línea o tras ; & | ( ! then do else
-call_re = re.compile(r'(?:^|[;&|(]|\bthen|\bdo|\belse|!)\s*require_contained\b(.*)')
-# `|| true` / `|| :` justo después de la comprobación: el fallo se descarta.
-ignored_re = re.compile(r'\s*\|\|\s*(?:true|:)\b')
-def strip_comment(s):
-    q = None
-    for i, c in enumerate(s):
+heredoc_re = re.compile(r'(?<!<)<<(-?)\s*(["\']?)([A-Za-z_][A-Za-z0-9_]*)\2')
+cut_re = re.compile(r'\b(?:exit|return|die|abort)\b')
+def mask(s):
+    # Quita el comentario y vacía el contenido de las comillas (mismas posiciones):
+    # lo que queda es solo la estructura de la orden.
+    out, q, i = [], None, 0
+    while i < len(s):
+        c = s[i]
         if q:
+            if c == "\\" and q == '"' and i + 1 < len(s):
+                out.append("  "); i += 2; continue
+            out.append(c if c == q else " ")
             if c == q:
                 q = None
         elif c in "'\"":
-            q = c
+            q = c; out.append(c)
         elif c == "#" and (i == 0 or s[i-1].isspace()):
-            return s[:i]
-    return s
+            break
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+def logical_lines(raw_lines):
+    # Une las continuaciones (barra final, o && || | al final) y marca los heredocs.
+    res, i, here = [], 0, None
+    while i < len(raw_lines):
+        cur = raw_lines[i]; i += 1
+        if here:
+            res.append((cur, True))
+            if (cur.lstrip("\t") if here[0] else cur).strip() == here[1]:
+                here = None
+            continue
+        while i < len(raw_lines):
+            m = mask(cur).rstrip()
+            if m.endswith("\\"):
+                cur = cur.rstrip()[:-1].rstrip() + " " + raw_lines[i]
+            elif m.endswith(("&&", "||", "|")):
+                cur = cur + " " + raw_lines[i]
+            else:
+                break
+            i += 1
+        hm = heredoc_re.search(mask(cur))
+        if hm:
+            here = (bool(hm.group(1)), hm.group(3))
+        res.append((cur, False))
+    return res
+def cuts_flow(tail, ahead):
+    """¿El fallo de la comprobación corta el flujo hacia el rm?"""
+    t = tail.lstrip()
+    if t.startswith("||"):
+        r = t[2:].lstrip()
+        if re.match(r'(?:exit|return|die|abort)\b', r):
+            return True
+        if r.startswith("{"):
+            blk = re.sub(r'\$\{[^}]*\}', '', r + " " + ahead).split("}")[0]
+            return bool(cut_re.search(blk))
+        return False
+    if t.startswith("&&"):
+        r = t[2:]
+        return bool(re.search(r'\brm\b', r)) or cuts_flow(r[r.find("||"):] if "||" in r else "", ahead)
+    return False
+def count_calls(M, L, ahead):
+    """(posición, variables) de las comprobaciones cuyo fallo corta el flujo."""
+    found = []
+    for m in re.finditer(r'\brequire_contained\b', M):
+        s, e = m.start(), m.end()
+        seg = re.split(r';|(?<!&)&(?!&)', M[:s])[-1]
+        seg = re.sub(r'^\s*(?:(?:then|do|else)\b|[{(])\s*', '', seg)
+        pre = seg.rstrip()
+        if "||" in seg or re.search(r'(?<!\|)\|(?!\|)', seg):
+            continue
+        k = re.search(r'&&|\|\||;|\||&|\brm\b', M[e:])
+        k = k.start() if k else len(M) - e
+        tail = M[e + k:]
+        if pre.endswith("!"):
+            win = re.split(r'\bfi\b', tail + " " + ahead)[0]
+            ok = bool(cut_re.search(win) or re.search(r'\b(?:continue|break)\b', win))
+        elif pre == "" or pre.endswith("&&"):
+            ok = cuts_flow(tail, ahead)
+        else:
+            ok = False
+        if ok:
+            found.append((s, re.findall(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)', L[e:e + k])))
+    return found
 pairs = set()
-base =os.path.join(root, "scripts")
+base = os.path.join(root, "scripts")
 for dp, dns, fns in os.walk(base):
     dns[:] = sorted(d for d in dns if d not in ("node_modules", ".git", "__pycache__"))
     for fn in sorted(fns):
@@ -63,25 +132,26 @@ for dp, dns, fns in os.walk(base):
             continue
         try:
             with open(full, encoding="utf-8") as fh:
-                lines = fh.read().splitlines()
+                lines = logical_lines(fh.read().splitlines())
         except (UnicodeDecodeError, OSError):
             continue
         contained = set()
-        for raw in lines:
-            line = strip_comment(raw)
-            # Primero lo que esta línea deja contenido; un rm en la misma línea
-            # después de la comprobación (`require_contained … && rm -rf …`) cuenta.
-            # Solo cuenta una invocación real (inicio de orden, no comentario,
-            # cadena ni argumento de echo) cuyo fallo no se ignora.
-            for m in call_re.finditer(line):
-                args = re.split(r'&&|\|\||;|\||\brm\b', m.group(1))[0]
-                if ignored_re.match(m.group(1)[len(args):]):
-                    continue
-                for v in re.findall(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)', args):
-                    contained.add(v)
-            for v in rm_re.findall(line):
-                if v not in contained:
+        for idx, (raw, in_here) in enumerate(lines):
+            M = mask(raw)
+            line = raw[:len(M)]
+            calls = []
+            if not in_here:
+                # Solo cuenta una invocación real (inicio de orden; no comentario,
+                # cadena, heredoc ni argumento de echo) cuyo fallo corta el flujo
+                # hacia el rm. Un rm en la misma línea tras la comprobación cuenta.
+                ahead = " ".join(mask(x[0]) for x in lines[idx + 1:idx + 7])
+                calls = count_calls(M, line, ahead)
+            for rm in rm_re.finditer(line):
+                v = rm.group(1)
+                if v not in contained and not any(pos < rm.start() and v in vs for pos, vs in calls):
                     pairs.add((rel, v))
+            for pos, vs in calls:
+                contained.update(vs)
 for rel, v in sorted(pairs):
     print(f"{rel}\t{v}")
 PY

@@ -218,6 +218,14 @@ _lint_pasa() {
   _lint_falla 'true || require_contained "$ROOT" "$v"'
 }
 
+@test "lint P2-1: true || x && require_contained ... || exit (el || previo salta la comprobación) no cuenta" {
+  _lint_falla 'true || [ -n "$x" ] && require_contained "$ROOT" "$v" || exit 1'
+}
+
+@test "lint P2-1: una tubería previa a la comprobación no cuenta" {
+  _lint_falla 'echo hola | cat && require_contained "$ROOT" "$v" || exit 1'
+}
+
 @test "lint P2-1: require_contained en segundo plano (&) no cuenta" {
   _lint_falla 'require_contained "$ROOT" "$v" &'
 }
