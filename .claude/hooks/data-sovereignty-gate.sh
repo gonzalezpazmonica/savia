@@ -218,15 +218,26 @@ esac
 CLASSIFY="$PROJECT_DIR/scripts/sovereignty-classify.sh"
 DECIDE="$PROJECT_DIR/scripts/sovereignty-decide.sh"
 EMIT="$PROJECT_DIR/scripts/otel-emit.sh"
-if [[ -x "$CLASSIFY" ]] && [[ -x "$DECIDE" ]] && [[ ${#NORM_CONTENT} -gt 50 ]]; then
-  CLASS_OUT=$(printf '%s' "$NORM_CONTENT" | bash "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null)
-  # Fail-closed (L10): clasificador sin salida o con JSON inválido = BLOCK.
-  if [[ -z "$CLASS_OUT" ]] || ! echo "$CLASS_OUT" | jq -e . >/dev/null 2>&1; then
+if [[ ${#NORM_CONTENT} -gt 50 ]]; then
+  # Fail-closed (L10, F11): sin clasificador o decisor ejecutable = BLOCK.
+  if [[ ! -x "$CLASSIFY" ]] || [[ ! -x "$DECIDE" ]]; then
+    block_fallback "classifier_unavailable"
+  fi
+  CLASS_RC=0
+  CLASS_OUT=$(printf '%s' "$NORM_CONTENT" | bash "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
+  # Fail-closed (L10): fallo, sin salida o JSON inválido = BLOCK.
+  if [[ "$CLASS_RC" -ne 0 ]] || [[ -z "$CLASS_OUT" ]] || ! echo "$CLASS_OUT" | jq -e . >/dev/null 2>&1; then
     block_fallback "classifier_invalid_output"
   fi
   if true; then
     DEST="n4"; [[ "$IS_N1_DEST" == "true" ]] && DEST="n1"
-    DEC=$(printf '%s' "$CLASS_OUT" | bash "$DECIDE" --dest "$DEST" 2>/dev/null)
+    DEC_RC=0
+    DEC=$(printf '%s' "$CLASS_OUT" | bash "$DECIDE" --dest "$DEST" 2>/dev/null) || DEC_RC=$?
+    # Fail-closed (F11): el decisor sale con 1 cuando decide BLOCK (JSON válido);
+    # cualquier otro código distinto de 0, o salida != 0 con otra acción, = BLOCK.
+    if [[ "$DEC_RC" -ne 0 ]] && [[ "$(printf '%s' "$DEC" | jq -r '.action // empty' 2>/dev/null)" != "BLOCK" ]]; then
+      block_fallback "classifier_decider_failed"
+    fi
     # Fail-closed (L10): sin defecto permisivo; salida vacía, sin action o
     # desconocida se trata como BLOCK (ver rama final del case).
     ACTION=$(printf '%s' "$DEC" | jq -r '.action // empty' 2>/dev/null)

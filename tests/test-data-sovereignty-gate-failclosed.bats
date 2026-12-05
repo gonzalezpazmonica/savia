@@ -92,3 +92,45 @@ classify() {
   run_hook
   [ "$status" -eq 0 ]
 }
+
+# Herramientas ausentes o que fallan con salida válida (revisión Codex F11, P1).
+@test "clasificador ausente: el gate deniega" {
+  decide 'echo "{\"action\":\"ALLOW\"}"'
+  rm -f "$P/scripts/sovereignty-classify.sh"
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "clasificador no ejecutable: el gate deniega" {
+  decide 'echo "{\"action\":\"ALLOW\"}"'
+  chmod -x "$P/scripts/sovereignty-classify.sh"
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "decisor ausente: el gate deniega" {
+  rm -f "$P/scripts/sovereignty-decide.sh"
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "decisor no ejecutable: el gate deniega" {
+  decide 'echo "{\"action\":\"ALLOW\"}"'
+  chmod -x "$P/scripts/sovereignty-decide.sh"
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "clasificador con JSON válido pero exit 1: el gate deniega" {
+  classify 'cat >/dev/null; echo "{\"label\":\"public\",\"confidence\":0.9}"; exit 1'
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "decisor con ALLOW válido pero exit 1: el gate deniega" {
+  decide 'echo "{\"action\":\"ALLOW\"}"; exit 1'
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "contenido corto sin herramientas: el gate sigue permitiendo" {
+  rm -f "$P/scripts/sovereignty-classify.sh"
+  local input
+  input="$(jq -nc '{tool_name:"Write",tool_input:{file_path:"docs/p.md",content:"corto"}}')"
+  run bash -c 'printf "%s" "$1" | bash "$2"' _ "$input" "$REPO/.claude/hooks/data-sovereignty-gate.sh"
+  [ "$status" -eq 0 ]
+}
