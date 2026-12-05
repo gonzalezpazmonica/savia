@@ -110,7 +110,10 @@ problems, seen, ups, spaces = [], {}, set(), {}
 
 
 def verdict(reg, payload):
-    ws = spaces.setdefault(reg, t.build_workspace(table, {"registry": reg}))
+    # setdefault evaluaría build_workspace en cada llamada y dejaría huérfano un workspace por veredicto.
+    if reg not in spaces:
+        spaces[reg] = t.build_workspace(table, {"registry": reg})
+    ws = spaces[reg]
     data = json.dumps(t.sub(payload, ws))
     if (reg, data) not in seen:
         env["CLAUDE_PROJECT_DIR"] = ws
