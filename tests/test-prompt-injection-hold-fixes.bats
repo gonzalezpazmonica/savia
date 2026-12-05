@@ -349,3 +349,22 @@ _mk_probe() {
     printf '%s\n' "${expected[@]}" | grep -qx "bash:$i ${want[$i]}" || { echo "caso $i: ${cmds[$i]}"; printf '%s\n' "${expected[@]}"; return 1; }
   done
 }
+
+# ── HOLD fusion5 (PR 1773): stdin vacío no puede dar paso al hook ───────────────
+@test "fusion5-P2: stdin vacío (no tty) → fail-closed rc=2" {
+  run bash -c 'printf "" | bash "$1"' _ "$HOOK"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"fail-closed"* ]]
+}
+@test "fusion5-P2: stdin /dev/null → fail-closed rc=2" {
+  run bash "$HOOK" < /dev/null
+  [ "$status" -eq 2 ]
+}
+@test "fusion5-P2: stdin solo con espacios → fail-closed rc=2" {
+  run bash -c 'printf "  \n" | bash "$1"' _ "$HOOK"
+  [ "$status" -eq 2 ]
+}
+@test "fusion5-P2: entrada válida benigna sigue pasando" {
+  run bash -c 'jq -cn "{hook_event_name:\"PreToolUse\",tool_name:\"Read\",tool_input:{file_path:\"/nonexistent/x.txt\"}}" | bash "$1"' _ "$HOOK"
+  [ "$status" -eq 0 ]
+}

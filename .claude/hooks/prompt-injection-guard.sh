@@ -40,7 +40,12 @@ if [[ ! -t 0 ]]; then
     INPUT=$(cat 2>/dev/null) || true
   fi
 fi
-[[ -z "$INPUT" ]] && exit 0
+# stdin vacío con tubería/redirección no es «nada que escanear»: es una entrada ilegible → fail-closed.
+# Solo una invocación interactiva (tty) sin datos pasa sin escanear.
+if [[ -z "$INPUT" ]]; then
+  [[ -t 0 ]] && exit 0
+  _fail_closed "entrada vacía en stdin (nada que escanear)"
+fi
 
 [[ -f "$SCANNER" ]] || _fail_closed "falta el motor de escaneo ($SCANNER)"
 command -v python3 >/dev/null 2>&1 || _fail_closed "python3 no está disponible"

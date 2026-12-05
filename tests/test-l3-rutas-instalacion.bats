@@ -181,3 +181,8 @@ EOF
   run grep -nE 'bash -c "' "$REPO/scripts/overnight-sprint-state.sh"
   [[ "$status" -ne 0 ]]
 }
+
+@test "remote: sin nombre de persona fijo como usuario por defecto (fusion5 P2)" {
+  run grep -n -i -w "monica" "$REPO/scripts/setup-savia-remote.sh"
+  [ "$status" -eq 1 ]
+}
