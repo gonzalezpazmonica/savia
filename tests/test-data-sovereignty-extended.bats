@@ -183,7 +183,7 @@ setup() {
 }
 
 @test "FIX-C2: .opencode/hooks/ IS whitelisted (hook code triggers false positives)" {
-  INPUT='{"tool_input":{"file_path":"/workspace/.opencode/hooks/my-custom-hook.sh","content":"AKIAIOSFODNN7REALKEY1"}}'
+  INPUT='{"tool_input":{"file_path":"'"$CLAUDE_PROJECT_DIR"'/.opencode/hooks/my-custom-hook.sh","content":"AKIAIOSFODNN7REALKEY1"}}'
   run bash -c "echo '$INPUT' | bash $GATE"
   [ "$status" -eq 0 ]
 }
@@ -219,7 +219,7 @@ setup() {
 }
 
 @test "FIX-C2: specific data-sovereignty files ARE still whitelisted" {
-  INPUT='{"tool_input":{"file_path":"/workspace/scripts/ollama-classify.sh","content":"jdbc:mysql example pattern detection"}}'
+  INPUT='{"tool_input":{"file_path":"'"$CLAUDE_PROJECT_DIR"'/scripts/ollama-classify.sh","content":"jdbc:mysql example pattern detection"}}'
   run bash -c "echo '$INPUT' | bash $GATE"
   [ "$status" -eq 0 ]
 }
