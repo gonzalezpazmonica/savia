@@ -8,6 +8,7 @@ FO1	.claude/hooks/agents-md-auto-regenerate.sh	diff_out=$(git diff -- AGENTS.md 
 FO1	.claude/hooks/cache-hygiene-hook.sh	_log() { mkdir -p "$(dirname "$LOG")"; printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo '?')" "$1" >> "$LOG" 2>/dev/null || true; }
 FO2	.claude/hooks/data-sovereignty-gate.sh	ACTION=$(printf '%s' "$DEC" | jq -r '.action // "ALLOW"' 2>/dev/null)
 FO3	.claude/hooks/data-sovereignty-gate.sh	ALLOW|*)
+FO4	.claude/hooks/lib/dome_guard.py	except Exception: # noqa: BLE001 — sin concesión se decide como antes (falla cerrado)
 FO4	.claude/hooks/lib/dome_guard.py	except FileExistsError:
 FO4	.claude/hooks/lib/dome_guard.py	except FileNotFoundError:
 FO4	.claude/hooks/lib/dome_guard.py	except OSError:

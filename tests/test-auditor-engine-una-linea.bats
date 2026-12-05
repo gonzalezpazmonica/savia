@@ -12,7 +12,7 @@ SCRIPT="scripts/test-auditor-engine.py"
 
 # Ficheros cuyo `grep -cE '^@test '` no es el número real de tests, por razones ajenas al motor.
 # Formato: ruta<TAB>motivo. Cualquier otra discrepancia hace fallar el invariante.
-EXCLUDED_COUNT=$'tests/structure/test-se404-g13-v2.bats\tun @test generado dentro de un heredoc (cat > … <<\'T\') que grep cuenta y no es un test del fichero'$'\ntests/test-mutation-audit-git.bats\ttres @test de la suite de prueba generada dentro de un heredoc (cat > … <<\'EOF\') que grep cuenta y no son tests del fichero'
+EXCLUDED_COUNT=$'tests/structure/test-se404-g13-v2.bats\tun @test generado dentro de un heredoc (cat > … <<\'T\') que grep cuenta y no es un test del fichero'
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
