@@ -6,6 +6,7 @@ SCRIPT="scripts/merge-sprint.sh"
 
 setup() {
   TMPDIR_T="$(mktemp -d)"
+  export MERGE_SPRINT_TEST_MODE=2
   export MERGE_SPRINT_HOME="$TMPDIR_T/state"
   export MERGE_SPRINT_POLICY="$TMPDIR_T/policy.conf"
   export MERGE_SPRINT_POLL_S=0 MERGE_SPRINT_MAIN_POLLS=2 MERGE_SPRINT_CI_POLLS=1 MERGE_SPRINT_CI_SETTLE_S=0
@@ -101,7 +102,7 @@ regrant() {  # grant nuevo sobre el mismo manifiesto: un sprint parado solo se r
 }
 
 plan_and_grant() {
-  run bash "$SCRIPT" plan; [ "$status" -eq 0 ]
+  run bash "$SCRIPT" plan; [ "$status" -eq 0 ] || { echo "plan falló ($status): $output"; return 1; }
   local d; d=$(echo "$output" | sed -n 's/^digest: //p')
   run bash "$SCRIPT" grant "$d"; [ "$status" -eq 0 ]
 }
@@ -1218,13 +1219,13 @@ safe_line() { echo "JUDGE: SAFE pr=$1 from=$H0 to=$H1 judge=${2:-judge-agent} fi
   grep -q '"reason":"judge_fix_author"' "$MERGE_SPRINT_HOME/ledger.jsonl"
 }
 
-@test "AC-12 block: veredicto registrado después del plazo para el sprint" {
+@test "MERGE_SPRINT_JUDGE_MIN cambiado tras plan aborta el run" {
   judge_setup 151
-  sleep 1; verdict 151 "$(safe_line 151)"
   export MERGE_SPRINT_JUDGE_MIN=0
+  verdict 151 "$(safe_line 151)"
   run bash "$SCRIPT" run
   [ "$status" -eq 5 ]
-  grep -q '"reason":"judge_plazo"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+  grep -q '"reason":"judge_min_distinto"' "$MERGE_SPRINT_HOME/ledger.jsonl"
   [ ! -e "$FAKE/merged" ]
 }
 

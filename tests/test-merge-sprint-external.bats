@@ -5,6 +5,7 @@ RISK_TIER="${RISK_TIER_SCRIPT:-scripts/risk-tier.py}"
 
 setup() {
   T="$(mktemp -d)"
+  export MERGE_SPRINT_TEST_MODE=2
   export T
   export MERGE_SPRINT_HOME="$T/state" MERGE_SPRINT_POLICY="$T/policy" REPO=owner/repo
   printf 'allowed_tiers=1,2,3,4\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\nexternal_model=test-model\nexternal_max_per_day=4\nexternal_timeout_min=1\n' > "$MERGE_SPRINT_POLICY"

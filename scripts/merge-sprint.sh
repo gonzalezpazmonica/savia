@@ -21,19 +21,35 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HOME_MS="${MERGE_SPRINT_HOME:-$HOME/.savia/merge-sprint}"
-POLICY="${MERGE_SPRINT_POLICY:-$ROOT/config/merge-sprint-policy.conf}"
-REPO="${MERGE_SPRINT_REPO:-gonzalezpazmonica/savia}"
-GH="${GH:-gh}"
-ORCH="${MERGE_SPRINT_ORCHESTRATOR:-savia-orchestrator savia-orquestadora}"   # ids del orquestador, separados por espacios
-REG="$HOME_MS/reviews.jsonl"; JREG="$HOME_MS/judge.jsonl"; EREG="$HOME_MS/external.jsonl"; LEDGER="$HOME_MS/ledger.jsonl"; GRANT="$HOME_MS/grant.json"
-STOPF="$HOME_MS/STOP"; MANIFEST="$HOME_MS/manifest.json"
-GITROOT="${MERGE_SPRINT_GIT_ROOT:-$ROOT}"     # repo git sobre el que se re-sincronizan las ramas
-RESYNC="${MERGE_SPRINT_RESYNC:-1}"           # v2: re-sync con main dentro de run (0 = solo v1)
-BASE="${MERGE_SPRINT_BASE:-main}"
-if [[ "${MERGE_SPRINT_TEST_MODE:-0}" == 1 ]]; then
+TEST_MODE="${MERGE_SPRINT_TEST_MODE:-0}"
+if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then
+  HOME_MS="${MERGE_SPRINT_HOME:-}"
+  POLICY="${MERGE_SPRINT_POLICY:-$ROOT/config/merge-sprint-policy.conf}"
+  REPO="${MERGE_SPRINT_REPO:-gonzalezpazmonica/savia}"
+  ORCH="${MERGE_SPRINT_ORCHESTRATOR:-savia-orchestrator savia-orquestadora}"
+  GITROOT="${MERGE_SPRINT_GIT_ROOT:-$ROOT}"
+  BASE="${MERGE_SPRINT_BASE:-main}"
+  RESYNC="${MERGE_SPRINT_RESYNC:-1}"
+else
+  # Production authority inputs come from this checkout and the canonical repository.
+  # Environment values must not redirect policy, repository, base, or git operations.
+  HOME_MS="$HOME/.savia/merge-sprint"
+  POLICY="$ROOT/config/merge-sprint-policy.conf"
+  REPO="gonzalezpazmonica/savia"
+  ORCH="savia-orchestrator savia-orquestadora"
+  GITROOT="$ROOT"
+  BASE=main
+  RESYNC=1
+fi
+if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then GH="${GH:-gh}"; else GH=gh; fi
+if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then
+  JUDGE_MIN="${MERGE_SPRINT_JUDGE_MIN:-60}"
+else
+  JUDGE_MIN=60
+fi
+if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then
   # In tests only, callers may supply a fixture after the temporary HOME_MS check above.
-  DELEGATION_CONFIG="${MERGE_SPRINT_APPROVAL_POLICY:-}"
+  DELEGATION_CONFIG="${MERGE_SPRINT_APPROVAL_POLICY:-$ROOT/config/merge-sprint-approval-policy.json}"
 else
   # Approval authority is loaded only from this fixed, ignored installation file.
   # Environment variables cannot redirect the verifier to an agent-created repository/config.
@@ -46,11 +62,19 @@ die() { echo "merge-sprint: $*" >&2; exit "${2:-1}"; }
 is_orch() { [[ " $ORCH " == *" $1 "* ]]; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 sha() { sha256sum | cut -d' ' -f1; }
-case "${MERGE_SPRINT_TEST_MODE:-0}" in
-  0) ;;
-  1)
+case "$TEST_MODE" in
+  0|1|2)
+    if [[ "$TEST_MODE" == 0 && -n "${MERGE_SPRINT_HOME:-}" ]]; then
+      # A caller may isolate state without entering fixture mode only under a validated temporary directory.
+      TEST_HOME="$MERGE_SPRINT_HOME"
+    elif [[ "$TEST_MODE" != 0 ]]; then
+      TEST_HOME="${MERGE_SPRINT_HOME:-}"
+    else
+      TEST_HOME=""
+    fi
+    if [[ -n "$TEST_HOME" ]]; then
     [[ -n "${MERGE_SPRINT_HOME:-}" ]] || die "modo de prueba requiere MERGE_SPRINT_HOME temporal explícito" 3
-    python3 - "${MERGE_SPRINT_HOME}" "${TMPDIR:-/tmp}" <<'PY' || die "modo de prueba requiere MERGE_SPRINT_HOME temporal explícito" 3
+    python3 - "$TEST_HOME" "${TMPDIR:-/tmp}" <<'PY' || die "modo de prueba requiere MERGE_SPRINT_HOME temporal explícito" 3
 from pathlib import Path
 import sys
 try:
@@ -66,9 +90,31 @@ try:
 except Exception:
     sys.exit(1)
 PY
+      HOME_MS="$TEST_HOME"
+    elif [[ "$TEST_MODE" != 0 ]]; then
+      die "modo de prueba requiere MERGE_SPRINT_HOME temporal explícito" 3
+    fi
+    case "${1:-}" in
+      plan|run|external-review|external-check|policy-*) NEED_FAKE_GH=1 ;;
+      *) NEED_FAKE_GH=0 ;;
+    esac
+    if [[ "$TEST_MODE" == 2 && "$NEED_FAKE_GH" == 1 ]]; then
+      python3 - "${GH:-gh}" "${TMPDIR:-/tmp}" <<'PY' || die "modo fixture requiere GH falso bajo TMPDIR" 3
+from pathlib import Path
+import shutil,sys
+p=Path(sys.argv[1])
+resolved=Path(shutil.which(str(p)) or p).resolve(strict=False)
+tmp=Path(sys.argv[2]).resolve(strict=True)
+try: resolved.relative_to(tmp)
+except Exception: sys.exit(1)
+if not resolved.is_file(): sys.exit(1)
+PY
+    fi
     ;;
-  *) die "MERGE_SPRINT_TEST_MODE inválido: use 0 o 1" 3 ;;
+  *) die "MERGE_SPRINT_TEST_MODE inválido: use 0, 1 o 2" 3 ;;
 esac
+REG="$HOME_MS/reviews.jsonl"; JREG="$HOME_MS/judge.jsonl"; EREG="$HOME_MS/external.jsonl"; LEDGER="$HOME_MS/ledger.jsonl"; GRANT="$HOME_MS/grant.json"
+STOPF="$HOME_MS/STOP"; MANIFEST="$HOME_MS/manifest.json"
 mkdir -p "$HOME_MS" && chmod 700 "$HOME_MS"
 
 policy() {  # policy <clave> → valor; fail-closed si falta el fichero o la clave
@@ -83,9 +129,40 @@ policy_optional() {  # policy_optional <clave> → valor vacío si el campo toda
   awk -F'=' -v k="$1" '$1==k {sub(/^[^=]*=/,""); print; found=1; exit} END {if (!found) print ""}' "$POLICY"
 }
 
+main_policy_digest() {  # el pin de delegación solo procede del ref de autoridad actualizado, nunca del worktree
+  local value
+  value=$(git -C "$GITROOT" show "origin/main:config/merge-sprint-policy.conf" 2>/dev/null) || return 1
+  awk -F= '$1=="delegation_policy_sha256" {sub(/^[^=]*=/,""); print; found++} END {if (found != 1) exit 1}' <<<"$value"
+}
+
+delegation_digest_guard() {  # compara el pin del manifiesto con origin/main antes de ejecutar y de cada merge
+  local pinned current
+  pinned=$(python3 - "$MANIFEST" <<'PY'
+import json,sys
+try:
+    value=json.load(open(sys.argv[1])).get("delegation_policy_sha256")
+    if not isinstance(value,str): raise ValueError()
+    print(value)
+except Exception:
+    sys.exit(1)
+PY
+  ) || return 1
+  if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then
+    current=$(policy_optional delegation_policy_sha256) || return 1
+  else
+    git -C "$GITROOT" fetch -q origin 2>/dev/null || return 1
+    current=$(main_policy_digest) || return 1
+  fi
+  [[ "$pinned" == "$current" ]]
+}
+
 delegation_policy_enabled() {  # activa solo con digest versionado y coincidencia byte a byte
   local expected actual
-  expected=$(policy_optional delegation_policy_sha256) || die "no se pudo leer delegation_policy_sha256" 2
+  if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then
+    expected=$(policy_optional delegation_policy_sha256) || die "no se pudo leer delegation_policy_sha256" 2
+  else
+    expected=$(main_policy_digest) || die "no se pudo leer delegation_policy_sha256 desde origin/main" 2
+  fi
   [[ -n "$expected" ]] || return 1
   [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || die "delegation_policy_sha256 inválido" 3
   [[ -n "$DELEGATION_CONFIG" && -r "$DELEGATION_CONFIG" ]] || die "digest de delegación fijado pero falta la política SE-488" 3
@@ -96,7 +173,8 @@ delegation_policy_enabled() {  # activa solo con digest versionado y coincidenci
 }
 
 queue_mode() {  # 0 si el modo cola está activo; la variable manda sobre la política; fail-closed ante otro valor
-  local v="${MERGE_SPRINT_QUEUE:-}"
+  local v=""
+  [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]] && v="${MERGE_SPRINT_QUEUE:-}"
   if [[ -z "$v" ]]; then
     [[ -f "$POLICY" ]] || die "política ausente: $POLICY" 2
     v=$(awk -F'=' '$1=="merge_queue" {sub(/^[^=]*=/,""); print; exit}' "$POLICY"); v="${v:-0}"
@@ -445,7 +523,7 @@ PY
   fi
   install_cmd='sudo install -o root -g root -m 0755 "$(command -v codex)" /usr/local/bin/codex'
   [[ -x "$bin" ]] || die "Codex debe estar instalado y ser ejecutable; instala o reinstala con: $install_cmd" 7
-  if [[ "${MERGE_SPRINT_TEST_MODE:-0}" != 1 ]]; then
+  if [[ "$TEST_MODE" != 1 ]]; then
     local owner
     owner=$(stat -c '%u' -- "$bin" 2>/dev/null) || die "no se pudo comprobar el propietario de Codex; instala o reinstala con: $install_cmd" 7
     [[ "$owner" == 0 ]] || die "Codex debe ser propiedad de root; instala o reinstala con: $install_cmd" 7
@@ -643,11 +721,17 @@ PY
 cmd_plan() {
   verify_chain "$REG" || die "registro de revisiones manipulado" 4
   verify_chain "$EREG" || die "registro externo manipulado" 4
+  local policy_digest
+  if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then
+    policy_digest=$(policy_optional delegation_policy_sha256) || die "no se pudo leer delegation_policy_sha256" 2
+  else
+    git -C "$GITROOT" fetch -q origin 2>/dev/null || die "no se pudo actualizar origin/main" 4
+    policy_digest=$(main_policy_digest) || die "no se pudo leer delegation_policy_sha256 desde origin/main" 4
+  fi
   if delegation_policy_enabled; then
     DELEGATION_JSON=$(delegation_check) || die "delegación SE-488 no verificable: $DELEGATION_JSON" 3
     DELEGATED=1; delegation_load_fields || die "recibo de delegación mal formado" 3
   fi
-  git -C "$GITROOT" fetch -q origin 2>/dev/null
   clean_labels
   local max_prs allowed; max_prs=$(policy max_prs) || exit 2; allowed=$(policy allowed_tiers) || exit 2
   (( DELEGATED == 0 )) || allowed="1,2,3,4"
@@ -727,8 +811,10 @@ PY
   python3 -c 'import json,sys; a=json.loads(sys.argv[1])[:int(sys.argv[2])]; o=json.loads(sys.argv[11])
 print(json.dumps({"repo":sys.argv[3],"base":sys.argv[4],"runner_blob":sys.argv[5],"classifier_blob":sys.argv[6],
  "f5_blob":sys.argv[8],"resolver_blob":sys.argv[9],"main_commit":sys.argv[10],"required_checks":sys.argv[7].splitlines(),"prs":a,
+ "delegation_policy_sha256":sys.argv[12],
+ "judge_min":int(sys.argv[13]),
  "order":o["order"],"collisions":o["collisions"]},sort_keys=True,separators=(",",":")))' \
-    "$out" "$max_prs" "$REPO" "$BASE" "$rb" "$cb" "$req" "$fb" "$rsb" "$mc" "$ord" > "$MANIFEST"
+    "$out" "$max_prs" "$REPO" "$BASE" "$rb" "$cb" "$req" "$fb" "$rsb" "$mc" "$ord" "$policy_digest" "$JUDGE_MIN" > "$MANIFEST"
   if (( DELEGATED )); then
     python3 - "$MANIFEST" "$DELEGATION_JSON" <<'PY' || die "no se pudo fijar el recibo de delegación en el manifiesto" 4
 import json,sys
@@ -1409,7 +1495,7 @@ judge_request() {  # judge_request <pr> <H0> <H1> <T> <tier> → escribe la soli
 }
 
 judge_verdict() {  # judge_verdict <request> → SAFE:<hash> | PENDING | STOP:<motivo>
-  python3 - "$JREG" "$1" "$ORCH" "${MERGE_SPRINT_JUDGE_MIN:-60}" <<'PY'
+  python3 - "$JREG" "$1" "$ORCH" "$JUDGE_MIN" <<'PY'
 import hashlib, json, os, re, sys, time
 jreg, reqf, orch, minutes = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 q = json.load(open(reqf)); deadline = q["requested_epoch"] + minutes * 60
@@ -1608,6 +1694,7 @@ try_merge() {  # try_merge <pr> <head> <tier> [to] → RESULT=merged|awaiting_ju
     fi
     # Último punto antes del merge: la cabeza que se va a fusionar (tras resync o espera de CI) no puede tener HOLD.
     hold_blocks "$pr" "$head" "$cur" && { RESULT=revision; return; }
+    delegation_digest_guard || anomaly delegation_policy_cambiada "$pr"
     if merge_at "$pr" "$cur"; then CUR="$cur"; RESULT=merged; [[ "$QUEUE" == 1 ]] && RESULT=queued; return; fi
     RESULT=$FAIL
     if [[ "$RESYNC" == 1 && "$QUEUE" != 1 && ( "$FAIL" == *:DIRTY || "$FAIL" == *:BEHIND ) ]]; then
@@ -1646,6 +1733,7 @@ cmd_run() {
     # Solicitudes al juez acotadas a este grant (§2.7): las de grants anteriores nunca se reutilizan.
     GRANT_ID=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("id") or d["digest"][:12])' "$GRANT")
   fi
+  delegation_digest_guard || die "la política de delegación de origin/main cambió desde planificar" 3
   JDIR="$HOME_MS/judge/$GRANT_ID"
   local allowed; allowed=$(policy allowed_tiers) || exit 2; (( DELEGATED == 0 )) || allowed="1,2,3,4"
   stop_gate   # un sprint parado (anomalía o main no verde) no se reanuda con el mismo grant
@@ -1655,6 +1743,7 @@ cmd_run() {
   ledger event=RUN digest="$DIGEST" mode="$( [[ "$QUEUE" == 1 ]] && echo cola || echo serie )" candidates="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["prs"]))' "$MANIFEST")" "${run_receipt[@]}"
   # La base de la equivalencia y del juez es la congelada en el manifiesto, no la del entorno.
   [[ "$(mf base)" == "$BASE" ]] || anomaly base_distinta
+  [[ "$(mf judge_min)" == "$JUDGE_MIN" ]] || anomaly judge_min_distinto
   # El ejecutor, el clasificador y las reservas F5 que corren deben ser los blobs congelados en el manifiesto (AC-17).
   [[ "$(git hash-object "$ROOT/scripts/merge-sprint.sh")" == "$(mf runner_blob)" ]] || anomaly blob_ejecutor
   [[ "$(git hash-object "$ROOT/scripts/risk-tier.py")" == "$(mf classifier_blob)" ]] || anomaly blob_clasificador
@@ -1838,7 +1927,8 @@ case "${1:-}" in
   report) cmd_report ;;
   # SE-512 S1: grant de política (plan, petición de aprobación SE-488 y verificación). Sin run ni fusiones.
   policy-plan|policy-request|policy-verify) sub="${1#policy-}"; shift
-    MERGE_SPRINT_HOME="$HOME_MS" MERGE_SPRINT_GIT_ROOT="$GITROOT" GH="$GH" exec python3 "$ROOT/scripts/merge-sprint-policy.py" "$sub" "$@" ;;
+    MERGE_SPRINT_HOME="$HOME_MS" MERGE_SPRINT_GIT_ROOT="$GITROOT" MERGE_SPRINT_ORCHESTRATOR="$ORCH" GH="$GH" \
+      exec python3 "$ROOT/scripts/merge-sprint-policy.py" "$sub" "$@" ;;
   verify-ledger) verify_chain "$LEDGER" && verify_chain "$REG" && verify_chain "$JREG" && verify_chain "$EREG" && echo "íntegro" || die "cadena rota" 4 ;;
   *) die "uso: merge-sprint.sh review-register|external-review|external-check|plan|grant|run|status|stop|revoke|report|verify-ledger|policy-plan|policy-request|policy-verify" ;;
 esac

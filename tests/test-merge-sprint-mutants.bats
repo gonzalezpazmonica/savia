@@ -8,6 +8,7 @@ SCRIPT="scripts/merge-sprint.sh"
 
 setup() {
   TMPDIR_T="$(mktemp -d)"
+  export MERGE_SPRINT_TEST_MODE=2
   export MERGE_SPRINT_HOME="$TMPDIR_T/state"
   export MERGE_SPRINT_POLICY="$TMPDIR_T/policy.conf"
   export MERGE_SPRINT_POLL_S=0 MERGE_SPRINT_MAIN_POLLS=2 MERGE_SPRINT_CI_POLLS=1 MERGE_SPRINT_CI_SETTLE_S=0

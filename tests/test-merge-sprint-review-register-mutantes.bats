@@ -9,10 +9,14 @@ SCRIPT="scripts/merge-sprint.sh"
 
 setup() {
   TMPDIR_T="$(mktemp -d)"
+  export MERGE_SPRINT_TEST_MODE=2
   export MERGE_SPRINT_HOME="$TMPDIR_T/state"
   export MERGE_SPRINT_POLICY="$TMPDIR_T/policy.conf"
   printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
-  export GH=false   # cualquier llamada a GitHub falla: estos tests no deben necesitarla
+  mkdir -p "$TMPDIR_T/bin"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$TMPDIR_T/bin/gh"
+  chmod +x "$TMPDIR_T/bin/gh"
+  export GH="$TMPDIR_T/bin/gh"   # cualquier llamada a GitHub falla: estos tests no deben necesitarla
   REG="$MERGE_SPRINT_HOME/reviews.jsonl"
 }
 
