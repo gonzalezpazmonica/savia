@@ -7,9 +7,11 @@
 # scripts/path-contain.baseline (líneas `fichero<TAB>VAR`):
 #   - un par nuevo, fuera de la lista base        → FALLO (exit 1)
 #   - una entrada de la lista base que ya no casa → AVISO (exit 0)
-# La lista base solo debe encoger: no se añaden entradas para que pase.
+# La lista base solo debe encoger: no se añaden entradas para que pase. Con
+# --base-ref REF (p. ej. origin/main) se exige: una entrada que no estuviera ya
+# en la lista base de REF → FALLO; una REF ilegible → FALLO (falla cerrado).
 #
-# Uso: path-contain-lint.sh [--root DIR] [--print-current]
+# Uso: path-contain-lint.sh [--root DIR] [--print-current] [--base-ref REF]
 set -uo pipefail
 # sort y comm deben ordenar igual: en es_ES/en_US discrepan con el tabulador y
 # comm compara mal. Orden de bytes siempre.
@@ -17,11 +19,13 @@ export LC_ALL=C
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PRINT=0
+BASE_REF=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --root) ROOT="$2"; shift 2 ;;
     --print-current) PRINT=1; shift ;;
-    *) echo "uso: $0 [--root DIR] [--print-current]" >&2; exit 2 ;;
+    --base-ref) BASE_REF="${2:?--base-ref necesita una referencia}"; shift 2 ;;
+    *) echo "uso: $0 [--root DIR] [--print-current] [--base-ref REF]" >&2; exit 2 ;;
   esac
 done
 
@@ -75,6 +79,21 @@ cur_pairs="$(printf '%s\n' "$current" | grep -v '^$' | sort -u)"
 
 new="$(comm -23 <(printf '%s\n' "$cur_pairs" | grep -v '^$') <(printf '%s\n' "$base_pairs" | grep -v '^$'))"
 stale="$(comm -13 <(printf '%s\n' "$cur_pairs" | grep -v '^$') <(printf '%s\n' "$base_pairs" | grep -v '^$'))"
+
+if [[ -n "$BASE_REF" ]]; then
+  ref_list="$(git -C "$ROOT" show "${BASE_REF}:scripts/path-contain.baseline" 2>/dev/null)" || {
+    echo "path-contain-lint: no se pudo leer scripts/path-contain.baseline en ${BASE_REF} (falla cerrado)" >&2
+    exit 1
+  }
+  ref_pairs="$(printf '%s\n' "$ref_list" | grep -vE '^[[:space:]]*(#|$)' | sort -u)"
+  grown="$(comm -23 <(printf '%s\n' "$base_pairs" | grep -v '^$') <(printf '%s\n' "$ref_pairs" | grep -v '^$'))"
+  if [[ -n "$grown" ]]; then
+    while IFS= read -r l; do
+      echo "FALLO: la lista base crece respecto a ${BASE_REF} (solo puede encoger): ${l}"
+    done <<<"$grown"
+    exit 1
+  fi
+fi
 
 if [[ -n "$stale" ]]; then
   while IFS= read -r l; do

@@ -170,14 +170,18 @@ HIGH_SEV=',"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S
   [[ "$output" == *"git fetch"* ]]
 }
 
-@test "P1-1: la línea base versionada cubre los 143 avisos reales del 2026-11-28" {
+# Contrato cambiado el 2026-12-05: el 2026-11-28 había 143 avisos altos; las subidas de versión
+# corrigieron 103 y quedan 40 vigentes (medido con el gate OSV). La línea base ya no cubre los 143:
+# cada excepción vigente debe ser uno de aquellos 143 (nada inventado) y sin duplicados.
+@test "P1-1: la línea base versionada es un subconjunto sin duplicados de los 143 avisos del 2026-11-28" {
   run python3 -I -c '
 import json, sys
 ids = {l.strip() for l in open(sys.argv[2]) if l.strip() and not l.startswith("#")}
-base = {e["id"] for e in json.load(open(sys.argv[1]))["exceptions"]}
-missing = sorted(ids - base)
-print(len(ids), "faltan:", missing[:5])
-sys.exit(1 if missing or len(ids) != 143 else 0)' \
+lista = [e["id"] for e in json.load(open(sys.argv[1]))["exceptions"]]
+base = set(lista)
+ajenos = sorted(base - ids)
+print(len(ids), len(lista), "ajenos:", ajenos[:5])
+sys.exit(1 if len(ids) != 143 or ajenos or len(lista) != len(base) or not lista else 0)' \
     "$ROOT/docs/security/osv-baseline.json" "$ROOT/tests/fixtures/se466-osv-bloqueantes-20261128.txt"
   [ "$status" -eq 0 ]
 }
@@ -187,10 +191,13 @@ sys.exit(1 if missing or len(ids) != 143 else 0)' \
 import importlib.util, sys
 from datetime import date
 s = importlib.util.spec_from_file_location("g", sys.argv[1]); g = importlib.util.module_from_spec(s); s.loader.exec_module(g)
-print(len(g.load_baseline(sys.argv[2], today=date(2026, 11, 28))))' \
+import json
+n = len(json.load(open(sys.argv[2]))["exceptions"])
+cargadas = len(g.load_baseline(sys.argv[2], today=date(2026, 12, 5)))
+print(cargadas if cargadas == n and n > 0 else -1)' \
     "$ROOT/scripts/osv-lockfile-audit.py" "$ROOT/docs/security/osv-baseline.json"
   [ "$status" -eq 0 ]
-  [ "$output" -ge 143 ]
+  [ "$output" -gt 0 ]
 }
 
 @test "P2-1: el CHANGELOG no promete que el check impida fusionar" {

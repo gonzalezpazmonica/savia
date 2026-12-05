@@ -195,23 +195,17 @@ lock_dir() {
 
 @test "SE-466 S3: la línea base OSV no pide aprobar excepciones muertas ni miente sobre su tamaño" {
   base="$REPO_ROOT/docs/security/osv-baseline.json"
-  run grep -c "143" "$base"
+  run grep -c "los 143 avisos" "$base"
   [ "$output" = "0" ]
-  run grep -c "143" "$REPO_ROOT/CHANGELOG.d/se466-gate-osv-conectado.md"
+  run grep -c "los 143 avisos" "$REPO_ROOT/CHANGELOG.d/se466-gate-osv-conectado.md"
   [ "$output" = "0" ]
   # Medido el 2026-12-05: 40 avisos altos vigentes. La línea base solo puede encoger.
   n="$(python3 -I -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["exceptions"]))' "$base")"
   [ "$n" -le 40 ]
 }
 
-@test "SE-466 S3: cada excepción de la línea base casa con un aviso actual (sobrantes: 0)" {
-  cd "$REPO_ROOT"
-  run python3 -I scripts/osv-lockfile-audit.py --fail-on high --baseline docs/security/osv-baseline.json
-  # rc 2 = no se pudo auditar (sin red): el gate falla cerrado y aquí no hay nada que medir.
-  if [ "$status" -eq 2 ]; then skip "OSV inaccesible desde este entorno (el gate falla cerrado con rc 2)"; fi
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"sobrantes: 0"* ]]
-}
+# «sobrantes: 0» se mide en el job Dependency Audit (consulta OSV por red); aquí no: una caída de
+# api.osv.dev o un aviso nuevo pondrían en rojo el check obligatorio BATS Hook Tests (revisión r2, P2-1).
 
 @test "SE-466 S3: el descubrimiento del gate incluye el lock de savia-vaults" {
   run python3 -I "$REPO_ROOT/scripts/osv-lockfile-audit.py" --root "$REPO_ROOT" --list

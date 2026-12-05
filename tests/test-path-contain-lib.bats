@@ -182,3 +182,46 @@ _fixture() {
   echo "$output"
   [[ "$status" -eq 0 ]]
 }
+
+# ── ratchet de la lista base (revisión de Codex, PR 1771) ────────────────────
+
+_repo_git() {
+  _fixture
+  printf '#!/bin/bash\nrm -rf "$vault_path"\n' > "${W}/repo/scripts/a.sh"
+  printf 'scripts/a.sh\tvault_path\n' > "${W}/repo/scripts/path-contain.baseline"
+  git -C "${W}/repo" init -q
+  git -C "${W}/repo" add -A
+  git -C "${W}/repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m base
+}
+
+@test "lint ratchet: una entrada añadida a la lista base respecto a la referencia falla" {
+  _repo_git
+  printf '#!/bin/bash\nrm -rf "$vault_path"\nrm -rf "$otro"\n' > "${W}/repo/scripts/a.sh"
+  printf 'scripts/a.sh\tvault_path\nscripts/a.sh\totro\n' > "${W}/repo/scripts/path-contain.baseline"
+  run bash "$LINT" --root "${W}/repo" --base-ref HEAD
+  [[ "$status" -ne 0 ]]
+  [[ "$output" == *"scripts/a.sh"*"otro"* ]]
+}
+
+@test "lint ratchet: una lista base igual o menor que la referencia pasa" {
+  _repo_git
+  run bash "$LINT" --root "${W}/repo" --base-ref HEAD
+  [[ "$status" -eq 0 ]]
+}
+
+@test "lint ratchet: una referencia ilegible falla cerrado" {
+  _repo_git
+  run bash "$LINT" --root "${W}/repo" --base-ref no-existe-esta-ref
+  [[ "$status" -ne 0 ]]
+}
+
+# ── ci-selector-propias-mutantes.sh: la guarda aborta, no solo omite el rm ──
+
+@test "mutantes: con W/m enlazado fuera, el script aborta sin escribir en el destino del enlace" {
+  mkdir -p "${W}/trabajo"
+  ln -s "${W}/fuera" "${W}/trabajo/m"
+  run bash "${REPO}/scripts/ci-selector-propias-mutantes.sh" "${W}/trabajo"
+  [[ "$status" -ne 0 ]]
+  [[ ! -e "${W}/fuera/tests" ]]
+  [[ ! -e "${W}/fuera/scripts" ]]
+}
