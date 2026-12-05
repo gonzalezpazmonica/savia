@@ -1,0 +1,9 @@
+{
+  "id": "SE-553",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "Reglas deny de la concesión de cúpula: proponerlas, verificarlas y avisar si faltan",
+  "evidence": "docs/propuestas/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md",
+  "note": "La concesión diaria de cúpula solo está protegida por reglas deny de la configuración del operador: instalador y perfil las proponen con aprobación, un chequeo las verifica y el doctor avisa. Límite declarado. Sin implementar; escenas sin confirmar."
+}
