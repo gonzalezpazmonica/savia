@@ -3,6 +3,7 @@ id: SE-549
 title: "SE-549 — Lista blanca de formas de invocar intérpretes en el gate de shell"
 status: PROPOSED
 drift_audit_exempt: true
+drift_audit_exempt_reason: "Sigue PROPOSED a propósito: los fragmentos CHANGELOG de shell_targets son endurecimientos intermedios de la lista negra, no la lista blanca que esta spec propone. Retirar la exención al implementarla."
 priority: P1
 developer_type: agent-single
 created: 2026-12-03

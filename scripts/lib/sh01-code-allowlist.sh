@@ -24,6 +24,8 @@ _C='([A-Z0-9_][A-Za-z0-9_]*)?'               # sufijo CamelCase/snake, nunca min
 _DL='(\.[a-z_][A-Za-z0-9_]*)*'               # segmentos de módulo: .parse, .path, .goto
 _NS='VSTS|Common|Scheduling|Effort|Priority|State|Title|Tags|Reason|Identity|Core|Storage|Blob|Web|Text|IO|Net|Http|Json|Linq|Collections|Generic|Threading|Tasks|Data|Security|Cloud|Auth|Graph|Id'
 _DS="(\\.(${_L}|[A-Z][A-Z0-9]+|[A-Z][a-z0-9]+([A-Z][a-z0-9]*)+|${_NS}))*"   # segmentos de espacio de nombres
+# Segmentos extra de lista cerrada para espacios de nombres de 3+ tramos (nunca un genérico Nombre.Apellido).
+_NS3='Extensions|Logging|Compression|LinkTypes|Hierarchy-(Forward|Reverse)|App|Blobs|List|Dictionary'
 # Claves de kwargs numéricos: lista cerrada.
 _K='timeout|retries|max_retries|default|port|limit|count|size|depth|level|verbose|workers|interval|delay|attempts|max|min|step|width|height|indent|maxsplit|offset|page|per_page|batch_size|n|i|j|k'
 # Sufijos técnicos admitidos tras una sigla (HTTPError, APIKey; nunca Httpson ni Restrepo).
@@ -48,7 +50,7 @@ SH01_CODE_PATTERNS=(
   # System.Collections.Generic.List<T>, System.LinkTypes.Hierarchy-Forward): dos o más segmentos
   # tras el prefijo. Una organización con TLD (Amazon.com, Google.org) tiene un solo segmento y la
   # filtra además el hook (ORG_TLD), así que sigue bloqueada.
-  "(Microsoft|System|Azure|Google|Amazon)(\\.[A-Za-z_][A-Za-z0-9_-]*){2,}(<[A-Za-z, ]+>|\\(\\))?"
+  "(Microsoft|System|Azure|Google|Amazon)(\\.(${_L}|[A-Z][A-Z0-9]+|[A-Z][a-z0-9]+([A-Z][a-z0-9]*)+|${_NS}|${_NS3})){2,}(<[A-Za-z, ]+>|\\(\\))?"
   'Hierarchy-(Forward|Reverse)' 'Dedupe?|HTTPServer|APIRouter|RESTful|ChromeDriver|websockets?-client'
   "(Start|Get|Stop)-Process" 'suppress_origin' 'iso8601'
   # siglas técnicas: la sigla sola o con un sufijo técnico de lista cerrada
