@@ -1,0 +1,14 @@
+BATS Tests	Run bats	2026-12-04T10:00:00.0000000Z ##[group]Run bats tests/test-foo.bats
+BATS Tests	Run bats	2026-12-04T10:00:00.0000001Z env:
+BATS Tests	Run bats	2026-12-04T10:00:00.0000002Z   SAVIA_REQUIRE_TS: 1
+BATS Tests	Run bats	2026-12-04T10:00:00.0000003Z   GITHUB_TOKEN: ***
+BATS Tests	Run bats	2026-12-04T10:00:00.0000004Z   CI: true
+BATS Tests	Run bats	2026-12-04T10:00:00.0000005Z ##[endgroup]
+BATS Tests	Run bats	2026-12-04T10:00:01.0000000Z 1..2
+BATS Tests	Run bats	2026-12-04T10:00:01.0000001Z ok 1 primer caso
+BATS Tests	Run bats	2026-12-04T10:00:01.0000002Z not ok 2 el parser rechaza (entrada) vacía
+BATS Tests	Run bats	2026-12-04T10:00:01.0000003Z # (in test file tests/test-foo.bats, line 42)
+BATS Tests	Run bats	2026-12-04T10:00:01.0000004Z #   `[ "$status" -eq 1 ]' failed
+BATS Tests	Run bats	2026-12-04T10:00:02.0000000Z not ok 3 segundo fallo
+BATS Tests	Run bats	2026-12-04T10:00:02.0000001Z # (in test file tests/test-foo.bats, line 60)
+BATS Tests	Run bats	2026-12-04T10:00:03.0000000Z ##[error]Process completed with exit code 1.
