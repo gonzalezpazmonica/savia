@@ -19,12 +19,14 @@ setup() {
   SRC_ROOT="$PWD"
   export TMPDIR="${BATS_TEST_TMPDIR:-/tmp}"
   R="$(mktemp -d "$TMPDIR/scg-XXXXXX")/repo"
-  mkdir -p "$R/scripts"
+  mkdir -p "$R/scripts/lib"
   git -C "$R" init -q -b main
   git -C "$R" config user.email t@example.invalid
   git -C "$R" config user.name t
   git -C "$R" config commit.gpgsign false
   cp "$SRC_ROOT/$GATE_SRC" "$R/scripts/standards-compliance-gate.sh"
+  # El gate contiene el temporal del escáner con esta librería (falla cerrado si falta).
+  cp "$SRC_ROOT/scripts/lib/path-contain.sh" "$R/scripts/lib/path-contain.sh"
 }
 
 # strict_scanner — escáner de main: admite --pr-base y declara hallazgos (exit 1).

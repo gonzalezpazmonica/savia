@@ -151,6 +151,22 @@ if echo "$conflicted" | grep -q '^CHANGELOG.md$'; then
 
   # Directorio propio por invocación: con /tmp fijo, resoluciones en paralelo se pisaban el CHANGELOG.
   tmpd=$(mktemp -d) || { echo "  ERROR: mktemp -d failed" >&2; git merge --abort; exit 3; }
+  # L13: contención del temporal. auto-rebase-open-prs.yml ejecuta este script desde una copia
+  # con solo tres ficheros (sin lib/): sin la librería, misma comprobación que require_contained.
+  if [[ -f "$_self_root/scripts/lib/path-contain.sh" ]]; then
+    # shellcheck source=lib/path-contain.sh
+    source "$_self_root/scripts/lib/path-contain.sh"
+  else
+    require_contained() {
+      local r p
+      r="$(realpath -m -- "${1:?}" 2>/dev/null)" && p="$(realpath -m -- "${2:?}" 2>/dev/null)" || return 1
+      [[ "$r" == /* && "$p" == /* ]] || return 1
+      [[ "$r" == "/" || "$p" == "$r" || "$p" == "$r/"* ]]
+    }
+  fi
+  if ! require_contained "${TMPDIR:-/tmp}" "$tmpd"; then
+    echo "  ERROR: temporal fuera de ${TMPDIR:-/tmp}: $tmpd" >&2; git merge --abort; exit 3
+  fi
   trap 'rm -rf -- "$tmpd"' EXIT
 
   # Save OURS and THEIRS versions.
