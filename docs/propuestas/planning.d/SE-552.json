@@ -1,0 +1,9 @@
+{
+  "id": "SE-552",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "Recibos de merge-sprint fieles al veredicto independiente ligado al SHA",
+  "evidence": "docs/propuestas/SE-552-recibos-de-merge-sprint-fieles-al-veredicto-independiente.md",
+  "note": "Precondición del estudio de ejecución verificable: auditor sin red de recibos y registro de revisiones (no toca merge-sprint.sh) y diseño del estudio de correcciones posteriores. Núcleo de gobernanza: decide el operador. Sin implementar; escenas sin confirmar."
+}

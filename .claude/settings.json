@@ -339,6 +339,17 @@
         ]
       },
       {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.opencode/hooks/prompt-injection-guard.sh",
+            "timeout": 10,
+            "statusMessage": "P1-3: escaneo de inyección en ficheros leídos por Bash"
+          }
+        ]
+      },
+      {
         "matcher": "Read",
         "hooks": [
           {
@@ -575,6 +586,17 @@
       }
     ],
     "PostToolUse": [
+      {
+        "matcher": "WebFetch|WebSearch|Bash|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.opencode/hooks/prompt-injection-guard.sh",
+            "timeout": 10,
+            "statusMessage": "P1-3: escaneo de inyección en salida no fiable"
+          }
+        ]
+      },
       {
         "matcher": "Read",
         "hooks": [
