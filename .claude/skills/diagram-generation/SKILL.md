@@ -69,6 +69,9 @@ Construir la representación en Mermaid según el tipo de diagrama:
 
 > Detalle: @references/mermaid-templates.md
 
+Antes de exportar, pasar la puerta editorial de la skill `diagram-design`
+(tipo adecuado, presupuesto de complejidad, conectores y SVG accesible).
+
 ### Tipos soportados
 
 - **Architecture** — C4-style con capas (Frontend, Backend, Data)

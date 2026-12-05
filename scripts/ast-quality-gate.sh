@@ -261,7 +261,8 @@ run_semgrep() {
   local target="$1" out="$2" raw="$WORK_TMP/semgrep.raw" rc
   echo "[]" > "$out"
   if ! command -v semgrep &>/dev/null; then
-    record semgrep semgrep missing "'semgrep' no está en el PATH (pip install semgrep)"
+    local pin; pin="$(bash "$SCRIPT_DIR/semgrep-check.sh" --pinned 2>/dev/null)"
+    record semgrep semgrep missing "'semgrep' no está en el PATH; la capa Semgrep no analiza (pipx install semgrep==${pin:-?})"
     return
   fi
   if [[ ! -f "$RULES_FILE" ]]; then
@@ -276,7 +277,7 @@ run_semgrep() {
     record semgrep semgrep unsupported "ninguna regla de $(basename "$RULES_FILE") cubre '$DETECTED_LANG'"
     return
   fi
-  semgrep --config "$RULES_FILE" --json --no-git-ignore --quiet "$target" > "$raw" 2>"$raw.err"; rc=$?
+  semgrep --config "$RULES_FILE" --metrics=off --json --no-git-ignore --quiet "$target" > "$raw" 2>"$raw.err"; rc=$?
   # Exit >= 2 or error-level entries in .errors (invalid rule, crash): the scan did not happen,
   # even if an empty .results is present. Warning-level entries (skipped files) are tolerated.
   local sg_err
