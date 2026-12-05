@@ -384,8 +384,8 @@ jobs:
         env:
           SAVIA_REQUIRE_TS: "1"
         run: |
-          python3 -m unittest tests/python/test_dome_guard.py
-          bats tests/hooks/test-dome-guard.bats tests/hooks/test-dome-guard-parity.bats tests/hooks/test-dome-read-marks.bats
+          python3 -m unittest tests/python/test_dome_guard.py tests/python/test_dome_grant.py
+          bats tests/hooks/test-dome-guard.bats tests/hooks/test-dome-guard-parity.bats tests/hooks/test-dome-read-marks.bats tests/hooks/test-dome-grant.bats
 
       # SE-508 S1: guard de efectos MCP/WebFetch/WebSearch, su paridad hook bash ↔ savia-gates y el binding de
       # OpenCode. Sus suites viven fuera de tests/bats/ (ci-select-bats no las elige); SAVIA_REQUIRE_TS=1 hace
