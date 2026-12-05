@@ -302,3 +302,29 @@ rpc_copy() {  # rpc_copy [con-D]: copia del resolutor como la hace el workflow; 
   [[ "$lines1" -ge 10 ]]
   [[ "$lines2" -ge 5 ]]
 }
+
+# Números de línea del CHANGELOG validados como enteros antes de la aritmética
+# (lint-aritmetica-sin-uint): main sin ninguna cabecera «## [x.y.z]» → no hay dónde
+# insertar la entrada de la rama; antes se calculaba $((vacío-1)) y sed rompía a medias.
+@test "CHANGELOG de main sin cabecera de versión → exit 3, lo nombra y aborta el merge" {
+  local o="$BATS_TEST_TMPDIR/o.git" r="$BATS_TEST_TMPDIR/rc"
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  git init -q --bare -b main "$o"; git init -q -b main "$r"
+  git -C "$r" config user.email t@t; git -C "$r" config user.name t
+  printf '# Changelog\n\n## [1.0.0] - base\n\n- base\n' > "$r/CHANGELOG.md"
+  git -C "$r" add -A; git -C "$r" commit -qm base
+  git -C "$r" remote add origin "$o"; git -C "$r" push -q origin main
+  git -C "$r" checkout -q -b feature
+  printf '# Changelog\n\n## [1.0.1] - rama\n\n- rama\n\n## [1.0.0] - base\n\n- base\n' > "$r/CHANGELOG.md"
+  git -C "$r" commit -qam rama
+  git -C "$r" checkout -q main
+  printf '# Changelog\n\nsin versiones\n' > "$r/CHANGELOG.md"
+  git -C "$r" commit -qam main; git -C "$r" push -q origin main
+  git -C "$r" checkout -q feature
+  local before; before=$(git -C "$r" rev-parse HEAD)
+  run env RESOLVE_REPO_ROOT="$r" bash "$BATS_TEST_DIRNAME/../scripts/resolve-pr-conflicts.sh" --no-push
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"cannot parse THEIRS CHANGELOG structure"* ]]
+  [ "$(git -C "$r" rev-parse HEAD)" = "$before" ]
+  [ ! -f "$r/.git/MERGE_HEAD" ]
+}
