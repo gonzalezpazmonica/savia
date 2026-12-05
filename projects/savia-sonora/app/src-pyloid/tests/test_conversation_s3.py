@@ -258,6 +258,85 @@ class TestOfflineController:
 
 # ------------------------------------------------------------- egreso ----
 
+SOCKET_GUARD = '''
+import os, socket
+
+_log = os.environ["EGRESS_GUARD_LOG"]
+
+def _blocked(*a, **k):
+    with open(_log, "a") as f:
+        f.write("%d socket\\n" % os.getpid())
+    raise OSError("red bloqueada en el hijo")
+
+for _name in ("connect", "connect_ex", "sendto", "sendmsg", "bind"):
+    setattr(socket.socket, _name, _blocked)
+socket.create_connection = _blocked
+'''
+
+
+@pytest.fixture
+def child_socket_guard(tmp_path, monkeypatch):
+    """Bloquea sockets en cualquier proceso hijo de Python (sesión, worker spawn)."""
+    guard_dir = tmp_path / "guard"
+    guard_dir.mkdir()
+    (guard_dir / "sitecustomize.py").write_text(SOCKET_GUARD)
+    log = tmp_path / "egress-guard.log"
+    monkeypatch.setenv("EGRESS_GUARD_LOG", str(log))
+    monkeypatch.setenv("PYTHONPATH", str(guard_dir))
+    return log
+
+
+def _child_probe(q):
+    import socket as s
+    try:
+        s.socket().connect(("127.0.0.1", 9))
+    except OSError:
+        pass
+    q.put("done")
+
+
+class TestChildProcessEgress:
+    def test_guard_catches_a_socket_in_a_spawned_child(self, child_socket_guard):
+        # Autocomprobación del instrumento: un hijo spawn que abre un socket queda anotado.
+        import multiprocessing as mp
+        ctx = mp.get_context("spawn")
+        q = ctx.Queue()
+        p = ctx.Process(target=_child_probe, args=(q,))
+        p.start()
+        assert q.get(timeout=60) == "done"
+        p.join(10)
+        assert "socket" in child_socket_guard.read_text()
+
+    def test_session_child_opens_no_socket(
+        self, db, workspace, fake_log, child_socket_guard
+    ):
+        ctrl, rec, _, _ = make_controller(
+            db, workspace, transcript="hola", audio=np.zeros(16000, np.float32))
+        try:
+            press_and_release(ctrl.hotkey_service, ["alt", "win"])
+            assert rec.wait_count("turn-finished", 1)
+        finally:
+            ctrl._drop_conversation_session()
+        assert not child_socket_guard.exists() or child_socket_guard.read_text() == ""
+
+    def test_voice_worker_and_conversation_modules_import_no_network(self):
+        import ast
+        import pathlib
+        import services.conversation as pkg
+        banned = {"socket", "urllib", "http", "requests", "httpx", "aiohttp",
+                  "websocket", "websockets", "ssl", "ftplib", "smtplib"}
+        offenders = []
+        for path in pathlib.Path(pkg.__file__).parent.glob("*.py"):
+            for node in ast.walk(ast.parse(path.read_text())):
+                names = []
+                if isinstance(node, ast.Import):
+                    names = [a.name for a in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module:
+                    names = [node.module]
+                offenders += [f"{path.name}:{n}" for n in names if n.split(".")[0] in banned]
+        assert offenders == []
+
+
 class TestEgress:
     def test_only_turn_text_reaches_the_session_and_no_socket_is_used(
         self, db, workspace, fake_log, monkeypatch, tmp_path

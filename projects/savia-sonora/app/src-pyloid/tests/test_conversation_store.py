@@ -171,4 +171,3 @@ class TestEndToEnd:
         rig.talk()
         assert wait_for(lambda: rig.finished())
         assert rig.finished()[-1]["is_error"] is False
-
