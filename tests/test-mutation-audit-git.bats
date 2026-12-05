@@ -33,28 +33,8 @@ EOF
 . "$(dirname "${BASH_SOURCE[0]}")/lib/suma.sh"
 suma "$1" "$2"
 EOF
-  # Suite que llama a git y al consumidor. Los @test se escriben como «#TEST» y se
-  # convierten después: bats 1.9 reescribe cualquier línea «@test» en columna 0, también
-  # dentro de este heredoc, y deja este fichero con 4 tests de 7 (nocturna de 2026-12-04).
-  cat > "$REPO/tests/test-suma.bats" <<'EOF'
-#!/usr/bin/env bats
-setup() { ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"; }
-#TEST "el árbol es su propio repo git" {
-  run git -C "$ROOT" rev-parse --show-toplevel
-  [ "$status" -eq 0 ]
-  [ "$output" = "$ROOT" ]
-}
-#TEST "el objetivo y el consumidor están versionados" {
-  run git -C "$ROOT" ls-files --error-unmatch scripts/lib/suma.sh scripts/cli.sh
-  [ "$status" -eq 0 ]
-}
-#TEST "el consumidor suma" {
-  run bash "$ROOT/scripts/cli.sh" 2 3
-  [ "$status" -eq 0 ]
-  [ "$output" = "5" ]
-}
-EOF
-  sed -i 's/^#TEST /@test /' "$REPO/tests/test-suma.bats"
+  # Suite que llama a git y al consumidor.
+  cp "$BATS_TEST_DIRNAME/fixtures/mutation-audit-git/test-suma.bats.txt" "$REPO/tests/test-suma.bats"
   git -C "$REPO" add -A
   git -C "$REPO" commit -q -m init
 

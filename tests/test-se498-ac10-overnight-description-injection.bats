@@ -83,7 +83,7 @@ EOF
         for f in "$d"/*; do
             b="${f##*/}"
             [[ "$b" == timeout || "$b" == gtimeout ]] && continue
-            [[ -e "$T/bin/$b" || -L "$T/bin/$b" ]] || ln -s "$f" "$T/bin/$b"  # -L: un enlace roto del runner (grub-ntldr-img) no es -e
+            [[ -e "$T/bin/$b" || -L "$T/bin/$b" ]] || ln -s "$f" "$T/bin/$b"
         done
     done
     run env PATH="$T/bin" bash -c 'command -v timeout || command -v gtimeout'
@@ -104,7 +104,7 @@ _path_without() {
         for f in "$d"/*; do
             b="${f##*/}"
             [[ "$b" == "$1" ]] && continue
-            [[ -e "$T/bin-$1/$b" || -L "$T/bin-$1/$b" ]] || ln -s "$f" "$T/bin-$1/$b"
+            [[ -e "$T/bin-$1/$b" ]] || ln -s "$f" "$T/bin-$1/$b"
         done
     done
     echo "$T/bin-$1"

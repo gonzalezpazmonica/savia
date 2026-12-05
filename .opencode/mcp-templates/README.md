@@ -54,7 +54,7 @@ Para servers Streamable-only (ej. Atlassian post 2026-06-30):
   "mcp": {
     "atlassian": {
       "type": "local",
-      "command": ["npx", "-y", "mcp-remote", "https://mcp.atlassian.com/v1/sse", "--transport", "http-only"],
+      "command": ["npx", "-y", "mcp-remote@0.17.2", "https://mcp.atlassian.com/v1/sse", "--transport", "http-only"],
       "_savia_meta": { "scope": "read:issues", "auth": "oauth", "transport_workaround": "mcp-remote stdio wrapper" }
     }
   }
@@ -69,6 +69,11 @@ Para servers Streamable-only (ej. Atlassian post 2026-06-30):
 - `type` ∈ {`local`, `remote`}.
 - `_savia_meta.scope` declarado.
 - Si remote: `oauth: true` o `oauth: false` con token efímero documentado.
+- Si `command` empieza por `npx`: paquete con versión exacta (`nombre@x.y.z`).
+  Ni sin versión, ni `@latest`, ni rangos (Enmienda A3 de SPEC-141).
+
+Los servers con backend en la nube declaran `_savia_meta.egress` (hosts) y
+`_savia_meta.data_class` (nivel máximo que puede salir; Context7: N1).
 
 ## Política
 

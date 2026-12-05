@@ -19,7 +19,9 @@ pj() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
 
 run_csc() { # caso [args...]
   local caso="$1"; shift
-  run python3 "$SCRIPT" --trazas "$FX/$caso/trazas" --cadenas "$FX/$caso/cadenas" "$@"
+  # Las fixtures llevan +01:00 en los libros y marcas ingenuas en los nombres de traza (hora
+  # local): sin fijar la zona el resultado dependía de la del equipo (en CI, UTC, fallaba).
+  run env TZ=CET-1 python3 "$SCRIPT" --trazas "$FX/$caso/trazas" --cadenas "$FX/$caso/cadenas" "$@"
 }
 
 # ── Positivos ───────────────────────────────────────────────────────

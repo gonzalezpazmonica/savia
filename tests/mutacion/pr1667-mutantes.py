@@ -12,9 +12,7 @@ Uso:
 """
 import sys
 
-# Desde #1758 la idempotencia vive en header_has_trailer (solo cabecera, comparación exacta).
 IDEMP = 'header_has_trailer "$HUMAN_TRAILER"'
-CMP = '( trailer_ok "$v" ) && [[ "$v" == "$want" ]] && return 0'
 GUARD_LF = "  [[ \"$v\" != *$'\\n'* && \"$v\" != *$'\\r'* ]] || return 1\n"
 RE_END = "{1,64})$'"
 RE_LINE = "TRAILER_RE='^(sha:[0-9a-f]{40}|se488:[A-Za-z0-9._-]{1,64})$'"
@@ -36,7 +34,9 @@ MUTANTS = {
     "M11": [('f.write(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\\n")',
              'f.write("{" + ",".join(\'"%s":"%s"\' % (k, v) for k, v in d.items()) + "}\\n")')],
     "M12": [('open(led, "a", encoding="utf-8")', 'open(led, "w", encoding="utf-8")')],
-    "M13": [(CMP, '( trailer_ok "$v" ) && [[ "$v" == "$want"* ]] && return 0')],
+    # Desde #1758 la idempotencia mira solo la cabecera (header_has_trailer): el mutante
+    # relaja la igualdad exacta del trailer a prefijo.
+    "M13": [('[[ "$v" == "$want" ]] && return 0', '[[ "$v" == "$want"* ]] && return 0')],
     "M14": [('[[ "$TO" != "active" ]] || ' + IDEMP, "true")],
     "M15": [('if [[ "$CURRENT" == "$TO" ]]; then', "if false; then")],
     "M16": [('"$METRIC_BEFORE" =~ $NUM_RE && "$METRIC_AFTER"',

@@ -1,0 +1,9 @@
+{
+  "id": "SE-551",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "Selector de suites e inventario de las suites que la CI de PR no ejecuta",
+  "evidence": "docs/propuestas/SE-551-selector-de-suites-e-inventario-de-suites-fuera-de-la-ci-de-pr.md",
+  "note": "Un test cambiado se ejecuta siempre; inventario de suites con dueño y paso de CI; control que falla si una suite de autoridad no corre en PR; paso explícito para workflow-hmac-check. Sin implementar; escenas sin confirmar."
+}

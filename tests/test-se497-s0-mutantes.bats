@@ -282,7 +282,7 @@ EOF
   [ "$status" -eq 0 ]
   [ "$before" = "$(h "$LC")" ]
   [ "$(h "$T/mutado.sh")" != "$before" ]
-  grep -qF '[[ "$v" == "$want"* ]]' "$T/mutado.sh"
+  grep -qF '[[ "$v" == "$want"* ]] && return 0' "$T/mutado.sh"
   run python3 "$MUT" --apply M99 "$LC" "$T/otro.sh"
   [ "$status" -ne 0 ]
   [ ! -e "$T/otro.sh" ]
