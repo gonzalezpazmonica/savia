@@ -18,7 +18,7 @@ TARGET_USER="${SUDO_USER:-root}"
 TARGET_HOME=$(getent passwd "$TARGET_USER" | cut -d: -f6)
 REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$SCRIPT_DIR/lib/render-unit.sh"
-render_unit "$SERVICE_FILE" "$REPO_DIR" "$TARGET_USER" "$TARGET_HOME" > "$DEST"
+render_unit_to "$DEST" "$SERVICE_FILE" "$REPO_DIR" "$TARGET_USER" "$TARGET_HOME"
 systemctl daemon-reload
 systemctl enable savia-watchdog
 systemctl start savia-watchdog

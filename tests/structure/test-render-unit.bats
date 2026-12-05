@@ -34,6 +34,38 @@ teardown() { command rm -rf "$TMP"; }
 @test "render_unit aborta si el home esta vacio" {
   run bash -c "source '$LIB'; render_unit '$TMP/u.service' /opt/repo ana ''"
   [ "$status" -ne 0 ]
+  [[ "$output" == *"obligatorios"* ]]
+}
+
+@test "render_unit_to no deja destino vacio si el render falla" {
+  run bash -c "source '$LIB'; render_unit_to '$TMP/dest.service' '$TMP/u.service' /opt/repo ana ''"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"obligatorios"* ]]
+  [ ! -e "$TMP/dest.service" ]
+}
+
+@test "render_unit_to conserva el destino previo si el render falla" {
+  echo previo > "$TMP/dest.service"
+  run bash -c "source '$LIB'; render_unit_to '$TMP/dest.service' '$TMP/u.service' /opt/repo ana ''"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"obligatorios"* ]]
+  [ "$(cat "$TMP/dest.service")" = "previo" ]
+}
+
+@test "render_unit_to escribe el destino si el render sale bien" {
+  run bash -c "source '$LIB'; render_unit_to '$TMP/dest.service' '$TMP/u.service' /opt/repo ana /home/ana"
+  [ "$status" -eq 0 ]
+  grep -q "User=ana" "$TMP/dest.service"
+}
+
+@test "los instaladores usan render_unit_to, no redirect directo" {
+  grep -q "render_unit_to" "$ROOT/install.sh"
+  grep -q "render_unit_to" "$ROOT/scripts/install-watchdog.sh"
+  grep -q "render_unit_to" "$ROOT/zeroclaw/install-daemon.sh"
+}
+
+@test "el ejemplo del incidente gates no usa ~ en rutas del plugin" {
+  ! grep -n '~/.savia/opencode/plugins/savia-gates' "$ROOT/docs/incidents/2026-08-24-savia-gates-root-cause.md"
 }
 
 @test "los tres instaladores usan render_unit" {

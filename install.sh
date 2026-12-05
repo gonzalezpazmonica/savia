@@ -332,8 +332,8 @@ EOF
       # La unidad versionada usa /home/savia como marcador: se sustituye por el usuario actual.
       # shellcheck source=scripts/lib/render-unit.sh
       source "$SAVIA_HOME/scripts/lib/render-unit.sh"
-      render_unit "$SAVIA_HOME/scripts/savia-bridge.service" "$SAVIA_HOME" "$(id -un)" "$HOME" \
-        > ~/.config/systemd/user/savia-bridge.service
+      render_unit_to ~/.config/systemd/user/savia-bridge.service \
+        "$SAVIA_HOME/scripts/savia-bridge.service" "$SAVIA_HOME" "$(id -un)" "$HOME"
     else
       # Create basic service file
       cat > ~/.config/systemd/user/savia-bridge.service <<SVCEOF

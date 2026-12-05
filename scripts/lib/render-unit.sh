@@ -19,3 +19,18 @@ render_unit() {
   sed -e "s|/home/savia/savia|$r|g" -e "s|/home/savia|$h|g" \
       -e "s|^User=savia|User=$u|" -e "s|^Group=savia|Group=$u|" "$file"
 }
+
+# render_unit_to <destino> <fichero.service> <repo> <usuario> <home>
+# Renderiza a un temporal y mueve al destino solo si el render sale bien:
+# un fallo no trunca ni deja vacia la unidad existente.
+render_unit_to() {
+  local dest="$1"; shift
+  local tmp
+  tmp=$(mktemp "${dest}.XXXXXX") || return 1
+  if render_unit "$@" > "$tmp"; then
+    mv -f "$tmp" "$dest"
+  else
+    command rm -f "$tmp"
+    return 1
+  fi
+}
