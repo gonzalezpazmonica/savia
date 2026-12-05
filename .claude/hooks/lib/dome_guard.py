@@ -32,7 +32,7 @@ Falsos positivos aceptados (preguntan sin tocar una cúpula): un programa descon
 (`prettier --write .`), `rm -rf $X`, `mv a ..` y un literal entre comillas de un guion `-c`/`-e` que nombra
 un ancestro de una cúpula o del registro. Cualquier orden que mencione `dome-grant.sh` o `dome-grants` y no sea un
 lector conocido (`cat`, `ls`, `head`, `tail`, `grep`, `wc`, `stat`, `du`, `diff`, `nl`; `git` con `log`, `diff`, `show`,
-`status`, `blame`, `ls-files`, `ls-tree`, `grep`, `rev-parse`, `shortlog`, `cat-file`) ni un test (`bats`, `pytest`)
+`status`, `blame`, `ls-files`, `ls-tree`, `grep`, `rev-parse`, `shortlog`, `cat-file`) ni un test (`bats`, `pytest`, `python -m unittest|pytest`)
 pregunta, aunque no lo escriba ni lo ejecute (p. ej. `echo scripts/dome-grant.sh`); esos lectores y tests pasan.
 En una rama `agent/*` o en modo autónomo el `ask` pasa a `deny` (r1 P2-2).
 
