@@ -11,6 +11,8 @@ Misma entrada, misma decisión: lo comprueba `tests/hooks/test-dome-guard-parity
   una cúpula del registro fusionado: `ask` con el aviso de propuesta («Guardar como nota»).
 - Lectura de una cúpula N2 o superior no adjunta, con proveedor de nube: `ask`. N3 o superior: `deny`.
 - Fuera de cualquier cúpula: `pass` (decide la configuración del motor).
+- Concesión diaria (SE-436 S5b): una concesión local vigente de una cúpula N2 cuenta como `granted`, solo para
+  leer; N3+ y la escritura no cambian. Ver `active_grants`.
 - Falla cerrado: registro ilegible → `ask` en todo lo que mira; sin contexto de sesión → nube sin adjuntos.
 
 Principio (causa común de las variantes de las revisiones r1-r3): el guard no enumera formas peligrosas,
@@ -28,13 +30,27 @@ programa no sea un lector conocido (`base64`, `cp`, `curl -F file=@`). Una llama
 como cada herramienta y gana la más estricta.
 Falsos positivos aceptados (preguntan sin tocar una cúpula): un programa desconocido con `.` o una variable
 (`prettier --write .`), `rm -rf $X`, `mv a ..` y un literal entre comillas de un guion `-c`/`-e` que nombra
-un ancestro de una cúpula o del registro.
+un ancestro de una cúpula o del registro. Cualquier orden que mencione `dome-grant.sh` o `dome-grants` y no sea un
+lector conocido (`cat`, `ls`, `head`, `tail`, `grep`, `wc`, `stat`, `du`, `diff`, `nl`; `git` con `log`, `diff`, `show`,
+`status`, `blame`, `ls-files`, `ls-tree`, `grep`, `rev-parse`, `shortlog`, `cat-file`) ni un test (`bats`, `pytest`, `python -m unittest|pytest`)
+pregunta, aunque no lo escriba ni lo ejecute (p. ej. `echo scripts/dome-grant.sh`); esos lectores y tests pasan.
+En una rama `agent/*` o en modo autónomo el `ask` pasa a `deny` (r1 P2-2).
+
+Límite de la concesión diaria (decisión de la operadora, 2026-12-03, «Límite declarado»): el guard es léxico y la
+concesión no es infalsificable. Un agente con el mismo usuario puede fabricar un fichero válido con formas que no
+reconoce (una ruta troceada en `python3 -c`, una variable calculada o cualquier comodín, p. ej.
+`cd ~/.sav* && cd dome-gr* && touch g.json`: no hay regla de comodín porque bloqueaba órdenes normales). Lo que protege de verdad son las reglas deny de la operadora
+(`Edit(//**/.savia/dome-grants/**)`, `Write(//**/.savia/dome-grants/**)`, `Bash(*/.savia/dome-grants*)`); el guard solo
+impide lo evidente. El entorno del proceso también es raíz de confianza: `SAVIA_DOME_GRANTS_DIR=/ruta claude -p ...`
+hace que el hook hijo acepte una concesión fabricada fuera de `~/.savia`, donde las reglas deny no llegan (r1 P2-3).
+Impacto acotado: solo lectura de cúpulas N2, N3+ sigue en deny y la concesión caduca a medianoche.
 
 Uso: `dome_guard.py --root DIR [--hook]` con el payload PreToolUse por stdin. Imprime
 `{"decision", "reason"}`; con `--hook`, la salida PreToolUse de Claude Code (nada si pasa).
 """
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -49,6 +65,8 @@ UNKNOWN_NOTICE = ("la orden toca una cúpula y no es una lectura conocida; si es
                   "Guardar como nota")
 REGISTRY_NOTICE = ("el registro de cúpulas no lo cambia el motor: lo cambia la persona desde Savia Space "
                    "o con savia-vaults dome create")
+GRANT_NOTICE = ("la concesión diaria de una cúpula no la crea el motor: la crea la persona con "
+                "scripts/dome-grant.sh y confirmando este aviso")
 PAYLOAD_NOTICE = "la llamada no se puede leer; no se sabe si toca una cúpula"
 UNKNOWN_TOOL_NOTICE = ("el guard no conoce esta herramienta y una de sus rutas toca una cúpula; si escribe, usa una "
                        "propuesta: Guardar como nota")
@@ -1093,6 +1111,76 @@ def strictest(verdicts: list[tuple[str, str]]) -> tuple[str, str]:
     return best
 
 
+GRANT_MENTIONS = ("dome-grant.sh", "dome-grants")
+GIT_READ = {"log", "diff", "show", "status", "blame", "ls-files", "ls-tree", "grep", "rev-parse", "shortlog", "cat-file"}
+
+
+def grant_mention_is_read(cmds: list[dict]) -> bool:
+    """La orden que menciona `dome-grant.sh` o `dome-grants` solo lee o corre sus tests (r1 P2-2): lectores conocidos
+    (`cat`, `grep`, `ls`...), `git log|diff|show|...` sin `-c` (puede fijar un programa) ni `--output` (escribe), y
+    `bats`/`pytest`/`python -m unittest|pytest` cuando lo que mencionan es un fichero de prueba. Sin redirección de
+    salida ni asignaciones, y con cada orden anidada (`$(...)`) también segura; lo demás puede escribir o ejecutar
+    el guion y pregunta. Gemela de `grantMentionIsRead` (TS)."""
+    def mention(w: str) -> bool:
+        return any(m in w.lower() for m in GRANT_MENTIONS)
+
+    def test_file(a: str) -> bool:
+        return not mention(a) or a.endswith(".bats") or a.endswith(".py")
+
+    if not cmds:
+        return False
+    for c in cmds:
+        if c["control"] or c["assigns"] or outputs(c) or not c["words"]:
+            return False
+        args = [literal(w) for w in c["words"]]
+        if any(a is None for a in args):
+            # Una palabra dinámica (`~`, `$HOME`) solo vale en un lector conocido.
+            if base_name(args[0] or "") not in READ_ONLY:
+                return False
+            continue
+        prog = base_name(args[0])
+        if prog in READ_ONLY:
+            continue
+        if prog == "git":
+            i = 1
+            while i < len(args) and args[i].startswith("-"):
+                if args[i] != "-C" or i + 1 >= len(args):
+                    return False
+                i += 2
+            # `-O<orden>` (también agrupado: `-nO`), `--open-files-in-pager=<orden>` y sus abreviaturas únicas (`--op…`)
+            # ejecutan la orden por la shell; `--output` y sus abreviaturas (`--ou…`) escriben (r1 P1-1, ronda 2).
+            if i >= len(args) or args[i] not in GIT_READ or any(
+                    re.match(r"(--ou|--op|-[A-Za-z0-9]*O)", a) for a in args[i:]):
+                return False
+        elif prog in ("bats", "pytest"):
+            if not all(test_file(a) for a in args[1:]):
+                return False
+        elif re.fullmatch(r"python[0-9.]*", prog):
+            if not (len(args) > 2 and args[1] == "-m" and args[2] in ("unittest", "pytest")
+                    and all(test_file(a) for a in args[3:])):
+                return False
+        else:
+            return False
+    return True
+
+
+def grant_mention_blocked(command: str) -> bool:
+    """La orden menciona el guion de concesión o su directorio y no solo lo lee (gemela de `grantMentionBlocked`, TS).
+    Una orden que no se puede analizar y lo menciona, pregunta."""
+    try:
+        script = parse(command)
+        cmds = flatten(script)
+    except ParseError:
+        return any(m in command.lower() for m in GRANT_MENTIONS)
+    plain = unquoted(script)
+    return any(m in t for t in (command.lower(), plain.lower()) for m in GRANT_MENTIONS) and not grant_mention_is_read(cmds)
+
+
+def file_notice(f: str) -> str:
+    """Aviso del fichero protegido que se toca: la concesión diaria tiene el suyo; el resto es el registro."""
+    return GRANT_NOTICE if f == grants_dir(os.environ) else REGISTRY_NOTICE
+
+
 def decide_bash(domes: list[dict], files: list[str], project: str, ctx: dict, tool_input,
                 cwd_known: bool = True) -> tuple[str, str]:
     # El directorio de trabajo decide contra qué se resuelven las rutas de la orden.
@@ -1127,6 +1215,11 @@ def analyse_bash(domes: list[dict], files: list[str], project: str, ctx: dict, t
     except ParseError:
         return "ask", f"la orden de shell no se puede analizar: {WRITE_NOTICE}"
     plain = unquoted(script)
+    # Una concesión baja un `ask` a `pass`: el guion y su directorio se mencionen como se mencionen, preguntan
+    # (el aviso es el acto humano; no depende de que una regla de permisos case el texto de la orden).
+    # Cualquier mención que no sea un lector o un test conocido pregunta, aunque no escriba ni ejecute (conservador, r1 P2-2).
+    if any(m in t for t in (command.lower(), plain.lower()) for m in GRANT_MENTIONS) and not grant_mention_is_read(cmds):
+        return "ask", GRANT_NOTICE
     lower_tokens = re.split("[" + re.escape(WS) + "/{},=@:]", plain.lower())
     words = [lit_or_dollar(w) for c in script for w in c["words"] + [r["target"] for r in c["redirs"]]]
     pathlike = [w for w in words if "/" in w and not any(ch in w for ch in "*?$")]
@@ -1168,8 +1261,12 @@ def analyse_bash(domes: list[dict], files: list[str], project: str, ctx: dict, t
         # `base64`, `awk`): si la persona aprueba, el contenido sale; deja constancia (revisión de la PR #1611).
         mark_reads(ctx, read_hit)
         return "ask", WRITE_NOTICE if writes(cmds) else UNKNOWN_NOTICE
-    if not reads_only and any(direct({"root": f}) for f in files):
-        return "ask", REGISTRY_NOTICE
+    # Leer o listar el directorio de concesiones (`ls ~/.savia/dome-grants/`) no lo modifica: pasa (r1 P2-2).
+    grant_read = grant_mention_is_read(cmds)
+    hit = (next((f for f in files if direct({"root": f}) and not (grant_read and f == grants_dir(os.environ))), None)
+           if not reads_only else None)
+    if hit is not None:
+        return "ask", file_notice(hit)
     touched = list(direct_hit)
     for d in domes:
         if not any(t["id"] == d["id"] for t in touched) and traversal_reaches(cmds, base, d["root"]):
@@ -1237,12 +1334,12 @@ def decide_unknown(registry: dict, project: str, tool_input: dict) -> tuple[str,
         return "pass", ""
     if "error" in registry:
         return "ask", f"registro de cúpulas ilegible ({registry['error']}): {WRITE_NOTICE}"
-    if not registry["domes"]:
-        return "pass", ""
+    # Sin cúpulas solo queda la comprobación de `files` (registro y directorio de concesiones), como en Write (r9).
     if any(touches(d["root"], project, p, True) for p in paths for d in registry["domes"]):
         return "ask", UNKNOWN_TOOL_NOTICE
-    if any(touches(f, project, p, True) for p in paths for f in registry["files"]):
-        return "ask", REGISTRY_NOTICE
+    hit = next((f for p in paths for f in registry.get("files", []) if touches(f, project, p, True)), None)
+    if hit is not None:
+        return "ask", file_notice(hit)
     return "pass", ""
 
 
@@ -1270,7 +1367,15 @@ def decide_tool(registry: dict, project: str, tool: str, tool_input, ctx: dict, 
         return "ask", f"registro de cúpulas ilegible ({registry['error']}): {WRITE_NOTICE}"
     domes, files = registry["domes"], registry.get("files", [])
     if not domes:
-        return "pass", ""
+        # Sin cúpulas no hay nada que proteger, salvo la concesión: una orden que ejecute o escriba el guion
+        # dejaría una concesión que valdría cuando se registre la cúpula (r7).
+        command = tool_input.get("command")
+        if permission == "bash" and isinstance(command, str) and grant_mention_blocked(command):
+            return "ask", GRANT_NOTICE
+        # Las herramientas de fichero siguen la rama de escritura: sin cúpulas solo queda la comprobación de
+        # `files` (registro y directorio de concesiones), la misma que con cúpulas (r8).
+        if permission not in WRITE_TOOLS:
+            return "pass", ""
     if not isinstance(tool_input, dict):
         tool_input = {}
     if permission in WRITE_TOOLS:
@@ -1279,11 +1384,13 @@ def decide_tool(registry: dict, project: str, tool: str, tool_input, ctx: dict, 
             if isinstance(tool_input.get(k), str):
                 paths.extend(patch_paths(tool_input[k]))
         if not paths:
-            return "ask", f"no se sabe qué ruta escribe el motor: {WRITE_NOTICE}"
+            # Sin cúpulas, una escritura sin ruta legible no toca nada que proteger.
+            return ("ask", f"no se sabe qué ruta escribe el motor: {WRITE_NOTICE}") if domes else ("pass", "")
         if any(touches(d["root"], project, p, False) for p in paths for d in domes):
             return "ask", WRITE_NOTICE
-        if any(touches(f, project, p, False) for p in paths for f in files):
-            return "ask", REGISTRY_NOTICE
+        hit = next((f for p in paths for f in files if touches(f, project, p, False)), None)
+        if hit is not None:
+            return "ask", file_notice(hit)
         return "pass", ""
     if permission == "bash":
         return decide_bash(domes, files, project, ctx, raw_input, cwd_known)
@@ -1491,6 +1598,111 @@ def session_context(payload: dict) -> dict:
             "granted": ids(raw.get("granted"))}
 
 
+# ── Concesión diaria de cúpula (SE-436 S5b, enmienda 2026-12-03) ─────────────
+# Claude Code no aporta `dome_context`: sin concesión, cada lectura de una cúpula N2 pregunta. Una concesión es
+# un fichero local `<dir>/<cúpula>.json` que solo crea `scripts/dome-grant.sh` (su aviso `ask` es el acto
+# humano). Vale solo para leer una cúpula N2; caduca como mucho a las 16 h y nunca pasada la medianoche local.
+# Cualquier duda (enlace, permisos, propietario, JSON, fechas, nivel, otra cúpula) la ignora: decide como sin
+# ella. Gemelo TS: `activeGrants` en lib/dome-guard.ts.
+
+GRANTS_DIR_ENV = "SAVIA_DOME_GRANTS_DIR"  # solo pruebas: redirige el directorio de concesiones
+GRANT_NOW_ENV = "SAVIA_DOME_GRANT_NOW"  # solo pruebas: fija el reloj (YYYY-MM-DDTHH:MM:SS, hora local)
+GRANT_MAX_SECONDS = 16 * 3600
+GRANT_MAX_BYTES = 4096
+GRANT_FIELDS = {"cupula", "nivel", "emitida", "caduca", "emisor"}
+GRANT_ID_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
+GRANT_TIME_RE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})")
+
+
+def grants_dir(env: dict) -> str:
+    return env.get(GRANTS_DIR_ENV) or os.path.join(os.path.expanduser("~"), ".savia", "dome-grants")
+
+
+def grant_time(text) -> float | None:
+    """Segundos desde la época de `YYYY-MM-DDTHH:MM:SS` en hora local; `None` si no es una fecha real o la hora
+    local no existe (salto de horario de verano): la conversión de vuelta debe dar los mismos componentes, como
+    en `grantTime` (TS)."""
+    m = GRANT_TIME_RE.fullmatch(text) if isinstance(text, str) else None
+    if m is None or int(m.group(1)) < 1970:
+        return None
+    try:
+        naive = datetime.datetime(*(int(g) for g in m.groups()))
+        ts = naive.timestamp()
+        if datetime.datetime.fromtimestamp(ts) != naive:
+            return None
+        return ts
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def grant_now(env: dict) -> float | None:
+    if env.get(GRANT_NOW_ENV) is not None and env.get(GRANTS_DIR_ENV):  # el reloj fijo solo con el directorio de pruebas (no vacío)
+        return grant_time(env[GRANT_NOW_ENV])
+    return time.time()
+
+
+def grant_dir_ok(path: str, uid: int) -> bool:
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and st.st_uid == uid and not st.st_mode & 0o022
+
+
+def read_grant(path: str, uid: int):
+    """El objeto de la concesión, o `None` si el fichero no es de fiar (enlace, no regular, de otro usuario,
+    escribible por grupo u otros, grande) o no es un JSON válido."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if (not stat.S_ISREG(st.st_mode) or st.st_uid != uid or st.st_mode & 0o022
+                or st.st_size > GRANT_MAX_BYTES):
+            return None
+        data = os.read(fd, GRANT_MAX_BYTES + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if len(data) > GRANT_MAX_BYTES:
+        return None
+    try:
+        return json.loads(data.decode("utf-8"), parse_constant=reject_constant)
+    except (ValueError, RecursionError):
+        return None
+
+
+def grant_valid(dome_id: str, g, now: float) -> bool:
+    if not isinstance(g, dict) or set(g) != GRANT_FIELDS or not all(isinstance(v, str) for v in g.values()):
+        return False
+    if g["cupula"] != dome_id or g["nivel"] != "N2" or not g["emisor"].strip(WS):
+        return False
+    emitida, caduca = grant_time(g["emitida"]), grant_time(g["caduca"])
+    if emitida is None or caduca is None or g["emitida"][:10] != g["caduca"][:10]:
+        return False
+    return emitida <= now < caduca and caduca - emitida <= GRANT_MAX_SECONDS
+
+
+def active_grants(domes: list[dict], env: dict) -> list[str]:
+    """Ids de las cúpulas N2 con una concesión vigente y de fiar. Cualquier fallo: ninguna."""
+    now = grant_now(env)
+    if now is None:
+        return []
+    directory, uid, out, dir_ok = grants_dir(env), os.geteuid(), [], None
+    for d in domes:
+        if d["level"] != 2 or not GRANT_ID_RE.fullmatch(d["id"]):
+            continue
+        if dir_ok is None:
+            dir_ok = grant_dir_ok(directory, uid)
+        if not dir_ok:
+            return []
+        if grant_valid(d["id"], read_grant(os.path.join(directory, d["id"] + ".json"), uid), now):
+            out.append(d["id"])
+    return out
+
+
 def clean_strings(value, depth: int = 0) -> bool:
     """Ninguna cadena (ni clave) lleva un NUL o un sustituto UTF-16 suelto: el sistema de ficheros no los
     interpretaría como el guard, así que una llamada así no se decide (pregunta)."""
@@ -1519,6 +1731,8 @@ def decide_payload(raw: str, root: str) -> tuple[str, str]:
         payload = None
     file, required = registry_file(root)
     registry = load_registry(file, required)
+    if "files" in registry:  # la concesión baja un `ask` a `pass`: su directorio se protege como el registro
+        registry = {**registry, "files": registry["files"] + [grants_dir(os.environ)]}
     if not isinstance(payload, dict) or not clean_strings(payload):
         return ("ask", PAYLOAD_NOTICE) if ("error" in registry or registry["domes"]) else ("pass", "")
     cwd = payload.get("cwd")
@@ -1526,8 +1740,15 @@ def decide_payload(raw: str, root: str) -> tuple[str, str]:
     project = os.path.abspath(cwd if cwd_known else root)
     tool = payload.get("tool_name")
     ctx = session_context(payload)
+    if "domes" in registry:
+        try:
+            ctx["granted"] = ctx["granted"] + active_grants(registry["domes"], os.environ)
+        except Exception:  # noqa: BLE001 — sin concesión se decide como antes (falla cerrado)
+            pass
     verdict = decide(registry, project, tool if isinstance(tool, str) else "", payload.get("tool_input"),
                      ctx, cwd_known)
+    if verdict[1] == GRANT_NOTICE and verdict[0] == "ask" and autonomous_run(os.environ, project):
+        return "deny", GRANT_NOTICE  # nadie contesta a un «ask»: el motor autónomo no se concede nada
     if verdict[0] == "deny" or not ctx.get("marks"):
         return verdict
     # SE-462 S1: lectura N2+ permitida o preguntada → constancia en la sesión. Sin constancia posible, falla cerrado.
