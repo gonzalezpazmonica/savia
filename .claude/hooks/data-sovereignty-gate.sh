@@ -81,6 +81,18 @@ NORM_PATH="$FILE_PATH"
 if command -v python3 >/dev/null 2>&1; then
   NORM_PATH=$(python3 -c "import os,sys;print(os.path.normpath(sys.argv[1]).replace(chr(92),'/'))" "$FILE_PATH" 2>/dev/null) || NORM_PATH="$FILE_PATH"
 fi
+# Todas las exenciones por ruta (tests/hooks, .opencode/*, privados, shield, git-ignorados) se juzgan
+# sobre el destino real: un symlink bajo una ruta exenta, o ignorado por git, hacia un fichero público
+# versionado no hereda la exención (git check-ignore y los case juzgan la ruta léxica). Si no se puede
+# resolver (sin realpath ni python3, o cadena de enlaces sin fin) la ruta no casa con ninguna exención.
+case "$NORM_PATH" in /*) _dsg_in="$NORM_PATH" ;; *) _dsg_in="$PWD/$NORM_PATH" ;; esac
+if command -v realpath >/dev/null 2>&1; then
+  NORM_PATH=$(realpath -m -- "$_dsg_in" 2>/dev/null) || NORM_PATH="/__enlaces_sin_resolver__/destino"
+elif command -v python3 >/dev/null 2>&1; then
+  NORM_PATH=$(python3 -c "import os,sys;print(os.path.realpath(sys.argv[1]))" "$_dsg_in" 2>/dev/null) || NORM_PATH="/__enlaces_sin_resolver__/destino"
+else
+  NORM_PATH="/__enlaces_sin_resolver__/destino"
+fi
 
 # Skip private destinations — BEFORE daemon call (N4/N4b never scanned)
 # Includes tenant paths (SE-002: tenants/ are N4-isolated per tenant)
