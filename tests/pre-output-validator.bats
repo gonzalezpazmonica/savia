@@ -212,7 +212,7 @@ run_json() {
   [[ "$output" == *"POR-007"* ]]
 }
 
-@test "POR-007 blocks git push -f shorthand" {
+@test "git push -f: POR-007 no lo marca; lo bloquea block-force-push.sh" {
   # Note: -f shorthand is NOT caught by POR-007 pattern (--force specific)
   # This is intentional: -f is less common, block-force-push.sh catches it
   run_raw 'git push origin feature/x -f'

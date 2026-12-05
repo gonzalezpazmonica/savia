@@ -49,11 +49,37 @@ teardown() {
   [ "$found" -eq 0 ]
 }
 
+# Lista unica de usuarios genericos: la define confidentiality-scan.sh (HOME_GENERIC_USERS).
+# Si SAVIA_HOME_USER es uno de ellos, se quita SOLO esa entrada exacta (el usuario real
+# debe detectarse aunque coincida con un nombre generico).
+generic_users() {
+  local list
+  list=$(grep -m1 '^HOME_GENERIC_USERS=' scripts/confidentiality-scan.sh | sed 's/^HOME_GENERIC_USERS="//; s/"$//')
+  if [ -n "${SAVIA_HOME_USER:-}" ]; then
+    printf '%s\n' "$list" | tr '|' '\n' | grep -Fvx -- "$SAVIA_HOME_USER" | paste -sd'|'
+  else
+    printf '%s\n' "$list"
+  fi
+}
+
+@test "la lista de genericos sale del escaner y no esta vacia" {
+  [ -n "$(SAVIA_HOME_USER= generic_users)" ]
+}
+
+@test "SAVIA_HOME_USER quita solo la entrada exacta, no subcadenas" {
+  out=$(SAVIA_HOME_USER=u generic_users)
+  echo "$out" | tr '|' '\n' | grep -qx "users"
+  echo "$out" | tr '|' '\n' | grep -qx "user"
+  echo "$out" | tr '|' '\n' | grep -qx "ubuntu"
+  ! echo "$out" | tr '|' '\n' | grep -qx "u"
+}
+
 @test "no hardcoded /home/<usuario-real> paths in scripts" {
   # Runs everywhere (CI user is "runner"): flags any /home/<name> literal in non-comment
-  # lines unless <name> is a generic placeholder. SAVIA_HOME_USER adds the local real user.
-  generic="root|runner|user|users|ubuntu|vagrant|node|you|u|me|x|usuario|savia|home|nobody"
-  [ -n "${SAVIA_HOME_USER:-}" ] && generic="$generic|$SAVIA_HOME_USER" && generic="${generic//|$SAVIA_HOME_USER/}"
+  # lines unless <name> is a generic placeholder. SAVIA_HOME_USER removes the local real
+  # user from the generic list so that it is always flagged.
+  generic=$(generic_users)
+  [ -n "$generic" ]
   found=0
   for f in scripts/*.sh; do
     [ -f "$f" ] || continue

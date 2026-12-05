@@ -74,9 +74,12 @@ teardown() { command rm -rf "$TMP"; }
   grep -q "render_unit" "$ROOT/zeroclaw/install-daemon.sh"
 }
 
-@test "lista de usuarios genericos del test = la del escaner (Check 10)" {
-  scan=$(grep -A1 'case "$HOME_USER" in' "$ROOT/scripts/confidentiality-scan.sh" | grep -o '""|[^)]*' | tr -d '"' | tr '|' '\n' | grep -v '^$' | sort)
-  tst=$(grep -o 'case "\$real" in [^)]*' "$ROOT/tests/structure/test-script-safety.bats" | sed 's/case "\$real" in //' | tr -d '"' | tr '|' '\n' | grep -v '^$' | sort)
+@test "lista de usuarios genericos: fuente unica en el escaner (Check 10), el test la lee" {
+  scan=$(grep -m1 '^HOME_GENERIC_USERS=' "$ROOT/scripts/confidentiality-scan.sh" | sed 's/^HOME_GENERIC_USERS="//; s/"$//' | tr '|' '\n' | grep -v '^$' | sort)
   [ -n "$scan" ]
-  [ "$scan" = "$tst" ]
+  # el test de seguridad no duplica la lista: la lee del escaner
+  grep -q 'HOME_GENERIC_USERS' "$ROOT/tests/structure/test-script-safety.bats"
+  ! grep -qE '^[[:space:]]*generic="[a-z]+\|' "$ROOT/tests/structure/test-script-safety.bats"
+  # el escaner usa su propia lista (no una copia en un case)
+  grep -q '\$HOME_GENERIC_USERS' "$ROOT/scripts/confidentiality-scan.sh"
 }
