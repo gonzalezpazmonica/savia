@@ -34,24 +34,7 @@ EOF
 suma "$1" "$2"
 EOF
   # Suite que llama a git y al consumidor.
-  cat > "$REPO/tests/test-suma.bats" <<'EOF'
-#!/usr/bin/env bats
-setup() { ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"; }
-@test "el árbol es su propio repo git" {
-  run git -C "$ROOT" rev-parse --show-toplevel
-  [ "$status" -eq 0 ]
-  [ "$output" = "$ROOT" ]
-}
-@test "el objetivo y el consumidor están versionados" {
-  run git -C "$ROOT" ls-files --error-unmatch scripts/lib/suma.sh scripts/cli.sh
-  [ "$status" -eq 0 ]
-}
-@test "el consumidor suma" {
-  run bash "$ROOT/scripts/cli.sh" 2 3
-  [ "$status" -eq 0 ]
-  [ "$output" = "5" ]
-}
-EOF
+  cp "$BATS_TEST_DIRNAME/fixtures/mutation-audit-git/test-suma.bats.txt" "$REPO/tests/test-suma.bats"
   git -C "$REPO" add -A
   git -C "$REPO" commit -q -m init
 

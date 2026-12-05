@@ -464,6 +464,12 @@ PY
   [ "$(vac_count heredoc)" -eq 1 ]
 }
 
+@test "setup() con heredoc que contiene @test: el heredoc termina en su terminador y el @test exterior se ve" {
+  printf '#!/usr/bin/env bats\nsetup() {\n  cat > s.bats <<'"'"'EOS'"'"'\n@test "interno" {\n  grep -q x f || true\n}\nEOS\n}\n\n@test "caso" {\n  grep -q y f || true\n}\n' > "$FX/tests/hdtest.bats"
+  [ "$(blocks_seen "$FX/tests/hdtest.bats")" -eq 1 ]
+  [ "$(vac_count hdtest)" -eq 1 ]
+}
+
 # P2-2 de la revisión de #1675: el escaneo da 0 viendo los @test, no porque setup() se los coma.
 # Se compara cada fichero con su copia con setup() renombrado (sin analizador de setup):
 # el número de @test vistos tiene que ser el mismo.
@@ -486,4 +492,24 @@ print("\n".join(bad) if bad else f"OK {files}")
 PY
   [ "$status" -eq 0 ]
   [[ "$output" == "OK "* ]]
+}
+
+# r1 P2-2: un `<<` que no abre heredoc (en [[ ]], en un patrón de case o tras `#`) no puede
+# esconder los @test siguientes aunque el mismo terminador aparezca más abajo en el fichero.
+@test "r1 P2-2: <<FIN en un comentario no abre heredoc aunque FIN aparezca después" {
+  printf '#!/usr/bin/env bats\nsetup() {\n  : # ejemplo: cat <<FIN\n}\n\n@test "caso" {\n  grep -q x f || true\n}\n\nFIN\n' > "$FX/tests/coment.bats"
+  [ "$(blocks_seen "$FX/tests/coment.bats")" -eq 1 ]
+  [ "$(vac_count coment)" -eq 1 ]
+}
+
+@test "r1 P2-2: <<FIN dentro de comillas dobles en un printf no abre heredoc" {
+  printf '#!/usr/bin/env bats\nsetup() {\n  printf "%%s" "cat <<FIN"\n}\n\n@test "caso" {\n  grep -q x f || true\n}\n\nFIN\n' > "$FX/tests/printf.bats"
+  [ "$(blocks_seen "$FX/tests/printf.bats")" -eq 1 ]
+  [ "$(vac_count printf)" -eq 1 ]
+}
+
+@test "r1 P2-2: <<FIN en un case no abre heredoc aunque FIN aparezca después" {
+  printf '#!/usr/bin/env bats\nsetup() {\n  case "$X" in\n    "a<<FIN") : ;;\n  esac\n}\n\n@test "caso" {\n  grep -q x f || true\n}\n\nFIN\n' > "$FX/tests/case.bats"
+  [ "$(blocks_seen "$FX/tests/case.bats")" -eq 1 ]
+  [ "$(vac_count case)" -eq 1 ]
 }

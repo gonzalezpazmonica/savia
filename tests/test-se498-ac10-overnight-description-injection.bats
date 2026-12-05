@@ -83,7 +83,7 @@ EOF
         for f in "$d"/*; do
             b="${f##*/}"
             [[ "$b" == timeout || "$b" == gtimeout ]] && continue
-            [[ -e "$T/bin/$b" ]] || ln -s "$f" "$T/bin/$b"
+            [[ -e "$T/bin/$b" || -L "$T/bin/$b" ]] || ln -s "$f" "$T/bin/$b"
         done
     done
     run env PATH="$T/bin" bash -c 'command -v timeout || command -v gtimeout'
