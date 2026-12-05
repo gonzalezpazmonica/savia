@@ -57,6 +57,7 @@ DATA_RUN = re.compile(
 EXPR_WHOLE = re.compile(r"\s*\$\{\{(.*)\}\}\s*", re.S)
 CTX_NUM = ("event", "pull_request", "number")
 CTX_SHA = ("event", "pull_request", "head", "sha")
+CTX_BASE_SHA = ("event", "pull_request", "base", "sha")
 PINNED = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 DIAGNOSTICS = {
     "pr-hmac": "un workflow disparado por PR o workflow_run referencia CONFIDENTIALITY_HMAC_KEY",
@@ -314,6 +315,25 @@ def _consumer_step(step, ref):
                for k, v in env.items())
 
 
+CHECKOUT_USES = re.compile(r"actions/checkout@[0-9a-f]{40}")
+
+
+def _base_checkout_step(step):
+    """Único paso previo al de datos: actions/checkout fijado por sha, de la base del evento, en
+    base/, sin credenciales (claves name/uses/with; with exactamente ref, path, fetch-depth,
+    persist-credentials)."""
+    if not isinstance(step, dict) or not set(step) <= {"name", "uses", "with"}:
+        return False
+    uses, w = step.get("uses"), step.get("with")
+    if not isinstance(uses, str) or not CHECKOUT_USES.fullmatch(uses) or not isinstance(w, dict):
+        return False
+    depth = w.get("fetch-depth")
+    return (set(w) == {"ref", "path", "fetch-depth", "persist-credentials"}
+            and _exact_expr(w["ref"], CTX_BASE_SHA) and w["path"] == "base"
+            and w["persist-credentials"] is False
+            and isinstance(depth, int) and not isinstance(depth, bool))
+
+
 # Claves permitidas en un job con paso de datos y en el nivel superior del workflow. Todo lo que
 # alimenta el entorno o el intérprete de un paso (env, defaults, container, services, strategy…)
 # queda fuera: GitHub lo fusiona en cada paso (BASH_ENV, shell) y ejecutaría código de la PR.
@@ -337,6 +357,10 @@ def consumes_downloaded_ref(doc):
         # paso de datos, el consumidor fijo o la instalación de bats. FETCH_HEAD, for-each-ref,
         # comillas partidas, etc. llegan a la cabeza sin nombrar la ref y no se pueden listar.
         first = next(i for i, st in enumerate(steps) if _data_ref(st))
+        # Los pasos previos también alimentan el entorno (GITHUB_ENV), el PATH (GITHUB_PATH) y el
+        # árbol del consumidor: solo vale el checkout de la base fijado por sha.
+        if not all(_base_checkout_step(st) for st in steps[:first]):
+            return True
         for st in steps[first + 1:]:
             if _data_ref(st) or _safe_step(st) or any(_consumer_step(st, r) for r in refs):
                 continue

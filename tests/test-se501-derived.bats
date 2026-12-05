@@ -512,7 +512,7 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
 @test "AC-6: pull_request_target que solo trae la cabeza como datos pasa; con git de checkout del sha de la cabeza falla" {
   f="$T/prt.yml"
   # fetch de datos + comparación del sha en una variable: no es un checkout
-  printf 'on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ github.event.pull_request.base.sha }}\n      - env:\n          H: ${{ github.event.pull_request.head.sha }}\n        run: git fetch origin "+refs/pull/1/head:refs/remotes/pr/head" && test "$(git rev-parse refs/remotes/pr/head)" = "$H"\n' > "$f"
+  printf 'on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ github.event.pull_request.base.sha }}\n          path: base\n          fetch-depth: 0\n          persist-credentials: false\n      - env:\n          H: ${{ github.event.pull_request.head.sha }}\n        run: git fetch origin "+refs/pull/1/head:refs/remotes/pr/head" && test "$(git rev-parse refs/remotes/pr/head)" = "$H"\n' > "$f"
   run python3 "$W" pr-secrets "$f"
   [ "$status" -eq 0 ]
   # la misma variable llevada a un git de checkout sí es un checkout de la ref de la PR
