@@ -33,7 +33,7 @@ import {
   isN1Destination,
 } from "../lib/sovereignty-patterns.ts";
 import { posix, dirname, isAbsolute, resolve, join } from "node:path";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, statSync, lstatSync, readlinkSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { bashExecutable } from "../lib/bash-runtime.ts";
 import { trustedBin, trustedDirs } from "../lib/trusted-bin.ts";
@@ -100,8 +100,35 @@ function gitExecutable(): string | null {
   return process.platform === "win32" ? "git" : trustedBin("git");
 }
 
+// Destino real: resuelve symlinks componente a componente, también en rutas que aún no existen y en
+// enlaces colgantes (la escritura sigue el enlace). Un enlace ignorado hacia un fichero versionado no
+// puede dejar exento el destino: git check-ignore juzga la ruta léxica. Exceso de enlaces → null.
+export function resolveRealDestination(path: string): string | null {
+  const pending = (isAbsolute(path) ? path : resolve(process.cwd(), path)).split("/").filter(Boolean).reverse();
+  let cur = "/";
+  let hops = 0;
+  while (pending.length) {
+    const part = pending.pop() as string;
+    if (part === ".") continue;
+    if (part === "..") { cur = dirname(cur); continue; }
+    const next = join(cur, part);
+    let target: string | null = null;
+    try {
+      if (lstatSync(next).isSymbolicLink()) target = readlinkSync(next);
+    } catch {
+      // no existe: componente nuevo, se conserva
+    }
+    if (target === null) { cur = next; continue; }
+    if (++hops > 40) return null;
+    if (isAbsolute(target)) cur = "/";
+    pending.push(...target.split("/").filter(Boolean).reverse());
+  }
+  return cur;
+}
+
 export function isGitIgnoredDestination(path: string): boolean {
-  const abs = isAbsolute(path) ? path : resolve(process.cwd(), path);
+  const abs = resolveRealDestination(path);
+  if (abs === null) return false; // cadena de enlaces sin fin: escanear
   let dir = dirname(abs);
   while (dir !== dirname(dir)) {
     try {
@@ -211,7 +238,11 @@ export async function dataSovereigntyGate(
   const rawPath = extractFilePath(input, output);
   if (!rawPath) return;
 
-  const normPath = normalizePath(rawPath);
+  // Todas las exenciones por ruta (fixtures, hooks, tests/hooks, shield, privados) se juzgan sobre el
+  // destino real: un symlink bajo una ruta exenta hacia un fichero público no hereda la exención.
+  // Cadena de enlaces sin fin: ruta que no casa con ninguna exención.
+  const resolved = resolveRealDestination(rawPath);
+  const normPath = resolved === null ? "/__enlaces_sin_fin__/destino" : normalizePath(resolved);
 
   // ── Skip private destinations ──
   // N4/N4b files are never scanned. Writing TO private locations is always allowed.

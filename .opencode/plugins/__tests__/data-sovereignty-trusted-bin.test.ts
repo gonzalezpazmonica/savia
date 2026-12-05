@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -100,6 +100,30 @@ test(".git/config roto del repo no cuenta como fuera de todo repo", () => {
     {},
   );
   expect(res.out).toBe("false");
+});
+
+test("symlink ignorado hacia un fichero público versionado no deja exento el destino", () => {
+  const r = makeRepo();
+  symlinkSync(join(r, PJ, "pub", "README.md"), join(r, PJ, "priv", "enlace.md"));
+  symlinkSync(join(r, PJ, "pub"), join(r, PJ, "priv", "dir"));
+  const res = runChild(
+    `console.log(mod.isGitIgnoredDestination(${JSON.stringify(join(r, PJ, "priv", "enlace.md"))}), mod.isGitIgnoredDestination(${JSON.stringify(join(r, PJ, "priv", "dir", "nuevo.md"))}), mod.isGitIgnoredDestination(${JSON.stringify(join(r, PJ, "priv", "x.md"))}));`,
+    {},
+  );
+  expect(res.out).toBe("false false true");
+});
+
+test("symlink bajo tests/hooks/ hacia un fichero público no hereda la exención léxica", () => {
+  const ws = tmp("dsg-tb-lnk-");
+  mkdirSync(join(ws, "docs"), { recursive: true });
+  mkdirSync(join(ws, "tests", "hooks"), { recursive: true });
+  writeFileSync(join(ws, "docs", "publico.md"), "hola\n");
+  symlinkSync(join(ws, "docs", "publico.md"), join(ws, "tests", "hooks", "enlace.md"));
+  const res = runChild(
+    `try { await mod.dataSovereigntyGate({ tool: "write" }, { args: { filePath: ${JSON.stringify(join(ws, "tests", "hooks", "enlace.md"))}, content: ${JSON.stringify("clave " + KEY)} } }); console.log("ALLOWED"); } catch (e) { console.log(String(e.message).includes("BLOCKED") ? "BLOCKED" : "ERR " + e.message); }`,
+    { CLAUDE_PROJECT_DIR: ws },
+  );
+  expect(res.out).toBe("BLOCKED");
 });
 
 test("fuera de todo repo (control), también con idioma español, se conserva la exención", () => {

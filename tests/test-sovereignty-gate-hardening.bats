@@ -239,6 +239,35 @@ make_repo() {
   [ "$status" -eq 0 ]
 }
 
+@test "gitignore: un symlink ignorado hacia un fichero público no deja exento el destino (P1 fusion9)" {
+  make_repo
+  ln -s "$R/projects/pub/README.md" "$R/projects/priv/enlace.md"
+  run gate "$R/projects/priv/enlace.md" "clave $KEY"
+  [ "$status" -eq 2 ]
+}
+
+@test "gitignore: un directorio symlink ignorado hacia lo público, con fichero nuevo, bloquea" {
+  make_repo
+  ln -s "$R/projects/pub" "$R/projects/priv/dir"
+  run gate "$R/projects/priv/dir/nuevo.md" "clave $KEY"
+  [ "$status" -eq 2 ]
+}
+
+@test "symlink bajo tests/hooks/ hacia un fichero público no hereda la exención léxica" {
+  make_repo
+  mkdir -p "$R/tests/hooks" "$R/docs"
+  printf 'hola\n' > "$R/docs/publico.md"
+  ln -s "$R/docs/publico.md" "$R/tests/hooks/enlace.md"
+  run gate "$R/tests/hooks/enlace.md" "clave $KEY"
+  [ "$status" -eq 2 ]
+}
+
+@test "gitignore (control): un fichero ignorado sin symlinks sigue exento" {
+  make_repo
+  run gate "$R/projects/priv/x.md" "clave $KEY"
+  [ "$status" -eq 0 ]
+}
+
 @test "gitignore (control): fuera de todo repo, con idioma español, se conserva la exención" {
   run env LANG=es_ES.UTF-8 LC_ALL=es_ES.UTF-8 bash -c 'printf "%s" "$1" | bash "$2"' _ \
     "$(write_json "$BATS_TEST_TMPDIR/norepo/projects/a/x.md" "clave $KEY")" "$GATE"
