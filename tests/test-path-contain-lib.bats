@@ -150,6 +150,42 @@ _fixture() {
   [[ "$status" -ne 0 ]]
 }
 
+@test "lint: un require_contained comentado antes del rm no cuenta" {
+  _fixture
+  printf '#!/bin/bash\n# require_contained "$ROOT" "$vault_path"\nrm -rf "$vault_path"\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" == *"vault_path"* ]]
+}
+
+@test "lint: un require_contained en un comentario de final de línea no cuenta" {
+  _fixture
+  printf '#!/bin/bash\ntrue # require_contained "$ROOT" "$vault_path"\nrm -rf "$vault_path"\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+}
+
+@test "lint: require_contained dentro de una cadena o de un echo no cuenta" {
+  _fixture
+  printf '#!/bin/bash\necho "require_contained $ROOT $vault_path"\nrm -rf "$vault_path"\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+}
+
+@test "lint: una comprobación cuyo fallo se ignora (|| true) no cuenta" {
+  _fixture
+  printf '#!/bin/bash\nrequire_contained "$ROOT" "$vault_path" || true\nrm -rf "$vault_path"\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+}
+
+@test "lint: require_contained tras && o if ! sigue contando" {
+  _fixture
+  printf '#!/bin/bash\nif ! require_contained "$ROOT" "$vault_path"; then exit 1; fi\nrm -rf "$vault_path"\n[ -n "$x" ] && require_contained "$ROOT" "$other" && rm -rf "$other"\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -eq 0 ]]
+}
+
 @test "lint: una entrada de la lista base que ya no casa avisa sin fallar" {
   _fixture
   printf 'scripts/gone.sh\told_dir\n' > "${W}/repo/scripts/path-contain.baseline"

@@ -37,8 +37,23 @@ current="$(python3 - "$ROOT" <<'PY'
 import os, re, sys
 root = sys.argv[1]
 rm_re = re.compile(r'\brm\s+-(?:rf|fr|Rf|fR)\b(?:\s+--)?\s+"\$\{?([A-Za-z_][A-Za-z0-9_]*)')
+# require_contained solo cuenta como orden: al inicio de línea o tras ; & | ( ! then do else
+call_re = re.compile(r'(?:^|[;&|(]|\bthen|\bdo|\belse|!)\s*require_contained\b(.*)')
+# `|| true` / `|| :` justo después de la comprobación: el fallo se descarta.
+ignored_re = re.compile(r'\s*\|\|\s*(?:true|:)\b')
+def strip_comment(s):
+    q = None
+    for i, c in enumerate(s):
+        if q:
+            if c == q:
+                q = None
+        elif c in "'\"":
+            q = c
+        elif c == "#" and (i == 0 or s[i-1].isspace()):
+            return s[:i]
+    return s
 pairs = set()
-base = os.path.join(root, "scripts")
+base =os.path.join(root, "scripts")
 for dp, dns, fns in os.walk(base):
     dns[:] = sorted(d for d in dns if d not in ("node_modules", ".git", "__pycache__"))
     for fn in sorted(fns):
@@ -52,11 +67,17 @@ for dp, dns, fns in os.walk(base):
         except (UnicodeDecodeError, OSError):
             continue
         contained = set()
-        for line in lines:
+        for raw in lines:
+            line = strip_comment(raw)
             # Primero lo que esta línea deja contenido; un rm en la misma línea
             # después de la comprobación (`require_contained … && rm -rf …`) cuenta.
-            for m in re.finditer(r'\brequire_contained\b(.*)', line):
-                for v in re.findall(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)', m.group(1).split("rm ")[0]):
+            # Solo cuenta una invocación real (inicio de orden, no comentario,
+            # cadena ni argumento de echo) cuyo fallo no se ignora.
+            for m in call_re.finditer(line):
+                args = re.split(r'&&|\|\||;|\||\brm\b', m.group(1))[0]
+                if ignored_re.match(m.group(1)[len(args):]):
+                    continue
+                for v in re.findall(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)', args):
                     contained.add(v)
             for v in rm_re.findall(line):
                 if v not in contained:
