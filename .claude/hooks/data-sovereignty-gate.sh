@@ -99,7 +99,15 @@ if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
           # (scripts/lib/sh01-code-allowlist.sh). Sin la librería no hay rebaja: el BLOCK se mantiene.
           SH01_LIB="$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/sh01-code-allowlist.sh"
           # shellcheck source=/dev/null
-          if [[ -f "$SH01_LIB" ]] && source "$SH01_LIB" && sh01_all_code_like "$RESULT"; then
+          # SE-453 S27: nombre de organizacion con forma de namespace (Amazon.com, Acme.org):
+          # mayuscula inicial + sufijo TLD. Nunca cuenta como codigo. Excepcion: namespaces
+          # reales System.*.IO / System.*.Net y Microsoft|Azure.*.AI / .App.
+          ORG_TLD=$(printf '%s' "$RESULT" | jq -r '.entities[]?.text // empty' 2>/dev/null \
+            | grep -E '^[A-Z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.[A-Za-z]+$' \
+            | grep -iE '\.(com|org|net|io|co|es|eu|ai|dev|app|info|biz|edu|gov)$' \
+            | grep -vE '^System(\.[A-Za-z_][A-Za-z0-9_-]*)*\.(IO|Net)$' \
+            | grep -vE '^(Microsoft|Azure)(\.[A-Za-z_][A-Za-z0-9_-]*)*\.(AI|App)$')
+          if [[ -z "$ORG_TLD" && -f "$SH01_LIB" ]] && source "$SH01_LIB" && sh01_all_code_like "$RESULT"; then
             SH01_ALLOW=true
           fi
           ;;
