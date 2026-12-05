@@ -254,3 +254,63 @@ setup() {
   run grep -E '^@test "P[0-9]-[0-9]+:' "$BATS_TEST_FILENAME"
   [ "$status" -ne 0 ]
 }
+
+# --- SE-553: las reglas deny no cubren escrituras indirectas ---
+
+@test "SE-553 no presenta las reglas Edit Write Bash como garantia suficiente" {
+  S553="$P/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md"
+  run grep -c 'Es una protección real solo si un agente no puede crear o editar ese fichero por su cuenta. Eso lo garantizan estas reglas' "$S553"
+  [ "$output" -eq 0 ]
+}
+
+@test "SE-553 nombra las vias indirectas de escritura que las reglas no cubren" {
+  S553="$P/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md"
+  run bash -c "grep -ci 'ruta construida' '$S553'"
+  [ "$output" -ge 1 ]
+  run bash -c "grep -ci 'interprete\|intérprete' '$S553'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-553 exige un control efectivo del sandbox para las vias indirectas" {
+  S553="$P/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md"
+  run bash -c "grep -E '^### D[0-9]+\\..*sandbox' '$S553'"
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-553 tiene un AC negativo que intenta la escritura indirecta" {
+  S553="$P/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md"
+  run bash -c "grep -E '^- \\*\\*AC-[0-9]+\\.\\*\\*' '$S553' | grep -i 'indirecta' | grep -i 'sandbox'"
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-553 no declara la concesion protegida hasta probar las vias indirectas" {
+  S553="$P/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md"
+  run bash -c "grep -ci 'no se presenta como protegida' '$S553'"
+  [ "$output" -ge 1 ]
+}
+
+# --- SE-551: la premisa del selector tras #1788 ---
+
+@test "SE-551 reconoce que main ya autoselecciona las suites cambiadas (#1788)" {
+  run bash -c "grep -c 'ci-changed-suites.sh' '$S551'"
+  [ "$output" -ge 1 ]
+  run bash -c "grep -c '#1788' '$S551'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-551 no afirma como hueco vigente que una suite cambiada quede fuera" {
+  run grep -c 'no entró en la selección de ningún flujo' "$S551"
+  [ "$output" -eq 0 ]
+  run grep -c 'hizo falta añadir un job de autotest a mano' "$S551"
+  [ "$output" -eq 0 ]
+}
+
+@test "SE-551 acota el hueco restante a suites cuya pieza cambia sin tocar su test" {
+  run bash -c "grep -ci 'sin tocar su test\|sin modificar su test\|sin que cambie su test' '$S551'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-551 D1 ya no propone reimplementar el selector de suites cambiadas" {
+  run bash -c "grep -A3 '^### D1' '$S551' | grep -c 'Ya implementado'"
+  [ "$output" -ge 1 ]
+}
