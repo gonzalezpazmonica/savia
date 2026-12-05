@@ -150,6 +150,35 @@ class DataOnlyStepTests(unittest.TestCase):
         document["jobs"]["audit"]["steps"] = [invalid]
         self.assertTrue(CHECKER.checks_out_pr_head(document))
 
+    def test_rejects_later_step_that_consumes_downloaded_ref(self):
+        # Codex r2 P1: tras el paso de datos, un paso posterior no puede ejecutar la cabeza de la PR
+        # sin nombrar el contexto github (git checkout/switch/archive/merge sobre la ref descargada).
+        valid = data_step(
+            'git fetch origin "+refs/pull/42/head:refs/remotes/pr/head" && '
+            'test "$(git rev-parse refs/remotes/pr/head)" = "$H"'
+        )
+        later = (
+            "git checkout refs/remotes/pr/head",
+            "git checkout FETCH_HEAD",
+            "git switch --detach refs/remotes/pr/head",
+            "git -C base checkout refs/remotes/pr/head && bash scripts/x.sh",
+            "git archive refs/remotes/pr/head | tar -x",
+        )
+        for run in later:
+            with self.subTest(run=run):
+                document = {"jobs": {"audit": {"steps": [valid, {"run": run}]}}}
+                self.assertTrue(CHECKER.checks_out_pr_head(document))
+
+    def test_rejects_ref_consumed_through_env_in_unapproved_step(self):
+        valid = data_step(
+            'git fetch origin "+refs/pull/42/head:refs/remotes/pr/head" && '
+            'test "$(git rev-parse refs/remotes/pr/head)" = "$H"'
+        )
+        step = {"env": {"CONTROL_EPOCH_HEAD": "refs/remotes/pr/head"},
+                "run": "git checkout \"$CONTROL_EPOCH_HEAD\""}
+        document = {"jobs": {"audit": {"steps": [valid, step]}}}
+        self.assertTrue(CHECKER.checks_out_pr_head(document))
+
 
 if __name__ == "__main__":
     unittest.main()
