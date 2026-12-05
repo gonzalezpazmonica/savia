@@ -66,6 +66,8 @@ setup() {
   [ "$(marker_hash "$C")" = ausente ]
   # El test sigue matando al mutante: el cwd aislado no es el repo de la marca del revoke.
   [[ "$output" == *"not ok 1"* ]]
+  # ...y por el mutante, no porque el banco no se pueda montar (P1-1 r1: el fallo de setup_control daba el mismo «not ok 1»).
+  [[ "$output" != *"setup_control"* ]]
 }
 
 @test "negativo: sin mutante, la misma ejecución desde el worktree pasa y tampoco crea la marca común" {
