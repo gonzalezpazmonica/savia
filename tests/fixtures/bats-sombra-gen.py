@@ -86,8 +86,11 @@ ci_jobs = [] if "actual-ausente" in variantes else [ci_job]
 (out / "jobs-1.json").write_text(json.dumps({"jobs": ci_jobs + [
     {"id": 11, "name": "Validate workspace", "status": "completed", "conclusion": "success",
      "started_at": "2026-12-03T07:00:00Z", "completed_at": "2026-12-03T07:05:00Z", "steps": []}]}))
-if variantes & {"cruzado", "cruzado-distinto"}:
-    ci_lineas = ["HEAD is now at 1111111aaaa Merge de la CI"] + ci_lineas
+CRUZADOS = {"cruzado", "cruzado-distinto", "cruzado-otro-sha"}
+# El mensaje del merge de checkout nombra el commit de la rama probada; «otro-sha» nombra uno ajeno al pedido.
+PROBADO = "fff0000aaa" if "cruzado-otro-sha" in variantes else SHA
+if variantes & CRUZADOS:
+    ci_lineas = [f"HEAD is now at 1111111aaaa Merge {PROBADO} into main"] + ci_lineas
 log(10, ci_lineas)
 
 # ── Run sombra ──
@@ -127,8 +130,8 @@ for g, i in ids.items():
         continue
     if g == "selección":
         cab = []
-        if "cruzado" in variantes:
-            cab = ["HEAD is now at 1111111aaaa Merge de la sombra"]
+        if variantes & {"cruzado", "cruzado-otro-sha"}:
+            cab = [f"HEAD is now at 1111111aaaa Merge {PROBADO} into main"]
         if "cruzado-distinto" in variantes:
             cab = ["HEAD is now at 2222222bbbb Otro merge"]
         log(i, cab + plan_lineas)
@@ -157,7 +160,7 @@ if "sin-autotest" not in variantes:
 (out / "runs.json").write_text(json.dumps({"workflow_runs": [
     {"id": 1, "name": "CI", "event": "pull_request", "head_sha": SHA, "html_url": "https://example.invalid/run/1"},
     {"id": 2, "name": "BATS sombra (piloto)", "event": "pull_request",
-     "head_sha": "9999999eee" if variantes & {"cruzado", "cruzado-distinto"} else SHA,
+     "head_sha": "9999999eee" if variantes & CRUZADOS else SHA,
      "html_url": "https://example.invalid/run/2"},
     {"id": 9, "name": "BATS sombra (piloto)", "event": "workflow_dispatch", "head_sha": SHA,
      "html_url": "https://example.invalid/run/9"},

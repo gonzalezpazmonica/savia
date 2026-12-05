@@ -326,6 +326,13 @@ comparar() {
   [[ "$output" == *"no se puede acreditar el SHA probado"* ]]
 }
 
+@test "runs por id que prueban otro commit que el pedido (mismo checkout en ambos) → NO VERIFICADO" {
+  python3 -I "$GEN" "$TMP/fx" "$ROOT" cruzado-otro-sha
+  run python3 "$CMP" abc1234 --fixture "$TMP/fx" --raiz "$ROOT" --run-ci 1 --run-sombra 2
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"no acredita el SHA solicitado"* ]]
+}
+
 @test "un despacho manual con el mismo head_sha no sustituye al run de pull_request de la sombra" {
   comparar
   [ "$status" -eq 0 ]

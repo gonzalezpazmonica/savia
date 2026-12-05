@@ -313,6 +313,14 @@ def probado(log: str | None) -> str | None:
     return None
 
 
+def cabecera_checkout(log: str | None) -> str:
+    """Línea completa «HEAD is now at …» del checkout (con el mensaje del merge), o cadena vacía."""
+    for line in limpias(log or ""):
+        if HEAD_IS.search(line):
+            return line
+    return ""
+
+
 def informe(sha: str, fuente: Fuente, raiz: Path, run_ci: int | None = None, run_sb: int | None = None) -> tuple[str, int]:
     ci_wf = (raiz / ".github/workflows/ci.yml").read_text()
     sb_wf = (raiz / ".github/workflows/bats-sombra.yml").read_text()
@@ -364,6 +372,15 @@ def informe(sha: str, fuente: Fuente, raiz: Path, run_ci: int | None = None, run
             inc.append("los runs no comparten head_sha y no se puede acreditar el SHA probado en alguno de los logs")
         elif not (sha_ci.startswith(sha_sb) or sha_sb.startswith(sha_ci)):
             inc.append(f"los dos flujos probaron SHA distintos ({sha_ci[:9]} y {sha_sb[:9]})")
+        # Que los dos logs coincidan no basta: el run elegido por id tiene que acreditar el SHA pedido, bien por su
+        # head_sha, bien porque el mensaje del merge de checkout lo nombra («Merge <sha> into <base>»).
+        for etiqueta, run, g in (("actual", ci, "actual"), ("sombra", sb, "selección")):
+            if run is None:
+                continue
+            if str(run.get("head_sha", "")).startswith(sha) or sha in cabecera_checkout(logs.get(g)):
+                continue
+            inc.append(f"run {etiqueta} {run.get('id')}: no acredita el SHA solicitado {sha[:9]} "
+                       f"(head_sha {str(run.get('head_sha', ''))[:9]})")
 
     ci_est = estado_job(ci_job)
     if ci_job is not None and modo:
