@@ -20,6 +20,7 @@ import fcntl
 import hashlib
 import json
 import os
+import pwd
 import re
 import subprocess
 import sys
@@ -397,10 +398,21 @@ class Ctx:
         """
         if self.marker is not None:
             return
-        roots = {"/tmp", "/var/tmp", tempfile.gettempdir()}
-        roots |= {os.environ[v] for v in ("TMPDIR", "BATS_RUN_TMPDIR", "BATS_TMPDIR", "BATS_TEST_TMPDIR",
-                                          "BATS_FILE_TMPDIR", "BATS_SUITE_TMPDIR") if os.environ.get(v)}
-        roots = {os.path.realpath(r) for r in roots if os.path.isabs(r)}
+        # Las raíces que vienen del entorno (TMPDIR, BATS_*, gettempdir) las controla quien lanza la orden: una
+        # amplia (`/`, un ancestro del HOME real) haría temporal al repo entero y anularía el rechazo (revisión
+        # Codex #1775 P2). Solo valen si no son la raíz, no tienen menos de dos niveles y no contienen el HOME real.
+        home = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+        env_roots = {tempfile.gettempdir()}
+        env_roots |= {os.environ[v] for v in ("TMPDIR", "BATS_RUN_TMPDIR", "BATS_TMPDIR", "BATS_TEST_TMPDIR",
+                                              "BATS_FILE_TMPDIR", "BATS_SUITE_TMPDIR") if os.environ.get(v)}
+
+        def narrow(r):
+            r = os.path.realpath(r)
+            return r.count("/") >= 2 and os.path.commonpath([home, r]) != r
+
+        roots = {"/tmp", "/var/tmp"} | {r for r in env_roots if os.path.isabs(r) and (
+            os.path.realpath(r) in ("/tmp", "/var/tmp") or narrow(r))}
+        roots = {os.path.realpath(r) for r in roots}
 
         def under(path):
             return any(os.path.commonpath([path, r]) == r for r in roots)

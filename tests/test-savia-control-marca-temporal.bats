@@ -113,3 +113,16 @@ psc() { python3 -I "$P/scripts/savia-control.py" "$@"; }
   [ ! -e "$(pmarker)" ]
   [ ! -e "$OUT/tmp-propio/c2/state.json" ]
 }
+
+# Revisión Codex #1775 P2: una raíz temporal amplia puesta por entorno (TMPDIR=/) hacía temporal al repo y evitaba el rechazo.
+@test "repo fuera de temporal + TMPDIR=/ (o un ancestro del HOME): la defensa sigue rechazando con 2 y sin marca" {
+  local broad
+  for broad in / "$(dirname "$ORIG_HOME")" "$ORIG_HOME"; do
+    run env TMPDIR="$broad" BATS_TMPDIR="$broad" SAVIA_CONTROL_DIR="/tmp/savia-control-amplia-$$/control" \
+      python3 -I "$P/scripts/savia-control.py" pause --reason fuga
+    echo "TMPDIR=$broad -> $status $output"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *CONTROL_DIR_TEMPORARY* ]]
+    [ ! -e "$(pmarker)" ]
+  done
+}

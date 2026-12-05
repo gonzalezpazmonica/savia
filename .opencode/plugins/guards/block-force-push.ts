@@ -89,8 +89,13 @@ const ANCHORED_RULES: Array<{ rx: RegExp; msg: string }> = [
 // and the bash hook lets it pass (operator decision 2026-12-01, SE-510 D3.5: the bash verdict rules).
 const FLOOR_RULES: Array<{ rx: RegExp; msg: string }> = [
   {
-    rx: new RegExp(String.raw`git${S}+push${S}+(?:.*${S})?(?:--force(?!-with-lease)|-f)(?:${S}|$)`, "im"),
+    rx: new RegExp(String.raw`git${S}+push${S}+(?:.*${S})?(?:--force(?!-with-lease)|--mirror|-[A-Za-z]*f[A-Za-z]*)(?:${S}|$)`, "im"),
     msg: "git push --force blocked. Use --force-with-lease instead.",
+  },
+  {
+    // `+rama` / `:+rama` refspecs force too (same as BARE_FORCE; the floor also sees mentions that can run).
+    rx: new RegExp(String.raw`git${S}+push${S}+(?:.*[${WS}:"'])?\+\S`, "im"),
+    msg: "git push +refspec (force) blocked. Use --force-with-lease instead.",
   },
   {
     rx: new RegExp(String.raw`git${S}+push${S}+(?:.*${S})?origin${S}+(?:main|master)(?![\w./-])`, "im"),

@@ -318,3 +318,13 @@ EOF
   run bash scripts/document-cycle-check.sh
   [[ "$output" != *"SE-510-guardas-sin-bloqueos-falsos-despachador.spec.md"*"sin «Motivo de la versión:»"* ]]
 }
+
+# Revisión Codex #1775 P2: `shift 2` sin valor no avanzaba y el while giraba para siempre.
+@test "opción sin valor (--out, --corpus, --ts-entry) sale con 2 y mensaje, sin colgarse" {
+  local opt
+  for opt in --out --corpus --ts-entry; do
+    run timeout 20 bash scripts/guard-parity-check.sh "$opt"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"PARIDAD: FALLO"*"$opt"* ]]
+  done
+}

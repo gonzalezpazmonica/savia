@@ -14,7 +14,7 @@ bash scripts/context-fixed-measure.sh --frontends --json   # máquina
 | Claude Code | `CLAUDE.md` y sus `@imports` · todo `.claude/rules/**/*.md` (Claude Code lo carga sin `@import`; los que declaran `paths:` son condicionales y no cuentan) · `CLAUDE.local.md` y reglas locales (locales) · perfil activo y memoria externa (locales, gitignored) · `~/.claude/CLAUDE.md` si existe · las 200 primeras líneas del `MEMORY.md` de la memoria auto del proyecto (lo que el frontend carga) |
 | OpenCode | ficheros de `instructions` de `opencode.json` con sus `@imports` (cota superior: OpenCode no los resuelve) · perfil y memoria externa locales · `~/.config/opencode/AGENTS.md` si existe |
 
-Las piezas locales salen solo como etiqueta y cifras (`perfil-activo`, `memoria-externa`, `memoria-frontend`, `claude-md-usuario`, `agents-md-usuario`): ni rutas ni contenido (AC-11).
+Las piezas locales solo cuentan en el total local agregado: este documento no publica su tamaño por pieza (son datos de ficheros privados de la operadora), ni rutas ni contenido (AC-11).
 
 Fuera: las reglas con `paths:` en su frontmatter (condicionales; la salida indica cuántas hay; hoy 0), el prompt de sistema del propio frontend y las definiciones de herramientas (no son del repo), el texto que inyectan los hooks (`--hooks`, 142 tokens en la línea base de S1) y el contexto dinámico.
 
@@ -40,16 +40,11 @@ Local = TOTAL − Versionado (el TOTAL redondea una sola vez sobre los caractere
 
 | Pieza | Tipo | Caracteres | car/4 | cal |
 |---|---|---|---|---|
-| memoria-externa | local | 11.628 | 2.907 | 5.286 |
-| memoria-frontend | local | 10.618 | 2.654 | 4.827 |
 | `docs/rules/domain/savia-core.md` | versionado | 7.994 | 1.998 | 3.634 |
 | `CLAUDE.md` | versionado | 3.450 | 862 | 1.569 |
 | `.claude/rules/domain/feedback/feedback_root_cause_always.md` | versionado | 2.289 | 572 | 1.041 |
 | `docs/critical-facts.md` | versionado | 1.034 | 258 | 470 |
 | `docs/rules/domain/knowledge-discovery-priority.md` | versionado | 861 | 215 | 392 |
-| claude-local (`CLAUDE.local.md`) | local | 536 | 134 | 244 |
-| perfil-activo | local | 130 | 32 | 60 |
-| regla-local | local | 128 | 32 | 59 |
 
 ### OpenCode
 
@@ -57,18 +52,15 @@ Local = TOTAL − Versionado (el TOTAL redondea una sola vez sobre los caractere
 |---|---|---|---|---|
 | `SKILLS.md` | versionado | 26.959 | 6.739 | 12.255 |
 | `AGENTS.md` | versionado | 16.350 | 4.087 | 7.432 |
-| memoria-externa | local | 11.628 | 2.907 | 5.286 |
 | `docs/rules/domain/savia-core.md` | versionado | 7.994 | 1.998 | 3.634 |
 | `.claude/CONSTITUCION.md` | versionado | 5.161 | 1.290 | 2.346 |
 | `CLAUDE.md` | versionado | 3.450 | 862 | 1.569 |
-| agents-md-usuario | local | 2.850 | 712 | 1.296 |
 | `docs/critical-facts.md` | versionado | 1.034 | 258 | 470 |
 | `docs/rules/domain/knowledge-discovery-priority.md` | versionado | 861 | 215 | 392 |
-| perfil-activo | local | 130 | 32 | 60 |
 
 ## Lectura
 
-- En Claude Code, el 58 % del fijo es memoria (externa + del frontend: 10.113 de 17.577), no reglas. La parte versionada está en 7.104.
+- En Claude Code, la parte local (memoria y perfil) pesa más que la versionada (7.104); el desglose por pieza no se publica.
 - En OpenCode, `SKILLS.md` y `AGENTS.md` suman 19.687 (57 %); OpenCode carga 2,0 veces lo que carga Claude Code.
 - La memoria externa entra en los dos frontends; la memoria auto de Claude Code solo en Claude Code.
 

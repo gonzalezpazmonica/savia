@@ -330,6 +330,27 @@ rep() { local i out=""; for ((i = 0; i < $2; i++)); do out+="$1"; done; printf '
     "(echo git rebase origin/main) | sh" "echo git checkout $FP x | sh" "builtin printf 'git reset --hard' | sh"
 }
 
+# Revisión Codex #1775 P1: el respaldo solo veía --force y -f; `+rama`, `--mirror` y `-uf` forzaban igual por tubería.
+# El hook bash recibe la misma regla con el parche de .claude/hooks (la edición de ese directorio la aplica la orquestadora);
+# hasta entonces este test cubre solo el puerto TS.
+@test "r4 P1 (TS): +refspec, --mirror y -uf en una mención ejecutable ⇒ 2" {
+  require_ts
+  local c t fails=""
+  for c in "echo 'git push origin +feat' | sh" "echo 'git push --mirror origin' | sh" "echo 'git push -uf origin feat' | sh" \
+    "printf 'git push origin \"+feat\"' | bash" "echo 'git push origin HEAD:+x' > x.sh" \
+    "echo 'git push origin feat:+y' | sh"; do
+    t=$(ts_code block-force-push blockForcePush "$c")
+    [[ "$t" == 2 ]] || fails+="[$c] ts=$t"$'\n'
+  done
+  [[ -z "$fails" ]] || { printf '%s' "$fails" >&2; return 1; }
+}
+
+@test "paridad r4 P1 negativa: ramas con f o + en el nombre dentro de un echo con tubería ⇒ 0" {
+  require_ts
+  parity block-force-push blockForcePush 0 \
+    "echo 'git push origin feat+x' | cat" "echo 'git push -u origin fix' | cat" "echo 'git push --follow-tags origin feat' | cat"
+}
+
 @test "paridad negativa: push forzado real tras echo/printf en la misma orden ⇒ 2" {
   require_ts
   parity block-force-push blockForcePush 2 \

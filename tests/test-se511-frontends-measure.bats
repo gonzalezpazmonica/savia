@@ -271,3 +271,12 @@ ev_cell() { # $1 = frontend, $2 = columna (2 versionado, 3 local, 4 total, 5 car
   [[ "$linea" == *perfil* ]] && [[ "$linea" == *"memoria externa"* ]]
   [[ "$linea" == *CLAUDE.local.md* ]] && [[ "$linea" == *pm-config.local.md* ]]
 }
+
+# Revisión Codex #1775 P2: la evidencia pública no debe publicar tamaños de ficheros privados de la operadora.
+@test "evidencia: no publica tamaños por pieza local (memoria, perfil, locales de usuario)" {
+  run grep -nE '^\| (memoria-externa|memoria-frontend|claude-local|perfil-activo|regla-local|agents-md-usuario)' "$(EV)"
+  echo "$output"
+  [ "$status" -ne 0 ]
+  run grep -nE 'es memoria \(externa|10\.113' "$(EV)"
+  [ "$status" -ne 0 ]
+}

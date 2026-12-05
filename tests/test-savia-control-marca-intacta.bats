@@ -97,5 +97,7 @@ setup() {
   cd "$SRC_ROOT"
   run env -u SAVIA_CONTROL_DIR -u SAVIA_EFFECT_LEDGER -u MERGE_SPRINT_HOME HOME="$ORIG_HOME" bats "${suites[@]}"
   echo "$output" | grep -E '^not ok' || true
+  # Revisión Codex #1775 P2: una suite que falla no puede dejar pasar el guardián (antes solo se comparaba el hash).
+  [ "$status" -eq 0 ]
   [ "$(marker_hash "$SRC_ROOT")" = "$before" ]
 }

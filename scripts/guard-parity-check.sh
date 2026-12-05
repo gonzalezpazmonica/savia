@@ -30,9 +30,17 @@ TS_ENTRY=()
 CORPORA=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --out) OUT="${2:-}"; shift 2 ;;
-    --corpus) CORPORA+=("${2:-}"); shift 2 ;;
-    --ts-entry) TS_ENTRY=(--ts-entry "${2:-}"); shift 2 ;;
+    --out|--corpus|--ts-entry)
+      # Sin valor, `shift 2` falla sin avanzar y el while gira para siempre (revisión Codex #1775 P2).
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "PARIDAD: FALLO $1 exige un valor" >&2; exit 2
+      fi
+      case "$1" in
+        --out) OUT="$2" ;;
+        --corpus) CORPORA+=("$2") ;;
+        --ts-entry) TS_ENTRY=(--ts-entry "$2") ;;
+      esac
+      shift 2 ;;
     *) echo "PARIDAD: FALLO argumento desconocido: $1" >&2; exit 2 ;;
   esac
 done
