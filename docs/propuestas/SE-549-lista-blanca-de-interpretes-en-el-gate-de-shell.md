@@ -2,6 +2,7 @@
 id: SE-549
 title: "SE-549 — Lista blanca de formas de invocar intérpretes en el gate de shell"
 status: PROPOSED
+drift_audit_exempt: true
 priority: P1
 developer_type: agent-single
 created: 2026-12-03
