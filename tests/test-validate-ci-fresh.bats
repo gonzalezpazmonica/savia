@@ -183,7 +183,12 @@ lock_dir() {
   run grep -qE "npm install --prefix scripts|package-lock-only" "$ci"
   [ "$status" -ne 0 ]
   [ "$(grep -c 'npm ci --prefix scripts' "$ci")" -ge 2 ]
-  grep -q "npm audit --prefix projects/savia-vaults" "$ci"
+  # SE-466 S4: el `npm audit ... || true` se sustituyó por el gate OSV, que audita todos los lockfiles
+  # versionados (incluido el de savia-vaults) y falla cerrado; ya no hay audit que no bloquee.
+  run grep -qE "npm audit .*\|\| true" "$ci"
+  [ "$status" -ne 0 ]
+  grep -q "osv-lockfile-audit.py --fail-on high --baseline docs/security/osv-baseline.json" "$ci"
+  [ -f "$REPO_ROOT/projects/savia-vaults/package-lock.json" ]
   grep -q "savia-vaults:" "$ci"
   grep -q "npx vitest run" "$ci"
 }
