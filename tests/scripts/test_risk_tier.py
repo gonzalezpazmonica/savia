@@ -8,8 +8,24 @@ Ref: SE-362 — gradación de riesgo para auto-merge
 """
 import importlib.util
 from pathlib import Path
+import unittest
 
-import pytest
+try:
+    import pytest
+except ModuleNotFoundError:  # permite ejecutar el caso de gobernanza con unittest si pytest no está instalado
+    class _Mark:
+        @staticmethod
+        def parametrize(*args, **kwargs):
+            return lambda test: test
+
+    class _PytestCompat:
+        mark = _Mark()
+
+        @staticmethod
+        def fixture(*args, **kwargs):
+            return lambda fixture: fixture
+
+    pytest = _PytestCompat()
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "risk-tier.py"
@@ -65,12 +81,18 @@ def test_rationale_presente(rt):
     assert "rationale" in res and res["rationale"]
 
 
-def test_codigo_mas_doc_es_tier_2_en_cualquier_orden(rt):
-    # Regresión: all_docs miraba solo el último fichero del bucle (variable `fl` filtrada),
-    # así que un script seguido de un .md salía tier 1.
-    assert rt.classify(["scripts/validate-ci-local.sh", "README.md"])["tier"] == 2
-    assert rt.classify(["README.md", "scripts/validate-ci-local.sh"])["tier"] == 2
+def test_validate_ci_local_es_nucleo_en_cualquier_orden(rt):
+    # SE-362: el gate local de CI forma parte del núcleo; el orden del diff no rebaja el tier.
+    assert rt.classify(["scripts/validate-ci-local.sh", "README.md"])["core"] is True
+    assert rt.classify(["README.md", "scripts/validate-ci-local.sh"])["tier"] == 4
     assert rt.classify(["src/x.py", "docs/guide.md", "README.md"])["tier"] == 2
+
+
+def test_rutas_del_core_ci_y_test_de_gates(rt):
+    for path in (".github/CODEOWNERS", "scripts/validate-ci-local.sh", "tests/bats/gate-example.bats"):
+        assert rt.is_core(path)
+        assert rt.classify([path])["tier"] == 4
+    assert not rt.is_core("scripts/validate-ci-local-extra.sh")
 
 
 def test_tier_independiente_del_orden(rt):
@@ -83,7 +105,61 @@ def test_tier_independiente_del_orden(rt):
 def test_diff_vacio_fail_closed(rt):
     res = rt.classify([])
     assert res["tier"] == 3
+    assert res["core"] is False and res["class"] == "3"
     assert res["requires_human"] is True
+
+
+def test_core_governance_is_explicit_and_forces_tier_four(rt):
+    core = [
+        "scripts/merge-sprint.sh", "scripts/risk-tier.py", "config/merge-sprint-policy.conf",
+        "config/merge-sprint-external/review-prompt.md", "config/control/a.json",
+        "docs/rules/domain/autonomous-safety-extra.md", "CLAUDE.md", "AGENTS.md",
+        ".claude/settings.json", "opencode.json", "scripts/merge-sprint-policy.py",
+        "scripts/f5-state.sh", "scripts/merge-registry-resolve.py", "scripts/derived.sh",
+        "scripts/derived-paths.txt", "scripts/operator-grant.sh", "config/operator-grant-signers",
+        "scripts/push-pr.sh", "docs/rules/domain/savia-core.md", "scripts/generate-savia-core.py",
+        ".github/workflows/check.yml", "docs/rules/domain/savia-ethical-principles.md",
+    ]
+    for path in core:
+        result = rt.classify([path.upper()])
+        assert result["tier"] == 4
+        assert result["core"] is True
+        assert result["class"] == "4-core"
+
+
+def test_core_classification_includes_mixed_prs_and_excludes_near_misses(rt):
+    mixed = rt.classify([".claude/hooks/new-hook.sh", "scripts/merge-sprint.sh"])
+    assert mixed["core"] is True and mixed["tier"] == 4
+    for path in (".claude/hooks/new-hook.sh", "scripts/x-guard.sh", "docs/CLAUDE.md"):
+        result = rt.classify([path])
+        assert result["core"] is False
+        assert result["tier"] == 4
+
+
+def test_core_governance_includes_merge_sprint_gate_scripts(rt):
+    for path in (
+        "scripts/confidentiality-scan.sh",
+        "scripts/propuestas-index-gen.sh",
+        "scripts/roadmap.sh",
+        "scripts/generate-blocklist.sh",
+        "scripts/confidentiality-allowlist.txt",
+        "scripts/confidentiality-blocklist.txt",
+    ):
+        result = rt.classify([path])
+        assert result["tier"] == 4, path
+        assert result["core"] is True, path
+
+
+class RiskTierUnittest(unittest.TestCase):
+    def test_merge_sprint_gate_scripts_are_core(self):
+        test_core_governance_includes_merge_sprint_gate_scripts(_load())
+
+
+def test_name_status_uses_both_paths_for_rename_and_delete(rt):
+    result = rt.classify_name_status([("R100", "scripts/merge-sprint.sh", "docs/renamed.md")])
+    assert result["core"] is True
+    deleted = rt.classify_name_status([("D", "opencode.json", None)])
+    assert deleted["tier"] == 4 and deleted["core"] is True
 
 
 def test_scm_generado_no_eleva(rt):

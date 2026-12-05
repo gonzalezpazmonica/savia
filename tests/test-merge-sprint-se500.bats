@@ -7,6 +7,7 @@ SCRIPT="scripts/merge-sprint.sh"
 
 setup() {
   TMPDIR_T="$BATS_TEST_TMPDIR"
+  export MERGE_SPRINT_TEST_MODE=2
   export MERGE_SPRINT_HOME="$TMPDIR_T/state"
   export MERGE_SPRINT_POLICY="$TMPDIR_T/policy.conf"
   export MERGE_SPRINT_POLL_S=0 MERGE_SPRINT_MAIN_POLLS=2 MERGE_SPRINT_CI_POLLS=1 MERGE_SPRINT_CI_SETTLE_S=0
@@ -48,6 +49,7 @@ case "$1 $2" in
               [[ -f "$F/$3.on_merge" ]] && GHPPID=$PPID bash "$F/$3.on_merge"; exit 0 ;;
   *)
     case "$a" in
+      api*pulls/*/files*) n=$(sed -E 's|.*/pulls/([0-9]+)/files.*|\1|' <<<"$a"); while IFS= read -r p; do [[ -n "$p" ]] && printf 'M\t%s\t\n' "$p"; done < "$F/$n.files" ;;
       api*protection/required_status_checks*) cat "$F/required" 2>/dev/null ;;
       api*/issues/*/events*) n=$(sed -E 's|.*/issues/([0-9]+)/events.*|\1|' <<<"$a"); cat "$F/$n.reopens" 2>/dev/null || echo 0 ;;
       api*check-runs*) cat "$F/main_ci" 2>/dev/null || echo pass ;;
