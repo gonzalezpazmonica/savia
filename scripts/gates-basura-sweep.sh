@@ -154,8 +154,10 @@ while IFS=$'\t' read -r matcher cmd; do
     esac > "$ISO/in"
     rm -rf -- "$ISO/home" "$ISO/tmp"
     mkdir -p "$ISO/home" "$ISO/tmp"
+    # la orden del hook se ejecuta como fichero de programa, no como bash -c "$cmd"
+    printf '%s\n' "$cmd" > "$ISO/hook-cmd.sh"
     ( cd "$ROOT" && env -i PATH="$PATH" HOME="$ISO/home" TMPDIR="$ISO/tmp" LANG=C.UTF-8 \
-        CLAUDE_PROJECT_DIR="$ROOT" timeout "$TIMEOUT_S" bash -c "$cmd" \
+        CLAUDE_PROJECT_DIR="$ROOT" timeout "$TIMEOUT_S" bash "$ISO/hook-cmd.sh" \
         < "$ISO/in" > "$ISO/out" 2>/dev/null )
     rc=$?
     # Un clasificador que muere o calla no puede dejar una fila vacía (--compare no la vería).
