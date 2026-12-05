@@ -52,12 +52,13 @@ mkdir -p "$CORP_REGISTRY/attestations"
 # ── detect Savia version ──────────────────────────────────────────────────────
 SAVIA_VERSION="unknown"
 if [[ -f "$REPO_ROOT/.claude/settings.json" ]]; then
-  SAVIA_VERSION=$(python3 -c "
-import json
-with open('$REPO_ROOT/.claude/settings.json') as f:
+  # Ruta por argv, nunca dentro del programa: una comilla en REPO_ROOT no es código (L2).
+  SAVIA_VERSION=$(python3 -c '
+import json, sys
+with open(sys.argv[1]) as f:
     d = json.load(f)
-print(d.get('version', 'unknown'))
-" 2>/dev/null || echo "unknown")
+print(d.get("version", "unknown"))
+' "$REPO_ROOT/.claude/settings.json" 2>/dev/null || echo "unknown")
 fi
 
 if [[ "$SAVIA_VERSION" == "unknown" && -f "$REPO_ROOT/VERSION" ]]; then
@@ -122,16 +123,16 @@ fi
 # ── collect declinations ──────────────────────────────────────────────────────
 DECLINATIONS_JSON="[]"
 if [[ -f "$REPO_ROOT/corporate/declinations.yaml" ]]; then
-  DECLINATIONS_JSON=$(python3 -c "
-import json
+  DECLINATIONS_JSON=$(python3 -c '
+import json, sys
 try:
     import yaml
-    with open('$REPO_ROOT/corporate/declinations.yaml') as f:
+    with open(sys.argv[1]) as f:
         d = yaml.safe_load(f) or {}
-    print(json.dumps(d.get('declinations', [])))
+    print(json.dumps(d.get("declinations", [])))
 except Exception:
-    print('[]')
-" 2>/dev/null || echo "[]")
+    print("[]")
+' "$REPO_ROOT/corporate/declinations.yaml" 2>/dev/null || echo "[]")
 fi
 
 # ── build attestation document ────────────────────────────────────────────────
@@ -141,7 +142,7 @@ export BODY_ID SAVIA_VERSION ENGAGEMENTS="$ENGAGEMENTS_JSON"
 export DECLINATIONS="$DECLINATIONS_JSON" WALL_INTEGRITY WALL_INCIDENTS
 export SELF_AUDIT_SCORE ATTEST_ID ATTEST_DATE
 
-ATTESTATION=$(python3 << PYEOF
+ATTESTATION=$(python3 << 'PYEOF'
 import json, os
 
 body = os.environ.get('BODY_ID', 'unknown')
@@ -214,12 +215,13 @@ fi
 # ── sign if requested ─────────────────────────────────────────────────────────
 if [[ "$SIGN" == "true" ]]; then
   SIG=$(echo -n "$ATTESTATION" | sha256sum | cut -d' ' -f1)
-  ATTESTATION=$(echo "$ATTESTATION" | python3 -c "
+  # Hash y fecha por argv: el programa que firma es constante (L2).
+  ATTESTATION=$(echo "$ATTESTATION" | python3 -c '
 import json, sys
 doc = json.load(sys.stdin)
-doc['signature'] = {'algo': 'sha256', 'hash': '$SIG', 'signed_at': '$ATTEST_DATE'}
+doc["signature"] = {"algo": "sha256", "hash": sys.argv[1], "signed_at": sys.argv[2]}
 print(json.dumps(doc, indent=2))
-")
+' "$SIG" "$ATTEST_DATE")
 fi
 
 # ── write attestation file ────────────────────────────────────────────────────

@@ -206,6 +206,10 @@ export function detectSovereigntyLeak(content: string): SovereigntyResult {
 export function isCodeToken(entityText: string): boolean {
   const CODE_TOKEN_RX =
     /^(timeout=|urllib\.|websocket|Exception|BaseException|[A-Z][a-zA-Z]*Error|[A-Z][a-zA-Z]*Exception|class |def |import |from |async |await |kwargs|Start-Process|Get-Process|Stop-Process|suppress_origin|iso8601|return |throw |catch |Microsoft|System\.|Azure\.|Google\.|Amazon\.|Origin$|CSRF$|JSON$|XML$|HTTP|REST|API|SDK|args$|argv$|stdin$|stdout$|stderr$|datetime|timedelta|Path$|=[0-9]+$|=True$|=False$|=None$|^True$|^False$|^None$|self$|cls$|today$|days$|offset$|localhost$|127\.|0\.0\.|8080$|8443$|9222$|9223$|Dedup|YYYY|MM-DD|webSocket|createTarget|devtools|Chrome|Chromium|DevTools|Playwright|Selenium|chromium|firefox|safari|git$|github|repo$|branch$|commit$|push$|pull$|merge$|rebase$|fetch$|clone$|linter$|TDD$|BATS$|pytest$|jest$|mocha$|shellcheck$|ast$|regex$|tokenize$|serialize$|deserialize$|encode$|decode$|parse$|render$|template$|format$|string$|number$|boolean$|object$|array$|function$|method$|variable$|constant$|parameter$|argument$|keyword$|lambda$|generator$|iterator$|decorator$|annotation$|interface$|abstract$|concrete$|implementation$|inheritance$|polymorphism$|encapsulation$|Errores$|HTTPError|URLError|TimeoutError|SyntaxError|TypeError|ValueError|KeyError|NameError|ImportError|ModuleNotFoundError|FileNotFoundError|PermissionError|ConnectionError|RuntimeError|NotImplementedError|OSError|IOError|AttributeError|IndexError|UnicodeError|Source$|Detected$|Tier$|SPEC-|SessionStart$|VSTS|Scheduling|TeamProject|WorkItemType|AssignedTo|IterationPath|AreaPath|State$|Title$|Priority$|Tags$|Effort$|RemainingWork|CompletedWork|Parent$)$/;
+  // Sin paridad con SH01 del gate bash: CODE_TOKEN_RX esta anclado y sus
+  // alternativas con punto (`System\.`, `Amazon\.`...) solo casan la cadena
+  // exacta, asi que `Amazon.com` ya devuelve false. Esta funcion no tiene
+  // consumidores; la logica de organizaciones con TLD vive solo en el gate.
   return CODE_TOKEN_RX.test(entityText);
 }
 

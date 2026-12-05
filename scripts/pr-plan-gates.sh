@@ -830,3 +830,23 @@ g20_derived_absent() {
   FAILED_FILE="scripts/derived-paths.txt"
   echo "FAIL: $(echo "$out" | grep -v '^G20 FAIL' | tr '\n' ' ' | sed 's/  */ /g')"
 }
+
+# G21 — preflight dirigido en árbol limpio: las suites BATS que CI elegiría para este diff (ci-select-bats.sh),
+# ejecutadas en un worktree temporal del commit candidato con el entorno y las versiones del workflow
+# (scripts/ci-preflight-clean.sh). Un skip donde CI exige runtime es FAIL; versiones distintas, WARN.
+# Si un rojo de CI NO se reproduce con este mismo SHA es de infraestructura: reintentar solo el job afectado
+# (`gh run rerun <id> --job <job-id>`), no el workflow. Si se reproduce, corregir antes de volver a subir.
+# Solapamiento con G6: G6 ejecuta en el árbol de trabajo (sucio) las suites .bats cambiadas; G21 las suites que CI
+# elegiría, en el commit limpio. Si discrepan, manda G21: es lo que verá CI. Cada pasada suma ~100 s.
+# PR_PLAN_SKIP_CLEAN_PREFLIGHT=1 lo omite (ahorra el coste cuando ya se corrió a mano).
+g21_clean_tree_bats() {
+  [[ "${PR_PLAN_SKIP_CLEAN_PREFLIGHT:-0}" == "1" ]] && { echo "WARN: omitido por PR_PLAN_SKIP_CLEAN_PREFLIGHT"; return; }
+  [[ -f scripts/ci-preflight-clean.sh ]] || { echo "WARN: ci-preflight-clean.sh missing"; return; }
+  local out; out=$(bash scripts/ci-preflight-clean.sh 2>&1 | tail -1)
+  case "$out" in
+    FAIL:*) FAILED_FILE="output/ci-preflight-clean.log"; echo "$out" ;;
+    WARN:*) echo "$out" ;;
+    PASS:*) echo "${out#PASS: }" ;;
+    *) echo "WARN: salida inesperada del preflight limpio" ;;
+  esac
+}
