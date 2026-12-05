@@ -68,7 +68,9 @@ TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)
 # uso previsto). Detectamos por path (vaults/labs) o por tool de vault (MCP).
 is_protected_tier_dest() {
   case "$1" in
-    */vaults/*|vaults/*|*/labs/*|labs/*) return 0 ;;
+    # El nombre del directorio no basta (docs/labs/ versionado es público): solo es protegido si
+    # git lo ignora o está fuera de todo repo, igual que la exención de projects/.
+    */vaults/*|vaults/*|*/labs/*|labs/*) dest_is_git_ignored "$1" && return 0 ;;
   esac
   case "$TOOL_NAME" in
     *vault_write*|*vault*) return 0 ;;
@@ -125,9 +127,24 @@ dest_is_git_ignored() {
 case "$NORM_PATH" in
   */projects/*|projects/*|*/tenants/*|tenants/*|*.local.*|*/output/*|*private-agent-memory*|*/config.local/*|*/.savia/*|*/.claude/sessions/*|*settings.local.json*)
     dest_is_git_ignored "$NORM_PATH" && exit 0 ;;
-  */.opencode/hooks/*|.opencode/hooks/*) exit 0 ;;
-  */.opencode/plugins/*|.opencode/plugins/*) exit 0 ;;  # SE-221: plugin TS infra, igual semantica que hooks/
-  */tests/hooks/*|tests/hooks/*) exit 0 ;;
+esac
+
+# Exenciones de infraestructura (hooks, plugins, tests de hooks, scripts del propio shield): solo valen
+# relativas a la raíz del repo del destino. Con `*tests/hooks/*` un fichero público docs/tests/hooks/x.md,
+# o docs/scripts/data-sovereignty-x.md, saltaba todo el escaneo. Sin raíz conocida: ninguna exención.
+dest_repo_rel() {
+  local abs="$1" root top
+  for root in "$(realpath -m -- "${PROJECT_DIR:-/}" 2>/dev/null)" \
+              "$(_dsg_git -C "$(dirname "$abs")" rev-parse --show-toplevel 2>/dev/null)"; do
+    [[ -n "$root" && "$root" != "/" ]] || continue
+    top="${root%/}/"
+    if [[ "$abs" == "$top"* ]]; then printf '%s' "${abs#"$top"}"; return 0; fi
+  done
+  return 1
+}
+DEST_REL=$(dest_repo_rel "$NORM_PATH") || DEST_REL=""
+case "$DEST_REL" in
+  .opencode/hooks/*|.opencode/plugins/*|tests/hooks/*) exit 0 ;;  # SE-221: infra, igual semantica que hooks/
 esac
 
 # Ficheros públicos de proyectos de producto (projects/<x>/ versionado): sus tests y docs usan IPs de
@@ -219,9 +236,9 @@ fi
 
 # Deterministic layer (daemon down, or daemon allowed): inline regex (path + private skip already done above)
 # Whitelist specific sovereignty/shield files
-case "$NORM_PATH" in
-  *scripts/data-sovereignty*|*scripts/ollama-classify*|*scripts/shield-ner*|*scripts/savia-shield*|*scripts/pre-commit-sovereignty*|*scripts/sovereignty-classify*|*tests/test-data-sovereignty*|*docs/propuestas/SE-314*|*config/telemetry-*|*config/classifier/*|*config/sovereignty-thresholds.yaml) exit 0 ;;
-  *hooks/data-sovereignty*|*hooks/ollama-classify*|*hooks/shield-ner*) exit 0 ;;
+case "$DEST_REL" in
+  scripts/data-sovereignty*|scripts/ollama-classify*|scripts/shield-ner*|scripts/savia-shield*|scripts/pre-commit-sovereignty*|scripts/sovereignty-classify*|tests/test-data-sovereignty*|docs/propuestas/SE-314*|config/telemetry-*|config/classifier/*|config/sovereignty-thresholds.yaml) exit 0 ;;
+  .claude/hooks/data-sovereignty*|.claude/hooks/ollama-classify*|.claude/hooks/shield-ner*|hooks/data-sovereignty*|hooks/ollama-classify*|hooks/shield-ner*) exit 0 ;;
 esac
 
 # Helper: block and log

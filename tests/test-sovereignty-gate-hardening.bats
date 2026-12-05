@@ -296,3 +296,48 @@ make_repo() {
   [ "$status" -eq 1 ]
   [[ "$output" != *"to projects/"* ]]
 }
+
+# ── 6. Exenciones por ruta ancladas a la raíz del repo (P1 fusion10, misma clase que fusion9) ──────────
+# Un patrón `*tests/hooks/*` o `*scripts/data-sovereignty*` casaba en cualquier punto de la ruta: un
+# fichero público bajo docs/ con ese segmento en medio saltaba todo el escaneo.
+
+@test "exención: tests/hooks/ solo vale en la raíz del repo, no bajo docs/" {
+  make_repo
+  run gate "$R/docs/tests/hooks/fuga.md" "clave $KEY"
+  [ "$status" -eq 2 ]
+}
+
+@test "exención: scripts/data-sovereignty* solo vale en la raíz del repo, no bajo docs/" {
+  make_repo
+  run gate "$R/docs/scripts/data-sovereignty-fuga.md" "clave $KEY"
+  [ "$status" -eq 2 ]
+}
+
+@test "exención: config/classifier/ solo vale en la raíz del repo, no bajo docs/" {
+  make_repo
+  run gate "$R/docs/config/classifier/fuga.md" "clave $KEY"
+  [ "$status" -eq 2 ]
+}
+
+@test "exención (control): las rutas exentas de la raíz del repo siguen exentas" {
+  make_repo
+  run gate "$R/tests/hooks/x.md" "clave $KEY"
+  [ "$status" -eq 0 ]
+  run gate "$R/scripts/data-sovereignty-x.sh" "clave $KEY"
+  [ "$status" -eq 0 ]
+  run gate "$R/.opencode/plugins/x.ts" "clave $KEY"
+  [ "$status" -eq 0 ]
+}
+
+@test "destino protegido: un docs/labs/ versionado en el repo público no relaja los nombres propios" {
+  make_repo
+  fake_daemon '{"verdict":"BLOCK","entities":[{"type":"PERSON","text":"Ana"}]}'
+  run gate "$R/docs/labs/x.md" "hola"
+  [ "$status" -eq 2 ]
+}
+
+@test "destino protegido (control): labs/ fuera de todo repo sigue relajando los nombres propios" {
+  fake_daemon '{"verdict":"BLOCK","entities":[{"type":"PERSON","text":"Ana"}]}'
+  run gate "$BATS_TEST_TMPDIR/norepo/labs/x.md" "hola"
+  [ "$status" -eq 0 ]
+}
