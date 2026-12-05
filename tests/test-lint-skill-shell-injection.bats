@@ -60,10 +60,38 @@ teardown() { rm -rf "$R"; }
   [ "$status" -eq 0 ]
 }
 
-@test "! dentro de bloque de codigo de ejemplo pasa" {
-  printf 'Ejemplo bash:\n\n```bash\nif [ ! -f x ]; then echo no; fi\n!`ls`\n```\n\n~~~\n!`ls`\n~~~\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+@test "! suelto (test de condicion) dentro de bloque de codigo pasa" {
+  printf 'Ejemplo bash:\n\n```bash\nif [ ! -f x ]; then echo no; fi\n```\n\n~~~\nif [ ! -d y ]; then :; fi\n~~~\n' > "$R/.claude/skills/ejemplo/SKILL.md"
   run bash "$LINT" --root "$R"
   [ "$status" -eq 0 ]
+}
+
+@test "inline dentro de bloque bash con tres comillas falla (Claude Code lo ejecuta, medido con claude -p)" {
+  printf 'Ejemplo:\n\n```bash\n!`echo hola`\n```\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SKILL.md:4"* ]]
+}
+
+@test "inline dentro de bloque ~~~ falla" {
+  printf '~~~\n!`ls`\n~~~\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SKILL.md:2"* ]]
+}
+
+@test "bloque ~~~! de ejecucion falla" {
+  printf 'Entorno\n\n~~~!\nnode --version\n~~~\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SKILL.md:3"* ]]
+}
+
+@test "bloque de ejecucion con sangria falla" {
+  printf 'Entorno\n\n      ```!\n      node --version\n      ```\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SKILL.md:3"* ]]
 }
 
 @test "tras un bloque de ejemplo cerrado, la sintaxis vuelve a detectarse" {
