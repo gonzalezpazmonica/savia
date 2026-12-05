@@ -62,19 +62,21 @@ cmd_append() {
   entry_hash=$(echo -n "$entry_data" | sha256sum | awk '{print $1}')
 
   # Write entry
-  python3 -c "
-import json
+  # L2: programa constante; los datos llegan solo por argv.
+  python3 -I - "$ts" "$tenant" "$actor" "$action" "$target" "$prev_hash" "$entry_hash" <<'PY' >> "$log_file"
+import json, sys
+ts, tenant, actor, action, target, prev_hash, entry_hash = sys.argv[1:8]
 entry = {
-    'ts': '$ts',
-    'tenant': '$tenant' or None,
-    'actor': '$actor' or 'system',
-    'action': '$action',
-    'target': '$target' or None,
-    'prev_hash': '$prev_hash',
-    'hash': '$entry_hash'
+    'ts': ts,
+    'tenant': tenant or None,
+    'actor': actor or 'system',
+    'action': action,
+    'target': target or None,
+    'prev_hash': prev_hash,
+    'hash': entry_hash
 }
 print(json.dumps(entry, ensure_ascii=False))
-" >> "$log_file"
+PY
 
   echo "LOGGED: $action → $log_file (hash: ${entry_hash:0:16}...)"
 }
@@ -141,11 +143,14 @@ cmd_export() {
       local n=0
       while IFS= read -r line; do
         ((n++))
-        python3 -c "
-import json,sys
-d=json.load(sys.stdin)
-print(f'| {$n} | {d[\"ts\"]} | {d.get(\"actor\",\"-\")} | {d[\"action\"]} | {d.get(\"target\",\"-\")} | {d[\"hash\"][:12]}... |')
-" <<< "$line" 2>/dev/null
+        # L2: el número de fila va por argv; la entrada, por stdin.
+        python3 -I -c '
+import json, sys
+n = sys.argv[1]
+d = json.load(sys.stdin)
+print("| {} | {} | {} | {} | {} | {}... |".format(
+    n, d["ts"], d.get("actor", "-"), d["action"], d.get("target", "-"), d["hash"][:12]))
+' "$n" <<< "$line" 2>/dev/null
       done < "$log_file"
       echo ""
       echo "Total: $n entries. Chain integrity: $(cmd_verify ${tenant:+--tenant "$tenant"} 2>&1 | tail -1)"

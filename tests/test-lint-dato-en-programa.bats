@@ -292,3 +292,57 @@ shrinks() { run bash "$REPO/$LINT" --root "$R" --baseline "$(B)" --baseline-shri
   lint
   [ "$status" -eq 0 ]
 }
+
+# ------------------------------------------------------------ lista base sin entradas muertas (PR #1715, P2-1)
+@test "lista base: una entrada que no casa con ningun hallazgo actual hace fallar el repo real" {
+  run bash "$REPO/$LINT" --root "$REPO"
+  [ "$status" -eq 0 ]
+  local muertas
+  muertas="$(printf '%s\n' "$output" | grep -c '^AVISO: entrada de la lista base que ya no casa' || true)"
+  # run mezcla stdout y stderr: cada entrada muerta sale como una linea AVISO
+  [ "$muertas" -eq 0 ] || { printf '%s\n' "$output" | grep '^AVISO' | head -5; return 1; }
+}
+@test "lista base: sin entradas muertas (negativo) no emite ningun AVISO" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\neval "$conocido"'
+  printf 'L3-eval\tscripts/a.sh\teval "$conocido"\n' > "$R/base"
+  run bash "$REPO/$LINT" --root "$R" --baseline "$R/base"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"AVISO"* ]]
+}
+
+# ------------------------------------------------------------ revision de seguridad de #1715 (P2-3, P2-4)
+@test "L2: backticks dentro de comillas dobles de python3 -c salen 1" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\npython3 -c "print(`cat f`)"'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/a.sh:2:L2-python-c:"* ]]
+}
+@test "L2: un backtick escapado o entre comillas simples no sale (negativo)" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\npython3 -c "print(\\`x\\`)"\npython3 -c \'print(`x`)\''
+  lint
+  [ "$status" -eq 0 ]
+}
+@test "L3: sh -c -- \"...\$x\" (separador -- tras -c) sale 1" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\nsh -c -- "echo $x"'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/a.sh:2:L3-shell-c:"* ]]
+}
+@test "L3: sh -c -- con comillas simples y argumentos posicionales no sale (negativo)" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\nsh -c -- \'echo "$1"\' _ "$x"'
+  lint
+  [ "$status" -eq 0 ]
+}
+@test "error: cadena de python3 -c sin cerrar da 2 (falla cerrado)" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\npython3 -c "print(1)'
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"sin cerrar"* ]]
+}
+@test "error: lista base mal formada da 2 (falla cerrado)" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\neval "$x"'
+  printf 'L3-eval\tscripts/a.sh\n' > "$R/base"
+  run bash "$REPO/$LINT" --root "$R" --baseline "$R/base"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"mal formada"* ]]
+}

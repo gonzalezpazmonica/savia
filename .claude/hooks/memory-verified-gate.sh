@@ -3,13 +3,21 @@ set -uo pipefail
 # memory-verified-gate.sh — SE-072 Verified Memory axiom (No Execution, No Memory)
 # Event: PreToolUse | Matcher: Write | Tier: standard
 #
-# Blocks Write to ~/.claude/projects/-home-monica-claude/memory/*.md unless
-# the content includes a citation pattern proving provenance:
+# Blocks Write to the Claude Code auto-memory (<config>/projects/<proyecto>/memory/*.md)
+# unless the content includes a citation pattern proving provenance:
 #   - file:path[:line] reference (e.g. scripts/foo.sh:42)
 #   - Markdown link [name](path) pointing to a file in repo
 #   - explicit "Source:" or "Ref:" or "@ref" keyword
 #   - frontmatter `type:` matching reference|feedback|user|project (these have
-#     implicit provenance documented elsewhere in the entry)
+#     implicit provenance documented elsewhere in the entry), también anidado
+#     bajo `metadata:` como en el formato actual de la auto-memoria
+#
+# Raíces de memoria (P1-4: nada cableado a una persona ni a una instalación):
+#   - cualquier `*/.claude/projects/*/memory/` (configuración por defecto de Claude Code);
+#   - ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/<slug>/memory/, con <slug> = la ruta del
+#     proyecto (CLAUDE_PROJECT_DIR y la raíz del checkout principal si es un worktree) con
+#     todo carácter no alfanumérico cambiado por `-`, como hace Claude Code;
+#   - SAVIA_AUTO_MEMORY_DIR, si está definida.
 #
 # Skipped:
 #   - session-journal.md, session-hot.md (ephemeral by design)
@@ -31,11 +39,28 @@ TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
 FILE=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null) || exit 0
 CONTENT=$(printf '%s' "$INPUT" | jq -r '.tool_input.content // empty' 2>/dev/null) || exit 0
 
-# Only enforce on auto-memory writes.
+# Only enforce on auto-memory writes. Las raíces salen del entorno y del repo (P1-4).
+_slug() { printf '%s' "$1" | sed 's/[^A-Za-z0-9]/-/g'; }
+_cfg="${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}"
+_cfg="${_cfg%/}"
+MEM_ROOTS=()
+[[ -n "${SAVIA_AUTO_MEMORY_DIR:-}" ]] && MEM_ROOTS+=("${SAVIA_AUTO_MEMORY_DIR%/}/")
+_proj="${CLAUDE_PROJECT_DIR:-}"
+_main=""
+if _common=$(git -C "${_proj:-$PWD}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+  _main="${_common%/.git}"
+fi
+for _p in "$_proj" "$_main"; do
+  [[ -n "$_p" && "$_p" == /* ]] && MEM_ROOTS+=("$_cfg/projects/$(_slug "${_p%/}")/memory/")
+done
+_is_mem=0
 case "$FILE" in
-  *"/.claude/projects/-home-monica-claude/memory/"*) ;;
-  *) exit 0 ;;
+  */.claude/projects/*/memory/*) _is_mem=1 ;;
 esac
+for _r in "${MEM_ROOTS[@]}"; do
+  [[ "$FILE" == "$_r"* ]] && _is_mem=1
+done
+[[ "$_is_mem" -eq 1 ]] || exit 0
 
 # Skip ephemeral / index files.
 basename=$(basename "$FILE")
@@ -59,7 +84,17 @@ echo "$CONTENT" | grep -qE '\b[a-zA-Z0-9_/-]+\.(sh|py|md|ts|js|tsx|jsx|yaml|yml|
 [[ "$has_citation" -eq 0 ]] && echo "$CONTENT" | grep -qiE '(^|\n)[[:space:]]*(source|ref|see|@ref|reference)[[:space:]]*:' && has_citation=1
 
 # 4. frontmatter type: reference|feedback|user|project (implicit provenance)
-[[ "$has_citation" -eq 0 ]] && echo "$CONTENT" | head -10 | grep -qE '^type:[[:space:]]*(reference|feedback|user|project)' && has_citation=1
+#    (top-level o anidado bajo `metadata:`, formato actual de la auto-memoria)
+#    Solo dentro del bloque `---…---` inicial y cerrado: un `type:` sangrado en el
+#    cuerpo (lista, bloque de código) no es procedencia (HOLD P2-4).
+_frontmatter() {
+  awk 'NR==1 { sub(/\r$/, ""); if ($0 != "---") exit; next }
+       { sub(/\r$/, "") }
+       $0 == "---" { closed = 1; exit }
+       { buf = buf $0 "\n" }
+       END { if (closed) printf "%s", buf }'
+}
+[[ "$has_citation" -eq 0 ]] && printf '%s\n' "$CONTENT" | head -40 | _frontmatter | grep -qE '^([[:space:]]+)?type:[[:space:]]*(reference|feedback|user|project)' && has_citation=1
 
 # 5. URL reference (https://, github.com/, etc.)
 [[ "$has_citation" -eq 0 ]] && echo "$CONTENT" | grep -qE 'https?://[a-zA-Z0-9.-]+' && has_citation=1

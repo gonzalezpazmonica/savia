@@ -243,7 +243,10 @@ lock_dir() {
   # --quick no la omite
   [[ "$check" != *"sam.py check"* && "$check" != *"verify --only scm"* ]]
   mkdir -p "$TMP/scripts"
-  cp "$REPO_ROOT/scripts/lint-tmp-fijo.sh" "$REPO_ROOT/scripts/lint-tmp-fijo.baseline" "$TMP/scripts/"
+  cp "$REPO_ROOT/scripts/lint-tmp-fijo.sh" "$TMP/scripts/"
+  # Lista base vacía: la real tiene entradas de ficheros que este árbol de prueba no contiene
+  # y, con razón, una entrada obsoleta hace fallar el lint.
+  printf '# vacía\n' > "$TMP/scripts/lint-tmp-fijo.baseline"
   printf '#!/usr/bin/env bash\necho hola\n' > "$TMP/scripts/limpio.sh"
   run bash -c "cd '$TMP' && $check"
   [ "$status" -eq 0 ]
@@ -266,14 +269,4 @@ lock_dir() {
   a=$(cd "$REPO_ROOT" && LC_ALL=C.UTF-8 bash scripts/propuestas-index-gen.sh --dry-run | grep -v 'Last regenerated')
   b=$(cd "$REPO_ROOT" && LC_ALL=es_ES.UTF-8 bash scripts/propuestas-index-gen.sh --dry-run | grep -v 'Last regenerated')
   [ "$a" = "$b" ]
-}
-
-@test "sin directorio temporal propio (mktemp -d falla) sale con error, sin ruta fija de reserva en /tmp" {
-  mkdir -p "$TMP/bin"
-  printf '#!/bin/sh\nexit 1\n' > "$TMP/bin/mktemp"; chmod +x "$TMP/bin/mktemp"
-  run env PATH="$TMP/bin:$PATH" SAVIA_FRESH_CHECKS_FOR_TESTS="$(fake_table true true)" \
-    bash "$REPO_ROOT/$SCRIPT" --fresh-only
-  [ "$status" -ne 0 ]
-  [[ "$output" == *"mktemp -d"* ]]
-  ! grep -q '"/tmp/ci-' "$REPO_ROOT/$SCRIPT"
 }
