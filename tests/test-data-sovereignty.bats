@@ -138,9 +138,19 @@ setup() {
 
 @test "ollama-classify: devuelve UNAVAILABLE sin servidor" {
   export OLLAMA_URL="http://localhost:99999"
+  # Ruta heredada del shim: solo se alcanza sin el clasificador SE-314 delegado.
+  # El setup instala el real (el gate lo exige), así que aquí se retira a propósito.
+  rm -f "$CLAUDE_PROJECT_DIR/scripts/sovereignty-classify.sh"
   run bash "$CLAUDE_PROJECT_DIR/scripts/ollama-classify.sh" "test text"
   [ "$status" -eq 1 ]
   [[ "$output" == "UNAVAILABLE" ]]
+}
+
+@test "ollama-classify: con el clasificador delegado y sin servidor degrada a AMBIGUOUS" {
+  export OLLAMA_URL="http://localhost:99999"
+  run bash "$CLAUDE_PROJECT_DIR/scripts/ollama-classify.sh" "texto largo de documentacion tecnica publica sin datos de ningun cliente concreto"
+  [ "$status" -eq 0 ]
+  [[ "$output" == "AMBIGUOUS" ]]
 }
 
 @test "Capa 1: blocks private key header in public file" {
