@@ -143,7 +143,8 @@ if printf '%s\n' "$COMMAND" | grep -E "$EXEC_PATH" > /dev/null; then
     if (cap) print buf
   }') || ECHO_TEXT="$COMMAND" # sin awk o con error, la orden entera (fail-closed)
   for FLOOR in \
-    'git[[:space:]]+push[[:space:]]+(.*[[:space:]])?(--force|-f)([[:space:]]|$)' \
+    'git[[:space:]]+push[[:space:]]+(.*[[:space:]])?(--force|--mirror|-[A-Za-z]*f[A-Za-z]*)([[:space:]]|$)' \
+    'git[[:space:]]+push[[:space:]]+(.*[[:space:]:"'"'"'])?\+[^[:space:]]' \
     'git[[:space:]]+push[[:space:]]+(.*[[:space:]])?origin[[:space:]]+(main|master)([^[:alnum:]_./-]|$)' \
     'git[[:space:]]+reset[[:space:]]+--hard' \
     'git[[:space:]]+push[[:space:]]+.*--delete[[:space:]]+origin[[:space:]]+main' \
