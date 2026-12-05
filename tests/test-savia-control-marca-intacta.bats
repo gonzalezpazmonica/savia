@@ -28,8 +28,10 @@ marker_hash() {
 make_checkout() {
   C="$T/checkout"
   git init -q -b main "$C"
-  mkdir -p "$C/scripts" "$C/tests/fixtures"
+  mkdir -p "$C/scripts/lib" "$C/tests/fixtures"
   cp "$SRC_ROOT/scripts/savia-control.py" "$SRC_ROOT/scripts/risk-tier.py" "$C/scripts/"
+  # setup_control copia scripts/lib/uint.sh (#1783); el checkout mínimo debe tenerlo.
+  cp "$SRC_ROOT/scripts/lib/uint.sh" "$C/scripts/lib/"
   if [[ -f "$SRC_ROOT/scripts/derived-paths.txt" ]]; then cp "$SRC_ROOT/scripts/derived-paths.txt" "$C/scripts/"; fi
   cp -r "$SRC_ROOT/tests/fixtures/savia-control" "$C/tests/fixtures/"
   cp "$SRC_ROOT/tests/test-savia-control-state.bats" "$C/tests/"
