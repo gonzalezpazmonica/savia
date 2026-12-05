@@ -48,9 +48,40 @@ absent() {
   [[ -d "$d" && -x "$d" ]]
 }
 
-# Camino rápido: sin registro no hay cúpulas que proteger.
-if [[ -z "${SAVIA_SPACE_DOMES_FILE:-}" ]] && absent "$BASE" && absent "${BASE%.json}.local.json"; then
-  exit 0
+# Camino rápido: sin registro no hay cúpulas que proteger, salvo la concesión diaria: una llamada que menciona
+# `dome-grant` (el guion o su directorio) pasa por el núcleo, que pregunta si la crea o la escribe (r8).
+# La llamada se guarda en un fichero temporal para poder dársela luego al núcleo byte a byte.
+# Si no se puede crear el temporal, no hay camino rápido: el payload intacto va al núcleo, que decide (falla
+# cerrado; contra-evaluación de Codex de #1784, r3b).
+PAYLOAD_TMP=""
+if [[ -z "${SAVIA_SPACE_DOMES_FILE:-}" ]] && absent "$BASE" && absent "${BASE%.json}.local.json" \
+   && PAYLOAD_TMP=$(mktemp 2>/dev/null) && [[ -n "$PAYLOAD_TMP" ]]; then
+  trap 'rm -f "$PAYLOAD_TMP"' EXIT
+  # Si la copia falla, la entrada ya está consumida y no se puede dar intacta al núcleo: pregunta (falla
+  # cerrado; contra-evaluación de Codex de #1784, r3c).
+  if ! cat > "$PAYLOAD_TMP"; then
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: no se pudo leer la llamada entera; no se sabe si toca una cúpula o la concesión"}}\n'
+    exit 0
+  fi
+  # Solo «no aparece» (grep 1) deja pasar; un error de grep (2 o más, o grep ausente) pregunta (falla cerrado;
+  # contra-evaluación de Codex de #1784, r3d).
+  # El payload es JSON sin decodificar y el núcleo además deshace las comillas de shell: cualquier barra invertida
+  # (escape JSON: \u, \/, \", \\) o cualquier mención suelta de «dome» o «grant» (comillas simples, «dome''-grant»)
+  # puede esconder la mención que el núcleo sí ve. Todo eso va al núcleo, que decide (r3i, r1 3.ª pasada P2-1).
+  grep -qaiE 'dome|grant|\\' "$PAYLOAD_TMP"; rc=$?
+  if [[ $rc -eq 1 && -n "${SAVIA_DOME_GRANTS_DIR:-}" ]]; then
+    grep -qaF -- "$SAVIA_DOME_GRANTS_DIR" "$PAYLOAD_TMP"; rc=$?
+  fi
+  if [[ $rc -gt 1 ]]; then
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: no se pudo comprobar si la llamada toca la concesión"}}\n'
+    exit 0
+  fi
+  [[ $rc -eq 1 ]] && exit 0
+  # Si no se puede reabrir el temporal, el núcleo leería una entrada vacía: pregunta (falla cerrado; r3e).
+  if ! exec < "$PAYLOAD_TMP"; then
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: no se pudo releer la llamada"}}\n'
+    exit 0
+  fi
 fi
 
 # Con registro, un payload vacío o ilegible no pasa: el núcleo pregunta (no se sabe qué toca la llamada).

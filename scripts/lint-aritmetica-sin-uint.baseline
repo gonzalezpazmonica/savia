@@ -262,11 +262,6 @@ scripts/lib/adb-wrapper.sh	interval	if ! _adb_is_uint "$interval" || (( interval
 scripts/lib/adb-wrapper.sh	timeout	local deadline=$(( SECONDS + timeout ))
 scripts/lib/adb-wrapper.sh	seconds	printf '%s.000' "$(( now - seconds ))"
 scripts/llm-training/prepare-training-data.sh	LIMIT	[[ $LIMIT -gt 0 && $count -ge $LIMIT ]] && break
-scripts/loop-budget-check.sh	UPDATE_TOKENS_N	NEW_TOTAL=$(( TOKENS_USED_TODAY + UPDATE_TOKENS_N ))
-scripts/loop-budget-check.sh	CI_STREAK	if [[ "$CI_STREAK" -ge 3 ]]; then
-scripts/loop-budget-check.sh	DAILY_TOKEN_CAP	if [[ "$DAILY_TOKEN_CAP" -eq 0 ]]; then
-scripts/loop-budget-check.sh	DAILY_TOKEN_CAP	if [[ "$DAILY_TOKEN_CAP" -eq 0 ]]; then
-scripts/loop-budget-check.sh	DAILY_TOKEN_CAP	if [[ "$DAILY_TOKEN_CAP" -gt 0 ]] && [[ "$TOKENS_USED_TODAY" -ge "$DAILY_TOKEN_CAP" ]]; then
 scripts/mcp-security-audit.sh	code	[[ "$code" -eq 0 ]] && { code=2; result=unknown; gap="osv-receipt:unreadable"; reason="recibo no escrito"; }
 scripts/mcp-security-audit.sh	MIN_SEVERITY	if [[ "$(sev_rank "$MIN_SEVERITY")" -eq 0 ]]; then
 scripts/memory-canary-check.sh	SOFT_CAP	[[ "$LINES" -gt "$SOFT_CAP" ]] && ERRORS+=("lines_over_cap:$LINES/$SOFT_CAP")

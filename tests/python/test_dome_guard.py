@@ -81,7 +81,30 @@ def build_workspace(table: dict, case: dict) -> str:
             Path(path).write_text(body, encoding="utf-8")
     for rel, mode in case.get("chmod", []):
         os.chmod(os.path.join(ws, rel), int(mode, 8))
+    build_grants(ws, case)
     return ws
+
+
+def build_grants(ws: str, case: dict) -> None:
+    """Concesiones diarias de cúpula (SE-436 S5b) en `@WS@/.grants` (`SAVIA_DOME_GRANTS_DIR` de las pruebas).
+    Cada entrada: `file`, `body` (objeto o texto), `mode` (octal), `link_to` (enlace simbólico) o `mkdir`."""
+    if "grants" not in case or case.get("grants_dir_absent"):
+        return
+    real = os.path.join(ws, ".grants-real" if case.get("grants_dir_link") else ".grants")
+    os.mkdir(real, 0o700)
+    if case.get("grants_dir_link"):
+        os.symlink(real, os.path.join(ws, ".grants"))
+    for g in case["grants"]:
+        path = os.path.join(real, g["file"])
+        if "link_to" in g:
+            os.symlink(os.path.join(real, g["link_to"]), path)
+        elif g.get("mkdir"):
+            os.mkdir(path, 0o700)
+        else:
+            text = g["body"] if isinstance(g["body"], str) else json.dumps(g["body"])
+            Path(path).write_text(text, encoding="utf-8")
+            os.chmod(path, int(g.get("mode", "600"), 8))
+    os.chmod(real, int(case.get("grants_dir_mode", "700"), 8))
 
 
 def cleanup(ws: str) -> None:

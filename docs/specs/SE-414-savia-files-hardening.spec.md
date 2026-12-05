@@ -24,7 +24,7 @@ problema de escala:
 |---|---|
 | S1 | Un DOCX de 1 MB que se descomprime a 414 MB mantiene el worker 180 s al 100 % con 1,2 GB hasta el timeout (defecto 300 s) |
 | S2 | 4 `put` simultáneos lanzan 4 workers y 4,5 GB de RAM; no hay límite |
-| S3 | Se aceptan nombres con caracteres invisibles o bidi (`factura‮fdp.exe` se ve como `factuaexe.pdf`) |
+| S3 | Se aceptan nombres con caracteres invisibles o bidi (`factura<U+202E>fdp.exe` se ve como `factuaexe.pdf`) |
 | S4 | `SAVIA_FILES_HOME` (y `SAVIA_RAG_HOME`) como symlink dentro de un repo git pasa la comprobación |
 | S5 | El texto extraído no está ligado a su revisión: editado en disco, se sirve a RAG |
 | S6 | Una escritura con otro proceso escribiendo falla al instante con `LOCKED` |
