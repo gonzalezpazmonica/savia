@@ -16,11 +16,11 @@ lang: eu
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-**557 komandoak · 86 agenteak · 140 skills · 137 hooks**
+**557 komandoak · 86 agenteak · 140 skills · 136 hooks**
 
 ## Garapen workspace multi-agentea
 
-**557 komando · 86 agente · 140 skill · 137 hook · 16 hizkuntza · 283+ test suite**
+**557 komando · 86 agente · 140 skill · 136 hook · 16 hizkuntza · 283+ test suite**
 
 pm-workspace-k Claude Code eta OpenCode ingeniaritza multi-agente ingurune bihurtzen ditu. Agente espezializatuak orkestratzen ditu proiektuen kudeaketarako, spec exekutagarriekin garapenerako, segurtasun auditoriarako eta kode berrikusketarako. Lokalean funtzionatzen du datu eta inferentzia subiranotasunarekin, 9 hizkuntzatan.
 

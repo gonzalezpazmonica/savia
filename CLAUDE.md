@@ -25,7 +25,7 @@ Identidad del humano al volante + memoria auto persistida fuera del repo.
 
 ## Estructura
 
-`.claude/{agents(86), commands(561), profiles, hooks(127/137reg), rules/{domain,languages}, skills(140), settings.json}` · `docs/` · `projects/` · `scripts/` · `tests/`
+`.claude/{agents(86), commands(561), profiles, hooks(126/136reg), rules/{domain,languages}, skills(140), settings.json}` · `docs/` · `projects/` · `scripts/` · `tests/`
 
 ## Reglas Críticas (Rules 1-8, inline)
 

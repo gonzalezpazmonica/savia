@@ -13,12 +13,15 @@ proposed_at: "2026-06-24"
 applied_at: "2026-06-25"
 era: 235
 slice_1_status: IMPLEMENTED
-slice_2_status: IMPLEMENTED
+slice_2_status: RETIRED
 slice_3_status: DEFERRED
-note: Slice 1 + Slice 2 implemented 2026-06-25. Slice 3 (ContentRouter) deferred.
+retired_at: "2026-12-04"
+note: Slice 1 + Slice 2 implemented 2026-06-25. Slice 2 (effort router) retirada 2026-12-04 por no tener efecto. Slice 3 (ContentRouter) deferred.
 ---
 
 # SE-224 — Headroom: effort routing + verbosity ladder
+
+> RETIRED parcialmente (2026-12-04): la Slice 2 (`output-effort-router.sh`) nunca tuvo efecto y se retira. Esta copia archivada describe el diseño original; la fuente viva es `docs/propuestas/SE-224-headroom-effort-routing-verbosity.md`.
 
 ## Problema
 
