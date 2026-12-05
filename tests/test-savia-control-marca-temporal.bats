@@ -140,13 +140,17 @@ psc() { python3 -I "$P/scripts/savia-control.py" "$@"; }
   git -C "$base/a/repo" add -A
   git -C "$base/a/repo" commit -qm init
   mk="$(git -C "$base/a/repo" rev-parse --absolute-git-dir)/savia-control/installed"
-  run env TMPDIR="$base/a" BATS_TMPDIR="$base/a" SAVIA_CONTROL_DIR="/tmp/savia-control-ancestro-$$/control" \
-    python3 -I "$base/a/repo/scripts/savia-control.py" pause --reason fuga
-  echo "$output"
-  local had=0
-  [ -e "$mk" ] && had=1
+  local cd bad=0 had=0
+  # Dos control_dir: uno hermano del repo bajo el TMPDIR ancestro (temporal: cuelga de TMPDIR y no contiene el repo)
+  # y otro bajo /tmp. En ambos la orden sale 2 y no fija marca.
+  for cd in "$base/a/control" "/tmp/savia-control-ancestro-$$/control"; do
+    run env TMPDIR="$base/a" BATS_TMPDIR="$base/a" SAVIA_CONTROL_DIR="$cd" \
+      python3 -I "$base/a/repo/scripts/savia-control.py" pause --reason fuga
+    echo "control_dir=$cd -> $status $output"
+    if [ "$status" -ne 2 ] || [[ "$output" != *CONTROL_DIR_TEMPORARY* ]]; then bad=1; fi
+    if [ -e "$mk" ]; then had=1; fi
+  done
   rm -rf "$base"
-  [ "$status" -eq 2 ]
-  [[ "$output" == *CONTROL_DIR_TEMPORARY* ]]
+  [ "$bad" -eq 0 ]
   [ "$had" -eq 0 ]
 }
