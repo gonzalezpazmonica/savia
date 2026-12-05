@@ -75,7 +75,8 @@ fi
 # Sin GIT_AT a propósito: solo cuenta junto a IS_FORCE_WITH_LEASE (anclado), así que el lease y la mención de
 # main pueden estar en órdenes distintas de la misma línea (lado seguro). No «arreglarlo» sin probar la paridad TS.
 # --all actualiza también main sin nombrarla; con lease cuenta como push a main.
-if echo "$COMMAND" | grep -iE "git[[:space:]]+push[[:space:]]+(.*${MAIN_REF}|([^;&|]*[[:space:]])?--all${END})" > /dev/null; then
+GIT_OPTS_ERE='(([[:space:]]+(-C|-c|--git-dir|--work-tree)[[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|[^-[:space:]][^[:space:]]*))|([[:space:]]+--?[A-Za-z][A-Za-z-]*(=[^[:space:]]+)?))*'
+if echo "$COMMAND" | grep -iE "git${GIT_OPTS_ERE}[[:space:]]+push[[:space:]]+(.*${MAIN_REF}|([^;&|]*[[:space:]])?--all${END})" > /dev/null; then
   IS_PUSH_TO_MAIN=yes
 fi
 
@@ -142,14 +143,17 @@ if printf '%s\n' "$COMMAND" | grep -E "$EXEC_PATH" > /dev/null; then
     }
     if (cap) print buf
   }') || ECHO_TEXT="$COMMAND" # sin awk o con error, la orden entera (fail-closed)
+  # HOLD f11 P1-1: `git -C dir push --force` dentro de un echo con tubería se ejecuta; la subórden no va pegada
+  # a `git`, así que se admiten las opciones globales (-C/-c/--git-dir/--work-tree con valor, --no-pager…).
+  G='git(([[:space:]]+(-C|-c|--git-dir|--work-tree)[[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|[^-[:space:]][^[:space:]]*))|([[:space:]]+--?[A-Za-z][A-Za-z-]*(=[^[:space:]]+)?))*[[:space:]]+'
   for FLOOR in \
-    'git[[:space:]]+push[[:space:]]+(.*[[:space:]])?(--force|--mirror|-[A-Za-z]*f[A-Za-z]*)([[:space:]]|$)' \
-    'git[[:space:]]+push[[:space:]]+(.*[[:space:]:"'"'"'])?\+[^[:space:]]' \
-    'git[[:space:]]+push[[:space:]]+(.*[[:space:]])?origin[[:space:]]+(main|master)([^[:alnum:]_./-]|$)' \
-    'git[[:space:]]+reset[[:space:]]+--hard' \
-    'git[[:space:]]+push[[:space:]]+.*--delete[[:space:]]+origin[[:space:]]+main' \
-    'git[[:space:]]+checkout[[:space:]]+--force' \
-    'git[[:space:]]+rebase[[:space:]]+origin/(main|master)'; do
+    "${G}push[[:space:]]+(.*[[:space:]])?(--force|--mirror|-[A-Za-z]*f[A-Za-z]*)([[:space:]]|\$)" \
+    "${G}push[[:space:]]+(.*[[:space:]:\"'])?\\+[^[:space:]]" \
+    "${G}push[[:space:]]+(.*[[:space:]])?origin[[:space:]]+(main|master)([^[:alnum:]_./-]|\$)" \
+    "${G}reset[[:space:]]+--hard" \
+    "${G}push[[:space:]]+.*--delete[[:space:]]+origin[[:space:]]+main" \
+    "${G}checkout[[:space:]]+--force" \
+    "${G}rebase[[:space:]]+origin/(main|master)"; do
     if printf '%s\n' "$ECHO_TEXT" | grep -iE "$FLOOR" > /dev/null; then
       echo "BLOQUEADO: un echo/printf menciona una operación git destructiva y la orden tiene redirección, tubería o sustitución por la que puede ejecutarse. Quita la redirección o la mención." >&2
       exit 2

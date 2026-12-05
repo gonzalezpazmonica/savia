@@ -206,13 +206,21 @@ fi
 # guard TS desde #1237 (unwrapSandbox, .opencode/plugins/lib/sandbox.ts): el gate de paridad de
 # SE-510 D3.5 halló que TS lo bloqueaba y bash no. Si no es un envoltorio limpio, solo la original.
 _unwrap_sandbox() {
-  local cmd="$1" rest inner tail
-  [[ "${cmd#"${cmd%%[![:space:]]*}"}" == "bwrap "* && "$cmd" == *" -c '"* ]] || { printf '%s' "$cmd"; return; }
-  rest="${cmd##*" -c '"}"
-  [[ "$rest" == *"'"* ]] || { printf '%s' "$cmd"; return; }
-  inner="${rest%"'"*}"; tail="${rest##*"'"}"
+  local cmd="$1" rest inner tail quote re
+  # HOLD f11 P1-2: la última opción `-c`/`-lc`/`-ec`… seguida de comilla simple o doble (`bash -c "sudo x"`),
+  # como unwrapSandbox del guard TS.
+  [[ "${cmd#"${cmd%%[![:space:]]*}"}" == "bwrap "* ]] || { printf '%s' "$cmd"; return; }
+  re="^(.*)[[:space:]]-[A-Za-z]*c[[:space:]]+(['\"])(.*)\$"
+  [[ "$cmd" =~ $re ]] || { printf '%s' "$cmd"; return; }
+  quote="${BASH_REMATCH[2]}"; rest="${BASH_REMATCH[3]}"
+  [[ "$rest" == *"$quote"* ]] || { printf '%s' "$cmd"; return; }
+  inner="${rest%"$quote"*}"; tail="${rest##*"$quote"}"
   [[ -n "$inner" && "$tail" =~ ^[\\\"[:space:]]*$ ]] || { printf '%s' "$cmd"; return; }
-  printf '%s' "${inner//"'\\''"/"'"}"
+  if [[ "$quote" == "'" ]]; then
+    printf '%s' "${inner//"'\\''"/"'"}"
+  else
+    printf '%s' "$inner" | sed -e 's/\\\(["\\$`]\)/\1/g'
+  fi
 }
 SUDO_ERE='(^|[;&|(`]|\$\()[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|nohup|time|exec)[[:space:]]+)*sudo([[:space:]]|$)'
 for _sudo_cmd in "$COMMAND" "$(_unwrap_sandbox "$COMMAND")"; do
