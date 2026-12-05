@@ -94,6 +94,34 @@ teardown() { rm -rf "$R"; }
   [[ "$output" == *"SKILL.md:3"* ]]
 }
 
+@test "fence de ejecucion real tras un fence con sangria de 4 espacios falla (bypass medido en r2: CENTINELA42)" {
+  printf '    ```\nindentado\n\n```!\necho CENTINELA$((6*7))\n```\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SKILL.md:4"* ]]
+}
+
+@test "fence de ejecucion tras un fence sin cerrar falla (bypass medido en r2: TESTIGO25)" {
+  printf '```\nsin cerrar\n```!\necho TESTIGO$((5*5))\n```\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SKILL.md:3"* ]]
+}
+
+@test "~~~! dentro de un bloque abierto falla" {
+  printf '~~~\nabierto\n~~~!\nid\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SKILL.md:3"* ]]
+}
+
+@test "fence de ejecucion dentro de un bloque de 4 comillas falla" {
+  printf '````md\n```!\nid\n```\n````\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SKILL.md:2"* ]]
+}
+
 @test "tras un bloque de ejemplo cerrado, la sintaxis vuelve a detectarse" {
   printf '```bash\necho hi\n```\n!`ls`\n' > "$R/.claude/skills/ejemplo/SKILL.md"
   run bash "$LINT" --root "$R"
