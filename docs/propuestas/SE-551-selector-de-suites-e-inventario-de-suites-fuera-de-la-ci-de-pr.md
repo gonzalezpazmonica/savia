@@ -54,7 +54,6 @@ respuesta: pendiente
 
 ### Qué SÍ será
 
-- Un test cambiado por la PR se ejecuta siempre en esa PR.
 - Un inventario de suites con dueño y paso de CI.
 - Un control que falla cuando una suite de una pieza de autoridad no corre en PR y no está declarada como excepción con motivo.
 - Un paso explícito para `test_workflow_hmac_check*`.
@@ -103,7 +102,7 @@ La primera ejecución produce un informe, no una lista final: cuántas suites ha
 Casos positivos:
 
 - **AC-1.** Regresión de #1788: una PR de prueba que añade `tests/bats/test-x.bats` sin entrada en `.deps.json` ve esa suite en la selección y la ejecuta (comprobado con `ci-select-bats.sh --base`); sigue siendo así tras esta spec.
-- **AC-2.** Una PR de prueba que cambia solo el código de una pieza con suite en el inventario, sin tocar la suite, ejecuta esa suite en la CI de PR (el caso que #1788 no cubre).
+- **AC-2.** Una PR de prueba que cambia solo el código de una pieza de autoridad (`authority: true`) o de una pieza cuya suite tiene paso explícito en `ci.yml`, sin tocar la suite, ejecuta esa suite en la CI de PR (el caso que #1788 no cubre). Las suites no de autoridad declaradas `nightly-only` con motivo, o con `ci_step: selector` sin mapeo en `.deps.json`, quedan fuera de esta promesa: D3 no las fuerza a PR.
 - **AC-3.** `suites-inventory.py --check` sobre el repositorio con el inventario completo sale 0 y lista las excepciones nocturnas con su motivo.
 - **AC-4.** Con los tests de `workflow-hmac-check` ya en main, un fallo introducido en `scripts/workflow-hmac-check.py` pone en rojo el check de PR, no solo la nocturna.
 
@@ -149,9 +148,6 @@ respuesta: pendiente
    - A. En `config/suites-inventory.json`, como rol o pieza (recomendada).
    - B. En la cabecera de cada suite.
    - C. No registrar dueños, solo pieza.
-3. **¿D1 también para suites de lints en `tests/*.bats`?**
-   - A. Sí, cualquier test cambiado corre siempre (recomendada).
-   - B. Solo `tests/bats/` y `tests/python/`.
 
 ## Dependencias y relación
 

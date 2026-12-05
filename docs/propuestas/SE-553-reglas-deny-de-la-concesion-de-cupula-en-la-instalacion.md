@@ -34,7 +34,7 @@ Hoy ningún instalador ni `/profile-setup` las instala, ningún control las comp
 
 ### Límite de las reglas
 
-Las reglas `Edit`, `Write` y `Bash(...)` filtran la herramienta y el texto de la orden, no el efecto sobre el disco. Un agente puede escribir el fichero por una vía indirecta: un intérprete (`python3 -c`, `node -e`) que abre la ruta, una ruta construida en tiempo de ejecución (variables, concatenación, enlaces simbólicos) que el patrón `Bash(*/.savia/dome-grants*)` no ve, o un guion que escribe otro proceso. Ninguna de esas vías pasa por `Edit` ni `Write`. Solo una restricción efectiva del sandbox (el directorio de concesiones fuera de las rutas escribibles del agente) cubre el efecto. Hasta que se pruebe, la concesión no se presenta como protegida: las reglas reducen la superficie, no la cierran.
+Las reglas `Edit`, `Write` y `Bash(...)` filtran la herramienta y el texto de la orden, no el efecto sobre el disco. Un agente puede escribir el fichero por una vía indirecta: un intérprete (`python3 -c`, `node -e`) que abre la ruta, una ruta construida en tiempo de ejecución (variables, concatenación, enlaces simbólicos) que el patrón `Bash(*/.savia/dome-grants*)` no ve, o un guion que escribe otro proceso. Ninguna de esas vías pasa por `Edit` ni `Write`. Solo una restricción efectiva del sandbox cubre el efecto, y solo si se cumplen tres cosas a la vez: el sandbox está activado, la salida «ejecutar sin sandbox» está cerrada (`allowUnsandboxedCommands` en falso o equivalente) y el directorio de concesiones queda fuera de las rutas escribibles del agente. Ni siquiera eso cubre todo: el sandbox solo envuelve las órdenes de shell. Los servidores MCP y los plugins o hooks escriben desde procesos que quedan fuera de él; esa vía no está cubierta por esta spec y se declara como límite abierto. Hasta que se pruebe, la concesión no se presenta como protegida: las reglas reducen la superficie, no la cierran.
 
 Dos precisiones de método. Primero, la forma `//**/` es la correcta para rutas absolutas fuera del proyecto, porque `**/` no casa en worktrees situados fuera del proyecto. Segundo, hay que cubrir `Edit` y `Write` por separado; con una sola no basta. Ambas salen de errores ya vividos.
 
@@ -64,7 +64,7 @@ respuesta: pendiente
 - Un conjunto de reglas con nombre, versión y texto exacto, en un único sitio del repositorio.
 - Una propuesta interactiva en instalador y `/profile-setup`: se muestran, se pide aprobación, se escriben solo con aprobación y se verifican.
 - Un chequeo de solo lectura que dice qué reglas faltan.
-- Un aviso del doctor cuando faltan.
+- Un aviso del doctor cuando faltan reglas o la condición de sandbox (D6).
 
 ### Qué NO será
 
@@ -90,7 +90,7 @@ Ambos llaman a D2. Si falta algo, muestran las reglas que faltan con su `razon`,
 
 ### D4. Aviso del doctor
 
-`workspace-doctor.sh` y el aviso de arranque muestran una línea de aviso (no fallo) mientras D2 no salga 0: «concesión de cúpula sin reglas deny: faltan N». Con D2 en 2 (no se pudo leer), también aviso, con el motivo.
+`workspace-doctor.sh` y el aviso de arranque muestran una línea de aviso (no fallo) mientras D2 no salga 0: «concesión de cúpula sin reglas deny: faltan N» y, si falta la condición de sandbox de D6, «sin control de sandbox: faltan M condiciones». Con D2 en 2 (no se pudo leer), también aviso, con el motivo.
 
 ### D5. Límite declarado
 
@@ -98,7 +98,7 @@ La documentación de la concesión enlaza a esta spec y repite el límite: la co
 
 ### D6. Control del sandbox para las vías indirectas
 
-El conjunto de D1 incluye, además de las reglas, una condición de sandbox: el directorio `dome-grants/` queda fuera de las rutas escribibles del agente. D2 la comprueba leyendo la configuración de sandbox del operador (misma lectura de solo lectura) y la informa como `PRESENTE`, `FALTA` o `ILEGIBLE` junto a las reglas. D3 la propone con la misma aprobación interactiva. La documentación de la concesión (D5) solo dice «protegida» cuando reglas y condición de sandbox están presentes y la prueba del AC-12 pasa; con solo las reglas, dice «protegida contra escrituras directas».
+El conjunto de D1 incluye, además de las reglas, una condición de sandbox con tres comprobaciones, todas necesarias: (1) sandbox activado; (2) salida sin sandbox cerrada (`allowUnsandboxedCommands` en falso o equivalente del frontend), porque con ella abierta un agente reintenta la orden fuera del sandbox; (3) el directorio `dome-grants/` fuera de las rutas escribibles del agente. La (3) sola no cuenta: con el sandbox desactivado o la salida abierta no protege nada. D2 las comprueba leyendo la configuración de sandbox del operador (misma lectura de solo lectura) y informa cada una como `PRESENTE`, `FALTA` o `ILEGIBLE` junto a las reglas. Las vías por MCP y por plugins o hooks no pasan por el sandbox: no se cubren aquí y la documentación (D5) lo dice. D3 la propone con la misma aprobación interactiva. La documentación de la concesión (D5) solo dice «protegida» cuando reglas y condición de sandbox están presentes y la prueba del AC-12 pasa; con solo las reglas, dice «protegida contra escrituras directas».
 
 ## Criterios de aceptación
 
@@ -106,7 +106,7 @@ Casos positivos:
 
 - **AC-1.** Con una configuración de prueba que contiene las cuatro reglas, D2 devuelve 0 y marca las cuatro como PRESENTE.
 - **AC-2.** El instalador y `/profile-setup`, con la configuración de prueba vacía y respuesta afirmativa, escriben las cuatro reglas y D2 devuelve 0 después.
-- **AC-3.** El doctor muestra el aviso con una configuración de prueba sin reglas y no lo muestra con las cuatro.
+- **AC-3.** El doctor muestra el aviso con una configuración de prueba sin reglas y no lo muestra con las cuatro; con las cuatro y sin la condición de sandbox (D6), muestra el aviso de sandbox.
 - **AC-4.** Con una regla ya presente y otra ausente, la edición añade solo la ausente y no duplica ni reordena nada.
 
 Casos negativos:
@@ -118,7 +118,7 @@ Casos negativos:
 - **AC-9.** Una regla con la forma `**/` en lugar de `//**/` no cuenta como presente (comprobación de patrón exacto, no de subcadena).
 - **AC-10.** Con la regla `ask` ausente y las `deny` presentes, D2 sale 1.
 - **AC-11.** Ningún fichero versionado contiene rutas de máquina ni nombres de persona (control del gate de confidencialidad).
-- **AC-12.** Con las cuatro reglas presentes y la condición de sandbox ausente, D2 sale 1 y la documentación no dice «protegida». Con la condición presente, una escritura indirecta de prueba (intérprete que abre una ruta construida bajo `dome-grants/`, en un directorio de prueba) falla por el sandbox, no por las reglas; si la escritura tiene éxito, la prueba falla.
+- **AC-12.** Con las cuatro reglas presentes y la condición de sandbox ausente (sandbox desactivado, salida sin sandbox abierta o ruta escribible), D2 sale 1 y la documentación no dice «protegida». Con la condición presente, una escritura indirecta de prueba (intérprete que abre una ruta construida bajo `dome-grants/`, en un directorio de prueba) falla por el sandbox, no por las reglas; si la escritura tiene éxito, la prueba falla. Caso negativo de la salida: la misma escritura indirecta reintentada sin sandbox también falla; si la orden se ejecuta fuera del sandbox y escribe, la prueba falla y D2 no puede dar la condición por presente.
 
 ## Slice S0 — Prototipo navegable
 
