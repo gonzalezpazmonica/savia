@@ -106,8 +106,8 @@ plan_grant_with_fake() {
   : > "$FAKE_ENV_LOG"
   run env GH_TOKEN=t1 GITHUB_TOKEN=t2 GH_ENTERPRISE_TOKEN=t3 GH_CONFIG_DIR="$REAL/cfg" bash "$SCRIPT" run
   [ -s "$FAKE_ENV_LOG" ]
-  ! grep -E '^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GH_CONFIG_DIR)=.+' "$FAKE_ENV_LOG"
-  ! grep -qx "HOME=$HOME" "$FAKE_ENV_LOG"
+  if grep -E '^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GH_CONFIG_DIR)=.+' "$FAKE_ENV_LOG"; then return 1; fi
+  if grep -qx "HOME=$HOME" "$FAKE_ENV_LOG"; then return 1; fi
   grep -q "^HOME=$MERGE_SPRINT_HOME" "$FAKE_ENV_LOG"
 }
 
@@ -117,7 +117,7 @@ plan_grant_with_fake() {
   : > "$FAKE_ENV_LOG"
   run bash "$SCRIPT" run
   [ -s "$FAKE_ENV_LOG" ]
-  ! grep '^PATH=' "$FAKE_ENV_LOG" | sed 's/^PATH=//' | tr ':' '\n' | grep -qx "$REAL"
+  if grep '^PATH=' "$FAKE_ENV_LOG" | sed 's/^PATH=//' | tr ':' '\n' | grep -qx "$REAL"; then return 1; fi
   ! grep '^PATH=' "$FAKE_ENV_LOG" | sed 's/^PATH=//' | tr ':' '\n' | grep -qx "$(dirname "$(command -v gh)")"
 }
 
@@ -135,6 +135,35 @@ plan_grant_with_fake() {
   run bash "$SCRIPT" plan
   [ "$status" -eq 3 ]
   [ ! -e "$REAL/invoked" ]
+}
+
+@test "P1 r6 (P2-1): GH bajo TMPDIR cuyo contenido es el del gh del PATH se rechaza en modo 2" {
+  cp "$(command -v gh)" "$T/w/gh-same"; chmod +x "$T/w/gh-same"
+  export GH="$T/w/gh-same"
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"GH"* ]]
+}
+
+@test "P1 r6 (P2-2): dentro del envoltorio no hay ningún gh en el PATH, aunque el real viva en /usr/bin" {
+  printf '#!/usr/bin/env bash\n{ command -v gh || echo NOGH; } > "%s"\nexec "%s" "$@"\n' "$T/w/which.log" "$T/fakebin/gh" > "$T/w/gh"
+  chmod +x "$T/w/gh"
+  plan_grant_with_fake
+  export GH="$T/w/gh"
+  run bash "$SCRIPT" run
+  [ -s "$T/w/which.log" ]
+  [ "$(cat "$T/w/which.log")" = NOGH ]
+}
+
+@test "P1 r6 (P2-2): límite documentado: un envoltorio con la ruta absoluta del gh real solo recibe el entorno saneado" {
+  printf '#!/usr/bin/env bash\nenv > "%s"\nexec "%s" "$@"\n' "$T/w/env.log" "$T/fakebin/gh" > "$T/w/gh"
+  chmod +x "$T/w/gh"
+  plan_grant_with_fake
+  export GH="$T/w/gh"
+  run env GH_TOKEN=t1 GITHUB_TOKEN=t2 GH_ENTERPRISE_TOKEN=t3 GH_CONFIG_DIR="$REAL/cfg" bash "$SCRIPT" run
+  [ -s "$T/w/env.log" ]
+  if grep -E '^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GH_CONFIG_DIR)=' "$T/w/env.log"; then return 1; fi
+  grep -qx "HOME=$MERGE_SPRINT_HOME" "$T/w/env.log"
 }
 
 @test "P1 r6: GH que es un binario ELF (copia del gh real) se rechaza en modo 2" {
