@@ -23,8 +23,11 @@ CONTEXT_JSON="{}"
 PRETRIBUNAL_GATES_ENABLED="${PRETRIBUNAL_GATES_ENABLED:-true}"
 RISK_GATE_THRESHOLD="${RISK_GATE_THRESHOLD:-0.8}"
 SPEC_GATE_ENABLED="${SPEC_GATE_ENABLED:-true}"
-RISK_SCORING_SCRIPT="scripts/risk-scoring.sh"
-SAVIA_ENV_SCRIPT="scripts/savia-env.sh"
+# Rutas junto a este guion, no relativas al directorio actual: G2 no puede
+# depender de desde dónde se invoque la puerta.
+_PTG_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+RISK_SCORING_SCRIPT="$_PTG_DIR/risk-scoring.sh"
+SAVIA_ENV_SCRIPT="$_PTG_DIR/savia-env.sh"
 
 show_usage() {
   cat <<USG
@@ -117,13 +120,24 @@ if [[ "$SPEC_GATE_ENABLED" == "true" && "$DECISION" == "merge" ]]; then
 fi
 
 # ── G2: Autonomous Reviewer Gate ─────────────────────────────────────────────
-if [[ -f "$SAVIA_ENV_SCRIPT" ]]; then
-  reviewer=$(bash "$SAVIA_ENV_SCRIPT" reviewer 2>/dev/null || true)
-  if [[ -z "$reviewer" || "$reviewer" == '""' || "$reviewer" == "''" ]]; then
+# Fail-closed: sin savia-env.sh no hay forma de resolver la revisora → bloquea.
+if [[ ! -f "$SAVIA_ENV_SCRIPT" ]]; then
+  emit_result "G2" "BLOCK" "savia-env.sh not found next to the gate — cannot resolve reviewer"
+  exit 1
+fi
+{
+  # La variable SAVIA_AUTONOMOUS_REVIEWER no autentica a nadie: cualquier agente puede
+  # prefijarla al invocar esta puerta. G2 solo cree a ~/.savia/preferences.yaml de la
+  # persona (propio, 600, fuera del workspace), que savia-env.sh ya valida.
+  reviewer=$(env -u SAVIA_AUTONOMOUS_REVIEWER -u AUTONOMOUS_REVIEWER bash "$SAVIA_ENV_SCRIPT" reviewer 2>/dev/null || true)
+  # @local-user es el centinela de savia-env.sh para «sin revisora»: nunca una
+  # identidad. Se compara sin espacios ni comillas alrededor.
+  reviewer_bare=$(printf '%s' "$reviewer" | tr -d '[:space:]"'\''')
+  if [[ -z "$reviewer_bare" || "$reviewer_bare" == "@local-user" ]]; then
     emit_result "G2" "BLOCK" "AUTONOMOUS_REVIEWER unresolvable — cannot proceed without reviewer"
     exit 1
   fi
-fi
+}
 
 # ── G3: Risk Score Gate ───────────────────────────────────────────────────────
 # Fail-closed: si la clave risk_score aparece, su valor y el umbral tienen que
