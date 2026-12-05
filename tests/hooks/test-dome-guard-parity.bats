@@ -156,6 +156,16 @@ PY
   [[ "$output" == *"'pass->"* && "$output" == *"ask->deny"* ]]
 }
 
+@test "parity: the monotonicity check leaves no workspace behind in TMPDIR (leak: 8000 dirs/h filled /tmp inodes, 2026-12-05)" {
+  require_ts
+  local tmp="$BATS_TEST_TMPDIR/aislado"; mkdir -p "$tmp"
+  TMPDIR="$tmp" run monotonic
+  [ "$status" -eq 0 ]
+  left=$(find "$tmp" -maxdepth 1 -name 'dome-guard-*' | wc -l)
+  echo "quedan=$left"
+  [ "$left" -eq 0 ]
+}
+
 @test "parity: the monotonicity check fails on a binding that loosens a verdict (mutation: TS passes without a tool)" {
   require_ts
   local fake="$BATS_TEST_TMPDIR/fake-ts.sh"
