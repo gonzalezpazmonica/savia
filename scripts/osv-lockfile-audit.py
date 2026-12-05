@@ -511,8 +511,12 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
         raise AuditError(f"ratchet: no se pudo ejecutar git: {exc}") from exc
 
 
-def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, str]:
-    """{id: caduca} de la línea base tal como está en `ref`. Sin fichero en `ref` -> {} (todo es alta)."""
+def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, str] | None:
+    """{id: caduca} de la línea base tal como está en `ref`.
+
+    Sin fichero en `ref` -> None (arranque): la PR que instala la línea base no puede compararse con
+    una rama destino que aún no la tiene; tratar todo como alta bloquearía esa única PR para siempre.
+    Un fichero presente pero ilegible sigue fallando cerrado."""
     if _git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}").returncode != 0:
         raise AuditError(f"ratchet: la referencia {ref!r} no existe en el repo")
     top = _git(root, "rev-parse", "--show-toplevel")
@@ -523,7 +527,7 @@ def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, str]:
     except ValueError as exc:
         raise AuditError(f"ratchet: la línea base {baseline} está fuera del repo") from exc
     if _git(root, "cat-file", "-e", f"{ref}:{rel}").returncode != 0:
-        return {}
+        return None
     shown = _git(root, "show", f"{ref}:{rel}")
     try:
         data = json.loads(shown.stdout) if shown.returncode == 0 else None
@@ -533,7 +537,9 @@ def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, str]:
         raise AuditError(f"ratchet: la línea base en {ref} es ilegible") from exc
 
 
-def apply_ratchet(exceptions: list[dict], base: dict[str, str], ref: str) -> dict:
+def apply_ratchet(exceptions: list[dict], base: dict[str, str] | None, ref: str) -> dict:
+    if base is None:
+        return {"base": ref, "new": [], "extended": [], "bootstrap": True}
     new = sorted(e["id"] for e in exceptions if e["id"] not in base)
     extended = sorted(e["id"] for e in exceptions
                       if e["id"] in base and e["caduca"].isoformat() > base[e["id"]])
@@ -578,6 +584,8 @@ def render_gate(g: dict) -> str:
     for s in g["stale"]:
         lines.append(f"  excepción sobrante (sin aviso actual, retírala): {s}")
     r = g.get("ratchet")
+    if r and r.get("bootstrap"):
+        lines.append(f"  ratchet en arranque: {r['base']} aún no tiene la línea base; se comparará desde el siguiente cambio")
     if r:
         for i in r["new"]:
             lines.append(f"  EXCEPCIÓN NUEVA {i} respecto a {r['base']}: requiere revisión humana")

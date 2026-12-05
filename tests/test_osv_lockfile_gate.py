@@ -278,12 +278,34 @@ def test_p1_2_ratchet_deja_encoger_y_acortar(gitrepo, tmp_path, capsys):
     assert r["new"] == [] and r["extended"] == []
 
 
-def test_p1_2_ratchet_sin_linea_base_en_la_base_cuenta_todo_como_nuevo(gitrepo, tmp_path, capsys):
-    _commit(gitrepo)  # la base no tiene línea base: todas las entradas son altas
+def test_p1_2_ratchet_sin_linea_base_en_la_base_es_arranque_no_bloqueo(gitrepo, tmp_path, capsys):
+    # La PR que introduce la línea base no puede compararse con una rama destino que aún no la
+    # tiene: si todas las entradas fueran altas, el gate bloquearía la única PR que lo instala.
+    # (Codex P2, PR 1771). El resto del gate sigue activo: el aviso queda cubierto por la excepción.
+    _commit(gitrepo)
     _write_base(gitrepo, [A])
     off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert ratchet_gate(gitrepo, off) == 0
+    gate = json.loads(capsys.readouterr().out)["gate"]
+    assert gate["ratchet"]["new"] == [] and gate["ratchet"]["bootstrap"] is True
+    assert gate["result"] == "pasa"
+
+
+def test_p1_2_ratchet_arranque_sigue_bloqueando_avisos_sin_excepcion(gitrepo, tmp_path, capsys):
+    _commit(gitrepo)
+    _write_base(gitrepo, [A])
+    otro = {"GHSA-zzzz-zzzz-zzzz": vuln("GHSA-zzzz-zzzz-zzzz", ["PYSEC-2022-9"], V3_HIGH)}
+    off = offline(tmp_path, ["GHSA-zzzz-zzzz-zzzz"], otro)
     assert ratchet_gate(gitrepo, off) == 1
-    assert json.loads(capsys.readouterr().out)["gate"]["ratchet"]["new"] == ["GHSA-aaaa-bbbb-cccc"]
+
+
+def test_p1_2_ratchet_base_ilegible_sigue_fallando_cerrado(gitrepo, tmp_path, capsys):
+    (gitrepo / "docs").mkdir(exist_ok=True)
+    (gitrepo / "docs" / "osv-baseline.json").write_text("{no es json")
+    _commit(gitrepo)
+    _write_base(gitrepo, [A])
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert ratchet_gate(gitrepo, off) == 2
 
 
 def test_p1_2_ratchet_tabla_lo_dice_en_voz_alta(gitrepo, tmp_path, capsys):
@@ -314,5 +336,10 @@ def test_p1_1_linea_base_versionada_cubre_los_avisos_reales_del_2026_11_28():
     snap = root / "tests" / "fixtures" / "se466-osv-bloqueantes-20261128.txt"
     ids = {ln.strip() for ln in snap.read_text().splitlines() if ln.strip() and not ln.startswith("#")}
     assert len(ids) == 143
-    missing = ids - {e["id"] for e in entries}
-    assert not missing, f"avisos sin excepción en la línea base: {sorted(missing)[:10]}"
+    # El 2026-12-05 la línea base se podó a los avisos que siguen vigentes tras las subidas de
+    # versión: ya no cubre los 143 del snapshot, pero cada excepción debe seguir viniendo de él
+    # (ninguna alta sin pasar por el ratchet) y no puede quedar vacía.
+    base_ids = {e["id"] for e in entries}
+    assert base_ids, "la línea base no puede quedar vacía"
+    extra = base_ids - ids
+    assert not extra, f"excepciones que no salen del snapshot del 2026-11-28: {sorted(extra)[:10]}"
