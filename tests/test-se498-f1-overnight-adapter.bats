@@ -95,7 +95,7 @@ EOF
     for f in "$d"/*; do
       b="${f##*/}"
       [[ "$b" == python3* || "$b" == python ]] && continue
-      [[ -e "$T/nopy/$b" ]] || ln -s "$f" "$T/nopy/$b"
+      [[ -e "$T/nopy/$b" || -L "$T/nopy/$b" ]] || ln -s "$f" "$T/nopy/$b"  # -L: enlace roto del runner
     done
   done
   run env SAVIA_WORKSPACE_DIR="$WS" PATH="$T/nopy" bash "$LOOP" --sprint-id y --tasks "$T/tasks-y.json" --max-tasks 2 --dry-run

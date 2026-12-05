@@ -8,6 +8,10 @@ FX="tests/fixtures/csc"
 
 setup() {
   cd "$BATS_TEST_DIRNAME/.."
+  # Las marcas de los nombres de traza son hora local (sin zona) y los libros de cadena llevan
+  # +01:00: las fixtures están escritas para Europe/Madrid. En un runner UTC la cadena «nuevo»
+  # caía antes del corte y --desde excluía 2 en vez de 1 (nocturna de 2026-12-04).
+  export TZ=Europe/Madrid
 }
 
 # jq-less: extrae una expresión Python de la salida JSON (stdin).
