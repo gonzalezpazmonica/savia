@@ -4,6 +4,14 @@
 #   «The !`<command>` syntax runs shell commands before the skill content is sent to Claude.»
 #   «The inline form is only recognized when ! appears at the start of a line or immediately after
 #    whitespace.»  «For multi-line commands, use a fenced code block opened with ```!»
+#
+# Sondas reproducibles (revisiones r1 y r2, `claude -p "/cmd"` con un comando de proyecto en
+# un repo git temporal; la salida contenía el centinela, así que Claude Code ejecutó la línea):
+#   inline en bloque:   ```bash / !`echo hola` / ```                 -> salida inyectada
+#   fence sangrado:     4 espacios + ``` / indentado / ```! / echo CENTINELA$((6*7))  -> CENTINELA42
+#   fence sin cerrar:   ``` / sin cerrar / ```! / echo TESTIGO$((5*5))                -> TESTIGO25
+# Conclusión: Claude Code reconoce ambas formas línea a línea, sin anidamiento de bloques.
+# `>!`cmd`` y `-!`cmd`` no se marcan: la doc exige inicio de línea o espacio antes de `!`.
 
 setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
@@ -60,13 +68,19 @@ teardown() { rm -rf "$R"; }
   [ "$status" -eq 0 ]
 }
 
+@test "! pegado a un caracter previo (cita, guion) no se reconoce y pasa" {
+  printf '>!`cmd`\n-!`cmd`\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 0 ]
+}
+
 @test "! suelto (test de condicion) dentro de bloque de codigo pasa" {
   printf 'Ejemplo bash:\n\n```bash\nif [ ! -f x ]; then echo no; fi\n```\n\n~~~\nif [ ! -d y ]; then :; fi\n~~~\n' > "$R/.claude/skills/ejemplo/SKILL.md"
   run bash "$LINT" --root "$R"
   [ "$status" -eq 0 ]
 }
 
-@test "inline dentro de bloque bash con tres comillas falla (Claude Code lo ejecuta, medido con claude -p)" {
+@test "inline dentro de bloque bash con tres comillas falla (Claude Code lo ejecuta, ver sondas en la cabecera)" {
   printf 'Ejemplo:\n\n```bash\n!`echo hola`\n```\n' > "$R/.claude/skills/ejemplo/SKILL.md"
   run bash "$LINT" --root "$R"
   [ "$status" -eq 1 ]

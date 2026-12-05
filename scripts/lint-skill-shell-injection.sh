@@ -14,9 +14,11 @@
 # .claude/commands/**:
 #   inline   (inicio de línea o tras espacio)  !`orden`
 #   bloque   línea que abre un fence con ```!
-# La forma inline se busca en TODAS las líneas, también dentro de un bloque de código
-# normal: Claude Code la ejecuta ahí igualmente (medido con `claude -p`: un `!`echo ..``
-# dentro de ```bash se ejecutó e inyectó su salida). Tampoco se exime `~~~!`.
+# Ambas formas se buscan en TODAS las líneas, sin rastrear bloques de código: Claude Code
+# las reconoce línea a línea, sin tener en cuenta el anidamiento (medido con `claude -p`:
+# un `!`echo ..`` dentro de ```bash se ejecutó; un ```! tras un ``` sangrado 4 espacios o
+# tras un fence sin cerrar también). Seguir fences sería proteger una frontera que Claude
+# Code no respeta. Tampoco se exime `~~~!`.
 # No marca un `!` suelto en prosa (p. ej. `[ ! -f x ]`) ni `KEY=!`cmd``.
 #
 # Uso: lint-skill-shell-injection.sh [--root DIR]
@@ -39,7 +41,7 @@ import os, re, sys
 
 root = sys.argv[1]
 INLINE = re.compile(r'(?:^|\s)!`[^`\n]+`')
-FENCE = re.compile(r'^\s*(`{3,}|~{3,})(.*)$')
+EXEC_FENCE = re.compile(r'^\s*(?:`{3,}|~{3,})!')
 
 hallazgos, analizados = [], 0
 for base in (".claude/skills", ".claude/commands"):
@@ -54,20 +56,8 @@ for base in (".claude/skills", ".claude/commands"):
                 continue  # binario o ilegible: no es texto que Claude Code interpole
             analizados += 1
             rel = os.path.relpath(path, root)
-            fence = None  # (carácter, longitud) del fence abierto
             for n, line in enumerate(lines, 1):
-                m = FENCE.match(line)
-                if fence is None and m:
-                    marca, resto = m.group(1), m.group(2)
-                    if resto.startswith("!"):
-                        hallazgos.append((rel, n, line.strip()))
-                    fence = (marca[0], len(marca))  # también el ```! se cierra con su fence
-                    continue
-                if fence is not None and m and m.group(1)[0] == fence[0] \
-                        and len(m.group(1)) >= fence[1] and not m.group(2).strip():
-                    fence = None
-                    continue
-                if INLINE.search(line):
+                if EXEC_FENCE.match(line) or INLINE.search(line):
                     hallazgos.append((rel, n, line.strip()))
 
 for rel, n, texto in sorted(hallazgos):
