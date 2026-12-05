@@ -115,6 +115,8 @@ NORMAL = [
     "perl -pi.bak script.pl",
     "perl -0pi.bak script.pl",
     "perl -l012 script.pl",
+    # Revisión r1 P2-3: una letra no ASCII no es opción de perl; Python y TS deciden igual.
+    "perl -pé'open(\".claude/settings.json\",\"w\")' x",
     "ruby -Ilib script.rb",
     "perl -Mstrict -MData::Dumper script.pl",
     "node -r ./setup.js app.js",
