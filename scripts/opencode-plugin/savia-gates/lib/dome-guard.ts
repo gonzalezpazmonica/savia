@@ -114,8 +114,9 @@ function grantMentionIsRead(cmds: Cmd[]): boolean {
         if (w[i] !== "-C" || i + 1 >= w.length) return false
         i += 2
       }
-      // `-O<orden>` / `--open-files-in-pager=<orden>` (git grep) ejecutan la orden por la shell (r1 P1-1).
-      return i < w.length && GIT_READ.has(w[i]) && !w.slice(i).some((a) => a.startsWith("--output") || a.startsWith("-O") || a.startsWith("--open-files-in-pager"))
+      // `-O<orden>` (también agrupado: `-nO`), `--open-files-in-pager=<orden>` y sus abreviaturas únicas (`--op…`) ejecutan
+      // la orden por la shell; `--output` y sus abreviaturas (`--ou…`) escriben (r1 P1-1, ronda 2).
+      return i < w.length && GIT_READ.has(w[i]) && !w.slice(i).some((a) => /^(--ou|--op|-[A-Za-z0-9]*O)/.test(a))
     }
     const testFile = (a: string) => !mention(a) || a.endsWith(".bats") || a.endsWith(".py")
     if (prog === "bats" || prog === "pytest") return w.slice(1).every(testFile)
