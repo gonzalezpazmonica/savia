@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "doc": "SE-466 S3. Excepciones del gate OSV (scripts/osv-lockfile-audit.py --fail-on high). Cada entrada: {\"id\": aviso o alias, \"motivo\": \"no alcanzable: ...\" | \"sin versión corregida: ...\" (tope 180 días) | \"pendiente de subida: ...\" (tope 90 días), \"caduca\": \"AAAA-MM-DD\"}. Una caducada vuelve a bloquear. La lista solo encoge: el job de CI pasa --ratchet-base contra main y una alta o una caducidad ampliada sale en rojo hasta que la revise una persona. Línea base inicial del 2026-11-28: los 143 avisos que bloqueaban ese día, como deuda pendiente de S2 (subir versiones) y S5 (laboratorio de pentest).",
+  "doc": "SE-466 S3. Excepciones del gate OSV (scripts/osv-lockfile-audit.py --fail-on high). Cada entrada: {\"id\": aviso o alias, \"motivo\": \"no alcanzable: ...\" | \"sin versión corregida: ...\" (tope 180 días) | \"pendiente de subida: ...\" (tope 90 días), \"caduca\": \"AAAA-MM-DD\"}. Una caducada vuelve a bloquear. La lista solo encoge: el job de CI pasa --ratchet-base contra main y una alta o una caducidad ampliada sale en rojo hasta que la revise una persona. Línea base inicial del 2026-11-28, podada el 2026-12-05 a los 40 avisos que siguen vigentes (el resto ya estaba corregido por las subidas de versión), como deuda pendiente de S2 (subir versiones) y S5 (laboratorio de pentest).",
   "exceptions": [
     {
       "id": "CVE-2025-45768",
@@ -28,208 +28,8 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-22hg-r758-rrw9",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-24c4-3p7v-29cm",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-27h8-gf7j-v5hc",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-27vj-qcqg-25rc",
-      "motivo": "pendiente de subida: PyPI:fsspec@2026.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-2883-xcg3-v3hh",
-      "motivo": "pendiente de subida: npm:js-yaml@4.1.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-28qf-cpwq-vmc2",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-2fqr-mr3j-6wp8",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-2g87-pp6c-29x5",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-2m5v-pch6-74hx",
-      "motivo": "pendiente de subida: npm:undici@8.10.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-332p-7hrc-92wf",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (critical; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-395f-4hp3-45gv",
-      "motivo": "pendiente de subida: npm:shell-quote@1.8.3 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-3j72-p6qg-6xp7",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-3rp8-rxj8-mvjw",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-4558-3h8r-v8xp",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-45hq-cxwh-f6vc",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-4fvr-rgm6-gqmc",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-4m7w-qmgq-4wj5",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-4rr5-89j8-mwwm",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-4w7w-5xrc-9h26",
-      "motivo": "pendiente de subida: npm:undici@8.10.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-52cp-r559-cp3m",
-      "motivo": "pendiente de subida: npm:js-yaml@4.1.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-537c-gmf6-5ccf",
-      "motivo": "pendiente de subida: PyPI:cryptography@44.0.0, PyPI:cryptography@48.0.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-587h-7wmj-h5pm",
-      "motivo": "pendiente de subida: npm:vite@6.4.2 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-58r4-6rv3-gfh8",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-5p2g-fcmc-qvqq",
-      "motivo": "pendiente de subida: npm:image-size@1.2.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-5p4m-2wfm-xmqj",
-      "motivo": "pendiente de subida: npm:js-yaml@4.1.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-5rjg-fvgr-3xxf",
-      "motivo": "pendiente de subida: PyPI:setuptools@78.1.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-5rmc-48h2-hvcm",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-5wr8-gcqf-gqf3",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-5x8w-8jj5-q52h",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (critical; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-5x94-69rx-g8h2",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-5xm2-6676-qcp9",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-62p4-gmf7-7g93",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "GHSA-63cw-57p8-fm3p",
       "motivo": "pendiente de subida: PyPI:torch@2.8.0, PyPI:torch@2.8.0+cpu (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-63hw-fmq6-xxg2",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-65qm-jvmh-6pqg",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-6655-6qjp-jx7x",
-      "motivo": "pendiente de subida: PyPI:soupsieve@2.10 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-68fv-2mgg-jv7q",
-      "motivo": "pendiente de subida: npm:source-map-js@1.2.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-6j4f-fj2g-mc7p",
-      "motivo": "pendiente de subida: npm:brace-expansion@1.1.14, npm:brace-expansion@5.0.6 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-6q48-6c7w-9gw2",
-      "motivo": "pendiente de subida: PyPI:certifi@2026.4.22, PyPI:certifi@2026.7.22 (critical; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-6r8x-57c9-28j4",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-73wf-gq98-2v4g",
-      "motivo": "pendiente de subida: npm:browserslist@4.28.2 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
     },
     {
@@ -238,18 +38,8 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-78g4-xqwv-q3g8",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "GHSA-7gmj-67g7-phm9",
       "motivo": "pendiente de subida: crates.io:tauri@2.10.3 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-7mwm-ghpf-9vrm",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
     },
     {
@@ -258,28 +48,8 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-82r6-8w77-94w6",
-      "motivo": "pendiente de subida: PyPI:anyio@4.13.0 (critical; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "GHSA-8c75-8mhr-p7r9",
       "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-8g5g-8vmr-9782",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (critical; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-8v84-f9pq-wr9x",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-9hw9-ch79-4vh6",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
     },
     {
@@ -288,98 +58,13 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-9v9v-9qvf-h2hj",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-9x8q-7h8h-wcw9",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-9xw5-w5jj-pvcg",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-c6hw-5grf-ff96",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-c83g-rgw3-j3cx",
-      "motivo": "pendiente de subida: npm:browserslist@4.28.2 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-chx6-hx7r-mcp5",
-      "motivo": "pendiente de subida: npm:react-router@7.15.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-cp9v-662q-vvx9",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-cq5v-8q36-5273",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-f2g6-542v-9j58",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "GHSA-ffc3-869f-jxw9",
       "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (critical; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-g3cq-j2xw-wf74",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-g4qv-2jxx-769h",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-g6cj-pr64-35w5",
-      "motivo": "pendiente de subida: PyPI:cryptography@44.0.0, PyPI:cryptography@48.0.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-g7cr-3p24-7wf7",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-g842-9rc4-69pw",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-gg2r-wvfm-q9rx",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "GHSA-ghm9-cr32-g9qj",
       "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-h4cc-hm5h-fmm9",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-hg6j-4rv6-33pg",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
     },
     {
@@ -393,63 +78,8 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-j4m9-6w36-pw47",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-jg22-mg44-37j8",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-jg86-v3jv-hrpm",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "GHSA-jh2m-fhpj-3vr7",
       "motivo": "pendiente de subida: crates.io:rustix@1.1.4 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-jjj6-mw9f-p565",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-jm3w-gw2p-xjfj",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-jwv3-5hgf-82ww",
-      "motivo": "pendiente de subida: PyPI:cryptography@44.0.0, PyPI:cryptography@48.0.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-m6qw-4cw2-hm4m",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-mh99-v99m-4gvg",
-      "motivo": "pendiente de subida: npm:brace-expansion@1.1.14, npm:brace-expansion@5.0.6 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-mmhr-3c5m-f64f",
-      "motivo": "pendiente de subida: PyPI:soupsieve@2.10 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-mrfp-p49p-3hf2",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-mrhx-c7xc-m3w5",
-      "motivo": "pendiente de subida: npm:zod@4.4.3 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
     },
     {
@@ -458,33 +88,8 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-p4wg-p73j-c528",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-pchr-8j38-3x4p",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-pg7v-jwj7-p798",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-phj9-mv4w-65pm",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "GHSA-pqf5-4pqq-29f5",
       "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-pw86-h8fm-j323",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
     },
     {
@@ -493,48 +98,8 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-q45j-58j2-45rg",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "GHSA-q83h-524g-xf6h",
       "motivo": "pendiente de subida: crates.io:h2@0.4.13 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-qhr7-859c-m2p7",
-      "motivo": "pendiente de subida: npm:brace-expansion@1.1.14, npm:brace-expansion@5.0.6 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-qrxm-fqhp-jwvm",
-      "motivo": "pendiente de subida: npm:undici@8.10.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-qwww-vcr4-c8h2",
-      "motivo": "pendiente de subida: npm:react-router@7.15.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-r28c-9q8g-f849",
-      "motivo": "pendiente de subida: npm:postcss@8.5.14 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-r6ph-v2qm-q3c2",
-      "motivo": "pendiente de subida: PyPI:cryptography@44.0.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-rfgv-xxqx-mfg5",
-      "motivo": "pendiente de subida: npm:undici@8.10.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-rgw5-rvv9-x895",
-      "motivo": "pendiente de subida: npm:brace-expansion@1.1.14, npm:brace-expansion@5.0.6 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
     },
     {
@@ -543,68 +108,8 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-v9pv-5gc8-w2m6",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (critical; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-vjc4-5qp5-m44j",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-vp8m-p9jh-q5pm",
-      "motivo": "pendiente de subida: npm:undici@8.10.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-w293-vg96-wgc3",
-      "motivo": "pendiente de subida: npm:undici@8.10.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-w3rx-r6r6-pgpr",
-      "motivo": "pendiente de subida: npm:image-size@1.2.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-w5hq-g745-h8pq",
-      "motivo": "pendiente de subida: npm:uuid@8.3.2 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-w7jw-789q-3m8p",
-      "motivo": "pendiente de subida: npm:shell-quote@1.8.3 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-w889-685w-c8fh",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (critical; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "GHSA-x33g-cr3x-6449",
       "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-x3q2-h9hx-4r4j",
-      "motivo": "pendiente de subida: PyPI:docling-slim@2.131.0, PyPI:docling@2.131.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-xcgm-r5h9-7989",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-xcvg-w56q-r89m",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-xgh8-jp6q-p5x8",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
     },
     {
@@ -613,28 +118,8 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-xgw8-8ccx-rmqh",
-      "motivo": "pendiente de subida: PyPI:aiohttp@3.13.5 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-xj96-63gp-2gmr",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-xjj6-f33q-929c",
-      "motivo": "pendiente de subida: npm:undici@8.10.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "GHSA-xp3w-r5p5-63rr",
       "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-xvh5-g6gv-559v",
-      "motivo": "pendiente de subida: PyPI:pillow@12.2.0, PyPI:pillow@12.3.0 (critical; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
     },
     {
