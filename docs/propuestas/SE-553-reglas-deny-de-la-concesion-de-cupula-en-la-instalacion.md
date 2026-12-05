@@ -23,7 +23,7 @@ timeline:
 
 ## Problema
 
-La PR #1784 (SE-436 S5b) añade `scripts/dome-grant.sh` y hace que el guard de cúpulas (versión Python y plugin TypeScript) respete una concesión vigente en lugar de preguntar. La concesión es un fichero bajo un directorio de estado de la instalación (`dome-grants/`). Es una protección real solo si un agente no puede crear o editar ese fichero por su cuenta. Eso lo garantizan estas reglas, que viven en la configuración del operador (fuera del repositorio, porque la configuración personal no se versiona):
+La PR #1784 (SE-436 S5b) añade `scripts/dome-grant.sh` y hace que el guard de cúpulas (versión Python y plugin TypeScript) respete una concesión vigente en lugar de preguntar. La concesión es un fichero bajo un directorio de estado de la instalación (`dome-grants/`). Es una protección real solo si un agente no puede crear o editar ese fichero por su cuenta. Estas reglas cubren las vías directas, y viven en la configuración del operador (fuera del repositorio, porque la configuración personal no se versiona). Por sí solas no bastan (ver «Límite de las reglas»):
 
 - `deny`: `Edit(//**/.savia/dome-grants/**)`
 - `deny`: `Write(//**/.savia/dome-grants/**)`
@@ -31,6 +31,10 @@ La PR #1784 (SE-436 S5b) añade `scripts/dome-grant.sh` y hace que el guard de c
 - `ask`: la regla de `scripts/dome-grant.sh` (conceder es una acción del operador, con aviso).
 
 Hoy ningún instalador ni `/profile-setup` las instala, ningún control las comprueba y ningún doctor avisa si faltan. Decisión del operador: «Límite declarado». Es decir, la documentación dice con exactitud que la concesión se apoya en estas reglas y que sin ellas la protección no existe; esta spec cierra el tramo que falta entre «declarado» y «verificable».
+
+### Límite de las reglas
+
+Las reglas `Edit`, `Write` y `Bash(...)` filtran la herramienta y el texto de la orden, no el efecto sobre el disco. Un agente puede escribir el fichero por una vía indirecta: un intérprete (`python3 -c`, `node -e`) que abre la ruta, una ruta construida en tiempo de ejecución (variables, concatenación, enlaces simbólicos) que el patrón `Bash(*/.savia/dome-grants*)` no ve, o un guion que escribe otro proceso. Ninguna de esas vías pasa por `Edit` ni `Write`. Solo una restricción efectiva del sandbox (el directorio de concesiones fuera de las rutas escribibles del agente) cubre el efecto. Hasta que se pruebe, la concesión no se presenta como protegida: las reglas reducen la superficie, no la cierran.
 
 Dos precisiones de método. Primero, la forma `//**/` es la correcta para rutas absolutas fuera del proyecto, porque `**/` no casa en worktrees situados fuera del proyecto. Segundo, hay que cubrir `Edit` y `Write` por separado; con una sola no basta. Ambas salen de errores ya vividos.
 
@@ -92,6 +96,10 @@ Ambos llaman a D2. Si falta algo, muestran las reglas que faltan con su `razon`,
 
 La documentación de la concesión enlaza a esta spec y repite el límite: la concesión está protegida por estas reglas y por nada más en la configuración; una instalación sin ellas no tiene esa protección.
 
+### D6. Control del sandbox para las vías indirectas
+
+El conjunto de D1 incluye, además de las reglas, una condición de sandbox: el directorio `dome-grants/` queda fuera de las rutas escribibles del agente. D2 la comprueba leyendo la configuración de sandbox del operador (misma lectura de solo lectura) y la informa como `PRESENTE`, `FALTA` o `ILEGIBLE` junto a las reglas. D3 la propone con la misma aprobación interactiva. La documentación de la concesión (D5) solo dice «protegida» cuando reglas y condición de sandbox están presentes y la prueba del AC-12 pasa; con solo las reglas, dice «protegida contra escrituras directas».
+
 ## Criterios de aceptación
 
 Casos positivos:
@@ -110,6 +118,7 @@ Casos negativos:
 - **AC-9.** Una regla con la forma `**/` en lugar de `//**/` no cuenta como presente (comprobación de patrón exacto, no de subcadena).
 - **AC-10.** Con la regla `ask` ausente y las `deny` presentes, D2 sale 1.
 - **AC-11.** Ningún fichero versionado contiene rutas de máquina ni nombres de persona (control del gate de confidencialidad).
+- **AC-12.** Con las cuatro reglas presentes y la condición de sandbox ausente, D2 sale 1 y la documentación no dice «protegida». Con la condición presente, una escritura indirecta de prueba (intérprete que abre una ruta construida bajo `dome-grants/`, en un directorio de prueba) falla por el sandbox, no por las reglas; si la escritura tiene éxito, la prueba falla.
 
 ## Slice S0 — Prototipo navegable
 
@@ -129,7 +138,7 @@ respuesta: pendiente
 
 ## Riesgos
 
-- **Sensación de seguridad.** Que el doctor muestre «todo presente» no prueba que la regla funcione en cada frontend. Mitigación: prueba que intenta la escritura prohibida con la configuración de prueba, además de la lectura.
+- **Sensación de seguridad.** Que el doctor muestre «todo presente» no prueba que la regla funcione en cada frontend, ni que cubra escrituras indirectas. Mitigación: prueba que intenta la escritura prohibida, directa e indirecta, con la configuración de prueba, además de la lectura (AC-12, D6).
 - **Coincidencia de patrón.** Las reglas son frágiles ante cambios del formato de ajustes. Mitigación: D2 compara con el formato actual y AC-9 lo fija; si el formato cambia, falla con 2, no con 0.
 - **Fricción.** Una pregunta más en la instalación. Se acepta; una sola pregunta agrupada.
 - **Configuración del operador.** Editar los ajustes de usuario es una acción sensible. Solo con aprobación, edición mínima, copia previa (D3).

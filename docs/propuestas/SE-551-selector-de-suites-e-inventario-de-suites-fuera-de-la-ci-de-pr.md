@@ -19,13 +19,13 @@ timeline:
 ---
 # SE-551 — Selector de suites e inventario de las suites que la CI de PR no ejecuta
 
-> **Estado: PROPOSED. No implementada.** Cierra dos huecos: un test que la PR cambia no siempre corre en esa PR, y varias suites, algunas de piezas de autoridad, solo corren en la suite nocturna.
+> **Estado: PROPOSED. No implementada.** Cierra dos huecos: una pieza cambiada sin tocar su test no dispara su suite (el caso de la suite cambiada ya lo cubre #1788), y varias suites, algunas de piezas de autoridad, solo corren en la suite nocturna.
 
 ## Problema
 
 La CI de PR no ejecuta todo lo que hay en el repositorio. Dos mecanismos lo causan.
 
-**1. El selector no elige lo que la PR cambia.** `scripts/ci-select-bats.sh` mira los ficheros cambiados y consulta `tests/bats/.deps.json` (`mappings`, `dir_rules`, patrones y `core_tests`). Un fichero `tests/bats/test-*.bats` nuevo o modificado solo entra si `.deps.json` lo mapea. La PR #1781 lo mostró: su suite nueva (`tests/bats/test-ci-bats-sombra.bats`, 27 tests) no entró en la selección de ningún flujo; hizo falta añadir un job de autotest a mano. Pasa con cualquier suite nueva: `.deps.json` no está versionado, la CI lo regenera en cada ejecución (`bash scripts/ci-bats-deps.sh --generate`, `ci.yml`) a partir de las referencias de cada test y de `tests/bats/.deps-rules.yaml`, y el generador mapea fichero referenciado → test, nunca test → sí mismo.
+**1. El selector elige lo que la PR cambia solo desde #1788; queda el hueco inverso.** `scripts/ci-select-bats.sh` mira los ficheros cambiados y consulta `tests/bats/.deps.json` (`mappings`, `dir_rules`, patrones y `core_tests`), que la CI regenera en cada ejecución (`bash scripts/ci-bats-deps.sh --generate`, `ci.yml`) a partir de las referencias de cada test y de `tests/bats/.deps-rules.yaml`. El generador mapea fichero referenciado → test, nunca test → sí mismo. La PR #1781 lo mostró: su suite nueva (`tests/bats/test-ci-bats-sombra.bats`, 27 tests) no entró en la selección. Esa premisa quedó corregida en `main` por la PR #1788: `scripts/ci-changed-suites.sh` lista las suites `.bats` y `tests/python/test_*.py` que la PR añade o modifica, `ci-select-bats.sh` autoselecciona las de `tests/bats/` y `scripts/ci-run-suites.sh` ejecuta el resto (un skip cuenta como fallo). Lo que sigue abierto es el caso inverso: una PR cambia la pieza (código fuente) y no toca su suite, y esa suite no está mapeada en `.deps.json` ni tiene paso en `ci.yml`. Una pieza cambiada sin tocar su test no dispara su suite.
 
 **2. Hay suites fuera del selector.** El selector solo conoce `tests/bats/` (150 ficheros). Existen unas 780 suites `tests/*.bats` y suites `tests/python/` que el selector no elige. Algunas corren en la CI de PR porque `ci.yml` tiene un paso explícito para ellas (p. ej. `python3 -m unittest tests/python/test_dome_guard.py`, `test_approval_receipt.py`, `test_merge_sprint_policy.py`). Las demás solo corren en la suite nocturna (`nightly-full-bats.yml`). Caso concreto: los tests de `workflow-hmac-check` (`scripts/workflow-hmac-check.py`, pieza de autoridad) viven según el hallazgo en `tests/python/` y no tienen paso en `ci.yml`: un fallo en ellos no pararía el check obligatorio. Dato a verificar antes de implementar: en `origin/main` de hoy existe el guion y no se ven esos tests (`tests/python/test_workflow_hmac_check*` no aparece); pertenecen a una rama aún no fusionada. El paso de D4 se escribe cuando lleguen, y el glob que falla en vacío evita que quede apuntando a nada. Lo mismo ocurre con las suites de lints en `tests/*.bats`.
 
@@ -69,7 +69,7 @@ respuesta: pendiente
 
 ### D1. Un test cambiado siempre corre
 
-Regla: todo fichero `tests/**/*.bats` o `tests/python/test_*.py` que aparezca en `git diff --name-only <base>...HEAD` se añade a la selección, haya o no entrada en `.deps.json`. La regla va en `ci-select-bats.sh` (suites `tests/bats/`) y, para el resto, en un paso nuevo de `ci.yml` que ejecuta las suites cambiadas fuera de `tests/bats/`. Una suite borrada se ignora; una renombrada cuenta como cambiada. El tope de FULL (30 %) cuenta también las añadidas: si la regla empuja la selección por encima del umbral, el selector responde FULL como hoy.
+Ya implementado en `main` por la PR #1788 (`scripts/ci-changed-suites.sh`, `scripts/ci-run-suites.sh` y el paso de `ci.yml`): una suite cambiada o renombrada corre siempre, una borrada se ignora, y el tope de FULL (30 %) cuenta las añadidas. Esta spec no lo reimplementa. Lo que añade sobre D1 es el caso restante: la pieza cambia sin tocar su test. Lo cubre el inventario de D2 (cada suite declara su pieza) y el control de D3, que falla si una suite de una pieza de autoridad no tiene paso de PR.
 
 ### D2. Inventario de suites
 
@@ -102,8 +102,8 @@ La primera ejecución produce un informe, no una lista final: cuántas suites ha
 
 Casos positivos:
 
-- **AC-1.** Una PR de prueba que añade `tests/bats/test-x.bats` sin entrada en `.deps.json` ve esa suite en la selección y la ejecuta (comprobado con `ci-select-bats.sh --base`).
-- **AC-2.** Una PR de prueba que cambia un `tests/python/test_*.py` lo ejecuta en la CI de PR.
+- **AC-1.** Regresión de #1788: una PR de prueba que añade `tests/bats/test-x.bats` sin entrada en `.deps.json` ve esa suite en la selección y la ejecuta (comprobado con `ci-select-bats.sh --base`); sigue siendo así tras esta spec.
+- **AC-2.** Una PR de prueba que cambia solo el código de una pieza con suite en el inventario, sin tocar la suite, ejecuta esa suite en la CI de PR (el caso que #1788 no cubre).
 - **AC-3.** `suites-inventory.py --check` sobre el repositorio con el inventario completo sale 0 y lista las excepciones nocturnas con su motivo.
 - **AC-4.** Con los tests de `workflow-hmac-check` ya en main, un fallo introducido en `scripts/workflow-hmac-check.py` pone en rojo el check de PR, no solo la nocturna.
 
