@@ -40,7 +40,8 @@ exec python3 -I - "$ROOT" <<'PY'
 import os, re, sys
 
 root = sys.argv[1]
-INLINE = re.compile(r'(?:^|\s)!`[^`\n]+`')
+# El delimitador puede ser de 1 o más comillas invertidas (!``orden con `x` ``).
+INLINE = re.compile(r'(?:^|\s)!(`+)(?!`).+?(?<!`)\1(?!`)')
 EXEC_FENCE = re.compile(r'^\s*(?:`{3,}|~{3,})!')
 
 hallazgos, analizados = [], 0
@@ -50,10 +51,12 @@ for base in (".claude/skills", ".claude/commands"):
         for name in sorted(files):
             path = os.path.join(dirpath, name)
             try:
-                with open(path, encoding="utf-8") as fh:
+                # Claude Code ejecuta la sintaxis aunque el fichero no sea UTF-8 (medido:
+                # un byte latin-1 no lo impide): se lee con reemplazo, nunca se salta.
+                with open(path, encoding="utf-8", errors="replace") as fh:
                     lines = fh.read().splitlines()
-            except (UnicodeDecodeError, OSError):
-                continue  # binario o ilegible: no es texto que Claude Code interpole
+            except OSError:
+                continue  # ilegible: no se puede analizar
             analizados += 1
             rel = os.path.relpath(path, root)
             for n, line in enumerate(lines, 1):
