@@ -22,7 +22,7 @@ TABLE = ROOT / "hooks" / "routing-pretooluse.tsv"
 # Args: solo tokens literales; `&&`, `;`, `|`, `$(...)`, `>` o globs abortan (el despachador no los ejecutaría).
 CMD_RE = re.compile(r'^(?:bash\s+)?"?\$CLAUDE_PROJECT_DIR"?/([\w./-]+\.sh)((?:\s+[\w./=:,+-]+)*)\s*$')
 # Matcher: subconjunto en el que la regex de Claude Code (JS) y la ERE de bash coinciden.
-MATCHER_RE = re.compile(r'^[A-Za-z0-9_|.*]+$')
+MATCHER_RE = re.compile(r'^[A-Za-z0-9_|.*-]+$')
 # Tiempo máximo por hook en el despachador; debe cubrir el mayor `timeout` de settings.json.
 DISPATCH_TIMEOUT = 100
 
@@ -34,7 +34,7 @@ class TableError(Exception):
 def _matcher(raw):
     m = ".*" if raw in ("", "*", ".*") else raw
     if not isinstance(m, str) or not MATCHER_RE.match(m):
-        raise TableError(f"matcher no despachable (solo [A-Za-z0-9_|.*]): {raw!r}")
+        raise TableError(f"matcher no despachable (solo [A-Za-z0-9_|.*-]): {raw!r}")
     try:
         re.compile(f"^({m})$")
     except re.error as exc:

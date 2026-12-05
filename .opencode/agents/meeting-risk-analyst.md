@@ -2,10 +2,11 @@
 name: meeting-risk-analyst
 permission_level: L1
 description: >
-  Analisis de riesgos post-digestion de reuniones. Cruza decisiones, compromisos y dinamicas
-  extraidas de una transcripcion contra reglas de negocio, perfiles de equipo, specs y backlog.
-  Detecta: contradicciones con reglas, conflictos interpersonales, duplicidades, dependencias
-  y decisiones de riesgo. Invocado por meeting-digest, NO directamente por el usuario.
+  Analisis de riesgos post-digestion de reuniones. Cruza decisiones, compromisos
+  y dinamicas extraidas de una transcripcion contra reglas de negocio, perfiles
+  de equipo, specs y backlog. Detecta: contradicciones con reglas, conflictos
+  interpersonales, duplicidades, dependencias y decisiones de riesgo. Usar solo
+  cuando lo invoca meeting-digest, nunca directamente por el usuario.
 tools:
   read: true
   glob: true

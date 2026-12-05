@@ -8,23 +8,87 @@
 
 import type { PatronUrl } from "./tipos.ts";
 
-// Un segmento comodín no cruza / ? & = # ni su forma codificada (%2F, %3F,
-// %26, %3D, %23) ni la barra invertida (%5C): hay servidores que las decodifican.
-// Tampoco el propio `%` codificado (%25): `%252F` es `/` tras dos decodificaciones.
-// Los patrones de login son detección (más ancho = más seguro) y sí los admiten:
-// `/login?vuelta=%2Ftareas`.
-const COMODIN = "(?:[^/?&=#%]|%(?!2[Ff]|3[Ff]|26|3[Dd]|23|5[Cc]|25))+";
-const COMODIN_LOGIN = "[^/?&=#]+";
+// Un segmento comodín (uno o más caracteres) no cruza / ? & = # ni su forma
+// codificada (%2F, %3F, %26, %3D, %23) ni la barra invertida (%5C): hay
+// servidores que las decodifican. Tampoco el propio `%` codificado (%25):
+// `%252F` es `/` tras dos decodificaciones. Los patrones de login son detección
+// (más ancho = más seguro) y sí los admiten: `/login?vuelta=%2Ftareas`.
+//
+// L12: la coincidencia es un autómata sin retroceso, O(ruta × patrón). La RegExp
+// equivalente (`(?:[^/?&=#%]|%(?!…))+` por comodín) retrocedía de forma
+// polinómica con varios comodines en un segmento: 10 comodines, ruta de 40
+// caracteres, 2,6 s.
+// Se recorre por unidades UTF-16, como la RegExp sin bandera `u`.
+const PCT = 0x25;
+const PROHIBIDOS_PCT = new Set(["2F", "3F", "26", "3D", "23", "5C", "25"]);
 const ABSOLUTO = /^(https?|wss?):\/\/([^/?#*{}@]+)(\/.*)$/;
 const SOLO_ORIGEN = /^(https?):\/\/([^/?#*{}@]+)$/;
 
-export function compilarPatron(patron: PatronUrl, login = false): RegExp {
+/** Lo que devuelve compilarPatron: solo `test`, como la RegExp a la que sustituye. */
+export interface Coincidor {
+  test(ruta: string): boolean;
+}
+
+/** Token: código UTF-16 de un carácter literal, o COMODIN. */
+const COMODIN = -1;
+
+function unidadComodin(ruta: string, i: number, c: number, login: boolean): boolean {
+  if (c === 0x2f || c === 0x3f || c === 0x26 || c === 0x3d || c === 0x23) return false; // / ? & = #
+  if (login || c !== PCT) return true;
+  return !PROHIBIDOS_PCT.has(ruta.slice(i + 1, i + 3).toUpperCase());
+}
+
+export function compilarPatron(patron: PatronUrl, login = false): Coincidor {
   const ruta = esAbsoluto(patron) ? partirAbsoluto(patron).ruta : patron;
   if (!ruta.startsWith("/")) throw new Error(`patrón sin barra inicial: ${patron}`);
   if (ruta.includes("**")) throw new Error(`patrón con **: ${patron}`);
   if (ruta.includes("#")) throw new Error(`patrón con fragmento: ${patron}`);
-  const partes = ruta.split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`^${partes.join(login ? COMODIN_LOGIN : COMODIN)}$`);
+  // Cada carácter del patrón es literal salvo `*`: nada que escapar.
+  const tokens: number[] = [];
+  ruta.split("*").forEach((parte, i) => {
+    if (i > 0) tokens.push(COMODIN);
+    for (let k = 0; k < parte.length; k++) tokens.push(parte.charCodeAt(k));
+  });
+  return { test: (texto: string) => casaTokens(tokens, texto, login) };
+}
+
+/** Simulación del autómata con la lista de estados activos. Estado 2j: listo
+ *  para el token j; 2j+1: dentro del comodín j con al menos un carácter consumido
+ *  (puede seguir o cerrarse, y cerrarlo activa 2(j+1)). Coste O(texto × activos). */
+function casaTokens(tokens: number[], texto: string, login: boolean): boolean {
+  const m = tokens.length;
+  const sello = new Int32Array(2 * m + 2); // generación en la que se añadió cada estado
+  let actual = new Int32Array(2 * m + 2);
+  let siguiente = new Int32Array(2 * m + 2);
+  let nActual = 1;
+  actual[0] = 0;
+  for (let i = 0, gen = 1; i < texto.length; i++, gen++) {
+    const c = texto.charCodeAt(i);
+    let n = 0;
+    let unidad = -1; // -1 sin calcular; 0/1 una vez calculada para esta posición
+    for (let k = 0; k < nActual; k++) {
+      const e = actual[k];
+      const j = e >> 1;
+      if (j === m) continue; // patrón completo y aún queda texto
+      const t = tokens[j];
+      if ((e & 1) === 0 && t !== COMODIN) {
+        const d = 2 * (j + 1);
+        if (t === c && sello[d] !== gen) { sello[d] = gen; siguiente[n++] = d; }
+        continue;
+      }
+      if (unidad < 0) unidad = unidadComodin(texto, i, c, login) ? 1 : 0;
+      if (unidad === 0) continue;
+      const w = 2 * j + 1;
+      if (sello[w] !== gen) { sello[w] = gen; siguiente[n++] = w; }
+      const d = 2 * (j + 1);
+      if (sello[d] !== gen) { sello[d] = gen; siguiente[n++] = d; }
+    }
+    if (n === 0) return false;
+    const tmp = actual; actual = siguiente; siguiente = tmp;
+    nActual = n;
+  }
+  for (let k = 0; k < nActual; k++) if (actual[k] === 2 * m) return true;
+  return false;
 }
 
 export function esAbsoluto(patron: PatronUrl): boolean {

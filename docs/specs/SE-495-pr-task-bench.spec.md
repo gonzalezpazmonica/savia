@@ -291,3 +291,55 @@ ningún selector ni arena. Es un resultado válido y se publica.
 UHP. Las cifras externas del radar no están reproducidas y no fijan umbrales.
 
 **Coste.** Codex consume cuota semanal y una ventana de 5 h; la medición va de 2 en 2 y con tope.
+
+## Enmienda 2026-12-01 (propuesta, pendiente de aprobación)
+
+> Propuesta. No cambia el estado de esta spec (PROPOSED) ni la enmienda del 2026-11-25. Origen: contraste de la tesis
+> «De la indagación verificable a la empresa verificable» (documento de la operadora, 2026-12-01) con el código y con
+> los registros de la operación local. Evidencia en `origin/main` **eb5ce0fe9**.
+
+**Oportunidad.** VI-OP11 (economía: coste por entrega válida) y VI-OP04 (biblioteca de propiedades y mutantes).
+
+**Motivo de la versión:** dato nuevo — recuentos de la operación local (cadenas y merge-sprint) y ausencia de oráculo de validez tras la fusión, observados en el contraste del 2026-12-01.
+
+**Evidencia AS-IS.**
+
+- El coste por entrega aceptada con IC95 pareado y conjunto sellado ya está en la enmienda del 2026-11-25 de esta spec.
+  La tesis lo repropone (su §10) sin citarla.
+- El numerador no se puede calcular hoy: el presupuesto de la operación local cuenta horas de trabajador por modelo como
+  aproximación declarada y **no** cuenta revisoras ni la sesión orquestadora.
+- El denominador sí existe: el registro del merge-sprint (`scripts/merge-sprint.sh`, ledger por instalación fuera del
+  repo) tiene los eventos `MERGED`; las revisiones están ligadas a `pr` y `sha` (`:81-82`, `:107-112`).
+- **Oráculo de validez:** «válida» hoy la declaran la revisora y la CI, que son el mecanismo que se quiere medir. No se
+  ha encontrado ninguna medida de reversiones o incidentes después de la fusión (búsqueda no exhaustiva).
+- Corpus reutilizable: la operación local tiene una batería oculta del TDD cruzado (10 tareas, 8 mutantes por tarea,
+  referencia con hash y un comprobador que exige que cada mutante falle al menos un caso). Es privado y no está en Labs.
+  `scripts/mutation-audit.sh` (SE-035) siembra mutantes de operador y no tiene consumidor en CI.
+
+**Decisión: REUTILIZAR esta spec como vehículo; sin spec nueva.**
+
+1. **Coste por PR fusionada, con el proxy declarado como tal.** Numerador: horas de trabajador por modelo **más** las
+   de revisora y orquestadora cuando existan; mientras falten, el informe dice «proxy parcial» y no compara
+   topologías con él. Denominador: PR `MERGED` con revisión ligada al SHA.
+2. **Oráculo externo de validez.** Una PR fusionada cuenta como válida si en 14 días no hay `git revert` de su commit
+   ni un fix que la cite. Es imperfecto, pero no es el mismo mecanismo que se mide.
+3. **Controles del banco con mutantes que deben morir.** Cada tarea del banco lleva al menos un mutante de la referencia
+   que su batería mata, con el patrón del corpus del TDD cruzado. Si la operadora decide pasar ese corpus a Labs, se
+   reutiliza; si no, el banco genera los suyos.
+
+| AC | Verificación |
+|---|---|
+| E1 | El informe de coste dice qué componentes de `C_total` mide y cuáles faltan; con alguno ausente, el resultado se publica como «proxy parcial» y no se usa para decidir topología. |
+| E2 | Test sobre un registro sintético: una PR revertida en la ventana no cuenta como válida; una sin reversión, sí. Denominador 0 → coste «indefinido», nunca 0. |
+| E3 | Cada tarea del banco tiene ≥ 1 mutante de su referencia que su batería mata; una tarea cuya batería no mata ninguno se excluye (control de no vacuidad). |
+
+**Falsador.** Con el proxy actual, si la variabilidad entre cadenas hace que el IC95 de cualquier comparación incluya
+0, no se construye nada más hasta tener un medidor de cuota real (SE-531 `senal_cuota`). Es un resultado válido y se
+publica.
+
+**Comparador.** Cadenas con revisora frente a fusión con solo CI, ya registradas en la operación local; mismas
+familias de tarea.
+
+**Riesgos.** (1) Indicador circular si el oráculo es la propia aceptación: por eso E2 usa reversiones. (2) Los
+registros de la operación local pueden llevar rutas privadas: solo los recuentos entran en el repo. (3) Pasar el corpus
+privado a Labs es decisión de la operadora (licencia y confidencialidad).

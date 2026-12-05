@@ -7,8 +7,7 @@ status: APPROVED
 
 # merge-sprint — merges autónomos bajo autorización humana previa (SE-433)
 
-> Apéndice de `autonomous-safety.md`. SE-433 **APPROVED** por la operadora (2026-10-04). Sin
-> `scripts/merge-sprint.sh` mergeado rige el merge uno a uno (`autonomous-safety-merge-grant.md`).
+> Apéndice de `autonomous-safety.md`. SE-433 **APPROVED** por la operadora (2026-10-04).
 
 ## Principio
 
@@ -35,7 +34,7 @@ agentes», no que haya leído el diff.
 ```text
 NUNCA   un grant sin respuesta literal de la operadora a la pregunta generada por render-question
 NUNCA   un subagente emite un grant; nadie lo amplía, prorroga ni reutiliza para otro manifiesto
-NUNCA   tier 4 · consulta sin resolver · grant sin TTL, máximo ni tiers enumerados
+NUNCA   tier 4 núcleo · consulta sin resolver · grant sin TTL, máximo ni tiers enumerados
 SIEMPRE manifiesto congelado: PR, head SHA, ficheros, tier, todas las revisiones, blobs del
         ejecutor, del clasificador y de F5, checks obligatorios, base y workflows de main
 SIEMPRE el ejecutor exige grant con manifest_digest idéntico y respuesta = opción de aprobación
@@ -57,7 +56,7 @@ contraste con el transcript (si son viables) y revocación inmediata.
 - Se recogen **todas** las revisiones registradas de cada PR y SHA: un solo HOLD lo excluye.
 - Tier 1/2 necesita una APPROVE `correctness`. Tier 3 necesita además una APPROVE `security` y la
   selección explícita del PR en la pregunta de autorización (`ack`).
-- Basta con revisores independientes del autor; no hace falta que sean de otro modelo.
+- Basta con revisores independientes del autor; otro proveedor solo se exige al OK externo de tier 4.
 
 ## Ejecución
 
@@ -106,9 +105,10 @@ Parar siempre es seguro. Un sprint parado no se reanuda sin grant nuevo (STOP gu
 - **Tier 3.** Por decisión de la operadora, aprobar el manifiesto que lista el PR por número es la
   revisión humana del PR concreto (SE-362), junto con una revisión de seguridad de un agente
   independiente. Modifica la lectura de SE-362 y Rule 8 E1 para tier 3: ningún humano lee el diff.
-- **Tier 4.** Nunca entra. Incluye el ejecutor, `risk-tier.py`, la
-  configuración de permisos de Claude Code y OpenCode, las reglas `autonomous-safety*`, `CLAUDE.md`,
-  `AGENTS.md`, los principios éticos, la honestidad radical y `.github/workflows/`.
+- **Tier 4.** Solo no núcleo: correctness y security APPROVE, OK de parte tercera sobre el SHA (Codex vía
+  `external-review` con plantilla fija de `main`, o APPROVED en GitHub de una persona con escritura distinta
+  de autora y sprint) y CI completa. Sin cuota, espera; nunca cae a Claude. Activo al fusionar su código.
+- **Núcleo** (lista en SE-362, enmienda 2026-12-01; PR mixta = núcleo): nunca entra; lo fusiona la operadora.
 
 ## Auditoría
 

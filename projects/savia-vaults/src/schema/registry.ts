@@ -1,6 +1,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import YAML from 'yaml';
+import { unsafePatternReason } from './pattern-safety.js';
+
+export { unsafePatternReason };
 
 interface PropertyDef {
   type: string;
@@ -23,8 +26,16 @@ export interface ValidationError {
   rule: string;
 }
 
+/** Tope de longitud de un patrón de esquema (L12). */
+export const MAX_PATTERN_LENGTH = 256;
+/** Tope de longitud de un valor comparado con un patrón (L12). */
+export const MAX_PATTERN_VALUE_LENGTH = 1024;
+
 export class SchemaRegistry {
   private schemas: Map<string, EntitySchema> = new Map();
+  private patterns: Map<string, Map<string, RegExp>> = new Map();
+  private rejected: Map<string, string> = new Map();
+  private errors: string[] = [];
   private schemaDir: string;
 
   constructor(schemaDir: string) {
@@ -40,10 +51,48 @@ export class SchemaRegistry {
         const raw = fs.readFileSync(path.join(this.schemaDir, f), 'utf-8');
         const schema = YAML.parse(raw) as EntitySchema;
         if (schema?.type && schema?.properties) {
+          const compiled = this.compilePatterns(schema);
+          if (typeof compiled === 'string') {
+            this.schemas.delete(schema.type);
+            this.patterns.delete(schema.type);
+            this.rejected.set(schema.type, compiled);
+            this.errors.push(`${f}: schema ${schema.type} rejected: ${compiled}`);
+            continue;
+          }
           this.schemas.set(schema.type, schema);
+          this.patterns.set(schema.type, compiled);
         }
-      } catch {}
+      } catch (e) {
+        this.errors.push(`${f}: ${(e as Error).message}`);
+      }
     }
+  }
+
+  /** Compila cada patrón una vez; devuelve el motivo si alguno no es aceptable. */
+  private compilePatterns(schema: EntitySchema): Map<string, RegExp> | string {
+    const out = new Map<string, RegExp>();
+    for (const [propName, propDef] of Object.entries(schema.properties)) {
+      if (propDef?.pattern === undefined) continue;
+      const p = propDef.pattern;
+      const where = `property ${propName} pattern`;
+      if (typeof p !== 'string') return `${where} is not a string`;
+      if (p.length > MAX_PATTERN_LENGTH) return `${where} longer than ${MAX_PATTERN_LENGTH}`;
+      const unsafe = unsafePatternReason(p);
+      if (unsafe) return `${where} ${JSON.stringify(p)}: ${unsafe}`;
+      try {
+        // Patrón dinámico por diseño (lista base L12): validado arriba (tipo, tope, anidamiento, secuencia).
+        const re = new RegExp(propDef.pattern);
+        out.set(propName, re);
+      } catch (e) {
+        return `${where} ${JSON.stringify(p)} invalid: ${(e as Error).message}`;
+      }
+    }
+    return out;
+  }
+
+  /** Errores de carga (YAML ilegible, esquemas rechazados). */
+  loadErrors(): string[] {
+    return [...this.errors];
   }
 
   getSchema(entityType: string): EntitySchema | undefined {
@@ -61,6 +110,10 @@ export class SchemaRegistry {
   }
 
   validate(entityType: string, properties: Record<string, unknown>): ValidationError[] {
+    const rejectedReason = this.rejected.get(entityType);
+    if (rejectedReason) {
+      return [{ field: 'entity.type', value: entityType, rule: `Schema rejected: ${rejectedReason}` }];
+    }
     const schema = this.schemas.get(entityType);
     if (!schema) {
       const available = this.listTypes().join(', ');
@@ -87,13 +140,14 @@ export class SchemaRegistry {
         errors.push({ field: propName, value, rule: `Must be one of: ${propDef.vocabulary.join(', ')}` });
       }
 
-      if (propDef.pattern) {
-        try {
-          const re = new RegExp(propDef.pattern);
-          if (!re.test(String(value))) {
-            errors.push({ field: propName, value, rule: `Must match pattern: ${propDef.pattern}` });
-          }
-        } catch {}
+      const re = this.patterns.get(entityType)?.get(propName);
+      if (re) {
+        const text = String(value);
+        if (text.length > MAX_PATTERN_VALUE_LENGTH) {
+          errors.push({ field: propName, value, rule: `Too long to match pattern (max ${MAX_PATTERN_VALUE_LENGTH})` });
+        } else if (!re.test(text)) {
+          errors.push({ field: propName, value, rule: `Must match pattern: ${propDef.pattern}` });
+        }
       }
     }
 
