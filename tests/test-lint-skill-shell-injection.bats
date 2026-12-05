@@ -1,0 +1,90 @@
+#!/usr/bin/env bats
+# Contrato de scripts/lint-skill-shell-injection.sh.
+# Sintaxis (docs de Claude Code, «Inject dynamic context», code.claude.com/docs/en/slash-commands):
+#   «The !`<command>` syntax runs shell commands before the skill content is sent to Claude.»
+#   «The inline form is only recognized when ! appears at the start of a line or immediately after
+#    whitespace.»  «For multi-line commands, use a fenced code block opened with ```!»
+
+setup() {
+  REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  LINT="$REPO/scripts/lint-skill-shell-injection.sh"
+  R="$(mktemp -d)"
+  mkdir -p "$R/.claude/skills/ejemplo" "$R/.claude/commands"
+}
+teardown() { rm -rf "$R"; }
+
+@test "skill con linea inline de ejecucion de shell falla" {
+  printf -- '---\nname: x\n---\n\n- Diff: !`gh pr diff`\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".claude/skills/ejemplo/SKILL.md:5"* ]]
+}
+
+@test "inline al inicio de linea falla" {
+  printf '!`date`\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+}
+
+@test "bloque con fence de ejecucion falla" {
+  printf 'Entorno\n\n```!\nnode --version\n```\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SKILL.md:3"* ]]
+}
+
+@test "fichero auxiliar de la skill con la sintaxis falla" {
+  printf 'ok\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  printf 'x: !`id`\n' > "$R/.claude/skills/ejemplo/ref.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ref.md:1"* ]]
+}
+
+@test "comando con la sintaxis falla" {
+  printf -- '---\ndescription: c\n---\nEstado: !`git status`\n' > "$R/.claude/commands/c.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".claude/commands/c.md:4"* ]]
+}
+
+@test "! inocente en prosa pasa" {
+  printf 'Cuidado! No borres nada!\nEsto `no es!` shell. Dijo: "hola!" y !importante.\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 0 ]
+}
+
+@test "KEY= pegado a la sintaxis (no reconocido) pasa" {
+  printf 'KEY=!`cmd`\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 0 ]
+}
+
+@test "! dentro de bloque de codigo de ejemplo pasa" {
+  printf 'Ejemplo bash:\n\n```bash\nif [ ! -f x ]; then echo no; fi\n!`ls`\n```\n\n~~~\n!`ls`\n~~~\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 0 ]
+}
+
+@test "tras un bloque de ejemplo cerrado, la sintaxis vuelve a detectarse" {
+  printf '```bash\necho hi\n```\n!`ls`\n' > "$R/.claude/skills/ejemplo/SKILL.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SKILL.md:4"* ]]
+}
+
+@test "main (el repo real) pasa" {
+  run bash "$LINT" --root "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ANALIZADOS:"* ]]
+}
+
+@test "opcion desconocida es error de uso" {
+  run bash "$LINT" --nada
+  [ "$status" -eq 2 ]
+}
+
+@test "enganchado a la tabla de comprobaciones de validate-ci-local.sh" {
+  run grep -F 'lint-skill-shell-injection.sh' "$REPO/scripts/validate-ci-local.sh"
+  [ "$status" -eq 0 ]
+}
