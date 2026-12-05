@@ -1,3 +1,5 @@
+export type HotkeyField = "holdHotkey" | "toggleHotkey" | "conversationHotkey";
+
 export interface Settings {
   language: string;
   model: string;
@@ -15,6 +17,11 @@ export interface Settings {
   holdHotkeyEnabled: boolean;
   toggleHotkey: string;
   toggleHotkeyEnabled: boolean;
+  // Conversation with the Claude session (SE-537): off until the person
+  // writes the Savia workspace directory.
+  conversationHotkey?: string;
+  conversationHotkeyEnabled?: boolean;
+  conversationWorkspaceDir?: string;
   // Transcription settings
   prependSpace: boolean;
   // Recordings (Meetings) — backend-persisted toggles for the long-form flow.
