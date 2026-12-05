@@ -314,3 +314,60 @@ setup() {
   run bash -c "grep -A3 '^### D1' '$S551' | grep -c 'Ya implementado'"
   [ "$output" -ge 1 ]
 }
+
+# --- Ronda r1 de la revisora: SE-553 D6/AC-12, SE-551 AC-2 y restos de #1788 ---
+
+@test "SE-553 D6 exige sandbox activado y la salida sin sandbox cerrada" {
+  S553="$P/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md"
+  run bash -c "sed -n '/^### D6\\./,/^## Criterios/p' '$S553' | grep -ci 'sandbox activado'"
+  [ "$output" -ge 1 ]
+  run bash -c "sed -n '/^### D6\\./,/^## Criterios/p' '$S553' | grep -ci 'sin sandbox'"
+  [ "$output" -ge 1 ]
+  run bash -c "sed -n '/^### D6\\./,/^## Criterios/p' '$S553' | grep -c 'allowUnsandboxedCommands'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-553 declara que MCP y plugins quedan fuera del sandbox" {
+  S553="$P/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md"
+  run bash -c "sed -n '/^### Límite de las reglas/,/^## Lo que he entendido/p' '$S553' | grep -ci 'MCP'"
+  [ "$output" -ge 1 ]
+  run bash -c "sed -n '/^### Límite de las reglas/,/^## Lo que he entendido/p' '$S553' | grep -ci 'plugin'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-553 AC-12 incluye el intento por la salida sin sandbox como caso negativo" {
+  S553="$P/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md"
+  run bash -c "grep -E '^- \\*\\*AC-[0-9]+\\.\\*\\*' '$S553' | grep -i 'sin sandbox' | grep -i 'indirecta'"
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-553 resume el sandbox en el alcance y en el aviso del doctor" {
+  S553="$P/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md"
+  run bash -c "sed -n '/^### Qué SÍ será/,/^### Qué NO será/p' '$S553' | grep -ci 'sandbox'"
+  [ "$output" -ge 1 ]
+  run bash -c "sed -n '/^### D4\\./,/^### D5\\./p' '$S553' | grep -ci 'sandbox'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-553 AC-3 cubre el aviso del doctor por sandbox ausente" {
+  S553="$P/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md"
+  run bash -c "grep -E '^- \\*\\*AC-3\\.\\*\\*' '$S553' | grep -ci 'sandbox'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-551 AC-2 se acota a suites de autoridad o con paso explicito" {
+  run bash -c "grep -E '^- \\*\\*AC-2\\.\\*\\*' '$S551' | grep -ci 'autoridad'"
+  [ "$output" -ge 1 ]
+  run bash -c "grep -E '^- \\*\\*AC-2\\.\\*\\*' '$S551' | grep -ci 'paso'"
+  [ "$output" -ge 1 ]
+}
+
+@test "SE-551 no lista como entregable lo que #1788 ya hace" {
+  run bash -c "sed -n '/^### Qué SÍ será/,/^### Qué NO será/p' '$S551' | grep -c 'Un test cambiado por la PR se ejecuta siempre en esa PR'"
+  [ "$output" -eq 0 ]
+}
+
+@test "SE-551 no pregunta a la operadora por algo ya implementado en main" {
+  run grep -c 'D1 también para suites de lints' "$S551"
+  [ "$output" -eq 0 ]
+}
