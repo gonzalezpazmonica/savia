@@ -302,6 +302,7 @@ export async function dataSovereigntyGate(
     if (!bash) blockMalformed(normPath, "bash");
     const cls = await runWithInput(bash, [classifyScript, "--context-path", normPath], content.slice(0, 20000), 25000);
     if (cls.error || cls.timedOut) blockMalformed(normPath, cls.timedOut ? "timeout" : "error");
+    if (cls.code !== 0) blockMalformed(normPath, "output");
     const classObj = parseObject(cls.stdout);
     if (!classObj) blockMalformed(normPath, "output");
     const label = String(classObj.label ?? "");
@@ -314,6 +315,8 @@ export async function dataSovereigntyGate(
     const action = decObj ? String(decObj.action ?? "") : "";
     const reason = decObj ? String(decObj.reason ?? "") : "";
     if (action !== "ALLOW" && action !== "WARN" && action !== "BLOCK") blockMalformed(normPath, "decision");
+    // ALLOW/WARN con código de salida distinto de 0 (o cualquier código > 1) es una salida incoherente.
+    if ((action !== "BLOCK" && dec.code !== 0) || dec.code === null || dec.code > 1) blockMalformed(normPath, "decision");
 
     if (action === "BLOCK") {
       process.stderr.write(

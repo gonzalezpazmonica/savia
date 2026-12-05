@@ -73,6 +73,10 @@ const INTERNAL_IP_RX =
 
 // ── Base64 blob detection ─────────────────────────────────────────────────
 
+// Tope de bloques distintos que se decodifican (paridad con B64_MAX_PY del gate bash): por encima se
+// bloquea, en vez de gastar memoria y CPU sin límite con una entrada enorme.
+export const B64_MAX_BLOCKS = 20000;
+
 export function extractBase64Blobs(content: string): string[] {
   const matches = content.match(/[A-Za-z0-9+/]{40,}={0,2}/g);
   // Todos los bloques distintos: con slice(0, 3) un secreto en el cuarto bloque pasaba.
@@ -177,7 +181,13 @@ export function detectSovereigntyLeak(content: string): SovereigntyResult {
 
   // 3. Base64 decode check
   const b64Blobs = extractBase64Blobs(normalized);
-  for (const blob of b64Blobs) {
+  if (b64Blobs.length > B64_MAX_BLOCKS) {
+    detections.push({
+      ...CRED_RULES[0],
+      kind: "base64_too_many_blocks",
+      message: `Too many Base64 blocks (${b64Blobs.length} > ${B64_MAX_BLOCKS}); cannot be reviewed`,
+    });
+  } else for (const blob of b64Blobs) {
     const decoded = decodeBase64(blob);
     if (!decoded) continue;
     const credDet = base64ContainsCredential(decoded);
