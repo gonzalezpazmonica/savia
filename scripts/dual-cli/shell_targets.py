@@ -557,7 +557,7 @@ def _attached_code(key, t):
     for ch in t[1:]:
         if ch.isdigit() and ch.isascii():
             continue
-        if not ch.isalpha() or ch in _VALUE_LETTERS.get(key, ""):
+        if not (ch.isascii() and ch.isalpha()) or ch in _VALUE_LETTERS.get(key, ""):
             return False
         if ch in _CODE_LETTERS.get(key, ""):
             return True
