@@ -762,3 +762,23 @@ Aplica la enmienda propuesta el 2026-11-09 (repriorización tras Savia Viva R6).
 2. El uso único de R2.8 de SE-488 se lee aquí como «la activación»; hay que confirmarlo con su verificador.
 3. Si SE-496 acepta el recibo de SE-488 como factor, la proyección de S6 es posible; si no, S6 no se hace.
 4. Si el aviso de parón por regresión debe ser pasivo (cola de la mañana, lo que propone el prototipo) o sonar en el móvil.
+
+## Enmienda propuesta — delegación permanente y revocable (SE-512 ampliada, 2026-12-05)
+
+Esta sección sustituye el límite de 12 horas y los tiers 1/2 para la vía de delegación permanente. Requiere aprobación de esta enmienda antes de habilitar fusiones autónomas. La autorización se acredita solo con recibos verificados en el repositorio de aprobaciones por `approval-receipt.py`; el aviso remoto y cualquier registro local son informativos.
+
+### AC-D — Delegación
+
+- **AC-D1** Un recibo `savia-delegacion` de acción `grant` habilita los repositorios de la lista blanca `savia` y `savia-cortex`, tiers 1–4 sin núcleo y un tope diario de fusiones. La autorización no caduca por tiempo.
+- **AC-D2** `plan`, `run` y el gate inmediatamente anterior a cada merge verifican el recibo contra la rama aprobada, el génesis, la firma y la identidad fijados por SE-488. Sin herramienta, configuración, espejo o verificación legible, se falla en cerrado.
+- **AC-D3** La delegación deja de estar vigente si se retira su fichero aprobado o si un recibo `savia-delegacion` de acción `revoke` posterior identifica su `id`. La revocación se consulta en cada `run` y antes de cada merge.
+- **AC-D4** Ningún subcomando de `merge-sprint` crea, firma, modifica ni fusiona un recibo de concesión o revocación. `plan` y `run` rechazan recibos falsos, de otro repositorio o que no verifiquen con la política de SE-488.
+- **AC-D5** El núcleo N1–N17 de SE-362 y cualquier PR mixta con una ruta del núcleo quedan excluidos con motivo. Las excepciones de SE-362 también quedan fuera. El listado de excluidas y el motivo se emiten en `plan`.
+- **AC-D6** Antes de fusionar se vuelven a consultar checks obligatorios verdes en el SHA exacto y una revisión independiente `APPROVE` ligada a ese SHA. Tiers 1–3 exigen revisión Claude; tier 4 exige además `external-review` de Codex. Un `HOLD` o `CHANGES_REQUESTED` vigente excluye la PR.
+- **AC-D7** Una cabeza actualizada por resincronización se acepta solo si el diff propio respecto de la base nueva es equivalente al diff revisado. Si el diff cambia, se aparca la PR y no se sustituye por otra.
+- **AC-D8** Con delegación vigente, el relevo puede iniciar `run` sin grant por lote. El límite diario se aplica a los merges anotados en el ledger; cada `MERGED` referencia el recibo de delegación. El ledger sirve para contar, nunca para acreditar permiso.
+- **AC-D9** El agente no puede autorizarse a sí mismo: `gh pr merge` de aprobaciones queda denegado por política y por hook. Límite honesto: `gh` se autentica como la operadora, por lo que la separación efectiva depende de que ambos controles externos estén instalados y vigentes; el código local no puede demostrarlo.
+
+### Límites pendientes de implementación
+
+Esta rama añade `savia-delegacion` al enum local de `approval-receipt.py` y permite volver a verificarlo tras la caducidad del artefacto, preservando la firma y la fecha de fusión originales. El cambio del verificador común requiere aprobación propia. Falta el consumidor: descubrir la última concesión y revocación del espejo, detectar retirada del fichero, aplicar repos/cuota y conectar la comprobación a `plan`, `run` y cada merge. Hasta implementar y aprobar ese consumidor, los AC-D no habilitan fusiones.
