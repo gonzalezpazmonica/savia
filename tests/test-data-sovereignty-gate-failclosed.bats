@@ -65,3 +65,30 @@ run_hook() {
   run_hook
   [ "$status" -eq 2 ]
 }
+
+# Clasificador (capa 2): si falla, el gate también deniega (revisión Codex F10, P1).
+classify() {
+  printf '#!/usr/bin/env bash\n%s\n' "$1" > "$P/scripts/sovereignty-classify.sh"
+  chmod +x "$P/scripts/sovereignty-classify.sh"
+  decide 'echo "{\"action\":\"ALLOW\"}"'
+}
+@test "clasificador con salida vacía: el gate deniega" {
+  classify 'cat >/dev/null; exit 0'
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "clasificador con salida vacía y exit 1: el gate deniega" {
+  classify 'cat >/dev/null; exit 1'
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "clasificador con JSON inválido: el gate deniega" {
+  classify 'cat >/dev/null; echo "no es json"'
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "clasificador con JSON válido y decisor ALLOW: el gate permite" {
+  classify 'cat >/dev/null; echo "{\"label\":\"public\",\"confidence\":0.9}"'
+  run_hook
+  [ "$status" -eq 0 ]
+}

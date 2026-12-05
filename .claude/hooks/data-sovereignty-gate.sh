@@ -220,7 +220,11 @@ DECIDE="$PROJECT_DIR/scripts/sovereignty-decide.sh"
 EMIT="$PROJECT_DIR/scripts/otel-emit.sh"
 if [[ -x "$CLASSIFY" ]] && [[ -x "$DECIDE" ]] && [[ ${#NORM_CONTENT} -gt 50 ]]; then
   CLASS_OUT=$(printf '%s' "$NORM_CONTENT" | bash "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null)
-  if [[ -n "$CLASS_OUT" ]] && echo "$CLASS_OUT" | jq -e . >/dev/null 2>&1; then
+  # Fail-closed (L10): clasificador sin salida o con JSON inválido = BLOCK.
+  if [[ -z "$CLASS_OUT" ]] || ! echo "$CLASS_OUT" | jq -e . >/dev/null 2>&1; then
+    block_fallback "classifier_invalid_output"
+  fi
+  if true; then
     DEST="n4"; [[ "$IS_N1_DEST" == "true" ]] && DEST="n1"
     DEC=$(printf '%s' "$CLASS_OUT" | bash "$DECIDE" --dest "$DEST" 2>/dev/null)
     # Fail-closed (L10): sin defecto permisivo; salida vacía, sin action o
