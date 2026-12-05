@@ -241,7 +241,7 @@ _lint_pasa() {
 @test "lint P2-1: formas que sí cortan el flujo cuentan (|| exit, || { exit }, || die, && rm, if ! then exit, continuación con barra)" {
   _lint_pasa 'require_contained "$ROOT" "$v" || exit 1'
   _lint_pasa 'require_contained "$ROOT" "$v" || { echo mal; exit 1; }'
-  _lint_pasa 'require_contained "$ROOT" "$v" || die "fuera"'
+  _lint_pasa 'die() { echo "$1" >&2; exit 1; }\nrequire_contained "$ROOT" "$v" || die "fuera"'
   _lint_pasa 'require_contained "$ROOT" "$v" && rm -rf "$v"'
   _lint_pasa 'if ! require_contained "$ROOT" "$v"; then\n  exit 1\nfi'
   _lint_pasa 'source lib.sh \\\n  && require_contained "$ROOT" "$v" \\\n  || { echo mal; exit 1; }'
