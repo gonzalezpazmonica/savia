@@ -1,6 +1,8 @@
 # Lista base de scripts/lint-fail-open.sh (lección L10), congelada de origin/main 7a66d1a37.
 # clase<TAB>fichero<TAB>texto normalizado. No añadir entradas a mano: arreglar el hallazgo.
-# data-sovereignty-gate.sh (FO2, FO3) lo arregla la PR #1695: al dejar de casar solo avisa.
+# data-sovereignty-gate.sh (FO2, FO3): fail-open vivo en main (la #1695 no los arregló). El parche
+# integra-saneo-lints-calidad-f7 los corrige (tests/test-data-sovereignty-gate-failclosed.bats);
+# al aplicarlo dejan de casar y estas dos entradas solo avisan: borrarlas entonces.
 # action-review.sh no tiene entradas: su fail-open de #1695 (falta action-review.py o python3) no es FO1-FO4.
 FO1	.claude/hooks/agents-md-auto-regenerate.sh	diff_out=$(git diff -- AGENTS.md 2>/dev/null | head -40 || true)
 FO1	.claude/hooks/cache-hygiene-hook.sh	_log() { mkdir -p "$(dirname "$LOG")"; printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo '?')" "$1" >> "$LOG" 2>/dev/null || true; }

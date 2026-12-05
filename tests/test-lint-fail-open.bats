@@ -290,11 +290,29 @@ gitfix() {
   [ "$status" -eq 0 ]
   [ ! -e "$R/FSMON_RAN" ]
 }
-@test "r2 P2: un enlace simbolico en el alcance se cuenta aparte (NO_REGULARES), no desaparece" {
+@test "r3 P1: un enlace simbolico a fichero en el alcance falla cerrado (2), no da PASS" {
   ln -s limpio.sh "$R/scripts/enlace.sh"
   lint
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"NO_REGULARES: 1 sin analizar (enlaces simbolicos u otros no regulares)"* ]]
+  [[ "$output" == *"scripts/enlace.sh"* ]]
+}
+@test "r3 P1: projects/<p>/scripts como enlace a directorio falla cerrado (2), con y sin git" {
+  rm -rf "$R/projects/demo/scripts"
+  mkdir -p "$R/ajeno"
+  printf '#!/usr/bin/env bash\ncmd || true\n[ "$?" -eq 0 ]\n' > "$R/ajeno/mala.sh"
+  ln -s ../../ajeno "$R/projects/demo/scripts"
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"projects/demo/scripts"* ]]
+  git -C "$R" init -q
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"projects/demo/scripts"* ]]
+}
+@test "r3 P1: sin enlaces el mismo fixture sigue en 0 (el 2 viene del enlace, no del fixture)" {
+  lint
+  [ "$status" -eq 0 ]
   [[ "$output" == *"ANALIZADOS: 1 ficheros"* ]]
 }
 @test "r2 P2: sin enlaces simbolicos NO_REGULARES es 0" {
@@ -316,6 +334,6 @@ gitfix() {
   printf '#!/usr/bin/env bash\necho x\n' > "$R/otro/b.sh"
   ln -s ../otro "$R/scripts/dirlink"
   lint
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"NO_REGULARES: 1 sin analizar"* ]]
 }

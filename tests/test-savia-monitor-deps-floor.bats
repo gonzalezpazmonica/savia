@@ -22,12 +22,19 @@ for pkg in data.get("package", []):
 PY
 }
 
-# Sale 0 si la versión $1 >= $2 (comparación numérica por componentes).
+# Sale 0 si la versión $1 >= $2, con precedencia SemVer 2.0 (§11): el build (+...)
+# se ignora y un pre-release (-rc.1) es menor que su versión estable.
 version_ge() {
   python3 -I - "$1" "$2" <<'PY'
 import sys
 def key(v):
-    return [int(x) for x in v.split("+")[0].split("-")[0].split(".")]
+    core, _, pre = v.split("+")[0].partition("-")
+    nums = [int(x) for x in core.split(".")]
+    if not pre:
+        return (nums, 1, [])  # estable > cualquier pre-release del mismo núcleo
+    # identificador numérico < alfanumérico; numéricos por valor, el resto en ASCII
+    ids = [(0, int(x), "") if x.isdigit() else (1, 0, x) for x in pre.split(".")]
+    return (nums, 0, ids)
 sys.exit(0 if key(sys.argv[1]) >= key(sys.argv[2]) else 1)
 PY
 }
@@ -58,6 +65,34 @@ check_floor() {
 @test "rustix >= 1.1.6 (GHSA-jh2m, RUSTSEC-2026-0486)" { run check_floor rustix 1.1.6; echo "$output"; [ "$status" -eq 0 ]; }
 @test "anyhow >= 1.0.103 (RUSTSEC-2026-0190)" { run check_floor anyhow 1.0.103; echo "$output"; [ "$status" -eq 0 ]; }
 @test "event-listener >= 5.4.2 (RUSTSEC-2026-0221)" { run check_floor event-listener 5.4.2; echo "$output"; [ "$status" -eq 0 ]; }
+
+@test "SemVer: un pre-release por debajo del suelo estable no lo cumple (0.10.80-rc.1 < 0.10.80)" {
+  run version_ge 0.10.80-rc.1 0.10.80
+  [ "$status" -ne 0 ]
+}
+@test "SemVer: pre-release del suelo cumple solo si es igual o posterior (rc.2 >= rc.1; rc.1 < rc.2)" {
+  run version_ge 1.0.0-rc.2 1.0.0-rc.1
+  [ "$status" -eq 0 ]
+  run version_ge 1.0.0-rc.1 1.0.0-rc.2
+  [ "$status" -ne 0 ]
+  run version_ge 1.0.0-alpha.9 1.0.0-alpha.10
+  [ "$status" -ne 0 ]
+}
+@test "SemVer: la estable cumple el suelo pre-release; los metadatos de build no cuentan" {
+  run version_ge 1.0.0 1.0.0-rc.1
+  [ "$status" -eq 0 ]
+  run version_ge 1.0.0+build.5 1.0.0
+  [ "$status" -eq 0 ]
+  run version_ge 0.10.81 0.10.80
+  [ "$status" -eq 0 ]
+}
+@test "SemVer: un lock con openssl 0.10.80-rc.1 no pasa el suelo 0.10.80" {
+  d="$(mktemp -d)"
+  printf '[[package]]\nname = "openssl"\nversion = "0.10.80-rc.1"\n' > "$d/Cargo.lock"
+  LOCK="$d/Cargo.lock" run check_floor openssl 0.10.80
+  rm -rf "$d"
+  [ "$status" -ne 0 ]
+}
 
 @test "sin crates unic-* sin mantenimiento (RUSTSEC-2025-0075/0080/0081/0098/0100)" {
   run lock_versions
