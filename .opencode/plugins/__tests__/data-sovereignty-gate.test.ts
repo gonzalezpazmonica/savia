@@ -1,5 +1,5 @@
 import { test, expect, afterAll } from "bun:test";
-import { mkdtempSync, writeFileSync, mkdirSync, chmodSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, mkdirSync, chmodSync, rmSync, symlinkSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -113,6 +113,31 @@ test("(control) con configuración global hostil, lo que ignora el .gitignore de
   const home = tmp("dsg-home-");
   writeFileSync(join(home, ".gitconfig"), `[core]\n\texcludesFile = ${starIgnore()}\n`);
   expect(ignoredInFreshProcess(join(r, P, "privado", "notas.md"), { HOME: home, XDG_CONFIG_HOME: join(home, ".config") })).toBe("true");
+});
+
+// ── Symlink ignorado hacia un destino público (revisión #1698 f8, P1) ──
+test("un symlink ignorado hacia un fichero público no exime (se juzga el destino real)", () => {
+  const r = publicRepo();
+  mkdirSync(join(r, P, "privado"), { recursive: true });
+  writeFileSync(join(r, P, "publico", "real.md"), "");
+  symlinkSync(join(r, P, "publico", "real.md"), join(r, P, "privado", "link.md"));
+  expect(ignoredInFreshProcess(join(r, P, "privado", "link.md"), {})).toBe("false");
+  expect(gateInFreshProcess(join(r, P, "privado", "link.md"), { PATH: "/usr/bin:/bin" })).toMatch(/BLOCKED/);
+});
+
+test("un directorio ignorado que es symlink a un directorio público no exime", () => {
+  const r = publicRepo();
+  mkdirSync(join(r, P, "privado"), { recursive: true });
+  symlinkSync(join(r, P, "publico"), join(r, P, "privado", "dir"));
+  expect(ignoredInFreshProcess(join(r, P, "privado", "dir", "nuevo.md"), {})).toBe("false");
+});
+
+test("(control) un symlink ignorado hacia un destino también ignorado sigue exento", () => {
+  const r = publicRepo();
+  mkdirSync(join(r, P, "privado"), { recursive: true });
+  writeFileSync(join(r, P, "privado", "real.md"), "");
+  symlinkSync(join(r, P, "privado", "real.md"), join(r, P, "privado", "link.md"));
+  expect(ignoredInFreshProcess(join(r, P, "privado", "link.md"), {})).toBe("true");
 });
 
 test("GIT_COMMON_DIR hacia un repo con info/exclude `*` no exime projects/ público", () => {

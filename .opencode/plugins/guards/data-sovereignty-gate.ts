@@ -32,8 +32,8 @@ import {
   isShieldScript,
   isN1Destination,
 } from "../lib/sovereignty-patterns.ts";
-import { posix, dirname, isAbsolute, resolve, join } from "node:path";
-import { existsSync, statSync } from "node:fs";
+import { posix, dirname, basename, isAbsolute, resolve, join } from "node:path";
+import { existsSync, statSync, realpathSync, lstatSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { bashExecutable } from "../lib/bash-runtime.ts";
 import { trustedBin, trustedBinDirs, trustedDirs } from "../lib/trusted-bin.ts";
@@ -115,8 +115,32 @@ const NO_GLOBAL_EXCLUDES = ["-c", "core.excludesFile=/dev/null"];
 // índice roto…) no permite saberlo y se escanea.
 const NOT_A_REPO_RX = /not a git repository/i;
 
+// Un symlink ignorado puede apuntar a un fichero público (revisión #1698 f8, P1): se juzga el destino
+// real. El destino puede no existir aún: se resuelve el ancestro existente más largo y se le añade el resto.
+function resolveRealPath(abs: string): string | null {
+  const rest: string[] = [];
+  let cur = abs;
+  for (;;) {
+    try {
+      return rest.length ? join(realpathSync(cur), ...rest.reverse()) : realpathSync(cur);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      // Enlace colgante o ruta inexistente: subir. Otro error (permisos, bucle de enlaces): no se sabe.
+      if (code !== "ENOENT" && code !== "ENOTDIR") return null;
+      // Enlace colgante: escribir a través de él crea el destino; no se sabe dónde: escanear.
+      try { if (lstatSync(cur).isSymbolicLink()) return null; } catch { /* no existe */ }
+      const up = dirname(cur);
+      if (up === cur) return null;
+      rest.push(basename(cur));
+      cur = up;
+    }
+  }
+}
+
 export function isGitIgnoredDestination(path: string): boolean {
-  const abs = isAbsolute(path) ? path : resolve(process.cwd(), path);
+  const given = isAbsolute(path) ? path : resolve(process.cwd(), path);
+  const abs = resolveRealPath(given);
+  if (!abs) return false; // no se puede resolver el destino: escanear
   let dir = dirname(abs);
   while (dir !== dirname(dir)) {
     try {

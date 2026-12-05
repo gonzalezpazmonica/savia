@@ -77,10 +77,16 @@ const INTERNAL_IP_RX =
 // bloquea, en vez de gastar memoria y CPU sin límite con una entrada enorme.
 export const B64_MAX_BLOCKS = 20000;
 
-export function extractBase64Blobs(content: string): string[] {
-  const matches = content.match(/[A-Za-z0-9+/]{40,}={0,2}/g);
-  // Todos los bloques distintos: con slice(0, 3) un secreto en el cuarto bloque pasaba.
-  return matches ? [...new Set(matches)] : [];
+// Todos los bloques distintos hasta el tope: con slice(0, 3) un secreto en el cuarto bloque pasaba. La
+// extracción es perezosa y para en tope+1 (señal de «demasiados»), para que el tope limite también la
+// memoria y no solo la decodificación (revisión #1698 f8, P2).
+export function extractBase64Blobs(content: string, max: number = B64_MAX_BLOCKS): string[] {
+  const seen = new Set<string>();
+  for (const m of content.matchAll(/[A-Za-z0-9+/]{40,}={0,2}/g)) {
+    seen.add(m[0]);
+    if (seen.size > max) break;
+  }
+  return [...seen];
 }
 
 export function decodeBase64(blob: string): string {
@@ -185,7 +191,7 @@ export function detectSovereigntyLeak(content: string): SovereigntyResult {
     detections.push({
       ...CRED_RULES[0],
       kind: "base64_too_many_blocks",
-      message: `Too many Base64 blocks (${b64Blobs.length} > ${B64_MAX_BLOCKS}); cannot be reviewed`,
+      message: `Too many Base64 blocks (> ${B64_MAX_BLOCKS}); cannot be reviewed`,
     });
   } else for (const blob of b64Blobs) {
     const decoded = decodeBase64(blob);
