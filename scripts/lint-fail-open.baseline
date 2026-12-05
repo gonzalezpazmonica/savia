@@ -11,7 +11,6 @@ FO4	.claude/hooks/lib/dome_guard.py	except FileExistsError:
 FO4	.claude/hooks/lib/dome_guard.py	except FileNotFoundError:
 FO4	.claude/hooks/lib/dome_guard.py	except OSError:
 FO4	.claude/hooks/lib/mcp_effect_guard.py	except OSError:
-FO4	.claude/hooks/lib/mcp_effect_guard.py	except OSError:
 FO4	.claude/hooks/repeat-tool-guard.sh	except Exception:
 FO4	.claude/hooks/scope-guard.sh	except: pass
 FO1	scripts/backup.sh	"$nc_url/remote.php/dav/files/$nc_user/pm-workspace-backups/" 2>/dev/null || true
@@ -20,7 +19,6 @@ FO4	scripts/comprehension-gate.py	except ValueError:
 FO1	scripts/derived.sh	CMD="${1:-}"; shift || true
 FO4	scripts/dual-cli/gates.py	except (ProcessLookupError, PermissionError):
 FO4	scripts/dual-cli/gates.py	except ProcessLookupError:
-FO4	scripts/enterprise/rbac-check.sh	except Exception:
 FO1	scripts/eval-workspace.sh	TEST_OUT=$(bash scripts/test-workspace.sh --mock 2>&1 || true)
 FO4	scripts/guard_blocks.py	except FileExistsError:
 FO4	scripts/guard_blocks.py	except json.JSONDecodeError:
