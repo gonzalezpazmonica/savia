@@ -409,7 +409,7 @@ export function SettingsTab() {
           />
           <ToggleRow
             label="Guardar el audio de las conversaciones"
-            helper="El texto se guarda siempre en tu equipo, en conversaciones/. El audio, solo si lo activas: se queda en tu equipo y nunca se envía a tu sesión de Claude."
+            helper="El texto se guarda siempre en tu equipo, en conversaciones/. El audio, solo si lo activas: se queda en tu equipo y nunca llega a tu sesión de Claude."
             checked={settings.conversationSaveAudio ?? false}
             onChange={(v) => updateSetting("conversationSaveAudio", v)}
           />
