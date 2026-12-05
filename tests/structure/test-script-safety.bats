@@ -140,7 +140,8 @@ teardown() {
   count=$(ls .opencode/hooks/*.sh 2>/dev/null | wc -l)
   [ "$count" -ge 5 ]
   # A fixed cap drifted as hooks were added; the declared count is the contract.
-  declared=$(grep -oE '[0-9]+ hooks \(' CLAUDE.md | head -1 | grep -oE '^[0-9]+')
+  # CLAUDE.md declares «hooks(127/135reg)»: the first number is the .sh files on disk.
+  declared=$(grep -oE 'hooks\([0-9]+' CLAUDE.md | head -1 | grep -oE '[0-9]+')
   [ -n "$declared" ]
   [ "$count" -eq "$declared" ]
 }
