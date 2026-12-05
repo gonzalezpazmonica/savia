@@ -10,9 +10,19 @@ load fixtures/savia-control/setup
   printf '#!/bin/sh\n' > "$src/keep"; chmod +x "$src/keep"
   printf '#!/bin/sh\n' > "$src/timeout"; chmod +x "$src/timeout"
   ln -s "$src/no-existe" "$src/roto"
-  run path_farm "$BATS_TEST_TMPDIR/farm" 'timeout' "$src" "$src"
-  [ "$status" -eq 0 ]
+  # Sin `run`: el errexit de bats aborta el test si `ln` falla (con `run` el fallo se tragaba, review r1 P1-1).
+  path_farm "$BATS_TEST_TMPDIR/farm" 'timeout' "$src" "$src"
   [ -L "$BATS_TEST_TMPDIR/farm/keep" ]
   [ -L "$BATS_TEST_TMPDIR/farm/roto" ]
   [ ! -e "$BATS_TEST_TMPDIR/farm/timeout" ] && [ ! -L "$BATS_TEST_TMPDIR/farm/timeout" ]
+}
+
+@test "path_farm: fail-closed, un ln fallido devuelve distinto de 0 aunque la última entrada sea una exclusión" {
+  src="$BATS_TEST_TMPDIR/src2"; mkdir -p "$src"
+  printf '#!/bin/sh\n' > "$src/aaa"; chmod +x "$src/aaa"
+  printf '#!/bin/sh\n' > "$src/timeout"; chmod +x "$src/timeout"
+  mkdir "$BATS_TEST_TMPDIR/farm2"; chmod 555 "$BATS_TEST_TMPDIR/farm2"
+  run path_farm "$BATS_TEST_TMPDIR/farm2" 'timeout' "$src"
+  chmod 755 "$BATS_TEST_TMPDIR/farm2"
+  [ "$status" -ne 0 ]
 }
