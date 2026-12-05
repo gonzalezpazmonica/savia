@@ -536,12 +536,17 @@ def load_parity(path: Path) -> dict:
 
 def run_ts_guards(snap: Path, workdir: Path, jobs: list[dict], ts_entry: str | None) -> dict:
     """Corre los guards TS del snapshot con la misma orden y el mismo directorio que bash."""
-    bun = find_bun()
-    if not bun:
-        raise InventoryError("TS_RUNTIME", "bun no disponible: la paridad no se puede medir")
-    argv = [bun, "run", str(snap / TS_CLI)] + (["--entry", ts_entry] if ts_entry else [])
+    # bun si existe; en el runner de CI (sin bun) node >= 22.6 con strip-types: la CLI no usa APIs de Bun.
+    runtime = find_bun()
+    launcher = [runtime, "run"] if runtime else None
+    if not runtime:
+        runtime = shutil.which("node")
+        launcher = [runtime, "--experimental-strip-types", "--no-warnings"] if runtime else None
+    if not runtime or not launcher:
+        raise InventoryError("TS_RUNTIME", "ni bun ni node disponibles: la paridad no se puede medir")
+    argv = launcher + [str(snap / TS_CLI)] + (["--entry", ts_entry] if ts_entry else [])
     env = _env(snap, workdir / "home-ts") | GUARD_ENV
-    env["PATH"] = os.pathsep.join([str(Path(bun).parent), env["PATH"]])
+    env["PATH"] = os.pathsep.join([str(Path(runtime).parent), env["PATH"]])
     proc = subprocess.run(argv, input=json.dumps(jobs), text=True, capture_output=True,
                           cwd=snap, env=env, timeout=300)
     if proc.returncode != 0:

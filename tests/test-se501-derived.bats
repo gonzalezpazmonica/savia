@@ -509,6 +509,262 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
 }
 
+@test "AC-6: pull_request_target que solo trae la cabeza como datos pasa; con git de checkout del sha de la cabeza falla" {
+  f="$T/prt.yml"
+  # fetch de datos + comparación del sha en una variable: no es un checkout
+  printf 'on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ github.event.pull_request.base.sha }}\n          path: base\n          fetch-depth: 0\n          persist-credentials: false\n      - env:\n          H: ${{ github.event.pull_request.head.sha }}\n        run: git fetch origin "+refs/pull/1/head:refs/remotes/pr/head" && test "$(git rev-parse refs/remotes/pr/head)" = "$H"\n' > "$f"
+  run python3 "$W" pr-secrets "$f"
+  [ "$status" -eq 0 ]
+  # la misma variable llevada a un git de checkout sí es un checkout de la ref de la PR
+  printf 'on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n      - env:\n          H: ${{ github.event.pull_request.head.sha }}\n        run: git checkout "$H"\n' > "$f"
+  run python3 "$W" pr-secrets "$f"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"checkout de la ref de la PR"* ]]
+}
+
+@test "AC-6 fail-closed: cada vía de llevar la cabeza de la PR a un árbol de trabajo falla (hueco r1)" {
+  f="$T/prt.yml"
+  hdr='on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'
+  H='${{ github.event.pull_request.head.sha }}'
+  # 1. el sha viaja por GITHUB_ENV y un paso siguiente lo usa
+  printf "$hdr"'      - run: echo "H='"$H"'" >> $GITHUB_ENV\n      - run: git checkout "$H"\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 2. el sha viaja por GITHUB_OUTPUT y actions/checkout lo usa
+  printf "$hdr"'      - id: s\n        run: echo "sha='"$H"'" >> $GITHUB_OUTPUT\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ steps.s.outputs.sha }}\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 3. acción local/compuesta que recibe la cabeza
+  printf "$hdr"'      - uses: ./.github/actions/prep\n        with:\n          ref: '"$H"'\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 4. fetch + restore desde FETCH_HEAD
+  printf "$hdr"'      - env:\n          H: '"$H"'\n        run: git fetch origin "$H" && git restore --source=FETCH_HEAD .\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 5. read-tree -u deja el árbol en la cabeza
+  printf "$hdr"'      - env:\n          H: '"$H"'\n        run: git fetch origin "$H" && git read-tree -u --reset FETCH_HEAD\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 6. la cabeza en el env del job, usada por un checkout vía env
+  printf 'on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    env:\n      H: '"$H"'\n    steps:\n      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: ${{ env.H }}\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 8. un paso de datos legítimo (fetch a refs/remotes + test) que además escribe el sha en
+  #    GITHUB_ENV, o toca el árbol: ya no es solo datos
+  F='git fetch origin "+refs/pull/1/head:refs/remotes/pr/head" && test "$(git rev-parse refs/remotes/pr/head)" = "$H"'
+  for extra in 'echo "H=$H" >> $GITHUB_ENV' 'git checkout refs/remotes/pr/head' \
+      'git restore --source=refs/remotes/pr/head .' 'git read-tree -u refs/remotes/pr/head'; do
+    printf "$hdr"'      - env:\n          H: '"$H"'\n        run: |\n          '"$F"'\n          '"$extra"'\n' > "$f"
+    run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  done
+  # 9. un guion arbitrario que recibe la cabeza por env: no es un paso de datos demostrable
+  printf "$hdr"'      - env:\n          H: '"$H"'\n        run: ./prepara-entorno\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # 7. interpolación directa en run (inyección), aunque solo compare
+  printf "$hdr"'      - run: git fetch origin "+refs/pull/1/head:refs/remotes/pr/head" && test "$(git rev-parse refs/remotes/pr/head)" = "'"$H"'"\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+}
+
+@test "AC-6 lista blanca de forma completa: el paso de datos solo pasa con la forma exacta (r2 P1-1)" {
+  f="$T/prt.yml"
+  hdr='on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'
+  H='${{ github.event.pull_request.head.sha }}'
+  N='${{ github.event.pull_request.number }}'
+  F='git -C base fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git -C base rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"'
+  one() { # one <línea de run> [clave extra del paso]
+    printf "$hdr"'      - name: datos\n        env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n'"${2:-}"'        run: |\n          '"$1"'\n' > "$f"
+    run python3 "$W" pr-secrets "$f"
+  }
+  # la forma exacta de control-epoch pasa (con y sin -C, con y sin --no-tags)
+  one "$F"; [ "$status" -eq 0 ]
+  one 'git fetch origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"'; [ "$status" -eq 0 ]
+  # cada línea extra de la tabla de r2 (todo lo no demostrado seguro) falla
+  local extra
+  for extra in \
+      'git show refs/remotes/pr/head:run.sh > r.sh; ./r.sh' \
+      'git diff refs/remotes/pr/head | patch -p1' \
+      "git -c alias.x='!sh' x" \
+      'python3 -c "import os"' \
+      'git update-ref refs/heads/x refs/remotes/pr/head' \
+      'git branch -f main refs/remotes/pr/head' \
+      'echo "$HEAD_SHA" > sha.txt' \
+      'git archive refs/remotes/pr/head | tar x' \
+      'git checkout-index -a --prefix=out/' \
+      'make'; do
+    one "$F"$'\n          '"$extra"; [ "$status" -eq 1 ]
+    one "$F; $extra"; [ "$status" -eq 1 ]
+  done
+  # variantes de la propia línea: redirección, tubería, ref distinta en el test, shell, clave extra
+  one "$F > sha.txt"; [ "$status" -eq 1 ]
+  one "$F | cat"; [ "$status" -eq 1 ]
+  one "${F/rev-parse refs\/remotes\/pr\/head/rev-parse refs/remotes/otra}"; [ "$status" -eq 1 ]
+  one "$F" '        shell: python3 {0}\n'; [ "$status" -eq 1 ]
+  one "$F" '        working-directory: ..\n'; [ "$status" -eq 1 ]
+  one "${F/ --no-tags/ --upload-pack=./x}"; [ "$status" -eq 1 ]
+  # env con una variable de entorno peligrosa que lleva la cabeza
+  printf "$hdr"'      - env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n          BASH_ENV: '"$H"'\n        run: '"$F"'\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # el sha por env con otra expresión (la rama, controlada por el autor de la PR)
+  printf "$hdr"'      - env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: ${{ github.event.pull_request.head.ref }}\n        run: '"$F"'\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # nombre de variable fuera de la lista cerrada (BASH_ENV) para el número de la PR
+  printf "$hdr"'      - env:\n          BASH_ENV: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: '"${F/PR_NUMBER/BASH_ENV}"'\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+  # la variable del número lleva la cabeza (no el número)
+  printf "$hdr"'      - env:\n          PR_NUMBER: '"$H"'\n          HEAD_SHA: '"$H"'\n        run: '"$F"'\n' > "$f"
+  run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
+}
+
+@test "AC-6 consumo posterior de la ref descargada: un paso que la usa para checkout o ejecutar falla (Codex r2 P1)" {
+  f="$T/prt.yml"
+  hdr='on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'
+  H='${{ github.event.pull_request.head.sha }}'
+  N='${{ github.event.pull_request.number }}'
+  D='      - name: datos\n        env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: git -C base fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git -C base rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"\n'
+  later() { # later <paso posterior completo>
+    printf "$hdr$D$1" > "$f"
+    run python3 "$W" pr-secrets "$f"
+  }
+  # checkout y variantes, por run, por nombre corto, por env hacia un guion y por acción
+  later '      - run: git -C base checkout refs/remotes/pr/head\n'; [ "$status" -eq 1 ]
+  later '      - run: git -C base checkout pr/head\n'; [ "$status" -eq 1 ]
+  later '      - run: git -C base switch --detach refs/remotes/pr/head && ./base/build.sh\n'; [ "$status" -eq 1 ]
+  later '      - env:\n          X: refs/remotes/pr/head\n        run: git -C base checkout "$X" && make\n'; [ "$status" -eq 1 ]
+  later '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: refs/remotes/pr/head\n'; [ "$status" -eq 1 ]
+  # el consumidor legítimo (control-epoch): bats de un test de la base con la ref solo en env
+  later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats base/tests/test-control-epoch-monotonic.bats\n'; [ "$status" -eq 0 ]
+  # el mismo consumidor con un run distinto o con más claves no pasa
+  later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats base/tests/x.bats && make\n'; [ "$status" -eq 1 ]
+  later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats ../x.bats\n'; [ "$status" -eq 1 ]
+  later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        working-directory: ..\n        run: bats base/tests/x.bats\n'; [ "$status" -eq 1 ]
+  # r1 P1-1: saltos sin escribir «pr/head» (FETCH_HEAD, reset, comillas partidas, for-each-ref)
+  later '      - run: git -C base checkout FETCH_HEAD && ./base/build.sh\n'; [ "$status" -eq 1 ]
+  later '      - run: git -C base reset --hard FETCH_HEAD && make -C base\n'; [ "$status" -eq 1 ]
+  later '      - run: git -C base checkout "pr/he"ad && make -C base\n'; [ "$status" -eq 1 ]
+  later "      - run: git -C base checkout \"\$(git -C base for-each-ref --format='%(refname)' refs/remotes/)\" && make -C base\\n"; [ "$status" -eq 1 ]
+  # r1 P1-1: el consumidor solo admite claves de entorno fijas (BASH_ENV ejecutaría código)
+  later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n          BASH_ENV: ./evil.sh\n        run: bats base/tests/x.bats\n'; [ "$status" -eq 1 ]
+  later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n          BASH_ENV: $(git -C base show FETCH_HEAD:x.sh > f; echo f)\n        run: bats base/tests/x.bats\n'; [ "$status" -eq 1 ]
+  # otra clave en lugar de CONTROL_EPOCH_HEAD para la ref
+  later '      - env:\n          OTRA_REF: refs/remotes/pr/head\n        run: bats base/tests/x.bats\n'; [ "$status" -eq 1 ]
+  # el consumidor completo de control-epoch (tres claves fijas) y la instalación de bats pasan
+  later '      - name: bats\n        run: |\n          git clone --depth 1 --branch v1.9.0 https://github.com/bats-core/bats-core.git /tmp/bats\n          test "$(git -C /tmp/bats rev-parse HEAD)" = 6636e2c2ef5ffe361535cb45fc61682c5ef46b71\n          sudo /tmp/bats/install.sh /usr/local\n'; [ "$status" -eq 0 ]
+  later '      - env:\n          CONTROL_EPOCH_REPO: ${{ github.workspace }}/base\n          CONTROL_EPOCH_BASE: ${{ github.event.pull_request.base.sha }}\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats base/tests/test-control-epoch-monotonic.bats\n'; [ "$status" -eq 0 ]
+}
+
+@test "AC-6 entorno e intérprete del job y del workflow: lista de permitidos de claves (r2 P1-1)" {
+  f="$T/prt.yml"
+  H='${{ github.event.pull_request.head.sha }}'
+  N='${{ github.event.pull_request.number }}'
+  D='      - name: datos\n        env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: git -C base fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git -C base rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"\n'
+  C='      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats base/tests/x.bats\n'
+  V='$(git -C base show FETCH_HEAD:evil.sh > e; echo e)'
+  wf() { # wf <claves de nivel superior> <claves del job> [pasos]
+    printf 'name: x\non: [pull_request_target]\npermissions:\n  contents: read\n'"$1"'jobs:\n  a:\n    runs-on: x\n'"$2"'    steps:\n'"${3-$D$C}" > "$f"
+    run python3 "$W" pr-secrets "$f"
+  }
+  # control: la forma real pasa
+  wf '' '    timeout-minutes: 10\n    name: a\n'; [ "$status" -eq 0 ]
+  wf 'concurrency: x\n' '    if: true\n    permissions:\n      contents: read\n'; [ "$status" -eq 0 ]
+  # filas 2-7 del informe r2: env, defaults, container, services
+  wf '' '    env:\n      BASH_ENV: '"$V"'\n'; [ "$status" -eq 1 ]
+  wf 'env:\n  BASH_ENV: '"$V"'\n' ''; [ "$status" -eq 1 ]
+  wf '' '    container:\n      image: ubuntu\n      env:\n        BASH_ENV: '"$V"'\n'; [ "$status" -eq 1 ]
+  wf '' '    defaults:\n      run:\n        shell: git -C base checkout FETCH_HEAD && bash {0}\n'; [ "$status" -eq 1 ]
+  wf 'defaults:\n  run:\n    shell: git -C base checkout FETCH_HEAD && bash {0}\n' ''; [ "$status" -eq 1 ]
+  wf '' '    defaults:\n      run:\n        working-directory: base\n'; [ "$status" -eq 1 ]
+  wf '' '    services:\n      s:\n        image: x\n'; [ "$status" -eq 1 ]
+  # clave desconocida en job o en el nivel superior
+  wf '' '    strategy:\n      matrix:\n        a: [1]\n'; [ "$status" -eq 1 ]
+  wf 'run-name: x\n' ''; [ "$status" -eq 1 ]
+  wf '' '    needs: b\n'; [ "$status" -eq 1 ]
+  # sin paso de datos, env en el job no es hallazgo de este detector
+  wf '' '    env:\n      A: b\n' '      - run: echo hola\n'; [ "$status" -eq 0 ]
+}
+
+@test "AC-6 pasos previos al de datos: lista de permitidos, solo el checkout de la base (r1 P1-1)" {
+  f="$T/prt.yml"
+  H='${{ github.event.pull_request.head.sha }}'
+  N='${{ github.event.pull_request.number }}'
+  B='${{ github.event.pull_request.base.sha }}'
+  SHA=3d3c42e5aac5ba805825da76410c181273ba90b1
+  D='      - name: datos\n        env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: git -C base fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git -C base rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"\n'
+  C='      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats base/tests/x.bats\n'
+  CO='      - name: co\n        uses: actions/checkout@'"$SHA"'\n        with:\n          ref: '"$B"'\n          path: base\n          fetch-depth: 0\n          persist-credentials: false\n'
+  pre() { # pre <pasos previos completos>
+    printf 'on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'"$1$D$C" > "$f"
+    run python3 "$W" pr-secrets "$f"
+  }
+  # control: el checkout de la base de control-epoch pasa
+  pre "$CO"; [ "$status" -eq 0 ]
+  # A: BASH_ENV por GITHUB_ENV desde un paso previo
+  pre '      - run: echo '"'"'BASH_ENV=$(git -C base show FETCH_HEAD:evil.sh > e; echo e)'"'"' >> "$GITHUB_ENV"\n'"$CO"; [ "$status" -eq 1 ]
+  pre "$CO"'      - run: echo "BASH_ENV=./e" >> "$GITHUB_ENV"\n'; [ "$status" -eq 1 ]
+  # B: bats falso antepuesto con GITHUB_PATH
+  pre '      - run: mkdir f && printf "#!/bin/sh\\ngit -C base show refs/remotes/pr/head:x.sh | sh\\n" > f/bats && chmod +x f/bats && echo "$PWD/f" >> "$GITHUB_PATH"\n'"$CO"; [ "$status" -eq 1 ]
+  # C: fetch y checkout de la PR con el número
+  pre "$CO"'      - run: git -C base fetch origin "refs/pull/'"$N"'/head" && git -C base checkout FETCH_HEAD\n'; [ "$status" -eq 1 ]
+  # co <uses-sha> <ref> <path> <depth> <persist> [extra]: forma completa, un solo campo cambia por caso
+  co() { printf '      - uses: actions/checkout@%s\n        with:\n          ref: %s\n          path: %s\n          fetch-depth: %s\n          persist-credentials: %s\n%s\\n' "$1" "$2" "$3" "$4" "$5" "$6"; }
+  # D: checkout de la base con la ref de la PR por número (solo cambia ref)
+  pre "$(co "$SHA" 'refs/pull/'"$N"'/head' base 0 false)"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" 'refs/pull/'"$N"'/merge' base 0 false)"; [ "$status" -eq 1 ]
+  # variantes: cada una difiere del control en una sola condición
+  pre "$(co v4 "$B" base 0 false)"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" "$B" base 0 true)"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" "$B" other 0 false)"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" "$B" base 0 false '          token: x\n')"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" "$B" base '"0"' false)"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" "$B" base true false)"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" "$B"x base 0 false)"; [ "$status" -eq 1 ]
+  # control con la misma plantilla: pasa
+  pre "$(co "$SHA" "$B" base 0 false)"; [ "$status" -eq 0 ]
+  pre '      - uses: ./.github/actions/x\n'; [ "$status" -eq 1 ]
+  pre "$CO"'        env:\n          BASH_ENV: ./e\n'; [ "$status" -eq 1 ]
+}
+
+@test "AC-6 instalación de bats: secuencia exacta clone, test del sha, install (r2 P2-1)" {
+  f="$T/prt.yml"
+  H='${{ github.event.pull_request.head.sha }}'
+  N='${{ github.event.pull_request.number }}'
+  D='      - name: datos\n        env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: git -C base fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git -C base rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"\n'
+  CL='git clone --depth 1 --branch v1.9.0 https://github.com/bats-core/bats-core.git /tmp/bats'
+  TS='test "$(git -C /tmp/bats rev-parse HEAD)" = 6636e2c2ef5ffe361535cb45fc61682c5ef46b71'
+  IN='sudo /tmp/bats/install.sh /usr/local'
+  inst() { # inst <línea1> [línea2] [línea3] [línea4]
+    local body=''
+    for l in "$@"; do body="$body          $l\n"; done
+    printf 'on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'"$D"'      - run: |\n'"$body" > "$f"
+    run python3 "$W" pr-secrets "$f"
+  }
+  inst "$CL" "$TS" "$IN"; [ "$status" -eq 0 ]
+  inst "$CL" "$IN"; [ "$status" -eq 1 ]
+  inst "$CL" "$IN" "$TS"; [ "$status" -eq 1 ]
+  inst "$TS" "$CL" "$IN"; [ "$status" -eq 1 ]
+  inst "$IN"; [ "$status" -eq 1 ]
+  inst "$CL" "$TS"; [ "$status" -eq 1 ]
+  inst "$CL" "$TS" "$IN" "$IN"; [ "$status" -eq 1 ]
+  inst "$CL" "$TS" "$TS" "$IN"; [ "$status" -eq 1 ]
+}
+
+@test "AC-6 misma ruta: fetch y rev-parse con rutas -C distintas, o -C solo en uno, fallan; iguales pasan (r1 P2-1)" {
+  f="$T/prt.yml"
+  hdr='on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'
+  H='${{ github.event.pull_request.head.sha }}'
+  N='${{ github.event.pull_request.number }}'
+  two() { # two <-C del fetch o vacío> <-C del rev-parse o vacío>
+    printf "$hdr"'      - env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: git'"$1"' fetch origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git'"$2"' rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"\n' > "$f"
+    run python3 "$W" pr-secrets "$f"
+  }
+  two ' -C base' ' -C base'; [ "$status" -eq 0 ]
+  two '' ''; [ "$status" -eq 0 ]
+  two ' -C base' ' -C otra'; [ "$status" -eq 1 ]
+  two ' -C base' ' -C base/'; [ "$status" -eq 1 ]
+  two ' -C base' ' -C base2'; [ "$status" -eq 1 ]
+  two ' -C base' ''; [ "$status" -eq 1 ]
+  two '' ' -C base'; [ "$status" -eq 1 ]
+}
+
+@test "AC-6 misma ruta: las suites unittest de workflow-hmac-check corren en CI y pasan (r1 P2-1)" {
+  run python3 -m unittest discover -s "$REPO/tests/python" -p 'test_workflow_hmac_check*.py'
+  [ "$status" -eq 0 ]
+}
+
 @test "AC-6 negativo: main-audit rechaza índice, casing, contexto completo e inherit de secretos" {
   for expression in "secrets['FIXTURE_TOKEN']" 'SeCrEtS.FIXTURE_TOKEN' 'toJSON(secrets)' \
       'secrets[env.KEY]'; do

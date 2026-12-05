@@ -1,0 +1,12 @@
+---
+version_bump: minor
+section: Added
+---
+
+### Added
+
+- Concesión diaria de lectura de una cúpula N2 (SE-436 S5b): `scripts/dome-grant.sh <cúpula> [horas]` crea un fichero local que caduca como mucho a las 16 h y nunca pasada la medianoche, y el guard de cúpulas (Python y puerto TS) deja de preguntar por cada lectura de esa cúpula. Solo lectura y solo N2: escribir sigue preguntando y N3 o superior sigue denegado. El directorio de concesiones y el guion están protegidos por el propio guard: crearlas pregunta a la persona (y se deniega en ejecución autónoma) cuando la orden menciona el guion o el directorio y no es un lector conocido. Leerlo (`cat`, `grep`, `ls`, `git log|diff|show`) o correr sus tests (`bats`, `pytest`) no pregunta. Es una regla de forma, no una garantía.
+
+Límite declarado (decisión de la operadora, 2026-12-03: «Límite declarado»). La guarda es léxica: un agente con el mismo usuario puede fabricar una concesión con formas que no reconoce (una ruta troceada o calculada en `python3 -c`, una variable como `x=.sav; cd ~/${x}ia` o cualquier comodín, p. ej. `cd ~/.sav* && cd dome-gr* && touch g.json`). Se retiró la regla de comodín bajo el HOME y el cinturón por comodín: bloqueaban órdenes normales (`cd ~ && mkdir {src,docs}`, `cp [abc].txt …`, una nota con `{` o `?` en `~/.savia/session-handoff.md`) y en ramas `agent/*` las denegaban; los falsos bloqueos son peores que el hueco que tapaban. Lo que protege de verdad son las reglas `deny` de la operadora: `Edit(//**/.savia/dome-grants/**)`, `Write(//**/.savia/dome-grants/**)` y `Bash(*/.savia/dome-grants*)`. El impacto queda acotado: solo da lectura de cúpulas N2, N3 o superior sigue en `deny` y la concesión caduca a medianoche. También: el reloj fijo de pruebas ya no vale con `SAVIA_DOME_GRANTS_DIR` vacío (igual en Python y TS) y el entorno del proceso (`SAVIA_DOME_GRANTS_DIR=… claude -p`) también es raíz de confianza. Límite conocido: una ruta construida dentro de un intérprete (`python3 -c`) queda a cargo del sandbox o del modo mediado.
+
+Ajuste de la revisión r1 (P2-2): cualquier orden que mencione `dome-grant.sh` o `dome-grants` y no sea un lector conocido pregunta, aunque no escriba ni ejecute el guion (p. ej. `echo scripts/dome-grant.sh`; conservador, no es un riesgo); las lecturas y los tests pasan, de modo que las trabajadoras de las ramas `agent/*` pueden leer, diferenciar y probar el guion. Tests en `tests/python/test_dome_grant.py`, `tests/hooks/test-dome-grant.bats` y la tabla compartida de casos.

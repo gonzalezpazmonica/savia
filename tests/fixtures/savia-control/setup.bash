@@ -12,6 +12,9 @@ setup_control() {
   git init -q -b main "$R"
   mkdir -p "$R/scripts"
   cp "$SRC_ROOT/scripts/savia-control.py" "$SRC_ROOT/scripts/risk-tier.py" "$R/scripts/"
+  # El bucle nocturno carga la biblioteca de enteros (L1) desde su propio directorio.
+  mkdir -p "$R/scripts/lib"
+  cp "$SRC_ROOT/scripts/lib/uint.sh" "$R/scripts/lib/"
   if [[ -f "$SRC_ROOT/scripts/derived-paths.txt" ]]; then cp "$SRC_ROOT/scripts/derived-paths.txt" "$R/scripts/"; fi
   git -C "$R" add -A && git -C "$R" commit -qm init
   git -C "$R" remote add origin "$ORIGIN"
