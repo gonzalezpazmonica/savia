@@ -84,13 +84,16 @@ class ActiveGrants(unittest.TestCase):
             self.assertEqual(dg.active_grants([DOME], dict(self.env, **{dg.GRANT_NOW_ENV: bad})), [], bad)
 
     def test_real_clock_when_no_override(self):
-        now = dg.time.localtime()
-        # La concesión se emite con las marcas reales una hora antes de ahora; entre las 00:00 y las 02:00 locales
-        # esa hora cae en el día anterior y la caducidad (23:59:59 del día de emisión) ya habría pasado: se salta.
-        if now.tm_hour < 2:
-            self.skipTest("entre las 00:00 y las 02:00 locales: emitida hace una hora cae en el día anterior")
+        # Reloj fijo en `time.time` (mediodía local, sin el borde de medianoche): sin la variable de pruebas el guard
+        # lee `time.time()`, no una constante, y el resultado no depende de la hora a la que corra la suite (r1 P2-3).
+        fixed = dg.time.mktime(dg.time.strptime("2026-12-03T12:00:00", "%Y-%m-%dT%H:%M:%S"))
+        with mock.patch.object(dg.time, "time", return_value=fixed):
+            self._real_clock_grant_is_listed()
+
+    def _real_clock_grant_is_listed(self):
         fmt = "%Y-%m-%dT%H:%M:%S"
         ts = dg.time.time()
+        now = dg.time.localtime(ts)
         emitida = dg.time.strftime(fmt, dg.time.localtime(ts - 3600))
         # Igual que scripts/dome-grant.sh: la caducidad es el menor de 23:59:59 y emitida + el máximo.
         fin_de_dia = dg.time.strftime("%Y-%m-%dT23:59:59", now)
