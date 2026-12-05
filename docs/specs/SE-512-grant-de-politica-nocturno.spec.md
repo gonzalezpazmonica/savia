@@ -762,3 +762,25 @@ Aplica la enmienda propuesta el 2026-11-09 (repriorización tras Savia Viva R6).
 2. El uso único de R2.8 de SE-488 se lee aquí como «la activación»; hay que confirmarlo con su verificador.
 3. Si SE-496 acepta el recibo de SE-488 como factor, la proyección de S6 es posible; si no, S6 no se hace.
 4. Si el aviso de parón por regresión debe ser pasivo (cola de la mañana, lo que propone el prototipo) o sonar en el móvil.
+
+## Enmienda propuesta — delegación permanente y revocable (SE-512 ampliada, 2026-12-05)
+
+Esta sección sustituye el límite de 12 horas y los tiers 1/2 para la vía de delegación permanente. Requiere aprobación de esta enmienda antes de habilitar fusiones autónomas. La autorización se acredita solo con recibos verificados en el repositorio de aprobaciones por `approval-receipt.py`; el aviso remoto y cualquier registro local son informativos.
+
+### AC-D — Delegación
+
+- **AC-D1** Un recibo `savia-delegacion` de acción `grant` habilita los repositorios de la lista blanca `savia` y `savia-cortex`, tiers 1–4 sin núcleo y un tope diario de fusiones. La autorización no caduca por tiempo.
+- **AC-D2** `plan`, `run` y el gate inmediatamente anterior a cada merge verifican el recibo contra la rama aprobada, el génesis, la firma y la identidad fijados por SE-488. Sin herramienta, configuración, espejo o verificación legible, se falla en cerrado.
+- **AC-D3** La delegación deja de estar vigente si se retira su fichero aprobado o si un recibo `savia-delegacion` de acción `revoke` posterior identifica su `id`. La revocación se consulta en cada `run` y antes de cada merge.
+- **AC-D4** Ningún subcomando de `merge-sprint` crea, firma, modifica ni fusiona un recibo de concesión o revocación. `plan` y `run` rechazan recibos falsos, de otro repositorio o que no verifiquen con la política de SE-488.
+- **AC-D5** El núcleo N1–N17 de SE-362 y cualquier PR mixta con una ruta del núcleo quedan excluidos con motivo. Las excepciones de SE-362 también quedan fuera. El listado de excluidas y el motivo se emiten en `plan`.
+- **AC-D6** Antes de fusionar se vuelven a consultar checks obligatorios verdes en el SHA exacto y una revisión independiente `APPROVE` ligada a ese SHA. Tiers 1–3 exigen revisión Claude; tier 4 exige además `external-review` de Codex. Un `HOLD` o `CHANGES_REQUESTED` vigente excluye la PR.
+- **AC-D7** Una cabeza actualizada por resincronización se acepta solo si el diff propio respecto de la base nueva es equivalente al diff revisado. Si el diff cambia, se aparca la PR y no se sustituye por otra.
+- **AC-D8** Con delegación vigente, el relevo puede iniciar `run` sin grant por lote. El límite diario se aplica a los merges anotados en el ledger; cada `MERGED` referencia el recibo de delegación. El ledger sirve para contar, nunca para acreditar permiso.
+- **AC-D9** El agente no puede autorizarse a sí mismo: `gh pr merge` de aprobaciones queda denegado por política y por hook. Límite honesto: `gh` se autentica como la operadora, por lo que la separación efectiva depende de que ambos controles externos estén instalados y vigentes; el código local no puede demostrarlo.
+
+### Implementación y límite de activación
+
+Esta rama añade `savia-delegacion` al enum de `approval-receipt.py` y permite volver a verificarlo tras la caducidad del artefacto, preservando la firma y la fecha de fusión originales. El subcomando `merge-sprint-policy.py delegation-verify` sincroniza el espejo fijado por SE-488 y verifica los recibos de concesión/revocación y la presencia del fichero de concesión vigente. `merge-sprint.sh` lo consulta en `plan`, al iniciar `run` y en cada gate de fusión; el modo delegado no usa grant por lote. El manifiesto fija el recibo verificado y el ledger cuenta las fusiones UTC del día y guarda esa referencia en cada `MERGED`. La cuota y la autorización del ledger no sustituyen al recibo firmado. La enmienda AC-D sigue requiriendo su aprobación antes de habilitar esta vía en una instalación operativa.
+
+La política SE-488 local se carga desde `config/merge-sprint-approval-policy.json`, ruta fija relativa al checkout de `merge-sprint.sh` e ignorada por Git porque contiene rutas e identidades de la instalación. `MERGE_SPRINT_APPROVAL_POLICY` solo puede seleccionar fixtures cuando `MERGE_SPRINT_TEST_MODE=1` y `MERGE_SPRINT_HOME` pasa la validación de directorio temporal; fuera de ese modo se ignora. Si falta la política fija o no verifica, el modo delegado falla en cerrado. El tope diario se calcula por fecha UTC sobre eventos `MERGED` íntegros asociados al mismo `receipt_ref`; un run serializado vuelve a comprobarlo tras cada espera y justo antes de fusionar.

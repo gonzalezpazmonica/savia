@@ -118,6 +118,9 @@ case "$1 $2" in
         fi
         [[ -f "$F/dequeue_fail" ]] && exit 1; echo "$n" >> "$F/dequeued"
         [[ -f "$F/$n.inqueue" ]] && mv "$F/$n.inqueue" "$F/$n.left"; exit 0 ;;
+      api*pulls/*/files*) n=$(sed -E 's|.*/pulls/([0-9]+)/files.*|\1|' <<<"$a")
+        [[ -f "$F/$n.files" ]] || exit 1
+        while IFS= read -r p; do [[ -n "$p" ]] && printf 'M\t%s\t\n' "$p"; done < "$F/$n.files" ;;
       api*protection/required_status_checks*) cat "$F/required" 2>/dev/null ;;
       api*/issues/*/events*) echo 0 ;;
       api*check-runs*) cat "$F/main_ci" 2>/dev/null || echo pass ;;
