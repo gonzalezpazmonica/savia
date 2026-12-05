@@ -371,3 +371,34 @@ setup() {
   run grep -c 'D1 también para suites de lints' "$S551"
   [ "$output" -eq 0 ]
 }
+
+@test "SE-551 D3 exige mapeo en .deps.json para suites de autoridad con selector" {
+  run bash -c "sed -n '/^### D3\\./,/^### D4\\./p' '$S551' | grep -i 'selector' | grep -i 'deps.json' | grep -i 'autoridad'"
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-551 AC-2 no excluye de forma ambigua las suites de autoridad con selector" {
+  run bash -c "grep -E '^- \\*\\*AC-2\\.\\*\\*' '$S551' | grep -c 'con \`ci_step: selector\` sin mapeo'"
+  [ "$output" -eq 0 ]
+}
+
+@test "SE-551 escena 1 no presenta como vigente el hueco que #1788 cerro" {
+  run bash -c "grep -c 'La CI de PR no la ejecuta porque' '$S551'"
+  [ "$output" -eq 0 ]
+  run bash -c "grep -c 'sin que su propio test haya corrido' '$S551'"
+  [ "$output" -eq 0 ]
+}
+
+@test "SE-553 D5 recoge el limite de MCP y plugins y no dice protegida por nada mas" {
+  S553="$P/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md"
+  run bash -c "sed -n '/^### D5\\./,/^### D6\\./p' '$S553' | grep -ci 'MCP'"
+  [ "$output" -ge 1 ]
+  run bash -c "sed -n '/^### D5\\./,/^### D6\\./p' '$S553' | grep -c 'y por nada más'"
+  [ "$output" -eq 0 ]
+}
+
+@test "SE-553 Que NO sera nombra MCP y plugins" {
+  S553="$P/SE-553-reglas-deny-de-la-concesion-de-cupula-en-la-instalacion.md"
+  run bash -c "sed -n '/^### Qué NO será/,/^## Diseño propuesto/p' '$S553' | grep -ci 'MCP'"
+  [ "$output" -ge 1 ]
+}
