@@ -632,6 +632,19 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats base/tests/x.bats && make\n'; [ "$status" -eq 1 ]
   later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats ../x.bats\n'; [ "$status" -eq 1 ]
   later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        working-directory: ..\n        run: bats base/tests/x.bats\n'; [ "$status" -eq 1 ]
+  # r1 P1-1: saltos sin escribir «pr/head» (FETCH_HEAD, reset, comillas partidas, for-each-ref)
+  later '      - run: git -C base checkout FETCH_HEAD && ./base/build.sh\n'; [ "$status" -eq 1 ]
+  later '      - run: git -C base reset --hard FETCH_HEAD && make -C base\n'; [ "$status" -eq 1 ]
+  later '      - run: git -C base checkout "pr/he"ad && make -C base\n'; [ "$status" -eq 1 ]
+  later "      - run: git -C base checkout \"\$(git -C base for-each-ref --format='%(refname)' refs/remotes/)\" && make -C base\\n"; [ "$status" -eq 1 ]
+  # r1 P1-1: el consumidor solo admite claves de entorno fijas (BASH_ENV ejecutaría código)
+  later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n          BASH_ENV: ./evil.sh\n        run: bats base/tests/x.bats\n'; [ "$status" -eq 1 ]
+  later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n          BASH_ENV: $(git -C base show FETCH_HEAD:x.sh > f; echo f)\n        run: bats base/tests/x.bats\n'; [ "$status" -eq 1 ]
+  # otra clave en lugar de CONTROL_EPOCH_HEAD para la ref
+  later '      - env:\n          OTRA_REF: refs/remotes/pr/head\n        run: bats base/tests/x.bats\n'; [ "$status" -eq 1 ]
+  # el consumidor completo de control-epoch (tres claves fijas) y la instalación de bats pasan
+  later '      - name: bats\n        run: |\n          git clone --depth 1 --branch v1.9.0 https://github.com/bats-core/bats-core.git /tmp/bats\n          test "$(git -C /tmp/bats rev-parse HEAD)" = 6636e2c2ef5ffe361535cb45fc61682c5ef46b71\n          sudo /tmp/bats/install.sh /usr/local\n'; [ "$status" -eq 0 ]
+  later '      - env:\n          CONTROL_EPOCH_REPO: ${{ github.workspace }}/base\n          CONTROL_EPOCH_BASE: ${{ github.event.pull_request.base.sha }}\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats base/tests/test-control-epoch-monotonic.bats\n'; [ "$status" -eq 0 ]
 }
 
 @test "AC-6 misma ruta: fetch y rev-parse con rutas -C distintas, o -C solo en uno, fallan; iguales pasan (r1 P2-1)" {
