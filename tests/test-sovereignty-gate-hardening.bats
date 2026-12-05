@@ -94,6 +94,7 @@ PY
 }
 
 @test "base64 (control): 3000 bloques sin clave permiten en menos de 5 s" {
+  fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"below_threshold"}'
   many_blobs 3000 "$BATS_TEST_TMPDIR/c.txt"
   start=$SECONDS
   run gate_file "$WS/docs/x.md" "$BATS_TEST_TMPDIR/c.txt"
@@ -150,6 +151,37 @@ PY
   fake_daemon '{"verdict":"BLOCK","entities":[{"type":"EMAIL","text":"a@b.c"}]}'
   run gate "$WS/docs/x.md" "$LONG_TEXT"
   [ "$status" -eq 2 ]
+}
+
+@test "daemon: una respuesta que no es JSON con veredicto ALLOW no omite el clasificador (P1)" {
+  fake_daemon 'ALLOW pero sin forma de veredicto'
+  fake_classifier '{"label":"confidential","confidence":0.99,"deterministic_matches":[]}' '{"action":"BLOCK","reason":"confidential"}'
+  run gate "$WS/docs/x.md" "$LONG_TEXT"
+  [ "$status" -eq 2 ]
+}
+
+@test "daemon: un JSON sin campo verdict no omite el clasificador (P1)" {
+  fake_daemon '{"ok":true}'
+  fake_classifier '{"label":"confidential","confidence":0.99,"deterministic_matches":[]}' '{"action":"BLOCK","reason":"confidential"}'
+  run gate "$WS/docs/x.md" "$LONG_TEXT"
+  [ "$status" -eq 2 ]
+}
+
+@test "clasificador ausente: contenido largo en destino N1 bloquea, no continúa (P1)" {
+  run gate "$WS/docs/x.md" "$LONG_TEXT"
+  [ "$status" -eq 2 ]
+}
+
+@test "clasificador sin permiso de ejecución: bloquea (P1)" {
+  fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"x"}'
+  chmod -x "$WS/scripts/sovereignty-decide.sh"
+  run gate "$WS/docs/x.md" "$LONG_TEXT"
+  [ "$status" -eq 2 ]
+}
+
+@test "clasificador ausente (control): contenido corto sigue permitiendo" {
+  run gate "$WS/docs/x.md" "corto"
+  [ "$status" -eq 0 ]
 }
 
 # ── 3. Exención por .gitignore ante errores de git ──────────────────────────

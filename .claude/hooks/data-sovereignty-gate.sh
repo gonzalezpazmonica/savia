@@ -200,7 +200,12 @@ if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
         exit 2
       fi
     fi
-    DAEMON_DECIDED=true
+    # Solo un veredicto bien formado (objeto JSON con verdict ALLOW/WARN) cuenta como decisión del
+    # daemon. Cualquier otra respuesta (texto libre, JSON sin verdict, otro proceso en el puerto)
+    # no omite el clasificador local: fallo cerrado.
+    if printf '%s' "$RESULT" | jq -e 'type == "object" and ((.verdict // "") | IN("ALLOW","WARN"))' >/dev/null 2>&1; then
+      DAEMON_DECIDED=true
+    fi
   fi
 fi
 
@@ -325,7 +330,11 @@ EMIT="$PROJECT_DIR/scripts/otel-emit.sh"
 # Con el bash que ejecuta este hook: el primero del PATH de confianza puede ser otro (en macOS,
 # /bin/bash 3.2, que no entiende ${x^^} y deja al clasificador sin salida).
 HOOK_BASH="${BASH:-bash}"
-if [[ "$DAEMON_DECIDED" != "true" ]] && [[ -x "$CLASSIFY" ]] && [[ -x "$DECIDE" ]] && [[ ${#NORM_CONTENT} -gt 50 ]]; then
+if [[ "$DAEMON_DECIDED" != "true" ]] && [[ ${#NORM_CONTENT} -gt 50 ]]; then
+  # Fallo cerrado: sin los dos scripts ejecutables no hay clasificación y no se puede dar por bueno.
+  if [[ ! -x "$CLASSIFY" ]] || [[ ! -x "$DECIDE" ]]; then
+    block_fallback "classifier_unavailable"
+  fi
   # El clasificador lee solo los primeros 20 000 caracteres (su propio tope de contexto); el resto
   # ya lo han recorrido las regex deterministas de arriba.
   CLASS_OUT=$(printf '%s' "${NORM_CONTENT:0:20000}" | "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null)
