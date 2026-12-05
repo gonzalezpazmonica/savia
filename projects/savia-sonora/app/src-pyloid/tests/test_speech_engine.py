@@ -4,11 +4,13 @@ Cold cache: nothing is downloaded and no socket is opened; the worker says
 «falta el modelo de voz». Real Kokoro is opt-in and only when cached.
 """
 
+import importlib.util
 import os
 import socket
 
 import numpy as np
 import pytest
+from services.conversation import speech_engine
 from services.conversation.speech_engine import (
     DeterministicEngine,
     EngineFailed,
@@ -74,6 +76,8 @@ def test_kokoro_synthesize_without_load_fails_closed():
 
 def test_cold_cache_does_not_download_and_reports_missing_model(tmp_path, no_network, monkeypatch):
     monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    # Con kokoro instalado: sin él, el motivo es otro (test siguiente).
+    monkeypatch.setattr(speech_engine, "kokoro_installed", lambda: True, raising=False)
     assert kokoro_cached(tmp_path) is False
     engine = KokoroEngine(cache_dir=tmp_path)
     with pytest.raises(ModelMissing) as exc:
@@ -90,6 +94,27 @@ def test_cold_cache_does_not_download_and_reports_missing_model(tmp_path, no_net
         {"reason": "model-missing", "message": "falta el modelo de voz"}
     ]
     assert no_network == []
+
+
+def test_without_kokoro_installed_the_voice_fails_without_asking_for_the_model(
+    tmp_path, no_network, monkeypatch
+):
+    # Revisión #1682 P2-6: con Python 3.13+ el marcador de pyproject deja kokoro
+    # fuera. Pedir «falta el modelo de voz» haría descargar cientos de MB para
+    # acabar en «no tengo voz»: el motivo se dice antes de mirar la caché.
+    real_find_spec = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec",
+                        lambda name, *a: None if name == "kokoro" else real_find_spec(name, *a))
+    with pytest.raises(EngineFailed, match=r"kokoro.*Python < 3\.13"):
+        KokoroEngine(cache_dir=tmp_path).load()
+
+    rec = Recorder()
+    clock = FakeClock()
+    core = TtsCore(KokoroEngine(cache_dir=tmp_path), FakeSink(clock), rec, clock=clock)
+    core.load()
+    assert rec.of("speech-unavailable") == [{"reason": "engine-failed", "message": "no tengo voz"}]
+    assert list(tmp_path.iterdir()) == [] and no_network == []
+    assert getattr(speech_engine, "kokoro_installed", lambda: None)() is False
 
 
 def test_kokoro_cached_requires_weights_config_and_voice(tmp_path):

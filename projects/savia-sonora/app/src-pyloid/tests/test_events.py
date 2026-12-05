@@ -1,7 +1,7 @@
 """SE-537 S1 — los eventos de conversación viajan por ui_event_bridge.
 
 Todo nombre que emite la sesión o el controlador tiene que estar en la lista
-que main.py registra en el puente; un nombre fuera de la lista se perdería
+que app_main.py registra en el puente; un nombre fuera de la lista se perdería
 en silencio (contrato del puente: sin handler, se descarta)."""
 
 import re
@@ -44,7 +44,7 @@ def test_required_s1_events_exist():
 
 
 def test_main_registers_the_shared_list():
-    main = (SRC / "main.py").read_text(encoding="utf-8")
+    main = (SRC / "app_main.py").read_text(encoding="utf-8")
     assert "from services.conversation.events import UI_EVENTS" in main
     assert "for _conversation_event in UI_EVENTS:" in main
     assert "_bridge.on(_conversation_event" in main

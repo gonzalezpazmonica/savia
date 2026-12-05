@@ -1,6 +1,6 @@
 from typing import Optional
-from pyloid.rpc import PyloidRPC, RPCContext
-from app_controller import get_controller
+from pyloid.rpc import PyloidRPC, RPCContext, RPCError
+from app_controller import SettingsRejected, get_controller
 from services.logger import get_logger
 from services.model_manager import get_model_manager
 import threading
@@ -106,7 +106,12 @@ async def update_settings(
     old_settings = controller.get_settings()
     was_onboarding_complete = old_settings.get("onboardingComplete", False)
 
-    result = controller.update_settings(**kwargs)
+    try:
+        result = controller.update_settings(**kwargs)
+    except SettingsRejected as rejected:
+        # SE-537 #1682 P2-2/P2-3: the reason reaches the window; pyloid would
+        # otherwise reply only «Server error: SettingsRejected».
+        raise RPCError(str(rejected)) from rejected
 
     # If onboarding JUST NOW completed (was false, now true), trigger the callback
     if onboardingComplete is True and not was_onboarding_complete and _on_onboarding_complete:
@@ -126,7 +131,8 @@ async def validate_hotkey(hotkey: str, excludeCurrent: Optional[str] = None):
 
     Args:
         hotkey: The hotkey string to validate (e.g., "ctrl+shift+r")
-        excludeCurrent: Field to exclude from conflict check ("holdHotkey" or "toggleHotkey")
+        excludeCurrent: Field to exclude from conflict check ("holdHotkey",
+            "toggleHotkey" or "conversationHotkey")
 
     Returns:
         {"valid": bool, "error": str or None, "conflicts": bool, "normalized": str}
@@ -154,6 +160,15 @@ async def validate_hotkey(hotkey: str, excludeCurrent: Optional[str] = None):
     elif excludeCurrent != "toggleHotkey" and are_hotkeys_conflicting(normalized, settings.get("toggleHotkey", "")):
         conflicts = True
         conflict_with = "Toggle Mode"
+    elif (
+        excludeCurrent != "conversationHotkey"
+        and settings.get("conversationHotkeyEnabled", False)
+        and are_hotkeys_conflicting(normalized, settings.get("conversationHotkey", ""))
+    ):
+        # SE-537: only an enabled conversation hotkey blocks a dictation one;
+        # when off it never fires, so it must not get in the way.
+        conflicts = True
+        conflict_with = "Conversation"
 
     return {
         "valid": not conflicts,

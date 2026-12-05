@@ -1,6 +1,6 @@
 """Nombres de los eventos de conversación (SE-537 S1).
 
-main.py registra cada uno en ui_event_bridge y los reparte a la ventana
+app_main.py registra cada uno en ui_event_bridge y los reparte a la ventana
 principal y al popup como CustomEvent de `document`. La vista
 (`src/lib/conversation/`) y la cara (SE-538) escuchan estos mismos nombres.
 """

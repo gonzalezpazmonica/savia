@@ -13,7 +13,9 @@ There is no cloud fallback anywhere in this module, by design.
 
 from __future__ import annotations
 
+import importlib.util
 import os
+import sys
 from pathlib import Path
 from typing import Protocol
 
@@ -113,6 +115,11 @@ def kokoro_cached(cache_dir=None, voice="ef_dora") -> bool:
     return kokoro_snapshot(cache_dir, voice) is not None
 
 
+def kokoro_installed() -> bool:
+    """kokoro 0.9.4 needs Python < 3.13; pyproject installs it only there."""
+    return importlib.util.find_spec("kokoro") is not None
+
+
 class KokoroEngine:
     name = "kokoro"
     sample_rate = 24000
@@ -127,6 +134,13 @@ class KokoroEngine:
         self._voice_path = None
 
     def load(self) -> None:
+        # Before the cache: without the package, «falta el modelo de voz»
+        # would send the person to download weights that can never be used.
+        if not kokoro_installed():
+            raise EngineFailed(
+                "kokoro is not installed: kokoro 0.9.4 needs Python < 3.13, "
+                f"this is Python {sys.version_info.major}.{sys.version_info.minor}"
+            )
         snap = kokoro_snapshot(self.cache_dir, self.voice)
         if snap is None:
             raise ModelMissing(f"Kokoro weights or voice {self.voice} not in local cache")

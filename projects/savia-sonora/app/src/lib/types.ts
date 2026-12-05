@@ -1,3 +1,5 @@
+export type HotkeyField = "holdHotkey" | "toggleHotkey" | "conversationHotkey";
+
 export interface Settings {
   language: string;
   model: string;
@@ -15,6 +17,11 @@ export interface Settings {
   holdHotkeyEnabled: boolean;
   toggleHotkey: string;
   toggleHotkeyEnabled: boolean;
+  // Conversation with the Claude session (SE-537): off until the person
+  // writes the Savia workspace directory.
+  conversationHotkey?: string;
+  conversationHotkeyEnabled?: boolean;
+  conversationWorkspaceDir?: string;
   // Conversation with Savia (SE-537): text is always kept locally; audio
   // only if the person turns it on.
   conversationSaveAudio?: boolean;

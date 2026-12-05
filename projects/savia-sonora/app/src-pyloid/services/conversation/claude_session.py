@@ -17,7 +17,8 @@ Reglas que este módulo garantiza:
 - Si el proceso muere, el turno en curso termina con error y se publica
   `session-offline`. El siguiente turno reinicia el proceso (con `--resume`
   para mantener la sesión) hasta `max_restarts` veces seguidas sin un turno
-  correcto; después se rinde sin bucle.
+  correcto: como mucho 1 + `max_restarts` arranques (el primero no es un
+  reinicio); después se rinde sin bucle.
 
 Eventos (`emit(name, payload)`): turn-started, text-delta, tool-running,
 turn-finished, permission-needed, session-offline, execution-cancel-requested,

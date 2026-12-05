@@ -46,12 +46,37 @@ Punta a punta (`TestEndToEnd`) con la sesión falsa: se pulsa el atajo y sale el
 - `turbo` (`mobiuslabsgmbh/faster-whisper-large-v3-turbo`): se da por hecho que trae `tokenizer.json` como los de Systran; no se ha comprobado sin red.
 - Transcribir una reunión con la caché fría: `services/recording/controller.py` (trabajo `transcribe`) llama a `load_model` sin mirar la caché, así que con red baja el modelo sin pedirlo. Viene de antes de esta rama y el AC habla de la conversación; queda pendiente.
 
+## Riesgos aceptados por diseño (revisión de seguridad de la #1682)
+
+- Nivel de lo dicho: todo lo que Whisper transcribe va a la sesión de Claude en la nube, sin filtro de nivel antes de `send_turn`. Equivale a escribirlo, con el aviso «esto se envía a tu sesión de Claude», pero hablando es más fácil decir un dato N3+ que no se teclearía. Mejora propuesta: pasar el texto por el detector local de PII/N3 antes de enviar.
+- Herramientas ya permitidas: las reglas `allow` del espacio de trabajo valen también en esta sesión, así que un turno mal transcrito puede usarlas sin que la persona lo vea antes. Sonora nunca concede permisos nuevos (`can_use_tool` siempre `deny`). Mejora propuesta: `--disallowedTools` o una lista más corta para el modo voz.
+- Directorio de trabajo: `conversationWorkspaceDir` se cambia por RPC; desde la revisión r1 de la #1682 (P2-3) el backend exige una ruta absoluta a una carpeta existente con `.claude/`, pero no confirma con la persona; `claude -p` carga el `.claude/settings.json` de ese directorio, con sus hooks. Con el renderer local y empaquetado, el riesgo es bajo. Mejora propuesta: confirmar el cambio en una ventana nativa.
+
+## Cómo se enciende la conversación
+
+Viene apagada. En Ajustes → Behavior → «Conversación con Savia»:
+
+1. Escribe en «Directorio de Savia» la ruta absoluta de la carpeta donde abres Claude Code con Savia y pulsa «Guardar directorio». Si no existe o no tiene `.claude/`, Ajustes la rechaza y dice por qué. Sin directorio, el interruptor no se puede encender.
+2. Enciende «Conversar con Savia».
+3. El atajo por defecto es Alt+Win (Option+Cmd en el Mac). Para cambiarlo, pulsa sobre él y marca el nuevo; si choca con un atajo de dictado, Ajustes lo rechaza. También rechaza encender la conversación, o un atajo de dictado, si el atajo guardado choca con otro encendido, y muestra el motivo.
+
+Tests: `SettingsTab.conversation.test.tsx`, `tests/test_conversation_hotkey_validation.py` y `tests/test_conversation_settings_guard.py`.
+
+## Dependencias del lock (revisión de la #1682)
+
+- Al declarar `kokoro==0.9.4`, uv re-resolvió el lock: `pyobjc-core` y `pyobjc-framework-{applicationservices,cocoa,coretext,quartz}` suben de 12.1 a 13.1 (versión mayor), `huggingface-hub` de 1.12.0 a 1.33.0 (acotado a `<2`), `hf-xet` de 1.4.3 a 1.8.0 y `click` de 8.3.3 a 8.5.1. El permiso de Accesibilidad (`hotkey_macos.py`, `AXIsProcessTrustedWithOptions`) depende de pyobjc y solo se ha probado con dobles: queda en la lista del Mac (punto 7).
+- En Linux, kokoro trae torch con CUDA 13 (`nvidia-*-cu13`, `triton`) junto a las bibliotecas cu12 de faster-whisper: varios GB más por `uv sync` y dos generaciones de CUDA en el mismo venv. No rompe nada (pytest pasa). Mejora propuesta: torch de solo CPU para la voz.
+- La superficie crece (torch, transformers, spaCy, phonemizer). Todo viene de PyPI con `sha256`. Antes de fusionar: pasar `dependency-scanner` (Trivy) sobre `uv.lock`. Sin hacer a 2026-12-01: Trivy no está instalado en la máquina de la revisión ni en la de los arreglos, y aquí no se instalan dependencias; lo pasa la operadora antes del grant.
+- Python: `requires-python = ">=3.10"` y `kokoro==0.9.4; python_version < '3.13'`. Con 3.13 o posterior la instalación sale sin kokoro y sin aviso en `uv sync`; en uso, la voz dice «no tengo voz» desde el primer turno y ya no pide descargar el modelo de voz (`kokoro_installed()`, `tests/test_speech_engine.py`). Acotar `requires-python` a `<3.13` re-resolvería el lock entero: decisión pendiente de la operadora.
+
 ## Pendiente, solo en el Mac
 
 1. Arrancar Sonora en macOS: Pyloid, Qt WebEngine y micrófono. Los atajos van por `services/hotkey_macos.py` (pynput y Quartz); lo que falta probar de ellos está en `p3-atajos-macos.md`.
 2. Sesión real con `claude`: comprobar que el `text-delta` llega por partes, que el `interrupt` por stdin corta el turno real en ~10 ms (medido solo en Linux, 2.1.330) y que sin red llega `api_retry`.
-3. Voz real con Kokoro y `SoundDeviceSink`: la frase sin red se oye; «Parar trabajo» corta el audio en un bloque (40 ms); hace falta `freeze_support()` en la build.
+3. Voz real con Kokoro y `SoundDeviceSink`: la frase sin red se oye; «Parar trabajo» corta el audio en un bloque (40 ms). `main.py` ya es un lanzador con guarda `__main__` y `freeze_support()` (`tests/test_entrypoint.py`, con spawn real); falta verlo en la build congelada. `kokoro==0.9.4` va declarado y en `uv.lock`: falta un `uv sync` limpio en el Mac.
 4. Latencia de la primera frase y desfase de la boca, medidos con audio real.
 5. Barge-in con el eco del altavoz: la boca no debe moverse con el micrófono.
 6. Caché fría de verdad: con `~/.cache/huggingface/hub` sin el modelo de Whisper, abrir Sonora no descarga nada y sale «Falta el modelo de voz»; al pulsar Descargar (o en Ajustes) se baja y, al terminar, la conversación funciona sin reiniciar.
-7. Guardar: tras una conversación real, `~/.savia/transcriptor/conversaciones/<fecha>/conversacion.md` tiene los turnos y, con el ajuste activado, los `turno-NNN.wav` se oyen bien (frecuencia y canales del micrófono del Mac).
+7. pyobjc 13.1: el aviso de Accesibilidad y los atajos con Quartz funcionan con la versión que trae el lock (antes 12.1). Si falla, fijar `pyobjc<13` hasta arreglarlo.
+8. Encender la conversación desde Ajustes como arriba, sin tocar el JSON, y que Option+Cmd abra un turno.
+9. Guardar: tras una conversación real, `~/.savia/transcriptor/conversaciones/<fecha>/conversacion.md` tiene los turnos y, con el ajuste activado, los `turno-NNN.wav` se oyen bien (frecuencia y canales del micrófono del Mac).
