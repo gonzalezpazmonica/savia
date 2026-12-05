@@ -106,6 +106,15 @@ const FLOOR_RULES: Array<{ rx: RegExp; msg: string }> = [
     msg: "Cannot push directly to origin/main or origin/master. Use a feature branch and PR.",
   },
   {
+    // Any refspec whose destination is main/master (`HEAD:main`, `x:refs/heads/main`, `+main`, bare `main`), also
+    // inside quoted text piped to an interpreter. `main-fix` and `feature/main` do not match.
+    rx: new RegExp(
+      String.raw`${GITSUB}push${S}+[^;&|\n]*(?:^|[${WS}:+"'])(?:refs/heads/|heads/|refs/remotes/[^/\s]+/)?(?:main|master)(?![\w./-])`,
+      "im",
+    ),
+    msg: "Cannot push a refspec to main/master. Use a feature branch and PR.",
+  },
+  {
     rx: new RegExp(String.raw`${GITSUB}reset${S}+--hard`, "im"),
     msg: "git reset --hard blocked. It destroys working directory changes.",
   },
