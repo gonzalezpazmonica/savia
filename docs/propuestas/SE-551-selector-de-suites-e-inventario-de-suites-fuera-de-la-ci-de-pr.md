@@ -37,7 +37,7 @@ La consecuencia es la misma en los dos casos: un cambio en una pieza de autorida
 
 Sin confirmar por la operadora. No aprueban nada.
 
-1. Son las 9:00, una PR añade `tests/bats/test-nuevo.bats` y el guion que prueba. La CI de PR no la ejecuta porque `.deps.json` no la conoce. La PR se fusiona en verde sin que su propio test haya corrido una vez en CI.
+1. Son las 9:00, una PR cambia un guion de una pieza de autoridad y no toca su suite, que no está mapeada en `.deps.json` ni tiene paso en `ci.yml`. El check obligatorio sale verde y la suite solo corre de noche. (El caso de una suite nueva o modificada que `.deps.json` no conoce ya lo cierra #1788: esa suite corre.)
 2. Son las 10:30, una PR cambia `scripts/workflow-hmac-check.py` y rompe un caso de `tests/python/test_workflow_hmac_check*.py`. El check obligatorio sale verde. La nocturna lo detecta 14 horas después, con otras fusiones encima.
 3. Son las 12:00, el operador pregunta «¿qué suites protegen esta pieza?». Hoy no hay un sitio donde mirar: hay que cruzar `ci.yml`, `.deps.json` y la nocturna a mano.
 4. Son las 15:00, un agente añade una suite para una pieza de autoridad y olvida el paso de `ci.yml`. Un control en la PR falla y dice «esta suite no corre en PR: añade paso o declara motivo».
@@ -85,6 +85,7 @@ Un generador `scripts/suites-inventory.py --check` recorre `tests/` y los pasos 
 - una suite existe en `tests/` y no está en el inventario;
 - una suite con `authority: true` tiene `ci_step: nightly-only`;
 - una suite declara un `ci_step` que no existe en `ci.yml` o en el selector;
+- una suite de autoridad (`authority: true`) con `ci_step: selector` no tiene su pieza mapeada a la suite en `tests/bats/.deps.json` (o un paso explícito en `ci.yml`): sin mapeo, cambiar la pieza no dispara la suite;
 - una excepción `nightly-only` no lleva `reason`.
 
 Fail-closed: inventario ilegible, `ci.yml` ilegible o error del generador es fallo, nunca «sin hallazgos».
@@ -102,7 +103,7 @@ La primera ejecución produce un informe, no una lista final: cuántas suites ha
 Casos positivos:
 
 - **AC-1.** Regresión de #1788: una PR de prueba que añade `tests/bats/test-x.bats` sin entrada en `.deps.json` ve esa suite en la selección y la ejecuta (comprobado con `ci-select-bats.sh --base`); sigue siendo así tras esta spec.
-- **AC-2.** Una PR de prueba que cambia solo el código de una pieza de autoridad (`authority: true`) o de una pieza cuya suite tiene paso explícito en `ci.yml`, sin tocar la suite, ejecuta esa suite en la CI de PR (el caso que #1788 no cubre). Las suites no de autoridad declaradas `nightly-only` con motivo, o con `ci_step: selector` sin mapeo en `.deps.json`, quedan fuera de esta promesa: D3 no las fuerza a PR.
+- **AC-2.** Una PR de prueba que cambia solo el código de una pieza de autoridad (`authority: true`) o de una pieza cuya suite tiene paso explícito en `ci.yml`, sin tocar la suite, ejecuta esa suite en la CI de PR (el caso que #1788 no cubre). Solo quedan fuera de esta promesa las suites no de autoridad declaradas `nightly-only` con motivo, o las no de autoridad cuyo selector no tiene mapeo en `.deps.json`: D3 no las fuerza a PR. Una suite de autoridad nunca queda fuera: D3 exige su mapeo o su paso.
 - **AC-3.** `suites-inventory.py --check` sobre el repositorio con el inventario completo sale 0 y lista las excepciones nocturnas con su motivo.
 - **AC-4.** Con los tests de `workflow-hmac-check` ya en main, un fallo introducido en `scripts/workflow-hmac-check.py` pone en rojo el check de PR, no solo la nocturna.
 

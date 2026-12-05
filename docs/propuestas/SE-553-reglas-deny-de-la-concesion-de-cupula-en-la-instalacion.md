@@ -72,6 +72,7 @@ respuesta: pendiente
 - No añade las reglas por una vía silenciosa (hook, actualización, arranque).
 - No convierte un hallazgo en cambio de configuración: es propuesta (investigación = propuesta, `autonomous-safety`).
 - No sustituye la guarda del propio guion ni el sandbox del sistema operativo.
+- No cubre las escrituras por servidores MCP ni por plugins o hooks: quedan fuera del sandbox y se declaran como límite abierto.
 - No cubre configuraciones de otros frontends distintos del documentado (ver Preguntas).
 
 ## Diseño propuesto
@@ -94,7 +95,7 @@ Ambos llaman a D2. Si falta algo, muestran las reglas que faltan con su `razon`,
 
 ### D5. Límite declarado
 
-La documentación de la concesión enlaza a esta spec y repite el límite: la concesión está protegida por estas reglas y por nada más en la configuración; una instalación sin ellas no tiene esa protección.
+La documentación de la concesión enlaza a esta spec y repite el límite: con solo las reglas, la concesión está protegida contra escrituras directas; contra las indirectas hace falta además la condición de sandbox de D6, y las vías por MCP y por plugins o hooks quedan fuera de ambas (límite abierto). Una instalación sin las reglas no tiene ni la protección directa.
 
 ### D6. Control del sandbox para las vías indirectas
 
