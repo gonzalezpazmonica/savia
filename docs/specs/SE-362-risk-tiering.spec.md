@@ -215,25 +215,35 @@ Ningún otro camino crea un OK externo. Un fichero de veredicto escrito a mano n
    `AGENTS.md` de la rama como instrucciones (sería inyección de la propia PR); si la versión del CLI
    usa otra clave, se usa la equivalente y AC-E11 lo prueba. Las opciones exactas se fijan contra
    `codex exec --help` de la versión instalada (hoy `codex-cli 0.172.0`). `external_bin` se
-   comprueba con `--version` (`^codex-cli `); un binario distinto o un `PATH` alterado no valen. Un
-   binario de prueba (`MERGE_SPRINT_EXTERNAL_BIN`) solo se acepta con `MERGE_SPRINT_TEST_MODE=1`, y en ese
-   modo `run` se niega a fusionar.
+   comprueba con `--version` y se registra su ruta configurada; `external_ok` exige ambas cosas para
+   aceptar el recibo. `MERGE_SPRINT_EXTERNAL_BIN` solo se acepta en modo prueba, que exige un
+   `MERGE_SPRINT_HOME` explícito bajo `TMPDIR`; `external_ok` rechaza versiones test-mode. El modo
+   prueba nunca escribe en el estado real y `run` se niega a fusionar.
 7. De la salida `--json` extrae el identificador de sesión (evento `thread.started`) y el modelo
    efectivo. Valida `$LAST` contra el esquema:
 
    ```json
-   {"verdict":"APPROVE|HOLD","pr":1769,"sha":"<40 hex>","p0":0,"p1":0,"p2":0,
-    "findings":[{"sev":"P0|P1|P2","file":"…","line":0,"text":"…"}]}
+   {"verdict":"APPROVE|HOLD","pr":1769,"sha":"<40 hex>","p0":0,"p1":0,"p2":0,"p2_blocking":0,
+    "findings":[{"sev":"P0|P1|P2","file":"…","line":0,"text":"…","blocking":false}]}
    ```
 
-   `pr` y `sha` deben coincidir con los pedidos. `p0 > 0` o `p1 > 0` convierte `APPROVE` en `HOLD`.
+   `pr` y `sha` deben coincidir con los pedidos. Los contadores `p0`, `p1`, `p2` y `p2_blocking`
+   deben coincidir con `findings`; un desacuerdo da `INVALID`. `p0 > 0`, `p1 > 0` o
+   `p2_blocking > 0` convierte `APPROVE` en `HOLD`. La cabeza se vuelve a leer después del diff y
+   tras la revisión; cualquier cambio aborta.
    Salida que no valida, sin sesión, con código de salida ≠ 0 o por timeout: `EXTERNAL_INVALID`, que
    no es OK (retiene igual que un HOLD).
+
 8. Copia la salida JSONL y `$LAST` a `$HOME_MS/external/` (modo 600) y añade una línea al registro
    encadenado `$HOME_MS/external.jsonl` (mismo `chain_append` que `reviews.jsonl`) con: `pr`, `sha`,
    `base_sha`, `verdict`, `p0`, `p1`, `p2`, `provider=codex`, `cli_version`, `model`, `session_id`,
    `prompt_blob`, `schema_blob`, `out_sha256` (salida JSONL completa), `last_sha256`, `exit`,
-   `duration_s`, `ts` y las rutas de las copias.
+   `duration_s`, `ts`, `cli_bin` (ruta configurada) y `prompt_sha256` (hash de los bytes del prompt
+   expandido que se envió al CLI), además de las rutas de las copias.
+
+**Límite de integridad local.** Un proceso con el mismo UID que el operador puede falsificar el
+informe y la cadena local; el registro evita alteraciones accidentales y manipulaciones de otros
+usuarios, no crea una frontera frente al mismo UID.
 
 **OK de una persona.** Vale una revisión de GitHub `APPROVED` cuyo `commit_id` sea el SHA exacto, de un
 login que (a) no es el autor del PR, (b) no es la cuenta con la que corre el sprint (`gh api user`),

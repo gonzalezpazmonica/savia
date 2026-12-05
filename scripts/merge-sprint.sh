@@ -36,6 +36,29 @@ die() { echo "merge-sprint: $*" >&2; exit "${2:-1}"; }
 is_orch() { [[ " $ORCH " == *" $1 "* ]]; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 sha() { sha256sum | cut -d' ' -f1; }
+case "${MERGE_SPRINT_TEST_MODE:-0}" in
+  0) ;;
+  1)
+    [[ -n "${MERGE_SPRINT_HOME:-}" ]] || die "modo de prueba requiere MERGE_SPRINT_HOME temporal explícito" 3
+    python3 - "${MERGE_SPRINT_HOME}" "${TMPDIR:-/tmp}" <<'PY' || die "modo de prueba requiere MERGE_SPRINT_HOME temporal explícito" 3
+from pathlib import Path
+import sys
+try:
+    home=Path(sys.argv[1])
+    tmp=Path(sys.argv[2]).resolve(strict=True)
+    user_home=Path.home().resolve(strict=True)
+    resolved=home.resolve(strict=False)
+    resolved.relative_to(tmp)
+    try: resolved.relative_to(user_home)
+    except ValueError: pass
+    else: raise ValueError("temporary state must stay outside the real home")
+    if not home.is_absolute() or resolved == tmp: raise ValueError("home must be a child of TMPDIR")
+except Exception:
+    sys.exit(1)
+PY
+    ;;
+  *) die "MERGE_SPRINT_TEST_MODE inválido: use 0 o 1" 3 ;;
+esac
 mkdir -p "$HOME_MS" && chmod 700 "$HOME_MS"
 
 policy() {  # policy <clave> → valor; fail-closed si falta el fichero o la clave
@@ -244,9 +267,9 @@ PY
 }
 
 external_ok() {  # external_ok <pr> <sha>: informe íntegro creado por external-review, APPROVE sin P0/P1/bloqueantes
-  python3 - "$EREG" "$HOME_MS/external" "$1" "$2" <<'PY'
+  python3 - "$EREG" "$HOME_MS/external" "$1" "$2" "$(policy external_bin)" <<'PY'
 import hashlib,json,os,sys
-reg,root,pr,sha=sys.argv[1],sys.argv[2],int(sys.argv[3]),sys.argv[4]
+reg,root,pr,sha,configured_bin=sys.argv[1],sys.argv[2],int(sys.argv[3]),sys.argv[4],sys.argv[5]
 try:
     prev="genesis"; found=[]
     for line in open(reg):
@@ -260,9 +283,22 @@ try:
         if os.path.dirname(parent)!=os.path.realpath(root) or not name.startswith(f"{pr}-{sha}-"): raise ValueError("report outside subcommand directory layout")
         if os.stat(parent).st_mode & 0o777 != 0o700 or os.stat(report).st_mode & 0o777 != 0o600: raise ValueError("report permissions are not private")
         if not os.path.isfile(report) or hashlib.sha256(open(report,"rb").read()).hexdigest()!=d.get("report_sha256"): raise ValueError("report hash mismatch")
+        prompt=os.path.join(parent,"prompt.txt")
+        if not os.path.isfile(prompt) or os.stat(prompt).st_mode & 0o777 != 0o600 or hashlib.sha256(open(prompt,"rb").read()).hexdigest()!=d.get("prompt_sha256"): raise ValueError("prompt hash mismatch")
         doc=json.load(open(report))
         if doc.get("sha")!=sha or doc.get("pr")!=pr or doc.get("verdict")!=d.get("verdict"): raise ValueError("report mismatch")
         if doc.get("provider")!="codex-cli" or doc.get("reviewer")!="codex" or d.get("reviewer")!="codex": raise ValueError("wrong reviewer")
+        version=d.get("cli_version",""); cli_bin=d.get("cli_bin","")
+        if not isinstance(version,str) or not __import__("re").fullmatch(r"codex-cli[ \t]+[0-9]+(?:\.[0-9]+){1,2}",version): raise ValueError("not a configured Codex CLI version")
+        if not isinstance(cli_bin,str) or not os.path.isabs(cli_bin) or os.path.realpath(cli_bin)!=os.path.realpath(configured_bin): raise ValueError("not the configured Codex CLI binary")
+        findings=doc.get("findings")
+        if not isinstance(findings,list): raise ValueError("invalid findings")
+        counts={"P0":0,"P1":0,"P2":0}; blocking=0
+        for f in findings:
+            if not isinstance(f,dict) or set(f)!={"sev","file","line","text","blocking"} or f.get("sev") not in counts or type(f.get("line")) is not int or f["line"]<0 or not isinstance(f.get("file"),str) or not isinstance(f.get("text"),str) or type(f.get("blocking")) is not bool: raise ValueError("invalid finding")
+            counts[f["sev"]]+=1
+            if f["sev"]=="P2" and f["blocking"]: blocking+=1
+        if (doc.get("p0"),doc.get("p1"),doc.get("p2"),doc.get("p2_blocking"))!=(counts["P0"],counts["P1"],counts["P2"],blocking): raise ValueError("finding counters mismatch")
         if doc.get("verdict")!="APPROVE" or any(type(doc.get(k)) is not int or doc.get(k)!=0 for k in ("p0","p1","p2_blocking")): raise ValueError("not approvable")
         found.append(d)
     sys.exit(0 if found and not any(d.get("verdict")!="APPROVE" for d in found) else 1)
@@ -288,8 +324,11 @@ PY
 }
 
 cmd_external_review() {  # external-review <pr>: solo Codex escribe informes externos
-  local pr="$1" head tier bin model timeout_min today count work prompt diff last raw report rc start finish base_sha report_hash body template schema version session_id="unavailable"
+  local pr="$1" head tier bin model timeout_min today count work prompt diff last raw report rc start finish base_sha report_hash body template schema version session_id="unavailable" invalid=0 current_head
   [[ "$pr" =~ ^[0-9]+$ ]] || die "pr inválido" 3
+  if [[ -n "${MERGE_SPRINT_EXTERNAL_BIN:-}" && "${MERGE_SPRINT_TEST_MODE:-0}" != 1 ]]; then
+    die "MERGE_SPRINT_EXTERNAL_BIN requiere MERGE_SPRINT_TEST_MODE=1" 3
+  fi
   head=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid) || die "no se pudo leer la cabeza" 4
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] || die "SHA inválido" 4
   tier=$(pr_tier "$pr"); [[ "$tier" == 4 ]] || die "external-review requiere tier 4" 3
@@ -325,20 +364,20 @@ PY
   chmod 700 "$work"
   base_sha=$(git -C "$GITROOT" rev-parse "origin/$BASE^{commit}" 2>/dev/null) || { rm -rf "$work"; die "sin base congelada" 4; }
   diff="$work/diff.patch"; prompt="$work/prompt.txt"; last="$work/last.json"; raw="$work/events.jsonl"; template="$work/review-prompt.md"; schema="$work/verdict.schema.json"
-  if [[ "${MERGE_SPRINT_TEST_MODE:-0}" == 1 ]]; then
-    cp "$ROOT/config/merge-sprint-external/review-prompt.md" "$template" && cp "$ROOT/config/merge-sprint-external/verdict.schema.json" "$schema" || die "fixtures locales ilegibles" 4
-  else
-    git -C "$GITROOT" show "origin/$BASE:config/merge-sprint-external/review-prompt.md" > "$template" || die "prompt externo no existe en origin/$BASE" 4
-    git -C "$GITROOT" show "origin/$BASE:config/merge-sprint-external/verdict.schema.json" > "$schema" || die "esquema externo no existe en origin/$BASE" 4
-  fi
+  git -C "$GITROOT" show "origin/main:config/merge-sprint-external/review-prompt.md" > "$template" || die "prompt externo no existe en origin/main" 4
+  git -C "$GITROOT" show "origin/main:config/merge-sprint-external/verdict.schema.json" > "$schema" || die "esquema externo no existe en origin/main" 4
   $GH pr diff "$pr" -R "$REPO" --patch > "$diff" || { rm -rf "$work"; die "no se pudo obtener diff" 4; }
+  current_head=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid) || { rm -rf "$work"; die "no se pudo volver a leer la cabeza tras el diff" 4; }
+  [[ "$current_head" == "$head" ]] || { rm -rf "$work"; die "la cabeza de la PR cambió después de obtener el diff" 4; }
   sed -e "s/{{PR}}/$pr/g" -e "s/{{SHA}}/$head/g" -e "s/{{BASE_SHA}}/$base_sha/g" -e "s|{{DIFF_FILE}}|$diff|g" \
-    "$ROOT/config/merge-sprint-external/review-prompt.md" > "$prompt" || { rm -rf "$work"; die "prompt no legible" 4; }
+    "$template" > "$prompt" || { rm -rf "$work"; die "prompt no legible" 4; }
   start=$(date +%s)
   timeout "${timeout_min}m" "$bin" exec --json -m "$model" -s read-only -C "$ROOT" \
     -c project_doc_max_bytes=0 --output-schema "$schema" \
     -o "$last" - < "$prompt" > "$raw" 2> "$work/stderr.log"
   rc=$?; finish=$(date +%s)
+  current_head=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid) || { rm -rf "$work"; die "no se pudo volver a leer la cabeza tras Codex" 4; }
+  [[ "$current_head" == "$head" ]] || { rm -rf "$work"; die "la cabeza de la PR cambió durante la revisión" 4; }
   if (( rc == 0 )) && python3 - "$last" "$pr" "$head" <<'PY'
 import json,sys
 try:
@@ -346,8 +385,13 @@ try:
  assert d["pr"]==int(sys.argv[2]) and d["sha"]==sys.argv[3]
  assert d["verdict"] in ("APPROVE","HOLD") and all(type(d[k]) is int and d[k]>=0 for k in ("p0","p1","p2","p2_blocking"))
  assert isinstance(d["findings"],list)
+ counts={"P0":0,"P1":0,"P2":0}; blocking=0
  for f in d["findings"]:
-  assert set(f)=={"sev","file","line","text"} and f["sev"] in ("P0","P1","P2") and type(f["line"]) is int and f["line"]>=0 and isinstance(f["file"],str) and isinstance(f["text"],str)
+  assert set(f)=={"sev","file","line","text","blocking"} and f["sev"] in ("P0","P1","P2") and type(f["line"]) is int and f["line"]>=0 and isinstance(f["file"],str) and isinstance(f["text"],str) and type(f["blocking"]) is bool
+  counts[f["sev"]]+=1
+  if f["sev"]=="P2" and f["blocking"]: blocking+=1
+ if (d["p0"],d["p1"],d["p2"],d["p2_blocking"])!=(counts["P0"],counts["P1"],counts["P2"],blocking):
+  d["verdict"]="INVALID"; json.dump(d,open(sys.argv[1],"w"),sort_keys=True)
 except Exception: sys.exit(1)
 PY
   then
@@ -363,12 +407,24 @@ PY
     ) || rc=1
   else
     rc=1
+    if python3 - "$last" <<'PY'
+import json,sys
+try: sys.exit(0 if json.load(open(sys.argv[1])).get("verdict")=="INVALID" else 1)
+except Exception: sys.exit(1)
+PY
+    then invalid=1; rc=0; fi
   fi
   if (( rc != 0 )); then
     report="$work/report.json"
     python3 - "$report" "$pr" "$head" "$rc" "$start" "$finish" <<'PY'
 import json,sys
 json.dump({"pr":int(sys.argv[2]),"sha":sys.argv[3],"verdict":"HOLD","p0":0,"p1":0,"p2":0,"p2_blocking":1,"provider":"codex-cli","reviewer":"codex","error":"invalid or failed CLI output","exit":int(sys.argv[4])},open(sys.argv[1],"w"),sort_keys=True)
+PY
+  elif (( invalid )); then
+    python3 - "$last" "$work/report.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1])); d["verdict"]="INVALID"; d["provider"]="codex-cli"; d["reviewer"]="codex"
+json.dump(d,open(sys.argv[2],"w"),sort_keys=True)
 PY
   else
     python3 - "$last" "$work/report.json" <<'PY'
@@ -386,9 +442,9 @@ PY
   rmdir "$work" || die "directorio temporal de revisión no vacío"
   report="$final_dir/report.json"
   report_hash=$(sha < "$report")
-  body=$(python3 - "$pr" "$head" "$report" "$report_hash" "$start" "$finish" "$session_id" "$version" "$model" <<'PY'
+  body=$(python3 - "$pr" "$head" "$report" "$report_hash" "$start" "$finish" "$session_id" "$version" "$model" "$bin" "$final_dir/prompt.txt" <<'PY'
 import json,sys,datetime,hashlib
-a=sys.argv[1:]; print(json.dumps({"ts":datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),"pr":int(a[0]),"sha":a[1],"verdict":json.load(open(a[2])).get("verdict"),"report":a[2],"report_sha256":a[3],"duration_s":int(a[5])-int(a[4]),"reviewer":"codex","session_id":a[6],"cli_version":a[7],"model":a[8],"prompt_sha256":hashlib.sha256(open(a[2].replace("report.json","review-prompt.md"),"rb").read()).hexdigest(),"schema_sha256":hashlib.sha256(open(a[2].replace("report.json","verdict.schema.json"),"rb").read()).hexdigest()},sort_keys=True,separators=(",",":")))
+a=sys.argv[1:]; print(json.dumps({"ts":datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),"pr":int(a[0]),"sha":a[1],"verdict":json.load(open(a[2])).get("verdict"),"report":a[2],"report_sha256":a[3],"duration_s":int(a[5])-int(a[4]),"reviewer":"codex","session_id":a[6],"cli_version":a[7],"model":a[8],"cli_bin":a[9],"prompt_sha256":hashlib.sha256(open(a[10],"rb").read()).hexdigest(),"schema_sha256":hashlib.sha256(open(a[2].replace("report.json","verdict.schema.json"),"rb").read()).hexdigest()},sort_keys=True,separators=(",",":")))
 PY
   ) || die "no se pudo codificar el informe" 4
   chain_append "$EREG" "$body" || die "no se pudo registrar el informe externo" 4
