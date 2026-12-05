@@ -44,7 +44,7 @@ path_farm() {
     for f in "$d"/*; do
       b="${f##*/}"
       [[ "$b" =~ ^($excl)$ ]] && continue
-      [[ -e "$dest/$b" || -L "$dest/$b" ]] || ln -s "$f" "$dest/$b"
+      [[ -e "$dest/$b" || -L "$dest/$b" ]] || ln -s "$f" "$dest/$b" || return 1
     done
   done
 }
