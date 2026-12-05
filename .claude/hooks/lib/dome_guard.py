@@ -1145,7 +1145,9 @@ def grant_mention_is_read(cmds: list[dict]) -> bool:
                 if args[i] != "-C" or i + 1 >= len(args):
                     return False
                 i += 2
-            if i >= len(args) or args[i] not in GIT_READ or any(a.startswith("--output") for a in args[i:]):
+            # `-O<orden>` / `--open-files-in-pager=<orden>` (git grep) ejecutan la orden por la shell (r1 P1-1).
+            if i >= len(args) or args[i] not in GIT_READ or any(
+                    a.startswith(("--output", "-O", "--open-files-in-pager")) for a in args[i:]):
                 return False
         elif prog in ("bats", "pytest"):
             if not all(test_file(a) for a in args[1:]):
