@@ -58,10 +58,19 @@ pqc_probe() {
   if ! openssl list -tls-groups 2>/dev/null | grep -qi 'X25519MLKEM768'; then
     PQC_REASON="el openssl local no soporta ML-KEM (X25519MLKEM768); hace falta OpenSSL 3.5 o superior"; return
   fi
-  local out="" t=""
-  command -v timeout &>/dev/null && t="timeout 15"
-  out=$($t openssl s_client -connect "${HOST}:${PORT}" -tls1_3 \
-    -groups X25519MLKEM768:X25519 </dev/null 2>&1) || true
+  local out="" limit="${PQC_TIMEOUT:-15}"
+  [[ "$limit" =~ ^[1-9][0-9]{0,3}$ ]] || limit=15
+  local tmp; tmp=$(mktemp)
+  # Límite propio (sin depender de «timeout»): un servidor mudo no cuelga el paso.
+  openssl s_client -connect "${HOST}:${PORT}" -tls1_3 \
+    -groups X25519MLKEM768:X25519 </dev/null >"$tmp" 2>&1 &
+  local pid=$! waited=0
+  while kill -0 "$pid" 2>/dev/null && (( waited < limit * 10 )); do
+    sleep 0.1; waited=$((waited+1))
+  done
+  if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; fi
+  wait "$pid" 2>/dev/null || true
+  out=$(cat "$tmp"); find "$tmp" -delete
   # openssl 3.5 imprime «Negotiated TLS1.3 group» solo con grupos nuevos (híbridos);
   # con un grupo clásico lo da en «Peer Temp Key: X25519, 253 bits» o «ECDH, secp256r1, ...».
   PQC_GROUP=$(printf '%s\n' "$out" | sed -n 's/^Negotiated TLS1\.3 group: *\([A-Za-z0-9_-]*\).*/\1/p' | head -1)

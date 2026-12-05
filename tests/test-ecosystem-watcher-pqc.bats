@@ -58,7 +58,8 @@ report() { ls "$T"/output/research-skills-update-*.md | head -1; }
   [ "$status" -eq 0 ]
   grep -q 'no evaluado' "$(report)"
   grep -q '^- pqc endpoints: no evaluado' "$(report)"
-  ! grep -q 'pqc endpoints checked: 0' "$(report)"
+  run grep -q 'pqc endpoints checked: 0' "$(report)"
+  [ "$status" -eq 1 ]
   [ ! -e "$FAKE_CALLS" ]
 }
 
@@ -68,7 +69,8 @@ report() { ls "$T"/output/research-skills-update-*.md | head -1; }
   [ "$status" -eq 0 ]
   grep -q 'no aplicable en CI: los endpoints son locales' "$(report)"
   grep -q '^- pqc endpoints: no aplicable en CI' "$(report)"
-  ! grep -q 'pqc endpoints checked' "$(report)"
+  run grep -q 'pqc endpoints checked' "$(report)"
+  [ "$status" -eq 1 ]
   [ ! -e "$FAKE_CALLS" ]
 }
 
@@ -84,7 +86,8 @@ report() { ls "$T"/output/research-skills-update-*.md | head -1; }
   run env -u GITHUB_ACTIONS -u CI REPO_ROOT="$T" PQC_ENDPOINTS_FILE="$T/endpoints.txt" bash "$WATCH"
   [ "$status" -eq 0 ]
   grep -q '^- pqc endpoints: no evaluado' "$(report)"
-  ! grep -q 'pqc endpoints checked: 0' "$(report)"
+  run grep -q 'pqc endpoints checked: 0' "$(report)"
+  [ "$status" -eq 1 ]
 }
 
 @test "PQCW05: un endpoint con formato inválido se omite y se anota" {
@@ -93,6 +96,26 @@ report() { ls "$T"/output/research-skills-update-*.md | head -1; }
   [ "$status" -eq 0 ]
   [ "$(wc -l < "$FAKE_CALLS")" -eq 1 ]
   grep -q 'omitido' "$(report)"
+}
+
+@test "PQCW10: un puerto fuera de 1-65535 se omite y no cuenta como comprobado" {
+  printf 'host-a.invalid:65536\nhost-b.invalid:99999\n' > "$T/endpoints.txt"
+  watch
+  [ "$status" -eq 0 ]
+  [ ! -e "$FAKE_CALLS" ]
+  grep -q 'omitido' "$(report)"
+  grep -q '^- pqc endpoints: no evaluado' "$(report)"
+}
+
+@test "PQCW11: si el comprobador no da resultado, es fallo (no comprobado) y el vigilante sale con error" {
+  printf '#!/usr/bin/env bash\nexit 3\n' > "$T/scripts/tls-security-check.sh"
+  printf 'host-a.invalid:7001\n' > "$T/endpoints.txt"
+  watch
+  [ "$status" -ne 0 ]
+  grep -q 'fallo del comprobador' "$(report)"
+  grep -q '^- pqc endpoints failed: 1$' "$(report)"
+  run grep -q 'pqc endpoints checked: 1' "$(report)"
+  [ "$status" -eq 1 ]
 }
 
 @test "PQCW06: el repo no versiona ninguna lista de endpoints propios" {

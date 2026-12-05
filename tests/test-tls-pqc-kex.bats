@@ -10,7 +10,7 @@ setup() {
   mkdir -p "$T/scripts" "$T/bin"
   cp "$TLS_SCRIPT" "$T/scripts/"
   OUT="$T/output/security"
-  for b in bash python3 date mkdir cat grep sed head tr echo dirname env rm timeout awk sleep cut; do
+  for b in bash python3 date mkdir cat grep sed head tr echo dirname env rm timeout awk sleep cut mktemp find; do
     p="$(command -v $b)" && ln -sf "$p" "$T/bin/$b"
   done
   SRV=""
@@ -46,6 +46,16 @@ start_server() {
 run_tls() { run env PATH="$T/bin" bash "$T/scripts/tls-security-check.sh" "$@"; }
 jget() { python3 -c "import sys,json; d=json.load(open(sys.argv[1])); print($2)" "$1"; }
 report() { ls "$OUT"/tls-check-127.0.0.1-*.json | head -1; }
+
+@test "PQC20: sin la herramienta timeout, un servidor mudo no cuelga el comprobador" {
+  find "$T/bin" -name timeout -delete
+  printf '#!/usr/bin/env bash\ncase "$1" in list) echo X25519MLKEM768 ;; s_client) sleep 30 ;; esac\n' > "$T/bin/openssl"
+  chmod +x "$T/bin/openssl"
+  start=$SECONDS
+  run env PATH="$T/bin" PQC_TIMEOUT=2 bash "$T/scripts/tls-security-check.sh" --host 127.0.0.1 --port 9 --pqc-only
+  [ $((SECONDS - start)) -lt 15 ]
+  [[ "$output" == *"PQC_KEX: no_determinado"* ]]
+}
 
 @test "PQC01: servidor híbrido X25519MLKEM768 se clasifica como híbrido" {
   need_mlkem
