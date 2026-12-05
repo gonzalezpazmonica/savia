@@ -96,7 +96,8 @@ setup() {
   # El cwd de cada test lo fija setup_control; este cd solo ancla la invocación de bats.
   cd "$SRC_ROOT"
   run env -u SAVIA_CONTROL_DIR -u SAVIA_EFFECT_LEDGER -u MERGE_SPRINT_HOME HOME="$ORIG_HOME" bats "${suites[@]}"
-  echo "$output" | grep -E '^not ok' || true
+  # Con el detalle de cada fallo (aserción y líneas siguientes): sin él, el log de CI solo nombra el test y no su causa.
+  echo "$output" | grep -E -A15 '^not ok' || true
   # Revisión Codex #1775 P2: una suite que falla no puede dejar pasar el guardián (antes solo se comparaba el hash).
   [ "$status" -eq 0 ]
   [ "$(marker_hash "$SRC_ROOT")" = "$before" ]
