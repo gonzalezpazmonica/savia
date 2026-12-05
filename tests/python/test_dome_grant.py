@@ -85,10 +85,10 @@ class ActiveGrants(unittest.TestCase):
 
     def test_real_clock_when_no_override(self):
         now = dg.time.localtime()
-        # Una concesión emitida hace una hora no existe para un reloj real a menos de una hora de la medianoche
-        # anterior; se construye con las marcas reales, y se salta si cruzaría el día.
+        # La concesión se emite con las marcas reales una hora antes de ahora; entre las 00:00 y las 02:00 locales
+        # esa hora cae en el día anterior y la caducidad (23:59:59 del día de emisión) ya habría pasado: se salta.
         if now.tm_hour < 2:
-            self.skipTest("a menos de dos horas de la medianoche local")
+            self.skipTest("entre las 00:00 y las 02:00 locales: emitida hace una hora cae en el día anterior")
         fmt = "%Y-%m-%dT%H:%M:%S"
         ts = dg.time.time()
         emitida = dg.time.strftime(fmt, dg.time.localtime(ts - 3600))
