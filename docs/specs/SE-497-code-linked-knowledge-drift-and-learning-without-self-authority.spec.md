@@ -372,11 +372,11 @@ Cada slice es una PR aparte; revertirla devuelve el comportamiento anterior. `co
 
 **Límite declarado.** S0 cierra la inyección y la firma trivial. No prueba que quien escribe el trailer sea una persona: un agente que conozca el formato puede escribirlo. Eso lo resuelve R10 (estado derivado de un recibo y de un commit fusionado), en S5 y S6. Pieza de autoridad: lleva TDD cruzado, con tests de dos proveedores.
 
-## Enmienda 2026-11-28 (pendiente de aprobación)
+## Enmienda 2026-11-28 (aprobada 2026-12-03 por la operadora)
 
-> No cambia el estado de esta spec (APPROVED, alcance solo S0) ni sus AC aprobados. Los AC nuevos son de S1 (y uno de S3), que siguen sin aprobar; entran en vigor si la operadora aprueba esos slices con esta enmienda.
+> No cambia el estado de esta spec (APPROVED, alcance solo S0) ni sus AC aprobados. Los AC nuevos son de S1 (y uno de S3), que siguen sin aprobar: la operadora aprobó esta enmienda el 2026-12-03, y los AC entran en vigor cuando apruebe esos slices.
 
-**Motivo de la versión:** dato nuevo — los cuatro planos, el espejo estabilidad/plasticidad y la hipótesis H09r vienen de EDOA TC06/TC07 (documento privado de la operadora), que la versión anterior no citaba. La adopción la decidió la operadora el 2026-11-28, pero su texto literal no consta en esta rama; por eso no se declara como «decisión humana» (`document-cycle-stop.md`, «Quién decide»). Si quiere, lo añade al aprobar.
+**Motivo de la versión:** decisión humana — 2026-12-03, la operadora, a la pregunta «¿Apruebas las enmiendas de criterios de #1700, con las decisiones de arriba?»: «Aprobar las cuatro»; y sobre D-H09r: «Sin garantía hasta S3». Origen del contenido (dato nuevo, ya declarado en la versión anterior): los cuatro planos, el espejo estabilidad/plasticidad y la hipótesis H09r vienen de EDOA TC06/TC07 (documento privado de la operadora), que la versión anterior no citaba. La aprobación consta ahora con su cita literal (arriba).
 
 **Cuatro planos.** El estado de deriva es del plano epistémico (¿la nota sigue correspondiendo al código?). No es del normativo (¿está autorizada?), ni del operativo (¿se sirve?), ni del evolutivo (¿es un cambio candidato?). R4 ya lo aplica («invalidar es marcar»); estos AC lo fijan con test.
 
@@ -391,7 +391,7 @@ Cada slice es una PR aparte; revertirla devuelve el comportamiento anterior. `co
 | AC-3b (S1, H09r) | Fixture con una sección de garantía en Markdown anclada a dos premisas (una función Python y una Bash). Cambiar el cuerpo de una premisa → la garantía sale `CHANGED` con la premisa nombrada; cambiar solo el formato → sigue `FRESH`; mover la premisa a dos sitios → `AMBIGUOUS`. Sin `baseline_reviewed_by` → `UNVERIFIED`, nunca `FRESH`. |
 | AC-9b (S3, H09r) | El banco de deriva incluye ≥ 10 garantías ancladas con premisas mutadas, y para cada mutación se registra si la marca de deriva la detecta, si la detecta algún test de la CI existente, ambas o ninguna. El informe publica la tabla 2×2 con intervalos, sea cual sea el resultado. |
 
-**DECISION D-H09r (operadora).** AC-9b pertenece a S3, que no está aprobado, y el criterio adverso de H09r solo se puede evaluar con él. Si S1 se aprueba sin S3, AC-3b demuestra el mecanismo pero no que aporte frente a la CI; la garantía se informa como `NOT_GUARANTEED` frente al comparador hasta tener los datos. No se fuerza la aprobación de S3 desde aquí.
+**DECISION D-H09r (decidida 2026-12-03 por la operadora: «Sin garantía hasta S3»).** AC-9b pertenece a S3, que no está aprobado, y el criterio adverso de H09r solo se puede evaluar con él. Si S1 se aprueba sin S3, AC-3b demuestra el mecanismo pero no que aporte frente a la CI; la garantía se informa como `NOT_GUARANTEED` frente al comparador hasta tener los datos. Decidido: S1 demuestra el mecanismo y la garantía se informa como `NOT_GUARANTEED` frente a la CI hasta tener los datos de AC-9b (S3). S3 sigue sin aprobar: no se fuerza.
 
 ## Enmienda 2026-12-01 (decisión de la operadora D4)
 

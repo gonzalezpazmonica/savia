@@ -167,13 +167,9 @@ def heredoc_tag(t):
     return None
 
 def heredoc_closes(lines, j, tag):
-    """El terminador aparece antes del siguiente bloque (@test, setup, teardown) o del final."""
-    for x in lines[j + 1:]:
-        if BLOCK_START.match(x):
-            return False
-        if x.strip() == tag:
-            return True
-    return False
+    """El heredoc tiene terminador. Un @test o setup() dentro del cuerpo (una suite generada
+    por el propio setup) no lo impide; sin terminador en todo el fichero no es heredoc."""
+    return any(x.strip() == tag for x in lines[j + 1:])
 
 TEST_HEAD = re.compile(r'^@test\s+')
 COMPOUND = re.compile(r'^(?:if|then|elif|else|fi|for|while|until|do|done|case|esac)\b|;;')
