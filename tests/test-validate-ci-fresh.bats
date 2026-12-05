@@ -183,9 +183,34 @@ lock_dir() {
   run grep -qE "npm install --prefix scripts|package-lock-only" "$ci"
   [ "$status" -ne 0 ]
   [ "$(grep -c 'npm ci --prefix scripts' "$ci")" -ge 2 ]
-  grep -q "npm audit --prefix projects/savia-vaults" "$ci"
+  # SE-466 S4: el `npm audit ... || true` se sustituyó por el gate OSV, que audita todos los lockfiles
+  # versionados (incluido el de savia-vaults) y falla cerrado; ya no hay audit que no bloquee.
+  run grep -qE "npm audit .*\|\| true" "$ci"
+  [ "$status" -ne 0 ]
+  grep -q "osv-lockfile-audit.py --fail-on high --baseline docs/security/osv-baseline.json" "$ci"
+  [ -f "$REPO_ROOT/projects/savia-vaults/package-lock.json" ]
   grep -q "savia-vaults:" "$ci"
   grep -q "npx vitest run" "$ci"
+}
+
+@test "SE-466 S3: la línea base OSV no pide aprobar excepciones muertas ni miente sobre su tamaño" {
+  base="$REPO_ROOT/docs/security/osv-baseline.json"
+  run grep -c "los 143 avisos" "$base"
+  [ "$output" = "0" ]
+  run grep -c "los 143 avisos" "$REPO_ROOT/CHANGELOG.d/se466-gate-osv-conectado.md"
+  [ "$output" = "0" ]
+  # Medido el 2026-12-05: 40 avisos altos vigentes. La línea base solo puede encoger.
+  n="$(python3 -I -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["exceptions"]))' "$base")"
+  [ "$n" -le 40 ]
+}
+
+# «sobrantes: 0» se mide en el job Dependency Audit (consulta OSV por red); aquí no: una caída de
+# api.osv.dev o un aviso nuevo pondrían en rojo el check obligatorio BATS Hook Tests (revisión r2, P2-1).
+
+@test "SE-466 S3: el descubrimiento del gate incluye el lock de savia-vaults" {
+  run python3 -I "$REPO_ROOT/scripts/osv-lockfile-audit.py" --root "$REPO_ROOT" --list
+  [ "$status" -eq 0 ]
+  grep -qx "projects/savia-vaults/package-lock.json" <<<"$output"
 }
 
 @test "SE-425 G7: el email público del aviso deprecated de npm no bloquea; cualquier otro email sí" {
