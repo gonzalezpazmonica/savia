@@ -5,7 +5,8 @@ Por cada workflow que se dispara con pull_request o pull_request_target, lista l
 `run:` que ejecutan un scripts/* desde el checkout de la PR (bash|sh|python3|source scripts/…,
 ./scripts/…, $GITHUB_WORKSPACE/scripts/…). Una PR que toque ese guion rebaja el gate que la juzga.
 
-Seguro: el paso carga el guion de la base (`git show "$BASE_SHA:` u `origin/${{ github.base_ref }}`),
+Seguro: el paso carga ese mismo guion de la base (`git show "$BASE_SHA:<guion>"` u
+`origin/${{ github.base_ref }}:<guion>`),
 o el job no tiene en la raíz un checkout de la PR (pull_request_target sin ref de la cabeza,
 checkout con ref de la base, o sin checkout en la raíz).
 
@@ -32,7 +33,6 @@ INVOCATION = re.compile(
     r"""|(?:^|[\s;&|(`"'])\./(scripts/[\w.\-/]+)"""
     r"""|\$\{?GITHUB_WORKSPACE\}?/(scripts/[\w.\-/]+)"""
 )
-BASE_LOAD = re.compile(r"""git show "\$\{?BASE_SHA\}?:|origin/\$\{\{\s*github\.base_ref\s*\}\}""")
 HEAD_REF = re.compile(r"head|refs/pull/|github\.sha|merge_commit")
 BASE_REF = re.compile(r"base\.sha|base\.ref|base_ref")
 HEADER = ("workflow", "job", "paso", "guion", "obligatorio")
@@ -51,15 +51,24 @@ def triggers(doc):
     raise Malformed("sin `on:` legible")
 
 
-def runs_on_pr(cond):
-    """False solo si la condición excluye a ciencia cierta los eventos de PR."""
+def pr_events_of(cond, events):
+    """Eventos de PR de `events` que la condición no excluye a ciencia cierta.
+
+    `!= 'X'` excluye solo X (nombre exacto: `!= 'pull_request_target'` no saca
+    a pull_request); `== 'X'` restringe a los eventos nombrados."""
     if cond is None or isinstance(cond, bool):
-        return cond is not False
+        return set(events) if cond is not False else set()
     cond = str(cond)
-    if re.search(r"event_name\s*!=\s*'pull_request", cond):
-        return False
+    live = set(events) - set(re.findall(r"event_name\s*!=\s*'([\w-]+)'", cond))
     eqs = re.findall(r"event_name\s*==\s*'([\w-]+)'", cond)
-    return not eqs or any(e in PR_EVENTS for e in eqs)
+    return live & set(eqs) if eqs else live
+
+
+def base_loaded(run, script):
+    """True si el paso carga ese guion concreto de la base."""
+    s = re.escape(script)
+    return bool(re.search(r"""git show "\$\{?BASE_SHA\}?:""" + s + r"""["\s]""", run + "\n")
+                or re.search(r"""origin/\$\{\{\s*github\.base_ref\s*\}\}:""" + s + r"""(?![\w.\-/])""", run))
 
 
 def root_checkout_is_pr(steps, default_is_base):
@@ -112,13 +121,14 @@ def analyse(wf_dir):
             if not isinstance(jobs, dict):
                 raise Malformed("`jobs:` no es un mapa")
             stats["workflows"] += 1
-            default_is_base = "pull_request" not in trig
             for jid, job in jobs.items():
                 if not isinstance(job, dict):
                     raise Malformed(f"job {jid} no es un mapa")
-                if not runs_on_pr(job.get("if")):
+                live = pr_events_of(job.get("if"), trig & set(PR_EVENTS))
+                if not live:
                     stats["jobs_fuera"] += 1
                     continue
+                default_is_base = "pull_request" not in live
                 stats["jobs"] += 1
                 steps = job.get("steps") or []
                 if not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps):
@@ -128,10 +138,12 @@ def analyse(wf_dir):
                     continue
                 for i, st in enumerate(steps, 1):
                     run = st.get("run")
-                    if run is None or not runs_on_pr(st.get("if")) or BASE_LOAD.search(str(run)):
+                    if run is None or not pr_events_of(st.get("if"), live):
                         continue
                     paso = str(st.get("name") or f"#{i}")
                     for s in scripts_in(run):
+                        if base_loaded(str(run), s):
+                            continue
                         findings.append((p.name, str(jid), paso, s, str(job.get("name") or jid)))
         except (yaml.YAMLError, Malformed, UnicodeDecodeError) as e:
             raise Malformed(f"{p.name}: {e}") from e
