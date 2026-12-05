@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 set -uo pipefail
+# Binarios solo de directorios del sistema no escribibles (barrido-rutas 3): un jq o un python3
+# plantado delante en PATH salía 0 sin escribir nada y el guard leía «nada que evaluar». Sin la
+# librería no se puede garantizar: fallo cerrado.
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/lib/safe-env.sh" 2>/dev/null || { echo "BLOQUEADO [block-commit-to-main]: falta lib/safe-env.sh; no se puede evaluar." >&2; exit 2; }
+savia_safe_path
 # Drain the hook JSON from stdin (unread input can break the harness pipe).
 [[ -t 0 ]] || INPUT=$(timeout 3 cat 2>/dev/null) || true
 # block-commit-to-main.sh — SE-337: bloquea `git commit` en ramas humanas.

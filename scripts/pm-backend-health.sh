@@ -131,17 +131,22 @@ fi
 
 # ── JSON output (always exit 0) ───────────────────────────────────────────────
 
-python3 -c "
-import json, sys
+# Lección L2: los valores van por el entorno a un programa constante; una
+# comilla en el proyecto, la URL o HOME no puede romper ni ejecutar código.
+PMBH_BACKEND="$backend" PMBH_CONFIGURED="$configured" \
+PMBH_PAT_FILE_EXISTS="$pat_file_exists" PMBH_PROJECT="$project" \
+PMBH_ORG="$org_url" PMBH_NOTES="$notes" python3 -c '
+import json, os
+e = os.environ
 data = {
-  'backend':         '${backend}',
-  'configured':      '${configured}' == 'true',
-  'pat_file_exists': '${pat_file_exists}' == 'true',
-  'project':         '${project}',
-  'org':             '${org_url}',
-  'notes':           '${notes}'
+  "backend":         e["PMBH_BACKEND"],
+  "configured":      e["PMBH_CONFIGURED"] == "true",
+  "pat_file_exists": e["PMBH_PAT_FILE_EXISTS"] == "true",
+  "project":         e["PMBH_PROJECT"],
+  "org":             e["PMBH_ORG"],
+  "notes":           e["PMBH_NOTES"],
 }
 print(json.dumps(data, indent=2))
-" 
+'
 
 exit 0

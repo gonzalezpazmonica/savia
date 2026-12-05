@@ -69,6 +69,25 @@ test("clasificador (control): ALLOW y WARN bien formados permiten", async () => 
   await expect(write(join(ws, "docs/x.md"), LONG)).resolves.toBeUndefined();
 });
 
+// Revisión #1698 f8 (P2): salida bien formada pero con código de salida de error. El clasificador falla
+// con cualquier código ≠ 0; el decisor sale 1 solo en BLOCK, así que ALLOW/WARN con código ≠ 0 (o > 1) es incoherente.
+function fakeClassifierRc(classOut: string, classRc: number, decOut: string, decRc: number): void {
+  script("sovereignty-classify.sh", `#!/usr/bin/env bash\ncat >/dev/null\nprintf '%s' ${q(classOut)}\nexit ${classRc}\n`);
+  script("sovereignty-decide.sh", `#!/usr/bin/env bash\ncat >/dev/null\nprintf '%s' ${q(decOut)}\nexit ${decRc}\n`);
+}
+
+test("clasificador: salida JSON válida pero código de salida de error bloquea", async () => {
+  fakeClassifierRc(GOOD_CLASS, 3, '{"action":"ALLOW"}', 0);
+  await expect(write(join(ws, "docs/x.md"), LONG)).rejects.toThrow(/BLOCKED/);
+});
+
+test("decisor: ALLOW o WARN con código distinto de 0 bloquea", async () => {
+  fakeClassifierRc(GOOD_CLASS, 0, '{"action":"ALLOW"}', 1);
+  await expect(write(join(ws, "docs/x.md"), LONG)).rejects.toThrow(/BLOCKED/);
+  fakeClassifierRc(GOOD_CLASS, 0, '{"action":"WARN","reason":"ambiguous"}', 5);
+  await expect(write(join(ws, "docs/x.md"), LONG)).rejects.toThrow(/BLOCKED/);
+});
+
 test("clasificador: el contenido y la salida del clasificador llegan por stdin", async () => {
   script("sovereignty-classify.sh", `#!/usr/bin/env bash\nin=$(cat)\n[[ "$in" == *Texto* ]] && printf '%s' ${q(GOOD_CLASS)}\n`);
   script("sovereignty-decide.sh", `#!/usr/bin/env bash\nin=$(cat)\n[[ "$in" == *public* ]] && printf '%s' '{"action":"ALLOW"}'\n`);

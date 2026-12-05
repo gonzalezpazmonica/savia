@@ -119,6 +119,21 @@ PY
   [ "$elapsed" -lt 5 ]
 }
 
+@test "base64 (revisión #1698 f8, P2): la extracción es perezosa y para en el tope, sin findall de toda la entrada" {
+  ! grep -q 're\.findall' "$GATE"
+  grep -q 're\.finditer' "$GATE"
+}
+
+@test "base64: más bloques que el tope bloquea con base64_too_many_blocks" {
+  python3 - "$BATS_TEST_TMPDIR/m.txt" <<'PY'
+import base64, sys
+open(sys.argv[1], "w").write("\n".join(base64.b64encode(("relleno %09d de prueba sin nada mas aqui" % i).encode()).decode() for i in range(21000)) + "\n")
+PY
+  run gate_file "$WS/docs/x.md" "$BATS_TEST_TMPDIR/m.txt"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *base64_too_many_blocks* ]]
+}
+
 # ── 2. Daemon de Shield ─────────────────────────────────────────────────────
 
 @test "daemon: un respondedor que permite no salta las regex de secretos" {
@@ -200,6 +215,29 @@ make_repo() {
   [ "$status" -eq 0 ]
 }
 
+@test "gitignore: un symlink ignorado hacia un fichero público no exime (revisión #1698 f8, P1)" {
+  make_repo
+  : > "$R/projects/pub/real.md"
+  ln -s "$R/projects/pub/real.md" "$R/projects/priv/link.md"
+  run gate "$R/projects/priv/link.md" "clave $KEY"
+  [ "$status" -eq 2 ]
+}
+
+@test "gitignore: un directorio ignorado que es symlink a un directorio público no exime" {
+  make_repo
+  ln -s "$R/projects/pub" "$R/projects/priv/dir"
+  run gate "$R/projects/priv/dir/nuevo.md" "clave $KEY"
+  [ "$status" -eq 2 ]
+}
+
+@test "gitignore (control): un symlink ignorado hacia un destino también ignorado sigue exento" {
+  make_repo
+  : > "$R/projects/priv/real.md"
+  ln -s "$R/projects/priv/real.md" "$R/projects/priv/link.md"
+  run gate "$R/projects/priv/link.md" "clave $KEY"
+  [ "$status" -eq 0 ]
+}
+
 @test "gitignore (control): fuera de todo repo, con idioma español, se conserva la exención" {
   run env LANG=es_ES.UTF-8 LC_ALL=es_ES.UTF-8 bash -c 'printf "%s" "$1" | bash "$2"' _ \
     "$(write_json "$BATS_TEST_TMPDIR/norepo/projects/a/x.md" "clave $KEY")" "$GATE"
@@ -215,6 +253,33 @@ make_repo() {
   fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"below_threshold"}'
   run gate "$WS/docs/x.md" "$LONG_TEXT"
   [ "$status" -eq 0 ]
+}
+
+# Revisión #1698 f8 (P2): salida bien formada pero con código de salida de error. fake_classifier_rc
+# <class_out> <class_rc> <decide_out> <decide_rc>.
+fake_classifier_rc() {
+  mkdir -p "$WS/scripts"
+  printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf "%%s" %q\nexit %s\n' "$1" "$2" > "$WS/scripts/sovereignty-classify.sh"
+  printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf "%%s" %q\nexit %s\n' "$3" "$4" > "$WS/scripts/sovereignty-decide.sh"
+  chmod +x "$WS/scripts/sovereignty-classify.sh" "$WS/scripts/sovereignty-decide.sh"
+}
+
+@test "clasificador: JSON válido pero código de salida de error bloquea" {
+  fake_classifier_rc "$GOOD_CLASS" 3 '{"action":"ALLOW"}' 0
+  run gate "$WS/docs/x.md" "$LONG_TEXT"
+  [ "$status" -eq 2 ]
+}
+
+@test "decisor: ALLOW con código 1 bloquea" {
+  fake_classifier_rc "$GOOD_CLASS" 0 '{"action":"ALLOW"}' 1
+  run gate "$WS/docs/x.md" "$LONG_TEXT"
+  [ "$status" -eq 2 ]
+}
+
+@test "decisor: WARN con código 5 bloquea" {
+  fake_classifier_rc "$GOOD_CLASS" 0 '{"action":"WARN","reason":"ambiguous"}' 5
+  run gate "$WS/docs/x.md" "$LONG_TEXT"
+  [ "$status" -eq 2 ]
 }
 
 # ── 5. Mensaje del pre-commit ───────────────────────────────────────────────

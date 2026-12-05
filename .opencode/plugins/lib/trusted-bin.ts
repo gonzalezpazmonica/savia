@@ -34,6 +34,21 @@ export function trustedDirs(env: NodeJS.ProcessEnv = process.env): string[] {
   return out;
 }
 
+// Variante con lista de partida inyectable (tests) y red de seguridad: si ningún directorio sirve,
+// /usr/bin:/bin. La usa el gate de soberanía para fijar el PATH del binario que decide la exención.
+export function trustedBinDirs(env: NodeJS.ProcessEnv = process.env, defaults: string = DEFAULT_DIRS.join(":")): string[] {
+  const explicit = !!env.SAVIA_TRUSTED_BIN_DIRS;
+  const list = (explicit ? String(env.SAVIA_TRUSTED_BIN_DIRS) : defaults).split(":");
+  const root = typeof process.getuid === "function" && process.getuid() === 0;
+  const out: string[] = [];
+  for (const d of list) {
+    if (!d || !d.startsWith("/") || !isDir(d) || out.includes(d)) continue;
+    if (!explicit && !root && writable(d)) continue;
+    out.push(d);
+  }
+  return out.length ? out : ["/usr/bin", "/bin"];
+}
+
 // Ruta absoluta de `name` en un directorio de confianza, o null si no hay.
 export function trustedBin(name: string, env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): string | null {
   if (platform === "win32") return null;

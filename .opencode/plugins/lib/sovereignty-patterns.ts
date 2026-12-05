@@ -73,10 +73,20 @@ const INTERNAL_IP_RX =
 
 // ── Base64 blob detection ─────────────────────────────────────────────────
 
-export function extractBase64Blobs(content: string): string[] {
-  const matches = content.match(/[A-Za-z0-9+/]{40,}={0,2}/g);
-  // Todos los bloques distintos: con slice(0, 3) un secreto en el cuarto bloque pasaba.
-  return matches ? [...new Set(matches)] : [];
+// Tope de bloques distintos que se decodifican (paridad con B64_MAX_PY del gate bash): por encima se
+// bloquea, en vez de gastar memoria y CPU sin límite con una entrada enorme.
+export const B64_MAX_BLOCKS = 20000;
+
+// Todos los bloques distintos hasta el tope: con slice(0, 3) un secreto en el cuarto bloque pasaba. La
+// extracción es perezosa y para en tope+1 (señal de «demasiados»), para que el tope limite también la
+// memoria y no solo la decodificación (revisión #1698 f8, P2).
+export function extractBase64Blobs(content: string, max: number = B64_MAX_BLOCKS): string[] {
+  const seen = new Set<string>();
+  for (const m of content.matchAll(/[A-Za-z0-9+/]{40,}={0,2}/g)) {
+    seen.add(m[0]);
+    if (seen.size > max) break;
+  }
+  return [...seen];
 }
 
 export function decodeBase64(blob: string): string {
@@ -177,7 +187,13 @@ export function detectSovereigntyLeak(content: string): SovereigntyResult {
 
   // 3. Base64 decode check
   const b64Blobs = extractBase64Blobs(normalized);
-  for (const blob of b64Blobs) {
+  if (b64Blobs.length > B64_MAX_BLOCKS) {
+    detections.push({
+      ...CRED_RULES[0],
+      kind: "base64_too_many_blocks",
+      message: `Too many Base64 blocks (> ${B64_MAX_BLOCKS}); cannot be reviewed`,
+    });
+  } else for (const blob of b64Blobs) {
     const decoded = decodeBase64(blob);
     if (!decoded) continue;
     const credDet = base64ContainsCredential(decoded);
@@ -206,6 +222,10 @@ export function detectSovereigntyLeak(content: string): SovereigntyResult {
 export function isCodeToken(entityText: string): boolean {
   const CODE_TOKEN_RX =
     /^(timeout=|urllib\.|websocket|Exception|BaseException|[A-Z][a-zA-Z]*Error|[A-Z][a-zA-Z]*Exception|class |def |import |from |async |await |kwargs|Start-Process|Get-Process|Stop-Process|suppress_origin|iso8601|return |throw |catch |Microsoft|System\.|Azure\.|Google\.|Amazon\.|Origin$|CSRF$|JSON$|XML$|HTTP|REST|API|SDK|args$|argv$|stdin$|stdout$|stderr$|datetime|timedelta|Path$|=[0-9]+$|=True$|=False$|=None$|^True$|^False$|^None$|self$|cls$|today$|days$|offset$|localhost$|127\.|0\.0\.|8080$|8443$|9222$|9223$|Dedup|YYYY|MM-DD|webSocket|createTarget|devtools|Chrome|Chromium|DevTools|Playwright|Selenium|chromium|firefox|safari|git$|github|repo$|branch$|commit$|push$|pull$|merge$|rebase$|fetch$|clone$|linter$|TDD$|BATS$|pytest$|jest$|mocha$|shellcheck$|ast$|regex$|tokenize$|serialize$|deserialize$|encode$|decode$|parse$|render$|template$|format$|string$|number$|boolean$|object$|array$|function$|method$|variable$|constant$|parameter$|argument$|keyword$|lambda$|generator$|iterator$|decorator$|annotation$|interface$|abstract$|concrete$|implementation$|inheritance$|polymorphism$|encapsulation$|Errores$|HTTPError|URLError|TimeoutError|SyntaxError|TypeError|ValueError|KeyError|NameError|ImportError|ModuleNotFoundError|FileNotFoundError|PermissionError|ConnectionError|RuntimeError|NotImplementedError|OSError|IOError|AttributeError|IndexError|UnicodeError|Source$|Detected$|Tier$|SPEC-|SessionStart$|VSTS|Scheduling|TeamProject|WorkItemType|AssignedTo|IterationPath|AreaPath|State$|Title$|Priority$|Tags$|Effort$|RemainingWork|CompletedWork|Parent$)$/;
+  // Sin paridad con SH01 del gate bash: CODE_TOKEN_RX esta anclado y sus
+  // alternativas con punto (`System\.`, `Amazon\.`...) solo casan la cadena
+  // exacta, asi que `Amazon.com` ya devuelve false. Esta funcion no tiene
+  // consumidores; la logica de organizaciones con TLD vive solo en el gate.
   return CODE_TOKEN_RX.test(entityText);
 }
 

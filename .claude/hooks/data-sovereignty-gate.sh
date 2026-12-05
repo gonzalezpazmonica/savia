@@ -94,21 +94,13 @@ fi
 # puede saber: se escanea. git corre sin configuración global ni del sistema (un ~/.gitconfig roto, que
 # el agente puede escribir, hacía fallar rev-parse) y en inglés: solo «not a git repository» cuenta
 # como fuera de repo; cualquier otro error escanea.
-_dsg_git() {
-  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=0 GIT_CONFIG_PARAMETERS= \
-    LC_ALL=C LANGUAGE= git "$@"
-}
 dest_is_git_ignored() {
-  local p="$1" abs dir err
+  local p="$1" abs dir
   case "$p" in /*) abs="$p" ;; *) abs="$PWD/$p" ;; esac
   dir=$(dirname "$abs")
   while [[ ! -d "$dir" && "$dir" != "/" ]]; do dir=$(dirname "$dir"); done
-  command -v git >/dev/null 2>&1 || return 1
-  if ! err=$(_dsg_git -C "$dir" rev-parse --show-toplevel 2>&1 >/dev/null); then
-    [[ "$err" == *"not a git repository"* ]]
-    return
-  fi
-  _dsg_git -C "$dir" check-ignore -q -- "$abs" 2>/dev/null
+  # Solo lo que ignora el propio repo; fuera de todo repo, exención por patrón; sin git o error: escanear.
+  case "$(savia_git_repo_state "$dir" "$abs")" in ignored|norepo) return 0 ;; *) return 1 ;; esac
 }
 case "$NORM_PATH" in
   */projects/*|projects/*|*/tenants/*|tenants/*|*.local.*|*/output/*|*private-agent-memory*|*/config.local/*|*/.savia/*|*/.claude/sessions/*|*settings.local.json*)
@@ -155,9 +147,19 @@ if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
       case "$NORM_PATH" in
         *.py|*.sh|*.ps1|*.js|*.mjs|*.ts|*.tsx|*.tool|*/scripts/*|*/hooks/*|*/tools/*|*/tests/*)
           ENT_TEXTS=$(echo "$RESULT" | jq -r '.entities[]?.text // empty' 2>/dev/null)
-          if [[ -n "$ENT_TEXTS" ]]; then
+          # SH01 (SE-453 S27): nombre de organizacion con forma de namespace
+          # (Amazon.com, Microsoft.Com, Acme.org): mayuscula inicial + sufijo TLD.
+          # Nunca cuenta como codigo, ni con prefijo permitido. Excepcion: los
+          # namespaces reales System.*.IO / System.*.Net y Microsoft|Azure.*.AI / .App
+          # (ultimo segmento exacto, con esa capitalizacion).
+          ORG_TLD=$(echo "$ENT_TEXTS" \
+            | grep -E '^[A-Z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.[A-Za-z]+$' \
+            | grep -iE '\.(com|org|net|io|co|es|eu|ai|dev|app|info|biz|edu|gov)$' \
+            | grep -vE '^System(\.[A-Za-z_][A-Za-z0-9_-]*)*\.(IO|Net)$' \
+            | grep -vE '^(Microsoft|Azure)(\.[A-Za-z_][A-Za-z0-9_-]*)*\.(AI|App)$')
+          if [[ -n "$ENT_TEXTS" && -z "$ORG_TLD" ]]; then
             # SH01 allowlist: match if entity text looks like code (kwargs, module paths, type names)
-            NON_CODE=$(echo "$ENT_TEXTS" | grep -viE '(timeout=|^urllib\.|^websocket|^Exception|^BaseException|^[A-Z][a-zA-Z]*Error|^[A-Z][a-zA-Z]*Exception|^class |^def |^import |^from |^async |^await |^kwargs|^Start-Process|^Get-Process|^Stop-Process|^suppress_origin|^iso8601|^return |^throw |^catch |^Microsoft|^System\.|^Azure\.|^Google\.|^Amazon\.|^Origin$|^CSRF$|^JSON$|^XML$|^HTTP|^REST|^API|^SDK|^args$|^argv$|^stdin$|^stdout$|^stderr$|^datetime|^timedelta|^Path$|=[0-9]+$|=True$|=False$|=None$|^True$|^False$|^None$|^self$|^cls$|^today$|^days$|^offset$|^localhost$|^127\.|^0\.0\.|8080$|8443$|9222$|9223$|^Dedup|^YYYY|^MM-DD|^webSocket|^createTarget|^devtools|^Chrome|^Chromium|^DevTools|^Playwright|^Selenium|^chromium|^firefox|^safari|^git$|^github|^repo$|^branch$|^commit$|^push$|^pull$|^merge$|^rebase$|^fetch$|^clone$|^linter$|^TDD$|^BATS$|^pytest$|^jest$|^mocha$|^shellcheck$|^ast$|^regex$|^tokenize$|^serialize$|^deserialize$|^encode$|^decode$|^parse$|^render$|^template$|^format$|^string$|^number$|^boolean$|^object$|^array$|^function$|^method$|^variable$|^constant$|^parameter$|^argument$|^keyword$|^lambda$|^generator$|^iterator$|^decorator$|^annotation$|^interface$|^abstract$|^concrete$|^implementation$|^inheritance$|^polymorphism$|^encapsulation$|^Errores$|^iso8601$|^HTTPError|^URLError|^TimeoutError|^SyntaxError|^TypeError|^ValueError|^KeyError|^NameError|^ImportError|^ModuleNotFoundError|^FileNotFoundError|^PermissionError|^ConnectionError|^RuntimeError|^NotImplementedError|^OSError|^IOError|^AttributeError|^IndexError|^UnicodeError|^DeprecationWarning|^SyntaxWarning|^UserWarning|^ResourceWarning|^PendingDeprecationWarning|^FutureWarning|^RuntimeWarning|^Source$|^Detected$|^Tier$|^SPEC-[A-Z]+[0-9]*|^H:%M|^M:%S|^Y-%m|^%Y-%m-%d|^SessionStart$|^VSTS|^Scheduling|^TeamProject|^WorkItemType|^AssignedTo|^IterationPath|^AreaPath|^ChangedDate|^Effort|^CompletedWork|^RemainingWork|^Parent$|^Tags$|^Priority$|^Title$|^State$|^[Bb]loqueado$|^pending$|^active$|^closed$|^deferred$|^discarded$|^wdays$|^span$|^iso_str$|^out_dir$|^tenant_label$|^YYYY-MM-DD HH:MM$|^HH:MM$|^Errores$|^iso8601$|^substr$|^default=[0-9]+$|^\.stem\.|^tenant_url$|^drive_id$|^item_id$|^page\.|^ws\.|^cdp_url$|^cdp_port$|^cdp_send$|^eval_in_page$|^find_page$|^ws_connect$|^discover_drive$|^list_recordings$|^download_transcript$|^load_json$|^save_json$|^urllib\.parse$|^urllib\.request$|^urlopen$|^timedelta\(|^timedelta$|^datetime\(|^isoformat\(|^fromisoformat\(|^replace\(|^[A-Z][a-zA-Z]+Url$|^attachments dispatcher$|^attachment dispatcher$|^dispatch digests$|^Idempotency$|^SharePoint$|^\.csv$|^\.xlsx$|^\.pdf$|^\.docx$|^\.pptx$|^\.doc$|^\.xls$|^\.ppt$|^\.md$|^\.sh$|^\.py$|^\.ps1$|^\.json$|^\.yaml$|^\.yml$|^attachments$|^manifest$|^manifests$|^pre-downloaded$|^download_dir$|^manifest_dir$|^digest_type$|^SUPPORTED_EXTS$|^sha256$|^file_hash$|^slugify$|^unsupported$|^dispatched$|^skipped$|^dry-run$|^Counter$|^Counter\(|^OrderedDict$|^defaultdict$|^deque$|^zoneinfo$|^ZoneInfo$|^timezone\.utc|^utc\)$|^t = tag\.|^separators=|^severity asc$|^id asc$|^priority asc$|^funcionalidad asc$|^excel_id asc$|^rule_code asc$|^incident_id asc$|^WorkItems$|^WorkItem$|^LinkTypes?$|^Hierarchy|^openpyxl$|^pandas$|^numpy$|^pytest$|^pathlib$|^typing$|^the extension$|^the file$|^a JWT$|^read$|^write$|^close$|^Found$|^Found:$|^Missing$|^canonical$|^alias$|^aliases$|^resolved$|^Mirror$|^# Mirror|^real_to_canonical$|^applies$|^applied$)' 2>/dev/null)
+            NON_CODE=$(echo "$ENT_TEXTS" | grep -viE '(^timeout=[A-Za-z0-9_.]+$|^urllib(\.[A-Za-z_][A-Za-z0-9_]*)+$|^websockets?(\.[A-Za-z_][A-Za-z0-9_]*)*$|^Exception$|^BaseException$|^[A-Z][a-zA-Z]*Error$|^[A-Z][a-zA-Z]*Exception$|^(class|def|import|from|async|await) [A-Za-z_][A-Za-z0-9_.]*$|^\*{0,2}kwargs$|^Start-Process$|^Get-Process$|^Stop-Process$|^suppress_origin$|^iso8601$|^(return|throw|catch) [A-Za-z_][A-Za-z0-9_.]*$|^(Microsoft|System|Azure|Google|Amazon)(\.[A-Za-z_][A-Za-z0-9_-]*)+(<[A-Za-z, ]+>|\(\))?$|^Origin$|^CSRF$|^JSON$|^XML$|^HTTPS?$|^REST$|^API$|^SDK$|^args$|^argv$|^stdin$|^stdout$|^stderr$|^(datetime|timedelta)(\.[A-Za-z_]+(\(\))?|\([^ ]*)?$|^Path$|^[A-Za-z_][A-Za-z0-9_.]*=([0-9]+|True|False|None)$|^True$|^False$|^None$|^self$|^cls$|^today$|^days$|^offset$|^localhost$|^127(\.[0-9]+){3}$|^0\.0\.0\.0$|^((localhost|127(\.[0-9]+){3}|0\.0\.0\.0):|:|port=)?(8080|8443|9222|9223)$|^Dedup$|^Dedupe$|^HTTPServer$|^APIRouter$|^RESTful$|^ChromeDriver$|^github\.com$|^websockets?-client$|^Hierarchy-(Forward|Reverse)$|^YYYY(-MM(-DD)?)?$|^MM-DD$|^webSocket$|^createTarget$|^devtools$|^(Chrome|Chromium|DevTools|Playwright|Selenium|firefox|safari)$|^git$|^github$|^repo$|^branch$|^commit$|^push$|^pull$|^merge$|^rebase$|^fetch$|^clone$|^linter$|^TDD$|^BATS$|^pytest$|^jest$|^mocha$|^shellcheck$|^ast$|^regex$|^tokenize$|^serialize$|^deserialize$|^encode$|^decode$|^parse$|^render$|^template$|^format$|^string$|^number$|^boolean$|^object$|^array$|^function$|^method$|^variable$|^constant$|^parameter$|^argument$|^keyword$|^lambda$|^generator$|^iterator$|^decorator$|^annotation$|^interface$|^abstract$|^concrete$|^implementation$|^inheritance$|^polymorphism$|^encapsulation$|^Errores$|^iso8601$|^(HTTPError|URLError|TimeoutError|SyntaxError|TypeError|ValueError|KeyError|NameError|ImportError|ModuleNotFoundError|FileNotFoundError|PermissionError|ConnectionError|RuntimeError|NotImplementedError|OSError|IOError|AttributeError|IndexError|UnicodeError|DeprecationWarning|SyntaxWarning|UserWarning|ResourceWarning|PendingDeprecationWarning|FutureWarning|RuntimeWarning)$|^Source$|^Detected$|^Tier$|^SPEC-[A-Z]+[0-9]*$|^H:%M$|^M:%S$|^Y-%m$|^%Y-%m-%d$|^SessionStart$|^(VSTS|Scheduling|TeamProject|WorkItemType|AssignedTo|IterationPath|AreaPath|ChangedDate|Effort|CompletedWork|RemainingWork)$|^Parent$|^Tags$|^Priority$|^Title$|^State$|^[Bb]loqueado$|^pending$|^active$|^closed$|^deferred$|^discarded$|^wdays$|^span$|^iso_str$|^out_dir$|^tenant_label$|^YYYY-MM-DD HH:MM$|^HH:MM$|^Errores$|^iso8601$|^substr$|^\.stem\.[A-Za-z_]+$|^tenant_url$|^drive_id$|^item_id$|^(page|ws)\.[A-Za-z_][A-Za-z0-9_.()]*$|^cdp_url$|^cdp_port$|^cdp_send$|^eval_in_page$|^find_page$|^ws_connect$|^discover_drive$|^list_recordings$|^download_transcript$|^load_json$|^save_json$|^urllib\.parse$|^urllib\.request$|^urlopen$|^(isoformat|fromisoformat|replace)\([^ ]*$|^[A-Z][a-zA-Z]+Url$|^attachments dispatcher$|^attachment dispatcher$|^dispatch digests$|^Idempotency$|^SharePoint$|^\.csv$|^\.xlsx$|^\.pdf$|^\.docx$|^\.pptx$|^\.doc$|^\.xls$|^\.ppt$|^\.md$|^\.sh$|^\.py$|^\.ps1$|^\.json$|^\.yaml$|^\.yml$|^attachments$|^manifest$|^manifests$|^pre-downloaded$|^download_dir$|^manifest_dir$|^digest_type$|^SUPPORTED_EXTS$|^sha256$|^file_hash$|^slugify$|^unsupported$|^dispatched$|^skipped$|^dry-run$|^Counter$|^Counter\([^ ]*$|^OrderedDict$|^defaultdict$|^deque$|^zoneinfo$|^ZoneInfo$|^timezone\.utc$|^utc\)$|^t = tag\.[A-Za-z_]+$|^separators=[^ ]+$|^severity asc$|^id asc$|^priority asc$|^funcionalidad asc$|^excel_id asc$|^rule_code asc$|^incident_id asc$|^WorkItems$|^WorkItem$|^LinkTypes?$|^Hierarchy$|^openpyxl$|^pandas$|^numpy$|^pytest$|^pathlib$|^typing$|^the extension$|^the file$|^a JWT$|^read$|^write$|^close$|^Found$|^Found:$|^Missing$|^canonical$|^alias$|^aliases$|^resolved$|^Mirror$|^# Mirror$|^real_to_canonical$|^applies$|^applied$)' 2>/dev/null)
             if [[ -z "$NON_CODE" ]]; then
               SH01_ALLOW=true
             fi
@@ -236,12 +238,20 @@ fi
 B64_RE='[A-Za-z0-9+/]{40,}={0,2}'
 B64_SECRET_RE='(jdbc:|mongodb|AKIA[0-9A-Z]{16})'
 B64_MAX_LOOP=1000
+B64_MAX_PY=20000   # la ruta Python es un proceso único: tope mucho mayor, pero finito
 if command -v python3 >/dev/null 2>&1; then
   B64_VERDICT=$(printf '%s' "$NORM_CONTENT" | python3 -c '
 import base64, binascii, re, sys
 text = sys.stdin.read()
 secret = re.compile(sys.argv[2], re.I)
-for blob in set(re.findall(sys.argv[1], text)):
+limit = int(sys.argv[3])
+blobs = set()
+for m in re.finditer(sys.argv[1], text):
+    blobs.add(m.group(0))
+    if len(blobs) > limit:
+        print("many")
+        sys.exit(0)
+for blob in blobs:
     s = blob.rstrip("=")
     if len(s) % 4 == 1:
         s = s[:-1]
@@ -253,10 +263,11 @@ for blob in set(re.findall(sys.argv[1], text)):
         print("hit")
         sys.exit(0)
 print("ok")
-' "$B64_RE" "$B64_SECRET_RE" 2>/dev/null) || B64_VERDICT=""
+' "$B64_RE" "$B64_SECRET_RE" "$B64_MAX_PY" 2>/dev/null) || B64_VERDICT=""
   case "$B64_VERDICT" in
     ok) ;;
     hit) block_fallback "base64_credential" ;;
+    many) block_fallback "base64_too_many_blocks" ;;
     *) block_fallback "base64_check_failed" ;;
   esac
 elif command -v base64 >/dev/null 2>&1; then
@@ -319,16 +330,23 @@ if [[ "$DAEMON_DECIDED" != "true" ]] && [[ -x "$CLASSIFY" ]] && [[ -x "$DECIDE" 
   # El clasificador lee solo los primeros 20 000 caracteres (su propio tope de contexto); el resto
   # ya lo han recorrido las regex deterministas de arriba.
   CLASS_OUT=$(printf '%s' "${NORM_CONTENT:0:20000}" | "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null)
-  # Fallo cerrado: una salida vacía o que no sea un objeto JSON no es un veredicto.
-  if [[ -z "$CLASS_OUT" ]] || ! printf '%s' "$CLASS_OUT" | jq -e 'type == "object"' >/dev/null 2>&1; then
+  CLASSIFY_RC=$?
+  # Fallo cerrado: una salida vacía, que no sea un objeto JSON o con código de salida distinto de 0
+  # no es un veredicto (revisión #1698 fusion5).
+  if [[ $CLASSIFY_RC -ne 0 ]] || [[ -z "$CLASS_OUT" ]] || ! printf '%s' "$CLASS_OUT" | jq -e 'type == "object"' >/dev/null 2>&1; then
     block_fallback "classifier_malformed_output"
   fi
   {
     DEST="n4"; [[ "$IS_N1_DEST" == "true" ]] && DEST="n1"
     DEC=$(printf '%s' "$CLASS_OUT" | "$HOOK_BASH" "$DECIDE" --dest "$DEST" 2>/dev/null)
+    DECIDE_RC=$?
     # Sin acción reconocible no hay veredicto: antes `.action // "ALLOW"` lo contaba como permitido.
     ACTION=$(printf '%s' "$DEC" | jq -r 'if type == "object" then (.action // "") else "" end' 2>/dev/null) || ACTION=""
     case "$ACTION" in ALLOW|WARN|BLOCK) ;; *) block_fallback "classifier_malformed_decision" ;; esac
+    # El decisor sale con 1 en BLOCK; ALLOW/WARN con código distinto de 0, o un código > 1, es incoherente.
+    if [[ "$ACTION" != "BLOCK" && $DECIDE_RC -ne 0 ]] || [[ $DECIDE_RC -gt 1 ]]; then
+      block_fallback "classifier_malformed_decision"
+    fi
     REASON=$(printf '%s' "$DEC" | jq -r '.reason // ""' 2>/dev/null)
     LABEL=$(printf '%s' "$CLASS_OUT" | jq -r '.label // ""' 2>/dev/null)
     CONF=$(printf '%s' "$CLASS_OUT" | jq -r '.confidence // 0' 2>/dev/null)

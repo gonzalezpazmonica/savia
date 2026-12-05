@@ -59,9 +59,9 @@ Retirar ambos, cada uno en su PR. No se sustituyen por nada. Si algún día se q
 - `scripts/memory-decay.py` y `/memory-prune`: decaimiento por tiempo, de uso manual. No es realimentación automática.
 - El fichero local `output/memory-feedback-telemetry.jsonl` no está versionado; no se toca.
 
-## Salvaguarda de retirada (añadida 2026-11-28)
+## Salvaguarda de retirada (añadida 2026-11-28) — aprobada 2026-12-03 por la operadora
 
-**Motivo de la versión:** dato nuevo — la salvaguarda viene de EDOA TC06/TC07 (documento privado de la operadora), que la versión anterior no citaba. La adopción la decidió la operadora el 2026-11-28, pero su texto literal no consta en esta rama; por eso no se declara como «decisión humana» (`document-cycle-stop.md`, «Quién decide»). Si quiere, lo añade al aprobar.
+**Motivo de la versión:** decisión humana — 2026-12-03, la operadora, a la pregunta «¿Apruebas las enmiendas de criterios de #1700, con las decisiones de arriba?»: «Aprobar las cuatro». Origen del contenido (dato nuevo, ya declarado en la versión anterior): la salvaguarda viene de EDOA TC06/TC07 (documento privado de la operadora), que la versión anterior no citaba. La aprobación consta ahora con su cita literal (arriba).
 
 Añadida por decisión de la operadora del 2026-11-28, que adoptó esta salvaguarda de EDOA TC06/TC07 (documento privado de la operadora). Retirar por falta de uso es correcto para piezas que deberían usarse a menudo; es un error para piezas que existen precisamente para usarse poco. Antes de retirar cada pieza, la PR de cada slice incluye una tabla con tres comprobaciones:
 

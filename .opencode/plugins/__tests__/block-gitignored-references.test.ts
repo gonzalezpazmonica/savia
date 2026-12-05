@@ -189,3 +189,109 @@ test("mutant: removing the authorizations lookup makes the authorized case block
   const r = fixture("soul-demo\n");
   expect(mod.detectProjectLeakage(`!${P}/soul-demo/`, join(r, ".gitignore"), r).length).toBe(1);
 });
+
+// ── Private-destination exemption limited to what git ignores (barrido-rutas 1) ──
+// Same inputs as tests/test-guards-trusted-path.bats: a public (tracked or not ignored) file under
+// projects/, or a docs/projects/ path, is N1 and must be scanned; only git-ignored destinations or
+// paths outside any repo keep the exemption.
+const OUT_REF = "out" + "put/" + "20260407" + "-audit.md";
+
+function publicRepo(): string {
+  const d = mkdtempSync(join(tmpdir(), "bgr-dest-"));
+  tmpRoots.push(d);
+  spawnSync("git", ["init", "-q", d]);
+  writeFileSync(join(d, ".gitignore"), `${P}/*\n!${P}/publico/\n`);
+  mkdirSync(join(d, P, "publico", "src"), { recursive: true });
+  mkdirSync(join(d, "docs", P), { recursive: true });
+  writeFileSync(join(d, P, "publico", "src", "existente.md"), "x\n");
+  spawnSync("git", ["-C", d, "add", "."]);
+  return d;
+}
+
+test("dest: new public file under projects/ (not ignored) is scanned and blocked", async () => {
+  const r = publicRepo();
+  expect(await run(r, `see ${OUT_REF}`, r, join(r, P, "publico", "src", "nuevo.md"))).toMatch(/BLOCKED/);
+});
+
+test("dest: tracked file under projects/ is scanned and blocked", async () => {
+  const r = publicRepo();
+  expect(await run(r, `see ${OUT_REF}`, r, join(r, P, "publico", "src", "existente.md"))).toMatch(/BLOCKED/);
+});
+
+test("dest: docs/projects/ is not private and is blocked", async () => {
+  const r = publicRepo();
+  expect(await run(r, `see ${OUT_REF}`, r, join(r, "docs", P, "nota.md"))).toMatch(/BLOCKED/);
+});
+
+test("dest (control): git-ignored projects/<private>/ keeps the exemption", async () => {
+  const r = publicRepo();
+  expect(await run(r, `see ${OUT_REF}`, r, join(r, P, "privado", "x.md"))).toBe("allow");
+});
+
+test("dest (control): private-looking path outside any repo keeps the exemption", async () => {
+  const d = mkdtempSync(join(tmpdir(), "bgr-out-"));
+  tmpRoots.push(d);
+  mkdirSync(join(d, "output"), { recursive: true });
+  expect(await run(d, `see ${OUT_REF}`, d, join(d, "output", "x.md"))).toBe("allow");
+});
+
+// ── git from a trusted directory and «not a repo» told apart from real git errors (review #1698 P2) ──
+// The guard runs in a fresh bun process so the PATH it inherits is the planted one (in real use the
+// PATH is fixed when OpenCode starts). A fake `git` that exits 128 must not reopen the exemption.
+const GUARD = join(import.meta.dir, "../guards/block-gitignored-references.ts");
+const GATE = join(import.meta.dir, "../guards/data-sovereignty-gate.ts");
+
+function fakeGit(stderr: string): string {
+  const d = mkdtempSync(join(tmpdir(), "bgr-fakegit-"));
+  tmpRoots.push(d);
+  writeFileSync(join(d, "git"), `#!/bin/sh\necho '${stderr}' >&2\nexit 128\n`);
+  chmodSync(join(d, "git"), 0o755);
+  return d;
+}
+
+function inFreshProcess(code: string, env: Record<string, string>): string {
+  const d = mkdtempSync(join(tmpdir(), "bgr-proc-"));
+  tmpRoots.push(d);
+  const script = join(d, "probe.ts");
+  writeFileSync(script, code);
+  const base: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== "SAVIA_TRUSTED_BIN_DIRS") base[k] = v;
+  const r = spawnSync(process.execPath, [script], { env: { ...base, ...env }, encoding: "utf-8" });
+  return (r.stdout || "").trim() + (r.status === 0 ? "" : ` [rc=${r.status}] ${r.stderr}`);
+}
+
+test("trusted git: a planted git first in PATH (exit 128) does not exempt a public projects/ file", () => {
+  const r = publicRepo();
+  const plant = fakeGit("fatal: not a git repository (or any of the parent directories): .git");
+  const file = join(r, P, "publico", "src", "nuevo.md");
+  const out = inFreshProcess(
+    `import { blockGitignoredReferences } from ${JSON.stringify(GUARD)};\n` +
+      `try { await blockGitignoredReferences({ tool: "edit", args: { file_path: ${JSON.stringify(file)}, content: ${JSON.stringify(`see ${OUT_REF}`)} } } as any, {} as any); console.log("allow"); }\n` +
+      `catch (e) { console.log(String(e).split("\\n")[0]); }\n`,
+    { PATH: `${plant}:/usr/bin:/bin`, CLAUDE_PROJECT_DIR: r },
+  );
+  expect(out).toMatch(/BLOCKED/);
+});
+
+test("trusted git: a git error other than «not a git repository» scans instead of exempting", () => {
+  const r = publicRepo();
+  const fake = fakeGit("fatal: detected dubious ownership in repository at '/x'");
+  const out = inFreshProcess(
+    `import { isGitIgnoredDestination } from ${JSON.stringify(GATE)};\n` +
+      `console.log(String(isGitIgnoredDestination(${JSON.stringify(join(r, P, "privado", "x.md"))})));\n`,
+    { PATH: `${fake}:/usr/bin:/bin`, SAVIA_TRUSTED_BIN_DIRS: fake },
+  );
+  expect(out).toBe("false");
+});
+
+test("trusted git (control): «not a git repository» from a trusted git keeps the outside-repo exemption", () => {
+  const d = mkdtempSync(join(tmpdir(), "bgr-out-"));
+  tmpRoots.push(d);
+  const fake = fakeGit("fatal: not a git repository (or any of the parent directories): .git");
+  const out = inFreshProcess(
+    `import { isGitIgnoredDestination } from ${JSON.stringify(GATE)};\n` +
+      `console.log(String(isGitIgnoredDestination(${JSON.stringify(join(d, "output", "x.md"))})));\n`,
+    { PATH: `${fake}:/usr/bin:/bin`, SAVIA_TRUSTED_BIN_DIRS: fake },
+  );
+  expect(out).toBe("true");
+});

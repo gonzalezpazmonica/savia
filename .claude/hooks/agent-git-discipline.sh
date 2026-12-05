@@ -3,6 +3,12 @@
 # Extended from PR #906 to cover rm -rf, rm without confirmation, and other destructive ops.
 # Inspired by Pi (earendil-works/pi AGENTS.md)
 set -uo pipefail
+# Binarios solo de directorios del sistema no escribibles (barrido-rutas 3): un jq o un python3
+# plantado delante en PATH salía 0 sin escribir nada y el guard leía «nada que evaluar». Sin la
+# librería no se puede garantizar: fallo cerrado.
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/lib/safe-env.sh" 2>/dev/null || { echo "BLOQUEADO [agent-git-discipline]: falta lib/safe-env.sh; no se puede evaluar." >&2; exit 2; }
+savia_safe_path
 
 INPUT=""
 if INPUT=$(timeout 3 cat 2>/dev/null); then

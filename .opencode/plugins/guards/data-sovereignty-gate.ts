@@ -32,11 +32,11 @@ import {
   isShieldScript,
   isN1Destination,
 } from "../lib/sovereignty-patterns.ts";
-import { posix, dirname, isAbsolute, resolve, join } from "node:path";
-import { existsSync, statSync } from "node:fs";
+import { posix, dirname, basename, isAbsolute, resolve, join } from "node:path";
+import { existsSync, statSync, realpathSync, lstatSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { bashExecutable } from "../lib/bash-runtime.ts";
-import { trustedBin, trustedDirs } from "../lib/trusted-bin.ts";
+import { trustedBin, trustedBinDirs, trustedDirs } from "../lib/trusted-bin.ts";
 
 // ── Daemon path REMOVED 2026-05-06 (OpenCode-native migration) ──────────
 // Shield daemons no longer run. Guard relies on inline regex + base64
@@ -88,20 +88,59 @@ async function readExistingFile(filePath: string): Promise<string> {
 // inglés: solo «not a git repository» cuenta como fuera de repo; cualquier otro error, o no tener git
 // de confianza, escanea.
 
+// El binario sale solo de directorios de confianza (paridad con .claude/hooks/lib/safe-env.sh): uno
+// plantado delante en el PATH que sale 128 se leía como «fuera de todo repo» y reabría la exención.
+// Además, solo cuenta lo que ignora el propio repo: la configuración global/de sistema (excludesFile en
+// ~/.gitconfig o ~/.config/git/ignore) y la inyectada por entorno (GIT_CONFIG_COUNT/PARAMETERS) la puede
+// escribir el agente, y un `*` ahí hacía «ignorado» cualquier destino (revisión #1698 r1, P2-3).
 function gitEnv(): NodeJS.ProcessEnv {
   // Se construye en cada llamada: los cambios de entorno posteriores a la carga del módulo cuentan.
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) if (!k.startsWith("GIT_")) env[k] = v;
   delete env.LANGUAGE;
-  return { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" };
+  const out: NodeJS.ProcessEnv = { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" };
+  if (process.platform !== "win32") out.PATH = trustedBinDirs().join(":");
+  return out;
 }
 
 function gitExecutable(): string | null {
   return process.platform === "win32" ? "git" : trustedBin("git");
 }
 
+// excludesFile explícito vacío: sin él, se usa por defecto $XDG_CONFIG_HOME/git/ignore aunque no haya
+// configuración global.
+const NO_GLOBAL_EXCLUDES = ["-c", "core.excludesFile=/dev/null"];
+
+// Solo «not a git repository» significa fuera de todo repo; cualquier otro error (dubious ownership,
+// índice roto…) no permite saberlo y se escanea.
+const NOT_A_REPO_RX = /not a git repository/i;
+
+// Un symlink ignorado puede apuntar a un fichero público (revisión #1698 f8, P1): se juzga el destino
+// real. El destino puede no existir aún: se resuelve el ancestro existente más largo y se le añade el resto.
+function resolveRealPath(abs: string): string | null {
+  const rest: string[] = [];
+  let cur = abs;
+  for (;;) {
+    try {
+      return rest.length ? join(realpathSync(cur), ...rest.reverse()) : realpathSync(cur);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      // Enlace colgante o ruta inexistente: subir. Otro error (permisos, bucle de enlaces): no se sabe.
+      if (code !== "ENOENT" && code !== "ENOTDIR") return null;
+      // Enlace colgante: escribir a través de él crea el destino; no se sabe dónde: escanear.
+      try { if (lstatSync(cur).isSymbolicLink()) return null; } catch { /* no existe */ }
+      const up = dirname(cur);
+      if (up === cur) return null;
+      rest.push(basename(cur));
+      cur = up;
+    }
+  }
+}
+
 export function isGitIgnoredDestination(path: string): boolean {
-  const abs = isAbsolute(path) ? path : resolve(process.cwd(), path);
+  const given = isAbsolute(path) ? path : resolve(process.cwd(), path);
+  const abs = resolveRealPath(given);
+  if (!abs) return false; // no se puede resolver el destino: escanear
   let dir = dirname(abs);
   while (dir !== dirname(dir)) {
     try {
@@ -114,10 +153,10 @@ export function isGitIgnoredDestination(path: string): boolean {
   const git = gitExecutable();
   if (!git) return false; // sin git de confianza: escanear
   const env = gitEnv();
-  const top = spawnSync(git, ["-C", dir, "rev-parse", "--show-toplevel"], { env, encoding: "utf-8" });
-  if (top.error) return false;
-  if (top.status !== 0) return /not a git repository/i.test(String(top.stderr ?? ""));
-  const ign = spawnSync(git, ["-C", dir, "check-ignore", "-q", "--", abs], { env });
+  const top = spawnSync(git, [...NO_GLOBAL_EXCLUDES, "-C", dir, "rev-parse", "--show-toplevel"], { env, encoding: "utf-8" });
+  if (top.error) return false; // sin git: escanear
+  if (top.status !== 0) return NOT_A_REPO_RX.test(String(top.stderr ?? "")); // fuera de todo repo; otro error: escanear
+  const ign = spawnSync(git, [...NO_GLOBAL_EXCLUDES, "-C", dir, "check-ignore", "-q", "--", abs], { env });
   return !ign.error && ign.status === 0;
 }
 
@@ -287,6 +326,7 @@ export async function dataSovereigntyGate(
     if (!bash) blockMalformed(normPath, "bash");
     const cls = await runWithInput(bash, [classifyScript, "--context-path", normPath], content.slice(0, 20000), 25000);
     if (cls.error || cls.timedOut) blockMalformed(normPath, cls.timedOut ? "timeout" : "error");
+    if (cls.code !== 0) blockMalformed(normPath, "output");
     const classObj = parseObject(cls.stdout);
     if (!classObj) blockMalformed(normPath, "output");
     const label = String(classObj.label ?? "");
@@ -299,6 +339,8 @@ export async function dataSovereigntyGate(
     const action = decObj ? String(decObj.action ?? "") : "";
     const reason = decObj ? String(decObj.reason ?? "") : "";
     if (action !== "ALLOW" && action !== "WARN" && action !== "BLOCK") blockMalformed(normPath, "decision");
+    // ALLOW/WARN con código de salida distinto de 0 (o cualquier código > 1) es una salida incoherente.
+    if ((action !== "BLOCK" && dec.code !== 0) || dec.code === null || dec.code > 1) blockMalformed(normPath, "decision");
 
     if (action === "BLOCK") {
       process.stderr.write(

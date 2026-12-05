@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 set -uo pipefail
+# Binarios solo de directorios del sistema no escribibles (barrido-rutas 3): un jq o un python3
+# plantado delante en PATH salía 0 sin escribir nada y el guard leía «nada que evaluar». Sin la
+# librería no se puede garantizar: fallo cerrado.
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/lib/safe-env.sh" 2>/dev/null || { echo "BLOQUEADO [block-gitignored-references]: falta lib/safe-env.sh; no se puede evaluar." >&2; exit 2; }
+savia_safe_path
 source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
 export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 # block-gitignored-references.sh — Bloquea publicación de rutas/contenido gitignored en ficheros N1
@@ -26,16 +32,42 @@ if [[ ! -t 0 ]]; then
 fi
 [[ -z "$INPUT" ]] && exit 0
 
-# Require jq
-command -v jq &>/dev/null || { source "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"; hook_unmeasured_exit block-gitignored-references; }
+# Sin un jq de confianza que responda no hay extracción fiable: fallo cerrado (antes salía 0 «sin medir»).
+if ! savia_jq_ok; then
+  echo "BLOQUEADO [block-gitignored-references]: jq no disponible en un directorio de confianza ($PATH); no se puede evaluar." >&2
+  exit 2
+fi
 
-# Extract file path
-FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null) || exit 0
+# Extract file path. Si parece JSON y no se puede leer, fallo cerrado; texto plano no trae ruta.
+if ! FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null); then
+  _trimmed="${INPUT#"${INPUT%%[![:space:]]*}"}"
+  if [[ "$_trimmed" == \{* || "$_trimmed" == \[* ]]; then
+    echo "BLOQUEADO [block-gitignored-references]: entrada del hook malformada; no se puede evaluar." >&2
+    exit 2
+  fi
+  exit 0
+fi
 [[ -z "$FILE_PATH" ]] && exit 0
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 
-# Skip if target IS a private destination (writing TO gitignored is fine)
+# dest_git_state <ruta> → ignored | public | norepo | nogit | error. La ruta relativa se resuelve contra el
+# proyecto, como la regla 9; un fichero que aún no existe se mira desde su primer directorio existente.
+dest_git_state() {
+  local p="$1" abs dir
+  case "$p" in /*) abs="$p" ;; *) abs="$PROJECT_DIR/$p" ;; esac
+  dir=$(dirname "$abs")
+  while [[ ! -d "$dir" && "$dir" != "/" ]]; do dir=$(dirname "$dir"); done
+  # Solo lo que ignora el propio repo, sin configuración global ni GIT_* heredadas (revisión #1698 r1, P2-3).
+  savia_git_repo_state "$dir" "$abs"
+}
+DEST_STATE=$(dest_git_state "$FILE_PATH")
+
+# Destino privado (escribir EN lo ignorado está bien). El nombre de ruta solo propone; decide git
+# (barrido-rutas 1): projects/ tiene más de 1600 ficheros públicos versionados y docs/projects/ casaba
+# igual. Dentro de un repo, privado = ignorado; fuera de todo repo se conserva la exención por patrón.
 case "$FILE_PATH" in
-  */projects/*|projects/*|*.local.*|*/output/*|*private-agent-memory*|*/config.local/*|*/.savia/*|*/.claude/sessions/*|*settings.local.json*) exit 0 ;;
+  */projects/*|projects/*|*.local.*|*/output/*|*private-agent-memory*|*/config.local/*|*/.savia/*|*/.claude/sessions/*|*settings.local.json*)
+    [[ "$DEST_STATE" == "ignored" || "$DEST_STATE" == "norepo" ]] && exit 0 ;;
 esac
 
 # Skip test files and hook source (they legitimately reference gitignored patterns)
@@ -46,15 +78,15 @@ case "$FILE_PATH" in
   *\\.claude\\hooks\\*) exit 0 ;;
 esac
 
-# Skip if file is gitignored (not N1)
-if command -v git &>/dev/null; then
-  if git check-ignore -q "$FILE_PATH" 2>/dev/null; then
-    exit 0
-  fi
-fi
+# Skip if file is gitignored (not N1), en el repo del propio fichero y no en el del cwd.
+[[ "$DEST_STATE" == "ignored" ]] && exit 0
 
 # Extract content being written
-CONTENT=$(printf '%s' "$INPUT" | jq -r '(.tool_input.content // .tool_input.new_string // "")[:30000]' 2>/dev/null) || exit 0
+# Un content que no es texto hacía fallar el recorte y `|| exit 0` dejaba pasar sin medir (revisión r1 #1698, P2-3).
+if ! CONTENT=$(printf '%s' "$INPUT" | jq -r '(.tool_input.content // .tool_input.new_string // "")[:30000]' 2>/dev/null); then
+  echo "BLOQUEADO [block-gitignored-references]: contenido del hook ilegible; no se puede evaluar." >&2
+  exit 2
+fi
 [[ -z "$CONTENT" ]] && exit 0
 
 # === PATTERNS: gitignored paths that should never appear in N1 files ===
@@ -105,7 +137,6 @@ fi
 # autorizado por la operadora (scripts/protect-project-privacy.sh --authorize), como línea exacta de
 # .claude/.project-authorizations. Ambos se leen del repo del FICHERO EDITADO (no del cwd).
 # Fail-closed: sin repo, sin fichero de autorizaciones, ilegible o sin casar exacto → se bloquea.
-PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 case "$FILE_PATH" in
   /*) TARGET_DIR="$(dirname "$FILE_PATH")" ;;
   *)  TARGET_DIR="$(dirname "$PROJECT_DIR/$FILE_PATH")" ;;

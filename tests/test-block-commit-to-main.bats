@@ -263,11 +263,13 @@ bin_sin_python() {
 @test "sin python3: git status pasa; git commit y commit-tree se bloquean como inciertos" {
   mkrepo agent/tarea
   local P; P=$(bin_sin_python)
-  run env PATH="$P" bash -c 'jq -n --arg c "git status" --arg d "$1" "{tool_input:{command:\$c},cwd:\$d}" | bash "$2"' _ "$REPO" "$PWD/$SCRIPT"
+  # El hook resuelve los binarios solo en directorios de confianza (lib/safe-env.sh): la ausencia de
+  # python3 se simula con SAVIA_TRUSTED_BIN_DIRS, no solo con PATH.
+  run env PATH="$P" SAVIA_TRUSTED_BIN_DIRS="$P" bash -c 'jq -n --arg c "git status" --arg d "$1" "{tool_input:{command:\$c},cwd:\$d}" | bash "$2"' _ "$REPO" "$PWD/$SCRIPT"
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   for c in 'git commit -m x' 'git commit-tree HEAD^{tree} -m x'; do
-    run env PATH="$P" bash -c 'jq -n --arg c "$3" --arg d "$1" "{tool_input:{command:\$c},cwd:\$d}" | bash "$2"' _ "$REPO" "$PWD/$SCRIPT" "$c"
+    run env PATH="$P" SAVIA_TRUSTED_BIN_DIRS="$P" bash -c 'jq -n --arg c "$3" --arg d "$1" "{tool_input:{command:\$c},cwd:\$d}" | bash "$2"' _ "$REPO" "$PWD/$SCRIPT" "$c"
     [ "$(echo "$output" | jq -r .decision)" = "block" ]
     [[ "$(echo "$output" | jq -r .reason)" == *"resolvedor de destino no disponible"* ]]
   done

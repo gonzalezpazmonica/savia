@@ -398,6 +398,14 @@ jobs:
           bats tests/hooks/test-se508-mcp-effect-guard.bats tests/hooks/test-se508-mcp-guard-parity.bats
           cd scripts/opencode-plugin/savia-gates && bun test __tests__/mcp-effect-guard.test.ts
 
+      # PR #1698 (revisión r1, P2-2): los guards de destino privado y de PATH de confianza tienen sus tests en
+      # tests/*.bats y en .opencode/plugins (ci-select-bats no elige los primeros y el paso SE-508 solo corre
+      # mcp-effect-guard con bun). Sin este paso, la exención por git ignorado solo se probaba en local.
+      - name: Private-destination and trusted-PATH guards (PR #1698)
+        run: |
+          bats tests/test-guards-trusted-path.bats tests/test-guards-git-isolated-config.bats tests/test-guards-fail-closed.bats tests/test-memory-verified-gate.bats tests/test-sovereignty-gate-hardening.bats tests/test-data-sovereignty.bats tests/test-data-sovereignty-extended.bats tests/test-action-review.bats tests/test-block-commit-to-main.bats
+          bun test ./.opencode/plugins/__tests__/data-sovereignty-gate.test.ts ./.opencode/plugins/__tests__/block-gitignored-references.test.ts ./.opencode/plugins/__tests__/data-sovereignty-failclosed.test.ts ./.opencode/plugins/lib/trusted-bin.test.ts ./.opencode/plugins/__tests__/data-sovereignty-trusted-bin.test.ts ./.opencode/plugins/__tests__/data-sovereignty-classifier-env.test.ts ./.opencode/plugins/__tests__/trusted-bin.test.ts
+
       # PR #1399: the agent permission gate and its suites live in tests/*.bats, which
       # ci-select-bats never picks, so they run on every PR here.
       - name: Agent permission levels gate
@@ -498,6 +506,23 @@ jobs:
           for test in ${{ steps.select.outputs.tests }}; do
             bats "tests/bats/$test" || { echo "FAIL: $test"; exit 1; }
           done
+
+      # Las suites que la propia PR añade o modifica fuera de tests/bats/ (tests/*.bats, subcarpetas de tests/,
+      # tests/python/test_*.py) se ejecutan aquí: el selector solo elige tests/bats/. Un skip cuenta como fallo.
+      # Una suite borrada no se ejecuta. Se ejecutan también si el selector pidió FULL.
+      - name: "Run suites changed by the PR (skip = failure)"
+        env:
+          SAVIA_REQUIRE_TS: "1"
+          SELECT_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
+        run: |
+          # Asignación aparte: si el listado falla, el paso falla (mapfile con < <(...) descartaba su código).
+          LIST=$(bash scripts/ci-changed-suites.sh --base "$SELECT_BASE" --outside-bats)
+          if [ -z "$LIST" ]; then
+            echo "No suites added or modified outside tests/bats/"
+            exit 0
+          fi
+          mapfile -t OWN <<< "$LIST"
+          bash scripts/ci-run-suites.sh "${OWN[@]}"
 
       - name: "Run full BATS test suite (fallback)"
         if: steps.select.outputs.tests == 'FULL'
