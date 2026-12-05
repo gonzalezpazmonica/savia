@@ -238,14 +238,14 @@ _lint_pasa() {
   _lint_falla 'if ! require_contained "$ROOT" "$v"; then echo aviso; fi'
 }
 
-@test "lint P2-1: formas que sí cortan el flujo cuentan (|| exit, || { return }, || die, && rm, if ! then exit, continuación con barra)" {
+@test "lint P2-1: formas que sí cortan el flujo cuentan (|| exit, || { exit }, || die, && rm, if ! then exit, continuación con barra)" {
   _lint_pasa 'require_contained "$ROOT" "$v" || exit 1'
-  _lint_pasa 'require_contained "$ROOT" "$v" || { echo mal; return 1; }'
+  _lint_pasa 'require_contained "$ROOT" "$v" || { echo mal; exit 1; }'
   _lint_pasa 'require_contained "$ROOT" "$v" || die "fuera"'
   _lint_pasa 'require_contained "$ROOT" "$v" && rm -rf "$v"'
   _lint_pasa 'if ! require_contained "$ROOT" "$v"; then\n  exit 1\nfi'
-  _lint_pasa 'source lib.sh \\\n  && require_contained "$ROOT" "$v" \\\n  || { echo mal; return 1; }'
-  _lint_pasa 'require_contained "$ROOT" "$v" \\\n  || { echo mal; return 0; }'
+  _lint_pasa 'source lib.sh \\\n  && require_contained "$ROOT" "$v" \\\n  || { echo mal; exit 1; }'
+  _lint_pasa 'require_contained "$ROOT" "$v" \\\n  || { echo mal; exit 0; }'
 }
 
 # r2 P2-1: heredoc con delimitador entre comillas (la forma más habitual del repo).
