@@ -6,7 +6,7 @@ pm-workspace/
 │   ├── commands/       ← 557 comandos
 │   ├── agents/         ← 86 agentes especializados (7 com decision trees: SPEC-147)
 │   ├── skills/         ← 139 skills de dominio
-│   ├── hooks/          ← 135 hooks deterministicos
+│   ├── hooks/          ← 134 hooks deterministicos
 │   └── rules/          ← regras de contexto e linguagem
 ├── docs/               ← guias por papel, cenario, setor
 ├── projects/           ← projetos (git-ignorados por privacidade)
