@@ -286,7 +286,10 @@ def _safe_step(step):
     if not isinstance(run, str):
         return False
     lines = [ln.strip() for ln in run.splitlines() if ln.strip()]
-    return bool(lines) and all(any(p.fullmatch(ln) for p in SAFE_RUN_LINES) for ln in lines)
+    # Secuencia exacta clone, test del sha, install: sin la comprobación (o con otro orden) el tag
+    # mutable v[0-9.]+ instalaría código no fijado.
+    return len(lines) == len(SAFE_RUN_LINES) and all(
+        p.fullmatch(ln) for p, ln in zip(SAFE_RUN_LINES, lines))
 
 
 def _data_ref(step):
@@ -311,6 +314,13 @@ def _consumer_step(step, ref):
                for k, v in env.items())
 
 
+# Claves permitidas en un job con paso de datos y en el nivel superior del workflow. Todo lo que
+# alimenta el entorno o el intérprete de un paso (env, defaults, container, services, strategy…)
+# queda fuera: GitHub lo fusiona en cada paso (BASH_ENV, shell) y ejecutaría código de la PR.
+JOB_KEYS_OK = {"name", "runs-on", "timeout-minutes", "steps", "permissions", "if"}
+TOP_KEYS_OK = {"name", "on", True, "permissions", "jobs", "concurrency"}  # `on` carga como True
+
+
 def consumes_downloaded_ref(doc):
     """Un paso que no es de datos menciona la ref descargada por un paso de datos y no es el
     consumidor permitido: hallazgo."""
@@ -321,6 +331,8 @@ def consumes_downloaded_ref(doc):
         refs = {r for r in map(_data_ref, steps) if r}
         if not refs:
             continue
+        if not set(job) <= JOB_KEYS_OK or not set(doc) <= TOP_KEYS_OK:
+            return True
         # Lista de permitidos (no de prohibidos): tras el primer paso de datos solo valen otro
         # paso de datos, el consumidor fijo o la instalación de bats. FETCH_HEAD, for-each-ref,
         # comillas partidas, etc. llegan a la cabeza sin nombrar la ref y no se pueden listar.
