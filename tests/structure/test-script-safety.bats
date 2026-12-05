@@ -51,7 +51,7 @@ teardown() {
 
 @test "no hardcoded /home/<usuario-real> paths in scripts" {
   real="${SAVIA_HOME_USER:-$(id -un)}"
-  case "$real" in ""|root|runner|user|users|ubuntu|vagrant|node|you|u|me|x|usuario|savia|home) skip "usuario genérico (en CI es runner: Check 9 y este test solo protegen en local)" ;; esac
+  case "$real" in ""|root|runner|user|users|ubuntu|vagrant|node|you|u|me|x|usuario|savia|home) skip "usuario genérico (en CI es runner: Check 10 y este test solo protegen en local)" ;; esac
   found=0
   for f in scripts/*.sh; do
     [ -f "$f" ] || continue

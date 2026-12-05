@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Check 9 de scripts/confidentiality-scan.sh: una ruta /home/<usuario-real>/ en un fichero versionado
+# Check 10 de scripts/confidentiality-scan.sh: una ruta /home/<usuario-real>/ en un fichero versionado
 # publica el nombre de usuario de la operadora. El usuario real sale del entorno (SAVIA_HOME_USER o,
 # en su defecto, `id -un`); no se escribe en el repo. Los ejemplos genéricos (/home/runner, /home/user,
 # /home/<usuario>) no fallan.

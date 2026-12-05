@@ -226,6 +226,34 @@ check_forbidden_files() {
   else echo "  OK"; fi
 }
 
+# check_session_links — Check 9 (lección L17): un enlace de sesión de Claude en una línea AÑADIDA del diff
+# bloquea, con fichero y línea. El estado de sesión nunca se versiona en el repo público. Va aparte de
+# get_lines: no aplica EXCLUDE_PATHS (ningún fichero legítimo, tampoco tests/, lleva un enlace de sesión;
+# el patrón del escáner no se casa a sí mismo) y necesita el número de línea de la cabecera @@.
+# Fuera de alcance: mensajes de commit, cuerpos de PR y --full-repo.
+check_session_links() {
+  [ "$MODE" = "--full-repo" ] && return 0
+  echo "-- Check 9: Enlaces de sesión"
+  local diff hits
+  cd "$ROOT_DIR" || exit 2
+  case "$MODE" in
+    --staged) diff=$(git diff --text --cached --diff-filter=ACMR -U0 --no-color | tr -d '\000') ;;
+    --pr)     diff=$(git diff --text origin/main...HEAD --diff-filter=ACMR -U0 --no-color | tr -d '\000') ;;
+  esac
+  hits=$(printf '%s\n' "$diff" | awk '
+    /^diff --git /{hdr=1; f=""; next}
+    hdr && /^\+\+\+ /{f=substr($0,5); sub(/\t$/,"",f); sub(/^b\//,"",f); next}
+    /^@@ /{hdr=0; split($3,a,","); n=substr(a[1],2)+0; next}
+    hdr{next}
+    /^\+/{if ($0 ~ /claude\.ai\/code\/session_[A-Za-z0-9]/) print f ":" n; n++; next}
+    /^ /{n++}')
+  if [ -n "$hits" ]; then
+    echo "::error::BLOCKED: Enlace de sesión de Claude en el diff (L17: el estado de sesión no se versiona)"
+    echo "$hits" | while read -r h; do echo "  FAIL $h"; done
+    FAILS=$((FAILS + 1))
+  else echo "  OK"; fi
+}
+
 # git_source_ok — 0 si git puede calcular la fuente del modo actual (diff o lista de ficheros).
 git_source_ok() {
   local rc=0
@@ -246,6 +274,7 @@ ADDED_LINES=$(get_lines 2>/dev/null || true)
 if [ -z "$ADDED_LINES" ]; then
   echo "No content lines to scan."
   check_forbidden_files
+  check_session_links
   [ "$FAILS" -gt 0 ] && echo "BLOCKED — $FAILS violation(s)"
   finish
 fi
@@ -364,11 +393,14 @@ if [ -n "$PROJS" ]; then
   WARNS=$((WARNS + 1))
 else echo "  OK"; fi
 
-# ── Check 9: Home path con el usuario real ─────────────────────────────────
+# ── Check 9: Enlaces de sesión de Claude (L17) ────────────────────────────
+check_session_links
+
+# ── Check 10: Home path con el usuario real ─────────────────────────────────
 # /home/<usuario-real>/… publica el nombre de usuario de la operadora (repo público). El usuario sale
 # del entorno (SAVIA_HOME_USER o `id -un`), nunca del repo. Los genéricos no activan el check; en CI
 # (usuario runner) no actúa: solo protege en local. tests/structure/test-script-safety.bats comparte esta lista.
-echo "-- Check 9: Home path"
+echo "-- Check 10: Home path"
 HOME_USER="${SAVIA_HOME_USER:-$(id -un 2>/dev/null || true)}"
 case "$HOME_USER" in
   ""|root|runner|user|users|ubuntu|vagrant|node|you|u|me|x|usuario|savia|home) HOME_USER="" ;;
