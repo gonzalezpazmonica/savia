@@ -1,6 +1,6 @@
 {
   "hook": "contract-test-guard",
-  "hook_path": "/home/monica/savia/.claude/hooks/contract-test-guard.sh",
+  "hook_path": ".claude/hooks/contract-test-guard.sh",
   "fp_count": 0,
   "fn_count": 10,
   "tp_count": 0,

@@ -50,7 +50,7 @@ TEST_COVERAGE_MIN_PERCENT = 80
 
 ```
 JAVA_HOME=/snap/android-studio/209/jbr
-ANDROID_HOME=/home/monica/Android/Sdk
+ANDROID_HOME=~/Android/Sdk
 ```
 
 ## Idioma

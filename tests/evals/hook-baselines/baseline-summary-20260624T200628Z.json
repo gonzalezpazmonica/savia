@@ -5,7 +5,7 @@
   "baselines": [
     {
   "hook": "sycophancy-strip",
-  "hook_path": "/home/monica/savia/.claude/hooks/sycophancy-strip.sh",
+  "hook_path": ".claude/hooks/sycophancy-strip.sh",
   "fp_count": 0,
   "fn_count": 0,
   "tp_count": 0,
@@ -19,7 +19,7 @@
 },
     {
   "hook": "router-mode-dispatch",
-  "hook_path": "/home/monica/savia/.claude/hooks/router-mode-dispatch.sh",
+  "hook_path": ".claude/hooks/router-mode-dispatch.sh",
   "fp_count": 0,
   "fn_count": 0,
   "tp_count": 0,
@@ -33,7 +33,7 @@
 },
     {
   "hook": "pii-gate",
-  "hook_path": "/home/monica/savia/scripts/hook-pii-gate.sh",
+  "hook_path": "scripts/hook-pii-gate.sh",
   "fp_count": 0,
   "fn_count": 10,
   "tp_count": 0,
@@ -47,7 +47,7 @@
 },
     {
   "hook": "block-credential-leak",
-  "hook_path": "/home/monica/savia/.claude/hooks/block-credential-leak.sh",
+  "hook_path": ".claude/hooks/block-credential-leak.sh",
   "fp_count": 0,
   "fn_count": 10,
   "tp_count": 0,
@@ -61,7 +61,7 @@
 },
     {
   "hook": "context-sanitize-input",
-  "hook_path": "/home/monica/savia/.claude/hooks/context-sanitize-input.sh",
+  "hook_path": ".claude/hooks/context-sanitize-input.sh",
   "fp_count": 0,
   "fn_count": 10,
   "tp_count": 0,
@@ -75,7 +75,7 @@
 },
     {
   "hook": "contract-test-guard",
-  "hook_path": "/home/monica/savia/.claude/hooks/contract-test-guard.sh",
+  "hook_path": ".claude/hooks/contract-test-guard.sh",
   "fp_count": 0,
   "fn_count": 10,
   "tp_count": 0,

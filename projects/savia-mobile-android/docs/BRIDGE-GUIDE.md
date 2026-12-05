@@ -52,14 +52,14 @@ cd ~/savia/scripts
 ls -la savia-bridge.py
 ```
 
-El script está en `/home/monica/savia/scripts/savia-bridge.py`.
+El script está en `<repo>/scripts/savia-bridge.py`.
 
 ### Paso 3: Instalar como Servicio systemd (Recomendado)
 
 Copiar el fichero `.service` a systemd:
 
 ```bash
-sudo cp /home/monica/savia/scripts/savia-bridge.service \
+sudo cp <repo>/scripts/savia-bridge.service \
   /etc/systemd/user/savia-bridge.service
 ```
 
@@ -69,9 +69,9 @@ sudo nano /etc/systemd/user/savia-bridge.service
 ```
 
 Asegurarse de que los paths sean correctos:
-- `ExecStart`: `/usr/bin/python3 /home/monica/savia/scripts/savia-bridge.py`
-- `HOME`: `/home/monica`
-- `WorkingDirectory`: `/home/monica/savia`
+- `ExecStart`: `/usr/bin/python3 <repo>/scripts/savia-bridge.py`
+- `HOME`: `/home/<usuario>`
+- `WorkingDirectory`: `<repo>`
 
 Recargar e iniciar:
 ```bash
@@ -91,7 +91,7 @@ journalctl --user -u savia-bridge -f  # Ver logs en tiempo real
 Si no usas systemd:
 
 ```bash
-python3 /home/monica/savia/scripts/savia-bridge.py \
+python3 <repo>/scripts/savia-bridge.py \
   --port 8922 \
   --host 0.0.0.0 \
   --auth-token mi_token_secreto
@@ -482,7 +482,7 @@ Logs generales del servidor:
 
 ```
 [2026-03-01 09:15:00.123] [INFO] Starting Savia Bridge v1.2.0 on 0.0.0.0:8922
-[2026-03-01 09:15:05.456] [INFO] Generated TLS certificate: /home/monica/.savia/bridge/cert.pem
+[2026-03-01 09:15:05.456] [INFO] Generated TLS certificate: ~/.savia/bridge/cert.pem
 [2026-03-01 09:16:00.789] [INFO] [req:req-001] POST /chat from <YOUR_PC_IP>
 [2026-03-01 09:16:05.012] [INFO] [req:req-001] Response sent in 5.2 seconds
 [2026-03-01 09:17:10.345] [ERROR] [req:req-002] Invalid auth token from <YOUR_PC_IP>
@@ -654,7 +654,7 @@ Configurar logrotate (Linux):
 
 ```bash
 sudo tee /etc/logrotate.d/savia-bridge << EOF
-/home/monica/.savia/bridge/*.log {
+/home/<usuario>/.savia/bridge/*.log {
     daily
     rotate 7
     compress

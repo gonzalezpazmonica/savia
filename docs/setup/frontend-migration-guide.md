@@ -94,7 +94,7 @@ Si algo falla, Claude Code sigue funcionando sin cambios:
     cd ~/savia && claude
 
     # Opcion B: usar el directorio anterior
-    export SAVIA_HOME="/home/monica/claude"
+    export SAVIA_HOME="<repo>"
     cd ~/claude && claude
 
 Los agentes, skills, specs y hooks son identicos en ambos frontends. No hay perdida de funcionalidad.

@@ -317,7 +317,7 @@ Patrones existentes a seguir:
 ## 9. Configuración de Entorno
 
 ```bash
-PROJECT_DIR="/home/monica/savia"
+PROJECT_DIR="<repo>"
 # Verificación post-ejecución:
 bash scripts/guardrail-audit.sh
 jq '.guardrails | length' output/guardrail-audit/inventory.json   # ≥100

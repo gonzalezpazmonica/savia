@@ -250,7 +250,7 @@ python3 savia-bridge.py --print-token
 python3 savia-bridge.py --print-fingerprint
 ```
 
-**Ubicación:** `/home/monica/savia/scripts/savia-bridge.py`
+**Ubicación:** `<repo>/scripts/savia-bridge.py`
 
 **Configuración en la app:**
 - Protocol: HTTPS
