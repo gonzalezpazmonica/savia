@@ -1,0 +1,206 @@
+{
+  "version": 1,
+  "doc": "SE-466 S3. Excepciones del gate OSV (scripts/osv-lockfile-audit.py --fail-on high). Cada entrada: {\"id\": aviso o alias, \"motivo\": \"no alcanzable: ...\" | \"sin versión corregida: ...\" (tope 180 días) | \"pendiente de subida: ...\" (tope 90 días), \"caduca\": \"AAAA-MM-DD\"}. Una caducada vuelve a bloquear. La lista solo encoge: el job de CI pasa --ratchet-base contra main y una alta o una caducidad ampliada sale en rojo hasta que la revise una persona. Línea base inicial del 2026-11-28, podada el 2026-12-05 a los 40 avisos que siguen vigentes (el resto ya estaba corregido por las subidas de versión), como deuda pendiente de S2 (subir versiones) y S5 (laboratorio de pentest).",
+  "exceptions": [
+    {
+      "id": "CVE-2025-45768",
+      "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "CVE-2025-55551",
+      "motivo": "pendiente de subida: PyPI:torch@2.8.0, PyPI:torch@2.8.0+cpu (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "CVE-2025-55552",
+      "motivo": "pendiente de subida: PyPI:torch@2.8.0, PyPI:torch@2.8.0+cpu (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "CVE-2026-111943",
+      "motivo": "pendiente de subida: crates.io:rustls-webpki@0.103.10 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "CVE-2026-4538",
+      "motivo": "pendiente de subida: PyPI:torch@2.8.0, PyPI:torch@2.8.0+cpu (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-63cw-57p8-fm3p",
+      "motivo": "pendiente de subida: PyPI:torch@2.8.0, PyPI:torch@2.8.0+cpu (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-752w-5fwx-jx9f",
+      "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-7gmj-67g7-phm9",
+      "motivo": "pendiente de subida: crates.io:tauri@2.10.3 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-82j2-j2ch-gfr8",
+      "motivo": "pendiente de subida: crates.io:rustls-webpki@0.103.10 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-8c75-8mhr-p7r9",
+      "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-9v7f-9g4p-ffgj",
+      "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-ffc3-869f-jxw9",
+      "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (critical; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-ghm9-cr32-g9qj",
+      "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-hppc-g8h3-xhp3",
+      "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-hrj5-67jp-wqp9",
+      "motivo": "pendiente de subida: crates.io:url@2.5.8 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-jh2m-fhpj-3vr7",
+      "motivo": "pendiente de subida: crates.io:rustix@1.1.4 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-p4g4-x82p-q773",
+      "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-pqf5-4pqq-29f5",
+      "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-pxh4-856f-4h89",
+      "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-q83h-524g-xf6h",
+      "motivo": "pendiente de subida: crates.io:h2@0.4.13 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-v4x8-3wr5-3wq8",
+      "motivo": "pendiente de subida: PyPI:filelock@3.29.0, PyPI:filelock@3.32.3, PyPI:filelock@4.1.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-x33g-cr3x-6449",
+      "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-xgmm-8j9v-c9wx",
+      "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-xp3w-r5p5-63rr",
+      "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2024-0370",
+      "motivo": "pendiente de subida: crates.io:proc-macro-error@1.0.4 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2025-0057",
+      "motivo": "pendiente de subida: crates.io:fxhash@0.2.1 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2025-0075",
+      "motivo": "pendiente de subida: crates.io:unic-char-range@0.9.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2025-0080",
+      "motivo": "pendiente de subida: crates.io:unic-common@0.9.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2025-0081",
+      "motivo": "pendiente de subida: crates.io:unic-char-property@0.9.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2025-0098",
+      "motivo": "pendiente de subida: crates.io:unic-ucd-version@0.9.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2025-0100",
+      "motivo": "pendiente de subida: crates.io:unic-ucd-ident@0.9.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2026-0190",
+      "motivo": "pendiente de subida: crates.io:anyhow@1.0.102 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2026-0194",
+      "motivo": "pendiente de subida: crates.io:quick-xml@0.37.5, crates.io:quick-xml@0.38.4 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2026-0195",
+      "motivo": "pendiente de subida: crates.io:quick-xml@0.37.5, crates.io:quick-xml@0.38.4 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2026-0221",
+      "motivo": "pendiente de subida: crates.io:event-listener@5.4.1 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2026-0370",
+      "motivo": "pendiente de subida: crates.io:zvariant@5.10.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2026-0371",
+      "motivo": "pendiente de subida: crates.io:zbus_names@4.3.1 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2026-0372",
+      "motivo": "pendiente de subida: crates.io:zvariant_derive@5.10.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2026-0386",
+      "motivo": "pendiente de subida: crates.io:tokio@1.50.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    },
+    {
+      "id": "RUSTSEC-2026-0543",
+      "motivo": "pendiente de subida: crates.io:chrono@0.4.44 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
+      "caduca": "2027-02-26"
+    }
+  ]
+}
