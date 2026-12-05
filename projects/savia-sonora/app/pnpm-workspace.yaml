@@ -1,2 +1,7 @@
 allowBuilds:
   esbuild: true
+# SE-466: dependencias transitivas con avisos OSV corregidos solo en versiones nuevas.
+# GHSA-ghv9-86vm-4v8m (cross-spawn, crítico): corregido en 6.0.7 y 7.1.0.
+overrides:
+  cross-spawn@<6.0.7: ^6.0.7
+  cross-spawn@>=7.0.0 <7.1.0: ^7.1.0

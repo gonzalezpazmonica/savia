@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# scripts/path-contain-lint.sh — L13: lint de `rm -rf "$VAR…"` sin contención.
+#
+# Recorre scripts/ y lista cada par (fichero, VAR) de un `rm -rf "$VAR…"` cuya
+# variable no ha pasado antes, en el mismo fichero, por `require_contained … "$VAR"`
+# (scripts/lib/path-contain.sh). Compara con la lista base congelada
+# scripts/path-contain.baseline (líneas `fichero<TAB>VAR`):
+#   - un par nuevo, fuera de la lista base        → FALLO (exit 1)
+#   - una entrada de la lista base que ya no casa → AVISO (exit 0)
+# La lista base solo debe encoger: no se añaden entradas para que pase.
+#
+# Uso: path-contain-lint.sh [--root DIR] [--print-current]
+set -uo pipefail
+# sort y comm deben ordenar igual: en es_ES/en_US discrepan con el tabulador y
+# comm compara mal. Orden de bytes siempre.
+export LC_ALL=C
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PRINT=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --root) ROOT="$2"; shift 2 ;;
+    --print-current) PRINT=1; shift ;;
+    *) echo "uso: $0 [--root DIR] [--print-current]" >&2; exit 2 ;;
+  esac
+done
+
+BASELINE="${ROOT}/scripts/path-contain.baseline"
+
+current="$(python3 - "$ROOT" <<'PY'
+import os, re, sys
+root = sys.argv[1]
+rm_re = re.compile(r'\brm\s+-(?:rf|fr|Rf|fR)\b(?:\s+--)?\s+"\$\{?([A-Za-z_][A-Za-z0-9_]*)')
+pairs = set()
+base = os.path.join(root, "scripts")
+for dp, dns, fns in os.walk(base):
+    dns[:] = sorted(d for d in dns if d not in ("node_modules", ".git", "__pycache__"))
+    for fn in sorted(fns):
+        full = os.path.join(dp, fn)
+        rel = os.path.relpath(full, root)
+        if rel == "scripts/path-contain.baseline" or os.path.islink(full):
+            continue
+        try:
+            with open(full, encoding="utf-8") as fh:
+                lines = fh.read().splitlines()
+        except (UnicodeDecodeError, OSError):
+            continue
+        contained = set()
+        for line in lines:
+            # Primero lo que esta línea deja contenido; un rm en la misma línea
+            # después de la comprobación (`require_contained … && rm -rf …`) cuenta.
+            for m in re.finditer(r'\brequire_contained\b(.*)', line):
+                for v in re.findall(r'\$\{?([A-Za-z_][A-Za-z0-9_]*)', m.group(1).split("rm ")[0]):
+                    contained.add(v)
+            for v in rm_re.findall(line):
+                if v not in contained:
+                    pairs.add((rel, v))
+for rel, v in sorted(pairs):
+    print(f"{rel}\t{v}")
+PY
+)" || { echo "path-contain-lint: fallo al recorrer ${ROOT}/scripts" >&2; exit 1; }
+
+if [[ "$PRINT" -eq 1 ]]; then
+  [[ -n "$current" ]] && printf '%s\n' "$current"
+  exit 0
+fi
+
+if [[ ! -f "$BASELINE" ]]; then
+  echo "path-contain-lint: falta la lista base ${BASELINE} (falla cerrado)" >&2
+  exit 1
+fi
+
+base_pairs="$(grep -vE '^[[:space:]]*(#|$)' "$BASELINE" | sort -u)"
+cur_pairs="$(printf '%s\n' "$current" | grep -v '^$' | sort -u)"
+
+new="$(comm -23 <(printf '%s\n' "$cur_pairs" | grep -v '^$') <(printf '%s\n' "$base_pairs" | grep -v '^$'))"
+stale="$(comm -13 <(printf '%s\n' "$cur_pairs" | grep -v '^$') <(printf '%s\n' "$base_pairs" | grep -v '^$'))"
+
+if [[ -n "$stale" ]]; then
+  while IFS= read -r l; do
+    echo "AVISO: entrada de la lista base que ya no casa (quítala): ${l}"
+  done <<<"$stale"
+fi
+
+if [[ -n "$new" ]]; then
+  while IFS= read -r l; do
+    echo "FALLO: rm -rf sin require_contained (scripts/lib/path-contain.sh): ${l}"
+  done <<<"$new"
+  exit 1
+fi
+exit 0

@@ -3,12 +3,14 @@ set -uo pipefail
 # Mutación de tests/test-ci-select-suites-propias.bats: cada mutante debe hacer fallar la suite.
 # Uso: ci-selector-propias-mutantes.sh <directorio-de-trabajo-fuera-del-repo>
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/path-contain.sh
+source "$REPO/scripts/lib/path-contain.sh"
 W="${1:?directorio de trabajo}"
 suite=tests/test-ci-select-suites-propias.bats
 survivors=0
 
 run_mutant() { # nombre fichero sed-expr
-  rm -rf "$W/m"; mkdir -p "$W/m/tests" "$W/m/scripts"
+  require_contained "$W" "$W/m" && rm -rf "$W/m"; mkdir -p "$W/m/tests" "$W/m/scripts"
   cp "$REPO/$suite" "$W/m/tests/"
   cp "$REPO"/scripts/ci-select-bats.sh "$REPO"/scripts/ci-changed-suites.sh "$REPO"/scripts/ci-run-suites.sh "$W/m/scripts/"
   sed -i -E "$3" "$W/m/scripts/$2"
@@ -28,6 +30,6 @@ run_mutant "runner: python vuelve a unittest" ci-run-suites.sh 's#-m pytest -q -
 run_mutant "runner: python sin PYTHONPATH=scripts" ci-run-suites.sh 's#PYTHONPATH="scripts\$\{PYTHONPATH:\+:\$PYTHONPATH\}" ##'
 run_mutant "runner: skip de pytest no detectado" ci-run-suites.sh "s#grep -qE '\\^SKIPPED\\|\\[0-9\\]\\+ skipped'#grep -qE '^NEVER'#"
 run_mutant "changed-suites traga opciones desconocidas" ci-changed-suites.sh 's#\*\) echo "ci-changed-suites: opción desconocida: \$1" >&2; exit 2 ;;#*) shift ;;#'
-rm -rf "$W/m"
+require_contained "$W" "$W/m" && rm -rf "$W/m"
 echo "supervivientes: $survivors"
 [[ $survivors -eq 0 ]]

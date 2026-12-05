@@ -71,7 +71,11 @@ ENTRIES="$(jq -r '.hooks.PreToolUse[]? | .matcher as $m | .hooks[]?
 N="$(grep -c . <<< "$ENTRIES")"
 [[ "$N" -gt 0 ]] || die "0 hooks .sh/.py en PreToolUse de $SETTINGS"
 
+# La librería antes que el temporal: si falta, no queda un temporal huérfano.
+# shellcheck source=lib/path-contain.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/path-contain.sh" || die "falta lib/path-contain.sh"
 ISO="$(mktemp -d "${TMPDIR:-/tmp}/gates-basura.XXXXXX")" || die "mktemp falló"
+require_contained "${TMPDIR:-/tmp}" "$ISO" || die "temporal fuera de ${TMPDIR:-/tmp}: $ISO"
 trap 'rm -rf -- "$ISO"' EXIT
 
 # Herramienta que hace aplicar el hook: la primera alternativa literal del matcher.
