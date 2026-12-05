@@ -11,6 +11,9 @@ setup() {
   export MERGE_SPRINT_POLL_S=0 MERGE_SPRINT_MAIN_POLLS=2 MERGE_SPRINT_CI_POLLS=1 MERGE_SPRINT_CI_SETTLE_S=0
   export MERGE_SPRINT_RESYNC=0   # los tests v1 no re-sincronizan; los v2 lo activan con v2_repo
   printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
+  MERGE_SPRINT_FIXED_APPROVAL="$PWD/config/merge-sprint-approval-policy.json"
+  if [[ -f "$MERGE_SPRINT_FIXED_APPROVAL" ]]; then cp -p "$MERGE_SPRINT_FIXED_APPROVAL" "$TMPDIR_T/original-approval-policy.json"; fi
+  rm -f "$MERGE_SPRINT_FIXED_APPROVAL"
   export FAKE="$TMPDIR_T/fake"; mkdir -p "$FAKE" "$TMPDIR_T/bin"
   # gh falso: estado en $FAKE/<pr>.{head,files,checks,state,base,repo,reopens,on_merge}, $FAKE/main_ci,
   # $FAKE/required (checks obligatorios de main), log de merges en $FAKE/merged y de llamadas en $FAKE/calls
@@ -75,7 +78,11 @@ EOF
 
 G() { git -C "$MERGE_SPRINT_GIT_ROOT" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
 
-teardown() { rm -rf "$TMPDIR_T"; }
+teardown() {
+  rm -f "$MERGE_SPRINT_FIXED_APPROVAL"
+  [[ ! -f "$TMPDIR_T/original-approval-policy.json" ]] || cp -p "$TMPDIR_T/original-approval-policy.json" "$MERGE_SPRINT_FIXED_APPROVAL"
+  rm -rf "$TMPDIR_T"
+}
 
 sha_of() { printf '%040d' "$1" | tr 0 a; }
 
@@ -101,7 +108,7 @@ plan_and_grant() {
 
 enable_delegation() {
   python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant >/dev/null
-  export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+  cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
 }
 
 external_approve() {  # recibo de Codex ligado a la cabeza actual, para integración tier 4
@@ -149,7 +156,7 @@ tier4_setup() {
 @test "AC-D8 delegación verificada ejecuta sin grant por lote, anota recibo y respeta el tope diario" {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
   [ "$status" -eq 0 ]
-  export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+  cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
   mkpr 31 "docs/a.md"; mkpr 32 "docs/b.md"; mkpr 33 "docs/c.md"
   review 31 APPROVE correctness; review 32 APPROVE correctness; review 33 APPROVE correctness
   run bash "$SCRIPT" plan
@@ -167,10 +174,29 @@ tier4_setup() {
   [ "$status" -eq 0 ]
 }
 
-@test "AC-D5 plan delegado excluye el núcleo SE-362 y las excepciones con motivo" {
+@test "P1: una política de aprobación fabricada en el entorno no convierte plan ni run en delegados" {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
   [ "$status" -eq 0 ]
   export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+  mkpr 30 "docs/env-policy.md"; review 30 APPROVE correctness
+
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"delegación vigente"* ]]
+  run python3 -c 'import json,sys; assert "delegation" not in json.load(open(sys.argv[1]))' \
+    "$MERGE_SPRINT_HOME/manifest.json"
+  [ "$status" -eq 0 ]
+
+  run bash "$SCRIPT" run
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"sin grant ni delegación vigente"* ]]
+  [ ! -f "$FAKE/merged" ]
+}
+
+@test "AC-D5 plan delegado excluye el núcleo SE-362 y las excepciones con motivo" {
+  run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
+  [ "$status" -eq 0 ]
+  cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
   mkpr 34 "scripts/merge-sprint.sh"; mkpr 35 "config/guard-allow-corpus.json"
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
@@ -183,7 +209,7 @@ tier4_setup() {
 @test "AC-D6 tier 4 no núcleo sin revisión de Codex no entra en plan delegado" {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
   [ "$status" -eq 0 ]
-  export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+  cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
   mkpr 36 "infra/example.tf"; review 36 APPROVE correctness rev-correctness; review 36 APPROVE security rev-security
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
@@ -195,7 +221,7 @@ tier4_setup() {
 @test "AC-D6 tier 3 exige correctness y security de revisoras independientes" {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
   [ "$status" -eq 0 ]
-  export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+  cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
   mkpr 40 "scripts/auth-helper.py"
   review 40 APPROVE correctness independent-reviewer
   review 40 APPROVE security Independent-Reviewer
@@ -209,7 +235,7 @@ tier4_setup() {
 @test "AC-D6 CHANGES_REQUESTED vigente de GitHub bloquea la fusión delegada" {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
   [ "$status" -eq 0 ]
-  export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+  cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
   mkpr 37 "docs/approved.md"; review 37 APPROVE correctness
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
@@ -226,7 +252,7 @@ EOF
 @test "AC-D3 revocación durante la espera de CI impide el merge pendiente" {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
   [ "$status" -eq 0 ]
-  export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+  cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
   mkpr 38 "docs/revoke-race.md"; review 38 APPROVE correctness
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]

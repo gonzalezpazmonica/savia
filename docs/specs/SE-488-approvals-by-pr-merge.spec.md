@@ -294,6 +294,19 @@ vuelve a revisión.
 - Crear el repo, la App o la deploy key: eso lo hace la operadora en su cuenta.
 - Cambiar la aprobación de specs (ya es móvil) o la protección de `main` de Savia.
 
+## Seguimiento de implementación — 2026-12-05
+
+- **P1 cerrado en el cambio local #1787 r6:** `merge-sprint.sh` obtiene la política
+  de delegación de `config/merge-sprint-approval-policy.json`, ruta fija bajo el
+  checkout y excluida de Git. `MERGE_SPRINT_APPROVAL_POLICY` solo selecciona
+  fixtures en modo prueba con `MERGE_SPRINT_HOME` temporal validado; fuera de
+  ese modo se ignora.
+- **P2 de revisión independiente r4 pendientes de transcripción:** el informe
+  indicado por el encargo no está disponible en el entorno de ejecución ni en
+  los logs de runs localizados.
+  Recuperar el informe y convertir cada P2 en seguimiento explícito antes de
+  cerrar esta spec. No se infieren hallazgos de revisiones anteriores.
+
 ## OpenCode Implementation Plan
 
 ### Bindings touched

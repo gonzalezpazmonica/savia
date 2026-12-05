@@ -31,7 +31,15 @@ STOPF="$HOME_MS/STOP"; MANIFEST="$HOME_MS/manifest.json"
 GITROOT="${MERGE_SPRINT_GIT_ROOT:-$ROOT}"     # repo git sobre el que se re-sincronizan las ramas
 RESYNC="${MERGE_SPRINT_RESYNC:-1}"           # v2: re-sync con main dentro de run (0 = solo v1)
 BASE="${MERGE_SPRINT_BASE:-main}"
-DELEGATION_CONFIG="${MERGE_SPRINT_APPROVAL_POLICY:-}"
+if [[ "${MERGE_SPRINT_TEST_MODE:-0}" == 1 ]]; then
+  # In tests only, callers may supply a fixture after the temporary HOME_MS check above.
+  DELEGATION_CONFIG="${MERGE_SPRINT_APPROVAL_POLICY:-}"
+else
+  # Approval authority is loaded only from this fixed, ignored installation file.
+  # Environment variables cannot redirect the verifier to an agent-created repository/config.
+  DELEGATION_CONFIG="$ROOT/config/merge-sprint-approval-policy.json"
+  [[ -f "$DELEGATION_CONFIG" ]] || DELEGATION_CONFIG=""
+fi
 DELEGATED=0; DELEGATION_JSON=""; DELEGATION_ID=""; DELEGATION_REF=""; DELEGATION_LIMIT=0
 
 die() { echo "merge-sprint: $*" >&2; exit "${2:-1}"; }
