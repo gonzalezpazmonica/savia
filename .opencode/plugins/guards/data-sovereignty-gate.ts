@@ -282,7 +282,9 @@ export async function dataSovereigntyGate(
   const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const classifyScript = join(root, "scripts/sovereignty-classify.sh");
   const decideScript = join(root, "scripts/sovereignty-decide.sh");
-  if (content.length > 50 && existsSync(classifyScript) && existsSync(decideScript)) {
+  if (content.length > 50) {
+    // Fallo cerrado: sin los dos scripts no hay clasificación y no se puede dar por bueno.
+    if (!existsSync(classifyScript) || !existsSync(decideScript)) blockMalformed(normPath, "classifier_unavailable");
     const bash = classifierBash();
     if (!bash) blockMalformed(normPath, "bash");
     const cls = await runWithInput(bash, [classifyScript, "--context-path", normPath], content.slice(0, 20000), 25000);

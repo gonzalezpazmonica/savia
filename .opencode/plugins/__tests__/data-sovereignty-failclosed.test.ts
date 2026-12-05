@@ -69,6 +69,16 @@ test("clasificador (control): ALLOW y WARN bien formados permiten", async () => 
   await expect(write(join(ws, "docs/x.md"), LONG)).resolves.toBeUndefined();
 });
 
+test("clasificador ausente: contenido largo bloquea, no continúa (P1 fusion8)", async () => {
+  await expect(write(join(ws, "docs/x.md"), LONG)).rejects.toThrow(/BLOCKED/);
+  script("sovereignty-classify.sh", `#!/usr/bin/env bash\ncat >/dev/null\nprintf '%s' ${q(GOOD_CLASS)}\n`);
+  await expect(write(join(ws, "docs/x.md"), LONG)).rejects.toThrow(/BLOCKED/);
+});
+
+test("clasificador ausente (control): contenido corto sigue permitiendo", async () => {
+  await expect(write(join(ws, "docs/x.md"), "corto")).resolves.toBeUndefined();
+});
+
 test("clasificador: el contenido y la salida del clasificador llegan por stdin", async () => {
   script("sovereignty-classify.sh", `#!/usr/bin/env bash\nin=$(cat)\n[[ "$in" == *Texto* ]] && printf '%s' ${q(GOOD_CLASS)}\n`);
   script("sovereignty-decide.sh", `#!/usr/bin/env bash\nin=$(cat)\n[[ "$in" == *public* ]] && printf '%s' '{"action":"ALLOW"}'\n`);

@@ -140,9 +140,16 @@ PY
   [ "$status" -eq 2 ]
 }
 
-@test "daemon (control): permiso del daemon con texto limpio permite y no consulta el clasificador" {
+@test "daemon: un ALLOW bien formado tampoco omite el clasificador local (P1 fusion8)" {
   fake_daemon '{"verdict":"ALLOW","entities":[]}'
-  fake_classifier "basura" "basura"
+  fake_classifier '{"label":"confidential","confidence":0.99,"deterministic_matches":[]}' '{"action":"BLOCK","reason":"confidential"}'
+  run gate "$WS/docs/x.md" "$LONG_TEXT"
+  [ "$status" -eq 2 ]
+}
+
+@test "daemon (control): ALLOW del daemon y del clasificador local permite" {
+  fake_daemon '{"verdict":"ALLOW","entities":[]}'
+  fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"below_threshold"}'
   run gate "$WS/docs/x.md" "$LONG_TEXT"
   [ "$status" -eq 0 ]
 }
