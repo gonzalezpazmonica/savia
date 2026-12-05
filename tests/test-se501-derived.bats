@@ -647,6 +647,60 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   later '      - env:\n          CONTROL_EPOCH_REPO: ${{ github.workspace }}/base\n          CONTROL_EPOCH_BASE: ${{ github.event.pull_request.base.sha }}\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats base/tests/test-control-epoch-monotonic.bats\n'; [ "$status" -eq 0 ]
 }
 
+@test "AC-6 entorno e intérprete del job y del workflow: lista de permitidos de claves (r2 P1-1)" {
+  f="$T/prt.yml"
+  H='${{ github.event.pull_request.head.sha }}'
+  N='${{ github.event.pull_request.number }}'
+  D='      - name: datos\n        env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: git -C base fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git -C base rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"\n'
+  C='      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats base/tests/x.bats\n'
+  V='$(git -C base show FETCH_HEAD:evil.sh > e; echo e)'
+  wf() { # wf <claves de nivel superior> <claves del job> [pasos]
+    printf 'name: x\non: [pull_request_target]\npermissions:\n  contents: read\n'"$1"'jobs:\n  a:\n    runs-on: x\n'"$2"'    steps:\n'"${3-$D$C}" > "$f"
+    run python3 "$W" pr-secrets "$f"
+  }
+  # control: la forma real pasa
+  wf '' '    timeout-minutes: 10\n    name: a\n'; [ "$status" -eq 0 ]
+  wf 'concurrency: x\n' '    if: true\n    permissions:\n      contents: read\n'; [ "$status" -eq 0 ]
+  # filas 2-7 del informe r2: env, defaults, container, services
+  wf '' '    env:\n      BASH_ENV: '"$V"'\n'; [ "$status" -eq 1 ]
+  wf 'env:\n  BASH_ENV: '"$V"'\n' ''; [ "$status" -eq 1 ]
+  wf '' '    container:\n      image: ubuntu\n      env:\n        BASH_ENV: '"$V"'\n'; [ "$status" -eq 1 ]
+  wf '' '    defaults:\n      run:\n        shell: git -C base checkout FETCH_HEAD && bash {0}\n'; [ "$status" -eq 1 ]
+  wf 'defaults:\n  run:\n    shell: git -C base checkout FETCH_HEAD && bash {0}\n' ''; [ "$status" -eq 1 ]
+  wf '' '    defaults:\n      run:\n        working-directory: base\n'; [ "$status" -eq 1 ]
+  wf '' '    services:\n      s:\n        image: x\n'; [ "$status" -eq 1 ]
+  # clave desconocida en job o en el nivel superior
+  wf '' '    strategy:\n      matrix:\n        a: [1]\n'; [ "$status" -eq 1 ]
+  wf 'run-name: x\n' ''; [ "$status" -eq 1 ]
+  wf '' '    needs: b\n'; [ "$status" -eq 1 ]
+  # sin paso de datos, env en el job no es hallazgo de este detector
+  wf '' '    env:\n      A: b\n' '      - run: echo hola\n'; [ "$status" -eq 0 ]
+}
+
+@test "AC-6 instalación de bats: secuencia exacta clone, test del sha, install (r2 P2-1)" {
+  f="$T/prt.yml"
+  H='${{ github.event.pull_request.head.sha }}'
+  N='${{ github.event.pull_request.number }}'
+  D='      - name: datos\n        env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: git -C base fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git -C base rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"\n'
+  CL='git clone --depth 1 --branch v1.9.0 https://github.com/bats-core/bats-core.git /tmp/bats'
+  TS='test "$(git -C /tmp/bats rev-parse HEAD)" = 6636e2c2ef5ffe361535cb45fc61682c5ef46b71'
+  IN='sudo /tmp/bats/install.sh /usr/local'
+  inst() { # inst <línea1> [línea2] [línea3] [línea4]
+    local body=''
+    for l in "$@"; do body="$body          $l\n"; done
+    printf 'on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'"$D"'      - run: |\n'"$body" > "$f"
+    run python3 "$W" pr-secrets "$f"
+  }
+  inst "$CL" "$TS" "$IN"; [ "$status" -eq 0 ]
+  inst "$CL" "$IN"; [ "$status" -eq 1 ]
+  inst "$CL" "$IN" "$TS"; [ "$status" -eq 1 ]
+  inst "$TS" "$CL" "$IN"; [ "$status" -eq 1 ]
+  inst "$IN"; [ "$status" -eq 1 ]
+  inst "$CL" "$TS"; [ "$status" -eq 1 ]
+  inst "$CL" "$TS" "$IN" "$IN"; [ "$status" -eq 1 ]
+  inst "$CL" "$TS" "$TS" "$IN"; [ "$status" -eq 1 ]
+}
+
 @test "AC-6 misma ruta: fetch y rev-parse con rutas -C distintas, o -C solo en uno, fallan; iguales pasan (r1 P2-1)" {
   f="$T/prt.yml"
   hdr='on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'
