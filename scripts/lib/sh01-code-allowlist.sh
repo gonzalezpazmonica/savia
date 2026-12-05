@@ -44,6 +44,12 @@ SH01_CODE_PATTERNS=(
   "urllib${_DL}" "websocket${_C}${_DL}" "(datetime|timedelta|zoneinfo|ZoneInfo)${_DL}(\(\)?)?"
   "(isoformat|fromisoformat|replace|Counter|OrderedDict|defaultdict|deque)(\(\)?)?"
   "(Microsoft|System|Azure|Google|Amazon)${_DS}" 'timezone\.utc\)?' 'utc\)'
+  # espacio de nombres de 3+ segmentos (Microsoft.Extensions.Logging, System.IO.Compression,
+  # System.Collections.Generic.List<T>, System.LinkTypes.Hierarchy-Forward): dos o más segmentos
+  # tras el prefijo. Una organización con TLD (Amazon.com, Google.org) tiene un solo segmento y la
+  # filtra además el hook (ORG_TLD), así que sigue bloqueada.
+  "(Microsoft|System|Azure|Google|Amazon)(\\.[A-Za-z_][A-Za-z0-9_-]*){2,}(<[A-Za-z, ]+>|\\(\\))?"
+  'Hierarchy-(Forward|Reverse)' 'Dedupe?|HTTPServer|APIRouter|RESTful|ChromeDriver|websockets?-client'
   "(Start|Get|Stop)-Process" 'suppress_origin' 'iso8601'
   # siglas técnicas: la sigla sola o con un sufijo técnico de lista cerrada
   "(HTTPS?|REST|API|SDK)(${_AS})?" 'HTTPSConnection' 'Origin|CSRF|JSON|XML|Path'
