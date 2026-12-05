@@ -85,10 +85,6 @@ set_field() {
   fi
 }
 
-# is_uint <value>: entero decimal sin signo (expresión cerrada). Lo que no
-# case no llega a la aritmética de bash, que expandiría «x[$(orden)]».
-is_uint() { [[ "$1" =~ ^[0-9]+$ ]]; }
-
 # Check if a kill_if condition is present in the file
 has_kill_condition() {
   local file="$1"
@@ -113,9 +109,10 @@ while [[ $# -gt 0 ]]; do
       DO_REPORT=true; shift ;;
     --update-tokens)
       [[ -z "${2:-}" ]] && { echo "ERROR: --update-tokens requires a numeric value" >&2; exit 2; }
-      is_uint "$2" || { echo "ERROR: --update-tokens requires a non-negative integer" >&2; exit 2; }
       DO_UPDATE_TOKENS=true
-      UPDATE_TOKENS_N="$2"; shift 2 ;;
+      UPDATE_TOKENS_N="$2"
+      [[ "$UPDATE_TOKENS_N" =~ ^[0-9]+$ ]] || { echo "ERROR: --update-tokens requires a non-negative integer" >&2; exit 2; }
+      shift 2 ;;
     --dry-run)
       DRY_RUN=true; shift ;;
     --goal)
@@ -156,8 +153,8 @@ PAUSE_ON_WEEKEND="${PAUSE_ON_WEEKEND:-false}"
 LAST_RESET="${LAST_RESET:-}"
 
 # Fallo cerrado: un tope o un total que no sea entero no se evalúa (exit 1)
-is_uint "$DAILY_TOKEN_CAP" || die "daily_token_cap is not a non-negative integer in $BUDGET_FILE"
-is_uint "$TOKENS_USED_TODAY" || die "tokens_used_today is not a non-negative integer in $BUDGET_FILE"
+[[ "$DAILY_TOKEN_CAP" =~ ^[0-9]+$ ]] || die "daily_token_cap is not a non-negative integer in $BUDGET_FILE"
+[[ "$TOKENS_USED_TODAY" =~ ^[0-9]+$ ]] || die "tokens_used_today is not a non-negative integer in $BUDGET_FILE"
 DAILY_TOKEN_CAP=$((10#$DAILY_TOKEN_CAP))
 TOKENS_USED_TODAY=$((10#$TOKENS_USED_TODAY))
 
@@ -212,7 +209,7 @@ if has_kill_condition "$BUDGET_FILE" "ci_red_3d"; then
     CI_STREAK="$(cat "$CI_STREAK_FILE" 2>/dev/null | tr -d '[:space:]')"
     CI_STREAK="${CI_STREAK:-0}"
     # Racha ilegible: fallo cerrado, igual que una racha agotada
-    is_uint "$CI_STREAK" || { info "KILL: ci_red_3d streak file is not an integer"; exit 1; }
+    [[ "$CI_STREAK" =~ ^[0-9]+$ ]] || { info "KILL: ci_red_3d streak file is not an integer"; exit 1; }
     if [[ "$CI_STREAK" -ge 3 ]]; then
       info "KILL: ci_red_3d triggered — CI red for ${CI_STREAK} consecutive days"
       exit 1

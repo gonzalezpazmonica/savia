@@ -395,8 +395,12 @@ jobs:
           SAVIA_REQUIRE_TS: "1"
         run: |
           python3 -m unittest tests/python/test_mcp_effect_guard.py
-          bats tests/hooks/test-se508-mcp-effect-guard.bats tests/hooks/test-se508-mcp-guard-parity.bats
+          bats tests/hooks/test-se508-mcp-effect-guard.bats tests/hooks/test-se508-mcp-guard-parity.bats tests/hooks/test-se508-s1-control.bats
           cd scripts/opencode-plugin/savia-gates && bun test __tests__/mcp-effect-guard.test.ts
+
+      # PR 1773 (HOLD fusion5): suites del guard de inyección; viven en tests/*.bats (ci-select-bats no las elige).
+      - name: Prompt injection guard (SE-028)
+        run: bats tests/test-prompt-injection-guard.bats tests/test-prompt-injection-hold-fixes.bats tests/test-prompt-injection-bypass.bats tests/test-prompt-injection-parity.bats tests/test-prompt-injection-r3.bats
 
       # PR #1399: the agent permission gate and its suites live in tests/*.bats, which
       # ci-select-bats never picks, so they run on every PR here.
@@ -498,6 +502,23 @@ jobs:
           for test in ${{ steps.select.outputs.tests }}; do
             bats "tests/bats/$test" || { echo "FAIL: $test"; exit 1; }
           done
+
+      # Las suites que la propia PR añade o modifica fuera de tests/bats/ (tests/*.bats, subcarpetas de tests/,
+      # tests/python/test_*.py) se ejecutan aquí: el selector solo elige tests/bats/. Un skip cuenta como fallo.
+      # Una suite borrada no se ejecuta. Se ejecutan también si el selector pidió FULL.
+      - name: "Run suites changed by the PR (skip = failure)"
+        env:
+          SAVIA_REQUIRE_TS: "1"
+          SELECT_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
+        run: |
+          # Asignación aparte: si el listado falla, el paso falla (mapfile con < <(...) descartaba su código).
+          LIST=$(bash scripts/ci-changed-suites.sh --base "$SELECT_BASE" --outside-bats)
+          if [ -z "$LIST" ]; then
+            echo "No suites added or modified outside tests/bats/"
+            exit 0
+          fi
+          mapfile -t OWN <<< "$LIST"
+          bash scripts/ci-run-suites.sh "${OWN[@]}"
 
       - name: "Run full BATS test suite (fallback)"
         if: steps.select.outputs.tests == 'FULL'

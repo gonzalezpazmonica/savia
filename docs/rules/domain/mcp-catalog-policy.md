@@ -56,6 +56,8 @@ wrapper `mcp-remote --transport http-only` como stdio.
 
 - FAIL Activar un server con `autoApprove` global.
 - FAIL Activar un server público sin pasar el audit script.
+- FAIL `npx -y paquete` sin versión exacta (`paquete@x.y.z`): ejecuta lo que el
+  registro publique al arrancar. El audit script lo rechaza (SPEC-141, A3).
 - FAIL Persistir tokens en el repo. Usar `${env:VAR}` o `opencode mcp auth`.
 - FAIL Concede scope `write` por defecto. Empezar read-only.
 
