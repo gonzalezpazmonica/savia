@@ -410,6 +410,19 @@ class Ctx:
             r = os.path.realpath(r)
             return r.count("/") >= 2 and os.path.commonpath([home, r]) != r
 
+        # La marca vive en el git-common-dir, compartido por todos los worktrees: el repo "temporal" es el que la
+        # contiene, no el toplevel del worktree (un worktree bajo /tmp de un repo real escribiría la marca real).
+        repo_dir = os.path.dirname(os.path.dirname(self.marker_path))
+        repo_dir = os.path.realpath(os.path.dirname(repo_dir) if os.path.basename(repo_dir) == ".git" else repo_dir)
+
+        def narrow(r):
+            r = os.path.realpath(r)
+            # Una raíz del entorno que contiene el repo (TMPDIR ancestro suyo, fuera del HOME) lo haría temporal
+            # a él y a su control_dir (revisión Codex #1775 P2): solo es temporal lo que cuelga de una raíz que
+            # no contiene el repo.
+            return (r.count("/") >= 2 and os.path.commonpath([home, r]) != r
+                    and os.path.commonpath([repo_dir, r]) != r)
+
         roots = {"/tmp", "/var/tmp"} | {r for r in env_roots if os.path.isabs(r) and (
             os.path.realpath(r) in ("/tmp", "/var/tmp") or narrow(r))}
         roots = {os.path.realpath(r) for r in roots}
@@ -417,10 +430,6 @@ class Ctx:
         def under(path):
             return any(os.path.commonpath([path, r]) == r for r in roots)
 
-        # La marca vive en el git-common-dir, compartido por todos los worktrees: el repo "temporal" es el que la
-        # contiene, no el toplevel del worktree (un worktree bajo /tmp de un repo real escribiría la marca real).
-        repo_dir = os.path.dirname(os.path.dirname(self.marker_path))
-        repo_dir = os.path.realpath(os.path.dirname(repo_dir) if os.path.basename(repo_dir) == ".git" else repo_dir)
         if under(self.cdir) and not under(repo_dir):
             raise Fail(2, f"CONTROL_DIR_TEMPORARY: el directorio de control {self.cdir} está bajo un temporal y el "
                           f"repo {repo_dir} no; no se fija en la marca de instalación. Usa un SAVIA_CONTROL_DIR "

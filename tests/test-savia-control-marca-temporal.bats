@@ -140,7 +140,7 @@ psc() { python3 -I "$P/scripts/savia-control.py" "$@"; }
   git -C "$base/a/repo" add -A
   git -C "$base/a/repo" commit -qm init
   mk="$(git -C "$base/a/repo" rev-parse --absolute-git-dir)/savia-control/installed"
-  run env TMPDIR="$base/a" BATS_TMPDIR="$base/a" SAVIA_CONTROL_DIR="$base/a/control" \
+  run env TMPDIR="$base/a" BATS_TMPDIR="$base/a" SAVIA_CONTROL_DIR="/tmp/savia-control-ancestro-$$/control" \
     python3 -I "$base/a/repo/scripts/savia-control.py" pause --reason fuga
   echo "$output"
   local had=0
