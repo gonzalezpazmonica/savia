@@ -406,10 +406,6 @@ class Ctx:
         env_roots |= {os.environ[v] for v in ("TMPDIR", "BATS_RUN_TMPDIR", "BATS_TMPDIR", "BATS_TEST_TMPDIR",
                                               "BATS_FILE_TMPDIR", "BATS_SUITE_TMPDIR") if os.environ.get(v)}
 
-        def narrow(r):
-            r = os.path.realpath(r)
-            return r.count("/") >= 2 and os.path.commonpath([home, r]) != r
-
         # La marca vive en el git-common-dir, compartido por todos los worktrees: el repo "temporal" es el que la
         # contiene, no el toplevel del worktree (un worktree bajo /tmp de un repo real escribiría la marca real).
         repo_dir = os.path.dirname(os.path.dirname(self.marker_path))
@@ -417,20 +413,21 @@ class Ctx:
 
         def narrow(r):
             r = os.path.realpath(r)
-            # Una raíz del entorno que contiene el repo (TMPDIR ancestro suyo, fuera del HOME) lo haría temporal
-            # a él y a su control_dir (revisión Codex #1775 P2): solo es temporal lo que cuelga de una raíz que
-            # no contiene el repo.
-            return (r.count("/") >= 2 and os.path.commonpath([home, r]) != r
-                    and os.path.commonpath([repo_dir, r]) != r)
+            return r.count("/") >= 2 and os.path.commonpath([home, r]) != r
 
-        roots = {"/tmp", "/var/tmp"} | {r for r in env_roots if os.path.isabs(r) and (
-            os.path.realpath(r) in ("/tmp", "/var/tmp") or narrow(r))}
+        fixed = {"/tmp", "/var/tmp"}
+        roots = fixed | {r for r in env_roots if os.path.isabs(r) and (
+            os.path.realpath(r) in fixed or narrow(r))}
         roots = {os.path.realpath(r) for r in roots}
+        # Una raíz del entorno que contiene el repo (TMPDIR ancestro suyo, fuera del HOME) no lo hace temporal a él
+        # (revisión Codex #1775 P2), pero sí a un directorio que cuelga de ella y no contiene el repo, como un
+        # control_dir hermano suyo (revisión r1 P1-2): al repo solo le valen las raíces que no lo contienen.
+        repo_roots = {r for r in roots if r in fixed or os.path.commonpath([repo_dir, r]) != r}
 
-        def under(path):
-            return any(os.path.commonpath([path, r]) == r for r in roots)
+        def under(path, rs):
+            return any(os.path.commonpath([path, r]) == r for r in rs)
 
-        if under(self.cdir) and not under(repo_dir):
+        if under(self.cdir, roots) and not under(repo_dir, repo_roots):
             raise Fail(2, f"CONTROL_DIR_TEMPORARY: el directorio de control {self.cdir} está bajo un temporal y el "
                           f"repo {repo_dir} no; no se fija en la marca de instalación. Usa un SAVIA_CONTROL_DIR "
                           "persistente (por defecto ~/.savia/control)")
