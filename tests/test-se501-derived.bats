@@ -610,6 +610,30 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   run python3 "$W" pr-secrets "$f"; [ "$status" -eq 1 ]
 }
 
+@test "AC-6 consumo posterior de la ref descargada: un paso que la usa para checkout o ejecutar falla (Codex r2 P1)" {
+  f="$T/prt.yml"
+  hdr='on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'
+  H='${{ github.event.pull_request.head.sha }}'
+  N='${{ github.event.pull_request.number }}'
+  D='      - name: datos\n        env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: git -C base fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git -C base rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"\n'
+  later() { # later <paso posterior completo>
+    printf "$hdr$D$1" > "$f"
+    run python3 "$W" pr-secrets "$f"
+  }
+  # checkout y variantes, por run, por nombre corto, por env hacia un guion y por acción
+  later '      - run: git -C base checkout refs/remotes/pr/head\n'; [ "$status" -eq 1 ]
+  later '      - run: git -C base checkout pr/head\n'; [ "$status" -eq 1 ]
+  later '      - run: git -C base switch --detach refs/remotes/pr/head && ./base/build.sh\n'; [ "$status" -eq 1 ]
+  later '      - env:\n          X: refs/remotes/pr/head\n        run: git -C base checkout "$X" && make\n'; [ "$status" -eq 1 ]
+  later '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          ref: refs/remotes/pr/head\n'; [ "$status" -eq 1 ]
+  # el consumidor legítimo (control-epoch): bats de un test de la base con la ref solo en env
+  later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats base/tests/test-control-epoch-monotonic.bats\n'; [ "$status" -eq 0 ]
+  # el mismo consumidor con un run distinto o con más claves no pasa
+  later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats base/tests/x.bats && make\n'; [ "$status" -eq 1 ]
+  later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats ../x.bats\n'; [ "$status" -eq 1 ]
+  later '      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        working-directory: ..\n        run: bats base/tests/x.bats\n'; [ "$status" -eq 1 ]
+}
+
 @test "AC-6 misma ruta: fetch y rev-parse con rutas -C distintas, o -C solo en uno, fallan; iguales pasan (r1 P2-1)" {
   f="$T/prt.yml"
   hdr='on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'

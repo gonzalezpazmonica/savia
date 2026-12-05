@@ -264,6 +264,49 @@ def _data_only_step(step):
                 and (not m["num"] or _exact_expr(env[m["num"]], CTX_NUM)))
 
 
+CONSUMER_RUN = re.compile(r"bats base/tests/[A-Za-z0-9_][A-Za-z0-9_.-]*\.bats\n?")
+CONSUMER_ENV = re.compile(r"[A-Z][A-Z0-9_]*")
+
+
+def _data_ref(step):
+    """Nombre de la ref que descarga un paso de datos (p. ej. pr/head), o None."""
+    if not _data_only_step(step):
+        return None
+    run = step["run"]
+    return DATA_RUN.fullmatch(run[:-1] if run.endswith("\n") else run)["ref"]
+
+
+def _consumer_step(step, ref):
+    """Único consumo permitido de la ref descargada: un paso que ejecuta un test bats de la
+    base y recibe la ref solo como valor exacto de variables de entorno (claves name, env, run).
+    Cualquier otro uso (checkout, switch, archive, una acción, un guion) podría ejecutar código
+    de la PR con el contexto elevado de pull_request_target."""
+    if not isinstance(step, dict) or not set(step) <= {"name", "env", "run"}:
+        return False
+    env, run = step.get("env"), step.get("run")
+    if not isinstance(env, dict) or not isinstance(run, str) or not CONSUMER_RUN.fullmatch(run):
+        return False
+    return all(CONSUMER_ENV.fullmatch(str(k)) and (ref not in str(v) or str(v) == "refs/remotes/" + ref)
+               for k, v in env.items())
+
+
+def consumes_downloaded_ref(doc):
+    """Un paso que no es de datos menciona la ref descargada por un paso de datos y no es el
+    consumidor permitido: hallazgo."""
+    for job in (doc.get("jobs") or {}).values() if isinstance(doc, dict) else ():
+        steps = job.get("steps") if isinstance(job, dict) else None
+        if not isinstance(steps, list):
+            continue
+        refs = {r for r in map(_data_ref, steps) if r}
+        for st in steps:
+            if _data_ref(st) or not refs:
+                continue
+            text = repr(st)
+            if any(r in text and not _consumer_step(st, r) for r in refs):
+                return True
+    return False
+
+
 def _mentions_head(node):
     # Texto completo (cubre `if:` sin llaves) y cuerpos de ${{ }} (donde «github» a secas, p. ej.
     # toJSON(github), también llega a la cabeza). Fallo cerrado.
@@ -289,7 +332,7 @@ def checks_out_pr_head(doc):
                                 if _data_only_step(st) else st for st in job["steps"]]
             kept[name] = job
         rest["jobs"] = kept
-    return _mentions_head(rest)
+    return _mentions_head(rest) or consumes_downloaded_ref(doc)
 
 
 def check_pr_secrets(path):
