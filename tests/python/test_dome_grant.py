@@ -120,6 +120,25 @@ class ActiveGrants(unittest.TestCase):
             self.put("g.json", GOOD)
             self.assertEqual(dg.decide_payload(payload, self.tmp)[0], "pass")
 
+    def test_grant_lookup_failure_keeps_the_ask(self):
+        """Si leer concesiones lanza, no se concede nada: el aviso (`ask`) se mantiene, no pasa (falla cerrado)."""
+        reg = Path(self.tmp, "projects/savia-vaults")
+        reg.mkdir(parents=True)
+        vault = Path(self.tmp, "vaults/g")
+        vault.mkdir(parents=True)
+        (reg / "savia-vaults.domes.json").write_text(
+            json.dumps({"version": 1, "domes": {"g": {"path": str(vault), "confidentiality": "N2"}}}),
+            encoding="utf-8")
+        payload = json.dumps({"tool_name": "read", "tool_input": {"filePath": str(vault / "a.md")},
+                              "session_id": "s1", "cwd": self.tmp})
+        self.put("g.json", GOOD)
+        env = {**os.environ, **self.env, "SAVIA_DOME_READ_DIR": os.path.join(self.tmp, "marks")}
+        with mock.patch.dict(os.environ, env, clear=False):
+            os.environ.pop("SAVIA_SPACE_DOMES_FILE", None)
+            self.assertEqual(dg.decide_payload(payload, self.tmp)[0], "pass")
+            with mock.patch.object(dg, "active_grants", side_effect=RuntimeError("boom")):
+                self.assertEqual(dg.decide_payload(payload, self.tmp)[0], "ask")
+
     def test_clock_override_needs_the_grants_dir_override(self):
         """P2-2 (r1): `SAVIA_DOME_GRANT_NOW` sola no congela el reloj de producción; con el directorio de pruebas sí."""
         import time
