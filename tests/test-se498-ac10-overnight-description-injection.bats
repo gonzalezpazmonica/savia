@@ -76,16 +76,8 @@ EOF
 }
 
 @test "AC-10: sin timeout en PATH el bucle no lanza la tarea y sale con error" {
-    mkdir -p "$T/bin"
     # PATH con todo /usr/bin y /bin salvo timeout/gtimeout.
-    for d in /usr/local/bin /usr/bin /bin; do
-        [[ -d "$d" ]] || continue
-        for f in "$d"/*; do
-            b="${f##*/}"
-            [[ "$b" == timeout || "$b" == gtimeout ]] && continue
-            [[ -e "$T/bin/$b" || -L "$T/bin/$b" ]] || ln -s "$f" "$T/bin/$b"
-        done
-    done
+    path_farm "$T/bin" 'timeout|gtimeout' /usr/local/bin /usr/bin /bin
     run env PATH="$T/bin" bash -c 'command -v timeout || command -v gtimeout'
     [[ "$status" -eq 1 ]]
     _tasks_with "$T/tasks-t.json" "tarea normal"
@@ -98,15 +90,7 @@ EOF
 }
 
 _path_without() {
-    mkdir -p "$T/bin-$1"
-    for d in /usr/local/bin /usr/bin /bin; do
-        [[ -d "$d" ]] || continue
-        for f in "$d"/*; do
-            b="${f##*/}"
-            [[ "$b" == "$1" ]] && continue
-            [[ -e "$T/bin-$1/$b" ]] || ln -s "$f" "$T/bin-$1/$b"
-        done
-    done
+    path_farm "$T/bin-$1" "$1" /usr/local/bin /usr/bin /bin
     echo "$T/bin-$1"
 }
 

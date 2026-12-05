@@ -57,16 +57,20 @@ const BARE_FORCE = rx(String.raw`push${S}+(?:[^;&|\n]*[${WS}])?(?:(?:--force|--m
 // `--all` updates main without naming it, so with the lease it counts as a push to main.
 // Unanchored on purpose (same as IS_PUSH_TO_MAIN in the bash hook): it only counts together with the anchored
 // FORCE_WITH_LEASE, so the lease and the mention of main may sit in different commands of one line (safe side).
+// HOLD f11 P1-1: `git -C dir push --force` dentro de un echo con tubería se ejecuta; la subórden no va pegada a
+// `git`, así que las reglas sin ancla admiten las opciones globales (misma gramática que el final de GIT_AT).
+const GIT_OPTS = String.raw`(?:(?:${S}+(?:-C|-c|--git-dir|--work-tree)${S}+(?:"[^"\n]*"|'[^'\n]*'|[^-\s]\S*))|(?:${S}+--?[A-Za-z][A-Za-z-]*(?:=\S+)?))*`;
+const GITSUB = String.raw`git${GIT_OPTS}${S}+`;
 const PUSH_MENTIONS_MAIN = new RegExp(
-  String.raw`git${S}+push${S}+.*(?:^|[${WS}:+"']|(?:refs/|[${WS}:+"'])heads/|refs/remotes/[^/\s]+/)(?:main|master)(?:[${WS}:;&|)"'\x60]|$)` +
-    String.raw`|git${S}+push${S}+(?:[^;&|\n]*[${WS}])?--all${END}`,
+  String.raw`${GITSUB}push${S}+.*(?:^|[${WS}:+"']|(?:refs/|[${WS}:+"'])heads/|refs/remotes/[^/\s]+/)(?:main|master)(?:[${WS}:;&|)"'\x60]|$)` +
+    String.raw`|${GITSUB}push${S}+(?:[^;&|\n]*[${WS}])?--all${END}`,
   "im",
 );
 // main/master as the destination of a push in this same command (without crossing ;, & or |):
 // `origin main`, `HEAD:main`, `+main`, `refs/heads/main`, `heads/main`, `main:main`, `'main'`.
 const PUSH_MAIN = String.raw`push${S}+(?:[^;&|\n]*(?:[${WS}:+"']|(?:refs/|[${WS}:+"'])heads/|refs/remotes/[^/\s]+/))?(?:main|master)(?:[${WS}:]|$|[;&|)"'\x60])`;
 
-const BLOCK_RULES: Array<{ rx: RegExp; msg: string }> = [
+const ANCHORED_RULES: Array<{ rx: RegExp; msg: string }> = [
   {
     rx: rx(PUSH_MAIN),
     msg: "Cannot push directly to main/master. Use a feature branch and PR.",
@@ -79,36 +83,100 @@ const BLOCK_RULES: Array<{ rx: RegExp; msg: string }> = [
     rx: rx(String.raw`reset${S}+--hard`),
     msg: "git reset --hard blocked. It destroys working directory changes.",
   },
-  // OpenCode-only rules (stricter than the bash hook; kept from SPEC-OC-01).
-  // Floor: the unanchored rules of the TS port in main, so a prefix missing from WRAPPERS (`watch '…'`,
-  // `firejail`, `proxychains`…) never blocks less than before SE-453 (security review #1348, round 3, P1-1).
-  // Like main, a flag followed by a quote (`echo 'git push --force'`) does not match; unlike main, no rule
-  // crosses a newline and `main-fix` does not count as main.
+];
+
+// OpenCode-only rules (stricter than the bash hook; kept from SPEC-OC-01).
+// Floor: the unanchored rules of the TS port in main, so a prefix missing from WRAPPERS (`watch '…'`,
+// `firejail`, `proxychains`…) never blocks less than before SE-453 (security review #1348, round 3, P1-1).
+// Unlike main, no rule crosses a newline and `main-fix` does not count as main. They run on the command with
+// the literal arguments of echo/printf blanked (see blankEchoMentions): a mention there is printed, not run,
+// and the bash hook lets it pass (operator decision 2026-12-01, SE-510 D3.5: the bash verdict rules).
+const FLOOR_RULES: Array<{ rx: RegExp; msg: string }> = [
   {
-    rx: new RegExp(String.raw`git${S}+push${S}+(?:.*${S})?(?:--force(?!-with-lease)|-f)(?:${S}|$)`, "im"),
+    rx: new RegExp(String.raw`${GITSUB}push${S}+(?:.*${S})?(?:--force(?!-with-lease)|--mirror|-[A-Za-z]*f[A-Za-z]*)(?:${S}|$)`, "im"),
     msg: "git push --force blocked. Use --force-with-lease instead.",
   },
   {
-    rx: new RegExp(String.raw`git${S}+push${S}+(?:.*${S})?origin${S}+(?:main|master)(?![\w./-])`, "im"),
+    // `+rama` / `:+rama` refspecs force too (same as BARE_FORCE; the floor also sees mentions that can run).
+    rx: new RegExp(String.raw`${GITSUB}push${S}+(?:.*[${WS}:"'])?\+\S`, "im"),
+    msg: "git push +refspec (force) blocked. Use --force-with-lease instead.",
+  },
+  {
+    rx: new RegExp(String.raw`${GITSUB}push${S}+(?:.*${S})?origin${S}+(?:main|master)(?![\w./-])`, "im"),
     msg: "Cannot push directly to origin/main or origin/master. Use a feature branch and PR.",
   },
   {
-    rx: new RegExp(String.raw`git${S}+reset${S}+--hard`, "im"),
+    rx: new RegExp(String.raw`${GITSUB}reset${S}+--hard`, "im"),
     msg: "git reset --hard blocked. It destroys working directory changes.",
   },
   {
-    rx: /git\s+push\s+.*--delete\s+origin\s+main/i,
+    rx: new RegExp(String.raw`${GITSUB}push${S}+.*--delete${S}+origin${S}+main`, "i"),
     msg: "Cannot delete origin/main branch.",
   },
   {
-    rx: /git\s+checkout\s+--force/i,
+    rx: new RegExp(String.raw`${GITSUB}checkout${S}+--force`, "i"),
     msg: "git checkout --force blocked. It destroys working directory changes.",
   },
   {
-    rx: /git\s+rebase\s+origin\/(main|master)/i,
+    rx: new RegExp(String.raw`${GITSUB}rebase${S}+origin/(?:main|master)`, "i"),
     msg: "Cannot rebase onto origin/main or origin/master. Use merge instead.",
   },
 ];
+
+// A simple command that is echo/printf, optionally after shell keywords, `(`, `{`, `!`, builtin/command or a path.
+const ECHO_HEAD = new RegExp(
+  String.raw`^${S}*(?:(?:then|do|else|elif|if|while|until|!|\{|\()${S}*)*(?:(?:builtin|command)${S}+)?(?:\S*/)?(?:echo|printf)(?:${S}|$)`,
+);
+// Anything through which the text of an echo/printf may get run, anywhere in the command, quoted or not: an
+// output redirection (`>`, `>>`, `>|`, `&>`, `>&`: a file run later, ~/.bashrc, a coproc's input), a pipe
+// (`| sh`, `| tee`, `| xargs`, `|&`; `||` is not a pipe), a substitution (`$(`, backtick, `<(`, `>(`, bash 5.3
+// `${ …; }` / `${| …; }`) or `printf -v` (the text lands in a variable that can be evaluated). With any of them
+// no mention is blanked: it blocks like a real command (fail-closed; telling harmless targets apart opened
+// bypasses in three review rounds). Same expression as EXEC_PATH in the bash hook.
+const EXEC_PATH = new RegExp(String.raw`>|(?:^|[^|])\|(?!\|)|\$\(|\x60|<\(|\$\{(?:\s|\||$)|printf${S}+["']?-v`, "m");
+
+// Blanks (keeping newlines) each echo/printf simple command, unless the command matches EXEC_PATH.
+// Simple commands end at an unquoted `;`, `&`, `&&`, `||` or newline (`<&` is a redirection, not a separator).
+// Quotes and backslashes follow the shell; an unterminated quote runs to the end.
+function blankEchoMentions(cmd: string): string {
+  if (EXEC_PATH.test(cmd)) return cmd;
+  const out = cmd.split("");
+  let start = 0;
+  let quote = "";
+  const close = (end: number) => {
+    if (ECHO_HEAD.test(cmd.slice(start, end))) {
+      for (let k = start; k < end; k++) if (out[k] !== "\n") out[k] = " ";
+    }
+  };
+  let i = 0;
+  while (i < cmd.length) {
+    const ch = cmd[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+      else if (ch === "\\" && quote === '"') i++;
+      i++;
+      continue;
+    }
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      i++;
+      continue;
+    }
+    if ((ch === "&" && cmd[i - 1] !== "<") || ch === ";" || ch === "|" || ch === "\n") {
+      close(i);
+      i += (ch === "&" || ch === "|") && cmd[i + 1] === ch ? 2 : 1;
+      start = i;
+      continue;
+    }
+    i++;
+  }
+  close(cmd.length);
+  return out.join("");
+}
 
 export async function blockForcePush(input: ToolInput, output: ToolOutput): Promise<void> {
   if (extractToolName(input) !== "bash") return;
@@ -126,8 +194,14 @@ export async function blockForcePush(input: ToolInput, output: ToolOutput): Prom
   if (FORCE_WITH_LEASE.test(command) && PUSH_MENTIONS_MAIN.test(command)) {
     throw new Error("BLOCKED [force-push]: Cannot force-push to main/master. Create a branch.");
   }
-  for (const r of BLOCK_RULES) {
+  for (const r of ANCHORED_RULES) {
     if (r.rx.test(command)) {
+      throw new Error(`BLOCKED [force-push]: ${r.msg}`);
+    }
+  }
+  const floor = blankEchoMentions(command);
+  for (const r of FLOOR_RULES) {
+    if (r.rx.test(floor)) {
       throw new Error(`BLOCKED [force-push]: ${r.msg}`);
     }
   }

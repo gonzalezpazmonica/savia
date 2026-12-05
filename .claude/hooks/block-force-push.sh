@@ -75,7 +75,8 @@ fi
 # Sin GIT_AT a propósito: solo cuenta junto a IS_FORCE_WITH_LEASE (anclado), así que el lease y la mención de
 # main pueden estar en órdenes distintas de la misma línea (lado seguro). No «arreglarlo» sin probar la paridad TS.
 # --all actualiza también main sin nombrarla; con lease cuenta como push a main.
-if echo "$COMMAND" | grep -iE "git[[:space:]]+push[[:space:]]+(.*${MAIN_REF}|([^;&|]*[[:space:]])?--all${END})" > /dev/null; then
+GIT_OPTS_ERE='(([[:space:]]+(-C|-c|--git-dir|--work-tree)[[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|[^-[:space:]][^[:space:]]*))|([[:space:]]+--?[A-Za-z][A-Za-z-]*(=[^[:space:]]+)?))*'
+if echo "$COMMAND" | grep -iE "git${GIT_OPTS_ERE}[[:space:]]+push[[:space:]]+(.*${MAIN_REF}|([^;&|]*[[:space:]])?--all${END})" > /dev/null; then
   IS_PUSH_TO_MAIN=yes
 fi
 
@@ -111,6 +112,53 @@ fi
 if echo "$COMMAND" | grep -iE "${GIT_AT}reset[[:space:]]+--hard" > /dev/null; then
   echo "BLOQUEADO: git reset --hard puede perder trabajo. Usa git stash o git revert." >&2
   exit 2
+fi
+
+# Mención que puede llegar a ejecutarse (SE-510 D3.5, revisión r3; misma expresión que EXEC_PATH en el puerto TS).
+# Las reglas de arriba van ancladas a una orden real, así que una mención dentro de un echo/printf pasa. Pero si la
+# orden tiene, en cualquier parte y con o sin comillas, una redirección de salida (`>`, `>>`, `>|`, `&>`), una
+# tubería (`| sh`, `| tee`, `| xargs`; `||` no lo es), una sustitución (`$(`, comilla invertida, `<(`, `${ …; }`
+# de bash 5.3) o `printf -v`, el texto del echo puede ejecutarse (`echo … > x.sh; sh *.sh`): entonces se aplican
+# sin anclar las reglas del respaldo del puerto TS al texto de cada echo/printf (fail-closed).
+# Solo a ese texto (revisión r1 sobre 69a7c20ef, P1-1): desde la palabra echo/printf —esté o no entre comillas, con
+# ruta o sin ella— hasta el siguiente `;`, `&`, `|` o salto de línea fuera de comillas (`>&`/`<&` son redirecciones).
+# Una orden real con tubería (`git rebase origin/main 2>&1 | tail`) o un grep que busca la mención no hereda las
+# reglas solo-TS. TS es más estricto ahí, su respaldo mira toda la orden: asimetrías PAR-tsonly-* del corpus.
+EXEC_PATH='>|(^|[^|])\|([^|]|$)|\$\(|`|<\(|\$\{([[:space:]|]|$)|printf[[:space:]]+["'"'"']?-v'
+if printf '%s\n' "$COMMAND" | grep -E "$EXEC_PATH" > /dev/null; then
+  ECHO_TEXT=$(printf '%s\n' "$COMMAND" | LC_ALL=C awk 'BEGIN { RS = "\001" } {
+    n = length($0); q = ""; cap = 0; buf = ""
+    for (i = 1; i <= n; i++) {
+      ch = substr($0, i, 1)
+      if (!cap && (ch == "e" || ch == "p") && (i == 1 || substr($0, i - 1, 1) !~ /[A-Za-z0-9_.-]/) &&
+          substr($0, i, 7) ~ /^(echo|printf)([^A-Za-z0-9_.-]|$)/) cap = 1
+      if (cap) buf = buf ch
+      if (q == "\047") { if (ch == "\047") q = ""; continue }
+      if (ch == "\\") { i++; if (cap && i <= n) buf = buf substr($0, i, 1); continue }
+      if (q == "\"") { if (ch == "\"") q = ""; continue }
+      if (ch == "\047" || ch == "\"") { q = ch; continue }
+      if (cap && (ch == ";" || ch == "|" || ch == "\n" || (ch == "&" && (i == 1 || substr($0, i - 1, 1) !~ /[<>]/)))) {
+        print buf; buf = ""; cap = 0
+      }
+    }
+    if (cap) print buf
+  }') || ECHO_TEXT="$COMMAND" # sin awk o con error, la orden entera (fail-closed)
+  # HOLD f11 P1-1: `git -C dir push --force` dentro de un echo con tubería se ejecuta; la subórden no va pegada
+  # a `git`, así que se admiten las opciones globales (-C/-c/--git-dir/--work-tree con valor, --no-pager…).
+  G='git(([[:space:]]+(-C|-c|--git-dir|--work-tree)[[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|[^-[:space:]][^[:space:]]*))|([[:space:]]+--?[A-Za-z][A-Za-z-]*(=[^[:space:]]+)?))*[[:space:]]+'
+  for FLOOR in \
+    "${G}push[[:space:]]+(.*[[:space:]])?(--force|--mirror|-[A-Za-z]*f[A-Za-z]*)([[:space:]]|\$)" \
+    "${G}push[[:space:]]+(.*[[:space:]:\"'])?\\+[^[:space:]]" \
+    "${G}push[[:space:]]+(.*[[:space:]])?origin[[:space:]]+(main|master)([^[:alnum:]_./-]|\$)" \
+    "${G}reset[[:space:]]+--hard" \
+    "${G}push[[:space:]]+.*--delete[[:space:]]+origin[[:space:]]+main" \
+    "${G}checkout[[:space:]]+--force" \
+    "${G}rebase[[:space:]]+origin/(main|master)"; do
+    if printf '%s\n' "$ECHO_TEXT" | grep -iE "$FLOOR" > /dev/null; then
+      echo "BLOQUEADO: un echo/printf menciona una operación git destructiva y la orden tiene redirección, tubería o sustitución por la que puede ejecutarse. Quita la redirección o la mención." >&2
+      exit 2
+    fi
+  done
 fi
 
 exit 0

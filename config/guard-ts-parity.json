@@ -16,6 +16,7 @@
     "block-blind-signing": "blockBlindSigning"
   },
   "not_exposed": {
-    "pr-summary-gate": "Sin guard TS: OpenCode ejecuta el mismo fichero bash por el puente de savia-gates (scripts/opencode-plugin/savia-gates, lee .claude/settings.json). Portarlo duplicaría la revisión con modelo."
+    "pr-summary-gate": "Sin guard TS: OpenCode ejecuta el mismo fichero bash por el puente de savia-gates (scripts/opencode-plugin/savia-gates, lee .claude/settings.json). Portarlo duplicaría la revisión con modelo.",
+    "agent-git-discipline": "Sin guard TS en BEFORE_GUARDS: OpenCode ejecuta el mismo fichero bash por el puente de savia-gates (lee .claude/settings.json), así que no hay dos implementaciones que puedan divergir. Clasificado al cablear la paridad en CI (SE-510 D3.5, 2026-12-01)."
   }
 }
