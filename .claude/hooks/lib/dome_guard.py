@@ -31,8 +31,10 @@ como cada herramienta y gana la más estricta.
 Falsos positivos aceptados (preguntan sin tocar una cúpula): un programa desconocido con `.` o una variable
 (`prettier --write .`), `rm -rf $X`, `mv a ..` y un literal entre comillas de un guion `-c`/`-e` que nombra
 un ancestro de una cúpula o del registro. Cualquier orden que mencione `dome-grant.sh` o `dome-grants` y no sea un
-lector conocido (`cat`, `grep`, `ls`, `git log|diff|show`) ni un test (`bats`, `pytest`) pregunta, aunque no lo
-escriba ni lo ejecute (p. ej. `echo scripts/dome-grant.sh`); esos lectores y tests pasan. En una rama `agent/*` o en modo autónomo el `ask` pasa a `deny` (r1 P2-2).
+lector conocido (`cat`, `ls`, `head`, `tail`, `grep`, `wc`, `stat`, `du`, `diff`, `nl`; `git` con `log`, `diff`, `show`,
+`status`, `blame`, `ls-files`, `ls-tree`, `grep`, `rev-parse`, `shortlog`, `cat-file`) ni un test (`bats`, `pytest`)
+pregunta, aunque no lo escriba ni lo ejecute (p. ej. `echo scripts/dome-grant.sh`); esos lectores y tests pasan.
+En una rama `agent/*` o en modo autónomo el `ask` pasa a `deny` (r1 P2-2).
 
 Límite de la concesión diaria (decisión de la operadora, 2026-12-03, «Límite declarado»): el guard es léxico y la
 concesión no es infalsificable. Un agente con el mismo usuario puede fabricar un fichero válido con formas que no
