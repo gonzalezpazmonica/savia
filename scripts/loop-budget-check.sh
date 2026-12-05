@@ -70,6 +70,25 @@ parse_field() {
     | tr -d "'"
 }
 
+# set_field <file> <field> <value>: sustituye las líneas que empiezan por
+# «<field>:» por «<field>: <value>». Clase L4: el valor viaja por ENVIRON y no
+# entra en ningún programa sed/awk; se reescribe conservando permisos.
+set_field() {
+  local file="$1" tmp
+  tmp="$(mktemp "${file}.XXXXXX")" || die "cannot create temp file next to $file"
+  if SF_KEY="$2:" SF_LINE="$2: $3" awk '
+      BEGIN { k = ENVIRON["SF_KEY"]; v = ENVIRON["SF_LINE"] }
+      { if (index($0, k) == 1) print v; else print }' "$file" > "$tmp"; then
+    cat "$tmp" > "$file"; rm -f "$tmp"
+  else
+    rm -f "$tmp"; die "cannot update $2 in $file"
+  fi
+}
+
+# is_uint <value>: entero decimal sin signo (expresión cerrada). Lo que no
+# case no llega a la aritmética de bash, que expandiría «x[$(orden)]».
+is_uint() { [[ "$1" =~ ^[0-9]+$ ]]; }
+
 # Check if a kill_if condition is present in the file
 has_kill_condition() {
   local file="$1"
@@ -94,6 +113,7 @@ while [[ $# -gt 0 ]]; do
       DO_REPORT=true; shift ;;
     --update-tokens)
       [[ -z "${2:-}" ]] && { echo "ERROR: --update-tokens requires a numeric value" >&2; exit 2; }
+      is_uint "$2" || { echo "ERROR: --update-tokens requires a non-negative integer" >&2; exit 2; }
       DO_UPDATE_TOKENS=true
       UPDATE_TOKENS_N="$2"; shift 2 ;;
     --dry-run)
@@ -135,7 +155,14 @@ TOKENS_USED_TODAY="${TOKENS_USED_TODAY:-0}"
 PAUSE_ON_WEEKEND="${PAUSE_ON_WEEKEND:-false}"
 LAST_RESET="${LAST_RESET:-}"
 
+# Fallo cerrado: un tope o un total que no sea entero no se evalúa (exit 1)
+is_uint "$DAILY_TOKEN_CAP" || die "daily_token_cap is not a non-negative integer in $BUDGET_FILE"
+is_uint "$TOKENS_USED_TODAY" || die "tokens_used_today is not a non-negative integer in $BUDGET_FILE"
+DAILY_TOKEN_CAP=$((10#$DAILY_TOKEN_CAP))
+TOKENS_USED_TODAY=$((10#$TOKENS_USED_TODAY))
+
 TODAY="$(date +%Y-%m-%d)"
+[[ "$TODAY" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "unexpected date format: $TODAY"
 
 # ---------------------------------------------------------------------------
 # --update-tokens: reset if new day, then increment
@@ -146,20 +173,20 @@ if [[ "$DO_UPDATE_TOKENS" == true ]]; then
     if [[ "$DRY_RUN" == true ]]; then
       info "DRY-RUN: would reset tokens_used_today=0, last_reset=$TODAY (was: last_reset=$LAST_RESET, tokens=$TOKENS_USED_TODAY)"
     else
-      sed -i "s/^tokens_used_today:.*/tokens_used_today: 0/" "$BUDGET_FILE"
-      sed -i "s/^last_reset:.*/last_reset: \"$TODAY\"/" "$BUDGET_FILE"
+      set_field "$BUDGET_FILE" tokens_used_today 0
+      set_field "$BUDGET_FILE" last_reset "\"$TODAY\""
     fi
     TOKENS_USED_TODAY=0
     LAST_RESET="$TODAY"
   fi
 
-  NEW_TOTAL=$(( TOKENS_USED_TODAY + UPDATE_TOKENS_N ))
+  NEW_TOTAL=$(( TOKENS_USED_TODAY + 10#$UPDATE_TOKENS_N ))
 
   if [[ "$DRY_RUN" == true ]]; then
     info "DRY-RUN: would update tokens_used_today from $TOKENS_USED_TODAY to $NEW_TOTAL"
   else
-    sed -i "s/^tokens_used_today:.*/tokens_used_today: $NEW_TOTAL/" "$BUDGET_FILE"
-    sed -i "s/^last_reset:.*/last_reset: \"$TODAY\"/" "$BUDGET_FILE"
+    set_field "$BUDGET_FILE" tokens_used_today "$NEW_TOTAL"
+    set_field "$BUDGET_FILE" last_reset "\"$TODAY\""
     info "TOKENS UPDATED: $TOKENS_USED_TODAY -> $NEW_TOTAL (cap: $DAILY_TOKEN_CAP)"
   fi
   exit 0
@@ -170,8 +197,8 @@ fi
 # ---------------------------------------------------------------------------
 if [[ -n "$LAST_RESET" && "$LAST_RESET" != "$TODAY" ]]; then
   if [[ "$DRY_RUN" == false ]]; then
-    sed -i "s/^tokens_used_today:.*/tokens_used_today: 0/" "$BUDGET_FILE"
-    sed -i "s/^last_reset:.*/last_reset: \"$TODAY\"/" "$BUDGET_FILE"
+    set_field "$BUDGET_FILE" tokens_used_today 0
+    set_field "$BUDGET_FILE" last_reset "\"$TODAY\""
   fi
   TOKENS_USED_TODAY=0
 fi
@@ -184,6 +211,8 @@ if has_kill_condition "$BUDGET_FILE" "ci_red_3d"; then
   if [[ -f "$CI_STREAK_FILE" ]]; then
     CI_STREAK="$(cat "$CI_STREAK_FILE" 2>/dev/null | tr -d '[:space:]')"
     CI_STREAK="${CI_STREAK:-0}"
+    # Racha ilegible: fallo cerrado, igual que una racha agotada
+    is_uint "$CI_STREAK" || { info "KILL: ci_red_3d streak file is not an integer"; exit 1; }
     if [[ "$CI_STREAK" -ge 3 ]]; then
       info "KILL: ci_red_3d triggered — CI red for ${CI_STREAK} consecutive days"
       exit 1

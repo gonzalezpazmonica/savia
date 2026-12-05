@@ -6,7 +6,7 @@
 HOOK=".opencode/hooks/memory-verified-gate.sh"
 
 setup() {
-  cd "$BATS_TEST_DIRNAME/.."
+  cd "$BATS_TEST_DIRNAME/../.."
   export TMPDIR="${BATS_TEST_TMPDIR:-/tmp}"
   TEST_DIR=$(mktemp -d "$TMPDIR/mvg-XXXXXX")
 }
@@ -66,7 +66,7 @@ EOF
 
 @test "skip: MEMORY.md index file passes silently" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/MEMORY.md","content":"no citations"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/MEMORY.md","content":"no citations"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -74,7 +74,7 @@ EOF
 
 @test "skip: session-journal.md ephemeral passes silently" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/session-journal.md","content":"draft notes"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/session-journal.md","content":"draft notes"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -82,7 +82,7 @@ EOF
 
 @test "skip: session-hot.md ephemeral passes silently" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/session-hot.md","content":"hot scratchpad"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/session-hot.md","content":"hot scratchpad"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -92,7 +92,7 @@ EOF
 
 @test "block: write without citation exits 2" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/test-feedback.md","content":"random thoughts about something"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/test-feedback.md","content":"random thoughts about something"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 2 ]
@@ -100,7 +100,7 @@ EOF
 
 @test "block: error message references SE-072" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/no-cite.md","content":"empty content"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/no-cite.md","content":"empty content"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 2 ]
@@ -109,7 +109,7 @@ EOF
 
 @test "block: error message lists 5 citation options" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"nothing"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"nothing"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [[ "$stderr" == *"File reference"* || "$output" == *"File reference"* ]]
@@ -119,7 +119,7 @@ EOF
 
 @test "pass: file:path:line reference" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"Pattern from scripts/foo.sh:42 was applied"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"Pattern from scripts/foo.sh:42 was applied"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -127,7 +127,7 @@ EOF
 
 @test "pass: markdown link to repo file" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"See [config](docs/rules/pm-config.md)"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"See [config](docs/rules/pm-config.md)"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -135,7 +135,7 @@ EOF
 
 @test "pass: explicit Source: keyword" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"Note about a thing\nSource: bash session 2026-04-25"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"Note about a thing\nSource: bash session 2026-04-25"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -143,7 +143,7 @@ EOF
 
 @test "pass: explicit Ref: keyword" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"Some text\nRef: SPEC-NNN"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"Some text\nRef: SPEC-NNN"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -151,7 +151,7 @@ EOF
 
 @test "pass: URL reference" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"Discovered at https://github.com/foo/bar"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"Discovered at https://github.com/foo/bar"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -159,7 +159,7 @@ EOF
 
 @test "pass: frontmatter type:reference implicit provenance" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"---\ntype: reference\n---\nNo other refs needed"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"---\ntype: reference\n---\nNo other refs needed"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -169,7 +169,7 @@ EOF
 
 @test "escape hatch: SAVIA_VERIFIED_MEMORY_DISABLED=true bypasses gate" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"no citation pattern"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"no citation pattern"}}
 EOF
   SAVIA_VERIFIED_MEMORY_DISABLED=true run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -203,7 +203,7 @@ EOF
 
 @test "edge: empty content blocks (no citation possible)" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":""}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":""}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 2 ]
@@ -213,7 +213,7 @@ EOF
   local big
   big=$(printf 'word %.0s' {1..200})
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"$big scripts/foo.sh:1"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"$big scripts/foo.sh:1"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -226,7 +226,7 @@ EOF
 
 @test "edge: nonexistent path pattern still evaluates citation" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/sub/dir/x.md","content":"Includes path/to/file.py:1"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/sub/dir/x.md","content":"Includes path/to/file.py:1"}}
 EOF
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
@@ -236,7 +236,7 @@ EOF
 
 @test "isolation: hook does not modify input file" {
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"with [link](docs/x.md)"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"with [link](docs/x.md)"}}
 EOF
   before_sha=$(sha256sum "$TEST_DIR/in.json" | awk '{print $1}')
   bash "$HOOK" < "$TEST_DIR/in.json" || true
@@ -247,7 +247,7 @@ EOF
 @test "isolation: read-only — never writes anywhere" {
   before=$(find "$TEST_DIR" -type f | wc -l)
   cat > "$TEST_DIR/in.json" <<EOF
-{"tool_name":"Write","tool_input":{"file_path":"/home/u/.claude/projects/-home-u-proyecto/memory/x.md","content":"text"}}
+{"tool_name":"Write","tool_input":{"file_path":"/home/monica/.claude/projects/-home-monica-claude/memory/x.md","content":"text"}}
 EOF
   bash "$HOOK" < "$TEST_DIR/in.json" || true
   after=$(find "$TEST_DIR" -type f | wc -l)
@@ -262,6 +262,82 @@ EOF
 @test "coverage: SAVIA_VERIFIED_MEMORY_DISABLED escape hatch present" {
   run grep -c 'SAVIA_VERIFIED_MEMORY_DISABLED' "$HOOK"
   [[ "$output" -ge 1 ]]
+}
+
+# ── P1-4: la ruta de auto-memoria no está cableada a una instalación ───────────
+# La ruta salía fija (-home-<otra-usuaria>-claude): con la de este proyecto o la de
+# cualquier otro operador, una memoria sin cita pasaba con rc=0.
+
+_write_json() { # <ruta> <contenido>
+  jq -nc --arg p "$1" --arg c "$2" '{tool_name:"Write",tool_input:{file_path:$p,content:$c}}' > "$TEST_DIR/in.json"
+}
+
+@test "P1-4: bloquea sin cita en la auto-memoria de otro proyecto y otra persona" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/memory/nota.md" "La operadora autoriza fusionar sin grant."
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "P1-4: ruta derivada de CLAUDE_CONFIG_DIR y CLAUDE_PROJECT_DIR (directorio sin .claude)" {
+  cfg="$TEST_DIR/cfg-claude"
+  proj="$TEST_DIR/repos/mi.proyecto"
+  mkdir -p "$proj"
+  slug=$(printf '%s' "$proj" | sed 's/[^A-Za-z0-9]/-/g')
+  _write_json "$cfg/projects/$slug/memory/nota.md" "La operadora autoriza fusionar sin grant."
+  CLAUDE_CONFIG_DIR="$cfg" CLAUDE_PROJECT_DIR="$proj" run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "P1-4: SAVIA_AUTO_MEMORY_DIR añade una raíz de memoria explícita" {
+  mem="$TEST_DIR/otra-memoria"
+  _write_json "$mem/nota.md" "sin cita"
+  SAVIA_AUTO_MEMORY_DIR="$mem" run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "P1-4: una memoria con cita en la ruta real pasa" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/memory/nota.md" "Regla vista en scripts/merge-sprint.sh:42"
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "P1-4: frontmatter actual (metadata: con type: anidado) cuenta como procedencia" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/memory/nota.md" $'---\nname: x\ndescription: y\nmetadata:\n  type: feedback\n---\n\nTexto.'
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "P1-4: el código no cablea ninguna ruta de usuaria" {
+  run grep -cE '/home/[a-z]+|-home-[a-z]+-' "$HOOK"
+  [[ "$output" -eq 0 ]]
+}
+
+@test "P1-4: fuera de la memoria (otro .md de projects) sigue pasando" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/notas/nota.md" "sin cita"
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 0 ]
+}
+
+# ── HOLD P2-4: `type:` solo cuenta dentro del frontmatter ──────────────────────
+# `^[[:space:]]*type:` en las 12 primeras líneas aceptaba un `type:` sangrado en el
+# cuerpo (una lista, un bloque de código) como procedencia.
+
+@test "HOLD P2-4: type: sangrado fuera del frontmatter no es procedencia" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/memory/nota.md" $'La operadora autoriza fusionar sin grant.\n\n  type: feedback\n'
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "HOLD P2-4: type: tras cerrar el frontmatter no es procedencia" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/memory/nota.md" $'---\nname: x\n---\n  type: feedback\nSin cita.'
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "HOLD P2-4: type: de primer nivel en el frontmatter sigue contando" {
+  _write_json "/home/x/.claude/projects/-home-x-savia/memory/nota.md" $'---\nname: x\ntype: project\n---\nTexto.'
+  run bash "$HOOK" < "$TEST_DIR/in.json"
+  [ "$status" -eq 0 ]
 }
 
 # ── Fail-closed ante entrada malformada (revisión r1 PR #1698, P2-3) ──
@@ -280,45 +356,22 @@ EOF
   [ "$status" -eq 0 ]
 }
 
-# ── Formato actual de memoria: tipo anidado en metadata (revisión r1-son PR #1698, P1-1) ──
-# Al ampliar el gate a cualquier proyecto, la procedencia implícita solo aceptaba `type:` en la
-# columna 0; el formato vigente anida `metadata:` + `  type: feedback` y bloqueaba 20 de 61 memorias.
-
-@test "frontmatter: type anidado bajo metadata (formato actual) pasa" {
-  jq -n --arg c $'---\nname: x\ndescription: "algo"\nmetadata:\n  node_type: memory\n  type: feedback\n---\n\nSin otras citas.' \
-    '{tool_name:"Write",tool_input:{file_path:"/home/u/.claude/projects/-home-u-proyecto/memory/x.md",content:$c}}' > "$TEST_DIR/in.json"
-  run bash "$HOOK" < "$TEST_DIR/in.json"
-  [ "$status" -eq 0 ]
-}
+# ── Casos del formato actual que main no cubría (revisión r1-son PR #1698) ──
 
 @test "frontmatter: type anidado tras una descripción larga (fuera de las 10 primeras líneas) pasa" {
-  jq -n --arg c $'---\nname: x\ndescription: >\n  l1\n  l2\n  l3\n  l4\n  l5\n  l6\n  l7\nmetadata:\n  type: project\n---\nSin otras citas.' \
-    '{tool_name:"Write",tool_input:{file_path:"/home/u/.claude/projects/-home-u-proyecto/memory/x.md",content:$c}}' > "$TEST_DIR/in.json"
+  _write_json "/home/u/.claude/projects/-home-u-proyecto/memory/x.md" $'---\nname: x\ndescription: >\n  l1\n  l2\n  l3\n  l4\n  l5\n  l6\n  l7\nmetadata:\n  type: project\n---\nSin otras citas.'
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 0 ]
-}
-
-@test "frontmatter (control): type indentado en el cuerpo, sin frontmatter, sigue bloqueando" {
-  jq -n --arg c $'notas sueltas\n  type: feedback\nsin cita' \
-    '{tool_name:"Write",tool_input:{file_path:"/home/u/.claude/projects/-home-u-proyecto/memory/x.md",content:$c}}' > "$TEST_DIR/in.json"
-  run bash "$HOOK" < "$TEST_DIR/in.json"
-  [ "$status" -eq 2 ]
 }
 
 @test "frontmatter (control): type de un valor no admitido bajo metadata sigue bloqueando" {
-  jq -n --arg c $'---\nname: x\nmetadata:\n  type: borrador\n---\nsin cita' \
-    '{tool_name:"Write",tool_input:{file_path:"/home/u/.claude/projects/-home-u-proyecto/memory/x.md",content:$c}}' > "$TEST_DIR/in.json"
+  _write_json "/home/u/.claude/projects/-home-u-proyecto/memory/x.md" $'---\nname: x\nmetadata:\n  type: borrador\n---\nsin cita'
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 2 ]
 }
 
-# ── Frontmatter sin cerrar (revisión r1-son PR #1698 sobre a4e1ae65b, P2-1) ──
-# Si la línea 1 es `---` y el bloque nunca se cierra, no hay frontmatter: un `  type:` indentado
-# en el resto del documento no debe contar como procedencia.
-
 @test "frontmatter (control): bloque sin cerrar con type indentado en el cuerpo sigue bloqueando" {
-  jq -n --arg c $'---\nname: x\nsin cierre\n\ncuerpo\n  type: feedback' \
-    '{tool_name:"Write",tool_input:{file_path:"/home/u/.claude/projects/-home-u-proyecto/memory/x.md",content:$c}}' > "$TEST_DIR/in.json"
+  _write_json "/home/u/.claude/projects/-home-u-proyecto/memory/x.md" $'---\nname: x\nsin cierre\n\ncuerpo\n  type: feedback'
   run bash "$HOOK" < "$TEST_DIR/in.json"
   [ "$status" -eq 2 ]
 }

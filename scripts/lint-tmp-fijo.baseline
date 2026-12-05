@@ -1,0 +1,49 @@
+# Lista base congelada de scripts/lint-tmp-fijo.sh sobre origin/main 7a66d1a37.
+# Formato: fichero<TAB>texto normalizado de la línea (sin número de línea).
+# Solo se quitan entradas: al arreglar un caso, borra su línea. Nunca se añaden para tapar uno nuevo.
+.claude/hooks/acm-turn-marker.sh	MARKER_DIR="${TMPDIR:-/tmp}/savia-turn-${TURN_ID}"
+.claude/hooks/cognitive-debt-check.sh	SESSION_START_FILE="${SAVIA_SESSION_START_FILE:-/tmp/savia-session-start}"
+.claude/hooks/cognitive-debt-hypothesis-first.sh	MARKER="/tmp/cognitive-debt-nudge-$SESSION"
+.claude/hooks/discovery-order-telemetry.sh	STATE_FILE="${TMPDIR:-/tmp}/discovery-order-${SESSION_ID}.state"
+.claude/hooks/memory-origin-gate.sh	TAINT_DIR="/tmp/savia-memory-taint"
+.claude/hooks/post-spec-edit-reindex.sh	STAMP_DIR="${SAVIA_HOOK_STATE_DIR:-/tmp/savia-hooks}"
+.claude/hooks/postponement-judge.sh	COUNTER_FILE="/tmp/postponement-judge-${SESSION_ID}.count"
+.claude/hooks/propuestas-index-refresh.sh	LOCK_FILE="/tmp/propuestas-index-refresh.lock"
+.claude/hooks/router-mode-dispatch.sh	HINT_FILE="${TMPDIR:-/tmp}/savia-router-hint-${TURN_ID}"
+.claude/hooks/savia-budget-guard.sh	MARKER_DIR="${TMPDIR:-/tmp}/savia-budget-${USER:-default}"
+.claude/hooks/stop-dod-gate.sh	COUNTER_FILE="${TMPDIR:-/tmp}/stop-dod-gate-${SESSION_ID}.count"
+.claude/hooks/stop-dod-gate.sh	TURN_COUNTER="${TMPDIR:-/tmp}/stop-dod-gate-${SESSION_ID}-${TURN_KEY}.turn"
+projects/savia-vaults/scripts/e2e-test-federate.sh	TEST_DIR="${TEST_DIR:-/tmp/savia-federate-e2e}"
+projects/savia-vaults/scripts/test-vaults-cli.sh	TEST_DIR="/tmp/savia-vaults-test-$$"
+scripts/ado-bridge.sh	CACHE_DIR="${TMPDIR:-/tmp}/ado-cache-${USER:-default}"
+scripts/context-preflight-check.sh	CACHE_DIR="${PREFLIGHT_CACHE_DIR:-/tmp/savia-preflight-cache}"
+scripts/ensure-daemons-auth.sh	LOG_DIR="/tmp/savia-auth-logs"
+scripts/freetoken-probe.sh	curl -fsSL https://astral.sh/uv/install.sh -o /tmp/uv-install.sh 2>/dev/null && bash /tmp/uv-install.sh >/dev/null 2>&1
+scripts/hashline-edit.sh	LOG_FILE="${HASHLINE_LOG:-/tmp/hashline-edits.log}"
+scripts/impact-analysis.sh	cache_dir="/tmp/impact-analysis-cache"
+scripts/l13-meta-pruebas.sh	FIXDIR="${TMPDIR:-/tmp}/l13-meta-fixtures"
+scripts/lib/adb-wrapper.sh	local output="${1:-${TMPDIR:-/tmp}/android-hierarchy-$(date +%s).xml}"
+scripts/lib/adb-wrapper.sh	local output="${1:-${TMPDIR:-/tmp}/android-screenshot-$(date +%s).png}"
+scripts/lib/adb-wrapper.sh	local prefix="${1:-${TMPDIR:-/tmp}/android-snapshot-$(date +%s)}"
+scripts/memory-hygiene.sh	STATS_FILE="/tmp/memory-hygiene-stats.txt"
+scripts/mobile-security-scan.sh	DECOMPILE_DIR="/tmp/mobsf-basic-${DATE}-$$"
+scripts/parallel-specs-orchestrator.sh	local tmp_dir="/tmp/savia-${worktree_name}"
+scripts/poc-verify.sh	echo "$rc" > /tmp/poc-verify-rc.$$
+scripts/poc-verify.sh	head -c "$MAX_OUTPUT_BYTES" "$tmp_out" > /tmp/poc-verify-out.$$
+scripts/pr-rebase.sh	git -c core.editor=true rebase --continue >>/tmp/pr-rebase-output.log 2>&1 || true
+scripts/pr-rebase.sh	git -c core.editor=true rebase --skip >>/tmp/pr-rebase-output.log 2>&1 || true
+scripts/pr-rebase.sh	git rebase origin/main >/tmp/pr-rebase-output.log 2>&1 || true
+scripts/recover-savia.sh	SANDBOX="${TMPDIR:-/tmp}/savia-recovery-$TS"
+scripts/restore-checkpoint.sh	checkpoint_file="/tmp/savia-checkpoint.json"
+scripts/savia-install.sh	if curl -fsSL --max-time 90 "https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz" -o /tmp/savia-node.tar.xz 2>/dev/null \
+scripts/savia-travel.sh	-out /tmp/savia.tar.gz || { echo "❌ Decryption failed"; return 1; }
+scripts/savia-travel.sh	tar czf /tmp/savia-vault.tar.gz -C "$(dirname "$vault")" "$(basename "$vault")" 2>/dev/null
+scripts/savia-travel.sh	tar czf /tmp/savia.tar.gz --exclude='.git' --exclude='node_modules' \
+scripts/savia-voice-speak.sh	OUT_WAV="/tmp/savia-voice-${HASH}.wav"
+scripts/savia-watchdog.sh	STATE_DIR="/tmp/savia-watchdog"
+scripts/setup-savia-dual.sh	run "nohup ollama serve >/tmp/ollama.log 2>&1 &"
+scripts/setup-savia-dual.sh	run "nohup ollama serve >/tmp/ollama.log 2>&1 &"
+scripts/setup-savia-dual.sh	run "sudo systemctl start ollama" || run "nohup ollama serve >/tmp/ollama.log 2>&1 &"
+scripts/skill-feedback-rank.sh	echo '{"skill":"test-skill","command":"test","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","outcome":"success","user_feedback":"accepted"}' > /tmp/sfr-test.jsonl
+scripts/skill-feedback-rank.sh	for i in 1 2; do echo '{"skill":"test-skill","command":"test","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","outcome":"success","user_feedback":"accepted"}' >> /tmp/sfr-test.jsonl; done
+scripts/speculative-tool-execution.py	_CACHE_DIR = Path(os.environ.get("SAVIA_SPECULATIVE_CACHE_DIR", "/tmp/savia-speculative-cache"))
