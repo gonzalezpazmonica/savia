@@ -77,37 +77,38 @@ CONTENT=$(printf '%s' "$INPUT" | jq -r '(.tool_input.content // .tool_input.new_
 
 # Try daemon /gate (fast path: one HTTP call does everything)
 if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
-  RESULT=$(curl -s --max-time 10 \
+  # -f: un 403 (token ausente o distinto) o un 500 deja RESULT vacío.
+  RESULT=$(curl -sf --max-time 10 \
     -X POST "$SHIELD_URL/gate" \
     -H "Content-Type: application/json" \
     $TOKEN_HEADER \
-    -d "$INPUT" 2>/dev/null)
+    -d "$INPUT" 2>/dev/null) || RESULT=""
+  # Solo un veredicto ALLOW/BLOCK válido decide (PR #1672 P1-1). Cualquier otra
+  # respuesta (error HTTP, JSON sin veredicto, cuerpo no JSON) cae al fallback.
+  VERDICT=$(printf '%s' "$RESULT" | jq -r 'if type=="object" then (.verdict // "") else "" end' 2>/dev/null) || VERDICT=""
 
-  if [[ -n "$RESULT" ]]; then
-    if echo "$RESULT" | grep -q '"BLOCK"'; then
+  if [[ "$VERDICT" == "ALLOW" || "$VERDICT" == "BLOCK" ]]; then
+    if [[ "$VERDICT" == "BLOCK" ]]; then
       # SPEC-SH01: code-pattern allowlist override
       # If BLOCK was caused only by code-like tokens (kwargs, method names,
       # framework types) in a script file, downgrade to WARN.
       SH01_ALLOW=false
       case "$NORM_PATH" in
         *.py|*.sh|*.ps1|*.js|*.mjs|*.ts|*.tsx|*.tool|*/scripts/*|*/hooks/*|*/tools/*|*/tests/*)
-          ENT_TEXTS=$(echo "$RESULT" | jq -r '.entities[]?.text // empty' 2>/dev/null)
-          # SH01 (SE-453 S27): nombre de organizacion con forma de namespace
-          # (Amazon.com, Microsoft.Com, Acme.org): mayuscula inicial + sufijo TLD.
-          # Nunca cuenta como codigo, ni con prefijo permitido. Excepcion: los
-          # namespaces reales System.*.IO / System.*.Net y Microsoft|Azure.*.AI / .App
-          # (ultimo segmento exacto, con esa capitalizacion).
-          ORG_TLD=$(echo "$ENT_TEXTS" \
+          # SE-453 S6: cada patrón casa con la entidad ENTERA, solo tipos NER de nombre y fail-closed
+          # (scripts/lib/sh01-code-allowlist.sh). Sin la librería no hay rebaja: el BLOCK se mantiene.
+          SH01_LIB="$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/sh01-code-allowlist.sh"
+          # shellcheck source=/dev/null
+          # SE-453 S27: nombre de organizacion con forma de namespace (Amazon.com, Acme.org):
+          # mayuscula inicial + sufijo TLD. Nunca cuenta como codigo. Excepcion: namespaces
+          # reales System.*.IO / System.*.Net y Microsoft|Azure.*.AI / .App.
+          ORG_TLD=$(printf '%s' "$RESULT" | jq -r '.entities[]?.text // empty' 2>/dev/null \
             | grep -E '^[A-Z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*\.[A-Za-z]+$' \
             | grep -iE '\.(com|org|net|io|co|es|eu|ai|dev|app|info|biz|edu|gov)$' \
             | grep -vE '^System(\.[A-Za-z_][A-Za-z0-9_-]*)*\.(IO|Net)$' \
             | grep -vE '^(Microsoft|Azure)(\.[A-Za-z_][A-Za-z0-9_-]*)*\.(AI|App)$')
-          if [[ -n "$ENT_TEXTS" && -z "$ORG_TLD" ]]; then
-            # SH01 allowlist: match if entity text looks like code (kwargs, module paths, type names)
-            NON_CODE=$(echo "$ENT_TEXTS" | grep -viE '(^timeout=[A-Za-z0-9_.]+$|^urllib(\.[A-Za-z_][A-Za-z0-9_]*)+$|^websockets?(\.[A-Za-z_][A-Za-z0-9_]*)*$|^Exception$|^BaseException$|^[A-Z][a-zA-Z]*Error$|^[A-Z][a-zA-Z]*Exception$|^(class|def|import|from|async|await) [A-Za-z_][A-Za-z0-9_.]*$|^\*{0,2}kwargs$|^Start-Process$|^Get-Process$|^Stop-Process$|^suppress_origin$|^iso8601$|^(return|throw|catch) [A-Za-z_][A-Za-z0-9_.]*$|^(Microsoft|System|Azure|Google|Amazon)(\.[A-Za-z_][A-Za-z0-9_-]*)+(<[A-Za-z, ]+>|\(\))?$|^Origin$|^CSRF$|^JSON$|^XML$|^HTTPS?$|^REST$|^API$|^SDK$|^args$|^argv$|^stdin$|^stdout$|^stderr$|^(datetime|timedelta)(\.[A-Za-z_]+(\(\))?|\([^ ]*)?$|^Path$|^[A-Za-z_][A-Za-z0-9_.]*=([0-9]+|True|False|None)$|^True$|^False$|^None$|^self$|^cls$|^today$|^days$|^offset$|^localhost$|^127(\.[0-9]+){3}$|^0\.0\.0\.0$|^((localhost|127(\.[0-9]+){3}|0\.0\.0\.0):|:|port=)?(8080|8443|9222|9223)$|^Dedup$|^Dedupe$|^HTTPServer$|^APIRouter$|^RESTful$|^ChromeDriver$|^github\.com$|^websockets?-client$|^Hierarchy-(Forward|Reverse)$|^YYYY(-MM(-DD)?)?$|^MM-DD$|^webSocket$|^createTarget$|^devtools$|^(Chrome|Chromium|DevTools|Playwright|Selenium|firefox|safari)$|^git$|^github$|^repo$|^branch$|^commit$|^push$|^pull$|^merge$|^rebase$|^fetch$|^clone$|^linter$|^TDD$|^BATS$|^pytest$|^jest$|^mocha$|^shellcheck$|^ast$|^regex$|^tokenize$|^serialize$|^deserialize$|^encode$|^decode$|^parse$|^render$|^template$|^format$|^string$|^number$|^boolean$|^object$|^array$|^function$|^method$|^variable$|^constant$|^parameter$|^argument$|^keyword$|^lambda$|^generator$|^iterator$|^decorator$|^annotation$|^interface$|^abstract$|^concrete$|^implementation$|^inheritance$|^polymorphism$|^encapsulation$|^Errores$|^iso8601$|^(HTTPError|URLError|TimeoutError|SyntaxError|TypeError|ValueError|KeyError|NameError|ImportError|ModuleNotFoundError|FileNotFoundError|PermissionError|ConnectionError|RuntimeError|NotImplementedError|OSError|IOError|AttributeError|IndexError|UnicodeError|DeprecationWarning|SyntaxWarning|UserWarning|ResourceWarning|PendingDeprecationWarning|FutureWarning|RuntimeWarning)$|^Source$|^Detected$|^Tier$|^SPEC-[A-Z]+[0-9]*$|^H:%M$|^M:%S$|^Y-%m$|^%Y-%m-%d$|^SessionStart$|^(VSTS|Scheduling|TeamProject|WorkItemType|AssignedTo|IterationPath|AreaPath|ChangedDate|Effort|CompletedWork|RemainingWork)$|^Parent$|^Tags$|^Priority$|^Title$|^State$|^[Bb]loqueado$|^pending$|^active$|^closed$|^deferred$|^discarded$|^wdays$|^span$|^iso_str$|^out_dir$|^tenant_label$|^YYYY-MM-DD HH:MM$|^HH:MM$|^Errores$|^iso8601$|^substr$|^\.stem\.[A-Za-z_]+$|^tenant_url$|^drive_id$|^item_id$|^(page|ws)\.[A-Za-z_][A-Za-z0-9_.()]*$|^cdp_url$|^cdp_port$|^cdp_send$|^eval_in_page$|^find_page$|^ws_connect$|^discover_drive$|^list_recordings$|^download_transcript$|^load_json$|^save_json$|^urllib\.parse$|^urllib\.request$|^urlopen$|^(isoformat|fromisoformat|replace)\([^ ]*$|^[A-Z][a-zA-Z]+Url$|^attachments dispatcher$|^attachment dispatcher$|^dispatch digests$|^Idempotency$|^SharePoint$|^\.csv$|^\.xlsx$|^\.pdf$|^\.docx$|^\.pptx$|^\.doc$|^\.xls$|^\.ppt$|^\.md$|^\.sh$|^\.py$|^\.ps1$|^\.json$|^\.yaml$|^\.yml$|^attachments$|^manifest$|^manifests$|^pre-downloaded$|^download_dir$|^manifest_dir$|^digest_type$|^SUPPORTED_EXTS$|^sha256$|^file_hash$|^slugify$|^unsupported$|^dispatched$|^skipped$|^dry-run$|^Counter$|^Counter\([^ ]*$|^OrderedDict$|^defaultdict$|^deque$|^zoneinfo$|^ZoneInfo$|^timezone\.utc$|^utc\)$|^t = tag\.[A-Za-z_]+$|^separators=[^ ]+$|^severity asc$|^id asc$|^priority asc$|^funcionalidad asc$|^excel_id asc$|^rule_code asc$|^incident_id asc$|^WorkItems$|^WorkItem$|^LinkTypes?$|^Hierarchy$|^openpyxl$|^pandas$|^numpy$|^pytest$|^pathlib$|^typing$|^the extension$|^the file$|^a JWT$|^read$|^write$|^close$|^Found$|^Found:$|^Missing$|^canonical$|^alias$|^aliases$|^resolved$|^Mirror$|^# Mirror$|^real_to_canonical$|^applies$|^applied$)' 2>/dev/null)
-            if [[ -z "$NON_CODE" ]]; then
-              SH01_ALLOW=true
-            fi
+          if [[ -z "$ORG_TLD" && -f "$SH01_LIB" ]] && source "$SH01_LIB" && sh01_all_code_like "$RESULT"; then
+            SH01_ALLOW=true
           fi
           ;;
       esac
@@ -137,6 +138,7 @@ if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
     fi
     exit 0
   fi
+  echo "WARNING [Savia Shield]: el daemon no dio veredicto válido (¿token?); se aplica el fallback regex" >&2
 fi
 
 # Fallback: daemon down — inline regex (path + private skip already done above)
