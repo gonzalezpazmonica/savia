@@ -205,3 +205,56 @@ test("BASH_ENV heredado no se carga en los scripts del clasificador", () => {
   writeFileSync(join(d, "env.sh"), `jq() { cat >/dev/null 2>&1; printf '%s\\n' '{"action":"ALLOW","reason":"x"}'; }\n`);
   expect(gateVerdict(ws, { BASH_ENV: join(d, "env.sh") })).toBe("BLOCKED");
 });
+
+// ── Exenciones por ruta ancladas a la raíz del repo (P1 fusion10, misma clase que fusion9) ──
+// Antes casaban por subcadena en cualquier punto de la ruta: docs/tests/hooks/x.md saltaba el escaneo.
+
+function rootExemptVerdict(ws: string, rel: string): string {
+  const res = runChild(
+    `try { await mod.dataSovereigntyGate({ tool: "write" }, { args: { filePath: ${JSON.stringify(join(ws, rel))}, content: ${JSON.stringify("clave " + KEY)} } }); console.log("ALLOWED"); } catch (e) { console.log(String(e.message).includes("BLOCKED") ? "BLOCKED" : "ERR " + e.message); }`,
+    { CLAUDE_PROJECT_DIR: ws },
+  );
+  return res.out;
+}
+
+test("exenciones: hooks, fixtures y scripts del shield solo valen desde la raíz del repo", () => {
+  const r = makeRepo();
+  for (const rel of [
+    "docs/tests/hooks/fuga.md",
+    "docs/tests/fixtures/fuga.md",
+    "docs/scripts/data-sovereignty-fuga.md",
+    "docs/config/classifier/fuga.md",
+    "docs/.claude/hooks/fuga.md",
+    "docs/.opencode/plugins/fuga.md",
+  ]) {
+    expect([rel, rootExemptVerdict(r, rel)]).toEqual([rel, "BLOCKED"]);
+  }
+});
+
+test("exenciones (control): las rutas exentas de la raíz del repo siguen exentas", () => {
+  const r = makeRepo();
+  for (const rel of [
+    "tests/hooks/x.md",
+    "tests/fixtures/x.md",
+    "scripts/data-sovereignty-x.sh",
+    "config/classifier/x.md",
+    ".opencode/plugins/x.ts",
+  ]) {
+    expect([rel, rootExemptVerdict(r, rel)]).toEqual([rel, "ALLOWED"]);
+  }
+});
+
+test("auditoría post-escritura: aplica las mismas exenciones ancladas", () => {
+  const r = makeRepo();
+  mkdirSync(join(r, "docs", "tests", "hooks"), { recursive: true });
+  mkdirSync(join(r, "tests", "hooks"), { recursive: true });
+  writeFileSync(join(r, "docs", "tests", "hooks", "fuga.md"), "clave " + KEY);
+  writeFileSync(join(r, "tests", "hooks", "ok.md"), "clave " + KEY);
+  const AUDIT = resolve(import.meta.dir, "../guards/data-sovereignty-audit.ts");
+  const run = (rel: string) => {
+    const script = `const m = await import(${JSON.stringify(AUDIT)}); await m.dataSovereigntyAudit({ tool: "write" }, { args: { filePath: ${JSON.stringify(join(r, rel))} } });`;
+    return spawnSync(process.execPath, ["-e", script], { env: { ...process.env, CLAUDE_PROJECT_DIR: r }, encoding: "utf-8", cwd: tmp("dsg-aud-cwd-") });
+  };
+  expect(run("docs/tests/hooks/fuga.md").stderr).toContain("BLOCKED");
+  expect(run("tests/hooks/ok.md").stderr).not.toContain("BLOCKED");
+});

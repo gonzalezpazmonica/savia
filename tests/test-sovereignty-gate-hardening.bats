@@ -341,3 +341,47 @@ make_repo() {
   run gate "$BATS_TEST_TMPDIR/norepo/labs/x.md" "hola"
   [ "$status" -eq 0 ]
 }
+
+# ── 7. Pre-commit: fail-open al localizar y leer lo que se publica (fusion10, misma clase) ──────────────
+
+@test "pre-commit: un nombre con caracteres no ASCII no se salta el escaneo" {
+  make_repo
+  printf "const k = '%s';\n" "$KEY" > "$R/projects/pub/clavé.ts"
+  git -C "$R" add -A projects/pub
+  cd "$R"
+  run bash "$PRECOMMIT"
+  [ "$status" -eq 1 ]
+}
+
+@test "pre-commit: se escanea lo que hay en el índice, no el árbol de trabajo" {
+  make_repo
+  printf "const k = '%s';\n" "$KEY" > "$R/projects/pub/x.ts"
+  git -C "$R" add projects/pub/x.ts
+  printf 'limpio\n' > "$R/projects/pub/x.ts"
+  cd "$R"
+  run bash "$PRECOMMIT"
+  [ "$status" -eq 1 ]
+}
+
+@test "pre-commit: un secreto en base64 tras muchos bloques inocuos se detecta" {
+  make_repo
+  python3 - "$R/projects/pub/b.txt" "$KEY" <<'PY'
+import base64, sys
+lines = [base64.b64encode(("relleno inocuo numero %03d de la lista....." % i).encode()).decode() for i in range(40)]
+lines.append(base64.b64encode(("clave " + sys.argv[2] + " fin del bloque").encode()).decode())
+open(sys.argv[1], "w").write("\n".join(lines) + "\n")
+PY
+  git -C "$R" add projects/pub/b.txt
+  cd "$R"
+  run bash "$PRECOMMIT"
+  [ "$status" -eq 1 ]
+}
+
+@test "pre-commit (control): un fichero limpio pasa" {
+  make_repo
+  printf 'hola\n' > "$R/projects/pub/ok.ts"
+  git -C "$R" add projects/pub/ok.ts
+  cd "$R"
+  run bash "$PRECOMMIT"
+  [ "$status" -eq 0 ]
+}

@@ -28,8 +28,9 @@ import {
   detectSovereigntyLeak,
   detectCrossWrite,
   isPrivateDestination,
-  isHookSelfRef,
-  isShieldScript,
+  isHookSelfRefRel,
+  isShieldScriptRel,
+  isTestFixtureRel,
   isN1Destination,
 } from "../lib/sovereignty-patterns.ts";
 import { posix, dirname, isAbsolute, resolve, join } from "node:path";
@@ -175,8 +176,39 @@ export function classifierEnv(src: NodeJS.ProcessEnv = process.env, platform: st
   return env;
 }
 
-// Fixtures de tests (SPEC-032): directorio deliberadamente exento, contiene credenciales de mentira.
-const TEST_FIXTURES_RX = /(^|\/)tests\/fixtures\//;
+// Ruta del destino relativa a la raíz del repo: la raíz del workspace (CLAUDE_PROJECT_DIR o cwd) y, si el
+// destino no cuelga de ella, la raíz git del destino. Las exenciones de hooks, fixtures y scripts del
+// shield valen solo desde esa raíz; con subcadenas, docs/tests/hooks/x.md saltaba todo el escaneo.
+// Sin raíz conocida: null, y ninguna exención.
+export function repoRelativePath(realPath: string): string | null {
+  const roots: string[] = [];
+  const ws = resolveRealDestination(process.env.CLAUDE_PROJECT_DIR || process.cwd());
+  if (ws) roots.push(ws);
+  for (const root of roots) {
+    const top = root.replace(/\/$/, "") + "/";
+    if (root !== "/" && realPath.startsWith(top)) return realPath.slice(top.length);
+  }
+  const git = gitExecutable();
+  if (git) {
+    let dir = dirname(realPath);
+    while (dir !== dirname(dir)) {
+      try {
+        if (statSync(dir).isDirectory()) break;
+      } catch {
+        // no existe: subir
+      }
+      dir = dirname(dir);
+    }
+    const top = spawnSync(git, ["-C", dir, "rev-parse", "--show-toplevel"], { env: gitEnv(), encoding: "utf-8" });
+    if (!top.error && top.status === 0) {
+      const root = resolveRealDestination(String(top.stdout).trim());
+      if (root && root !== "/" && realPath.startsWith(root.replace(/\/$/, "") + "/")) {
+        return realPath.slice(root.replace(/\/$/, "").length + 1);
+      }
+    }
+  }
+  return null;
+}
 // Proyecto de producto del workspace: solo $CLAUDE_PROJECT_DIR/projects/ (ruta relativa resuelta desde
 // cwd). Cualquier otro segmento «projects/» (docs/projects/, otro repo) no rebaja nada.
 function inWorkspaceProject(normPath: string): boolean {
@@ -247,9 +279,10 @@ export async function dataSovereigntyGate(
   // ── Skip private destinations ──
   // N4/N4b files are never scanned. Writing TO private locations is always allowed.
   // Includes: projects/, tenants/, output/, .savia/, hooks/, tests/hooks/
-  if (TEST_FIXTURES_RX.test(normPath)) return;
+  const rel = repoRelativePath(normPath);
+  if (rel !== null && isTestFixtureRel(rel)) return;
   if (isPrivateDestination(normPath) && isGitIgnoredDestination(normPath)) return;
-  if (isHookSelfRef(normPath)) return; // hooks + tests/hooks self-references
+  if (rel !== null && isHookSelfRefRel(rel)) return; // hooks + tests/hooks self-references
   // Proyecto de producto público: sus tests y docs usan IPs de LAN como datos de ejemplo; ahí una IP
   // interna avisa en vez de bloquear. Las credenciales bloquean igual (paridad con el gate bash).
   const inPublicProject = inWorkspaceProject(normPath);
@@ -259,7 +292,7 @@ export async function dataSovereigntyGate(
 
   // ── Shield script self-references ──
   // Legitimate sovereignty/shield scripts contain credential patterns for detection
-  if (isShieldScript(normPath)) return;
+  if (rel !== null && isShieldScriptRel(rel)) return;
 
   // ── Daemon path REMOVED — go straight to inline regex + base64 ──
   // Cross-write: combine existing file content + new content
