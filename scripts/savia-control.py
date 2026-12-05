@@ -20,6 +20,7 @@ import fcntl
 import hashlib
 import json
 import os
+import pwd
 import re
 import subprocess
 import sys
@@ -387,7 +388,46 @@ class Ctx:
         atomic_write(self.state_path, json.dumps(st, sort_keys=True, ensure_ascii=False, indent=1) + "\n")
         self.state, self.kind = st, "OK"
 
+    def guard_first_marker(self):
+        """Sin marca, rechaza fijar un control_dir temporal en un repo que no es temporal (incidente 2026-12-01).
+
+        La marca vive en el git-common-dir, compartido por todos los worktrees, y la primera escritura fija el
+        SAVIA_CONTROL_DIR del entorno. Un savia-control.py del checkout real lanzado con el directorio de un test
+        dejó la marca apuntando a /tmp; al limpiarse, el plano quedó en LOST_STATE. Un repo de test bajo un temporal
+        con su control_dir también temporal sigue siendo válido. Con marca ya creada no se aplica.
+        """
+        if self.marker is not None:
+            return
+        # Las raíces que vienen del entorno (TMPDIR, BATS_*, gettempdir) las controla quien lanza la orden: una
+        # amplia (`/`, un ancestro del HOME real) haría temporal al repo entero y anularía el rechazo (revisión
+        # Codex #1775 P2). Solo valen si no son la raíz, no tienen menos de dos niveles y no contienen el HOME real.
+        home = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+        env_roots = {tempfile.gettempdir()}
+        env_roots |= {os.environ[v] for v in ("TMPDIR", "BATS_RUN_TMPDIR", "BATS_TMPDIR", "BATS_TEST_TMPDIR",
+                                              "BATS_FILE_TMPDIR", "BATS_SUITE_TMPDIR") if os.environ.get(v)}
+
+        def narrow(r):
+            r = os.path.realpath(r)
+            return r.count("/") >= 2 and os.path.commonpath([home, r]) != r
+
+        roots = {"/tmp", "/var/tmp"} | {r for r in env_roots if os.path.isabs(r) and (
+            os.path.realpath(r) in ("/tmp", "/var/tmp") or narrow(r))}
+        roots = {os.path.realpath(r) for r in roots}
+
+        def under(path):
+            return any(os.path.commonpath([path, r]) == r for r in roots)
+
+        # La marca vive en el git-common-dir, compartido por todos los worktrees: el repo "temporal" es el que la
+        # contiene, no el toplevel del worktree (un worktree bajo /tmp de un repo real escribiría la marca real).
+        repo_dir = os.path.dirname(os.path.dirname(self.marker_path))
+        repo_dir = os.path.realpath(os.path.dirname(repo_dir) if os.path.basename(repo_dir) == ".git" else repo_dir)
+        if under(self.cdir) and not under(repo_dir):
+            raise Fail(2, f"CONTROL_DIR_TEMPORARY: el directorio de control {self.cdir} está bajo un temporal y el "
+                          f"repo {repo_dir} no; no se fija en la marca de instalación. Usa un SAVIA_CONTROL_DIR "
+                          "persistente (por defecto ~/.savia/control)")
+
     def save_marker(self, consumed=None):
+        self.guard_first_marker()
         m = dict(self.marker or {"version": VERSION, "consumed": []})
         m["control_dir"] = self.cdir
         for key in PINNED_PATHS:
@@ -420,6 +460,7 @@ class Ctx:
 
 
 def lock(ctx):
+    ctx.guard_first_marker()  # antes de crear nada en el directorio de control
     os.makedirs(ctx.cdir, exist_ok=True)
     fd = os.open(os.path.join(ctx.cdir, ".lock"), os.O_CREAT | os.O_RDWR, 0o600)
     fcntl.flock(fd, fcntl.LOCK_EX)
