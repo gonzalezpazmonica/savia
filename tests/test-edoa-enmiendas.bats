@@ -54,3 +54,58 @@ amendment() {
 @test "N5: la regla de parada de ciclos tiene consumidor en las reglas extendidas" {
   grep -q 'document-cycle-stop.md' "$REPO_ROOT/docs/rules/domain/critical-rules-extended.md"
 }
+
+# --- Aprobación de las enmiendas por la operadora (2026-12-03) ---
+
+SPECS_DIR() { echo "$BATS_TEST_DIRNAME/../docs/specs"; }
+
+@test "aprobación: ninguna de las cuatro specs conserva «pendiente de aprobación» en su enmienda" {
+  for p in SE-460-revalidated SE-473-contestable SE-497-code-linked SE-536-retirada; do
+    f="$(ls "$(SPECS_DIR)"/$p*.spec.md)"
+    run grep -E '^#+ .*(Enmienda 2026-11-28|Salvaguarda de retirada).*pendiente de aprobaci' "$f"
+    [ "$status" -ne 0 ]
+    grep -qE '^#+ .*(Enmienda 2026-11-28|Salvaguarda de retirada).*aprobada 2026-12-03' "$f"
+  done
+}
+
+@test "aprobación: cada enmienda cita la decisión humana fechada con texto literal" {
+  for p in SE-460-revalidated SE-473-contestable SE-497-code-linked SE-536-retirada; do
+    f="$(ls "$(SPECS_DIR)"/$p*.spec.md)"
+    grep -E 'Motivo de la versión:\*\* decisión humana' "$f" | grep -q '2026-12-03'
+    grep -E 'Motivo de la versión:\*\* decisión humana' "$f" | grep -q 'Aprobar las cuatro'
+  done
+}
+
+@test "aprobación: document-cycle-check no avisa de ninguna de las cuatro specs" {
+  run bash "$BATS_TEST_DIRNAME/../scripts/document-cycle-check.sh"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"SE-460-"* ]]
+  [[ "$output" != *"SE-473-"* ]]
+  [[ "$output" != *"SE-497-"* ]]
+  [[ "$output" != *"SE-536-"* ]]
+}
+
+@test "aprobación: las decisiones quedan registradas con su opción y ya no son propuestas abiertas" {
+  s460="$(ls "$(SPECS_DIR)"/SE-460-*.spec.md)"
+  s473="$(ls "$(SPECS_DIR)"/SE-473-*.spec.md)"
+  s497="$(ls "$(SPECS_DIR)"/SE-497-*.spec.md)"
+  grep -q 'DECISION D4 (decidida 2026-12-03' "$s460"
+  grep -q 'Fuera, a SE-486' "$s460"
+  grep -q 'DECISION D5 (decidida 2026-12-03' "$s460"
+  grep -q 'No, de momento' "$s460"
+  grep -q 'DECISION D3 (decidida 2026-12-03' "$s473"
+  grep -q 'Añadir el dato' "$s473"
+  grep -q 'DECISION D5 (decidida 2026-12-03' "$s473"
+  grep -q 'A: conservar autoría' "$s473"
+  grep -q 'DECISION D-H09r (decidida 2026-12-03' "$s497"
+  grep -q 'Sin garantía hasta S3' "$s497"
+  # Negativo: ninguna decisión sigue marcada como pendiente de la operadora.
+  run grep -E 'DECISION D[0-9A-Za-z-]+ \(operadora\)' "$s460" "$s473" "$s497"
+  [ "$status" -ne 0 ]
+}
+
+@test "aprobación: SE-473 no reescribe S2 ahora; AC5 se reescribe al aprobar S2" {
+  s473="$(ls "$(SPECS_DIR)"/SE-473-*.spec.md)"
+  grep -q 'AC5 se reescribe' "$s473"
+  grep -q 'al aprobar S2' "$s473"
+}

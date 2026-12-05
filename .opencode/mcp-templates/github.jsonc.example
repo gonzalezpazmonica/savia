@@ -1,11 +1,12 @@
 // SPEC-141 · github MCP template
+// AVISO 2026-12-01: npm lo marca archivado y sin mantenimiento (servers-archived).
 // Official server maintained by GitHub. Required: GITHUB_PERSONAL_ACCESS_TOKEN env var.
 // Scope minimo: repo:read. NO usar tokens con repo:write salvo necesidad explicita.
 {
   "mcp": {
     "github": {
       "type": "local",
-      "command": ["npx", "-y", "@modelcontextprotocol/server-github"],
+      "command": ["npx", "-y", "@modelcontextprotocol/server-github@2025.4.8"],
       "environment": {
         "GITHUB_PERSONAL_ACCESS_TOKEN": "${env:GITHUB_PERSONAL_ACCESS_TOKEN}"
       },
