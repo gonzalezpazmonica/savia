@@ -49,7 +49,7 @@ case "$1 $2" in
     case "$a" in
       api*protection/required_status_checks*) cat "$F/required" 2>/dev/null ;;
       api*pulls/*/files*) n=$(sed -E 's|.*/pulls/([0-9]+)/files.*|\1|' <<<"$a"); while IFS= read -r p; do [[ -n "$p" ]] && printf 'M\t%s\t\n' "$p"; done < "$F/$n.files" ;;
-      api*pulls/*/reviews*) : ;;
+      api*pulls/*/reviews*) n=$(sed -E 's|.*/pulls/([0-9]+)/reviews.*|\1|' <<<"$a"); [[ ! -f "$F/$n.reviews" ]] || cat "$F/$n.reviews" ;;
       api*/issues/*/events*) n=$(sed -E 's|.*/issues/([0-9]+)/events.*|\1|' <<<"$a"); cat "$F/$n.reopens" 2>/dev/null || echo 0 ;;
       api*check-runs*'.name,.status,.conclusion'*) printf 'CI\tcompleted\tsuccess\n' ;;
       api*check-runs*) cat "$F/main_ci" 2>/dev/null || echo pass ;;
@@ -99,6 +99,11 @@ plan_and_grant() {
   run bash "$SCRIPT" grant "$d"; [ "$status" -eq 0 ]
 }
 
+enable_delegation() {
+  python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant >/dev/null
+  export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+}
+
 external_approve() {  # recibo de Codex ligado a la cabeza actual, para integración tier 4
   python3 - "$MERGE_SPRINT_HOME" "$1" "$(cat "$FAKE/$1.head")" <<'PY'
 import hashlib,json,os,sys
@@ -139,6 +144,98 @@ tier4_setup() {
   grep -qx 10 "$FAKE/merged"
   run bash "$SCRIPT" verify-ledger
   [ "$status" -eq 0 ]
+}
+
+@test "AC-D8 delegación verificada ejecuta sin grant por lote, anota recibo y respeta el tope diario" {
+  run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
+  [ "$status" -eq 0 ]
+  export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+  mkpr 31 "docs/a.md"; mkpr 32 "docs/b.md"; mkpr 33 "docs/c.md"
+  review 31 APPROVE correctness; review 32 APPROVE correctness; review 33 APPROVE correctness
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"delegación vigente"* ]]
+  run python3 -c 'import os,sys; assert not os.path.exists(sys.argv[1])' "$MERGE_SPRINT_HOME/grant.json"
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" run
+  [ "$status" -eq 0 ]
+  [ "$(paste -sd, "$FAKE/merged")" = "31,32" ]
+  [ "$(grep -c '"event":"MERGED"' "$MERGE_SPRINT_HOME/ledger.jsonl")" -eq 2 ]
+  run python3 -c 'import json,sys; rows=list(map(json.loads,open(sys.argv[1]))); assert sum(r.get("event")=="MERGED" and r.get("delegation_receipt","").startswith("github:") for r in rows)==2' "$MERGE_SPRINT_HOME/ledger.jsonl"
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" verify-ledger
+  [ "$status" -eq 0 ]
+}
+
+@test "AC-D5 plan delegado excluye el núcleo SE-362 y las excepciones con motivo" {
+  run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
+  [ "$status" -eq 0 ]
+  export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+  mkpr 34 "scripts/merge-sprint.sh"; mkpr 35 "config/guard-allow-corpus.json"
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"excluida PR 34: nucleo_SE-362"* ]]
+  [[ "$output" == *"excluida PR 35: excepcion_SE-362"* ]]
+  run python3 -c 'import json,sys; ns=[p["pr"] for p in json.load(open(sys.argv[1]))["prs"]]; assert 34 not in ns and 35 not in ns' "$MERGE_SPRINT_HOME/manifest.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "AC-D6 tier 4 no núcleo sin revisión de Codex no entra en plan delegado" {
+  run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
+  [ "$status" -eq 0 ]
+  export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+  mkpr 36 "infra/example.tf"; review 36 APPROVE correctness rev-correctness; review 36 APPROVE security rev-security
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"excluida PR 36: falta APPROVE de Codex sobre SHA exacto"* ]]
+  run python3 -c 'import json,sys; assert 36 not in [p["pr"] for p in json.load(open(sys.argv[1]))["prs"]]' "$MERGE_SPRINT_HOME/manifest.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "AC-D6 tier 3 exige correctness y security de revisoras independientes" {
+  run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
+  [ "$status" -eq 0 ]
+  export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+  mkpr 40 "scripts/auth-helper.py"
+  review 40 APPROVE correctness independent-reviewer
+  review 40 APPROVE security Independent-Reviewer
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"excluida PR 40: sin revisión válida"* ]]
+  run python3 -c 'import json,sys; assert 40 not in [p["pr"] for p in json.load(open(sys.argv[1]))["prs"]]' "$MERGE_SPRINT_HOME/manifest.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "AC-D6 CHANGES_REQUESTED vigente de GitHub bloquea la fusión delegada" {
+  run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
+  [ "$status" -eq 0 ]
+  export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+  mkpr 37 "docs/approved.md"; review 37 APPROVE correctness
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 0 ]
+  cat > "$FAKE/37.reviews" <<EOF
+{"user":{"login":"independent-reviewer"},"state":"CHANGES_REQUESTED","commit_id":"$(cat "$FAKE/37.head")","submitted_at":"2026-12-05T00:00:00Z"}
+EOF
+  run bash "$SCRIPT" run
+  [ "$status" -eq 0 ]
+  run python3 -c 'import os,sys; assert not os.path.exists(sys.argv[1])' "$FAKE/merged"
+  [ "$status" -eq 0 ]
+  grep -q '"reason":"changes_requested"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+}
+
+@test "AC-D3 revocación durante la espera de CI impide el merge pendiente" {
+  run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
+  [ "$status" -eq 0 ]
+  export MERGE_SPRINT_APPROVAL_POLICY="$TMPDIR_T/delegation/config.json"
+  mkpr 38 "docs/revoke-race.md"; review 38 APPROVE correctness
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 0 ]
+  printf 'python3 tests/fixtures/merge-sprint-delegation-receipt.py "%s/delegation" revoke\n' "$TMPDIR_T" > "$FAKE/38.on_checks"
+  run bash "$SCRIPT" run
+  [ "$status" -eq 5 ]
+  run python3 -c 'import os,sys; assert not os.path.exists(sys.argv[1])' "$FAKE/merged"
+  [ "$status" -eq 0 ]
+  grep -q 'delegacion_revocada' "$MERGE_SPRINT_HOME/STOP"
 }
 
 @test "positivo: serie ascendente aunque se registren en otro orden" {
@@ -473,6 +570,7 @@ pr_absorbs_main() {  # pr_absorbs_main <n> : el workflow remoto integra main en 
 }
 
 @test "v3 positivo: plan admite el PR si el head solo absorbió main tras la revisión (manifiesto con el sha revisado)" {
+  enable_delegation
   v2_repo; v2_pr 60 i.txt pr60
   local reviewed; reviewed=$(git --git-dir="$BARE" rev-parse refs/heads/pr-60)
   main_moves j.txt main60; pr_absorbs_main 60
@@ -483,6 +581,7 @@ pr_absorbs_main() {  # pr_absorbs_main <n> : el workflow remoto integra main en 
 }
 
 @test "v3 block: plan excluye el PR si tras la revisión entró código propio aunque también absorbiera main" {
+  enable_delegation
   v2_repo; v2_pr 61 k.txt pr61
   G switch -q pr-61; echo colado >> "$MERGE_SPRINT_GIT_ROOT/k.txt"; G commit -qam sneaky; G push -q origin pr-61; G switch -q main
   main_moves l.txt main61; pr_absorbs_main 61
