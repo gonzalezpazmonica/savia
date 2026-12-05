@@ -16,6 +16,7 @@ en FAKE_CLAUDE_LOG cada línea que recibe por stdin. Ni CLI real ni red.
 import base64
 import socket
 import sys
+import time
 from unittest.mock import Mock
 
 import numpy as np
@@ -295,6 +296,49 @@ def _child_probe(q):
     q.put("done")
 
 
+_BANNED_NET = {"socket", "urllib", "http", "requests", "httpx", "aiohttp", "websocket",
+               "websockets", "ssl", "ftplib", "smtplib"}
+_NET_BINARIES = {"curl", "wget", "nc", "ncat", "ssh", "scp", "ftp"}
+
+
+def _network_offenders(source):
+    import ast
+    found = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            found += [a.name for a in node.names if a.name.split(".")[0] in _BANNED_NET]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            if node.module.split(".")[0] in _BANNED_NET:
+                found.append(node.module)
+        elif isinstance(node, ast.Call):
+            fn = node.func
+            name = fn.id if isinstance(fn, ast.Name) else getattr(fn, "attr", "")
+            if name in ("__import__", "import_module"):
+                found.append(name)
+            elif name in ("run", "Popen", "call", "check_call", "check_output", "system"):
+                consts = [c.value for c in ast.walk(node)
+                          if isinstance(c, ast.Constant) and isinstance(c.value, str)]
+                found += [c for c in consts if c in _NET_BINARIES]
+    return found
+
+
+def _mutated_worker_main(epoch_value, cmd_q, evt_q):
+    """Worker real con un motor mutado que abre un socket al sintetizar."""
+    import socket as s
+    from services.conversation import speech_engine, tts_worker
+
+    class NetEngine(speech_engine.DeterministicEngine):
+        def synthesize(self, text):
+            try:
+                s.socket().connect(("127.0.0.1", 9))
+            except OSError:
+                pass
+            return super().synthesize(text)
+
+    speech_engine.ENGINES["net"] = NetEngine
+    tts_worker._child_main("net", {}, "null", {}, epoch_value, cmd_q, evt_q)
+
+
 class TestChildProcessEgress:
     def test_guard_catches_a_socket_in_a_spawned_child(self, child_socket_guard):
         # Autocomprobación del instrumento: un hijo spawn que abre un socket queda anotado.
@@ -306,6 +350,44 @@ class TestChildProcessEgress:
         assert q.get(timeout=60) == "done"
         p.join(10)
         assert "socket" in child_socket_guard.read_text()
+
+    def test_guard_catches_a_socket_in_the_voice_worker_loop(self, child_socket_guard):
+        # Autocomprobación con el worker mutado: el bucle real (_child_main) sintetiza
+        # con un motor que abre un socket; el guardián tiene que anotarlo.
+        import multiprocessing as mp
+        ctx = mp.get_context("spawn")
+        cmd_q, evt_q = ctx.Queue(), ctx.Queue()
+        epoch = ctx.Value("q", 0)
+        p = ctx.Process(target=_mutated_worker_main, args=(epoch, cmd_q, evt_q), daemon=True)
+        p.start()
+        try:
+            cmd_q.put(("say", 0, 0, "Una frase."))
+            deadline = time.monotonic() + 60
+            while time.monotonic() < deadline and not (
+                    child_socket_guard.exists() and child_socket_guard.read_text()):
+                time.sleep(0.05)
+        finally:
+            cmd_q.put(("stop",))
+            p.join(10)
+            if p.is_alive():
+                p.terminate()
+        assert "socket" in child_socket_guard.read_text()
+
+    def test_voice_worker_opens_no_socket(self, child_socket_guard):
+        # El worker real (TtsWorkerProcess, spawn) habla una frase bajo el guardián.
+        from services.conversation.tts_worker import TtsWorkerProcess
+        rec = Recorder()
+        worker = TtsWorkerProcess(rec, engine="deterministic",
+                                  engine_kwargs={"ms_per_char": 1}, sink="null")
+        worker.start()
+        try:
+            assert rec.wait_count("speech-ready", 1, timeout=60)
+            epoch = worker.begin_epoch()
+            assert worker.say(epoch, "Hola, soy Savia.")
+            assert rec.wait_count("speech-finished", 1, timeout=60)
+        finally:
+            worker.stop()
+        assert not child_socket_guard.exists() or child_socket_guard.read_text() == ""
 
     def test_session_child_opens_no_socket(
         self, db, workspace, fake_log, child_socket_guard
@@ -319,21 +401,24 @@ class TestChildProcessEgress:
             ctrl._drop_conversation_session()
         assert not child_socket_guard.exists() or child_socket_guard.read_text() == ""
 
-    def test_voice_worker_and_conversation_modules_import_no_network(self):
-        import ast
+    @pytest.mark.parametrize("source", [
+        "import socket",
+        "from urllib import request",
+        "__import__('soc' + 'ket')",
+        "import importlib\nimportlib.import_module('socket')",
+        "import subprocess\nsubprocess.run(['curl', 'x'])",
+    ])
+    def test_drift_alarm_flags_direct_dynamic_and_subprocess_network(self, source):
+        assert _network_offenders(source) != []
+
+    def test_drift_alarm_conversation_modules_have_no_network_hooks(self):
+        # Alarma de deriva sobre imports directos y dinámicos de services/conversation/.
+        # NO prueba «sin red en el worker»: eso lo miden los tests con guardián de arriba.
         import pathlib
         import services.conversation as pkg
-        banned = {"socket", "urllib", "http", "requests", "httpx", "aiohttp",
-                  "websocket", "websockets", "ssl", "ftplib", "smtplib"}
         offenders = []
         for path in pathlib.Path(pkg.__file__).parent.glob("*.py"):
-            for node in ast.walk(ast.parse(path.read_text())):
-                names = []
-                if isinstance(node, ast.Import):
-                    names = [a.name for a in node.names]
-                elif isinstance(node, ast.ImportFrom) and node.module:
-                    names = [node.module]
-                offenders += [f"{path.name}:{n}" for n in names if n.split(".")[0] in banned]
+            offenders += [f"{path.name}:{n}" for n in _network_offenders(path.read_text())]
         assert offenders == []
 
 
