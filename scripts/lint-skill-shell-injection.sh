@@ -14,11 +14,13 @@
 # .claude/commands/**:
 #   inline   (inicio de línea o tras espacio)  !`orden`
 #   bloque   línea que abre un fence con ```!
-# Ambas formas se buscan en TODAS las líneas, sin rastrear bloques de código: Claude Code
-# las reconoce línea a línea, sin tener en cuenta el anidamiento (medido con `claude -p`:
-# un `!`echo ..`` dentro de ```bash se ejecutó; un ```! tras un ``` sangrado 4 espacios o
-# tras un fence sin cerrar también). Seguir fences sería proteger una frontera que Claude
-# Code no respeta. Tampoco se exime `~~~!`.
+# Claude Code aplica sus patrones sobre el TEXTO COMPLETO del fichero, sin respetar bloques
+# de código y sin ancla para ```!:
+#   bloque: /```!\s*\n?([\s\S]*?)\n?```/g     inline: /(?<=^|\s)!`([^`]+)`/gm
+# (medido con `claude -p`: un `!`echo ..`` dentro de ```bash se ejecutó; un ```! tras un ```
+# sangrado o sin cerrar también; una orden inline puede ocupar varias líneas). El lint hace
+# lo mismo: busca en todo el texto, el fence ```! sin ancla y el inline con saltos de línea.
+# Seguir fences sería proteger una frontera que Claude Code no respeta. Tampoco se exime `~~~!`.
 # No marca un `!` suelto en prosa (p. ej. `[ ! -f x ]`) ni `KEY=!`cmd``.
 #
 # Uso: lint-skill-shell-injection.sh [--root DIR]
@@ -40,9 +42,12 @@ exec python3 -I - "$ROOT" <<'PY'
 import os, re, sys
 
 root = sys.argv[1]
-# El delimitador puede ser de 1 o más comillas invertidas (!``orden con `x` ``).
-INLINE = re.compile(r'(?:^|\s)!(`+)(?!`).+?(?<!`)\1(?!`)')
-EXEC_FENCE = re.compile(r'^\s*(?:`{3,}|~{3,})!')
+# INLINE: el patrón de Claude Code (admite saltos de línea en la orden) más la forma de
+# comillas invertidas dobles (!``orden con `x` ``), que Claude Code NO ejecuta (su [^`]+
+# exige que tras la comilla no venga otra); se marca por precaución. Se aplica con re.M.
+INLINE = re.compile(r'(?:^|(?<=\s))!`[^`]+`|(?:^|\s)!(`+)(?!`).+?(?<!`)\1(?!`)', re.M)
+# Fence de ejecución en cualquier posición de la línea, como el patrón de Claude Code.
+EXEC_FENCE = re.compile(r'(?:`{3,}|~{3,})!')
 
 hallazgos, analizados = [], 0
 for base in (".claude/skills", ".claude/commands"):
@@ -54,14 +59,21 @@ for base in (".claude/skills", ".claude/commands"):
                 # Claude Code ejecuta la sintaxis aunque el fichero no sea UTF-8 (medido:
                 # un byte latin-1 no lo impide): se lee con reemplazo, nunca se salta.
                 with open(path, encoding="utf-8", errors="replace") as fh:
-                    lines = fh.read().splitlines()
+                    text = fh.read()
             except OSError:
                 continue  # ilegible: no se puede analizar
             analizados += 1
             rel = os.path.relpath(path, root)
+            lines = text.splitlines()
+            marcadas = set()
             for n, line in enumerate(lines, 1):
-                if EXEC_FENCE.match(line) or INLINE.search(line):
-                    hallazgos.append((rel, n, line.strip()))
+                if EXEC_FENCE.search(line):
+                    marcadas.add(n)
+            for m in INLINE.finditer(text):
+                # la línea es la del `!` (el patrón doble puede capturar el salto previo)
+                marcadas.add(text.count("\n", 0, text.index("!", m.start())) + 1)
+            for n in marcadas:
+                hallazgos.append((rel, n, lines[n - 1].strip()))
 
 for rel, n, texto in sorted(hallazgos):
     print(f"{rel}:{n}:{texto}")

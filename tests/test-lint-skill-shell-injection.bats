@@ -10,7 +10,8 @@
 #   inline en bloque:   ```bash / !`echo hola` / ```                 -> salida inyectada
 #   fence sangrado:     4 espacios + ``` / indentado / ```! / echo CENTINELA$((6*7))  -> CENTINELA42
 #   fence sin cerrar:   ``` / sin cerrar / ```! / echo TESTIGO$((5*5))                -> TESTIGO25
-# Conclusión: Claude Code reconoce ambas formas línea a línea, sin anidamiento de bloques.
+# Conclusión: Claude Code aplica sus patrones sobre el texto completo, sin anidamiento de bloques
+# ni ancla para ```!. La forma de comillas dobles se marca por precaución: Claude Code no la ejecuta.
 # `>!`cmd`` y `-!`cmd`` no se marcan: la doc exige inicio de línea o espacio antes de `!`.
 
 setup() {
