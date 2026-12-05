@@ -32,6 +32,23 @@ setup_control() {
   cd "$T/cwd" || return 1
 }
 
+# path_farm <destino> <regex-exclusión-de-nombre> <dir>...: PATH de enlaces a todo lo de los <dir> salvo lo excluido.
+# Tolera enlaces rotos (-L) y directorios que se solapan (/bin → /usr/bin): `[[ -e ]]` solo no ve un enlace roto
+# y el segundo `ln -s` falla con «Already exists» (CI 2026-12-05, grub-ntldr-img).
+path_farm() {
+  local dest="$1" excl="$2" d f b
+  shift 2
+  mkdir -p "$dest"
+  for d in "$@"; do
+    [[ -d "$d" ]] || continue
+    for f in "$d"/*; do
+      b="${f##*/}"
+      [[ "$b" =~ ^($excl)$ ]] && continue
+      [[ -e "$dest/$b" || -L "$dest/$b" ]] || ln -s "$f" "$dest/$b"
+    done
+  done
+}
+
 sc() { python3 -I "$R/scripts/savia-control.py" "$@"; }
 
 # origin_put <ruta> <contenido>: commit en main del remoto y fetch (contenido tal cual, sin \n añadido).
