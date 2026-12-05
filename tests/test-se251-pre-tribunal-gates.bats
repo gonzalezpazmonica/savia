@@ -21,6 +21,10 @@ SCRIPT="scripts/pre-tribunal-gates.sh"
 
 setup() {
   cd "${BATS_TEST_DIRNAME}/.."
+  # Los tests de G1/G3/G4 usan el savia-env.sh real: necesitan una revisora
+  # resuelta para no detenerse en G2. Sin ella, savia-env devuelve el centinela
+  # @local-user, que G2 trata como «sin revisora» y bloquea.
+  export SAVIA_AUTONOMOUS_REVIEWER="@revisora-de-prueba"
 }
 
 # ── Structure tests ──────────────────────────────────────────────────────────
@@ -131,15 +135,19 @@ setup() {
 }
 
 # ── Comportamiento: precedencia de gates, fronteras y JSON exacto ─────────
-# Se ejecuta desde un directorio temporal: los gates leen scripts/savia-env.sh
-# relativo al cwd, así que cada test controla el revisor con un stub.
+# Se ejecuta desde un directorio temporal. La puerta lee savia-env.sh junto a
+# sí misma (no relativo al cwd), así que para controlar la revisora con un stub
+# se ejecuta una copia de la puerta con el stub al lado. Sin argumento se usa la
+# puerta real con el savia-env.sh real (revisora del entorno, ver setup).
 
-_w() {  # _w [reviewer]  → crea cwd aislado; con argumento instala stub de savia-env
+_w() {  # _w [reviewer]  → cwd aislado; con argumento, copia de la puerta + stub de savia-env
   W="$BATS_TEST_TMPDIR/w"; rm -rf "$W"; mkdir -p "$W/scripts"; cd "$W"
+  ABS="${BATS_TEST_DIRNAME}/../$SCRIPT"
   if [[ $# -gt 0 ]]; then
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q\n' "$1" > "$W/scripts/savia-env.sh"
+    cp "$ABS" "$W/scripts/pre-tribunal-gates.sh"
+    ABS="$W/scripts/pre-tribunal-gates.sh"
   fi
-  ABS="${BATS_TEST_DIRNAME}/../$SCRIPT"
 }
 
 _g() { bash "$ABS" "$@"; }
@@ -264,6 +272,33 @@ _verd() { echo "$output" | jq -r .verdict; }
     [ "$(_gate)" = "G2" ]
     [[ "$output" == *"AUTONOMOUS_REVIEWER unresolvable"* ]]
   done
+}
+
+@test "G2: el centinela @local-user es «sin revisora» y bloquea" {
+  for r in "@local-user" '"@local-user"' " @local-user "; do
+    _w "$r"
+    run _g --decision deploy --context '{}'
+    [ "$status" -eq 1 ]
+    [ "$(_gate)" = "G2" ]
+    [[ "$output" == *"AUTONOMOUS_REVIEWER unresolvable"* ]]
+  done
+}
+
+@test "G2: un handle que solo contiene local-user no es el centinela y pasa" {
+  _w "@local-user-2"
+  run _g --decision deploy --context '{}'
+  [ "$status" -eq 0 ]
+}
+
+@test "G2: con el savia-env.sh real y sin revisora configurada, bloquea" {
+  _w
+  cp "${BATS_TEST_DIRNAME}/../scripts/savia-env.sh" "$W/scripts/"
+  cp -r "${BATS_TEST_DIRNAME}/../scripts/lib" "$W/scripts/"
+  mkdir -p "$BATS_TEST_TMPDIR/home"
+  run env -u SAVIA_AUTONOMOUS_REVIEWER -u AUTONOMOUS_REVIEWER HOME="$BATS_TEST_TMPDIR/home" \
+    bash "$ABS" --decision deploy --context '{}'
+  [ "$status" -eq 1 ]
+  [ "$(_gate)" = "G2" ]
 }
 
 @test "G2: sin savia-env.sh el gate no se evalúa" {
