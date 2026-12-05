@@ -293,8 +293,14 @@ minutos de trabajo de Codex). Se gasta con cabeza:
 
 - Un `external-review` por `(pr, sha)` con APPROVE; no se relanza si ya hay uno válido.
 - Uno a la vez (`flock` sobre `$HOME_MS/external.lock`).
-- Tope diario `external_max_per_day` (por defecto 4) y `external_timeout_min` (por defecto 15) en
-  `config/merge-sprint-policy.conf`. El contador sale de `external.jsonl`, no de la memoria.
+- Tope diario `external_max_per_day=16` y `external_timeout_min` (por defecto 15) en
+  `config/merge-sprint-policy.conf`. Dieciséis revisiones son aproximadamente el 40 % de un día de
+  cuota normal de Codex; `codex-con-tope.sh` sigue aplicando su reserva. El contador sale de
+  `external.jsonl`, no de la memoria.
+- El ejecutor usa `external_model=gpt-6-luna` y `external_bin=/usr/local/bin/codex`. La operadora
+  instala el binario una vez como propiedad de root y lo reinstala al actualizar Codex, con
+  `sudo install -o root -g root -m 0755 "$(command -v codex)" /usr/local/bin/codex`. `external-review`
+  falla con esa orden explícita si el binario falta, no es ejecutable o no pertenece a root.
 - No se lanza sobre PR que todavía no tienen `correctness` y `security` APPROVE ni CI verde: el
   externo va el último, cuando es lo único que falta.
 
@@ -329,8 +335,9 @@ proveedor.
   blobs de plantilla y esquema en el manifiesto; en `run`, repetir §E.4 sobre `S` antes de `merge_at`,
   sin juez para tier 4; ledger `MERGED … third_party=external:<out_sha256>|human:<review_id>`.
   `review-register` rechaza explícitamente cualquier primera línea `EXTERNAL:`.
-- `config/merge-sprint-policy.conf`: `allowed_tiers=1,2,3,4`, `external_bin`, `external_model`,
-  `external_max_per_day=4`, `external_timeout_min=15`. Cambiarlo exige su fusión (N3).
+- `config/merge-sprint-policy.conf`: `allowed_tiers=1,2,3,4`, `external_bin=/usr/local/bin/codex`,
+  `external_model=gpt-6-luna`, `external_max_per_day=16`, `external_timeout_min=15`. Cambiarlo exige
+  su fusión (N3).
 - `config/merge-sprint-external/review-prompt.md` y `verdict.schema.json`: nuevos (N3).
 - Tests: `tests/test-risk-tier-core.py` (pytest) y `tests/test-merge-sprint-external.bats`, con
   `codex` simulado solo en modo prueba.

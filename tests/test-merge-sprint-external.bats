@@ -45,6 +45,44 @@ EOF
 
 teardown() { rm -rf "$T"; }
 
+@test "política externa usa el Codex probado y un tope diario de 16" {
+  grep -qx 'external_bin=/usr/local/bin/codex' config/merge-sprint-policy.conf
+  grep -qx 'external_model=gpt-6-luna' config/merge-sprint-policy.conf
+  grep -qx 'external_max_per_day=16' config/merge-sprint-policy.conf
+}
+
+@test "external-review explica cómo instalar Codex si falta el binario" {
+  export GH_TIER4=1
+  for role in correctness security; do
+    printf 'VERDICT: APPROVE pr=7 sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa role=%s tier=4 reviewer=reviewer author=author p0=0 p1=0 p2=0 p2_blocking=0\n' "$role" > "$T/$role.md"
+    run bash "$SCRIPT" review-register 7 "$T/$role.md"
+    [ "$status" -eq 0 ]
+  done
+  printf 'allowed_tiers=1,2,3,4\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=%s/missing-codex\nexternal_model=gpt-6-luna\nexternal_max_per_day=16\nexternal_timeout_min=1\n' "$T" > "$T/missing-policy"
+  export MERGE_SPRINT_POLICY="$T/missing-policy"
+  run bash "$SCRIPT" external-review 7
+  [ "$status" -eq 7 ]
+  [[ "$output" == *'Codex debe estar instalado y ser ejecutable'* ]]
+  [[ "$output" == *'sudo install -o root -g root -m 0755 "$(command -v codex)" /usr/local/bin/codex'* ]]
+}
+
+@test "external-review explica cómo reinstalar Codex si el binario no es de root" {
+  export GH_TIER4=1
+  for role in correctness security; do
+    printf 'VERDICT: APPROVE pr=7 sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa role=%s tier=4 reviewer=reviewer author=author p0=0 p1=0 p2=0 p2_blocking=0\n' "$role" > "$T/$role.md"
+    run bash "$SCRIPT" review-register 7 "$T/$role.md"
+    [ "$status" -eq 0 ]
+  done
+  printf '#!/usr/bin/env bash\necho codex-cli 0.172.0\n' > "$T/bin/non-root-codex"
+  chmod +x "$T/bin/non-root-codex"
+  printf 'allowed_tiers=1,2,3,4\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=%s/bin/non-root-codex\nexternal_model=gpt-6-luna\nexternal_max_per_day=16\nexternal_timeout_min=1\n' "$T" > "$T/non-root-policy"
+  export MERGE_SPRINT_POLICY="$T/non-root-policy"
+  run bash "$SCRIPT" external-review 7
+  [ "$status" -eq 7 ]
+  [[ "$output" == *'Codex debe ser propiedad de root'* ]]
+  [[ "$output" == *'sudo install -o root -g root -m 0755 "$(command -v codex)" /usr/local/bin/codex'* ]]
+}
+
 seed_approve() {
   mkdir -p "$MERGE_SPRINT_HOME/external"
   python3 - "$MERGE_SPRINT_HOME" <<'PY'

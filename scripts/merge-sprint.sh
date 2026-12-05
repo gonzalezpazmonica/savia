@@ -351,8 +351,12 @@ PY
     [[ "${MERGE_SPRINT_TEST_MODE:-0}" == 1 ]] || die "MERGE_SPRINT_EXTERNAL_BIN requiere MERGE_SPRINT_TEST_MODE=1" 3
     bin="$MERGE_SPRINT_EXTERNAL_BIN"
   fi
-  [[ -x "$bin" ]] || die "CLI Codex ausente o no ejecutable" 7
+  install_cmd='sudo install -o root -g root -m 0755 "$(command -v codex)" /usr/local/bin/codex'
+  [[ -x "$bin" ]] || die "Codex debe estar instalado y ser ejecutable; instala o reinstala con: $install_cmd" 7
   if [[ "${MERGE_SPRINT_TEST_MODE:-0}" != 1 ]]; then
+    local owner
+    owner=$(stat -c '%u' -- "$bin" 2>/dev/null) || die "no se pudo comprobar el propietario de Codex; instala o reinstala con: $install_cmd" 7
+    [[ "$owner" == 0 ]] || die "Codex debe ser propiedad de root; instala o reinstala con: $install_cmd" 7
     version=$("$bin" --version 2>/dev/null) || die "no se pudo leer versión del CLI Codex" 7
     [[ "$version" =~ ^codex-cli[[:space:]] ]] || die "binario externo no es codex-cli" 7
     [[ "$bin" == /* ]] || die "external_bin debe ser una ruta absoluta" 7
