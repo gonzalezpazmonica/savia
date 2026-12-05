@@ -9,7 +9,9 @@
 #   - una entrada de la lista base que ya no casa → AVISO (exit 0)
 # La lista base solo debe encoger: no se añaden entradas para que pase. Con
 # --base-ref REF (p. ej. origin/main) se exige: una entrada que no estuviera ya
-# en la lista base de REF → FALLO; una REF ilegible → FALLO (falla cerrado).
+# en la lista base de REF → FALLO; una REF ilegible → FALLO (falla cerrado). Una REF
+# válida sin lista base (arranque) se acepta con aviso. Consumidor: la fila «contención
+# de rm -rf» de validate-ci-local.sh (--fresh-only en CI) pasa --base-ref origin/main.
 #
 # Uso: path-contain-lint.sh [--root DIR] [--print-current] [--base-ref REF]
 set -uo pipefail
@@ -81,17 +83,28 @@ new="$(comm -23 <(printf '%s\n' "$cur_pairs" | grep -v '^$') <(printf '%s\n' "$b
 stale="$(comm -13 <(printf '%s\n' "$cur_pairs" | grep -v '^$') <(printf '%s\n' "$base_pairs" | grep -v '^$'))"
 
 if [[ -n "$BASE_REF" ]]; then
-  ref_list="$(git -C "$ROOT" show "${BASE_REF}:scripts/path-contain.baseline" 2>/dev/null)" || {
-    echo "path-contain-lint: no se pudo leer scripts/path-contain.baseline en ${BASE_REF} (falla cerrado)" >&2
+  if ! git -C "$ROOT" rev-parse --verify --quiet "${BASE_REF}^{commit}" >/dev/null 2>&1; then
+    echo "path-contain-lint: referencia ilegible ${BASE_REF} (falla cerrado)" >&2
     exit 1
-  }
-  ref_pairs="$(printf '%s\n' "$ref_list" | grep -vE '^[[:space:]]*(#|$)' | sort -u)"
-  grown="$(comm -23 <(printf '%s\n' "$base_pairs" | grep -v '^$') <(printf '%s\n' "$ref_pairs" | grep -v '^$'))"
-  if [[ -n "$grown" ]]; then
-    while IFS= read -r l; do
-      echo "FALLO: la lista base crece respecto a ${BASE_REF} (solo puede encoger): ${l}"
-    done <<<"$grown"
-    exit 1
+  fi
+  if ! git -C "$ROOT" cat-file -e "${BASE_REF}:scripts/path-contain.baseline" 2>/dev/null; then
+    # Arranque: la referencia es válida pero aún no tiene lista base (la PR que la
+    # introduce). Único caso aceptado sin comparar; con una referencia ilegible o un
+    # fallo de lectura se sigue fallando cerrado.
+    echo "AVISO: scripts/path-contain.baseline no existe en ${BASE_REF}; no hay con qué comparar (arranque de la lista)"
+  else
+    ref_list="$(git -C "$ROOT" show "${BASE_REF}:scripts/path-contain.baseline" 2>/dev/null)" || {
+      echo "path-contain-lint: no se pudo leer scripts/path-contain.baseline en ${BASE_REF} (falla cerrado)" >&2
+      exit 1
+    }
+    ref_pairs="$(printf '%s\n' "$ref_list" | grep -vE '^[[:space:]]*(#|$)' | sort -u)"
+    grown="$(comm -23 <(printf '%s\n' "$base_pairs" | grep -v '^$') <(printf '%s\n' "$ref_pairs" | grep -v '^$'))"
+    if [[ -n "$grown" ]]; then
+      while IFS= read -r l; do
+        echo "FALLO: la lista base crece respecto a ${BASE_REF} (solo puede encoger): ${l}"
+      done <<<"$grown"
+      exit 1
+    fi
   fi
 fi
 

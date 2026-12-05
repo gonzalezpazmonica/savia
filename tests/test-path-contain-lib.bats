@@ -240,6 +240,8 @@ _repo_git() {
   [[ "$check" != *"sam.py check"* && "$check" != *"verify --only scm"* ]]
   _repo_git
   cp "$LINT" "${W}/repo/scripts/path-contain-lint.sh"
+  # el propio lint cita un rm -rf "$VAR" (así figura en la lista base real)
+  printf 'scripts/path-contain-lint.sh\tVAR\n' >> "${W}/repo/scripts/path-contain.baseline"
   git -C "${W}/repo" add -A
   git -C "${W}/repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m lint
   git -C "${W}/repo" update-ref refs/remotes/origin/main HEAD
@@ -247,7 +249,7 @@ _repo_git() {
   echo "$output"
   [[ "$status" -eq 0 ]]
   printf '#!/bin/bash\nrm -rf "$vault_path"\nrm -rf "$otro"\n' > "${W}/repo/scripts/a.sh"
-  printf 'scripts/a.sh\tvault_path\nscripts/a.sh\totro\n' > "${W}/repo/scripts/path-contain.baseline"
+  printf 'scripts/a.sh\tvault_path\nscripts/a.sh\totro\nscripts/path-contain-lint.sh\tVAR\n' > "${W}/repo/scripts/path-contain.baseline"
   run bash -c "cd '${W}/repo' && $check"
   [[ "$status" -ne 0 ]]
   [[ "$output" == *"crece"* ]]
