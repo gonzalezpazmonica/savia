@@ -186,6 +186,75 @@ _fixture() {
   [[ "$status" -eq 0 ]]
 }
 
+# r1 P2-1: la comprobación solo cuenta si su fallo corta el flujo hacia el rm.
+_lint_falla() {
+  _fixture
+  printf '#!/bin/bash\n%b\nrm -rf "$v"\n' "$1" > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" == *"scripts/a.sh"*"v"* ]]
+}
+_lint_pasa() {
+  _fixture
+  printf '#!/bin/bash\n%b\nrm -rf "$v"\n' "$1" > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  echo "$output"
+  [[ "$status" -eq 0 ]]
+}
+
+@test "lint P2-1: require_contained suelto, sin cortar el flujo, no cuenta" {
+  _lint_falla 'require_contained "$ROOT" "$v"'
+}
+
+@test "lint P2-1: require_contained || echo aviso no cuenta" {
+  _lint_falla 'require_contained "$ROOT" "$v" || echo aviso'
+}
+
+@test "lint P2-1: require_contained seguido de ; true no cuenta" {
+  _lint_falla 'require_contained "$ROOT" "$v"; true'
+}
+
+@test "lint P2-1: true || require_contained (nunca se ejecuta) no cuenta" {
+  _lint_falla 'true || require_contained "$ROOT" "$v"'
+}
+
+@test "lint P2-1: require_contained en segundo plano (&) no cuenta" {
+  _lint_falla 'require_contained "$ROOT" "$v" &'
+}
+
+@test "lint P2-1: require_contained dentro de un heredoc no cuenta" {
+  _lint_falla 'cat <<EOF\nrequire_contained "$ROOT" "$v" || exit 1\nEOF'
+}
+
+@test "lint P2-1: if ! require_contained con un then que no corta no cuenta" {
+  _lint_falla 'if ! require_contained "$ROOT" "$v"; then echo aviso; fi'
+}
+
+@test "lint P2-1: formas que sí cortan el flujo cuentan (|| exit, || { return }, || die, && rm, if ! then exit, continuación con barra)" {
+  _lint_pasa 'require_contained "$ROOT" "$v" || exit 1'
+  _lint_pasa 'require_contained "$ROOT" "$v" || { echo mal; return 1; }'
+  _lint_pasa 'require_contained "$ROOT" "$v" || die "fuera"'
+  _lint_pasa 'require_contained "$ROOT" "$v" && rm -rf "$v"'
+  _lint_pasa 'if ! require_contained "$ROOT" "$v"; then\n  exit 1\nfi'
+  _lint_pasa 'source lib.sh \\\n  && require_contained "$ROOT" "$v" \\\n  || { echo mal; return 1; }'
+  _lint_pasa 'require_contained "$ROOT" "$v" \\\n  || { echo mal; return 0; }'
+}
+
+# r1 P2-2: una cadena con separador delante no es una orden.
+@test "lint P2-2: una cadena con ; require_contained dentro no cuenta" {
+  _lint_falla 'msg="; require_contained $ROOT $v || exit 1"'
+}
+
+@test "lint P2-3: la lista base no conserva la entrada del propio lint" {
+  run grep -c '^scripts/path-contain-lint.sh' "$REPO/scripts/path-contain.baseline"
+  [[ "$output" == "0" ]]
+}
+
+@test "lint P2-3: el lint no tiene el espacio comido en la asignación de base" {
+  run grep -c 'base =os.path' "$REPO/scripts/path-contain-lint.sh"
+  [[ "$output" == "0" ]]
+}
+
 @test "lint: una entrada de la lista base que ya no casa avisa sin fallar" {
   _fixture
   printf 'scripts/gone.sh\told_dir\n' > "${W}/repo/scripts/path-contain.baseline"
