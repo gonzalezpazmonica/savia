@@ -326,7 +326,11 @@ case "$fo_state" in
       pass "Fail-open ratchet: $fo_ref no resoluble en local (se comprueba en CI)"
     fi ;;
   ok)
-    fo_new=$(grep -vE '^[[:space:]]*(#|$)' "$fo_pr" 2>/dev/null | grep -vxFf <(grep -vE '^[[:space:]]*(#|$)' "$fo_tmp") || true)
+    # Multiplicidad: una entrada falla si aparece más veces que en la rama base (no solo si es nueva).
+    fo_new=$(awk '
+      NR==FNR { if ($0 !~ /^[[:space:]]*(#|$)/) base[$0]++; next }
+      $0 !~ /^[[:space:]]*(#|$)/ { if (++seen[$0] > base[$0]) print }
+    ' "$fo_tmp" "$fo_pr" 2>/dev/null || true)
     if [[ -z "$fo_new" ]]; then
       pass "Fail-open ratchet: la lista base no añade entradas respecto a $fo_ref"
     else
