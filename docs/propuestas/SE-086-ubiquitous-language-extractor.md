@@ -136,6 +136,10 @@ Esta enmienda cubre «Estado certified». El esquema de Vaults va en la enmienda
 
 Se valoró unirlos (pieza 6 del encargo) y no comparten consumidor: el estado `certified` lo consumen la skill `ubiquitous-language` y los `projects/<p>/CONTEXT.md`, que no están en ninguna cúpula; el gate de SE-541 lo consume la respuesta que sale de `vault_rag`. Juntarlos ataría un cambio de formato de unas horas a una spec con superficie humana y prototipo previo.
 
+### Reconciliación con la implementación A1 (rama glosario-certificado)
+
+La implementación A1 sustituye a C1, C3 y C4 en estos puntos: una certificada cuya definición explícita cambia pasa a `[INCONSISTENT] {state: certified, person, date}` (conserva persona y fecha; no vuelve a `draft` ni usa columna `Anterior`); `stable` y el `existing` que escribía el export antiguo se leen como `stable`, no como `draft`; y el export conserva el estado previo de cada fila y no escribe `existing`. Si se aprueba la enmienda, se alinea con A1.
+
 ### Problema (verificado en main 232c55af6)
 
 1. **`stable` no dice quién lo validó ni cuándo.** Estados en `.claude/skills/ubiquitous-language/SKILL.md:78` y `docs/rules/domain/ubiquitous-language.md:39`: `stable`, `[REVIEW]`, `[INCONSISTENT]`. Un término revisado por la persona y uno que alguien escribió como `stable` a mano son indistinguibles.
