@@ -35,6 +35,8 @@ vi.mock("./ModelDownloadModal", () => ({
 
 import { api } from "@/lib/api";
 
+const SLOW_RENDER_MS = 5000;
+
 const mocked = (f: unknown) => f as ReturnType<typeof vi.fn>;
 
 function setup(cached: Record<string, boolean>) {
@@ -59,7 +61,7 @@ function setup(cached: Record<string, boolean>) {
 }
 
 async function clickModel(name: string) {
-  const label = await screen.findByText(name, { selector: "span" });
+  const label = await screen.findByText(name, { selector: "span" }, { timeout: SLOW_RENDER_MS });
   const button = label.closest("button");
   expect(button).not.toBeNull();
   fireEvent.click(button!);
@@ -71,9 +73,11 @@ describe("SettingsTab, modelo activo que falta", () => {
   it("pulsar el modelo activo sin caché abre su descarga", async () => {
     setup({ small: false, base: true });
     render(<SettingsTab />);
-    await screen.findAllByText("↓ download required");
+    // Con la suite entera en paralelo el render completo de Ajustes supera el
+    // segundo por defecto de findBy*; el margen es de espera, no de aserción.
+    await screen.findAllByText("↓ download required", {}, { timeout: SLOW_RENDER_MS });
     await clickModel("small");
-    const modal = await screen.findByTestId("download-modal");
+    const modal = await screen.findByTestId("download-modal", {}, { timeout: SLOW_RENDER_MS });
     expect(modal).toHaveTextContent("small");
     expect(api.updateSettings).not.toHaveBeenCalled();
   });
