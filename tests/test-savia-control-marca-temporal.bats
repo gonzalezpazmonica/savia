@@ -126,3 +126,27 @@ psc() { python3 -I "$P/scripts/savia-control.py" "$@"; }
     [ ! -e "$(pmarker)" ]
   done
 }
+
+# Revisión Codex #1775 P2: un TMPDIR que es ancestro del repo y está fuera del HOME hacía temporal al repo y a su
+# control_dir; solo es temporal un directorio bajo TMPDIR que no contiene el repo.
+@test "repo fuera de temporal + TMPDIR ancestro del repo y fuera del HOME: el repo no es temporal y sale 2 sin marca" {
+  local base mk
+  base="$(mktemp -d /dev/shm/savia-control-ancestro.XXXXXX)" || skip "sin /dev/shm"
+  case "$(realpath "$base")" in "$(realpath "$ORIG_HOME")"/*) rm -rf "$base"; skip "/dev/shm bajo el HOME" ;; esac
+  mkdir -p "$base/a"
+  git init -q -b main "$base/a/repo"
+  mkdir -p "$base/a/repo/scripts"
+  cp "$SRC_ROOT/scripts/savia-control.py" "$SRC_ROOT/scripts/risk-tier.py" "$base/a/repo/scripts/"
+  git -C "$base/a/repo" add -A
+  git -C "$base/a/repo" commit -qm init
+  mk="$(git -C "$base/a/repo" rev-parse --absolute-git-dir)/savia-control/installed"
+  run env TMPDIR="$base/a" BATS_TMPDIR="$base/a" SAVIA_CONTROL_DIR="$base/a/control" \
+    python3 -I "$base/a/repo/scripts/savia-control.py" pause --reason fuga
+  echo "$output"
+  local had=0
+  [ -e "$mk" ] && had=1
+  rm -rf "$base"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *CONTROL_DIR_TEMPORARY* ]]
+  [ "$had" -eq 0 ]
+}
