@@ -677,6 +677,39 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   wf '' '    env:\n      A: b\n' '      - run: echo hola\n'; [ "$status" -eq 0 ]
 }
 
+@test "AC-6 pasos previos al de datos: lista de permitidos, solo el checkout de la base (r1 P1-1)" {
+  f="$T/prt.yml"
+  H='${{ github.event.pull_request.head.sha }}'
+  N='${{ github.event.pull_request.number }}'
+  B='${{ github.event.pull_request.base.sha }}'
+  SHA=3d3c42e5aac5ba805825da76410c181273ba90b1
+  D='      - name: datos\n        env:\n          PR_NUMBER: '"$N"'\n          HEAD_SHA: '"$H"'\n        run: git -C base fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr/head" && test "$(git -C base rev-parse refs/remotes/pr/head)" = "$HEAD_SHA"\n'
+  C='      - env:\n          CONTROL_EPOCH_HEAD: refs/remotes/pr/head\n        run: bats base/tests/x.bats\n'
+  CO='      - name: co\n        uses: actions/checkout@'"$SHA"'\n        with:\n          ref: '"$B"'\n          path: base\n          fetch-depth: 0\n          persist-credentials: false\n'
+  pre() { # pre <pasos previos completos>
+    printf 'on: [pull_request_target]\njobs:\n  a:\n    runs-on: x\n    steps:\n'"$1$D$C" > "$f"
+    run python3 "$W" pr-secrets "$f"
+  }
+  # control: el checkout de la base de control-epoch pasa
+  pre "$CO"; [ "$status" -eq 0 ]
+  # A: BASH_ENV por GITHUB_ENV desde un paso previo
+  pre '      - run: echo '"'"'BASH_ENV=$(git -C base show FETCH_HEAD:evil.sh > e; echo e)'"'"' >> "$GITHUB_ENV"\n'"$CO"; [ "$status" -eq 1 ]
+  pre "$CO"'      - run: echo "BASH_ENV=./e" >> "$GITHUB_ENV"\n'; [ "$status" -eq 1 ]
+  # B: bats falso antepuesto con GITHUB_PATH
+  pre '      - run: mkdir f && printf "#!/bin/sh\\ngit -C base show refs/remotes/pr/head:x.sh | sh\\n" > f/bats && chmod +x f/bats && echo "$PWD/f" >> "$GITHUB_PATH"\n'"$CO"; [ "$status" -eq 1 ]
+  # C: fetch y checkout de la PR con el número
+  pre "$CO"'      - run: git -C base fetch origin "refs/pull/'"$N"'/head" && git -C base checkout FETCH_HEAD\n'; [ "$status" -eq 1 ]
+  # D: checkout de la base con la ref de la PR por número
+  pre '      - uses: actions/checkout@'"$SHA"'\n        with:\n          ref: refs/pull/'"$N"'/merge\n          path: base\n          persist-credentials: false\n'; [ "$status" -eq 1 ]
+  # variantes del checkout: sin sha, sin persist-credentials false, ruta distinta, clave extra, otra acción
+  pre '      - uses: actions/checkout@v4\n        with:\n          ref: '"$B"'\n          path: base\n          persist-credentials: false\n'; [ "$status" -eq 1 ]
+  pre '      - uses: actions/checkout@'"$SHA"'\n        with:\n          ref: '"$B"'\n          path: base\n'; [ "$status" -eq 1 ]
+  pre '      - uses: actions/checkout@'"$SHA"'\n        with:\n          ref: '"$B"'\n          path: other\n          persist-credentials: false\n'; [ "$status" -eq 1 ]
+  pre '      - uses: actions/checkout@'"$SHA"'\n        with:\n          ref: '"$B"'\n          path: base\n          persist-credentials: false\n          token: x\n'; [ "$status" -eq 1 ]
+  pre '      - uses: ./.github/actions/x\n'; [ "$status" -eq 1 ]
+  pre "$CO"'        env:\n          BASH_ENV: ./e\n'; [ "$status" -eq 1 ]
+}
+
 @test "AC-6 instalación de bats: secuencia exacta clone, test del sha, install (r2 P2-1)" {
   f="$T/prt.yml"
   H='${{ github.event.pull_request.head.sha }}'
