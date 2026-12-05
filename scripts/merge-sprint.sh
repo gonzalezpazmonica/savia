@@ -78,6 +78,23 @@ policy() {  # policy <clave> → valor; fail-closed si falta el fichero o la cla
   echo "$v"
 }
 
+policy_optional() {  # policy_optional <clave> → valor vacío si el campo todavía no está fijado
+  [[ -f "$POLICY" ]] || die "política ausente: $POLICY" 2
+  awk -F'=' -v k="$1" '$1==k {sub(/^[^=]*=/,""); print; found=1; exit} END {if (!found) print ""}' "$POLICY"
+}
+
+delegation_policy_enabled() {  # activa solo con digest versionado y coincidencia byte a byte
+  local expected actual
+  expected=$(policy_optional delegation_policy_sha256) || die "no se pudo leer delegation_policy_sha256" 2
+  [[ -n "$expected" ]] || return 1
+  [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || die "delegation_policy_sha256 inválido" 3
+  [[ -n "$DELEGATION_CONFIG" && -r "$DELEGATION_CONFIG" ]] || die "digest de delegación fijado pero falta la política SE-488" 3
+  actual=$(sha256sum -- "$DELEGATION_CONFIG") || die "no se pudo leer la política SE-488" 3
+  actual=${actual%% *}
+  [[ "$actual" == "$expected" ]] || die "digest de política SE-488 distinto del fijado" 3
+  return 0
+}
+
 queue_mode() {  # 0 si el modo cola está activo; la variable manda sobre la política; fail-closed ante otro valor
   local v="${MERGE_SPRINT_QUEUE:-}"
   if [[ -z "$v" ]]; then
@@ -626,7 +643,7 @@ PY
 cmd_plan() {
   verify_chain "$REG" || die "registro de revisiones manipulado" 4
   verify_chain "$EREG" || die "registro externo manipulado" 4
-  if [[ -n "$DELEGATION_CONFIG" ]]; then
+  if delegation_policy_enabled; then
     DELEGATION_JSON=$(delegation_check) || die "delegación SE-488 no verificable: $DELEGATION_JSON" 3
     DELEGATED=1; delegation_load_fields || die "recibo de delegación mal formado" 3
   fi
@@ -1077,6 +1094,11 @@ anomaly() {  # anomaly <motivo> [pr] → STOP del sprint, sin merge ni revert
 
 live_gate() {  # live_gate [pr] → STOP, grant vigente y TTL; sale del run (el trap saca de la cola lo encolado)
   stop_gate
+  if delegation_policy_enabled; then
+    (( DELEGATED == 1 )) || anomaly digest_delegacion_fijado_durante_run ${1:+"$1"}
+  else
+    (( DELEGATED == 0 )) || anomaly digest_delegacion_retirado ${1:+"$1"}
+  fi
   if (( DELEGATED )); then
     local current current_id current_ref used
     current=$(delegation_check) || anomaly delegacion_revocada ${1:+"$1"}
@@ -1118,6 +1140,7 @@ mf() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]];
 mf_entry() { python3 -c 'import json,sys; print(json.dumps(next(p for p in json.load(open(sys.argv[1]))["prs"] if p["pr"]==int(sys.argv[2]))))' "$MANIFEST" "$1"; }
 
 delegation_check() {  # sincroniza y verifica el último recibo SE-488; nada local concede autoridad
+  delegation_policy_enabled || return $?
   [[ -n "$DELEGATION_CONFIG" && -r "$DELEGATION_CONFIG" ]] || return 1
   python3 "$ROOT/scripts/merge-sprint-policy.py" delegation-verify --config "$DELEGATION_CONFIG" --repo "$REPO" --sync
 }
@@ -1598,6 +1621,7 @@ cmd_run() {
   [[ "${MERGE_SPRINT_TEST_MODE:-0}" != 1 ]] || die "modo de prueba no puede fusionar" 3
   [[ -f "$MANIFEST" ]] || die "sin manifiesto" 3
   if [[ "$(python3 -c 'import json,sys; print(json.dumps("delegation" in json.load(open(sys.argv[1]))))' "$MANIFEST" 2>/dev/null)" == true ]]; then
+    delegation_policy_enabled || die "manifiesto delegado sin digest SE-488 fijado" 3
     DELEGATED=1
     [[ -n "$DELEGATION_CONFIG" ]] || die "manifiesto delegado sin configuración SE-488" 3
   else

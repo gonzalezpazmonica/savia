@@ -10,7 +10,7 @@ setup() {
   export MERGE_SPRINT_POLICY="$TMPDIR_T/policy.conf"
   export MERGE_SPRINT_POLL_S=0 MERGE_SPRINT_MAIN_POLLS=2 MERGE_SPRINT_CI_POLLS=1 MERGE_SPRINT_CI_SETTLE_S=0
   export MERGE_SPRINT_RESYNC=0   # los tests v1 no re-sincronizan; los v2 lo activan con v2_repo
-  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
+  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\ndelegation_policy_sha256=\n' > "$MERGE_SPRINT_POLICY"
   MERGE_SPRINT_FIXED_APPROVAL="$PWD/config/merge-sprint-approval-policy.json"
   if [[ -f "$MERGE_SPRINT_FIXED_APPROVAL" ]]; then cp -p "$MERGE_SPRINT_FIXED_APPROVAL" "$TMPDIR_T/original-approval-policy.json"; fi
   rm -f "$MERGE_SPRINT_FIXED_APPROVAL"
@@ -106,9 +106,23 @@ plan_and_grant() {
   run bash "$SCRIPT" grant "$d"; [ "$status" -eq 0 ]
 }
 
-enable_delegation() {
+write_delegation_fixture() {
   python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant >/dev/null
   cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
+}
+
+enable_delegation() {
+  if [[ -f "$TMPDIR_T/delegation/config.json" ]]; then
+    cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
+  else
+    write_delegation_fixture
+  fi
+  python3 - "$MERGE_SPRINT_POLICY" "$(sha256sum "$MERGE_SPRINT_FIXED_APPROVAL" | cut -d' ' -f1)" <<'PY'
+import sys
+path,digest=sys.argv[1:]
+text=open(path).read()
+open(path,"w").write(text.replace("delegation_policy_sha256=\n", f"delegation_policy_sha256={digest}\n"))
+PY
 }
 
 external_approve() {  # recibo de Codex ligado a la cabeza actual, para integración tier 4
@@ -156,7 +170,7 @@ tier4_setup() {
 @test "AC-D8 delegación verificada ejecuta sin grant por lote, anota recibo y respeta el tope diario" {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
   [ "$status" -eq 0 ]
-  cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
+  enable_delegation
   mkpr 31 "docs/a.md"; mkpr 32 "docs/b.md"; mkpr 33 "docs/c.md"
   review 31 APPROVE correctness; review 32 APPROVE correctness; review 33 APPROVE correctness
   run bash "$SCRIPT" plan
@@ -196,7 +210,7 @@ tier4_setup() {
 @test "AC-D5 plan delegado excluye el núcleo SE-362 y las excepciones con motivo" {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
   [ "$status" -eq 0 ]
-  cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
+  enable_delegation
   mkpr 34 "scripts/merge-sprint.sh"; mkpr 35 "config/guard-allow-corpus.json"
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
@@ -209,7 +223,7 @@ tier4_setup() {
 @test "AC-D6 tier 4 no núcleo sin revisión de Codex no entra en plan delegado" {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
   [ "$status" -eq 0 ]
-  cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
+  enable_delegation
   mkpr 36 "infra/example.tf"; review 36 APPROVE correctness rev-correctness; review 36 APPROVE security rev-security
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
@@ -221,7 +235,7 @@ tier4_setup() {
 @test "AC-D6 tier 3 exige correctness y security de revisoras independientes" {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
   [ "$status" -eq 0 ]
-  cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
+  enable_delegation
   mkpr 40 "scripts/auth-helper.py"
   review 40 APPROVE correctness independent-reviewer
   review 40 APPROVE security Independent-Reviewer
@@ -235,7 +249,7 @@ tier4_setup() {
 @test "AC-D6 CHANGES_REQUESTED vigente de GitHub bloquea la fusión delegada" {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
   [ "$status" -eq 0 ]
-  cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
+  enable_delegation
   mkpr 37 "docs/approved.md"; review 37 APPROVE correctness
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
@@ -252,7 +266,7 @@ EOF
 @test "AC-D3 revocación durante la espera de CI impide el merge pendiente" {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
   [ "$status" -eq 0 ]
-  cp "$TMPDIR_T/delegation/config.json" "$MERGE_SPRINT_FIXED_APPROVAL"
+  enable_delegation
   mkpr 38 "docs/revoke-race.md"; review 38 APPROVE correctness
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
@@ -604,6 +618,44 @@ pr_absorbs_main() {  # pr_absorbs_main <n> : el workflow remoto integra main en 
   [ "$status" -eq 0 ]
   [[ "$output" == *"#60"* ]]
   grep -q "\"head\":\"$reviewed\"" "$MERGE_SPRINT_HOME/manifest.json"
+}
+
+@test "delegación apagada: digest vacío trata el recibo como inexistente y deja emitir grant por lote" {
+  write_delegation_fixture
+  v2_repo; v2_pr 62 a.txt pr62
+  review 62 APPROVE correctness
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 0 ]
+  run python3 -c 'import json,sys; assert "delegation" not in json.load(open(sys.argv[1]))' "$MERGE_SPRINT_HOME/manifest.json"
+  [ "$status" -eq 0 ]
+  local digest; digest=$(sha256sum "$MERGE_SPRINT_HOME/manifest.json" | cut -d' ' -f1)
+  run bash "$SCRIPT" grant "$digest"
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" run
+  [ "$status" -eq 0 ]
+  grep -qx 62 "$FAKE/merged"
+  run python3 -c 'import json,sys; rows=list(map(json.loads,open(sys.argv[1]))); assert not any("delegation_receipt" in r for r in rows)' "$MERGE_SPRINT_HOME/ledger.jsonl"
+  [ "$status" -eq 0 ]
+}
+
+@test "digest fijado rechaza una política SE-488 alterada byte a byte" {
+  enable_delegation
+  printf '\n' >> "$MERGE_SPRINT_FIXED_APPROVAL"
+  v2_repo; v2_pr 63 b.txt pr63
+  review 63 APPROVE correctness
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"digest de política SE-488 distinto del fijado"* ]]
+}
+
+@test "digest fijado y política ausente falla cerrado" {
+  enable_delegation
+  rm -f "$MERGE_SPRINT_FIXED_APPROVAL"
+  v2_repo; v2_pr 64 c.txt pr64
+  review 64 APPROVE correctness
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"digest de delegación fijado pero falta la política SE-488"* ]]
 }
 
 @test "v3 block: plan excluye el PR si tras la revisión entró código propio aunque también absorbiera main" {

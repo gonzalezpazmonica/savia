@@ -784,3 +784,12 @@ Esta sección sustituye el límite de 12 horas y los tiers 1/2 para la vía de d
 Esta rama añade `savia-delegacion` al enum de `approval-receipt.py` y permite volver a verificarlo tras la caducidad del artefacto, preservando la firma y la fecha de fusión originales. El subcomando `merge-sprint-policy.py delegation-verify` sincroniza el espejo fijado por SE-488 y verifica los recibos de concesión/revocación y la presencia del fichero de concesión vigente. `merge-sprint.sh` lo consulta en `plan`, al iniciar `run` y en cada gate de fusión; el modo delegado no usa grant por lote. El manifiesto fija el recibo verificado y el ledger cuenta las fusiones UTC del día y guarda esa referencia en cada `MERGED`. La cuota y la autorización del ledger no sustituyen al recibo firmado. La enmienda AC-D sigue requiriendo su aprobación antes de habilitar esta vía en una instalación operativa.
 
 La política SE-488 local se carga desde `config/merge-sprint-approval-policy.json`, ruta fija relativa al checkout de `merge-sprint.sh` e ignorada por Git porque contiene rutas e identidades de la instalación. `MERGE_SPRINT_APPROVAL_POLICY` solo puede seleccionar fixtures cuando `MERGE_SPRINT_TEST_MODE=1` y `MERGE_SPRINT_HOME` pasa la validación de directorio temporal; fuera de ese modo se ignora. Si falta la política fija o no verifica, el modo delegado falla en cerrado. El tope diario se calcula por fecha UTC sobre eventos `MERGED` íntegros asociados al mismo `receipt_ref`; un run serializado vuelve a comprobarlo tras cada espera y justo antes de fusionar.
+
+### Secuencia de instalación y activación
+
+La delegación permanece apagada mientras `delegation_policy_sha256` en `config/merge-sprint-policy.conf` esté vacío. En ese estado, `plan`, `run` y el gate previo a cada fusión usan la ruta existente de grant por lote; un fichero SE-488 local por sí solo no activa delegación. La habilitación operativa requiere esta secuencia, sin saltos:
+
+1. Fusionar esta PR con el digest vacío.
+2. Instalar SE-488 y verificar su repositorio de aprobaciones, espejo, génesis, clave e identidad fijados.
+3. Abrir una PR de núcleo que establezca `delegation_policy_sha256` al SHA-256 exacto de los bytes de `config/merge-sprint-approval-policy.json`; la operadora fusiona esa PR.
+4. Emitir el recibo SE-488 de delegación y mantener el fichero de política de instalación byte a byte idéntico al digest fijado. `plan`, `run` y cada gate de fusión comprueban esa coincidencia; digest fijado con política ausente o alterada falla cerrado.
