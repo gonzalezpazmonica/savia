@@ -699,13 +699,21 @@ W="$BATS_TEST_DIRNAME/../scripts/workflow-hmac-check.py"
   pre '      - run: mkdir f && printf "#!/bin/sh\\ngit -C base show refs/remotes/pr/head:x.sh | sh\\n" > f/bats && chmod +x f/bats && echo "$PWD/f" >> "$GITHUB_PATH"\n'"$CO"; [ "$status" -eq 1 ]
   # C: fetch y checkout de la PR con el número
   pre "$CO"'      - run: git -C base fetch origin "refs/pull/'"$N"'/head" && git -C base checkout FETCH_HEAD\n'; [ "$status" -eq 1 ]
-  # D: checkout de la base con la ref de la PR por número
-  pre '      - uses: actions/checkout@'"$SHA"'\n        with:\n          ref: refs/pull/'"$N"'/merge\n          path: base\n          persist-credentials: false\n'; [ "$status" -eq 1 ]
-  # variantes del checkout: sin sha, sin persist-credentials false, ruta distinta, clave extra, otra acción
-  pre '      - uses: actions/checkout@v4\n        with:\n          ref: '"$B"'\n          path: base\n          persist-credentials: false\n'; [ "$status" -eq 1 ]
-  pre '      - uses: actions/checkout@'"$SHA"'\n        with:\n          ref: '"$B"'\n          path: base\n'; [ "$status" -eq 1 ]
-  pre '      - uses: actions/checkout@'"$SHA"'\n        with:\n          ref: '"$B"'\n          path: other\n          persist-credentials: false\n'; [ "$status" -eq 1 ]
-  pre '      - uses: actions/checkout@'"$SHA"'\n        with:\n          ref: '"$B"'\n          path: base\n          persist-credentials: false\n          token: x\n'; [ "$status" -eq 1 ]
+  # co <uses-sha> <ref> <path> <depth> <persist> [extra]: forma completa, un solo campo cambia por caso
+  co() { printf '      - uses: actions/checkout@%s\n        with:\n          ref: %s\n          path: %s\n          fetch-depth: %s\n          persist-credentials: %s\n%s\\n' "$1" "$2" "$3" "$4" "$5" "$6"; }
+  # D: checkout de la base con la ref de la PR por número (solo cambia ref)
+  pre "$(co "$SHA" 'refs/pull/'"$N"'/head' base 0 false)"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" 'refs/pull/'"$N"'/merge' base 0 false)"; [ "$status" -eq 1 ]
+  # variantes: cada una difiere del control en una sola condición
+  pre "$(co v4 "$B" base 0 false)"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" "$B" base 0 true)"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" "$B" other 0 false)"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" "$B" base 0 false '          token: x\n')"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" "$B" base '"0"' false)"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" "$B" base true false)"; [ "$status" -eq 1 ]
+  pre "$(co "$SHA" "$B"x base 0 false)"; [ "$status" -eq 1 ]
+  # control con la misma plantilla: pasa
+  pre "$(co "$SHA" "$B" base 0 false)"; [ "$status" -eq 0 ]
   pre '      - uses: ./.github/actions/x\n'; [ "$status" -eq 1 ]
   pre "$CO"'        env:\n          BASH_ENV: ./e\n'; [ "$status" -eq 1 ]
 }
