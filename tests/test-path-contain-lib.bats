@@ -212,7 +212,45 @@ _repo_git() {
 @test "lint ratchet: una referencia ilegible falla cerrado" {
   _repo_git
   run bash "$LINT" --root "${W}/repo" --base-ref no-existe-esta-ref
+  # rc 1 (no rc 2 del «uso:» por opción desconocida) y el motivo dicho (r1 P2-3)
+  [[ "$status" -eq 1 ]]
+  [[ "$output" == *"falla cerrado"* ]]
+}
+
+@test "lint ratchet: una referencia válida sin lista base (arranque) pasa con aviso explícito" {
+  _repo_git
+  # Referencia legible cuyo árbol no trae scripts/path-contain.baseline: es el caso de
+  # la primera PR que introduce la lista (main aún no la tiene). Se acepta, avisando.
+  git -C "${W}/repo" rm -q scripts/path-contain.baseline
+  git -C "${W}/repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m sin-lista
+  git -C "${W}/repo" tag sin-lista
+  printf 'scripts/a.sh\tvault_path\n' > "${W}/repo/scripts/path-contain.baseline"
+  run bash "$LINT" --root "${W}/repo" --base-ref sin-lista
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *"AVISO"*"no existe"* ]]
+}
+
+@test "lint ratchet: el check obligatorio (validate-ci-local --fresh-only) lo ejecuta contra origin/main y falla si la lista crece" {
+  local table row check
+  table="$(awk "/^FRESH_CHECKS_DEFAULT='/{f=1;sub(/^FRESH_CHECKS_DEFAULT='/,\"\")} f{print} f&&/'\$/{exit}" "${REPO}/scripts/validate-ci-local.sh")"
+  row="$(grep -F 'path-contain-lint.sh' <<<"$table")"
+  [[ -n "$row" ]]
+  IFS='|' read -r _ check _ <<<"$row"
+  [[ "$check" == *"--base-ref origin/main"* ]]
+  [[ "$check" != *"sam.py check"* && "$check" != *"verify --only scm"* ]]
+  _repo_git
+  cp "$LINT" "${W}/repo/scripts/path-contain-lint.sh"
+  git -C "${W}/repo" add -A
+  git -C "${W}/repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m lint
+  git -C "${W}/repo" update-ref refs/remotes/origin/main HEAD
+  run bash -c "cd '${W}/repo' && $check"
+  echo "$output"
+  [[ "$status" -eq 0 ]]
+  printf '#!/bin/bash\nrm -rf "$vault_path"\nrm -rf "$otro"\n' > "${W}/repo/scripts/a.sh"
+  printf 'scripts/a.sh\tvault_path\nscripts/a.sh\totro\n' > "${W}/repo/scripts/path-contain.baseline"
+  run bash -c "cd '${W}/repo' && $check"
   [[ "$status" -ne 0 ]]
+  [[ "$output" == *"crece"* ]]
 }
 
 # ── ci-selector-propias-mutantes.sh: la guarda aborta, no solo omite el rm ──
@@ -222,6 +260,8 @@ _repo_git() {
   ln -s "${W}/fuera" "${W}/trabajo/m"
   run bash "${REPO}/scripts/ci-selector-propias-mutantes.sh" "${W}/trabajo"
   [[ "$status" -ne 0 ]]
+  # El fallo tiene que venir de la guarda, no de un source roto o un argumento ausente (r1 P2-2)
+  [[ "$output" == *"ABORTA"* ]]
   [[ ! -e "${W}/fuera/tests" ]]
   [[ ! -e "${W}/fuera/scripts" ]]
 }
