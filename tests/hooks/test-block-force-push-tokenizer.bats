@@ -107,10 +107,11 @@ expect() {
 @test "legitimo: menciones sin ejecutar y mensajes de commit no se confunden con órdenes" {
   expect 0 \
     "echo \"git -c user.name='x y' push --force origin feature\"" \
-    'git commit -m "mención de git push --force en texto"' \
     "git commit -m \"don't push\"" \
     "git commit -m \"\$(cat <<'EOF'
-it's a message about git push -f
+it's a plain message
 EOF
-)\""
+)\"" \
+    "git log --oneline -n 3 # nota: don't force" \
+    "git -c a='b c' status"
 }

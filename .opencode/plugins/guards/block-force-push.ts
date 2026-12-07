@@ -187,10 +187,295 @@ function blankEchoMentions(cmd: string): string {
   return out.join("");
 }
 
+// ── Análisis por palabras de shell (HOLD de Codex sobre la PR #1775, ronda 3, P1) ─────────────────────────────
+// Las regex de arriba no entienden argumentos compuestos (`git -c user.name='x y' push --force`). Cierra la clase:
+// la orden se separa en palabras como lo haría el shell (comillas, barra invertida, separadores, redirección,
+// heredoc, comentario) y se analiza sobre las palabras. El texto que se pasa a sh/bash/zsh/eval/su/ssh/script
+// y el de echo/printf cuando la orden tiene una vía de ejecución (EXEC_PATH) se separa de nuevo, de forma
+// recursiva con tope. Comillas sin cerrar o tope excedido: bloquea. Misma gramática que
+// .claude/hooks/lib/git-guard-shellparse.py; los dos se prueban con la misma tabla
+// (tests/hooks/test-block-force-push-tokenizer.bats).
+const MAX_DEPTH = 5;
+const SEP = ";&|()`\n";
+const INTERPRETERS = new Set(["sh", "bash", "zsh", "dash", "ksh", "tcsh", "csh", "fish", "ash", "eval", "su", "ssh", "script"]);
+const WORD_WRAPPERS = new Set([
+  "env", "command", "builtin", "sudo", "doas", "pkexec", "runuser", "nohup", "time", "exec", "xargs", "nice",
+  "ionice", "stdbuf", "setsid", "timeout", "strace", "ltrace", "unbuffer", "watch", "flock", "chroot", "find",
+  "parallel", "firejail", "proxychains", "then", "do", "else", "if", "elif", "while", "until", "!", "{",
+]);
+const VALUE_OPTS = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"]);
+const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const WORD_EXEC_PATH = />|(?:^|[^|])\|(?:[^|]|$)|\$\(|`|<\(|\$\{(?:\s|\||$)|printf\s+["']?-v/;
+
+class Unterminated extends Error {}
+
+// Índice tras la palabra que empieza en k (respeta comillas y barra invertida; sin cerrar => Unterminated).
+function skipWord(s: string, k: number): number {
+  const n = s.length;
+  while (k < n && !" \t\r\n".includes(s[k]) && !SEP.includes(s[k]) && !"<>".includes(s[k])) {
+    const c = s[k];
+    if (c === "\\") k += 2;
+    else if (c === "'") {
+      const e = s.indexOf("'", k + 1);
+      if (e < 0) throw new Unterminated();
+      k = e + 1;
+    } else if (c === '"') {
+      let j = k + 1;
+      while (j < n && s[j] !== '"') j += s[j] === "\\" ? 2 : 1;
+      if (j >= n) throw new Unterminated();
+      k = j + 1;
+    } else k++;
+  }
+  return k;
+}
+
+// Lista de órdenes simples; cada una es una lista de palabras sin comillas. Un cuerpo de heredoc es una palabra.
+function shellWords(s: string): string[][] {
+  const cmds: string[][] = [];
+  let cur: string[] = [];
+  let i = 0;
+  const n = s.length;
+  let buf = "";
+  let has = false;
+  let pending: Array<[string, boolean]> = [];
+  const flush = () => {
+    if (has) cur.push(buf);
+    buf = "";
+    has = false;
+  };
+  const endCmd = () => {
+    flush();
+    if (cur.length) cmds.push(cur);
+    cur = [];
+  };
+  while (i < n) {
+    const c = s[i];
+    if (c === "\\") {
+      if (i + 1 < n && s[i + 1] === "\n") {
+        i += 2;
+        continue;
+      }
+      if (i + 1 < n) {
+        buf += s[i + 1];
+        has = true;
+      }
+      i += 2;
+      continue;
+    }
+    if (c === "'") {
+      const e = s.indexOf("'", i + 1);
+      if (e < 0) throw new Unterminated();
+      buf += s.slice(i + 1, e);
+      has = true;
+      i = e + 1;
+      continue;
+    }
+    if (c === "$" && s[i + 1] === "'") {
+      let j = i + 2;
+      while (j < n && s[j] !== "'") j += s[j] === "\\" ? 2 : 1;
+      if (j >= n) throw new Unterminated();
+      buf += s.slice(i + 2, j);
+      has = true;
+      i = j + 1;
+      continue;
+    }
+    if (c === '"') {
+      let j = i + 1;
+      let out = "";
+      while (j < n && s[j] !== '"') {
+        if (s[j] === "\\" && j + 1 < n) {
+          if ('"\\$`'.includes(s[j + 1])) out += s[j + 1];
+          else if (s[j + 1] !== "\n") out += s.slice(j, j + 2);
+          j += 2;
+        } else {
+          out += s[j];
+          j++;
+        }
+      }
+      if (j >= n) throw new Unterminated();
+      buf += out;
+      has = true;
+      i = j + 1;
+      continue;
+    }
+    if (c === "#" && !has) {
+      while (i < n && s[i] !== "\n") i++;
+      continue;
+    }
+    if (c === "\n") {
+      flush();
+      i++;
+      if (pending.length) {
+        // los cuerpos de heredoc se adjuntan a la orden que los abrió
+        for (const [delim, strip] of pending) {
+          const body: string[] = [];
+          while (i < n) {
+            const e = s.indexOf("\n", i);
+            const line = e < 0 ? s.slice(i) : s.slice(i, e);
+            i = e < 0 ? n : e + 1;
+            if ((strip ? line.replace(/^\t+/, "") : line) === delim) break;
+            body.push(line);
+          }
+          cur.push(body.join("\n"));
+        }
+        pending = [];
+      }
+      endCmd();
+      continue;
+    }
+    if (" \t\r".includes(c)) {
+      flush();
+      i++;
+      continue;
+    }
+    if (c === "$" && s[i + 1] === "(") {
+      endCmd();
+      i += 2;
+      continue;
+    }
+    if (SEP.includes(c)) {
+      endCmd();
+      i++;
+      continue;
+    }
+    if (c === "<" || c === ">") {
+      flush();
+      let j = i;
+      while (j < n && (s[j] === "<" || s[j] === ">")) j++;
+      const op = s.slice(i, j);
+      if (s[j] === "&") j++;
+      if (s[j] === "(") {
+        // <( >( sustitución de proceso
+        endCmd();
+        i = j + 1;
+        continue;
+      }
+      let k = j;
+      while (k < n && (s[k] === " " || s[k] === "\t")) k++;
+      if (op.startsWith("<<") && !op.startsWith("<<<")) {
+        const e = skipWord(s, k);
+        pending.push([s.slice(k, e).replace(/['"\\]/g, ""), op === "<<-"]);
+        i = e;
+        continue;
+      }
+      // el destino de la redirección no es un argumento de la orden
+      i = k < n && !SEP.includes(s[k]) && s[k] !== "<" && s[k] !== ">" ? skipWord(s, k) : k;
+      continue;
+    }
+    buf += c;
+    has = true;
+    i++;
+  }
+  endCmd();
+  return cmds;
+}
+
+const baseName = (w: string) => w.slice(w.lastIndexOf("/") + 1);
+
+function destIsMain(arg: string): boolean {
+  let d = arg.includes(":") ? arg.slice(arg.lastIndexOf(":") + 1) : arg;
+  d = d.replace(/^\++/, "");
+  if (d.startsWith("refs/heads/")) d = d.slice("refs/heads/".length);
+  else if (d.startsWith("heads/")) d = d.slice("heads/".length);
+  else {
+    const m = /^refs\/remotes\/[^/]+\/(.*)$/.exec(d);
+    if (m) d = m[1];
+  }
+  return d === "main" || d === "master";
+}
+
+// args: palabras tras `git`. Devuelve el motivo del bloqueo o null.
+function analyzeGit(args: string[]): string | null {
+  let i = 0;
+  while (i < args.length && args[i].startsWith("-")) i += VALUE_OPTS.has(args[i]) ? 2 : 1;
+  if (i >= args.length) return null;
+  const sub = args[i];
+  const rest = args.slice(i + 1);
+  if (sub === "push") {
+    let force = false;
+    let lease = false;
+    let all = false;
+    let main = false;
+    for (const a of rest) {
+      if (a.startsWith("--force-with-lease")) lease = true;
+      else if (a === "--force" || a === "--mirror" || /^-[A-Za-z]*f[A-Za-z]*$/.test(a)) force = true;
+      else if (a === "--all") all = true;
+      else if (!a.startsWith("-")) {
+        if (a.startsWith("+") || a.includes(":+")) force = true;
+        if (destIsMain(a)) main = true;
+      }
+    }
+    if (force) return "git push --force blocked. Use --force-with-lease instead.";
+    if (main) return "Cannot push directly to main/master. Use a feature branch and PR.";
+    if (lease && all) return "Cannot force-push to main/master. Create a branch.";
+  } else if (sub === "commit" && rest.includes("--amend")) {
+    return "git commit --amend can destroy previous commits. Create a new commit.";
+  } else if (sub === "reset" && rest.includes("--hard")) {
+    return "git reset --hard blocked. It destroys working directory changes.";
+  }
+  return null;
+}
+
+function analyzeWords(s: string, depth = 0, top = true): string | null {
+  if (depth > MAX_DEPTH) return "shell nesting too deep (fail-closed)";
+  let cmds: string[][];
+  try {
+    cmds = shellWords(s);
+  } catch (e) {
+    if (!(e instanceof Unterminated)) throw e;
+    if (top || /git/i.test(s)) return "unterminated quote: command cannot be analysed (fail-closed)";
+    return null;
+  }
+  const execPath = WORD_EXEC_PATH.test(s);
+  for (const cmd of cmds) {
+    const r = analyzeCmd(cmd, depth, execPath);
+    if (r) return r;
+  }
+  return null;
+}
+
+function recurseWords(words: string[], depth: number): string | null {
+  for (const w of [...words, words.join(" ")]) {
+    if (w && (/\s/.test(w) || w.includes("$(") || w.includes("`") || baseName(w) === "git" || INTERPRETERS.has(baseName(w)))) {
+      const r = analyzeWords(w, depth + 1, false);
+      if (r) return r;
+    }
+  }
+  return null;
+}
+
+function analyzeCmd(cmd: string[], depth: number, execPath: boolean): string | null {
+  // una palabra con `$(` o comilla invertida (venía entre comillas dobles) ejecuta su contenido
+  for (const w of cmd) {
+    if (w.includes("$(") || w.includes("`")) {
+      const r = analyzeWords(w, depth + 1, false);
+      if (r) return r;
+    }
+  }
+  let wrapped = false;
+  for (let i = 0; i < cmd.length; i++) {
+    const w = cmd[i];
+    const b = baseName(w);
+    if (ASSIGN.test(w)) continue;
+    if (b === "git") return analyzeGit(cmd.slice(i + 1));
+    if (INTERPRETERS.has(b)) return recurseWords(cmd.slice(i + 1), depth);
+    if (b === "echo" || b === "printf") return execPath ? recurseWords(cmd.slice(i + 1), depth) : null;
+    if (WORD_WRAPPERS.has(b) || w === "-exec" || w === "-execdir") {
+      wrapped = true;
+      continue;
+    }
+    if (wrapped) continue; // opción o argumento de un envoltorio (`sudo -u x git`, `timeout 30 git`)
+    return null;
+  }
+  return null;
+}
+
 export async function blockForcePush(input: ToolInput, output: ToolOutput): Promise<void> {
   if (extractToolName(input) !== "bash") return;
   const raw = extractCommand(input, output);
   if (!raw) return;
+  const byWords = analyzeWords(raw);
+  if (byWords) throw new Error(`BLOCKED [force-push]: ${byWords}`);
   // Line continuations: an odd backslash at the end of a line joins the next one (`git push origin \⏎main`
   // pushes to main). Rules run line by line (flag m), so check the raw lines and also the command with the
   // continuations joined (backslash and newline removed, as the shell does). Same as the bash hook.
