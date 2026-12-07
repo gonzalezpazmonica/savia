@@ -47,10 +47,28 @@ podría sustituir `~/.savia` entera. Savia no lo comprueba; deja tu carpeta
 personal sin escritura para grupo y otros (lo normal es 750 o 700).
 
 Lo que cierra este cambio es el camino fácil: la carpeta del proyecto, donde
-los agentes escriben todo el día. Para cerrar también la carpeta personal hace
-falta que el propio Claude Code o OpenCode impida a los agentes escribir en
-`~/.savia/preferences.yaml` (una regla de denegación o un guard). Eso lo decide
-la persona que administra la instalación.
+los agentes escriben todo el día. Además, dentro de Claude Code y OpenCode se
+cierran las vías con las que un agente escribiría `~/.savia/preferences.yaml`:
+
+- Reglas deny en `.claude/settings.json` para `Edit`, `Write` y `MultiEdit` sobre
+  `~/.savia/preferences.yaml` y sobre `//**/.savia/preferences.yaml` (la forma
+  `**/` no casa en worktrees fuera del proyecto).
+- Guard Bash (`validate-bash-global.sh` y su port `validate-bash-global.ts`, ambos
+  con `scripts/lib/prefs_write_guard.py`): bloquea redirecciones `>`/`>>`, `tee`,
+  `sed -i`, `cp`/`mv`/`install`/`ln` hacia el fichero, `yq -i`, `truncate`,
+  intérpretes con marcas de escritura que lo nombran, y también
+  `savia-setup.sh autonomy` y `savia-preferences.sh set|init|reset`, que lo
+  escriben por dentro. Leerlo sigue permitido.
+
+`savia-setup.sh autonomy` lo ejecutas tú: el guard solo ve las órdenes de un
+agente y no distingue quién las pidió, así que si se las pides a un agente se
+bloquean. Ejecútalo en tu terminal o en Claude Code con `!`, que no pasa por el
+guard.
+
+Límite que queda: es defensa en profundidad, no contención. Un proceso con tu
+mismo usuario del sistema fuera de Claude Code u OpenCode (o un guion que un
+agente deje escrito y se ejecute después fuera del frontend) puede escribir el
+fichero. La autenticidad fuerte llega con la credencial separada de SE-488.
 
 ## Qué tienes que hacer
 
