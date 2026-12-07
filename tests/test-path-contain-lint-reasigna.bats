@@ -172,3 +172,94 @@ _pasa() {
   _pasa 'f() {\n  require_contained "$ROOT" "$path" || return 1\n  rm -rf "$path"\n}'
   _pasa 'for path in /a; do\n  require_contained "$ROOT" "$path" || continue\n  rm -rf "$path"\ndone'
 }
+
+# ── Ronda r1 (HOLD de la revisora): hallazgos 1 a 5 ───────────────────────
+# 1. En `|| { … }` solo corta exit/die/abort como ORDEN (inicio de orden), no como argumento.
+@test "r1-1: || { echo exit; } no corta (exit es argumento)" {
+  _falla 'require_contained "$ROOT" "$path" || { echo exit; }\nrm -rf "$path"'
+}
+@test "r1-1: || { echo die; dief; } con die definida no corta" {
+  _falla 'die() { exit 1; }\nrequire_contained "$ROOT" "$path" || { echo die; dief; }\nrm -rf "$path"'
+}
+@test "r1-1: || { echo abort; } con abort definida no corta" {
+  _falla 'abort() { exit 1; }\nrequire_contained "$ROOT" "$path" || { echo abort; }\nrm -rf "$path"'
+}
+@test "r1-1: exit tras un salto de línea dentro del bloque no cuenta si es argumento" {
+  _falla 'require_contained "$ROOT" "$path" || {\n  echo "salir: exit"\n}\nrm -rf "$path"'
+}
+@test "r1-1 (control): || { echo x; exit 1; } corta" {
+  _pasa 'require_contained "$ROOT" "$path" || { echo x >&2; exit 1; }\nrm -rf "$path"'
+}
+@test "r1-1 (control): || { exit 1; } corta" {
+  _pasa 'require_contained "$ROOT" "$path" || { exit 1; }\nrm -rf "$path"'
+}
+@test "r1-1 (control): || { echo x; die x; } con die definida corta" {
+  _pasa 'die() { exit 1; }\nrequire_contained "$ROOT" "$path" || { echo x >&2; die x; }\nrm -rf "$path"'
+}
+@test "r1-1 (control): bloque multilínea con exit como orden corta" {
+  _pasa 'require_contained "$ROOT" "$path" || {\n  echo mal >&2\n  exit 1\n}\nrm -rf "$path"'
+}
+@test "r1-1 (control): if ! then con exit como orden corta" {
+  _pasa 'if ! require_contained "$ROOT" "$path"; then\n  echo mal\n  exit 1\nfi\nrm -rf "$path"'
+}
+@test "r1-1: if ! then echo exit no corta" {
+  _falla 'if ! require_contained "$ROOT" "$path"; then\n  echo exit\nfi\nrm -rf "$path"'
+}
+
+# 2. Formas de asignación que se escapaban.
+@test "r1-2: (( path = 0 )) con espacios reasigna" {
+  _falla "${CHK}\n(( path = 0 ))\nrm -rf \"\$path\""
+}
+@test "r1-2: ((path+=1)) reasigna" {
+  _falla "${CHK}\n((path+=1))\nrm -rf \"\$path\""
+}
+@test "r1-2: nameref declare -n r=path y r=/fuera reasigna" {
+  _falla "declare -n r=path\n${CHK}\nr=/fuera\nrm -rf \"\$path\""
+}
+@test "r1-2: nameref local -n reasigna" {
+  _falla "f() {\n  local -n r=path\n  ${CHK}\n  r=/fuera\n  rm -rf \"\$path\"\n}"
+}
+@test "r1-2 (control): let path=0 sigue marcándose" {
+  _falla "${CHK}\nlet path=0\nrm -rf \"\$path\""
+}
+@test "r1-2 (control): aritmética sobre otra variable no invalida" {
+  _pasa "${CHK}\n(( n = 1 ))\nrm -rf \"\$path\""
+}
+
+# 3. Reasignación indirecta: función del fichero que asigna, o source intermedio.
+@test "r1-3: llamar a una función del fichero que asigna la variable invalida" {
+  _falla "reset() { path=/fuera; }\n${CHK}\nreset\nrm -rf \"\$path\""
+}
+@test "r1-3: un source entre la comprobación y el rm invalida" {
+  printf 'path=/fuera\n' > "${W}/repo/scripts/lib/setea.sh"
+  _falla "${CHK}\nsource \"\$(dirname \"\$0\")/lib/setea.sh\"\nrm -rf \"\$path\""
+}
+@test "r1-3: un punto (.) entre la comprobación y el rm invalida" {
+  _falla "${CHK}\n. \"\$LIBX\"\nrm -rf \"\$path\""
+}
+@test "r1-3 (control): llamar a una función que no asigna esa variable no invalida" {
+  _pasa "limpia() { echo hola; }\n${CHK}\nlimpia\nrm -rf \"\$path\""
+}
+@test "r1-3 (control): un source ANTES de la comprobación no invalida" {
+  _pasa ". \"\$LIBX\"\n${CHK}\nrm -rf \"\$path\""
+}
+
+# 4. die definida DESPUÉS de usarla en el nivel superior: aún no existe al ejecutar.
+@test "r1-4: die definida al final del fichero no cuenta en el nivel superior" {
+  _falla 'require_contained "$ROOT" "$path" || die x\nrm -rf "$path"\ndie() { echo; exit 1; }'
+}
+@test "r1-4 (control): die definida antes cuenta" {
+  _pasa 'die() { echo; exit 1; }\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
+}
+@test "r1-4 (control): die definida después pero usada dentro de una función cuenta" {
+  _pasa 'f() {\n  require_contained "$ROOT" "$path" || die x\n  rm -rf "$path"\n}\ndie() { echo; exit 1; }\nf'
+}
+
+# 5. Un source no resoluble puede redefinir die/abort: anula EXITERS (falla cerrado).
+@test "r1-5: source no resoluble anula la die del fichero" {
+  _falla 'die() { echo; exit 1; }\nsource "$LIBX"\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
+}
+@test "r1-5 (control): source resoluble no anula la die" {
+  printf 'echo hola\n' > "${W}/repo/scripts/lib/otra.sh"
+  _pasa 'die() { echo; exit 1; }\nsource "$(dirname "$0")/lib/otra.sh"\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
+}
