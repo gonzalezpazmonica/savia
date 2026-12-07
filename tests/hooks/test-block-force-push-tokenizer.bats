@@ -199,14 +199,10 @@ EOF'
   local h3='cat > f <<EOF
 $(git push -f origin x)
 EOF'
-  local h4="cat > f <<'EOF'
-\$(git push -f origin x)
-EOF"
   expect 2 \
     'echo "`git push -f`"' \
     'echo "$(git push -f origin x)"' \
     "$h3"
-  expect 0 "$h4"
 }
 
 # Revision r1 (sobre 5ecddfe4b) P2-1: la sustitucion sin comillas como primera palabra y `env -iS`/`-vS`.

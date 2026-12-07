@@ -205,7 +205,9 @@ const WORD_WRAPPERS = new Set([
 ]);
 const VALUE_OPTS = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"]);
 const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const WORD_EXEC_PATH = />|(?:^|[^|])\|(?:[^|]|$)|\$\(|`|<\(|\$\{(?:\s|\||$)|printf\s+["']?-v/;
+// La sustitución (`$(`, comilla invertida) cuenta como vía de ejecución solo si shellWords la reconoce como real
+// (info.sub); una comilla invertida literal (comillas simples, escapada, heredoc sin interpolar) no lo es.
+const WORD_EXEC_PATH = />|(?:^|[^|])\|(?:[^|]|$)|<\(|\$\{(?:\s|\||$)|printf\s+["']?-v/;
 
 class Unterminated extends Error {}
 
@@ -295,15 +297,37 @@ function skipWord(s: string, k: number): number {
   return k;
 }
 
+// Órdenes de las sustituciones reales (`$(...)`, comilla invertida sin escapar) del cuerpo de un heredoc sin comillas.
+function bodySubs(body: string, info: { sub: boolean }): string[][] {
+  const cmds: string[][] = [];
+  let j = 0;
+  while (j < body.length) {
+    const c = body[j];
+    if (c === "\\") j += 2;
+    else if (c === "`") {
+      const e = skipBt(body, j);
+      info.sub = true;
+      cmds.push(...shellWords(body.slice(j + 1, e - 1), info));
+      j = e;
+    } else if (c === "$" && body[j + 1] === "(") {
+      const e = skipSub(body, j);
+      info.sub = true;
+      cmds.push(...shellWords(body.slice(j + 2, e - 1), info));
+      j = e;
+    } else j++;
+  }
+  return cmds;
+}
+
 // Lista de órdenes simples; cada una es una lista de palabras sin comillas. Un cuerpo de heredoc es una palabra.
-function shellWords(s: string): string[][] {
+function shellWords(s: string, info: { sub: boolean } = { sub: false }): string[][] {
   const cmds: string[][] = [];
   let cur: string[] = [];
   let i = 0;
   const n = s.length;
   let buf = "";
   let has = false;
-  let pending: Array<[string, boolean]> = [];
+  let pending: Array<[string, boolean, boolean]> = []; // (delimitador, quitar tabuladores, delimitador entre comillas)
   const flush = () => {
     if (has) cur.push(buf);
     buf = "";
@@ -350,12 +374,17 @@ function shellWords(s: string): string[][] {
       let out = "";
       while (j < n && s[j] !== '"') {
         if (s[j] === "$" && s[j + 1] === "(") {
+          // sustitución real: su contenido es otra orden; en la palabra queda un marcador
           const e = skipSub(s, j);
-          out += s.slice(j, e);
+          info.sub = true;
+          cmds.push(...shellWords(s.slice(j + 2, e - 1), info));
+          out += "$()";
           j = e;
         } else if (s[j] === "`") {
           const e = skipBt(s, j);
-          out += s.slice(j, e);
+          info.sub = true;
+          cmds.push(...shellWords(s.slice(j + 1, e - 1), info));
+          out += "$()";
           j = e;
         } else if (s[j] === "\\" && j + 1 < n) {
           if ('"\\$`'.includes(s[j + 1])) out += s[j + 1];
@@ -381,7 +410,7 @@ function shellWords(s: string): string[][] {
       i++;
       if (pending.length) {
         // los cuerpos de heredoc se adjuntan a la orden que los abrió
-        for (const [delim, strip] of pending) {
+        for (const [delim, strip, quoted] of pending) {
           const body: string[] = [];
           while (i < n) {
             const e = s.indexOf("\n", i);
@@ -391,6 +420,7 @@ function shellWords(s: string): string[][] {
             body.push(line);
           }
           cur.push(body.join("\n"));
+          if (!quoted) cmds.push(...bodySubs(body.join("\n"), info));
         }
         pending = [];
       }
@@ -405,15 +435,21 @@ function shellWords(s: string): string[][] {
     if (c === "`") {
       // sustitución con comilla invertida: su contenido es otra orden; en la actual queda un marcador
       const e = skipBt(s, i);
-      cmds.push(...shellWords(s.slice(i + 1, e - 1)));
+      info.sub = true;
+      cmds.push(...shellWords(s.slice(i + 1, e - 1), info));
       buf += "$()";
       has = true;
       i = e;
       continue;
     }
     if (c === "$" && s[i + 1] === "(") {
-      endCmd();
-      i += 2;
+      // como la comilla invertida: contenido aparte y marcador en la orden actual
+      const e = skipSub(s, i);
+      info.sub = true;
+      cmds.push(...shellWords(s.slice(i + 2, e - 1), info));
+      buf += "$()";
+      has = true;
+      i = e;
       continue;
     }
     if (SEP.includes(c)) {
@@ -437,14 +473,15 @@ function shellWords(s: string): string[][] {
       while (k < n && (s[k] === " " || s[k] === "\t")) k++;
       if (op.startsWith("<<") && !op.startsWith("<<<")) {
         const e = skipWord(s, k);
-        pending.push([s.slice(k, e).replace(/['"\\]/g, ""), op === "<<-"]);
+        const delim = s.slice(k, e).replace(/['"\\]/g, "");
+        pending.push([delim, op === "<<-", delim !== s.slice(k, e)]);
         i = e;
         continue;
       }
       if (op === "<<<" && k < n && !SEP.includes(s[k]) && s[k] !== "<" && s[k] !== ">") {
         // here-string: su palabra es texto que recibe la orden (un intérprete lo ejecuta)
         const e = skipWord(s, k);
-        for (const ws of shellWords(s.slice(k, e))) cur.push(ws.join(" "));
+        for (const ws of shellWords(s.slice(k, e), info)) cur.push(ws.join(" "));
         i = e;
         continue;
       }
@@ -509,14 +546,15 @@ function analyzeGit(args: string[]): string | null {
 function analyzeWords(s: string, depth = 0, top = true): string | null {
   if (depth > MAX_DEPTH) return "shell nesting too deep (fail-closed)";
   let cmds: string[][];
+  const info = { sub: false };
   try {
-    cmds = shellWords(s);
+    cmds = shellWords(s, info);
   } catch (e) {
     if (!(e instanceof Unterminated)) throw e;
     if (top || /git/i.test(s)) return "unterminated quote: command cannot be analysed (fail-closed)";
     return null;
   }
-  const execPath = WORD_EXEC_PATH.test(s);
+  const execPath = WORD_EXEC_PATH.test(s) || info.sub;
   for (const cmd of cmds) {
     const r = analyzeCmd(cmd, depth, execPath);
     if (r) return r;
@@ -541,19 +579,13 @@ function envSplit(words: string[], depth: number): string | null {
     const rest = words.slice(j + 1);
     if (x === "-S" || x === "--split-string") return recurseWords(rest, depth);
     if (x.startsWith("--split-string=")) return recurseWords([x.slice("--split-string=".length), ...rest], depth);
-    if (x.startsWith("-S") && !x.startsWith("--")) return recurseWords([x.slice(2), ...rest], depth);
+    const m = /^-[A-Za-z]*?S(.*)$/.exec(x);
+    if (m && !x.startsWith("--")) return recurseWords([...(m[1] ? [m[1]] : []), ...rest], depth);
   }
   return null;
 }
 
 function analyzeCmd(cmd: string[], depth: number, execPath: boolean): string | null {
-  // una palabra con `$(` o comilla invertida (venía entre comillas dobles) ejecuta su contenido
-  for (const w of cmd) {
-    if (w.includes("$(") || w.includes("`")) {
-      const r = analyzeWords(w, depth + 1, false);
-      if (r) return r;
-    }
-  }
   let wrapped = false;
   for (let i = 0; i < cmd.length; i++) {
     const w = cmd[i];
@@ -566,7 +598,8 @@ function analyzeCmd(cmd: string[], depth: number, execPath: boolean): string | n
       if (r) return r;
     }
     if (INTERPRETERS.has(b)) return recurseWords(cmd.slice(i + 1), depth);
-    if (b === "echo" || b === "printf") return execPath ? recurseWords(cmd.slice(i + 1), depth) : null;
+    if (b === "echo" || b === "printf") // el marcador de una sustitución ya analizada aparte no es texto de orden
+      return execPath ? recurseWords(cmd.slice(i + 1).map((x) => x.split("$()").join("x")), depth) : null;
     if (WORD_WRAPPERS.has(b) || w === "-exec" || w === "-execdir") {
       wrapped = true;
       continue;
