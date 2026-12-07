@@ -172,10 +172,56 @@ EOF
   [[ "$(bash_code .claude/hooks "$c2")" == 0 ]]
   [[ "$(bash_code .opencode/hooks "$c2")" == 0 ]]
   if [[ -n "$TS_RUNTIME" ]]; then
-    # PAR-tsonly: el TS es mas estricto aqui (mismo comportamiento que la base bd986bfbf); si deja de serlo, mejor.
-    [[ "$(ts_code "$c1")" == 2 ]]
-    [[ "$(ts_code "$c2")" == 2 ]]
+    # PAR-tsonly: el TS puede ser mas estricto aqui (base bd986bfbf); que deje de serlo es mejora, no fallo.
+    # Solo se admite 0 o 2: cualquier otro codigo (caida del runtime) rompe.
+    [[ "$(ts_code "$c1")" =~ ^[02]$ ]]
+    [[ "$(ts_code "$c2")" =~ ^[02]$ ]]
   fi
+}
+
+# Revision r1 (sobre 5ecddfe4b) P1-1: una comilla invertida literal (entre comillas simples, escapada o en el cuerpo
+# de un heredoc) no es una sustitucion; no se reinterpreta como shell tras quitar las comillas.
+@test "r1b P1-1: comilla invertida literal con la palabra git no bloquea" {
+  local h1='cat > f <<EOF
+usa \`git log\` y luego
+EOF'
+  local h2='cat > f <<EOF
+(haz antes \`git fetch\`).
+EOF'
+  expect 0 \
+    'grep -rn '"'"'`git'"'"' docs' \
+    'echo "el carácter \` y git"' \
+    "$h1" \
+    "$h2"
+}
+
+@test "r1b P1-1: las sustituciones reales siguen analizandose (comillas dobles y heredoc sin comillas)" {
+  local h3='cat > f <<EOF
+$(git push -f origin x)
+EOF'
+  local h4="cat > f <<'EOF'
+\$(git push -f origin x)
+EOF"
+  expect 2 \
+    'echo "`git push -f`"' \
+    'echo "$(git push -f origin x)"' \
+    "$h3"
+  expect 0 "$h4"
+}
+
+# Revision r1 (sobre 5ecddfe4b) P2-1: la sustitucion sin comillas como primera palabra y `env -iS`/`-vS`.
+@test "r1b P2-1: primera palabra con sustitucion sin comillas y env con -S agrupado" {
+  expect 2 \
+    '$(which git) push -f' \
+    '$(command -v git) push --force origin x' \
+    'sudo $(echo git) push -f' \
+    'X=1 $(echo git) push -f' \
+    'env -iS "git push -f"' \
+    'env -vS "git push -f"'
+  expect 0 \
+    '$(which git) push origin agent/x' \
+    'env -iS "git push origin agent/x"' \
+    'echo $(date) push -f'
 }
 
 # P2-4: el hook bash falla cerrado si el analizador no se puede ejecutar o falla.
