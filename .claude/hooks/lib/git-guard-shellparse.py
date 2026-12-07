@@ -27,7 +27,9 @@ WRAPPERS = {
 }
 VALUE_OPTS = {"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--attr-source"}
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-EXEC_PATH = re.compile(r"""[>]|(^|[^|])\|([^|]|$)|\$\(|`|<\(|\$\{(\s|\||$)|printf\s+["']?-v""")
+# La sustitucion (`$(`, comilla invertida) cuenta como via de ejecucion solo si shell_words la reconoce como real
+# (info["sub"]); una comilla invertida literal (comillas simples, escapada, heredoc sin interpolar) no lo es.
+EXEC_PATH = re.compile(r"""[>]|(^|[^|])\|([^|]|$)|<\(|\$\{(\s|\||$)|printf\s+["']?-v""")
 
 
 class Unterminated(Exception):
@@ -136,12 +138,36 @@ def skip_word(s, k):
     return k
 
 
-def shell_words(s):
+def body_subs(body, info):
+    """Ordenes de las sustituciones reales (`$(...)`, comilla invertida sin escapar) del cuerpo de un heredoc sin comillas."""
+    cmds = []
+    j, n = 0, len(body)
+    while j < n:
+        c = body[j]
+        if c == "\\":
+            j += 2
+        elif c == "`":
+            e = skip_bt(body, j)
+            info["sub"] = True
+            cmds.extend(shell_words(body[j + 1:e - 1], info))
+            j = e
+        elif c == "$" and body[j + 1:j + 2] == "(":
+            e = skip_sub(body, j)
+            info["sub"] = True
+            cmds.extend(shell_words(body[j + 2:e - 1], info))
+            j = e
+        else:
+            j += 1
+    return cmds
+
+
+def shell_words(s, info=None):
     """Lista de ordenes simples; cada una es una lista de palabras sin comillas. Un cuerpo de heredoc es una palabra."""
+    info = {} if info is None else info
     cmds, cur = [], []
     i, n = 0, len(s)
     buf, has = [], False
-    pending = []  # (delimitador, quitar tabuladores)
+    pending = []  # (delimitador, quitar tabuladores, delimitador entre comillas)
 
     def flush():
         nonlocal buf, has
@@ -190,12 +216,17 @@ def shell_words(s):
             out = []
             while j < n and s[j] != '"':
                 if s[j] == "$" and s[j + 1:j + 2] == "(":
+                    # sustitucion real: su contenido es otra orden; en la palabra queda un marcador
                     e = skip_sub(s, j)
-                    out.append(s[j:e])
+                    info["sub"] = True
+                    cmds.extend(shell_words(s[j + 2:e - 1], info))
+                    out.append("$()")
                     j = e
                 elif s[j] == "`":
                     e = skip_bt(s, j)
-                    out.append(s[j:e])
+                    info["sub"] = True
+                    cmds.extend(shell_words(s[j + 1:e - 1], info))
+                    out.append("$()")
                     j = e
                 elif s[j] == "\\" and j + 1 < n:
                     if s[j + 1] in '"\\$`':
@@ -221,7 +252,7 @@ def shell_words(s):
             i += 1
             if pending:
                 # los cuerpos de heredoc se adjuntan a la orden que los abrio
-                for delim, strip in pending:
+                for delim, strip, quoted in pending:
                     body = []
                     while i < n:
                         e = s.find("\n", i)
@@ -231,6 +262,8 @@ def shell_words(s):
                             break
                         body.append(line)
                     cur.append("\n".join(body))
+                    if not quoted:
+                        cmds.extend(body_subs("\n".join(body), info))
                 pending = []
             end_cmd()
             continue
@@ -241,14 +274,20 @@ def shell_words(s):
         if c == "`":
             # sustitucion con comilla invertida: su contenido es otra orden; en la actual queda un marcador
             e = skip_bt(s, i)
-            cmds.extend(shell_words(s[i + 1:e - 1]))
+            info["sub"] = True
+            cmds.extend(shell_words(s[i + 1:e - 1], info))
             buf.append("$()")
             has = True
             i = e
             continue
         if c == "$" and i + 1 < n and s[i + 1] == "(":
-            end_cmd()
-            i += 2
+            # como la comilla invertida: contenido aparte y marcador en la orden actual
+            e = skip_sub(s, i)
+            info["sub"] = True
+            cmds.extend(shell_words(s[i + 2:e - 1], info))
+            buf.append("$()")
+            has = True
+            i = e
             continue
         if c in SEP:
             end_cmd()
@@ -272,13 +311,13 @@ def shell_words(s):
             if op.startswith("<<") and not op.startswith("<<<"):
                 e = skip_word(s, k)
                 delim = re.sub(r"""['"\\]""", "", s[k:e])
-                pending.append((delim, op == "<<-"))
+                pending.append((delim, op == "<<-", delim != s[k:e]))
                 i = e
                 continue
             if op == "<<<" and k < n and s[k] not in SEP and s[k] not in "<>":
                 # here-string: su palabra es texto que recibe la orden (un interprete lo ejecuta)
                 e = skip_word(s, k)
-                for ws in shell_words(s[k:e]):
+                for ws in shell_words(s[k:e], info):
                     cur.append(" ".join(ws))
                 i = e
                 continue
@@ -348,13 +387,14 @@ def analyze_git(args):
 def analyze(s, depth=0, top=True):
     if depth > MAX_DEPTH:
         return "anidamiento de shell demasiado profundo (fallo cerrado)"
+    info = {}
     try:
-        cmds = shell_words(s)
+        cmds = shell_words(s, info)
     except Unterminated:
         if top or re.search("git", s, re.I):
             return "comillas sin cerrar: la orden no se puede analizar (fallo cerrado)"
         return None
-    exec_path = bool(EXEC_PATH.search(s))
+    exec_path = bool(EXEC_PATH.search(s)) or info.get("sub", False)
     for cmd in cmds:
         r = analyze_cmd(cmd, depth, exec_path)
         if r:
@@ -379,18 +419,13 @@ def env_split(words, depth):
             return recurse(rest, depth)
         if x.startswith("--split-string="):
             return recurse([x[len("--split-string="):]] + rest, depth)
-        if x.startswith("-S") and not x.startswith("--"):
-            return recurse([x[2:]] + rest, depth)
+        m = re.match(r"^-[A-Za-z]*?S(.*)$", x)
+        if m and not x.startswith("--"):
+            return recurse(([m.group(1)] if m.group(1) else []) + rest, depth)
     return None
 
 
 def analyze_cmd(cmd, depth, exec_path):
-    # una palabra con `$(` o comilla invertida (venia entre comillas dobles) ejecuta su contenido
-    for w in cmd:
-        if "$(" in w or "`" in w:
-            r = analyze(w, depth + 1, top=False)
-            if r:
-                return r
     wrapped = False
     for i, w in enumerate(cmd):
         b = base(w)
@@ -407,7 +442,8 @@ def analyze_cmd(cmd, depth, exec_path):
             if r:
                 return r
         if b in ("echo", "printf"):
-            return recurse(cmd[i + 1:], depth) if exec_path else None
+            # el marcador de una sustitucion ya analizada aparte no es texto de orden
+            return recurse([x.replace("$()", "x") for x in cmd[i + 1:]], depth) if exec_path else None
         if b in WRAPPERS or w in ("-exec", "-execdir"):
             wrapped = True
             continue
