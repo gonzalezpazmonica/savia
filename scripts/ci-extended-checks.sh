@@ -327,8 +327,10 @@ case "$fo_state" in
     fi ;;
   ok)
     # Multiplicidad: una entrada falla si aparece más veces que en la rama base (no solo si es nueva).
+    # FILENAME==ARGV[1] y no NR==FNR: con la lista base vacía, NR==FNR también es cierto en las primeras
+    # líneas de la lista de la PR, que pasarían por base y nunca se verían como altas (Codex, fusion13).
     fo_new=$(awk '
-      NR==FNR { if ($0 !~ /^[[:space:]]*(#|$)/) base[$0]++; next }
+      FILENAME == ARGV[1] { if ($0 !~ /^[[:space:]]*(#|$)/) base[$0]++; next }
       $0 !~ /^[[:space:]]*(#|$)/ { if (++seen[$0] > base[$0]) print }
     ' "$fo_tmp" "$fo_pr" 2>/dev/null || true)
     if [[ -z "$fo_new" ]]; then
