@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # tests/test-path-contain-lib.bats — L13: contención de rutas por identificadores.
 # Helper común scripts/lib/path-contain.sh, su consumidor agent-surface-guard.sh
-# y el lint de `rm -rf "$…"` contra la lista base scripts/path-contain.baseline.
+# safe_rm_rf (borrado con contención al ejecutarse) y el lint sintáctico de borrados
+# recursivos con variable contra la lista base scripts/path-contain.baseline.
 
 REPO="${BATS_TEST_DIRNAME}/.."
 LIB="${REPO}/scripts/lib/path-contain.sh"
@@ -136,9 +137,19 @@ _fixture() {
   [[ "$status" -eq 0 ]]
 }
 
-@test "lint: una variable que pasó por require_contained pasa sin lista base" {
+# Sustituye a «una variable que pasó por require_contained pasa sin lista base»: con el
+# lint sintáctico una comprobación previa ya no exime el rm; lo que pasa es safe_rm_rf.
+@test "lint: una variable que pasó por require_contained ya no exime un rm -rf directo" {
   _fixture
   printf '#!/bin/bash\nrequire_contained "$ROOT" "$vault_path" || exit 1\nrm -rf "$vault_path"\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" == *"scripts/a.sh"*"vault_path"* ]]
+}
+
+@test "lint: la misma variable borrada con safe_rm_rf pasa sin lista base" {
+  _fixture
+  printf '#!/bin/bash\nsafe_rm_rf "$ROOT" "$vault_path" || exit 1\n' > "${W}/repo/scripts/a.sh"
   run bash "$LINT" --root "${W}/repo"
   [[ "$status" -eq 0 ]]
 }
@@ -179,24 +190,46 @@ _fixture() {
   [[ "$status" -ne 0 ]]
 }
 
-@test "lint: require_contained tras && o if ! sigue contando" {
+# Sustituye a «require_contained tras && o if ! sigue contando» (el rm pasaba): ahora el
+# rm directo es hallazgo tras if ! o &&, y las mismas formas con safe_rm_rf quedan limpias.
+@test "lint: tras if ! o && con require_contained, el rm -rf directo es hallazgo" {
   _fixture
   printf '#!/bin/bash\nif ! require_contained "$ROOT" "$vault_path"; then exit 1; fi\nrm -rf "$vault_path"\n[ -n "$x" ] && require_contained "$ROOT" "$other" && rm -rf "$other"\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" == *"vault_path"* && "$output" == *"other"* ]]
+}
+
+@test "lint: tras if ! o &&, safe_rm_rf queda limpio" {
+  _fixture
+  printf '#!/bin/bash\nif ! safe_rm_rf "$ROOT" "$vault_path"; then exit 1; fi\n[ -n "$x" ] && safe_rm_rf "$ROOT" "$other"\n' > "${W}/repo/scripts/a.sh"
   run bash "$LINT" --root "${W}/repo"
   [[ "$status" -eq 0 ]]
 }
 
-# r1 P2-1: la comprobación solo cuenta si su fallo corta el flujo hacia el rm.
+# Casos de las rondas del lint de flujo, ahora regresión del lint sintáctico: con cualquier
+# comprobación previa (corte o no), el rm directo de "$v" es hallazgo; el mismo borrado con
+# safe_rm_rf "$ROOT" "$v" queda limpio.
 _lint_falla() {
   _fixture
   printf '#!/bin/bash\n%b\nrm -rf "$v"\n' "$1" > "${W}/repo/scripts/a.sh"
   run bash "$LINT" --root "${W}/repo"
   [[ "$status" -ne 0 ]]
   [[ "$output" == *"scripts/a.sh"*"v"* ]]
+  printf '#!/bin/bash\n%b\nsafe_rm_rf "$ROOT" "$v"\n' "$1" > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  echo "$output"
+  [[ "$status" -eq 0 ]]
 }
-_lint_pasa() {
+# Igual, pero el rm va dentro del propio CUERPO (el rm directo se cambia por safe_rm_rf).
+_lint_falla_inline() {
   _fixture
-  printf '#!/bin/bash\n%b\nrm -rf "$v"\n' "$1" > "${W}/repo/scripts/a.sh"
+  local safe="${1//rm -rf /safe_rm_rf \"\$ROOT\" }"
+  printf '#!/bin/bash\n%b\n' "$1" > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" == *"scripts/a.sh"*"v"* ]]
+  printf '#!/bin/bash\n%b\n' "$safe" > "${W}/repo/scripts/a.sh"
   run bash "$LINT" --root "${W}/repo"
   echo "$output"
   [[ "$status" -eq 0 ]]
@@ -238,14 +271,16 @@ _lint_pasa() {
   _lint_falla 'if ! require_contained "$ROOT" "$v"; then echo aviso; fi'
 }
 
-@test "lint P2-1: formas que sí cortan el flujo cuentan (|| exit, || { exit }, || die, && rm, if ! then exit, continuación con barra)" {
-  _lint_pasa 'require_contained "$ROOT" "$v" || exit 1'
-  _lint_pasa 'require_contained "$ROOT" "$v" || { echo mal; exit 1; }'
-  _lint_pasa 'die() { echo "$1" >&2; exit 1; }\nrequire_contained "$ROOT" "$v" || die "fuera"'
-  _lint_pasa 'require_contained "$ROOT" "$v" && rm -rf "$v"'
-  _lint_pasa 'if ! require_contained "$ROOT" "$v"; then\n  exit 1\nfi'
-  _lint_pasa 'source lib.sh \\\n  && require_contained "$ROOT" "$v" \\\n  || { echo mal; exit 1; }'
-  _lint_pasa 'require_contained "$ROOT" "$v" \\\n  || { echo mal; exit 0; }'
+# Sustituye a «formas que sí cortan el flujo cuentan»: las mismas formas ya no eximen el rm
+# directo (hallazgo) y con safe_rm_rf quedan limpias.
+@test "lint P2-1: las formas que cortan el flujo ya no eximen el rm directo (|| exit, || { exit }, || die, && rm, if ! then exit, continuación con barra)" {
+  _lint_falla 'require_contained "$ROOT" "$v" || exit 1'
+  _lint_falla 'require_contained "$ROOT" "$v" || { echo mal; exit 1; }'
+  _lint_falla 'die() { echo "$1" >&2; exit 1; }\nrequire_contained "$ROOT" "$v" || die "fuera"'
+  _lint_falla_inline 'require_contained "$ROOT" "$v" && rm -rf "$v"'
+  _lint_falla 'if ! require_contained "$ROOT" "$v"; then\n  exit 1\nfi'
+  _lint_falla 'source lib.sh \\\n  && require_contained "$ROOT" "$v" \\\n  || { echo mal; exit 1; }'
+  _lint_falla 'require_contained "$ROOT" "$v" \\\n  || { echo mal; exit 0; }'
 }
 
 # r2 P2-1: heredoc con delimitador entre comillas (la forma más habitual del repo).
@@ -261,8 +296,9 @@ _lint_pasa() {
   _lint_falla "cat <<-'EOF'\n\trequire_contained \"\$ROOT\" \"\$v\" || exit 1\n\tEOF"
 }
 
-@test "lint r2 P2-1: tras un heredoc entrecomillado, una comprobación real sigue contando" {
-  _lint_pasa "cat <<'EOF'\nhola\nEOF\nrequire_contained \"\$ROOT\" \"\$v\" || exit 1"
+# Sustituye a «tras un heredoc entrecomillado, una comprobación real sigue contando».
+@test "lint r2 P2-1: tras un heredoc entrecomillado, la comprobación real ya no exime el rm directo" {
+  _lint_falla "cat <<'EOF'\nhola\nEOF\nrequire_contained \"\$ROOT\" \"\$v\" || exit 1"
 }
 
 # r2 P2-2: exit dentro de un subshell solo sale del subshell.
@@ -270,8 +306,9 @@ _lint_pasa() {
   _lint_falla '( require_contained "$ROOT" "$v" || exit 1 )'
 }
 
-@test "lint r2 P2-2: { require_contained || exit 1; } en grupo sí cuenta" {
-  _lint_pasa '{ require_contained "$ROOT" "$v" || exit 1; }'
+# Sustituye a «{ require_contained || exit 1; } en grupo sí cuenta».
+@test "lint r2 P2-2: { require_contained || exit 1; } en grupo ya no exime el rm directo" {
+  _lint_falla '{ require_contained "$ROOT" "$v" || exit 1; }'
 }
 
 # r2 P2-3: un ! sin if/while delante no abre una ventana de corte.
@@ -387,7 +424,7 @@ _repo_git() {
   [[ "$check" != *"sam.py check"* && "$check" != *"verify --only scm"* ]]
   _repo_git
   cp "$LINT" "${W}/repo/scripts/path-contain-lint.sh"
-  # el propio lint cita un rm -rf "$VAR" (así figura en la lista base real)
+  # una entrada cualquiera de la lista base que el check debe comparar con la referencia
   printf 'scripts/path-contain-lint.sh\tVAR\n' >> "${W}/repo/scripts/path-contain.baseline"
   git -C "${W}/repo" add -A
   git -C "${W}/repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m lint

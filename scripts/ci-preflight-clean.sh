@@ -41,7 +41,7 @@ changed=$(git diff --name-only "$(git merge-base HEAD "$BASE")" HEAD 2>/dev/null
 # ── Árbol limpio del commit candidato ─────────────────────────────────────────
 tree=$(mktemp -d "${PREFLIGHT_TMPDIR:-${TMPDIR:-/tmp}}/ci-preflight.XXXXXX") || { echo "WARN: sin directorio temporal"; exit 0; }
 _pf_tmproot="${PREFLIGHT_TMPDIR:-${TMPDIR:-/tmp}}"
-cleanup() { git -C "$ROOT" worktree remove --force "$tree" >/dev/null 2>&1; require_contained "$_pf_tmproot" "$tree" && rm -rf "$tree"; git -C "$ROOT" worktree prune >/dev/null 2>&1; }
+cleanup() { git -C "$ROOT" worktree remove --force "$tree" >/dev/null 2>&1; safe_rm_rf "$_pf_tmproot" "$tree"; git -C "$ROOT" worktree prune >/dev/null 2>&1; }
 trap cleanup EXIT
 git worktree add --detach -q "$tree" HEAD >>"$LOG" 2>&1 || { echo "WARN: no se pudo crear el árbol limpio"; exit 0; }
 [[ -n "$(git status --porcelain 2>/dev/null)" ]] && note "árbol sucio: se ejecuta el commit HEAD, no los cambios sin commitear"

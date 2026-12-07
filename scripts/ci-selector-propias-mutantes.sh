@@ -10,8 +10,8 @@ suite=tests/test-ci-select-suites-propias.bats
 survivors=0
 
 run_mutant() { # nombre fichero sed-expr
-  require_contained "$W" "$W/m" || { echo "ABORTA: $W/m sale de $W" >&2; exit 2; }
-  rm -rf "$W/m"; mkdir -p "$W/m/tests" "$W/m/scripts"
+  safe_rm_rf "$W" "$W/m" || { echo "ABORTA: $W/m sale de $W" >&2; exit 2; }
+  mkdir -p "$W/m/tests" "$W/m/scripts"
   cp "$REPO/$suite" "$W/m/tests/"
   cp "$REPO"/scripts/ci-select-bats.sh "$REPO"/scripts/ci-changed-suites.sh "$REPO"/scripts/ci-run-suites.sh "$W/m/scripts/"
   sed -i -E "$3" "$W/m/scripts/$2"
@@ -31,7 +31,6 @@ run_mutant "runner: python vuelve a unittest" ci-run-suites.sh 's#-m pytest -q -
 run_mutant "runner: python sin PYTHONPATH=scripts" ci-run-suites.sh 's#PYTHONPATH="scripts\$\{PYTHONPATH:\+:\$PYTHONPATH\}" ##'
 run_mutant "runner: skip de pytest no detectado" ci-run-suites.sh "s#grep -qE '\\^SKIPPED\\|\\[0-9\\]\\+ skipped'#grep -qE '^NEVER'#"
 run_mutant "changed-suites traga opciones desconocidas" ci-changed-suites.sh 's#\*\) echo "ci-changed-suites: opción desconocida: \$1" >&2; exit 2 ;;#*) shift ;;#'
-require_contained "$W" "$W/m" || { echo "ABORTA: $W/m sale de $W" >&2; exit 2; }
-rm -rf "$W/m"
+safe_rm_rf "$W" "$W/m" || { echo "ABORTA: $W/m sale de $W" >&2; exit 2; }
 echo "supervivientes: $survivors"
 [[ $survivors -eq 0 ]]

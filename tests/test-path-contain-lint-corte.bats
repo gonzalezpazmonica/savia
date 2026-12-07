@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # tests/test-path-contain-lint-corte.bats — fusion11 P2-2 (Codex, PR 1771).
-# El lint de contención solo debe dar por contenida una variable si el fallo de
-# require_contained detiene de verdad el script. `return` fuera de una función y
-# `continue`/`break` fuera de un bucle no lo detienen: el rm siguiente se ejecuta.
+# `return` fuera de una función y `continue`/`break` fuera de un bucle no detienen el
+# script: el rm siguiente se ejecuta (el primer test lo demuestra). Rediseño: el lint ya no
+# razona sobre el corte; todo `rm -rf "$v"` directo es hallazgo y el mismo borrado con
+# safe_rm_rf (contención al ejecutarse) queda limpio. Estos casos siguen como regresión.
 
 REPO="${BATS_TEST_DIRNAME}/.."
 LINT="${REPO}/scripts/path-contain-lint.sh"
@@ -22,10 +23,20 @@ _lint_falla() {
   run bash "$LINT" --root "${W}/repo"
   [[ "$status" -ne 0 ]]
   [[ "$output" == *"scripts/a.sh"*"v"* ]]
+  printf '#!/bin/bash\n%b\nsafe_rm_rf "$ROOT" "$v"\n' "$1" > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  echo "$output"
+  [[ "$status" -eq 0 ]]
 }
 
-_lint_pasa_fichero() {
+# _falla_fichero CONTENIDO: con `rm -rf ` directo, hallazgo; con `safe_rm_rf "$ROOT" `, limpio.
+_falla_fichero() {
+  local safe="${1//rm -rf /safe_rm_rf \"\$ROOT\" }"
   printf '%b' "$1" > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" == *"scripts/a.sh"* ]]
+  printf '%b' "$safe" > "${W}/repo/scripts/a.sh"
   run bash "$LINT" --root "${W}/repo"
   echo "$output"
   [[ "$status" -eq 0 ]]
@@ -52,16 +63,16 @@ _lint_pasa_fichero() {
   _lint_falla 'if ! require_contained "$ROOT" "$v"; then\n  return 1\nfi'
 }
 
-@test "f11 P2-2: || return dentro de una función sí cuenta" {
-  _lint_pasa_fichero '#!/bin/bash\nborra() {\n  local v="$1"\n  require_contained "$ROOT" "$v" || return 1\n  rm -rf "$v"\n}\n'
+@test "f11 P2-2: || return dentro de una función sí cuenta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla_fichero '#!/bin/bash\nborra() {\n  local v="$1"\n  require_contained "$ROOT" "$v" || return 1\n  rm -rf "$v"\n}\n'
 }
 
-@test "f11 P2-2: función de una línea con || return cuenta" {
-  _lint_pasa_fichero '#!/bin/bash\nborra() { require_contained "$ROOT" "$1" || return 1; rm -rf "$1"; }\n'
+@test "f11 P2-2: función de una línea con || return cuenta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla_fichero '#!/bin/bash\nborra() { require_contained "$ROOT" "$1" || return 1; rm -rf "$1"; }\n'
 }
 
-@test "f11 P2-2: función con la llave en la línea siguiente y return cuenta" {
-  _lint_pasa_fichero '#!/bin/bash\nborra()\n{\n  require_contained "$ROOT" "$1" || return 1\n  rm -rf "$1"\n}\n'
+@test "f11 P2-2: función con la llave en la línea siguiente y return cuenta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla_fichero '#!/bin/bash\nborra()\n{\n  require_contained "$ROOT" "$1" || return 1\n  rm -rf "$1"\n}\n'
 }
 
 @test "f11 P2-2: return tras cerrar la función ya es nivel superior y no cuenta" {
@@ -72,8 +83,8 @@ _lint_pasa_fichero() {
   _lint_falla 'if ! require_contained "$ROOT" "$v"; then\n  continue\nfi'
 }
 
-@test "f11 P2-2: if ! then continue dentro de un bucle sí cuenta" {
-  _lint_pasa_fichero '#!/bin/bash\nfor v in a b; do\n  if ! require_contained "$ROOT" "$v"; then\n    continue\n  fi\n  rm -rf "$v"\ndone\n'
+@test "f11 P2-2: if ! then continue dentro de un bucle sí cuenta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla_fichero '#!/bin/bash\nfor v in a b; do\n  if ! require_contained "$ROOT" "$v"; then\n    continue\n  fi\n  rm -rf "$v"\ndone\n'
 }
 
 @test "f11 P2-2: continue tras cerrar el bucle no cuenta" {
@@ -100,8 +111,8 @@ _lint_pasa_fichero() {
   _lint_falla 'for v in a b; do\n  require_contained "$ROOT" "$v" || break\ndone'
 }
 
-@test "r1 P2-1: el rm en la misma función que el return sigue contando" {
-  _lint_pasa_fichero '#!/bin/bash\nb() {\n  require_contained "$ROOT" "$v" || return 1\n  echo x\n  rm -rf "$v"\n}\n'
+@test "r1 P2-1: el rm en la misma función que el return sigue contando (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla_fichero '#!/bin/bash\nb() {\n  require_contained "$ROOT" "$v" || return 1\n  echo x\n  rm -rf "$v"\n}\n'
 }
 
 @test "r1 P2-1: una función anidada o posterior no hereda el return de otra" {
@@ -115,10 +126,10 @@ _lint_pasa_fichero() {
   _lint_falla 'f() (\n  require_contained "$ROOT" "$v" || exit 1\n)\nf'
 }
 
-@test "r1 P2-2: || exit y rm dentro del mismo subshell de función sí cuentan" {
-  _lint_pasa_fichero '#!/bin/bash\nf() (\n  require_contained "$ROOT" "$v" || exit 1\n  rm -rf "$v"\n)\n'
+@test "r1 P2-2: || exit y rm dentro del mismo subshell de función sí cuentan (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla_fichero '#!/bin/bash\nf() (\n  require_contained "$ROOT" "$v" || exit 1\n  rm -rf "$v"\n)\n'
 }
 
-@test "r1 P2-2: || exit en el nivel superior sigue protegiendo" {
-  _lint_pasa_fichero '#!/bin/bash\nrequire_contained "$ROOT" "$v" || exit 1\nrm -rf "$v"\n'
+@test "r1 P2-2: || exit en el nivel superior sigue protegiendo (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla_fichero '#!/bin/bash\nrequire_contained "$ROOT" "$v" || exit 1\nrm -rf "$v"\n'
 }

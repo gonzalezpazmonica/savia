@@ -150,24 +150,20 @@ if echo "$conflicted" | grep -q '^CHANGELOG.md$'; then
   # 4. Merge link tables: append OURS link lines that don't exist in THEIRS.
 
   # Directorio propio por invocación: con /tmp fijo, resoluciones en paralelo se pisaban el CHANGELOG.
-  tmpd=$(mktemp -d) || { echo "  ERROR: mktemp -d failed" >&2; git merge --abort; exit 3; }
-  # L13: contención del temporal. auto-rebase-open-prs.yml ejecuta este script desde una copia
-  # con solo tres ficheros (sin lib/): sin la librería, misma comprobación que require_contained.
-  if [[ -f "$_self_root/scripts/lib/path-contain.sh" ]]; then
-    # shellcheck source=lib/path-contain.sh
-    source "$_self_root/scripts/lib/path-contain.sh"
-  else
-    require_contained() {
-      local r p
-      r="$(realpath -m -- "${1:?}" 2>/dev/null)" && p="$(realpath -m -- "${2:?}" 2>/dev/null)" || return 1
-      [[ "$r" == /* && "$p" == /* ]] || return 1
-      [[ "$r" == "/" || "$p" == "$r" || "$p" == "$r/"* ]]
-    }
+  # L13: el temporal se borra con safe_rm_rf (contención al ejecutarse). auto-rebase-open-prs.yml
+  # copia scripts/lib/path-contain.sh junto a este script; sin la librería no se sigue (falla
+  # cerrado), y se comprueba antes de crear el temporal para no dejarlo huérfano.
+  if [[ ! -f "$_self_root/scripts/lib/path-contain.sh" ]]; then
+    echo "  ERROR: falta scripts/lib/path-contain.sh; no se puede contener el temporal" >&2
+    git merge --abort; exit 3
   fi
+  # shellcheck source=lib/path-contain.sh
+  source "$_self_root/scripts/lib/path-contain.sh"
+  tmpd=$(mktemp -d) || { echo "  ERROR: mktemp -d failed" >&2; git merge --abort; exit 3; }
   if ! require_contained "${TMPDIR:-/tmp}" "$tmpd"; then
     echo "  ERROR: temporal fuera de ${TMPDIR:-/tmp}: $tmpd" >&2; git merge --abort; exit 3
   fi
-  trap 'rm -rf -- "$tmpd"' EXIT
+  trap 'safe_rm_rf "${TMPDIR:-/tmp}" "$tmpd"' EXIT
 
   # Save OURS and THEIRS versions.
   git show ":2:CHANGELOG.md" > "$tmpd/ours.md"

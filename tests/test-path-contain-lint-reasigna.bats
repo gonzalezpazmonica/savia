@@ -1,11 +1,13 @@
 #!/usr/bin/env bats
 # tests/test-path-contain-lint-reasigna.bats — fix1795 (Codex, PR 1795, HOLD 2×P2).
-# Clase 1: cualquier asignación a la variable entre la comprobación y el rm invalida
-#          la comprobación (x=, x+=, read, for, local, declare, export, mapfile,
-#          printf -v, unset, ((x++)), getopts, ${x:=}, eval).
-# Clase 2: solo cortan exit, return en función y continue/break en bucle; `die` y
-#          `abort` cuentan solo si están definidas en el fichero (o en una librería
-#          cargada con source) y su cuerpo termina en exit. Cualquier otro nombre, no.
+# Casos de las rondas de revisión del lint de análisis de flujo, conservados como
+# regresión del lint sintáctico (rediseño): cada escenario sigue siendo hallazgo si el
+# borrado es un `rm -rf "$path"` directo (da igual qué comprobación, reasignación, die o
+# source haya antes) y queda LIMPIO si el mismo borrado es `safe_rm_rf "$ROOT" "$path"`,
+# que comprueba la contención al ejecutarse.
+# Clase 1: reasignación (x=, x+=, read, for, local, declare, export, mapfile, printf -v,
+#          unset, ((x++)), getopts, ${x:=}, eval, nameref, función que asigna, source).
+# Clase 2: formas de corte (exit, return, continue/break, die, abort) que ya no se evalúan.
 
 REPO="${BATS_TEST_DIRNAME}/.."
 LINT="${REPO}/scripts/path-contain-lint.sh"
@@ -22,16 +24,16 @@ teardown() {
 
 CHK='require_contained "$ROOT" "$path" || exit 1'
 
-# _falla CUERPO: el fichero entero es CUERPO; el lint debe marcar (a.sh, path).
+# _falla CUERPO: el fichero entero es CUERPO; el lint debe marcar (a.sh, path). El mismo
+# CUERPO con cada `rm -rf ` cambiado por `safe_rm_rf "$ROOT" ` debe quedar limpio.
 _falla() {
+  local safe="${1//rm -rf /safe_rm_rf \"\$ROOT\" }"
   printf '#!/bin/bash\n%b\n' "$1" > "${W}/repo/scripts/a.sh"
   run bash "$LINT" --root "${W}/repo"
   echo "$output"
   [[ "$status" -ne 0 ]]
   [[ "$output" == *"scripts/a.sh"*"path"* ]]
-}
-_pasa() {
-  printf '#!/bin/bash\n%b\n' "$1" > "${W}/repo/scripts/a.sh"
+  printf '#!/bin/bash\n%b\n' "$safe" > "${W}/repo/scripts/a.sh"
   run bash "$LINT" --root "${W}/repo"
   echo "$output"
   [[ "$status" -eq 0 ]]
@@ -102,23 +104,23 @@ _pasa() {
   _falla "require_contained \"\$ROOT\" \"\$path\" || exit 1; path=/fuera; rm -rf \"\$path\""
 }
 
-@test "reasigna (control): sin reasignación pasa" {
-  _pasa "${CHK}\nrm -rf \"\$path\""
+@test "reasigna (control): sin reasignación pasa (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla "${CHK}\nrm -rf \"\$path\""
 }
-@test "reasigna (control): reasignar OTRA variable no invalida" {
-  _pasa "${CHK}\nother=/x\nread -r line\nrm -rf \"\$path\""
+@test "reasigna (control): reasignar OTRA variable no invalida (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla "${CHK}\nother=/x\nread -r line\nrm -rf \"\$path\""
 }
-@test "reasigna (control): asignar antes de la comprobación vale" {
-  _pasa "path=\"\$1\"\n${CHK}\nrm -rf \"\$path\""
+@test "reasigna (control): asignar antes de la comprobación vale (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla "path=\"\$1\"\n${CHK}\nrm -rf \"\$path\""
 }
-@test "reasigna (control): local antes de la comprobación, en la misma función" {
-  _pasa "f() {\n  local path=\"\$1\"\n  require_contained \"\$ROOT\" \"\$path\" || return 1\n  rm -rf \"\$path\"\n}"
+@test "reasigna (control): local antes de la comprobación, en la misma función (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla "f() {\n  local path=\"\$1\"\n  require_contained \"\$ROOT\" \"\$path\" || return 1\n  rm -rf \"\$path\"\n}"
 }
-@test "reasigna (control): comparar la variable no es asignarla" {
-  _pasa "${CHK}\n[[ \"\$path\" == /x ]] && echo hi\nrm -rf \"\$path\""
+@test "reasigna (control): comparar la variable no es asignarla (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla "${CHK}\n[[ \"\$path\" == /x ]] && echo hi\nrm -rf \"\$path\""
 }
-@test "reasigna (control): re-comprobar tras reasignar vuelve a contener" {
-  _pasa "${CHK}\npath=/otra\n${CHK}\nrm -rf \"\$path\""
+@test "reasigna (control): re-comprobar tras reasignar vuelve a contener (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla "${CHK}\npath=/otra\n${CHK}\nrm -rf \"\$path\""
 }
 
 # ── Clase 2: die / abort ─────────────────────────────────────────────────
@@ -153,24 +155,24 @@ _pasa() {
   printf 'die() { echo "$1" >&2; exit 1; }\n' > "${W}/repo/scripts/lib/otra.sh"
   _falla 'require_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
 }
-@test "corte: die definida en el mismo fichero y terminada en exit cuenta" {
-  _pasa 'die() { echo "$1" >&2; exit 1; }\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
+@test "corte: die definida en el mismo fichero y terminada en exit cuenta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla 'die() { echo "$1" >&2; exit 1; }\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
 }
-@test "corte: abort definida y terminada en exit cuenta" {
-  _pasa 'abort() {\n  echo "$1" >&2\n  exit 2\n}\nrequire_contained "$ROOT" "$path" || abort x\nrm -rf "$path"'
+@test "corte: abort definida y terminada en exit cuenta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla 'abort() {\n  echo "$1" >&2\n  exit 2\n}\nrequire_contained "$ROOT" "$path" || abort x\nrm -rf "$path"'
 }
-@test "corte: die en una librería cargada con source cuenta" {
+@test "corte: die en una librería cargada con source cuenta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
   printf 'die() { echo "$1" >&2; exit 1; }\n' > "${W}/repo/scripts/lib/errores.sh"
-  _pasa 'source "$(dirname "$0")/lib/errores.sh"\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
+  _falla 'source "$(dirname "$0")/lib/errores.sh"\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
 }
-@test "corte: die en una librería cargada con punto cuenta" {
+@test "corte: die en una librería cargada con punto cuenta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
   printf 'die() { echo "$1" >&2; exit 1; }\n' > "${W}/repo/scripts/lib/errores.sh"
-  _pasa '. "$SCRIPT_DIR/lib/errores.sh"\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
+  _falla '. "$SCRIPT_DIR/lib/errores.sh"\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
 }
-@test "corte: exit, return en función y continue en bucle siguen contando" {
-  _pasa 'require_contained "$ROOT" "$path" || exit 1\nrm -rf "$path"'
-  _pasa 'f() {\n  require_contained "$ROOT" "$path" || return 1\n  rm -rf "$path"\n}'
-  _pasa 'for path in /a; do\n  require_contained "$ROOT" "$path" || continue\n  rm -rf "$path"\ndone'
+@test "corte: exit, return en función y continue en bucle siguen contando (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla 'require_contained "$ROOT" "$path" || exit 1\nrm -rf "$path"'
+  _falla 'f() {\n  require_contained "$ROOT" "$path" || return 1\n  rm -rf "$path"\n}'
+  _falla 'for path in /a; do\n  require_contained "$ROOT" "$path" || continue\n  rm -rf "$path"\ndone'
 }
 
 # ── Ronda r1 (HOLD de la revisora): hallazgos 1 a 5 ───────────────────────
@@ -187,20 +189,20 @@ _pasa() {
 @test "r1-1: exit tras un salto de línea dentro del bloque no cuenta si es argumento" {
   _falla 'require_contained "$ROOT" "$path" || {\n  echo "salir: exit"\n}\nrm -rf "$path"'
 }
-@test "r1-1 (control): || { echo x; exit 1; } corta" {
-  _pasa 'require_contained "$ROOT" "$path" || { echo x >&2; exit 1; }\nrm -rf "$path"'
+@test "r1-1 (control): || { echo x; exit 1; } corta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla 'require_contained "$ROOT" "$path" || { echo x >&2; exit 1; }\nrm -rf "$path"'
 }
-@test "r1-1 (control): || { exit 1; } corta" {
-  _pasa 'require_contained "$ROOT" "$path" || { exit 1; }\nrm -rf "$path"'
+@test "r1-1 (control): || { exit 1; } corta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla 'require_contained "$ROOT" "$path" || { exit 1; }\nrm -rf "$path"'
 }
-@test "r1-1 (control): || { echo x; die x; } con die definida corta" {
-  _pasa 'die() { exit 1; }\nrequire_contained "$ROOT" "$path" || { echo x >&2; die x; }\nrm -rf "$path"'
+@test "r1-1 (control): || { echo x; die x; } con die definida corta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla 'die() { exit 1; }\nrequire_contained "$ROOT" "$path" || { echo x >&2; die x; }\nrm -rf "$path"'
 }
-@test "r1-1 (control): bloque multilínea con exit como orden corta" {
-  _pasa 'require_contained "$ROOT" "$path" || {\n  echo mal >&2\n  exit 1\n}\nrm -rf "$path"'
+@test "r1-1 (control): bloque multilínea con exit como orden corta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla 'require_contained "$ROOT" "$path" || {\n  echo mal >&2\n  exit 1\n}\nrm -rf "$path"'
 }
-@test "r1-1 (control): if ! then con exit como orden corta" {
-  _pasa 'if ! require_contained "$ROOT" "$path"; then\n  echo mal\n  exit 1\nfi\nrm -rf "$path"'
+@test "r1-1 (control): if ! then con exit como orden corta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla 'if ! require_contained "$ROOT" "$path"; then\n  echo mal\n  exit 1\nfi\nrm -rf "$path"'
 }
 @test "r1-1: if ! then echo exit no corta" {
   _falla 'if ! require_contained "$ROOT" "$path"; then\n  echo exit\nfi\nrm -rf "$path"'
@@ -222,8 +224,8 @@ _pasa() {
 @test "r1-2 (control): let path=0 sigue marcándose" {
   _falla "${CHK}\nlet path=0\nrm -rf \"\$path\""
 }
-@test "r1-2 (control): aritmética sobre otra variable no invalida" {
-  _pasa "${CHK}\n(( n = 1 ))\nrm -rf \"\$path\""
+@test "r1-2 (control): aritmética sobre otra variable no invalida (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla "${CHK}\n(( n = 1 ))\nrm -rf \"\$path\""
 }
 
 # 3. Reasignación indirecta: función del fichero que asigna, o source intermedio.
@@ -237,29 +239,29 @@ _pasa() {
 @test "r1-3: un punto (.) entre la comprobación y el rm invalida" {
   _falla "${CHK}\n. \"\$LIBX\"\nrm -rf \"\$path\""
 }
-@test "r1-3 (control): llamar a una función que no asigna esa variable no invalida" {
-  _pasa "limpia() { echo hola; }\n${CHK}\nlimpia\nrm -rf \"\$path\""
+@test "r1-3 (control): llamar a una función que no asigna esa variable no invalida (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla "limpia() { echo hola; }\n${CHK}\nlimpia\nrm -rf \"\$path\""
 }
-@test "r1-3 (control): un source ANTES de la comprobación no invalida" {
-  _pasa ". \"\$LIBX\"\n${CHK}\nrm -rf \"\$path\""
+@test "r1-3 (control): un source ANTES de la comprobación no invalida (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla ". \"\$LIBX\"\n${CHK}\nrm -rf \"\$path\""
 }
 
 # 4. die definida DESPUÉS de usarla en el nivel superior: aún no existe al ejecutar.
 @test "r1-4: die definida al final del fichero no cuenta en el nivel superior" {
   _falla 'require_contained "$ROOT" "$path" || die x\nrm -rf "$path"\ndie() { echo; exit 1; }'
 }
-@test "r1-4 (control): die definida antes cuenta" {
-  _pasa 'die() { echo; exit 1; }\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
+@test "r1-4 (control): die definida antes cuenta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla 'die() { echo; exit 1; }\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
 }
-@test "r1-4 (control): die definida después pero usada dentro de una función cuenta" {
-  _pasa 'f() {\n  require_contained "$ROOT" "$path" || die x\n  rm -rf "$path"\n}\ndie() { echo; exit 1; }\nf'
+@test "r1-4 (control): die definida después pero usada dentro de una función cuenta (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
+  _falla 'f() {\n  require_contained "$ROOT" "$path" || die x\n  rm -rf "$path"\n}\ndie() { echo; exit 1; }\nf'
 }
 
 # 5. Un source no resoluble puede redefinir die/abort: anula EXITERS (falla cerrado).
 @test "r1-5: source no resoluble anula la die del fichero" {
   _falla 'die() { echo; exit 1; }\nsource "$LIBX"\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
 }
-@test "r1-5 (control): source resoluble no anula la die" {
+@test "r1-5 (control): source resoluble no anula la die (rediseño: con rm directo es hallazgo; con safe_rm_rf, limpio)" {
   printf 'echo hola\n' > "${W}/repo/scripts/lib/otra.sh"
-  _pasa 'die() { echo; exit 1; }\nsource "$(dirname "$0")/lib/otra.sh"\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
+  _falla 'die() { echo; exit 1; }\nsource "$(dirname "$0")/lib/otra.sh"\nrequire_contained "$ROOT" "$path" || die x\nrm -rf "$path"'
 }

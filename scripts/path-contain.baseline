@@ -1,5 +1,7 @@
-# L13 — lista base congelada de rm -rf "$VAR" en scripts/ sin require_contained.
-# Formato: fichero<TAB>VAR. Solo debe encoger; generada con path-contain-lint.sh --print-current (2026-11-29).
+# L13 — lista base congelada de borrados recursivos con variable en scripts/ fuera de safe_rm_rf.
+# Formato: fichero<TAB>VAR (VAR = primera expansión del argumento). Solo debe encoger: un borrado
+# nuevo se escribe con safe_rm_rf (scripts/lib/path-contain.sh), no se añade aquí.
+# Generada con path-contain-lint.sh --print-current (2026-11-29); sin entradas nuevas con el lint sintáctico.
 scripts/ado-bridge.sh	CACHE_DIR
 scripts/ast-quality-gate.sh	WORK_TMP
 scripts/audit-all-bats.sh	WORK

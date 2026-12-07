@@ -76,7 +76,7 @@ N="$(grep -c . <<< "$ENTRIES")"
 source "$(dirname "${BASH_SOURCE[0]}")/lib/path-contain.sh" || die "falta lib/path-contain.sh"
 ISO="$(mktemp -d "${TMPDIR:-/tmp}/gates-basura.XXXXXX")" || die "mktemp falló"
 require_contained "${TMPDIR:-/tmp}" "$ISO" || die "temporal fuera de ${TMPDIR:-/tmp}: $ISO"
-trap 'rm -rf -- "$ISO"' EXIT
+trap 'safe_rm_rf "${TMPDIR:-/tmp}" "$ISO"' EXIT
 
 # Herramienta que hace aplicar el hook: la primera alternativa literal del matcher.
 tool_for() {
@@ -145,7 +145,7 @@ while IFS=$'\t' read -r matcher cmd; do
       tipos-erroneos) printf '%s' "$wrong" ;;
       stdin-vacio) : ;;
     esac > "$ISO/in"
-    rm -rf -- "$ISO/home" "$ISO/tmp"
+    safe_rm_rf "$ISO" "$ISO/home" && safe_rm_rf "$ISO" "$ISO/tmp" || die "no se pudo limpiar $ISO"
     mkdir -p "$ISO/home" "$ISO/tmp"
     # la orden del hook se ejecuta como fichero de programa, no como bash -c "$cmd"
     printf '%s\n' "$cmd" > "$ISO/hook-cmd.sh"

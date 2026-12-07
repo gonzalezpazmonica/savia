@@ -216,7 +216,7 @@ docs/critical-facts.md|bash scripts/generate-critical-facts.sh --check|bash scri
 arranque sin datos personales (SE-487)|bash scripts/validate-critical-facts-cap.sh --clean-clone|mover el dato personal a un fichero local gitignored (CLAUDE.local.md, perfil activo)
 sin rutas fijas nuevas en /tmp (#1718)|bash scripts/lint-tmp-fijo.sh|usar d=$(mktemp -d) con trap de limpieza; bash scripts/lint-tmp-fijo.sh lista las nuevas (la lista base solo se recorta, nunca se amplía)
 lint dato en programa (L2, L3)|bash scripts/lint-dato-en-programa.sh && bash scripts/lint-dato-en-programa.sh --baseline-shrinks-from origin/main|bash scripts/lint-dato-en-programa.sh nombra el caso nuevo: pasar el dato por argv (python3 - con heredoc citado y sys.argv; bash -c con argumentos); la lista base solo encoge, nunca se le añaden entradas
-contención de rm -rf (L13)|bash scripts/path-contain-lint.sh && bash scripts/path-contain-lint.sh --base-ref origin/main|bash scripts/path-contain-lint.sh nombra el rm -rf sin require_contained (scripts/lib/path-contain.sh); la lista base solo encoge, nunca se le añaden entradas'
+contención de rm -rf (L13)|bash scripts/path-contain-lint.sh && bash scripts/path-contain-lint.sh --base-ref origin/main|bash scripts/path-contain-lint.sh nombra el borrado recursivo con variable fuera de safe_rm_rf (scripts/lib/path-contain.sh); la lista base solo encoge, nunca se le añaden entradas'
 REPO_ROOT_CI="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 FRESH_EXPECTED=0  # nº de comprobaciones lanzadas; --fresh-only exige una línea PASS por cada una
