@@ -59,6 +59,13 @@ class Settings:
     hold_hotkey_enabled: bool = True
     toggle_hotkey: str = "ctrl+shift+win"
     toggle_hotkey_enabled: bool = False
+    # Conversation with the Claude session (SE-537). Off until the person sets
+    # the Savia workspace directory: it is configured, never guessed.
+    conversation_hotkey: str = "alt+win"
+    conversation_hotkey_enabled: bool = False
+    conversation_workspace_dir: str = ""
+    # Not exposed over RPC: the renderer must never choose which binary runs.
+    conversation_claude_bin: str = "claude"
     # Transcription settings
     prepend_space: bool = False  # Add leading space before pasted text
     # Recordings (Meetings feature)
@@ -87,7 +94,7 @@ class Settings:
 # main settings RPC surface).
 
 # Hotkey fields are normalized before storage so stored values stay canonical.
-_HOTKEY_FIELDS = {"hold_hotkey", "toggle_hotkey"}
+_HOTKEY_FIELDS = {"hold_hotkey", "toggle_hotkey", "conversation_hotkey"}
 
 # Settings exposed over the get_settings/update_settings RPC surface.
 # Recordings/LLM settings are managed through the meetings.* RPC methods and
@@ -107,6 +114,9 @@ RPC_SETTINGS_FIELDS = (
     "hold_hotkey_enabled",
     "toggle_hotkey",
     "toggle_hotkey_enabled",
+    "conversation_hotkey",
+    "conversation_hotkey_enabled",
+    "conversation_workspace_dir",
     "prepend_space",
     "recordings_auto_rename_title",
 )
