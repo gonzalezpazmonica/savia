@@ -165,7 +165,7 @@ plan_grant_with_fake() {
   run env GH_TOKEN=t1 GITHUB_TOKEN=t2 GH_ENTERPRISE_TOKEN=t3 GH_CONFIG_DIR="$REAL/cfg" XDG_CONFIG_HOME="$REAL/cfg" bash "$SCRIPT" run
   [ -s "$T/w/env.log" ]
   if grep -E '^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GH_CONFIG_DIR|XDG_CONFIG_HOME)=' "$T/w/env.log"; then return 1; fi
-  grep -qx "HOME=$MERGE_SPRINT_HOME" "$T/w/env.log"
+  grep -q "^HOME=$MERGE_SPRINT_HOME/" "$T/w/env.log"
 }
 
 @test "P1 r6: GH que es un binario ELF se rechaza en modo 2" {
