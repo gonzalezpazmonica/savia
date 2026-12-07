@@ -27,6 +27,26 @@ if [ -z "$COMMAND" ]; then
   exit 0
 fi
 
+# Análisis por palabras de shell (HOLD de Codex sobre la PR #1775, ronda 3, P1). Las regex de más abajo no
+# entienden argumentos compuestos (`git -c user.name='x y' push --force`, `bash -c "…"`, `eval '…'`, un echo
+# canalizado a sh): lib/git-guard-shellparse.py separa la orden como lo haría el shell y analiza las palabras,
+# también el texto que se pasa a un intérprete, de forma recursiva con tope. Comillas sin cerrar: bloquea.
+# Misma gramática que el puerto TS (.opencode/plugins/guards/block-force-push.ts). Las regex siguen como red
+# adicional. Fallo cerrado (revision r1, P2-4): sin python3, sin el analizador o con cualquier salida distinta de
+# 0 del analizador (excepcion incluida) la orden se bloquea; no se degrada a las regex.
+SHELLPARSE="$(dirname "${BASH_SOURCE[0]}")/lib/git-guard-shellparse.py"
+if command -v python3 >/dev/null 2>&1 && [[ -f "$SHELLPARSE" ]]; then
+  printf '%s' "$COMMAND" | python3 -I "$SHELLPARSE"
+  RC=$?
+  if [[ $RC -ne 0 ]]; then
+    [[ $RC -eq 2 ]] || echo "BLOQUEADO: el analizador de órdenes falló (código $RC); fallo cerrado." >&2
+    exit 2
+  fi
+else
+  echo "BLOQUEADO: sin python3 o sin lib/git-guard-shellparse.py no se puede analizar la orden (fallo cerrado)." >&2
+  exit 2
+fi
+
 # Continuaciones: una barra invertida impar al final de línea une la siguiente (`git push origin \⏎main`
 # ejecuta un push a main). grep evalúa línea a línea, así que se evalúan las líneas tal cual y, además, la
 # orden con las continuaciones unidas (sin barra ni salto, como el shell). Mismo criterio en el puerto TS.
