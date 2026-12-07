@@ -209,6 +209,76 @@ const WORD_EXEC_PATH = />|(?:^|[^|])\|(?:[^|]|$)|\$\(|`|<\(|\$\{(?:\s|\||$)|prin
 
 class Unterminated extends Error {}
 
+// Índice tras la comilla invertida que cierra la abierta en k (sin cerrar => Unterminated).
+function skipBt(s: string, k: number): number {
+  const n = s.length;
+  let j = k + 1;
+  while (j < n && s[j] !== "`") j += s[j] === "\\" ? 2 : 1;
+  if (j >= n) throw new Unterminated();
+  return j + 1;
+}
+
+// Índice tras las comillas dobles abiertas en k; anida `$(...)` y comillas invertidas como el shell.
+function skipDq(s: string, k: number): number {
+  const n = s.length;
+  let j = k + 1;
+  while (j < n && s[j] !== '"') {
+    if (s[j] === "\\") j += 2;
+    else if (s[j] === "$" && s[j + 1] === "(") j = skipSub(s, j);
+    else if (s[j] === "`") j = skipBt(s, j);
+    else j++;
+  }
+  if (j >= n) throw new Unterminated();
+  return j + 1;
+}
+
+// Índice tras el `)` que cierra el `$(` de k. Comillas, anidamiento y heredocs (su cuerpo es literal).
+function skipSub(s: string, k: number): number {
+  const n = s.length;
+  let j = k + 2;
+  let depth = 1;
+  let pending: Array<[string, boolean]> = [];
+  while (j < n) {
+    const c = s[j];
+    if (c === "\\") j += 2;
+    else if (c === "'") {
+      const e = s.indexOf("'", j + 1);
+      if (e < 0) throw new Unterminated();
+      j = e + 1;
+    } else if (c === '"') j = skipDq(s, j);
+    else if (c === "`") j = skipBt(s, j);
+    else if (c === "$" && s[j + 1] === "(") j = skipSub(s, j);
+    else if (c === "(") {
+      depth++;
+      j++;
+    } else if (c === ")") {
+      depth--;
+      j++;
+      if (depth === 0) return j;
+    } else if (s.startsWith("<<", j) && !s.startsWith("<<<", j)) {
+      j += 2;
+      const strip = s[j] === "-";
+      if (strip) j++;
+      while (j < n && (s[j] === " " || s[j] === "\t")) j++;
+      const e = skipWord(s, j);
+      pending.push([s.slice(j, e).replace(/['"\\]/g, ""), strip]);
+      j = e;
+    } else if (c === "\n" && pending.length) {
+      j++;
+      for (const [delim, strip] of pending) {
+        while (j < n) {
+          const e = s.indexOf("\n", j);
+          const line = e < 0 ? s.slice(j) : s.slice(j, e);
+          j = e < 0 ? n : e + 1;
+          if ((strip ? line.replace(/^\t+/, "") : line) === delim) break;
+        }
+      }
+      pending = [];
+    } else j++;
+  }
+  throw new Unterminated();
+}
+
 // Índice tras la palabra que empieza en k (respeta comillas y barra invertida; sin cerrar => Unterminated).
 function skipWord(s: string, k: number): number {
   const n = s.length;
@@ -219,12 +289,8 @@ function skipWord(s: string, k: number): number {
       const e = s.indexOf("'", k + 1);
       if (e < 0) throw new Unterminated();
       k = e + 1;
-    } else if (c === '"') {
-      let j = k + 1;
-      while (j < n && s[j] !== '"') j += s[j] === "\\" ? 2 : 1;
-      if (j >= n) throw new Unterminated();
-      k = j + 1;
-    } else k++;
+    } else if (c === '"') k = skipDq(s, k);
+    else k++;
   }
   return k;
 }
@@ -283,7 +349,15 @@ function shellWords(s: string): string[][] {
       let j = i + 1;
       let out = "";
       while (j < n && s[j] !== '"') {
-        if (s[j] === "\\" && j + 1 < n) {
+        if (s[j] === "$" && s[j + 1] === "(") {
+          const e = skipSub(s, j);
+          out += s.slice(j, e);
+          j = e;
+        } else if (s[j] === "`") {
+          const e = skipBt(s, j);
+          out += s.slice(j, e);
+          j = e;
+        } else if (s[j] === "\\" && j + 1 < n) {
           if ('"\\$`'.includes(s[j + 1])) out += s[j + 1];
           else if (s[j + 1] !== "\n") out += s.slice(j, j + 2);
           j += 2;
@@ -328,6 +402,15 @@ function shellWords(s: string): string[][] {
       i++;
       continue;
     }
+    if (c === "`") {
+      // sustitución con comilla invertida: su contenido es otra orden; en la actual queda un marcador
+      const e = skipBt(s, i);
+      cmds.push(...shellWords(s.slice(i + 1, e - 1)));
+      buf += "$()";
+      has = true;
+      i = e;
+      continue;
+    }
     if (c === "$" && s[i + 1] === "(") {
       endCmd();
       i += 2;
@@ -355,6 +438,13 @@ function shellWords(s: string): string[][] {
       if (op.startsWith("<<") && !op.startsWith("<<<")) {
         const e = skipWord(s, k);
         pending.push([s.slice(k, e).replace(/['"\\]/g, ""), op === "<<-"]);
+        i = e;
+        continue;
+      }
+      if (op === "<<<" && k < n && !SEP.includes(s[k]) && s[k] !== "<" && s[k] !== ">") {
+        // here-string: su palabra es texto que recibe la orden (un intérprete lo ejecuta)
+        const e = skipWord(s, k);
+        for (const ws of shellWords(s.slice(k, e))) cur.push(ws.join(" "));
         i = e;
         continue;
       }
@@ -444,6 +534,18 @@ function recurseWords(words: string[], depth: number): string | null {
   return null;
 }
 
+// `env -S 'git push -f'` / `--split-string=...` vuelve a trocear la cadena y la ejecuta.
+function envSplit(words: string[], depth: number): string | null {
+  for (let j = 0; j < words.length; j++) {
+    const x = words[j];
+    const rest = words.slice(j + 1);
+    if (x === "-S" || x === "--split-string") return recurseWords(rest, depth);
+    if (x.startsWith("--split-string=")) return recurseWords([x.slice("--split-string=".length), ...rest], depth);
+    if (x.startsWith("-S") && !x.startsWith("--")) return recurseWords([x.slice(2), ...rest], depth);
+  }
+  return null;
+}
+
 function analyzeCmd(cmd: string[], depth: number, execPath: boolean): string | null {
   // una palabra con `$(` o comilla invertida (venía entre comillas dobles) ejecuta su contenido
   for (const w of cmd) {
@@ -457,7 +559,12 @@ function analyzeCmd(cmd: string[], depth: number, execPath: boolean): string | n
     const w = cmd[i];
     const b = baseName(w);
     if (ASSIGN.test(w)) continue;
+    if (w.includes("$(") || w.includes("`")) return analyzeGit(cmd.slice(i + 1)); // la sustitución puede ser git
     if (b === "git") return analyzeGit(cmd.slice(i + 1));
+    if (b === "env") {
+      const r = envSplit(cmd.slice(i + 1), depth);
+      if (r) return r;
+    }
     if (INTERPRETERS.has(b)) return recurseWords(cmd.slice(i + 1), depth);
     if (b === "echo" || b === "printf") return execPath ? recurseWords(cmd.slice(i + 1), depth) : null;
     if (WORD_WRAPPERS.has(b) || w === "-exec" || w === "-execdir") {
