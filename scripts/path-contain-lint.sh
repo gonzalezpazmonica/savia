@@ -129,8 +129,12 @@ def scan(M, st, upto, idx):
         # `nombre()` solo en la línea: la `{` o `(` de la siguiente abre la función.
         pending = bool(func_head_re.search(txt.rstrip()))
     return (tuple(tuple(f) for f in stack), tuple(loops), pending)
-EXITERS = set()  # `die`/`abort` verificadas del fichero en curso (ver exiting_funcs)
-def cut_ok(text, here):
+EXITERS = {}  # `die`/`abort` verificadas del fichero en curso: nombre -> línea de su definición (-1: librería)
+def cmd_at(words, text):
+    """¿Aparece alguna de `words` como ORDEN (inicio de orden: tras `{`, `;`, `&`, `|`, then, do,
+    else o al principio), y no como argumento de otra (`echo exit`)? El texto va enmascarado."""
+    return re.search(r'(?:^|[;&|{]|\b(?:then|do|else)\b)\s*(?:' + "|".join(words) + r')\b(?![\w.:/=\-])', text) is not None
+def cut_ok(text, here, idx):
     """Ámbito en el que `text` detiene de verdad el script, o None. `exit` vale en todo el
     fichero salvo dentro de una función con cuerpo `( … )` (solo sale del subshell);
     `die`/`abort` valen como `exit` solo si el fichero (o una librería que carga con
@@ -140,30 +144,32 @@ def cut_ok(text, here):
     frames, loops, _ = here
     subs = [f[1] for f in frames if f[0] == "sub"]
     funcs = [f[1] for f in frames if f[0] in ("func", "sub")]
-    if re.search(r'\b(?:' + "|".join(["exit"] + sorted(EXITERS)) + r')\b', text):
+    # `die`/`abort` en el nivel superior solo existen si su definición va antes de la orden.
+    ok = [n for n, d in EXITERS.items() if funcs or d <= idx]
+    if cmd_at(["exit"] + sorted(ok), text):
         return subs[-1] if subs else "G"
-    if funcs and re.search(r'\breturn\b', text):
+    if funcs and cmd_at(["return"], text):
         return funcs[-1]
-    if loops and re.search(r'\b(?:continue|break)\b', text):
+    if loops and cmd_at(["continue", "break"], text):
         return loops[-1]
     return None
-def cuts_flow(tail, ahead, here):
+def cuts_flow(tail, ahead, here, idx):
     """Ámbito en el que el fallo de la comprobación corta el flujo hacia el rm, o None."""
     t = tail.lstrip()
     if t.startswith("||"):
         r = t[2:].lstrip()
         m = re.match(r'(exit|return|die|abort|continue|break)\b', r)
         if m:
-            return cut_ok(m.group(1), here)
+            return cut_ok(m.group(1), here, idx)
         if r.startswith("{"):
-            blk = re.sub(r'\$\{[^}]*\}', '', r + " " + ahead).split("}")[0]
-            return cut_ok(blk, here)
+            blk = re.sub(r'\$\{[^}]*\}', '', r[1:] + " ; " + ahead).split("}")[0]
+            return cut_ok(blk, here, idx)
         return None
     if t.startswith("&&"):
         r = t[2:]
         if re.search(r'\brm\b', r):
             return "G"
-        return cuts_flow(r[r.find("||"):] if "||" in r else "", ahead, here)
+        return cuts_flow(r[r.find("||"):] if "||" in r else "", ahead, here, idx)
     return None
 def_re = re.compile(r'(?:\bfunction\s+(die|abort)\b\s*(?:\(\s*\))?|(?<![\w$.\-])(die|abort)\s*\(\s*\))\s*([{(])')
 _defs_cache = {}
@@ -172,13 +178,19 @@ def defs_in(path):
         _defs_cache[path] = _defs_in(path)
     return _defs_cache[path]
 def _defs_in(path):
-    """{nombre: [¿termina en exit?]} de las definiciones de die/abort de un fichero."""
+    """{nombre: [(¿termina en exit?, línea lógica)]} de las definiciones de die/abort de un fichero."""
     try:
         with open(path, encoding="utf-8") as fh:
             raw = fh.read().splitlines()
     except (UnicodeDecodeError, OSError):
         return {}
-    text = "\n".join(mask(r) for r, h in logical_lines(raw) if not h)
+    parts, starts, off = [], [], 0
+    for i, (r, h) in enumerate(logical_lines(raw)):
+        if h:
+            continue
+        m_ = mask(r) + "\n"
+        parts.append(m_); starts.append((off, i)); off += len(m_)
+    text = "".join(parts)
     out = {}
     for m in def_re.finditer(text):
         name = m.group(1) or m.group(2)
@@ -195,9 +207,11 @@ def _defs_in(path):
                 stmts = [x.strip() for x in re.split(r'[;\n]', body) if x.strip()]
                 good = bool(stmts) and not re.search(r'\breturn\b', body) \
                     and re.fullmatch(r'exit(?:\s+[\w$?\-]+)?', stmts[-1]) is not None
-        out.setdefault(name, []).append(good)
+        line = [i for o, i in starts if o <= m.start()][-1] if starts else 0
+        out.setdefault(name, []).append((good, line))
     return out
 src_re = re.compile(r'^\s*(?:source|\.)\s+(.+?)\s*(?:;|&&|\|\||$)')
+UNRESOLVED = []  # un `source` cuyo fichero no se puede resolver: podría redefinir die/abort
 def sourced(path, root, depth=0, seen=None):
     """Ficheros (bajo root) que `path` carga con source, de forma transitiva."""
     seen = seen if seen is not None else set()
@@ -212,9 +226,12 @@ def sourced(path, root, depth=0, seen=None):
             continue
         m = src_re.match(line)
         tail = re.findall(r'[\w./\-]+\.sh\b', re.sub(r'\$\{[^}]*\}|\$\w+', '', m.group(1))) if m else []
+        if m and not tail:
+            UNRESOLVED.append(path)
         if not tail:
             continue
         rel = tail[-1].lstrip("/")
+        found_ = False
         for b in (os.path.dirname(path), os.path.join(root, "scripts"),
                   os.path.join(root, "scripts", "lib"), root):
             c = os.path.realpath(os.path.join(b, rel))
@@ -222,20 +239,28 @@ def sourced(path, root, depth=0, seen=None):
                 seen.add(c); res.append(c)
                 if depth < 3:
                     res += sourced(c, root, depth + 1, seen)
+                found_ = True
                 break
+        if not found_ and not any(os.path.realpath(os.path.join(b, rel)) in seen
+                                  for b in (os.path.dirname(path), os.path.join(root, "scripts"),
+                                            os.path.join(root, "scripts", "lib"), root)):
+            UNRESOLVED.append(path)
     return res
 def exiting_funcs(path, root):
     """Subconjunto de {die, abort} que, con lo que ve este fichero (él mismo y las librerías
     que carga con source, más scripts/lib/path-contain.sh), siempre detiene el script."""
+    UNRESOLVED.clear()
     files = [path] + sourced(path, root)
+    if UNRESOLVED:
+        return {}
     lib = os.path.join(root, "scripts", "lib", "path-contain.sh")
     if os.path.isfile(lib) and os.path.realpath(lib) not in [os.path.realpath(f) for f in files]:
         files.append(lib)
     allr = {}
     for f in files:
         for n, g in defs_in(f).items():
-            allr.setdefault(n, []).extend(g)
-    return {n for n, g in allr.items() if g and all(g)}
+            allr.setdefault(n, []).extend((ok, ln if f == path else -1) for ok, ln in g)
+    return {n: min(ln for _, ln in g) for n, g in allr.items() if g and all(ok for ok, _ in g)}
 asg_a1 = re.compile(r'(?<![\w$.\-])([A-Za-z_]\w*)(?:\[[^\]]*\])?\+?=(?!=)')
 asg_a2 = re.compile(r'\$\{([A-Za-z_]\w*)(?:\[[^\]]*\])?:?=')
 asg_a3 = [re.compile(r'(?<![\w$])([A-Za-z_]\w*)(?:\+\+|--)(?![\w-])'),
@@ -243,6 +268,34 @@ asg_a3 = [re.compile(r'(?<![\w$])([A-Za-z_]\w*)(?:\+\+|--)(?![\w-])'),
 asg_a4 = re.compile(r'(?<![\w$.\-])(?:local|declare|typeset|export|readonly|read|mapfile|readarray|unset|getopts|for|select)\b([^;&|\n]*)')
 asg_a5 = re.compile(r'\bprintf\b[^;&|\n]*?\s-v\s*([A-Za-z_]\w*)')
 asg_name = re.compile(r'(?<![\w$])([A-Za-z_]\w*)\b')
+asg_ar = re.compile(r'(?<![\w$])([A-Za-z_]\w*)(?:\[[^\]]*\])?\s*(?:[-+*/%&|^]|<<|>>)?=(?!=)')
+nameref_re = re.compile(r'(?<![\w$.\-])(?:declare|local|typeset)\s+(?:-\w+\s+)*-\w*n\w*\s+([A-Za-z_]\w*)')
+NAMEREFS = set()   # variables declaradas como nameref (-n): asignarlas asigna otra variable
+FUNC_RE = [None]   # alternación compilada de FUNC_ASG
+FUNC_ASG = {}      # función del fichero -> nombres que su cuerpo asigna
+src_cmd_re = re.compile(r'(?:^|[;&|{(]|\b(?:then|do|else)\b)\s*(?:source|\.)\s')
+def namerefs(lines):
+    return {m.group(1) for r, h in lines if not h for m in nameref_re.finditer(mask(r))}
+fdef_re = re.compile(r'(?:\bfunction\s+([\w:.-]+)\s*(?:\(\s*\))?|(?<![\w$.\-])([\w:.-]+)\s*\(\s*\))\s*\{')
+def func_assigns(lines):
+    """{función: nombres que asigna su cuerpo} (ante la duda, de más) de las funciones del fichero."""
+    FUNC_RE[0] = None  # sin llamadas indirectas mientras se calculan
+    text = "\n".join(mask(r) for r, h in lines if not h)
+    flat = re.sub(r'\$\{[^}]*\}', 'V', text)
+    out = {}
+    for m in fdef_re.finditer(text):
+        depth, end = 0, None
+        for b in brace_re.finditer(flat, m.end() - 1):
+            depth += 1 if b.group(1) == "{" else -1
+            if depth == 0:
+                end = b.start(); break
+        if end is None:
+            continue
+        body = text[m.end():end]
+        names = {n for _, n in assigned(body, body)}
+        if names:
+            out.setdefault(m.group(1) or m.group(2), set()).update(names)
+    return out
 def assigned(M, L):
     """[(posición, nombre)] de todo lo que pueda reasignar una variable en la orden M.
     `*` = cualquiera (eval). Ante la duda cuenta de más: fallar cerrado."""
@@ -254,6 +307,17 @@ def assigned(M, L):
     for m in asg_a4.finditer(M):
         ev += [(m.start(), n.group(1)) for n in asg_name.finditer(m.group(1))]
     ev += [(m.start(), "*") for m in re.finditer(r'(?<![\w$.\-])eval\b', M)]
+    # `(( x = 0 ))`, `$(( x += 1 ))` y `let x = …`: asignación aritmética con espacios.
+    for a in re.finditer(r'\(\((.*?)\)\)|\blet\b([^;&|\n]*)', M):
+        seg = a.group(1) if a.group(1) is not None else a.group(2)
+        ev += [(a.start(), m.group(1)) for m in asg_ar.finditer(seg)]
+    # Un nameref asignado asigna la variable a la que apunta: cualquiera.
+    ev += [(p, "*") for p, n in list(ev) if n in NAMEREFS]
+    # Una función del fichero que asigna la variable, o un source: asignación indirecta.
+    if FUNC_RE[0]:
+        for m in FUNC_RE[0].finditer(M):
+            ev += [(m.start(), n) for n in FUNC_ASG[m.group(1)]]
+    ev += [(m.start(), "*") for m in src_cmd_re.finditer(M)]
     return ev
 def count_calls(M, L, ahead, st, idx):
     """(posición, variables, ámbito) de las comprobaciones cuyo fallo corta el flujo."""
@@ -272,13 +336,13 @@ def count_calls(M, L, ahead, st, idx):
         tail = M[e + k:]
         if re.search(r'(?:^|\s)(?:if|elif|while|until)\s+!$', pre):
             # La ventana de corte empieza en then/do y acaba en fi/done.
-            comb = tail + " " + ahead
+            comb = tail + " ; " + ahead
             th = re.search(r'\b(?:then|do)\b', comb)
             win = re.split(r'\b(?:fi|done)\b', comb[th.end():])[0] if th else ""
             # El ámbito del corte se mide con el estado en la comprobación.
-            tok = cut_ok(win, here)
+            tok = cut_ok(win, here, idx)
         elif pre == "" or pre.endswith("&&"):
-            tok = cuts_flow(tail, ahead, here)
+            tok = cuts_flow(tail, ahead, here, idx)
         else:
             tok = None
         if tok is not None:
@@ -300,6 +364,9 @@ for dp, dns, fns in os.walk(base):
             continue
         contained = []  # (variable, ámbito)
         EXITERS.clear()
+        NAMEREFS.clear(); NAMEREFS.update(namerefs(lines))
+        FUNC_ASG.clear(); FUNC_ASG.update(func_assigns(lines))
+        FUNC_RE[0] = re.compile(r'(?<![\w$.\-])(' + "|".join(map(re.escape, FUNC_ASG)) + r')(?![\w:.\-]|\s*\()') if FUNC_ASG else None
         # Solo hace falta resolver die/abort si el fichero las usa tras una comprobación.
         if any("require_contained" in r for r, _ in lines) \
                 and any(re.search(r'\b(?:die|abort)\b', r) for r, _ in lines):
@@ -316,7 +383,7 @@ for dp, dns, fns in os.walk(base):
                 # Solo cuenta una invocación real (inicio de orden; no comentario,
                 # cadena, heredoc ni argumento de echo) cuyo fallo corta el flujo
                 # hacia el rm. Un rm en la misma línea tras la comprobación cuenta.
-                ahead = " ".join(mask(x[0]) for x in lines[idx + 1:idx + 7])
+                ahead = " ; ".join(mask(x[0]) for x in lines[idx + 1:idx + 7])
                 calls = count_calls(M, line, ahead, st0, idx)
                 asg = assigned(M, line)
             def reasigna(v, lo, hi):
