@@ -138,9 +138,8 @@ plan_grant_with_fake() {
 }
 
 @test "P1 r6 (P2-1): GH bajo TMPDIR cuyo contenido es el del gh del PATH se rechaza en modo 2" {
-  # el gh del PATH es un script de texto (no un ELF): solo la comparación de contenido puede rechazar la copia
-  mkdir -p "$T/pathbin"; printf '#!/bin/sh\necho gh-del-path\n' > "$T/pathbin/gh"; chmod +x "$T/pathbin/gh"
-  export PATH="$T/pathbin:$PATH"
+  # el gh del PATH (fuera de TMPDIR, como el real) es un script de texto, no un ELF: solo la comparación de contenido puede rechazar la copia
+  export PATH="$REAL:$PATH"
   cp "$(command -v gh)" "$T/w/gh-same"; chmod +x "$T/w/gh-same"
   export GH="$T/w/gh-same"
   run bash "$SCRIPT" plan
@@ -170,7 +169,7 @@ plan_grant_with_fake() {
 }
 
 @test "P1 r6: GH que es un binario ELF se rechaza en modo 2" {
-  cp "$(command -v true)" "$T/w/gh-elf"; chmod +x "$T/w/gh-elf"
+  cp "$(command -v ls)" "$T/w/gh-elf"; chmod +x "$T/w/gh-elf"
   export GH="$T/w/gh-elf"
   run bash "$SCRIPT" plan
   [ "$status" -eq 3 ]
