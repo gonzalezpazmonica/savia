@@ -115,3 +115,90 @@ EOF
     "git log --oneline -n 3 # nota: don't force" \
     "git -c a='b c' status"
 }
+
+# Revision independiente r1 de fix1775-r3b. P1-1: dentro de "$( ... )" el heredoc es literal y las comillas dobles
+# anidadas no cierran la palabra; la forma canonica de commit/PR del frontend no puede bloquearse.
+@test "r1 P1-1: heredoc dentro de comillas dobles con comillas y apostrofos pasa; la sustitucion se analiza" {
+  expect 0 \
+    "git commit -m \"\$(cat <<'EOF'
+fix: el guard \"it's\" ok
+EOF
+)\"" \
+    "gh pr create --body \"\$(cat <<'EOF'
+Usa \"don't\" aqui
+EOF
+)\"" \
+    'git commit -m "x `echo "it'"'"'s"` y"'
+  expect 2 \
+    'echo "$(git push -f origin x)"' \
+    'git commit -m "$(git push --force origin x)"'
+}
+
+# P1-2: un here-string a un interprete es texto que se ejecuta.
+@test "r1 P1-2: here-string a sh/bash se analiza" {
+  expect 2 \
+    'sh <<< "git push -f"' \
+    "bash <<< 'git -c a=\"b c\" push --force origin x'" \
+    'zsh <<< "git push origin :main"'
+  expect 0 \
+    'sh <<< "git push origin agent/x"' \
+    'cat <<< "git push -f"'
+}
+
+# P2-1: formas que ejecutan texto sin pasar por un interprete con -c.
+@test "r1 P2-1: env -S y primera palabra con sustitucion" {
+  expect 2 \
+    'env -S "git push -f"' \
+    'env -S"git push -f"' \
+    'env --split-string="git push -f"' \
+    '"$(which git)" push -f' \
+    '`which git` push --force'
+  expect 0 \
+    'env -S "git push origin agent/x"' \
+    '"$(which git)" push origin agent/x' \
+    'env FOO=1 git status'
+}
+
+# P2-3: casos legitimos que la ronda anterior quito del test sin motivo. El hook bash los deja pasar; el respaldo
+# de regex del puerto TS ya los bloqueaba en la base (asimetria previa PAR-tsonly, no un recorte de esta rama).
+@test "r1 P2-3: menciones en mensajes de commit pasan en bash; asimetria TS declarada" {
+  local c1='git commit -m "mención de git push --force en texto"'
+  local c2="git commit -m \"\$(cat <<'EOF'
+it's a message about git push -f
+EOF
+)\""
+  [[ "$(bash_code .claude/hooks "$c1")" == 0 ]]
+  [[ "$(bash_code .opencode/hooks "$c1")" == 0 ]]
+  [[ "$(bash_code .claude/hooks "$c2")" == 0 ]]
+  [[ "$(bash_code .opencode/hooks "$c2")" == 0 ]]
+  if [[ -n "$TS_RUNTIME" ]]; then
+    # PAR-tsonly: el TS es mas estricto aqui (mismo comportamiento que la base bd986bfbf); si deja de serlo, mejor.
+    [[ "$(ts_code "$c1")" == 2 ]]
+    [[ "$(ts_code "$c2")" == 2 ]]
+  fi
+}
+
+# P2-4: el hook bash falla cerrado si el analizador no se puede ejecutar o falla.
+fake_hooks() { # dir: copia del hook con enlaces a lib
+  mkdir -p "$1/lib"
+  cp "$REPO_ROOT/.claude/hooks/block-force-push.sh" "$1/"
+  local f
+  for f in "$REPO_ROOT"/.claude/hooks/lib/*; do ln -sf "$f" "$1/lib/$(basename "$f")"; done
+}
+
+@test "r1 P2-4: si el analizador sale con error distinto de 2, bloquea" {
+  fake_hooks "$TMPDIR/h"
+  rm -f "$TMPDIR/h/lib/git-guard-shellparse.py"
+  printf 'import sys\nsys.exit(1)\n' >"$TMPDIR/h/lib/git-guard-shellparse.py"
+  jq -nc '{tool_name: "Bash", tool_input: {command: "git status"}}' >"$TMPDIR/in.json"
+  run bash "$TMPDIR/h/block-force-push.sh" <"$TMPDIR/in.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "r1 P2-4: sin el analizador, bloquea" {
+  fake_hooks "$TMPDIR/h"
+  rm -f "$TMPDIR/h/lib/git-guard-shellparse.py"
+  jq -nc '{tool_name: "Bash", tool_input: {command: "git status"}}' >"$TMPDIR/in.json"
+  run bash "$TMPDIR/h/block-force-push.sh" <"$TMPDIR/in.json"
+  [ "$status" -eq 2 ]
+}
