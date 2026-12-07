@@ -45,7 +45,8 @@ root = sys.argv[1]
 # INLINE: el patrón de Claude Code (admite saltos de línea en la orden) más la forma de
 # comillas invertidas dobles (!``orden con `x` ``), que Claude Code NO ejecuta (su [^`]+
 # exige que tras la comilla no venga otra); se marca por precaución. Se aplica con re.M.
-INLINE = re.compile(r'(?:^|(?<=\s))!`[^`]+`|(?:^|\s)!(`+)(?!`).+?(?<!`)\1(?!`)', re.M)
+# El \s de JavaScript incluye U+FEFF y el de Python no: se añade a mano para no quedar más estrecho que Claude Code.
+INLINE = re.compile(r'(?:^|(?<=[\s﻿]))!`[^`]+`|(?:^|[\s﻿])!(`+)(?!`).+?(?<!`)\1(?!`)', re.M)
 # Fence de ejecución en cualquier posición de la línea, como el patrón de Claude Code.
 EXEC_FENCE = re.compile(r'(?:`{3,}|~{3,})!')
 
@@ -64,7 +65,9 @@ for base in (".claude/skills", ".claude/commands"):
                 continue  # ilegible: no se puede analizar
             analizados += 1
             rel = os.path.relpath(path, root)
-            lines = text.splitlines()
+            # split("\n") y no splitlines(): este parte también en \x0c, \x85 y otros, y desplazaría
+            # la línea del fence respecto a la del inline (que cuenta solo \n).
+            lines = text.split("\n")
             marcadas = set()
             for n, line in enumerate(lines, 1):
                 if EXEC_FENCE.search(line):
