@@ -10,9 +10,10 @@ setup() {
   S453="$SPECS/SE-453-gate-result-contract.spec.md"
 }
 
-# Texto de la sección «## Enmienda 2026-12-01 …» hasta el siguiente encabezado de nivel 2.
+# Texto de TODAS las secciones «## Enmienda 2026-12-01 …» (una spec puede tener varias el mismo día),
+# cada una hasta el siguiente encabezado de nivel 2.
 enmienda() {
-  awk '/^## Enmienda 2026-12-01/{on=1; print; next} on && /^## /{exit} on{print}' "$1"
+  awk '/^## Enmienda 2026-12-01/{on=1; print; next} /^## /{on=0} on{print}' "$1"
 }
 
 @test "SE-530 E-1: la afirmación sobre quién produce pruebas_base coincide con la orden citada" {
