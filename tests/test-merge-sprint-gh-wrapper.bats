@@ -11,7 +11,7 @@ setup() {
   export T REAL TMPDIR="$BATS_TEST_TMPDIR"
   export HOME="$T/home"
   export MERGE_SPRINT_TEST_MODE=2 MERGE_SPRINT_HOME="$T/state" MERGE_SPRINT_RESYNC=0
-  unset MERGE_SPRINT_EXTERNAL_BIN MERGE_SPRINT_QUEUE GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GH_CONFIG_DIR
+  unset MERGE_SPRINT_EXTERNAL_BIN MERGE_SPRINT_QUEUE GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GH_CONFIG_DIR XDG_CONFIG_HOME
   SCRIPT="$T/repo/scripts/merge-sprint.sh"
   cp scripts/merge-sprint.sh scripts/merge-sprint-policy.py scripts/derived.sh scripts/derived-paths.txt \
     scripts/risk-tier.py scripts/f5-state.sh scripts/merge-registry-resolve.py "$T/repo/scripts/"
@@ -138,6 +138,9 @@ plan_grant_with_fake() {
 }
 
 @test "P1 r6 (P2-1): GH bajo TMPDIR cuyo contenido es el del gh del PATH se rechaza en modo 2" {
+  # el gh del PATH es un script de texto (no un ELF): solo la comparación de contenido puede rechazar la copia
+  mkdir -p "$T/pathbin"; printf '#!/bin/sh\necho gh-del-path\n' > "$T/pathbin/gh"; chmod +x "$T/pathbin/gh"
+  export PATH="$T/pathbin:$PATH"
   cp "$(command -v gh)" "$T/w/gh-same"; chmod +x "$T/w/gh-same"
   export GH="$T/w/gh-same"
   run bash "$SCRIPT" plan
@@ -160,14 +163,14 @@ plan_grant_with_fake() {
   chmod +x "$T/w/gh"
   plan_grant_with_fake
   export GH="$T/w/gh"
-  run env GH_TOKEN=t1 GITHUB_TOKEN=t2 GH_ENTERPRISE_TOKEN=t3 GH_CONFIG_DIR="$REAL/cfg" bash "$SCRIPT" run
+  run env GH_TOKEN=t1 GITHUB_TOKEN=t2 GH_ENTERPRISE_TOKEN=t3 GH_CONFIG_DIR="$REAL/cfg" XDG_CONFIG_HOME="$REAL/cfg" bash "$SCRIPT" run
   [ -s "$T/w/env.log" ]
-  if grep -E '^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GH_CONFIG_DIR)=' "$T/w/env.log"; then return 1; fi
+  if grep -E '^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GH_CONFIG_DIR|XDG_CONFIG_HOME)=' "$T/w/env.log"; then return 1; fi
   grep -qx "HOME=$MERGE_SPRINT_HOME" "$T/w/env.log"
 }
 
-@test "P1 r6: GH que es un binario ELF (copia del gh real) se rechaza en modo 2" {
-  cp "$(command -v gh)" "$T/w/gh-elf"; chmod +x "$T/w/gh-elf"
+@test "P1 r6: GH que es un binario ELF se rechaza en modo 2" {
+  cp "$(command -v true)" "$T/w/gh-elf"; chmod +x "$T/w/gh-elf"
   export GH="$T/w/gh-elf"
   run bash "$SCRIPT" plan
   [ "$status" -eq 3 ]
