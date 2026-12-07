@@ -342,6 +342,16 @@ _ratchet_env() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"❌ Fail-open ratchet"* ]]
 }
+@test "r5 P2: con la lista base de la rama base vacía, cualquier entrada de la PR es alta y falla" {
+  _ratchet_env
+  : > "$R/base-ref.baseline"
+  printf 'FOa\nFOb\n' > "$R/pr.baseline"
+  CI_BASELINE_DIR="$B" HOOK_BENCH_REPORT="$R/hb.md" LINT_FAIL_OPEN_BASELINE="$R/pr.baseline" \
+    LINT_FAIL_OPEN_BASE_FILE="$R/base-ref.baseline" run bash "$REPO/scripts/ci-extended-checks.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ Fail-open ratchet"* ]]
+  [[ "$output" == *"FOa"* && "$output" == *"FOb"* ]]
+}
 @test "r3 P2: una lista base que solo encoge respecto a la rama base pasa el ratchet" {
   _ratchet_env
   git -C "$REPO" show HEAD:scripts/lint-fail-open.baseline > "$R/base-ref.baseline"
