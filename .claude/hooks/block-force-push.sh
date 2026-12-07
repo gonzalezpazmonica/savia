@@ -150,6 +150,7 @@ if printf '%s\n' "$COMMAND" | grep -E "$EXEC_PATH" > /dev/null; then
     "${G}push[[:space:]]+(.*[[:space:]])?(--force|--mirror|-[A-Za-z]*f[A-Za-z]*)([[:space:]]|\$)" \
     "${G}push[[:space:]]+(.*[[:space:]:\"'])?\\+[^[:space:]]" \
     "${G}push[[:space:]]+(.*[[:space:]])?origin[[:space:]]+(main|master)([^[:alnum:]_./-]|\$)" \
+    "${G}push[[:space:]]+([^;&|]*([[:space:]:+\"']|heads/|refs/remotes/[^/[:space:]]+/))?(main|master)([^[:alnum:]_./-]|\$)" \
     "${G}reset[[:space:]]+--hard" \
     "${G}push[[:space:]]+.*--delete[[:space:]]+origin[[:space:]]+main" \
     "${G}checkout[[:space:]]+--force" \
