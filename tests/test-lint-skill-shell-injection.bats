@@ -186,6 +186,21 @@ teardown() { rm -rf "$R"; }
   [[ "$output" == *"pc.md:2"* ]]
 }
 
+@test "orden inline precedida de U+FEFF falla (el \\s de JavaScript lo incluye)" {
+  printf 'x \357\273\277!`id`\n' > "$R/.claude/commands/pd.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"pd.md:1"* ]]
+}
+
+@test "un salto de pagina previo no desplaza la linea ni el texto del hallazgo" {
+  printf 'a\014b\n!`id`\n' > "$R/.claude/commands/pe.md"
+  run bash "$LINT" --root "$R"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'pe.md:2:!`id`'* ]]
+  [ "$(grep -c 'pe.md:' <<<"$output")" -eq 1 ]
+}
+
 @test "main (el repo real) pasa" {
   run bash "$LINT" --root "$REPO"
   [ "$status" -eq 0 ]
