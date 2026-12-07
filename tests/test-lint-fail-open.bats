@@ -352,6 +352,15 @@ _ratchet_env() {
   [[ "$output" == *"❌ Fail-open ratchet"* ]]
   [[ "$output" == *"FOa"* && "$output" == *"FOb"* ]]
 }
+@test "r6 P2: si el comparador falla (lista de la PR ilegible), el ratchet falla cerrado" {
+  _ratchet_env
+  printf 'FOa\n' > "$R/base-ref.baseline"
+  CI_BASELINE_DIR="$B" HOOK_BENCH_REPORT="$R/hb.md" LINT_FAIL_OPEN_BASELINE="$R/no-existe.baseline" \
+    LINT_FAIL_OPEN_BASE_FILE="$R/base-ref.baseline" run bash "$REPO/scripts/ci-extended-checks.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"❌ Fail-open ratchet"* ]]
+  [[ "$output" != *"✅ Fail-open ratchet"* ]]
+}
 @test "r3 P2: una lista base que solo encoge respecto a la rama base pasa el ratchet" {
   _ratchet_env
   git -C "$REPO" show HEAD:scripts/lint-fail-open.baseline > "$R/base-ref.baseline"
