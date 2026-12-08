@@ -197,7 +197,9 @@ function blankEchoMentions(cmd: string): string {
 // (tests/hooks/test-block-force-push-tokenizer.bats).
 const MAX_DEPTH = 5;
 const SEP = ";&|()`\n";
-const INTERPRETERS = new Set(["sh", "bash", "zsh", "dash", "ksh", "tcsh", "csh", "fish", "ash", "eval", "su", "ssh", "script"]);
+const INTERPRETERS = new Set([
+  "sh", "bash", "zsh", "dash", "ksh", "tcsh", "csh", "fish", "ash", "rbash", "mksh", "yash", "eval", "su", "ssh", "script",
+]);
 const WORD_WRAPPERS = new Set([
   "env", "command", "builtin", "sudo", "doas", "pkexec", "runuser", "nohup", "time", "exec", "xargs", "nice",
   "ionice", "stdbuf", "setsid", "timeout", "strace", "ltrace", "unbuffer", "watch", "flock", "chroot", "find",
@@ -215,7 +217,10 @@ const WORD_EXEC_PATH = />|(?:^|[^|])\|(?:[^|]|$)|<\(|\$\{(?:\s|\||$)|printf\s+["
 // Mismo criterio que .claude/hooks/lib/git-guard-shellparse.py. Defensa de fondo: la protección de main en GitHub ya
 // prohíbe el force push y el borrado, también a los administradores; el guard protege el resto de ramas y adelanta el error.
 const MARK = "\u0000";
-const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "tcsh", "csh", "fish", "ash"]);
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "tcsh", "csh", "fish", "ash", "rbash", "mksh", "yash"]);
+// Argumentos que significan «lee el programa de la entrada estándar» (`sh -`, `bash /dev/stdin`).
+const STDIN_PATHS = new Set(["-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"]);
+const SOURCERS = new Set(["source", "."]);
 // ssh: opciones que consumen el argumento siguiente (el primer no-opción restante es el host; lo demás, la orden remota).
 const SSH_VALUE_OPTS = new Set("bcDEeFIiJLlmOopQRSWw".split(""));
 const OPAQUE_MSG =
@@ -664,12 +669,17 @@ const stdinFlags = (cmd: Cmd, from: number): Array<boolean | undefined> =>
 // Un shell que leerá la entrada estándar como programa (`| sh`, `| bash -s`, `| xargs sh`, sin -c ni script).
 function readsStdinShell(cmd: Cmd): boolean {
   for (let i = 0; i < cmd.length; i++) {
+    if (cmd.stdin?.has(i)) continue;
+    if (SOURCERS.has(baseName(cmd[i])) && cmd.slice(0, i).every((x, k) => cmd.stdin?.has(k) || ASSIGN.test(x) || WORD_WRAPPERS.has(baseName(x)))) {
+      const sfs = stdinFlags(cmd, i + 1);
+      return !cmd.slice(i + 1).some((a, k) => sfs[k] === undefined && !STDIN_PATHS.has(a));
+    }
     if (!SHELLS.has(baseName(cmd[i]))) continue;
     const args = cmd.slice(i + 1);
     const sf = stdinFlags(cmd, i + 1);
     if (cmd.slice(0, i).some((x) => baseName(x) === "xargs")) return true;
     if (args.some((a, k) => sf[k] === undefined && cFlag(a))) return false;
-    const pos = args.filter((a, k) => sf[k] === undefined && !isOpt(a));
+    const pos = args.filter((a, k) => sf[k] === undefined && !isOpt(a) && !STDIN_PATHS.has(a));
     return pos.length === 0 || args.includes("-s");
   }
   return false;
@@ -714,6 +724,16 @@ function envSplit(words: string[], depth: number): string | null {
 }
 
 function analyzeCmd(cmd: Cmd, depth: number, execPath: boolean, reader = false): string | null {
+  if (reader && execPath && cmd.stdin && cmd.stdin.size > 0) {
+    // productor de texto distinto de echo/printf (`cat <<< "$c" | sh`, `tee <<< ..`, `cut ..`): su here-string o
+    // heredoc llega a un shell por la tubería
+    const own = cmd.filter((_, k) => !cmd.stdin!.has(k));
+    if (!own.some((x) => INTERPRETERS.has(baseName(x)))) {
+      if ([...cmd.stdin.values()].some((o) => o)) return OPAQUE_MSG;
+      const r = recurseWords(cmd.filter((_, k) => cmd.stdin!.has(k)), depth);
+      if (r) return r;
+    }
+  }
   let wrapped = false;
   for (let i = 0; i < cmd.length; i++) {
     const w = cmd[i];
