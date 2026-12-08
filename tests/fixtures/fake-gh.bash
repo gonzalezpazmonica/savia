@@ -47,6 +47,29 @@ GH
   fake_gh_collab otra-persona User admin
 }
 
+# g2_make_gate DIR [PYBIN] — copia de la puerta real en DIR/scripts, con sus rutas fijas reescritas.
+# La puerta de producción no lee ninguna variable que cambie qué se ejecuta (HOLD #1796 r3 P1):
+# los tests no se lo piden; reescriben en SU copia los directorios de ayudantes.
+#   - validador: TOOL_DIRS pasa a (gh falso, /usr/bin, /usr/local/bin); git sigue siendo el real.
+#   - con PYBIN: la puerta busca python3 solo en PYBIN (para sustituir al validador por un falso).
+# Deja G2_GATE (ruta de la copia). Requiere fake_gh_install antes.
+g2_make_gate() {
+  local d="$1" pybin="${2:-}" repo
+  repo="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  mkdir -p "$d/scripts/lib"
+  cp "$repo/scripts/pre-tribunal-gates.sh" "$repo/scripts/savia-env.sh" "$d/scripts/"
+  cp -r "$repo/scripts/lib/." "$d/scripts/lib/"
+  sed -i "s|^TOOL_DIRS = .*|TOOL_DIRS = (\"$FAKE_GH_BIN\", \"/usr/bin\", \"/usr/local/bin\")|" "$d/scripts/lib/g2_github_reviewer.py"
+  grep -q "^TOOL_DIRS = (\"$FAKE_GH_BIN\"" "$d/scripts/lib/g2_github_reviewer.py" || return 1
+  if [[ -n "$pybin" ]]; then
+    sed -i "s|for c in /usr/bin/python3 /usr/local/bin/python3; do|for c in $pybin/python3; do|" "$d/scripts/pre-tribunal-gates.sh"
+    grep -q "for c in $pybin/python3; do" "$d/scripts/pre-tribunal-gates.sh" || return 1
+  fi
+  git -C "$d" init -q
+  git -C "$d" remote add origin "$(printf 'https://%s/%s/%s.git' github.com org-test repo-test)"
+  G2_GATE="$d/scripts/pre-tribunal-gates.sh"; export G2_GATE
+}
+
 fake_gh_perm() {  # handle permiso [tipo]
   local h="$1" perm="$2" type="${3:-User}"
   jq -cn --arg h "$h" --arg p "$perm" --arg t "$type" \
