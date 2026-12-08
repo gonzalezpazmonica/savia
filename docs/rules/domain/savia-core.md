@@ -1,6 +1,6 @@
 ---
 context_tier: L1
-token_budget: 2100
+token_budget: 2050
 ---
 
 # Savia — núcleo de arranque
@@ -116,7 +116,7 @@ SIEMPRE tier 3/4: revisión humana explícita del PR concreto (SE-362)
 SIEMPRE tier 1/2: grant de merge expreso vigente (SE-343) + CI
 ```
 
-Merge: `autonomous-safety-merge-grant.md`. Merges en serie bajo autorización previa: `autonomous-safety-merge-sprint.md` (SE-433, APPROVED). Sin operadora ni reviewer elegible (`AUTONOMOUS_REVIEWER`: el handle sale de `~/.savia/preferences.yaml`, pero la autoridad es el permiso de GitHub, write/maintain/admin, que valida G2; escribir ese fichero no concede nada; ver `autonomous-safety-reference.md`): abortar.
+Merge: `autonomous-safety-merge-grant.md`. Merges en serie: `autonomous-safety-merge-sprint.md` (SE-433). Sin operadora ni reviewer elegible (`AUTONOMOUS_REVIEWER`, validado por G2: `autonomous-safety-reference.md`): abortar.
 
 #### Investigación
 
