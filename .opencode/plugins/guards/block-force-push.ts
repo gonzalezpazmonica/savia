@@ -170,10 +170,47 @@ function pushOutsideAllowlist(raw: string): boolean {
   return !(m && !m[1].includes(".."));
 }
 
+// ── Syntactic trigger (PR #1775, Codex P1) ──────────────────────────────────────────────────────────────────────
+// The text need not contain "push" (`git p${x}ush`, `git "pu"sh`, `git $(echo push)`). Wherever `git` appears as a
+// word, its SUBCOMMAND (after the global options `-C <path>`, `-c k=v`, `--git-dir …`, `--opt`) must be a literal
+// word [a-z0-9-]; anything else (`$`, backtick, quotes, backslash, `{`, undeterminable) is blocked. Values are never
+// re-analysed. Checked on the raw command and on the command without quotes/backslashes (`gi""t p${x}ush`).
+// Accepted cost: `git $SUB` and the like are forbidden for agents. Same rule as git_sub_literal in the bash hook.
+const GIT_WORD = /(?:^|[^A-Za-z0-9_.-])git(?:\s|$)/;
+const GIT_OPT_ARG = /^\s*(?:-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env)\s+(?:"[^"]*"|'[^']*'|[^\s"'])+/;
+const GIT_OPT = /^\s*-\S*/;
+const GIT_SUB = /^\s*([^\s;&|()<>]*)/;
+
+function gitSubLiteral(text: string): boolean {
+  let rest = text;
+  for (;;) {
+    const m = GIT_WORD.exec(rest);
+    if (!m) return true;
+    rest = rest.slice(m.index + m[0].length);
+    for (;;) {
+      const o = GIT_OPT_ARG.exec(rest) ?? GIT_OPT.exec(rest);
+      if (!o) break;
+      rest = rest.slice(o[0].length);
+    }
+    const tok = GIT_SUB.exec(rest)?.[1] ?? "";
+    // Quotes or backtick only after the word (prose: `git log`, "git add"); in the middle, before it, or with no word
+    // (`"pu"sh`, `pu"sh`, backtick-echo, `""`) it is blocked.
+    // Characters that build or expand a word: $ ` " ' \ { } * ? [ ] ~ (the glob `pus?` matches a file named push).
+    // Other symbols (`!`, `/`, `=`…) cannot form a subcommand and are not inspected.
+    if (tok !== "" && !/^[^$`"'\\{}*?[\]~]+[`"'\\]*$/.test(tok)) return false;
+  }
+}
+
 export async function blockForcePush(input: ToolInput, output: ToolOutput): Promise<void> {
   if (extractToolName(input) !== "bash") return;
   const raw = extractCommand(input, output);
   if (!raw) return;
+  if (!gitSubLiteral(raw) || !gitSubLiteral(raw.replace(/\\\n/g, "").replace(/['"\\]/g, ""))) {
+    throw new Error(
+      "BLOCKED [force-push]: the git subcommand must be literal (no $, quotes, backslashes, braces or globs; PR #1775). " +
+        "'git $SUB', 'git p${x}ush', 'git \"pu\"sh' and 'git $(…)' are not allowed: write the subcommand as is.",
+    );
+  }
   if (hasPush(raw) || hasPush(raw.replace(/\\\n/g, "").replace(/['"\\]/g, ""))) {
     if (pushOutsideAllowlist(raw)) throw new Error(`BLOCKED [force-push]: push outside the allowlist (PR #1775). ${PUSH_FORMS}`);
     return; // the whole command is the literal push: nothing else can be in it

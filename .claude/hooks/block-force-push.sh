@@ -63,6 +63,41 @@ push_in() { # texto: ¿contiene «push» sin distinguir mayúsculas?
 }
 NORM="${COMMAND//\\$'\n'/}"
 NORM="${NORM//[\'\"\\]/}"
+
+# Disparador sintáctico (PR #1775, P1 de Codex): el texto no tiene por qué contener «push» (`git p${x}ush`,
+# `git "pu"sh`, `git $(echo push)`). Sin volver a analizar valores: en cualquier lugar donde `git` aparezca como
+# palabra, el SUBCOMANDO (tras las opciones globales `-C <ruta>`, `-c k=v`, `--git-dir …`, `--opt`) tiene que ser una
+# palabra literal [a-z0-9-]; si contiene `$`, comillas invertidas, comillas, barra invertida o `{`, o no es esa
+# palabra, se bloquea. Se mira la orden cruda y la orden sin comillas ni barras (`gi""t p${x}ush`).
+# Coste aceptado: `git $SUB` y parecidos quedan prohibidos para los agentes. Mismo criterio en el puerto TS.
+git_sub_literal() { # texto: 0 si todo subcomando de git es literal
+  local rest="$1" tok
+  local _GIT_WORD='(^|[^[:alnum:]_.-])git([[:space:]]|$)'
+  local _OPT_ARG='^[[:space:]]*(-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env)[[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:]"'"'"'])+'
+  local _OPT='^[[:space:]]*-[^[:space:]]*'
+  local _SUB='^[[:space:]]*([^[:space:];&|()<>]*)'
+  local _TOK_OK=$'^[^]$`"\'\\\\{}*?[~]+[`"\'\\\\]*$'
+  while [[ "$rest" =~ $_GIT_WORD ]]; do
+    rest="${rest#*"${BASH_REMATCH[0]}"}"
+    while [[ "$rest" =~ $_OPT_ARG ]] || [[ "$rest" =~ $_OPT ]]; do
+      rest="${rest#"${BASH_REMATCH[0]}"}"
+    done
+    if [[ "$rest" =~ $_SUB ]]; then
+      tok="${BASH_REMATCH[1]}"
+      # Comillas o comilla invertida solo detrás de la palabra (prosa: «`git log`», «"git add"»); en medio, delante o
+      # sin palabra (`"pu"sh`, `pu"sh`, `` `echo push` ``, `""`) se bloquea.
+      # Caracteres que construyen o expanden una palabra: $ ` " ' \ { } * ? [ ] ~ (el glob `pus?` casa con un fichero
+      # llamado push). Los demás símbolos (`!`, `/`, `=`…) no pueden formar un subcomando y no se miran.
+      [[ -z "$tok" || "$tok" =~ $_TOK_OK ]] || return 1
+    fi
+  done
+  return 0
+}
+if ! git_sub_literal "$COMMAND" || ! git_sub_literal "$NORM"; then
+  echo "BLOQUEADO: el subcomando de git tiene que ser literal (sin \$, comillas, barras invertidas, llaves ni comodines; PR #1775). No se admite 'git \$SUB', 'git p\${x}ush', 'git \"pu\"sh' ni 'git \$(…)': escribe el subcomando tal cual." >&2
+  exit 2
+fi
+
 if push_in "$COMMAND" || push_in "$NORM"; then
   if [[ "$COMMAND" =~ $PUSH_ALLOW ]]; then
     # «..» en el destino abriría otra rama (agent/../main): la lista lo excluye aparte (ERE no tiene lookahead).

@@ -97,6 +97,62 @@ check() {
   [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
 }
 
+@test "disparador: el subcomando de git tiene que ser literal; si no, se bloquea (clase evasión del disparador)" {
+  local x='${x}' y='$y'
+  check 2 \
+    "git p${x}ush --force origin agent/x" \
+    'git "pu"sh -f origin agent/x' \
+    'git pu\sh -f origin agent/x' \
+    'git $(echo push) -f' \
+    'git ${C} -f' \
+    "cd /r && git -C /x p${y} -f" \
+    "env git p${x}ush" \
+    'git `echo push` -f' \
+    "git -c k=v p${x}ush -f" \
+    'git -C "$d" $SUB origin agent/x' \
+    'sudo git $SUB' \
+    'xargs git ${SUB}' \
+    'ls; git $SUB -f' \
+    'true || git "$SUB"' \
+    '(git ${S}ubc)' \
+    "git 'pu'sh -f" \
+    'gi""t p${x}ush -f' \
+    'git status && git $S --force' \
+    'git pus? -f origin agent/x' \
+    'git pu* -f' \
+    'git p[u]sh -f' \
+    'git ~/x -f'
+  [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
+}
+
+@test "disparador: lo literal sigue pasando (la expansión en un argumento no es el subcomando)" {
+  check 0 \
+    'git status' \
+    'git -C /r log --oneline -1' \
+    'git commit -m "texto con $VAR"' \
+    'git -C "$REPO" status' \
+    'git log --format=%H -n 1' \
+    'git diff --stat && git add -A' \
+    'echo $HOME' \
+    'ls "$DIR" | wc -l' \
+    'FOO=$(date) make test' \
+    'git push origin agent/x' \
+    'cd /r && git -C /x push -u origin HEAD:agent/x 2>&1 | tail -3'
+  [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
+}
+
+@test "disparador: el mensaje dice que el subcomando de git tiene que ser literal" {
+  jq -nc --arg c 'git $SUB -f' '{tool_name: "Bash", tool_input: {command: $c}}' >"$TMPDIR/in.json"
+  run bash "$HOOK_ROOT/.claude/hooks/block-force-push.sh" <"$TMPDIR/in.json"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"subcomando de git"* && "$output" == *"literal"* ]]
+  if [[ -n "$TS_RUNTIME" ]]; then
+    run env SAVIA_GUARD_CMD='git $SUB -f' $TS_RUNTIME "$RUNNER" "$REPO_ROOT/.opencode/plugins/guards/block-force-push.ts" blockForcePush
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"git subcommand must be literal"* ]]
+  fi
+}
+
 @test "el analizador de shell y su recursión ya no existen" {
   [[ ! -e "$HOOK_ROOT/.claude/hooks/lib/git-guard-shellparse.py" ]]
   [[ ! -e "$HOOK_ROOT/.claude/hooks/lib/git-guard-shellparse.test.py" ]]
