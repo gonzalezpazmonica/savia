@@ -116,3 +116,65 @@ JSON
   echo "huérfanos: $output"
   [ -z "$output" ]
 }
+
+# ── lint fail-open FO4: líneas ilegibles en la salida de un gate ────────────────
+# Un hook que escribe basura (no JSON) con rc 0 no puede dar un resultado limpio
+# (NEUTRO) sin aviso: el barrido cuenta las líneas ilegibles, avisa por stderr y lo
+# clasifica ERROR.
+
+_sweep_fixture() {
+  local d="$BATS_TEST_TMPDIR/fx"
+  mkdir -p "$d/.claude/hooks"
+  printf '#!/usr/bin/env bash\ncat >/dev/null\n%s\n' "$1" > "$d/.claude/hooks/h.sh"
+  jq -n '{hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"bash .claude/hooks/h.sh"}]}]}}' \
+    > "$d/.claude/settings.json"
+  echo "$d"
+}
+
+@test "salida con línea basura y rc 0 no da NEUTRO limpio: ERROR con recuento y aviso" {
+  local d; d="$(_sweep_fixture "echo 'esto no es json'")"
+  run bash -c "bash '$SWEEP' --root '$d' 2>'$BATS_TEST_TMPDIR/err'"
+  [ "$status" -eq 0 ]
+  ! grep -q $'\tNEUTRO\t' <<< "$output"
+  grep -q $'\tERROR\trc=0 ilegibles=1' <<< "$output"
+  grep -qi 'ilegible' "$BATS_TEST_TMPDIR/err"
+}
+
+@test "JSON por líneas con una línea basura mantiene la decisión y cuenta la ilegible" {
+  local d; d="$(_sweep_fixture "printf '%s\n%s\n' '{\"decision\":\"block\"}' 'basura'")"
+  run bash -c "bash '$SWEEP' --root '$d' 2>/dev/null"
+  grep -q $'\tBLOQUEA\trc=0 decision=block ilegibles=1' <<< "$output"
+}
+
+@test "salida vacía sigue siendo NEUTRO (sin líneas ilegibles)" {
+  local d; d="$(_sweep_fixture ":")"
+  run bash -c "bash '$SWEEP' --root '$d' 2>/dev/null"
+  grep -q $'\tNEUTRO\trc=0$' <<< "$output"
+}
+
+# ── r1 P1-1: ni un anidamiento profundo ni un clasificador roto dejan una fila vacía ──
+
+@test "anidamiento profundo (RecursionError) no deja la fila sin clase y el --compare sigue viendo el PERMITE" {
+  local d; d="$(_sweep_fixture "printf '{\"decision\": \"allow\", \"x\": '; head -c 200000 /dev/zero | tr '\\0' '['")"
+  run bash -c "bash '$SWEEP' --root '$d' 2>/dev/null"
+  [ "$status" -eq 0 ]
+  [ "$(wc -l <<< "$output")" -eq 4 ]
+  while IFS=$'\t' read -r _h _i _in cls _rest; do
+    [[ "$cls" =~ ^(BLOQUEA|NEUTRO|PERMITE|ERROR)$ ]]
+  done <<< "$output"
+  printf '%s\n' "$output" > "$BATS_TEST_TMPDIR/deep.tsv"
+  : > "$BATS_TEST_TMPDIR/vacia.tsv"
+  run bash "$SWEEP" --compare "$BATS_TEST_TMPDIR/vacia.tsv" --from "$BATS_TEST_TMPDIR/deep.tsv"
+  [ "$status" -eq 1 ]
+}
+
+@test "si el clasificador muere, la fila sale ERROR clasificador y no vacía" {
+  local d; d="$(_sweep_fixture ":")"
+  mkdir -p "$BATS_TEST_TMPDIR/shim"
+  # Solo el clasificador muere; la limpieza (safe_rm_rf -> safe_rmtree.py) usa el python3 real.
+  printf '#!/bin/sh\ncase "$*" in *safe_rmtree.py*) exec %s "$@";; esac\nexit 3\n' "$(command -v python3)" > "$BATS_TEST_TMPDIR/shim/python3"
+  chmod +x "$BATS_TEST_TMPDIR/shim/python3"
+  run bash -c "PATH='$BATS_TEST_TMPDIR/shim:$PATH' bash '$SWEEP' --root '$d' 2>/dev/null"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c $'\tERROR\tclasificador' <<< "$output")" -eq 4 ]
+}

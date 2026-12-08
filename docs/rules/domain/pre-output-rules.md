@@ -33,7 +33,7 @@ Diferencia clave respecto a los hooks existentes:
 | POR-002 | `write,edit` | `remind` | `\$CLAUDE_PROJECT_DIR\b` | Usa `$SAVIA_WORKSPACE_DIR` (via `scripts/savia-env.sh`). `CLAUDE_PROJECT_DIR` rompe bajo OpenCode. Ref: SPEC-127 | `mkdir -p "$CLAUDE_PROJECT_DIR/output"` |
 | POR-003 | `bash` | `block` | `git\s+commit.*#\s*(on\s+)?branch\s+(main\|master)\|git\s+commit.*&&.*main\|checkout\s+(main\|master).*&&.*git\s+commit` | git commit directo en main/master. Usa feature branch. Ref: Rule #13 | `git checkout main && git commit -m "fix"` |
 | POR-004 | `bash,write,edit` | `block` | `terraform\s+apply(?!\s+(--help\|-help\|-h\b\|.*-auto-approve.*-target.*test))` | terraform apply requiere aprobación humana en PRE/PRO. Ref: Rule #10 | `terraform apply -var-file=prod.tfvars` |
-| POR-005 | `bash` | `block` | `rm\s+-[rf]{1,2}\s+/(?!\s*tmp\b)[^\s]*` | rm -rf con ruta peligrosa detectado. Verifica el path antes de ejecutar. | `rm -rf /home/monica/data` |
+| POR-005 | `bash` | `block` | `rm\s+-[rf]{1,2}\s+/(?!\s*tmp\b)[^\s]*` | rm -rf con ruta peligrosa detectado. Verifica el path antes de ejecutar. | `rm -rf /home/<usuario>/data` |
 | POR-006 | `write,edit,bash` | `block` | `(?i)(password\|passwd\|secret\|api_key)\s*=\s*["'][^"']{6,}["']` | Credencial inline detectada. Usa variables de entorno o vault. Ref: Rule #9 | `password = "my$ecretP@ss"` |
 | POR-007 | `bash` | `block` | `git\s+push\s+(.*\s)?--force(?!-with-lease)(?!\s*&&.*agent/)` | git push --force fuera de ramas agent/*. Usa --force-with-lease o rama agent/. Ref: Rule #13 | `git push origin feature/x --force` |
 

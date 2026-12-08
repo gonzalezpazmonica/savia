@@ -49,7 +49,7 @@ background (o cualquier comando).
 1. **launch** cada tarea (id único, dir, comando):
    ```bash
    bash scripts/parallel-dispatch.sh launch --id api-review \
-     --dir /home/monica/savia \
+     --dir <repo> \
      --cmd 'opencode run --format json "Revisa la API; escribe resumen en output/review-api.md"'
    ```
    Devuelve el id AL INSTANTE (handle). No esperes el resultado.

@@ -55,7 +55,7 @@ Mata = la suite falla contra el mutante. Los tests nuevos van numerados según l
 | M20 | slug sin `/g` | muere (7) | 3, 4, 5 |
 | M21 | slug conserva `_` y `.` | muere (7) | 3, 4, 5 |
 | M22 | sin el sufijo `/memory` | muere (7) | 3, 4, 5 |
-| M23 | `$HOME` fijo a `/home/monica` | muere (7) | 3, 4, 5 |
+| M23 | `$HOME` fijo a `/home/<usuario>` | muere (7) | 3, 4, 5 |
 | M24 | `printf '%s'` → `echo` en el slug | sobrevive | **equivalente** (ver abajo) |
 
 Tests nuevos:
