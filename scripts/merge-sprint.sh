@@ -1302,6 +1302,8 @@ main_ci_gate() {  # main_ci_gate <pr> <merge_commit> → vuelve solo si main que
 
 merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7–8 de §2.5 sobre el SHA S
   local pr="$1" s="$2"
+  # Defensa en profundidad: ningún camino de fusión corre con el modo de prueba activo (vacío o 0 es producción).
+  [[ -z "${MERGE_SPRINT_TEST_MODE:-}" || "${MERGE_SPRINT_TEST_MODE}" == 0 ]] || die "modo de prueba no puede fusionar" 3
   wait_ci "$pr"
   case "$CI_ST" in
     pass) ;;
@@ -1741,7 +1743,8 @@ try_merge() {  # try_merge <pr> <head> <tier> [to] → RESULT=merged|awaiting_ju
 }
 
 cmd_run() {
-  [[ "${MERGE_SPRINT_TEST_MODE:-0}" != 1 ]] || die "modo de prueba no puede fusionar" 3
+  # Primera línea: cualquier valor distinto de vacío o 0 (1, 2, true, 02, espacios…) se niega antes de leer nada más.
+  [[ -z "${MERGE_SPRINT_TEST_MODE:-}" || "${MERGE_SPRINT_TEST_MODE}" == 0 ]] || die "modo de prueba no puede fusionar" 3
   [[ -f "$MANIFEST" ]] || die "sin manifiesto" 3
   if [[ "$(python3 -c 'import json,sys; print(json.dumps("delegation" in json.load(open(sys.argv[1]))))' "$MANIFEST" 2>/dev/null)" == true ]]; then
     delegation_policy_enabled || die "manifiesto delegado sin digest SE-488 fijado" 3
