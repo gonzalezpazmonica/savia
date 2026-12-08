@@ -187,3 +187,20 @@ norma_tier4() {
   run norma_tier4 "$BATS_TEST_TMPDIR/b.md"
   [ "$status" -ne 0 ]
 }
+
+# Revisión r1 fix1787-nucleo (P2-1): el fragmento no puede decir que no hay registro del rojo de CI;
+# el fallo real fue el test 1 «real: coherente» de este fichero en 293d08861, arreglado por e8a19349d.
+@test "P2-1 r1 nucleo: el CHANGELOG nombra el fallo real de BATS Hook Tests y no niega el registro" {
+  f="$REPO_ROOT/CHANGELOG.d/se362-tier4-externa.md"
+  run grep -q 'no tengo su registro' "$f"; [ "$status" -ne 0 ]
+  grep -q 'real: coherente' "$f"
+  grep -q '293d08861' "$f"
+  grep -q 'e8a19349d' "$f"
+}
+
+# Revisión r1 fix1787-nucleo (P2-2): la sección de tier 4 declara su relación con la línea tier 3/4 del núcleo.
+@test "P2-2 r1 nucleo: la sección de tier 4 declara la excepción a la línea tier 3/4 y su vía merge-sprint.sh" {
+  sec="$(sed -n '/^## Merge de tier 4 (SE-362)/,$p' "$REPO_ROOT/docs/rules/domain/autonomous-safety.md")"
+  [[ "$sec" == *"excepción a la línea tier 3/4"* ]]
+  [[ "$sec" == *"merge-sprint.sh"* ]]
+}
