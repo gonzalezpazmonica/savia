@@ -28,6 +28,7 @@ SPEC_GATE_ENABLED="${SPEC_GATE_ENABLED:-true}"
 _PTG_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 RISK_SCORING_SCRIPT="$_PTG_DIR/risk-scoring.sh"
 SAVIA_ENV_SCRIPT="$_PTG_DIR/savia-env.sh"
+G2_GITHUB_REVIEWER="$_PTG_DIR/lib/g2_github_reviewer.py"
 
 show_usage() {
   cat <<USG
@@ -127,14 +128,29 @@ if [[ ! -f "$SAVIA_ENV_SCRIPT" ]]; then
 fi
 {
   # La variable SAVIA_AUTONOMOUS_REVIEWER no autentica a nadie: cualquier agente puede
-  # prefijarla al invocar esta puerta. G2 solo cree a ~/.savia/preferences.yaml de la
-  # persona (propio, 600, fuera del workspace), que savia-env.sh ya valida.
+  # prefijarla al invocar esta puerta. Tampoco autentica el fichero de preferencias de la
+  # persona: un agente con el mismo UID lo puede escribir. El handle se lee de ahí
+  # (savia-env.sh, que ya lo filtra) y solo vale si GitHub confirma que tiene permiso write,
+  # maintain o admin sobre este repositorio y no es un bot ni la identidad del agente
+  # (scripts/lib/g2_github_reviewer.py).
   reviewer=$(env -u SAVIA_AUTONOMOUS_REVIEWER -u AUTONOMOUS_REVIEWER bash "$SAVIA_ENV_SCRIPT" reviewer 2>/dev/null || true)
   # @local-user es el centinela de savia-env.sh para «sin revisora»: nunca una
   # identidad. Se compara sin espacios ni comillas alrededor.
   reviewer_bare=$(printf '%s' "$reviewer" | tr -d '[:space:]"'\''')
   if [[ -z "$reviewer_bare" || "$reviewer_bare" == "@local-user" ]]; then
     emit_result "G2" "BLOCK" "AUTONOMOUS_REVIEWER unresolvable — cannot proceed without reviewer"
+    exit 1
+  fi
+  if ! command -v python3 >/dev/null 2>&1 || [[ ! -f "$G2_GITHUB_REVIEWER" ]]; then
+    emit_result "G2" "BLOCK" "falta python3 o g2_github_reviewer.py junto a la puerta: no se puede validar la revisora en GitHub"
+    exit 1
+  fi
+  # El handle va como argumento (nunca por shell); el validador lo comprueba antes de tocar nada.
+  g2_msg=$(python3 -I "$G2_GITHUB_REVIEWER" "$reviewer_bare" "$_PTG_DIR" 2>/dev/null); g2_rc=$?
+  if [[ "$g2_rc" -ne 0 ]]; then
+    # Sin comillas, barras ni saltos de línea: el motivo va dentro de un JSON.
+    g2_msg=$(printf '%s' "${g2_msg:-el validador de GitHub fallo sin mensaje}" | tr -d '"\\' | tr '\n\r\t' '   ')
+    emit_result "G2" "BLOCK" "$g2_msg"
     exit 1
   fi
 }

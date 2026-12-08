@@ -38,7 +38,7 @@ fichero de respuestas preparado por cualquiera.
 
 La variable `SAVIA_AUTONOMOUS_REVIEWER` no autentica a nadie: un agente puede
 ponerla delante de una orden. Por eso la puerta G2 de `pre-tribunal-gates.sh`
-la ignora y solo acepta la revisora de `~/.savia/preferences.yaml`. La variable
+la ignora y solo lee el handle de `~/.savia/preferences.yaml`. La variable
 sigue valiendo para que tú fijes la revisora en tu sesión en el resto de
 usos, no como prueba de que la eligió una persona.
 
@@ -46,29 +46,74 @@ Si tu carpeta personal la puede escribir el grupo u otras personas, alguien
 podría sustituir `~/.savia` entera. Savia no lo comprueba; deja tu carpeta
 personal sin escritura para grupo y otros (lo normal es 750 o 700).
 
-Lo que cierra este cambio es el camino fácil: la carpeta del proyecto, donde
-los agentes escriben todo el día. Además, dentro de Claude Code y OpenCode se
-cierran las vías con las que un agente escribiría `~/.savia/preferences.yaml`:
+## La autoridad es el permiso de GitHub
 
-- Reglas deny en `.claude/settings.json` para `Edit`, `Write` y `MultiEdit` sobre
-  `~/.savia/preferences.yaml` y sobre `//**/.savia/preferences.yaml` (la forma
-  `**/` no casa en worktrees fuera del proyecto).
-- Guard Bash (`validate-bash-global.sh` y su port `validate-bash-global.ts`, ambos
-  con `scripts/lib/prefs_write_guard.py`): bloquea redirecciones `>`/`>>`, `tee`,
-  `sed -i`, `cp`/`mv`/`install`/`ln` hacia el fichero, `yq -i`, `truncate`,
-  intérpretes con marcas de escritura que lo nombran, y también
-  `savia-setup.sh autonomy` y `savia-preferences.sh set|init|reset`, que lo
-  escriben por dentro. Leerlo sigue permitido.
+Como el agente puede escribir ese fichero, el fichero no concede nada por sí
+solo. La puerta G2 trata el handle como una propuesta y la valida contra
+GitHub (`scripts/lib/g2_github_reviewer.py`). Lo acepta solo si se cumple todo:
 
-`savia-setup.sh autonomy` lo ejecutas tú: el guard solo ve las órdenes de un
-agente y no distingue quién las pidió, así que si se las pides a un agente se
-bloquean. Ejecútalo en tu terminal o en Claude Code con `!`, que no pasa por el
-guard.
+1. `gh api repos/<owner>/<repo>/collaborators/<handle>/permission` devuelve
+   `write`, `maintain` o `admin`. Owner y repo salen del remoto `origin`.
+2. No es una cuenta bot: `type` distinto de `Bot` y sin sufijo `[bot]`.
+3. No es la identidad del agente (ver abajo), salvo la operadora única.
+4. El handle no está vacío y solo tiene caracteres de `[A-Za-z0-9-]`, sin
+   guion inicial. Cualquier otra cosa se rechaza antes de llamar a nada, y
+   `gh` se lanza con argumentos, sin shell.
 
-Límite que queda: es defensa en profundidad, no contención. Un proceso con tu
-mismo usuario del sistema fuera de Claude Code u OpenCode (o un guion que un
-agente deje escrito y se ejecute después fuera del frontend) puede escribir el
-fichero. La autenticidad fuerte llega con la credencial separada de SE-488.
+Falla cerrado y el mensaje dice qué falta: sin red, sin `gh` instalado, sin
+sesión de `gh` (`gh auth login`), 404 (no es colaboradora), un permiso
+distinto (`read`, `triage`, `none`), sin remoto `origin` de GitHub, o una
+respuesta que no se entiende. No hay caché: cada decisión pregunta a GitHub.
+Sin red, G2 no deja pasar.
+
+### La identidad del agente
+
+El repositorio no tenía una identidad propia del agente: firma con el
+`user.name` y `user.email` de git de la copia de trabajo y empuja con la
+sesión de `gh` de la máquina. Para poder rechazarla, G2 la reúne de tres sitios:
+
+- `SAVIA_AGENT_IDENTITY`: handles de GitHub del agente, separados por comas
+  (por ejemplo `SAVIA_AGENT_IDENTITY="agente-savia"`). Úsala si el agente
+  empuja con una cuenta aparte. Un handle declarado ahí se rechaza siempre.
+- La cuenta con la que `gh` está autenticado (`gh api user`), que es la que
+  empuja.
+- El login de un correo noreply de git (`id+login@users.noreply.github.com`).
+
+### La operadora única
+
+Regla 8 y autonomous-safety permiten que la operadora única sea a la vez
+autora y revisora. Si el handle coincide con la cuenta que empuja o con el
+correo noreply de git, G2 lo acepta solo cuando es la única persona (cuenta de
+tipo `User`) con permiso de escritura en el repositorio (`gh api
+repos/<owner>/<repo>/collaborators`). Si hay más personas con escritura, esa
+cuenta se trata como la del agente y se rechaza. Si declaras tu propio handle en
+`SAVIA_AGENT_IDENTITY`, también se rechaza: esa variable es para una cuenta del
+agente distinta de la tuya.
+
+## Qué impide y qué no
+
+Se ha retirado el guard Bash que bloqueaba las escrituras de ese fichero
+(`validate-bash-global.sh`, su port TS y `scripts/lib/prefs_write_guard.py`).
+Cada vía de escritura que se cerraba (la herramienta write de OpenCode, la
+expansión de llaves en Bash, intérpretes) abría otra: con el mismo usuario del
+sistema es una carrera de expresiones regulares que no se gana. Se quedan las
+reglas deny de `Edit`, `Write` y `MultiEdit` sobre `~/.savia/preferences.yaml` y
+sobre `//**/.savia/preferences.yaml` en `.claude/settings.json` (la forma `**/`
+no casa en worktrees fuera del proyecto): son baratas y no estorban.
+`savia-setup.sh autonomy` y `savia-preferences.sh` vuelven a funcionar desde un
+agente, sin que eso conceda ninguna autoridad.
+
+Límites que quedan:
+
+- Quien escribe el fichero solo consigue proponer un handle que ya tenga
+  permiso de escritura en GitHub y no sea el agente. Un agente no se puede
+  nombrar a sí mismo.
+- Owner y repo salen del remoto `origin` y `gh` sale del `PATH`; un proceso con
+  tu usuario podría cambiarlos. Es una comprobación de coherencia, no
+  contención. La autenticidad fuerte llega con la credencial separada de SE-488.
+- Si el agente empuja con tu cuenta y hay más personas con escritura en el
+  repositorio, G2 rechaza tu handle (es la cuenta del agente). Declara la
+  cuenta del agente en `SAVIA_AGENT_IDENTITY` y haz que empuje con ella.
 
 ## Qué tienes que hacer
 
@@ -104,6 +149,14 @@ Una sola vez, en tu equipo y desde tu terminal (no se lo pidas a un agente):
 
 Si usas el asistente `bash scripts/savia-setup.sh autonomy`, ya escribe la
 revisora en `~/.savia/preferences.yaml` con los permisos correctos.
+
+5. Comprueba que GitHub te avala (necesitas `gh auth login` hecho):
+
+   ```bash
+   gh api repos/<owner>/<repo>/collaborators/<tu-usuario>/permission --jq .permission
+   ```
+
+   Debe salir `write`, `maintain` o `admin`.
 
 ## Por qué no lo migra Savia sola
 

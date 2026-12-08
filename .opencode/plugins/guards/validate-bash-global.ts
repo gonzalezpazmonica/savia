@@ -81,17 +81,6 @@ export function unresolvedGitOp(command: string, base: string, resolver = RESOLV
   return null;
 }
 
-const PREFS_GUARD = fileURLToPath(new URL("../../../scripts/lib/prefs_write_guard.py", import.meta.url));
-
-/** Mismo juez que el hook bash (scripts/lib/prefs_write_guard.py): sale 3 con el motivo. Si falla, fail-closed cuando la orden nombra el fichero. */
-export function prefsWrite(command: string): string | null {
-  const res = spawnSync("python3", [PREFS_GUARD], { encoding: "utf8", timeout: 5000, input: command });
-  if (res.status === 3) return String(res.stdout).trim();
-  if ((res.status !== 0 || res.error) && /preferences|savia-setup/i.test(command))
-    return "preferences.yaml - el juez de escritura fallo (fail-closed).";
-  return null;
-}
-
 const STRIPPER = fileURLToPath(new URL("../../../scripts/lib/strip_inert_heredocs.py", import.meta.url));
 
 /**
@@ -117,8 +106,6 @@ export async function validateBashGlobal(input: ToolInput, output: ToolOutput): 
       throw new Error(`BLOCKED [validate-bash-global]: ${r.msg}`);
     }
   }
-  const prefs = prefsWrite(raw);
-  if (prefs) throw new Error(`BLOCKED [validate-bash-global]: ${prefs}`);
   const args = (output?.args ?? input?.args ?? {}) as Record<string, unknown>;
   const base = typeof args.workdir === "string" && args.workdir ? args.workdir : process.cwd();
   // Como el hook bash: la orden entera (el resolvedor ya trata heredocs y cadenas como texto).

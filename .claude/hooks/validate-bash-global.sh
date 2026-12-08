@@ -23,7 +23,7 @@ STRING_COMMAND=0
 # Disparadores del analizador de fusiones (P1-5, HOLD P1-1/P2-1): palabras de fusión
 # o aprobación, clientes de GitHub/HTTP, shells, ejecutores de texto, decodificadores
 # y cualquier expansión (`$`, acento grave). Se aplica al texto en minúsculas y sin comillas.
-_MG_ERE='preferences|[.]savia|savia-setup|merge|approve|review|graphql|gh|curl|wget|http|xh|sh|tmux|screen|alias|python|perl|node|ruby|php|awk|base64|xxd|openssl|zcat|gunzip|eval|source|(^|[^a-z])at([^a-z]|$)|[$`]'
+_MG_ERE='merge|approve|review|graphql|gh|curl|wget|http|xh|sh|tmux|screen|alias|python|perl|node|ruby|php|awk|base64|xxd|openssl|zcat|gunzip|eval|source|(^|[^a-z])at([^a-z]|$)|[$`]'
 if [[ -n "$INPUT" ]]; then
   PARSED=$(printf '%s' "$INPUT" | jq -r '
     if ((.tool_input.command? // null) | type) == "string" then
@@ -83,23 +83,6 @@ fi
 
 if [[ -z "$COMMAND" ]]; then
   exit 0
-fi
-
-# G2 acepta como revisora lo de ~/.savia/preferences.yaml: un agente no lo escribe (HOLD #1796, P1).
-# Sin Python o ante un fallo del juez: fail-closed si la orden nombra el fichero o sus escritores.
-_PW="$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/prefs_write_guard.py"
-if command -v python3 >/dev/null 2>&1 && [[ -f "$_PW" ]]; then
-  _PW_OUT=$(printf '%s' "$COMMAND" | python3 "$_PW" 2>/dev/null); _PW_RC=$?
-  if [[ "$_PW_RC" -eq 3 ]]; then
-    echo "BLOQUEADO: $_PW_OUT" >&2
-    exit 2
-  elif [[ "$_PW_RC" -ne 0 ]] && [[ "${COMMAND,,}" =~ preferences|savia-setup ]]; then
-    echo "BLOQUEADO: preferences.yaml - el juez de escritura fallo (fail-closed)." >&2
-    exit 2
-  fi
-elif [[ "${COMMAND,,}" =~ preferences|savia-setup ]]; then
-  echo "BLOQUEADO: preferences.yaml - sin Python no se puede juzgar la escritura (fail-closed)." >&2
-  exit 2
 fi
 
 # Bloquear git commit/add en main SOLO para savia/pm-workspace

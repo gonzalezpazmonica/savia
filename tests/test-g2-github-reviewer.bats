@@ -150,7 +150,8 @@ gate_of() { echo "$output" | jq -r .gate; }
 }
 
 @test "G2 GitHub: sin gh instalado bloquea y lo dice" {
-  prefs "@ana"
+  # savia-env.sh falso: con un PATH mínimo el real no resuelve; aquí solo importa la falta de gh.
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "@ana"\n' > "$W/scripts/savia-env.sh"
   local nogh="$BATS_TEST_TMPDIR/nogh"; mkdir -p "$nogh"
   for t in bash env tr dirname cat sed grep python3 git jq timeout stat; do
     ln -s "$(command -v "$t")" "$nogh/$t" 2>/dev/null || true

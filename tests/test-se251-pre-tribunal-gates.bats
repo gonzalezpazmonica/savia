@@ -166,7 +166,7 @@ _w() {  # _w [reviewer]  → cwd aislado; con argumento, copia de la puerta + st
     git -C "$W" init -q; git -C "$W" remote add origin "$(_origin_url)"
     # La revisora del stub es colaboradora con write en el gh falso si su handle es válido.
     local h="${1//[[:space:]\"\']/}"; h="${h#@}"
-    [[ "$h" =~ ^[A-Za-z0-9-]+$ ]] && fake_gh_perm "$h" write
+    if [[ "$h" =~ ^[A-Za-z0-9-]+$ ]]; then fake_gh_perm "$h" write; fi
   fi
 }
 
