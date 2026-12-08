@@ -18,7 +18,7 @@
 #
 # Para el caso real PMA-like:
 #   parallel-dispatch.sh launch --id api-review \
-#     --dir /home/monica/savia \
+#     --dir <repo> \
 #     --cmd 'opencode run --format json "Revisa la API y escribe el resultado en output/review-api.md"'
 #
 # Env: SAVIA_DISPATCH_DIR (default ~/.savia/dispatch) — override para tests.

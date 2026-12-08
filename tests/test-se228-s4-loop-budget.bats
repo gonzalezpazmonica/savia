@@ -187,3 +187,43 @@ EOF
   after="$(cat "$LOOP_BUDGET_DIR/test-skill-dry/loop-budget.md")"
   [[ "$before" == "$after" ]]
 }
+
+# ---------------------------------------------------------------------------
+# T16-T18 — desbordamiento aritmético: fallo cerrado (hallazgo P1 de Codex, PR 1790)
+# ---------------------------------------------------------------------------
+@test "T16: --update-tokens con 2^64 se rechaza y no toca el fichero" {
+  _write_budget "test-skill-ovf" 500000 1000 false
+  local before
+  before="$(cat "$LOOP_BUDGET_DIR/test-skill-ovf/loop-budget.md")"
+  run bash "$SCRIPT" --skill test-skill-ovf --update-tokens 18446744073709551616
+  [[ "$status" -ne 0 ]]
+  [[ "$(cat "$LOOP_BUDGET_DIR/test-skill-ovf/loop-budget.md")" == "$before" ]]
+}
+
+@test "T17: tokens_used_today desbordado en el fichero falla cerrado (exit 1)" {
+  _write_budget "test-skill-ovf2" 500000 18446744073709551616 false
+  run bash "$SCRIPT" --skill test-skill-ovf2
+  [[ "$status" -eq 1 ]]
+}
+
+@test "T18: daily_token_cap desbordado en el fichero falla cerrado (exit 1)" {
+  _write_budget "test-skill-ovf3" 18446744073709551616 0 false
+  run bash "$SCRIPT" --skill test-skill-ovf3
+  [[ "$status" -eq 1 ]]
+}
+
+@test "T19: la suma que supera el rango se rechaza antes de escribir" {
+  _write_budget "test-skill-ovf4" 500000 999999999999999 false
+  local before
+  before="$(cat "$LOOP_BUDGET_DIR/test-skill-ovf4/loop-budget.md")"
+  run bash "$SCRIPT" --skill test-skill-ovf4 --update-tokens 999999999999999999
+  [[ "$status" -ne 0 ]]
+  [[ "$(cat "$LOOP_BUDGET_DIR/test-skill-ovf4/loop-budget.md")" == "$before" ]]
+}
+
+@test "T20: valores grandes pero en rango siguen funcionando" {
+  _write_budget "test-skill-big" 500000 1000 false
+  run bash "$SCRIPT" --skill test-skill-big --update-tokens 000000000000500
+  [[ "$status" -eq 0 ]]
+  grep -q "tokens_used_today: 1500" "$LOOP_BUDGET_DIR/test-skill-big/loop-budget.md"
+}

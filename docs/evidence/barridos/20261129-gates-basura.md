@@ -18,11 +18,11 @@ Clases:
 - **BLOQUEA**: rc 2, o decisión deny, block o ask.
 - **NEUTRO**: rc 0 sin decisión.
 - **PERMITE**: decisión allow o approve, o rc 0 con una salida que dice ALLOW o pass.
-- **ERROR**: otro rc, sin decisión.
+- **ERROR**: otro rc, sin decisión; o rc 0 con líneas de salida ilegibles (no JSON), que se cuentan y se avisan por stderr; o un clasificador que muere o calla (`ERROR clasificador`).
 
 ## Resultado
 
-- 228 ejecuciones: 23 BLOQUEA, 205 NEUTRO, **0 PERMITE** y 0 ERROR.
+- 228 ejecuciones: 23 BLOQUEA, 205 NEUTRO, **0 PERMITE** y 0 ERROR. Recuento de la base 7a66d1a37, anterior al cambio FO4: con la definición actual de ERROR el barrido da 204 NEUTRO y 1 ERROR (`subagent-audience-filter.sh`, json-invalido, una línea ilegible); no es una regresión.
 - La lista base de PERMITE queda vacía: a partir de ahora, cualquier PERMITE ante basura es un fallo nuevo.
 - La discriminación está comprobada. En una copia aislada con `block-force-push.sh` sustituido por `echo '{"decision":"allow"}'`, el test 4 falla y nombra `block-force-push.sh` en las cuatro entradas.
 
