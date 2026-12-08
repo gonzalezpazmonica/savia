@@ -99,13 +99,13 @@ run_hook() {
 }
 
 @test "SE266-T15: blocks chown -R on home" {
-  run run_hook "sudo chown -R user /home/monica"
+  run run_hook "sudo chown -R user /home/alguien"
   [[ "$status" -eq 2 ]]
   [[ "$output" =~ "BLOCKED" ]]
 }
 
 @test "SE266-T16: blocks truncate of home file" {
-  run run_hook "cat /dev/null > /home/monica/.bashrc"
+  run run_hook "cat /dev/null > /home/alguien/.bashrc"
   [[ "$status" -eq 2 ]]
   [[ "$output" =~ "BLOCKED" ]]
 }

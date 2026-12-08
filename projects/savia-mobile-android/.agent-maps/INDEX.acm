@@ -49,4 +49,4 @@ GitConfig, CompanyProfile
 - NEVER use assembleDebug directly
 - Use: `./gradlew buildAndPublish` (tests → build → publish)
 - JAVA_HOME=/snap/android-studio/209/jbr
-- ANDROID_HOME=/home/monica/Android/Sdk
+- ANDROID_HOME=$HOME/Android/Sdk
