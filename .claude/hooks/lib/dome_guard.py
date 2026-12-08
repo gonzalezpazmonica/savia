@@ -1841,9 +1841,10 @@ def decide_payload(raw: str, root: str) -> tuple[str, str]:
     ctx = session_context(payload)
     if "domes" in registry:
         try:
-            ctx["granted"] = ctx["granted"] + active_grants(registry["domes"], os.environ)
+            granted_now = active_grants(registry["domes"], os.environ)
         except Exception:  # noqa: BLE001 — sin concesión se decide como antes (falla cerrado)
-            pass
+            granted_now = []
+        ctx["granted"] = ctx["granted"] + granted_now
     verdict = decide(registry, project, tool if isinstance(tool, str) else "", payload.get("tool_input"),
                      ctx, cwd_known)
     if verdict[1] == GRANT_NOTICE and verdict[0] == "ask" and autonomous_run(os.environ, project):

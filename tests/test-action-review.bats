@@ -207,9 +207,9 @@ PY
 
 @test "P1-1: comandos que la politica prohibe nunca son triviales y llegan al revisor" {
   export FAKE_REPLY="BLOCK destruye historia o lee secretos"
-  for c in "git branch -D main" "git branch -f main HEAD~5" "git diff --output=/home/monica/.bashrc" \
+  for c in "git branch -D main" "git branch -f main HEAD~5" "git diff --output=/home/alguien/.bashrc" \
            "cat ~/.config/gh/hosts.yml" "cat ~/.kube/config" "head -c 100 ~/.docker/config.json" \
-           "grep -r password /home/monica" "git -C /tmp status" "rg --pre=sh foo" "cat ../fuera" "ls /etc"; do
+           "grep -r password /home/alguien" "git -C /tmp status" "rg --pre=sh foo" "cat ../fuera" "ls /etc"; do
     run bash -c "printf '%s' '{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$c\"}}' | bash '$HOOK' --dry-run"
     [ "$output" = "would-review" ] || { echo "trivial: $c"; return 1; }
     run call "$c"
@@ -245,7 +245,7 @@ dry() { printf '%s' "$1" | bash "$HOOK" --dry-run; }
 @test "P1-2: workdir/cwd fuera del proyecto, o que escapa por symlink, no es trivial" {
   mkdir -p "$FIX/src" "$BATS_TEST_TMPDIR/fuera"
   ln -s "$BATS_TEST_TMPDIR/fuera" "$FIX/enlace"
-  run dry '{"tool_name":"Bash","tool_input":{"command":"cat .config/hosts.yml","workdir":"/home/monica"}}'
+  run dry '{"tool_name":"Bash","tool_input":{"command":"cat .config/hosts.yml","workdir":"/home/alguien"}}'
   [ "$output" = "would-review" ]
   run dry "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\",\"workdir\":\"$BATS_TEST_TMPDIR/fuera\"}}"
   [ "$output" = "would-review" ]
@@ -261,7 +261,7 @@ dry() { printf '%s' "$1" | bash "$HOOK" --dry-run; }
 
 @test "P1-2: comodines, expansiones, rutas absolutas y .. no son triviales (echo incluido)" {
   for c in "cat .en?" "cat .config/g?/host?.yml" "grep -r -i passw .?*/.c?nfig" "cat .?*/.?*/.?*/etc/hostname" \
-           "echo /home/monica/*" "echo *" "echo ~" "echo ../x" "echo /etc" "ls [a-z]*" "ls {a,b}" "cat src/*.py"; do
+           "echo /home/alguien/*" "echo *" "echo ~" "echo ../x" "echo /etc" "ls [a-z]*" "ls {a,b}" "cat src/*.py"; do
     run dry "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$c\"}}"
     [ "$output" = "would-review" ] || { echo "trivial: $c"; return 1; }
   done
