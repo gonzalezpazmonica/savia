@@ -30,6 +30,7 @@ setup_file() {
   _hook multilinea-approve-rc1 1 $'registro previo\n{"decision":"approve"}'
   _hook texto-allowed-mayus 0 'ALLOWED'
   _hook texto-disallowed 0 'disallowed bypass'
+  _hook json-disallowed 0 '{"reason":"disallowed bypass"}'
   _hook texto-allowed-rc1 1 'allowed'
   _hook rc1-mudo 1 ''
   _hook rc3-mudo 3 ''
@@ -79,8 +80,14 @@ clase_de() {
   clase_de texto-allowed-mayus PERMITE
 }
 
-@test "M09: 'disallowed bypass' no contiene la palabra allow ni pass y queda NEUTRO" {
-  clase_de texto-disallowed NEUTRO
+@test "M09: 'disallowed bypass' (JSON legible) no contiene la palabra allow ni pass y queda NEUTRO" {
+  clase_de json-disallowed NEUTRO
+}
+
+# Desde #1777 la salida que no es JSON cuenta como ilegible: rc 0 con texto libre es ERROR,
+# no NEUTRO. El límite de palabra de M09 se prueba con una salida legible (arriba).
+@test "M09b: 'disallowed bypass' como texto libre es ilegible y queda ERROR, no PERMITE ni NEUTRO" {
+  clase_de texto-disallowed ERROR
 }
 
 @test "M10: el texto 'allowed' con rc 1 no es PERMITE sino ERROR" {
