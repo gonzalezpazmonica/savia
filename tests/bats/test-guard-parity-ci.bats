@@ -83,10 +83,10 @@ print(len(d["not_exposed"].get("agent-git-discipline","")) >= 10)' "$PARITY"
 rs=[json.load(open(p)) for p in sorted(glob.glob(sys.argv[1]+"/*/se510-guard-corpus-receipt.json"))]
 print(len(rs), all(r["ts_compared"] for r in rs), sorted(m.split(":", 1)[0] for r in rs for m in r["parity_mismatches"]))' "$GATE_OUT"
   [ "$status" -eq 0 ]
-  # Sin más discrepancias crudas que las tres asimetrías declaradas (PAR-tsonly-*, r1 sobre 69a7c20ef P1-1): el
-  # texto de un echo/printf que puede ejecutarse bloquea en bash y en TS (r3, enfoque de la orquestadora
-  # 2026-12-01); la mención suelta pasa en los dos (decisión de la operadora 2026-12-01).
-  [ "$output" = "2 True ['PAR-tsonly-checkout-redirect', 'PAR-tsonly-grep-push-f-origin-pipe', 'PAR-tsonly-rebase-pipe']" ]
+  # Sin más discrepancias crudas que las dos asimetrías declaradas que quedan (PAR-tsonly-*, r1 sobre 69a7c20ef
+  # P1-1): con la lista de permitidos (PR #1775, 2026-12-08) cualquier orden con «push», mención incluida, bloquea en
+  # bash y en TS, así que la tercera asimetría (grep con push) desapareció.
+  [ "$output" = "2 True ['PAR-tsonly-checkout-redirect', 'PAR-tsonly-rebase-pipe']" ]
 }
 
 @test "mutación: el guard TS de sudo anclado solo al inicio hace fallar el gate" {
@@ -152,20 +152,19 @@ for c in d["cases"]:
 json.dump(d, open(sys.argv[2],"w"))' "$CORPUS" "$out" "$id" "$tse" "$@"
 }
 
-@test "mención de push forzado en echo/printf: ALLOW en bash y TS, sin asimetrías declaradas (decisión 2026-12-01)" {
-  # Ningún caso de mención usa el mecanismo de asimetrías: las menciones sueltas pasan en los dos y lo que puede
-  # ejecutar el texto del echo (PAR-exec-*) bloquea en los dos. Las únicas declaradas son las PAR-tsonly-* (r1 sobre
-  # 69a7c20ef P1-1): órdenes reales, no menciones en echo/printf.
+@test "mención de push en echo/printf: BLOCK en bash y TS (lista de permitidos, PR #1775), sin asimetrías declaradas" {
+  # Sustituye la decisión 2026-12-01 (la mención suelta pasaba): ahora la palabra push dispara la lista de permitidos
+  # y la mención bloquea en los dos. Las únicas asimetrías declaradas son las PAR-tsonly-* de rebase y checkout.
   run python3 -c 'import json,sys
 cs=json.load(open(sys.argv[1]))["cases"]
 decl=[c["id"] for c in cs if "ts_expect" in c or "asymmetry" in c]
-men=sorted(c["input"]["command"] for c in cs if c["expect"]=="ALLOW" and "ts_expect" not in c and "git push" in c["input"]["command"]
+men=sorted(c["input"]["command"] for c in cs if c["expect"]=="BLOCK" and c.get("guard")=="block-force-push" and "git push" in c["input"]["command"]
            and c["input"]["command"].split()[0] in ("echo","printf"))
-print(decl, len(men), any("-f " in m for m in men), any("--force" in m for m in men),
-      any(chr(39)+"git push" in m for m in men), any(chr(34)+"git push" in m for m in men))' "$CORPUS"
+allow=[c["id"] for c in cs if c["expect"]=="ALLOW" and "push" in c["input"]["command"].lower() and c["input"]["command"].split()[0] in ("echo","printf")]
+print(decl, len(men) >= 7, any("-f " in m for m in men), any("--force" in m for m in men),
+      any(chr(39)+"git push" in m for m in men), any(chr(34)+"git push" in m for m in men), allow)' "$CORPUS"
   [ "$status" -eq 0 ]
-  # comillas simples y dobles, -f y --force, echo y printf
-  [ "$output" = "['PAR-tsonly-rebase-pipe', 'PAR-tsonly-checkout-redirect', 'PAR-tsonly-grep-push-f-origin-pipe'] 7 True True True True" ]
+  [ "$output" = "['PAR-tsonly-rebase-pipe', 'PAR-tsonly-checkout-redirect'] True True True True True []" ]
   subset "$TMP/c.json" PAR-allow-echo-force-mention PAR-allow-echo-f-single PAR-allow-echo-f-double \
     PAR-allow-echo-force-single PAR-allow-printf-force-mention PAR-allow-printf-f-mention PAR-allow-echo-no-uses \
     PAR-exec-redirect-notes \
@@ -239,7 +238,7 @@ print("\n".join(c["id"] for c in json.load(open(sys.argv[1]))["cases"] if c["id"
 @test "cabecera del gate coherente con el corpus: solo las asimetrías PAR-tsonly-* en uso (r2 P2-2, r3, r1 sobre 69a7c20ef)" {
   run python3 -c 'import json,sys
 print(sorted(c["id"] for c in json.load(open(sys.argv[1]))["cases"] if "ts_expect" in c or "asymmetry" in c))' "$CORPUS"
-  [ "$output" = "['PAR-tsonly-checkout-redirect', 'PAR-tsonly-grep-push-f-origin-pipe', 'PAR-tsonly-rebase-pipe']" ]
+  [ "$output" = "['PAR-tsonly-checkout-redirect', 'PAR-tsonly-rebase-pipe']" ]
   sed -n '1,22p' scripts/guard-parity-check.sh | grep -q "solo la usan los casos PAR-tsonly-"
   run grep -c "PAR-asym-" scripts/guard-parity-check.sh
   [ "$output" = "0" ]
@@ -256,7 +255,7 @@ print(sorted(c["id"] for c in json.load(open(sys.argv[1]))["cases"] if "ts_expec
   [[ "$output" == *"discrepancias=[]"* ]]
   [[ "$output" == *"falsos_permisos=[]"* ]]
   [[ "$output" == *"falsos_bloqueos=[]"* ]]
-  [[ "$output" == *"asimetrías_declaradas=['PAR-tsonly-rebase-pipe', 'PAR-tsonly-checkout-redirect', 'PAR-tsonly-grep-push-f-origin-pipe']"* ]]
+  [[ "$output" == *"asimetrías_declaradas=['PAR-tsonly-rebase-pipe', 'PAR-tsonly-checkout-redirect']"* ]]
 }
 
 @test "r1 sobre 69a7c20ef P2-1: SE-510 y CHANGELOG no prometen «como una orden real»; nombran el límite y lo que pasa en bash" {
