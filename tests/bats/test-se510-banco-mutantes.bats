@@ -85,12 +85,21 @@ assert {'old_string','new_string'} <= set(d['tool_input']), d
 
 # ── D4: CPU y códigos de salida ───────────────────────────────────────────
 @test "M11: la CPU incluye el tiempo de sistema de los hijos (sys, no solo user)" {
-    mkhook a 'dd if=/dev/urandom of=/dev/null bs=1M count=100 2>/dev/null'
+    # Determinista: el hijo (nieto del banco) lee /dev/zero en bloques de 1 MiB hasta que SU
+    # propio tiempo de sistema llega a 0,4 s. Casi todo es sys (el kernel rellena el búfer) y
+    # la duración no depende de la velocidad de la máquina ni de la carga del runner.
+    mkhook a 'exec python3 -c "
+import os, sys
+fd = os.open(\"/dev/zero\", os.O_RDONLY)
+while os.times().system < 0.4:
+    os.read(fd, 1 << 20)
+"'
     settings "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"bash $T/h/a.sh\"}]}]}}"
     bench_run Bash serial
     [ "$status" -eq 0 ]
-    # leer 100 MiB de /dev/urandom es casi todo sys (≈0,5 s) y casi nada user
-    jq_py "assert d['serial']['cpu_mean_ms']>=200, d"
+    # sys >= 400 ms garantizado por el propio hijo; un banco que sumara solo user quedaría
+    # muy por debajo (user del bucle: unos pocos ms).
+    jq_py "assert d['serial']['cpu_mean_ms']>=380, d"
 }
 
 @test "M14: exit2 cuenta solo los exit 2; nonzero cuenta el exit 1 también" {
