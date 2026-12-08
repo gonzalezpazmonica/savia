@@ -5,6 +5,7 @@
 # Cada prueba pasa con el ejecutor real y falla con el mutante correspondiente (ver la tabla en la PR).
 
 SCRIPT="scripts/merge-sprint.sh"
+load helpers/merge-sprint-unguarded
 
 setup() {
   TMPDIR_T="$(mktemp -d)"
@@ -74,7 +75,8 @@ EOF
   git -C "$MERGE_SPRINT_GIT_ROOT" config user.email t@t; git -C "$MERGE_SPRINT_GIT_ROOT" config user.name t
   git -C "$MERGE_SPRINT_GIT_ROOT" config commit.gpgsign false
   mkdir -p "$MERGE_SPRINT_GIT_ROOT/scripts"
-  cp scripts/merge-sprint.sh scripts/risk-tier.py scripts/f5-state.sh scripts/merge-registry-resolve.py "$MERGE_SPRINT_GIT_ROOT/scripts/"
+  ms_unguarded_root "$TMPDIR_T/uroot" || return 1; SCRIPT="$MS_UNGUARDED/scripts/merge-sprint.sh"   # copia sin guardas: ver tests/helpers
+  cp "$SCRIPT" scripts/risk-tier.py scripts/f5-state.sh scripts/merge-registry-resolve.py "$MERGE_SPRINT_GIT_ROOT/scripts/"
   echo base > "$MERGE_SPRINT_GIT_ROOT/a.txt"; G add a.txt scripts; G commit -qm base; G branch -M main; G push -q origin main
 }
 

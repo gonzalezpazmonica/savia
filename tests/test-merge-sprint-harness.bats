@@ -49,3 +49,9 @@ teardown() { rm -rf "$TMPDIR_T"; }
   run ms_unguarded_root "$TMPDIR_T/u0"
   [ "$status" -ne 0 ]; [[ "$output" == *"hay 0"* ]]
 }
+
+@test "arnés: llamarlo dos veces sobre el mismo destino no falla (fresh_env repetido en una prueba)" {
+  ms_unguarded_root "$TMPDIR_T/u"
+  ms_unguarded_root "$TMPDIR_T/u"
+  [ -x "$TMPDIR_T/u/scripts/merge-sprint.sh" ]
+}

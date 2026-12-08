@@ -4,6 +4,7 @@
 # El arnés (gh falso, repo con remoto bare) es el de tests/test-merge-sprint.bats; el temporal lo limpia bats.
 
 SCRIPT="scripts/merge-sprint.sh"
+load helpers/merge-sprint-unguarded
 
 setup() {
   TMPDIR_T="$BATS_TEST_TMPDIR"
@@ -69,7 +70,8 @@ EOF
   git -C "$MERGE_SPRINT_GIT_ROOT" config user.email t@t; git -C "$MERGE_SPRINT_GIT_ROOT" config user.name t
   git -C "$MERGE_SPRINT_GIT_ROOT" config commit.gpgsign false
   mkdir -p "$MERGE_SPRINT_GIT_ROOT/scripts"
-  cp scripts/merge-sprint.sh scripts/risk-tier.py scripts/f5-state.sh scripts/merge-registry-resolve.py "$MERGE_SPRINT_GIT_ROOT/scripts/"
+  ms_unguarded_root "$TMPDIR_T/uroot" || return 1; SCRIPT="$MS_UNGUARDED/scripts/merge-sprint.sh"   # copia sin guardas: ver tests/helpers
+  cp "$SCRIPT" scripts/risk-tier.py scripts/f5-state.sh scripts/merge-registry-resolve.py "$MERGE_SPRINT_GIT_ROOT/scripts/"
   echo base > "$MERGE_SPRINT_GIT_ROOT/a.txt"; G add a.txt scripts; G commit -qm base; G branch -M main; G push -q origin main
 }
 
@@ -932,7 +934,8 @@ fresh_env() {  # fresh_env <etiqueta> : repo, remoto, estado y gh falso nuevos (
   # Identidad en el clon: los worktrees de resync la heredan para su commit de merge.
   G config user.email t@t; G config user.name t; G config commit.gpgsign false
   mkdir -p "$MERGE_SPRINT_GIT_ROOT/scripts"
-  cp scripts/merge-sprint.sh scripts/risk-tier.py scripts/f5-state.sh scripts/merge-registry-resolve.py "$MERGE_SPRINT_GIT_ROOT/scripts/"
+  ms_unguarded_root "$TMPDIR_T/uroot" || return 1; SCRIPT="$MS_UNGUARDED/scripts/merge-sprint.sh"   # copia sin guardas: ver tests/helpers
+  cp "$SCRIPT" scripts/risk-tier.py scripts/f5-state.sh scripts/merge-registry-resolve.py "$MERGE_SPRINT_GIT_ROOT/scripts/"
   echo base > "$MERGE_SPRINT_GIT_ROOT/a.txt"; G add a.txt scripts; G commit -qm base; G branch -M main; G push -q origin main
 }
 

@@ -15,6 +15,7 @@ MS_GUARD_RE='^  \[\[ -z "\$\{MERGE_SPRINT_TEST_MODE:-\}" \|\| "\$\{MERGE_SPRINT_
 ms_unguarded_root() {  # ms_unguarded_root <destino> → MS_UNGUARDED=<destino>; 1 si el guion real ya no encaja con el arnés
   local dest="$1" repo f n
   repo="$(pwd)"
+  [[ ! -e "$dest" ]] || find "$dest" -delete   # idempotente: una prueba puede rehacer su entorno
   mkdir -p "$dest/scripts" || return 1
   for f in "$repo"/scripts/*; do
     [[ "$(basename "$f")" == merge-sprint.sh ]] && continue

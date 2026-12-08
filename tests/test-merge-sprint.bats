@@ -3,6 +3,7 @@
 # Tests de scripts/merge-sprint.sh con un gh falso: nunca toca GitHub.
 
 SCRIPT="scripts/merge-sprint.sh"
+load helpers/merge-sprint-unguarded
 
 setup() {
   TMPDIR_T="$(mktemp -d)"
@@ -73,7 +74,8 @@ EOF
   git -C "$MERGE_SPRINT_GIT_ROOT" config user.email t@t; git -C "$MERGE_SPRINT_GIT_ROOT" config user.name t
   git -C "$MERGE_SPRINT_GIT_ROOT" config commit.gpgsign false
   mkdir -p "$MERGE_SPRINT_GIT_ROOT/scripts"
-  cp scripts/merge-sprint.sh scripts/risk-tier.py scripts/f5-state.sh scripts/merge-registry-resolve.py "$MERGE_SPRINT_GIT_ROOT/scripts/"
+  ms_unguarded_root "$TMPDIR_T/uroot" || return 1; SCRIPT="$MS_UNGUARDED/scripts/merge-sprint.sh"   # copia sin guardas: ver tests/helpers
+  cp "$SCRIPT" scripts/risk-tier.py scripts/f5-state.sh scripts/merge-registry-resolve.py "$MERGE_SPRINT_GIT_ROOT/scripts/"
   echo base > "$MERGE_SPRINT_GIT_ROOT/a.txt"; G add a.txt scripts; G commit -qm base; G branch -M main; G push -q origin main
 }
 
@@ -779,7 +781,7 @@ PY
 @test "AC-17 block: revoke entre dos merges impide el siguiente" {
   mkpr 94 "scripts/w.sh"; mkpr 95 "scripts/x.sh"
   review 94 APPROVE correctness; review 95 APPROVE correctness
-  echo "bash '$PWD/$SCRIPT' revoke" > "$FAKE/94.on_merge"
+  echo "bash '$SCRIPT' revoke" > "$FAKE/94.on_merge"
   plan_and_grant
   run bash "$SCRIPT" run
   [ "$status" -eq 5 ]   # spec §2.5 y AC: grant revocado es anomalía, exit ≠ 0
@@ -1824,7 +1826,7 @@ ms_ledger_count() {  # <evento> <pr> → nº de eventos de ese tipo para esa PR 
 while read -r _ new ref; do
   [[ "\$ref" == refs/heads/pr-241 ]] || continue
   printf 'VERDICT: HOLD pr=241 sha=%s role=correctness tier=2 reviewer=independent-reviewer author=impl-agent p0=0 p1=1 p2=0 p2_blocking=0\n' "\$new" > "$TMPDIR_T/late-hold.md"
-  bash "$PWD/$SCRIPT" review-register 241 "$TMPDIR_T/late-hold.md" >/dev/null
+  bash "$SCRIPT" review-register 241 "$TMPDIR_T/late-hold.md" >/dev/null
 done
 HOOK
   chmod +x "$BARE/hooks/post-receive"

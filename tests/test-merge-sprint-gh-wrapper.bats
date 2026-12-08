@@ -74,19 +74,29 @@ plan_grant_with_fake() {
   [ "$status" -eq 0 ] || { echo "grant: $output"; return 1; }
 }
 
-@test "precondición: run llama a GH (la prueba de reenvío no es vacía)" {
+@test "precondición: plan llama a GH (la prueba de reenvío no es vacía)" {
+  plan_grant_with_fake
+  export GH="$T/fakebin/gh" FAKE_ENV_LOG="$T/env.log"
+  : > "$FAKE_ENV_LOG"
+  run bash "$SCRIPT" plan
+  [ -s "$FAKE_ENV_LOG" ] || { echo "plan no llamó a GH: $output"; return 1; }
+}
+
+@test "run en modo de prueba se niega sin llamar a GH (sustituye a «run llama a GH», prohibido por diseño)" {
   plan_grant_with_fake
   export GH="$T/fakebin/gh" FAKE_ENV_LOG="$T/env.log"
   : > "$FAKE_ENV_LOG"
   run bash "$SCRIPT" run
-  [ -s "$FAKE_ENV_LOG" ] || { echo "el run no llamó a GH: $output"; return 1; }
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"modo de prueba no puede fusionar"* ]]
+  [ ! -s "$FAKE_ENV_LOG" ] || { echo "run llamó a GH: $(cat "$FAKE_ENV_LOG")"; return 1; }
 }
 
 @test "P1 r6: envoltorio TMPDIR con exec gh no llega al gh real en modo 2" {
   printf '#!/usr/bin/env bash\nexec gh "$@"\n' > "$T/w/gh"; chmod +x "$T/w/gh"
   plan_grant_with_fake
   export GH="$T/w/gh" PATH="$REAL:$PATH"
-  run bash "$SCRIPT" run
+  run bash "$SCRIPT" plan
   [ ! -e "$REAL/invoked" ] || { echo "llegó al gh real: $(cat "$REAL/invoked")"; return 1; }
 }
 
@@ -95,7 +105,7 @@ plan_grant_with_fake() {
   chmod +x "$T/w/gh"
   plan_grant_with_fake
   export GH="$T/w/gh" PATH="$REAL:$PATH"
-  run bash "$SCRIPT" run
+  run bash "$SCRIPT" plan
   [ ! -e "$REAL/invoked" ] || { echo "llegó al gh real: $(cat "$REAL/invoked")"; return 1; }
   [ ! -e "$REAL/with-token" ] && [ ! -e "$REAL/with-config" ] && [ ! -e "$REAL/with-home" ]
 }
@@ -104,7 +114,7 @@ plan_grant_with_fake() {
   plan_grant_with_fake
   export GH="$T/fakebin/gh" FAKE_ENV_LOG="$T/env.log"
   : > "$FAKE_ENV_LOG"
-  run env GH_TOKEN=t1 GITHUB_TOKEN=t2 GH_ENTERPRISE_TOKEN=t3 GH_CONFIG_DIR="$REAL/cfg" bash "$SCRIPT" run
+  run env GH_TOKEN=t1 GITHUB_TOKEN=t2 GH_ENTERPRISE_TOKEN=t3 GH_CONFIG_DIR="$REAL/cfg" bash "$SCRIPT" plan
   [ -s "$FAKE_ENV_LOG" ]
   if grep -E '^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GH_CONFIG_DIR)=.+' "$FAKE_ENV_LOG"; then return 1; fi
   if grep -qx "HOME=$HOME" "$FAKE_ENV_LOG"; then return 1; fi
@@ -115,7 +125,7 @@ plan_grant_with_fake() {
   plan_grant_with_fake
   export GH="$T/fakebin/gh" FAKE_ENV_LOG="$T/env.log" PATH="$REAL:$PATH"
   : > "$FAKE_ENV_LOG"
-  run bash "$SCRIPT" run
+  run bash "$SCRIPT" plan
   [ -s "$FAKE_ENV_LOG" ]
   if grep '^PATH=' "$FAKE_ENV_LOG" | sed 's/^PATH=//' | tr ':' '\n' | grep -qx "$REAL"; then return 1; fi
   ! grep '^PATH=' "$FAKE_ENV_LOG" | sed 's/^PATH=//' | tr ':' '\n' | grep -qx "$(dirname "$(command -v gh)")"
@@ -152,7 +162,7 @@ plan_grant_with_fake() {
   chmod +x "$T/w/gh"
   plan_grant_with_fake
   export GH="$T/w/gh"
-  run bash "$SCRIPT" run
+  run bash "$SCRIPT" plan
   [ -s "$T/w/which.log" ]
   [ "$(cat "$T/w/which.log")" = NOGH ]
 }
@@ -162,7 +172,7 @@ plan_grant_with_fake() {
   chmod +x "$T/w/gh"
   plan_grant_with_fake
   export GH="$T/w/gh"
-  run env GH_TOKEN=t1 GITHUB_TOKEN=t2 GH_ENTERPRISE_TOKEN=t3 GH_CONFIG_DIR="$REAL/cfg" XDG_CONFIG_HOME="$REAL/cfg" bash "$SCRIPT" run
+  run env GH_TOKEN=t1 GITHUB_TOKEN=t2 GH_ENTERPRISE_TOKEN=t3 GH_CONFIG_DIR="$REAL/cfg" XDG_CONFIG_HOME="$REAL/cfg" bash "$SCRIPT" plan
   [ -s "$T/w/env.log" ]
   if grep -E '^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GH_CONFIG_DIR|XDG_CONFIG_HOME)=' "$T/w/env.log"; then return 1; fi
   grep -q "^HOME=$MERGE_SPRINT_HOME/" "$T/w/env.log"
