@@ -1,7 +1,7 @@
 # fake-gh.bash — `gh` falso para los tests de G2 (pre-tribunal-gates.sh). Sin red.
 #
 # Uso: load "fixtures/fake-gh"  (desde un .bats en tests/)  y luego:
-#   fake_gh_install                      # crea el gh falso en $FAKE_GH_BIN y lo pone el primero en PATH
+#   fake_gh_install                      # crea el gh falso en $FAKE_GH_BIN (g2_make_gate lo cablea en la copia de la puerta)
 #   fake_gh_perm HANDLE PERMISO [TIPO]   # respuesta de .../collaborators/HANDLE/permission (TIPO: User|Bot)
 #   fake_gh_collab LOGIN [TIPO] [PERMISO]# añade a la lista de colaboradores (PERMISO: admin|write|read)
 #   fake_gh_whoami LOGIN [TIPO]          # la cuenta con la que `gh` está autenticado (la que empuja el agente)
@@ -11,9 +11,9 @@
 # Ninguna respuesta sale de la red: son ficheros en $FAKE_GH_DIR.
 
 fake_gh_install() {
-  # G2_TEST_DIR: propio y 700 (G2 rechaza un directorio de prueba con escritura ajena; el de bats es 775).
-  G2_TEST_DIR="$BATS_TEST_TMPDIR/g2t"; mkdir -p "$G2_TEST_DIR"; chmod 700 "$G2_TEST_DIR"; export G2_TEST_DIR
-  FAKE_GH_DIR="$G2_TEST_DIR/fake-gh"; FAKE_GH_BIN="$FAKE_GH_DIR/bin"; FAKE_GH_LOG="$FAKE_GH_DIR/log"
+  # Directorio de trabajo del falso (sin relación con la puerta: G2 no tiene modo de prueba).
+  FAKE_GH_ROOT="$BATS_TEST_TMPDIR/g2t"; mkdir -p "$FAKE_GH_ROOT"; chmod 700 "$FAKE_GH_ROOT"; export FAKE_GH_ROOT
+  FAKE_GH_DIR="$FAKE_GH_ROOT/fake-gh"; FAKE_GH_BIN="$FAKE_GH_DIR/bin"; FAKE_GH_LOG="$FAKE_GH_DIR/log"
   rm -rf "$FAKE_GH_DIR"; mkdir -p "$FAKE_GH_BIN" "$FAKE_GH_DIR/perm"; : > "$FAKE_GH_LOG"
   export FAKE_GH_DIR FAKE_GH_BIN FAKE_GH_LOG
   cat > "$FAKE_GH_BIN/gh" <<'GH'
@@ -37,9 +37,7 @@ esac
 GH
   chmod +x "$FAKE_GH_BIN/gh"
   export PATH="$FAKE_GH_BIN:$PATH"
-  # G2 no resuelve gh por PATH (ruta absoluta o G2_GH): el gh falso se fija por G2_GH.
-  # Solo vale en el modo de prueba: G2_TEST_DIR (directorio propio bajo TMPDIR) lo activa.
-  export G2_GH="$FAKE_GH_BIN/gh"
+  # G2 no resuelve gh por PATH ni por variables: g2_make_gate reescribe la ruta fija en la copia de la puerta.
   # Por defecto: el agente empuja con una cuenta humana aparte (agente-cuenta) con write; hay otra persona con admin.
   fake_gh_whoami agente-cuenta User
   printf '[]' > "$FAKE_GH_DIR/collaborators.json"
@@ -66,7 +64,8 @@ g2_make_gate() {
     grep -q "for c in $pybin/python3; do" "$d/scripts/pre-tribunal-gates.sh" || return 1
   fi
   git -C "$d" init -q
-  git -C "$d" remote add origin "$(printf 'https://%s/%s/%s.git' github.com org-test repo-test)"
+  git -C "$d" remote get-url origin >/dev/null 2>&1 || \
+    git -C "$d" remote add origin "$(printf 'https://%s/%s/%s.git' github.com org-test repo-test)"
   G2_GATE="$d/scripts/pre-tribunal-gates.sh"; export G2_GATE
 }
 

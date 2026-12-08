@@ -29,21 +29,19 @@ esa línea aparece con su nonce y el login esperado: un rc 0 sin ella es un rech
 sustituto que sale con 0 sin ejecutar nada no prueba nada). git y gh se llaman por ruta
 absoluta fija (/usr/bin, /usr/local/bin), nunca por PATH ni por variables del entorno.
 
-Criterio: G2 no acepta del entorno nada que cambie qué se ejecuta o qué se cree. Fuera del
-modo de prueba, G2_PYTHON, G2_GH y G2_GIT fijadas son un error y falla cerrado. El modo de
-prueba solo existe con G2_TEST_DIR: un directorio propio, real y no escribible por otros,
-bajo TMPDIR (o /tmp); solo entonces esas tres variables valen, y solo hacia rutas dentro
-de ese directorio.
+Criterio: G2 no acepta del entorno nada que cambie qué se ejecuta o qué se cree. No hay modo
+de prueba en este fichero: ninguna variable del entorno elige git, gh ni el intérprete. Los
+tests reescriben TOOL_DIRS en una copia.
 
 Falla cerrado: sin red, sin gh, sin autenticación, con 404, con una respuesta que no se
 entiende o con una lista de colaboradores truncada. Sin caché. Salida: una línea con el
 motivo en stdout; sale 0 si acepta y 1 si no.
 
-Límite: un proceso con el mismo usuario fuera de Claude Code puede modificar cualquier
-comprobación local (este fichero, la puerta, el remoto origin, TMPDIR). Esto es una
-comprobación de coherencia, no contención. La autoridad real es el permiso de GitHub más
-el grant de la operadora; la solución de fondo es la credencial separada de SE-488
-(ver docs/migracion-revisora-fuera-workspace.md).
+Límite: un proceso con el mismo usuario puede modificar cualquier comprobación local (este
+fichero, la puerta, el remoto origin, ~/.savia), también el agente dentro de Claude Code: puede
+editar una copia y ejecutarla. Esto es una comprobación de coherencia, no contención. La
+autoridad real es el permiso de GitHub más el grant de la operadora; la solución de fondo es
+la credencial separada de SE-488 (ver docs/migracion-revisora-fuera-workspace.md).
 """
 import json
 import os
@@ -61,7 +59,6 @@ REMOTE_RE = re.compile(
 )
 NONCE_RE = re.compile(r"^[0-9a-f]{16,64}$")
 TOOL_DIRS = ("/usr/bin", "/usr/local/bin")
-OVERRIDES = ("G2_PYTHON", "G2_GH", "G2_GIT")
 NOREPLY_RE = re.compile(r"^(?:[0-9]+\+)?([A-Za-z0-9-]+)@users\.noreply\.github\.com$", re.I)
 
 
@@ -79,45 +76,8 @@ def ok(msg):
 VERDICT = {"nonce": "", "login": "", "perm": ""}
 
 
-def _under(path, base):
-    return path == base or path.startswith(base.rstrip("/") + "/")
-
-
-def test_dir():
-    """Directorio del modo de prueba (G2_TEST_DIR) si es válido; None si no hay modo de prueba.
-
-    Válido: ruta absoluta, real (sin enlaces simbólicos en el último tramo), directorio propio,
-    sin escritura para grupo ni otros, y bajo TMPDIR (o /tmp). Mismo criterio que la puerta."""
-    d = os.environ.get("G2_TEST_DIR", "")
-    if not d or not os.path.isabs(d) or os.path.islink(d) or not os.path.isdir(d):
-        return None
-    st = os.stat(d)
-    if st.st_uid != os.getuid() or st.st_mode & 0o022:
-        return None
-    base = os.path.realpath(os.environ.get("TMPDIR") or "/tmp")
-    real = os.path.realpath(d)
-    return real if _under(real, base) and real != base else None
-
-
-def check_env():
-    """Fuera del modo de prueba, fijar G2_PYTHON/G2_GH/G2_GIT es un error: falla cerrado."""
-    if test_dir() is not None:
-        return
-    set_vars = [v for v in OVERRIDES if os.environ.get(v)]
-    if set_vars:
-        block("%s fijada(s) en el entorno fuera del modo de prueba; G2 no acepta del entorno qué se ejecuta. "
-              "Desfíjalas." % ", ".join(set_vars))
-
-
 def tool(name):
-    """Ruta absoluta de un ayudante: /usr/bin o /usr/local/bin; jamás PATH ni entorno (salvo modo de prueba)."""
-    forced = os.environ.get("G2_" + name.upper(), "")
-    if forced:
-        td = test_dir()
-        real = os.path.realpath(forced)
-        ok_path = (td is not None and os.path.isabs(forced) and _under(real, td)
-                   and os.path.isfile(real) and os.access(real, os.X_OK))
-        return forced if ok_path else None
+    """Ruta absoluta de un ayudante: solo TOOL_DIRS; jamás PATH ni variables del entorno."""
     for d in TOOL_DIRS:
         c = os.path.join(d, name)
         if os.path.isfile(c) and os.access(c, os.X_OK):
@@ -174,7 +134,6 @@ def main():
     raw = sys.argv[1] if len(sys.argv) > 1 else ""
     repo_dir = sys.argv[2] if len(sys.argv) > 2 else "."
     nonce = sys.argv[3] if len(sys.argv) > 3 else ""
-    check_env()
     handle = raw.strip().strip("\"'")
     if handle.startswith("@"):
         handle = handle[1:]

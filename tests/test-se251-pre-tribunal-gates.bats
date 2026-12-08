@@ -37,6 +37,11 @@ setup() {
   # Sin red real: gh falso (tests/fixtures/fake-gh.bash).
   fake_gh_install
   fake_gh_perm revisora-de-prueba write
+  # La puerta real no lee variables que cambien qué se ejecuta: se prueba una copia con el gh falso
+  # en sus rutas fijas (fixtures/fake-gh.bash, g2_make_gate).
+  g2_make_gate "$BATS_TEST_TMPDIR/gate0"
+  G2_GATE0="$G2_GATE"
+  SCRIPT="$G2_GATE0"
 }
 
 # ── Structure tests ──────────────────────────────────────────────────────────
@@ -157,13 +162,11 @@ _origin_url() { printf 'https://%s/%s/%s.git' github.com "$OWNER_T" "$REPO_T"; }
 
 _w() {  # _w [reviewer]  → cwd aislado; con argumento, copia de la puerta + stub de savia-env
   W="$BATS_TEST_TMPDIR/w"; rm -rf "$W"; mkdir -p "$W/scripts"; cd "$W"
-  ABS="${BATS_TEST_DIRNAME}/../$SCRIPT"
+  ABS="$G2_GATE0"
   if [[ $# -gt 0 ]]; then
+    g2_make_gate "$W"
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q\n' "$1" > "$W/scripts/savia-env.sh"
-    cp "$ABS" "$W/scripts/pre-tribunal-gates.sh"
-    mkdir -p "$W/scripts/lib"; cp "${BATS_TEST_DIRNAME}/../scripts/lib/g2_github_reviewer.py" "$W/scripts/lib/"
     ABS="$W/scripts/pre-tribunal-gates.sh"
-    git -C "$W" init -q; git -C "$W" remote add origin "$(_origin_url)"
     # La revisora del stub es colaboradora con write en el gh falso si su handle es válido.
     local h="${1//[[:space:]\"\']/}"; h="${h#@}"
     if [[ "$h" =~ ^[A-Za-z0-9-]+$ ]]; then fake_gh_perm "$h" write; fi
@@ -312,8 +315,6 @@ _verd() { echo "$output" | jq -r .verdict; }
 
 @test "G2: con el savia-env.sh real y sin revisora configurada, bloquea" {
   _w
-  cp "${BATS_TEST_DIRNAME}/../scripts/savia-env.sh" "$W/scripts/"
-  cp -r "${BATS_TEST_DIRNAME}/../scripts/lib" "$W/scripts/"
   mkdir -p "$BATS_TEST_TMPDIR/home"
   run env -u SAVIA_AUTONOMOUS_REVIEWER -u AUTONOMOUS_REVIEWER HOME="$BATS_TEST_TMPDIR/home" \
     bash "$ABS" --decision deploy --context '{}'

@@ -28,7 +28,7 @@ SPEC_GATE_ENABLED="${SPEC_GATE_ENABLED:-true}"
 _PTG_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 RISK_SCORING_SCRIPT="$_PTG_DIR/risk-scoring.sh"
 SAVIA_ENV_SCRIPT="$_PTG_DIR/savia-env.sh"
-G2_GITHUB_REVIEWER="$_PTG_DIR/lib/g2_github_reviewer.py"
+PTG_G2_VALIDATOR="$_PTG_DIR/lib/g2_github_reviewer.py"
 
 show_usage() {
   cat <<USG
@@ -142,39 +142,20 @@ fi
     exit 1
   fi
   # Criterio (HOLD #1796 r3): G2 no acepta del entorno nada que cambie qué se ejecuta o qué se
-  # cree. Los ayudantes se resuelven solo en /usr/bin y /usr/local/bin, por ruta fija: sin PATH
-  # ni variables. G2_PYTHON, G2_GH y G2_GIT solo valen en el modo de prueba (G2_TEST_DIR:
-  # directorio propio, real y sin escritura ajena, bajo TMPDIR o /tmp) y hacia rutas dentro de
-  # él; fuera de ese modo, fijarlas es un error y falla cerrado.
-  # Límite: un proceso con el mismo usuario, fuera de Claude Code, puede modificar cualquier
-  # comprobación local (esta puerta, TMPDIR, el remoto). La autoridad real es el permiso de
-  # GitHub más el grant de la operadora; la solución de fondo es la credencial de SE-488
-  # (docs/migracion-revisora-fuera-workspace.md).
-  g2_test_dir=""
-  if [[ -n "${G2_TEST_DIR:-}" && "$G2_TEST_DIR" == /* && ! -L "$G2_TEST_DIR" && -d "$G2_TEST_DIR" \
-        && -O "$G2_TEST_DIR" ]]; then
-    g2_td_real=$(cd -P -- "$G2_TEST_DIR" 2>/dev/null && pwd -P) || g2_td_real=""
-    g2_tmp_real=$(cd -P -- "${TMPDIR:-/tmp}" 2>/dev/null && pwd -P) || g2_tmp_real=""
-    g2_td_mode=$(command -p stat -c '%a' "$G2_TEST_DIR" 2>/dev/null || true)
-    if [[ -n "$g2_td_real" && -n "$g2_tmp_real" && "$g2_td_real" != "$g2_tmp_real" \
-          && "$g2_td_real" == "${g2_tmp_real%/}"/* && "$g2_td_mode" =~ ^[0-7]*[0145][0145]$ ]]; then
-      g2_test_dir="$g2_td_real"
-    fi
-  fi
-  if [[ -z "$g2_test_dir" && ( -n "${G2_PYTHON:-}" || -n "${G2_GH:-}" || -n "${G2_GIT:-}" ) ]]; then
-    emit_result "G2" "BLOCK" "G2_PYTHON, G2_GH o G2_GIT fijadas en el entorno fuera del modo de prueba: G2 no acepta del entorno que se ejecuta. Desfijalas"
-    exit 1
-  fi
+  # cree. Los ayudantes se resuelven solo en /usr/bin y /usr/local/bin, por ruta fija: sin PATH,
+  # sin variables y sin modo de prueba en el código. Los tests no piden nada a la puerta:
+  # copian la puerta y el validador y reescriben en SU copia esas rutas fijas
+  # (tests/fixtures/fake-gh.bash, g2_make_gate).
+  # Límite: un proceso con el mismo usuario puede modificar cualquier comprobación local (esta
+  # puerta, el remoto origin, ~/.savia). Eso incluye al agente dentro de Claude Code: puede
+  # editar una copia de la puerta y ejecutarla. G2 es una comprobación de coherencia, no
+  # contención. La autoridad real es el permiso de GitHub más el grant de la operadora; la
+  # solución de fondo es la credencial de SE-488 (docs/migracion-revisora-fuera-workspace.md).
   g2_py=""
-  if [[ -n "${G2_PYTHON:-}" ]]; then
-    g2_py_real=$(command -p realpath -- "$G2_PYTHON" 2>/dev/null || true)
-    [[ "$G2_PYTHON" == /* && -n "$g2_py_real" && "$g2_py_real" == "$g2_test_dir"/* ]] && g2_py="$G2_PYTHON"
-  else
-    for c in /usr/bin/python3 /usr/local/bin/python3; do
-      [[ -x "$c" ]] && { g2_py="$c"; break; }
-    done
-  fi
-  if [[ -z "$g2_py" || ! -f "$g2_py" || ! -x "$g2_py" || ! -f "$G2_GITHUB_REVIEWER" ]]; then
+  for c in /usr/bin/python3 /usr/local/bin/python3; do
+    [[ -x "$c" ]] && { g2_py="$c"; break; }
+  done
+  if [[ -z "$g2_py" || ! -f "$g2_py" || ! -x "$g2_py" || ! -f "$PTG_G2_VALIDATOR" ]]; then
     emit_result "G2" "BLOCK" "falta python3 en /usr/bin o /usr/local/bin, o g2_github_reviewer.py junto a la puerta: no se puede validar la revisora en GitHub"
     exit 1
   fi
@@ -187,7 +168,7 @@ fi
   while [[ ${#g2_nonce} -lt 32 ]]; do g2_nonce+=$(printf '%04x' "$RANDOM"); done
   g2_nonce="${g2_nonce:0:32}"
   # El handle va como argumento (nunca por shell); el validador lo comprueba antes de tocar nada.
-  g2_msg=$("$g2_py" -I "$G2_GITHUB_REVIEWER" "$reviewer_bare" "$_PTG_DIR" "$g2_nonce" 2>/dev/null); g2_rc=$?
+  g2_msg=$("$g2_py" -I "$PTG_G2_VALIDATOR" "$reviewer_bare" "$_PTG_DIR" "$g2_nonce" 2>/dev/null); g2_rc=$?
   g2_login_want="${reviewer_bare#@}"
   g2_verdict=0
   if [[ "$g2_rc" -eq 0 ]]; then

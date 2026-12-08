@@ -110,19 +110,20 @@ Límites que quedan:
   nombrar a sí mismo.
 - Criterio de G2: no acepta del entorno nada que cambie qué se ejecuta o qué se
   cree. `python3`, `gh` y `git` se resuelven solo en `/usr/bin` y
-  `/usr/local/bin`, por ruta fija: sin `PATH` y sin variables. `G2_PYTHON`,
-  `G2_GH` y `G2_GIT` solo se leen en el modo de prueba, que exige `G2_TEST_DIR`:
-  un directorio propio, real, sin escritura para grupo ni otros y bajo `TMPDIR`
-  (o `/tmp`); además, esas rutas tienen que resolver dentro de él. Fuera de ese
-  modo, fijar cualquiera de las tres es un error y G2 falla cerrado con un
-  mensaje, sin ejecutar nada. El nonce de cada ejecución prueba que el validador
-  se ejecutó; no es un secreto (sin `/usr/bin/od` sale de `$RANDOM`).
-- **Límite que no se cierra aquí**: un proceso con el mismo usuario, fuera de
-  Claude Code, puede modificar cualquier comprobación local: la puerta, el
-  validador, `TMPDIR`, el remoto `origin` o el directorio de prueba. G2 es una
-  comprobación de coherencia, no contención. La autoridad real es el permiso de
-  GitHub más el grant de la operadora; la solución de fondo es la credencial
-  separada de SE-488.
+  `/usr/local/bin`, por ruta fija: sin `PATH`, sin variables y sin modo de prueba
+  en el código (r3 tenía uno, activable con `G2_TEST_DIR`; se retiró porque el
+  agente lo activaba con dos órdenes y G2 pasaba sin consultar a GitHub). Las
+  variables `G2_*` ya no existen: si alguien las fija, se ignoran. Los tests
+  copian la puerta y el validador y reescriben en su copia esas rutas fijas
+  (`g2_make_gate` en `tests/fixtures/fake-gh.bash`). El nonce de cada ejecución
+  prueba que el validador se ejecutó; no es un secreto (sin `/usr/bin/od` sale
+  de `$RANDOM`).
+- **Límite que no se cierra aquí**: cualquier proceso con el mismo usuario,
+  también el agente dentro de Claude Code, puede modificar cualquier
+  comprobación local: copiar la puerta y el validador, editarlos y ejecutarlos,
+  cambiar el remoto `origin` o `~/.savia`. G2 es una comprobación de coherencia,
+  no contención. La autoridad real es el permiso de GitHub más el grant de la
+  operadora; la solución de fondo es la credencial separada de SE-488.
 - Si el agente empuja con tu cuenta y hay más personas con escritura en el
   repositorio, G2 rechaza tu handle (es la cuenta del agente). Declara la
   cuenta del agente en `SAVIA_AGENT_IDENTITY` y haz que empuje con ella.

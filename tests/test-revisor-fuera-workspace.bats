@@ -196,11 +196,12 @@ prefs_for() {  # prefs_for HOME handle
 @test "G2: invocado desde otro directorio con revisora de la persona, pasa" {
   prefs_for "$T/home" "@ana"
   fake_gh_install; fake_gh_perm ana write   # G2 valida contra GitHub (gh falso, sin red)
+  g2_make_gate "$T/gate"                    # copia de la puerta con el gh falso en sus rutas fijas
   mkdir -p "$T/otro"
   cd "$T/otro"
-  run env -i PATH="$PATH" FAKE_GH_DIR="$FAKE_GH_DIR" FAKE_GH_LOG="$FAKE_GH_LOG" G2_GH="$G2_GH" G2_TEST_DIR="$G2_TEST_DIR" TMPDIR="${TMPDIR:-/tmp}" HOME="$T/home" SAVIA_WORKSPACE_DIR="$T/ws" \
+  run env -i PATH="$PATH" FAKE_GH_DIR="$FAKE_GH_DIR" FAKE_GH_LOG="$FAKE_GH_LOG" HOME="$T/home" SAVIA_WORKSPACE_DIR="$T/ws" \
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
-    bash "$REPO/scripts/pre-tribunal-gates.sh" --decision merge --context '{}'
+    bash "$G2_GATE" --decision merge --context '{}'
   [ "$status" -eq 0 ]
   [[ "$output" == *'"gate":"ALL","verdict":"PASS"'* ]]
 }
