@@ -1,0 +1,1 @@
+- Los lints lint-skill-shell-injection.sh y path-contain-lint.sh fallan cerrado: un directorio o fichero ilegible, un fichero no UTF-8 o un fallo del analizador dan rc distinto de 0 con el fichero nombrado (antes se saltaban en silencio y salían con 0). El de skills cuenta ficheros esperados y analizados y falla si no coinciden. (fix1797-r2, P2 de Codex en la PR 1797)

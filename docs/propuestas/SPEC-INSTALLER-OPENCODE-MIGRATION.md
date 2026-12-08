@@ -298,7 +298,7 @@ curl -fsSL https://claude.ai/install.sh | sh
 | `install.sh` step 6 | `.claude/settings.local.json` | `opencode.json` + plugin |
 | `install.sh` banner | `cd ~/claude && claude` | `cd ~/savia && opencode` |
 | `init-pm.sh` | Exporta `CLAUDE_PROJECT_DIR` | Exporta ambos `CLAUDE_PROJECT_DIR` + `SAVIA_WORKSPACE_DIR` |
-| `install-savia-bridge-system.sh` | Hardcodea `/home/monica/claude` | Detecta desde env o default `~/savia` |
+| `install-savia-bridge-system.sh` | Hardcodea una ruta absoluta con el usuario (`/home/<usuario>/claude`) | Detecta desde env o default `~/savia` |
 | `session-init-bootstrap.sh` | `$HOME/claude/scripts/` | `$SAVIA_WORKSPACE_DIR/scripts/` |
 | `setup-savia-remote.sh` | `~/claude`, `claude -p` | `~/savia`, referencia genérica |
 | `setup-memory.sh` | `~/.claude/projects/` | `~/.savia/projects/` |

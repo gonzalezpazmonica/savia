@@ -5,7 +5,7 @@
 // extends with TS-specific shape assertions per OpenCode v1.14 contract
 // (tool.execute.after with input/output objects, output.output mutation).
 
-import { test, expect, beforeEach } from "bun:test";
+import { test, expect, beforeEach, afterEach } from "bun:test";
 import { contextOriginStamp } from "../guards/context-origin-stamp.ts";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -34,6 +34,8 @@ beforeEach(() => {
   realFile = join(tmpDir, "fake-spec.md");
   writeFileSync(realFile, makeLongOutput(realFileLines));
 });
+
+afterEach(() => rmSync(tmpDir, { recursive: true, force: true }));
 
 // ── Shape & no-op cases ─────────────────────────────────────────────────────
 

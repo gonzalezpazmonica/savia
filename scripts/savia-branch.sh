@@ -9,6 +9,8 @@
 set -euo pipefail
 SCRIPTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPTS_DIR/savia-compat.sh"
+# shellcheck source=lib/path-contain.sh
+source "$SCRIPTS_DIR/lib/path-contain.sh"
 
 # ── Read file from branch without checkout ─────────────────────
 do_read() {
@@ -114,7 +116,7 @@ _branch_sync_local() {
 }
 
 _branch_cleanup() {
-  git -C "$1" worktree remove --force "$2" >/dev/null 2>&1 || rm -rf "$2"
+  git -C "$1" worktree remove --force "$2" >/dev/null 2>&1 || safe_rm_rf "${TMPDIR:-/tmp}" "$2"
   git -C "$1" worktree prune >/dev/null 2>&1 || true   # best effort
 }
 

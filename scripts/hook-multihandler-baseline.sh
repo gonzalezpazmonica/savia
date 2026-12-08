@@ -335,7 +335,7 @@ evaluate_hook() {
   cat <<EOF
 {
   "hook": "${hook}",
-  "hook_path": "${hook_path}",
+  "hook_path": "${hook_path#"$REPO_ROOT"/}",
   "fp_count": ${fp_count},
   "fn_count": ${fn_count},
   "tp_count": ${tp_count},
