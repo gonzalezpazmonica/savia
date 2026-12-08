@@ -132,17 +132,19 @@ def executor_deps(root):
         if f != "scripts/merge-sprint.sh":
             body = re.split(r'\n\[\[ "\$\{BASH_SOURCE\[0\]\}" == "\$0" \]\] \|\| return 0', body)[0]
             deps.update("scripts/" + x for x in re.findall(r"\bscripts/([\w.-]+\.txt)\b", body))
-        used = set(re.findall(r"\$ROOT/scripts/([\w.-]+)", body))
+        used = set(re.findall(r"\$ROOT/scripts/([\w.-]+(?:/[\w.-]+)*)", body))
+        # L13: path-contain.sh delega el borrado en safe_rmtree.py; es código que el ejecutor corre.
+        used.update(re.findall(r"scripts/(lib/safe_rmtree\.py)", body))
         # Los gates reciben la raíz congelada o temporal como $2/$fr/$x; también son código
         # de gobernanza aunque el ejecutable no use la ruta literal bajo $ROOT.
-        used.update(re.findall(r"\$[A-Za-z_][\w]*?/scripts/([\w.-]+)", body))
-        used.update(re.findall(r"\$\d+/scripts/([\w.-]+)", body))
+        used.update(re.findall(r"\$[A-Za-z_][\w]*?/scripts/([\w.-]+(?:/[\w.-]+)*)", body))
+        used.update(re.findall(r"\$\d+/scripts/([\w.-]+(?:/[\w.-]+)*)", body))
         for x in used:
             path = "scripts/" + x
             deps.add(path)
             if os.path.isfile(os.path.join(root, path)):
                 todo.append(path)
-        for x in re.findall(r'source "\$ROOT/scripts/([\w.-]+\.sh)"', body):
+        for x in re.findall(r'source "\$ROOT/scripts/([\w./-]+\.sh)"', body):
             todo.append("scripts/" + x)
     return deps
 

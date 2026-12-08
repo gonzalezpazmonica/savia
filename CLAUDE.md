@@ -38,7 +38,7 @@ Reglas 1-3 y 7: gestión de proyectos; 4-6 y 8: transversales.
 5. **Informes** en `output/` con `YYYYMMDD-tipo-proyecto.ext`
 6. **Repetición 2+** → documentar en skill
 7. **PBIs**: propuesta completa antes de tasks; NUNCA sin confirmación
-8. **SDD**: NUNCA agente sin Spec aprobada; Code Review (E1) SIEMPRE humano; NUNCA autoaprobar. Merge solo con grant expreso y gates de riesgo (SE-343/362); la operadora única puede revisar y mergear sus PRs. Tier 4 no núcleo puede fusionarse sin ella con el OK de una parte tercera sobre el SHA exacto (persona distinta de la autora o CLI de otro proveedor como Codex; otra instancia de Claude no cuenta); el núcleo de gobernanza (quién fusiona y con qué autoridad) lo fusiona solo la operadora.
+8. **SDD**: NUNCA agente sin Spec aprobada; Code Review (E1) SIEMPRE humano; NUNCA autoaprobar. Merge solo con grant expreso y gates de riesgo (SE-343/362); la operadora única puede revisar y mergear sus PRs.
 
 ## Lazy Reference — bajo demanda
 

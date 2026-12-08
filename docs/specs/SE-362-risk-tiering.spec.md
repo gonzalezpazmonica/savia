@@ -154,6 +154,7 @@ Lista exacta (la fija la operadora; en el código vive como constante de `risk-t
 | N15 | `scripts/propuestas-index-gen.sh`, `scripts/roadmap.sh` | gates que regeneran y validan el índice de propuestas y la hoja de ruta antes del merge |
 | N16 | `scripts/generate-blocklist.sh` | genera la blocklist usada por N14; cambiarlo altera el resultado del gate de confidencialidad |
 | N17 | `scripts/confidentiality-allowlist.txt`, `scripts/confidentiality-blocklist.txt` | listas de control que determinan excepciones y patrones vetados del gate N14 |
+| N18 | `scripts/lib/path-contain.sh`, `scripts/lib/safe_rmtree.py` | borrado contenido (L13) que `merge-sprint.sh` carga con `source` y usa sobre sus temporales; si falla abierto, el ejecutor borra fuera de su raíz |
 
 N1-N7 los enumeró la operadora (N7 añade `opencode.json`, el fichero de permisos de OpenCode, por
 simetría con los de `.claude`; N6 añade `AGENTS.md`, la regla de autoridad humana de OpenCode, por la
@@ -161,7 +162,7 @@ misma simetría: hasta ahora se listaba como tier 4 en `autonomous-safety-merge-
 clasificador lo dejaba en tier 1). N8-N13 los añade esta enmienda aplicando su criterio («todo lo que
 define quién fusiona y con qué autoridad»); cada uno lleva su motivo. Si la operadora quita alguno, se quita
 de la constante y de esta tabla en la misma PR.
-N14-N17 son scripts y listas de control ejecutados por los gates de `merge-sprint.sh`; también se fijan en el núcleo.
+N14-N18 son scripts y listas de control ejecutados por los gates de `merge-sprint.sh`; también se fijan en el núcleo.
 
 Fuera del núcleo, a propósito: las specs (`docs/specs/**`, incluida esta). El ejecutor no las lee; lo
 que manda es el código y las reglas N5. También `scripts/derived_canon.py`: el ejecutor no lo llama (la

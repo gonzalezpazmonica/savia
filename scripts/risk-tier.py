@@ -81,6 +81,8 @@ CORE_EXACT = (
     "scripts/confidentiality-scan.sh", "scripts/generate-blocklist.sh",
     "scripts/propuestas-index-gen.sh", "scripts/roadmap.sh",
     "scripts/confidentiality-allowlist.txt", "scripts/confidentiality-blocklist.txt",
+    # L13: borrado contenido que merge-sprint.sh carga con source y ejecuta sobre sus temporales.
+    "scripts/lib/path-contain.sh", "scripts/lib/safe_rmtree.py",
     "docs/rules/domain/savia-core.md", "scripts/generate-savia-core.py",
     "docs/rules/domain/savia-ethical-principles.md",
     # SE-362: protección de PRs, gates de CI local y sus suites forman parte del núcleo.
