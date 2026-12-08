@@ -45,7 +45,7 @@ Time-box por tarea (`AGENT_TASK_TIMEOUT_MINUTES`, 15). Abortar tras `AGENT_MAX_C
 
 ## Merge de tier 4 (SE-362)
 
-Bajo demanda; no forma parte del núcleo de arranque.
+Bajo demanda; no forma parte del núcleo de arranque. Es la excepción a la línea tier 3/4 del bloque Git/PRs anterior («revisión humana explícita del PR concreto»), solo vía `merge-sprint.sh`.
 
 ```
 SIEMPRE tier 4 no núcleo: OK de tercera parte sobre el SHA exacto (otra persona o CLI de otro
