@@ -8,6 +8,8 @@ setup() {
   TMPDIR_T="$(mktemp -d)"
   export MERGE_SPRINT_TEST_MODE=2
   export MERGE_SPRINT_HOME="$TMPDIR_T/state"
+  mkdir -p "$TMPDIR_T/bin"; printf '#!/usr/bin/env bash\nexit 1\n' > "$TMPDIR_T/bin/gh"; chmod +x "$TMPDIR_T/bin/gh"
+  export GH="$TMPDIR_T/bin/gh"
 }
 teardown() { rm -rf "$TMPDIR_T"; }
 
@@ -23,6 +25,7 @@ teardown() { rm -rf "$TMPDIR_T"; }
   ms_unguarded_root "$TMPDIR_T/u"
   run bash "$TMPDIR_T/u/scripts/merge-sprint.sh" run
   [[ "$output" != *"modo de prueba no puede fusionar"* ]]
+  [[ "$output" == *"sin manifiesto"* ]]
   run bash scripts/merge-sprint.sh run
   [ "$status" -eq 3 ]
   [[ "$output" == *"modo de prueba no puede fusionar"* ]]
