@@ -19,6 +19,8 @@
 
 SCRIPT="scripts/pre-tribunal-gates.sh"
 
+load "fixtures/fake-gh"
+
 setup() {
   cd "${BATS_TEST_DIRNAME}/.."
   # Los tests de G1/G3/G4 usan el savia-env.sh real: necesitan una revisora
@@ -30,7 +32,11 @@ setup() {
   mkdir -p "$HOME/.savia"; chmod 700 "$HOME/.savia"
   printf 'autonomous_reviewer: "@revisora-de-prueba"\n' > "$HOME/.savia/preferences.yaml"
   chmod 600 "$HOME/.savia/preferences.yaml"
-  unset SAVIA_AUTONOMOUS_REVIEWER AUTONOMOUS_REVIEWER
+  unset SAVIA_AUTONOMOUS_REVIEWER AUTONOMOUS_REVIEWER SAVIA_AGENT_IDENTITY
+  # G2 valida la revisora contra GitHub (permiso write/maintain/admin), no contra el fichero.
+  # Sin red real: gh falso (tests/fixtures/fake-gh.bash).
+  fake_gh_install
+  fake_gh_perm revisora-de-prueba write
 }
 
 # ── Structure tests ──────────────────────────────────────────────────────────
@@ -146,13 +152,21 @@ setup() {
 # se ejecuta una copia de la puerta con el stub al lado. Sin argumento se usa la
 # puerta real con el savia-env.sh real (revisora del entorno, ver setup).
 
+OWNER_T="org-test"; REPO_T="repo-test"
+_origin_url() { printf 'https://%s/%s/%s.git' github.com "$OWNER_T" "$REPO_T"; }
+
 _w() {  # _w [reviewer]  → cwd aislado; con argumento, copia de la puerta + stub de savia-env
   W="$BATS_TEST_TMPDIR/w"; rm -rf "$W"; mkdir -p "$W/scripts"; cd "$W"
   ABS="${BATS_TEST_DIRNAME}/../$SCRIPT"
   if [[ $# -gt 0 ]]; then
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q\n' "$1" > "$W/scripts/savia-env.sh"
     cp "$ABS" "$W/scripts/pre-tribunal-gates.sh"
+    mkdir -p "$W/scripts/lib"; cp "${BATS_TEST_DIRNAME}/../scripts/lib/g2_github_reviewer.py" "$W/scripts/lib/"
     ABS="$W/scripts/pre-tribunal-gates.sh"
+    git -C "$W" init -q; git -C "$W" remote add origin "$(_origin_url)"
+    # La revisora del stub es colaboradora con write en el gh falso si su handle es válido.
+    local h="${1//[[:space:]\"\']/}"; h="${h#@}"
+    [[ "$h" =~ ^[A-Za-z0-9-]+$ ]] && fake_gh_perm "$h" write
   fi
 }
 
@@ -327,6 +341,7 @@ _verd() { echo "$output" | jq -r .verdict; }
   local h="$BATS_TEST_TMPDIR/home"
   mkdir -p "$h/.savia"; chmod 700 "$h/.savia"
   printf 'autonomous_reviewer: "@ana"\n' > "$h/.savia/preferences.yaml"; chmod 600 "$h/.savia/preferences.yaml"
+  git -C "$W" init -q; git -C "$W" remote add origin "$(_origin_url)"; fake_gh_perm ana write
   run env -u AUTONOMOUS_REVIEWER -u SAVIA_AUTONOMOUS_REVIEWER HOME="$h" \
     bash "$ABS" --decision deploy --context '{}'
   [ "$status" -eq 0 ]

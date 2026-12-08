@@ -1,0 +1,63 @@
+# fake-gh.bash — `gh` falso para los tests de G2 (pre-tribunal-gates.sh). Sin red.
+#
+# Uso: load "fixtures/fake-gh"  (desde un .bats en tests/)  y luego:
+#   fake_gh_install                      # crea el gh falso en $FAKE_GH_BIN y lo pone el primero en PATH
+#   fake_gh_perm HANDLE PERMISO [TIPO]   # respuesta de .../collaborators/HANDLE/permission (TIPO: User|Bot)
+#   fake_gh_collab LOGIN [TIPO] [PERMISO]# añade a la lista de colaboradores (PERMISO: admin|write|read)
+#   fake_gh_whoami LOGIN [TIPO]          # la cuenta con la que `gh` está autenticado (la que empuja el agente)
+#   fake_gh_fail                         # todo `gh api` falla (sin red)
+#   fake_gh_unauth                       # solo `gh api user` falla (sin sesión)
+# Cada invocación queda en $FAKE_GH_LOG (una línea por llamada, los argumentos tal cual).
+# Ninguna respuesta sale de la red: son ficheros en $FAKE_GH_DIR.
+
+fake_gh_install() {
+  FAKE_GH_DIR="$BATS_TEST_TMPDIR/fake-gh"; FAKE_GH_BIN="$FAKE_GH_DIR/bin"; FAKE_GH_LOG="$FAKE_GH_DIR/log"
+  rm -rf "$FAKE_GH_DIR"; mkdir -p "$FAKE_GH_BIN" "$FAKE_GH_DIR/perm"; : > "$FAKE_GH_LOG"
+  export FAKE_GH_DIR FAKE_GH_BIN FAKE_GH_LOG
+  cat > "$FAKE_GH_BIN/gh" <<'GH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FAKE_GH_LOG"
+[[ -e "$FAKE_GH_DIR/fail" ]] && { echo "gh: dial tcp: lookup api.github.com: no such host" >&2; exit 4; }
+[[ "${1:-}" == api ]] || { echo "gh falso: solo api" >&2; exit 1; }
+p="${2:-}"
+case "$p" in
+  user)
+    [[ -e "$FAKE_GH_DIR/unauth" ]] && { echo "gh: To get started with GitHub CLI, please run: gh auth login" >&2; exit 4; }
+    cat "$FAKE_GH_DIR/user.json" ;;
+  repos/*/*/collaborators\?*)
+    cat "$FAKE_GH_DIR/collaborators.json" ;;
+  repos/*/*/collaborators/*/permission)
+    h="${p#repos/*/*/collaborators/}"; h="${h%/permission}"
+    if [[ -f "$FAKE_GH_DIR/perm/$h.json" ]]; then cat "$FAKE_GH_DIR/perm/$h.json"
+    else echo '{"message":"Not Found","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
+  *) echo '{"message":"Not Found","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+esac
+GH
+  chmod +x "$FAKE_GH_BIN/gh"
+  export PATH="$FAKE_GH_BIN:$PATH"
+  # Por defecto: el agente empuja con una cuenta humana aparte (agente-cuenta) con write; hay otra persona con admin.
+  fake_gh_whoami agente-cuenta User
+  printf '[]' > "$FAKE_GH_DIR/collaborators.json"
+  fake_gh_collab agente-cuenta User write
+  fake_gh_collab otra-persona User admin
+}
+
+fake_gh_perm() {  # handle permiso [tipo]
+  local h="$1" perm="$2" type="${3:-User}"
+  jq -cn --arg h "$h" --arg p "$perm" --arg t "$type" \
+    '{permission:$p, role_name:$p, user:{login:$h, type:$t}}' > "$FAKE_GH_DIR/perm/$h.json"
+}
+
+fake_gh_collab() {  # login [tipo] [permiso]
+  local l="$1" type="${2:-User}" perm="${3:-write}"
+  jq -c --arg l "$l" --arg t "$type" --arg p "$perm" \
+    '. + [{login:$l, type:$t, permissions:{admin:($p=="admin"), maintain:($p=="admin"), push:($p=="admin" or $p=="write"), triage:true, pull:true}}]' \
+    "$FAKE_GH_DIR/collaborators.json" > "$FAKE_GH_DIR/c.tmp" && mv "$FAKE_GH_DIR/c.tmp" "$FAKE_GH_DIR/collaborators.json"
+}
+
+fake_gh_whoami() {  # login [tipo]
+  jq -cn --arg l "$1" --arg t "${2:-User}" '{login:$l, type:$t}' > "$FAKE_GH_DIR/user.json"
+}
+
+fake_gh_fail()   { : > "$FAKE_GH_DIR/fail"; }
+fake_gh_unauth() { : > "$FAKE_GH_DIR/unauth"; }

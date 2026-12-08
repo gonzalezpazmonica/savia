@@ -15,6 +15,8 @@
 
 SCRIPT="scripts/savia-env.sh"
 
+load "fixtures/fake-gh"
+
 setup() {
   cd "$BATS_TEST_DIRNAME/.." || exit 1
   REPO="$(pwd)"
@@ -193,9 +195,10 @@ prefs_for() {  # prefs_for HOME handle
 
 @test "G2: invocado desde otro directorio con revisora de la persona, pasa" {
   prefs_for "$T/home" "@ana"
+  fake_gh_install; fake_gh_perm ana write   # G2 valida contra GitHub (gh falso, sin red)
   mkdir -p "$T/otro"
   cd "$T/otro"
-  run env -i PATH="$PATH" HOME="$T/home" SAVIA_WORKSPACE_DIR="$T/ws" \
+  run env -i PATH="$PATH" FAKE_GH_DIR="$FAKE_GH_DIR" FAKE_GH_LOG="$FAKE_GH_LOG" HOME="$T/home" SAVIA_WORKSPACE_DIR="$T/ws" \
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
     bash "$REPO/scripts/pre-tribunal-gates.sh" --decision merge --context '{}'
   [ "$status" -eq 0 ]
