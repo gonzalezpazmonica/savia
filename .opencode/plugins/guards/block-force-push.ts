@@ -209,6 +209,61 @@ const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
 // (info.sub); una comilla invertida literal (comillas simples, escapada, heredoc sin interpolar) no lo es.
 const WORD_EXEC_PATH = />|(?:^|[^|])\|(?:[^|]|$)|<\(|\$\{(?:\s|\||$)|printf\s+["']?-v/;
 
+// Marcador de una expansión opaca (variable, sustitución de orden, comilla invertida) dentro de una palabra: su valor
+// no se puede resolver de forma estática. Ronda 4 de Codex sobre la PR #1775: regla sintáctica, fallo cerrado. Si el
+// texto que un shell va a reinterpretar (eval, sh -c, tubería o here-string a un shell) lleva un marcador, bloquea.
+// Mismo criterio que .claude/hooks/lib/git-guard-shellparse.py. Defensa de fondo: la protección de main en GitHub ya
+// prohíbe el force push y el borrado, también a los administradores; el guard protege el resto de ramas y adelanta el error.
+const MARK = "\u0000";
+const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "tcsh", "csh", "fish", "ash"]);
+// ssh: opciones que consumen el argumento siguiente (el primer no-opción restante es el host; lo demás, la orden remota).
+const SSH_VALUE_OPTS = new Set("bcDEeFIiJLlmOopQRSWw".split(""));
+const OPAQUE_MSG =
+  "opaque expansion ($VAR, ${..}, $(..) or backticks) inside text that a shell will re-interpret (eval, sh -c, bash -c, " +
+  "zsh -c, ssh, su -c, pipe or here-string to a shell): its value cannot be resolved statically, so it is blocked " +
+  "(fail-closed). Write the command literally, without eval or sh -c over variables.";
+
+// Orden simple: palabras sin comillas; `stdin` marca (por índice) las que un shell leerá por la entrada estándar
+// (cuerpo de heredoc, here-string) y si llevan una expansión opaca.
+type Cmd = string[] & { stdin?: Map<number, boolean> };
+
+function pushStdin(cur: Cmd, word: string, opaque: boolean): void {
+  (cur.stdin ??= new Map()).set(cur.length, opaque);
+  cur.push(word);
+}
+
+// Índice tras la expansión de parámetro ($x, ${..}, $1, $@...) que abre s[j]; null si no abre ninguna.
+function varEnd(s: string, j: number): number | null {
+  const nx = s[j + 1] ?? "";
+  if (/^[A-Za-z_]$/.test(nx)) {
+    let k = j + 2;
+    while (k < s.length && /[A-Za-z0-9_]/.test(s[k])) k++;
+    return k;
+  }
+  if (nx !== "" && "0123456789@*#?!$-".includes(nx)) return j + 2;
+  if (nx === "{") {
+    let depth = 0;
+    for (let k = j + 1; k < s.length; k++) {
+      if (s[k] === "{") depth++;
+      else if (s[k] === "}" && --depth === 0) return k + 1;
+    }
+    return s.length;
+  }
+  return null;
+}
+
+// true si el cuerpo de un heredoc sin comillas lleva una expansión real ($x, ${..}, $(..), comilla invertida).
+function hasOpaque(body: string): boolean {
+  let j = 0;
+  while (j < body.length) {
+    const c = body[j];
+    if (c === "\\") j += 2;
+    else if (c === "`" || (c === "$" && (body[j + 1] === "(" || varEnd(body, j) !== null))) return true;
+    else j++;
+  }
+  return false;
+}
+
 class Unterminated extends Error {}
 
 // Índice tras la comilla invertida que cierra la abierta en k (sin cerrar => Unterminated).
@@ -320,9 +375,9 @@ function bodySubs(body: string, info: { sub: boolean }): string[][] {
 }
 
 // Lista de órdenes simples; cada una es una lista de palabras sin comillas. Un cuerpo de heredoc es una palabra.
-function shellWords(s: string, info: { sub: boolean } = { sub: false }): string[][] {
-  const cmds: string[][] = [];
-  let cur: string[] = [];
+function shellWords(s: string, info: { sub: boolean } = { sub: false }): Cmd[] {
+  const cmds: Cmd[] = [];
+  let cur: Cmd = [];
   let i = 0;
   const n = s.length;
   let buf = "";
@@ -378,14 +433,17 @@ function shellWords(s: string, info: { sub: boolean } = { sub: false }): string[
           const e = skipSub(s, j);
           info.sub = true;
           cmds.push(...shellWords(s.slice(j + 2, e - 1), info));
-          out += "$()";
+          out += MARK;
           j = e;
         } else if (s[j] === "`") {
           const e = skipBt(s, j);
           info.sub = true;
           cmds.push(...shellWords(s.slice(j + 1, e - 1), info));
-          out += "$()";
+          out += MARK;
           j = e;
+        } else if (s[j] === "$" && varEnd(s, j) !== null) {
+          out += MARK;
+          j = varEnd(s, j) as number;
         } else if (s[j] === "\\" && j + 1 < n) {
           if ('"\\$`'.includes(s[j + 1])) out += s[j + 1];
           else if (s[j + 1] !== "\n") out += s.slice(j, j + 2);
@@ -419,8 +477,9 @@ function shellWords(s: string, info: { sub: boolean } = { sub: false }): string[
             if ((strip ? line.replace(/^\t+/, "") : line) === delim) break;
             body.push(line);
           }
-          cur.push(body.join("\n"));
-          if (!quoted) cmds.push(...bodySubs(body.join("\n"), info));
+          const text = body.join("\n");
+          pushStdin(cur, text, !quoted && hasOpaque(text));
+          if (!quoted) cmds.push(...bodySubs(text, info));
         }
         pending = [];
       }
@@ -437,7 +496,7 @@ function shellWords(s: string, info: { sub: boolean } = { sub: false }): string[
       const e = skipBt(s, i);
       info.sub = true;
       cmds.push(...shellWords(s.slice(i + 1, e - 1), info));
-      buf += "$()";
+      buf += MARK;
       has = true;
       i = e;
       continue;
@@ -447,9 +506,15 @@ function shellWords(s: string, info: { sub: boolean } = { sub: false }): string[
       const e = skipSub(s, i);
       info.sub = true;
       cmds.push(...shellWords(s.slice(i + 2, e - 1), info));
-      buf += "$()";
+      buf += MARK;
       has = true;
       i = e;
+      continue;
+    }
+    if (c === "$" && varEnd(s, i) !== null) {
+      buf += MARK;
+      has = true;
+      i = varEnd(s, i) as number;
       continue;
     }
     if (SEP.includes(c)) {
@@ -481,7 +546,10 @@ function shellWords(s: string, info: { sub: boolean } = { sub: false }): string[
       if (op === "<<<" && k < n && !SEP.includes(s[k]) && s[k] !== "<" && s[k] !== ">") {
         // here-string: su palabra es texto que recibe la orden (un intérprete lo ejecuta)
         const e = skipWord(s, k);
-        for (const ws of shellWords(s.slice(k, e), info)) cur.push(ws.join(" "));
+        for (const ws of shellWords(s.slice(k, e), info)) {
+          const word = ws.join(" ");
+          pushStdin(cur, word, word.includes(MARK));
+        }
         i = e;
         continue;
       }
@@ -545,7 +613,7 @@ function analyzeGit(args: string[]): string | null {
 
 function analyzeWords(s: string, depth = 0, top = true): string | null {
   if (depth > MAX_DEPTH) return "shell nesting too deep (fail-closed)";
-  let cmds: string[][];
+  let cmds: Cmd[];
   const info = { sub: false };
   try {
     cmds = shellWords(s, info);
@@ -555,16 +623,74 @@ function analyzeWords(s: string, depth = 0, top = true): string | null {
     return null;
   }
   const execPath = WORD_EXEC_PATH.test(s) || info.sub;
+  const reader = cmds.some(readsStdinShell);
   for (const cmd of cmds) {
-    const r = analyzeCmd(cmd, depth, execPath);
+    const r = analyzeCmd(cmd, depth, execPath, reader);
     if (r) return r;
   }
   return null;
 }
 
+const isOpt = (w: string) => w.startsWith("-") && w.length > 1;
+// `-c`, `-lc`, `-ec`... de un shell (no `--opción`).
+const cFlag = (w: string) => w.startsWith("-") && !w.startsWith("--") && w.slice(1).includes("c");
+
+// args: palabras tras el intérprete; sf: marca de entrada estándar (undefined = no lo es, boolean = lleva expansión opaca).
+function shellScriptWord(args: string[], sf: Array<boolean | undefined>): string | null {
+  for (let j = 0; j < args.length; j++) {
+    if (sf[j] !== undefined) continue;
+    if (cFlag(args[j])) {
+      for (const x of args.slice(j + 1)) if (!isOpt(x)) return x;
+      return null;
+    }
+  }
+  return null;
+}
+
+// Palabras de la orden remota de ssh: lo que sigue al host (primer no-opción que no es valor de una opción).
+function sshRemoteWords(args: string[]): string[] {
+  let j = 0;
+  while (j < args.length) {
+    const a = args[j];
+    if (isOpt(a)) j += a.length === 2 && SSH_VALUE_OPTS.has(a[1]) ? 2 : 1;
+    else return args.slice(j + 1);
+  }
+  return [];
+}
+
+const stdinFlags = (cmd: Cmd, from: number): Array<boolean | undefined> =>
+  cmd.slice(from).map((_, k) => cmd.stdin?.get(from + k));
+
+// Un shell que leerá la entrada estándar como programa (`| sh`, `| bash -s`, `| xargs sh`, sin -c ni script).
+function readsStdinShell(cmd: Cmd): boolean {
+  for (let i = 0; i < cmd.length; i++) {
+    if (!SHELLS.has(baseName(cmd[i]))) continue;
+    const args = cmd.slice(i + 1);
+    const sf = stdinFlags(cmd, i + 1);
+    if (cmd.slice(0, i).some((x) => baseName(x) === "xargs")) return true;
+    if (args.some((a, k) => sf[k] === undefined && cFlag(a))) return false;
+    const pos = args.filter((a, k) => sf[k] === undefined && !isOpt(a));
+    return pos.length === 0 || args.includes("-s");
+  }
+  return false;
+}
+
+// Expansión opaca en el texto que el intérprete `b` reinterpreta (ronda 4): motivo de bloqueo o null.
+function opaqueInterp(b: string, cmd: Cmd, from: number): string | null {
+  const args = cmd.slice(from);
+  const sf = stdinFlags(cmd, from);
+  let hit = false;
+  if (b === "eval" || b === "su" || b === "script") hit = args.some((a) => a.includes(MARK));
+  else if (SHELLS.has(b)) {
+    const txt = shellScriptWord(args, sf);
+    hit = (txt !== null && txt.includes(MARK)) || sf.some((f) => f === true);
+  } else if (b === "ssh") hit = sshRemoteWords(args).some((a) => a.includes(MARK));
+  return hit ? OPAQUE_MSG : null;
+}
+
 function recurseWords(words: string[], depth: number): string | null {
   for (const w of [...words, words.join(" ")]) {
-    if (w && (/\s/.test(w) || w.includes("$(") || w.includes("`") || baseName(w) === "git" || INTERPRETERS.has(baseName(w)))) {
+    if (w && (/\s/.test(w) || w.includes(MARK) || baseName(w) === "git" || INTERPRETERS.has(baseName(w)))) {
       const r = analyzeWords(w, depth + 1, false);
       if (r) return r;
     }
@@ -577,6 +703,8 @@ function envSplit(words: string[], depth: number): string | null {
   for (let j = 0; j < words.length; j++) {
     const x = words[j];
     const rest = words.slice(j + 1);
+    if ((x === "-S" || x === "--split-string" || x.startsWith("--split-string=") || /^-[A-Za-z]*?S/.test(x)) && words.slice(j).some((y) => y.includes(MARK)))
+      return OPAQUE_MSG;
     if (x === "-S" || x === "--split-string") return recurseWords(rest, depth);
     if (x.startsWith("--split-string=")) return recurseWords([x.slice("--split-string=".length), ...rest], depth);
     const m = /^-[A-Za-z]*?S(.*)$/.exec(x);
@@ -585,21 +713,25 @@ function envSplit(words: string[], depth: number): string | null {
   return null;
 }
 
-function analyzeCmd(cmd: string[], depth: number, execPath: boolean): string | null {
+function analyzeCmd(cmd: Cmd, depth: number, execPath: boolean, reader = false): string | null {
   let wrapped = false;
   for (let i = 0; i < cmd.length; i++) {
     const w = cmd[i];
     const b = baseName(w);
     if (ASSIGN.test(w)) continue;
-    if (w.includes("$(") || w.includes("`")) return analyzeGit(cmd.slice(i + 1)); // la sustitución puede ser git
+    if (w.includes(MARK)) return analyzeGit(cmd.slice(i + 1)); // la expansión puede ser git (`$G push -f`)
     if (b === "git") return analyzeGit(cmd.slice(i + 1));
     if (b === "env") {
       const r = envSplit(cmd.slice(i + 1), depth);
       if (r) return r;
     }
-    if (INTERPRETERS.has(b)) return recurseWords(cmd.slice(i + 1), depth);
-    if (b === "echo" || b === "printf") // el marcador de una sustitución ya analizada aparte no es texto de orden
-      return execPath ? recurseWords(cmd.slice(i + 1).map((x) => x.split("$()").join("x")), depth) : null;
+    if (INTERPRETERS.has(b)) return opaqueInterp(b, cmd, i + 1) ?? recurseWords(cmd.slice(i + 1), depth);
+    if (b === "echo" || b === "printf") {
+      if (!execPath) return null;
+      if (reader && cmd.slice(i + 1).some((x) => x.includes(MARK))) return OPAQUE_MSG; // `echo "$c" | sh`
+      // el marcador de una expansión ya tratada aparte no es texto de orden
+      return recurseWords(cmd.slice(i + 1).map((x) => x.split(MARK).join("x")), depth);
+    }
     if (WORD_WRAPPERS.has(b) || w === "-exec" || w === "-execdir") {
       wrapped = true;
       continue;

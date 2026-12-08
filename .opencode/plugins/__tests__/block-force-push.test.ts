@@ -293,3 +293,16 @@ test("blockForcePush (f11 P1-1): un push normal con -C en echo | sh pasa", async
   const input = { tool: "bash", args: { command: "echo 'git -C /tmp/x push origin feat' | sh" } };
   await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
 });
+
+// Ronda 4 (HOLD de Codex sobre la PR #1775): expansion opaca en el texto que reinterpreta un shell, fallo cerrado.
+test("blockForcePush: blocks opaque expansion inside eval, sh -c and echo piped to a shell", async () => {
+  for (const command of ['eval "$cmd"', 'bash -c "$x"', 'sh -c "$(cat f)"', 'echo "$c" | sh', "eval `ssh-agent`"]) {
+    await expect(blockForcePush({ tool: "bash", args: { command } } as any, {} as any)).rejects.toThrow(/opaque expansion/);
+  }
+});
+
+test("blockForcePush: literal eval and variables outside a re-interpreting shell still pass", async () => {
+  for (const command of ["eval 'git push origin agent/x'", 'git push origin "$BRANCH"', 'echo "$MSG" | grep foo', "sh -c 'echo $HOME'"]) {
+    await expect(blockForcePush({ tool: "bash", args: { command } } as any, {} as any)).resolves.toBeUndefined();
+  }
+});
