@@ -78,11 +78,23 @@ git_sub_literal() { # texto: 0 si todo subcomando de git es literal
   local _OPT='^[[:space:]]*-[^[:space:]]*'
   local _SUB='^[[:space:]]*([^[:space:];&|()<>]*)'
   local _TOK_OK=$'^[^]$`"\'\\\\{}*?[~]+[`"\'\\\\]*$'
-  local _XARGS='(^|[^[:alnum:]_.-])xargs([[:space:]]|$)'
+  # `xargs` y GNU `parallel` toman el subcomando de un `git` final de la entrada estándar (r2 P2-3).
+  local _XARGS='(^|[^[:alnum:]_.-])(xargs|parallel)([[:space:]]|$)'
   # Alias de git (`-c alias.x=…`, `GIT_CONFIG_KEY_n=alias.x`, `--config-env alias.x=…`, GIT_CONFIG_PARAMETERS): el
-  # subcomando real queda dentro del valor del alias (r1 P2-1).
-  local _ALIAS='((^|[^[:alnum:]_.-])git[[:space:]][^'$'\n'']*-c[[:space:]]*|--config-env[[:space:]=]+|GIT_CONFIG_KEY_[0-9]+=)["'"'"']?alias[.]'
-  if [[ "$rest" =~ $_ALIAS || "$rest" == *GIT_CONFIG_PARAMETERS* ]]; then return 1; fi
+  # subcomando real queda dentro del valor del alias (r1 P2-1). El nombre de sección no distingue mayúsculas en git
+  # (r2 P2-1: nocasematch acotado). El `-c` tiene que ser opción GLOBAL (solo opciones antes del subcomando), así
+  # `git diff -c alias.ts` o `git grep -c alias.` no bloquean (r2 P2-4). La config leída de un fichero
+  # (`-c include.path=`, GIT_CONFIG_GLOBAL/SYSTEM, `git config … alias.`) también puede definir un alias (r2 P2-2).
+  local _GVAL='("[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:]]+)'
+  local _GOPT='(-[Cc][[:space:]]+'"$_GVAL"'|--(git-dir|work-tree|namespace|super-prefix|config-env)[[:space:]]+'"$_GVAL"'|-[^[:space:]]+)'
+  local _ALIAS='((^|[^[:alnum:]_.-])git([[:space:]]+'"$_GOPT"')*[[:space:]]+-c[[:space:]]*|--config-env[[:space:]=]+|GIT_CONFIG_KEY_[0-9]+=)["'"'"']?(alias|include|includeif)[.]'
+  local _CFGFILE='GIT_CONFIG_(GLOBAL|SYSTEM)=|(^|[^[:alnum:]_.-])git([[:space:]]+-[^[:space:]]+)*[[:space:]]+config[[:space:]]([^'$'\n'']*[^[:alnum:]_])?alias[.]'
+  local _nc=0 _bad=0
+  shopt -q nocasematch && _nc=1
+  shopt -s nocasematch
+  if [[ "$rest" =~ $_ALIAS || "$rest" =~ $_CFGFILE ]]; then _bad=1; fi
+  (( _nc )) || shopt -u nocasematch
+  if (( _bad )) || [[ "$rest" == *GIT_CONFIG_PARAMETERS* ]]; then return 1; fi
   while [[ "$rest" =~ $_GIT_WORD ]]; do
     full="${BASH_REMATCH[0]}"
     pre="${rest%%"$full"*}"
