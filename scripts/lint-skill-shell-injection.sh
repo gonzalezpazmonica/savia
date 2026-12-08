@@ -25,7 +25,7 @@
 #
 # Uso: lint-skill-shell-injection.sh [--root DIR]
 # Salida: `fichero:línea:texto` por hallazgo, `HALLAZGOS: N` y `ANALIZADOS: N ficheros`.
-# Exit 0 sin hallazgos, 1 con hallazgos, 2 uso erróneo.
+# Exit 0 sin hallazgos, 1 con hallazgos, 2 uso erróneo, 3 análisis incompleto (falla cerrado).
 set -uo pipefail
 
 ROOT=""
@@ -50,38 +50,59 @@ INLINE = re.compile(r'(?:^|(?<=[\s﻿]))!`[^`]+`|(?:^|[\s﻿])!(`+)(?!`).+?(?<!`
 # Fence de ejecución en cualquier posición de la línea, como el patrón de Claude Code.
 EXEC_FENCE = re.compile(r'(?:`{3,}|~{3,})!')
 
-hallazgos, analizados = [], 0
+def die(msg):
+    print(f"ERROR: {msg}", file=sys.stderr)
+    sys.exit(3)
+
+# Falla cerrado: un directorio ilegible, un fichero ilegible o una excepción del analizador
+# dan exit 3 con el nombre del fichero; nunca se salta algo sin analizarlo. Se enumeran
+# primero los ficheros esperados y al final se exige analizados == esperados.
+def onerr(e):
+    die(f"no se pudo recorrer {e.filename}: {e.strerror}")
+
+def excepcion(tipo, valor, tb):
+    die(f"el analizador falló: {tipo.__name__}: {valor}")
+sys.excepthook = excepcion
+
+esperados = []
 for base in (".claude/skills", ".claude/commands"):
     top = os.path.join(root, base)
-    for dirpath, _, files in os.walk(top):
+    if not os.path.lexists(top):
+        continue  # el árbol no existe: no hay nada que analizar
+    for dirpath, _, files in os.walk(top, onerror=onerr):
         for name in sorted(files):
-            path = os.path.join(dirpath, name)
-            try:
-                # Claude Code ejecuta la sintaxis aunque el fichero no sea UTF-8 (medido:
-                # un byte latin-1 no lo impide): se lee con reemplazo, nunca se salta.
-                with open(path, encoding="utf-8", errors="replace") as fh:
-                    text = fh.read()
-            except OSError:
-                continue  # ilegible: no se puede analizar
-            analizados += 1
-            rel = os.path.relpath(path, root)
-            # split("\n") y no splitlines(): este parte también en \x0c, \x85 y otros, y desplazaría
-            # la línea del fence respecto a la del inline (que cuenta solo \n).
-            lines = text.split("\n")
-            marcadas = set()
-            for n, line in enumerate(lines, 1):
-                if EXEC_FENCE.search(line):
-                    marcadas.add(n)
-            for m in INLINE.finditer(text):
-                # la línea es la del `!` (el patrón doble puede capturar el salto previo)
-                marcadas.add(text.count("\n", 0, text.index("!", m.start())) + 1)
-            for n in marcadas:
-                hallazgos.append((rel, n, lines[n - 1].strip()))
+            esperados.append(os.path.join(dirpath, name))
+
+hallazgos, analizados = [], 0
+for path in esperados:
+    try:
+        # Claude Code ejecuta la sintaxis aunque el fichero no sea UTF-8 (medido:
+        # un byte latin-1 no lo impide): se lee con reemplazo, nunca se salta.
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError as e:
+        die(f"no se pudo leer {os.path.relpath(path, root)}: {e.strerror}")
+    analizados += 1
+    rel = os.path.relpath(path, root)
+    # split("\n") y no splitlines(): este parte también en \x0c, \x85 y otros, y desplazaría
+    # la línea del fence respecto a la del inline (que cuenta solo \n).
+    lines = text.split("\n")
+    marcadas = set()
+    for n, line in enumerate(lines, 1):
+        if EXEC_FENCE.search(line):
+            marcadas.add(n)
+    for m in INLINE.finditer(text):
+        # la línea es la del `!` (el patrón doble puede capturar el salto previo)
+        marcadas.add(text.count("\n", 0, text.index("!", m.start())) + 1)
+    for n in marcadas:
+        hallazgos.append((rel, n, lines[n - 1].strip()))
 
 for rel, n, texto in sorted(hallazgos):
     print(f"{rel}:{n}:{texto}")
 print(f"HALLAZGOS: {len(hallazgos)}")
 print(f"ANALIZADOS: {analizados} ficheros")
+if analizados != len(esperados):
+    die(f"analizados {analizados} de {len(esperados)} ficheros esperados")
 if hallazgos:
     print("ERROR: sintaxis de ejecución de shell al cargar (!`orden` o ```!). "
           "Quítala: la ejecución previa a la carga no pasa por los hooks PreToolUse.", file=sys.stderr)

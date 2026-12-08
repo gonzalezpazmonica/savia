@@ -183,9 +183,17 @@ def findings(line):
         if e:
             res.append(e.group(1) or e.group(2) or ("`…`" if e.group(0) == "`" else "$" + e.group(0)[1:]))
     return res
+def die(msg):
+    print(f"path-contain-lint: {msg}", file=sys.stderr)
+    sys.exit(1)
+def onerr(e):
+    die(f"no se pudo recorrer {e.filename}: {e.strerror}")
+def excepcion(tipo, valor, tb):
+    die(f"el analizador falló: {tipo.__name__}: {valor}")
+sys.excepthook = excepcion
 pairs = set()
 base = os.path.join(root, "scripts")
-for dp, dns, fns in os.walk(base):
+for dp, dns, fns in os.walk(base, onerror=onerr):
     dns[:] = sorted(d for d in dns if d not in ("node_modules", ".git", "__pycache__"))
     for fn in sorted(fns):
         full = os.path.join(dp, fn)
@@ -193,10 +201,10 @@ for dp, dns, fns in os.walk(base):
         if rel == "scripts/path-contain.baseline" or os.path.islink(full):
             continue
         try:
-            with open(full, encoding="utf-8") as fh:
+            with open(full, encoding="utf-8", errors="replace") as fh:
                 lines = logical_lines(fh.read().splitlines())
-        except (UnicodeDecodeError, OSError):
-            continue
+        except OSError as e:
+            die(f"no se pudo leer {rel}: {e.strerror}")
         if not (fn.endswith((".sh", ".bash", ".bats")) or (lines and re.match(r"#!.*\b(?:ba|da|z)?sh\b", lines[0][0]))):
             continue
         in_safe = False  # cuerpo de safe_rm_rf en la librería: la única excepción
