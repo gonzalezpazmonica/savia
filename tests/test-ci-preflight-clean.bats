@@ -15,6 +15,8 @@ setup() {
            "$REPO/.claude/hooks" "$REPO/.github/workflows" "$REPO/docs"
   cp "$REAL_ROOT/scripts/ci-preflight-clean.sh" "$REAL_ROOT/scripts/ci-preflight-clean.py" \
      "$REAL_ROOT/scripts/ci-select-bats.sh" "$REPO/scripts/"
+  mkdir -p "$REPO/scripts/lib"
+  cp "$REAL_ROOT/scripts/lib/path-contain.sh" "$REAL_ROOT/scripts/lib/safe_rmtree.py" "$REPO/scripts/lib/"
   cat > "$REPO/.github/workflows/ci.yml" <<'EOF'
 name: CI
 jobs:
