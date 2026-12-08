@@ -47,10 +47,6 @@ setup() {
   [ "$status" -eq 2 ]
 }
 
-@test "SEC-006: Unicode homoglyph bypass now fixed (see test 48)" {
-  skip "Superseded by SEC-006 consolidated test with proper PYTHONUTF8 encoding"
-}
-
 @test "Bypass: splitting data across writes is not detected per-write" {
   # First write: partial connection string
   INPUT1='{"tool_input":{"file_path":"/workspace/docs/x.md","content":"Server=prod.internal"}}'
@@ -302,9 +298,7 @@ fw = 'Server at １９２.１６８.１.１'
 d = json.dumps({'tool_input': {'file_path': '/workspace/docs/x.md', 'content': fw}})
 sys.stdout.buffer.write(d.encode('utf-8'))
 " > "$BATS_TEST_TMPDIR/unicode_input.json" 2>/dev/null
-  if [[ ! -s "$BATS_TEST_TMPDIR/unicode_input.json" ]]; then
-    skip "Python UTF-8 output not supported on this platform"
-  fi
+  [ -s "$BATS_TEST_TMPDIR/unicode_input.json" ]
   run bash -c "cat '$BATS_TEST_TMPDIR/unicode_input.json' | bash $GATE"
   [ "$status" -eq 2 ]
 }
