@@ -71,19 +71,35 @@ NORM="${NORM//[\'\"\\]/}"
 # palabra, se bloquea. Se mira la orden cruda y la orden sin comillas ni barras (`gi""t p${x}ush`).
 # Coste aceptado: `git $SUB` y parecidos quedan prohibidos para los agentes. Mismo criterio en el puerto TS.
 git_sub_literal() { # texto: 0 si todo subcomando de git es literal
-  local rest="$1" tok
+  local rest="$1" tok full after pre xargs=0
   local _GIT_WORD='(^|[^[:alnum:]_.-])git([[:space:]]|$)'
-  local _OPT_ARG='^[[:space:]]*(-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env)[[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:]"'"'"'])+'
+  # El valor de la opción admite `\.` como unidad (`-C a\ b`): un espacio escapado no termina el valor (r1 P1-2).
+  local _OPT_ARG='^[[:space:]]*(-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env)[[:space:]]+(\\.|"[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:]"'"'"'\\])+'
   local _OPT='^[[:space:]]*-[^[:space:]]*'
   local _SUB='^[[:space:]]*([^[:space:];&|()<>]*)'
   local _TOK_OK=$'^[^]$`"\'\\\\{}*?[~]+[`"\'\\\\]*$'
+  local _XARGS='(^|[^[:alnum:]_.-])xargs([[:space:]]|$)'
+  # Alias de git (`-c alias.x=…`, `GIT_CONFIG_KEY_n=alias.x`, `--config-env alias.x=…`, GIT_CONFIG_PARAMETERS): el
+  # subcomando real queda dentro del valor del alias (r1 P2-1).
+  local _ALIAS='((^|[^[:alnum:]_.-])git[[:space:]][^'$'\n'']*-c[[:space:]]*|--config-env[[:space:]=]+|GIT_CONFIG_KEY_[0-9]+=)["'"'"']?alias[.]'
+  if [[ "$rest" =~ $_ALIAS || "$rest" == *GIT_CONFIG_PARAMETERS* ]]; then return 1; fi
   while [[ "$rest" =~ $_GIT_WORD ]]; do
-    rest="${rest#*"${BASH_REMATCH[0]}"}"
+    full="${BASH_REMATCH[0]}"
+    pre="${rest%%"$full"*}"
+    if [[ "$pre" =~ $_XARGS ]]; then xargs=1; fi
+    rest="${rest#*"$full"}"
     while [[ "$rest" =~ $_OPT_ARG ]] || [[ "$rest" =~ $_OPT ]]; do
       rest="${rest#"${BASH_REMATCH[0]}"}"
     done
     if [[ "$rest" =~ $_SUB ]]; then
       tok="${BASH_REMATCH[1]}"
+      full="${BASH_REMATCH[0]}"
+      after="${rest#"$full"}"
+      # Redirección delante del subcomando (`git >/dev/null p${x}ush`, `2>f`, `&>f`, `<&-`): oculta el subcomando real.
+      # `git` suelto al final tras `xargs` toma el subcomando de la entrada estándar (r1 P1-1).
+      if [[ "$tok" =~ ^[0-9]*$ && "$after" =~ ^[\<\>] ]]; then return 1; fi
+      if [[ -z "$tok" && "$after" =~ ^\&\> ]]; then return 1; fi
+      if [[ -z "$tok" && "$xargs" == 1 && "$after" =~ ^[[:space:]]*($|[\;\&\|\)]) ]]; then return 1; fi
       # Comillas o comilla invertida solo detrás de la palabra (prosa: «`git log`», «"git add"»); en medio, delante o
       # sin palabra (`"pu"sh`, `pu"sh`, `` `echo push` ``, `""`) se bloquea.
       # Caracteres que construyen o expanden una palabra: $ ` " ' \ { } * ? [ ] ~ (el glob `pus?` casa con un fichero
