@@ -231,6 +231,14 @@ if [[ ${#NORM_CONTENT} -gt 50 ]]; then
   if [[ "$CLASS_RC" -ne 0 ]] || [[ -z "$CLASS_OUT" ]] || ! echo "$CLASS_OUT" | jq -e . >/dev/null 2>&1; then
     block_fallback "classifier_invalid_output"
   fi
+  # Fail-closed (L10, #1772): JSON válido no basta; el esquema exige label de la
+  # lista cerrada y confidence numérica en [0,1]. {} o etiqueta ausente = BLOCK.
+  if ! printf '%s' "$CLASS_OUT" | jq -e '
+      type == "object"
+      and (.label | type == "string" and IN("public","confidential","ambiguous"))
+      and (.confidence | type == "number" and . >= 0 and . <= 1)' >/dev/null 2>&1; then
+    block_fallback "classifier_invalid_schema"
+  fi
   if true; then
     DEST="n4"; [[ "$IS_N1_DEST" == "true" ]] && DEST="n1"
     DEC_RC=0

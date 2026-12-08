@@ -8,7 +8,7 @@ setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   P="$(mktemp -d)"
   mkdir -p "$P/scripts" "$P/output"
-  printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf %%s '"'"'{"label":"X","confidence":0.5}'"'"'\n' > "$P/scripts/sovereignty-classify.sh"
+  printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf %%s '"'"'{"label":"public","confidence":0.5}'"'"'\n' > "$P/scripts/sovereignty-classify.sh"
   chmod +x "$P/scripts/sovereignty-classify.sh"
   export CLAUDE_PROJECT_DIR="$P"
   export SAVIA_SHIELD_PORT=65535
