@@ -33,8 +33,12 @@ unavailable() {
   exit 0
 }
 
-tmp="$(mktemp -d)" || unavailable "sin directorio temporal"
-trap 'rm -rf "$tmp"' EXIT
+# shellcheck source=lib/path-contain.sh
+source "$HERE/lib/path-contain.sh" || { echo "- _señales de manifiesto no disponibles: sin lib/path-contain.sh_"; exit 0; }
+tmproot="$(mktemp -d)" || unavailable "sin directorio temporal"
+tmp="$tmproot/w"
+mkdir "$tmp" || { rmdir "$tmproot"; unavailable "sin directorio temporal"; }
+trap 'safe_rm_rf "$tmproot" "$tmp"; rmdir "$tmproot" 2>/dev/null' EXIT
 
 gh api "repos/$REPO/commits?since=$SINCE&per_page=100" > "$tmp/commits.json" 2>/dev/null \
   || unavailable "gh api commits falló"
