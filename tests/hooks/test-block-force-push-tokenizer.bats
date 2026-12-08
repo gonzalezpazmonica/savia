@@ -329,6 +329,47 @@ fake_hooks() { # dir: copia del hook con enlaces a lib
     'echo "$c" | mksh'
 }
 
+# Revision r1 (segunda) de fix1775-r4: P1-1 (source/. que lee /dev/stdin con here-string o heredoc propio),
+# P1-2 (opciones con valor y argumentos tras /dev/stdin), P2-2 (lector calculado por tuberia, no por linea).
+
+@test "r4 r1b P1-1: source y punto que leen /dev/stdin con here-string o heredoc se analizan" {
+  local nl=$'\n'
+  expect 2 \
+    ". /dev/stdin <<< 'git push -f'" \
+    "source /dev/stdin <<< 'git push -f'" \
+    'source /dev/stdin <<< "$c"' \
+    'source /proc/self/fd/0 <<< "$c"' \
+    ". /dev/stdin <<EOF${nl}\$c${nl}EOF"
+  expect 0 \
+    "source /dev/stdin <<< 'ls'" \
+    'source ./env.sh <<< "$c"' \
+    "source ./env.sh <<< 'git push -f'"
+}
+
+@test "r4 r1b P1-2: opciones de shell con valor y argumentos tras /dev/stdin no ocultan al lector" {
+  expect 2 \
+    'echo "$c" | bash -o errexit' \
+    'echo "$c" | bash -o pipefail -' \
+    'echo "$c" | bash -O extglob' \
+    'echo "$c" | bash --rcfile x' \
+    'echo "$c" | bash --init-file x' \
+    'echo "$c" | bash /dev/fd/0 arg' \
+    'echo "$c" | bash -- -'
+  expect 0 \
+    'echo "$c" | sh - arg1' \
+    'echo "$c" | bash script.sh "$arg"' \
+    'echo "$c" | bash -o errexit script.sh'
+}
+
+@test "r4 r1b P2-2: el lector se calcula por tuberia, no por linea" {
+  expect 0 \
+    'cat <<< "$x" | grep a; echo ls | sh' \
+    'echo "$x" | grep a; echo ls | sh'
+  expect 2 \
+    'cat <<< "$x" | sh; echo ls | grep a' \
+    'echo "$x" | grep a; echo "$y" | sh'
+}
+
 @test "ronda 4: formas literales y usos legitimos de variables siguen como antes" {
   local nl=$'\n'
   expect 0 \

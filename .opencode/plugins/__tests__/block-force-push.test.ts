@@ -314,6 +314,28 @@ test("blockForcePush (r4 r1): sh -, /dev/stdin, source <(..), cat <<< | sh and r
   }
 });
 
+test("blockForcePush (r4 r1b): source/dot reading /dev/stdin, shell options with values and per-pipeline reader", async () => {
+  for (const command of [
+    ". /dev/stdin <<< 'git push -f'", "source /dev/stdin <<< 'git push -f'", 'source /dev/stdin <<< "$c"',
+    'source /proc/self/fd/0 <<< "$c"', ". /dev/stdin <<EOF\n$c\nEOF",
+    'echo "$c" | bash -o errexit', 'echo "$c" | bash -o pipefail -', 'echo "$c" | bash -O extglob',
+    'echo "$c" | bash --rcfile x', 'echo "$c" | bash --init-file x', 'echo "$c" | bash /dev/fd/0 arg', 'echo "$c" | bash -- -',
+    'cat <<< "$x" | sh; echo ls | grep a', 'echo "$x" | grep a; echo "$y" | sh',
+  ]) {
+    await expect(blockForcePush({ tool: "bash", args: { command } } as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  }
+});
+
+test("blockForcePush (r4 r1b): literal source, sh - arg and unrelated pipelines still pass", async () => {
+  for (const command of [
+    "source /dev/stdin <<< 'ls'", 'source ./env.sh <<< "$c"', "source ./env.sh <<< 'git push -f'",
+    'echo "$c" | sh - arg1', 'echo "$c" | bash script.sh "$arg"', 'echo "$c" | bash -o errexit script.sh',
+    'cat <<< "$x" | grep a; echo ls | sh', 'echo "$x" | grep a; echo ls | sh',
+  ]) {
+    await expect(blockForcePush({ tool: "bash", args: { command } } as any, {} as any)).resolves.toBeUndefined();
+  }
+});
+
 test("blockForcePush (r4 r1): source of a file, dot as argument and cat | grep still pass", async () => {
   for (const command of ['source ./env.sh', '. ./env.sh', 'git add . && echo "$MSG" | grep x', 'cat <<< "$c" | grep x', "cat <<< 'ls' | sh"]) {
     await expect(blockForcePush({ tool: "bash", args: { command } } as any, {} as any)).resolves.toBeUndefined();
