@@ -384,8 +384,8 @@ jobs:
         env:
           SAVIA_REQUIRE_TS: "1"
         run: |
-          python3 -m unittest tests/python/test_dome_guard.py
-          bats tests/hooks/test-dome-guard.bats tests/hooks/test-dome-guard-parity.bats tests/hooks/test-dome-read-marks.bats
+          python3 -m unittest tests/python/test_dome_guard.py tests/python/test_dome_grant.py
+          bats tests/hooks/test-dome-guard.bats tests/hooks/test-dome-guard-parity.bats tests/hooks/test-dome-read-marks.bats tests/hooks/test-dome-grant.bats
 
       # SE-508 S1: guard de efectos MCP/WebFetch/WebSearch, su paridad hook bash ↔ savia-gates y el binding de
       # OpenCode. Sus suites viven fuera de tests/bats/ (ci-select-bats no las elige); SAVIA_REQUIRE_TS=1 hace
@@ -395,8 +395,12 @@ jobs:
           SAVIA_REQUIRE_TS: "1"
         run: |
           python3 -m unittest tests/python/test_mcp_effect_guard.py
-          bats tests/hooks/test-se508-mcp-effect-guard.bats tests/hooks/test-se508-mcp-guard-parity.bats
+          bats tests/hooks/test-se508-mcp-effect-guard.bats tests/hooks/test-se508-mcp-guard-parity.bats tests/hooks/test-se508-s1-control.bats
           cd scripts/opencode-plugin/savia-gates && bun test __tests__/mcp-effect-guard.test.ts
+
+      # PR 1773 (HOLD fusion5): suites del guard de inyección; viven en tests/*.bats (ci-select-bats no las elige).
+      - name: Prompt injection guard (SE-028)
+        run: bats tests/test-prompt-injection-guard.bats tests/test-prompt-injection-hold-fixes.bats tests/test-prompt-injection-bypass.bats tests/test-prompt-injection-parity.bats tests/test-prompt-injection-r3.bats
 
       # PR #1399: the agent permission gate and its suites live in tests/*.bats, which
       # ci-select-bats never picks, so they run on every PR here.
@@ -498,6 +502,23 @@ jobs:
           for test in ${{ steps.select.outputs.tests }}; do
             bats "tests/bats/$test" || { echo "FAIL: $test"; exit 1; }
           done
+
+      # Las suites que la propia PR añade o modifica fuera de tests/bats/ (tests/*.bats, subcarpetas de tests/,
+      # tests/python/test_*.py) se ejecutan aquí: el selector solo elige tests/bats/. Un skip cuenta como fallo.
+      # Una suite borrada no se ejecuta. Se ejecutan también si el selector pidió FULL.
+      - name: "Run suites changed by the PR (skip = failure)"
+        env:
+          SAVIA_REQUIRE_TS: "1"
+          SELECT_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
+        run: |
+          # Asignación aparte: si el listado falla, el paso falla (mapfile con < <(...) descartaba su código).
+          LIST=$(bash scripts/ci-changed-suites.sh --base "$SELECT_BASE" --outside-bats)
+          if [ -z "$LIST" ]; then
+            echo "No suites added or modified outside tests/bats/"
+            exit 0
+          fi
+          mapfile -t OWN <<< "$LIST"
+          bash scripts/ci-run-suites.sh "${OWN[@]}"
 
       - name: "Run full BATS test suite (fallback)"
         if: steps.select.outputs.tests == 'FULL'
@@ -756,19 +777,19 @@ jobs:
 
   dependency-audit:
     runs-on: ubuntu-latest
-    name: Dependency Audit (SE-258 Slice 5)
+    name: Dependency Audit (SE-466 gate OSV)
     timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
-      - name: npm audit (lockfiles versionados, SE-425)
-        run: |
-          npm audit --prefix scripts --audit-level=high || true
-          npm audit --prefix projects/savia-vaults --audit-level=high || true
-      - name: Python deps check (venv)
-        run: |
-          command -v python3
-          python3 -m pip list --outdated 2>/dev/null | head -20 || true
+          persist-credentials: false
+      # Bloquea ante avisos altos, críticos o sin severidad de cualquier lockfile versionado
+      # que no tengan excepción vigente. Sin red u OSV caído: sale 2 y el job falla cerrado.
+      # Ratchet: la línea base solo encoge respecto a la rama destino (main en un push); una
+      # excepción nueva o una caducidad ampliada sale 1 hasta que la revise una persona.
+      - name: Rama destino para el ratchet de la línea base
+        run: git fetch --no-tags --depth=1 origin "${GITHUB_BASE_REF:-main}"
+      - name: Gate OSV de lockfiles (SE-466 S3)
+        run: python3 -I scripts/osv-lockfile-audit.py --fail-on high --baseline docs/security/osv-baseline.json --ratchet-base FETCH_HEAD

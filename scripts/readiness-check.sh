@@ -141,6 +141,10 @@ check recommended "block-gitignored-references.sh" "test -f '$ROOT_DIR/.opencode
 check recommended "data-sovereignty-gate.sh" "test -f '$ROOT_DIR/.opencode/hooks/data-sovereignty-gate.sh'"
 check recommended "context-budget-check.sh" "test -f '$ROOT_DIR/scripts/context-budget-check.sh'"
 check recommended "tool-result-trim.sh" "test -f '$ROOT_DIR/scripts/tool-result-trim.sh'"
+# AST Quality Gate: sin Semgrep en la versión fijada, su capa Semgrep no analiza (SE-453).
+check recommended "semgrep (AST Quality Gate, versión fijada)" "bash '$ROOT_DIR/scripts/semgrep-check.sh'"
+SEMGREP_MSG="$(bash "$ROOT_DIR/scripts/semgrep-check.sh" 2>/dev/null)" || \
+    printf "  %-4s %s\n" "TIP " "$SEMGREP_MSG"
 
 # --- 5. Hooks ---
 echo ""

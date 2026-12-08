@@ -1,0 +1,9 @@
+{
+  "id": "SE-558",
+  "status": "PROPOSED",
+  "priority": "P2",
+  "phase": "A",
+  "title": "Higiene de las skills de seguridad: claves repetidas, identidad de hallazgo, corroboración independiente y cobertura",
+  "evidence": "docs/propuestas/SE-558-higiene-de-las-skills-de-seguridad.md",
+  "note": "Cuatro correcciones verificadas en HEAD: clave layer duplicada en tres skills, deduplicación por huella y no solo por CWE, coincidencia escáner-LLM no es corroboración, herramienta ausente distinta de sin hallazgos. Slice de S27. Sin implementar."
+}

@@ -150,8 +150,24 @@ if echo "$conflicted" | grep -q '^CHANGELOG.md$'; then
   # 4. Merge link tables: append OURS link lines that don't exist in THEIRS.
 
   # Directorio propio por invocación: con /tmp fijo, resoluciones en paralelo se pisaban el CHANGELOG.
+  # L13: el temporal se borra con safe_rm_rf (contención al ejecutarse). auto-rebase-open-prs.yml
+  # copia scripts/lib/path-contain.sh junto a este script; sin la librería no se sigue (falla
+  # cerrado), y se comprueba antes de crear el temporal para no dejarlo huérfano.
+  # safe_rm_rf delega en scripts/lib/safe_rmtree.py: sin él no borraría el temporal, así que
+  # también se exige (la copia del workflow debe llevar los dos ficheros).
+  for _lib in path-contain.sh safe_rmtree.py; do
+    if [[ ! -f "$_self_root/scripts/lib/$_lib" ]]; then
+      echo "  ERROR: falta scripts/lib/$_lib; no se puede contener el temporal" >&2
+      git merge --abort; exit 3
+    fi
+  done
+  # shellcheck source=lib/path-contain.sh
+  source "$_self_root/scripts/lib/path-contain.sh"
   tmpd=$(mktemp -d) || { echo "  ERROR: mktemp -d failed" >&2; git merge --abort; exit 3; }
-  trap 'rm -rf -- "$tmpd"' EXIT
+  if ! require_contained "${TMPDIR:-/tmp}" "$tmpd"; then
+    echo "  ERROR: temporal fuera de ${TMPDIR:-/tmp}: $tmpd" >&2; git merge --abort; exit 3
+  fi
+  trap 'safe_rm_rf "${TMPDIR:-/tmp}" "$tmpd"' EXIT
 
   # Save OURS and THEIRS versions.
   git show ":2:CHANGELOG.md" > "$tmpd/ours.md"
@@ -161,7 +177,7 @@ if echo "$conflicted" | grep -q '^CHANGELOG.md$'; then
   ours_top_line=$(grep -nE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' "$tmpd/ours.md" | head -1 | cut -d: -f1)
   ours_next_line=$(grep -nE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' "$tmpd/ours.md" | sed -n '2p' | cut -d: -f1)
 
-  if [[ -z "$ours_top_line" || -z "$ours_next_line" ]]; then
+  if [[ ! "$ours_top_line" =~ ^[0-9]+$ ]] || [[ ! "$ours_next_line" =~ ^[0-9]+$ ]]; then
     echo "  ERROR: cannot parse OURS CHANGELOG structure" >&2
     git merge --abort
     exit 3
@@ -175,6 +191,11 @@ if echo "$conflicted" | grep -q '^CHANGELOG.md$'; then
 
   # Insert OURS entry into THEIRS above the first "## [" header.
   theirs_header_line=$(grep -nE '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' "$tmpd/theirs.md" | head -1 | cut -d: -f1)
+  if [[ ! "$theirs_header_line" =~ ^[0-9]+$ ]]; then
+    echo "  ERROR: cannot parse THEIRS CHANGELOG structure" >&2
+    git merge --abort
+    exit 3
+  fi
   {
     sed -n "1,$((theirs_header_line-1))p" "$tmpd/theirs.md"
     echo "$ours_entry"

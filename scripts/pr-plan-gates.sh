@@ -74,7 +74,11 @@ _resolve_changelog_conflict() {
   [[ -z "$mv" ]] && { sed -i '/^<<<<<<< HEAD$/d; /^=======$/d; /^>>>>>>> origin\/main$/d' CHANGELOG.md; return; }
   # Directorio propio por invocación: con /tmp fijo, trabajadores en paralelo se pisaban el CHANGELOG.
   local tmpd; tmpd=$(mktemp -d) || { echo "FAIL: mktemp -d failed resolving CHANGELOG.md"; return 1; }
-  trap 'rm -rf -- "$tmpd"; trap - RETURN' RETURN
+  # shellcheck source=lib/path-contain.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/lib/path-contain.sh" \
+    && require_contained "${TMPDIR:-/tmp}" "$tmpd" \
+    || { echo "FAIL: temporal fuera de ${TMPDIR:-/tmp} o sin lib/path-contain.sh: $tmpd"; return 1; }
+  trap 'safe_rm_rf "${TMPDIR:-/tmp}" "$tmpd"; trap - RETURN' RETURN
   git show origin/main:CHANGELOG.md > "$tmpd/base.md" 2>/dev/null || true
   local my_entry=""
   my_entry=$(sed -n "1,/^## \[$mv\]/{ /^## \[$mv\]/d; p; }" CHANGELOG.md \
@@ -829,4 +833,24 @@ g20_derived_absent() {
   if (( rc == 0 )); then echo "PASS"; return; fi
   FAILED_FILE="scripts/derived-paths.txt"
   echo "FAIL: $(echo "$out" | grep -v '^G20 FAIL' | tr '\n' ' ' | sed 's/  */ /g')"
+}
+
+# G21 — preflight dirigido en árbol limpio: las suites BATS que CI elegiría para este diff (ci-select-bats.sh),
+# ejecutadas en un worktree temporal del commit candidato con el entorno y las versiones del workflow
+# (scripts/ci-preflight-clean.sh). Un skip donde CI exige runtime es FAIL; versiones distintas, WARN.
+# Si un rojo de CI NO se reproduce con este mismo SHA es de infraestructura: reintentar solo el job afectado
+# (`gh run rerun <id> --job <job-id>`), no el workflow. Si se reproduce, corregir antes de volver a subir.
+# Solapamiento con G6: G6 ejecuta en el árbol de trabajo (sucio) las suites .bats cambiadas; G21 las suites que CI
+# elegiría, en el commit limpio. Si discrepan, manda G21: es lo que verá CI. Cada pasada suma ~100 s.
+# PR_PLAN_SKIP_CLEAN_PREFLIGHT=1 lo omite (ahorra el coste cuando ya se corrió a mano).
+g21_clean_tree_bats() {
+  [[ "${PR_PLAN_SKIP_CLEAN_PREFLIGHT:-0}" == "1" ]] && { echo "WARN: omitido por PR_PLAN_SKIP_CLEAN_PREFLIGHT"; return; }
+  [[ -f scripts/ci-preflight-clean.sh ]] || { echo "WARN: ci-preflight-clean.sh missing"; return; }
+  local out; out=$(bash scripts/ci-preflight-clean.sh 2>&1 | tail -1)
+  case "$out" in
+    FAIL:*) FAILED_FILE="output/ci-preflight-clean.log"; echo "$out" ;;
+    WARN:*) echo "$out" ;;
+    PASS:*) echo "${out#PASS: }" ;;
+    *) echo "WARN: salida inesperada del preflight limpio" ;;
+  esac
 }

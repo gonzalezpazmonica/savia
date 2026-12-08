@@ -15,7 +15,7 @@ classifiers = [
     "Topic :: Office/Business",
 ]
 
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 
 dependencies = [
     "pyloid",
@@ -28,6 +28,10 @@ dependencies = [
     "keyring>=24",
     "soundfile>=0.12",
     "httpx>=0.27",
+    # Voz de Savia (SE-537 S2, speech_engine.KokoroEngine). Fijada: es la que
+    # se probó; kokoro 0.9.4 exige Python < 3.13. El español usa espeak-ng a
+    # través de misaki[en], que kokoro ya arrastra.
+    "kokoro==0.9.4; python_version < '3.13'",
     "keyboard>=0.13.5; sys_platform == 'win32'",
     "evdev>=1.7.0; sys_platform == 'linux'",
     "nvidia-cublas-cu12; sys_platform == 'linux'",
@@ -46,6 +50,12 @@ dev = [
     "ruff",
     "pytest",
 ]
+
+[tool.uv]
+# kokoro arrastra transformers, que admite huggingface-hub 2.x. faster-whisper
+# y la caché fría de Whisper (SE-537) se probaron con la 1.x: no se cambia de
+# versión mayor sin probarla.
+constraint-dependencies = ["huggingface-hub<2"]
 
 [tool.pytest.ini_options]
 testpaths = ["src-pyloid/tests"]
