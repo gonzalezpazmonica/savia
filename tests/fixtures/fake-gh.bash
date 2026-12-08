@@ -11,7 +11,9 @@
 # Ninguna respuesta sale de la red: son ficheros en $FAKE_GH_DIR.
 
 fake_gh_install() {
-  FAKE_GH_DIR="$BATS_TEST_TMPDIR/fake-gh"; FAKE_GH_BIN="$FAKE_GH_DIR/bin"; FAKE_GH_LOG="$FAKE_GH_DIR/log"
+  # G2_TEST_DIR: propio y 700 (G2 rechaza un directorio de prueba con escritura ajena; el de bats es 775).
+  G2_TEST_DIR="$BATS_TEST_TMPDIR/g2t"; mkdir -p "$G2_TEST_DIR"; chmod 700 "$G2_TEST_DIR"; export G2_TEST_DIR
+  FAKE_GH_DIR="$G2_TEST_DIR/fake-gh"; FAKE_GH_BIN="$FAKE_GH_DIR/bin"; FAKE_GH_LOG="$FAKE_GH_DIR/log"
   rm -rf "$FAKE_GH_DIR"; mkdir -p "$FAKE_GH_BIN" "$FAKE_GH_DIR/perm"; : > "$FAKE_GH_LOG"
   export FAKE_GH_DIR FAKE_GH_BIN FAKE_GH_LOG
   cat > "$FAKE_GH_BIN/gh" <<'GH'
@@ -36,6 +38,7 @@ GH
   chmod +x "$FAKE_GH_BIN/gh"
   export PATH="$FAKE_GH_BIN:$PATH"
   # G2 no resuelve gh por PATH (ruta absoluta o G2_GH): el gh falso se fija por G2_GH.
+  # Solo vale en el modo de prueba: G2_TEST_DIR (directorio propio bajo TMPDIR) lo activa.
   export G2_GH="$FAKE_GH_BIN/gh"
   # Por defecto: el agente empuja con una cuenta humana aparte (agente-cuenta) con write; hay otra persona con admin.
   fake_gh_whoami agente-cuenta User

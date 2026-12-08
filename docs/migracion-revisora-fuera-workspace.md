@@ -108,17 +108,21 @@ Límites que quedan:
 - Quien escribe el fichero solo consigue proponer un handle que ya tenga
   permiso de escritura en GitHub y no sea el agente. Un agente no se puede
   nombrar a sí mismo.
-- Owner y repo salen del remoto `origin` y `gh` sale del `PATH`; un proceso con
-  tu usuario podría cambiarlos. Es una comprobación de coherencia, no
-  contención. La autenticidad fuerte llega con la credencial separada de SE-488.
-- G2 llama a `python3` y a `gh` por ruta absoluta y exige que el validador
-  devuelva el nonce de esa ejecución: un `python3` falso en el `PATH` que sale
-  con 0 sin ejecutar nada ya no aprueba. Pero `G2_PYTHON`, `G2_GH` y `G2_GIT`
-  se leen del entorno del proceso, el mismo canal que el `PATH`: quien controle
-  el entorno puede apuntarlos a un sustituto deliberado que repita el nonce o
-  conteste `write`. Es coherencia, no contención. El nonce prueba que el
-  validador se ejecutó, no es un secreto (sin `/usr/bin/od` sale de `$RANDOM`).
-  Los tests los usan para inyectar dobles sin red.
+- Criterio de G2: no acepta del entorno nada que cambie qué se ejecuta o qué se
+  cree. `python3`, `gh` y `git` se resuelven solo en `/usr/bin` y
+  `/usr/local/bin`, por ruta fija: sin `PATH` y sin variables. `G2_PYTHON`,
+  `G2_GH` y `G2_GIT` solo se leen en el modo de prueba, que exige `G2_TEST_DIR`:
+  un directorio propio, real, sin escritura para grupo ni otros y bajo `TMPDIR`
+  (o `/tmp`); además, esas rutas tienen que resolver dentro de él. Fuera de ese
+  modo, fijar cualquiera de las tres es un error y G2 falla cerrado con un
+  mensaje, sin ejecutar nada. El nonce de cada ejecución prueba que el validador
+  se ejecutó; no es un secreto (sin `/usr/bin/od` sale de `$RANDOM`).
+- **Límite que no se cierra aquí**: un proceso con el mismo usuario, fuera de
+  Claude Code, puede modificar cualquier comprobación local: la puerta, el
+  validador, `TMPDIR`, el remoto `origin` o el directorio de prueba. G2 es una
+  comprobación de coherencia, no contención. La autoridad real es el permiso de
+  GitHub más el grant de la operadora; la solución de fondo es la credencial
+  separada de SE-488.
 - Si el agente empuja con tu cuenta y hay más personas con escritura en el
   repositorio, G2 rechaza tu handle (es la cuenta del agente). Declara la
   cuenta del agente en `SAVIA_AGENT_IDENTITY` y haz que empuje con ella.

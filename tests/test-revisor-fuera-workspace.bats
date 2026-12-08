@@ -198,7 +198,7 @@ prefs_for() {  # prefs_for HOME handle
   fake_gh_install; fake_gh_perm ana write   # G2 valida contra GitHub (gh falso, sin red)
   mkdir -p "$T/otro"
   cd "$T/otro"
-  run env -i PATH="$PATH" FAKE_GH_DIR="$FAKE_GH_DIR" FAKE_GH_LOG="$FAKE_GH_LOG" G2_GH="$G2_GH" HOME="$T/home" SAVIA_WORKSPACE_DIR="$T/ws" \
+  run env -i PATH="$PATH" FAKE_GH_DIR="$FAKE_GH_DIR" FAKE_GH_LOG="$FAKE_GH_LOG" G2_GH="$G2_GH" G2_TEST_DIR="$G2_TEST_DIR" TMPDIR="${TMPDIR:-/tmp}" HOME="$T/home" SAVIA_WORKSPACE_DIR="$T/ws" \
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
     bash "$REPO/scripts/pre-tribunal-gates.sh" --decision merge --context '{}'
   [ "$status" -eq 0 ]
