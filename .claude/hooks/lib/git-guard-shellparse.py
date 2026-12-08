@@ -8,6 +8,16 @@ El texto que se pasa a sh/bash/zsh/eval/su/ssh/script (`-c "..."`) y el de echo/
 via de ejecucion (tuberia, redireccion, sustitucion) se separa de nuevo, de forma recursiva (MAX_DEPTH).
 Comillas sin cerrar o profundidad excedida: bloquea (fallo cerrado).
 
+Ronda 4 (HOLD de Codex, P1): una orden como `cmd='<push forzado>'; eval "$cmd"` pasaba, porque un analisis estatico
+nunca resuelve el valor de una expansion. Regla sintactica, como safe_rm_rf en #1795: si el texto que un shell va a
+reinterpretar (eval, sh/bash/zsh -c, su -c, script -c, la orden remota de ssh, heredoc o here-string o `echo | sh`
+hacia un shell) contiene una expansion que no se puede resolver de forma estatica ($VAR, ${..}, $(..), comillas
+invertidas), BLOQUEA. Coste aceptado: `eval "$(ssh-agent)"` y parecidas quedan bloqueadas para los agentes, que
+pueden hacer lo mismo sin eval. Las formas literales se siguen analizando. Fuera de alcance (no es texto que un
+shell reinterprete): `$cmd` como palabra de orden sin eval ni `echo | sh`, y escribir a un fichero y ejecutarlo.
+Defensa de fondo: la proteccion de main en GitHub ya prohibe el force push y el borrado, tambien a los
+administradores; este hook protege el resto de ramas y adelanta el error.
+
 Misma gramatica y mismos casos que .opencode/plugins/guards/block-force-push.ts (shellWords + analyze); los dos
 se prueban con la misma tabla en tests/hooks/test-block-force-push-tokenizer.bats.
 
@@ -32,8 +42,66 @@ ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 EXEC_PATH = re.compile(r"""[>]|(^|[^|])\|([^|]|$)|<\(|\$\{(\s|\||$)|printf\s+["']?-v""")
 
 
+# Marcador de una expansion opaca (variable, sustitucion de orden, comilla invertida) dentro de una palabra: su valor
+# no se puede resolver de forma estatica. Ronda 4 de Codex sobre la PR #1775: regla sintactica, fallo cerrado. Si el
+# texto que un shell va a reinterpretar (eval, sh -c, tuberia o here-string a un shell) lleva un marcador, bloquea.
+MARK = "\x00"
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "tcsh", "csh", "fish", "ash"}
+# ssh: opciones que consumen el argumento siguiente (el primer no-opcion restante es el host; lo demas, la orden remota).
+SSH_VALUE_OPTS = set("bcDEeFIiJLlmOopQRSWw")
+OPAQUE_MSG = (
+    "expansion opaca ($VAR, ${..}, $(..) o comillas invertidas) dentro de texto que un shell va a reinterpretar "
+    "(eval, sh -c, bash -c, zsh -c, ssh, su -c, tuberia o here-string a un shell): su valor no se puede resolver de "
+    "forma estatica, asi que se bloquea (fallo cerrado). Escribe la orden literal, sin eval ni sh -c sobre variables."
+)
+
+
+class Stdin(str):
+    """Palabra que un shell leera por la entrada estandar (cuerpo de heredoc o here-string); .opaque si lleva expansion."""
+
+    opaque = False
+
+
 class Unterminated(Exception):
     pass
+
+
+def var_end(s, j):
+    """Si s[j] abre una expansion de parametro ($x, ${..}, $1, $@...), indice tras ella; si no, None."""
+    nx = s[j + 1:j + 2]
+    if nx.isalpha() and nx.isascii() or nx == "_":
+        k = j + 2
+        while k < len(s) and (s[k].isalnum() and s[k].isascii() or s[k] == "_"):
+            k += 1
+        return k
+    if nx and nx in "0123456789@*#?!$-":
+        return j + 2
+    if nx == "{":
+        depth, k = 0, j + 1
+        while k < len(s):
+            if s[k] == "{":
+                depth += 1
+            elif s[k] == "}":
+                depth -= 1
+                if depth == 0:
+                    return k + 1
+            k += 1
+        return len(s)
+    return None
+
+
+def has_opaque(body):
+    """True si el texto (cuerpo de un heredoc sin comillas) lleva una expansion real ($x, ${..}, $(..), comilla invertida)."""
+    j, n = 0, len(body)
+    while j < n:
+        c = body[j]
+        if c == "\\":
+            j += 2
+        elif c == "`" or (c == "$" and (body[j + 1:j + 2] == "(" or var_end(body, j))):
+            return True
+        else:
+            j += 1
+    return False
 
 
 def skip_bt(s, k):
@@ -220,14 +288,17 @@ def shell_words(s, info=None):
                     e = skip_sub(s, j)
                     info["sub"] = True
                     cmds.extend(shell_words(s[j + 2:e - 1], info))
-                    out.append("$()")
+                    out.append(MARK)
                     j = e
                 elif s[j] == "`":
                     e = skip_bt(s, j)
                     info["sub"] = True
                     cmds.extend(shell_words(s[j + 1:e - 1], info))
-                    out.append("$()")
+                    out.append(MARK)
                     j = e
+                elif s[j] == "$" and var_end(s, j):
+                    out.append(MARK)
+                    j = var_end(s, j)
                 elif s[j] == "\\" and j + 1 < n:
                     if s[j + 1] in '"\\$`':
                         out.append(s[j + 1])
@@ -261,7 +332,9 @@ def shell_words(s, info=None):
                         if (line.lstrip("\t") if strip else line) == delim:
                             break
                         body.append(line)
-                    cur.append("\n".join(body))
+                    word = Stdin("\n".join(body))
+                    word.opaque = not quoted and has_opaque(word)
+                    cur.append(word)
                     if not quoted:
                         cmds.extend(body_subs("\n".join(body), info))
                 pending = []
@@ -276,7 +349,7 @@ def shell_words(s, info=None):
             e = skip_bt(s, i)
             info["sub"] = True
             cmds.extend(shell_words(s[i + 1:e - 1], info))
-            buf.append("$()")
+            buf.append(MARK)
             has = True
             i = e
             continue
@@ -285,9 +358,14 @@ def shell_words(s, info=None):
             e = skip_sub(s, i)
             info["sub"] = True
             cmds.extend(shell_words(s[i + 2:e - 1], info))
-            buf.append("$()")
+            buf.append(MARK)
             has = True
             i = e
+            continue
+        if c == "$" and var_end(s, i):
+            buf.append(MARK)
+            has = True
+            i = var_end(s, i)
             continue
         if c in SEP:
             end_cmd()
@@ -318,7 +396,9 @@ def shell_words(s, info=None):
                 # here-string: su palabra es texto que recibe la orden (un interprete lo ejecuta)
                 e = skip_word(s, k)
                 for ws in shell_words(s[k:e], info):
-                    cur.append(" ".join(ws))
+                    word = Stdin(" ".join(ws))
+                    word.opaque = MARK in word
+                    cur.append(word)
                 i = e
                 continue
             # el destino de la redireccion no es un argumento de la orden
@@ -395,16 +475,81 @@ def analyze(s, depth=0, top=True):
             return "comillas sin cerrar: la orden no se puede analizar (fallo cerrado)"
         return None
     exec_path = bool(EXEC_PATH.search(s)) or info.get("sub", False)
+    reader = any(reads_stdin_shell(c) for c in cmds)
     for cmd in cmds:
-        r = analyze_cmd(cmd, depth, exec_path)
+        r = analyze_cmd(cmd, depth, exec_path, reader)
         if r:
             return r
     return None
 
 
+def is_opt(w):
+    return w.startswith("-") and len(w) > 1
+
+
+def c_flag(w):
+    """`-c`, `-lc`, `-ec`... de un shell (no `--opcion`)."""
+    return w.startswith("-") and not w.startswith("--") and "c" in w[1:]
+
+
+def shell_script_word(args):
+    """Texto que un shell ejecuta por `-c`: la primera palabra que no es opcion tras la bandera con c."""
+    for j, a in enumerate(args):
+        if isinstance(a, Stdin):
+            continue
+        if c_flag(a):
+            for x in args[j + 1:]:
+                if not is_opt(x):
+                    return x
+            return None
+    return None
+
+
+def ssh_remote_words(args):
+    """Palabras de la orden remota de ssh: lo que sigue al host (primer no-opcion que no es valor de una opcion)."""
+    j, n = 0, len(args)
+    while j < n:
+        a = args[j]
+        if is_opt(a):
+            j += 2 if (len(a) == 2 and a[1] in SSH_VALUE_OPTS) else 1
+        else:
+            return args[j + 1:]
+    return []
+
+
+def reads_stdin_shell(cmd):
+    """Un shell que leera la entrada estandar como programa (`| sh`, `| bash -s`, `| xargs sh`, sin -c ni script)."""
+    for i, w in enumerate(cmd):
+        if base(w) in SHELLS:
+            args = cmd[i + 1:]
+            if "xargs" in [base(x) for x in cmd[:i]]:
+                return True
+            if any(c_flag(a) for a in args if not isinstance(a, Stdin)):
+                return False
+            pos = [a for a in args if not isinstance(a, Stdin) and not is_opt(a)]
+            return not pos or "-s" in args
+    return False
+
+
+def opaque_interp(b, args):
+    """Expansion opaca en el texto que el interprete `b` reinterpreta (ronda 4): motivo de bloqueo o None."""
+    if b == "eval":
+        hit = any(MARK in a for a in args)
+    elif b in SHELLS:
+        txt = shell_script_word(args)
+        hit = (txt is not None and MARK in txt) or any(isinstance(a, Stdin) and a.opaque for a in args)
+    elif b == "ssh":
+        hit = any(MARK in a for a in ssh_remote_words(args))
+    elif b in ("su", "script"):
+        hit = any(MARK in a for a in args)
+    else:
+        hit = False
+    return OPAQUE_MSG if hit else None
+
+
 def recurse(words, depth):
     for w in words + [" ".join(words)]:
-        if w and (re.search(r"\s", w) or "$(" in w or "`" in w or base(w) == "git" or base(w) in INTERPRETERS):
+        if w and (re.search(r"\s", w) or MARK in w or base(w) == "git" or base(w) in INTERPRETERS):
             r = analyze(w, depth + 1, top=False)
             if r:
                 return r
@@ -415,6 +560,10 @@ def env_split(words, depth):
     """`env -S 'git push -f'` / `--split-string=...` vuelve a trocear la cadena y la ejecuta."""
     for j, x in enumerate(words):
         rest = words[j + 1:]
+        if (x in ("-S", "--split-string") or x.startswith("--split-string=") or re.match(r"^-[A-Za-z]*?S", x)) and any(
+            MARK in y for y in words[j:]
+        ):
+            return OPAQUE_MSG
         if x in ("-S", "--split-string"):
             return recurse(rest, depth)
         if x.startswith("--split-string="):
@@ -425,25 +574,29 @@ def env_split(words, depth):
     return None
 
 
-def analyze_cmd(cmd, depth, exec_path):
+def analyze_cmd(cmd, depth, exec_path, reader=False):
     wrapped = False
     for i, w in enumerate(cmd):
         b = base(w)
         if ASSIGN.match(w):
             continue
-        if "$(" in w or "`" in w:
-            return analyze_git(cmd[i + 1:])  # la sustitucion puede ser git (`"$(which git)" push -f`)
+        if MARK in w:
+            return analyze_git(cmd[i + 1:])  # la expansion puede ser git (`"$(which git)" push -f`, `$G push -f`)
         if b == "git":
             return analyze_git(cmd[i + 1:])
         if b in INTERPRETERS:
-            return recurse(cmd[i + 1:], depth)
+            return opaque_interp(b, cmd[i + 1:]) or recurse(cmd[i + 1:], depth)
         if b == "env":
             r = env_split(cmd[i + 1:], depth)
             if r:
                 return r
         if b in ("echo", "printf"):
             # el marcador de una sustitucion ya analizada aparte no es texto de orden
-            return recurse([x.replace("$()", "x") for x in cmd[i + 1:]], depth) if exec_path else None
+            if not exec_path:
+                return None
+            if reader and any(MARK in x for x in cmd[i + 1:]):
+                return OPAQUE_MSG  # `echo "$c" | sh`: el texto con expansion opaca llega a un shell
+            return recurse([x.replace(MARK, "x") for x in cmd[i + 1:]], depth)
         if b in WRAPPERS or w in ("-exec", "-execdir"):
             wrapped = True
             continue

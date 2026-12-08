@@ -31,6 +31,11 @@ fi
 # entienden argumentos compuestos (`git -c user.name='x y' push --force`, `bash -c "…"`, `eval '…'`, un echo
 # canalizado a sh): lib/git-guard-shellparse.py separa la orden como lo haría el shell y analiza las palabras,
 # también el texto que se pasa a un intérprete, de forma recursiva con tope. Comillas sin cerrar: bloquea.
+# Ronda 4 (P1): una expansión opaca ($VAR, $(…), comillas invertidas) en el texto que reinterpreta un shell (eval,
+# sh -c, un echo canalizado a sh) BLOQUEA: un análisis estático no resuelve su valor. Las formas literales se siguen
+# analizando. Coste aceptado: `eval "$(ssh-agent)"` queda bloqueada para los agentes, que pueden hacer lo mismo sin eval.
+# Defensa de fondo: la protección de main en GitHub ya prohíbe el force push y el borrado, también a los
+# administradores; este hook protege el resto de ramas y adelanta el error.
 # Misma gramática que el puerto TS (.opencode/plugins/guards/block-force-push.ts). Las regex siguen como red
 # adicional. Fallo cerrado (revision r1, P2-4): sin python3, sin el analizador o con cualquier salida distinta de
 # 0 del analizador (excepcion incluida) la orden se bloquea; no se degrada a las regex.
