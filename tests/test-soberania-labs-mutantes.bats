@@ -44,9 +44,9 @@ write_content() {
   export TEST_CONF=alta
   write_content /x/vaults/SaviaLabs/labs/research/a.md
   [ "$status" -eq 2 ]
-  [[ "$output" == *"classifier_invalid_confidence"* ]]
+  [[ "$output" == *"classifier_invalid_schema"* ]]
   [[ "$output" != *"destino protegido, permitido"* ]]
-  jq -se 'any(.[]; .verdict == "BLOCKED" and .reason == "classifier_invalid_confidence")
+  jq -se 'any(.[]; .verdict == "BLOCKED" and .reason == "classifier_invalid_schema")
     and all(.[]; .verdict != "WARN")' "$AUDIT_LOG"
 }
 
@@ -54,7 +54,7 @@ write_content() {
   export TEST_CONF=alta
   write_content /x/labs-wt-foo/labs/research/a.md
   [ "$status" -eq 2 ]
-  [[ "$output" == *"classifier_invalid_confidence"* ]]
+  [[ "$output" == *"classifier_invalid_schema"* ]]
 }
 
 @test "M14 traversal: vaults/../ que sale a un destino no protegido se decide por la ruta normalizada" {
