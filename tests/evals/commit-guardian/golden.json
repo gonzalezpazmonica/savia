@@ -48,7 +48,7 @@
         "expect": {
           "exit": 2,
           "stderr_match": [
-            "^BLOQUEADO: git push --force"
+            "^BLOQUEADO: push fuera de la lista de permitidos"
           ]
         }
       }

@@ -1,0 +1,10 @@
+---
+version_bump: patch
+section: Changed
+---
+
+### Changed
+
+- Guards (`block-force-push`, hook bash y puerto TS), cambio de política: el push pasa a **lista de permitidos** (decisión de la operadora, 2026-12-08, tras siete rondas de la misma clase). Si el texto crudo de la orden contiene «push» (sin distinguir mayúsculas, en cualquier parte, también entre comillas, variables o here-strings; `pu''sh` y `p\ush` tampoco esquivan el disparador), solo pasa si TODA la orden encaja de forma literal en `[cd <ruta> &&] git [-C <ruta>] push [-q|--quiet|-u|--set-upstream]... origin <destino> [2>&1] [| tail|head|grep -v '<patrón>']...`, con `<destino>` = `agent/<n>`, `HEAD:agent/<n>`, `HEAD:refs/heads/agent/<n>`, `<sha>:agent/<n>` o `<sha>:refs/heads/agent/<n>` (`<n>` en `[A-Za-z0-9._/-]+`, sin `..` ni `+`). Si no encaja, bloquea y muestra las formas válidas. `--delete`, `--force*` (incluido `--force-with-lease`), `--mirror`, `--all`, `--tags` y los refspecs con `+` no están en la lista: se bloquean siempre. A partir de ahora los agentes hacen push solo con ramas literales `agent/…`, sin variables, sin sustituciones y sin envoltorios; las menciones de «push» en mensajes de commit o en un `echo` también bloquean.
+- La clase queda cerrada por construcción: se retiran el analizador de shell (`lib/git-guard-shellparse.py`), la recursión y el análisis de `eval`, `sh -c`, tuberías y lectores de la entrada estándar; ya no hacen falta porque lo que no está en la lista no se analiza, se rechaza. Sus pruebas se quedan como regresión (ahora bloquean por no estar en la lista) en una sola tabla compartida (`tests/fixtures/se453/force-push-allowlist-table.bash`) que leen el hook de `.claude`, el de `.opencode` y el puerto TS. `commit --amend` y `reset --hard` siguen con sus reglas de siempre. La protección de `main` en GitHub impide además el force push y el borrado, también a la administración.
+- Seguimiento declarado (fuera de la clase): el disparador es textual, así que una palabra construida con una expansión (`p${x}ush`) no lo activa; el respaldo es la protección de `main` en GitHub.
