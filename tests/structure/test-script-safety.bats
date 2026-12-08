@@ -49,12 +49,42 @@ teardown() {
   [ "$found" -eq 0 ]
 }
 
-@test "no hardcoded /home/monica paths in scripts" {
+# Lista unica de usuarios genericos: la define confidentiality-scan.sh (HOME_GENERIC_USERS).
+# Si SAVIA_HOME_USER es uno de ellos, se quita SOLO esa entrada exacta (el usuario real
+# debe detectarse aunque coincida con un nombre generico).
+generic_users() {
+  local list
+  list=$(grep -m1 '^HOME_GENERIC_USERS=' scripts/confidentiality-scan.sh | sed 's/^HOME_GENERIC_USERS="//; s/"$//')
+  if [ -n "${SAVIA_HOME_USER:-}" ]; then
+    printf '%s\n' "$list" | tr '|' '\n' | grep -Fvx -- "$SAVIA_HOME_USER" | paste -sd'|'
+  else
+    printf '%s\n' "$list"
+  fi
+}
+
+@test "la lista de genericos sale del escaner y no esta vacia" {
+  [ -n "$(SAVIA_HOME_USER= generic_users)" ]
+}
+
+@test "SAVIA_HOME_USER quita solo la entrada exacta, no subcadenas" {
+  out=$(SAVIA_HOME_USER=u generic_users)
+  echo "$out" | tr '|' '\n' | grep -qx "users"
+  echo "$out" | tr '|' '\n' | grep -qx "user"
+  echo "$out" | tr '|' '\n' | grep -qx "ubuntu"
+  ! echo "$out" | tr '|' '\n' | grep -qx "u"
+}
+
+@test "no hardcoded /home/<usuario-real> paths in scripts" {
+  # Runs everywhere (CI user is "runner"): flags any /home/<name> literal in non-comment
+  # lines unless <name> is a generic placeholder. SAVIA_HOME_USER removes the local real
+  # user from the generic list so that it is always flagged.
+  generic=$(generic_users)
+  [ -n "$generic" ]
   found=0
   for f in scripts/*.sh; do
     [ -f "$f" ] || continue
     basename "$f" | grep -q "vuln-scan" && continue
-    if grep -n "/home/monica" "$f" | grep -v "^[0-9]*:#" | head -1 | grep -q .; then
+    if grep -v '^[[:space:]]*#' "$f" | grep -oE '/home/[A-Za-z0-9_.-]+' | sed 's|/home/||' | grep -Evx "$generic" | head -1 | grep -q .; then
       echo "HARDCODED: $f" >&2
       found=$((found + 1))
     fi
@@ -138,7 +168,8 @@ teardown() {
   count=$(ls .opencode/hooks/*.sh 2>/dev/null | wc -l)
   [ "$count" -ge 5 ]
   # A fixed cap drifted as hooks were added; the declared count is the contract.
-  declared=$(grep -oE '[0-9]+ hooks \(' CLAUDE.md | head -1 | grep -oE '^[0-9]+')
+  # CLAUDE.md declares «hooks(127/135reg)»: the first number is the .sh files on disk.
+  declared=$(grep -oE 'hooks\([0-9]+' CLAUDE.md | head -1 | grep -oE '[0-9]+')
   [ -n "$declared" ]
   [ "$count" -eq "$declared" ]
 }

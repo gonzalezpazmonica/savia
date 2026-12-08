@@ -91,7 +91,7 @@ el plugin por ruta absoluta:
   "$schema": "https://opencode.ai/config.json",
   "plugin": [
     "opencode-sandbox",
-    "/home/monica/.savia/opencode/plugins/savia-gates"
+    "<home>/.savia/opencode/plugins/savia-gates"
   ]
 }
 ```
@@ -102,7 +102,7 @@ reiniciar opencode y comprobar que existe
 `~/.savia/opencode/plugins/savia-gates/manifest.json`.
 
 **OPCIÓN B — añadir savia-gates al plugin[] del config del proyecto.**
-Añadir la ruta a `~/savia/opencode.json`. Menos robusto: exige editar un
+Añadir la ruta a `<ruta-absoluta-del-repo>/opencode.json`. Menos robusto: exige editar un
 fichero versionado y hace dependiente al proyecto de un path del usuario.
 
 **Complemento — no depender de un solo cargador.**
@@ -113,7 +113,7 @@ force-push, credential-leak, data-sovereignty) a guards TS en
 
 ## Fix aplicado y verificado (2026-08-24 22:59Z)
 
-- [x] `~/.config/opencode/opencode.jsonc` declara `plugin: ["opencode-sandbox", "/home/monica/.savia/opencode/plugins/savia-gates"]` (config global que el snap SÍ lee).
+- [x] `~/.config/opencode/opencode.jsonc` declara `plugin: ["opencode-sandbox", "<home>/.savia/opencode/plugins/savia-gates"]` (config global que el snap SÍ lee).
 - [x] Dependencias instaladas (npm, 27 paquetes) en `~/.savia/opencode/plugins/savia-gates/node_modules` — el snap no resolve import de `@opencode-ai/plugin` sin ellas.
 - [x] Tras run headless del snap, existe `manifest.json` con **108 bindings / 105 scripts** (generado 2026-08-24T20:59:10Z).
 - [x] **Verificación de carga en el proceso activo (2026-08-24T21:03:17Z):** el audit log `~/.savia/audit/savia-gates.jsonl` registra `plugin-loaded` desde pid **2822565** (= proceso opencode del snap en vivo, padre de esta sesión) con `events: 17`, y `manifest.json` se regeneró en ese mismo instante. La config global corregida SÍ se resuelve.
