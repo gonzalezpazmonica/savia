@@ -329,11 +329,15 @@ case "$fo_state" in
     # Multiplicidad: una entrada falla si aparece más veces que en la rama base (no solo si es nueva).
     # FILENAME==ARGV[1] y no NR==FNR: con la lista base vacía, NR==FNR también es cierto en las primeras
     # líneas de la lista de la PR, que pasarían por base y nunca se verían como altas (Codex, fusion13).
+    # Sin «|| true»: si el comparador falla, su salida vacía no puede leerse como «sin altas» (Codex, fusion14).
+    fo_rc=0
     fo_new=$(awk '
       FILENAME == ARGV[1] { if ($0 !~ /^[[:space:]]*(#|$)/) base[$0]++; next }
       $0 !~ /^[[:space:]]*(#|$)/ { if (++seen[$0] > base[$0]) print }
-    ' "$fo_tmp" "$fo_pr" 2>/dev/null || true)
-    if [[ -z "$fo_new" ]]; then
+    ' "$fo_tmp" "$fo_pr" 2>/dev/null) || fo_rc=$?
+    if [[ "$fo_rc" -ne 0 || ! -r "$fo_pr" ]]; then
+      fail "Fail-open ratchet: el comparador falló (rc=$fo_rc) o la lista de la PR no es legible: $fo_pr"
+    elif [[ -z "$fo_new" ]]; then
       pass "Fail-open ratchet: la lista base no añade entradas respecto a $fo_ref"
     else
       printf '%s\n' "$fo_new" | head -10 | sed 's/^/     /'
