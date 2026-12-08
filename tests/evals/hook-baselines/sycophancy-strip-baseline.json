@@ -1,6 +1,6 @@
 {
   "hook": "sycophancy-strip",
-  "hook_path": "/home/monica/savia/.claude/hooks/sycophancy-strip.sh",
+  "hook_path": ".claude/hooks/sycophancy-strip.sh",
   "fp_count": 0,
   "fn_count": 0,
   "tp_count": 0,
