@@ -15,20 +15,43 @@ FRAG="${MONITOR_CHANGELOG_FRAGMENT:-$ROOT/CHANGELOG.d/se466-deps-monitor-cargolo
   [ -f "$FRAG" ]
 }
 
+# Los comprobadores devuelven 0 solo si el fragmento cumple; los tests los aplican al
+# fragmento real y a fragmentos sintéticos que incumplen, para que puedan fallar.
+cita_cargo_check() { grep -q "cargo check" "$1"; }
+dice_sin_enlazar() { grep -Eiq 'sin enlazar|no se ha enlazado|no enlaza' "$1"; }
+dice_stub() { grep -Eiq 'stub' "$1"; }
+deja_build_pendiente() {
+  grep -Eiq 'cargo build[^.]*(pendiente|sin verificar|no verificado|falta)|(pendiente|sin verificar|no verificado|falta)[^.]*cargo build' "$1"
+}
+
+setup() {
+  BAD="$BATS_TEST_TMPDIR/bad.md"
+  printf 'cargo check pasa.\n' > "$BAD"
+}
+
 @test "si cita cargo check, dice que no se enlazó" {
-  grep -q "cargo check" "$FRAG" || return 0
-  run grep -Eiq 'sin enlazar|no se ha enlazado|no enlaza' "$FRAG"
-  [ "$status" -eq 0 ]
+  if cita_cargo_check "$FRAG"; then
+    run dice_sin_enlazar "$FRAG"
+    [ "$status" -eq 0 ]
+  fi
+  run dice_sin_enlazar "$BAD"
+  [ "$status" -ne 0 ]
 }
 
 @test "si cita cargo check, dice que usó stubs de pkg-config" {
-  grep -q "cargo check" "$FRAG" || return 0
-  run grep -Eiq 'stub' "$FRAG"
-  [ "$status" -eq 0 ]
+  if cita_cargo_check "$FRAG"; then
+    run dice_stub "$FRAG"
+    [ "$status" -eq 0 ]
+  fi
+  run dice_stub "$BAD"
+  [ "$status" -ne 0 ]
 }
 
 @test "si cita cargo check, deja cargo build como pendiente" {
-  grep -q "cargo check" "$FRAG" || return 0
-  run grep -Eiq 'cargo build[^.]*(pendiente|sin verificar|no verificado|falta)|(pendiente|sin verificar|no verificado|falta)[^.]*cargo build' "$FRAG"
-  [ "$status" -eq 0 ]
+  if cita_cargo_check "$FRAG"; then
+    run deja_build_pendiente "$FRAG"
+    [ "$status" -eq 0 ]
+  fi
+  run deja_build_pendiente "$BAD"
+  [ "$status" -ne 0 ]
 }
