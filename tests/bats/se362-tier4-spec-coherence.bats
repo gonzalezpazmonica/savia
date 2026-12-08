@@ -160,3 +160,31 @@ PY
   [ "$status" -eq 1 ]
   [[ "$output" == *"P2-4: el residuo"* ]]
 }
+
+# Revisión r1 fix1787-ci3 (P2-1): el recorte de contexto fijo no puede quitar la norma de tier 4.
+# Las tres piezas siempre cargadas (regla fuente, bloque generado y Regla 8) llevan el contenido normativo.
+norma_tier4() {
+  grep -q 'APPROVE correctness y security' "$1" && grep -q 'PR mixta' "$1"
+}
+
+@test "P2-1 r1: autonomous-safety.md y savia-core.md exigen APPROVE correctness y security y PR mixta = núcleo" {
+  norma_tier4 "$REPO_ROOT/docs/rules/domain/autonomous-safety.md"
+  norma_tier4 "$REPO_ROOT/docs/rules/domain/savia-core.md"
+}
+
+@test "P2-1 r1: la Regla 8 de CLAUDE.md conserva tier 4 por tercera parte y núcleo solo de la operadora" {
+  r8="$(grep '^8\. \*\*SDD' "$REPO_ROOT/CLAUDE.md")"
+  [[ "$r8" == *"Tier 4"* ]]
+  [[ "$r8" == *"parte tercera"* ]]
+  [[ "$r8" == *"núcleo de gobernanza"* ]]
+  [[ "$r8" == *"solo la operadora"* ]]
+}
+
+@test "negativo P2-1 r1: sin la frase de APPROVE o de PR mixta la comprobación falla" {
+  sed 's/APPROVE correctness y security/APPROVE/' "$REPO_ROOT/docs/rules/domain/savia-core.md" > "$BATS_TEST_TMPDIR/a.md"
+  run norma_tier4 "$BATS_TEST_TMPDIR/a.md"
+  [ "$status" -ne 0 ]
+  sed 's/PR mixta/PR/' "$REPO_ROOT/docs/rules/domain/savia-core.md" > "$BATS_TEST_TMPDIR/b.md"
+  run norma_tier4 "$BATS_TEST_TMPDIR/b.md"
+  [ "$status" -ne 0 ]
+}
