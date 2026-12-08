@@ -201,7 +201,7 @@ prefs_for() {  # prefs_for HOME handle
   cd "$T/otro"
   run env -i PATH="$PATH" FAKE_GH_DIR="$FAKE_GH_DIR" FAKE_GH_LOG="$FAKE_GH_LOG" HOME="$T/home" SAVIA_WORKSPACE_DIR="$T/ws" \
     GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
-    bash "$G2_GATE" --decision merge --context '{}'
+    bash "$GATE_COPIA" --decision merge --context '{}'
   [ "$status" -eq 0 ]
   [[ "$output" == *'"gate":"ALL","verdict":"PASS"'* ]]
 }

@@ -40,7 +40,7 @@ setup() {
   # La puerta real no lee variables que cambien qué se ejecuta: se prueba una copia con el gh falso
   # en sus rutas fijas (fixtures/fake-gh.bash, g2_make_gate).
   g2_make_gate "$BATS_TEST_TMPDIR/gate0"
-  G2_GATE0="$G2_GATE"
+  G2_GATE0="$GATE_COPIA"
   SCRIPT="$G2_GATE0"
 }
 

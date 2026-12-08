@@ -146,6 +146,8 @@ fi
   # sin variables y sin modo de prueba en el código. Los tests no piden nada a la puerta:
   # copian la puerta y el validador y reescriben en SU copia esas rutas fijas
   # (tests/fixtures/fake-gh.bash, g2_make_gate).
+  # r4: el validador lanza git y gh con un entorno construido, ancla el repositorio y bloquea,
+  # con mensaje, si el llamante fija G2_*, GIT_* con efecto, GH_TOKEN/GH_HOST o reescribe origin.
   # Límite: un proceso con el mismo usuario puede modificar cualquier comprobación local (esta
   # puerta, el remoto origin, ~/.savia). Eso incluye al agente dentro de Claude Code: puede
   # editar una copia de la puerta y ejecutarla. G2 es una comprobación de coherencia, no

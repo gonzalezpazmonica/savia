@@ -113,11 +113,22 @@ Límites que quedan:
   `/usr/local/bin`, por ruta fija: sin `PATH`, sin variables y sin modo de prueba
   en el código (r3 tenía uno, activable con `G2_TEST_DIR`; se retiró porque el
   agente lo activaba con dos órdenes y G2 pasaba sin consultar a GitHub). Las
-  variables `G2_*` ya no existen: si alguien las fija, se ignoran. Los tests
+  variables `G2_*` ya no existen: si alguien las fija, G2 bloquea y lo dice (r4). Los tests
   copian la puerta y el validador y reescriben en su copia esas rutas fijas
   (`g2_make_gate` en `tests/fixtures/fake-gh.bash`). El nonce de cada ejecución
   prueba que el validador se ejecutó; no es un secreto (sin `/usr/bin/od` sale
   de `$RANDOM`).
+- Entorno de git y gh (r4): ambos corren con un entorno construido desde cero
+  (`PATH=/usr/bin:/bin`, el HOME real de la cuenta, `LANG`/`LC_ALL`; git además
+  con `GIT_CONFIG_NOSYSTEM=1` y `GIT_CONFIG_GLOBAL=/dev/null`). El remoto `origin`
+  se lee a pelo (`git config --local`) y debe coincidir con el repositorio ancla
+  (`ANCHOR_REPOS` en `g2_github_reviewer.py`, versionado). Si el llamante fija
+  `G2_*`, una `GIT_*` con efecto (`GIT_DIR`, `GIT_CONFIG_*`...), `GH_TOKEN`,
+  `GITHUB_TOKEN`, `GH_HOST` o un `GH_CONFIG_DIR` que no es el estándar, o si su
+  configuración global de git reescribe `origin` (`insteadOf`), G2 bloquea con
+  el mensaje «entorno manipulado». Consecuencia: un `GH_TOKEN` en el entorno de
+  CI bloquea G2; G2 usa la sesión de `gh auth login` de la cuenta. Un fork con
+  otro owner/repo falla cerrado hasta añadirlo a `ANCHOR_REPOS`.
 - **Límite que no se cierra aquí**: cualquier proceso con el mismo usuario,
   también el agente dentro de Claude Code, puede modificar cualquier
   comprobación local: copiar la puerta y el validador, editarlos y ejecutarlos,

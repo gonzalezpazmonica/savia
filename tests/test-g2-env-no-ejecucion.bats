@@ -37,7 +37,7 @@ _fake_mark_only() {  # _fake_mark_only RUTA → ejecutable que solo marca y sale
   local d; d="$(mktemp -d "$BATS_TEST_TMPDIR/g2byp.XXXXXX")"; chmod 700 "$d"
   _fake_ok "$d/python3"
   run env G2_TEST_DIR="$d" G2_PYTHON="$d/python3" TMPDIR="$BATS_TEST_TMPDIR" \
-    bash "$G2_GATE" --decision deploy --context '{}'
+    bash "$GATE_COPIA" --decision deploy --context '{}'
   [ "$status" -eq 1 ]
   [ "$(echo "$output" | jq -r .gate)" = "G2" ]
   [ ! -e "$FAKE_MARK" ]
@@ -47,40 +47,43 @@ _fake_mark_only() {  # _fake_mark_only RUTA → ejecutable que solo marca y sale
   local d="$BATS_TEST_TMPDIR/home/g2byp"; mkdir -p "$d"; chmod 700 "$d"
   _fake_ok "$d/python3"
   run env TMPDIR="$HOME" G2_TEST_DIR="$d" G2_PYTHON="$d/python3" \
-    bash "$G2_GATE" --decision deploy --context '{}'
+    bash "$GATE_COPIA" --decision deploy --context '{}'
   [ "$status" -eq 1 ]
   [ ! -e "$FAKE_MARK" ]
 }
 
-@test "G2 r3 P1: G2_GH y G2_GIT del entorno se ignoran: no se ejecutan y la puerta usa los de ruta fija" {
+@test "G2 r3 P1: G2_GH y G2_GIT del entorno no se ejecutan: la puerta bloquea y lo dice (r4)" {
   printf 'autonomous_reviewer: "@ana"\n' > "$HOME/.savia/preferences.yaml"
   fake_gh_perm ana write
   _fake_mark_only "$BATS_TEST_TMPDIR/ajeno/gh"
   _fake_mark_only "$BATS_TEST_TMPDIR/ajeno/git"
   run env G2_GH="$BATS_TEST_TMPDIR/ajeno/gh" G2_GIT="$BATS_TEST_TMPDIR/ajeno/git" \
-    bash "$G2_GATE" --decision deploy --context '{}'
-  [ "$status" -eq 0 ]
+    bash "$GATE_COPIA" --decision deploy --context '{}'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"entorno manipulado"* ]]
   [ ! -e "$FAKE_MARK" ]
-  grep -q 'collaborators/ana/permission' "$FAKE_GH_LOG"
+  [ ! -s "$FAKE_GH_LOG" ]
 }
 
-@test "G2 r3 P1: G2_PYTHON del entorno se ignora aunque no haya modo de prueba" {
+@test "G2 r3 P1: G2_PYTHON del entorno no se ejecuta: la puerta bloquea y lo dice (r4)" {
   printf 'autonomous_reviewer: "@ana"\n' > "$HOME/.savia/preferences.yaml"
   fake_gh_perm ana write
   _fake_mark_only "$BATS_TEST_TMPDIR/ajeno/python3"
-  run env G2_PYTHON="$BATS_TEST_TMPDIR/ajeno/python3" bash "$G2_GATE" --decision deploy --context '{}'
-  [ "$status" -eq 0 ]
+  run env G2_PYTHON="$BATS_TEST_TMPDIR/ajeno/python3" bash "$GATE_COPIA" --decision deploy --context '{}'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"entorno manipulado"* ]]
   [ ! -e "$FAKE_MARK" ]
-  grep -q 'collaborators/ana/permission' "$FAKE_GH_LOG"
+  [ ! -s "$FAKE_GH_LOG" ]
 }
 
-@test "G2 r3 P1: el validador, llamado directamente, ignora G2_GH y G2_GIT" {
+@test "G2 r3 P1: el validador, llamado directamente, rechaza G2_GH y G2_GIT con mensaje (r4)" {
   fake_gh_perm ana write
   _fake_mark_only "$BATS_TEST_TMPDIR/ajeno/gh"
   _fake_mark_only "$BATS_TEST_TMPDIR/ajeno/git"
   run env G2_GH="$BATS_TEST_TMPDIR/ajeno/gh" G2_GIT="$BATS_TEST_TMPDIR/ajeno/git" \
     python3 "$BATS_TEST_TMPDIR/w/scripts/lib/g2_github_reviewer.py" ana "$BATS_TEST_TMPDIR/w" 0123456789abcdef0123456789abcdef
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"entorno manipulado"* ]]
   [ ! -e "$FAKE_MARK" ]
 }
 
