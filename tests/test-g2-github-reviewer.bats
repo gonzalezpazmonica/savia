@@ -149,14 +149,9 @@ gate_of() { echo "$output" | jq -r .gate; }
   [[ "$output" == *"autentic"* ]]
 }
 
-@test "G2 GitHub: sin gh instalado bloquea y lo dice" {
-  # savia-env.sh falso: con un PATH mínimo el real no resuelve; aquí solo importa la falta de gh.
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "@ana"\n' > "$W/scripts/savia-env.sh"
-  local nogh="$BATS_TEST_TMPDIR/nogh"; mkdir -p "$nogh"
-  for t in bash env tr dirname cat sed grep python3 git jq timeout stat; do
-    ln -s "$(command -v "$t")" "$nogh/$t" 2>/dev/null || true
-  done
-  run env PATH="$nogh" bash "$W/scripts/pre-tribunal-gates.sh" --decision deploy --context '{}'
+@test "G2 GitHub: sin gh instalado (G2_GH apunta a un fichero inexistente) bloquea y lo dice" {
+  prefs "@ana"; fake_gh_perm ana write
+  run env G2_GH="$BATS_TEST_TMPDIR/no-existe/gh" bash "$W/scripts/pre-tribunal-gates.sh" --decision deploy --context '{}'
   [ "$status" -eq 1 ]
   [ "$(gate_of)" = "G2" ]
   [[ "$output" == *"gh"* ]]
@@ -234,4 +229,130 @@ gate_of() { echo "$output" | jq -r .gate; }
   run env SAVIA_AUTONOMOUS_REVIEWER="@suplantada" bash "$W/scripts/pre-tribunal-gates.sh" --decision deploy --context '{}'
   [ "$status" -eq 1 ]
   ! grep -q suplantada "$FAKE_GH_LOG"
+}
+
+# ── HOLD #1796 r2: el rc 0 de un ayudante no prueba que se ejecutó ─────────────
+
+fake_python_exit0() {  # python3 falso que sale con 0 sin ejecutar nada
+  FAKEPY="$BATS_TEST_TMPDIR/fakepy"; mkdir -p "$FAKEPY"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$FAKEPY/python3"; chmod +x "$FAKEPY/python3"
+}
+
+@test "G2 P1: un python3 falso en el PATH que sale con 0 no aprueba (permiso read sigue bloqueando)" {
+  prefs "@ana"; fake_gh_perm ana read
+  fake_python_exit0
+  run env PATH="$FAKEPY:$PATH" bash "$W/scripts/pre-tribunal-gates.sh" --decision deploy --context '{}'
+  [ "$status" -eq 1 ]
+  [ "$(gate_of)" = "G2" ]
+}
+
+@test "G2 P1: el PATH no decide el intérprete: con un python3 falso en el PATH el caso válido pasa por el real" {
+  prefs "@ana"; fake_gh_perm ana write
+  fake_python_exit0
+  run env PATH="$FAKEPY:$PATH" bash "$W/scripts/pre-tribunal-gates.sh" --decision deploy --context '{}'
+  [ "$status" -eq 0 ]
+}
+
+@test "G2 P1: un validador que sale con 0 sin línea de veredicto bloquea" {
+  prefs "@ana"; fake_gh_perm ana write
+  fake_python_exit0
+  run env G2_PYTHON="$FAKEPY/python3" bash "$W/scripts/pre-tribunal-gates.sh" --decision deploy --context '{}'
+  [ "$status" -eq 1 ]
+  [ "$(gate_of)" = "G2" ]
+  [[ "$output" == *"veredicto"* ]]
+}
+
+@test "G2 P1: un validador que imprime el veredicto con otro nonce bloquea" {
+  prefs "@ana"; fake_gh_perm ana write
+  FAKEPY="$BATS_TEST_TMPDIR/fakepy"; mkdir -p "$FAKEPY"
+  printf '#!/usr/bin/env bash\necho "G2_OK nonce=00000000000000000000000000000000 login=ana permission=write"\nexit 0\n' > "$FAKEPY/python3"
+  chmod +x "$FAKEPY/python3"
+  run env G2_PYTHON="$FAKEPY/python3" bash "$W/scripts/pre-tribunal-gates.sh" --decision deploy --context '{}'
+  [ "$status" -eq 1 ]
+  [ "$(gate_of)" = "G2" ]
+  [[ "$output" == *"nonce"* ]]
+}
+
+@test "G2 P1: un validador con el nonce correcto pero otro login bloquea" {
+  prefs "@ana"; fake_gh_perm ana write
+  FAKEPY="$BATS_TEST_TMPDIR/fakepy"; mkdir -p "$FAKEPY"
+  printf '#!/usr/bin/env bash\necho "G2_OK nonce=$3 login=otra permission=write"\n' > "$FAKEPY/python3"
+  chmod +x "$FAKEPY/python3"
+  run env G2_PYTHON="$FAKEPY/python3" bash "$W/scripts/pre-tribunal-gates.sh" --decision deploy --context '{}'
+  [ "$status" -eq 1 ]
+  [ "$(gate_of)" = "G2" ]
+}
+
+@test "G2 P1: sin intérprete en ruta absoluta (G2_PYTHON inexistente) falla cerrado" {
+  prefs "@ana"; fake_gh_perm ana write
+  run env G2_PYTHON="$BATS_TEST_TMPDIR/nada/python3" bash "$W/scripts/pre-tribunal-gates.sh" --decision deploy --context '{}'
+  [ "$status" -eq 1 ]
+  [ "$(gate_of)" = "G2" ]
+}
+
+@test "G2 P1: G2_PYTHON relativo se rechaza" {
+  prefs "@ana"; fake_gh_perm ana write
+  run env G2_PYTHON="python3" bash "$W/scripts/pre-tribunal-gates.sh" --decision deploy --context '{}'
+  [ "$status" -eq 1 ]
+  [ "$(gate_of)" = "G2" ]
+}
+
+@test "G2 P1: un gh del PATH no se usa (gh por ruta absoluta)" {
+  prefs "@ana"; fake_gh_perm ana write
+  run env -u G2_GH bash "$W/scripts/pre-tribunal-gates.sh" --decision deploy --context '{}'
+  # sin G2_GH se usa el gh de ruta fija, nunca el falso del PATH
+  ! grep -q 'collaborators/ana/permission' "$FAKE_GH_LOG"
+}
+
+# P2: esquema incompleto o con tipos inesperados
+_resp() {  # _resp JSON → respuesta de permiso de ana
+  printf '%s' "$1" > "$FAKE_GH_DIR/perm/ana.json"
+}
+
+@test "G2 P2: respuesta write sin user.login bloquea" {
+  prefs "@ana"; _resp '{"permission":"write","user":{"type":"User"}}'
+  gate
+  [ "$status" -eq 1 ]
+  [ "$(gate_of)" = "G2" ]
+}
+
+@test "G2 P2: respuesta write sin user.type bloquea" {
+  prefs "@ana"; _resp '{"permission":"write","user":{"login":"ana"}}'
+  gate
+  [ "$status" -eq 1 ]
+  [ "$(gate_of)" = "G2" ]
+}
+
+@test "G2 P2: respuesta write sin objeto user bloquea" {
+  prefs "@ana"; _resp '{"permission":"write"}'
+  gate
+  [ "$status" -eq 1 ]
+  [ "$(gate_of)" = "G2" ]
+}
+
+@test "G2 P2: respuesta con tipos inesperados bloquea" {
+  prefs "@ana"
+  _resp '{"permission":"write","user":{"login":["ana"],"type":"User"}}'; gate; [ "$status" -eq 1 ]
+  _resp '{"permission":"write","user":{"login":"ana","type":7}}'; gate; [ "$status" -eq 1 ]
+  _resp '{"permission":["write"],"user":{"login":"ana","type":"User"}}'; gate; [ "$status" -eq 1 ]
+}
+
+@test "G2 P2: respuesta write con otro login bloquea" {
+  prefs "@ana"; _resp '{"permission":"write","user":{"login":"otra","type":"User"}}'
+  gate
+  [ "$status" -eq 1 ]
+  [ "$(gate_of)" = "G2" ]
+}
+
+@test "G2 P2: el login coincide sin distinguir mayúsculas y pasa" {
+  prefs "@ana"; _resp '{"permission":"write","user":{"login":"ANA","type":"User"}}'
+  gate
+  [ "$status" -eq 0 ]
+}
+
+@test "G2 P1/P2: caso válido completo pasa y deja una línea de veredicto" {
+  prefs "@ana"; fake_gh_perm ana write
+  run env G2_ECHO_VERDICT=1 "${BATS_TEST_DIRNAME}/../scripts/lib/g2_github_reviewer.py" ana "$W" 0123456789abcdef0123456789abcdef
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"G2_OK nonce=0123456789abcdef0123456789abcdef login=ana permission=write"* ]]
 }

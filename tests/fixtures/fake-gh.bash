@@ -35,6 +35,8 @@ esac
 GH
   chmod +x "$FAKE_GH_BIN/gh"
   export PATH="$FAKE_GH_BIN:$PATH"
+  # G2 no resuelve gh por PATH (ruta absoluta o G2_GH): el gh falso se fija por G2_GH.
+  export G2_GH="$FAKE_GH_BIN/gh"
   # Por defecto: el agente empuja con una cuenta humana aparte (agente-cuenta) con write; hay otra persona con admin.
   fake_gh_whoami agente-cuenta User
   printf '[]' > "$FAKE_GH_DIR/collaborators.json"
