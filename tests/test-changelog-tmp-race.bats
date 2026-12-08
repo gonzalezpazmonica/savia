@@ -154,7 +154,7 @@ mktemp_fuera() {  # shim de mktemp que devuelve un directorio fuera de TMPDIR
 @test "L13: resolve-pr-conflicts desde la copia de auto-rebase (con lib/path-contain.sh) resuelve el CHANGELOG" {
   mkdir -p "$SB/copia/scripts/lib"
   cp "$ROOT_DIR/scripts/resolve-pr-conflicts.sh" "$ROOT_DIR/scripts/derived.sh" "$ROOT_DIR/scripts/derived-paths.txt" "$SB/copia/scripts/"
-  cp "$ROOT_DIR/scripts/lib/path-contain.sh" "$SB/copia/scripts/lib/"
+  cp "$ROOT_DIR/scripts/lib/path-contain.sh" "$ROOT_DIR/scripts/lib/safe_rmtree.py" "$SB/copia/scripts/lib/"
   RESOLVE_REPO_ROOT="$SB/A" bash "$SB/copia/scripts/resolve-pr-conflicts.sh" --no-push >/dev/null 2>&1
   grep -q entrada-de-A "$SB/A/CHANGELOG.md"
   grep -q entrada-de-main "$SB/A/CHANGELOG.md"
@@ -167,6 +167,16 @@ mktemp_fuera() {  # shim de mktemp que devuelve un directorio fuera de TMPDIR
   run env TMPDIR="$SB/tmpx" RESOLVE_REPO_ROOT="$SB/A" bash "$SB/copia/scripts/resolve-pr-conflicts.sh" --no-push
   [ "$status" -eq 3 ]
   [[ "$output" == *"path-contain.sh"* ]]
+  [ -z "$(ls -A "$SB/tmpx")" ]
+}
+
+@test "L13 r1 P2-1: copia con path-contain.sh pero sin safe_rmtree.py falla cerrado (rc 3), lo nombra y no deja temporal" {
+  mkdir -p "$SB/copia/scripts/lib" "$SB/tmpx"
+  cp "$ROOT_DIR/scripts/resolve-pr-conflicts.sh" "$ROOT_DIR/scripts/derived.sh" "$ROOT_DIR/scripts/derived-paths.txt" "$SB/copia/scripts/"
+  cp "$ROOT_DIR/scripts/lib/path-contain.sh" "$SB/copia/scripts/lib/"
+  run env TMPDIR="$SB/tmpx" RESOLVE_REPO_ROOT="$SB/A" bash "$SB/copia/scripts/resolve-pr-conflicts.sh" --no-push
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"safe_rmtree.py"* ]]
   [ -z "$(ls -A "$SB/tmpx")" ]
 }
 

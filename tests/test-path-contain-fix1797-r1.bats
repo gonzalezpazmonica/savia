@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # tests/test-path-contain-fix1797-r1.bats — revisión r1 de la PR 1797 (HOLD).
-# P2-1: el resolvedor exige también scripts/lib/safe_rmtree.py (sin él, safe_rm_rf no borra).
+# P2-1: el test del resolvedor sin safe_rmtree.py vive en test-changelog-tmp-race.bats (necesita el repo con conflicto).
 # P2-2: resolve-all-open-prs.sh copia la librería junto al resolvedor.
 # P2-3: el lint detecta `rm $'-rf'` y `rm $"-rf"` (comillas ANSI-C / locale de bash).
 # P2-4: safe_rm_rf localiza el ayudante aunque la librería se cargue sin barra en la ruta.
@@ -16,15 +16,6 @@ setup() {
 
 teardown() {
   [[ -n "${W:-}" && -d "$W" ]] && rm -rf "$W"
-}
-
-@test "P2-1: resolve-pr-conflicts con path-contain.sh pero sin safe_rmtree.py falla cerrado (rc 3) y no deja temporal" {
-  mkdir -p "$W/copia/scripts/lib" "$W/tmpx"
-  cp "$REPO/scripts/resolve-pr-conflicts.sh" "$REPO/scripts/derived.sh" "$REPO/scripts/derived-paths.txt" "$W/copia/scripts/"
-  cp "$REPO/scripts/lib/path-contain.sh" "$W/copia/scripts/lib/"
-  run env TMPDIR="$W/tmpx" RESOLVE_REPO_ROOT="$W/nada" bash "$W/copia/scripts/resolve-pr-conflicts.sh" --no-push
-  [[ "$output" == *"safe_rmtree.py"* ]]
-  [ -z "$(ls -A "$W/tmpx")" ]
 }
 
 @test "P2-2: resolve-all-open-prs.sh copia lib/path-contain.sh y lib/safe_rmtree.py al directorio del resolvedor" {
@@ -43,6 +34,13 @@ teardown() {
 
 @test "P2-3: el lint marca rm \$\"-rf\" con variable" {
   printf '#!/bin/bash\nrm $"-rf" "$d"\n' > "${W}/repo/scripts/a.sh"
+  run bash "$LINT" --root "${W}/repo"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"scripts/a.sh"* ]]
+}
+
+@test "P2-3: el lint marca rm \$'\\x2drf' (escapes ANSI-C: valor no deducible)" {
+  printf '#!/bin/bash\nrm $'"'"'\\x2drf'"'"' "$d"\n' > "${W}/repo/scripts/a.sh"
   run bash "$LINT" --root "${W}/repo"
   [ "$status" -ne 0 ]
   [[ "$output" == *"scripts/a.sh"* ]]

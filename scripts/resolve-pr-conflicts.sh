@@ -153,10 +153,14 @@ if echo "$conflicted" | grep -q '^CHANGELOG.md$'; then
   # L13: el temporal se borra con safe_rm_rf (contención al ejecutarse). auto-rebase-open-prs.yml
   # copia scripts/lib/path-contain.sh junto a este script; sin la librería no se sigue (falla
   # cerrado), y se comprueba antes de crear el temporal para no dejarlo huérfano.
-  if [[ ! -f "$_self_root/scripts/lib/path-contain.sh" ]]; then
-    echo "  ERROR: falta scripts/lib/path-contain.sh; no se puede contener el temporal" >&2
-    git merge --abort; exit 3
-  fi
+  # safe_rm_rf delega en scripts/lib/safe_rmtree.py: sin él no borraría el temporal, así que
+  # también se exige (la copia del workflow debe llevar los dos ficheros).
+  for _lib in path-contain.sh safe_rmtree.py; do
+    if [[ ! -f "$_self_root/scripts/lib/$_lib" ]]; then
+      echo "  ERROR: falta scripts/lib/$_lib; no se puede contener el temporal" >&2
+      git merge --abort; exit 3
+    fi
+  done
   # shellcheck source=lib/path-contain.sh
   source "$_self_root/scripts/lib/path-contain.sh"
   tmpd=$(mktemp -d) || { echo "  ERROR: mktemp -d failed" >&2; git merge --abort; exit 3; }

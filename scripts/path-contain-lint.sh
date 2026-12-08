@@ -119,7 +119,11 @@ def recursive(args):
     """Banderas recursivas tras separar los argumentos como lo haría el shell (shlex,
     sin comillas), de modo que una bandera entrecomillada o partida cuenta. Una línea que no se pueda tokenizar
     es un hallazgo en sí (falla cerrado; ver findings)."""
-    toks = shlex.split(args, posix=True)
+    # `$'…'` y `$"…"` (ANSI-C / locale de bash): shlex no los conoce y dejaría `$-rf`. Con
+    # escapes dentro (`$'\x2drf'`) el valor real no se puede deducir: sin tokenizar (hallazgo).
+    if re.search(r"\$'[^']*\\", args):
+        raise ValueError("ANSI-C con escapes")
+    toks = shlex.split(re.sub(r"\$(?=['\"])", "", args), posix=True)
     for t in toks:
         if t == "--":
             break

@@ -50,9 +50,12 @@ require_contained() {
 # PATH igual a ROOT o fuera de ROOT, cualquier enlace simbólico en el camino bajo ROOT (también el último componente), y la
 # falta de python3 (falla cerrado). Una PATH contenida que no existe es un no-op con rc=0.
 safe_rm_rf() {
-  local root="${1-}" path="${2-}"
+  local root="${1-}" path="${2-}" here
   [[ $# -eq 2 && -n "$root" && -n "$path" ]] || return 1
   [[ "/$root/" != *"/../"* && "/$path/" != *"/../"* ]] || return 1
   command -v python3 >/dev/null 2>&1 || return 1
-  python3 -I "${BASH_SOURCE[0]%/*}/safe_rmtree.py" "$root" "$path"
+  # dirname (no `%/*`): cargada sin barra (`source path-contain.sh`), `%/*` devolvía el propio fichero.
+  here="$(dirname -- "${BASH_SOURCE[0]}")" || return 1
+  [[ -f "$here/safe_rmtree.py" ]] || return 1
+  python3 -I "$here/safe_rmtree.py" "$root" "$path" || return 1
 }
