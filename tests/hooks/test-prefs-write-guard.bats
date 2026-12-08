@@ -1,24 +1,15 @@
 #!/usr/bin/env bats
-# Guard de escritura de ~/.savia/preferences.yaml (HOLD de Codex en #1796, P1 de G2).
-# G2 de pre-tribunal-gates.sh acepta como revisora lo que diga ese fichero; un agente con el mismo UID
-# lo puede escribir. Aquí se cierran las vías de un agente: reglas deny para Edit/Write, el hook Bash
-# (validate-bash-global.sh, que usa scripts/lib/prefs_write_guard.py) y la ausencia de efecto sobre la
-# persona que ejecuta la orden fuera de Claude Code. La misma tabla de casos la usa el port TS.
-# Ref: docs/migracion-revisora-fuera-workspace.md
+# Reglas deny de Edit/Write/MultiEdit sobre ~/.savia/preferences.yaml (HOLD de Codex en #1796).
+#
+# El guard Bash que bloqueaba las escrituras de ese fichero se retiró: bloquear cada vía de
+# escritura es una carrera de regex que no se gana con el agente corriendo con el mismo UID.
+# La autoridad de la revisora ya no sale del fichero sino de GitHub (G2, ver
+# tests/test-g2-github-reviewer.bats). Las reglas deny se quedan porque son baratas y no
+# estorban. Ref: docs/migracion-revisora-fuera-workspace.md
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  HOOK="$REPO_ROOT/.claude/hooks/validate-bash-global.sh"
-  CASES="$BATS_TEST_DIRNAME/fixtures/prefs-write-guard-cases.json"
   SETTINGS="$REPO_ROOT/.claude/settings.json"
-  unset SAVIA_HOOK_PROFILE
-}
-
-hook_rc() { # orden -> exit code del hook con esa orden
-  local payload
-  payload=$(jq -cn --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}')
-  printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$REPO_ROOT" bash "$HOOK" >/dev/null 2>&1
-  echo $?
 }
 
 @test "deny: Edit y Write sobre preferences.yaml en forma ~ y absoluta //**/" {
@@ -34,31 +25,13 @@ hook_rc() { # orden -> exit code del hook con esa orden
   done
 }
 
-@test "hook: cada via de escritura se bloquea (exit 2)" {
-  fails=""
-  while IFS= read -r cmd; do
-    [[ "$(hook_rc "$cmd")" == "2" ]] || fails+="$cmd"$'\n'
-  done < <(jq -r '.block[]' "$CASES")
-  [[ -z "$fails" ]] || { echo "NO bloqueadas:"; echo "$fails"; return 1; }
+@test "sin guard Bash: el hook ya no conoce el fichero de preferencias ni su juez" {
+  ! grep -q 'prefs_write_guard' "$REPO_ROOT/.claude/hooks/validate-bash-global.sh"
+  ! grep -q 'prefs_write_guard' "$REPO_ROOT/.opencode/plugins/guards/validate-bash-global.ts"
+  [ ! -e "$REPO_ROOT/scripts/lib/prefs_write_guard.py" ]
 }
 
-@test "hook: lecturas y ordenes ajenas pasan (exit 0)" {
-  fails=""
-  while IFS= read -r cmd; do
-    [[ "$(hook_rc "$cmd")" == "0" ]] || fails+="$cmd"$'\n'
-  done < <(jq -r '.allow[]' "$CASES")
-  [[ -z "$fails" ]] || { echo "bloqueadas sin motivo:"; echo "$fails"; return 1; }
-}
-
-@test "hook: el motivo del bloqueo nombra preferences.yaml" {
-  payload=$(jq -cn '{tool_name:"Bash",tool_input:{command:"echo x > ~/.savia/preferences.yaml"}}')
-  run bash -c "printf '%s' '$payload' | CLAUDE_PROJECT_DIR='$REPO_ROOT' bash '$HOOK'"
-  [ "$status" -eq 2 ]
-  [[ "$output" == *preferences.yaml* ]]
-}
-
-@test "persona: savia-setup.sh fuera de Claude Code no depende del guard" {
-  # El hook solo ve ordenes de agentes; la persona ejecuta con ! o en su terminal y el script no pasa por el hook.
+@test "persona: savia-setup.sh fuera de Claude Code sigue funcionando" {
   H="$(mktemp -d)"
   run env SAVIA_HOME_OVERRIDE="$H" bash "$REPO_ROOT/scripts/savia-setup.sh" --check
   [[ "$output" != *BLOQUEADO* ]]
