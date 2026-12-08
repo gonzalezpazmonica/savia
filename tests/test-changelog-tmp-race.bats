@@ -180,9 +180,19 @@ mktemp_fuera() {  # shim de mktemp que devuelve un directorio fuera de TMPDIR
   [ -z "$(ls -A "$SB/tmpx")" ]
 }
 
-@test "L13: auto-rebase-open-prs.yml copia scripts/lib/path-contain.sh junto al resolvedor" {
-  run grep -E 'cp scripts/lib/path-contain\.sh "\$RESOLVER_DIR/scripts/lib/"' "$ROOT_DIR/.github/workflows/auto-rebase-open-prs.yml"
+@test "L13: auto-rebase-open-prs.yml copia path-contain.sh y safe_rmtree.py junto al resolvedor" {
+  run grep -E 'cp scripts/lib/path-contain\.sh scripts/lib/safe_rmtree\.py "\$RESOLVER_DIR/scripts/lib/"' "$ROOT_DIR/.github/workflows/auto-rebase-open-prs.yml"
   [ "$status" -eq 0 ]
+}
+
+@test "L13b: el resolvedor copiado como en el workflow (librería y ayudante) no sale con 3 por falta de safe_rmtree.py" {
+  wf="$ROOT_DIR/.github/workflows/auto-rebase-open-prs.yml"
+  for f in $(grep -oE 'cp scripts/lib/[^"]+ "\$RESOLVER_DIR/scripts/lib/"' "$wf" | sed -E 's/^cp //; s/ "\$RESOLVER_DIR.*//'); do
+    [ -f "$ROOT_DIR/$f" ]
+    copied+=" $(basename "$f")"
+  done
+  [[ "$copied" == *" path-contain.sh"* ]]
+  [[ "$copied" == *" safe_rmtree.py"* ]]
 }
 
 @test "ninguno de los dos guiones usa ya rutas fijas /tmp/_cl_ ni /tmp/changelog-" {
