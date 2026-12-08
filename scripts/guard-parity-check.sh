@@ -53,7 +53,10 @@ fi
 if [[ -z "$OUT" ]]; then
   # Directorio propio: se borra al salir (en local /tmp va justo de inodos). Con --out los recibos se quedan.
   OUT="$(mktemp -d)" || { echo "PARIDAD: FALLO no se puede crear el directorio temporal" >&2; exit 2; }
-  trap 'rm -rf -- "$OUT"' EXIT
+  # shellcheck source=lib/path-contain.sh
+  source "$ROOT/scripts/lib/path-contain.sh"
+  # L13: el borrado recursivo con variable pasa por safe_rm_rf (raíz = el directorio padre de mktemp).
+  trap 'safe_rm_rf "$(dirname -- "$OUT")" "$OUT"' EXIT
 fi
 mkdir -p "$OUT" || { echo "PARIDAD: FALLO no se puede crear $OUT" >&2; exit 2; }
 
