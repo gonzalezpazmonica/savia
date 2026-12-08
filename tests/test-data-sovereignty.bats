@@ -17,6 +17,11 @@ setup() {
   cp "$SRC/.opencode/hooks/data-sovereignty-gate.sh" "$CLAUDE_PROJECT_DIR/.opencode/hooks/"
   cp "$SRC/.opencode/hooks/data-sovereignty-audit.sh" "$CLAUDE_PROJECT_DIR/.opencode/hooks/"
   cp "$SRC/scripts/ollama-classify.sh" "$CLAUDE_PROJECT_DIR/scripts/"
+  # Capa 2 fail-closed (F11): el gate exige clasificador y decisor; sin Ollama degradan a ambiguous.
+  cp "$SRC/scripts/sovereignty-classify.sh" "$SRC/scripts/sovereignty-decide.sh" "$CLAUDE_PROJECT_DIR/scripts/"
+  mkdir -p "$CLAUDE_PROJECT_DIR/config/classifier"
+  cp "$SRC/config/classifier/prompt-v3.txt" "$CLAUDE_PROJECT_DIR/config/classifier/"
+  cp "$SRC/config/sovereignty-thresholds.yaml" "$CLAUDE_PROJECT_DIR/config/"
   chmod +x "$CLAUDE_PROJECT_DIR/.opencode/hooks/"*.sh
   chmod +x "$CLAUDE_PROJECT_DIR/scripts/"*.sh
   GATE="$CLAUDE_PROJECT_DIR/.opencode/hooks/data-sovereignty-gate.sh"
@@ -130,6 +135,8 @@ setup() {
 
 @test "ollama-classify: devuelve UNAVAILABLE sin servidor" {
   export OLLAMA_URL="http://localhost:99999"
+  # Prueba la ruta heredada (sin sovereignty-classify.sh al lado del script).
+  rm -f "$CLAUDE_PROJECT_DIR/scripts/sovereignty-classify.sh"
   run bash "$CLAUDE_PROJECT_DIR/scripts/ollama-classify.sh" "test text"
   [ "$status" -eq 1 ]
   [[ "$output" == "UNAVAILABLE" ]]

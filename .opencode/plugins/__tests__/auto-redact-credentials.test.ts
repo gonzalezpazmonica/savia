@@ -3,7 +3,7 @@
 // Tests the mutation behavior of auto-redact-credentials.ts.
 // Uses tmp dirs and tmp env vars so we don't depend on operator setup.
 
-import { test, expect, beforeEach } from "bun:test";
+import { test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, writeFileSync, rmSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +23,12 @@ beforeEach(() => {
   process.env.AZURE_SAS_FILE = sasFile;
   // Run in a tmp cwd so audit log lands in throw-away dir
   process.chdir(workDir);
+});
+
+const startCwd = process.cwd();
+afterEach(() => {
+  process.chdir(startCwd);
+  rmSync(workDir, { recursive: true, force: true });
 });
 
 test("AC-01: redacts classic ghp_* PAT to $(cat $GITHUB_PAT_FILE) literal", async () => {

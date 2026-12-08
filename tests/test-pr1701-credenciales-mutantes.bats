@@ -163,12 +163,12 @@ sd_repo() {
   [ "$(jq -r .action <<<"$output")" = WARN ]
 }
 
-@test "confianza NaN con label confidential falla cerrado (invalid_confidence)" {
+@test "confianza NaN con label confidential falla cerrado (esquema inválido)" {
   sd_repo
   run bash "$SD" --dest n1 <<<'{"label":"confidential","confidence":"nan","deterministic_matches":[]}'
   [ "$status" -eq 1 ]
   [ "$(jq -r .action <<<"$output")" = BLOCK ]
-  [ "$(jq -r .reason <<<"$output")" = invalid_confidence ]
+  [ "$(jq -r .reason <<<"$output")" = invalid_classifier_output ]
 }
 
 @test "python3 roto (rc distinto de 0/1) en la comparación falla cerrado" {

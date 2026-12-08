@@ -75,7 +75,7 @@ for c in ['file-size','skill-audit','agent-schema','drift','rules','confid']:
 # un scripts/ temporal con stubs para controlar cada veredicto.
 
 mk_gate() {
-  GD="$(mktemp -d)"
+  GD="$(mktemp -d "$BATS_TEST_TMPDIR/gate.XXXXXX")"  # bats lo borra al acabar; teardown solo borra TESTDIR
   mkdir -p "$GD/scripts" "$GD/docs/rules/domain" "$GD/.opencode/agents" "$GD/.opencode/commands"
   cp "$SCRIPT" "$GD/scripts/gate.sh"
   stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$GD/scripts/$1"; chmod +x "$GD/scripts/$1"; }
