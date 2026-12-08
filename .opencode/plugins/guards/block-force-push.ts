@@ -181,14 +181,24 @@ const GIT_WORD = /(?:^|[^A-Za-z0-9_.-])git(?:\s|$)/;
 const GIT_OPT_ARG = /^\s*(?:-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env)\s+(?:\\.|"[^"]*"|'[^']*'|[^\s"'\\])+/;
 const GIT_OPT = /^\s*-\S*/;
 const GIT_SUB = /^\s*([^\s;&|()<>]*)/;
-const XARGS_WORD = /(?:^|[^A-Za-z0-9_.-])xargs(?:\s|$)/;
+// `xargs` and GNU `parallel` both take the subcommand of a trailing bare `git` from stdin (r2 P2-3).
+const XARGS_WORD = /(?:^|[^A-Za-z0-9_.-])(?:xargs|parallel)(?:\s|$)/;
 // git config alias (`-c alias.x=…`, `GIT_CONFIG_KEY_n=alias.x`, `GIT_CONFIG_PARAMETERS`, `--config-env alias.x=…`): the
-// real subcommand hides inside the alias value (r1 P2-1).
-const GIT_ALIAS = /(?:(?:^|[^A-Za-z0-9_.-])git\s[^\n]*?-c\s*|--config-env[\s=]+|GIT_CONFIG_KEY_\d+=)['"]?alias\./;
+// real subcommand hides inside the alias value (r1 P2-1). Section names are case-insensitive in git (r2 P2-1), hence
+// the `i` flag. The `-c` must be a GLOBAL option (only options before the subcommand), so `git diff -c alias.ts` or
+// `git grep -c alias.` are not blocked (r2 P2-4). Config read from a file (`-c include.path=`, `GIT_CONFIG_GLOBAL`,
+// `GIT_CONFIG_SYSTEM`, `git config … alias.`) can also define an alias (r2 P2-2).
+const GOPT_VAL = String.raw`(?:"[^"]*"|'[^']*'|\S+)`;
+const GOPT = String.raw`(?:-[Cc]\s+${GOPT_VAL}|--(?:git-dir|work-tree|namespace|super-prefix|config-env)\s+${GOPT_VAL}|-\S+)`;
+const GIT_ALIAS = new RegExp(
+  String.raw`(?:(?:^|[^A-Za-z0-9_.-])git(?:\s+${GOPT})*\s+-c\s*|--config-env[\s=]+|GIT_CONFIG_KEY_\d+=)['"]?(?:alias|include|includeif)\.`,
+  "i",
+);
+const GIT_CONFIG_FILE = /GIT_CONFIG_(?:GLOBAL|SYSTEM)=|(?:^|[^A-Za-z0-9_.-])git(?:\s+-\S+)*\s+config\s[^\n]*\balias\./i;
 const GIT_CONFIG_PARAMS = /GIT_CONFIG_PARAMETERS/;
 
 function gitSubLiteral(text: string): boolean {
-  if (GIT_ALIAS.test(text) || GIT_CONFIG_PARAMS.test(text)) return false;
+  if (GIT_ALIAS.test(text) || GIT_CONFIG_FILE.test(text) || GIT_CONFIG_PARAMS.test(text)) return false;
   let rest = text;
   let xargs = false;
   for (;;) {
