@@ -277,6 +277,58 @@ fake_hooks() { # dir: copia del hook con enlaces a lib
     'ssh host "$c"'
 }
 
+# Revision r1 de fix1775-r4: P1-1 (`sh -`, `bash /dev/stdin` leen la entrada estandar), P1-2 (`source <(..)` y `. <(..)`),
+# P2-1 (productores distintos de echo/printf: here-string a cat/tee/cut), P2-2 (rbash, mksh, yash).
+
+@test "r4 r1 P1-1: sh -, bash - y bash /dev/stdin con expansion opaca se bloquean" {
+  expect 2 \
+    'echo "$c" | sh -' \
+    'echo "$c" | bash -' \
+    'echo "$c" | bash /dev/stdin' \
+    'echo "$c" | bash /dev/fd/0' \
+    'echo "$c" | bash /proc/self/fd/0' \
+    "echo 'git push -f' | sh -"
+}
+
+@test "r4 r1 P1-2: source y punto sobre sustitucion de proceso con expansion opaca se bloquean" {
+  expect 2 \
+    'source <(echo "$c")' \
+    '. <(printf "%s" "$c")' \
+    'echo "$c" | source /dev/stdin' \
+    "source <(echo 'git push -f')"
+}
+
+@test "r4 r1 P1-2: source y punto de un fichero, y un punto como argumento, siguen pasando" {
+  expect 0 \
+    'source ./env.sh' \
+    '. ./env.sh' \
+    'source ~/.bashrc' \
+    'git add . && echo "$MSG" | grep x' \
+    'bash script.sh "$arg"'
+}
+
+@test "r4 r1 P2-1: here-string o heredoc con expansion opaca hacia un shell por una tuberia se bloquea" {
+  local nl=$'\n'
+  expect 2 \
+    'cat <<< "$c" | sh' \
+    'tee <<< "$c" | bash' \
+    'cut -c1- <<< "$c" | sh' \
+    "cat <<< 'git push -f' | sh" \
+    "cat <<EOF | sh${nl}\$c${nl}EOF"
+  expect 0 \
+    'cat <<< "$c" | grep x' \
+    "cat <<< 'ls' | sh"
+}
+
+@test "r4 r1 P2-2: rbash, mksh y yash son shells" {
+  expect 2 \
+    "rbash -c 'git push -f'" \
+    "mksh -c 'git push -f'" \
+    "yash -c 'git push -f'" \
+    'rbash -c "$x"' \
+    'echo "$c" | mksh'
+}
+
 @test "ronda 4: formas literales y usos legitimos de variables siguen como antes" {
   local nl=$'\n'
   expect 0 \

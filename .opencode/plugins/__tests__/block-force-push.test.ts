@@ -301,6 +301,25 @@ test("blockForcePush: blocks opaque expansion inside eval, sh -c and echo piped 
   }
 });
 
+// Revision r1 de fix1775-r4 (P1-1, P1-2, P2-1, P2-2).
+test("blockForcePush (r4 r1): sh -, /dev/stdin, source <(..), cat <<< | sh and rbash/mksh/yash block", async () => {
+  for (const command of [
+    'echo "$c" | sh -', 'echo "$c" | bash -', 'echo "$c" | bash /dev/stdin', 'echo "$c" | bash /dev/fd/0',
+    'echo "$c" | bash /proc/self/fd/0', "echo 'git push -f' | sh -", 'source <(echo "$c")', '. <(printf "%s" "$c")',
+    'echo "$c" | source /dev/stdin', "source <(echo 'git push -f')", 'cat <<< "$c" | sh', 'tee <<< "$c" | bash',
+    'cut -c1- <<< "$c" | sh', "cat <<< 'git push -f' | sh", "rbash -c 'git push -f'", "mksh -c 'git push -f'",
+    "yash -c 'git push -f'", 'rbash -c "$x"', 'echo "$c" | mksh',
+  ]) {
+    await expect(blockForcePush({ tool: "bash", args: { command } } as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  }
+});
+
+test("blockForcePush (r4 r1): source of a file, dot as argument and cat | grep still pass", async () => {
+  for (const command of ['source ./env.sh', '. ./env.sh', 'git add . && echo "$MSG" | grep x', 'cat <<< "$c" | grep x', "cat <<< 'ls' | sh"]) {
+    await expect(blockForcePush({ tool: "bash", args: { command } } as any, {} as any)).resolves.toBeUndefined();
+  }
+});
+
 test("blockForcePush: literal eval and variables outside a re-interpreting shell still pass", async () => {
   for (const command of ["eval 'git push origin agent/x'", 'git push origin "$BRANCH"', 'echo "$MSG" | grep foo', "sh -c 'echo $HOME'"]) {
     await expect(blockForcePush({ tool: "bash", args: { command } } as any, {} as any)).resolves.toBeUndefined();
