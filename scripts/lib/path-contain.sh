@@ -40,26 +40,19 @@ require_contained() {
   return 0
 }
 
-# safe_rm_rf ROOT PATH: borrado recursivo que comprueba la contención AL EJECUTARSE.
-# Es la única forma de borrar recursivamente una ruta con expansión de variable:
-# el lint (scripts/path-contain-lint.sh) marca cualquier otro borrado recursivo cuyo
-# argumento lleve `$x`, `${x}` o `$(…)`. No hay análisis de flujo: la comprobación y
-# el borrado son la misma función, así que no puede haber nada entre ambas.
-# Solo borra si PATH, resuelto con `realpath -m` (sigue enlaces simbólicos), queda
-# estrictamente dentro de ROOT (que debe ser un directorio existente y distinto de `/`).
-# Rechaza, sin borrar nada y con rc=1: argumentos vacíos, `..` en cualquiera de las dos
-# rutas, ROOT inexistente, PATH igual a ROOT o fuera de ROOT (también por un enlace que
-# sale). Una PATH contenida que no existe es un no-op con rc=0. Se borra la ruta resuelta.
+# safe_rm_rf ROOT PATH: borrado recursivo contenido, sin carrera entre comprobar y borrar.
+# Es la única forma de borrar recursivamente una ruta con expansión de variable: el lint
+# (scripts/path-contain-lint.sh) marca cualquier otro borrado recursivo cuyo argumento lleve
+# `$x`, `${x}` o `$(…)`. Delega en scripts/lib/safe_rmtree.py (python3 -I), que abre ROOT y
+# cada componente con O_NOFOLLOW sobre descriptores y borra con dir_fd: validación y borrado
+# son la misma operación, así que cambiar un antecesor por un enlace no saca el borrado de ROOT.
+# Rechaza, sin borrar nada y con rc=1: argumentos vacíos, `..`, ROOT inexistente o `/`,
+# PATH igual a ROOT o fuera de ROOT, cualquier enlace simbólico en el camino bajo ROOT (también el último componente), y la
+# falta de python3 (falla cerrado). Una PATH contenida que no existe es un no-op con rc=0.
 safe_rm_rf() {
-  local root="${1-}" path="${2-}" r p
+  local root="${1-}" path="${2-}"
   [[ $# -eq 2 && -n "$root" && -n "$path" ]] || return 1
-  # `..` literal: ni se resuelve ni se acepta.
   [[ "/$root/" != *"/../"* && "/$path/" != *"/../"* ]] || return 1
-  command -v realpath >/dev/null 2>&1 || return 1
-  r="$(realpath -m -- "$root" 2>/dev/null)" || return 1
-  p="$(realpath -m -- "$path" 2>/dev/null)" || return 1
-  [[ -n "$r" && -n "$p" && "$r" == /* && "$p" == /* ]] || return 1
-  [[ "$r" != "/" && -d "$r" ]] || return 1
-  [[ "$p" != "$r" && "$p" == "$r/"* ]] || return 1
-  rm -rf -- "$p"
+  command -v python3 >/dev/null 2>&1 || return 1
+  python3 -I "${BASH_SOURCE[0]%/*}/safe_rmtree.py" "$root" "$path"
 }

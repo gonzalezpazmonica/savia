@@ -57,12 +57,24 @@ _intacto() {
   _intacto
 }
 
-@test "safe_rm_rf: un enlace que se queda dentro de ROOT borra el destino resuelto, sin salir" {
+@test "safe_rm_rf rechaza un enlace simbólico intermedio aunque quede dentro de ROOT" {
   mkdir -p "${ROOT}/real/x"
   ln -s "${ROOT}/real" "${ROOT}/alias"
   run safe_rm_rf "$ROOT" "${ROOT}/alias/x"
-  [[ "$status" -eq 0 ]]
-  [[ ! -e "${ROOT}/real/x" ]]
+  [[ "$status" -ne 0 ]]
+  [[ -d "${ROOT}/real/x" && -L "${ROOT}/alias" ]]
+  _intacto
+}
+
+@test "safe_rm_rf rechaza un enlace como último componente (no lo sigue ni lo borra)" {
+  mkdir -p "${ROOT}/real"
+  ln -s "${ROOT}/real" "${ROOT}/alias"
+  ln -s "${W}/fuera" "${ROOT}/escape"
+  run safe_rm_rf "$ROOT" "${ROOT}/alias"
+  [[ "$status" -ne 0 ]]
+  run safe_rm_rf "$ROOT" "${ROOT}/escape"
+  [[ "$status" -ne 0 ]]
+  [[ -L "${ROOT}/alias" && -L "${ROOT}/escape" && -d "${ROOT}/real" ]]
   _intacto
 }
 
@@ -108,10 +120,8 @@ _intacto() {
   _intacto
 }
 
-@test "safe_rm_rf rechaza un enlace simbólico que sale de ROOT, y lo que hay detrás" {
+@test "safe_rm_rf no sigue un enlace que sale de ROOT: lo de detrás no se toca" {
   ln -s "${W}/fuera" "${ROOT}/escape"
-  run safe_rm_rf "$ROOT" "${ROOT}/escape"
-  [[ "$status" -ne 0 ]]
   run safe_rm_rf "$ROOT" "${ROOT}/escape/dato"
   [[ "$status" -ne 0 ]]
   [[ -L "${ROOT}/escape" ]]
@@ -156,20 +166,94 @@ _intacto() {
   _intacto
 }
 
-@test "safe_rm_rf falla cerrado si realpath no está disponible" {
+@test "safe_rm_rf falla cerrado si python3 no está disponible" {
   mkdir -p "${W}/bin" "${ROOT}/a"
   run env PATH="${W}/bin" /bin/bash -c 'source "$1"; safe_rm_rf "$2" "$2/a"' _ "$LIB" "$ROOT"
   [[ "$status" -ne 0 ]]
   [[ -d "${ROOT}/a" ]]
 }
 
-@test "safe_rm_rf falla cerrado si realpath falla" {
+@test "safe_rm_rf falla cerrado si python3 falla" {
   mkdir -p "${W}/bin" "${ROOT}/a"
-  printf '#!/bin/sh\nexit 3\n' > "${W}/bin/realpath"
-  chmod +x "${W}/bin/realpath"
+  printf '#!/bin/sh\nexit 3\n' > "${W}/bin/python3"
+  chmod +x "${W}/bin/python3"
   run env PATH="${W}/bin:/usr/bin:/bin" bash -c 'source "$1"; safe_rm_rf "$2" "$2/a"' _ "$LIB" "$ROOT"
   [[ "$status" -ne 0 ]]
   [[ -d "${ROOT}/a" ]]
+}
+
+# ── TOCTOU: el diseño por descriptores ───────────────────────────────────────
+
+# Carga safe_rmtree.py como módulo y ejecuta CUERPO con `m` (módulo) y argumentos ROOT, FUERA.
+_py() {
+  python3 -I -c '
+import importlib.util, os, sys
+sp = importlib.util.spec_from_file_location("m", sys.argv[1]); m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+root, fuera = sys.argv[2], sys.argv[3]
+'"$1" "${REPO}/scripts/lib/safe_rmtree.py" "$ROOT" "${W}/fuera"
+}
+
+@test "TOCTOU: un antecesor sustituido por un enlace justo antes de abrirlo no saca el borrado" {
+  mkdir -p "${ROOT}/a/b" "${W}/fuera/b"
+  : > "${W}/fuera/b/dato"
+  run _py '
+def hook(i, name):
+    if name == "b":
+        os.rename(root + "/a", root + "/a.old")
+        os.symlink(fuera, root + "/a")
+try:
+    m.safe_remove(root, root + "/a/b/c", _before_open=hook)
+except m.Rejected:
+    pass
+'
+  echo "$output"
+  [[ "$status" -eq 0 ]]
+  [[ -e "${W}/fuera/b/dato" ]]
+  _intacto
+}
+
+@test "TOCTOU: el último componente cambiado por un enlace se rechaza, sin seguirlo" {
+  mkdir -p "${ROOT}/a/b"
+  : > "${W}/fuera/dato2"
+  run _py '
+def hook(i, name):
+    if name == "b":
+        os.rename(root + "/a/b", root + "/a/b.old")
+        os.symlink(fuera, root + "/a/b")
+try:
+    m.safe_remove(root, root + "/a/b", _before_open=hook)
+    sys.exit(9)
+except m.Rejected:
+    pass
+'
+  echo "$output"
+  [[ "$status" -eq 0 ]]
+  [[ -e "${W}/fuera/dato2" && -e "${W}/fuera/dato" ]]
+  _intacto
+}
+
+@test "TOCTOU: un enlace intermedio ya presente se rechaza y no se borra nada fuera" {
+  mkdir -p "${W}/fuera/b"
+  : > "${W}/fuera/b/dato"
+  ln -s "${W}/fuera" "${ROOT}/a"
+  run safe_rm_rf "$ROOT" "${ROOT}/a/b"
+  [[ "$status" -ne 0 ]]
+  [[ -e "${W}/fuera/b/dato" ]]
+  _intacto
+}
+
+@test "safe_rmtree falla cerrado si la plataforma no garantiza rmtree sin ataques de enlace" {
+  run _py '
+import shutil
+shutil.rmtree.avoids_symlink_attacks = False
+try:
+    m.safe_remove(root, root + "/centinela")
+    sys.exit(9)
+except m.Rejected:
+    pass
+'
+  [[ "$status" -eq 0 ]]
+  _intacto
 }
 
 # ── lint: la regla sintáctica ────────────────────────────────────────────────
@@ -358,4 +442,25 @@ _limpio() {
   run bash "$LINT" --root "$REPO" --base-ref origin/main
   echo "$output"
   [[ "$status" -eq 0 ]]
+}
+
+# ── lint: banderas recursivas entrecomilladas (revisión Codex PR 1797, P2) ───
+
+@test "lint: banderas recursivas entrecomilladas o separadas cuentan como recursivas" {
+  _hallazgo "rm '-rf' \"\$d\"" d
+  _hallazgo "rm \"-r\" -f \"\$d\"" d
+  _hallazgo "rm -fr \"\$d\"" d
+  _hallazgo "rm --recursive \"\$d\"" d
+  _hallazgo "rm -R \"\$d\"" d
+  _hallazgo "rm \"--recursive\" \"\$d\"" d
+  _hallazgo "rm '-f''r' \"\$d\"" d
+}
+
+@test "lint: una línea que no se puede tokenizar es hallazgo (falla cerrado)" {
+  _hallazgo "rm -rf 'abierta \$d" "sin-tokenizar"
+}
+
+@test "lint: rm no recursivo con comillas sigue limpio" {
+  _limpio "rm '-f' \"\$d\""
+  _limpio "rm \"-v\" -f -- \"\$d\""
 }

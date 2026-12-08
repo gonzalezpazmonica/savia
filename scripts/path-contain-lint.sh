@@ -41,7 +41,7 @@ done
 BASELINE="${ROOT}/scripts/path-contain.baseline"
 
 current="$(python3 -I - "$ROOT" <<'PY'
-import os, re, sys
+import os, re, shlex, sys
 root = sys.argv[1]
 LIB = "scripts/lib/path-contain.sh"
 heredoc_re = re.compile(r'(?<!<)<<(-?)\s*(["\']?)([A-Za-z_][A-Za-z0-9_]*)\2')
@@ -116,7 +116,11 @@ def drop_single_quoted(s):
                 q = c
     return "".join(out)
 def recursive(args):
-    for t in args.split():
+    """Banderas recursivas tras separar los argumentos como lo haría el shell (shlex,
+    sin comillas), de modo que una bandera entrecomillada o partida cuenta. Una línea que no se pueda tokenizar
+    es un hallazgo en sí (falla cerrado; ver findings)."""
+    toks = shlex.split(args, posix=True)
+    for t in toks:
         if t == "--":
             break
         if t == "--recursive" or re.fullmatch(r'-[A-Za-z]*[rR][A-Za-z]*', t):
@@ -164,7 +168,12 @@ def findings(line):
         if not_rm_re.search(line[:qo] if q0 else line[:m.start()]):
             continue
         args = arg_span(line, m.end(), q0)
-        if not recursive(args):
+        try:
+            rec = recursive(args)
+        except ValueError:
+            res.append("<sin-tokenizar>")
+            continue
+        if not rec:
             continue
         e = exp_re.search(drop_single_quoted(args))
         if e:
