@@ -220,12 +220,37 @@ esac
 CLASSIFY="$PROJECT_DIR/scripts/sovereignty-classify.sh"
 DECIDE="$PROJECT_DIR/scripts/sovereignty-decide.sh"
 EMIT="$PROJECT_DIR/scripts/otel-emit.sh"
-if [[ -x "$CLASSIFY" ]] && [[ -x "$DECIDE" ]] && [[ ${#NORM_CONTENT} -gt 50 ]]; then
-  CLASS_OUT=$(printf '%s' "$NORM_CONTENT" | bash "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null)
-  if [[ -n "$CLASS_OUT" ]] && echo "$CLASS_OUT" | jq -e . >/dev/null 2>&1; then
+if [[ ${#NORM_CONTENT} -gt 50 ]]; then
+  # Fail-closed (L10, F11): sin clasificador o decisor ejecutable = BLOCK.
+  if [[ ! -x "$CLASSIFY" ]] || [[ ! -x "$DECIDE" ]]; then
+    block_fallback "classifier_unavailable"
+  fi
+  CLASS_RC=0
+  CLASS_OUT=$(printf '%s' "$NORM_CONTENT" | bash "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
+  # Fail-closed (L10): fallo, sin salida o JSON inválido = BLOCK.
+  if [[ "$CLASS_RC" -ne 0 ]] || [[ -z "$CLASS_OUT" ]] || ! echo "$CLASS_OUT" | jq -e . >/dev/null 2>&1; then
+    block_fallback "classifier_invalid_output"
+  fi
+  # Fail-closed (L10, #1772): JSON válido no basta; el esquema exige label de la
+  # lista cerrada y confidence numérica en [0,1]. {} o etiqueta ausente = BLOCK.
+  if ! printf '%s' "$CLASS_OUT" | jq -e '
+      type == "object"
+      and (.label | type == "string" and IN("public","confidential","ambiguous"))
+      and (.confidence | type == "number" and . >= 0 and . <= 1)' >/dev/null 2>&1; then
+    block_fallback "classifier_invalid_schema"
+  fi
+  if true; then
     DEST="n4"; [[ "$IS_N1_DEST" == "true" ]] && DEST="n1"
-    DEC=$(printf '%s' "$CLASS_OUT" | bash "$DECIDE" --dest "$DEST" 2>/dev/null)
-    ACTION=$(printf '%s' "$DEC" | jq -r '.action // "ALLOW"' 2>/dev/null)
+    DEC_RC=0
+    DEC=$(printf '%s' "$CLASS_OUT" | bash "$DECIDE" --dest "$DEST" 2>/dev/null) || DEC_RC=$?
+    # Fail-closed (F11): el decisor sale con 1 cuando decide BLOCK (JSON válido);
+    # cualquier otro código distinto de 0, o salida != 0 con otra acción, = BLOCK.
+    if [[ "$DEC_RC" -ne 0 ]] && [[ "$(printf '%s' "$DEC" | jq -r '.action // empty' 2>/dev/null)" != "BLOCK" ]]; then
+      block_fallback "classifier_decider_failed"
+    fi
+    # Fail-closed (L10): sin defecto permisivo; salida vacía, sin action o
+    # desconocida se trata como BLOCK (ver rama final del case).
+    ACTION=$(printf '%s' "$DEC" | jq -r '.action // empty' 2>/dev/null)
     REASON=$(printf '%s' "$DEC" | jq -r '.reason // ""' 2>/dev/null)
     LABEL=$(printf '%s' "$CLASS_OUT" | jq -r '.label // ""' 2>/dev/null)
     CONF=$(printf '%s' "$CLASS_OUT" | jq -r '.confidence // 0' 2>/dev/null)
@@ -261,8 +286,12 @@ if [[ -x "$CLASSIFY" ]] && [[ -x "$DECIDE" ]] && [[ ${#NORM_CONTENT} -gt 50 ]]; 
           "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")" "$LABEL" "$CONF" "$FILE_PATH" \
           >> "$AUDIT_LOG" 2>/dev/null
         ;;
-      ALLOW|*)
+      ALLOW)
         : # allow
+        ;;
+      *)
+        # vacío o desconocido: el decisor falló o devolvió algo inesperado
+        block_fallback "classifier_invalid_action"
         ;;
     esac
   fi

@@ -101,13 +101,14 @@ def decisions(text):
     objs = []
     try:
         objs.append(json.loads(text))
-    except (json.JSONDecodeError, RecursionError):
+    except (ValueError, RecursionError):
+        # Salida que no es un único JSON: se prueba línea a línea; las ilegibles se cuentan (bad).
         for line in text.splitlines():
             if not line.strip():
                 continue
             try:
                 objs.append(json.loads(line))
-            except (json.JSONDecodeError, RecursionError):
+            except (ValueError, RecursionError):
                 bad += 1
     found = []
     for o in objs:
