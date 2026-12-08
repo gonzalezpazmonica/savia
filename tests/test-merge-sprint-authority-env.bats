@@ -16,6 +16,7 @@ setup() {
   cp scripts/merge-sprint.sh scripts/merge-sprint-policy.py scripts/derived.sh \
     scripts/derived-paths.txt scripts/risk-tier.py scripts/f5-state.sh \
     scripts/merge-registry-resolve.py "$T/repo/scripts/"
+  mkdir -p "$T/repo/scripts/lib"; cp scripts/lib/path-contain.sh scripts/lib/safe_rmtree.py "$T/repo/scripts/lib/"
   cp config/merge-sprint-policy.conf "$T/repo/config/merge-sprint-policy.conf"
   cat > "$T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
