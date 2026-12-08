@@ -16,11 +16,12 @@
   },
   "overrides": {
     "image-size": "2.0.3",
-    "uuid": "11.1.1"
+    "uuid": "11.1.1",
+    "unzipper": "0.12.5"
   },
   "engines": {
     "node": ">=18.0.0"
   },
-  "_overrides_note": "SE-466: image-size (GHSA-5p2g-fcmc-qvqq, GHSA-w3rx-r6r6-pgpr) y uuid (GHSA-w5hq-g745-h8pq) forzados; ni pptxgenjs ni exceljs los suben. Quitar cuando un padre los traiga corregidos.",
+  "_overrides_note": "SE-466: image-size (GHSA-5p2g-fcmc-qvqq, GHSA-w3rx-r6r6-pgpr) y uuid (GHSA-w5hq-g745-h8pq) forzados; ni pptxgenjs ni exceljs los suben. unzipper (GHSA-2756-j7rr-9464, corregido en 0.12.4) forzado a 0.12.5 porque exceljs 4.4.0 pide ^0.10.11. Quitar cuando un padre los traiga corregidos.",
   "_install_note": "Ejecutar 'npm install' en la carpeta scripts/ antes de usar report-generator.js"
 }
