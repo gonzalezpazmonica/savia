@@ -13,14 +13,13 @@
 MS_GUARD_RE='^  \[\[ -z "\$\{MERGE_SPRINT_TEST_MODE:-\}" \|\| "\$\{MERGE_SPRINT_TEST_MODE\}" == 0 \]\] \|\| die "modo de prueba no puede fusionar" 3$'
 
 ms_unguarded_root() {  # ms_unguarded_root <destino> → MS_UNGUARDED=<destino>; 1 si el guion real ya no encaja con el arnés
-  local dest="$1" repo f n
+  local dest="$1" repo n
   repo="$(pwd)"
   [[ ! -e "$dest" ]] || find "$dest" -delete   # idempotente: una prueba puede rehacer su entorno
   mkdir -p "$dest/scripts" || return 1
-  for f in "$repo"/scripts/*; do
-    [[ "$(basename "$f")" == merge-sprint.sh ]] && continue
-    ln -s "$f" "$dest/scripts/$(basename "$f")" || return 1
-  done
+  # Un solo `ln` para los ~1000 ficheros de scripts/: un bucle con basename+ln por fichero costaba ~13 s por prueba
+  # (la trampa DEBUG de bats multiplica cada iteración) y hacía parecer colgadas las suites grandes.
+  find "$repo/scripts" -mindepth 1 -maxdepth 1 ! -name merge-sprint.sh -exec ln -s -t "$dest/scripts" {} + || return 1
   ln -s "$repo/config" "$dest/config" || return 1
   n=$(grep -cE "$MS_GUARD_RE" "$repo/scripts/merge-sprint.sh")
   if [[ "$n" != 2 ]]; then echo "arnés: se esperaban 2 guardas de modo de prueba en merge-sprint.sh, hay $n" >&2; return 1; fi
