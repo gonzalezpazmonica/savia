@@ -111,6 +111,14 @@ Límites que quedan:
 - Owner y repo salen del remoto `origin` y `gh` sale del `PATH`; un proceso con
   tu usuario podría cambiarlos. Es una comprobación de coherencia, no
   contención. La autenticidad fuerte llega con la credencial separada de SE-488.
+- G2 llama a `python3` y a `gh` por ruta absoluta y exige que el validador
+  devuelva el nonce de esa ejecución: un `python3` falso en el `PATH` que sale
+  con 0 sin ejecutar nada ya no aprueba. Pero `G2_PYTHON`, `G2_GH` y `G2_GIT`
+  se leen del entorno del proceso, el mismo canal que el `PATH`: quien controle
+  el entorno puede apuntarlos a un sustituto deliberado que repita el nonce o
+  conteste `write`. Es coherencia, no contención. El nonce prueba que el
+  validador se ejecutó, no es un secreto (sin `/usr/bin/od` sale de `$RANDOM`).
+  Los tests los usan para inyectar dobles sin red.
 - Si el agente empuja con tu cuenta y hay más personas con escritura en el
   repositorio, G2 rechaza tu handle (es la cuenta del agente). Declara la
   cuenta del agente en `SAVIA_AGENT_IDENTITY` y haz que empuje con ella.

@@ -154,6 +154,8 @@ fi
     exit 1
   fi
   # Nonce aleatorio por ejecución: el validador debe devolverlo en su línea de veredicto.
+  # Prueba que el validador se ejecutó; NO es un secreto. Sin /usr/bin/od cae a $RANDOM
+  # (15 bits por bloque, predecible) y eso basta para esa función.
   g2_nonce=""
   [[ -x /usr/bin/od ]] && g2_nonce=$(/usr/bin/od -An -N16 -tx1 /dev/urandom 2>/dev/null)
   g2_nonce="${g2_nonce//[[:space:]]/}"
