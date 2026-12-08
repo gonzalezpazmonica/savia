@@ -1,0 +1,9 @@
+{
+  "id": "SE-560",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "Golden set de revisoras: hallazgos P0/P1 congelados como casos y un harness que mide cada cambio de modelo o de prompt",
+  "evidence": "docs/propuestas/SE-560-golden-set-de-revisoras.md",
+  "note": "Casos congelados con conjunto de control y harness de una orden con recall por clase y falsas alarmas ponderadas por el coste del error. Sin implementar."
+}
