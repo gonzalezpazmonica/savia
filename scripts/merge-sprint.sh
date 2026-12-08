@@ -101,13 +101,27 @@ PY
     if [[ "$TEST_MODE" == 2 && "$NEED_FAKE_GH" == 1 ]]; then
       python3 - "${GH:-gh}" "${TMPDIR:-/tmp}" <<'PY' || die "modo fixture requiere GH falso bajo TMPDIR" 3
 from pathlib import Path
-import shutil,sys
+import hashlib,shutil,sys
 p=Path(sys.argv[1])
-resolved=Path(shutil.which(str(p)) or p).resolve(strict=False)
+found=Path(shutil.which(str(p)) or p)
+resolved=found.resolve(strict=False)
 tmp=Path(sys.argv[2]).resolve(strict=True)
 try: resolved.relative_to(tmp)
 except Exception: sys.exit(1)
-if not resolved.is_file(): sys.exit(1)
+if not resolved.is_file() or found.is_symlink(): sys.exit(1)
+data=resolved.read_bytes()
+if not data.startswith(b"#!"): sys.exit(1)   # un binario (ELF) no es un gh falso
+import os
+dig=hashlib.sha256(data).digest()
+for d in os.environ.get("PATH","").split(os.pathsep):   # copia del contenido de cualquier gh del PATH que viva fuera de TMPDIR
+    c=Path(d or ".")/"gh"
+    try:
+        r=c.resolve(strict=True)
+        if not r.is_file(): continue
+        try: r.relative_to(tmp); continue
+        except ValueError: pass
+        if hashlib.sha256(r.read_bytes()).digest()==dig: sys.exit(1)
+    except OSError: continue
 PY
     fi
     ;;
@@ -116,6 +130,28 @@ esac
 REG="$HOME_MS/reviews.jsonl"; JREG="$HOME_MS/judge.jsonl"; EREG="$HOME_MS/external.jsonl"; LEDGER="$HOME_MS/ledger.jsonl"; GRANT="$HOME_MS/grant.json"
 STOPF="$HOME_MS/STOP"; MANIFEST="$HOME_MS/manifest.json"
 mkdir -p "$HOME_MS" && chmod 700 "$HOME_MS"
+if [[ "$TEST_MODE" == 2 && "${NEED_FAKE_GH:-0}" == 1 ]]; then
+  # El gh de prueba corre con entorno mínimo (env -i + lista de permitidos): sin tokens, sin HOME real, sin gh en el PATH.
+  SAFEBIN="$HOME_MS/safe-bin"
+  if [[ ! -x "$SAFEBIN/.ready" ]]; then   # construcción atómica: otro run concurrente nunca ve el directorio a medias
+    SB_TMP=$(mktemp -d "$HOME_MS/safe-bin.XXXXXX")
+    for t in bash sh env cat dirname basename sha256sum date sort awk sed grep egrep tr cut head tail printf echo wc mkdir cp mv ls ln touch tee uniq paste xargs find readlink realpath mktemp sleep true false test stat python3 jq git diff comm id uname hostname expr flock timeout kill rm rmdir chmod ps pgrep nohup setsid od base64 gzip tar cmp yes seq nl rev fold gpg gpgconf gpg-agent gpg-connect-agent; do
+      tp=$(PATH="/usr/local/bin:/usr/bin:/bin" command -v "$t" 2>/dev/null) && [[ "$tp" == /* ]] && ln -sf "$tp" "$SB_TMP/$t"
+    done
+    : > "$SB_TMP/.ready"; chmod +x "$SB_TMP/.ready"
+    mv -T "$SB_TMP" "$SAFEBIN" 2>/dev/null || find "$SB_TMP" -delete
+  fi
+  GH_INNER=$(python3 -c 'import shutil,sys;from pathlib import Path;print(Path(shutil.which(sys.argv[1]) or sys.argv[1]).resolve())' "$GH")
+  {
+    printf '#!%s\n' "$SAFEBIN/bash"
+    mkdir -p "$SAFEBIN/home"
+    printf 'a=(HOME=%q PATH=%q)\n' "$SAFEBIN/home" "$SAFEBIN"
+    printf '%s\n' 'while IFS= read -r n; do case "$n" in HOME|PATH) continue;; GH_FLIP_*|GH_TIER4*|GH_RENAME|GH_MISSING_PREVIOUS) ;; GH_*|GITHUB_*|XDG_*|SSH_*|AWS_*|ANTHROPIC_*|OPENAI_*|*TOKEN*|*SECRET*|*PASSWORD*|*PASSWD*|*CREDENTIAL*|*API_KEY*) continue;; esac; a+=("$n=${!n}"); done < <(compgen -e)'
+    printf 'exec %q -i "${a[@]}" %q "$@"\n' "$SAFEBIN/env" "$GH_INNER"
+  } > "$SAFEBIN/gh-sandbox"
+  chmod 700 "$SAFEBIN/gh-sandbox"
+  GH="$SAFEBIN/gh-sandbox"
+fi
 
 policy() {  # policy <clave> → valor; fail-closed si falta el fichero o la clave
   [[ -f "$POLICY" ]] || die "política ausente: $POLICY" 2
