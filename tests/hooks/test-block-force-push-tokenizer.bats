@@ -244,3 +244,58 @@ fake_hooks() { # dir: copia del hook con enlaces a lib
   run bash "$TMPDIR/h/block-force-push.sh" <"$TMPDIR/in.json"
   [ "$status" -eq 2 ]
 }
+
+# HOLD de Codex sobre la PR #1775, ronda 4, P1: una variable o sustitucion dentro de eval no se podia analizar.
+# Un analisis estatico nunca resuelve el valor de una expansion. Regla sintactica (fallo cerrado, como safe_rm_rf
+# en #1795): si el texto que un shell va a reinterpretar (eval, sh/bash/zsh -c, tuberia o here-string a un shell)
+# contiene una expansion opaca ($VAR, ${..}, $(..), comillas invertidas), se bloquea sin intentar adivinarla.
+
+@test "ronda 4: expansion opaca en el texto que reinterpreta un shell se bloquea" {
+  local nl=$'\n'
+  expect 2 \
+    "cmd='git push --force origin feature'; eval \"\$cmd\"" \
+    'eval $cmd' \
+    'eval "$cmd"' \
+    'eval "git push $ARGS"' \
+    'eval "${cmd}"' \
+    'bash -c "$x"' \
+    'bash -lc "$x"' \
+    'zsh -c "$x"' \
+    'sh -c "$(cat f)"' \
+    'sh -c "git push $(cat f)"' \
+    'sh -c `cat f`' \
+    'eval "$(ssh-agent)"' \
+    'eval `ssh-agent`' \
+    'echo "$c" | sh' \
+    'echo "$c" | bash' \
+    'printf "%s" "$c" | sh' \
+    'echo "$(cat f)" | bash -s' \
+    'echo `cat f` | sh' \
+    'sh <<< "$c"' \
+    "sh <<EOF${nl}\$c${nl}EOF" \
+    'env -S "$c"' \
+    'ssh host "$c"'
+}
+
+@test "ronda 4: formas literales y usos legitimos de variables siguen como antes" {
+  local nl=$'\n'
+  expect 0 \
+    "eval 'git push origin agent/x'" \
+    'eval "git push origin agent/x"' \
+    'git push origin agent/x' \
+    'git push origin "$BRANCH"' \
+    'git push -u origin "$BRANCH"' \
+    'echo "$MSG" | grep foo' \
+    'echo "$MSG" > out.txt' \
+    'bash script.sh "$arg"' \
+    'bash -c "git push origin agent/x" "$0"' \
+    "sh -c 'echo \$HOME'" \
+    "eval 'echo \$HOME'" \
+    'echo "$c" | tee log' \
+    'ssh -i "$KEY" host ls' \
+    "sh <<'EOF'${nl}\$c${nl}EOF"
+  expect 2 \
+    "eval 'git push -f'" \
+    "eval 'git push origin main'" \
+    'git push --force "$BRANCH"'
+}
