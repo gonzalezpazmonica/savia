@@ -13,8 +13,13 @@ nunca resuelve el valor de una expansion. Regla sintactica, como safe_rm_rf en #
 reinterpretar (eval, sh/bash/zsh -c, su -c, script -c, la orden remota de ssh, heredoc o here-string o `echo | sh`
 hacia un shell) contiene una expansion que no se puede resolver de forma estatica ($VAR, ${..}, $(..), comillas
 invertidas), BLOQUEA. Coste aceptado: `eval "$(ssh-agent)"` y parecidas quedan bloqueadas para los agentes, que
-pueden hacer lo mismo sin eval. Las formas literales se siguen analizando. Fuera de alcance (no es texto que un
-shell reinterprete): `$cmd` como palabra de orden sin eval ni `echo | sh`, y escribir a un fichero y ejecutarlo.
+pueden hacer lo mismo sin eval. Tambien quedan bloqueadas `ssh host "cd $DIR && ls"` y `bash -c "echo $HOME"`: es la
+forma mas comun en la practica y se acepta por la misma regla. Las formas literales se siguen analizando. Cuentan como
+lector de la entrada estandar `sh -`, `bash /dev/stdin` y `source <(..)`; un here-string o heredoc de `cat`/`tee`/`cut`
+que llega a un shell por una tuberia se trata como el de echo. Fuera de alcance (no es texto que un shell
+reinterprete): `$cmd` como palabra de orden sin eval ni `echo | sh`, escribir a un fichero y ejecutarlo, y la
+separacion en palabras de una variable en los argumentos de git (`git push $FLAGS origin x`, `git push "$@"`,
+`"$S" -c '...'`): no se bloquea para que `git push origin "$BRANCH"` siga pasando.
 Defensa de fondo: la proteccion de main en GitHub ya prohibe el force push y el borrado, tambien a los
 administradores; este hook protege el resto de ramas y adelanta el error.
 
@@ -29,7 +34,9 @@ import sys
 MAX_DEPTH = 5
 
 SEP = ";&|()`\n"
-INTERPRETERS = {"sh", "bash", "zsh", "dash", "ksh", "tcsh", "csh", "fish", "ash", "eval", "su", "ssh", "script"}
+INTERPRETERS = {
+    "sh", "bash", "zsh", "dash", "ksh", "tcsh", "csh", "fish", "ash", "rbash", "mksh", "yash", "eval", "su", "ssh", "script",
+}
 WRAPPERS = {
     "env", "command", "builtin", "sudo", "doas", "pkexec", "runuser", "nohup", "time", "exec", "xargs", "nice",
     "ionice", "stdbuf", "setsid", "timeout", "strace", "ltrace", "unbuffer", "watch", "flock", "chroot", "find",
@@ -46,7 +53,10 @@ EXEC_PATH = re.compile(r"""[>]|(^|[^|])\|([^|]|$)|<\(|\$\{(\s|\||$)|printf\s+["'
 # no se puede resolver de forma estatica. Ronda 4 de Codex sobre la PR #1775: regla sintactica, fallo cerrado. Si el
 # texto que un shell va a reinterpretar (eval, sh -c, tuberia o here-string a un shell) lleva un marcador, bloquea.
 MARK = "\x00"
-SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "tcsh", "csh", "fish", "ash"}
+SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "tcsh", "csh", "fish", "ash", "rbash", "mksh", "yash"}
+# Argumentos que significan «lee el programa de la entrada estandar» (`sh -`, `bash /dev/stdin`).
+STDIN_PATHS = {"-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"}
+SOURCERS = {"source", "."}
 # ssh: opciones que consumen el argumento siguiente (el primer no-opcion restante es el host; lo demas, la orden remota).
 SSH_VALUE_OPTS = set("bcDEeFIiJLlmOopQRSWw")
 OPAQUE_MSG = (
@@ -518,15 +528,20 @@ def ssh_remote_words(args):
 
 
 def reads_stdin_shell(cmd):
-    """Un shell que leera la entrada estandar como programa (`| sh`, `| bash -s`, `| xargs sh`, sin -c ni script)."""
+    """Un shell que leera la entrada estandar como programa (`| sh`, `| sh -`, `| bash /dev/stdin`, `| bash -s`,
+    `| xargs sh`, `source <(..)`, sin -c ni script)."""
     for i, w in enumerate(cmd):
+        if isinstance(w, Stdin):
+            continue
+        if base(w) in SOURCERS and all(ASSIGN.match(x) or base(x) in WRAPPERS for x in cmd[:i] if not isinstance(x, Stdin)):
+            return not [a for a in cmd[i + 1:] if not isinstance(a, Stdin) and a not in STDIN_PATHS]
         if base(w) in SHELLS:
             args = cmd[i + 1:]
             if "xargs" in [base(x) for x in cmd[:i]]:
                 return True
             if any(c_flag(a) for a in args if not isinstance(a, Stdin)):
                 return False
-            pos = [a for a in args if not isinstance(a, Stdin) and not is_opt(a)]
+            pos = [a for a in args if not isinstance(a, Stdin) and not is_opt(a) and a not in STDIN_PATHS]
             return not pos or "-s" in args
     return False
 
@@ -575,6 +590,16 @@ def env_split(words, depth):
 
 
 def analyze_cmd(cmd, depth, exec_path, reader=False):
+    if reader and exec_path:
+        # productor de texto distinto de echo/printf (`cat <<< "$c" | sh`, `tee <<< ..`, `cut ..`): su here-string o
+        # heredoc llega a un shell por la tuberia
+        sw = [x for x in cmd if isinstance(x, Stdin)]
+        if sw and not any(base(x) in INTERPRETERS for x in cmd if not isinstance(x, Stdin)):
+            if any(x.opaque for x in sw):
+                return OPAQUE_MSG
+            r = recurse([str(x) for x in sw], depth)
+            if r:
+                return r
     wrapped = False
     for i, w in enumerate(cmd):
         b = base(w)
