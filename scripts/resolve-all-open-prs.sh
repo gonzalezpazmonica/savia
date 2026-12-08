@@ -149,6 +149,9 @@ RESOLVER_DIR=$(mktemp -d)
 mkdir -p "$RESOLVER_DIR/scripts"
 cp "$REPO_ROOT/scripts/resolve-pr-conflicts.sh" "$REPO_ROOT/scripts/derived.sh" \
    "$REPO_ROOT/scripts/derived-paths.txt" "$RESOLVER_DIR/scripts/"
+# L13: el resolvedor borra su temporal con safe_rm_rf; la librería y su ayudante viajan con él.
+mkdir -p "$RESOLVER_DIR/scripts/lib"
+cp "$REPO_ROOT/scripts/lib/path-contain.sh" "$REPO_ROOT/scripts/lib/safe_rmtree.py" "$RESOLVER_DIR/scripts/lib/"
 RESOLVER_TMP="$RESOLVER_DIR/scripts/resolve-pr-conflicts.sh"
 chmod +x "$RESOLVER_TMP"
 trap 'rm -rf "$RESOLVER_DIR"' EXIT

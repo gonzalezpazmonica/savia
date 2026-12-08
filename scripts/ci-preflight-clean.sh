@@ -21,6 +21,8 @@ set -uo pipefail
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "WARN: fuera de un repo git"; exit 0; }
 cd "$ROOT" || exit 0
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/path-contain.sh
+source "$SCRIPT_DIR/lib/path-contain.sh" || { echo "WARN: no se pudo cargar lib/path-contain.sh"; exit 0; }
 WORKFLOW="${PREFLIGHT_WORKFLOW:-.github/workflows/ci.yml}"
 BASE="${PREFLIGHT_BASE:-origin/main}"
 LOG="${PREFLIGHT_LOG:-$ROOT/output/ci-preflight-clean.log}"
@@ -38,7 +40,8 @@ changed=$(git diff --name-only "$(git merge-base HEAD "$BASE")" HEAD 2>/dev/null
 
 # ── Árbol limpio del commit candidato ─────────────────────────────────────────
 tree=$(mktemp -d "${PREFLIGHT_TMPDIR:-${TMPDIR:-/tmp}}/ci-preflight.XXXXXX") || { echo "WARN: sin directorio temporal"; exit 0; }
-cleanup() { git -C "$ROOT" worktree remove --force "$tree" >/dev/null 2>&1; rm -rf "$tree"; git -C "$ROOT" worktree prune >/dev/null 2>&1; }
+_pf_tmproot="${PREFLIGHT_TMPDIR:-${TMPDIR:-/tmp}}"
+cleanup() { git -C "$ROOT" worktree remove --force "$tree" >/dev/null 2>&1; safe_rm_rf "$_pf_tmproot" "$tree"; git -C "$ROOT" worktree prune >/dev/null 2>&1; }
 trap cleanup EXIT
 git worktree add --detach -q "$tree" HEAD >>"$LOG" 2>&1 || { echo "WARN: no se pudo crear el árbol limpio"; exit 0; }
 [[ -n "$(git status --porcelain 2>/dev/null)" ]] && note "árbol sucio: se ejecuta el commit HEAD, no los cambios sin commitear"

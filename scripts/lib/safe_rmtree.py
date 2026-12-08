@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""scripts/lib/safe_rmtree.py — borrado recursivo contenido, por descriptores (L13).
+
+Uso: python3 -I safe_rmtree.py ROOT RUTA
+
+Comprobación y borrado son la misma operación sobre descriptores: se abre ROOT con
+O_DIRECTORY|O_NOFOLLOW y cada componente relativo con os.open(nombre, dir_fd=padre,
+O_DIRECTORY|O_NOFOLLOW). Un enlace simbólico en cualquier punto del camino hace fallar
+la apertura (ELOOP/ENOTDIR), así que sustituir un antecesor por un enlace entre la
+validación y el borrado no puede sacar el borrado de ROOT. Se borra con
+shutil.rmtree(nombre, dir_fd=fd_padre) (exige rmtree.avoids_symlink_attacks) o, si es un
+fichero, os.unlink(nombre, dir_fd=fd_padre).
+
+rc 0: borrado, o ruta contenida que no existe (no-op). rc 1: rechazado, sin borrar.
+Rechaza: `..`, componentes vacíos, la raíz misma, enlaces en el camino (incluido el último), rutas fuera de ROOT.
+"""
+import os
+import shutil
+import sys
+
+DIRFLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+
+
+class Rejected(Exception):
+    pass
+
+
+def _relative(root, path):
+    root_abs = os.path.abspath(root)
+    path_abs = path if os.path.isabs(path) else os.path.join(os.getcwd(), path)
+    # Sin normalizar: `..` y componentes vacíos se rechazan, no se resuelven.
+    parts = path_abs.split("/")
+    if ".." in parts:
+        raise Rejected("..")
+    path_abs = "/" + "/".join(p for p in parts if p not in ("", "."))
+    for base in (root_abs, os.path.realpath(root)):
+        if path_abs.startswith(base.rstrip("/") + "/"):
+            rel = path_abs[len(base.rstrip("/")) + 1:]
+            comps = rel.split("/")
+            if all(comps):
+                return comps
+    raise Rejected("fuera de ROOT o es la raíz")
+
+
+def safe_remove(root, path, _before_open=None):
+    """Borra `path` si queda estrictamente dentro de `root`. `_before_open(nivel, nombre)`
+    es un gancho de prueba que se llama justo antes de abrir cada componente."""
+    if not (shutil.rmtree.avoids_symlink_attacks and os.unlink in os.supports_dir_fd
+            and os.rmdir in os.supports_dir_fd and os.open in os.supports_dir_fd):
+        raise Rejected("la plataforma no garantiza rmtree por descriptores")
+    if not root or not path or "\0" in root or "\0" in path:
+        raise Rejected("argumento vacío")
+    comps = _relative(root, path)
+    try:
+        fd = os.open(os.path.realpath(root), DIRFLAGS)
+    except OSError as e:
+        raise Rejected(f"ROOT no abre: {e}")
+    try:
+        if os.path.realpath(root) == "/":
+            raise Rejected("ROOT es /")
+        for i, name in enumerate(comps):
+            last = i == len(comps) - 1
+            if _before_open:
+                _before_open(i, name)
+            if last:
+                try:
+                    st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    return
+                import stat as _s
+                if _s.S_ISLNK(st.st_mode):
+                    raise Rejected(f"enlace simbólico en el camino: {name!r}")
+                if _s.S_ISDIR(st.st_mode):
+                    shutil.rmtree(name, dir_fd=fd)
+                else:
+                    os.unlink(name, dir_fd=fd)
+                return
+            try:
+                nfd = os.open(name, DIRFLAGS, dir_fd=fd)
+            except FileNotFoundError:
+                return
+            except OSError as e:
+                raise Rejected(f"componente no seguro {name!r}: {e}")
+            os.close(fd)
+            fd = nfd
+    finally:
+        os.close(fd)
+
+
+def main(argv):
+    if len(argv) != 3:
+        print("uso: safe_rmtree.py ROOT RUTA", file=sys.stderr)
+        return 1
+    try:
+        safe_remove(argv[1], argv[2])
+    except Rejected as e:
+        print(f"safe_rmtree: rechazado: {e}", file=sys.stderr)
+        return 1
+    except OSError as e:
+        print(f"safe_rmtree: error: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
