@@ -106,6 +106,8 @@ run_watch_stubbed() {
   cp -r "$REPO_ROOT/.claude/skills" "$TMPDIR/.claude/"
   mkdir -p "$TMPDIR/scripts" "$TMPDIR/docs/rules/domain"
   cp "$SIGNALS" "$MKT_WATCH" "$TMPDIR/scripts/"
+  mkdir -p "$TMPDIR/scripts/lib"
+  cp "$REPO_ROOT/scripts/lib/path-contain.sh" "$REPO_ROOT/scripts/lib/safe_rmtree.py" "$TMPDIR/scripts/lib/"
   cp "$LIST" "$TMPDIR/docs/rules/domain/"
   echo "2026-11-01T00:00:00Z" > "$TMPDIR/.savia-memory/ecosystem-snapshots/last-run.txt"
   # Sin red: gh es el stub y curl falla siempre (los docs no se descargan).
