@@ -185,14 +185,21 @@ mktemp_fuera() {  # shim de mktemp que devuelve un directorio fuera de TMPDIR
   [ "$status" -eq 0 ]
 }
 
-@test "L13b: el resolvedor copiado como en el workflow (librería y ayudante) no sale con 3 por falta de safe_rmtree.py" {
+@test "L13b: el resolvedor con exactamente los ficheros de lib/ que copia el workflow resuelve el CHANGELOG (rc 0) y no deja temporal" {
   wf="$ROOT_DIR/.github/workflows/auto-rebase-open-prs.yml"
+  mkdir -p "$SB/copia/scripts/lib" "$SB/tmpx"
+  cp "$ROOT_DIR/scripts/resolve-pr-conflicts.sh" "$ROOT_DIR/scripts/derived.sh" "$ROOT_DIR/scripts/derived-paths.txt" "$SB/copia/scripts/"
+  local n=0 f
   for f in $(grep -oE 'cp scripts/lib/[^"]+ "\$RESOLVER_DIR/scripts/lib/"' "$wf" | sed -E 's/^cp //; s/ "\$RESOLVER_DIR.*//'); do
-    [ -f "$ROOT_DIR/$f" ]
-    copied+=" $(basename "$f")"
+    cp "$ROOT_DIR/$f" "$SB/copia/scripts/lib/"
+    n=$((n+1))
   done
-  [[ "$copied" == *" path-contain.sh"* ]]
-  [[ "$copied" == *" safe_rmtree.py"* ]]
+  [ "$n" -ge 1 ]
+  run env TMPDIR="$SB/tmpx" RESOLVE_REPO_ROOT="$SB/A" bash "$SB/copia/scripts/resolve-pr-conflicts.sh" --no-push
+  [ "$status" -eq 0 ]
+  grep -q entrada-de-A "$SB/A/CHANGELOG.md"
+  grep -q entrada-de-main "$SB/A/CHANGELOG.md"
+  [ -z "$(ls -A "$SB/tmpx")" ]
 }
 
 @test "ninguno de los dos guiones usa ya rutas fijas /tmp/_cl_ ni /tmp/changelog-" {

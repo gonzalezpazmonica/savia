@@ -26,7 +26,7 @@ setup() {
   git -C "$R" config commit.gpgsign false
   cp "$SRC_ROOT/$GATE_SRC" "$R/scripts/standards-compliance-gate.sh"
   # El gate contiene el temporal del escáner con esta librería (falla cerrado si falta).
-  cp "$SRC_ROOT/scripts/lib/path-contain.sh" "$R/scripts/lib/path-contain.sh"
+  cp "$SRC_ROOT/scripts/lib/path-contain.sh" "$SRC_ROOT/scripts/lib/safe_rmtree.py" "$R/scripts/lib/"
 }
 
 # strict_scanner — escáner de main: admite --pr-base y declara hallazgos (exit 1).

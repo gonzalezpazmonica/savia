@@ -13,7 +13,7 @@
 copy_gate() {  # copy_gate <raíz del fixture>
   cp "$GATE" "$1/scripts/standards-compliance-gate.sh"
   mkdir -p "$1/scripts/lib"
-  cp "$REPO_ROOT/scripts/lib/path-contain.sh" "$1/scripts/lib/"
+  cp "$REPO_ROOT/scripts/lib/path-contain.sh" "$REPO_ROOT/scripts/lib/safe_rmtree.py" "$1/scripts/lib/"
 }
 
 setup() {
