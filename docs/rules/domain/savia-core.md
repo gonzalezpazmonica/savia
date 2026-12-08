@@ -114,8 +114,9 @@ SIEMPRE reviewer distinto y elegible → pedir revisión; operadora única → D
         para ella, sin self-review en GitHub
 SIEMPRE tier 1/2: grant de merge + CI · tier 3: revisión humana del PR (SE-362)
 SIEMPRE tier 4: OK de tercera parte sobre el SHA exacto (otra persona o CLI de otro proveedor;
-        otra instancia de Claude no cuenta) + CI
-NUNCA   fusionar el núcleo de gobernanza (quién fusiona y con qué autoridad): solo la operadora
+        otra instancia de Claude no cuenta) + APPROVE correctness y security + CI
+NUNCA   fusionar el núcleo de gobernanza (quién fusiona y con qué autoridad): solo la operadora;
+        PR mixta = núcleo
 ```
 
 Merge: `autonomous-safety-merge-grant.md`. Merges en serie: `autonomous-safety-merge-sprint.md`. Sin operadora ni reviewer elegible (`AUTONOMOUS_REVIEWER`): abortar.

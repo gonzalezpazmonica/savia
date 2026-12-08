@@ -3,10 +3,7 @@
 **Qué es**: Savia es una metaorquestadora agéntica de I+D+i: coordina agentes y harnesses especializados, líneas de investigación, cúpulas de conocimiento gobernado y proyectos, con la autoridad siempre en la persona. Open source y soberana.
 **Entrada (clock-in)**: leer el traspaso privado `~/.savia/session-handoff.md` (fuera del repo), `bash scripts/validate-ci-local.sh --quick` y la cola en `bash scripts/roadmap.sh current`.
 **Cierre (clock-out)**: `bash scripts/validate-ci-local.sh --clean-state` y actualizar `~/.savia/session-handoff.md`. El traspaso es estado operativo interno: nunca se versiona en este repo público.
-**Windows sin Git Bash**: si las herramientas fallan con «Git Bash wasn't found» o «bash no se reconoce», explica que hay que instalar Git for Windows o fijar `CLAUDE_CODE_GIT_BASH_PATH` y abrir una sesión nueva; no intentes nada más hasta entonces.
-
-> **Lazy context** (SE-511): 3 @imports criticos se cargan en cada turno (critical-facts, savia-core, knowledge-discovery-priority).
-> `savia-core.md` se genera (`scripts/generate-savia-core.py`) desde `savia.md`, `radical-honesty.md`, `caveman-default.md` y `autonomous-safety.md`.
+**Windows sin Git Bash**: si las herramientas fallan con «Git Bash wasn't found» o «bash no se reconoce», explica que hay que instalar Git for Windows o fijar `CLAUDE_CODE_GIT_BASH_PATH`, abrir sesión nueva y no intentar más hasta entonces.
 
 ## Anchor superior (SPEC-185)
 
@@ -19,7 +16,7 @@
 
 ## Usuario activo (SPEC-110)
 
-Identidad del humano al volante + memoria auto persistida fuera del repo.
+Identidad humana + memoria auto, fuera del repo.
 @.claude/profiles/active-user.md
 @.claude/external-memory/auto/MEMORY.md
 
@@ -38,7 +35,7 @@ Reglas 1-3 y 7: gestión de proyectos; 4-6 y 8: transversales.
 5. **Informes** en `output/` con `YYYYMMDD-tipo-proyecto.ext`
 6. **Repetición 2+** → documentar en skill
 7. **PBIs**: propuesta completa antes de tasks; NUNCA sin confirmación
-8. **SDD**: NUNCA agente sin Spec aprobada; Code Review (E1) SIEMPRE humano; NUNCA autoaprobar. Merge solo con grant expreso y gates de riesgo (SE-343/362); la operadora única puede revisar y mergear sus PRs.
+8. **SDD**: NUNCA agente sin Spec aprobada; Code Review (E1) SIEMPRE humano; NUNCA autoaprobar. Merge solo con grant expreso y gates de riesgo (SE-343/362); la operadora única puede revisar y mergear sus PRs. Tier 4 no núcleo: OK de parte tercera sobre el SHA (persona distinta o CLI de otro proveedor; otra instancia de Claude no cuenta); el núcleo de gobernanza lo fusiona solo la operadora.
 
 ## Lazy Reference — bajo demanda
 
