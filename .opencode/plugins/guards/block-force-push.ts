@@ -230,7 +230,8 @@ const OPAQUE_MSG =
 
 // Orden simple: palabras sin comillas; `stdin` marca (por índice) las que un shell leerá por la entrada estándar
 // (cuerpo de heredoc, here-string) y si llevan una expansión opaca.
-type Cmd = string[] & { stdin?: Map<number, boolean> };
+// `grp` identifica la lista (tubería) a la que pertenece: `;`, `&&`, `||`, `&` y el salto de línea la cortan.
+type Cmd = string[] & { stdin?: Map<number, boolean>; grp?: number };
 
 function pushStdin(cur: Cmd, word: string, opaque: boolean): void {
   (cur.stdin ??= new Map()).set(cur.length, opaque);
@@ -380,7 +381,7 @@ function bodySubs(body: string, info: { sub: boolean }): string[][] {
 }
 
 // Lista de órdenes simples; cada una es una lista de palabras sin comillas. Un cuerpo de heredoc es una palabra.
-function shellWords(s: string, info: { sub: boolean } = { sub: false }): Cmd[] {
+function shellWords(s: string, info: { sub: boolean; grp?: number } = { sub: false }): Cmd[] {
   const cmds: Cmd[] = [];
   let cur: Cmd = [];
   let i = 0;
@@ -388,6 +389,10 @@ function shellWords(s: string, info: { sub: boolean } = { sub: false }): Cmd[] {
   let buf = "";
   let has = false;
   let pending: Array<[string, boolean, boolean]> = []; // (delimitador, quitar tabuladores, delimitador entre comillas)
+  let grp = (info.grp = (info.grp ?? 0) + 1);
+  const newGroup = () => {
+    grp = info.grp = (info.grp ?? 0) + 1;
+  };
   const flush = () => {
     if (has) cur.push(buf);
     buf = "";
@@ -395,7 +400,10 @@ function shellWords(s: string, info: { sub: boolean } = { sub: false }): Cmd[] {
   };
   const endCmd = () => {
     flush();
-    if (cur.length) cmds.push(cur);
+    if (cur.length) {
+      cur.grp = grp;
+      cmds.push(cur);
+    }
     cur = [];
   };
   while (i < n) {
@@ -489,6 +497,7 @@ function shellWords(s: string, info: { sub: boolean } = { sub: false }): Cmd[] {
         pending = [];
       }
       endCmd();
+      newGroup();
       continue;
     }
     if (" \t\r".includes(c)) {
@@ -524,6 +533,8 @@ function shellWords(s: string, info: { sub: boolean } = { sub: false }): Cmd[] {
     }
     if (SEP.includes(c)) {
       endCmd();
+      const pipe = c === "|" && s[i + 1] !== "|" && s[i - 1] !== "|";
+      if (c === ";" || (c === "&" && s[i - 1] !== "|") || (c === "|" && !pipe)) newGroup();
       i++;
       continue;
     }
@@ -628,9 +639,9 @@ function analyzeWords(s: string, depth = 0, top = true): string | null {
     return null;
   }
   const execPath = WORD_EXEC_PATH.test(s) || info.sub;
-  const reader = cmds.some(readsStdinShell);
+  const readers = new Set(cmds.filter(readsStdinShell).map((c) => c.grp));
   for (const cmd of cmds) {
-    const r = analyzeCmd(cmd, depth, execPath, reader);
+    const r = analyzeCmd(cmd, depth, execPath, readers.has(cmd.grp));
     if (r) return r;
   }
   return null;
@@ -666,7 +677,8 @@ function sshRemoteWords(args: string[]): string[] {
 const stdinFlags = (cmd: Cmd, from: number): Array<boolean | undefined> =>
   cmd.slice(from).map((_, k) => cmd.stdin?.get(from + k));
 
-// Un shell que leerá la entrada estándar como programa (`| sh`, `| bash -s`, `| xargs sh`, sin -c ni script).
+// Un shell que leerá la entrada estándar como programa (`| sh`, `| sh -`, `| bash /dev/stdin`, `| bash -s`,
+// `| xargs sh`, `source <(..)`, sin -c ni script).
 function readsStdinShell(cmd: Cmd): boolean {
   for (let i = 0; i < cmd.length; i++) {
     if (cmd.stdin?.has(i)) continue;
@@ -679,8 +691,22 @@ function readsStdinShell(cmd: Cmd): boolean {
     const sf = stdinFlags(cmd, i + 1);
     if (cmd.slice(0, i).some((x) => baseName(x) === "xargs")) return true;
     if (args.some((a, k) => sf[k] === undefined && cFlag(a))) return false;
-    const pos = args.filter((a, k) => sf[k] === undefined && !isOpt(a) && !STDIN_PATHS.has(a));
-    return pos.length === 0 || args.includes("-s");
+    if (args.includes("-s")) return true;
+    // el programa es el primer posicional: lector si es la entrada estándar o no hay ninguno. `-` y `--` cierran las
+    // opciones; el valor de -o/-O/+o/--rcfile/--init-file no es un posicional.
+    let end = false;
+    let skip = false;
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      if (sf[k] !== undefined) continue;
+      if (skip) skip = false;
+      else if (end) return STDIN_PATHS.has(a);
+      else if (a === "-" || a === "--") end = true;
+      else if (a === "--rcfile" || a === "--init-file" || (/^[-+]/.test(a) && !a.startsWith("--") && a.length > 1 && /[oO]$/.test(a))) skip = true;
+      else if (isOpt(a) || a.startsWith("+")) continue;
+      else return STDIN_PATHS.has(a);
+    }
+    return true;
   }
   return false;
 }
@@ -696,6 +722,15 @@ function opaqueInterp(b: string, cmd: Cmd, from: number): string | null {
     hit = (txt !== null && txt.includes(MARK)) || sf.some((f) => f === true);
   } else if (b === "ssh") hit = sshRemoteWords(args).some((a) => a.includes(MARK));
   return hit ? OPAQUE_MSG : null;
+}
+
+// `source /dev/stdin <<< ..` / `. /dev/stdin <<EOF`: el here-string o heredoc propio es el programa que se ejecuta.
+function sourceStdin(cmd: Cmd, from: number, depth: number): string | null {
+  const own = cmd.slice(from).filter((_, k) => !cmd.stdin?.has(from + k));
+  const sw = cmd.slice(from).map((x, k) => [x, cmd.stdin?.get(from + k)] as const).filter(([, o]) => o !== undefined);
+  if (!sw.length || !own.length || !STDIN_PATHS.has(own[0]) || own[0] === "-") return null;
+  if (sw.some(([, o]) => o)) return OPAQUE_MSG;
+  return recurseWords(sw.map(([x]) => x), depth);
 }
 
 function recurseWords(words: string[], depth: number): string | null {
@@ -752,6 +787,7 @@ function analyzeCmd(cmd: Cmd, depth: number, execPath: boolean, reader = false):
       // el marcador de una expansión ya tratada aparte no es texto de orden
       return recurseWords(cmd.slice(i + 1).map((x) => x.split(MARK).join("x")), depth);
     }
+    if (SOURCERS.has(b)) return sourceStdin(cmd, i + 1, depth);
     if (WORD_WRAPPERS.has(b) || w === "-exec" || w === "-execdir") {
       wrapped = true;
       continue;
