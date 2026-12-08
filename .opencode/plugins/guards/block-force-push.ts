@@ -177,22 +177,38 @@ function pushOutsideAllowlist(raw: string): boolean {
 // re-analysed. Checked on the raw command and on the command without quotes/backslashes (`gi""t p${x}ush`).
 // Accepted cost: `git $SUB` and the like are forbidden for agents. Same rule as git_sub_literal in the bash hook.
 const GIT_WORD = /(?:^|[^A-Za-z0-9_.-])git(?:\s|$)/;
-const GIT_OPT_ARG = /^\s*(?:-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env)\s+(?:"[^"]*"|'[^']*'|[^\s"'])+/;
+// The option value admits `\.` as a unit (`-C a\ b`): an escaped space does not end the value (r1 P1-2).
+const GIT_OPT_ARG = /^\s*(?:-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env)\s+(?:\\.|"[^"]*"|'[^']*'|[^\s"'\\])+/;
 const GIT_OPT = /^\s*-\S*/;
 const GIT_SUB = /^\s*([^\s;&|()<>]*)/;
+const XARGS_WORD = /(?:^|[^A-Za-z0-9_.-])xargs(?:\s|$)/;
+// git config alias (`-c alias.x=…`, `GIT_CONFIG_KEY_n=alias.x`, `GIT_CONFIG_PARAMETERS`, `--config-env alias.x=…`): the
+// real subcommand hides inside the alias value (r1 P2-1).
+const GIT_ALIAS = /(?:(?:^|[^A-Za-z0-9_.-])git\s[^\n]*?-c\s*|--config-env[\s=]+|GIT_CONFIG_KEY_\d+=)['"]?alias\./;
+const GIT_CONFIG_PARAMS = /GIT_CONFIG_PARAMETERS/;
 
 function gitSubLiteral(text: string): boolean {
+  if (GIT_ALIAS.test(text) || GIT_CONFIG_PARAMS.test(text)) return false;
   let rest = text;
+  let xargs = false;
   for (;;) {
     const m = GIT_WORD.exec(rest);
     if (!m) return true;
+    if (XARGS_WORD.test(rest.slice(0, m.index + 1))) xargs = true;
     rest = rest.slice(m.index + m[0].length);
     for (;;) {
       const o = GIT_OPT_ARG.exec(rest) ?? GIT_OPT.exec(rest);
       if (!o) break;
       rest = rest.slice(o[0].length);
     }
-    const tok = GIT_SUB.exec(rest)?.[1] ?? "";
+    const sm = GIT_SUB.exec(rest);
+    const tok = sm?.[1] ?? "";
+    const after = rest.slice(sm ? sm[0].length : 0);
+    // A redirection before the subcommand (`git >/dev/null p${x}ush`, `git 2>f …`, `git &>f …`, `git <&- …`) hides the
+    // real subcommand behind it; and a bare `git` at the end after `xargs` takes its subcommand from stdin (r1 P1-1).
+    if (/^[0-9]*$/.test(tok) && /^[<>]/.test(after)) return false;
+    if (tok === "" && /^&>/.test(after)) return false;
+    if (tok === "" && xargs && /^\s*(?:$|[;&|)])/.test(after)) return false;
     // Quotes or backtick only after the word (prose: `git log`, "git add"); in the middle, before it, or with no word
     // (`"pu"sh`, `pu"sh`, backtick-echo, `""`) it is blocked.
     // Characters that build or expand a word: $ ` " ' \ { } * ? [ ] ~ (the glob `pus?` matches a file named push).
