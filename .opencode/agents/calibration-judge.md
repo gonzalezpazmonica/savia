@@ -1,6 +1,6 @@
 ---
 name: calibration-judge
-description: Truth Tribunal judge — confidence statements match evidence strength
+description: Truth Tribunal judge — confidence statements match evidence strength. Use when the Truth Tribunal (truth-tribunal-orchestrator) is in session.
 model_tier: mid
 permission_level: L1
 tools:

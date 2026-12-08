@@ -5,6 +5,7 @@ description: >
   Architecture diagram analyst. Reviews an existing Mermaid diagram against the
   project's stack and business rules, detects inconsistencies, and proposes a
   Feature/PBI breakdown. Read-only: it returns a report and writes no files.
+  Use when a Mermaid architecture diagram needs review before planning.
 tools:
   - Read
   - Glob

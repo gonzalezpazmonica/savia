@@ -15,12 +15,15 @@ setup() {
   # Copiar scripts al tmpdir
   SRC="${BATS_TEST_DIRNAME}/.."
   cp "$SRC/.opencode/hooks/data-sovereignty-gate.sh" "$CLAUDE_PROJECT_DIR/.opencode/hooks/"
+  # El gate resuelve jq/git/python3 con lib/safe-env.sh y falla cerrado si no la encuentra.
+  mkdir -p "$CLAUDE_PROJECT_DIR/.opencode/hooks/lib"
+  cp "$SRC/.opencode/hooks/lib/safe-env.sh" "$CLAUDE_PROJECT_DIR/.opencode/hooks/lib/"
   cp "$SRC/.opencode/hooks/data-sovereignty-audit.sh" "$CLAUDE_PROJECT_DIR/.opencode/hooks/"
   cp "$SRC/scripts/ollama-classify.sh" "$CLAUDE_PROJECT_DIR/scripts/"
-  # Capa 2 fail-closed (F11): el gate exige clasificador y decisor; sin Ollama degradan a ambiguous.
+  # Sin clasificador el gate falla cerrado (Codex P1): se instala el real, que degrada solo si Ollama no responde.
   cp "$SRC/scripts/sovereignty-classify.sh" "$SRC/scripts/sovereignty-decide.sh" "$CLAUDE_PROJECT_DIR/scripts/"
-  mkdir -p "$CLAUDE_PROJECT_DIR/config/classifier"
-  cp "$SRC/config/classifier/prompt-v3.txt" "$CLAUDE_PROJECT_DIR/config/classifier/"
+  mkdir -p "$CLAUDE_PROJECT_DIR/config"
+  cp -r "$SRC/config/classifier" "$CLAUDE_PROJECT_DIR/config/"
   cp "$SRC/config/sovereignty-thresholds.yaml" "$CLAUDE_PROJECT_DIR/config/"
   chmod +x "$CLAUDE_PROJECT_DIR/.opencode/hooks/"*.sh
   chmod +x "$CLAUDE_PROJECT_DIR/scripts/"*.sh
@@ -135,11 +138,19 @@ setup() {
 
 @test "ollama-classify: devuelve UNAVAILABLE sin servidor" {
   export OLLAMA_URL="http://localhost:99999"
-  # Prueba la ruta heredada (sin sovereignty-classify.sh al lado del script).
+  # Ruta heredada del shim: solo se alcanza sin el clasificador SE-314 delegado.
+  # El setup instala el real (el gate lo exige), así que aquí se retira a propósito.
   rm -f "$CLAUDE_PROJECT_DIR/scripts/sovereignty-classify.sh"
   run bash "$CLAUDE_PROJECT_DIR/scripts/ollama-classify.sh" "test text"
   [ "$status" -eq 1 ]
   [[ "$output" == "UNAVAILABLE" ]]
+}
+
+@test "ollama-classify: con el clasificador delegado y sin servidor degrada a AMBIGUOUS" {
+  export OLLAMA_URL="http://localhost:99999"
+  run bash "$CLAUDE_PROJECT_DIR/scripts/ollama-classify.sh" "texto largo de documentacion tecnica publica sin datos de ningun cliente concreto"
+  [ "$status" -eq 0 ]
+  [[ "$output" == "AMBIGUOUS" ]]
 }
 
 @test "Capa 1: blocks private key header in public file" {

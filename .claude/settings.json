@@ -500,7 +500,7 @@
         ]
       },
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|LS|Bash",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|LS|Bash|mcp__savia-vaults__.*",
         "_comment": "SE-436 S5 guard de cúpulas (DUAL_BINDING con savia-gates lib/dome-guard.ts)",
         "hooks": [
           {

@@ -6,6 +6,12 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
 export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 
 LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
+# Binarios solo de directorios del sistema no escribibles: un jq plantado en ~/.local/bin que salía 0
+# sin imprimir nada desactivaba el gate. Sin la librería no se puede garantizar: fallo cerrado.
+# shellcheck source=/dev/null
+source "$LIB_DIR/safe-env.sh" 2>/dev/null || { echo "BLOQUEADO [Savia Shield]: falta lib/safe-env.sh; no se puede evaluar." >&2; exit 2; }
+savia_safe_path
+
 if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
   # shellcheck source=/dev/null
   source "$LIB_DIR/profile-gate.sh" && profile_gate "security"
@@ -31,6 +37,12 @@ if [[ ! -t 0 ]]; then
 fi
 [[ -z "$INPUT" ]] && exit 0
 
+# Sin un jq de confianza que responda, ninguna extracción es fiable: fallo cerrado.
+if ! savia_jq_ok; then
+  echo "BLOQUEADO [Savia Shield]: jq no disponible en un directorio de confianza ($PATH); no se puede evaluar. Si jq está instalado en un directorio del usuario (macOS con Homebrew), la operadora puede fijar SAVIA_TRUSTED_BIN_DIRS." >&2
+  exit 2
+fi
+
 # Load auth token
 SHIELD_TOKEN=""
 [[ -f "$HOME/.savia/shield-token" ]] && SHIELD_TOKEN=$(cat "$HOME/.savia/shield-token" 2>/dev/null)
@@ -38,7 +50,16 @@ TOKEN_HEADER=""
 [[ -n "$SHIELD_TOKEN" ]] && TOKEN_HEADER="-H X-Shield-Token:$SHIELD_TOKEN"
 
 # Extract file path FIRST — skip private destinations before any scanning
-FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null) || exit 0
+# Mismo criterio que lib/hook-input.sh (SE-453): si parece JSON y no se puede leer, fallo cerrado;
+# texto plano no trae ruta ni contenido que evaluar.
+if ! FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null); then
+  _trimmed="${INPUT#"${INPUT%%[![:space:]]*}"}"
+  if [[ "$_trimmed" == \{* || "$_trimmed" == \[* ]]; then
+    echo "BLOQUEADO [Savia Shield]: entrada del hook malformada; no se puede evaluar." >&2
+    exit 2
+  fi
+  exit 0
+fi
 [[ -z "$FILE_PATH" ]] && exit 0
 TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)
 
@@ -47,7 +68,9 @@ TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)
 # uso previsto). Detectamos por path (vaults/labs) o por tool de vault (MCP).
 is_protected_tier_dest() {
   case "$1" in
-    */vaults/*|vaults/*|*/labs/*|labs/*) return 0 ;;
+    # El nombre del directorio no basta (docs/labs/ versionado es público): solo es protegido si
+    # git lo ignora o está fuera de todo repo, igual que la exención de projects/.
+    */vaults/*|vaults/*|*/labs/*|labs/*) dest_is_git_ignored "$1" && return 0 ;;
   esac
   case "$TOOL_NAME" in
     *vault_write*|*vault*) return 0 ;;
@@ -60,22 +83,91 @@ NORM_PATH="$FILE_PATH"
 if command -v python3 >/dev/null 2>&1; then
   NORM_PATH=$(python3 -c "import os,sys;print(os.path.normpath(sys.argv[1]).replace(chr(92),'/'))" "$FILE_PATH" 2>/dev/null) || NORM_PATH="$FILE_PATH"
 fi
+# Todas las exenciones por ruta (tests/hooks, .opencode/*, privados, shield, git-ignorados) se juzgan
+# sobre el destino real: un symlink bajo una ruta exenta, o ignorado por git, hacia un fichero público
+# versionado no hereda la exención (git check-ignore y los case juzgan la ruta léxica). Si no se puede
+# resolver (sin realpath ni python3, o cadena de enlaces sin fin) la ruta no casa con ninguna exención.
+case "$NORM_PATH" in /*) _dsg_in="$NORM_PATH" ;; *) _dsg_in="$PWD/$NORM_PATH" ;; esac
+if command -v realpath >/dev/null 2>&1; then
+  NORM_PATH=$(realpath -m -- "$_dsg_in" 2>/dev/null) || NORM_PATH="/__enlaces_sin_resolver__/destino"
+elif command -v python3 >/dev/null 2>&1; then
+  NORM_PATH=$(python3 -c "import os,sys;print(os.path.realpath(sys.argv[1]))" "$_dsg_in" 2>/dev/null) || NORM_PATH="/__enlaces_sin_resolver__/destino"
+else
+  NORM_PATH="/__enlaces_sin_resolver__/destino"
+fi
 
 # Skip private destinations — BEFORE daemon call (N4/N4b never scanned)
 # Includes tenant paths (SE-002: tenants/ are N4-isolated per tenant)
 # Includes hook self-edits and BATS tests for hooks (infrastructure code,
 # not leak targets — they legitimately contain hook tokens, regex patterns,
 # and field names that Presidio mis-classifies as PII).
+#
+# El nombre del directorio no basta: en el repo público hay más de 1600 ficheros versionados bajo
+# projects/. Dentro de un repo git el destino solo es privado si git lo ignora (un fichero versionado
+# nunca lo está); fuera de todo repo se conserva la exención por patrón. Sin git de confianza no se
+# puede saber: se escanea. git corre sin configuración global ni del sistema (un ~/.gitconfig roto, que
+# el agente puede escribir, hacía fallar rev-parse) y en inglés: solo «not a git repository» cuenta
+# como fuera de repo; cualquier otro error escanea.
+_dsg_git() {
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=0 GIT_CONFIG_PARAMETERS= \
+    LC_ALL=C LANGUAGE= git "$@"
+}
+dest_is_git_ignored() {
+  local p="$1" abs dir err
+  case "$p" in /*) abs="$p" ;; *) abs="$PWD/$p" ;; esac
+  dir=$(dirname "$abs")
+  while [[ ! -d "$dir" && "$dir" != "/" ]]; do dir=$(dirname "$dir"); done
+  command -v git >/dev/null 2>&1 || return 1
+  if ! err=$(_dsg_git -C "$dir" rev-parse --show-toplevel 2>&1 >/dev/null); then
+    [[ "$err" == *"not a git repository"* ]]
+    return
+  fi
+  _dsg_git -C "$dir" check-ignore -q -- "$abs" 2>/dev/null
+}
 case "$NORM_PATH" in
-  */projects/*|projects/*|*/tenants/*|tenants/*|*.local.*|*/output/*|*private-agent-memory*|*/config.local/*|*/.savia/*|*/.claude/sessions/*|*settings.local.json*) exit 0 ;;
-  */.opencode/hooks/*|.opencode/hooks/*) exit 0 ;;
-  */.opencode/plugins/*|.opencode/plugins/*) exit 0 ;;  # SE-221: plugin TS infra, igual semantica que hooks/
-  */tests/hooks/*|tests/hooks/*) exit 0 ;;
+  */projects/*|projects/*|*/tenants/*|tenants/*|*.local.*|*/output/*|*private-agent-memory*|*/config.local/*|*/.savia/*|*/.claude/sessions/*|*settings.local.json*)
+    dest_is_git_ignored "$NORM_PATH" && exit 0 ;;
 esac
 
-CONTENT=$(printf '%s' "$INPUT" | jq -r '(.tool_input.content // .tool_input.new_string // "")[:20000]' 2>/dev/null) || exit 0
+# Exenciones de infraestructura (hooks, plugins, tests de hooks, scripts del propio shield): solo valen
+# relativas a la raíz del repo del destino. Con `*tests/hooks/*` un fichero público docs/tests/hooks/x.md,
+# o docs/scripts/data-sovereignty-x.md, saltaba todo el escaneo. Sin raíz conocida: ninguna exención.
+dest_repo_rel() {
+  local abs="$1" root top
+  for root in "$(realpath -m -- "${PROJECT_DIR:-/}" 2>/dev/null)" \
+              "$(_dsg_git -C "$(dirname "$abs")" rev-parse --show-toplevel 2>/dev/null)"; do
+    [[ -n "$root" && "$root" != "/" ]] || continue
+    top="${root%/}/"
+    if [[ "$abs" == "$top"* ]]; then printf '%s' "${abs#"$top"}"; return 0; fi
+  done
+  return 1
+}
+DEST_REL=$(dest_repo_rel "$NORM_PATH") || DEST_REL=""
+case "$DEST_REL" in
+  .opencode/hooks/*|.opencode/plugins/*|tests/hooks/*) exit 0 ;;  # SE-221: infra, igual semantica que hooks/
+esac
+
+# Ficheros públicos de proyectos de producto (projects/<x>/ versionado): sus tests y docs usan IPs de
+# LAN como datos de ejemplo; ahí una IP interna avisa en vez de bloquear. Las credenciales bloquean igual.
+# Solo $PROJECT_DIR/projects/ (ruta relativa resuelta desde $PWD): docs/projects/ u otro repo con un
+# directorio projects/ no rebajan nada.
+IN_PUBLIC_PROJECT=false
+case "$NORM_PATH" in /*) _dsg_abs="$NORM_PATH" ;; *) _dsg_abs="$PWD/$NORM_PATH" ;; esac
+case "$_dsg_abs" in "${PROJECT_DIR%/}"/projects/*) IN_PUBLIC_PROJECT=true ;; esac
+
+# Contenido COMPLETO: antes se recortaba a 20 000 caracteres y un secreto
+# colocado después pasaba. Las regex deterministas recorren todo; solo el clasificador usa un tramo.
+if ! CONTENT=$(printf '%s' "$INPUT" | jq -r '.tool_input.content // .tool_input.new_string // ""' 2>/dev/null); then
+  echo "BLOQUEADO [Savia Shield]: no se pudo extraer el contenido; no se puede evaluar." >&2
+  exit 2
+fi
 
 # Try daemon /gate (fast path: one HTTP call does everything)
+# El daemon no autentica a quien responde en su puerto, recorta el contenido y exime projects/ por
+# nombre. Por eso su permiso (o sus rebajas SH01 y N3/N4) no termina aquí: las comprobaciones
+# deterministas de secretos de abajo se aplican siempre; solo el clasificador se omite, porque el
+# daemon ya clasifica. Su BLOCK sí es definitivo.
+DAEMON_DECIDED=false
 if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
   # -f: un 403 (token ausente o distinto) o un 500 deja RESULT vacío.
   RESULT=$(curl -sf --max-time 10 \
@@ -115,37 +207,40 @@ if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
       if [[ "$SH01_ALLOW" == "true" ]]; then
         echo "WARNING [Savia Shield SH01]: code-token allowlist override en $FILE_PATH" >&2
         echo "$RESULT" | jq -c '. + {ts:now|todate,layer:"gate",override:"sh01_allowlist"}' >> "$AUDIT_LOG" 2>/dev/null
-        exit 0
+        DAEMON_DECIDED=true
       fi
       # N3/N4 (destino local protegido): permitir nombres propios, mantener
       # bloqueo de credenciales/identificadores (CREDIT_CARD, EMAIL, PHONE,
       # NATIONAL_ID, IBAN, KEY/TOKEN/SECRET, URL...). Solo se relaja si TODAS
       # las entidades son tipo nombre (PERSON/ORG/LOC/GPE/DATE/TIME/...).
-      if is_protected_tier_dest "$NORM_PATH"; then
+      if [[ "$DAEMON_DECIDED" != "true" ]] && is_protected_tier_dest "$NORM_PATH"; then
         NAME_TYPES="^(PERSON|PERSON_ES|ORG|ORGANIZATION|LOCATION|GPE|DATE|TIME|NRP|EVENT|PRODUCT|WORK_OF_ART|MISC|LAW|LANGUAGE|ORDINAL|CARDINAL|QUANTITY|PERCENT|MONEY)$"
         BAD_TYPE=$(echo "$RESULT" | jq -r '[.entities[].type] | unique[]' 2>/dev/null \
           | grep -viE "$NAME_TYPES" | grep -v '^$' | head -1)
         if [[ -z "$BAD_TYPE" ]]; then
           echo "WARNING [Savia Shield]: nombres propios permitidos en destino N3/N4 ($FILE_PATH)" >&2
           echo "$RESULT" | jq -c '. + {ts:now|todate,layer:"gate",override:"n3n4_names"}' >> "$AUDIT_LOG" 2>/dev/null
-          exit 0
+          DAEMON_DECIDED=true
         fi
       fi
-      echo "$RESULT" | jq -r '.entities[]? | "  [\(.type)] \(.text)"' 2>/dev/null | head -5 >&2
-      echo "BLOQUEADO [Savia Shield]: PII detectado en fichero publico" >&2
-      echo "$RESULT" | jq -c '. + {ts:now|todate,layer:"gate"}' >> "$AUDIT_LOG" 2>/dev/null
-      exit 2
+      if [[ "$DAEMON_DECIDED" != "true" ]]; then
+        echo "$RESULT" | jq -r '.entities[]? | "  [\(.type)] \(.text)"' 2>/dev/null | head -5 >&2
+        echo "BLOQUEADO [Savia Shield]: PII detectado en fichero publico" >&2
+        echo "$RESULT" | jq -c '. + {ts:now|todate,layer:"gate"}' >> "$AUDIT_LOG" 2>/dev/null
+        exit 2
+      fi
     fi
-    exit 0
+    # Un ALLOW/WARN del daemon nunca omite el clasificador local: el daemon no se autentica y
+    # cualquier proceso en su puerto puede responder ALLOW (P1 fusion8). Solo su BLOCK es definitivo.
   fi
   echo "WARNING [Savia Shield]: el daemon no dio veredicto válido (¿token?); se aplica el fallback regex" >&2
 fi
 
-# Fallback: daemon down — inline regex (path + private skip already done above)
+# Deterministic layer (daemon down, or daemon allowed): inline regex (path + private skip already done above)
 # Whitelist specific sovereignty/shield files
-case "$NORM_PATH" in
-  *scripts/data-sovereignty*|*scripts/ollama-classify*|*scripts/shield-ner*|*scripts/savia-shield*|*scripts/pre-commit-sovereignty*|*scripts/sovereignty-classify*|*tests/test-data-sovereignty*|*docs/propuestas/SE-314*|*config/telemetry-*|*config/classifier/*|*config/sovereignty-thresholds.yaml) exit 0 ;;
-  *hooks/data-sovereignty*|*hooks/ollama-classify*|*hooks/shield-ner*) exit 0 ;;
+case "$DEST_REL" in
+  scripts/data-sovereignty*|scripts/ollama-classify*|scripts/shield-ner*|scripts/savia-shield*|scripts/pre-commit-sovereignty*|scripts/sovereignty-classify*|tests/test-data-sovereignty*|docs/propuestas/SE-314*|config/telemetry-*|config/classifier/*|config/sovereignty-thresholds.yaml) exit 0 ;;
+  .claude/hooks/data-sovereignty*|.claude/hooks/ollama-classify*|.claude/hooks/shield-ner*|hooks/data-sovereignty*|hooks/ollama-classify*|hooks/shield-ner*) exit 0 ;;
 esac
 
 # Helper: block and log
@@ -167,7 +262,8 @@ fi
 # Cross-write: if file exists, combine existing + new content for split detection
 CROSSWRITE_PAT='Server=.*[Pp]assword=|[Pp]assword=.*Server='
 if [[ -f "$FILE_PATH" ]]; then
-  EXISTING=$(head -c 10000 "$FILE_PATH" 2>/dev/null) || true
+  # Fichero entero: con head -c 10000 la mitad escrita antes de ese punto no se cruzaba.
+  EXISTING=$(cat -- "$FILE_PATH" 2>/dev/null) || true
   if [[ -n "$EXISTING" ]]; then
     COMBINED="${EXISTING} ${NORM_CONTENT}"
     if echo "$COMBINED" | grep -qiE "$CROSSWRITE_PAT"; then
@@ -176,12 +272,46 @@ if [[ -f "$FILE_PATH" ]]; then
   fi
 fi
 
-# Base64 decode check: find long base64 blobs and scan decoded content
-if command -v base64 >/dev/null 2>&1; then
-  B64_BLOBS=$(echo "$NORM_CONTENT" | grep -oE '[A-Za-z0-9+/]{40,}={0,2}' | head -3)
+# Base64 decode check: find long base64 blobs and scan decoded content.
+# Todos los bloques (con head -3 un secreto en el cuarto pasaba), en un único proceso: uno por bloque
+# llevaba un lockfile grande o un relleno de miles de bloques hasta el timeout del hook (15 s).
+B64_RE='[A-Za-z0-9+/]{40,}={0,2}'
+B64_SECRET_RE='(jdbc:|mongodb|AKIA[0-9A-Z]{16})'
+B64_MAX_LOOP=1000
+if command -v python3 >/dev/null 2>&1; then
+  B64_VERDICT=$(printf '%s' "$NORM_CONTENT" | python3 -c '
+import base64, binascii, re, sys
+text = sys.stdin.read()
+secret = re.compile(sys.argv[2], re.I)
+for blob in set(re.findall(sys.argv[1], text)):
+    s = blob.rstrip("=")
+    if len(s) % 4 == 1:
+        s = s[:-1]
+    try:
+        raw = base64.b64decode(s + "=" * (-len(s) % 4))
+    except (binascii.Error, ValueError):
+        continue
+    if secret.search(raw.decode("latin-1")):
+        print("hit")
+        sys.exit(0)
+print("ok")
+' "$B64_RE" "$B64_SECRET_RE" 2>/dev/null) || B64_VERDICT=""
+  case "$B64_VERDICT" in
+    ok) ;;
+    hit) block_fallback "base64_credential" ;;
+    *) block_fallback "base64_check_failed" ;;
+  esac
+elif command -v base64 >/dev/null 2>&1; then
+  # Sin python3 de confianza: un proceso por bloque, con tope. Por encima del tope se bloquea en vez de
+  # arriesgarse a agotar el tiempo del hook.
+  B64_BLOBS=$(echo "$NORM_CONTENT" | grep -oE "$B64_RE" | sort -u)
+  B64_COUNT=$(printf '%s\n' "$B64_BLOBS" | grep -c .)
+  if (( B64_COUNT > B64_MAX_LOOP )); then
+    block_fallback "base64_too_many_blocks"
+  fi
   for blob in $B64_BLOBS; do
     DECODED=$(echo "$blob" | base64 -d 2>/dev/null) || continue
-    if echo "$DECODED" | grep -qiE "(jdbc:|mongodb|AKIA[0-9A-Z]{16})"; then
+    if echo "$DECODED" | grep -qiE "$B64_SECRET_RE"; then
       block_fallback "base64_credential"
     fi
   done
@@ -204,7 +334,11 @@ elif echo "$NORM_CONTENT" | grep -qE 'sv=20[0-9]{2}-'; then
 elif echo "$NORM_CONTENT" | grep -qiE -- '-----BEGIN.*PRIV[AEIOU]*TE KEY-----'; then
   block_fallback "private_key"
 elif echo "$NORM_CONTENT" | grep -qE '(192\.168\.[0-9]+\.[0-9]+|10\.[0-9]+\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+)'; then
-  block_fallback "internal_ip"
+  if [[ "$IN_PUBLIC_PROJECT" == "true" ]]; then
+    echo "WARNING [Savia Shield]: IP interna en $FILE_PATH (proyecto público; revisa que sea un dato de ejemplo)" >&2
+  else
+    block_fallback "internal_ip"
+  fi
 fi
 
 # Layer 2: classification (SE-314) for long content that passed regex
@@ -220,13 +354,18 @@ esac
 CLASSIFY="$PROJECT_DIR/scripts/sovereignty-classify.sh"
 DECIDE="$PROJECT_DIR/scripts/sovereignty-decide.sh"
 EMIT="$PROJECT_DIR/scripts/otel-emit.sh"
+# Con el bash que ejecuta este hook: el primero del PATH de confianza puede ser otro (en macOS,
+# /bin/bash 3.2, que no entiende ${x^^} y deja al clasificador sin salida).
+HOOK_BASH="${BASH:-bash}"
 if [[ ${#NORM_CONTENT} -gt 50 ]]; then
   # Fail-closed (L10, F11): sin clasificador o decisor ejecutable = BLOCK.
   if [[ ! -x "$CLASSIFY" ]] || [[ ! -x "$DECIDE" ]]; then
     block_fallback "classifier_unavailable"
   fi
   CLASS_RC=0
-  CLASS_OUT=$(printf '%s' "$NORM_CONTENT" | bash "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
+  # El clasificador lee solo los primeros 20 000 caracteres (su propio tope de contexto); el resto
+  # ya lo han recorrido las regex deterministas de arriba.
+  CLASS_OUT=$(printf '%s' "${NORM_CONTENT:0:20000}" | "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
   # Fail-closed (L10): fallo, sin salida o JSON inválido = BLOCK.
   if [[ "$CLASS_RC" -ne 0 ]] || [[ -z "$CLASS_OUT" ]] || ! echo "$CLASS_OUT" | jq -e . >/dev/null 2>&1; then
     block_fallback "classifier_invalid_output"
@@ -239,18 +378,18 @@ if [[ ${#NORM_CONTENT} -gt 50 ]]; then
       and (.confidence | type == "number" and . >= 0 and . <= 1)' >/dev/null 2>&1; then
     block_fallback "classifier_invalid_schema"
   fi
-  if true; then
+  {
     DEST="n4"; [[ "$IS_N1_DEST" == "true" ]] && DEST="n1"
     DEC_RC=0
-    DEC=$(printf '%s' "$CLASS_OUT" | bash "$DECIDE" --dest "$DEST" 2>/dev/null) || DEC_RC=$?
+    DEC=$(printf '%s' "$CLASS_OUT" | "$HOOK_BASH" "$DECIDE" --dest "$DEST" 2>/dev/null) || DEC_RC=$?
     # Fail-closed (F11): el decisor sale con 1 cuando decide BLOCK (JSON válido);
     # cualquier otro código distinto de 0, o salida != 0 con otra acción, = BLOCK.
-    if [[ "$DEC_RC" -ne 0 ]] && [[ "$(printf '%s' "$DEC" | jq -r '.action // empty' 2>/dev/null)" != "BLOCK" ]]; then
+    if [[ "$DEC_RC" -ne 0 ]] && [[ "$(printf '%s' "$DEC" | jq -r 'if type == "object" then (.action // "") else "" end' 2>/dev/null)" != "BLOCK" ]]; then
       block_fallback "classifier_decider_failed"
     fi
     # Fail-closed (L10): sin defecto permisivo; salida vacía, sin action o
     # desconocida se trata como BLOCK (ver rama final del case).
-    ACTION=$(printf '%s' "$DEC" | jq -r '.action // empty' 2>/dev/null)
+    ACTION=$(printf '%s' "$DEC" | jq -r 'if type == "object" then (.action // "") else "" end' 2>/dev/null) || ACTION=""
     REASON=$(printf '%s' "$DEC" | jq -r '.reason // ""' 2>/dev/null)
     LABEL=$(printf '%s' "$CLASS_OUT" | jq -r '.label // ""' 2>/dev/null)
     CONF=$(printf '%s' "$CLASS_OUT" | jq -r '.confidence // 0' 2>/dev/null)
@@ -294,7 +433,7 @@ if [[ ${#NORM_CONTENT} -gt 50 ]]; then
         block_fallback "classifier_invalid_action"
         ;;
     esac
-  fi
+  }
 fi
 
 exit 0

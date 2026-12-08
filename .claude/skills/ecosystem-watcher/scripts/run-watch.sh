@@ -38,6 +38,13 @@ docs_failed=0
 parse_repos() {
   awk '/^repos:/{flag=1; next} /^[a-z]/{flag=0} flag && /github:/{gsub(/.*github: */,""); print}' "$LIST"
 }
+parse_manifest_repos() {  # repos con `manifest_signals: true` (SPEC-146, enmienda 2026-12-01)
+  awk '/^repos:/{flag=1; next} /^[a-z]/{flag=0}
+       flag && /^  - github:/{cur=$3}
+       flag && /manifest_signals: *true/{print cur}' "$LIST"
+}
+MANIFEST_REPOS=" $(parse_manifest_repos | tr '\n' ' ') "
+MARKETPLACE_WATCH="$REPO_ROOT/scripts/ecosystem-marketplace-watch.sh"
 parse_docs() {
   awk '/^docs:/{flag=1; next} /^[a-z]/{flag=0} flag && /url:/{gsub(/.*url: */,""); print}' "$LIST"
 }
@@ -70,6 +77,10 @@ for repo in $(parse_repos); do
     else
       echo "- commits since $SINCE: **$commits**" >> "$REPORT"
       [[ -n "$releases" ]] && echo "- new releases: $releases" >> "$REPORT"
+      # Catálogos de plugins: commits y señales de licencia/permisos/telemetría.
+      if [[ "$MANIFEST_REPOS" == *" $repo "* && -f "$MARKETPLACE_WATCH" ]]; then
+        bash "$MARKETPLACE_WATCH" "$repo" "$SINCE" >> "$REPORT"
+      fi
       # Save snapshot
       snap_file="$SNAP_DIR/$(echo "$repo" | tr '/' '-')-$RUN_YM.md"
       gh api "repos/$repo" --jq '{stars: .stargazers_count, forks: .forks_count, updated: .updated_at, topics: .topics}' > "$snap_file" 2>/dev/null || true

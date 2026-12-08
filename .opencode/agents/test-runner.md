@@ -6,6 +6,7 @@ description: >
   valida que todos pasan, verifica cobertura contra umbral mínimo (TEST_COVERAGE_MIN_PERCENT).
   Si tests fallan, delega a dotnet-developer. Si cobertura insuficiente, orquesta architect,
   business-analyst y dotnet-developer para diseñar e implementar tests necesarios.
+  Usar tras cada cambio de código ya guardado.
 tools:
   bash: true
   read: true

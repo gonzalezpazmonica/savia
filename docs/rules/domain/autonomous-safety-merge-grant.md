@@ -15,8 +15,10 @@ Savia solo emite el grant cuando la operadora lo pide **expresamente**; nunca se
 auto-concede (`source != self`). El grant vale para **un** PR o tarea y se
 **consume** tras el merge (one-shot, TTL 6h por defecto). Si la operadora es la única colaboradora,
 puede revisar y mergear sus PRs sin un reviewer distinto. Para tier 1/2, el
-grant permite merge tras CI y gates; tier 3/4 exige revisión humana explícita
-del PR concreto (SE-362).
+grant permite merge tras CI y gates; tier 3 exige revisión humana explícita
+del PR concreto (SE-362). `push-pr.sh --merge` rechaza tier ≥ 3: tier 4 no
+núcleo solo se fusiona por `merge-sprint.sh` con OK de parte tercera, y el
+núcleo de gobernanza solo lo fusiona la operadora (SE-362, enmienda 2026-12-01).
 
 El flujo, en tres pasos (el grant firma la cabeza **definitiva** del PR):
 
