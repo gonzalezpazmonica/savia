@@ -103,7 +103,7 @@ gate_of() { echo "$output" | jq -r .gate; }
   [[ "$output" == *"empuja"* || "$output" == *"firma"* ]]
 }
 
-@test "G2 GitHub: el correo noreply de git del agente (id+login@users.noreply.github.com) bloquea" {
+@test "G2 GitHub: el correo noreply de git del agente (formato id+login del dominio noreply de GitHub) bloquea" {
   prefs "@cuenta-git"; fake_gh_perm cuenta-git write
   git -C "$W" config user.email "12345+cuenta-git@users.noreply.github.com"
   gate

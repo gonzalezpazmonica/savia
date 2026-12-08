@@ -77,7 +77,7 @@ sesión de `gh` de la máquina. Para poder rechazarla, G2 la reúne de tres siti
   empuja con una cuenta aparte. Un handle declarado ahí se rechaza siempre.
 - La cuenta con la que `gh` está autenticado (`gh api user`), que es la que
   empuja.
-- El login de un correo noreply de git (`id+login@users.noreply.github.com`).
+- El login de un correo noreply de git (`<id>+<login>` en el dominio noreply de GitHub).
 
 ### La operadora única
 
