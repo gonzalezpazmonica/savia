@@ -48,8 +48,11 @@ run_hook() {
   [ "$status" -eq 2 ]
 }
 
-@test "P1-1: un push normal con -C dentro de un echo con tuberia pasa" {
+@test "P1-1: un push normal con -C dentro de un echo con tuberia bloquea (lista de permitidos, PR #1775)" {
   run_hook "$PUSH_HOOK" "echo 'git -C /tmp/x push origin feat' | sh"
+  [ "$status" -eq 2 ]
+  # la forma literal con -C sí pasa
+  run_hook "$PUSH_HOOK" "git -C /tmp/x push origin agent/feat"
   [ "$status" -eq 0 ]
 }
 

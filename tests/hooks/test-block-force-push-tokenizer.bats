@@ -5,6 +5,11 @@
 # Tercera variante de la misma clase (refspec, echo canalizado, opciones entre comillas): se cierra la clase con
 # un tokenizador de shell sobre la orden y sobre el texto que se pasa a sh/bash/eval/echo canalizado.
 # Misma tabla de casos en el hook bash (.claude y .opencode) y en el puerto TS.
+#
+# PR #1775, 2026-12-08: block-force-push pasa a LISTA DE PERMITIDOS (test-block-force-push-allowlist.bats). Estas
+# pruebas se quedan como regresión: lo que bloqueaba sigue bloqueando (ahora por no estar en la lista) y lo que
+# pasaba con «push» en el texto (menciones, pushes fuera de la forma literal) ahora bloquea. Política nueva: los
+# agentes hacen push solo con ramas literales agent/… y sin análisis de shell.
 
 setup() {
   TMPDIR=$(mktemp -d)
@@ -90,10 +95,12 @@ expect() {
     "git -c a='b c push origin x"
 }
 
-@test "legitimo: pushes a ramas agent/ y opciones globales con valores compuestos pasan" {
+@test "politica nueva: solo la forma literal de la lista pasa; el resto con push bloquea" {
   expect 0 \
     "git push origin HEAD:agent/x" \
     "git push -u origin agent/x" \
+    'git -C /ruta push origin agent/x'
+  expect 2 \
     "git -c core.x=y push origin agent/x" \
     "git -c user.name='x y' push origin feature" \
     'git -C "/ruta con espacios" push origin agent/x' \
@@ -104,10 +111,16 @@ expect() {
     "git push origin feature/main"
 }
 
-@test "legitimo: menciones sin ejecutar y mensajes de commit no se confunden con órdenes" {
-  expect 0 \
+@test "politica nueva: una mencion de push, aunque no se ejecute, tambien bloquea; sin push pasa" {
+  expect 2 \
     "echo \"git -c user.name='x y' push --force origin feature\"" \
     "git commit -m \"don't push\"" \
+    "git commit -m \"\$(cat <<'EOF'
+it's a plain message about push
+EOF
+)\"" \
+    "git log --oneline -n 3 # nota: push"
+  expect 0 \
     "git commit -m \"\$(cat <<'EOF'
 it's a plain message
 EOF
@@ -140,7 +153,8 @@ EOF
     'sh <<< "git push -f"' \
     "bash <<< 'git -c a=\"b c\" push --force origin x'" \
     'zsh <<< "git push origin :main"'
-  expect 0 \
+  # Politica nueva (lista de permitidos): con push en el texto solo pasa la forma literal; aqui ninguna lo es.
+  expect 2 \
     'sh <<< "git push origin agent/x"' \
     'cat <<< "git push -f"'
 }
@@ -153,30 +167,22 @@ EOF
     'env --split-string="git push -f"' \
     '"$(which git)" push -f' \
     '`which git` push --force'
-  expect 0 \
+  expect 2 \
     'env -S "git push origin agent/x"' \
-    '"$(which git)" push origin agent/x' \
+    '"$(which git)" push origin agent/x'
+  expect 0 \
     'env FOO=1 git status'
 }
 
-# P2-3: casos legitimos que la ronda anterior quito del test sin motivo. El hook bash los deja pasar; el respaldo
-# de regex del puerto TS ya los bloqueaba en la base (asimetria previa PAR-tsonly, no un recorte de esta rama).
-@test "r1 P2-3: menciones en mensajes de commit pasan en bash; asimetria TS declarada" {
-  local c1='git commit -m "mención de git push --force en texto"'
-  local c2="git commit -m \"\$(cat <<'EOF'
+# P2-3: menciones de push en mensajes de commit. Antes el hook bash las dejaba pasar y el TS podia ser mas estricto
+# (asimetria PAR-tsonly). Con la lista de permitidos la asimetria desaparece: los tres bloquean por contener «push».
+@test "r1 P2-3: menciones de push en mensajes de commit bloquean igual en bash y TS (sin asimetria)" {
+  expect 2 \
+    'git commit -m "mención de git push --force en texto"' \
+    "git commit -m \"\$(cat <<'EOF'
 it's a message about git push -f
 EOF
 )\""
-  [[ "$(bash_code .claude/hooks "$c1")" == 0 ]]
-  [[ "$(bash_code .opencode/hooks "$c1")" == 0 ]]
-  [[ "$(bash_code .claude/hooks "$c2")" == 0 ]]
-  [[ "$(bash_code .opencode/hooks "$c2")" == 0 ]]
-  if [[ -n "$TS_RUNTIME" ]]; then
-    # PAR-tsonly: el TS puede ser mas estricto aqui (base bd986bfbf); que deje de serlo es mejora, no fallo.
-    # Solo se admite 0 o 2: cualquier otro codigo (caida del runtime) rompe.
-    [[ "$(ts_code "$c1")" =~ ^[02]$ ]]
-    [[ "$(ts_code "$c2")" =~ ^[02]$ ]]
-  fi
 }
 
 # Revision r1 (sobre 5ecddfe4b) P1-1: una comilla invertida literal (entre comillas simples, escapada o en el cuerpo
@@ -214,33 +220,11 @@ EOF'
     'X=1 $(echo git) push -f' \
     'env -iS "git push -f"' \
     'env -vS "git push -f"'
-  expect 0 \
+  expect 2 \
     '$(which git) push origin agent/x' \
     'env -iS "git push origin agent/x"' \
     'echo $(date) push -f'
 }
 
-# P2-4: el hook bash falla cerrado si el analizador no se puede ejecutar o falla.
-fake_hooks() { # dir: copia del hook con enlaces a lib
-  mkdir -p "$1/lib"
-  cp "$REPO_ROOT/.claude/hooks/block-force-push.sh" "$1/"
-  local f
-  for f in "$REPO_ROOT"/.claude/hooks/lib/*; do ln -sf "$f" "$1/lib/$(basename "$f")"; done
-}
-
-@test "r1 P2-4: si el analizador sale con error distinto de 2, bloquea" {
-  fake_hooks "$TMPDIR/h"
-  rm -f "$TMPDIR/h/lib/git-guard-shellparse.py"
-  printf 'import sys\nsys.exit(1)\n' >"$TMPDIR/h/lib/git-guard-shellparse.py"
-  jq -nc '{tool_name: "Bash", tool_input: {command: "git status"}}' >"$TMPDIR/in.json"
-  run bash "$TMPDIR/h/block-force-push.sh" <"$TMPDIR/in.json"
-  [ "$status" -eq 2 ]
-}
-
-@test "r1 P2-4: sin el analizador, bloquea" {
-  fake_hooks "$TMPDIR/h"
-  rm -f "$TMPDIR/h/lib/git-guard-shellparse.py"
-  jq -nc '{tool_name: "Bash", tool_input: {command: "git status"}}' >"$TMPDIR/in.json"
-  run bash "$TMPDIR/h/block-force-push.sh" <"$TMPDIR/in.json"
-  [ "$status" -eq 2 ]
-}
+# P2-4 (el hook bash falla cerrado si el analizador no se puede ejecutar) ya no aplica: el analizador de shell se
+# retiro con la lista de permitidos. No hay nada que ejecutar ni que pueda fallar (el hook es una regex literal).

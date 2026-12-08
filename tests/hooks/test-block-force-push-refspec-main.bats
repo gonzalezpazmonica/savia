@@ -76,9 +76,12 @@ expect() {
     "sh -c 'git push origin x:refs/heads/main'"
 }
 
-@test "legitimo: refspec a una rama agent/ o a ramas con main en el nombre pasa" {
+@test "legitimo: solo el refspec literal a una rama agent/ pasa; el resto (echo canalizado, otras ramas) bloquea" {
   expect 0 \
     "git push origin HEAD:agent/foo" \
+    "git push origin 0123abc:refs/heads/agent/main-x"
+  # lista de permitidos (PR #1775, 2026-12-08): un echo canalizado a sh no encaja aunque el destino sea válido.
+  expect 2 \
     "echo 'git push origin HEAD:agent/foo' | sh" \
     "echo 'git push origin HEAD:feature/main' | sh" \
     "echo 'git push origin HEAD:main-fix' | sh" \

@@ -35,14 +35,14 @@ test("blockForcePush: blocks git rebase origin/main", async () => {
 
 // ── Should ALLOW ─────────────────────────────────────────────────────────────
 
-test("blockForcePush: allows --force-with-lease to feature branch", async () => {
+test("blockForcePush: blocks --force-with-lease even to an agent branch (allowlist, PR #1775)", async () => {
   const input = { tool: "bash", args: { command: "git push origin agent/my-feature --force-with-lease" } };
-  await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+  await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
 });
 
-test("blockForcePush: allows --force-with-lease with refspec to feature branch", async () => {
+test("blockForcePush: blocks --force-with-lease with refspec (allowlist, PR #1775)", async () => {
   const input = { tool: "bash", args: { command: "git push origin agent/local-branch:agent/remote-branch --force-with-lease" } };
-  await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+  await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
 });
 
 test("blockForcePush: allows normal push to feature branch", async () => {
@@ -59,9 +59,9 @@ test("blockForcePush: silent on empty input", async () => {
   await expect(blockForcePush({} as any, {} as any)).resolves.toBeUndefined();
 });
 
-test("blockForcePush: allows git push without force flags", async () => {
+test("blockForcePush: blocks a push to a non-agent branch (allowlist, PR #1775)", async () => {
   const input = { tool: "bash", args: { command: "git push origin feature/my-branch" } };
-  await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+  await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
 });
 
 // ── SE-453 S2: paridad con el hook bash ─────────────────────────────────────
@@ -76,9 +76,9 @@ test("blockForcePush: blocks git commit --amend (as the bash hook does)", async 
   await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
 });
 
-test("blockForcePush: allows push to a branch whose name starts with main", async () => {
+test("blockForcePush: blocks push to a branch whose name starts with main (not agent/…)", async () => {
   const input = { tool: "bash", args: { command: "git push origin main-fix" } };
-  await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+  await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
 });
 
 // ── Revisión de seguridad #1348 (P1-1, P2-1): formas que el TS sin ancla de main bloqueaba ──
@@ -98,7 +98,7 @@ for (const command of [
   });
 }
 
-for (const command of ["su -c 'git status'", "ssh host git status", "git push -u origin feat", "find . -exec git status \\;"]) {
+for (const command of ["su -c 'git status'", "ssh host git status", "git push -u origin agent/feat", "find . -exec git status \\;"]) {
   test(`blockForcePush: allows ${command}`, async () => {
     const input = { tool: "bash", args: { command } };
     await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
@@ -125,7 +125,7 @@ for (const command of [
   });
 }
 
-for (const command of ["pkexec git status", "chroot / git push origin feat", "script -qc 'git status' /dev/null"]) {
+for (const command of ["pkexec git status", "chroot / git status", "script -qc 'git status' /dev/null"]) {
   test(`blockForcePush: allows ${command}`, async () => {
     const input = { tool: "bash", args: { command } };
     await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
@@ -158,9 +158,9 @@ for (const command of [
   "printf 'git push --force origin feat\\n'",
   "echo 'git push -f origin feat' || true",
 ]) {
-  test(`blockForcePush: allows ${JSON.stringify(command)}`, async () => {
+  test(`blockForcePush: blocks (mention contains push, allowlist PR #1775) ${JSON.stringify(command)}`, async () => {
     const input = { tool: "bash", args: { command } };
-    await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
   });
 }
 
@@ -191,9 +191,9 @@ for (const command of [
   "printf '%s\\n' 'git push -f origin feat'",
   "echo 'git push --force-with-lease, nunca git push -f' && true",
 ]) {
-  test(`blockForcePush (r2): allows ${JSON.stringify(command)}`, async () => {
+  test(`blockForcePush (r2): blocks (mention contains push, allowlist PR #1775) ${JSON.stringify(command)}`, async () => {
     const input = { tool: "bash", args: { command } };
-    await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
   });
 }
 
@@ -231,9 +231,9 @@ for (const command of [
 }
 
 for (const command of ["echo \"no uses git push --force\"", "echo 'git push -f x' && ls", "echo 'git push -f x' || true"]) {
-  test(`blockForcePush (r3): allows ${JSON.stringify(command)}`, async () => {
+  test(`blockForcePush (r3): blocks (mention contains push, allowlist PR #1775) ${JSON.stringify(command)}`, async () => {
     const input = { tool: "bash", args: { command } };
-    await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
   });
 }
 
@@ -289,7 +289,9 @@ test("blockForcePush (f11 P1-1): lease con --all y -C cuenta como push a main", 
   await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
 });
 
-test("blockForcePush (f11 P1-1): un push normal con -C en echo | sh pasa", async () => {
+test("blockForcePush (f11 P1-1): un push normal con -C en echo | sh bloquea; la forma literal pasa", async () => {
   const input = { tool: "bash", args: { command: "echo 'git -C /tmp/x push origin feat' | sh" } };
-  await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+  await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  const ok = { tool: "bash", args: { command: "git -C /tmp/x push origin agent/feat" } };
+  await expect(blockForcePush(ok as any, {} as any)).resolves.toBeUndefined();
 });
