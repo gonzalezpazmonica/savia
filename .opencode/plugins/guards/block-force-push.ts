@@ -188,12 +188,10 @@ const XARGS_WORD = /(?:^|[^A-Za-z0-9_.-])(?:xargs|parallel)(?:\s|$)/;
 // the `i` flag. The `-c` must be a GLOBAL option (only options before the subcommand), so `git diff -c alias.ts` or
 // `git grep -c alias.` are not blocked (r2 P2-4). Config read from a file (`-c include.path=`, `GIT_CONFIG_GLOBAL`,
 // `GIT_CONFIG_SYSTEM`, `git config … alias.`) can also define an alias (r2 P2-2).
-const GOPT_VAL = String.raw`(?:"[^"]*"|'[^']*'|\S+)`;
-const GOPT = String.raw`(?:-[Cc]\s+${GOPT_VAL}|--(?:git-dir|work-tree|namespace|super-prefix|config-env)\s+${GOPT_VAL}|-\S+)`;
-const GIT_ALIAS = new RegExp(
-  String.raw`(?:(?:^|[^A-Za-z0-9_.-])git(?:\s+${GOPT})*\s+-c\s*|--config-env[\s=]+|GIT_CONFIG_KEY_\d+=)['"]?(?:alias|include|includeif)\.`,
-  "i",
-);
+// No regex with a nested quantifier over the options (`(?:\s+(?:-c\s+\S+|-\S+))*` reads `-c -a` two ways and
+// backtracks exponentially in V8): the global options are walked linearly, one token at a time, in gitSubLiteral.
+const GIT_ALIAS = /(?:--config-env[\s=]+|GIT_CONFIG_KEY_\d+=)['"]?(?:alias|include|includeif)\./i;
+const GIT_OPT_ALIAS = /^\s*-c\s*['"]?(?:alias|include|includeif)\./i;
 const GIT_CONFIG_FILE = /GIT_CONFIG_(?:GLOBAL|SYSTEM)=|(?:^|[^A-Za-z0-9_.-])git(?:\s+-\S+)*\s+config\s[^\n]*\balias\./i;
 const GIT_CONFIG_PARAMS = /GIT_CONFIG_PARAMETERS/;
 
@@ -209,6 +207,7 @@ function gitSubLiteral(text: string): boolean {
     for (;;) {
       const o = GIT_OPT_ARG.exec(rest) ?? GIT_OPT.exec(rest);
       if (!o) break;
+      if (GIT_OPT_ALIAS.test(o[0])) return false; // `-c alias.x=…` as a GLOBAL option (before the subcommand)
       rest = rest.slice(o[0].length);
     }
     const sm = GIT_SUB.exec(rest);
