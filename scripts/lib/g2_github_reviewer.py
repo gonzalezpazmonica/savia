@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """g2_github_reviewer.py — G2 de pre-tribunal-gates.sh: la revisora la avala GitHub.
 
-Uso: g2_github_reviewer.py HANDLE REPO_DIR
+Uso: g2_github_reviewer.py HANDLE REPO_DIR NONCE
 
 La autoridad de la revisora no sale de un fichero local (el agente corre con el mismo
 UID y lo puede escribir): sale del permiso que GitHub da a ese handle sobre este
@@ -23,6 +23,12 @@ Acepta solo si, en este orden:
      operadora que es a la vez autora y revisora (Regla 8) no queda bloqueada, pero una
      cuenta aparte del agente con write sí.
 
+Al aceptar imprime, como última línea, `G2_OK nonce=<NONCE> login=<login de GitHub>
+permission=<permiso>`. La puerta genera el NONCE aleatorio y solo cree al validador si
+esa línea aparece con su nonce y el login esperado: un rc 0 sin ella es un rechazo (un
+sustituto que sale con 0 sin ejecutar nada no prueba nada). git y gh se llaman por ruta
+absoluta (G2_GH / G2_GIT, o /usr/bin, /usr/local/bin, /opt/homebrew/bin), nunca por PATH.
+
 Falla cerrado: sin red, sin gh, sin autenticación, con 404, con una respuesta que no se
 entiende o con una lista de colaboradores truncada. Sin caché. Salida: una línea con el
 motivo en stdout; sale 0 si acepta y 1 si no.
@@ -33,7 +39,6 @@ coherencia, no contención (ver docs/migracion-revisora-fuera-workspace.md).
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 
@@ -45,6 +50,8 @@ REMOTE_RE = re.compile(
     r"^(?:https://(?:[^@/]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)"
     r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$"
 )
+NONCE_RE = re.compile(r"^[0-9a-f]{16,64}$")
+TOOL_DIRS = ("/usr/bin", "/usr/local/bin", "/opt/homebrew/bin")
 NOREPLY_RE = re.compile(r"^(?:[0-9]+\+)?([A-Za-z0-9-]+)@users\.noreply\.github\.com$", re.I)
 
 
@@ -55,7 +62,23 @@ def block(msg):
 
 def ok(msg):
     print(msg)
+    print("G2_OK nonce=%s login=%s permission=%s" % (VERDICT["nonce"], VERDICT["login"], VERDICT["perm"]))
     sys.exit(0)
+
+
+VERDICT = {"nonce": "", "login": "", "perm": ""}
+
+
+def tool(name):
+    """Ruta absoluta de un ayudante (G2_<NAME> o directorios fijos), jamás por PATH. None si no hay."""
+    forced = os.environ.get("G2_" + name.upper(), "")
+    if forced:
+        return forced if os.path.isabs(forced) and os.path.isfile(forced) and os.access(forced, os.X_OK) else None
+    for d in TOOL_DIRS:
+        c = os.path.join(d, name)
+        if os.path.isfile(c) and os.access(c, os.X_OK):
+            return c
+    return None
 
 
 def run(argv, cwd=None):
@@ -94,7 +117,8 @@ def agent_identities(repo_dir):
         if x
     }
     implied = set()
-    r = run(["git", "-C", repo_dir, "config", "user.email"])
+    git = tool("git")
+    r = run([git, "-C", repo_dir, "config", "user.email"]) if git else None
     if r is not None and r.returncode == 0:
         m = NOREPLY_RE.match(r.stdout.strip())
         if m:
@@ -105,10 +129,13 @@ def agent_identities(repo_dir):
 def main():
     raw = sys.argv[1] if len(sys.argv) > 1 else ""
     repo_dir = sys.argv[2] if len(sys.argv) > 2 else "."
+    nonce = sys.argv[3] if len(sys.argv) > 3 else ""
     handle = raw.strip().strip("\"'")
     if handle.startswith("@"):
         handle = handle[1:]
 
+    if not NONCE_RE.match(nonce):
+        block("falta el nonce de la puerta (3.er argumento, 16-64 hex); sin él no hay veredicto verificable.")
     # 1-2. El handle, antes de tocar nada.
     if not handle:
         block("el handle de la revisora está vacío; ponlo en ~/.savia/preferences.yaml (autonomous_reviewer).")
@@ -124,16 +151,17 @@ def main():
         block("%s es la identidad declarada del agente (SAVIA_AGENT_IDENTITY); el agente no se revisa a sí mismo." % handle)
 
     # 4. owner/repo del remoto origin.
-    r = run(["git", "-C", repo_dir, "remote", "get-url", "origin"])
+    git = tool("git")
+    r = run([git, "-C", repo_dir, "remote", "get-url", "origin"]) if git else None
     m = REMOTE_RE.match(r.stdout.strip()) if r is not None and r.returncode == 0 else None
     if not m:
         block("no hay remoto origin de GitHub del que sacar owner/repo; sin él no se puede preguntar a GitHub.")
     owner, repo = m.group(1), m.group(2)
 
     # 5. gh instalado y autenticado.
-    gh = shutil.which("gh")
+    gh = tool("gh")
     if not gh:
-        block("gh (GitHub CLI) no está instalado o no está en PATH; sin él no se puede validar el permiso en GitHub.")
+        block("gh (GitHub CLI) no está instalado en una ruta absoluta (G2_GH, /usr/bin, /usr/local/bin, /opt/homebrew/bin); sin él no se puede validar el permiso en GitHub.")
     me, why = gh_api(gh, "user")
     if not isinstance(me, dict) or not isinstance(me.get("login"), str):
         if why == "auth":
@@ -149,15 +177,22 @@ def main():
         block("no se pudo consultar el permiso de %s en GitHub (sin red, sin autenticación o sin acceso al repositorio)." % handle)
     if not isinstance(resp, dict):
         block("respuesta de GitHub ilegible para el permiso de %s." % handle)
-    user = resp.get("user") if isinstance(resp.get("user"), dict) else {}
-    if str(user.get("type", "")).lower() == "bot" or str(user.get("login", "")).lower().endswith("[bot]"):
+    user = resp.get("user")
+    if not isinstance(user, dict) or not isinstance(user.get("login"), str) or not user["login"] \
+            or not isinstance(user.get("type"), str) or not user["type"]:
+        block("la respuesta de GitHub para %s no trae user.login y user.type como texto; esquema incompleto." % handle)
+    if user["type"].lower() == "bot" or user["login"].lower().endswith("[bot]"):
         block("%s es una cuenta bot en GitHub; la revisora tiene que ser una persona." % handle)
-    if user.get("login") and str(user["login"]).lower() != low:
-        block("GitHub contesta por otra cuenta (%s) y no por %s." % (re.sub(r"[^A-Za-z0-9-]", "?", str(user["login"])), handle))
+    if user["type"].lower() != "user":
+        block("GitHub da a %s un tipo de cuenta inesperado; hace falta type User." % handle)
+    if user["login"].lower() != low:
+        block("GitHub contesta por otra cuenta (%s) y no por %s." % (re.sub(r"[^A-Za-z0-9-]", "?", user["login"]), handle))
     perm = resp.get("permission")
-    if perm not in WRITE_PERMS:
+    if not isinstance(perm, str) or perm not in WRITE_PERMS:
         shown = perm if isinstance(perm, str) and re.fullmatch(r"[a-z]{1,16}", perm) else "desconocido"
         block("%s tiene permiso %s en %s/%s; hace falta write, maintain o admin." % (handle, shown, owner, repo))
+
+    VERDICT.update(nonce=nonce, login=user["login"], perm=perm)
 
     # 7. Identidad con la que el agente firma o empuja: solo la operadora única.
     implied.add(push_login)

@@ -141,13 +141,41 @@ fi
     emit_result "G2" "BLOCK" "AUTONOMOUS_REVIEWER unresolvable — cannot proceed without reviewer"
     exit 1
   fi
-  if ! command -v python3 >/dev/null 2>&1 || [[ ! -f "$G2_GITHUB_REVIEWER" ]]; then
-    emit_result "G2" "BLOCK" "falta python3 o g2_github_reviewer.py junto a la puerta: no se puede validar la revisora en GitHub"
+  # Los ayudantes de G2 se llaman por ruta absoluta, nunca por PATH (un sustituto que sale
+  # con 0 sin ejecutar nada daría G2 por aprobado). G2_PYTHON puede fijar otra ruta absoluta.
+  g2_py="${G2_PYTHON:-}"
+  if [[ -z "$g2_py" ]]; then
+    for c in /usr/bin/python3 /usr/local/bin/python3 /opt/homebrew/bin/python3; do
+      [[ -x "$c" ]] && { g2_py="$c"; break; }
+    done
+  fi
+  if [[ "$g2_py" != /* || ! -f "$g2_py" || ! -x "$g2_py" || ! -f "$G2_GITHUB_REVIEWER" ]]; then
+    emit_result "G2" "BLOCK" "falta un python3 por ruta absoluta o g2_github_reviewer.py junto a la puerta: no se puede validar la revisora en GitHub"
     exit 1
   fi
+  # Nonce aleatorio por ejecución: el validador debe devolverlo en su línea de veredicto.
+  g2_nonce=""
+  [[ -x /usr/bin/od ]] && g2_nonce=$(/usr/bin/od -An -N16 -tx1 /dev/urandom 2>/dev/null)
+  g2_nonce="${g2_nonce//[[:space:]]/}"
+  while [[ ${#g2_nonce} -lt 32 ]]; do g2_nonce+=$(printf '%04x' "$RANDOM"); done
+  g2_nonce="${g2_nonce:0:32}"
   # El handle va como argumento (nunca por shell); el validador lo comprueba antes de tocar nada.
-  g2_msg=$(python3 -I "$G2_GITHUB_REVIEWER" "$reviewer_bare" "$_PTG_DIR" 2>/dev/null); g2_rc=$?
-  if [[ "$g2_rc" -ne 0 ]]; then
+  g2_msg=$("$g2_py" -I "$G2_GITHUB_REVIEWER" "$reviewer_bare" "$_PTG_DIR" "$g2_nonce" 2>/dev/null); g2_rc=$?
+  g2_login_want="${reviewer_bare#@}"
+  g2_verdict=0
+  if [[ "$g2_rc" -eq 0 ]]; then
+    while IFS= read -r g2_line; do
+      if [[ "$g2_line" =~ ^G2_OK\ nonce=([0-9a-f]{32})\ login=([A-Za-z0-9-]+)\ permission=(write|maintain|admin)$ ]] \
+         && [[ "${BASH_REMATCH[1]}" == "$g2_nonce" ]] \
+         && [[ "${BASH_REMATCH[2],,}" == "${g2_login_want,,}" ]]; then
+        g2_verdict=1
+      fi
+    done <<< "$g2_msg"
+    if [[ "$g2_verdict" -ne 1 ]]; then
+      emit_result "G2" "BLOCK" "el validador de GitHub salio con 0 sin linea de veredicto valida (nonce y login): no se da por ejecutado"
+      exit 1
+    fi
+  else
     # Sin comillas, barras ni saltos de línea: el motivo va dentro de un JSON.
     g2_msg=$(printf '%s' "${g2_msg:-el validador de GitHub fallo sin mensaje}" | tr -d '"\\' | tr '\n\r\t' '   ')
     emit_result "G2" "BLOCK" "$g2_msg"
