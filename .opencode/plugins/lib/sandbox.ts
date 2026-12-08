@@ -12,12 +12,16 @@ type Guard = (input: any, output: any) => Promise<void>;
 /** La orden dentro de un envoltorio limpio de sandbox; si no lo es, la orden tal cual. */
 export function unwrapSandbox(cmd: string): string {
   if (!cmd.trimStart().startsWith("bwrap ")) return cmd;
-  const i = cmd.lastIndexOf(" -c '");
-  if (i < 0) return cmd;
-  const rest = cmd.slice(i + 5);
-  const j = rest.lastIndexOf("'");
+  // Última opción `-c`/`-lc`/`-ec`… seguida de una comilla simple o doble (HOLD f11 P1-2: `bash -c "sudo x"`).
+  let last: RegExpExecArray | null = null;
+  for (const m of cmd.matchAll(/\s-[A-Za-z]*c\s+(['"])/g)) last = m;
+  if (!last) return cmd;
+  const quote = last[1];
+  const rest = cmd.slice(last.index! + last[0].length);
+  const j = rest.lastIndexOf(quote);
   if (j <= 0 || !/^[\\"\s]*$/.test(rest.slice(j + 1))) return cmd;
-  return rest.slice(0, j).replaceAll("'\\''", "'");
+  const inner = rest.slice(0, j);
+  return quote === "'" ? inner.replaceAll("'\\''", "'") : inner.replace(/\\(["\\$`])/g, "$1");
 }
 
 export async function runGuardsOnVariants(guards: readonly Guard[], input: any, output: any): Promise<void> {

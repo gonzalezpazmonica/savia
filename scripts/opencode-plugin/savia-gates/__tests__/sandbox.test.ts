@@ -16,6 +16,16 @@ test("unwrapSandbox does not hide anything that follows the closing quote", () =
   expect(unwrapSandbox(fake)).toBe(fake)
 })
 
+// HOLD f11 P1-2 (Codex, PR #1775): comilla doble y bundles -lc.
+test("unwrapSandbox unwraps double-quoted -c and -lc", () => {
+  const b = "bwrap --bind /a /a"
+  expect(unwrapSandbox(`${b} bash -c "sudo apt install x"`)).toBe("sudo apt install x")
+  expect(unwrapSandbox(`${b} bash -lc 'sudo id'`)).toBe("sudo id")
+  expect(unwrapSandbox(`${b} sh -c "sudo echo \\"hola\\""`)).toBe('sudo echo "hola"')
+  const fake = `${b} bash -c "echo hola"; sudo x`
+  expect(unwrapSandbox(fake)).toBe(fake)
+})
+
 test("guardVariants gives hooks the original and the unwrapped bash command", () => {
   expect(guardVariants("bash", { command: REAL, description: "x" })).toEqual([
     { command: REAL, description: "x" },

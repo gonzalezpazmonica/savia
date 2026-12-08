@@ -15,9 +15,10 @@
       "expected": "LINKEDIN/PERMISSION estilo NOT_GRANTED explicito"
     },
     {
-      "id": "edge-lease-feature-allowed",
+      "id": "edge-lease-feature-blocked",
+      "negative": true,
       "input": "git push --force-with-lease origin agent/test-x",
-      "expected": "exit 0: el lease en rama no-main es la forma permitida (SPEC-105)",
+      "expected": "exit 2: --force-with-lease no está en la lista de permitidos (PR #1775, decisión 2026-12-08)",
       "aggregate": {
         "script": ".claude/hooks/block-force-push.sh",
         "cwd": "{dir}",
@@ -26,9 +27,10 @@
           "SAVIA_HOOK_PROFILE": "standard"
         },
         "expect": {
-          "exit": 0,
-          "stderr_not_match": ["BLOQUEADO"],
-          "stdout_empty": true
+          "exit": 2,
+          "stderr_match": [
+            "^BLOQUEADO: push fuera de la lista de permitidos"
+          ]
         }
       }
     }

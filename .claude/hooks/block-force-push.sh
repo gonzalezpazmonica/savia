@@ -1,6 +1,6 @@
 #!/bin/bash
 set -uo pipefail
-# block-force-push.sh — Bloquea git push --force y commits directos a main
+# block-force-push.sh — Lista de permitidos para el push; bloquea además amend y reset --hard
 # Usado por: commit-guardian (PreToolUse hook)
 # Profile tier: security
 
@@ -36,8 +36,120 @@ if [ -z "$COMMAND" ]; then
   exit 0
 fi
 
-# Continuaciones: una barra invertida impar al final de línea une la siguiente (`git push origin \⏎main`
-# ejecuta un push a main). grep evalúa línea a línea, así que se evalúan las líneas tal cual y, además, la
+# ── Lista de permitidos para `push` (PR #1775; decisión de la operadora, 2026-12-08, tras siete rondas) ─────────
+# El análisis de órdenes (tokenizador, eval, sh -c, tuberías, lectores de la entrada estándar) no se cierra nunca:
+# cada parche abría una variante. Se sustituye por una puerta literal, cerrada por construcción:
+#   1. Disparador amplio y barato: la orden se examina si su texto crudo contiene «push» (sin distinguir
+#      mayúsculas, en cualquier parte: comillas, variables, here-strings). También se mira la orden sin comillas
+#      ni barras invertidas, para que `pu''sh` o `p\ush` no esquiven el disparador.
+#   2. Con «push», solo pasa si TODA la orden encaja en la lista; si no, se bloquea mostrando las formas válidas:
+#        [cd <ruta> &&] git [-C <ruta>] push [-q|--quiet|-u|--set-upstream]... origin <destino> [2>&1] [| filtro]...
+#        <destino> = agent/<n> | HEAD:agent/<n> | HEAD:refs/heads/agent/<n> | <sha>:agent/<n> | <sha>:refs/heads/agent/<n>
+#        <n> en [A-Za-z0-9._/-]+ sin «..»; filtro = tail|head [-n N|-N] | grep [-v] '<patrón>'
+#      Sin `;`, `$`, comillas invertidas, «eval» ni variables en la orden de push. --delete, --force*, --mirror,
+#      --all, --tags y los refspecs con `+` no están en la lista, así que se bloquean siempre.
+# Mismo diseño y misma tabla de casos en el puerto TS (.opencode/plugins/guards/block-force-push.ts).
+# Cambio de política: los agentes hacen push solo con ramas literales agent/…
+# La protección de main en GitHub impide además el force push y el borrado de main, también a la administración.
+TAB=$'\t'
+_W="[ ${TAB}]"
+_S="${_W}+"
+_O="${_W}*"
+_PATH='[A-Za-z0-9._/@][A-Za-z0-9._/@-]*'
+_NAME='[A-Za-z0-9._/-]+'
+_TARGET="(agent/${_NAME}|(HEAD|[0-9a-fA-F]{7,40}):(refs/heads/)?agent/${_NAME})"
+_GREP_PAT="'[A-Za-z0-9_.:/=,@%+^|(){}*?][A-Za-z0-9 _.:/=,@%+^|(){}*?-]*'"
+_FILTER="((tail|head)(${_S}(-n${_S}[0-9]+|-[0-9]+))?|grep(${_S}-v)?${_S}${_GREP_PAT})"
+PUSH_ALLOW="^${_W}*(cd${_S}${_PATH}${_O}&&${_O})?git(${_S}-C${_S}${_PATH})?${_S}push(${_S}(-q|--quiet|-u|--set-upstream))*${_S}origin${_S}${_TARGET}(${_S}2>&1)?(${_O}[|]${_O}${_FILTER})*[ ${TAB}"$'\r\n'"]*\$"
+
+PUSH_FORMS='Con «push» en la orden solo se admite la forma literal completa:
+  [cd <ruta> &&] git [-C <ruta>] push [-q|--quiet|-u|--set-upstream]... origin <destino> [2>&1] [| tail|head|grep -v '"'"'<patrón>'"'"']
+  <destino>: agent/<nombre> | HEAD:agent/<nombre> | HEAD:refs/heads/agent/<nombre> | <sha>:agent/<nombre> | <sha>:refs/heads/agent/<nombre>
+  <nombre> en [A-Za-z0-9._/-]+, sin «..» ni «+». Sin ;, &&, $, comillas, variables, eval, force, --delete, --mirror, --all ni --tags.'
+
+push_in() { # texto: ¿contiene «push» sin distinguir mayúsculas?
+  [[ "$1" == *[pP][uU][sS][hH]* ]]
+}
+NORM="${COMMAND//\\$'\n'/}"
+NORM="${NORM//[\'\"\\]/}"
+
+# Disparador sintáctico (PR #1775, P1 de Codex): el texto no tiene por qué contener «push» (`git p${x}ush`,
+# `git "pu"sh`, `git $(echo push)`). Sin volver a analizar valores: en cualquier lugar donde `git` aparezca como
+# palabra, el SUBCOMANDO (tras las opciones globales `-C <ruta>`, `-c k=v`, `--git-dir …`, `--opt`) tiene que ser una
+# palabra literal [a-z0-9-]; si contiene `$`, comillas invertidas, comillas, barra invertida o `{`, o no es esa
+# palabra, se bloquea. Se mira la orden cruda y la orden sin comillas ni barras (`gi""t p${x}ush`).
+# Coste aceptado: `git $SUB` y parecidos quedan prohibidos para los agentes. Mismo criterio en el puerto TS.
+git_sub_literal() { # texto: 0 si todo subcomando de git es literal
+  local rest="$1" tok full after pre xargs=0
+  local _GIT_WORD='(^|[^[:alnum:]_.-])git([[:space:]]|$)'
+  # El valor de la opción admite `\.` como unidad (`-C a\ b`): un espacio escapado no termina el valor (r1 P1-2).
+  local _OPT_ARG='^[[:space:]]*(-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env)[[:space:]]+(\\.|"[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:]"'"'"'\\])+'
+  local _OPT='^[[:space:]]*-[^[:space:]]*'
+  local _SUB='^[[:space:]]*([^[:space:];&|()<>]*)'
+  local _TOK_OK=$'^[^]$`"\'\\\\{}*?[~]+[`"\'\\\\]*$'
+  # `xargs` y GNU `parallel` toman el subcomando de un `git` final de la entrada estándar (r2 P2-3).
+  local _XARGS='(^|[^[:alnum:]_.-])(xargs|parallel)([[:space:]]|$)'
+  # Alias de git (`-c alias.x=…`, `GIT_CONFIG_KEY_n=alias.x`, `--config-env alias.x=…`, GIT_CONFIG_PARAMETERS): el
+  # subcomando real queda dentro del valor del alias (r1 P2-1). El nombre de sección no distingue mayúsculas en git
+  # (r2 P2-1: nocasematch acotado). El `-c` tiene que ser opción GLOBAL (solo opciones antes del subcomando), así
+  # `git diff -c alias.ts` o `git grep -c alias.` no bloquean (r2 P2-4). La config leída de un fichero
+  # (`-c include.path=`, GIT_CONFIG_GLOBAL/SYSTEM, `git config … alias.`) también puede definir un alias (r2 P2-2).
+  local _GVAL='("[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:]]+)'
+  local _GOPT='(-[Cc][[:space:]]+'"$_GVAL"'|--(git-dir|work-tree|namespace|super-prefix|config-env)[[:space:]]+'"$_GVAL"'|-[^[:space:]]+)'
+  local _ALIAS='((^|[^[:alnum:]_.-])git([[:space:]]+'"$_GOPT"')*[[:space:]]+-c[[:space:]]*|--config-env[[:space:]=]+|GIT_CONFIG_KEY_[0-9]+=)["'"'"']?(alias|include|includeif)[.]'
+  local _CFGFILE='GIT_CONFIG_(GLOBAL|SYSTEM)=|(^|[^[:alnum:]_.-])git([[:space:]]+-[^[:space:]]+)*[[:space:]]+config[[:space:]]([^'$'\n'']*[^[:alnum:]_])?alias[.]'
+  local _nc=0 _bad=0
+  shopt -q nocasematch && _nc=1
+  shopt -s nocasematch
+  if [[ "$rest" =~ $_ALIAS || "$rest" =~ $_CFGFILE ]]; then _bad=1; fi
+  (( _nc )) || shopt -u nocasematch
+  if (( _bad )) || [[ "$rest" == *GIT_CONFIG_PARAMETERS* ]]; then return 1; fi
+  while [[ "$rest" =~ $_GIT_WORD ]]; do
+    full="${BASH_REMATCH[0]}"
+    pre="${rest%%"$full"*}"
+    if [[ "$pre" =~ $_XARGS ]]; then xargs=1; fi
+    rest="${rest#*"$full"}"
+    while [[ "$rest" =~ $_OPT_ARG ]] || [[ "$rest" =~ $_OPT ]]; do
+      rest="${rest#"${BASH_REMATCH[0]}"}"
+    done
+    if [[ "$rest" =~ $_SUB ]]; then
+      tok="${BASH_REMATCH[1]}"
+      full="${BASH_REMATCH[0]}"
+      after="${rest#"$full"}"
+      # Redirección delante del subcomando (`git >/dev/null p${x}ush`, `2>f`, `&>f`, `<&-`): oculta el subcomando real.
+      # `git` suelto al final tras `xargs` toma el subcomando de la entrada estándar (r1 P1-1).
+      if [[ "$tok" =~ ^[0-9]*$ && "$after" =~ ^[\<\>] ]]; then return 1; fi
+      if [[ -z "$tok" && "$after" =~ ^\&\> ]]; then return 1; fi
+      if [[ -z "$tok" && "$xargs" == 1 && "$after" =~ ^[[:space:]]*($|[\;\&\|\)]) ]]; then return 1; fi
+      # Comillas o comilla invertida solo detrás de la palabra (prosa: «`git log`», «"git add"»); en medio, delante o
+      # sin palabra (`"pu"sh`, `pu"sh`, `` `echo push` ``, `""`) se bloquea.
+      # Caracteres que construyen o expanden una palabra: $ ` " ' \ { } * ? [ ] ~ (el glob `pus?` casa con un fichero
+      # llamado push). Los demás símbolos (`!`, `/`, `=`…) no pueden formar un subcomando y no se miran.
+      [[ -z "$tok" || "$tok" =~ $_TOK_OK ]] || return 1
+    fi
+  done
+  return 0
+}
+if ! git_sub_literal "$COMMAND" || ! git_sub_literal "$NORM"; then
+  echo "BLOQUEADO: el subcomando de git tiene que ser literal (sin \$, comillas, barras invertidas, llaves ni comodines; PR #1775). No se admite 'git \$SUB', 'git p\${x}ush', 'git \"pu\"sh' ni 'git \$(…)': escribe el subcomando tal cual." >&2
+  exit 2
+fi
+
+if push_in "$COMMAND" || push_in "$NORM"; then
+  if [[ "$COMMAND" =~ $PUSH_ALLOW ]]; then
+    # «..» en el destino abriría otra rama (agent/../main): la lista lo excluye aparte (ERE no tiene lookahead).
+    if [[ "$COMMAND" =~ origin${_S}([^ ${TAB}]+) && "${BASH_REMATCH[1]}" != *..* ]]; then
+      exit 0
+    fi
+  fi
+  # La primera línea es el motivo que los adaptadores (Codex: exit 2 + motivo en stderr) conservan: nombra el force
+  # push; el detalle de las formas válidas va en las líneas siguientes.
+  echo "BLOQUEADO: push fuera de la lista de permitidos (PR #1775); force push, --delete, --mirror, --all, --tags y refspecs con + siempre se bloquean." >&2
+  echo "$PUSH_FORMS" >&2
+  exit 2
+fi
+
+# Continuaciones: una barra invertida impar al final de línea une la siguiente (`git reset \⏎--hard`). grep evalúa línea a línea, así que se evalúan las líneas tal cual y, además, la
 # orden con las continuaciones unidas (sin barra ni salto, como el shell). Mismo criterio en el puerto TS.
 JOINED=$(printf '%s\n' "$COMMAND" | LC_ALL=C awk '{ if (match($0, /\\+$/) && RLENGTH % 2) printf "%s", substr($0, 1, length($0) - 1); else print }')
 if [[ "$JOINED" != "$COMMAND" ]]; then
@@ -58,56 +170,6 @@ fi
 # El puerto TS (.opencode/plugins/guards/block-force-push.ts) lleva la misma gramática con el flag m, escrita
 # sin ambigüedades para que V8 no se cuelgue en vueltas atrás (grep no tiene ese problema).
 GIT_AT='(^|[;&|(`]|\$\(|[[:space:]]-exec(dir)?[[:space:]]|(^|[^[:alnum:]_])(((ba|z|da|k|t?c|fi)?sh|script)([[:space:]]+-[A-Za-z]+)*[[:space:]]+-[A-Za-z]*c|eval|su([[:space:]]+(-[A-Za-z-]*|[^-[:space:]"'"'"'][^[:space:]]*))*[[:space:]]+(-[A-Za-z]*c|--command)|ssh([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+[^-[:space:]"'"'"'][^[:space:]]*)[[:space:]]+["'"'"']?)[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|(env|command|sudo|doas|pkexec|runuser|nohup|time|exec|xargs|nice|ionice|stdbuf|setsid|timeout|strace|ltrace|unbuffer|watch)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*|timeout[[:space:]]+[^[:space:]]+|(flock|chroot)([[:space:]]+-[^[:space:]]+)*[[:space:]]+[^-[:space:]][^[:space:]]*|[0-9][0-9.]*[smhd]?|then|do|else|if|elif|while|until|!|\{)[[:space:]]+)*(\\|[^[:space:]]*/)?git(([[:space:]]+(-C|-c|--git-dir|--work-tree)[[:space:]]+(\"[^\"]*\"|'"'"'[^'"'"']*'"'"'|[^-[:space:]][^[:space:]]*))|([[:space:]]+--?[A-Za-z][A-Za-z-]*(=[^[:space:]]+)?))*[[:space:]]+'
-# Fin de una opción o de un nombre de rama: espacio, fin de línea, separador o cierre de comillas.
-END='([[:space:]]|$|[;&|)"'"'"'`])'
-# main/master como destino de un push de esta misma orden (sin cruzar ;, & ni |): palabra suelta o tras
-# `:` o `+` de un refspec, o tras refs/heads/ o refs/remotes/<remoto>/ (`HEAD:main`, `+main`,
-# `refs/heads/main`, `heads/main` —git lo resuelve a refs/heads/main—, `main:main`); `main-fix` y
-# `feature/main` no casan.
-PUSH_MAIN='push[[:space:]]+([^;&|]*([[:space:]:+"'"'"']|(refs/|[[:space:]:+"'"'"'])heads/|refs/remotes/[^/[:space:]]+/))?(main|master)([[:space:]:]|$|[;&|)"'"'"'`])'
-# main/master como destino: palabra suelta o tras `:`, `+` o `/` de un refspec; `main-fix` no casa.
-MAIN_REF='(^|[[:space:]:+"'"'"']|(refs/|[[:space:]:+"'"'"'])heads/|refs/remotes/[^/[:space:]]+/)(main|master)([[:space:]:;&|)"'"'"'`]|$)'
-
-# Bloquear force push (permite --force-with-lease en ramas no-main)
-# --force-with-lease es más seguro: falla si el remoto avanzó sin nuestro conocimiento.
-# Requerido en flujo de rebase de PRs en cola (SPEC-105).
-IS_FORCE_WITH_LEASE=no
-IS_BARE_FORCE=no
-IS_PUSH_TO_MAIN=no
-
-if echo "$COMMAND" | grep -iE "${GIT_AT}push[[:space:]]+.*--force-with-lease" > /dev/null; then
-  IS_FORCE_WITH_LEASE=yes
-fi
-if echo "$COMMAND" | grep -iE "${GIT_AT}push[[:space:]]+([^;&|]*[[:space:]])?((--force|--mirror|-[A-Za-z]*f[A-Za-z]*)${END}|[\"']?\+[^[:space:]])" > /dev/null; then
-  IS_BARE_FORCE=yes
-fi
-# Sin GIT_AT a propósito: solo cuenta junto a IS_FORCE_WITH_LEASE (anclado), así que el lease y la mención de
-# main pueden estar en órdenes distintas de la misma línea (lado seguro). No «arreglarlo» sin probar la paridad TS.
-# --all actualiza también main sin nombrarla; con lease cuenta como push a main.
-if echo "$COMMAND" | grep -iE "git[[:space:]]+push[[:space:]]+(.*${MAIN_REF}|([^;&|]*[[:space:]])?--all${END})" > /dev/null; then
-  IS_PUSH_TO_MAIN=yes
-fi
-
-# Bare --force (o refspec `+rama` o --mirror, que fuerzan igual: --mirror fuerza y borra refs remotas) siempre bloqueado, aunque otra parte de la orden lleve --force-with-lease (SE-453):
-# la regex de force no casa con --force-with-lease, así que un yes aquí es un --force/-f real.
-if [[ "$IS_BARE_FORCE" == "yes" ]]; then
-  echo "BLOQUEADO: git push --force no está permitido. Usa --force-with-lease." >&2
-  exit 2
-fi
-
-# --force-with-lease a main/master bloqueado (solo permitido en ramas feature)
-if [[ "$IS_FORCE_WITH_LEASE" == "yes" && "$IS_PUSH_TO_MAIN" == "yes" ]]; then
-  echo "BLOQUEADO: --force-with-lease a main/master no permitido." >&2
-  exit 2
-fi
-
-# Bloquear push directo a main/master
-# FIX: Add anchoring for compound command separators
-if echo "$COMMAND" | grep -iE "${GIT_AT}${PUSH_MAIN}" > /dev/null; then
-  echo "BLOQUEADO: Push directo a main/master no permitido. Usa rama + PR." >&2
-  exit 2
-fi
-
 # Bloquear commit --amend sin confirmación explícita
 # FIX: Add anchoring for compound command separators
 if echo "$COMMAND" | grep -iE "${GIT_AT}commit[[:space:]]+.*--amend" > /dev/null; then
@@ -120,6 +182,49 @@ fi
 if echo "$COMMAND" | grep -iE "${GIT_AT}reset[[:space:]]+--hard" > /dev/null; then
   echo "BLOQUEADO: git reset --hard puede perder trabajo. Usa git stash o git revert." >&2
   exit 2
+fi
+
+# Mención que puede llegar a ejecutarse (SE-510 D3.5, revisión r3; misma expresión que EXEC_PATH en el puerto TS).
+# Las reglas de arriba van ancladas a una orden real, así que una mención dentro de un echo/printf pasa. Pero si la
+# orden tiene, en cualquier parte y con o sin comillas, una redirección de salida (`>`, `>>`, `>|`, `&>`), una
+# tubería (`| sh`, `| tee`, `| xargs`; `||` no lo es), una sustitución (`$(`, comilla invertida, `<(`, `${ …; }`
+# de bash 5.3) o `printf -v`, el texto del echo puede ejecutarse (`echo … > x.sh; sh *.sh`): entonces se aplican
+# sin anclar las reglas del respaldo del puerto TS al texto de cada echo/printf (fail-closed).
+# Solo a ese texto (revisión r1 sobre 69a7c20ef, P1-1): desde la palabra echo/printf —esté o no entre comillas, con
+# ruta o sin ella— hasta el siguiente `;`, `&`, `|` o salto de línea fuera de comillas (`>&`/`<&` son redirecciones).
+# Una orden real con tubería (`git rebase origin/main 2>&1 | tail`) o un grep que busca la mención no hereda las
+# reglas solo-TS. TS es más estricto ahí, su respaldo mira toda la orden: asimetrías PAR-tsonly-* del corpus.
+EXEC_PATH='>|(^|[^|])\|([^|]|$)|\$\(|`|<\(|\$\{([[:space:]|]|$)|printf[[:space:]]+["'"'"']?-v'
+if printf '%s\n' "$COMMAND" | grep -E "$EXEC_PATH" > /dev/null; then
+  ECHO_TEXT=$(printf '%s\n' "$COMMAND" | LC_ALL=C awk 'BEGIN { RS = "\001" } {
+    n = length($0); q = ""; cap = 0; buf = ""
+    for (i = 1; i <= n; i++) {
+      ch = substr($0, i, 1)
+      if (!cap && (ch == "e" || ch == "p") && (i == 1 || substr($0, i - 1, 1) !~ /[A-Za-z0-9_.-]/) &&
+          substr($0, i, 7) ~ /^(echo|printf)([^A-Za-z0-9_.-]|$)/) cap = 1
+      if (cap) buf = buf ch
+      if (q == "\047") { if (ch == "\047") q = ""; continue }
+      if (ch == "\\") { i++; if (cap && i <= n) buf = buf substr($0, i, 1); continue }
+      if (q == "\"") { if (ch == "\"") q = ""; continue }
+      if (ch == "\047" || ch == "\"") { q = ch; continue }
+      if (cap && (ch == ";" || ch == "|" || ch == "\n" || (ch == "&" && (i == 1 || substr($0, i - 1, 1) !~ /[<>]/)))) {
+        print buf; buf = ""; cap = 0
+      }
+    }
+    if (cap) print buf
+  }') || ECHO_TEXT="$COMMAND" # sin awk o con error, la orden entera (fail-closed)
+  # `git -C dir reset --hard` dentro de un echo con tubería se ejecuta; la subórden no va pegada
+  # a `git`, así que se admiten las opciones globales (-C/-c/--git-dir/--work-tree con valor, --no-pager…).
+  G='git(([[:space:]]+(-C|-c|--git-dir|--work-tree)[[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|[^-[:space:]][^[:space:]]*))|([[:space:]]+--?[A-Za-z][A-Za-z-]*(=[^[:space:]]+)?))*[[:space:]]+'
+  for FLOOR in \
+    "${G}reset[[:space:]]+--hard" \
+    "${G}checkout[[:space:]]+--force" \
+    "${G}rebase[[:space:]]+origin/(main|master)"; do
+    if printf '%s\n' "$ECHO_TEXT" | grep -iE "$FLOOR" > /dev/null; then
+      echo "BLOQUEADO: un echo/printf menciona una operación git destructiva y la orden tiene redirección, tubería o sustitución por la que puede ejecutarse. Quita la redirección o la mención." >&2
+      exit 2
+    fi
+  done
 fi
 
 exit 0

@@ -172,9 +172,11 @@ rep() { local i out=""; for ((i = 0; i < $2; i++)); do out+="$1"; done; printf '
     "git push $FP-with-lease --all" "git push $FP-with-lease origin --all"
 }
 
-@test "paridad sin bloqueo: --all sin forzar, heads/ dentro de otra rama y opción --allx ⇒ 0" {
+# PR #1775 (2026-12-08): block-force-push es una lista de permitidos; con «push» en el texto solo pasa la forma literal
+# (tests/hooks/test-block-force-push-allowlist.bats). Lo que aquí pasaba con push en la orden ahora bloquea en los tres.
+@test "paridad lista de permitidos: --all, heads/ dentro de otra rama y --allx ya no pasan ⇒ 2" {
   require_ts
-  parity block-force-push blockForcePush 0 \
+  parity block-force-push blockForcePush 2 \
     "git push --all origin" "git push $FP-with-lease origin feat/heads/main" \
     "git push $FP-with-lease origin heads/main-fix" "git push $FP-with-lease origin feat --allx"
 }
@@ -207,12 +209,13 @@ rep() { local i out=""; for ((i = 0; i < $2; i++)); do out+="$1"; done; printf '
     "pkexec git push origin main" "pkexec git push $FP-with-lease origin main" "pkexec --user bot git push $SF"
 }
 
-@test "paridad sin bloqueo: los envoltorios nuevos con órdenes inocuas ⇒ 0" {
+@test "paridad sin bloqueo: los envoltorios nuevos con órdenes inocuas sin push ⇒ 0; con push ⇒ 2" {
   require_ts
   parity block-force-push blockForcePush 0 \
-    "pkexec git status" "runuser -u bot -- git push origin feat" "script -qc 'git status' /dev/null" \
-    "fish -c 'git status'" "chroot / git push origin feat" "flock /tmp/l git push -u origin feat" \
-    "watch git status" "unbuffer git push origin feat" "echo 'pkexec git push $FP'"
+    "pkexec git status" "script -qc 'git status' /dev/null" "fish -c 'git status'" "watch git status"
+  parity block-force-push blockForcePush 2 \
+    "runuser -u bot -- git push origin feat" "chroot / git push origin feat" "flock /tmp/l git push -u origin feat" \
+    "unbuffer git push origin feat" "echo 'pkexec git push $FP'"
 }
 
 # Solo TS (revisión de seguridad #1348, 3.ª ronda, P1-1 y P2-2): el puerto anclado no puede bloquear menos que
@@ -230,10 +233,15 @@ rep() { local i out=""; for ((i = 0; i < $2; i++)); do out+="$1"; done; printf '
     t=$(ts_code block-force-push blockForcePush "$c")
     [[ "$t" == 2 ]] || fails+="[$c] ts=$t (esperado 2)"$'\n'
   done
-  for c in "proxychains git push origin main-fix" "firejail git push origin feat" "watch 'git status'" \
-    "caffeinate git push $FP-with-lease origin feat" "unshare -r git push origin release/main"; do
+  for c in "watch 'git status'" "firejail git status"; do
     t=$(ts_code block-force-push blockForcePush "$c")
     [[ "$t" == 0 ]] || fails+="[$c] ts=$t (esperado 0)"$'\n'
+  done
+  # lista de permitidos: con push y envoltorio, aunque sea inocuo, no encaja
+  for c in "proxychains git push origin main-fix" "firejail git push origin feat" \
+    "caffeinate git push $FP-with-lease origin feat" "unshare -r git push origin release/main"; do
+    t=$(ts_code block-force-push blockForcePush "$c")
+    [[ "$t" == 2 ]] || fails+="[$c] ts=$t (esperado 2)"$'\n'
   done
   [[ -z "$fails" ]] || { printf '%s' "$fails" >&2; return 1; }
 }
@@ -255,9 +263,9 @@ rep() { local i out=""; for ((i = 0; i < $2; i++)); do out+="$1"; done; printf '
 }
 
 # Límite declarado (no se arregla aquí): una orden git dentro de una cadena de otro intérprete no casa.
-@test "paridad límite: git dentro de python3 -c no bloquea en ninguno de los dos (límite declarado)" {
+@test "paridad límite cerrado: git dentro de python3 -c con push bloquea en los dos (lista de permitidos, PR #1775)" {
   require_ts
-  parity block-force-push blockForcePush 0 \
+  parity block-force-push blockForcePush 2 \
     "python3 -c \"import os; os.system('git push $FP')\""
 }
 
@@ -270,22 +278,134 @@ rep() { local i out=""; for ((i = 0; i < $2; i++)); do out+="$1"; done; printf '
     "echo \"ejemplo: eval git push $SF\"" "echo 'usa sh -c \"git reset --hard\"'"
 }
 
-@test "paridad sin bloqueo: inocuos, --force-with-lease a rama y mención en echo ⇒ 0" {
+# Decisión de la operadora 2026-12-01 (SE-510 D3.5): manda el bash. La mención de un push forzado o de otra orden
+# del respaldo sin anclar dentro de los argumentos literales de echo/printf pasa también en TS.
+@test "paridad: mención de push en echo/printf bloquea en los tres (sustituye la decisión 2026-12-01: el disparador es la palabra push)" {
   require_ts
-  parity block-force-push blockForcePush 0 "ls -la" "git push $FP-with-lease origin feat" \
+  parity block-force-push blockForcePush 0 "echo 'git reset --hard'"
+  parity block-force-push blockForcePush 2 \
+    "echo 'git push $SF origin feat'" "echo \"git push $SF origin feat\"" "echo 'git push $FP origin feat'" \
+    "echo \"git push $FP solo lo lanza la persona\"" "printf 'git push $FP origin x\\n'" "printf \"git push $SF origin x\"" \
+    "echo -e 'git push $SF x'" "echo 'a' \"b\" 'git push $SF x'" "echo git push $SF x" \
+    "if true; then echo 'git push $SF x'; fi" "echo \"no uses git push $FP\""
+}
+
+# r3 (enfoque de la orquestadora 2026-12-01): la exención por mención solo vale si la orden no tiene redirección
+# (`>`, `>>`, `>|`, `&>`), tubería (`| sh`, `| tee`, `| xargs`…), sustitución (`$(…)`, backtick, `<(…)`, `${ …; }`)
+# ni `printf -v`. Con cualquiera de ellas la mención bloquea en los dos lados, como una orden real (fail-closed).
+@test "paridad r3: mención con redirección, tubería, sustitución o printf -v ⇒ 2 en bash y TS" {
+  require_ts
+  parity block-force-push blockForcePush 2 \
+    "echo git push $SF origin feat > x.sh; sh ./x.sh" "echo git push $SF origin feat > x.sh; sh *.sh" \
+    "echo git push $SF origin feat > x.sh; sh x.s?" "echo git push $SF origin feat > x.sh; bash \$PWD/x.sh" \
+    "echo git push $SF origin feat > run; . ./run" "echo git push $SF origin feat > run; sh r''un" \
+    "echo git push $SF origin feat 1> x.sh; sh ./x.sh" "echo git push $SF origin feat >| x.sh; sh ./x.sh" \
+    "echo git push $SF origin feat &> x.sh; sh ./x.sh" "echo 'git push $SF x' > nota.txt" \
+    "echo 'git push $FP x' >> ~/.bashrc" "echo 'git push $SF x' > /dev/null" \
+    "echo 'git push $SF x' | tee x.sh" "echo 'git push $SF x' | zsh" "echo 'git push $SF x' | xargs -I{} sh -c {}" \
+    "eval \$(true; echo git push $SF origin feat)" "eval \${ true; echo git push $SF origin feat; }" \
+    "printf -v x 'git push $SF origin feat'; eval \"\$x\"" "echo \"git push $SF origin feat > main\""
+}
+
+# r1 sobre 69a7c20ef P1-1: el respaldo del hook bash solo mira el texto de los echo/printf. Una orden git real
+# con tubería o redirección no hereda las reglas solo-TS (rebase origin/main, checkout --force) ni bloquea un
+# grep que busca la mención. TS sigue más estricto (su respaldo sin anclar mira toda la orden): asimetría
+# declarada en config/guard-parity-corpus.json (PAR-tsonly-*).
+@test "r1 P1-1: tubería o redirección sin echo/printf no importan al hook bash las reglas solo-TS ⇒ bash 0, TS 2" {
+  require_ts
+  local c b n t fails=""
+  for c in "git rebase origin/main 2>&1 | tail -5" "git checkout $FP feat 2>/dev/null" \
+    "echo hola; git rebase origin/main | tail" \
+    "cat x | grep \"git reset --hard\" | wc -l" "git rebase origin/main > rebase.log"; do
+    b=$(bash_code block-force-push "$PATH" "$c"); n=$(bash_code block-force-push "$NOJQ" "$c")
+    t=$(ts_code block-force-push blockForcePush "$c")
+    [[ "$b" == 0 && "$n" == 0 && "$t" == 2 ]] || fails+="[$c] bash=$b sinjq=$n ts=$t (esperado bash 0, ts 2)"$'\n'
+  done
+  [[ -z "$fails" ]] || { printf '%s' "$fails" >&2; return 1; }
+}
+
+@test "r1 P1-1: órdenes reales con tubería y la mención en un grep ⇒ 0 en bash y TS" {
+  require_ts
+  parity block-force-push blockForcePush 0 "git status | head" "git push origin agent/feat 2>&1 | tail -3" \
+    "git log --oneline | head -5 > log.txt"
+  parity block-force-push blockForcePush 2 "git push origin feat 2>&1 | tail -3" "grep -rn \"git push $SF\" docs | head"
+}
+
+@test "r1 P1-1: la mención dentro de echo/printf con tubería, redirección o sustitución sigue ⇒ 2 en bash y TS" {
+  require_ts
+  parity block-force-push blockForcePush 2 \
+    "bash <(true; echo git push $SF origin feat)" "source <(true; echo git push $SF origin feat)" \
+    "x=\$(echo git push $SF origin feat); \$x" "bash -c \"echo git push $SF origin feat > x.sh\"" \
+    "/bin/echo git push $SF origin feat | sh" "echo 'a;b' 'git push $SF x' | sh" \
+    "(echo git rebase origin/main) | sh" "echo git checkout $FP x | sh" "builtin printf 'git reset --hard' | sh"
+}
+
+# Revisión Codex #1775 P1: el respaldo solo veía --force y -f; `+rama`, `--mirror` y `-uf` forzaban igual por tubería.
+# El hook bash recibe la misma regla con el parche de .claude/hooks (la edición de ese directorio la aplica la orquestadora);
+# hasta entonces este test cubre solo el puerto TS.
+@test "r4 P1 (TS): +refspec, --mirror y -uf en una mención ejecutable ⇒ 2" {
+  require_ts
+  local c t fails=""
+  for c in "echo 'git push origin +feat' | sh" "echo 'git push --mirror origin' | sh" "echo 'git push -uf origin feat' | sh" \
+    "printf 'git push origin \"+feat\"' | bash" "echo 'git push origin HEAD:+x' > x.sh" \
+    "echo 'git push origin feat:+y' | sh"; do
+    t=$(ts_code block-force-push blockForcePush "$c")
+    [[ "$t" == 2 ]] || fails+="[$c] ts=$t"$'\n'
+  done
+  [[ -z "$fails" ]] || { printf '%s' "$fails" >&2; return 1; }
+}
+
+@test "paridad r4 P1 negativa: ramas con f o + en el nombre dentro de un echo con tubería ⇒ 2 (lista de permitidos)" {
+  require_ts
+  parity block-force-push blockForcePush 2 \
+    "echo 'git push origin feat+x' | cat" "echo 'git push -u origin fix' | cat" "echo 'git push --follow-tags origin feat' | cat"
+}
+
+@test "paridad negativa: push forzado real tras echo/printf en la misma orden ⇒ 2" {
+  require_ts
+  parity block-force-push blockForcePush 2 \
+    "echo x; git push $FP origin feat" "echo x && git push $SF origin feat" "printf 'x'; git push $SF origin feat" \
+    "echo 'git push $SF x' || git push $SF origin feat" "echo \"a\" && git reset --hard"
+}
+
+# Solo TS: neutralizar la mención no abre hueco en el respaldo sin anclar (revisión #1348 ronda 3 P1-1).
+# Lo que sigue ejecutándose (pipe a un intérprete, $(…) o `…` dentro de las comillas, una orden con un
+# envoltorio desconocido tras el echo) bloquea como antes.
+@test "TS sin hueco: echo/printf que ejecuta o va seguido de un envoltorio desconocido sigue ⇒ 2" {
+  require_ts
+  local c t fails=""
+  for c in "echo 'git push $SF origin feat' | sh" "printf 'git push $FP x' | bash" \
+    "echo 'git push $SF x' 2>&1 | sh" "echo 'git push $SF x' &>/dev/stderr | sh" "echo 'git push $SF x' |& sh" \
+    "echo \"\$(firejail git push $SF origin x)\"" "echo \"a \`firejail git push $SF origin x\`\"" \
+    "echo 'a' ; firejail git push $SF origin x" "echo 'a'|firejail git push $SF x" "echo 'x' || firejail git push $SF x" \
+    "echo 'a' & firejail git push $SF x" "echo 'a' && proxychains git push $FP origin x" \
+    "echo \"a\" && firejail git reset --hard" $'echo \'a\'\nfirejail git push '"$SF"' x' \
+    "echo \"\$X\" && firejail git push $SF x" "echo \"b\\\"\" ; firejail git push $SF x"; do
+    t=$(ts_code block-force-push blockForcePush "$c")
+    [[ "$t" == 2 ]] || fails+="[$c] ts=$t (esperado 2)"$'\n'
+  done
+  [[ -z "$fails" ]] || { printf '%s' "$fails" >&2; return 1; }
+}
+
+@test "paridad sin bloqueo: inocuos sin push ⇒ 0; la forma literal ⇒ 0; el resto con push ⇒ 2 (lista de permitidos)" {
+  require_ts
+  parity block-force-push blockForcePush 0 "ls -la" "bash -c 'git status'" "nice -n 5 git status" "sleep 5 && git status" \
+    "su -c 'git status'" "ssh host git status" "find . -exec git status \\;" \
+    "git push origin agent/feat" "git push -u origin agent/feat" "git push -q -u origin agent/feat"
+  parity block-force-push blockForcePush 2 "git push $FP-with-lease origin feat" \
     "git push origin main-fix" "echo 'git push $FP'" "git push $FP-with-lease origin main-fix" \
-    "git commit -m 'no hagas git push $FP'" $'cd repo\ngit push origin feat' "bash -c 'git status'" \
-    "git push origin feat-main" "git push origin main-fix:main-fix" "nice -n 5 git status" \
-    "/usr/bin/git push -u origin feat" "$SU -u bot git push origin feat" "sleep 5 && git status" \
+    "git commit -m 'no hagas git push $FP'" $'cd repo\ngit push origin feat' \
+    "git push origin feat-main" "git push origin main-fix:main-fix" \
+    "/usr/bin/git push -u origin feat" "$SU -u bot git push origin feat" \
     "echo \"no hagas git push $FP\"" "git push origin \"main-fix\"" "git push origin feature/main" "git push -u origin release/master" "git push $FP-with-lease origin feature/main" \
-    "git push -u origin feat" "git push --follow-tags origin feat" "su -c 'git status'" "ssh host git status" \
-    "find . -exec git status \\;" "strace -f git push origin feat" "git push -uq origin feat"
+    "git push -u origin feat" "git push --follow-tags origin feat" \
+    "strace -f git push origin feat" "git push -uq origin feat" "git push -uq origin agent/feat"
   parity block-credential-leak blockCredentialLeak 0 "ls -la" "git status"
 }
 
-@test "paridad: ninguna regla cruza un salto de línea (grep evalúa línea a línea; TS igual)" {
+@test "paridad: con push, una segunda línea no encaja en la lista (PR #1775) ⇒ 2 en los tres" {
   require_ts
-  parity block-force-push blockForcePush 0 \
+  parity block-force-push blockForcePush 2 \
     $'git push origin feat\nmain' $'git push origin feat\n'"$SF" $'git push\n'"$FP"
 }
 
@@ -300,7 +420,7 @@ rep() { local i out=""; for ((i = 0; i < $2; i++)); do out+="$1"; done; printf '
   for c in "git$(rep ' -c -a' 30)" "git$(rep ' -C -C' 30) !" "nice$(rep ' -n 5' 30)" "$SU$(rep ' -u env' 30)" \
     "timeout$(rep ' -k timeout' 30)" "su$(rep ' -c' 30) x" "su$(rep ' - -c' 30) x" "ssh$(rep ' -o x' 30) !" \
     "find$(rep ' -exec' 30) !" "flock$(rep ' -x' 30) !" "$(rep 'chroot / ' 30)!" "script$(rep ' -q' 30) x" \
-    "pkexec$(rep ' -u pkexec' 30)" "git push -$(rep 'f' 3000)1"; do
+    "pkexec$(rep ' -u pkexec' 30)" "git status -$(rep 'f' 3000)1"; do
     err=$(timeout 20 env SAVIA_GUARD_CMD="$c" SAVIA_GUARD_TIME=1 $TS_RUNTIME "$RUNNER" "$REPO_ROOT/.opencode/plugins/guards/block-force-push.ts" blockForcePush 2>&1 >/dev/null; echo "rc=$?")
     [[ "$err" == *"rc=0" ]] || { echo "rc inesperado: $err (${c:0:40}…)" >&2; return 1; }
     ms=$(sed -n 's/^guard-ms=\([0-9]*\).*/\1/p' <<<"$err")
@@ -318,13 +438,17 @@ BS_JOIN_BLOCK=(
 )
 # Negativos: continuación de una orden permitida, barra par (literal + salto que separa órdenes) y lease a rama.
 BS_JOIN_OK=(
-  $'git push origin \\\nfeat' $'git push \\\n--force-with-lease o feat' $'echo \\\\\nmain' $'git push origin \\\\\nmain'
-  $'git status \\\n&& echo main' $'git push origin \\\\\n main' $'git push origin \\\\\\\\\n main'
+  $'echo \\\\\nmain' $'git status \\\n&& echo main'
+)
+# Con push (PR #1775): una continuación de una orden con push que no es la forma literal bloquea.
+BS_JOIN_PUSH_BLOCK=(
+  $'git push origin \\\nfeat' $'git push \\\n--force-with-lease o feat' $'git push origin \\\\\nmain'
+  $'git push origin \\\\\n main' $'git push origin \\\\\\\\\n main'
 )
 
 @test "bash solo: continuación «\\⏎» que parte un push a main, forzado, reset o amend ⇒ 2; permitidas ⇒ 0, con y sin jq" {
   local c fails=""
-  for c in "${BS_JOIN_BLOCK[@]}"; do
+  for c in "${BS_JOIN_BLOCK[@]}" "${BS_JOIN_PUSH_BLOCK[@]}"; do
     [[ "$(bash_code block-force-push "$PATH" "$c")" == 2 && "$(bash_code block-force-push "$NOJQ" "$c")" == 2 ]] || fails+="[$c] no bloquea"$'\n'
   done
   for c in "${BS_JOIN_OK[@]}"; do
@@ -337,6 +461,7 @@ BS_JOIN_OK=(
   require_ts
   parity block-force-push blockForcePush 2 "${BS_JOIN_BLOCK[@]}" \
     $'# nota \\\ngit push origin main' $'echo x \\\ngit push origin main'
+  parity block-force-push blockForcePush 2 "${BS_JOIN_PUSH_BLOCK[@]}"
   parity block-force-push blockForcePush 0 "${BS_JOIN_OK[@]}"
 }
 

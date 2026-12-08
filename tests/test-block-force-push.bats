@@ -24,7 +24,7 @@ teardown() {
 }
 
 @test "positive: passes normal git push to feature branch" {
-  echo '{"tool_input":{"command":"git push origin feat/my-branch"}}' | bash "$SCRIPT"
+  echo '{"tool_input":{"command":"git push origin agent/my-branch"}}' | bash "$SCRIPT"
 }
 
 @test "positive: passes git commit without amend" {
@@ -32,7 +32,7 @@ teardown() {
 }
 
 @test "positive: passes git push with -u flag" {
-  echo '{"tool_input":{"command":"git push -u origin feat/spec-079"}}' | bash "$SCRIPT"
+  echo '{"tool_input":{"command":"git push -u origin agent/spec-079"}}' | bash "$SCRIPT"
 }
 
 @test "negative: blocks git push --force with error" {

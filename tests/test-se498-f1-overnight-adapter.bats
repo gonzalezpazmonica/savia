@@ -89,15 +89,7 @@ EOF
 
 @test "F1 S4: sin python3 en PATH el bucle no lanza la tarea (fail-closed)" {
   _tasks y
-  mkdir -p "$T/nopy"
-  for d in /usr/local/bin /usr/bin /bin; do
-    [[ -d "$d" ]] || continue
-    for f in "$d"/*; do
-      b="${f##*/}"
-      [[ "$b" == python3* || "$b" == python ]] && continue
-      [[ -e "$T/nopy/$b" || -L "$T/nopy/$b" ]] || ln -s "$f" "$T/nopy/$b"
-    done
-  done
+  path_farm "$T/nopy" 'python3.*|python' /usr/local/bin /usr/bin /bin
   run env SAVIA_WORKSPACE_DIR="$WS" PATH="$T/nopy" bash "$LOOP" --sprint-id y --tasks "$T/tasks-y.json" --max-tasks 2 --dry-run
   [[ "$output" != *"DRY-RUN: would execute"* ]]
   [[ "$output" == *"CONTROL_HALTED"* ]]
