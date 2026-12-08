@@ -284,7 +284,8 @@ rpc_copy() {  # rpc_copy [con-D]: copia del resolutor como la hace el workflow; 
   # Antes: /tmp/changelog-*.md fijos + rm -f (carrera entre procesos). Ahora: directorio propio.
   run grep -c 'tmpd=$(mktemp -d)' "scripts/resolve-pr-conflicts.sh"
   [[ "$output" -ge 1 ]]
-  run grep -c "trap 'rm -rf -- \"\$tmpd\"' EXIT" "scripts/resolve-pr-conflicts.sh"
+  # El borrado es safe_rm_rf (contención al ejecutarse), no un borrado directo.
+  run grep -c "trap 'safe_rm_rf \"\${TMPDIR:-/tmp}\" \"\$tmpd\"' EXIT" "scripts/resolve-pr-conflicts.sh"
   [[ "$output" -ge 1 ]]
   run grep -c '/tmp/changelog-' "scripts/resolve-pr-conflicts.sh"
   [[ "$output" -eq 0 ]]

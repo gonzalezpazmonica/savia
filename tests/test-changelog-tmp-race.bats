@@ -127,6 +127,54 @@ race() {  # race <runner>
   [ "$(git -C "$SB/A" rev-parse HEAD)" = "$(cat "$SB/A.tip")" ]
 }
 
+# L13 (path-contain): un temporal fuera de TMPDIR no se usa ni se borra.
+mktemp_fuera() {  # shim de mktemp que devuelve un directorio fuera de TMPDIR
+  mkdir -p "$SB/shim" "$SB/fuera"; echo testigo > "$SB/fuera/testigo"
+  printf '#!/bin/sh\necho "%s/fuera"\n' "$SB" > "$SB/shim/mktemp"; chmod +x "$SB/shim/mktemp"
+}
+
+@test "L13: si el temporal de G4 cae fuera de TMPDIR, falla y no lo borra" {
+  mktemp_fuera
+  run bash -c 'cd "$1" || exit 9; PATH="$2:$PATH"; STOPPED=""; FAILED_FILE=""; BRANCH=feature-A; ROOT="$1"; source "$3"; g4' \
+    _ "$SB/A" "$SB/shim" "$ROOT_DIR/scripts/pr-plan-gates.sh"
+  [[ "$output" == *"FAIL:"* ]]
+  [ -f "$SB/fuera/testigo" ]
+}
+
+@test "L13: si el temporal de resolve-pr-conflicts cae fuera de TMPDIR, sale con 3 y no lo borra" {
+  mktemp_fuera
+  run env PATH="$SB/shim:$PATH" RESOLVE_REPO_ROOT="$SB/A" bash "$ROOT_DIR/scripts/resolve-pr-conflicts.sh" --no-push
+  [ "$status" -eq 3 ]
+  [ -f "$SB/fuera/testigo" ]
+}
+
+# Sustituye a «desde una copia sin lib/ (como auto-rebase) resuelve el CHANGELOG»: el rediseño
+# borra el temporal con safe_rm_rf, así que la copia de auto-rebase incluye lib/path-contain.sh
+# (el workflow la copia) y sin ella el resolvedor falla cerrado en vez de borrar sin contención.
+@test "L13: resolve-pr-conflicts desde la copia de auto-rebase (con lib/path-contain.sh) resuelve el CHANGELOG" {
+  mkdir -p "$SB/copia/scripts/lib"
+  cp "$ROOT_DIR/scripts/resolve-pr-conflicts.sh" "$ROOT_DIR/scripts/derived.sh" "$ROOT_DIR/scripts/derived-paths.txt" "$SB/copia/scripts/"
+  cp "$ROOT_DIR/scripts/lib/path-contain.sh" "$SB/copia/scripts/lib/"
+  RESOLVE_REPO_ROOT="$SB/A" bash "$SB/copia/scripts/resolve-pr-conflicts.sh" --no-push >/dev/null 2>&1
+  grep -q entrada-de-A "$SB/A/CHANGELOG.md"
+  grep -q entrada-de-main "$SB/A/CHANGELOG.md"
+  ! grep -qE '^(<<<<<<<|=======|>>>>>>>)' "$SB/A/CHANGELOG.md"
+}
+
+@test "L13: resolve-pr-conflicts sin lib/path-contain.sh falla cerrado (rc 3) y no deja temporal" {
+  mkdir -p "$SB/copia/scripts" "$SB/tmpx"
+  cp "$ROOT_DIR/scripts/resolve-pr-conflicts.sh" "$ROOT_DIR/scripts/derived.sh" "$ROOT_DIR/scripts/derived-paths.txt" "$SB/copia/scripts/"
+  run env TMPDIR="$SB/tmpx" RESOLVE_REPO_ROOT="$SB/A" bash "$SB/copia/scripts/resolve-pr-conflicts.sh" --no-push
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"path-contain.sh"* ]]
+  [ -z "$(ls -A "$SB/tmpx")" ]
+}
+
+@test "L13: auto-rebase-open-prs.yml copia scripts/lib/path-contain.sh junto al resolvedor" {
+  run grep -E 'cp scripts/lib/path-contain\.sh "\$RESOLVER_DIR/scripts/lib/"' "$ROOT_DIR/.github/workflows/auto-rebase-open-prs.yml"
+  [ "$status" -eq 0 ]
+}
+
 @test "ninguno de los dos guiones usa ya rutas fijas /tmp/_cl_ ni /tmp/changelog-" {
   run grep -nE '/tmp/_cl_|/tmp/changelog-' "$ROOT_DIR/scripts/pr-plan-gates.sh" "$ROOT_DIR/scripts/resolve-pr-conflicts.sh"
   [ "$status" -eq 1 ]
