@@ -37,7 +37,7 @@ fi
 #        [cd <ruta> &&] git [-C <ruta>] push [-q|--quiet|-u|--set-upstream]... origin <destino> [2>&1] [| filtro]...
 #        <destino> = agent/<n> | HEAD:agent/<n> | HEAD:refs/heads/agent/<n> | <sha>:agent/<n> | <sha>:refs/heads/agent/<n>
 #        <n> en [A-Za-z0-9._/-]+ sin «..»; filtro = tail|head [-n N|-N] | grep [-v] '<patrón>'
-#      Sin `;`, `$`, comillas invertidas, eval ni variables en la orden de push. --delete, --force*, --mirror,
+#      Sin `;`, `$`, comillas invertidas, «eval» ni variables en la orden de push. --delete, --force*, --mirror,
 #      --all, --tags y los refspecs con `+` no están en la lista, así que se bloquean siempre.
 # Mismo diseño y misma tabla de casos en el puerto TS (.opencode/plugins/guards/block-force-push.ts).
 # Cambio de política: los agentes hacen push solo con ramas literales agent/…
@@ -133,7 +133,10 @@ if push_in "$COMMAND" || push_in "$NORM"; then
       exit 0
     fi
   fi
-  echo "BLOQUEADO: push fuera de la lista de permitidos (PR #1775). $PUSH_FORMS" >&2
+  # La primera línea es el motivo que los adaptadores (Codex: exit 2 + motivo en stderr) conservan: nombra el force
+  # push; el detalle de las formas válidas va en las líneas siguientes.
+  echo "BLOQUEADO: push fuera de la lista de permitidos (PR #1775); force push, --delete, --mirror, --all, --tags y refspecs con + siempre se bloquean." >&2
+  echo "$PUSH_FORMS" >&2
   exit 2
 fi
 
