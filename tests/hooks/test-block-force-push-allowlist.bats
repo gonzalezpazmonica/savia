@@ -171,6 +171,53 @@ check() {
   [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
 }
 
+@test "disparador r2 P2-1: el nombre de sección alias no distingue mayúsculas (git tampoco)" {
+  local x='${x}'
+  check 2 \
+    "git -c ALIAS.p=pu${x}sh p --force origin main" \
+    "git -c Alias.p=pu${x}sh p --force origin main" \
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=ALIAS.p GIT_CONFIG_VALUE_0=pu${x}sh git p -f origin main" \
+    "git --config-env=ALIAS.p=E p origin HEAD:main"
+  [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
+}
+
+@test "disparador r2 P2-2: alias desde fichero de config (include.path, GIT_CONFIG_GLOBAL, git config alias.) se bloquea" {
+  local x='${x}'
+  check 2 \
+    "git -c include.path=c.cfg p origin HEAD:main" \
+    "git -c INCLUDE.PATH=c.cfg p origin HEAD:main" \
+    "GIT_CONFIG_GLOBAL=c.cfg git p origin HEAD:main" \
+    "GIT_CONFIG_SYSTEM=c.cfg git p origin HEAD:main" \
+    "git config alias.p pu${x}sh && git p origin HEAD:main" \
+    "git config --global Alias.p pu${x}sh"
+  [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
+}
+
+@test "disparador r2 P2-3: GNU parallel toma el subcomando de git de la entrada como xargs" {
+  local x='${x}'
+  check 2 \
+    "echo p${x}ush --force origin main | parallel git" \
+    "echo p${x}ush -f | parallel -j1 git"
+  [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
+}
+
+@test "disparador r2 P2-4: -c de un subcomando (diff, grep) no es una opción global y no bloquea" {
+  check 0 \
+    'git diff -c alias.ts' \
+    'git grep -c alias. fichero.txt' \
+    'git log -c alias.x'
+  [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
+}
+
+@test "disparador r2: -c alias tras otras opciones globales sigue bloqueando" {
+  local x='${x}'
+  check 2 \
+    "git -C /r -c alias.p=pu${x}sh p -f" \
+    "git --no-pager -c a=b -c alias.p=pu${x}sh p -f" \
+    "git -c 'a b=c' -c alias.p=pu${x}sh p -f"
+  [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
+}
+
 @test "disparador r1: lo legítimo con redirecciones, escapes y -c sigue pasando" {
   check 0 \
     'git status 2>/dev/null' \
