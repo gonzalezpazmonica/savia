@@ -572,22 +572,22 @@ PY
   mkdir -p "$HOME_MS/external"; chmod 700 "$HOME_MS/external"
   work=$(mktemp -d "$HOME_MS/external/.review-$pr-$head.XXXXXX") || die "no se pudo crear directorio de informe" 4
   chmod 700 "$work"
-  base_sha=$(git -C "$GITROOT" rev-parse "origin/$BASE^{commit}" 2>/dev/null) || { rm -rf "$work"; die "sin base congelada" 4; }
+  base_sha=$(git -C "$GITROOT" rev-parse "origin/$BASE^{commit}" 2>/dev/null) || { safe_rm_rf "$HOME_MS/external" "$work"; die "sin base congelada" 4; }
   diff="$work/diff.patch"; prompt="$work/prompt.txt"; last="$work/last.json"; raw="$work/events.jsonl"; template="$work/review-prompt.md"; schema="$work/verdict.schema.json"
   git -C "$GITROOT" show "origin/main:config/merge-sprint-external/review-prompt.md" > "$template" || die "prompt externo no existe en origin/main" 4
   git -C "$GITROOT" show "origin/main:config/merge-sprint-external/verdict.schema.json" > "$schema" || die "esquema externo no existe en origin/main" 4
-  $GH pr diff "$pr" -R "$REPO" --patch > "$diff" || { rm -rf "$work"; die "no se pudo obtener diff" 4; }
-  current_head=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid) || { rm -rf "$work"; die "no se pudo volver a leer la cabeza tras el diff" 4; }
-  [[ "$current_head" == "$head" ]] || { rm -rf "$work"; die "la cabeza de la PR cambió después de obtener el diff" 4; }
+  $GH pr diff "$pr" -R "$REPO" --patch > "$diff" || { safe_rm_rf "$HOME_MS/external" "$work"; die "no se pudo obtener diff" 4; }
+  current_head=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid) || { safe_rm_rf "$HOME_MS/external" "$work"; die "no se pudo volver a leer la cabeza tras el diff" 4; }
+  [[ "$current_head" == "$head" ]] || { safe_rm_rf "$HOME_MS/external" "$work"; die "la cabeza de la PR cambió después de obtener el diff" 4; }
   sed -e "s/{{PR}}/$pr/g" -e "s/{{SHA}}/$head/g" -e "s/{{BASE_SHA}}/$base_sha/g" -e "s|{{DIFF_FILE}}|$diff|g" \
-    "$template" > "$prompt" || { rm -rf "$work"; die "prompt no legible" 4; }
+    "$template" > "$prompt" || { safe_rm_rf "$HOME_MS/external" "$work"; die "prompt no legible" 4; }
   start=$(date +%s)
   timeout "${timeout_min}m" "$bin" exec --json -m "$model" -s read-only -C "$ROOT" \
     -c project_doc_max_bytes=0 --output-schema "$schema" \
     -o "$last" - < "$prompt" > "$raw" 2> "$work/stderr.log"
   rc=$?; finish=$(date +%s)
-  current_head=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid) || { rm -rf "$work"; die "no se pudo volver a leer la cabeza tras Codex" 4; }
-  [[ "$current_head" == "$head" ]] || { rm -rf "$work"; die "la cabeza de la PR cambió durante la revisión" 4; }
+  current_head=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid) || { safe_rm_rf "$HOME_MS/external" "$work"; die "no se pudo volver a leer la cabeza tras Codex" 4; }
+  [[ "$current_head" == "$head" ]] || { safe_rm_rf "$HOME_MS/external" "$work"; die "la cabeza de la PR cambió durante la revisión" 4; }
   if (( rc == 0 )) && python3 - "$last" "$pr" "$head" <<'PY'
 import json,sys
 try:
@@ -916,6 +916,8 @@ DERIVED_RE='^(docs/propuestas/ROADMAP-CURRENT\.md$|docs/propuestas/INDEX\.md$)'
 is_derived() { grep -qE "$DERIVED_RE" <<<"$1"; }
 # D (SE-501): lista cerrada de scripts/derived-paths.txt, comparación exacta o por prefijo. Sin ella, fail-closed.
 # shellcheck source=derived.sh
+# shellcheck source=lib/path-contain.sh
+source "$ROOT/scripts/lib/path-contain.sh" || die "falta scripts/lib/path-contain.sh (L13)" 2
 source "$ROOT/scripts/derived.sh"
 derived_paths_load "$ROOT" || die "falta scripts/derived-paths.txt (SE-501)" 2
 is_d() { is_derived_path "$1"; }
