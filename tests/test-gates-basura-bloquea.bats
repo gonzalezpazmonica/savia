@@ -104,6 +104,19 @@ JSON
   [[ "$output" == *"0 hooks"* ]]
 }
 
+@test "sin lib/path-contain.sh el barrido muere sin dejar su temporal huérfano" {
+  local copia="$BATS_TEST_TMPDIR/copia" tmpd="$BATS_TEST_TMPDIR/tmpd"
+  mkdir -p "$copia/scripts" "$tmpd"
+  cp "$SWEEP" "$copia/scripts/gates-basura-sweep.sh"   # sin scripts/lib/
+  run env TMPDIR="$tmpd" bash "$copia/scripts/gates-basura-sweep.sh" --root "$REPO"
+  echo "$output"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"path-contain.sh"* ]]
+  run find "$tmpd" -mindepth 1 -name 'gates-basura.*'
+  echo "huérfanos: $output"
+  [ -z "$output" ]
+}
+
 # ── lint fail-open FO4: líneas ilegibles en la salida de un gate ────────────────
 # Un hook que escribe basura (no JSON) con rc 0 no puede dar un resultado limpio
 # (NEUTRO) sin aviso: el barrido cuenta las líneas ilegibles, avisa por stderr y lo
@@ -158,7 +171,8 @@ _sweep_fixture() {
 @test "si el clasificador muere, la fila sale ERROR clasificador y no vacía" {
   local d; d="$(_sweep_fixture ":")"
   mkdir -p "$BATS_TEST_TMPDIR/shim"
-  printf '#!/bin/sh\nexit 3\n' > "$BATS_TEST_TMPDIR/shim/python3"
+  # Solo el clasificador muere; la limpieza (safe_rm_rf -> safe_rmtree.py) usa el python3 real.
+  printf '#!/bin/sh\ncase "$*" in *safe_rmtree.py*) exec %s "$@";; esac\nexit 3\n' "$(command -v python3)" > "$BATS_TEST_TMPDIR/shim/python3"
   chmod +x "$BATS_TEST_TMPDIR/shim/python3"
   run bash -c "PATH='$BATS_TEST_TMPDIR/shim:$PATH' bash '$SWEEP' --root '$d' 2>/dev/null"
   [ "$status" -eq 0 ]

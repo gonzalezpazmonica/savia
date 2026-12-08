@@ -1,0 +1,9 @@
+{
+  "id": "SE-556",
+  "status": "PROPOSED",
+  "priority": "P0",
+  "phase": "A",
+  "title": "Cola de fusiones medida: espera, repeticiones de CI y puestas al día antes y después de la cadencia de 6 PR al día",
+  "evidence": "docs/propuestas/SE-556-cola-de-fusiones-medida.md",
+  "note": "Medición reproducible y informe sobre datos reales de GitHub y del registro local de fusiones; sin código de producto. Alimenta la sesión Fusiones sin cuello de botella, la delegación (#1787) y SE-488. Sin implementar."
+}

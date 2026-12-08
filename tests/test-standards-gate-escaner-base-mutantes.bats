@@ -9,6 +9,13 @@
 # PR; el gate se copia a scripts/ del fixture. GATE_SRC ejecuta la suite contra otra versión del gate
 # (un mutante). RUNNER_TEMP se fija dentro de $BATS_TEST_TMPDIR: así se ve qué deja el gate en disco.
 
+# El gate y su dependencia scripts/lib/path-contain.sh (contención del temporal, L13), como en el repo.
+copy_gate() {  # copy_gate <raíz del fixture>
+  cp "$GATE" "$1/scripts/standards-compliance-gate.sh"
+  mkdir -p "$1/scripts/lib"
+  cp "$REPO_ROOT/scripts/lib/path-contain.sh" "$REPO_ROOT/scripts/lib/safe_rmtree.py" "$1/scripts/lib/"
+}
+
 setup() {
   REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
   GATE="${GATE_SRC:-$REPO_ROOT/scripts/standards-compliance-gate.sh}"
@@ -52,7 +59,7 @@ mark_base() {
 
 # run_gate [args…] — ejecuta el gate (solo confid) desde el fixture, con RUNNER_TEMP=$RT.
 run_gate() {
-  cp "$GATE" "$FX/scripts/standards-compliance-gate.sh"
+  copy_gate "$FX"
   cd "$FX"
   run env -u SLDC_GATE_ROOT RUNNER_TEMP="$RT" bash "$FX/scripts/standards-compliance-gate.sh" --check confid "$@"
   echo "$output"
@@ -173,7 +180,7 @@ una_sola_linea() {
   mkdir -p "$nogit/scripts"
   printf '#!/usr/bin/env bash\nexit 1\n' > "$nogit/scripts/confidentiality-scan.sh"
   chmod +x "$nogit/scripts/confidentiality-scan.sh"
-  cp "$GATE" "$nogit/scripts/standards-compliance-gate.sh"
+  copy_gate "$nogit"
   cd "$nogit"
   GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" run env -u SLDC_GATE_ROOT RUNNER_TEMP="$RT" \
     bash "$nogit/scripts/standards-compliance-gate.sh" --check confid
@@ -187,7 +194,7 @@ una_sola_linea() {
   mkdir -p "$nogit/scripts"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$nogit/scripts/confidentiality-scan.sh"
   chmod +x "$nogit/scripts/confidentiality-scan.sh"
-  cp "$GATE" "$nogit/scripts/standards-compliance-gate.sh"
+  copy_gate "$nogit"
   cd "$nogit"
   GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" run env -u SLDC_GATE_ROOT RUNNER_TEMP="$RT" \
     bash "$nogit/scripts/standards-compliance-gate.sh" --check confid
@@ -205,7 +212,7 @@ una_sola_linea() {
   echo cambio > "$FX/b.txt"; commit_all cambio
   local g="$BATS_TEST_TMPDIR/g"
   mkdir -p "$g/scripts"
-  cp "$GATE" "$g/scripts/standards-compliance-gate.sh"
+  copy_gate "$g"
   # Escáner del árbol junto al gate: aprueba siempre. Si el gate lo usa, el mensaje lo delata.
   printf '#!/usr/bin/env bash\nexit 0\n' > "$g/scripts/confidentiality-scan.sh"
   chmod +x "$g/scripts/confidentiality-scan.sh"
@@ -229,7 +236,7 @@ printf '%s\n' "\$@" > "$LOG"
 exit 0
 EOF
   chmod +x "$nogit/scripts/confidentiality-scan.sh"
-  cp "$GATE" "$nogit/scripts/standards-compliance-gate.sh"
+  copy_gate "$nogit"
   cd "$nogit"
   GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" run env -u SLDC_GATE_ROOT RUNNER_TEMP="$RT" \
     bash "$nogit/scripts/standards-compliance-gate.sh" --check confid

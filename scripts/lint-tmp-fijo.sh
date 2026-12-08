@@ -5,7 +5,7 @@
 # ejecuciones y todas las cuentas de la máquina: dos procesos a la vez se pisan
 # (carrera de CHANGELOG sobre /tmp/_cl_*, arreglada en #1704) y otra cuenta puede
 # plantar antes un enlace simbólico con ese nombre. La forma correcta es
-# `d=$(mktemp -d)` con `trap 'rm -rf "$d"' EXIT` y todo dentro de "$d".
+# `d=$(mktemp -d)` con un trap EXIT que borre "$d" y todo dentro de "$d".
 #
 # Recorre scripts/, .claude/hooks/ y projects/*/scripts: ficheros de shell (*.sh,
 # *.bash o shebang de sh/bash/dash/zsh/ksh) y de Python (*.py o shebang python).

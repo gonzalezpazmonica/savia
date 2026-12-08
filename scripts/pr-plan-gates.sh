@@ -74,7 +74,11 @@ _resolve_changelog_conflict() {
   [[ -z "$mv" ]] && { sed -i '/^<<<<<<< HEAD$/d; /^=======$/d; /^>>>>>>> origin\/main$/d' CHANGELOG.md; return; }
   # Directorio propio por invocación: con /tmp fijo, trabajadores en paralelo se pisaban el CHANGELOG.
   local tmpd; tmpd=$(mktemp -d) || { echo "FAIL: mktemp -d failed resolving CHANGELOG.md"; return 1; }
-  trap 'rm -rf -- "$tmpd"; trap - RETURN' RETURN
+  # shellcheck source=lib/path-contain.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/lib/path-contain.sh" \
+    && require_contained "${TMPDIR:-/tmp}" "$tmpd" \
+    || { echo "FAIL: temporal fuera de ${TMPDIR:-/tmp} o sin lib/path-contain.sh: $tmpd"; return 1; }
+  trap 'safe_rm_rf "${TMPDIR:-/tmp}" "$tmpd"; trap - RETURN' RETURN
   git show origin/main:CHANGELOG.md > "$tmpd/base.md" 2>/dev/null || true
   local my_entry=""
   my_entry=$(sed -n "1,/^## \[$mv\]/{ /^## \[$mv\]/d; p; }" CHANGELOG.md \
