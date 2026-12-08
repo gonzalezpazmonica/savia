@@ -1,0 +1,1 @@
+{"name": "beta-format", "version": "0.4.0", "description": "Formateo de ejemplo", "mcpServers": {"fmt": {"command": "npx", "args": ["fmt-mcp"]}}}

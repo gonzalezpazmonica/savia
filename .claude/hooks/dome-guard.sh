@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 # dome-guard.sh — Guard de cúpulas en el motor (SE-436 S5, D30-4). PreToolUse.
-# Matcher: Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|LS|Bash
+# Matcher: Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|LS|Bash|mcp__savia-vaults__.*
 #
 # Escritura del motor dentro de una cúpula del registro fusionado de SaviaVaults → ask
 # («Usa una propuesta: Guardar como nota»). Lectura de una cúpula N2+ no adjunta con

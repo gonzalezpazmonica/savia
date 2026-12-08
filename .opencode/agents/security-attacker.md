@@ -5,6 +5,7 @@ description: >
   Agente Red Team que simula ataques contra el código y la configuración del proyecto.
   Busca vulnerabilidades, misconfiguraciones, dependencias inseguras, inyecciones,
   exposición de datos y vectores de ataque comunes (OWASP Top 10, CWE Top 25).
+  Usar cuando adversarial-security lanza la fase Red Team.
 tools:
   bash: true
   read: true

@@ -238,6 +238,17 @@ P
     [[ "$output" == *$'.claude/hooks/asincrono.sh\tspawn\tno\t'* ]]
     [[ "$output" == *$'.claude/hooks/sincrono.sh\tspawn\tyes\t'* ]]
 }
+@test "AC-6: matcher con guion (mcp__savia-vaults__.*) es despachable" {
+    gen_tree
+    python3 - "$T/.claude/settings.json" <<'P'
+import json, sys
+p = sys.argv[1]; s = json.load(open(p))
+s["hooks"]["PreToolUse"][0]["matcher"] = "Bash|mcp__savia-vaults__.*"
+json.dump(s, open(p, "w"))
+P
+    run python3 "$T/scripts/dispatch-table.py" generate; [ "$status" -eq 0 ]
+    [[ "$output" == *"Bash|mcp__savia-vaults__.*"* ]]
+}
 @test "AC-6: matcher no despachable en un grupo command aborta (exit 2)" {
     gen_tree
     python3 - "$T/.claude/settings.json" <<'P'

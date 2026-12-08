@@ -1,6 +1,6 @@
 ---
 name: truth-tribunal-orchestrator
-description: Truth Tribunal orchestrator — convenes 7 judges, aggregates scores, applies vetos, drives iteration
+description: Truth Tribunal orchestrator — convenes 7 judges, aggregates scores, applies vetos, drives iteration. Use when a report must be verified before delivery.
 model_tier: heavy
 permission_level: L4
 tools:

@@ -77,10 +77,25 @@ start_mock() {
   [[ "$output" == *connection_string* ]]
 }
 
-@test "daemon con veredicto ALLOW válido: el hook lo respeta (exit 0)" {
+@test "daemon con veredicto ALLOW válido y contenido limpio corto: el hook deja pasar (exit 0)" {
+  start_mock 200 '{"verdict":"ALLOW","entities":[]}'
+  run bash "$HOOK" <<< '{"tool_name":"Write","tool_input":{"file_path":"docs/nota.md","content":"Texto de prueba."}}'
+  [ "$status" -eq 0 ]
+}
+
+@test "daemon con veredicto ALLOW no es un pase libre: el clasificador local sigue aplicándose y falla cerrado sin él" {
+  # El daemon no se autentica (P1 fusion8): su ALLOW nunca omite el clasificador local.
+  start_mock 200 '{"verdict":"ALLOW","entities":[]}'
+  run bash "$HOOK" <<< '{"tool_name":"Write","tool_input":{"file_path":"docs/nota.md","content":"Texto de prueba sin datos sensibles, de longitud suficiente para pasar por el clasificador."}}'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *classifier_unavailable* ]]
+}
+
+@test "daemon con veredicto ALLOW no exime de las regex de secretos (la cadena de conexión sigue bloqueando)" {
   start_mock 200 '{"verdict":"ALLOW","entities":[]}'
   run bash "$HOOK" <<< "$CONN_INPUT"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *connection_string* ]]
 }
 
 @test "daemon con veredicto BLOCK válido: el hook bloquea por la vía del daemon" {

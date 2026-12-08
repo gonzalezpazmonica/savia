@@ -28,12 +28,16 @@ import {
   detectSovereigntyLeak,
   detectCrossWrite,
   isPrivateDestination,
-  isHookSelfRef,
-  isShieldScript,
+  isHookSelfRefRel,
+  isShieldScriptRel,
+  isTestFixtureRel,
   isN1Destination,
 } from "../lib/sovereignty-patterns.ts";
-import { posix } from "node:path";
+import { posix, dirname, isAbsolute, resolve, join } from "node:path";
+import { existsSync, statSync, lstatSync, readlinkSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
 import { bashExecutable } from "../lib/bash-runtime.ts";
+import { trustedBin, trustedDirs } from "../lib/trusted-bin.ts";
 
 // ── Daemon path REMOVED 2026-05-06 (OpenCode-native migration) ──────────
 // Shield daemons no longer run. Guard relies on inline regex + base64
@@ -68,12 +72,191 @@ function normalizePath(path: string): string {
 async function readExistingFile(filePath: string): Promise<string> {
   try {
     const { readFile } = await import("node:fs/promises");
-    const buf = await readFile(filePath, "utf-8");
-    // First 10000 chars (same limit as bash hook)
-    return buf.slice(0, 10000);
+    // Fichero entero: con slice(0, 10000) la mitad escrita antes de ese punto no se cruzaba.
+    return await readFile(filePath, "utf-8");
   } catch {
     return "";
   }
+}
+
+// ── Exención de destinos privados limitada a lo que git ignora ──
+//
+// El nombre del directorio no basta: en el repo público hay más de 1600 ficheros versionados bajo
+// projects/. Dentro de un repo git el destino solo es privado si git lo ignora (un fichero versionado
+// nunca lo está); fuera de todo repo se conserva la exención por patrón. Mismo criterio que el gate bash.
+// git sale de un directorio de confianza (uno plantado delante en PATH que sale con 128 dejaba exento
+// todo projects/), sin configuración global ni del sistema (un ~/.gitconfig roto hacía lo mismo) y en
+// inglés: solo «not a git repository» cuenta como fuera de repo; cualquier otro error, o no tener git
+// de confianza, escanea.
+
+function gitEnv(): NodeJS.ProcessEnv {
+  // Se construye en cada llamada: los cambios de entorno posteriores a la carga del módulo cuentan.
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(process.env)) if (!k.startsWith("GIT_")) env[k] = v;
+  delete env.LANGUAGE;
+  return { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" };
+}
+
+function gitExecutable(): string | null {
+  return process.platform === "win32" ? "git" : trustedBin("git");
+}
+
+// Destino real: resuelve symlinks componente a componente, también en rutas que aún no existen y en
+// enlaces colgantes (la escritura sigue el enlace). Un enlace ignorado hacia un fichero versionado no
+// puede dejar exento el destino: git check-ignore juzga la ruta léxica. Exceso de enlaces → null.
+export function resolveRealDestination(path: string): string | null {
+  const pending = (isAbsolute(path) ? path : resolve(process.cwd(), path)).split("/").filter(Boolean).reverse();
+  let cur = "/";
+  let hops = 0;
+  while (pending.length) {
+    const part = pending.pop() as string;
+    if (part === ".") continue;
+    if (part === "..") { cur = dirname(cur); continue; }
+    const next = join(cur, part);
+    let target: string | null = null;
+    try {
+      if (lstatSync(next).isSymbolicLink()) target = readlinkSync(next);
+    } catch {
+      // no existe: componente nuevo, se conserva
+    }
+    if (target === null) { cur = next; continue; }
+    if (++hops > 40) return null;
+    if (isAbsolute(target)) cur = "/";
+    pending.push(...target.split("/").filter(Boolean).reverse());
+  }
+  return cur;
+}
+
+export function isGitIgnoredDestination(path: string): boolean {
+  const abs = resolveRealDestination(path);
+  if (abs === null) return false; // cadena de enlaces sin fin: escanear
+  let dir = dirname(abs);
+  while (dir !== dirname(dir)) {
+    try {
+      if (statSync(dir).isDirectory()) break;
+    } catch {
+      // no existe: subir
+    }
+    dir = dirname(dir);
+  }
+  const git = gitExecutable();
+  if (!git) return false; // sin git de confianza: escanear
+  const env = gitEnv();
+  const top = spawnSync(git, ["-C", dir, "rev-parse", "--show-toplevel"], { env, encoding: "utf-8" });
+  if (top.error) return false;
+  if (top.status !== 0) return /not a git repository/i.test(String(top.stderr ?? ""));
+  const ign = spawnSync(git, ["-C", dir, "check-ignore", "-q", "--", abs], { env });
+  return !ign.error && ign.status === 0;
+}
+
+// bash del clasificador: SAVIA_BASH si la operadora lo fija, el de Git for Windows en Windows y, en el
+// resto, solo uno de confianza (uno plantado delante en PATH podía inventarse el veredicto).
+function classifierBash(): string | null {
+  if (process.env.SAVIA_BASH) return process.env.SAVIA_BASH;
+  if (process.platform === "win32") return bashExecutable();
+  return trustedBin("bash");
+}
+
+// Entorno de los scripts del clasificador (paridad con savia_safe_path de .claude/hooks/lib/safe-env.sh):
+// los hijos resuelven jq, python3 y curl por PATH, así que heredar el PATH del agente dejaba que un jq
+// plantado en ~/.local/bin se inventara el ALLOW del decisor; BASH_ENV/ENV cargaban código antes del
+// script y PYTHON* redirigían los módulos de python3. En Windows no hay lista de confianza: PATH intacto.
+const CLASSIFIER_ENV_DROP = [
+  "BASH_ENV", "ENV", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_EXEC_PATH", "GIT_CEILING_DIRECTORIES",
+  "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP",
+];
+
+export function classifierEnv(src: NodeJS.ProcessEnv = process.env, platform: string = process.platform): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...src };
+  for (const k of CLASSIFIER_ENV_DROP) delete env[k];
+  if (platform !== "win32") {
+    const dirs = trustedDirs(src);
+    env.PATH = dirs.length ? dirs.join(":") : "/usr/bin:/bin";
+  }
+  return env;
+}
+
+// Ruta del destino relativa a la raíz del repo: la raíz del workspace (CLAUDE_PROJECT_DIR o cwd) y, si el
+// destino no cuelga de ella, la raíz git del destino. Las exenciones de hooks, fixtures y scripts del
+// shield valen solo desde esa raíz; con subcadenas, docs/tests/hooks/x.md saltaba todo el escaneo.
+// Sin raíz conocida: null, y ninguna exención.
+export function repoRelativePath(realPath: string): string | null {
+  const roots: string[] = [];
+  const ws = resolveRealDestination(process.env.CLAUDE_PROJECT_DIR || process.cwd());
+  if (ws) roots.push(ws);
+  for (const root of roots) {
+    const top = root.replace(/\/$/, "") + "/";
+    if (root !== "/" && realPath.startsWith(top)) return realPath.slice(top.length);
+  }
+  const git = gitExecutable();
+  if (git) {
+    let dir = dirname(realPath);
+    while (dir !== dirname(dir)) {
+      try {
+        if (statSync(dir).isDirectory()) break;
+      } catch {
+        // no existe: subir
+      }
+      dir = dirname(dir);
+    }
+    const top = spawnSync(git, ["-C", dir, "rev-parse", "--show-toplevel"], { env: gitEnv(), encoding: "utf-8" });
+    if (!top.error && top.status === 0) {
+      const root = resolveRealDestination(String(top.stdout).trim());
+      if (root && root !== "/" && realPath.startsWith(root.replace(/\/$/, "") + "/")) {
+        return realPath.slice(root.replace(/\/$/, "").length + 1);
+      }
+    }
+  }
+  return null;
+}
+// Proyecto de producto del workspace: solo $CLAUDE_PROJECT_DIR/projects/ (ruta relativa resuelta desde
+// cwd). Cualquier otro segmento «projects/» (docs/projects/, otro repo) no rebaja nada.
+function inWorkspaceProject(normPath: string): boolean {
+  const root = normalizePath(resolve(process.env.CLAUDE_PROJECT_DIR || process.cwd()));
+  const abs = normalizePath(isAbsolute(normPath) ? normPath : resolve(process.cwd(), normPath));
+  return abs.startsWith(`${root.replace(/\/$/, "")}/projects/`);
+}
+
+// ── Ejecución de los scripts del clasificador con stdin ──
+
+interface RunResult { code: number | null; stdout: string; error?: Error; timedOut: boolean }
+
+function runWithInput(bash: string, args: string[], input: string, timeoutMs: number): Promise<RunResult> {
+  return new Promise((done) => {
+    let stdout = "";
+    let timedOut = false;
+    let settled = false;
+    const finish = (r: RunResult) => { if (!settled) { settled = true; done(r); } };
+    let child;
+    try {
+      child = spawn(bash, args, { stdio: ["pipe", "pipe", "ignore"], env: classifierEnv() });
+    } catch (e) {
+      finish({ code: null, stdout: "", error: e as Error, timedOut: false });
+      return;
+    }
+    const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeoutMs);
+    child.stdout.on("data", (d: Buffer) => { stdout += d.toString("utf-8"); });
+    child.on("error", (e: Error) => { clearTimeout(timer); finish({ code: null, stdout, error: e, timedOut }); });
+    child.on("close", (code: number | null) => { clearTimeout(timer); finish({ code, stdout: stdout.trim(), timedOut }); });
+    child.stdin.on("error", () => { /* el script puede cerrar stdin sin leerlo todo */ });
+    child.stdin.end(input);
+  });
+}
+
+function parseObject(text: string): Record<string, unknown> | null {
+  try {
+    const v = JSON.parse(text);
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function blockMalformed(normPath: string, what: string): never {
+  auditLog({ layer: "fallback", verdict: "BLOCKED", reason: `classifier_malformed_${what}`, file: normPath });
+  throw new Error(
+    `BLOCKED [Savia Shield]: el clasificador no dio un veredicto válido (${what}) para ${normPath}; no se puede evaluar.`,
+  );
 }
 
 // ── Main guard ────────────────────────────────────────────────────────────
@@ -87,20 +270,29 @@ export async function dataSovereigntyGate(
   const rawPath = extractFilePath(input, output);
   if (!rawPath) return;
 
-  const normPath = normalizePath(rawPath);
+  // Todas las exenciones por ruta (fixtures, hooks, tests/hooks, shield, privados) se juzgan sobre el
+  // destino real: un symlink bajo una ruta exenta hacia un fichero público no hereda la exención.
+  // Cadena de enlaces sin fin: ruta que no casa con ninguna exención.
+  const resolved = resolveRealDestination(rawPath);
+  const normPath = resolved === null ? "/__enlaces_sin_fin__/destino" : normalizePath(resolved);
 
   // ── Skip private destinations ──
   // N4/N4b files are never scanned. Writing TO private locations is always allowed.
   // Includes: projects/, tenants/, output/, .savia/, hooks/, tests/hooks/
-  if (isPrivateDestination(normPath)) return;
-  if (isHookSelfRef(normPath)) return; // hooks + tests/hooks self-references
+  const rel = repoRelativePath(normPath);
+  if (rel !== null && isTestFixtureRel(rel)) return;
+  if (isPrivateDestination(normPath) && isGitIgnoredDestination(normPath)) return;
+  if (rel !== null && isHookSelfRefRel(rel)) return; // hooks + tests/hooks self-references
+  // Proyecto de producto público: sus tests y docs usan IPs de LAN como datos de ejemplo; ahí una IP
+  // interna avisa en vez de bloquear. Las credenciales bloquean igual (paridad con el gate bash).
+  const inPublicProject = inWorkspaceProject(normPath);
 
   const content = extractContent(input, output);
   if (!content) return;
 
   // ── Shield script self-references ──
   // Legitimate sovereignty/shield scripts contain credential patterns for detection
-  if (isShieldScript(normPath)) return;
+  if (rel !== null && isShieldScriptRel(rel)) return;
 
   // ── Daemon path REMOVED — go straight to inline regex + base64 ──
   // Cross-write: combine existing file content + new content
@@ -122,8 +314,14 @@ export async function dataSovereigntyGate(
 
   // Inline regex sovereignty detection (including base64 decode)
   const scan = detectSovereigntyLeak(content);
-  if (scan.blocked) {
-    const reasons = scan.detections.map((d) => d.message).join("; ");
+  const detections = inPublicProject
+    ? scan.detections.filter((d) => d.kind !== "internal_ip")
+    : scan.detections;
+  if (inPublicProject && detections.length < scan.detections.length) {
+    console.warn(`WARNING [Savia Shield]: IP interna en ${normPath} (proyecto público; revisa que sea un dato de ejemplo)`);
+  }
+  if (detections.length > 0) {
+    const reasons = detections.map((d) => d.message).join("; ");
     auditLog({
       layer: "fallback",
       verdict: "BLOCKED",
@@ -141,80 +339,45 @@ export async function dataSovereigntyGate(
   // (determinista + umbral). Paridad con el gate bash (AC-S5.1).
   // N1 destinations: WARN en ambiguous/confianza media, BLOCK solo con
   // confianza alta o hard-block determinista.
+  // El clasificador lee solo los primeros 20 000 caracteres (su tope de contexto); el resto ya lo han
+  // recorrido las regex deterministas. Antes no recibía el contenido por stdin (execFile sin entrada)
+  // y cualquier error se leía como «permitido»: ahora una salida vacía, no JSON o sin acción
+  // reconocible bloquea, igual que en el gate bash.
+  const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  const classifyScript = join(root, "scripts/sovereignty-classify.sh");
+  const decideScript = join(root, "scripts/sovereignty-decide.sh");
   if (content.length > 50) {
-    try {
-      const { execFile } = await import("node:child_process");
-      const classifyScript = "./scripts/sovereignty-classify.sh";
-      const decideScript = "./scripts/sovereignty-decide.sh";
+    // Fallo cerrado: sin los dos scripts no hay clasificación y no se puede dar por bueno.
+    if (!existsSync(classifyScript) || !existsSync(decideScript)) blockMalformed(normPath, "classifier_unavailable");
+    const bash = classifierBash();
+    if (!bash) blockMalformed(normPath, "bash");
+    const cls = await runWithInput(bash, [classifyScript, "--context-path", normPath], content.slice(0, 20000), 25000);
+    if (cls.error || cls.timedOut) blockMalformed(normPath, cls.timedOut ? "timeout" : "error");
+    const classObj = parseObject(cls.stdout);
+    if (!classObj) blockMalformed(normPath, "output");
+    const label = String(classObj.label ?? "");
+    const conf = Number(classObj.confidence ?? 0);
+    const dest = isN1Destination(normPath) ? "n1" : "n4";
+    // El decisor sale con 1 en BLOCK: lo que cuenta es su salida, no el código.
+    const dec = await runWithInput(bash, [decideScript, "--dest", dest], cls.stdout, 10000);
+    if (dec.error || dec.timedOut) blockMalformed(normPath, dec.timedOut ? "timeout" : "error");
+    const decObj = parseObject(dec.stdout);
+    const action = decObj ? String(decObj.action ?? "") : "";
+    const reason = decObj ? String(decObj.reason ?? "") : "";
+    if (action !== "ALLOW" && action !== "WARN" && action !== "BLOCK") blockMalformed(normPath, "decision");
 
-      const classOut = await new Promise<string>((resolve, reject) => {
-        execFile(
-          bashExecutable(),
-          [classifyScript, "--context-path", normPath],
-          { timeout: 15000, maxBuffer: 1024 * 20 },
-          (err, stdout) => {
-            if (err) {
-              reject(err);
-            } else {
-              resolve(stdout.trim());
-            }
-          },
-        );
-      });
-
-      if (classOut) {
-        let label = "public";
-        let conf = 0;
-        try {
-          label = JSON.parse(classOut).label ?? "public";
-          conf = Number(JSON.parse(classOut).confidence ?? 0);
-        } catch {
-          // malformed output → treat as allow (regex already ran)
-        }
-        const dest = isN1Destination(normPath) ? "n1" : "n4";
-        const dec = await new Promise<string>((resolve, reject) => {
-          execFile(
-            bashExecutable(),
-            [decideScript, "--dest", dest],
-            { timeout: 5000, maxBuffer: 1024 * 5, input: classOut },
-            (err, stdout) => {
-              if (err) {
-                resolve(stdout.trim()); // BLOCK → exit 1; still resolve output
-              } else {
-                resolve(stdout.trim());
-              }
-            },
-          );
-        });
-        let action = "ALLOW";
-        let reason = "";
-        try {
-          action = JSON.parse(dec).action ?? "ALLOW";
-          reason = JSON.parse(dec).reason ?? "";
-        } catch {
-          // fall through
-        }
-
-        // Telemetría SE-313/SE-314: classifier.verdict | classifier.block
-        if (action === "BLOCK") {
-          process.stderr.write(
-            `BLOCKED [Savia Shield]: ${label} (conf ${conf}) in ${normPath} (${reason})\n`,
-          );
-          throw new Error(
-            `BLOCKED [Savia Shield]: ${label} content detected in ${normPath}.`,
-          );
-        }
-        if (action === "WARN") {
-          console.warn(
-            `WARNING [Savia Shield]: ${label} (conf ${conf}) in ${normPath} (N1 dest, allowed)`,
-          );
-        }
-      }
-    } catch (e) {
-      if (e instanceof Error && e.message.includes("BLOCKED")) {
-        throw e;
-      }
-      // classifier unavailable → gracefully degrade (regex already ran)
+    if (action === "BLOCK") {
+      process.stderr.write(
+        `BLOCKED [Savia Shield]: ${label} (conf ${conf}) in ${normPath} (${reason})\n`,
+      );
+      throw new Error(
+        `BLOCKED [Savia Shield]: ${label} content detected in ${normPath}.`,
+      );
+    }
+    if (action === "WARN") {
+      console.warn(
+        `WARNING [Savia Shield]: ${label} (conf ${conf}) in ${normPath} (${dest} dest, allowed)`,
+      );
     }
   }
 }

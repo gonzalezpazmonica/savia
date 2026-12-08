@@ -15,6 +15,11 @@ repos:
   - github: anthropics/skills
     interest: "nuevos skills oficiales, releases periódicas"
     high_signal_patterns: ["skill-creator", "mcp-builder", "webapp-testing"]
+  - github: anthropics/claude-plugins-official
+    interest: "catálogo oficial de plugins: plugins nuevos, cambios de licencia, permisos, hooks y telemetría"
+    high_signal_patterns: ["hooks", "mcpServers", "permissions", "license", "telemetry"]
+    # Enmienda 2026-12-01 a SPEC-146: señal propia de manifiestos (scripts/ecosystem-marketplace-watch.sh).
+    manifest_signals: true
   - github: github/spec-kit
     interest: "nuevos commands /speckit.*, breaking changes"
     high_signal_patterns: ["constitution", "specify", "implement", "checklist"]

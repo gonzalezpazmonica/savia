@@ -9,7 +9,7 @@
 
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { extractCommand, extractToolName } from "./hook-input.ts";
+import { extractCommand, extractFilePath, extractToolName } from "./hook-input.ts";
 
 const RECORDER = fileURLToPath(new URL("../../../scripts/guard_blocks.py", import.meta.url));
 
@@ -25,9 +25,12 @@ export function recordGuardBlock(err: unknown, input: any, output: any): boolean
     if (!/^\s*(?:BLOCKED|BLOQUEADO)\b/.test(message)) return false; // la marca abre el mensaje
     const command = extractCommand(input, output) ?? "";
     const tool = extractToolName(input) || "unknown";
+    // Como command_of de bash: la orden, o la ruta del fichero en edit/write (sin ella, todos los
+    // bloqueos de edición firmaban la misma constante).
+    const toolInput = command ? { command } : { file_path: extractFilePath(input, output) };
     const res = spawnSync("python3", [RECORDER, "record", "--engine", "ts", "--event", "PreToolUse",
       "--tool", tool, "--guard", guardNameOf(message)], {
-      input: JSON.stringify({ tool_input: { command } }), encoding: "utf8", timeout: 3000,
+      input: JSON.stringify({ tool_input: toolInput }), encoding: "utf8", timeout: 3000,
       // El motivo puede citar lo detectado: por el entorno (solo la dueña), no por argv (/proc).
       env: { ...process.env, SAVIA_GUARD_BLOCK_REASON: message.split("\n")[0] },
     });

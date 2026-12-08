@@ -1,0 +1,9 @@
+{
+  "id": "SE-561",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "Modo sombra para gates nuevos: registrar lo que habría bloqueado, con caducidad obligatoria y promoción aprobada",
+  "evidence": "docs/propuestas/SE-561-modo-sombra-para-gates-nuevos.md",
+  "note": "Gates nuevos no críticos entran registrando sin bloquear, con caducidad obligatoria; los P0 de seguridad nunca. Reutiliza el registro de SE-510 y el principio de BATS sombra. Sin implementar; escenas sin confirmar."
+}
