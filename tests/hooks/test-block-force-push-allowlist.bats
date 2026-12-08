@@ -141,6 +141,48 @@ check() {
   [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
 }
 
+@test "disparador r1 P1-1: redirección delante del subcomando o git final tras xargs se bloquea" {
+  local x='${x}'
+  check 2 \
+    "git >/dev/null p${x}ush --force origin main" \
+    "git 2>/dev/null p${x}ush --force origin main" \
+    "git &>/dev/null p${x}ush -f origin main" \
+    "git <&- p${x}ush -f origin main" \
+    "echo p${x}ush --force origin main | xargs git" \
+    "echo p${x}ush -f | xargs -n1 git" \
+    "git -C /r >/dev/null p${x}ush -f"
+  [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
+}
+
+@test "disparador r1 P1-2: un espacio escapado en el valor de -C/-c no desplaza el subcomando" {
+  local x='${x}'
+  check 2 \
+    "git -C a\\ b p${x}ush --force origin main" \
+    "git -c a=b\\ c p${x}ush -f"
+  [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
+}
+
+@test "disparador r1 P2-1: alias de git por -c o GIT_CONFIG_* se bloquea" {
+  local x='${x}'
+  check 2 \
+    "git -c alias.p=pu${x}sh p --force origin main" \
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0=pu${x}sh git p -f origin main" \
+    "git -calias.p=pu${x}sh p -f"
+  [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
+}
+
+@test "disparador r1: lo legítimo con redirecciones, escapes y -c sigue pasando" {
+  check 0 \
+    'git status 2>/dev/null' \
+    'git log --oneline >/dev/null' \
+    'git -C a\ b status' \
+    'git -C "a b" status' \
+    'git -c color.ui=always status' \
+    'echo hola | xargs echo' \
+    'git status && git diff'
+  [[ -z "$FAILS" ]] || { printf '%s' "$FAILS" >&2; return 1; }
+}
+
 @test "disparador: el mensaje dice que el subcomando de git tiene que ser literal" {
   jq -nc --arg c 'git $SUB -f' '{tool_name: "Bash", tool_input: {command: $c}}' >"$TMPDIR/in.json"
   run bash "$HOOK_ROOT/.claude/hooks/block-force-push.sh" <"$TMPDIR/in.json"
