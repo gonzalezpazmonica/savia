@@ -94,7 +94,6 @@ scripts/ci-extended-checks.sh	hook_cur	if [[ "$hook_cur" -lt "$hook_base" ]]; th
 scripts/ci-failure-tracker.sh	failures	[[ "$total" -gt 0 ]] && fail_pct=$(( failures * 100 / total ))
 scripts/ci-select-bats.sh	FULL_THRESHOLD	if [[ "$SELECTED_COUNT" -gt $(( TOTAL_TESTS * FULL_THRESHOLD / 100 )) ]]; then
 scripts/code-twin-load.sh	CONTEXT_USED	if [[ "$CONTEXT_USED" -ge 80 ]]; then
-scripts/coherence-court.sh	max	[[ "$value" -le "$max" ]] || die "$name out of range 0-$max: '$value'"
 scripts/context-aging.sh	epoch	echo $(( (NOW_EPOCH - epoch) / 86400 ))
 scripts/context-aging.sh	epoch	if [ "$epoch" -eq 0 ]; then
 scripts/context-capability-check.sh	VERBOSE	OK|OK_DEFAULT) [[ "${VERBOSE:-0}" -eq 1 ]] && echo "ok [$status] $file — $msg" ;;
@@ -136,7 +135,6 @@ scripts/contract-pin.sh	cur	if [ "$schema" -lt "$cur" ]; then
 scripts/contract-pin.sh	schema	if [ "$schema" -lt "$cur" ]; then
 scripts/contract-pin.sh	max_ver	new_ver=$((10#$max_ver + 1))
 scripts/court-review.sh	n	if [[ "$n" -gt "$max" ]]; then
-scripts/court-review.sh	max	if [[ "$value" -gt "$max" ]]; then
 scripts/credential-proxy.sh	path	age_h=$(( ($(date +%s) - $(stat -c %Y "$path" 2>/dev/null || stat -f %m "$path" 2>/dev/null || echo 0)) / 3600 ))
 scripts/criticality-engine.sh	mod	echo $(( (ref - mod) / 86400 ))
 scripts/criticality-scoring.sh	v	(( v > 5 )) && v=5

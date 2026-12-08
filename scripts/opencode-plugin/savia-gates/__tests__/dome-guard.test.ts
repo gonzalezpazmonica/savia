@@ -1,6 +1,6 @@
 import { afterAll, afterEach, expect, test } from "bun:test"
 import { chmod, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises"
-import { existsSync, mkdtempSync, realpathSync } from "node:fs"
+import { chmodSync, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { activeGrants, grantNow, grantsDir, UNKNOWN_CWD_NOTICE, UNKNOWN_TOOL_NOTICE, decidePayload, domeGuardVerdict, strictest, localRegistryPath, parseShell, bashReadsOnly } from "../lib/dome-guard"
@@ -12,9 +12,32 @@ import { SaviaGates } from "../index"
 
 const CASES = join(import.meta.dir, "../../../../tests/hooks/fixtures/dome-guard-cases.json")
 const dirs: string[] = []
+// Todo lo temporal de la ejecución cuelga de una sola raíz, que se borra al salir aunque una señal corte la
+// suite a mitad (tests/python/test_dome_guard_tmp_leaks.py): la tabla compartida crea ~500 workspaces en un
+// solo test y antes solo se borraban en afterEach, así que cada ejecución cortada dejaba cientos en /tmp.
+const RUN_TMP = realpathSync(mkdtempSync(join(tmpdir(), "dome-guard-ts-run-")))
+function unlockTree(dir: string): void {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (!e.isDirectory()) continue
+    chmodSync(join(dir, e.name), 0o755) // un caso puede dejar una carpeta en 000 (`chmod` de la tabla)
+    unlockTree(join(dir, e.name))
+  }
+}
+function purgeRunTmp(): void {
+  if (!existsSync(RUN_TMP)) return // ya borrada (afterAll y luego exit)
+  unlockTree(RUN_TMP)
+  rmSync(RUN_TMP, { recursive: true, force: true })
+}
+process.on("exit", purgeRunTmp)
+for (const [sig, n] of [["SIGTERM", 15], ["SIGINT", 2], ["SIGHUP", 1]] as const) {
+  process.on(sig, () => {
+    purgeRunTmp()
+    process.exit(128 + n)
+  })
+}
 // SE-462 S1: las marcas de lectura de cúpula van a un directorio temporal, nunca al HOME real (revisión de la
 // PR #1611). Se fija antes de copiar el entorno, así que el plugin (que lee process.env) también lo usa.
-const MARKS = join(realpathSync(mkdtempSync(join(tmpdir(), "dome-read-ts-"))), "dome-read")
+const MARKS = join(mkdtempSync(join(RUN_TMP, "dome-read-ts-")), "dome-read")
 process.env.SAVIA_DOME_READ_DIR = MARKS
 const savedEnv = { ...process.env }
 
@@ -26,9 +49,7 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })))
 })
 
-afterAll(async () => {
-  await rm(join(MARKS, ".."), { recursive: true, force: true })
-})
+afterAll(() => purgeRunTmp())
 
 function sub(v: any, ws: string): any {
   if (typeof v === "string") return v.replaceAll("@WS@", ws)
@@ -38,7 +59,7 @@ function sub(v: any, ws: string): any {
 }
 
 async function workspace(table: any, c: any): Promise<string> {
-  const ws = realpathSync(await mkdtemp(join(tmpdir(), "dome-guard-ts-")))
+  const ws = await mkdtemp(join(RUN_TMP, "dome-guard-ts-"))
   dirs.push(ws)
   for (const d of table.dirs) await mkdir(join(ws, d), { recursive: true })
   for (const f of table.files) await writeFile(join(ws, f), "x")
@@ -194,7 +215,7 @@ test("review P1s: inline scripts, key=value paths, workdir, session cwd in a dom
 })
 
 test("the bridge does not run the bash twin of a native rule again, but runs any other hook", async () => {
-  const ws = realpathSync(await mkdtemp(join(tmpdir(), "dome-guard-twin-")))
+  const ws = await mkdtemp(join(RUN_TMP, "dome-guard-twin-"))
   dirs.push(ws)
   await mkdir(join(ws, ".claude/hooks"), { recursive: true })
   const blocker = "#!/usr/bin/env bash\ncat >/dev/null\necho BLOQUEADO >&2\nexit 2\n"
@@ -375,7 +396,7 @@ test("ronda 9: a program that is not a known reader does not downgrade the N3 cl
 })
 
 test("ronda 9: the unknown working directory verdict costs the same with many domes", async () => {
-  const ws = realpathSync(await mkdtemp(join(tmpdir(), "dome-guard-many-")))
+  const ws = await mkdtemp(join(RUN_TMP, "dome-guard-many-"))
   dirs.push(ws)
   await mkdir(join(ws, "projects/savia-vaults"), { recursive: true })
   const domes: Record<string, unknown> = {}

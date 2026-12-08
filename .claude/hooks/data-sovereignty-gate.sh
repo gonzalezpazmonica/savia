@@ -358,23 +358,38 @@ EMIT="$PROJECT_DIR/scripts/otel-emit.sh"
 # /bin/bash 3.2, que no entiende ${x^^} y deja al clasificador sin salida).
 HOOK_BASH="${BASH:-bash}"
 if [[ ${#NORM_CONTENT} -gt 50 ]]; then
-  # Fallo cerrado: sin los dos scripts ejecutables no hay clasificación y no se puede dar por bueno.
+  # Fail-closed (L10, F11): sin clasificador o decisor ejecutable = BLOCK.
   if [[ ! -x "$CLASSIFY" ]] || [[ ! -x "$DECIDE" ]]; then
     block_fallback "classifier_unavailable"
   fi
+  CLASS_RC=0
   # El clasificador lee solo los primeros 20 000 caracteres (su propio tope de contexto); el resto
   # ya lo han recorrido las regex deterministas de arriba.
-  CLASS_OUT=$(printf '%s' "${NORM_CONTENT:0:20000}" | "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null)
-  # Fallo cerrado: una salida vacía o que no sea un objeto JSON no es un veredicto.
-  if [[ -z "$CLASS_OUT" ]] || ! printf '%s' "$CLASS_OUT" | jq -e 'type == "object"' >/dev/null 2>&1; then
-    block_fallback "classifier_malformed_output"
+  CLASS_OUT=$(printf '%s' "${NORM_CONTENT:0:20000}" | "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
+  # Fail-closed (L10): fallo, sin salida o JSON inválido = BLOCK.
+  if [[ "$CLASS_RC" -ne 0 ]] || [[ -z "$CLASS_OUT" ]] || ! echo "$CLASS_OUT" | jq -e . >/dev/null 2>&1; then
+    block_fallback "classifier_invalid_output"
+  fi
+  # Fail-closed (L10, #1772): JSON válido no basta; el esquema exige label de la
+  # lista cerrada y confidence numérica en [0,1]. {} o etiqueta ausente = BLOCK.
+  if ! printf '%s' "$CLASS_OUT" | jq -e '
+      type == "object"
+      and (.label | type == "string" and IN("public","confidential","ambiguous"))
+      and (.confidence | type == "number" and . >= 0 and . <= 1)' >/dev/null 2>&1; then
+    block_fallback "classifier_invalid_schema"
   fi
   {
     DEST="n4"; [[ "$IS_N1_DEST" == "true" ]] && DEST="n1"
-    DEC=$(printf '%s' "$CLASS_OUT" | "$HOOK_BASH" "$DECIDE" --dest "$DEST" 2>/dev/null)
-    # Sin acción reconocible no hay veredicto: antes `.action // "ALLOW"` lo contaba como permitido.
+    DEC_RC=0
+    DEC=$(printf '%s' "$CLASS_OUT" | "$HOOK_BASH" "$DECIDE" --dest "$DEST" 2>/dev/null) || DEC_RC=$?
+    # Fail-closed (F11): el decisor sale con 1 cuando decide BLOCK (JSON válido);
+    # cualquier otro código distinto de 0, o salida != 0 con otra acción, = BLOCK.
+    if [[ "$DEC_RC" -ne 0 ]] && [[ "$(printf '%s' "$DEC" | jq -r 'if type == "object" then (.action // "") else "" end' 2>/dev/null)" != "BLOCK" ]]; then
+      block_fallback "classifier_decider_failed"
+    fi
+    # Fail-closed (L10): sin defecto permisivo; salida vacía, sin action o
+    # desconocida se trata como BLOCK (ver rama final del case).
     ACTION=$(printf '%s' "$DEC" | jq -r 'if type == "object" then (.action // "") else "" end' 2>/dev/null) || ACTION=""
-    case "$ACTION" in ALLOW|WARN|BLOCK) ;; *) block_fallback "classifier_malformed_decision" ;; esac
     REASON=$(printf '%s' "$DEC" | jq -r '.reason // ""' 2>/dev/null)
     LABEL=$(printf '%s' "$CLASS_OUT" | jq -r '.label // ""' 2>/dev/null)
     CONF=$(printf '%s' "$CLASS_OUT" | jq -r '.confidence // 0' 2>/dev/null)
@@ -414,7 +429,8 @@ if [[ ${#NORM_CONTENT} -gt 50 ]]; then
         : # allow
         ;;
       *)
-        block_fallback "classifier_malformed_decision"
+        # vacío o desconocido: el decisor falló o devolvió algo inesperado
+        block_fallback "classifier_invalid_action"
         ;;
     esac
   }

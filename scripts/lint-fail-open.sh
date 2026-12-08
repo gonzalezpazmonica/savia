@@ -25,12 +25,12 @@
 # Salida: `fichero:línea:clase:texto` por hallazgo nuevo (texto = línea normalizada),
 # `BASE: …` con los conocidos por clase, `OMITIDOS: N` (versionados en git pero
 # ausentes del árbol), `NO_REGULARES: N` (enlaces simbólicos u otros no regulares, no se
-# siguen) y al final `ANALIZADOS: N ficheros` (invariante de conteo, L8).
+# siguen: dan 2, fallo cerrado, porque dejan código sin analizar) y al final `ANALIZADOS: N ficheros` (invariante de conteo, L8).
 # Un fichero listado que no se puede inspeccionar (p. ej. directorio sin permiso) da 2. Entradas de la lista base que ya no casan: AVISO por
 # stderr, no fallo. --emit-baseline imprime todos los hallazgos en formato de lista.
 # Lista base: `clase<TAB>fichero<TAB>texto normalizado`, sin número de línea.
 # Códigos: 0 sin hallazgos nuevos · 1 hallazgos nuevos · 2 error (fichero o lista
-# ilegible, lista mal formada, ningún fichero que analizar).
+# ilegible, lista mal formada, ningún fichero que analizar, ruta no regular en el alcance).
 #
 # Alcance y amenaza: accidental, no adversario. Análisis textual por líneas; un
 # patrón dentro de una cadena o de un heredoc también cuenta (falso positivo
@@ -84,8 +84,10 @@ if not os.path.isdir(root):
 
 def in_scope(rel):
     p = rel.split("/")
-    return ((p[0] == "scripts" and len(p) > 1) or (p[:2] == [".claude", "hooks"] and len(p) > 2)
-            or (p[0] == "projects" and len(p) > 3 and p[2] == "scripts"))
+    # Se incluye el propio directorio raíz del alcance (`scripts`, `.claude/hooks`,
+    # `projects/<p>/scripts`): si es un enlace simbólico no se recorre y debe contarse.
+    return (p[0] == "scripts" or p[:2] == [".claude", "hooks"]
+            or (p[0] == "projects" and len(p) > 2 and p[2] == "scripts"))
 
 missing, nonreg = [], []
 # core.fsmonitor=false: --root puede ser un repo ajeno y su config no debe ejecutar nada.
@@ -239,13 +241,23 @@ for rel, full in candidates():
 if analyzed == 0:
     die(f"ningún fichero de shell ni de Python que analizar en {root}")
 
+def fail_nonreg():
+    # Fail-closed (L10): lo que no se puede inspeccionar no es «limpio». Un enlace
+    # simbólico en el alcance dejaría código ejecutable sin analizar con PASS.
+    if nonreg:
+        for rel in sorted(nonreg):
+            print(f"NO_REGULAR: {rel}", file=sys.stderr)
+        print(f"ERROR: {len(nonreg)} ruta(s) en el alcance sin analizar (enlaces simbólicos u otros no regulares)", file=sys.stderr)
+        return True
+    return False
+
 if emit:
     for rel, n, cls, txt in sorted(findings, key=lambda f: (f[0], f[2], f[3])):
         print(f"{cls}\t{rel}\t{txt}")
     print(f"OMITIDOS: {len(missing)} versionados ausentes del arbol", file=sys.stderr)
     print(f"NO_REGULARES: {len(nonreg)} sin analizar (enlaces simbolicos u otros no regulares)", file=sys.stderr)
     print(f"ANALIZADOS: {analyzed} ficheros", file=sys.stderr)
-    sys.exit(0)
+    sys.exit(2 if fail_nonreg() else 0)
 
 base = Counter()
 if use_baseline:
@@ -283,5 +295,7 @@ print(f"NUEVOS: {len(new)}")
 print(f"OMITIDOS: {len(missing)} versionados ausentes del arbol")
 print(f"NO_REGULARES: {len(nonreg)} sin analizar (enlaces simbolicos u otros no regulares)")
 print(f"ANALIZADOS: {analyzed} ficheros")
+if fail_nonreg():
+    sys.exit(2)
 sys.exit(1 if new else 0)
 PY
