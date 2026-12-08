@@ -16,7 +16,9 @@ invertidas), BLOQUEA. Coste aceptado: `eval "$(ssh-agent)"` y parecidas quedan b
 pueden hacer lo mismo sin eval. Tambien quedan bloqueadas `ssh host "cd $DIR && ls"` y `bash -c "echo $HOME"`: es la
 forma mas comun en la practica y se acepta por la misma regla. Las formas literales se siguen analizando. Cuentan como
 lector de la entrada estandar `sh -`, `bash /dev/stdin` y `source <(..)`; un here-string o heredoc de `cat`/`tee`/`cut`
-que llega a un shell por una tuberia se trata como el de echo. Fuera de alcance (no es texto que un shell
+que llega a un shell por una tuberia se trata como el de echo, y el de `source /dev/stdin <<< ..` se analiza como el de
+un shell. El lector se calcula por tuberia, no por linea. Limite: un productor sin here-string ni heredoc
+(`yes "$c" | head -1 | sh`) no se ve. Fuera de alcance (no es texto que un shell
 reinterprete): `$cmd` como palabra de orden sin eval ni `echo | sh`, escribir a un fichero y ejecutarlo, y la
 separacion en palabras de una variable en los argumentos de git (`git push $FLAGS origin x`, `git push "$@"`,
 `"$S" -c '...'`): no se bloquea para que `git push origin "$BRANCH"` siga pasando.
@@ -70,6 +72,12 @@ class Stdin(str):
     """Palabra que un shell leera por la entrada estandar (cuerpo de heredoc o here-string); .opaque si lleva expansion."""
 
     opaque = False
+
+
+class Cmd(list):
+    """Orden simple; .grp identifica la lista (tuberia) a la que pertenece: `;`, `&&`, `||`, `&` y salto de linea la cortan."""
+
+    grp = 0
 
 
 class Unterminated(Exception):
@@ -242,10 +250,18 @@ def body_subs(body, info):
 def shell_words(s, info=None):
     """Lista de ordenes simples; cada una es una lista de palabras sin comillas. Un cuerpo de heredoc es una palabra."""
     info = {} if info is None else info
-    cmds, cur = [], []
+    cmds, cur = [], Cmd()
     i, n = 0, len(s)
     buf, has = [], False
     pending = []  # (delimitador, quitar tabuladores, delimitador entre comillas)
+    info.setdefault("grp", 0)
+    info["grp"] += 1
+    grp = info["grp"]
+
+    def new_group():
+        nonlocal grp
+        info["grp"] += 1
+        grp = info["grp"]
 
     def flush():
         nonlocal buf, has
@@ -257,8 +273,9 @@ def shell_words(s, info=None):
         nonlocal cur
         flush()
         if cur:
+            cur.grp = grp
             cmds.append(cur)
-        cur = []
+        cur = Cmd()
 
     while i < n:
         c = s[i]
@@ -349,6 +366,7 @@ def shell_words(s, info=None):
                         cmds.extend(body_subs("\n".join(body), info))
                 pending = []
             end_cmd()
+            new_group()
             continue
         if c in " \t\r":
             flush()
@@ -379,6 +397,9 @@ def shell_words(s, info=None):
             continue
         if c in SEP:
             end_cmd()
+            pipe = c == "|" and s[i + 1:i + 2] != "|" and s[i - 1:i] != "|"
+            if c in ";" or (c == "&" and s[i - 1:i] != "|") or (c == "|" and not pipe):
+                new_group()
             i += 1
             continue
         if c in "<>":
@@ -485,9 +506,9 @@ def analyze(s, depth=0, top=True):
             return "comillas sin cerrar: la orden no se puede analizar (fallo cerrado)"
         return None
     exec_path = bool(EXEC_PATH.search(s)) or info.get("sub", False)
-    reader = any(reads_stdin_shell(c) for c in cmds)
+    readers = {getattr(c, "grp", 0) for c in cmds if reads_stdin_shell(c)}
     for cmd in cmds:
-        r = analyze_cmd(cmd, depth, exec_path, reader)
+        r = analyze_cmd(cmd, depth, exec_path, getattr(cmd, "grp", 0) in readers)
         if r:
             return r
     return None
@@ -541,8 +562,27 @@ def reads_stdin_shell(cmd):
                 return True
             if any(c_flag(a) for a in args if not isinstance(a, Stdin)):
                 return False
-            pos = [a for a in args if not isinstance(a, Stdin) and not is_opt(a) and a not in STDIN_PATHS]
-            return not pos or "-s" in args
+            if "-s" in args:
+                return True
+            # el programa es el primer posicional: lector si es la entrada estandar o no hay ninguno. `-` y `--`
+            # cierran las opciones; el valor de -o/-O/+o/--rcfile/--init-file no es un posicional.
+            end, skip = False, False
+            for a in args:
+                if isinstance(a, Stdin):
+                    continue
+                if skip:
+                    skip = False
+                elif end:
+                    return a in STDIN_PATHS
+                elif a in ("-", "--"):
+                    end = True
+                elif a in ("--rcfile", "--init-file") or (a[:1] in "-+" and not a.startswith("--") and len(a) > 1 and a[-1] in "oO"):
+                    skip = True
+                elif is_opt(a) or a.startswith("+"):
+                    continue
+                else:
+                    return a in STDIN_PATHS
+            return True
     return False
 
 
@@ -560,6 +600,17 @@ def opaque_interp(b, args):
     else:
         hit = False
     return OPAQUE_MSG if hit else None
+
+
+def source_stdin(args, depth):
+    """`source /dev/stdin <<< ..` / `. /dev/stdin <<EOF`: el here-string o heredoc propio es el programa que se ejecuta."""
+    sw = [x for x in args if isinstance(x, Stdin)]
+    rest = [x for x in args if not isinstance(x, Stdin)]
+    if not sw or not rest or rest[0] not in STDIN_PATHS or rest[0] == "-":
+        return None
+    if any(x.opaque for x in sw):
+        return OPAQUE_MSG
+    return recurse([str(x) for x in sw], depth)
 
 
 def recurse(words, depth):
@@ -622,6 +673,8 @@ def analyze_cmd(cmd, depth, exec_path, reader=False):
             if reader and any(MARK in x for x in cmd[i + 1:]):
                 return OPAQUE_MSG  # `echo "$c" | sh`: el texto con expansion opaca llega a un shell
             return recurse([x.replace(MARK, "x") for x in cmd[i + 1:]], depth)
+        if b in SOURCERS:
+            return source_stdin(cmd[i + 1:], depth)
         if b in WRAPPERS or w in ("-exec", "-execdir"):
             wrapped = True
             continue
