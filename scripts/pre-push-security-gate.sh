@@ -144,17 +144,20 @@ if [[ "${SKIP_WRITE:-0}" != "1" ]]; then
   mkdir -p "$OUTPUT_DIR" 2>/dev/null || true
   if [[ -f "$TMPFILE" ]]; then
     # Convertir array JSON a JSONL
-    python3 -c "
+    # L2: rutas y fecha por argv; el programa es constante (heredoc con comillas).
+    # Es solo el registro: el veredicto (exit 1) ya está decidido arriba.
+    python3 - "$TMPFILE" "$FINDINGS_FILE" "$DATE_TAG" <<'PYEOF' 2>/dev/null || true
 import json, sys
+src, dst, date_tag = sys.argv[1:4]
 try:
-    items = json.load(open('$TMPFILE'))
-    with open('$FINDINGS_FILE', 'a') as out:
+    items = json.load(open(src))
+    with open(dst, 'a') as out:
         for item in (items or []):
-            item['scan_ts'] = '$DATE_TAG'
+            item['scan_ts'] = date_tag
             out.write(json.dumps(item) + '\n')
 except Exception:
     pass
-" 2>/dev/null || true
+PYEOF
   fi
 fi
 

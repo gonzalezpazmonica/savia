@@ -1,0 +1,9 @@
+{
+  "id": "SE-555",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "Temporales sin restos: aviso de espacio e inodos y limpieza de copias de trabajo",
+  "evidence": "docs/propuestas/SE-555-temporales-sin-restos-aviso-de-ocupacion-y-limpieza-de-copias-de-trabajo.md",
+  "note": "Aviso temprano de espacio e inodos en arranque y doctor, y limpieza de copias de trabajo de la orquestación con barrido confirmado. Complementa la PR 1712 sin duplicarla. Sin implementar; escenas sin confirmar."
+}

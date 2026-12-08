@@ -25,6 +25,7 @@ metadata:
 
 - `curl` — siempre disponible (requerido para headers check)
 - `testssl.sh` o `testssl` — opcional; si no está: Docker fallback automático
+- `openssl` 3.5+ — opcional; necesario para clasificar el grupo postcuántico (si falta: no_determinado)
 - `wafw00f` — opcional; si no está: detección WAF omitida
 - `docker` — opcional; fallback para testssl.sh
 
@@ -47,6 +48,18 @@ bash scripts/tls-security-check.sh --host TARGET_HOST [--port 443] [--severity M
 ```
 
 Si testssl.sh no está instalado, muestra el comando Docker equivalente.
+
+### 2b. Intercambio de claves postcuántico (campo `pqc_kex`)
+
+El script ofrece `X25519MLKEM768:X25519` con `openssl s_client` (TLS 1.3) y lee el grupo negociado. Imprime `PQC_KEX: <clase> <grupo|motivo>` y añade al JSON `pqc_kex: {group, class, reason}`; no cambia la nota ni el exit code.
+
+| class | Significado |
+|-------|-------------|
+| hibrido | grupo ML-KEM negociado (p. ej. X25519MLKEM768) |
+| clasico | el cliente ofreció el híbrido y el servidor eligió otro grupo |
+| no_determinado | `reason` explica: openssl local sin ML-KEM (<3.5) o ausente, sin handshake TLS 1.3. Nunca se informa como clásico |
+
+`--pqc-only` ejecuta solo este paso (sin testssl ni informe; exit 2 si no determinado). Lo usa `ecosystem-watcher` en el repaso mensual de los endpoints propios.
 
 ### 3. Interpretar grade TLS
 

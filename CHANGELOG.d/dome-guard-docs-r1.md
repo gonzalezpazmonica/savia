@@ -1,0 +1,1 @@
+- dome-guard: la cabecera de TypeScript y la spec SE-436 nombran `python -m unittest|pytest` entre los tests exentos y la exclusión de `-O` y `--open-files-in-pager` en los lectores git; test de coherencia `tests/python/test_dome_guard_docs.py`. La cabecera Python va en parche.

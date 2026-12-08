@@ -8,6 +8,10 @@ FX="tests/fixtures/csc"
 
 setup() {
   cd "$BATS_TEST_DIRNAME/.."
+  # Las marcas de los nombres de traza son hora local (sin zona) y los libros de cadena llevan
+  # +01:00: las fixtures están escritas para Europe/Madrid. En un runner UTC la cadena «nuevo»
+  # caía antes del corte y --desde excluía 2 en vez de 1 (nocturna de 2026-12-04).
+  export TZ=Europe/Madrid
 }
 
 # jq-less: extrae una expresión Python de la salida JSON (stdin).
@@ -15,7 +19,9 @@ pj() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
 
 run_csc() { # caso [args...]
   local caso="$1"; shift
-  run python3 "$SCRIPT" --trazas "$FX/$caso/trazas" --cadenas "$FX/$caso/cadenas" "$@"
+  # Las fixtures llevan +01:00 en los libros y marcas ingenuas en los nombres de traza (hora
+  # local): sin fijar la zona el resultado dependía de la del equipo (en CI, UTC, fallaba).
+  run env TZ=CET-1 python3 "$SCRIPT" --trazas "$FX/$caso/trazas" --cadenas "$FX/$caso/cadenas" "$@"
 }
 
 # ── Positivos ───────────────────────────────────────────────────────
