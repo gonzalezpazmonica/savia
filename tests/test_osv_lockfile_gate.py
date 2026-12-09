@@ -342,13 +342,17 @@ def test_p1_1_linea_base_versionada_cubre_los_avisos_reales_del_2026_11_28():
     base_ids = {e["id"] for e in entries}
     assert base_ids, "la línea base no puede quedar vacía"
     # Las excepciones `unpinned:` (auditoría Codex 2026-12-08, #1794) no son avisos OSV y no pueden
-    # salir del snapshot: se exige que sean exactamente las dos conocidas, ni una más.
+    # salir del snapshot. El requirements vendorizado de mcp-builder se fijó con `==` (2026-12-09):
+    # ya no hay excepción unpinned alguna en la línea base.
     unpinned = {i for i in base_ids if i.startswith("unpinned:")}
-    assert unpinned == {
-        "unpinned:external/anthropic-skills/mcp-builder/scripts/requirements.txt:anthropic>=0.39.0",
-        "unpinned:external/anthropic-skills/mcp-builder/scripts/requirements.txt:mcp>=1.1.0",
-    }, f"excepciones unpinned inesperadas: {sorted(unpinned)}"
-    extra = (base_ids - unpinned) - ids
+    assert not unpinned, f"excepciones unpinned en la línea base: {sorted(unpinned)}"
+    # Las dos dependencias de mcp-builder se consultan de verdad: fijadas con `==`, sin requirement suelto.
+    req = root / "external" / "anthropic-skills" / "mcp-builder" / "scripts" / "requirements.txt"
+    sueltos: list[str] = []
+    deps = osv.parse_lockfile(str(req.relative_to(root)), req.read_text(), sueltos)
+    assert not sueltos, f"requirements sin pin `==` en mcp-builder: {sueltos}"
+    assert {(n, v) for _, n, v in deps} == {("anthropic", "0.39.0"), ("mcp", "1.30.0")}, sorted(deps)
+    extra = base_ids - ids
     assert not extra, f"excepciones que no salen del snapshot del 2026-11-28: {sorted(extra)[:10]}"
 
 
