@@ -1,0 +1,1 @@
+{"type": "result", "subtype": "success", "is_error": false, "terminal_reason": "completed", "session_id": "s1", "total_cost_usd": 1.5, "modelUsage": {"claude-sonnet-5-5": {"inputTokens": 1, "outputTokens": 1, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "costUSD": 1.5}}}

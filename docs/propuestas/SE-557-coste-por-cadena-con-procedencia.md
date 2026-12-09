@@ -1,7 +1,7 @@
 ---
 id: SE-557
 title: "SE-557 — Coste por cadena con procedencia: recibo mínimo y experimento prerregistrado de modelos"
-status: PROPOSED
+status: APPROVED
 priority: P1
 developer_type: agent-single
 created: 2026-12-07
@@ -16,10 +16,14 @@ timeline:
     learned: "2026-12-07"
     value: "PROPOSED"
     source: "orquestadora, decisión de la operadora 2026-12-07"
+  - from: "2026-12-09"
+    learned: "2026-12-09"
+    value: "APPROVED"
+    source: "operadora, decisión por pregunta interactiva a la orquestadora, 2026-12-09"
 ---
 # SE-557 — Coste por cadena con procedencia
 
-> **Estado: PROPOSED. No implementada.** Dos piezas pequeñas sobre lo que ya existe: un recibo de coste mínimo y un experimento prerregistrado. No crea servicio, API ni formato de firma.
+> **Estado: APPROVED (2026-12-09, decisión de la operadora por pregunta interactiva). Implementación por slices.** Dos piezas pequeñas sobre lo que ya existe: un recibo de coste mínimo y un experimento prerregistrado. No crea servicio, API ni formato de firma.
 
 ## Problema
 
@@ -77,6 +81,12 @@ Casos negativos:
 - **AC-10.** Un fichero de traza malformado se cuenta y no aborta ni altera las demás cifras.
 - **AC-11.** Ningún fichero versionado contiene rutas de instalación, contenido de trazas ni identificadores de persona.
 - **AC-12.** El experimento no cambia ningún enrutado ni umbral de gate; ninguna cifra de este análisis se usa para activar o retirar capacidades de forma automática.
+
+## Implementación (2026-12-09)
+
+- **P1 hecho** en `scripts/csc-cadenas.py` y `tests/test-csc-cadenas.bats` (AC-1, 2, 3, 6, 7, 10, 11, 12). `contrastado` queda reservado: sin contador contra el que cotejar solo se emiten `estimado` y `desconocido`.
+- **Añadido por decisión de la operadora (2026-12-09):** tope de gasto por trabajo en **modo aviso** (inspirado en `budget_reached` de Managed Agents). `--umbral-trabajo USD` o `SAVIA_COSTE_AVISO_USD`: mide el coste de cada trabajo (cadena) y avisa por encima del umbral; no corta, no cambia el enrutado ni el código de salida. Un mínimo conocido ya por encima del umbral avisa con su rotulo. Lo que lo conecta al relevo vive fuera del repo.
+- **P2 pendiente** (AC-4, 5, 8, 9): análisis de solo lectura en Labs, con prerregistro fechado antes de calcular.
 
 ## Esfuerzo
 
