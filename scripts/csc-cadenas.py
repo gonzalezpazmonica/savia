@@ -177,7 +177,10 @@ def resumir(elementos):
         "coste_usd": sum(conocidos) if conocidos else None,
         "procedencia": procs,
         "sin_medir": k,
-        "rotulo_coste": "total" if k == 0 else f"mínimo conocido ({k} sin medir)",
+        # Sin elementos efectivos (libro sin trazas, correcciones cíclicas) no hay nada medido:
+        # «total» sería afirmar una suma que no existe.
+        "rotulo_coste": ("no medido" if not efectivos
+                         else "total" if k == 0 else f"mínimo conocido ({k} sin medir)"),
     }, efectivos
 
 
