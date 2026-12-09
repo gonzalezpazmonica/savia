@@ -44,3 +44,14 @@ FO4	scripts/teams-check.py	except Exception:
 FO4	scripts/teams-check.py	except Exception:
 FO1	scripts/test-memory-improvements.sh	RC=$(run search Bulk 2>&1 | grep -c 'score:' || true)
 FO1	scripts/tribunal-tiered-runner.sh	wait "$pid" || true
+# 2026-12-09 (auditoría Codex P1 #1777): 10 FO1 que destapó marcar `|| true` sobre órdenes de comprobación sin leer rc. Congelados, no arreglados en masa.
+FO1	.claude/hooks/agent-git-discipline.sh	bash "$SCRUB_SCRIPT" check "$COMMAND" 2>&1 || true
+FO1	projects/savia-monitor/scripts/build-linux.sh	check_system_deps || true
+FO1	projects/savia-monitor/scripts/build-linux.sh	check_tauri_cli || true
+FO1	scripts/eval-workspace.sh	VAL_OUT=$(bash scripts/validate-commands.sh 2>&1 || true)
+FO1	scripts/localai-readiness-check.sh	check_anthropic_compat || true
+FO1	scripts/localai-readiness-check.sh	check_localai_running || true
+FO1	scripts/localai-readiness-check.sh	check_model_available || true
+FO1	scripts/pr-plan-gates.sh	local out; out=$(bash scripts/validate-ci-local.sh 2>&1) || true
+FO1	scripts/pr-plan-gates.sh	result=$(bash "$receipt_script" verify --branch "$BRANCH" 2>&1) || true
+FO1	scripts/savia-messaging.sh	check_subject_sensitivity "$subject" "$encrypt" || true
