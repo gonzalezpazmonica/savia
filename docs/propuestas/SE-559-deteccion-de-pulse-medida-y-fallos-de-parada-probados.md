@@ -1,7 +1,7 @@
 ---
 id: SE-559
 title: "SE-559 — Detección de Pulse medida y fallos de parada probados"
-status: PROPOSED
+status: APPROVED
 priority: P2
 developer_type: agent-single
 created: 2026-12-07
@@ -16,10 +16,14 @@ timeline:
     learned: "2026-12-07"
     value: "PROPOSED"
     source: "orquestadora, decisión de la operadora 2026-12-07"
+  - from: "2026-12-09"
+    learned: "2026-12-09"
+    value: "APPROVED"
+    source: "operadora, decisión por pregunta interactiva a la orquestadora, 2026-12-09"
 ---
 # SE-559 — Detección de Pulse medida y fallos de parada probados
 
-> **Estado: PROPOSED. No implementada.** Una medición y un mapeo de pruebas, con un máximo de tres tests nuevos. No reabre SE-493 ni SE-513, no cambia Pulse y no añade escucha de red.
+> **Estado: APPROVED (2026-12-09). Implementación por slices; S0 = P1 y P2.** Una medición y un mapeo de pruebas, con un máximo de tres tests nuevos. No reabre SE-493 ni SE-513, no cambia Pulse y no añade escucha de red.
 
 ## Problema
 
