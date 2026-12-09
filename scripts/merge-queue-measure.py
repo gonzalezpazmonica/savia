@@ -83,8 +83,10 @@ def ci_repeats(runs):
         by_check.setdefault(r.get("check"), []).append(r.get("sha"))
     if not by_check:
         return None
+    # Unidad: la comprobacion. Ambas magnitudes son el maximo entre comprobaciones: relanzar un workflow
+    # con 5 checks cuenta 1, igual que un commit nuevo cuenta 1.
     commit = max(len(set(v)) - 1 for v in by_check.values())
-    relaunch = sum(len(v) - len(set(v)) for v in by_check.values())
+    relaunch = max(len(v) - len(set(v)) for v in by_check.values())
     return commit, relaunch
 
 
@@ -113,12 +115,16 @@ def build(prs, cutoff, as_of, registry):
         else:
             w["wait"].append((merged - ready).total_seconds() / 3600)
         c = ci_repeats(p.get("runs") or [])
-        if c is None:
+        if p.get("truncated"):
+            w["cx"]["truncada"] = w["cx"].get("truncada", 0) + 1
+        elif c is None:
             w["cx"]["sin_ejecuciones_ci"] = w["cx"].get("sin_ejecuciones_ci", 0) + 1
         else:
             w["cm"].append(c[0])
             w["rl"].append(c[1])
-        if isinstance(p.get("main_updates"), int):
+        if p.get("truncated"):
+            w["ux"]["truncada"] = w["ux"].get("truncada", 0) + 1
+        elif isinstance(p.get("main_updates"), int):
             w["up"].append(p["main_updates"])
         else:
             w["ux"]["sin_dato"] = w["ux"].get("sin_dato", 0) + 1
@@ -145,6 +151,10 @@ def build(prs, cutoff, as_of, registry):
     return out
 
 
+def nd(v):
+    return "sin datos" if v is None else v
+
+
 def fmt_md(d):
     L = ["# Cola de fusiones medida (SE-556 S0)", "",
          f"Corte: {d['as_of']} · cadencia desde {d['cutoff_date']} · PR fuera del corte: {d['excluded_after_as_of']}",
@@ -155,13 +165,19 @@ def fmt_md(d):
         for label, s in (("espera (h)", w["wait_hours"]), ("CI por commit", w["ci_repeats"]["by_commit"]),
                          ("CI relanzamiento", w["ci_repeats"]["relaunch"]), ("puestas al día", w["main_updates"])):
             ex = ", ".join(f"{a}: {b}" for a, b in s["excluded"].items()) or "ninguna"
-            L.append(f"| {label} | {k} | {s['n']} | {s['median']} | {s['p90']} | {ex} |")
+            L.append(f"| {label} | {k} | {s['n']} | {nd(s['median'])} | {nd(s['p90'])} | {ex} |")
         L.append(f"| cerradas sin fusionar | {k} | {w['closed_unmerged']} | | | |")
     L += ["", "## Comparación (después − antes)", ""]
     for k, c in d["comparison"].items():
         L.append(f"- {k}: {c['verdict']} (n antes {c['n_before']}, n después {c['n_after']}); "
-                 f"dif. mediana {c['median_diff']}, dif. p90 {c['p90_diff']}")
-    L += ["", "## Lectura", "",
+                 f"dif. mediana {nd(c['median_diff'])}, dif. p90 {nd(c['p90_diff'])}")
+    L += ["", "## Definiciones", "",
+          "- Repeticiones de CI: por comprobación; «por commit» = commits nuevos con ejecución, «relanzamiento» = "
+          "ejecuciones repetidas sobre el mismo commit; ambas son el máximo entre comprobaciones.",
+          "- Puesta al día con main: merge de main en la rama (commit de merge). Las reescrituras de la rama no se cuentan.",
+          "- Truncada: PR con más commits, suites, ejecuciones o eventos de los que la consulta devuelve; "
+          "se excluye de CI y puestas al día.",
+          "", "## Lectura", "",
           "Toda diferencia entre ventanas es una asociación, no causa. Cambiaron a la vez: "
           + ", ".join(d["notes"]["concurrent_changes"]) + "."]
     return "\n".join(L) + "\n"
@@ -182,42 +198,86 @@ def cmd_report(a):
     return 0
 
 
-QUERY = """query($q:String!,$c:String){search(query:$q,type:ISSUE,first:10,after:$c){
-pageInfo{hasNextPage endCursor} nodes{... on PullRequest{number mergedAt closedAt createdAt isDraft
-timelineItems(first:100,itemTypes:[READY_FOR_REVIEW_EVENT,HEAD_REF_FORCE_PUSHED_EVENT]){nodes{__typename
-... on ReadyForReviewEvent{createdAt}}}
-commits(last:50){nodes{commit{oid message checkSuites(first:10){nodes{checkRuns(first:20){nodes{name completedAt}}}}}}}}}}}"""
+LIST_QUERY = """query($q:String!,$c:String){search(query:$q,type:ISSUE,first:2,after:$c){
+pageInfo{hasNextPage endCursor} nodes{... on PullRequest{number mergedAt closedAt createdAt isDraft}}}}"""
+
+# Una consulta por PR, commits de 5 en 5: con 10 PR x 50 commits la busqueda daba HTTP 502 (coste GraphQL).
+# checkType:ALL pide todas las ejecuciones, no solo las ultimas (si no, los relanzamientos serian siempre 0).
+PR_QUERY = """query($o:String!,$r:String!,$n:Int!,$cc:String){repository(owner:$o,name:$r){pullRequest(number:$n){
+timelineItems(first:100,itemTypes:[READY_FOR_REVIEW_EVENT]){pageInfo{hasNextPage} nodes{__typename ... on ReadyForReviewEvent{createdAt}}}
+commits(first:5,after:$cc){pageInfo{hasNextPage endCursor} nodes{commit{oid message
+checkSuites(first:20){pageInfo{hasNextPage} nodes{checkRuns(first:40,filterBy:{checkType:ALL}){pageInfo{hasNextPage} nodes{name completedAt}}}}}}}}}}"""
+
+
+def run_gh(query, variables):
+    """Una consulta GraphQL de lectura; devuelve el JSON o None si falla."""
+    cmd = ["gh", "api", "graphql", "-f", f"query={query}"]
+    for k, v in variables.items():
+        if v is not None:
+            cmd += ["-F" if isinstance(v, int) else "-f", f"{k}={v}"]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        return None
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return None
+
+
+def fetch_pr(owner, name, n, created, is_draft):
+    """Devuelve (ready_at, runs, main_updates, truncated) o None si la consulta falla."""
+    commits, ready, truncated, cur = [], None, False, None
+    while True:
+        r = run_gh(PR_QUERY, {"o": owner, "r": name, "n": n, "cc": cur})
+        try:
+            pr = r["data"]["repository"]["pullRequest"]
+            if cur is None:
+                tl = pr["timelineItems"]
+                truncated = truncated or tl["pageInfo"]["hasNextPage"]
+                ready = next((t["createdAt"] for t in tl["nodes"] if t["__typename"] == "ReadyForReviewEvent"), None)
+            for c in pr["commits"]["nodes"]:
+                commits.append(c["commit"])
+                cs = c["commit"]["checkSuites"]
+                truncated = truncated or cs["pageInfo"]["hasNextPage"] or any(
+                    s["checkRuns"]["pageInfo"]["hasNextPage"] for s in cs["nodes"])
+            more = pr["commits"]["pageInfo"]
+        except (TypeError, KeyError):
+            return None
+        if not more["hasNextPage"]:
+            break
+        cur = more["endCursor"]
+    if ready is None and not is_draft:
+        ready = created
+    runs = [{"check": cr["name"], "sha": c["oid"], "ts": cr["completedAt"]}
+            for c in commits for cs in c["checkSuites"]["nodes"] for cr in cs["checkRuns"]["nodes"]]
+    # Heuristica declarada: puesta al dia = commit de merge de main en la rama. Las reescrituras no cuentan.
+    ups = sum(1 for c in commits if c["message"].startswith(("Merge branch 'main'", "Merge remote-tracking")))
+    return ready, runs, ups, truncated
 
 
 def cmd_fetch(a):
+    owner, _, name = a.repo.partition("/")
     prs, cur = [], None
     while True:
-        cmd = ["gh", "api", "graphql", "-f", f"query={QUERY}", "-f",
-               f"q=repo:{a.repo} is:pr is:closed closed:>={a.since}"]
-        if cur:
-            cmd += ["-f", f"c={cur}"]
-        r = subprocess.run(cmd, capture_output=True, text=True)
-        if r.returncode != 0:
+        r = run_gh(LIST_QUERY, {"q": f"repo:{a.repo} is:pr is:closed closed:>={a.since}", "c": cur})
+        try:
+            s = r["data"]["search"]
+            nodes, more = s["nodes"], s["pageInfo"]
+        except (TypeError, KeyError):
             print("error: consulta a GitHub fallida", file=sys.stderr)
             return 2
-        s = json.loads(r.stdout)["data"]["search"]
-        for n in s["nodes"]:
+        for n in nodes:
             if not n:
                 continue
-            tl = n["timelineItems"]["nodes"]
-            ready = next((t["createdAt"] for t in tl if t["__typename"] == "ReadyForReviewEvent"), None)
-            if ready is None and not n["isDraft"]:
-                ready = n["createdAt"]
-            commits = [c["commit"] for c in n["commits"]["nodes"]]
-            runs = [{"check": cr["name"], "sha": c["oid"], "ts": cr["completedAt"]}
-                    for c in commits for cs in c["checkSuites"]["nodes"] for cr in cs["checkRuns"]["nodes"]]
-            ups = sum(1 for c in commits if c["message"].startswith(("Merge branch 'main'", "Merge remote-tracking")))
-            ups += sum(1 for t in tl if t["__typename"] == "HeadRefForcePushedEvent")
-            prs.append({"number": n["number"], "ready_at": ready, "merged_at": n["mergedAt"],
-                        "closed_at": n["closedAt"], "main_updates": ups, "runs": runs})
-        if not s["pageInfo"]["hasNextPage"]:
+            d = fetch_pr(owner, name, n["number"], n["createdAt"], n["isDraft"])
+            if d is None:
+                print("error: consulta a GitHub fallida", file=sys.stderr)
+                return 2
+            prs.append({"number": n["number"], "ready_at": d[0], "merged_at": n["mergedAt"],
+                        "closed_at": n["closedAt"], "main_updates": d[2], "runs": d[1], "truncated": d[3]})
+        if not more["hasNextPage"]:
             break
-        cur = s["pageInfo"]["endCursor"]
+        cur = more["endCursor"]
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump({"prs": prs}, f, sort_keys=True)
     return 0
