@@ -253,6 +253,13 @@ cad() { # nombre → entrada de d['cadenas'] como dict
   [[ "$output" == *"no medido"* ]]
 }
 
+@test "SE-557 AC-6: coste 0 con modelUsage sin tokens, o sin tokens aunque haya costUSD, es desconocido" {
+  run_csc c8 --formato json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | pj "[e['coste_usd'] for e in d['cadenas'][0]['elementos']]")" = "[None, None]" ]
+  [ "$(echo "$output" | pj "[e['procedencia'] for e in d['cadenas'][0]['elementos']]")" = "['desconocido', 'desconocido']" ]
+}
+
 @test "SE-557 AC-6: un coste no medido nunca se escribe ni se suma como 0" {
   run_csc c2 --formato json
   # total_cost_usd 0 sin modelUsage y traza sin resultado: desconocidos, coste nulo

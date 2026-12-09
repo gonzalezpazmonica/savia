@@ -1,0 +1,2 @@
+{"type": "result", "subtype": "success", "is_error": false, "terminal_reason": "completed", "session_id": "s1", "total_cost_usd": 0, "modelUsage": {"m": {}}}
+{"type": "result", "subtype": "success", "is_error": false, "terminal_reason": "completed", "session_id": "s2", "total_cost_usd": 0.5, "modelUsage": {"m": {"costUSD": 0.5}}}
