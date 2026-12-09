@@ -224,7 +224,7 @@ def run_gh(query, variables):
         return None
 
 
-def fetch_pr(owner, name, n, created, is_draft):
+def fetch_pr(owner, name, n):
     """Devuelve (ready_at, runs, main_updates, truncated) o None si la consulta falla."""
     commits, ready, truncated, cur = [], None, False, None
     while True:
@@ -246,8 +246,7 @@ def fetch_pr(owner, name, n, created, is_draft):
         if not more["hasNextPage"]:
             break
         cur = more["endCursor"]
-    if ready is None and not is_draft:
-        ready = created
+    # AC-6: sin evento READY_FOR_REVIEW, ready queda None; `report` excluye la PR con motivo. Nunca createdAt.
     runs = [{"check": cr["name"], "sha": c["oid"], "ts": cr["completedAt"]}
             for c in commits for cs in c["checkSuites"]["nodes"] for cr in cs["checkRuns"]["nodes"]]
     # Heuristica declarada: puesta al dia = commit de merge de main en la rama. Las reescrituras no cuentan.
@@ -269,7 +268,7 @@ def cmd_fetch(a):
         for n in nodes:
             if not n:
                 continue
-            d = fetch_pr(owner, name, n["number"], n["createdAt"], n["isDraft"])
+            d = fetch_pr(owner, name, n["number"])
             if d is None:
                 print("error: consulta a GitHub fallida", file=sys.stderr)
                 return 2
