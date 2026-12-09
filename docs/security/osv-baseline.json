@@ -201,6 +201,16 @@
       "id": "RUSTSEC-2026-0543",
       "motivo": "pendiente de subida: crates.io:chrono@0.4.44 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
+    },
+    {
+      "id": "unpinned:external/anthropic-skills/mcp-builder/scripts/requirements.txt:anthropic>=0.39.0",
+      "motivo": "no alcanzable: skill externa vendorizada; ningún workflow ni script del repo instala este requirements (auditoría Codex 2026-12-08)",
+      "caduca": "2027-06-07"
+    },
+    {
+      "id": "unpinned:external/anthropic-skills/mcp-builder/scripts/requirements.txt:mcp>=1.1.0",
+      "motivo": "no alcanzable: skill externa vendorizada; ningún workflow ni script del repo instala este requirements (auditoría Codex 2026-12-08)",
+      "caduca": "2027-06-07"
     }
   ]
 }
