@@ -48,6 +48,9 @@ def grupo_fase(fase):
     return GRUPO_FASE["maker" if fase == "maker" else fase[:3]]
 
 
+CAMPOS_TOKENS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
+
+
 def num(v):
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
 
@@ -90,11 +93,15 @@ def leer_traza(ruta):
                 utiles[clave] = (total, n, d)
     r["coste_corte"] = sum(cortes.values())
     for total, n, d in sorted(utiles.values(), key=lambda t: t[1]):
-        r["coste"] += total
         mu = d.get("modelUsage") if isinstance(d.get("modelUsage"), dict) else {}
-        # Sin total numérico, o un 0 sin uso de modelo, no hay medición: desconocido, nunca 0.
+        # Medido solo si total_cost_usd es numérico y modelUsage trae algún modelo con tokens;
+        # cualquier otro caso es desconocido, nunca 0 ni estimado (AC-6).
         crudo = d.get("total_cost_usd")
-        medido = isinstance(crudo, (int, float)) and not isinstance(crudo, bool) and (total > 0 or bool(mu))
+        medido = (isinstance(crudo, (int, float)) and not isinstance(crudo, bool)
+                  and any(isinstance(u, dict) and any(num(u.get(k)) > 0 for k in CAMPOS_TOKENS)
+                          for u in mu.values()))
+        if medido:
+            r["coste"] += total
         sid = d.get("session_id")
         corrige = d.get("corrige")
         el = {"sid": sid if isinstance(sid, str) and sid else None,
