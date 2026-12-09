@@ -1,7 +1,7 @@
 ---
 id: SE-557
 title: "SE-557 — Coste por cadena con procedencia: recibo mínimo y experimento prerregistrado de modelos"
-status: PROPOSED
+status: APPROVED
 priority: P1
 developer_type: agent-single
 created: 2026-12-07
@@ -16,10 +16,14 @@ timeline:
     learned: "2026-12-07"
     value: "PROPOSED"
     source: "orquestadora, decisión de la operadora 2026-12-07"
+  - from: "2026-12-09"
+    learned: "2026-12-09"
+    value: "APPROVED"
+    source: "operadora, decisión por pregunta interactiva a la orquestadora, 2026-12-09"
 ---
 # SE-557 — Coste por cadena con procedencia
 
-> **Estado: PROPOSED. No implementada.** Dos piezas pequeñas sobre lo que ya existe: un recibo de coste mínimo y un experimento prerregistrado. No crea servicio, API ni formato de firma.
+> **Estado: APPROVED (2026-12-09, decisión de la operadora por pregunta interactiva). Implementación por slices.** Dos piezas pequeñas sobre lo que ya existe: un recibo de coste mínimo y un experimento prerregistrado. No crea servicio, API ni formato de firma.
 
 ## Problema
 
