@@ -82,6 +82,12 @@ Casos negativos:
 - **AC-11.** Ningún fichero versionado contiene rutas de instalación, contenido de trazas ni identificadores de persona.
 - **AC-12.** El experimento no cambia ningún enrutado ni umbral de gate; ninguna cifra de este análisis se usa para activar o retirar capacidades de forma automática.
 
+## Implementación (2026-12-09)
+
+- **P1 hecho** en `scripts/csc-cadenas.py` y `tests/test-csc-cadenas.bats` (AC-1, 2, 3, 6, 7, 10, 11, 12). `contrastado` queda reservado: sin contador contra el que cotejar solo se emiten `estimado` y `desconocido`.
+- **Añadido por decisión de la operadora (2026-12-09):** tope de gasto por trabajo en **modo aviso** (inspirado en `budget_reached` de Managed Agents). `--umbral-trabajo USD` o `SAVIA_COSTE_AVISO_USD`: mide el coste de cada trabajo (cadena) y avisa por encima del umbral; no corta, no cambia el enrutado ni el código de salida. Un mínimo conocido ya por encima del umbral avisa con su rotulo. Lo que lo conecta al relevo vive fuera del repo.
+- **P2 pendiente** (AC-4, 5, 8, 9): análisis de solo lectura en Labs, con prerregistro fechado antes de calcular.
+
 ## Esfuerzo
 
 S para el experimento; S-M para el recibo (cambio acotado a un guion y su suite BATS).
