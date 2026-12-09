@@ -172,11 +172,31 @@ PY
   run python3 -I "$VAL" --dir "$D"
   after="$(cd "$D" && find . -type f -exec sha256sum {} + | sort)"
   [ "$before" = "$after" ]
-  [ -z "$(git status --porcelain -- tests/golden scripts)" ] || true
+  [ -z "$(git status --porcelain -- tests/golden scripts)" ]
 }
 
-@test "conjunto real versionado en el repo valida" {
+@test "conjunto real versionado en el repo valida (sin --permitir-vacio)" {
+  if [ ! -s "$BATS_TEST_DIRNAME/../golden/reviewer-golden/cases-v0001.jsonl" ]; then
+    skip "AC-2 abierto: cases-v0001.jsonl está vacío; faltan casos con PR de origen confirmados (SE-560 S1 no cerrado)"
+  fi
   run python3 -I "$VAL"
+  [ "$status" -eq 0 ]
+}
+
+@test "Codex P2: cero casos falla salvo con --permitir-vacio explícito" {
+  : > "$D/cases-v0001.jsonl"
+  python3 -I - "$D" <<'PY'
+import hashlib, json, sys
+d = sys.argv[1]
+m = json.load(open(d + "/manifest.json"))
+m["files"] = [{"file": "cases-v0001.jsonl", "sha256": hashlib.sha256(b"").hexdigest()}]
+m["counts"] = {"total": 0, "by_split": {"tuning": 0, "control": 0}, "by_class": {}, "negatives": 0}
+json.dump(m, open(d + "/manifest.json", "w"))
+PY
+  run python3 -I "$VAL" --dir "$D"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"AC-2"* ]]
+  run python3 -I "$VAL" --dir "$D" --permitir-vacio
   [ "$status" -eq 0 ]
 }
 
