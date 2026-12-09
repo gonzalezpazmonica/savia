@@ -100,3 +100,8 @@ S para la medición y el mapeo; M solo si el mapeo revela un defecto real (su ar
 - Depende de que el kernel de SE-498 y las pasadas de SE-518 estén en main (lo están).
 - Los casos de revocación concurrente se limitan a lo implementado mientras el rediseño de SE-498 R7 siga aparcado.
 - No toca a una persona: no necesita escenas ni prototipo (SE-505).
+
+## Resultado S0 (2026-12-09)
+
+- **P2 hecho:** matriz en `docs/specs/assets/SE-559-mapa-de-fallos.md`. Un hueco real (H1, escritura corta en el ledger de Pulse) y 0 tests añadidos; el test y su arreglo van en un slice propio con revisión humana.
+- **P1 pendiente:** requiere los registros privados de Pulse de la instalación y un PR en Labs; esta rama no los tiene (AC-9: «sin datos», no cero).
