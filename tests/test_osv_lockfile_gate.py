@@ -386,3 +386,23 @@ def test_requirement_con_pin_sigue_pasando(tmp_path):
     r, off = _sin_pin(tmp_path, "pillow==9.0.0\n")
     off.write_text(json.dumps({"batch": {"results": [{"vulns": []}]}, "vulns": {}}))
     assert gate(r, off, "--baseline", str(baseline(tmp_path, []))) == 0
+
+
+# --- auditoría Codex 2026-12-08 (P2 #1794): lockfile versionado de ecosistema no soportado
+@pytest.mark.parametrize("name", ["yarn.lock", "poetry.lock", "Pipfile.lock", "Gemfile.lock", "composer.lock", "go.sum"])
+def test_lockfile_no_soportado_falla_cerrado_nombrando_el_fichero(tmp_path, capsys, name):
+    import subprocess
+    r = tmp_path / "repo"
+    r.mkdir()
+    subprocess.run(["git", "-C", str(r), "init", "-q"], check=True)
+    (r / "requirements.txt").write_text("pillow==9.0.0\n")
+    (r / "web").mkdir()
+    (r / "web" / name).write_text("# lock\n")
+    subprocess.run(["git", "-C", str(r), "add", "-A"], check=True)
+    off = tmp_path / "off.json"
+    off.write_text(json.dumps({"batch": {"results": [{"vulns": []}]}, "vulns": {}}))
+    rc = osv.main(["--root", str(r), "--offline", str(off), "--format", "json", "--fail-on", "high",
+                   "--today", TODAY, "--baseline", str(baseline(tmp_path, []))])
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert f"web/{name}" in err
