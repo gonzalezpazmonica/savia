@@ -205,12 +205,12 @@
     {
       "id": "unpinned:external/anthropic-skills/mcp-builder/scripts/requirements.txt:anthropic>=0.39.0",
       "motivo": "no alcanzable: skill externa vendorizada; ningún workflow ni script del repo instala este requirements (auditoría Codex 2026-12-08)",
-      "caduca": "2027-06-07"
+      "caduca": "2027-05-27"
     },
     {
       "id": "unpinned:external/anthropic-skills/mcp-builder/scripts/requirements.txt:mcp>=1.1.0",
       "motivo": "no alcanzable: skill externa vendorizada; ningún workflow ni script del repo instala este requirements (auditoría Codex 2026-12-08)",
-      "caduca": "2027-06-07"
+      "caduca": "2027-05-27"
     }
   ]
 }
