@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "set_version": 1,
+  "min_control_per_class": 2,
+  "weights": {"fn_p0": 10, "fn_p1": 5, "false_alarm": 1, "confirmed_by_operator": false},
+  "files": [{"file": "cases-v0001.jsonl", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}],
+  "counts": {"total": 0, "by_split": {"tuning": 0, "control": 0}, "by_class": {}, "negatives": 0}
+}
