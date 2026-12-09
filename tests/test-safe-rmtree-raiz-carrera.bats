@@ -9,6 +9,7 @@
 REPO="${BATS_TEST_DIRNAME}/.."
 HELPER="${REPO}/scripts/lib/safe_rmtree.py"
 CARRERA="${BATS_TEST_DIRNAME}/helpers/safe_rmtree_carrera.py"
+SUSTITUCION="${BATS_TEST_DIRNAME}/helpers/safe_rmtree_sustitucion.py"
 
 setup() {
   W="$(mktemp -d)"
@@ -40,4 +41,23 @@ teardown() { [[ -n "${W:-}" && -d "$W" ]] && rm -rf "$W"; }
   run python3 -I "$HELPER" "$W/parent/root" "$W/parent/root/../../evil/root/victim"
   [[ "$status" -ne 0 ]]
   [[ -e "$W/evil/root/victim/secret" ]]
+}
+
+# Codex 2026-12-09 (3.ª ronda), P1: un antecesor sustituido por un directorio REAL (no un
+# enlace) entre resolver y abrir la raíz pasaba la apertura con O_NOFOLLOW. Se compara
+# (st_dev, st_ino) de la raíz registrado al resolver con el fstat del descriptor abierto.
+@test "sustitución de antecesor por directorio real: no borra en el árbol sustituto" {
+  mkdir -p "$W/sustituto/root/victim"
+  : > "$W/sustituto/root/victim/secret"
+  run python3 -I "$SUSTITUCION" "$HELPER" "$W"
+  [[ -e "$W/parent/root/victim/secret" ]]
+}
+
+@test "sustitución de antecesor por directorio real: aborta con error explícito" {
+  mkdir -p "$W/sustituto/root/victim"
+  : > "$W/sustituto/root/victim/secret"
+  run python3 -I "$SUSTITUCION" "$HELPER" "$W"
+  [[ "$output" == rechazado:*"la raíz abierta no es la resuelta"* ]]
+  [[ -e "$W/parent/root/victim/secret" ]]
+  [[ -e "$W/parent.orig/root/victim/propio" ]]
 }

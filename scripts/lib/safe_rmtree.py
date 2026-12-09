@@ -59,9 +59,10 @@ def _open_root(root_real):
         raise
 
 
-def safe_remove(root, path, _before_open=None):
+def safe_remove(root, path, _before_open=None, _after_resolve=None):
     """Borra `path` si queda estrictamente dentro de `root`. `_before_open(nivel, nombre)`
-    es un gancho de prueba que se llama justo antes de abrir cada componente."""
+    es un gancho de prueba que se llama justo antes de abrir cada componente;
+    `_after_resolve()` se llama entre resolver la raíz y abrirla."""
     if not (shutil.rmtree.avoids_symlink_attacks and os.unlink in os.supports_dir_fd
             and os.rmdir in os.supports_dir_fd and os.open in os.supports_dir_fd):
         raise Rejected("la plataforma no garantiza rmtree por descriptores")
@@ -72,11 +73,21 @@ def safe_remove(root, path, _before_open=None):
     if root_real == "/":
         raise Rejected("ROOT es /")
     comps = _relative(root, path, root_real)
+    # Identidad de la raíz al resolverla; el descriptor abierto debe ser ese mismo directorio.
+    try:
+        st_root = os.lstat(root_real)
+    except OSError as e:
+        raise Rejected(f"ROOT no se puede leer: {e}")
+    if _after_resolve:
+        _after_resolve()
     try:
         fd = _open_root(root_real)
     except OSError as e:
         raise Rejected(f"ROOT no abre: {e}")
     try:
+        st_fd = os.fstat(fd)
+        if (st_fd.st_dev, st_fd.st_ino) != (st_root.st_dev, st_root.st_ino):
+            raise Rejected("la raíz abierta no es la resuelta (un antecesor cambió entre resolver y abrir)")
         for i, name in enumerate(comps):
             last = i == len(comps) - 1
             if _before_open:
