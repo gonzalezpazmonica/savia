@@ -55,6 +55,9 @@ def check_case(c, n, fname, classes, errs):
     for opt in ("synthetic", "missed"):
         if opt in c and not isinstance(c[opt], bool):
             errs.append(f"{w}: {opt} debe ser booleano")
+    fc = c["failure_class"]
+    if fc is not None and not isinstance(fc, str):
+        errs.append(f"{w}: failure_class debe ser texto o null"); return
     if c["expected"] == "HOLD":
         if c["expected_severity"] not in ("P0", "P1"):
             errs.append(f"{w}: HOLD exige expected_severity P0 o P1")
@@ -90,7 +93,7 @@ def main():
 
     seen = {}      # id -> (split, caso) de la versión anterior que lo definió
     latest = {}
-    total = 0
+    prev_ids = None
     for name in on_disk:
         raw = (d / name).read_bytes()
         if hashlib.sha256(raw).hexdigest() != listed.get(name):
@@ -122,6 +125,10 @@ def main():
                     errs.append(f"{name}:{n}: {c['id']} corregido sin correction_reason")
             seen[c["id"]] = c
             latest[c["id"]] = c
+        if prev_ids is not None:
+            for gone in sorted(prev_ids - ids_here):
+                errs.append(f"{name}: elimina {gone} de la versión anterior (D2: solo se añade; AC-7)")
+        prev_ids = ids_here
 
     # recuentos del manifiesto contra el estado vigente (última definición de cada id)
     cs = list(latest.values())
@@ -135,6 +142,13 @@ def main():
     if exp.get("by_split") != by_split: errs.append("counts.by_split no coincide")
     if exp.get("by_class") != by_class: errs.append("counts.by_class no coincide")
     if exp.get("negatives") != sum(1 for c in cs if c["expected"] == "PASS"): errs.append("counts.negatives no coincide")
+
+    w = man.get("weights")
+    keys = ("fn_p0", "fn_p1", "false_alarm")
+    if not (isinstance(w, dict) and all(isinstance(w.get(k), int) and not isinstance(w.get(k), bool) and w[k] >= 0 for k in keys)):
+        errs.append("weights: fn_p0, fn_p1 y false_alarm deben ser enteros >= 0")
+    elif not (w["fn_p0"] >= w["fn_p1"] >= w["false_alarm"]):
+        errs.append("weights: se exige fn_p0 >= fn_p1 >= false_alarm (D5)")
 
     minc = man.get("min_control_per_class")
     if not isinstance(minc, int) or minc < 1:
