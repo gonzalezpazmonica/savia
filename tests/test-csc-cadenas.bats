@@ -243,12 +243,12 @@ cad() { # nombre → entrada de d['cadenas'] como dict
 }
 
 @test "SE-557 R1-P2-1: correcciones cíclicas dejan la cadena sin elementos efectivos: no medido, nunca 'total'" {
-  run_csc c5 --formato json
+  run_csc c7 --formato json
   [ "$status" -eq 0 ]
   [ "$(cad f "['coste_usd']")" = "None" ]
   [ "$(cad f "['rotulo_coste']")" = "no medido" ]
   [ "$(echo "$output" | pj "d['cohorte']['rotulo_coste']")" = "no medido" ]
-  run_csc c5
+  run_csc c7
   [[ "$output" != *"[total"* ]]
   [[ "$output" == *"no medido"* ]]
 }
