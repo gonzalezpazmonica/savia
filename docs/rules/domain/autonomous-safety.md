@@ -43,6 +43,19 @@ NUNCA crear tareas en backlog sin aprobación, cambiar configuración por hallaz
 Time-box por tarea (`AGENT_TASK_TIMEOUT_MINUTES`, 15). Abortar tras `AGENT_MAX_CONSECUTIVE_FAILURES` (3) fallos consecutivos o misma acción 3+ veces. Registrar cada intento. Contexto > 80% → compactar y reevaluar. Audit log en `output/agent-runs/`.
 <!-- /savia-core:autonomia -->
 
+## Merge de tier 4 (SE-362)
+
+Bajo demanda; no forma parte del núcleo de arranque. Es la excepción a la línea tier 3/4 del bloque Git/PRs anterior («revisión humana explícita del PR concreto»), solo vía `merge-sprint.sh`.
+
+```
+SIEMPRE tier 4 no núcleo: OK de tercera parte sobre el SHA exacto (otra persona o CLI de otro
+        proveedor; otra instancia de Claude no cuenta) + APPROVE correctness y security + CI
+NUNCA   fusionar el núcleo de gobernanza (quién fusiona y con qué autoridad): solo la operadora;
+        PR mixta = núcleo
+```
+
+Detalle: `autonomous-safety-merge-grant.md` y `autonomous-safety-merge-sprint.md`.
+
 ## Enforcement por código (SE-445)
 
 - **Misma acción 3+ veces**: `repeat-tool-guard.sh` (PreToolUse) bloquea la 3.ª llamada idéntica con exit 2 en ramas `agent/*` o con `SAVIA_AUTONOMOUS_RUN=1`; recordatorio en la 2.ª. `SAVIA_LOOP_BLOCK=off` o `SAVIA_LOOP_EXCLUDE` para sondeos legítimos.

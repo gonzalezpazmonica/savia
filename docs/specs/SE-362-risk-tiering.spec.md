@@ -145,11 +145,16 @@ Lista exacta (la fija la operadora; en el código vive como constante de `risk-t
 | N6 | `CLAUDE.md` y `AGENTS.md` en la raíz | contienen la Regla 8 y su equivalente para OpenCode (el contrato de autonomía: «decision authority remains human») |
 | N7 | `.claude/settings*.json` en `.claude/` (no en subdirectorios) y `opencode.json` | permisos y deny de los dos frontends |
 | N8 | `scripts/merge-sprint-policy.py` | grant de política del sprint (SE-512) |
-| N9 | `scripts/f5-state.sh`, `scripts/merge-registry-resolve.py`, `scripts/derived.sh`, `scripts/derived-paths.txt` | piezas del ejecutor: reconciliación de merges y equivalencia de cabezas. `derived.sh` lo carga `merge-sprint.sh` con `source` y, con `derived-paths.txt`, fija el conjunto D que decide si una cabeza movida es equivalente sin juez, es decir, si el OK externo sigue valiendo (§E.4) |
+| N9 | `scripts/f5-state.sh`, `scripts/merge-registry-resolve.py`, `scripts/derived.sh`, `scripts/derived-paths.txt` | piezas del ejecutor: reconciliación de merges y cálculo de equivalencia de cabezas; `derived.sh` lo carga `merge-sprint.sh` con `source` |
 | N10 | `scripts/operator-grant.sh`, `config/operator-grant-signers`, `scripts/push-pr.sh` | grant de merge de SE-343 y su raíz de confianza |
 | N11 | `docs/rules/domain/savia-core.md`, `scripts/generate-savia-core.py` | copia generada de las reglas de autonomía que se carga en cada turno |
 | N12 | `.github/workflows/**` | definen la CI que §E.4 exige en verde: una PR que los cambie correría su propia versión |
 | N13 | `docs/rules/domain/savia-ethical-principles.md` | **provisional, pendiente de la operadora (§E.10)**: §3 y §9 («la IA propone, el humano dispone») definen autoridad. Mientras ella no decida, cuenta como núcleo (lo más restrictivo) |
+| N14 | `scripts/confidentiality-scan.sh` | gate de confidencialidad ejecutado antes del merge |
+| N15 | `scripts/propuestas-index-gen.sh`, `scripts/roadmap.sh` | gates que regeneran y validan el índice de propuestas y la hoja de ruta antes del merge |
+| N16 | `scripts/generate-blocklist.sh` | genera la blocklist usada por N14; cambiarlo altera el resultado del gate de confidencialidad |
+| N17 | `scripts/confidentiality-allowlist.txt`, `scripts/confidentiality-blocklist.txt` | listas de control que determinan excepciones y patrones vetados del gate N14 |
+| N18 | `scripts/lib/path-contain.sh`, `scripts/lib/safe_rmtree.py` | borrado contenido (L13) que `merge-sprint.sh` carga con `source` y usa sobre sus temporales; si falla abierto, el ejecutor borra fuera de su raíz |
 
 N1-N7 los enumeró la operadora (N7 añade `opencode.json`, el fichero de permisos de OpenCode, por
 simetría con los de `.claude`; N6 añade `AGENTS.md`, la regla de autoridad humana de OpenCode, por la
@@ -157,6 +162,7 @@ misma simetría: hasta ahora se listaba como tier 4 en `autonomous-safety-merge-
 clasificador lo dejaba en tier 1). N8-N13 los añade esta enmienda aplicando su criterio («todo lo que
 define quién fusiona y con qué autoridad»); cada uno lleva su motivo. Si la operadora quita alguno, se quita
 de la constante y de esta tabla en la misma PR.
+N14-N18 son scripts y listas de control ejecutados por los gates de `merge-sprint.sh`; también se fijan en el núcleo.
 
 Fuera del núcleo, a propósito: las specs (`docs/specs/**`, incluida esta). El ejecutor no las lee; lo
 que manda es el código y las reglas N5. También `scripts/derived_canon.py`: el ejecutor no lo llama (la
@@ -210,25 +216,35 @@ Ningún otro camino crea un OK externo. Un fichero de veredicto escrito a mano n
    `AGENTS.md` de la rama como instrucciones (sería inyección de la propia PR); si la versión del CLI
    usa otra clave, se usa la equivalente y AC-E11 lo prueba. Las opciones exactas se fijan contra
    `codex exec --help` de la versión instalada (hoy `codex-cli 0.172.0`). `external_bin` se
-   comprueba con `--version` (`^codex-cli `); un binario distinto o un `PATH` alterado no valen. Un
-   binario de prueba (`MERGE_SPRINT_EXTERNAL_BIN`) solo se acepta con `MERGE_SPRINT_TEST_MODE=1`, y en ese
-   modo `run` se niega a fusionar.
+   comprueba con `--version` y se registra su ruta configurada; `external_ok` exige ambas cosas para
+   aceptar el recibo. `MERGE_SPRINT_EXTERNAL_BIN` solo se acepta en modo prueba, que exige un
+   `MERGE_SPRINT_HOME` explícito bajo `TMPDIR`; `external_ok` rechaza versiones test-mode. El modo
+   prueba nunca escribe en el estado real y `run` se niega a fusionar.
 7. De la salida `--json` extrae el identificador de sesión (evento `thread.started`) y el modelo
    efectivo. Valida `$LAST` contra el esquema:
 
    ```json
-   {"verdict":"APPROVE|HOLD","pr":1769,"sha":"<40 hex>","p0":0,"p1":0,"p2":0,
-    "findings":[{"sev":"P0|P1|P2","file":"…","line":0,"text":"…"}]}
+   {"verdict":"APPROVE|HOLD","pr":1769,"sha":"<40 hex>","p0":0,"p1":0,"p2":0,"p2_blocking":0,
+    "findings":[{"sev":"P0|P1|P2","file":"…","line":0,"text":"…","blocking":false}]}
    ```
 
-   `pr` y `sha` deben coincidir con los pedidos. `p0 > 0` o `p1 > 0` convierte `APPROVE` en `HOLD`.
+   `pr` y `sha` deben coincidir con los pedidos. Los contadores `p0`, `p1`, `p2` y `p2_blocking`
+   deben coincidir con `findings`; un desacuerdo da `INVALID`. `p0 > 0`, `p1 > 0` o
+   `p2_blocking > 0` convierte `APPROVE` en `HOLD`. La cabeza se vuelve a leer después del diff y
+   tras la revisión; cualquier cambio aborta.
    Salida que no valida, sin sesión, con código de salida ≠ 0 o por timeout: `EXTERNAL_INVALID`, que
    no es OK (retiene igual que un HOLD).
+
 8. Copia la salida JSONL y `$LAST` a `$HOME_MS/external/` (modo 600) y añade una línea al registro
    encadenado `$HOME_MS/external.jsonl` (mismo `chain_append` que `reviews.jsonl`) con: `pr`, `sha`,
    `base_sha`, `verdict`, `p0`, `p1`, `p2`, `provider=codex`, `cli_version`, `model`, `session_id`,
    `prompt_blob`, `schema_blob`, `out_sha256` (salida JSONL completa), `last_sha256`, `exit`,
-   `duration_s`, `ts` y las rutas de las copias.
+   `duration_s`, `ts`, `cli_bin` (ruta configurada) y `prompt_sha256` (hash de los bytes del prompt
+   expandido que se envió al CLI), además de las rutas de las copias.
+
+**Límite de integridad local.** Un proceso con el mismo UID que el operador puede falsificar el
+informe y la cadena local; el registro evita alteraciones accidentales y manipulaciones de otros
+usuarios, no crea una frontera frente al mismo UID.
 
 **OK de una persona.** Vale una revisión de GitHub `APPROVED` cuyo `commit_id` sea el SHA exacto, de un
 login que (a) no es el autor del PR, (b) no es la cuenta con la que corre el sprint (`gh api user`),
@@ -263,11 +279,9 @@ nuevas revisiones de Claude y un `external-review` nuevo. Repetir `external-revi
 no borra el HOLD: con un solo HOLD registrado, la PR queda retenida (impide «comprar» veredictos
 relanzando hasta que salga APPROVE).
 
-**Cabeza movida.** Si `S` ≠ el SHA del OK externo, solo vale si `S` es equivalente **sin juez** (un
-merge de `main`, §2.6 de SE-433). Cualquier delta que necesitaría juez aparca la PR
-(`externo_obsoleto`) en vez de pedir juez: el juez es Claude y no puede sustituir al externo. Esta es
-una decisión de diseño de esta enmienda; si la operadora prefiere SHA exacto sin equivalencia, se
-quita la equivalencia y se aparca siempre.
+**Cabeza movida.** El OK externo solo vale para el SHA exacto revisado. Cualquier cabeza nueva,
+incluido un merge de `main`, exige un OK nuevo antes de entrar al manifiesto o fusionarse. Una cabeza
+distinta aparca la PR (`externo_obsoleto`); no se hereda el OK por equivalencia sin juez.
 
 **El núcleo nunca entra en `merge-sprint`**, diga lo que diga `allowed_tiers`: el ejecutor lo rechaza
 por código, no por política. `push-pr.sh --merge` sigue rechazando tier ≥ 3: el camino de tier 4 no
@@ -280,8 +294,14 @@ minutos de trabajo de Codex). Se gasta con cabeza:
 
 - Un `external-review` por `(pr, sha)` con APPROVE; no se relanza si ya hay uno válido.
 - Uno a la vez (`flock` sobre `$HOME_MS/external.lock`).
-- Tope diario `external_max_per_day` (por defecto 4) y `external_timeout_min` (por defecto 15) en
-  `config/merge-sprint-policy.conf`. El contador sale de `external.jsonl`, no de la memoria.
+- Tope diario `external_max_per_day=16` y `external_timeout_min` (por defecto 15) en
+  `config/merge-sprint-policy.conf`. Dieciséis revisiones son aproximadamente el 40 % de un día de
+  cuota normal de Codex; `codex-con-tope.sh` sigue aplicando su reserva. El contador sale de
+  `external.jsonl`, no de la memoria.
+- El ejecutor usa `external_model=gpt-6-luna` y `external_bin=/usr/local/bin/codex`. La operadora
+  instala el binario una vez como propiedad de root y lo reinstala al actualizar Codex, con
+  `sudo install -o root -g root -m 0755 "$(command -v codex)" /usr/local/bin/codex`. `external-review`
+  falla con esa orden explícita si el binario falta, no es ejecutable o no pertenece a root.
 - No se lanza sobre PR que todavía no tienen `correctness` y `security` APPROVE ni CI verde: el
   externo va el último, cuando es lo único que falta.
 
@@ -316,8 +336,9 @@ proveedor.
   blobs de plantilla y esquema en el manifiesto; en `run`, repetir §E.4 sobre `S` antes de `merge_at`,
   sin juez para tier 4; ledger `MERGED … third_party=external:<out_sha256>|human:<review_id>`.
   `review-register` rechaza explícitamente cualquier primera línea `EXTERNAL:`.
-- `config/merge-sprint-policy.conf`: `allowed_tiers=1,2,3,4`, `external_bin`, `external_model`,
-  `external_max_per_day=4`, `external_timeout_min=15`. Cambiarlo exige su fusión (N3).
+- `config/merge-sprint-policy.conf`: `allowed_tiers=1,2,3,4`, `external_bin=/usr/local/bin/codex`,
+  `external_model=gpt-6-luna`, `external_max_per_day=16`, `external_timeout_min=15`. Cambiarlo exige
+  su fusión (N3).
 - `config/merge-sprint-external/review-prompt.md` y `verdict.schema.json`: nuevos (N3).
 - Tests: `tests/test-risk-tier-core.py` (pytest) y `tests/test-merge-sprint-external.bats`, con
   `codex` simulado solo en modo prueba.
