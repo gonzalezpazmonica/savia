@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """SE-560 S1 — validador del golden set de revisoras. Solo lectura.
 
-Uso: reviewer-golden-validate.py [--dir DIR]   (por defecto tests/golden/reviewer-golden)
+Uso: reviewer-golden-validate.py [--dir DIR] [--permitir-vacio]   (por defecto tests/golden/reviewer-golden)
+Con cero casos falla (AC-2) salvo con --permitir-vacio explícito.
 Sale 0 si el conjunto es válido, 1 si no. Comprueba: campos de D1, lista cerrada de
 clases, manifiesto (hash, recuentos), split inmutable y correcciones con razón (D3, AC-7),
 y confidencialidad (D2, AC-9). Informa de las clases sin control suficiente (AC-11).
@@ -75,7 +76,10 @@ def check_case(c, n, fname, classes, errs):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", default=str(Path(__file__).resolve().parent.parent / "tests/golden/reviewer-golden"))
-    d = Path(ap.parse_args().dir)
+    ap.add_argument("--permitir-vacio", action="store_true",
+                    help="acepta un conjunto sin casos (AC-2 sigue abierto)")
+    args = ap.parse_args()
+    d = Path(args.dir)
     errs, notes = [], []
     try:
         classes = set(json.loads((d / "classes.json").read_text())["classes"])
@@ -158,7 +162,10 @@ def main():
             if by_class.get(k, {}).get("control", 0) < minc:
                 notes.append(f"{k}: sin control suficiente (< {minc}); no se declara mejora en esta clase (AC-11)")
     if not cs:
-        notes.append("conjunto sin casos: AC-2 pendiente de hallazgos P0/P1 confirmados")
+        if args.permitir_vacio:
+            notes.append("conjunto sin casos: AC-2 pendiente de hallazgos P0/P1 confirmados")
+        else:
+            errs.append("conjunto sin casos: AC-2 abierto; usa --permitir-vacio solo de forma explícita")
 
     for e in errs:
         print("ERROR:", e)
