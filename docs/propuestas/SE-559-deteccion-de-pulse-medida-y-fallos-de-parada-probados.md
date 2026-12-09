@@ -104,4 +104,4 @@ S para la medición y el mapeo; M solo si el mapeo revela un defecto real (su ar
 ## Resultado S0 (2026-12-09)
 
 - **P2 hecho:** matriz en `docs/specs/assets/SE-559-mapa-de-fallos.md`. Un hueco real (H1, escritura corta en el ledger de Pulse) y 0 tests añadidos; el test y su arreglo van en un slice propio con revisión humana.
-- **P1 pendiente:** requiere los registros privados de Pulse de la instalación y un PR en Labs; esta rama no los tiene (AC-9: «sin datos», no cero).
+- **P1 hecho (2026-12-09):** medido con el latido real de Pulse en local (`scripts/pulse-latencia.py`, solo lectura, sin escucha de red). Método y datos en `docs/specs/assets/SE-559-latencia-pulse.md`. Ventana estable (desde 2026-12-02): n=850, p50 167 s, p95 587 s, p99 601 s; incluyendo la parada del temporizador del 29-11 al 01-12: n=1219, p50 256 s, p95 8625 s, p99 9399 s. Cuota excluida; los tramos CI y fusión no tienen evento en el ledger («sin datos»). Presupuesto de tests: 3 de 3 usados (`tests/bats/se559-latencia-pulse.bats`); el test de H1 necesitará una enmienda del presupuesto o un slice propio.
