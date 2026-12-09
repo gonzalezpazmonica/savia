@@ -341,7 +341,14 @@ def test_p1_1_linea_base_versionada_cubre_los_avisos_reales_del_2026_11_28():
     # (ninguna alta sin pasar por el ratchet) y no puede quedar vacía.
     base_ids = {e["id"] for e in entries}
     assert base_ids, "la línea base no puede quedar vacía"
-    extra = base_ids - ids
+    # Las excepciones `unpinned:` (auditoría Codex 2026-12-08, #1794) no son avisos OSV y no pueden
+    # salir del snapshot: se exige que sean exactamente las dos conocidas, ni una más.
+    unpinned = {i for i in base_ids if i.startswith("unpinned:")}
+    assert unpinned == {
+        "unpinned:external/anthropic-skills/mcp-builder/scripts/requirements.txt:anthropic>=0.39.0",
+        "unpinned:external/anthropic-skills/mcp-builder/scripts/requirements.txt:mcp>=1.1.0",
+    }, f"excepciones unpinned inesperadas: {sorted(unpinned)}"
+    extra = (base_ids - unpinned) - ids
     assert not extra, f"excepciones que no salen del snapshot del 2026-11-28: {sorted(extra)[:10]}"
 
 
