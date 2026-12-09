@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # scripts/path-contain-lint.sh — L13: lint de borrados recursivos con variable.
 #
+# Límites conocidos de la detección por variable (no se detectan): `cmd=$(command -v rm)`,
+# arrays (`RM=(rm -rf); "${RM[@]}" "$x"`) y `eval`. Solo se sigue `var=rm` literal.
+#
 # Regla sintáctica única, sin análisis de flujo: un borrado recursivo (`rm -r`, `-rf`,
 # `-fr`, `-R`, `--recursive`…) cuyo argumento contiene una expansión (`$x`, `${x}`,
 # `$(…)` o comillas inversas) es un hallazgo. La única forma admitida de borrar
