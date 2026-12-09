@@ -242,6 +242,17 @@ cad() { # nombre → entrada de d['cadenas'] como dict
   [ "$(cad e "['elementos'][1]['corrige']")" = "s1" ]
 }
 
+@test "SE-557 R1-P2-1: correcciones cíclicas dejan la cadena sin elementos efectivos: no medido, nunca 'total'" {
+  run_csc c5 --formato json
+  [ "$status" -eq 0 ]
+  [ "$(cad f "['coste_usd']")" = "None" ]
+  [ "$(cad f "['rotulo_coste']")" = "no medido" ]
+  [ "$(echo "$output" | pj "d['cohorte']['rotulo_coste']")" = "no medido" ]
+  run_csc c5
+  [[ "$output" != *"[total"* ]]
+  [[ "$output" == *"no medido"* ]]
+}
+
 @test "SE-557 AC-6: un coste no medido nunca se escribe ni se suma como 0" {
   run_csc c2 --formato json
   # total_cost_usd 0 sin modelUsage y traza sin resultado: desconocidos, coste nulo
