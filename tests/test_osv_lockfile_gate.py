@@ -341,5 +341,75 @@ def test_p1_1_linea_base_versionada_cubre_los_avisos_reales_del_2026_11_28():
     # (ninguna alta sin pasar por el ratchet) y no puede quedar vacía.
     base_ids = {e["id"] for e in entries}
     assert base_ids, "la línea base no puede quedar vacía"
-    extra = base_ids - ids
+    # Las excepciones `unpinned:` (auditoría Codex 2026-12-08, #1794) no son avisos OSV y no pueden
+    # salir del snapshot: se exige que sean exactamente las dos conocidas, ni una más.
+    unpinned = {i for i in base_ids if i.startswith("unpinned:")}
+    assert unpinned == {
+        "unpinned:external/anthropic-skills/mcp-builder/scripts/requirements.txt:anthropic>=0.39.0",
+        "unpinned:external/anthropic-skills/mcp-builder/scripts/requirements.txt:mcp>=1.1.0",
+    }, f"excepciones unpinned inesperadas: {sorted(unpinned)}"
+    extra = (base_ids - unpinned) - ids
     assert not extra, f"excepciones que no salen del snapshot del 2026-11-28: {sorted(extra)[:10]}"
+
+
+# --- auditoría Codex 2026-12-08 (P1 #1794): requirement sin pin `==` no puede pasar el gate
+UNPIN_ID = "unpinned:requirements.txt:audit-probe>=1"
+
+
+def _sin_pin(tmp_path, content="audit-probe>=1\n"):
+    r = tmp_path / "repo"
+    r.mkdir()
+    (r / "requirements.txt").write_text(content)
+    off = tmp_path / "off.json"
+    off.write_text(json.dumps({"batch": {"results": []}, "vulns": {}}))
+    return r, off
+
+
+def test_requirement_sin_pin_bloquea_el_gate(tmp_path, capsys):
+    r, off = _sin_pin(tmp_path)
+    assert gate(r, off, "--baseline", str(baseline(tmp_path, []))) == 1
+    rep = json.loads(capsys.readouterr().out)
+    assert rep["gate"]["result"] == "bloquea"
+    assert [b["id"] for b in rep["gate"]["blocking"]] == [UNPIN_ID]
+
+
+def test_requirement_sin_pin_con_excepcion_vigente_pasa(tmp_path, capsys):
+    r, off = _sin_pin(tmp_path)
+    base = baseline(tmp_path, [{"id": UNPIN_ID, "motivo": "no alcanzable: solo tests", "caduca": "2027-01-31"}])
+    assert gate(r, off, "--baseline", str(base)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert [e["id"] for e in rep["gate"]["excepted"]] == [UNPIN_ID]
+
+
+def test_requirement_sin_pin_con_excepcion_caducada_bloquea(tmp_path, capsys):
+    r, off = _sin_pin(tmp_path)
+    base = baseline(tmp_path, [{"id": UNPIN_ID, "motivo": "no alcanzable: solo tests", "caduca": "2026-11-27"}])
+    assert gate(r, off, "--baseline", str(base)) == 1
+    rep = json.loads(capsys.readouterr().out)
+    assert [e["id"] for e in rep["gate"]["expired"]] == [UNPIN_ID]
+
+
+def test_requirement_con_pin_sigue_pasando(tmp_path):
+    r, off = _sin_pin(tmp_path, "pillow==9.0.0\n")
+    off.write_text(json.dumps({"batch": {"results": [{"vulns": []}]}, "vulns": {}}))
+    assert gate(r, off, "--baseline", str(baseline(tmp_path, []))) == 0
+
+
+# --- auditoría Codex 2026-12-08 (P2 #1794): lockfile versionado de ecosistema no soportado
+@pytest.mark.parametrize("name", ["yarn.lock", "poetry.lock", "Pipfile.lock", "Gemfile.lock", "composer.lock", "go.sum"])
+def test_lockfile_no_soportado_falla_cerrado_nombrando_el_fichero(tmp_path, capsys, name):
+    import subprocess
+    r = tmp_path / "repo"
+    r.mkdir()
+    subprocess.run(["git", "-C", str(r), "init", "-q"], check=True)
+    (r / "requirements.txt").write_text("pillow==9.0.0\n")
+    (r / "web").mkdir()
+    (r / "web" / name).write_text("# lock\n")
+    subprocess.run(["git", "-C", str(r), "add", "-A"], check=True)
+    off = tmp_path / "off.json"
+    off.write_text(json.dumps({"batch": {"results": [{"vulns": []}]}, "vulns": {}}))
+    rc = osv.main(["--root", str(r), "--offline", str(off), "--format", "json", "--fail-on", "high",
+                   "--today", TODAY, "--baseline", str(baseline(tmp_path, []))])
+    assert rc == 2
+    err = capsys.readouterr().err
+    assert f"web/{name}" in err
