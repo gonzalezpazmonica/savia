@@ -356,6 +356,15 @@ def test_p1_1_linea_base_versionada_cubre_los_avisos_reales_del_2026_11_28():
     assert not extra, f"excepciones que no salen del snapshot del 2026-11-28: {sorted(extra)[:10]}"
 
 
+def test_changelog_no_afirma_excepciones_unpinned_de_mcp_builder():
+    # Revisión r1 (P2): el fragmento de CHANGELOG.d no puede seguir diciendo que se añaden
+    # excepciones unpinned para mcp-builder: el requirements se fijó con `==` y no hay ninguna.
+    frag = SCRIPT.parent.parent / "CHANGELOG.d" / "fix-auditoria-codex-p1-20261209.md"
+    texto = frag.read_text()
+    for falso in ("Se añaden dos excepciones", "2027-05-27", "saldrá en rojo", "ya en 2.x"):
+        assert falso not in texto, f"el CHANGELOG conserva una afirmación falsa: {falso!r}"
+
+
 # --- auditoría Codex 2026-12-08 (P1 #1794): requirement sin pin `==` no puede pasar el gate
 UNPIN_ID = "unpinned:requirements.txt:audit-probe>=1"
 
