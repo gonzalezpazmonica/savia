@@ -1,7 +1,7 @@
 ---
 id: SE-559
 title: "SE-559 — Detección de Pulse medida y fallos de parada probados"
-status: PROPOSED
+status: APPROVED
 priority: P2
 developer_type: agent-single
 created: 2026-12-07
@@ -16,10 +16,14 @@ timeline:
     learned: "2026-12-07"
     value: "PROPOSED"
     source: "orquestadora, decisión de la operadora 2026-12-07"
+  - from: "2026-12-09"
+    learned: "2026-12-09"
+    value: "APPROVED"
+    source: "operadora, decisión por pregunta interactiva a la orquestadora, 2026-12-09"
 ---
 # SE-559 — Detección de Pulse medida y fallos de parada probados
 
-> **Estado: PROPOSED. No implementada.** Una medición y un mapeo de pruebas, con un máximo de tres tests nuevos. No reabre SE-493 ni SE-513, no cambia Pulse y no añade escucha de red.
+> **Estado: APPROVED (2026-12-09). Implementación por slices; S0 = P1 y P2.** Una medición y un mapeo de pruebas, con un máximo de tres tests nuevos. No reabre SE-493 ni SE-513, no cambia Pulse y no añade escucha de red.
 
 ## Problema
 
@@ -96,3 +100,8 @@ S para la medición y el mapeo; M solo si el mapeo revela un defecto real (su ar
 - Depende de que el kernel de SE-498 y las pasadas de SE-518 estén en main (lo están).
 - Los casos de revocación concurrente se limitan a lo implementado mientras el rediseño de SE-498 R7 siga aparcado.
 - No toca a una persona: no necesita escenas ni prototipo (SE-505).
+
+## Resultado S0 (2026-12-09)
+
+- **P2 hecho:** matriz en `docs/specs/assets/SE-559-mapa-de-fallos.md`. Un hueco real (H1, escritura corta en el ledger de Pulse) y 0 tests añadidos; el test y su arreglo van en un slice propio con revisión humana.
+- **P1 pendiente:** requiere los registros privados de Pulse de la instalación y un PR en Labs; esta rama no los tiene (AC-9: «sin datos», no cero).
