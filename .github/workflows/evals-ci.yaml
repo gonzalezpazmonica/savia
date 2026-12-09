@@ -56,10 +56,11 @@ jobs:
 
       - name: Install dependencies
         run: |
-          # SE-442 S5: excepcion registrada, sin hashes; el paso tolera el fallo a proposito.
-          pip install pytest pytest-json-report 2>/dev/null || true
+          # SE-442 S5: versiones exactas con hashes (locks en .github/requirements/).
+          pip install --require-hashes --only-binary=:all: -r .github/requirements/evals-pytest.lock.txt
           # DeepEval is optional — if not installed, skip gracefully
-          pip install deepeval 2>/dev/null && echo "DEEPEVAL_AVAILABLE=true" >> "$GITHUB_ENV" \
+          pip install --require-hashes --only-binary=:all: -r .github/requirements/evals-deepeval.lock.txt 2>/dev/null \
+            && echo "DEEPEVAL_AVAILABLE=true" >> "$GITHUB_ENV" \
             || echo "DEEPEVAL_AVAILABLE=false" >> "$GITHUB_ENV"
 
       - name: Run evals suite (pytest)
