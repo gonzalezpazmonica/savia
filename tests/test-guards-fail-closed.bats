@@ -64,22 +64,22 @@ GOOD_CLASS='{"label":"public","confidence":0.65,"deterministic_matches":[]}'
 }
 
 @test "clasificador: salida del clasificador no JSON bloquea" {
-  fake_classifier "basura" '{"action":"ALLOW","reason":"below_threshold"}'
+  fake_classifier "basura" '{"action":"ALLOW","reason":"below_threshold","label":"public","confidence":0.5,"hard_block":false}'
   run gate "$WS/docs/x.md" "$LONG_TEXT"
   [ "$status" -eq 2 ]
 }
 
 @test "clasificador: salida vacía del clasificador bloquea" {
-  fake_classifier "" '{"action":"ALLOW","reason":"below_threshold"}'
+  fake_classifier "" '{"action":"ALLOW","reason":"below_threshold","label":"public","confidence":0.5,"hard_block":false}'
   run gate "$WS/docs/x.md" "$LONG_TEXT"
   [ "$status" -eq 2 ]
 }
 
 @test "clasificador (control): ALLOW y WARN bien formados permiten" {
-  fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"below_threshold"}'
+  fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"below_threshold","label":"public","confidence":0.5,"hard_block":false}'
   run gate "$WS/docs/x.md" "$LONG_TEXT"
   [ "$status" -eq 0 ]
-  fake_classifier "$GOOD_CLASS" '{"action":"WARN","reason":"ambiguous"}'
+  fake_classifier "$GOOD_CLASS" '{"action":"WARN","reason":"ambiguous","label":"public","confidence":0.5,"hard_block":false}'
   run gate "$WS/docs/x.md" "$LONG_TEXT"
   [ "$status" -eq 0 ]
 }

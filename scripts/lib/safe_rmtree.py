@@ -3,8 +3,9 @@
 
 Uso: python3 -I safe_rmtree.py ROOT RUTA
 
-Comprobación y borrado son la misma operación sobre descriptores: se abre ROOT con
-O_DIRECTORY|O_NOFOLLOW y cada componente relativo con os.open(nombre, dir_fd=padre,
+Comprobación y borrado son la misma operación sobre descriptores: ROOT se resuelve una
+sola vez y se abre desde `/` componente a componente con O_DIRECTORY|O_NOFOLLOW (un
+antecesor sustituido por un enlace tras resolverla falla cerrado), y cada componente relativo con os.open(nombre, dir_fd=padre,
 O_DIRECTORY|O_NOFOLLOW). Un enlace simbólico en cualquier punto del camino hace fallar
 la apertura (ELOOP/ENOTDIR), así que sustituir un antecesor por un enlace entre la
 validación y el borrado no puede sacar el borrado de ROOT. Se borra con
@@ -25,7 +26,7 @@ class Rejected(Exception):
     pass
 
 
-def _relative(root, path):
+def _relative(root, path, root_real):
     root_abs = os.path.abspath(root)
     path_abs = path if os.path.isabs(path) else os.path.join(os.getcwd(), path)
     # Sin normalizar: `..` y componentes vacíos se rechazan, no se resuelven.
@@ -33,13 +34,29 @@ def _relative(root, path):
     if ".." in parts:
         raise Rejected("..")
     path_abs = "/" + "/".join(p for p in parts if p not in ("", "."))
-    for base in (root_abs, os.path.realpath(root)):
+    for base in (root_abs, root_real):
         if path_abs.startswith(base.rstrip("/") + "/"):
             rel = path_abs[len(base.rstrip("/")) + 1:]
             comps = rel.split("/")
             if all(comps):
                 return comps
     raise Rejected("fuera de ROOT o es la raíz")
+
+
+def _open_root(root_real):
+    """Abre la raíz ya resuelta componente a componente desde `/` con O_NOFOLLOW sobre
+    descriptores. Si un antecesor se sustituye por un enlace después de resolver la raíz,
+    la apertura falla (ELOOP/ENOTDIR) en vez de seguirlo fuera de la raíz validada."""
+    fd = os.open("/", DIRFLAGS)
+    try:
+        for name in [c for c in root_real.split("/") if c]:
+            nfd = os.open(name, DIRFLAGS, dir_fd=fd)
+            os.close(fd)
+            fd = nfd
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
 
 
 def safe_remove(root, path, _before_open=None):
@@ -50,14 +67,16 @@ def safe_remove(root, path, _before_open=None):
         raise Rejected("la plataforma no garantiza rmtree por descriptores")
     if not root or not path or "\0" in root or "\0" in path:
         raise Rejected("argumento vacío")
-    comps = _relative(root, path)
+    # La raíz se resuelve UNA sola vez; se abre sin volver a resolverla.
+    root_real = os.path.realpath(root)
+    if root_real == "/":
+        raise Rejected("ROOT es /")
+    comps = _relative(root, path, root_real)
     try:
-        fd = os.open(os.path.realpath(root), DIRFLAGS)
+        fd = _open_root(root_real)
     except OSError as e:
         raise Rejected(f"ROOT no abre: {e}")
     try:
-        if os.path.realpath(root) == "/":
-            raise Rejected("ROOT es /")
         for i, name in enumerate(comps):
             last = i == len(comps) - 1
             if _before_open:
