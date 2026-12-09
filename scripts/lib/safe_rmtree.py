@@ -8,7 +8,10 @@ sola vez y se abre desde `/` componente a componente con O_DIRECTORY|O_NOFOLLOW 
 antecesor sustituido por un enlace tras resolverla falla cerrado), y cada componente relativo con os.open(nombre, dir_fd=padre,
 O_DIRECTORY|O_NOFOLLOW). Un enlace simbólico en cualquier punto del camino hace fallar
 la apertura (ELOOP/ENOTDIR), así que sustituir un antecesor por un enlace entre la
-validación y el borrado no puede sacar el borrado de ROOT. Se borra con
+validación y el borrado no puede sacar el borrado de ROOT. Antes de resolver se registra
+(st_dev, st_ino) de ROOT con os.stat y, tras abrirla, se compara con os.fstat del
+descriptor: un antecesor sustituido por un directorio real aborta. Límite: una sustitución
+hecha antes de la llamada (o antes de ese stat) es indistinguible de una ruta legítima. Se borra con
 shutil.rmtree(nombre, dir_fd=fd_padre) (exige rmtree.avoids_symlink_attacks) o, si es un
 fichero, os.unlink(nombre, dir_fd=fd_padre).
 
@@ -68,16 +71,17 @@ def safe_remove(root, path, _before_open=None, _after_resolve=None):
         raise Rejected("la plataforma no garantiza rmtree por descriptores")
     if not root or not path or "\0" in root or "\0" in path:
         raise Rejected("argumento vacío")
+    # Identidad de la raíz ANTES de resolverla (stat sigue enlaces, mismo destino que
+    # realpath): el descriptor abierto debe ser ese mismo directorio.
+    try:
+        st_root = os.stat(root)
+    except OSError as e:
+        raise Rejected(f"ROOT no se puede leer: {e}")
     # La raíz se resuelve UNA sola vez; se abre sin volver a resolverla.
     root_real = os.path.realpath(root)
     if root_real == "/":
         raise Rejected("ROOT es /")
     comps = _relative(root, path, root_real)
-    # Identidad de la raíz al resolverla; el descriptor abierto debe ser ese mismo directorio.
-    try:
-        st_root = os.lstat(root_real)
-    except OSError as e:
-        raise Rejected(f"ROOT no se puede leer: {e}")
     if _after_resolve:
         _after_resolve()
     try:
