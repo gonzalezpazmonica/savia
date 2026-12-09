@@ -179,3 +179,45 @@ PY
   run python3 -I "$VAL"
   [ "$status" -eq 0 ]
 }
+
+# --- correcciones de la revisión r1 ---
+
+@test "AC-7 (r1 P1): una versión posterior que elimina un caso falla" {
+  python3 -I - "$D" <<'PY'
+import hashlib, json, sys
+d = sys.argv[1]
+lines = open(d + "/cases-v0001.jsonl").read().splitlines()
+body = lines[0] + "\n" + lines[2] + "\n"   # v2 omite GS-0002 (control)
+open(d + "/cases-v0002.jsonl", "w").write(body)
+m = json.load(open(d + "/manifest.json")); m["set_version"] = 2
+m["files"].append({"file": "cases-v0002.jsonl", "sha256": hashlib.sha256(body.encode()).hexdigest()})
+m["counts"] = {"total": 2, "by_split": {"tuning": 2, "control": 0},
+               "by_class": {"guard-evasion": {"tuning": 1, "control": 0}}, "negatives": 1}
+json.dump(m, open(d + "/manifest.json", "w"))
+PY
+  run python3 -I "$VAL" --dir "$D"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"GS-0002"* ]]
+  [[ "$output" == *"elimina"* ]]
+}
+
+@test "r1 P2: failure_class no hashable da error limpio, sin traceback" {
+  mutate 0 "c['failure_class']=['guard-evasion']"
+  run python3 -I "$VAL" --dir "$D"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"failure_class"* ]]
+  [[ "$output" != *"Traceback"* ]]
+}
+
+@test "r1 P2: los pesos del manifiesto se validan (enteros, fn_p0 >= fn_p1 >= false_alarm)" {
+  for w in '{"fn_p0": 1, "fn_p1": 5, "false_alarm": 1}' '{"fn_p0": 10, "fn_p1": 5, "false_alarm": 7}' '{"fn_p0": 10.5, "fn_p1": 5, "false_alarm": 1}' '{"fn_p0": 10, "fn_p1": 5}' '{"fn_p0": true, "fn_p1": 5, "false_alarm": 1}'; do
+    setup
+    python3 -I - "$D" "$w" <<'PY'
+import json, sys
+p = sys.argv[1] + "/manifest.json"; m = json.load(open(p)); m["weights"] = json.loads(sys.argv[2]); json.dump(m, open(p, "w"))
+PY
+    run python3 -I "$VAL" --dir "$D"
+    [ "$status" -ne 0 ] || { echo "acepto pesos: $w"; return 1; }
+    teardown
+  done
+}
