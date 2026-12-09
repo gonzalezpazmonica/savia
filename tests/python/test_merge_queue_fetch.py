@@ -103,6 +103,17 @@ class TestFetch(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIsNone(d)
 
+    def test_ac6_no_ready_event_is_not_replaced_by_created_at(self):
+        # PR no draft sin evento READY_FOR_REVIEW: ready_at queda null (nunca createdAt) y el informe la excluye con motivo
+        gh = FakeGh([[basic(1)]], {1: detail([[commit("a")]])})
+        rc, d = run_fetch(gh, self.t.name)
+        self.assertEqual(rc, 0)
+        self.assertIsNone(d["prs"][0]["ready_at"])
+        out = mqm.build(d["prs"], "2026-11-15", "2026-12-01T00:00:00Z", ({}, {"status": "sin datos"}))
+        w = out["windows"]["after"]["wait_hours"]
+        self.assertEqual(w["n"], 0)
+        self.assertEqual(w["excluded"].get("sin_hora_lista"), 1)
+
     def test_p1_2_truncation_flagged(self):
         for kw in ({"suites_more": True}, {"runs_more": True}):
             gh = FakeGh([[basic(1)]], {1: detail([[commit("a", **kw)]])})
