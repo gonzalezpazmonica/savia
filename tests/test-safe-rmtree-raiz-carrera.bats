@@ -10,6 +10,7 @@ REPO="${BATS_TEST_DIRNAME}/.."
 HELPER="${REPO}/scripts/lib/safe_rmtree.py"
 CARRERA="${BATS_TEST_DIRNAME}/helpers/safe_rmtree_carrera.py"
 SUSTITUCION="${BATS_TEST_DIRNAME}/helpers/safe_rmtree_sustitucion.py"
+SUSTITUCION_REL="${BATS_TEST_DIRNAME}/helpers/safe_rmtree_sustitucion_relative.py"
 
 setup() {
   W="$(mktemp -d)"
@@ -50,6 +51,7 @@ teardown() { [[ -n "${W:-}" && -d "$W" ]] && rm -rf "$W"; }
   mkdir -p "$W/sustituto/root/victim"
   : > "$W/sustituto/root/victim/secret"
   run python3 -I "$SUSTITUCION" "$HELPER" "$W"
+  [[ "$output" == rechazado:* ]]
   [[ -e "$W/parent/root/victim/secret" ]]
 }
 
@@ -57,6 +59,18 @@ teardown() { [[ -n "${W:-}" && -d "$W" ]] && rm -rf "$W"; }
   mkdir -p "$W/sustituto/root/victim"
   : > "$W/sustituto/root/victim/secret"
   run python3 -I "$SUSTITUCION" "$HELPER" "$W"
+  [[ "$output" == rechazado:*"la raíz abierta no es la resuelta"* ]]
+  [[ -e "$W/parent/root/victim/secret" ]]
+  [[ -e "$W/parent.orig/root/victim/propio" ]]
+}
+
+# Revisión r1 (P2): la identidad se tomaba tras realpath() y _relative(); una sustitución
+# dentro de esa ventana se aceptaba y borraba en el árbol sustituto. La identidad se toma
+# con os.stat(root) ANTES de resolver.
+@test "sustitución entre realpath y registro de identidad: no borra en el árbol sustituto" {
+  mkdir -p "$W/sustituto/root/victim"
+  : > "$W/sustituto/root/victim/secret"
+  run python3 -I "$SUSTITUCION_REL" "$HELPER" "$W"
   [[ "$output" == rechazado:*"la raíz abierta no es la resuelta"* ]]
   [[ -e "$W/parent/root/victim/secret" ]]
   [[ -e "$W/parent.orig/root/victim/propio" ]]
