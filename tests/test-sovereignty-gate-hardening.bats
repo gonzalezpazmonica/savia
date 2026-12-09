@@ -94,7 +94,7 @@ PY
 }
 
 @test "base64 (control): 3000 bloques sin clave permiten en menos de 5 s" {
-  fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"below_threshold"}'
+  fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"below_threshold","label":"public","confidence":0.5,"hard_block":false}'
   many_blobs 3000 "$BATS_TEST_TMPDIR/c.txt"
   start=$SECONDS
   run gate_file "$WS/docs/x.md" "$BATS_TEST_TMPDIR/c.txt"
@@ -149,7 +149,7 @@ PY
 
 @test "daemon (control): ALLOW del daemon y del clasificador local permite" {
   fake_daemon '{"verdict":"ALLOW","entities":[]}'
-  fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"below_threshold"}'
+  fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"below_threshold","label":"public","confidence":0.5,"hard_block":false}'
   run gate "$WS/docs/x.md" "$LONG_TEXT"
   [ "$status" -eq 0 ]
 }
@@ -180,7 +180,7 @@ PY
 }
 
 @test "clasificador sin permiso de ejecución: bloquea (P1)" {
-  fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"x"}'
+  fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"x","label":"public","confidence":0.5,"hard_block":false}'
   chmod -x "$WS/scripts/sovereignty-decide.sh"
   run gate "$WS/docs/x.md" "$LONG_TEXT"
   [ "$status" -eq 2 ]
@@ -280,7 +280,7 @@ make_repo() {
   trusted_bin bash
   printf '#!/bin/sh\ncat >/dev/null\nexit 0\n' > "$TB/bash"
   chmod +x "$TB/bash"
-  fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"below_threshold"}'
+  fake_classifier "$GOOD_CLASS" '{"action":"ALLOW","reason":"below_threshold","label":"public","confidence":0.5,"hard_block":false}'
   run gate "$WS/docs/x.md" "$LONG_TEXT"
   [ "$status" -eq 0 ]
 }

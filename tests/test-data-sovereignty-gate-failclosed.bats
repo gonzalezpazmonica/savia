@@ -51,12 +51,12 @@ run_hook() {
   [ "$status" -eq 2 ]
 }
 @test "decide con action ALLOW: el gate permite" {
-  decide 'echo "{\"action\":\"ALLOW\"}"'
+  decide 'echo "{\"action\":\"ALLOW\",\"reason\":\"below_threshold\",\"label\":\"public\",\"confidence\":0.5,\"hard_block\":false}"'
   run_hook
   [ "$status" -eq 0 ]
 }
 @test "decide con action WARN: el gate permite con aviso" {
-  decide 'echo "{\"action\":\"WARN\",\"reason\":\"r\"}"'
+  decide 'echo "{\"action\":\"WARN\",\"reason\":\"r\",\"label\":\"ambiguous\",\"confidence\":0.5,\"hard_block\":false}"'
   run_hook
   [ "$status" -eq 0 ]
 }
@@ -70,7 +70,7 @@ run_hook() {
 classify() {
   printf '#!/usr/bin/env bash\n%s\n' "$1" > "$P/scripts/sovereignty-classify.sh"
   chmod +x "$P/scripts/sovereignty-classify.sh"
-  decide 'echo "{\"action\":\"ALLOW\"}"'
+  decide 'echo "{\"action\":\"ALLOW\",\"reason\":\"below_threshold\",\"label\":\"public\",\"confidence\":0.5,\"hard_block\":false}"'
 }
 @test "clasificador con salida vacía: el gate deniega" {
   classify 'cat >/dev/null; exit 0'
@@ -95,13 +95,13 @@ classify() {
 
 # Herramientas ausentes o que fallan con salida válida (revisión Codex F11, P1).
 @test "clasificador ausente: el gate deniega" {
-  decide 'echo "{\"action\":\"ALLOW\"}"'
+  decide 'echo "{\"action\":\"ALLOW\",\"reason\":\"below_threshold\",\"label\":\"public\",\"confidence\":0.5,\"hard_block\":false}"'
   rm -f "$P/scripts/sovereignty-classify.sh"
   run_hook
   [ "$status" -eq 2 ]
 }
 @test "clasificador no ejecutable: el gate deniega" {
-  decide 'echo "{\"action\":\"ALLOW\"}"'
+  decide 'echo "{\"action\":\"ALLOW\",\"reason\":\"below_threshold\",\"label\":\"public\",\"confidence\":0.5,\"hard_block\":false}"'
   chmod -x "$P/scripts/sovereignty-classify.sh"
   run_hook
   [ "$status" -eq 2 ]
@@ -112,7 +112,7 @@ classify() {
   [ "$status" -eq 2 ]
 }
 @test "decisor no ejecutable: el gate deniega" {
-  decide 'echo "{\"action\":\"ALLOW\"}"'
+  decide 'echo "{\"action\":\"ALLOW\",\"reason\":\"below_threshold\",\"label\":\"public\",\"confidence\":0.5,\"hard_block\":false}"'
   chmod -x "$P/scripts/sovereignty-decide.sh"
   run_hook
   [ "$status" -eq 2 ]
@@ -123,7 +123,7 @@ classify() {
   [ "$status" -eq 2 ]
 }
 @test "decisor con ALLOW válido pero exit 1: el gate deniega" {
-  decide 'echo "{\"action\":\"ALLOW\"}"; exit 1'
+  decide 'echo "{\"action\":\"ALLOW\",\"reason\":\"below_threshold\",\"label\":\"public\",\"confidence\":0.5,\"hard_block\":false}"; exit 1'
   run_hook
   [ "$status" -eq 2 ]
 }
@@ -132,5 +132,60 @@ classify() {
   local input
   input="$(jq -nc '{tool_name:"Write",tool_input:{file_path:"docs/p.md",content:"corto"}}')"
   run bash -c 'printf "%s" "$1" | bash "$2"' _ "$input" "$REPO/.claude/hooks/data-sovereignty-gate.sh"
+  [ "$status" -eq 0 ]
+}
+
+# ── Auditoría externa de Codex (2026-12-09), P1: esquema completo del decisor ─────────
+# ALLOW sin validar el esquema entero dejaba pasar {"action":"ALLOW"} y respuestas con
+# campos de más. Esquema exigido: exactamente action, reason, label, confidence, hard_block.
+decide_json() { decide "printf '%s\\n' '$1'"; }
+@test "decisor: ALLOW incompleto (solo action) se deniega" {
+  decide_json '{"action":"ALLOW"}'
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "decisor: ALLOW sin hard_block se deniega" {
+  decide_json '{"action":"ALLOW","reason":"r","label":"public","confidence":0.5}'
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "decisor: ALLOW completo con campo de más se deniega" {
+  decide_json '{"action":"ALLOW","reason":"r","label":"public","confidence":0.5,"hard_block":false,"extra":1}'
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "decisor: ALLOW con tipos erróneos se deniega" {
+  decide_json '{"action":"ALLOW","reason":1,"label":"public","confidence":"0.5","hard_block":"no"}'
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "decisor: ALLOW con etiqueta fuera de la lista se deniega" {
+  decide_json '{"action":"ALLOW","reason":"r","label":"x","confidence":0.5,"hard_block":false}'
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "decisor: ALLOW con confianza fuera de [0,1] se deniega" {
+  decide_json '{"action":"ALLOW","reason":"r","label":"public","confidence":7,"hard_block":false}'
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "decisor: ALLOW con hard_block true se deniega" {
+  decide_json '{"action":"ALLOW","reason":"r","label":"public","confidence":0.5,"hard_block":true}'
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "decisor: WARN incompleto se deniega" {
+  decide_json '{"action":"WARN","reason":"r"}'
+  run_hook
+  [ "$status" -eq 2 ]
+}
+@test "decisor: respuesta completa y válida con ALLOW permite" {
+  decide_json '{"action":"ALLOW","reason":"below_threshold","label":"public","confidence":0.5,"hard_block":false}'
+  run_hook
+  [ "$status" -eq 0 ]
+}
+@test "decisor: respuesta completa y válida con WARN permite" {
+  decide_json '{"action":"WARN","reason":"ambiguous","label":"ambiguous","confidence":0.5,"hard_block":false}'
+  run_hook
   [ "$status" -eq 0 ]
 }
