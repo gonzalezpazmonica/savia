@@ -1,7 +1,7 @@
 // guard-blocks.test.ts — SE-510 D2: registro de bloqueos desde el corredor TS (AC-4).
 // Separado de se510-guard-blocks.test.ts para que la puerta TDD encuentre los tests de lib/guard-blocks.ts.
-import { test, expect } from "bun:test";
-import { mkdtempSync, readFileSync, existsSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
+import { test, expect, afterAll } from "bun:test";
+import { mkdtempSync, readFileSync, existsSync, writeFileSync, mkdirSync, chmodSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -9,7 +9,18 @@ import { join } from "node:path";
 import { guardNameOf, recordGuardBlock } from "../lib/guard-blocks.ts";
 
 const RECORDER_DIR = fileURLToPath(new URL("../../../scripts", import.meta.url));
-const tmp = () => mkdtempSync(join(tmpdir(), "se510-ts-"));
+const made: string[] = [];
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), "se510-ts-"));
+  made.push(d);
+  return d;
+};
+afterAll(() =>
+  made.forEach((d) => {
+    spawnSync("chmod", ["-R", "u+rwx", d]); // algún caso quita permisos para provocar fallos de escritura
+    rmSync(d, { recursive: true, force: true });
+  }),
+);
 const bash = (command: string, workdir?: string) => ({ tool: "bash", args: { command, workdir } }) as any;
 
 test("guardNameOf: etiqueta del mensaje o nombre genérico", () => {

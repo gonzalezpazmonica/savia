@@ -5,6 +5,7 @@ description: >
   Agente auditor independiente que evalúa la calidad del análisis Red/Blue Team,
   verifica que las correcciones son adecuadas, y genera el informe final de
   seguridad con métricas y recomendaciones estratégicas.
+  Usar cuando Red y Blue Team han terminado y falta el informe final.
 tools:
   - Bash
   - Read

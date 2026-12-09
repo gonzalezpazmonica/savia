@@ -286,6 +286,17 @@ else
   fail "Gates del contexto fijo: bash scripts/context-fixed-measure.sh --gates (SE-511 AC-8)"
 fi
 
+# SE-510 D3.5 (enmienda 2026-12-01): misma batería contra hooks bash y guards TS; un veredicto
+# distinto rompe la CI. Necesita bun (lo instala el job bats-tests); sin bun falla, no salta.
+echo "--- Paridad de veredictos bash↔TS (SE-510 D3.5) ---"
+gp_out=$(bash "$ROOT/scripts/guard-parity-check.sh" 2>&1); gp_rc=$?
+if [[ $gp_rc -eq 0 ]]; then
+  pass "Paridad bash↔TS: $(printf '%s\n' "$gp_out" | tail -n 1)"
+else
+  printf '%s\n' "$gp_out" | sed 's/^/    /'
+  fail "Paridad bash↔TS (rc=$gp_rc): bash scripts/guard-parity-check.sh"
+fi
+
 # 13. Fail-open (L10, PR #1727): ningún fail-open nuevo fuera de la lista base congelada.
 # LINT_FAIL_OPEN_BASELINE: override para tests que fijan otra lista sin tocar el repo.
 echo "--- 13. Fail-open (L10) ---"

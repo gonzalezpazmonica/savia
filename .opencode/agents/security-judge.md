@@ -1,6 +1,6 @@
 ---
 name: security-judge
-description: Code Review Court judge — OWASP, PII, injection, auth, credentials
+description: Code Review Court judge — OWASP, PII, injection, auth, credentials. Use when the Code Review Court (court-orchestrator) is in session.
 model_tier: mid
 permission_level: L1
 tools:

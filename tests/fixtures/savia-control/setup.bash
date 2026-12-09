@@ -1,5 +1,6 @@
 # Banco común de los tests de SE-498 (savia-control.py). Cada test tiene su repo temporal
-# con una copia del script, un remoto origin desnudo, SAVIA_CONTROL_DIR propio y un gh simulado.
+# con una copia del script, un remoto origin desnudo, SAVIA_CONTROL_DIR propio, un gh simulado
+# y su cwd en otro git init propio (nunca el checkout que ejecuta la suite).
 SRC_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 
 setup_control() {
@@ -27,6 +28,28 @@ setup_control() {
   cp "$SRC_ROOT/tests/fixtures/savia-control/gh-stub.py" "$T/bin/gh"; chmod +x "$T/bin/gh"
   export PATH="$T/bin:$PATH"
   unset SAVIA_ACTOR AUTONOMOUS_REVIEWER
+  # cwd neutro: un git init propio del test. Sin esto el test hereda el cwd de bats (el checkout que ejecuta
+  # la suite) y una regresión o un mutante que resuelva la marca desde el cwd escribe en su .git común
+  # (incidente 2026-12-01, ver tests/test-savia-control-marca-intacta.bats).
+  git init -q "$T/cwd"
+  cd "$T/cwd" || return 1
+}
+
+# path_farm <destino> <regex-exclusión-de-nombre> <dir>...: PATH de enlaces a todo lo de los <dir> salvo lo excluido.
+# Tolera enlaces rotos (-L) y directorios que se solapan (/bin → /usr/bin): `[[ -e ]]` solo no ve un enlace roto
+# y el segundo `ln -s` falla con «Already exists» (CI 2026-12-05, grub-ntldr-img).
+path_farm() {
+  local dest="$1" excl="$2" d f b
+  shift 2
+  mkdir -p "$dest"
+  for d in "$@"; do
+    [[ -d "$d" ]] || continue
+    for f in "$d"/*; do
+      b="${f##*/}"
+      [[ "$b" =~ ^($excl)$ ]] && continue
+      [[ -e "$dest/$b" || -L "$dest/$b" ]] || ln -s "$f" "$dest/$b" || return 1
+    done
+  done
 }
 
 sc() { python3 -I "$R/scripts/savia-control.py" "$@"; }

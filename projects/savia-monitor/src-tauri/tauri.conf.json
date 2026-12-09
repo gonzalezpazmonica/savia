@@ -38,10 +38,10 @@
     "longDescription": "Control tower for orchestrating multiple Claude Code sessions in parallel. Monitors active sessions, Savia Shield layers, git branches and activity feed.",
     "linux": {
       "deb": {
-        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0"]
+        "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libdbus-1-3"]
       },
       "rpm": {
-        "depends": ["webkit2gtk4.1", "gtk3"]
+        "depends": ["webkit2gtk4.1", "gtk3", "dbus-libs"]
       },
       "appimage": {
         "bundleMediaFramework": false

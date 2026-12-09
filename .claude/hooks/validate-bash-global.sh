@@ -202,9 +202,32 @@ fi
 # Bloquear sudo sin excepción explícita
 # FIX: \s not POSIX ERE. Use [[:space:]] instead.
 # Al inicio de cualquier orden: tras separador o subshell, y con prefijos (VAR=valor, env…).
-if echo "$COMMAND" | grep -iE '(^|[;&|(`]|\$\()[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|nohup|time|exec)[[:space:]]+)*sudo([[:space:]]|$)' > /dev/null; then
-  echo "BLOQUEADO: sudo no permitido desde agentes. Solicita elevación al PM." >&2
-  exit 2
-fi
+# También dentro de un envoltorio limpio de sandbox (`bwrap … bash -c '<orden>'`), como hace el
+# guard TS desde #1237 (unwrapSandbox, .opencode/plugins/lib/sandbox.ts): el gate de paridad de
+# SE-510 D3.5 halló que TS lo bloqueaba y bash no. Si no es un envoltorio limpio, solo la original.
+_unwrap_sandbox() {
+  local cmd="$1" rest inner tail quote re
+  # HOLD f11 P1-2: la última opción `-c`/`-lc`/`-ec`… seguida de comilla simple o doble (`bash -c "sudo x"`),
+  # como unwrapSandbox del guard TS.
+  [[ "${cmd#"${cmd%%[![:space:]]*}"}" == "bwrap "* ]] || { printf '%s' "$cmd"; return; }
+  re="^(.*)[[:space:]]-[A-Za-z]*c[[:space:]]+(['\"])(.*)\$"
+  [[ "$cmd" =~ $re ]] || { printf '%s' "$cmd"; return; }
+  quote="${BASH_REMATCH[2]}"; rest="${BASH_REMATCH[3]}"
+  [[ "$rest" == *"$quote"* ]] || { printf '%s' "$cmd"; return; }
+  inner="${rest%"$quote"*}"; tail="${rest##*"$quote"}"
+  [[ -n "$inner" && "$tail" =~ ^[\\\"[:space:]]*$ ]] || { printf '%s' "$cmd"; return; }
+  if [[ "$quote" == "'" ]]; then
+    printf '%s' "${inner//"'\\''"/"'"}"
+  else
+    printf '%s' "$inner" | sed -e 's/\\\(["\\$`]\)/\1/g'
+  fi
+}
+SUDO_ERE='(^|[;&|(`]|\$\()[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|nohup|time|exec)[[:space:]]+)*sudo([[:space:]]|$)'
+for _sudo_cmd in "$COMMAND" "$(_unwrap_sandbox "$COMMAND")"; do
+  if echo "$_sudo_cmd" | grep -iE "$SUDO_ERE" > /dev/null; then
+    echo "BLOQUEADO: sudo no permitido desde agentes. Solicita elevación al PM." >&2
+    exit 2
+  fi
+done
 
 exit 0

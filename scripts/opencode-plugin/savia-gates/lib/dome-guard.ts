@@ -968,9 +968,11 @@ interface Dome {
   root: string
   level: number
 }
-type Registry = { domes: Dome[]; files: string[] } | { error: string }
+type Registry = { domes: Dome[]; files: string[]; default?: string } | { error: string }
 interface Ctx {
   cloud: boolean
+  /** SE-436 §5: el servidor de cúpulas está declarado local (`SAVIA_VAULTS_CLIENT=local`). */
+  serverLocal?: boolean
   attached: string[]
   granted: string[]
   /** SE-462 S1: cúpulas N2+ que las lecturas de la llamada tocan. */
@@ -1388,6 +1390,96 @@ function decideUnknown(registry: Registry, project: string, input: Record<string
   return { decision: "pass", reason: "" }
 }
 
+// ── Tools MCP de SaviaVaults (SE-436 §5) ─────────────────────────────────────
+// «La regla vale igual para las lecturas por las tools MCP `vault_*`»: N3+ con proveedor de nube → deny. Nombres de
+// Claude Code (`mcp__savia-vaults__vault_read`) y de OpenCode (`savia-vaults_vault_read`). La N2 por MCP no cambia
+// aquí (pregunta con recibo: pendiente de decisión). `vault_rag` con «*» la resuelve el servidor, que con un cliente
+// de nube excluye N3+ (`SAVIA_VAULTS_CLIENT`, projects/savia-vaults/src/security/egress.ts). Gemelo: dome_guard.py.
+const VAULTS_TOOL = /^(?:mcp__)?savia[-_]vaults(?:__|_)(vault_[a-z0-9_]+)$/
+// No devuelven contenido de notas: escrituras (las gobierna el permiso del servidor) y metadatos.
+const VAULTS_NO_CONTENT = new Set(["vault_write", "vault_index", "vault_rag_sync", "vault_domes", "vault_rag_status"])
+const VAULTS_DOME_KEYS = new Set(["vault", "dome", "domes"])
+// Lecturas que, sin `vault`, leen la cúpula por defecto. Una tool `vault_*` que no esté aquí sin cúpula nombrada
+// cuenta como todas.
+const VAULTS_DEFAULT_READS = new Set(["vault_read", "vault_search", "vault_list", "vault_stats", "vault_diff", "vault_log",
+  "vault_tags", "vault_introspect", "vault_graph", "vault_query", "vault_health", "vault_wikilink_health"])
+
+function vaultsTool(permission: string): string | null {
+  const m = VAULTS_TOOL.exec(permission)
+  return m ? m[1] : null
+}
+
+/** Valores bajo las claves `vault`, `dome` o `domes`, también anidados (hasta 8 niveles). */
+function domeValues(value: unknown, depth = 0): unknown[] {
+  const out: unknown[] = []
+  if (depth > 8) return out
+  if (Array.isArray(value)) {
+    for (const v of value) out.push(...domeValues(v, depth + 1))
+  } else if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (VAULTS_DOME_KEYS.has(k)) out.push(v)
+      else if (v && typeof v === "object") out.push(...domeValues(v, depth + 1))
+    }
+  }
+  return out
+}
+
+const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every(isStr)
+
+/** Cúpulas que lee la llamada. `null` = «*» de `vault_rag` (lo resuelve el servidor). Lo que no se entiende cuenta
+ * como todas las cúpulas (falla cerrado). */
+function vaultsTargets(registry: { domes: Dome[]; default?: string }, tool: string, rawInput: unknown): Dome[] | null {
+  const domes = registry.domes
+  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) return domes
+  const input = rawInput as Record<string, unknown>
+  const byId = new Map(domes.map((d) => [d.id, d] as [string, Dome]))
+  const pick = (names: string[]) => names.filter((n) => byId.has(n)).map((n) => byId.get(n) as Dome)
+  if (tool === "vault_rag") {
+    const v = input.domes
+    if (v === undefined || v === null || v === "*") return null
+    return isStrList(v) ? pick(v) : domes
+  }
+  const values = domeValues(input)
+  if (values.length === 0) {
+    const def = registry.default
+    return VAULTS_DEFAULT_READS.has(tool) && def !== undefined && byId.has(def) ? [byId.get(def) as Dome] : domes
+  }
+  const out: Dome[] = []
+  for (const v of values) {
+    const names = isStr(v) ? [v] : v
+    if (!isStrList(names)) return domes
+    out.push(...pick(names))
+  }
+  return out
+}
+
+function decideVaults(registry: Registry, tool: string, rawInput: unknown, ctx: Ctx): DomeVerdict {
+  if ("error" in registry) return { decision: "ask", reason: `registro de cúpulas ilegible (${registry.error}): ${WRITE_NOTICE}` }
+  if (registry.domes.length === 0 || !ctx.cloud) return { decision: "pass", reason: "" }
+  const targets = vaultsTargets(registry, tool, rawInput)
+  if (targets === null) {
+    // El servidor actual nunca incluye N3+ en «*», pero el guard no ve qué versión corre: con el servidor declarado
+    // local y una N3+ en el registro, deniega por si acaso (defensa en profundidad), sin afirmar lo que no sabe.
+    if (ctx.serverLocal) {
+      for (const d of registry.domes) {
+        if (d.level >= 3) {
+          return {
+            decision: "deny",
+            reason: `el servidor de cúpulas está declarado local (SAVIA_VAULTS_CLIENT=local) y la sesión es de nube: ` +
+              `con «*» el guard no puede comprobar qué cúpulas lee el servidor, y la cúpula «${d.id}» es ` +
+              `${levelName(d.level)}. Nombra las cúpulas que quieres leer`,
+          }
+        }
+      }
+    }
+    return { decision: "pass", reason: "" }
+  }
+  for (const d of targets) {
+    if (d.level >= 3) return { decision: "deny", reason: `la cúpula «${d.id}» es ${levelName(d.level)}: ${CLOUD_DENIED}` }
+  }
+  return { decision: "pass", reason: "" }
+}
+
 /** La orden menciona el guion de concesión o su directorio y no solo lo lee (gemela de `grant_mention_blocked`, Python).
  *  Una orden que no se puede analizar y lo menciona, pregunta. */
 function grantMentionBlocked(command: string): boolean {
@@ -1417,6 +1509,8 @@ function decide(registry: Registry, project: string, tool: string, rawInput: unk
 function decideTool(registry: Registry, project: string, tool: string, rawInput: unknown, ctx: Ctx, cwdKnown: boolean): DomeVerdict {
   const input = rawInput && typeof rawInput === "object" && !Array.isArray(rawInput) ? (rawInput as Record<string, unknown>) : {}
   const permission = toolPermission(tool)
+  const vaults = vaultsTool(permission)
+  if (vaults !== null && !VAULTS_NO_CONTENT.has(vaults)) return decideVaults(registry, vaults, rawInput, ctx)
   if (!(permission === "bash" || FILE_TOOLS.has(permission) || WRITE_TOOLS.has(permission))) return decideUnknown(registry, project, input)
   if ("error" in registry) return { decision: "ask", reason: `registro de cúpulas ilegible (${registry.error}): ${WRITE_NOTICE}` }
   const { domes, files } = registry
@@ -1481,7 +1575,7 @@ function dirName(p: string): string {
   return head || "."
 }
 
-function readRegistryFile(file: string): Dome[] {
+function readRegistryFile(file: string, meta?: { default?: string }): Dome[] {
   let raw: string
   try {
     if (!statSync(file).isFile()) throw new Error(`${file}: no es un fichero`)
@@ -1513,6 +1607,7 @@ function readRegistryFile(file: string): Dome[] {
     if (level === null) throw new Error(`${file}: nivel «${conf}» de «${id}» no válido`)
     out.push({ id, root: join(folder, e.path), level })
   }
+  if (meta && isStr(data.defaultDome) && data.defaultDome) meta.default = data.defaultDome
   return out
 }
 
@@ -1540,12 +1635,13 @@ function registryEntryExists(file: string): boolean {
 function loadRegistry(file: string, required: boolean): Registry {
   const base = baseRegistryPath(file)
   let merged: Dome[] = []
+  const meta: { default?: string } = {}
   let found = false
   try {
     for (const f of [base, localRegistryPath(base)]) {
       if (!registryEntryExists(f)) continue
       found = true
-      for (const d of readRegistryFile(f)) merged = [...merged.filter((m) => m.id !== d.id), d]
+      for (const d of readRegistryFile(f, meta)) merged = [...merged.filter((m) => m.id !== d.id), d]
     }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) }
@@ -1553,7 +1649,11 @@ function loadRegistry(file: string, required: boolean): Registry {
   if (!found && required) return { error: `${base}: no existe` }
   // Orden fijo por id: decide qué cúpula nombra el aviso cuando la orden toca varias.
   // `files`: el registro base y el local, que el motor no puede escribir (si los vaciara, el guard dejaría de proteger).
-  return { domes: merged.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), files: [base, localRegistryPath(base)] }
+  // `default`: la cúpula por defecto de SaviaVaults (la del local gana, como en el servidor); la usan las tools
+  // MCP `vault_*` que no nombran cúpula.
+  const out: Registry = { domes: merged.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), files: [base, localRegistryPath(base)] }
+  if (meta.default !== undefined) out.default = meta.default
+  return out
 }
 
 function sessionContext(raw: unknown): Ctx {
@@ -1738,6 +1838,7 @@ export function decideDome(req: DomeRequest): DomeVerdict {
   const env = req.env.SAVIA_SPACE_DOMES_FILE ?? ""
   const file = env || join(req.root, "projects/savia-vaults/savia-vaults.domes.json")
   const ctx = sessionContext(req.context)
+  ctx.serverLocal = req.env.SAVIA_VAULTS_CLIENT === "local"
   const loaded = loadRegistry(file, env !== "")
   // La concesión baja un `ask` a `pass`: su directorio se protege como el registro.
   protectedGrantsDir = grantsDir(req.env)

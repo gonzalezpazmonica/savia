@@ -733,7 +733,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: Fetch main (PR diff para confid/scan)
-        run: git fetch --depth=1 origin main
+        run: git fetch --no-tags origin main
       - name: Verify dependencies
         run: command -v python3
       - name: SE-311 Standards Compliance Gate (determinista, diff final)
