@@ -378,7 +378,11 @@ export class MCPVaultServer {
             if (!this.domeRegistry) {
               return { content: [{ type: 'text', text: JSON.stringify([{ name: this.config.name, description: '', confidentiality: 'N2', noteCount: 0 }], null, 2) }] };
             }
-            const domes = this.domeRegistry.listActive();
+            // Mismo control que vault_read/vault_search: solo se listan las cúpulas que el llamante puede leer.
+            const domes = [];
+            for (const d of this.domeRegistry.listActive()) {
+              try { await this.authorize(d.name, 'read', 'vault_domes'); domes.push(d); } catch (e) { if (!(e instanceof AuthError)) throw e; }
+            }
             const result = await Promise.all(domes.map(async (d) => {
               const inst = this.instances.get(d.name);
               let noteCount = 0;
