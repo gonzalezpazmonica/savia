@@ -56,7 +56,11 @@ contraste con el transcript (si son viables) y revocación inmediata.
 - Se recogen **todas** las revisiones registradas de cada PR y SHA: un solo HOLD lo excluye.
 - Tier 1/2 necesita una APPROVE `correctness`. Tier 3 necesita además una APPROVE `security` y la
   selección explícita del PR en la pregunta de autorización (`ack`).
-- Basta con revisores independientes del autor; otro proveedor solo se exige al OK externo de tier 4.
+- Toda fusión del sprint (tiers 1 a 4) exige además APPROVE de un revisor de otro proveedor (Codex, vía
+  `external-review`) sobre el SHA exacto de la cabeza, o sobre un SHA cuyo diff propio sea idéntico byte a
+  byte (equivalencia de §2.6). Decisión de la operadora, 2026-12-10, por pregunta interactiva: «Todos los
+  tiers». Sin APPROVE válido la PR no entra en el plan (motivo `codex_falta` en el ledger) y `run` la
+  aparca (`codex_obsoleto`). El juez Claude no puede sustituirlo ni cubrir un delta no equivalente.
 
 ## Ejecución
 
@@ -105,7 +109,8 @@ Parar siempre es seguro. Un sprint parado no se reanuda sin grant nuevo (STOP gu
 - **Tier 3.** Por decisión de la operadora, aprobar el manifiesto que lista el PR por número es la
   revisión humana del PR concreto (SE-362), junto con una revisión de seguridad de un agente
   independiente. Modifica la lectura de SE-362 y Rule 8 E1 para tier 3: ningún humano lee el diff.
-- **Tier 4.** Solo no núcleo: correctness y security APPROVE, OK de parte tercera sobre el SHA (Codex vía
+- **Tier 4.** Además del APPROVE de Codex que exigen todos los tiers, conserva lo que ya exigía. Solo no núcleo:
+  correctness y security APPROVE, OK de parte tercera sobre el SHA (Codex vía
   `external-review` con plantilla fija de `main`, o APPROVED en GitHub de una persona con escritura distinta
   de autora y sprint) y CI completa. Sin cuota, espera; nunca cae a Claude. Activo al fusionar su código.
 - **Núcleo** (lista en SE-362, enmienda 2026-12-01; PR mixta = núcleo): nunca entra; lo fusiona la operadora.

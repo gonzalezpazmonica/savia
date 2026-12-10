@@ -5,6 +5,7 @@
 
 SCRIPT="scripts/merge-sprint.sh"
 load helpers/merge-sprint-unguarded
+load helpers/merge-sprint-codex
 
 setup() {
   TMPDIR_T="$BATS_TEST_TMPDIR"
@@ -13,7 +14,7 @@ setup() {
   export MERGE_SPRINT_POLICY="$TMPDIR_T/policy.conf"
   export MERGE_SPRINT_POLL_S=0 MERGE_SPRINT_MAIN_POLLS=2 MERGE_SPRINT_CI_POLLS=1 MERGE_SPRINT_CI_SETTLE_S=0
   export MERGE_SPRINT_RESYNC=0   # los tests v1 no re-sincronizan; los v2 lo activan con v2_repo
-  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
+  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
   export FAKE="$TMPDIR_T/fake"; mkdir -p "$FAKE" "$TMPDIR_T/bin"
   # gh falso: estado en $FAKE/<pr>.{head,files,checks,state,base,repo,reopens,on_merge}, $FAKE/main_ci,
   # $FAKE/required (checks obligatorios de main), log de merges en $FAKE/merged y de llamadas en $FAKE/calls
@@ -87,7 +88,9 @@ mkpr() {  # mkpr <n> <ficheros>
 review() {  # review <n> <verdict> <role> [reviewer] [p1]
   local f="$TMPDIR_T/rev-$1-$3.md"
   echo "VERDICT: $2 pr=$1 sha=$(sha_of "$1") role=$3 tier=2 reviewer=${4:-rev-agent} author=impl-agent p0=0 p1=${5:-0} p2=0 p2_blocking=0" > "$f"
-  bash "$SCRIPT" review-register "$1" "$f"
+  bash "$SCRIPT" review-register "$1" "$f" || return $?
+  # Codex (todos los tiers, 2026-12-10): el APPROVE de correctness trae su recibo de Codex; CODEX_FIXTURE=0 lo omite.
+  if [[ "$2" == APPROVE && "$3" == correctness && "${CODEX_FIXTURE:-1}" == 1 ]]; then codex_approve "$1" "$(sha_of "$1")"; fi
 }
 
 regrant() {  # grant nuevo sobre el mismo manifiesto: un sprint parado solo se reanuda así
@@ -105,7 +108,7 @@ v2_pr() {  # v2_pr <n> <fichero> <contenido> : rama pr-<n> con un commit; regist
   echo "pr-$1" > "$FAKE/$1.branch"; echo x > "$FAKE/$1.head"; echo "scripts/x$1.sh" > "$FAKE/$1.files"
   local s; s=$(git --git-dir="$BARE" rev-parse "refs/heads/pr-$1")
   echo "VERDICT: APPROVE pr=$1 sha=$s role=correctness tier=2 reviewer=rev-agent author=impl-agent p0=0 p1=0 p2=0 p2_blocking=0" > "$TMPDIR_T/r$1.md"
-  bash "$SCRIPT" review-register "$1" "$TMPDIR_T/r$1.md"
+  rr_codex "$1" "$TMPDIR_T/r$1.md"
 }
 main_moves() {  # main_moves <fichero> <contenido>
   echo "$2" > "$MERGE_SPRINT_GIT_ROOT/$1"; G add "$1"; G commit -qm "main $1"; G push -q origin main
@@ -169,7 +172,7 @@ PY
 register_head() {  # revisión APPROVE sobre el head actual de pr-<n>
   local s; s=$(git --git-dir="$BARE" rev-parse "refs/heads/pr-$1")
   echo "VERDICT: APPROVE pr=$1 sha=$s role=correctness tier=2 reviewer=rev-agent author=impl-agent p0=0 p1=0 p2=0 p2_blocking=0" > "$TMPDIR_T/r$1.md"
-  bash "$SCRIPT" review-register "$1" "$TMPDIR_T/r$1.md" >/dev/null
+  rr_codex "$1" "$TMPDIR_T/r$1.md" >/dev/null
 }
 
 squash_on_merge() {  # squash_on_merge <n> : el merge falso de GitHub integra de verdad pr-<n> en main (squash)
@@ -274,7 +277,7 @@ two_spec_prs() {  # two_spec_prs <modo-121> [mensaje-121] : #120 registra SE-901
   echo pr-130-SE-931 > "$FAKE/130.branch"; echo x > "$FAKE/130.head"; echo docs/x.md > "$FAKE/130.files"
   local s; s=$(git --git-dir="$BARE" rev-parse refs/heads/pr-130-SE-931)
   echo "VERDICT: APPROVE pr=130 sha=$s role=correctness tier=2 reviewer=rev-agent author=impl-agent p0=0 p1=0 p2=0 p2_blocking=0" > "$TMPDIR_T/r130.md"
-  bash "$SCRIPT" review-register 130 "$TMPDIR_T/r130.md"
+  rr_codex 130 "$TMPDIR_T/r130.md"
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
   jq -e '.prs[] | select(.pr==130) | .refs == ["SE-930","SE-931","SE-932"]' "$MERGE_SPRINT_HOME/manifest.json"
@@ -756,7 +759,7 @@ PY
   squash_on_merge 180
   v=$(mktemp "$TMPDIR_T/v.XXXX")
   echo "JUDGE: SAFE pr=180 from=$h0 to=$to judge=judge-agent fix_author=f@f scope=unchanged security=unchanged reason=titulo" > "$v"
-  bash "$SCRIPT" review-register 180 "$v"
+  rr_codex 180 "$v"
   run bash "$SCRIPT" run
   [ "$status" -eq 0 ]
   grep -qx 180 "$FAKE/merged"

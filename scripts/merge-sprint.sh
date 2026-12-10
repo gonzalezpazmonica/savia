@@ -512,6 +512,33 @@ except Exception: sys.exit(1)
 PY
 }
 
+external_shas() {  # external_shas <pr> → shas con informe de Codex registrado para la PR
+  [[ -f "$EREG" ]] || return 0
+  python3 - "$EREG" "$1" <<'PY2'
+import json,sys
+try:
+    seen=[]
+    for l in open(sys.argv[1]):
+        d=json.loads(l)
+        if d.get("pr")==int(sys.argv[2]) and isinstance(d.get("sha"),str) and d["sha"] not in seen: seen.append(d["sha"])
+    print("\n".join(seen))
+except Exception: sys.exit(1)
+PY2
+}
+
+external_covers() {  # external_covers <pr> <sha> [refs] → 0 si hay APPROVE válido de Codex sobre <sha> o sobre un SHA
+  # cuyo diff propio sea idéntico (head_equivalent). Deja en EXT_SHA el sha del informe que cubre.
+  EXT_SHA=""
+  if external_ok "$1" "$2"; then EXT_SHA="$2"; return 0; fi
+  local cand
+  for cand in $(external_shas "$1"); do
+    [[ "$cand" == "$2" ]] && continue
+    external_ok "$1" "$cand" || continue
+    head_equivalent "$cand" "$2" "${3:-[]}" && { EXT_SHA="$cand"; return 0; }
+  done
+  return 1
+}
+
 github_holds_clear() {  # bloquea si una revisión vigente de cualquier login pide cambios sobre el SHA exacto
   local reviews
   reviews=$($GH api --paginate "repos/$REPO/pulls/$1/reviews" --jq '.[] | @json' 2>/dev/null) || return 1
@@ -537,9 +564,9 @@ cmd_external_review() {  # external-review <pr>: solo Codex escribe informes ext
   fi
   head=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid) || die "no se pudo leer la cabeza" 4
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] || die "SHA inválido" 4
-  tier=$(pr_tier "$pr"); [[ "$tier" == 4 ]] || die "external-review requiere tier 4" 3
+  tier=$(pr_tier "$pr"); [[ "$tier" =~ ^[1-4]$ ]] || die "tier ilegible" 3   # 2026-12-10: Codex revisa todos los tiers
   pr_core "$pr" && die "external-review no revisa núcleo" 3
-  reviews_ok "$pr" "$head" 4 || die "faltan APPROVE correctness/security sobre SHA exacto" 3
+  reviews_ok "$pr" "$head" "$tier" || die "faltan APPROVE correctness/security sobre SHA exacto" 3
   ci_full "$head" || die "CI completa no está verde" 3
   verify_chain "$EREG" || die "registro externo manipulado" 4
   external_ok "$pr" "$head" && die "ya hay una aprobación externa válida para este SHA" 3
@@ -667,8 +694,12 @@ PY
 tier4_gate() {  # tier4_gate <pr> <sha>: no core, third-party approval and full green CI
   pr_core "$1" && return 1
   github_holds_clear "$1" "$2" || return 1
-  external_ok "$1" "$2" || return 1
+  external_covers "$1" "$2" "${3:-[]}" || return 1
   ci_full "$2"
+}
+
+mf_refs() {  # refs congeladas en el manifiesto para la PR ([] si no hay entrada)
+  mf_entry "$1" 2>/dev/null | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("refs",[]),separators=(",",":")))' 2>/dev/null || echo "[]"
 }
 
 blob_on_main() { git -C "$GITROOT" rev-parse -q --verify "origin/$BASE:$1" 2>/dev/null; }
@@ -816,15 +847,21 @@ cmd_plan() {
     if hold_blocks "$n" "$head" "$cur_head"; then
       echo "excluida PR $n: HOLD registrado sobre la cabeza actual o posterior a la revisión usada" >&2; continue
     fi
-    if (( tier == 4 )); then
-      external_ok "$n" "$head" || { echo "excluida PR $n: falta APPROVE de Codex sobre SHA exacto" >&2; continue; }
-      third_party="codex:$(python3 - "$EREG" "$n" "$head" <<'PY'
+    # Todos los tiers (decisión de la operadora, 2026-12-10): APPROVE de Codex sobre la cabeza o sobre un SHA
+    # de diff propio idéntico. Sin él, la PR no entra y el motivo queda en el ledger.
+    if ! external_covers "$n" "$cur_head" "$(pr_refs "$n" "$cur_head")"; then
+      echo "excluida PR $n: falta APPROVE de Codex sobre SHA exacto" >&2
+      ledger event=PLAN_EXCLUDED pr="$n" tier="$tier" reason=codex_falta
+      continue
+    fi
+    third_party="codex:$(python3 - "$EREG" "$n" "$EXT_SHA" <<'PY'
 import json,sys
 for l in reversed(open(sys.argv[1]).read().splitlines()):
  d=json.loads(l)
  if d.get("pr")==int(sys.argv[2]) and d.get("sha")==sys.argv[3] and d.get("verdict")=="APPROVE": print(d.get("report_sha256","")); break
 PY
 )"
+    if (( tier == 4 )); then
       ci_full "$head" || { echo "excluida PR $n: CI completa no está verde" >&2; continue; }
     fi
     local meta files; meta=$(pr_meta "$n") || continue
@@ -1323,14 +1360,17 @@ merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7�
     merge_head=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid) || { FAIL=head_ilegible; return 1; }
     hold_blocks "$pr" "$s" "$merge_head" && { FAIL=hold_vigente; return 1; }
     gh_no_changes_requested "$pr" "$s" || { FAIL=changes_requested; return 1; }
+    external_covers "$pr" "$s" "$(mf_refs "$pr")" || { FAIL=codex_obsoleto; return 1; }
     if [[ "$merge_tier" == 4 ]]; then
-      external_ok "$pr" "$s" || { FAIL=codex_obsoleto; return 1; }
       ci_full "$s" || { FAIL=ci_completa_no_verde; return 1; }
     fi
     [[ "$(required_ok "$pr")" == pass ]] || { FAIL=ci_no_verde; return 1; }
   fi
   if [[ "$(mf_entry "$pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tier"])')" == 4 ]]; then
-    tier4_gate "$pr" "$s" || { FAIL=tier4_gate; return 1; }
+    tier4_gate "$pr" "$s" "$(mf_refs "$pr")" || { FAIL=tier4_gate; return 1; }
+  else
+    # Tiers 1 a 3 (2026-12-10): también exigen APPROVE de Codex sobre S o sobre un SHA de diff propio idéntico.
+    external_covers "$pr" "$s" "$(mf_refs "$pr")" || { FAIL=codex_obsoleto; return 1; }
   fi
   [[ -e "$STOPF" ]] && { park "$pr" stop_antes_de_merge; ledger event=STOP reason=manual; echo "STOP manual"; exit 0; }
   # La espera de CI puede durar más que el TTL o coincidir con un revoke, y con la cola vacía watch_gate no mira
@@ -1850,7 +1890,9 @@ for n in o: p=by[n]; print(p["pr"],p["head"],p["tier"],p["base_ref"],p["head_rep
     (( t <= tier )) && [[ ",$allowed," == *",$t,"* ]] || { park "$pr" "tier_$t"; continue; }
     if (( t == 4 )); then
       pr_core "$pr" && { park "$pr" tier_4_nucleo; continue; }
-      tier4_gate "$pr" "$head" || { park "$pr" tier4_gate; continue; }
+      tier4_gate "$pr" "$head" "$(mf_refs "$pr")" || { park "$pr" tier4_gate; continue; }
+    else
+      external_covers "$pr" "$head" "$(mf_refs "$pr")" || { park "$pr" codex_falta; continue; }
     fi
     reviews_ok "$pr" "$head" "$tier" || { park "$pr" revision; continue; }
     # Solicitud al juez de este grant para el head actual: se espera su veredicto, sin re-sincronizar.

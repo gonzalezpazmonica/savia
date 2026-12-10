@@ -4,6 +4,7 @@
 
 SCRIPT="scripts/merge-sprint.sh"
 load helpers/merge-sprint-unguarded
+load helpers/merge-sprint-codex
 
 setup() {
   TMPDIR_T="$(mktemp -d)"
@@ -96,7 +97,9 @@ mkpr() {  # mkpr <n> <ficheros>
 review() {  # review <n> <verdict> <role> [reviewer] [p1]
   local f="$TMPDIR_T/rev-$1-$3.md"
   echo "VERDICT: $2 pr=$1 sha=$(sha_of "$1") role=$3 tier=2 reviewer=${4:-rev-agent} author=impl-agent p0=0 p1=${5:-0} p2=0 p2_blocking=0" > "$f"
-  bash "$SCRIPT" review-register "$1" "$f"
+  bash "$SCRIPT" review-register "$1" "$f" || return $?
+  # Codex (todos los tiers, 2026-12-10): el APPROVE de correctness trae su recibo de Codex; CODEX_FIXTURE=0 lo omite.
+  if [[ "$2" == APPROVE && "$3" == correctness && "${CODEX_FIXTURE:-1}" == 1 ]]; then codex_approve "$1" "$(sha_of "$1")"; fi
 }
 
 regrant() {  # grant nuevo sobre el mismo manifiesto: un sprint parado solo se reanuda así
@@ -227,6 +230,7 @@ tier4_setup() {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
   [ "$status" -eq 0 ]
   enable_delegation
+  export CODEX_FIXTURE=0   # este caso prueba la ausencia de Codex
   mkpr 36 "infra/example.tf"; review 36 APPROVE correctness rev-correctness; review 36 APPROVE security rev-security
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
@@ -327,6 +331,7 @@ EOF
 
 @test "SE-362 tier 4 integration plan requiere recibo Codex del SHA actual" {
   printf 'allowed_tiers=1,2,3,4\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
+  export CODEX_FIXTURE=0   # el recibo de Codex llega después, con external_approve
   mkpr 38 infra/tier4.py; review 38 APPROVE correctness; review 38 APPROVE security
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
@@ -475,7 +480,7 @@ v2_pr() {  # v2_pr <n> <fichero> <contenido> : rama pr-<n> con un commit; regist
   echo "pr-$1" > "$FAKE/$1.branch"; echo x > "$FAKE/$1.head"; echo "scripts/x$1.sh" > "$FAKE/$1.files"
   local s; s=$(git --git-dir="$BARE" rev-parse "refs/heads/pr-$1")
   echo "VERDICT: APPROVE pr=$1 sha=$s role=correctness tier=2 reviewer=rev-agent author=impl-agent p0=0 p1=0 p2=0 p2_blocking=0" > "$TMPDIR_T/r$1.md"
-  bash "$SCRIPT" review-register "$1" "$TMPDIR_T/r$1.md"
+  rr_codex "$1" "$TMPDIR_T/r$1.md"
 }
 main_moves() {  # main_moves <fichero> <contenido>
   echo "$2" > "$MERGE_SPRINT_GIT_ROOT/$1"; G add "$1"; G commit -qm "main $1"; G push -q origin main
@@ -580,7 +585,7 @@ d_pr() {  # d_pr <n> : PR revisada que añade x<n>.txt y una ruta de D (.scm/reg
   echo "pr-$1" > "$FAKE/$1.branch"; echo x > "$FAKE/$1.head"; echo "scripts/x$1.sh" > "$FAKE/$1.files"
   local s; s=$(git --git-dir="$BARE" rev-parse "refs/heads/pr-$1")
   echo "VERDICT: APPROVE pr=$1 sha=$s role=correctness tier=2 reviewer=rev-agent author=impl-agent p0=0 p1=0 p2=0 p2_blocking=0" > "$TMPDIR_T/r$1.md"
-  bash "$SCRIPT" review-register "$1" "$TMPDIR_T/r$1.md"
+  rr_codex "$1" "$TMPDIR_T/r$1.md"
 }
 d_push() { G commit -qm "$1"; G push -q origin "HEAD:$(G branch --show-current)"; G switch -q main; }
 
@@ -993,7 +998,7 @@ judge_setup() {  # judge_setup <n> : PR con commit de arreglo tras el grant, sol
 }
 verdict() {  # verdict <n> <línea> : registra un veredicto del juez
   local f; f=$(mktemp "$TMPDIR_T/v.XXXX"); echo "$2" > "$f"
-  bash "$SCRIPT" review-register "$1" "$f"
+  rr_codex "$1" "$f"
 }
 safe_line() { echo "JUDGE: SAFE pr=$1 from=$H0 to=$H1 judge=${2:-judge-agent} fix_author=f@f scope=unchanged security=unchanged reason=${3:-implementa_p2}"; }
 
@@ -1430,7 +1435,7 @@ JSON
   local h; h=$(G rev-parse HEAD)
   echo "$h" > "$FAKE/186.head"; echo "scripts/fa.sh scripts/tb.sh" > "$FAKE/186.files"; echo trunk > "$FAKE/186.base"
   echo "VERDICT: APPROVE pr=186 sha=$r role=correctness tier=2 reviewer=rev-agent author=impl-agent p0=0 p1=0 p2=0 p2_blocking=0" > "$TMPDIR_T/rev186.md"
-  bash "$SCRIPT" review-register 186 "$TMPDIR_T/rev186.md"
+  rr_codex 186 "$TMPDIR_T/rev186.md"
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
   [[ "$output" == *"#186(t"* ]]
@@ -1641,6 +1646,7 @@ ms_hold_review_at() {  # <pr> <sha> <APPROVE|HOLD> [role] [p1]
     "$3" "$1" "$2" "${4:-correctness}" "${5:-0}" > "$f"
   run bash "$SCRIPT" review-register "$1" "$f"
   [ "$status" -eq 0 ]
+  if [[ "$3" == APPROVE && "${4:-correctness}" == correctness ]]; then codex_approve "$1" "$2"; fi
 }
 
 ms_hold_excluded() {  # <pr>: exclusión estructural y motivo explícito, no solo ausencia en stdout
@@ -1925,4 +1931,48 @@ HOOK
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
   ms_hold_excluded 245
+}
+
+# Codex en todos los tiers (decisión de la operadora, 2026-12-10: «Todos los tiers»).
+@test "Codex todos los tiers: PR tier 1 con CI verde y sin APPROVE de Codex no entra ni se fusiona" {
+  export CODEX_FIXTURE=0
+  mkpr 301 "docs/codex-t1.md"; review 301 APPROVE correctness
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"excluida PR 301: falta APPROVE de Codex sobre SHA exacto"* ]]
+  [[ "$output" != *"#301("* ]]
+  grep -q '"reason":"codex_falta"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+  [ ! -e "$FAKE/merged" ]
+}
+
+@test "Codex todos los tiers: APPROVE de Codex sobre otro SHA no equivalente no basta" {
+  export CODEX_FIXTURE=0
+  mkpr 302 "docs/codex-t1b.md"; review 302 APPROVE correctness
+  codex_approve 302 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  run bash "$SCRIPT" plan
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"excluida PR 302: falta APPROVE de Codex sobre SHA exacto"* ]]
+  [[ "$output" != *"#302("* ]]
+  [ ! -e "$FAKE/merged" ]
+}
+
+@test "Codex todos los tiers: APPROVE de Codex sobre el SHA exacto entra en el plan y se fusiona" {
+  export CODEX_FIXTURE=0
+  mkpr 303 "docs/codex-t1c.md"; review 303 APPROVE correctness
+  codex_approve 303 "$(sha_of 303)"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ "$status" -eq 0 ]
+  grep -qx 303 "$FAKE/merged"
+}
+
+@test "Codex todos los tiers: run no fusiona si el recibo de Codex desaparece tras el plan" {
+  export CODEX_FIXTURE=0
+  mkpr 304 "docs/codex-t1d.md"; review 304 APPROVE correctness
+  codex_approve 304 "$(sha_of 304)"
+  plan_and_grant
+  : > "$MERGE_SPRINT_HOME/external.jsonl"
+  run bash "$SCRIPT" run
+  [ ! -e "$FAKE/merged" ]
+  [[ "$output" == *"aparcado #304: codex_falta"* ]]
 }

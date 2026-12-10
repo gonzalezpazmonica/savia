@@ -6,6 +6,7 @@
 
 SCRIPT="scripts/merge-sprint.sh"
 load helpers/merge-sprint-unguarded
+load helpers/merge-sprint-codex
 
 setup() {
   TMPDIR_T="$(mktemp -d)"
@@ -14,7 +15,7 @@ setup() {
   export MERGE_SPRINT_POLICY="$TMPDIR_T/policy.conf"
   export MERGE_SPRINT_POLL_S=0 MERGE_SPRINT_MAIN_POLLS=2 MERGE_SPRINT_CI_POLLS=1 MERGE_SPRINT_CI_SETTLE_S=0
   export MERGE_SPRINT_RESYNC=0   # los tests v1 no re-sincronizan; los v2 lo activan con v2_repo
-  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
+  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
   export FAKE="$TMPDIR_T/fake"; mkdir -p "$FAKE" "$TMPDIR_T/bin"
   # gh falso: estado en $FAKE/<pr>.{head,files,checks,state,base,repo,reopens,on_merge}, $FAKE/main_ci,
   # $FAKE/required (checks obligatorios de main), log de merges en $FAKE/merged y de llamadas en $FAKE/calls
@@ -93,7 +94,9 @@ mkpr() {  # mkpr <n> <ficheros>
 review() {  # review <n> <verdict> <role> [reviewer] [p1]
   local f="$TMPDIR_T/rev-$1-$3.md"
   echo "VERDICT: $2 pr=$1 sha=$(sha_of "$1") role=$3 tier=2 reviewer=${4:-rev-agent} author=impl-agent p0=0 p1=${5:-0} p2=0 p2_blocking=0" > "$f"
-  bash "$SCRIPT" review-register "$1" "$f"
+  bash "$SCRIPT" review-register "$1" "$f" || return $?
+  # Codex (todos los tiers, 2026-12-10): el APPROVE de correctness trae su recibo de Codex; CODEX_FIXTURE=0 lo omite.
+  if [[ "$2" == APPROVE && "$3" == correctness && "${CODEX_FIXTURE:-1}" == 1 ]]; then codex_approve "$1" "$(sha_of "$1")"; fi
 }
 
 plan_and_grant() {
@@ -127,6 +130,7 @@ verdict_file() {  # verdict_file <pr-en-el-informe> <verdict> <p0> <p1> <p2b> â†
   run bash "$SCRIPT" review-register 41 "$(verdict_file 41 APPROVE 0 0 0)"
   [ "$status" -eq 0 ]
   [[ "$output" == *"correctness APPROVE"* ]]
+  codex_approve 41 "$(sha_of 41)"   # Codex en todos los tiers (2026-12-10)
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
   [[ "$output" == *"#41"* ]]

@@ -20,6 +20,7 @@
 
 SCRIPT="scripts/merge-sprint.sh"
 load helpers/merge-sprint-unguarded
+load helpers/merge-sprint-codex
 
 setup() {
   TMPDIR_T="$(mktemp -d)"
@@ -31,7 +32,7 @@ setup() {
   unset MERGE_SPRINT_QUEUE
   # RESYNC=1 (el valor por defecto): el modo cola nunca re-sincroniza aunque esté activo; un resync aquí fallaría.
   export MERGE_SPRINT_RESYNC=1
-  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
+  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
   export FAKE="$TMPDIR_T/fake"; mkdir -p "$FAKE" "$TMPDIR_T/bin"
   cat > "$TMPDIR_T/bin/gh" <<'EOF'
 #!/usr/bin/env bash
@@ -155,7 +156,9 @@ mkpr() { sha_of "$1" > "$FAKE/$1.head"; echo "$2" > "$FAKE/$1.files"; }
 review() {  # review <n> <verdict> <role>
   local f="$TMPDIR_T/rev-$1-$3.md"
   echo "VERDICT: $2 pr=$1 sha=$(sha_of "$1") role=$3 tier=2 reviewer=rev-agent author=impl-agent p0=0 p1=0 p2=0 p2_blocking=0" > "$f"
-  bash "$SCRIPT" review-register "$1" "$f"
+  bash "$SCRIPT" review-register "$1" "$f" || return $?
+  # Codex (todos los tiers, 2026-12-10): el APPROVE de correctness trae su recibo de Codex; CODEX_FIXTURE=0 lo omite.
+  if [[ "$2" == APPROVE && "$3" == correctness && "${CODEX_FIXTURE:-1}" == 1 ]]; then codex_approve "$1" "$(sha_of "$1")"; fi
 }
 
 plan_and_grant() {
@@ -334,7 +337,7 @@ sys.exit(0 if any(e.get("event")==sys.argv[2] and e.get("pr")==sys.argv[3] and (
 
 @test "cola boundary: max_merges=1 cuenta también las PR que esperan en la cola" {
   queue_on
-  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=1\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
+  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=1\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
   mkpr 43 "scripts/a.sh"; mkpr 44 "scripts/b.sh"
   review 43 APPROVE correctness; review 44 APPROVE correctness
   plan_and_grant
@@ -604,7 +607,7 @@ resv_of() { find "$MERGE_SPRINT_HOME/reservations" -name "pr.merge__$1.head"; }
 
 @test "cola: fusionada antes de la primera lectura cuenta contra max_merges, se registra y comprueba main; no pasa la segunda" {
   queue_on
-  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=1\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
+  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=1\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
   mkpr 73 "scripts/a.sh"; mkpr 74 "scripts/b.sh"
   review 73 APPROVE correctness; review 74 APPROVE correctness
   touch "$FAKE/73.merge_on_enqueue"
@@ -713,7 +716,7 @@ resv_of() { find "$MERGE_SPRINT_HOME/reservations" -name "pr.merge__$1.head"; }
 
 @test "cola boundary: fusionada durante la última espera; la retirada no la libera, se registra MERGED y cuenta" {
   queue_on; export MERGE_SPRINT_QUEUE_POLLS=1
-  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=1\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
+  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=1\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
   mkpr 90 "scripts/a.sh"; mkpr 91 "scripts/b.sh"
   review 90 APPROVE correctness; review 91 APPROVE correctness
   echo wait > "$FAKE/90.queue_outcome"; touch "$FAKE/90.merge_on_dequeue"
