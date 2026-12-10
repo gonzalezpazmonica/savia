@@ -35,6 +35,24 @@ from_sin_digest() {
   [ -n "$output" ]
 }
 
+@test "el detector falla cerrado ante un Dockerfile inexistente" {
+  run from_sin_digest "$BATS_TEST_TMPDIR/no-existe/Dockerfile"
+  [ "$status" -ne 0 ]
+}
+
+@test "el detector falla cerrado ante un Dockerfile sin ningun FROM" {
+  printf '# vacio\nRUN true\n' > "$BATS_TEST_TMPDIR/Dockerfile"
+  run from_sin_digest "$BATS_TEST_TMPDIR/Dockerfile"
+  [ "$status" -ne 0 ]
+}
+
+@test "el detector acepta un FROM con digest y devuelve 0 sin salida" {
+  printf 'FROM ubuntu:22.04@sha256:%s\n' "$(printf 'a%.0s' {1..64})" > "$BATS_TEST_TMPDIR/Dockerfile"
+  run from_sin_digest "$BATS_TEST_TMPDIR/Dockerfile"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
 @test "py/insecure-protocol: el contexto TLS del test de integracion fija TLS 1.2 minimo" {
   run grep -n 'minimum_version = ssl.TLSVersion.TLSv1_2' "$ROOT/scripts/tests/test_integration_specs.py"
   [ "$status" -eq 0 ]
