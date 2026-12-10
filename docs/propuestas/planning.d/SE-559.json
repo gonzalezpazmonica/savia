@@ -1,9 +1,10 @@
 {
   "id": "SE-559",
-  "status": "PROPOSED",
+  "status": "APPROVED",
   "priority": "P2",
   "phase": "A",
   "title": "Detección de Pulse medida y fallos de parada probados",
   "evidence": "docs/propuestas/SE-559-deteccion-de-pulse-medida-y-fallos-de-parada-probados.md",
-  "note": "Latencia real de detección de Pulse con agregados de sus registros y mapeo de la matriz de fallos contra tests de SE-498 y SE-518, máximo 3 tests nuevos. No reabre SE-493 ni SE-513, sin escucha de red. Slice de S23. Sin implementar."
+  "note": "Latencia real de detección de Pulse con agregados de sus registros y mapeo de la matriz de fallos contra tests de SE-498 y SE-518, máximo 3 tests nuevos. No reabre SE-493 ni SE-513, sin escucha de red. Slice de S23. Sin implementar.",
+  "approval": "Operadora, 2026-12-09, pregunta interactiva a la orquestadora"
 }

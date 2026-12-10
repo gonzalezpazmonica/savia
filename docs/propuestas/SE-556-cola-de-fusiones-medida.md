@@ -1,7 +1,7 @@
 ---
 id: SE-556
 title: "SE-556 — Cola de fusiones medida: espera, repeticiones de CI y puestas al día, antes y después de la cadencia de 6 PR al día"
-status: PROPOSED
+status: APPROVED
 priority: P0
 developer_type: agent-single
 created: 2026-12-07
@@ -16,10 +16,14 @@ timeline:
     learned: "2026-12-07"
     value: "PROPOSED"
     source: "orquestadora, decisión de la operadora 2026-12-07"
+  - from: "2026-12-09"
+    learned: "2026-12-09"
+    value: "APPROVED"
+    source: "operadora, decisión por pregunta interactiva a la orquestadora, 2026-12-09"
 ---
 # SE-556 — Cola de fusiones medida
 
-> **Estado: PROPOSED. No implementada.** Es una medición y un informe. No añade código de producto, no cambia ningún guion de fusión y no decide nada por sí sola.
+> **Estado: APPROVED (2026-12-09). Implementación S0 en curso.** Es una medición y un informe. No añade código de producto, no cambia ningún guion de fusión y no decide nada por sí sola.
 
 ## Problema
 

@@ -206,3 +206,135 @@ run_csc() { # caso [args...]
   run_csc s7
   [[ "$output" == *"cohorte"*"global"* ]]
 }
+
+# ── SE-557 P1: recibo de coste con procedencia ──────────────────────
+
+cad() { # nombre → entrada de d['cadenas'] como dict
+  echo "$output" | pj "[c for c in d['cadenas'] if c['cadena']=='$1'][0]$2"
+}
+
+@test "SE-557 AC-1: cada cifra de coste lleva procedencia del conjunto cerrado" {
+  run_csc c3 --formato json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | pj "d['cohorte']['procedencia']")" = "['estimado']" ]
+  [ "$(cad d "['procedencia']")" = "['estimado']" ]
+  [ "$(cad d "['elementos'][0]['procedencia']")" = "estimado" ]
+  run_csc c1 --formato json
+  [ "$(echo "$output" | pj "set(e['procedencia'] for c in d['cadenas'] for e in c['elementos']) <= {'estimado','contrastado','desconocido'}")" = "True" ]
+}
+
+@test "SE-557 AC-2: una suma con desconocidos se rotula mínimo conocido (k sin medir)" {
+  run_csc c1 --formato json
+  [ "$(echo "$output" | pj "round(d['cohorte']['coste_usd'],6)")" = "1.0" ]
+  [ "$(echo "$output" | pj "d['cohorte']['sin_medir']")" = "1" ]
+  [ "$(echo "$output" | pj "d['cohorte']['rotulo_coste']")" = "mínimo conocido (1 sin medir)" ]
+  run_csc c1
+  [[ "$output" == *"mínimo conocido (1 sin medir)"* ]]
+  run_csc c3 --formato json
+  [ "$(echo "$output" | pj "d['cohorte']['rotulo_coste']")" = "total" ]
+}
+
+@test "SE-557 AC-3: la corrección referencia el original y no se suma padre e hijo" {
+  run_csc c4 --formato json
+  [ "$(echo "$output" | pj "round(d['cohorte']['coste_usd'],6)")" = "1.2" ]
+  [ "$(cad e "['elementos'][0]['reemplazado_por']")" = "s2" ]
+  [ "$(cad e "['elementos'][0]['coste_usd']")" = "1.0" ]
+  [ "$(cad e "['elementos'][1]['corrige']")" = "s1" ]
+}
+
+@test "SE-557 R1-P2-1: correcciones cíclicas dejan la cadena sin elementos efectivos: no medido, nunca 'total'" {
+  run_csc c7 --formato json
+  [ "$status" -eq 0 ]
+  [ "$(cad f "['coste_usd']")" = "None" ]
+  [ "$(cad f "['rotulo_coste']")" = "no medido" ]
+  [ "$(echo "$output" | pj "d['cohorte']['rotulo_coste']")" = "no medido" ]
+  run_csc c7
+  [[ "$output" != *"[total"* ]]
+  [[ "$output" == *"no medido"* ]]
+}
+
+@test "SE-557 AC-6: coste 0 con modelUsage sin tokens, o sin tokens aunque haya costUSD, es desconocido" {
+  run_csc c8 --formato json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | pj "[e['coste_usd'] for e in d['cadenas'][0]['elementos']]")" = "[None, None]" ]
+  [ "$(echo "$output" | pj "[e['procedencia'] for e in d['cadenas'][0]['elementos']]")" = "['desconocido', 'desconocido']" ]
+}
+
+@test "SE-557 AC-6: un coste no medido nunca se escribe ni se suma como 0" {
+  run_csc c2 --formato json
+  # total_cost_usd 0 sin modelUsage y traza sin resultado: desconocidos, coste nulo
+  [ "$(cad b "['sin_medir']")" = "2" ]
+  [ "$(echo "$output" | pj "[e['coste_usd'] for e in d['cadenas'][0]['elementos'] if e['procedencia']=='desconocido']")" = "[None, None]" ]
+  # y ninguna cifra 0 queda sin procedencia medida
+  [ "$(echo "$output" | pj "[e for c in d['cadenas'] for e in c['elementos'] if e['coste_usd']==0 and e['procedencia']=='desconocido']")" = "[]" ]
+}
+
+@test "SE-557 AC-6: sin ningún elemento medido el total es nulo, no 0" {
+  run_csc c5 --formato json
+  [ "$(echo "$output" | pj "d['por_semana']['2026-W50']['coste_usd']")" = "None" ]
+  run_csc c5
+  [[ "$output" == *"sin dato"* ]]
+}
+
+@test "SE-557 AC-7: el error de API por cuota queda 'no medido', no 0" {
+  run_csc c1 --formato json
+  [ "$(cad a "['elementos'][1]['motivo']")" = "no medido" ]
+  [ "$(cad a "['elementos'][1]['coste_usd']")" = "None" ]
+}
+
+@test "SE-557: la suma por semana propaga la procedencia" {
+  run_csc c5 --formato json
+  [ "$(echo "$output" | pj "d['por_semana']['2026-W49']['rotulo_coste']")" = "total" ]
+  [ "$(echo "$output" | pj "d['por_semana']['2026-W50']['rotulo_coste']")" = "mínimo conocido (1 sin medir)" ]
+  [ "$(echo "$output" | pj "d['por_semana']['2026-W50']['procedencia']")" = "['desconocido']" ]
+}
+
+@test "SE-557 AC-10: fichero malformado se cuenta y no altera las demás cifras" {
+  run_csc n2 --formato json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | pj "d['malformadas']")" = "1" ]
+  [ "$(echo "$output" | pj "round(d['cohorte']['coste_usd'],6)")" = "1.5" ]
+}
+
+# ── SE-557: tope de gasto por trabajo en modo aviso ─────────────────
+
+@test "SE-557 aviso: por encima del umbral avisa por trabajo y no corta" {
+  run_csc c6 --umbral-trabajo 2 --formato json
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | pj "[a['cadena'] for a in d['avisos_umbral']]")" = "['h']" ]
+  [ "$(echo "$output" | pj "d['umbral_trabajo_usd']")" = "2.0" ]
+  [ "$(echo "$output" | pj "round(d['cohorte']['coste_usd'],6)")" = "5.5" ]
+  run_csc c6 --umbral-trabajo 2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"AVISO"*"h"* ]]
+}
+
+@test "SE-557 aviso: sin umbral no hay avisos; el umbral viene de flag o del entorno" {
+  run_csc c6 --formato json
+  [ "$(echo "$output" | pj "d['avisos_umbral']")" = "[]" ]
+  [ "$(echo "$output" | pj "d['umbral_trabajo_usd']")" = "None" ]
+  SAVIA_COSTE_AVISO_USD=1 run_csc c6 --formato json
+  [ "$(echo "$output" | pj "[a['cadena'] for a in d['avisos_umbral']]")" = "['h']" ]
+}
+
+@test "SE-557 aviso: umbral no válido es error de uso, no un aviso silencioso" {
+  run_csc c6 --umbral-trabajo abc
+  [ "$status" -eq 2 ]
+  run_csc c6 --umbral-trabajo -1
+  [ "$status" -eq 2 ]
+}
+
+@test "SE-557 aviso: el mínimo conocido ya por encima del umbral avisa con su rotulo" {
+  run_csc c2 --umbral-trabajo 1 --formato json
+  [ "$(echo "$output" | pj "d['avisos_umbral'][0]['rotulo_coste']")" = "mínimo conocido (2 sin medir)" ]
+}
+
+@test "SE-557 AC-11: ni el script ni sus fixtures llevan rutas de instalación ni identidades" {
+  run grep -rEn "/home/|/Users/|@[a-z0-9.-]+\.(com|org|es)" "$SCRIPT" "$FX/c1" "$FX/c2" "$FX/c3" "$FX/c4" "$FX/c5" "$FX/c6"
+  [ "$status" -eq 1 ]
+}
+
+@test "SE-557 AC-12: el recibo no escribe ni cambia enrutado ni umbrales de gate" {
+  run grep -En "open\(.*['\"][wa]|write_text|subprocess|os\.system|environ\[" "$SCRIPT"
+  [ "$status" -eq 1 ]
+}

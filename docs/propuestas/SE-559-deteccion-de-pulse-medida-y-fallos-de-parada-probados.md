@@ -1,7 +1,7 @@
 ---
 id: SE-559
 title: "SE-559 — Detección de Pulse medida y fallos de parada probados"
-status: PROPOSED
+status: APPROVED
 priority: P2
 developer_type: agent-single
 created: 2026-12-07
@@ -16,10 +16,14 @@ timeline:
     learned: "2026-12-07"
     value: "PROPOSED"
     source: "orquestadora, decisión de la operadora 2026-12-07"
+  - from: "2026-12-09"
+    learned: "2026-12-09"
+    value: "APPROVED"
+    source: "operadora, decisión por pregunta interactiva a la orquestadora, 2026-12-09"
 ---
 # SE-559 — Detección de Pulse medida y fallos de parada probados
 
-> **Estado: PROPOSED. No implementada.** Una medición y un mapeo de pruebas, con un máximo de tres tests nuevos. No reabre SE-493 ni SE-513, no cambia Pulse y no añade escucha de red.
+> **Estado: APPROVED (2026-12-09). Implementación por slices; S0 = P1 y P2.** Una medición y un mapeo de pruebas, con un máximo de tres tests nuevos. No reabre SE-493 ni SE-513, no cambia Pulse y no añade escucha de red.
 
 ## Problema
 
@@ -96,3 +100,8 @@ S para la medición y el mapeo; M solo si el mapeo revela un defecto real (su ar
 - Depende de que el kernel de SE-498 y las pasadas de SE-518 estén en main (lo están).
 - Los casos de revocación concurrente se limitan a lo implementado mientras el rediseño de SE-498 R7 siga aparcado.
 - No toca a una persona: no necesita escenas ni prototipo (SE-505).
+
+## Resultado S0 (2026-12-09)
+
+- **P2 hecho:** matriz en `docs/specs/assets/SE-559-mapa-de-fallos.md`. Un hueco real (H1, escritura corta en el ledger de Pulse) y 0 tests añadidos; el test y su arreglo van en un slice propio con revisión humana.
+- **P1 hecho (2026-12-09):** medido con el latido real de Pulse en local (`scripts/pulse-latencia.py`, solo lectura, sin escucha de red). Método y datos en `docs/specs/assets/SE-559-latencia-pulse.md`. Ventana estable (desde 2026-12-02): n=850, p50 167 s, p95 587 s, p99 601 s; incluyendo la parada del temporizador del 29-11 al 01-12: n=1219, p50 256 s, p95 8625 s, p99 9399 s. Cuota excluida; los tramos CI y fusión no tienen evento en el ledger («sin datos»). Presupuesto de tests: 3 de 3 usados (`tests/bats/se559-latencia-pulse.bats`); el test de H1 necesitará una enmienda del presupuesto o un slice propio.
