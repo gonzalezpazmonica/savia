@@ -1,7 +1,7 @@
 ---
 id: SE-560
 title: "SE-560 — Golden set de revisoras: hallazgos P0/P1 congelados como casos y un harness que mide cada cambio de modelo o de prompt"
-status: PROPOSED
+status: APPROVED
 priority: P1
 developer_type: agent-single
 created: 2026-12-08
@@ -16,10 +16,14 @@ timeline:
     learned: "2026-12-08"
     value: "PROPOSED"
     source: "orquestadora, decisión de la operadora 2026-12-08"
+  - from: "2026-12-09"
+    learned: "2026-12-09"
+    value: "APPROVED"
+    source: "operadora, decisión por pregunta interactiva a la orquestadora, 2026-12-09"
 ---
 # SE-560 — Golden set de revisoras
 
-> **Estado: PROPOSED. No implementada.** Convierte cada hallazgo grave ya confirmado de una revisora en un caso que se puede volver a ejecutar. Hoy cada ronda de revisión inventa sus casos; no hay forma de saber si cambiar el modelo o el prompt de una revisora la mejora o la degrada.
+> **Estado: APPROVED (2026-12-09). Implementación en curso: S1 (formato y validador).** **Pendiente de S1: AC-2 abierto** (el conjunto inicial está vacío; hasta que haya un caso por clase con PR de origen, S1 no se da por cerrado). Convierte cada hallazgo grave ya confirmado de una revisora en un caso que se puede volver a ejecutar. Hoy cada ronda de revisión inventa sus casos; no hay forma de saber si cambiar el modelo o el prompt de una revisora la mejora o la degrada.
 
 ## Problema
 
