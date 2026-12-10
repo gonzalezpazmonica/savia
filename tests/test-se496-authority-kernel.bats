@@ -75,6 +75,31 @@ teardown() {
   [ "$output" = "OK" ]
 }
 
+@test "AC-5d-r1 (P2 4): recheck toma el instante dentro de la sección crítica (contrato caducado durante la espera = DENY)" {
+  run $X extra order-now
+  [ "$output" = "OK" ]
+}
+
+@test "AC-5d-r1 (P2 5): el cerrojo de ordenación tiene plazo; ocupado => exit 2 sin decisión" {
+  run $X extra order-timeout
+  [ "$output" = "OK" ]
+}
+
+@test "AC-5d-r1 (P2 5): sin fcntl (Windows) recheck no concede" {
+  run $X extra order-nolock
+  [ "$output" = "OK" ]
+}
+
+@test "AC-5d-r1 (P2 2): kernel, spec y CHANGELOG declaran que ningún escritor de REVOKED toma el cerrojo" {
+  run $X extra order-honest
+  [ "$output" = "OK" ]
+}
+
+@test "SE-498-r1 (P2 3): el código de salida 3 de revoke (REVOKE_SIN_ACUSE) consta en docstring y spec" {
+  run $X extra exit3
+  [ "$output" = "OK" ]
+}
+
 @test "AC-5b: evaluate no consume; recheck consume; segundo recheck MAX_USES_EXHAUSTED; carrera de dos recheck = un solo ALLOW (x5)" {
   run $X extra ledger
   [ "$output" = "OK" ]

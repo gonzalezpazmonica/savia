@@ -348,6 +348,140 @@ def ex_order():
     return bad
 
 
+def _inproc_recheck(w, req, rec, patch):
+    """recheck en proceso con `patch(k)` aplicado antes; -> (rc|None, salida|None, excepcion|None)."""
+    sys.path.insert(0, os.path.dirname(REAL_KERNEL))
+    sys.path.insert(0, os.path.dirname(KERNEL))
+    import authority_kernel as k
+    from se496_kernel_entry import overrides_from
+    saved, real_now, real_fcntl = dict(os.environ), k.now, k.fcntl
+    os.environ.update(w.env())
+    k.OVERRIDES.clear()
+    k.OVERRIDES.update(overrides_from(os.environ))
+    try:
+        patch(k)
+        try:
+            rc, out = k.main(["recheck", "--prior", rec], json.dumps(req))
+            return rc, (json.loads(out) if out else None), None
+        except Exception as e:  # noqa: BLE001 - el caso comprueba el tipo
+            return None, None, e
+    finally:
+        k.now, k.fcntl = real_now, real_fcntl
+        k.OVERRIDES.clear()
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+def _allow_receipt(w):
+    w.contract()
+    req = w.request()
+    rc, out = w.ev(req, "evaluate")
+    return req, w.receipt(out)
+
+
+def ex_order_now():
+    """P2 r1 (4): `now` se toma DENTRO de la seccion critica. Un contrato que caduca mientras recheck espera el
+    cerrojo no puede salir ALLOW con el instante anterior a la espera."""
+    import datetime
+    bad = []
+    w = World()
+    req, rec = _allow_receipt(w)
+    calls = []
+
+    def patch(k):
+        base = k.now()
+
+        def fake():
+            calls.append(1)
+            return base if len(calls) == 1 else base + datetime.timedelta(days=30)
+        k.now = fake
+    rc, out, exc = _inproc_recheck(w, req, rec, patch)
+    if exc is not None or rc != 1 or (out or {}).get("decision") != "DENY":
+        bad.append("recheck decidio con un instante anterior a la espera del cerrojo: rc=%s exc=%r decision=%s"
+                   % (rc, exc, (out or {}).get("decision")))
+    w.close()
+    return bad
+
+
+def ex_order_timeout():
+    """P2 r1 (5): el cerrojo tiene plazo. Si otro lo mantiene, recheck sale con exit 2 (sin decision), no se cuelga."""
+    import fcntl
+    import time
+    bad = []
+    w = World()
+    req, rec = _allow_receipt(w)
+    d = os.path.join(w.home, ".savia", "authority")
+    os.makedirs(d, exist_ok=True)
+    fd = os.open(os.path.join(d, "order.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    env = w.env()
+    env["SAVIA_AUTHORITY_LOCK_TIMEOUT"] = "1"
+    t0 = time.time()
+    try:
+        r = subprocess.run([sys.executable, "-I", KERNEL, "recheck", "--prior", rec], input=json.dumps(req).encode(),
+                           capture_output=True, env=env, timeout=15)
+        if r.returncode != 2:
+            bad.append("con el cerrojo ocupado recheck debia salir 2, salio %s" % r.returncode)
+        if time.time() - t0 < 0.9:
+            bad.append("recheck no espero el plazo del cerrojo")
+    except subprocess.TimeoutExpired:
+        bad.append("recheck se colgo con el cerrojo ocupado (sin plazo)")
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+    w.close()
+    return bad
+
+
+def ex_order_nolock():
+    """P2 r1 (5): sin fcntl (Windows) recheck no concede: fail-closed, no sigue sin cerrojo."""
+    bad = []
+    w = World()
+    req, rec = _allow_receipt(w)
+    rc, out, exc = _inproc_recheck(w, req, rec, lambda k: setattr(k, "fcntl", None))
+    if (out or {}).get("decision") == "ALLOW" or exc is None:
+        bad.append("sin cerrojo de ficheros recheck concedio: rc=%s decision=%s" % (rc, (out or {}).get("decision")))
+    w.close()
+    return bad
+
+
+def _read(*parts):
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(REAL_KERNEL))), *parts),
+              encoding="utf-8") as f:
+        return f.read()
+
+
+def ex_order_honest():
+    """P2 r1 (2): kernel, spec y CHANGELOG dicen que HOY ningun escritor de REVOKED toma order.lock."""
+    import glob
+    bad = []
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(REAL_KERNEL)))
+    docs = {"kernel": open(REAL_KERNEL, encoding="utf-8").read(),
+            "spec SE-496": _read("docs", "specs", "SE-496-governed-operational-ontology-authority.spec.md")}
+    frag = glob.glob(os.path.join(repo, "CHANGELOG.d", "*aek-autoridad-orden-revoke*"))
+    docs["CHANGELOG"] = open(frag[0], encoding="utf-8").read() if frag else ""
+    for name, text in docs.items():
+        low = text.lower()
+        if "ningun escritor" not in low and "ningún escritor" not in low:
+            bad.append("%s no declara que ningun escritor de REVOKED toma el cerrojo" % name)
+    return bad
+
+
+def ex_exit3():
+    """P2 r1 (3): `revoke` con REVOKE_SIN_ACUSE sale 3 y el contrato (docstring y spec) lo lista."""
+    repo = os.path.dirname(os.path.dirname(os.path.dirname(REAL_KERNEL)))
+    bad = []
+    ctl = open(os.path.join(repo, "scripts", "savia-control.py"), encoding="utf-8").read()
+    head = ctl.split('"""')[1]
+    if "REVOKE_SIN_ACUSE" not in head:
+        bad.append("el docstring de savia-control no lista revoke: REVOKE_SIN_ACUSE en el codigo 3")
+    spec = _read("docs", "specs", "SE-498-global-stop-cross-executor-revocation.spec.md")
+    row = [l for l in spec.splitlines() if l.startswith("| 3 |")]
+    if not row or "REVOKE_SIN_ACUSE" not in row[0]:
+        bad.append("la tabla de codigos de salida de la spec SE-498 no lista revoke: REVOKE_SIN_ACUSE")
+    return bad
+
+
 def ex_noenv():
     """Sin SAVIA_AUTHORITY_TEST=1 los overrides se ignoran: el mismo mundo que da ALLOW en modo de pruebas
     da NO_CONTRACT (el kernel usa su propio repo, no el redirigido)."""
@@ -370,7 +504,9 @@ def ex_noenv():
 
 EXTRAS = {"ledger": ex_ledger, "digest": ex_digest, "nocache": ex_nocache, "audit": ex_audit, "exit": ex_exit,
           "signers-empty": ex_signers_empty, "validators": ex_validators,
-          "harness": ex_harness, "noenv": ex_noenv, "order": ex_order}
+          "harness": ex_harness, "noenv": ex_noenv, "order": ex_order,
+          "order-now": ex_order_now, "order-timeout": ex_order_timeout, "order-nolock": ex_order_nolock,
+          "order-honest": ex_order_honest, "exit3": ex_exit3}
 
 
 def check(ids):
