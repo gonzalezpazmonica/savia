@@ -54,6 +54,17 @@ STUB
   export SAVIA_TRUSTED_BIN_DIRS="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin"
 }
 
+@test "S6 hook: se ejecuta el hook indicado en S6_HOOK (por defecto .opencode)" {
+  [ "$HOOK" = "$ROOT/${S6_HOOK:-.opencode/hooks/data-sovereignty-gate.sh}" ]
+}
+@test "S6 hook .claude: el corpus adversarial completo pasa contra .claude/hooks" {
+  [ -z "${S6_HOOK:-}" ] || skip "ya se ejecuta contra S6_HOOK"
+  run env S6_HOOK=.claude/hooks/data-sovereignty-gate.sh bats "$BATS_TEST_FILENAME"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"not ok"* ]]
+  [[ "$output" == *"ok 1 S6 hook:"* ]]
+}
+
 # Misma entrada en el hook y en la función TS. Datos exclusivamente sintéticos.
 blocked_entities() {
   cat <<'JSON'
