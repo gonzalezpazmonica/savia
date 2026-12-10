@@ -1976,3 +1976,19 @@ HOOK
   [ ! -e "$FAKE/merged" ]
   [[ "$output" == *"aparcado #304: codex_falta"* ]]
 }
+
+# Tier 4 conserva el SHA exacto del OK externo (revisión r1 de la pieza 3, hallazgo 1): un recibo de Codex sobre el
+# SHA anterior al resync no basta, aunque el diff propio sea equivalente (eso solo vale en tiers 1-3).
+@test "Codex tier 4: tras un resync, el recibo del SHA anterior no basta; tier4_gate exige el SHA exacto" {
+  printf 'allowed_tiers=1,2,3,4\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
+  v2_repo; v2_pr 310 b310.txt pr310
+  echo "infra/tier4.py" > "$FAKE/310.files"
+  local s; s=$(git --git-dir="$BARE" rev-parse refs/heads/pr-310)
+  echo "VERDICT: APPROVE pr=310 sha=$s role=security tier=4 reviewer=rev-security author=impl-agent p0=0 p1=0 p2=0 p2_blocking=0" > "$TMPDIR_T/r310s.md"
+  bash "$SCRIPT" review-register 310 "$TMPDIR_T/r310s.md"
+  main_moves c310.txt main310
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ ! -e "$FAKE/merged" ]
+  grep -q '"reason":"tier4_gate"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+}
