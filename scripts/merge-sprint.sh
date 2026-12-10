@@ -1200,6 +1200,7 @@ wait_ci() {  # wait_ci <pr> → CI_ST = pass | fail | pending (agotado el plazo)
   done
 }
 
+GATING_PR=""   # PR sacada de Draft cuya revalidación final aún no ha pasado: si el run sale, vuelve a Draft
 READIED=""   # PRs sacados de Draft en este run: si se aparcan, vuelven a Draft (§2.5)
 park() {
   if [[ " $READIED " == *" $1 "* ]]; then
@@ -1334,7 +1335,7 @@ merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7�
   fi
   [[ -e "$STOPF" ]] && { park "$pr" stop_antes_de_merge; ledger event=STOP reason=manual; echo "STOP manual"; exit 0; }
   # La espera de CI puede durar más que el TTL o coincidir con un revoke, y con la cola vacía watch_gate no mira
-  # nada: grant y TTL se revalidan aquí, antes de reservar, encolar o fusionar (§2.5).
+  # nada: una primera validación de grant y TTL antes de tocar la PR (§2.5).
   live_gate "$pr"
   # Entre la comprobación del bucle y aquí pasan la espera de CI y, en la cola, la del juez: base, repo de
   # head y reaperturas se revalidan contra el manifiesto (AC-18); --match-head-commit solo fija el head.
@@ -1345,16 +1346,24 @@ merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7�
   if [[ "$($GH pr view "$pr" -R "$REPO" --json isDraft --jq .isDraft 2>/dev/null)" == true ]]; then
     $GH pr ready "$pr" -R "$REPO" >/dev/null 2>&1 && READIED="$READIED $pr"
   fi
+  # Todas las lecturas de red de la PR van antes de la revalidación final (también las de la cola): entre ella y la
+  # orden de fusión solo hay la reserva F5 y su sello local. Si falla, no hay reserva que liberar y on_exit devuelve
+  # la PR a Draft (GATING_PR). Con una reserva previa (reanudación) f5 reserve consulta el estado de la PR.
+  local id="" rc=1 q st
+  if [[ "$QUEUE" == 1 ]]; then
+    # El método se comprobó al empezar, pero alguien puede cambiarlo durante el run: se relee antes de cada entrada.
+    [[ "$(queue_method)" == SQUASH ]] || anomaly cola_metodo_no_squash "$pr"
+    id=$($GH pr view "$pr" -R "$REPO" --json id --jq .id 2>/dev/null) && [[ -n "$id" ]] || { FAIL=pr_ilegible; return 1; }
+  fi
+  GATING_PR="$pr"
+  live_gate "$pr"
   # La reserva lleva el SHA solicitado: la reconciliación solo acepta un merge de ese SHA (AC-26).
   echo "$s" > "$(resv_head "$pr")" && f5 reserve pr.merge "$pr" >/dev/null && f5 mark_submitted pr.merge "$pr" >/dev/null || anomaly f5_reserva "$pr"
+  GATING_PR=""
   if [[ "$QUEUE" == 1 ]]; then
     # Modo cola: enqueuePullRequest con expectedHeadOid, que GitHub impone (gh pr merge no garantiza pasar el head a
     # la cola). La fusión la hace GitHub tras probar el grupo (queue_drain). Manda el estado remoto, no la salida:
     # una respuesta perdida tras encolar deja la PR dentro, y un auto-merge pendiente no es una entrada en la cola.
-    local id rc=1 q st
-    # El método se comprobó al empezar, pero alguien puede cambiarlo durante el run: se relee antes de cada entrada.
-    [[ "$(queue_method)" == SQUASH ]] || { queue_release "$pr"; anomaly cola_metodo_no_squash "$pr"; }
-    id=$($GH pr view "$pr" -R "$REPO" --json id --jq .id 2>/dev/null) && [[ -n "$id" ]] || { queue_release "$pr"; FAIL=pr_ilegible; return 1; }
     # Vigilada antes de emitir la mutación: una señal (SIGTERM) entre la aceptación de GitHub y la lectura de la
     # respuesta deja la PR dentro de la cola, y el trap solo saca las que figuran en QUEUED.
     queue_set "$pr::$s::"
@@ -1641,7 +1650,7 @@ queue_abort() {  # al salir del run (STOP, anomalía, TTL, main no verde): ningu
   QUEUED=""
   [[ -z "$fail" ]] || { halt dequeue_fallo; ledger event=STOP reason=dequeue_fallo; echo "STOP: dequeue_fallo"; return 1; }
 }
-on_exit() { local rc=0; queue_abort || rc=5; unlabel; (( rc == 0 )) || exit "$rc"; }
+on_exit() { local rc=0; [[ -z "$GATING_PR" ]] || park "$GATING_PR" revalidacion_final; queue_abort || rc=5; unlabel; (( rc == 0 )) || exit "$rc"; }
 queue_settle() {  # queue_settle <pr> <tier> <S> <eq> <jr> <motivo> [detalle] → retira la PR de la cola y la aparca;
   # si GitHub la fusionó antes de la retirada (dequeue también da 0 entonces), se registra como fusión: contador,
   # ledger, cabeza y CI de main. Liberar su reserva dejaría pasar una fusión sin contar.
