@@ -6,7 +6,8 @@ Estado (state.json), época de revocación monótona, stop_seq, diario encadenad
 operaciones: pause, revoke, quarantine, reconcile, resume. Además check, status,
 epoch y publish-epoch. Python stdlib; se invoca con `python3 -I`.
 
-Códigos de salida (R3): 0 éxito · 2 uso o fuente local ilegible · 3 status incompleto ·
+Códigos de salida (R3): 0 éxito · 2 uso o fuente local ilegible · 3 status incompleto o
+revoke: REVOKE_SIN_ACUSE (revocación registrada, algún ejecutor sin acuse) ·
 4 resume sin aprobación válida · 5 en vuelo sin cerrar · 6 check parado ·
 8 check con época de grant inválida · 9 resume cubierto por otra entrada.
 

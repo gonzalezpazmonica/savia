@@ -141,7 +141,7 @@ Borrar a la vez el directorio y la marca del `.git` ya no es un error ni una car
 |---|---|
 | 0 | Éxito; en `check`, se puede producir el efecto (modo `RUNNING` y, si se pasó `--issued-epoch`, igual a la época efectiva) |
 | 2 | Error de uso o fuente local ilegible (fail-closed). `state.json` ilegible o perdido **no** es una fuente ilegible sino el estado `REVOKED` de R1: no da 2 en `check` ni en `status` |
-| 3 | `status`: `PROPAGATION_INCOMPLETE` o `RESUME_INCOMPLETE` |
+| 3 | `status`: `PROPAGATION_INCOMPLETE` o `RESUME_INCOMPLETE`; `revoke`: `REVOKE_SIN_ACUSE` (revocación registrada, algún ejecutor sin acuse) |
 | 4 | `resume` sin aprobación válida de la operadora (ausente, de otra parada, ya consumida, de otro ámbito, o no verificable: en `--via-pr`, falla de red, de `git fetch` o de `gh api`) |
 | 5 | Lo que estaba en vuelo no está cerrado: en `resume`, `RECONCILE_REQUIRED` (no hay un `reconcile` del ámbito posterior a su última parada), efectos `INDETERMINATE` no aceptados o `ACCEPT_MISMATCH` (R6.2); en `reconcile`, que termina dejando algún efecto `INDETERMINATE` en el ámbito |
 | 6 | `check`: modo parado (`PAUSED`, `REVOKED` o `QUARANTINED`, incluido el `REVOKED` por estado ilegible o perdido de R1); imprime modo, la entrada que lo causa y su motivo |

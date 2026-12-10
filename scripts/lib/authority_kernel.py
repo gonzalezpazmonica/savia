@@ -32,9 +32,14 @@ Limites conocidos de F0 (sin hook que lo invoque todavia; se cierran al cablearl
   checks requeridos por la protección de rama (para tier >= 3 sigue mandando REVIEW_REQUIRED).
 GARANTIA DE ORDENACION (AEK, P2 de la auditoria 2026-12-10; SE-496 F2 sigue sin activarse, sin consumidores):
 - `recheck` comprueba revocacion (paso 5), estado y consumo de uso (paso 11/R4) y escribe su audit como una sola
-  seccion critica bajo `~/.savia/authority/order.lock` (flock exclusivo). Quien quiera ordenarse respecto a la
-  decision (un revocador, un ejecutor en el mismo host) toma ese mismo cerrojo: o su escritura precede al
-  `recheck` (y este da REVOKED) o lo sigue (y la decision ya estaba tomada y registrada).
+  seccion critica bajo `~/.savia/authority/order.lock` (flock exclusivo, con plazo; el instante `now` se toma
+  dentro de la seccion). Quien quiera ordenarse respecto a la decision toma ese mismo cerrojo: o su escritura
+  precede al `recheck` (y este da REVOKED) o lo sigue.
+- HOY NINGUN escritor de REVOKED (config/delegations/REVOKED, ~/.savia/delegations/REVOKED) toma ese cerrojo
+  (`savia-control.py revoke` escribe su propio estado): la ordenacion de la decision frente a la revocacion es
+  NULA hasta que un revocador lo tome. Lo que el cerrojo da hoy es serializar recheck contra recheck.
+- Sin `fcntl` (Windows) `recheck` no concede (exit 2): no hay cerrojo, no hay garantia. Con el cerrojo ocupado
+  mas alla de SAVIA_AUTHORITY_LOCK_TIMEOUT (30 s por defecto) `recheck` sale con exit 2, sin decision.
 - Es la garantia MAS ESTRECHA que el kernel puede dar: ordena la DECISION, no el EFECTO. El efecto ocurre en otro
   proceso tras devolver `recheck`; una revocacion posterior al `recheck` y anterior al efecto NO la cubre este
   codigo. Cubrirla exige que el ejecutor mantenga el cerrojo (o un fencing/transaccion del backend) desde el
@@ -60,6 +65,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 
 try:
@@ -1184,6 +1190,7 @@ def validate_request(req):
 
 
 ORDER_LOCK = "order.lock"
+LOCK_TIMEOUT_S = 30.0
 
 
 def consume_use(ctx):
@@ -1255,6 +1262,8 @@ def evaluate(req, prior=None):
     ctx = Ctx(req, prior)
     if prior is None:
         return _evaluate(req, prior, ctx)
+    if fcntl is None:
+        raise RuntimeError("sin cerrojo de ficheros (fcntl) no hay ordenacion, no se concede")
     d = os.path.join(ctx.home, ".savia", "authority")
     try:
         os.makedirs(d, exist_ok=True)
@@ -1262,8 +1271,20 @@ def evaluate(req, prior=None):
     except OSError as e:
         raise RuntimeError("cerrojo de ordenacion no disponible, no se concede: %s" % e)
     try:
-        if fcntl:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            timeout = float(tenv("SAVIA_AUTHORITY_LOCK_TIMEOUT", LOCK_TIMEOUT_S))
+        except (TypeError, ValueError):
+            timeout = LOCK_TIMEOUT_S
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("cerrojo de ordenacion ocupado mas de %gs, no se concede" % timeout)
+                time.sleep(0.05)
+        ctx.now = now()  # el instante de la decision es el de dentro de la seccion critica, no el previo a la espera
         return _evaluate(req, prior, ctx)
     finally:
         os.close(lock)
