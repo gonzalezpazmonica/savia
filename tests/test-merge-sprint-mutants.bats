@@ -31,7 +31,7 @@ case "$1 $2" in
       *baseRefName*) cat "$F/$n.base" 2>/dev/null || echo main ;;
       *headRepository*) cat "$F/$n.repo" 2>/dev/null || echo owner/repo ;;
       *mergeStateStatus*) cat "$F/$n.mss" 2>/dev/null || echo CLEAN ;;
-      *isDraft*) cat "$F/$n.draft" 2>/dev/null || echo true ;;
+      *isDraft*) [[ -f "$F/$n.on_draft" ]] && bash "$F/$n.on_draft"; cat "$F/$n.draft" 2>/dev/null || echo true ;;
       *mergedBy*) cat "$F/$n.merged_by" 2>/dev/null || echo executor ;;
       *mergeCommit*) [[ -f "$F/$n.on_mc" ]] && bash "$F/$n.on_mc"; [[ -f "$F/$n.mc_fail" ]] && exit 1; printf 'c%039d\n' "$n" ;;
       *state*) [[ -f "$F/$n.state_fail" ]] && exit 1
@@ -39,7 +39,7 @@ case "$1 $2" in
                cat "$F/$n.state" 2>/dev/null || echo OPEN ;;
     esac ;;
   "pr diff") cat "$F/$3.files" ;;
-  "pr checks") printf 'CI\t%s\n' "$(cat "$F/$3.checks" 2>/dev/null || echo pass)" ;;
+  "pr checks") printf 'CI\t%s\n' "$(cat "$F/$3.checks" 2>/dev/null || echo pass)"; exit "$(cat "$F/$3.checks_rc" 2>/dev/null || echo 0)" ;;
   "pr ready"|"label create"|"label delete") exit 0 ;;
   "pr edit") exit 1 ;;   # como en GitHub desde la deprecación de Projects (classic)
   "label list") cat "$F/labels" 2>/dev/null ;;
@@ -228,6 +228,66 @@ two_prs() { mkpr 50 "scripts/n1.sh"; mkpr 51 "scripts/n2.sh"; review 50 APPROVE 
   [ "$(paste -sd, "$FAKE/merged")" = "50" ]
   [[ "$output" == *"STOP: main 'fail'"* ]]
   main_halted fail
+}
+
+# ── Endurecimiento 2026-12-10 (auditoría Codex): estados no verdes explícitos = fallo (fail-closed) ──
+main_conclusion_halts() {  # main_conclusion_halts <conclusión>
+  two_prs
+  echo "{\"check_runs\":[{\"conclusion\":\"success\"},{\"conclusion\":\"$1\"}]}" > "$FAKE/main_ci.json"
+  run bash "$SCRIPT" run
+  [ "$(paste -sd, "$FAKE/merged")" = "50" ]
+  main_halted fail
+}
+@test "E1 block: check-run de main 'stale' → fail" { main_conclusion_halts stale; }
+@test "E1 block: check-run de main 'action_required' → fail" { main_conclusion_halts action_required; }
+@test "E1 block: check-run de main 'startup_failure' → fail" { main_conclusion_halts startup_failure; }
+@test "E1 block: check-run de main con conclusión desconocida → fail" { main_conclusion_halts inventada; }
+
+@test "E1 control: main con skipped y neutral explícitos sigue pasando" {
+  two_prs
+  echo '{"check_runs":[{"conclusion":"success"},{"conclusion":"skipped"},{"conclusion":"neutral"}]}' > "$FAKE/main_ci.json"
+  run bash "$SCRIPT" run
+  [ "$(paste -sd, "$FAKE/merged")" = "50,51" ]
+}
+
+required_state_blocks() {  # required_state_blocks <estado de gh pr checks>
+  mkpr 60 "scripts/e1.sh"; review 60 APPROVE correctness; echo "$1" > "$FAKE/60.checks"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ ! -s "$FAKE/merged" ]
+}
+@test "E1 block: check obligatorio del PR en 'cancel' no se mergea" { required_state_blocks cancel; }
+@test "E1 block: check obligatorio del PR en estado desconocido no se mergea" { required_state_blocks inventado; }
+
+@test "E1 block: gh pr checks con línea verde pero código de salida 1 no cuenta como verde" {
+  mkpr 61 "scripts/e2.sh"; review 61 APPROVE correctness; echo 1 > "$FAKE/61.checks_rc"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ ! -s "$FAKE/merged" ]
+}
+
+@test "E1 control: checks obligatorios en skipping explícito sí se mergean" {
+  mkpr 62 "scripts/e3.sh"; review 62 APPROVE correctness; echo skipping > "$FAKE/62.checks"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  grep -qx 62 "$FAKE/merged"
+}
+
+# ── P2: grant y TTL se revalidan inmediatamente antes de enviar el merge ──
+@test "E3 block: grant revocado tras leer metadatos y antes del merge → no se mergea" {
+  mkpr 63 "scripts/e4.sh"; review 63 APPROVE correctness
+  printf '#!/usr/bin/env bash\nbash "%s" revoke >/dev/null 2>&1\n' "$SCRIPT" > "$FAKE/63.on_draft"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ ! -s "$FAKE/merged" ]
+}
+
+@test "E3 block: grant caducado entre las lecturas y el merge → no se mergea" {
+  mkpr 64 "scripts/e5.sh"; review 64 APPROVE correctness
+  printf '#!/usr/bin/env bash\npython3 -c "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d[\\"expires_epoch\\"]=1; json.dump(d,open(p,\\"w\\"))" "%s/grant.json"\n' "$MERGE_SPRINT_HOME" > "$FAKE/64.on_draft"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ ! -s "$FAKE/merged" ]
 }
 
 # ── Las pruebas pendientes de activar (fallan a propósito) no pueden vivir bajo tests/ ──
