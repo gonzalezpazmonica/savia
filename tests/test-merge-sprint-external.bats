@@ -331,7 +331,7 @@ EOF
   [ "$status" -eq 3 ]
 }
 
-@test "rechaza revisión humana si cualquier check-run no termina en success" {
+@test "rechaza revisión humana si cualquier check-run no termina en success, skipped o neutral" {
   export CI_CONCLUSION=cancelled
   seed_approve
   run bash "$SCRIPT" external-check 7 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

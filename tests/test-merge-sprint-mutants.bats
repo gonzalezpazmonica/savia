@@ -230,6 +230,53 @@ two_prs() { mkpr 50 "scripts/n1.sh"; mkpr 51 "scripts/n2.sh"; review 50 APPROVE 
   main_halted fail
 }
 
+@test "main_ci: skipped y neutral cuentan como verde (dejan pasar los dos PR)" {
+  two_prs
+  echo '{"check_runs":[{"conclusion":"success"},{"conclusion":"skipped"},{"conclusion":"neutral"}]}' > "$FAKE/main_ci.json"
+  run bash "$SCRIPT" run
+  [ "$(paste -sd, "$FAKE/merged")" = "50,51" ]
+}
+
+@test "main_ci: stale en main para el sprint (fail cerrado)" {
+  two_prs
+  echo '{"check_runs":[{"conclusion":"success"},{"conclusion":"stale"}]}' > "$FAKE/main_ci.json"
+  run bash "$SCRIPT" run
+  [ "$(paste -sd, "$FAKE/merged")" = "50" ]
+  main_halted fail
+}
+
+@test "main_ci: action_required en main para el sprint (fail cerrado)" {
+  two_prs
+  echo '{"check_runs":[{"conclusion":"success"},{"conclusion":"action_required"}]}' > "$FAKE/main_ci.json"
+  run bash "$SCRIPT" run
+  [ "$(paste -sd, "$FAKE/merged")" = "50" ]
+  main_halted fail
+}
+
+# ── required_ok: solo pass/skipping son verde; cancel y estados desconocidos fallan ──
+@test "required_ok: un check 'skipping' cuenta como verde y el PR se mergea" {
+  mkpr 60 "scripts/r1.sh"; review 60 APPROVE correctness; echo skipping > "$FAKE/60.checks"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  grep -qx 60 "$FAKE/merged"
+}
+
+@test "required_ok: un check 'cancel' no se mergea (ci_roja)" {
+  mkpr 61 "scripts/r2.sh"; review 61 APPROVE correctness; echo cancel > "$FAKE/61.checks"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ ! -s "$FAKE/merged" ]
+  grep -q '"reason":"ci_roja"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+}
+
+@test "required_ok: un estado desconocido falla cerrado (no se mergea)" {
+  mkpr 62 "scripts/r3.sh"; review 62 APPROVE correctness; echo inventado > "$FAKE/62.checks"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ ! -s "$FAKE/merged" ]
+  grep -q '"reason":"ci_roja"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+}
+
 # ── Las pruebas pendientes de activar (fallan a propósito) no pueden vivir bajo tests/ ──
 # tests/run-all.sh (fallback FULL de la CI de PR), test-auditor.sh y ci-reliability-gate.sh buscan *.bats
 # de forma recursiva bajo tests/: una suite roja a propósito ahí pondría en rojo cualquier ejecución completa.
