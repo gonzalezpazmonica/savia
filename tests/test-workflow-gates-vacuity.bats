@@ -50,6 +50,36 @@ scan() { python3 "$ENGINE" --workflow-gates "$F" "$F/reg.tsv"; }
   [[ "$output" == *'"kind": "W2"'* ]]
 }
 
+@test "negativo: continue-on-error a nivel de job es hallazgo W2" {
+  mkfix 'python3 scripts/chk.py'
+  sed -i 's/^  j:$/  j:\n    continue-on-error: true/' "$F/.github/workflows/x.yaml"
+  run scan
+  [[ "$output" == *'"kind": "W2"'* ]]
+  [[ "$output" == *'"covered": []'* ]]
+}
+
+@test "negativo: if: false a nivel de job es hallazgo W2" {
+  mkfix 'python3 scripts/chk.py'
+  sed -i 's/^  j:$/  j:\n    if: false/' "$F/.github/workflows/x.yaml"
+  run scan
+  [[ "$output" == *'"kind": "W2"'* ]]
+}
+
+@test "continue-on-error en otro job no afecta al job del gate" {
+  mkfix 'python3 scripts/chk.py'
+  printf '  otro:\n    continue-on-error: true\n    steps:\n      - name: Z\n        run: echo z\n' >> "$F/.github/workflows/x.yaml"
+  run scan
+  [[ "$output" == *'"findings": []'* ]]
+}
+
+@test "negativo: .bats que solo menciona el comprobador en un comentario es W3" {
+  mkfix 'python3 scripts/chk.py'
+  printf '# prueba scripts/chk.py pendiente\n@test "t" { true; }\n' > "$F/tests/t.bats"
+  run scan
+  [[ "$output" == *'"kind": "W3"'* ]]
+  [[ "$output" == *'"covered": []'* ]]
+}
+
 @test "negativo: paso decisivo que no invoca el comprobador es W2" {
   mkfix 'echo ok'
   run scan
