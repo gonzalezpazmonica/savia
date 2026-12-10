@@ -24,6 +24,11 @@ export class FederationAuditLogger {
     this.write({ event: 'federated_query', dome, query, status, results, latency_ms: latencyMs });
   }
 
+  /** SE-395 AC15: receipt de shadow al rastro de auditoría (sin consulta: el receipt no la lleva). */
+  logReceipt(receipt: object): void {
+    this.write({ event: 'adaptive_receipt', receipt });
+  }
+
   logRotation(dome: string): void {
     this.write({ event: 'token_rotation', dome });
   }
