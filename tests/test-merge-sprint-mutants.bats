@@ -168,6 +168,38 @@ verdict_file() {  # verdict_file <pr-en-el-informe> <verdict> <p0> <p1> <p2b> �
   grep -qx 46 "$FAKE/merged"
 }
 
+# ── E1: required_ok es fail-closed: solo pass/skipping/neutral/success/skipped son verdes ──
+# Un check con estado vacío se descarta (K5: sin líneas útiles = pendiente); lo desconocido es fallo.
+e1_checks_block() {  # e1_checks_block <pr> <contenido de .checks>
+  mkpr "$1" "scripts/e1-$1.sh"; review "$1" APPROVE correctness; printf '%b' "$2" > "$FAKE/$1.checks"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ ! -s "$FAKE/merged" ]
+  grep -q '"reason":"ci_no_verde"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+}
+@test "E1 required_ok: 'cancel' (bucket de gh) no es verde" { e1_checks_block 61 cancel; }
+@test "E1 required_ok: 'cancelled' no es verde" { e1_checks_block 62 cancelled; }
+@test "E1 required_ok: 'stale' no es verde" { e1_checks_block 63 stale; }
+@test "E1 required_ok: 'action_required' no es verde" { e1_checks_block 64 action_required; }
+@test "E1 required_ok: 'timed_out' no es verde" { e1_checks_block 65 timed_out; }
+@test "E1 required_ok: 'startup_failure' no es verde" { e1_checks_block 66 startup_failure; }
+@test "E1 required_ok: un estado desconocido no es verde" { e1_checks_block 67 desconocido; }
+@test "E1 required_ok: un check cancel junto a uno pass no es verde" { e1_checks_block 68 'pass\nCI2\tcancel'; }
+
+@test "E1 required_ok control: skipping y neutral junto a pass cuentan como verdes" {
+  mkpr 71 "scripts/e1-skip.sh"; review 71 APPROVE correctness; printf 'pass\nCI2\tskipping\nCI3\tneutral' > "$FAKE/71.checks"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  grep -qx 71 "$FAKE/merged"
+}
+
+@test "E1 required_ok: una línea sin tabulador (ruido de otro proceso) se ignora, no es fallo" {
+  mkpr 72 "scripts/e1-ruido.sh"; review 72 APPROVE correctness; printf 'pass\nlinea de ruido sin tabulador' > "$FAKE/72.checks"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  grep -qx 72 "$FAKE/merged"
+}
+
 # ── K4 / K8 / K10: main tras el merge solo sigue si hay check-runs y todos son verdes ──
 # Dos PR; el primero se mergea y main queda como diga main_ci.json; si no es verde el segundo no se mergea.
 # El sprint queda parado de verdad: salida 0, fichero STOP con el motivo y evento STOP en el ledger
@@ -217,6 +249,25 @@ two_prs() { mkpr 50 "scripts/n1.sh"; mkpr 51 "scripts/n2.sh"; review 50 APPROVE 
 @test "K4/K8/K10 control: main con todos los check-runs en success deja pasar los dos PR" {
   two_prs
   echo '{"check_runs":[{"conclusion":"success"},{"conclusion":"success"}]}' > "$FAKE/main_ci.json"
+  run bash "$SCRIPT" run
+  [ "$(paste -sd, "$FAKE/merged")" = "50,51" ]
+}
+
+e1_main_fail() {  # e1_main_fail <conclusion>
+  two_prs
+  echo "{\"check_runs\":[{\"conclusion\":\"success\"},{\"conclusion\":\"$1\"}]}" > "$FAKE/main_ci.json"
+  run bash "$SCRIPT" run
+  [ "$(paste -sd, "$FAKE/merged")" = "50" ]
+  main_halted fail
+}
+@test "E1 main_ci: 'stale' para el sprint" { e1_main_fail stale; }
+@test "E1 main_ci: 'action_required' para el sprint" { e1_main_fail action_required; }
+@test "E1 main_ci: 'startup_failure' para el sprint" { e1_main_fail startup_failure; }
+@test "E1 main_ci: una conclusión desconocida para el sprint" { e1_main_fail inventada; }
+
+@test "E1 main_ci control: skipped y neutral junto a success dejan pasar los dos PR" {
+  two_prs
+  echo '{"check_runs":[{"conclusion":"success"},{"conclusion":"skipped"},{"conclusion":"neutral"}]}' > "$FAKE/main_ci.json"
   run bash "$SCRIPT" run
   [ "$(paste -sd, "$FAKE/merged")" = "50,51" ]
 }
