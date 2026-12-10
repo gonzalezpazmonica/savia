@@ -11,7 +11,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from denegaciones import (CASES, INSTALL, KERNEL, MALFORMED, RC_FOR_NEG, World, canon, reason_of,  # noqa: E402
+from denegaciones import (CASES, INSTALL, KERNEL, MALFORMED, REAL_KERNEL, RC_FOR_NEG, World, canon, reason_of,  # noqa: E402
                      run_case, run_without_overrides)
 
 
@@ -342,7 +342,7 @@ def ex_order():
         p.kill()
         bad.append("recheck no termino tras liberar el cerrojo")
     w.close()
-    src = open(KERNEL, encoding="utf-8").read()
+    src = open(REAL_KERNEL, encoding="utf-8").read()  # KERNEL es el envoltorio de tests, sin docstring
     if "GARANTIA DE ORDENACION" not in src:
         bad.append("el kernel no documenta la garantia de ordenacion")
     return bad
