@@ -8,7 +8,7 @@
 
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  HOOK="$ROOT/.opencode/hooks/data-sovereignty-gate.sh"
+  HOOK="$ROOT/${S6_HOOK:-.opencode/hooks/data-sovereignty-gate.sh}"
   TS_PATTERNS="$ROOT/.opencode/plugins/lib/sovereignty-patterns.ts"
   command -v jq >/dev/null
   export CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/workspace"

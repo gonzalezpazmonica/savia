@@ -34,4 +34,3 @@ describe('explainSelection', () => {
     expect(explainSelection(selectDestinations({ ...input, flags: { adaptive: false } })).mode).toBe('baseline');
   });
 });
-
