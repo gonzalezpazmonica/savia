@@ -60,31 +60,49 @@ LINEAS="$TMP/lineas.txt"
 : > "$LINEAS"
 N_OK=0; N_FALTA=0; N_FALLO=0; N_OTROS=0
 
-# Escapa un texto para usarlo literal dentro de un patrón ERE de sed con «/» o «#»
-literal_ere() { printf '%s' "$1" | sed 's/[][\\/.^$*+?(){}|#]/\\&/g'; }
-
-# Sustituye una palabra entera (no subcadenas: «mod» no toca «modelo» ni «--model»).
-# Límite = inicio, fin o un carácter fuera de [A-Za-z0-9_<>-]. Dos pasadas para casos
-# seguidos («mod mod»); «<» y «>» cuentan como palabra para no re-sanear «<usuario>».
-palabra_a() { # palabra_a <texto> <sustituto>
-  local pat
-  pat="$(literal_ere "$1")"
-  sed -E -e "s/(^|[^A-Za-z0-9_<>-])${pat}([^A-Za-z0-9_<>-]|\$)/\1$2\2/g" \
-         -e "s/(^|[^A-Za-z0-9_<>-])${pat}([^A-Za-z0-9_<>-]|\$)/\1$2\2/g"
+# Sustituye un texto literal por otro, sin regex: el dato nunca entra en el programa.
+# awk lo lee de ENVIRON, que no reinterpreta barras (awk -v sí lo haría).
+# Modos: todo (cada aparición) · prefijo (solo al inicio de la línea) · palabra (palabra
+# entera: «mod» no toca «modelo» ni «--model»; límite = inicio, fin o un carácter fuera de
+# [A-Za-z0-9_<>-]; «<» y «>» cuentan como palabra para no re-sanear «<usuario>»).
+literal_sub() { # literal_sub <modo> <texto> <sustituto>
+  LS_MODO="$1" LS_PAT="$2" LS_SUS="$3" awk '
+    function es_palabra(c) { return c ~ /[A-Za-z0-9_<>-]/ }
+    BEGIN { m = ENVIRON["LS_MODO"]; p = ENVIRON["LS_PAT"]; s = ENVIRON["LS_SUS"]; n = length(p) }
+    {
+      line = $0
+      if (n == 0) { print line; next }
+      if (m == "prefijo") {
+        if (substr(line, 1, n) == p) line = s substr(line, n + 1)
+        print line; next
+      }
+      out = ""; rest = line; prev = ""
+      while ((i = index(rest, p)) > 0) {
+        antes = (i > 1) ? substr(rest, i - 1, 1) : prev
+        despues = substr(rest, i + n, 1)
+        if (m == "todo" || (!es_palabra(antes) && !es_palabra(despues))) {
+          out = out substr(rest, 1, i - 1) s
+          prev = substr(p, n, 1); rest = substr(rest, i + n)
+        } else {
+          out = out substr(rest, 1, i)
+          prev = substr(rest, i, 1); rest = substr(rest, i + 1)
+        }
+      }
+      print out rest
+    }'
 }
 
 # Quita del texto todo lo que identifica a la persona o al equipo
 sanear() {
-  local equipo usuario home_pat
+  local equipo usuario
   equipo="$(hostname -s 2>/dev/null || hostname 2>/dev/null || true)"
   usuario="${USER:-$(id -un 2>/dev/null || true)}"
-  home_pat="$(literal_ere "$HOME")"
+  literal_sub todo "${HOME:-}" '~' |
   sed -E \
-    -e "s#${home_pat}#~#g" \
     -e 's#/Users/[^/ ]+#~#g' \
     -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<correo>/g' |
-  { if [ -n "$equipo" ]; then palabra_a "$equipo" '<equipo>'; else cat; fi; } |
-  { if [ -n "$usuario" ]; then palabra_a "$usuario" '<usuario>'; else cat; fi; }
+  { if [ -n "$equipo" ]; then literal_sub palabra "$equipo" '<equipo>'; else cat; fi; } |
+  { if [ -n "$usuario" ]; then literal_sub palabra "$usuario" '<usuario>'; else cat; fi; }
 }
 
 # resultado <estado> <paso> <texto> [qué hacer]
@@ -456,7 +474,7 @@ REV="$(git -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null || echo '?')"
 
 echo
 echo "Resumen: $N_OK OK, $N_FALTA FALTA, $N_FALLO FALLO, $N_OTROS otros."
-RUTA_INFORME="$(printf '%s' "$INFORME" | sed -E "s#^$(literal_ere "$HOME")#~#")"
+RUTA_INFORME="$(printf '%s\n' "$INFORME" | literal_sub prefijo "${HOME:-}" '~')"
 echo "Informe guardado en $RUTA_INFORME. Para copiarlo, pega: pbcopy < $RUTA_INFORME"
 echo "Luego pégalo en la conversación con Savia."
 
