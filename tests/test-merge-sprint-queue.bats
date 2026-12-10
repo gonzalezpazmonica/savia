@@ -307,6 +307,20 @@ sys.exit(0 if any(e.get("event")==sys.argv[2] and e.get("pr")==sys.argv[3] and (
   [ ! -e "$FAKE/merged" ]
 }
 
+@test "cola P1-4 (P2-2): revoke durante la espera y fusión de GitHub en el mismo sondeo: incidente, exit 5, sin revertir" {
+  queue_on
+  mkpr 42 "scripts/a.sh"; review 42 APPROVE correctness
+  echo merge > "$FAKE/42.queue_outcome"
+  echo "bash '$SCRIPT_ABS' revoke >/dev/null" > "$FAKE/42.on_poll"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ "$status" -eq 5 ]
+  [[ "$output" == *"INCIDENTE"* ]]
+  grep -q '"event":"INCIDENT"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+  ! grep -q "revert" "$FAKE/calls" || false
+  grep -q 'grant_revocado' "$MERGE_SPRINT_HOME/STOP"
+}
+
 @test "cola block: STOP manual mientras espera saca la PR de la cola sin fusionar" {
   queue_on
   mkpr 41 "scripts/a.sh"; review 41 APPROVE correctness

@@ -798,7 +798,7 @@ PY
   [ "$status" -eq 5 ]
   [[ "$output" == *"grant_revocado"* ]]
   [ ! -e "$FAKE/merged" ]
-  ! grep -q "^pr merge" "$FAKE/calls"
+  ! grep -q "^pr merge" "$FAKE/calls" || false
   grep -q '"reason":"grant_revocado"' "$MERGE_SPRINT_HOME/ledger.jsonl"
   ! ls "$MERGE_SPRINT_HOME"/reservations/*/pr.merge__97.head 2>/dev/null
 }
@@ -814,8 +814,30 @@ PY
   [[ "$output" == *"revisa"* && "$output" == *"revierte"* ]]
   grep -q '"event":"INCIDENT"' "$MERGE_SPRINT_HOME/ledger.jsonl"
   grep -q '"event":"MERGED".*"pr":"98"\|"pr":"98".*"event":"MERGED"' "$MERGE_SPRINT_HOME/ledger.jsonl"
-  ! grep -q "revert" "$FAKE/calls"
+  ! grep -q "revert" "$FAKE/calls" || false
   grep -q 'grant_revocado' "$MERGE_SPRINT_HOME/STOP"
+}
+
+@test "P1-4 (P2-3) STOP manual (fichero vacío) justo antes de enviar: no se envía gh pr merge" {
+  mkpr 99 "scripts/s.sh"; review 99 APPROVE correctness
+  plan_and_grant
+  sed -i "s#^  \"pr ready\"|#  \"pr ready\") bash '$SCRIPT' stop >/dev/null; exit 0 ;;\n  \"pr readyx\"|#" "$GH"
+  run bash "$SCRIPT" run
+  [ ! -e "$FAKE/merged" ]
+  ! grep -q "^pr merge" "$FAKE/calls" || false
+  [[ "$output" == *"STOP manual"* ]]
+  ! ls "$MERGE_SPRINT_HOME"/reservations/*/pr.merge__99.head 2>/dev/null
+}
+
+@test "P1-4 (P2-4) revocación por STOP con motivo durante el envío: el incidente conserva el motivo original" {
+  mkpr 101 "scripts/m.sh"; review 101 APPROVE correctness
+  echo "echo motivo_original > '$MERGE_SPRINT_HOME/STOP'" > "$FAKE/101.on_merge"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ "$status" -eq 5 ]
+  grep -q '"event":"INCIDENT"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+  grep -q 'motivo_original' "$MERGE_SPRINT_HOME/STOP"
+  grep '"event":"INCIDENT"' "$MERGE_SPRINT_HOME/ledger.jsonl" | grep -q 'motivo_original'
 }
 
 @test "AC-18 block: PR reapuntado a otra base para el sprint por anomalía" {
