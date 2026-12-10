@@ -383,7 +383,11 @@ def _wf_steps(text):
 def workflow_gates_scan(root, registry=None):
     reg = registry or os.path.join(root, "scripts", "lib", "workflow-gates.tsv")
     covered, findings = [], []
-    if not os.path.isfile(reg):
+    # Fallo cerrado: un registro ausente o sin entradas no es cobertura correcta.
+    entries = [l for l in read_file(reg).splitlines() if l.strip() and not l.startswith("#")] if os.path.isfile(reg) else []
+    if not entries:
+        why = "registro de gates ausente" if not os.path.isfile(reg) else "registro de gates sin entradas"
+        findings.append({"workflow": "", "gate": "", "kind": "W0", "reason": f"{why}: {os.path.relpath(reg, root)}"})
         return {"covered": covered, "findings": findings}
     bats = ""
     for dp, _, fs in os.walk(os.path.join(root, "tests")):
@@ -450,8 +454,9 @@ if __name__ == "__main__":
             sys.exit(2)
         sys.exit(0)
     if len(sys.argv) in (3, 4) and sys.argv[1] == "--workflow-gates":
-        print(json.dumps(workflow_gates_scan(sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else None), indent=2, ensure_ascii=False))
-        sys.exit(0)
+        res = workflow_gates_scan(sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else None)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+        sys.exit(3 if any(f["kind"] == "W0" for f in res["findings"]) else 0)
     if len(sys.argv) < 3:
         print(json.dumps({"error": "Usage: test-auditor-engine.py <file> <root>"}))
         sys.exit(1)
