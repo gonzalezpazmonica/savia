@@ -56,17 +56,54 @@ test("clasificador: decisor sin action o con action desconocida bloquea", async 
 });
 
 test("clasificador: salida del clasificador vacía o no JSON bloquea", async () => {
-  fakeClassifier("basura", '{"action":"ALLOW"}');
+  fakeClassifier("basura", ALLOW_FULL);
   await expect(write(join(ws, "docs/x.md"), LONG)).rejects.toThrow(/BLOCKED/);
-  fakeClassifier("", '{"action":"ALLOW"}');
+  fakeClassifier("", ALLOW_FULL);
   await expect(write(join(ws, "docs/x.md"), LONG)).rejects.toThrow(/BLOCKED/);
 });
 
+const dec = (o: Record<string, unknown>) =>
+  JSON.stringify({ action: "ALLOW", reason: "below_threshold", label: "public", confidence: 0.65, hard_block: false, ...o });
+const ALLOW_FULL = dec({});
+
 test("clasificador (control): ALLOW y WARN bien formados permiten", async () => {
-  fakeClassifier(GOOD_CLASS, '{"action":"ALLOW","reason":"below_threshold"}');
+  fakeClassifier(GOOD_CLASS, ALLOW_FULL);
   await expect(write(join(ws, "docs/x.md"), LONG)).resolves.toBeUndefined();
-  fakeClassifier(GOOD_CLASS, '{"action":"WARN","reason":"ambiguous"}');
+  fakeClassifier(GOOD_CLASS, dec({ action: "WARN", reason: "ambiguous" }));
   await expect(write(join(ws, "docs/x.md"), LONG)).resolves.toBeUndefined();
+});
+
+// Paridad con el hook bash (P1 auditoría Codex 2026-12-09): el decisor se valida entero antes de ALLOW/WARN.
+test("decisor: ALLOW o WARN sin el esquema completo bloquean", async () => {
+  for (const bad of [
+    '{"action":"ALLOW"}',
+    '{"action":"WARN","reason":"x"}',
+    JSON.stringify({ action: "ALLOW", reason: "x", label: "public", confidence: 0.5 }), // sin hard_block
+  ]) {
+    fakeClassifier(GOOD_CLASS, bad);
+    await expect(write(join(ws, "docs/x.md"), LONG)).rejects.toThrow(/BLOCKED/);
+  }
+});
+
+test("decisor: campos de más, tipos o rangos erróneos bloquean", async () => {
+  for (const bad of [
+    dec({ extra: 1 }),
+    dec({ label: "secreto" }),
+    dec({ label: 3 }),
+    dec({ confidence: 1.5 }),
+    dec({ confidence: "0.5" }),
+    dec({ reason: 7 }),
+    dec({ hard_block: "false" }),
+    dec({ hard_block: true }), // hard_block solo con BLOCK
+  ]) {
+    fakeClassifier(GOOD_CLASS, bad);
+    await expect(write(join(ws, "docs/x.md"), LONG)).rejects.toThrow(/BLOCKED/);
+  }
+});
+
+test("decisor (control): BLOCK con hard_block=true sigue bloqueando", async () => {
+  fakeClassifier(GOOD_CLASS, dec({ action: "BLOCK", hard_block: true }));
+  await expect(write(join(ws, "docs/x.md"), LONG)).rejects.toThrow(/BLOCKED/);
 });
 
 test("clasificador ausente: contenido largo bloquea, no continúa (P1 fusion8)", async () => {
@@ -81,7 +118,7 @@ test("clasificador ausente (control): contenido corto sigue permitiendo", async 
 
 test("clasificador: el contenido y la salida del clasificador llegan por stdin", async () => {
   script("sovereignty-classify.sh", `#!/usr/bin/env bash\nin=$(cat)\n[[ "$in" == *Texto* ]] && printf '%s' ${q(GOOD_CLASS)}\n`);
-  script("sovereignty-decide.sh", `#!/usr/bin/env bash\nin=$(cat)\n[[ "$in" == *public* ]] && printf '%s' '{"action":"ALLOW"}'\n`);
+  script("sovereignty-decide.sh", `#!/usr/bin/env bash\nin=$(cat)\n[[ "$in" == *public* ]] && printf '%s' ${q(ALLOW_FULL)}\n`);
   await expect(write(join(ws, "docs/x.md"), LONG)).resolves.toBeUndefined();
 });
 

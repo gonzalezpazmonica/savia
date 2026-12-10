@@ -8,7 +8,10 @@
 #   FO1  (shell) `cmd || true` (o `|| :`) y, en esa línea tras el `||` o en las 5
 #        siguientes, una lectura de `$?` o de una variable `rc`/`*_rc` (`$rc`, `${x_rc}`,
 #        o sin `$` en aritmética: `(( rc ))`, `[[ rc -ne 0 ]]`; sin distinguir
-#        mayúsculas). `|| x=$?` no cuenta como lectura.
+#        mayúsculas). `|| x=$?` no cuenta como lectura. También se marca, sin leer
+#        rc, `|| true` sobre una orden de comprobación: la primera palabra (tras
+#        bash/timeout/env…, sin ruta ni .sh/.py) empieza por check, guard, gate,
+#        validate, verify, lint, audit o scan (`check_config || true`).
 #   FO2  (shell) defecto permisivo en jq: `// "ALLOW"`, `// "allow"`, `// "pass"` o
 #        `// true` (allow/pass sin distinguir mayúsculas).
 #   FO3  (shell) rama de `case` que junta ALLOW o PASS con el comodín: `ALLOW|*)`.
@@ -162,6 +165,22 @@ EXCEPT = re.compile(r"^(\s*)except\b[^:]*:\s*(.*)$")
 # guard/gate/check al principio de una palabra del nombre: «aggregate» no es un gate
 GATE_NAME = re.compile(r"(?:^|[-_.])(?:guard|gate|check)", re.I)
 
+# `|| true` sobre una orden cuyo propósito es comprobar (check_x, validate-y.sh, bash scripts/verify-z.sh):
+# el fallo del check se traga aunque nadie lea `$?` después.
+CHECK_WORD = re.compile(r"^(?:check|guard|gate|validate|verify|lint|audit|scan)(?![a-z])", re.I)
+CMD_PREFIX = {"bash", "sh", "python3", "python", "source", ".", "exec", "timeout", "env", "sudo",
+              "command", "time", "nohup"}
+CMD_SPLIT = re.compile(r"&&|;|\|(?!\|)|\$\(|\(|`")
+
+def check_command(left):
+    for tok in CMD_SPLIT.split(left)[-1].split():
+        tok = tok.strip("\"'(){}!")
+        if (not tok or tok.startswith(("-", "$")) or tok in CMD_PREFIX
+                or re.match(r"[A-Za-z_]\w*=", tok) or re.fullmatch(r"\d+[smhd]?", tok)):
+            continue
+        return bool(CHECK_WORD.match(re.sub(r"\.(sh|py|bash)$", "", tok.rsplit("/", 1)[-1])))
+    return False
+
 def norm(s):
     return " ".join(s.split())
 
@@ -186,6 +205,8 @@ def scan(rel, text, k):
                 window = [line[m.end():]] + [l for l in lines[n:n + 5] if not is_comment(l)]
                 if any(RC_READ.search(w) or RC_ARITH.search(w)
                        for w in (OR_ASSIGN.sub("", x) for x in window)):
+                    found.add((n, "FO1"))
+                elif check_command(line[:m.start()]):
                     found.add((n, "FO1"))
             if JQ_DEFAULT.search(line):
                 found.add((n, "FO2"))
