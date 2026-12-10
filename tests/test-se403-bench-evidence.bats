@@ -109,12 +109,43 @@ latest_run() { ls -1t "$SAVIA_BENCH_DIR/runs" | head -1; }
   [ "$(jq -r '.[] .pass' "$SAVIA_BENCH_DIR/frontier.json")" -eq 2 ]
 }
 
-# Nota (RESTO-403-b): este test NO discrimina el flock (sin cerrojo, 5/5 y 15/15 pasan:
-# la ventana de carrera es de microsegundos y os.replace es atomico). El cerrojo se verifica
-# solo por lectura de codigo en run-benchmark.sh (fcntl.flock LOCK_EX).
 @test "AC4: concurrent runs do not corrupt the frontier" {
   bash "$RUNNER" --execute >/dev/null & bash "$RUNNER" --execute >/dev/null & wait
   jq -e . "$SAVIA_BENCH_DIR/frontier.json" >/dev/null
+}
+
+# RESTO-403-b: discrimina el flock. La ventana leer-modificar-escribir dura microsegundos,
+# asi que el test la ensancha desde fuera (sitecustomize en PYTHONPATH que duerme 1 s tras
+# leer frontier.json; el script de produccion no cambia). Cuatro ejecuciones simultaneas con
+# selecciones distintas: con flock se serializan y la frontera conserva las 4 claves; sin
+# flock todas leen la frontera vacia y se pisan (o fallan en el .tmp compartido).
+@test "AC4: concurrent runs with distinct selections all land in the frontier (flock)" {
+  mkdir -p "$TMPDIR/slow"
+  cat > "$TMPDIR/slow/sitecustomize.py" <<'PY'
+import json, time
+_load = json.load
+def load(fp, *a, **k):
+    data = _load(fp, *a, **k)
+    if str(getattr(fp, "name", "")).endswith("frontier.json"):
+        time.sleep(1)
+    return data
+json.load = load
+PY
+  export PYTHONPATH="$TMPDIR/slow${PYTHONPATH:+:$PYTHONPATH}"
+  # Sembrar la frontera para que exista el fichero y la lectura pase por json.load.
+  bash "$RUNNER" --execute >/dev/null
+  for i in 1 2 3 4; do
+    printf 'task-a|true # run%s\ntask-b|true\n' "$i" > "$TMPDIR/verif$i.txt"
+  done
+  pids=()
+  for i in 1 2 3 4; do
+    SAVIA_BENCH_VERIF_FILE="$TMPDIR/verif$i.txt" bash "$RUNNER" --execute >/dev/null 2>&1 &
+    pids+=($!)
+  done
+  for p in "${pids[@]}"; do wait "$p" || true; done
+  jq -e . "$SAVIA_BENCH_DIR/frontier.json" >/dev/null
+  # 1 semilla + 4 selecciones distintas = 5 claves.
+  [ "$(jq 'keys | length' "$SAVIA_BENCH_DIR/frontier.json")" -eq 5 ]
 }
 
 @test "AC5: results/aggregate.json keeps its format" {
