@@ -70,6 +70,11 @@ teardown() {
   [ "$output" = "OK" ]
 }
 
+@test "AC-5d (P2 AEK): recheck ordena revocación y consumo bajo el cerrojo authority/order.lock y declara el límite fuera del proceso" {
+  run $X extra order
+  [ "$output" = "OK" ]
+}
+
 @test "AC-5b: evaluate no consume; recheck consume; segundo recheck MAX_USES_EXHAUSTED; carrera de dos recheck = un solo ALLOW (x5)" {
   run $X extra ledger
   [ "$output" = "OK" ]

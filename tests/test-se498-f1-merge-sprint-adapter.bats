@@ -88,3 +88,19 @@ register_ms() {
   run sc status
   [ "$status" -eq 3 ]; [[ "$output" == *PROPAGATION_INCOMPLETE* ]]
 }
+
+@test "AEK P1: revoke sin acuse del ejecutor sale distinto de 0 con REVOKE_SIN_ACUSE y deja la revocación registrada" {
+  register_ms
+  printf '#!/bin/sh\nexit 1\n' > "$R/scripts/merge-sprint.sh"; chmod +x "$R/scripts/merge-sprint.sh"
+  run sc revoke --reason x
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"SIN_ACUSE merge-sprint"* ]]
+  [[ "$output" == *"REVOKE_SIN_ACUSE"* ]]
+  [[ "$output" == *"revocación registrada, sin acuse"* ]]
+}
+
+@test "AEK P1: revoke con acuse de todos los ejecutores sigue saliendo 0" {
+  register_ms
+  run sc revoke --reason ok; [ "$status" -eq 0 ]
+  [[ "$output" != *REVOKE_SIN_ACUSE* ]]
+}

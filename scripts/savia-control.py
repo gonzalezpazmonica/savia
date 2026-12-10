@@ -587,8 +587,17 @@ def stop_order(scope, mode, reason, op):
             return reg_error.code
         if not scope.startswith(("principal:", "contract:")):
             targets = {scope.split(":", 1)[1]} if scope.startswith("executor:") else None
+            unacked = []
             for line in propagate(ctx, before, "halt", reason, targets):
                 out(line)
+                if line.startswith("SIN_ACUSE "):
+                    unacked.append(line.split(" ", 1)[1])
+            if op == "revoke" and unacked:
+                # La revocación (época y revisión monótona) queda registrada, pero no se afirma que haya llegado
+                # al ejecutor: salir 0 sin acuse presentaría como completa una propagación que no lo está (AEK P1).
+                out(f"REVOKE_SIN_ACUSE: revocación registrada, sin acuse de {', '.join(unacked)}; "
+                    "reintenta la propagación (`savia-control.py status` muestra el estado) antes de darla por efectiva")
+                return 3
     finally:
         os.close(fd)
     return 0

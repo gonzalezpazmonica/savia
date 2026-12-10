@@ -30,6 +30,18 @@ Limites conocidos de F0 (sin hook que lo invoque todavia; se cierran al cablearl
 - las rutas de vault.note-write son identificadores de recurso: solo ASCII (como ramas y proyectos);
 - `ci_green` de pr.merge = al menos un SUCCESS y nada rojo ni pendiente; no comprueba que estén los
   checks requeridos por la protección de rama (para tier >= 3 sigue mandando REVIEW_REQUIRED).
+GARANTIA DE ORDENACION (AEK, P2 de la auditoria 2026-12-10; SE-496 F2 sigue sin activarse, sin consumidores):
+- `recheck` comprueba revocacion (paso 5), estado y consumo de uso (paso 11/R4) y escribe su audit como una sola
+  seccion critica bajo `~/.savia/authority/order.lock` (flock exclusivo). Quien quiera ordenarse respecto a la
+  decision (un revocador, un ejecutor en el mismo host) toma ese mismo cerrojo: o su escritura precede al
+  `recheck` (y este da REVOKED) o lo sigue (y la decision ya estaba tomada y registrada).
+- Es la garantia MAS ESTRECHA que el kernel puede dar: ordena la DECISION, no el EFECTO. El efecto ocurre en otro
+  proceso tras devolver `recheck`; una revocacion posterior al `recheck` y anterior al efecto NO la cubre este
+  codigo. Cubrirla exige que el ejecutor mantenga el cerrojo (o un fencing/transaccion del backend) desde el
+  `recheck` hasta confirmar el efecto; donde el backend no lo permita, el efecto incierto se reconcilia con la
+  clave de reserva del recibo, no se reintenta a ciegas.
+- El cerrojo es local (mismo host y mismo usuario): no ordena frente a una revocacion publicada en origin/main
+  desde otra maquina hasta que se lea en el siguiente `recheck`.
 Invariantes del contrato que se aplican tambien al evaluar (no solo en check-contract): vida <= 7 dias
 (paso 6) y max_uses 1 si la capacidad no declara `reversibility: reversible` (paso 7).
 Los parametros de la accion que nombran un recurso (PARAM_DIMS) tienen que coincidir con el
@@ -1171,6 +1183,9 @@ def validate_request(req):
         raise BadRequest("facts debe ser lista")
 
 
+ORDER_LOCK = "order.lock"
+
+
 def consume_use(ctx):
     mu = ctx.contract.get("max_uses")
     if mu is None:
@@ -1235,8 +1250,26 @@ def policy_sha(ctx):
 
 
 def evaluate(req, prior=None):
+    """`recheck` (prior) se ejecuta entero bajo el cerrojo de ordenacion (GARANTIA DE ORDENACION, docstring del modulo)."""
     validate_request(req)
     ctx = Ctx(req, prior)
+    if prior is None:
+        return _evaluate(req, prior, ctx)
+    d = os.path.join(ctx.home, ".savia", "authority")
+    try:
+        os.makedirs(d, exist_ok=True)
+        lock = os.open(os.path.join(d, ORDER_LOCK), os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError as e:
+        raise RuntimeError("cerrojo de ordenacion no disponible, no se concede: %s" % e)
+    try:
+        if fcntl:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        return _evaluate(req, prior, ctx)
+    finally:
+        os.close(lock)
+
+
+def _evaluate(req, prior, ctx):
     decision, reason, detail, key = "ALLOW", "OK", "", None
     try:
         for n, _name, fn in STEPS:

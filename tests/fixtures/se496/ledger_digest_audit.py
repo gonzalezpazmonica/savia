@@ -309,6 +309,45 @@ def ex_harness():
     return bad
 
 
+def ex_order():
+    """P2 AEK: recheck comprueba revocacion y consume uso bajo el cerrojo de ordenacion (authority/order.lock).
+
+    Quien revoque con el mismo cerrojo queda ordenado respecto a la decision: con el cerrojo tomado, recheck espera."""
+    import fcntl
+    import time
+    bad = []
+    w = World()
+    w.contract()
+    req = w.request()
+    rc, out = w.ev(req, "evaluate")
+    rec = w.receipt(out)
+    d = os.path.join(w.home, ".savia", "authority")
+    os.makedirs(d, exist_ok=True)
+    fd = os.open(os.path.join(d, "order.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    p = subprocess.Popen([sys.executable, "-I", KERNEL, "recheck", "--prior", rec], stdin=subprocess.PIPE,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=w.env())
+    p.stdin.write(json.dumps(req).encode())
+    p.stdin.close()
+    time.sleep(1.5)
+    if p.poll() is not None:
+        bad.append("recheck no espero al cerrojo de ordenacion (rc=%s)" % p.returncode)
+    fcntl.flock(fd, fcntl.LOCK_UN)
+    os.close(fd)
+    try:
+        p.wait(timeout=20)
+        if p.returncode != 0:
+            bad.append("recheck tras liberar el cerrojo no dio ALLOW (rc=%s)" % p.returncode)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        bad.append("recheck no termino tras liberar el cerrojo")
+    w.close()
+    src = open(KERNEL, encoding="utf-8").read()
+    if "GARANTIA DE ORDENACION" not in src:
+        bad.append("el kernel no documenta la garantia de ordenacion")
+    return bad
+
+
 def ex_noenv():
     """Sin SAVIA_AUTHORITY_TEST=1 los overrides se ignoran: el mismo mundo que da ALLOW en modo de pruebas
     da NO_CONTRACT (el kernel usa su propio repo, no el redirigido)."""
@@ -331,7 +370,7 @@ def ex_noenv():
 
 EXTRAS = {"ledger": ex_ledger, "digest": ex_digest, "nocache": ex_nocache, "audit": ex_audit, "exit": ex_exit,
           "signers-empty": ex_signers_empty, "validators": ex_validators,
-          "harness": ex_harness, "noenv": ex_noenv}
+          "harness": ex_harness, "noenv": ex_noenv, "order": ex_order}
 
 
 def check(ids):
