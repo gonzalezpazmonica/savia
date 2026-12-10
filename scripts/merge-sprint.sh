@@ -463,12 +463,12 @@ sys.exit(1)
 PY
 }
 
-ci_full() {  # ci_full <sha>: todos los check-runs de la cabeza deben terminar en success
+ci_full() {  # ci_full <sha>: todos los check-runs de la cabeza deben terminar en success, skipped o neutral (fail-closed)
   local checks; checks=$($GH api --paginate "repos/$REPO/commits/$1/check-runs" --jq '.check_runs[] | [.name,.status,.conclusion] | @tsv' 2>/dev/null) || return 1
   python3 - "$checks" <<'PY'
 import sys
 rows=[x.split("\t") for x in sys.argv[1].splitlines() if x]
-sys.exit(0 if rows and all(len(r)==3 and r[1]=="completed" and r[2]=="success" for r in rows) else 1)
+sys.exit(0 if rows and all(len(r)==3 and r[1]=="completed" and r[2] in ("success","skipped","neutral") for r in rows) else 1)
 PY
 }
 
@@ -896,15 +896,23 @@ grant_set_merged() {  # el contador se actualiza solo si el grant sigue vigente;
   ) 7>"$GRANT.lock"
 }
 
-main_ci() {  # pass | fail | pending sobre un SHA de main
-  $GH api "repos/$REPO/commits/$1/check-runs?per_page=100" --jq '[.check_runs[] | .conclusion // "pending"] | if length==0 then "pending" elif any(.=="pending") then "pending" elif any(.=="failure" or .=="timed_out" or .=="cancelled") then "fail" else "pass" end' 2>/dev/null || echo pending
+main_ci() {  # pass | fail | pending sobre un SHA de main. Solo success/skipped/neutral cuentan como verde; todo lo demás es fallo
+  $GH api "repos/$REPO/commits/$1/check-runs?per_page=100" --jq '[.check_runs[] | .conclusion // "pending"] | if length==0 then "pending" elif any(.=="pending") then "pending" elif all(.=="success" or .=="skipped" or .=="neutral") then "pass" else "fail" end' 2>/dev/null || echo pending
 }
 
-required_ok() {  # checks obligatorios del PR: pass | fail | pending
-  local b; b=$($GH pr checks "$1" -R "$REPO" --required 2>/dev/null | awk -F'\t' '{print $2}' | sort -u | paste -sd, -)
+required_ok() {  # checks obligatorios del PR: pass | fail | pending. Solo pass/skipping son verde; estados desconocidos fallan
+  local b; b=$($GH pr checks "$1" -R "$REPO" --required 2>/dev/null | awk -F'\t' '{print $2}' | sort -u)
   [[ -z "$b" ]] && { echo pending; return; }
-  [[ "$b" == *fail* ]] && { echo fail; return; }
-  [[ "$b" == *pending* ]] && { echo pending; return; }
+  local st other=0 pend=0
+  while IFS= read -r st; do
+    case "$st" in
+      pass|skipping) ;;
+      pending|queued|in_progress) pend=1 ;;
+      *) other=1 ;;
+    esac
+  done <<<"$b"
+  (( other )) && { echo fail; return; }
+  (( pend )) && { echo pending; return; }
   echo pass
 }
 
