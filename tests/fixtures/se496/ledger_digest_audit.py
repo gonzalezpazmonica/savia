@@ -439,8 +439,9 @@ def ex_order_nolock():
     w = World()
     req, rec = _allow_receipt(w)
     rc, out, exc = _inproc_recheck(w, req, rec, lambda k: setattr(k, "fcntl", None))
-    if (out or {}).get("decision") == "ALLOW" or exc is None:
-        bad.append("sin cerrojo de ficheros recheck concedio: rc=%s decision=%s" % (rc, (out or {}).get("decision")))
+    if (out or {}).get("decision") == "ALLOW" or not (isinstance(exc, RuntimeError) and "fcntl" in str(exc)):
+        bad.append("sin fcntl recheck debe negarse con RuntimeError explicito (exit 2): rc=%s exc=%r decision=%s"
+                   % (rc, exc, (out or {}).get("decision")))
     w.close()
     return bad
 
