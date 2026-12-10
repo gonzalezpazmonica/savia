@@ -8,15 +8,21 @@ ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
 DOCKERFILES=(docker/savia-test/Dockerfile tests/pentest-lab/mock-metadata/Dockerfile
   tests/pentest-lab/mock-servers/Dockerfile tests/pentest-lab/mock-tls-bad/Dockerfile)
 
-# FROM sin digest sha256 de 64 hex, uno por linea.
+# FROM sin digest sha256 de 64 hex, uno por linea. Fail-closed: fichero ilegible
+# o sin ningun FROM -> estado 2 (un detector que no inspecciona nada no aprueba).
 from_sin_digest() {
-  grep -E '^FROM[[:space:]]' "$1" | grep -vE '@sha256:[0-9a-f]{64}([[:space:]]|$)' || true
+  local froms rc=0
+  [ -r "$1" ] || { echo "ilegible: $1" >&2; return 2; }
+  froms=$(grep -E '^FROM[[:space:]]' "$1") || rc=$?
+  [ "$rc" -eq 0 ] || { echo "sin FROM: $1" >&2; return 2; }
+  grep -vE '@sha256:[0-9a-f]{64}([[:space:]]|$)' <<< "$froms" || [ $? -eq 1 ]
 }
 
 @test "todo FROM de los Dockerfiles de pruebas lleva digest sha256" {
-  local bad="" f
+  local bad="" f out
   for f in "${DOCKERFILES[@]}"; do
-    bad+="$(from_sin_digest "$ROOT/$f" | sed "s|^|$f: |")"
+    out="$(from_sin_digest "$ROOT/$f")" || { echo "detector fallo en $f"; false; }
+    [ -z "$out" ] || bad+="$(sed "s|^|$f: |" <<< "$out")"$'\n'
   done
   [ -z "$bad" ] || { echo "$bad"; false; }
 }
