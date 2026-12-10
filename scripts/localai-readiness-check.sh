@@ -169,9 +169,21 @@ check_disk() {
 
 # ── run ───────────────────────────────────────────────────────────────────
 
-check_localai_running || true
-check_anthropic_compat || true
-check_model_available || true
+# Cada check registra su propio estado en CHECKS/OVERALL. Aquí se lee su rc: un check que
+# devuelve error sin haber registrado FAIL no puede dejar el estado en READY.
+run_check() {
+  local name="$1" rc=0
+  "$name" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    # Sin salida a stderr: mezclaría texto en la salida --json. El estado va por record().
+    if (( OVERALL < 1 )); then
+      record "FAIL" "$name" "check devolvió rc=$rc sin registrar su estado"
+    fi
+  fi
+}
+run_check check_localai_running
+run_check check_anthropic_compat
+run_check check_model_available
 check_ram
 check_disk
 

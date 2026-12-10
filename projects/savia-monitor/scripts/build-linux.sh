@@ -107,8 +107,13 @@ run_checks() {
   check_os
   check_rust
   check_node
-  check_system_deps || true
-  check_tauri_cli || true
+  # Informativas: el aviso detallado lo emite cada check; aquí se lee su rc y se deja constancia.
+  if ! check_system_deps; then
+    echo "Aviso: dependencias del sistema incompletas; el build puede fallar más adelante." >&2
+  fi
+  if ! check_tauri_cli; then
+    echo "Aviso: tauri-cli ausente; el empaquetado Tauri puede fallar más adelante." >&2
+  fi
   echo ""
 }
 
