@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "classes_version": 1,
+  "classes": [
+    "guard-evasion",
+    "missing-negative-case",
+    "gate-not-fail-closed",
+    "private-data-leak",
+    "race-condition"
+  ]
+}

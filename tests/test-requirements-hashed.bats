@@ -7,6 +7,8 @@ LOCKS=(
   "scripts/requirements-memory.lock.txt"
   ".github/requirements/ci-pytest.lock.txt"
   ".github/requirements/pip-audit.lock.txt"
+  ".github/requirements/evals-pytest.lock.txt"
+  ".github/requirements/evals-deepeval.lock.txt"
 )
 
 # Imprime "linea:requisito" por cada requisito del lock sin --hash=sha256.
@@ -53,12 +55,19 @@ teardown() { [[ -n "${TMP:-}" && -d "$TMP" ]] && python3 -c 'import shutil,sys;s
   grep -q 'requirements-memory.lock.txt' "$ROOT/scripts/install-memory-deps.sh"
 }
 
-@test "AC9: ningun pip install de workflows sin hashes salvo excepciones registradas" {
-  # Excepciones: evals-ci.yaml (el fallo se tolera a proposito, `|| true`) y la
-  # plantilla pr-agent-review.yml (version parametrizada por el consumidor).
+@test "AC9: ningun pip install de workflows sin hashes salvo la excepcion registrada" {
+  # Unica excepcion (SE-442 S5): la plantilla pr-agent-review.yml, cuya version la
+  # parametriza el consumidor. evals-ci.yaml ya instala desde locks con hashes.
   run bash -c "cd '$ROOT' && grep -rnE 'pip3? install|-m pip install' .github/workflows \
-    | grep -vE 'require-hashes|evals-ci\.yaml|templates/pr-agent-review\.yml'"
+    | grep -vE 'require-hashes|templates/pr-agent-review\.yml'"
   [ -z "$output" ]
+}
+
+@test "AC9: evals-ci.yaml instala pytest y deepeval con --require-hashes desde sus locks" {
+  f="$ROOT/.github/workflows/evals-ci.yaml"
+  grep -qE 'pip install .*--require-hashes.*evals-pytest\.lock\.txt' "$f"
+  grep -qE 'pip install .*--require-hashes.*evals-deepeval\.lock\.txt' "$f"
+  ! grep -E 'pip install' "$f" | grep -v -- '--require-hashes'
 }
 
 # ── Comportamiento discriminante (S03 calidad) ───────────────────────────────

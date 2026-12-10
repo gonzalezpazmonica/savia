@@ -1,9 +1,10 @@
 {
   "id": "SE-557",
-  "status": "PROPOSED",
+  "status": "APPROVED",
   "priority": "P1",
   "phase": "A",
   "title": "Coste por cadena con procedencia: recibo mínimo y experimento prerregistrado de modelos",
   "evidence": "docs/propuestas/SE-557-coste-por-cadena-con-procedencia.md",
-  "note": "Coste desconocido nunca cuenta como cero y cada cifra lleva su procedencia, sobre scripts/csc-cadenas.py; experimento prerregistrado en Labs con decisión hacia 2026-12-16. Slice de S26. Sin implementar."
+  "note": "Coste desconocido nunca cuenta como cero y cada cifra lleva su procedencia, sobre scripts/csc-cadenas.py; experimento prerregistrado en Labs con decisión hacia 2026-12-16. Slice de S26. Aprobada por la operadora el 2026-12-09.",
+  "approval": "operadora, pregunta interactiva a la orquestadora 2026-12-09; se formaliza al fusionar (SE-488)"
 }
