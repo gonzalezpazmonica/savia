@@ -896,15 +896,25 @@ grant_set_merged() {  # el contador se actualiza solo si el grant sigue vigente;
   ) 7>"$GRANT.lock"
 }
 
-main_ci() {  # pass | fail | pending sobre un SHA de main
-  $GH api "repos/$REPO/commits/$1/check-runs?per_page=100" --jq '[.check_runs[] | .conclusion // "pending"] | if length==0 then "pending" elif any(.=="pending") then "pending" elif any(.=="failure" or .=="timed_out" or .=="cancelled") then "fail" else "pass" end' 2>/dev/null || echo pending
+main_ci() {  # pass | fail | pending sobre un SHA de main; fail-closed: solo success/skipped/neutral son verdes
+  $GH api "repos/$REPO/commits/$1/check-runs?per_page=100" --jq '[.check_runs[] | .conclusion // "pending"] | if length==0 then "pending" elif any(.=="pending") then "pending" elif all(.=="success" or .=="skipped" or .=="neutral") then "pass" else "fail" end' 2>/dev/null || echo pending
 }
 
-required_ok() {  # checks obligatorios del PR: pass | fail | pending
-  local b; b=$($GH pr checks "$1" -R "$REPO" --required 2>/dev/null | awk -F'\t' '{print $2}' | sort -u | paste -sd, -)
-  [[ -z "$b" ]] && { echo pending; return; }
-  [[ "$b" == *fail* ]] && { echo fail; return; }
-  [[ "$b" == *pending* ]] && { echo pending; return; }
+required_ok() {  # checks obligatorios del PR: pass | fail | pending (fail-closed: solo pass y skipping son verdes)
+  local out rc=0 st bad=0 pend=0 n=0
+  out=$($GH pr checks "$1" -R "$REPO" --required 2>/dev/null) || rc=$?
+  while IFS= read -r st; do
+    n=1
+    case "$st" in
+      pass|skipping) ;;
+      pending) pend=1 ;;
+      *) bad=1 ;;   # fail, cancel y cualquier estado desconocido o vacío
+    esac
+  done < <(awk -F'\t' 'NF {print $2}' <<<"$out" | sort -u)
+  (( n )) || { echo pending; return; }
+  (( bad )) && { echo fail; return; }
+  (( pend )) && { echo pending; return; }
+  (( rc == 0 )) || { echo fail; return; }   # líneas verdes con salida distinta de 0: respuesta incoherente
   echo pass
 }
 
@@ -1347,6 +1357,9 @@ merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7�
   fi
   # La reserva lleva el SHA solicitado: la reconciliación solo acepta un merge de ese SHA (AC-26).
   echo "$s" > "$(resv_head "$pr")" && f5 reserve pr.merge "$pr" >/dev/null && f5 mark_submitted pr.merge "$pr" >/dev/null || anomaly f5_reserva "$pr"
+  # Las lecturas y la reserva anteriores pueden consumir el TTL restante o coincidir con un revoke: última
+  # revalidación de STOP, grant y TTL inmediatamente antes de encolar o enviar el merge (SHA validado en $s).
+  live_gate "$pr"
   if [[ "$QUEUE" == 1 ]]; then
     # Modo cola: enqueuePullRequest con expectedHeadOid, que GitHub impone (gh pr merge no garantiza pasar el head a
     # la cola). La fusión la hace GitHub tras probar el grupo (queue_drain). Manda el estado remoto, no la salida:

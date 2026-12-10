@@ -1,0 +1,3 @@
+### Fixed
+- merge-sprint: `main_ci` y `required_ok` son fail-closed. Solo `success`, `skipped` y `neutral` (checks de main) y `pass` y `skipping` (checks obligatorios del PR) cuentan como verdes; `action_required`, `stale`, `startup_failure`, `cancel` y cualquier estado desconocido o salida de `gh pr checks` incoherente paran el merge. Antes solo `failure`, `timed_out` y `cancelled` contaban como fallo (auditoría Codex 2026-12-10).
+- merge-sprint: `merge_at` repite `live_gate` (STOP, grant y TTL) inmediatamente antes de encolar o enviar `gh pr merge --match-head-commit`, después de las lecturas de red y de la reserva, que podían consumir el TTL o coincidir con un `revoke`.
