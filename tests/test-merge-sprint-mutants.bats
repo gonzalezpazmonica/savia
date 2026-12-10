@@ -290,6 +290,30 @@ required_state_blocks() {  # required_state_blocks <estado de gh pr checks>
   [ ! -s "$FAKE/merged" ]
 }
 
+# Revoke o TTL durante la lectura de isDraft (ya fuera de Draft): la reserva F5 no puede quedar submitted
+# (un merge ajeno posterior pasaría por propio) y la PR vuelve a Draft por la vía de park.
+no_submitted_reservation() {
+  ! grep -rl '"state": *"submitted"' "$MERGE_SPRINT_HOME/reservations" 2>/dev/null | grep -q .
+}
+@test "E3 reserva: revoke durante la lectura de isDraft no deja reserva submitted ni PR fuera de Draft" {
+  mkpr 65 "scripts/e6.sh"; review 65 APPROVE correctness
+  printf '#!/usr/bin/env bash\nbash "%s" revoke >/dev/null 2>&1\n' "$SCRIPT" > "$FAKE/65.on_draft"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ ! -s "$FAKE/merged" ]
+  no_submitted_reservation
+  [ ! -e "$MERGE_SPRINT_HOME"/reservations/*/pr.merge__65.head ] || false
+}
+
+@test "E3 reserva: TTL caducado durante la lectura de isDraft no deja reserva submitted" {
+  mkpr 66 "scripts/e7.sh"; review 66 APPROVE correctness
+  printf '#!/usr/bin/env bash\npython3 -c "import json,sys; p=sys.argv[1]; d=json.load(open(p)); d[\\"expires_epoch\\"]=1; json.dump(d,open(p,\\"w\\"))" "%s/grant.json"\n' "$MERGE_SPRINT_HOME" > "$FAKE/66.on_draft"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ ! -s "$FAKE/merged" ]
+  no_submitted_reservation
+}
+
 # ── Las pruebas pendientes de activar (fallan a propósito) no pueden vivir bajo tests/ ──
 # tests/run-all.sh (fallback FULL de la CI de PR), test-auditor.sh y ci-reliability-gate.sh buscan *.bats
 # de forma recursiva bajo tests/: una suite roja a propósito ahí pondría en rojo cualquier ejecución completa.
