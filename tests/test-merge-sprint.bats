@@ -273,7 +273,7 @@ EOF
   mkpr 38 "docs/revoke-race.md"; review 38 APPROVE correctness
   run bash "$SCRIPT" plan
   [ "$status" -eq 0 ]
-  printf 'python3 tests/fixtures/merge-sprint-delegation-receipt.py "%s/delegation" revoke\n' "$TMPDIR_T" > "$FAKE/38.on_checks"
+  printf 'python3 tests/fixtures/merge-sprint-delegation-receipt.py "%s/delegation" revoke >/dev/null\n' "$TMPDIR_T" > "$FAKE/38.on_checks"
   run bash "$SCRIPT" run
   [ "$status" -eq 5 ]
   run python3 -c 'import os,sys; assert not os.path.exists(sys.argv[1])' "$FAKE/merged"
