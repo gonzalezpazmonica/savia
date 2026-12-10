@@ -193,6 +193,15 @@ e1_checks_block() {  # e1_checks_block <pr> <contenido de .checks>
   grep -qx 71 "$FAKE/merged"
 }
 
+@test "E1 required_ok: una línea con tabulador y estado vacío junto a pass se descarta, no es fallo" {
+  mkpr 73 "scripts/e1-vacio.sh"; review 73 APPROVE correctness; printf 'pass\nCI2\t' > "$FAKE/73.checks"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  grep -qx 73 "$FAKE/merged"
+}
+
+# Controles positivos: ya pasan con el script de main; fijan el comportamiento que el arreglo no debe romper
+# y NO cuentan como cobertura del arreglo.
 @test "E1 required_ok: una línea sin tabulador (ruido de otro proceso) se ignora, no es fallo" {
   mkpr 72 "scripts/e1-ruido.sh"; review 72 APPROVE correctness; printf 'pass\nlinea de ruido sin tabulador' > "$FAKE/72.checks"
   plan_and_grant
