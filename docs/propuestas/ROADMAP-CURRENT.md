@@ -210,3 +210,4 @@ Integrada en main no significa graduada; delivery no sustituye completion y revi
 - SE-538 [APPROVED] Avatar 2D elegible y desactivable en Sonora (S0 + 2 slices) — evidencia: docs/specs/SE-538-sonora-avatar-2d-elegible.spec.md
 - SE-539 [APPROVED] Guías web modernas para el agente de front, en copia fija y sin código (2 slices) — evidencia: docs/specs/SE-539-guias-web-modernas-para-el-agente-de-front.spec.md
 - SE-556 [APPROVED] Cola de fusiones medida: espera, repeticiones de CI y puestas al día antes y después de la cadencia de 6 PR al día — evidencia: docs/propuestas/SE-556-cola-de-fusiones-medida.md
+- SE-559 [APPROVED] Detección de Pulse medida y fallos de parada probados — evidencia: docs/propuestas/SE-559-deteccion-de-pulse-medida-y-fallos-de-parada-probados.md
