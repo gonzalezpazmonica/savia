@@ -1240,6 +1240,28 @@ live_gate() {  # live_gate [pr] → STOP, grant vigente y TTL; sale del run (el 
 # STOP, grant y TTL en cada consulta; si no, una PR encolada seguiría autorizada en remoto tras un STOP o revocación.
 watch_gate() { [[ -z "${QUEUED// /}" ]] || live_gate; }
 
+revocation_now() {  # → 0 vigente; 1 con el motivo en stdout si grant, delegación o STOP ya no autorizan. No sale ni escribe.
+  if [[ -s "$STOPF" ]]; then echo "parado:$(head -1 "$STOPF")"; return 1; fi
+  if (( DELEGATED )); then
+    local cur cid cref
+    cur=$(delegation_check) || { echo delegacion_revocada; return 1; }
+    cid=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$cur" 2>/dev/null) || { echo delegacion_ilegible; return 1; }
+    cref=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["receipt_ref"])' <<<"$cur" 2>/dev/null) || { echo delegacion_ilegible; return 1; }
+    [[ "$cid" == "$DELEGATION_ID" && "$cref" == "$DELEGATION_REF" ]] || { echo delegacion_cambiada; return 1; }
+    return 0
+  fi
+  [[ -f "$GRANT" && "$(grant_field digest)" == "$DIGEST" ]] || { echo grant_revocado; return 1; }
+  (( $(date +%s) < $(grant_field expires_epoch) )) || { echo grant_caducado; return 1; }
+}
+pre_send_gate() {  # pre_send_gate <pr> → última revalidación inmediatamente antes de enviar la fusión (P1-4)
+  # Con la reserva ya tomada: si ya no hay autoridad, se libera la reserva (nada se envió) y live_gate sale con su
+  # semántica de siempre; si el estado volviera a ser vigente entre las dos lecturas, se para igualmente.
+  local r; r=$(revocation_now) && return 0
+  queue_release "$1"
+  live_gate "$1"
+  anomaly "${r%%:*}" "$1"
+}
+
 stop_gate() {  # fichero STOP: vacío = STOP manual (exit 0); con motivo = sprint ya parado, no se reanuda (exit 5)
   [[ -e "$STOPF" ]] || return 0
   local r; r=$(head -1 "$STOPF")
@@ -1357,6 +1379,7 @@ merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7�
     id=$($GH pr view "$pr" -R "$REPO" --json id --jq .id 2>/dev/null) && [[ -n "$id" ]] || { queue_release "$pr"; FAIL=pr_ilegible; return 1; }
     # Vigilada antes de emitir la mutación: una señal (SIGTERM) entre la aceptación de GitHub y la lectura de la
     # respuesta deja la PR dentro de la cola, y el trap solo saca las que figuran en QUEUED.
+    pre_send_gate "$pr"
     queue_set "$pr::$s::"
     gql -f query='mutation($id:ID!,$h:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$h}){mergeQueueEntry{id}}}' \
       -f id="$id" -f h="$s" >/dev/null 2>&1 && rc=0
@@ -1389,6 +1412,8 @@ merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7�
   local mrc=0 i q
   # Vigilada mientras dura la orden: con la cola de GitHub activa gh puede encolarla, y una señal antes de decidir
   # la dejaría dentro sin el ejecutor. Se olvida en cuanto se verifica la fusión.
+  pre_send_gate "$pr"
+  SENT_AT="$pr"   # record_merge comprueba la revocación posterior al envío de esta PR
   queue_set "$pr::$s::"
   $GH pr merge "$pr" -R "$REPO" --squash --match-head-commit "$s" >/dev/null 2>&1 || mrc=1
   # Tras un error de gh solo cuenta el estado MERGED: el commit de fusión no se consulta sin una salida 0.
@@ -1440,6 +1465,14 @@ print(n)
 PY
 }
 
+post_send_incident() {  # post_send_incident <pr> <merge_commit> <motivo> → fusión enviada con la autoridad revocada; no revierte
+  halt "$3"
+  ledger event=INCIDENT reason=fusion_con_revocacion pr="$1" merge_commit="$2" cause="$3"
+  ledger event=STOP reason="$3" pr="$1"
+  echo "INCIDENTE: #$1 se fusionó (${2:0:8}) y la autoridad quedó revocada ($3) entre la revalidación y el resultado."
+  echo "No se revierte sola: revisa la fusión y, si procede, revierte a mano. El sprint queda parado."
+  exit 5
+}
 record_merge() {  # record_merge <pr> <tier> <S> <equivalencia> [judge_ref] → ledger, contador, reserva cerrada y CI de main
   # La reserva sigue submitted hasta que el MERGED está en el ledger: una caída en cualquier punto anterior
   # la deja reconciliable, y al reconciliar no se repite un MERGED ya escrito (idempotente por PR y manifiesto).
@@ -1458,6 +1491,10 @@ record_merge() {  # record_merge <pr> <tier> <S> <equivalencia> [judge_ref] → 
   MERGED=$(merged_count); (( DELEGATED )) || grant_set_merged "$MERGED"
   f5 close pr.merge "$1" >/dev/null || anomaly f5_close "$1"
   echo "  MERGED #$1 → ${mc:0:8}"
+  if [[ "${SENT_AT:-}" == "$1" ]]; then
+    SENT_AT=""
+    local rv; rv=$(revocation_now) || post_send_incident "$1" "$mc" "${rv%%:*}"
+  fi
   main_ci_gate "$1" "$mc"
 }
 

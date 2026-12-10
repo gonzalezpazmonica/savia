@@ -789,6 +789,35 @@ PY
   grep -q '"reason":"grant_revocado"' "$MERGE_SPRINT_HOME/ledger.jsonl"
 }
 
+@test "P1-4 revoke tras la última revalidación y antes de enviar gh pr merge: no se envía y se libera la reserva" {
+  mkpr 97 "scripts/z.sh"; review 97 APPROVE correctness
+  plan_and_grant
+  # «pr ready» corre después de live_gate y antes del envío: ahí cae la revocación
+  sed -i "s#^  \"pr ready\"|#  \"pr ready\") bash '$SCRIPT' revoke >/dev/null; exit 0 ;;\n  \"pr readyx\"|#" "$GH"
+  run bash "$SCRIPT" run
+  [ "$status" -eq 5 ]
+  [[ "$output" == *"grant_revocado"* ]]
+  [ ! -e "$FAKE/merged" ]
+  ! grep -q "^pr merge" "$FAKE/calls"
+  grep -q '"reason":"grant_revocado"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+  ! ls "$MERGE_SPRINT_HOME"/reservations/*/pr.merge__97.head 2>/dev/null
+}
+
+@test "P1-4 revoke durante el envío: la fusión ya hecha se registra como incidente, exit 5, sin revertir" {
+  mkpr 98 "scripts/q.sh"; review 98 APPROVE correctness
+  echo "bash '$SCRIPT' revoke" > "$FAKE/98.on_merge"
+  plan_and_grant
+  run bash "$SCRIPT" run
+  [ "$status" -eq 5 ]
+  [ "$(paste -sd, "$FAKE/merged")" = "98" ]
+  [[ "$output" == *"INCIDENTE"* ]]
+  [[ "$output" == *"revisa"* && "$output" == *"revierte"* ]]
+  grep -q '"event":"INCIDENT"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+  grep -q '"event":"MERGED".*"pr":"98"\|"pr":"98".*"event":"MERGED"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+  ! grep -q "revert" "$FAKE/calls"
+  grep -q 'grant_revocado' "$MERGE_SPRINT_HOME/STOP"
+}
+
 @test "AC-18 block: PR reapuntado a otra base para el sprint por anomalía" {
   mkpr 96 "scripts/y.sh"; review 96 APPROVE correctness
   plan_and_grant
