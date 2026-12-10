@@ -57,10 +57,12 @@ contraste con el transcript (si son viables) y revocación inmediata.
 - Tier 1/2 necesita una APPROVE `correctness`. Tier 3 necesita además una APPROVE `security` y la
   selección explícita del PR en la pregunta de autorización (`ack`).
 - Toda fusión del sprint (tiers 1 a 4) exige además APPROVE de un revisor de otro proveedor (Codex, vía
-  `external-review`) sobre el SHA exacto de la cabeza, o sobre un SHA cuyo diff propio sea idéntico byte a
-  byte (equivalencia de §2.6). Decisión de la operadora, 2026-12-10, por pregunta interactiva: «Todos los
-  tiers». Sin APPROVE válido la PR no entra en el plan (motivo `codex_falta` en el ledger) y `run` la
-  aparca (`codex_obsoleto`). El juez Claude no puede sustituirlo ni cubrir un delta no equivalente.
+  `external-review`) sobre el SHA exacto de la cabeza o, en tiers 1 a 3, sobre un SHA equivalente según §2.6
+  (mismo diff propio, salvo registros recalculados y derivados regenerados). Tier 4 exige siempre el SHA
+  exacto. Decisión de la operadora, 2026-12-10, por pregunta interactiva: «Todos los tiers». Sin APPROVE
+  válido la PR no entra en el plan (motivo `codex_falta` en el ledger); `run` la aparca con `codex_falta`
+  si el recibo falta al arrancar y `merge_at` con `codex_obsoleto` si caduca antes de fusionar. El juez
+  Claude no puede sustituirlo ni cubrir un delta no equivalente.
 
 ## Ejecución
 
