@@ -50,6 +50,8 @@ esac
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/curl"
   export PATH="$BATS_TEST_TMPDIR/bin:$PATH"
+  # El hook fija PATH a directorios de confianza (safe-env.sh): sin esto ignora el curl doble.
+  export SAVIA_TRUSTED_BIN_DIRS="$BATS_TEST_TMPDIR/bin:/usr/bin:/bin"
 }
 
 # Misma entrada en el hook y en la función TS. Datos exclusivamente sintéticos.
@@ -82,10 +84,10 @@ invoke_hook() {
   jq -nc --argjson entities "$entities" \
     '{verdict:"BLOCK",entities:$entities}' > "$SH01_RESPONSE"
   jq -nc --arg path "$dest" --arg tool "$tool" \
-    --argjson entities "$entities" '
+    --argjson entities "$entities" --arg sep "${SH01_JOIN-; }" '
       {tool_name:$tool,tool_input:{file_path:$path}}
       | .tool_input[if $tool == "Edit" then "new_string" else "content" end]
-        = ([$entities[].text] | join("; "))
+        = ([$entities[].text] | join($sep))
     ' > "$BATS_TEST_TMPDIR/input.json"
   run bash "$HOOK" < "$BATS_TEST_TMPDIR/input.json"
   # No aceptar falsos verdes por skip temprano, fallback o doble sin ejecutar.
@@ -174,7 +176,9 @@ assert_entity_blocked() {
 @test "S6 negativo: tokens completos legítimos conservan WARN" {
   local entities
   entities=$(legitimate_tokens | jq -c '[.[] | {type:"ORG",text:.}]')
-  invoke_hook "$entities"
+  # Contenido <= 50 caracteres: por encima el hook ejecuta el clasificador local (L10) y, sin él en el
+  # árbol de prueba, falla cerrado; aquí se prueba la lista SH01, no el clasificador.
+  SH01_JOIN="" invoke_hook "$entities"
   assert_warned
 }
 @test "S6 negativo: entidad sin palabras de código conserva BLOCK" {
