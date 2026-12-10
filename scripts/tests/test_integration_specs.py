@@ -149,6 +149,7 @@ def spec_bridge_tls_cert():
     """Bridge uses HTTPS with TLS certificate."""
     import socket
     ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
     with ctx.wrap_socket(socket.socket(), server_hostname=BRIDGE_HOST) as s:
