@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "set_version": 1,
+  "classes_sha256": "317fe475f2b403ad4b10ec5eed9aa10192cb39f661142a2c9b251ad4011d5517",
   "min_control_per_class": 2,
   "weights": {"fn_p0": 10, "fn_p1": 5, "false_alarm": 1, "confirmed_by_operator": false},
   "files": [{"file": "cases-v0001.jsonl", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}],
