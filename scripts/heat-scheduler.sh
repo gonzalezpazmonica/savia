@@ -47,6 +47,11 @@ slices = data.get('slices') if isinstance(data, dict) else None
 if not isinstance(slices, list) or not all(isinstance(s, dict) and 'id' in s for s in slices):
     print('ERROR: expected {\"slices\": [{\"id\": ...}, ...]}', file=sys.stderr)
     sys.exit(2)
+for s in slices:
+    f = s.get('files', [])
+    if not isinstance(f, list) or not all(isinstance(x, str) for x in f):
+        print(f'ERROR: slice {s[\"id\"]}: \"files\" must be a list of strings', file=sys.stderr)
+        sys.exit(2)
 
 for s in slices:
     if 'heat' not in s or not s['heat']:
