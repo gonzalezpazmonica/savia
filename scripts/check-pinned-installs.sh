@@ -210,12 +210,22 @@ function is_shell_word(t) {
 function py_literal_c(rest,    q, body, e) {
   sub(/^-c[[:space:]]+/, "", rest)
   q = substr(rest, 1, 1)
-  if (q == "'") return 1
-  if (q != "\"") return 0
+  if (q != "'" && q != "\"") return 0
   body = substr(rest, 2)
-  e = match(body, /[^\\]"/)
-  if (e) body = substr(body, 1, e)
-  return (body !~ /[$`]/)
+  if (q == "'") {
+    e = index(body, "'")
+    if (e) body = substr(body, 1, e - 1)
+  } else {
+    e = match(body, /[^\\]"/)
+    if (e) body = substr(body, 1, e)
+    if (body ~ /[$`]/) return 0
+  }
+  # Un literal que ejecuta lo recibido por stdin (la descarga) no es seguro:
+  # exec/eval/compile/runpy/subprocess sobre stdin, o ocultando el acceso con
+  # __import__/getattr. Leer stdin como dato (json.load(sys.stdin)) sigue siendo legítimo.
+  if (body ~ /(exec|eval|compile|runpy|subprocess|system|popen)/ &&
+      body ~ /(stdin|fd\/0|open[[:space:]]*\([[:space:]]*0|input[[:space:]]*\(|fileinput|__import__|getattr)/) return 0
+  return 1
 }
 
 # python como consumidor de una descarga: devuelve 1 si ejecuta lo descargado.
