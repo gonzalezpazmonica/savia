@@ -86,7 +86,11 @@ FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.p
 # Output, one per line:
 #   kind     in = resolved inside the workspace root, out = outside
 #   path     relative to the root when "in", absolute when "out"
-#   escape   1 when the lexical path is inside the active tenant but resolves elsewhere
+#   escape   1 when the lexical path is inside the active tenant but resolves
+#            outside realpath(tenants/<active>) (inside or outside the workspace)
+#   cross    slug of ANOTHER tenant when the lexical or the resolved path belongs
+#            to it (also when that tenant dir, or tenants/, is a link elsewhere)
+#   own      1 when the lexical path is in the active tenant and does not escape
 RESOLVED=$(python3 - "$PROJECT_DIR" "$FILE_PATH" "$ACTIVE_TENANT" <<'PY' 2>/dev/null
 import os, sys
 project, raw, active = sys.argv[1], sys.argv[2].replace("\\", "/"), sys.argv[3]
@@ -95,20 +99,36 @@ lexical = os.path.normpath(raw if os.path.isabs(raw) else os.path.join(project, 
 resolved = os.path.realpath(lexical)
 def under(p, base):
     return p == base or p.startswith(base.rstrip("/") + "/")
-lex_roots = {os.path.normpath(project), root}
-lex_in_active = any(under(lexical, os.path.join(b, "tenants", active)) for b in lex_roots)
+def slug_of(p, bases):
+    for b in bases:
+        if p != b and under(p, b):
+            return os.path.relpath(p, b).split(os.sep)[0]
+    return ""
+lex_tenants = {os.path.join(os.path.normpath(project), "tenants"), os.path.join(root, "tenants")}
+tenants_real = os.path.realpath(os.path.join(root, "tenants"))
+active_root = os.path.realpath(os.path.join(root, "tenants", active))
+lex_slug = slug_of(lexical, lex_tenants)
+res_slug = slug_of(resolved, {tenants_real, os.path.join(root, "tenants")})
+if not res_slug and os.path.isdir(tenants_real):
+    for name in sorted(os.listdir(tenants_real)):
+        if name != active and under(resolved, os.path.realpath(os.path.join(tenants_real, name))):
+            res_slug = name
+            break
+cross = lex_slug if lex_slug and lex_slug != active else (res_slug if res_slug != active else "")
+escape = int(lex_slug == active and not under(resolved, active_root))
+own = int(lex_slug == active and not escape)
 if under(resolved, root):
-    rel = os.path.relpath(resolved, root)
-    kind = "in"
-    escape = int(lex_in_active and not under(resolved, os.path.join(root, "tenants", active)))
+    kind, rel = "in", os.path.relpath(resolved, root)
 else:
-    rel, kind, escape = resolved, "out", 0
-print(kind); print(rel); print(escape)
+    kind, rel = "out", resolved
+print(kind); print(rel); print(escape); print(cross); print(own)
 PY
 ) || fail_closed "no se pudo resolver la ruta"
 KIND=$(printf '%s\n' "$RESOLVED" | sed -n 1p)
 NORM_PATH=$(printf '%s\n' "$RESOLVED" | sed -n 2p)
 ESCAPE=$(printf '%s\n' "$RESOLVED" | sed -n 3p)
+CROSS=$(printf '%s\n' "$RESOLVED" | sed -n 4p)
+OWN=$(printf '%s\n' "$RESOLVED" | sed -n 5p)
 [[ -z "$KIND" || -z "$NORM_PATH" ]] && fail_closed "no se pudo resolver la ruta"
 
 block_cross() {
@@ -122,6 +142,16 @@ block_cross() {
 
 # Lexically inside the active tenant but the resolution leaves it (symlink out)
 [[ "$ESCAPE" == "1" ]] && block_cross "symlink-escape" "(fuera del tenant activo)"
+
+# Another tenant by its lexical name or by its real location (also when its dir,
+# or tenants/ itself, is a link to storage outside the workspace)
+[[ -n "$CROSS" ]] && block_cross "cross-tenant" "$CROSS"
+
+# Lexically in the active tenant and resolving inside it (maybe external storage)
+if [[ "$OWN" == "1" ]]; then
+  log_decision "ALLOW" "own-tenant"
+  exit 0
+fi
 
 # Tenant path check FIRST (before the allowlist): a docs/ or scripts/ dir inside
 # another tenant is still that tenant's data. Inside the workspace only the
