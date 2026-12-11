@@ -131,6 +131,12 @@ teardown() { cd /; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"; }
   [ "$status" -ne 0 ]
 }
 
+@test "checkpoint: status con JSON roto propaga el fallo de jq (antes salía 0)" {
+  export SAVIA_CHECKPOINTS="$T/cp"; mkdir -p "$T/cp"; echo '{' > "$T/cp/run1.json"
+  run bash "$REPO_ROOT/scripts/checkpoint.sh" status run1
+  [ "$status" -ne 0 ]
+}
+
 @test "checkpoint: init/update/status legítimos" {
   export SAVIA_CHECKPOINTS="$T/cp"
   bash "$REPO_ROOT/scripts/checkpoint.sh" init run1 spec
@@ -146,6 +152,8 @@ mkrepo() {
   git init -q . ; git config user.email a@b.c; git config user.name t
   echo 1 > a; echo 1 > b; git add a b; git commit -qm init
   CP="$REPO_ROOT/scripts/restore-checkpoint.sh"
+  # Metadatos del checkpoint en el directorio temporal, nunca en el /tmp global.
+  export SAVIA_CHECKPOINT_FILE="$T/savia-checkpoint.json"
 }
 
 @test "restore-checkpoint: restore no hace pop de un stash ajeno más reciente" {
@@ -162,11 +170,21 @@ mkrepo() {
 
 @test "restore-checkpoint: save sin cambios no anuncia éxito ni escribe metadatos" {
   mkrepo
-  rm -f /tmp/savia-checkpoint.json
   run bash "$CP" save desc
   [ "$status" -ne 0 ]
   [[ "$output" != *"Checkpoint saved"* ]]
-  [ ! -f /tmp/savia-checkpoint.json ]
+  [ ! -f "$SAVIA_CHECKPOINT_FILE" ]
+}
+
+@test "restore-checkpoint: los metadatos van a SAVIA_CHECKPOINT_FILE y no tocan el /tmp global" {
+  mkrepo
+  glob=/tmp/savia-checkpoint.json
+  before=$(stat -c '%Y %s' "$glob" 2>/dev/null || echo none)
+  echo cp > a
+  run bash "$CP" save desc
+  [ "$status" -eq 0 ]
+  [ -f "$SAVIA_CHECKPOINT_FILE" ]
+  [ "$(stat -c '%Y %s' "$glob" 2>/dev/null || echo none)" = "$before" ]
 }
 
 # ── spill-save.sh: carrera symlink entre comprobación y apertura ─────────────
