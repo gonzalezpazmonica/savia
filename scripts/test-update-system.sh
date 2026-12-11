@@ -141,8 +141,11 @@ fi
 echo ""
 echo "🧬 install contra remoto git sintético (código de salida y efectos)"
 SCRIPT_UNDER_TEST="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/update.sh"
-SYN_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/update-syn.XXXXXX")"
-trap 'rm -rf "$SYN_ROOT"' EXIT
+source "$(dirname "$SCRIPT_UNDER_TEST")/lib/path-contain.sh"
+SYN_BASE="$(mktemp -d "${TMPDIR:-/tmp}/update-syn.XXXXXX")"
+SYN_ROOT="$SYN_BASE/root"
+mkdir -p "$SYN_ROOT"
+trap 'safe_rm_rf "$SYN_BASE" "$SYN_ROOT"; rmdir "$SYN_BASE" 2>/dev/null || true' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
 export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 
