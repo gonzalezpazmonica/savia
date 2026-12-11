@@ -75,6 +75,14 @@ abs_path() {
 
 ABS=$(abs_path "$PATH_ARG")
 
+# Resolver symlinks antes de clasificar: un enlace dentro del workspace que apunta
+# fuera (p. ej. docs/critical-facts.md -> /ext/x.md) no hereda la confianza del
+# prefijo. realpath -m tolera rutas inexistentes (se normalizan léxicamente).
+if command -v realpath >/dev/null 2>&1; then
+  REAL_ABS=$(realpath -m -- "$ABS" 2>/dev/null) && ABS="$REAL_ABS"
+  REAL_WS=$(realpath -m -- "$WORKSPACE" 2>/dev/null) && WORKSPACE="$REAL_WS"
+fi
+
 resolve_tier() {
   local p="$1"
 
