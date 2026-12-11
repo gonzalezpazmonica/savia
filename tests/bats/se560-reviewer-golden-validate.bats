@@ -11,6 +11,7 @@ import hashlib, json, sys
 d = sys.argv[1]
 classes = {"schema_version": 1, "classes": ["guard-evasion", "missing-negative-case", "gate-not-fail-closed"]}
 json.dump(classes, open(d + "/classes.json", "w"))
+classes_sha = hashlib.sha256(open(d + "/classes.json", "rb").read()).hexdigest()
 def case(i, split, exp="HOLD", cls="guard-evasion"):
     return {"schema_version": 1, "id": "GS-%04d" % i, "input": "diff --git a/x b/x\n+rm -rf \"$V\"",
             "expected": exp, "expected_severity": "P0" if exp == "HOLD" else "",
@@ -19,7 +20,7 @@ def case(i, split, exp="HOLD", cls="guard-evasion"):
 cases = [case(1, "tuning"), case(2, "control"), case(3, "tuning", "PASS")]
 body = "".join(json.dumps(c) + "\n" for c in cases)
 open(d + "/cases-v0001.jsonl", "w").write(body)
-man = {"schema_version": 1, "set_version": 1, "min_control_per_class": 1,
+man = {"schema_version": 1, "set_version": 1, "classes_sha256": classes_sha, "min_control_per_class": 1,
        "weights": {"fn_p0": 10, "fn_p1": 5, "false_alarm": 1, "confirmed_by_operator": False},
        "files": [{"file": "cases-v0001.jsonl", "sha256": hashlib.sha256(body.encode()).hexdigest()}],
        "counts": {"total": 3, "by_split": {"tuning": 2, "control": 1},
@@ -240,4 +241,24 @@ PY
     [ "$status" -ne 0 ] || { echo "acepto pesos: $w"; return 1; }
     teardown
   done
+}
+
+@test "P2 #1803: classes.json pasa por el escáner de confidencialidad" {
+  python3 -I - "$D" <<'PY'
+import json, sys
+p = sys.argv[1] + "/classes.json"; c = json.load(open(p)); c["classes"].append("fuga-ana@example.com"); json.dump(c, open(p, "w"))
+PY
+  run python3 -I "$VAL" --dir "$D"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"classes.json"* ]]
+}
+
+@test "P2 #1803: classes.json queda ligado a la versión del conjunto por hash" {
+  python3 -I - "$D" <<'PY'
+import json, sys
+p = sys.argv[1] + "/classes.json"; c = json.load(open(p)); c["classes"].append("nueva-clase"); json.dump(c, open(p, "w"))
+PY
+  run python3 -I "$VAL" --dir "$D"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"classes.json"* ]]
 }

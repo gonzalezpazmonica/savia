@@ -82,11 +82,15 @@ def main():
     d = Path(args.dir)
     errs, notes = [], []
     try:
-        classes = set(json.loads((d / "classes.json").read_text())["classes"])
+        classes_raw = (d / "classes.json").read_bytes()
+        classes = set(json.loads(classes_raw)["classes"])
         man = json.loads((d / "manifest.json").read_text())
     except (OSError, ValueError, KeyError) as e:
         print(f"ERROR: classes.json o manifest.json ilegible: {e}"); return 1
     scan_private(json.dumps(man, ensure_ascii=False), "manifest.json", errs)
+    scan_private(classes_raw.decode("utf-8", "replace"), "classes.json", errs)
+    if hashlib.sha256(classes_raw).hexdigest() != man.get("classes_sha256"):
+        errs.append("classes.json: hash distinto de manifest.classes_sha256 (la lista de clases va ligada a la versión)")
 
     listed = {f.get("file"): f.get("sha256") for f in man.get("files", [])}
     on_disk = sorted(p.name for p in d.iterdir() if FILE_RE.match(p.name))
