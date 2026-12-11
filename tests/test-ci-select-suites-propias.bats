@@ -210,3 +210,52 @@ commit_all() { git add -A; git commit -q -m cambio; }
   [ "$status" -eq 1 ]
   [[ "$output" == *"FULL"* ]]
 }
+
+# --- Auditoría externa Codex (2026-12-11): selector de CI ---
+
+@test "P1: base válida sin merge-base común pide FULL con código distinto de cero" {
+  echo '# cambio' >> tests/bats/viejo.bats
+  commit_all
+  git checkout -q --orphan huerfana
+  git rm -rf -q --cached . >/dev/null
+  echo otra > otra.txt
+  git add otra.txt
+  git commit -q -m raiz-distinta
+  git checkout -q feat
+  run bash scripts/ci-select-bats.sh --base huerfana
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"FULL"* ]]
+}
+
+@test "P1: el selector rechaza nombres de suite con metacaracteres de shell (pide FULL)" {
+  printf '#!/usr/bin/env bats\n@test "n" { true; }\n' > 'tests/bats/$(toca).bats'
+  commit_all
+  run bash scripts/ci-select-bats.sh --base main
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FULL"* ]]
+  [[ "$output" != *'$(toca)'* ]]
+}
+
+@test "P2: una suite con salto de línea en el nombre no se fragmenta en ci-changed-suites --nul" {
+  nombre=$'tests/hooks/a\nb.bats'
+  printf '#!/usr/bin/env bats\n@test "n" { true; }\n' > "$nombre"
+  commit_all
+  run bash -c 'bash scripts/ci-changed-suites.sh --base main --nul | tr "\0" "|"'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'tests/hooks/a\nb.bats|' ]
+}
+
+@test "P2: el selector no deja pasar una suite de tests/bats con salto de línea (pide FULL)" {
+  nombre=$'tests/bats/a\nb.bats'
+  printf '#!/usr/bin/env bats\n@test "n" { true; }\n' > "$nombre"
+  commit_all
+  run bash scripts/ci-select-bats.sh --base main
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FULL"* ]]
+}
+
+@test "P2: ci-run-suites falla si una suite entregada no existe" {
+  run bash scripts/ci-run-suites.sh absent.bats
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"absent.bats"* ]]
+}
