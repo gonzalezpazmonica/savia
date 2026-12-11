@@ -18,7 +18,6 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -78,8 +77,9 @@ class UpdateRepositoryImplTest {
     @Test
     fun `filename con traversal no trunca un fichero fuera de updates`() {
         val r = repo("DATOS")
-        val err = download(r, "../shared_prefs.xml")
-        assertTrue("debe rechazar el nombre", err != null)
+        // root/cache/updates + ../../shared_prefs.xml = root/shared_prefs.xml (la víctima)
+        val err = download(r, "../../shared_prefs.xml")
+        assertTrue("debe rechazar el nombre con IllegalArgumentException", err is IllegalArgumentException)
         assertEquals("SECRETO", victim.readText())
     }
 
@@ -87,7 +87,7 @@ class UpdateRepositoryImplTest {
     fun `filename con separador o punto-punto se rechaza`() {
         for (bad in listOf("a/b.apk", "..", "../x.apk", "a\\b.apk", "/abs.apk", "", ".", "x\u0000.apk")) {
             val err = download(repo("DATOS"), bad)
-            assertTrue("debe rechazar '$bad'", err != null)
+            assertTrue("debe rechazar '$bad' con IllegalArgumentException, fue $err", err is IllegalArgumentException)
         }
     }
 
@@ -110,6 +110,5 @@ class UpdateRepositoryImplTest {
         val json = """{"version":"1","versionCode":5,"filename":"savia.apk","size":4}"""
         val result = runBlocking { repo(json).checkForUpdate(1) }
         assertEquals("savia.apk", result?.filename)
-        assertFalse(result == null)
     }
 }
