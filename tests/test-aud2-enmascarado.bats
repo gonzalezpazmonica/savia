@@ -148,3 +148,50 @@ MD
   [ "$status" -eq 2 ]
   [ ! -e "$T/out/datos.bin" ]
 }
+
+# --- Ronda 1 de revisión: P1-1 los sustitutos del propio mapa no son fuga ---
+
+# NER simulado: marca PERSON 0,85 cada nombre de la lista, como haría spaCy.
+ner_sim_py() {
+  cat <<'PY'
+import importlib.util, sys, types
+spec = importlib.util.spec_from_file_location("d", sys.argv[1]); d = importlib.util.module_from_spec(spec); spec.loader.exec_module(d)
+NAMES = ["Alice Chen", "Pedro Gomez"]
+class R:
+    def __init__(s, a, b): s.start, s.end, s.entity_type, s.score = a, b, "PERSON", 0.85
+class FakeNer:
+    def analyze(self, text, language, score_threshold):
+        out = []
+        for n in NAMES:
+            i = text.find(n)
+            if i >= 0: out.append(R(i, i + len(n)))
+        return out
+d.ner = FakeNer()
+d.mmap = {"Maria Lopez": "Alice Chen"}; d.rmap = {"Alice Chen": "Maria Lopez"}
+PY
+}
+
+@test "daemon mask: el sustituto del mapa no cuenta como residuo y safe es True" {
+  { ner_sim_py; cat <<'PY'
+r = d.mask("Maria Lopez cerró el sprint")
+assert r["masked"] == "Alice Chen cerró el sprint", r
+assert r["changed"] is True
+assert r["residual"] == [], r
+assert r["safe"] is True, r
+PY
+  } > "$T/t1.py"
+  run python3 -I "$T/t1.py" "$REPO_ROOT/scripts/savia-shield-daemon.py"
+  [ "$status" -eq 0 ]
+}
+
+@test "daemon mask: un nombre real fuera del mapa sigue siendo residuo y safe es False" {
+  { ner_sim_py; cat <<'PY'
+r = d.mask("Maria Lopez habló con Pedro Gomez ayer")
+assert "Pedro Gomez" in r["masked"], r
+assert r["residual"] == ["PERSON"], r
+assert r["safe"] is False, r
+PY
+  } > "$T/t2.py"
+  run python3 -I "$T/t2.py" "$REPO_ROOT/scripts/savia-shield-daemon.py"
+  [ "$status" -eq 0 ]
+}
