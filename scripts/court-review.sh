@@ -29,10 +29,13 @@ UINT_FAIL_RC=2
 
 cmd_check() {
   _require_uint COURT_MAX_LOC "$COURT_MAX_LOC"
-  local loc
-  loc=$(git diff origin/main..HEAD --stat 2>/dev/null | tail -1 | grep -oP '[0-9]+ insertion' | grep -oP '[0-9]+') || loc=0
-  local del
-  del=$(git diff origin/main..HEAD --stat 2>/dev/null | tail -1 | grep -oP '[0-9]+ deletion' | grep -oP '[0-9]+') || del=0
+  # Un git diff fallido (sin origin/main, no es repo) no es «cero LOC»: bloquea.
+  local stat loc del
+  stat=$(git diff origin/main..HEAD --stat 2>/dev/null) \
+    || die "no se pudo calcular el diff contra origin/main"
+  stat=$(tail -1 <<<"$stat")
+  loc=$(grep -oP '[0-9]+(?= insertion)' <<<"$stat") || loc=0
+  del=$(grep -oP '[0-9]+(?= deletion)' <<<"$stat") || del=0
   local total=$((loc + del))
 
   if [[ "$total" -gt "$COURT_MAX_LOC" ]]; then

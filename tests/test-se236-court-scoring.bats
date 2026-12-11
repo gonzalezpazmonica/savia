@@ -64,10 +64,11 @@ SCRIPT="${NIDO}/scripts/court-score-aggregator.sh"
   echo "$output" | python3 -c "import sys,json; d=json.loads(sys.stdin.read()); assert d['bottleneck_judge']=='security-judge', f'Expected security-judge, got {d[\"bottleneck_judge\"]}'"
 }
 
-# ── Test 8: JSONL vacío → PASS por defecto ────────────────────────────────────
-@test "JSONL vacío → veredicto PASS por defecto" {
-  output=$(echo "" | bash "$SCRIPT")
-  echo "$output" | python3 -c "import sys,json; d=json.loads(sys.stdin.read()); assert d['verdict']=='PASS', f'Expected PASS, got {d[\"verdict\"]}'"
+# ── Test 8: JSONL vacío → error (fail-closed), nunca PASS ─────────────────────
+@test "JSONL vacío → exit 3, nunca PASS" {
+  run bash -c "echo '' | bash '$SCRIPT'"
+  [ "$status" -eq 3 ]
+  [[ "$output" != *PASS* ]]
 }
 
 # ── Test 9: COURT_ENERGY_THRESHOLD es configurable ───────────────────────────
@@ -155,8 +156,15 @@ assert 'convergence_score' in d, 'missing convergence_score'
   [[ "$output" == *"fichero no encontrado"* ]]
 }
 
-@test "empty input sigue siendo PASS (regla: sin jueces)" {
+@test "empty stdin → exit 3, nunca PASS (cero informes de jueces no es una revisión)" {
   run bash -c "printf '' | bash '$SCRIPT'"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"verdict": "PASS"'* ]]
+  [ "$status" -eq 3 ]
+  [[ "$output" != *'"verdict": "PASS"'* ]]
+}
+
+@test "empty input file → exit 3, nunca PASS" {
+  : > "$BATS_TEST_TMPDIR/vacio.jsonl"
+  run bash "$SCRIPT" "$BATS_TEST_TMPDIR/vacio.jsonl"
+  [ "$status" -eq 3 ]
+  [[ "$output" != *'"verdict": "PASS"'* ]]
 }
