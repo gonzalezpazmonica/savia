@@ -104,6 +104,13 @@ _update_memory_index() {
     [[ ! -f "$idx_file" ]] && return 0
     [[ -z "$topic_key" || "$topic_key" == "null" ]] && return 0
 
+    # MEMORY.md se carga en el arranque: un campo con \n inyectaría líneas de instrucciones.
+    # Cualquier carácter de control (incluidos \n, \r, ESC, TAB) pasa a espacio.
+    type=$(printf '%s' "$type" | LC_ALL=C tr '\000-\037\177' ' ')
+    title=$(printf '%s' "$title" | LC_ALL=C tr '\000-\037\177' ' ')
+    topic_key=$(printf '%s' "$topic_key" | LC_ALL=C tr '\000-\037\177' ' ')
+    origin=$(printf '%s' "$origin" | LC_ALL=C tr '\000-\037\177' ' ')
+
     local entry="- ${type}: ${title} [${topic_key}] · src:${origin}"
     entry="${entry:0:150}"
     local marker="[${topic_key}]"
