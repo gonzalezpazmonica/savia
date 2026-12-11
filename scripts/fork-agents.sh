@@ -177,9 +177,11 @@ run_agent() {
       claude -p "$(cat "${prompt_file}")" --model "${MODEL}" \
       > "${output_file}" 2>/dev/null || exit_code=$?
   else
-    # Sin claude CLI disponible (entorno de test / CI)
+    # Sin claude CLI no se ejecuta ningun agente: fallo explicito (127),
+    # nunca exito (auditoria externa 2026-12-11).
     echo "[fork-agents: claude CLI no disponible]" > "${output_file}"
-    exit_code=0
+    echo "ERROR: claude CLI no disponible; agente ${idx} no ejecutado" >&2
+    exit_code=127
   fi
 
   local end_ts

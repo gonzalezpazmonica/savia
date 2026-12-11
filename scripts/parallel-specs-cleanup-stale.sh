@@ -85,9 +85,17 @@ is_safe_to_remove() {
   local wt="$1"
   REASON=""
 
-  # Path traversal guard: must be inside WORKTREES_DIR
-  case "${wt}" in
-    "${WORKTREES_DIR}"/*) ;;
+  # Path traversal guard: must be inside WORKTREES_DIR. Symlinks are refused
+  # and the canonical path is checked against the canonical root, so a link
+  # inside WORKTREES_DIR cannot point the removal at a worktree outside it.
+  local wt_real root_real
+  if [[ -L "${wt}" ]]; then
+    REASON="path outside WORKTREES_DIR (symlink refused)"; return 1
+  fi
+  wt_real=$(realpath -e -- "${wt}" 2>/dev/null) || { REASON="path outside WORKTREES_DIR (unresolvable)"; return 1; }
+  root_real=$(realpath -e -- "${WORKTREES_DIR}" 2>/dev/null) || { REASON="path outside WORKTREES_DIR (root unresolvable)"; return 1; }
+  case "${wt_real}" in
+    "${root_real}"/*) ;;
     *) REASON="path outside WORKTREES_DIR"; return 1 ;;
   esac
 
@@ -103,6 +111,16 @@ is_safe_to_remove() {
       REASON="active worker pid=${pid}"; return 1
     fi
   fi
+
+  # Any live process whose cwd is inside the worktree (pidfile is optional
+  # and may be absent; the process table is the source of truth)
+  local pcwd pdir
+  for pdir in /proc/[0-9]*; do
+    pcwd=$(readlink "${pdir}/cwd" 2>/dev/null || true)
+    case "${pcwd}" in
+      "${wt_real}"|"${wt_real}"/*) REASON="active process pid=${pdir#/proc/} in worktree"; return 1 ;;
+    esac
+  done
 
   # Uncommitted changes
   local dirty
@@ -163,9 +181,17 @@ for wt in "${WORKTREES_DIR}"/*/; do
   if is_safe_to_remove "$wt"; then
     stale_count=$((stale_count + 1))
     if [[ "$MODE" == "prune" ]]; then
-      branch=$(worktree_branch "$wt")
+      # Re-validate right before the destructive step (state may have
+      # changed since the first check), and remove by canonical path.
+      if ! is_safe_to_remove "$wt"; then
+        echo "  SKIP (changed since check: ${REASON}): $wt"
+        skipped_count=$((skipped_count + 1))
+        continue
+      fi
+      wt_canon=$(realpath -e -- "$wt")
+      branch=$(worktree_branch "$wt_canon")
       # Run worktree remove (handles git metadata)
-      if git -C "${ROOT}" worktree remove --force "$wt" >/dev/null 2>&1; then
+      if git -C "${ROOT}" worktree remove --force "$wt_canon" >/dev/null 2>&1; then
         # Best-effort: drop the DB sandbox
         if [[ -x "${DB_SANDBOX}" ]]; then
           bash "${DB_SANDBOX}" destroy "$(basename "$wt")" >/dev/null 2>&1 || true

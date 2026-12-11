@@ -178,6 +178,8 @@ SPEC
 
 @test "orchestrator: worker registers pidfile in its worktree and removes it on exit" {
   make_spec "SE-122" "S"
+  mkdir -p "$WT_DIR/spec-SE-122-fixedts"
+  PARALLEL_RUN_TS=fixedts \
   SPEC_WORKER_CMD='cp "$SPEC_WORKER_WORKTREE/.parallel-spec-running.pid" "$SPEC_WORKER_WORKTREE/../pid.copy"' \
     run bash "$SCRIPT" SE-122
   [ "$status" -eq 0 ]
