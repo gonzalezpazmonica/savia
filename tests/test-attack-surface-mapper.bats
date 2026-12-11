@@ -184,3 +184,31 @@ authorize() { printf 'AUTHORIZED\n' | bash "$AUTH" --target "$1"; }
   [ "$status" -eq 1 ]
   [[ "$output" == *"Required before running attack-surface-map.sh"* ]]
 }
+
+# ── Auditoría Codex bc04e00 P1: un fallo o ausencia de herramienta no puede dar rc 0 ──
+
+@test "exit: a selected tool that fails makes the run exit non-zero and the report incomplete" {
+  install_tools
+  printf '#!/usr/bin/env bash\nexit 5\n' > "$B/dnstwist"
+  authorize ejemplo.com >/dev/null
+  run bash "$MAP" --target ejemplo.com --tools subfinder,dnstwist
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"[attack-surface-map] Done."* ]]
+  python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['status']=='incomplete' and d['tool_status']['dnstwist']=='failed' and d['tool_status']['subfinder']=='ok', d" "$(ls "$SEC"/surface-map-ejemplo.com-*.json)"
+}
+
+@test "exit: missing tool and no Docker is a failure, and httpx without input is not a silent skip" {
+  PATH="$B:/usr/bin:/bin" command -v subfinder >/dev/null && skip "subfinder real instalado en el sistema"
+  authorize ejemplo.com >/dev/null
+  PATH="$B:/usr/bin:/bin" run bash "$MAP" --target ejemplo.com --tools subfinder,httpx
+  [ "$status" -ne 0 ]
+  python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['status']=='incomplete' and d['tool_status']['subfinder']=='missing' and d['tool_status']['httpx']!='ok', d" "$(ls "$SEC"/surface-map-ejemplo.com-*.json)"
+}
+
+@test "exit: every tool ok marks the report complete" {
+  install_tools
+  authorize ejemplo.com >/dev/null
+  run bash "$MAP" --target ejemplo.com --tools subfinder,httpx
+  [ "$status" -eq 0 ]
+  python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['status']=='complete', d" "$(ls "$SEC"/surface-map-ejemplo.com-*.json)"
+}

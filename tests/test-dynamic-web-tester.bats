@@ -272,3 +272,45 @@ assert d['nuclei_results'].endswith('nuclei-results.json')
     s03t_run --target http://localhost:19999 --tools nuclei
     [ "$status" -eq 0 ]
 }
+
+# ── Auditoría Codex bc04e00 P1: un fallo o ausencia de herramienta no puede dar rc 0 ──
+
+@test "exit: a selected scanner that fails makes the run exit non-zero, report incomplete" {
+    s03t_sandbox; s03t_authorize localhost
+    printf '#!/usr/bin/env bash\nexit 4\n' > "$SB/bin/sqlmap"
+    s03t_run --target http://localhost:19999 --tools xss,sqli,nuclei
+    [ "$status" -ne 0 ]
+    [[ "$output" != *"[dynamic-web-test] Done."* ]]
+    rep="$(ls "$SB"/output/security/dynamic-test-localhost-*.json)"
+    python3 -c "
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert d['status']=='incomplete', d
+assert d['tool_status']=={'xss':'ok','sqli':'failed','nuclei':'ok'}, d
+" "$rep"
+}
+
+@test "exit: no scanner binary and no docker daemon is a failure with an incomplete report" {
+    s03t_sandbox notools; s03t_authorize localhost
+    s03t_run --target http://localhost:19999
+    [ "$status" -ne 0 ]
+    [ ! -s "$CALLS" ]
+    rep="$(ls "$SB"/output/security/dynamic-test-localhost-*.json)"
+    python3 -c "
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert d['status']=='incomplete' and set(d['tool_status'].values())=={'missing'}, d
+" "$rep"
+}
+
+@test "exit: all scanners ok marks the report complete" {
+    s03t_sandbox; s03t_authorize localhost
+    s03t_run --target http://localhost:19999 --tools nuclei
+    [ "$status" -eq 0 ]
+    rep="$(ls "$SB"/output/security/dynamic-test-localhost-*.json)"
+    python3 -c "
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert d['status']=='complete' and d['tool_status']=={'nuclei':'ok'}, d
+" "$rep"
+}
