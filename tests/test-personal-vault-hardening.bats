@@ -1,0 +1,121 @@
+#!/usr/bin/env bats
+# tests/test-personal-vault-hardening.bats — auditoría externa aud2 personal-vault
+# scripts/vault.sh + vault-ops.sh (N3) y savia-travel.sh sync.
+
+setup() {
+  REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  T="$(mktemp -d)"
+  export HOME="$T/home" VAULT_PATH="$T/vault"
+  export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_NOSYSTEM=1
+  git config --file "$GIT_CONFIG_GLOBAL" user.email t@t.t
+  git config --file "$GIT_CONFIG_GLOBAL" user.name t
+  git config --file "$GIT_CONFIG_GLOBAL" protocol.file.allow always
+  mkdir -p "$HOME" "$T/ws/scripts" "$T/ws/.claude/profiles/users" "$T/ws/.claude/instincts"
+  cp "$REPO/scripts/vault.sh" "$REPO/scripts/vault-ops.sh" "$T/ws/scripts/"
+  VS="$T/ws/scripts/vault.sh"
+}
+
+teardown() { [[ -n "${T:-}" && -d "$T" ]] && rm -r "$T"; return 0; }
+
+mkvault() { git init -q -b main "$VAULT_PATH"; echo a > "$VAULT_PATH/a.txt"; }
+
+@test "sync rechaza un remote no aprobado y no empuja" {
+  mkvault
+  git init -q --bare "$T/remote.git"
+  git -C "$VAULT_PATH" remote add origin "$T/remote.git"
+  run bash "$VS" sync
+  [ "$status" -ne 0 ]
+  [ -z "$(git -C "$T/remote.git" branch --list)" ]
+}
+
+@test "sync empuja a un remote aprobado" {
+  mkvault
+  git init -q --bare "$T/remote.git"
+  git -C "$VAULT_PATH" remote add origin "$T/remote.git"
+  VAULT_APPROVED_REMOTE="$T/remote.git" run bash "$VS" sync
+  [ "$status" -eq 0 ]
+  [ -n "$(git -C "$T/remote.git" branch --list)" ]
+}
+
+@test "init rechaza perfil enlazado fuera del arbol" {
+  mkdir -p "$T/ext"; echo CANARY > "$T/ext/secret.md"
+  ln -s "$T/ext" "$T/ws/.claude/profiles/users/bob"
+  echo "active_slug: bob" > "$T/ws/.claude/profiles/active-user.md"
+  run bash "$VS" init
+  ! grep -rq CANARY "$VAULT_PATH"
+}
+
+@test "init no copia registry.json enlazado" {
+  echo CANARY > "$T/ext.json"
+  ln -s "$T/ext.json" "$T/ws/.claude/instincts/registry.json"
+  run bash "$VS" init
+  ! grep -rq CANARY "$VAULT_PATH"
+}
+
+@test "init con active_slug traversal no copia ni borra el directorio ajeno" {
+  mkdir -p "$T/victim"; echo CANARY > "$T/victim/v.md"
+  echo "active_slug: ../../../../victim" > "$T/ws/.claude/profiles/active-user.md"
+  run bash "$VS" init
+  [ -f "$T/victim/v.md" ]
+  ! grep -rq CANARY "$VAULT_PATH"
+}
+
+@test "restore con active_slug traversal no borra el directorio ajeno" {
+  mkdir -p "$T/victim"; echo CANARY > "$T/victim/v.md"
+  git init -q -b main "$T/src"; mkdir "$T/src/profile" "$T/src/instincts"
+  echo x > "$T/src/profile/x"; echo x > "$T/src/instincts/x"
+  git -C "$T/src" add -A; git -C "$T/src" commit -qm i
+  echo "active_slug: ../../../../victim" > "$T/ws/.claude/profiles/active-user.md"
+  run bash "$VS" restore "$T/src"
+  [ -f "$T/victim/v.md" ]
+}
+
+@test "export devuelve error y no deja salida si openssl falla" {
+  mkvault; mkdir -p "$T/bin"
+  printf '#!/bin/sh\ncat >/dev/null\nexit 9\n' > "$T/bin/openssl"; chmod +x "$T/bin/openssl"
+  PATH="$T/bin:$PATH" run bash "$VS" export "$T/out.enc" <<< "pw"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Exported"* ]]
+  [ ! -e "$T/out.enc" ]
+}
+
+@test "export no pasa la passphrase por argv" {
+  mkvault; mkdir -p "$T/bin"
+  cat > "$T/bin/openssl" <<'SH'
+#!/bin/sh
+echo "$@" > "$ARGV_LOG"
+cat > /dev/null
+: > "$OUT"
+SH
+  chmod +x "$T/bin/openssl"
+  ARGV_LOG="$T/argv" OUT="$T/out.enc" PATH="$T/bin:$PATH" run bash "$VS" export "$T/out.enc" <<< "s3cretpw"
+  [ -f "$T/argv" ]
+  ! grep -q s3cretpw "$T/argv"
+}
+
+@test "sync falla si git commit falla y no informa Committed" {
+  mkvault
+  git -C "$VAULT_PATH" add -A; git -C "$VAULT_PATH" commit -qm base
+  echo b > "$VAULT_PATH/b.txt"
+  printf '#!/bin/sh\nexit 1\n' > "$VAULT_PATH/.git/hooks/pre-commit"; chmod +x "$VAULT_PATH/.git/hooks/pre-commit"
+  run bash "$VS" sync
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Committed"* ]]
+  [ ! -s "$VAULT_PATH/history/sync-log.jsonl" ]
+}
+
+@test "travel sync no escribe el vault en claro en /tmp" {
+  mkvault
+  mkdir -p "$T/bin" "$T/usb"
+  printf '#!/bin/sh\nout=""\nwhile [ $# -gt 0 ]; do [ "$1" = -out ] && out="$2"; shift; done\ncat >/dev/null 2>&1 </dev/null\n[ -n "$out" ] && : > "$out"\nexit 0\n' > "$T/bin/openssl"; chmod +x "$T/bin/openssl"
+  # tar falso que registra si se le pide escribir un fichero en /tmp
+  cat > "$T/bin/tar" <<'SH'
+#!/bin/sh
+for a in "$@"; do case "$a" in /tmp/savia-vault*) echo "$a" >> "$TARLOG";; esac; done
+exec /usr/bin/tar "$@"
+SH
+  chmod +x "$T/bin/tar"
+  TARLOG="$T/tarlog" PATH="$T/bin:$PATH" run bash "$REPO/scripts/savia-travel.sh" sync "$T/usb" pw
+  [ ! -e "$T/tarlog" ]
+  [ ! -e /tmp/savia-vault.tar.gz ]
+}
