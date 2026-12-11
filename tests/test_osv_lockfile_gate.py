@@ -352,7 +352,12 @@ def test_p1_1_linea_base_versionada_cubre_los_avisos_reales_del_2026_11_28():
     deps = osv.parse_lockfile(str(req.relative_to(root)), req.read_text(), sueltos)
     assert not sueltos, f"requirements sin pin `==` en mcp-builder: {sueltos}"
     assert {(n, v) for _, n, v in deps} == {("anthropic", "0.39.0"), ("mcp", "1.30.0")}, sorted(deps)
-    extra = base_ids - ids
+    # Altas posteriores al snapshot, decididas por la operadora y con ámbito de lockfile: solo las tres
+    # de orjson 3.11.9 en Sonora (2026-12-11, caducan el 2026-12-18). Cualquier otra sigue saliendo del snapshot.
+    posteriores = {e["id"] for e in entries if e.get("lockfile") == "projects/savia-sonora/app/uv.lock"
+                   and e["caduca"] == osv.date(2026, 12, 18)}
+    assert posteriores <= {"GHSA-8w9h-qcf8-jg86", "GHSA-xx49-6mph-j9xm", "GHSA-x24x-6cph-g679"}
+    extra = base_ids - ids - posteriores
     assert not extra, f"excepciones que no salen del snapshot del 2026-11-28: {sorted(extra)[:10]}"
 
 
@@ -489,7 +494,7 @@ def test_orjson_sonora_excepcion_versionada_tiene_ambito_y_caduca_el_2026_12_18(
         assert entries[i]["lockfile"] == lock
         assert entries[i]["caduca"] == osv.date(2026, 12, 18)
         assert entries[i]["motivo"].startswith("sin versión corregida:")
-    rep = {"advisories": [{"id": i, "ids": [i], "aliases": [], "severity": "alto", "cvss": 7.5,
+    rep = {"advisories": [{"id": i, "ids": [i], "aliases": [], "severity": "high", "cvss": 7.5,
                            "packages": ["PyPI:orjson@3.11.9"], "lockfiles": [lock]} for i in ids],
            "lockfiles": [{"path": lock, "unpinned": []}]}
     vivo = osv.apply_gate(rep, list(entries.values()), "high", osv.date(2026, 12, 18))

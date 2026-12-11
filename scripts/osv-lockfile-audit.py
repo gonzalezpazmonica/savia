@@ -26,7 +26,8 @@ Sale 1 si queda algún aviso de severidad >= umbral («sin severidad» cuenta
 como alto) que no esté cubierto por una excepción vigente de la línea base.
 Cada excepción lleva `id` (el aviso o uno de sus alias), `motivo` y `caduca`
 (AAAA-MM-DD, vigente hasta ese día incluido); una caducada no cubre nada y
-el aviso vuelve a bloquear. Una línea base ausente, rota o con entradas
+el aviso vuelve a bloquear. `lockfile` (opcional) ata la excepción a una ruta: solo
+cubre el aviso si este aparece únicamente en ese lockfile. Una línea base ausente, rota o con entradas
 incompletas o duplicadas sale 2 (falla cerrado), igual que la red.
 
 Modo offline: `--offline respuesta.json` con la forma
@@ -394,7 +395,9 @@ def build_report(locks: dict[str, set], batch: dict, vulns: dict, queries: list,
                 canon = canonical_id(vuln)
                 label, score = severity_of(vuln)
                 adv = advisories.setdefault(canon, {
-                    "id": canon, "ids": [], "severity": label, "cvss": score, "packages": []})
+                    "id": canon, "ids": [], "severity": label, "cvss": score, "packages": [],
+                    "lockfiles": set()})
+                adv["lockfiles"].add(path)
                 if vid not in adv["ids"]:
                     adv["ids"].append(vid)
                 adv.setdefault("aliases", set()).update(
@@ -418,6 +421,7 @@ def build_report(locks: dict[str, set], batch: dict, vulns: dict, queries: list,
         adv["ids"].sort()
         adv["aliases"] = sorted(adv.get("aliases", set()) - set(adv["ids"]))
         adv["packages"] = sorted(set(adv["packages"]))
+        adv["lockfiles"] = sorted(adv["lockfiles"])
     by_sev: dict[str, int] = {}
     for adv in advisories.values():
         by_sev[adv["severity"]] = by_sev.get(adv["severity"], 0) + 1
@@ -505,6 +509,12 @@ def load_baseline(path: Path, today: date | None = None) -> list[dict]:
             expires = date.fromisoformat(caduca)
         except ValueError as exc:
             raise AuditError(f"excepción {vid}: «caduca» debe ser AAAA-MM-DD ({caduca!r})") from exc
+        scope = None
+        if "lockfile" in e:
+            scope = e["lockfile"]
+            if not isinstance(scope, str) or not scope.strip():
+                raise AuditError(f"excepción {vid}: «lockfile» debe ser una ruta no vacía ({scope!r})")
+            scope = scope.strip()
         motivo = motivo.strip()
         max_days = _check_motivo(vid, motivo)
         if (expires - today).days > max_days:
@@ -513,7 +523,7 @@ def load_baseline(path: Path, today: date | None = None) -> list[dict]:
         if vid in seen:
             raise AuditError(f"excepción {vid}: duplicada")
         seen.add(vid)
-        out.append({"id": vid, "motivo": motivo, "caduca": expires})
+        out.append({"id": vid, "motivo": motivo, "caduca": expires, "lockfile": scope})
     return out
 
 
@@ -564,6 +574,12 @@ def unpinned_id(path: str, req: str) -> str:
     return f"unpinned:{path}:{req}"
 
 
+def _in_scope(exc: dict, adv: dict) -> bool:
+    """Una excepción con `lockfile` solo cubre el aviso si aparece únicamente en ese lockfile."""
+    scope = exc.get("lockfile")
+    return scope is None or set(adv.get("lockfiles", [])) == {scope}
+
+
 def apply_gate(rep: dict, exceptions: list[dict], fail_on: str, today: date, ratchet: dict | None = None) -> dict:
     threshold = FAIL_ON_RANK[fail_on]
     by_id = {e["id"]: e for e in exceptions}
@@ -572,7 +588,8 @@ def apply_gate(rep: dict, exceptions: list[dict], fail_on: str, today: date, rat
     for adv in rep["advisories"]:
         if _gate_rank(adv["severity"]) < threshold:
             continue
-        matches = [by_id[i] for i in sorted({adv["id"], *adv["ids"], *adv.get("aliases", [])}) if i in by_id]
+        matches = [by_id[i] for i in sorted({adv["id"], *adv["ids"], *adv.get("aliases", [])}) if i in by_id
+                   and _in_scope(by_id[i], adv)]
         used.update(m["id"] for m in matches)
         live = [m for m in matches if m["caduca"] >= today]
         row = {"id": adv["id"], "severity": adv["severity"], "cvss": adv["cvss"], "packages": adv["packages"]}
