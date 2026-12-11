@@ -364,53 +364,61 @@ def vacuity_scan(root):
 # SE-468 AC5: vacuidad de gates de workflow. El paso decisivo de un gate registrado en
 # scripts/lib/workflow-gates.tsv (workflow, gate, paso, comprobador) debe existir, no estar
 # enmascarado (|| true, continue-on-error, if: false) y su comprobador debe tener un .bats.
-_MASK = re.compile(r"\|\|\s*(true|:|echo\b|exit\s+0)|continue-on-error:\s*true|^\s*if:\s*(false|\$\{\{\s*false\s*\}\})\s*$", re.M)
+_RUN_MASK = re.compile(r"\|\|\s*(true|:|echo\b|exit\s+0)")
 
-def _wf_steps(text):
-    steps, cur = [], None
-    for line in text.splitlines():
-        m = re.match(r"^(\s*)-\s+name:\s*(.+?)\s*$", line)
+def _expr(v):
+    """Devuelve (es_expresion, interior en minúsculas) de un valor escalar YAML ya parseado."""
+    if isinstance(v, str):
+        t = v.strip()
+        m = re.fullmatch(r"\$\{\{(.*)\}\}", t, re.S)
         if m:
-            cur = {"name": m.group(2).strip("'\""), "indent": len(m.group(1)), "body": []}
-            steps.append(cur)
-        elif cur is not None:
-            if line.strip() and len(line) - len(line.lstrip()) <= cur["indent"] and not line.lstrip().startswith("#"):
-                cur = None
-            else:
-                cur["body"].append(line)
-    return steps
+            return True, m.group(1).strip().lower()
+        return False, t.lower()
+    return False, v
 
-_JOB_MASK = re.compile(r"^\s*(continue-on-error:\s*(true|['\"]true['\"]|\$\{\{.*)|if:\s*(false|['\"]false['\"]|\$\{\{\s*false\s*\}\}))\s*$", re.I)
+def _coe_masked(v):
+    """continue-on-error enmascara si su VALOR YAML es verdadero (bool, "true" en cualquier
+    caja) o una expresión no resoluble estáticamente a falso (falla cerrado)."""
+    if v is None:
+        return False
+    if isinstance(v, bool):
+        return v
+    isx, t = _expr(v)
+    if isx:
+        return t not in ("false", "!true", "0")
+    return t == "true"
 
-def _job_masked(text, step_name):
-    """True si el job que contiene el paso tiene continue-on-error o if: false propios."""
-    lines = text.splitlines()
-    sidx = next((i for i, l in enumerate(lines) if re.match(r"^\s*-\s+name:\s*['\"]?" + re.escape(step_name) + r"['\"]?\s*$", l)), None)
-    if sidx is None:
+def _if_masked(v):
+    """if enmascara si su VALOR YAML es falso (bool False, "false" en cualquier caja, ${{ false }})."""
+    if v is None:
         return False
-    jobs_i = next((i for i, l in enumerate(lines) if re.match(r"^jobs:\s*$", l)), None)
-    if jobs_i is None or sidx < jobs_i:
-        return False
-    jindent = None
-    for l in lines[jobs_i + 1:]:
-        if l.strip() and not l.lstrip().startswith("#"):
-            jindent = len(l) - len(l.lstrip()); break
-    if jindent is None:
-        return False
-    start = max((i for i in range(jobs_i + 1, sidx + 1)
-                 if lines[i].strip() and len(lines[i]) - len(lines[i].lstrip()) == jindent
-                 and not lines[i].lstrip().startswith("#")), default=None)
-    if start is None:
-        return False
-    for l in lines[start + 1:]:
-        if not l.strip() or l.lstrip().startswith("#"):
-            continue
-        ind = len(l) - len(l.lstrip())
-        if ind <= jindent:
-            break
-        if ind == jindent + 2 and _JOB_MASK.match(l):
-            return True
-    return False
+    if isinstance(v, bool):
+        return v is False
+    _, t = _expr(v)
+    return t in ("false", "!true")
+
+def _wf_load(text):
+    """Parsea el workflow como YAML; devuelve (jobs, error). Un YAML ilegible falla cerrado."""
+    try:
+        import yaml
+    except ImportError:
+        return None, "PyYAML no disponible: no se puede analizar el workflow"
+    try:
+        doc = yaml.safe_load(text)
+    except Exception as e:
+        return None, f"workflow no parseable como YAML: {str(e).splitlines()[0] if str(e) else e}"
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    if not isinstance(jobs, dict):
+        return None, "workflow sin jobs"
+    return jobs, None
+
+def _wf_steps(jobs, step_name):
+    """[(job, step)] de los pasos cuyo name coincide."""
+    out = []
+    for job in jobs.values():
+        if isinstance(job, dict) and isinstance(job.get("steps"), list):
+            out += [(job, st) for st in job["steps"] if isinstance(st, dict) and str(st.get("name", "")).strip() == step_name]
+    return out
 
 def workflow_gates_scan(root, registry=None):
     reg = registry or os.path.join(root, "scripts", "lib", "workflow-gates.tsv")
@@ -441,14 +449,17 @@ def workflow_gates_scan(root, registry=None):
         m = re.search(r"^name:\s*(.+?)\s*$", text, re.M)
         if not m or m.group(1).strip("'\"") != gate:
             bad("W1", "el name: del workflow no es el gate registrado"); continue
-        match = [st for st in _wf_steps(text) if st["name"] == step]
+        jobs, err = _wf_load(text)
+        if err:
+            bad("W1", err); continue
+        match = _wf_steps(jobs, step)
         if len(match) != 1:
             bad("W1", f"paso decisivo «{step}» no encontrado una vez"); continue
-        body = "\n".join(match[0]["body"])
-        body = "\n".join(l for l in body.splitlines() if not l.lstrip().startswith("#"))
-        if _MASK.search(body):
+        job, st = match[0]
+        body = "\n".join(l for l in str(st.get("run", "")).splitlines() if not l.lstrip().startswith("#"))
+        if _RUN_MASK.search(body) or _coe_masked(st.get("continue-on-error")) or _if_masked(st.get("if")):
             bad("W2", f"paso decisivo «{step}» enmascarado (|| true, continue-on-error o if: false)"); continue
-        if _job_masked(text, step):
+        if _coe_masked(job.get("continue-on-error")) or _if_masked(job.get("if")):
             bad("W2", f"el job del paso decisivo «{step}» está enmascarado (continue-on-error o if: false a nivel de job)"); continue
         if checker not in body:
             bad("W2", f"paso decisivo «{step}» no invoca {checker}"); continue
