@@ -20,7 +20,7 @@ set -uo pipefail
 #   0  ok (verdict in JSON; PASS|WARN|VETO is in the JSON, not in exit code)
 #   2  usage / args invalid
 #   3  judge file missing or unreadable
-#   4  malformed judge JSON
+#   4  malformed judge JSON, or no usable numeric score among the judges
 #
 # Verdict logic:
 #   - VETO if ANY judge has veto:true with confidence ≥ 0.8
@@ -312,11 +312,22 @@ for i in 0 1 2 3; do
   if [[ "$score" == "null" || -z "$score" ]]; then
     continue
   fi
+  # Solo cuentan scores numéricos finitos; texto u otra cosa no es un score.
+  if ! [[ "$score" =~ ^-?[0-9]+(\.[0-9]+)?$ ]]; then
+    continue
+  fi
   sum=$(awk -v s="$sum" -v x="$score" 'BEGIN { printf "%.0f", s + x }')
   ((count++))
 done
 
 if [[ "$count" -eq 0 ]]; then
+  # Fail-closed: sin ningún score utilizable no hay consenso que evaluar.
+  # Antes quedaba consensus=null y el veredicto inicial PASS no cambiaba.
+  # Un veto con confianza ≥ 0.8 sigue emitiendo VETO (es un veredicto válido).
+  if [[ "$veto_triggered" != "true" ]]; then
+    echo "ERROR: no usable judge scores (0 numeric scores) — verdict not evaluable" >&2
+    exit 4
+  fi
   consensus="null"
 else
   consensus=$(awk -v s="$sum" -v c="$count" 'BEGIN { printf "%.0f", s / c }')
