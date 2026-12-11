@@ -110,3 +110,24 @@ teardown() {
   run bash "$SCRIPT" --url "$FAKE_URL"
   [[ "$status" == "0" || "$status" == "1" || "$status" == "2" ]]
 }
+
+# ── Auditoría Codex bc04e00: contrato JSON del veredicto ────────────────────
+
+@test "negative: unreachable URL json emits verdict=FAIL (the hook reads verdict)" {
+  run bash "$SCRIPT" --url "$FAKE_URL" --json
+  [ "$status" -eq 2 ]
+  v=$(echo "$output" | python3 -c "import json,sys; print(json.load(sys.stdin).get('verdict','MISSING'))")
+  [ "$v" = "FAIL" ]
+}
+
+@test "negative: failing json output does not offer the switchover" {
+  run bash "$SCRIPT" --url "$FAKE_URL" --json
+  [ "$status" -eq 2 ]
+  echo "$output" | python3 -c "import json,sys; d=json.load(sys.stdin); assert 'switchover' not in d, d"
+}
+
+@test "contract: emergency hook parses the real checker output as FAIL, not UNKNOWN" {
+  RESULT=$(bash "$SCRIPT" --url "$FAKE_URL" --json 2>/dev/null)
+  V=$(printf '%s' "$RESULT" | grep -oE '"verdict"[[:space:]]*:[[:space:]]*"[A-Z]+"' | head -1 | grep -oE '[A-Z]+')
+  [ "$V" = "FAIL" ]
+}
