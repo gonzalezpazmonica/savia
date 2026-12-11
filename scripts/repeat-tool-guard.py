@@ -67,23 +67,33 @@ def run_pre(args, exclude: set) -> int:
         import fcntl
     except ImportError:  # sin flock el modo bloqueante no es fiable: no bloquear
         return 0
-    os.makedirs(args.state_dir, exist_ok=True)
     base = os.path.join(args.state_dir, f"{safe_name(args.session)}.pre")
     canonical = canonicalize_args(normalize_bash_args(args.tool, args.args))
     key = args.agent or "-"
     now = time.time()
-    with open(base + ".lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        state = load_state(base + ".json")
-        chain = state.get(key) or {}
-        same = (
-            chain.get("tool") == args.tool
-            and chain.get("canonical") == canonical
-            and now - chain.get("ts", 0) <= args.window
+    try:
+        os.makedirs(args.state_dir, exist_ok=True)
+        with open(base + ".lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state = load_state(base + ".json")
+            chain = state.get(key) or {}
+            same = (
+                chain.get("tool") == args.tool
+                and chain.get("canonical") == canonical
+                and now - chain.get("ts", 0) <= args.window
+            )
+            count = chain.get("count", 0) + 1 if same else 1
+            state[key] = {"tool": args.tool, "canonical": canonical, "count": count, "ts": now}
+            if not save_state(base + ".json", state):
+                raise OSError("no se pudo escribir el estado")
+    except Exception as exc:  # fail-closed: sin contador persistido no hay guard
+        print(
+            "\n[loop-guard] BLOQUEADO: no puedo guardar el estado del contador de repeticiones "
+            f"({type(exc).__name__}: {exc}). Sin estado el guard no puede limitar bucles; "
+            "escala al padre (Handback, SE-332) o repara el directorio de estado.\n",
+            file=sys.stderr,
         )
-        count = chain.get("count", 0) + 1 if same else 1
-        state[key] = {"tool": args.tool, "canonical": canonical, "count": count, "ts": now}
-        save_state(base + ".json", state)
+        return 2
     if count >= args.block_at:
         print(build_block_message(args.tool, count, args.preview, canonical), file=sys.stderr)
         return 2
@@ -131,15 +141,17 @@ def load_state(path: str) -> dict:
         return {}
 
 
-def save_state(path: str, state: dict) -> None:
+def save_state(path: str, state: dict) -> bool:
+    """Persiste el estado; devuelve False si no pudo (el modo pre lo trata como fallo cerrado)."""
     tmp = f"{path}.tmp"
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(state, fh, ensure_ascii=False)
         os.replace(tmp, path)
+        return True
     except OSError:
-        pass
+        return False
 
 
 def build_reminder(tool: str, count: int, preview: int, canonical: str) -> str:
