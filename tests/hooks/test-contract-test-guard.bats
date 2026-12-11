@@ -160,23 +160,66 @@ run_with_branch() {
   export SAVIA_TEST_MODE=1  # restore
 }
 
-# Empty allowlist
-@test "missing allowlist file passes everything (no-op fallback)" {
-  TMPL=$(mktemp -d)/empty-allowlist.txt
-  input=$(make_input "Edit" "tests/hooks/test-block-force-push.bats")
+# Allowlist ausente o vacía en rama agent/*: fail-closed (auditoría 2026-12-11)
+@test "missing allowlist file BLOCKS on agent/* (fail-closed)" {
+  TMPL=$(mktemp -d)/missing-allowlist.txt
+  input=$(make_input "Edit" "scripts/anything.sh")
   result=$(SAVIA_CONTRACT_ALLOWLIST="$TMPL" _SAVIA_INTERNAL_TEST_BRANCH="agent/test" \
+    bash -c "echo '$input' | bash '$HOOK'" 2>&1; echo "EXIT=$?")
+  rm -rf "$(dirname "$TMPL")"
+  [[ "$result" == *"EXIT=2"* ]]
+}
+
+@test "empty allowlist file BLOCKS on agent/* (fail-closed)" {
+  TMPL=$(mktemp); : > "$TMPL"
+  input=$(make_input "Edit" "scripts/anything.sh")
+  result=$(SAVIA_CONTRACT_ALLOWLIST="$TMPL" _SAVIA_INTERNAL_TEST_BRANCH="agent/test" \
+    bash -c "echo '$input' | bash '$HOOK'" 2>&1; echo "EXIT=$?")
+  rm -f "$TMPL"
+  [[ "$result" == *"EXIT=2"* ]]
+}
+
+@test "missing allowlist does not block on main" {
+  TMPL=$(mktemp -d)/missing-allowlist.txt
+  input=$(make_input "Edit" "scripts/anything.sh")
+  result=$(SAVIA_CONTRACT_ALLOWLIST="$TMPL" _SAVIA_INTERNAL_TEST_BRANCH="main" \
     bash -c "echo '$input' | bash '$HOOK'" 2>&1; echo "EXIT=$?")
   rm -rf "$(dirname "$TMPL")"
   [[ "$result" == *"EXIT=0"* ]]
 }
 
-@test "empty allowlist file passes everything (no-op fallback)" {
-  TMPL=$(mktemp); : > "$TMPL"
-  input=$(make_input "Edit" "tests/hooks/test-block-force-push.bats")
-  result=$(SAVIA_CONTRACT_ALLOWLIST="$TMPL" _SAVIA_INTERNAL_TEST_BRANCH="agent/test" \
-    bash -c "echo '$input' | bash '$HOOK'" 2>&1; echo "EXIT=$?")
-  rm -f "$TMPL"
-  [[ "$result" == *"EXIT=0"* ]]
+@test "malformed JSON BLOCKS on agent/* (fail-closed)" {
+  run run_with_branch "agent/test" "not json {"
+  [ "$status" -eq 2 ]
+}
+
+@test "missing jq BLOCKS on agent/* with exit 2 (not 1)" {
+  local bin; bin=$(mktemp -d)
+  for c in git cat dirname bash env; do ln -s "$(command -v $c)" "$bin/$c"; done
+  local input; input=$(make_input "Edit" "scripts/anything.sh")
+  result=$(PATH="$bin" _SAVIA_INTERNAL_TEST_BRANCH="agent/test" \
+    "$(command -v bash)" -c "echo '$input' | '$(command -v bash)' '$HOOK'" 2>&1; echo "EXIT=$?")
+  rm -rf "$bin"
+  [[ "$result" == *"EXIT=2"* ]]
+}
+
+# Traversal real: tests/../ y ./ no deben esquivar ni inventar coincidencias
+@test "traversal to sealed test via tests/hooks/../hooks/ is blocked" {
+  input=$(make_input "Edit" "tests/hooks/../hooks/test-block-force-push.bats")
+  run run_with_branch "agent/test" "$input"
+  [ "$status" -eq 2 ]
+}
+
+@test "traversal ./tests//hooks/./test file is blocked" {
+  input=$(make_input "Edit" "./tests//hooks/./test-block-force-push.bats")
+  run run_with_branch "agent/test" "$input"
+  [ "$status" -eq 2 ]
+}
+
+@test "tests/../src/x.py (real traversal into non-sealed path) passes" {
+  input=$(make_input "Edit" "tests/../src/x.py")
+  run run_with_branch "agent/test" "$input"
+  [ "$status" -eq 0 ]
 }
 
 # Self-test

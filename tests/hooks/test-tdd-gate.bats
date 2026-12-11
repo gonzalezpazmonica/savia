@@ -168,3 +168,51 @@ run_hook_from_other_repo() {
   [ "$status" -eq 2 ]
 }
 
+
+# ── Auditoría externa 2026-12-11: bypass por ruta, extensión, homónimo y JSON roto ──
+
+@test "BLOCKS tests/../src/unsafe.py (traversal must not match the tests/ exclusion)" {
+  run_hook '{"tool_name":"Write","tool_input":{"file_path":"tests/../src/unsafe.py","content":"x"}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "BLOCKS absolute path with .. through a tests dir" {
+  run_hook "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$TEST_TMPDIR/tests/../src/unsafe.py\",\"content\":\"x\"}}"
+  [ "$status" -eq 2 ]
+}
+
+@test "BLOCKS uppercase extension unsafe.PY" {
+  run_hook "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$TEST_TMPDIR/src/unsafe.PY\",\"content\":\"x\"}}"
+  [ "$status" -eq 2 ]
+}
+
+@test "BLOCKS production extension outside the old list (unsafe.c)" {
+  run_hook "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$TEST_TMPDIR/src/unsafe.c\",\"content\":\"x\"}}"
+  [ "$status" -eq 2 ]
+}
+
+@test "BLOCKS pkgA/service.py when only pkgB has test_service.py (homonym)" {
+  mkdir -p "$TEST_TMPDIR/pkgA" "$TEST_TMPDIR/pkgB/tests"
+  touch "$TEST_TMPDIR/pkgA/service.py" "$TEST_TMPDIR/pkgB/tests/test_service.py"
+  run_hook "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$TEST_TMPDIR/pkgA/service.py\",\"old_string\":\"a\",\"new_string\":\"b\"}}"
+  [ "$status" -eq 2 ]
+}
+
+@test "passes pkgA/service.py when pkgA/tests has its own test_service.py" {
+  mkdir -p "$TEST_TMPDIR/pkgA/tests" "$TEST_TMPDIR/pkgB/tests"
+  touch "$TEST_TMPDIR/pkgA/service.py" "$TEST_TMPDIR/pkgA/tests/test_service.py" "$TEST_TMPDIR/pkgB/tests/test_service.py"
+  run_hook "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$TEST_TMPDIR/pkgA/service.py\",\"old_string\":\"a\",\"new_string\":\"b\"}}"
+  [ "$status" -eq 0 ]
+}
+
+@test "passes src/pkgA/service.py with tests/pkgA/test_service.py (mirrored layout)" {
+  mkdir -p "$TEST_TMPDIR/src/pkgA" "$TEST_TMPDIR/tests/pkgA"
+  touch "$TEST_TMPDIR/src/pkgA/service.py" "$TEST_TMPDIR/tests/pkgA/test_service.py"
+  run_hook "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$TEST_TMPDIR/src/pkgA/service.py\",\"old_string\":\"a\",\"new_string\":\"b\"}}"
+  [ "$status" -eq 0 ]
+}
+
+@test "malformed JSON blocks with exit 2 (fail-closed)" {
+  run_hook 'not valid json'
+  [ "$status" -eq 2 ]
+}

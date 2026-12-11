@@ -124,9 +124,11 @@ teardown() {
   echo '{"tool_name":"Edit","tool_input":{}}' | bash "$SCRIPT"
 }
 
-@test "edge: malformed JSON handled gracefully" {
+@test "edge: malformed JSON is blocked fail-closed (exit 2)" {
   cd "$BATS_TEST_DIRNAME/.."
-  echo 'not valid json' | bash "$SCRIPT"
+  run bash -c "echo 'not valid json' | bash '$SCRIPT'"
+  [[ "$status" -eq 2 ]]
+  [[ "$output" == *"TDD GATE"* ]]
 }
 
 @test "skip: minimal profile skips the gate" {
