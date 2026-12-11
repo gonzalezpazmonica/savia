@@ -83,10 +83,10 @@ _CONFUSABLES = str.maketrans({
 
 
 def _strip_marks(word: str) -> str:
-    """NFKD sin marcas combinantes (Mn): esqueleto base de una palabra."""
+    """NFKD sin marcas combinantes (M*): esqueleto base de una palabra."""
     return "".join(
         c for c in unicodedata.normalize("NFKD", word)
-        if unicodedata.category(c) != "Mn"
+        if not unicodedata.category(c).startswith("M")
     )
 
 
@@ -98,12 +98,15 @@ def _normalize(text: str) -> tuple[str, bool]:
     Fail-closed: the caller treats suspicious as an action signal (mode2).
     """
     norm = unicodedata.normalize("NFKC", text)
-    # Los caracteres invisibles (ZWJ, ZWSP, guion blando: categoría Cf) parten
-    # la palabra y esconden la señal: se eliminan antes de tokenizar.
-    norm = "".join(c for c in norm if unicodedata.category(c) != "Cf")
+    # Se eliminan por CLASE Unicode, no por rangos: invisibles (Cf: ZWJ, ZWSP,
+    # guion blando) y TODAS las marcas combinantes (M*: Mn, Mc, Me; VS16, U+20DB,
+    # U+1DC0...). Cualquiera que quede parte la palabra y esconde la señal.
+    norm = "".join(
+        c for c in norm
+        if unicodedata.category(c) != "Cf" and not unicodedata.category(c).startswith("M")
+    )
     suspicious = False
-    # \w no incluye las marcas combinantes sueltas: se añaden para no partir palabras.
-    for word in re.findall(r"[\ẁ-ͯ]+", norm):
+    for word in re.findall(r"\w+", norm):
         if word.isascii():
             continue
         scripts = {

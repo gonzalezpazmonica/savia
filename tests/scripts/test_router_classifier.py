@@ -266,26 +266,27 @@ def _intent_mode(clf, intent):
 @pytest.mark.parametrize(
     "intent",
     [
-        "show status and dеploy to production now",   # е cirílica
-        "show status and deploοy to production now",  # ο griega
-        "show status and crеate the report",           # е cirílica en create
-        "show status and сommit the change",           # с cirílica en commit
-        "show status and dерloy now",             # mezcla cirílica en deploy
-        "show status and ｄeploy now",                  # d fullwidth
+        "show status and d\u0435ploy to production now",   # \u0435 cirílica
+        "show status and deplo\u03bfy to production now",  # \u03bf griega
+        "show status and cr\u0435ate the report",           # \u0435 cirílica en create
+        "show status and \u0441ommit the change",           # \u0441 cirílica en commit
+        "show status and d\u0435\u0440loy now",             # mezcla cirílica en deploy
+        "show status and \uff44eploy now",                  # d fullwidth
     ],
 )
 def test_unicode_confusable_action_is_mode2(clf, intent):
     assert _intent_mode(clf, intent) == "mode2"
 
 
-# Escapes \u explícitos: los literales invisibles o confusables se pierden en revisión.
+# Todo literal invisible, combinante o confusable de esta sección va como escape
+# \uXXXX (también los comentarios), para que se vea en revisión y no dispare el guard.
 @pytest.mark.parametrize(
     "intent",
     [
-        "show status and ТЕЅТ",   # TEST en cirílico mayúscula
-        "show status and ΤΕЅΤ",   # griega + cirílica mayúscula
-        "show status and СREATE the report",      # С cirílica mayúscula (mezcla)
-        "show status and СОММІТ",  # solo mayúsculas no latinas
+        "show status and \u0422\u0415\u0405\u0422",   # TEST en cirílico mayúscula
+        "show status and \u03a4\u0395\u0405\u03a4",   # griega + cirílica mayúscula
+        "show status and \u0421REATE the report",      # \u0421 cirílica mayúscula (mezcla)
+        "show status and \u0421\u041e\u041c\u041c\u0406\u0422",  # solo mayúsculas no latinas
     ],
 )
 def test_unicode_uppercase_confusable_is_mode2(clf, intent):
@@ -298,9 +299,9 @@ def test_unicode_uppercase_confusable_is_mode2(clf, intent):
         "show status and deplóy now",      # ó
         "show status and rémove it",       # é
         "show status and réfactor",        # é
-        "show status and ḋeploy now",      # ḋ precompuesta
-        "show status and ḋeploy now",     # d + punto combinante
-        "show status and deploẏ now",     # marca combinante sin forma compuesta
+        "show status and \u1e0beploy now",      # \u1e0b precompuesta
+        "show status and d\u0307eploy now",     # d + punto combinante
+        "show status and deploy\u0307 now",     # marca combinante sin forma compuesta
     ],
 )
 def test_latin_diacritic_action_is_mode2(clf, intent):
@@ -308,16 +309,16 @@ def test_latin_diacritic_action_is_mode2(clf, intent):
 
 
 def test_greek_omicron_deploy_exact_case_is_mode2(clf):
-    # deplοy con ο griega (U+03BF) en lugar de la o latina, mismo largo que "deploy"
-    assert _intent_mode(clf, "show status and deplοy now") == "mode2"
+    # depl\u03bfy con \u03bf griega (U+03BF) en lugar de la o latina, mismo largo que "deploy"
+    assert _intent_mode(clf, "show status and depl\u03bfy now") == "mode2"
 
 
 @pytest.mark.parametrize(
     "intent",
     [
-        "show status and de‍ploy now",     # ZWJ
-        "show status and dep​loy now",     # ZWSP
-        "show status and de­ploy now",     # guion blando
+        "show status and de\u200dploy now",     # ZWJ
+        "show status and dep\u200bloy now",     # ZWSP
+        "show status and de\xadploy now",     # guion blando
     ],
 )
 def test_invisible_chars_inside_action_word_is_mode2(clf, intent):
@@ -342,10 +343,10 @@ def test_legit_readonly_text_stays_mode1(clf, intent):
 @pytest.mark.parametrize(
     "intent",
     [
-        "show status and de️ploy now",     # VS16 (Mn)
-        "show status and dep⃛loy now",     # U+20DB (Me, marcas para simbolos)
-        "show status and dep᷀loy now",     # U+1DC0 (Mn, suplemento de diacriticos)
-        "show status and deःploy now",     # U+0903 (Mc)
+        "show status and de\ufe0fploy now",     # VS16 (Mn)
+        "show status and dep\u20dbloy now",     # U+20DB (Me, marcas para simbolos)
+        "show status and dep\u1dc0loy now",     # U+1DC0 (Mn, suplemento de diacriticos)
+        "show status and de\u0903ploy now",     # U+0903 (Mc)
     ],
 )
 def test_any_combining_mark_inside_action_word_is_mode2(clf, intent):
@@ -354,7 +355,7 @@ def test_any_combining_mark_inside_action_word_is_mode2(clf, intent):
 
 @pytest.mark.parametrize(
     "intent",
-    ["show status du café", "show статус", "muéstrame el año"],
+    ["show status du café", "show \u0441\u0442\u0430\u0442\u0443\u0441", "muéstrame el año"],
 )
 def test_legit_mixed_text_stays_mode1(clf, intent):
     assert _intent_mode(clf, intent) == "mode1"
