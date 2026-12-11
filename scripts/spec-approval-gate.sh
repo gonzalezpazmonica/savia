@@ -14,7 +14,7 @@
 #   - Para cada script/agent/skill modificado o añadido, busca referencia
 #     a SPEC-XXX o SE-XXX en header/ruta/frontmatter.
 #   - Si el spec referenciado existe en docs/propuestas/ con status
-#     distinto de APPROVED/ACCEPTED/Implemented → FAIL.
+#     distinto de APPROVED/IMPLEMENTING/IMPLEMENTED → FAIL.
 #   - Si el archivo referencia spec PROPOSED, bloquea commit.
 #
 # Usage:
@@ -42,8 +42,10 @@ AGAINST="main"
 JSON=0
 ALLOW_LIST=()
 
-APPROVED_STATUSES=("APPROVED" "ACCEPTED" "IMPLEMENTING" "IN_PROGRESS"
-                   "Implemented" "IMPLEMENTED" "DONE" "Done")
+# Solo estados canonicos (spec-lifecycle.sh CANONICAL_STATUSES) que implican una
+# aprobacion previa: APPROVED y sus sucesores IMPLEMENTING/IMPLEMENTED. Los
+# alias no canonicos (ACCEPTED, IN_PROGRESS, DONE...) no acreditan aprobacion.
+APPROVED_STATUSES=("APPROVED" "IMPLEMENTING" "IMPLEMENTED")
 
 usage() {
   cat <<EOF
@@ -74,17 +76,21 @@ done
 
 # Collect files to audit
 FILES=()
+ENUM_RE='^(scripts/|\.opencode/agents/|\.opencode/skills/)'
+# Fail-closed: si git no puede enumerar, no hay PASS vacio.
+collect_diff() {
+  local out f
+  out=$(cd "$PROJECT_ROOT" && "$@" 2>&1) || {
+    echo "ERROR: '$*' failed; cannot enumerate files (fail-closed): $out" >&2
+    exit 1
+  }
+  while IFS= read -r f; do
+    [[ -n "$f" && "$f" =~ $ENUM_RE && -f "$PROJECT_ROOT/$f" ]] && FILES+=("$PROJECT_ROOT/$f")
+  done <<< "$out"
+}
 case "$MODE" in
-  staged)
-    while IFS= read -r f; do
-      [[ -f "$PROJECT_ROOT/$f" ]] && FILES+=("$PROJECT_ROOT/$f")
-    done < <(cd "$PROJECT_ROOT" && git diff --cached --name-only --diff-filter=ACM 2>/dev/null | grep -E '^(scripts/|\.opencode/agents/|\.opencode/skills/)')
-    ;;
-  against)
-    while IFS= read -r f; do
-      [[ -f "$PROJECT_ROOT/$f" ]] && FILES+=("$PROJECT_ROOT/$f")
-    done < <(cd "$PROJECT_ROOT" && git diff --name-only "$AGAINST" HEAD --diff-filter=ACM 2>/dev/null | grep -E '^(scripts/|\.opencode/agents/|\.opencode/skills/)')
-    ;;
+  staged) collect_diff git diff --cached --name-only --diff-filter=ACM ;;
+  against) collect_diff git diff --name-only "$AGAINST" HEAD --diff-filter=ACM ;;
   full)
     while IFS= read -r f; do FILES+=("$f"); done < <(find "$PROJECT_ROOT/scripts" "$PROJECT_ROOT/.claude/agents" "$PROJECT_ROOT/.claude/skills" -type f \( -name "*.sh" -o -name "*.md" \) 2>/dev/null)
     ;;
