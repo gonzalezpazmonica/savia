@@ -287,3 +287,30 @@ teardown() {
   run bash "$SCRIPT" "${WS}-otro/docs/critical-facts.md"
   [[ "$output" != "N1-anchor" ]]
 }
+
+# === Auditoría externa 2026-12-11: symlinks ===
+
+@test "symlink: docs/critical-facts.md enlazado fuera del workspace NO es N1-anchor" {
+  mkdir -p "$WS/docs" "$BATS_TEST_TMPDIR/ext"
+  echo "evil" > "$BATS_TEST_TMPDIR/ext/evil.md"
+  ln -s "$BATS_TEST_TMPDIR/ext/evil.md" "$WS/docs/critical-facts.md"
+  run bash "$SCRIPT" "$WS/docs/critical-facts.md"
+  [ "$status" -eq 0 ]
+  [ "$output" != "N1-anchor" ]
+  [ "$output" = "untrusted" ]
+}
+
+@test "symlink: directorio enlazado fuera del workspace no hereda N4b" {
+  mkdir -p "$WS/docs/rules" "$BATS_TEST_TMPDIR/ext2/domain"
+  echo x > "$BATS_TEST_TMPDIR/ext2/domain/x.md"
+  ln -s "$BATS_TEST_TMPDIR/ext2/domain" "$WS/docs/rules/domain"
+  run bash "$SCRIPT" "$WS/docs/rules/domain/x.md"
+  [ "$output" = "untrusted" ]
+}
+
+@test "symlink: fichero real dentro del workspace sigue siendo N1-anchor" {
+  mkdir -p "$WS/docs"
+  echo ok > "$WS/docs/critical-facts.md"
+  run bash "$SCRIPT" "$WS/docs/critical-facts.md"
+  [ "$output" = "N1-anchor" ]
+}

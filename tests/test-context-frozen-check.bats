@@ -187,3 +187,31 @@ F
   run bash "$SCRIPT" --path "test.md"
   [[ "$status" == "0" || "$status" == "1" || "$status" == "2" ]]
 }
+
+# ── Auditoría externa 2026-12-11: error de lectura ≠ "no congelada" ─────────
+
+@test "audit: spec ilegible falla cerrado (no se declara comprimible)" {
+  [ "$(id -u)" -ne 0 ] || skip "root lee cualquier fichero"
+  mkdir -p "$TMPDIR_FZ/docs/propuestas"
+  printf 'status: APPROVED\n' > "$TMPDIR_FZ/docs/propuestas/SPEC-777-x.md"
+  chmod 000 "$TMPDIR_FZ/docs/propuestas/SPEC-777-x.md"
+  REPO_ROOT="$TMPDIR_FZ" run bash "$SCRIPT" --path "docs/propuestas/SPEC-777-x.md"
+  chmod 644 "$TMPDIR_FZ/docs/propuestas/SPEC-777-x.md"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"NOT FROZEN"* ]]
+}
+
+@test "audit: spec ausente falla cerrado" {
+  mkdir -p "$TMPDIR_FZ/docs/propuestas"
+  REPO_ROOT="$TMPDIR_FZ" run bash "$SCRIPT" --path "docs/propuestas/SPEC-778-missing.md"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"NOT FROZEN"* ]]
+}
+
+@test "audit: spec legible con otro estado sigue siendo comprimible" {
+  mkdir -p "$TMPDIR_FZ/docs/propuestas"
+  printf 'status: PROPOSED\n' > "$TMPDIR_FZ/docs/propuestas/SPEC-779-y.md"
+  REPO_ROOT="$TMPDIR_FZ" run bash "$SCRIPT" --path "docs/propuestas/SPEC-779-y.md"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"NOT FROZEN"* ]]
+}

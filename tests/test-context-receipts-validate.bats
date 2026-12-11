@@ -10,11 +10,14 @@ setup() {
   export TMPDIR_RC
 
   # Valid: claim with receipts block and real file
-  cat > "$TMPDIR_RC/valid.md" <<'F'
+  SHA_RC="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+  export SHA_RC
+  cat > "$TMPDIR_RC/valid.md" <<F
 claim: "CLAUDE.md exists"
 receipts:
   - file: CLAUDE.md
     line: 1
+    sha: $SHA_RC
   - spec: SPEC-120
 F
 
@@ -41,11 +44,12 @@ receipts:
 F
 
   # Mixed: some valid, some unverified
-  cat > "$TMPDIR_RC/mixed.md" <<'F'
+  cat > "$TMPDIR_RC/mixed.md" <<F
 claim: "good one"
 receipts:
   - file: CLAUDE.md
     line: 1
+    sha: $SHA_RC
 
 claim: "bad one without proof"
 F
@@ -165,7 +169,8 @@ teardown() {
 
 @test "isolation: script does not modify input file" {
   hash_before=$(sha256sum "$TMPDIR_RC/valid.md" | awk '{print $1}')
-  bash "$SCRIPT" --input "$TMPDIR_RC/valid.md" >/dev/null 2>&1 || true
+  run bash "$SCRIPT" --input "$TMPDIR_RC/valid.md"
+  [ "$status" -eq 0 ]
   hash_after=$(sha256sum "$TMPDIR_RC/valid.md" | awk '{print $1}')
   [ "$hash_before" = "$hash_after" ]
 }
@@ -173,4 +178,43 @@ teardown() {
 @test "isolation: exit codes are 0, 1, or 2" {
   run bash "$SCRIPT" --input "$TMPDIR_RC/mixed.md"
   [[ "$status" == "0" || "$status" == "1" || "$status" == "2" ]]
+}
+
+# ── Auditoría externa 2026-12-11: recibos vacíos o inválidos ───────────────
+
+@test "audit: claim con receipts vacío NO cuenta como verificado" {
+  printf 'claim: "afirmación falsa"\nreceipts:\n\nOtro texto.\n' > "$TMPDIR_RC/empty-receipts.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/empty-receipts.md" --json
+  [ "$status" -ne 0 ]
+  echo "$output" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['verified']==0, d"
+}
+
+@test "audit: receipt de fichero sin sha es inválido (exit 2)" {
+  printf 'claim: "x"\nreceipts:\n  - file: CLAUDE.md\n    line: 1\n' > "$TMPDIR_RC/nosha.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/nosha.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "audit: receipt de fichero con línea fuera de rango es inválido (exit 2)" {
+  printf 'claim: "x"\nreceipts:\n  - file: CLAUDE.md\n    line: 999999\n    sha: %s\n' "$SHA_RC" > "$TMPDIR_RC/badline.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/badline.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "audit: receipt de fichero sin line es inválido (exit 2)" {
+  printf 'claim: "x"\nreceipts:\n  - file: CLAUDE.md\n    sha: %s\n' "$SHA_RC" > "$TMPDIR_RC/noline.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/noline.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "audit: receipt de fichero con sha inexistente es inválido (exit 2)" {
+  printf 'claim: "x"\nreceipts:\n  - file: CLAUDE.md\n    line: 1\n    sha: deadbeefdeadbeef\n' > "$TMPDIR_RC/badsha.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/badsha.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "audit: receipt de fichero completo y válido pasa (exit 0)" {
+  printf 'claim: "x"\nreceipts:\n  - file: CLAUDE.md\n    line: 1\n    sha: %s\n' "$SHA_RC" > "$TMPDIR_RC/goodfull.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/goodfull.md"
+  [ "$status" -eq 0 ]
 }
