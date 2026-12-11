@@ -106,4 +106,9 @@ for f in "$TEMPLATES_DIR"/*.jsonc.example; do
 done
 echo "---"
 echo "Result: $PASS pass, $FAIL fail"
+# Cero plantillas auditadas no es un pase: sin evidencia no hay verde.
+if [[ $((PASS + FAIL)) -eq 0 ]]; then
+  echo "ERROR: no templates (*.jsonc.example) found in $TEMPLATES_DIR"
+  EXIT_CODE=1
+fi
 exit $EXIT_CODE
