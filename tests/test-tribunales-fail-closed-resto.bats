@@ -24,6 +24,9 @@ setup() {
   run bash "$FAKE/scripts/tribunal-async-runner.sh" --mode sync j1
   [ "$status" -eq 1 ]
   [[ "$output" != *"VERDICT=PASS"* ]]
+  # Un error ordinario se etiqueta ERROR, no TIMEOUT (código real de timeout).
+  [[ "$output" =~ j1[[:space:]]+ERROR ]]
+  [[ "$output" != *"timed out"* ]]
 }
 
 @test "async: un juez que agota el timeout bloquea (exit 1)" {
@@ -31,6 +34,8 @@ setup() {
   run bash "$FAKE/scripts/tribunal-async-runner.sh" --mode sync --timeout 1 j1
   [ "$status" -eq 1 ]
   [[ "$output" != *"VERDICT=PASS"* ]]
+  # El código 124 de timeout debe conservarse: etiqueta TIMEOUT, no ERROR.
+  [[ "$output" =~ j1[[:space:]]+TIMEOUT ]]
 }
 
 @test "async: un resultado desconocido o ERROR en el agregador bloquea" {
@@ -117,6 +122,29 @@ EOF
   run bash "$AGG" --judges "$D/a.json" "$D/b.json" "$D/c.json" "$D/d.json"
   [ "$status" -ne 0 ]
   [[ "$output" != *'"verdict":"PASS"'* ]]
+}
+
+@test "recommendation aggregate: scores fuera de 0-100 no cuentan como válidos" {
+  AGG="$REPO_ROOT/scripts/recommendation-tribunal/aggregate.sh"
+  D="$BATS_TEST_TMPDIR"
+  for n in a b c d; do
+    printf '{"judge":"j-%s","score":5000,"veto":false,"confidence":0.9}\n' "$n" > "$D/$n.json"
+  done
+  run bash "$AGG" --judges "$D/a.json" "$D/b.json" "$D/c.json" "$D/d.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *'"verdict":"PASS"'* ]]
+}
+
+@test "recommendation aggregate: un score fuera de rango no infla el consenso" {
+  AGG="$REPO_ROOT/scripts/recommendation-tribunal/aggregate.sh"
+  D="$BATS_TEST_TMPDIR"
+  for n in a b c; do
+    printf '{"judge":"j-%s","score":10,"veto":false,"confidence":0.9}\n' "$n" > "$D/$n.json"
+  done
+  printf '{"judge":"j-d","score":500,"veto":false,"confidence":0.9}\n' > "$D/d.json"
+  run bash "$AGG" --judges "$D/a.json" "$D/b.json" "$D/c.json" "$D/d.json"
+  [[ "$output" != *'"verdict":"PASS"'* ]]
+  [[ "$output" != *'"consensus":132'* ]]
 }
 
 @test "recommendation aggregate: con scores válidos sigue dando PASS (control)" {
