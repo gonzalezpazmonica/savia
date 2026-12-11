@@ -12,6 +12,7 @@ Exit codes:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -71,15 +72,63 @@ MODE2_COMMANDS = frozenset(
 
 TOKEN_THRESHOLD = 5000
 
-# Confusables cirílico/griego → latino (esqueleto ASCII). No es una lista negra
-# de variantes: solo sirve para reutilizar la detección de señales existente.
-_CONFUSABLES = str.maketrans({
-    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "х": "x", "у": "y",
-    "і": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "ԛ": "q", "ԝ": "w", "һ": "h",
-    "к": "k", "м": "m", "н": "h", "т": "t", "в": "b", "ь": "b",
-    "α": "a", "β": "b", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ο": "o",
-    "ρ": "p", "τ": "t", "υ": "u", "χ": "x", "γ": "y", "ϲ": "c", "ϳ": "j",
-})
+# ─── Tabla UTS #39 (confusables.txt) ─────────────────────────────────────────
+_DATA_DIR = Path(__file__).resolve().parents[1] / "scripts" / "data" / "unicode-confusables"
+_TABLE_PATH = _DATA_DIR / "confusables.txt"
+_META_PATH = _DATA_DIR / "confusables.meta.json"
+_TABLE_LINE = re.compile(r"^([0-9A-Fa-f]{4,6})\s*;\s*([0-9A-Fa-f ]+?)\s*;\s*MA\b")
+
+# Complemento al esqueleto UTS #39: equivalencias visuales que ya cubría la lista
+# anterior y que la tabla no da hacia ASCII (p. ej. т cirílica → ᴛ, épsilon griega
+# → ε: prototipos no ASCII). Tiene prioridad sobre la tabla para estos orígenes;
+# solo se añade, nunca se quita cobertura. Los tests fijan que cada entrada sigue activa.
+_SUPPLEMENT = {
+    "\u043a": "k", "\u043c": "m", "\u043d": "h", "\u0442": "t", "\u0432": "b",
+    "\u044c": "b", "\u03b2": "b", "\u03b5": "e", "\u03ba": "k", "\u03c4": "t",
+    "\u03c7": "x",
+}
+
+
+def _load_table() -> dict[str, str] | None:
+    """Carga determinista de la tabla UTS #39 versionada en el repo (sin red).
+
+    Devuelve {carácter no ASCII: prototipo} o None si falta, no coincide con el
+    SHA-256 fijado en los metadatos o no se puede leer. None = fail-closed: el
+    clasificador trata entonces como sospechosa cualquier palabra no latina.
+    """
+    try:
+        meta = json.loads(_META_PATH.read_text(encoding="utf-8"))
+        raw = _TABLE_PATH.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != meta["sha256"]:
+            return None
+        table: dict[str, str] = {}
+        for line in raw.decode("utf-8-sig").splitlines():
+            m = _TABLE_LINE.match(line)
+            if not m:
+                continue
+            src = chr(int(m.group(1), 16))
+            if src.isascii():  # solo se mapean caracteres no ASCII: I→l, m→rn no aplican
+                continue
+            table[src] = "".join(chr(int(h, 16)) for h in m.group(2).split())
+        return table or None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+_CONFUSABLES = _load_table()
+_I_L_VARIANTS = (str.maketrans("l", "i"), str.maketrans("i", "l"))
+
+
+def _skeleton(word: str) -> str:
+    """Esqueleto UTS #39: NFD → prototipo por carácter no ASCII → NFD, sin marcas M*.
+
+    Se aplica casefold antes (las mayúsculas no latinas también tienen esqueleto).
+    """
+    table = _CONFUSABLES or {}
+    out = []
+    for c in unicodedata.normalize("NFD", word.casefold()):
+        out.append(c if c.isascii() else _SUPPLEMENT.get(c) or table.get(c, c))
+    return _strip_marks("".join(out))
 
 
 def _strip_marks(word: str) -> str:
@@ -90,11 +139,18 @@ def _strip_marks(word: str) -> str:
     )
 
 
+def _skeleton_matches(skel: str, *patterns: re.Pattern[str]) -> bool:
+    """Señal en el esqueleto o en sus variantes i↔l (la tabla funde I/l/ӏ en una)."""
+    variants = {skel, *(skel.translate(t) for t in _I_L_VARIANTS)}
+    return any(p.search(v) for v in variants for p in patterns)
+
+
 def _normalize(text: str) -> tuple[str, bool]:
     """Return (NFKC text, suspicious).
 
-    suspicious = a word mixes Latin with another alphabet, or a non-Latin word
-    reduces to an ASCII skeleton that matches an action/query signal.
+    suspicious = a word mixes Latin with another alphabet, or a word with
+    non-ASCII letters reduces (UTS #39 skeleton) to an ASCII skeleton that
+    matches an action/query signal.
     Fail-closed: the caller treats suspicious as an action signal (mode2).
     """
     norm = unicodedata.normalize("NFKC", text)
@@ -115,22 +171,22 @@ def _normalize(text: str) -> tuple[str, bool]:
             if c.isalpha()
         }
         foreign = scripts - {"LATIN"}
+        if foreign and "LATIN" in scripts:
+            suspicious = True
+            break
+        skel = _skeleton(word)
         if not foreign:
-            # Solo latino con diacríticos: esqueleto sin marcas; solo señales de
+            # Solo latino (con diacríticos o letras como ɡ/ı): solo señales de
             # acción (muéstrame/año siguen siendo lectura).
-            skel = _strip_marks(word)
-            if skel.isascii() and MODE2_ACTION_PATTERNS.search(skel):
+            if skel.isascii() and _skeleton_matches(skel, MODE2_ACTION_PATTERNS):
                 suspicious = True
                 break
             continue
-        if "LATIN" in scripts:
+        if _CONFUSABLES is None:
+            # Sin tabla verificada no se puede descartar nada: falla cerrado.
             suspicious = True
             break
-        # casefold: las mayúsculas cirílicas/griegas también tienen esqueleto.
-        skel = _strip_marks(word.casefold().translate(_CONFUSABLES))
-        if skel.isascii() and (
-            MODE2_ACTION_PATTERNS.search(skel) or MODE1_QUERY_PATTERNS.search(skel)
-        ):
+        if skel.isascii() and _skeleton_matches(skel, MODE2_ACTION_PATTERNS, MODE1_QUERY_PATTERNS):
             suspicious = True
             break
     return norm, suspicious
