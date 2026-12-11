@@ -104,6 +104,14 @@ _update_memory_index() {
     [[ ! -f "$idx_file" ]] && return 0
     [[ -z "$topic_key" || "$topic_key" == "null" ]] && return 0
 
+    # Saneamiento compartido con memory-index-rebuild.sh (memory-index-sanitize.sh).
+    # shellcheck source=memory-index-sanitize.sh
+    source "$SCRIPT_DIR/memory-index-sanitize.sh"
+    type=$(_strip_index_ctrl "$type")
+    title=$(_strip_index_ctrl "$title")
+    topic_key=$(_strip_index_ctrl "$topic_key")
+    origin=$(_strip_index_ctrl "$origin")
+
     local entry="- ${type}: ${title} [${topic_key}] · src:${origin}"
     entry="${entry:0:150}"
     local marker="[${topic_key}]"
