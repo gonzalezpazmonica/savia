@@ -33,10 +33,28 @@ list_projects() {
   done
 }
 
+# ── Validate project name (single segment, stays inside PROJECTS_DIR) ──────────
+validate_project_name() {
+  local project="$1"
+  if [[ "$project" == */* || "$project" == .* || "$project" == *..* ]]; then
+    echo "ERROR: invalid project name '${project}'" >&2
+    return 1
+  fi
+  local canon_root canon_proj
+  canon_root=$(realpath -e -- "$PROJECTS_DIR" 2>/dev/null || true)
+  canon_proj=$(realpath -e -- "${PROJECTS_DIR}/${project}" 2>/dev/null || true)
+  if [[ -n "$canon_proj" && "$canon_proj" != "$canon_root"/* ]]; then
+    echo "ERROR: project '${project}' resolves outside ${PROJECTS_DIR}" >&2
+    return 1
+  fi
+  return 0
+}
+
 # ── Detect active project ───────────────────────────────────────────────────────
 detect_active() {
   # 1. Explicit override via env var
   if [[ -n "${SAVIA_ACTIVE_PROJECT:-}" ]]; then
+    validate_project_name "$SAVIA_ACTIVE_PROJECT" || { echo ""; return 0; }
     echo "$SAVIA_ACTIVE_PROJECT"
     return 0
   fi
@@ -44,6 +62,7 @@ detect_active() {
   if [[ -f "$ACTIVE_FILE" ]]; then
     local saved; saved=$(head -1 "$ACTIVE_FILE" 2>/dev/null | tr -d '[:space:]')
     if [[ -n "$saved" ]]; then
+      validate_project_name "$saved" || { echo ""; return 0; }
       echo "$saved"
       return 0
     fi
@@ -57,18 +76,7 @@ set_active() {
   local project="$1"
   [[ -z "$project" ]] && { echo "ERROR: specify project name" >&2; return 1; }
 
-  # Validate name: single path segment, canonical dir stays inside PROJECTS_DIR
-  if [[ "$project" == */* || "$project" == .* || "$project" == *..* ]]; then
-    echo "ERROR: invalid project name '${project}'" >&2
-    return 1
-  fi
-  local canon_root canon_proj
-  canon_root=$(realpath -e -- "$PROJECTS_DIR" 2>/dev/null || true)
-  canon_proj=$(realpath -e -- "${PROJECTS_DIR}/${project}" 2>/dev/null || true)
-  if [[ -n "$canon_proj" && "$canon_proj" != "$canon_root"/* ]]; then
-    echo "ERROR: project '${project}' resolves outside ${PROJECTS_DIR}" >&2
-    return 1
-  fi
+  validate_project_name "$project" || return 1
 
   # Validate project exists
   if [[ ! -d "${PROJECTS_DIR}/${project}" ]]; then

@@ -40,8 +40,8 @@ setup() { cd "$BATS_TEST_DIRNAME/.."; }
 @test "project-context detect rejects a traversal name in SAVIA_ACTIVE_PROJECT" {
   ws="$BATS_TEST_TMPDIR/ws"
   mkdir -p "$ws/projects/ok" "$ws/outside"
-  SAVIA_ACTIVE_PROJECT="../outside" SAVIA_WORKSPACE_DIR="$ws" run bash scripts/project-context.sh detect
-  [[ "$output" != *"outside"* ]]
+  out=$(SAVIA_ACTIVE_PROJECT="../outside" SAVIA_WORKSPACE_DIR="$ws" bash scripts/project-context.sh detect 2>/dev/null)
+  [ -z "$out" ]
 }
 
 @test "portfolio-graph fails when the traversal cannot read a directory" {
