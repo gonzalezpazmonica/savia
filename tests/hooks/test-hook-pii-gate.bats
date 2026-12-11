@@ -275,3 +275,99 @@ teardown() {
   [ "$status" -ne 0 ]
   [[ "$output" != *"No PII patterns detected"* ]]
 }
+
+# ── Revisión independiente r1 (2026-12-11) ──
+
+@test "pii-gate: type change (symlink to regular file) is still scanned" {
+  export PII_CHECK_ENABLED=true
+  ln -s target.txt link.txt
+  git add link.txt
+  git commit --quiet -m "add symlink"
+  unlink link.txt
+  echo "contact: alice@realcompany.org" > link.txt
+  git add link.txt
+  [[ "$(git diff --cached --name-status)" == T* ]]
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Email"* ]]
+}
+
+@test "pii-gate: international-only phone formats are detected" {
+  export PII_CHECK_ENABLED=true
+  printf "a: +44 20 7946 0958\n" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Phone"* ]]
+}
+
+@test "pii-gate: 00-prefixed international phone is detected" {
+  export PII_CHECK_ENABLED=true
+  printf "a: 0049 30 1234567\n" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Phone"* ]]
+}
+
+@test "pii-gate: spanish 3-2-2-2 mobile format is detected" {
+  export PII_CHECK_ENABLED=true
+  echo "tel: 612 34 56 78" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Phone"* ]]
+}
+
+@test "pii-gate: spanish 2-3-2-2 landline format is detected" {
+  export PII_CHECK_ENABLED=true
+  echo "tel: 91 123 45 67" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Phone"* ]]
+}
+
+@test "pii-gate: bare 9-digit integers (sizes, ids) are not phones" {
+  export PII_CHECK_ENABLED=true
+  printf "size 734003200 bytes\nid=912345678\n" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"Phone"* ]]
+}
+
+@test "pii-gate: 9-digit number with phone context is detected" {
+  export PII_CHECK_ENABLED=true
+  echo "Móvil: 612345678" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Phone"* ]]
+}
+
+@test "pii-gate: git ssh remote URL is not an email" {
+  export PII_CHECK_ENABLED=true
+  printf "remote: git@github.com:org/repo.git\n" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"Email"* ]]
+}
+
+@test "pii-gate: personal github noreply address is still an email" {
+  export PII_CHECK_ENABLED=true
+  printf "a: 123+someone@users.noreply.github.com\n" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Email"* ]]
+}
+
+@test "pii-gate: a personal address at github.com is still an email" {
+  export PII_CHECK_ENABLED=true
+  printf "a: carol@github.com\n" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+}
