@@ -42,6 +42,8 @@ def parse_args():
     rest = sub.add_parser("restore", help="Restore from backup to directory")
     rest.add_argument("--src", required=True, help="Source backup file")
     rest.add_argument("--out", required=True, help="Output directory")
+    rest.add_argument("--overwrite", action="store_true",
+                      help="Allow replacing files that already exist in --out")
 
     ver = sub.add_parser("verify", help="Verify backup integrity")
     ver.add_argument("--src", required=True, help="Source backup file")
@@ -108,15 +110,50 @@ def pack_memvid(src_dir, out_file):
     }
 
 
-def restore_tar_gzip(src_file, out_dir):
+def _unsafe_member(member, out):
+    """Return a reason string if the tar member must not be extracted, else None."""
+    name = member.name
+    if name.startswith(("/", "\\")) or (len(name) > 1 and name[1] == ":"):
+        return f"absolute path: {name}"
+    if ".." in Path(name.replace("\\", "/")).parts:
+        return f"path traversal: {name}"
+    if member.issym() or member.islnk():
+        return f"link not allowed: {name}"
+    if not (member.isfile() or member.isdir()):
+        return f"special file not allowed: {name}"
+    target = (out / name).resolve()
+    if target != out and out not in target.parents:
+        return f"escapes destination: {name}"
+    return None
+
+
+def restore_tar_gzip(src_file, out_dir, overwrite=False):
     src = Path(src_file)
     if not src.is_file():
         return {"ok": False, "error": f"not a file: {src_file}"}
     out = Path(out_dir)
-    out.mkdir(parents=True, exist_ok=True)
     start = time.time()
-    with tarfile.open(src, "r:gz") as tar:
-        tar.extractall(out)
+    try:
+        with tarfile.open(src, "r:gz") as tar:
+            members = tar.getmembers()
+            out.mkdir(parents=True, exist_ok=True)
+            out_real = out.resolve()
+            for m in members:
+                reason = _unsafe_member(m, out_real)
+                if reason:
+                    return {"ok": False, "error": f"unsafe member: {reason}"}
+            if not overwrite:
+                for m in members:
+                    if m.isfile() and (out_real / m.name).exists():
+                        return {
+                            "ok": False,
+                            "error": f"would overwrite existing file: {m.name} "
+                                     "(use --overwrite to replace)",
+                        }
+            kwargs = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
+            tar.extractall(out_real, members=members, **kwargs)
+    except (tarfile.TarError, OSError) as e:
+        return {"ok": False, "error": f"restore failed: {e}"}
     return {
         "ok": True,
         "format": "tar-gzip",
@@ -177,7 +214,7 @@ def main():
         return 0 if result.get("ok") else 1
 
     elif args.cmd == "restore":
-        result = restore_tar_gzip(args.src, args.out)
+        result = restore_tar_gzip(args.src, args.out, args.overwrite)
         emit(result, use_json)
         return 0 if result.get("ok") else 1
 

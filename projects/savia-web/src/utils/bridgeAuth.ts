@@ -45,6 +45,22 @@ export function stripLegacyCredentialFromUrl(): boolean {
   return true
 }
 
+const LOOPBACK_V4 = /^127(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/
+
+/**
+ * Transporte permitido para enviar credenciales al puente: https siempre;
+ * http solo en loopback (127.0.0.0/8, ::1, localhost). Cualquier otra cosa,
+ * incluida una URL que no se pueda interpretar, se rechaza (fallo cerrado).
+ */
+export function isTransportAllowed(serverUrl: string): boolean {
+  let u: URL
+  try { u = new URL(serverUrl) } catch { return false }
+  if (u.protocol === 'https:') return true
+  if (u.protocol !== 'http:') return false
+  const host = u.hostname.toLowerCase()
+  return host === 'localhost' || host === '[::1]' || LOOPBACK_V4.test(host)
+}
+
 /**
  * True si la página y el puente son https y del mismo host. La cookie del
  * puente es SameSite=Strict: entre sitios distintos el navegador no la envía.

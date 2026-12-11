@@ -47,6 +47,46 @@ describe('LoginPage', () => {
   })
 })
 
+describe('LoginPage — auditoría P1: sin token por http:// remoto', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.mocked(fetch).mockReset()
+  })
+
+  async function tryConnect(url: string) {
+    const wrapper = shallowMount(LoginPage)
+    await wrapper.find('input[placeholder*="localhost"]').setValue(url)
+    await wrapper.find('input[placeholder="@your-handle"]').setValue('@alice')
+    await wrapper.find('input[type="password"]').setValue('tok-master')
+    await wrapper.find('.btn-connect').trigger('click')
+    await wrapper.vm.$nextTick()
+    return wrapper
+  }
+
+  it('Bridge remoto por http: no envía ninguna petición y avisa', async () => {
+    const wrapper = await tryConnect('http://bridge.example.org:8922')
+    expect(fetch).not.toHaveBeenCalled()
+    expect(wrapper.find('.error-msg').text()).toContain('https')
+  })
+
+  it('Bridge remoto por http: el token maestro nunca viaja en una cabecera', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true, json: async () => ({ members: [], status: 'ok' }),
+    } as Response)
+    await tryConnect('http://203.0.113.10:8922')
+    await new Promise(r => setTimeout(r, 50))
+    const sent = vi.mocked(fetch).mock.calls.some(([, init]) =>
+      JSON.stringify(init ?? {}).includes('tok-master'))
+    expect(sent).toBe(false)
+  })
+
+  it('loopback por http: sigue permitido', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: false } as Response)
+    await tryConnect('http://127.0.0.1:8922')
+    expect(fetch).toHaveBeenCalled()
+  })
+})
+
 describe('LoginPage — SE-528 sesión del puente', () => {
   beforeEach(() => {
     setActivePinia(createPinia())

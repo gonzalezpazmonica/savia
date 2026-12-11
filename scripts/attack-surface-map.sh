@@ -81,65 +81,92 @@ check_authorization() {
   echo "[auth] Authorization verified for target: ${target}"
 }
 
+# Cada run_* devuelve 0 (ok), 1 (la herramienta falló), 2 (no hay herramienta
+# ni Docker) o 3 (httpx sin entrada). main() conserva el estado de cada
+# herramienta seleccionada, lo vuelca en el informe y sale con rc != 0 si
+# alguna requerida falla o falta (auditoría Codex bc04e00, P1).
+# $1 = nombre, $2 = rc; imprime Done/FAILED.
+report_rc() {
+  [[ "$2" -eq 0 ]] && echo "[$1] Done ($3)" || echo "[$1] FAILED (rc=$2)"
+}
+
 run_subfinder() {
   local target="$1"
   local outfile="$2"
+  local rc=0
   echo "[subfinder] Starting subdomain enumeration..."
   if command -v subfinder &>/dev/null; then
-    subfinder -d "${target}" -silent -o "${outfile}" 2>/dev/null
-    echo "[subfinder] Done (native binary)"
+    subfinder -d "${target}" -silent -o "${outfile}" 2>/dev/null || rc=$?
+    report_rc subfinder "${rc}" "native binary"
   elif docker info &>/dev/null 2>&1; then
-    docker run --rm "projectdiscovery/subfinder" -d "${target}" -silent 2>/dev/null > "${outfile}"
-    echo "[subfinder] Done (Docker fallback)"
+    docker run --rm "projectdiscovery/subfinder" -d "${target}" -silent 2>/dev/null > "${outfile}" || rc=$?
+    report_rc subfinder "${rc}" "Docker fallback"
   else
-    echo "[subfinder] SKIP — not available (no binary, no Docker)"
+    echo "[subfinder] MISSING — required tool not available (no binary, no Docker)"
+    return 2
   fi
+  [[ ${rc} -eq 0 ]] || return 1
 }
 
 run_httpx() {
   local infile="$1"
   local outfile="$2"
-  [[ ! -s "${infile}" ]] && { echo "[httpx] SKIP — no input"; return; }
+  local rc=0
+  [[ ! -s "${infile}" ]] && { echo "[httpx] SKIP — no input"; return 3; }
   echo "[httpx] Probing HTTP endpoints..."
   if command -v httpx &>/dev/null; then
-    httpx -l "${infile}" -silent -json -o "${outfile}" 2>/dev/null
-    echo "[httpx] Done (native binary)"
+    httpx -l "${infile}" -silent -json -o "${outfile}" 2>/dev/null || rc=$?
+    report_rc httpx "${rc}" "native binary"
   elif docker info &>/dev/null 2>&1; then
-    docker run --rm -i "projectdiscovery/httpx" -silent -json < "${infile}" > "${outfile}" 2>/dev/null
-    echo "[httpx] Done (Docker fallback)"
+    docker run --rm -i "projectdiscovery/httpx" -silent -json < "${infile}" > "${outfile}" 2>/dev/null || rc=$?
+    report_rc httpx "${rc}" "Docker fallback"
   else
-    echo "[httpx] SKIP — not available"
+    echo "[httpx] MISSING — required tool not available"
+    return 2
   fi
+  [[ ${rc} -eq 0 ]] || return 1
 }
 
 run_theharvester() {
   local target="$1"
   local outdir="$2"
+  local rc=0
   echo "[theHarvester] Gathering OSINT..."
   if command -v theHarvester &>/dev/null; then
-    theHarvester -d "${target}" -b bing,crtsh -f "${outdir}/harvest" 2>/dev/null
-    echo "[theHarvester] Done (native binary)"
+    theHarvester -d "${target}" -b bing,crtsh -f "${outdir}/harvest" 2>/dev/null || rc=$?
+    report_rc theHarvester "${rc}" "native binary"
   elif docker info &>/dev/null 2>&1; then
-    docker run --rm "secsi/theharvester" -d "${target}" -b bing,crtsh 2>/dev/null > "${outdir}/harvest.txt"
-    echo "[theHarvester] Done (Docker fallback)"
+    docker run --rm "secsi/theharvester" -d "${target}" -b bing,crtsh 2>/dev/null > "${outdir}/harvest.txt" || rc=$?
+    report_rc theHarvester "${rc}" "Docker fallback"
   else
-    echo "[theHarvester] SKIP — not available"
+    echo "[theHarvester] MISSING — required tool not available"
+    return 2
   fi
+  [[ ${rc} -eq 0 ]] || return 1
 }
 
 run_dnstwist() {
   local target="$1"
   local outfile="$2"
+  local rc=0
   echo "[dnstwist] Detecting typosquatting domains..."
   if command -v dnstwist &>/dev/null; then
-    dnstwist --registered --format json "${target}" 2>/dev/null > "${outfile}"
-    echo "[dnstwist] Done (native binary)"
+    dnstwist --registered --format json "${target}" 2>/dev/null > "${outfile}" || rc=$?
+    report_rc dnstwist "${rc}" "native binary"
   elif docker info &>/dev/null 2>&1; then
-    docker run --rm "elceef/dnstwist" --registered --format json "${target}" 2>/dev/null > "${outfile}"
-    echo "[dnstwist] Done (Docker fallback)"
+    docker run --rm "elceef/dnstwist" --registered --format json "${target}" 2>/dev/null > "${outfile}" || rc=$?
+    report_rc dnstwist "${rc}" "Docker fallback"
   else
-    echo "[dnstwist] SKIP — not available"
+    echo "[dnstwist] MISSING — required tool not available"
+    return 2
   fi
+  [[ ${rc} -eq 0 ]] || return 1
+}
+
+# rc de run_* -> ok|failed|missing. El rc 3 (httpx sin entrada) lo resuelve
+# main: «skipped» solo si subfinder corrió bien y no encontró nada.
+status_word() {
+  case "$1" in 0) echo ok ;; 2) echo missing ;; *) echo failed ;; esac
 }
 
 main() {
@@ -163,15 +190,27 @@ main() {
   echo "[attack-surface-map] Report: ${report_dir}"
 
   # Run requested tools
+  local overall="complete" tool_json="" rc st
+  SUBFINDER_STATUS=""
   IFS=',' read -ra TOOL_LIST <<< "${TOOLS}"
   for tool in "${TOOL_LIST[@]}"; do
+    rc=0
     case "${tool}" in
-      subfinder)      run_subfinder "${TARGET}" "${subdomains_file}" ;;
-      httpx)          run_httpx "${subdomains_file}" "${httpx_file}" ;;
-      theharvester)   run_theharvester "${TARGET}" "${harvest_dir}" ;;
-      dnstwist)       run_dnstwist "${TARGET}" "${dnstwist_file}" ;;
-      *)              echo "[warn] Unknown tool: ${tool}" ;;
+      subfinder)      run_subfinder "${TARGET}" "${subdomains_file}" || rc=$? ;;
+      httpx)          run_httpx "${subdomains_file}" "${httpx_file}" || rc=$? ;;
+      theharvester)   run_theharvester "${TARGET}" "${harvest_dir}" || rc=$? ;;
+      dnstwist)       run_dnstwist "${TARGET}" "${dnstwist_file}" || rc=$? ;;
+      *)              echo "[warn] Unknown tool: ${tool}"; continue ;;
     esac
+    if [[ "${rc}" -eq 3 ]]; then
+      # sin entrada: vacío legítimo solo si subfinder ya corrió bien
+      if [[ "${SUBFINDER_STATUS}" == ok ]]; then st="skipped"; else st="failed"; fi
+    else
+      st=$(status_word "${rc}")
+    fi
+    [[ "${tool}" == subfinder ]] && SUBFINDER_STATUS="${st}"
+    [[ "${st}" == ok || "${st}" == skipped ]] || overall="incomplete"
+    tool_json+="${tool_json:+, }\"${tool}\": \"${st}\""
   done
 
   # Build consolidated JSON report
@@ -184,6 +223,8 @@ main() {
   "target": "${TARGET}",
   "date": "${DATE_STAMP}",
   "tools": "${TOOLS}",
+  "status": "${overall}",
+  "tool_status": {${tool_json}},
   "report_dir": "${report_dir}",
   "subdomains_found": ${subcount},
   "subdomains_file": "${subdomains_file}",
@@ -193,6 +234,10 @@ main() {
 EOF
 
   echo "[attack-surface-map] Report written: ${report_json}"
+  if [[ "${overall}" != "complete" ]]; then
+    echo "[attack-surface-map] INCOMPLETE: a selected tool failed or is missing (see tool_status in the report)" >&2
+    exit 1
+  fi
   echo "[attack-surface-map] Done."
 }
 
