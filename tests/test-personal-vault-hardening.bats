@@ -119,3 +119,35 @@ SH
   [ ! -e "$T/tarlog" ]
   [ ! -e /tmp/savia-vault.tar.gz ]
 }
+
+@test "sync rechaza si pushurl apunta a un destino no aprobado" {
+  mkvault
+  git init -q --bare "$T/ok.git"; git init -q --bare "$T/public.git"
+  git -C "$VAULT_PATH" remote add origin "$T/ok.git"
+  git -C "$VAULT_PATH" remote set-url --push origin "$T/public.git"
+  VAULT_APPROVED_REMOTE="$T/ok.git" run bash "$VS" sync
+  [ "$status" -ne 0 ]
+  [ -z "$(git -C "$T/public.git" branch --list)" ]
+  [ -z "$(git -C "$T/ok.git" branch --list)" ]
+}
+
+@test "sync rechaza si pushInsteadOf reescribe el destino aprobado" {
+  mkvault
+  git init -q --bare "$T/ok.git"; git init -q --bare "$T/public2.git"
+  git -C "$VAULT_PATH" remote add origin "$T/ok.git"
+  printf '[url "%s"]\n\tpushInsteadOf = %s\n' "$T/public2.git" "$T/ok.git" >> "$VAULT_PATH/.git/config"
+  VAULT_APPROVED_REMOTE="$T/ok.git" run bash "$VS" sync
+  [ "$status" -ne 0 ]
+  [ -z "$(git -C "$T/public2.git" branch --list)" ]
+}
+
+@test "init no borra el perfil de origen si la copia falla" {
+  mkdir -p "$T/ws/.claude/profiles/users/ana"
+  echo keep > "$T/ws/.claude/profiles/users/ana/identity.md"
+  chmod 000 "$T/ws/.claude/profiles/users/ana/identity.md"
+  echo "active_slug: ana" > "$T/ws/.claude/profiles/active-user.md"
+  run bash "$VS" init
+  chmod 644 "$T/ws/.claude/profiles/users/ana/identity.md"
+  [ ! -L "$T/ws/.claude/profiles/users/ana" ]
+  [ -f "$T/ws/.claude/profiles/users/ana/identity.md" ]
+}
