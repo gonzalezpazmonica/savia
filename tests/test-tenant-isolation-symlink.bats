@@ -9,7 +9,8 @@
 
 GATE=".claude/enterprise/hooks/tenant-isolation-gate.sh"
 RESOLVER=".claude/enterprise/hooks/tenant-resolver.sh"
-TMPBASE="/home/monica/.cache/quema-tmp/aud-tenant-symlink"
+# Directorio temporal: SAVIA_TEST_TMPDIR si existe (uso local), si no el de bats.
+TMPBASE="${SAVIA_TEST_TMPDIR:-${BATS_TEST_TMPDIR:-${BATS_TMPDIR:-${TMPDIR:-/tmp}}}}"
 
 setup() {
   mkdir -p "$TMPBASE"
@@ -82,6 +83,23 @@ gate() {
 @test "P1: acceso directo cross-tenant sigue bloqueado" {
   run gate '{"tool_input":{"file_path":"tenants/beta/secret.txt"}}'
   [ "$status" -eq 2 ]
+}
+
+@test "P2-2: docs/ dentro de otro tenant no la salva la allowlist" {
+  run gate '{"tool_input":{"file_path":"tenants/beta/docs/secret.md"}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "P2-2: scripts/ y tests/ dentro de otro tenant (absoluta) bloqueados" {
+  run gate "{\"tool_input\":{\"file_path\":\"$FAKE_ROOT/tenants/beta/scripts/x.sh\"}}"
+  [ "$status" -eq 2 ]
+  run gate "{\"tool_input\":{\"file_path\":\"$FAKE_ROOT/tenants/beta/tests/x.bats\"}}"
+  [ "$status" -eq 2 ]
+}
+
+@test "P2-2: docs/ de la raíz del workspace sigue permitido" {
+  run gate '{"tool_input":{"file_path":"docs/readme.md"}}'
+  [ "$status" -eq 0 ]
 }
 
 @test "P2: JSON roto con tenant activo se bloquea" {
