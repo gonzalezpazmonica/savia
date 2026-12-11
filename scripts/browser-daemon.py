@@ -112,14 +112,14 @@ def run_daemon(alias, auth_mode=False):
 
         if "login" in page.url or "sso." in page.url:
             status = {"account": alias, "status": "needs_auth",
-                      "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                      "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                       "cdp_port": cdp_port}
             with open(OUTPUT_DIR / f"{alias}-status.json", "w") as f:
                 json.dump(status, f)
             browser.close(); p.stop(); return
 
     status = {"account": alias, "status": "running",
-              "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}
+              "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     with open(OUTPUT_DIR / f"{alias}-status.json", "w") as f:
         json.dump(status, f)
 
@@ -134,7 +134,7 @@ def run_daemon(alias, auth_mode=False):
                 cmd_file.unlink()
                 action = cmd.get("action", "check-mail")
                 result = {"account": alias, "action": action,
-                          "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}
+                          "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
 
                 if action == "check-mail":
                     include_sent = bool(cmd.get("include_sent", True))
@@ -302,7 +302,7 @@ def run_daemon(alias, auth_mode=False):
                 page.wait_for_timeout(3000)
                 if "login" in page.url:
                     s = {"account": alias, "status": "session_expired",
-                         "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}
+                         "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
                     with open(OUTPUT_DIR / f"{alias}-status.json", "w") as f:
                         json.dump(s, f)
                 last_keepalive = time.time()
@@ -313,7 +313,7 @@ def run_daemon(alias, auth_mode=False):
             with open(OUTPUT_DIR / f"{alias}-status.json", "w") as f:
                 json.dump({"account": alias, "status": "error",
                            "error": str(e),
-                           "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}, f)
+                           "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, f)
             time.sleep(10)
 
 

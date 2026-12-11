@@ -3,6 +3,10 @@
 
 Solo https hacia destinos públicos: sin file://, sin credenciales embebidas,
 sin localhost, IP privadas/loopback/link-local ni nombres que resuelvan a ellas.
+
+Límites conocidos: un nombre que no resuelve en el momento de validar se
+acepta (fallar cerrado impediría arrancar sin red), por lo que un cambio de
+DNS posterior (rebinding) o una redirección no se detectan aquí.
 """
 import ipaddress
 import socket

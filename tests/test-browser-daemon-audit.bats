@@ -16,8 +16,9 @@ write_status() { # alias contenido
   printf '%s' "$2" > "$TMPD/$1-status.json"
 }
 
-old_ts() { date -u -d '5 hours ago' +%Y-%m-%dT%H:%M:%S; }
-new_ts() { date -u +%Y-%m-%dT%H:%M:%S; }
+# Mismo formato que escribe el daemon: UTC con sufijo Z.
+old_ts() { date -u -d '5 hours ago' +%Y-%m-%dT%H:%M:%SZ; }
+new_ts() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 @test "estado running con ts antiguo (campo del daemon) es stale" {
   write_status account1 "{\"account\": \"account1\", \"status\": \"running\", \"ts\": \"$(old_ts)\"}"
