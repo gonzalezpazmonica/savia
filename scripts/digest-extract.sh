@@ -59,11 +59,19 @@ _dentro_de() {  # _dentro_de <ruta-canonica> <raiz-canonica>
 
 # ── Seguridad: resolver path absoluto ────────────────────────────────────────
 # AC-07: rechazar paths fuera de WORKSPACE_ROOT salvo --external
-REAL_INPUT="$(realpath -m "$INPUT_FILE" 2>/dev/null || echo "$INPUT_FILE")"
+REAL_INPUT="$(realpath -m "$INPUT_FILE" 2>/dev/null)" || REAL_INPUT=""
+if [[ -z "$REAL_INPUT" ]]; then
+  echo "ERROR: cannot resolve canonical path (realpath missing or failed) for input: $INPUT_FILE" >&2
+  exit 1
+fi
 
 if [[ "$EXTERNAL" == "false" ]]; then
   # Verificar que el path está dentro de WORKSPACE_ROOT
-  REAL_WORKSPACE="$(realpath -m "$WORKSPACE_ROOT" 2>/dev/null || echo "$WORKSPACE_ROOT")"
+  REAL_WORKSPACE="$(realpath -m "$WORKSPACE_ROOT" 2>/dev/null)" || REAL_WORKSPACE=""
+  if [[ -z "$REAL_WORKSPACE" ]]; then
+    echo "ERROR: cannot resolve canonical path (realpath missing or failed) for WORKSPACE_ROOT: $WORKSPACE_ROOT" >&2
+    exit 1
+  fi
   if ! _dentro_de "$REAL_INPUT" "$REAL_WORKSPACE"; then
     echo "WARNING: Path outside WORKSPACE_ROOT rejected: $REAL_INPUT" >&2
     echo "WARNING: Use --external to allow paths outside workspace" >&2
