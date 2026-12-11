@@ -172,12 +172,9 @@ teardown() {
   printf 'prefix\n' > "$PREFIX_FILE"
   echo "one" > "$SUFFIXES_DIR/one.txt"
   echo "two" > "$SUFFIXES_DIR/two.txt"
-  local emptybin; emptybin=$(mktemp -d)
-  ln -s "$(command -v bash)" "$emptybin/bash"
-  for t in cat date wc grep sort find mkdir sha256sum basename dirname tr head tail sed awk timeout printf env; do
-    p=$(command -v $t) && ln -sf "$p" "$emptybin/$t"
-  done
-  PATH="$emptybin" run bash "$SCRIPT" --prefix "$PREFIX_FILE" --suffixes "$SUFFIXES_DIR" --output "$OUTPUT_DIR"
+  # PATH de sistema sin claude (vive en ~/.local/bin)
+  PATH=/usr/bin:/bin run bash "$SCRIPT" --prefix "$PREFIX_FILE" --suffixes "$SUFFIXES_DIR" --output "$OUTPUT_DIR" --model claude-sonnet-5-5
+  echo "st=$status out=$output" >&3
   [ "$status" -ne 0 ]
   ! grep -q '"exit":0' "$OUTPUT_DIR/metrics.jsonl"
 }
