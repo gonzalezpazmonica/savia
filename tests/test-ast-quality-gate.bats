@@ -310,6 +310,23 @@ report() { cat "$TMPDIR"/out/*.json; }
   [ "$(report | jq -r .meta.coverage)" = "partial" ]
 }
 
+@test "zero files analyzed: empty target with a healthy layer is UNVERIFIED (exit 3), never PASS" {
+  mkdir -p "$TMPDIR/empty"
+  fake semgrep 0 '{"results":[],"errors":[]}'
+  gate "$TMPDIR/empty" --semgrep-only
+  [ "$status" -eq 3 ]
+  [ "$(report | jq -r .meta.files_analyzed)" = "0" ]
+  [ "$(report | jq -r .score.verdict)" = "UNVERIFIED" ]
+}
+
+@test "file count: a filename containing a newline counts as one file, not two" {
+  mkdir -p "$TMPDIR/lf"
+  printf 'import os\n' > "$TMPDIR/lf/$(printf 'a\nb.py')"
+  fake ruff 0 '[]'
+  gate "$TMPDIR/lf" --native-only
+  [ "$(report | jq -r .meta.files_analyzed)" = "1" ]
+}
+
 @test "languages: single-file targets map by extension (.go, .rb, .tf, .kt)" {
   for f in m.go m.rb m.tf m.kt; do echo x > "$TMPDIR/$f"; done
   rm -f "$TMPDIR"/out/*.json
