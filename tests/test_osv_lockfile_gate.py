@@ -501,6 +501,38 @@ def test_scope_ruta_invalida_o_inexistente_es_error_de_formato(tmp_path, capsys,
     assert "lockfiles" in capsys.readouterr().err
 
 
+def _scope_error(tmp_path, capsys, lockfiles):
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    base = baseline(tmp_path, [{**SCOPED, "lockfiles": lockfiles}])
+    rc = gate2(tmp_path, off, base, lockfiles=("requirements.txt",))
+    return rc, capsys.readouterr().err
+
+
+def test_scope_symlink_a_otro_fichero_es_error_de_formato(tmp_path, capsys):
+    repo = two_lock_repo(tmp_path, both=False)
+    (repo / "app").mkdir()
+    (repo / "app" / "uv.lock").symlink_to(repo / "requirements.txt")
+    rc, err = _scope_error(tmp_path, capsys, ["app/uv.lock"])
+    assert rc == 2 and "lockfiles" in err and "symlink" in err
+
+
+def test_scope_symlink_en_directorio_intermedio_es_error_de_formato(tmp_path, capsys):
+    repo = two_lock_repo(tmp_path, both=False)
+    (repo / "real").mkdir()
+    (repo / "real" / "uv.lock").write_text("x\n")
+    (repo / "app").symlink_to(repo / "real", target_is_directory=True)
+    rc, err = _scope_error(tmp_path, capsys, ["app/uv.lock"])
+    assert rc == 2 and "lockfiles" in err and "symlink" in err
+
+
+@pytest.mark.parametrize("ruta", ["./requirements.txt", "other/../requirements.txt", "../requirements.txt",
+                                  "/abs/requirements.txt", "other//requirements.txt"])
+def test_scope_ruta_no_canonica_es_error_de_formato(tmp_path, capsys, ruta):
+    two_lock_repo(tmp_path)
+    rc, err = _scope_error(tmp_path, capsys, [ruta])
+    assert rc == 2 and "lockfiles" in err
+
+
 def test_scope_ratchet_ampliar_el_ambito_sale_en_rojo(gitrepo, tmp_path, capsys):
     _write_base(gitrepo, [{**A, "lockfiles": ["requirements.txt"]}])
     _commit(gitrepo)
