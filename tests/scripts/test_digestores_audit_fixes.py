@@ -103,6 +103,57 @@ def test_sin_realpath_la_contencion_falla_cerrado(tmp_path):
     assert "texto extraido" not in r.stdout
 
 
+def _run_extract_realpath_falla_para_salida(tmp_path, out_rel):
+    """realpath falso: resuelve todo salvo rutas que contienen `/enlace`."""
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    fuera = tmp_path / "fuera"
+    fuera.mkdir()
+    (ws / "enlace").symlink_to(fuera)
+    (ws / "doc.txt").write_text("contenido dentro del workspace\n", encoding="utf-8")
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    rp = fake / "realpath"
+    rp.write_text(
+        '#!/bin/sh\nfor a in "$@"; do case "$a" in */enlace/*|*/enlace) exit 1;; esac; done\n'
+        'exec /usr/bin/realpath "$@"\n',
+        encoding="utf-8",
+    )
+    rp.chmod(0o755)
+    stub = tmp_path / "stub"
+    stub.mkdir()
+    (stub / "markitdown.py").write_text(
+        "__version__ = 'stub'\n"
+        "class _R:\n    text_content = 'texto extraido'\n"
+        "class MarkItDown:\n    def convert_local(self, p):\n        return _R()\n",
+        encoding="utf-8",
+    )
+    env = {
+        "PATH": f"{fake}:/usr/bin:/bin:/usr/local/bin",
+        "WORKSPACE_ROOT": str(ws),
+        "PYTHONPATH": str(stub),
+    }
+    r = subprocess.run(
+        ["bash", str(DIGEST_EXTRACT), str(ws / "doc.txt"), "--output", str(ws / out_rel)],
+        capture_output=True, text=True, env=env, timeout=60,
+    )
+    return ws, fuera, r
+
+
+def test_output_bajo_symlink_con_realpath_roto_falla_cerrado(tmp_path):
+    ws, fuera, r = _run_extract_realpath_falla_para_salida(tmp_path, "enlace/out.md")
+    assert r.returncode != 0
+    assert "realpath" in r.stderr
+    assert not (fuera / "out.md").exists()
+
+
+def test_output_legitimo_dentro_del_workspace_con_realpath_sano(tmp_path):
+    ws, fuera, r = _run_extract_realpath_falla_para_salida(tmp_path, "salida.md")
+    assert r.returncode == 0, r.stderr
+    assert (ws / "salida.md").exists()
+    assert not (fuera / "salida.md").exists()
+
+
 def test_main_devuelve_rc_distinto_de_cero_si_hay_fallos(tmp_path):
     vtt_dir = tmp_path / "vtt"
     vtt_dir.mkdir()
