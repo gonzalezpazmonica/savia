@@ -263,7 +263,7 @@ _mock_kill() {
 }
 
 @test "security: dev_stop no mata un proceso propio cuyo comando no es el del nido" {
-  sleep 300 &
+  sleep 300 3>&- &
   victim=$!
   mkdir -p "$TMP_DIR/nidos/other/.dev-server"
   echo "$victim" > "$TMP_DIR/nidos/other/.dev-server/pid"
@@ -277,12 +277,17 @@ _mock_kill() {
 
 @test "security: dev_stop sigue deteniendo el servidor legítimo del nido" {
   mkdir -p "$TMP_DIR/nidos/legit/.dev-server"
-  nohup bash -c "sleep 300 # marker-legit-nido" >/dev/null 2>&1 &
+  nohup bash -c "sleep 300; true # marker-legit-nido" >/dev/null 2>&1 3>&- &
   srv=$!
   echo "$srv" > "$TMP_DIR/nidos/legit/.dev-server/pid"
-  echo "sleep 300 # marker-legit-nido" > "$TMP_DIR/nidos/legit/.dev-server/command"
+  echo "sleep 300; true # marker-legit-nido" > "$TMP_DIR/nidos/legit/.dev-server/command"
+  sleep 0.5
+  child=$(pgrep -P "$srv" | head -1 || true)
   run dev_stop "$TMP_DIR/nidos/legit"
   [ "$status" -eq 0 ]
   echo "$output" | grep -q "Stopped PID $srv"
-  ! command kill -0 "$srv" 2>/dev/null
+  gone=0
+  command kill -0 "$srv" 2>/dev/null || gone=1
+  [ -z "$child" ] || command kill "$child" 2>/dev/null || true  # sleep huérfano
+  [ "$gone" -eq 1 ]
 }
