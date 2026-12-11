@@ -194,6 +194,26 @@ PY
   neg "dato privado"
 }
 
+@test "cierre ante error: si sort falla con una clave sin documentar, check no da PASS" {
+  printf '\nUsa `RELEVO_NUEVA`.\n' >> "$M"
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\nexit 2\n' > "$BATS_TEST_TMPDIR/bin/sort"
+  chmod +x "$BATS_TEST_TMPDIR/bin/sort"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run check "$M"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no se pudo extraer"* ]]
+}
+
+@test "cierre ante error: si grep falla al extraer claves, check no da PASS" {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  # solo la extracción de claves usa -oE; el resto de comprobaciones previas necesita grep real
+  printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = "-oE" ] && exit 2; done\nexec /usr/bin/grep "$@"\n' > "$BATS_TEST_TMPDIR/bin/grep"
+  chmod +x "$BATS_TEST_TMPDIR/bin/grep"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run check "$M"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no se pudo extraer"* ]]
+}
+
 @test "edge: spec vacía falla" {
   : > "$M"
   neg "spec vacía"
