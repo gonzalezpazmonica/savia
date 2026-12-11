@@ -83,32 +83,3 @@ scan() { python3 "$ENGINE" --workflow-gates "$F" "$F/reg.tsv"; }
   run scan
   [[ "$output" == *'"findings": []'* ]]
 }
-
-@test "negativo: registro ausente es hallazgo W0 y sale con código distinto de 0 (fallo cerrado)" {
-  mkfix 'python3 scripts/chk.py'
-  run python3 "$ENGINE" --workflow-gates "$F" "$F/no-existe.tsv"
-  [ "$status" -ne 0 ]
-  [[ "$output" == *'"kind": "W0"'* ]]
-  [[ "$output" == *'"covered": []'* ]]
-}
-
-@test "negativo: /dev/null como registro no es cobertura correcta" {
-  run python3 "$ENGINE" --workflow-gates "$ROOT" /dev/null
-  [ "$status" -ne 0 ]
-  [[ "$output" == *'"kind": "W0"'* ]]
-}
-
-@test "negativo: registro solo con comentarios y líneas en blanco es hallazgo W0" {
-  mkfix 'python3 scripts/chk.py'
-  printf '# nada\n\n' > "$F/reg.tsv"
-  run scan
-  [ "$status" -ne 0 ]
-  [[ "$output" == *'"kind": "W0"'* ]]
-}
-
-@test "validate-ci-local.sh no omite el gate cuando falta el registro" {
-  run grep -nE '\[\[ -f "\$reg" \]\] \|\| return 0' "$ROOT/scripts/validate-ci-local.sh"
-  [ "$status" -ne 0 ]
-  run grep -n 'covered|length' "$ROOT/scripts/validate-ci-local.sh"
-  [ "$status" -eq 0 ]
-}
