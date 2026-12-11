@@ -46,7 +46,7 @@ teardown() {
   run bash "$SCRIPT" run \
     --budget 1 \
     --cmd "sleep 30"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 124 ]
   echo "$output" | grep -q "BUDGET_STATUS: timeout"
 }
 
@@ -55,7 +55,7 @@ teardown() {
   run bash "$SCRIPT" run \
     --budget 10 \
     --cmd "exit 1"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   echo "$output" | grep -q "BUDGET_STATUS: crash"
 }
 

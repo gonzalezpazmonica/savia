@@ -73,6 +73,14 @@ parse_allowlist() {
   ' "$file" 2>/dev/null | tr -d '\n'
 }
 
+if [[ ! -d "$AGENTS_DIR" || ! -r "$AGENTS_DIR" ]]; then
+  echo "ERROR: AGENTS_DIR no existe o no es legible: $AGENTS_DIR" >&2
+  exit 2
+fi
+find "$AGENTS_DIR" -maxdepth 1 -type f -name '*.md' >/dev/null || {
+  echo "ERROR: no se pudo leer AGENTS_DIR: $AGENTS_DIR" >&2
+  exit 2
+}
 while IFS= read -r -d '' agent_file; do
   name=$(basename "$agent_file" .md)
   AGENT_NAMES+=("$name")

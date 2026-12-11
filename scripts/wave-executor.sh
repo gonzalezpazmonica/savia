@@ -46,6 +46,12 @@ if [[ $TASK_COUNT -eq 0 ]]; then
   exit 0
 fi
 
+# Fail-closed: sin ejecutable de timeout el plazo de cada tarea no se aplicaría.
+if [[ -z "$TIMEOUT_CMD" ]]; then
+  echo "ERROR: no hay 'timeout' ni 'gtimeout' en PATH: sin él no se puede aplicar timeout_seconds; no se lanza ninguna tarea" >&2
+  exit 2
+fi
+
 # Interrupción del motor: terminar las tareas en curso en vez de dejarlas huérfanas.
 # TERM a timeout lo reenvía al grupo de la tarea y arma el kill-after.
 declare -A PIDS=() STARTS=() TMPS=()
@@ -78,8 +84,8 @@ for w in $(seq 0 $((WAVE_COUNT - 1))); do
       '.tasks[] | select(.id==$id) | .timeout_seconds // $d' "$GRAPH_FILE" | tr -d '\r')
     TMOS[$tid]="$TMO"
     TMPF=$(mktemp); TMPS[$tid]="$TMPF"; STARTS[$tid]=$SECONDS
-    if [[ -n "$TIMEOUT_CMD" ]]; then $TIMEOUT_CMD -k "$KILL_AFTER" "$TMO" bash -c "$CMD" >"$TMPF" 2>&1 </dev/null &
-    else bash -c "$CMD" >"$TMPF" 2>&1 </dev/null & fi
+    if [[ -n "$TIMEOUT_CMD" ]]; then $TIMEOUT_CMD -k "$KILL_AFTER" "$TMO" bash -c "set -o pipefail; $CMD" >"$TMPF" 2>&1 </dev/null &
+    else bash -c "set -o pipefail; $CMD" >"$TMPF" 2>&1 </dev/null & fi
     PIDS[$tid]=$!
   done
   for tid in "${WAVE_IDS[@]}"; do

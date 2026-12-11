@@ -136,6 +136,11 @@ cmd_run() {
   echo "BUDGET_STATUS: ${budget_status}"
   echo "ELAPSED_S: ${elapsed_s}"
   echo "SCORE: ${score}"
+  # Fail-closed: quien envuelve una tarea (p. ej. wave-executor) debe ver el fallo.
+  case "$budget_status" in
+    timeout) return 124 ;;
+    crash)   return "$exit_code" ;;
+  esac
 }
 
 # ── Subcommand: report ───────────────────────────────────────────────────────

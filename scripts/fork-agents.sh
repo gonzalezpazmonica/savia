@@ -178,8 +178,9 @@ run_agent() {
       > "${output_file}" 2>/dev/null || exit_code=$?
   else
     # Sin claude CLI disponible (entorno de test / CI)
+    # Fail-closed: sin CLI el agente no se ejecutó. Solo FORK_AGENTS_ALLOW_NO_CLI=1 (tests) lo acepta.
     echo "[fork-agents: claude CLI no disponible]" > "${output_file}"
-    exit_code=0
+    if [[ "${FORK_AGENTS_ALLOW_NO_CLI:-0}" == "1" ]]; then exit_code=0; else exit_code=127; fi
   fi
 
   local end_ts
