@@ -1,0 +1,11 @@
+---
+version_bump: patch
+section: Fixed
+---
+
+### Fixed
+
+- Los guiones de checkpoints y recuperación ya no pueden tocar ficheros fuera de su carpeta: descartar una sesión de desarrollo, restaurar una copia de configuración y crear o actualizar un checkpoint rechazan identificadores con `..` o barras, y la restauración de configuración comprueba que la copia no se haya manipulado y que el destino no sea un enlace simbólico.
+- Restaurar un checkpoint recupera exactamente el stash guardado (no el último que haya, que puede ser de otro trabajo), y guardar sin cambios ya no dice «guardado». Los fallos de copia, escritura y Python dejan de anunciarse como éxito.
+- El volcado de salidas largas (`spill-save.sh`) crea el fichero relativo al directorio ya abierto, sin seguir enlaces, para cerrar la carrera entre la comprobación y la escritura.
+- Parche pendiente para el hook de copia previa de configuración: avisa por stderr cuando la edición queda sin respaldo.

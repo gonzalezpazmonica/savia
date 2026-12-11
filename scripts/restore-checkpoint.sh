@@ -13,20 +13,48 @@ case "$action" in
     scope="${2:-}"
     echo "WARNING: This checkpoint does NOT cover: untracked files, external state, running processes, network effects."
     echo ""
+    before=$(git rev-parse -q --verify refs/stash 2>/dev/null || true)
     if [[ -n "$scope" ]]; then
       git stash push -m "SAVIA-CHECKPOINT: $desc" -- "$scope"
     else
       git stash push -m "SAVIA-CHECKPOINT: $desc"
     fi
-    echo '{"description":"'"$desc"'","timestamp":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","stash_ref":"'"$(git stash list -1 --format='%gd')"'"}' > "$checkpoint_file"
+    after=$(git rev-parse -q --verify refs/stash 2>/dev/null || true)
+    if [[ -z "$after" || "$after" == "$before" ]] \
+       || [[ "$(git log -1 --format=%s "$after")" != *"SAVIA-CHECKPOINT: $desc" ]]; then
+      echo "ERROR: no se creó el stash del checkpoint (¿sin cambios que guardar?); no se escriben metadatos." >&2
+      exit 1
+    fi
+    _CP_DESC="$desc" _CP_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)" _CP_SHA="$after" \
+      _CP_REF="$(git stash list -1 --format='%gd')" python3 -c "
+import json, os
+print(json.dumps({'description': os.environ['_CP_DESC'], 'timestamp': os.environ['_CP_TS'],
+                  'stash_ref': os.environ['_CP_REF'], 'stash_sha': os.environ['_CP_SHA']}))
+" > "$checkpoint_file"
     echo "Checkpoint saved: $desc"
     ;;
   restore)
-    if ! git stash list | grep -q "SAVIA-CHECKPOINT:"; then
+    # Restaura el stash exacto del checkpoint, nunca el de arriba por defecto (puede ser ajeno).
+    ref=$(git stash list --format='%gd %s' | grep -m1 "SAVIA-CHECKPOINT:" | cut -d' ' -f1 || true)
+    if [[ -z "$ref" ]]; then
       echo "No checkpoints found."
       exit 2
     fi
-    git stash pop --index
+    if [[ -f "$checkpoint_file" ]]; then
+      want=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('stash_sha',''))" "$checkpoint_file" 2>/dev/null || true)
+      if [[ -n "$want" ]]; then
+        found=""
+        while read -r gd sha; do
+          [[ "$sha" == "$want" ]] && { found="$gd"; break; }
+        done < <(git stash list --format='%gd %H')
+        if [[ -z "$found" ]]; then
+          echo "ERROR: el stash registrado en $checkpoint_file ya no existe; no se restaura nada." >&2
+          exit 1
+        fi
+        ref="$found"
+      fi
+    fi
+    git stash pop --index "$ref"
     if [[ "${1:-}" == "--verify" ]]; then
       if git diff --exit-code HEAD >/dev/null 2>&1; then
         echo "VERIFIED: working tree matches HEAD after restore."
