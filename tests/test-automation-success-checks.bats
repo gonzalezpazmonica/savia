@@ -387,3 +387,16 @@ p.write_text(json.dumps(d))'
   [ "$status" -eq 2 ]
   [[ "$output" == *"Usage: delete <task-id>"* ]]
 }
+
+@test "audit: run-due sale distinto de cero si alguna tarea vencida falla" {
+  create_task --success-check "false"
+  py 'import json,pathlib
+p=pathlib.Path(sys.argv[1])/"automations"/"tasks.json"
+d=json.loads(p.read_text())
+ts=d["tasks"] if isinstance(d,dict) and "tasks" in d else d
+for t in (ts.values() if isinstance(ts,dict) else ts): t["next_run"]="2020-01-01T00:00:00+00:00"
+p.write_text(json.dumps(d))'
+  run bash "$CLI" run-due
+  [[ "$output" == *"failed"* ]]
+  [ "$status" -ne 0 ]
+}
