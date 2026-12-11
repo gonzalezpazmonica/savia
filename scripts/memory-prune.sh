@@ -73,8 +73,11 @@ for _p in "$STORE_FILE" "$TOMBSTONE_FILE"; do
   if [[ -L "$_p" ]]; then
     log "ERROR: symlink rechazado: $_p"; exit 2
   fi
-  _d="$(cd "$(dirname "$_p")" 2>/dev/null && pwd -P)" || _d=""
-  if [[ -n "$_d" && "$_d" != "$WS_REAL" && "$_d" != "$WS_REAL"/* ]]; then
+  # Primer ancestro existente: el padre aun no creado se confina por su ancestro.
+  _a="$(dirname "$_p")"
+  while [[ ! -d "$_a" && "$_a" != "/" && "$_a" != "." ]]; do _a="$(dirname "$_a")"; done
+  _d="$(cd "$_a" 2>/dev/null && pwd -P)" || { log "ERROR: no se puede resolver el directorio de $_p"; exit 2; }
+  if [[ "$_d" != "$WS_REAL" && "$_d" != "$WS_REAL"/* ]]; then
     log "ERROR: ruta fuera del workspace: $_p"; exit 2
   fi
 done

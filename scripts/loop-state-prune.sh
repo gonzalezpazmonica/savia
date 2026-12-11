@@ -66,9 +66,18 @@ fi
 LOOP_BASE="${PROJECT_ROOT}/output/loop-state"
 SKILL_DIR="${LOOP_BASE}/${SKILL_NAME}"
 STATE_FILE="${SKILL_DIR}/STATE.md"
-if [[ -L "$LOOP_BASE" || -L "$SKILL_DIR" || -L "$STATE_FILE" ]]; then
+if [[ -L "${PROJECT_ROOT}/output" || -L "$LOOP_BASE" || -L "$SKILL_DIR" || -L "$STATE_FILE" ]]; then
   echo "ERROR: symlink no permitido en la ruta de STATE.md" >&2
   exit 1
+fi
+# Ruta canonica dentro de <repo>/output/loop-state/ (sin componentes enlazados).
+if [[ -d "$SKILL_DIR" ]]; then
+  _canon="$(cd "$SKILL_DIR" && pwd -P)"
+  _root_real="$(cd "$PROJECT_ROOT" && pwd -P)"
+  if [[ "$_canon" != "${_root_real}/output/loop-state/"* ]]; then
+    echo "ERROR: STATE.md fuera de output/loop-state: ${_canon}" >&2
+    exit 1
+  fi
 fi
 
 if [[ ! -f "$STATE_FILE" ]]; then
