@@ -2,16 +2,14 @@
 # Escape de datos no confiables en session-init.sh (auditoría Codex, hallazgos 3 y 5).
 #   P1: SAVIA_NIDO y la ruta del workspace se escriben en CLAUDE_ENV_FILE sin escape.
 #   P2: la salida JSON se construye a mano e incorpora `task` del registro sin escape.
-# Fixtures bajo /home/monica/.cache/quema-tmp/aud-session-init-escape/ (disco, no tmpfs).
+# Fixtures en mktemp bajo TMPDIR (exporta TMPDIR a un disco si /tmp es tmpfs sin inodos).
 
 HOOK=".claude/hooks/session-init.sh"
-FIXROOT="/home/monica/.cache/quema-tmp/aud-session-init-escape"
 
 setup() {
   cd "$BATS_TEST_DIRNAME/.."
   REPO="$(pwd)"
-  mkdir -p "$FIXROOT"
-  FIX="$(mktemp -d "$FIXROOT/t.XXXXXX")"
+  FIX="$(mktemp -d "${TMPDIR:-/tmp}/session-init-escape.XXXXXX")"
   export HOME="$FIX/home"
   mkdir -p "$HOME/.savia/nidos"
   export CLAUDE_PROJECT_DIR="$REPO"
@@ -24,7 +22,7 @@ setup() {
 }
 
 teardown() {
-  [[ -n "${FIX:-}" && "$FIX" == "$FIXROOT"/t.* ]] && command rm -rf "$FIX"
+  [[ -n "${FIX:-}" && "$FIX" == */session-init-escape.* ]] && command rm -rf "$FIX"
 }
 
 # Los nidos reales son worktrees git: sin repo el hook cae en su trampa ERR antes de exportar.
@@ -89,12 +87,15 @@ seed_session() { # seed_session TASK_JSON_STRING
   echo "$OUT" | jq -e '.hookSpecificOutput.additionalContext | contains("rama\"con-comilla")'
 }
 
-# Hoy la lista de sesiones se añade a ITEMS despues de construir CTX (no llega a la
-# salida): el vector real son rama/nido; este test fija el contrato si se cablea.
-@test "P2: task con comillas y salto de linea produce JSON valido" {
+# Test de contrato (pasa tambien en main): la lista de sesiones se añade a ITEMS despues
+# de construir CTX, asi que `task` no llega a la salida. Si alguien cablea el item, el
+# JSON debe seguir siendo valido y este test avisa de que el contenido ya aparece.
+@test "P2 contrato: task del registro no llega al contexto y el JSON es valido" {
   seed_session $'tarea "con comillas"\nsegunda linea \\ y barra'
   OUT=$(cd "$FIX" && bash "$REPO/$HOOK" </dev/null 2>/dev/null || true)
   echo "$OUT" | jq -e . >/dev/null
+  run bash -c 'printf %s "$1" | jq -r ".hookSpecificOutput.additionalContext" | grep -c "segunda linea"' _ "$OUT"
+  [ "$output" = "0" ]
 }
 
 @test "P2: nido con nombre invalido no llega al contexto del modelo" {
