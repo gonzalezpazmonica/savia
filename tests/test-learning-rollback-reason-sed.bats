@@ -71,6 +71,27 @@ teardown() {
   run bash "$RB" --file "$F" --no-git --reason 'x' --ledger "$TMPD/rb.jsonl"
   [ "$status" -eq 0 ]
   grep -q '^lifecycle:active$' "$F"
+  grep -A1 '^lifecycle:active$' "$F" | grep -q '^tombstone: rolled-back '
   grep -q '^provenance:human$' "$F"
   grep -q '^lifecycle: proposed$' "$F"
+}
+
+@test "tombstone se anade tras 'lifecycle:' sin espacio (prefijo del sed original)" {
+  printf -- '---\nid: LP-X\nprovenance: human\nlifecycle:active\n---\n' > "$F"
+  run bash "$RB" --file "$F" --no-git --reason 'x' --ledger "$TMPD/rb.jsonl"
+  [ "$status" -eq 0 ]
+  grep -q '^lifecycle:active$' "$F"
+  grep -A1 '^lifecycle:active$' "$F" | grep -q '^tombstone: rolled-back .* — x$'
+  [ "$(grep -c '^tombstone:' "$F")" -eq 1 ]
+}
+
+@test "atomicidad: si no se puede escribir en el directorio, fichero intacto y sin temporales" {
+  [ "$(id -u)" -ne 0 ] || skip "root ignora los permisos de directorio"
+  ANTES="$(cat "$F")"
+  chmod 555 "$TMPD"
+  run bash "$RB" --file "$F" --no-git --reason 'x' --ledger "$TMPD/rb.jsonl"
+  chmod 755 "$TMPD"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$F")" = "$ANTES" ]
+  [ -z "$(find "$TMPD" -name '.rollback-*')" ]
 }
