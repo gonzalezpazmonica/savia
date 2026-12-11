@@ -73,11 +73,17 @@ say "Savia install — bootstrap central (idempotente)"
 if ! command -v node >/dev/null 2>&1 && [[ ! -x "$HOME/.savia/node/bin/node" ]]; then
   say "── node-detect: node ausente — instalando en ~/.savia/node (infra propia)..."
   mkdir -p "$HOME/.savia/node"
-  if curl -fsSL --max-time 90 "https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz" -o /tmp/savia-node.tar.xz 2>/dev/null \
-     && tar -xJf /tmp/savia-node.tar.xz -C "$HOME/.savia/node" --strip-components=1 2>/dev/null; then
+  # Directorio propio 0700 (mktemp -d): sin nombre fijo en /tmp que otro usuario
+  # pueda sembrar con un symlink que curl -o seguiría.
+  NODE_TMP="$(mktemp -d "${TMPDIR:-/tmp}/savia-node.XXXXXX" 2>/dev/null)" || NODE_TMP=""
+  if [[ -n "$NODE_TMP" ]] \
+     && curl -fsSL --max-time 90 "https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz" -o "$NODE_TMP/node.tar.xz" 2>/dev/null \
+     && tar -xJf "$NODE_TMP/node.tar.xz" -C "$HOME/.savia/node" --strip-components=1 2>/dev/null; then
+    [[ -n "$NODE_TMP" ]] && rm -rf "$NODE_TMP"
     say "── node-detect: node $( "$HOME/.savia/node/bin/node" --version 2>/dev/null || echo '?') instalado local"
     log "node-detect" 0 "node instalado en ~/.savia/node"
   else
+    [[ -n "$NODE_TMP" ]] && rm -rf "$NODE_TMP"
     say "── node-detect: no se pudo descargar node (sin red) — recall/grafo degradados hasta instalar node"
     log "node-detect" 3 "node ausente y descarga no disponible"
   fi
