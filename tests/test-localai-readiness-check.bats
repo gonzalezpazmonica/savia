@@ -126,8 +126,44 @@ teardown() {
   echo "$output" | python3 -c "import json,sys; d=json.load(sys.stdin); assert 'switchover' not in d, d"
 }
 
+# curl falso: conectividad y modelo OK; la RAM la fija cada test con LOCALAI_MEMINFO.
+fake_localai_ok() {
+  mkdir -p "$TMPDIR_LAI/bin"
+  cat > "$TMPDIR_LAI/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+for a in "$@"; do
+  case "$a" in
+    -w) echo 200; exit 0 ;;
+    */v1/models) echo '{"data":[{"id":"claude-compatible-local"}]}'; exit 0 ;;
+  esac
+done
+exit 0
+EOF
+  chmod +x "$TMPDIR_LAI/bin/curl"
+  export PATH="$TMPDIR_LAI/bin:$PATH"
+  export LOCALAI_DISK_OK_GB=0
+}
+
+@test "verdict: WARN (RAM justa) no ofrece switchover" {
+  fake_localai_ok
+  printf 'MemTotal:       12582912 kB\n' > "$TMPDIR_LAI/meminfo"
+  LOCALAI_MEMINFO="$TMPDIR_LAI/meminfo" run bash "$SCRIPT" --url http://localai.test --json
+  [ "$status" -eq 1 ]
+  echo "$output" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['verdict']=='WARN', d; assert 'switchover' not in d, d"
+}
+
+@test "verdict: OK ofrece switchover" {
+  fake_localai_ok
+  printf 'MemTotal:       33554432 kB\n' > "$TMPDIR_LAI/meminfo"
+  LOCALAI_MEMINFO="$TMPDIR_LAI/meminfo" run bash "$SCRIPT" --url http://localai.test --json
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['verdict']=='OK', d; assert d['switchover']['ANTHROPIC_BASE_URL']=='http://localai.test', d"
+}
+
 @test "contract: emergency hook parses the real checker output as FAIL, not UNKNOWN" {
-  RESULT=$(bash "$SCRIPT" --url "$FAKE_URL" --json 2>/dev/null || true)
+  RC=0
+  RESULT=$(bash "$SCRIPT" --url "$FAKE_URL" --json 2>/dev/null) || RC=$?
+  [ "$RC" -eq 2 ]
   V=$(printf '%s' "$RESULT" | grep -oE '"verdict"[[:space:]]*:[[:space:]]*"[A-Z]+"' | head -1 | grep -oE '[A-Z]+')
   [ "$V" = "FAIL" ]
 }
