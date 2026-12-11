@@ -160,6 +160,20 @@ EOF
   echo "$output" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['verdict']=='OK', d; assert d['switchover']['ANTHROPIC_BASE_URL']=='http://localai.test', d"
 }
 
+@test "texto: WARN conserva las órdenes de switchover (la skill dice que se puede cambiar)" {
+  fake_localai_ok
+  printf 'MemTotal:       12582912 kB\n' > "$TMPDIR_LAI/meminfo"
+  LOCALAI_MEMINFO="$TMPDIR_LAI/meminfo" run bash "$SCRIPT" --url http://localai.test
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"export ANTHROPIC_BASE_URL="* ]]
+}
+
+@test "texto: FAIL no imprime órdenes de switchover" {
+  run bash "$SCRIPT" --url "$FAKE_URL"
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"export ANTHROPIC_BASE_URL="* ]]
+}
+
 @test "contract: emergency hook parses the real checker output as FAIL, not UNKNOWN" {
   RC=0
   RESULT=$(bash "$SCRIPT" --url "$FAKE_URL" --json 2>/dev/null) || RC=$?
