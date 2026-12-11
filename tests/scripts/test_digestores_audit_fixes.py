@@ -70,6 +70,39 @@ def test_input_dentro_del_workspace_no_se_rechaza_por_contencion(tmp_path):
     assert "outside WORKSPACE_ROOT" not in r.stderr
 
 
+def test_sin_realpath_la_contencion_falla_cerrado(tmp_path):
+    ws = tmp_path / "workspace"
+    ws.mkdir()
+    escape = tmp_path / "workspace-escape"
+    escape.mkdir()
+    (escape / "doc.txt").write_text("secreto ajeno al workspace\n", encoding="utf-8")
+    fake = tmp_path / "fakebin"
+    fake.mkdir()
+    rp = fake / "realpath"
+    rp.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    rp.chmod(0o755)
+    stub = tmp_path / "stub"
+    stub.mkdir()
+    (stub / "markitdown.py").write_text(
+        "__version__ = 'stub'\n"
+        "class _R:\n    text_content = 'texto extraido'\n"
+        "class MarkItDown:\n    def convert_local(self, p):\n        return _R()\n",
+        encoding="utf-8",
+    )
+    env = {
+        "PATH": f"{fake}:/usr/bin:/bin:/usr/local/bin",
+        "WORKSPACE_ROOT": str(ws),
+        "PYTHONPATH": str(stub),
+    }
+    r = subprocess.run(
+        ["bash", str(DIGEST_EXTRACT), f"{ws}/../workspace-escape/doc.txt"],
+        capture_output=True, text=True, env=env, timeout=60,
+    )
+    assert r.returncode != 0
+    assert "realpath" in r.stderr
+    assert "texto extraido" not in r.stdout
+
+
 def test_main_devuelve_rc_distinto_de_cero_si_hay_fallos(tmp_path):
     vtt_dir = tmp_path / "vtt"
     vtt_dir.mkdir()
