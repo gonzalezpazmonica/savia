@@ -146,7 +146,7 @@ test("projects: file in another repo without whitelist falls back to the workspa
   expect(await run(other, `see ${P}/public-demo/`, workspace, readme)).toBe("allow");
 });
 
-test("projects: rule skipped only when neither the file repo nor the workspace declares a whitelist", async () => {
+test("projects: sin whitelist ni en el repo del fichero ni en el workspace, la referencia se bloquea (fail-closed)", async () => {
   const mk = () => {
     const d = mkdtempSync(join(tmpdir(), "bgr-nowl-"));
     tmpRoots.push(d);
@@ -155,7 +155,7 @@ test("projects: rule skipped only when neither the file repo nor the workspace d
     return d;
   };
   const ws = mk(), other = mk();
-  expect(await run(other, `see ${P}/secret-client/`, ws, join(other, "README.md"))).toBe("allow");
+  expect(await run(other, `see ${P}/secret-client/`, ws, join(other, "README.md"))).toMatch(/BLOCKED/);
 });
 
 test("projects: no git process when content has no project reference", async () => {
@@ -188,4 +188,18 @@ test("mutant: removing the authorizations lookup makes the authorized case block
   const mod = await import(join(dir, "leakage-patterns.ts"));
   const r = fixture("soul-demo\n");
   expect(mod.detectProjectLeakage(`!${P}/soul-demo/`, join(r, ".gitignore"), r).length).toBe(1);
+});
+
+// ── Auditoría 2026-12-11: whitelist vacía debe bloquear ──
+test("detectProjectLeakage: .gitignore sin lineas de whitelist bloquea la referencia", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { spawnSync } = await import("node:child_process");
+  const { join } = await import("node:path");
+  const { detectProjectLeakage } = await import("../lib/leakage-patterns.ts");
+  const d = mkdtempSync(join(tmpdir(), "wl-"));
+  spawnSync("git", ["init", "-q", d]);
+  writeFileSync(join(d, ".gitignore"), "pro" + "jects/*\n");
+  const v = detectProjectLeakage("See pro" + "jects/private-client/notes.md", join(d, "README.md"), d);
+  expect(v.length).toBe(1);
 });

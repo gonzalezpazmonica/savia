@@ -65,7 +65,7 @@ function readLines(path: string): string[] | null {
  * Both files are read from the repo of the EDITED FILE, not the cwd. Fail-closed: no repo, missing or
  * unreadable authorizations, or no exact match → violation. When the file's repo declares no
  * whitelist, the workspace (`projectDir`) whitelist applies, so a file in another repo still cannot
- * cite the workspace's private projects. The check is skipped only when neither declares a whitelist.
+ * cite the workspace's private projects. An empty whitelist never exempts: only authorized names pass.
  */
 export function detectProjectLeakage(content: string, filePath: string, projectDir: string): string[] {
   if (!content) return [];
@@ -79,7 +79,7 @@ export function detectProjectLeakage(content: string, filePath: string, projectD
       .map((l) => l.slice(wlPrefix.length).replace(/\/$/, ""));
   let whitelist = repoRoot ? whitelistOf(repoRoot) : [];
   if (whitelist.length === 0) whitelist = whitelistOf(projectDir);
-  if (whitelist.length === 0) return [];
+  // Lista vacía NO exime: sin líneas `!projects/` solo pasan los nombres autorizados (fail-closed).
   const authorized = repoRoot ? readLines(resolve(repoRoot, AUTH_REL)) ?? [] : [];
   const allowed = (name: string) => whitelist.includes(name) || authorized.includes(name);
 
