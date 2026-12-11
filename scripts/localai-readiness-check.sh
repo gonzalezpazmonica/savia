@@ -18,7 +18,8 @@
 #   1 = WARNING (non-blocking: RAM/disco justos o no medidos)
 #   2 = FAIL (LocalAI caído / sin /v1/messages / modelo pedido no cargado) or usage error
 #
-# Requiere jq. Switchover (decisión humana), solo con veredicto OK (exit 0):
+# Requiere jq. Switchover (decisión humana): en JSON solo con veredicto OK (exit 0);
+# en texto con OK o WARN (exit < 2), nunca con FAIL:
 #   ANTHROPIC_BASE_URL=<LOCALAI_URL> (sin /v1: Claude Code añade /v1/messages),
 #   ANTHROPIC_MODEL y ANTHROPIC_SMALL_FAST_MODEL=<LOCALAI_MODEL>.
 
@@ -208,7 +209,7 @@ else
     1) echo "Estado: READY (con warnings — ver arriba)" ;;
     2) echo "Estado: NOT READY — revisa fallos" ;;
   esac
-  if (( OVERALL == 0 )); then
+  if (( OVERALL < 2 )); then
     echo ""
     echo "Switchover (decisión humana, sin /v1: Claude Code añade /v1/messages):"
     printf '  export ANTHROPIC_BASE_URL=%s\n' "$(dquote "$LOCALAI_URL")"
