@@ -80,13 +80,16 @@ command -v python3 >/dev/null 2>&1 || fail_closed "python3 no disponible"
 FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null) \
   || fail_closed "JSON invalido"
 [[ -z "$FILE_PATH" ]] && fail_closed "sin ruta en la entrada"
-# La salida del resolvedor se lee por lineas: una ruta con saltos de linea u otros
-# caracteres de control podria falsificarla. Nunca es una ruta legitima.
+# Defensa en profundidad: una ruta con caracteres de control (saltos de linea,
+# tabuladores...) nunca es legitima. El protocolo del resolvedor ya no depende de
+# esto (sale como JSON), pero se bloquea a proposito: fail-closed, sin falsos
+# positivos reales.
 [[ "$FILE_PATH" == *[[:cntrl:]]* ]] && fail_closed "caracter de control en la ruta"
 
 # Resolve the path: follow the symlinks of the existing prefix (realpath is
 # non-strict, so new files work) and compare with the canonical workspace root.
-# Output, one per line:
+# Output: ONE JSON object (json.dumps escapes every control character, so a link
+# target with newlines cannot forge another field):
 #   kind     in = resolved inside the workspace root, out = outside
 #   path     relative to the root when "in", absolute when "out"
 #   escape   1 when the lexical path is inside the active tenant but resolves
@@ -95,7 +98,7 @@ FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.p
 #            to it (also when that tenant dir, or tenants/, is a link elsewhere)
 #   own      1 when the lexical path is in the active tenant and does not escape
 RESOLVED=$(python3 - "$PROJECT_DIR" "$FILE_PATH" "$ACTIVE_TENANT" <<'PY' 2>/dev/null
-import os, sys
+import json, os, sys
 project, raw, active = sys.argv[1], sys.argv[2].replace("\\", "/"), sys.argv[3]
 root = os.path.realpath(project)
 joined = raw if os.path.isabs(raw) else os.path.join(project, raw)
@@ -126,14 +129,16 @@ if under(resolved, root):
     kind, rel = "in", os.path.relpath(resolved, root)
 else:
     kind, rel = "out", resolved
-print(kind); print(rel); print(escape); print(cross); print(own)
+print(json.dumps({"kind": kind, "path": rel, "escape": escape, "cross": cross, "own": own}))
 PY
 ) || fail_closed "no se pudo resolver la ruta"
-KIND=$(printf '%s\n' "$RESOLVED" | sed -n 1p)
-NORM_PATH=$(printf '%s\n' "$RESOLVED" | sed -n 2p)
-ESCAPE=$(printf '%s\n' "$RESOLVED" | sed -n 3p)
-CROSS=$(printf '%s\n' "$RESOLVED" | sed -n 4p)
-OWN=$(printf '%s\n' "$RESOLVED" | sed -n 5p)
+# jq -e falla si la salida no es un unico objeto JSON valido; las cadenas salen
+# escapadas, asi que un caracter de control en la ruta resuelta no parte campos.
+KIND=$(printf '%s' "$RESOLVED" | jq -er '.kind' 2>/dev/null) || fail_closed "no se pudo resolver la ruta"
+NORM_PATH=$(printf '%s' "$RESOLVED" | jq -er '.path' 2>/dev/null) || fail_closed "no se pudo resolver la ruta"
+ESCAPE=$(printf '%s' "$RESOLVED" | jq -er '.escape' 2>/dev/null) || fail_closed "no se pudo resolver la ruta"
+CROSS=$(printf '%s' "$RESOLVED" | jq -er '.cross' 2>/dev/null) || fail_closed "no se pudo resolver la ruta"
+OWN=$(printf '%s' "$RESOLVED" | jq -er '.own' 2>/dev/null) || fail_closed "no se pudo resolver la ruta"
 [[ -z "$KIND" || -z "$NORM_PATH" ]] && fail_closed "no se pudo resolver la ruta"
 
 block_cross() {
