@@ -5,7 +5,7 @@ set -euo pipefail
 action="${1:-list}"
 shift 2>/dev/null || true
 
-checkpoint_file="/tmp/savia-checkpoint.json"
+checkpoint_file="${SAVIA_CHECKPOINT_FILE:-/tmp/savia-checkpoint.json}"
 
 case "$action" in
   save)
