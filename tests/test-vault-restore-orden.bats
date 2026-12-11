@@ -59,6 +59,57 @@ make_remote() {
   [ -L "$WS/.claude/instincts" ]
   [ -L "$WS/.claude/profiles/users/alice" ]
   [ "$(cat "$WS/.claude/instincts/i.md")" = "i-remoto" ]
-  run bash -c "cat $WS/.claude/instincts.restore-bak.*/i.md"
+  # Copias FUERA del repo (junto al vault): nunca dentro de $WS (riesgo N3 si alguien sube todo el arbol).
+  run bash -c "cat $VAULT_PATH.restore-bak.*/instincts/i.md"
   [ "$output" = "instinto-local" ]
+  run bash -c "cat $VAULT_PATH.restore-bak.*/profile/profile.md"
+  [ "$output" = "perfil-local" ]
+  [ -z "$(find "$WS" -name '*.restore-bak.*' -print -quit)" ]
+}
+
+@test "restore con remoto sin instincts/ no deja el clon bloqueando el reintento" {
+  r="$(make_remote sin-instincts)"
+  run bash "$WS/scripts/vault.sh" restore "$r"
+  [ "$status" -ne 0 ]
+  [ ! -e "$VAULT_PATH" ]
+  rm -rf "$r"; r="$(make_remote completo)"
+  run bash "$WS/scripts/vault.sh" restore "$r"
+  [ "$status" -eq 0 ]
+}
+
+# ln falso: la primera llamada funciona (enlace real), las siguientes fallan.
+fake_ln_second_fails() {
+  mkdir -p "$T/bin"
+  local real; real="$(command -v ln)"
+  cat > "$T/bin/ln" <<EOF
+#!/bin/sh
+n=\$(cat "$T/ln-count" 2>/dev/null || echo 0)
+echo \$((n+1)) > "$T/ln-count"
+[ "\$n" -eq 0 ] && exec "$real" "\$@"
+exit 1
+EOF
+  chmod +x "$T/bin/ln"
+}
+
+@test "fallo parcial (instincts) deshace tambien el perfil ya enlazado" {
+  r="$(make_remote completo)"
+  fake_ln_second_fails
+  PATH="$T/bin:$PATH" run bash "$WS/scripts/vault.sh" restore "$r"
+  [ "$status" -ne 0 ]
+  [ ! -L "$WS/.claude/profiles/users/alice" ]
+  [ "$(cat "$WS/.claude/profiles/users/alice/profile.md")" = "perfil-local" ]
+  [ "$(cat "$WS/.claude/instincts/i.md")" = "instinto-local" ]
+  [ ! -e "$VAULT_PATH" ]
+}
+
+@test "un enlace previo en destino no se borra si el nuevo enlace falla" {
+  r="$(make_remote completo)"
+  mkdir -p "$T/previo"; echo previo > "$T/previo/x.md"
+  mv "$WS/.claude/instincts" "$T/instincts-orig"
+  ln -s "$T/previo" "$WS/.claude/instincts"
+  fake_ln_second_fails
+  PATH="$T/bin:$PATH" run bash "$WS/scripts/vault.sh" restore "$r"
+  [ "$status" -ne 0 ]
+  [ -L "$WS/.claude/instincts" ]
+  [ "$(readlink "$WS/.claude/instincts")" = "$T/previo" ]
 }
