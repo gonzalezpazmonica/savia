@@ -59,8 +59,9 @@ probe() {
   local label="$2"
   # Use --silent + write_out — print only label + http_code
   local code
-  code=$(curl -s -o /dev/null -w '%{http_code}' \
-           -H "Authorization: Basic $B64" \
+  # Cabecera por stdin (-K -): el PAT en base64 no debe estar en argv.
+  code=$(printf 'header = "Authorization: Basic %s"\n' "$B64" | \
+         curl -s -K - -o /dev/null -w '%{http_code}' \
            -H "Accept: application/json" \
            --max-time 15 "$url" || echo "ERR")
   printf '%-40s %s\n' "$label" "$code"

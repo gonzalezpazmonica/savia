@@ -34,11 +34,15 @@ check_dependencies() {
   [[ -f "$PAT_FILE" ]] || error "PAT no encontrado en $PAT_FILE. Crear el fichero con el PAT de Azure DevOps."
 }
 
-auth_header() {
+# La cabecera de autenticación viaja por stdin (curl -K -), nunca en argv: base64 es
+# reversible y argv es visible en la lista de procesos (auditoría 2026-12-11).
+auth_config() {
   local pat
   pat=$(cat "$PAT_FILE")
-  echo "Authorization: Basic $(echo -n ":$pat" | base64)"
+  printf 'header = "Authorization: Basic %s"\n' "$(printf ':%s' "$pat" | base64 | tr -d '\n')"
 }
+
+acurl() { auth_config | curl -K - "$@"; }
 
 configure_az() {
   local project="${1:-$DEFAULT_PROJECT}"
@@ -85,9 +89,8 @@ get_sprint_items() {
 
   # Obtener IDs
   local ids
-  ids=$(curl -s -X POST \
+  ids=$(acurl -s -X POST \
     "$ORG_URL/$project/_apis/wit/wiql?api-version=$API_VERSION" \
-    -H "$(auth_header)" \
     -H "Content-Type: application/json" \
     -d "$wiql" | jq '[.workItems[].id] | join(",")' -r)
 
@@ -98,9 +101,9 @@ get_sprint_items() {
   fi
 
   # Obtener detalles
-  curl -s \
+  acurl -s \
     "$ORG_URL/$project/_apis/wit/workitems?ids=$ids&\$expand=fields&api-version=$API_VERSION" \
-    -H "$(auth_header)" | jq '.value[] | {
+    | jq '.value[] | {
       id: .id,
       tipo: .fields["System.WorkItemType"],
       titulo: .fields["System.Title"],
@@ -126,9 +129,9 @@ get_burndown_data() {
   iter_path=$(echo "$sprint_info" | jq -r '.path')
 
   # Obtener items con remaining work agrupado por día via Analytics OData
-  curl -s \
+  acurl -s \
     "$ORG_URL/$project/_odata/v4.0-preview/WorkItemSnapshot?\$filter=IterationPath eq '$iter_path' and WorkItemType ne 'Epic' and WorkItemType ne 'Feature'&\$select=WorkItemId,RemainingWork,DateValue&\$orderby=DateValue asc" \
-    -H "$(auth_header)" | jq '[.value[] | {fecha: .DateValue[:10], remaining: .RemainingWork}] | group_by(.fecha) | map({fecha: .[0].fecha, remaining_total: map(.remaining) | add})'
+    | jq '[.value[] | {fecha: .DateValue[:10], remaining: .RemainingWork}] | group_by(.fecha) | map({fecha: .[0].fecha, remaining_total: map(.remaining) | add})'
 }
 
 # ── FUNCIÓN: Capacidades del equipo ──────────────────────────────────────────
@@ -145,9 +148,9 @@ get_team_capacities() {
     --timeframe current \
     --output json | jq -r '.value[0].id')
 
-  curl -s \
+  acurl -s \
     "$ORG_URL/$project/$team/_apis/work/teamsettings/iterations/$iter_id/capacities?api-version=$API_VERSION" \
-    -H "$(auth_header)" | jq '.value[] | {
+    | jq '.value[] | {
       persona: .teamMember.displayName,
       email: .teamMember.uniqueName,
       actividades: .activities,
@@ -187,9 +190,8 @@ get_board_status() {
   wiql=$(jq -n --arg q "$raw_query" '{query: $q}')
 
   local ids
-  ids=$(curl -s -X POST \
+  ids=$(acurl -s -X POST \
     "$ORG_URL/$project/_apis/wit/wiql?api-version=$API_VERSION" \
-    -H "$(auth_header)" \
     -H "Content-Type: application/json" \
     -d "$wiql" | jq '[.workItems[].id] | join(",")' -r)
 
@@ -198,9 +200,9 @@ get_board_status() {
     return
   fi
 
-  curl -s \
+  acurl -s \
     "$ORG_URL/$project/_apis/wit/workitems?ids=$ids&api-version=$API_VERSION" \
-    -H "$(auth_header)" | jq '[.value[] | {
+    | jq '[.value[] | {
       id: .id,
       titulo: .fields["System.Title"],
       estado: .fields["System.State"],
@@ -220,18 +222,34 @@ batch_get_workitems() {
   ids=$(cat "$ids_file" | tr '\n' ',')
   local fields="System.Id,System.Title,System.State,System.AssignedTo,System.WorkItemType,Microsoft.VSTS.Scheduling.OriginalEstimate,Microsoft.VSTS.Scheduling.CompletedWork,Microsoft.VSTS.Scheduling.RemainingWork,Microsoft.VSTS.Common.Activity,System.IterationPath"
 
-  curl -s \
+  acurl -s \
     "$ORG_URL/$project/_apis/wit/workitems?ids=${ids%,}&fields=$fields&api-version=$API_VERSION" \
-    -H "$(auth_header)" | jq '.value'
+    | jq '.value'
 }
 
 # ── FUNCIÓN: Actualizar work item ─────────────────────────────────────────────
 update_workitem() {
-  # Uso: update_workitem <proyecto> <id> <campo> <valor>
+  # Uso: update_workitem [--confirm] <proyecto> <id> <campo> <valor> [--confirm]
+  # Rule 3: escribir en Azure DevOps exige confirmación explícita (--confirm o
+  # pregunta interactiva). Sin TTY y sin flag: no escribe y sale con error.
+  local confirmed=0 args=() a
+  for a in "$@"; do
+    if [[ "$a" == "--confirm" ]]; then confirmed=1; else args+=("$a"); fi
+  done
+  set -- "${args[@]}"
   local project="${1:-$DEFAULT_PROJECT}"
   local item_id="$2"
   local field="$3"
   local value="$4"
+  if (( ! confirmed )); then
+    if [[ -t 0 && -t 2 ]]; then
+      local reply
+      read -r -p "Escribir en Azure DevOps: item $item_id, $field = $value. ¿Confirmas? [s/N] " reply >&2
+      [[ "$reply" =~ ^[sSyY]$ ]] || error "Escritura cancelada."
+    else
+      error "update escribe en Azure DevOps y exige confirmación: repite con --confirm."
+    fi
+  fi
   configure_az "$project"
 
   log "Actualizando item $item_id: $field = $value"
@@ -270,7 +288,7 @@ Comandos disponibles:
   velocity     Velocity histórica de los últimos N sprints
   board        Estado del board: items por columna/estado
   batch        Obtener detalles de work items en batch (desde fichero de IDs)
-  update       Actualizar un campo de un work item
+  update       Actualizar un campo de un work item (exige --confirm o confirmación interactiva)
 
 Variables de entorno requeridas:
   AZURE_DEVOPS_ORG_URL      URL de la organización
@@ -282,7 +300,7 @@ Ejemplos:
   $0 sprint ProyectoAlpha "ProyectoAlpha Team"
   $0 items ProyectoAlpha
   $0 velocity ProyectoAlpha "ProyectoAlpha Team" 5
-  $0 update ProyectoAlpha 1234 "Microsoft.VSTS.Scheduling.RemainingWork" 4
+  $0 update --confirm ProyectoAlpha 1234 "Microsoft.VSTS.Scheduling.RemainingWork" 4
 HELP
       ;;
   esac
