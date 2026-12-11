@@ -140,6 +140,16 @@ check_entry() {
   claimed_num=0
   [[ -n "$existing_dureza" ]] && claimed_num=$(_dnum "$existing_dureza")
   trusted=$(trusted_dureza "$entry_id")
+  # Un id CRIT-* con la fuente de confianza ausente no se acepta con la dureza declarada por la
+  # tarjeta (revisión r1, P2). Con la fuente presente, un id que no resuelve es una entrada nueva
+  # del cuerpo (p. ej. CRIT-C001): no hay nada que rebajar y los tests SE-271 S1 lo exigen.
+  if [[ "$entry_id" =~ ^CRIT- && ! -f "$CRITERIO" ]]; then
+    log_rejection "$body_id" "$entry_id" \
+      "Dureza de referencia no verificable: falta la fuente $CRITERIO" \
+      "Monotonicity invariant S3.1 (fail-closed)"
+    echo "    REJECTED: reference dureza for $entry_id cannot be verified from CRITERIO.md"
+    return 1
+  fi
   trusted_num=0
   [[ -n "$trusted" ]] && trusted_num=$(_dnum "$trusted")
   existing_num=$claimed_num

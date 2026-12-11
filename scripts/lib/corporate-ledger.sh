@@ -33,6 +33,15 @@ cl_checkpoint_path() {  # cl_checkpoint_path <ledger>
   fi
 }
 
+cl_anchor_count() {  # cl_anchor_count <ledger>: nº de registros que declara el anclaje (0 si no hay anclaje; 1 si es ilegible)
+  local cp n
+  cp=$(cl_checkpoint_path "$1")
+  [[ -f "$cp" ]] || { echo 0; return 0; }
+  n=$(head -n 1 "$cp" | cut -d' ' -f1)
+  # Anclaje presente pero ilegible: fail-closed (cuenta como «hay registros»).
+  [[ "$n" =~ ^[0-9]+$ ]] && echo "$n" || echo 1
+}
+
 cl_hmac() {  # cl_hmac <mensaje>: HMAC-SHA256 con la clave de LEDGER_HMAC_KEY_FILE
   python3 -c '
 import hashlib, hmac, sys

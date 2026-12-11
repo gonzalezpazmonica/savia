@@ -41,13 +41,30 @@ verify_single_ledger() {
   echo "Path: $ledger_path"
   echo ""
 
+  # Un ledger ausente o vacío solo es «nada que verificar» si su anclaje tampoco declara registros:
+  # con contador > 0, borrarlo o vaciarlo es el truncado extremo (revisión r1, P1).
+  local anchored
+  anchored=$(cl_anchor_count "$ledger_path")
+
   if [[ ! -f "$ledger_path" ]]; then
+    if [[ "$anchored" -gt 0 ]]; then
+      echo "  ANCHOR MISMATCH — el ledger falta pero su anclaje declara $anchored registro(s)"
+      echo "  Chain integrity: BROKEN (ledger borrado)"
+      echo ""
+      return 1
+    fi
     echo "  Ledger file not found. No entries to verify."
     echo ""
     return 0
   fi
 
   if [[ ! -s "$ledger_path" ]]; then
+    if [[ "$anchored" -gt 0 ]]; then
+      echo "  ANCHOR MISMATCH — el ledger está vacío pero su anclaje declara $anchored registro(s)"
+      echo "  Chain integrity: BROKEN (ledger vaciado)"
+      echo ""
+      return 1
+    fi
     echo "  Ledger is empty. No entries."
     echo ""
     return 0

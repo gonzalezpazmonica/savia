@@ -7,6 +7,10 @@ set -uo pipefail
 #
 # Scans for remote input patterns that could modify instance config.
 # Exit 0=clean, 1=found write path.
+#
+# Alcance real (revisión r1, P2): remote-exec: solo detecta curl|wget encadenado a sh/bash en
+# líneas que contienen «registry» o «corporate»; una descarga desde otro host (p. ej.
+# corp.example.com) no se ve. Ampliarlo a cualquier URL daba falsos positivos masivos.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"

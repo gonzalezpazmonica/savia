@@ -71,10 +71,12 @@ json.dump({"body_id":"corp-acme","name":"Acme","version":"1.0.0","issued_by":"ct
   [[ "$output" == *"REJECTED"* ]]
 }
 
-@test "gate (r1 P2): un id CRIT-* que CRITERIO.md no resuelve se rechaza" {
+@test "gate (r1 P2): con CRITERIO.md presente, un id CRIT-* nuevo (no resuelve) es entrada del cuerpo y pasa" {
+  # Refutación parcial del hallazgo: rechazar también los ids sin resolver rompería
+  # test-se271-s1-monotonicity (CRIT-C001…); sin referencia previa no hay nada que rebajar.
   printf '%s\n' '{"body_id":"corp-x","entries":[{"id":"CRIT-777","dureza":"estilo","principio":"x"}]}' > "$T/c.json"
   CRITERIO="$T/CRITERIO.md" run bash "$REPO/scripts/corporate-monotonicity-gate.sh" "$T/c.json"
-  [ "$status" -eq 1 ]
+  [ "$status" -eq 0 ]
 }
 
 @test "gate (r1 P2): un id que no es CRIT-* no depende de CRITERIO.md" {

@@ -185,6 +185,8 @@ doc = {
         "id": body,
         "savia_version": version
     },
+    # true = artefacto presente en el repo (no adopción registrada en el ledger); null = sin evidencia.
+    "adoptions_basis": "artefacto-presente",
     "adoptions": {
         "engagement_capacity_model": adopt("ADOPT_CAPACITY"),
         "corporate_attestation": adopt("ADOPT_ATTEST"),
