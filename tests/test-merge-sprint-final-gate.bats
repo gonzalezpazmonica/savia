@@ -145,3 +145,45 @@ EOS
   grep -q "^pr merge 63 -R .* --squash --match-head-commit $(sha_of 63)$" "$FAKE/calls"
   [ -z "$(resv_files 63)" ]
 }
+
+# Envuelve f5-state.sh de la copia sin guardas: tras `mark_submitted pr.merge <pr>` ejecuta $FAKE/<pr>.on_submitted.
+# Es el último paso local antes de la orden de fusión (revalidación tras la reserva, hallazgo P2 de la revisión Codex).
+hook_after_submit() {
+  cat > "$TMPDIR_T/f5wrap.sh" <<EOW
+#!/usr/bin/env bash
+bash "$PWD/scripts/f5-state.sh" "\$@"; rc=\$?
+[[ "\$1" == mark_submitted && -f "$FAKE/\$3.on_submitted" ]] && bash "$FAKE/\$3.on_submitted"
+exit \$rc
+EOW
+  chmod +x "$TMPDIR_T/f5wrap.sh"; mv -f "$TMPDIR_T/f5wrap.sh" "$MS_UNGUARDED/scripts/f5-state.sh"
+}
+
+@test "E5 TTL tras reservar: el grant caduca entre mark_submitted y la orden → sin merge, reserva liberada, PR a Draft" {
+  mkpr 64 "scripts/f5.sh"; review 64 APPROVE correctness; plan_and_grant
+  hook_after_submit
+  cat > "$FAKE/64.on_submitted" <<EOS
+python3 - "$MERGE_SPRINT_HOME/grant.json" <<'PY'
+import json,sys
+p=sys.argv[1]; g=json.load(open(p)); g["expires_epoch"]=1; json.dump(g,open(p,"w"))
+PY
+EOS
+  run bash "$SCRIPT" run
+  [[ "$output" == *"grant caducado"* ]]
+  [ ! -s "$FAKE/merged" ]
+  ! grep -q "^pr merge 64" "$FAKE/calls"
+  [ -z "$(resv_files 64)" ]
+  grep -q "^pr ready 64 .*--undo" "$FAKE/calls"
+}
+
+@test "E5 revoke tras reservar: el grant se revoca entre mark_submitted y la orden → STOP, sin merge, reserva liberada" {
+  mkpr 65 "scripts/f6.sh"; review 65 APPROVE correctness; plan_and_grant
+  hook_after_submit
+  echo "bash '$SCRIPT' revoke >/dev/null" > "$FAKE/65.on_submitted"
+  run bash "$SCRIPT" run
+  [ "$status" -eq 5 ]
+  [[ "$output" == *"STOP: grant_revocado #65"* ]]
+  [ ! -s "$FAKE/merged" ]
+  ! grep -q "^pr merge 65" "$FAKE/calls"
+  [ -z "$(resv_files 65)" ]
+  grep -q "^pr ready 65 .*--undo" "$FAKE/calls"
+}
