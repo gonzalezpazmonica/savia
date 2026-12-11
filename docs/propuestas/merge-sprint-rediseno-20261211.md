@@ -24,9 +24,10 @@ uno solo escribe lo que dice la tabla de estado.
 | M0 | Guarda de modo de prueba (sin cambios) | `die 3` |
 | M1 | `wait_ci`: `required_ok` hasta verde. **Fail-closed (I3)** | `FAIL=ci_roja` / `ci_pendiente` |
 | M2 | `headRefOid == S` | `FAIL=head_movido` |
-| M3 | **Codex sobre `S` exacto, todos los tiers (I4)**: `external_ok "$pr" "$S"` | `FAIL=codex_obsoleto` |
+| M3 | **Tier 4: `tier4_gate`** (no núcleo, holds de GitHub, Codex exacto, `ci_full`), antes del Codex general para que el motivo siga siendo `tier4_gate` | `FAIL=tier4_gate` |
+| M3b | **Codex sobre `S` exacto, todos los tiers (I4)**: `external_ok "$pr" "$S"`, antes de la rama delegada | `FAIL=codex_obsoleto` |
 | M4 | Rama delegada: `check_required`, exclusiones, revisiones, HOLD, `changes_requested`; tier 4 añade `ci_full S` | `FAIL=<motivo>` |
-| M5 | Tier 4: `tier4_gate` (núcleo, holds de GitHub, Codex exacto, `ci_full`) | `FAIL=tier4_gate` |
+| M5 | (absorbido por M3: la puerta tier 4 ya no va después de la rama delegada) | — |
 | M6 | Fichero STOP existente (`-e`, vacío incluido) | aparca, `exit 0` |
 | M7 | `live_gate` (1.ª revalidación; sin cambios) | `exit` 0/5, nada reservado |
 | M8 | Lecturas: estado `OPEN`, metadatos contra manifiesto (AC-18), `isDraft`; `gh pr ready` si era Draft (`READIED`) | `FAIL=no_abierto` / anomalía |
@@ -180,3 +181,22 @@ Decisión de la operadora del 2026-12-10: Codex en todos los tiers. Se aplica en
 - «Tier 3/4», tier 4: «OK de parte tercera sobre el SHA» se mantiene; Codex ya no es exclusivo de él.
 - Eventos de parada: «incidente: fusión completada tras revocación» (parar, `exit 5`, informe).
 - Límite declarado: la orden ya enviada no se cancela.
+
+## Ajustes surgidos al implementar (2026-12-11)
+
+Detalles que el diseño no fijaba y que la implementación resolvió; los tests los cubren.
+
+1. `INCIDENT` lleva `kind=fusion_tras_revocacion` y `reason=<motivo íntegro>` (p. ej. `grant_revocado`, o
+   `stop: <primera línea del STOP>`). `chain_append` escribe con `ensure_ascii=False` para que el motivo, con tildes,
+   figure literal en el ledger; las líneas anteriores siguen verificando (el hash es sobre el texto de cada línea).
+2. Un STOP que escribió este mismo run (`halt`, variable `HALTED`) no es revocación. Sin esto, una anomalía propia
+   (`cola_head_distinto`) registraba como incidente y como MERGED una fusión que debe quedar sin registrar.
+3. `queue_abort` solo registra MERGED e INCIDENT si hay pérdida de autoridad; sin ella se reconcilia en el siguiente
+   run por F5, como antes.
+4. `MERGE_SENT` es de mejor esfuerzo (aviso por stderr si no se escribe): el rastro duradero del envío es la
+   reserva F5 `submitted`, y `post_send_check` usa `SENT_PRS` (memoria del run).
+5. Dobles de `gh` de las suites antiguas: sirven la cabeza con `codex_receipt` (recibo de Codex sobre esa cabeza;
+   `CODEX_FIXTURE=0` lo apaga); `gh pr checks` sale siempre con código 0 y los ganchos van a `/dev/null`; el patrón
+   `*mergeQueue*` capturaba la mutación `enqueuePullRequest` (contiene `mergeQueueEntry`) y ocultaba el encolado en
+   dos suites nuevas: pasa a `*"mergeQueue(branch"*`.
+6. La enmienda de `autonomous-safety-merge-sprint.md` sigue marcada como pendiente de aplicarse con el parche.

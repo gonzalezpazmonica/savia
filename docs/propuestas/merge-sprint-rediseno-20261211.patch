@@ -1,0 +1,502 @@
+diff --git a/scripts/merge-sprint.sh b/scripts/merge-sprint.sh
+index ad4ba77d1..39afeeb9a 100755
+--- a/scripts/merge-sprint.sh
++++ b/scripts/merge-sprint.sh
+@@ -224,7 +224,7 @@ chain_append() {  # chain_append <fichero> <json-sin-prev> → añade {"prev":
+     flock -x 8 || exit 1   # sin cerrojo, dos escritores concurrentes rompen la cadena (prev duplicado)
+     local prev="genesis"
+     [[ -s "$f" ]] && prev=$(tail -1 "$f" | sha)
+-    python3 -c 'import json,sys; d=json.loads(sys.argv[1]); d["prev"]=sys.argv[2]; print(json.dumps(d,sort_keys=True,separators=(",",":")))' "$body" "$prev" >> "$f"
++    python3 -c 'import json,sys; d=json.loads(sys.argv[1]); d["prev"]=sys.argv[2]; print(json.dumps(d,sort_keys=True,separators=(",",":"),ensure_ascii=False))' "$body" "$prev" >> "$f"
+   ) 8>"$f.lock"
+ }
+ 
+@@ -463,12 +463,12 @@ sys.exit(1)
+ PY
+ }
+ 
+-ci_full() {  # ci_full <sha>: todos los check-runs de la cabeza deben terminar en success
++ci_full() {  # ci_full <sha>: fail-closed (I3): todos los check-runs completed y success|skipped|neutral; lo demás es rojo
+   local checks; checks=$($GH api --paginate "repos/$REPO/commits/$1/check-runs" --jq '.check_runs[] | [.name,.status,.conclusion] | @tsv' 2>/dev/null) || return 1
+   python3 - "$checks" <<'PY'
+ import sys
+ rows=[x.split("\t") for x in sys.argv[1].splitlines() if x]
+-sys.exit(0 if rows and all(len(r)==3 and r[1]=="completed" and r[2]=="success" for r in rows) else 1)
++sys.exit(0 if rows and all(len(r)==3 and r[1]=="completed" and r[2] in ("success","skipped","neutral") for r in rows) else 1)
+ PY
+ }
+ 
+@@ -786,6 +786,8 @@ cmd_plan() {
+     local cur_head="$head"
+     tier=$(pr_tier "$n")
+     [[ ",$allowed," == *",$tier,"* ]] || continue
++    # I4: Codex APPROVE sobre el SHA exacto de la cabeza viva, en todos los tiers y antes de cualquier otro filtro.
++    external_ok "$n" "$head" || { echo "excluida PR $n: falta APPROVE de Codex sobre SHA exacto" >&2; continue; }
+     local third_party=""
+     if (( DELEGATED )); then
+       local exclusion; exclusion=$(pr_delegation_exclusion "$n")
+@@ -896,16 +898,36 @@ grant_set_merged() {  # el contador se actualiza solo si el grant sigue vigente;
+   ) 7>"$GRANT.lock"
+ }
+ 
+-main_ci() {  # pass | fail | pending sobre un SHA de main
+-  $GH api "repos/$REPO/commits/$1/check-runs?per_page=100" --jq '[.check_runs[] | .conclusion // "pending"] | if length==0 then "pending" elif any(.=="pending") then "pending" elif any(.=="failure" or .=="timed_out" or .=="cancelled") then "fail" else "pass" end' 2>/dev/null || echo pending
++main_ci() {  # pass | fail | pending sobre un SHA de main (I3). Cada página emite un token; pasa solo si todas dicen pass
++  local out t seen=0 pend=0
++  # El filtro clasifica una página: solo success|skipped|neutral son verdes; sin runs o con alguno sin concluir, pending.
++  out=$($GH api --paginate "repos/$REPO/commits/$1/check-runs?per_page=100" --jq '[.check_runs[] | .conclusion] | if length==0 then "pending" elif any(.[]; .=="failure" or .=="timed_out" or .=="cancelled" or .=="action_required" or .=="stale" or .=="startup_failure") then "fail" elif any(.[]; .==null) then "pending" elif all(.[]; .=="success" or .=="skipped" or .=="neutral") then "pass" else "fail" end' 2>/dev/null) || { echo pending; return; }
++  while IFS= read -r t; do
++    [[ -n "$t" ]] || continue
++    seen=1
++    case "$t" in pass) ;; pending) pend=1 ;; *) echo fail; return ;; esac
++  done <<<"$out"
++  (( seen )) || { echo pending; return; }
++  (( pend )) && echo pending || echo pass
+ }
+ 
+-required_ok() {  # checks obligatorios del PR: pass | fail | pending
+-  local b; b=$($GH pr checks "$1" -R "$REPO" --required 2>/dev/null | awk -F'\t' '{print $2}' | sort -u | paste -sd, -)
+-  [[ -z "$b" ]] && { echo pending; return; }
+-  [[ "$b" == *fail* ]] && { echo fail; return; }
+-  [[ "$b" == *pending* ]] && { echo pending; return; }
+-  echo pass
++required_ok() {  # checks obligatorios del PR: pass | fail | pending (I3). Cuenta el código de salida de gh, no solo la salida
++  local out rc=0 line st bad=0 pend=0 n=0
++  out=$($GH pr checks "$1" -R "$REPO" --required 2>/dev/null) || rc=$?
++  case "$rc" in 0|8) ;; *) echo fail; return ;; esac
++  while IFS= read -r line; do
++    [[ -n "$line" ]] || continue
++    [[ "$line" == *$'\t'* ]] || { echo fail; return; }   # salida ajena mezclada: no se interpreta
++    st=$(cut -f2 <<<"$line"); n=$((n+1))
++    case "$st" in
++      pass|skipping) ;;
++      pending|"") pend=1 ;;
++      *) bad=1 ;;   # fail, cancel y cualquier estado no enumerado
++    esac
++  done <<<"$out"
++  (( bad == 0 )) || { echo fail; return; }
++  if (( rc == 8 )); then (( pend )) && echo pending || echo fail; return; fi   # 8 = pendiente según GitHub, sin línea pendiente es incoherente
++  (( n > 0 && pend == 0 )) && echo pass || echo pending
+ }
+ 
+ # Derivados regenerables (SE-500 S2): conflictos admisibles; al comparar heads se regeneran con el código
+@@ -1200,7 +1222,12 @@ wait_ci() {  # wait_ci <pr> → CI_ST = pass | fail | pending (agotado el plazo)
+   done
+ }
+ 
++HALTED=""    # el STOP de este run lo escribió halt (anomalía propia): no es una revocación de la operadora
++LAST_MC=""    # commit de fusión del último record_merge_core
+ READIED=""   # PRs sacados de Draft en este run: si se aparcan, vuelven a Draft (§2.5)
++SENT_PRS=""  # PRs cuya orden de fusión ya salió en este run (M12): nunca se liberan (I2); tras ellas se comprueba la autoridad (I6)
++GATE_PR=""   # PR en la ventana M9..M12 (sacada de Draft, sin orden enviada): si el run sale ahí, no deja rastro (I2)
++RESERVED_PR="" # PR con reserva F5 propia de la ventana M10..M12
+ park() {
+   if [[ " $READIED " == *" $1 "* ]]; then
+     $GH pr ready "$1" -R "$REPO" --undo >/dev/null 2>&1 || ledger event=DRAFT_FALLO pr="$1"
+@@ -1208,8 +1235,8 @@ park() {
+   ledger event=PARK pr="$1" reason="$2" ${3:+files="$3"}; echo "  aparcado #$1: $2${3:+ ($3)}"
+ }
+ 
+-halt() {  # halt <motivo> → el sprint queda parado: el fichero STOP con el motivo solo lo borra un grant nuevo
+-  printf '%s\n' "$1" > "$STOPF"
++halt() {  # halt <motivo> → el sprint queda parado: el fichero STOP con el motivo solo lo borra un grant nuevo (I8: no pisa un STOP con contenido)
++  [[ -s "$STOPF" ]] || { printf '%s\n' "$1" > "$STOPF"; HALTED=1; }
+ }
+ 
+ anomaly() {  # anomaly <motivo> [pr] → STOP del sprint, sin merge ni revert
+@@ -1313,6 +1340,11 @@ merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7
+     *) FAIL=ci_pendiente; return 1 ;;
+   esac
+   [[ "$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid)" == "$s" ]] || { FAIL=head_movido; return 1; }
++  if [[ "$(mf_entry "$pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tier"])')" == 4 ]]; then
++    tier4_gate "$pr" "$s" || { FAIL=tier4_gate; return 1; }
++  fi
++  # I4: Codex APPROVE sobre el SHA exacto que se va a fusionar, en todos los tiers (el juez Claude no lo sustituye).
++  external_ok "$pr" "$s" || { FAIL=codex_obsoleto; return 1; }
+   if (( DELEGATED )); then
+     check_required
+     local merge_tier merge_head exclusion
+@@ -1329,9 +1361,6 @@ merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7
+     fi
+     [[ "$(required_ok "$pr")" == pass ]] || { FAIL=ci_no_verde; return 1; }
+   fi
+-  if [[ "$(mf_entry "$pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tier"])')" == 4 ]]; then
+-    tier4_gate "$pr" "$s" || { FAIL=tier4_gate; return 1; }
+-  fi
+   [[ -e "$STOPF" ]] && { park "$pr" stop_antes_de_merge; ledger event=STOP reason=manual; echo "STOP manual"; exit 0; }
+   # La espera de CI puede durar más que el TTL o coincidir con un revoke, y con la cola vacía watch_gate no mira
+   # nada: grant y TTL se revalidan aquí, antes de reservar, encolar o fusionar (§2.5).
+@@ -1345,8 +1374,17 @@ merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7
+   if [[ "$($GH pr view "$pr" -R "$REPO" --json isDraft --jq .isDraft 2>/dev/null)" == true ]]; then
+     $GH pr ready "$pr" -R "$REPO" >/dev/null 2>&1 && READIED="$READIED $pr"
+   fi
++  # I1/I2 (M9): última revalidación tras todas las lecturas de red y antes de reservar. Si sale aquí, on_exit devuelve a Draft.
++  GATE_PR="$pr"
++  live_gate "$pr"
+   # La reserva lleva el SHA solicitado: la reconciliación solo acepta un merge de ese SHA (AC-26).
++  RESERVED_PR="$pr"
+   echo "$s" > "$(resv_head "$pr")" && f5 reserve pr.merge "$pr" >/dev/null && f5 mark_submitted pr.merge "$pr" >/dev/null || anomaly f5_reserva "$pr"
++  # I1/I2 (M11): tras el sello y justo antes de la orden. Desde aquí hasta la orden solo hay escrituras locales.
++  live_gate "$pr"
++  # M12: la orden va a salir. Desde este punto no se libera nada (I2) y se vigila la autoridad tras el envío (I6).
++  SENT_PRS="$SENT_PRS $pr"; GATE_PR=""; RESERVED_PR=""
++  ledger event=MERGE_SENT pr="$pr" head="$s" 2>/dev/null || echo "merge-sprint: aviso: MERGE_SENT no registrado (#$pr); la reserva F5 submitted es el rastro" >&2
+   if [[ "$QUEUE" == 1 ]]; then
+     # Modo cola: enqueuePullRequest con expectedHeadOid, que GitHub impone (gh pr merge no garantiza pasar el head a
+     # la cola). La fusión la hace GitHub tras probar el grupo (queue_drain). Manda el estado remoto, no la salida:
+@@ -1440,7 +1478,34 @@ print(n)
+ PY
+ }
+ 
+-record_merge() {  # record_merge <pr> <tier> <S> <equivalencia> [judge_ref] → ledger, contador, reserva cerrada y CI de main
++record_merge() {  # record_merge <pr> <tier> <S> <equivalencia> [judge_ref] → registro, comprobación de autoridad (I6) y CI de main
++  record_merge_core "$@"
++  post_send_check "$1"
++  main_ci_gate "$1" "$LAST_MC"
++}
++authority_lost() {  # imprime el motivo si la autoridad del run ya no existe (STOP, grant, delegación); vacío si sigue. El TTL no cuenta
++  local r="" cur cid cref
++  if [[ -e "$STOPF" && -z "${HALTED:-}" ]]; then r=$(head -1 "$STOPF" 2>/dev/null); r="stop: ${r:-manual}"; fi
++  if (( DELEGATED )); then
++    cur=$(delegation_check) \
++      && cid=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$cur") && cref=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["receipt_ref"])' <<<"$cur") \
++      && [[ "$cid" == "$DELEGATION_ID" && "$cref" == "$DELEGATION_REF" ]] || r="${r:+$r; }delegacion_revocada"
++  else
++    [[ -f "$GRANT" && "$(grant_field digest 2>/dev/null)" == "$DIGEST" ]] || r="${r:+$r; }grant_revocado"
++  fi
++  printf '%s' "$r"
++}
++post_send_incident() {  # post_send_incident <pr> <motivo> → INCIDENT con el motivo íntegro; el STOP existente no se toca (I8)
++  ledger event=INCIDENT pr="$1" kind=fusion_tras_revocacion reason="$2"; halt "incidente: fusión completada tras revocación (#$1)"
++  echo "INCIDENTE: #$1 fusionada tras perder la autoridad ($2); sin revert"
++}
++post_send_check() {  # post_send_check <pr> (I6): una PR enviada por este run y fusionada tras revocar es incidente, no parada limpia
++  [[ " $SENT_PRS " == *" $1 "* ]] || return 0
++  local why; why=$(authority_lost)
++  [[ -n "$why" ]] || return 0
++  post_send_incident "$1" "$why"; exit 5
++}
++record_merge_core() {  # record_merge_core <pr> <tier> <S> <equivalencia> [judge_ref] → ledger, contador y reserva cerrada
+   # La reserva sigue submitted hasta que el MERGED está en el ledger: una caída en cualquier punto anterior
+   # la deja reconciliable, y al reconciliar no se repite un MERGED ya escrito (idempotente por PR y manifiesto).
+   local mc; mc=$($GH pr view "$1" -R "$REPO" --json mergeCommit --jq .mergeCommit.oid) && [[ "$mc" =~ ^[0-9a-f]{40}$ ]] \
+@@ -1458,7 +1523,7 @@ record_merge() {  # record_merge <pr> <tier> <S> <equivalencia> [judge_ref] →
+   MERGED=$(merged_count); (( DELEGATED )) || grant_set_merged "$MERGED"
+   f5 close pr.merge "$1" >/dev/null || anomaly f5_close "$1"
+   echo "  MERGED #$1 → ${mc:0:8}"
+-  main_ci_gate "$1" "$mc"
++  LAST_MC="$mc"
+ }
+ 
+ # ── Juez de cambios posteriores al grant (§2.7): el ejecutor no usa LLM; solo pide, filtra y verifica ──
+@@ -1630,7 +1695,20 @@ queue_abort() {  # al salir del run (STOP, anomalía, TTL, main no verde): ningu
+   local item pr fail=""
+   for item in $QUEUED; do
+     pr="${item%%:*}"
+-    [[ "$($GH pr view "$pr" -R "$REPO" --json state --jq .state 2>/dev/null)" == MERGED ]] && continue   # se reconcilia en el siguiente run (F5)
++    if [[ "$($GH pr view "$pr" -R "$REPO" --json state --jq .state 2>/dev/null)" == MERGED ]]; then
++      # I7: una PR enviada por este run y fusionada tras perder la autoridad es incidente y se registra (es un hecho: cuenta,
++      # cierra F5). Sin pérdida de autoridad se reconcilia en el siguiente run (F5), como antes.
++      if [[ " $SENT_PRS " == *" $pr "* ]] && ! ledger_merged "$pr"; then
++        local why tier s eq jr; why=$(authority_lost)
++        if [[ -n "$why" ]]; then
++          IFS=: read -r _ tier s eq jr <<<"$item"
++          [[ -n "$tier" ]] || tier=$(mf_entry "$pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tier"])')
++          [[ -n "$s" ]] || s=$(cat "$(resv_head "$pr")" 2>/dev/null)
++          post_send_incident "$pr" "$why"; record_merge_core "$pr" "$tier" "$s" "${eq:-queue}" ${jr:+"$jr"}
++        fi
++      fi
++      continue
++    fi
+     if dequeue "$pr"; then
+       [[ "$($GH pr view "$pr" -R "$REPO" --json state --jq .state 2>/dev/null)" == MERGED ]] || queue_release "$pr"
+       echo "  #$pr sacada de la cola"
+@@ -1641,7 +1719,13 @@ queue_abort() {  # al salir del run (STOP, anomalía, TTL, main no verde): ningu
+   QUEUED=""
+   [[ -z "$fail" ]] || { halt dequeue_fallo; ledger event=STOP reason=dequeue_fallo; echo "STOP: dequeue_fallo"; return 1; }
+ }
+-on_exit() { local rc=0; queue_abort || rc=5; unlabel; (( rc == 0 )) || exit "$rc"; }
++release_unsent() {  # I2: el run sale entre M9 y M12 (gate fallido, anomalía, señal): sin orden enviada no queda reserva ni Draft abierta
++  [[ -n "$GATE_PR" ]] || return 0
++  local pr="$GATE_PR"; GATE_PR=""
++  [[ "$RESERVED_PR" != "$pr" ]] || { queue_release "$pr"; RESERVED_PR=""; }
++  park "$pr" revalidacion_final
++}
++on_exit() { local rc=0; release_unsent; queue_abort || rc=5; unlabel; (( rc == 0 )) || exit "$rc"; }
+ queue_settle() {  # queue_settle <pr> <tier> <S> <eq> <jr> <motivo> [detalle] → retira la PR de la cola y la aparca;
+   # si GitHub la fusionó antes de la retirada (dequeue también da 0 entonces), se registra como fusión: contador,
+   # ledger, cabeza y CI de main. Liberar su reserva dejaría pasar una fusión sin contar.
+@@ -1858,6 +1942,8 @@ for n in o: p=by[n]; print(p["pr"],p["head"],p["tier"],p["base_ref"],p["head_rep
+     local h_now; h_now=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid)
+     # Incidente #1642: un HOLD registrado tras el plan (sobre la cabeza de ahora u otra posterior a la revisión) aparca.
+     hold_blocks "$pr" "$head" "$h_now" && { park "$pr" revision; continue; }
++    # I4: Codex APPROVE sobre la cabeza viva, en todos los tiers.
++    external_ok "$pr" "$h_now" || { park "$pr" codex_falta; continue; }
+     [[ -f "$JDIR/$pr-$h_now.request.json" ]] && { awaiting="$awaiting $pr:$tier:$h_now"; continue; }
+     try_merge "$pr" "$head" "$tier"
+     case "$RESULT" in
+diff --git a/tests/helpers/merge-sprint-codex.bash b/tests/helpers/merge-sprint-codex.bash
+index 49600af78..bc193fc75 100644
+--- a/tests/helpers/merge-sprint-codex.bash
++++ b/tests/helpers/merge-sprint-codex.bash
+@@ -24,3 +24,12 @@ if os.path.exists(reg) and os.path.getsize(reg): prev=hashlib.sha256(open(reg,"r
+ with open(reg,"a") as f: f.write(json.dumps(dict(entry,prev=prev),sort_keys=True,separators=(",",":"))+"\n")
+ PY
+ }
++
++# codex_receipt <pr> <sha>: lo llama el gh falso de las suites antiguas cada vez que sirve una cabeza (I4). Registra un recibo
++# de Codex sobre esa cabeza exacta si no existe ya; así el caso positivo cumple «Codex sobre el SHA que se fusiona» incluso
++# cuando el head cambia dentro del run (re-sync). CODEX_FIXTURE=0 lo desactiva (casos «sin Codex»). Fuente: CODEX_HELPER.
++codex_receipt() {
++  [[ "${CODEX_FIXTURE:-1}" != 0 && -n "${MERGE_SPRINT_HOME:-}" && "$2" =~ ^[0-9a-f]{40}$ ]] || return 0
++  grep -qs "\"pr\":$1,.*\"sha\":\"$2\"\|\"sha\":\"$2\".*\"pr\":$1[,}]" "$MERGE_SPRINT_HOME/external.jsonl" && return 0
++  codex_approve "$1" "$2"
++}
+diff --git a/tests/test-merge-sprint-external.bats b/tests/test-merge-sprint-external.bats
+index c97eae411..e76d6660e 100644
+--- a/tests/test-merge-sprint-external.bats
++++ b/tests/test-merge-sprint-external.bats
+@@ -331,8 +331,8 @@ EOF
+   [ "$status" -eq 3 ]
+ }
+ 
+-@test "rechaza revisión humana si cualquier check-run no termina en success" {
+-  export CI_CONCLUSION=neutral
++@test "rechaza la revisión si algún check-run termina en un estado no verde (cancelled)" {
++  export CI_CONCLUSION=cancelled
+   seed_approve
+   run bash "$SCRIPT" external-check 7 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+   [ "$status" -eq 3 ]
+diff --git a/tests/test-merge-sprint-mutants.bats b/tests/test-merge-sprint-mutants.bats
+index c2b228040..7ddfcd28d 100644
+--- a/tests/test-merge-sprint-mutants.bats
++++ b/tests/test-merge-sprint-mutants.bats
+@@ -14,19 +14,21 @@ setup() {
+   export MERGE_SPRINT_POLICY="$TMPDIR_T/policy.conf"
+   export MERGE_SPRINT_POLL_S=0 MERGE_SPRINT_MAIN_POLLS=2 MERGE_SPRINT_CI_POLLS=1 MERGE_SPRINT_CI_SETTLE_S=0
+   export MERGE_SPRINT_RESYNC=0   # los tests v1 no re-sincronizan; los v2 lo activan con v2_repo
+-  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
++  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
++  export CODEX_HELPER="$BATS_TEST_DIRNAME/helpers/merge-sprint-codex.bash"
+   export FAKE="$TMPDIR_T/fake"; mkdir -p "$FAKE" "$TMPDIR_T/bin"
+   # gh falso: estado en $FAKE/<pr>.{head,files,checks,state,base,repo,reopens,on_merge}, $FAKE/main_ci,
+   # $FAKE/required (checks obligatorios de main), log de merges en $FAKE/merged y de llamadas en $FAKE/calls
+   cat > "$TMPDIR_T/bin/gh" <<'EOF'
+ #!/usr/bin/env bash
++[[ -z "${CODEX_HELPER:-}" ]] || source "$CODEX_HELPER"
+ F="$FAKE"; a="$*"; echo "$a" >> "$F/calls"
+ case "$1 $2" in
+   "pr list") ls "$F" | sed -n 's/^\([0-9]*\)\.head$/\1/p' | while read -r n; do [[ "$(cat "$F/$n.state" 2>/dev/null || echo OPEN)" == OPEN ]] && echo "$n"; done | sort -n ;;
+   "pr view")
+     n=$3
+     case "$a" in
+-      *headRefOid*) if [[ -f "$F/$n.branch" ]]; then git --git-dir="$BARE" rev-parse "refs/heads/$(cat "$F/$n.branch")"; else cat "$F/$n.head"; fi ;;
++      *headRefOid*) h=$(if [[ -f "$F/$n.branch" ]]; then git --git-dir="$BARE" rev-parse "refs/heads/$(cat "$F/$n.branch")"; else cat "$F/$n.head"; fi); printf '%s\n' "$h"; codex_receipt "$n" "$h" ;;
+       *headRefName*) cat "$F/$n.branch" ;;
+       *baseRefName*) cat "$F/$n.base" 2>/dev/null || echo main ;;
+       *headRepository*) cat "$F/$n.repo" 2>/dev/null || echo owner/repo ;;
+diff --git a/tests/test-merge-sprint-queue.bats b/tests/test-merge-sprint-queue.bats
+index 65da9664f..55cd44ab7 100644
+--- a/tests/test-merge-sprint-queue.bats
++++ b/tests/test-merge-sprint-queue.bats
+@@ -31,10 +31,12 @@ setup() {
+   unset MERGE_SPRINT_QUEUE
+   # RESYNC=1 (el valor por defecto): el modo cola nunca re-sincroniza aunque esté activo; un resync aquí fallaría.
+   export MERGE_SPRINT_RESYNC=1
+-  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
++  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
++  export CODEX_HELPER="$BATS_TEST_DIRNAME/helpers/merge-sprint-codex.bash"
+   export FAKE="$TMPDIR_T/fake"; mkdir -p "$FAKE" "$TMPDIR_T/bin"
+   cat > "$TMPDIR_T/bin/gh" <<'EOF'
+ #!/usr/bin/env bash
++[[ -z "${CODEX_HELPER:-}" ]] || source "$CODEX_HELPER"
+ F="$FAKE"; a="$*"; echo "$a" >> "$F/calls"
+ # $F/<pr>.lag_reads: tantas lecturas de mergeCommit/state como diga, tras fusionar, aún no ven la fusión.
+ lagged() { local f="$F/$1.lag_reads" k; [[ -f "$f" && -f "$F/$1.merged_at" ]] || return 1; k=$(cat "$f"); (( k > 0 )) || return 1; echo $((k-1)) > "$f"; }
+@@ -44,7 +46,7 @@ case "$1 $2" in
+     n=$3
+     case "$a" in
+       *"--json id "*) echo "PR_$n" ;;
+-      *headRefOid*) cat "$F/$n.head" ;;
++      *headRefOid*) h=$(cat "$F/$n.head"); printf '%s\n' "$h"; codex_receipt "$n" "$h" ;;
+       *headRefName*) echo "agent/b-$n" ;;
+       *baseRefName*) echo main ;;
+       *headRepository*) echo owner/repo ;;
+@@ -334,7 +336,7 @@ sys.exit(0 if any(e.get("event")==sys.argv[2] and e.get("pr")==sys.argv[3] and (
+ 
+ @test "cola boundary: max_merges=1 cuenta también las PR que esperan en la cola" {
+   queue_on
+-  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=1\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
++  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=1\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
+   mkpr 43 "scripts/a.sh"; mkpr 44 "scripts/b.sh"
+   review 43 APPROVE correctness; review 44 APPROVE correctness
+   plan_and_grant
+@@ -604,7 +606,7 @@ resv_of() { find "$MERGE_SPRINT_HOME/reservations" -name "pr.merge__$1.head"; }
+ 
+ @test "cola: fusionada antes de la primera lectura cuenta contra max_merges, se registra y comprueba main; no pasa la segunda" {
+   queue_on
+-  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=1\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
++  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=1\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
+   mkpr 73 "scripts/a.sh"; mkpr 74 "scripts/b.sh"
+   review 73 APPROVE correctness; review 74 APPROVE correctness
+   touch "$FAKE/73.merge_on_enqueue"
+@@ -713,7 +715,7 @@ resv_of() { find "$MERGE_SPRINT_HOME/reservations" -name "pr.merge__$1.head"; }
+ 
+ @test "cola boundary: fusionada durante la última espera; la retirada no la libera, se registra MERGED y cuenta" {
+   queue_on; export MERGE_SPRINT_QUEUE_POLLS=1
+-  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=1\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
++  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=1\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
+   mkpr 90 "scripts/a.sh"; mkpr 91 "scripts/b.sh"
+   review 90 APPROVE correctness; review 91 APPROVE correctness
+   echo wait > "$FAKE/90.queue_outcome"; touch "$FAKE/90.merge_on_dequeue"
+diff --git a/tests/test-merge-sprint-rediseno.bats b/tests/test-merge-sprint-rediseno.bats
+index ef83d2c40..b334de05d 100644
+--- a/tests/test-merge-sprint-rediseno.bats
++++ b/tests/test-merge-sprint-rediseno.bats
+@@ -61,7 +61,7 @@ case "$1 $2" in
+       api*check-runs*) echo pass ;;
+       "api graphql"*)
+         case "$a" in
+-          *mergeQueue*) echo SQUASH ;;
++          *"mergeQueue(branch"*) echo SQUASH ;;
+           *isInMergeQueue*) [[ -e "$F/queued" ]] && echo true || echo false ;;
+           *enqueuePullRequest*) touch "$F/queued"; echo enqueue >> "$F/sent"; [[ ! -f "$F/after_enqueue" ]] || bash "$F/after_enqueue" ;;
+           *dequeuePullRequest*|*disablePullRequestAutoMerge*) rm -f "$F/queued" ;;
+diff --git a/tests/test-merge-sprint-revocacion-codex.bats b/tests/test-merge-sprint-revocacion-codex.bats
+index 2d14cc1a9..8364f7c7a 100644
+--- a/tests/test-merge-sprint-revocacion-codex.bats
++++ b/tests/test-merge-sprint-revocacion-codex.bats
+@@ -56,7 +56,7 @@ case "$1 $2" in
+       api*check-runs*) echo pass ;;
+       "api graphql"*)
+         case "$a" in
+-          *mergeQueue*) echo SQUASH ;;
++          *"mergeQueue(branch"*) echo SQUASH ;;
+           *isInMergeQueue*) [[ -e "$F/704.queued" ]] && echo true || echo false ;;
+           *enqueuePullRequest*) touch "$F/704.queued"; echo 704 >> "$F/sent"; [[ ! -f "$F/704.after_enqueue" ]] || bash "$F/704.after_enqueue" ;;
+           *dequeuePullRequest*|*disablePullRequestAutoMerge*) rm -f "$F/704.queued" ;;
+diff --git a/tests/test-merge-sprint-se500.bats b/tests/test-merge-sprint-se500.bats
+index fb8af6862..d26cb0161 100644
+--- a/tests/test-merge-sprint-se500.bats
++++ b/tests/test-merge-sprint-se500.bats
+@@ -13,19 +13,21 @@ setup() {
+   export MERGE_SPRINT_POLICY="$TMPDIR_T/policy.conf"
+   export MERGE_SPRINT_POLL_S=0 MERGE_SPRINT_MAIN_POLLS=2 MERGE_SPRINT_CI_POLLS=1 MERGE_SPRINT_CI_SETTLE_S=0
+   export MERGE_SPRINT_RESYNC=0   # los tests v1 no re-sincronizan; los v2 lo activan con v2_repo
+-  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\n' > "$MERGE_SPRINT_POLICY"
++  printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
++  export CODEX_HELPER="$BATS_TEST_DIRNAME/helpers/merge-sprint-codex.bash"
+   export FAKE="$TMPDIR_T/fake"; mkdir -p "$FAKE" "$TMPDIR_T/bin"
+   # gh falso: estado en $FAKE/<pr>.{head,files,checks,state,base,repo,reopens,on_merge}, $FAKE/main_ci,
+   # $FAKE/required (checks obligatorios de main), log de merges en $FAKE/merged y de llamadas en $FAKE/calls
+   cat > "$TMPDIR_T/bin/gh" <<'EOF'
+ #!/usr/bin/env bash
++[[ -z "${CODEX_HELPER:-}" ]] || source "$CODEX_HELPER"
+ F="$FAKE"; a="$*"; echo "$a" >> "$F/calls"
+ case "$1 $2" in
+   "pr list") ls "$F" | sed -n 's/^\([0-9]*\)\.head$/\1/p' | while read -r n; do [[ "$(cat "$F/$n.state" 2>/dev/null || echo OPEN)" == OPEN ]] && echo "$n"; done | sort -n ;;
+   "pr view")
+     n=$3
+     case "$a" in
+-      *headRefOid*) if [[ -f "$F/$n.branch" ]]; then git --git-dir="$BARE" rev-parse "refs/heads/$(cat "$F/$n.branch")"; else cat "$F/$n.head"; fi ;;
++      *headRefOid*) h=$(if [[ -f "$F/$n.branch" ]]; then git --git-dir="$BARE" rev-parse "refs/heads/$(cat "$F/$n.branch")"; else cat "$F/$n.head"; fi); printf '%s\n' "$h"; codex_receipt "$n" "$h" ;;
+       *headRefName*) cat "$F/$n.branch" ;;
+       *baseRefName*) cat "$F/$n.base" 2>/dev/null || echo main ;;
+       *headRepository*) cat "$F/$n.repo" 2>/dev/null || echo owner/repo ;;
+diff --git a/tests/test-merge-sprint.bats b/tests/test-merge-sprint.bats
+index cb4c37a4d..34cb3828a 100644
+--- a/tests/test-merge-sprint.bats
++++ b/tests/test-merge-sprint.bats
+@@ -13,6 +13,7 @@ setup() {
+   export MERGE_SPRINT_POLL_S=0 MERGE_SPRINT_MAIN_POLLS=2 MERGE_SPRINT_CI_POLLS=1 MERGE_SPRINT_CI_SETTLE_S=0
+   export MERGE_SPRINT_RESYNC=0   # los tests v1 no re-sincronizan; los v2 lo activan con v2_repo
+   printf 'allowed_tiers=1,2,3\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\ndelegation_policy_sha256=\n' > "$MERGE_SPRINT_POLICY"
++  export CODEX_HELPER="$BATS_TEST_DIRNAME/helpers/merge-sprint-codex.bash"
+   MERGE_SPRINT_FIXED_APPROVAL="$PWD/config/merge-sprint-approval-policy.json"
+   if [[ -f "$MERGE_SPRINT_FIXED_APPROVAL" ]]; then cp -p "$MERGE_SPRINT_FIXED_APPROVAL" "$TMPDIR_T/original-approval-policy.json"; fi
+   rm -f "$MERGE_SPRINT_FIXED_APPROVAL"
+@@ -21,13 +22,14 @@ setup() {
+   # $FAKE/required (checks obligatorios de main), log de merges en $FAKE/merged y de llamadas en $FAKE/calls
+   cat > "$TMPDIR_T/bin/gh" <<'EOF'
+ #!/usr/bin/env bash
++[[ -z "${CODEX_HELPER:-}" ]] || source "$CODEX_HELPER"
+ F="$FAKE"; a="$*"; echo "$a" >> "$F/calls"
+ case "$1 $2" in
+   "pr list") ls "$F" | sed -n 's/^\([0-9]*\)\.head$/\1/p' | while read -r n; do [[ "$(cat "$F/$n.state" 2>/dev/null || echo OPEN)" == OPEN ]] && echo "$n"; done | sort -n ;;
+   "pr view")
+     n=$3
+     case "$a" in
+-      *headRefOid*) if [[ -f "$F/$n.branch" ]]; then git --git-dir="$BARE" rev-parse "refs/heads/$(cat "$F/$n.branch")"; else cat "$F/$n.head"; fi ;;
++      *headRefOid*) h=$(if [[ -f "$F/$n.branch" ]]; then git --git-dir="$BARE" rev-parse "refs/heads/$(cat "$F/$n.branch")"; else cat "$F/$n.head"; fi); printf '%s\n' "$h"; codex_receipt "$n" "$h" ;;
+       *headRefName*) cat "$F/$n.branch" ;;
+       *baseRefName*) cat "$F/$n.base" 2>/dev/null || echo main ;;
+       *headRepository*) cat "$F/$n.repo" 2>/dev/null || echo owner/repo ;;
+@@ -40,7 +42,7 @@ case "$1 $2" in
+                cat "$F/$n.state" 2>/dev/null || echo OPEN ;;
+     esac ;;
+   "pr diff") cat "$F/$3.files" ;;
+-  "pr checks") printf 'CI\t%s\n' "$(cat "$F/$3.checks" 2>/dev/null || echo pass)"; [[ -f "$F/$3.on_checks" ]] && bash "$F/$3.on_checks" ;;
++  "pr checks") printf 'CI\t%s\n' "$(cat "$F/$3.checks" 2>/dev/null || echo pass)"; [[ ! -f "$F/$3.on_checks" ]] || bash "$F/$3.on_checks" >/dev/null || true ;;
+   "pr ready"|"label create"|"label delete") exit 0 ;;
+   "pr edit") exit 1 ;;   # como en GitHub desde la deprecación de Projects (classic)
+   "label list") cat "$F/labels" 2>/dev/null ;;
+@@ -224,6 +226,7 @@ tier4_setup() {
+ }
+ 
+ @test "AC-D6 tier 4 no núcleo sin revisión de Codex no entra en plan delegado" {
++  export CODEX_FIXTURE=0   # el gh falso no registra recibos de Codex por su cuenta (I4): aquí solo valen los explícitos
+   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T/delegation" grant
+   [ "$status" -eq 0 ]
+   enable_delegation
+@@ -326,6 +329,7 @@ EOF
+ }
+ 
+ @test "SE-362 tier 4 integration plan requiere recibo Codex del SHA actual" {
++  export CODEX_FIXTURE=0   # el gh falso no registra recibos de Codex por su cuenta (I4): aquí solo valen los explícitos
+   printf 'allowed_tiers=1,2,3,4\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
+   mkpr 38 infra/tier4.py; review 38 APPROVE correctness; review 38 APPROVE security
+   run bash "$SCRIPT" plan
+@@ -346,6 +350,7 @@ EOF
+ }
+ 
+ @test "SE-362 tier 4 integration merge_at revalida el recibo después de CI" {
++  export CODEX_FIXTURE=0   # el gh falso no registra recibos de Codex por su cuenta (I4): aquí solo valen los explícitos
+   tier4_setup 45
+   plan_and_grant
+   printf 'printf "" > "%s/external.jsonl"\n' "$MERGE_SPRINT_HOME" > "$FAKE/45.on_checks"
+@@ -903,7 +908,7 @@ JSON
+   plan_and_grant
+   # el gh falso crea el STOP justo al responder la consulta de checks
+   echo "touch '$MERGE_SPRINT_HOME/STOP'" > "$FAKE/checks_hook"
+-  sed -i 's|"pr checks") printf|"pr checks") [[ -f "$F/checks_hook" ]] \&\& bash "$F/checks_hook"; printf|' "$GH"
++  sed -i 's|"pr checks") printf|"pr checks") [[ ! -f "$F/checks_hook" ]] \|\| bash "$F/checks_hook" >/dev/null; printf|' "$GH"
+   run bash "$SCRIPT" run
+   [ "$status" -eq 0 ]
+   [ ! -e "$FAKE/merged" ]
+@@ -1254,7 +1259,7 @@ safe_line() { echo "JUDGE: SAFE pr=$1 from=$H0 to=$H1 judge=${2:-judge-agent} fi
+   verdict 160 "$(safe_line 160)"
+   # el gh falso reapunta la base al responder la consulta de checks de la cola (después del bucle principal)
+   echo "echo develop > '$FAKE/160.base'" > "$FAKE/checks_hook"
+-  sed -i 's|"pr checks") printf|"pr checks") [[ -f "$F/checks_hook" ]] \&\& bash "$F/checks_hook"; printf|' "$GH"
++  sed -i 's|"pr checks") printf|"pr checks") [[ ! -f "$F/checks_hook" ]] \|\| bash "$F/checks_hook" >/dev/null; printf|' "$GH"
+   run bash "$SCRIPT" run
+   [ "$status" -eq 5 ]
+   grep -q '"reason":"pr_alterado"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+@@ -1266,7 +1271,7 @@ safe_line() { echo "JUDGE: SAFE pr=$1 from=$H0 to=$H1 judge=${2:-judge-agent} fi
+   mkpr 161 "scripts/ca.sh"; review 161 APPROVE correctness
+   plan_and_grant
+   echo "true" > "$FAKE/checks_hook"
+-  sed -i 's|"pr checks") printf|"pr checks") [[ -f "$F/checks_hook" ]] \&\& bash "$F/checks_hook"; printf|' "$GH"
++  sed -i 's|"pr checks") printf|"pr checks") [[ ! -f "$F/checks_hook" ]] \|\| bash "$F/checks_hook" >/dev/null; printf|' "$GH"
+   run bash "$SCRIPT" run
+   [ "$status" -eq 0 ]
+   grep -qx 161 "$FAKE/merged"
+@@ -1276,7 +1281,7 @@ safe_line() { echo "JUDGE: SAFE pr=$1 from=$H0 to=$H1 judge=${2:-judge-agent} fi
+   mkpr 162 "scripts/cb.sh"; review 162 APPROVE correctness
+   plan_and_grant
+   echo "echo fork/otro > '$FAKE/162.repo'" > "$FAKE/checks_hook"
+-  sed -i 's|"pr checks") printf|"pr checks") [[ -f "$F/checks_hook" ]] \&\& bash "$F/checks_hook"; printf|' "$GH"
++  sed -i 's|"pr checks") printf|"pr checks") [[ ! -f "$F/checks_hook" ]] \|\| bash "$F/checks_hook" >/dev/null; printf|' "$GH"
+   run bash "$SCRIPT" run
+   [ "$status" -eq 5 ]
+   grep -q '"reason":"pr_alterado"' "$MERGE_SPRINT_HOME/ledger.jsonl"
