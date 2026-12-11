@@ -312,8 +312,12 @@ for i in 0 1 2 3; do
   if [[ "$score" == "null" || -z "$score" ]]; then
     continue
   fi
-  # Solo cuentan scores numéricos finitos; texto u otra cosa no es un score.
-  if ! [[ "$score" =~ ^-?[0-9]+(\.[0-9]+)?$ ]]; then
+  # Solo cuentan scores numéricos en 0-100; texto, negativos o fuera de escala
+  # no son un score (un 5000 inflaba la media y daba PASS).
+  if ! [[ "$score" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    continue
+  fi
+  if ! awk -v s="$score" 'BEGIN { exit !(s >= 0 && s <= 100) }'; then
     continue
   fi
   sum=$(awk -v s="$sum" -v x="$score" 'BEGIN { printf "%.0f", s + x }')
