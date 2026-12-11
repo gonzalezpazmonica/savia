@@ -59,7 +59,7 @@ generate_entries() {
     DETECTOR_SCRIPT="${DETECTORS_DIR}/${detector_id}.sh"
 
     if [[ -f "$DETECTOR_SCRIPT" ]]; then
-      echo "$cron_expr cd $SCRIPT_DIR/.. && bash $RUNNER $detector_id >> output/always-on/cron.log 2>&1 # $description"
+      printf '%s cd %q && bash %q %q >> output/always-on/cron.log 2>&1 # %s\n' "$cron_expr" "$SCRIPT_DIR/.." "$RUNNER" "$detector_id" "$description"
     else
       echo "# $cron_expr (SKIPPED: detector $detector_id not found) # $description"
     fi
@@ -85,7 +85,10 @@ case "$MODE" in
     CURRENT=$(crontab -l 2>/dev/null || echo "")
     if echo "$CURRENT" | grep -q "$CRONTAB_MARKER"; then
       NEW=$(echo "$CURRENT" | sed "/$CRONTAB_MARKER/,/$CRONTAB_END_MARKER/d")
-      echo "$NEW" | crontab -
+      if ! echo "$NEW" | crontab -; then
+        echo "ERROR: crontab rejected the update; entries not removed" >&2
+        exit 1
+      fi
       echo "  Removed."
     else
       echo "  No SE-279 entries found."
@@ -109,7 +112,10 @@ case "$MODE" in
 
     # Append new entries
     NEW_ENTRIES=$(generate_entries)
-    printf '%s\n\n%s\n' "$CURRENT" "$NEW_ENTRIES" | crontab -
+    if ! printf '%s\n\n%s\n' "$CURRENT" "$NEW_ENTRIES" | crontab -; then
+      echo "ERROR: crontab rejected the new entries; nothing installed" >&2
+      exit 1
+    fi
 
     echo "  Installed $(echo "$NEW_ENTRIES" | grep -c '^[0-9*]') detectors."
     echo "  Logs: output/always-on/cron.log"

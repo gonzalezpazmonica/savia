@@ -159,6 +159,7 @@ def cmd_run_due():
     import asyncio
     executed = 0
     recorded = 0
+    failed = 0
     from automations.runner import run_with_checks
     for t in due[:max_tasks]:
         result = asyncio.run(run_with_checks(
@@ -168,9 +169,14 @@ def cmd_run_due():
         if result.status == "recorded":
             recorded += 1
         print(f"run-due {t.id} ({t.name}): {result.status}{NOT_EXECUTED.get(result.status, '')}")
+        if result.status not in ("completed", "recorded"):
+            failed += 1
         if result.error:
             print(f"  error: {result.error}")
     print(f"run-due: {executed}/{len(due)} tasks processed, {recorded} recorded without execution")
+    if failed:
+        print(f"run-due: {failed} task(s) failed", file=sys.stderr)
+        sys.exit(1)
 
 def cmd_compute():
     """Materialize next_run for every task (normalize + recompute)."""
