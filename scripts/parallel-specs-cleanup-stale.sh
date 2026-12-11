@@ -105,20 +105,30 @@ is_safe_to_remove() {
   fi
 
   # Active worker pidfile
-  if [[ -f "${wt}/.parallel-spec-running.pid" ]]; then
-    local pid; pid=$(cat "${wt}/.parallel-spec-running.pid" 2>/dev/null || echo "")
+  # (kept in the worktree's git dir, written by the orchestrator)
+  local gitdir pidfile
+  gitdir=$(git -C "${wt}" rev-parse --absolute-git-dir 2>/dev/null || true)
+  pidfile="${gitdir:+${gitdir}/parallel-spec-running.pid}"
+  if [[ -n "$pidfile" && -f "$pidfile" ]]; then
+    local pid; pid=$(cat "$pidfile" 2>/dev/null || echo "")
     if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
       REASON="active worker pid=${pid}"; return 1
     fi
   fi
 
   # Any live process whose cwd is inside the worktree (pidfile is optional
-  # and may be absent; the process table is the source of truth)
+  # and may be absent; the process table is the source of truth).
+  # Fail-closed: without a process table (e.g. macOS has no /proc) we cannot
+  # prove the worktree is idle, so it is never removed.
+  local proc_dir="${PARALLEL_PROC_DIR:-/proc}"
+  if [[ ! -d "${proc_dir}/self" ]]; then
+    REASON="process table unavailable (${proc_dir}); cannot prove worktree idle"; return 1
+  fi
   local pcwd pdir
-  for pdir in /proc/[0-9]*; do
+  for pdir in "${proc_dir}"/[0-9]*; do
     pcwd=$(readlink "${pdir}/cwd" 2>/dev/null || true)
     case "${pcwd}" in
-      "${wt_real}"|"${wt_real}"/*) REASON="active process pid=${pdir#/proc/} in worktree"; return 1 ;;
+      "${wt_real}"|"${wt_real}"/*) REASON="active process pid=${pdir##*/} in worktree"; return 1 ;;
     esac
   done
 

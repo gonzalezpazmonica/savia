@@ -210,6 +210,7 @@ backdate_hours() {
   PARALLEL_PROC_DIR="$REPO/no-such-proc" run bash "$SCRIPT" prune --confirm
   [ "$status" -eq 0 ]
   [ -d "$WT_DIR/noproc" ]
+  PARALLEL_PROC_DIR="$REPO/no-such-proc" run bash "$SCRIPT" list
   [[ "$output" == *"process table unavailable"* ]]
 }
 

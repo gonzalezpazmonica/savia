@@ -254,11 +254,14 @@ spawn_worker() {
       export DATABASE_URL="${db_line#DATABASE_URL=}"
     fi
     # Active-worker pidfile (read by parallel-specs-cleanup-stale.sh).
+    # Stored in the worktree's git dir, NEVER in the working tree: a file in
+    # the tree would be swept up by `git add -A` into the agent's branch and
+    # leave the worktree dirty (blocking cleanup) after removal.
     # Written atomically (tmp + mv); removed on exit.
-    if [[ -d "${worktree}" ]]; then
-      printf '%s\n' "${BASHPID}" > "${worktree}/.parallel-spec-running.pid.tmp" \
-        && mv -f "${worktree}/.parallel-spec-running.pid.tmp" "${worktree}/.parallel-spec-running.pid"
-      trap 'rm -f "${worktree}/.parallel-spec-running.pid" "${worktree}/.parallel-spec-running.pid.tmp"' EXIT
+    if [[ -d "${worktree}" ]] && pid_gitdir=$(git -C "${worktree}" rev-parse --absolute-git-dir 2>/dev/null); then
+      pid_file="${pid_gitdir}/parallel-spec-running.pid"
+      printf '%s\n' "${BASHPID}" > "${pid_file}.tmp" && mv -f "${pid_file}.tmp" "${pid_file}"
+      trap 'rm -f "${pid_file}" "${pid_file}.tmp"' EXIT
     fi
     {
       echo "=== parallel-specs worker start ==="
