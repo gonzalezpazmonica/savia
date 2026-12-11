@@ -24,11 +24,18 @@ should_skip_file() {
 check_pii() {
     local file=$1 content=$2
 
-    # Email addresses (exclude common test/example domains)
+    # Email addresses. Solo se excluyen direcciones de prueba completas
+    # (dominios reservados), no proveedores enteros; se filtra la coincidencia,
+    # no la línea, para que un correo real junto a uno de ejemplo se detecte.
     while IFS=: read -r line_num _; do
         [[ -n "$line_num" ]] && log_finding "$file" "$line_num" "Email"
-    done < <(grep -nE '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}' <<< "$content" | \
-        grep -v '@example\|@test\|@localhost\|@gmail\|@outlook\|@github' || true)
+    done < <(grep -noE '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}' <<< "$content" | \
+        grep -viE '@(example\.(com|org|net)|test\.com|localhost)$|^[0-9]+:noreply@anthropic\.com$' || true)
+
+    # Phone: internacional (+CC / 00CC) o móvil/fijo nacional de 9 dígitos
+    while IFS=: read -r line_num _; do
+        [[ -n "$line_num" ]] && log_finding "$file" "$line_num" "Phone"
+    done < <(grep -noE '(^|[^0-9A-Za-z.-])((\+|00)[0-9]{1,3}[ .-]?\(?[0-9]{2,3}\)?([ .-]?[0-9]{2,4}){2,3}|[6-9][0-9]{2}[ .-]?[0-9]{3}[ .-]?[0-9]{3})([^0-9]|$)' <<< "$content" || true)
 
     # DNI/NIE: 8 digits + letter or X/Y/Z + 7 digits + letter
     while IFS=: read -r line_num _; do
@@ -57,19 +64,45 @@ check_pii() {
     done < <(grep -nE '\b[A-Z][a-zA-Z0-9 ]+(S\.L\.|S\.A\.|Ltd|GmbH|Inc|AG)\b' <<< "$content" || true)
 }
 
+# Normalizador (SPEC-193 capa A): quita caracteres invisibles y aplica NFKC.
+# Se escanea el original y la forma normalizada; si no se puede normalizar, bloquea.
+NORMALIZE_SCRIPT="${PII_NORMALIZE_SCRIPT:-$(dirname "${BASH_SOURCE[0]}")/context-sanitize/normalize.py}"
+
+normalize_content() {
+    NORMALIZE_SCRIPT="$NORMALIZE_SCRIPT" python3 -I -c '
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("normalize", os.environ["NORMALIZE_SCRIPT"])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+sys.stdout.write(mod.normalize(text)["normalized"])
+'
+}
+
+fail_closed() {
+    printf "%b❌ PII gate: %s — bloqueado (fail-closed)%b\n" "$RED" "$1" "$NC"
+    exit 2
+}
+
 # Main
 printf "\n%b🔐 PII Quality Gate%b\n" "$YELLOW" "$NC"
 
-staged_files=$(git diff --cached --name-only 2>/dev/null)
-[[ -z "$staged_files" ]] && printf "%b✅ No staged files%b\n\n" "$GREEN" "$NC" && exit 0
+# Nombres con NUL (-z): un salto de línea en el nombre no parte la lista
+staged_list=$(mktemp)
+trap 'rm -f "$FINDINGS_FILE" "$staged_list"' EXIT
+git diff --cached --name-only -z --diff-filter=ACMR > "$staged_list" 2>/dev/null \
+    || fail_closed "git diff --cached falló"
+[[ -s "$staged_list" ]] || { printf "%b✅ No staged files%b\n\n" "$GREEN" "$NC"; exit 0; }
 
-while IFS= read -r file; do
+while IFS= read -r -d '' file; do
     [[ -z "$file" ]] && continue
     should_skip_file "$file" && continue
-    content=$(git show ":$file" 2>/dev/null) || continue
+    content=$(git show ":$file" 2>/dev/null) || fail_closed "no se pudo leer el blob staged"
     [[ -z "$content" ]] && continue
     check_pii "$file" "$content"
-done <<< "$staged_files"
+    normalized=$(normalize_content <<< "$content") || fail_closed "no se pudo normalizar"
+    [[ "$normalized" != "$content" ]] && check_pii "$file" "$normalized"
+done < "$staged_list"
 
 TOTAL=$(cat "$FINDINGS_FILE")
 if [[ "$TOTAL" -gt 0 ]]; then
