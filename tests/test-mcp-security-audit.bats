@@ -172,3 +172,26 @@ JSON
   run bash "$SCRIPT" --bogus
   [ "$status" -eq 2 ]
 }
+
+# ── Estructura inválida de mcpServers: error, nunca clean (auditoría externa 2026-12-11, P1) ──
+
+@test "invalid mcpServers (string) is never clean" {
+  echo '{"mcpServers":"x"}' > "$BATS_TEST_TMPDIR/bad.json"
+  run bash "$SCRIPT" --config "$BATS_TEST_TMPDIR/bad.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"VERDICT: PASS"* ]]
+  [[ "$output" != *'"result":"clean"'* && "$output" != *"result: clean"* ]]
+}
+
+@test "invalid mcpServers (list) is never clean" {
+  echo '{"mcpServers":[1,2]}' > "$BATS_TEST_TMPDIR/bad.json"
+  run bash "$SCRIPT" --config "$BATS_TEST_TMPDIR/bad.json" --json
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"MCP-00"* ]]
+}
+
+@test "valid empty mcpServers object stays clean" {
+  echo '{"mcpServers":{}}' > "$BATS_TEST_TMPDIR/ok.json"
+  run bash "$SCRIPT" --config "$BATS_TEST_TMPDIR/ok.json"
+  [ "$status" -eq 0 ]
+}
