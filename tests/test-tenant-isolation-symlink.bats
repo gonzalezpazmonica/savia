@@ -244,3 +244,30 @@ run_with_path() {
   run_with_path "$bindir"
   [ "$status" -eq 2 ]
 }
+
+@test "r2 P1-1 S7: salto de línea en la ruta no falsifica la salida del resolvedor" {
+  run gate '{"tool_input":{"file_path":"tenants/beta/x\n0\n\n1"}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "r2 P1-1: carácter de control en la ruta con tenant activo se bloquea" {
+  run gate '{"tool_input":{"file_path":"tenants/alpha/real-dir/a\tb"}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "r2 P1-1: control sin salto de línea sigue bloqueando cross-tenant" {
+  run gate '{"tool_input":{"file_path":"tenants/beta/x01"}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "r2 P2-1 S6: enlace seguido de .. no se colapsa por texto" {
+  mkdir -p "$FAKE_ROOT/tenants/beta/sub"
+  ln -s ../beta/sub "$FAKE_ROOT/tenants/alpha/l"
+  run gate '{"tool_input":{"file_path":"tenants/alpha/l/../secret.txt"}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "r2 P2-1: .. sin enlaces dentro del tenant activo se sigue permitiendo" {
+  run gate '{"tool_input":{"file_path":"tenants/alpha/real-dir/../f.txt"}}'
+  [ "$status" -eq 0 ]
+}
