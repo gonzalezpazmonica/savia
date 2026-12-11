@@ -144,6 +144,24 @@ EOF
   run sc status; [ "$status" -eq 0 ]; [[ "$output" == *"REMOTE_UNACKED a"* ]]
 }
 
+@test "AEK P2 r2: revoke con un ejecutor remoto (sin acuse posible) sale 3 y lo nombra; pause sigue en 0" {
+  register a b
+  origin_put config/control/executors-remote.json '["a"]'
+  run sc pause --reason p; [ "$status" -eq 0 ]
+  run sc revoke --reason x
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"REMOTE_UNACKED a"* ]]
+  [[ "$output" == *"REVOKE_SIN_ACUSE"* ]]
+  [[ "$output" == *"a"* ]]
+}
+
+@test "AEK P2 r2: revoke sin ningún ejecutor remoto registrado sigue saliendo 0" {
+  register b
+  origin_put config/control/executors-remote.json '["a"]'
+  run sc revoke --reason x; [ "$status" -eq 0 ]
+  [[ "$output" != *REMOTE_UNACKED* ]]
+}
+
 @test "R1: status informa REGISTRY_CHANGED si executors.json cambió desde la orden anterior" {
   register a
   sc pause --scope executor:a --reason x
