@@ -167,3 +167,111 @@ teardown() {
   # Regression: old version used pipe subshell that never propagated FINDINGS
   grep -q 'FINDINGS_FILE\|mktemp' "$SCRIPT"
 }
+
+# ── Auditoría externa 2026-12-11 (context-sanitize r2) ──
+
+@test "pii-gate: detects email at common provider (gmail)" {
+  export PII_CHECK_ENABLED=true
+  echo "contact: alice@gmail.com" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Email"* ]]
+}
+
+@test "pii-gate: detects email at outlook and github domains" {
+  export PII_CHECK_ENABLED=true
+  printf "a: bob@outlook.com\nb: carol@github.com\n" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"2 finding"* ]]
+}
+
+@test "pii-gate: real email next to an example email on the same line is still detected" {
+  export PII_CHECK_ENABLED=true
+  echo "a: user@example.com b: alice@realcompany.org" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Email"* ]]
+}
+
+@test "pii-gate: detects international phone number" {
+  export PII_CHECK_ENABLED=true
+  echo "tel: +34 612 345 678" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Phone"* ]]
+}
+
+@test "pii-gate: detects national 9-digit mobile number" {
+  export PII_CHECK_ENABLED=true
+  echo "tel: 612345678" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Phone"* ]]
+}
+
+@test "pii-gate: dates, versions and short numbers are not phones" {
+  export PII_CHECK_ENABLED=true
+  printf "date: 2026-12-11\nversion: 1.2.3\nbuild 612345\nport 8080\nsize 1234567\n" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"Phone"* ]]
+}
+
+@test "pii-gate: email hidden with zero-width space is detected" {
+  export PII_CHECK_ENABLED=true
+  printf 'contact: alice@real\xe2\x80\x8bcompany.org\n' > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Email"* ]]
+}
+
+@test "pii-gate: fails closed when git cannot list staged files" {
+  export PII_CHECK_ENABLED=true
+  mkdir "$TMPDIR_TEST/norepo"
+  cd "$TMPDIR_TEST/norepo"
+  export GIT_CEILING_DIRECTORIES="$TMPDIR_TEST"
+  run bash "$SCRIPT"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"No staged files"* ]]
+}
+
+@test "pii-gate: file name with newline does not bypass the scan" {
+  export PII_CHECK_ENABLED=true
+  name=$(printf 'private\nname.txt')
+  echo "contact: alice@realcompany.org" > "$name"
+  git add -- "$name"
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Email"* ]]
+}
+
+@test "pii-gate: fails closed when a staged blob cannot be read" {
+  export PII_CHECK_ENABLED=true
+  echo "clean" > test.txt
+  git add test.txt
+  # corrupt the blob: git show on it now fails
+  blob=$(git rev-parse :test.txt)
+  chmod u+w ".git/objects/${blob:0:2}/${blob:2}"
+  echo garbage > ".git/objects/${blob:0:2}/${blob:2}"
+  run bash "$SCRIPT"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"No PII patterns detected"* ]]
+}
+
+@test "pii-gate: fails closed when the normalizer is unavailable" {
+  export PII_CHECK_ENABLED=true
+  echo "clean text" > test.txt
+  git add test.txt
+  export PII_NORMALIZE_SCRIPT="$TMPDIR_TEST/does-not-exist.py"
+  run bash "$SCRIPT"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"No PII patterns detected"* ]]
+}
