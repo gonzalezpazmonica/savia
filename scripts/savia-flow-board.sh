@@ -15,8 +15,8 @@ do_board() {
   local new_items="" ready_items="" inprog_items="" review_items="" done_items=""
   local new_c=0 ready_c=0 inprog_c=0 review_c=0 done_c=0
 
-  local pbi_list; pbi_list=$(do_list "$repo_dir" "team/$team" "projects/$project/backlog") || echo ""
-  echo "$pbi_list" | while read -r f; do
+  local f
+  while IFS= read -r f; do
     [ -z "$f" ] && continue
     local content; content=$(do_read "$repo_dir" "team/$team" "projects/$project/backlog/$f") || continue
     local pbi_id title assignee status
@@ -36,7 +36,7 @@ do_board() {
       review)      review_items+="$card|"; review_c=$((review_c + 1)) ;;
       done)        done_items+="$card|"; done_c=$((done_c + 1)) ;;
     esac
-  done
+  done < <(_pbi_names "$repo_dir" "$team" "$project")
 
   [ -z "$new_items" ] && [ -z "$ready_items" ] && [ -z "$inprog_items" ] && \
     [ -z "$review_items" ] && [ -z "$done_items" ] && echo "📊 Board: $project (empty)" && return 0

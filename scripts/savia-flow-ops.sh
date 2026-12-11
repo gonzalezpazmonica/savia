@@ -3,6 +3,52 @@
 # Sourced by savia-flow.sh — do NOT run directly.
 set -euo pipefail
 
+# Nombres de los PBI del backlog (basename: ls-tree da la ruta completa e
+# incluye subdirectorios como archive/). Sin tuberias: el llamador itera en
+# el shell actual.
+_pbi_names() {  # _pbi_names <repo> <team> <project>
+  local out f
+  out=$(do_list "$1" "team/$2" "projects/$3/backlog") || out=""
+  while IFS= read -r f; do
+    f="${f##*/}"
+    [[ "$f" =~ ^pbi-[0-9]+\.md$ ]] && printf '%s\n' "$f"
+  done <<< "$out"
+  return 0
+}
+
+# Busca el fichero de un PBI por su id en el shell actual (sin subshell).
+_pbi_find_file() {  # _pbi_find_file <repo> <team> <project> <pbi_id>
+  local f content id
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    content=$(do_read "$1" "team/$2" "projects/$3/backlog/$f") || continue
+    id=$(echo "$content" | grep "^id:" | cut -d: -f2 | xargs)
+    if [ "$id" = "$4" ]; then printf '%s\n' "$f"; return 0; fi
+  done < <(_pbi_names "$1" "$2" "$3")
+  return 1
+}
+
+# Dentro de do_txn (cwd = team/<team> fresco): id = max existente + 1 y
+# nunca pisa un fichero existente.
+_pbi_write_new() {  # _pbi_write_new <project> <contenido con @@ID@@> <title>
+  local project="$1" tpl="$2" title="$3" dir max=0 f n pbi_id filename
+  dir="projects/$project/backlog"
+  for f in "$dir"/pbi-*.md; do
+    [ -f "$f" ] || continue
+    [[ "${f##*/}" =~ ^pbi-([0-9]+)\.md$ ]] || continue
+    n=$((10#${BASH_REMATCH[1]}))
+    if [ "$n" -gt "$max" ]; then max=$n; fi
+  done
+  pbi_id=$(printf "PBI-%03d" $((max + 1)))
+  filename=$(printf "pbi-%03d.md" $((max + 1)))
+  if [ -e "$dir/$filename" ]; then
+    log_error "$dir/$filename ya existe: no se sobrescribe" >&2; return 1
+  fi
+  mkdir -p "$dir"
+  printf '%s\n' "${tpl//@@ID@@/$pbi_id}" > "$dir/$filename"
+  log_ok "Created $pbi_id: $title"
+}
+
 # ── Create PBI ──────────────────────────────────────────────────────
 do_create_pbi() {
   local project="${1:?Uso: savia-flow.sh create-pbi <project> <title> <desc> [priority] [estimate]}"
@@ -17,21 +63,9 @@ do_create_pbi() {
   team=$(get_team)
   validate_project "$repo_dir" "$project"
 
-  do_ensure_orphan "$repo_dir" "team/$team" "init: team/$team"
-
-  local backlog_list; backlog_list=$(do_list "$repo_dir" "team/$team" "projects/$project/backlog") || echo ""
-  local max_id=0
-  echo "$backlog_list" | while read -r f; do
-    [ -z "$f" ] && continue
-    local num; num=$(echo "$f" | sed 's/pbi-//' | sed 's/^0*//' | sed 's/\.md$//')
-    [ -n "$num" ] && [ "$num" -gt "$max_id" ] 2>/dev/null && max_id="$num"
-  done
-  local next_id=$((max_id + 1))
-  local pbi_id; pbi_id=$(printf "PBI-%03d" "$next_id")
-  local filename; filename=$(printf "pbi-%03d.md" "$next_id")
 
   local pbi_content="---
-id: \"${pbi_id}\"
+id: \"@@ID@@\"
 title: \"${title}\"
 status: \"new\"
 priority: \"${priority}\"
@@ -45,8 +79,9 @@ tags: []
 
 ${description}"
 
-  do_write "$repo_dir" "team/$team" "projects/$project/backlog/$filename" "$pbi_content" "[flow: pbi-create] $pbi_id"
-  log_ok "Created $pbi_id: $title"
+  do_with_lock "$repo_dir" "team/$team" do_txn "$repo_dir" "team/$team" "[flow: pbi-create] $title" \
+    _pbi_write_new "$project" "$pbi_content" "$title" \
+    || { log_error "PBI NO creado (sin push confirmado a origin o destino existente)"; return 1; }
 }
 
 # ── Assign PBI ──────────────────────────────────────────────────────
@@ -63,13 +98,8 @@ do_assign() {
   do_ensure_orphan "$repo_dir" "team/$team" "init: team/$team"
   do_ensure_orphan "$repo_dir" "user/$target_handle" "init: user/$target_handle"
 
-  local backlog_list; backlog_list=$(do_list "$repo_dir" "team/$team" "projects/$project/backlog")
   local pbi_file=""
-  echo "$backlog_list" | while read -r f; do
-    [ -z "$f" ] && continue
-    local content; content=$(do_read "$repo_dir" "team/$team" "projects/$project/backlog/$f") || continue
-    [ "$(echo "$content" | grep "^id:" | cut -d: -f2 | xargs)" = "$pbi_id" ] && pbi_file="$f" && break
-  done
+  pbi_file=$(_pbi_find_file "$repo_dir" "$team" "$project" "$pbi_id") || pbi_file=""
 
   [ -n "$pbi_file" ] || { log_error "PBI $pbi_id not found"; return 1; }
 
@@ -82,7 +112,7 @@ do_assign() {
 }
 
 # ── Move PBI (state machine) ───────────────────────────────────────
-do_move() {
+do_move_pbi() {
   local project="${1:?Uso: savia-flow.sh move <project> <pbi_id> <status>}"
   local pbi_id="${2:?Falta pbi_id}"
   local new_status="${3:?Falta status}"
@@ -97,13 +127,8 @@ do_move() {
   team=$(get_team)
   validate_project "$repo_dir" "$project"
 
-  local backlog_list; backlog_list=$(do_list "$repo_dir" "team/$team" "projects/$project/backlog")
   local pbi_file=""
-  echo "$backlog_list" | while read -r f; do
-    [ -z "$f" ] && continue
-    local content; content=$(do_read "$repo_dir" "team/$team" "projects/$project/backlog/$f") || continue
-    [ "$(echo "$content" | grep "^id:" | cut -d: -f2 | xargs)" = "$pbi_id" ] && pbi_file="$f" && break
-  done
+  pbi_file=$(_pbi_find_file "$repo_dir" "$team" "$project" "$pbi_id") || pbi_file=""
 
   [ -n "$pbi_file" ] || { log_error "PBI $pbi_id not found"; return 1; }
 
