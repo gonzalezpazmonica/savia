@@ -13,6 +13,7 @@ into paths in scripts. Only the user-specific ROOT must come from config.
 """
 import json
 import os
+import re
 from pathlib import Path
 
 
@@ -49,12 +50,18 @@ def docs_root():
     )
 
 
+_SLUG_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]*")
+
+
 def project_paths(slug):
     """Return dict of canonical project paths for a given codename slug.
 
     Keys:
       base, pm_dir, meetings, digests, reports, radar, notes, pending
     """
+    if (not isinstance(slug, str) or not _SLUG_RE.fullmatch(slug)
+            or ".." in slug):
+        raise ValueError("invalid project slug: %r" % (slug,))
     root = docs_root()
     base = root / "projects" / (slug + "_main")
     pm_dir = base / (slug + "-pm")

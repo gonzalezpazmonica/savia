@@ -33,6 +33,7 @@ Usage:
 import argparse
 import concurrent.futures as cf
 import json
+import re
 import os
 import shlex
 import subprocess
@@ -246,6 +247,9 @@ def main():
     args = ap.parse_args()
 
     slug = args.slug
+    # Same rule as savia_paths.project_paths (which re-checks it).
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]*", slug) or ".." in slug:
+        sys.exit("FATAL: invalid --slug (no path separators or '..' allowed)")
     opts = {"skip": set(args.skip), "workers": args.workers,
             "dry_run": args.dry_run, "skip_auth": args.skip_auth}
 
@@ -334,6 +338,12 @@ def main():
         "F4_ok": str(sync_ok) + "/" + str(sync_total),
         "summary": str(summary_path),
     }))
+    failed = [r["label"] for ph in ("F2", "F3", "F4")
+              for r in summary["phases"].get(ph, []) if r.get("rc") != 0]
+    if failed:
+        print("FATAL: mandatory phase failed: " + ", ".join(failed),
+              file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

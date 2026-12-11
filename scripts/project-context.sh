@@ -57,6 +57,19 @@ set_active() {
   local project="$1"
   [[ -z "$project" ]] && { echo "ERROR: specify project name" >&2; return 1; }
 
+  # Validate name: single path segment, canonical dir stays inside PROJECTS_DIR
+  if [[ "$project" == */* || "$project" == .* || "$project" == *..* ]]; then
+    echo "ERROR: invalid project name '${project}'" >&2
+    return 1
+  fi
+  local canon_root canon_proj
+  canon_root=$(realpath -e -- "$PROJECTS_DIR" 2>/dev/null || true)
+  canon_proj=$(realpath -e -- "${PROJECTS_DIR}/${project}" 2>/dev/null || true)
+  if [[ -n "$canon_proj" && "$canon_proj" != "$canon_root"/* ]]; then
+    echo "ERROR: project '${project}' resolves outside ${PROJECTS_DIR}" >&2
+    return 1
+  fi
+
   # Validate project exists
   if [[ ! -d "${PROJECTS_DIR}/${project}" ]]; then
     echo "ERROR: project '${project}' not found in ${PROJECTS_DIR}" >&2

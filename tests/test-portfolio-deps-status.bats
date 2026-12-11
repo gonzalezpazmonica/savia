@@ -233,7 +233,8 @@ print(\"ok\")
   build_portfolio "$root"
   local h_before
   h_before=$(find "$root" -name 'deps.yaml' -exec md5sum {} \; | md5sum | awk '{print $1}')
-  bash "$SCRIPT" --project "$root/alpha" --root "$root" >/dev/null 2>&1 || true
+  run bash "$SCRIPT" --project "$root/alpha" --root "$root"
+  [ "$status" -eq 1 ]   # alpha is AT-RISK; any other code = the script broke
   local h_after
   h_after=$(find "$root" -name 'deps.yaml' -exec md5sum {} \; | md5sum | awk '{print $1}')
   [[ "$h_before" == "$h_after" ]]
