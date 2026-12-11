@@ -135,14 +135,15 @@ pat_stdin() { printf '%s' "$1" | env SAVIA_PAT_BLOCK=on bash "$HOOK"; }
   [ "$status" -eq 2 ]
 }
 
-@test "stdin JSON: ruta no sensible pasa; JSON vacío o inválido pasa (empty)" {
+@test "stdin JSON: ruta no sensible pasa; JSON vacío pasa; JSON inválido bloquea (empty)" {
   run pat_stdin '{"tool_input":{"file_path":"/srv/app/main.py"}}'
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   run pat_stdin '{}'
   [ "$status" -eq 0 ]
+  # Auditoría de egreso (H5): entrada ilegible = fail-closed (antes se fijaba exit 0, fallo abierto).
   run pat_stdin 'no es json'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
 @test "token pat: límites — pat.txt, my_pat y pat-file bloquean; compat, patched y parallel-dispatch no (boundary)" {
