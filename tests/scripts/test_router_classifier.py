@@ -285,7 +285,7 @@ def test_unicode_confusable_action_is_mode2(clf, intent):
         "show status and ТЕЅТ",   # TEST en cirílico mayúscula
         "show status and ΤΕЅΤ",   # griega + cirílica mayúscula
         "show status and СREATE the report",      # С cirílica mayúscula (mezcla)
-        "show status and СЕРЕАТЕ",  # solo mayúsculas no latinas
+        "show status and СОММІТ",  # solo mayúsculas no latinas
     ],
 )
 def test_unicode_uppercase_confusable_is_mode2(clf, intent):

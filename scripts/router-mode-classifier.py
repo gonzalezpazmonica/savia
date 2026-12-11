@@ -82,6 +82,14 @@ _CONFUSABLES = str.maketrans({
 })
 
 
+def _strip_marks(word: str) -> str:
+    """NFKD sin marcas combinantes (Mn): esqueleto base de una palabra."""
+    return "".join(
+        c for c in unicodedata.normalize("NFKD", word)
+        if unicodedata.category(c) != "Mn"
+    )
+
+
 def _normalize(text: str) -> tuple[str, bool]:
     """Return (NFKC text, suspicious).
 
@@ -90,8 +98,12 @@ def _normalize(text: str) -> tuple[str, bool]:
     Fail-closed: the caller treats suspicious as an action signal (mode2).
     """
     norm = unicodedata.normalize("NFKC", text)
+    # Los caracteres invisibles (ZWJ, ZWSP, guion blando: categoría Cf) parten
+    # la palabra y esconden la señal: se eliminan antes de tokenizar.
+    norm = "".join(c for c in norm if unicodedata.category(c) != "Cf")
     suspicious = False
-    for word in re.findall(r"\w+", norm):
+    # \w no incluye las marcas combinantes sueltas: se añaden para no partir palabras.
+    for word in re.findall(r"[\ẁ-ͯ]+", norm):
         if word.isascii():
             continue
         scripts = {
@@ -101,11 +113,18 @@ def _normalize(text: str) -> tuple[str, bool]:
         }
         foreign = scripts - {"LATIN"}
         if not foreign:
-            continue  # tildes, eñes, etc.: solo latino
+            # Solo latino con diacríticos: esqueleto sin marcas; solo señales de
+            # acción (muéstrame/año siguen siendo lectura).
+            skel = _strip_marks(word)
+            if skel.isascii() and MODE2_ACTION_PATTERNS.search(skel):
+                suspicious = True
+                break
+            continue
         if "LATIN" in scripts:
             suspicious = True
             break
-        skel = word.translate(_CONFUSABLES)
+        # casefold: las mayúsculas cirílicas/griegas también tienen esqueleto.
+        skel = _strip_marks(word.casefold().translate(_CONFUSABLES))
         if skel.isascii() and (
             MODE2_ACTION_PATTERNS.search(skel) or MODE1_QUERY_PATTERNS.search(skel)
         ):
