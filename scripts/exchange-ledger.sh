@@ -41,6 +41,10 @@ done
 if [[ -n "$PROJECT" ]]; then
   ROOT="$PROJECT"
 fi
+if [[ ! "$INSTANCE_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "$INSTANCE_ID" == *..* ]]; then
+  echo "ERROR: --instance inválido (solo [A-Za-z0-9._-], sin '..' ni '/')" >&2
+  exit 1
+fi
 EXCHANGE_DIR="$ROOT/coordinacion/exchange"
 
 LEDGER="$EXCHANGE_DIR/${INSTANCE_ID}.jsonl"
@@ -49,6 +53,9 @@ mkdir -p "$EXCHANGE_DIR"
 cmd_append() {
   [[ -z "$ENTRY_TYPE" ]] && { echo "ERROR: --type required" >&2; exit 1; }
   local ts prev_hash
+  # Sección crítica: leer la punta, calcular y añadir bajo el mismo bloqueo.
+  exec 9>"$EXCHANGE_DIR/.${INSTANCE_ID}.lock" || { echo "ERROR: lock" >&2; exit 1; }
+  flock 9 || { echo "ERROR: no se pudo bloquear el ledger" >&2; exit 1; }
   ts=$(date -Iseconds)
 
   if [[ -f "$LEDGER" ]]; then
@@ -81,6 +88,7 @@ PY
 cmd_verify() {
   [[ ! -f "$LEDGER" ]] && { echo "VERIFY: no ledger for $INSTANCE_ID"; exit 0; }
 
+  [[ ! -s "$LEDGER" ]] && { echo "VERIFY: ledger vacío para $INSTANCE_ID (truncado?)"; echo "VERIFY: chain BROKEN"; exit 1; }
   local prev_hash="genesis" line=0 broken=0
   while IFS= read -r entry; do
     line=$((line + 1))
@@ -88,8 +96,15 @@ cmd_verify() {
     e_prev=$(echo "$entry" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('prev_hash',''))" 2>/dev/null || echo "")
     [[ "$e_prev" != "$prev_hash" ]] && { echo "BROKEN chain at line $line: expected $prev_hash, got $e_prev"; broken=1; }
 
-    local e_hash
+    local e_hash e_calc
     e_hash=$(echo "$entry" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('hash',''))" 2>/dev/null || echo "")
+    # Recalcular con la misma serialización que append: ts+instance+type+content+prev_hash.
+    e_calc=$(echo "$entry" | python3 -c "
+import json,sys,hashlib
+d=json.load(sys.stdin)
+s=''.join(str(d.get(k,'')) for k in ('ts','instance','type','content','prev_hash'))
+print(hashlib.sha256(s.encode()).hexdigest())" 2>/dev/null || echo "")
+    [[ -z "$e_calc" || "$e_calc" != "$e_hash" ]] && { echo "BROKEN hash at line $line: entry hash does not match its content"; broken=1; }
     prev_hash="$e_hash"
   done < "$LEDGER"
 

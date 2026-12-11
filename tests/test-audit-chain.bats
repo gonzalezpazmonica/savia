@@ -398,13 +398,14 @@ PY
   [[ "$output" == *"sin entry_hash en seq 1"* ]]
 }
 
-@test "verify: entradas sin firma se aceptan aunque haya clave local" {
+@test "verify: con clave local, una entrada sin firma se rechaza (auditoría 2026-12-11 P1.3)" {
   export SAVIA_AUDIT_KEY="$BATS_TEST_TMPDIR/nokey"
   bash scripts/audit-chain-append.sh v-us a x >/dev/null
   printf 'clave-local-de-prueba' > "$BATS_TEST_TMPDIR/key"
   export SAVIA_AUDIT_KEY="$BATS_TEST_TMPDIR/key"
   run bash scripts/audit-chain-verify.sh
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"sin firma"* ]]
 }
 
 @test "prune: tras archivar no imprime 'nada que podar'" {

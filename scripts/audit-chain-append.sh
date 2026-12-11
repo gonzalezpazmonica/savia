@@ -25,6 +25,12 @@ ACTION="${3:-}"
 }
 shift 3
 
+# chain_id: solo un nombre plano; sin separadores de ruta ni puntos iniciales.
+if [[ ! "$CHAIN_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "$CHAIN_ID" == *..* ]]; then
+  echo "ERROR: chain_id inválido (solo [A-Za-z0-9._-], sin '..' ni '/')" >&2
+  exit 2
+fi
+
 REPO_ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 AUDIT_DIR="$REPO_ROOT/output/audit"
 CHAIN_FILE="$AUDIT_DIR/${CHAIN_ID}.jsonl"
@@ -67,6 +73,10 @@ hash_of() {
 
 INPUT_HASH=""; [[ -n "$INPUT_REF" ]]  && INPUT_HASH="$(hash_of "$INPUT_REF")"
 OUTPUT_HASH=""; [[ -n "$OUTPUT_REF" ]] && OUTPUT_HASH="$(hash_of "$OUTPUT_REF")"
+
+# ── Bloqueo: lectura de la punta, cálculo y append son una sola sección crítica ─
+exec 9>"$AUDIT_DIR/.${CHAIN_ID}.lock" || { echo "ERROR: no se pudo abrir el lock" >&2; exit 1; }
+flock 9 || { echo "ERROR: no se pudo bloquear la cadena $CHAIN_ID" >&2; exit 1; }
 
 # ── Previous hash (última entrada de la cadena, si existe) ───────────────────
 PREV_HASH="sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"  # sha256 de ""

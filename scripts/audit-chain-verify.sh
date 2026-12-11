@@ -21,9 +21,9 @@ HAS_KEY=0
 FAILURES=0
 FOUND=0
 
-for chain_file in "$AUDIT_DIR"/*.jsonl; do
-  [[ -f "$chain_file" ]] || continue
-  CHAIN_ID="$(basename "$chain_file" .jsonl)"
+verify_chain_file() {
+  local chain_file="$1" CHAIN_ID="$2"
+  local line SEQ_ACTUAL SEQ_EXPECT PREF CALC DECL SIG_DECL SIG_CALC PREV_HASH
   FOUND=$((FOUND + 1))
   PREV_HASH=""
   SEQ_EXPECT=1
@@ -63,13 +63,20 @@ for chain_file in "$AUDIT_DIR"/*.jsonl; do
     # 3. signature HMAC (solo si hay clave local)
     if [[ "$HAS_KEY" -eq 1 ]]; then
       SIG_DECL="$(printf '%s' "$line" | jq -r '.signature // empty' 2>/dev/null | sed 's/^hmac-sha256://')"
-      if [[ -n "$SIG_DECL" ]]; then
+      if [[ -z "$SIG_DECL" ]]; then
+        # Con clave configurada una fila sin firma permite reescribirla y recalcular entry_hash.
+        echo "CORRUPT [$CHAIN_ID]: entrada sin firma en seq $SEQ_ACTUAL (hay clave local)"
+        FAILURES=$((FAILURES+1))
+      else
         SIG_CALC="$(printf '%s' "$line" | jq -c 'del(.signature)' 2>/dev/null | tr -d '\n' | python3 -c "
 import hmac, hashlib, sys
 key = open('$KEY_FILE','rb').read().strip()
 print(hmac.new(key, sys.stdin.read().encode(), hashlib.sha256).hexdigest())
 " 2>/dev/null)"
-        if [[ -n "$SIG_CALC" && "$SIG_DECL" != "$SIG_CALC" ]]; then
+        if [[ -z "$SIG_CALC" ]]; then
+          echo "CORRUPT [$CHAIN_ID]: no se pudo calcular la firma en seq $SEQ_ACTUAL"
+          FAILURES=$((FAILURES+1))
+        elif [[ "$SIG_DECL" != "$SIG_CALC" ]]; then
           echo "CORRUPT [$CHAIN_ID]: firma HMAC no coincide en seq $SEQ_ACTUAL"
           FAILURES=$((FAILURES+1))
         fi
@@ -78,6 +85,24 @@ print(hmac.new(key, sys.stdin.read().encode(), hashlib.sha256).hexdigest())
 
     PREV_HASH="$(printf '%s' "$line" | jq -r '.entry_hash // empty' 2>/dev/null)"
   done < "$chain_file"
+}
+
+for chain_file in "$AUDIT_DIR"/*.jsonl; do
+  [[ -f "$chain_file" ]] || continue
+  verify_chain_file "$chain_file" "$(basename "$chain_file" .jsonl)"
+done
+
+# Cadenas archivadas por audit-chain-prune.sh: también se verifican.
+TMP_ARCH_FILE="$(mktemp)"
+trap 'rm -f "$TMP_ARCH_FILE"' EXIT
+for gz in "$AUDIT_DIR"/archive/*.jsonl.gz; do
+  [[ -f "$gz" ]] || continue
+  name="$(basename "$gz" .jsonl.gz)"
+  if ! gzip -dc "$gz" > "$TMP_ARCH_FILE" 2>/dev/null; then
+    echo "CORRUPT [archive/$name]: no se pudo descomprimir"
+    FAILURES=$((FAILURES+1)); FOUND=$((FOUND+1)); continue
+  fi
+  verify_chain_file "$TMP_ARCH_FILE" "archive/$name"
 done
 
 if [[ "$FOUND" -eq 0 ]]; then
