@@ -96,26 +96,52 @@ print(\"ok\")
 
 # ── Approval status recognition ────────────────────────────────────
 
-@test "APPROVED status recognized" {
-  local tmp_script="$BATS_TEST_TMPDIR/fake-spec-ref.sh"
-  local tmp_spec_dir="$BATS_TEST_TMPDIR/fake-propuestas"
-  mkdir -p "$tmp_spec_dir"
-  cat > "$tmp_spec_dir/SE-999-test.md" <<EOF
----
-id: SE-999
-status: APPROVED
----
-# SE-999
-EOF
-  echo "# References SE-999" > "$tmp_script"
-  # Can't fully test without refactoring, but confirm APPROVED is in script
-  run grep -c 'APPROVED' "$SCRIPT"
-  [[ "$output" -ge 1 ]]
+# Fixture helper: staged script citing SE-999 whose spec has the given status.
+make_status_repo() {
+  local repo="$1" st="$2"
+  mkdir -p "$repo/scripts" "$repo/docs/specs"
+  cp "$SCRIPT" scripts/spec-resolve.sh "$repo/scripts/"
+  printf '# Ref: SE-999\n' > "$repo/scripts/fixture.sh"
+  printf '%s\n' '---' "status: $st" '---' '# SE-999' > "$repo/docs/specs/SE-999-x.md"
+  git -C "$repo" init -q
+  git -C "$repo" add scripts/fixture.sh
 }
 
-@test "ACCEPTED and Implemented are also approved statuses" {
-  run grep -cE 'ACCEPTED|Implemented' "$SCRIPT"
-  [[ "$output" -ge 2 ]]
+@test "gate passes only for APPROVED/IMPLEMENTING/IMPLEMENTED specs" {
+  local st
+  for st in APPROVED IMPLEMENTING IMPLEMENTED; do
+    make_status_repo "$BATS_TEST_TMPDIR/ok-$st" "$st"
+    run bash "$BATS_TEST_TMPDIR/ok-$st/scripts/spec-approval-gate.sh" --staged
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"VERDICT: PASS"* ]]
+  done
+}
+
+@test "gate denies non-approved and non-canonical statuses" {
+  local st
+  for st in PROPOSED IDEA DEFERRED REJECTED ACCEPTED DONE Done IN_PROGRESS; do
+    make_status_repo "$BATS_TEST_TMPDIR/ko-$st" "$st"
+    run bash "$BATS_TEST_TMPDIR/ko-$st/scripts/spec-approval-gate.sh" --staged
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"VERDICT: FAIL"* ]]
+  done
+}
+
+@test "staged gate fails closed when git diff cannot enumerate files" {
+  local repo="$BATS_TEST_TMPDIR/repo-no-git"
+  mkdir -p "$repo/scripts"
+  cp "$SCRIPT" scripts/spec-resolve.sh "$repo/scripts/"
+  run bash "$repo/scripts/spec-approval-gate.sh" --staged
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"VERDICT: PASS"* ]]
+}
+
+@test "against gate fails closed on an unknown base ref" {
+  local repo="$BATS_TEST_TMPDIR/repo-bad-ref"
+  make_status_repo "$repo" APPROVED
+  run bash "$repo/scripts/spec-approval-gate.sh" --against no-such-ref
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"VERDICT: PASS"* ]]
 }
 
 @test "staged gate resolves an IMPLEMENTING spec from docs/specs" {
