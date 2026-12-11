@@ -31,7 +31,8 @@ setup() {
 
 teardown() {
   rm -rf "$FAKE_ROOT" 2>/dev/null || true
-  unset SAVIA_TENANT CLAUDE_PROJECT_DIR FAKE_ROOT
+  [[ -n "${EXT_ROOT:-}" ]] && rm -rf "$EXT_ROOT" 2>/dev/null || true
+  unset SAVIA_TENANT CLAUDE_PROJECT_DIR FAKE_ROOT EXT_ROOT
 }
 
 gate() {
@@ -141,4 +142,105 @@ gate() {
   unset SAVIA_TENANT
   run gate '{no es json'
   [ "$status" -eq 0 ]
+}
+
+# --- r1: tenants en almacenamiento externo y fail-closed del resolvedor ---
+
+ext_dir() {
+  EXT_ROOT=$(mktemp -d "$TMPBASE/ext.XXXXXX")
+  export EXT_ROOT
+}
+
+# PATH mínimo con jq y sin python3.
+minimal_path() {
+  local bindir="$FAKE_ROOT/nobin2" c p
+  mkdir -p "$bindir"
+  for c in bash cat sed head grep date mkdir dirname jq timeout env tr awk cut basename readlink realpath wc sort; do
+    p=$(command -v "$c" 2>/dev/null) && [[ -n "$p" && "$p" == /* ]] && ln -sf "$p" "$bindir/$c"
+  done
+  printf '%s' "$bindir"
+}
+
+run_with_path() {
+  run env PATH="$1" "$(command -v bash)" -c \
+    "printf '%s' '{\"tool_input\":{\"file_path\":\"tenants/alpha/real-dir/f.txt\"}}' | bash '$FAKE_ROOT/.claude/enterprise/hooks/tenant-isolation-gate.sh'"
+}
+
+@test "r1 P1-1 S1: tenants/beta es enlace a un directorio externo, leerlo se bloquea" {
+  ext_dir
+  mkdir -p "$EXT_ROOT/beta"; printf 'x\n' > "$EXT_ROOT/beta/secret.txt"
+  rm -rf "$FAKE_ROOT/tenants/beta"
+  ln -s "$EXT_ROOT/beta" "$FAKE_ROOT/tenants/beta"
+  run gate '{"tool_input":{"file_path":"tenants/beta/secret.txt"}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "r1 P1-1 S2: tenants es enlace a un directorio externo, leer otro tenant se bloquea" {
+  ext_dir
+  mkdir -p "$EXT_ROOT/alpha" "$EXT_ROOT/beta"; printf 'x\n' > "$EXT_ROOT/beta/secret.txt"
+  rm -rf "$FAKE_ROOT/tenants"
+  ln -s "$EXT_ROOT" "$FAKE_ROOT/tenants"
+  run gate '{"tool_input":{"file_path":"tenants/beta/secret.txt"}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "r1 P1-1: ruta absoluta al destino externo de otro tenant se bloquea" {
+  ext_dir
+  mkdir -p "$EXT_ROOT/beta"; printf 'x\n' > "$EXT_ROOT/beta/secret.txt"
+  rm -rf "$FAKE_ROOT/tenants/beta"
+  ln -s "$EXT_ROOT/beta" "$FAKE_ROOT/tenants/beta"
+  run gate "{\"tool_input\":{\"file_path\":\"$FAKE_ROOT/tenants/beta/secret.txt\"}}"
+  [ "$status" -eq 2 ]
+}
+
+@test "r1 P1-1: atajo fuera de tenants hacia el destino externo de beta se bloquea" {
+  ext_dir
+  mkdir -p "$EXT_ROOT/beta"; printf 'x\n' > "$EXT_ROOT/beta/secret.txt"
+  rm -rf "$FAKE_ROOT/tenants/beta"
+  ln -s "$EXT_ROOT/beta" "$FAKE_ROOT/tenants/beta"
+  ln -s "$EXT_ROOT/beta" "$FAKE_ROOT/atajo"
+  run gate '{"tool_input":{"file_path":"atajo/secret.txt"}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "r1 P1-2 S3: enlace alpha/ext a un directorio externo al workspace se bloquea" {
+  ext_dir
+  ln -s "$EXT_ROOT" "$FAKE_ROOT/tenants/alpha/ext"
+  run gate '{"tool_input":{"file_path":"tenants/alpha/ext/x"}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "r1 P1-2: acceso directo a una ruta externa fuera del tenant sigue permitido" {
+  run gate '{"tool_input":{"file_path":"/etc/hostname"}}'
+  [ "$status" -eq 0 ]
+}
+
+@test "r1: tenant activo almacenado fuera del workspace (alpha es enlace) se permite" {
+  ext_dir
+  mkdir -p "$EXT_ROOT/alpha-data"
+  rm -rf "$FAKE_ROOT/tenants/alpha"
+  ln -s "$EXT_ROOT/alpha-data" "$FAKE_ROOT/tenants/alpha"
+  run gate '{"tool_input":{"file_path":"tenants/alpha/f.txt"}}'
+  [ "$status" -eq 0 ]
+}
+
+@test "r1 P2-1: python3 ausente con tenant activo se bloquea" {
+  local bindir; bindir=$(minimal_path)
+  [ ! -e "$bindir/python3" ]
+  run_with_path "$bindir"
+  [ "$status" -eq 2 ]
+}
+
+@test "r1 P2-1: python3 que falla al resolver se bloquea" {
+  local bindir; bindir=$(minimal_path)
+  printf '#!/bin/sh\nexit 1\n' > "$bindir/python3"; chmod +x "$bindir/python3"
+  run_with_path "$bindir"
+  [ "$status" -eq 2 ]
+}
+
+@test "r1 P2-1: resolución vacía se bloquea" {
+  local bindir; bindir=$(minimal_path)
+  printf '#!/bin/sh\nexit 0\n' > "$bindir/python3"; chmod +x "$bindir/python3"
+  run_with_path "$bindir"
+  [ "$status" -eq 2 ]
 }
