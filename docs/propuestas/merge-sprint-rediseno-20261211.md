@@ -132,25 +132,25 @@ cosa es un fallo y el caso positivo se vuelve rojo.
 | Hallazgo | Fuente | Invariante / estado |
 |---|---|---|
 | Codex solo se exige en tier 4 | Auditoría fusiones P1 | **I4** |
-| Equivalencia Codex laxa: `patch-id`, SHA de 9 caracteres | Auditoría fusiones P1 | **I4** para `merge-sprint.sh`. `~/.savia/intensivo/fusionar-en-serie.sh` es privado y no se versiona: **no cubierto por esta PR** (I4 es su especificación) |
-| `main_ci`/`required_ok` pasan estados no enumerados, `cancel`, salida parcial con exit≠0 | Auditoría fusiones P1; Codex rev p1-1b | **I3** |
-| `main_ci` sin paginar (>100 check-runs) | Codex rev p1-1b; Codex tdd tier4-ci | **I3** |
+| Equivalencia Codex laxa: `patch-id`, SHA de 9 caracteres | Auditoría fusiones P1 | **I4** para `merge-sprint.sh`. el ejecutor privado (fuera del repo) no se versiona: **no cubierto por esta PR** (I4 es su especificación) |
+| `main_ci`/`required_ok` pasan estados no enumerados, `cancel`, salida parcial con exit≠0 | Auditoría fusiones P1; revisión independiente | **I3** |
+| `main_ci` sin paginar (>100 check-runs) | revisión independiente; tests de Codex tier4-ci | **I3** |
 | Ruta `CLEAN` ignora CI roja | Auditoría fusiones P1 | En `merge-sprint.sh` no hay ruta `CLEAN`: `merge_at` pasa siempre por M1. El ejecutor privado: no cubierto |
 | Ejecutor privado sin grants | Auditoría fusiones P1 | No cubierto (privado); I1 define lo que exigiría |
 | Empate de mtime entre informes | Auditoría fusiones P2 | No cubierto (privado). `merge-sprint.sh` usa `external.jsonl` encadenado, sin mtime |
-| Ventana TTL entre validar y enviar | Auditoría fusiones P2; Codex rev2 p1-2 | **I1**, M9/M11 |
+| Ventana TTL entre validar y enviar | Auditoría fusiones P2; revisión independiente | **I1**, M9/M11 |
 | Fusión enviada que se completa tras revocar | Auditoría autoridad P1 | **I6/I7** + límite declarado |
 | `revoke` sale 0 sin acuse (`SIN_ACUSE`) | Auditoría autoridad P1 | No cubierto: `scripts/savia-control.py` (SE-498), otro fichero y otra suite. Propuesta aparte |
 | `recheck` del kernel no ordena revocación y efecto | Auditoría autoridad P2 | No cubierto: el kernel no tiene consumidor conectado (SE-496). El ordenamiento de `merge-sprint.sh` es I1+I6 |
-| Segundo gate tras la reserva deja `submitted` huérfana | Revisoras endurecer-r2/r3, p1-2 | **I2** (`release_unsent`, M9 antes de M10) |
-| K5: `CI<TAB>` vacío debe ser pendiente | Revisoras endurecer-r3 | **I3** (`required_ok`) |
-| AC-D3 en rojo por salida del gancho mezclada | Revisoras endurecer-r2/r3 | Simulación §3; el guion sigue fail-closed con líneas sin tabulador |
-| Tier 4 aceptaba SHA «equivalente» sin decirlo | Revisora p1-3 | **I4** (exacto también en tier 4) |
-| Cola: MERGED tras revocar sin INCIDENT | Revisora p1-4 | **I7** |
-| STOP vacío no detiene antes del envío | Revisora p1-4 | **I8** (`-e`) |
-| El incidente sobrescribe el motivo del STOP | Revisora p1-4; Codex tdd revocación | **I8** (`halt` conserva) |
-| `! grep` sin `|| false` no comprueba nada | Revisora p1-4 | Convención de los tests nuevos: toda negación lleva `|| false` |
-| Ramas subidas con bats en rojo | Revisoras p1-2, p1-4, endurecer-r3 | Proceso: no se sube con rojo; tests (commit 2) y código (commit 3) en la misma rama |
+| Segundo gate tras la reserva deja `submitted` huérfana | Revisión independiente | **I2** (`release_unsent`, M9 antes de M10) |
+| K5: `CI<TAB>` vacío debe ser pendiente | Revisión independiente | **I3** (`required_ok`) |
+| AC-D3 en rojo por salida del gancho mezclada | Revisión independiente | Simulación §3; el guion sigue fail-closed con líneas sin tabulador |
+| Tier 4 aceptaba SHA «equivalente» sin decirlo | Revisión independiente | **I4** (exacto también en tier 4) |
+| Cola: MERGED tras revocar sin INCIDENT | Revisión independiente | **I7** |
+| STOP vacío no detiene antes del envío | Revisión independiente | **I8** (`-e`) |
+| El incidente sobrescribe el motivo del STOP | Revisión independiente; Codex tdd revocación | **I8** (`halt` conserva) |
+| `! grep` sin `|| false` no comprueba nada | Revisión independiente | Convención de los tests nuevos: toda negación lleva `|| false` |
+| Ramas subidas con bats en rojo | Revisión independiente | Proceso: no se sube con rojo; tests (commit 2) y código (commit 3) en la misma rama |
 
 ## Consecuencias que la operadora debe conocer
 

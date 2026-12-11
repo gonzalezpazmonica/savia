@@ -58,8 +58,10 @@ contraste con el transcript (si son viables) y revocación inmediata.
   selección explícita del PR en la pregunta de autorización (`ack`).
 - Revisores independientes del autor, y **todo PR del manifiesto, de cualquier tier, exige además un APPROVE de
   Codex (otro proveedor) sobre el SHA exacto de 40 hex que se fusiona** (decisión de la operadora, 2026-12-10).
-  Sin equivalencia de SHA ni abreviado; el juez Claude no lo sustituye. Se comprueba en `plan`, en `run` y en
-  `merge_at`; si el head cambia (re-sync), hace falta un APPROVE nuevo (`codex_falta` / `codex_obsoleto`).
+  Sin equivalencia de SHA ni abreviado; el juez Claude no lo sustituye. Objetivo: se comprobará en `plan`, en
+  `run` y en `merge_at`; si el head cambia (re-sync), hará falta un APPROVE nuevo (`codex_falta` /
+  `codex_obsoleto`). **PENDIENTE de implementación en `scripts/merge-sprint.sh`**: hasta que se fusione, el
+  ejecutor no aplica esta comprobación en todos los tiers (diseño: `docs/propuestas/merge-sprint-rediseno-20261211.md`).
 
 ## Ejecución
 
@@ -67,6 +69,8 @@ contraste con el transcript (si son viables) y revocación inmediata.
 SIEMPRE ejecutor determinista; el LLM no decide un merge
 SIEMPRE en serie; re-sync con main por merge (nunca rebase); auto-rebase pausado (etiqueta)
 SIEMPRE checks obligatorios en verde sobre el SHA S; merge con --match-head-commit S
+(PENDIENTE de implementación: las tres líneas siguientes, CI fail-closed, revalidación tras F5 e INCIDENT, son el
+objetivo del rediseño y aún no las aplica el ejecutor.)
 SIEMPRE CI fail-closed: solo success/skipped/neutral (o pass/skipping) cuentan; vacío, cancelado, desconocido,
         código de salida ≠ 0 o respuesta ilegible = no verde (`ci_full`, `main_ci` paginado, `required_ok`)
 SIEMPRE grant, TTL y STOP se revalidan justo antes de reservar y tras el sello F5, antes de la orden; si
@@ -144,6 +148,7 @@ Sin grant vigente para el manifiesto exacto, `run` termina con error. No elude e
 - Una orden de fusión ya enviada no se cancela: si la revocación llega entre la última comprobación y que
   GitHub la procese, la fusión se completa y se registra como incidente. `revoke` garantiza que no sale ninguna
   orden nueva; no hay parada completa mientras exista un `MERGE_SENT` sin resolver.
+
 Un agente con shell arbitraria del mismo usuario puede saltarse cualquier script; lo contienen los
 permisos del frontend, no esta regla. Revisor, revisor de seguridad y juez son del mismo modelo y
 comparten sesgos. Las identidades son autodeclaradas: el registro encadenado detecta la compra de
