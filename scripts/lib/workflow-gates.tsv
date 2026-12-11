@@ -1,3 +1,0 @@
-# Gates de workflow cuya no vacuidad verifica scripts/test-auditor-engine.py --workflow-gates (SE-468 AC5).
-# Columnas (TAB): workflow	name: del workflow (gate)	paso decisivo	comprobador
-.github/workflows/evals-ci.yaml	Evals CI Gate	Check delta threshold	scripts/evals-paired-delta.py
