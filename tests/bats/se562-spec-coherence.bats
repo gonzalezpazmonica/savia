@@ -40,9 +40,13 @@ check() {  # check <fichero>: 0 si la spec es coherente consigo misma
   [ "$(grep -c '33 casos' "$f")" -ge 3 ] || { echo "falta la cifra 33 casos"; return 1; }
   grep -q 'S1 y S2 son los mayores (≈90 y ≈290' "$f" || { echo "tamaños S1/S2 invertidos"; return 1; }
   # P2-2: toda clave RELEVO_* usada está en la tabla de P2 (AC-4), con el comodín RELEVO_EXT_*.
-  local tabla k
-  tabla=$(sed -n '/^### P2\. /,/^\*\*Local, nunca versionado/p' "$f")
-  for k in $(grep -oE 'RELEVO_[A-Z0-9_]+' "$f" | sort -u); do
+  local tabla k claves crudas
+  tabla=$(sed -n '/^### P2\. /,/^\*\*Local, nunca versionado/p' "$f") || { echo "no se pudo extraer la tabla de P2"; return 1; }
+  # Cierre ante error: extraer en pasos comprobados; un fallo de grep/sort nunca equivale a «sin claves».
+  crudas=$(grep -oE 'RELEVO_[A-Z0-9_]+' "$f") || { echo "no se pudo extraer las claves RELEVO_*"; return 1; }
+  claves=$(printf '%s\n' "$crudas" | sort -u) || { echo "no se pudo extraer las claves RELEVO_* (sort)"; return 1; }
+  [ -n "$claves" ] || { echo "no se pudo extraer claves RELEVO_*: lista vacía"; return 1; }
+  for k in $claves; do
     case "$k" in RELEVO_EXT_*) k=RELEVO_EXT_;; RELEVO_) continue;; esac
     grep -qF "$k" <<<"$tabla" || { echo "clave sin documentar en P2: $k"; return 1; }
   done
