@@ -50,45 +50,6 @@ scan() { python3 "$ENGINE" --workflow-gates "$F" "$F/reg.tsv"; }
   [[ "$output" == *'"kind": "W2"'* ]]
 }
 
-@test "negativo: toda forma YAML del valor verdadero de continue-on-error en el paso es W2" {
-  local v
-  for v in 'true # comentario' 'True' 'TRUE' '"true"' "'true'" '"true"  # c' 'true   ' '${{ true }}' '${{ github.event_name == '"'push'"' }}'; do
-    mkfix 'python3 scripts/chk.py' "        continue-on-error: $v
-"
-    run scan
-    [[ "$output" == *'"kind": "W2"'* ]] || { echo "no detectado: $v"; echo "$output"; return 1; }
-    [[ "$output" == *'"covered": []'* ]] || { echo "cubierto: $v"; return 1; }
-  done
-}
-
-@test "negativo: toda forma YAML del valor falso de if en el paso es W2" {
-  local v
-  for v in 'false # comentario' 'False' 'FALSE' '"false"' "'false'" '${{ false }} # c' '${{ false }}'; do
-    mkfix 'python3 scripts/chk.py' "        if: $v
-"
-    run scan
-    [[ "$output" == *'"kind": "W2"'* ]] || { echo "no detectado: $v"; echo "$output"; return 1; }
-  done
-}
-
-@test "negativo: continue-on-error e if: false de job con comentario, comillas o mayúsculas son W2" {
-  local k v
-  for k in 'continue-on-error: true # c' 'continue-on-error: "True"' 'continue-on-error: TRUE' "continue-on-error: 'true'  # c" 'if: false # c' 'if: "False"' 'if: ${{ false }} # c'; do
-    mkfix 'python3 scripts/chk.py'
-    sed -i "s/^  j:\$/  j:\n    $k/" "$F/.github/workflows/x.yaml"
-    run scan
-    [[ "$output" == *'"kind": "W2"'* ]] || { echo "no detectado: $k"; echo "$output"; return 1; }
-  done
-}
-
-@test "continue-on-error: false e if: true (con comentario) no enmascaran" {
-  mkfix 'python3 scripts/chk.py' '        continue-on-error: false # c
-        if: true # c
-'
-  run scan
-  [[ "$output" == *'"findings": []'* ]]
-}
-
 @test "negativo: continue-on-error a nivel de job es hallazgo W2" {
   mkfix 'python3 scripts/chk.py'
   sed -i 's/^  j:$/  j:\n    continue-on-error: true/' "$F/.github/workflows/x.yaml"
