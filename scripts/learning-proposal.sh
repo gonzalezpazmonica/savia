@@ -44,6 +44,7 @@ OUTPUT_DIR="${SCL_PROPOSALS_DIR:-$ROOT/docs/learning-proposals}"
 GRAPH_INDEX="${SCL_GRAPH_INDEX:-$ROOT/output/learning-loop/graph-index.jsonl}"
 PERSIST=false
 FORCE_ID=""
+ID_GIVEN=false
 WHEN=""
 CONFIDENCE=""
 
@@ -66,7 +67,7 @@ while [[ $# -gt 0 ]]; do
     --output-dir) OUTPUT_DIR="$2"; shift 2 ;;
     --graph-index) GRAPH_INDEX="$2"; shift 2 ;;
     --persist) PERSIST=true; shift ;;
-    --id) FORCE_ID="$2"; shift 2 ;;
+    --id) FORCE_ID="${2-}"; ID_GIVEN=true; shift 2 ;;
     --when) WHEN="$2"; shift 2 ;;
     --confidence) CONFIDENCE="$2"; shift 2 ;;
     -h|--help) usage ;;
@@ -143,7 +144,12 @@ if [[ -d "$OUTPUT_DIR" ]]; then
 fi
 
 # ── IDs ──
-if [[ -n "$FORCE_ID" ]]; then
+if $ID_GIVEN; then
+  # Lista blanca como componente de ruta: sin separadores, sin '..', sin punto inicial.
+  if [[ ! "$FORCE_ID" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ || "$FORCE_ID" == *..* ]]; then
+    echo "ERROR: --id inválido (permitido: [A-Za-z0-9._-], sin '..', sin punto inicial)" >&2
+    exit 2
+  fi
   ID="$FORCE_ID"
 else
   ID="LP-$(date -u +%Y%m%d)-${EVIDENCE_HASH:0:8}"
@@ -151,6 +157,12 @@ fi
 CREATED_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 mkdir -p "$OUTPUT_DIR"
 FILE="$OUTPUT_DIR/$ID.md"
+# Contención: el destino no puede ser un enlace simbólico ni resolverse fuera de OUTPUT_DIR.
+OUT_REAL="$(cd "$OUTPUT_DIR" && pwd -P)"
+if [[ -L "$FILE" || "$(dirname "$(realpath -m "$FILE")")" != "$OUT_REAL" ]]; then
+  echo "ERROR: la ruta de la propuesta sale de $OUTPUT_DIR" >&2
+  exit 2
+fi
 
 # ── Artifact (markdown is the truth, CRIT-003) ──
 cat > "$FILE" <<EOF
