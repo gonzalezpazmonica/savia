@@ -25,7 +25,7 @@ teardown() {
 aislar_path() {
   mkdir -p "$W/bin"
   local t p
-  for t in bash env dirname basename mkdir tar xz mktemp rm cat date sed grep tr head tail \
+  for t in python3 bash env dirname basename mkdir tar xz mktemp rm cat date sed grep tr head tail \
            ls chmod cp mv ln touch find sleep uname id readlink stat git cut sort awk wc; do
     p="$(command -v "$t" 2>/dev/null)" || continue
     ln -sf "$p" "$W/bin/$t"
@@ -50,6 +50,7 @@ correr_install() {
   local root="$W/proyecto"
   mkdir -p "$root/scripts" "$W/home" "$W/tmp"
   cp "$REPO/scripts/savia-install.sh" "$root/scripts/"
+  cp -r "$REPO/scripts/lib" "$root/scripts/"
   aislar_path
   (cd "$W" && HOME="$W/home" TMPDIR="$W/tmp" PATH="$W/bin" W_LOG="$W" PROJECT_ROOT="$root" \
     bash "$root/scripts/savia-install.sh" --quiet) </dev/null >/dev/null 2>&1 || true
