@@ -87,14 +87,14 @@ do_encrypt() {
   local output_file="$2"
   local passphrase="$3"
 
-  tar czf - -C "$(dirname "$source_dir")" "$(basename "$source_dir")" 2>/dev/null | \
+  if tar czf - -C "$(dirname "$source_dir")" "$(basename "$source_dir")" 2>/dev/null | \
     openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 \
-    -pass "pass:$passphrase" -out "$output_file" 2>/dev/null
-
-  if [ -f "$output_file" ]; then
+    -pass "pass:$passphrase" -out "$output_file" 2>/dev/null \
+    && [ -s "$output_file" ]; then
     log_ok "Cifrado: $(basename "$output_file") ($(du -h "$output_file" | cut -f1))"
     return 0
   else
+    rm -f "$output_file"
     log_error "Error al cifrar"
     return 1
   fi
@@ -142,12 +142,17 @@ upload_nextcloud() {
   curl -s -u "$nc_user:$nc_pass" -X MKCOL \
     "$nc_url/remote.php/dav/files/$nc_user/pm-workspace-backups/" 2>/dev/null || true
 
-  curl -s -u "$nc_user:$nc_pass" -T "$file" "$remote_path" 2>/dev/null
-  if [ $? -eq 0 ]; then
-    log_ok "Subido a NextCloud"
-  else
-    log_error "Error al subir a NextCloud"
-  fi
+  local http_code
+  http_code=$(curl -s -o /dev/null -w '%{http_code}' -u "$nc_user:$nc_pass" -T "$file" "$remote_path" 2>/dev/null) || http_code="000"
+  case "$http_code" in
+    2??)
+      log_ok "Subido a NextCloud"
+      ;;
+    *)
+      log_error "Error al subir a NextCloud (HTTP $http_code)"
+      return 1
+      ;;
+  esac
 }
 
 # ── Rotación ────────────────────────────────────────────────────────
@@ -191,9 +196,9 @@ do_now() {
   done
 
   if [ "$file_count" -eq 0 ]; then
-    log_warn "No hay ficheros para respaldar"
+    log_error "No hay ficheros para respaldar: no se ha creado ninguna copia"
     rm -rf "$staging"
-    return 0
+    return 1
   fi
 
   log_info "Ficheros recopilados: $file_count"
@@ -241,6 +246,7 @@ do_now() {
   fi
 
   # Cifrar
+  local rc=0
   if do_encrypt "$staging/data" "$backup_file" "$passphrase"; then
     write_config "last_backup" "$(date +%s)"
     write_config "last_backup_file" "$backup_file"
@@ -250,15 +256,22 @@ do_now() {
     local cloud_type
     cloud_type=$(read_config "cloud_type")
     if [ "$cloud_type" = "nextcloud" ]; then
-      upload_nextcloud "$backup_file"
+      upload_nextcloud "$backup_file" || rc=1
     elif [ "$cloud_type" = "gdrive" ]; then
       log_info "Google Drive: usa el MCP connector para subir $backup_file"
     fi
 
-    log_ok "Backup completado: $backup_file"
+    if [ "$rc" -eq 0 ]; then
+      log_ok "Backup completado: $backup_file"
+    else
+      log_error "Backup local creado ($backup_file) pero la subida a la nube falló"
+    fi
+  else
+    rc=1
   fi
 
   rm -rf "$staging"
+  return "$rc"
 }
 
 # ── Restaurar ──────────────────────────────────────────────────────

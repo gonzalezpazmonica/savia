@@ -112,6 +112,15 @@ do_status() {
   echo "Size: $(du -sh "$VAULT_PATH" 2>/dev/null | cut -f1)"
 }
 
+# Un directorio local real se aparta con sufijo .bak-<fecha>; nunca se borra.
+preserve_local_dir() {
+  local d="$1"
+  if [[ -d "$d" && ! -L "$d" ]]; then
+    local bak="$d.bak-$(date +%Y%m%d-%H%M%S)-$$"
+    mv "$d" "$bak" && echo "  Local data preserved: $bak"
+  fi
+}
+
 # ── Restore ───────────────────────────────────────────────────────────────────
 do_restore() {
   local remote_url="${1:-}"
@@ -126,10 +135,10 @@ do_restore() {
   [[ -f "$active_file" ]] && slug=$(grep -oP 'active_slug:\s*\K\S+' "$active_file" 2>/dev/null || true)
   if [[ -n "$slug" ]]; then
     local dst="$WORKSPACE_ROOT/.claude/profiles/users/$slug"
-    [[ -d "$dst" && ! -L "$dst" ]] && rm -rf "$dst"
+    preserve_local_dir "$dst"
     create_junction "$VAULT_PATH/profile" "$dst" && junctions=$((junctions+1))
   fi
-  [[ -d "$WORKSPACE_ROOT/.claude/instincts" && ! -L "$WORKSPACE_ROOT/.claude/instincts" ]] && rm -rf "$WORKSPACE_ROOT/.claude/instincts"
+  preserve_local_dir "$WORKSPACE_ROOT/.claude/instincts"
   create_junction "$VAULT_PATH/instincts" "$WORKSPACE_ROOT/.claude/instincts" && junctions=$((junctions+1))
   echo "Restored: $VAULT_PATH | Junctions: $junctions"
 }
@@ -141,8 +150,13 @@ do_export() {
   echo "Passphrase (will NOT be stored):"; read -rs PASSPHRASE; echo
   [[ -z "$PASSPHRASE" ]] && { echo "ERROR: Empty passphrase."; return 1; }
 
-  tar czf - -C "$(dirname "$VAULT_PATH")" "$(basename "$VAULT_PATH")" \
-    | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -pass "pass:$PASSPHRASE" -out "$dest" 2>/dev/null
+  if ! { tar czf - -C "$(dirname "$VAULT_PATH")" "$(basename "$VAULT_PATH")" \
+    | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -pass "pass:$PASSPHRASE" -out "$dest" 2>/dev/null; } \
+    || [[ ! -s "$dest" ]]; then
+    rm -f "$dest"; unset PASSPHRASE
+    echo "ERROR: Export failed (encryption error); no archive written." >&2
+    return 1
+  fi
 
   echo "Exported: $dest ($(du -sh "$dest" 2>/dev/null | cut -f1), AES-256-CBC)"
   unset PASSPHRASE
