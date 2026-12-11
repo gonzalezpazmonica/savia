@@ -424,16 +424,9 @@ def workflow_gates_scan(root, registry=None):
     reg = registry or os.path.join(root, "scripts", "lib", "workflow-gates.tsv")
     covered, findings = [], []
     # Fallo cerrado: un registro ausente o sin entradas no es cobertura correcta.
-    # Ausente, ilegible o vacío son tres formas de «nada que comprobar»: todas son hallazgo W0.
-    entries, why = [], "registro de gates sin entradas"
-    if not os.path.isfile(reg):
-        why = "registro de gates ausente"
-    else:
-        try:
-            entries = [l for l in read_file(reg).splitlines() if l.strip() and not l.startswith("#")]
-        except OSError as e:
-            why = f"registro de gates ilegible ({e.strerror or type(e).__name__})"
+    entries = [l for l in read_file(reg).splitlines() if l.strip() and not l.startswith("#")] if os.path.isfile(reg) else []
     if not entries:
+        why = "registro de gates ausente" if not os.path.isfile(reg) else "registro de gates sin entradas"
         findings.append({"workflow": "", "gate": "", "kind": "W0", "reason": f"{why}: {os.path.relpath(reg, root)}"})
         return {"covered": covered, "findings": findings}
     bats = ""
