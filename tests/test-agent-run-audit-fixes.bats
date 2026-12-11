@@ -75,7 +75,7 @@ teardown() {
   [ "$status" -ne 0 ]
   run bash "$RUNLOG" start --run-id r1 --task t --hypothesis "$(printf 'a\tb')"
   [ "$status" -ne 0 ]
-  [ "$(grep -c '^r1' "$AGENT_RUN_LOG_FILE" 2>/dev/null || true)" = "0" ]
+  ! grep -q '^r1' "$AGENT_RUN_LOG_FILE" 2>/dev/null
 }
 
 @test "run-log keep: description con tabulador se rechaza" {

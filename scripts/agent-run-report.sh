@@ -23,8 +23,24 @@ fi
 if [[ ! -f "$AGENT_ACTUALS_LOG" ]]; then
   echo "No telemetry file found at: $AGENT_ACTUALS_LOG"
   echo "Run 'agent-run-logger.sh start <agent> <task>' to generate data."
-  exit 0
+  exit 1
 fi
+
+# Fail-closed ante datos corruptos: toda linea con "schema_version" debe ser
+# JSON valido; si no, el informe no puede fingir que hay 0 runs.
+_check_corruption() {
+  local bad=0 line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if ! printf '%s' "$line" | jq -e . >/dev/null 2>&1; then
+      bad=$((bad + 1))
+    fi
+  done < <(grep '"schema_version"' "$AGENT_ACTUALS_LOG" 2>/dev/null)
+  if [[ "$bad" -gt 0 ]]; then
+    echo "ERROR: $bad corrupt JSONL line(s) with schema_version in $AGENT_ACTUALS_LOG" >&2
+    exit 1
+  fi
+}
+_check_corruption
 
 # Filter to only schema_version 2 records (SE-148 enriched)
 _v2_records() {
