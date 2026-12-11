@@ -155,12 +155,15 @@ bash "$PWD/scripts/f5-state.sh" "\$@"; rc=\$?
 [[ "\$1" == mark_submitted && -f "$FAKE/\$3.on_submitted" ]] && bash "$FAKE/\$3.on_submitted"
 exit \$rc
 EOW
-  chmod +x "$TMPDIR_T/f5wrap.sh"; mv -f "$TMPDIR_T/f5wrap.sh" "$MS_UNGUARDED/scripts/f5-state.sh"
+  chmod +x "$TMPDIR_T/f5wrap.sh"
+  # El blob de f5-state.sh se congela en el manifiesto: el envoltorio va en origin/main (el plan lo lee de ahí) y en la copia que corre.
+  cp "$TMPDIR_T/f5wrap.sh" "$MERGE_SPRINT_GIT_ROOT/scripts/f5-state.sh"; G add scripts; G commit -qm "f5 envuelto"; G p""ush -q origin main
+  mv -f "$TMPDIR_T/f5wrap.sh" "$MS_UNGUARDED/scripts/f5-state.sh"
 }
 
 @test "E5 TTL tras reservar: el grant caduca entre mark_submitted y la orden → sin merge, reserva liberada, PR a Draft" {
-  mkpr 64 "scripts/f5.sh"; review 64 APPROVE correctness; plan_and_grant
-  hook_after_submit
+  mkpr 64 "scripts/f5.sh"; review 64 APPROVE correctness
+  hook_after_submit; plan_and_grant
   cat > "$FAKE/64.on_submitted" <<EOS
 python3 - "$MERGE_SPRINT_HOME/grant.json" <<'PY'
 import json,sys
@@ -168,6 +171,7 @@ p=sys.argv[1]; g=json.load(open(p)); g["expires_epoch"]=1; json.dump(g,open(p,"w
 PY
 EOS
   run bash "$SCRIPT" run
+  [[ "$output" != *"blob_f5"* ]]   # el gancho no debe romper la integridad: el rojo ha de ser por la revalidación
   [[ "$output" == *"grant caducado"* ]]
   [ ! -s "$FAKE/merged" ]
   ! grep -q "^pr merge 64" "$FAKE/calls"
@@ -176,10 +180,11 @@ EOS
 }
 
 @test "E5 revoke tras reservar: el grant se revoca entre mark_submitted y la orden → STOP, sin merge, reserva liberada" {
-  mkpr 65 "scripts/f6.sh"; review 65 APPROVE correctness; plan_and_grant
-  hook_after_submit
+  mkpr 65 "scripts/f6.sh"; review 65 APPROVE correctness
+  hook_after_submit; plan_and_grant
   echo "bash '$SCRIPT' revoke >/dev/null" > "$FAKE/65.on_submitted"
   run bash "$SCRIPT" run
+  [[ "$output" != *"blob_f5"* ]]
   [ "$status" -eq 5 ]
   [[ "$output" == *"STOP: grant_revocado #65"* ]]
   [ ! -s "$FAKE/merged" ]
