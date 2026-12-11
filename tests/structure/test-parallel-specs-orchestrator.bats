@@ -176,17 +176,58 @@ SPEC
   [ ! -e "$proof" ]
 }
 
-@test "orchestrator: worker registers pidfile in its worktree and removes it on exit" {
+# Helper: real git repo + linked worktree named like the orchestrator's
+make_git_worktree() {
+  local name="$1"
+  GREPO=$(mktemp -d)
+  git -C "$GREPO" init -q -b main
+  git -C "$GREPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+  git -C "$GREPO" worktree add -q -b "agent/${name}" "$WT_DIR/${name}" main
+}
+
+@test "orchestrator: worker registers pidfile outside the worktree and removes it on exit" {
   make_spec "SE-122" "S"
-  mkdir -p "$WT_DIR/spec-SE-122-fixedts"
+  make_git_worktree "spec-SE-122-fixedts"
   PARALLEL_RUN_TS=fixedts \
-  SPEC_WORKER_CMD='cp "$SPEC_WORKER_WORKTREE/.parallel-spec-running.pid" "$SPEC_WORKER_WORKTREE/../pid.copy"' \
+  SPEC_WORKER_CMD='cp "$(git -C "$SPEC_WORKER_WORKTREE" rev-parse --absolute-git-dir)/parallel-spec-running.pid" "$SPEC_WORKER_WORKTREE/../pid.copy"' \
     run bash "$SCRIPT" SE-122
   [ "$status" -eq 0 ]
   [[ "$output" == *"failures       : 0"* ]]
   [ -s "$WT_DIR/pid.copy" ]
   [[ "$(cat "$WT_DIR/pid.copy")" =~ ^[0-9]+$ ]]
-  ! ls "$WT_DIR"/*/.parallel-spec-running.pid 2>/dev/null
+  ! ls "$GREPO/.git/worktrees/spec-SE-122-fixedts/parallel-spec-running.pid" 2>/dev/null
+  rm -rf "$GREPO"
+}
+
+@test "orchestrator: pidfile never enters the worktree (git add -A leaves a clean tree)" {
+  make_spec "SE-123" "S"
+  make_git_worktree "spec-SE-123-fixedts"
+  PARALLEL_RUN_TS=fixedts \
+  SPEC_WORKER_CMD='cd "$SPEC_WORKER_WORKTREE" && echo w > work.txt && git add -A && git -c user.email=t@t -c user.name=t commit -q -m work' \
+    run bash "$SCRIPT" SE-123
+  [ "$status" -eq 0 ]
+  run git -C "$WT_DIR/spec-SE-123-fixedts" ls-tree -r --name-only HEAD
+  [[ "$output" != *"parallel-spec-running"* ]]
+  run git -C "$WT_DIR/spec-SE-123-fixedts" status --porcelain
+  local st="$output"
+  rm -rf "$GREPO"
+  [ -z "$st" ]
+}
+
+@test "orchestrator: db sandbox script not executable clears inherited DATABASE_URL" {
+  make_spec "SE-124" "S"
+  local fake; fake=$(mktemp -d)
+  mkdir -p "$fake/scripts"
+  : > "$fake/scripts/parallel-specs-db-sandbox.sh"
+  chmod -x "$fake/scripts/parallel-specs-db-sandbox.sh"
+  PROJECT_ROOT="$fake" \
+    DATABASE_URL="postgresql://shared-db.invalid/app" \
+    SPEC_WORKER_CMD='echo LEAK=$DATABASE_URL' \
+    run bash "$SCRIPT" SE-124
+  rm -rf "$fake"
+  [ "$status" -eq 0 ]
+  grep -q "LEAK=$" "$RUNS_DIR/SE-124/session.log"
+  ! grep -q "shared-db.invalid" "$RUNS_DIR/SE-124/session.log"
 }
 
 @test "orchestrator: writes session.log per spec" {
