@@ -218,3 +218,66 @@ teardown() {
   run bash "$SCRIPT" --input "$TMPDIR_RC/goodfull.md"
   [ "$status" -eq 0 ]
 }
+
+# ── Revisión r1: test/decision/url y alcance del bloque receipts ───────────
+
+@test "audit-r1: receipt test con fichero inexistente es inválido (exit 2)" {
+  printf 'claim: "falso"\nreceipts:\n  - test: tests/no-existe.bats\n' > "$TMPDIR_RC/t-bad.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/t-bad.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "audit-r1: receipt test fuera de la raíz del repo es inválido (exit 2)" {
+  printf 'claim: "falso"\nreceipts:\n  - test: ../../../etc/passwd\n' > "$TMPDIR_RC/t-esc.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/t-esc.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "audit-r1: receipt test con fichero real y caso pasa (exit 0)" {
+  printf 'claim: "x"\nreceipts:\n  - test: tests/test-context-receipts-validate.bats:audit\n' > "$TMPDIR_RC/t-ok.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/t-ok.md"
+  [ "$status" -eq 0 ]
+}
+
+@test "audit-r1: receipt decision con fichero inexistente es inválido (exit 2)" {
+  printf 'claim: "falso"\nreceipts:\n  - decision: no-existe.md#x\n' > "$TMPDIR_RC/d-bad.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/d-bad.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "audit-r1: receipt decision con fichero real pasa (exit 0)" {
+  printf 'claim: "x"\nreceipts:\n  - decision: CLAUDE.md#estructura\n' > "$TMPDIR_RC/d-ok.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/d-ok.md"
+  [ "$status" -eq 0 ]
+}
+
+@test "audit-r1: receipt url sin esquema http(s) es inválido (exit 2)" {
+  printf 'claim: "falso"\nreceipts:\n  - url: nada\n    accessed: 2026-12-11\n' > "$TMPDIR_RC/u-bad.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/u-bad.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "audit-r1: receipt url sin accessed es inválido (exit 2)" {
+  printf 'claim: "falso"\nreceipts:\n  - url: https://example.com/x\n' > "$TMPDIR_RC/u-noacc.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/u-noacc.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "audit-r1: receipt url con accessed no ISO es inválido (exit 2)" {
+  printf 'claim: "falso"\nreceipts:\n  - url: https://example.com/x\n    accessed: ayer\n' > "$TMPDIR_RC/u-baddate.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/u-baddate.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "audit-r1: receipt url con https y accessed ISO pasa (exit 0)" {
+  printf 'claim: "x"\nreceipts:\n  - url: https://example.com/x\n    accessed: 2026-12-11\n' > "$TMPDIR_RC/u-ok.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/u-ok.md"
+  [ "$status" -eq 0 ]
+}
+
+@test "audit-r1: receipts tras un encabezado no se atribuyen a la afirmación anterior" {
+  printf 'claim: "afirmación sin prueba"\n\n## Otra sección\n\ntexto\n\nreceipts:\n  - spec: SPEC-120\n' > "$TMPDIR_RC/scope.md"
+  run bash "$SCRIPT" --input "$TMPDIR_RC/scope.md" --json
+  [ "$status" -eq 1 ]
+  echo "$output" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d['verified']==0 and d['unverified']==1, d"
+}
