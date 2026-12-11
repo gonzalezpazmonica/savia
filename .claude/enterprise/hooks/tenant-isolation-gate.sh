@@ -4,10 +4,13 @@
 # Layer: Enterprise (PreToolUse: Edit|Write|Read)
 #
 # Blocks any attempt to read/write a path under tenants/<other-slug>/
-# when the active tenant is X. Allows:
-#   - Own tenant paths (tenants/<active>/...)
-#   - Core dirs (.claude/, scripts/, docs/, tests/, output/)
+# when the active tenant is X. The path is RESOLVED (symlinks followed) and
+# authorised by its canonical location, not by its text. Allows:
+#   - Own tenant paths (tenants/<active>/...) that resolve inside the tenant
+#   - Core dirs of the workspace root (.claude/, scripts/, docs/, tests/, output/)
 # No-op when multi-tenant module is disabled or no tenant is active.
+# Fail-closed: with module and tenant active, invalid input (empty stdin,
+# broken JSON, no path, jq/python3 missing, failed resolution) → exit 2.
 #
 # Audit log: output/tenant-audit.jsonl (append-only)
 
@@ -51,41 +54,87 @@ if [[ ! -t 0 ]]; then
     INPUT=$(cat 2>/dev/null) || true
   fi
 fi
-[[ -z "$INPUT" ]] && exit 0
 
-# Extract file_path (graceful on malformed JSON)
-FILE_PATH=""
-if command -v jq >/dev/null 2>&1; then
-  FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null) || FILE_PATH=""
-fi
-[[ -z "$FILE_PATH" ]] && exit 0
-
-# Normalize path (resolve ../ and backslashes)
-NORM_PATH="$FILE_PATH"
-if command -v python3 >/dev/null 2>&1; then
-  NORM_PATH=$(python3 -c "import os,sys;print(os.path.normpath(sys.argv[1]).replace(chr(92),'/'))" "$FILE_PATH" 2>/dev/null) || NORM_PATH="$FILE_PATH"
-fi
+NORM_PATH="(sin ruta)"
 
 log_decision() {
   local verdict="$1" reason="$2"
   mkdir -p "$(dirname "$AUDIT_LOG")" 2>/dev/null
-  local ts
+  local ts safe
   ts=$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null)
+  safe="${NORM_PATH//[$'\n\r"\\']/ }"
   printf '{"ts":"%s","tenant_id":"%s","path":"%s","verdict":"%s","reason":"%s"}\n' \
-    "$ts" "$ACTIVE_TENANT" "$NORM_PATH" "$verdict" "$reason" >> "$AUDIT_LOG" 2>/dev/null || true
+    "$ts" "$ACTIVE_TENANT" "$safe" "$verdict" "$reason" >> "$AUDIT_LOG" 2>/dev/null || true
 }
 
-# Allowlist: Core dirs — always permitted regardless of tenant
-case "$NORM_PATH" in
-  */.claude/*|.claude/*|*/scripts/*|scripts/*|*/docs/*|docs/*|*/tests/*|tests/*|*/output/*|output/*)
-    log_decision "ALLOW" "core-dir"
-    exit 0
-    ;;
-esac
+fail_closed() {
+  log_decision "BLOCK" "$1"
+  echo "BLOQUEADO [tenant-isolation]: $1 (fail-closed, tenant activo: $ACTIVE_TENANT)" >&2
+  exit 2
+}
 
-# Tenant path check
-if [[ "$NORM_PATH" == *"/tenants/"* || "$NORM_PATH" == tenants/* ]]; then
-  TARGET_TENANT=$(printf '%s' "$NORM_PATH" | sed -n 's|.*/tenants/\([^/][^/]*\).*|\1|p;s|^tenants/\([^/][^/]*\).*|\1|p' | head -1)
+[[ -z "$INPUT" ]] && fail_closed "entrada vacia"
+command -v jq >/dev/null 2>&1 || fail_closed "jq no disponible"
+command -v python3 >/dev/null 2>&1 || fail_closed "python3 no disponible"
+
+FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null) \
+  || fail_closed "JSON invalido"
+[[ -z "$FILE_PATH" ]] && fail_closed "sin ruta en la entrada"
+
+# Resolve the path: follow the symlinks of the existing prefix (realpath is
+# non-strict, so new files work) and compare with the canonical workspace root.
+# Output, one per line:
+#   kind     in = resolved inside the workspace root, out = outside
+#   path     relative to the root when "in", absolute when "out"
+#   escape   1 when the lexical path is inside the active tenant but resolves elsewhere
+RESOLVED=$(python3 - "$PROJECT_DIR" "$FILE_PATH" "$ACTIVE_TENANT" <<'PY' 2>/dev/null
+import os, sys
+project, raw, active = sys.argv[1], sys.argv[2].replace("\\", "/"), sys.argv[3]
+root = os.path.realpath(project)
+lexical = os.path.normpath(raw if os.path.isabs(raw) else os.path.join(project, raw))
+resolved = os.path.realpath(lexical)
+def under(p, base):
+    return p == base or p.startswith(base.rstrip("/") + "/")
+lex_roots = {os.path.normpath(project), root}
+lex_in_active = any(under(lexical, os.path.join(b, "tenants", active)) for b in lex_roots)
+if under(resolved, root):
+    rel = os.path.relpath(resolved, root)
+    kind = "in"
+    escape = int(lex_in_active and not under(resolved, os.path.join(root, "tenants", active)))
+else:
+    rel, kind, escape = resolved, "out", 0
+print(kind); print(rel); print(escape)
+PY
+) || fail_closed "no se pudo resolver la ruta"
+KIND=$(printf '%s\n' "$RESOLVED" | sed -n 1p)
+NORM_PATH=$(printf '%s\n' "$RESOLVED" | sed -n 2p)
+ESCAPE=$(printf '%s\n' "$RESOLVED" | sed -n 3p)
+[[ -z "$KIND" || -z "$NORM_PATH" ]] && fail_closed "no se pudo resolver la ruta"
+
+block_cross() {
+  log_decision "BLOCK" "$1"
+  echo "BLOQUEADO [tenant-isolation]: acceso cross-tenant denegado" >&2
+  echo "  Active tenant:  $ACTIVE_TENANT" >&2
+  echo "  Target tenant:  ${2:-?}" >&2
+  echo "  Path:           $NORM_PATH" >&2
+  exit 2
+}
+
+# Lexically inside the active tenant but the resolution leaves it (symlink out)
+[[ "$ESCAPE" == "1" ]] && block_cross "symlink-escape" "(fuera del tenant activo)"
+
+# Tenant path check FIRST (before the allowlist): a docs/ or scripts/ dir inside
+# another tenant is still that tenant's data. Inside the workspace only the
+# root-level tenants/ counts; outside it, any .../tenants/<slug>/ keeps counting.
+TENANT_PATH=""
+if [[ "$KIND" == "in" ]]; then
+  [[ "$NORM_PATH" == tenants || "$NORM_PATH" == tenants/* ]] && TENANT_PATH="$NORM_PATH"
+else
+  [[ "$NORM_PATH" == */tenants/* || "$NORM_PATH" == */tenants ]] && TENANT_PATH="$NORM_PATH"
+fi
+
+if [[ -n "$TENANT_PATH" ]]; then
+  TARGET_TENANT=$(printf '%s' "$TENANT_PATH" | sed -n 's|.*/tenants/\([^/][^/]*\).*|\1|p;s|^tenants/\([^/][^/]*\).*|\1|p' | head -1)
 
   if [[ -z "$TARGET_TENANT" ]]; then
     # tenants/ root itself — allow
@@ -99,13 +148,17 @@ if [[ "$NORM_PATH" == *"/tenants/"* || "$NORM_PATH" == tenants/* ]]; then
   fi
 
   # Cross-tenant access → BLOCK
-  log_decision "BLOCK" "cross-tenant"
-  echo "BLOQUEADO [tenant-isolation]: acceso cross-tenant denegado" >&2
-  echo "  Active tenant:  $ACTIVE_TENANT" >&2
-  echo "  Target tenant:  $TARGET_TENANT" >&2
-  echo "  Path:           $NORM_PATH" >&2
-  exit 2
+  block_cross "cross-tenant" "$TARGET_TENANT"
 fi
+
+# Allowlist: Core dirs — permitted regardless of tenant (never inside a tenant:
+# handled above)
+case "$NORM_PATH" in
+  */.claude/*|.claude/*|*/scripts/*|scripts/*|*/docs/*|docs/*|*/tests/*|tests/*|*/output/*|output/*)
+    log_decision "ALLOW" "core-dir"
+    exit 0
+    ;;
+esac
 
 # Outside tenants/ and outside Core allowlist → allow (project-level files, etc.)
 log_decision "ALLOW" "non-tenant"
