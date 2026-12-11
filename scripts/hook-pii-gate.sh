@@ -30,12 +30,17 @@ check_pii() {
     while IFS=: read -r line_num _; do
         [[ -n "$line_num" ]] && log_finding "$file" "$line_num" "Email"
     done < <(grep -noE '[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}' <<< "$content" | \
-        grep -viE '@(example\.(com|org|net)|test\.com|localhost)$|^[0-9]+:noreply@anthropic\.com$' || true)
+        grep -viE '@(example\.(com|org|net)|test\.com|localhost)$|^[0-9]+:noreply@anthropic\.com$|^[0-9]+:git@(github\.com|gitlab\.com|bitbucket\.org)$' || true)
 
-    # Phone: internacional (+CC / 00CC) o móvil/fijo nacional de 9 dígitos
+    # Phone: internacional (+CC / 00CC); nacional de 9 dígitos con separadores
+    # (3-3-3, 3-2-2-2, 2-3-2-2); y 9 dígitos seguidos solo con contexto de
+    # teléfono en la línea (un entero suelto como 734003200 es un tamaño o un id).
     while IFS=: read -r line_num _; do
         [[ -n "$line_num" ]] && log_finding "$file" "$line_num" "Phone"
-    done < <(grep -noE '(^|[^0-9A-Za-z.-])((\+|00)[0-9]{1,3}[ .-]?\(?[0-9]{2,3}\)?([ .-]?[0-9]{2,4}){2,3}|[6-9][0-9]{2}[ .-]?[0-9]{3}[ .-]?[0-9]{3})([^0-9]|$)' <<< "$content" || true)
+    done < <({
+        grep -noE '(^|[^0-9A-Za-z.-])((\+|00)[0-9]{1,3}[ .-]?\(?[0-9]{2,3}\)?([ .-]?[0-9]{2,4}){2,3}|[6-9][0-9]{2}[ .-][0-9]{3}[ .-][0-9]{3}|[6-9][0-9]{2}[ .-][0-9]{2}[ .-][0-9]{2}[ .-][0-9]{2}|[6-9][0-9][ .-][0-9]{3}[ .-][0-9]{2}[ .-][0-9]{2})([^0-9]|$)' <<< "$content"
+        grep -noiE '(tel|tlf|phone|m.vil|mobile|fax|whatsapp)[^0-9]{0,15}[6-9][0-9]{8}([^0-9]|$)' <<< "$content"
+    } | sort -un -t: -k1,1 || true)
 
     # DNI/NIE: 8 digits + letter or X/Y/Z + 7 digits + letter
     while IFS=: read -r line_num _; do
@@ -90,7 +95,7 @@ printf "\n%b🔐 PII Quality Gate%b\n" "$YELLOW" "$NC"
 # Nombres con NUL (-z): un salto de línea en el nombre no parte la lista
 staged_list=$(mktemp)
 trap 'rm -f "$FINDINGS_FILE" "$staged_list"' EXIT
-git diff --cached --name-only -z --diff-filter=ACMR > "$staged_list" 2>/dev/null \
+git diff --cached --name-only -z --diff-filter=ACMRT> "$staged_list" 2>/dev/null \
     || fail_closed "git diff --cached falló"
 [[ -s "$staged_list" ]] || { printf "%b✅ No staged files%b\n\n" "$GREEN" "$NC"; exit 0; }
 
