@@ -211,11 +211,39 @@ PY
 @test "cierre ante error: si grep falla al extraer claves, check no da PASS" {
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   # solo la extracción de claves usa -oE; el resto de comprobaciones previas necesita grep real
-  printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = "-oE" ] && exit 2; done\nexec /usr/bin/grep "$@"\n' > "$BATS_TEST_TMPDIR/bin/grep"
-  chmod +x "$BATS_TEST_TMPDIR/bin/grep"
-  PATH="$BATS_TEST_TMPDIR/bin:$PATH" run check "$M"
+  # grep real resuelto antes de tocar PATH: portable (sin ruta escrita a mano)
+  GREP_REAL="$(command -v grep)" falso_grep "-oE"
+  GREP_REAL="$(command -v grep)" PATH="$BATS_TEST_TMPDIR/bin:$PATH" run check "$M"
   [ "$status" -ne 0 ]
   [[ "$output" == *"no se pudo extraer"* ]]
+}
+
+falso_grep() {  # falso_grep <texto>: grep que sale con 2 si algún argumento es exactamente <texto>; si no, el real
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = %s ] && exit 2; done\nexec "$GREP_REAL" "$@"\n' "'$1'" \
+    > "$BATS_TEST_TMPDIR/bin/grep"
+  chmod +x "$BATS_TEST_TMPDIR/bin/grep"
+}
+
+@test "cierre ante error: si grep falla en la guarda de privacidad, check no da PASS con un dato privado dentro" {
+  printf '\nContacto %s\n' "$(printf 'a@b''.com')" >> "$M"
+  GREP_REAL="$(command -v grep)" falso_grep "-inE"
+  GREP_REAL="$(command -v grep)" PATH="$BATS_TEST_TMPDIR/bin:$PATH" run check "$M"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"grep falló"* ]]
+}
+
+@test "cierre ante error: un grep roto en cada comprobación negada nunca da PASS" {
+  local pat
+  # se rompe el grep cuyo patrón es exactamente ese texto (una negación por vez)
+  for pat in 'No toca a una persona como destinataria' 'respuesta: «' 'AC de compatibilidad en S2' \
+             '\b34 (casos|del origen)|origen tiene 34' \
+             'decisión local del 2026-12-10|la persona lo lanza a mano|decisión de la persona, 2026-12-10|por decisión local'; do
+    GREP_REAL="$(command -v grep)" falso_grep "$pat"
+    GREP_REAL="$(command -v grep)" PATH="$BATS_TEST_TMPDIR/bin:$PATH" run check "$M"
+    [ "$status" -ne 0 ] || { echo "PASS con grep roto en: $pat"; return 1; }
+    [[ "$output" == *"grep falló"* ]] || { echo "mensaje inesperado para $pat: $output"; return 1; }
+  done
 }
 
 @test "edge: spec vacía falla" {
