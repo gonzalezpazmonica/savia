@@ -56,6 +56,13 @@ dev = [
 # y la caché fría de Whisper (SE-537) se probaron con la 1.x: no se cambia de
 # versión mayor sin probarla.
 constraint-dependencies = ["huggingface-hub<2"]
+# pyloid exige pickledb, que arrastra orjson (avisos OSV sin versión
+# corregida). Sonora no usa Pyloid.store(): pickledb se sustituye por un shim
+# local sin dependencias (vendor/pickledb-shim). Ver test_no_orjson.py.
+override-dependencies = ["pickledb"]
+
+[tool.uv.sources]
+pickledb = { path = "vendor/pickledb-shim" }
 
 [tool.pytest.ini_options]
 testpaths = ["src-pyloid/tests"]
