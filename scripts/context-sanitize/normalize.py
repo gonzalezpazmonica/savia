@@ -65,102 +65,26 @@ def _has_soft_hyphen_in_alpha(text: str) -> bool:
     return False
 
 
-# ── Homoglyph score (imported from homoglyph_detect) ─────────────────────────
+# ── Homoglyph score (única implementación: homoglyph-detect.py) ──────────────
 
 def _compute_homoglyph_score(text: str) -> int:
     """Compute homoglyph score on the original (pre-normalized) text.
 
-    Delegates to homoglyph_detect module if available in the same directory,
-    otherwise uses an embedded implementation to keep this file self-contained.
+    Una sola implementación: si homoglyph-detect.py no carga, el error se
+    propaga (fail-closed). Un scorer inline con otras ponderaciones subestimaba
+    el riesgo (𝐀𝐀𝐀: 90 el principal, 20 el inline).
     """
-    try:
-        import importlib.util
-        from pathlib import Path
-        spec = importlib.util.spec_from_file_location(
-            "homoglyph_detect",
-            Path(__file__).parent / "homoglyph-detect.py",
-        )
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod.score(text)
-    except Exception:
-        # Fallback: inline implementation (subset)
-        return _score_inline(text)
-
-
-def _score_inline(text: str) -> int:
-    """Minimal inline scorer used when homoglyph-detect.py is unavailable."""
-    score = 0
-    has_bidi = any(c in BIDI_CONTROLS for c in text)
-    if has_bidi:
-        score += 50
-
-    has_tags = any(TAGS_RANGE_START <= ord(c) <= TAGS_RANGE_END for c in text)
-    if has_tags:
-        score += 50
-
-    # Count zero-width chars
-    zw_count = sum(1 for c in text if c in (
-        "\u200b", "\u200c", "\u200d", "\u2060"
-    ))
-    score += zw_count * 15
-
-    # Soft hyphen in alpha context
-    if _has_soft_hyphen_in_alpha(text):
-        score += 20
-
-    # Word-level script mixing (Latin + Cyrillic / Greek)
-    for word in _split_words(text):
-        if len(word) < 2:
-            continue
-        has_latin    = any(_is_latin(c)    for c in word)
-        has_cyrillic = any(_is_cyrillic(c) for c in word)
-        has_greek    = any(_is_greek(c)    for c in word)
-        has_math     = any(_is_math_alpha(c) for c in word)
-        if has_latin and has_cyrillic:
-            score += 30
-        if has_latin and has_greek:
-            score += 25
-        if has_math:
-            score += 20
-
-    return min(100, score)
-
-
-def _split_words(text: str) -> list[str]:
-    """Split on non-letter boundaries, returning runs of unicode letters."""
-    words: list[str] = []
-    current: list[str] = []
-    for c in text:
-        if unicodedata.category(c).startswith("L"):
-            current.append(c)
-        else:
-            if current:
-                words.append("".join(current))
-                current = []
-    if current:
-        words.append("".join(current))
-    return words
-
-
-def _is_latin(c: str) -> bool:
-    name = unicodedata.name(c, "")
-    return "LATIN" in name
-
-
-def _is_cyrillic(c: str) -> bool:
-    name = unicodedata.name(c, "")
-    return "CYRILLIC" in name
-
-
-def _is_greek(c: str) -> bool:
-    name = unicodedata.name(c, "")
-    return "GREEK" in name
-
-
-def _is_math_alpha(c: str) -> bool:
-    o = ord(c)
-    return 0x1D400 <= o <= 0x1D7FF
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "homoglyph_detect",
+        Path(__file__).parent / "homoglyph-detect.py",
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("homoglyph-detect.py no se pudo cargar")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.score(text)
 
 
 # ── Main normalize function ─────────────────────────────────────────────────
