@@ -359,3 +359,132 @@ def test_any_combining_mark_inside_action_word_is_mode2(clf, intent):
 )
 def test_legit_mixed_text_stays_mode1(clf, intent):
     assert _intent_mode(clf, intent) == "mode1"
+
+
+# ─── Tabla UTS #39 (confusables.txt) como fuente del esqueleto ───────────────
+# Todo literal no ASCII va como escape \uXXXX para que se vea en revisión.
+
+_ROUTER_DATA = ROOT / "scripts" / "data" / "unicode-confusables"
+_REGEN = ROOT / "scripts" / "regen-unicode-confusables.py"
+
+
+def _load_regen():
+    spec = importlib.util.spec_from_file_location("regen_unicode_confusables", _REGEN)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        "show status and рг now",                       # pr: р + г cirílicas (г no estaba en la lista parcial)
+        "show status and ԝгіте it",      # write: ԝ г і т е
+        "show status and еԁӏт it",            # edit: е ԁ ӏ(palochka=i) т
+        "show status and ԁеӏете",   # delete: ԁ е ӏ е т е
+        "show status and ѕρҽс",               # spec: ѕ ρ ҽ с (cirílica+griega)
+        "show status and сгҽαᴦ",         # crear: с г ҽ α ᴦ
+        "show status and ѕοӀѵҽ",         # solve: ѕ ο Ӏ ѵ ҽ
+        "show status and Ьοгᴦаг",   # borrar con mayúscula Ь
+    ],
+)
+def test_uts39_non_latin_action_words_are_mode2(clf, intent):
+    assert _intent_mode(clf, intent) == "mode2"
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        "show status and confiɡure it",       # ɡ (script g, alfabeto latino): antes pasaba
+        "show status and ınstall it",          # ı sin punto
+    ],
+)
+def test_uts39_latin_script_lookalike_action_is_mode2(clf, intent):
+    assert _intent_mode(clf, intent) == "mode2"
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        "show status and \U0001d41d\U0001d41e\U0001d429\U0001d425\U0001d428\U0001d432",  # deploy en negrita matemática
+        "show status and \U0001d5f1\U0001d5f2\U0001d5fd\U0001d5f9\U0001d5fc\U0001d606",  # deploy sans-serif negrita
+        "show status and ｄｅｐｌｏｙ now",                       # deploy en ancho completo
+        "show status and ＤＥＰＬＯＹ",                           # DEPLOY en ancho completo
+    ],
+)
+def test_uts39_math_alphanumeric_and_fullwidth_action_is_mode2(clf, intent):
+    assert _intent_mode(clf, intent) == "mode2"
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        "muéstrame el año y el estado",           # tildes y eñe
+        "show status du café",                         # é precompuesta
+        "dame el resumen del señal del niño",      # ñ precompuesta
+        "show status con crédito y año siguiente",
+        "show статус",       # «статус» legítima sin señal de acción
+    ],
+)
+def test_uts39_legit_text_stays_mode1(clf, intent):
+    assert _intent_mode(clf, intent) == "mode1"
+
+
+# Cada equivalencia de la lista parcial anterior sigue activa (no se rebaja nada).
+@pytest.mark.parametrize(
+    "word,ascii_word",
+    [
+        ("к", "k"), ("м", "m"), ("н", "h"), ("т", "t"), ("в", "b"),
+        ("ь", "b"), ("β", "b"), ("ε", "e"), ("κ", "k"), ("τ", "t"),
+        ("χ", "x"), ("а", "a"), ("е", "e"), ("о", "o"), ("р", "p"),
+        ("с", "c"), ("х", "x"), ("у", "y"), ("і", "i"), ("ј", "j"),
+        ("ѕ", "s"), ("ԁ", "d"), ("ԛ", "q"), ("ԝ", "w"), ("һ", "h"),
+        ("α", "a"), ("ι", "i"), ("ν", "v"), ("ο", "o"), ("ρ", "p"),
+        ("υ", "u"), ("γ", "y"), ("ϲ", "c"), ("ϳ", "j"),
+    ],
+)
+def test_uts39_previous_partial_list_still_covered(clf, word, ascii_word):
+    assert clf._skeleton(word) == ascii_word
+
+
+def test_uts39_table_is_pinned_and_documented():
+    import hashlib
+
+    meta = json.loads((_ROUTER_DATA / "confusables.meta.json").read_text(encoding="utf-8"))
+    raw = (_ROUTER_DATA / meta["file"]).read_bytes()
+    assert hashlib.sha256(raw).hexdigest() == meta["sha256"]
+    assert meta["bytes"] == len(raw)
+    assert meta["unicode_version"] == "16.0.0"
+    assert meta["source_url"].startswith("https://www.unicode.org/Public/security/16.0.0/")
+    assert meta["license"] == "Unicode License v3"
+
+
+def test_uts39_table_loaded_deterministically_without_network(clf):
+    assert clf._CONFUSABLES, "la tabla debe cargarse del repo"
+    assert clf._CONFUSABLES["г"] == "r"                 # г cirílica
+    assert clf._CONFUSABLES["ӏ"] == "i"                 # palochka
+    assert all(not k.isascii() for k in clf._CONFUSABLES)    # I→l, m→rn no se aplican a ASCII
+    assert not hasattr(clf, "urllib")                         # el detector no importa red
+
+
+def test_uts39_hash_mismatch_fails_closed(clf, monkeypatch, tmp_path):
+    bad = tmp_path / "confusables.txt"
+    bad.write_bytes((_ROUTER_DATA / "confusables.txt").read_bytes() + b"# tampered\n")
+    monkeypatch.setattr(clf, "_TABLE_PATH", bad)
+    assert clf._load_table() is None
+
+
+def test_uts39_missing_table_fails_closed_on_foreign_words(clf, monkeypatch):
+    monkeypatch.setattr(clf, "_CONFUSABLES", None)
+    assert _intent_mode(clf, "show status and техтура") == "mode2"
+    assert _intent_mode(clf, "show status du café") == "mode1"
+
+
+def test_regen_verifies_pinned_hash_offline(monkeypatch, capsys):
+    regen = _load_regen()
+    good = (_ROUTER_DATA / "confusables.txt").read_bytes()
+    monkeypatch.setattr(regen, "_fetch", lambda url: good)
+    assert regen.main([]) == 0
+    monkeypatch.setattr(regen, "_fetch", lambda url: good + b"# x\n")
+    assert regen.main([]) == 1
+    assert "hash distinto" in capsys.readouterr().err
