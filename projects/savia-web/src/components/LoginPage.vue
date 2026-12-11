@@ -4,7 +4,7 @@ import { useAuthStore } from '../stores/auth'
 import type { TeamMember, TeamResponse } from '../types/bridge'
 import RegisterWizard from './RegisterWizard.vue'
 import { Eye, EyeOff } from 'lucide-vue-next'
-import { bridgeInit, sessionModeFromLogin, type SessionMode } from '../utils/bridgeAuth'
+import { bridgeInit, isTransportAllowed, sessionModeFromLogin, type SessionMode } from '../utils/bridgeAuth'
 
 const auth = useAuthStore()
 const serverUrl = ref(auth.serverUrl || 'https://localhost:8922')
@@ -28,6 +28,10 @@ async function connect() {
   error.value = ''
   certHint.value = false
   if (!username.value.startsWith('@')) { error.value = 'Username must start with @'; return }
+  if (!isTransportAllowed(serverUrl.value)) {
+    error.value = 'The token is only sent over https:// (http:// is allowed only for localhost). Use an https:// Server URL.'
+    return
+  }
   loading.value = true
   slug.value = username.value.replace(/^@/, '')
 
