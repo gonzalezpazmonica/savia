@@ -40,7 +40,7 @@ case "$1 $2" in
                cat "$F/$n.state" 2>/dev/null || echo OPEN ;;
     esac ;;
   "pr diff") cat "$F/$3.files" ;;
-  "pr checks") printf 'CI\t%s\n' "$(cat "$F/$3.checks" 2>/dev/null || echo pass)"; [[ -f "$F/$3.on_checks" ]] && bash "$F/$3.on_checks" ;;
+  "pr checks") printf 'CI\t%s\n' "$(cat "$F/$3.checks" 2>/dev/null || echo pass)"; if [[ -f "$F/$3.on_checks" ]]; then bash "$F/$3.on_checks"; fi; exit 0 ;;   # el gh real sale con 0 con todo verde
   "pr ready"|"label create"|"label delete") exit 0 ;;
   "pr edit") exit 1 ;;   # como en GitHub desde la deprecación de Projects (classic)
   "label list") cat "$F/labels" 2>/dev/null ;;
