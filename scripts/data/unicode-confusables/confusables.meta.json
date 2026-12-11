@@ -1,0 +1,10 @@
+{
+  "file": "confusables.txt",
+  "unicode_version": "16.0.0",
+  "source_url": "https://www.unicode.org/Public/security/16.0.0/confusables.txt",
+  "license": "Unicode License v3",
+  "license_url": "https://www.unicode.org/license.txt",
+  "sha256": "95bd0aad6dced5ebc63436f459c06ab21a8d107cd842fb57f5c3a1e91bca8611",
+  "bytes": 722509,
+  "retrieved": "2026-12-11"
+}
