@@ -202,6 +202,8 @@ else:
             fh.write("\n".join(keep) + "\n")
             fh.flush()
             os.fsync(fh.fileno())
+        # El temporal nace con el umask; conservar el modo del almacén (p. ej. 0600).
+        os.chmod(tmp, os.stat(store_path).st_mode & 0o777)
         os.replace(tmp, store_path)
     except BaseException:
         try:

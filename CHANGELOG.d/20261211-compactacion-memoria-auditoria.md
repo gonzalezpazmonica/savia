@@ -13,4 +13,5 @@ section: Fixed
   - `context-rotation.sh monthly` y `weekly` no archivan decisiones, correcciones, fijadas ni de origen `owner`.
   - `memory-consolidate.py`: «split» ya no marca una decisión real como entrada de prueba.
   - `savia-index.sh compact` compacta de verdad (deja la última versión de cada clave e informa de lo eliminado); un índice inexistente devuelve error. El comando `/index-compact` pasa ahora el repositorio.
-  - Tests: `tests/test-compactacion-memoria-aud2.bats` (21 casos; 16 fallaban antes del arreglo).
+  - La reescritura atómica conserva el modo del almacén: uno protegido con 0600 no pasa a 0664.
+  - Tests: `tests/test-compactacion-memoria-aud2.bats` (25 casos; 20 fallaban antes del arreglo).
