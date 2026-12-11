@@ -257,10 +257,11 @@ _verd() { echo "$output" | jq -r .verdict; }
   done
 }
 
-@test "G1: un estado desconocido no bloquea (solo los listados)" {
+@test "G1: un estado desconocido bloquea (solo APPROVED/IMPLEMENTED pasan)" {
   _w
   run _g --decision merge --context '{"spec_status":"WEIRD"}'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
+  [ "$(_gate)" = "G1" ]
 }
 
 @test "G1: solo aplica a merge, no a deploy" {
@@ -275,10 +276,11 @@ _verd() { echo "$output" | jq -r .verdict; }
   [ "$status" -eq 0 ]
 }
 
-@test "G1: sin spec_status en el contexto no bloquea" {
+@test "G1: sin spec_status en el contexto bloquea un merge" {
   _w
   run _g --decision merge --context '{}'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
+  [ "$(_gate)" = "G1" ]
 }
 
 @test "G2: stub con revisor válido deja pasar" {
