@@ -101,3 +101,30 @@ def test_build_jobs_skip_devops_works():
 if __name__ == "__main__":
     import pytest
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+def test_phase_failure_makes_orchestrator_exit_nonzero(monkeypatch, tmp_path, capsys):
+    """Audit P2: a failed mandatory phase must not end with exit code 0."""
+    import pytest
+    monkeypatch.setattr(mod, "TMP_BASE", tmp_path)
+    monkeypatch.setattr(mod, "load_accounts", lambda: {})
+    monkeypatch.setattr(mod, "resolve_project", lambda s: Path("/tmp/cfg.json"))
+    monkeypatch.setattr(mod, "build_jobs", lambda *a, **k: [])
+    monkeypatch.setattr(mod, "phase_digest", lambda s: [{"label": "d", "rc": 0}])
+    monkeypatch.setattr(mod, "phase_analyze", lambda s: [{"label": "a", "rc": 0}])
+    monkeypatch.setattr(mod, "phase_sync", lambda s: [{"label": "s", "rc": 1}])
+    monkeypatch.setattr(sys, "argv", ["project-update.py", "--slug", "Okay", "--skip-auth"])
+    with pytest.raises(SystemExit) as e:
+        mod.main()
+    assert e.value.code not in (0, None)
+
+
+def test_invalid_slug_rejected_by_orchestrator(monkeypatch, tmp_path):
+    import pytest
+    monkeypatch.setattr(mod, "TMP_BASE", tmp_path)
+    monkeypatch.setattr(mod, "load_accounts", lambda: {})
+    monkeypatch.setattr(mod, "resolve_project", lambda s: Path("/tmp/cfg.json"))
+    monkeypatch.setattr(sys, "argv", ["project-update.py", "--slug", "../../x", "--skip-auth"])
+    with pytest.raises(SystemExit) as e:
+        mod.main()
+    assert e.value.code not in (0, None)

@@ -157,3 +157,25 @@ def test_update_pending_creates_section_if_missing(tmp_path):
 if __name__ == "__main__":
     import pytest
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+def test_explicit_missing_radar_exits_nonzero(tmp_path):
+    """Audit P2: an explicit unreadable radar must fail, not report added=0."""
+    import subprocess
+    r = subprocess.run(
+        [sys.executable, str(SCRIPT), "--radar", str(tmp_path / "missing-radar.md"),
+         "--pending", str(tmp_path / "PENDING.md")],
+        capture_output=True, text=True)
+    assert r.returncode != 0
+    assert not (tmp_path / "PENDING.md").exists()
+
+
+def test_valid_radar_without_items_exits_zero(tmp_path):
+    import subprocess
+    radar = tmp_path / "r-radar.md"
+    radar.write_text("# Radar\n\n## Action items abiertos (consolidado)\n\n", encoding="utf-8")
+    r = subprocess.run(
+        [sys.executable, str(SCRIPT), "--radar", str(radar),
+         "--pending", str(tmp_path / "PENDING.md")],
+        capture_output=True, text=True)
+    assert r.returncode == 0
