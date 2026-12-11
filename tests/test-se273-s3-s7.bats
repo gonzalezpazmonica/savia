@@ -11,6 +11,9 @@ setup() {
   export PROJECT_ROOT="$TMPDIR/root"
   mkdir -p "$PROJECT_ROOT/output"
   ln -s "$REPO_ROOT/config" "$PROJECT_ROOT/config"
+  # El gate es fail-closed sin allowlist (auditoría de egreso, H6): fixture explícito.
+  mkdir -p "$PROJECT_ROOT/engagements/default"
+  cp "$REPO_ROOT/engagements/default/egress.yaml" "$PROJECT_ROOT/engagements/default/egress.yaml"
 }
 
 teardown() {
