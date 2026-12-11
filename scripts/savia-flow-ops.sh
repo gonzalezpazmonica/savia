@@ -136,12 +136,23 @@ do_move_pbi() {
   pbi_content=$(echo "$pbi_content" | sed "s/^status: .*/status: \"${new_status}\"/")
 
   if [ "$new_status" = "done" ]; then
-    do_write "$repo_dir" "team/$team" "projects/$project/backlog/archive/$pbi_file" "$pbi_content" "[flow: archive] $pbi_id"
+    # Un solo commit: git mv al archivo + contenido con el estado nuevo.
+    # Escribir solo la copia dejaba el original en backlog/ con el estado viejo.
+    do_with_lock "$repo_dir" "team/$team" do_txn "$repo_dir" "team/$team" "[flow: archive] $pbi_id" \
+      _pbi_archive "$project" "$pbi_file" "$pbi_content" \
+      || { log_error "PBI $pbi_id NO archivado"; return 1; }
     log_ok "$pbi_id moved to done (archived)"
   else
     do_write "$repo_dir" "team/$team" "projects/$project/backlog/$pbi_file" "$pbi_content" "[flow: move] $pbi_id → $new_status"
     log_ok "$pbi_id moved to $new_status"
   fi
+}
+
+# Dentro de do_txn (cwd = team/<team> fresco): archiva el PBI y reescribe su contenido.
+_pbi_archive() {  # _pbi_archive <project> <file> <contenido>
+  local dir="projects/$1/backlog"
+  _apply_move "$dir/$2" "$dir/archive/$2" || return 1
+  _apply_write "$dir/archive/$2" "$3"
 }
 
 # ── Log time ────────────────────────────────────────────────────────
