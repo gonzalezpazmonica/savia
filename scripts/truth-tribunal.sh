@@ -125,16 +125,28 @@ aggregate() {
   local -A confidence
   local vetos=""
   local abstentions=0
+  local missing_judges=""
+  local invalid_scores=""
+  local reason=""
 
   for judge in factuality source-traceability hallucination coherence calibration completeness compliance; do
     local file="$judges_dir/$judge.yaml"
     if [[ ! -f "$file" ]]; then
       abstentions=$((abstentions + 1))
+      missing_judges+="${judge} "
       scores[$judge]=0
       verdicts[$judge]="missing"
       continue
     fi
-    scores[$judge]=$(awk '/^score:[[:space:]]*[0-9]/ {gsub(/^.*:[[:space:]]*/,""); print; exit}' "$file")
+    # Score es dato, nunca código: debe ser un número en [0,100] (auditoría bc04e00).
+    local raw_score
+    raw_score=$(awk '/^score:/ {sub(/^score:[[:space:]]*/,""); sub(/[[:space:]]+$/,""); gsub(/"/,""); print; exit}' "$file")
+    if [[ "$raw_score" =~ ^[0-9]+(\.[0-9]+)?$ ]] && awk -v s="$raw_score" 'BEGIN{exit !(s+0 <= 100)}'; then
+      scores[$judge]="$raw_score"
+    else
+      scores[$judge]=0
+      invalid_scores+="${judge} "
+    fi
     verdicts[$judge]=$(awk '/^verdict:[[:space:]]*/ {gsub(/^.*:[[:space:]]*/,""); gsub(/"/,""); print; exit}' "$file")
     confidence[$judge]=$(awk '/^confidence:[[:space:]]*/ {gsub(/^.*:[[:space:]]*/,""); print; exit}' "$file")
     [[ "${verdicts[$judge]}" == "abstain" ]] && abstentions=$((abstentions + 1))
@@ -146,22 +158,22 @@ aggregate() {
   # Compute weighted score
   read -r w_f w_s w_h w_coh w_cal w_cmp w_comp <<< "$(weights "$type")"
   local weighted
+  # Los scores ya están validados como números; aun así viajan como argv.
   weighted=$(python3 -c "
-print(round(
-  ${scores[factuality]:-0} * $w_f +
-  ${scores[source-traceability]:-0} * $w_s +
-  ${scores[hallucination]:-0} * $w_h +
-  ${scores[coherence]:-0} * $w_coh +
-  ${scores[calibration]:-0} * $w_cal +
-  ${scores[completeness]:-0} * $w_cmp +
-  ${scores[compliance]:-0} * $w_comp,
-  1))
-")
+import sys
+a = [float(x) for x in sys.argv[1:]]
+print(round(sum(a[i] * a[i + 7] for i in range(7)), 1))
+" "${scores[factuality]:-0}" "${scores[source-traceability]:-0}" "${scores[hallucination]:-0}" \
+  "${scores[coherence]:-0}" "${scores[calibration]:-0}" "${scores[completeness]:-0}" \
+  "${scores[compliance]:-0}" "$w_f" "$w_s" "$w_h" "$w_coh" "$w_cal" "$w_cmp" "$w_comp")
 
   # Determine verdict
   local final_verdict
   if [[ $abstentions -ge 4 ]]; then
     final_verdict="NOT_EVALUABLE"
+  elif [[ -n "$invalid_scores" ]]; then
+    final_verdict="ITERATE"
+    reason="invalid_score: ${invalid_scores% }"
   elif [[ -n "$vetos" ]]; then
     final_verdict="ITERATE"
   elif (( $(echo "$weighted >= 90" | bc -l 2>/dev/null || echo 0) )); then
@@ -170,6 +182,13 @@ print(round(
     final_verdict="CONDITIONAL"
   else
     final_verdict="ITERATE"
+  fi
+
+  # Sin todos los jueces requeridos no hay PUBLISHABLE (falla cerrado).
+  if [[ "$final_verdict" == "PUBLISHABLE" && $abstentions -gt 0 ]]; then
+    final_verdict="CONDITIONAL"
+    reason="incomplete_judges: ${missing_judges% }"
+    [[ -z "$missing_judges" ]] && reason="incomplete_judges: abstained"
   fi
 
   # Compliance gate (override) for compliance/audit
@@ -194,6 +213,7 @@ print(round(
     echo "weighted_score: $weighted"
     echo "verdict: $final_verdict"
     echo "abstentions: $abstentions"
+    [[ -n "$reason" ]] && echo "reason: $reason"
     echo "vetos:"
     if [[ -n "$vetos" ]]; then
       echo -e "$vetos" | sed '/^$/d; s/^/  - /'
