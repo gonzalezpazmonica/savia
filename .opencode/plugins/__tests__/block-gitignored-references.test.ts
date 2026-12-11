@@ -189,3 +189,17 @@ test("mutant: removing the authorizations lookup makes the authorized case block
   const r = fixture("soul-demo\n");
   expect(mod.detectProjectLeakage(`!${P}/soul-demo/`, join(r, ".gitignore"), r).length).toBe(1);
 });
+
+// ── Auditoría 2026-12-11: whitelist vacía debe bloquear ──
+test("detectProjectLeakage: .gitignore sin lineas de whitelist bloquea la referencia", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { spawnSync } = await import("node:child_process");
+  const { join } = await import("node:path");
+  const { detectProjectLeakage } = await import("../lib/leakage-patterns.ts");
+  const d = mkdtempSync(join(tmpdir(), "wl-"));
+  spawnSync("git", ["init", "-q", d]);
+  writeFileSync(join(d, ".gitignore"), "pro" + "jects/*\n");
+  const v = detectProjectLeakage("See pro" + "jects/private-client/notes.md", join(d, "README.md"), d);
+  expect(v.length).toBe(1);
+});

@@ -252,3 +252,30 @@ def test_block_list_attendees():
     assert fm["attendees"] == ["alice", "bob"]
     errs = vv.validate_frontmatter(fm, expected_slug="aurora", expected_path_n_level="N4")
     assert errs == []
+
+
+# ── Auditoría 2026-12-11: parser estricto (frontmatter ambiguo o incompleto) ──
+
+def test_duplicate_key_rejected():
+    text = "---\nproject: aurora\nproject: otro\ntitle: X\n---\nbody\n"
+    assert vv.parse_frontmatter(text) is None
+
+
+def test_malformed_indented_line_rejected():
+    text = "---\nproject: aurora\n\tproject2: x\ntitle: X\n---\n"
+    assert vv.parse_frontmatter(text) is None
+
+
+def test_unrecognized_line_rejected():
+    text = "---\nproject: aurora\nesto no es yaml\n---\n"
+    assert vv.parse_frontmatter(text) is None
+
+
+def test_indented_delimiter_does_not_close_frontmatter():
+    text = "---\nproject: aurora\ndesc: |\n  ---\n  mas\n"
+    assert vv.parse_frontmatter(text) is None
+
+
+def test_exact_delimiter_with_trailing_space_still_closes():
+    text = "---\nproject: aurora\n--- \nbody\n"
+    assert vv.parse_frontmatter(text) == {"project": "aurora"}
