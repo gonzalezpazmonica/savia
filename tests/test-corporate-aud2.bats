@@ -9,7 +9,7 @@ setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   T="$(mktemp -d)"
   export LEDGER_DIR="$T/ledger" LEDGER="$T/ledger/adoption-ledger.jsonl"
-  unset LEDGER_CHECKPOINT LEDGER_HMAC_KEY_FILE
+  unset LEDGER_CHECKPOINT_DIR LEDGER_HMAC_KEY_FILE
   printf '#!/usr/bin/env bash\nexit 0\n' > "$T/gate-ok.sh"
   printf 'CRIT-001 — Soberania\n  dureza: linea_roja | constitucion: T4\n  principio: x\n' > "$T/CRITERIO.md"
   cd "$T"
@@ -62,6 +62,25 @@ json.dump({"body_id":"corp-acme","name":"Acme","version":"1.0.0","issued_by":"ct
   CRITERIO="$T/CRITERIO.md" run bash "$REPO/scripts/corporate-monotonicity-gate.sh" "$T/c.json"
   [ "$status" -eq 1 ]
   [[ "$output" == *"REJECTED"* ]]
+}
+
+@test "gate (r1 P2): sin CRITERIO.md legible, una entrada CRIT-* no se puede verificar y se rechaza" {
+  printf '%s\n' '{"body_id":"corp-x","entries":[{"id":"CRIT-001","dureza":"estilo","existing_dureza":"estilo","principio":"x"}]}' > "$T/c.json"
+  CRITERIO="$T/no-existe.md" run bash "$REPO/scripts/corporate-monotonicity-gate.sh" "$T/c.json"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"REJECTED"* ]]
+}
+
+@test "gate (r1 P2): un id CRIT-* que CRITERIO.md no resuelve se rechaza" {
+  printf '%s\n' '{"body_id":"corp-x","entries":[{"id":"CRIT-777","dureza":"estilo","principio":"x"}]}' > "$T/c.json"
+  CRITERIO="$T/CRITERIO.md" run bash "$REPO/scripts/corporate-monotonicity-gate.sh" "$T/c.json"
+  [ "$status" -eq 1 ]
+}
+
+@test "gate (r1 P2): un id que no es CRIT-* no depende de CRITERIO.md" {
+  printf '%s\n' '{"body_id":"corp-x","entries":[{"id":"CORP-001","dureza":"estilo","principio":"x"}]}' > "$T/c.json"
+  CRITERIO="$T/no-existe.md" run bash "$REPO/scripts/corporate-monotonicity-gate.sh" "$T/c.json"
+  [ "$status" -eq 0 ]
 }
 
 @test "gate: sin existing_dureza, una entrada que rebaja una CRIT conocida se rechaza" {
@@ -119,6 +138,27 @@ _adopt3() {
   rm -f "${LEDGER}.head"
   run bash "$REPO/scripts/corporate-ledger-verify.sh" --ledger "$LEDGER" --monotonicity-ledger "$T/none.jsonl"
   [ "$status" -eq 1 ]
+}
+
+@test "ledger (r1 P1): un ledger vaciado con anclaje de N>0 registros no verifica" {
+  _adopt3
+  : > "$LEDGER"
+  run bash "$REPO/scripts/corporate-ledger-verify.sh" --ledger "$LEDGER" --monotonicity-ledger "$T/none.jsonl"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OVERALL: FAIL"* ]]
+}
+
+@test "ledger (r1 P1): un ledger borrado con anclaje de N>0 registros no verifica" {
+  _adopt3
+  command rm -f "$LEDGER"
+  run bash "$REPO/scripts/corporate-ledger-verify.sh" --ledger "$LEDGER" --monotonicity-ledger "$T/none.jsonl"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"OVERALL: FAIL"* ]]
+}
+
+@test "ledger (r1 P1): sin ledger ni anclaje sigue siendo «nada que verificar»" {
+  run bash "$REPO/scripts/corporate-ledger-verify.sh" --ledger "$T/nada.jsonl" --monotonicity-ledger "$T/none.jsonl"
+  [ "$status" -eq 0 ]
 }
 
 @test "ledger (P1-4): con clave HMAC, rehacer ledger y anclaje sin la clave no verifica" {
@@ -206,6 +246,21 @@ _nw_repo() {  # _nw_repo <fichero> <línea>: repo mínimo con una línea en scri
 @test "no-write: texto en español con «registra/registro» no es un falso positivo" {
   _nw_repo d.md 'El script registra y agrega el uso; consulta el registro con source de la lista.'
   REPO_ROOT="$T/p" run bash "$REPO/scripts/corporate-no-write-assert.sh"
+  [ "$status" -eq 0 ]
+}
+
+@test "no-write (r1 P2): la cabecera documenta el alcance real de remote-exec" {
+  grep -q "remote-exec: solo" "$REPO/scripts/corporate-no-write-assert.sh"
+}
+
+@test "attest (r1 P2): el documento declara que true significa artefacto presente, no adopción registrada" {
+  mkdir -p "$T/repo"
+  REPO_ROOT="$T/repo" SAVIA_BODY_ID=b run bash "$REPO/scripts/corporate-attest.sh" --corp-registry "$T/reg"
+  [ "$status" -eq 0 ]
+  run python3 -c '
+import json, glob
+d = json.load(open(glob.glob("'"$T"'/reg/attestations/*.json")[0]))
+assert d["adoptions_basis"] == "artefacto-presente", d.get("adoptions_basis")'
   [ "$status" -eq 0 ]
 }
 
