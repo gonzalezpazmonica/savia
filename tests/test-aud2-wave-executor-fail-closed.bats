@@ -66,12 +66,13 @@ JSON
 
 # P2-6: sin claude CLI el agente falla, salvo opt-in explícito.
 @test "fork-agents: sin claude CLI el agente cuenta como fallido" {
-  mkdir -p "$T/suf" "$T/out" "$T/bin"
+  mkdir -p "$T/suf" "$T/bin"
   echo prefijo > "$T/p.txt"; echo s > "$T/suf/a.txt"; echo t > "$T/suf/b.txt"
   for t in cp mv bash cat date sha256sum awk grep sed tr mkdir wc head basename dirname printf rm sort ls cut env find tail uniq timeout wc xargs mktemp; do
     p=$(command -v "$t") && ln -sf "$p" "$T/bin/$t"
   done
   PATH="$T/bin" run "$(command -v bash)" "$ROOT/scripts/fork-agents.sh" --prefix "$T/p.txt" --suffixes "$T/suf" --output "$T/out" --parallel 1 --model sonnet
   [ "$status" -ne 0 ]
+  [ -s "$T/out/metrics.jsonl" ]
   ! grep -q '"exit":0' "$T/out/metrics.jsonl"
 }
