@@ -10,6 +10,9 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 LEDGER="${LEDGER:-$REPO_ROOT/data/corporate/adoption-ledger.jsonl}"
 MONOTONICITY_LEDGER="${MONOTONICITY_LEDGER:-$REPO_ROOT/data/corporate/monotonicity-ledger.jsonl}"
 
+# shellcheck source=lib/corporate-ledger.sh
+source "$SCRIPT_DIR/lib/corporate-ledger.sh"
+
 usage() {
   cat <<EOF
 Usage: $(basename "$0") [--ledger <path>] [--monotonicity-ledger <path>]
@@ -99,6 +102,14 @@ verify_single_ledger() {
   echo "  Declined: $declined"
   echo "  Rejected: $rejected"
   echo ""
+
+  # Anclaje externo a la cadena: sin él, un ledger truncado o reescrito con un génesis
+  # fabricado tendría una cadena interna perfectamente válida.
+  local anchor_msg
+  if ! anchor_msg=$(cl_verify_checkpoint "$ledger_path"); then
+    echo "  $anchor_msg"
+    integrity_errors=$((integrity_errors + 1))
+  fi
 
   if [[ "$chain_ok" == true && "$integrity_errors" -eq 0 ]]; then
     echo "  Chain integrity: OK"

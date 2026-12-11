@@ -13,6 +13,9 @@ CRITERIO="${CRITERIO:-$REPO_ROOT/CRITERIO.md}"
 LEDGER_DIR="${LEDGER_DIR:-$REPO_ROOT/data/corporate}"
 LEDGER="${LEDGER:-$LEDGER_DIR/monotonicity-ledger.jsonl}"
 
+# shellcheck source=lib/corporate-ledger.sh
+source "$SCRIPT_DIR/lib/corporate-ledger.sh"
+
 # Minúsculas y sin tildes: «excepción», «exceptúa» o «no aplicará» deben contar como «excepcion»,
 # «exceptua» y «no aplicara». Sin esto, el texto en español correcto esquivaba las señales.
 # fold_field <campo>: lee la entrada JSON por stdin e imprime el campo en minúsculas y sin tildes.
@@ -62,10 +65,8 @@ log_rejection() {
   local body_hash
   body_hash=$(sha256sum "$CANDIDATE" 2>/dev/null | awk '{print $1}' || echo "unknown")
 
-  local prev_hash="genesis"
-  if [[ -f "$LEDGER" && -s "$LEDGER" ]]; then
-    prev_hash=$(sha256sum "$LEDGER" | awk '{print $1}')
-  fi
+  local prev_hash
+  prev_hash=$(cl_prev_hash "$LEDGER")
 
   # Valores por entorno, no interpolados en el código Python: comillas, barras o saltos de línea
   # en body_id o en el motivo no deben impedir que quede constancia del rechazo.
@@ -76,7 +77,22 @@ e = os.environ
 print(json.dumps({'body_id': e['B_ID'], 'entry_id': e['E_ID'], 'reason': e['REASON'],
                   'violated': e['VIOLATED'], 'body_hash': e['B_HASH'],
                   'prev_ledger_hash': e['PREV'], 'timestamp': e['TS']}, ensure_ascii=False))
-" >> "$LEDGER" 2>/dev/null || touch "$LEDGER"
+" >> "$LEDGER" 2>/dev/null && cl_update_checkpoint "$LEDGER" \
+    || echo "WARN: no se pudo registrar el rechazo en $LEDGER" >&2
+}
+
+# trusted_dureza <id>: dureza de la entrada en CRITERIO.md (fuente local de confianza); vacío si no está.
+# La tarjeta es entrada externa: no puede fijar su propia dureza de referencia (auditoría P1-2).
+trusted_dureza() {
+  [[ -f "$CRITERIO" ]] || return 0
+  python3 -c '
+import re, sys
+want = sys.argv[2].strip().upper()
+txt = open(sys.argv[1], encoding="utf-8").read()
+for m in re.finditer(r"^(CRIT-[A-Z0-9]+)\b[^\n]*\n(?:[ \t]*[^\n]*\n){0,3}?[ \t]*-?\s*dureza:\s*(\w+)", txt, re.M | re.I):
+    if m.group(1).upper() == want:
+        print(m.group(2).lower()); break
+' "$CRITERIO" "$1" 2>/dev/null
 }
 
 # ── gate checks ───────────────────────────────────────────────────────────
@@ -116,16 +132,22 @@ check_entry() {
     *) dureza_num=0 ;;
   esac
 
-  # If entry has existing_dureza, check monotonicity
-  local existing_dureza existing_num
+  # Dureza de referencia: la mayor entre la que declara la tarjeta (solo puede endurecer)
+  # y la de CRITERIO.md para ese id (fuente de confianza). La declarada nunca baja el listón.
+  local existing_dureza existing_num claimed_num trusted trusted_num
   existing_dureza=$(echo "$entry_json" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('existing_dureza',''))" 2>/dev/null || echo "")
+  _dnum() { case "$1" in linea_roja) echo 3 ;; preferencia) echo 2 ;; estilo) echo 1 ;; *) echo 0 ;; esac; }
+  claimed_num=0
+  [[ -n "$existing_dureza" ]] && claimed_num=$(_dnum "$existing_dureza")
+  trusted=$(trusted_dureza "$entry_id")
+  trusted_num=0
+  [[ -n "$trusted" ]] && trusted_num=$(_dnum "$trusted")
+  existing_num=$claimed_num
+  if [[ "$trusted_num" -gt "$existing_num" ]]; then
+    existing_num=$trusted_num
+    existing_dureza="$trusted"
+  fi
   if [[ -n "$existing_dureza" ]]; then
-    case "$existing_dureza" in
-      linea_roja) existing_num=3 ;;
-      preferencia) existing_num=2 ;;
-      estilo) existing_num=1 ;;
-      *) existing_num=0 ;;
-    esac
     if [[ "$dureza_num" -lt "$existing_num" ]]; then
       log_rejection "$body_id" "$entry_id" \
         "Dureza monotonicity violated: existing=$existing_dureza ($existing_num), proposed=$dureza ($dureza_num)" \

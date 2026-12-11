@@ -16,7 +16,7 @@ Validates a corporate criterion body card:
   - Required fields present (body_id, name, version, issued_by,
     engagement_scope, issued_at, signature, entries)
   - Version follows semver
-  - Signature present (not empty)
+  - Signature present, string, >= 16 chars (cryptographic verification: pending trust-key design)
   - Each entry has required fields (id, ambito, principio, dureza)
   - Ambito is a known domain
   - Dureza is a known value
@@ -93,11 +93,13 @@ if 'issued_at' in card and card['issued_at']:
         errors.append(f'BAD_DATE: {card[\"issued_at\"]} (expect ISO8601)')
 
 # ── signature ──
+# Sin clave de confianza no se puede verificar criptográficamente (decisión de diseño pendiente):
+# aquí se exige al menos que exista y tenga forma de firma; un hueco ya no es un aviso.
 if 'signature' in card:
     if not card['signature'] or not isinstance(card['signature'], str):
-        warnings.append('WEAK_SIGNATURE: signature empty or not a string')
+        errors.append('WEAK_SIGNATURE: signature empty or not a string')
     elif len(card['signature']) < 16:
-        warnings.append('SHORT_SIGNATURE: signature < 16 chars')
+        errors.append('SHORT_SIGNATURE: signature < 16 chars')
 
 # ── engagement_scope ──
 valid_scopes = ['proyecto', 'cliente', 'departamento', 'organizacion', 'producto']

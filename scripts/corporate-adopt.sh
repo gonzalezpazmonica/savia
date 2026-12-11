@@ -10,9 +10,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 GATE_SCRIPT="${GATE_SCRIPT:-$SCRIPT_DIR/corporate-monotonicity-gate.sh}"
+VALIDATE_SCRIPT="${VALIDATE_SCRIPT:-$SCRIPT_DIR/corporate-body-validate.sh}"
 CRITERIO="${CRITERIO:-$REPO_ROOT/CRITERIO.md}"
 LEDGER_DIR="${LEDGER_DIR:-$REPO_ROOT/data/corporate}"
 LEDGER="${LEDGER:-$LEDGER_DIR/adoption-ledger.jsonl}"
+
+# shellcheck source=lib/corporate-ledger.sh
+source "$SCRIPT_DIR/lib/corporate-ledger.sh"
 
 usage() {
   cat <<EOF
@@ -48,10 +52,9 @@ write_ledger_entry() {
   local ts
   ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-  local prev_hash="genesis"
-  if [[ -f "$LEDGER" && -s "$LEDGER" ]]; then
-    prev_hash=$(sha256sum "$LEDGER" | awk '{print $1}')
-  fi
+  # Misma definición que el verificador: hash de la línea anterior, no del ledger entero.
+  local prev_hash
+  prev_hash=$(cl_prev_hash "$LEDGER")
 
   # Los valores (id y body_id vienen de la tarjeta externa) van por argv.
   python3 -c '
@@ -60,7 +63,9 @@ keys = ("entry_id", "action", "reason", "signature", "body_id",
         "body_version", "prev_ledger_hash", "timestamp")
 print(json.dumps(dict(zip(keys, sys.argv[1:9])), ensure_ascii=False))
 ' "$entry_id" "$action" "$reason" "$signature" "$body_id" "$body_version" "$prev_hash" "$ts" \
-    >> "$LEDGER" 2>/dev/null || true
+    >> "$LEDGER" 2>/dev/null \
+    && cl_update_checkpoint "$LEDGER" \
+    || { echo "FATAL: no se pudo escribir el ledger o su anclaje ($LEDGER)." >&2; exit 1; }
 }
 
 detect_conflicts() {
@@ -146,20 +151,44 @@ main() {
     usage
   fi
 
-  CANDIDATE="$1"
+  local ORIGINAL="$1"
 
-  if [[ ! -f "$CANDIDATE" ]]; then
-    echo "ERROR: Body card not found: $CANDIDATE" >&2
+  if [[ ! -f "$ORIGINAL" ]]; then
+    echo "ERROR: Body card not found: $ORIGINAL" >&2
     exit 2
   fi
+
+  # Instantánea única: validador, gate y adopción leen estos mismos bytes. Si el fichero
+  # original cambia después, lo adoptado sigue siendo lo validado (TOCTOU, auditoría P1-3).
+  SNAP_DIR=$(mktemp -d) || { echo "ERROR: no se pudo crear la instantánea." >&2; exit 2; }
+  trap 'rm -rf "$SNAP_DIR"' EXIT
+  CANDIDATE="$SNAP_DIR/body.card.json"
+  if ! cp -- "$ORIGINAL" "$CANDIDATE"; then
+    echo "ERROR: no se pudo leer la tarjeta: $ORIGINAL" >&2
+    exit 2
+  fi
+  chmod 400 "$CANDIDATE"
 
   if ! python3 -c 'import json,sys; json.load(open(sys.argv[1])); print("OK")' "$CANDIDATE" 2>/dev/null | grep -q OK; then
     echo "ERROR: Body card is not valid JSON: $CANDIDATE" >&2
     exit 2
   fi
 
-  # Step 1: Run monotonicity gate
   echo "=== Corporate Adoption Protocol ==="
+  echo ""
+  echo "Step 0: Body card validation..."
+
+  # Estructura, campos y firma: una tarjeta inválida (p. ej. {}) no llega ni al gate.
+  local validate_output validate_rc=0
+  validate_output=$(bash "$VALIDATE_SCRIPT" "$CANDIDATE" 2>&1) || validate_rc=$?
+  echo "$validate_output"
+  if [[ "$validate_rc" -ne 0 ]]; then
+    echo ""
+    echo "FATAL: Body card is not valid. Cannot proceed with adoption."
+    exit 1
+  fi
+
+  # Step 1: Run monotonicity gate
   echo ""
   echo "Step 1: Monotonicity gate..."
 

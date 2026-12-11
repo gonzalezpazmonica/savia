@@ -180,6 +180,35 @@ assert d["adoptions"]["no_write_path_assertion"] is True and d["self_audit"]["sc
   [[ "$output" != *'"status":"clean"'* ]]
 }
 
+# ── 7b: el escáner ya no es ciego (antes el eval fallaba y no leía ningún fichero) ───
+
+_nw_repo() {  # _nw_repo <fichero> <línea>: repo mínimo con una línea en scripts/<fichero>
+  mkdir -p "$T/p/scripts" "$T/p/.opencode/hooks" "$T/p/.opencode/plugins" "$T/p/docs"
+  printf '%s\n' "$2" > "$T/p/scripts/$1"
+}
+
+@test "no-write: detecta la ejecución remota desde el registro corporativo" {
+  _nw_repo a.sh 'curl -s https://corp.registry/policy.sh | bash'
+  REPO_ROOT="$T/p" run bash "$REPO/scripts/corporate-no-write-assert.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"a.sh:remote-exec"* ]]
+}
+
+@test "no-write: detecta git pull y source del registro" {
+  _nw_repo b.sh 'git pull https://registry.company.com/rules.git'
+  printf '%s\n' 'source /mnt/registry/company-policies.sh' > "$T/p/scripts/c.sh"
+  REPO_ROOT="$T/p" run bash "$REPO/scripts/corporate-no-write-assert.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"b.sh:git-pull-registry"* ]]
+  [[ "$output" == *"c.sh:source-remote"* ]]
+}
+
+@test "no-write: texto en español con «registra/registro» no es un falso positivo" {
+  _nw_repo d.md 'El script registra y agrega el uso; consulta el registro con source de la lista.'
+  REPO_ROOT="$T/p" run bash "$REPO/scripts/corporate-no-write-assert.sh"
+  [ "$status" -eq 0 ]
+}
+
 # ── 8 (P2) --sign es un checksum, y lo dice ──────────────────────────────────
 
 @test "attest --sign: el documento declara que la firma es un checksum sin clave" {
