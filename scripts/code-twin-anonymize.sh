@@ -95,7 +95,9 @@ unsupported = sorted(
     if os.path.splitext(f)[1].lower() not in TEXT_EXT
 )
 if unsupported:
-    print("ERROR: formatos no admitidos (no se copian sin anonimizar): "
+    print("ERROR: formatos no admitidos (no se copian sin anonimizar; solo "
+          + ", ".join(sorted(TEXT_EXT)) + "; los ficheros sin extensión, como .gitkeep, "
+          "también se rechazan; quítalos o conviértelos): "
           + ", ".join(unsupported), file=sys.stderr)
     sys.exit(2)
 

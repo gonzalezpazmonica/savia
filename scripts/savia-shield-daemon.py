@@ -242,7 +242,14 @@ def mask(text):
     # "changed=false" no prueba que el texto sea seguro: solo que nada coincidió
     # con el mapa ni con los patrones de credenciales. Se reescanea el resultado;
     # sin NER no se puede verificar y el texto se declara no seguro (fail-closed).
-    residual = [h["type"] for h in scan(text).get("entities", []) if h.get("action") == "BLOCK"]
+    # Los sustitutos del propio mapa (nombres realistas) no son fuga: el NER los
+    # marcaría como PERSON y el texto bien enmascarado nunca sería "safe".
+    subs = [v.lower() for v in mmap.values() if v and len(v) > 1]
+    def _is_substitute(h):
+        et = str(h.get("text", "")).strip().lower()
+        return bool(et) and any(et in s for s in subs)
+    residual = [h["type"] for h in scan(text).get("entities", [])
+                if h.get("action") == "BLOCK" and not _is_substitute(h)]
     if EMAIL_RE.search(text): residual.append("EMAIL")
     safe = ner is not None and not residual
     return {"masked":text,"changed":text!=o,"safe":safe,"verified":ner is not None,
