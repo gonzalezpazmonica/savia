@@ -277,7 +277,7 @@ PYEOF
   # Judge not found — fail-closed: un juez ausente no puede contar como PASS
   echo "ERROR: judge not found: $judge" >&2
   jq -cn --arg judge "$judge" \
-    '{judge:$judge, score:50, veto:false, confidence:0.0, verdict:"ERROR", warning:"judge_not_found"}' > "$output_file"
+    '{judge:$judge, score:50, veto:false, confidence:0.0, verdict:"UNKNOWN", warning:"judge_not_found"}' > "$output_file"
   return 1
 }
 

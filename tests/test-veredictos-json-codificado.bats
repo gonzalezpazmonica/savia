@@ -200,7 +200,8 @@ _tribunal_root() {
   run env PATH="$W/bin:$PATH" SAVIA_TIERED_TRIBUNAL=on SAVIA_JUDGE_MOCK_DIR= \
     bash "$T/scripts/tribunal-tiered-runner.sh" --tribunal court \
     --tier0-judges "$j1" --tier1-judges "$j2"
-  [ "$status" -eq 0 ]
+  # El juez ausente (j2) ya no cuenta como PASS: el veredicto es VETO (exit 1).
+  [ "$status" -eq 1 ]
   f1="$W/run/tier0-$j1.json"; f2="$W/run/tier1-$j2.json"
   jq -e . "$f1" >/dev/null
   jq -e . "$f2" >/dev/null
