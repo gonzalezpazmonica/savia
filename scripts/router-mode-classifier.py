@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -69,6 +70,48 @@ MODE2_COMMANDS = frozenset(
 )
 
 TOKEN_THRESHOLD = 5000
+
+# Confusables cirílico/griego → latino (esqueleto ASCII). No es una lista negra
+# de variantes: solo sirve para reutilizar la detección de señales existente.
+_CONFUSABLES = str.maketrans({
+    "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "х": "x", "у": "y",
+    "і": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "ԛ": "q", "ԝ": "w", "һ": "h",
+    "к": "k", "м": "m", "н": "h", "т": "t", "в": "b", "ь": "b",
+    "α": "a", "β": "b", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ο": "o",
+    "ρ": "p", "τ": "t", "υ": "u", "χ": "x", "γ": "y", "ϲ": "c", "ϳ": "j",
+})
+
+
+def _normalize(text: str) -> tuple[str, bool]:
+    """Return (NFKC text, suspicious).
+
+    suspicious = a word mixes Latin with another alphabet, or a non-Latin word
+    reduces to an ASCII skeleton that matches an action/query signal.
+    Fail-closed: the caller treats suspicious as an action signal (mode2).
+    """
+    norm = unicodedata.normalize("NFKC", text)
+    suspicious = False
+    for word in re.findall(r"\w+", norm):
+        if word.isascii():
+            continue
+        scripts = {
+            unicodedata.name(c, "UNKNOWN").split()[0]
+            for c in word
+            if c.isalpha()
+        }
+        foreign = scripts - {"LATIN"}
+        if not foreign:
+            continue  # tildes, eñes, etc.: solo latino
+        if "LATIN" in scripts:
+            suspicious = True
+            break
+        skel = word.translate(_CONFUSABLES)
+        if skel.isascii() and (
+            MODE2_ACTION_PATTERNS.search(skel) or MODE1_QUERY_PATTERNS.search(skel)
+        ):
+            suspicious = True
+            break
+    return norm, suspicious
 
 
 def _lookup_command_tier(command: str) -> str | None:
@@ -155,8 +198,9 @@ def classify(payload: dict[str, Any]) -> dict[str, Any]:
         }
 
     # ── Rule 5: intent pattern matching ──────────────────────────────────────
+    intent, suspicious = _normalize(intent)
     has_query = bool(MODE1_QUERY_PATTERNS.search(intent))
-    has_action = bool(MODE2_ACTION_PATTERNS.search(intent))
+    has_action = suspicious or bool(MODE2_ACTION_PATTERNS.search(intent))
 
     if has_action and has_query:
         # Mixed intent — conservative default
