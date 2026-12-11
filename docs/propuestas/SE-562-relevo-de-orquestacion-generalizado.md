@@ -30,6 +30,42 @@ La planta de orquestación (colas de trabajos, cadenas maker → revisora → ar
 3. **Brechas de seguridad conocidas** que la migración debe cerrar, no copiar (sección «Brechas»).
 4. **Mezcla de invariantes y política.** El cerrojo de orquestación y la regla «nunca fusionar sin grant» son invariantes; el tope de 8 trabajadores, la ventana nocturna 23:00-09:00 o el límite de 6 PR al día son política de un operador. Hoy están en el mismo fichero y con el mismo peso.
 
+## Lo que he entendido
+
+> **Pendiente de confirmación.** La spec declara `human_surface: true` porque un operador ve `instalar.sh`, el aviso de escritorio y su fichero de pendientes. Las escenas son una propuesta; no se aprueba la spec hasta que la persona responda a la pregunta interactiva y se copie su respuesta literal.
+
+### Escenas
+
+1. Instalas el relevo en tu máquina por primera vez: ejecutas `instalar.sh` sin opciones y ves, sin que se escriba nada, qué unidades se crearían y en qué rutas.
+2. A mitad de la noche una cadena llega al tercer corte por cuota: no se reencola otra vez y en tu fichero de pendientes aparece una línea con el nombre de la cadena y las opciones.
+3. Abres el aviso de escritorio por la mañana: dice qué terminó, qué espera una decisión tuya y qué quedó parado, sin siglas internas.
+4. Quieres volver a la versión anterior: una sola orden restaura la unidad previa y el estado sigue intacto.
+
+### Palabras de la persona
+
+Pendiente: se citarán literalmente, con fecha, cuando responda.
+
+### Qué SÍ será
+
+- Una instalación que por defecto solo muestra lo que haría, y avisos legibles sin órdenes crípticas.
+
+### Qué NO será
+
+- Ninguna decisión de fusión, aprobación ni cambio de ajustes sin la persona.
+
+### Confirmación
+
+- fecha: pendiente
+- respuesta: pendiente (no se inventa ni se resume; la aprobación de la spec espera a la respuesta literal)
+
+## Slice S0 — Prototipo navegable
+
+- prototipo: la salida de `instalar.sh` sin `--aplicar` y el texto del aviso de escritorio y de la línea de pendientes, sobre un estado de ejemplo, antes de escribir ninguna otra lógica.
+
+### Confirmación del prototipo
+
+- Pendiente: la persona lo usa en su dispositivo y su respuesta literal se copia aquí. Ningún slice de código pasa a curso sin ella.
+
 ## Inventario de lo local (solo lectura, 2026-12-11)
 
 | Pieza local | Qué hace | Invariantes que aplica |
@@ -38,7 +74,7 @@ La planta de orquestación (colas de trabajos, cadenas maker → revisora → ar
 | `quema-cadena.sh` | Ciclo maker → revisora independiente → arreglo → revisora, hasta APPROVE o tope; un `claude -p` distinto por fase | Tope de rondas (2 por defecto); maker ≠ checker, autora y arreglo en el tier medio y revisora en el pesado; worktree propio en rama `agent/*`; marca de propiedad rama+SHA antes de reutilizar una rama local; no revisa dos veces un SHA que ya tuvo HOLD; parche pendiente de hooks detiene la cadena hasta que lo aplique la orquestadora; trazas completas en local con permisos 700 y 14 días |
 | `quema-lanzar.sh` | Lanza un trabajador suelto bajo `systemd-run --user` en un worktree propio, en solo lectura si es revisora | Unidad única por nombre; worktree propio |
 | `codex-con-tope.sh` | Lanza un encargo del proveedor externo solo si la cuota semanal y la de 5 h están bajo tope | Reserva atómica bajo `flock` (un hueco por trabajo vivo, liberado al terminar); cuota desconocida ≠ 0 (solo un trabajo-sonda en solitario); cada trabajo vivo suma una reserva a la cuota leída; un SALTADO deja marca `done` |
-| `fusionar-en-serie.sh` y `.test.sh` | Fusiona PR en serie con squash fijado al SHA validado; 34 casos con `gh` falso | Veredicto del proveedor externo con nº de PR y SHA de 40 caracteres; el más reciente manda y un HOLD empatado gana; equivalencia solo por diff propio idéntico; STOP del sprint revalidado bajo cerrojo pegado al squash. **Este fusionador no exige grant** (decisión local del 2026-12-10: la persona lo lanza a mano) |
+| `fusionar-en-serie.sh` y `.test.sh` | Fusiona PR en serie con squash fijado al SHA validado; 33 casos con `gh` falso (medidos: `Total: 33 PASS, 0 FAIL`) | Veredicto del proveedor externo con nº de PR y SHA de 40 caracteres; el más reciente manda y un HOLD empatado gana; equivalencia solo por diff propio idéntico; STOP del sprint revalidado bajo cerrojo pegado al squash. **Este fusionador no valida grant** |
 | `pulse-latido.sh` + `pulse-latido.{service,timer}` | Pasada propia de Pulse cada 10 min sin inferencia: latido, canal de respaldo, guardián del temporizador del relevo, vigía de planta ociosa y de la noche, rotación de trazas | Sin inferencia: solo cuenta y encola; respeta el cerrojo real de orquestación, no el plazo del transcript; planificadora una vez por noche; primer código de salida distinto de cero se propaga a systemd |
 | `tareas/quema/{comun,fix-hold,orquestadora-noche,planificar-noche}` | Plantillas de encargo: normas comunes de trabajadores, arreglo tras HOLD, orquestadora nocturna, planificadora | Rutas prohibidas, TDD con test en rojo antes, commits `agent(<tipo>):`, sin información de sesión en repos públicos, marca de fin obligatoria; de noche: nada de fusionar, aprobar ni pasar a Ready, nada de preguntar, una ronda de rediseño por cadena y noche |
 | `reserva-noche.md` | Cola de trabajo aprobado para la noche, con formato de línea fijo y tope de clases autorizadas | Cuatro clases de trabajo autorizadas de antemano; cada ítem con encargo ya escrito |
@@ -98,6 +134,8 @@ El fusionador en serie **no** entra en `scripts/relevo/` (ver «Fuera de alcance
 | `RELEVO_GH_OWNER` | derivado de `git remote` | propietario de GitHub; nunca literal |
 | `RELEVO_TRAILER` | derivado del perfil/frontend | línea `Co-Authored-By` de los commits de trabajadores |
 | `RELEVO_NOTIFY_CMD`, `RELEVO_PENDIENTES` | desactivados | aviso de escritorio y fichero de pendientes de la persona |
+| `RELEVO_DRY` | `0` | `1` = ejecución en seco; la opción `relevo.sh --seco` es su sinónimo (un solo mecanismo, ver AC-18) |
+| `RELEVO_EJECUTOR` | `systemd` | `systemd` (`systemd --user`) o `proceso` (desacoplado con `setsid`, sin garantía de supervivencia al cierre de la sesión; ver AC-52) |
 | `repos.d/<alias>.env` | solo el repo principal | otros repos (alias → ruta, plantilla de revisora) |
 
 **Local, nunca versionado** (directorio de estado y de configuración de cada operador): `runs/` y todos los libros de cadena, colas y marcas (`cola/`, `.intento-*`, `*.rama`, `*.cadena`, `*.done`), trazas stream-json, `orquestacion.lock` y cerrojos de hueco, grants y manifiestos de merge-sprint, STOP, veredictos del proveedor externo (`runs/<proveedor>-*/ultimo.md`), pendientes de la persona, instancia de `reserva-noche.md`, encargos ya renderizados, `relevo.env`, `repos.d/`, nombres y rutas personales y credenciales. El repo contiene solo plantillas y ejemplos con `${HOME}` y variables.
@@ -129,7 +167,7 @@ Verificadas leyendo los ficheros locales el 2026-12-11:
 - **B6. Ruta de informes con identificador de sesión y ruta absoluta de usuario** en `cadena.sh` y en plantillas. Pasa a `RELEVO_SCRATCH`.
 - **B7. Defectos de cuota de un solo día como valores por defecto** (8 trabajadores, 8 del proveedor externo, 6 PR al día, «volver a 3 mañana»). Los defectos públicos son conservadores; el piloto los sube en su configuración.
 - **B8. El vigía incluye un chequeo de copia de rescate de una persona** (ruta y repo propios). Sale a un adaptador opcional.
-- **B9. El fusionador local no exige grant** (decisión de la persona, 2026-12-10). No se versiona como ejecutor; ver «Fuera de alcance».
+- **B9. El fusionador local no valida grant.** No se versiona como ejecutor; ver «Fuera de alcance».
 
 ## Slices
 
@@ -168,9 +206,10 @@ Portar `quema-cadena.sh` y `quema-lanzar.sh` a `cadena.sh` y `lanzar.sh`; cerrar
 - **AC-15.** Cadena en `LIMITE`: se reencola como mucho cada 20 min y, tras 3 intentos consecutivos sin avance, pasa a «necesita a la orquestadora» y no se reencola más (B5).
 - **AC-16.** Con grant vigente y sin otro sprint, el relevo ejecuta `scripts/merge-sprint.sh run` una sola vez por id; sin grant, grant caducado o `RELEVO_MERGE_SPRINT` desactivado, no hace nada. Un test falla si algún guion de `scripts/relevo/` contiene `gh pr merge`, `gh pr ready` o `gh pr review --approve`.
 - **AC-17.** La orquestadora sin interfaz no se encola ni se lanza mientras el cerrojo de orquestación esté tomado, aunque el transcript de la interactiva sea antiguo; y si el turno lo toma la interactiva entre el encolado y el lanzamiento, el trabajo termina con rc 75 sin ejecutarse.
-- **AC-18.** `RELEVO_DRY=1` registra «lanzaría X» sin tocar systemd, Pulse ni la cola.
+- **AC-18.** `RELEVO_DRY=1` o `relevo.sh --seco`, equivalentes (un solo mecanismo), registran «lanzaría X» sin tocar systemd, Pulse ni la cola.
 - **AC-19.** Sin Pulse (`RELEVO_PULSE_BIN` inexistente), la pasada completa funciona y anota la ausencia una vez.
-- Tests: `relevo-s2-pasada.bats`, `relevo-s2-cerrojo.bats`, `relevo-s2-merge-sprint.bats`.
+- **AC-51.** Compatibilidad de estado: `relevo.sh --seco` sobre una copia del estado de un operador existente lee cola, `*.cadena`, `*.rama`, `.intento-*` y `*.done` sin reescribirlos; la comparación byte a byte del árbol de estado antes y después da 0 diferencias. Es la garantía de la que dependen M0 y la reversión.
+- Tests: `relevo-s2-pasada.bats`, `relevo-s2-cerrojo.bats`, `relevo-s2-merge-sprint.bats`, `relevo-s2-compat.bats`.
 
 ### S3 — Plantillas, reserva y protocolo nocturno (tier 3)
 
@@ -191,7 +230,7 @@ Extraer de `fusionar-en-serie` solo `veredicto_ok` y `equivalencia` a `veredicto
 - **AC-26.** HOLD más reciente que APPROVE sobre el mismo SHA: «no». APPROVE posterior a HOLD (mismo SHA): «sí». Empate de mtime con un HOLD: «no».
 - **AC-27.** Equivalencia: cabeza distinta con diff propio byte a byte idéntico al del SHA aprobado: «sí»; un conflicto resuelto o contexto tocado por main: «no».
 - **AC-28.** Mismo resultado con dos operadores de rutas y propietarios distintos (ver «Multioperador»).
-- Tests: `relevo-s4-veredicto.bats` (≥ 12 casos, porque el origen tiene 34).
+- Tests: `relevo-s4-veredicto.bats` (≥ 12 casos, porque el origen tiene 33 casos).
 
 ### S5 — Tope y reserva del proveedor externo (tier 2, opcional)
 
@@ -232,13 +271,14 @@ Suite `relevo-multioperador.bats`, ejecutada en la CI con dos operadores simulad
 - **AC-44.** Dos operadores en la misma máquina (HOME y cuentas distintas) no comparten cerrojo, cola ni marcas de intento.
 - **AC-45.** Con el perfil activo sin `preferences.yaml`, los tiers se resuelven a los valores por defecto del frontend y el relevo lo declara; no aborta ni usa un nombre de modelo del repo.
 - **AC-46.** La persona piloto es un operador más: su configuración vive en su `relevo.env` local y la suite no contiene ninguno de sus valores.
-- Sistema de unidades: `systemd --user` es el ejecutor de v1. Un operador sin él ejecuta con `RELEVO_EJECUTOR=proceso` (proceso desacoplado con `setsid`); se documenta que no sobrevive al cierre de la sesión gráfica. Un adaptador para `launchd` queda como slice futuro si hay un operador que lo necesite; no se promete en S0.
+- **AC-52.** Con `RELEVO_EJECUTOR=proceso`, `relevo.sh` imprime y registra en cada pasada que este ejecutor ofrece sin garantía de supervivencia al cierre de la sesión gráfica (lo lanzado desde la sesión muere con ella) y lanza el trabajo con `setsid` desde el propio guion; con `systemd` no imprime ese aviso. Test: `relevo-multioperador.bats`.
+- Sistema de unidades: `systemd --user` es el ejecutor de v1. Un operador sin él ejecuta con `RELEVO_EJECUTOR=proceso` (proceso desacoplado con `setsid`, lanzado por el guion y no desde una sesión de agente; ver AC-52). Un adaptador para `launchd` queda como slice futuro si hay un operador que lo necesite; no se promete en S0.
 
 ## Migración desde lo local sin parar la planta
 
 Principio: el estado no se mueve; se cambia el código que lo lee, por piezas, entre pasadas.
 
-1. **M0. Instalar sin activar.** S0-S6 fusionadas. `RELEVO_STATE` del piloto apunta a su directorio de estado actual: la disposición de cola, libros y marcas de la versión pública es **idéntica** a la local (AC de compatibilidad en S2). Nada del piloto se mueve ni se renombra.
+1. **M0. Instalar sin activar.** S0-S6 fusionadas. `RELEVO_STATE` del piloto apunta a su directorio de estado actual: la disposición de cola, libros y marcas de la versión pública es **idéntica** a la local y se verifica sin tocarla (AC-51). Nada del piloto se mueve ni se renombra.
 2. **M1. Sombra (SE-561).** Un segundo temporizador, solo lectura, ejecuta `relevo.sh --seco` cada pasada y escribe sus decisiones en un registro propio. Un informe compara con el log del relevo local. Caduca a los 7 días; sin promoción automática.
 3. **M2. Corte por piezas, de menor a mayor riesgo, siempre entre pasadas** (con el cerrojo de pasada tomado):
    1. vigía y latido (sin inferencia, reversible por completo);
@@ -248,7 +288,7 @@ Principio: el estado no se mueve; se cambia el código que lo lee, por piezas, e
 4. **M3. Estabilidad.** 7 días con el público activo y el local como envoltorios, sin intervención manual; la noche incluida.
 5. **M4. Limpieza.** Los originales locales se conservan como `.pre-relevo` durante 14 días y después se retiran. Nada se retira antes de pasar M3.
 
-**Reversión (en cualquier punto antes de M4):** eliminar el *drop-in* y recargar systemd restaura el `ExecStart` local; los envoltorios se sustituyen por los `.pre-relevo`; el estado nunca cambió de forma. Tras M4, la reversión es `git revert` del PR más `instalar.sh --aplicar --forzar` de la versión anterior; el estado sigue compatible por AC de S2. Si una pasada pública falla con error, el temporizador local de respaldo (deshabilitado, no borrado) puede habilitarse a mano en 10 s.
+**Reversión (en cualquier punto antes de M4):** eliminar el *drop-in* y recargar systemd restaura el `ExecStart` local; los envoltorios se sustituyen por los `.pre-relevo`; el estado nunca cambió de forma. Tras M4, la reversión es `git revert` del PR más `instalar.sh --aplicar --forzar` de la versión anterior; el estado sigue compatible (AC-51). Si una pasada pública falla con error, el temporizador local de respaldo (deshabilitado, no borrado) puede habilitarse a mano en 10 s.
 
 ## Consumidor
 
@@ -266,7 +306,7 @@ Principio: el estado no se mueve; se cambia el código que lo lee, por piezas, e
 
 ## Esfuerzo
 
-L en total, repartido en 8 slices de S-M cada uno; S1 y S2 son los mayores (≈290 y ≈90 líneas de lógica con muchas ramas). El grueso del coste son los tests: hoy no hay ninguno versionado salvo los 34 casos del fusionador.
+L en total, repartido en 8 slices de S-M cada uno; S1 y S2 son los mayores (≈90 y ≈290 líneas de lógica con muchas ramas: la cadena tiene 89 y el relevo 289). El grueso del coste son los tests: hoy no hay ninguno versionado salvo los 33 casos del fusionador.
 
 ## Riesgos
 
@@ -278,7 +318,7 @@ L en total, repartido en 8 slices de S-M cada uno; S1 y S2 son los mayores (≈2
 
 ## Fuera de alcance
 
-- **El fusionador en serie local como ejecutor.** Fusiona sin grant por decisión local del 2026-12-10 y es un segundo camino de fusión junto a `scripts/merge-sprint.sh` (SE-433). Exportarlo contradeciría «nada de fusiones sin grant» (Regla 8). Solo se extrae su comprobador de veredictos y su batería de casos. Si la persona quiere conservarlo, sigue siendo local.
+- **El fusionador en serie local como ejecutor.** Un fusionador local que no valida grant queda fuera porque contradice la Regla 8 y es un segundo camino de fusión junto a `scripts/merge-sprint.sh` (SE-433). Solo se extrae su comprobador de veredictos y su batería de casos; quien lo mantenga lo mantiene fuera del repo.
 - Cambiar `scripts/merge-sprint.sh`, `scripts/risk-tier.py` o cualquier gate de riesgo.
 - Nuevo libro de eventos o protocolo: se usan los eventos que Pulse ya acepta.
 - Adaptador de `launchd`, ejecución en contenedor o servicio de red.
@@ -298,4 +338,4 @@ L en total, repartido en 8 slices de S-M cada uno; S1 y S2 son los mayores (≈2
 - SE-557 (coste por cadena): el aviso de coste del relevo se conserva como módulo opcional que lee el mismo libro.
 - SE-561 (modo sombra): la migración M1 es su primer consumidor.
 - Regla de tiers agnósticos de proveedor: S0 la hace cumplir con el escáner de modelos.
-- No toca a una persona como destinataria: no necesita escenas ni prototipo (SE-505).
+- SE-505 (puerta de comprensión): la spec tiene superficie humana (instalador, aviso, pendientes); sus escenas y su prototipo están arriba y pendientes de confirmación.

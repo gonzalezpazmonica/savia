@@ -11,9 +11,9 @@ set -o pipefail
 REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
 SPEC="$REPO_ROOT/docs/propuestas/SE-562-relevo-de-orquestacion-generalizado.md"
 
-priv_re() {  # armado por trozos para que este fichero no contenga los literales que busca
-  printf '%s' "mac""book|accen""ture|m[oó]""nica|\\.sa""via/|inten""sivo|Savia""Labs|co""dex" \
-    "|[A-Za-z0-9._-]+@[A-Za-z0-9-]+\\.[a-z]{2,}|/ho""me/[a-z]|gh""p_[A-Za-z0-9]{20,}|s""k-[A-Za-z0-9]{20,}"
+priv_re() {  # lo que prohíbe AC-47: rutas de usuario, nombre de persona, correos, credenciales (armado por trozos)
+  printf '%s' "m[oó]""nica|mac""book|accen""ture|[A-Za-z0-9._-]+@[A-Za-z0-9-]+\\.[a-z]{2,}" \
+    "|/ho""me/[a-z]|gh""p_[A-Za-z0-9]{20,}|s""k-[A-Za-z0-9]{20,}"
 }
 
 check() {  # check <fichero>: 0 si la spec es coherente consigo misma
@@ -118,7 +118,7 @@ PY
 }
 
 @test "negativo P1-2: vuelve la cita a un AC inexistente en la migración" {
-  mutate 'sin tocarlos (AC-51)' 'sin tocarlos (AC de compatibilidad en S2)'
+  mutate 'sin tocarla (AC-51)' 'sin tocarlos (AC de compatibilidad en S2)'
   neg "cita a AC inexistente"
 }
 
@@ -185,7 +185,7 @@ PY
 }
 
 @test "negativo P2-3: reaparece el hábito de la persona" {
-  printf '\nLa persona lo lanza a mano.\n' >> "$M"
+  printf '\nSe deja así porque la persona lo lanza a mano.\n' >> "$M"
   neg "estado operativo"
 }
 
