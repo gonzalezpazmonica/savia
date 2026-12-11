@@ -27,13 +27,20 @@ PATTERNS=(
   "/Users/$USERNAME"
   "C:\\\\Users\\\\$USERNAME"
   "C:/Users/$USERNAME"
+  "${HOME_DIR//\//%2F}"
+  "${HOME_DIR//\//%2f}"
 )
+# Rutas Windows con cualquier usuario (independiente del HOME local), con
+# separadores literales o codificados (%5C = \\, %2F = /).
+WIN_SEP='([\\/]|%5[Cc]|%2[Ff])+'
+WIN_RE="[A-Za-z]:${WIN_SEP}Users${WIN_SEP}[^\\/%[:space:]\"']+"
 
 redact_text() {
   local text="$1"
   for pat in "${PATTERNS[@]}"; do
     text="${text//$pat/\~}"
   done
+  text=$(printf '%s' "$text" | sed -E "s#${WIN_RE}#~#g") || die "sed failed"
   echo "$text"
 }
 
@@ -42,11 +49,19 @@ cmd_check() {
   [[ -f "$file" ]] || die "File not found: $file"
   local found=0
   for pat in "${PATTERNS[@]}"; do
-    if grep -qF "$pat" "$file" 2>/dev/null; then
-      echo "FOUND: $pat in $file"
-      found=1
-    fi
+    grep -qF -- "$pat" "$file"
+    case $? in
+      0) echo "FOUND: $pat in $file"; found=1 ;;
+      1) ;;
+      *) die "grep failed reading $file" ;;
+    esac
   done
+  grep -qE -- "$WIN_RE" "$file"
+  case $? in
+    0) echo "FOUND: ruta Windows de usuario en $file"; found=1 ;;
+    1) ;;
+    *) die "grep failed reading $file" ;;
+  esac
   return "$found"
 }
 
