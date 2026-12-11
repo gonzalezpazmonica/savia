@@ -194,7 +194,8 @@ if $OUTPUT_JSON; then
     IFS='|' read -r status check msg <<< "$c"
     jq -nc --arg s "$status" --arg c "$check" --arg m "$msg" '{status:$s, check:$c, message:$m}'
   done | jq -sc --argjson o "$OVERALL" --arg u "$LOCALAI_URL" --arg m "$LOCALAI_MODEL" \
-    '{overall:$o, checks:., switchover:{ANTHROPIC_BASE_URL:$u, ANTHROPIC_MODEL:$m, ANTHROPIC_SMALL_FAST_MODEL:$m}}'
+    '{overall:$o, verdict:(if $o==0 then "OK" elif $o==1 then "WARN" else "FAIL" end), checks:.}
+     + (if $o < 2 then {switchover:{ANTHROPIC_BASE_URL:$u, ANTHROPIC_MODEL:$m, ANTHROPIC_SMALL_FAST_MODEL:$m}} else {} end)'
 else
   echo "=== LocalAI Readiness Check ==="
   for c in "${CHECKS[@]}"; do
