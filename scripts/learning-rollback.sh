@@ -48,6 +48,9 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -z "$FILE" || -z "$REASON" ]] && usage
+case "$REASON" in
+  *$'\n'*|*$'\r'*) echo "ERROR: --reason must be a single line (no newlines)" >&2; exit 2 ;;
+esac
 [[ -f "$FILE" ]] || { echo "ERROR: file not found: $FILE" >&2; exit 3; }
 
 # ── Find git repo (or use --no-git for isolated tests) ──
@@ -78,10 +81,38 @@ else
     echo "ERROR: no lifecycle field and no git — cannot roll back" >&2
     exit 3
   fi
-  sed -i 's/^lifecycle: .*/lifecycle: proposed/' "$FILE"
-  sed -i 's/^provenance: .*/provenance: INFERRED/' "$FILE"
-  sed -i "/^tombstone:/d" "$FILE"
-  sed -i "/^lifecycle:/a tombstone: rolled-back $(date -u +%Y-%m-%dT%H:%M:%SZ) — $REASON" "$FILE"
+  # El motivo es dato del usuario: se pasa como argumento a Python, nunca como programa de sed.
+  python3 -I - "$FILE" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$REASON" <<'PY' || { echo "ERROR: rollback edit failed" >&2; exit 3; }
+import os, sys, tempfile
+path, ts, reason = sys.argv[1:4]
+with open(path, encoding="utf-8", errors="surrogateescape") as fh:
+    lines = fh.read().split("\n")
+out = []
+for line in lines:
+    if line.startswith("tombstone:"):
+        continue
+    # Igual que el sed original: la sustitución solo aplica a "lifecycle: " (con espacio),
+    # pero el tombstone se añade tras cualquier línea que empiece por "lifecycle:".
+    if line.startswith("lifecycle: "):
+        line = "lifecycle: proposed"
+    elif line.startswith("provenance: "):
+        line = "provenance: INFERRED"
+    out.append(line)
+    if line.startswith("lifecycle:"):
+        out.append("tombstone: rolled-back %s — %s" % (ts, reason))
+# Se codifica todo antes de abrir y se reemplaza de forma atómica: un fallo nunca trunca el fichero.
+data = "\n".join(out).encode("utf-8", errors="surrogateescape")
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".rollback-")
+try:
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+    os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+    os.replace(tmp, path)
+except BaseException:
+    if os.path.exists(tmp):
+        os.unlink(tmp)
+    raise
+PY
 fi
 
 # ── Record rollback (feedback for the loop) ──
