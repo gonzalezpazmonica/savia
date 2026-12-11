@@ -157,17 +157,24 @@ assert_coherence_result() {
   assert_coherence_result OK
 }
 
-@test "salida empty con exit zero y sin WARN ni BLOCK produce PASS" {
+@test "salida empty con exit zero no es evidencia de gates ejecutados: FAIL" {
   run_validation --quick
-  [ "$status" -eq 0 ]
-  assert_coherence_result OK
+  [ "$status" -ne 0 ]
+  assert_coherence_result FAIL
 }
 
-@test "texto informativo sin marcadores y salida cero permite PASS" {
+@test "texto informativo sin resultados de gates y salida cero: FAIL" {
   printf 'comprobación terminada\n' > "$COHERENCE_STDOUT"
   run_validation
-  [ "$status" -eq 0 ]
-  assert_coherence_result OK
+  [ "$status" -ne 0 ]
+  assert_coherence_result FAIL
+}
+
+@test "solo líneas INFO sin PASS/WARN de gates y salida cero: FAIL" {
+  printf 'INFO coherence/entropy: PASS: entropía 1\n-- coherence gates: sin bloqueo\n' > "$COHERENCE_STDOUT"
+  run_validation --quick
+  [ "$status" -ne 0 ]
+  assert_coherence_result FAIL
 }
 
 @test "el mensaje FAIL contiene la línea BLOCK y nombra la puerta bloqueante" {

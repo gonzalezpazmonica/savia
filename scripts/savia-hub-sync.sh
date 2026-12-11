@@ -76,7 +76,7 @@ push)
   if [ -z "$files" ]; then echo "Nada que sincronizar"; mark_synced; exit 0; fi
   echo "Se van a subir $(echo "$files" | wc -l) ficheros a origin/$BR:"; echo "$files" | sed 's/^/  /'
   if [ "$YES" != 1 ]; then echo "Vista previa: nada subido. Confirma con el PM y repite con --yes."; exit 0; fi
-  g add -A
+  g add -A || die 1 "git add -A falló (¿index.lock?): nada confirmado ni subido; last_sync sin tocar"
   if ! g diff --cached --quiet; then
     g commit -q -m "[savia-hub] sync: $(g diff --cached --name-only | wc -l) ficheros" || die 1 "git commit falló"
   fi
