@@ -135,15 +135,56 @@ SPEC
 
 @test "orchestrator: AC-06 MAX_RUNTIME_MINUTES kills slow worker" {
   make_spec "SE-112" "S"
-  # Use 1 second timeout, worker tries to sleep 60s. Use raw seconds via timeout(1) syntax.
-  # Our script uses "${MAX_RUNTIME_MINUTES}m" — timeout 0m would be invalid. Use small but valid.
-  # Worker that sleeps 30s with 1m timeout would still take 30s — too slow for test.
-  # Instead: use SPEC_WORKER_CMD that never sleeps but exits quickly — verify timeout logic doesn't break short workers.
+  # 0.02m = 1.2s timeout; worker sleeps 30s and must be killed (exit 124).
+  local t0=$SECONDS
+  SPEC_WORKER_CMD='sleep 30' \
+    MAX_RUNTIME_MINUTES=0.02 \
+    run bash "$SCRIPT" SE-112
+  [ "$status" -eq 0 ]
+  [ $((SECONDS - t0)) -lt 20 ]
+  [[ "$output" == *"failures       : 1"* ]]
+  grep -q "exit_code : 124" "$RUNS_DIR/SE-112/session.log"
+}
+
+@test "orchestrator: AC-06b short worker is not affected by timeout" {
+  make_spec "SE-112" "S"
   SPEC_WORKER_CMD='echo quick' \
     MAX_RUNTIME_MINUTES=1 \
     run bash "$SCRIPT" SE-112
   [ "$status" -eq 0 ]
   [[ "$output" == *"failures       : 0"* ]]
+}
+
+@test "orchestrator: DB init failure aborts worker and clears inherited DATABASE_URL" {
+  make_spec "SE-120" "S"
+  DATABASE_URL="postgresql://shared-db.invalid/app" \
+    SPEC_DB_BACKEND=unknown \
+    SPEC_WORKER_CMD='echo LEAK=$DATABASE_URL' \
+    run bash "$SCRIPT" SE-120
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"failures       : 1"* ]]
+  ! grep -q "shared-db.invalid" "$RUNS_DIR/SE-120/session.log"
+}
+
+@test "orchestrator: db-sandbox output is never eval'd (no shell injection)" {
+  make_spec "SE-121" "S"
+  local proof="$SPECS_TMP/eval-proof"
+  local sbx="$SPECS_TMP"'/$(touch '"$proof"')'
+  SPEC_DB_SANDBOX_DIR="$sbx" \
+    SPEC_WORKER_CMD='echo DB=$DATABASE_URL' \
+    run bash "$SCRIPT" SE-121
+  [ ! -e "$proof" ]
+}
+
+@test "orchestrator: worker registers pidfile in its worktree and removes it on exit" {
+  make_spec "SE-122" "S"
+  SPEC_WORKER_CMD='cp "$SPEC_WORKER_WORKTREE/.parallel-spec-running.pid" "$SPEC_WORKER_WORKTREE/../pid.copy"' \
+    run bash "$SCRIPT" SE-122
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"failures       : 0"* ]]
+  [ -s "$WT_DIR/pid.copy" ]
+  [[ "$(cat "$WT_DIR/pid.copy")" =~ ^[0-9]+$ ]]
+  ! ls "$WT_DIR"/*/.parallel-spec-running.pid 2>/dev/null
 }
 
 @test "orchestrator: writes session.log per spec" {

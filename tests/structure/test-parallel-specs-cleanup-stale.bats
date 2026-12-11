@@ -191,3 +191,26 @@ backdate_hours() {
 @test "safety: cleanup-stale.sh has path traversal guard" {
   grep -qE 'path outside WORKTREES_DIR' "$SCRIPT"
 }
+
+@test "cleanup: symlink inside WORKTREES_DIR to an outside worktree is refused" {
+  local outside; outside=$(mktemp -d)
+  git -C "$REPO" worktree add -q -b agent/outside "$outside/wt" main
+  backdate_hours "$outside/wt" 48
+  ln -s "$outside/wt" "$WT_DIR/link"
+  touch -h -d "48 hours ago" "$WT_DIR/link"
+  run bash "$SCRIPT" prune --confirm
+  [ "$status" -eq 0 ]
+  [ -d "$outside/wt" ]
+  [ -e "$WT_DIR/link" ]
+}
+
+@test "cleanup: worktree with a live process in it is kept (no pidfile needed)" {
+  make_worktree busy
+  backdate_hours "$WT_DIR/busy" 48
+  (cd "$WT_DIR/busy" && exec sleep 30) &
+  local spid=$!
+  sleep 0.3
+  run bash "$SCRIPT" prune --confirm
+  kill "$spid" 2>/dev/null || true
+  [ -d "$WT_DIR/busy" ]
+}
