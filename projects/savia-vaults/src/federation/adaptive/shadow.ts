@@ -44,6 +44,7 @@ export async function runShadow(opts: ShadowOptions): Promise<{ response: Federa
     challenger: { mode: chal.mode, selected: chal.selected, skipped: chal.skipped, deniedCount: chal.deniedCount, termination: chal.termination, estimatedRemoteCalls: estimatedRemote },
     estimate: { remoteCallsSaved: remoteSources.length - estimatedRemote, baselineResultsFromSkippedSources: fromSkipped, baselineResultsTotal: response.results.length },
   };
-  opts.store?.logReceipt(receipt);
+  // El rastro de auditoría es secundario: si falla (disco lleno, permisos) no se pierde la respuesta baseline ya calculada.
+  try { opts.store?.logReceipt(receipt); } catch { /* best-effort */ }
   return { response, receipt };
 }
