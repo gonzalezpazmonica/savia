@@ -173,3 +173,30 @@ teardown() {
   run bash "$SCRIPT" foobar
   [ "$status" -eq 1 ]
 }
+
+# ── Auditoría externa 2026-12-11: inyección por nombre de fichero y validate fail-open ──
+
+@test "audit: un nombre de fichero con comillas no ejecuta codigo" {
+  d="$BATS_TEST_TMPDIR/inj"
+  mkdir -p "$d"
+  cd "$d"
+  f="x', __import__('os').system('touch PWNED'))) #.json"
+  cp "$TMPDIR_HS/slices-basic.json" "$f"
+  [ -f "$f" ]
+  run bash "$SCRIPT" validate "$f"
+  [ "$status" -eq 0 ]
+  [ ! -e "$d/PWNED" ]
+}
+
+@test "audit: validate con entrada no JSON falla cerrado (no OK)" {
+  printf 'esto no es json\n' > "$TMPDIR_HS/bad.json"
+  run bash "$SCRIPT" validate "$TMPDIR_HS/bad.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"OK: No file conflicts"* ]]
+}
+
+@test "audit: conflicts con entrada no JSON sale distinto de cero" {
+  printf 'esto no es json\n' > "$TMPDIR_HS/bad.json"
+  run bash "$SCRIPT" conflicts "$TMPDIR_HS/bad.json"
+  [ "$status" -ne 0 ]
+}
