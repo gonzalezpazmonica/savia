@@ -593,6 +593,13 @@ def stop_order(scope, mode, reason, op):
                 out(line)
                 if line.startswith("SIN_ACUSE "):
                     unacked.append(line.split(" ", 1)[1])
+            if op == "revoke":
+                # Un ejecutor remoto (origin/main) no recibe la orden desde aquí y no puede acusarla: la revocación
+                # no puede darse por propagada hasta que lo haga su propio canal (AEK P2 r2). `status` lo informa igual.
+                remote = ctx.remote_executors()
+                for name in sorted(n for n in reg if n in remote):
+                    out(f"REMOTE_UNACKED {name}: ejecutor remoto, no ha recibido la parada")
+                    unacked.append(name)
             if op == "revoke" and unacked:
                 # La revocación (época y revisión monótona) queda registrada, pero no se afirma que haya llegado
                 # al ejecutor: salir 0 sin acuse presentaría como completa una propagación que no lo está (AEK P1).
