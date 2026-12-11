@@ -201,6 +201,21 @@ teardown() {
   [[ "$output" != *"OK: No file conflicts"* ]]
 }
 
+@test "audit P2: validate falla si files no es lista de cadenas" {
+  echo '{"slices":[{"id":1,"files":"not-an-array"}]}' > "$TMPDIR_HS/f1.json"
+  run bash "$SCRIPT" validate "$TMPDIR_HS/f1.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"OK: No file conflicts"* ]]
+  echo '{"slices":[{"id":1,"files":[["a.cs"]]}]}' > "$TMPDIR_HS/f2.json"
+  run bash "$SCRIPT" validate "$TMPDIR_HS/f2.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"OK: No file conflicts"* ]]
+  run bash "$SCRIPT" plan "$TMPDIR_HS/f1.json"
+  [ "$status" -ne 0 ]
+  run bash "$SCRIPT" conflicts "$TMPDIR_HS/f1.json"
+  [ "$status" -ne 0 ]
+}
+
 @test "audit P2: plan y conflicts fallan con fichero invalido" {
   run bash "$SCRIPT" plan /etc/hosts
   [ "$status" -ne 0 ]
