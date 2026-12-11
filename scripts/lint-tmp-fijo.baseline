@@ -34,7 +34,6 @@ scripts/pr-rebase.sh	git -c core.editor=true rebase --continue >>/tmp/pr-rebase-
 scripts/pr-rebase.sh	git -c core.editor=true rebase --skip >>/tmp/pr-rebase-output.log 2>&1 || true
 scripts/pr-rebase.sh	git rebase origin/main >/tmp/pr-rebase-output.log 2>&1 || true
 scripts/recover-savia.sh	SANDBOX="${TMPDIR:-/tmp}/savia-recovery-$TS"
-scripts/restore-checkpoint.sh	checkpoint_file="/tmp/savia-checkpoint.json"
 scripts/savia-install.sh	if curl -fsSL --max-time 90 "https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz" -o /tmp/savia-node.tar.xz 2>/dev/null \
 scripts/savia-travel.sh	-out /tmp/savia.tar.gz || { echo "❌ Decryption failed"; return 1; }
 scripts/savia-travel.sh	tar czf /tmp/savia-vault.tar.gz -C "$(dirname "$vault")" "$(basename "$vault")" 2>/dev/null
