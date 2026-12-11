@@ -1,0 +1,9 @@
+{
+  "id": "SE-562",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "Relevo de orquestación como capacidad pública: cadenas, relevo, vigía y protocolo nocturno configurables por operador",
+  "evidence": "docs/propuestas/SE-562-relevo-de-orquestacion-generalizado.md",
+  "note": "Versiona y parametriza el tooling local de orquestación (8 slices, bats multioperador, migración por sombra y corte con reversión). Cierra 9 brechas conocidas; el fusionador local sin grant queda fuera. Sin implementar."
+}
