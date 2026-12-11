@@ -277,3 +277,22 @@ _repo_indice() {
   run bash "$REPO_ROOT/scripts/savia-index.sh" compact "$R" nada
   [ "$status" -ne 0 ]
 }
+
+# ── Revisión r1 ─────────────────────────────────────────────────────────────
+
+@test "r1 P1 /index-compact: el comando pasa repo e índice a savia-index.sh compact" {
+  run grep -E 'savia-index\.sh compact +"?\$?\{?(REPO|repo)[A-Za-z_}"]* +\{?(tipo|indice|index)' "$REPO_ROOT/.claude/commands/index-compact.md"
+  [ "$status" -eq 0 ]
+  run grep -E 'savia-index\.sh compact \{tipo\}' "$REPO_ROOT/.claude/commands/index-compact.md"
+  [ "$status" -ne 0 ]
+}
+
+@test "r1 P2 daily: si cp falla a medias no queda copia parcial en archive/sessions" {
+  _hot_viejo
+  mkdir -p "$T/bin"
+  printf '#!/bin/sh\nhead -c 3 "$1" > "$2"\nexit 1\n' > "$T/bin/cp"; chmod +x "$T/bin/cp"
+  PATH="$T/bin:$PATH" run bash "$REPO_ROOT/scripts/context-rotation.sh" daily
+  [ "$status" -ne 0 ]
+  [ -z "$(ls -A "$MEMORY_DIR/archive/sessions")" ]
+  grep -q 'contenido valioso de sesion' "$MEMORY_DIR/session-hot.md"
+}
