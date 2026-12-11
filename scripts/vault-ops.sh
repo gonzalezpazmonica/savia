@@ -119,19 +119,44 @@ do_restore() {
   vault_exists && { echo "ERROR: Vault exists. Remove first."; return 1; }
 
   mkdir -p "$(dirname "$VAULT_PATH")"
-  git clone "$remote_url" "$VAULT_PATH" 2>&1
+  git clone "$remote_url" "$VAULT_PATH" 2>&1 || { echo "ERROR: clone failed; nothing replaced."; return 1; }
 
   local slug="" junctions=0
   local active_file="$WORKSPACE_ROOT/.claude/profiles/active-user.md"
   [[ -f "$active_file" ]] && slug=$(grep -oP 'active_slug:\s*\K\S+' "$active_file" 2>/dev/null || true)
+
+  # Validar ANTES de tocar nada: el vault clonado debe traer lo que va a enlazarse.
+  local dst=""
   if [[ -n "$slug" ]]; then
-    local dst="$WORKSPACE_ROOT/.claude/profiles/users/$slug"
-    [[ -d "$dst" && ! -L "$dst" ]] && rm -rf "$dst"
-    create_junction "$VAULT_PATH/profile" "$dst" && junctions=$((junctions+1))
+    dst="$WORKSPACE_ROOT/.claude/profiles/users/$slug"
+    [[ -d "$VAULT_PATH/profile" ]] || { echo "ERROR: vault sin profile/; local intacto."; return 1; }
   fi
-  [[ -d "$WORKSPACE_ROOT/.claude/instincts" && ! -L "$WORKSPACE_ROOT/.claude/instincts" ]] && rm -rf "$WORKSPACE_ROOT/.claude/instincts"
-  create_junction "$VAULT_PATH/instincts" "$WORKSPACE_ROOT/.claude/instincts" && junctions=$((junctions+1))
+  [[ -d "$VAULT_PATH/instincts" ]] || { echo "ERROR: vault sin instincts/; local intacto."; return 1; }
+
+  if [[ -n "$slug" ]]; then
+    _restore_link "$VAULT_PATH/profile" "$dst" && junctions=$((junctions+1)) || return 1
+  fi
+  _restore_link "$VAULT_PATH/instincts" "$WORKSPACE_ROOT/.claude/instincts" && junctions=$((junctions+1)) || return 1
   echo "Restored: $VAULT_PATH | Junctions: $junctions"
+}
+
+# Sustituye un directorio real por el enlace al vault sin perder el original:
+# lo aparta (rename) a <dst>.restore-bak.<pid>, crea el enlace y, si falla,
+# lo devuelve a su sitio. El respaldo se conserva y se informa su ruta.
+_restore_link() {
+  local src="$1" dst="$2" bak=""
+  if [[ -d "$dst" && ! -L "$dst" ]]; then
+    bak="$dst.restore-bak.$$"
+    mv "$dst" "$bak" || { echo "ERROR: no se pudo apartar $dst; intacto."; return 1; }
+  fi
+  if ! create_junction "$src" "$dst" || ! junction_ok "$dst"; then
+    [[ -L "$dst" ]] && command rm -f "$dst"
+    [[ -n "$bak" ]] && mv "$bak" "$dst"
+    echo "ERROR: no se pudo enlazar $dst; original restaurado."
+    return 1
+  fi
+  [[ -n "$bak" ]] && echo "Respaldo del original: $bak"
+  return 0
 }
 
 # ── Export ────────────────────────────────────────────────────────────────────
