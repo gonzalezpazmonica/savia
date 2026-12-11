@@ -87,13 +87,15 @@ Forzar formato: `--format tar-gzip` o `--format memvid`.
 Para uso en travel-pack workflow:
 
 ```bash
-# Pre-travel: backup local
-python3 scripts/memvid-backup.py pack --src ~/.claude/external-memory --out $USB/memory.tar.gz
+# Pre-travel: backup local, cifrado (AES-256) con la passphrase del entorno
+MEMVID_PASSPHRASE='...' python3 scripts/memvid-backup.py pack --src ~/.claude/external-memory --out $USB/memory.enc
 
-# Post-travel: restore en nueva maquina
-python3 scripts/memvid-backup.py verify --src $USB/memory.tar.gz
-python3 scripts/memvid-backup.py restore --src $USB/memory.tar.gz --out ~/.claude/external-memory
+# Post-travel: restore en nueva maquina (a un directorio nuevo o vacio)
+MEMVID_PASSPHRASE='...' python3 scripts/memvid-backup.py verify --src $USB/memory.enc
+MEMVID_PASSPHRASE='...' python3 scripts/memvid-backup.py restore --src $USB/memory.enc --out ~/.claude/external-memory
 ```
+
+`pack` se niega a escribir sin cifrar: exige `MEMVID_PASSPHRASE` o `--allow-plaintext` explicito. `restore` rechaza rutas fuera del destino y enlaces, y no pisa ficheros existentes salvo `--overwrite`.
 
 ## Criterios acceptance SE-041
 

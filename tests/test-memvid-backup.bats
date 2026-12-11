@@ -43,34 +43,34 @@ teardown() {
 # --- Pack ---
 
 @test "pack: creates output file" {
-  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/backup.tar.gz" --json
+  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/backup.tar.gz" --allow-plaintext --json
   [ "$status" -eq 0 ]
   [ -f "$TMPDIR/backup.tar.gz" ]
 }
 
 @test "pack: output contains sha256 hash" {
-  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/backup.tar.gz" --json
+  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/backup.tar.gz" --allow-plaintext --json
   [[ "$output" == *'"sha256"'* ]]
 }
 
 @test "pack: output contains latency_ms" {
-  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/backup.tar.gz" --json
+  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/backup.tar.gz" --allow-plaintext --json
   [[ "$output" == *'"latency_ms"'* ]]
 }
 
 @test "pack: output contains size_bytes" {
-  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/backup.tar.gz" --json
+  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/backup.tar.gz" --allow-plaintext --json
   [[ "$output" == *'"size_bytes"'* ]]
 }
 
 @test "pack: format tar-gzip forced works" {
-  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --format tar-gzip --json
+  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --allow-plaintext --format tar-gzip --json
   [ "$status" -eq 0 ]
   [[ "$output" == *"tar-gzip"* ]]
 }
 
 @test "pack: format auto falls back to tar-gzip when memvid unavailable" {
-  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --format auto --json
+  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --allow-plaintext --format auto --json
   [ "$status" -eq 0 ]
 }
 
@@ -82,20 +82,20 @@ teardown() {
 # --- Verify ---
 
 @test "verify: valid backup returns ok" {
-  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --allow-plaintext --json >/dev/null
   run python3 "$SCRIPT" verify --src "$TMPDIR/b.tar.gz" --json
   [ "$status" -eq 0 ]
   [[ "$output" == *'"ok": true'* ]]
 }
 
 @test "verify: reports sha256" {
-  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --allow-plaintext --json >/dev/null
   run python3 "$SCRIPT" verify --src "$TMPDIR/b.tar.gz" --json
   [[ "$output" == *'"sha256"'* ]]
 }
 
 @test "verify: reports member count" {
-  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --allow-plaintext --json >/dev/null
   run python3 "$SCRIPT" verify --src "$TMPDIR/b.tar.gz" --json
   [[ "$output" == *'"members"'* ]]
 }
@@ -121,14 +121,14 @@ teardown() {
 # --- Restore ---
 
 @test "restore: extracts to output directory" {
-  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --allow-plaintext --json >/dev/null
   run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/restored" --json
   [ "$status" -eq 0 ]
   [ -d "$TMPDIR/restored" ]
 }
 
 @test "restore: reports files_extracted count" {
-  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --allow-plaintext --json >/dev/null
   run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/r" --json
   [[ "$output" == *'"files_extracted"'* ]]
 }
@@ -141,7 +141,7 @@ teardown() {
 # --- Round-trip ---
 
 @test "round-trip: content preserved after pack + restore" {
-  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --allow-plaintext --json >/dev/null
   python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/restored" --json >/dev/null
   # Find engram content
   run grep -l "engram 1" "$TMPDIR/restored"/src/e1.md
@@ -149,9 +149,9 @@ teardown() {
 }
 
 @test "round-trip: sha256 reproducible across 2 packs" {
-  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b1.tar.gz" --json >/dev/null
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b1.tar.gz" --allow-plaintext --json >/dev/null
   sleep 1  # tar may encode mtime
-  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b2.tar.gz" --json >/dev/null
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b2.tar.gz" --allow-plaintext --json >/dev/null
   # SHA may differ due to mtime; but both should be valid
   [ -f "$TMPDIR/b1.tar.gz" ]
   [ -f "$TMPDIR/b2.tar.gz" ]
@@ -236,28 +236,28 @@ teardown() {
 
 @test "edge: empty source directory packs ok" {
   mkdir -p "$TMPDIR/empty-src"
-  run python3 "$SCRIPT" pack --src "$TMPDIR/empty-src" --out "$TMPDIR/e.tar.gz" --json
+  run python3 "$SCRIPT" pack --src "$TMPDIR/empty-src" --out "$TMPDIR/e.tar.gz" --allow-plaintext --json
   [ "$status" -eq 0 ]
 }
 
 @test "edge: large filename boundary accepted" {
   local name="$(python3 -c 'print("a"*100)')"
   echo "content" > "$TMPDIR/src/$name.md"
-  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json
+  run python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --allow-plaintext --json
   [ "$status" -eq 0 ]
 }
 
-@test "edge: zero member tar detected as empty" {
+@test "edge: zero member tar is rejected by verify (auditoría: copia vacía no es válida)" {
   python3 -c "import tarfile; tarfile.open('$TMPDIR/empty.tar.gz','w:gz').close()"
   run python3 "$SCRIPT" verify --src "$TMPDIR/empty.tar.gz" --json
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"members": 0'* ]]
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no data files"* ]]
 }
 
 # --- Isolation ---
 
 @test "isolation: verify does not modify backup file" {
-  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --allow-plaintext --json >/dev/null
   local before=$(md5sum "$TMPDIR/b.tar.gz" | awk '{print $1}')
   python3 "$SCRIPT" verify --src "$TMPDIR/b.tar.gz" --json >/dev/null
   local after=$(md5sum "$TMPDIR/b.tar.gz" | awk '{print $1}')
