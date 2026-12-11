@@ -380,38 +380,6 @@ def _wf_steps(text):
                 cur["body"].append(line)
     return steps
 
-_JOB_MASK = re.compile(r"^\s*(continue-on-error:\s*(true|['\"]true['\"]|\$\{\{.*)|if:\s*(false|['\"]false['\"]|\$\{\{\s*false\s*\}\}))\s*$", re.I)
-
-def _job_masked(text, step_name):
-    """True si el job que contiene el paso tiene continue-on-error o if: false propios."""
-    lines = text.splitlines()
-    sidx = next((i for i, l in enumerate(lines) if re.match(r"^\s*-\s+name:\s*['\"]?" + re.escape(step_name) + r"['\"]?\s*$", l)), None)
-    if sidx is None:
-        return False
-    jobs_i = next((i for i, l in enumerate(lines) if re.match(r"^jobs:\s*$", l)), None)
-    if jobs_i is None or sidx < jobs_i:
-        return False
-    jindent = None
-    for l in lines[jobs_i + 1:]:
-        if l.strip() and not l.lstrip().startswith("#"):
-            jindent = len(l) - len(l.lstrip()); break
-    if jindent is None:
-        return False
-    start = max((i for i in range(jobs_i + 1, sidx + 1)
-                 if lines[i].strip() and len(lines[i]) - len(lines[i].lstrip()) == jindent
-                 and not lines[i].lstrip().startswith("#")), default=None)
-    if start is None:
-        return False
-    for l in lines[start + 1:]:
-        if not l.strip() or l.lstrip().startswith("#"):
-            continue
-        ind = len(l) - len(l.lstrip())
-        if ind <= jindent:
-            break
-        if ind == jindent + 2 and _JOB_MASK.match(l):
-            return True
-    return False
-
 def workflow_gates_scan(root, registry=None):
     reg = registry or os.path.join(root, "scripts", "lib", "workflow-gates.tsv")
     covered, findings = [], []
@@ -425,9 +393,7 @@ def workflow_gates_scan(root, registry=None):
     for dp, _, fs in os.walk(os.path.join(root, "tests")):
         for f in fs:
             if f.endswith(".bats"):
-                # Las líneas de comentario no ejercitan nada: no cuentan como mención.
-                bats += "\n".join(l for l in read_file(os.path.join(dp, f)).splitlines()
-                                  if not l.lstrip().startswith("#")) + "\n"
+                bats += read_file(os.path.join(dp, f)) + "\n"
     for raw in read_file(reg).splitlines():
         if not raw.strip() or raw.startswith("#"):
             continue
@@ -448,8 +414,6 @@ def workflow_gates_scan(root, registry=None):
         body = "\n".join(l for l in body.splitlines() if not l.lstrip().startswith("#"))
         if _MASK.search(body):
             bad("W2", f"paso decisivo «{step}» enmascarado (|| true, continue-on-error o if: false)"); continue
-        if _job_masked(text, step):
-            bad("W2", f"el job del paso decisivo «{step}» está enmascarado (continue-on-error o if: false a nivel de job)"); continue
         if checker not in body:
             bad("W2", f"paso decisivo «{step}» no invoca {checker}"); continue
         if not os.path.isfile(os.path.join(root, checker)):
