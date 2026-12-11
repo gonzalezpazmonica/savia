@@ -50,62 +50,96 @@ check_content() {
   printf '%s\n' "${violations[@]+"${violations[@]}"}"
 }
 
-# ── Helper: scan branch directory ──────────────────────────────────
-scan_branch_dir() {
-  local repo_dir="$1" handle="$2" bdir="$3" label="$4" savia_script
-  savia_script="$(dirname "$0")/savia-branch.sh"
-  [ ! -f "$savia_script" ] && return 0
-  local items
-  items=$(bash "$savia_script" list "$repo_dir" "user/$handle" "$bdir" 2>/dev/null || echo "")
-  while IFS= read -r file; do
-    [ -z "$file" ] && continue
-    file=$(basename "$file")   # list returns paths relative to the branch root
-    local content
-    content=$(bash "$savia_script" read "$repo_dir" "user/$handle" "$bdir/$file" 2>/dev/null || echo "")
+# ── Helper: report violations of one piece of content ──────────────
+# emit_violations <label> <content>  (una línea "label: violación" por hallazgo)
+emit_violations() {
+  local label="$1" content="$2" vlist v
+  vlist=$(check_content "$content")
+  while IFS= read -r v; do
+    [ -n "$v" ] && echo "$label: $v"
+  done <<< "$vlist"
+  return 0
+}
+
+# ── Resolve the exact revision that will be published ──────────────
+# Prefers the local branch (it is what `git push origin user/<handle>`
+# sends), then origin/<branch>. Prints the commit SHA; fails closed.
+resolve_rev() {
+  local repo_dir="$1" handle="$2" rev="${3:-}" sha
+  if [ -n "$rev" ]; then
+    sha=$(git -C "$repo_dir" rev-parse -q --verify "${rev}^{commit}" 2>/dev/null) || return 1
+  else
+    sha=$(git -C "$repo_dir" rev-parse -q --verify "refs/heads/user/${handle}^{commit}" 2>/dev/null) \
+      || sha=$(git -C "$repo_dir" rev-parse -q --verify "refs/remotes/origin/user/${handle}^{commit}" 2>/dev/null) \
+      || return 1
+  fi
+  printf '%s\n' "$sha"
+}
+
+# ── Scan the whole versioned tree of a revision ────────────────────
+# Every file of the tree (inbox/read, outbox, flow, private, documents...),
+# not a fixed list of directories; an unreadable blob is a violation.
+scan_rev_tree() {
+  local repo_dir="$1" sha="$2" path content
+  while IFS= read -r -d '' path; do
+    if ! content=$(git -C "$repo_dir" cat-file blob "${sha}:${path}" 2>/dev/null); then
+      echo "Unreadable: $path: no se pudo leer el contenido"
+      continue
+    fi
     [ -z "$content" ] && continue
-    local vlist=$(check_content "$content")
-    while IFS= read -r v; do
-      [ -n "$v" ] && echo "$label $file: $v"
-    done <<< "$vlist"
-  done <<< "$items"
+    emit_violations "File $path" "$content"
+  done < <(git -C "$repo_dir" ls-tree -r -z --name-only "$sha")
+}
+
+# ── Scan lines added by commits that are not on origin yet ─────────
+# A secret added and removed again before publishing still travels in history.
+scan_unpublished_history() {
+  local repo_dir="$1" handle="$2" sha="$3" range added
+  if git -C "$repo_dir" rev-parse -q --verify "refs/remotes/origin/user/${handle}" >/dev/null 2>&1; then
+    range="refs/remotes/origin/user/${handle}..${sha}"
+  else
+    range="$sha"
+  fi
+  added=$(git -C "$repo_dir" log -p --format= "$range" 2>/dev/null | grep '^+' | grep -v '^+++' || true)
+  [ -n "$added" ] && emit_violations "History" "$added"
+  return 0
 }
 
 # ── Scan staged files and user branch content ──────────────────────
 do_scan() {
-  local repo_dir="${1:?Uso: privacy-check-company.sh <repo_dir> [handle]}"
-  local handle="${2:-}"
+  local repo_dir="${1:?Uso: privacy-check-company.sh <repo_dir> <handle> [rev]}"
+  local handle="${2:-}" rev="${3:-}"
   [ ! -d "$repo_dir/.git" ] && { log_error "Not a git repo: $repo_dir"; return 1; }
   [ -z "$handle" ] && { log_error "Handle required"; return 1; }
 
-  log_info "Scanning user branch and staged changes..."
+  local sha
+  sha=$(resolve_rev "$repo_dir" "$handle" "$rev") \
+    || { log_error "No se encuentra user/$handle (local ni origin): no se puede verificar, se bloquea"; return 1; }
+
+  log_info "Scanning user/$handle @ ${sha:0:12} (whole tree + unpublished history)..."
 
   # Staged changes only matter when the checkout is on a pushable branch.
   # Messaging writes through temporary worktrees, so the clone normally
   # stays on main: then only the branch contents below are scanned.
   local current_branch
   current_branch=$(git -C "$repo_dir" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
-  local all_violations=()
-  local staged_diff=""
+  local all_violations=() staged_diff="" added_lines v
   if [ "$current_branch" = "user/$handle" ] || [ "$current_branch" = "exchange" ]; then
     staged_diff=$(git -C "$repo_dir" diff --cached 2>/dev/null || true)
   fi
   if [ -n "$staged_diff" ]; then
-    local added_lines=$(echo "$staged_diff" | grep '^+' | grep -v '^\+\+\+' || true)
-    if [ -n "$added_lines" ]; then
-      local vlist=$(check_content "$added_lines")
-      while IFS= read -r v; do
-        [ -n "$v" ] && all_violations+=("Staged: $v")
-      done <<< "$vlist"
-    fi
+    added_lines=$(echo "$staged_diff" | grep '^+' | grep -v '^\+\+\+' || true)
+    [ -n "$added_lines" ] && while IFS= read -r v; do
+      [ -n "$v" ] && all_violations+=("$v")
+    done < <(emit_violations "Staged" "$added_lines")
   fi
 
-  # Scan user branch directories
-  while IFS= read -r violation; do
-    [ -n "$violation" ] && all_violations+=("$violation")
-  done < <(scan_branch_dir "$repo_dir" "$handle" "inbox/unread" "Message")
-  while IFS= read -r violation; do
-    [ -n "$violation" ] && all_violations+=("$violation")
-  done < <(scan_branch_dir "$repo_dir" "$handle" "documents" "Document")
+  while IFS= read -r v; do
+    [ -n "$v" ] && all_violations+=("$v")
+  done < <(scan_rev_tree "$repo_dir" "$sha")
+  while IFS= read -r v; do
+    [ -n "$v" ] && all_violations+=("$v")
+  done < <(scan_unpublished_history "$repo_dir" "$handle" "$sha")
 
   # Report violations
   if [ ${#all_violations[@]} -gt 0 ]; then
@@ -139,7 +173,7 @@ main() {
     help|--help|-h)
       echo "privacy-check-company.sh — Privacy filter for company repo"
       echo ""
-      echo "Uso: bash scripts/privacy-check-company.sh <repo_dir> <handle>"
+      echo "Uso: bash scripts/privacy-check-company.sh <repo_dir> <handle> [rev]"
       echo "     bash scripts/privacy-check-company.sh --stdin < message.md"
       echo ""
       echo "Scans staged changes and personal folders for secrets/private data."

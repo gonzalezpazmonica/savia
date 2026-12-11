@@ -8,6 +8,23 @@ do_init() {
   local org_name="${2:?Falta org_name}"
   local admin_handle="${3:?Falta admin_handle}"
 
+  # El checkout puede venir de un repo ajeno: ninguna ruta que vayamos a
+  # escribir puede ser (ni pasar por) un enlace simbólico.
+  require_safe_id "$admin_handle" || { log_error "admin_handle no válido"; return 1; }
+  mkdir -p "$repo_dir"
+  local rel
+  for rel in README.md CHANGELOG.md CODEOWNERS directory.md .gitignore \
+      company company/identity.md company/org-chart.md company/holidays.md company/conventions.md \
+      company/identity company/org-chart company/holidays company/conventions company/rules \
+      company/resources company/projects company/inbox .savia-index .savia-index/.gitkeep \
+      .github .github/PULL_REQUEST_TEMPLATE.md pubkeys; do
+    require_no_symlink "$repo_dir" "$rel" \
+      || { log_error "Ruta con enlace simbólico en el repo, se rechaza: $rel"; return 1; }
+  done
+
+  # El repo debe existir antes de crear ramas huérfanas (ensure-orphan lo necesita)
+  [ -d "$repo_dir/.git" ] || git -C "$repo_dir" init -q 2>/dev/null || { log_error "git init falló en $repo_dir"; return 1; }
+
   # Main branch structure only: company, pubkeys, .savia-index, .github, top-level files
   mkdir -p "$repo_dir"/{company/{identity,org-chart,holidays,conventions,rules,resources,projects,inbox},.savia-index,.github,pubkeys}
 

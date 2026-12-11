@@ -122,13 +122,21 @@ _branch_cleanup() {
 
 _apply_write() {
   local filepath="$1" content="$2"
+  # La rama puede traer enlaces simbólicos (versionados por otra persona):
+  # escribir a través de uno saca la escritura del worktree.
+  require_no_symlink "$PWD" "$filepath" \
+    || { echo "savia-branch: ruta no permitida (enlace simbólico, '..' o absoluta): $filepath" >&2; return 1; }
   mkdir -p "$(dirname "$filepath")"
   printf '%s\n' "$content" > "$filepath"
   git add -- "$filepath"
 }
 
 _apply_move() {
-  local src="$1" dst="$2"
+  local src="$1" dst="$2" p
+  for p in "$src" "$dst"; do
+    require_no_symlink "$PWD" "$p" \
+      || { echo "savia-branch: ruta no permitida (enlace simbólico, '..' o absoluta): $p" >&2; return 1; }
+  done
   if [ ! -e "$src" ]; then
     echo "savia-branch: $src does not exist" >&2
     return 1
@@ -181,29 +189,20 @@ do_ensure_orphan() {
     fi
     return 0
   fi
-  local wtdir
-  wtdir=$(mktemp -d)
-  trap "rm -rf '$wtdir'" RETURN
-  git -C "$repo_dir" worktree add --detach "$wtdir" 2>/dev/null || {
-    # Fallback: if no commits yet, init in place
-    cd "$wtdir"
-    git init && git remote add origin "$(git -C "$repo_dir" remote get-url origin)"
-  }
-  cd "$wtdir"
-  git checkout --orphan "$branch"
-  git rm -rf . 2>/dev/null || true
-  echo "# $branch" > README.md
-  mkdir -p .gitkeep 2>/dev/null || true
-  git add README.md
-  git commit -q -m "$msg"
-  if [ "$has_remote" -eq 1 ] && ! git push -q origin "$branch"; then
+  # Rama huérfana por plumbing: no necesita commits previos ni worktree.
+  # Con el repo recién inicializado `worktree add` fallaba y el respaldo
+  # consultaba el remote de un repo inexistente (exit 128, audit 2026-12-11).
+  local blob tree newc
+  blob=$(printf '# %s\n' "$branch" | git -C "$repo_dir" hash-object -w --stdin) \
+    && tree=$(printf '100644 blob %s\tREADME.md\n' "$blob" | git -C "$repo_dir" mktree) \
+    && newc=$(git -C "$repo_dir" commit-tree "$tree" -m "$msg") \
+    && git -C "$repo_dir" update-ref "refs/heads/${branch}" "$newc" \
+    || { echo "savia-branch: cannot create orphan branch $branch" >&2; return 1; }
+  if [ "$has_remote" -eq 1 ] \
+    && ! git -C "$repo_dir" push -q origin "refs/heads/${branch}:refs/heads/${branch}"; then
     echo "savia-branch: push of $branch failed" >&2
-    cd "$repo_dir"
-    git -C "$repo_dir" worktree remove --force "$wtdir" 2>/dev/null || rm -rf "$wtdir"
     return 1
   fi
-  cd "$repo_dir"
-  git -C "$repo_dir" worktree remove "$wtdir" 2>/dev/null || rm -rf "$wtdir"
   git -C "$repo_dir" fetch origin "$branch" 2>/dev/null || true
 }
 
