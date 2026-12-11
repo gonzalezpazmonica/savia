@@ -45,6 +45,10 @@ get_team() {
 # ── Validate project exists ────────────────────────────────────────
 validate_project() {
   local repo_dir="$1" project="$2"
+  if ! require_safe_id "$project"; then
+    log_error "Nombre de proyecto invalido: '$project'"
+    return 1
+  fi
   if [ ! -d "$repo_dir/projects/$project" ]; then
     log_error "Project '$project' not found in company repo."
     log_info "Available projects:"
@@ -64,7 +68,11 @@ do_sprint_start() {
   local project="${1:?}" name="${2:?}" goal="${3:?}" start="${4:?}" end="${5:?}"
   local repo_dir; repo_dir=$(get_repo)
   local team; team=$(get_team)
-  validate_project "$repo_dir" "$project"
+  validate_project "$repo_dir" "$project" || return 1
+  if ! require_safe_id "$name"; then
+    log_error "Nombre de sprint invalido: '$name'"
+    return 1
+  fi
   do_ensure_orphan "$repo_dir" "team/$team" "init: team/$team" >/dev/null 2>&1
   local sprint_path="projects/$project/sprints/${name}/sprint.md"
   local sprint_content="---
@@ -130,7 +138,7 @@ main() {
   case "$cmd" in
     create-pbi)    do_create_pbi "$@" ;;
     assign)        do_assign "$@" ;;
-    move)          do_move "$@" ;;
+    move)          do_move_pbi "$@" ;;
     log-time)      do_log_time "$@" ;;
     sprint-start)  do_sprint_start "$@" ;;
     sprint-close)  do_sprint_close "$@" ;;

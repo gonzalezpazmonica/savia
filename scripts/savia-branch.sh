@@ -120,8 +120,25 @@ _branch_cleanup() {
   git -C "$1" worktree prune >/dev/null 2>&1 || true   # best effort
 }
 
+# Rechaza rutas que saldrian de la raiz del worktree (cwd): absolutas, con
+# componentes `..`, o que atraviesan un enlace simbolico hacia fuera. Se
+# comprueba ANTES de mkdir/escribir: git add valida demasiado tarde.
+_path_inside_root() {
+  local filepath="$1" root
+  case "$filepath" in
+    ""|/*|..|../*|*/..|*/../*)
+      echo "savia-branch: ruta fuera del worktree rechazada: $filepath" >&2; return 1 ;;
+  esac
+  root=$(pwd -P) || return 1
+  # realpath -m sigue los enlaces simbolicos existentes: uno que apunte fuera
+  # (en un directorio intermedio o en el propio fichero) queda fuera de root.
+  require_contained "$root" "$root/$filepath" \
+    || { echo "savia-branch: ruta fuera del worktree rechazada: $filepath" >&2; return 1; }
+}
+
 _apply_write() {
   local filepath="$1" content="$2"
+  _path_inside_root "$filepath" || return 1
   mkdir -p "$(dirname "$filepath")"
   printf '%s\n' "$content" > "$filepath"
   git add -- "$filepath"
