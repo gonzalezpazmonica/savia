@@ -202,7 +202,15 @@ g3_neg() {
 @test "G3 s7: acceso a stdin construido con vars() y concatenacion de cadenas" {
   g3_neg "'import sys; s=sys; exec(vars(s)[\"std\"+\"in\"].read())'"
 }
-@test "G3 s8: os.execvp reemplaza el proceso y hereda stdin" {
+@test "G3 s7b: vars() sin exec ni eval tambien se marca (acceso dinamico a stdin)" {
+  g3_neg "'import sys; s=vars(sys)[\"std\"+\"in\"]; print(s.read())'"
+}
+@test "G3 f3: la clave 'subsystem' tiene system dentro de otra palabra y no se marca" {
+  mk a.sh "curl -s https://example.test/x | python3 -c 'import sys,json; print(json.load(sys.stdin)[\"subsystem\"])'"
+  check
+  [ "$status" -eq 0 ]
+}
+@test "G3 s8:os.execvp reemplaza el proceso y hereda stdin" {
   g3_neg "'import os; os.execvp(\"sh\", [\"sh\"])'"
 }
 @test "G3 f1: la clave 'execution' leida con json.load no es una primitiva de ejecucion" {
