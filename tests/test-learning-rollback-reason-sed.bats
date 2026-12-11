@@ -52,3 +52,25 @@ teardown() {
   grep -q '^provenance: INFERRED$' "$F"
   [ "$(grep -c '^tombstone:' "$F")" -eq 1 ]
 }
+
+@test "reason con byte no UTF-8 no deja el fichero truncado" {
+  ANTES="$(wc -c < "$F")"
+  run bash "$RB" --file "$F" --no-git --reason $'bad\xffbyte' --ledger "$TMPD/rb.jsonl"
+  # o se escribe (0) o se rechaza antes de tocar nada (2); nunca 3 con el fichero vacio
+  [ "$(wc -c < "$F")" -gt 0 ]
+  if [ "$status" -ne 0 ]; then
+    [ "$(wc -c < "$F")" -eq "$ANTES" ]
+    grep -q '^lifecycle: active$' "$F"
+  else
+    grep -q '^lifecycle: proposed$' "$F"
+  fi
+}
+
+@test "linea 'lifecycle:' sin espacio no se reescribe (mismo prefijo que el sed original)" {
+  printf -- '---\nid: LP-X\nprovenance:human\nlifecycle:active\nlifecycle: active\n---\n' > "$F"
+  run bash "$RB" --file "$F" --no-git --reason 'x' --ledger "$TMPD/rb.jsonl"
+  [ "$status" -eq 0 ]
+  grep -q '^lifecycle:active$' "$F"
+  grep -q '^provenance:human$' "$F"
+  grep -q '^lifecycle: proposed$' "$F"
+}
