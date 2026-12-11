@@ -84,8 +84,8 @@ for w in $(seq 0 $((WAVE_COUNT - 1))); do
       '.tasks[] | select(.id==$id) | .timeout_seconds // $d' "$GRAPH_FILE" | tr -d '\r')
     TMOS[$tid]="$TMO"
     TMPF=$(mktemp); TMPS[$tid]="$TMPF"; STARTS[$tid]=$SECONDS
-    if [[ -n "$TIMEOUT_CMD" ]]; then $TIMEOUT_CMD -k "$KILL_AFTER" "$TMO" bash -c "set -o pipefail; $CMD" >"$TMPF" 2>&1 </dev/null &
-    else bash -c "set -o pipefail; $CMD" >"$TMPF" 2>&1 </dev/null & fi
+    # SHELLOPTS=pipefail: el bash hijo hereda pipefail sin alterar el argv de la tarea.
+    env SHELLOPTS=pipefail $TIMEOUT_CMD -k "$KILL_AFTER" "$TMO" bash -c "$CMD" >"$TMPF" 2>&1 </dev/null &
     PIDS[$tid]=$!
   done
   for tid in "${WAVE_IDS[@]}"; do
