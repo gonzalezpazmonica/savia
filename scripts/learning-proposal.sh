@@ -31,6 +31,8 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=lib/path-contain.sh
+source "$SCRIPT_DIR/lib/path-contain.sh"
 
 ORIGIN=""
 EVIDENCE=""
@@ -67,7 +69,8 @@ while [[ $# -gt 0 ]]; do
     --output-dir) OUTPUT_DIR="$2"; shift 2 ;;
     --graph-index) GRAPH_INDEX="$2"; shift 2 ;;
     --persist) PERSIST=true; shift ;;
-    --id) FORCE_ID="${2-}"; ID_GIVEN=true; shift 2 ;;
+    --id) [[ $# -ge 2 ]] || { echo "ERROR: --id requiere valor" >&2; exit 2; }
+          FORCE_ID="$2"; ID_GIVEN=true; shift 2 ;;
     --when) WHEN="$2"; shift 2 ;;
     --confidence) CONFIDENCE="$2"; shift 2 ;;
     -h|--help) usage ;;
@@ -145,8 +148,8 @@ fi
 
 # ── IDs ──
 if $ID_GIVEN; then
-  # Lista blanca como componente de ruta: sin separadores, sin '..', sin punto inicial.
-  if [[ ! "$FORCE_ID" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ || "$FORCE_ID" == *..* ]]; then
+  # Lista blanca como componente de ruta (helper L13) y, además, sin punto inicial.
+  if ! require_safe_id "$FORCE_ID" || [[ "$FORCE_ID" == .* ]]; then
     echo "ERROR: --id inválido (permitido: [A-Za-z0-9._-], sin '..', sin punto inicial)" >&2
     exit 2
   fi
@@ -159,7 +162,8 @@ mkdir -p "$OUTPUT_DIR"
 FILE="$OUTPUT_DIR/$ID.md"
 # Contención: el destino no puede ser un enlace simbólico ni resolverse fuera de OUTPUT_DIR.
 OUT_REAL="$(cd "$OUTPUT_DIR" && pwd -P)"
-if [[ -L "$FILE" || "$(dirname "$(realpath -m "$FILE")")" != "$OUT_REAL" ]]; then
+if [[ -L "$FILE" ]] || ! require_contained "$OUT_REAL" "$FILE" \
+   || [[ "$(dirname "$(realpath -m "$FILE")")" != "$OUT_REAL" ]]; then
   echo "ERROR: la ruta de la propuesta sale de $OUTPUT_DIR" >&2
   exit 2
 fi
