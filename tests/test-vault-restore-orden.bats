@@ -9,6 +9,8 @@ setup() {
   WS="$T/ws"
   mkdir -p "$WS/scripts" "$WS/.claude/profiles/users/alice" "$WS/.claude/instincts"
   cp "$REPO/scripts/vault.sh" "$REPO/scripts/vault-ops.sh" "$WS/scripts/"
+  mkdir -p "$WS/scripts/lib"
+  cp "$REPO/scripts/lib/path-contain.sh" "$REPO/scripts/lib/safe_rmtree.py" "$WS/scripts/lib/"
   printf 'active_slug: alice\n' > "$WS/.claude/profiles/active-user.md"
   echo "perfil-local" > "$WS/.claude/profiles/users/alice/profile.md"
   echo "instinto-local" > "$WS/.claude/instincts/i.md"

@@ -5,4 +5,4 @@ section: Fixed
 
 ### Fixed
 
-- `vault-restore` (`scripts/vault-ops.sh`, auditoría externa de Codex, P1): borraba perfil e `instincts` locales antes de comprobar que podía reemplazarlos. Ahora aborta si el clon falla o no trae `profile/` e `instincts/`, aparta el original por rename a `<dir>.restore-bak.<pid>` (se conserva y se informa), crea el enlace y, si falla, devuelve el original a su sitio.
+- `vault-restore` (`scripts/vault-ops.sh`, auditoría externa de Codex, P1): borraba perfil e `instincts` locales antes de comprobar que podía reemplazarlos. Ahora clona a un temporal y solo lo coloca si trae `profile/` e `instincts/` (un clon inválido se retira y no bloquea el reintento), aparta los originales a `<vault>.restore-bak.<pid>/` (fuera del repo, se informa la ruta) y crea los enlaces. Si falla cualquier paso se deshace todo, incluido el perfil ya enlazado, y un enlace previo en el destino nunca se borra.

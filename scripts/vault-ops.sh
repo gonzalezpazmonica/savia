@@ -113,50 +113,81 @@ do_status() {
 }
 
 # ── Restore ───────────────────────────────────────────────────────────────────
+# Orden: clonar a un temporal hermano, validar, moverlo a $VAULT_PATH y solo
+# entonces apartar perfil e instincts y enlazarlos. Si cualquier paso falla se
+# deshacen los enlaces y apartados hechos y se retira el clon: el local
+# queda como estaba y el reintento no choca con "Vault exists".
+_RB_NAMES=(); _RB_DSTS=(); _RB_DIR=""
+
 do_restore() {
   local remote_url="${1:-}"
   [[ -z "$remote_url" ]] && { echo "Usage: vault.sh restore <url>"; return 1; }
   vault_exists && { echo "ERROR: Vault exists. Remove first."; return 1; }
+  [[ -e "$VAULT_PATH" ]] && { echo "ERROR: $VAULT_PATH exists. Remove first."; return 1; }
 
   mkdir -p "$(dirname "$VAULT_PATH")"
-  git clone "$remote_url" "$VAULT_PATH" 2>&1 || { echo "ERROR: clone failed; nothing replaced."; return 1; }
+  local tmp="$VAULT_PATH.tmp.$$"
+  git clone "$remote_url" "$tmp" 2>&1 || { _rb_rm "$tmp"; echo "ERROR: clone failed; nothing replaced."; return 1; }
 
   local slug="" junctions=0
   local active_file="$WORKSPACE_ROOT/.claude/profiles/active-user.md"
   [[ -f "$active_file" ]] && slug=$(grep -oP 'active_slug:\s*\K\S+' "$active_file" 2>/dev/null || true)
 
-  # Validar ANTES de tocar nada: el vault clonado debe traer lo que va a enlazarse.
-  local dst=""
-  if [[ -n "$slug" ]]; then
-    dst="$WORKSPACE_ROOT/.claude/profiles/users/$slug"
-    [[ -d "$VAULT_PATH/profile" ]] || { echo "ERROR: vault sin profile/; local intacto."; return 1; }
+  # Validar ANTES de tocar nada: el clon debe traer lo que va a enlazarse.
+  if [[ -n "$slug" && ! -d "$tmp/profile" ]]; then
+    _rb_rm "$tmp"; echo "ERROR: vault sin profile/; local intacto, clon retirado."; return 1
   fi
-  [[ -d "$VAULT_PATH/instincts" ]] || { echo "ERROR: vault sin instincts/; local intacto."; return 1; }
+  if [[ ! -d "$tmp/instincts" ]]; then
+    _rb_rm "$tmp"; echo "ERROR: vault sin instincts/; local intacto, clon retirado."; return 1
+  fi
+  mv "$tmp" "$VAULT_PATH" || { _rb_rm "$tmp"; echo "ERROR: no se pudo colocar el vault."; return 1; }
 
+  # Las copias van FUERA del repo (junto al vault): son datos N3.
+  _RB_NAMES=(); _RB_DSTS=(); _RB_DIR="$VAULT_PATH.restore-bak.$$"
   if [[ -n "$slug" ]]; then
-    _restore_link "$VAULT_PATH/profile" "$dst" && junctions=$((junctions+1)) || return 1
+    _restore_link "$VAULT_PATH/profile" "$WORKSPACE_ROOT/.claude/profiles/users/$slug" profile \
+      && junctions=$((junctions+1)) || { _restore_abort; return 1; }
   fi
-  _restore_link "$VAULT_PATH/instincts" "$WORKSPACE_ROOT/.claude/instincts" && junctions=$((junctions+1)) || return 1
+  _restore_link "$VAULT_PATH/instincts" "$WORKSPACE_ROOT/.claude/instincts" instincts \
+    && junctions=$((junctions+1)) || { _restore_abort; return 1; }
+  [[ -d "$_RB_DIR" ]] && echo "Respaldo del original: $_RB_DIR"
   echo "Restored: $VAULT_PATH | Junctions: $junctions"
 }
 
-# Sustituye un directorio real por el enlace al vault sin perder el original:
-# lo aparta (rename) a <dst>.restore-bak.<pid>, crea el enlace y, si falla,
-# lo devuelve a su sitio. El respaldo se conserva y se informa su ruta.
+# Aparta lo que haya en $dst (directorio o enlace) a $_RB_DIR/<name> y crea el
+# enlace. Registra el paso para poder deshacerlo.
 _restore_link() {
-  local src="$1" dst="$2" bak=""
-  if [[ -d "$dst" && ! -L "$dst" ]]; then
-    bak="$dst.restore-bak.$$"
-    mv "$dst" "$bak" || { echo "ERROR: no se pudo apartar $dst; intacto."; return 1; }
+  local src="$1" dst="$2" name="$3"
+  _RB_NAMES+=("$name"); _RB_DSTS+=("$dst")
+  if [[ -e "$dst" || -L "$dst" ]]; then
+    mkdir -p "$_RB_DIR" && mv "$dst" "$_RB_DIR/$name" || { echo "ERROR: no se pudo apartar $dst; intacto."; return 1; }
   fi
   if ! create_junction "$src" "$dst" || ! junction_ok "$dst"; then
-    [[ -L "$dst" ]] && command rm -f "$dst"
-    [[ -n "$bak" ]] && mv "$bak" "$dst"
-    echo "ERROR: no se pudo enlazar $dst; original restaurado."
+    echo "ERROR: no se pudo enlazar $dst."
     return 1
   fi
-  [[ -n "$bak" ]] && echo "Respaldo del original: $bak"
   return 0
+}
+
+# Deshace en orden inverso: quita los enlaces creados aqui, devuelve los
+# originales a su sitio y retira el clon.
+_restore_abort() {
+  local i dst name
+  for ((i=${#_RB_NAMES[@]}-1; i>=0; i--)); do
+    name="${_RB_NAMES[$i]}"; dst="${_RB_DSTS[$i]}"
+    [[ -L "$dst" ]] && command rm -f "$dst"
+    if [[ -e "$_RB_DIR/$name" || -L "$_RB_DIR/$name" ]]; then mv "$_RB_DIR/$name" "$dst"; fi
+  done
+  rmdir "$_RB_DIR" 2>/dev/null || true
+  _rb_rm "$VAULT_PATH"
+  echo "Restore deshecho: originales restaurados, clon retirado."
+}
+
+# Borrado recursivo contenido (L13): solo bajo el directorio padre del vault.
+_rb_rm() {
+  # shellcheck source=lib/path-contain.sh
+  source "$(dirname -- "${BASH_SOURCE[0]}")/lib/path-contain.sh"
+  safe_rm_rf "$(dirname -- "$VAULT_PATH")" "$1" || echo "WARNING: no se pudo retirar $1; retíralo a mano."
 }
 
 # ── Export ────────────────────────────────────────────────────────────────────
