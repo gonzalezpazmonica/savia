@@ -38,7 +38,8 @@ done
 
 # ── Parse claims and validate every receipt ──────────────────────────────────
 # A claim is verified only if its receipts: block holds >=1 receipt and every
-# receipt is valid (file: path + line in range + existing sha; spec exists;
+# receipt is valid (file: path + line in range + existing sha; spec exists; test/decision
+# files exist under the root; url is http(s) with ISO accessed date;
 # commit exists; ...). Empty/invalid blocks are broken, never verified.
 # Parsing lives in a python3 helper (YAML-lite, stdlib only).
 
@@ -50,13 +51,15 @@ declare -a BROKEN_LIST=()
 declare -a UNVERIFIED_LIST=()
 
 PARSE_OUT=$(python3 -I - "$INPUT_FILE" "$REPO_ROOT" <<'PYEOF'
-import os, re, subprocess, sys
+import datetime, os, re, subprocess, sys
 
 CLAIM_RE = re.compile(r'^\s*claim:\s')
 RECEIPTS_RE = re.compile(r'^(\s*)receipts:\s*$')
 ENTRY_RE = re.compile(r'^\s*-\s+([A-Za-z_]+):\s*(.*)$')
 FIELD_RE = re.compile(r'^\s+([A-Za-z_]+):\s*(.*)$')
 SHA_RE = re.compile(r'^[0-9a-fA-F]{7,40}$')
+URL_RE = re.compile(r'^https?://\S+$')
+DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 KEYS = {'file', 'spec', 'decision', 'commit', 'pr', 'test', 'url'}
 
 def clean(v):
@@ -69,6 +72,10 @@ def git_has_commit(root, sha):
         return r.returncode == 0
     except Exception:
         return False
+
+def under_root(root, path):
+    full = os.path.realpath(os.path.join(root, path))
+    return full.startswith(os.path.realpath(root) + os.sep) and os.path.isfile(full)
 
 def check_entry(entry, root):
     kind = entry['_kind']
@@ -106,6 +113,26 @@ def check_entry(entry, root):
     elif kind == 'pr':
         if not val.lstrip('#').isdigit():
             return f'invalid pr: {val}'
+    elif kind == 'test':
+        # test: path[:case] — fichero existente bajo la raíz (mismo control que file)
+        path = val.split()[0].split(':')[0]
+        if not under_root(root, path):
+            return f'test not found: {path}'
+    elif kind == 'decision':
+        # decision: fichero#ancla — el fichero debe existir; el ancla es opcional
+        path = val.split()[0].split('#')[0]
+        if not path or not under_root(root, path):
+            return f'decision file not found: {path}'
+    elif kind == 'url':
+        if not URL_RE.match(val.split()[0]):
+            return f'invalid url: {val}'
+        acc = clean(entry.get('accessed', ''))
+        if not DATE_RE.match(acc):
+            return f'url receipt without valid accessed date: {val}'
+        try:
+            datetime.date.fromisoformat(acc)
+        except ValueError:
+            return f'url receipt without valid accessed date: {val}'
     return None
 
 path, root = sys.argv[1], sys.argv[2]
@@ -117,6 +144,10 @@ for n, start in enumerate(claim_idx):
     end = claim_idx[n + 1] if n + 1 < len(claim_idx) else len(lines)
     rec_i = None
     for j in range(start + 1, end):
+        # El bloque receipts: debe seguir a su afirmación: un encabezado corta
+        # la búsqueda (otra sección ya no pertenece a esta afirmación).
+        if lines[j].lstrip().startswith('#'):
+            break
         m = RECEIPTS_RE.match(lines[j])
         if m:
             rec_i, rec_indent = j, len(m.group(1))
