@@ -257,12 +257,24 @@ if command -v python3 >/dev/null 2>&1; then
 import json, sys, re
 
 raw = sys.argv[1]
-m = re.search(r'\{[^{}]*\"decision\"[^{}]*\}', raw, re.DOTALL)
+decisions = set()
+first = None
+for m in re.finditer(r'\{[^{}]*\"decision\"[^{}]*\}', raw, re.DOTALL):
+    try:
+        obj = json.loads(m.group())
+    except Exception:
+        decisions.add(None)  # objeto roto: ninguna decision es fiable
+        continue
+    decisions.add(obj.get('decision'))
+    if first is None:
+        first = obj
 try:
-    obj = json.loads(m.group())
-    d = obj.get('decision')
-    if d in ('allow', 'deny'):
-        r = str(obj.get('reason', 'agent_response')).replace('|', ' ').replace('\"', ' ').replace('\\\\', ' ')
+    d = first.get('decision') if first else None
+    # decisiones contradictorias (p. ej. un objeto citado del input) -> deny
+    if d in ('allow', 'deny') and decisions == {d}:
+        r = str(first.get('reason', 'agent_response'))
+        r = ''.join(' ' if (ord(c) < 32 or ord(c) == 127) else c for c in r)
+        r = r.replace('|', ' ').replace('\"', ' ').replace('\\\\', ' ')
         print(d + '||' + r)
         sys.exit(0)
 except Exception:

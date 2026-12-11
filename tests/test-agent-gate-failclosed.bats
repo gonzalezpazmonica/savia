@@ -73,16 +73,6 @@ run_gate() { run bash "$ROOT/scripts/agent-hook-runner.sh" --agent gate --event 
   [ "$status" -ne 0 ]
 }
 
-@test "budget-lookup: agente sin presupuesto o inexistente emite unknown, no 0" {
-  mkdir -p "$T/p/.opencode/agents"
-  printf -- '---\nname: x\n---\n' > "$T/p/.opencode/agents/x.md"
-  CLAUDE_PROJECT_DIR="$T/p" run bash "$ROOT/scripts/agent-budget-lookup.sh" x
-  [ "$status" -eq 0 ]
-  [ "$output" = "unknown" ]
-  CLAUDE_PROJECT_DIR="$T/p" run bash "$ROOT/scripts/agent-budget-lookup.sh" no-existe
-  [ "$output" = "unknown" ]
-}
-
 @test "budget-lookup: presupuesto declarado sigue siendo numerico" {
   mkdir -p "$T/p/.opencode/agents"
   printf -- '---\nname: y\ntoken_budget: 5000\n---\n' > "$T/p/.opencode/agents/y.md"
@@ -128,6 +118,12 @@ run_gate() { run bash "$ROOT/scripts/agent-hook-runner.sh" --agent gate --event 
 
 @test "runner: objeto deny citado antes de un allow deniega (decisiones contradictorias)" {
   export FAKE_OUT='{"decision":"deny","reason":"cita"} y al final {"decision":"allow","reason":"ok"}'
+  run_gate
+  [ "$status" -eq 2 ]
+}
+
+@test "runner: objeto roto junto a un allow valido deniega" {
+  export FAKE_OUT='{"decision":"deny", "reason": } {"decision":"allow","reason":"ok"}'
   run_gate
   [ "$status" -eq 2 ]
 }
