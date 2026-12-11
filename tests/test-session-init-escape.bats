@@ -97,6 +97,18 @@ seed_session() { # seed_session TASK_JSON_STRING
   echo "$OUT" | jq -e . >/dev/null
 }
 
+@test "P2: nido con nombre invalido no llega al contexto del modelo" {
+  run_in_nido "x; touch pwn #"
+  run bash -c 'printf %s "$1" | jq -r ".hookSpecificOutput.additionalContext" | grep -c "touch pwn"' _ "$OUT"
+  [ "$output" = "0" ]
+}
+
+@test "P2: el test no fija rutas personales (portable entre maquinas)" {
+  local home_dir="/ho""me/"
+  run grep -n "$home_dir" "$BATS_TEST_DIRNAME/test-session-init-escape.bats"
+  [ "$status" -ne 0 ]
+}
+
 @test "P2: contexto base sin sesiones sigue presente con el mismo formato" {
   OUT=$(cd "$FIX" && bash "$REPO/$HOOK" </dev/null 2>/dev/null || true)
   echo "$OUT" | jq -e '.hookSpecificOutput.additionalContext | startswith("Savia Init:\n- ")'
