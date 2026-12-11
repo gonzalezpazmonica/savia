@@ -44,6 +44,23 @@ crear() {
   [ -f "$TMPD/base/docs/learning-proposals/LP-20261211-abc.1_x.md" ]
 }
 
+@test "--id sin valor al final es error de uso y no se cuelga (P1-1)" {
+  run timeout 5 bash "$LP" --origin "origen" --evidence "$TMPD/ev.md" --diagnosis "diag" \
+    --change "cambio" --target criterio \
+    --output-dir "$TMPD/base/docs/learning-proposals" --id
+  [ "$status" -eq 2 ]
+  [ -z "$(ls "$TMPD/base/docs/learning-proposals")" ]
+}
+
+@test "id que es enlace simbólico hacia otra propuesta del mismo directorio no la sobrescribe (P2-1)" {
+  d="$TMPD/base/docs/learning-proposals"
+  printf 'original\n' > "$d/otra.md"
+  ln -s "$d/otra.md" "$d/LP-enlace.md"
+  run crear --id "LP-enlace"
+  [ "$status" -eq 2 ]
+  [ "$(cat "$d/otra.md")" = "original" ]
+}
+
 @test "id que es enlace simbólico preexistente hacia fuera no se escribe" {
   ln -s "$TMPD/fuera.md" "$TMPD/base/docs/learning-proposals/LP-enlace.md"
   run crear --id "LP-enlace"
