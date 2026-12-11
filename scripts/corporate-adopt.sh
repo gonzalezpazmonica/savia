@@ -161,7 +161,8 @@ main() {
   # Instantánea única: validador, gate y adopción leen estos mismos bytes. Si el fichero
   # original cambia después, lo adoptado sigue siendo lo validado (TOCTOU, auditoría P1-3).
   SNAP_DIR=$(mktemp -d) || { echo "ERROR: no se pudo crear la instantánea." >&2; exit 2; }
-  trap 'rm -rf "$SNAP_DIR"' EXIT
+  # Sin borrado recursivo (L13): el directorio solo contiene la instantánea.
+  trap 'rm -f "$SNAP_DIR/body.card.json"; rmdir "$SNAP_DIR" 2>/dev/null' EXIT
   CANDIDATE="$SNAP_DIR/body.card.json"
   if ! cp -- "$ORIGINAL" "$CANDIDATE"; then
     echo "ERROR: no se pudo leer la tarjeta: $ORIGINAL" >&2
