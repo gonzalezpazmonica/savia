@@ -54,6 +54,92 @@ new_ts() { date -u +%Y-%m-%dT%H:%M:%S; }
   [ "$status" -eq 3 ]
 }
 
+# --- Zona horaria del ts (revisión r1, P1-1) -------------------------------
+# El daemon antiguo escribía hora local sin sufijo; el nuevo escribe UTC con Z.
+
+local_ts() { # minutos_atras (hora local, sin sufijo, como el daemon antiguo)
+  date -d "$1 minutes ago" +%Y-%m-%dT%H:%M:%S
+}
+
+@test "ts local sin sufijo de hace 70 min es stale con TZ Europe/Madrid" {
+  export TZ=Europe/Madrid
+  write_status account1 "{\"status\": \"running\", \"ts\": \"$(local_ts 70)\"}"
+  write_status account2 "{\"status\": \"running\", \"ts\": \"$(local_ts 1)\"}"
+  run bash "$CHECK"
+  [ "$status" -eq 3 ]
+}
+
+@test "ts local sin sufijo reciente es ok con TZ America/New_York" {
+  export TZ=America/New_York
+  write_status account1 "{\"status\": \"running\", \"ts\": \"$(local_ts 1)\"}"
+  write_status account2 "{\"status\": \"running\", \"ts\": \"$(local_ts 1)\"}"
+  run bash "$CHECK"
+  [ "$status" -eq 0 ]
+}
+
+@test "ts UTC con sufijo Z reciente es ok con TZ America/New_York" {
+  export TZ=America/New_York
+  write_status account1 "{\"status\": \"running\", \"ts\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+  write_status account2 "{\"status\": \"running\", \"ts\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+  run bash "$CHECK"
+  [ "$status" -eq 0 ]
+}
+
+@test "ts UTC con sufijo Z de hace 70 min es stale con TZ Europe/Madrid" {
+  export TZ=Europe/Madrid
+  write_status account1 "{\"status\": \"running\", \"ts\": \"$(date -u -d '70 minutes ago' +%Y-%m-%dT%H:%M:%SZ)\"}"
+  write_status account2 "{\"status\": \"running\", \"ts\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+  run bash "$CHECK"
+  [ "$status" -eq 3 ]
+}
+
+@test "ts en el futuro (más de un margen) se trata como stale" {
+  write_status account1 "{\"status\": \"running\", \"ts\": \"$(date -u -d '3 hours' +%Y-%m-%dT%H:%M:%SZ)\"}"
+  write_status account2 "{\"status\": \"running\", \"ts\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}"
+  run bash "$CHECK"
+  [ "$status" -eq 3 ]
+}
+
+@test "el daemon escribe todos los ts en UTC con sufijo Z" {
+  total=$(grep -c '"ts":' "$ROOT/scripts/browser-daemon.py" || true)
+  utc=$(grep '"ts":' "$ROOT/scripts/browser-daemon.py" | grep -c '%SZ", time.gmtime())' || true)
+  [ "$total" -ge 5 ]
+  [ "$total" -eq "$utc" ]
+}
+
+# --- Conexión en el daemon (revisión r1, P2-1) -----------------------------
+
+@test "run_daemon termina con exit 1 ante mail_url file:// antes de lanzar Playwright" {
+  # browser_helpers del repo no exporta todo lo que importa el daemon (fallo
+  # previo, ajeno a esta auditoría): se inyecta un doble en sys.modules.
+  mkdir -p "$TMPD/stub/playwright"
+  : > "$TMPD/stub/playwright/__init__.py"
+  cat > "$TMPD/stub/playwright/sync_api.py" <<'PY'
+def sync_playwright():
+    raise SystemExit(99)
+PY
+  run python3 -I - "$ROOT/scripts" "$TMPD/stub" <<'PY'
+import os, runpy, sys, types
+from pathlib import Path
+scripts, stub = sys.argv[1], sys.argv[2]
+sys.path[:0] = [scripts, stub]
+h = types.ModuleType("browser_helpers")
+h.SIGNAL = Path("/nonexistent/signal"); h.OUTPUT_DIR = Path("/nonexistent/out")
+h.COMMANDS_DIR = Path("/nonexistent/cmd"); h.KEEPALIVE_INTERVAL = 1
+h.DEFAULT_CDP_PORTS = {}
+h.load_account = lambda alias: {"session_dir": "s", "mail_url": "file:///etc/passwd"}
+for n in ("extract_emails extract_calendar extract_teams_chat_list "
+          "extract_teams_active_chat click_teams_chat load_teams_extractor_js "
+          "list_teams_items open_chat_by_deep_link").split():
+    setattr(h, n, lambda *a, **k: None)
+sys.modules["browser_helpers"] = h
+sys.argv = ["browser-daemon.py", "account1"]
+runpy.run_path(os.path.join(scripts, "browser-daemon.py"), run_name="__main__")
+PY
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"mail_url"* ]]
+}
+
 # --- URLs de navegación --------------------------------------------------
 # Las direcciones internas se componen por partes para no disparar la puerta
 # de soberanía de datos sobre el propio fichero de test.
