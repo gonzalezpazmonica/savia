@@ -175,6 +175,27 @@ scan() { python3 "$ENGINE" --workflow-gates "$F" "$F/reg.tsv"; }
   [[ "$output" == *'"kind": "W0"'* ]]
 }
 
+@test "negativo: registro ilegible (sin permisos) es hallazgo W0 con mensaje claro, no traceback" {
+  mkfix 'python3 scripts/chk.py'
+  chmod 000 "$F/reg.tsv"
+  [ ! -r "$F/reg.tsv" ] || skip "se ejecuta como root: chmod 000 no impide leer"
+  run python3 "$ENGINE" --workflow-gates "$F" "$F/reg.tsv"
+  chmod 644 "$F/reg.tsv"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *'"kind": "W0"'* ]]
+  [[ "$output" == *"ilegible"* ]]
+  [[ "$output" != *Traceback* ]]
+}
+
+@test "negativo: registro que es un directorio es hallazgo W0, no cobertura" {
+  mkfix 'python3 scripts/chk.py'
+  mkdir "$F/regdir"
+  run python3 "$ENGINE" --workflow-gates "$F" "$F/regdir"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *'"kind": "W0"'* ]]
+  [[ "$output" == *'"covered": []'* ]]
+}
+
 @test "validate-ci-local.sh no omite el gate cuando falta el registro" {
   fn="$(sed -n '/^check_workflow_gates()/,/^}/p' "$ROOT/scripts/validate-ci-local.sh")"
   [ -n "$fn" ]
