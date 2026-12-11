@@ -54,10 +54,31 @@ setup() {
   [ -f "$T/hermano.lock" ]
 }
 
-@test "dev-session-discard: id con barra se rechaza" {
-  mkdir -p "$T/.claude/sessions" "$T/output/dev-sessions"
+@test "dev-session-discard: id con barra se rechaza aunque exista el lock a/b" {
+  mkdir -p "$T/.claude/sessions/a" "$T/output/dev-sessions"
+  : > "$T/.claude/sessions/a/b.lock"
   run env CLAUDE_PROJECT_DIR="$T" bash "$REPO_ROOT/scripts/dev-session-discard.sh" "a/b"
   [ "$status" -ne 0 ]
+  [ -f "$T/.claude/sessions/a/b.lock" ]
+}
+
+@test "dev-session-discard: output enlazado fuera del workspace se rechaza (r1 P1)" {
+  mkdir -p "$T/ws/.claude/sessions" "$T/ext/dev-sessions/s1"
+  echo '{}' > "$T/ext/dev-sessions/s1/state.json"
+  ln -s "$T/ext" "$T/ws/output"
+  run env CLAUDE_PROJECT_DIR="$T/ws" bash "$REPO_ROOT/scripts/dev-session-discard.sh" s1 --force
+  [ "$status" -ne 0 ]
+  [ -f "$T/ext/dev-sessions/s1/state.json" ]
+  [ ! -e "$T/ext/dev-sessions/discard-log.jsonl" ]
+}
+
+@test "dev-session-discard: .claude enlazado fuera del workspace se rechaza (r1 P1)" {
+  mkdir -p "$T/ws/output/dev-sessions" "$T/ext/sessions"
+  : > "$T/ext/sessions/s1.lock"
+  ln -s "$T/ext" "$T/ws/.claude"
+  run env CLAUDE_PROJECT_DIR="$T/ws" bash "$REPO_ROOT/scripts/dev-session-discard.sh" s1
+  [ "$status" -ne 0 ]
+  [ -f "$T/ext/sessions/s1.lock" ]
 }
 
 @test "dev-session-discard: lock que es symlink se rechaza" {
@@ -67,6 +88,29 @@ setup() {
   run env CLAUDE_PROJECT_DIR="$T" bash "$REPO_ROOT/scripts/dev-session-discard.sh" s1
   [ "$status" -ne 0 ]
   [ -f "$T/objetivo" ]
+}
+
+# --- r1 P1: output enlazado fuera del repo en loop-state-prune ---
+
+@test "loop-state-prune: output enlazado fuera del repo se rechaza (r1 P1)" {
+  mkdir -p "$T/scripts" "$T/ext/loop-state/sk"
+  cp "$REPO_ROOT/scripts/loop-state-prune.sh" "$T/scripts/"
+  printf '# Loop State — sk\n\n## High Priority\n\n- [ ] agent/rama-inexistente — hecha\n\n## Recently Resolved\n\n' > "$T/ext/loop-state/sk/STATE.md"
+  before="$(cat "$T/ext/loop-state/sk/STATE.md")"
+  ln -s "$T/ext" "$T/output"
+  run bash "$T/scripts/loop-state-prune.sh" --skill sk
+  [ "$status" -ne 0 ]
+  [ "$(cat "$T/ext/loop-state/sk/STATE.md")" = "$before" ]
+}
+
+# --- r1 P1: tombstone con padre inexistente fuera del workspace ---
+
+@test "memory-prune --apply: --tombstone en directorio inexistente fuera del workspace se rechaza (r1 P1)" {
+  mkdir -p "$T/ws/output" "$T/fuera"
+  printf '{"id":"a","confidence":0.1,"ts":"2000-01-01T00:00:00Z"}\n' > "$T/ws/output/.memory-store.jsonl"
+  run env PROJECT_ROOT="$T/ws" SAVIA_TEST_MODE=true bash "$REPO_ROOT/scripts/memory-prune.sh" --apply --confidence-threshold 1 --age-days 0 --tombstone "$T/fuera/nuevo/tomb.jsonl"
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/fuera/nuevo" ]
 }
 
 # --- P1.4 memory-prune ---
@@ -97,11 +141,28 @@ setup() {
   [ -f "$T/importante.txt" ]
 }
 
-@test "session-cleanup cleanup: symlink como fichero de pids no se sigue" {
+@test "session-cleanup cleanup: symlink como fichero de pids no se sigue ni se borra" {
+  mkdir -p "$T/output"
   : > "$T/objetivo"
-  ln -s "$T/objetivo" "$T/.session-pids-x.json"
-  run env SAVIA_PIDS_FILE="$T/.session-pids-x.json" bash "$REPO_ROOT/scripts/session-cleanup.sh" cleanup
+  ln -s "$T/objetivo" "$T/output/.session-pids-x.json"
+  run env SAVIA_PIDS_FILE="$T/output/.session-pids-x.json" bash "$REPO_ROOT/scripts/session-cleanup.sh" cleanup
   [ -f "$T/objetivo" ]
+  [ -L "$T/output/.session-pids-x.json" ]
+  [[ "$output" == *WARNING* ]]
+}
+
+@test "session-cleanup cleanup: pids con nombre valido fuera de output/ no se borra (r1 P2)" {
+  mkdir -p "$T/fuera"
+  echo '{"pids":[]}' > "$T/fuera/.session-pids-z.json"
+  run env SAVIA_PIDS_FILE="$T/fuera/.session-pids-z.json" bash "$REPO_ROOT/scripts/session-cleanup.sh" cleanup
+  [ -f "$T/fuera/.session-pids-z.json" ]
+}
+
+@test "session-cleanup cleanup: pids propio en output/ si se borra" {
+  mkdir -p "$T/output"
+  echo '{"pids":[]}' > "$T/output/.session-pids-ok.json"
+  run env SAVIA_PIDS_FILE="$T/output/.session-pids-ok.json" bash "$REPO_ROOT/scripts/session-cleanup.sh" cleanup
+  [ ! -e "$T/output/.session-pids-ok.json" ]
 }
 
 # --- P2.4 loop-state-prune: la poda se ejercita de verdad ---
@@ -139,7 +200,7 @@ S
   f="$T/output/loop-state/sk/STATE.md"
   [ "$(grep -c '^- \[x\]' "$f")" -eq 2 ]
   grep -q 'x\] agent/rama-inexistente' "$f"
-  ! grep -q 'vieja-2' "$f"
+  [ "$(grep -c 'vieja-2' "$f")" -eq 0 ]
   # caso negativo: el item sin identificador no se mueve
   grep -q '^- \[ \] sin-identificador' "$f"
 }
