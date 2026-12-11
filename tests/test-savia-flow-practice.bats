@@ -608,3 +608,40 @@ use_clone() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"(empty)"* ]]
 }
+
+# ── Revisión r1: done sin duplicado, mensaje de sprint y lock fijado ──
+
+@test "move legacy: done mueve el PBI al archivo y no deja el original en backlog (duplicado)" {
+  flow create-pbi webapp "Uno" "primero" >/dev/null 2>&1
+  flow move webapp PBI-001 review >/dev/null 2>&1
+  run flow move webapp PBI-001 done
+  [ "$status" -eq 0 ]
+  run git -C "$BARE" cat-file -e team/backend:projects/webapp/backlog/pbi-001.md
+  [ "$status" -ne 0 ]
+  run show team/backend projects/webapp/backlog/archive/pbi-001.md
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'status: "done"'* ]]
+  run flow board webapp
+  [[ "$output" != *"PBI-001"* ]]
+}
+
+@test "sprint-start: nombre invalido da el mensaje de la primera barrera y no crea nada (reject)" {
+  run flow sprint-start webapp "../../../../escaped" "meta" 2026-09-01 2026-09-12
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Nombre de sprint invalido"* ]]
+}
+
+@test "create-pbi legacy: espera el lock de la rama del equipo (lock fijado)" {
+  command -v flock >/dev/null || skip "sin flock"
+  git -C "$REPO" fetch -q origin
+  common=$(git -C "$REPO" rev-parse --git-common-dir)
+  case "$common" in /*) ;; *) common="$REPO/$common" ;; esac
+  ( flock 9; sleep 3 ) 9>"$common/savia-lock-team_backend" &
+  sleep 0.5
+  start=$(date +%s)
+  run flow create-pbi webapp "Uno" "primero"
+  end=$(date +%s)
+  wait
+  [ "$status" -eq 0 ]
+  [ $((end - start)) -ge 2 ]
+}
