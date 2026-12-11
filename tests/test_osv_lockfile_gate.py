@@ -352,7 +352,12 @@ def test_p1_1_linea_base_versionada_cubre_los_avisos_reales_del_2026_11_28():
     deps = osv.parse_lockfile(str(req.relative_to(root)), req.read_text(), sueltos)
     assert not sueltos, f"requirements sin pin `==` en mcp-builder: {sueltos}"
     assert {(n, v) for _, n, v in deps} == {("anthropic", "0.39.0"), ("mcp", "1.30.0")}, sorted(deps)
-    extra = base_ids - ids
+    # Altas posteriores al snapshot, decididas por la operadora y con ámbito de lockfile: solo las tres
+    # de orjson 3.11.9 en Sonora (2026-12-11, caducan el 2026-12-18). Cualquier otra sigue saliendo del snapshot.
+    posteriores = {e["id"] for e in entries if e.get("lockfile") == "projects/savia-sonora/app/uv.lock"
+                   and e["caduca"] == osv.date(2026, 12, 18)}
+    assert posteriores <= {"GHSA-8w9h-qcf8-jg86", "GHSA-xx49-6mph-j9xm", "GHSA-x24x-6cph-g679"}
+    extra = base_ids - ids - posteriores
     assert not extra, f"excepciones que no salen del snapshot del 2026-11-28: {sorted(extra)[:10]}"
 
 
@@ -426,3 +431,79 @@ def test_lockfile_no_soportado_falla_cerrado_nombrando_el_fichero(tmp_path, caps
     assert rc == 2
     err = capsys.readouterr().err
     assert f"web/{name}" in err
+
+
+# ---------------------------------------------------------------------------
+# Excepción con ámbito de lockfile (decisión de la operadora del 2026-12-11: orjson solo en Sonora)
+# ---------------------------------------------------------------------------
+SCOPED_ID = "GHSA-aaaa-bbbb-cccc"
+
+
+def _scoped(lockfile, caduca="2027-01-31", **extra):
+    return {"id": SCOPED_ID, "motivo": "sin versión corregida: sin versión upstream", "caduca": caduca,
+            "lockfile": lockfile, **extra}
+
+
+def test_excepcion_con_ambito_cubre_su_lockfile(repo, tmp_path, capsys):
+    off = offline(tmp_path, [SCOPED_ID], HIGH)
+    assert gate(repo, off, "--baseline", str(baseline(tmp_path, [_scoped("requirements.txt")]))) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert [e["id"] for e in rep["gate"]["excepted"]] == [SCOPED_ID]
+
+
+def test_excepcion_con_ambito_no_cubre_otro_lockfile(repo, tmp_path, capsys):
+    off = offline(tmp_path, [SCOPED_ID], HIGH)
+    assert gate(repo, off, "--baseline", str(baseline(tmp_path, [_scoped("otro/uv.lock")]))) == 1
+    rep = json.loads(capsys.readouterr().out)
+    assert [b["id"] for b in rep["gate"]["blocking"]] == [SCOPED_ID]
+    assert rep["gate"]["excepted"] == []
+
+
+def test_excepcion_con_ambito_no_cubre_el_mismo_aviso_en_un_segundo_lockfile(repo, tmp_path, capsys):
+    (repo / "otro.txt").write_text("pillow==9.0.0\n")
+    off = offline(tmp_path, [SCOPED_ID], HIGH)
+    rc = osv.main(["--root", str(repo), "--lockfile", "requirements.txt", "--lockfile", "otro.txt",
+                   "--offline", str(off), "--format", "json", "--fail-on", "high", "--today", TODAY,
+                   "--baseline", str(baseline(tmp_path, [_scoped("requirements.txt")]))])
+    assert rc == 1
+    assert [b["id"] for b in json.loads(capsys.readouterr().out)["gate"]["blocking"]] == [SCOPED_ID]
+
+
+def test_excepcion_con_ambito_caducada_vuelve_a_bloquear(repo, tmp_path, capsys):
+    off = offline(tmp_path, [SCOPED_ID], HIGH)
+    base = baseline(tmp_path, [_scoped("requirements.txt", caduca="2026-11-27")])
+    assert gate(repo, off, "--baseline", str(base)) == 1
+    rep = json.loads(capsys.readouterr().out)
+    assert [e["id"] for e in rep["gate"]["expired"]] == [SCOPED_ID]
+
+
+@pytest.mark.parametrize("lockfile", ["", "   ", 7, ["requirements.txt"], None])
+def test_lockfile_de_excepcion_invalido_se_rechaza(repo, tmp_path, capsys, lockfile):
+    off = offline(tmp_path, [SCOPED_ID], HIGH)
+    assert gate(repo, off, "--baseline", str(baseline(tmp_path, [_scoped(lockfile)]))) == 2
+    assert "lockfile" in capsys.readouterr().err
+
+
+def test_orjson_sonora_excepcion_versionada_tiene_ambito_y_caduca_el_2026_12_18():
+    root = SCRIPT.parent.parent
+    ids = ["GHSA-8w9h-qcf8-jg86", "GHSA-xx49-6mph-j9xm", "GHSA-x24x-6cph-g679"]
+    lock = "projects/savia-sonora/app/uv.lock"
+    path = root / "docs" / "security" / "osv-baseline.json"
+    entries = {e["id"]: e for e in osv.load_baseline(path, today=osv.date(2026, 12, 11))}
+    for i in ids:
+        assert entries[i]["lockfile"] == lock
+        assert entries[i]["caduca"] == osv.date(2026, 12, 18)
+        assert entries[i]["motivo"].startswith("sin versión corregida:")
+    rep = {"advisories": [{"id": i, "ids": [i], "aliases": [], "severity": "high", "cvss": 7.5,
+                           "packages": ["PyPI:orjson@3.11.9"], "lockfiles": [lock]} for i in ids],
+           "lockfiles": [{"path": lock, "unpinned": []}]}
+    vivo = osv.apply_gate(rep, list(entries.values()), "high", osv.date(2026, 12, 18))
+    assert vivo["result"] == "pasa", vivo["blocking"]
+    caducado = osv.apply_gate(rep, list(entries.values()), "high", osv.date(2026, 12, 19))
+    assert caducado["result"] == "bloquea"
+    assert sorted(b["id"] for b in caducado["blocking"]) == sorted(ids)
+    # el mismo aviso en otro lockfile no queda cubierto
+    for a in rep["advisories"]:
+        a["lockfiles"] = ["otro/uv.lock"]
+    otro = osv.apply_gate(rep, list(entries.values()), "high", osv.date(2026, 12, 11))
+    assert otro["result"] == "bloquea"
