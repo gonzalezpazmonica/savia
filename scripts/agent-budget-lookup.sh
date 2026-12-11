@@ -2,7 +2,7 @@
 set -uo pipefail
 # agent-budget-lookup.sh — Extract token budget from agent frontmatter
 # Usage: agent-budget-lookup.sh <agent-name>
-# Output: integer (0 if not found). Exit 0 always.
+# Output: integer, or "unknown" if agent/budget not found (never 0). Exit 0 always.
 # Supports both legacy scalar (token_budget: N) and SPEC-156 nested form
 # (token_budget: \n  context_window_target: N). Returns context_window_target
 # when nested, else the scalar value.
@@ -12,7 +12,7 @@ BASE_DIR="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 AGENT_FILE="$BASE_DIR/.opencode/agents/${AGENT_NAME}.md"
 
 if [[ -z "$AGENT_NAME" ]] || [[ ! -f "$AGENT_FILE" ]]; then
-  echo "0"; exit 0
+  echo "unknown"; exit 0
 fi
 
 BUDGET=$(awk '
@@ -25,5 +25,5 @@ BUDGET=$(awk '
   }
   in_tb && /^[^[:space:]]/ { in_tb=0 }
 ' "$AGENT_FILE" 2>/dev/null)
-echo "${BUDGET:-0}"
+echo "${BUDGET:-unknown}"
 exit 0

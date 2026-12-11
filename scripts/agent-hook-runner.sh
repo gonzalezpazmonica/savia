@@ -5,7 +5,7 @@
 set -uo pipefail
 
 TIMEOUT=${SAVIA_AGENT_HOOK_TIMEOUT:-30}
-FAIL_OPEN=${SAVIA_AGENT_HOOK_FAIL_OPEN:-true}
+FAIL_OPEN=${SAVIA_AGENT_HOOK_FAIL_OPEN:-false}
 LOG_FILE="${PROJECT_ROOT:-$(pwd)}/output/agent-hook-decisions.jsonl"
 
 # ── Argument parsing ────────────────────────────────────────────────────────
@@ -25,7 +25,7 @@ usage() {
   echo "" >&2
   echo "Env vars:" >&2
   echo "  SAVIA_AGENT_HOOK_TIMEOUT    Seconds before timeout (default: 30)" >&2
-  echo "  SAVIA_AGENT_HOOK_FAIL_OPEN  true=allow on failure (default: true)" >&2
+  echo "  SAVIA_AGENT_HOOK_FAIL_OPEN  true=allow on failure (default: false, fail-closed)" >&2
   exit 1
 }
 
@@ -248,44 +248,34 @@ if [[ $INVOKE_EXIT -eq 124 ]] || [[ $INVOKE_EXIT -ne 0 && -z "$RAW_RESPONSE" ]];
   fi
 fi
 
-# Parse JSON response from agent
+# Parse JSON response from agent. Fail-closed: only a valid object with
+# decision exactly "allow" or "deny" is honoured; anything else denies.
+DECISION="deny"
+REASON="agent_response_invalid"
 if command -v python3 >/dev/null 2>&1; then
   PARSED=$(python3 -c "
 import json, sys, re
 
 raw = sys.argv[1]
-# Try to extract JSON object from response
 m = re.search(r'\{[^{}]*\"decision\"[^{}]*\}', raw, re.DOTALL)
-if m:
-    try:
-        obj = json.loads(m.group())
-        d = obj.get('decision', 'allow').lower().strip()
-        r = obj.get('reason', 'agent_response')
-        # Normalize
-        if d not in ('allow', 'deny'):
-            d = 'allow'
+try:
+    obj = json.loads(m.group())
+    d = obj.get('decision')
+    if d in ('allow', 'deny'):
+        r = str(obj.get('reason', 'agent_response')).replace('|', ' ').replace('\"', ' ').replace('\\\\', ' ')
         print(d + '||' + r)
         sys.exit(0)
-    except:
-        pass
-# Fallback: check for deny keyword
-if re.search(r'\bdeny\b', raw, re.IGNORECASE):
-    print('deny||agent_denied')
-else:
-    print('allow||agent_allowed')
-" "$RAW_RESPONSE" 2>/dev/null)
-
+except Exception:
+    pass
+print('deny||agent_response_invalid')
+" "$RAW_RESPONSE" 2>/dev/null) || PARSED="deny||agent_response_invalid"
   DECISION="${PARSED%%||*}"
   REASON="${PARSED##*||}"
+  [[ "$DECISION" == "allow" || "$DECISION" == "deny" ]] || { DECISION="deny"; REASON="agent_response_invalid"; }
 else
-  # No python3 — simple grep fallback
-  if echo "$RAW_RESPONSE" | grep -qi '"decision".*"deny"\|deny'; then
-    DECISION="deny"
-    REASON="agent_denied"
-  else
-    DECISION="allow"
-    REASON="agent_allowed"
-  fi
+  # No python3: cannot validate the response, so an allow cannot be trusted
+  DECISION="deny"
+  REASON="no_python3_cannot_validate_fail_closed"
 fi
 
 # Emit and exit

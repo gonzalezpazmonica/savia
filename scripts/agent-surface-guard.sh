@@ -133,7 +133,10 @@ cmd_verify() {
   fi
 
   local staged_files
-  staged_files="$(git -C "$WORKSPACE_DIR" diff --cached --name-only 2>/dev/null || true)"
+  if ! staged_files="$(git -C "$WORKSPACE_DIR" diff --cached --name-only 2>/dev/null)"; then
+    echo "ERROR: git diff --cached failed in '${WORKSPACE_DIR}'; cannot verify surface (fail-closed)" >&2
+    exit 1
+  fi
 
   if [[ -z "$staged_files" ]]; then
     exit 0
