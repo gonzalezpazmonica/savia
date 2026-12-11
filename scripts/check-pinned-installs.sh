@@ -207,24 +207,30 @@ function is_shell_word(t) {
 }
 
 # ¿es literal el programa de `python -c`? rest = texto desde "-c ..."
-function py_literal_c(rest,    q, body, e) {
+function py_literal_c(rest,    q, body, e, after) {
   sub(/^-c[[:space:]]+/, "", rest)
   q = substr(rest, 1, 1)
   if (q != "'" && q != "\"") return 0
   body = substr(rest, 2)
   if (q == "'") {
     e = index(body, "'")
-    if (e) body = substr(body, 1, e - 1)
+    if (e) { after = substr(body, e + 1, 1); body = substr(body, 1, e - 1) }
   } else {
     e = match(body, /[^\\]"/)
-    if (e) body = substr(body, 1, e)
+    if (e) { after = substr(body, e + 2, 1); body = substr(body, 1, e) }
     if (body ~ /[$`]/) return 0
   }
-  # Un literal que ejecuta lo recibido por stdin (la descarga) no es seguro:
-  # exec/eval/compile/runpy/subprocess sobre stdin, o ocultando el acceso con
-  # __import__/getattr. Leer stdin como dato (json.load(sys.stdin)) sigue siendo legítimo.
-  if (body ~ /(exec|eval|compile|runpy|subprocess|system|popen)/ &&
-      body ~ /(stdin|fd\/0|open[[:space:]]*\([[:space:]]*0|input[[:space:]]*\(|fileinput|__import__|getattr)/) return 0
+  # El shell concatena tramos adyacentes: 'a'stdin'b' es un solo argumento, y el
+  # primer tramo no es el programa entero. Tras la comilla de cierre solo se
+  # admite fin de orden o un separador; cualquier otra cosa no es un literal.
+  if (after != "" && after !~ /[[:space:]);|&<>]/) return 0
+  # Lista blanca (fail-closed): se exime el -c que no contiene ninguna primitiva
+  # de ejecución, de proceso, de deserialización ni de acceso dinámico. Ejecutar
+  # stdin no exige nombrarlo (un hijo lo hereda), así que no se busca "stdin".
+  # Leer la descarga como dato (json.load(sys.stdin)) sigue siendo legítimo.
+  # Límite de palabra: la clave ["execution"] o ["evaluated"] no es una primitiva.
+  if (body ~ /(^|[^A-Za-z0-9_])(exec(l|v)?p?e?|eval|compile|runpy|subprocess|system|popen|spawn[a-z]*|pdb|pickle|marshal|__import__|getattr|vars|importlib|builtins|globals|locals|open|input|fileinput)([^A-Za-z0-9_]|$)/) return 0
+  if (body ~ /(^|[^A-Za-z0-9_])code[[:space:]]*\./ || body ~ /fd\/0/) return 0
   return 1
 }
 
