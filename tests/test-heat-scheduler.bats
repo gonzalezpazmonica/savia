@@ -179,9 +179,12 @@ teardown() {
 @test "audit: un nombre de fichero con comillas no ejecuta codigo" {
   d="$BATS_TEST_TMPDIR/inj"
   mkdir -p "$d"
-  f="$d/x', __import__('os').system('touch $d/PWNED'))) #.json"
+  cd "$d"
+  f="x', __import__('os').system('touch PWNED'))) #.json"
   cp "$TMPDIR_HS/slices-basic.json" "$f"
+  [ -f "$f" ]
   run bash "$SCRIPT" validate "$f"
+  [ "$status" -eq 0 ]
   [ ! -e "$d/PWNED" ]
 }
 

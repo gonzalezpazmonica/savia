@@ -37,7 +37,7 @@ normalize_slices() {
   python3 -c "
 import json, sys
 
-data = json.load(open('$input'))
+data = json.load(open(sys.argv[1]))
 slices = data.get('slices', [])
 
 for s in slices:
@@ -49,12 +49,13 @@ for s in slices:
         s['phase'] = s['id']
 
 json.dump({'slices': slices}, sys.stdout, indent=2)
-"
+" "$input"
 }
 
 # Detect file conflicts: two slices in same phase writing same file
 detect_conflicts() {
-  local input="$1"
+  local input="$1" norm
+  norm=$(normalize_slices "$input") || return 1
   python3 -c "
 import json, sys
 from collections import defaultdict
@@ -92,12 +93,13 @@ for phase_num, phase_slices in sorted(phases.items()):
                 file_to_heat[f] = heat_name
 
 json.dump({'conflicts': conflicts, 'count': len(conflicts)}, sys.stdout, indent=2)
-" < <(normalize_slices "$input")
+" <<< "$norm"
 }
 
 # Generate wave plan
 generate_plan() {
-  local input="$1"
+  local input="$1" norm
+  norm=$(normalize_slices "$input") || return 1
   python3 -c "
 import json, sys
 from collections import defaultdict
@@ -136,7 +138,7 @@ plan = {
 }
 
 json.dump(plan, sys.stdout, indent=2)
-" < <(normalize_slices "$input")
+" <<< "$norm"
 }
 
 # ── Main ─────────────────────────────────────────────────────────────────────
@@ -151,7 +153,7 @@ case "$CMD" in
     [[ ! -f "$INPUT" ]] && { echo "Error: file not found: $INPUT"; exit 1; }
 
     # Check for conflicts first
-    conflicts_json=$(detect_conflicts "$INPUT")
+    conflicts_json=$(detect_conflicts "$INPUT") || { echo "Error: invalid slices file: $INPUT" >&2; exit 1; }
     conflict_count=$(echo "$conflicts_json" | python3 -c "import json,sys; print(json.load(sys.stdin)['count'])")
 
     if [[ "$conflict_count" -gt 0 ]]; then
@@ -173,7 +175,7 @@ for c in data['conflicts']:
     INPUT="$1"
     [[ ! -f "$INPUT" ]] && { echo "Error: file not found: $INPUT"; exit 1; }
 
-    conflicts_json=$(detect_conflicts "$INPUT")
+    conflicts_json=$(detect_conflicts "$INPUT") || { echo "Error: invalid slices file: $INPUT" >&2; exit 1; }
     conflict_count=$(echo "$conflicts_json" | python3 -c "import json,sys; print(json.load(sys.stdin)['count'])")
 
     if [[ "$conflict_count" -eq 0 ]]; then
