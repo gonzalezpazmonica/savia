@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -490,9 +491,19 @@ def _check_scope(vid: str, scope, root: Path) -> list[str]:
             or not all(isinstance(x, str) and x.strip() for x in scope)):
         raise AuditError(f"excepción {vid}: «lockfiles» debe ser una lista no vacía de rutas ({scope!r})")
     out = sorted({x.strip() for x in scope})
+    real_root = root.resolve()
     for rel in out:
-        if not (root / rel).is_file():
+        # el gate compara rutas léxicas con las que descubre CI: solo vale la forma canónica (sin
+        # `./`, `..`, `//` ni absolutas), y la identidad del fichero no puede depender de un symlink
+        if posixpath.normpath(rel) != rel or rel.startswith("/") or rel == ".." or rel.startswith("../"):
+            raise AuditError(f"excepción {vid}: «lockfiles» exige rutas canónicas relativas a la raíz "
+                             f"(sin './', '..', '//' ni absolutas): {rel}")
+        path = root / rel
+        if not path.is_file():
             raise AuditError(f"excepción {vid}: «lockfiles» apunta a una ruta inexistente: {rel}")
+        if path.resolve() != real_root / rel:
+            raise AuditError(f"excepción {vid}: «lockfiles» pasa por un symlink y no identifica al "
+                             f"fichero que se audita: {rel}")
     return out
 
 
