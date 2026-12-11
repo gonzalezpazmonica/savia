@@ -216,12 +216,8 @@ commit_all() { git add -A; git commit -q -m cambio; }
 @test "P1: base válida sin merge-base común pide FULL con código distinto de cero" {
   echo '# cambio' >> tests/bats/viejo.bats
   commit_all
-  git checkout -q --orphan huerfana
-  git rm -rf -q --cached . >/dev/null
-  echo otra > otra.txt
-  git add otra.txt
-  git commit -q -m raiz-distinta
-  git checkout -q feat
+  vacio=$(git hash-object -t tree /dev/null)
+  git update-ref refs/heads/huerfana "$(git commit-tree "$vacio" -m raiz-distinta)"
   run bash scripts/ci-select-bats.sh --base huerfana
   [ "$status" -ne 0 ]
   [[ "$output" == *"FULL"* ]]
@@ -230,10 +226,9 @@ commit_all() { git add -A; git commit -q -m cambio; }
 @test "P1: el selector rechaza nombres de suite con metacaracteres de shell (pide FULL)" {
   printf '#!/usr/bin/env bats\n@test "n" { true; }\n' > 'tests/bats/$(toca).bats'
   commit_all
-  run bash scripts/ci-select-bats.sh --base main
+  run bash -c 'bash scripts/ci-select-bats.sh --base main 2>/dev/null'
   [ "$status" -eq 1 ]
-  [[ "$output" == *"FULL"* ]]
-  [[ "$output" != *'$(toca)'* ]]
+  [ "$output" = "FULL" ]
 }
 
 @test "P2: una suite con salto de línea en el nombre no se fragmenta en ci-changed-suites --nul" {

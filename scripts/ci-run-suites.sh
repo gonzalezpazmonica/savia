@@ -6,11 +6,11 @@ set -uo pipefail
 # exige, un skip es un fallo. Misma regla que el preflight (ci-preflight-clean.sh, comprobación de «ok … # skip»).
 #
 # Uso: ci-run-suites.sh <suite.bats|suite.py>...
-# Salida: 0 si todas pasan sin skip; 1 si alguna falla o salta (la lista va a stderr y a stdout).
+# Salida: 0 si todas pasan sin skip; 1 si alguna falla, salta o no existe (la lista va a stderr y a stdout).
 
 fails=()
 for s in "$@"; do
-  [[ -f "$s" ]] || { echo "AUSENTE: $s no existe (borrada), se omite"; continue; }
+  [[ -f "$s" ]] || { echo "FAIL: AUSENTE: $s no existe y CI la exige"; fails+=("$s"); continue; }
   case "$s" in
     *.bats) out=$(bats --tap "$s" 2>&1); rc=$?
             skipped=false; grep -qE '^ok [0-9]+ .*# skip' <<< "$out" && skipped=true ;;
