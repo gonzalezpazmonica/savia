@@ -12,6 +12,7 @@ CONFIG_DIR="$HOME/.pm-workspace"
 CONFIG_FILE="$CONFIG_DIR/company-repo"
 SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPTS_DIR/savia-compat.sh"
+source "$SCRIPTS_DIR/lib/path-contain.sh"
 
 # ── Colores ─────────────────────────────────────────────────────────
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
@@ -33,12 +34,24 @@ read_config() {
 }
 
 write_config() {
-  local key="$1" value="$2"
-  if grep -q "^${key}=" "$CONFIG_FILE" 2>/dev/null; then
-    portable_sed_i "s|^${key}=.*|${key}=${value}|" "$CONFIG_FILE"
-  else
-    echo "${key}=${value}" >> "$CONFIG_FILE"
-  fi
+  local key="$1" value="$2" tmp
+  # Un valor con salto de línea rompería el formato KEY=VALUE (y era el
+  # vector de inyección en el programa sed anterior): se rechaza.
+  case "$value" in
+    *$'\n'*|*$'\r'*) log_error "Valor no válido para $key (salto de línea)"; return 1 ;;
+  esac
+  # Sin sed: el valor nunca se interpreta como programa ni como patrón.
+  tmp=$(mktemp "${CONFIG_FILE}.XXXXXX") || return 1
+  { grep -v -- "^${key}=" "$CONFIG_FILE" 2>/dev/null || true; printf '%s=%s\n' "$key" "$value"; } > "$tmp" \
+    && mv -f -- "$tmp" "$CONFIG_FILE"
+}
+
+# Roles admitidos (lista cerrada, sin distinguir mayúsculas).
+validate_role() {
+  case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+    admin|member|lead|viewer|guest) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 # ── Source: connect, status, sync operations ─────────────────────
@@ -49,6 +62,9 @@ do_create() {
   local repo_url="${1:?Uso: company-repo.sh create <git_url> <org_name> <admin_handle>}"
   local org_name="${2:?Falta org_name}"
   local admin_handle="${3:?Falta admin_handle}"
+
+  require_safe_id "$admin_handle" || { log_error "admin_handle no válido (solo A-Z a-z 0-9 . _ -)"; return 1; }
+  case "$org_name" in *$'\n'*|*$'\r'*) log_error "org_name sin saltos de línea"; return 1 ;; esac
 
   ensure_config
   local local_path="$CONFIG_DIR/company-savia"

@@ -15,6 +15,8 @@ log_error() { echo -e "${RED}❌${NC} $1"; }
 
 SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 
+source "$SCRIPTS_DIR/lib/path-contain.sh"
+
 # ── Source: init repo structure ──────────────────────────────────
 source "$SCRIPTS_DIR/company-repo-templates-init.sh"
 
@@ -24,6 +26,14 @@ do_user_folders() {
   local handle="${2:?Falta handle}"
   local name="${3:?Falta name}"
   local role="${4:-Member}"
+
+  require_safe_id "$handle" || { log_error "handle no válido (solo A-Z a-z 0-9 . _ -)"; return 1; }
+  local rel
+  for rel in directory.md CODEOWNERS pubkeys "pubkeys/${handle}.pem"; do
+    [ ! -e "$repo_dir/$rel" ] && [ ! -L "$repo_dir/$rel" ] && continue
+    require_no_symlink "$repo_dir" "$rel" \
+      || { log_error "Ruta con enlace simbólico en el repo, se rechaza: $rel"; return 1; }
+  done
 
   # Create user/{handle} orphan branch
   if [ -f "$SCRIPTS_DIR/savia-branch.sh" ]; then

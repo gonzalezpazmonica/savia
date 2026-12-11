@@ -9,6 +9,10 @@ do_connect() {
   local name="${3:?Falta name}"
   local role="${4:-Member}"
 
+  validate_role "$role" || { log_error "Rol no permitido: usa admin, member, lead, viewer o guest"; return 1; }
+  case "$handle$name" in *$'\n'*|*$'\r'*) log_error "handle/name no pueden llevar saltos de línea"; return 1 ;; esac
+  require_safe_id "$handle" || { log_error "handle no válido (solo A-Z a-z 0-9 . _ -)"; return 1; }
+
   ensure_config
   local local_path="$CONFIG_DIR/company-savia"
 
@@ -101,16 +105,24 @@ do_sync() {
 
   log_info "Syncing company repo..."
 
-  # Privacy check before push (check user branch only)
-  if [ -f "$SCRIPTS_DIR/privacy-check-company.sh" ]; then
-    bash "$SCRIPTS_DIR/privacy-check-company.sh" "$local_path" "$handle" || {
-      log_error "Privacy check failed. Fix violations before syncing."
-      return 1
-    }
-  fi
-
-  # Fetch all branches
+  # Fetch first: the check must see the refs that are going to be published
   git -C "$local_path" fetch origin 2>/dev/null || true
+
+  # Privacy check on the exact commit that will be pushed. Fail closed: no
+  # scanner, no such branch or any read error blocks the sync.
+  if [ ! -f "$SCRIPTS_DIR/privacy-check-company.sh" ]; then
+    log_error "privacy-check-company.sh no encontrado: no se publica nada."
+    return 1
+  fi
+  local push_sha
+  push_sha=$(git -C "$local_path" rev-parse -q --verify "refs/heads/user/$handle^{commit}" 2>/dev/null) || {
+    log_error "No existe la rama local user/$handle: nada que publicar."
+    return 1
+  }
+  bash "$SCRIPTS_DIR/privacy-check-company.sh" "$local_path" "$handle" "$push_sha" || {
+    log_error "Privacy check failed. Fix violations before syncing."
+    return 1
+  }
 
   # Process pending messages from exchange branch
   if [ -f "$SCRIPTS_DIR/savia-branch.sh" ]; then
@@ -120,7 +132,8 @@ do_sync() {
   fi
 
   # Push user/{handle} branch changes
-  git -C "$local_path" push origin "user/$handle" 2>/dev/null || {
+  # Push the scanned SHA, not whatever the branch points to by then
+  git -C "$local_path" push origin "${push_sha}:refs/heads/user/$handle" 2>/dev/null || {
     log_warn "Could not push user/$handle branch (check permissions)"
   }
 

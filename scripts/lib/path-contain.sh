@@ -40,6 +40,26 @@ require_contained() {
   return 0
 }
 
+# require_no_symlink ROOT REL: REL es relativa a ROOT, sin `..` ni barra inicial, y
+# ningún componente existente (directorio intermedio ni el último) es un enlace
+# simbólico. Evita escribir a través de un enlace plantado en un repo clonado.
+# Los componentes que aún no existen se aceptan. Falla cerrado.
+require_no_symlink() {
+  local root="${1-}" rel="${2-}" cur part
+  [[ -n "$root" && -n "$rel" && -d "$root" ]] || return 1
+  [[ "$rel" != /* && "/$rel/" != *"/../"* ]] || return 1
+  [[ "$rel" != *$'\n'* ]] || return 1
+  [[ ! -L "$root" ]] || return 1
+  cur="$root"
+  local IFS=/
+  for part in $rel; do
+    [[ -z "$part" || "$part" == "." ]] && continue
+    cur="$cur/$part"
+    [[ ! -L "$cur" ]] || return 1
+  done
+  return 0
+}
+
 # safe_rm_rf ROOT PATH: borrado recursivo contenido, sin carrera entre comprobar y borrar.
 # Es la única forma de borrar recursivamente una ruta con expansión de variable: el lint
 # (scripts/path-contain-lint.sh) marca cualquier otro borrado recursivo cuyo argumento lleve
