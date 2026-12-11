@@ -67,6 +67,18 @@ if [[ ! "$AGE_DAYS" =~ ^[0-9]{1,6}$ ]]; then
   exit 2
 fi
 
+# ── Confinamiento (auditoria 2026-12-11): sin symlinks, dentro del workspace ──
+WS_REAL="$(cd "$WORKSPACE" 2>/dev/null && pwd -P)" || { log "ERROR: workspace invalido"; exit 2; }
+for _p in "$STORE_FILE" "$TOMBSTONE_FILE"; do
+  if [[ -L "$_p" ]]; then
+    log "ERROR: symlink rechazado: $_p"; exit 2
+  fi
+  _d="$(cd "$(dirname "$_p")" 2>/dev/null && pwd -P)" || _d=""
+  if [[ -n "$_d" && "$_d" != "$WS_REAL" && "$_d" != "$WS_REAL"/* ]]; then
+    log "ERROR: ruta fuera del workspace: $_p"; exit 2
+  fi
+done
+
 if [[ ! -f "$STORE_FILE" ]]; then
   log "store file not found: $STORE_FILE — nothing to prune"
   exit 0

@@ -103,7 +103,11 @@ STALE_FILES=()
 while IFS= read -r -d '' f; do
   [[ ! -f "$f" ]] && continue
   is_protected "$f" && continue
-  file_ts=$(stat -c '%Y' "$f" 2>/dev/null || echo 0)
+  # Fail closed: un stat roto NO equivale a "muy antiguo" (auditoria 2026-12-11).
+  if ! file_ts=$(stat -c '%Y' "$f" 2>/dev/null) || ! [[ "$file_ts" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: stat fallo sobre '$f'; abortando sin borrar nada" >&2
+    exit 1
+  fi
   if [[ "$file_ts" -lt "$CUTOFF_TS" ]]; then
     STALE_FILES+=("$f")
   fi
@@ -126,7 +130,7 @@ fi
 echo "Files older than ${RETENTION_DAYS} days (${stale_count} found):"
 for f in "${STALE_FILES[@]}"; do
   rel="${f#$PROJECT_ROOT/}"
-  file_ts=$(stat -c '%Y' "$f" 2>/dev/null || echo 0)
+  file_ts=$(stat -c '%Y' "$f" 2>/dev/null) || { echo "ERROR: stat fallo sobre '$f'" >&2; exit 1; }
   age_days=$(( (TODAY_TS - file_ts) / 86400 ))
   printf "  [%3dd]  %s\n" "$age_days" "$rel"
   echo "  stale: $rel (${age_days}d)" >> "$LOG_FILE"
@@ -149,10 +153,26 @@ if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
   exit 1
 fi
 
+# Revalida justo antes de borrar (mitiga TOCTOU: padre o fichero sustituidos por
+# symlink entre el find y la baja). Reduce la ventana; no la elimina del todo.
+OUTPUT_REAL="$(cd "$OUTPUT_DIR" && pwd -P)"
+safe_to_delete() {
+  local f="$1" parent
+  [[ -f "$f" && ! -L "$f" ]] || return 1
+  parent="$(cd "$(dirname "$f")" 2>/dev/null && pwd -P)" || return 1
+  [[ "$parent" == "$OUTPUT_REAL" || "$parent" == "$OUTPUT_REAL"/* ]]
+}
+
 deleted=0
 failed=0
 for f in "${STALE_FILES[@]}"; do
   rel="${f#$PROJECT_ROOT/}"
+  if ! safe_to_delete "$f"; then
+    failed=$((failed + 1))
+    echo "  SKIPPED (changed/outside output): $rel" >> "$LOG_FILE"
+    echo "WARNING: skipped $rel (symlink or moved outside output/)" >&2
+    continue
+  fi
   if rm -f "$f" 2>/dev/null; then
     deleted=$((deleted + 1))
     echo "  deleted: $rel" >> "$LOG_FILE"

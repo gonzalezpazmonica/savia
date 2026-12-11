@@ -25,10 +25,23 @@ if [[ -z "$SESSION_ID" ]]; then
   exit 1
 fi
 
+# ── Confinamiento: id simple, sin symlinks (auditoria 2026-12-11) ─────────────
+if [[ ! "$SESSION_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "$SESSION_ID" == *..* ]]; then
+  echo "ERROR: invalid session ID (simple name only): $SESSION_ID"
+  exit 1
+fi
+
 # ── Check session existence (lock file or state directory) ────────────────────
 LOCK_FILE="$SESSIONS_DIR/${SESSION_ID}.lock"
 STATE_DIR="$DEV_SESSIONS_DIR/$SESSION_ID"
 STATE_FILE="$STATE_DIR/state.json"
+
+for _p in "$LOCK_FILE" "$STATE_DIR" "$STATE_FILE" "$SESSIONS_DIR" "$DEV_SESSIONS_DIR"; do
+  if [[ -L "$_p" ]]; then
+    echo "ERROR: symlink not allowed in session path: $_p"
+    exit 1
+  fi
+done
 
 HAS_LOCK=false
 HAS_STATE=false
