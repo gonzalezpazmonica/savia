@@ -133,3 +133,30 @@ teardown() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"proj-b"* ]]
 }
+
+@test "symlink dentro del activo que apunta a otro proyecto → BLOQUEA (auditoría P1)" {
+  ln -s ../proj-b "$WORKSPACE/projects/proj-a/shared"
+  run bash -c "echo '{\"tool_input\":{\"file_path\":\"projects/proj-a/shared/secret.md\"}}' | bash '$HOOK'"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"proj-b"* ]]
+}
+
+@test "symlink dentro del activo que apunta a otro proyecto, ruta absoluta → BLOQUEA" {
+  ln -s ../proj-b "$WORKSPACE/projects/proj-a/shared"
+  run bash -c "echo '{\"tool_input\":{\"file_path\":\"$WORKSPACE/projects/proj-a/shared/secret.md\"}}' | bash '$HOOK'"
+  [ "$status" -eq 2 ]
+}
+
+@test "symlink dentro del activo que apunta a otro proyecto CON override → permite" {
+  ln -s ../proj-b "$WORKSPACE/projects/proj-a/shared"
+  export SAVIA_ALLOW_CROSS_PROJECT=1
+  run bash -c "echo '{\"tool_input\":{\"file_path\":\"projects/proj-a/shared/secret.md\"}}' | bash '$HOOK'"
+  [ "$status" -eq 0 ]
+}
+
+@test "symlink interno al activo sigue permitido" {
+  mkdir -p "$WORKSPACE/projects/proj-a/real"
+  ln -s real "$WORKSPACE/projects/proj-a/alias"
+  run bash -c "echo '{\"tool_input\":{\"file_path\":\"projects/proj-a/alias/x.md\"}}' | bash '$HOOK'"
+  [ "$status" -eq 0 ]
+}
