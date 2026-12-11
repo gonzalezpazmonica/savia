@@ -53,7 +53,11 @@ for alias in "${ACCOUNTS[@]}"; do
   # Leer JSON sin jq (minima dependencia)
   content=$(cat "$file" 2>/dev/null | tr -d '\r')
   status=$(printf '%s' "$content" | sed -n 's/.*"status"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
-  last_check=$(printf '%s' "$content" | sed -n 's/.*"last_check"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+  # El daemon escribe `ts`; `last_check` se acepta por compatibilidad.
+  last_check=$(printf '%s' "$content" | sed -n 's/.*"ts"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+  if [ -z "$last_check" ]; then
+    last_check=$(printf '%s' "$content" | sed -n 's/.*"last_check"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
+  fi
 
   if [ -z "$status" ]; then
     acct_status[$alias]="corrupt"
@@ -74,13 +78,14 @@ for alias in "${ACCOUNTS[@]}"; do
   fi
 
   if [ "$status" = "running" ]; then
-    # Comprobar stale
-    if [ "$age_minutes" != "null" ] && [ "$age_minutes" -gt $(( STALE_THRESHOLD_SECONDS / 60 )) ]; then
+    # Stale: antiguo, o timestamp ausente/inválido (age_minutes=null).
+    if [ "$age_minutes" = "null" ] || [ "$age_minutes" -gt $(( STALE_THRESHOLD_SECONDS / 60 )) ]; then
       acct_status[$alias]="stale"
       acct_age_minutes[$alias]="$age_minutes"
       acct_action[$alias]="$relaunch_cmd"
       any_stale=1
       printf '%s STALE    age=%smin %s\n' "$alias" "$age_minutes" "$relaunch_cmd" >&2
+      [ "$age_minutes" = "null" ] && printf '%s sin timestamp valido (ts)\n' "$alias" >&2
     else
       acct_status[$alias]="ok"
       acct_age_minutes[$alias]="$age_minutes"

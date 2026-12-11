@@ -27,6 +27,7 @@ from browser_helpers import (  # noqa: E402
     click_teams_chat, load_teams_extractor_js,
     list_teams_items, open_chat_by_deep_link,
 )
+from nav_url_guard import resolve_nav_urls  # noqa: E402
 
 
 def resolve_cdp_port(alias, cfg):
@@ -47,9 +48,11 @@ def run_daemon(alias, auth_mode=False):
 
     cfg = load_account(alias)
     session_dir = str(SIGNAL.parent / cfg["session_dir"])
-    mail_url = cfg.get("mail_url", "https://outlook.office365.com/mail/inbox")
-    cal_url = cfg.get("calendar_url", "https://outlook.office365.com/calendar/view/day")
-    teams_url = cfg.get("teams_url", "https://teams.microsoft.com/v2/chat")
+    try:
+        mail_url, cal_url, teams_url = resolve_nav_urls(cfg)
+    except ValueError as exc:
+        print(f"Config inválida para {alias}: {exc}")
+        sys.exit(1)
     cdp_port = resolve_cdp_port(alias, cfg)
 
     # Preload the Teams extractor JS (fails fast if the file is missing).

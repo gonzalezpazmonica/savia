@@ -62,11 +62,9 @@ resolve() { # campo url
   local cfg
   cfg=$(printf '{"%s": "%s"}' "$1" "$2")
   run python3 -I - "$ROOT/scripts" "$cfg" <<'PY'
-import importlib.util, json, sys
+import json, sys
 sys.path.insert(0, sys.argv[1])
-spec = importlib.util.spec_from_file_location("bd", sys.argv[1] + "/browser-daemon.py")
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+import nav_url_guard as m
 try:
     print(json.dumps(m.resolve_nav_urls(json.loads(sys.argv[2]))))
 except ValueError as e:
