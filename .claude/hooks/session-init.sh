@@ -177,10 +177,11 @@ if [[ "$PWD" == "$NIDOS_CMP"/* ]]; then
   SAVIA_NIDO="${PWD#"$NIDOS_CMP"/}"
   SAVIA_NIDO="${SAVIA_NIDO%%/*}"
   NIDO_BRANCH=$(git branch --show-current 2>/dev/null | tr -d '\r')
-  ITEMS+=("Nido: $SAVIA_NIDO | Rama nido: ${NIDO_BRANCH:-N/A}")
-  # El nombre sale de la ruta (dato no confiable): solo [A-Za-z0-9._-]+ se exporta.
-  # Fail-closed: un nombre que no casa ni se exporta ni se registra, sin abortar.
+  # El nombre sale de la ruta (dato no confiable): solo [A-Za-z0-9._-]+ se exporta
+  # y llega al contexto. Fail-closed: un nombre que no casa ni se exporta ni se
+  # registra, sin abortar.
   if [[ "$SAVIA_NIDO" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    ITEMS+=("Nido: $SAVIA_NIDO | Rama nido: ${NIDO_BRANCH:-N/A}")
     _env_export SAVIA_NIDO "$SAVIA_NIDO"
   else
     SAVIA_NIDO=""
