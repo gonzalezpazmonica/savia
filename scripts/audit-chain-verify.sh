@@ -93,16 +93,16 @@ for chain_file in "$AUDIT_DIR"/*.jsonl; do
 done
 
 # Cadenas archivadas por audit-chain-prune.sh: también se verifican.
-TMP_ARCH="$(mktemp -d)"
-trap 'rm -rf "$TMP_ARCH"' EXIT
+TMP_ARCH_FILE="$(mktemp)"
+trap 'rm -f "$TMP_ARCH_FILE"' EXIT
 for gz in "$AUDIT_DIR"/archive/*.jsonl.gz; do
   [[ -f "$gz" ]] || continue
   name="$(basename "$gz" .jsonl.gz)"
-  if ! gzip -dc "$gz" > "$TMP_ARCH/$name.jsonl" 2>/dev/null; then
+  if ! gzip -dc "$gz" > "$TMP_ARCH_FILE" 2>/dev/null; then
     echo "CORRUPT [archive/$name]: no se pudo descomprimir"
     FAILURES=$((FAILURES+1)); FOUND=$((FOUND+1)); continue
   fi
-  verify_chain_file "$TMP_ARCH/$name.jsonl" "archive/$name"
+  verify_chain_file "$TMP_ARCH_FILE" "archive/$name"
 done
 
 if [[ "$FOUND" -eq 0 ]]; then
