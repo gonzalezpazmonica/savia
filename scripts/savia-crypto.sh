@@ -22,6 +22,8 @@ log_error() { echo -e "${RED}❌${NC} $1"; }
 
 # ── Source: encrypt and decrypt operations ───────────────────────
 source "$SCRIPTS_DIR/savia-crypto-ops.sh"
+# shellcheck source=lib/path-contain.sh
+source "$SCRIPTS_DIR/lib/path-contain.sh"
 
 # ── Keygen: generate RSA-4096 keypair ───────────────────────────────
 do_keygen() {
@@ -55,6 +57,12 @@ do_keygen() {
 do_export_pubkey() {
   local repo_dir="${1:?Uso: savia-crypto.sh export-pubkey <repo_dir> <handle>}"
   local handle="${2:?Falta handle}"
+
+  # El handle es un único componente de ruta seguro (sin barras ni ..).
+  if ! require_safe_id "$handle"; then
+    log_error "Handle no válido: $handle"
+    return 1
+  fi
 
   if [ ! -f "$KEYS_DIR/public.pem" ]; then
     log_error "No public key found. Run 'keygen' first."
