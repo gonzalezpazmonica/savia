@@ -78,6 +78,39 @@ EOF
   [[ "$output" == *'"verdict": "VETO"'* ]]
 }
 
+@test "tiered: JSON válido pero con otro nombre de juez produce VETO (exit 1)" {
+  printf '#!/usr/bin/env bash\necho "{\\"judge\\":\\"impostor\\",\\"score\\":90,\\"veto\\":false,\\"confidence\\":0.9}"\n' > "$FAKE/scripts/run-judge.sh"
+  run env SAVIA_TIERED_TRIBUNAL=on bash "$FAKE/scripts/tribunal-tiered-runner.sh" \
+    --tribunal court --tier0-judges j1 --tier1-judges j2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'"verdict": "VETO"'* ]]
+}
+
+@test "tiered: un veto no booleano (cadena) produce VETO aun con confianza baja" {
+  printf '#!/usr/bin/env bash\necho "{\\"judge\\":\\"$1\\",\\"score\\":90,\\"veto\\":\\"false\\",\\"confidence\\":0.1}"\n' > "$FAKE/scripts/run-judge.sh"
+  run env SAVIA_TIERED_TRIBUNAL=on bash "$FAKE/scripts/tribunal-tiered-runner.sh" \
+    --tribunal court --tier0-judges j1 --tier1-judges j2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'"verdict": "VETO"'* ]]
+}
+
+@test "tiered: un juez de tier 1 sin fichero de resultado produce VETO (exit 1)" {
+  # El juez de tier 1 deja el directorio temporal sin escritura: ni su salida
+  # ni su código de resultado llegan a disco, como si el subproceso hubiera muerto.
+  mkdir -p "$BATS_TEST_TMPDIR/tmpd"
+  cat > "$FAKE/scripts/run-judge.sh" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$1" == "j2" ]]; then chmod -R a-w "$TMPDIR"/tmp.* 2>/dev/null; fi
+echo "{\"judge\":\"$1\",\"score\":90,\"veto\":false,\"confidence\":0.9}"
+EOF
+  run env TMPDIR="$BATS_TEST_TMPDIR/tmpd" SAVIA_TIERED_TRIBUNAL=on \
+    bash "$FAKE/scripts/tribunal-tiered-runner.sh" \
+    --tribunal court --tier0-judges j1 --tier1-judges j2
+  chmod -R u+w "$BATS_TEST_TMPDIR/tmpd" 2>/dev/null || true
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'"verdict": "VETO"'* ]]
+}
+
 @test "tiered: un juez ausente (sin guion ni agente) produce VETO (exit 1)" {
   run env SAVIA_TIERED_TRIBUNAL=on bash "$FAKE/scripts/tribunal-tiered-runner.sh" \
     --tribunal court --tier0-judges inexistente --tier1-judges j2
