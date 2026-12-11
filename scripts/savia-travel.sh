@@ -63,10 +63,13 @@ travel_sync() {
   travel_pack "$usb_path" "$pass"
   local vault="${VAULT_PATH:-$HOME/.savia/personal-vault}"
   if [[ -d "$vault/.git" ]]; then
-    tar czf /tmp/savia-vault.tar.gz -C "$(dirname "$vault")" "$(basename "$vault")" 2>/dev/null
-    openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 \
-      -pass "pass:$pass" -in /tmp/savia-vault.tar.gz -out "$usb_path/savia-vault.enc"
-    rm -f /tmp/savia-vault.tar.gz
+    # Sin fichero en claro: tar -> openssl por tubería; passphrase por fd 3.
+    if ! (umask 077; tar czf - -C "$(dirname "$vault")" "$(basename "$vault")" 2>/dev/null \
+        | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 \
+          -pass fd:3 -out "$usb_path/savia-vault.enc" 3<<<"$pass"); then
+      rm -f "$usb_path/savia-vault.enc"
+      echo "❌ Vault sync failed"; return 1
+    fi
     echo "Vault synced to $usb_path/savia-vault.enc"
   fi
   echo "Sync complete"

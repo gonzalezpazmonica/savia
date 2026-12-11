@@ -2,23 +2,51 @@
 # vault-ops.sh — Personal Vault operations library (N3). Sourced by vault.sh.
 set -uo pipefail
 
+# ── Helpers de seguridad (aud2 personal-vault) ──────────────────────────────
+# El slug es un nombre, nunca una ruta: sin separadores ni '..'.
+valid_slug() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$1" != *..* ]]; }
+
+# Lee active_slug del perfil activo; imprime vacío si no hay. Falla si es inválido.
+read_active_slug() {
+  local f="$WORKSPACE_ROOT/.claude/profiles/active-user.md" slug=""
+  [[ -f "$f" ]] && slug=$(grep -oP 'active_slug:\s*\K\S+' "$f" 2>/dev/null || true)
+  if [[ -n "$slug" ]] && ! valid_slug "$slug"; then
+    echo "ERROR: active_slug inválido (solo nombre, sin rutas)." >&2; return 1
+  fi
+  printf '%s' "$slug"
+}
+
+# Directorio real, no enlace, sin enlaces dentro.
+tree_has_no_links() { [[ -d "$1" && ! -L "$1" && -z "$(find "$1" -type l -print -quit 2>/dev/null)" ]]; }
+
+# Remote aprobado explícitamente (env o fichero local); nada se publica sin aprobar.
+remote_approved() {
+  local r="$1" f="$HOME/.savia/personal-vault-approved-remote"
+  [[ -n "${VAULT_APPROVED_REMOTE:-}" && "$r" == "$VAULT_APPROVED_REMOTE" ]] && return 0
+  [[ -f "$f" ]] && grep -qxF -- "$r" "$f"
+}
+
 # ── Init ──────────────────────────────────────────────────────────────────────
 do_init() {
   if vault_exists; then
     echo "Vault already exists at $VAULT_PATH"; do_status; return 0
   fi
 
+  local slug; slug=$(read_active_slug) || return 1
+
   echo "Creating vault at $VAULT_PATH ..."
   mkdir -p "$VAULT_PATH"/{profile,rules,globals,instincts,memory,cache,history}
 
-  local active_file="$WORKSPACE_ROOT/.claude/profiles/active-user.md"
-  local slug=""
-  [[ -f "$active_file" ]] && slug=$(grep -oP 'active_slug:\s*\K\S+' "$active_file" 2>/dev/null || true)
-
-  local migrated=0
-  if [[ -n "$slug" && -d "$WORKSPACE_ROOT/.claude/profiles/users/$slug" ]]; then
-    cp -r "$WORKSPACE_ROOT/.claude/profiles/users/$slug/"* "$VAULT_PATH/profile/" 2>/dev/null && migrated=$((migrated+1))
-    echo "  Migrated profile ($slug)"
+  local migrated=0 profile_copied=0
+  local psrc="$WORKSPACE_ROOT/.claude/profiles/users/$slug"
+  if [[ -n "$slug" && -e "$psrc" ]]; then
+    if tree_has_no_links "$psrc"; then
+      cp -r "$psrc/"* "$VAULT_PATH/profile/" 2>/dev/null && migrated=$((migrated+1))
+      profile_copied=1
+      echo "  Migrated profile ($slug)"
+    else
+      echo "  SKIP profile ($slug): enlace simbólico en la fuente"
+    fi
   fi
   if [[ -d "$HOME/.claude/rules" ]]; then
     cp "$HOME/.claude/rules/"*.md "$VAULT_PATH/rules/" 2>/dev/null && migrated=$((migrated+1))
@@ -28,7 +56,7 @@ do_init() {
     cp "$HOME/.claude/CLAUDE.md" "$VAULT_PATH/globals/CLAUDE.md" 2>/dev/null && migrated=$((migrated+1))
     echo "  Migrated global CLAUDE.md"
   fi
-  if [[ -f "$WORKSPACE_ROOT/.claude/instincts/registry.json" ]]; then
+  if [[ -f "$WORKSPACE_ROOT/.claude/instincts/registry.json" && ! -L "$WORKSPACE_ROOT/.claude/instincts/registry.json" ]]; then
     cp "$WORKSPACE_ROOT/.claude/instincts/registry.json" "$VAULT_PATH/instincts/" 2>/dev/null && migrated=$((migrated+1))
     echo "  Migrated instincts"
   fi
@@ -53,7 +81,7 @@ EOF
   git -C "$VAULT_PATH" commit -m "feat: initial vault" > /dev/null 2>&1
 
   local junctions=0
-  if [[ -n "$slug" ]]; then
+  if [[ -n "$slug" && "$profile_copied" -eq 1 ]]; then
     local profile_src="$WORKSPACE_ROOT/.claude/profiles/users/$slug"
     if [[ -d "$profile_src" && ! -L "$profile_src" ]]; then
       rm -rf "$profile_src"
@@ -77,18 +105,22 @@ do_sync() {
   changes=$(git -C "$VAULT_PATH" status --porcelain 2>/dev/null | wc -l)
   if [[ "$changes" -eq 0 ]]; then echo "Vault clean."; return 0; fi
 
-  git -C "$VAULT_PATH" add -A > /dev/null 2>&1
-  git -C "$VAULT_PATH" commit -m "sync: $(date +%Y-%m-%d_%H:%M)" > /dev/null 2>&1
+  git -C "$VAULT_PATH" add -A > /dev/null 2>&1 || { echo "ERROR: git add failed."; return 1; }
+  git -C "$VAULT_PATH" commit -m "sync: $(date +%Y-%m-%d_%H:%M)" > /dev/null 2>&1 \
+    || { echo "ERROR: git commit failed."; return 1; }
   echo "Committed $changes file(s)."
-
-  local remote; remote=$(git -C "$VAULT_PATH" remote get-url origin 2>/dev/null || true)
-  if [[ -n "$remote" ]]; then
-    git -C "$VAULT_PATH" push 2>/dev/null && echo "Pushed to $remote" || echo "WARNING: Push failed."
-  else
-    echo "No remote. Local commit only."
-  fi
   mkdir -p "$VAULT_PATH/history"
   echo "{\"ts\":\"$(date -Iseconds)\",\"files\":$changes}" >> "$VAULT_PATH/history/sync-log.jsonl"
+
+  local remote; remote=$(git -C "$VAULT_PATH" remote get-url origin 2>/dev/null || true)
+  if [[ -z "$remote" ]]; then
+    echo "No remote. Local commit only."
+  elif ! remote_approved "$remote"; then
+    echo "ERROR: remote no aprobado, no se publica N3. Aprueba con VAULT_APPROVED_REMOTE o ~/.savia/personal-vault-approved-remote."
+    return 1
+  else
+    git -C "$VAULT_PATH" push origin HEAD 2>/dev/null && echo "Pushed to $remote" || echo "WARNING: Push failed."
+  fi
 }
 
 # ── Status ────────────────────────────────────────────────────────────────────
@@ -97,8 +129,7 @@ do_status() {
   echo "Vault: $VAULT_PATH"
 
   local ok=0 total=0 slug=""
-  local active_file="$WORKSPACE_ROOT/.claude/profiles/active-user.md"
-  [[ -f "$active_file" ]] && slug=$(grep -oP 'active_slug:\s*\K\S+' "$active_file" 2>/dev/null || true)
+  slug=$(read_active_slug) || slug=""
   [[ -n "$slug" ]] && { total=$((total+1)); junction_ok "$WORKSPACE_ROOT/.claude/profiles/users/$slug" && ok=$((ok+1)); }
   total=$((total+1)); junction_ok "$WORKSPACE_ROOT/.claude/instincts" && ok=$((ok+1))
   echo "Junctions: $ok/$total valid"
@@ -117,13 +148,12 @@ do_restore() {
   local remote_url="${1:-}"
   [[ -z "$remote_url" ]] && { echo "Usage: vault.sh restore <url>"; return 1; }
   vault_exists && { echo "ERROR: Vault exists. Remove first."; return 1; }
+  local slug junctions=0
+  slug=$(read_active_slug) || return 1
 
   mkdir -p "$(dirname "$VAULT_PATH")"
   git clone "$remote_url" "$VAULT_PATH" 2>&1
 
-  local slug="" junctions=0
-  local active_file="$WORKSPACE_ROOT/.claude/profiles/active-user.md"
-  [[ -f "$active_file" ]] && slug=$(grep -oP 'active_slug:\s*\K\S+' "$active_file" 2>/dev/null || true)
   if [[ -n "$slug" ]]; then
     local dst="$WORKSPACE_ROOT/.claude/profiles/users/$slug"
     [[ -d "$dst" && ! -L "$dst" ]] && rm -rf "$dst"
@@ -141,8 +171,15 @@ do_export() {
   echo "Passphrase (will NOT be stored):"; read -rs PASSPHRASE; echo
   [[ -z "$PASSPHRASE" ]] && { echo "ERROR: Empty passphrase."; return 1; }
 
-  tar czf - -C "$(dirname "$VAULT_PATH")" "$(basename "$VAULT_PATH")" \
-    | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -pass "pass:$PASSPHRASE" -out "$dest" 2>/dev/null
+  # La passphrase va por fd 3, nunca por argv; la salida parcial se descarta.
+  local tmp="$dest.tmp.$$"
+  if ! (umask 077; tar czf - -C "$(dirname "$VAULT_PATH")" "$(basename "$VAULT_PATH")" \
+      | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -pass fd:3 -out "$tmp" 3<<<"$PASSPHRASE" 2>/dev/null) \
+      || [[ ! -s "$tmp" ]]; then
+    rm -f -- "$tmp"; unset PASSPHRASE
+    echo "ERROR: export failed."; return 1
+  fi
+  mv -f -- "$tmp" "$dest"
 
   echo "Exported: $dest ($(du -sh "$dest" 2>/dev/null | cut -f1), AES-256-CBC)"
   unset PASSPHRASE
