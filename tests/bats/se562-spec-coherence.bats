@@ -16,6 +16,10 @@ priv_re() {  # lo que prohíbe AC-47: rutas de usuario, nombre de persona, corre
     "|/ho""me/[a-z]|gh""p_[A-Za-z0-9]{20,}|s""k-[A-Za-z0-9]{20,}"
 }
 
+ausente() {  # ausente <args de grep>: 0 si grep no encuentra (1); un error de grep (>=2) falla, nunca equivale a «ausente»
+  grep "$@" >/dev/null; case $? in 0) return 1;; 1) return 0;; *) echo "grep falló: $*"; return 1;; esac
+}
+
 check() {  # check <fichero>: 0 si la spec es coherente consigo misma
   local f="$1"
   [ -s "$f" ] || { echo "spec vacía o inexistente"; return 1; }
@@ -24,19 +28,19 @@ check() {  # check <fichero>: 0 si la spec es coherente consigo misma
   if grep -q '^human_surface: true$' "$f"; then
     grep -q '^## Lo que he entendido$' "$f" || { echo "falta Lo que he entendido"; return 1; }
     grep -q '^## Slice S0 — Prototipo navegable$' "$f" || { echo "falta prototipo S0"; return 1; }
-    ! grep -q 'No toca a una persona como destinataria' "$f" || { echo "texto contradice human_surface"; return 1; }
-    ! grep -q 'respuesta: «' "$f" || { echo "confirmación inventada"; return 1; }
+    ausente -q 'No toca a una persona como destinataria' "$f" || { echo "texto contradice human_surface"; return 1; }
+    ausente -q 'respuesta: «' "$f" || { echo "confirmación inventada"; return 1; }
   else
     grep -q '^human_surface: false$' "$f" || { echo "human_surface ausente"; return 1; }
     grep -q '^human_surface_exempt: .' "$f" || { echo "falta human_surface_exempt"; return 1; }
   fi
   # P1-2: AC de compatibilidad de estado existe en S2 y lo citan la migración y la reversión.
   sed -n '/^### S2 — /,/^### S3 — /p' "$f" | grep -qE '^- \*\*AC-51\.\*\*.*byte' || { echo "falta AC-51 en S2"; return 1; }
-  ! grep -q 'AC de compatibilidad en S2' "$f" || { echo "cita a AC inexistente (migración)"; return 1; }
+  ausente -q 'AC de compatibilidad en S2' "$f" || { echo "cita a AC inexistente (migración)"; return 1; }
   [ "$(grep -c 'AC-51' "$f")" -ge 3 ] || { echo "AC-51 no citado por migración y reversión"; return 1; }
   grep -q 'relevo-s2-compat.bats' "$f" || { echo "falta el test de AC-51"; return 1; }
   # P2-1: cifras medidas (33 casos) y tamaños sin invertir.
-  ! grep -qE '\b34 (casos|del origen)|origen tiene 34' "$f" || { echo "cifra 34 frente a 33 medidos"; return 1; }
+  ausente -qE '\b34 (casos|del origen)|origen tiene 34' "$f" || { echo "cifra 34 frente a 33 medidos"; return 1; }
   [ "$(grep -c '33 casos' "$f")" -ge 3 ] || { echo "falta la cifra 33 casos"; return 1; }
   grep -q 'S1 y S2 son los mayores (≈90 y ≈290' "$f" || { echo "tamaños S1/S2 invertidos"; return 1; }
   # P2-2: toda clave RELEVO_* usada está en la tabla de P2 (AC-4), con el comodín RELEVO_EXT_*.
@@ -55,10 +59,10 @@ check() {  # check <fichero>: 0 si la spec es coherente consigo misma
   # Ejecutor por proceso: sin garantía de supervivencia dicha y con AC.
   grep -qE '^- \*\*AC-52\.\*\*.*RELEVO_EJECUTOR=proceso.*sin garantía de supervivencia' "$f" || { echo "falta AC-52 del ejecutor por proceso"; return 1; }
   # P2-3: redacción neutra, sin estado operativo de una instalación.
-  ! grep -qE 'decisión local del 2026-12-10|la persona lo lanza a mano|decisión de la persona, 2026-12-10|por decisión local' "$f" \
+  ausente -qE 'decisión local del 2026-12-10|la persona lo lanza a mano|decisión de la persona, 2026-12-10|por decisión local' "$f" \
     || { echo "estado operativo en redacción pública"; return 1; }
   # Repo público: nada privado.
-  ! grep -inE "$(priv_re)" "$f" || { echo "dato privado en la spec"; return 1; }
+  ausente -inE "$(priv_re)" "$f" || { echo "dato privado en la spec"; return 1; }
 }
 
 setup() { M="$BATS_TEST_TMPDIR/spec.md"; cp "$SPEC" "$M"; }
