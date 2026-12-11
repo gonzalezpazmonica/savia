@@ -35,6 +35,7 @@ printf '%s\n' "$*" >> "$LOG_DIR/curl.args"
 url=""; body=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    -K) cat >> "$LOG_DIR/curl.stdin"; shift 2 ;;
     -d) body="$2"; shift 2 ;;
     -H|-X) shift 2 ;;
     -s) shift ;;
@@ -50,7 +51,7 @@ case "$url" in
 esac
 C
   chmod +x "$AZBIN/az" "$BIN/curl"
-  : > "$LOG/curl.args"; : > "$LOG/az.args"; : > "$LOG/az.env-pat"
+  : > "$LOG/curl.args"; : > "$LOG/curl.stdin"; : > "$LOG/az.args"; : > "$LOG/az.env-pat"
   printf '%s' "$PAT" > "$W/pat"
   export LOG_DIR="$LOG" BASH_BIN="$(command -v bash)"
   export AZURE_DEVOPS_ORG_URL="https://dev.azure.example/org" AZURE_DEVOPS_PAT_FILE="$W/pat"
@@ -90,7 +91,12 @@ run_q() { run env PATH="${TPATH:-$BIN:$AZBIN}" "$BASH_BIN" "$Q" "$@"; }
   run_q items Demo "Demo Team"
   [ "$status" -eq 0 ]
   esperado="Authorization: Basic $(printf ':%s' "$PAT" | base64)"
-  grep -qF "$esperado" "$LOG/curl.args"
+  # La cabecera llega a curl por stdin (-K -), nunca en argv (visible en la lista de procesos).
+  grep -qF "$esperado" "$LOG/curl.stdin"
+  run grep -F "$(printf ':%s' "$PAT" | base64)" "$LOG/curl.args"
+  [ "$status" -ne 0 ]
+  run grep -F "Authorization" "$LOG/curl.args"
+  [ "$status" -ne 0 ]
   run grep -F "$PAT" "$LOG/az.args"
   [ "$status" -ne 0 ]
   [[ "$output" != *"$PAT"* ]]
@@ -168,10 +174,24 @@ run_q() { run env PATH="${TPATH:-$BIN:$AZBIN}" "$BASH_BIN" "$Q" "$@"; }
 }
 
 @test "update: pasa el id y CAMPO=valor a az boards work-item update" {
-  run_q update Demo 1234 "Microsoft.VSTS.Scheduling.RemainingWork" 4
+  run_q update Demo 1234 "Microsoft.VSTS.Scheduling.RemainingWork" 4 --confirm
   [ "$status" -eq 0 ]
   grep -qF -- '--id 1234' "$LOG/az.args"
   grep -qF -- '--fields Microsoft.VSTS.Scheduling.RemainingWork=4' "$LOG/az.args"
+}
+
+@test "Rule 3: update sin --confirm y sin TTY no escribe y sale con error" {
+  run_q update Demo 1234 "Microsoft.VSTS.Scheduling.RemainingWork" 4
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"confirm"* ]]
+  run grep -F 'work-item update' "$LOG/az.args"
+  [ "$status" -ne 0 ]
+}
+
+@test "Rule 3: --confirm antes de los argumentos también escribe" {
+  run_q update --confirm Demo 1234 "Microsoft.VSTS.Scheduling.RemainingWork" 4
+  [ "$status" -eq 0 ]
+  grep -qF -- '--id 1234' "$LOG/az.args"
 }
 
 @test "error: update sin campo ni valor (missing args) falla y no llama a az work-item update" {
