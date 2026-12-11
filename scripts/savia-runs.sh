@@ -625,7 +625,7 @@ cmd_show() {
 import sys, json
 pr = json.load(sys.stdin).get("pr")
 if not pr: print("(none)")
-else: print("#%(number)s state=%(state)s ci=%(ci)s(" + ("evidence" if pr.get("ci_evidence") else "declared") + ") review=%(review)s mergeable=%(mergeable)s" % pr)')"
+else: print("#%(number)s state=%(state)s ci=%(ci)s(%(src)s) review=%(review)s mergeable=%(mergeable)s" % dict(pr, src=("evidence" if pr.get("ci_evidence") else "declared")))')"
   echo "cost        : $(echo "$existing" | python3 -c '
 import sys, json
 c = json.load(sys.stdin).get("cost")
