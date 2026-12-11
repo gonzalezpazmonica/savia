@@ -42,7 +42,15 @@ case "$ACTION" in
       esac
     done
     [[ -z "$ACTOR" || -z "$EVT" ]] && { echo "ERROR: --actor and --action required" >&2; exit 2; }
-    mkdir -p "$(dirname "$JOURNAL_FILE")"
+    # Fail-closed ante symlinks: ni la raiz, ni el directorio del dia, ni el
+    # propio fichero pueden ser enlaces (escribirian fuera de la raiz).
+    for _p in "${ROOT}/output" "$JOURNAL_ROOT" "$(dirname "$JOURNAL_FILE")" "$JOURNAL_FILE"; do
+      if [[ -L "$_p" ]]; then
+        echo "ERROR: $_p es un enlace simbolico; el journal no sigue symlinks" >&2
+        exit 2
+      fi
+    done
+    mkdir -p "$(dirname "$JOURNAL_FILE")" || { echo "ERROR: no se puede crear el journal" >&2; exit 2; }
     TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     # L2: programa constante; los datos llegan por argv y nunca forman parte
     # del texto del programa. Un --meta que no es JSON falla cerrado sin escribir.
@@ -64,7 +72,8 @@ entry = {
 }
 print(json.dumps(entry, ensure_ascii=False))
 ' "$TS" "$ACTOR" "$EVT" "$TARGET" "$RESULT" "$META") || exit 2
-    printf '%s\n' "$LINE" >> "$JOURNAL_FILE"
+    printf '%s\n' "$LINE" >> "$JOURNAL_FILE" \
+      || { echo "ERROR: no se pudo escribir $JOURNAL_FILE" >&2; exit 2; }
     echo "LOGGED $EVT → $JOURNAL_FILE"
     ;;
   tail)

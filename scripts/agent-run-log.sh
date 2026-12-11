@@ -39,6 +39,19 @@ EOF
 
 now_ts() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
+# Los campos se serializan en TSV: un tabulador o salto de linea dentro de un
+# campo permite fabricar filas (auditoria 2026-12-11). Se rechazan.
+reject_ctl_chars() {
+  local f
+  for f in "$@"; do
+    case "$f" in
+      *$'\t'*|*$'\n'*|*$'\r'*)
+        echo "ERROR: fields must not contain tab, CR or newline" >&2
+        exit 1 ;;
+    esac
+  done
+}
+
 ensure_log() {
   mkdir -p "$LOG_DIR"
   if [[ ! -f "$LOG_FILE" ]]; then
@@ -68,6 +81,7 @@ update_row() {
   local run_id="$1" task="$2" new_status="$3"
   local score="${4:-}" metric="${5:-}" commit="${6:-}" description="${7:-}"
 
+  reject_ctl_chars "$run_id" "$task" "$new_status" "$score" "$metric" "$commit" "$description"
   ensure_log
 
   # flock for atomic read-modify-write (AC-07)
@@ -141,6 +155,7 @@ cmd_start() {
   [[ -z "$task" ]]       && { echo "ERROR: --task is required" >&2; exit 1; }
   [[ -z "$hypothesis" ]] && { echo "ERROR: --hypothesis is required" >&2; exit 1; }
 
+  reject_ctl_chars "$run_id" "$task" "$hypothesis"
   ensure_log
 
   local ts; ts=$(now_ts)

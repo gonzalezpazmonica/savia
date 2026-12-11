@@ -19,9 +19,22 @@ WORKSPACE_DIR="${SAVIA_WORKSPACE_DIR:-${CLAUDE_PROJECT_DIR:-${OPENCODE_PROJECT_D
 DEFAULT_LOG="$WORKSPACE_DIR/data/agent-actuals.jsonl"
 AGENT_ACTUALS_LOG="${AGENT_ACTUALS_LOG:-$DEFAULT_LOG}"
 
-# Ensure parent directory exists
-mkdir -p "$(dirname "$AGENT_ACTUALS_LOG")" 2>/dev/null || true
-[[ -f "$AGENT_ACTUALS_LOG" ]] || touch "$AGENT_ACTUALS_LOG"
+# Fail-closed: si el log no se puede crear o escribir, ningun subcomando
+# declara exito (auditoria 2026-12-11).
+mkdir -p "$(dirname "$AGENT_ACTUALS_LOG")" \
+  || { echo "ERROR: cannot create log directory for $AGENT_ACTUALS_LOG" >&2; exit 1; }
+[[ -f "$AGENT_ACTUALS_LOG" ]] || touch "$AGENT_ACTUALS_LOG" \
+  || { echo "ERROR: cannot create $AGENT_ACTUALS_LOG" >&2; exit 1; }
+[[ -w "$AGENT_ACTUALS_LOG" ]] \
+  || { echo "ERROR: $AGENT_ACTUALS_LOG is not writable" >&2; exit 1; }
+
+# Bloqueo exclusivo durante todo el read-modify-write: sin el, un start
+# concurrente entre la lectura y el mv se perdia.
+_lock_log() {
+  exec 9>"${AGENT_ACTUALS_LOG}.lock" \
+    || { echo "ERROR: cannot open lock ${AGENT_ACTUALS_LOG}.lock" >&2; exit 1; }
+  flock -x 9 || { echo "ERROR: cannot lock ${AGENT_ACTUALS_LOG}" >&2; exit 1; }
+}
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 _now() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
@@ -65,7 +78,8 @@ _upsert_record() {
   local run_id="$1"
   local new_json="$2"
   local tmp
-  tmp="$(mktemp)"
+  tmp="$(mktemp "${AGENT_ACTUALS_LOG}.XXXXXX")" \
+    || { echo "ERROR: cannot create temp file next to $AGENT_ACTUALS_LOG" >&2; exit 1; }
 
   # Write all lines except the existing record for this run_id
   while IFS= read -r line || [[ -n "$line" ]]; do
@@ -73,11 +87,15 @@ _upsert_record() {
        && echo "$line" | grep -q '"schema_version"' 2>/dev/null; then
       continue  # skip old record
     fi
-    echo "$line" >> "$tmp"
+    printf '%s\n' "$line" >> "$tmp" \
+      || { echo "ERROR: write to $tmp failed" >&2; unlink "$tmp"; exit 1; }
   done < "$AGENT_ACTUALS_LOG"
 
-  echo "$new_json" >> "$tmp"
-  mv "$tmp" "$AGENT_ACTUALS_LOG"
+  printf '%s\n' "$new_json" >> "$tmp" \
+    || { echo "ERROR: write to $tmp failed" >&2; unlink "$tmp"; exit 1; }
+  chmod --reference="$AGENT_ACTUALS_LOG" "$tmp" 2>/dev/null || true
+  mv "$tmp" "$AGENT_ACTUALS_LOG" \
+    || { echo "ERROR: cannot replace $AGENT_ACTUALS_LOG" >&2; unlink "$tmp" 2>/dev/null; exit 1; }
 }
 
 # ── Subcommand: start ────────────────────────────────────────────────────────
@@ -117,11 +135,13 @@ cmd_start() {
         tokens_out:       0,
         cost_usd:         null
       }')"
-    echo "$record" >> "$AGENT_ACTUALS_LOG"
+    printf '%s\n' "$record" >> "$AGENT_ACTUALS_LOG" \
+      || { echo "ERROR: cannot record run in $AGENT_ACTUALS_LOG" >&2; exit 1; }
   else
     # Fallback: minimal JSON without jq
     echo "{\"schema_version\":\"2\",\"run_id\":\"$run_id\",\"agent\":\"$agent\",\"task\":\"$task\",\"started_at\":\"$now\",\"finished_at\":null,\"duration_s\":null,\"run_status\":\"running\",\"tools_available\":[],\"tools_invoked\":{},\"tools_unused\":[],\"tool_status\":{},\"tool_events\":[],\"models_used\":[],\"tokens_in\":0,\"tokens_out\":0,\"cost_usd\":null}" \
-      >> "$AGENT_ACTUALS_LOG"
+      >> "$AGENT_ACTUALS_LOG" \
+      || { echo "ERROR: cannot record run in $AGENT_ACTUALS_LOG" >&2; exit 1; }
   fi
 
   echo "$run_id"
@@ -286,6 +306,7 @@ cmd_annotate() {
 # ── Dispatcher ───────────────────────────────────────────────────────────────
 SUBCOMMAND="${1:-}"
 shift || true
+case "$SUBCOMMAND" in start|tool-call|finish|annotate) _lock_log ;; esac
 
 case "$SUBCOMMAND" in
   start)      cmd_start      "$@" ;;
