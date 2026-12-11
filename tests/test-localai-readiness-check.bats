@@ -127,7 +127,7 @@ teardown() {
 }
 
 @test "contract: emergency hook parses the real checker output as FAIL, not UNKNOWN" {
-  RESULT=$(bash "$SCRIPT" --url "$FAKE_URL" --json 2>/dev/null)
+  RESULT=$(bash "$SCRIPT" --url "$FAKE_URL" --json 2>/dev/null || true)
   V=$(printf '%s' "$RESULT" | grep -oE '"verdict"[[:space:]]*:[[:space:]]*"[A-Z]+"' | head -1 | grep -oE '[A-Z]+')
   [ "$V" = "FAIL" ]
 }
