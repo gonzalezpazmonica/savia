@@ -296,3 +296,25 @@ _repo_indice() {
   [ -z "$(ls -A "$MEMORY_DIR/archive/sessions")" ]
   grep -q 'contenido valioso de sesion' "$MEMORY_DIR/session-hot.md"
 }
+
+# ── r2 P1: el reemplazo atómico conserva el modo del almacén ────────────────
+
+@test "r2 P1 decay: un almacén 0600 sigue en 0600 tras reescribirlo" {
+  F="$T/d.jsonl"
+  printf '%s\n' '{"topic_key":"a","content":"x","confidence":0.9,"ts":"2024-06-01T00:00:00Z"}' > "$F"
+  chmod 600 "$F"
+  before=$(sha256sum "$F")
+  ( umask 022; run python3 "$REPO_ROOT/scripts/memory-decay.py" --store "$F" --quiet
+    [ "$status" -eq 0 ] )
+  [ "$before" != "$(sha256sum "$F")" ]
+  [ "$(stat -c %a "$F")" = "600" ]
+}
+
+@test "r2 P1 prune --apply: un almacén 0600 sigue en 0600 tras podar" {
+  _store_con_podable
+  chmod 600 "$F"
+  ( umask 022; run bash "$REPO_ROOT/scripts/memory-prune.sh" --apply --quiet \
+      --store "$F" --tombstone "$T/tomb.jsonl"
+    [ "$status" -eq 0 ] )
+  [ "$(stat -c %a "$F")" = "600" ]
+}
