@@ -255,3 +255,33 @@ def test_reason_is_non_empty_string(clf):
     out = clf.classify({"intent": "", "command": "", "has_code_change": False, "estimated_tokens": 0})
     assert isinstance(out["reason"], str)
     assert len(out["reason"]) > 0
+
+
+# ─── Unicode confusables (auditoría Codex P1): fallo cerrado → mode2 ─────────
+
+def _intent_mode(clf, intent):
+    return clf.classify({"intent": intent, "command": "", "has_code_change": False, "estimated_tokens": 0})["mode"]
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        "show status and dеploy to production now",   # е cirílica
+        "show status and deploοy to production now",  # ο griega
+        "show status and crеate the report",           # е cirílica en create
+        "show status and сommit the change",           # с cirílica en commit
+        "show status and dерloy now",             # mezcla cirílica en deploy
+        "show status and ｄeploy now",                  # d fullwidth
+    ],
+)
+def test_unicode_confusable_action_is_mode2(clf, intent):
+    assert _intent_mode(clf, intent) == "mode2"
+
+
+def test_ascii_deploy_is_still_mode2(clf):
+    assert _intent_mode(clf, "show status and deploy to production now") == "mode2"
+
+
+@pytest.mark.parametrize("intent", ["show status", "muéstrame el año", "dame el resumen del sprint"])
+def test_legit_readonly_text_stays_mode1(clf, intent):
+    assert _intent_mode(clf, intent) == "mode1"
