@@ -22,9 +22,9 @@ g0() {
 g0b() {
   local receipt_script="$ROOT/scripts/receipt-v2.sh"
   [[ ! -x "$receipt_script" ]] && return  # no receipt script, pass through
-  local result
-  result=$(bash "$receipt_script" verify --branch "$BRANCH" 2>&1) || true
-  if echo "$result" | grep -q "RECEIPT VALID"; then
+  local result v_rc=0
+  result=$(bash "$receipt_script" verify --branch "$BRANCH" 2>&1) || v_rc=$?
+  if [[ "$v_rc" -eq 0 ]] && echo "$result" | grep -q "RECEIPT VALID"; then
     echo "PASS: receipt v2 valid — skipping content re-review"
     RECEIPT_VALID=true
     return
@@ -33,6 +33,9 @@ g0b() {
     FAILED_FILE="receipt-v2"
   elif echo "$result" | grep -q "no receipt found"; then
     return  # no receipt = normal flow
+  elif [[ "$v_rc" -ne 0 ]]; then
+    # rc!=0 sin veredicto reconocido: no se salta nada, sigue el plan completo (como antes), pero se avisa.
+    echo "WARN: receipt-v2 verify terminó con rc=$v_rc sin veredicto reconocido — plan completo"
   fi
 }
 
@@ -320,7 +323,8 @@ g9() {
   [[ -n "$leaks" ]] && echo "FAIL: Private data:$leaks"
 }
 g10() {
-  local out; out=$(bash scripts/validate-ci-local.sh 2>&1) || true
+  local out g_rc=0; out=$(bash scripts/validate-ci-local.sh 2>&1) || g_rc=$?
+  [[ "$g_rc" -eq 0 ]] || { echo "FAIL: CI issues (validate-ci-local.sh rc=$g_rc)"; return; }
   echo "$out" | grep -q "safe to push" || { echo "FAIL: CI issues (run validate-ci-local.sh)"; return; }
 }
 # G_SUMMARY: PR natural-language summary required (rule pr-natural-language-summary.md)

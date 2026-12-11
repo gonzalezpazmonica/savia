@@ -110,7 +110,11 @@ do_send() {
   resolve_handle "$repo_dir" "$recipient" || return 1
 
   # Subject sensitivity check (warn, don't block)
-  check_subject_sensitivity "$subject" "$encrypt" || true
+  local sens_rc=0
+  check_subject_sensitivity "$subject" "$encrypt" || sens_rc=$?
+  if [ "$sens_rc" -ne 0 ]; then
+    log_warn "Subject sensitivity check failed (rc=$sens_rc): continuing without it"
+  fi
 
   # Encrypt body if requested
   local final_body="$body"

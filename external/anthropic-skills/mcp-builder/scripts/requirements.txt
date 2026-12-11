@@ -1,2 +1,5 @@
-anthropic>=0.39.0
-mcp>=1.1.0
+# Pins de Savia (==), no de upstream: upstream declara anthropic>=0.39.0 y mcp>=1.1.0.
+# Savia los fija para que el gate OSV (SE-466) pueda consultarlos. anthropic queda en el
+# mínimo de upstream; mcp 1.1.0 tiene avisos high en OSV, se fija 1.30.0 (1.x, limpia).
+anthropic==0.39.0
+mcp==1.30.0

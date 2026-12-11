@@ -387,6 +387,20 @@ if [[ ${#NORM_CONTENT} -gt 50 ]]; then
     if [[ "$DEC_RC" -ne 0 ]] && [[ "$(printf '%s' "$DEC" | jq -r 'if type == "object" then (.action // "") else "" end' 2>/dev/null)" != "BLOCK" ]]; then
       block_fallback "classifier_decider_failed"
     fi
+    # Fail-closed (L10, auditoría Codex 2026-12-09): la respuesta del decisor se valida entera antes
+    # de usar ninguno de sus campos: exactamente action, reason, label, confidence y hard_block,
+    # con tipos y rangos; sin campos de más ni de menos, y hard_block=false salvo en BLOCK.
+    if ! printf '%s' "$DEC" | jq -e '
+        type == "object"
+        and (keys == ["action","confidence","hard_block","label","reason"])
+        and (.action | type == "string" and IN("ALLOW","WARN","BLOCK"))
+        and (.reason | type == "string")
+        and (.label | type == "string" and IN("public","confidential","ambiguous"))
+        and (.confidence | type == "number" and . >= 0 and . <= 1)
+        and (.hard_block | type == "boolean")
+        and (.hard_block == false or .action == "BLOCK")' >/dev/null 2>&1; then
+      block_fallback "classifier_decider_invalid_schema"
+    fi
     # Fail-closed (L10): sin defecto permisivo; salida vacía, sin action o
     # desconocida se trata como BLOCK (ver rama final del case).
     ACTION=$(printf '%s' "$DEC" | jq -r 'if type == "object" then (.action // "") else "" end' 2>/dev/null) || ACTION=""
