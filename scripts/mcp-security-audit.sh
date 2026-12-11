@@ -251,7 +251,9 @@ add_finding() {
   local rule="$1" sev="$2" server="$3" detail="$4" config="$5"
   local rank
   rank=$(sev_rank "$sev")
-  [[ "$rank" -lt "$MIN_RANK" ]] && return 0
+  # MCP-00 (configuración ilegible o estructuralmente inválida) no se filtra por severidad:
+  # filtrarlo daría `clean` sobre algo que no se pudo auditar.
+  [[ "$rule" != "MCP-00" && "$rank" -lt "$MIN_RANK" ]] && return 0
   FINDINGS+=("$rule|$sev|$server|$detail|$config")
 }
 
