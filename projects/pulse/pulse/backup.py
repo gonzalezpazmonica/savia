@@ -73,11 +73,17 @@ def notificar_so(titulo, texto):
 
 
 def pendientes(root, ahora=None, incluir_respaldo=False):
-    """Peticiones vigentes sin acuse de Soul; por defecto también sin aviso previo del respaldo."""
+    """Peticiones vigentes sin acuse de Soul; por defecto también sin aviso previo del respaldo.
+
+    Fichero ausente (aún no hay peticiones) = lista vacía legítima. Ilegible,
+    corrupto, inseguro o con JSON inválido: PulseError; nunca «no hay nada».
+    """
     ahora = ahora or store.now()
     estado, snap = store.read_json(root + "/" + events.PETICIONES, "peticiones")
-    if estado != store.OK:
+    if estado == store.SIN_CONECTAR:
         return []
+    if estado != store.OK:
+        raise PulseError("peticiones.json ilegible (%s); no se sabe qué espera a Soul" % snap)
     est_a, acuses, _ = store.read_jsonl(root + "/" + ACUSES, "acuse")
     # acuses ilegibles: no se sabe qué entregó Soul; se informa (mejor repetir que callar)
     acusados = {a["id"] for a in acuses} if est_a == store.OK else set()
@@ -159,14 +165,15 @@ def entregar(root, max_validez=MAX_VALIDEZ_DEFECTO, maximo=MAX_POR_PASADA, notif
 
 def inbox_text(root):
     """Lo pendiente, en llano, con las cinco cosas de cada petición."""
-    todas = pendientes(root, incluir_respaldo=True)
+    try:
+        todas = pendientes(root, incluir_respaldo=True)
+    except PulseError:
+        return "No puedo leer la lista de pendientes (fichero dañado o inseguro). No asumas que no hay nada."
     avisos = [p for p in todas if es_aviso(p)] if len(todas) else []
     avisos = avisos if len(avisos) >= 2 else []  # uno solo se muestra completo
     pend = [p for p in todas if p not in avisos]
     if not todas:
         estado, _snap = store.read_json(root + "/" + events.PETICIONES, "peticiones")
-        if estado == store.FALLIDA:
-            return "No puedo leer la lista de pendientes (fichero dañado o inseguro). No asumas que no hay nada."
         if estado == store.SIN_CONECTAR:
             return "Todavía no hay lista de pendientes: Pulse no ha publicado ninguna."
         return "No hay nada pendiente de ti."
