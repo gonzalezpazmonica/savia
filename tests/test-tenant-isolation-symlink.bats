@@ -267,6 +267,34 @@ run_with_path() {
   [ "$status" -eq 2 ]
 }
 
+@test "r3 P1-1 S8: salto de línea en el destino del enlace no falsifica la salida del resolvedor" {
+  mkdir -p "$FAKE_ROOT/tenants/beta"
+  printf 'top-secret\n' > "$FAKE_ROOT/tenants/beta/$(printf 'x\n0\n\n1')"
+  ln -s "../beta/$(printf 'x\n0\n\n1')" "$FAKE_ROOT/tenants/alpha/link"
+  run gate '{"tool_input":{"file_path":"tenants/alpha/link"}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "r3 P1-1 S8b: el mismo enlace con destino de nombre normal sigue bloqueado" {
+  ln -s ../beta/secret.txt "$FAKE_ROOT/tenants/alpha/l2"
+  run gate '{"tool_input":{"file_path":"tenants/alpha/l2"}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "r3 P1-1 S8c: la auditoría no registra un destino falsificado como own-tenant" {
+  printf 'top-secret\n' > "$FAKE_ROOT/tenants/beta/$(printf 'x\n0\n\n1')"
+  ln -s "../beta/$(printf 'x\n0\n\n1')" "$FAKE_ROOT/tenants/alpha/link"
+  run gate '{"tool_input":{"file_path":"tenants/alpha/link"}}'
+  ! grep -q '"verdict":"ALLOW"' "$FAKE_ROOT/output/tenant-audit.jsonl"
+}
+
+@test "r3 P1-1: destino de enlace con nombre legítimo dentro de alpha se permite" {
+  printf 'ok\n' > "$FAKE_ROOT/tenants/alpha/real-dir/dato.txt"
+  ln -s real-dir/dato.txt "$FAKE_ROOT/tenants/alpha/ok"
+  run gate '{"tool_input":{"file_path":"tenants/alpha/ok"}}'
+  [ "$status" -eq 0 ]
+}
+
 @test "r2 P2-1: .. sin enlaces dentro del tenant activo se sigue permitiendo" {
   run gate '{"tool_input":{"file_path":"tenants/alpha/real-dir/../f.txt"}}'
   [ "$status" -eq 0 ]
