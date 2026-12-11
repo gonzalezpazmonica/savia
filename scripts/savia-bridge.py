@@ -40,7 +40,7 @@ Endpoints:
     PUT    /team              Add/update/remove team members (requires Bearer auth)
     GET    /company           Company configuration sections (no auth)
     PUT    /company           Update company profile sections (requires Bearer auth)
-    GET    /connectors        External service connectors (no auth)
+    GET    /connectors        External service connectors (auth required)
     GET    /files?path=X      List directory contents or file metadata (requires Bearer auth)
     GET    /files/content?path=X  Read file content (text only, max 500KB) (requires Bearer auth)
     GET    /openapi.json      OpenAPI 3.0 specification in YAML (no auth)
@@ -2625,6 +2625,8 @@ class SaviaBridgeHandler(http.server.BaseHTTPRequestHandler):
 
         if parsed.path == "/connectors":
             """GET /connectors — Read configured external service connectors."""
+            if not self._require_auth():
+                return
             connectors_file = Path.home() / "savia" / ".claude" / "connectors.json"
             if connectors_file.exists():
                 try:
