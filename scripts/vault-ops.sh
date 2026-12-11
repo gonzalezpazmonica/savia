@@ -41,9 +41,12 @@ do_init() {
   local psrc="$WORKSPACE_ROOT/.claude/profiles/users/$slug"
   if [[ -n "$slug" && -e "$psrc" ]]; then
     if tree_has_no_links "$psrc"; then
-      cp -r "$psrc/"* "$VAULT_PATH/profile/" 2>/dev/null && migrated=$((migrated+1))
-      profile_copied=1
-      echo "  Migrated profile ($slug)"
+      if cp -r "$psrc/"* "$VAULT_PATH/profile/" 2>/dev/null; then
+        migrated=$((migrated+1)); profile_copied=1
+        echo "  Migrated profile ($slug)"
+      else
+        echo "  SKIP profile ($slug): la copia falló; el origen no se toca"
+      fi
     else
       echo "  SKIP profile ($slug): enlace simbólico en la fuente"
     fi
@@ -115,11 +118,20 @@ do_sync() {
   local remote; remote=$(git -C "$VAULT_PATH" remote get-url origin 2>/dev/null || true)
   if [[ -z "$remote" ]]; then
     echo "No remote. Local commit only."
-  elif ! remote_approved "$remote"; then
-    echo "ERROR: remote no aprobado, no se publica N3. Aprueba con VAULT_APPROVED_REMOTE o ~/.savia/personal-vault-approved-remote."
-    return 1
   else
-    git -C "$VAULT_PATH" push origin HEAD 2>/dev/null && echo "Pushed to $remote" || echo "WARNING: Push failed."
+    # Se valida el destino EFECTIVO de la publicación (pushurl y reescrituras
+    # url.*.pushInsteadOf incluidos), no solo la URL de lectura.
+    local purl pushed_ok=1
+    purl=$(git -C "$VAULT_PATH" remote get-url --push --all origin 2>/dev/null || true)
+    [[ -z "$purl" ]] && pushed_ok=0
+    while IFS= read -r u; do
+      { [[ -n "$u" ]] && remote_approved "$u"; } || pushed_ok=0
+    done <<< "$purl"
+    if [[ "$pushed_ok" -ne 1 ]]; then
+      echo "ERROR: remote no aprobado, no se publica N3. Aprueba con VAULT_APPROVED_REMOTE o ~/.savia/personal-vault-approved-remote."
+      return 1
+    fi
+    git -C "$VAULT_PATH" push origin HEAD 2>/dev/null && echo "Pushed to $purl" || echo "WARNING: Push failed."
   fi
 }
 

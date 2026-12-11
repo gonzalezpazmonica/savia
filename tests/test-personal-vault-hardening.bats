@@ -115,9 +115,13 @@ for a in "$@"; do case "$a" in /tmp/savia-vault*) echo "$a" >> "$TARLOG";; esac;
 exec /usr/bin/tar "$@"
 SH
   chmod +x "$T/bin/tar"
-  TARLOG="$T/tarlog" PATH="$T/bin:$PATH" run bash "$REPO/scripts/savia-travel.sh" sync "$T/usb" pw
+  # ROOT_DIR sintético: travel_pack empaqueta $T/ws, no el checkout real.
+  cp "$REPO/scripts/savia-travel.sh" "$T/ws/scripts/"
+  local pre=0; [ -e /tmp/savia-vault.tar.gz ] && pre=1
+  TARLOG="$T/tarlog" PATH="$T/bin:$PATH" run bash "$T/ws/scripts/savia-travel.sh" sync "$T/usb" pw
   [ ! -e "$T/tarlog" ]
-  [ ! -e /tmp/savia-vault.tar.gz ]
+  # el estado global de /tmp previo al test no cuenta como fallo
+  [ "$pre" -eq 1 ] || [ ! -e /tmp/savia-vault.tar.gz ]
 }
 
 @test "sync rechaza si pushurl apunta a un destino no aprobado" {
