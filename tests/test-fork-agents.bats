@@ -173,8 +173,7 @@ teardown() {
   echo "one" > "$SUFFIXES_DIR/one.txt"
   echo "two" > "$SUFFIXES_DIR/two.txt"
   # PATH de sistema sin claude (vive en ~/.local/bin)
-  PATH=/usr/bin:/bin run bash "$SCRIPT" --prefix "$PREFIX_FILE" --suffixes "$SUFFIXES_DIR" --output "$OUTPUT_DIR" --model claude-sonnet-5-5
-  echo "st=$status out=$output" >&3
+  PATH=/usr/bin:/bin run bash "$SCRIPT" --prefix "$PREFIX_FILE" --suffixes "$SUFFIXES_DIR" --output "$TMPDIR_FA/out-nuevo" --model claude-sonnet-5-5
   [ "$status" -ne 0 ]
-  ! grep -q '"exit":0' "$OUTPUT_DIR/metrics.jsonl"
+  ! grep -q '"exit":0' "$TMPDIR_FA/out-nuevo/metrics.jsonl"
 }
