@@ -18,7 +18,7 @@
 #   1 = WARNING (non-blocking: RAM/disco justos o no medidos)
 #   2 = FAIL (LocalAI caído / sin /v1/messages / modelo pedido no cargado) or usage error
 #
-# Requiere jq. Switchover (decisión humana), solo si exit < 2:
+# Requiere jq. Switchover (decisión humana), solo con veredicto OK (exit 0):
 #   ANTHROPIC_BASE_URL=<LOCALAI_URL> (sin /v1: Claude Code añade /v1/messages),
 #   ANTHROPIC_MODEL y ANTHROPIC_SMALL_FAST_MODEL=<LOCALAI_MODEL>.
 
@@ -195,7 +195,7 @@ if $OUTPUT_JSON; then
     jq -nc --arg s "$status" --arg c "$check" --arg m "$msg" '{status:$s, check:$c, message:$m}'
   done | jq -sc --argjson o "$OVERALL" --arg u "$LOCALAI_URL" --arg m "$LOCALAI_MODEL" \
     '{overall:$o, verdict:(if $o==0 then "OK" elif $o==1 then "WARN" else "FAIL" end), checks:.}
-     + (if $o < 2 then {switchover:{ANTHROPIC_BASE_URL:$u, ANTHROPIC_MODEL:$m, ANTHROPIC_SMALL_FAST_MODEL:$m}} else {} end)'
+     + (if $o == 0 then {switchover:{ANTHROPIC_BASE_URL:$u, ANTHROPIC_MODEL:$m, ANTHROPIC_SMALL_FAST_MODEL:$m}} else {} end)'
 else
   echo "=== LocalAI Readiness Check ==="
   for c in "${CHECKS[@]}"; do
@@ -208,7 +208,7 @@ else
     1) echo "Estado: READY (con warnings — ver arriba)" ;;
     2) echo "Estado: NOT READY — revisa fallos" ;;
   esac
-  if (( OVERALL < 2 )); then
+  if (( OVERALL == 0 )); then
     echo ""
     echo "Switchover (decisión humana, sin /v1: Claude Code añade /v1/messages):"
     printf '  export ANTHROPIC_BASE_URL=%s\n' "$(dquote "$LOCALAI_URL")"
