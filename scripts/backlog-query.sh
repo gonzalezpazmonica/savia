@@ -7,6 +7,9 @@ cat /dev/stdin > /dev/null 2>&1 || true
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCRIPT_DIR}/.."
+RESOLVER_ROOT="$(cd "$ROOT" && pwd)"
+# shellcheck source=backlog-resolver.sh
+source "${SCRIPT_DIR}/backlog-resolver.sh"
 
 PROJECT=""
 STATE="" SPRINT="" ASSIGNED="" PRIORITY="" TYPE="" FORMAT="table"
@@ -24,14 +27,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 # ── Find backlog ──
-BACKLOG=""
-if [ -n "$PROJECT" ]; then
-  BACKLOG="${ROOT}/projects/${PROJECT}/backlog"
-else
-  for p in "${ROOT}"/projects/*/backlog; do
-    [ -d "$p" ] && BACKLOG="$p" && break
-  done
-fi
+BACKLOG=$(resolve_backlog_path "$PROJECT") || exit 1
 [ -d "$BACKLOG" ] || { echo "Error: No backlog found" >&2; exit 1; }
 
 # ── Extract field from frontmatter ──
@@ -54,17 +50,19 @@ done
 
 # ── Output ──
 if [ "$FORMAT" = "json" ]; then
-  echo "["
-  first=true
+  command -v python3 >/dev/null 2>&1 || { echo "Error: python3 required for --format json" >&2; exit 1; }
+  rows=()
   for f in "${RESULTS[@]:-}"; do
     [ -z "$f" ] && continue
-    $first && first=false || echo ","
-    printf '  {"id":"%s","title":"%s","state":"%s","priority":"%s","sprint":"%s","assigned":"%s"}' \
-      "$(get_field "$f" id)" "$(get_field "$f" title)" "$(get_field "$f" state)" \
-      "$(get_field "$f" priority)" "$(get_field "$f" sprint)" "$(get_field "$f" assigned_to)"
+    rows+=("$(get_field "$f" id)" "$(get_field "$f" title)" "$(get_field "$f" state)" \
+           "$(get_field "$f" priority)" "$(get_field "$f" sprint)" "$(get_field "$f" assigned_to)")
   done
-  echo ""
-  echo "]"
+  python3 -I -c '
+import json, sys
+k = ["id", "title", "state", "priority", "sprint", "assigned"]
+a = sys.argv[1:]
+print(json.dumps([dict(zip(k, a[i:i+6])) for i in range(0, len(a), 6)], indent=1, ensure_ascii=False))
+' ${rows[@]+"${rows[@]}"} || { echo "Error: JSON serialization failed" >&2; exit 1; }
 elif [ "$FORMAT" = "count" ]; then
   echo "${#RESULTS[@]}"
 else

@@ -7,6 +7,9 @@ cat /dev/stdin > /dev/null 2>&1 || true
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCRIPT_DIR}/.."
+RESOLVER_ROOT="$(cd "$ROOT" && pwd)"
+# shellcheck source=backlog-resolver.sh
+source "${SCRIPT_DIR}/backlog-resolver.sh"
 TEMPLATES="${ROOT}/.claude/templates/backlog"
 
 # ── Edición literal (clase L4) ────────────────────────────────────────────
@@ -35,7 +38,8 @@ lit() {
 inplace() {
   local f="$1"; shift
   local tmp; tmp="$(mktemp "${f}.XXXXXX")" || return 1
-  if "$@" < "$f" > "$tmp"; then cat "$tmp" > "$f"; rm -f "$tmp"
+  # tmp en el mismo directorio + mv: reemplazo atómico; cualquier fallo se propaga
+  if "$@" < "$f" > "$tmp" && chmod --reference="$f" "$tmp" && mv -f "$tmp" "$f"; then return 0
   else rm -f "$tmp"; return 1; fi
 }
 
@@ -48,16 +52,20 @@ one_line() {  # one_line <nombre> <valor>
 }
 
 find_backlog() {
-  local project="${1:-}"
-  local path=""
-  if [ -n "$project" ]; then
-    path="${ROOT}/projects/${project}/backlog"
-  else
-    for p in "${ROOT}"/projects/*/backlog; do
-      [ -d "$p" ] && path="$p" && break
-    done
-  fi
+  local path
+  path=$(resolve_backlog_path "${1:-}") || exit 1
   [ -d "$path" ] && echo "$path" || { echo "Error: No backlog found" >&2; exit 1; }
+}
+
+# El ID es numérico (admite prefijo «PBI-»): nunca entra en un patrón de find.
+# Devuelve el fichero por coincidencia exacta de nombre.
+find_pbi() {  # find_pbi <backlog> <id>
+  local id="${2#PBI-}" f
+  [[ "$id" =~ ^[0-9]+$ ]] || { echo "Error: invalid PBI id: $2" >&2; return 1; }
+  for f in "$1/pbi"/PBI-"${id}"-*.md; do
+    [ -f "$f" ] && { echo "$f"; return 0; }
+  done
+  echo "Error: PBI-${id} not found" >&2; return 1
 }
 
 next_id() {
@@ -94,12 +102,16 @@ cmd_create() {
   local file="${backlog}/pbi/PBI-${id}-${slug}.md"
 
   # {TITLE} va el último: un título con «{DATE}» queda literal
-  lit all "{ID}" "$id" < "$TEMPLATES/pbi-template.md" \
+  [ -e "$file" ] && { echo "Error: $file already exists" >&2; exit 1; }
+  local tmp; tmp="$(mktemp "${file}.XXXXXX")" || { echo "Error: cannot create PBI file" >&2; exit 1; }
+  if ! { lit all "{ID}" "$id" < "$TEMPLATES/pbi-template.md" \
     | lit all "{DATE}" "$date" | lit all "{DESCRIPTION}" "TBD" \
-    | lit all "{TITLE}" "$title" > "$file"
-  # Set type and priority
-  inplace "$file" lit first "type: User Story" "type: ${type}"
-  inplace "$file" lit first "priority: 3-Medium" "priority: ${priority}"
+    | lit all "{TITLE}" "$title" > "$tmp"; } \
+    || ! inplace "$tmp" lit first "type: User Story" "type: ${type}" \
+    || ! inplace "$tmp" lit first "priority: 3-Medium" "priority: ${priority}" \
+    || ! chmod 644 "$tmp" || ! mv -n "$tmp" "$file"; then
+    rm -f "$tmp"; echo "Error: failed writing $file" >&2; exit 1
+  fi
 
   echo "Created: PBI-${id} — ${title}"
   echo "File: ${file}"
@@ -133,8 +145,7 @@ cmd_read() {
   done
   [ -z "$pbi_id" ] && { echo "Error: PBI ID required" >&2; exit 1; }
   local backlog; backlog=$(find_backlog "$project")
-  local file; file=$(find "$backlog/pbi" -name "PBI-${pbi_id}*" 2>/dev/null | head -1)
-  [ -z "$file" ] && { echo "Error: PBI-${pbi_id} not found" >&2; exit 1; }
+  local file; file=$(find_pbi "$backlog" "$pbi_id") || exit 1
   cat "$file"
 }
 
@@ -155,8 +166,7 @@ cmd_update() {
     { echo "Error: --field must match ^[a-z_][a-z0-9_]*\$" >&2; exit 1; }
   one_line "--value" "$value"
   local backlog; backlog=$(find_backlog "$project")
-  local file; file=$(find "$backlog/pbi" -name "PBI-${pbi_id}*" 2>/dev/null | head -1)
-  [ -z "$file" ] && { echo "Error: PBI-${pbi_id} not found" >&2; exit 1; }
+  local file; file=$(find_pbi "$backlog" "$pbi_id") || exit 1
   inplace "$file" lit head "${field}:" "${field}: ${value}" || exit 1
   inplace "$file" lit head "updated:" "updated: $(date +%Y-%m-%d)" || exit 1
   echo "Updated PBI-${pbi_id}: ${field} = ${value}"
@@ -169,10 +179,9 @@ cmd_archive() {
   done
   [ -z "$pbi_id" ] && { echo "Error: --id required" >&2; exit 1; }
   local backlog; backlog=$(find_backlog "$project")
-  local file; file=$(find "$backlog/pbi" -name "PBI-${pbi_id}*" 2>/dev/null | head -1)
-  [ -z "$file" ] && { echo "Error: PBI-${pbi_id} not found" >&2; exit 1; }
-  mkdir -p "$backlog/archive"
-  mv "$file" "$backlog/archive/"
+  local file; file=$(find_pbi "$backlog" "$pbi_id") || exit 1
+  mkdir -p "$backlog/archive" && mv -- "$file" "$backlog/archive/" || \
+    { echo "Error: archive failed" >&2; exit 1; }
   echo "Archived: PBI-${pbi_id} → archive/"
 }
 

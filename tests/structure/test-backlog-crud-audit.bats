@@ -61,7 +61,9 @@ mk() { bash "$CRUD" create --project p1 --title "$1" >/dev/null; }
 @test "escritura parcial: cat fallido en inplace no se reporta como exito" {
   mkdir "$T/bin"
   printf '#!/bin/bash\nhead -c 6 >/dev/null 2>&1; printf "xx"; exit 1\n' > "$T/bin/cat"
-  chmod +x "$T/bin/cat"
+  # mv falso: la sustitución atómica falla; el cat parcial cubre el código antiguo
+  printf '#!/bin/bash\nexit 1\n' > "$T/bin/mv"
+  chmod +x "$T/bin/cat" "$T/bin/mv"
   run env PATH="$T/bin:$PATH" bash "$CRUD" create --project p1 --title partial
   [ "$status" -ne 0 ]
   [[ "$output" != *"Created:"* ]]

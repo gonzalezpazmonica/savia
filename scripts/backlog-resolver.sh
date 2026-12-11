@@ -9,11 +9,22 @@ set -uo pipefail
 RESOLVER_ROOT="${RESOLVER_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
 # ── Detect backlog source ──
+# El proyecto es un slug (sin «/», sin «..») y la ruta canónica del backlog
+# debe quedar bajo ROOT/projects. Devuelve 1 con el error en stderr si no.
 resolve_backlog_path() {
   local project="${1:-}"
   local path=""
   if [ -n "$project" ]; then
+    if [[ ! "$project" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ || "$project" == *..* ]]; then
+      echo "Error: invalid project name: $project" >&2; return 1
+    fi
     path="${RESOLVER_ROOT}/projects/${project}/backlog"
+    local real base
+    real=$(realpath -m -- "$path") && base=$(realpath -m -- "${RESOLVER_ROOT}/projects") || return 1
+    case "$real" in
+      "$base"/*/backlog) ;;
+      *) echo "Error: project escapes projects/: $project" >&2; return 1 ;;
+    esac
   else
     for p in "${RESOLVER_ROOT}"/projects/*/backlog; do
       [ -d "$p" ] && path="$p" && break
@@ -23,14 +34,14 @@ resolve_backlog_path() {
 }
 
 has_local_backlog() {
-  local path; path=$(resolve_backlog_path "${1:-}")
+  local path; path=$(resolve_backlog_path "${1:-}") || return 1
   [ -d "$path" ] && [ -f "$path/_config.yaml" ]
 }
 
 # ── Get current sprint ID ──
 get_current_sprint() {
   local project="${1:-}"
-  local backlog; backlog=$(resolve_backlog_path "$project")
+  local backlog; backlog=$(resolve_backlog_path "$project") || return 1
   if [ -f "$backlog/_current-sprint.md" ]; then
     cat "$backlog/_current-sprint.md" | tr -d '[:space:]'
   else
@@ -39,31 +50,36 @@ get_current_sprint() {
 }
 
 # ── Count PBIs by state ──
+# Comparación literal del valor de «state:». «sin coincidencias» (grep 1) es 0;
+# cualquier otro fallo de grep se propaga.
 count_by_state() {
   local project="${1:-}" state="${2:-}"
-  local backlog; backlog=$(resolve_backlog_path "$project")
+  local backlog; backlog=$(resolve_backlog_path "$project") || return 1
   [ ! -d "$backlog/pbi" ] && echo "0" && return
-  if [ -n "$state" ]; then
-    local result
-    result=$(grep -rl "^state: ${state}" "$backlog/pbi/" 2>/dev/null | grep -c . || true)
-    echo "${result:-0}"
-  else
-    local result
-    result=$(find "$backlog/pbi" -name "PBI-*.md" 2>/dev/null | grep -c . || true)
-    echo "${result:-0}"
-  fi
+  local n=0 f line rc value
+  for f in "$backlog"/pbi/PBI-*.md; do
+    [ -f "$f" ] || continue
+    if [ -z "$state" ]; then n=$((n + 1)); continue; fi
+    line=$(grep -m1 -e '^state:' -- "$f"); rc=$?
+    if [ "$rc" -gt 1 ]; then echo "Error: grep failed on $f (rc=$rc)" >&2; return 1; fi
+    [ "$rc" -eq 0 ] || continue
+    value="${line#state:}"
+    value="${value#"${value%%[![:space:]]*}"}"; value="${value%"${value##*[![:space:]]}"}"
+    [ "$value" = "$state" ] && n=$((n + 1))
+  done
+  echo "$n"
 }
 
 # ── Board summary (PBIs grouped by state) ──
 board_summary() {
   local project="${1:-}"
-  local backlog; backlog=$(resolve_backlog_path "$project")
+  local backlog; backlog=$(resolve_backlog_path "$project") || return 1
   [ ! -d "$backlog/pbi" ] && echo "No backlog found" && return
   local new active resolved closed
-  new=$(count_by_state "$project" "New")
-  active=$(count_by_state "$project" "Active")
-  resolved=$(count_by_state "$project" "Resolved")
-  closed=$(count_by_state "$project" "Closed")
+  new=$(count_by_state "$project" "New") || return 1
+  active=$(count_by_state "$project" "Active") || return 1
+  resolved=$(count_by_state "$project" "Resolved") || return 1
+  closed=$(count_by_state "$project" "Closed") || return 1
   echo "New: $new | Active: $active | Resolved: $resolved | Closed: $closed"
 }
 
@@ -71,7 +87,7 @@ board_summary() {
 sprint_items() {
   local project="${1:-}"
   local sprint; sprint=$(get_current_sprint "$project")
-  local backlog; backlog=$(resolve_backlog_path "$project")
+  local backlog; backlog=$(resolve_backlog_path "$project") || return 1
   [ ! -d "$backlog/pbi" ] && return
   echo "| ID | Title | State | Assigned | SP |"
   echo "|----|-------|-------|----------|----|"
