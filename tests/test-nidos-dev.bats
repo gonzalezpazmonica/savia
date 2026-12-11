@@ -216,3 +216,78 @@ EOF
     grep -qE "^[[:space:]]+${sub}\)" "$DEV_LIB" || return 1
   done
 }
+
+# ── dev_stop: validación del PID antes de señalar (auditoría Codex, P2) ─────
+
+# Sustituye `kill` por un registro: ningún test señala de verdad al grupo.
+_mock_kill() {
+  KILL_LOG="$TMP_DIR/kill.log"
+  : > "$KILL_LOG"
+  kill() {
+    case "${1:-}" in
+      -0) command kill "$@" 2>/dev/null; return $? ;;
+    esac
+    echo "$*" >> "$KILL_LOG"
+    return 0
+  }
+}
+
+@test "security: dev_stop con pid 0 no señala (kill 0 mata el grupo)" {
+  _mock_kill
+  mkdir -p "$TMP_DIR/nidos/zero/.dev-server"
+  echo 0 > "$TMP_DIR/nidos/zero/.dev-server/pid"
+  echo "npm run dev" > "$TMP_DIR/nidos/zero/.dev-server/command"
+  run dev_stop "$TMP_DIR/nidos/zero"
+  [ ! -s "$KILL_LOG" ]
+  echo "$output" | grep -qi "invalid\|inv.lid\|not.*valid\|refus"
+}
+
+@test "security: dev_stop con pid 1 no señala" {
+  _mock_kill
+  mkdir -p "$TMP_DIR/nidos/one/.dev-server"
+  echo 1 > "$TMP_DIR/nidos/one/.dev-server/pid"
+  echo "npm run dev" > "$TMP_DIR/nidos/one/.dev-server/command"
+  run dev_stop "$TMP_DIR/nidos/one"
+  [ ! -s "$KILL_LOG" ]
+}
+
+@test "security: dev_stop con pid negativo o no numérico no señala" {
+  _mock_kill
+  for bad in -1 "-9" "abc" "12abc" "1 2"; do
+    mkdir -p "$TMP_DIR/nidos/bad/.dev-server"
+    echo "$bad" > "$TMP_DIR/nidos/bad/.dev-server/pid"
+    echo "npm run dev" > "$TMP_DIR/nidos/bad/.dev-server/command"
+    run dev_stop "$TMP_DIR/nidos/bad"
+    [ ! -s "$KILL_LOG" ]
+  done
+}
+
+@test "security: dev_stop no mata un proceso propio cuyo comando no es el del nido" {
+  sleep 300 3>&- &
+  victim=$!
+  mkdir -p "$TMP_DIR/nidos/other/.dev-server"
+  echo "$victim" > "$TMP_DIR/nidos/other/.dev-server/pid"
+  echo "npm run dev" > "$TMP_DIR/nidos/other/.dev-server/command"
+  run dev_stop "$TMP_DIR/nidos/other"
+  alive=0
+  command kill -0 "$victim" 2>/dev/null && alive=1
+  command kill "$victim" 2>/dev/null || true
+  [ "$alive" -eq 1 ]
+}
+
+@test "security: dev_stop sigue deteniendo el servidor legítimo del nido" {
+  mkdir -p "$TMP_DIR/nidos/legit/.dev-server"
+  nohup bash -c "sleep 300; true # marker-legit-nido" >/dev/null 2>&1 3>&- &
+  srv=$!
+  echo "$srv" > "$TMP_DIR/nidos/legit/.dev-server/pid"
+  echo "sleep 300; true # marker-legit-nido" > "$TMP_DIR/nidos/legit/.dev-server/command"
+  sleep 0.5
+  child=$(pgrep -P "$srv" | head -1 || true)
+  run dev_stop "$TMP_DIR/nidos/legit"
+  [ "$status" -eq 0 ]
+  echo "$output" | grep -q "Stopped PID $srv"
+  gone=0
+  command kill -0 "$srv" 2>/dev/null || gone=1
+  [ -z "$child" ] || command kill "$child" 2>/dev/null || true  # sleep huérfano
+  [ "$gone" -eq 1 ]
+}

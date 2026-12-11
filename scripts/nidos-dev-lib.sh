@@ -175,6 +175,26 @@ dev_start() {
   return 0
 }
 
+# ── Validate a PID read from a nido's state file ───────────────────────────
+# Accepts only: decimal integer > 1, process owned by the current user, whose
+# command line contains the command registered in <command_file>.
+# A dead process passes (nothing to signal); the caller reports it as dead.
+_dev_pid_is_nido_server() {
+  local pid="$1" command_file="$2"
+  [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+  pid=$((10#$pid))
+  (( pid > 1 )) || return 1
+  # Dead process: harmless, let the caller report it.
+  command kill -0 "$pid" 2>/dev/null || return 0
+  local owner args registered
+  owner=$(ps -o uid= -p "$pid" 2>/dev/null | tr -d '[:space:]')
+  [[ "$owner" == "$(id -u)" ]] || return 1
+  registered=$(cat "$command_file" 2>/dev/null)
+  [[ -n "$registered" ]] || return 1
+  args=$(ps -o args= -p "$pid" 2>/dev/null)
+  [[ "$args" == *"$registered"* ]]
+}
+
 # ── Stop dev server cleanly ────────────────────────────────────────────────
 dev_stop() {
   local nido_path="$1"
@@ -183,7 +203,13 @@ dev_stop() {
 
   local pid
   pid=$(cat "$state_dir/pid" 2>/dev/null)
-  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+  # El fichero pid viene del nido (puede aportarlo un checkout): no es de fiar.
+  if ! _dev_pid_is_nido_server "$pid" "$state_dir/command"; then
+    echo "WARN: refusing to signal PID '$pid': invalid or not this nido's dev server. State cleared." >&2
+    rm -f "$state_dir/pid" "$state_dir/port" "$state_dir/command"
+    return 0
+  fi
+  if kill -0 "$pid" 2>/dev/null; then
     kill "$pid" 2>/dev/null || true
     sleep 1
     # Force-kill if still alive
