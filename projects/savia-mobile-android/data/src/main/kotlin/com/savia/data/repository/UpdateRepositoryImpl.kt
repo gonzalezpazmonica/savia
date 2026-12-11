@@ -99,10 +99,13 @@ class UpdateRepositoryImpl @Inject constructor(
             val serverVersionCode = jsonObj["versionCode"]?.jsonPrimitive?.int ?: return null
             if (serverVersionCode <= currentVersionCode) return null
 
+            val serverFilename = jsonObj["filename"]?.jsonPrimitive?.content ?: ""
+            if (!isSafeFilename(serverFilename)) return null
+
             AppUpdate(
                 version = jsonObj["version"]?.jsonPrimitive?.content ?: "",
                 versionCode = serverVersionCode,
-                filename = jsonObj["filename"]?.jsonPrimitive?.content ?: "",
+                filename = serverFilename,
                 size = jsonObj["size"]?.jsonPrimitive?.long ?: 0L,
                 sha256 = jsonObj["sha256"]?.jsonPrimitive?.content ?: "",
                 downloadUrl = jsonObj["downloadUrl"]?.jsonPrimitive?.content ?: "/update/download",
@@ -136,6 +139,8 @@ class UpdateRepositoryImpl @Inject constructor(
      */
     override fun downloadUpdate(update: AppUpdate): Flow<Float> = flow {
         val bridgeUrl = securityRepository.getBridgeUrl() ?: throw IllegalStateException("Bridge not configured")
+        // Validar antes de cualquier red o E/S: el filename viene del servidor.
+        resolveUpdateFile(update.filename)
         val request = Request.Builder()
             .url("$bridgeUrl${update.downloadUrl}")
             .get()
@@ -148,7 +153,7 @@ class UpdateRepositoryImpl @Inject constructor(
         val totalBytes = update.size
         var downloadedBytes = 0L
 
-        val file = File(updateDir, update.filename)
+        val file = resolveUpdateFile(update.filename)
         file.outputStream().use { output ->
             body.byteStream().use { input ->
                 val buffer = ByteArray(8192)
@@ -164,6 +169,21 @@ class UpdateRepositoryImpl @Inject constructor(
         }
         emit(1.0f)
     }.flowOn(Dispatchers.IO)
+
+    /** Solo un nombre base: sin separadores, sin `..`, sin NUL, no vacío. */
+    private fun isSafeFilename(name: String): Boolean =
+        name.isNotEmpty() && name != "." && name != ".." &&
+            name.none { it == '/' || it == '\\' || it == '\u0000' } &&
+            !name.contains("..")
+
+    /** Resuelve el destino y exige que su ruta canónica quede dentro de updates/. */
+    private fun resolveUpdateFile(name: String): File {
+        require(isSafeFilename(name)) { "Invalid update filename" }
+        val base = updateDir.canonicalFile
+        val target = File(base, name).canonicalFile
+        require(target.parentFile == base) { "Update path escapes updates directory" }
+        return target
+    }
 
     /**
      * Get the path to the most recently downloaded APK file.
