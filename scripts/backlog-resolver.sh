@@ -19,12 +19,24 @@ resolve_backlog_path() {
       echo "Error: invalid project name: $project" >&2; return 1
     fi
     path="${RESOLVER_ROOT}/projects/${project}/backlog"
-    local real base
-    real=$(realpath -m -- "$path") && base=$(realpath -m -- "${RESOLVER_ROOT}/projects") || return 1
-    case "$real" in
-      "$base"/*/backlog) ;;
-      *) echo "Error: project escapes projects/: $project" >&2; return 1 ;;
-    esac
+    # Sin realpath -m (no existe en BSD): el slug ya no lleva «/» ni «..», así que
+    # solo un symlink puede escapar; se resuelve con cd -P lo que exista.
+    local base pdir real
+    base=$(cd -P "${RESOLVER_ROOT}/projects" 2>/dev/null && pwd -P) || \
+      { echo "Error: projects/ not found" >&2; return 1; }
+    pdir="${RESOLVER_ROOT}/projects/${project}"
+    if [ -e "$pdir" ] || [ -L "$pdir" ]; then
+      real=$(cd -P "$pdir" 2>/dev/null && pwd -P) || \
+        { echo "Error: project escapes projects/: $project" >&2; return 1; }
+      [ "$real" = "$base/$project" ] || \
+        { echo "Error: project escapes projects/: $project" >&2; return 1; }
+    fi
+    if [ -e "$path" ] || [ -L "$path" ]; then
+      real=$(cd -P "$path" 2>/dev/null && pwd -P) || \
+        { echo "Error: project escapes projects/: $project" >&2; return 1; }
+      [ "$real" = "$base/$project/backlog" ] || \
+        { echo "Error: project escapes projects/: $project" >&2; return 1; }
+    fi
   else
     for p in "${RESOLVER_ROOT}"/projects/*/backlog; do
       [ -d "$p" ] && path="$p" && break

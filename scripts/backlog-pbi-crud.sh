@@ -9,7 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCRIPT_DIR}/.."
 RESOLVER_ROOT="$(cd "$ROOT" && pwd)"
 # shellcheck source=backlog-resolver.sh
-source "${SCRIPT_DIR}/backlog-resolver.sh"
+source "${SCRIPT_DIR}/backlog-resolver.sh" 2>/dev/null || { echo "Error: backlog-resolver.sh missing" >&2; exit 1; }
 TEMPLATES="${ROOT}/.claude/templates/backlog"
 
 # ── Edición literal (clase L4) ────────────────────────────────────────────
@@ -39,7 +39,8 @@ inplace() {
   local f="$1"; shift
   local tmp; tmp="$(mktemp "${f}.XXXXXX")" || return 1
   # tmp en el mismo directorio + mv: reemplazo atómico; cualquier fallo se propaga
-  if "$@" < "$f" > "$tmp" && chmod --reference="$f" "$tmp" && mv -f "$tmp" "$f"; then return 0
+  # cp -p copia el modo al temporal (portátil: GNU y BSD); después se sobrescribe el contenido
+  if cp -p "$f" "$tmp" && "$@" < "$f" > "$tmp" && mv -f "$tmp" "$f"; then return 0
   else rm -f "$tmp"; return 1; fi
 }
 

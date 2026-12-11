@@ -9,7 +9,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${SCRIPT_DIR}/.."
 RESOLVER_ROOT="$(cd "$ROOT" && pwd)"
 # shellcheck source=backlog-resolver.sh
-source "${SCRIPT_DIR}/backlog-resolver.sh"
+source "${SCRIPT_DIR}/backlog-resolver.sh" 2>/dev/null || { echo "Error: backlog-resolver.sh missing" >&2; exit 1; }
 
 PROJECT=""
 STATE="" SPRINT="" ASSIGNED="" PRIORITY="" TYPE="" FORMAT="table"
