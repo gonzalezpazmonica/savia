@@ -147,12 +147,13 @@ authorize() { printf 'AUTHORIZED\n' | bash "$AUTH" --target "$1"; }
   [[ "$output" == *"Unknown option"* ]]
 }
 
-@test "degradación: sin la herramienta ni Docker se omite con SKIP y el informe se escribe igual con 0 subdominios" {
+@test "degradación: sin la herramienta ni Docker se marca MISSING, el informe queda incompleto con 0 subdominios y el rc es != 0" {
+  # Antes (bug P1 de la auditoría bc04e00): SKIP con rc 0 e informe de aspecto correcto.
   PATH="$B:/usr/bin:/bin" command -v subfinder >/dev/null && skip "subfinder real instalado en el sistema"
   authorize ejemplo.com >/dev/null
   PATH="$B:/usr/bin:/bin" run bash "$MAP" --target ejemplo.com --tools subfinder,httpx
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"[subfinder] SKIP"* ]]
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"[subfinder] MISSING"* ]]
   [[ "$output" == *"[httpx] SKIP — no input"* ]]
   python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['subdomains_found']==0, d" "$(ls "$SEC"/surface-map-ejemplo.com-*.json)"
 }

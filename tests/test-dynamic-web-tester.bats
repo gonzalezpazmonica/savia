@@ -251,13 +251,14 @@ assert d['nuclei_results'].endswith('nuclei-results.json')
     [ "$status" -eq 0 ]
 }
 
-@test "scanner binaries missing and no docker daemon: each tool is skipped with exit 0" {
+@test "scanner binaries missing and no docker daemon: each tool is reported MISSING and the run fails" {
+    # Antes (bug P1 de la auditoría bc04e00): SKIP con exit 0 e informe de aspecto correcto.
     s03t_sandbox notools; s03t_authorize localhost
     s03t_run --target http://localhost:19999
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"[dalfox] SKIP"* ]]
-    [[ "$output" == *"[sqlmap] SKIP"* ]]
-    [[ "$output" == *"[nuclei] SKIP"* ]]
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"[dalfox] MISSING"* ]]
+    [[ "$output" == *"[sqlmap] MISSING"* ]]
+    [[ "$output" == *"[nuclei] MISSING"* ]]
     [ ! -s "$CALLS" ]
 }
 

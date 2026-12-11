@@ -106,50 +106,64 @@ build_nmap_port_arg() {
   fi
 }
 
+# Cada run_* devuelve 0 (ok), 1 (la herramienta falló) o 2 (no hay herramienta
+# ni Docker). Un fallo o ausencia nunca se oculta: main() lo conserva, lo vuelca
+# en el informe y sale con rc != 0 (auditoría Codex bc04e00, P1).
 run_rustscan_nmap() {
   local target="$1"
   local port_arg="$2"
   local outfile="$3"
+  local rc=0
   # MODE: discovery — no aggressive flags (-A, -O, --script=exploit)
   # Conservative nmap: -sV -T3, no -A, no -O, no aggressive scripts
   local nmap_safe_args=("-sV" "-T3" "--open" "-oJ" "${outfile}")
 
   if command -v rustscan &>/dev/null; then
     echo "[rustscan+nmap] Scanning with RustScan..."
-    rustscan --batch-size 2500 -a "${target}" -- "${nmap_safe_args[@]}" 2>/dev/null || true
-    echo "[rustscan] Done (native binary)"
+    rustscan --batch-size 2500 -a "${target}" -- "${nmap_safe_args[@]}" 2>/dev/null || rc=$?
+    [[ ${rc} -eq 0 ]] && echo "[rustscan] Done (native binary)" || echo "[rustscan] FAILED (rc=${rc})"
   elif docker info &>/dev/null 2>&1; then
     echo "[rustscan+nmap] Scanning with RustScan (Docker)..."
-    docker run --rm "rustscan/rustscan" --batch-size 2500 -a "${target}" -- "${nmap_safe_args[@]}" 2>/dev/null > "${outfile}" || true
-    echo "[rustscan] Done (Docker fallback)"
+    docker run --rm "rustscan/rustscan" --batch-size 2500 -a "${target}" -- "${nmap_safe_args[@]}" 2>/dev/null > "${outfile}" || rc=$?
+    [[ ${rc} -eq 0 ]] && echo "[rustscan] Done (Docker fallback)" || echo "[rustscan] FAILED (rc=${rc})"
   elif command -v nmap &>/dev/null; then
     echo "[nmap] Scanning (RustScan unavailable)..."
     # shellcheck disable=SC2086
-    nmap ${port_arg} "${nmap_safe_args[@]}" "${target}" 2>/dev/null || true
-    echo "[nmap] Done (native binary)"
+    nmap ${port_arg} "${nmap_safe_args[@]}" "${target}" 2>/dev/null || rc=$?
+    [[ ${rc} -eq 0 ]] && echo "[nmap] Done (native binary)" || echo "[nmap] FAILED (rc=${rc})"
   elif docker info &>/dev/null 2>&1; then
     echo "[nmap] Scanning via Docker..."
     # shellcheck disable=SC2086
-    docker run --rm "instrumentisto/nmap" ${port_arg} "${nmap_safe_args[@]}" "${target}" 2>/dev/null > "${outfile}" || true
-    echo "[nmap] Done (Docker fallback)"
+    docker run --rm "instrumentisto/nmap" ${port_arg} "${nmap_safe_args[@]}" "${target}" 2>/dev/null > "${outfile}" || rc=$?
+    [[ ${rc} -eq 0 ]] && echo "[nmap] Done (Docker fallback)" || echo "[nmap] FAILED (rc=${rc})"
   else
-    echo "[nmap/rustscan] SKIP — not available"
+    echo "[nmap/rustscan] MISSING — required tool not available"
+    return 2
   fi
+  [[ ${rc} -eq 0 ]] || return 1
 }
 
 run_httpx_services() {
   local target="$1"
   local outfile="$2"
+  local rc=0
   echo "[httpx] Detecting HTTP services..."
   if command -v httpx &>/dev/null; then
-    echo "${target}" | httpx -silent -json -status-code -title -tech-detect -o "${outfile}" 2>/dev/null || true
-    echo "[httpx] Done (native binary)"
+    echo "${target}" | httpx -silent -json -status-code -title -tech-detect -o "${outfile}" 2>/dev/null || rc=$?
+    [[ ${rc} -eq 0 ]] && echo "[httpx] Done (native binary)" || echo "[httpx] FAILED (rc=${rc})"
   elif docker info &>/dev/null 2>&1; then
-    echo "${target}" | docker run --rm -i "projectdiscovery/httpx" -silent -json -status-code -title -tech-detect 2>/dev/null > "${outfile}" || true
-    echo "[httpx] Done (Docker fallback)"
+    echo "${target}" | docker run --rm -i "projectdiscovery/httpx" -silent -json -status-code -title -tech-detect 2>/dev/null > "${outfile}" || rc=$?
+    [[ ${rc} -eq 0 ]] && echo "[httpx] Done (Docker fallback)" || echo "[httpx] FAILED (rc=${rc})"
   else
-    echo "[httpx] SKIP — not available"
+    echo "[httpx] MISSING — required tool not available"
+    return 2
   fi
+  [[ ${rc} -eq 0 ]] || return 1
+}
+
+# rc de run_* -> ok|failed|missing
+status_word() {
+  case "$1" in 0) echo ok ;; 2) echo missing ;; *) echo failed ;; esac
 }
 
 main() {
@@ -172,13 +186,18 @@ main() {
   echo "[network-recon] Ports: ${PORTS}"
   echo "[network-recon] Report: ${report_dir}"
 
+  local scan_status="not-run" httpx_status="not-run"
   local port_arg
   port_arg=$(build_nmap_port_arg "${PORTS}")
 
   # discovery mode: enumerate only, no exploitation
   if [[ "${MODE}" == "discovery" ]]; then
-    run_rustscan_nmap "${TARGET}" "${port_arg}" "${services_file}"
-    run_httpx_services "${TARGET}" "${http_file}"
+    local rc=0
+    run_rustscan_nmap "${TARGET}" "${port_arg}" "${services_file}" || rc=$?
+    scan_status=$(status_word "${rc}")
+    rc=0
+    run_httpx_services "${TARGET}" "${http_file}" || rc=$?
+    httpx_status=$(status_word "${rc}")
 
     # Extract open ports summary
     if command -v jq &>/dev/null && [[ -f "${services_file}" ]]; then
@@ -189,6 +208,9 @@ main() {
     exit 1
   fi
 
+  local overall="complete"
+  [[ "${scan_status}" == ok && "${httpx_status}" == ok ]] || overall="incomplete"
+
   # Build consolidated JSON report
   local report_json="${OUTPUT_DIR}/network-recon-${TARGET}-${DATE_STAMP}.json"
   cat > "${report_json}" <<EOF
@@ -196,6 +218,8 @@ main() {
   "target": "${TARGET}",
   "date": "${DATE_STAMP}",
   "mode": "${MODE}",
+  "status": "${overall}",
+  "tool_status": {"scan": "${scan_status}", "httpx": "${httpx_status}"},
   "ports": "${PORTS}",
   "report_dir": "${report_dir}",
   "services_file": "${services_file}",
@@ -205,6 +229,10 @@ main() {
 EOF
 
   echo "[network-recon] Report written: ${report_json}"
+  if [[ "${overall}" != "complete" ]]; then
+    echo "[network-recon] INCOMPLETE: scan=${scan_status} httpx=${httpx_status}" >&2
+    exit 1
+  fi
   echo "[network-recon] Done."
 }
 
