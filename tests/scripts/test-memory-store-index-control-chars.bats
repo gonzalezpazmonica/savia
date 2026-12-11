@@ -50,6 +50,18 @@ EOF
   grep -q 'decision/x' "$IDX"
 }
 
+@test "control C1 (U+0085 NEL) y separadores U+2028/2029 fuera del índice" {
+  _update_memory_index "decision/x" $'a\xc2\x85b\xc2\x9fc\xe2\x80\xa8d\xe2\x80\xa9e' "decision"
+  LC_ALL=C run grep -qP '\xc2[\x80-\x9f]|\xe2\x80[\xa8\xa9]' "$IDX"
+  [ "$status" -ne 0 ]
+  [ "$(grep -c '^- ' "$IDX")" -eq 1 ]
+}
+
+@test "título con UTF-8 legítimo (acentos, ñ) no se altera" {
+  _update_memory_index "decision/x" "Decisión sobre diseño ñandú" "decision"
+  grep -q 'Decisión sobre diseño ñandú' "$IDX"
+}
+
 @test "título normal no cambia" {
   _update_memory_index "decision/x" "Titulo normal con espacios" "decision"
   grep -q '^- decision: Titulo normal con espacios \[decision/x\]' "$IDX"
