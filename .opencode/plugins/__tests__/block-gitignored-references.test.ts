@@ -146,7 +146,7 @@ test("projects: file in another repo without whitelist falls back to the workspa
   expect(await run(other, `see ${P}/public-demo/`, workspace, readme)).toBe("allow");
 });
 
-test("projects: rule skipped only when neither the file repo nor the workspace declares a whitelist", async () => {
+test("projects: sin whitelist ni en el repo del fichero ni en el workspace, la referencia se bloquea (fail-closed)", async () => {
   const mk = () => {
     const d = mkdtempSync(join(tmpdir(), "bgr-nowl-"));
     tmpRoots.push(d);
@@ -155,7 +155,7 @@ test("projects: rule skipped only when neither the file repo nor the workspace d
     return d;
   };
   const ws = mk(), other = mk();
-  expect(await run(other, `see ${P}/secret-client/`, ws, join(other, "README.md"))).toBe("allow");
+  expect(await run(other, `see ${P}/secret-client/`, ws, join(other, "README.md"))).toMatch(/BLOCKED/);
 });
 
 test("projects: no git process when content has no project reference", async () => {

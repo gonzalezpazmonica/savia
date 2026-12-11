@@ -89,11 +89,12 @@ def split_frontmatter(text: str) -> tuple[str, str] | tuple[None, None]:
     if not text.startswith(FRONTMATTER_DELIM):
         return (None, None)
     lines = text.split("\n")
-    if not lines or lines[0].strip() != FRONTMATTER_DELIM:
+    if not lines or lines[0].rstrip() != FRONTMATTER_DELIM:
         return (None, None)
     end_idx = -1
     for i, line in enumerate(lines[1:], start=1):
-        if line.strip() == FRONTMATTER_DELIM:
+        # Delimitador exacto: una línea `---` indentada es contenido, no cierre.
+        if line.rstrip() == FRONTMATTER_DELIM:
             end_idx = i
             break
     if end_idx == -1:
@@ -113,11 +114,19 @@ def parse_frontmatter(text: str) -> dict[str, Any] | None:
     fm_str, _ = split_frontmatter(text)
     if fm_str is None:
         return None
-    return _parse_yaml_subset(fm_str)
+    try:
+        return _parse_yaml_subset(fm_str)
+    except _FrontmatterSyntaxError:
+        return None  # fail-closed: sintaxis ambigua = frontmatter inválido
+
+
+class _FrontmatterSyntaxError(ValueError):
+    """Línea no reconocida o clave duplicada en el frontmatter."""
 
 
 def _parse_yaml_subset(s: str) -> dict[str, Any]:
     out: dict[str, Any] = {}
+    seen: set[str] = set()
     lines = s.split("\n")
     i = 0
     while i < len(lines):
@@ -129,9 +138,11 @@ def _parse_yaml_subset(s: str) -> dict[str, Any]:
         # Top-level key: value
         m = re.match(r"^([A-Za-z_][\w\-]*)\s*:\s*(.*)$", line)
         if not m:
-            i += 1
-            continue
+            raise _FrontmatterSyntaxError(f"línea no reconocida: {line!r}")
         key, val = m.group(1), m.group(2).strip()
+        if key in seen:
+            raise _FrontmatterSyntaxError(f"clave duplicada: {key}")
+        seen.add(key)
 
         if val == "":
             # Block list follows? scan ahead
