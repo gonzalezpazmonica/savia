@@ -25,6 +25,12 @@ if [[ -z "$SESSION_ID" ]]; then
   exit 1
 fi
 
+# ── ID de un solo segmento (sin .., /, ni caracteres raros) ──────────────────
+if [[ ! "$SESSION_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "$SESSION_ID" == *..* ]]; then
+  echo "ERROR: session ID inválido (solo [A-Za-z0-9._-], un segmento, sin '..')"
+  exit 1
+fi
+
 # ── Check session existence (lock file or state directory) ────────────────────
 LOCK_FILE="$SESSIONS_DIR/${SESSION_ID}.lock"
 STATE_DIR="$DEV_SESSIONS_DIR/$SESSION_ID"

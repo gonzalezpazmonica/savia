@@ -54,7 +54,6 @@ if ! mkdir -p "$SESSION_DIR" 2>/dev/null; then
   echo "[spill] ERROR: no se pudo crear $SESSION_DIR" >&2
   exit 1
 fi
-chmod 0700 "$SESSION_DIR" 2>/dev/null || true
 
 # ── Nombre final: random + safeName ─────────────────────────────────────────
 RANDOM_SUFFIX="$(od -An -N6 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
@@ -63,39 +62,29 @@ if [[ -z "$RANDOM_SUFFIX" ]]; then
 fi
 DEST="$SESSION_DIR/${RANDOM_SUFFIX}-${SAFE_NAME}"
 
-# ── Escritura exclusiva ('wx') — un symlink plantado falla seguro ────────────
-if [[ -n "$SRC_FILE" ]]; then
-  if ! python3 -c "
+# ── Escritura exclusiva relativa al descriptor del directorio ───────────────
+# El dir se abre con O_DIRECTORY|O_NOFOLLOW y el fichero se crea con dir_fd (O_EXCL):
+# si el dir se sustituye por un symlink tras la comprobación, la apertura falla.
+if ! python3 -c "
 import os, sys
-src, dst = sys.argv[1], sys.argv[2]
-fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+sdir, name, src = sys.argv[1], sys.argv[2], sys.argv[3]
+dfd = os.open(sdir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
 try:
-    with open(src, 'rb') as fin, os.fdopen(fd, 'wb') as fout:
-        fout.write(fin.read())
-except BaseException:
-    try: os.unlink(dst)
-    except OSError: pass
-    raise
-" "$SRC_FILE" "$DEST" 2>/dev/null; then
-    echo "[spill] ERROR: no se pudo escribir $DEST" >&2
-    exit 1
-  fi
-else
-  if ! python3 -c "
-import os, sys
-dst = sys.argv[1]
-fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-try:
-    with os.fdopen(fd, 'wb') as fout:
-        fout.write(sys.stdin.buffer.read())
-except BaseException:
-    try: os.unlink(dst)
-    except OSError: pass
-    raise
-" "$DEST" 2>/dev/null; then
-    echo "[spill] ERROR: no se pudo escribir $DEST" >&2
-    exit 1
-  fi
+    os.fchmod(dfd, 0o700)
+    data = open(src, 'rb').read() if src else sys.stdin.buffer.read()
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+    try:
+        with os.fdopen(fd, 'wb') as fout:
+            fout.write(data)
+    except BaseException:
+        try: os.unlink(name, dir_fd=dfd)
+        except OSError: pass
+        raise
+finally:
+    os.close(dfd)
+" "$SESSION_DIR" "${RANDOM_SUFFIX}-${SAFE_NAME}" "$SRC_FILE" 2>/dev/null; then
+  echo "[spill] ERROR: no se pudo escribir $DEST" >&2
+  exit 1
 fi
 
 BYTES=$(wc -c < "$DEST" 2>/dev/null || echo 0)
