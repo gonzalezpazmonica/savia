@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # scripts/path-contain-lint.sh — L13: lint de borrados recursivos con variable.
 #
+# Límites conocidos de la detección por variable (no se detectan): `cmd=$(command -v rm)`,
+# arrays (`RM=(rm -rf); "${RM[@]}" "$x"`) y `eval`. Solo se sigue `var=rm` literal.
+#
 # Regla sintáctica única, sin análisis de flujo: un borrado recursivo (`rm -r`, `-rf`,
 # `-fr`, `-R`, `--recursive`…) cuyo argumento contiene una expansión (`$x`, `${x}`,
 # `$(…)` o comillas inversas) es un hallazgo. La única forma admitida de borrar
@@ -163,10 +166,31 @@ def arg_span(line, start, q0):
             q = c
         i += 1
     return line[start:]
-def findings(line):
+assign_re = re.compile(r'(?:^|[\s;&|({]|\b(?:local|declare|export|readonly|typeset)\s+(?:-\w+\s+)*)([A-Za-z_]\w*)\+?=(\S*)')
+rm_val_re = re.compile(r'(?<![\w.])rm(?![\w.])')
+def rm_vars(lines):
+    """Variables del fichero a las que se asigna `rm` (`cmd=rm`, `RM=/bin/rm`, `RM=${RM:-rm}`):
+    una orden `"$cmd" -rf …` es un borrado aunque el literal `rm` no aparezca en esa línea.
+    Sin análisis de flujo: basta una asignación en cualquier punto del fichero (falla cerrado)."""
+    names = set()
+    for raw, _ in lines:
+        for m in assign_re.finditer(raw):
+            if rm_val_re.search(m.group(2)):
+                names.add(m.group(1))
+    return names
+def var_rm_spans(line, names):
+    """Posiciones donde una variable-que-vale-rm ocupa el lugar de la orden: al empezar la línea,
+    tras `; & | ( { !` o tras then/do/else/sudo/command/exec/xargs/env/nice/time."""
+    if not names:
+        return []
+    alt = "|".join(re.escape(n) for n in sorted(names))
+    pat = re.compile(r'(?:^|[;&|({!]|\b(?:then|do|else|elif|sudo|command|exec|xargs|env|nice|time))\s*"?\$(?:\{(?:' + alt + r')\}|(?:' + alt + r')(?!\w))"?')
+    return [m for m in pat.finditer(line)]
+def findings(line, names=frozenset()):
     """Nombre (primera expansión) de cada borrado recursivo con expansión en la línea."""
     res = []
-    for m in rm_re.finditer(line):
+    spans = list(rm_re.finditer(line)) + var_rm_spans(line, names)
+    for m in spans:
         q0, qo = quote_at(line, m.start())
         # `git rm -r`, o el texto de un echo/printf (con o sin comillas): no se ejecuta.
         if not_rm_re.search(line[:qo] if q0 else line[:m.start()]):
@@ -207,6 +231,7 @@ for dp, dns, fns in os.walk(base, onerror=onerr):
             die(f"no se pudo leer {rel}: {e.strerror}")
         if not (fn.endswith((".sh", ".bash", ".bats")) or (lines and re.match(r"#!.*\b(?:ba|da|z)?sh\b", lines[0][0]))):
             continue
+        names = rm_vars(lines)
         in_safe = False  # cuerpo de safe_rm_rf en la librería: la única excepción
         for raw, in_here in lines:
             if rel == LIB:
@@ -221,7 +246,7 @@ for dp, dns, fns in os.walk(base, onerror=onerr):
             line = raw if in_here else raw[:len(mask(raw))]
             if line.lstrip().startswith(("//", "*", "/*")):
                 continue
-            for name in findings(line):
+            for name in findings(line, names):
                 pairs.add((rel, name))
 for rel, v in sorted(pairs):
     print(f"{rel}\t{v}")

@@ -252,6 +252,21 @@ function parseObject(text: string): Record<string, unknown> | null {
   }
 }
 
+function decisionSchemaOk(o: Record<string, unknown> | null): boolean {
+  if (!o) return false;
+  const keys = Object.keys(o).sort().join(",");
+  if (keys !== "action,confidence,hard_block,label,reason") return false;
+  const { action, reason, label, confidence, hard_block } = o;
+  return (
+    (action === "ALLOW" || action === "WARN" || action === "BLOCK") &&
+    typeof reason === "string" &&
+    (label === "public" || label === "confidential" || label === "ambiguous") &&
+    typeof confidence === "number" && confidence >= 0 && confidence <= 1 &&
+    typeof hard_block === "boolean" &&
+    (hard_block === false || action === "BLOCK")
+  );
+}
+
 function blockMalformed(normPath: string, what: string): never {
   auditLog({ layer: "fallback", verdict: "BLOCKED", reason: `classifier_malformed_${what}`, file: normPath });
   throw new Error(
@@ -365,6 +380,10 @@ export async function dataSovereigntyGate(
     const action = decObj ? String(decObj.action ?? "") : "";
     const reason = decObj ? String(decObj.reason ?? "") : "";
     if (action !== "ALLOW" && action !== "WARN" && action !== "BLOCK") blockMalformed(normPath, "decision");
+    // Paridad con el hook bash (auditoría Codex 2026-12-09): la respuesta se valida entera antes de
+    // aceptar ningún campo: exactamente action, reason, label, confidence y hard_block, con tipos y
+    // rangos, y hard_block=false salvo en BLOCK.
+    if (!decisionSchemaOk(decObj)) blockMalformed(normPath, "decision_schema");
 
     if (action === "BLOCK") {
       process.stderr.write(

@@ -12,7 +12,10 @@ Fail-closed:
   - un aviso sin severidad se informa como «sin severidad» y el resumen
     lo cuenta como alto;
   - las líneas de requirements sin pin `==` no se pueden consultar: se
-    listan por fichero en «unpinned» y se cuentan en el resumen;
+    listan por fichero en «unpinned» y se cuentan en el resumen; con --fail-on
+    bloquean (salida 1) salvo excepción vigente con id `unpinned:<fichero>:<línea>`;
+  - un lockfile versionado de un ecosistema no soportado (yarn.lock, poetry.lock,
+    go.sum...) sale 2 nombrando el fichero, nunca se ignora;
   - los avisos retirados (`withdrawn`) no cuentan; se informa cuántos.
 
 Salida sin --fail-on: 0 = auditoría completa (haya o no avisos), 2 = no se
@@ -57,6 +60,12 @@ LABEL_RANK = {"sin severidad": 5, "critical": 4, "high": 3, "moderate": 2, "low"
 HIGH_OR_ABOVE = {"critical", "high", "sin severidad"}
 
 LOCK_NAMES = {"package-lock.json", "pnpm-lock.yaml", "Cargo.lock", "uv.lock"}
+# Lockfiles de otros ecosistemas: versionarlos sin poder auditarlos es un hueco, no un «0 avisos».
+UNSUPPORTED_LOCK_NAMES = {
+    "yarn.lock", "poetry.lock", "Pipfile.lock", "pdm.lock", "composer.lock", "Gemfile.lock",
+    "go.sum", "bun.lock", "bun.lockb", "npm-shrinkwrap.json", "packages.lock.json",
+    "gradle.lockfile", "pubspec.lock", "mix.lock", "Podfile.lock", "Package.resolved",
+}
 REQ_RE = re.compile(r"(^|/)requirements[^/]*\.(txt|lock)$|\.lock\.txt$|(^|/)requirements\.lock$")
 
 
@@ -65,7 +74,7 @@ class AuditError(Exception):
 
 
 # ---------------------------------------------------------------- discovery
-def discover(root: Path) -> list[str]:
+def _tracked(root: Path) -> list[str]:
     try:
         out = subprocess.run(
             ["git", "-C", str(root), "ls-files", "-z"],
@@ -73,11 +82,15 @@ def discover(root: Path) -> list[str]:
         ).stdout.decode("utf-8")
     except (OSError, subprocess.SubprocessError, UnicodeDecodeError) as exc:
         raise AuditError(f"no se pudo listar ficheros con git: {exc}") from exc
-    found = []
-    for rel in out.split("\0"):
-        if rel and (Path(rel).name in LOCK_NAMES or REQ_RE.search(rel)):
-            found.append(rel)
-    return sorted(found)
+    return [rel for rel in out.split("\0") if rel]
+
+
+def discover(root: Path) -> list[str]:
+    return sorted(rel for rel in _tracked(root) if Path(rel).name in LOCK_NAMES or REQ_RE.search(rel))
+
+
+def unsupported(rels: list[str]) -> list[str]:
+    return sorted(rel for rel in rels if Path(rel).name in UNSUPPORTED_LOCK_NAMES)
 
 
 # ------------------------------------------------------------------ parsers
@@ -546,6 +559,11 @@ def apply_ratchet(exceptions: list[dict], base: dict[str, str] | None, ref: str)
     return {"base": ref, "new": new, "extended": extended}
 
 
+def unpinned_id(path: str, req: str) -> str:
+    """Id de excepción para una dependencia sin pin: `unpinned:<lockfile>:<línea de requirements>`."""
+    return f"unpinned:{path}:{req}"
+
+
 def apply_gate(rep: dict, exceptions: list[dict], fail_on: str, today: date, ratchet: dict | None = None) -> dict:
     threshold = FAIL_ON_RANK[fail_on]
     by_id = {e["id"]: e for e in exceptions}
@@ -564,6 +582,20 @@ def apply_gate(rep: dict, exceptions: list[dict], fail_on: str, today: date, rat
         if matches:
             expired.append({**row, "caduca": max(m["caduca"] for m in matches).isoformat()})
         blocking.append(row)
+    # fail-closed: una dependencia sin pin `==` no se consulta en OSV, así que no puede dar «pasa»
+    for f in rep["lockfiles"]:
+        for req in f["unpinned"]:
+            uid = unpinned_id(f["path"], req)
+            row = {"id": uid, "severity": "sin pin", "cvss": None, "packages": [req]}
+            match = by_id.get(uid)
+            if match:
+                used.add(uid)
+            if match and match["caduca"] >= today:
+                excepted.append({**row, "motivo": match["motivo"], "caduca": match["caduca"].isoformat()})
+                continue
+            if match:
+                expired.append({**row, "caduca": match["caduca"].isoformat()})
+            blocking.append(row)
     stale = sorted(e["id"] for e in exceptions if e["id"] not in used)
     grew = bool(ratchet and (ratchet["new"] or ratchet["extended"]))
     return {"fail_on": fail_on, "today": today.isoformat(),
@@ -602,7 +634,14 @@ def render_gate(g: dict) -> str:
 # -------------------------------------------------------------------- main
 def run(args: argparse.Namespace) -> dict:
     root = Path(args.root).resolve()
-    rels = args.lockfile or discover(root)
+    if args.lockfile:
+        rels = args.lockfile
+        bad = unsupported(rels)
+    else:
+        rels = discover(root)
+        bad = unsupported(_tracked(root))
+    if bad:
+        raise AuditError("lockfile de un ecosistema no soportado, no se puede auditar: " + ", ".join(bad))
     if not rels:
         raise AuditError("no se encontró ningún lockfile versionado que auditar")
     locks, unpinned = read_lockfiles(root, rels)

@@ -407,3 +407,22 @@ _ratchet_env() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"NO_REGULARES: 1 sin analizar"* ]]
 }
+
+# auditoría Codex 2026-12-08 (P1 #1777): `|| true` sobre un check/gate se traga el fallo aunque no se lea rc
+@test "FO1: check_config || true sin lectura de rc sale 1 y lo nombra" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\ncheck_config || true\necho listo'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/a.sh:2:FO1:check_config || true"* ]]
+}
+@test "FO1: bash scripts/validate-x.sh || true sin lectura de rc sale 1" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\nout=$(bash scripts/validate-x.sh 2>&1 || true)\necho "$out"'
+  lint
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/a.sh:2:FO1:"* ]]
+}
+@test "FO1: || true sobre una orden que no es un check (mkdir, rm, cat) no sale" {
+  mk scripts/a.sh $'#!/usr/bin/env bash\nmkdir -p d || true\nrm -f x || true\ncat f || true'
+  lint
+  [ "$status" -eq 0 ]
+}

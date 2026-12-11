@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+f() {
+  local RM=${RM:-rm}
+  "$RM" -rf "$d"
+}
