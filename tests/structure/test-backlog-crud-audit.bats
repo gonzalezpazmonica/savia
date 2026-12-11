@@ -118,3 +118,49 @@ assert [x["id"] for x in d]==["PBI-002"] and d[0]["state"]=="Active" and d[0]["t
   [ "$status" -ne 0 ]
   [ "$output" != "0" ]
 }
+
+@test "resolver ausente: crud y query abortan con error claro (fail-closed)" {
+  rm "$T/scripts/backlog-resolver.sh"
+  run bash "$CRUD" list --project p1
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"backlog-resolver.sh missing"* ]]
+  run bash "$QUERY" --project p1 --format count
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"backlog-resolver.sh missing"* ]]
+}
+
+@test "portabilidad: sin chmod --reference (BSD) create y update funcionan" {
+  mkdir "$T/bin"
+  REALCHMOD="$(command -v chmod)"
+  printf '#!/bin/bash\nfor a in "$@"; do case "$a" in --reference*) echo "chmod: illegal option -- -" >&2; exit 1;; esac; done\nexec %s "$@"\n' "$REALCHMOD" > "$T/bin/chmod"
+  chmod +x "$T/bin/chmod"
+  run env PATH="$T/bin:$PATH" bash "$CRUD" create --project p1 --title bsd
+  [ "$status" -eq 0 ]
+  run env PATH="$T/bin:$PATH" bash "$CRUD" update --id 001 --field state --value Active --project p1
+  [ "$status" -eq 0 ]
+  grep -q '^state: Active' "$T"/projects/p1/backlog/pbi/PBI-001-*.md
+}
+
+@test "portabilidad: sin realpath -m (BSD) --project sigue resuelto y contenido" {
+  mkdir "$T/bin"
+  printf '#!/bin/bash\necho "realpath: illegal option -- m" >&2; exit 1\n' > "$T/bin/realpath"
+  chmod +x "$T/bin/realpath"
+  run env PATH="$T/bin:$PATH" bash "$CRUD" create --project p1 --title bsd
+  [ "$status" -eq 0 ]
+  run env PATH="$T/bin:$PATH" bash "$CRUD" create --project ../outside --title evil
+  [ "$status" -ne 0 ]
+}
+
+@test "contención: proyecto que es symlink fuera de projects/ se rechaza" {
+  ln -s "$T/outside" "$T/projects/lnk"
+  run bash "$CRUD" create --project lnk --title evil
+  [ "$status" -ne 0 ]
+  [ -z "$(ls "$T/outside/backlog/pbi")" ]
+}
+
+@test "id exacto: update 01 (el prefijo que anuncia el titulo) no modifica" {
+  mk one
+  run bash "$CRUD" update --id 01 --field state --value Closed --project p1
+  [ "$status" -ne 0 ]
+  ! grep -q '^state: Closed' "$T"/projects/p1/backlog/pbi/PBI-001-*.md
+}
