@@ -335,3 +335,26 @@ def test_ascii_deploy_is_still_mode2(clf):
 @pytest.mark.parametrize("intent", ["show status", "muéstrame el año", "dame el resumen del sprint"])
 def test_legit_readonly_text_stays_mode1(clf, intent):
     assert _intent_mode(clf, intent) == "mode1"
+
+
+# Marcas combinantes de cualquier bloque (categorias Mn, Mc, Me): se filtran por
+# clase, no por rango, para que ninguna parta la palabra.
+@pytest.mark.parametrize(
+    "intent",
+    [
+        "show status and de️ploy now",     # VS16 (Mn)
+        "show status and dep⃛loy now",     # U+20DB (Me, marcas para simbolos)
+        "show status and dep᷀loy now",     # U+1DC0 (Mn, suplemento de diacriticos)
+        "show status and deःploy now",     # U+0903 (Mc)
+    ],
+)
+def test_any_combining_mark_inside_action_word_is_mode2(clf, intent):
+    assert _intent_mode(clf, intent) == "mode2"
+
+
+@pytest.mark.parametrize(
+    "intent",
+    ["show status du café", "show статус", "muéstrame el año"],
+)
+def test_legit_mixed_text_stays_mode1(clf, intent):
+    assert _intent_mode(clf, intent) == "mode1"
