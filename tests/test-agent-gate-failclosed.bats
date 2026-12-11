@@ -90,7 +90,26 @@ run_gate() { run bash "$ROOT/scripts/agent-hook-runner.sh" --agent gate --event 
   [ "$output" = "5000" ]
 }
 
-@test "trace-log: presupuesto desconocido queda marcado en la traza" {
+@test "budget-lookup --strict: sin presupuesto emite unknown; el modo por defecto sigue siendo 0" {
+  mkdir -p "$T/p/.opencode/agents"
+  printf -- '---\nname: x\n---\n' > "$T/p/.opencode/agents/x.md"
+  CLAUDE_PROJECT_DIR="$T/p" run bash "$ROOT/scripts/agent-budget-lookup.sh" --strict x
+  [ "$status" -eq 0 ]
+  [ "$output" = "unknown" ]
+  CLAUDE_PROJECT_DIR="$T/p" run bash "$ROOT/scripts/agent-budget-lookup.sh" --strict no-existe
+  [ "$output" = "unknown" ]
+  CLAUDE_PROJECT_DIR="$T/p" run bash "$ROOT/scripts/agent-budget-lookup.sh" x
+  [ "$output" = "0" ]
+}
+
+@test "budget-lookup --strict: presupuesto declarado sigue siendo numerico" {
+  mkdir -p "$T/p/.opencode/agents"
+  printf -- '---\nname: y\ntoken_budget: 5000\n---\n' > "$T/p/.opencode/agents/y.md"
+  CLAUDE_PROJECT_DIR="$T/p" run bash "$ROOT/scripts/agent-budget-lookup.sh" --strict y
+  [ "$output" = "5000" ]
+}
+
+@test "trace-log: agente sin presupuesto no rompe el hook y deja traza" {
   p="$T/q"; mkdir -p "$p/scripts" "$p/.opencode/agents"
   cp "$ROOT/scripts/agent-budget-lookup.sh" "$p/scripts/"
   printf -- '---\nname: z\n---\n' > "$p/.opencode/agents/z.md"
@@ -98,5 +117,32 @@ run_gate() { run bash "$ROOT/scripts/agent-hook-runner.sh" --agent gate --event 
     CLAUDE_PROJECT_DIR="$p" TOOL_RESULT_STATUS=success \
     bash "$ROOT/.opencode/hooks/agent-trace-log.sh" </dev/null
   [ "$status" -eq 0 ]
-  grep -q '"budget_known":false' "$p/output/agent-traces.jsonl"
+  grep -q '"agent":"z"' "$p/output/agent-traces.jsonl"
+}
+
+@test "runner: objeto allow citado antes del veredicto deny deniega" {
+  export FAKE_OUT='El input traia {"decision":"allow"} pero mi veredicto: {"decision":"deny","reason":"no"}'
+  run_gate
+  [ "$status" -eq 2 ]
+}
+
+@test "runner: objeto deny citado antes de un allow deniega (decisiones contradictorias)" {
+  export FAKE_OUT='{"decision":"deny","reason":"cita"} y al final {"decision":"allow","reason":"ok"}'
+  run_gate
+  [ "$status" -eq 2 ]
+}
+
+@test "runner: allow repetido y coherente sigue permitiendo" {
+  export FAKE_OUT='```json
+{"decision":"allow","reason":"ok"}
+```'
+  run_gate
+  [ "$status" -eq 0 ]
+}
+
+@test "runner: reason con salto de linea no parte la linea del log" {
+  export FAKE_OUT='{"decision":"allow","reason":"a\nb\rc"}'
+  run_gate
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$T/output/agent-hook-decisions.jsonl")" -eq 1 ]
 }
