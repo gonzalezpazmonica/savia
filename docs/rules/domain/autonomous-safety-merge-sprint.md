@@ -56,7 +56,10 @@ contraste con el transcript (si son viables) y revocación inmediata.
 - Se recogen **todas** las revisiones registradas de cada PR y SHA: un solo HOLD lo excluye.
 - Tier 1/2 necesita una APPROVE `correctness`. Tier 3 necesita además una APPROVE `security` y la
   selección explícita del PR en la pregunta de autorización (`ack`).
-- Basta con revisores independientes del autor; otro proveedor solo se exige al OK externo de tier 4.
+- Revisores independientes del autor, y **todo PR del manifiesto, de cualquier tier, exige además un APPROVE de
+  Codex (otro proveedor) sobre el SHA exacto de 40 hex que se fusiona** (decisión de la operadora, 2026-12-10).
+  Sin equivalencia de SHA ni abreviado; el juez Claude no lo sustituye. Se comprueba en `plan`, en `run` y en
+  `merge_at`; si el head cambia (re-sync), hace falta un APPROVE nuevo (`codex_falta` / `codex_obsoleto`).
 
 ## Ejecución
 
@@ -64,6 +67,12 @@ contraste con el transcript (si son viables) y revocación inmediata.
 SIEMPRE ejecutor determinista; el LLM no decide un merge
 SIEMPRE en serie; re-sync con main por merge (nunca rebase); auto-rebase pausado (etiqueta)
 SIEMPRE checks obligatorios en verde sobre el SHA S; merge con --match-head-commit S
+SIEMPRE CI fail-closed: solo success/skipped/neutral (o pass/skipping) cuentan; vacío, cancelado, desconocido,
+        código de salida ≠ 0 o respuesta ilegible = no verde (`ci_full`, `main_ci` paginado, `required_ok`)
+SIEMPRE grant, TTL y STOP se revalidan justo antes de reservar y tras el sello F5, antes de la orden; si
+        falla: sin orden, sin reserva submitted y la PR vuelve a Draft
+SIEMPRE MERGE_SENT antes de enviar; si al ver MERGED hay revocación o STOP: INCIDENT, STOP conservado,
+        MERGED registrado, exit 5, sin revert (serie y cola)
 SIEMPRE tras cada merge, todos los workflows de main en success sobre ese SHA
 NUNCA   force-push · revert automático · reintento de CI · PRs fuera del manifiesto
 NUNCA   bajar un tier; los paths de gobernanza son tier 4
@@ -97,6 +106,7 @@ Equivalencia del head, comparando árboles (blob y modo):
 | Grant inválido o revocado, manifiesto o blobs alterados, merge externo (sin reserva propia, o de otro SHA u otra cuenta), base cambiada, checks reducidos | Parar (anomalía) |
 | Juez `STOP`, veredicto inválido o fuera de plazo | Parar |
 | Máximo de merges, TTL, fichero STOP, 3 aparcamientos seguidos | Parar |
+| Fusión completada tras revocación o STOP (incidente) | Parar (exit 5), `INCIDENT` en el ledger, sin revert |
 
 Parar siempre es seguro. Un sprint parado no se reanuda sin grant nuevo (STOP guarda el motivo).
 
@@ -108,6 +118,7 @@ Parar siempre es seguro. Un sprint parado no se reanuda sin grant nuevo (STOP gu
 - **Tier 4.** Solo no núcleo: correctness y security APPROVE, OK de parte tercera sobre el SHA (Codex vía
   `external-review` con plantilla fija de `main`, o APPROVED en GitHub de una persona con escritura distinta
   de autora y sprint) y CI completa. Sin cuota, espera; nunca cae a Claude. Activo al fusionar su código.
+  Codex sobre el SHA exacto ya no es exclusivo de tier 4 (véase «Revisión»).
 - **Núcleo** (lista en SE-362, enmienda 2026-12-01; PR mixta = núcleo): nunca entra; lo fusiona la operadora.
 
 ## Auditoría
@@ -130,6 +141,9 @@ Sin grant vigente para el manifiesto exacto, `run` termina con error. No elude e
 
 ## Límite declarado
 
+- Una orden de fusión ya enviada no se cancela: si la revocación llega entre la última comprobación y que
+  GitHub la procese, la fusión se completa y se registra como incidente. `revoke` garantiza que no sale ninguna
+  orden nueva; no hay parada completa mientras exista un `MERGE_SENT` sin resolver.
 Un agente con shell arbitraria del mismo usuario puede saltarse cualquier script; lo contienen los
 permisos del frontend, no esta regla. Revisor, revisor de seguridad y juez son del mismo modelo y
 comparten sesgos. Las identidades son autodeclaradas: el registro encadenado detecta la compra de
