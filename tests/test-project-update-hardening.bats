@@ -27,6 +27,23 @@ setup() { cd "$BATS_TEST_DIRNAME/.."; }
   [ "$status" -eq 0 ]
 }
 
+@test "project-context status rejects a traversal name saved in active-project" {
+  ws="$BATS_TEST_TMPDIR/ws"
+  mkdir -p "$ws/projects/ok" "$ws/outside" "$ws/.savia"
+  echo "# TOPSECRET-OUTSIDE" > "$ws/outside/CLAUDE.md"
+  echo "../outside" > "$ws/.savia/active-project"
+  SAVIA_WORKSPACE_DIR="$ws" run bash scripts/project-context.sh status
+  [[ "$output" != *"TOPSECRET-OUTSIDE"* ]]
+  [[ "$output" != *"Active project: ../outside"* ]]
+}
+
+@test "project-context detect rejects a traversal name in SAVIA_ACTIVE_PROJECT" {
+  ws="$BATS_TEST_TMPDIR/ws"
+  mkdir -p "$ws/projects/ok" "$ws/outside"
+  SAVIA_ACTIVE_PROJECT="../outside" SAVIA_WORKSPACE_DIR="$ws" run bash scripts/project-context.sh detect
+  [[ "$output" != *"outside"* ]]
+}
+
 @test "portfolio-graph fails when the traversal cannot read a directory" {
   [ "$(id -u)" -ne 0 ] || skip "root ignora permisos"
   r="$BATS_TEST_TMPDIR/root"
