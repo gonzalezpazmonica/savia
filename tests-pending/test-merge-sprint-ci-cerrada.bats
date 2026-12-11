@@ -1,10 +1,11 @@
 #!/usr/bin/env bats
-# PENDIENTE DE ACTIVAR: pasa solo con parches/merge-sprint-ci-cerrada.patch aplicado a scripts/merge-sprint.sh
-# (fichero protegido por la operadora). Al aplicar el parche, mover a tests/ y quitar esta línea.
+# PENDIENTE DE ACTIVAR: pasa solo con el parche a scripts/merge-sprint.sh (fichero protegido por la operadora),
+# entregado aparte a la operadora. Al aplicarlo, mover esta suite a tests/ y quitar esta línea.
+# Se puede ejecutar desde la raíz del repo tal cual (la ruta de helpers vale en tests-pending/ y en tests/).
 # Auditoría externa de Codex de las fusiones (2026-12-11): CI fail-closed (P1) y grant revalidado antes del merge (P2).
 
 SCRIPT="scripts/merge-sprint.sh"
-load helpers/merge-sprint-unguarded
+load ../tests/helpers/merge-sprint-unguarded
 
 setup() {
   TMPDIR_T="$(mktemp -d)"
@@ -54,7 +55,11 @@ case "$1 $2" in
       api*protection/required_status_checks*) cat "$F/required" 2>/dev/null ;;
       api*/issues/*/events*) n=$(sed -E 's|.*/issues/([0-9]+)/events.*|\1|' <<<"$a"); cat "$F/$n.reopens" 2>/dev/null || echo 0 ;;
       api*check-runs*)
-        if [[ -f "$F/main_ci.json" ]]; then   # filtro --jq REAL del ejecutor sobre check-runs de verdad
+        if [[ -d "$F/main_ci_pages" ]]; then   # páginas de check-runs: sin --paginate solo se entrega la primera
+          expr=""; prev=""; for x in "$@"; do [[ "$prev" == --jq ]] && expr="$x"; prev="$x"; done
+          pages=("$F"/main_ci_pages/*.json); [[ "$a" == *--paginate* ]] || pages=("${pages[0]}")
+          for pg in "${pages[@]}"; do jq -r "$expr" "$pg"; done
+        elif [[ -f "$F/main_ci.json" ]]; then   # filtro --jq REAL del ejecutor sobre check-runs de verdad
           expr=""; prev=""; for x in "$@"; do [[ "$prev" == --jq ]] && expr="$x"; prev="$x"; done
           jq -r "$expr" "$F/main_ci.json"
         else cat "$F/main_ci" 2>/dev/null || echo pass; fi ;;
@@ -168,4 +173,26 @@ two_prs() { mkpr 50 "scripts/n1.sh"; mkpr 51 "scripts/n2.sh"; review 50 APPROVE 
   printf '#!/usr/bin/env bash\nbash "%s" revoke >/dev/null 2>&1\n' "$SCRIPT" > "$FAKE/64.on_draft"
   run bash "$SCRIPT" run
   [ ! -s "$FAKE/merged" ]
+  # Con el grant ya revocado la PR no puede salir de Draft: el gate va antes de «pr ready».
+  ! grep -q "^pr ready 64" "$FAKE/calls"
+}
+
+@test "main_ci: fallo en la segunda página de check-runs para el sprint" {
+  two_prs
+  mkdir -p "$FAKE/main_ci_pages"
+  echo '{"check_runs":[{"conclusion":"success"},{"conclusion":"success"}]}' > "$FAKE/main_ci_pages/1.json"
+  echo '{"check_runs":[{"conclusion":"failure"}]}' > "$FAKE/main_ci_pages/2.json"
+  run bash "$SCRIPT" run
+  [ "$(paste -sd, "$FAKE/merged")" = "50" ]
+  [ "$(cat "$MERGE_SPRINT_HOME/STOP")" = "main_fail" ]
+}
+
+@test "main_ci control: varias páginas todas verdes, con una última vacía, dejan pasar" {
+  two_prs
+  mkdir -p "$FAKE/main_ci_pages"
+  echo '{"check_runs":[{"conclusion":"success"},{"conclusion":"neutral"}]}' > "$FAKE/main_ci_pages/1.json"
+  echo '{"check_runs":[{"conclusion":"skipped"}]}' > "$FAKE/main_ci_pages/2.json"
+  echo '{"check_runs":[]}' > "$FAKE/main_ci_pages/3.json"
+  run bash "$SCRIPT" run
+  [ "$(paste -sd, "$FAKE/merged")" = "50,51" ]
 }
