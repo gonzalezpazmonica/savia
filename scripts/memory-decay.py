@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -33,6 +34,24 @@ QUALITY_TO_CONFIDENCE = {
     "low": 0.4,
     "unverified": 0.3,
 }
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    """Temporal en el mismo directorio, fsync y os.replace: nunca queda a medias."""
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    try:
+        with tmp.open("w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def _now_iso() -> str:
@@ -260,13 +279,13 @@ def main(argv: list[str] | None = None) -> int:
         below = sum(1 for e in updated if isinstance(e, dict) and e.get("confidence_below_threshold"))
         print(f"[DRY RUN] below threshold: {below}")
         if args.output:
-            Path(args.output).write_text(output_text + "\n", encoding="utf-8")
+            atomic_write_text(Path(args.output), output_text + "\n")
         else:
             print(output_text)
     elif args.output:
-        Path(args.output).write_text(output_text + "\n", encoding="utf-8")
+        atomic_write_text(Path(args.output), output_text + "\n")
     else:
-        store_path.write_text(output_text + "\n", encoding="utf-8")
+        atomic_write_text(store_path, output_text + "\n")
 
     if not args.quiet:
         print(f"entries={len(entries)} decayed={decayed} reinforced={reinforced}", file=sys.stderr)

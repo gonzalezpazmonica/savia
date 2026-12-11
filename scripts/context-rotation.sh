@@ -47,6 +47,17 @@ memory_size_kb() {
   fi
 }
 
+# Entradas que el archivado automático nunca mueve: decisiones, correcciones,
+# fijadas y de origen owner (la operadora las decidió; solo ella las retira).
+is_protected() {
+  local f="$1" t
+  t=$(grep -m1 '^type:' "$f" 2>/dev/null | awk '{print $2}' || true)
+  case "$t" in decision|correction|feedback) return 0 ;; esac
+  grep -qiE '^origin:[[:space:]]*owner[[:space:]]*$' "$f" 2>/dev/null && return 0
+  grep -qiE '^(pin|pinned):[[:space:]]*true[[:space:]]*$' "$f" 2>/dev/null && return 0
+  return 1
+}
+
 # ── Daily: Rotate session-hot.md ─────────────────────────────────────────────
 
 cmd_daily() {
@@ -73,7 +84,11 @@ cmd_daily() {
     dest="$ARCHIVE_DIR/sessions/${today}-$(date +%H%M%S).md"
   fi
 
-  cp "$SESSION_HOT" "$dest"
+  # Fail-closed: sin copia verificada no se trunca el origen
+  if ! cp "$SESSION_HOT" "$dest" || ! cmp -s "$SESSION_HOT" "$dest"; then
+    log "ERROR: la copia de session-hot.md a $dest falló o no coincide — no se trunca"
+    exit 1
+  fi
   # Truncate to empty with header
   printf '## Session Context\n\nNew session started %s.\n' "$(date -Iseconds)" > "$SESSION_HOT"
 
@@ -101,6 +116,7 @@ cmd_weekly() {
     local mtype
     mtype=$(grep -m1 '^type:' "$mfile" 2>/dev/null | awk '{print $2}' || true)
     [[ "$mtype" == "feedback" ]] && continue
+    is_protected "$mfile" && continue
 
     local age_d
     age_d=$(file_age_days "$mfile")
@@ -191,6 +207,7 @@ cmd_monthly() {
       local mtype
       mtype=$(grep -m1 '^type:' "$mfile" 2>/dev/null | awk '{print $2}' || true)
       [[ "$mtype" == "feedback" ]] && continue  # Never archive feedback
+      is_protected "$mfile" && continue         # decisions, corrections, pins, owner
 
       local mod_epoch
       mod_epoch=$(stat -c %Y "$mfile" 2>/dev/null || stat -f %m "$mfile" 2>/dev/null || echo 0)
