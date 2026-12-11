@@ -22,6 +22,7 @@ CRED = [
     (r'(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)', 'internal_ip'),
 ]
 ner = None; mmap = {}; rmap = {}
+EMAIL_RE = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+')
 
 # NER false-positive mitigation (3 layers):
 # 1. Allow-list loaded from shield-ner-allowlist.txt (editable without code changes)
@@ -238,7 +239,14 @@ def mask(text):
     t0=time.time(); o=text
     for t in sorted(mmap.keys(),key=len,reverse=True): text=re.sub(re.escape(t),mmap[t],text,flags=re.I)
     for p,t2 in CRED: text=re.sub(p,f'[REDACTED_{t2.upper()}]',text,flags=re.I)
-    return {"masked":text,"changed":text!=o,"latency_ms":int((time.time()-t0)*1000)}
+    # "changed=false" no prueba que el texto sea seguro: solo que nada coincidió
+    # con el mapa ni con los patrones de credenciales. Se reescanea el resultado;
+    # sin NER no se puede verificar y el texto se declara no seguro (fail-closed).
+    residual = [h["type"] for h in scan(text).get("entities", []) if h.get("action") == "BLOCK"]
+    if EMAIL_RE.search(text): residual.append("EMAIL")
+    safe = ner is not None and not residual
+    return {"masked":text,"changed":text!=o,"safe":safe,"verified":ner is not None,
+            "residual":sorted(set(residual)),"latency_ms":int((time.time()-t0)*1000)}
 
 def unmask(text):
     t0=time.time()

@@ -56,7 +56,14 @@ anon "twin_id: \"${SLUG}\"" "twin_id: \"${SLUG_ANON}\""
 # 1b. Strip absolute ROOT_DIR prefix from all paths
 anon "${ROOT_DIR}/" ""
 # 1c. Cualquier otra ruta absoluta de home (otro checkout, twin antiguo) → relativa
-CONTENT=$(echo "$CONTENT" | sed -E 's#/(home|Users)/[^"[:space:]]*/(projects|docs|scripts|tests|output)/#\2/#g')
+# Los segmentos pueden llevar espacios («/home/x/Proyecto Secreto/docs/…»);
+# cada segmento acaba en «/», así que el texto suelto no se consume.
+CONTENT=$(printf '%s\n' "$CONTENT" | python3 -c '
+import io, re, sys
+src = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="surrogateescape").read()
+out = re.sub(r"/(?:home|Users)/(?:[^/\"\n]+/)*?(projects|docs|scripts|tests|output)/", r"\1/", src)
+sys.stdout.buffer.write(out.encode("utf-8", "surrogateescape"))
+') || { echo "ERROR: anonymization step failed" >&2; exit 2; }
 
 # 2. Replace projects/{slug}/ paths with generic evidence ref
 anon "projects/${SLUG}/" "case-study/"

@@ -27,6 +27,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 
 # ── Detection layers (deterministic, longest-match-first semantics) ──────────
 # Each entry: (kind, compiled regex). Placeholder prefix derives from kind.
@@ -134,11 +135,19 @@ def main() -> int:
 
 def _write_map_atomic(mask_map: dict, path: str) -> None:
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(mask_map, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
-    os.chmod(path, 0o600)
+    # Temporal único, 0600 desde la creación (mkstemp: O_EXCL, no sigue symlinks).
+    fd, tmp = tempfile.mkstemp(prefix=".mask-map.", suffix=".tmp",
+                               dir=os.path.dirname(path) or ".")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(mask_map, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 if __name__ == "__main__":

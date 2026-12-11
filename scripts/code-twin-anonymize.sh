@@ -86,8 +86,20 @@ def anonymize(content: str) -> str:
             content = re.sub(re.escape(name), "{project}", content, flags=re.IGNORECASE)
     return content
 
-os.makedirs(out_dir, exist_ok=True)
+TEXT_EXT = {".md", ".json", ".jsonl", ".yaml", ".yml", ".txt"}
+# Pasada previa: un formato no admitido aborta antes de escribir nada
+# (nunca se copia sin inspección).
+unsupported = sorted(
+    os.path.relpath(os.path.join(r, f), twin_dir)
+    for r, _d, fs in os.walk(twin_dir) for f in fs
+    if os.path.splitext(f)[1].lower() not in TEXT_EXT
+)
+if unsupported:
+    print("ERROR: formatos no admitidos (no se copian sin anonimizar): "
+          + ", ".join(unsupported), file=sys.stderr)
+    sys.exit(2)
 
+os.makedirs(out_dir, exist_ok=True)
 count = 0
 for root, dirs, files in os.walk(twin_dir):
     rel_root = os.path.relpath(root, twin_dir)
@@ -97,15 +109,13 @@ for root, dirs, files in os.walk(twin_dir):
     for fname in sorted(files):
         src = os.path.join(root, fname)
         dst = os.path.join(target_root, fname)
-        if fname.endswith(".md"):
+        if os.path.splitext(fname)[1].lower() in TEXT_EXT:
             with open(src, encoding="utf-8") as fh:
                 original = fh.read()
             anonymized = anonymize(original)
             with open(dst, "w", encoding="utf-8") as fh:
                 fh.write(anonymized)
             count += 1
-        else:
-            shutil.copy2(src, dst)
 
 print(f"OK: anonymized {count} CTF(s) → {out_dir}")
 PYEOF
