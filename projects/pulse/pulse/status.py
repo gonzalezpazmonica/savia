@@ -6,6 +6,7 @@ ilegible es «sin señales».
 import datetime as dt
 
 from . import backup, catalogo, events, nocturna, store
+from .store import PulseError
 
 LOCAL = "%H:%M"
 
@@ -96,7 +97,13 @@ def collect(root, ahora=None, env=None):
     out["catalogo"] = {"estado": cat, "agentes": ult["agentes"] if cat == "con_deriva" else []}
     out["nocturna"] = _nocturna(evs if est_l == store.OK else None, ahora, env)
     out["trabajos"], out["terminados_hoy"] = jobs, fin_hoy
-    todas = backup.pendientes(root, ahora, incluir_respaldo=True)
+    try:
+        todas = backup.pendientes(root, ahora, incluir_respaldo=True)
+        out["pendientes_error"] = None
+    except PulseError as exc:
+        todas = []
+        out["pendientes_error"] = str(exc)
+        out["problemas"].append("no puedo leer la lista de pendientes (%s)" % exc)
     out["avisos"] = sum(1 for p in todas if backup.es_aviso(p))
     out["pendientes"] = [{"que": p["que"], "critica": p["critica"]} for p in todas if not backup.es_aviso(p)]
     out["modo"] = MODO
@@ -171,6 +178,8 @@ def render(d):
     if d["pendientes"]:
         crit = sum(1 for x in d["pendientes"] if x["critica"])
         L.append("Esperan algo de ti: %d%s. Detalle: pulse inbox." % (len(d["pendientes"]), " (%d crítica(s))" % crit if crit else ""))
+    elif d.get("pendientes_error"):
+        L.append("Esperan algo de ti: no lo sé, no puedo leer la lista de pendientes. Estado degradado; no asumas que no hay nada.")
     else:
         L.append("Esperan algo de ti: nada que conste.")
     c = d["catalogo"]
