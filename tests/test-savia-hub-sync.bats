@@ -318,3 +318,19 @@ commit_in() { (cd "$1" && git add -A && git commit -qm "$2"); }
   [ "$status" -eq 0 ]
   [ "$(remote_files | grep -c '^clients/c[0-9]*/profile.md$')" -eq 300 ]
 }
+
+@test "push --yes: si git add falla (index.lock) aborta con rc!=0, no confirma ni marca last_sync" {
+  hub_with_remote
+  bash "$SY" push --yes >/dev/null
+  before="$(sed -n 's/^last_sync: *//p' "$SAVIA_HUB_PATH/.savia-hub-config.md")"
+  head_before="$(git -C "$SAVIA_HUB_PATH" rev-parse HEAD)"
+  echo cambio > "$SAVIA_HUB_PATH/clients/nuevo.md"
+  touch "$SAVIA_HUB_PATH/.git/index.lock"
+  run bash "$SY" push --yes
+  [ "$status" -ne 0 ]
+  refute grep -q "Sincronizado" <<<"$output"
+  grep -qi "git add" <<<"$output"
+  [ "$(git -C "$SAVIA_HUB_PATH" rev-parse HEAD)" = "$head_before" ]
+  [ "$(sed -n 's/^last_sync: *//p' "$SAVIA_HUB_PATH/.savia-hub-config.md")" = "$before" ]
+  [ -z "$(remote_files | grep 'clients/nuevo.md')" ]
+}
