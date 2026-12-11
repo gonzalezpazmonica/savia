@@ -314,3 +314,35 @@ teardown() {
   run bash "$SCRIPT" "$WS/docs/critical-facts.md"
   [ "$output" = "N1-anchor" ]
 }
+
+# === Revisión r1: sin realpath el clasificador falla cerrado ===
+
+# PATH sin realpath (y, opcionalmente, sin python): enlaces a todo /usr/bin salvo lo excluido.
+_path_sin() {
+  local d="$BATS_TEST_TMPDIR/fakebin" f n
+  mkdir -p "$d"
+  for f in /usr/bin/*; do
+    n="${f##*/}"
+    case "$n" in realpath) continue ;; python*) [ "$1" = "nopy" ] && continue ;; esac
+    ln -sf "$f" "$d/$n" 2>/dev/null
+  done
+  printf '%s' "$d"
+}
+
+@test "symlink sin realpath: el enlace fuera del workspace sigue siendo untrusted (python3)" {
+  mkdir -p "$WS/docs" "$BATS_TEST_TMPDIR/ext"
+  echo evil > "$BATS_TEST_TMPDIR/ext/evil.md"
+  ln -s "$BATS_TEST_TMPDIR/ext/evil.md" "$WS/docs/critical-facts.md"
+  FB=$(_path_sin withpy)
+  PATH="$FB" run /usr/bin/bash "$SCRIPT" "$WS/docs/critical-facts.md"
+  [ "$output" = "untrusted" ]
+}
+
+@test "symlink sin realpath ni python3: falla cerrado (untrusted)" {
+  mkdir -p "$WS/docs" "$BATS_TEST_TMPDIR/ext"
+  echo evil > "$BATS_TEST_TMPDIR/ext/evil.md"
+  ln -s "$BATS_TEST_TMPDIR/ext/evil.md" "$WS/docs/critical-facts.md"
+  FB=$(_path_sin nopy)
+  PATH="$FB" run /usr/bin/bash "$SCRIPT" "$WS/docs/critical-facts.md"
+  [ "$output" = "untrusted" ]
+}
