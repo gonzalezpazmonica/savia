@@ -26,4 +26,12 @@ describe('receipt al store de evidencia', () => {
     expect(line).not.toContain('secreta-xyz');
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  it('si el store falla, runShadow devuelve igualmente la respuesta baseline (el rastro no tumba la búsqueda)', async () => {
+    const store = { logReceipt() { throw new Error('ENOSPC'); } };
+    const response = { results: [], sources: [] } as never;
+    const out = await runShadow({ selection: input, baseline: async () => response, store });
+    expect(out.response).toBe(response);
+    expect(out.receipt.queryId).toBeTruthy();
+  });
 });
