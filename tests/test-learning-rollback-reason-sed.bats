@@ -1,0 +1,54 @@
+#!/usr/bin/env bats
+# learning-rollback.sh --no-git: --reason es dato, nunca programa de sed.
+# Hallazgo P1 de la auditoría externa sobre bc04e00 (learning-rollback.sh:81-84).
+
+set -uo pipefail
+
+setup_file() {
+  REPO_ROOT="$(git rev-parse --show-toplevel)"
+  export REPO_ROOT
+}
+
+setup() {
+  RB="$REPO_ROOT/scripts/learning-rollback.sh"
+  TMPD="$(mktemp -d -t scl-rbsed-XXXXXX)"
+  F="$TMPD/LP-SED.md"
+  cat > "$F" <<'EOF'
+---
+id: LP-SED
+type: learning_proposal
+provenance: human_authored
+lifecycle: active
+---
+
+# Test
+EOF
+}
+
+teardown() {
+  [ -n "${TMPD:-}" ] && command rm -rf "$TMPD"
+}
+
+@test "reason con salto de linea y 'w fichero' se rechaza y no escribe el fichero" {
+  PROOF="$TMPD/rollback-proof"
+  run bash "$RB" --file "$F" --no-git --reason $'motivo\nw '"$PROOF" --ledger "$TMPD/rb.jsonl"
+  [ "$status" -eq 2 ]
+  [ ! -e "$PROOF" ]
+  # el fichero de la propuesta queda intacto al rechazar
+  grep -q '^lifecycle: active$' "$F"
+}
+
+@test "reason con retorno de carro se rechaza" {
+  run bash "$RB" --file "$F" --no-git --reason $'motivo\rotro' --ledger "$TMPD/rb.jsonl"
+  [ "$status" -eq 2 ]
+  grep -q '^lifecycle: active$' "$F"
+}
+
+@test "reason con barra invertida, ampersand y barras se escribe literal en el tombstone" {
+  run bash "$RB" --file "$F" --no-git --reason 'a\nb & c/d \1' --ledger "$TMPD/rb.jsonl"
+  [ "$status" -eq 0 ]
+  grep -qF -- ' — a\nb & c/d \1' "$F"
+  grep -q '^lifecycle: proposed$' "$F"
+  grep -q '^provenance: INFERRED$' "$F"
+  [ "$(grep -c '^tombstone:' "$F")" -eq 1 ]
+}
