@@ -87,6 +87,7 @@ cmd_daily() {
   # Fail-closed: sin copia verificada no se trunca el origen
   if ! cp "$SESSION_HOT" "$dest" || ! cmp -s "$SESSION_HOT" "$dest"; then
     log "ERROR: la copia de session-hot.md a $dest falló o no coincide — no se trunca"
+    command rm -f -- "$dest"
     exit 1
   fi
   # Truncate to empty with header
