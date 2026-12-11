@@ -91,14 +91,15 @@ out = []
 for line in lines:
     if line.startswith("tombstone:"):
         continue
+    # Igual que el sed original: la sustitución solo aplica a "lifecycle: " (con espacio),
+    # pero el tombstone se añade tras cualquier línea que empiece por "lifecycle:".
     if line.startswith("lifecycle: "):
-        out.append("lifecycle: proposed")
-        out.append("tombstone: rolled-back %s — %s" % (ts, reason))
-        continue
-    if line.startswith("provenance: "):
-        out.append("provenance: INFERRED")
-        continue
+        line = "lifecycle: proposed"
+    elif line.startswith("provenance: "):
+        line = "provenance: INFERRED"
     out.append(line)
+    if line.startswith("lifecycle:"):
+        out.append("tombstone: rolled-back %s — %s" % (ts, reason))
 # Se codifica todo antes de abrir y se reemplaza de forma atómica: un fallo nunca trunca el fichero.
 data = "\n".join(out).encode("utf-8", errors="surrogateescape")
 fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".rollback-")
