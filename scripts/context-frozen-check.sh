@@ -18,7 +18,7 @@
 # Exit codes:
 #   0 = NOT frozen (safe to compress)
 #   1 = FROZEN (must preserve)
-#   2 = input error
+#   2 = input error, or existing spec unreadable (fail-closed)
 
 set -uo pipefail
 
@@ -55,10 +55,17 @@ fi
 # ── Rule 2: approved SPEC files ──────────────────────────────────────────────
 if ! $FROZEN && [[ -n "$PATH_TO_CHECK" ]]; then
   if [[ "$PATH_TO_CHECK" =~ docs/propuestas/SPEC-[0-9]+.*\.md ]]; then
-    # Check status: APPROVED or DONE in frontmatter
-    if [[ -f "$REPO_ROOT/$PATH_TO_CHECK" ]] && grep -qE "^status:\s*(APPROVED|DONE|IN_PROGRESS)" "$REPO_ROOT/$PATH_TO_CHECK" 2>/dev/null; then
-      FROZEN=true
-      REASON="approved-spec"
+    # Check status: APPROVED or DONE in frontmatter.
+    # Fail-closed: an existing spec that cannot be read is NOT "not frozen" — exit 2.
+    # A spec that does not exist has nothing to preserve (kept: NOT frozen).
+    SPEC_FILE="$REPO_ROOT/$PATH_TO_CHECK"
+    if [[ -e "$SPEC_FILE" ]]; then
+      grep -qE "^status:\s*(APPROVED|DONE|IN_PROGRESS)" "$SPEC_FILE" 2>/dev/null
+      case $? in
+        0) FROZEN=true; REASON="approved-spec" ;;
+        1) ;;
+        *) echo "Error: cannot read spec to decide frozen state: $PATH_TO_CHECK (fail-closed)" >&2; exit 2 ;;
+      esac
     fi
   fi
 fi
