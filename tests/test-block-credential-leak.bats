@@ -64,8 +64,9 @@ teardown() {
   echo '{"tool_input":{}}' | bash "$SCRIPT"
 }
 
-@test "edge: malformed JSON handled gracefully" {
-  echo 'not valid json' | bash "$SCRIPT"
+@test "edge: malformed JSON bloquea (fail-closed, auditoría credential-leak P2.7)" {
+  run bash -c "echo 'not valid json' | bash '$SCRIPT'"
+  [[ "$status" -eq 2 ]]
 }
 
 @test "edge: short value not blocked (boundary <8 chars)" {

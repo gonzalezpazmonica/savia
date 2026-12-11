@@ -144,13 +144,13 @@ hook() {
   [ "$status" -eq 0 ]
 }
 
-@test "sin jq falla abierto (exit 0) en vez de bloquear a ciegas" {
+@test "sin jq un Write a ruta protegida se bloquea (fail-closed, auditoría credential-leak P2.6)" {
   BIN="$BATS_TEST_TMPDIR/bin"; mkdir -p "$BIN"
   for c in dirname timeout cat sed grep head date mkdir tr basename; do
     p=$(command -v "$c") && ln -sf "$p" "$BIN/$c"
   done
   run env PATH="$BIN" "$(command -v bash)" -c "printf '%s' '{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"data/relacion/x.md\"}}' | $(command -v bash) '$REPO/$SCRIPT'"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
 @test "el config real del repo protege la identidad activa y el vault de relacion" {
