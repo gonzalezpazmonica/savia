@@ -230,9 +230,20 @@ rm -f "$TMPFILE"
 # ── Escribir output ───────────────────────────────────────────────────────────
 if [[ -n "$OUTPUT_FILE" ]]; then
   # Si el output va fuera del workspace, solo permitir con --external
-  REAL_OUTPUT="$(realpath -m "$OUTPUT_FILE" 2>/dev/null || echo "$OUTPUT_FILE")"
+  # Falla cerrado: sin ruta canónica no se escribe (sin fallback a la ruta original).
+  REAL_OUTPUT="$(realpath -m "$OUTPUT_FILE" 2>/dev/null)" || REAL_OUTPUT=""
+  if [[ -z "$REAL_OUTPUT" ]]; then
+    echo "ERROR: cannot resolve canonical path (realpath missing or failed) for output: $OUTPUT_FILE" >&2
+    rm -f "${TMPFILE}.out"
+    exit 1
+  fi
   if [[ "$EXTERNAL" == "false" ]]; then
-    REAL_WORKSPACE="$(realpath -m "$WORKSPACE_ROOT" 2>/dev/null || echo "$WORKSPACE_ROOT")"
+    REAL_WORKSPACE="$(realpath -m "$WORKSPACE_ROOT" 2>/dev/null)" || REAL_WORKSPACE=""
+    if [[ -z "$REAL_WORKSPACE" ]]; then
+      echo "ERROR: cannot resolve canonical path (realpath missing or failed) for WORKSPACE_ROOT: $WORKSPACE_ROOT" >&2
+      rm -f "${TMPFILE}.out"
+      exit 1
+    fi
     if ! _dentro_de "$REAL_OUTPUT" "$REAL_WORKSPACE"; then
       echo "WARNING: Output path outside WORKSPACE_ROOT rejected: $REAL_OUTPUT" >&2
       rm -f "${TMPFILE}.out"
