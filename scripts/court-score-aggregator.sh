@@ -24,7 +24,7 @@
 #   0 — PASS
 #   1 — FAIL
 #   2 — CONDITIONAL
-#   3 — error de sintaxis en input
+#   3 — error de sintaxis en input, o input vacío (sin jueces)
 
 set -euo pipefail
 
@@ -64,24 +64,11 @@ except Exception as e:
     print(json.dumps({"error": str(e)}))
     sys.exit(3)
 
-# Sin jueces → PASS por defecto (nada que violar)
+# Sin informes de jueces no hay revisión: fail-closed (exit 3), nunca PASS.
 if not lines:
-    result = {
-        "total_energy": 0.0,
-        "bottleneck_judge": None,
-        "convergence_score": 1.0,
-        "verdict": "PASS",
-        "judge_scores": {},
-        "note": "no judges — PASS by default"
-    }
-    if output_format == "text":
-        print("total_energy:      0.0000")
-        print("bottleneck_judge:  none")
-        print("convergence_score: 1.0000")
-        print("verdict:           PASS")
-    else:
-        print(json.dumps(result))
-    sys.exit(0)
+    sys.stderr.write("sin salida de jueces: no hay revisión que agregar\n")
+    print(json.dumps({"error": "sin salida de jueces"}))
+    sys.exit(3)
 
 # Parsear jueces. Fail-closed: una salida de juez ilegible, sin score o fuera
 # de rango es un error (exit 3), nunca un juez que "no encontró nada".

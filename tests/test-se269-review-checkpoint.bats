@@ -303,11 +303,12 @@ _gen() {  # _gen args... → ejecuta y deja PKG con el contenido del paquete
   grep -q 'NOTA: Este orden es generado automaticamente' "$PKG"
 }
 
-@test "hallazgos: sin ficheros de entrada dice que no hay hallazgos de seguridad ni de lógica" {
+@test "hallazgos: sin ficheros de entrada se marca INCOMPLETO, no 'sin hallazgos'" {
   _repo
   _gen --branch b
-  grep -q 'No se encontraron hallazgos de seguridad' "$PKG"
-  grep -q 'No se encontraron hallazgos de logica' "$PKG"
+  grep -q 'INCOMPLETO: falta el informe output/security-findings.json' "$PKG"
+  grep -q 'INCOMPLETO: falta el informe output/court-review.json' "$PKG"
+  ! grep -q 'No se encontraron hallazgos' "$PKG"
   grep -q '### Seguridad' "$PKG"
   grep -q '### Rendimiento' "$PKG"
   grep -q '### Logica' "$PKG"

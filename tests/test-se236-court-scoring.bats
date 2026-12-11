@@ -64,10 +64,11 @@ SCRIPT="${NIDO}/scripts/court-score-aggregator.sh"
   echo "$output" | python3 -c "import sys,json; d=json.loads(sys.stdin.read()); assert d['bottleneck_judge']=='security-judge', f'Expected security-judge, got {d[\"bottleneck_judge\"]}'"
 }
 
-# ── Test 8: JSONL vacío → PASS por defecto ────────────────────────────────────
-@test "JSONL vacío → veredicto PASS por defecto" {
-  output=$(echo "" | bash "$SCRIPT")
-  echo "$output" | python3 -c "import sys,json; d=json.loads(sys.stdin.read()); assert d['verdict']=='PASS', f'Expected PASS, got {d[\"verdict\"]}'"
+# ── Test 8: JSONL vacío → error (fail-closed), nunca PASS ─────────────────────
+@test "JSONL vacío → exit 3, nunca PASS" {
+  run bash -c "echo '' | bash '$SCRIPT'"
+  [ "$status" -eq 3 ]
+  [[ "$output" != *PASS* ]]
 }
 
 # ── Test 9: COURT_ENERGY_THRESHOLD es configurable ───────────────────────────

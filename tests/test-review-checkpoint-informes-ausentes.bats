@@ -29,6 +29,6 @@ _run_in() {  # $1 = dir de trabajo
   echo "[]" > "$d/output/security-findings.json"
   echo '{"findings":[]}' > "$d/output/court-review.json"
   _run_in "$d"
-  grep -q "No se encontraron hallazgos de seguridad" "$PKG"
+  grep -q "informe leído: 0 hallazgos" "$PKG"
   ! grep -q "INCOMPLETO" "$PKG"
 }

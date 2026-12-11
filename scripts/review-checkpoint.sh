@@ -103,44 +103,50 @@ detect_reading_order() {
 
 # ── Section 3: Hallazgos ordenados por preocupacion ──
 
+_report_findings() {  # $1 = fichero, $2 = security|logic
+  local f="$1" kind="$2"
+  if [[ ! -f "$f" ]]; then
+    echo "  INCOMPLETO: falta el informe $f; la revision no esta hecha"
+    return
+  fi
+  python3 - "$f" "$kind" <<'PY'
+import json, sys
+path, kind = sys.argv[1], sys.argv[2]
+try:
+    data = json.load(open(path))
+    findings = data if kind == "security" else data.get("findings", [])
+    if not isinstance(findings, list):
+        raise ValueError("formato inesperado")
+except Exception as e:
+    print(f"  INCOMPLETO: informe ilegible {path}: {e}")
+    sys.exit(0)
+if kind == "logic":
+    findings = [f for f in findings if isinstance(f, dict) and f.get("category") == "logic"]
+if not findings:
+    print("  Sin hallazgos (informe leído: 0 hallazgos)")
+for f in findings[:5]:
+    print(f"  - {f.get('message', f) if isinstance(f, dict) else f}")
+PY
+}
+
 list_findings() {
   echo "Hallazgos del Court y verificaciones automatizadas:"
 
-  # Security findings
+  # Un informe ausente o ilegible NO es «sin hallazgos»: se marca INCOMPLETO.
   echo ""
   echo "### Seguridad"
-  if [[ -f "output/security-findings.json" ]]; then
-    python3 -c "import json; findings=json.load(open('output/security-findings.json')); [print(f'  - {f}') for f in findings[:5]]" 2>/dev/null || echo "  No se encontraron hallazgos de seguridad"
-  else
-    echo "  No se encontraron hallazgos de seguridad en esta revision"
-  fi
-
-  # Performance
+  _report_findings "output/security-findings.json" security
   echo ""
   echo "### Rendimiento"
-  echo "  No se detectaron problemas de rendimiento en esta revision"
-
-  # Logic
+  echo "  No evaluado: no hay verificacion automatizada de rendimiento (no es ausencia de problemas)"
   echo ""
   echo "### Logica"
-  # Check if there's a review report
-  if [[ -f "output/court-review.json" ]]; then
-    python3 -c "
-import json
-data = json.load(open('output/court-review.json'))
-findings = data.get('findings', [])
-for f in findings[:5]:
-    if f.get('category') == 'logic':
-        print(f'  - {f.get(\"message\", f)}')
-" 2>/dev/null || echo "  No se encontraron hallazgos de logica"
-  else
-    echo "  No se encontraron hallazgos de logica en esta revision"
-  fi
+  _report_findings "output/court-review.json" logic
 
   # Style
   echo ""
   echo "### Estilo"
-  echo "  No se detectaron problemas de estilo en esta revision"
+  echo "  No evaluado: no hay verificacion automatizada de estilo (no es ausencia de problemas)"
 
   echo ""
   echo "NOTA: Los hallazgos ya corregidos durante el bounded review han sido excluidos."

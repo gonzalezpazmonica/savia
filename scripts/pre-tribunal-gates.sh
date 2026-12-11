@@ -109,15 +109,14 @@ json_field() {
 # ── G1: Spec Approval Gate ────────────────────────────────────────────────────
 if [[ "$SPEC_GATE_ENABLED" == "true" && "$DECISION" == "merge" ]]; then
   spec_status=$(json_field "$CONTEXT_JSON" "spec_status")
-  if [[ -n "$spec_status" ]]; then
-    case "$spec_status" in
-      APPROVED|IMPLEMENTED) ;;  # pass
-      PROPOSED|DRAFT|NONE|"")
-        emit_result "G1" "BLOCK" "spec_status=$spec_status — feature requires APPROVED spec before merge"
-        exit 1
-        ;;
-    esac
-  fi
+  # Fail-closed: solo APPROVED/IMPLEMENTED pasan; ausente o desconocido bloquea.
+  case "$spec_status" in
+    APPROVED|IMPLEMENTED) ;;
+    *)
+      emit_result "G1" "BLOCK" "spec_status=${spec_status:-<ausente>} — feature requires APPROVED spec before merge"
+      exit 1
+      ;;
+  esac
 fi
 
 # ── G2: Autonomous Reviewer Gate ─────────────────────────────────────────────

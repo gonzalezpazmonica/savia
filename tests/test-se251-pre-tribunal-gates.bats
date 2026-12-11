@@ -106,7 +106,7 @@ setup() {
 
 @test "SE-251-T09: source_branch=feature/foo target=main -> G4 BLOCK" {
   run bash "$SCRIPT" --decision merge \
-    --context '{"source_branch":"feature/foo","target_branch":"main"}'
+    --context '{"spec_status":"APPROVED","source_branch":"feature/foo","target_branch":"main"}'
   [ "$status" -eq 1 ]
   [[ "$output" == *"G4"* ]]
   [[ "$output" == *"BLOCK"* ]]
@@ -225,7 +225,7 @@ _verd() { echo "$output" | jq -r .verdict; }
 @test "las tres decisiones críticas se evalúan (merge, deploy, devops)" {
   _w
   for d in merge deploy devops; do
-    run _g --decision "$d" --context '{"risk_score":0.99}'
+    run _g --decision "$d" --context '{"spec_status":"APPROVED","risk_score":0.99}'
     [ "$status" -eq 1 ]
     [ "$(_gate)" = "G3" ]
   done
@@ -405,7 +405,7 @@ _verd() { echo "$output" | jq -r .verdict; }
   _w
   for src in agent/x nido/y hotfix/z; do
     for tgt in main develop master; do
-      run _g --decision merge --context "{\"source_branch\":\"$src\",\"target_branch\":\"$tgt\"}"
+      run _g --decision merge --context "{\"spec_status\":\"APPROVED\",\"source_branch\":\"$src\",\"target_branch\":\"$tgt\"}"
       [ "$status" -eq 0 ]
     done
   done
@@ -414,7 +414,7 @@ _verd() { echo "$output" | jq -r .verdict; }
 @test "G4: rama humana a main, develop o master bloquea y la razón cita ambas" {
   _w
   for tgt in main develop master; do
-    run _g --decision merge --context "{\"source_branch\":\"feature/x\",\"target_branch\":\"$tgt\"}"
+    run _g --decision merge --context "{\"spec_status\":\"APPROVED\",\"source_branch\":\"feature/x\",\"target_branch\":\"$tgt\"}"
     [ "$status" -eq 1 ]
     [ "$(_gate)" = "G4" ]
     [[ "$output" == *"source_branch=feature/x"* ]]
@@ -424,21 +424,21 @@ _verd() { echo "$output" | jq -r .verdict; }
 
 @test "G4: el prefijo se ancla al inicio (xagent/ no vale)" {
   _w
-  run _g --decision merge --context '{"source_branch":"xagent/a","target_branch":"main"}'
+  run _g --decision merge --context '{"spec_status":"APPROVED","source_branch":"xagent/a","target_branch":"main"}'
   [ "$status" -eq 1 ]
 }
 
 @test "G4: destino que no es principal no bloquea" {
   _w
-  run _g --decision merge --context '{"source_branch":"feature/x","target_branch":"release"}'
+  run _g --decision merge --context '{"spec_status":"APPROVED","source_branch":"feature/x","target_branch":"release"}'
   [ "$status" -eq 0 ]
 }
 
 @test "G4: sin una de las dos ramas no se evalúa; y no aplica a deploy" {
   _w
-  run _g --decision merge --context '{"target_branch":"main"}'
+  run _g --decision merge --context '{"spec_status":"APPROVED","target_branch":"main"}'
   [ "$status" -eq 0 ]
-  run _g --decision merge --context '{"source_branch":"feature/x"}'
+  run _g --decision merge --context '{"spec_status":"APPROVED","source_branch":"feature/x"}'
   [ "$status" -eq 0 ]
   run _g --decision deploy --context '{"source_branch":"feature/x","target_branch":"main"}'
   [ "$status" -eq 0 ]
