@@ -80,6 +80,9 @@ command -v python3 >/dev/null 2>&1 || fail_closed "python3 no disponible"
 FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null) \
   || fail_closed "JSON invalido"
 [[ -z "$FILE_PATH" ]] && fail_closed "sin ruta en la entrada"
+# La salida del resolvedor se lee por lineas: una ruta con saltos de linea u otros
+# caracteres de control podria falsificarla. Nunca es una ruta legitima.
+[[ "$FILE_PATH" == *[[:cntrl:]]* ]] && fail_closed "caracter de control en la ruta"
 
 # Resolve the path: follow the symlinks of the existing prefix (realpath is
 # non-strict, so new files work) and compare with the canonical workspace root.
@@ -95,8 +98,10 @@ RESOLVED=$(python3 - "$PROJECT_DIR" "$FILE_PATH" "$ACTIVE_TENANT" <<'PY' 2>/dev/
 import os, sys
 project, raw, active = sys.argv[1], sys.argv[2].replace("\\", "/"), sys.argv[3]
 root = os.path.realpath(project)
-lexical = os.path.normpath(raw if os.path.isabs(raw) else os.path.join(project, raw))
-resolved = os.path.realpath(lexical)
+joined = raw if os.path.isabs(raw) else os.path.join(project, raw)
+lexical = os.path.normpath(joined)
+# Sin normpath previo: normpath colapsa "enlace/.." por texto, el nucleo no.
+resolved = os.path.realpath(joined)
 def under(p, base):
     return p == base or p.startswith(base.rstrip("/") + "/")
 def slug_of(p, bases):
