@@ -53,7 +53,7 @@ teardown() { rm -rf "$T"; }
 # ── savia-runs ───────────────────────────────────────────────────────────
 status_of() { bash "$CLI" list --json | python3 -c "import json,sys; print({r['run_id']:r['derived_status'] for r in json.load(sys.stdin)}[sys.argv[1]])" "$1"; }
 
-@test "H3: active con updated_at antiguo deriva stale, no working" {
+@test "H3: active con updated_at antiguo no es working: needs_input con traza stale" {
   R=$(bash "$CLI" start overnight dev t)
   bash "$CLI" state "$R" active
   python3 - "$SAVIA_RUNS_LEDGER" <<'PY'
@@ -63,7 +63,9 @@ rs = [json.loads(l) for l in open(p)]
 for r in rs: r["updated_at"] = "2020-01-01T00:00:00Z"
 open(p, "w").write("".join(json.dumps(r) + "\n" for r in rs))
 PY
-  [ "$(status_of "$R")" = "stale" ]
+  [ "$(status_of "$R")" = "needs_input" ]
+  run bash "$CLI" show "$R"
+  [[ "$output" == *"stale"* ]]
 }
 
 @test "H3: active reciente sigue working" {
