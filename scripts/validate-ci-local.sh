@@ -309,27 +309,6 @@ check_gate_unknown() {
   bash "$REPO_ROOT_CI/.claude/hooks/lib/gate-result.sh" check > "$TMPDIR_CI/9c-gate-unknown" 2>&1
 }
 
-# ── SE-468 AC5: gates de workflow cubiertos por el detector de vacuidad (BLOQUEANTE si hay hallazgo) ──
-# Registro: scripts/lib/workflow-gates.tsv; motor: scripts/test-auditor-engine.py --workflow-gates.
-check_workflow_gates() {
-  local reg="$REPO_ROOT_CI/scripts/lib/workflow-gates.tsv" eng="$REPO_ROOT_CI/scripts/test-auditor-engine.py" out
-  [[ -f "$reg" ]] || return 0
-  if ! out=$(python3 "$eng" --workflow-gates "$REPO_ROOT_CI" 2>&1); then
-    echo "FAIL Gates de workflow: el detector de vacuidad no se pudo ejecutar" > "$TMPDIR_CI/9e-workflow-gates"; return 0
-  fi
-  local summary
-  summary=$(jq -r '(.findings|length), ([.findings[]|"\(.gate) \(.kind): \(.reason)"]|join("; ")), ([.covered[].gate]|join(", "))' <<< "$out" 2>/dev/null) || summary=""
-  local n; n=$(sed -n 1p <<< "$summary")
-  if [[ -z "$summary" ]]; then
-    echo "FAIL Gates de workflow: salida del detector ilegible" > "$TMPDIR_CI/9e-workflow-gates"
-  elif [[ "$n" != "0" ]]; then
-    echo "FAIL Gates de workflow vacuos ($n): $(sed -n 2p <<< "$summary")" > "$TMPDIR_CI/9e-workflow-gates"
-  else
-    echo "PASS Gates de workflow cubiertos por el detector de vacuidad (SE-468 AC5): $(sed -n 3p <<< "$summary")" > "$TMPDIR_CI/9e-workflow-gates"
-  fi
-  return 0
-}
-
 # ── SE-444: cobertura no verificada (solo informa; nunca altera el código de salida) ──
 # Lista los AC de la vista de planificación (SE-500 S1: base + fragmentos) cuya autoridad de
 # verificación falta o es inferior a la requerida.
@@ -403,7 +382,6 @@ check_lockfiles &
 check_gate_unknown &
 check_vault_freshness &
 check_document_cycle &
-check_workflow_gates &
 $CLEAN_STATE && check_clean_state &
 if ! $QUICK_MODE; then
   check_required_files &

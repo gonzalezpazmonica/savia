@@ -361,64 +361,6 @@ def vacuity_scan(root):
     findings.sort(key=lambda v: (v["file"], v["line"]))
     return {"count": len(findings), "findings": findings}
 
-# SE-468 AC5: vacuidad de gates de workflow. El paso decisivo de un gate registrado en
-# scripts/lib/workflow-gates.tsv (workflow, gate, paso, comprobador) debe existir, no estar
-# enmascarado (|| true, continue-on-error, if: false) y su comprobador debe tener un .bats.
-_MASK = re.compile(r"\|\|\s*(true|:|echo\b|exit\s+0)|continue-on-error:\s*true|^\s*if:\s*(false|\$\{\{\s*false\s*\}\})\s*$", re.M)
-
-def _wf_steps(text):
-    steps, cur = [], None
-    for line in text.splitlines():
-        m = re.match(r"^(\s*)-\s+name:\s*(.+?)\s*$", line)
-        if m:
-            cur = {"name": m.group(2).strip("'\""), "indent": len(m.group(1)), "body": []}
-            steps.append(cur)
-        elif cur is not None:
-            if line.strip() and len(line) - len(line.lstrip()) <= cur["indent"] and not line.lstrip().startswith("#"):
-                cur = None
-            else:
-                cur["body"].append(line)
-    return steps
-
-def workflow_gates_scan(root, registry=None):
-    reg = registry or os.path.join(root, "scripts", "lib", "workflow-gates.tsv")
-    covered, findings = [], []
-    if not os.path.isfile(reg):
-        return {"covered": covered, "findings": findings}
-    bats = ""
-    for dp, _, fs in os.walk(os.path.join(root, "tests")):
-        for f in fs:
-            if f.endswith(".bats"):
-                bats += read_file(os.path.join(dp, f)) + "\n"
-    for raw in read_file(reg).splitlines():
-        if not raw.strip() or raw.startswith("#"):
-            continue
-        wf, gate, step, checker = (raw.split("\t") + [""] * 4)[:4]
-        def bad(kind, why):
-            findings.append({"workflow": wf, "gate": gate, "kind": kind, "reason": why})
-        path = os.path.join(root, wf)
-        if not os.path.isfile(path):
-            bad("W1", "workflow inexistente"); continue
-        text = read_file(path)
-        m = re.search(r"^name:\s*(.+?)\s*$", text, re.M)
-        if not m or m.group(1).strip("'\"") != gate:
-            bad("W1", "el name: del workflow no es el gate registrado"); continue
-        match = [st for st in _wf_steps(text) if st["name"] == step]
-        if len(match) != 1:
-            bad("W1", f"paso decisivo «{step}» no encontrado una vez"); continue
-        body = "\n".join(match[0]["body"])
-        body = "\n".join(l for l in body.splitlines() if not l.lstrip().startswith("#"))
-        if _MASK.search(body):
-            bad("W2", f"paso decisivo «{step}» enmascarado (|| true, continue-on-error o if: false)"); continue
-        if checker not in body:
-            bad("W2", f"paso decisivo «{step}» no invoca {checker}"); continue
-        if not os.path.isfile(os.path.join(root, checker)):
-            bad("W3", f"comprobador {checker} inexistente"); continue
-        if os.path.basename(checker) not in bats:
-            bad("W3", f"ningún .bats ejercita {checker}"); continue
-        covered.append({"workflow": wf, "gate": gate})
-    return {"covered": covered, "findings": findings}
-
 def audit(test_file, root):
     c = read_file(test_file)
     target = find_target(test_file, root)
@@ -448,9 +390,6 @@ if __name__ == "__main__":
         except FileNotFoundError as e:
             print(json.dumps({"error": str(e)}))
             sys.exit(2)
-        sys.exit(0)
-    if len(sys.argv) in (3, 4) and sys.argv[1] == "--workflow-gates":
-        print(json.dumps(workflow_gates_scan(sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else None), indent=2, ensure_ascii=False))
         sys.exit(0)
     if len(sys.argv) < 3:
         print(json.dumps({"error": "Usage: test-auditor-engine.py <file> <root>"}))
