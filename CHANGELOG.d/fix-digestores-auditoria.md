@@ -1,0 +1,8 @@
+---
+version_bump: patch
+section: Fixed
+---
+
+### Fixed
+
+- `digest-extract.sh`: la contención en el workspace compara directorios sobre rutas canónicas (antes por prefijo de texto, y `<root>-escape/x` pasaba) y escribe en la ruta canónica validada. `meetings_auto_digest.py` termina con código 1 si algún transcript falla.

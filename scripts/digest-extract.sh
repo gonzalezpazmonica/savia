@@ -51,14 +51,20 @@ if [[ -z "$INPUT_FILE" ]]; then
   exit 1
 fi
 
+# ── Seguridad: contención por directorio, sobre rutas canónicas ──────────────
+# Comparar por prefijo de texto deja pasar `<root>-escape/x` para `<root>`.
+_dentro_de() {  # _dentro_de <ruta-canonica> <raiz-canonica>
+  [[ "$1" == "$2" || "$1" == "${2%/}"/* ]]
+}
+
 # ── Seguridad: resolver path absoluto ────────────────────────────────────────
 # AC-07: rechazar paths fuera de WORKSPACE_ROOT salvo --external
 REAL_INPUT="$(realpath -m "$INPUT_FILE" 2>/dev/null || echo "$INPUT_FILE")"
 
 if [[ "$EXTERNAL" == "false" ]]; then
   # Verificar que el path está dentro de WORKSPACE_ROOT
-  REAL_WORKSPACE="$(realpath "$WORKSPACE_ROOT" 2>/dev/null || echo "$WORKSPACE_ROOT")"
-  if [[ "$REAL_INPUT" != "$REAL_WORKSPACE"* ]]; then
+  REAL_WORKSPACE="$(realpath -m "$WORKSPACE_ROOT" 2>/dev/null || echo "$WORKSPACE_ROOT")"
+  if ! _dentro_de "$REAL_INPUT" "$REAL_WORKSPACE"; then
     echo "WARNING: Path outside WORKSPACE_ROOT rejected: $REAL_INPUT" >&2
     echo "WARNING: Use --external to allow paths outside workspace" >&2
     exit 1
@@ -218,15 +224,15 @@ if [[ -n "$OUTPUT_FILE" ]]; then
   # Si el output va fuera del workspace, solo permitir con --external
   REAL_OUTPUT="$(realpath -m "$OUTPUT_FILE" 2>/dev/null || echo "$OUTPUT_FILE")"
   if [[ "$EXTERNAL" == "false" ]]; then
-    REAL_WORKSPACE="$(realpath "$WORKSPACE_ROOT" 2>/dev/null || echo "$WORKSPACE_ROOT")"
-    if [[ "$REAL_OUTPUT" != "$REAL_WORKSPACE"* ]]; then
+    REAL_WORKSPACE="$(realpath -m "$WORKSPACE_ROOT" 2>/dev/null || echo "$WORKSPACE_ROOT")"
+    if ! _dentro_de "$REAL_OUTPUT" "$REAL_WORKSPACE"; then
       echo "WARNING: Output path outside WORKSPACE_ROOT rejected: $REAL_OUTPUT" >&2
       rm -f "${TMPFILE}.out"
       exit 1
     fi
   fi
-  mv "${TMPFILE}.out" "$OUTPUT_FILE"
-  echo "OK: Extracted to $OUTPUT_FILE" >&2
+  mv "${TMPFILE}.out" "$REAL_OUTPUT"
+  echo "OK: Extracted to $REAL_OUTPUT" >&2
 else
   # Stdout
   cat "${TMPFILE}.out"
