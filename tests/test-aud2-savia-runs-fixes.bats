@@ -89,6 +89,22 @@ PY
   [[ "$output" == *"declared"* ]]
 }
 
+@test "R1: show formatea la línea pr completa (declarado)" {
+  R=$(bash "$CLI" start overnight dev t)
+  bash "$CLI" pr "$R" 17 --ci passing
+  run bash "$CLI" show "$R"
+  [[ "$output" == *"#17 state=open ci=passing(declared)"* ]]
+  [[ "$output" != *"%("* ]]
+}
+
+@test "R1: show formatea la línea pr completa (evidencia)" {
+  R=$(bash "$CLI" start overnight dev t)
+  bash "$CLI" pr "$R" 17 --ci passing --ci-evidence "gh-run-123"
+  run bash "$CLI" show "$R"
+  [[ "$output" == *"#17 state=open ci=passing(evidence)"* ]]
+  [[ "$output" != *"%("* ]]
+}
+
 @test "H5: ci passing con --ci-evidence queda como verificado" {
   R=$(bash "$CLI" start overnight dev t)
   bash "$CLI" pr "$R" 17 --ci passing --ci-evidence "gh-run-123"
