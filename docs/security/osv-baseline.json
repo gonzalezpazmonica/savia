@@ -53,6 +53,14 @@
       "caduca": "2027-02-26"
     },
     {
+      "id": "GHSA-8w9h-qcf8-jg86",
+      "motivo": "pendiente de subida: PyPI:orjson en el lockfile de Sonora; decisión de la operadora del 2026-12-11, excepción acotada solo a projects/savia-sonora/app/uv.lock hasta el 2026-12-18; vía de cierre: shim de pickledb (opción b del análisis) que permita subir orjson",
+      "caduca": "2026-12-18",
+      "lockfiles": [
+        "projects/savia-sonora/app/uv.lock"
+      ]
+    },
+    {
       "id": "GHSA-9v7f-9g4p-ffgj",
       "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
@@ -108,6 +116,14 @@
       "caduca": "2027-02-26"
     },
     {
+      "id": "GHSA-x24x-6cph-g679",
+      "motivo": "pendiente de subida: PyPI:orjson en el lockfile de Sonora; decisión de la operadora del 2026-12-11, excepción acotada solo a projects/savia-sonora/app/uv.lock hasta el 2026-12-18; vía de cierre: shim de pickledb (opción b del análisis) que permita subir orjson",
+      "caduca": "2026-12-18",
+      "lockfiles": [
+        "projects/savia-sonora/app/uv.lock"
+      ]
+    },
+    {
       "id": "GHSA-x33g-cr3x-6449",
       "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
@@ -121,6 +137,14 @@
       "id": "GHSA-xp3w-r5p5-63rr",
       "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-xx49-6mph-j9xm",
+      "motivo": "pendiente de subida: PyPI:orjson en el lockfile de Sonora; decisión de la operadora del 2026-12-11, excepción acotada solo a projects/savia-sonora/app/uv.lock hasta el 2026-12-18; vía de cierre: shim de pickledb (opción b del análisis) que permita subir orjson",
+      "caduca": "2026-12-18",
+      "lockfiles": [
+        "projects/savia-sonora/app/uv.lock"
+      ]
     },
     {
       "id": "RUSTSEC-2024-0370",

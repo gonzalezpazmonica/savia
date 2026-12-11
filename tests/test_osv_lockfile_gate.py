@@ -173,7 +173,7 @@ def test_fail_on_sin_baseline_se_rechaza(repo, tmp_path):
 
 def test_linea_base_versionada_es_valida():
     root = SCRIPT.parent.parent
-    entries = osv.load_baseline(root / "docs" / "security" / "osv-baseline.json")
+    entries = osv.load_baseline(root / "docs" / "security" / "osv-baseline.json", root=root)
     assert isinstance(entries, list)
 
 
@@ -332,7 +332,7 @@ def test_p1_2_ratchet_ref_inexistente_falla_cerrado(gitrepo, tmp_path, capsys):
 # ---------------------------------------------------------------- revisión: P1-1
 def test_p1_1_linea_base_versionada_cubre_los_avisos_reales_del_2026_11_28():
     root = SCRIPT.parent.parent
-    entries = osv.load_baseline(root / "docs" / "security" / "osv-baseline.json", today=osv.date(2026, 11, 28))
+    entries = osv.load_baseline(root / "docs" / "security" / "osv-baseline.json", today=osv.date(2026, 11, 28), root=root)
     snap = root / "tests" / "fixtures" / "se466-osv-bloqueantes-20261128.txt"
     ids = {ln.strip() for ln in snap.read_text().splitlines() if ln.strip() and not ln.startswith("#")}
     assert len(ids) == 143
@@ -352,7 +352,9 @@ def test_p1_1_linea_base_versionada_cubre_los_avisos_reales_del_2026_11_28():
     deps = osv.parse_lockfile(str(req.relative_to(root)), req.read_text(), sueltos)
     assert not sueltos, f"requirements sin pin `==` en mcp-builder: {sueltos}"
     assert {(n, v) for _, n, v in deps} == {("anthropic", "0.39.0"), ("mcp", "1.30.0")}, sorted(deps)
-    extra = base_ids - ids
+    # Las excepciones acotadas por `lockfiles` (decisión de la operadora, con caducidad corta) son altas
+    # posteriores al snapshot por diseño: las cubre test_orjson_excepcion_versionada_acotada_a_sonora.
+    extra = {e["id"] for e in entries if "lockfiles" not in e} - ids
     assert not extra, f"excepciones que no salen del snapshot del 2026-11-28: {sorted(extra)[:10]}"
 
 
@@ -426,3 +428,113 @@ def test_lockfile_no_soportado_falla_cerrado_nombrando_el_fichero(tmp_path, caps
     assert rc == 2
     err = capsys.readouterr().err
     assert f"web/{name}" in err
+
+
+# ------------------------------------------------- excepción acotada por lockfile (orjson/Sonora)
+OTHER = "other/requirements.txt"
+SCOPED = {"id": "GHSA-aaaa-bbbb-cccc", "motivo": "pendiente de subida: orjson en Sonora (shim pickledb)",
+          "caduca": "2026-12-05", "lockfiles": ["requirements.txt"]}
+
+
+def two_lock_repo(tmp_path, both=True):
+    (tmp_path / "requirements.txt").write_text("pillow==9.0.0\n")
+    if both:
+        (tmp_path / "other").mkdir()
+        (tmp_path / OTHER).write_text("pillow==9.0.0\n")
+    return tmp_path
+
+
+def gate2(repo, off, base, lockfiles=("requirements.txt", OTHER), extra=()):
+    args = ["--root", str(repo), "--offline", str(off), "--format", "json", "--fail-on", "high",
+            "--today", TODAY, "--baseline", str(base), *extra]
+    for lf in lockfiles:
+        args += ["--lockfile", lf]
+    return osv.main(args)
+
+
+def test_scope_id_exceptuado_en_su_lockfile_pasa(tmp_path, capsys):
+    repo = two_lock_repo(tmp_path, both=False)
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert gate2(repo, off, baseline(tmp_path, [SCOPED]), lockfiles=("requirements.txt",)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    assert [e["id"] for e in rep["gate"]["excepted"]] == ["GHSA-aaaa-bbbb-cccc"]
+
+
+def test_scope_mismo_id_en_otro_lockfile_bloquea(tmp_path, capsys):
+    repo = two_lock_repo(tmp_path)
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert gate2(repo, off, baseline(tmp_path, [SCOPED])) == 1
+    rep = json.loads(capsys.readouterr().out)
+    assert [b["id"] for b in rep["gate"]["blocking"]] == ["GHSA-aaaa-bbbb-cccc"]
+    assert rep["gate"]["excepted"] == []
+
+
+def test_scope_id_solo_en_lockfile_fuera_del_ambito_bloquea(tmp_path):
+    repo = two_lock_repo(tmp_path)
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    ajena = {**SCOPED, "lockfiles": [OTHER]}
+    assert gate2(repo, off, baseline(tmp_path, [ajena]), lockfiles=("requirements.txt",)) == 1
+
+
+def test_scope_caducada_vuelve_a_bloquear(tmp_path, capsys):
+    repo = two_lock_repo(tmp_path, both=False)
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    vieja = {**SCOPED, "caduca": "2026-11-27"}
+    assert gate2(repo, off, baseline(tmp_path, [vieja]), lockfiles=("requirements.txt",)) == 1
+    rep = json.loads(capsys.readouterr().out)
+    assert [e["id"] for e in rep["gate"]["expired"]] == ["GHSA-aaaa-bbbb-cccc"]
+
+
+def test_scope_sin_campo_se_comporta_como_antes(tmp_path):
+    repo = two_lock_repo(tmp_path)
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    sin = {k: v for k, v in SCOPED.items() if k != "lockfiles"}
+    assert gate2(repo, off, baseline(tmp_path, [sin])) == 0
+
+
+@pytest.mark.parametrize("lockfiles", [["no/existe/uv.lock"], [], "requirements.txt", [1], ["requirements.txt", ""]])
+def test_scope_ruta_invalida_o_inexistente_es_error_de_formato(tmp_path, capsys, lockfiles):
+    repo = two_lock_repo(tmp_path, both=False)
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    base = baseline(tmp_path, [{**SCOPED, "lockfiles": lockfiles}])
+    assert gate2(repo, off, base, lockfiles=("requirements.txt",)) == 2
+    assert "lockfiles" in capsys.readouterr().err
+
+
+def test_scope_ratchet_ampliar_el_ambito_sale_en_rojo(gitrepo, tmp_path, capsys):
+    _write_base(gitrepo, [{**A, "lockfiles": ["requirements.txt"]}])
+    _commit(gitrepo)
+    (gitrepo / "other").mkdir()
+    (gitrepo / OTHER).write_text("pillow==9.0.0\n")
+    _write_base(gitrepo, [{**A, "lockfiles": ["requirements.txt", OTHER]}])
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert ratchet_gate(gitrepo, off) == 1
+    assert json.loads(capsys.readouterr().out)["gate"]["ratchet"]["extended"] == ["GHSA-aaaa-bbbb-cccc"]
+
+
+def test_scope_ratchet_quitar_el_ambito_es_ampliar(gitrepo, tmp_path, capsys):
+    _write_base(gitrepo, [{**A, "lockfiles": ["requirements.txt"]}])
+    _commit(gitrepo)
+    _write_base(gitrepo, [A])
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert ratchet_gate(gitrepo, off) == 1
+    assert json.loads(capsys.readouterr().out)["gate"]["ratchet"]["extended"] == ["GHSA-aaaa-bbbb-cccc"]
+
+
+def test_scope_ratchet_acotar_no_es_ampliar(gitrepo, tmp_path, capsys):
+    _write_base(gitrepo, [A])
+    _commit(gitrepo)
+    _write_base(gitrepo, [{**A, "lockfiles": ["requirements.txt"]}])
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert ratchet_gate(gitrepo, off) == 0
+
+
+def test_orjson_excepcion_versionada_acotada_a_sonora():
+    root = SCRIPT.parent.parent
+    entries = osv.load_baseline(root / "docs" / "security" / "osv-baseline.json",
+                                today=osv.date(2026, 12, 11), root=root)
+    by_id = {e["id"]: e for e in entries}
+    for gid in ("GHSA-8w9h-qcf8-jg86", "GHSA-xx49-6mph-j9xm", "GHSA-x24x-6cph-g679"):
+        assert by_id[gid]["lockfiles"] == ["projects/savia-sonora/app/uv.lock"]
+        assert by_id[gid]["caduca"] == osv.date(2026, 12, 18)
+        assert "operadora" in by_id[gid]["motivo"] and "pickledb" in by_id[gid]["motivo"]
