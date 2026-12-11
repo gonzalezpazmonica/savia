@@ -13,6 +13,44 @@ if [[ -f "$OPS_SCRIPT" ]]; then
   source "$OPS_SCRIPT"
 fi
 
+# Colores y logs que usa do_init (savia-travel-ops.sh)
+CYAN='\033[0;36m'; NC='\033[0m'
+log_info()  { echo "ℹ️  $*"; }
+log_ok()    { echo "✅ $*"; }
+log_warn()  { echo "⚠️  $*" >&2; }
+log_error() { echo "❌ $*" >&2; }
+
+# Temporales únicos (mktemp, 0600) que se borran siempre al salir.
+TMP_FILES=()
+cleanup_tmp() { [[ ${#TMP_FILES[@]} -gt 0 ]] && rm -f "${TMP_FILES[@]}"; return 0; }
+trap cleanup_tmp EXIT
+make_tmp() {
+  local f
+  f=$(mktemp "${TMPDIR:-/tmp}/savia-travel.XXXXXX") || return 1
+  chmod 600 "$f"
+  TMP_FILES+=("$f")
+  TMP_LAST="$f"
+}
+
+# openssl con la passphrase por entorno (nunca en argv).
+crypt() {  # crypt <enc|dec> <pass> <in> <out>
+  local mode="$1" pass="$2" in="$3" out="$4" flag="-salt"
+  [[ "$mode" == "dec" ]] && flag="-d"
+  SAVIA_TRAVEL_PASS="$pass" openssl enc "$flag" -aes-256-cbc -pbkdf2 -iter 100000 \
+    -pass env:SAVIA_TRAVEL_PASS -in "$in" -out "$out"
+}
+
+sha_of() { sha256sum "$1" | cut -d' ' -f1; }
+
+# Exige archivo y manifiesto y compara el hash del archivo cifrado.
+check_package() {  # check_package <src>
+  local enc="$1/savia-backup.enc" man="$1/savia-backup.manifest" want got
+  [[ -f "$enc" ]] || { echo "❌ Missing archive: $enc" >&2; return 1; }
+  [[ -f "$man" ]] || { echo "❌ Missing manifest: $man" >&2; return 1; }
+  want=$(tr -d '[:space:]' < "$man"); got=$(sha_of "$enc")
+  [[ -n "$want" && "$want" == "$got" ]] || { echo "❌ Hash mismatch: $enc" >&2; return 1; }
+}
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Functions for each command
 # ═══════════════════════════════════════════════════════════════════════════
@@ -22,13 +60,12 @@ travel_pack() {
   local dest="${1:-.}"
   local pass="${2:-}"
   [[ -z "$pass" ]] && read -s -p "Passphrase: " pass && echo
-  tar czf /tmp/savia.tar.gz --exclude='.git' --exclude='node_modules' \
-    --exclude='.venv' --exclude='output' -C "$ROOT_DIR" . 2>/dev/null || true
-  openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 \
-    -pass "pass:$pass" -in /tmp/savia.tar.gz \
-    -out "$dest/savia-backup.enc"
-  sha256sum /tmp/savia.tar.gz | cut -d' ' -f1 > "$dest/savia-backup.manifest"
-  rm -f /tmp/savia.tar.gz
+  make_tmp; local tmp="$TMP_LAST"
+  tar czf "$tmp" --exclude='.git' --exclude='node_modules' \
+    --exclude='.venv' --exclude='output' -C "$ROOT_DIR" . \
+    || { echo "❌ tar failed" >&2; return 1; }
+  crypt enc "$pass" "$tmp" "$dest/savia-backup.enc"
+  sha_of "$dest/savia-backup.enc" > "$dest/savia-backup.manifest"
   echo "✅ Pack complete"
 }
 
@@ -37,12 +74,12 @@ travel_unpack() {
   local src="${1:-.}"
   local pass="${2:-}"
   [[ -z "$pass" ]] && read -s -p "Passphrase: " pass && echo
-  openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 \
-    -pass "pass:$pass" -in "$src/savia-backup.enc" \
-    -out /tmp/savia.tar.gz || { echo "❌ Decryption failed"; return 1; }
+  check_package "$src" || return 1
+  make_tmp; local tmp="$TMP_LAST"
+  crypt dec "$pass" "$src/savia-backup.enc" "$tmp" \
+    || { echo "❌ Decryption failed"; return 1; }
   mkdir -p "$HOME/claude"
-  tar xzf /tmp/savia.tar.gz -C "$HOME/claude" --strip-components=1
-  rm -f /tmp/savia.tar.gz
+  tar xzf "$tmp" -C "$HOME/claude" --strip-components=1
   mkdir -p "$HOME/.claude" "$HOME/.pm-workspace"
   [[ -d "$HOME/claude/.claude" ]] && cp -r "$HOME/claude/.claude"/* "$HOME/.claude/" 2>/dev/null || true
   echo "✅ Unpack complete"
@@ -50,8 +87,9 @@ travel_unpack() {
 
 travel_verify() {
   local src="${1:-.}"
-  echo "✅ Archive: $(ls -lh "$src/savia-backup.enc" 2>/dev/null | awk '{print $5}')"
-  echo "✅ Manifest: $(ls -lh "$src/savia-backup.manifest" 2>/dev/null | awk '{print $5}')"
+  check_package "$src" || return 1
+  echo "✅ Archive: $(ls -lh "$src/savia-backup.enc" | awk '{print $5}')"
+  echo "✅ Manifest hash matches"
   echo "✅ Verification complete"
 }
 
@@ -63,10 +101,9 @@ travel_sync() {
   travel_pack "$usb_path" "$pass"
   local vault="${VAULT_PATH:-$HOME/.savia/personal-vault}"
   if [[ -d "$vault/.git" ]]; then
-    tar czf /tmp/savia-vault.tar.gz -C "$(dirname "$vault")" "$(basename "$vault")" 2>/dev/null
-    openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 \
-      -pass "pass:$pass" -in /tmp/savia-vault.tar.gz -out "$usb_path/savia-vault.enc"
-    rm -f /tmp/savia-vault.tar.gz
+    make_tmp; local vtmp="$TMP_LAST"
+    tar czf "$vtmp" -C "$(dirname "$vault")" "$(basename "$vault")" 2>/dev/null
+    crypt enc "$pass" "$vtmp" "$usb_path/savia-vault.enc"
     echo "Vault synced to $usb_path/savia-vault.enc"
   fi
   echo "Sync complete"
@@ -87,18 +124,20 @@ case "${1:-}" in
   unpack) shift; travel_unpack "$@" ;;
   verify) shift; travel_verify "$@" ;;
   sync)  shift; travel_sync "$@" ;;
+  init)   shift; do_init "$@" ;;
   clean)  travel_clean ;;
   *)
     cat << 'USAGE'
 Travel Mode Core — Minimal Implementation
-Usage: savia-travel.sh {pack|unpack|verify|clean} [args]
+Usage: savia-travel.sh {pack|unpack|verify|init|sync|clean} [args]
 
 Commands:
   pack DEST [PASS]       — Pack workspace to DEST/savia-backup.enc
-  unpack SRC [PASS]      — Unpack from SRC/savia-backup.enc
-  verify SRC             — Verify archive integrity at SRC
+  unpack SRC [PASS]      — Verify hash, then unpack SRC/savia-backup.enc
+  verify SRC             — Verify archive + manifest hash at SRC
+  init PKG               — Bootstrap from a portable package
   clean                  — Remove all Savia traces
-  sync                   — Use savia-travel-ops.sh for sync
+  sync DEST [PASS]       — Pack workspace (and vault) to DEST
 
 Dependencies: bash, tar, openssl, openssl (enc)
 USAGE
