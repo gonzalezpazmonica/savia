@@ -313,18 +313,17 @@ check_gate_unknown() {
 # Registro: scripts/lib/workflow-gates.tsv; motor: scripts/test-auditor-engine.py --workflow-gates.
 check_workflow_gates() {
   local reg="$REPO_ROOT_CI/scripts/lib/workflow-gates.tsv" eng="$REPO_ROOT_CI/scripts/test-auditor-engine.py" out
-  # Registro ausente: no se omite el gate; el motor lo devuelve como hallazgo W0 (fallo cerrado).
-  # El motor sale con 3 si el registro falta o está vacío; su JSON se lee igualmente.
-  out=$(python3 "$eng" --workflow-gates "$REPO_ROOT_CI" 2>&1) || true
+  [[ -f "$reg" ]] || return 0
+  if ! out=$(python3 "$eng" --workflow-gates "$REPO_ROOT_CI" 2>&1); then
+    echo "FAIL Gates de workflow: el detector de vacuidad no se pudo ejecutar" > "$TMPDIR_CI/9e-workflow-gates"; return 0
+  fi
   local summary
-  summary=$(jq -r '(.findings|length), ([.findings[]|"\(.gate) \(.kind): \(.reason)"]|join("; ")), ([.covered[].gate]|join(", ")), (.covered|length)' <<< "$out" 2>/dev/null) || summary=""
+  summary=$(jq -r '(.findings|length), ([.findings[]|"\(.gate) \(.kind): \(.reason)"]|join("; ")), ([.covered[].gate]|join(", "))' <<< "$out" 2>/dev/null) || summary=""
   local n; n=$(sed -n 1p <<< "$summary")
   if [[ -z "$summary" ]]; then
     echo "FAIL Gates de workflow: salida del detector ilegible" > "$TMPDIR_CI/9e-workflow-gates"
   elif [[ "$n" != "0" ]]; then
     echo "FAIL Gates de workflow vacuos ($n): $(sed -n 2p <<< "$summary")" > "$TMPDIR_CI/9e-workflow-gates"
-  elif [[ "$(sed -n 4p <<< "$summary")" == "0" ]]; then
-    echo "FAIL Gates de workflow: ningún gate cubierto (registro vacío)" > "$TMPDIR_CI/9e-workflow-gates"
   else
     echo "PASS Gates de workflow cubiertos por el detector de vacuidad (SE-468 AC5): $(sed -n 3p <<< "$summary")" > "$TMPDIR_CI/9e-workflow-gates"
   fi

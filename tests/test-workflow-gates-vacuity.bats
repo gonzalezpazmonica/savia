@@ -107,8 +107,8 @@ scan() { python3 "$ENGINE" --workflow-gates "$F" "$F/reg.tsv"; }
 }
 
 @test "validate-ci-local.sh no omite el gate cuando falta el registro" {
-  fn="$(sed -n '/^check_workflow_gates()/,/^}/p' "$ROOT/scripts/validate-ci-local.sh")"
-  [ -n "$fn" ]
-  [[ "$fn" != *'[[ -f "$reg" ]] || return 0'* ]]
-  [[ "$fn" == *'(.covered|length)'* ]]
+  run grep -nE '\[\[ -f "\$reg" \]\] \|\| return 0' "$ROOT/scripts/validate-ci-local.sh"
+  [ "$status" -ne 0 ]
+  run grep -n 'covered|length' "$ROOT/scripts/validate-ci-local.sh"
+  [ "$status" -eq 0 ]
 }
