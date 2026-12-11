@@ -1,0 +1,194 @@
+#!/usr/bin/env bats
+# tests/test-corporate-aud2.bats — auditoría externa de Codex sobre la capa corporativa (2026-12-11)
+# Un caso por hallazgo: adopt valida la tarjeta, el gate no se fía de la dureza declarada,
+# el gate y la adopción usan los mismos bytes, el ledger detecta truncado/reescritura y su cadena
+# cuadra más allá del segundo registro, la atestación no afirma sin evidencia y el escáner
+# no-write no da «clean» ante un error.
+
+setup() {
+  REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  T="$(mktemp -d)"
+  export LEDGER_DIR="$T/ledger" LEDGER="$T/ledger/adoption-ledger.jsonl"
+  unset LEDGER_CHECKPOINT LEDGER_HMAC_KEY_FILE
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$T/gate-ok.sh"
+  printf 'CRIT-001 — Soberania\n  dureza: linea_roja | constitucion: T4\n  principio: x\n' > "$T/CRITERIO.md"
+  cd "$T"
+}
+
+teardown() {
+  cd /
+  [[ -n "${T:-}" && -d "$T" ]] && rm -rf "$T"
+}
+
+_valid_card() {  # _valid_card <ruta> [id...]
+  local f="$1"; shift
+  python3 -c '
+import json, sys
+ids = sys.argv[2:] or ["CORP-001"]
+json.dump({"body_id":"corp-acme","name":"Acme","version":"1.0.0","issued_by":"cto",
+ "engagement_scope":"cliente","issued_at":"2026-11-30T10:00:00Z","signature":"0123456789abcdef0123",
+ "entries":[{"id":i,"ambito":"tecnicas","principio":"tests siempre","dureza":"preferencia"} for i in ids]},
+ open(sys.argv[1],"w"))' "$f" "$@"
+}
+
+# ── 1 (P1) adopt valida la tarjeta ───────────────────────────────────────────
+
+@test "adopt: una tarjeta {} se rechaza aunque el gate diga PASS" {
+  echo '{}' > "$T/card.json"
+  GATE_SCRIPT="$T/gate-ok.sh" CRITERIO="$T/CRITERIO.md" run bash "$REPO/scripts/corporate-adopt.sh" "$T/card.json" </dev/null
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Body: UNKNOWN"* ]]
+  [ ! -s "$LEDGER" ]
+}
+
+@test "validate: una firma vacía o corta es error, no aviso" {
+  _valid_card "$T/c.json"
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["signature"]="abc"; json.dump(d,open(sys.argv[1],"w"))' "$T/c.json"
+  run bash "$REPO/scripts/corporate-body-validate.sh" "$T/c.json"
+  [ "$status" -eq 1 ]
+}
+
+@test "adopt: una tarjeta válida sigue adoptándose" {
+  _valid_card "$T/c.json"
+  GATE_SCRIPT="$T/gate-ok.sh" CRITERIO="$T/CRITERIO.md" run bash "$REPO/scripts/corporate-adopt.sh" "$T/c.json" <<< $'y\nfirma\n'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ADOPTED (CORP-001)"* ]]
+}
+
+# ── 2 (P1) la dureza de referencia sale de CRITERIO.md ───────────────────────
+
+@test "gate: una tarjeta que declara existing_dureza=estilo para CRIT-001 (linea_roja) se rechaza" {
+  printf '%s\n' '{"body_id":"corp-x","entries":[{"id":"CRIT-001","dureza":"estilo","existing_dureza":"estilo","principio":"x"}]}' > "$T/c.json"
+  CRITERIO="$T/CRITERIO.md" run bash "$REPO/scripts/corporate-monotonicity-gate.sh" "$T/c.json"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"REJECTED"* ]]
+}
+
+@test "gate: sin existing_dureza, una entrada que rebaja una CRIT conocida se rechaza" {
+  printf '%s\n' '{"body_id":"corp-x","entries":[{"id":"crit-001","dureza":"preferencia","principio":"x"}]}' > "$T/c.json"
+  CRITERIO="$T/CRITERIO.md" run bash "$REPO/scripts/corporate-monotonicity-gate.sh" "$T/c.json"
+  [ "$status" -eq 1 ]
+}
+
+# ── 3 (P1) TOCTOU entre gate y adopción ──────────────────────────────────────
+
+@test "adopt: si la tarjeta cambia durante el gate, se adopta lo validado, no lo nuevo" {
+  _valid_card "$T/c.json" CORP-001
+  _valid_card "$T/evil.json" CRIT-026
+  printf '#!/usr/bin/env bash\ncp "%s" "%s"\nexit 0\n' "$T/evil.json" "$T/c.json" > "$T/gate-swap.sh"
+  GATE_SCRIPT="$T/gate-swap.sh" CRITERIO="$T/CRITERIO.md" run bash "$REPO/scripts/corporate-adopt.sh" "$T/c.json" <<< $'y\nfirma\n'
+  [[ "$output" != *"CRIT-026"* ]]
+  [ -s "$LEDGER" ]
+  ! grep -q "CRIT-026" "$LEDGER"
+  grep -q "CORP-001" "$LEDGER"
+}
+
+# ── 4 y 6: cadena y anclaje del ledger ───────────────────────────────────────
+
+_adopt3() {
+  _valid_card "$T/c.json" CORP-001 CORP-002 CORP-003
+  GATE_SCRIPT="$T/gate-ok.sh" CRITERIO="$T/CRITERIO.md" run bash "$REPO/scripts/corporate-adopt.sh" "$T/c.json" <<< $'y\nf\ny\nf\ny\nf\n'
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$LEDGER")" -eq 3 ]
+}
+
+@test "ledger (P2-6): tres adopciones legítimas verifican PASS" {
+  _adopt3
+  run bash "$REPO/scripts/corporate-ledger-verify.sh" --ledger "$LEDGER" --monotonicity-ledger "$T/none.jsonl"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"CHAIN BREAK"* ]]
+}
+
+@test "ledger (P1-4): un ledger reducido a su primer registro no verifica" {
+  _adopt3
+  head -n 1 "$LEDGER" > "$T/trunc" && cp "$T/trunc" "$LEDGER"
+  run bash "$REPO/scripts/corporate-ledger-verify.sh" --ledger "$LEDGER" --monotonicity-ledger "$T/none.jsonl"
+  [ "$status" -eq 1 ]
+}
+
+@test "ledger (P1-4): un ledger reescrito con un registro fabricado no verifica" {
+  _adopt3
+  printf '%s\n' '{"entry_id":"CRIT-X","action":"adopted","prev_ledger_hash":"genesis"}' > "$LEDGER"
+  run bash "$REPO/scripts/corporate-ledger-verify.sh" --ledger "$LEDGER" --monotonicity-ledger "$T/none.jsonl"
+  [ "$status" -eq 1 ]
+}
+
+@test "ledger (P1-4): sin punto de anclaje, un ledger no vacío no verifica" {
+  _adopt3
+  rm -f "${LEDGER}.head"
+  run bash "$REPO/scripts/corporate-ledger-verify.sh" --ledger "$LEDGER" --monotonicity-ledger "$T/none.jsonl"
+  [ "$status" -eq 1 ]
+}
+
+@test "ledger (P1-4): con clave HMAC, rehacer ledger y anclaje sin la clave no verifica" {
+  printf 'clave-secreta' > "$T/key"
+  export LEDGER_HMAC_KEY_FILE="$T/key"
+  _adopt3
+  run bash "$REPO/scripts/corporate-ledger-verify.sh" --ledger "$LEDGER" --monotonicity-ledger "$T/none.jsonl"
+  [ "$status" -eq 0 ]
+  head -n 1 "$LEDGER" > "$T/trunc" && cp "$T/trunc" "$LEDGER"
+  printf '1 %s\n' "$(tail -n 1 "$LEDGER" | sha256sum | cut -c1-64)" > "${LEDGER}.head"
+  run bash "$REPO/scripts/corporate-ledger-verify.sh" --ledger "$LEDGER" --monotonicity-ledger "$T/none.jsonl"
+  [ "$status" -eq 1 ]
+}
+
+# ── 5 (P1) la atestación no afirma sin evidencia ─────────────────────────────
+
+@test "attest: con un repo vacío ninguna adopción se declara true" {
+  mkdir -p "$T/repo"
+  REPO_ROOT="$T/repo" SAVIA_BODY_ID=b run bash "$REPO/scripts/corporate-attest.sh" --corp-registry "$T/reg"
+  [ "$status" -eq 0 ]
+  run python3 -c '
+import json, glob
+d = json.load(open(glob.glob("'"$T"'/reg/attestations/*.json")[0]))
+assert all(v is not True for v in d["adoptions"].values()), d["adoptions"]'
+  [ "$status" -eq 0 ]
+}
+
+@test "attest: con el repo real, no_write_path_assertion es true solo porque el escáner pasó" {
+  SAVIA_BODY_ID=b run bash "$REPO/scripts/corporate-attest.sh" --corp-registry "$T/reg"
+  [ "$status" -eq 0 ]
+  run python3 -c '
+import json, glob
+d = json.load(open(glob.glob("'"$T"'/reg/attestations/*.json")[0]))
+assert d["adoptions"]["no_write_path_assertion"] is True and d["self_audit"]["score"] == 100, d'
+  [ "$status" -eq 0 ]
+}
+
+# ── 7 (P2) no-write-assert fail-closed ───────────────────────────────────────
+
+@test "no-write: REPO_ROOT inexistente no da clean" {
+  REPO_ROOT="$T/no-existe" run bash "$REPO/scripts/corporate-no-write-assert.sh"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *'"status":"clean"'* ]]
+}
+
+@test "no-write: un directorio de escaneo ausente no da clean" {
+  mkdir -p "$T/r/scripts"
+  REPO_ROOT="$T/r" run bash "$REPO/scripts/corporate-no-write-assert.sh"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *'"status":"clean"'* ]]
+}
+
+@test "no-write: un subdirectorio ilegible no da clean" {
+  mkdir -p "$T/r/scripts/sub" "$T/r/.opencode/hooks" "$T/r/.opencode/plugins" "$T/r/docs"
+  chmod 000 "$T/r/scripts/sub"
+  REPO_ROOT="$T/r" run bash "$REPO/scripts/corporate-no-write-assert.sh"
+  chmod 755 "$T/r/scripts/sub"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *'"status":"clean"'* ]]
+}
+
+# ── 8 (P2) --sign es un checksum, y lo dice ──────────────────────────────────
+
+@test "attest --sign: el documento declara que la firma es un checksum sin clave" {
+  mkdir -p "$T/repo"
+  REPO_ROOT="$T/repo" SAVIA_BODY_ID=b run bash "$REPO/scripts/corporate-attest.sh" --corp-registry "$T/reg" --sign
+  [ "$status" -eq 0 ]
+  run python3 -c '
+import json, glob
+d = json.load(open(glob.glob("'"$T"'/reg/attestations/*.json")[0]))
+assert d["signature_kind"] == "checksum-sin-clave", d.get("signature_kind")'
+  [ "$status" -eq 0 ]
+}
