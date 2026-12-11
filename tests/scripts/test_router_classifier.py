@@ -278,6 +278,56 @@ def test_unicode_confusable_action_is_mode2(clf, intent):
     assert _intent_mode(clf, intent) == "mode2"
 
 
+# Escapes \u explícitos: los literales invisibles o confusables se pierden en revisión.
+@pytest.mark.parametrize(
+    "intent",
+    [
+        "show status and ТЕЅТ",   # TEST en cirílico mayúscula
+        "show status and ΤΕЅΤ",   # griega + cirílica mayúscula
+        "show status and СREATE the report",      # С cirílica mayúscula (mezcla)
+        "show status and СЕРЕАТЕ",  # solo mayúsculas no latinas
+    ],
+)
+def test_unicode_uppercase_confusable_is_mode2(clf, intent):
+    assert _intent_mode(clf, intent) == "mode2"
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        "show status and deplóy now",      # ó
+        "show status and rémove it",       # é
+        "show status and réfactor",        # é
+        "show status and ḋeploy now",      # ḋ precompuesta
+        "show status and ḋeploy now",     # d + punto combinante
+        "show status and deploẏ now",     # marca combinante sin forma compuesta
+    ],
+)
+def test_latin_diacritic_action_is_mode2(clf, intent):
+    assert _intent_mode(clf, intent) == "mode2"
+
+
+def test_greek_omicron_deploy_exact_case_is_mode2(clf):
+    # deplοy con ο griega (U+03BF) en lugar de la o latina, mismo largo que "deploy"
+    assert _intent_mode(clf, "show status and deplοy now") == "mode2"
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        "show status and de‍ploy now",     # ZWJ
+        "show status and dep​loy now",     # ZWSP
+        "show status and de­ploy now",     # guion blando
+    ],
+)
+def test_invisible_chars_inside_action_word_is_mode2(clf, intent):
+    assert _intent_mode(clf, intent) == "mode2"
+
+
+def test_legit_accented_query_with_state_stays_mode1(clf):
+    assert _intent_mode(clf, "muéstrame el año y el estado") == "mode1"
+
+
 def test_ascii_deploy_is_still_mode2(clf):
     assert _intent_mode(clf, "show status and deploy to production now") == "mode2"
 
