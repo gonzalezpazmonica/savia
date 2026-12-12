@@ -75,6 +75,19 @@ abs_path() {
 
 ABS=$(abs_path "$PATH_ARG")
 
+# Auditoría Codex 2026-12-11 (H4): resolver enlaces simbólicos antes de clasificar. Un enlace dentro
+# del workspace que apunta fuera no hereda el tier interno: Read sigue el enlace. Un destino que
+# no se puede resolver se trata como no verificable (untrusted).
+UNRESOLVABLE=0
+if command -v realpath >/dev/null 2>&1; then
+  if REAL=$(realpath -m -- "$ABS" 2>/dev/null) && [[ -n "$REAL" ]]; then
+    ABS="$REAL"
+    WS_REAL=$(realpath -m -- "$WORKSPACE" 2>/dev/null) && [[ -n "$WS_REAL" ]] && WORKSPACE="$WS_REAL"
+  else
+    UNRESOLVABLE=1
+  fi
+fi
+
 resolve_tier() {
   local p="$1"
 
@@ -149,7 +162,11 @@ resolve_tier() {
   echo "N4b-on-demand"
 }
 
-TIER=$(resolve_tier "$ABS")
+if [[ "$UNRESOLVABLE" -eq 1 ]]; then
+  TIER="untrusted"
+else
+  TIER=$(resolve_tier "$ABS")
+fi
 
 if [[ "$JSON" -eq 1 ]]; then
   printf '{"path":"%s","tier":"%s","abs":"%s","workspace":"%s"}\n' \
