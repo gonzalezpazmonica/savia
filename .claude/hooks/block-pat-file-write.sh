@@ -124,9 +124,14 @@ _is_gitignored() {
       return 0
     fi
     # Also check common gitignored patterns from workspace root
-    if git check-ignore -q "$path" 2>/dev/null; then
-      return 0
-    fi
+    # rc 0 = ignorado; rc 1 = dentro del repo y NO ignorado (git manda, la copia
+    # lexical de abajo no puede eximir una ruta versionada como docs/secrets/x.md);
+    # otro rc (128: fuera del repo o sin repo) = usar la copia lexical.
+    git check-ignore -q "$path" 2>/dev/null
+    case $? in
+      0) return 0 ;;
+      1) return 1 ;;
+    esac
   fi
   # Fallback: check if path is under known gitignored dirs
   local lower
@@ -180,10 +185,16 @@ _content_has_credential() {
 # de ejemplo. Las excepciones de NOMBRE (docs/, *test-*) no aplican al contenido:
 # docs/ es publico y *test-* casa con latest-notes.txt o contest-x.md.
 _is_content_exempt() {
-  local lower
-  lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  local p="$1" root lower
+  # Las rutas llegan absolutas: relativizar a la raiz del proyecto para que solo
+  # el tests/ de la raiz (no docs/tests/) quede eximido.
+  root="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
+  if [[ -n "$root" ]]; then
+    p="${p#"${root%/}"/}"
+  fi
+  lower="$(printf '%s' "$p" | tr '[:upper:]' '[:lower:]')"
   case "$lower" in
-    tests/*|*/tests/*|*.bats) return 0 ;;
+    tests/*|*.bats) return 0 ;;
   esac
   return 1
 }
