@@ -589,6 +589,22 @@ pin_two_versions() {
   [[ "$output" == *"ADITIVO"* ]]
 }
 
+@test "audit r2: additive-check rechaza claves con surrogados sueltos que jq colapsa (clave duplicada encubierta)" {
+  printf '{"\\udc00":"deny","\\udc01":"allow"}\n' > "$FIXTURES/sur-base.json"
+  printf '{"\xEF\xBF\xBD":"allow","x":1}\n' > "$FIXTURES/sur-new.json"
+  run "$PIN" additive-check --base "$FIXTURES/sur-base.json" --new "$FIXTURES/sur-new.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+}
+
+@test "audit r2: additive-check rechaza valores con surrogados sueltos que jq normaliza (cambio no detectado)" {
+  printf '{"a":"\\udc00"}\n' > "$FIXTURES/sur-base.json"
+  printf '{"a":"\\udc01","b":1}\n' > "$FIXTURES/sur-new.json"
+  run "$PIN" additive-check --base "$FIXTURES/sur-base.json" --new "$FIXTURES/sur-new.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+}
+
 @test "audit r1: check --path rechaza otra ruta aunque realpath no admita -m (macOS)" {
   mkdir -p "$FIXTURES/shim"
   cat > "$FIXTURES/shim/realpath" <<'SH'
