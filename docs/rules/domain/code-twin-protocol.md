@@ -75,7 +75,7 @@ the territory (source code) wins.
 
 A CTF becomes **stale** when `today ≥ last_sync + stale_after_days`.
 
-Check staleness:
+Check staleness (exit 2 if the twin has no CTFs yet or a `.md` lacks metadata; `README.md` and `index.md` are ignored):
 ```bash
 bash scripts/code-twin-sync-check.sh projects/{slug}/code-twin/ --json
 ```

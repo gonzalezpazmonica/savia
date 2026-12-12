@@ -94,7 +94,7 @@ stale = []
 
 for root, dirs, files in os.walk(twin_dir):
     for fname in sorted(files):
-        if not fname.endswith(".md") or fname == "index.md":
+        if not fname.endswith(".md") or fname in ("index.md", "README.md"):
             continue
         fpath = os.path.join(root, fname)
         with open(fpath, encoding="utf-8") as fh:

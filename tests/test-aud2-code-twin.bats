@@ -120,6 +120,7 @@ PY
 }
 
 @test "r1-P1: sync-check sobre un scaffold recién creado por init no falla por README" {
+  mkdir -p "$T/proj"
   run bash "$R/scripts/code-twin-init.sh" "$T/proj"
   [ "$status" -eq 0 ]
   run bash "$R/scripts/code-twin-sync-check.sh" "$T/proj/code-twin" --json
