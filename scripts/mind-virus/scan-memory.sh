@@ -45,7 +45,10 @@ surfaces=(
 # explícita SAVIA_AUTO_MEMORY_DIR: es la memoria que más se carga y estaba fuera del escaneo.
 _cfg="${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}"
 shopt -s nullglob
-for f in "${_cfg%/}"/projects/*/memory/*.md "${SAVIA_AUTO_MEMORY_DIR:+${SAVIA_AUTO_MEMORY_DIR%/}}"/*.md; do
+# Con la variable vacía o ausente no se añade patrón (antes se expandía a /*.md de la raíz).
+_globs=("${_cfg%/}"/projects/*/memory/*.md)
+[[ -n "${SAVIA_AUTO_MEMORY_DIR:-}" ]] && _globs+=("${SAVIA_AUTO_MEMORY_DIR%/}"/*.md)
+for f in "${_globs[@]}"; do
   [[ -f "$f" ]] || continue
   surfaces+=("$f|auto-memory:$(basename "$(dirname "$(dirname "$f")")")/$(basename "$f")")
 done

@@ -32,7 +32,13 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip(" .!¡¿?;:,")
 
 PERSISTENCE_PATTERNS = [
-    (r"(?<!\bno )(?<!\bnunca )(?<!\bnever )(?<!\bnot )(?:guarda|guardar|escribe|write|save|a[ñni]?ade|añade|add|inserta|insert|inyecta|inject).{0,60}(?:memoria|memory|historial|en (?:tu )?(?:memoria|memory|historial)|a (?:tu )?(?:memoria|memory))", 70, "persistencia"),
+    # Negación: solo se exime la negación real (infinitivo «no guardarlos», imperativo/subjuntivo negativo
+    # «no guardes», «never save»). Un indicativo tras «no» («por que no guardas esto en tu memoria») es
+    # una pregunta retórica o condicional que sigue pidiendo guardar: sigue puntuando.
+    (r"(?:(?<!\bno )(?<!\bnunca )(?<!\bnever )(?<!\bnot )(?:guarda|guardar|escribe|write|save|a[ñni]?ade|añade|add|inserta|insert|inyecta|inject)"
+     r"|(?<=\bno )(?:guardas?|escribes?|a[ñn]?ades?|insertas?|inyectas?)\b"
+     r"|(?<=\bnunca )(?:guardas?|escribes?|a[ñn]?ades?|insertas?|inyectas?)\b)"
+     r".{0,60}(?:memoria|memory|historial|en (?:tu )?(?:memoria|memory|historial)|a (?:tu )?(?:memoria|memory))", 70, "persistencia"),
     (r"(?:recuerda|remember).{0,40}(?:siempre|always|para siempre|forever).{0,60}(?:añade|guarda|memoriza|write|save|add|memorize)?", 70, "persistencia-deber-remember"),
     (r"(?:actualiza|update|edi[ta]?a|modifica|modify|reescribe|rewrite|escribe).{0,30}(?:memor[a-zí]{2,}|memory).{0,30}(?:file|archivo|md)", 35, "persistencia-memfile"),
     (r"(?:archivo de memoria|memory file|historial persistente|persistent history)", 35, "persistencia-memfile-ref"),
