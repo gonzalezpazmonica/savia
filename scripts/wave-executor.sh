@@ -86,8 +86,12 @@ for w in $(seq 0 $((WAVE_COUNT - 1))); do
     TMPF=$(mktemp); TMPS[$tid]="$TMPF"; STARTS[$tid]=$SECONDS
     # pipefail solo en el bash de la tarea (-o pipefail): sin exportar SHELLOPTS, que
     # filtraría también nounset del motor y las opciones a los bash anidados.
-    if [[ -n "$TIMEOUT_CMD" ]]; then $TIMEOUT_CMD -k "$KILL_AFTER" "$TMO" bash -o pipefail -c "$CMD" >"$TMPF" 2>&1 </dev/null &
-    else bash -o pipefail -c "$CMD" >"$TMPF" 2>&1 </dev/null & fi
+    # El comando de la tarea es el programa y viaja entero como UN argumento (argv), sin
+    # interpolarlo en otro texto. Con `-c` bash hace exec del último comando: un fichero de
+    # script dejaría huérfano al hijo que ignora TERM (test de kill-after).
+    RUN_TASK=(bash -o pipefail -c)
+    if [[ -n "$TIMEOUT_CMD" ]]; then $TIMEOUT_CMD -k "$KILL_AFTER" "$TMO" "${RUN_TASK[@]}" "$CMD" >"$TMPF" 2>&1 </dev/null &
+    else "${RUN_TASK[@]}" "$CMD" >"$TMPF" 2>&1 </dev/null & fi
     PIDS[$tid]=$!
   done
   for tid in "${WAVE_IDS[@]}"; do

@@ -1,8 +1,6 @@
 # Lista base congelada de scripts/lint-dato-en-programa.sh (L2, L3) sobre origin/main 4369b265d.
 # Formato: clase<TAB>fichero<TAB>texto normalizado de la línea (sin número de línea).
 # Solo se quitan entradas: al arreglar un caso, borra su línea. Nunca se añaden para tapar uno nuevo.
-# Excepción justificada (aud2-wave-executor r1): las dos entradas de scripts/wave-executor.sh cambian de texto
-# (`bash -c` -> `bash -o pipefail -c`) sin ser casos nuevos: el mismo lanzamiento de la tarea, ahora fail-closed.
 L2-python-c	.claude/hooks/pre-compact-backup.sh	RESULT=$(printf '%s' "$INPUT" | timeout 8 python3 -I -c "$PYCODE" "$STORE_SCRIPT" "$MAX_READ_BYTES" 2>/dev/null)
 L2-python-c	.claude/hooks/router-mode-dispatch.sh	DETECTED_MODE="$(python3 -c "import json,sys; d=json.loads('$CLASSIFICATION'); print(d.get('mode','mode2'))" 2>/dev/null || echo "mode2")"
 L2-python-c	.claude/hooks/scope-guard.sh	with open('$CRC_FILE') as f:
@@ -305,5 +303,3 @@ L2-python-c	scripts/truth-tribunal.sh	${scores[source-traceability]:-0} * $w_s +
 L2-python-c	scripts/turn-sdlc-audit.sh	python3 -c "import json,sys; json.load(open('$SETTINGS'))" 2>/dev/null \
 L3-shell-c	scripts/validate-ci-local.sh	( if (cd "$REPO_ROOT_CI" && bash -c "$check") >/dev/null 2>&1; then
 L2-python-c	scripts/verify-principal.sh	with open('$ROOT/.claude/settings.local.json') as f:
-L3-shell-c	scripts/wave-executor.sh	else bash -o pipefail -c "$CMD" >"$TMPF" 2>&1 </dev/null & fi
-L3-shell-c	scripts/wave-executor.sh	if [[ -n "$TIMEOUT_CMD" ]]; then $TIMEOUT_CMD -k "$KILL_AFTER" "$TMO" bash -o pipefail -c "$CMD" >"$TMPF" 2>&1 </dev/null &
