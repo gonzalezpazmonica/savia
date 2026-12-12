@@ -270,20 +270,20 @@ largo() {  # secreto de 88+ caracteres partido en dos bloques
 @test "gate TS r2: Edit que borra el separador y recompone un secreto largo se bloquea" {
   [ -x "$BUN_BIN" ] || skip "bun no disponible"
   largo
-  printf '%s--%s' "$LA" "$LB" > "$P/docs/td2.md"
-  [ "$(run_ts_edit_del "$P/docs/td2.md" "--")" = "BLOQUEA" ]
+  printf '%s__%s' "$LA" "$LB" > "$P/docs/td2.md"
+  [ "$(run_ts_edit_del "$P/docs/td2.md" "__")" = "BLOQUEA" ]
 }
 
 @test "gate TS r2: Edit que borra el separador y recompone el secreto (49 caracteres) se bloquea" {
   [ -x "$BUN_BIN" ] || skip "bun no disponible"
-  printf '%s--%s' "$FRAG_A" "$FRAG_B" > "$P/docs/td1.md"
-  [ "$(run_ts_edit_del "$P/docs/td1.md" "--")" = "BLOQUEA" ]
+  printf '%s__%s' "$FRAG_A" "$FRAG_B" > "$P/docs/td1.md"
+  [ "$(run_ts_edit_del "$P/docs/td1.md" "__")" = "BLOQUEA" ]
 }
 
 @test "gate TS r2: Edit de borrado inocuo se permite" {
   [ -x "$BUN_BIN" ] || skip "bun no disponible"
-  printf 'uno--dos' > "$P/docs/td3.md"
-  [ "$(run_ts_edit_del "$P/docs/td3.md" "--")" = "PERMITE" ]
+  printf 'uno__dos' > "$P/docs/td3.md"
+  [ "$(run_ts_edit_del "$P/docs/td3.md" "__")" = "PERMITE" ]
 }
 
 # --- Revisión r2 P2: coste con replace_all sobre un fichero grande ---
