@@ -91,6 +91,25 @@ EOS
   [ ! -s "$TMP/curl.stdin" ]
 }
 
+@test "git-push: el helper normaliza mayúsculas del host (GitHub.com) y entrega el PAT" {
+  FAKE_HOST=GitHub.com run bash "$PROXY" git-push origin main
+  [ "$status" -eq 0 ]
+  grep -qxF "password=$PAT" "$TMP/helper.out"
+}
+
+@test "git-clone: URL con puerto explícito se rechaza antes de empezar" {
+  run bash "$PROXY" git-clone https://github.com:443/o/r.git "$TMP/d"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"rechazada"* ]]
+  [ ! -s "$TMP/git.calls" ]
+}
+
+@test "api-call azdo: endpoint con puerto explícito se rechaza y curl no se invoca" {
+  run bash "$PROXY" api-call azdo https://dev.azure.com:443/o/_apis/x GET
+  [ "$status" -ne 0 ]
+  [ ! -s "$TMP/curl.stdin" ]
+}
+
 @test "api-call azdo: dev.azure.com legítimo sigue funcionando" {
   run bash "$PROXY" api-call azdo https://dev.azure.com/o/_apis/projects GET
   [ "$status" -eq 0 ]
