@@ -139,13 +139,12 @@ case "$MODE" in
       fi
       exit 1
     }
-    # Count table rows in catalog
-    catalog_rows=$(awk '/^\|[^-]/ && NR>2' "$CATALOG_PATH" 2>/dev/null | grep -cE '^\|[^|]+\|' || true)
-    # Subtract header row if present
-    [[ "$catalog_rows" -gt 0 ]] && catalog_rows=$((catalog_rows - 1))
+    # Compare CONTENT (not just counts): generated rows vs catalog rows.
+    catalog_body=$(awk -v h="$TABLE_HEADER" '$0==h {on=1; next} on && /^\|/ {print} on && !/^\|/ {on=0}' "$CATALOG_PATH" 2>/dev/null | grep -vxF "$TABLE_SEP" | LC_ALL=C sort)
+    catalog_rows=$(printf '%s' "$catalog_body" | grep -c . || true)
+    expected_body=$(printf '%s\n' "$TABLE" | tail -n +3 | LC_ALL=C sort)
     drift=0
-    [[ "$catalog_rows" -ne "$TOTAL" ]] && drift=1
-
+    [[ "$catalog_body" != "$expected_body" ]] && drift=1
     if [[ "$JSON" -eq 1 ]]; then
       echo "{\"verdict\":$([ "$drift" -eq 0 ] && echo '"PASS"' || echo '"FAIL"'),\"total_agents\":$TOTAL,\"catalog_rows\":$catalog_rows,\"drift\":$drift}"
     else
