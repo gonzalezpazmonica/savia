@@ -298,6 +298,7 @@ const FRAG_B64_MAX_TEXT = 20000;
 // igual, sin pegar el resto del texto que rodea a otras costuras. null si no se puede calcular: Edit cuyo
 // oldString no está en el fichero, o replaceAll con más de MAX_SEAMS apariciones.
 export const MAX_SEAMS = 200;
+const SEAM_WINDOW = 4096;
 
 export function resultingContent(
   isEdit: boolean, existing: string, content: string, oldString: string | null, replaceAll: boolean,
@@ -310,9 +311,16 @@ export function resultingContent(
     : [existing.slice(0, first), existing.slice(first + oldString.length)];
   if (pieces.length - 1 > MAX_SEAMS) return null;
   const out = [pieces.join(content)];
+  // Las variantes por costura solo miran una ventana alrededor de la costura (un bloque de base64 no
+  // cruza espacios en blanco): copiar el fichero entero por costura costaba O(tamaño × costuras) y con
+  // varios MB agotaba el tiempo del hook (revisión r2). El resultado literal completo va arriba.
   for (let k = 0; k < pieces.length - 1; k++) {
-    const prefix = pieces.slice(0, k + 1).join(content);
-    const suffix = pieces.slice(k + 1).join(content);
+    let prefix = pieces[k];
+    for (let j = k - 1; j >= 0 && prefix.length < SEAM_WINDOW; j--) prefix = pieces[j] + content + prefix;
+    prefix = prefix.slice(-SEAM_WINDOW);
+    let suffix = pieces[k + 1];
+    for (let j = k + 2; j < pieces.length && suffix.length < SEAM_WINDOW; j++) suffix = suffix + content + pieces[j];
+    suffix = suffix.slice(0, SEAM_WINDOW);
     out.splice(out.length, 0,
       prefix.trimEnd() + content.trimStart() + suffix,
       prefix + content.trimEnd() + suffix.trimStart(),
@@ -377,7 +385,10 @@ export async function dataSovereigntyGate(
   const inPublicProject = inWorkspaceProject(normPath);
 
   const content = extractContent(input, output);
-  if (!content) return;
+  // Un Edit que borra texto (newString vacío) también cambia lo que queda en el fichero: juntar lo que
+  // había a los dos lados del texto borrado puede recomponer un secreto (revisión r2).
+  const editDeletes = tool === "edit" && !content && !!extractOldString(input, output);
+  if (!content && !editDeletes) return;
 
   // ── Shield script self-references ──
   // Legitimate sovereignty/shield scripts contain credential patterns for detection
@@ -444,7 +455,9 @@ export async function dataSovereigntyGate(
   const classifyInput = frag.text ? `${frag.text}\n${content}` : content;
   const classifyScript = join(root, "scripts/sovereignty-classify.sh");
   const decideScript = join(root, "scripts/sovereignty-decide.sh");
-  if (classifyInput.length > 50) {
+  // Texto decodificado de base64 ⇒ se clasifica siempre: con un contenido nuevo corto (o vacío) la suma
+  // no pasaba de 50 y un secreto de 49 caracteres recompuesto no llegaba al clasificador (revisión r2).
+  if (classifyInput.length > 50 || frag.text !== "") {
     // Fallo cerrado: sin los dos scripts no hay clasificación y no se puede dar por bueno.
     if (!existsSync(classifyScript) || !existsSync(decideScript)) blockMalformed(normPath, "classifier_unavailable");
     const bash = classifierBash();
