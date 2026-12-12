@@ -84,13 +84,11 @@ for w in $(seq 0 $((WAVE_COUNT - 1))); do
       '.tasks[] | select(.id==$id) | .timeout_seconds // $d' "$GRAPH_FILE" | tr -d '\r')
     TMOS[$tid]="$TMO"
     TMPF=$(mktemp); TMPS[$tid]="$TMPF"; STARTS[$tid]=$SECONDS
-    # pipefail exportado solo durante el lanzamiento: el bash hijo lo hereda (SHELLOPTS)
-    # sin alterar el argv de la tarea ni el de las lógicas internas del motor.
-    set -o pipefail; export SHELLOPTS
-    if [[ -n "$TIMEOUT_CMD" ]]; then $TIMEOUT_CMD -k "$KILL_AFTER" "$TMO" bash -c "$CMD" >"$TMPF" 2>&1 </dev/null &
-    else bash -c "$CMD" >"$TMPF" 2>&1 </dev/null & fi
+    # pipefail solo en el bash de la tarea (-o pipefail): sin exportar SHELLOPTS, que
+    # filtraría también nounset del motor y las opciones a los bash anidados.
+    if [[ -n "$TIMEOUT_CMD" ]]; then $TIMEOUT_CMD -k "$KILL_AFTER" "$TMO" bash -o pipefail -c "$CMD" >"$TMPF" 2>&1 </dev/null &
+    else bash -o pipefail -c "$CMD" >"$TMPF" 2>&1 </dev/null & fi
     PIDS[$tid]=$!
-    set +o pipefail
   done
   for tid in "${WAVE_IDS[@]}"; do
     wait "${PIDS[$tid]}" 2>/dev/null && ec=0 || ec=$?
