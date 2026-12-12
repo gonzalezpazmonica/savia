@@ -675,7 +675,19 @@ SRC
   [[ "$status" -ne 0 ]]
 }
 
-@test "tests gate: fichero de test vacío no cuenta como aprobado" {
+@test "tests gate: fichero de test que solo referencia la fuente en un comentario no cuenta como aprobado" {
+  cd "$REPO_ROOT"
+  echo "// UserController" > "$SRC_DIR/UserController.test.ts"
+  export VERIFICATION_COVERAGE_THRESHOLD=50
+  export VERIFICATION_TRACEABILITY_THRESHOLD=40
+  export VERIFICATION_CONSISTENCY_THRESHOLD=50
+  run bash "$SCRIPT" --spec-slice "$SPEC_FILE" --files "$FILES_CSV" \
+    --project "$PROJECT" --session-id "$SESSION_ID" --slice-number "$SLICE_NUMBER"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" != *"PASS"* ]]
+}
+
+@test "tests gate: fichero de test de 0 bytes no cuenta como aprobado" {
   cd "$REPO_ROOT"
   : > "$SRC_DIR/UserController.test.ts"
   export VERIFICATION_COVERAGE_THRESHOLD=50
@@ -685,4 +697,13 @@ SRC
     --project "$PROJECT" --session-id "$SESSION_ID" --slice-number "$SLICE_NUMBER"
   [[ "$status" -ne 0 ]]
   [[ "$output" != *"PASS"* ]]
+}
+
+@test "tests gate: test con referencia y aserciones sigue contando (describe/it)" {
+  cd "$REPO_ROOT"
+  export VERIFICATION_COVERAGE_THRESHOLD=50
+  run bash "$SCRIPT" --spec-slice "$SPEC_FILE" --files "$FILES_CSV" \
+    --project "$PROJECT" --session-id "$SESSION_ID" --slice-number "$SLICE_NUMBER"
+  [[ "$output" != *"does not reference"* ]]
+  [[ "$output" != *"no assertions"* ]]
 }

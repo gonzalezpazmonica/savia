@@ -50,3 +50,40 @@ teardown() { rm -rf "$T"; }
   run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
   [ "$status" -eq 2 ]
 }
+
+# Revisión r1 P2: ids con salto de línea no se trocean
+@test "grounded_on con salto de línea no se trocea: REJECT" {
+  printf '{"id":"a"}\n{"id":"b"}\n' > "$T/t.jsonl"
+  printf '%s\n' '{"grounded":true,"grounded_on":"a\nb"}' > "$T/v.json"
+  run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "groundings[].id con salto de línea no se trocea: REJECT" {
+  printf '{"id":"a"}\n{"id":"b"}\n' > "$T/t.jsonl"
+  printf '%s\n' '{"grounded":true,"groundings":[{"id":"a\nb"}]}' > "$T/v.json"
+  run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "id con salto de línea que sí existe completo en el trace: PASS" {
+  printf '%s\n' '{"id":"a\nb"}' > "$T/t.jsonl"
+  printf '%s\n' '{"grounded":true,"grounded_on":"a\nb"}' > "$T/v.json"
+  run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
+  [ "$status" -eq 0 ]
+}
+
+# Revisión r1 P2 no bloqueante: registros que no son objetos
+@test "trace con registro array: REJECT" {
+  printf '{"id":"a"}\n[1,2]\n' > "$T/t.jsonl"
+  echo '{"grounded":true,"grounded_on":"a"}' > "$T/v.json"
+  run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "trace con registro string: REJECT" {
+  printf '{"id":"a"}\n"x"\n' > "$T/t.jsonl"
+  echo '{"grounded":true,"grounded_on":"a"}' > "$T/v.json"
+  run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
+  [ "$status" -eq 2 ]
+}
