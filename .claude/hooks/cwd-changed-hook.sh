@@ -30,7 +30,8 @@ if [[ -L "$STATE_DIR" ]] || { [[ -e "$STATE_DIR" ]] && [[ ! -d "$STATE_DIR" || !
   exit 0
 fi
 mkdir -p -m 700 "$STATE_DIR" 2>/dev/null || exit 0
-[[ -O "$STATE_DIR" ]] || exit 0
+# Revalidar tras mkdir: otro proceso pudo plantar un symlink entre la comprobación y mkdir.
+[[ ! -L "$STATE_DIR" && -d "$STATE_DIR" && -O "$STATE_DIR" ]] || exit 0
 STATE_FILE="$STATE_DIR/project-active"
 
 # Only act if we entered a project directory
@@ -54,7 +55,9 @@ fi
 # Record new active project
 STATE_NEW=$(mktemp "$STATE_DIR/.tmp.XXXXXX" 2>/dev/null) || exit 0
 if echo "$PROJECT" > "$STATE_NEW" 2>/dev/null; then
-  mv -f -T "$STATE_NEW" "$STATE_FILE" 2>/dev/null || true
+  mv -f -T "$STATE_NEW" "$STATE_FILE" 2>/dev/null || rm -f "$STATE_NEW" 2>/dev/null
+else
+  rm -f "$STATE_NEW" 2>/dev/null
 fi
 
 OUTPUT=""
