@@ -96,9 +96,16 @@ check_no_savia_runtime() {
     'source ~/.savia'
   )
 
+  # 05-qa/tests y 01-specs: documentación histórica de Savia exportada como
+  # evidencia (texto inerte, no se ejecuta en el paquete); describen Savia por
+  # naturaleza y se omiten. DECISIÓN DE DISEÑO PENDIENTE: dependencias reales
+  # declaradas vs. menciones descriptivas (ver informe de la auditoría).
   while IFS= read -r -d '' f; do
     local content
     if ! content=$(cat "$f" 2>/dev/null); then
+      # Fail-closed: un fichero que no se puede analizar no es independiente.
+      echo "  [FAIL] Cannot read file for scanning: $f"
+      errors=$((errors + 1))
       continue
     fi
     for pat in "${patterns[@]}"; do
@@ -107,7 +114,7 @@ check_no_savia_runtime() {
         errors=$((errors + 1))
       fi
     done
-  done < <(find "$pkg" -type f -name "*.md" -o -name "*.txt" -o -name "*.json" -print0 2>/dev/null)
+  done < <(find "$pkg" \( -path "$pkg/05-qa/tests" -o -path "$pkg/01-specs" \) -prune -o -type f -not -name MANIFEST.sha256 -print0 2>/dev/null)
 
   if [[ "$errors" -eq 0 ]]; then
     ok "No Savia runtime references found"

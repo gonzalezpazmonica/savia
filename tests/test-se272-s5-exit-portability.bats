@@ -266,8 +266,12 @@ EOF
 @test "SE-272-S5-60: detects Savia runtime references" {
   make_minimal_package
   echo "Requires ANTHROPIC_API_KEY to be set" > "$PKG/02-criterion/README.md"
+  find "$PKG" -type f -not -name MANIFEST.sha256 -print0 | sort -z | \
+    while IFS= read -r -d '' f; do sha256sum "$f" | sed "s|$PKG/||"; done > "$PKG/MANIFEST.sha256"
   run bash "$SCRIPT" --package "$PKG"
-  [[ "$output" =~ "Savia runtime reference" ]] || [[ "$output" =~ "DEPENDENT" ]] || [[ "$status" -ne 0 ]]
+  [[ "$status" -eq 1 ]]
+  [[ "$output" =~ "Savia runtime reference in: $PKG/02-criterion/README.md" ]]
+  [[ "$output" != *"Hash mismatch"* ]]
 }
 
 @test "SE-272-S5-61: clean package has no Savia runtime references" {
