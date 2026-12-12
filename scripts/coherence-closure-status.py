@@ -174,7 +174,11 @@ def build(root, gates_text, fresh_text):
         if got is not None and mm and (int(mm.group(1)), int(mm.group(2))) != got:
             drift.append({"gate": gid, "declared": mm.group(0), "measured": f"{got[0]}/{got[1]}"})
 
+    # El log lo aporta quien invoca: sin vínculo a una ejecución autenticada no es evidencia verificada.
+    if measured:
+        s["gates"]["evidence"] = "NO VERIFICADA: log aportado por quien invoca, sin procedencia"
     return {"spec": "SE-387", "report": "coherence-closure-status", "sections": s,
+            "evidence_verified": False,
             "definition_of_closed": doc, "closed": all(c["met"] for c in doc.values()),
             "open_criteria": sorted(k for k, c in doc.items() if not c["met"]),
             "policy_evidence_drift": drift, "policy_unverified": unverified}
@@ -186,6 +190,8 @@ def to_md(d):
            f"**Cerrado:** {'sí' if d['closed'] else 'no'} · criterios abiertos: {len(d['open_criteria'])}", "",
            "## Definition of Closed (§14)", "", "| Criterio | Cumple | Evidencia |", "|---|---|---|"]
     out += [f"| {k} | {'sí' if c['met'] else 'no'} | {c['evidence']} |" for k, c in d["definition_of_closed"].items()]
+    if not d.get("evidence_verified", False):
+        out += ["", "> Evidencia no verificada: los resultados de gates salen de un log aportado, sin procedencia autenticada.", ""]
     out += ["", "## Secciones (§17)", ""]
     out += [f"- **{k}**: {v.get('status')}" for k, v in sorted(d["sections"].items())]
     if d["policy_evidence_drift"]:

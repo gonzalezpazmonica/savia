@@ -246,7 +246,7 @@ gates_fixture() { # $1 = cuerpo del debt-budget-check.sh simulado
   G="$R/gates-repo"
   mkdir -p "$G/scripts" "$G/tests/chaos" "$G/output"
   cp "$REPO_ROOT/scripts/coherence-gates.sh" "$G/scripts/"
-  cp "$R/scripts/coherence-gate-policy.yaml" "$G/scripts/"
+  cp "$REPO_ROOT/scripts/coherence-gate-policy.yaml" "$G/scripts/"
   local f
   for f in guardrail-negative-tests.sh contract-check.sh law-check.sh frontend-probe.sh \
            grounding-verify.sh validate-handoff.sh validate-handoff-integrity.sh checkpoint.sh \
