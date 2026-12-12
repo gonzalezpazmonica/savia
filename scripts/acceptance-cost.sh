@@ -32,11 +32,19 @@ OUT_FILE="$OUT_DIR/acceptance-cost-$(date +%Y%m%d).md"
 
 if [[ "$FORMAT" == "json" ]]; then
   python3 "$ROOT/scripts/acceptance-cost-agg.py" --runs "$RUNS" --audit "$AUDIT" --days "$DAYS" --json
-  exit 0
+  exit $?
 fi
 
 # markdown
-python3 "$ROOT/scripts/acceptance-cost-agg.py" --runs "$RUNS" --audit "$AUDIT" --days "$DAYS" > "$OUT_FILE"
+TMP_FILE="$(mktemp "$OUT_DIR/.acceptance-cost.XXXXXX")"
+python3 "$ROOT/scripts/acceptance-cost-agg.py" --runs "$RUNS" --audit "$AUDIT" --days "$DAYS" > "$TMP_FILE"
+rc=$?
+if [[ "$rc" -ne 0 ]]; then
+  rm -f "$TMP_FILE"
+  echo "ERROR: el agregador acceptance-cost falló (código $rc); no se escribe informe" >&2
+  exit "$rc"
+fi
+mv "$TMP_FILE" "$OUT_FILE"
 echo "Informe acceptance-cost escrito: $OUT_FILE"
 echo "---"
 cat "$OUT_FILE"
