@@ -110,6 +110,38 @@ _fake_ghp()       { printf 'ghp_%s' "$(printf 'a1B2%.0s' 1 2 3 4 5 6 7 8 9)"; }
   [ "$status" -eq 0 ]
 }
 
+# ── Revisión r3: la exención de tests/ no se esquiva con ../ ni con mayúsculas ─
+
+@test "AUD-R3: tests/../docs/guia.md (relativa) → bloquea" {
+  tok="$(_fake_ghp)"
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"tests/../docs/guia.md\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD-R3: <raiz>/tests/../docs/guia.md (absoluta) → bloquea" {
+  tok="$(_fake_ghp)"
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"%s/tests/../docs/guia.md\",\"content\":\"%s\"}}" "$3" "$1" | bash "$2"' _ "$tok" "$SCRIPT" "$CLAUDE_PROJECT_DIR"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD-R3: tests/a/../fixtures/x.txt sigue dentro de tests/ → permitido" {
+  tok="$(_fake_ghp)"
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"tests/a/../fixtures/x.txt\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "AUD-R3: TESTS/x.md (otro directorio en Linux) → bloquea" {
+  tok="$(_fake_ghp)"
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"TESTS/x.md\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD-R3: ../ que sale de la raiz hacia tests/ ajeno no exime → bloquea" {
+  tok="$(_fake_ghp)"
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"%s/../tests/x.md\",\"content\":\"%s\"}}" "$3" "$1" | bash "$2"' _ "$tok" "$SCRIPT" "$CLAUDE_PROJECT_DIR"
+  [ "$status" -eq 2 ]
+}
+
 @test "AUD-R1: ficheros .bats con valores de ejemplo siguen permitidos" {
   tok="$(_fake_ghp)"
   run bash -c 'printf "{\"tool_input\":{\"file_path\":\"scripts/x.bats\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
