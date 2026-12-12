@@ -332,7 +332,7 @@ def _add_dir_allowed(extra, job):
     (p. ej. ~/.ssh) amplía el ámbito autorizado y se bloquea. `..` se rechaza."""
     if ".." in Path(extra).parts:
         return False
-    if _inside(extra, job.workdir) or _inside(extra, job.run_dir):
+    if _inside_strict(extra, job.workdir) or _inside_strict(extra, job.run_dir):
         return True
     try:
         out = subprocess.run(["git", "-C", job.workdir, "rev-parse", "--path-format=absolute",
@@ -340,7 +340,19 @@ def _add_dir_allowed(extra, job):
     except (OSError, subprocess.SubprocessError):
         return False
     gd = out.stdout.strip()
-    return out.returncode == 0 and bool(gd) and Path(extra).resolve() == Path(gd).resolve()
+    try:
+        return out.returncode == 0 and bool(gd) and Path(extra).resolve() == Path(gd).resolve()
+    except (OSError, RuntimeError):
+        return False
+
+
+def _inside_strict(child, parent):
+    """Como `_inside`, pero ante un error de resolución NO concede (fail-closed para permitir)."""
+    try:
+        c, p = Path(child).resolve(), Path(parent).resolve()
+    except (OSError, RuntimeError):
+        return False
+    return c == p or p in c.parents
 
 
 def _inside(child, parent):

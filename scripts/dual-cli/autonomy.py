@@ -28,7 +28,12 @@ def _normalize_scope_path(path):
     lo absoluto, con `..`, con NUL o no textual, y se normaliza `./` y `//`."""
     if not isinstance(path, str) or not path or "\0" in path:
         return None
-    parts = path.replace("\\", "/").split("/")
+    # `\` es un nombre válido en POSIX y separador/raíz en Windows: la ruta que
+    # aprobaría la política no sería la que usa quien llama. Se rechaza entera,
+    # igual que una unidad `X:`.
+    if "\\" in path or (len(path) > 1 and path[1] == ":" and path[0].isalpha()):
+        return None
+    parts = path.split("/")
     if path.startswith("/") or ".." in parts:
         return None
     clean = [p for p in parts if p not in ("", ".")]
