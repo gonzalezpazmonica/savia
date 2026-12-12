@@ -195,6 +195,7 @@ ent_mint() { bash "$ENT" --key k "$@"; }
 @test "jwt-mint list --json: si sqlite falla, sobre válido con data [] y sin texto de error dentro" {
   need_sqlite
   printf 'no es una base\n' > "$TMP_DIR/.savia/api-keys.db"
+  chmod 600 "$TMP_DIR/.savia/api-keys.db"   # la base debe ser privada; aquí falla sqlite, no los permisos
   run bash "$SCRIPT" --json list
   [ "$(jq -c . <<<"$output")" = '{"ok":true,"data":[]}' ]
 }
@@ -329,6 +330,7 @@ ent_mint() { bash "$ENT" --key k "$@"; }
 @test "jwt-mint create: si la base no admite el INSERT, falla sin entregar la clave" {
   need_sqlite
   printf 'no es una base\n' > "$TMP_DIR/.savia/api-keys.db"
+  chmod 600 "$TMP_DIR/.savia/api-keys.db"   # la base debe ser privada; aquí falla sqlite, no los permisos
   run bash "$SCRIPT" create --name agente
   [ "$status" -ne 0 ]
   [[ "$output" != *key:* ]]

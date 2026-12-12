@@ -121,13 +121,14 @@ grant_env() {
   chmod 644 "$PROJECT_ROOT/.savia/api-keys.db"
   run bash "$REPO_ROOT/scripts/jwt-mint.sh" mint "$prefix"
   [ "$status" -ne 0 ]
-  [[ "$output" != *.*.* ]]
+  [[ "$output" != *eyJ* ]]
 }
 
-@test "jwt-mint: directorio abierto a otros se rechaza" {
+@test "jwt-mint: directorio propio abierto a otros se estrecha a 700 antes de usar la base" {
   export PROJECT_ROOT="$T/proj"; mkdir -p "$PROJECT_ROOT"
   bash "$REPO_ROOT/scripts/jwt-mint.sh" init >/dev/null
   chmod 755 "$PROJECT_ROOT/.savia"
   run bash "$REPO_ROOT/scripts/jwt-mint.sh" list
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$PROJECT_ROOT/.savia")" = "700" ]
 }
