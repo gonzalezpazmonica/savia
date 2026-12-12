@@ -201,24 +201,6 @@
       "id": "RUSTSEC-2026-0543",
       "motivo": "pendiente de subida: crates.io:chrono@0.4.44 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-8w9h-qcf8-jg86",
-      "motivo": "sin versión corregida: PyPI:orjson@3.11.9 sin versión corregida upstream (last_affected 3.13.0); sustitución de pickledb en curso; decisión de la operadora del 2026-12-11",
-      "caduca": "2026-12-18",
-      "lockfile": "projects/savia-sonora/app/uv.lock"
-    },
-    {
-      "id": "GHSA-xx49-6mph-j9xm",
-      "motivo": "sin versión corregida: PyPI:orjson@3.11.9 sin versión corregida upstream (last_affected 3.13.0); sustitución de pickledb en curso; decisión de la operadora del 2026-12-11",
-      "caduca": "2026-12-18",
-      "lockfile": "projects/savia-sonora/app/uv.lock"
-    },
-    {
-      "id": "GHSA-x24x-6cph-g679",
-      "motivo": "sin versión corregida: PyPI:orjson@3.11.9 sin versión corregida upstream (last_affected 3.13.0); sustitución de pickledb en curso; decisión de la operadora del 2026-12-11",
-      "caduca": "2026-12-18",
-      "lockfile": "projects/savia-sonora/app/uv.lock"
     }
   ]
 }

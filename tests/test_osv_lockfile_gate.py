@@ -493,11 +493,13 @@ def test_lockfile_de_excepcion_invalido_se_rechaza(repo, tmp_path, capsys, lockf
     assert "lockfile" in capsys.readouterr().err
 
 
-def test_orjson_sonora_excepcion_versionada_tiene_ambito_y_caduca_el_2026_12_18():
+def test_excepcion_con_ambito_de_lockfile_y_caducidad_fija_el_2026_12_18(tmp_path):
     root = SCRIPT.parent.parent
     ids = ["GHSA-8w9h-qcf8-jg86", "GHSA-xx49-6mph-j9xm", "GHSA-x24x-6cph-g679"]
     lock = "projects/savia-sonora/app/uv.lock"
-    path = root / "docs" / "security" / "osv-baseline.json"
+    # Revisión r1 P1-2: las excepciones reales de orjson se retiraron; se conserva el mecanismo con entradas propias.
+    path = baseline(tmp_path, [{"id": i, "motivo": "sin versión corregida: PyPI:orjson@3.11.9 sin versión corregida upstream",
+                                "caduca": "2026-12-18", "lockfile": lock} for i in ids])
     entries = {e["id"]: e for e in osv.load_baseline(path, today=osv.date(2026, 12, 11))}
     for i in ids:
         assert entries[i]["lockfile"] == lock

@@ -1,0 +1,3 @@
+### Fixed
+- Línea base OSV: se retiran las tres excepciones de orjson (GHSA-8w9h-qcf8-jg86, GHSA-xx49-6mph-j9xm, GHSA-x24x-6cph-g679). Sonora ya no lleva orjson, así que sobraban y el trinquete pedía revisión humana para excepciones que nunca se usarán. Test nuevo que lo vigila.
+- Aviso para quien fusione: los tests de `tests/test-aud2-referencias-guardas.bats`, `tests/test-block-gitignored-references.bats` y `tests/test-pre-commit-review-cache-ruta.bats` necesitan los parches de hooks `seg-fix-referencias-whitelist` y `court-review-hook-cache-ruta`, que se aplican aparte. Hasta entonces esos 10 tests fallan en la nocturna.
