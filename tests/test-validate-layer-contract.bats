@@ -179,3 +179,21 @@ assert 'properties' in s
   [[ -f "docs/propuestas/savia-enterprise/extension-points.md" ]]
   grep -c "^## EP-" "docs/propuestas/savia-enterprise/extension-points.md" | grep -q "^6$"
 }
+
+# ── Auditoría plan-scope-gates P2-4: rutas simbólicas ───────────────────────
+
+@test "hook blocks: symlinked path resolving into a Core dir (aud2 P2-4)" {
+  local d="$BATS_TEST_TMPDIR/l1"; mkdir -p "$d"
+  ln -s "$CLAUDE_PROJECT_DIR/.opencode/commands" "$d/alias"
+  local input='{"tool_input":{"file_path":"'"$d"'/alias/hidden.md","content":"see .claude/enterprise/forbidden.md"}}'
+  run bash -c "echo '$input' | bash '$HOOK'"
+  [[ "$status" -eq 2 ]]
+}
+
+@test "hook allows: symlink resolving outside Core dirs (aud2 P2-4)" {
+  local d="$BATS_TEST_TMPDIR/l2"; mkdir -p "$d/real"
+  ln -s "$d/real" "$d/alias"
+  local input='{"tool_input":{"file_path":"'"$d"'/alias/x.md","content":"see .claude/enterprise/x"}}'
+  run bash -c "echo '$input' | bash '$HOOK'"
+  [[ "$status" -eq 0 ]]
+}

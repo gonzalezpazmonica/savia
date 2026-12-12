@@ -105,3 +105,11 @@ teardown() {
 @test "SPEC-043 document exists" {
   [ -f "$REPO_ROOT/docs/propuestas/SPEC-043-responsibility-judge.md" ]
 }
+
+@test "aud2 P2-5: blocks shortcut placed after 3000 harmless chars" {
+  PAD=$(python3 -c "print('a'*3100)")
+  INPUT=$(python3 -c "import json;print(json.dumps({'tool_input':{'file_path':'src/x.py','content':'$PAD\nexcept: pass\n'}}))")
+  run bash -c "printf '%s' '$INPUT' | SAVIA_HOOK_PROFILE=standard bash $HOOK"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"S-03"* ]]
+}
