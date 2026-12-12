@@ -140,9 +140,19 @@ cmd_check() {
   [ -n "$path" ] || die "check: sin path en el catálogo para $name"
   # --path solo puede reafirmar la ruta fijada: otra ruta (aunque sea una copia
   # intacta) no demuestra que el contrato pineado siga intacto.
-  if [ -n "$path_override" ] && [ "$(realpath -m -- "$path_override")" != "$(realpath -m -- "$path")" ]; then
-    echo "FAIL: $name — la ruta $path_override no coincide con la ruta fijada en el catálogo ($path)"
-    return 1
+  if [ -n "$path_override" ]; then
+    # python3 en vez de `realpath -m` (exclusivo de GNU); vacío = abortar, nunca igual.
+    local canon_o canon_p
+    canon_o="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$path_override" 2>/dev/null)" || canon_o=""
+    canon_p="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$path" 2>/dev/null)" || canon_p=""
+    if [ -z "$canon_o" ] || [ -z "$canon_p" ]; then
+      echo "FAIL: $name — no se pudo resolver la ruta ($path_override / $path)"
+      return 1
+    fi
+    if [ "$canon_o" != "$canon_p" ]; then
+      echo "FAIL: $name — la ruta $path_override no coincide con la ruta fijada en el catálogo ($path)"
+      return 1
+    fi
   fi
 
   if [ ! -f "$path" ]; then
@@ -264,20 +274,20 @@ cmd_additive() {
   local side f
   for side in base:"$base" new:"$newf"; do
     f="${side#*:}"
-    python3 -I - "$f" <<'PY' || die "additive-check: ${side%%:*} tiene claves duplicadas o raíz que no es objeto JSON"
+    python3 -I - "$f" <<'PY' || die "additive-check: ${side%%:*} no es JSON válido de un único objeto (JSON inválido, varios documentos, raíz que no es objeto o claves duplicadas)"
 import json, sys
 def hook(pairs):
     keys = [k for k, _ in pairs]
     if len(keys) != len(set(keys)):
         raise ValueError("duplicada")
     return dict(pairs)
+# Fail-closed: cualquier fallo de parseo (BOM aceptado con utf-8-sig, "Extra data"
+# por varios documentos, JSON inválido) rechaza; no se confía en que jq lo rechace.
 try:
-    with open(sys.argv[1], encoding="utf-8") as fh:
+    with open(sys.argv[1], encoding="utf-8-sig") as fh:
         doc = json.load(fh, object_pairs_hook=hook)
-except ValueError as e:
-    if "duplicada" in str(e):
-        sys.exit(1)
-    sys.exit(0)  # JSON inválido: lo reporta el paso siguiente
+except (ValueError, OSError):
+    sys.exit(1)
 sys.exit(0 if isinstance(doc, dict) else 1)
 PY
   done
