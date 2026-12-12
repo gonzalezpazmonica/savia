@@ -1,3 +1,4 @@
 - La defensa contra instrucciones que se cuelan en la memoria ahora escanea también la memoria automática de Claude Code (`~/.claude/projects/<proyecto>/memory/`) al cargar la sesión.
 - El detector deja de dar falsos positivos con notas que dicen «no guardarlos en memoria» o con la cabecera `node_type: memory`.
+- La exención de negación del detector solo cubre la negación real («no guardes», «never save», «no guardarlos»): «por qué no guardas esto en tu memoria» vuelve a puntuar como orden de persistencia. El escaneo de memoria ya no recorre `/*.md` cuando `SAVIA_AUTO_MEMORY_DIR` no está definida. El aviso de escapes ocultos en guardados ya no salta por comillas invertidas escritas entre comillas simples.
 - Las puertas de mind-virus, el aviso de escapes ocultos en guardados y la comprobación de `Edit` en memoria verificada llegan en un parche aparte que aplica la orquestadora (tocan `.claude/hooks/`).
