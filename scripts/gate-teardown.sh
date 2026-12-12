@@ -68,9 +68,16 @@ echo -e "${GRN}done${NC} (origin: $(git remote get-url origin | head -c 60)...)"
 
 # 3. Unset gate config
 echo -n "3. Removing gate config ... "
-git config --unset savia.gate.enabled || true
-git config --unset savia.gate.upstream || true
-git config --unset savia.gate.dir || true
+for key in savia.gate.enabled savia.gate.upstream savia.gate.dir; do
+  # --unset-all: con valores duplicados --unset falla y el marker sobreviviría.
+  if git config --get-all "$key" &>/dev/null; then
+    git config --unset-all "$key"
+  fi
+  if git config --get-all "$key" &>/dev/null; then
+    echo -e "${RED}ERROR${NC}: no se pudo eliminar $key"
+    exit 1
+  fi
+done
 echo -e "${GRN}done${NC}"
 
 # 4. Note about bare repo cleanup

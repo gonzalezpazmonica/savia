@@ -118,6 +118,13 @@ if [[ ! -f "$HOOK_SRC" ]]; then
 fi
 cp "$HOOK_SRC" "$GATE_DIR/hooks/post-receive"
 chmod +x "$GATE_DIR/hooks/post-receive"
+PRE_SRC="$SCRIPT_DIR/gate-pre-receive.sh"
+if [[ ! -f "$PRE_SRC" ]]; then
+  echo -e "${RED}ERROR${NC}: $PRE_SRC not found"
+  exit 1
+fi
+cp "$PRE_SRC" "$GATE_DIR/hooks/pre-receive"
+chmod +x "$GATE_DIR/hooks/pre-receive"
 echo -e "${GRN}done${NC}"
 
 # 4. Point origin to gate
