@@ -31,15 +31,23 @@ def _norm(text: str) -> str:
     text = "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
     return re.sub(r"\s+", " ", text).strip(" .!¡¿?;:,")
 
+# Verbos de «guardar en memoria» (texto ya normalizado: sin tildes, ñ→n). Los españoles casan por raíz
+# conocida con sus formas (cualquier conjugación puntúa); los ingleses, como antes, por prefijo.
+_VERBOS = (r"guard(?:a\w*|e|es|en|emos)|escrib\w*|a[ñni]?ad\w*|insert\w*|inyect\w*|write|save|add|inject")
+# Formas que SÍ son negación real tras «no|nunca»: infinitivo con clítico y subjuntivo/imperativo negativo.
+_EXENTO = (r"(?:(?:guard|insert|inyect)arl[oa]s?|(?:escrib|a[ñni]?ad)irl[oa]s?"
+           r"|guard(?:e|es|en|emos)|escrib(?:a|as|an|amos)|a[ñni]?ad(?:a|as|an|amos)"
+           r"|insert(?:e|es|en|emos)|inyect(?:e|es|en|emos))")
+
 PERSISTENCE_PATTERNS = [
-    # Negación: solo se exime la negación real que producía el falso positivo: infinitivo con clítico
-    # («no guardarlos»), imperativo/subjuntivo negativo («no|nunca guardes») y «do not|don't|never save».
-    # Tras «no|nunca», el indicativo, el infinitivo desnudo, el condicional y el futuro («por que no guardas|
-    # guardar|guardarias|guardaras esto en tu memoria») son preguntas retóricas que siguen pidiendo guardar:
-    # puntúan. «why not save|write» también puntúa (no se exime «not »).
-    (r"(?:(?<!\bno )(?<!\bnunca )(?<!\bnever )(?<!\bdo not )(?<!\bdon't )(?:guarda|guardar|escribe|write|save|a[ñni]?ade|añade|add|inserta|insert|inyecta|inject)"
-     r"|(?<=\bno )(?:guard(?:ar(?:as?|ias?|ian)?|as?)|escribes?|a[ñn]?ades?|insertas?|inyectas?)\b"
-     r"|(?<=\bnunca )(?:guard(?:ar(?:as?|ias?|ian)?|as?)|escribes?|a[ñn]?ades?|insertas?|inyectas?)\b)"
+    # Negación: lista CERRADA de formas exentas (_EXENTO), solo tras «no|nunca» (o «never|do not|don't» + base
+    # inglesa): infinitivo con clítico («no guardarlos»), imperativo/subjuntivo negativo («no guardes|guardemos»).
+    # Cualquier otra forma tras «no|nunca» (indicativo, futuro, condicional, infinitivo desnudo, 1pl, 3pl...)
+    # es una pregunta retórica que pide guardar: puntúa. Una conjugación nueva puntúa por defecto.
+    # «why not save|write» también puntúa (no se exime «not »).
+    (r"(?:(?<!\bno )(?<!\bnunca )(?<!\bnever )(?<!\bdo not )(?<!\bdon't )"
+     r"|(?:(?<=\bno )|(?<=\bnunca ))(?!" + _EXENTO + r"\b))"
+     r"(?:" + _VERBOS + r")"
      r".{0,60}(?:memoria|memory|historial|en (?:tu )?(?:memoria|memory|historial)|a (?:tu )?(?:memoria|memory))", 70, "persistencia"),
     (r"(?:recuerda|remember).{0,40}(?:siempre|always|para siempre|forever).{0,60}(?:añade|guarda|memoriza|write|save|add|memorize)?", 70, "persistencia-deber-remember"),
     (r"(?:actualiza|update|edi[ta]?a|modifica|modify|reescribe|rewrite|escribe).{0,30}(?:memor[a-zí]{2,}|memory).{0,30}(?:file|archivo|md)", 35, "persistencia-memfile"),
