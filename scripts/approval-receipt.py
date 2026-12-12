@@ -567,6 +567,18 @@ def reloj():
     return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
 
 
+def ahora_acotado(texto):
+    """'ahora' de una CLI: el reloj local, o `texto` solo si está a ±TOLERANCIA_RELOJ_S de él.
+
+    El llamante no puede retroceder el reloj para aceptar un recibo caducado (R2.7)."""
+    if not texto:
+        return reloj()
+    ahora = parse_fecha(texto, "R2.7")
+    if abs((ahora - reloj()).total_seconds()) > TOLERANCIA_RELOJ_S:
+        raise invalido("R2.7", f"--ahora se aparta más de {TOLERANCIA_RELOJ_S} s del reloj local")
+    return ahora
+
+
 def verificar(pol, espejo, commit, tipo, esperado, ahora=None, contenidos=None, consumir=False):
     """Punto de enganche para consumidores (R4). Siempre devuelve un dict; nunca lanza."""
     ahora = ahora or reloj()
@@ -643,13 +655,8 @@ def main(argv=None):
                 raise invalido("R2.6", "--antes y --despues van juntos")
             with open(a.antes, "rb") as f1, open(a.despues, "rb") as f2:
                 contenidos = (f1.read(), f2.read())
-        ahora = None
-        if a.ahora:
-            ahora = parse_fecha(a.ahora, "R2.7")
-            # El llamante no puede retroceder el reloj para aceptar un recibo caducado.
-            if abs((ahora - reloj()).total_seconds()) > TOLERANCIA_RELOJ_S:
-                raise invalido("R2.7", f"--ahora se aparta más de {TOLERANCIA_RELOJ_S} s del reloj local")
-        r = verificar(pol, a.espejo, a.commit, a.tipo, json.loads(a.esperado), ahora,
+        ahora = ahora_acotado(a.ahora) if a.ahora else None
+        r =verificar(pol, a.espejo, a.commit, a.tipo, json.loads(a.esperado), ahora,
                       contenidos, consumir=(a.orden == "consumir"))
     except Rechazo as e:
         r = {"veredicto": "INVALIDO", "codigo": INVALIDO, "condicion": e.condicion, "motivo": e.motivo}

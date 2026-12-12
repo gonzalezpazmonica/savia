@@ -530,8 +530,11 @@ class RequestCLI(unittest.TestCase):
                        "espejo": os.path.join(self.tmp, "espejo"), "repo_aprobaciones": "org/aprobaciones"}
         self.cfg(self.cfg_ok)
         self.preq = os.path.join(self.home, "policy", "0123456789abcdef.request.json")
+        self._reloj = mp.ar.reloj
+        mp.ar.reloj = lambda: NB - 30 * MIN   # `_request` en proceso: --ahora solo vale a ±300 s del reloj
 
     def tearDown(self):
+        mp.ar.reloj = self._reloj
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def cfg(self, c):
@@ -539,7 +542,7 @@ class RequestCLI(unittest.TestCase):
             json.dump(c, f)
 
     def req(self, *extra):
-        return subprocess.run([sys.executable, "-c", RELOJ_FIJO_MP, fmt(NB), "--home", self.home, "request", "--politica", self.fp,
+        return subprocess.run([sys.executable, "-c", RELOJ_FIJO_MP, fmt(NB - 30 * MIN), "--home", self.home, "request", "--politica", self.fp,
                                "--aprobacion", self.fc, "--ahora", fmt(NB - 30 * MIN), *extra],
                               capture_output=True, text=True)
 
