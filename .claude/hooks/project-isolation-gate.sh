@@ -51,6 +51,7 @@ ti = data.get("tool_input")
 if not isinstance(ti, dict):
     sys.exit(0)
 root = os.path.realpath(os.path.join(ws, "projects"))
+lexroot = os.path.join(ws, "projects")
 seen = []
 for key in ("file_path", "filePath", "path", "notebook_path"):
     v = ti.get(key)
@@ -58,13 +59,16 @@ for key in ("file_path", "filePath", "path", "notebook_path"):
         continue
     v = v.replace("\\", "/")
     joined = v if os.path.isabs(v) else os.path.join(ws, v)
-    real = os.path.realpath(joined)
-    rel = os.path.relpath(real, root)
-    if rel == "." or rel == ".." or rel.startswith("../"):
-        continue
-    name = rel.split("/")[0]
-    if name not in (active, "savia-web") and name not in seen:
-        seen.append(name)
+    # Dos vistas: la normalizada lexicamente (../ sin seguir enlaces: atrapa un
+    # proyecto ajeno que sea symlink hacia fuera del workspace) y la real.
+    for cand, base in ((os.path.normpath(joined), lexroot),
+                       (os.path.realpath(joined), root)):
+        rel = os.path.relpath(cand, base)
+        if rel == "." or rel == ".." or rel.startswith("../"):
+            continue
+        name = rel.split("/")[0]
+        if name not in (active, "savia-web") and name not in seen:
+            seen.append(name)
 for n in seen:
     print(n)
 ' "$WORKSPACE" "$ACTIVE" 2>/dev/null) || fail_closed "no se pudo evaluar la entrada (python3 ausente o error)"

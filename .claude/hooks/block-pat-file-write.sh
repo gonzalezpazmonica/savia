@@ -176,20 +176,27 @@ _content_has_credential() {
   printf '%s' "$content" | grep -Eq "$_CONTENT_CRED_RE"
 }
 
-# ── Main logic ────────────────────────────────────────────────────────────────
+# Exception de contenido, estrecha: solo tests/ y *.bats pueden llevar valores
+# de ejemplo. Las excepciones de NOMBRE (docs/, *test-*) no aplican al contenido:
+# docs/ es publico y *test-* casa con latest-notes.txt o contest-x.md.
+_is_content_exempt() {
+  local lower
+  lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+  case "$lower" in
+    tests/*|*/tests/*|*.bats) return 0 ;;
+  esac
+  return 1
+}
 
-# Exception: test/docs paths always allowed
-if _is_exception "$INPUT_PATH"; then
-  exit 0
-fi
+# ── Main logic ────────────────────────────────────────────────────────────────
 
 # Exception: gitignored paths allowed (credentials live there by design)
 if _is_gitignored "$INPUT_PATH"; then
   exit 0
 fi
 
-# Check for sensitive filename patterns
-if _is_sensitive_path "$INPUT_PATH"; then
+# Check for sensitive filename patterns (con sus excepciones de nombre)
+if ! _is_exception "$INPUT_PATH" && _is_sensitive_path "$INPUT_PATH"; then
   cat >&2 <<EOF
 BLOCK [SPEC-SE-036 Slice 3]: write to sensitive credential path rejected.
   Path  : ${INPUT_PATH}
@@ -202,7 +209,7 @@ EOF
 fi
 
 # Check the written content for credential-shaped strings
-if _content_has_credential "$INPUT_CONTENT"; then
+if ! _is_content_exempt "$INPUT_PATH" && _content_has_credential "$INPUT_CONTENT"; then
   cat >&2 <<EOF
 BLOCK [SPEC-SE-036 Slice 3]: credential-shaped content in a versioned path rejected.
   Path  : ${INPUT_PATH}
