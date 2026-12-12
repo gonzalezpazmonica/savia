@@ -371,3 +371,48 @@ teardown() {
   run bash "$SCRIPT"
   [ "$status" -eq 1 ]
 }
+
+# ── Rediseño r3 (2026-12-12): enumeración de tipos de entrada staged ──
+# Entradas posibles en el índice: 100644/100755 (blob), 120000 (symlink, su
+# blob es el destino) y 160000 (gitlink: un commit de otro repo, sin blob).
+
+@test "pii-gate: staged submodule pointer (gitlink 160000) does not block" {
+  export PII_CHECK_ENABLED=true
+  git update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,sub
+  [[ "$(git ls-files -s -- sub)" == 160000* ]]
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"fail-closed"* ]]
+}
+
+@test "pii-gate: gitlink next to a file with PII still detects the PII" {
+  export PII_CHECK_ENABLED=true
+  git update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,sub
+  printf "a: alice@realcompany.org\n" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Email"* ]]
+}
+
+@test "pii-gate: gitlink next to an unreadable regular blob still fails closed" {
+  export PII_CHECK_ENABLED=true
+  git update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,sub
+  echo "clean" > test.txt
+  git add test.txt
+  blob=$(git rev-parse :test.txt)
+  chmod u+w ".git/objects/${blob:0:2}/${blob:2}"
+  echo garbage > ".git/objects/${blob:0:2}/${blob:2}"
+  run bash "$SCRIPT"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"fail-closed"* ]]
+}
+
+@test "pii-gate: git@ at a non-forge host is still an email" {
+  export PII_CHECK_ENABLED=true
+  printf "remote: git@myhost.com\n" > test.txt
+  git add test.txt
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Email"* ]]
+}
