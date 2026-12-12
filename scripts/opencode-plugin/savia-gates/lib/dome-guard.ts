@@ -994,7 +994,9 @@ const outputs = (c: Cmd) => c.redirs.some((r) => (r.kind === "out" || r.kind ===
 function writes(script: Cmd[]): boolean {
   return script.some((c) => {
     const prog = c.words.length > 0 ? literal(c.words[0]) : null
-    const dynamic = c.words.some((w) => literal(w) === null)
+    // Un lector conocido con argumentos dinámicos (`tail -n 5 "$f"`) no escribe: sin redirección no hay
+    // escritura que afirmar (la orden se pregunta igual, con el aviso de desconocida).
+    const dynamic = c.words.some((w) => literal(w) === null) && !(prog !== null && READ_ONLY.has(baseName(prog)))
     return outputs(c) || dynamic || prog === null || WRITERS.has(baseName(prog)) || WRAPPERS.has(baseName(prog))
   })
 }
