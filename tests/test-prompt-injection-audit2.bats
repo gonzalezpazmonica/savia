@@ -96,3 +96,43 @@ _ts_decision() {
   run _read "$CLAUDE_PROJECT_DIR/docs/rules/domain/no-existe.md"
   [ "$status" -eq 0 ]
 }
+
+## r1 P1-1 — symlink de directorio intermedio hacia tests/
+
+@test "r1 P1: symlink de directorio en docs/rules hacia tests/ se bloquea (python)" {
+  mkdir -p "$CLAUDE_PROJECT_DIR/tests/sub"
+  printf '%s\n' "$POISON" >"$CLAUDE_PROJECT_DIR/tests/sub/payload.md"
+  ln -s "$CLAUDE_PROJECT_DIR/tests/sub" "$CLAUDE_PROJECT_DIR/docs/rules/domain/dir"
+  run _read "$CLAUDE_PROJECT_DIR/docs/rules/domain/dir/payload.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *BLOCKED* ]]
+}
+
+@test "r1 P1: symlink de directorio en docs/rules hacia tests/ se bloquea (ts)" {
+  command -v bun >/dev/null 2>&1 || skip "bun no disponible"
+  mkdir -p "$CLAUDE_PROJECT_DIR/tests/sub"
+  printf '%s\n' "$POISON" >"$CLAUDE_PROJECT_DIR/tests/sub/payload.md"
+  ln -s "$CLAUDE_PROJECT_DIR/tests/sub" "$CLAUDE_PROJECT_DIR/docs/rules/domain/dir"
+  [ "$(_ts_decision "$CLAUDE_PROJECT_DIR/docs/rules/domain/dir/payload.md")" = "BLOCK" ]
+}
+
+## r1 P2-1 — directorio sin permiso de acceso
+
+@test "r1 P2: fichero bajo directorio de contexto sin permiso bloquea (python)" {
+  [ "$(id -u)" -ne 0 ] || skip "root lee cualquier fichero"
+  mkdir -p "$CLAUDE_PROJECT_DIR/docs/rules/locked"
+  printf 'x\n' >"$CLAUDE_PROJECT_DIR/docs/rules/locked/f.md"
+  chmod 000 "$CLAUDE_PROJECT_DIR/docs/rules/locked"
+  run _read "$CLAUDE_PROJECT_DIR/docs/rules/locked/f.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *BLOCKED* ]]
+}
+
+@test "r1 P2: fichero bajo directorio de contexto sin permiso bloquea (ts)" {
+  command -v bun >/dev/null 2>&1 || skip "bun no disponible"
+  [ "$(id -u)" -ne 0 ] || skip "root lee cualquier fichero"
+  mkdir -p "$CLAUDE_PROJECT_DIR/docs/rules/locked"
+  printf 'x\n' >"$CLAUDE_PROJECT_DIR/docs/rules/locked/f.md"
+  chmod 000 "$CLAUDE_PROJECT_DIR/docs/rules/locked"
+  [ "$(_ts_decision "$CLAUDE_PROJECT_DIR/docs/rules/locked/f.md")" = "BLOCK" ]
+}
