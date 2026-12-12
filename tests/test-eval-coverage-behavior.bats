@@ -133,7 +133,7 @@ gate_root() { # $1 = contenido del JSON de la matriz
   printf 'import sys\nsys.exit(0)\n' > "$G/scripts/constitutional-coverage.py"
   printf 'import sys, os\nopen(os.path.join(sys.argv[2], "output", "eval-coverage-matrix.json"), "w").write(%s)\n' \
     "$(python3 -c 'import sys; print(repr(sys.argv[1]))' "$1")" > "$G/scripts/eval-coverage-matrix.py"
-  : > "$G/scripts/coherence-gate-policy.yaml"
+  cp "$REPO_ROOT/scripts/coherence-gate-policy.yaml" "$G/scripts/"
 }
 
 @test "gate: cobertura solo de definicion no da PASS (fail honesto) e informa el numero real" {
