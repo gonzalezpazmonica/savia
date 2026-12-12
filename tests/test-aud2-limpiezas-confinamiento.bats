@@ -113,6 +113,46 @@ setup() {
   [ ! -e "$T/fuera/nuevo" ]
 }
 
+# --- r2 P1-A: ".." tras un componente inexistente no puede saltarse el confinamiento ---
+
+@test "memory-prune --apply: --tombstone con .. tras componente inexistente se rechaza (r2 P1)" {
+  mkdir -p "$T/ws/output"
+  printf '{"id":"a","confidence":0.1,"ts":"2000-01-01T00:00:00Z"}\n' > "$T/ws/output/.memory-store.jsonl"
+  run env PROJECT_ROOT="$T/ws" SAVIA_TEST_MODE=true bash "$REPO_ROOT/scripts/memory-prune.sh" --apply --confidence-threshold 1 --age-days 0 --tombstone "$T/ws/nx/../../fuera2/tomb.jsonl"
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/fuera2" ]
+}
+
+@test "memory-prune --apply: --store con .. se rechaza (r2 P1)" {
+  mkdir -p "$T/ws/output" "$T/fuera2"
+  printf '{"id":"a"}\n' > "$T/fuera2/store.jsonl"
+  run env PROJECT_ROOT="$T/ws" SAVIA_TEST_MODE=true bash "$REPO_ROOT/scripts/memory-prune.sh" --apply --store "$T/ws/nx/../../fuera2/store.jsonl"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$T/fuera2/store.jsonl")" = '{"id":"a"}' ]
+}
+
+# --- r2 P1-B: discard-log.jsonl y .discarded no pueden ser symlinks ---
+
+@test "dev-session-discard: discard-log.jsonl symlink se rechaza sin escribir fuera (r2 P1)" {
+  mkdir -p "$T/ws/.claude/sessions" "$T/ws/output/dev-sessions/s1"
+  echo '{}' > "$T/ws/output/dev-sessions/s1/state.json"
+  : > "$T/victima.txt"
+  ln -s "$T/victima.txt" "$T/ws/output/dev-sessions/discard-log.jsonl"
+  run env CLAUDE_PROJECT_DIR="$T/ws" bash "$REPO_ROOT/scripts/dev-session-discard.sh" s1 x
+  [ "$status" -ne 0 ]
+  [ ! -s "$T/victima.txt" ]
+}
+
+@test "dev-session-discard: state.json.discarded symlink se rechaza (r2 P1)" {
+  mkdir -p "$T/ws/.claude/sessions" "$T/ws/output/dev-sessions/s1"
+  echo '{}' > "$T/ws/output/dev-sessions/s1/state.json"
+  : > "$T/victima2.txt"
+  ln -s "$T/victima2.txt" "$T/ws/output/dev-sessions/s1/state.json.discarded"
+  run env CLAUDE_PROJECT_DIR="$T/ws" bash "$REPO_ROOT/scripts/dev-session-discard.sh" s1 x
+  [ "$status" -ne 0 ]
+  [ ! -s "$T/victima2.txt" ]
+}
+
 # --- P1.4 memory-prune ---
 
 @test "memory-prune --apply: store symlink se rechaza sin tocar el destino" {
@@ -158,10 +198,17 @@ setup() {
   [ -f "$T/fuera/.session-pids-z.json" ]
 }
 
+@test "session-cleanup cleanup: output ajeno al repo no se borra (r2 P2)" {
+  mkdir -p "$T/repo/output" "$T/otro/output"
+  echo '{"pids":[]}' > "$T/otro/output/.session-pids-z.json"
+  run env PROJECT_ROOT="$T/repo" SAVIA_PIDS_FILE="$T/otro/output/.session-pids-z.json" bash "$REPO_ROOT/scripts/session-cleanup.sh" cleanup
+  [ -f "$T/otro/output/.session-pids-z.json" ]
+}
+
 @test "session-cleanup cleanup: pids propio en output/ si se borra" {
   mkdir -p "$T/output"
   echo '{"pids":[]}' > "$T/output/.session-pids-ok.json"
-  run env SAVIA_PIDS_FILE="$T/output/.session-pids-ok.json" bash "$REPO_ROOT/scripts/session-cleanup.sh" cleanup
+  run env PROJECT_ROOT="$T" SAVIA_PIDS_FILE="$T/output/.session-pids-ok.json" bash "$REPO_ROOT/scripts/session-cleanup.sh" cleanup
   [ ! -e "$T/output/.session-pids-ok.json" ]
 }
 
