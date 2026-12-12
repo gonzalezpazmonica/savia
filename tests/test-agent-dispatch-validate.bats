@@ -163,7 +163,7 @@ teardown() { cd /; }
 
 # ── Isolation ─────────────────────────────────────────────
 
-@test "isolation: exit codes are {0, 2} only (never 1)" {
+@test "isolation: entrada vacía y prompt prohibido salen con 2 exacto (nunca 0 ni 1)" {
   run bash "$HOOK" <<< ""
   [ "$status" -eq 2 ]
   run bash "$HOOK" <<< '{"tool_name":"Task","tool_input":{"prompt":"modifica CHANGELOG"}}'

@@ -113,7 +113,7 @@ assert d['depth'] == 0
 }
 @test "malformed JSON bloquea también en perfil standard sin variable de profundidad" {
   unset SAVIA_DELEGATION_DEPTH
-  run bash -c "echo '{rota' | bash '$HOOK'" 2>&1
+  run bash -c "echo '{rota' | SAVIA_HOOK_PROFILE=standard bash '$HOOK'" 2>&1
   [[ "$status" -eq 2 ]]
 }
 @test "no SAVIA_DELEGATION_DEPTH defaults to 0 (allowed)" {
