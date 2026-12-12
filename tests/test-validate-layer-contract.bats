@@ -196,6 +196,12 @@ assert 'properties' in s
   [[ "$output" != *"Layer contract OK"* ]]
 }
 
+@test "audit r1: una ruta existente y otra inexistente falla con exit 2" {
+  run bash "$SCRIPT" README.md scripts/no-existe-audit.sh
+  [[ "$status" -eq 2 ]]
+  [[ "$output" != *"Layer contract OK"* ]]
+}
+
 @test "audit: fichero explícito existente fuera de Core sigue dando OK" {
   run bash "$SCRIPT" README.md
   [[ "$status" -eq 0 ]]

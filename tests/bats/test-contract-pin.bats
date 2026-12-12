@@ -554,6 +554,56 @@ pin_two_versions() {
   [ "$status" -ne 0 ]
 }
 
+@test "audit r1: additive-check rechaza claves duplicadas con BOM UTF-8" {
+  printf '\xEF\xBB\xBF{"policy":"deny","policy":"allow"}\n' > "$FIXTURES/bom-dup.json"
+  printf '{"policy":"allow","new":true}\n' > "$FIXTURES/n.json"
+  run "$PIN" additive-check --base "$FIXTURES/bom-dup.json" --new "$FIXTURES/n.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+}
+
+@test "audit r1: additive-check rechaza raíz array con BOM en ambos lados" {
+  printf '\xEF\xBB\xBF[1]\n' > "$FIXTURES/bom-arr.json"
+  printf '\xEF\xBB\xBF[1,2]\n' > "$FIXTURES/bom-arr2.json"
+  run "$PIN" additive-check --base "$FIXTURES/bom-arr.json" --new "$FIXTURES/bom-arr2.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+}
+
+@test "audit r1: additive-check rechaza varios documentos JSON en un fichero" {
+  printf '{"a":1}\n{"a":2,"a":3}\n' > "$FIXTURES/multi.json"
+  printf '{"a":1,"b":2}\n' > "$FIXTURES/n.json"
+  run "$PIN" additive-check --base "$FIXTURES/multi.json" --new "$FIXTURES/n.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+  run "$PIN" additive-check --base "$FIXTURES/n.json" --new "$FIXTURES/multi.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+}
+
+@test "audit r1: additive-check acepta un objeto válido con BOM" {
+  printf '\xEF\xBB\xBF{"a":1}\n' > "$FIXTURES/bom-ok.json"
+  printf '{"a":1,"b":2}\n' > "$FIXTURES/n.json"
+  run "$PIN" additive-check --base "$FIXTURES/bom-ok.json" --new "$FIXTURES/n.json"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ADITIVO"* ]]
+}
+
+@test "audit r1: check --path rechaza otra ruta aunque realpath no admita -m (macOS)" {
+  mkdir -p "$FIXTURES/shim"
+  cat > "$FIXTURES/shim/realpath" <<'SH'
+#!/bin/bash
+for a in "$@"; do [ "$a" = "-m" ] && exit 1; done
+exec /usr/bin/realpath "$@"
+SH
+  chmod +x "$FIXTURES/shim/realpath"
+  "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
+  cp "$FIXTURES/contract-v1.json" "$FIXTURES/decoy.json"
+  PATH="$FIXTURES/shim:$PATH" run "$PIN" check c1 --path "$FIXTURES/decoy.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"OK"* ]]
+}
+
 @test "audit: el escenario AC-5 con dos contratos pinea ambos de verdad" {
   printf '{"base": true}\n' > "$FIXTURES/base.json"
   "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
