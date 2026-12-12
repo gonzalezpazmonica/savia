@@ -140,6 +140,10 @@ pkg_key() {
   # shellcheck disable=SC2206
   local comps=($d)
   for c in "${comps[@]}"; do
+    # Proyecto de test de .NET (Proj.Tests, Proj.Api.UnitTests) -> su proyecto base.
+    if [[ "${c,,}" =~ ^(.+)\.((unit|integration|e2e)?tests?|specs?)$ ]]; then
+      c="${c:0:${#BASH_REMATCH[1]}}"
+    fi
     case "${c,,}" in
       ""|.|src|source|lib|app|main|test|tests|__tests__|spec|specs|unit|integration|e2e) ;;
       *) keep+=("$c") ;;
@@ -170,7 +174,7 @@ TESTS_FOUND=""
 while IFS= read -r CAND; do
   [ -z "$CAND" ] && continue
   T_KEY=$(pkg_key "$(rel_dir "$(dirname "$CAND")" "$PROJECT_ROOT")")
-  if [ -z "$T_KEY" ] || [ "$T_KEY" = "$SRC_KEY" ] || [[ "$SRC_KEY" == */"$T_KEY" ]] || [[ "$T_KEY" == */"$SRC_KEY" && -n "$SRC_KEY" ]]; then
+  if [ -z "$T_KEY" ] || [ "$T_KEY" = "$SRC_KEY" ] || [[ "$SRC_KEY" == */"$T_KEY" ]]; then
     TESTS_FOUND="$CAND"
     break
   fi
