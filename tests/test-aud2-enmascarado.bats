@@ -195,3 +195,53 @@ PY
   run python3 -I "$T/t2.py" "$REPO_ROOT/scripts/savia-shield-daemon.py"
   [ "$status" -eq 0 ]
 }
+
+# --- Ronda 3 (rediseño): la exclusión es por igualdad exacta y solo para tipos del NER ---
+
+@test "daemon mask: un nombre real que es parte de un sustituto (Alice) sigue siendo residuo" {
+  { ner_sim_py; cat <<'PY'
+NAMES[:] = ["Alice Chen", "Alice"]
+r = d.mask("Maria Lopez y Alice firmaron")
+assert r["masked"] == "Alice Chen y Alice firmaron", r
+assert r["safe"] is False, r
+assert r["residual"] == ["PERSON"], r
+PY
+  } > "$T/t3.py"
+  run python3 -I "$T/t3.py" "$REPO_ROOT/scripts/savia-shield-daemon.py"
+  [ "$status" -eq 0 ]
+}
+
+@test "daemon mask: un apellido real que es parte de un sustituto (Chen) sigue siendo residuo" {
+  { ner_sim_py; cat <<'PY'
+NAMES[:] = ["Alice Chen", "Chen,"]
+d.ner.analyze_orig = d.ner.analyze
+class N2:
+    def analyze(self, text, language, score_threshold):
+        out = []
+        i = text.find("con Chen") + 4
+        out.append(R(0, len("Alice Chen")))
+        out.append(R(i, i + len("Chen")))
+        return out
+d.ner = N2()
+r = d.mask("Maria Lopez habló con Chen, el proveedor")
+assert r["masked"] == "Alice Chen habló con Chen, el proveedor", r
+assert r["safe"] is False, r
+assert r["residual"] == ["PERSON"], r
+PY
+  } > "$T/t4.py"
+  run python3 -I "$T/t4.py" "$REPO_ROOT/scripts/savia-shield-daemon.py"
+  [ "$status" -eq 0 ]
+}
+
+@test "daemon mask: un hallazgo no NER cuyo texto coincide con un sustituto no se descarta" {
+  { ner_sim_py; cat <<'PY'
+d.scan = lambda text: {"entities": [
+    {"type": "CREDENTIAL", "text": "Alice Chen", "action": "BLOCK"}]}
+r = d.mask("Maria Lopez cerró el sprint")
+assert r["safe"] is False, r
+assert r["residual"] == ["CREDENTIAL"], r
+PY
+  } > "$T/t5.py"
+  run python3 -I "$T/t5.py" "$REPO_ROOT/scripts/savia-shield-daemon.py"
+  [ "$status" -eq 0 ]
+}
