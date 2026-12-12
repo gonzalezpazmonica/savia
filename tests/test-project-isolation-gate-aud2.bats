@@ -45,6 +45,7 @@ teardown() {
 @test "AUD: JSON roto sin ruta literal reconocible con proyecto activo → BLOQUEA (fail-closed)" {
   run bash -c "printf '%s' '{\"tool_input\":{\"file_path\":' | bash '$HOOK'"
   [ "$status" -eq 2 ]
+  [[ "$output" == *"Fail-closed"* ]]
 }
 
 @test "AUD: JSON valido sin ruta evaluable sigue permitido" {
