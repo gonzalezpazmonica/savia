@@ -7,6 +7,8 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STORE_FILE="${PROJECT_ROOT:-$(dirname "$SCRIPT_DIR")}/output/.memory-store.jsonl"
 IDX_FILE="${HOME:-/tmp}/.savia-memory/auto/MEMORY.md"
+# Mismo saneamiento que _update_memory_index (memory-store.sh).
+source "$SCRIPT_DIR/memory-index-sanitize.sh"
 
 [[ ! -f "$STORE_FILE" ]] && { echo "No store found at $STORE_FILE" >&2; exit 1; }
 [[ ! -f "$IDX_FILE" ]] && { echo "No index found at $IDX_FILE" >&2; exit 1; }
@@ -19,6 +21,7 @@ ENTRIES=$(grep -oP '"topic_key":"[^"]*"|"type":"[^"]*"|"title":"[^"]*"' "$STORE_
     tp=$(echo "$line" | grep -oP '"type":"\K[^"]*')
     ti=$(echo "$line" | grep -oP '"title":"\K[^"]*')
     [[ -z "$tk" ]] && continue
+    tp=$(_strip_index_ctrl "$tp"); ti=$(_strip_index_ctrl "$ti"); tk=$(_strip_index_ctrl "$tk")
     entry="- ${tp}: ${ti} [${tk}]"
     echo "${entry:0:150}"
   done | sort -u)
