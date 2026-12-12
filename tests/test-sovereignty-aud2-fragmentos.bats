@@ -230,3 +230,77 @@ run_ts_edit() {  # run_ts_edit <ruta> <old> <new>
   run pat "$P/docs/enlace/secrets_pat.txt"
   [ "$status" -eq 2 ]
 }
+
+# --- Revisión r2: Edit que BORRA el separador recompone el secreto ---
+
+run_ts_edit_del() {  # run_ts_edit_del <ruta> <old>  (newString vacío)
+  "$BUN_BIN" -e "
+    const { dataSovereigntyGate } = await import('$TS_GATE');
+    try { await dataSovereigntyGate({ tool: 'edit' }, { args: { filePath: process.argv[1], oldString: process.argv[2], newString: '' } }); console.log('PERMITE') }
+    catch { console.log('BLOQUEA') }
+  " "$1" "$2" 2>/dev/null
+}
+
+largo() {  # secreto de 88+ caracteres partido en dos bloques
+  SECRETO_L="N3: informe clínico sintético con datos de contacto añadidos, paciente ficticio. ok"
+  B64L="$(printf '%s' "$SECRETO_L" | base64 -w0)"
+  LA="${B64L:0:60}"
+  LB="${B64L:60}"
+}
+
+@test "gate bash r2: Edit que borra el separador y recompone el secreto (49 caracteres) se bloquea" {
+  printf '%s--%s' "$FRAG_A" "$FRAG_B" > "$P/docs/d1.md"
+  run gate_edit "$P/docs/d1.md" "--" ""
+  [ "$status" -eq 2 ]
+}
+
+@test "gate bash r2: Edit que borra el separador y recompone un secreto largo se bloquea" {
+  largo
+  printf '%s--%s' "$LA" "$LB" > "$P/docs/d2.md"
+  run gate_edit "$P/docs/d2.md" "--" ""
+  [ "$status" -eq 2 ]
+}
+
+@test "gate bash r2: Edit de borrado inocuo se permite" {
+  printf 'uno--dos' > "$P/docs/d3.md"
+  run gate_edit "$P/docs/d3.md" "--" ""
+  [ "$status" -eq 0 ]
+}
+
+@test "gate TS r2: Edit que borra el separador y recompone un secreto largo se bloquea" {
+  [ -x "$BUN_BIN" ] || skip "bun no disponible"
+  largo
+  printf '%s--%s' "$LA" "$LB" > "$P/docs/td2.md"
+  [ "$(run_ts_edit_del "$P/docs/td2.md" "--")" = "BLOQUEA" ]
+}
+
+@test "gate TS r2: Edit que borra el separador y recompone el secreto (49 caracteres) se bloquea" {
+  [ -x "$BUN_BIN" ] || skip "bun no disponible"
+  printf '%s--%s' "$FRAG_A" "$FRAG_B" > "$P/docs/td1.md"
+  [ "$(run_ts_edit_del "$P/docs/td1.md" "--")" = "BLOQUEA" ]
+}
+
+@test "gate TS r2: Edit de borrado inocuo se permite" {
+  [ -x "$BUN_BIN" ] || skip "bun no disponible"
+  printf 'uno--dos' > "$P/docs/td3.md"
+  [ "$(run_ts_edit_del "$P/docs/td3.md" "--")" = "PERMITE" ]
+}
+
+# --- Revisión r2 P2: coste con replace_all sobre un fichero grande ---
+
+@test "gate bash r2: replace_all con 190 apariciones sobre 6 MB termina muy por debajo del timeout del hook" {
+  python3 - "$P/docs/big.md" <<'PY'
+import sys
+bloque = "linea inocua de relleno sin nada sensible " * 300 + "\n"
+partes = []
+for i in range(480):
+    partes.append(bloque)
+    if i % 2 == 0 and i < 380:
+        partes.append("MARCA\n")
+open(sys.argv[1], "w").write("".join(partes))
+PY
+  inicio=$SECONDS
+  run gate_edit "$P/docs/big.md" "MARCA" "titulo" true
+  [ "$status" -eq 0 ]
+  [ "$((SECONDS - inicio))" -le 8 ]
+}
