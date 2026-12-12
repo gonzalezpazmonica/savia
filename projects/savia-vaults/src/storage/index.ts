@@ -5,6 +5,7 @@ import { simpleGit } from 'simple-git';
 import YAML from 'yaml';
 import type { VaultConfig, Note, Receipt, VaultStats, CommitEntry, Frontmatter } from '../types.js';
 import { signContent, VaultSecurity } from '../security/index.js';
+import { writeContainedFile } from '../security/safe-fs.js';
 import { fileClassification, fileOutOfLevel, fileVerdict, isMarkdown, parseClassification, verdictOf } from './note-level.js';
 
 /** Nota ausente, fuera de nivel o en cuarentena: una sola causa visible para no revelar existencia (SE-485 R3). */
@@ -89,7 +90,7 @@ export class VaultStorage {
     if (existing === 'out-of-level') throw new Error('POLICY_DENIED: en esa ruta hay una nota de nivel superior al de la cúpula');
     const dir = path.dirname(fullPath);
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(fullPath, content);
+    writeContainedFile(this.config.path, fullPath, content);
 
     const hash = crypto.createHash('sha256').update(content).digest('hex');
     const signature = signContent(content);

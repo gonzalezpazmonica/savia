@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { readContainedFile } from '../security/safe-fs.js';
 import { chunkMarkdown } from './chunker.js';
 import type { Embedder } from './embedder.js';
 import { FlatVectorStore, domeDir, ensureSafeHome, gcGeneration, generationId, readActive, writeActive } from './store.js';
@@ -20,11 +21,14 @@ export interface IndexableFile { path: string; mtimeMs: number; size: number }
 export function listIndexable(vaultPath: string): IndexableFile[] {
   const out: IndexableFile[] = [];
   const walk = (rel: string) => {
+    // Auditoría Codex P2: un recorrido incompleto no se publica (se leería como borrados masivos).
+    // Solo un directorio desaparecido a mitad de recorrido (ENOENT bajo la raíz) se omite.
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(path.join(vaultPath, rel), { withFileTypes: true });
-    } catch {
-      return;
+    } catch (e) {
+      if (rel && (e as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw e;
     }
     for (const e of entries) {
       if (e.name.startsWith('.')) continue;
@@ -32,7 +36,11 @@ export function listIndexable(vaultPath: string): IndexableFile[] {
       if (e.isDirectory()) {
         if (!SKIP_DIRS.has(e.name)) walk(relPath);
       } else if (e.isFile() && e.name.toLowerCase().endsWith('.md')) {
-        const st = fs.statSync(path.join(vaultPath, relPath));
+        let st: fs.Stats;
+        try { st = fs.statSync(path.join(vaultPath, relPath)); } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue; // borrado durante el recorrido
+          throw e;
+        }
         if (st.size <= RAG_LIMITS.maxFileBytes) out.push({ path: relPath, mtimeMs: st.mtimeMs, size: st.size });
       }
     }
@@ -236,7 +244,10 @@ export class RagIndexer {
           else report.docs.unchanged++;
           continue;
         }
-        const buf = fs.readFileSync(path.join(this.o.vaultPath, f.path));
+        // Auditoría Codex P1: sin seguir enlaces ni salir de la cúpula; un fichero que ya no es
+        // una nota normal (borrado, enlace) se omite en esta generación.
+        let buf: Buffer;
+        try { buf = readContainedFile(this.o.vaultPath, f.path); } catch { continue; }
         const hash = sha256(buf);
         const raw = buf.toString('utf-8');
         // R2: clasificación explícita no interpretable ⇒ cuarentena (no se indexa en ninguna cúpula).

@@ -15,7 +15,7 @@ export interface ParsedClassification { kind: ClassificationKind; level?: NoteLe
 /** Códigos de diagnóstico estables (sin contenido de la nota). */
 export type QuarantineCode =
   | 'yaml-unparsable' | 'yaml-not-map' | 'non-string' | 'empty-value'
-  | 'forbidden-char' | 'duplicate-key' | 'unknown-level';
+  | 'forbidden-char' | 'duplicate-key' | 'unknown-level' | 'symlink';
 
 /** Sube si cambian las reglas de clasificación: el indexador reevalúa las notas reutilizadas. */
 export const CLASSIFICATION_RULES = 2;
@@ -120,6 +120,12 @@ export function contentOutOfLevel(relPath: string, raw: string, domeLevel: strin
   return verdictOf(parseClassification(relPath, raw), domeLevel) !== 'serve';
 }
 
+/** Lee sin seguir enlaces en el último tramo (la carrera lstat→read no abre un destino externo). */
+function readNoFollow(fullPath: string): Buffer {
+  const fd = fs.openSync(fullPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+  try { return fs.readFileSync(fd); } finally { fs.closeSync(fd); }
+}
+
 // Caché acotada por ruta; la clave incluye mtime, ctime y tamaño (R3).
 let cacheMax = 20_000;
 const cache = new Map<string, { key: string; cls: ParsedClassification }>();
@@ -128,13 +134,15 @@ const cache = new Map<string, { key: string; cls: ParsedClassification }>();
 export function fileClassification(fullPath: string, relPath: string): ParsedClassification | undefined {
   if (!MD.test(fullPath)) return undefined;
   let st: fs.Stats;
-  try { st = fs.statSync(fullPath); } catch { cache.delete(fullPath); return undefined; }
+  // Auditoría Codex P1: un enlace no se sigue (la clasificación del destino no es la de la nota).
+  try { st = fs.lstatSync(fullPath); } catch { cache.delete(fullPath); return undefined; }
+  if (st.isSymbolicLink()) { cache.delete(fullPath); return quarantine('UNPARSABLE', 'symlink'); }
   if (!st.isFile()) return undefined;
   const key = `${st.mtimeMs}:${st.ctimeMs}:${st.size}`;
   const hit = cache.get(fullPath);
   if (hit && hit.key === key) return hit.cls;
   let cls: ParsedClassification;
-  try { cls = parseClassification(relPath, fs.readFileSync(fullPath, 'utf-8')); } catch { cls = quarantine('UNPARSABLE', 'yaml-unparsable'); }
+  try { cls = parseClassification(relPath, readNoFollow(fullPath).toString('utf-8')); } catch { cls = quarantine('UNPARSABLE', 'yaml-unparsable'); }
   cache.delete(fullPath);
   while (cache.size >= cacheMax) cache.delete(cache.keys().next().value as string);
   cache.set(fullPath, { key, cls });

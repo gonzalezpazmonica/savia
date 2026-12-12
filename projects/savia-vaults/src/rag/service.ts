@@ -712,9 +712,10 @@ export class RagService {
         const before = hits.length;
         hits = hits.filter(h => h.source?.documentId || noteOk(h.path));
         revalidated += before - hits.length;
-        if (files) {
+        // Auditoría Codex P1: sin almacén activo no se puede comprobar la ACL: los hits de ficheros se descartan.
+        {
           const n = hits.length;
-          hits = hits.filter(h => !h.source?.documentId || canSee(h.source.documentId));
+          hits = hits.filter(h => !h.source?.documentId || (files !== undefined && canSee(h.source.documentId)));
           filtered += n - hits.length;
         }
         hits = hits.slice(0, opt.k);
