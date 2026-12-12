@@ -158,10 +158,11 @@ for entry in data.get("pids", []):
 PY
 
   # Solo se borra un fichero de pids propio, nunca un symlink ni una ruta ajena.
-  # ...y solo si su directorio canonico se llama output (confinamiento r1 P2).
+  # ...y solo si su directorio canonico es <repo>/output (confinamiento r1/r2 P2).
   _pdir="$(cd "$(dirname "$PIDS_FILE")" 2>/dev/null && pwd -P)" || _pdir=""
+  _odir="$(cd "${PROJECT_ROOT:-$PWD}/output" 2>/dev/null && pwd -P)" || _odir=""
   if [[ ! -L "$PIDS_FILE" && "$(basename "$PIDS_FILE")" == .session-pids-*.json \
-        && "$(basename "$_pdir")" == output ]]; then
+        && -n "$_pdir" && "$_pdir" == "$_odir" ]]; then
     rm -f "$PIDS_FILE"
   else
     echo "WARNING: PIDS_FILE no es un .session-pids-*.json regular; no se borra: $PIDS_FILE" >&2

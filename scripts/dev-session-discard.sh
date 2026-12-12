@@ -37,7 +37,7 @@ STATE_DIR="$DEV_SESSIONS_DIR/$SESSION_ID"
 STATE_FILE="$STATE_DIR/state.json"
 
 for _p in "$LOCK_FILE" "$STATE_DIR" "$STATE_FILE" "$SESSIONS_DIR" "$DEV_SESSIONS_DIR" \
-         "$BASE_DIR/output" "$BASE_DIR/.claude"; do
+         "$BASE_DIR/output" "$BASE_DIR/.claude" "$DISCARD_LOG" "${STATE_FILE}.discarded"; do
   if [[ -L "$_p" ]]; then
     echo "ERROR: symlink not allowed in session path: $_p"
     exit 1

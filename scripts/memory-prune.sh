@@ -73,6 +73,10 @@ for _p in "$STORE_FILE" "$TOMBSTONE_FILE"; do
   if [[ -L "$_p" ]]; then
     log "ERROR: symlink rechazado: $_p"; exit 2
   fi
+  # Un ".." tras un componente inexistente se resolveria despues, al crear el padre.
+  if [[ "/$_p/" == */../* ]]; then
+    log "ERROR: componente '..' rechazado: $_p"; exit 2
+  fi
   # Primer ancestro existente: el padre aun no creado se confina por su ancestro.
   _a="$(dirname "$_p")"
   while [[ ! -d "$_a" && "$_a" != "/" && "$_a" != "." ]]; do _a="$(dirname "$_a")"; done
