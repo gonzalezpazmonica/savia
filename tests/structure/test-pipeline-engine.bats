@@ -181,6 +181,58 @@ EOF
   [ "$status" -ne 0 ]
 }
 
+# ── Revisión ronda 1 ──
+
+@test "etapa dependiente de una etapa agent no ejecutada se salta" {
+  cat > "$TMPDIR_PE/d.yaml" <<EOF
+name: "t"
+stages:
+  - name: gate
+    agent: security-guardian
+  - name: deploy
+    command: "touch $TMPDIR_PE/DEPLOYED"
+    depends_on: [gate]
+EOF
+  mkdir -p "$TMPDIR_PE/cwd"
+  run bash -c "cd '$TMPDIR_PE/cwd' && echo '' | $ROOT/scripts/pipeline-engine.sh '$TMPDIR_PE/d.yaml'"
+  [ "$status" -ne 0 ]
+  [ ! -e "$TMPDIR_PE/DEPLOYED" ]
+  [[ "$output" == *"skipped"* ]]
+}
+
+@test "nombre de etapa entre comillas en el YAML se acepta" {
+  cat > "$TMPDIR_PE/qn.yaml" <<EOF
+name: "t"
+stages:
+  - name: "quoted"
+    command: "echo hi"
+EOF
+  mkdir -p "$TMPDIR_PE/cwd"
+  run bash -c "cd '$TMPDIR_PE/cwd' && echo '' | $ROOT/scripts/pipeline-engine.sh '$TMPDIR_PE/qn.yaml'"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"invalid stage name"* ]]
+}
+
+@test "el nombre del pipeline se muestra sin error de sed" {
+  mkdir -p "$TMPDIR_PE/cwd"
+  printf 'name: "Mi Pipeline"\nstages:\n  - name: a\n    command: "true"\n' > "$TMPDIR_PE/n.yaml"
+  run bash -c "cd '$TMPDIR_PE/cwd' && echo '' | $ROOT/scripts/pipeline-engine.sh '$TMPDIR_PE/n.yaml' --dry-run 2>&1"
+  [[ "$output" == *"Pipeline: Mi Pipeline"* ]]
+  [[ "$output" != *"sed:"* ]]
+}
+
+@test "el runner limpia el fichero temporal del comando ante una señal" {
+  grep -q "trap .*CMD_FILE.* EXIT" "$ROOT/scripts/pipeline-stage-runner.sh"
+}
+
+@test "la doc de pipeline-local-run menciona PIPELINE_ENV_ALLOW" {
+  grep -q "PIPELINE_ENV_ALLOW" "$ROOT/.claude/commands/pipeline-local-run.md"
+}
+
+@test "la lista base del lint no arrastra la entrada muerta del runner" {
+  ! grep -qF 'bash -c "$COMMAND"' "$ROOT/scripts/lint-dato-en-programa.baseline"
+}
+
 @test "safety headers: set -uo pipefail y bash -o pipefail interno" {
   grep -qE '^set -[a-z]*o pipefail' "$ROOT/scripts/pipeline-engine.sh"
   grep -q 'bash -o pipefail ' "$ROOT/scripts/pipeline-stage-runner.sh"
