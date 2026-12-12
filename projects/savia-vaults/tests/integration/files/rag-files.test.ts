@@ -52,6 +52,15 @@ describe('Savia Files en Savia RAG', () => {
     expect(hit?.heading).toMatch(/^inventario\.csv › fila 2/);
   });
 
+  it('auditoría Codex P1: con Files desactivado no se sirven hits de ficheros aún indexados', async () => {
+    await addText('reservado.txt', 'palabraclave reservada del zorzal');
+    expect((await search('zorzal')).some((h) => h.source)).toBe(true);
+    // Files se apaga pero el índice anterior sigue activo (sin sync en línea).
+    const off: RagDomeRef = { ...dome, files: { enabled: false }, rag: { enabled: true, model: 'h', inlineSyncBudget: 0 } };
+    const hits = await search('zorzal', service(off));
+    expect(hits.some((h) => h.source || h.path.startsWith('files/'))).toBe(false);
+  });
+
   it('las notas markdown siguen indexándose junto a los ficheros', async () => {
     await addText('a.txt', 'texto del fichero');
     const hits = await search('despliegues');
