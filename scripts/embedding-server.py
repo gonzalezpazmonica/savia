@@ -23,6 +23,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 PORT = int(os.environ.get("SAVIA_EMBED_PORT", "7331"))
 MODEL_NAME = os.environ.get("SAVIA_EMBED_MODEL", "all-MiniLM-L6-v2")
 
+MAX_BODY = 1 << 20  # 1 MiB
+MAX_TEXT = 100_000  # caracteres
+
 _model = None
 
 
@@ -53,14 +56,30 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path != "/embed":
             self._send(404, {"error": "not found"})
             return
-        length = int(self.headers.get("Content-Length", 0))
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except (TypeError, ValueError):
+            self._send(400, {"error": "invalid Content-Length"})
+            return
+        if length < 0:
+            self._send(400, {"error": "invalid Content-Length"})
+            return
+        if length > MAX_BODY:
+            self._send(413, {"error": "body too large"})
+            return
         body = self.rfile.read(length)
         try:
             data = json.loads(body)
         except ValueError:
             self._send(400, {"error": "invalid JSON"})
             return
-        text = data.get("text", "")
+        text = data.get("text", "") if isinstance(data, dict) else ""
+        if not isinstance(text, str):
+            self._send(400, {"error": "'text' must be a string"})
+            return
+        if len(text) > MAX_TEXT:
+            self._send(413, {"error": "text too long"})
+            return
         if not text:
             self._send(400, {"error": "missing 'text' field"})
             return

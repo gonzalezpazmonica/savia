@@ -62,17 +62,24 @@ DEFAULT_STORE = os.environ.get(
 )
 
 
+def _derived(store: str, tail: str) -> str:
+    """Ruta derivada: solo cambia el sufijo final; nunca puede coincidir con el almacén."""
+    if not store.endswith(".jsonl"):
+        raise ValueError(f"el almacén debe terminar en .jsonl: {store}")
+    return store[: -len(".jsonl")] + tail
+
+
 def _index_path(store: str) -> str:
     ext = ".faiss" if ANN_BACKEND == "faiss" else ".idx"
-    return store.replace(".jsonl", f"-index{ext}")
+    return _derived(store, f"-index{ext}")
 
 
 def _map_path(store: str) -> str:
-    return store.replace(".jsonl", "-index.map")
+    return _derived(store, "-index.map")
 
 
 def _npy_path(store: str) -> str:
-    return store.replace(".jsonl", "-index.npy")
+    return _derived(store, "-index.npy")
 
 
 def _load_jsonl(store: str) -> list[dict]:
@@ -123,6 +130,9 @@ def _compose_text(entry: dict) -> str:
 
 
 def cmd_rebuild(store: str) -> None:
+    if not store.endswith(".jsonl"):
+        print(f"Error: el almacén debe terminar en .jsonl: {store}", file=sys.stderr)
+        sys.exit(2)
     if LEVEL < 2:
         print("Error: deps not installed. Run:")
         print("  bash scripts/install-memory-deps.sh")
@@ -448,6 +458,10 @@ def main():
     parser.add_argument("--store", default=DEFAULT_STORE)
     parser.add_argument("--top", type=int, default=10)
     args = parser.parse_args()
+
+    if not args.store.endswith(".jsonl"):
+        print(f"Error: --store debe terminar en .jsonl: {args.store}", file=sys.stderr)
+        sys.exit(2)
 
     if args.command in ("rebuild", "build"):
         cmd_rebuild(args.store)
