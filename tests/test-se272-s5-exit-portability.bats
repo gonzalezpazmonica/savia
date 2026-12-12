@@ -398,6 +398,7 @@ make_fake_workspace() {
   WS="$TMPDIR/ws"
   mkdir -p "$WS/scripts" "$WS/output/agent-runs" "$WS/docs/specs"
   cp "$GENERATOR" "$WS/scripts/"
+  cp -r "$ROOT/scripts/lib" "$WS/scripts/"
   git -C "$WS" init -q 2>/dev/null
   echo '{"user":"x","tokens":1}' > "$WS/output/usage-log.jsonl"
   echo '{"session":"abc"}' > "$WS/output/session-registry.jsonl"

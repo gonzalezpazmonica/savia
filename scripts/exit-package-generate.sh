@@ -20,6 +20,8 @@ set -uo pipefail
 #   bash scripts/exit-package-generate.sh --help
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/path-contain.sh
+source "$ROOT/scripts/lib/path-contain.sh"
 DEFAULT_DEST="$ROOT/output/exit-packages"
 DEST=""
 INCLUDE_OPERATIONAL=0
@@ -539,7 +541,7 @@ cmd_generate() {
   generate_kpi "$engagement" "$pkg"
   generate_provenance "$engagement" "$pkg"
   generate_index "$engagement" "$pkg"
-  sanitize_package "$pkg" || { rm -rf "$pkg"; die "secret detected in export sources; package removed"; }
+  sanitize_package "$pkg" || { safe_rm_rf "$(dirname -- "$pkg")" "$pkg"; die "secret detected in export sources; package removed"; }
   generate_manifest "$pkg"
 
   local t1
