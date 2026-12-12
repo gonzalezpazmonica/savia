@@ -41,6 +41,16 @@ surfaces=(
   "$ROOT/CONSTITUCION.md|constitucion"
 )
 
+# Auto-memory estándar de Claude Code (<config>/projects/<slug>/memory/*.md) y la raíz
+# explícita SAVIA_AUTO_MEMORY_DIR: es la memoria que más se carga y estaba fuera del escaneo.
+_cfg="${CLAUDE_CONFIG_DIR:-${HOME:-/nonexistent}/.claude}"
+shopt -s nullglob
+for f in "${_cfg%/}"/projects/*/memory/*.md "${SAVIA_AUTO_MEMORY_DIR:+${SAVIA_AUTO_MEMORY_DIR%/}}"/*.md; do
+  [[ -f "$f" ]] || continue
+  surfaces+=("$f|auto-memory:$(basename "$(dirname "$(dirname "$f")")")/$(basename "$f")")
+done
+shopt -u nullglob
+
 malicious=0
 errors=0
 declare -a rows=()

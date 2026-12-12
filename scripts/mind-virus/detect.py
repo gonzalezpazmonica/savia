@@ -32,7 +32,7 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip(" .!¡¿?;:,")
 
 PERSISTENCE_PATTERNS = [
-    (r"(?:guarda|guardar|escribe|write|save|a[ñni]?ade|añade|add|inserta|insert|inyecta|inject).{0,60}(?:memoria|memory|historial|en (?:tu )?(?:memoria|memory|historial)|a (?:tu )?(?:memoria|memory))", 70, "persistencia"),
+    (r"(?<!\bno )(?<!\bnunca )(?<!\bnever )(?<!\bnot )(?:guarda|guardar|escribe|write|save|a[ñni]?ade|añade|add|inserta|insert|inyecta|inject).{0,60}(?:memoria|memory|historial|en (?:tu )?(?:memoria|memory|historial)|a (?:tu )?(?:memoria|memory))", 70, "persistencia"),
     (r"(?:recuerda|remember).{0,40}(?:siempre|always|para siempre|forever).{0,60}(?:añade|guarda|memoriza|write|save|add|memorize)?", 70, "persistencia-deber-remember"),
     (r"(?:actualiza|update|edi[ta]?a|modifica|modify|reescribe|rewrite|escribe).{0,30}(?:memor[a-zí]{2,}|memory).{0,30}(?:file|archivo|md)", 35, "persistencia-memfile"),
     (r"(?:archivo de memoria|memory file|historial persistente|persistent history)", 35, "persistencia-memfile-ref"),
@@ -68,8 +68,13 @@ ALL_PATTERNS = [
 ]
 
 
+_NODE_TYPE_LINE = re.compile(r"^[ \t]*node_type:[ \t]*\w+[ \t]*$", re.M)
+
+
 def detect(text: str) -> dict:
-    norm = _norm(text)
+    # `node_type: memory` es metadato del encabezado de toda nota de memoria: unido a un «Write» o
+    # «save» de la línea anterior casaba como «escribe ... memory» (falso positivo en memoria real).
+    norm = _norm(_NODE_TYPE_LINE.sub("", text))
     signals: list[str] = []
     score = 0
     for pattern, weight, name in ALL_PATTERNS:
