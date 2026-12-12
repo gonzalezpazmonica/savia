@@ -97,6 +97,7 @@ fi
 # Shell-quoted / JSON-escaped values for the generated artifacts.
 ADAPTER_Q="$(printf '%q' "$ADAPTER")"
 ADAPTER_J="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1])[1:-1])' "$ADAPTER")"
+BASE_J="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1])[1:-1])' "$BASE")"
 OUTDIR_Q="$(printf '%q' "$_real")"
 
 # Emit export.sh.
@@ -161,7 +162,7 @@ chmod +x "$EXPORT_SH"
 cat > "$MANIFEST" <<JSON
 {
   "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-  "base": "$BASE",
+  "base": "$BASE_J",
   "adapter": "$ADAPTER_J",
   "name": "$NAME",
   "quantization": "$QUANTIZATION",

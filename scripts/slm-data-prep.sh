@@ -52,14 +52,18 @@ print(text, end='')
 " "$input_file"
 }
 
-# Fail-closed confidentiality gate (only N1/N2 may enter a training set).
+# Confidentiality gate: excludes any level marked above N2 and any
+# unrecognised level. NOT fail-closed for unlabelled files: a file with no
+# declared level is allowed (project docs are local N4 by placement), so
+# only an explicit marker excludes. Open decision for the operator:
+# require an explicit N1/N2 label, add an allow-list/--allow-unlabelled,
+# or keep this and document the risk.
 # Exit 0 = allowed; 1 = excluded (N3/N4/N4b/N5 or unrecognised level).
-# A file with no declared level is allowed: project docs are local N4 by
-# placement, only an explicit marker excludes.
 _level_allowed() {
   python3 - "$1" <<'PYLVL'
 import re, sys
 head = open(sys.argv[1], errors='replace').read(4096)
+head = head.lstrip('﻿​ \t\r\n')
 m = re.match(r'---\s*\n(.*?)\n---', head, re.S)
 if not m:
     sys.exit(0)
