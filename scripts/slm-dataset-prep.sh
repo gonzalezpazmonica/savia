@@ -137,6 +137,17 @@ with open(input_path) as f:
         except json.JSONDecodeError:
             malformed += 1
 
+# Fail-closed confidentiality gate: only N1/N2 (or unlabelled) records pass.
+def _allowed(rec):
+    if not isinstance(rec, dict) or 'confidentiality' not in rec:
+        return True
+    return str(rec['confidentiality']).strip().upper() in ('N1', 'N2')
+
+_before = len(records)
+records = [r for r in records if _allowed(r)]
+if len(records) != _before:
+    sys.stderr.write(f"slm-dataset-prep: dropped {_before - len(records)} records above N2\n")
+
 if malformed > 0:
     sys.stderr.write(f"WARN: {malformed} malformed JSON lines skipped\n")
 

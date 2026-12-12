@@ -49,7 +49,34 @@ text = re.sub(r'\b\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}\b', '[CARD]', text)
 text = re.sub(r'AKIA[0-9A-Z]{16}', '[AWS_KEY]', text)
 text = re.sub(r'(Server|Host|Data Source)=[^;]+;[^;]*Password=[^;]+', '[CONNSTR]', text, flags=re.I)
 print(text, end='')
-" "$input_file" 2>/dev/null
+" "$input_file"
+}
+
+# Fail-closed confidentiality gate (only N1/N2 may enter a training set).
+# Exit 0 = allowed; 1 = excluded (N3/N4/N4b/N5 or unrecognised level).
+# A file with no declared level is allowed: project docs are local N4 by
+# placement, only an explicit marker excludes.
+_level_allowed() {
+  python3 - "$1" <<'PYLVL'
+import re, sys
+head = open(sys.argv[1], errors='replace').read(4096)
+m = re.match(r'---\s*\n(.*?)\n---', head, re.S)
+if not m:
+    sys.exit(0)
+lv = re.search(r'^confidentiality:\s*["\']?([^"\'\s#]+)', m.group(1), re.M | re.I)
+if not lv:
+    sys.exit(0)
+sys.exit(0 if lv.group(1).upper() in ('N1', 'N2') else 1)
+PYLVL
+}
+
+# Sanitize $1 into $2 atomically; abort the run on failure.
+_sanitize_to() {
+  local src="$1" dest="$2" rel="$3"
+  if ! _sanitize_pii "$src" > "$dest.tmp"; then
+    die "sanitizer failed on $rel"
+  fi
+  mv "$dest.tmp" "$dest"
 }
 
 # ── Collect ──────────────────────────────────────────────────────────────────
@@ -71,7 +98,7 @@ cmd_collect() {
 
   echo "Collecting documents from project: $project"
 
-  local count=0
+  local count=0 excluded=0
 
   # Collect markdown documents
   while IFS= read -r -d '' f; do
@@ -81,10 +108,10 @@ cmd_collect() {
     [[ "$basename" == *.png || "$basename" == *.jpg || "$basename" == *.pdf ]] && continue
     # Skip empty files
     [[ ! -s "$f" ]] && continue
-    # Sanitize and copy
-    _sanitize_pii "$f" > "$raw_dir/$(echo "$relpath" | tr '/' '_')"
+    _level_allowed "$f" || { ((excluded++)); continue; }
+    _sanitize_to "$f" "$raw_dir/$(echo "$relpath" | tr '/' '_')" "$relpath"
     ((count++))
-  done < <(find "$pdir" -type f \( -name '*.md' -o -name '*.txt' \) -print0 2>/dev/null)
+  done < <(find "$pdir" -type f \( -name '*.md' -o -name '*.txt' \) -print0)
 
   # Collect code files if they exist (for code-domain training)
   local code_exts=("*.cs" "*.ts" "*.py" "*.java" "*.go" "*.rs" "*.rb" "*.php")
@@ -94,12 +121,13 @@ cmd_collect() {
       # Skip test files and generated code for cleaner training
       [[ "$relpath" == *test* || "$relpath" == *node_modules* || "$relpath" == *bin/* ]] && continue
       [[ ! -s "$f" ]] && continue
-      _sanitize_pii "$f" > "$raw_dir/$(echo "$relpath" | tr '/' '_')"
+      _level_allowed "$f" || { ((excluded++)); continue; }
+      _sanitize_to "$f" "$raw_dir/$(echo "$relpath" | tr '/' '_')" "$relpath"
       ((count++))
-    done < <(find "$pdir" -type f -name "$ext" -print0 2>/dev/null)
+    done < <(find "$pdir" -type f -name "$ext" -print0)
   done
 
-  echo "Collected: $count documents → $raw_dir"
+  echo "Collected: $count documents → $raw_dir (excluded by confidentiality: $excluded)"
 
   # Generate collection manifest
   python3 - "$raw_dir" "$odir" "$project" << 'PYMANIFEST'
@@ -140,6 +168,9 @@ cmd_format() {
     esac
   done
   [[ -z "$project" ]] && die "Usage: format --project NAME [--method sft|dpo]"
+  [[ "$method" == "sft" || "$method" == "dpo" ]] || die "invalid --method '$method' (sft|dpo)"
+  [[ "$chunk_size" =~ ^[0-9]+$ && "$stride" =~ ^[0-9]+$ ]] || die "--chunk-size/--stride must be integers"
+  (( chunk_size > 0 && stride < chunk_size )) || die "need chunk-size > 0 and stride < chunk-size"
 
   local odir; odir=$(_output_dir "$project")
   local raw_dir="$odir/raw"
@@ -147,14 +178,14 @@ cmd_format() {
 
   echo "Formatting data for $method training (chunk=$chunk_size, stride=$stride)"
 
-  python3 << PYEOF
-import json, os, glob
+  python3 - "$raw_dir" "$odir/dataset-${method}.jsonl" "$chunk_size" "$stride" "$method" << 'PYEOF'
+import json, os, glob, sys
 
-raw_dir = "$raw_dir"
-output_file = "$odir/dataset-${method}.jsonl"
-chunk_size = $chunk_size  # characters, not tokens (approx 4:1 ratio)
-stride = $stride
-method = "$method"
+raw_dir = sys.argv[1]
+output_file = sys.argv[2]
+chunk_size = int(sys.argv[3])  # characters, not tokens (approx 4:1 ratio)
+stride = int(sys.argv[4])
+method = sys.argv[5]
 
 entries = []
 
@@ -249,6 +280,9 @@ for method in ["sft", "dpo"]:
             try:
                 entry = json.loads(line)
                 count += 1
+                lv = str(entry.get("confidentiality", "")).upper() if isinstance(entry, dict) else ""
+                if lv and lv not in ("N1", "N2"):
+                    issues.append(f"{method} line {i}: confidentiality {lv} not allowed for training")
                 if method == "sft":
                     msgs = entry.get("messages", [])
                     if len(msgs) < 2:

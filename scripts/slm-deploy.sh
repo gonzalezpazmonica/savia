@@ -100,6 +100,8 @@ bash "$REPO_ROOT/scripts/slm-export-gguf.sh" \
   --output-dir "$PROJECT/gguf" \
   --quantization "$QUANTIZATION" \
   --name "${PROJECT_NAME}-${VERSION}" 2>&1 | sed 's/^/      /'
+_rc=${PIPESTATUS[0]}
+[[ "$_rc" -eq 0 ]] || { echo "ERROR: export recipe failed (exit $_rc)" >&2; exit 1; }
 
 GGUF_PATH="$PROJECT/gguf/${PROJECT_NAME}-${VERSION}.${QUANTIZATION}.gguf"
 
@@ -111,6 +113,8 @@ bash "$REPO_ROOT/scripts/slm-modelfile-gen.sh" \
   --gguf "./gguf/${PROJECT_NAME}-${VERSION}.${QUANTIZATION}.gguf" \
   --output "$PROJECT/gguf/Modelfile" \
   --persona "$PERSONA" 2>&1 | sed 's/^/      /'
+_rc=${PIPESTATUS[0]}
+[[ "$_rc" -eq 0 ]] || { echo "ERROR: Modelfile generation failed (exit $_rc)" >&2; exit 1; }
 
 # Step 3: Register in registry.
 echo ""
@@ -121,6 +125,8 @@ bash "$REPO_ROOT/scripts/slm-registry.sh" register \
   --base-model "$BASE" \
   --method sft \
   --ollama-name "${PROJECT_NAME}:${VERSION}" 2>&1 | sed 's/^/      /'
+_rc=${PIPESTATUS[0]}
+[[ "$_rc" -eq 0 ]] || { echo "ERROR: registry registration failed (exit $_rc)" >&2; exit 1; }
 
 echo ""
 echo "=== All 3 artifacts generated ==="

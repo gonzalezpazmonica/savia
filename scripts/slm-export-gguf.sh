@@ -81,7 +81,23 @@ if ! [[ "$NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ ]]; then
   exit 2
 fi
 
+# Refuse symlinked destinations and paths resolving outside the parent dir.
+if [[ -L "$OUTPUT_DIR" ]]; then
+  echo "ERROR: --output-dir must not be a symlink: $OUTPUT_DIR" >&2
+  exit 2
+fi
 mkdir -p "$OUTPUT_DIR"
+_parent="$(realpath "$(dirname "$OUTPUT_DIR")")"
+_real="$(realpath "$OUTPUT_DIR")"
+if [[ "$_real" != "$_parent/$(basename "$OUTPUT_DIR")" ]]; then
+  echo "ERROR: --output-dir resolves outside its parent: $_real" >&2
+  exit 2
+fi
+
+# Shell-quoted / JSON-escaped values for the generated artifacts.
+ADAPTER_Q="$(printf '%q' "$ADAPTER")"
+ADAPTER_J="$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1])[1:-1])' "$ADAPTER")"
+OUTDIR_Q="$(printf '%q' "$_real")"
 
 # Emit export.sh.
 EXPORT_SH="$OUTPUT_DIR/export.sh"
@@ -103,8 +119,8 @@ set -euo pipefail
 
 LLAMA_CPP="\${LLAMA_CPP:-\$HOME/src/llama.cpp}"
 BASE_HF="\${BASE_HF:-./base-model}"         # base model in HF safetensors format
-ADAPTER="$ADAPTER"
-OUTPUT_DIR="$(realpath "$OUTPUT_DIR")"
+ADAPTER=$ADAPTER_Q
+OUTPUT_DIR=$OUTDIR_Q
 GGUF_OUT="\$OUTPUT_DIR/$GGUF_OUT"
 QUANT="$QUANTIZATION"
 
@@ -146,7 +162,7 @@ cat > "$MANIFEST" <<JSON
 {
   "generated_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "base": "$BASE",
-  "adapter": "$ADAPTER",
+  "adapter": "$ADAPTER_J",
   "name": "$NAME",
   "quantization": "$QUANTIZATION",
   "expected_output": "$GGUF_OUT",
