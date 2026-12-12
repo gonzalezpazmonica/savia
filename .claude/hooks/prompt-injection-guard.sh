@@ -35,10 +35,15 @@ _fail_closed() {
 INPUT=""
 if [[ ! -t 0 ]]; then
   if command -v timeout >/dev/null 2>&1 && timeout --version >/dev/null 2>&1; then
-    INPUT=$(timeout 3 cat 2>/dev/null) || true
+    INPUT=$(timeout 3 cat 2>/dev/null)
+    READ_RC=$?
   else
-    INPUT=$(cat 2>/dev/null) || true
+    INPUT=$(cat 2>/dev/null)
+    READ_RC=$?
   fi
+  # Auditoría 2 P2: un timeout (rc=124) o un error de cat dejaba un prefijo truncado que se analizaba
+  # como si la lectura hubiese terminado bien. Cualquier rc≠0 es una lectura incompleta → fail-closed.
+  [[ $READ_RC -eq 0 ]] || _fail_closed "lectura de stdin incompleta (rc=$READ_RC): timeout o error"
 fi
 # stdin vacío con tubería/redirección no es «nada que escanear»: es una entrada ilegible → fail-closed.
 # Solo una invocación interactiva (tty) sin datos pasa sin escanear.
