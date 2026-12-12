@@ -38,3 +38,34 @@ setup() {
   grep -q '"evidence_verified": false' "$R/output/coherence-closure-status.json"
   grep -qi 'no verificada' "$R/output/coherence-closure-status.md"
 }
+
+@test "closure-status: con log aportado, los criterios que salen del log no dicen «sí» a secas" {
+  mkdir -p "$R/output"
+  cp "$REPO_ROOT/scripts/coherence-gate-policy.yaml" "$R/scripts/"
+  printf 'PASS coherence/negative-safety\n' > "$R/log.txt"
+  run python3 "$REPO_ROOT/scripts/coherence-closure-status.py" --root "$R" --gates-log "$R/log.txt" --out-dir "$R/output"
+  [ "$status" -eq 0 ]
+  # La fila de gates_l4_blocking nunca puede mostrar «| sí |» sin matiz cuando viene del log.
+  ! grep -E '^\| gates_l4_blocking \| sí \|' "$R/output/coherence-closure-status.md"
+  grep -E '^\| gates_l4_blocking \| (no|sí \(no verificado\)) \|' "$R/output/coherence-closure-status.md"
+  # Los criterios de harness derivados del log, igual.
+  ! grep -E '^\| f[234]_[a-z_]+ \| sí \|' "$R/output/coherence-closure-status.md"
+}
+
+@test "closure-status: con un log de harness en PASS, la columna Cumple sale como «sí (no verificado)»" {
+  mkdir -p "$R/output"
+  cp "$REPO_ROOT/scripts/coherence-gate-policy.yaml" "$R/scripts/"
+  printf 'PASS coherence/closure-grounding-verify.sh: ok\n' > "$R/log.txt"
+  run python3 "$REPO_ROOT/scripts/coherence-closure-status.py" --root "$R" --gates-log "$R/log.txt" --out-dir "$R/output"
+  [ "$status" -eq 0 ]
+  grep -E '^\| f2_grounding_fail_closed \| sí \(no verificado\) \|' "$R/output/coherence-closure-status.md"
+  grep -q '"verified": false' "$R/output/coherence-closure-status.json"
+}
+
+@test "closure-status: sin log no hay aviso de log aportado ni evidence_verified espurio" {
+  mkdir -p "$R/output"
+  cp "$REPO_ROOT/scripts/coherence-gate-policy.yaml" "$R/scripts/"
+  run python3 "$REPO_ROOT/scripts/coherence-closure-status.py" --root "$R" --out-dir "$R/output"
+  [ "$status" -eq 0 ]
+  ! grep -qi 'log aportado' "$R/output/coherence-closure-status.md"
+}
