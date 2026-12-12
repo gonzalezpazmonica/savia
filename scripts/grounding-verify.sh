@@ -17,10 +17,15 @@ if [[ -n "$BAD" ]]; then echo "REJECT_UNGROUNDED: trace con línea no JSON o no 
 # cada grounding (campo simple o array) debe existir en el trace
 MISSING=$(jq -n -r --slurpfile t "$TRACE" --slurpfile v "$VERD" '
   ([$t[] | .id? | strings]) as $ids
-  | [$v[0] | ((.grounded_on // empty), (.groundings[]?.id // empty))] | unique
-  | if length == 0 then "NOREFS" else (map(select(. as $r | $ids | index($r) | not)) | .[0] // empty | "MISSING:" + tojson) end' 2>/dev/null) \
+  | $v[0] as $vd
+  | (($vd | has("groundings")) and (($vd.groundings | type) != "array")
+     or ([$vd.groundings? // empty | arrays | .[] | select((type != "object") or ((.id | type) != "string") or (.id == ""))] | length > 0)) as $badrefs
+  | if $badrefs then "BADREFS" else
+    [$vd | ((.grounded_on // empty), (.groundings[]?.id // empty))] | unique
+  | if length == 0 then "NOREFS" else (map(select(. as $r | $ids | index($r) | not)) | .[0] // empty | "MISSING:" + tojson) end end' 2>/dev/null) \
   || { echo "REJECT_UNGROUNDED: veredicto o trace ilegible"; exit 2; }
 if [[ "$MISSING" == "NOREFS" ]]; then echo "REJECT_UNGROUNDED: veredicto grounded sin referencias a eventos"; exit 2; fi
+if [[ "$MISSING" == "BADREFS" ]]; then echo "REJECT_UNGROUNDED: groundings con referencias sin id válido"; exit 2; fi
 if [[ -n "$MISSING" ]]; then echo "REJECT_UNGROUNDED: ${MISSING#MISSING:} no existe en trace"; exit 2; fi
 echo "PASS: grounding verificado contra trace real"
 exit 0
