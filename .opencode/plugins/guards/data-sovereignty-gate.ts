@@ -21,6 +21,8 @@ import {
   extractToolName,
   extractFilePath,
   extractContent,
+  extractOldString,
+  extractReplaceAll,
   type ToolInput,
   type ToolOutput,
 } from "../lib/hook-input.ts";
@@ -280,16 +282,52 @@ function blockMalformed(normPath: string, what: string): never {
 // bloque) se recompone solo al unir lo ya escrito con lo nuevo; y su texto decodificado nunca llegaba
 // al clasificador porque el contenido en bruto no pasaba de 50 caracteres. Aquí se decodifica todo
 // bloque de 24+ caracteres (del contenido nuevo y de la unión existente+nuevo) y el texto legible
-// resultante se añade al contenido que ve el clasificador, cortado en 20 000 caracteres (su tope).
+// resultante se pone DELANTE del contenido que ve el clasificador (si fuera detrás, el relleno en
+// bruto lo empujaría fuera del tope de 20 000 caracteres), cortado en ese tope.
+//
+// El contenido a juzgar es el RESULTADO de la escritura (revisión r1): en Write, el contenido nuevo
+// (reemplaza el fichero); en Edit, el fichero existente con oldString→newString (todas las apariciones
+// con replaceAll). Unir «existente + nuevo» no modela ninguna de las dos: un Edit al principio o en medio
+// evadía el gate y un Write que reemplazaba daba falsos positivos.
 const FRAG_B64_RX = /[A-Za-z0-9+/]{24,}={0,2}/g;
 const FRAG_B64_MAX_TEXT = 20000;
 
-export function decodedBase64Fragments(existing: string, content: string): { text: string } {
-  const sources = existing ? [content, existing.trimEnd() + content.trimStart()] : [content];
-  const blobs = new Set<string>();
-  for (const src of sources) {
-    for (const m of src.match(FRAG_B64_RX) ?? []) blobs.add(m);
+// Contenido del fichero tras la escritura: el resultado literal y, por cada costura de la edición, tres
+// variantes con los espacios en blanco de esa costura quitados (por la izquierda, por la derecha y por
+// los dos lados): un fragmento al final de una línea y el siguiente al principio de otra se recomponen
+// igual, sin pegar el resto del texto que rodea a otras costuras. null si no se puede calcular: Edit cuyo
+// oldString no está en el fichero, o replaceAll con más de MAX_SEAMS apariciones.
+export const MAX_SEAMS = 200;
+
+export function resultingContent(
+  isEdit: boolean, existing: string, content: string, oldString: string | null, replaceAll: boolean,
+): string[] | null {
+  if (!isEdit || oldString === null || oldString === "" || existing === "") return [content];
+  const first = existing.indexOf(oldString);
+  if (first < 0) return null;
+  const pieces = replaceAll
+    ? existing.split(oldString)
+    : [existing.slice(0, first), existing.slice(first + oldString.length)];
+  if (pieces.length - 1 > MAX_SEAMS) return null;
+  const out = [pieces.join(content)];
+  for (let k = 0; k < pieces.length - 1; k++) {
+    const prefix = pieces.slice(0, k + 1).join(content);
+    const suffix = pieces.slice(k + 1).join(content);
+    out.splice(out.length, 0,
+      prefix.trimEnd() + content.trimStart() + suffix,
+      prefix + content.trimEnd() + suffix.trimStart(),
+      prefix.trimEnd() + content.trim() + suffix.trimStart(),
+    );
   }
+  return out;
+}
+
+export function decodedBase64Fragments(sources: string[]): { text: string } {
+  const found = new Set<string>();
+  for (const src of sources) {
+    for (const m of src.match(FRAG_B64_RX) ?? []) found.add(m);
+  }
+  const blobs = [...found].sort(); // mismo orden que el gate bash: los dos truncan los mismos bloques
   const dec = new TextDecoder("utf-8", { fatal: true });
   const out: string[] = [];
   let total = 0;
@@ -307,7 +345,7 @@ export function decodedBase64Fragments(existing: string, content: string): { tex
     out.splice(out.length, 0, txt);
     if (total > FRAG_B64_MAX_TEXT) break; // el clasificador solo lee 20 000 caracteres
   }
-  return { text: out.join("\n") };
+  return { text: out.join("\n").slice(0, FRAG_B64_MAX_TEXT) };
 }
 
 // ── Main guard ────────────────────────────────────────────────────────────
@@ -395,8 +433,15 @@ export async function dataSovereigntyGate(
   // y cualquier error se leía como «permitido»: ahora una salida vacía, no JSON o sin acción
   // reconocible bloquea, igual que en el gate bash.
   const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-  const frag = decodedBase64Fragments(existingContent, content);
-  const classifyInput = frag.text ? `${content}\n${frag.text}` : content;
+  const result = resultingContent(
+    tool === "edit", existingContent, content, extractOldString(input, output), extractReplaceAll(input, output),
+  );
+  if (result === null) {
+    // Fallo cerrado: un Edit cuyo oldString no está en el fichero no permite calcular lo que quedaría.
+    blockMalformed(normPath, "edit_unresolvable");
+  }
+  const frag = decodedBase64Fragments([content, ...result]);
+  const classifyInput = frag.text ? `${frag.text}\n${content}` : content;
   const classifyScript = join(root, "scripts/sovereignty-classify.sh");
   const decideScript = join(root, "scripts/sovereignty-decide.sh");
   if (classifyInput.length > 50) {

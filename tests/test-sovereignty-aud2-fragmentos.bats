@@ -79,14 +79,15 @@ gate_write() {  # gate_write <ruta> <contenido>
   [ "${#FRAG_A}" -eq 34 ]
   run gate_write "$P/docs/frag.md" "$FRAG_A"
   [ "$status" -eq 0 ]
-  printf '%s' "$FRAG_A" > "$P/docs/frag.md"
-  run gate_write "$P/docs/frag.md" "$FRAG_B"
+  # Un Write reemplaza el fichero; añadir al final es un Edit sobre la marca de cierre.
+  printf '%s\n<!--fin-->' "$FRAG_A" > "$P/docs/frag.md"
+  run gate_edit "$P/docs/frag.md" "<!--fin-->" "$FRAG_B"
   [ "$status" -eq 2 ]
 }
 
 @test "gate bash: fragmentos separados por salto de línea también se recomponen" {
-  printf '%s\n' "$FRAG_A" > "$P/docs/frag2.md"
-  run gate_write "$P/docs/frag2.md" "$FRAG_B"
+  printf '%s\n<!--fin-->' "$FRAG_A" > "$P/docs/frag2.md"
+  run gate_edit "$P/docs/frag2.md" "<!--fin-->" "$FRAG_B"
   [ "$status" -eq 2 ]
 }
 
@@ -97,8 +98,8 @@ gate_write() {  # gate_write <ruta> <contenido>
 
 @test "gate bash: sin regresión, fragmentos base64 inocuos se permiten" {
   ok="$(printf '%s' 'texto público de ejemplo sin nada sensible' | base64 -w0)"
-  printf '%s' "${ok:0:30}" > "$P/docs/ok.md"
-  run gate_write "$P/docs/ok.md" "${ok:30}"
+  printf '%s\n<!--fin-->' "${ok:0:30}" > "$P/docs/ok.md"
+  run gate_edit "$P/docs/ok.md" "<!--fin-->" "${ok:30}"
   [ "$status" -eq 0 ]
 }
 
@@ -120,15 +121,15 @@ run_ts() {  # run_ts <ruta> <contenido>; imprime BLOQUEA o PERMITE
 @test "gate TS: fragmentos base64 recompuestos confidenciales: el segundo se bloquea" {
   [ -x "$BUN_BIN" ] || skip "bun no disponible"
   [ "$(run_ts "$P/docs/tsfrag.md" "$FRAG_A")" = "PERMITE" ]
-  printf '%s' "$FRAG_A" > "$P/docs/tsfrag.md"
-  [ "$(run_ts "$P/docs/tsfrag.md" "$FRAG_B")" = "BLOQUEA" ]
+  printf '%s\n<!--fin-->' "$FRAG_A" > "$P/docs/tsfrag.md"
+  [ "$(run_ts_edit "$P/docs/tsfrag.md" "<!--fin-->" "$FRAG_B")" = "BLOQUEA" ]
 }
 
 @test "gate TS: sin regresión, fragmentos inocuos se permiten" {
   [ -x "$BUN_BIN" ] || skip "bun no disponible"
   ok="$(printf '%s' 'texto público de ejemplo sin nada sensible' | base64 -w0)"
-  printf '%s' "${ok:0:30}" > "$P/docs/tsok.md"
-  [ "$(run_ts "$P/docs/tsok.md" "${ok:30}")" = "PERMITE" ]
+  printf '%s\n<!--fin-->' "${ok:0:30}" > "$P/docs/tsok.md"
+  [ "$(run_ts_edit "$P/docs/tsok.md" "<!--fin-->" "${ok:30}")" = "PERMITE" ]
 }
 
 # --- Revisión r1: el contenido a juzgar es el RESULTADO de la escritura, no «existente + nuevo» ---
@@ -159,8 +160,11 @@ run_ts_edit() {  # run_ts_edit <ruta> <old> <new>
 }
 
 @test "gate bash r1: Edit con replace_all se evalúa sobre todas las sustituciones" {
-  printf 'X\nX\n%s' "$FRAG_B" > "$P/docs/e3.md"
-  run gate_edit "$P/docs/e3.md" "X" "$FRAG_A" true
+  # Solo la segunda aparición de «M» queda pegada a FRAG_B: sin replace_all se sustituye la primera y no hay secreto.
+  printf 'M\nlinea\nM\n%s' "$FRAG_B" > "$P/docs/e3.md"
+  run gate_edit "$P/docs/e3.md" "M" "$FRAG_A"
+  [ "$status" -eq 0 ]
+  run gate_edit "$P/docs/e3.md" "M" "$FRAG_A" true
   [ "$status" -eq 2 ]
 }
 
