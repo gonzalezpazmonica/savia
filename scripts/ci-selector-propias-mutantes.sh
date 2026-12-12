@@ -34,6 +34,7 @@ run_mutant "changed-suites traga opciones desconocidas" ci-changed-suites.sh 's#
 run_mutant "selector: sin merge-base no pide FULL" ci-select-bats.sh 's#\|\| full "sin merge-base entre HEAD y \$BASE_REF"#|| PR_BASE=HEAD#'
 run_mutant "selector: nombre de suite sin validar" ci-select-bats.sh 's#\|\| full "nombre de suite no seguro[^"]*"#|| true#'
 run_mutant "selector: fallo de diff ignorado" ci-select-bats.sh 's#\|\| full "git diff \$PR_BASE\.\.HEAD falló"#|| true#'
+run_mutant "selector: fallo de diff en HEAD~1 ignorado" ci-select-bats.sh 's#\|\| full "git diff HEAD~1 falló"#|| true#'
 run_mutant "selector: lista propia sin NUL" ci-select-bats.sh 's#--nul > "\$OWN_FILE"#--nul | tr "\\0" "\\n" > "$OWN_FILE"#'
 run_mutant "changed-suites: diff sin -z" ci-changed-suites.sh 's#git diff -z --name-only#git diff --name-only#'
 run_mutant "changed-suites: --nul ignorado" ci-changed-suites.sh 's#if \$NUL; then cat;#if false; then cat;#'
