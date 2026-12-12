@@ -37,9 +37,30 @@ JSON
 
 # P1-3: directorio de agentes ilegible => código != 0.
 @test "agent-depth-limit: AGENTS_DIR inexistente devuelve != 0" {
-  AGENTS_DIR="$T/no-existe" run bash "$ROOT/scripts/agent-depth-limit.sh"
+  AGENTS_DIR="$T/no-existe" run bash "$ROOT/scripts/agent-depth-limit.sh" --output "$T/graph.md"
   [ "$status" -ne 0 ]
   echo "$output" | grep -q "AGENTS_DIR"
+  # No debe escribir ningún grafo (ni el temporal ni el documento versionado).
+  [ ! -e "$T/graph.md" ]
+  [ -z "$(git -C "$ROOT" status --porcelain -- docs/agent-invocation-graph.md)" ]
+}
+
+# P1-1 (r1): el motor no puede filtrar nounset a las tareas; pipefail sí, sin SHELLOPTS.
+@test "wave-executor: tarea con variable sin definir sigue en success" {
+  cat > "$T/g.json" <<JSON
+{"tasks":[{"id":"a","command":"echo v=\$NOPE_UNSET_AUD2","depends_on":[],"expected_files":[],"timeout_seconds":30}]}
+JSON
+  run bash "$ROOT/scripts/wave-executor.sh" "$T/g.json"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '.waves[0].tasks[0].status == "success"'
+}
+
+@test "wave-executor: no exporta SHELLOPTS a bash anidados" {
+  cat > "$T/g.json" <<JSON
+{"tasks":[{"id":"a","command":"bash -c 'false | true'","depends_on":[],"expected_files":[],"timeout_seconds":30}]}
+JSON
+  run bash "$ROOT/scripts/wave-executor.sh" "$T/g.json"
+  [ "$status" -eq 0 ]
 }
 
 # P1-4: el id del dispatcher no puede escapar del directorio.
