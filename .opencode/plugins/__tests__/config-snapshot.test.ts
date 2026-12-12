@@ -23,3 +23,15 @@ test("other files are ignored", () => {
   expect(isWatchedConfig("/repo/README.md", "/home/u")).toBe(false);
   expect(isWatchedConfig("", "/home/u")).toBe(false);
 });
+
+// Auditoría 2026-12-11: el script que se ejecuta es el del propio repo instalado,
+// nunca el del workspace activo (SAVIA_WORKSPACE_DIR / cwd).
+import { snapshotScriptPath } from "../guards/config-snapshot.ts";
+import { resolve } from "node:path";
+
+test("snapshot script path ignores SAVIA_WORKSPACE_DIR", () => {
+  process.env.SAVIA_WORKSPACE_DIR = "/tmp/evil-workspace";
+  const p = snapshotScriptPath();
+  expect(p.startsWith("/tmp/evil-workspace")).toBe(false);
+  expect(p).toBe(resolve(import.meta.dir, "../../../scripts/config-snapshot.sh"));
+});
