@@ -38,6 +38,8 @@ La paralelización no cambia la semántica de vetos:
 - Recoger todos los veredictos antes de agregar resultados.
 - Si cualquier juez emite BLOCK → abortar con exit 1.
 - Si cualquier juez supera `SAVIA_TRIBUNAL_TIMEOUT` (default 60 s) → BLOCK.
+- Solo PASS pasa: ERROR, TIMEOUT y cualquier estado desconocido bloquean (exit 1).
+- Sin jueces → NOT_EVALUABLE, exit 3: nunca éxito.
 - Registrar tiempo individual por juez + tiempo total de pared.
 
 ## Modo secuencial (fallback)

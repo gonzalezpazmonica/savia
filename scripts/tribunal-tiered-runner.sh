@@ -217,27 +217,38 @@ _run_judge() {
   local judge="$1"
   local output_file="$2"
 
+  # Fail-closed: el veredicto de un juez solo es PASS si su salida es un objeto
+  # JSON cuyo «judge» es este juez. Salida no JSON, otro esquema o nombre
+  # distinto cuentan como ERROR y bloquean igual que un veto.
+  _judge_verdict() {
+    python3 - "$1" "$2" <<'PYEOF'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+    if not isinstance(d, dict) or d.get("judge") != sys.argv[2]:
+        print("ERROR")
+    else:
+        conf = float(d.get("confidence", 0))
+        v = d.get("veto", False)
+        if not isinstance(v, bool):
+            print("ERROR")
+        else:
+            print("VETO" if (v and conf >= 0.8) else "PASS")
+except Exception:
+    print("ERROR")
+PYEOF
+  }
+
   # Mock layer: check for fixture in SAVIA_JUDGE_MOCK_DIR
   local mock_dir="${SAVIA_JUDGE_MOCK_DIR:-}"
   if [[ -n "$mock_dir" && -d "$mock_dir" ]]; then
     local fixture="${mock_dir}/${judge}.json"
     if [[ -f "$fixture" ]]; then
       cp "$fixture" "$output_file"
-      # Determine pass/veto from fixture using Python (avoids JSON parsing in bash)
       local verdict
-      verdict=$(python3 - "$fixture" <<'PYEOF'
-import json, sys
-try:
-    d = json.load(open(sys.argv[1]))
-    conf = float(d.get("confidence", 0))
-    v = bool(d.get("veto", False))
-    print("VETO" if (v and conf >= 0.8) else "PASS")
-except Exception:
-    print("PASS")
-PYEOF
-)
-      [[ "$verdict" == "VETO" ]] && return 1
-      return 0
+      verdict=$(_judge_verdict "$fixture" "$judge")
+      [[ "$verdict" == "PASS" ]] && return 0
+      return 1
     fi
   fi
 
@@ -248,19 +259,9 @@ PYEOF
     if out=$(timeout 120 bash "$judge_run_script" "$judge" "${DRAFT_FILE:-}" 2>&1); then
       echo "$out" > "$output_file"
       local verdict
-      verdict=$(python3 - "$output_file" <<'PYEOF'
-import json, sys
-try:
-    d = json.load(open(sys.argv[1]))
-    conf = float(d.get("confidence", 0))
-    v = bool(d.get("veto", False))
-    print("VETO" if (v and conf >= 0.8) else "PASS")
-except Exception:
-    print("PASS")
-PYEOF
-)
-      [[ "$verdict" == "VETO" ]] && return 1
-      return 0
+      verdict=$(_judge_verdict "$output_file" "$judge")
+      [[ "$verdict" == "PASS" ]] && return 0
+      return 1
     fi
     return 1
   fi
@@ -273,11 +274,11 @@ PYEOF
     return 0
   fi
 
-  # Judge not found — warn but do not block
-  echo "WARNING: judge not found: $judge" >&2
+  # Judge not found — fail-closed: un juez ausente no puede contar como PASS
+  echo "ERROR: judge not found: $judge" >&2
   jq -cn --arg judge "$judge" \
     '{judge:$judge, score:50, veto:false, confidence:0.0, verdict:"UNKNOWN", warning:"judge_not_found"}' > "$output_file"
-  return 0
+  return 1
 }
 
 # ── Estimate tokens saved when tier1 skipped ──────────────────────────────────
@@ -379,7 +380,8 @@ else
   done
 
   for result_file in "${TIER1_RESULT_FILES[@]}"; do
-    local_rc=$(cat "$result_file" 2>/dev/null || echo "0")
+    # Sin fichero de resultado el juez no terminó: bloquea.
+    local_rc=$(cat "$result_file" 2>/dev/null || echo "1")
     if [[ "$local_rc" != "0" ]]; then
       TIER1_ANY_VETO=1
     fi
