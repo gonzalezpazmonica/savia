@@ -134,3 +134,13 @@ payload() { # tool path [extra-json]
     "$BATS_TEST_DIRNAME/../.claude/settings.json" >/dev/null
   grep -q 'editLedgerRecord' "$BATS_TEST_DIRNAME/../.opencode/plugins/savia-foundation.ts"
 }
+
+@test "audit2 P2: base with unrelated history is a verification error, not a silent pass" {
+  cd "$REPO"
+  git switch -q --orphan other
+  echo x > o.txt; git add o.txt; git commit -qm orphan
+  git switch -q agent/x
+  echo changed > a.txt; git add a.txt; git commit -qm "unattributed change"
+  run bash "$SCRIPT" verify --base other --strict
+  [ "$status" -eq 2 ]
+}
