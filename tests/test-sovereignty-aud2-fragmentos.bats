@@ -19,7 +19,7 @@ setup() {
   cat > "$P/scripts/sovereignty-classify.sh" <<'SH'
 #!/usr/bin/env bash
 t=$(cat)
-if [[ "$t" == *"informe clínico"* ]]; then
+if [[ "$t" == *"paciente ficticio"* ]]; then
   printf '{"label":"confidential","confidence":0.95}'
 else
   printf '{"label":"public","confidence":0.5}'

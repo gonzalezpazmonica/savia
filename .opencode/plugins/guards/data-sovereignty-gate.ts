@@ -274,6 +274,45 @@ function blockMalformed(normPath: string, what: string): never {
   );
 }
 
+// ── Base64 fragmentado (auditoría Codex 2026-12-11, P1) ───────────────────
+//
+// Un secreto partido en varias escrituras de base64 corto (<40 caracteres, por debajo del umbral de
+// bloque) se recompone solo al unir lo ya escrito con lo nuevo; y su texto decodificado nunca llegaba
+// al clasificador porque el contenido en bruto no pasaba de 50 caracteres. Aquí se decodifica todo
+// bloque de 24+ caracteres (del contenido nuevo y de la unión existente+nuevo) y el texto legible
+// resultante se añade al contenido que ve el clasificador. Con tope de bloques y de texto: si se
+// excede, el guard bloquea (un relleno de miles de bloques no agota el tiempo del guard).
+const FRAG_B64_RX = /[A-Za-z0-9+/]{24,}={0,2}/g;
+const FRAG_B64_MAX_BLOBS = 1000;
+const FRAG_B64_MAX_TEXT = 20000;
+
+export function decodedBase64Fragments(existing: string, content: string): { text: string; overflow: boolean } {
+  const sources = existing ? [content, existing.trimEnd() + content.trimStart()] : [content];
+  const blobs = new Set<string>();
+  for (const src of sources) {
+    for (const m of src.match(FRAG_B64_RX) ?? []) blobs.add(m);
+  }
+  if (blobs.size > FRAG_B64_MAX_BLOBS) return { text: "", overflow: true };
+  const dec = new TextDecoder("utf-8", { fatal: true });
+  const out: string[] = [];
+  let total = 0;
+  for (const blob of blobs) {
+    let txt: string;
+    try {
+      txt = dec.decode(Buffer.from(blob.replace(/=+$/, ""), "base64"));
+    } catch {
+      continue; // no es UTF-8: no es texto, el clasificador no tiene nada que leer
+    }
+    if (txt.length < 8) continue;
+    const printable = [...txt].filter((c) => c >= " " || c === "\n" || c === "\t").length;
+    if (printable / txt.length < 0.9) continue;
+    total += txt.length;
+    if (total > FRAG_B64_MAX_TEXT) return { text: out.join("\n"), overflow: true };
+    out.splice(out.length, 0, txt);
+  }
+  return { text: out.join("\n"), overflow: false };
+}
+
 // ── Main guard ────────────────────────────────────────────────────────────
 
 export async function dataSovereigntyGate(
@@ -359,14 +398,17 @@ export async function dataSovereigntyGate(
   // y cualquier error se leía como «permitido»: ahora una salida vacía, no JSON o sin acción
   // reconocible bloquea, igual que en el gate bash.
   const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  const frag = decodedBase64Fragments(existingContent, content);
+  if (frag.overflow) blockMalformed(normPath, "base64_fragments_overflow");
+  const classifyInput = frag.text ? `${content}\n${frag.text}` : content;
   const classifyScript = join(root, "scripts/sovereignty-classify.sh");
   const decideScript = join(root, "scripts/sovereignty-decide.sh");
-  if (content.length > 50) {
+  if (classifyInput.length > 50) {
     // Fallo cerrado: sin los dos scripts no hay clasificación y no se puede dar por bueno.
     if (!existsSync(classifyScript) || !existsSync(decideScript)) blockMalformed(normPath, "classifier_unavailable");
     const bash = classifierBash();
     if (!bash) blockMalformed(normPath, "bash");
-    const cls = await runWithInput(bash, [classifyScript, "--context-path", normPath], content.slice(0, 20000), 25000);
+    const cls = await runWithInput(bash, [classifyScript, "--context-path", normPath], classifyInput.slice(0, 20000), 25000);
     if (cls.error || cls.timedOut) blockMalformed(normPath, cls.timedOut ? "timeout" : "error");
     const classObj = parseObject(cls.stdout);
     if (!classObj) blockMalformed(normPath, "output");
