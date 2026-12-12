@@ -254,3 +254,31 @@ commit_all() { git add -A; git commit -q -m cambio; }
   [ "$status" -ne 0 ]
   [[ "$output" == *"absent.bats"* ]]
 }
+
+# --- Revisión r1: un git diff fallido no se lee como «sin cambios» ---
+# git envoltorio: falla solo el diff del selector (el de ci-changed-suites lleva --diff-filter).
+git_diff_roto() {
+  real=$(command -v git)
+  mkdir -p "$FIX/fakebin"
+  printf '#!/usr/bin/env bash\nif [[ "${1:-}" == diff && "$*" != *--diff-filter* ]]; then echo "fatal: diff roto" >&2; exit 128; fi\nexec %s "$@"\n' "$real" > "$FIX/fakebin/git"
+  chmod +x "$FIX/fakebin/git"
+  export PATH="$FIX/fakebin:$PATH"
+}
+
+@test "P2-1: git diff fallido con merge-base válido pide FULL, no «sin cambios»" {
+  echo '# cambio' >> tests/bats/viejo.bats
+  commit_all
+  git_diff_roto
+  run bash -c 'bash scripts/ci-select-bats.sh --base main 2>/dev/null'
+  [ "$status" -eq 1 ]
+  [ "$output" = "FULL" ]
+}
+
+@test "P2-1: git diff fallido en la rama de reserva HEAD~1 pide FULL" {
+  echo '# cambio' >> tests/bats/viejo.bats
+  commit_all
+  git_diff_roto
+  run bash -c 'bash scripts/ci-select-bats.sh --base no-existe 2>/dev/null'
+  [ "$status" -eq 1 ]
+  [ "$output" = "FULL" ]
+}
