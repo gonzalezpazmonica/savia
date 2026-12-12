@@ -170,6 +170,8 @@ grant_env() {
   run bash "$REPO_ROOT/scripts/jwt-mint.sh" mint abc
   [ "$status" -ne 0 ]
   [[ "$output" != *"no es del usuario actual"* ]]
+  [[ "$output" == *"no existe"* ]]
+  [[ "$output" == *"init"* ]]
 }
 
 @test "jwt-mint: sin stat de GNU (macOS) una base 600 propia sigue siendo válida" {
@@ -187,4 +189,74 @@ STAT
   chmod +x "$T/bin/stat"
   PATH="$T/bin:$PATH" run bash "$REPO_ROOT/scripts/jwt-mint.sh" list
   [ "$status" -eq 0 ]
+}
+
+# ── Revisión r2: estados de entrada vecinos (dir sin base, umask 022/077) ──
+
+sin_base() {
+  export PROJECT_ROOT="$T/proj"; mkdir -p "$PROJECT_ROOT/.savia"; chmod 700 "$PROJECT_ROOT/.savia"
+  DB="$PROJECT_ROOT/.savia/api-keys.db"
+}
+
+@test "jwt-mint: .savia sin base, list --json (umask 022) da [] sin crear la base y luego init funciona" {
+  sin_base
+  umask 022
+  run bash "$REPO_ROOT/scripts/jwt-mint.sh" list --json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"data":[]'* ]]
+  [ ! -e "$DB" ]
+  run bash "$REPO_ROOT/scripts/jwt-mint.sh" init
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$DB")" = "600" ]
+}
+
+@test "jwt-mint: .savia sin base, list en texto (umask 022) no crea la base" {
+  sin_base
+  umask 022
+  run bash "$REPO_ROOT/scripts/jwt-mint.sh" list
+  [ "$status" -eq 0 ]
+  [ ! -e "$DB" ]
+}
+
+@test "jwt-mint: .savia sin base, mint (umask 022) pide init y no crea la base" {
+  sin_base
+  umask 022
+  run bash "$REPO_ROOT/scripts/jwt-mint.sh" mint abcdef12
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"init"* ]]
+  [ ! -e "$DB" ]
+  run bash "$REPO_ROOT/scripts/jwt-mint.sh" init
+  [ "$status" -eq 0 ]
+}
+
+@test "jwt-mint: .savia sin base, revoke (umask 022) pide init y no crea la base" {
+  sin_base
+  umask 022
+  run bash "$REPO_ROOT/scripts/jwt-mint.sh" revoke abcdef12
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"init"* ]]
+  [ ! -e "$DB" ]
+  run bash "$REPO_ROOT/scripts/jwt-mint.sh" init
+  [ "$status" -eq 0 ]
+}
+
+@test "jwt-mint: init y create dejan la base en 600 con umask 022 y con 077" {
+  for um in 022 077; do
+    export PROJECT_ROOT="$T/proj$um"; mkdir -p "$PROJECT_ROOT"
+    ( umask "$um"; bash "$REPO_ROOT/scripts/jwt-mint.sh" init >/dev/null
+      bash "$REPO_ROOT/scripts/jwt-mint.sh" create --name a >/dev/null )
+    [ "$(stat -c %a "$PROJECT_ROOT/.savia/api-keys.db")" = "600" ]
+    [ "$(stat -c %a "$PROJECT_ROOT/.savia")" = "700" ]
+  done
+}
+
+@test "jwt-mint: base existente con permisos 644 se rechaza en list, mint y revoke con el aviso de rotar" {
+  sin_base
+  bash "$REPO_ROOT/scripts/jwt-mint.sh" init >/dev/null
+  chmod 644 "$DB"
+  for c in "list" "mint abcdef12" "revoke abcdef12"; do
+    run bash "$REPO_ROOT/scripts/jwt-mint.sh" $c
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"600"* ]]
+  done
 }
