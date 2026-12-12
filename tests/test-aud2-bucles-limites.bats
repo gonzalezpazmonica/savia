@@ -45,6 +45,32 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
+# Revisión r1 (P2-3): sin jq el tope de profundidad debe seguir aplicándose (dependencia ausente = bloquea).
+nojq_path() {
+  local d="$FIX/nojq"; mkdir -p "$d"
+  local c
+  for c in timeout cat grep; do ln -sf "$(command -v "$c")" "$d/$c"; done
+  printf '%s' "$d"
+}
+
+@test "P2 recursion: sin jq, Agent en profundidad 3 se bloquea (fail-closed)" {
+  export SAVIA_LOOP_CONTEXT="overnight-sprint:3"
+  local bash_bin; bash_bin="$(command -v bash)"
+  run env PATH="$(nojq_path)" "$bash_bin" "$HOOKS/recursion-guard.sh" <<< '{"tool_name":"Agent","tool_input":{"description":"delegate again"}}'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"profundidad"* ]]
+}
+
+@test "P2 recursion: sin jq, Read en profundidad 3 y Agent en profundidad 1 siguen permitidos" {
+  local bash_bin; bash_bin="$(command -v bash)"
+  export SAVIA_LOOP_CONTEXT="overnight-sprint:3"
+  run env PATH="$(nojq_path)" "$bash_bin" "$HOOKS/recursion-guard.sh" <<< '{"tool_name":"Read","tool_input":{"file_path":"/tmp/x"}}'
+  [ "$status" -eq 0 ]
+  export SAVIA_LOOP_CONTEXT="overnight-sprint:1"
+  run env PATH="$(nojq_path)" "$bash_bin" "$HOOKS/recursion-guard.sh" <<< '{"tool_name":"Agent","tool_input":{"description":"fix a test"}}'
+  [ "$status" -eq 0 ]
+}
+
 # ── DOD gate ────────────────────────────────────────────────────────────────
 mk_transcript() {
   local f="$FIX/t.jsonl"
