@@ -159,18 +159,26 @@ def _detect_one(text, binary=False):
     return {"decision": "ALLOW"}
 
 
+class UnreadableFile(OSError):
+    """Fichero regular existente cuya lectura falló: fail-closed."""
+
+
+UNREADABLE = {"decision": "BLOCK", "category": "limit", "match": "unreadable-file", "line": 0}
+
+
 def read_text_file(path):
     """Texto del fichero, o None si no existe o no se puede leer.
 
     Un fichero con NUL también se devuelve (r3 P1-1): saltarlo era una evasión de un byte.
     Lee hasta MAX_SCAN + 1 bytes: si hay más, detect() lo bloquea por tamaño (fail-closed)."""
+    if not os.path.isfile(path):
+        return None
     try:
-        if not os.path.isfile(path):
-            return None
         with open(path, "rb") as fh:
             data = fh.read(MAX_SCAN + 1)
-    except OSError:
-        return None
+    except OSError as e:
+        # Auditoría 2 P2: un fichero regular que existe pero no se puede leer no es «nada que escanear».
+        raise UnreadableFile(str(e)) from e
     return data.decode("utf-8", errors="replace")
 
 
@@ -240,7 +248,18 @@ def _inside(real, root):
 
 
 def should_scan_path(path, workspace):
-    real = os.path.realpath(path)
+    """Escanear si la política lo exige para el destino real O para la ruta pedida.
+
+    Auditoría 2 P1: un symlink en una ruta de contexto hacia tests/ heredaba la exclusión del
+    destino. La ruta pedida se resuelve solo hasta su directorio padre (el último enlace no se sigue)."""
+    if _policy_scans(os.path.realpath(path), workspace):
+        return True
+    ap = os.path.abspath(path)
+    requested = os.path.join(os.path.realpath(os.path.dirname(ap)), os.path.basename(ap))
+    return _policy_scans(requested, workspace)
+
+
+def _policy_scans(real, workspace):
     ws = os.path.realpath(workspace) if workspace else ""
     if ws and not _inside(real, ws):
         # P1-1: otro worktree (o el checkout principal) del mismo repo cuenta como el workspace.
@@ -503,7 +522,10 @@ def scan_paths(paths, workspace):
     for p in paths:
         if not should_scan_path(p, workspace):
             continue
-        text = read_text_file(p)
+        try:
+            text = read_text_file(p)
+        except UnreadableFile:
+            return dict(UNREADABLE), p
         if text is None:
             continue
         v = detect_file(p, text)
@@ -598,7 +620,11 @@ def main(argv):
         ws = os.environ.get("INJECTION_WORKSPACE") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
         print(json.dumps(hook(data, ws), ensure_ascii=False))
     elif mode == "scan-file":
-        text = read_text_file(argv[2])
+        try:
+            text = read_text_file(argv[2])
+        except UnreadableFile:
+            print(json.dumps(UNREADABLE, ensure_ascii=False))
+            return 0
         print(json.dumps(detect_file(argv[2], text) if text else detect(""), ensure_ascii=False))
     elif mode == "scan-stdin":
         print(json.dumps(detect(sys.stdin.read()), ensure_ascii=False))

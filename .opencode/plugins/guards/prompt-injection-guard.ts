@@ -30,6 +30,7 @@ import {
   detectInjection,
   postShouldScan,
   readTextFile,
+  UnreadableFile,
   shouldScanPath,
   shouldScanWritePath,
   workspaceDir,
@@ -76,7 +77,15 @@ export async function promptInjectionGuard(input: ToolInput, output: ToolOutput)
     const ws = workspaceDir();
     for (const p of paths) {
       if (!shouldScanPath(p, ws)) continue;
-      const text = readTextFile(p);
+      let text: string | null;
+      try {
+        text = readTextFile(p);
+      } catch (e) {
+        if (!(e instanceof UnreadableFile)) throw e;
+        verdict = { blocked: true, warned: false, category: "limit", match: "unreadable-file", line: 0 };
+        source = p;
+        break;
+      }
       if (text === null) continue;
       const v = detectFile(p, text);
       if (v.blocked || v.warned) {
