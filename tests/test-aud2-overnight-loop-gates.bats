@@ -180,3 +180,17 @@ EOF
     run bash "$STATE" init --sprint-id s --tasks-file "$T/tasks.json"
     [[ "$status" -ne 0 ]]
 }
+
+@test "P2-3: state.json que se corrompe a mitad del sprint aborta con error, no como fin normal" {
+    ws_on agent/x
+    cat > "$T/caller.sh" <<EOF
+source "$LOOP"
+run_agent_task() { echo "\$2" >> "$MARK"; echo '{roto' > "$WS/output/agent-runs/s/state.json"; return 0; }
+SPRINT_ID=s; TASKS_FILE="$T/tasks.json"; MAX_TASKS=2; CONFIRM_AUTONOMOUS=1
+run_loop
+EOF
+    run_caller OVERNIGHT_SPRINT_ENABLED=true
+    echo "status=$status output=$output"
+    [[ "$status" -ne 0 ]]
+    [[ "$output" != *"loop complete"* ]]
+}

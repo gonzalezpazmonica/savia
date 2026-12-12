@@ -296,10 +296,7 @@ run_loop() {
   local audit_file="$AGENT_RUNS_DIR/${sprint_id}-audit.log"
   # Opt-in antes que nada (ni estado ni auditoría sin él).
   _require_optin
-  # sprint-id: un solo componente de ruta bajo agent-runs.
-  if [[ -z "$sprint_id" || "$sprint_id" == .* || "$sprint_id" == */* || "$sprint_id" == *$'\n'* ]]; then
-    _err "sprint-id inválido (un solo componente de ruta, sin '/' ni punto inicial)"
-  fi
+  # sprint-id: lo valida overnight-sprint-state.sh init (un solo componente de ruta) antes de crear nada.
   # Limits first: nothing below may evaluate them before they are validated.
   _validate_limits
   # Fail closed: without timeout(1) a task would run with no time-box (SE-498 AC-10).
@@ -478,7 +475,12 @@ run_loop() {
 
     # Checkpoint AFTER
     if [[ "$succeeded" -eq 1 ]]; then
-      bash "$STATE_SCRIPT" complete --task-id "$task_id" >/dev/null 2>&1
+      if ! bash "$STATE_SCRIPT" complete --task-id "$task_id" >/dev/null 2>&1; then
+        _warn "no se pudo guardar el cierre de la tarea $task_id (estado ilegible) — abortando"
+        _audit "$sprint_id" "LOOP_ABORT reason=state_unwritable task_id=$task_id"
+        loop_abort=1
+        break
+      fi
       _audit "$sprint_id" "TASK_DONE task_id=$task_id model=$used_model"
       _coherence_register "$sprint_id" "$task_id" "$description"
       consecutive_failures=0

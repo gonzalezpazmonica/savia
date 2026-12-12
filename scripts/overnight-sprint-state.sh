@@ -91,7 +91,8 @@ _update_state() {
   shift
   local new_json
   if _jq_available; then
-    new_json="$(jq "$@" "$state_file")"
+    # Si jq falla (estado corrupto) no se escribe nada: antes se volcaba una cadena vacía sobre el estado.
+    new_json="$(jq "$@" "$state_file")" && [[ -n "$new_json" ]] || _err "no se pudo actualizar $state_file (estado ilegible)"
   else
     _err "jq required for state updates (python3 fallback not implemented for mutations)"
   fi
