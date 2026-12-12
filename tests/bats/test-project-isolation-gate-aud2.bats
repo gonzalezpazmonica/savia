@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
-# tests/test-project-isolation-gate-aud2.bats
+# tests/bats/test-project-isolation-gate-aud2.bats
 # Auditoría externa 2026-12-11 (aislamiento entre proyectos): el gate debe
 # comparar rutas RESUELTAS (../, symlinks) y fallar cerrado ante entrada ilegible.
 # Todo en un directorio temporal; sin red ni ~/.savia.
 
-HOOK="$BATS_TEST_DIRNAME/../.claude/hooks/project-isolation-gate.sh"
+HOOK="$BATS_TEST_DIRNAME/../../.claude/hooks/project-isolation-gate.sh"
 
 setup() {
   WORKSPACE="$BATS_TEST_TMPDIR/workspace"

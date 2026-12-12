@@ -1,15 +1,15 @@
 #!/usr/bin/env bats
-# tests/test-block-pat-file-write-aud2.bats
+# tests/bats/test-block-pat-file-write-aud2.bats
 # Auditoría externa 2026-12-11: el guard PAT debe mirar el CONTENIDO de la
 # escritura y fallar cerrado cuando no hay ruta evaluable. Valores de ejemplo
 # construidos en tiempo de ejecución (sin credenciales reales).
 
-SCRIPT="$BATS_TEST_DIRNAME/../.claude/hooks/block-pat-file-write.sh"
+SCRIPT="$BATS_TEST_DIRNAME/../../.claude/hooks/block-pat-file-write.sh"
 
 setup() {
   # Las rutas del hook son relativas a la raiz del repo: no depender del cwd.
-  cd "$BATS_TEST_DIRNAME/.." || return 1
-  export CLAUDE_PROJECT_DIR="$BATS_TEST_DIRNAME/.."
+  cd "$BATS_TEST_DIRNAME/../.." || return 1
+  export CLAUDE_PROJECT_DIR="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   export SAVIA_HOOK_PROFILE="standard"
   unset SAVIA_PAT_BLOCK
 }
@@ -100,6 +100,14 @@ _fake_ghp()       { printf 'ghp_%s' "$(printf 'a1B2%.0s' 1 2 3 4 5 6 7 8 9)"; }
   tok="$(_fake_ghp)"
   run bash -c 'printf "{\"tool_input\":{\"file_path\":\"docs/tests/x.md\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
   [ "$status" -eq 2 ]
+}
+
+@test "AUD-R2: ruta absoluta docs/tests/x.md bloquea y tests/x.txt de la raiz sigue permitido" {
+  tok="$(_fake_ghp)"
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"%s/docs/tests/x.md\",\"content\":\"%s\"}}" "$3" "$1" | bash "$2"' _ "$tok" "$SCRIPT" "$CLAUDE_PROJECT_DIR"
+  [ "$status" -eq 2 ]
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"%s/tests/fixtures/x.txt\",\"content\":\"%s\"}}" "$3" "$1" | bash "$2"' _ "$tok" "$SCRIPT" "$CLAUDE_PROJECT_DIR"
+  [ "$status" -eq 0 ]
 }
 
 @test "AUD-R1: ficheros .bats con valores de ejemplo siguen permitidos" {
