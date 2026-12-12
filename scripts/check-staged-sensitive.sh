@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# check-staged-sensitive.sh — ninguna ruta N3+ de config/sensitive-paths.yaml entra en un commit.
+# Lo llama .githooks/pre-commit (paso 3). Mira lo que de verdad hay en stage (añadido, copiado,
+# modificado, renombrado); los borrados pasan, porque sacar un fichero sensible del repo es lo deseable.
+# Mismo criterio de patrones que .claude/hooks/block-sensitive-tracking.sh: glob de `case`,
+# la allowlist gana, niveles N4/N3/N2. Sin config no hay nada que comprobar.
+# Uso: check-staged-sensitive.sh [raíz-del-repo]
+set -uo pipefail
+
+ROOT="${1:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+CONFIG="$ROOT/config/sensitive-paths.yaml"
+[ -f "$CONFIG" ] || exit 0
+
+yaml_items() { grep '^[[:space:]]*-[[:space:]]' | sed 's/^[[:space:]]*-[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//'; }
+
+ALLOW=(); BLOCK=()
+while IFS= read -r p; do [ -n "$p" ] && ALLOW+=("$p"); done < <(sed -n '/^allowlist:/,/^$/p' "$CONFIG" | yaml_items)
+for level in N4 N3 N2; do
+  while IFS= read -r p; do [ -n "$p" ] && BLOCK+=("$p"); done < <(sed -n "/^  ${level}:/,/^  [A-Za-z]/p" "$CONFIG" | yaml_items)
+done
+
+hits=()
+while IFS= read -r -d '' f; do
+  ok=0
+  for p in "${ALLOW[@]+"${ALLOW[@]}"}"; do
+    # shellcheck disable=SC2254
+    case "$f" in $p) ok=1; break ;; esac
+  done
+  [ "$ok" -eq 1 ] && continue
+  for p in "${BLOCK[@]+"${BLOCK[@]}"}"; do
+    # shellcheck disable=SC2254
+    case "$f" in $p) hits+=("$f"); break ;; esac
+  done
+done < <(git -C "$ROOT" diff --cached --name-only --diff-filter=ACMR -z)
+
+if [ "${#hits[@]}" -gt 0 ]; then
+  echo "🛑 SENSIBLE: commit bloqueado; rutas N3+ en stage (config/sensitive-paths.yaml):" >&2
+  printf '   %s\n' "${hits[@]}" >&2
+  echo "   Quítalas del stage: git restore --staged <ruta>. Si es un fixture de prueba, añádelo a la allowlist." >&2
+  exit 1
+fi
+exit 0

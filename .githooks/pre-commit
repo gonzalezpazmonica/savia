@@ -61,4 +61,10 @@ if [ -f "$ROOT/.claude/compliance/runner.sh" ]; then
     fi
 fi
 
+# 3. Rutas N3+ (config/sensitive-paths.yaml) en stage: block-sensitive-tracking.sh solo ve Edit/Write,
+# no un `git add` desde Bash. Aquí decide git, sobre lo que de verdad va en el commit.
+if [ -f "$ROOT/scripts/check-staged-sensitive.sh" ]; then
+    bash "$ROOT/scripts/check-staged-sensitive.sh" "$ROOT" || rc=1
+fi
+
 exit $rc
