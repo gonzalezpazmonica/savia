@@ -124,7 +124,12 @@ status: DRAFT
 def write_ctf(out_dir: str, layer: str, slug: str, content: str) -> str:
     layer_dir = os.path.join(out_dir, layer)
     os.makedirs(layer_dir, exist_ok=True)
+    out_real = os.path.realpath(out_dir)
+    if not os.path.realpath(layer_dir).startswith(out_real + os.sep):
+        raise SystemExit(f"ERROR: output path escapes out_dir (symlink?): {layer_dir}")
     path = os.path.join(layer_dir, f"{slug}.md")
+    if os.path.islink(path):
+        raise SystemExit(f"ERROR: output file is a symlink: {path}")
     with open(path, "w", encoding="utf-8") as f:
         f.write(content)
     return path

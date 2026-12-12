@@ -159,6 +159,13 @@ status=$(fm_field "$FILE" "status")
   echo "INVALID: CTF status=DRAFT rejected in production lint" >&2; ERRORS=$((ERRORS+1));
 }
 
+# PII: real e-mail addresses are rejected (placeholder domains allowed)
+if grep -oE '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+' "$FILE" \
+   | grep -viE '@(example\.(com|org|net)|test\.com|company\.org|[a-z0-9.-]*\.(test|invalid|example))$' \
+   | grep -q .; then
+  echo "INVALID: CTF contains a possible e-mail address (PII)" >&2; ERRORS=$((ERRORS+1))
+fi
+
 [[ "$ERRORS" -gt 0 ]] && exit 2
 echo "OK: $FILE"
 exit 0

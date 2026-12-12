@@ -250,6 +250,13 @@ def render_ctf(class_name: str, methods: list, layer: str, filepath: str,
                imports: list, module: Optional[str] = None) -> str:
     module_id = module or class_name
     rel_path = filepath
+    if os.path.isabs(rel_path):
+        try:
+            rel_path = os.path.relpath(rel_path, os.getcwd())
+        except ValueError:
+            rel_path = os.path.basename(rel_path)
+        if rel_path.startswith(".."):
+            rel_path = os.path.basename(rel_path)
     token_estimate = min(600, 100 + len(methods) * 40 + len(imports) * 5)
 
     provides_lines = "\n".join(f"  - {m.split('(')[0]}" for m in methods) or "  - (none)"
