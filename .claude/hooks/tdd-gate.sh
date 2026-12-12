@@ -27,6 +27,12 @@ TOOL=""
 FILE_PATH=""
 if [[ -n "$INPUT" ]]; then
   if command -v jq &>/dev/null; then
+    # Fail-closed: entrada no vacía que no es JSON válido se bloquea (no se puede
+    # saber qué fichero toca la herramienta).
+    if ! printf '%s' "$INPUT" | jq -e . >/dev/null 2>&1; then
+      echo "TDD GATE: entrada JSON inválida; bloqueado por seguridad (fail-closed)." >&2
+      exit 2
+    fi
     TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null) || TOOL=""
     FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null) || FILE_PATH=""
   else
@@ -42,17 +48,46 @@ fi
 
 [ -z "$FILE_PATH" ] && exit 0
 
-# Obtener extensión
-EXT="${FILE_PATH##*.}"
+# Normaliza léxicamente la ruta (colapsa //, ./ y ..) ANTES de filtrar:
+# «tests/../src/x.py» es src/x.py, no un fichero de tests.
+normalize_path() {
+  local p="$1" abs="" part
+  local -a out=()
+  [[ "$p" == /* ]] && abs="/"
+  local IFS='/'
+  # shellcheck disable=SC2206
+  local parts=($p)
+  for part in "${parts[@]}"; do
+    case "$part" in
+      ""|.) ;;
+      ..)
+        if [ "${#out[@]}" -gt 0 ] && [ "${out[${#out[@]}-1]}" != ".." ]; then
+          unset 'out[${#out[@]}-1]'
+        elif [ -z "$abs" ]; then
+          out+=("..")
+        fi
+        ;;
+      *) out+=("$part") ;;
+    esac
+  done
+  printf '%s%s' "$abs" "${out[*]:-}"
+}
+FILE_PATH=$(normalize_path "$FILE_PATH")
+[ -z "$FILE_PATH" ] && exit 0
+
+# Obtener extensión (insensible a mayúsculas: unsafe.PY es Python)
+BASENAME=$(basename "$FILE_PATH")
+EXT="${BASENAME##*.}"
+EXT="${EXT,,}"
 
 # Solo verificar extensiones de código de producción
 case "$EXT" in
-  cs|py|ts|tsx|js|jsx|go|rs|rb|php|java|kt|swift|dart) ;;
+  cs|py|ts|tsx|js|jsx|mjs|cjs|go|rs|rb|php|java|kt|kts|swift|dart) ;;
+  c|h|cc|cpp|cxx|hpp|hh|m|mm|scala|lua|pl|pm|ex|exs|clj|hs|vue|svelte|zig|vb|fs) ;;
   *) exit 0 ;;
 esac
 
 # Excluir ficheros que no necesitan TDD gate
-BASENAME=$(basename "$FILE_PATH")
 case "$BASENAME" in
   *Test*|*test*|*Spec*|*spec*|*_test.*|*.test.*|*.spec.*) exit 0 ;;
   *Migration*|*migration*|*.dto.*|*DTO*|*.config.*|*Config.*) exit 0 ;;
@@ -94,18 +129,62 @@ else
   PROJECT_ROOT="."
 fi
 
-# Buscar test files que coincidan
-TESTS_FOUND=$(find "$PROJECT_ROOT" -type f \( \
-  -name "${NAME_NO_EXT}Test.*" -o \
-  -name "${NAME_NO_EXT}Tests.*" -o \
-  -name "${NAME_NO_EXT}.test.*" -o \
-  -name "${NAME_NO_EXT}.spec.*" -o \
-  -name "${NAME_NO_EXT}_test.*" -o \
-  -name "test_${NAME_NO_EXT}.*" \
-  \) 2>/dev/null | head -1)
+# Clave de paquete: directorio relativo a la raíz sin componentes neutros
+# (src, tests, unit...). Un test solo cuenta si su clave es la del módulo o un
+# sufijo de ella (tests/test_x.py plano cubre cualquier módulo; pkgB/tests/ no
+# cubre pkgA/).
+pkg_key() {
+  local d="$1" c
+  local -a keep=()
+  local IFS='/'
+  # shellcheck disable=SC2206
+  local comps=($d)
+  for c in "${comps[@]}"; do
+    case "${c,,}" in
+      ""|.|src|source|lib|app|main|test|tests|__tests__|spec|specs|unit|integration|e2e) ;;
+      *) keep+=("$c") ;;
+    esac
+  done
+  printf '%s' "${keep[*]:-}"
+}
+rel_dir() {
+  local d="$1" root="$2"
+  if [[ "$d" == /* ]]; then
+    if [[ "$d" == "$root" ]]; then d=""
+    elif [[ "$d" == "$root"/* ]]; then d="${d#"$root"/}"
+    else
+      local rp rr
+      rp=$(realpath -m -- "$d" 2>/dev/null) || rp="$d"
+      rr=$(realpath -m -- "$root" 2>/dev/null) || rr="$root"
+      if [[ "$rp" == "$rr" ]]; then d=""
+      elif [[ "$rp" == "$rr"/* ]]; then d="${rp#"$rr"/}"
+      else d="${d#/}"; fi
+    fi
+  fi
+  printf '%s' "$d"
+}
+SRC_KEY=$(pkg_key "$(rel_dir "$DIR" "$PROJECT_ROOT")")
+
+# Buscar test files que coincidan por nombre Y por paquete
+TESTS_FOUND=""
+while IFS= read -r CAND; do
+  [ -z "$CAND" ] && continue
+  T_KEY=$(pkg_key "$(rel_dir "$(dirname "$CAND")" "$PROJECT_ROOT")")
+  if [ -z "$T_KEY" ] || [ "$T_KEY" = "$SRC_KEY" ] || [[ "$SRC_KEY" == */"$T_KEY" ]] || [[ "$T_KEY" == */"$SRC_KEY" && -n "$SRC_KEY" ]]; then
+    TESTS_FOUND="$CAND"
+    break
+  fi
+done < <(find "$PROJECT_ROOT" -type f \( \
+  -iname "${NAME_NO_EXT}Test.*" -o \
+  -iname "${NAME_NO_EXT}Tests.*" -o \
+  -iname "${NAME_NO_EXT}.test.*" -o \
+  -iname "${NAME_NO_EXT}.spec.*" -o \
+  -iname "${NAME_NO_EXT}_test.*" -o \
+  -iname "test_${NAME_NO_EXT}.*" \
+  \) -not -path '*/node_modules/*' -not -path '*/.git/*' 2>/dev/null)
 
 if [ -z "$TESTS_FOUND" ]; then
-  echo "TDD GATE: No se encontraron tests para '$BASENAME'. Escribe los tests ANTES de implementar el código de producción. Busca o crea: ${NAME_NO_EXT}Test.${EXT} o ${NAME_NO_EXT}.test.${EXT}" >&2
+  echo "TDD GATE: No se encontraron tests para '$BASENAME' en su paquete. Escribe los tests ANTES de implementar el código de producción. Busca o crea: ${NAME_NO_EXT}Test.${EXT} o ${NAME_NO_EXT}.test.${EXT}" >&2
   exit 2
 fi
 
