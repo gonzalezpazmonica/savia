@@ -111,7 +111,6 @@ L3-shell-c	scripts/overnight-sprint-state.sh	_assert "status returns JSON" bash 
 L3-shell-c	scripts/parallel-dispatch.sh	timeout "$timeout" bash -c "$cmd" > "$of" 2>&1
 L3-eval	scripts/parallel-specs-orchestrator.sh	eval "$(bash "${ROOT}/scripts/parallel-specs-db-sandbox.sh" init "${worktree_name}" 2>/dev/null || true)"
 L3-shell-c	scripts/parallel-specs-orchestrator.sh	timeout "${MAX_RUNTIME_MINUTES}m" bash -c "${resolved}" >> "${log_file}" 2>&1
-L3-shell-c	scripts/pipeline-stage-runner.sh	if timeout "$TIMEOUT" bash -c "$COMMAND" >> "$STAGE_LOG" 2>&1; then
 L3-shell-c	scripts/poc-verify.sh	"$image" bash -c "$inner" > "$tmp_out" 2>&1
 L3-shell-c	scripts/poc-verify.sh	POC_VERIFY_POC="$poc_path" timeout "$timeout_secs" bash -c "$resolved" > "$tmp_out" 2>&1
 L2-python-c	scripts/pre-push-security-gate.sh	item['scan_ts'] = '$DATE_TAG'

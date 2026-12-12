@@ -47,6 +47,7 @@ if [ -n "$COMMAND" ]; then
     [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!v+x}" ] && ENV_ARGS+=("$v=${!v}")
   done
   CMD_FILE=$(mktemp "${TMPDIR:-/tmp}/pipeline-stage.XXXXXX")
+  trap 'rm -f -- "$CMD_FILE"' EXIT
   printf '%s\n' "$COMMAND" > "$CMD_FILE"
   if timeout "$TIMEOUT" env -i "${ENV_ARGS[@]}" bash -o pipefail "$CMD_FILE" >> "$STAGE_LOG" 2>&1; then
     EXIT_CODE=0

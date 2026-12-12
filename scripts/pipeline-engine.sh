@@ -22,7 +22,7 @@ done
 [ ! -f "$PIPELINE_FILE" ] && { echo "Error: Pipeline not found: $PIPELINE_FILE" >&2; exit 1; }
 
 # ── Parse pipeline name ──
-PIPELINE_NAME=$(grep '^name:' "$PIPELINE_FILE" | head -1 | sed 's/name: *"//;s/"$/;s/^ *//')
+PIPELINE_NAME=$(grep '^name:' "$PIPELINE_FILE" | head -1 | sed 's/name: *"//;s/"$//;s/^ *//')
 RUN_ID=$(date +%Y%m%d-%H%M%S)
 OUTPUT_DIR="output/pipeline-runs/${RUN_ID}"
 
@@ -44,6 +44,7 @@ current_stage=""
 while IFS= read -r line; do
   if [[ "$line" =~ ^[[:space:]]*-[[:space:]]*name:[[:space:]]*(.*) ]]; then
     current_stage="${BASH_REMATCH[1]}"
+    current_stage="${current_stage%\"}"; current_stage="${current_stage#\"}"
     STAGES+=("$current_stage")
     STAGE_COMMANDS+=("")
     STAGE_AGENTS+=("")
@@ -87,8 +88,10 @@ for i in "${!STAGES[@]}"; do
     skip=false
     for dep in "${DEP_LIST[@]}"; do
       dep=$(echo "$dep" | tr -d ' ')
-      if [ "${STAGE_STATUS[$dep]:-}" = "failed" ]; then
-        echo "  ⏭️  $stage — skipped (dependency $dep failed)"
+      dep_status="${STAGE_STATUS[$dep]:-}"
+      # Solo una dependencia superada (success) abre la puerta; en dry-run nada se ejecuta
+      if [ "$dep_status" != "success" ] && { ! $DRY_RUN || [ "$dep_status" != "dry-run" ]; }; then
+        echo "  ⏭️  $stage — skipped (dependency $dep not passed: ${dep_status:-not run})"
         STAGE_STATUS["$stage"]="skipped"
         skip=true
         break
