@@ -687,6 +687,8 @@ SRC
   [[ "$output" != *"PASS"* ]]
 }
 
+# Regresión: pasa también con el código anterior; el test que discrimina el arreglo
+# es el de «solo comentario» de arriba.
 @test "tests gate: fichero de test de 0 bytes no cuenta como aprobado" {
   cd "$REPO_ROOT"
   : > "$SRC_DIR/UserController.test.ts"
