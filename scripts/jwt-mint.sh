@@ -18,16 +18,20 @@ _require_openssl() {
   command -v openssl >/dev/null 2>&1 || _die "openssl not found"
 }
 
+# Permisos octales: GNU (stat -c) o BSD/macOS (stat -f).
+_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+
 # La base guarda el secreto HMAC (key_hash): fichero 0600 y directorio 0700, de este
 # usuario. Un directorio propio con permisos laxos se estrecha a 0700 (no expone nada);
 # una base con permisos laxos o ajena se rechaza: pudo leerse y habría que rotar claves.
 _secure_db() {
   local dir
   dir="$(dirname "$DB_FILE")"
+  [[ -d "$dir" ]] || _die "$dir no existe: ejecuta 'jwt-mint.sh init'"
   [[ -O "$dir" ]] || _die "$dir no es del usuario actual (la base guarda secretos de firma)"
-  [[ "$(stat -c %a "$dir")" == "700" ]] || chmod 700 "$dir" || _die "could not chmod 700 $dir"
+  [[ "$(_mode "$dir")" == "700" ]] || chmod 700 "$dir" || _die "could not chmod 700 $dir"
   if [[ -e "$DB_FILE" ]]; then
-    [[ -O "$DB_FILE" && "$(stat -c %a "$DB_FILE")" == "600" ]] \
+    [[ -O "$DB_FILE" && "$(_mode "$DB_FILE")" == "600" ]] \
       || _die "$DB_FILE debe ser del usuario con permisos 600: chmod 600 '$DB_FILE' (y rota las claves si estuvo expuesto)"
   fi
 }
@@ -161,6 +165,13 @@ cmd_create() {
 
 cmd_list() {
   _require_sqlite
+  # Proyecto sin .savia/: no hay claves, no es un error.
+  if [[ ! -d "$(dirname "$DB_FILE")" ]]; then
+    if [[ "$JSON_MODE" -eq 1 ]]; then
+      jq -nc '{ok:true, data:[]}'
+    fi
+    return 0
+  fi
   _secure_db
 
   if [[ "$JSON_MODE" -eq 1 ]]; then

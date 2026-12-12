@@ -37,10 +37,11 @@ import json
 try:
     with open('$ROOT/.claude/settings.local.json') as f:
         d = json.load(f)
-    print(d.get('session_id', d.get('session', 'unknown')))
-except:
-    print('unknown')
-" 2>/dev/null || echo "unknown")
+    s = d.get('session_id', d.get('session', ''))
+    print(s if isinstance(s, str) else '')
+except Exception:
+    print('')
+" 2>/dev/null || echo "")
 fi
 
 # ── Emitir atestacion ──────────────────────────────────────────────────
