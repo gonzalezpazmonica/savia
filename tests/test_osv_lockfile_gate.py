@@ -177,6 +177,15 @@ def test_linea_base_versionada_es_valida():
     assert isinstance(entries, list)
 
 
+def test_linea_base_sin_excepciones_de_orjson_ya_retirado():
+    """Revisión r1 P1-2: Sonora ya no lleva orjson; sus excepciones sobrarían y el trinquete exigiría revisión."""
+    root = SCRIPT.parent.parent
+    lock = (root / "projects" / "savia-sonora" / "app" / "uv.lock").read_text()
+    assert 'name = "orjson"' not in lock
+    ids = {e["id"] for e in osv.load_baseline(root / "docs" / "security" / "osv-baseline.json")}
+    assert not ids & {"GHSA-8w9h-qcf8-jg86", "GHSA-xx49-6mph-j9xm", "GHSA-x24x-6cph-g679"}
+
+
 # ---------------------------------------------------------------- revisión: P1-2
 # Motivo con prefijo de la spec, tope de caducidad y ratchet contra la línea base de git.
 @pytest.mark.parametrize("motivo", ["x", "alcanzable pero da igual", "no alcanzable:", "no alcanzable:   ",
