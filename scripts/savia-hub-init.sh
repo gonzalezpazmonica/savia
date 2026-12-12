@@ -27,6 +27,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# Un remoto con transporte ejecutable (ext::, fd::) o que parezca opción de git no se acepta nunca.
+case "$SAVIA_HUB_REMOTE" in
+  -*|ext::*|fd::*) die 1 "remote no admitido (transporte ejecutable u opción): $SAVIA_HUB_REMOTE" ;;
+esac
+
 # .git/info/exclude nunca se sube: la config (con la URL del remote) no se filtra aunque el remote no traiga .gitignore.
 ensure_local_excludes() {
   local ex="$SAVIA_HUB_PATH/.git/info/exclude" f
