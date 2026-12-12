@@ -136,12 +136,14 @@ cmd_check() {
   local cur path dg
   cur="$(jq -r --arg n "$name" '.[$n].current.digest // empty' "$CATALOG")"
   [ -n "$cur" ] || die "check: $name sin current"
-  if [ -n "$path_override" ]; then
-    path="$path_override"
-  else
-    path="$(jq -r --arg n "$name" '.[$n].current.path // empty' "$CATALOG")"
+  path="$(jq -r --arg n "$name" '.[$n].current.path // empty' "$CATALOG")"
+  [ -n "$path" ] || die "check: sin path en el catálogo para $name"
+  # --path solo puede reafirmar la ruta fijada: otra ruta (aunque sea una copia
+  # intacta) no demuestra que el contrato pineado siga intacto.
+  if [ -n "$path_override" ] && [ "$(realpath -m -- "$path_override")" != "$(realpath -m -- "$path")" ]; then
+    echo "FAIL: $name — la ruta $path_override no coincide con la ruta fijada en el catálogo ($path)"
+    return 1
   fi
-  [ -n "$path" ] || die "check: sin path (catálogo o --path)"
 
   if [ ! -f "$path" ]; then
     echo "FAIL: $name — fichero ausente: $path"
@@ -257,6 +259,28 @@ cmd_additive() {
   [ -f "$base" ] || die "additive-check: fichero no encontrado: $base"
   [ -f "$newf" ] || die "additive-check: fichero no encontrado: $newf"
   require_jq
+
+  # jq conserva el último valor de una clave repetida: se rechazan antes de comparar.
+  local side f
+  for side in base:"$base" new:"$newf"; do
+    f="${side#*:}"
+    python3 -I - "$f" <<'PY' || die "additive-check: ${side%%:*} tiene claves duplicadas o raíz que no es objeto JSON"
+import json, sys
+def hook(pairs):
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicada")
+    return dict(pairs)
+try:
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        doc = json.load(fh, object_pairs_hook=hook)
+except ValueError as e:
+    if "duplicada" in str(e):
+        sys.exit(1)
+    sys.exit(0)  # JSON inválido: lo reporta el paso siguiente
+sys.exit(0 if isinstance(doc, dict) else 1)
+PY
+  done
 
   local t1 t2
   t1="$(mktemp)"

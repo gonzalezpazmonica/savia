@@ -171,7 +171,8 @@ teardown() {
   "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
   printf '{"schema_version": 9, "hooks": {}}\n' > "$FIXTURES/contract-v1.json"
   "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
-  "$PIN" pin c2 --path "$FIXTURES/base.json" > /dev/null 2>&1 || true
+  printf '{"base": true}\n' > "$FIXTURES/base.json"
+  "$PIN" pin c2 --path "$FIXTURES/base.json" > /dev/null
   run "$PIN" --validate
   [ "$status" -eq 0 ]
   [[ "$output" == *"VALID"* ]]
@@ -295,17 +296,19 @@ pin_two_versions() {
   [ "$(jq -r 'keys | length' "$CONTRACT_DIGESTS_FILE")" = "2" ]
 }
 
-@test "check con fichero ausente devuelve FAIL y exit 1; --path alternativo se usa" {
+@test "check con fichero ausente devuelve FAIL y exit 1; --path solo reafirma la ruta fijada" {
   "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
-  run "$PIN" check c1 --path "$FIXTURES/no-existe.json"
+  cp "$FIXTURES/contract-v1.json" "$FIXTURES/copia.json"
+  # Una copia intacta en otra ruta ya no vale (auditoría 2026-12-11)
+  run "$PIN" check c1 --path "$FIXTURES/copia.json"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no coincide"* ]]
+  run "$PIN" check c1 --path "$FIXTURES/contract-v1.json"
+  [ "$status" -eq 0 ]
+  mv "$FIXTURES/contract-v1.json" "$FIXTURES/movido.json"
+  run "$PIN" check c1 --path "$FIXTURES/contract-v1.json"
   [ "$status" -eq 1 ]
   [[ "$output" == *"fichero ausente"* ]]
-  cp "$FIXTURES/contract-v1.json" "$FIXTURES/copia.json"
-  run "$PIN" check c1 --path "$FIXTURES/copia.json"
-  [ "$status" -eq 0 ]
-  printf 'distinto\n' > "$FIXTURES/copia.json"
-  run "$PIN" check c1 --path "$FIXTURES/copia.json"
-  [ "$status" -eq 1 ]
 }
 
 @test "check sin catálogo falla explicando que hay que pinear" {
