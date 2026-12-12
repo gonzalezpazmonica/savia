@@ -33,7 +33,7 @@ _pbi_find_file() {  # _pbi_find_file <repo> <team> <project> <pbi_id>
 _pbi_write_new() {  # _pbi_write_new <project> <contenido con @@ID@@> <title>
   local project="$1" tpl="$2" title="$3" dir max=0 f n pbi_id filename
   dir="projects/$project/backlog"
-  for f in "$dir"/pbi-*.md; do
+  for f in "$dir"/pbi-*.md "$dir"/archive/pbi-*.md; do
     [ -f "$f" ] || continue
     [[ "${f##*/}" =~ ^pbi-([0-9]+)\.md$ ]] || continue
     n=$((10#${BASH_REMATCH[1]}))
@@ -151,6 +151,9 @@ do_move_pbi() {
 # Dentro de do_txn (cwd = team/<team> fresco): archiva el PBI y reescribe su contenido.
 _pbi_archive() {  # _pbi_archive <project> <file> <contenido>
   local dir="projects/$1/backlog"
+  if [ -e "$dir/archive/$2" ]; then
+    log_error "$dir/archive/$2 ya existe: no se sobrescribe el archivado" >&2; return 1
+  fi
   _apply_move "$dir/$2" "$dir/archive/$2" || return 1
   _apply_write "$dir/archive/$2" "$3"
 }
