@@ -267,3 +267,29 @@ teardown() {
   after=$(find . -maxdepth 2 -type f 2>/dev/null | wc -l)
   [[ "$before" == "$after" ]]
 }
+
+# ── Expansión del shell en el nombre del comando (auditoría Codex 2026-12-11, P1) ──
+
+@test "expansion: nombre de comando construido con variable vacía se bloquea" {
+  payload='{"tool_input":{"command":"adb shell r${EMPTY}m -rf /data/local/tmp/audit"}}'
+  HOME="$TEST_HOME" EMPTY="" run bash "$HOOK" <<< "$payload"
+  [ "$status" -eq 2 ]
+}
+
+@test "expansion: sustitución de comando como programa tras adb shell se bloquea" {
+  payload='{"tool_input":{"command":"adb shell $(echo rm) -rf /sdcard/x"}}'
+  HOME="$TEST_HOME" run bash "$HOOK" <<< "$payload"
+  [ "$status" -eq 2 ]
+}
+
+@test "expansion: expansión en el programa tras ; dentro de adb shell se bloquea" {
+  payload='{"tool_input":{"command":"adb shell \"ls; r${E}m -rf /sdcard/x\""}}'
+  HOME="$TEST_HOME" run bash "$HOOK" <<< "$payload"
+  [ "$status" -eq 2 ]
+}
+
+@test "expansion: variable como argumento (no como programa) sigue permitida" {
+  payload='{"tool_input":{"command":"adb shell ls /sdcard/$DIR"}}'
+  HOME="$TEST_HOME" run bash "$HOOK" <<< "$payload"
+  [ "$status" -eq 0 ]
+}
