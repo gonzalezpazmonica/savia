@@ -306,9 +306,22 @@ if isinstance(old_s, str) and old_s and existing:
     if len(pieces) - 1 > 200:
         sys.exit(3)  # demasiadas costuras para calcular lo que queda
     literals.append(content.join(pieces))
+    # Variantes por costura: solo una ventana alrededor de la costura (un bloque de base64 no cruza
+    # espacios en blanco). Copiar el fichero entero por costura agotaba el tiempo del hook (r2).
+    W = 4096
     for k in range(len(pieces) - 1):
-        prefix = content.join(pieces[:k + 1])
-        suffix = content.join(pieces[k + 1:])
+        prefix = pieces[k]
+        j = k - 1
+        while j >= 0 and len(prefix) < W:
+            prefix = pieces[j] + content + prefix
+            j -= 1
+        prefix = prefix[-W:]
+        suffix = pieces[k + 1]
+        j = k + 2
+        while j < len(pieces) and len(suffix) < W:
+            suffix = suffix + content + pieces[j]
+            j += 1
+        suffix = suffix[:W]
         literals.append(prefix.rstrip() + content.lstrip() + suffix)
         literals.append(prefix + content.rstrip() + suffix.lstrip())
         literals.append(prefix.rstrip() + content.strip() + suffix.lstrip())
@@ -430,7 +443,9 @@ EMIT="$PROJECT_DIR/scripts/otel-emit.sh"
 # Con el bash que ejecuta este hook: el primero del PATH de confianza puede ser otro (en macOS,
 # /bin/bash 3.2, que no entiende ${x^^} y deja al clasificador sin salida).
 HOOK_BASH="${BASH:-bash}"
-if [[ ${#CLASSIFY_INPUT} -gt 50 ]]; then
+# Con texto decodificado de base64 se clasifica siempre: con un contenido nuevo corto (o vacío, en un
+# Edit que borra) la suma no pasaba de 50 y un secreto de 49 caracteres recompuesto no llegaba (r2).
+if [[ ${#CLASSIFY_INPUT} -gt 50 || -n "${FRAG_TEXT:-}" ]]; then
   # Fail-closed (L10, F11): sin clasificador o decisor ejecutable = BLOCK.
   if [[ ! -x "$CLASSIFY" ]] || [[ ! -x "$DECIDE" ]]; then
     block_fallback "classifier_unavailable"
