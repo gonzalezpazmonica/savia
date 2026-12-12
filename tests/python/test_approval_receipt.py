@@ -685,6 +685,36 @@ class AC1bConsumo(Base):
         self.assertRechazo(self.verif(m), 2, "R2.8")
 
 
+class AC3Auditoria2(Base):
+    """Auditoría externa 2026-12-11 (grants/recibos)."""
+
+    def test_estado_json_no_diccionario_es_invalido(self):
+        # P2: un estado.json válido pero no-dict borraba el suelo monótono en memoria.
+        m, _, _ = self.aprobar()
+        self.assertEqual(self.verif(m)["codigo"], 0)  # escribe estado.json sin consumir
+        otro = {"repo": REPO, "numero": 7, "head_sha": SHA_A}
+        for basura in ("[]", "null", "3", '"x"'):
+            with self.subTest(basura=basura):
+                with open(os.path.join(self.pol["libro"], "estado.json"), "w") as f:
+                    f.write(basura)
+                self.assertRechazo(self.verif(m, otro), 2, "R2.8")
+
+    def test_cli_no_acepta_ahora_retrocedido(self):
+        # P1: el llamante no puede fijar el reloj en el pasado para aceptar un recibo caducado.
+        # El recibo caduca en T0+24h; el reloj real está mucho más allá.
+        m, _, _ = self.aprobar()
+        pol = os.path.join(self.tmp, "pol.json")
+        with open(pol, "w") as f:
+            json.dump(self.pol, f)
+        p = subprocess.run([sys.executable, SCRIPT, "verificar", "--politica", pol, "--espejo",
+                            self.repo, "--commit", m, "--tipo", "savia-merge", "--ahora",
+                            ar.fmt_fecha(T0 + 2 * H), "--esperado",
+                            json.dumps({"repo": REPO, "numero": 7, "head_sha": SHA_A})],
+                           capture_output=True, text=True)
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("APROBADO", p.stdout)
+
+
 class AC2FailClosed(Base):
     def test_sin_gpg(self):
         m, _, _ = self.aprobar()
