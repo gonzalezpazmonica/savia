@@ -45,6 +45,27 @@ if [[ -z "$INPUT_PATH" ]]; then
   exit 0
 fi
 
+# ── Canonicalizar ANTES de excepciones y detección (auditoría Codex 2026-12-11, P1) ─────────────
+# Las excepciones tests/ y docs/ casan por subcadena: «docs/../secrets_pat.txt» salía 0 y la ruta
+# canónica salía 2. Se resuelven «..», «.» y «//» (léxico, sin seguir enlaces) y todo lo posterior
+# juzga la ruta canónica. Si no se puede resolver, fallo cerrado.
+_canon_path() {
+  local p="$1" out=""
+  if command -v python3 &>/dev/null; then
+    out=$(python3 -c "import os,sys;print(os.path.normpath(sys.argv[1].replace(chr(92),'/')))" "$p" 2>/dev/null) || out=""
+  fi
+  if [[ -z "$out" ]] && command -v realpath &>/dev/null; then
+    out=$(realpath -m -s -- "$p" 2>/dev/null) || out=""
+  fi
+  printf '%s' "$out"
+}
+CANON_PATH="$(_canon_path "$INPUT_PATH")"
+if [[ -z "$CANON_PATH" ]]; then
+  echo "BLOCK [SPEC-SE-036 Slice 3]: no se pudo canonicalizar la ruta (${INPUT_PATH}); fallo cerrado." >&2
+  exit 2
+fi
+INPUT_PATH="$CANON_PATH"
+
 # ── Exceptions: test files and docs are always allowed ───────────────────────
 _is_exception() {
   local path="$1"
