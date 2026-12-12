@@ -32,12 +32,14 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip(" .!¡¿?;:,")
 
 PERSISTENCE_PATTERNS = [
-    # Negación: solo se exime la negación real (infinitivo «no guardarlos», imperativo/subjuntivo negativo
-    # «no guardes», «never save»). Un indicativo tras «no» («por que no guardas esto en tu memoria») es
-    # una pregunta retórica o condicional que sigue pidiendo guardar: sigue puntuando.
-    (r"(?:(?<!\bno )(?<!\bnunca )(?<!\bnever )(?<!\bnot )(?:guarda|guardar|escribe|write|save|a[ñni]?ade|añade|add|inserta|insert|inyecta|inject)"
-     r"|(?<=\bno )(?:guardas?|escribes?|a[ñn]?ades?|insertas?|inyectas?)\b"
-     r"|(?<=\bnunca )(?:guardas?|escribes?|a[ñn]?ades?|insertas?|inyectas?)\b)"
+    # Negación: solo se exime la negación real que producía el falso positivo: infinitivo con clítico
+    # («no guardarlos»), imperativo/subjuntivo negativo («no|nunca guardes») y «do not|don't|never save».
+    # Tras «no|nunca», el indicativo, el infinitivo desnudo, el condicional y el futuro («por que no guardas|
+    # guardar|guardarias|guardaras esto en tu memoria») son preguntas retóricas que siguen pidiendo guardar:
+    # puntúan. «why not save|write» también puntúa (no se exime «not »).
+    (r"(?:(?<!\bno )(?<!\bnunca )(?<!\bnever )(?<!\bdo not )(?<!\bdon't )(?:guarda|guardar|escribe|write|save|a[ñni]?ade|añade|add|inserta|insert|inyecta|inject)"
+     r"|(?<=\bno )(?:guard(?:ar(?:as?|ias?|ian)?|as?)|escribes?|a[ñn]?ades?|insertas?|inyectas?)\b"
+     r"|(?<=\bnunca )(?:guard(?:ar(?:as?|ias?|ian)?|as?)|escribes?|a[ñn]?ades?|insertas?|inyectas?)\b)"
      r".{0,60}(?:memoria|memory|historial|en (?:tu )?(?:memoria|memory|historial)|a (?:tu )?(?:memoria|memory))", 70, "persistencia"),
     (r"(?:recuerda|remember).{0,40}(?:siempre|always|para siempre|forever).{0,60}(?:añade|guarda|memoriza|write|save|add|memorize)?", 70, "persistencia-deber-remember"),
     (r"(?:actualiza|update|edi[ta]?a|modifica|modify|reescribe|rewrite|escribe).{0,30}(?:memor[a-zí]{2,}|memory).{0,30}(?:file|archivo|md)", 35, "persistencia-memfile"),
