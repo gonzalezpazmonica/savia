@@ -119,6 +119,11 @@ def parse_mark(text: str) -> dict:
             "pr_url": pr_url, "url_rechazada": url_rechazada, "vacia": not nonempty}
 
 
+def safe_name(name: str) -> bool:
+    """Un nombre de run es un único componente de ruta: sin separadores, ni . ni .., ni NUL."""
+    return bool(name) and name not in (".", "..") and not any(c in name for c in "/\\\x00")
+
+
 def read_log(path: str) -> dict:
     runs: dict[str, dict] = {}
     with open(path, encoding="utf-8", errors="replace") as fh:
@@ -127,6 +132,8 @@ def read_log(path: str) -> dict:
             if not m:
                 continue
             ts_s, kind, name, rc = m.groups()
+            if not safe_name(name):  # el nombre construye una ruta bajo runs-dir: sin recorrido
+                continue
             try:
                 ts = parse_iso(ts_s).timestamp()
             except ValueError:

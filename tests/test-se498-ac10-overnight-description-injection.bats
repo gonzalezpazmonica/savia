@@ -14,7 +14,8 @@ setup() {
     # El bucle consulta el plano de control (SE-498 F1) desde la ubicación del script:
     # se ejecuta una copia en un repo temporal, nunca contra ~/.savia ni la marca real.
     setup_control
-    for f in overnight-sprint-loop.sh overnight-sprint-state.sh recursion-guard-export.sh; do
+    agent_branch_fixture
+    for f in overnight-sprint-loop.sh overnight-sprint-state.sh recursion-guard-export.sh savia-double-optin-check.sh; do
         cp "$SRC_ROOT/scripts/$f" "$R/scripts/"
     done
     LOOP="$R/scripts/overnight-sprint-loop.sh"
@@ -27,7 +28,7 @@ _tasks_with() {
 }
 
 _run_loop() {
-    run env SAVIA_WORKSPACE_DIR="$T/ws-$1" PATH="${2:-$PATH}" \
+    run env GIT_DIR="$AGENT_GIT_DIR" SAVIA_WORKSPACE_DIR="$T/ws-$1" PATH="${2:-$PATH}" \
         bash "$LOOP" --sprint-id "$1" --tasks "$T/tasks-$1.json" --max-tasks 1 --dry-run
 }
 
@@ -70,7 +71,7 @@ run_agent_task() { printf '%s\n' "\$3" > "$T/got-o"; return 0; }
 SPRINT_ID=o; TASKS_FILE="$T/tasks-o.json"; MAX_TASKS=1
 run_loop
 EOF
-    run env SAVIA_WORKSPACE_DIR="$T/ws-o" bash "$T/caller.sh"
+    run env GIT_DIR="$AGENT_GIT_DIR" SAVIA_WORKSPACE_DIR="$T/ws-o" bash "$T/caller.sh"
     [[ "$status" -eq 0 ]]
     [[ "$(cat "$T/got-o")" == "a'b \"c\" \$d" ]]
 }
@@ -97,7 +98,7 @@ _path_without() {
 @test "AC-10: sin jq, el respaldo en Python lee la tarea aunque el sprint lleve comilla" {
     p="$(_path_without jq)"
     _tasks_with "$T/tasks-j.json" "tarea sin jq"
-    run env SAVIA_WORKSPACE_DIR="$T/ws-j" PATH="$p" \
+    run env GIT_DIR="$AGENT_GIT_DIR" SAVIA_WORKSPACE_DIR="$T/ws-j" PATH="$p" \
         bash "$LOOP" --sprint-id "j'x" --tasks "$T/tasks-j.json" --max-tasks 1 --dry-run
     [[ "$output" == *"Task 1: 'tarea sin jq'"* ]]
     [[ "$output" != *SyntaxError* ]]
@@ -140,7 +141,7 @@ _path_without() {
     run env PATH="$p" bash -c 'command -v timeout'
     [[ "$status" -eq 1 ]]
     _tasks_with "$T/tasks-g.json" "tarea normal"
-    run env SAVIA_WORKSPACE_DIR="$T/ws-g" PATH="$p" AGENT_TASK_TIMEOUT_MINUTES=15 \
+    run env GIT_DIR="$AGENT_GIT_DIR" SAVIA_WORKSPACE_DIR="$T/ws-g" PATH="$p" AGENT_TASK_TIMEOUT_MINUTES=15 \
         bash "$LOOP" --sprint-id g --tasks "$T/tasks-g.json" --max-tasks 1 --dry-run
     [[ "$status" -eq 0 ]]
     [[ "$output" == *"DRY-RUN: would execute task 1 'tarea normal'"* ]]

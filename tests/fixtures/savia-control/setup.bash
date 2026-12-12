@@ -113,3 +113,12 @@ approve() {
 
 # jget <fichero json> <expresión python sobre d>
 jget() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$1" "$2"; }
+
+# agent_branch_fixture: el bucle nocturno exige rama agent/* y doble opt-in. Los tests antiguos del bucle
+# usan un espacio de trabajo que no es repo: GIT_DIR (solo al lanzar el bucle) apunta a un repo en agent/t,
+# y SAVIA_TESTING=1 + BATS_TEST_NAME salta el opt-in (bypass de pruebas del propio check).
+agent_branch_fixture() {
+  AGENT_GIT_DIR="$BATS_TEST_TMPDIR/agent-branch.git"
+  git init -q --bare -b agent/t "$AGENT_GIT_DIR"
+  export AGENT_GIT_DIR SAVIA_TESTING=1
+}

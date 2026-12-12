@@ -8,7 +8,8 @@ setup() {
     # El bucle consulta el plano de control (SE-498 F1) desde la ubicación del script:
     # se ejecuta una copia en un repo temporal, nunca contra ~/.savia ni la marca real.
     setup_control
-    for f in overnight-sprint-loop.sh overnight-sprint-state.sh recursion-guard-export.sh; do
+    agent_branch_fixture
+    for f in overnight-sprint-loop.sh overnight-sprint-state.sh recursion-guard-export.sh savia-double-optin-check.sh; do
         cp -p "$SRC_ROOT/scripts/$f" "$R/scripts/"
     done
     LOOP="$R/scripts/overnight-sprint-loop.sh"
@@ -49,7 +50,7 @@ setup() {
 @test "loop handles dry-run with synthetic tasks" {
     tmpdir="$BATS_TEST_TMPDIR"
     echo '[{"id":1,"description":"test","status":"pending"}]' > "$tmpdir/tasks.json"
-    run env SAVIA_WORKSPACE_DIR="$tmpdir/ws" \
+    run env GIT_DIR="$AGENT_GIT_DIR" SAVIA_WORKSPACE_DIR="$tmpdir/ws" \
         bash "$LOOP" --sprint-id "test-smoke" --tasks "$tmpdir/tasks.json" --max-tasks 1 --dry-run
     # dry-run should succeed
     [[ "$status" -eq 0 ]]
@@ -79,6 +80,7 @@ setup() {
     # El bucle deriva AGENT_RUNS_DIR de aquí: el audit log queda en $tmpdir/output/agent-runs.
     export SAVIA_WORKSPACE_DIR="$tmpdir"
     echo '[{"id":1,"description":"test","status":"pending"}]' > "$tmpdir/tasks.json"
+    export GIT_DIR="$AGENT_GIT_DIR"
     run bash "$LOOP" --sprint-id "coh-smoke" --tasks "$tmpdir/tasks.json" --max-tasks 1 --dry-run
     # la tarea arrancó de verdad (si no, el test no prueba el cableado de coherencia)
     grep -q "TASK_START task_id=1" "$tmpdir/output/agent-runs/coh-smoke-audit.log"

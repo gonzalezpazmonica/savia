@@ -31,6 +31,7 @@ MAX_TASKS=10
 DRY_RUN=0
 SPRINT_ID=""
 TASKS_FILE=""
+CONFIRM_AUTONOMOUS=0   # --confirm-autonomous: segundo factor del doble opt-in (SPEC-186)
 
 # Export loop context for recursion prevention (SPEC-RECURSION-GUARD)
 # shellcheck source=scripts/recursion-guard-export.sh
@@ -64,7 +65,8 @@ _check_min() { # _check_min <name> <value> <min>: valida ambos con la biblioteca
 _validate_limits() {
   require_uint AGENT_TASK_TIMEOUT_MINUTES "$TASK_TIMEOUT_MIN" 1440 1
   _check_min AGENT_TASK_TIMEOUT_MINUTES "$TASK_TIMEOUT_MIN" 1
-  require_uint AGENT_MAX_CONSECUTIVE_FAILURES "$MAX_CONSECUTIVE_FAILURES" 1000 1
+  # Tope fijo en 3 (autonomous-safety.md): el entorno puede bajarlo, nunca subirlo.
+  require_uint AGENT_MAX_CONSECUTIVE_FAILURES "$MAX_CONSECUTIVE_FAILURES" 3 1
   _check_min AGENT_MAX_CONSECUTIVE_FAILURES "$MAX_CONSECUTIVE_FAILURES" 1
   require_uint --max-tasks "$MAX_TASKS" 100000 1
 }
@@ -254,6 +256,23 @@ run_agent_task() {
   return 0
 }
 
+# Doble opt-in (SPEC-186): variable persistente + --confirm-autonomous, comprobado en el punto
+# de entrada (run_loop), antes de inicializar estado o lanzar nada. Fail-closed si falta el script.
+_require_optin() {
+  local chk="$SCRIPT_DIR/savia-double-optin-check.sh" flag=()
+  [[ "${CONFIRM_AUTONOMOUS:-0}" == "1" ]] && flag=(--confirm-autonomous)
+  [[ -f "$chk" ]] || _err "falta $chk: sin doble opt-in el bucle no arranca (SPEC-186)"
+  bash "$chk" --skill overnight-sprint "${flag[@]}" >/dev/null 2>&1 \
+    || _err "doble opt-in ausente (SPEC-186): exige OVERNIGHT_SPRINT_ENABLED=true y --confirm-autonomous"
+}
+
+# Rama (autonomous-safety.md): los efectos solo ocurren en agent/*; HEAD desprendido o fuera de git no vale.
+_branch_ok() {
+  local b
+  b="$(git -C "$WORKSPACE_DIR" symbolic-ref --short -q HEAD 2>/dev/null)" || return 1
+  [[ "$b" == agent/?* ]]
+}
+
 # ── Arg parsing ──────────────────────────────────────────────────────────────
 parse_args() {
   while [[ $# -gt 0 ]]; do
@@ -262,6 +281,7 @@ parse_args() {
       --tasks)       TASKS_FILE="$2";  shift 2 ;;
       --max-tasks)   MAX_TASKS="$2";   shift 2 ;;
       --dry-run)     DRY_RUN=1;        shift   ;;
+      --confirm-autonomous) CONFIRM_AUTONOMOUS=1; shift ;;
       *) _err "unknown argument: $1" ;;
     esac
   done
@@ -274,6 +294,12 @@ parse_args() {
 run_loop() {
   local sprint_id="$SPRINT_ID"
   local audit_file="$AGENT_RUNS_DIR/${sprint_id}-audit.log"
+  # Opt-in antes que nada (ni estado ni auditoría sin él).
+  _require_optin
+  # sprint-id: un solo componente de ruta bajo agent-runs.
+  if [[ -z "$sprint_id" || "$sprint_id" == .* || "$sprint_id" == */* || "$sprint_id" == *$'\n'* ]]; then
+    _err "sprint-id inválido (un solo componente de ruta, sin '/' ni punto inicial)"
+  fi
   # Limits first: nothing below may evaluate them before they are validated.
   _validate_limits
   # Fail closed: without timeout(1) a task would run with no time-box (SE-498 AC-10).
@@ -290,7 +316,8 @@ run_loop() {
   export -f run_agent_task _now _log _warn _err _audit
 
   # Initialize state (idempotent — no-op if state already exists)
-  bash "$STATE_SCRIPT" init --sprint-id "$sprint_id" --tasks-file "$TASKS_FILE" >/dev/null
+  bash "$STATE_SCRIPT" init --sprint-id "$sprint_id" --tasks-file "$TASKS_FILE" >/dev/null \
+    || _err "no se pudo inicializar o leer el estado del sprint (fail-closed)"
 
   local started_at
   started_at="$(_now)"
@@ -301,6 +328,11 @@ run_loop() {
   local loop_halted=0   # 1 = parado por el plano de control (SE-498): sale con 6
   local tasks_failed=0
   local consecutive_failures=0
+  local loop_abort=0    # 1 = abortado por una puerta de seguridad: sale con 7
+  # Reanudación: el contador persistido manda (un reinicio no da tres fallos más).
+  consecutive_failures="$(_state_value "$sprint_id" '.consecutive_failures' 2>/dev/null)" \
+    && [[ "$consecutive_failures" =~ ^[0-9]{1,6}$ ]] \
+    || { _audit "$sprint_id" "LOOP_ABORT reason=state_unreadable"; _err "contador de fallos del estado ilegible (fail-closed)"; }
 
   while true; do
     # Check task budget
@@ -314,12 +346,18 @@ run_loop() {
     if [[ "$consecutive_failures" -ge "$MAX_CONSECUTIVE_FAILURES" ]]; then
       _log "ABORT: consecutive_failures=$consecutive_failures >= max=$MAX_CONSECUTIVE_FAILURES"
       _audit "$sprint_id" "LOOP_ABORT reason=max_consecutive_failures consecutive_failures=$consecutive_failures"
+      loop_abort=1
       break
     fi
 
     # Read pending tasks
     local pending_ids
-    pending_ids="$(_pending_tasks "$sprint_id" 2>/dev/null || echo "")"
+    if ! pending_ids="$(_pending_tasks "$sprint_id" 2>/dev/null)"; then
+      _warn "estado ilegible al leer tareas pendientes — abortando (no es un fin normal)"
+      _audit "$sprint_id" "LOOP_ABORT reason=state_unreadable"
+      loop_abort=1
+      break
+    fi
 
     if [[ -z "$pending_ids" ]]; then
       _log "No pending tasks remaining — loop complete"
@@ -354,11 +392,24 @@ run_loop() {
         break
       fi
 
-      # Checkpoint BEFORE
-      bash "$STATE_SCRIPT" checkpoint \
+      # Rama agent/* antes de cada lanzamiento (autonomous-safety.md).
+      if ! _branch_ok; then
+        _warn "la rama de $WORKSPACE_DIR no es agent/* (o no es un repo git): no se lanza la tarea $task_id"
+        _audit "$sprint_id" "LOOP_ABORT reason=branch_not_agent task_id=$task_id"
+        loop_abort=1
+        break
+      fi
+
+      # Checkpoint BEFORE: si no se guarda, la tarea no se lanza.
+      if ! bash "$STATE_SCRIPT" checkpoint \
         --task-id "$task_id" \
         --status in_progress \
-        --model "$model_tier" >/dev/null 2>&1
+        --model "$model_tier" >/dev/null 2>&1; then
+        _warn "checkpoint fallido para la tarea $task_id: no se lanza"
+        _audit "$sprint_id" "LOOP_ABORT reason=checkpoint_failed task_id=$task_id"
+        loop_abort=1
+        break
+      fi
 
       _log "  Attempting with model=$model_tier (timeout=${TASK_TIMEOUT_MIN}m)"
 
@@ -422,6 +473,8 @@ run_loop() {
 
     # Stopped by the control plane: no checkpoint, no failure count, no next task.
     if [[ "$halted" -eq 1 ]]; then loop_halted=1; break; fi
+    # Abortada por una puerta de seguridad antes de ejecutar: sin fallo contado ni siguiente tarea.
+    if [[ "$loop_abort" -eq 1 ]]; then break; fi
 
     # Checkpoint AFTER
     if [[ "$succeeded" -eq 1 ]]; then
@@ -457,6 +510,8 @@ run_loop() {
 
   # Parado por el plano de control: exit 6, como `savia-control.py check` (no es «terminado bien»).
   [[ "$loop_halted" -eq 1 ]] && return 6
+  # Abortado por una puerta (rama, checkpoint, estado, tope de fallos): nunca «terminado bien».
+  [[ "$loop_abort" -eq 1 ]] && return 7
   return 0
 }
 
