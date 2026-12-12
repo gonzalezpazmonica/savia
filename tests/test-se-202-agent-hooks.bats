@@ -174,10 +174,13 @@ teardown() {
 
 @test "SE-202: setup and teardown use tmpdir (no writes to live workspace output/)" {
   export SAVIA_AGENT_HOOK_FAIL_OPEN=true
+  LIVE="$REPO_ROOT/output/agent-hook-decisions.jsonl"
+  before="$(cksum "$LIVE" 2>/dev/null || echo ausente)"
   run bash "$SCRIPT" --agent nonexistent-fake-agent-xyz \
     --event '{"tool":"Bash","tool_input":"ls"}'
   # Log must be in TMPDIR_HOOK
   [ -f "$TMPDIR_HOOK/output/agent-hook-decisions.jsonl" ]
-  # Live workspace log should not have been created by this test
-  true
+  # Live workspace log must be untouched (same checksum, or still absent)
+  after="$(cksum "$LIVE" 2>/dev/null || echo ausente)"
+  [ "$before" = "$after" ]
 }
