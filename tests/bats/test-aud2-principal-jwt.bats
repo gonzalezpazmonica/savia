@@ -132,3 +132,59 @@ grant_env() {
   [ "$status" -eq 0 ]
   [ "$(stat -c %a "$PROJECT_ROOT/.savia")" = "700" ]
 }
+
+# ── Revisión r1 ────────────────────────────────────────────────────────
+
+@test "verify-principal: settings.local.json roto NO verifica aunque exista unknown.session" {
+  fake_tree
+  echo operadora > "$HOME/.savia/principal"
+  mkdir -p "$HOME/.savia/sessions"
+  date -u > "$HOME/.savia/sessions/unknown.session"
+  echo 'esto no es json' > "$T/tree/.claude/settings.local.json"
+  run bash "$VP"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Principal verificado"* ]]
+}
+
+@test "verify-principal: settings.local.json sin session_id NO verifica aunque exista unknown.session" {
+  fake_tree
+  echo operadora > "$HOME/.savia/principal"
+  mkdir -p "$HOME/.savia/sessions"
+  date -u > "$HOME/.savia/sessions/unknown.session"
+  echo '{}' > "$T/tree/.claude/settings.local.json"
+  run bash "$VP"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Principal verificado"* ]]
+}
+
+@test "jwt-mint: list --json sin .savia devuelve data vacío y código 0" {
+  export PROJECT_ROOT="$T/proj"; mkdir -p "$PROJECT_ROOT"
+  run bash "$REPO_ROOT/scripts/jwt-mint.sh" list --json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"ok":true'* ]]
+  [[ "$output" == *'"data":[]'* ]]
+}
+
+@test "jwt-mint: mint sin .savia da un mensaje que dice que el directorio no existe" {
+  export PROJECT_ROOT="$T/proj"; mkdir -p "$PROJECT_ROOT"
+  run bash "$REPO_ROOT/scripts/jwt-mint.sh" mint abc
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"no es del usuario actual"* ]]
+}
+
+@test "jwt-mint: sin stat de GNU (macOS) una base 600 propia sigue siendo válida" {
+  export PROJECT_ROOT="$T/proj"; mkdir -p "$PROJECT_ROOT"
+  bash "$REPO_ROOT/scripts/jwt-mint.sh" init >/dev/null
+  mkdir -p "$T/bin"
+  real_stat="$(command -v stat)"
+  cat > "$T/bin/stat" <<STAT
+#!/bin/bash
+# Imita el stat de BSD: no conoce -c y usa -f %Lp
+[[ "\$1" == "-c" ]] && exit 1
+[[ "\$1" == "-f" && "\$2" == "%Lp" ]] && exec "$real_stat" -c %a "\$3"
+exit 1
+STAT
+  chmod +x "$T/bin/stat"
+  PATH="$T/bin:$PATH" run bash "$REPO_ROOT/scripts/jwt-mint.sh" list
+  [ "$status" -eq 0 ]
+}
