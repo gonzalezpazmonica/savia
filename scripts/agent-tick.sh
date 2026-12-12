@@ -3,7 +3,7 @@ set -uo pipefail
 # agent-tick.sh — SE-219 S5: light/heavy tick separation (abtop tick_no_summaries pattern)
 # Ref: docs/propuestas/SE-219-abtop-patterns.md
 # Usage: agent-tick.sh --mode light|heavy | --status
-# Exit: 0 always
+# Exit: 0 (1 if the tick state cannot be persisted)
 
 AGENT_HEAVY_TICK_INTERVAL="${AGENT_HEAVY_TICK_INTERVAL:-300}"
 TICK_STATE_FILE="${AGENT_TICK_STATE:-output/.agent-tick-state.json}"
@@ -83,7 +83,7 @@ PY
 # ── Sub-commands ──────────────────────────────────────────────────────────────
 cmd_light() {
   _ensure_state_dir
-  _write_state "light" "low" ""
+  _write_state "light" "low" "" || { echo "ERROR: cannot persist tick state to $TICK_STATE_FILE" >&2; exit 1; }
   echo "TICK_MODE=light"
   echo "TICK_COST=low"
 }
@@ -111,7 +111,7 @@ cmd_heavy() {
   # Proceed with heavy tick
   local new_ts
   new_ts=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "")
-  _write_state "heavy" "high" "$new_ts"
+  _write_state "heavy" "high" "$new_ts" || { echo "ERROR: cannot persist tick state to $TICK_STATE_FILE" >&2; exit 1; }
   echo "TICK_MODE=heavy"
   echo "TICK_COST=high"
 }
