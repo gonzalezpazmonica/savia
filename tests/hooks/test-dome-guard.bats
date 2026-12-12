@@ -334,6 +334,27 @@ reason() { printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision
   [ "$(decision)" = "ask" ]
 }
 
+@test "auditoría Codex: un bucle de solo lectura en una cúpula no afirma que escribe" {
+  registry
+  run_hook Bash '{"command":"for f in runs/*.log; do tail -n 5 \"$f\"; done"}' ",\"cwd\":\"$WS/vaults/gallinero\""
+  [ "$(decision)" = "ask" ]
+  [[ "$(reason)" != *"El motor no escribe en una cúpula"* ]]
+}
+
+@test "auditoría Codex: un escritor con argumento dinámico en una cúpula sigue avisando de escritura" {
+  registry
+  run_hook Bash '{"command":"for f in runs/*.log; do cp \"$f\" x; done"}' ",\"cwd\":\"$WS/vaults/gallinero\""
+  [ "$(decision)" = "ask" ]
+  [[ "$(reason)" == *"El motor no escribe en una cúpula"* ]]
+}
+
+@test "auditoría Codex: un programa dinámico en una cúpula sigue avisando de escritura" {
+  registry
+  run_hook Bash '{"command":"$CMD runs/a.log"}' ",\"cwd\":\"$WS/vaults/gallinero\""
+  [ "$(decision)" = "ask" ]
+  [[ "$(reason)" == *"El motor no escribe en una cúpula"* ]]
+}
+
 @test "savia-gates applies the native twin of this hook before the bash bridge" {
   local idx="$REPO_ROOT/scripts/opencode-plugin/savia-gates/lib/gates.ts"
   grep -q 'from "./dome-guard"' "$idx"
