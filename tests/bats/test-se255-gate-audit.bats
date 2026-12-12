@@ -111,6 +111,34 @@ _run_post_receive() {
   [[ "$output" != *"GATE ERROR"* ]]
 }
 
+# Revisión r1 (P1-A): el remoto origin-upstream no puede ser una vía de envío que se salte el gate.
+@test "AC-7.9: tras gate-init, enviar a origin-upstream falla y no llega al upstream" {
+  bash scripts/gate-init.sh
+  run git push origin-upstream HEAD:refs/heads/salto
+  [ "$status" -ne 0 ]
+  run git --git-dir="$FAKE_UPSTREAM" rev-parse --verify --quiet refs/heads/salto
+  [ "$status" -ne 0 ]
+  # La lectura sigue funcionando (AC-5.1).
+  run git fetch origin-upstream
+  [ "$status" -eq 0 ]
+}
+
+@test "AC-7.10: teardown restaura el envío directo (sin pushurl residual)" {
+  bash scripts/gate-init.sh
+  bash scripts/gate-teardown.sh
+  run git config --get-all remote.origin.pushurl
+  [ "$status" -ne 0 ]
+  run git push origin HEAD:refs/heads/directo
+  [ "$status" -eq 0 ]
+  git --git-dir="$FAKE_UPSTREAM" rev-parse --verify --quiet refs/heads/directo
+}
+
+# Revisión r1 (P2): coherencia de modos con los hermanos gate-*.sh.
+@test "AC-7.11: gate-pre-receive.sh se versiona ejecutable (100755)" {
+  run git -C "$REPO_ROOT" ls-files -s scripts/gate-pre-receive.sh
+  [[ "$output" == 100755* ]]
+}
+
 @test "AC-7.8: teardown elimina savia.gate.* aunque haya valores duplicados" {
   bash scripts/gate-init.sh
   git config --add savia.gate.enabled true
