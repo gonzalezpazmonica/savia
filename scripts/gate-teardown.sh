@@ -65,6 +65,13 @@ echo -e "${GRN}done${NC}"
 if git config --get-all remote."$UPSTREAM_NAME".pushurl &>/dev/null; then
   git config --unset-all remote."$UPSTREAM_NAME".pushurl
 fi
+# ...y restaurar los que el usuario tenía antes de init (guardados en savia.gate.pushurl).
+if PREV_PUSHURLS=$(git config --get-all savia.gate.pushurl 2>/dev/null); then
+  while IFS= read -r _u; do
+    git config --add remote."$UPSTREAM_NAME".pushurl "$_u"
+  done <<< "$PREV_PUSHURLS"
+  git config --unset-all savia.gate.pushurl
+fi
 
 # 2. Rename upstream back to origin
 echo -n "2. Renaming $UPSTREAM_NAME -> origin ... "

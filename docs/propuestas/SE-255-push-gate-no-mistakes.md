@@ -166,9 +166,9 @@ git config --unset savia.gate.upstream
 - **RN-01**: El gate es estructural. Una vez activado, no hay ruta a GitHub sin pasar por el.
 - **RN-02**: El gate es opcional. `gate-init.sh` lo activa, `gate-teardown.sh` lo desactiva.
 - **RN-03**: El gate usa `SAVIA_CONFIDENTIALITY_AUDITED=1` porque pr-plan G7 ya audita.
-- **RN-04**: El hook NUNCA bloquea el push a nivel de git (exit 0 siempre). El forward se decide por la logica del hook. Esto evita que `git push` cuelgue.
+- **RN-04** (enmendada por RN-04b): El hook NO bloquea el push a nivel de git: git ignora el código de salida de post-receive. El script ya no sale con 0 siempre (sale con el código del fallo, ver RN-04b), pero eso solo se observa al invocarlo a mano. El forward se decide por la logica del hook. Esto evita que `git push` cuelgue.
 - **RN-04b** (auditoría 2026-12): el script sale con código distinto de 0 si el gate bloquea o falla el reenvío, pero git ignora el código de salida de post-receive: el cliente ve éxito y la ref queda en el gate sin llegar al upstream. Opciones para rechazar el envío: (a) ejecutar pr-plan en pre-receive sobre un árbol temporal desde el quarantine (coste: latencia en el `git push`); (b) mantener el comportamiento y avisar por la salida del hook (actual).
-- **RN-04c**: `gate-init` inutiliza el `pushurl` de `origin-upstream` para que `git push origin-upstream` no se salte el gate; `gate-teardown` lo retira. Un servidor con protección de ramas sigue siendo la defensa completa (un cliente puede restaurar la URL a mano).
+- **RN-04c**: `gate-init` inutiliza el `pushurl` de `origin-upstream` para que `git push origin-upstream` no se salte el gate; `gate-teardown` lo retira y restaura los `pushurl` (uno o varios) que el usuario tenía antes, guardados en `savia.gate.pushurl`. Un servidor con protección de ramas sigue siendo la defensa completa (un cliente puede restaurar la URL a mano).
 - **RN-04d**: `pre-receive` rechaza borrados y no fast-forward. Consecuencia: una rama ya enviada al gate que se rebasa no puede volver a enviarse con el mismo nombre ni borrarse allí; hay que usar otro nombre de rama o recrear el gate.
 - **RN-04e** (previo, pendiente): pr-plan valida la cabeza enviada, pero si upstream ya tiene la rama se rebasa y se reenvía un árbol que pr-plan no ha vuelto a validar.
 - **RN-05**: El worktree temporal se limpia siempre (trap EXIT).
