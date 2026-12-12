@@ -20,6 +20,10 @@ while [[ $# -gt 0 ]]; do
 done
 
 [ -z "$NAME" ] && { echo "Error: --name required" >&2; exit 1; }
+# Nombre seguro: sin separadores, sin . / .. y sin caracteres que rompan rutas o JSON
+if [[ ! "$NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "$NAME" == *..* ]]; then
+  echo "Error: invalid stage name: $NAME" >&2; exit 1
+fi
 
 # ── Prepare output ──
 [ -z "$OUTPUT_DIR" ] && OUTPUT_DIR="output/pipeline-runs/$(date +%Y%m%d-%H%M%S)"
@@ -37,7 +41,12 @@ echo "Started: $(date -Iseconds)" >> "$STAGE_LOG"
 # ── Execute ──
 if [ -n "$COMMAND" ]; then
   echo "Command: $COMMAND" >> "$STAGE_LOG"
-  if timeout "$TIMEOUT" bash -c "$COMMAND" >> "$STAGE_LOG" 2>&1; then
+  # Entorno mínimo: no se hereda nada salvo lo permitido (PIPELINE_ENV_ALLOW="A B")
+  ENV_ARGS=(PATH="$PATH" HOME="${HOME:-/tmp}" LANG="${LANG:-C}" TMPDIR="${TMPDIR:-/tmp}")
+  for v in ${PIPELINE_ENV_ALLOW:-}; do
+    [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!v+x}" ] && ENV_ARGS+=("$v=${!v}")
+  done
+  if timeout "$TIMEOUT" env -i "${ENV_ARGS[@]}" bash -o pipefail -c "$COMMAND" >> "$STAGE_LOG" 2>&1; then
     EXIT_CODE=0
   else
     EXIT_CODE=$?
@@ -46,9 +55,11 @@ if [ -n "$COMMAND" ]; then
 elif [ -n "$AGENT" ]; then
   echo "Agent: $AGENT" >> "$STAGE_LOG"
   echo "Input: $INPUT" >> "$STAGE_LOG"
-  # Agent execution is delegated to Claude — log placeholder
-  echo "Agent stage requires Claude orchestration (dry-run in standalone mode)" >> "$STAGE_LOG"
-  EXIT_CODE=0
+  # La ejecución de agentes la orquesta Claude: en modo autónomo no se ejecuta
+  # y no se puede declarar éxito.
+  echo "Agent stage requires Claude orchestration: not executed (unsupported in standalone mode)" >> "$STAGE_LOG"
+  STATUS="unsupported"
+  EXIT_CODE=2
 else
   echo "Error: no --command or --agent specified" >> "$STAGE_LOG"
   STATUS="failed"

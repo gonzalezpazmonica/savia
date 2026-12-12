@@ -122,9 +122,12 @@ EOF
   [[ "$output" == *"dry-run"* ]]
 }
 
-@test "motor rechaza opciones desconocidas" {
-  run bash -c "echo '' | $ROOT/scripts/pipeline-engine.sh $ROOT/.claude/templates/pipeline/ci-template.yaml --bogus 2>&1"
+@test "motor rechaza opciones desconocidas sin ejecutar nada" {
+  printf 'name: "t"\nstages:\n  - name: touch\n    command: "touch %s/EXECUTED"\n' "$TMPDIR_PE" > "$TMPDIR_PE/q.yaml"
+  mkdir -p "$TMPDIR_PE/cwd"
+  run bash -c "cd '$TMPDIR_PE/cwd' && echo '' | $ROOT/scripts/pipeline-engine.sh '$TMPDIR_PE/q.yaml' --bogus 2>&1"
   [ "$status" -ne 0 ]
+  [ ! -e "$TMPDIR_PE/EXECUTED" ]
 }
 
 @test "etapa agent no se marca como exitosa sin ejecutarse" {

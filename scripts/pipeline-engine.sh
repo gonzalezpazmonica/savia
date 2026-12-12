@@ -11,7 +11,12 @@ STAGE_RUNNER="$SCRIPT_DIR/pipeline-stage-runner.sh"
 PIPELINE_FILE="${1:-}"
 DRY_RUN=false
 shift 2>/dev/null || true
-[[ "${1:-}" == "--dry-run" ]] && DRY_RUN=true
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) DRY_RUN=true; shift ;;
+    *) echo "Error: unknown option: $1" >&2; exit 1 ;;
+  esac
+done
 
 [ -z "$PIPELINE_FILE" ] && { echo "Usage: $0 <pipeline.yaml> [--dry-run]" >&2; exit 1; }
 [ ! -f "$PIPELINE_FILE" ] && { echo "Error: Pipeline not found: $PIPELINE_FILE" >&2; exit 1; }
