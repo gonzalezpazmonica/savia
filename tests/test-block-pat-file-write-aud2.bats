@@ -7,6 +7,8 @@
 SCRIPT="$BATS_TEST_DIRNAME/../.claude/hooks/block-pat-file-write.sh"
 
 setup() {
+  # Las rutas del hook son relativas a la raiz del repo: no depender del cwd.
+  cd "$BATS_TEST_DIRNAME/.." || return 1
   export CLAUDE_PROJECT_DIR="$BATS_TEST_DIRNAME/.."
   export SAVIA_HOOK_PROFILE="standard"
   unset SAVIA_PAT_BLOCK
@@ -80,9 +82,23 @@ _fake_ghp()       { printf 'ghp_%s' "$(printf 'a1B2%.0s' 1 2 3 4 5 6 7 8 9)"; }
   [ "$status" -eq 2 ]
 }
 
-@test "AUD-R1: token en projects/p/contest-x.md → bloquea" {
+@test "AUD-R1: token en scripts/contest-x.md (versionado, subcadena test-) → bloquea" {
   tok="$(_fake_ghp)"
-  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"projects/p/contest-x.md\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"scripts/contest-x.md\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
+  [ "$status" -eq 2 ]
+}
+
+# ── Revisión r2: huecos de contenido en rutas versionadas de docs/ ───────────
+
+@test "AUD-R2: token en docs/secrets/x.md (git no lo ignora) → bloquea" {
+  tok="$(_fake_ghp)"
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"docs/secrets/x.md\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD-R2: token en docs/tests/x.md (solo exime el tests/ de la raiz) → bloquea" {
+  tok="$(_fake_ghp)"
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"docs/tests/x.md\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
   [ "$status" -eq 2 ]
 }
 
