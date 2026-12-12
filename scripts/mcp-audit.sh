@@ -302,6 +302,7 @@ report = {
 }
 
 seen_servers = set()
+config_errors = 0
 
 for path in paths:
     if not path or not os.path.isfile(path):
@@ -311,6 +312,7 @@ for path in paths:
             data = json.load(f)
     except Exception as e:
         report["configs_scanned"].append({"path": path, "error": str(e)})
+        config_errors += 1
         continue
     report["configs_scanned"].append({"path": path, "ok": True})
 
@@ -351,7 +353,10 @@ for path in paths:
 
 # ── Verdict ─────────────────────────────────────────────────────────────────
 total = report["total_tokens_estimated"]
-if total == 0:
+if config_errors:
+    # Config ilegible: sin evidencia no hay «OK».
+    report["verdict"] = f"ERROR ({config_errors} config(s) unreadable — overhead not measured)"
+elif total == 0:
     report["verdict"] = "OK (no user-configured MCP servers — zero overhead)"
 elif total <= budget:
     report["verdict"] = f"OK ({total} tokens/turn, under budget {budget})"
@@ -398,6 +403,8 @@ else:
                 print(f"  - {r}")
 
 # Exit code
+if config_errors:
+    sys.exit(2)
 if total > budget:
     sys.exit(1)
 sys.exit(0)

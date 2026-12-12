@@ -58,7 +58,11 @@ handle_tools_call() {
     memory_save)
       local content
       content=$(printf '%s' "$args" | jq -r '.content // ""')
-      output=$("$MEMORY_STORE" save "$content" 2> >(cat >&2) || true)
+      # El rechazo de memory-store se propaga al cliente MCP (isError), no se oculta.
+      if ! output=$("$MEMORY_STORE" save "$content" 2>&1); then
+        respond "$id" "$(printf '%s' "$output" | jq -Rs '{content:[{type:"text",text:("memory_save rechazado: " + .)}],isError:true}')"
+        return
+      fi
       ;;
     memory_stats)
       local db="$HOME/.savia/memory-two-speed.db" derived="unknown"
