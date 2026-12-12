@@ -16,7 +16,7 @@
 # Exit codes:
 #   0 = ablation produces expected degradation (layer adds value)
 #   1 = ablation delta too small (layer has questionable value — warning)
-#   2 = input error
+#   2 = input error, o ninguna métrica comparable entre ambos ficheros
 
 set -uo pipefail
 
@@ -56,12 +56,22 @@ case "$ABLATED_LAYER" in
 esac
 
 # ── Compute deltas and assess ────────────────────────────────────────────────
-python3 <<PY
-import json, sys
+# Valores y paths entran como argv, nunca como código fuente (auditoría 2026-12-11).
+python3 - "$FULL" "$ABLATED" "$ABLATED_LAYER" "$JSON_OUT" "$MIN_DELTA" <<'PY'
+import json, math, sys
+
+full_path, ablated_path, ablated_layer, json_flag, min_delta_raw = sys.argv[1:6]
 
 try:
-    with open("$FULL") as f: full = json.load(f)
-    with open("$ABLATED") as f: ablated = json.load(f)
+    min_delta = float(min_delta_raw)
+    if not math.isfinite(min_delta):
+        raise ValueError("no finito")
+except ValueError:
+    sys.stderr.write(f"Error: --min-delta debe ser un número finito (got '{min_delta_raw}')\n"); sys.exit(2)
+
+try:
+    with open(full_path) as f: full = json.load(f)
+    with open(ablated_path) as f: ablated = json.load(f)
 except Exception as e:
     sys.stderr.write(f"Error: {e}\n"); sys.exit(2)
 
@@ -74,9 +84,7 @@ METRICS_TO_CHECK = [
 # Inverse-polarity metrics (higher ablation value = worse)
 INVERSE = ["hallucination"]
 
-min_delta = $MIN_DELTA
-ablated_layer = "$ABLATED_LAYER"
-json_out = "${JSON_OUT}" == "true"
+json_out = json_flag == "true"
 
 deltas = []
 total_delta = 0.0
@@ -99,8 +107,12 @@ for m in INVERSE:
 avg_delta = round(total_delta / count, 4) if count > 0 else 0.0
 
 # Assess: did ablation produce expected degradation?
-status = "VALUABLE" if avg_delta >= min_delta else "QUESTIONABLE"
-exit_code = 0 if status == "VALUABLE" else 1
+# Sin métricas comparadas no hay evidencia: nunca un resultado favorable.
+if count == 0:
+    status, exit_code = "NO_METRICS", 2
+else:
+    status = "VALUABLE" if avg_delta >= min_delta else "QUESTIONABLE"
+    exit_code = 0 if status == "VALUABLE" else 1
 
 if json_out:
     print(json.dumps({

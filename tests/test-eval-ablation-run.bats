@@ -179,7 +179,8 @@ assert hall['delta'] > 0
     --ablated-metrics "$TMPDIR_AB/ablated-large.json" --ablated-layer graph \
     --min-delta '0;print("PYTHON_INJECTION_PROVEN")#'
   [ "$status" -eq 2 ]
-  [[ "$output" != *"PYTHON_INJECTION_PROVEN"* ]]
+  # El mensaje de error puede citar el valor; la ejecución imprimiría la línea sola.
+  if echo "$output" | grep -qx 'PYTHON_INJECTION_PROVEN'; then false; fi
 }
 
 @test "security: --min-delta no numérico o no finito rechazado con exit 2" {
