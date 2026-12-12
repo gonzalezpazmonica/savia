@@ -45,10 +45,37 @@ sanitize_output() {
 
 # ── Operations ─────────────────────────────────────────────────────────────
 
+# Hosts autorizados a recibir la credencial (lista separada por espacios).
+# Auditoría 2026-12-11: sin esta lista el proxy entregaba el PAT a cualquier host.
+CP_GIT_HOSTS="${CP_GIT_HOSTS:-github.com}"
+CP_API_HOSTS="${CP_API_HOSTS:-dev.azure.com}"
+export CP_GIT_HOSTS
+
+# host_of URL → imprime el host si es https sin userinfo; si no, falla.
+host_of() {
+  local url="$1" rest host
+  [[ "$url" == https://* ]] || return 1
+  rest="${url#https://}"
+  rest="${rest%%[/?#]*}"
+  [[ "$rest" == *@* ]] && return 1
+  host="${rest%%:*}"
+  [[ -n "$host" ]] || return 1
+  printf '%s' "$host" | tr '[:upper:]' '[:lower:]'
+}
+
+# host_allowed URL "lista" → 0 si el host de la URL está en la lista.
+host_allowed() {
+  local host
+  host=$(host_of "$1") || return 1
+  [[ " $2 " == *" $host "* ]]
+}
+
 # Git credential helper: literal text, the PAT comes from CP_GIT_PAT in the
 # environment of the git process (not visible in ps like argv is).
+# Solo responde a protocol=https con host en CP_GIT_HOSTS: cubre el envío,
+# la clonación, las redirecciones y insteadOf.
 # shellcheck disable=SC2016
-CP_GIT_HELPER='!f() { test "$1" = get || return 0; echo username=x-access-token; printf "password=%s\n" "$CP_GIT_PAT"; }; f'
+CP_GIT_HELPER='!f() { test "$1" = get || return 0; h=; p=; while IFS== read -r k v; do case "$k" in host) h=$v;; protocol) p=$v;; esac; done; test "$p" = https || return 0; case " $CP_GIT_HOSTS " in *" $h "*) ;; *) return 0;; esac; echo username=x-access-token; printf "password=%s\n" "$CP_GIT_PAT"; }; f'
 
 cmd_git_push() {
   local remote="${1:-origin}" branch="${2:-}"
@@ -87,6 +114,12 @@ cmd_git_clone() {
     return 1
   fi
 
+  if ! host_allowed "$url" "$CP_GIT_HOSTS"; then
+    echo "ERROR: URL rechazada: solo https sin credenciales en hosts autorizados ($CP_GIT_HOSTS)" >&2
+    log_audit "git-clone" "github" "error:host-not-allowed"
+    return 1
+  fi
+
   if [[ ! -f "$GITHUB_PAT_FILE" ]]; then
     echo "ERROR: PAT file not found" >&2
     log_audit "git-clone" "github" "error:no-pat-file"
@@ -115,6 +148,11 @@ cmd_api_call() {
 
   case "$service" in
     azdo|azure-devops)
+      if ! host_allowed "$endpoint" "$CP_API_HOSTS"; then
+        echo "ERROR: endpoint rechazado: solo https sin credenciales en hosts autorizados ($CP_API_HOSTS)" >&2
+        log_audit "api-call" "azdo" "error:host-not-allowed"
+        return 1
+      fi
       if [[ ! -f "$AZDO_PAT_FILE" ]]; then
         echo "ERROR: Azure DevOps PAT not found" >&2
         log_audit "api-call" "azdo" "error:no-pat"
