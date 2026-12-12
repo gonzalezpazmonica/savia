@@ -36,6 +36,12 @@ describe('safe-fs', () => {
     expect(() => writeContainedFile(root, path.join(root, 'enl.md'), 'pisado')).toThrow();
     expect(fs.readFileSync(path.join(tmp, 'fuera.md'), 'utf-8')).toBe('externo');
   });
+  it('R1-3: un directorio intermedio enlazado fuera no deja un fichero creado fuera', () => {
+    fs.mkdirSync(path.join(tmp, 'otra'));
+    fs.symlinkSync(path.join(tmp, 'otra'), path.join(root, 'enl'));
+    expect(() => writeContainedFile(root, path.join(root, 'enl', 'nuevo.md'), 'x')).toThrow(/PATH_OUTSIDE_DOME/);
+    expect(fs.existsSync(path.join(tmp, 'otra', 'nuevo.md'))).toBe(false);
+  });
   it('escribe un fichero nuevo y sobrescribe uno existente', () => {
     writeContainedFile(root, path.join(root, 'sub', 'n.md'), 'uno');
     writeContainedFile(root, path.join(root, 'sub', 'n.md'), 'dos');
