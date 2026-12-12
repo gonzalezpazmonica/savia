@@ -97,15 +97,10 @@ cmd_check() {
     exit 1
   fi
 
-  # Text found — now verify the hash of the 3-line context
-  # Center line of anchor_text: floor(anchor_line_count / 2) offset from match
-  local center_offset=$(( anchor_line_count / 2 ))
-  local center_lineno=$(( match_lineno + center_offset ))
-
-  local current_context
-  current_context=$(_extract_context "$file" "$center_lineno")
+  # Text found and identical to the anchored context: hash exactly those lines
+  # (the same bytes the anchor hashed, whatever the boundary clipping was).
   local current_hash
-  current_hash=$(printf '%s' "$current_context" | sha256sum | awk '{print $1}')
+  current_hash=$(printf '%s' "$file_section" | sha256sum | awk '{print $1}')
 
   if [[ "$current_hash" != "$anchor_hash" ]]; then
     # Hash mismatch → stale
