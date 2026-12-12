@@ -46,12 +46,15 @@ if [ -n "$COMMAND" ]; then
   for v in ${PIPELINE_ENV_ALLOW:-}; do
     [[ "$v" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -n "${!v+x}" ] && ENV_ARGS+=("$v=${!v}")
   done
-  if timeout "$TIMEOUT" env -i "${ENV_ARGS[@]}" bash -o pipefail -c "$COMMAND" >> "$STAGE_LOG" 2>&1; then
+  CMD_FILE=$(mktemp "${TMPDIR:-/tmp}/pipeline-stage.XXXXXX")
+  printf '%s\n' "$COMMAND" > "$CMD_FILE"
+  if timeout "$TIMEOUT" env -i "${ENV_ARGS[@]}" bash -o pipefail "$CMD_FILE" >> "$STAGE_LOG" 2>&1; then
     EXIT_CODE=0
   else
     EXIT_CODE=$?
     STATUS="failed"
   fi
+  rm -f -- "$CMD_FILE"
 elif [ -n "$AGENT" ]; then
   echo "Agent: $AGENT" >> "$STAGE_LOG"
   echo "Input: $INPUT" >> "$STAGE_LOG"

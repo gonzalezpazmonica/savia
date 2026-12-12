@@ -183,5 +183,5 @@ EOF
 
 @test "safety headers: set -uo pipefail y bash -o pipefail interno" {
   grep -qE '^set -[a-z]*o pipefail' "$ROOT/scripts/pipeline-engine.sh"
-  grep -q 'bash -o pipefail -c' "$ROOT/scripts/pipeline-stage-runner.sh"
+  grep -q 'bash -o pipefail ' "$ROOT/scripts/pipeline-stage-runner.sh"
 }
