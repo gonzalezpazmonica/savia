@@ -36,6 +36,13 @@ _secure_db() {
   fi
 }
 
+# list/mint/revoke nunca crean la base (sqlite3 la crearía con el umask, 0644, y la
+# herramienta quedaría inutilizable): sin base, mint/revoke piden init.
+_require_existing_db() {
+  _secure_db
+  [[ -e "$DB_FILE" ]] || _die "$DB_FILE no existe: ejecuta 'jwt-mint.sh init'"
+}
+
 _ensure_db_dir() {
   local dir
   dir="$(dirname "$DB_FILE")"
@@ -165,8 +172,8 @@ cmd_create() {
 
 cmd_list() {
   _require_sqlite
-  # Proyecto sin .savia/: no hay claves, no es un error.
-  if [[ ! -d "$(dirname "$DB_FILE")" ]]; then
+  # Proyecto sin .savia/ o sin base: no hay claves, no es un error y no se crea nada.
+  if [[ ! -d "$(dirname "$DB_FILE")" || ! -e "$DB_FILE" ]]; then
     if [[ "$JSON_MODE" -eq 1 ]]; then
       jq -nc '{ok:true, data:[]}'
     fi
@@ -189,7 +196,7 @@ cmd_list() {
 
 cmd_revoke() {
   _require_sqlite
-  _secure_db
+  _require_existing_db
 
   local key_prefix=""
 
@@ -221,7 +228,7 @@ cmd_revoke() {
 
 cmd_mint() {
   _require_sqlite
-  _secure_db
+  _require_existing_db
   _require_openssl
 
   local key_prefix="" ttl=900 scope=""
