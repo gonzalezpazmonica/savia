@@ -110,9 +110,19 @@ PY
 # SAVIA_RUNS_DERIVE_PY (antes había 4 copias y una edición parcial reintroducía bugs).
 # derive(r) -> (status, trace)
 _DERIVE_PY='
+def _age_secs(ts):
+    import datetime
+    try:
+        t = datetime.datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+    except Exception:
+        return None
+    return (datetime.datetime.now(datetime.timezone.utc) - t).total_seconds()
+
 def derive(r):
     if r.get("is_terminated"):
         pr = r.get("pr") or {}
+        if pr.get("ci") == "failing":
+            return "ci_failed", "pr.ci=failing (visible aunque is_terminated/merged)"
         if pr.get("state") == "merged":
             return "merged", "is_terminated=true and pr.state=merged"
         return "terminated", "is_terminated=true and pr.state!='merged'"
@@ -121,15 +131,21 @@ def derive(r):
         return "needs_input", "activity_state=%s in (waiting_input, blocked)" % act
     pr = r.get("pr")
     if pr:
-        if pr.get("state") == "merged": return "merged", "pr.state=merged"
         if pr.get("ci") == "failing": return "ci_failed", "pr.ci=failing"
+        if pr.get("state") == "merged": return "merged", "pr.state=merged"
         if pr.get("state") == "draft": return "draft", "pr.state=draft"
         if pr.get("review") == "changes_requested": return "changes_requested", "pr.review=changes_requested"
         if pr.get("mergeable") == "false": return "merge_conflict", "pr.mergeable=false"
         if pr.get("review") == "approved": return "approved", "pr.review=approved"
         if pr.get("review") == "requested": return "review_pending", "pr.review=requested"
         return "pr_open", "pr.state=open (no other signal)"
-    if act == "active": return "working", "activity_state=active"
+    if act == "active":
+        import os
+        age = _age_secs(r.get("updated_at") or "")
+        limit = int(os.environ.get("SAVIA_RUNS_STALE_SECS", "21600"))
+        if age is None or age > limit:
+            return "needs_input", "stale: activity_state=active but updated_at older than %ds (no heartbeat)" % limit
+        return "working", "activity_state=active"
     return "idle", "no pr and activity_state=" + act
 '
 export SAVIA_RUNS_DERIVE_PY="$_DERIVE_PY"
@@ -271,7 +287,7 @@ print(json.dumps(r, ensure_ascii=False))' "$now")"
 
   [[ "$number" =~ ^[0-9]+$ ]] || { echo "ERROR: pr number must be an integer" >&2; exit 1; }
 
-  local state="open" ci="unknown" review="none" mergeable="unknown" url=""
+  local state="open" ci="unknown" review="none" mergeable="unknown" url="" ci_evidence=""
   while [[ $# -gt 2 ]]; do
     case "$3" in
       --state)     state="${4:-}";     shift 2 ;;
@@ -279,6 +295,7 @@ print(json.dumps(r, ensure_ascii=False))' "$now")"
       --review)    review="${4:-}";    shift 2 ;;
       --mergeable) mergeable="${4:-}"; shift 2 ;;
       --url)       url="${4:-}";       shift 2 ;;
+      --ci-evidence) ci_evidence="${4:-}"; shift 2 ;;
       *) echo "ERROR: unknown flag '$3'" >&2; exit 1 ;;
     esac
   done
@@ -314,11 +331,12 @@ r["pr"] = {
   "mergeable": sys.argv[5],
   "url": sys.argv[6] or None
 }
+if sys.argv[8]: r["pr"]["ci_evidence"] = sys.argv[8]
 r["updated_at"] = sys.argv[7]
-print(json.dumps(r, ensure_ascii=False))' "$number" "$state" "$ci" "$review" "$mergeable" "$url" "$now")"
+print(json.dumps(r, ensure_ascii=False))' "$number" "$state" "$ci" "$review" "$mergeable" "$url" "$now" "$ci_evidence")"
 
   _upsert_record "$run_id" "$updated" || { echo "ERROR: ledger update failed" >&2; exit 1; }
-  echo "run_id=$run_id pr=#$number state=$state ci=$ci review=$review mergeable=$mergeable"
+  echo "run_id=$run_id pr=#$number state=$state ci=$ci($([[ -n "$ci_evidence" ]] && echo evidence || echo declared)) review=$review mergeable=$mergeable"
 }
 
 # ── Subcommand: finish (guardrail) ───────────────────────────────────────
@@ -417,13 +435,14 @@ exec(os.environ["SAVIA_RUNS_DERIVE_PY"])
 cols = sys.argv[2].split()
 runs = []
 with open(sys.argv[1], encoding="utf-8", errors="replace") as fh:
-    for line in fh:
+    for lineno, line in enumerate(fh, 1):
         line = line.strip()
         if not line: continue
         try:
             r = json.loads(line)
         except Exception:
-            continue
+            sys.stderr.write("ERROR: ledger corrupt at line %d: %s\n" % (lineno, line[:80]))
+            sys.exit(2)
         r["derived_status"] = derive(r)[0]
         runs.append(r)
 
@@ -432,6 +451,7 @@ out = {"as_of": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT
        "runs": sorted(runs, key=lambda x: x.get("started_at", ""))}
 print(json.dumps(out, ensure_ascii=False))
 PY
+    [[ $? -eq 0 ]] || exit 1
     return 0
   fi
 
@@ -469,13 +489,14 @@ def card(r):
 
 runs = []
 with open(sys.argv[1], encoding="utf-8", errors="replace") as fh:
-    for line in fh:
+    for lineno, line in enumerate(fh, 1):
         line = line.strip()
         if not line: continue
         try:
             r = json.loads(line)
         except Exception:
-            continue
+            sys.stderr.write("ERROR: ledger corrupt at line %d: %s\n" % (lineno, line[:80]))
+            sys.exit(2)
         r["derived_status"] = derive(r)[0]
         runs.append(r)
 runs.sort(key=lambda x: x.get("started_at", ""))
@@ -512,6 +533,7 @@ if idle:
     for r in idle:
         print("  " + card(r))
 PY
+  [[ $? -eq 0 ]] || exit 1
 }
 
 # ── Subcommand: list ─────────────────────────────────────────────────────
@@ -538,16 +560,19 @@ exec(os.environ["SAVIA_RUNS_DERIVE_PY"])
 ledger, mode_filter, json_mode = sys.argv[1], sys.argv[2], sys.argv[3]
 rows = []
 with open(ledger, encoding="utf-8", errors="replace") as fh:
-    for line in fh:
+    for lineno, line in enumerate(fh, 1):
         line = line.strip()
         if not line: continue
         try:
             r = json.loads(line)
         except Exception:
-            continue
+            sys.stderr.write("ERROR: ledger corrupt at line %d: %s\n" % (lineno, line[:80]))
+            sys.exit(2)
         if mode_filter and r.get("mode") != mode_filter:
             continue
         r["derived_status"] = derive(r)[0]
+        if r.get("pr"):
+            r["pr"]["ci_source"] = "evidence" if r["pr"].get("ci_evidence") else "declared"
         rows.append(r)
 rows.sort(key=lambda x: x.get("started_at", ""))
 
@@ -566,6 +591,7 @@ for r in rows:
         rid[:38], (r.get("mode") or "")[:10], (r.get("agent") or "")[:18],
         r["derived_status"], (r.get("branch") or "")[:28], (r.get("started_at") or "")[:19]))
 PY
+  [[ $? -eq 0 ]] || exit 1
 }
 
 # ── Subcommand: show ─────────────────────────────────────────────────────
@@ -599,7 +625,7 @@ cmd_show() {
 import sys, json
 pr = json.load(sys.stdin).get("pr")
 if not pr: print("(none)")
-else: print("#%(number)s state=%(state)s ci=%(ci)s review=%(review)s mergeable=%(mergeable)s" % pr)')"
+else: print("#%(number)s state=%(state)s ci=%(ci)s(%(src)s) review=%(review)s mergeable=%(mergeable)s" % dict(pr, src=("evidence" if pr.get("ci_evidence") else "declared")))')"
   echo "cost        : $(echo "$existing" | python3 -c '
 import sys, json
 c = json.load(sys.stdin).get("cost")
