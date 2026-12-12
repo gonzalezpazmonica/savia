@@ -125,3 +125,17 @@ mv_root() {
   run bash -O failglob "$SCAN" --json
   [[ "$output" != *'*.md'* ]]
 }
+
+@test "R1 sanitize: comillas invertidas literales dentro de comillas simples no bloquean en block" {
+  mv_root
+  CMD="bash scripts/memory-store.sh save k 'usar \`git -C\` en worktrees'"
+  run bash -c "jq -nc --arg c \"\$1\" '{tool_name:\"Bash\",tool_input:{command:\$c}}' | SAVIA_MEMORY_WRITE_SANITIZE=block bash '$SANITIZE'" _ "$CMD"
+  [ "$status" -eq 0 ]
+}
+
+@test "R1 sanitize: comillas invertidas fuera de comillas simples siguen bloqueando en block" {
+  mv_root
+  CMD="bash scripts/memory-store.sh save k \"nota \\\`printf x\\\` oculta\""
+  run bash -c "jq -nc --arg c \"\$1\" '{tool_name:\"Bash\",tool_input:{command:\$c}}' | SAVIA_MEMORY_WRITE_SANITIZE=block bash '$SANITIZE'" _ "$CMD"
+  [ "$status" -eq 2 ]
+}
