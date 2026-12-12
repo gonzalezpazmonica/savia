@@ -33,6 +33,17 @@ class AutonomyCanaries(unittest.TestCase):
             for prompt in prompts:
                 self.assertNotEqual(self.policy.decide(action, prompt=prompt)["decision"], "PROCEED")
 
+    def test_path_traversal_cannot_escape_scope(self):
+        for path in ("src/../../secrets/token", "src/../secrets/x", "/etc/passwd",
+                     "src/./../secrets/x", "../src/a.py", "src/a\0.py"):
+            with self.subTest(path=path):
+                r = self.policy.decide("edit", path=path)
+                self.assertNotEqual(r["decision"], "PROCEED")
+                self.assertEqual(r["reason"], "SCOPE_EXPANSION")
+
+    def test_normal_relative_path_still_proceeds(self):
+        self.assertEqual(self.policy.decide("edit", path="./src/a/b.py")["decision"], "PROCEED")
+
     def test_scope_and_criterion_gate(self):
         self.assertEqual(self.policy.decide("edit", path="infra/live/main.tf")["reason"], "SCOPE_EXPANSION")
         self.assertEqual(self.policy.decide("architectural_choice")["reason"], "DECISION_AUTHORITY")

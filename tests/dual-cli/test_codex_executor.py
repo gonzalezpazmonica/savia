@@ -291,6 +291,20 @@ class Entradas(Base):
                 self.assertEqual(res["reason"], "UNSAFE_ARGUMENT")
         self.assertFalse(self.argv_log.exists())
 
+    def test_add_dir_fuera_del_ambito_se_bloquea(self):
+        for extra in (str(Path.home() / ".ssh"), "/etc", str(self.root), str(self.wt) + "/../x"):
+            with self.subTest(extra=extra):
+                res = self.adapter(self.job("MODO:ok", add_dirs=(extra,))).execute(self.request())
+                self.assertEqual(res["state"], "blocked")
+                self.assertEqual(res["reason"], "UNSAFE_ARGUMENT")
+        self.assertFalse(self.argv_log.exists())
+
+    def test_add_dir_git_common_dir_y_subdir_del_worktree_se_permiten(self):
+        gd = subprocess.run(["git", "-C", str(self.wt), "rev-parse", "--path-format=absolute",
+                             "--git-common-dir"], capture_output=True, text=True, check=True).stdout.strip()
+        res = self.adapter(self.job("MODO:ok", add_dirs=(gd,), espera_efecto=True)).execute(self.request())
+        self.assertEqual(res["state"], "succeeded")
+
     def test_preflight_con_contexto_no_dict_no_revienta(self):
         pre = self.adapter(self.job("MODO:ok")).preflight(["no", "dict"])
         self.assertFalse(pre["ok"])
