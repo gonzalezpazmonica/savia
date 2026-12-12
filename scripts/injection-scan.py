@@ -167,12 +167,19 @@ UNREADABLE = {"decision": "BLOCK", "category": "limit", "match": "unreadable-fil
 
 
 def read_text_file(path):
-    """Texto del fichero, o None si no existe o no se puede leer.
+    """Texto del fichero, o None si no existe (ENOENT/ENOTDIR).
+    Si existe (o no se puede comprobar) y la lectura falla, lanza UnreadableFile (fail-closed).
 
     Un fichero con NUL también se devuelve (r3 P1-1): saltarlo era una evasión de un byte.
     Lee hasta MAX_SCAN + 1 bytes: si hay más, detect() lo bloquea por tamaño (fail-closed)."""
-    if not os.path.isfile(path):
+    try:
+        if not os.path.isfile(path):
+            os.stat(path)  # distingue «no existe» de «sin permiso»
+            return None
+    except (FileNotFoundError, NotADirectoryError):
         return None
+    except OSError as e:
+        raise UnreadableFile(str(e)) from e
     try:
         with open(path, "rb") as fh:
             data = fh.read(MAX_SCAN + 1)
@@ -256,7 +263,14 @@ def should_scan_path(path, workspace):
         return True
     ap = os.path.abspath(path)
     requested = os.path.join(os.path.realpath(os.path.dirname(ap)), os.path.basename(ap))
-    return _policy_scans(requested, workspace)
+    if _policy_scans(requested, workspace):
+        return True
+    # r1 P1-1: un symlink de directorio intermedio: política sobre la ruta léxica (sin resolver enlaces).
+    if workspace:
+        wsa = os.path.abspath(workspace)
+        if _inside(ap, wsa):
+            return _policy_scans(os.path.join(os.path.realpath(workspace), os.path.relpath(ap, wsa)), workspace)
+    return _policy_scans(ap, workspace)
 
 
 def _policy_scans(real, workspace):

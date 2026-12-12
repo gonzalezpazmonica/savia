@@ -197,8 +197,10 @@ export class UnreadableFile extends Error {}
 export function readTextFile(path: string): string | null {
   try {
     if (!statSync(path).isFile()) return null;
-  } catch {
-    return null;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return null;
+    throw new UnreadableFile((e as Error).message);
   }
   try {
     // Hasta max_scan_bytes + 1: si hay más, detectFile lo bloquea por tamaño (fail-closed).
@@ -310,7 +312,13 @@ function inside(real: string, root: string): boolean {
 export function shouldScanPath(path: string, workspace: string): boolean {
   if (policyScans(realpath(path), workspace)) return true;
   const ap = resolve(path);
-  return policyScans(join(realpath(dirname(ap)), basename(ap)), workspace);
+  if (policyScans(join(realpath(dirname(ap)), basename(ap)), workspace)) return true;
+  // r1 P1-1: symlink de directorio intermedio: política sobre la ruta léxica (sin resolver enlaces).
+  if (workspace) {
+    const wsa = resolve(workspace);
+    if (inside(ap, wsa)) return policyScans(join(realpath(workspace), relative(wsa, ap)), workspace);
+  }
+  return policyScans(ap, workspace);
 }
 
 function policyScans(real: string, workspace: string): boolean {
