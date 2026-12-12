@@ -60,8 +60,22 @@ if [[ -z "$INPUT_PATH" ]]; then
   if [[ -n "${OPENCODE_TOOL_INPUT_PATH:-}" ]]; then
     INPUT_PATH="$OPENCODE_TOOL_INPUT_PATH"
   elif [[ ! -t 0 ]]; then
-    # Read from stdin
+    # Read from stdin: ruta plana o JSON del hook ({"tool_input":{"file_path":...}})
     INPUT_PATH="$(cat)"
+    _trim="${INPUT_PATH#"${INPUT_PATH%%[![:space:]]*}"}"
+    if [[ "$_trim" == "{"* || "$_trim" == "["* ]]; then
+      # Entrada JSON: fail-closed si no hay jq, si es malformada o si no trae ruta.
+      if ! command -v jq >/dev/null 2>&1; then
+        echo "BLOCK: entrada JSON y jq no disponible (fail-closed)" >&2
+        exit 2
+      fi
+      INPUT_PATH="$(printf '%s' "$INPUT_PATH" | jq -er '
+        .tool_input.file_path // .tool_input.filePath // .tool_input.path // empty' 2>/dev/null)" || INPUT_PATH=""
+      if [[ -z "$INPUT_PATH" ]]; then
+        echo "BLOCK: entrada JSON malformada o sin ruta (fail-closed)" >&2
+        exit 2
+      fi
+    fi
   fi
 fi
 
