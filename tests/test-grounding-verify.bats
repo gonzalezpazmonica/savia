@@ -87,3 +87,54 @@ teardown() { rm -rf "$T"; }
   run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
   [ "$status" -eq 2 ]
 }
+
+# Revisión r2 P2: referencias de grounding sin id válido no se ignoran en silencio
+@test "groundings con un elemento sin id: REJECT" {
+  echo '{"id":"a"}' > "$T/t.jsonl"
+  echo '{"grounded":true,"groundings":[{"id":"a"},{"claim":"sin id"}]}' > "$T/v.json"
+  run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "groundings con un elemento de id null: REJECT" {
+  echo '{"id":"a"}' > "$T/t.jsonl"
+  echo '{"grounded":true,"groundings":[{"id":"a"},{"id":null}]}' > "$T/v.json"
+  run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "groundings con un elemento de id vacío: REJECT" {
+  echo '{"id":"a"}' > "$T/t.jsonl"
+  echo '{"grounded":true,"groundings":[{"id":"a"},{"id":""}]}' > "$T/v.json"
+  run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "groundings con un elemento que no es objeto: REJECT" {
+  echo '{"id":"a"}' > "$T/t.jsonl"
+  echo '{"grounded":true,"groundings":[{"id":"a"},null]}' > "$T/v.json"
+  run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
+  [ "$status" -eq 2 ]
+}
+
+@test "groundings que no es un array: REJECT" {
+  echo '{"id":"a"}' > "$T/t.jsonl"
+  echo '{"grounded":true,"groundings":{"x":{"id":"a"}}}' > "$T/v.json"
+  run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
+  [ "$status" -eq 2 ]
+}
+
+# Comportamiento actual fijado (r2): no cambia código por ellos
+@test "grounded_on como array de ids existentes: PASS (comportamiento actual)" {
+  echo '{"id":"a"}' > "$T/t.jsonl"
+  echo '{"grounded":true,"grounded_on":["a"]}' > "$T/v.json"
+  run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "grounded_on false con groundings válidos: PASS (comportamiento actual)" {
+  echo '{"id":"a"}' > "$T/t.jsonl"
+  echo '{"grounded":true,"grounded_on":false,"groundings":[{"id":"a"}]}' > "$T/v.json"
+  run bash "$SCRIPT" "$T/t.jsonl" "$T/v.json"
+  [ "$status" -eq 0 ]
+}
