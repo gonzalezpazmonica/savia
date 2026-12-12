@@ -160,6 +160,38 @@ body'
   [ "$status" -eq 2 ]
 }
 
+# ── Auditoría Codex 2026-12-11: symlink fuera del árbol y validador ausente ──
+
+@test "symlink fuera del árbol de vault hacia un vault se valida (no se cuela)" {
+  T=$(mktemp -d)
+  mkdir -p "$T/ws/scripts" "$T/ws/projects/demo/vault" "$T/out"
+  cp scripts/vault-validate.py "$T/ws/scripts/"
+  : > "$T/ws/projects/demo/vault/entry.md"
+  ln -s "$T/ws/projects/demo/vault/entry.md" "$T/out/outside.md"
+  payload=$(jq -n --arg p "$T/out/outside.md" '{tool_input:{file_path:$p,content:"sin frontmatter"}}')
+  SAVIA_WORKSPACE_DIR="$T/ws" run bash "$HOOK" <<< "$payload"
+  rm -r "$T"
+  [ "$status" -eq 2 ]
+}
+
+@test "sin vault-validate.py el gate bloquea (fail-closed) un .md de vault" {
+  T=$(mktemp -d)
+  mkdir -p "$T/ws/projects/demo/vault"
+  payload=$(jq -n '{tool_input:{file_path:"projects/demo/vault/x.md",content:"sin frontmatter"}}')
+  SAVIA_WORKSPACE_DIR="$T/ws" run bash "$HOOK" <<< "$payload"
+  rm -r "$T"
+  [ "$status" -eq 2 ]
+}
+
+@test "sin vault-validate.py un fichero fuera de vault sigue pasando" {
+  T=$(mktemp -d)
+  mkdir -p "$T/ws"
+  payload=$(jq -n '{tool_input:{file_path:"docs/x.md",content:"hola"}}')
+  SAVIA_WORKSPACE_DIR="$T/ws" run bash "$HOOK" <<< "$payload"
+  rm -r "$T"
+  [ "$status" -eq 0 ]
+}
+
 @test "slug mismatch (path says aurora, fm says other) blocks" {
   body='---
 entity_type: inbox
