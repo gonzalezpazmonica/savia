@@ -273,22 +273,46 @@ if [[ -f "$FILE_PATH" ]]; then
 fi
 
 # Base64 fragmentado (auditoría Codex 2026-12-11, P1): un secreto partido en escrituras de base64
-# corto (<40 caracteres) solo se recompone uniendo lo ya escrito con lo nuevo, y su texto decodificado
+# corto (<40 caracteres) solo se recompone al juzgar lo que QUEDA en el fichero, y su texto decodificado
 # no llegaba al clasificador (el bruto no pasa de 50 caracteres). Se decodifica todo bloque de 24+
-# caracteres del contenido nuevo y de la unión existente+nuevo, y el texto legible se añade a lo que
-# ve el clasificador. El texto decodificado se corta en 20 000 caracteres (tope del clasificador); si la comprobación falla, se bloquea.
+# caracteres del contenido nuevo y del contenido RESULTANTE (revisión r1): en Write, el contenido nuevo
+# (reemplaza el fichero); en Edit, el fichero con old_string→new_string (todas las apariciones con
+# replace_all), también con los espacios de cada costura quitados (izquierda, derecha y ambos lados).
+# Si un Edit no se puede calcular (old_string ausente del fichero, o más de 200 apariciones) se bloquea. El texto decodificado va DELANTE del bruto (detrás, el
+# relleno lo empujaba fuera del tope) y se corta en 20 000 caracteres, el tope del clasificador.
 CLASSIFY_INPUT="$NORM_CONTENT"
 if command -v python3 >/dev/null 2>&1; then
-  _frag_new=$(mktemp 2>/dev/null) || block_fallback "base64_fragments_failed"
-  _frag_old=$(mktemp 2>/dev/null) || { rm -f "$_frag_new"; block_fallback "base64_fragments_failed"; }
-  printf '%s' "$NORM_CONTENT" > "$_frag_new"
-  printf '%s' "${EXISTING:-}" > "$_frag_old"
+  _frag_in=$(mktemp 2>/dev/null) || block_fallback "base64_fragments_failed"
+  printf '%s' "$INPUT" > "$_frag_in"
   FRAG_RC=0
   FRAG_TEXT=$(python3 -I -c '
-import base64, re, sys
-new = open(sys.argv[1], encoding="utf-8", errors="replace").read()
-old = open(sys.argv[2], encoding="utf-8", errors="replace").read()
-sources = [new] + ([old.rstrip() + new.lstrip()] if old else [])
+import base64, json, os, re, sys, unicodedata
+ti = (json.load(open(sys.argv[1], encoding="utf-8")).get("tool_input") or {})
+content = ti.get("content", ti.get("new_string", "")) or ""
+old_s = ti.get("old_string")
+fp = sys.argv[2]
+existing = ""
+if os.path.isfile(fp):
+    existing = open(fp, encoding="utf-8", errors="replace").read()
+literals = [content]
+if isinstance(old_s, str) and old_s and existing:
+    first = existing.find(old_s)
+    if first < 0:
+        sys.exit(3)  # Edit que no se puede calcular
+    if ti.get("replace_all") is True:
+        pieces = existing.split(old_s)
+    else:
+        pieces = [existing[:first], existing[first + len(old_s):]]
+    if len(pieces) - 1 > 200:
+        sys.exit(3)  # demasiadas costuras para calcular lo que queda
+    literals.append(content.join(pieces))
+    for k in range(len(pieces) - 1):
+        prefix = content.join(pieces[:k + 1])
+        suffix = content.join(pieces[k + 1:])
+        literals.append(prefix.rstrip() + content.lstrip() + suffix)
+        literals.append(prefix + content.rstrip() + suffix.lstrip())
+        literals.append(prefix.rstrip() + content.strip() + suffix.lstrip())
+sources = [unicodedata.normalize("NFKC", x) for x in literals]
 rx = re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")
 blobs = set()
 for s in sources:
@@ -310,13 +334,15 @@ for b in sorted(blobs):
     out.append(txt)
     if total > 20000:
         break  # el clasificador solo lee 20 000 caracteres: no hace falta decodificar más
-sys.stdout.write("\n".join(out))
-' "$_frag_new" "$_frag_old" 2>/dev/null) || FRAG_RC=$?
-  rm -f "$_frag_new" "$_frag_old"
-  if [[ "$FRAG_RC" -ne 0 ]]; then
+sys.stdout.write("\n".join(out)[:20000])
+' "$_frag_in" "$FILE_PATH" 2>/dev/null) || FRAG_RC=$?
+  rm -f "$_frag_in"
+  if [[ "$FRAG_RC" -eq 3 ]]; then
+    block_fallback "edit_unresolvable"
+  elif [[ "$FRAG_RC" -ne 0 ]]; then
     block_fallback "base64_fragments_failed"
   fi
-  [[ -n "$FRAG_TEXT" ]] && CLASSIFY_INPUT="${NORM_CONTENT}"$'\n'"${FRAG_TEXT}"
+  [[ -n "$FRAG_TEXT" ]] && CLASSIFY_INPUT="${FRAG_TEXT}"$'\n'"${NORM_CONTENT}"
 fi
 
 # Base64 decode check: find long base64 blobs and scan decoded content.

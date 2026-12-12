@@ -47,15 +47,24 @@ fi
 
 # ── Canonicalizar ANTES de excepciones y detección (auditoría Codex 2026-12-11, P1) ─────────────
 # Las excepciones tests/ y docs/ casan por subcadena: «docs/../secrets_pat.txt» salía 0 y la ruta
-# canónica salía 2. Se resuelven «..», «.» y «//» (léxico, sin seguir enlaces) y todo lo posterior
-# juzga la ruta canónica. Si no se puede resolver, fallo cerrado.
+# canónica salía 2. Se resuelven «..», «.» y «//» y los enlaces simbólicos (revisión r1: con
+# «docs/enlace -> ..» la ruta «docs/enlace/secrets_pat.txt» seguía cayendo en la excepción docs/) y todo
+# lo posterior juzga la ruta canónica. Una ruta relativa se queda relativa al directorio actual. Si no
+# se puede resolver, fallo cerrado.
 _canon_path() {
   local p="$1" out=""
   if command -v python3 &>/dev/null; then
-    out=$(python3 -c "import os,sys;print(os.path.normpath(sys.argv[1].replace(chr(92),'/')))" "$p" 2>/dev/null) || out=""
+    out=$(python3 -c "
+import os, sys
+p = sys.argv[1].replace(chr(92), '/')
+r = os.path.realpath(p)
+if not os.path.isabs(p):
+    cwd = os.path.realpath(os.getcwd())
+    r = os.path.relpath(r, cwd) if (r == cwd or r.startswith(cwd + '/')) else r
+print(r)" "$p" 2>/dev/null) || out=""
   fi
   if [[ -z "$out" ]] && command -v realpath &>/dev/null; then
-    out=$(realpath -m -s -- "$p" 2>/dev/null) || out=""
+    out=$(realpath -m -- "$p" 2>/dev/null) || out=""
   fi
   printf '%s' "$out"
 }
