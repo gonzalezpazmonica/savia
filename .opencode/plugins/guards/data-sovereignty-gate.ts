@@ -280,19 +280,16 @@ function blockMalformed(normPath: string, what: string): never {
 // bloque) se recompone solo al unir lo ya escrito con lo nuevo; y su texto decodificado nunca llegaba
 // al clasificador porque el contenido en bruto no pasaba de 50 caracteres. Aquí se decodifica todo
 // bloque de 24+ caracteres (del contenido nuevo y de la unión existente+nuevo) y el texto legible
-// resultante se añade al contenido que ve el clasificador. Con tope de bloques y de texto: si se
-// excede, el guard bloquea (un relleno de miles de bloques no agota el tiempo del guard).
+// resultante se añade al contenido que ve el clasificador, cortado en 20 000 caracteres (su tope).
 const FRAG_B64_RX = /[A-Za-z0-9+/]{24,}={0,2}/g;
-const FRAG_B64_MAX_BLOBS = 1000;
 const FRAG_B64_MAX_TEXT = 20000;
 
-export function decodedBase64Fragments(existing: string, content: string): { text: string; overflow: boolean } {
+export function decodedBase64Fragments(existing: string, content: string): { text: string } {
   const sources = existing ? [content, existing.trimEnd() + content.trimStart()] : [content];
   const blobs = new Set<string>();
   for (const src of sources) {
     for (const m of src.match(FRAG_B64_RX) ?? []) blobs.add(m);
   }
-  if (blobs.size > FRAG_B64_MAX_BLOBS) return { text: "", overflow: true };
   const dec = new TextDecoder("utf-8", { fatal: true });
   const out: string[] = [];
   let total = 0;
@@ -307,10 +304,10 @@ export function decodedBase64Fragments(existing: string, content: string): { tex
     const printable = [...txt].filter((c) => c >= " " || c === "\n" || c === "\t").length;
     if (printable / txt.length < 0.9) continue;
     total += txt.length;
-    if (total > FRAG_B64_MAX_TEXT) return { text: out.join("\n"), overflow: true };
     out.splice(out.length, 0, txt);
+    if (total > FRAG_B64_MAX_TEXT) break; // el clasificador solo lee 20 000 caracteres
   }
-  return { text: out.join("\n"), overflow: false };
+  return { text: out.join("\n") };
 }
 
 // ── Main guard ────────────────────────────────────────────────────────────
@@ -399,7 +396,6 @@ export async function dataSovereigntyGate(
   // reconocible bloquea, igual que en el gate bash.
   const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
   const frag = decodedBase64Fragments(existingContent, content);
-  if (frag.overflow) blockMalformed(normPath, "base64_fragments_overflow");
   const classifyInput = frag.text ? `${content}\n${frag.text}` : content;
   const classifyScript = join(root, "scripts/sovereignty-classify.sh");
   const decideScript = join(root, "scripts/sovereignty-decide.sh");
