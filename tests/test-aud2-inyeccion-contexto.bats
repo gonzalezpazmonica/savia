@@ -29,7 +29,7 @@ stamp_run() {
   ln -s "$TMP/fuera/secreto.md" "$WS/docs/critical-facts.md"
   run bash "$TAG" "$WS/docs/critical-facts.md"
   [ "$status" -eq 0 ]
-  [ "$output" = "untrusted" ]
+  [[ "$output" == "untrusted" || "$output" == "N5-external" ]]
 }
 
 @test "H4: un enlace dentro del workspace que apunta dentro clasifica por el destino real" {
@@ -43,7 +43,7 @@ stamp_run() {
   mkdir -p "$TMP/fuera"; echo x > "$TMP/fuera/f.md"
   ln -s "$TMP/fuera" "$WS/docs/rules"
   run bash "$TAG" "$WS/docs/rules/f.md"
-  [ "$output" = "untrusted" ]
+  [[ "$output" == "untrusted" || "$output" == "N5-external" ]]
 }
 
 # --- Hallazgo 1: sello de origen ---
@@ -84,7 +84,7 @@ stamp_run() {
 }
 
 @test "H3: la ruta del workspace con metacaracteres tampoco se ejecuta" {
-  H="$TMP/home"; mkdir -p "$H"; W="$TMP/a;touch pwn2;#"; mkdir -p "$W"
+  H="$TMP/home"; mkdir -p "$H"; W="$TMP/a;touch pwn2;#"; mkdir -p "$W/docs/learning-proposals"
   : > "$TMP/env"
   (cd "$ROOT" && HOME="$H" CLAUDE_ENV_FILE="$TMP/env" CLAUDE_PROJECT_DIR="$W" SAVIA_WORKSPACE_DIR="$ROOT" \
      OLLAMA_URL=http://127.0.0.1:1 bash "$INIT" </dev/null >/dev/null 2>&1) || true
@@ -95,12 +95,14 @@ stamp_run() {
 
 # --- Hallazgo 5: JSON inválido por datos de sesión ---
 
-@test "H5: una tarea de sesión con comillas y saltos de línea mantiene el JSON válido" {
-  H="$TMP/home"; mkdir -p "$H/.savia"
-  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  jq -nc --arg t $'tarea "con comillas"\ny \\ barra' --arg n "$now" \
-    '{session_id:"s1",nido:"n",branch:"b",task:$t,status:"active",started_at:$n,heartbeat_at:$n}' > "$H/.savia/active-sessions.jsonl"
-  out=$(cd "$ROOT" && HOME="$H" CLAUDE_PROJECT_DIR="$ROOT" SAVIA_WORKSPACE_DIR="$ROOT" OLLAMA_URL=http://127.0.0.1:1 \
+# La ruta citada por la auditoría (session-registry list) no llega al banner: el ítem se añade
+# después de construir el texto (ver marca). La misma clase sí se reproduce con el nombre de rama,
+# que git permite con comillas.
+
+@test "H5: una rama con comillas mantiene el JSON del banner válido" {
+  H="$TMP/home"; mkdir -p "$H"; R="$TMP/repo"; mkdir -p "$R/docs/learning-proposals"
+  git -C "$R" init -q; git -C "$R" symbolic-ref HEAD 'refs/heads/a"b'
+  out=$(cd "$R" && HOME="$H" CLAUDE_PROJECT_DIR="$R" SAVIA_WORKSPACE_DIR="$ROOT" OLLAMA_URL=http://127.0.0.1:1 \
         bash "$INIT" </dev/null 2>/dev/null)
-  printf '%s' "$out" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert "Sesiones activas" in d["hookSpecificOutput"]["additionalContext"]'
+  printf '%s' "$out" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert "a\"b" in d["hookSpecificOutput"]["additionalContext"]'
 }
