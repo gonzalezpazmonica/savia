@@ -38,14 +38,14 @@ MODEL_LADDER = ["haiku", "sonnet", "opus"]
 
 
 def parse_context(raw: str) -> dict:
-    """Parse context JSON, return dict or empty dict on failure."""
+    """Parse context JSON. Raises ValueError si no es un objeto JSON válido."""
     try:
         ctx = json.loads(raw)
-        if not isinstance(ctx, dict):
-            return {}
-        return ctx
-    except (json.JSONDecodeError, TypeError):
-        return {}
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise ValueError(f"contexto JSON inválido: {exc}") from exc
+    if not isinstance(ctx, dict):
+        raise ValueError("el contexto debe ser un objeto JSON")
+    return ctx
 
 
 def select_model(attempt: int) -> str:
@@ -109,8 +109,11 @@ def build_notify(event: str, ctx: dict) -> dict:
 
 def react(event_type: str, context_raw: str) -> dict:
     """Main reaction logic. Returns JSON-serializable recommendation."""
-    ctx = parse_context(context_raw)
-    attempt = max(1, int(ctx.get("attempt", 1)))
+    try:
+        ctx = parse_context(context_raw)
+        attempt = max(1, int(ctx.get("attempt", 1)))
+    except (ValueError, TypeError) as exc:
+        return {"handoff_type": "invalid-context", "event": event_type, "error": str(exc), "actionable": False}
 
     reaction = DEFAULT_REACTIONS.get(event_type)
     if reaction is None:
@@ -142,6 +145,8 @@ def main() -> None:
     context_raw = sys.argv[2]
     result = react(event_type, context_raw)
     print(json.dumps(result, indent=2))
+    if result.get("handoff_type") == "invalid-context":
+        sys.exit(2)
 
 
 if __name__ == "__main__":

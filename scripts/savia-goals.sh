@@ -32,7 +32,11 @@ now_epoch() { date +%s 2>/dev/null || echo 0; }
 iso_now() { date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown"; }
 uuid() { echo "g-$(date +%s%N)-$$" 2>/dev/null || echo "g-$$"; }
 
-goal_file() { echo "$GOALS_DIR/$1.json"; }
+# Un id es un único componente seguro; si no, devuelve vacío (los llamantes fallan con "no existe").
+goal_file() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$1" != *..* ]] || { echo ""; return 1; }
+  echo "$GOALS_DIR/$1.json"
+}
 
 _goal_json() {
   local id="$1"

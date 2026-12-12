@@ -333,14 +333,14 @@ assert d['next_id'] == 2 and len(d['goals']) == 1
   [ ! -e "$GOAL_STATE_ROOT/g24.json.tmp" ]
 }
 
-@test "estado corrupto se trata como vacío en lugar de romper" {
+@test "estado corrupto falla cerrado (código 5) y no se sobrescribe (auditoría 2026-12-11)" {
   mkdir -p "$GOAL_STATE_ROOT"
   echo '{no es json' > "$GOAL_STATE_ROOT/g25.json"
   run _gs g25 get
-  [ "$status" -eq 0 ]
-  [ "$(_f "$output" "['goal']")" = "None" ]
+  [ "$status" -eq 5 ]
   run _gs g25 create --objective x
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 5 ]
+  [ "$(cat "$GOAL_STATE_ROOT/g25.json")" = '{no es json' ]
 }
 
 @test "wrapper: id y revisión sin pasar (faltan) se leen como 0 y dan not-found" {
