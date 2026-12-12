@@ -173,3 +173,10 @@ EOF
     [[ "$output" != *"DRY-RUN: would execute"* ]]
     [[ ! -e "$T/escapa" && ! -e "$WS/escapa" ]]
 }
+
+@test "P2-3: state init sobre un state.json corrupto existente falla en vez de saltarse" {
+    export AGENT_RUNS_DIR="$T/runs"; mkdir -p "$AGENT_RUNS_DIR/s"
+    echo '{no es json' > "$AGENT_RUNS_DIR/s/state.json"
+    run bash "$STATE" init --sprint-id s --tasks-file "$T/tasks.json"
+    [[ "$status" -ne 0 ]]
+}
