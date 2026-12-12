@@ -274,7 +274,7 @@ cmd_additive() {
   local side f
   for side in base:"$base" new:"$newf"; do
     f="${side#*:}"
-    python3 -I - "$f" <<'PY' || die "additive-check: ${side%%:*} no es JSON válido de un único objeto (JSON inválido, varios documentos, raíz que no es objeto o claves duplicadas)"
+    python3 -I - "$f" <<'PY' || die "additive-check: ${side%%:*} no es JSON válido de un único objeto (JSON inválido, varios documentos, raíz que no es objeto, claves duplicadas o surrogados UTF-16 sueltos)"
 import json, sys
 def hook(pairs):
     keys = [k for k, _ in pairs]
@@ -288,7 +288,17 @@ try:
         doc = json.load(fh, object_pairs_hook=hook)
 except (ValueError, OSError):
     sys.exit(1)
-sys.exit(0 if isinstance(doc, dict) else 1)
+# Surrogados UTF-16 sueltos (U+D800-U+DFFF): Python los conserva como distintos, jq los
+# normaliza a U+FFFD (claves distintas colapsan, valores distintos se igualan). Se rechazan.
+def limpio(v):
+    if isinstance(v, str):
+        return not any(0xD800 <= ord(c) <= 0xDFFF for c in v)
+    if isinstance(v, dict):
+        return all(limpio(k) and limpio(x) for k, x in v.items())
+    if isinstance(v, list):
+        return all(limpio(x) for x in v)
+    return True
+sys.exit(0 if isinstance(doc, dict) and limpio(doc) else 1)
 PY
   done
 
