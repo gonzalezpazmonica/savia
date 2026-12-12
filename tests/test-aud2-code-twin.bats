@@ -118,3 +118,28 @@ PY
   run grep -rc "$T" "$T/g"
   [[ "$output" != *":1"* && "$output" != *":2"* ]]
 }
+
+@test "r1-P1: sync-check sobre un scaffold recién creado por init no falla por README" {
+  run bash "$R/scripts/code-twin-init.sh" "$T/proj"
+  [ "$status" -eq 0 ]
+  run bash "$R/scripts/code-twin-sync-check.sh" "$T/proj/code-twin" --json
+  [ "$status" -ne 2 ]
+  [[ "$output" != *"README.md"* ]]
+}
+
+@test "r1-P2: db/ con frontmatter roto falla en sync-check" {
+  mkdir -p "$T/tw/db"
+  cp "$T/src/domain/a.md" "$T/tw/a.md"
+  printf -- '---\ntitle: roto\n---\n# schema\n' > "$T/tw/db/schema.md"
+  run bash "$R/scripts/code-twin-sync-check.sh" "$T/tw" --today 2026-12-02
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"db/schema.md"* ]]
+}
+
+@test "r1-P2: db/ sin frontmatter (doc de esquema) se exime" {
+  mkdir -p "$T/tw/db"
+  cp "$T/src/domain/a.md" "$T/tw/a.md"
+  printf '# schema\ntabla x\n' > "$T/tw/db/schema.md"
+  run bash "$R/scripts/code-twin-sync-check.sh" "$T/tw" --today 2026-12-02
+  [ "$status" -eq 0 ]
+}

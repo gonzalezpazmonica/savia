@@ -130,8 +130,8 @@ print('OK')
   local twin_dir="$TMP_DIR/twin3"
   mkdir -p "$twin_dir"
   run bash "$SYNC_CHECK" --twin-dir "$twin_dir" --json
-  # Empty twin returns JSON (no CTFs = all fresh)
-  [ "$status" -eq 0 ]
+  # Contract aud2: a twin without CTFs is an error (exit 2), not "all fresh"
+  [ "$status" -eq 2 ]
 }
 
 # ---------------------------------------------------------------------------
@@ -210,19 +210,19 @@ print('OK')
 # AC-6: sync-check exits 0 when no CTFs exist
 # ---------------------------------------------------------------------------
 
-@test "AC-6: sync-check exits 0 on empty twin dir" {
+@test "AC-6: sync-check exits 2 on empty twin dir (no CTFs is an error)" {
   local empty_twin="$TMP_DIR/empty-twin"
   mkdir -p "$empty_twin"
   run bash "$SYNC_CHECK" "$empty_twin" --json
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
-@test "AC-6: sync-check JSON stale_count=0 on empty dir" {
+@test "AC-6: sync-check on empty dir reports error and no JSON" {
   local empty_twin="$TMP_DIR/empty-twin2"
   mkdir -p "$empty_twin"
-  output_json="$(bash "$SYNC_CHECK" "$empty_twin" --json)"
-  stale="$(echo "$output_json" | python3 -c "import sys,json; print(json.load(sys.stdin)['stale_count'])")"
-  [ "$stale" -eq 0 ]
+  run bash "$SYNC_CHECK" "$empty_twin" --json
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no CTFs found"* ]]
 }
 
 # ---------------------------------------------------------------------------
