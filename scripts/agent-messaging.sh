@@ -91,6 +91,8 @@ cmd_list() {
     esac
   done
   [[ -n "$inbox" ]] || { echo "ERROR: --inbox required" >&2; return 2; }
+  # Misma allowlist que send: sin separadores de ruta (aud2: escape ../).
+  [[ "$inbox" =~ ^[A-Za-z0-9_.-]+$ && "$inbox" != .* ]] || { echo "ERROR: inbox inválida '$inbox'" >&2; return 2; }
   [[ -f "$INBOX_DIR/$inbox.jsonl" ]] || { echo "(sin mensajes para $inbox)"; return 0; }
   python3 - "$INBOX_DIR/$inbox.jsonl" "$unread" <<'PY'
 import json,sys
@@ -100,7 +102,8 @@ for l in open(f):
     d=json.loads(l)
     if unread and d.get('status')=='read': continue
     n+=1
-    print(f"{d['id']}\t{d['from']}->{d['to']}\t[{d['role']}]\t{d['status']}\t{d['message'][:80]}")
+    # El remitente lo declara quien escribe: no está autenticado.
+    print(f"{d['id']}\t{d['from']}(no verificado)->{d['to']}\t[{d['role']}]\t{d['status']}\t{d['message'][:80]}")
 if n==0: print("(sin mensajes pendientes)")
 PY
 }
@@ -152,14 +155,19 @@ cmd_status() {
     esac
   done
   [[ -n "$id" ]] || { echo "ERROR: --id required" >&2; return 2; }
-  grep -h "$id" "$MSG_DIR/ledger.jsonl" 2>/dev/null | python3 -c "
-import json,sys
-for l in sys.stdin:
-    d=json.loads(l)
-    if d['id']=='$id':
-        print(f\"{d['id']} from={d['from']} to={d['to']} role={d['role']} status={d['status']} ack_at={d.get('ack_at','')}\")
-        sys.exit(0)
-print('no encontrado'); sys.exit(1)"
+  # El id viaja como argumento (dato), nunca interpolado en el código Python.
+  python3 - "$id" "$MSG_DIR/ledger.jsonl" <<'PY'
+import json,sys,os
+mid,f=sys.argv[1],sys.argv[2]
+if os.path.exists(f):
+    for l in open(f):
+        try: d=json.loads(l)
+        except ValueError: continue
+        if d.get('id')==mid:
+            print(f"{d['id']} from={d['from']} to={d['to']} role={d['role']} status={d['status']} ack_at={d.get('ack_at','')}")
+            sys.exit(0)
+print('no encontrado'); sys.exit(1)
+PY
 }
 
 cmd_stat() {

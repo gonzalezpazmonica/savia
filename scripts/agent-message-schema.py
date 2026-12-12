@@ -36,6 +36,11 @@ CONTENT_BLOCK_TYPES = frozenset({
 ALLOWED_ROLES = frozenset({"assistant", "orchestrator", "judge", "agent", "human", "system"})
 
 
+_MESSAGE_FIELDS = frozenset(
+    {"id", "sender", "receiver", "role", "content_blocks", "ts", "session_id"})
+
+# NOTA: validar estructura NO autentica al remitente; `sender` lo declara quien escribe.
+
 # ── Dataclasses ───────────────────────────────────────────────────────────────
 
 @dataclass
@@ -93,6 +98,9 @@ class AgentMessage:
         # role
         if not isinstance(self.role, str) or not self.role:
             errors.append("AgentMessage.role must be a non-empty string")
+        elif self.role not in ALLOWED_ROLES:
+            errors.append(
+                f"AgentMessage.role '{self.role}' not in {sorted(ALLOWED_ROLES)}")
 
         # content_blocks — must be non-empty list
         if not isinstance(self.content_blocks, list):
@@ -217,6 +225,9 @@ def get_example() -> dict[str, Any]:
 
 def from_dict(data: dict[str, Any]) -> AgentMessage:
     """Deserialize a dict into an AgentMessage (raises KeyError/TypeError on bad input)."""
+    extra = set(data) - _MESSAGE_FIELDS
+    if extra:
+        raise TypeError(f"unknown properties: {sorted(extra)}")
     raw_blocks = data.get("content_blocks", [])
     if not isinstance(raw_blocks, list):
         raise TypeError("content_blocks must be a list")
