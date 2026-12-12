@@ -24,6 +24,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ -n "$SINCE" && ! "$SINCE" =~ ^[0-9]+[smhdw]$ ]]; then
+  echo "ERROR: --since '$SINCE' no válido (formato <n><s|m|h|d|w>, p. ej. 24h)" >&2
+  exit 2
+fi
+
 if [[ -z "$ENDPOINT" ]]; then
   echo "SKIP: SAVIA_OTLP_ENDPOINT no configurado — telemetría permanece local (zero telemetry by default)."
   exit 0
@@ -38,12 +43,16 @@ import sys, json
 
 if len(sys.argv) > 1 and sys.argv[1] == "--since":
     from datetime import datetime, timedelta, timezone
-    try:
-        n = int(sys.argv[2][:-1])
-        unit = sys.argv[2][-1]
-        since = datetime.now(timezone.utc) - timedelta(**{unit: n})
-    except Exception:
+    units = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days", "w": "weeks"}
+    if sys.argv[2] == "":
         since = None
+    else:
+        try:
+            n = int(sys.argv[2][:-1])
+            since = datetime.now(timezone.utc) - timedelta(**{units[sys.argv[2][-1]]: n})
+        except Exception:
+            print("ERROR: --since no válido", file=sys.stderr)
+            sys.exit(2)
 else:
     since = None
 

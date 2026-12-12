@@ -62,14 +62,17 @@ teardown() {
   [[ "$output" == *"KG DB:"* ]]
 }
 
-# ── 6. import con snapshot corrupto: warning + exit 0 ────────────────────────
+# ── 6. import con snapshot corrupto: error (auditoría Codex 2026-12-11) ──────
 
-@test "import con snapshot corrupto: warning + exit 0" {
+@test "import con snapshot corrupto: error exit 1 (sin zstd: warning + exit 0)" {
   mkdir -p "$TEST_TMPDIR/.savia-kg"
   echo "not_a_valid_compressed_file" > "$TEST_TMPDIR/.savia-kg/graph.db.zst"
   run bash "$SCRIPT" import
-  # exit 0 — fallos son warnings, nunca crashes
-  [[ "$status" -eq 0 ]]
+  if command -v zstd >/dev/null 2>&1; then
+    [[ "$status" -eq 1 ]]
+  else
+    [[ "$status" -eq 0 ]]
+  fi
 }
 
 # ── 7. import sin snapshot: warning + exit 0 ─────────────────────────────────

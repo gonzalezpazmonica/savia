@@ -102,16 +102,19 @@ import_snapshot() {
 
   mkdir -p "$(dirname "$KG_DB")"
 
+  # Descomprimir a temporal en el mismo directorio y reemplazar solo tras validar.
+  local tmp; tmp=$(mktemp "$(dirname "$KG_DB")/.kg-import.XXXXXX") || { echo "ERROR: no se pudo crear temporal" >&2; exit 1; }
   if [[ "$snap" == *.zst ]]; then
-    command -v zstd >/dev/null 2>&1 || { echo "WARN: zstd not available — cannot import .zst" >&2; exit 0; }
-    zstd -d -f -q "$snap" -o "$KG_DB" 2>/dev/null || {
-      echo "WARN: decompression failed — snapshot may be corrupt" >&2; exit 0
+    command -v zstd >/dev/null 2>&1 || { rm -f -- "$tmp"; echo "WARN: zstd not available — cannot import .zst" >&2; exit 0; }
+    zstd -d -f -q "$snap" -o "$tmp" 2>/dev/null || {
+      rm -f -- "$tmp"; echo "ERROR: decompression failed — snapshot may be corrupt; base intacta" >&2; exit 1
     }
   else
-    gzip -d -c "$snap" > "$KG_DB" 2>/dev/null || {
-      echo "WARN: gzip decompression failed" >&2; exit 0
+    gzip -d -c "$snap" > "$tmp" 2>/dev/null || {
+      rm -f -- "$tmp"; echo "ERROR: gzip decompression failed; base intacta" >&2; exit 1
     }
   fi
+  mv -f -- "$tmp" "$KG_DB" || { rm -f -- "$tmp"; echo "ERROR: no se pudo reemplazar $KG_DB" >&2; exit 1; }
 
   echo "IMPORTED $snap -> $KG_DB" >&2
 }

@@ -40,23 +40,33 @@ echo "Configured level: ${CONFIGURED_LEVEL:-N2}"
 echo "Output: $OUTPUT_DIR"
 echo ""
 
-mkdir -p "$OUTPUT_DIR"
-
 # Level hierarchy for filtering
+# Fail-closed: nivel ausente o desconocido => rango 99 (nunca exportable).
 level_rank() {
   case "$1" in
     N1) echo 1 ;; N2) echo 2 ;; N3) echo 3 ;; N4) echo 4 ;; N4b) echo 5 ;;
-    *) echo 2 ;;
+    *) echo 99 ;;
   esac
 }
 
 MAX_RANK=$(level_rank "$MAX_LEVEL")
+if [[ "$MAX_RANK" -eq 99 ]]; then
+  echo "ERROR: --max-level desconocido: $MAX_LEVEL (N1|N2|N3|N4|N4b)" >&2
+  exit 2
+fi
+CFG_RANK=$(level_rank "${CONFIGURED_LEVEL:-N2}")
+if [[ "$CFG_RANK" -eq 99 ]]; then
+  echo "ERROR: max_confidentiality configurado no válido: ${CONFIGURED_LEVEL}" >&2
+  exit 1
+fi
+if [[ "$MAX_RANK" -gt "$CFG_RANK" ]]; then
+  echo "ERROR: --max-level $MAX_LEVEL supera el nivel configurado de la cúpula (${CONFIGURED_LEVEL:-N2})" >&2
+  exit 1
+fi
 EXPORTED=0
 FILTERED=0
 
-# Copy structure
-cp "$VAULT_PATH/INDEX.md" "$OUTPUT_DIR/" 2>/dev/null || true
-cp "$VAULT_PATH/MAP.md" "$OUTPUT_DIR/" 2>/dev/null || true
+mkdir -p "$OUTPUT_DIR"
 
 # Export documents with level filtering
 while IFS= read -r -d '' file; do
@@ -65,17 +75,19 @@ while IFS= read -r -d '' file; do
   mkdir -p "$(dirname "$dest")"
 
   # Check confidentiality level in frontmatter
-  doc_level=$(grep -m1 "confidentiality:" "$file" 2>/dev/null | sed 's/.*confidentiality: *//;s/[",}].*//' | xargs || echo "N2")
-  doc_rank=$(level_rank "${doc_level:-N2}")
+  # Solo dentro del frontmatter; ausente => vacío => rango 99 (filtrado).
+  doc_level=$(awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^confidentiality:/{print; exit}' "$file" 2>/dev/null \
+    | sed 's/.*confidentiality: *//;s/[",}].*//' | xargs || true)
+  doc_rank=$(level_rank "${doc_level:-}")
 
   if [[ "$doc_rank" -le "$MAX_RANK" ]]; then
     cp "$file" "$dest"
     EXPORTED=$((EXPORTED + 1))
   else
     FILTERED=$((FILTERED + 1))
-    echo "  FILTERED $rel (level $doc_level > $MAX_LEVEL)"
+    echo "  FILTERED $rel (level ${doc_level:-sin clasificar} > $MAX_LEVEL)"
   fi
-done < <(find "$VAULT_PATH" -name "*.md" -not -path "*/.git/*" -not -name "INDEX.md" -not -name "MAP.md" -print0 2>/dev/null)
+done < <(find "$VAULT_PATH" -name "*.md" -not -path "*/.git/*" -print0 2>/dev/null)
 
 # Generate manifest
 cat > "$OUTPUT_DIR/.vault-manifest.yaml" << MANIFEST
