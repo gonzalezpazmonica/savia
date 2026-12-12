@@ -9,3 +9,4 @@ section: Fixed
 - El anonimizador de twins cubre rutas con espacios; el de twins de código anonimiza json/jsonl/yaml/txt y falla ante formatos no admitidos en vez de copiarlos.
 - Los sustitutos del propio mapa de enmascarado no cuentan como residuo: un texto bien enmascarado ya no se rechaza por contener los nombres sustitutos.
 - Las dos pruebas de ocultación de enmascarado dejan de saltarse sin demonio (las demás de test-masked-digestion siguen necesitándolo) y se elimina una aserción anulada con `|| true`.
+- `mask()` del demonio descarta un sustituto del mapa solo por igualdad exacta y solo en tipos NER (PERSON/ORG/LOC); antes comparaba por contención y dejaba pasar nombres reales como «Alice».

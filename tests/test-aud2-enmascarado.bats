@@ -211,20 +211,19 @@ PY
   [ "$status" -eq 0 ]
 }
 
-@test "daemon mask: un apellido real que es parte de un sustituto (Chen) sigue siendo residuo" {
+# El filtro -1 de scan() descarta tokens alfanuméricos de <=4 caracteres, así que
+# "Chen" nunca llega como entidad; se prueba el mismo hueco con un apellido largo.
+@test "daemon mask: un apellido real que es parte de un sustituto (Martinez) sigue siendo residuo" {
   { ner_sim_py; cat <<'PY'
-NAMES[:] = ["Alice Chen", "Chen,"]
-d.ner.analyze_orig = d.ner.analyze
+NAMES[:] = ["Bob Martinez", "Martinez,"]
+d.mmap = {"Pedro Gomez": "Bob Martinez"}; d.rmap = {"Bob Martinez": "Pedro Gomez"}
 class N2:
     def analyze(self, text, language, score_threshold):
-        out = []
-        i = text.find("con Chen") + 4
-        out.append(R(0, len("Alice Chen")))
-        out.append(R(i, i + len("Chen")))
-        return out
+        i = text.find("con Martinez") + 4
+        return [R(0, len("Bob Martinez")), R(i, i + len("Martinez"))]
 d.ner = N2()
-r = d.mask("Maria Lopez habló con Chen, el proveedor")
-assert r["masked"] == "Alice Chen habló con Chen, el proveedor", r
+r = d.mask("Pedro Gomez habló con Martinez, el proveedor")
+assert r["masked"] == "Bob Martinez habló con Martinez, el proveedor", r
 assert r["safe"] is False, r
 assert r["residual"] == ["PERSON"], r
 PY

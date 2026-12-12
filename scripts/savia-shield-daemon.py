@@ -244,10 +244,14 @@ def mask(text):
     # sin NER no se puede verificar y el texto se declara no seguro (fail-closed).
     # Los sustitutos del propio mapa (nombres realistas) no son fuga: el NER los
     # marcaría como PERSON y el texto bien enmascarado nunca sería "safe".
-    subs = [v.lower() for v in mmap.values() if v and len(v) > 1]
+    # Igualdad exacta (nunca contención: "Alice" o "Chen" reales no son el
+    # sustituto "Alice Chen") y solo para los tipos del NER.
+    subs = {v.strip().lower() for v in mmap.values() if v and len(v.strip()) > 1}
     def _is_substitute(h):
+        if h.get("type") not in ("PERSON", "ORG", "LOC", "ORGANIZATION", "LOCATION"):
+            return False
         et = str(h.get("text", "")).strip().lower()
-        return bool(et) and any(et in s for s in subs)
+        return bool(et) and et in subs
     residual = [h["type"] for h in scan(text).get("entities", [])
                 if h.get("action") == "BLOCK" and not _is_substitute(h)]
     if EMAIL_RE.search(text): residual.append("EMAIL")
