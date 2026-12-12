@@ -333,6 +333,7 @@ commit_in() { (cd "$1" && git add -A && git commit -qm "$2"); }
   [ "$(git -C "$SAVIA_HUB_PATH" rev-parse HEAD)" = "$head_before" ]
   [ "$(sed -n 's/^last_sync: *//p' "$SAVIA_HUB_PATH/.savia-hub-config.md")" = "$before" ]
   [ -z "$(remote_files | grep 'clients/nuevo.md')" ]
+}
 
 # Auditoría externa 2026-12-11 (hub-sync): control de contenido, rutas ignoradas, git add y remoto.
 @test "push scan: credenciales en un fichero nuevo abortan exit 9, también en vista previa, sin subir" {
