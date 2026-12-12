@@ -245,10 +245,7 @@ check_tests() {
   if [[ "$coverage_pct" -ge "$COVERAGE_THRESHOLD" ]] && [[ "${#failures[@]}" -eq 0 ]]; then
     pass="true"
   fi
-  # Even with failures, if coverage meets threshold and failures are non-critical
-  if [[ "$coverage_pct" -ge "$COVERAGE_THRESHOLD" ]]; then
-    pass="true"
-  fi
+  # fail-closed: cualquier fallo (fichero sin test, test que no referencia la fuente) impide pass
 
   jq -cn --argjson pass "$pass" --argjson cov "$(_num "$coverage_pct")" \
     '{pass:$pass, coverage_pct:$cov, failures:$ARGS.positional}' \
