@@ -115,6 +115,17 @@ EOC
   [ "$status" -eq 1 ]
 }
 
+@test "convert --apply: si rsync falla aborta y no cae a cp" {
+  mkdir -p "$T/src/references" "$T/dst/references" "$T/bin"
+  echo nuevo > "$T/src/references/r.md"
+  mk_agent "$T/src" a
+  printf '#!/bin/sh\nexit 23\n' > "$T/bin/rsync"
+  chmod +x "$T/bin/rsync"
+  PATH="$T/bin:$PATH" SRC_DIR="$T/src" DST_DIR="$T/dst" run bash "$CONV" --apply
+  [ "$status" -ne 0 ]
+  [ ! -f "$T/dst/references/r.md" ]
+}
+
 @test "convert --apply con symlink anidado en destino no escribe fuera" {
   mkdir -p "$T/src/references/sub" "$T/ext" "$T/dst/references"
   echo nuevo > "$T/src/references/sub/f.md"

@@ -175,20 +175,33 @@ norm_cmp() {
   python3 -c '
 import sys, re
 lines = sys.stdin.read().splitlines()
-out, allow, i = [], [], 0
-while i < len(lines):
-    l = lines[i]
-    if re.match(r"^(maxSteps|maxTurns):", l):
-        i += 1; continue
-    if re.match(r"^permission\.task:\s*$", l):
-        i += 1; continue
-    m = re.match(r"^\s+allowlist:\s*\[(.*)\]\s*$", l)
-    if m:
-        allow = sorted(t.strip().strip("\"\x27") for t in m.group(1).split(",") if t.strip())
-        i += 1; continue
-    out.append(l); i += 1
+out, allows, i = [], [], 0
+# Only the frontmatter is parsed; only allowlists hanging from permission.task
+# are policy. Every one is kept, in order (no last-one-wins overwrite).
+in_fm = bool(lines) and lines[0].strip() == "---"
+in_task = False
+for idx, l in enumerate(lines):
+    if idx == 0 and in_fm:
+        out.append(l); continue
+    if in_fm and l.strip() == "---":
+        in_fm = False; in_task = False
+        out.append(l); continue
+    if in_fm:
+        if re.match(r"^(maxSteps|maxTurns):", l):
+            continue
+        if re.match(r"^permission\.task:\s*$", l):
+            in_task = True
+            continue
+        if in_task and l.strip() and not l[0].isspace():
+            in_task = False
+        if in_task:
+            m = re.match(r"^\s+allowlist:\s*\[(.*)\]\s*$", l)
+            if m:
+                allows.append(sorted(t.strip().strip("\"\x27") for t in m.group(1).split(",") if t.strip()))
+                continue
+    out.append(l)
 print("\n".join(out))
-print("#ALLOWLIST=" + ",".join(allow))
+print("#ALLOWLIST=" + ";".join(",".join(a) for a in allows))
 '
 }
 
@@ -246,7 +259,11 @@ case "$MODE" in
       fi
       dst_safe "$dst" || exit 4
       if [[ -d "$dst" ]]; then
-        rsync -a --delete "$subdir/" "$dst/" 2>/dev/null || cp -r "$subdir"/* "$dst/" 2>/dev/null
+        if ! command -v rsync >/dev/null 2>&1; then
+          echo "ERROR: rsync required to sync $bn safely (cp would follow nested symlinks); refusing" >&2
+          exit 5
+        fi
+        rsync -a --delete "$subdir/" "$dst/" || { echo "ERROR: rsync failed for $bn" >&2; exit 5; }
         echo "synced subdirectory: $bn"
       else
         cp -r "$subdir" "$dst"
@@ -259,11 +276,13 @@ case "$MODE" in
     ;;
   check)
     seen=0
+    agents_seen=0
     while IFS= read -r src; do
       bn=$(basename "$src")
       [[ "$bn" == "README.md" ]] && continue
       target="$DST_DIR/$bn"
       seen=$((seen + 1))
+      agents_seen=$((agents_seen + 1))
       converted=$(convert_one "$src")
       if [[ ! -f "$target" ]]; then
         echo "drift: missing $target" >&2
@@ -289,13 +308,16 @@ case "$MODE" in
       elif [[ ! -d "$dst" ]]; then
         echo "drift: missing directory $dst" >&2
         checked_drift=$((checked_drift + 1))
+      elif [[ -n "$(find "$dst" -type l ! -lname "$subdir*" 2>/dev/null | head -n1)" ]]; then
+        echo "drift: $dst contains nested symlinks" >&2
+        checked_drift=$((checked_drift + 1))
       elif ! diff -qr "$subdir" "$dst" >/dev/null 2>&1; then
         echo "drift: directory $bn content differs" >&2
         checked_drift=$((checked_drift + 1))
       fi
     done < <(find "$SRC_DIR" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null)
 
-    if [[ $seen -eq 0 ]]; then
+    if [[ $agents_seen -eq 0 ]]; then
       echo "ERROR: no source agents found in $SRC_DIR — refusing to declare the tree synchronised" >&2
       exit 3
     fi
