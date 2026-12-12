@@ -150,3 +150,16 @@ mk_repo() {
   run bash -c "CLAUDE_PROJECT_DIR='$FIX/w' bash '$HOOKS/repeat-tool-guard.sh'" <<< '{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"Read","tool_input":{}}'
   [ "$status" -eq 2 ]
 }
+
+# ── Changelog (revisión r1, P2-1) ───────────────────────────────────────────
+@test "P2 changelog: el fragmento cuenta los cinco arreglos y no anuncia un parche aparte" {
+  local f="$ROOT/CHANGELOG.d/20261211-aud2-bucles-limites.md"
+  [ -f "$f" ]
+  run grep -c "parche aparte" "$f"
+  [ "$output" = "0" ]
+  grep -qi "profundidad" "$f"
+  grep -qi "DOD-001" "$f"
+  grep -qi "transcript" "$f"
+  grep -qi "sin stage" "$f"
+  grep -qi "error de git" "$f"
+}
