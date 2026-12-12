@@ -52,7 +52,9 @@ teardown() {
   mkdir -p "$CLAUDE_PROJECT_DIR/projects/alpha"
   : > "$CLAUDE_PROJECT_DIR/projects/alpha/CLAUDE.md"
   bash "$HOOK" <<< "" >/dev/null 2>&1
-  local state="$TMPDIR/savia-cwd-project-active"
+  local state="$TMPDIR/savia-cwd-$(id -u)/project-active"
+  # El estado existe mientras estamos en el proyecto (si no, el test no prueba nada)
+  [[ -f "$state" ]]
   # Now cd out
   export CLAUDE_CWD="/tmp/other"
   bash "$HOOK" <<< "" >/dev/null 2>&1

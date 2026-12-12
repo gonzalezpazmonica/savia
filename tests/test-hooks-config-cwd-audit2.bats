@@ -60,3 +60,43 @@ nojq_path() {
   [ "$(wc -l < "$f")" -eq 1 ]
   jq -e '.source == "user_settings"' "$f" >/dev/null
 }
+
+# Revisión r1, hallazgo 3: carrera entre la comprobación de symlink y mkdir.
+# Un mkdir falso planta el symlink justo después de la comprobación; el hook
+# debe volver a comprobar y no escribir en el destino del enlace.
+@test "r1-3: cwd-changed-hook revalida el symlink tras mkdir (TOCTOU)" {
+  ws="$TMPDIR/ws"; mkdir -p "$ws/projects/alpha"
+  sdir="$TMPDIR/st"; mkdir -p "$sdir"
+  target="$TMPDIR/target"; mkdir -p "$target"
+  fake="$TMPDIR/fakebin"; mkdir -p "$fake"
+  cat > "$fake/mkdir" <<FAKE
+#!/bin/bash
+for a in "\$@"; do
+  case "\$a" in
+    */savia-cwd-$(id -u)) ln -s "$target" "\$a"; exit 0 ;;
+  esac
+done
+exec /bin/mkdir "\$@"
+FAKE
+  chmod +x "$fake/mkdir"
+  run env PATH="$fake:$PATH" TMPDIR="$sdir" CLAUDE_PROJECT_DIR="$ws" CLAUDE_CWD="$ws/projects/alpha" bash "$ROOT/.claude/hooks/cwd-changed-hook.sh" <<< ""
+  [ "$status" -eq 0 ]
+  [ -L "$sdir/savia-cwd-$(id -u)" ]
+  [ -z "$(ls -A "$target")" ]
+}
+
+# Revisión r1, hallazgo 4: el temporal no queda huérfano si falla el mv.
+@test "r1-4: cwd-changed-hook no deja temporales .tmp.* si falla el mv" {
+  ws="$TMPDIR/ws"; mkdir -p "$ws/projects/alpha"
+  sdir="$TMPDIR/st"; st="$sdir/savia-cwd-$(id -u)"
+  mkdir -p -m 700 "$st/project-active"   # un directorio hace fallar mv -T
+  run env TMPDIR="$sdir" CLAUDE_PROJECT_DIR="$ws" CLAUDE_CWD="$ws/projects/alpha" bash "$ROOT/.claude/hooks/cwd-changed-hook.sh" <<< ""
+  [ "$status" -eq 0 ]
+  [ -z "$(find "$st" -maxdepth 1 -name '.tmp.*')" ]
+}
+
+# Revisión r1, hallazgo 4: sin variable ROOT muerta en config-snapshot-hook.
+@test "r1-4: config-snapshot-hook no define ROOT sin uso" {
+  run grep -cE '^ROOT=' "$ROOT/.claude/hooks/config-snapshot-hook.sh"
+  [ "$output" = "0" ]
+}
