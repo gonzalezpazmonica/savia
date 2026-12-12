@@ -346,3 +346,92 @@ EOF
   run bash "$GENERATOR" --help
   [[ "$status" -eq 0 ]]
 }
+
+# ── Auditoría externa 2026-12-11 (exit-soberania) ─────────────────────────────
+
+regen_manifest() {
+  local pkg="$1"
+  find "$pkg" -type f -not -name "MANIFEST.sha256" -print0 | sort -z | \
+    while IFS= read -r -d '' f; do sha256sum "$f" | sed "s|$pkg/||"; done > "$pkg/MANIFEST.sha256"
+}
+
+@test "AUD2-1: marcador de runtime en un .md se detecta con manifiesto válido" {
+  make_minimal_package
+  echo "Requires ANTHROPIC_API_KEY to be set" > "$PKG/02-criterion/README.md"
+  regen_manifest "$PKG"
+  run bash "$SCRIPT" --package "$PKG"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" =~ "Savia runtime reference in: $PKG/02-criterion/README.md" ]]
+  [[ "$output" != *"Hash mismatch"* ]]
+  [[ "$output" == *"DEPENDENT"* ]]
+}
+
+@test "AUD2-2: marcador de runtime en .jsonl y .yaml también se detecta" {
+  make_minimal_package
+  echo '{"k":"CLAUDE_API_KEY"}' > "$PKG/06-kpi/data.jsonl"
+  echo 'dir: .claude/hooks' > "$PKG/06-kpi/conf.yaml"
+  regen_manifest "$PKG"
+  run bash "$SCRIPT" --package "$PKG"
+  [[ "$status" -eq 1 ]]
+  [[ "$output" =~ "data.jsonl" ]]
+  [[ "$output" =~ "conf.yaml" ]]
+  [[ "$output" != *"Hash mismatch"* ]]
+}
+
+@test "AUD2-3: fichero ilegible falla cerrado (no INDEPENDENT)" {
+  [[ "$(id -u)" -ne 0 ]] || skip "root lee todo"
+  make_minimal_package
+  echo "ok" > "$PKG/02-criterion/secret.md"
+  chmod 000 "$PKG/02-criterion/secret.md"
+  regen_manifest "$PKG" 2>/dev/null
+  run bash "$SCRIPT" --package "$PKG"
+  chmod 644 "$PKG/02-criterion/secret.md"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" != *"Result: INDEPENDENT"* ]]
+}
+
+make_fake_workspace() {
+  WS="$TMPDIR/ws"
+  mkdir -p "$WS/scripts" "$WS/output/agent-runs" "$WS/docs/specs"
+  cp "$GENERATOR" "$WS/scripts/"
+  git -C "$WS" init -q 2>/dev/null
+  echo '{"user":"x","tokens":1}' > "$WS/output/usage-log.jsonl"
+  echo '{"session":"abc"}' > "$WS/output/session-registry.jsonl"
+  echo '{"run":1}' > "$WS/output/agent-runs/run1.json"
+}
+
+@test "AUD2-4: el paquete no contiene la ruta absoluta del workspace" {
+  make_fake_workspace
+  run bash "$WS/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$TMPDIR/out"
+  [[ "$status" -eq 0 ]]
+  run grep -rF "$WS" "$TMPDIR/out"
+  [[ "$status" -ne 0 ]]
+}
+
+@test "AUD2-5: registros operativos crudos no se exportan por defecto" {
+  make_fake_workspace
+  run bash "$WS/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$TMPDIR/out"
+  [[ "$status" -eq 0 ]]
+  [[ ! -e "$TMPDIR/out/06-kpi/usage-log.jsonl" ]]
+  [[ ! -e "$TMPDIR/out/07-provenance/session-registry.jsonl" ]]
+  [[ ! -e "$TMPDIR/out/07-provenance/agent-runs" ]]
+}
+
+@test "AUD2-6: un secreto en una fuente exportada aborta y no deja paquete" {
+  make_fake_workspace
+  mkdir -p "$WS/output/test-results"
+  printf 'token=%s\n' "ghp_$(printf 'a%.0s' {1..36})" > "$WS/output/test-results/r.txt"
+  run bash "$WS/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$TMPDIR/out"
+  [[ "$status" -ne 0 ]]
+  [[ ! -e "$TMPDIR/out" ]]
+}
+
+@test "AUD2-7: --include-operational exporta los registros pero con rutas personales redactadas" {
+  make_fake_workspace
+  echo '{"path":"/home/alguien/proyecto"}' > "$WS/output/usage-log.jsonl"
+  run bash "$WS/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$TMPDIR/out" --include-operational
+  [[ "$status" -eq 0 ]]
+  [[ -f "$TMPDIR/out/06-kpi/usage-log.jsonl" ]]
+  run grep -rF "/home/alguien" "$TMPDIR/out"
+  [[ "$status" -ne 0 ]]
+}
