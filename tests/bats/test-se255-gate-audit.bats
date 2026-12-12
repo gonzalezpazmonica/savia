@@ -143,6 +143,42 @@ _run_post_receive() {
   [[ "$output" == 100755* ]]
 }
 
+# Revisión r2 (P1): el modo se mide sobre lo commiteado (HEAD), no sobre el índice.
+@test "AC-7.14: gate-pre-receive.sh es 100755 en el árbol commiteado (HEAD)" {
+  run git -C "$REPO_ROOT" ls-tree HEAD scripts/gate-pre-receive.sh
+  [[ "$output" == 100755* ]]
+}
+
+# Revisión r2 (P2): varios pushurl previos no deben abortar init a medias.
+@test "AC-7.12: gate-init con varios pushurl previos termina bien y deja origin operativo" {
+  git init --bare --quiet "$TMPDIR/otro.git"
+  git config --add remote.origin.pushurl "$FAKE_UPSTREAM"
+  git config --add remote.origin.pushurl "$TMPDIR/otro.git"
+  run bash scripts/gate-init.sh
+  [ "$status" -eq 0 ]
+  run git remote get-url origin
+  [ "$output" == "$GATE_DIR" ]
+  run git config --get savia.gate.enabled
+  [ "$status" -eq 0 ]
+}
+
+# Revisión r2 (P2): init/teardown no pierden la configuración de envío del usuario.
+@test "AC-7.13: teardown restaura los pushurl que el usuario tenía antes de init" {
+  git init --bare --quiet "$TMPDIR/otro.git"
+  git config --add remote.origin.pushurl "$FAKE_UPSTREAM"
+  git config --add remote.origin.pushurl "$TMPDIR/otro.git"
+  bash scripts/gate-init.sh
+  run bash scripts/gate-teardown.sh
+  [ "$status" -eq 0 ]
+  run git config --get-all remote.origin.pushurl
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" == "$FAKE_UPSTREAM" ]
+  [ "${lines[1]}" == "$TMPDIR/otro.git" ]
+  [ "${#lines[@]}" -eq 2 ]
+  run git config --get-all savia.gate.pushurl
+  [ "$status" -ne 0 ]
+}
+
 @test "AC-7.8: teardown elimina savia.gate.* aunque haya valores duplicados" {
   bash scripts/gate-init.sh
   git config --add savia.gate.enabled true
