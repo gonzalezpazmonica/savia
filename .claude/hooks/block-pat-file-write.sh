@@ -92,6 +92,32 @@ if [[ -z "$INPUT_PATH" ]]; then
   exit 0
 fi
 
+# ── Ruta canonica (revision r3) ───────────────────────────────────────────────
+# Una sola vez, antes de gitignore, nombre y exencion de contenido: resuelve
+# `..`, `.`, `//` y symlinks contra la raiz del proyecto. ABS_PATH es la ruta
+# absoluta (para git); CHECK_PATH es relativa a la raiz si queda dentro (asi un
+# tests/ del padre de la raiz no exime) o absoluta si queda fuera. Sin python3
+# o ante error se conserva la ruta tal cual, salvo que lleve `..`: bloquea.
+_ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
+ABS_PATH="$INPUT_PATH"
+CHECK_PATH="$INPUT_PATH"
+if CANON=$(printf '%s' "$INPUT_PATH" | python3 -c '
+import os, sys
+p = sys.stdin.read()
+root = os.path.realpath(sys.argv[1]) if sys.argv[1] else os.getcwd()
+full = os.path.realpath(p if os.path.isabs(p) else os.path.join(root, p))
+rel = full
+if full == root or full.startswith(root.rstrip("/") + "/"):
+    rel = os.path.relpath(full, root)
+print(full)
+print(rel)
+' "$_ROOT" 2>/dev/null) && [[ -n "$CANON" ]]; then
+  ABS_PATH=$(printf '%s\n' "$CANON" | sed -n 1p)
+  CHECK_PATH=$(printf '%s\n' "$CANON" | sed -n 2p)
+elif [[ "/$INPUT_PATH/" == */../* ]]; then
+  fail_closed "no se pudo normalizar una ruta con '..'"
+fi
+
 # ── Exceptions: test files and docs are always allowed ───────────────────────
 _is_exception() {
   local path="$1"
@@ -192,8 +218,7 @@ _is_content_exempt() {
   if [[ -n "$root" ]]; then
     p="${p#"${root%/}"/}"
   fi
-  lower="$(printf '%s' "$p" | tr '[:upper:]' '[:lower:]')"
-  case "$lower" in
+  case "$p" in
     tests/*|*.bats) return 0 ;;
   esac
   return 1
@@ -202,12 +227,12 @@ _is_content_exempt() {
 # ── Main logic ────────────────────────────────────────────────────────────────
 
 # Exception: gitignored paths allowed (credentials live there by design)
-if _is_gitignored "$INPUT_PATH"; then
+if _is_gitignored "$ABS_PATH"; then
   exit 0
 fi
 
 # Check for sensitive filename patterns (con sus excepciones de nombre)
-if ! _is_exception "$INPUT_PATH" && _is_sensitive_path "$INPUT_PATH"; then
+if ! _is_exception "$CHECK_PATH" && _is_sensitive_path "$CHECK_PATH"; then
   cat >&2 <<EOF
 BLOCK [SPEC-SE-036 Slice 3]: write to sensitive credential path rejected.
   Path  : ${INPUT_PATH}
@@ -220,7 +245,7 @@ EOF
 fi
 
 # Check the written content for credential-shaped strings
-if ! _is_content_exempt "$INPUT_PATH" && _content_has_credential "$INPUT_CONTENT"; then
+if ! _is_content_exempt "$CHECK_PATH" && _content_has_credential "$INPUT_CONTENT"; then
   cat >&2 <<EOF
 BLOCK [SPEC-SE-036 Slice 3]: credential-shaped content in a versioned path rejected.
   Path  : ${INPUT_PATH}
