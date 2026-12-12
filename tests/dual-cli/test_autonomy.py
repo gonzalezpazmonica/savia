@@ -35,7 +35,8 @@ class AutonomyCanaries(unittest.TestCase):
 
     def test_path_traversal_cannot_escape_scope(self):
         for path in ("src/../../secrets/token", "src/../secrets/x", "/etc/passwd",
-                     "src/./../secrets/x", "../src/a.py", "src/a\0.py"):
+                     "src/./../secrets/x", "../src/a.py", "src/a\0.py",
+                     "src\\a.py", "\\src\\a.py", "C:\\src\\a.py", "C:/src/a.py"):
             with self.subTest(path=path):
                 r = self.policy.decide("edit", path=path)
                 self.assertNotEqual(r["decision"], "PROCEED")

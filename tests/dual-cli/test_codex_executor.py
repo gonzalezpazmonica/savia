@@ -305,6 +305,17 @@ class Entradas(Base):
         res = self.adapter(self.job("MODO:ok", add_dirs=(gd,), espera_efecto=True)).execute(self.request())
         self.assertEqual(res["state"], "succeeded")
 
+    def test_add_dir_subdir_del_worktree_se_permite(self):
+        sub = self.wt / "scripts"
+        sub.mkdir(exist_ok=True)
+        self.assertTrue(ce._add_dir_allowed(str(sub), self.job("MODO:ok")))
+
+    def test_add_dir_no_resoluble_se_bloquea_fail_closed(self):
+        from unittest import mock
+        extra = str(Path.home() / ".ssh")
+        with mock.patch.object(Path, "resolve", side_effect=RuntimeError("loop")):
+            self.assertFalse(ce._add_dir_allowed(extra, self.job("MODO:ok")))
+
     def test_preflight_con_contexto_no_dict_no_revienta(self):
         pre = self.adapter(self.job("MODO:ok")).preflight(["no", "dict"])
         self.assertFalse(pre["ok"])
