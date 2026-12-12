@@ -5,6 +5,11 @@ set -uo pipefail
 # Master switch: SAVIA_PAT_BLOCK=on|off (default on — es seguridad, no opt-in)
 # Ref: docs/rules/domain/savia-enterprise/agent-jwt-mint.md
 # Ref: CLAUDE.md Rule #1
+#
+# Auditoría externa 2026-12-11: además del nombre del fichero se inspecciona el
+# CONTENIDO escrito (content / new_string / text) en busca de credenciales, y el
+# guard falla cerrado si la entrada no es evaluable (JSON roto, sin python3, o
+# contenido sin ruta). Sin dependencia de jq.
 
 # ── Master switch ─────────────────────────────────────────────────────────────
 SAVIA_PAT_BLOCK="${SAVIA_PAT_BLOCK:-on}"
@@ -16,6 +21,7 @@ fi
 # Hook input arrives as JSON on stdin OR via --path CLI argument (tests).
 INPUT_PATH=""
 CLI_PATH=""
+INPUT_CONTENT=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --path) CLI_PATH="$2"; shift 2 ;;
@@ -23,20 +29,61 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+fail_closed() {
+  echo "BLOCK [SPEC-SE-036 Slice 3]: $1 (fail-closed)." >&2
+  echo "  Bypass: SAVIA_PAT_BLOCK=off (temporal — reactivar tras resolver el bloqueante)." >&2
+  exit 2
+}
+
 if [[ -n "$CLI_PATH" ]]; then
   INPUT_PATH="$CLI_PATH"
 else
-  # Read JSON from stdin, extract file_path
   INPUT=""
   if INPUT=$(timeout 3 cat 2>/dev/null); then
     :
   fi
-  if [[ -n "$INPUT" ]] && command -v jq &>/dev/null; then
-    INPUT_PATH=$(printf '%s' "$INPUT" | jq -r '
-      .tool_input.file_path //
-      .tool_input.filePath //
-      .tool_input.path //
-      empty' 2>/dev/null) || INPUT_PATH=""
+  if [[ -n "${INPUT//[[:space:]]/}" ]]; then
+    # Output: line 1 = PATH=<path>, line 2 = HASCONTENT=0|1, rest = written content.
+    # INVALID when the input is not a JSON object.
+    PARSED=$(printf '%s' "$INPUT" | python3 -c '
+import json, sys
+try:
+    d = json.loads(sys.stdin.read())
+except Exception:
+    print("INVALID"); sys.exit(0)
+if not isinstance(d, dict):
+    print("INVALID"); sys.exit(0)
+ti = d.get("tool_input")
+if not isinstance(ti, dict):
+    ti = {}
+path = ""
+for k in ("file_path", "filePath", "path"):
+    v = ti.get(k)
+    if isinstance(v, str) and v:
+        path = v
+        break
+parts = []
+for k in ("content", "new_string", "text", "new_source"):
+    v = ti.get(k)
+    if isinstance(v, str):
+        parts.append(v)
+edits = ti.get("edits")
+if isinstance(edits, list):
+    for e in edits:
+        if isinstance(e, dict) and isinstance(e.get("new_string"), str):
+            parts.append(e["new_string"])
+print("PATH=" + path.replace("\n", " "))
+print("HASCONTENT=" + ("1" if parts else "0"))
+sys.stdout.write("\n".join(parts))
+' 2>/dev/null) || fail_closed "no se pudo evaluar la entrada (python3 ausente o error)"
+    FIRST=$(printf '%s\n' "$PARSED" | sed -n 1p)
+    [[ "$FIRST" == "INVALID" ]] && fail_closed "entrada JSON no valida: no se puede comprobar la ruta"
+    INPUT_PATH="${FIRST#PATH=}"
+    HASCONTENT=$(printf '%s\n' "$PARSED" | sed -n 2p)
+    INPUT_CONTENT=$(printf '%s\n' "$PARSED" | sed -n '3,$p')
+    if [[ -z "$INPUT_PATH" && "$HASCONTENT" == "HASCONTENT=1" ]]; then
+      fail_closed "escritura con contenido pero sin ruta evaluable"
+    fi
   fi
 fi
 
@@ -120,6 +167,15 @@ _is_sensitive_path() {
   return 1
 }
 
+# ── Credential-shaped content ─────────────────────────────────────────────────
+# Azure DevOps PAT (52 chars base32), GitHub tokens, AWS access key, PEM key header.
+_CONTENT_CRED_RE='(^|[^A-Za-z0-9])[a-z2-7]{52}([^A-Za-z0-9]|$)|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIV'"ATE KEY-----"
+_content_has_credential() {
+  local content="$1"
+  [[ -z "$content" ]] && return 1
+  printf '%s' "$content" | grep -Eq "$_CONTENT_CRED_RE"
+}
+
 # ── Main logic ────────────────────────────────────────────────────────────────
 
 # Exception: test/docs paths always allowed
@@ -140,6 +196,17 @@ BLOCK [SPEC-SE-036 Slice 3]: write to sensitive credential path rejected.
   Rule  : CLAUDE.md Rule #1 — NUNCA hardcodear credenciales en paths versionados.
   Fix   : Store credentials in SAVIA_AGENT_API_KEY env var (off-repo vault).
           Use: bash scripts/jwt-mint.sh --key-stdin --scope <scope> to get a JWT.
+  Bypass: SAVIA_PAT_BLOCK=off (temporal — reactivar tras resolver el bloqueante).
+EOF
+  exit 2
+fi
+
+# Check the written content for credential-shaped strings
+if _content_has_credential "$INPUT_CONTENT"; then
+  cat >&2 <<EOF
+BLOCK [SPEC-SE-036 Slice 3]: credential-shaped content in a versioned path rejected.
+  Path  : ${INPUT_PATH}
+  Rule  : CLAUDE.md Rule #1 — NUNCA hardcodear credenciales; usa \$(cat \$PAT_FILE) o el vault.
   Bypass: SAVIA_PAT_BLOCK=off (temporal — reactivar tras resolver el bloqueante).
 EOF
   exit 2

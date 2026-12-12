@@ -8,6 +8,10 @@ set -uo pipefail
 # without enforcement (previous behavior) was insufficient — promoted to BLOCK
 # with override per SE-073 (defense-in-depth, capability-based isolation).
 #
+# Auditoría externa 2026-12-11: la comparación ya no es solo textual. Las rutas
+# del JSON se resuelven (../, symlinks del prefijo existente) y se comparan con
+# projects/<activo>. Entrada no evaluable (JSON roto, sin python3) → fail-closed.
+#
 # Override: export SAVIA_ALLOW_CROSS_PROJECT=1 before running the tool call.
 source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
 export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
@@ -25,30 +29,79 @@ ACTIVE=""
 PROJECTS_DIR="${WORKSPACE}/projects"
 [[ ! -d "$PROJECTS_DIR" ]] && exit 0
 
-# Scan tool input for cross-project references
+[[ -z "${HOOK_INPUT//[[:space:]]/}" ]] && exit 0  # nothing to evaluate
+
+fail_closed() {
+  echo "BLOCKED [Project Isolation Gate]: $1 (active project: '$ACTIVE'). Fail-closed." >&2
+  exit 2
+}
+
+# Projects referenced by a RESOLVED path (../ and symlinks followed).
+# Output: INVALID when the input is not a JSON object, else one project name per line.
+RESOLVED_REFS=$(printf '%s' "$HOOK_INPUT" | python3 -c '
+import json, os, sys
+ws, active = sys.argv[1], sys.argv[2]
+try:
+    data = json.loads(sys.stdin.read())
+except Exception:
+    print("INVALID"); sys.exit(0)
+if not isinstance(data, dict):
+    print("INVALID"); sys.exit(0)
+ti = data.get("tool_input")
+if not isinstance(ti, dict):
+    sys.exit(0)
+root = os.path.realpath(os.path.join(ws, "projects"))
+seen = []
+for key in ("file_path", "filePath", "path", "notebook_path"):
+    v = ti.get(key)
+    if not isinstance(v, str) or not v:
+        continue
+    v = v.replace("\\", "/")
+    joined = v if os.path.isabs(v) else os.path.join(ws, v)
+    real = os.path.realpath(joined)
+    rel = os.path.relpath(real, root)
+    if rel == "." or rel == ".." or rel.startswith("../"):
+        continue
+    name = rel.split("/")[0]
+    if name not in (active, "savia-web") and name not in seen:
+        seen.append(name)
+for n in seen:
+    print(n)
+' "$WORKSPACE" "$ACTIVE" 2>/dev/null) || fail_closed "no se pudo evaluar la entrada (python3 ausente o error)"
+
+[[ "$RESOLVED_REFS" == "INVALID" ]] && fail_closed "entrada JSON no valida: no se puede comprobar la ruta"
+
+# Candidate projects: resolved paths + literal "projects/<name>/" mentions anywhere in the input
+declare -A CANDIDATES=()
+while IFS= read -r n; do
+  [[ -n "$n" ]] && CANDIDATES["$n"]=1
+done <<< "$RESOLVED_REFS"
 for proj_dir in "$PROJECTS_DIR"/*/; do
   [[ -d "$proj_dir" ]] || continue
   pname=$(basename "$proj_dir")
-  [[ "$pname" == "$ACTIVE" ]] && continue
-  [[ "$pname" == "savia-web" ]] && continue
-
-  if echo "$HOOK_INPUT" | grep -q "projects/${pname}/" 2>/dev/null; then
-    if [[ "${SAVIA_ALLOW_CROSS_PROJECT:-0}" == "1" ]]; then
-      # Override active: log to audit but allow
-      AUDIT_LOG="${WORKSPACE}/output/cross-project-audit.jsonl"
-      mkdir -p "$(dirname "$AUDIT_LOG")" 2>/dev/null || true
-      ts=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")
-      printf '{"ts":"%s","active":"%s","cross_ref":"%s","override":true}\n' \
-        "$ts" "$ACTIVE" "$pname" >> "$AUDIT_LOG" 2>/dev/null || true
-      printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"CROSS-PROJECT (override allowed): %s while active is %s"}}\n' "$pname" "$ACTIVE"
-      continue
-    fi
-    # BLOCK
-    echo "BLOCKED [Project Isolation Gate]: cross-project ref to '$pname' while active is '$ACTIVE'." >&2
-    echo "  Override (one-shot): SAVIA_ALLOW_CROSS_PROJECT=1 <command>" >&2
-    echo "  Or: change active project (.savia/active-project)." >&2
-    exit 2
+  [[ "$pname" == "$ACTIVE" || "$pname" == "savia-web" ]] && continue
+  if printf '%s' "$HOOK_INPUT" | grep -q "projects/${pname}/" 2>/dev/null; then
+    CANDIDATES["$pname"]=1
   fi
+done
+
+for pname in "${!CANDIDATES[@]}"; do
+  [[ "$pname" == "$ACTIVE" || "$pname" == "savia-web" ]] && continue
+  if [[ "${SAVIA_ALLOW_CROSS_PROJECT:-0}" == "1" ]]; then
+    # Override active: log to audit but allow
+    AUDIT_LOG="${WORKSPACE}/output/cross-project-audit.jsonl"
+    mkdir -p "$(dirname "$AUDIT_LOG")" 2>/dev/null || true
+    ts=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")
+    printf '{"ts":"%s","active":"%s","cross_ref":"%s","override":true}\n' \
+      "$ts" "$ACTIVE" "$pname" >> "$AUDIT_LOG" 2>/dev/null || true
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"CROSS-PROJECT (override allowed): %s while active is %s"}}\n' "$pname" "$ACTIVE"
+    continue
+  fi
+  # BLOCK
+  echo "BLOCKED [Project Isolation Gate]: cross-project ref to '$pname' while active is '$ACTIVE'." >&2
+  echo "  Override (one-shot): SAVIA_ALLOW_CROSS_PROJECT=1 <command>" >&2
+  echo "  Or: change active project (.savia/active-project)." >&2
+  exit 2
 done
 
 exit 0
