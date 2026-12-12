@@ -80,7 +80,11 @@ _run_post_receive() {
   echo "1111111111111111111111111111111111111111 $new refs/heads/rama" | GIT_DIR=. bash "$GATE_HOOK"
 }
 
-@test "AC-7.4: post-receive sale distinto de 0 si pr-plan falla" {
+# Mide el código de salida del SCRIPT invocado a mano. Git ignora el código de
+# salida de post-receive: el cliente de `git push` ve éxito y la ref queda en el
+# gate aunque pr-plan falle (límite conocido, ver docs SE-255). Sirve para logs y
+# para quien invoque el hook directamente; no es una garantía de rechazo del envío.
+@test "AC-7.4: el script post-receive sale distinto de 0 si pr-plan falla (git no lo propaga al cliente)" {
   run _run_post_receive 1
   [ "$status" -ne 0 ]
   [[ "$output" == *"GATE BLOCKED"* ]]

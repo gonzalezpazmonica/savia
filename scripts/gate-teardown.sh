@@ -61,6 +61,11 @@ echo -n "1. Removing gate remote (origin) ... "
 git remote remove origin
 echo -e "${GRN}done${NC}"
 
+# 1b. Quitar el pushurl inutilizado por gate-init (si no, el origin restaurado no podría enviar)
+if git config --get-all remote."$UPSTREAM_NAME".pushurl &>/dev/null; then
+  git config --unset-all remote."$UPSTREAM_NAME".pushurl
+fi
+
 # 2. Rename upstream back to origin
 echo -n "2. Renaming $UPSTREAM_NAME -> origin ... "
 git remote rename "$UPSTREAM_NAME" origin

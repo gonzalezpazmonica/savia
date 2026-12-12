@@ -79,4 +79,8 @@ while read -r old_sha new_sha ref; do
   fi
 done
 
+# Límite conocido: git ignora el código de salida de post-receive. Este RC solo
+# llega a quien invoque el hook a mano; el cliente de `git push` ve éxito aunque
+# el gate bloquee, y la ref bloqueada permanece en el repo bare (no llega al
+# upstream). Rechazar el envío exigiría ejecutar pr-plan en pre-receive.
 exit "$RC"

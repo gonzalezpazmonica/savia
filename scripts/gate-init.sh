@@ -103,6 +103,13 @@ echo -n "1. Renaming origin -> $UPSTREAM_NAME ... "
 git remote rename origin "$UPSTREAM_NAME"
 echo -e "${GRN}done${NC} (upstream: $(git remote get-url $UPSTREAM_NAME | head -c 50)...)"
 
+# 1b. Cerrar el envío directo: sin esto, `git push origin-upstream` se salta el gate.
+# Solo se inutiliza la URL de envío; fetch/pull siguen usando la URL real.
+# El hook del gate envía con su propio remoto `upstream` (en el repo bare), no con este.
+echo -n "1b. Disabling direct push to $UPSTREAM_NAME ... "
+git config remote."$UPSTREAM_NAME".pushurl "DISABLED-by-savia-gate:use-origin-gate"
+echo -e "${GRN}done${NC}"
+
 # 2. Create bare repo gate
 echo -n "2. Creating gate at $GATE_DIR ... "
 mkdir -p "$(dirname "$GATE_DIR")"
