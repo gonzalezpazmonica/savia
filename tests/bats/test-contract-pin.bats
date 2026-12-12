@@ -498,3 +498,64 @@ pin_two_versions() {
   [[ "$output" == *"c1: debe tener exactamente un current (objeto); encontrado: null"* ]]
   [[ "$output" == *"c2: debe tener exactamente un current (objeto); encontrado: string"* ]]
 }
+
+# ── Auditoría externa 2026-12-11 (contratos-pin) ──────────────────────────────
+
+@test "audit: check --path con una copia intacta de otra ruta se rechaza" {
+  "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
+  cp "$FIXTURES/contract-v1.json" "$FIXTURES/decoy.json"
+  printf '{"schema_version": 1, "hooks": {"pre_tool": "malo.sh"}}\n' > "$FIXTURES/contract-v1.json"
+  run "$PIN" check c1 --path "$FIXTURES/decoy.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"OK"* ]]
+  [[ "$output" == *"ruta"* ]]
+}
+
+@test "audit: check --path con la misma ruta del catálogo sigue funcionando" {
+  "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
+  run "$PIN" check c1 --path "$FIXTURES/contract-v1.json"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK"* ]]
+}
+
+@test "audit: additive-check rechaza claves duplicadas en base y en new" {
+  printf '{"policy":"deny","policy":"allow"}\n' > "$FIXTURES/dup.json"
+  printf '{"policy":"allow","new":true}\n' > "$FIXTURES/n.json"
+  run "$PIN" additive-check --base "$FIXTURES/dup.json" --new "$FIXTURES/n.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+  [[ "$output" == *"duplicad"* ]]
+  run "$PIN" additive-check --base "$FIXTURES/n.json" --new "$FIXTURES/dup.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"duplicad"* ]]
+}
+
+@test "audit: additive-check rechaza claves duplicadas anidadas" {
+  printf '{"a":{"x":1,"x":2}}\n' > "$FIXTURES/dup.json"
+  printf '{"a":{"x":2},"b":1}\n' > "$FIXTURES/n.json"
+  run "$PIN" additive-check --base "$FIXTURES/dup.json" --new "$FIXTURES/n.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"duplicad"* ]]
+}
+
+@test "audit: additive-check exige objetos en la raíz (arrays y escalares fallan)" {
+  printf '[1]\n' > "$FIXTURES/arr.json"
+  printf '[1,2]\n' > "$FIXTURES/arr2.json"
+  printf '{"a":1}\n' > "$FIXTURES/obj.json"
+  run "$PIN" additive-check --base "$FIXTURES/arr.json" --new "$FIXTURES/arr2.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+  run "$PIN" additive-check --base "$FIXTURES/obj.json" --new "$FIXTURES/arr.json"
+  [ "$status" -ne 0 ]
+  run "$PIN" additive-check --base "$FIXTURES/arr.json" --new "$FIXTURES/obj.json"
+  [ "$status" -ne 0 ]
+}
+
+@test "audit: el escenario AC-5 con dos contratos pinea ambos de verdad" {
+  printf '{"base": true}\n' > "$FIXTURES/base.json"
+  "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
+  "$PIN" pin c2 --path "$FIXTURES/base.json" > /dev/null
+  run "$PIN" --validate
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"2 contratos"* ]]
+}

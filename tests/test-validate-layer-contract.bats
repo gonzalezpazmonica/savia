@@ -179,3 +179,24 @@ assert 'properties' in s
   [[ -f "docs/propuestas/savia-enterprise/extension-points.md" ]]
   grep -c "^## EP-" "docs/propuestas/savia-enterprise/extension-points.md" | grep -q "^6$"
 }
+
+# ── Auditoría externa 2026-12-11: un escaneo vacío no es conformidad ────────
+
+@test "audit: full scan sin rutas Core falla (no da OK con 0 ficheros)" {
+  local d="$BATS_TEST_TMPDIR/vacio"
+  mkdir -p "$d"
+  run env CLAUDE_PROJECT_DIR="$d" bash "$BATS_TEST_DIRNAME/../scripts/validate-layer-contract.sh"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" != *"Layer contract OK"* ]]
+}
+
+@test "audit: fichero explícito inexistente falla con exit 2" {
+  run bash "$SCRIPT" scripts/no-existe-audit.sh
+  [[ "$status" -eq 2 ]]
+  [[ "$output" != *"Layer contract OK"* ]]
+}
+
+@test "audit: fichero explícito existente fuera de Core sigue dando OK" {
+  run bash "$SCRIPT" README.md
+  [[ "$status" -eq 0 ]]
+}
