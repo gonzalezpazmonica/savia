@@ -80,7 +80,7 @@ test("output over MIN_LINES threshold: prefixes origin block", async () => {
   const output = makeOutput(text);
   await contextOriginStamp(input as any, output);
   expect(output.output.startsWith(ORIGIN_HEADER)).toBe(true);
-  expect(output.output).toContain(`path: ${realFile}`);
+  expect(output.output).toContain(`path: ${JSON.stringify(realFile)}`);
   expect(output.output).toContain("tier:");
   expect(output.output).toContain("loaded_at:");
   expect(output.output).toContain("size_tokens:");

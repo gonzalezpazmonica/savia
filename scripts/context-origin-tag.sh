@@ -78,14 +78,39 @@ ABS=$(abs_path "$PATH_ARG")
 # Auditoría Codex 2026-12-11 (H4): resolver enlaces simbólicos antes de clasificar. Un enlace dentro
 # del workspace que apunta fuera no hereda el tier interno: Read sigue el enlace. Un destino que
 # no se puede resolver se trata como no verificable (untrusted).
-UNRESOLVABLE=0
-if command -v realpath >/dev/null 2>&1; then
-  if REAL=$(realpath -m -- "$ABS" 2>/dev/null) && [[ -n "$REAL" ]]; then
-    ABS="$REAL"
-    WS_REAL=$(realpath -m -- "$WORKSPACE" 2>/dev/null) && [[ -n "$WS_REAL" ]] && WORKSPACE="$WS_REAL"
-  else
-    UNRESOLVABLE=1
+#
+# Cadena portable (revisión r1): realpath GNU (-m) → realpath sin -m (BSD/macOS; el fichero existe
+# cuando Read lo lee) → python3. Solo si ninguna resuelve se marca no verificable: nunca por faltar
+# una opción o un binario.
+resolve_real() {
+  local out
+  if command -v realpath >/dev/null 2>&1; then
+    if out=$(realpath -m -- "$1" 2>/dev/null) && [[ -n "$out" ]]; then printf '%s' "$out"; return 0; fi
+    if out=$(realpath "$1" 2>/dev/null) && [[ -n "$out" ]]; then printf '%s' "$out"; return 0; fi
   fi
+  if command -v python3 >/dev/null 2>&1; then
+    if out=$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$1" 2>/dev/null) && [[ -n "$out" ]]; then
+      printf '%s' "$out"; return 0
+    fi
+  fi
+  return 1
+}
+
+# La memoria activa del usuario es un enlace a ~/.savia-memory: se conserva N3 solo si la ruta
+# léxica cuelga de .claude/external-memory/ del workspace Y el destino real cuelga de ~/.savia-memory/.
+LEXICAL_ABS="$ABS"
+LEXICAL_WS="$WORKSPACE"
+UNRESOLVABLE=0
+if REAL=$(resolve_real "$ABS"); then
+  ABS="$REAL"
+  WS_REAL=$(resolve_real "$WORKSPACE") && [[ -n "$WS_REAL" ]] && WORKSPACE="$WS_REAL"
+else
+  UNRESOLVABLE=1
+fi
+MEMORY_LINK=0
+if [[ "$UNRESOLVABLE" -eq 0 && "$LEXICAL_ABS" == "$LEXICAL_WS"/.claude/external-memory/* ]]; then
+  MEM_REAL=$(resolve_real "$HOME/.savia-memory") || MEM_REAL="$HOME/.savia-memory"
+  [[ "$ABS" == "$MEM_REAL"/* ]] && MEMORY_LINK=1
 fi
 
 resolve_tier() {
@@ -164,6 +189,8 @@ resolve_tier() {
 
 if [[ "$UNRESOLVABLE" -eq 1 ]]; then
   TIER="untrusted"
+elif [[ "$MEMORY_LINK" -eq 1 ]]; then
+  TIER="N3-active-user"
 else
   TIER=$(resolve_tier "$ABS")
 fi
