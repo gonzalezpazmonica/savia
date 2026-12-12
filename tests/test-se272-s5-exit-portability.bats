@@ -440,3 +440,64 @@ make_fake_workspace() {
   run grep -rF "/home/alguien" "$TMPDIR/out"
   [[ "$status" -ne 0 ]]
 }
+
+# ── Auditoría externa 2026-12-11, ronda 1 de revisión ─────────────────────────
+
+make_kg_workspace() {
+  make_fake_workspace
+  python3 -c "
+import sqlite3
+db = sqlite3.connect('$WS/output/knowledge-graph.db')
+db.execute('CREATE TABLE people (name TEXT, contact TEXT)')
+db.execute(\"INSERT INTO people VALUES ('Fulana Ejemplo','fulana@ejemplo.invalid')\")
+db.commit(); db.close()
+"
+}
+
+@test "AUD2-8: el volcado del grafo no se exporta por defecto" {
+  make_kg_workspace
+  run bash "$WS/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$TMPDIR/out"
+  [[ "$status" -eq 0 ]]
+  [[ ! -e "$TMPDIR/out/04-kg/kg-dump.json" ]]
+  run grep -rF "fulana@ejemplo.invalid" "$TMPDIR/out"
+  [[ "$status" -ne 0 ]]
+}
+
+@test "AUD2-8b: --include-operational sí exporta el volcado del grafo" {
+  make_kg_workspace
+  run bash "$WS/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$TMPDIR/out" --include-operational
+  [[ "$status" -eq 0 ]]
+  [[ -f "$TMPDIR/out/04-kg/kg-dump.json" ]]
+}
+
+@test "AUD2-9: un secreto dentro de un fichero binario también aborta" {
+  make_fake_workspace
+  mkdir -p "$WS/output/test-results"
+  { printf '\000\001\002'; printf 'ghp_%s' "$(printf 'a%.0s' {1..36})"; printf '\000'; } > "$WS/output/test-results/r.bin"
+  run bash "$WS/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$TMPDIR/out"
+  [[ "$status" -ne 0 ]]
+  [[ ! -e "$TMPDIR/out" ]]
+}
+
+@test "AUD2-10: un directorio ilegible en el paquete falla cerrado (no INDEPENDENT)" {
+  [[ "$(id -u)" -ne 0 ]] || skip "root lee todo"
+  make_minimal_package
+  mkdir "$PKG/02-criterion/vacio"
+  regen_manifest "$PKG"
+  chmod 000 "$PKG/02-criterion/vacio"
+  run bash "$SCRIPT" --package "$PKG"
+  chmod 755 "$PKG/02-criterion/vacio"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" != *"Result: INDEPENDENT"* ]]
+}
+
+@test "AUD2-11: si el borrado del paquete falla, no se afirma que se borró" {
+  make_fake_workspace
+  mkdir -p "$WS/output/test-results"
+  printf 'token=%s\n' "ghp_$(printf 'a%.0s' {1..36})" > "$WS/output/test-results/r.txt"
+  echo 'safe_rm_rf() { return 1; }' >> "$WS/scripts/lib/path-contain.sh"
+  run bash "$WS/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$TMPDIR/out"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" != *"package removed"* ]]
+  [[ "$output" == *"package NOT removed"* ]]
+}
