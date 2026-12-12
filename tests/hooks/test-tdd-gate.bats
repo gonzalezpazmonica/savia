@@ -263,3 +263,40 @@ dotnet_case() {  # $1 fuente relativa, $2 test relativo
   run_hook "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$TEST_TMPDIR/pkgA/service.py\",\"old_string\":\"a\",\"new_string\":\"b\"}}"
   [ "$status" -eq 0 ]
 }
+
+# ── Revisión r2: el test vive en un directorio antecesor del módulo ──
+
+@test "passes src/Proj/Services/Foo.cs with flat tests/Proj.Tests/FooTests.cs (.NET flat test project)" {
+  dotnet_case src/Proj/Services/Foo.cs tests/Proj.Tests/FooTests.cs
+  [ "$status" -eq 0 ]
+}
+
+@test "passes src/components/Button/Button.tsx with src/components/__tests__/Button.test.tsx (parent __tests__)" {
+  dotnet_case src/components/Button/Button.tsx src/components/__tests__/Button.test.tsx
+  [ "$status" -eq 0 ]
+}
+
+@test "passes mypkg/sub/mod.py with tests/mypkg/test_mod.py (tests at package root)" {
+  dotnet_case mypkg/sub/mod.py tests/mypkg/test_mod.py
+  [ "$status" -eq 0 ]
+}
+
+@test "passes Maven src/main/java/com/acme/svc/Foo.java with src/test/java/com/acme/FooTest.java (ancestor package)" {
+  dotnet_case src/main/java/com/acme/svc/Foo.java src/test/java/com/acme/FooTest.java
+  [ "$status" -eq 0 ]
+}
+
+@test "passes src/Proj/Foo.cs with tests/Proj.FunctionalTests/FooTests.cs" {
+  dotnet_case src/Proj/Foo.cs tests/Proj.FunctionalTests/FooTests.cs
+  [ "$status" -eq 0 ]
+}
+
+@test "BLOCKS pkgA/sub/mod.py when only pkgB/test_mod.py exists (ancestor rule must not cross packages)" {
+  dotnet_case pkgA/sub/mod.py pkgB/tests/test_mod.py
+  [ "$status" -eq 2 ]
+}
+
+@test "documented limit: src/Proj/Foo.cs with tests/Company/Proj/FooTests.cs blocks (deeper test key)" {
+  dotnet_case src/Proj/Foo.cs tests/Company/Proj/FooTests.cs
+  [ "$status" -eq 2 ]
+}
