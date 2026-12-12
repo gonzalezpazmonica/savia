@@ -9,17 +9,18 @@ TRACE="${1:-}"; VERD="${2:-}"
 if ! grep -q '"grounded": *true' "$VERD"; then echo "PASS: veredicto sin grounding (no exige trace)"; exit 0; fi
 [[ -f "$TRACE" ]] || { echo "REJECT_UNGROUNDED: veredicto grounded sin trace"; exit 2; }
 [[ -s "$TRACE" ]] || { echo "REJECT_UNGROUNDED: trace vacío"; exit 2; }
-# cada grounding (campo simple o array) debe existir en el trace
-GONE=$(jq -r '[.grounded_on // empty] + [.groundings[]?.id // empty] | .[]' "$VERD" 2>/dev/null | sort -u)
-if [[ -z "$GONE" ]]; then echo "REJECT_UNGROUNDED: veredicto grounded sin referencias a eventos"; exit 2; fi
-# el trace debe ser JSONL válido; los IDs se comparan completos contra el campo .id (nunca grep/regex)
+# el trace debe ser JSONL válido de objetos; los IDs se comparan completos contra el campo .id
+# (nunca grep/regex ni troceado por líneas: la comparación entera se hace dentro de jq)
 command -v jq >/dev/null 2>&1 || { echo "REJECT_UNGROUNDED: jq no disponible"; exit 2; }
-TRACE_IDS=$(jq -R -r 'fromjson? | objects | .id? | strings' "$TRACE" 2>/dev/null) || TRACE_IDS=""
-BAD=$(jq -R -r 'select(length>0) | (try (fromjson|type) catch "bad") | select(. == "bad")' "$TRACE" 2>/dev/null | head -1)
-if [[ -n "$BAD" ]]; then echo "REJECT_UNGROUNDED: trace con línea no JSON"; exit 2; fi
-while IFS= read -r eid; do
-  [[ -z "$eid" ]] && continue
-  printf '%s\n' "$TRACE_IDS" | grep -Fxq -- "$eid" || { echo "REJECT_UNGROUNDED: $eid no existe en trace"; exit 2; }
-done <<< "$GONE"
+BAD=$(jq -R -r 'select(length>0) | (try (fromjson|type) catch "bad") | select(. != "object")' "$TRACE" 2>/dev/null | head -1)
+if [[ -n "$BAD" ]]; then echo "REJECT_UNGROUNDED: trace con línea no JSON o no objeto"; exit 2; fi
+# cada grounding (campo simple o array) debe existir en el trace
+MISSING=$(jq -n -r --slurpfile t "$TRACE" --slurpfile v "$VERD" '
+  ([$t[] | .id? | strings]) as $ids
+  | [$v[0] | ((.grounded_on // empty), (.groundings[]?.id // empty))] | unique
+  | if length == 0 then "NOREFS" else (map(select(. as $r | $ids | index($r) | not)) | .[0] // empty | "MISSING:" + tojson) end' 2>/dev/null) \
+  || { echo "REJECT_UNGROUNDED: veredicto o trace ilegible"; exit 2; }
+if [[ "$MISSING" == "NOREFS" ]]; then echo "REJECT_UNGROUNDED: veredicto grounded sin referencias a eventos"; exit 2; fi
+if [[ -n "$MISSING" ]]; then echo "REJECT_UNGROUNDED: ${MISSING#MISSING:} no existe en trace"; exit 2; fi
 echo "PASS: grounding verificado contra trace real"
 exit 0

@@ -222,10 +222,12 @@ check_tests() {
       if [[ -f "$tp" ]]; then
         test_found=true
         # Verify test file references the implementation
-        if grep -q "$name_no_ext" "$tp" 2>/dev/null; then
-          ((files_with_tests++))
-        else
+        if ! grep -q "$name_no_ext" "$tp" 2>/dev/null; then
           failures+=("Test file $tp does not reference $name_no_ext")
+        elif ! grep -Eq '(^|[^[:alnum:]_])(it|test|describe|expect|assert[A-Za-z_]*|should)[[:space:]]*[(.]|@test|@Test|\[(Fact|Theory|Test|TestMethod)\]|def[[:space:]]+test_|func[[:space:]]+Test[A-Z]|#\[test\]|^[[:space:]]*assert[[:space:]]' "$tp" 2>/dev/null; then
+          failures+=("Test file $tp has no assertions or test cases for $name_no_ext")
+        else
+          ((files_with_tests++))
         fi
         break
       fi
