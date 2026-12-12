@@ -65,3 +65,34 @@ _fake_ghp()       { printf 'ghp_%s' "$(printf 'a1B2%.0s' 1 2 3 4 5 6 7 8 9)"; }
   run bash -c 'printf "{\"tool_input\":{\"file_path\":\"a.txt\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
   [ "$status" -eq 0 ]
 }
+
+# ── Revisión r1: el escaneo de contenido no hereda excepciones de nombre ─────
+
+@test "AUD-R1: token en docs/ (versionado y publico) → bloquea" {
+  tok="$(_fake_ghp)"
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"docs/guia.md\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD-R1: token en src/latest-notes.txt (subcadena test-) → bloquea" {
+  tok="$(_fake_ghp)"
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"src/latest-notes.txt\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD-R1: token en projects/p/contest-x.md → bloquea" {
+  tok="$(_fake_ghp)"
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"projects/p/contest-x.md\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD-R1: ficheros .bats con valores de ejemplo siguen permitidos" {
+  tok="$(_fake_ghp)"
+  run bash -c 'printf "{\"tool_input\":{\"file_path\":\"scripts/x.bats\",\"content\":\"%s\"}}" "$1" | bash "$2"' _ "$tok" "$SCRIPT"
+  [ "$status" -eq 0 ]
+}
+
+@test "AUD-R1: docs/ sin credenciales sigue permitido" {
+  run bash -c 'echo "{\"tool_input\":{\"file_path\":\"docs/guia.md\",\"content\":\"texto normal\"}}" | bash "$1"' _ "$SCRIPT"
+  [ "$status" -eq 0 ]
+}

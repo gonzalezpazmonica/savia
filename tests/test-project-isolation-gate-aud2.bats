@@ -71,3 +71,22 @@ teardown() {
   [ "$status" -eq 0 ]
   grep -q '"cross_ref":"proj-b"' "$WORKSPACE/output/cross-project-audit.jsonl"
 }
+
+# ── Revisión r1: proyecto ajeno que es symlink hacia fuera del workspace ─────
+
+@test "AUD-R1: ../ hacia un proyecto ajeno que es symlink externo → BLOQUEA" {
+  EXT="$BATS_TEST_TMPDIR/externo"
+  mkdir -p "$EXT"
+  ln -s "$EXT" "$WORKSPACE/projects/proj-c"
+  run bash -c "echo '{\"tool_input\":{\"file_path\":\"projects/proj-a/../proj-c/x.txt\"}}' | bash '$HOOK'"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"proj-c"* ]]
+}
+
+@test "AUD-R1: ruta literal a proyecto ajeno symlink externo sigue bloqueando" {
+  EXT="$BATS_TEST_TMPDIR/externo"
+  mkdir -p "$EXT"
+  ln -s "$EXT" "$WORKSPACE/projects/proj-c"
+  run bash -c "echo '{\"tool_input\":{\"file_path\":\"projects/proj-c/x.txt\"}}' | bash '$HOOK'"
+  [ "$status" -eq 2 ]
+}
