@@ -171,3 +171,38 @@ assert hall['delta'] > 0
     --ablated-metrics "$TMPDIR_AB/ablated-large.json" --ablated-layer graph
   [[ "$status" == "0" || "$status" == "1" || "$status" == "2" ]]
 }
+
+# ── Auditoría externa 2026-12-11: inyección y resultado sin métricas ────────
+
+@test "security: --min-delta con código Python no se ejecuta, exit 2" {
+  run bash "$SCRIPT" --full-metrics "$TMPDIR_AB/full.json" \
+    --ablated-metrics "$TMPDIR_AB/ablated-large.json" --ablated-layer graph \
+    --min-delta '0;print("PYTHON_INJECTION_PROVEN")#'
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"PYTHON_INJECTION_PROVEN"* ]]
+}
+
+@test "security: --min-delta no numérico o no finito rechazado con exit 2" {
+  for v in abc nan inf -inf "" "1e999"; do
+    run bash "$SCRIPT" --full-metrics "$TMPDIR_AB/full.json" \
+      --ablated-metrics "$TMPDIR_AB/ablated-large.json" --ablated-layer graph --min-delta "$v"
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "security: path con comillas y código no se ejecuta como Python" {
+  P="$TMPDIR_AB/x\"+print('PATH_INJECTION_PROVEN')+\".json"
+  cp "$TMPDIR_AB/full.json" "$P"
+  run bash "$SCRIPT" --full-metrics "$P" \
+    --ablated-metrics "$TMPDIR_AB/ablated-large.json" --ablated-layer graph --json
+  [[ "$output" != *"PATH_INJECTION_PROVEN"* ]]
+  [ "$status" -eq 0 ]
+}
+
+@test "negative: cero métricas comparadas con --min-delta 0 no es VALUABLE, exit 2" {
+  echo '{"verdict":"x"}' > "$TMPDIR_AB/nometrics.json"
+  run bash "$SCRIPT" --full-metrics "$TMPDIR_AB/nometrics.json" \
+    --ablated-metrics "$TMPDIR_AB/nometrics.json" --ablated-layer graph --min-delta 0 --json
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"VALUABLE"* ]]
+}

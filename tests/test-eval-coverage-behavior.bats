@@ -119,6 +119,16 @@ row() { # <agente> <campo>
   [ "$(row grep-only behavior_cases)" = "0" ]
 }
 
+@test "aggregate null, vacio o sin expect no cuenta como comportamiento (auditoria 2026-12-11)" {
+  mkdir -p "$R/tests/evals/grep-only"
+  for s in golden edge adversarial bypass; do
+    printf '{"cases":[{"aggregate":null},{"aggregate":{}},{"aggregate":"x"},{"aggregate":{"script":"a.sh"}}]}' > "$R/tests/evals/grep-only/$s.json"
+  done
+  run_matrix
+  [ "$(row grep-only behavior_cases)" = "0" ]
+  [ "$(row grep-only covered)" = "false" ]
+}
+
 # ── gate en coherence-gates.sh ─────────────────────────────────────────
 
 gate_root() { # $1 = contenido del JSON de la matriz
