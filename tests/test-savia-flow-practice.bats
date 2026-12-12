@@ -645,3 +645,30 @@ use_clone() {
   [ "$status" -eq 0 ]
   [ $((end - start)) -ge 2 ]
 }
+
+# ── Revisión r2: IDs de PBI archivados no se reutilizan ni se pisan ──
+
+@test "create-pbi legacy: tras archivar PBI-001 la siguiente alta es PBI-002 (reuso de ID)" {
+  flow create-pbi webapp "Uno" "primero" >/dev/null 2>&1
+  run flow move webapp PBI-001 done
+  [ "$status" -eq 0 ]
+  run flow create-pbi webapp "Dos" "segundo"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PBI-002"* ]]
+  run show team/backend projects/webapp/backlog/pbi-002.md
+  [[ "$output" == *"title: \"Dos\""* ]]
+  run show team/backend projects/webapp/backlog/archive/pbi-001.md
+  [[ "$output" == *"title: \"Uno\""* ]]
+}
+
+@test "move legacy: done falla si archive/<fichero> ya existe y conserva el archivado (reject)" {
+  flow create-pbi webapp "Dos" "segundo" >/dev/null 2>&1
+  seed team/backend projects/webapp/backlog/archive/pbi-001.md $'---\nid: "PBI-001"\ntitle: "Uno"\nstatus: "done"\n---'
+  run flow move webapp PBI-001 done
+  [ "$status" -ne 0 ]
+  run show team/backend projects/webapp/backlog/archive/pbi-001.md
+  [[ "$output" == *"title: \"Uno\""* ]]
+  [[ "$output" != *"Dos"* ]]
+  run show team/backend projects/webapp/backlog/pbi-001.md
+  [ "$status" -eq 0 ]
+}
