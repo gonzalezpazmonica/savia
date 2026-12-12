@@ -12,7 +12,7 @@ setup() {
   unset SAVIA_PAT_BLOCK
 }
 
-_fake_azure_pat() { printf 'abcdefghij%.0s' 1 2 3 4 5 | cut -c1-52 | tr 'hij' '234'; }
+_fake_azure_pat() { printf 'abcdefghij%.0s' 1 2 3 4 5 6 | cut -c1-52 | tr 'hij' '234'; }
 _fake_ghp()       { printf 'ghp_%s' "$(printf 'a1B2%.0s' 1 2 3 4 5 6 7 8 9)"; }
 
 @test "AUD: PAT de Azure DevOps (52 chars base32) en fichero ordinario → bloquea" {
@@ -44,7 +44,7 @@ _fake_ghp()       { printf 'ghp_%s' "$(printf 'a1B2%.0s' 1 2 3 4 5 6 7 8 9)"; }
 }
 
 @test "AUD: sin jq en el PATH sigue detectando la ruta sensible" {
-  run bash -c 'D=$(mktemp -d); for b in bash cat timeout python3 git dirname basename tr printf env head; do p=$(command -v $b) && ln -s "$p" "$D/$b"; done; echo "{\"tool_input\":{\"file_path\":\"scripts/devops-pat\"}}" | PATH="$D" "$D/bash" "$1"' _ "$SCRIPT"
+  run bash -c 'D=$(mktemp -d); for b in bash cat timeout python3 git dirname basename tr printf env head sed grep cut; do p=$(command -v $b) && ln -s "$p" "$D/$b"; done; echo "{\"tool_input\":{\"file_path\":\"scripts/devops-pat\"}}" | PATH="$D" "$D/bash" "$1"' _ "$SCRIPT"
   [ "$status" -eq 2 ]
 }
 
