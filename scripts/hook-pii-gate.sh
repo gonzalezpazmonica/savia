@@ -102,6 +102,12 @@ git diff --cached --name-only -z --diff-filter=ACMRT> "$staged_list" 2>/dev/null
 while IFS= read -r -d '' file; do
     [[ -z "$file" ]] && continue
     should_skip_file "$file" && continue
+    # Modo en el índice: un gitlink (160000, puntero de submódulo) es un commit
+    # de otro repo, no un blob; no hay contenido que escanear. Cualquier otro
+    # modo se lee y, si el blob no se puede leer, se bloquea.
+    entry=$(git --literal-pathspecs ls-files -s -- "$file" 2>/dev/null) \
+        || fail_closed "no se pudo leer el índice"
+    [[ "${entry%% *}" == "160000" ]] && continue
     content=$(git show ":$file" 2>/dev/null) || fail_closed "no se pudo leer el blob staged"
     [[ -z "$content" ]] && continue
     check_pii "$file" "$content"
