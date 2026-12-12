@@ -130,3 +130,99 @@ run_ts() {  # run_ts <ruta> <contenido>; imprime BLOQUEA o PERMITE
   printf '%s' "${ok:0:30}" > "$P/docs/tsok.md"
   [ "$(run_ts "$P/docs/tsok.md" "${ok:30}")" = "PERMITE" ]
 }
+
+# --- Revisión r1: el contenido a juzgar es el RESULTADO de la escritura, no «existente + nuevo» ---
+
+gate_edit() {  # gate_edit <ruta> <old> <new> [replace_all]
+  jq -nc --arg p "$1" --arg o "$2" --arg n "$3" --argjson r "${4:-false}" \
+    '{tool_name:"Edit",tool_input:{file_path:$p,old_string:$o,new_string:$n,replace_all:$r}}' | bash "$GATE"
+}
+
+run_ts_edit() {  # run_ts_edit <ruta> <old> <new>
+  "$BUN_BIN" -e "
+    const { dataSovereigntyGate } = await import('$TS_GATE');
+    try { await dataSovereigntyGate({ tool: 'edit' }, { args: { filePath: process.argv[1], oldString: process.argv[2], newString: process.argv[3] } }); console.log('PERMITE') }
+    catch { console.log('BLOQUEA') }
+  " "$1" "$2" "$3" 2>/dev/null
+}
+
+@test "gate bash r1: Edit al principio que deja FRAG_A delante de FRAG_B se bloquea" {
+  printf 'cabecera\n%s' "$FRAG_B" > "$P/docs/e1.md"
+  run gate_edit "$P/docs/e1.md" "cabecera" "$FRAG_A"
+  [ "$status" -eq 2 ]
+}
+
+@test "gate bash r1: Edit en medio que deja FRAG_A y FRAG_B contiguos se bloquea" {
+  printf '%sMARCA\nfin' "$FRAG_A" > "$P/docs/e2.md"
+  run gate_edit "$P/docs/e2.md" "MARCA" "$FRAG_B"
+  [ "$status" -eq 2 ]
+}
+
+@test "gate bash r1: Edit con replace_all se evalúa sobre todas las sustituciones" {
+  printf 'X\nX\n%s' "$FRAG_B" > "$P/docs/e3.md"
+  run gate_edit "$P/docs/e3.md" "X" "$FRAG_A" true
+  [ "$status" -eq 2 ]
+}
+
+@test "gate bash r1: Edit cuyo old_string no está en el fichero se bloquea (no se puede calcular)" {
+  printf 'contenido\n' > "$P/docs/e4.md"
+  run gate_edit "$P/docs/e4.md" "no-esta" "texto inocuo"
+  [ "$status" -eq 2 ]
+}
+
+@test "gate bash r1: Write que reemplaza no se cruza con lo anterior (sin falso positivo)" {
+  printf '%s' "$FRAG_A" > "$P/docs/w1.md"
+  run gate_write "$P/docs/w1.md" "$FRAG_B"
+  [ "$status" -eq 0 ]
+}
+
+@test "gate bash r1: relleno de 21000 caracteres delante no anula el texto decodificado" {
+  relleno="$(python3 -c "print('relleno inocuo ' * 1400)")"
+  run gate_write "$P/docs/pad.md" "${relleno} ${B64}"
+  [ "$status" -eq 2 ]
+}
+
+@test "gate bash r1: Edit inocuo sobre fichero inocuo se permite" {
+  printf 'cabecera\nnada' > "$P/docs/e5.md"
+  run gate_edit "$P/docs/e5.md" "cabecera" "titulo"
+  [ "$status" -eq 0 ]
+}
+
+@test "gate TS r1: Edit al principio que deja FRAG_A delante de FRAG_B se bloquea" {
+  [ -x "$BUN_BIN" ] || skip "bun no disponible"
+  printf 'cabecera\n%s' "$FRAG_B" > "$P/docs/te1.md"
+  [ "$(run_ts_edit "$P/docs/te1.md" "cabecera" "$FRAG_A")" = "BLOQUEA" ]
+}
+
+@test "gate TS r1: Edit en medio que deja FRAG_A y FRAG_B contiguos se bloquea" {
+  [ -x "$BUN_BIN" ] || skip "bun no disponible"
+  printf '%sMARCA\nfin' "$FRAG_A" > "$P/docs/te2.md"
+  [ "$(run_ts_edit "$P/docs/te2.md" "MARCA" "$FRAG_B")" = "BLOQUEA" ]
+}
+
+@test "gate TS r1: Edit cuyo oldString no está en el fichero se bloquea" {
+  [ -x "$BUN_BIN" ] || skip "bun no disponible"
+  printf 'contenido\n' > "$P/docs/te3.md"
+  [ "$(run_ts_edit "$P/docs/te3.md" "no-esta" "texto inocuo")" = "BLOQUEA" ]
+}
+
+@test "gate TS r1: Write que reemplaza no se cruza con lo anterior (sin falso positivo)" {
+  [ -x "$BUN_BIN" ] || skip "bun no disponible"
+  printf '%s' "$FRAG_A" > "$P/docs/tw1.md"
+  [ "$(run_ts "$P/docs/tw1.md" "$FRAG_B")" = "PERMITE" ]
+}
+
+@test "gate TS r1: relleno de 21000 caracteres delante no anula el texto decodificado" {
+  [ -x "$BUN_BIN" ] || skip "bun no disponible"
+  relleno="$(python3 -c "print('relleno inocuo ' * 1400)")"
+  [ "$(run_ts "$P/docs/tpad.md" "${relleno} ${B64}")" = "BLOQUEA" ]
+}
+
+# --- Revisión r1 P2: el enlace simbólico no evade las exenciones de rutas PAT ---
+
+@test "PAT r1: docs/enlace -> .. no evade el bloqueo de secrets_pat.txt" {
+  mkdir -p "$P/docs"
+  ln -s .. "$P/docs/enlace"
+  run pat "$P/docs/enlace/secrets_pat.txt"
+  [ "$status" -eq 2 ]
+}
