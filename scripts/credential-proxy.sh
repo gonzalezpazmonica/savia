@@ -58,7 +58,9 @@ host_of() {
   rest="${url#https://}"
   rest="${rest%%[/?#]*}"
   [[ "$rest" == *@* ]] && return 1
-  host="${rest%%:*}"
+  # Sin cortar el puerto: con puerto explícito git envía host=host:puerto, que
+  # no está en la lista, y la URL se rechaza de entrada.
+  host="$rest"
   [[ -n "$host" ]] || return 1
   printf '%s' "$host" | tr '[:upper:]' '[:lower:]'
 }
@@ -75,7 +77,7 @@ host_allowed() {
 # Solo responde a protocol=https con host en CP_GIT_HOSTS: cubre el envío,
 # la clonación, las redirecciones y insteadOf.
 # shellcheck disable=SC2016
-CP_GIT_HELPER='!f() { test "$1" = get || return 0; h=; p=; while IFS== read -r k v; do case "$k" in host) h=$v;; protocol) p=$v;; esac; done; test "$p" = https || return 0; case " $CP_GIT_HOSTS " in *" $h "*) ;; *) return 0;; esac; echo username=x-access-token; printf "password=%s\n" "$CP_GIT_PAT"; }; f'
+CP_GIT_HELPER='!f() { test "$1" = get || return 0; h=; p=; while IFS== read -r k v; do case "$k" in host) h=$(printf %s "$v" | tr "[:upper:]" "[:lower:]");; protocol) p=$v;; esac; done; test "$p" = https || return 0; case " $CP_GIT_HOSTS " in *" $h "*) ;; *) return 0;; esac; echo username=x-access-token; printf "password=%s\n" "$CP_GIT_PAT"; }; f'
 
 cmd_git_push() {
   local remote="${1:-origin}" branch="${2:-}"
