@@ -115,6 +115,11 @@ check_no_savia_runtime() {
       fi
     done
   done < <(find "$pkg" \( -path "$pkg/05-qa/tests" -o -path "$pkg/01-specs" \) -prune -o -type f -not -name MANIFEST.sha256 -print0 2>/dev/null)
+  # Fail-closed: si find no pudo recorrer el paquete, el análisis está incompleto.
+  if ! wait $!; then
+    echo "  [FAIL] Cannot enumerate package files (unreadable directory?)"
+    errors=$((errors + 1))
+  fi
 
   if [[ "$errors" -eq 0 ]]; then
     ok "No Savia runtime references found"

@@ -164,7 +164,12 @@ generate_kg() {
 
   info "Exporting knowledge graph"
 
-  if [[ -f "$ROOT/output/knowledge-graph.db" ]]; then
+  # El grafo contiene datos de personas y N3 sin clasificar: solo se exporta
+  # con --include-operational (decisión explícita de la operadora).
+  if [[ "$INCLUDE_OPERATIONAL" -ne 1 ]]; then
+    warn "Knowledge graph not exported by default (use --include-operational)"
+    echo "# Knowledge graph not exported: it is unclassified (personal data / N3). Regenerate with --include-operational to include it." > "$dir/README.md"
+  elif [[ -f "$ROOT/output/knowledge-graph.db" ]]; then
     # Try kg-export.sh first
     if [[ -x "$ROOT/scripts/kg-export.sh" ]]; then
       bash "$ROOT/scripts/kg-export.sh" export --mode best 2>/dev/null || true
@@ -428,7 +433,7 @@ sanitize_package() {
   # 05-qa/tests son .bats versionados del repo (fixtures deliberadas de detección
   # de secretos, ya cubiertas por el escáner del repo); no son fuentes operativas.
   local hits
-  hits=$(find "$pkg" -path "$pkg/05-qa/tests" -prune -o -type f -print0 2>/dev/null | xargs -0 -r grep -IlE "$secret_re" 2>/dev/null)
+  hits=$(find "$pkg" -path "$pkg/05-qa/tests" -prune -o -type f -print0 2>/dev/null | xargs -0 -r grep -alE "$secret_re" 2>/dev/null)
   if [[ -n "$hits" ]]; then
     echo "$hits" | sed 's/^/  [SECRET] /' >&2
     return 1
@@ -541,7 +546,12 @@ cmd_generate() {
   generate_kpi "$engagement" "$pkg"
   generate_provenance "$engagement" "$pkg"
   generate_index "$engagement" "$pkg"
-  sanitize_package "$pkg" || { safe_rm_rf "$(dirname -- "$pkg")" "$pkg"; die "secret detected in export sources; package removed"; }
+  sanitize_package "$pkg" || {
+    if safe_rm_rf "$(dirname -- "$pkg")" "$pkg"; then
+      die "secret detected in export sources; package removed"
+    fi
+    die "secret detected in export sources; package NOT removed (delete $pkg manually)"
+  }
   generate_manifest "$pkg"
 
   local t1
