@@ -24,7 +24,14 @@ NEW_CWD="${CLAUDE_CWD:-$(pwd)}"
 PROJECTS_DIR="$REPO_ROOT/projects"
 SAVIA_TMP="${TMPDIR:-${HOME}/.savia/tmp}"
 mkdir -p "$SAVIA_TMP" 2>/dev/null || true
-STATE_FILE="$SAVIA_TMP/savia-cwd-project-active"
+# Directorio privado del usuario (0700, no symlink): el nombre predecible no es atacable.
+STATE_DIR="$SAVIA_TMP/savia-cwd-$(id -u)"
+if [[ -L "$STATE_DIR" ]] || { [[ -e "$STATE_DIR" ]] && [[ ! -d "$STATE_DIR" || ! -O "$STATE_DIR" ]]; }; then
+  exit 0
+fi
+mkdir -p -m 700 "$STATE_DIR" 2>/dev/null || exit 0
+[[ -O "$STATE_DIR" ]] || exit 0
+STATE_FILE="$STATE_DIR/project-active"
 
 # Only act if we entered a project directory
 if [[ "$NEW_CWD" != "$PROJECTS_DIR"/* ]]; then
@@ -45,7 +52,10 @@ if [[ -f "$STATE_FILE" ]] && [[ "$(cat "$STATE_FILE" 2>/dev/null)" == "$PROJECT"
 fi
 
 # Record new active project
-echo "$PROJECT" > "$STATE_FILE" 2>/dev/null || true
+STATE_NEW=$(mktemp "$STATE_DIR/.tmp.XXXXXX" 2>/dev/null) || exit 0
+if echo "$PROJECT" > "$STATE_NEW" 2>/dev/null; then
+  mv -f -T "$STATE_NEW" "$STATE_FILE" 2>/dev/null || true
+fi
 
 OUTPUT=""
 

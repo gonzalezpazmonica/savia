@@ -17,5 +17,6 @@ case "$path" in
   *) exit 0 ;;
 esac
 [[ -f "$path" ]] || exit 0
-bash "$ROOT/scripts/config-snapshot.sh" snapshot "$path" >/dev/null 2>&1 || true
+TRUSTED_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+bash "$TRUSTED_ROOT/scripts/config-snapshot.sh" snapshot "$path" >/dev/null 2>&1 || true
 exit 0
