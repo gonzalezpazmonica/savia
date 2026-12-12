@@ -181,6 +181,17 @@ EOF
     [[ "$status" -ne 0 ]]
 }
 
+@test "P2-3: state.json válido pero con tareas ilegibles no termina como «sin tareas»" {
+    ws_on agent/x; mk_caller
+    d="$WS/output/agent-runs/s"; mkdir -p "$d"
+    echo '{"consecutive_failures":0,"tasks":5}' > "$d/state.json"
+    run_caller OVERNIGHT_SPRINT_ENABLED=true CONFIRM=1
+    echo "status=$status output=$output"
+    [[ "$status" -ne 0 ]]
+    [[ "$output" != *"loop complete"* ]]
+    [[ ! -e "$MARK" ]]
+}
+
 @test "P2-3: state.json que se corrompe a mitad del sprint aborta con error, no como fin normal" {
     ws_on agent/x
     cat > "$T/caller.sh" <<EOF
