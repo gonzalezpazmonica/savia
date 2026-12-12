@@ -3,8 +3,9 @@
 # debe leerlo rbac-manager.sh igual que el que escribe él mismo (listas en línea).
 # Hallazgo P2 de la auditoría externa de RBAC y tenants (2026-12-11).
 # Mutantes que matan: (a) parse_yaml sin soporte de listas "- x" -> tests 1-3 en rojo;
-# (b) rewrite_members que no retira los "- x" de members -> test 4 en rojo;
-# (c) grant que no verifica la escritura -> test 5 en rojo.
+# (b) rewrite_members que no retira los "- x" de members -> test 5 en rojo (lista multilínea
+#     preexistente; tenant-create no escribe clave members, así que el test 4 no la ejercita);
+# (c) grant que no verifica la escritura -> test 6 en rojo.
 # SPEC: SPEC-SE-002 Multi-Tenant & RBAC
 
 CREATE="scripts/enterprise/tenant-create.sh"
@@ -58,6 +59,33 @@ rbac() { bash "$RBAC" --project-dir "$FAKE_ROOT" --tenant acme "$@"; }
   run rbac check alice rbac-manager
   [[ "$output" == "DENY" ]]
   ! grep -qE '^\s+- alice' "$FAKE_ROOT/tenants/acme/rbac.yaml"
+}
+
+@test "grant and revoke on a pre-existing multiline members list leave no stray list items" {
+  cat > "$FAKE_ROOT/tenants/acme/rbac.yaml" <<'EOF'
+roles:
+  admin:
+    inherits: []
+    commands: [rbac-manager]
+    members:
+      - bob
+      - carol
+  viewer:
+    inherits: []
+    commands: [help]
+EOF
+  rbac grant admin alice
+  run rbac check bob rbac-manager
+  [[ "$output" == "ALLOW" ]]
+  run rbac check alice rbac-manager
+  [[ "$output" == "ALLOW" ]]
+  ! grep -qE '^\s+- (bob|carol)' "$FAKE_ROOT/tenants/acme/rbac.yaml"
+  rbac revoke admin bob
+  run rbac check bob rbac-manager
+  [[ "$output" == "DENY" ]]
+  run rbac check carol rbac-manager
+  [[ "$output" == "ALLOW" ]]
+  ! grep -qE '^\s+- ' "$FAKE_ROOT/tenants/acme/rbac.yaml"
 }
 
 @test "grant to a role the file does not define fails (exit 1) instead of reporting success" {
