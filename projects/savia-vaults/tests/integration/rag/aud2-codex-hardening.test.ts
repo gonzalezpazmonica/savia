@@ -92,7 +92,7 @@ describe('Auditoría Codex: RAG', () => {
       expect(st[0].slo.ok).toBe(false);
       const r = await service().search({ queries: ['zorzal'], domes: ['D'], mode: 'bm25', k: 5 });
       expect(r.results[0].hits.length).toBeGreaterThan(0);
-      expect(r.outcomes?.find(o => o.name === 'D')?.status).toBe('stale');
+      expect(r.domes.find(o => o.name === 'D')?.status).toBe('stale');
     } finally {
       fs.chmodSync(path.join(vault, 'sub'), 0o755);
     }

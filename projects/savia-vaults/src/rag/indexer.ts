@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { readContainedFile } from '../security/safe-fs.js';
+import { SecurityError } from '../security/index.js';
 import { chunkMarkdown } from './chunker.js';
 import type { Embedder } from './embedder.js';
 import { FlatVectorStore, domeDir, ensureSafeHome, gcGeneration, generationId, readActive, writeActive } from './store.js';
@@ -247,7 +248,13 @@ export class RagIndexer {
         // Auditoría Codex P1: sin seguir enlaces ni salir de la cúpula; un fichero que ya no es
         // una nota normal (borrado, enlace) se omite en esta generación.
         let buf: Buffer;
-        try { buf = readContainedFile(this.o.vaultPath, f.path); } catch { continue; }
+        try { buf = readContainedFile(this.o.vaultPath, f.path); } catch (e) {
+          // Solo los casos esperados de carrera (borrado, enlace, salida de la cúpula) se omiten;
+          // EACCES, EIO, EMFILE… abortan el sync para no publicar un fichero ilegible como borrado.
+          const code = (e as NodeJS.ErrnoException).code;
+          if (e instanceof SecurityError || code === 'ENOENT' || code === 'ELOOP') continue;
+          throw e;
+        }
         const hash = sha256(buf);
         const raw = buf.toString('utf-8');
         // R2: clasificación explícita no interpretable ⇒ cuarentena (no se indexa en ninguna cúpula).

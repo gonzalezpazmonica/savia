@@ -49,14 +49,39 @@ export function readContainedFile(root: string, rel: string): Buffer {
   }
 }
 
-/** Escribe `abs` (ya dentro de `root`) sin seguir enlaces; no trunca nada hasta verificar el descriptor. */
+/** El directorio padre real de `abs` sigue dentro de la raíz (antes de abrir o crear nada). */
+function assertParentContained(abs: string, realRoot: string): void {
+  const parent = fs.realpathSync(path.dirname(abs));
+  if (parent !== realRoot && !parent.startsWith(realRoot + path.sep)) {
+    throw new SecurityError('PATH_OUTSIDE_DOME: el directorio real queda fuera de la cúpula');
+  }
+}
+
+/**
+ * Escribe `abs` (ya dentro de `root`) sin seguir enlaces; no trunca nada hasta verificar el descriptor.
+ * Revisión R1-3: el directorio padre se valida con realpath antes de abrir y un fichero creado por
+ * esta llamada que no supera la verificación se elimina (Node no tiene `openat`).
+ */
 export function writeContainedFile(root: string, abs: string, content: string | Buffer): void {
   const realRoot = fs.realpathSync(root);
-  const fd = openNoFollow(abs, fs.constants.O_WRONLY | fs.constants.O_CREAT, 0o666);
+  assertParentContained(abs, realRoot);
+  let fd: number;
+  let created = false;
   try {
+    fd = openNoFollow(abs, fs.constants.O_WRONLY);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    fd = openNoFollow(abs, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o666);
+    created = true;
+  }
+  try {
+    assertParentContained(abs, realRoot);
     assertContained(fd, abs, realRoot);
     fs.ftruncateSync(fd, 0);
     fs.writeSync(fd, typeof content === 'string' ? Buffer.from(content) : content, 0, undefined, 0);
+  } catch (e) {
+    if (created) { try { fs.unlinkSync(abs); } catch { /* ya no está */ } }
+    throw e;
   } finally {
     fs.closeSync(fd);
   }
