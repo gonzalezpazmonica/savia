@@ -432,3 +432,14 @@ online_one() { # online_one <json gh>: un run OK con PR y --online; deja el JSON
   [ "$status" -eq 0 ]
   [[ "$output" == *"Sin decisiones pendientes."* ]]
 }
+
+@test "aud2 P2: un nombre del log con recorrido no hace leer marcas fuera de runs-dir" {
+  R="$TMP/runs"; mkdir -p "$R" "$TMP/ext"
+  printf 'ESTADO: OK marca-externa https://github.com/o/r/pull/1\n' > "$TMP/ext/done"
+  printf '2026-10-24T01:00:00Z end ../ext rc=0\n' > "$TMP/log"
+  run bash "$SCRIPT" --runs-dir "$R" --log "$TMP/log" --format json
+  echo "status=$status output=$output"
+  [[ "$output" != *"marca-externa"* ]]
+  [[ "$output" != *"../ext"* ]]
+  [[ "$output" != *"$TMP/ext"* ]]
+}
