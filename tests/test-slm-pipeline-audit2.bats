@@ -96,3 +96,49 @@ teardown() {
   [ "$status" -ne 0 ]
   [[ "$output" != *"All 3 artifacts generated"* ]]
 }
+
+@test "P2 collect excludes N4b/N4 labels behind a UTF-8 BOM or leading blank line" {
+  printf '\xef\xbb\xbf---\nconfidentiality: N4b\n---\n# Bom\n\nBOM-LEAK-MARKER %s\n' "$(printf 'b%.0s' {1..80})" > "$T/projects/p/bom.md"
+  printf '\n---\nconfidentiality: N4\n---\n# Blank\n\nBLANK-LEAK-MARKER %s\n' "$(printf 'c%.0s' {1..80})" > "$T/projects/p/blank.md"
+  run bash "$PREP" collect --project p
+  [ "$status" -eq 0 ]
+  run grep -rl "BOM-LEAK-MARKER\|BLANK-LEAK-MARKER" "$HOME/.savia/slm-data/p/raw"
+  [ "$status" -eq 1 ]
+}
+
+@test "P2 export manifest is valid JSON with a quote in --base" {
+  out="$T/gguf"
+  run bash "$EXPORT" --base 'b"x\y' --name n --adapter a --output-dir "$out"
+  [ "$status" -eq 0 ]
+  run python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["base"]=="b\"x\\y"' "$out/export-manifest.json"
+  [ "$status" -eq 0 ]
+}
+
+# Fake repo root: real scripts linked, except the one named in $1, which fails.
+_fake_root() {
+  FR="$T/fakeroot"
+  mkdir -p "$FR/scripts" "$T/proj"
+  local s
+  for s in slm-export-gguf.sh slm-modelfile-gen.sh slm-registry.sh; do
+    if [[ "$s" == "$1" ]]; then
+      printf '#!/bin/sh\necho boom >&2\nexit 7\n' > "$FR/scripts/$s"
+      chmod +x "$FR/scripts/$s"
+    else
+      ln -s "$REPO_ROOT/scripts/$s" "$FR/scripts/$s"
+    fi
+  done
+}
+
+@test "P2 deploy exits non-zero when Modelfile step fails" {
+  _fake_root slm-modelfile-gen.sh
+  REPO_ROOT="$FR" run bash "$DEPLOY" --project "$T/proj" --adapter a --base b --version v1
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"All 3 artifacts generated"* ]]
+}
+
+@test "P2 deploy exits non-zero when registry step fails" {
+  _fake_root slm-registry.sh
+  REPO_ROOT="$FR" run bash "$DEPLOY" --project "$T/proj" --adapter a --base b --version v1
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"All 3 artifacts generated"* ]]
+}
