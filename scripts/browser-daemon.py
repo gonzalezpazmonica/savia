@@ -27,6 +27,7 @@ from browser_helpers import (  # noqa: E402
     click_teams_chat, load_teams_extractor_js,
     list_teams_items, open_chat_by_deep_link,
 )
+from nav_url_guard import resolve_nav_urls  # noqa: E402
 
 
 def resolve_cdp_port(alias, cfg):
@@ -47,9 +48,11 @@ def run_daemon(alias, auth_mode=False):
 
     cfg = load_account(alias)
     session_dir = str(SIGNAL.parent / cfg["session_dir"])
-    mail_url = cfg.get("mail_url", "https://outlook.office365.com/mail/inbox")
-    cal_url = cfg.get("calendar_url", "https://outlook.office365.com/calendar/view/day")
-    teams_url = cfg.get("teams_url", "https://teams.microsoft.com/v2/chat")
+    try:
+        mail_url, cal_url, teams_url = resolve_nav_urls(cfg)
+    except ValueError as exc:
+        print(f"Config inválida para {alias}: {exc}")
+        sys.exit(1)
     cdp_port = resolve_cdp_port(alias, cfg)
 
     # Preload the Teams extractor JS (fails fast if the file is missing).
@@ -109,14 +112,14 @@ def run_daemon(alias, auth_mode=False):
 
         if "login" in page.url or "sso." in page.url:
             status = {"account": alias, "status": "needs_auth",
-                      "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                      "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                       "cdp_port": cdp_port}
             with open(OUTPUT_DIR / f"{alias}-status.json", "w") as f:
                 json.dump(status, f)
             browser.close(); p.stop(); return
 
     status = {"account": alias, "status": "running",
-              "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}
+              "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     with open(OUTPUT_DIR / f"{alias}-status.json", "w") as f:
         json.dump(status, f)
 
@@ -131,7 +134,7 @@ def run_daemon(alias, auth_mode=False):
                 cmd_file.unlink()
                 action = cmd.get("action", "check-mail")
                 result = {"account": alias, "action": action,
-                          "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}
+                          "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
 
                 if action == "check-mail":
                     include_sent = bool(cmd.get("include_sent", True))
@@ -299,7 +302,7 @@ def run_daemon(alias, auth_mode=False):
                 page.wait_for_timeout(3000)
                 if "login" in page.url:
                     s = {"account": alias, "status": "session_expired",
-                         "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}
+                         "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
                     with open(OUTPUT_DIR / f"{alias}-status.json", "w") as f:
                         json.dump(s, f)
                 last_keepalive = time.time()
@@ -310,7 +313,7 @@ def run_daemon(alias, auth_mode=False):
             with open(OUTPUT_DIR / f"{alias}-status.json", "w") as f:
                 json.dump({"account": alias, "status": "error",
                            "error": str(e),
-                           "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}, f)
+                           "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, f)
             time.sleep(10)
 
 
