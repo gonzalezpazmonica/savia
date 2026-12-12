@@ -216,3 +216,50 @@ run_hook_from_other_repo() {
   run_hook 'not valid json'
   [ "$status" -eq 2 ]
 }
+
+# ── Revisión r1: disposición .NET Proj/ + Proj.Tests/ y homónimo por subdirectorio ──
+
+dotnet_case() {  # $1 fuente relativa, $2 test relativo
+  mkdir -p "$TEST_TMPDIR/$(dirname "$1")" "$TEST_TMPDIR/$(dirname "$2")"
+  touch "$TEST_TMPDIR/$1" "$TEST_TMPDIR/$2"
+  run_hook "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$TEST_TMPDIR/$1\",\"old_string\":\"a\",\"new_string\":\"b\"}}"
+}
+
+@test "passes src/Proj/Foo.cs with tests/Proj.Tests/FooTests.cs (.NET layout)" {
+  dotnet_case src/Proj/Foo.cs tests/Proj.Tests/FooTests.cs
+  [ "$status" -eq 0 ]
+}
+
+@test "passes src/Proj.Api/Foo.cs with tests/Proj.Api.Tests/FooTests.cs (.NET layout)" {
+  dotnet_case src/Proj.Api/Foo.cs tests/Proj.Api.Tests/FooTests.cs
+  [ "$status" -eq 0 ]
+}
+
+@test "passes src/Proj/Services/Foo.cs with tests/Proj.UnitTests/Services/FooTests.cs (.NET layout)" {
+  dotnet_case src/Proj/Services/Foo.cs tests/Proj.UnitTests/Services/FooTests.cs
+  [ "$status" -eq 0 ]
+}
+
+@test "passes Proj/Foo.cs with Proj.Tests/FooTests.cs (sibling .NET layout)" {
+  dotnet_case Proj/Foo.cs Proj.Tests/FooTests.cs
+  [ "$status" -eq 0 ]
+}
+
+@test "BLOCKS Proj/Foo.cs when only Other.Tests/FooTests.cs exists (negative control)" {
+  dotnet_case Proj/Foo.cs Other.Tests/FooTests.cs
+  [ "$status" -eq 2 ]
+}
+
+@test "BLOCKS pkgA/service.py when only pkgB/pkgA/tests/test_service.py exists (suffix homonym)" {
+  mkdir -p "$TEST_TMPDIR/pkgA" "$TEST_TMPDIR/pkgB/pkgA/tests"
+  touch "$TEST_TMPDIR/pkgA/service.py" "$TEST_TMPDIR/pkgB/pkgA/tests/test_service.py"
+  run_hook "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$TEST_TMPDIR/pkgA/service.py\",\"old_string\":\"a\",\"new_string\":\"b\"}}"
+  [ "$status" -eq 2 ]
+}
+
+@test "documented: flat root test_service.py covers any module (by design, see pkg_key comment)" {
+  mkdir -p "$TEST_TMPDIR/pkgA"
+  touch "$TEST_TMPDIR/pkgA/service.py" "$TEST_TMPDIR/test_service.py"
+  run_hook "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$TEST_TMPDIR/pkgA/service.py\",\"old_string\":\"a\",\"new_string\":\"b\"}}"
+  [ "$status" -eq 0 ]
+}
