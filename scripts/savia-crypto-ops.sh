@@ -18,22 +18,25 @@ do_encrypt() {
   tmp_dir=$(mktemp -d)
   trap "rm -rf '$tmp_dir'" EXIT
 
-  # Plaintext from arg (even if empty) or, with no arg, from stdin.
-  # printf, not echo -n: a body such as "-n" or "-e" is an echo option.
-  if [ $# -ge 2 ]; then
-    printf '%s' "$2" > "$tmp_dir/plain.txt"
-  else
-    cat > "$tmp_dir/plain.txt"
-  fi
-
   # Random 256-bit secret per message, kept in a 600 file: it reaches
   # openssl through -pass file:, never through argv (/proc/<pid>/cmdline
   # is readable by any local user). Key and IV derive from it with PBKDF2
   # and a random salt.
-  ( umask 077; openssl rand -hex 32 | tr -d '\n' > "$tmp_dir/secret" )
-  openssl enc -aes-256-cbc -salt -pbkdf2 -iter 10000 \
-    -pass "file:$tmp_dir/secret" \
-    -in "$tmp_dir/plain.txt" -out "$tmp_dir/body.enc" 2>/dev/null
+  ( umask 077; openssl rand -hex 32 | tr -d '\n' > "$tmp_dir/secret" ) \
+    || { log_error "Could not generate the message secret"; return 1; }
+
+  # Plaintext from arg (even if empty) or, with no arg, from stdin, straight
+  # into openssl: it is never written to disk (a killed process would leave
+  # it behind). printf, not echo -n: "-n" or "-e" are echo options.
+  if [ $# -ge 2 ]; then
+    printf '%s' "$2" | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 10000 \
+      -pass "file:$tmp_dir/secret" -out "$tmp_dir/body.enc" 2>/dev/null \
+      || { log_error "Body encryption failed"; return 1; }
+  else
+    openssl enc -aes-256-cbc -salt -pbkdf2 -iter 10000 \
+      -pass "file:$tmp_dir/secret" -out "$tmp_dir/body.enc" 2>/dev/null \
+      || { log_error "Body encryption failed"; return 1; }
+  fi
 
   # Encrypt the bundle "p:<secret>" with the recipient's RSA public key
   # (v1 bundles were "<hexkey>:<hexiv>", still accepted by do_decrypt)
