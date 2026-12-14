@@ -34,6 +34,7 @@ setup() {
   cp "$GATE_INIT" "$TMPDIR/scripts/gate-init.sh"
   cp "$GATE_TEARDOWN" "$TMPDIR/scripts/gate-teardown.sh"
   cp "$GATE_HOOK" "$TMPDIR/scripts/gate-post-receive.sh"
+  cp "$SCRIPT_DIR/gate-pre-receive.sh" "$TMPDIR/scripts/gate-pre-receive.sh"
   cp "$PR_PLAN" "$TMPDIR/scripts/pr-plan.sh" 2>/dev/null || true
   # pr-plan-gates.sh is sourced by pr-plan.sh
   cp "$REPO_ROOT/scripts/pr-plan-gates.sh" "$TMPDIR/scripts/pr-plan-gates.sh" 2>/dev/null || true
