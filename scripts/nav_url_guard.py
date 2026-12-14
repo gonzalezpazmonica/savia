@@ -39,6 +39,16 @@ def validate_nav_url(url):
     host = (parts.hostname or "").rstrip(".").lower()
     if not host:
         raise ValueError("URL sin host")
+    # El navegador normaliza el host (WHATWG: %31%32%37 -> 127, ancho completo
+    # -> ASCII); aquí no se interpreta nada: solo nombres ASCII simples.
+    if "%" in host:
+        raise ValueError(f"host con codificación porcentual no permitido: {host}")
+    try:
+        host = host.encode("idna").decode("ascii").lower()
+    except UnicodeError as exc:
+        raise ValueError(f"host no normalizable: {host}") from exc
+    if not all(c.isalnum() or c in "-._:" for c in host):
+        raise ValueError(f"host con caracteres no permitidos: {host}")
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
         raise ValueError(f"host local no permitido: {host}")
     try:
