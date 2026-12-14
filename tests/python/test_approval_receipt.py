@@ -772,5 +772,102 @@ class Sincronizar(Base):
         self.assertFalse(os.path.exists(marca))
 
 
+class AuditoriaLibroYReloj(Base):
+    """Auditoría externa 2026-12-14 (P2-5..P2-8): libro, reloj bajo cerrojo, suelo, cadena."""
+    E7 = {"repo": REPO, "numero": 7, "head_sha": SHA_A}
+
+    def _libro(self, nombre):
+        return os.path.join(self.pol["libro"], nombre)
+
+    # P2-5: un historial ausente tras haber consumido no es «vacío».
+    def test_consumidos_borrado_tras_consumir_es_invalido(self):
+        m, _, _ = self.aprobar()
+        self.assertEqual(self.verif(m, consumir=True)["codigo"], 0)
+        os.remove(self._libro("consumidos.jsonl"))
+        self.assertRechazo(self.verif(m), 2, "R2.8")
+
+    def test_estado_borrado_con_consumidos_presente_es_invalido(self):
+        m, _, _ = self.aprobar()
+        self.assertEqual(self.verif(m, consumir=True)["codigo"], 0)
+        os.remove(self._libro("estado.json"))
+        self.assertRechazo(self.verif(m), 2, "R2.8")
+
+    def test_consumidos_truncado_es_invalido(self):
+        lote = {"repo": REPO, "prs": [{"numero": 7, "head_sha": SHA_A}, {"numero": 8, "head_sha": SHA_B}]}
+        m, _, _ = self.aprobar(objeto=lote)
+        self.assertEqual(self.verif(m, self.E7, consumir=True)["codigo"], 0)
+        open(self._libro("consumidos.jsonl"), "w").close()
+        self.assertRechazo(self.verif(m, {"repo": REPO, "numero": 8, "head_sha": SHA_B}), 2, "R2.8")
+
+    def test_estado_estructuralmente_incorrecto_es_invalido(self):
+        m, _, _ = self.aprobar()
+        for contenido in ("[]", '{"punta": 5}', '{"punta": "no-es-sha"}', '{"suelo": 7}'):
+            with self.subTest(contenido=contenido):
+                shutil.rmtree(self.pol["libro"], ignore_errors=True)
+                os.makedirs(self.pol["libro"])
+                with open(self._libro("estado.json"), "w") as f:
+                    f.write(contenido)
+                self.assertRechazo(self.verif(m), 2, "R2.8")
+
+    def test_registro_de_consumidos_que_no_es_objeto_es_invalido(self):
+        m, _, _ = self.aprobar()
+        for linea in ("[1]", "7", '{"nonce": 1, "unidad": 2}', "{}"):
+            with self.subTest(linea=linea):
+                shutil.rmtree(self.pol["libro"], ignore_errors=True)
+                os.makedirs(self.pol["libro"])
+                with open(self._libro("consumidos.jsonl"), "w") as f:
+                    f.write(linea + "\n")
+                self.assertRechazo(self.verif(m), 2, "R2.8")
+
+    # P2-6: la hora que cuenta es la de dentro del cerrojo.
+    def test_reloj_se_toma_dentro_del_cerrojo(self):
+        from unittest import mock
+        m, _, _ = self.aprobar()
+        reloj = {"t": T0 + 24 * H - dt.timedelta(seconds=1)}
+
+        class FalsoDatetime(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return reloj["t"]
+
+        falso = type(sys)("dt_falso")
+        falso.__dict__.update({k: getattr(dt, k) for k in dir(dt) if not k.startswith("__")})
+        falso.datetime = FalsoDatetime
+        entrar = ar.Libro.__enter__
+
+        def entrar_tras_esperar(self_):
+            r = entrar(self_)
+            reloj["t"] = T0 + 24 * H + dt.timedelta(seconds=5)  # la espera cruzó la caducidad
+            return r
+
+        with mock.patch.object(ar, "dt", falso), mock.patch.object(ar.Libro, "__enter__", entrar_tras_esperar):
+            r = ar.verificar(self.pol, self.repo, m, "savia-merge", self.E7, consumir=True)
+        self.assertRechazo(r, 1, "R2.7")
+
+    # P2-7: toda verificación satisfactoria fija el suelo.
+    def test_verificacion_sin_consumo_conserva_el_ultimo_ahora(self):
+        m, _, _ = self.aprobar()
+        self.assertEqual(self.verif(m, ahora=T0 + 5 * H)["codigo"], 0)
+        self.assertRechazo(self.verif(m, ahora=T0 + 3 * H), 1, "R2.7")
+
+    # P2-8: R2.5 completa para cada commit de la cadena, no solo para M.
+    def test_commit_intermedio_con_ruta_que_no_casa_es_invalido(self):
+        ruta, art = self.artefacto()
+        mala = ruta[:-len("deadbeef.json")] + "deadbeef.json"
+        self.assertNotEqual(mala, ruta)
+        r1 = self.rama(lambda d: self.escribir(mala, json.dumps(art), d))
+        self.fusionar([r1])
+        m2, _, _ = self.aprobar(fecha=T0 + 90 * dt.timedelta(minutes=1))
+        self.assertRechazo(self.verif(m2), 2, "R2.5")
+
+    def test_commit_intermedio_con_contenido_no_json_es_invalido(self):
+        ruta, _ = self.artefacto()
+        r1 = self.rama(lambda d: self.escribir(ruta, "esto no es un recibo", d))
+        self.fusionar([r1])
+        m2, _, _ = self.aprobar(fecha=T0 + 90 * dt.timedelta(minutes=1))
+        r = self.verif(m2)
+        self.assertEqual(r["codigo"], 2, r)
+
+
 if __name__ == "__main__":
     unittest.main()
