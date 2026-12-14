@@ -86,9 +86,9 @@ setup() {
 # T9: No PAT path is blocked when path is empty (no crash)
 # ─────────────────────────────────────────────────────────────────
 
-@test "block-pat-file-write.sh exits 0 when no path provided" {
-  run env SAVIA_PAT_BLOCK=on bash "$HOOK"
-  [[ "$status" -eq 0 ]]
+@test "block-pat-file-write.sh exits 2 when no path provided (fail-closed, auditoría egreso)" {
+  run env SAVIA_PAT_BLOCK=on bash "$HOOK" < /dev/null
+  [[ "$status" -eq 2 ]]
 }
 
 # ─────────────────────────────────────────────────────────────────
@@ -135,14 +135,14 @@ pat_stdin() { printf '%s' "$1" | env SAVIA_PAT_BLOCK=on bash "$HOOK"; }
   [ "$status" -eq 2 ]
 }
 
-@test "stdin JSON: ruta no sensible pasa; JSON vacío o inválido pasa (empty)" {
+@test "stdin JSON: ruta no sensible pasa; JSON sin ruta o inválido bloquea (fail-closed)" {
   run pat_stdin '{"tool_input":{"file_path":"/srv/app/main.py"}}'
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   run pat_stdin '{}'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
   run pat_stdin 'no es json'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
 @test "token pat: límites — pat.txt, my_pat y pat-file bloquean; compat, patched y parallel-dispatch no (boundary)" {
@@ -184,9 +184,13 @@ pat_stdin() { printf '%s' "$1" | env SAVIA_PAT_BLOCK=on bash "$HOOK"; }
   [ "$status" -eq 2 ]
 }
 
-@test "interruptor: valor distinto de on (disabled, ON) desactiva; sin variable bloquea por defecto" {
-  run env SAVIA_PAT_BLOCK=ON bash "$HOOK" --path /srv/devops-pat
+@test "interruptor: solo off desactiva; ON, disabled o sin variable bloquean" {
+  run env SAVIA_PAT_BLOCK=off bash "$HOOK" --path /srv/devops-pat
   [ "$status" -eq 0 ]
+  run env SAVIA_PAT_BLOCK=ON bash "$HOOK" --path /srv/devops-pat
+  [ "$status" -eq 2 ]
+  run env SAVIA_PAT_BLOCK=disabled bash "$HOOK" --path /srv/devops-pat
+  [ "$status" -eq 2 ]
   run env -u SAVIA_PAT_BLOCK bash "$HOOK" --path /srv/devops-pat
   [ "$status" -eq 2 ]
 }
