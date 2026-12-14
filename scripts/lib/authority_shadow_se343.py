@@ -190,9 +190,11 @@ def run_shadow(delegate=DEFAULT_DELEGATE):
             continue
         gx = grant_verdict(scope, rec, d)
         row = {"scope": scope, "grant_id": rec.get("id"), "resource": rec.get("resource"), "grant_exit": gx}
-        if gx is None:  # check no pudo correr: la pasada no es completa (fail-closed, nunca "no vigente")
+        # check no pudo correr o salió con un código fuera de su contrato (0/1/2/3: 126, 127, señal, ...): la pasada
+        # no es completa (fail-closed, nunca "no vigente").
+        if gx is None or gx not in (0, 1, 2, 3):
             n_inc += 1
-            row.update(projected=False, note="check no pudo correr")
+            row.update(projected=False, note="check no pudo correr" if gx is None else "check con exit fuera de contrato")
             lines.append(row)
             continue
         if gx != 0:  # solo los vigentes se proyectan (la firma la verifica SE-343)
