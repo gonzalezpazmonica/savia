@@ -51,6 +51,60 @@ function checkDep(pkg) {
   }
 }
 
+// ── CONFINAMIENTO DE SALIDA ───────────────────────────────────────────────────
+const NOMBRE_SEGURO = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,99}$/;
+
+function validarNombre(etiqueta, valor) {
+  if (valor === undefined) return;
+  if (!NOMBRE_SEGURO.test(valor) || valor.includes('..')) {
+    console.error(`[ERROR] nombre de ${etiqueta} no válido: solo letras, números, espacio, punto, guion y guion bajo (sin separadores de ruta ni "..").`);
+    process.exit(1);
+  }
+}
+
+// Ruta real del ancestro existente más profundo de p (resuelve enlaces simbólicos).
+function realAncestro(p) {
+  let cur = path.resolve(p);
+  const resto = [];
+  for (;;) {
+    try { return path.join(fs.realpathSync(cur), ...resto); }
+    catch (e) {
+      if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') throw e;
+      const padre = path.dirname(cur);
+      if (padre === cur) throw e;
+      resto.unshift(path.basename(cur));
+      cur = padre;
+    }
+  }
+}
+
+function confinarSalida(output) {
+  const raiz = path.join(fs.realpathSync(process.cwd()), 'output');
+  let destino;
+  try { destino = realAncestro(output); }
+  catch (e) { destino = null; }
+  const dentro = destino && (destino === raiz || destino.startsWith(raiz + path.sep));
+  if (!dentro) {
+    console.error(`[ERROR] ruta de salida fuera de output/ (o enlace simbólico que sale de él): ${output}`);
+    process.exit(1);
+  }
+}
+
+function cargarDatosEjecutivos(fichero) {
+  let raw;
+  try { raw = JSON.parse(fs.readFileSync(fichero, 'utf8')); }
+  catch (e) {
+    console.error(`[ERROR] --datos ilegible o JSON inválido: ${fichero}`);
+    process.exit(1);
+  }
+  const lista = Array.isArray(raw) ? raw : null;
+  if (!lista || lista.length === 0 || !lista.every(d => d && typeof d === 'object' && typeof d.nombre === 'string' && d.nombre)) {
+    console.error('[ERROR] --datos debe ser un array no vacío de proyectos con campo "nombre".');
+    process.exit(1);
+  }
+  return lista;
+}
+
 // ── HELPERS ───────────────────────────────────────────────────────────────────
 function formatFecha(d) {
   const dt = d ? new Date(d) : new Date();
@@ -338,6 +392,21 @@ async function generarPptxEjecutivo(datosProyectos, outputPath, opciones = {}) {
   console.log(`✅ PowerPoint generado: ${outputPath}`);
 }
 
+const DATOS_DEMO = [
+  {
+    nombre: 'Proyecto Alpha', sprint: 'Sprint 2026-04', semaforo: '🟢',
+    goal: 'Módulo SSO + Dashboard', diasRestantes: 5,
+    velocityActual: 33, velocityMedia: 32, spCompletados: 22, spPlanificados: 30,
+    remainingWork: 48, riesgos: ['Integración SSO más compleja de lo previsto'],
+  },
+  {
+    nombre: 'Proyecto Beta', sprint: 'Sprint 2026-04', semaforo: '🟡',
+    goal: 'Setup + primera funcionalidad', diasRestantes: 5,
+    velocityActual: 11, velocityMedia: 25, spCompletados: 8, spPlanificados: 11,
+    remainingWork: 20, riesgos: [],
+  },
+];
+
 // ── CLI ───────────────────────────────────────────────────────────────────────
 async function main() {
   const argv = process.argv.slice(2);
@@ -351,6 +420,15 @@ async function main() {
   const input   = opts.input  || '/tmp/sprint-items.json';
   const output  = opts.output || path.join(CONFIG.outputDir,
     `${new Date().toISOString().slice(0,10).replace(/-/g,'')}-${tipo}-report.${formato}`);
+
+  if (opts.project !== undefined && opts.proyecto === undefined) opts.proyecto = opts.project;
+  validarNombre('proyecto', opts.proyecto);
+  validarNombre('sprint', opts.sprint);
+  if (tipo === 'executive' && formato !== 'pptx') {
+    console.error(`[ERROR] formato '${formato}' no soportado para informes ejecutivos (solo pptx; docx no está implementado).`);
+    process.exit(1);
+  }
+  confinarSalida(output);
 
   // Crear directorio de salida si no existe
   fs.mkdirSync(path.dirname(output), { recursive: true });
@@ -369,21 +447,16 @@ async function main() {
     await generarExcelHoras(items, output, { proyecto: opts.proyecto, sprint: opts.sprint });
 
   } else if (tipo === 'executive') {
-    // Datos de ejemplo (en producción, obtener de Azure DevOps vía azdevops-queries.sh)
-    const datosProyectos = [
-      {
-        nombre: 'Proyecto Alpha', sprint: 'Sprint 2026-04', semaforo: '🟢',
-        goal: 'Módulo SSO + Dashboard', diasRestantes: 5,
-        velocityActual: 33, velocityMedia: 32, spCompletados: 22, spPlanificados: 30,
-        remainingWork: 48, riesgos: ['Integración SSO más compleja de lo previsto'],
-      },
-      {
-        nombre: 'Proyecto Beta', sprint: 'Sprint 2026-04', semaforo: '🟡',
-        goal: 'Setup + primera funcionalidad', diasRestantes: 5,
-        velocityActual: 11, velocityMedia: 25, spCompletados: 8, spPlanificados: 11,
-        remainingWork: 20, riesgos: [],
-      },
-    ];
+    let datosProyectos;
+    if (opts.datos) {
+      datosProyectos = cargarDatosEjecutivos(opts.datos);
+    } else if (opts.demo === 'true') {
+      console.warn('[WARN] MODO DEMO: datos de ejemplo, no son reales.');
+      datosProyectos = DATOS_DEMO;
+    } else {
+      console.error('[ERROR] informe ejecutivo sin datos: indicar --datos <fichero.json> (array de proyectos). Los datos de ejemplo solo con --demo true.');
+      process.exit(1);
+    }
     await generarPptxEjecutivo(datosProyectos, output, opts);
 
   } else {
