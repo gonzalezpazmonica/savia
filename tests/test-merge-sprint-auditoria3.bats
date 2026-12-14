@@ -58,7 +58,7 @@ case "$1 $2" in
           expr=""; prev=""; pag=0; for x in "$@"; do [[ "$prev" == --jq ]] && expr="$x"; [[ "$x" == --paginate ]] && pag=1; prev="$x"; done
           jq -r "$expr" "$F/main_ci.json"          # página 1
           # con --paginate, GitHub entrega también las páginas siguientes; sin él, solo la primera
-          if (( pag )); then for p in "$F"/main_ci.p*.json; do jq -r "$expr" "$p"; done; fi
+          if (( pag )); then for p in "$F"/main_ci.p*.json; do if [[ -f "$p" ]]; then jq -r "$expr" "$p"; fi; done; fi
         else cat "$F/main_ci" 2>/dev/null || echo pass; fi ;;
       "api graphql"*isInMergeQueue*) echo false ;;   # sin cola de GitHub: ninguna PR está dentro
       "api user"*) echo executor ;;
@@ -187,6 +187,6 @@ cr() {  # cr <conclusión> → check-run completado con esa conclusión
 
 # ── P2: la procedencia del tercero se conserva en el ledger (no se antepone human: a una referencia de Codex) ──
 @test "A3-P2 la atribución codex: del manifiesto llega intacta al ledger" {
-  run grep -n 'third_party="human:\$review_id"' scripts/merge-sprint.sh
+  run grep -nE '^[[:space:]]*rx\+=\(third_party="human:\$review_id"\)' scripts/merge-sprint.sh
   [ "$status" -ne 0 ]
 }
