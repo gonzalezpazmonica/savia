@@ -155,6 +155,33 @@ run_timed() {
   [ "$status" -eq 0 ]
 }
 
+# Auditoría gates-cierre (2026-12-14), P2-3: el veredicto se leía con truthiness de Python,
+# así que {"ok": "false"} (cadena no vacía) se registraba como aprobación.
+@test "negative: string verdict \"false\" is not read as approval" {
+  export MOCK_BODY='{"content":[{"type":"text","text":"{\"ok\": \"false\", \"reason\": \"cita SE-123\"}"}]}'
+  export ANTHROPIC_BASE_URL="http://127.0.0.1:$(start_mock ok)"
+  run bash "$SCRIPT"
+  [[ "$output" != *"PR summary OK"* ]]
+  [[ "$output" == *"ambiguo"* ]]
+}
+
+@test "negative: numeric verdict is ambiguous, not approval" {
+  export MOCK_BODY='{"content":[{"type":"text","text":"{\"ok\": 1}"}]}'
+  export ANTHROPIC_BASE_URL="http://127.0.0.1:$(start_mock ok)"
+  run bash "$SCRIPT"
+  [[ "$output" != *"PR summary OK"* ]]
+  [[ "$output" == *"ambiguo"* ]]
+}
+
+@test "negative: missing ok key is ambiguous, neither rejection nor approval" {
+  export MOCK_BODY='{"content":[{"type":"text","text":"{\"reason\": \"x\"}"}]}'
+  export ANTHROPIC_BASE_URL="http://127.0.0.1:$(start_mock ok)"
+  run bash "$SCRIPT"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"PR summary OK"* ]]
+  [[ "$output" == *"ambiguo"* ]]
+}
+
 @test "edge: unparseable LLM answer fails open with warning" {
   export MOCK_BODY='not json at all'
   export ANTHROPIC_BASE_URL="http://127.0.0.1:$(start_mock ok)"

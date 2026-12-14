@@ -87,8 +87,57 @@ make_input() {
   run bash "$HOOK" <<< "$(make_input "$t")"
   [[ "$status" -eq 0 ]]
   # en modo warn (default) no bloquea; el warning se registra en log
-  [[ -f "$SAVIA_DOD_GATE_LOG_DIR/dod-gate.jsonl" ]] || skip "log escrito solo con patrón exacto"
+  # Auditoría gates-cierre P2-4: sin registro es un fallo, no un skip.
+  [[ -f "$SAVIA_DOD_GATE_LOG_DIR/dod-gate.jsonl" ]]
   grep -q "DOD-002" "$SAVIA_DOD_GATE_LOG_DIR/dod-gate.jsonl"
+  [[ "$output" == *"DOD-002"* ]]
+}
+
+@test "AC-04c: cifras sin referencia en otras formulaciones → WARN" {
+  local f t
+  for f in "Pasan 12/12 tests, todo correcto." "Resultado: 8/8 pasando y listo." "Hay 3 de 3 passing, sin problemas."; do
+    rm -rf "$SAVIA_DOD_GATE_LOG_DIR"; rm -f "$TMPDIR"/stop-dod-gate-*.count
+    t=$(make_transcript "$f")
+    run bash "$HOOK" <<< "$(make_input "$t")"
+    [[ "$status" -eq 0 ]]
+    [[ "$output" == *"DOD-002"* ]] || { echo "sin aviso para: $f"; return 1; }
+  done
+}
+
+# Auditoría gates-cierre P2-5: en modo warn se registraba severity=block sin emitir decisión.
+@test "DOD-001 en modo warn registra warn, no block, y no emite decisión" {
+  local t repo
+  t=$(make_transcript "La próxima vez lo haré mejor, te lo prometo.")
+  repo="$FIXDIR/repo-warn"
+  git init -q "$repo" && git -C "$repo" -c user.email="test@test" -c user.name="test" commit --allow-empty -m init -q
+  cp "$HOOK" "$FIXDIR/hook-warn.sh"
+  run bash -c "cd '$repo' && bash '$FIXDIR/hook-warn.sh'" <<< "$(make_input "$t")"
+  [[ "$status" -eq 0 ]]
+  [[ "$output" != *"decision"* ]]
+  grep -q '"rule":"DOD-001"' "$SAVIA_DOD_GATE_LOG_DIR/dod-gate.jsonl"
+  ! grep -q '"severity":"block"' "$SAVIA_DOD_GATE_LOG_DIR/dod-gate.jsonl"
+}
+
+@test "DOD-004 con SAVIA_DOD_STATUS_MODE=warn registra warn y no emite decisión" {
+  local t
+  t=$(make_transcript "La tarea sigue en marcha y ya esta listo para revisar.")
+  rm -f "$TMPDIR"/stop-dod-gate-*.count
+  SAVIA_DOD_STATUS_MODE=warn run bash "$HOOK" <<< "$(make_input "$t")"
+  [[ "$status" -eq 0 ]]
+  [[ "$output" != *"decision"* ]]
+  grep -q '"rule":"DOD-004"' "$SAVIA_DOD_GATE_LOG_DIR/dod-gate.jsonl"
+  ! grep -q '"severity":"block"' "$SAVIA_DOD_GATE_LOG_DIR/dod-gate.jsonl"
+}
+
+@test "DOD-001 en modo block sí registra block junto a la decisión" {
+  local t repo
+  t=$(make_transcript "La próxima vez lo haré mejor, te lo prometo.")
+  repo="$FIXDIR/repo-blk"
+  git init -q "$repo" && git -C "$repo" -c user.email="test@test" -c user.name="test" commit --allow-empty -m init -q
+  cp "$HOOK" "$FIXDIR/hook-blk.sh"
+  SAVIA_DOD_GATE_MODE=block run bash -c "cd '$repo' && bash '$FIXDIR/hook-blk.sh'" <<< "$(make_input "$t")"
+  echo "$output" | grep -q '"decision": "block"'
+  grep -q '"severity":"block"' "$SAVIA_DOD_GATE_LOG_DIR/dod-gate.jsonl"
 }
 
 @test "AC-04b: afirmación CON referencia verificable → sin warning" {

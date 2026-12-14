@@ -104,6 +104,63 @@ teardown() {
   [[ "$output" == *"New directory: src/newmod/"* ]]
 }
 
+# Auditoría gates-cierre (2026-12-14), P2-2: solo las ALTAS cuentan como desarrollo nuevo, y un
+# directorio que ya existe en HEAD (creado antes de abrir la PR) no es «nuevo».
+# Fixture: origin/main apunta al commit inicial; la rama añade ficheros después.
+make_origin_main() {
+  git update-ref refs/remotes/origin/main HEAD
+}
+
+@test "open PR allows editing a test file in a directory the branch already has" {
+  export STUB_PR=42
+  make_origin_main
+  mkdir -p tests/newarea
+  echo "v1" > tests/newarea/a.bats
+  git add tests/newarea/a.bats
+  git commit -m "add area" --quiet
+  echo "v2 fix" > tests/newarea/a.bats
+  git add tests/newarea/a.bats
+  run bash "$HOOK"
+  [ "$status" -eq 0 ]
+}
+
+@test "open PR allows editing a source file in a directory the branch already has" {
+  export STUB_PR=42
+  make_origin_main
+  mkdir -p src/mod
+  echo "v1" > src/mod/a.py
+  git add src/mod/a.py
+  git commit -m "add mod" --quiet
+  echo "v2 fix" > src/mod/a.py
+  git add src/mod/a.py
+  run bash "$HOOK"
+  [ "$status" -eq 0 ]
+}
+
+@test "open PR allows editing an existing spec of another SE number" {
+  export STUB_PR=42
+  make_origin_main
+  mkdir -p projects/savia-vaults/specs
+  echo "v1" > projects/savia-vaults/specs/SE-294-other.spec.md
+  git add projects/savia-vaults/specs/SE-294-other.spec.md
+  git commit -m "add spec" --quiet
+  echo "v2 fix" > projects/savia-vaults/specs/SE-294-other.spec.md
+  git add projects/savia-vaults/specs/SE-294-other.spec.md
+  run bash "$HOOK"
+  [ "$status" -eq 0 ]
+}
+
+@test "reject: open PR still blocks a NEW test dir even when other dirs exist" {
+  export STUB_PR=42
+  make_origin_main
+  mkdir -p tests/brandnew
+  echo "x" > tests/brandnew/a.bats
+  git add tests/brandnew/a.bats
+  run bash "$HOOK"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"New test dir: tests/brandnew/"* ]]
+}
+
 @test "empty: open PR with nothing staged is allowed" {
   export STUB_PR=42
   run bash "$HOOK"

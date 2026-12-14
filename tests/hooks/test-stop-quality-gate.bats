@@ -57,6 +57,43 @@ run_hook() {
   [ "$status" -eq 0 ]
 }
 
+# Auditoría gates-cierre P2-6 / P3: el bloqueo se acredita con la decisión emitida, y la
+# retirada de un secreto (líneas «-») no es una adición de secreto.
+# El hook es de nivel strict: con el perfil por defecto (standard) sale sin mirar nada.
+@test "staged secret addition emits a block decision" {
+  export SAVIA_HOOK_PROFILE=strict
+  git -c user.email=t@t -c user.name=t commit --allow-empty -m init --quiet
+  echo 'password="secret123"' > file.txt
+  git add file.txt
+  run_hook '{}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"decision": "block"'* ]]
+}
+
+@test "removing a committed secret does not block" {
+  export SAVIA_HOOK_PROFILE=strict
+  printf 'a=1\npassword="secret123"\n' > file.txt
+  git add file.txt
+  git -c user.email=t@t -c user.name=t commit -m add --quiet
+  printf 'a=1\npassword="${SECRET_FROM_ENV}"\n' > file.txt
+  git add file.txt
+  run_hook '{}'
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"decision"* ]]
+}
+
+@test "touching a nearby line while an old secret stays does not block" {
+  export SAVIA_HOOK_PROFILE=strict
+  printf 'a=1\npassword="secret123"\n' > file.txt
+  git add file.txt
+  git -c user.email=t@t -c user.name=t commit -m add --quiet
+  printf 'a=2\npassword="secret123"\n' > file.txt
+  git add file.txt
+  run_hook '{}'
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"decision"* ]]
+}
+
 # ── Negative case ──
 
 @test "malformed JSON does not crash" {
