@@ -67,6 +67,11 @@ teardown() { cd /; }
 
 # PATH acotado solo para el script bajo prueba (bats necesita el suyo).
 run_q() { run env PATH="${TPATH:-$BIN:$AZBIN}" "$BASH_BIN" "$Q" "$@"; }
+# Escritura confirmada (Rule 3): token ligado a esta operación (scripts/lib/ado-confirm.sh).
+run_upd() {
+  local tok; tok="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:12])' "az boards work-item update project=$1 id=$2 $3=$4")"
+  AZDEVOPS_CONFIRM="$tok" run_q update "$@"
+}
 
 @test "items: el WIQL enviado filtra por iteración (Rule 2) con proyecto y equipo sustituidos" {
   run_q items Demo "Demo Team"
@@ -168,7 +173,7 @@ run_q() { run env PATH="${TPATH:-$BIN:$AZBIN}" "$BASH_BIN" "$Q" "$@"; }
 }
 
 @test "update: pasa el id y CAMPO=valor a az boards work-item update" {
-  run_q update Demo 1234 "Microsoft.VSTS.Scheduling.RemainingWork" 4
+  run_upd Demo 1234 "Microsoft.VSTS.Scheduling.RemainingWork" 4
   [ "$status" -eq 0 ]
   grep -qF -- '--id 1234' "$LOG/az.args"
   grep -qF -- '--fields Microsoft.VSTS.Scheduling.RemainingWork=4' "$LOG/az.args"

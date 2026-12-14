@@ -8,7 +8,7 @@
 eval "$(awk '/^@test/{exit} {print}' "$BATS_TEST_DIRNAME/test-azure-devops-queries.bats")"
 
 @test "inyección: valor con \$ENV en update no saca el PAT por la salida" {
-  run_q update Demo 1234 "System.Title" '",fuga:$ENV.AZURE_DEVOPS_EXT_PAT,x:"'
+  run_upd Demo 1234 "System.Title" '",fuga:$ENV.AZURE_DEVOPS_EXT_PAT,x:"'
   [[ "$output" != *"$PAT"* ]]
   [ "$status" -eq 0 ]
   [[ "$output" == *'"nuevoValor": "\",fuga:$ENV.AZURE_DEVOPS_EXT_PAT,x:\""'* ]]
@@ -20,7 +20,7 @@ eval "$(awk '/^@test/{exit} {print}' "$BATS_TEST_DIRNAME/test-azure-devops-queri
 }
 
 @test "positivo: valor con espacios sale literal en nuevoValor" {
-  run_q update Demo 1234 "System.Title" "Título con espacios"
+  run_upd Demo 1234 "System.Title" "Título con espacios"
   [ "$status" -eq 0 ]
   [[ "$output" == *'"nuevoValor": "Título con espacios"'* ]]
   [[ "$output" == *'"campo": "System.Title"'* ]]
