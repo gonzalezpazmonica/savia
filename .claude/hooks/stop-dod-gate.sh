@@ -33,14 +33,21 @@ INPUT=$(cat)
 STOP_ACTIVE=$(echo "$INPUT" | jq -r '.stop_hook_active // false' 2>/dev/null)
 [[ "$STOP_ACTIVE" == "true" ]] && exit 0
 
-# ── Antiloop 2: contador por sesión, hard cap 1 bloqueo ─────────────────────
+# ── Antiloop 2: contador por sesión, hard cap 1 bloqueo DOD-001 ─────────────
+# Solo limita DOD-001; DOD-004/005 tienen su propio contador por turno y DOD-002/003 se siguen evaluando.
 SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // "unknown"' 2>/dev/null)
 COUNTER_FILE="${TMPDIR:-/tmp}/stop-dod-gate-${SESSION_ID}.count"
-[[ -f "$COUNTER_FILE" ]] && exit 0
+DOD001_SPENT=false
+[[ -f "$COUNTER_FILE" ]] && DOD001_SPENT=true
 
 # ── Transcript: último mensaje de texto del assistant ───────────────────────
 TRANSCRIPT=$(echo "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null)
-[[ -z "$TRANSCRIPT" || ! -f "$TRANSCRIPT" ]] && exit 0
+if [[ -z "$TRANSCRIPT" || ! -f "$TRANSCRIPT" ]]; then
+  # Sin transcript no hay evaluación: señal explícita (no un pase silencioso). No bloquea: sin el
+  # transcript no se puede probar ninguna infracción y un bloqueo ciego entraría en bucle.
+  echo '{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"DoD Gate [DOD-000]: transcript no disponible; la respuesta final NO se ha evaluado (DOD-001..005 desconocidos). Revisa a mano la respuesta antes de darla por buena."}}'
+  exit 0
+fi
 
 LAST_TEXT=$(tac "$TRANSCRIPT" 2>/dev/null | head -50 | while IFS= read -r line; do
   role=$(echo "$line" | jq -r '.type // empty' 2>/dev/null)
@@ -90,7 +97,7 @@ for pat in "${PROMISE_PATTERNS[@]}"; do
   fi
 done
 
-if [[ -n "$PROMISE_HIT" ]]; then
+if [[ -n "$PROMISE_HIT" && "$DOD001_SPENT" != "true" ]]; then
   # ¿Hay acción de respaldo ese turno? Detección delimitada al CWD del hook:
   # diff del working tree o ficheros recientes (≤30 min) fuera de dirs de ruido.
   ACTION_TAKEN=false
