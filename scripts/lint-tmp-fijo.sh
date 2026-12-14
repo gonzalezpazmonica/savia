@@ -34,8 +34,10 @@
 # ilegible, lista mal formada, ningún fichero que analizar).
 #
 # Fuera de alcance (no detectado; revisión de seguridad de #1718):
-#   - Un fichero que git lista pero no se puede comprobar (directorio sin permiso x) o un
-#     enlace simbólico en scripts/ se omiten sin error; ANALIZADOS solo vigila el caso de 0.
+#   - Un fichero que git lista pero no se puede comprobar (directorio sin permiso x) se
+#     omite sin error; ANALIZADOS solo vigila el caso de 0.
+#   - Un enlace simbólico (a fichero o directorio) dentro del alcance sale 2: no se sigue
+#     ni se omite (auditoría de Codex 2026-12-11).
 # Lo que hace cumplir la CI: la fila de `validate-ci-local.sh --fresh-only --quick`
 # («Generated artifacts fresh») ejecuta este lint y falla con salida 1 ante una ruta
 # fija nueva o ante una entrada obsoleta de la lista base. La suite
@@ -108,11 +110,21 @@ def candidates():
             die(f"no se pudo leer el directorio {e.filename}: {e.strerror}")
         for dirpath, dirs, files in os.walk(root, onerror=onerr):
             dirs.sort()
+            # os.walk no entra en enlaces a directorio: un enlace en el alcance
+            # esconderia scripts enteros. Fail-closed.
+            for d in dirs:
+                drel = os.path.relpath(os.path.join(dirpath, d), root).replace(os.sep, "/")
+                if os.path.islink(os.path.join(dirpath, d)) and (
+                        in_scope(drel + "/x") or drel == ".claude"
+                        or (drel.startswith("projects/") and drel.count("/") <= 1)):
+                    die(f"enlace simbólico en el alcance (no se sigue ni se omite): {drel}")
             for f in sorted(files):
                 rels.append(os.path.relpath(os.path.join(dirpath, f), root).replace(os.sep, "/"))
     for rel in rels:
         full = os.path.join(root, rel)
-        if in_scope(rel) and os.path.isfile(full) and not os.path.islink(full):
+        if in_scope(rel) and os.path.islink(full):
+            die(f"enlace simbólico en el alcance (no se sigue ni se omite): {rel}")
+        if in_scope(rel) and os.path.isfile(full):
             yield rel, full
 
 SH_BANG = re.compile(rb"^#!.*[/ ](ba|da|z|k)?sh(\s|$)")
