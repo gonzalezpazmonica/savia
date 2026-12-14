@@ -371,16 +371,53 @@ class Libro:
         self._fd.close()
 
     def estado(self):
+        """Estado del libro. Libro nuevo (ni estado ni consumidos) = {}; un historial
+        ausente tras haber existido, o con forma incorrecta, es R2.8 (no «vacío»)."""
         try:
             with open(self.estado_f) as f:
                 e = json.load(f)
-            return e if isinstance(e, dict) else {}
         except FileNotFoundError:
+            if os.path.exists(self.consumidos):
+                raise invalido("R2.8", "falta estado.json pero hay consumidos: libro mutilado")
             return {}
         except (OSError, ValueError):
             raise invalido("R2.8", "libro de consumidos ilegible")
+        if not isinstance(e, dict):
+            raise invalido("R2.8", "estado.json no es un objeto")
+        punta, suelo, n = e.get("punta"), e.get("suelo"), e.get("consumidos", 0)
+        if punta is not None and not (isinstance(punta, str) and RE_HEX40.fullmatch(punta)):
+            raise invalido("R2.8", "estado.json: punta no es un sha1")
+        if suelo is not None:
+            parse_fecha(suelo, "R2.8")
+        if not isinstance(n, int) or isinstance(n, bool) or n < 0:
+            raise invalido("R2.8", "estado.json: recuento de consumidos incorrecto")
+        if self._registros() < n:
+            raise invalido("R2.8", "el libro de consumidos tiene menos registros que los anotados")
+        return e
+
+    def _registros(self):
+        n = 0
+        try:
+            with open(self.consumidos) as f:
+                for linea in f:
+                    r = self._leer(linea)
+                    n += 1
+        except FileNotFoundError:
+            pass
+        return n
+
+    @staticmethod
+    def _leer(linea):
+        try:
+            r = json.loads(linea)
+        except ValueError:
+            raise invalido("R2.8", "línea corrupta en el libro de consumidos")
+        if not (isinstance(r, dict) and isinstance(r.get("nonce"), str) and isinstance(r.get("unidad"), str)):
+            raise invalido("R2.8", "registro del libro de consumidos mal formado")
+        return r
 
     def guardar(self, e):
+        e = dict(e, consumidos=self._registros())
         tmp = self.estado_f + ".tmp"
         with open(tmp, "w") as f:
             json.dump(e, f, sort_keys=True)
@@ -392,11 +429,8 @@ class Libro:
         try:
             with open(self.consumidos) as f:
                 for linea in f:
-                    try:
-                        r = json.loads(linea)
-                    except ValueError:
-                        raise invalido("R2.8", "línea corrupta en el libro de consumidos")
-                    if r.get("nonce") == nonce and r.get("unidad") == unidad:
+                    r = self._leer(linea)
+                    if r["nonce"] == nonce and r["unidad"] == unidad:
                         return True
         except FileNotFoundError:
             pass
@@ -475,6 +509,19 @@ def validar_rama(rama):
         raise invalido("R2.1", f"rama fuera de la lista blanca: {rama!r}")
 
 
+def _leer_artefacto(esp, blob, ruta, pol):
+    """Lee el blob firmado y valida artefacto + ruta (R2.5/R2.6). (art, emitida, caduca)."""
+    crudo = esp.run("cat-file", "blob", blob).stdout
+    if hashlib.sha1(b"blob %d\0" % len(crudo) + crudo).hexdigest() != blob:
+        raise invalido("espejo", "el contenido leído no tiene el hash del blob firmado")
+    try:
+        art = json.loads(crudo.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise invalido("R2.6", "el fichero no es JSON UTF-8")
+    emitida, caduca = validar_artefacto(art, ruta, pol.get("caducidad_max_horas", MAX_HORAS))
+    return art, emitida, caduca
+
+
 def _verificar(pol, espejo, commit, tipo, esperado, ahora, contenidos, libro, consumir):
     validar_politica(pol)
     if tipo not in TIPOS or tipo not in pol["tipos"]:
@@ -514,20 +561,14 @@ def _verificar(pol, espejo, commit, tipo, esperado, ahora, contenidos, libro, co
             raise invalido("R2.1", "el génesis fijado no es un commit raíz")
         if m not in cadena[:-1]:
             raise invalido("R2.1", "M no está en la cadena first-parent de main")
-        ruta_m = blob_m = None
+        leido = None
         for sha in cadena[:-1]:
             ruta, blob = commit_aprobado(esp, sha, pol)
+            # R2.1 exige R2.5 para cada commit de la cadena: ruta ↔ campos del artefacto.
+            a = _leer_artefacto(esp, blob, ruta, pol)
             if sha == m:
-                ruta_m, blob_m = ruta, blob
-
-        crudo = esp.run("cat-file", "blob", blob_m).stdout
-        if hashlib.sha1(b"blob %d\0" % len(crudo) + crudo).hexdigest() != blob_m:
-            raise invalido("espejo", "el contenido leído no tiene el hash del blob firmado")
-        try:
-            art = json.loads(crudo.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            raise invalido("R2.6", "el fichero no es JSON UTF-8")
-        emitida, caduca = validar_artefacto(art, ruta_m, pol.get("caducidad_max_horas", MAX_HORAS))
+                leido = a
+        art, emitida, caduca = leido
         if art["tipo"] != tipo:
             raise invalido("R2.6", "el recibo es de otro tipo")
         unidad = unidad_y_coincidencia(tipo, art["objeto"], esperado, contenidos)
@@ -549,7 +590,8 @@ def _verificar(pol, espejo, commit, tipo, esperado, ahora, contenidos, libro, co
         if consumir and tipo != "savia-delegacion":
             libro.anotar({"nonce": art["nonce"], "unidad": unidad, "commit": m,
                           "tipo": tipo, "ahora": fmt_fecha(ahora)})
-        libro.guardar({"punta": punta, "suelo": fmt_fecha(max(suelo, ahora) if consumir else suelo)})
+        # R2.7: todo 'ahora' aceptado (con o sin consumo) sube el suelo monótono.
+        libro.guardar({"punta": punta, "suelo": fmt_fecha(max(suelo, ahora))})
         return {"veredicto": "APROBADO", "codigo": APROBADO, "commit": m, "unidad": unidad,
                 "nonce": art["nonce"], "via": f"github:{m[:12]}", "consumido": consumir}
     finally:
@@ -559,12 +601,14 @@ def _verificar(pol, espejo, commit, tipo, esperado, ahora, contenidos, libro, co
 
 def verificar(pol, espejo, commit, tipo, esperado, ahora=None, contenidos=None, consumir=False):
     """Punto de enganche para consumidores (R4). Siempre devuelve un dict; nunca lanza."""
-    ahora = ahora or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     try:
         libro_dir = pol.get("libro") if isinstance(pol, dict) else None
         if not isinstance(libro_dir, str) or not libro_dir:
             raise invalido("R2.8", "libro de consumidos no configurado")
         with Libro(libro_dir) as libro:
+            # Sin 'ahora' explícito, la hora se toma ya con el cerrojo: una espera que
+            # cruce la caducidad no puede consumir con la hora anterior a la espera.
+            ahora = ahora or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
             return _verificar(pol, espejo, commit, tipo, esperado, ahora, contenidos, libro, consumir)
     except Rechazo as r:
         v = "NO_VIGENTE" if r.codigo == NO_VIGENTE else "INVALIDO"
