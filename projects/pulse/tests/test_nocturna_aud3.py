@@ -56,6 +56,7 @@ class H3EscrituraParcial(NocturnaBase):
         real = os.write
 
         def w(fd, data):
+            data = bytes(data)
             if len(data) > 40 and b"nocturna_comprobada" in data and b"rojo" in data:
                 n = real(fd, data[: len(data) // 2])
                 if raise_after:

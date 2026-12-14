@@ -26,7 +26,7 @@ def _hace(delta):
     return "%d h %d min" % (h, m) if m else "%d h" % h
 
 
-def _nocturna(evs, ahora, env):
+def _nocturna(evs, ahora, env, cola_rota=False):
     """Estado de la comprobación nocturna para status. Sin datos fiables nunca es «bien»."""
     try:
         cfg = nocturna.configuracion(env)
@@ -34,10 +34,15 @@ def _nocturna(evs, ahora, env):
         return {"estado": "config_invalida"}
     if cfg is None:
         return {"estado": "sin_configurar"}
-    u = nocturna.estado(evs)["ultimo"] if evs is not None else None
+    if evs is None:
+        return {"estado": "sin_datos"}
+    if cola_rota:
+        return {"estado": "ledger_incompleto"}  # una escritura interrumpida: no se sabe cuál fue el último resultado
+    est = nocturna.estado(evs, nocturna.config_id(cfg))
+    u = est["ultimo"]
     if u is None:
         return {"estado": "sin_datos"}
-    n = nocturna.estado(evs)["racha"]
+    n = est["racha"]
     out = {"estado": u["resultado"], "racha": n, "pasada_edad_s": int((ahora - store.parse_ts(u["at"])).total_seconds())}
     cierres = [e for e in evs if e["tipo"] == "nocturna_racha_cerrada" and e["dia"] == u["dia"]]
     if cierres and u["resultado"] == "verde":
@@ -46,6 +51,8 @@ def _nocturna(evs, ahora, env):
         out["ejecucion_edad_s"] = int((ahora - store.parse_ts(u["ejecucion_at"])).total_seconds())
     if out["pasada_edad_s"] > nocturna.MAX_EDAD.total_seconds():
         out["estado"] = "pasada_vieja"
+    elif out["estado"] == "verde" and out.get("ejecucion_edad_s", 0) > nocturna.MAX_EDAD.total_seconds():
+        out["estado"] = "ejecucion_vieja"  # el verde caducó entre dos consultas
     return out
 
 
@@ -94,8 +101,13 @@ def collect(root, ahora=None, env=None):
         out["problemas"].append("%d líneas del registro de eventos son ilegibles" % len(rechazadas))
     cat, ult = catalogo.estado(evs) if est_l == store.OK else ("sin_datos", None)
     out["catalogo"] = {"estado": cat, "agentes": ult["agentes"] if cat == "con_deriva" else []}
-    out["nocturna"] = _nocturna(evs if est_l == store.OK else None, ahora, env)
+    out["nocturna"] = _nocturna(evs if est_l == store.OK else None, ahora, env,
+                                est_l == store.OK and store.cola_incompleta(root, events.EVENTS))
     out["trabajos"], out["terminados_hoy"] = jobs, fin_hoy
+    est_p = backup.estado_peticiones(root)
+    out["peticiones"] = est_p
+    if est_p == store.FALLIDA:
+        out["problemas"].append("no puedo leer la lista de pendientes; no sé si hay algo esperando")
     todas = backup.pendientes(root, ahora, incluir_respaldo=True)
     out["avisos"] = sum(1 for p in todas if backup.es_aviso(p))
     out["pendientes"] = [{"que": p["que"], "critica": p["critica"]} for p in todas if not backup.es_aviso(p)]
@@ -118,6 +130,11 @@ def _linea_nocturna(n):
         return "Comprobación nocturna: la configuración no es válida; no consulto nada."
     if e == "sin_datos":
         return "Comprobación nocturna: todavía no se ha comprobado."
+    if e == "ledger_incompleto":
+        return "Comprobación nocturna: el registro quedó a medias en la última escritura; no sé cómo está."
+    if e == "ejecucion_vieja":
+        return ("Comprobación nocturna: la última ejecución verde tiene más de 26 h (hace %s); no sé cómo está ahora."
+                % _hace(dt.timedelta(seconds=n["ejecucion_edad_s"])))
     if e == "pasada_vieja":
         return ("Comprobación nocturna: la última comprobación de Pulse fue hace %s; no sé cómo está ahora."
                 % _hace(dt.timedelta(seconds=n["pasada_edad_s"])))
@@ -171,6 +188,8 @@ def render(d):
     if d["pendientes"]:
         crit = sum(1 for x in d["pendientes"] if x["critica"])
         L.append("Esperan algo de ti: %d%s. Detalle: pulse inbox." % (len(d["pendientes"]), " (%d crítica(s))" % crit if crit else ""))
+    elif d.get("peticiones") == store.FALLIDA:
+        L.append("Esperan algo de ti: no puedo leerlo, no asumas que no hay nada.")
     else:
         L.append("Esperan algo de ti: nada que conste.")
     c = d["catalogo"]

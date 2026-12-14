@@ -72,6 +72,11 @@ def notificar_so(titulo, texto):
         return False
 
 
+def estado_peticiones(root):
+    """Estado de lectura de peticiones.json (OK, SIN_CONECTAR o FALLIDA): `pendientes` vacío no distingue las tres."""
+    return store.read_json(root + "/" + events.PETICIONES, "peticiones")[0]
+
+
 def pendientes(root, ahora=None, incluir_respaldo=False):
     """Peticiones vigentes sin acuse de Soul; por defecto también sin aviso previo del respaldo."""
     ahora = ahora or store.now()
@@ -136,6 +141,8 @@ def entregar(root, max_validez=MAX_VALIDEZ_DEFECTO, maximo=MAX_POR_PASADA, notif
     if vigente:
         return {"soul": True, "motivo": motivo, "avisados": []}
     avisados, sin_so = [], 0
+    if estado_peticiones(root) == store.FALLIDA:
+        raise PulseError("no puedo leer las peticiones (fichero dañado o inseguro): no sé si hay avisos; no asumas que no hay")
     with store.lock(root, timeout=0, name=DELIVER_LOCK, error=PasadaEnCurso,
                     ocupado="otra pasada de respaldo está en curso; no se avisa dos veces"):
         with store.lock(root):
