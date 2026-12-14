@@ -35,8 +35,11 @@ def _parse_ts(v):
         return None
 
 
-def load_jsonl(path: Path) -> list[dict]:
+def load_jsonl(path: Path, stats: dict | None = None) -> list[dict]:
+    """Lee un JSONL. Si se pasa stats, anota fuentes ausentes y filas descartadas."""
     if not path.exists():
+        if stats is not None:
+            stats["sources_missing"].append(str(path))
         return []
     rows = []
     for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -46,6 +49,8 @@ def load_jsonl(path: Path) -> list[dict]:
         try:
             rows.append(json.loads(line))
         except json.JSONDecodeError:
+            if stats is not None:
+                stats["discarded_rows"] += 1
             continue
     return rows
 
@@ -122,14 +127,25 @@ def main() -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
 
-    runs = load_jsonl(Path(args.runs))
-    audit = load_jsonl(Path(args.audit))
+    stats = {"sources_missing": [], "discarded_rows": 0}
+    runs = load_jsonl(Path(args.runs), stats)
+    audit = load_jsonl(Path(args.audit), stats)
     result = aggregate(runs, audit, args.days)
+    # «Sin datos» no es «coste cero»: se marca explícitamente.
+    result["sources_missing"] = stats["sources_missing"]
+    result["discarded_rows"] = stats["discarded_rows"]
+    result["no_data"] = result["total_prs"] == 0
 
     if args.json:
         print(json.dumps(result, indent=2))
     else:
         print(f"Acceptance-cost (SE-360) — {result['total_prs']} cambios en {args.days}d")
+        if result["no_data"]:
+            print("  SIN DATOS: los ceros no son coste cero")
+        if result["sources_missing"]:
+            print(f"  Fuentes ausentes: {', '.join(result['sources_missing'])}")
+        if result["discarded_rows"]:
+            print(f"  Filas JSON inválidas descartadas: {result['discarded_rows']}")
         print(f"  Bottleneck: {result['bottleneck']}")
         for s in STAGES:
             d = result["stages"][s]

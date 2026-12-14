@@ -103,8 +103,13 @@ _j() { python3 -c "import json,sys;d=json.load(sys.stdin);print(eval('d'+sys.arg
   [ "$(_m --surface '{"otra":1}' | _j "['surface_tokens']")" = "0" ]
 }
 
-@test "surface vacío, JSON inválido o escalar dan superficie 0 y exit 0" {
-  for s in "" "   " "no es json" "42" '"texto"' "null"; do
+@test "surface JSON inválido falla con exit distinto de 0 (no se convierte en 0)" {
+  run _m --surface "no es json"
+  [ "$status" -ne 0 ]
+}
+
+@test "surface vacío o escalar JSON válido dan superficie 0 y exit 0" {
+  for s in "" "   " "42" '"texto"' "null"; do
     run _m --surface "$s"
     [ "$status" -eq 0 ]
     [ "$(echo "$output" | _j "['surface_tokens']")" = "0" ]
@@ -112,10 +117,11 @@ _j() { python3 -c "import json,sys;d=json.load(sys.stdin);print(eval('d'+sys.arg
   done
 }
 
-@test "--surface-file sustituye a --surface; fichero inexistente se ignora" {
+@test "--surface-file sustituye a --surface; fichero inexistente falla" {
   echo '[{"tokens":11}]' > "$TMPD/s.json"
   [ "$(_m --surface '[{"tokens":99}]' --surface-file "$TMPD/s.json" | _j "['surface_tokens']")" = "11" ]
-  [ "$(_m --surface '[{"tokens":99}]' --surface-file "$TMPD/no.json" | _j "['surface_tokens']")" = "99" ]
+  run _m --surface '[{"tokens":99}]' --surface-file "$TMPD/no.json"
+  [ "$status" -ne 0 ]
 }
 
 @test "usage mayor que la superficie: total = usage y delta negativo" {
