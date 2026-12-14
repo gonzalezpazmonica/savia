@@ -155,7 +155,11 @@ guard_event() {
 
 @test "grant idempotent renews expiry" {
   bash "$SCRIPT" grant --scope autonomy:overnight-sprint --context "first" --ttl-hours 1
+  e1="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["expires_epoch"])' "$TMP_GRANTS/autonomy:overnight-sprint.json")"
   bash "$SCRIPT" grant --scope autonomy:overnight-sprint --context "second" --ttl-hours 2
+  e2="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["expires_epoch"])' "$TMP_GRANTS/autonomy:overnight-sprint.json")"
+  # La renovación de 1 h a 2 h adelanta la caducidad (~3600 s), no solo sigue vigente.
+  [ $(( e2 - e1 )) -ge 3500 ]
   run bash "$SCRIPT" check --scope autonomy:overnight-sprint
   [ "$status" -eq 0 ]
 }
@@ -165,6 +169,10 @@ guard_event() {
 @test "double-optin passes with grant and WITHOUT env var" {
   # SE-343: emit the autonomy grant inside the test body (each test gets a
   # fresh SAVIA_GRANTS_DIR from setup). No env var needed for factor 1.
+  # Sin autorización heredada del entorno: el factor ha de venir del grant.
+  unset OVERNIGHT_SPRINT_ENABLED SAVIA_TESTING
+  run bash scripts/savia-double-optin-check.sh --skill overnight-sprint --confirm-autonomous
+  [ "$status" -eq 1 ]
   run bash "$REAL_SCRIPT" grant --scope autonomy:overnight-sprint \
     --context "autonomous session" --ttl-hours 1
   [ "$status" -eq 0 ]
@@ -940,4 +948,89 @@ PY
     run bash "$SCRIPT" grant --scope merge --signature "$TMP_GRANTS/req.sig"
     if [[ "$extra" == 30 ]]; then [ "$status" -eq 1 ]; else [ "$status" -eq 0 ]; fi
   done
+}
+
+# ── Auditoría externa 2026-12-14 (grants y recibos) ─────────────────────────
+
+# Reescribe un campo del JSON de un grant (simula un fichero plantado a mano).
+edit_grant() {
+  python3 - "$1" "$2" "$3" <<'PY'
+import json, sys
+p, k, v = sys.argv[1:4]
+r = json.load(open(p))
+if v == "__borrar__":
+    r.pop(k, None)
+else:
+    r[k] = v
+open(p, "w").write(json.dumps(r) + "\n")
+PY
+}
+
+@test "aud P1-1: un grant autonomy sin source express-request no vale" {
+  bash "$SCRIPT" grant --scope autonomy:overnight-sprint --context "x" --ttl-hours 1
+  edit_grant "$TMP_GRANTS/autonomy:overnight-sprint.json" source "plantado-por-un-agente"
+  run bash "$SCRIPT" check --scope autonomy:overnight-sprint
+  [ "$status" -eq 1 ]
+  edit_grant "$TMP_GRANTS/autonomy:overnight-sprint.json" source "__borrar__"
+  run bash "$SCRIPT" check --scope autonomy:overnight-sprint
+  [ "$status" -eq 1 ]
+}
+
+@test "aud P1-1: sin perfil activo identificable un grant autonomy no vale" {
+  bash "$SCRIPT" grant --scope autonomy:overnight-sprint --context "x" --ttl-hours 1
+  run bash "$SCRIPT" check --scope autonomy:overnight-sprint
+  [ "$status" -eq 0 ]
+  printf '# sin slug\n' > "$SAVIA_ACTIVE_USER_FILE"
+  run bash "$SCRIPT" check --scope autonomy:overnight-sprint
+  [ "$status" -eq 1 ]
+  mv "$SAVIA_ACTIVE_USER_FILE" "$TMP_GRANTS/perfil.bak"
+  run bash "$SCRIPT" check --scope autonomy:overnight-sprint
+  [ "$status" -eq 1 ]
+}
+
+@test "aud P2-3: dos consume simultáneos del mismo grant gastan uno solo" {
+  issue_merge "carrera"
+  # gh lento: ensancha la ventana entre comprobar y gastar.
+  printf '#!/bin/bash\nsleep 1\nprintf "%%s" "$(cat "%s/pr-head")"\n' "$TMP_GRANTS" > "$TMP_GRANTS/gh"
+  bash "$SCRIPT" consume --scope merge --resource pr:1 >/dev/null 2>&1 &
+  p1=$!
+  bash "$SCRIPT" consume --scope merge --resource pr:1 >/dev/null 2>&1 &
+  p2=$!
+  s1=0 s2=0
+  wait "$p1" || s1=$?
+  wait "$p2" || s2=$?
+  # Exactamente uno gasta el grant; el otro lo ve ya gastado o retirado.
+  [ $(( (s1 == 0) + (s2 == 0) )) -eq 1 ]
+  [ "$(wc -l < "$TMP_GRANTS/merge.spent")" -eq 1 ]
+}
+
+@test "aud P2-4: revoke no devuelve éxito si no pudo retirar el grant" {
+  issue_merge "revocar"
+  mkdir -p "$TMP_GRANTS/merge.request/dentro"
+  touch "$TMP_GRANTS/merge.request/dentro/x"
+  run bash "$SCRIPT" revoke --scope merge
+  [ "$status" -ne 0 ]
+}
+
+@test "aud P2-9: un directorio de grants que es un enlace simbólico se rechaza" {
+  mkdir -p "$TMP_GRANTS/real"
+  ln -s "$TMP_GRANTS/real" "$TMP_GRANTS/enlace"
+  SAVIA_GRANTS_DIR="$TMP_GRANTS/enlace" run bash "$SCRIPT" grant --scope autonomy:overnight-sprint --context x --ttl-hours 1
+  [ "$status" -eq 2 ]
+  [ -z "$(ls -A "$TMP_GRANTS/real")" ]
+}
+
+@test "aud P2-9: un fichero de grant simbólico no se sigue al emitir" {
+  printf 'intacto\n' > "$TMP_GRANTS/victima"
+  ln -s "$TMP_GRANTS/victima" "$TMP_GRANTS/autonomy:overnight-sprint.json"
+  run bash "$SCRIPT" grant --scope autonomy:overnight-sprint --context x --ttl-hours 1
+  [ "$(cat "$TMP_GRANTS/victima")" = "intacto" ]
+}
+
+@test "aud P2-9: check no sigue un enlace simbólico al grant" {
+  bash "$SCRIPT" grant --scope autonomy:overnight-sprint --context x --ttl-hours 1
+  mv "$TMP_GRANTS/autonomy:overnight-sprint.json" "$TMP_GRANTS/guardado.json"
+  ln -s "$TMP_GRANTS/guardado.json" "$TMP_GRANTS/autonomy:overnight-sprint.json"
+  run bash "$SCRIPT" check --scope autonomy:overnight-sprint
+  [ "$status" -ne 0 ]
 }

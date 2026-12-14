@@ -145,11 +145,18 @@ teardown() {
   [ "$status" -eq 0 ]
 }
 
-# ── Test bypass (SAVIA_TESTING + BATS) ────────────────────────────────
+# ── Sin excepción de pruebas en el ejecutable distribuido ─────────────
 
-@test "SAVIA_TESTING=1 inside BATS -> bypass exit 0 even with both missing" {
+@test "SAVIA_TESTING=1 inside BATS -> NO bypass: el entorno del proceso no acredita nada (auditoría P1-2)" {
   SAVIA_TESTING=1 run bash "$SCRIPT" --skill overnight-sprint
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"[FALTA] Variable de entorno"* ]]
+  [[ "$output" == *"[FALTA] Flag explicito"* ]]
+}
+
+@test "SAVIA_TESTING=1 + BATS_TEST_NAME falsificado desde fuera -> NO bypass" {
+  run env -i PATH="$PATH" SAVIA_TESTING=1 BATS_TEST_NAME=x bash "$SCRIPT" --skill overnight-sprint
+  [ "$status" -eq 1 ]
 }
 
 @test "SAVIA_TESTING=1 WITHOUT BATS_TEST_NAME -> NO bypass" {

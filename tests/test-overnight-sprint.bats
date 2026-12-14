@@ -79,9 +79,9 @@ optin() { run bash "$OPTIN" --skill overnight-sprint "$@"; }
   [[ "$output" == *"[FALTA] Variable de entorno: OVERNIGHT_SPRINT_ENABLED=true"* ]]
 }
 
-@test "opt-in: el bypass de tests exige SAVIA_TESTING=1 dentro de BATS; fuera de BATS no abre" {
+@test "opt-in: no hay bypass de tests en el ejecutable: SAVIA_TESTING=1 no abre ni dentro ni fuera de BATS" {
   SAVIA_TESTING=1 optin
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   run env -u BATS_TEST_NAME SAVIA_TESTING=1 bash "$OPTIN" --skill overnight-sprint
   [ "$status" -eq 1 ]
 }
