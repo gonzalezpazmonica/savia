@@ -27,6 +27,8 @@ teardown() {
 }
 
 @test "S3/AC-3.1: egress-gate allows known domain (github.com)" {
+  # La política ya no se crea al consultar: init explícito (auditoría de egreso).
+  bash "$REPO_ROOT/scripts/egress-gate.sh" init
   run bash "$REPO_ROOT/scripts/egress-gate.sh" check "github.com"
   [ "$status" -eq 0 ]
 }
