@@ -64,6 +64,18 @@ def _index_exists(cursor: sqlite3.Cursor, index_name: str) -> bool:
     return cursor.fetchone() is not None
 
 
+def _index_matches(cursor: sqlite3.Cursor, index_name: str, table: str, column: str) -> bool:
+    """True si el índice existe sobre exactamente table(column), no solo por nombre."""
+    cursor.execute(
+        "SELECT tbl_name FROM sqlite_master WHERE type='index' AND name=?", (index_name,)
+    )
+    row = cursor.fetchone()
+    if row is None or row[0] != table:
+        return False
+    cursor.execute(f"PRAGMA index_info({index_name})")
+    return [r[2] for r in cursor.fetchall()] == [column]
+
+
 def migrate(db_path: Path, dry_run: bool = False) -> dict:
     """Run migration. Return result dict with applied/skipped lists."""
     applied: list[str] = []
@@ -110,7 +122,10 @@ def migrate(db_path: Path, dry_run: bool = False) -> dict:
         # Create indexes (idempotent)
         for idx_name, table, column in INDEXES:
             if _index_exists(cursor, idx_name):
-                skipped.append(f"index {idx_name} (already exists)")
+                if _index_matches(cursor, idx_name, table, column):
+                    skipped.append(f"index {idx_name} (already exists)")
+                else:
+                    errors.append(f"index {idx_name} exists but is not on {table}({column})")
                 continue
             sql = f"CREATE INDEX IF NOT EXISTS {idx_name} ON {table}({column})"
             if not dry_run:
@@ -146,9 +161,11 @@ def verify(db_path: Path) -> dict:
         if not _column_exists(cursor, "entities", col_name):
             missing.append(f"column entities.{col_name}")
 
-    for idx_name, _, _ in INDEXES:
+    for idx_name, table, column in INDEXES:
         if not _index_exists(cursor, idx_name):
             missing.append(f"index {idx_name}")
+        elif not _index_matches(cursor, idx_name, table, column):
+            missing.append(f"index {idx_name} (not on {table}({column}))")
 
     conn.close()
     return {"valid": len(missing) == 0, "missing": missing}

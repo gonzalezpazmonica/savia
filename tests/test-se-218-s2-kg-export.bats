@@ -10,7 +10,7 @@ setup() {
   export SAVIA_KG_DB="$TEST_TMPDIR/output/knowledge-graph.db"
   mkdir -p "$TEST_TMPDIR/output" "$TEST_TMPDIR/scripts"
   # Crear KG mínimo de prueba (SQLite válido para compresión)
-  echo '{"nodes":[],"edges":[]}' > "$SAVIA_KG_DB"
+  python3 -c "import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute('CREATE TABLE entities (id INTEGER PRIMARY KEY, name TEXT, project_id TEXT)');c.commit()" "$SAVIA_KG_DB"
   cp "$SCRIPT" "$TEST_TMPDIR/scripts/kg-export.sh" 2>/dev/null || true
 }
 
@@ -64,12 +64,13 @@ teardown() {
 
 # ── 6. import con snapshot corrupto: warning + exit 0 ────────────────────────
 
-@test "import con snapshot corrupto: warning + exit 0" {
+@test "import con snapshot corrupto: error + exit distinto de 0 y DB intacta" {
   mkdir -p "$TEST_TMPDIR/.savia-kg"
   echo "not_a_valid_compressed_file" > "$TEST_TMPDIR/.savia-kg/graph.db.zst"
+  before=$(sha256sum "$SAVIA_KG_DB" | cut -d' ' -f1)
   run bash "$SCRIPT" import
-  # exit 0 — fallos son warnings, nunca crashes
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -ne 0 ]]
+  [[ "$(sha256sum "$SAVIA_KG_DB" | cut -d' ' -f1)" == "$before" ]]
 }
 
 # ── 7. import sin snapshot: warning + exit 0 ─────────────────────────────────

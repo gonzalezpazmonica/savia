@@ -186,7 +186,7 @@ PY
 @test "llm and ece modes report that a ProviderRouter is required" {
   echo "x" > "$TESTDIR/in.txt"
   run python3 "$EXTRACTOR" --mode llm --input "$TESTDIR/in.txt"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   [[ "$output" == *"Mode 'llm' requires ProviderRouter"* ]]
   run python3 "$EXTRACTOR" --mode ece --input "$TESTDIR/in.txt"
   [[ "$output" == *"Mode 'ece' requires ProviderRouter"* ]]
@@ -281,7 +281,7 @@ print(seen["p"].count("Ж"))
 @test "quality gate on a result without entities does not crash" {
   echo "x" > "$TESTDIR/in.txt"
   run python3 "$EXTRACTOR" --mode llm --input "$TESTDIR/in.txt" --quality-gate
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   [[ "$output" == *"requires ProviderRouter"* ]]
 }
 

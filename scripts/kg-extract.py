@@ -337,7 +337,8 @@ def main():
         with open(args.output, "w") as f:
             f.write(output)
 
-    return 0
+    # Un resultado con "error" no es éxito para el proceso llamante
+    return 1 if "error" in result else 0
 
 
 if __name__ == "__main__":
