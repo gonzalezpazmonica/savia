@@ -293,3 +293,39 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   # cada hallazgo actual está congelado; al arreglar alguno (#1704) la lista solo puede sobrar
   [ "$entries" -ge "$hits" ]
 }
+
+# ------------------------------------------------------------ enlaces simbólicos (auditoría Codex 2026-12-11)
+# El destino vive en $R/ext (fuera del alcance del lint); el teardown lo borra.
+mkext() {
+  mkdir -p "$R/ext"
+  printf '#!/usr/bin/env bash\necho x > /tmp/unsafe-fixed-path\n' > "$R/ext/hidden.sh"
+}
+@test "enlace a directorio externo en scripts/ sale 2 (fail-closed, no se omite)" {
+  mkext
+  ln -s "$R/ext" "$R/scripts/linked"
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "enlace a fichero en scripts/ sale 2" {
+  mkext
+  ln -s "$R/ext/hidden.sh" "$R/scripts/hidden.sh"
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "enlace a directorio en .claude/hooks sale 2 sin git" {
+  mkext
+  ln -s "$R/ext" "$R/.claude/hooks/linked"
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "enlace a directorio en scripts/ sale 2 dentro de un repo git" {
+  mkext
+  ln -s "$R/ext" "$R/scripts/linked"
+  (cd "$R" && git init -q)
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
