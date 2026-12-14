@@ -29,6 +29,7 @@
 # Ref: SE-353 — Sentinel Credential Substitution
 set -uo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STORE_DIR="${SAVIA_CRED_STORE_DIR:-$HOME/.savia/credential-store}"
 KEYS_FILE="$STORE_DIR/keys.json"
 AUTH_DESTS="dev.azure.com github.com api.github.com"
@@ -81,23 +82,35 @@ _decrypt() {
   printf '%s' "$ciph" | openssl enc -d -aes-256-cbc -K "$key" -iv "$iv" -a -A 2>/dev/null
 }
 
-# _put_blob KEY BLOB → escritura atómica de keys.json con 0600.
+# _put_blob KEY BLOB → lectura-modificación-escritura serializada (flock) y
+# atómica con 0600. Un keys.json ilegible o con esquema inesperado ABORTA:
+# nunca se sustituye por un documento con solo la clave nueva.
 _put_blob() {
-  local tmp
-  tmp=$(mktemp "${STORE_DIR}/.keys.XXXXXX") || return 1
-  python3 - "$tmp" "$KEYS_FILE" "$1" "$2" <<'PY' 2>/dev/null || { rm -f "$tmp"; return 1; }
-import json, sys, os
-p, store, k, b = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+  python3 - "$STORE_DIR" "$KEYS_FILE" "$1" "$2" <<'PY' || return 1
+import json, sys, os, fcntl, tempfile
+sd, store, k, b = sys.argv[1:5]
+lock = open(os.path.join(sd, '.keys.lock'), 'a')
+fcntl.flock(lock, fcntl.LOCK_EX)
 d = {}
 if os.path.exists(store):
-    try: d = json.load(open(store))
-    except Exception: d = {}
+    try:
+        d = json.load(open(store))
+    except Exception:
+        sys.stderr.write("ERROR: almacén ilegible (JSON inválido); no se modifica\n"); sys.exit(3)
+    if not isinstance(d, dict):
+        sys.stderr.write("ERROR: almacén con esquema inesperado; no se modifica\n"); sys.exit(3)
 d[k] = b
-json.dump(d, open(p, 'w'), indent=2)
-os.chmod(p, 0o600)
+fd, tmp = tempfile.mkstemp(dir=sd, prefix='.keys.')
+try:
+    with os.fdopen(fd, 'w') as f:
+        json.dump(d, f, indent=2)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, store)
+except Exception:
+    try: os.unlink(tmp)
+    except OSError: pass
+    sys.exit(1)
 PY
-  mv "$tmp" "$KEYS_FILE" 2>/dev/null || { rm -f "$tmp"; return 1; }
-  chmod 600 "$KEYS_FILE" 2>/dev/null || true
 }
 
 # ── store: cifrar y persistir (atómico + 0600) ───────────────────────────────
@@ -170,20 +183,30 @@ cmd_resolve() {
     echo "ERROR: destino '$dest' no autorizado. REFUSE." >&2
     exit 1
   fi
+  # La política de egreso (aislado, lista vacía, política ausente) se aplica
+  # ANTES de resolver: denegado → ni se descifra ni se entrega descriptor.
+  if ! bash "$SCRIPT_DIR/egress-gate.sh" check "${dest,,}" https >/dev/null 2>&1; then
+    echo "ERROR: política de egreso deniega '$dest'. REFUSE." >&2
+    exit 1
+  fi
   [[ -f "$KEYS_FILE" ]] || { echo "ERROR: store no existe ($KEYS_FILE)" >&2; exit 1; }
 
   local blob
-  blob=$(python3 - "$KEYS_FILE" "$key" <<'PY' 2>/dev/null
+  blob=$(python3 - "$KEYS_FILE" "$key" <<'PY'
 import json, sys
 try: d = json.load(open(sys.argv[1]))
-except Exception: d = {}
-print(d.get(sys.argv[2], ''))
+except Exception:
+    sys.stderr.write("ERROR: almacén ilegible\n"); sys.exit(3)
+if not isinstance(d, dict):
+    sys.stderr.write("ERROR: almacén con esquema inesperado\n"); sys.exit(3)
+v = d.get(sys.argv[2], '')
+print(v if isinstance(v, str) else '')
 PY
-)
+) || { echo "ERROR: no se pudo leer el almacén. REFUSE." >&2; exit 1; }
   [[ -z "$blob" ]] && { echo "ERROR: marcador '$key' no registrado. REFUSE." >&2; exit 1; }
 
   local real
-  real=$(_decrypt "$blob")
+  real=$(_decrypt "$blob") || real=""
   [[ -z "$real" ]] && { echo "ERROR: descifrado falló (¿cambió machine-id?). REFUSE." >&2; exit 1; }
   if [[ "$blob" != v2:* ]]; then
     local nb
@@ -261,10 +284,11 @@ cmd_run() {
 cmd_status() {
   [[ -f "$KEYS_FILE" ]] || { echo "Store vacía: $KEYS_FILE"; return 0; }
   echo "Marcadores registrados (sin valores):"
-  python3 - "$KEYS_FILE" <<'PY' 2>/dev/null
+  python3 - "$KEYS_FILE" <<'PY' || { echo "ERROR: almacén ilegible" >&2; return 1; }
 import json, sys
 try: d = json.load(open(sys.argv[1]))
-except Exception: d = {}
+except Exception: sys.exit(3)
+if not isinstance(d, dict): sys.exit(3)
 for k in d: print(f"  - {k}")
 PY
 }
@@ -272,13 +296,44 @@ PY
 # ── audit: detecta credenciales en texto plano ────────────────────────────────
 cmd_audit() {
   local root="${1:-$PWD}"
-  echo "Audit de credenciales en texto plano (localización, sin valores):"
-  grep -rnE "ghp_[A-Za-z0-9]{20,}|gho_|PAT *= *[A-Za-z0-9]{40,}" \
-    "$root/scripts" "$root/.claude" 2>/dev/null \
-    | grep -vE "\.git/|node_modules|/tests/|pat_file|PAT_FILE|_PAT_FILE|\\\$PAT" \
-    | head -10 || true
+  [[ -d "$root" ]] || { echo "ERROR: la raíz '$root' no existe o no es un directorio" >&2; return 1; }
+  local -a dirs=()
+  local d
+  for d in scripts .claude; do [[ -d "$root/$d" ]] && dirs+=("$root/$d"); done
+  [[ ${#dirs[@]} -gt 0 ]] || { echo "ERROR: '$root' no contiene scripts/ ni .claude/" >&2; return 1; }
+  echo "Audit de credenciales en texto plano (solo fichero:línea:categoría, nunca el valor):"
+  _audit_scan 'ghp_[A-Za-z0-9]{20,}|gho_|PAT *= *[A-Za-z0-9]{40,}' \
+    '\.git/|node_modules|/tests/|pat_file|PAT_FILE|_PAT_FILE|\$PAT' \
+    "credencial en texto plano" "${dirs[@]}" || return 1
   echo "Interpolaciones directas de cat PAT_FILE (candidatas a migración):"
-  grep -rn "cat \$PAT_FILE\|\$(cat \$PAT_FILE" "$root/scripts" 2>/dev/null | head -5 || true
+  _audit_scan 'cat \$PAT_FILE|\$\(cat \$PAT_FILE' "" \
+    "interpolación de PAT_FILE" "$root/scripts" || return 1
+}
+
+# _audit_scan PATRÓN EXCLUSIÓN CATEGORÍA DIR... → imprime fichero:línea: categoría.
+# El contenido de la línea NO sale nunca. rc de grep > 1 (error de lectura) falla;
+# rc 1 (sin coincidencias) no. Se cuentan TODOS los hallazgos; se muestran 10.
+_audit_scan() {
+  local pat="$1" excl="$2" cat="$3"; shift 3
+  [[ -d "${1:-}" ]] || return 0
+  local tmp rc n
+  tmp=$(mktemp) || return 1
+  grep -rnIE -e "$pat" "$@" > "$tmp" 2>/dev/null; rc=$?
+  if [[ $rc -gt 1 ]]; then
+    echo "ERROR: fallo de lectura durante el audit" >&2
+    command rm -f "$tmp"
+    return 1
+  fi
+  if [[ -n "$excl" ]]; then
+    grep -vE -e "$excl" "$tmp" > "$tmp.f" 2>/dev/null
+    command mv "$tmp.f" "$tmp"
+  fi
+  n=$(wc -l < "$tmp")
+  awk -F: -v c="$cat" 'NR<=10 { print $1 ":" $2 ": " c }' "$tmp"
+  if [[ $n -gt 10 ]]; then echo "  $n hallazgos en total (se muestran 10)"
+  elif [[ $n -gt 0 ]]; then echo "  $n hallazgos"; fi
+  command rm -f "$tmp"
+  return 0
 }
 
 case "${1:-help}" in

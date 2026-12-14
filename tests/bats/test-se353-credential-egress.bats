@@ -98,7 +98,9 @@ teardown() {
 @test "audit detecta PAT-shaped en tests de hooks" {
   run "$EGRESS" audit "$REPO_ROOT"
   # los tests de hooks contienen ghp_ de ejemplo — el audit debe encontrarlos
-  [[ "$output" == *"ghp_"* ]]
+  # Auditoría egreso (P1): solo localización y categoría; el valor no se imprime.
+  [[ "$output" == *"credencial en texto plano"* ]]
+  [[ "$output" != *"ghp_"* ]]
 }
 
 # ── T5: integridad / fail-safe ────────────────────────────────────────────────
