@@ -77,3 +77,29 @@ teardown() {
   run python3 "$SCRIPT" verify --src "$T/d.tgz" --json
   [ "$status" -ne 0 ]
 }
+
+@test "pack declara en JSON que el archivo NO esta cifrado (aud3 r1 P1)" {
+  run python3 "$SCRIPT" pack --src "$T/src" --out "$T/b.tgz" --json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"encrypted": false'* ]]
+  [[ "$output" == *"warning"* ]]
+}
+
+@test "pack en modo texto tambien declara encrypted: False (aud3 r1 P1)" {
+  run python3 "$SCRIPT" pack --src "$T/src" --out "$T/b.tgz"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"encrypted: False"* ]]
+}
+
+@test "SKILL memvid documenta sidecar .sha256, migracion y falta de cifrado (aud3 r1 P2)" {
+  S="$BATS_TEST_DIRNAME/../.claude/skills/memvid-backup/SKILL.md"
+  grep -q '\.sha256' "$S"
+  grep -qi 'sin cifrar' "$S"
+  grep -qi 'migraci' "$S"
+}
+
+@test "CHANGELOG declara diferidos: cifrado de memvid y restore del export cifrado (aud3 r1)" {
+  C="$BATS_TEST_DIRNAME/../CHANGELOG.d/20261214-fix-aud3-backup-rescate.md"
+  grep -qi 'memvid.*sin cifrar' "$C"
+  grep -qi 'export cifrado' "$C"
+}
