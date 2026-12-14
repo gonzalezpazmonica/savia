@@ -131,6 +131,11 @@ sys.exit(0 if r and r[0] == 'ok' else 1)" "$tmp" 2>/dev/null || {
     echo "ERROR: snapshot is not a valid SQLite database; KG untouched" >&2; exit 1
   }
 
+  # El snapshot es una copia filtrada: no debe pisar en silencio un KG local completo
+  if [[ -f "$KG_DB" ]]; then
+    cp -f "$KG_DB" "$KG_DB.bak" || { echo "ERROR: could not back up KG; untouched" >&2; exit 1; }
+    echo "WARN: KG local existente guardado en $KG_DB.bak (el snapshot es una copia filtrada)" >&2
+  fi
   mv -f "$tmp" "$KG_DB" || { echo "ERROR: could not replace KG; untouched" >&2; exit 1; }
   echo "IMPORTED $snap -> $KG_DB" >&2
 }

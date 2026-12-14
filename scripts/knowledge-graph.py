@@ -134,7 +134,14 @@ _MIGRATIONS = (
     ("memory_type", "ALTER TABLE entities ADD COLUMN memory_type TEXT DEFAULT 'unknown'"),
     ("confidence", "ALTER TABLE entities ADD COLUMN confidence REAL DEFAULT 0.8"),
     ("provenance", "ALTER TABLE entities ADD COLUMN provenance TEXT DEFAULT 'unknown'"),
+    # Procedencia de la fuente: 'public' (roadmap, reglas del repo) o 'private'
+    # (memoria). NULL = sin clasificar. El export solo sale con 'public'.
+    ("origin", "ALTER TABLE entities ADD COLUMN origin TEXT"),
 )
+
+# Fuente que está ingiriendo cmd_build. Una entidad tocada alguna vez por una
+# fuente privada queda 'private' (pegajoso): el export falla cerrado.
+_ORIGIN = "private"
 
 
 def open_db(db_path: Path) -> sqlite3.Connection:
@@ -253,6 +260,12 @@ def upsert_entity(
             " WHERE name=? AND type=?",
             (resolved_mtype, confidence, provenance, name, etype),
         )
+    if _ORIGIN == "private":
+        conn.execute("UPDATE entities SET origin='private' WHERE name=? AND type=?",
+                     (name, etype))
+    else:
+        conn.execute("UPDATE entities SET origin='public' WHERE name=? AND type=?"
+                     " AND origin IS NULL", (name, etype))
     row = conn.execute(
         "SELECT id FROM entities WHERE name=? AND type=?", (name, etype)
     ).fetchone()
@@ -498,10 +511,17 @@ def cmd_build(args: argparse.Namespace) -> None:
         conn.execute("DELETE FROM entities")
     conn.commit()
 
+    global _ORIGIN
+    _ORIGIN = "private"
     n_store = ingest_memory_store(conn, project_id)
     n_cache = ingest_memory_cache_db(conn, project_id)
-    n_road  = ingest_roadmap(conn, project_id)
-    n_rules = ingest_rules(conn, project_id)
+    _ORIGIN = "public"
+    try:
+        n_road  = ingest_roadmap(conn, project_id)
+        n_rules = ingest_rules(conn, project_id)
+    finally:
+        _ORIGIN = "private"
+    conn.commit()
 
     # SE-211: --memory-type overrides memory_type for everything ingested.
     override = getattr(args, "memory_type", None)

@@ -14,11 +14,11 @@ mkkg() {
 import sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
 c.executescript("""
-CREATE TABLE entities (id INTEGER PRIMARY KEY, name TEXT, type TEXT, project_id TEXT, trust_level INTEGER DEFAULT 50);
+CREATE TABLE entities (id INTEGER PRIMARY KEY, name TEXT, type TEXT, project_id TEXT, trust_level INTEGER DEFAULT 50, origin TEXT);
 CREATE TABLE relations (id INTEGER PRIMARY KEY, entity_a INTEGER, relation TEXT, entity_b INTEGER);
 CREATE TABLE frame_reaffirmations (id INTEGER PRIMARY KEY, task_id TEXT, reason TEXT);
-INSERT INTO entities VALUES (1,'PUBLIC_ROW','spec',NULL,50);
-INSERT INTO entities VALUES (2,'PRIVATE_N3_CANARY_7F91','spec','private-project',95);
+INSERT INTO entities VALUES (1,'PUBLIC_ROW','spec',NULL,50,'public');
+INSERT INTO entities VALUES (2,'PRIVATE_N3_CANARY_7F91','spec','private-project',95,'public');
 INSERT INTO relations VALUES (1,1,'depends_on',2);
 INSERT INTO frame_reaffirmations VALUES (1,'T1','FRAME_CANARY_55');
 """)
@@ -241,11 +241,22 @@ PY
   [ "$(count "$BATS_TEST_TMPDIR/out.db" "select count(*) from entities where name='pm-workspace'")" -eq 1 ]
 }
 
-@test "export falla cerrado si hay entidades sin columna de procedencia" {
+@test "export falla cerrado si hay filas pero no existe la columna origin" {
   mkkg
   python3 - "$SAVIA_KG_DB" <<'PY'
 import sqlite3, sys
-c = sqlite3.connect(sys.argv[1]); c.execute("ALTER TABLE entities ADD COLUMN origin TEXT"); c.commit()
+c = sqlite3.connect(sys.argv[1]); c.execute("ALTER TABLE entities DROP COLUMN origin"); c.commit()
+PY
+  run bash "$EXPORT" export --mode fast
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/.savia-kg/graph.db.zst" ]
+}
+
+@test "export excluye las filas sin procedencia (origin NULL)" {
+  mkkg
+  python3 - "$SAVIA_KG_DB" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1]); c.execute("UPDATE entities SET origin=NULL"); c.commit()
 PY
   run bash "$EXPORT" export --mode fast
   [ "$status" -eq 0 ]

@@ -4,7 +4,8 @@
 Uso: kg-export-filter.py SRC DST
 
 Política: sólo se exportan las tablas entities y relations; de entities, las filas
-sin project_id (grafo del workspace) o cuyo project_id esté en KG_EXPORT_PROJECTS
+con origin='public' y sin project_id (fuentes públicas del repo; la memoria y las
+filas sin clasificar nunca salen) o cuyo project_id esté en KG_EXPORT_PROJECTS
 (lista separada por comas, vacía por defecto). Las relaciones que tocan una entidad
 excluida se descartan. Si el KG no es SQLite íntegro o no tiene entities.project_id
 (no se puede clasificar) sale con código 3 y no escribe DST.
@@ -34,6 +35,8 @@ def main() -> None:
         cols = [r[1] for r in s.execute("PRAGMA table_info(entities)")]
         if "project_id" not in cols:
             fail("entities.project_id ausente: no se puede clasificar el KG")
+        if "origin" not in cols and s.execute("SELECT 1 FROM entities LIMIT 1").fetchone():
+            fail("entities.origin ausente con filas: reconstruye el KG (knowledge-graph.py build)")
         if os.path.exists(dst):
             os.remove(dst)
         d = sqlite3.connect(dst)
@@ -41,7 +44,14 @@ def main() -> None:
         s.close()
         d.execute("PRAGMA secure_delete=ON")
         marks = ",".join("?" * len(allowed))
-        cond = f"project_id IS NOT NULL AND project_id NOT IN ({marks})" if allowed else "project_id IS NOT NULL"
+        # Fail-closed por fila: sale solo lo de procedencia pública (origin='public')
+        # y sin proyecto, o de un proyecto autorizado explícitamente.
+        if "origin" in cols:
+            ok_public = "(project_id IS NULL AND COALESCE(origin,'') = 'public')"
+        else:
+            ok_public = "0"
+        ok_proj = f"(COALESCE(project_id IN ({marks}), 0))" if allowed else "0"
+        cond = f"NOT ({ok_public} OR {ok_proj})"
         excl = f"SELECT id FROM entities WHERE {cond}"
         has_rel = d.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='relations'").fetchone()
         if has_rel:
