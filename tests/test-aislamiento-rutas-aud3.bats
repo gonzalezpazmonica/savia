@@ -160,3 +160,66 @@ wl() { # $1 = JSON
   run wl "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$WS/README.md\",\"content\":\"hola\"}}"
   [ "$status" -eq 0 ]
 }
+
+# ── Ronda 1 de revisión (r1) ────────────────────────────────────────────────
+
+@test "iso r1: Read de projects/README.md (fichero suelto versionado) → permite" {
+  run iso '{"tool_name":"Read","tool_input":{"file_path":"projects/README.md"}}' "$WS"
+  [ "$status" -eq 0 ]
+}
+
+@test "iso r1: Read absoluto de projects/PROJECT_TEMPLATE.md → permite" {
+  run iso "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$WS/projects/PROJECT_TEMPLATE.md\"}}" "$WS"
+  [ "$status" -eq 0 ]
+}
+
+@test "iso r1: Write en un proyecto que aún no existe → permite (decisión explícita: sin directorio no hay zona que proteger)" {
+  run iso '{"tool_name":"Write","tool_input":{"file_path":"projects/nuevo/CLAUDE.md","content":"x"}}' "$WS"
+  [ "$status" -eq 0 ]
+}
+
+@test "iso r1: proyecto cuyo directorio es un enlace fuera de projects/ → bloquea por su ruta real" {
+  FUERA="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/fuera"; mkdir -p "$FUERA/proj-c"; echo d > "$FUERA/proj-c/x.md"
+  ln -s "$FUERA/proj-c" "$WS/projects/proj-c"
+  run iso "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$FUERA/proj-c/x.md\"}}" "$WS"
+  [ "$status" -eq 2 ]
+}
+
+@test "pat r1: Write sin ruta evaluable → deniega" {
+  run pat '{"tool_name":"Write","tool_input":{}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "pat r1: Edit y MultiEdit sin ruta evaluable → deniegan" {
+  run pat '{"tool_name":"Edit","tool_input":{"old_string":"a","new_string":"b"}}'
+  [ "$status" -eq 2 ]
+  run pat '{"tool_name":"MultiEdit","tool_input":{"edits":[]}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "pat r1: entrada sin tool_name ni ruta sigue permitida (sin cambios)" {
+  run pat '{"tool_input":{}}'
+  [ "$status" -eq 0 ]
+}
+
+@test "pat r1: un ancestro llamado docs fuera de la raíz del repo no exime el fichero" {
+  R="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/docs/repo"; mkdir -p "$R"; git -C "$R" init -q
+  run pat "{\"tool_input\":{\"file_path\":\"$R/devops-pat\"}}"
+  [ "$status" -eq 2 ]
+}
+
+@test "pat r1: docs/ dentro de la raíz del repo sigue siendo excepción" {
+  R="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/docs/repo2"; mkdir -p "$R/docs"; git -C "$R" init -q
+  run pat "{\"tool_input\":{\"file_path\":\"$R/docs/devops-pat\"}}"
+  [ "$status" -eq 0 ]
+}
+
+@test "wl r1: JSON que no es objeto → 2" {
+  run wl '[1]'
+  [ "$status" -eq 2 ]
+}
+
+@test "wl r1: tool_input que no es objeto → 2" {
+  run wl '{"tool_input":"x"}'
+  [ "$status" -eq 2 ]
+}
