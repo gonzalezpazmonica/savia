@@ -5,7 +5,7 @@
 
 setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  GUARD="$REPO/scripts/validate-critical-facts-cap.sh"
+  GUARD="${AUD3_GUARD:-$REPO/scripts/validate-critical-facts-cap.sh}"
   GENCF="$REPO/scripts/generate-critical-facts.sh"
   GENCORE="$REPO/scripts/generate-savia-core.py"
   T="$BATS_TEST_TMPDIR"
@@ -180,10 +180,9 @@ words_file() {
 
 # ── P2: privacidad ante herramientas ausentes ────────────────────────────────
 
-@test "P2: sin sed el clean-clone no da PASS" {
+@test "P2: sin sed el clean-clone no da PASS (ruta personal sintética)" {
   tree "$T/t"
-  mkdir -p "$T/t/.claude/profiles/users/zz-fixture"
-  echo '- **Usuario activo**: zz-fixture' >> "$T/t/docs/critical-facts.md"
+  echo 'ruta sintética /home/zzfixture/dato' >> "$T/t/docs/critical-facts.md"
   run env PATH="$(path_without sed)" bash "$GUARD" --clean-clone --root "$T/t"
   [ "$status" -ne 0 ]
   [[ "$output" != *"PASS"* ]]
