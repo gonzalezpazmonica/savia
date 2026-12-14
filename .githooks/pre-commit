@@ -61,4 +61,14 @@ if [ -f "$ROOT/.claude/compliance/runner.sh" ]; then
     fi
 fi
 
+# 3. SE-291: en una rama agent/* con PR abierta no se añade desarrollo nuevo (specs de otro SE, directorios
+# nuevos de código o de tests). Es OpenCode-only en settings.json (Claude Code no tiene evento PreCommit), así
+# que la única vía que cubre a los dos frontends y a la terminal es git. Sale 1 si bloquea; sin `gh` o sin PR no
+# hace nada. Bypass consciente: BRANCH_PROTECTION_BYPASS=1.
+if [ -f "$ROOT/.claude/hooks/pre-commit-no-new-features.sh" ] && [ "${BRANCH_PROTECTION_BYPASS:-0}" != "1" ]; then
+    if ! (cd "$ROOT" && bash .claude/hooks/pre-commit-no-new-features.sh); then
+        rc=1
+    fi
+fi
+
 exit $rc

@@ -87,6 +87,11 @@ HOOKS_DIR="$CLAUDE_PROJECT_DIR/.claude/hooks"
 # 2. Detección de secrets en cambios staged
 "$HOOKS_DIR/stop-quality-gate.sh" < /dev/null
 
+# 3. SE-291: sin desarrollo nuevo en ramas agent/* con PR abierta (sale 1 si bloquea)
+if [ "${BRANCH_PROTECTION_BYPASS:-0}" != "1" ]; then
+  "$HOOKS_DIR/pre-commit-no-new-features.sh" < /dev/null || exit 1
+fi
+
 # Si algún hook falla (exit 2), bloqueamos el commit.
 # Los hooks anteriores solo emiten warnings (exit 0), pero mantenemos la estructura.
 '

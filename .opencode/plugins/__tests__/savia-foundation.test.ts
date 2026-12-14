@@ -5,7 +5,10 @@
 // by their individual *.test.ts files.
 
 import { test, expect } from "bun:test";
-import { SaviaFoundationPlugin } from "../savia-foundation.ts";
+import SaviaFoundation from "../savia-foundation.ts";
+
+// El plugin exporta un objeto por defecto (V1 + V2); el cableado de guards es `server`.
+const SaviaFoundationPlugin = SaviaFoundation.server;
 
 const ctx = {
   project: { name: "test" } as any,
