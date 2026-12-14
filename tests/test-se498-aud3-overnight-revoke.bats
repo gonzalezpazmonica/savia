@@ -82,14 +82,14 @@ _tasks() {
 
 @test "P1-4: halt REVOKED con tarea viva que ignora TERM no acusa STOPPED" {
   mkdir -p "$HOME/.savia/run/overnight-loop"
-  timeout 60 bash -c 'trap "" TERM; while :; do sleep 1; done' &
+  timeout 60 bash -c 'trap "" TERM; while :; do sleep 1; done' >/dev/null 2>&1 3>&- &
   tp=$!
   sleep 0.5
   st="$(LC_ALL=C ps -p "$tp" -o lstart= | sed 's/^ *//;s/ *$//')"
   printf '%s %s\n' "$tp" "$st" > "$HOME/.savia/run/overnight-loop/9999.pid"
   run bash "$ADP" halt 1 REVOKED "x"
+  pkill -KILL -P "$tp" 2>/dev/null || true   # primero el hijo que ignora TERM, luego timeout(1)
   kill -KILL "$tp" 2>/dev/null || true
-  pkill -KILL -P "$tp" 2>/dev/null || true
   echo "$output"
   [[ "$output" == *'"native_state":"RUNNING"'* ]]
 }
