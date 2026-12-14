@@ -25,10 +25,17 @@ def main():
         return 2
     ti = data.get("tool_input") or {}
     path = ti.get("file_path") or ti.get("filePath") or ""
+    if not isinstance(path, str):
+        return 2
+    if not path:
+        # Una herramienta de edición sin ruta evaluable no se da por inocua.
+        return 2 if data.get("tool_name") in ("Edit", "MultiEdit", "Write") else 0
+    if not os.path.isabs(path):
+        path = os.path.join(data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), path)
+    # Se clasifica el destino efectivo: un enlace con otro nombre hacia .gitignore sigue siendo .gitignore.
+    path = os.path.realpath(path)
     if os.path.basename(path) != ".gitignore":
         return 0
-    if not os.path.isabs(path):
-        path = os.path.join(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd(), path)
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             current = fh.read()

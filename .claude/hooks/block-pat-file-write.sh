@@ -7,8 +7,9 @@ set -uo pipefail
 # Ref: CLAUDE.md Rule #1
 
 # ── Master switch ─────────────────────────────────────────────────────────────
-SAVIA_PAT_BLOCK="${SAVIA_PAT_BLOCK:-on}"
-if [[ "$SAVIA_PAT_BLOCK" != "on" ]]; then
+# Solo el valor explícito "off" desactiva la protección; cualquier otro valor (vacío, 0, no, false…)
+# deja el guard activo (fail-closed).
+if [[ "${SAVIA_PAT_BLOCK:-on}" == "off" ]]; then
   exit 0
 fi
 
@@ -31,12 +32,21 @@ else
   if INPUT=$(timeout 3 cat 2>/dev/null); then
     :
   fi
-  if [[ -n "$INPUT" ]] && command -v jq &>/dev/null; then
+  if [[ -n "${INPUT//[[:space:]]/}" ]]; then
+    # Entrada presente: debe ser analizable. Sin jq o con JSON inválido se deniega.
+    if ! command -v jq &>/dev/null; then
+      echo "BLOCK [SPEC-SE-036 Slice 3]: jq no disponible, no se puede evaluar la entrada." >&2
+      exit 2
+    fi
     INPUT_PATH=$(printf '%s' "$INPUT" | jq -r '
       .tool_input.file_path //
       .tool_input.filePath //
       .tool_input.path //
-      empty' 2>/dev/null) || INPUT_PATH=""
+      empty' 2>/dev/null) || {
+      echo "BLOCK [SPEC-SE-036 Slice 3]: entrada del hook no analizable (JSON inválido)." >&2
+      exit 2
+    }
+    HOOK_CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null) || HOOK_CWD=""
   fi
 fi
 
@@ -45,25 +55,28 @@ if [[ -z "$INPUT_PATH" ]]; then
   exit 0
 fi
 
+# ── Canonicalización (AUD3) ───────────────────────────────────────────────────
+# Las excepciones y el gitignore se evalúan sobre el destino REAL: relativo al cwd, sin componentes
+# "..", y con los enlaces simbólicos resueltos. La ruta original solo se usa para el mensaje.
+_canonical() {
+  local p="$1"
+  [[ "$p" == "~"* ]] && p="${HOME}${p#\~}"
+  [[ "$p" == /* ]] || p="${HOOK_CWD:-$PWD}/$p"
+  realpath -m -- "$p" 2>/dev/null
+}
+
 # ── Exceptions: test files and docs are always allowed ───────────────────────
+# Se aplican a componentes completos de la ruta canónica, no a subcadenas (attests/ no es tests/).
 _is_exception() {
   local path="$1"
-  # Normalize
-  local lower
+  local lower base
   lower="$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')"
-  # tests/ directory — any path containing /tests/
-  case "$lower" in
-    *tests/*) return 0 ;;
-    *test-*)  return 0 ;;
-    *.bats)   return 0 ;;
+  base="${lower##*/}"
+  case "/$lower" in
+    */tests/*|*/docs/*) return 0 ;;
   esac
-  # docs/ directory
-  case "$lower" in
-    *docs/*) return 0 ;;
-  esac
-  # scripts/*.bats test files
-  case "$lower" in
-    */scripts/*.bats) return 0 ;;
+  case "$base" in
+    test-*|*.bats) return 0 ;;
   esac
   return 1
 }
@@ -72,12 +85,12 @@ _is_exception() {
 _is_gitignored() {
   local path="$1"
   # Use git check-ignore if available and inside a git repo
+  # Se consulta el repositorio DEL DESTINO (ancestro existente más cercano), no el del cwd.
   if command -v git &>/dev/null; then
-    if git -C "$(dirname "$path" 2>/dev/null || echo .)" check-ignore -q "$path" 2>/dev/null; then
-      return 0
-    fi
-    # Also check common gitignored patterns from workspace root
-    if git check-ignore -q "$path" 2>/dev/null; then
+    local d
+    d="$(dirname "$path")"
+    while [[ ! -d "$d" && "$d" != "/" ]]; do d="$(dirname "$d")"; done
+    if git -C "$d" check-ignore -q "$path" 2>/dev/null; then
       return 0
     fi
   fi
@@ -122,18 +135,29 @@ _is_sensitive_path() {
 
 # ── Main logic ────────────────────────────────────────────────────────────────
 
-# Exception: test/docs paths always allowed
-if _is_exception "$INPUT_PATH"; then
-  exit 0
+REAL_PATH="$(_canonical "$INPUT_PATH")" || REAL_PATH=""
+if [[ -z "$REAL_PATH" ]]; then
+  echo "BLOCK [SPEC-SE-036 Slice 3]: no se pudo resolver la ruta '${INPUT_PATH}'." >&2
+  exit 2
 fi
 
-# Exception: gitignored paths allowed (credentials live there by design)
-if _is_gitignored "$INPUT_PATH"; then
-  exit 0
+# Sensible si lo es la ruta pedida o el destino real (un enlace con nombre inocente no lo oculta).
+_sensitive=0
+if _is_sensitive_path "$REAL_PATH" || _is_sensitive_path "$INPUT_PATH"; then _sensitive=1; fi
+
+if (( _sensitive )); then
+  # Exception: test/docs paths always allowed (sobre el destino real)
+  if _is_exception "$REAL_PATH"; then
+    exit 0
+  fi
+  # Exception: gitignored paths allowed (credentials live there by design)
+  if _is_gitignored "$REAL_PATH"; then
+    exit 0
+  fi
 fi
 
 # Check for sensitive filename patterns
-if _is_sensitive_path "$INPUT_PATH"; then
+if (( _sensitive )); then
   cat >&2 <<EOF
 BLOCK [SPEC-SE-036 Slice 3]: write to sensitive credential path rejected.
   Path  : ${INPUT_PATH}
