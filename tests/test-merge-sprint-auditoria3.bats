@@ -53,6 +53,8 @@ case "$1 $2" in
       api*pulls/*/files*) n=$(sed -E 's|.*/pulls/([0-9]+)/files.*|\1|' <<<"$a"); while IFS= read -r p; do [[ -n "$p" ]] && printf 'M\t%s\t\n' "$p"; done < "$F/$n.files" ;;
       api*protection/required_status_checks*) cat "$F/required" 2>/dev/null ;;
       api*/issues/*/events*) n=$(sed -E 's|.*/issues/([0-9]+)/events.*|\1|' <<<"$a"); cat "$F/$n.reopens" 2>/dev/null || echo 0 ;;
+      api*pulls/*/reviews*) n=$(sed -E 's|.*/pulls/([0-9]+)/reviews.*|\1|' <<<"$a"); [[ ! -f "$F/$n.reviews" ]] || cat "$F/$n.reviews" ;;
+      api*check-runs*'.name,.status,.conclusion'*) printf 'CI\tcompleted\tsuccess\n' ;;   # ci_full (tier 4)
       api*check-runs*)
         if [[ -f "$F/main_ci.json" ]]; then   # filtro --jq REAL del ejecutor sobre check-runs de verdad
           expr=""; prev=""; pag=0; for x in "$@"; do [[ "$prev" == --jq ]] && expr="$x"; [[ "$x" == --paginate ]] && pag=1; prev="$x"; done
@@ -186,7 +188,42 @@ cr() {  # cr <conclusión> → check-run completado con esa conclusión
 }
 
 # ── P2: la procedencia del tercero se conserva en el ledger (no se antepone human: a una referencia de Codex) ──
-@test "A3-P2 la atribución codex: del manifiesto llega intacta al ledger" {
-  run grep -nE '^[[:space:]]*rx\+=\(third_party="human:\$review_id"\)' scripts/merge-sprint.sh
-  [ "$status" -ne 0 ]
+external_approve() {  # recibo de Codex ligado a la cabeza actual (mismo formato que test-merge-sprint.bats)
+  python3 - "$MERGE_SPRINT_HOME" "$1" "$(cat "$FAKE/$1.head")" <<'PY'
+import hashlib,json,os,sys
+root,pr,sha=sys.argv[1],int(sys.argv[2]),sys.argv[3]
+directory=os.path.join(root,"external",f"{pr}-{sha}-test"); os.makedirs(directory,mode=0o700,exist_ok=True); os.chmod(directory,0o700)
+report=os.path.join(directory,"report.json")
+doc={"verdict":"APPROVE","pr":pr,"sha":sha,"p0":0,"p1":0,"p2":0,"p2_blocking":0,"findings":[],"provider":"codex-cli","reviewer":"codex"}
+with open(report,"w") as f: json.dump(doc,f,sort_keys=True)
+os.chmod(report,0o600)
+prompt=os.path.join(directory,"prompt.txt")
+with open(prompt,"w") as f: f.write("frozen prompt\n")
+os.chmod(prompt,0o600)
+entry={"pr":pr,"sha":sha,"verdict":"APPROVE","report":report,"reviewer":"codex","report_sha256":hashlib.sha256(open(report,"rb").read()).hexdigest(),"prompt_sha256":hashlib.sha256(open(prompt,"rb").read()).hexdigest(),"cli_version":"codex-cli 0.1.0","cli_bin":"/bin/false"}
+reg=os.path.join(root,"external.jsonl"); prev="genesis"
+if os.path.exists(reg) and os.path.getsize(reg): prev=hashlib.sha256(open(reg,"rb").read().splitlines(keepends=True)[-1]).hexdigest()
+line=json.dumps(dict(entry,prev=prev),sort_keys=True,separators=(",",":"))+"\n"
+with open(reg,"a") as f: f.write(line)
+PY
+}
+
+@test "A3-P2 la atribución codex: del manifiesto llega intacta al ledger (tier 4 real)" {
+  printf 'allowed_tiers=1,2,3,4\nttl_hours=12\nmax_merges=40\nmax_prs=50\nexternal_bin=/bin/false\n' > "$MERGE_SPRINT_POLICY"
+  mkpr 331 infra/tier4.py; review 331 APPROVE correctness; review 331 APPROVE security
+  external_approve 331
+  run_sprint
+
+  [ "$(paste -sd, "$FAKE/merged")" = "331" ]
+  tp=$(jq -r 'select(.event=="MERGED" and (.pr|tostring)=="331") | .third_party' "$MERGE_SPRINT_HOME/ledger.jsonl")
+  [[ "$tp" == codex:* ]]
+  [[ "$tp" != human:* ]]
+}
+
+# ── Hallazgo 7 (decisión): skipped y neutral en main no son rojos (jobs filtrados por ruta) ──
+@test "A3-7e positivo: check-runs de main en skipped y neutral siguen fusionando" {
+  mkgreen 341 "scripts/d1.sh"; mkgreen 342 "scripts/d2.sh"
+  printf '{"check_runs":[%s,%s,%s]}' "$(cr success)" "$(cr skipped)" "$(cr neutral)" > "$FAKE/main_ci.json"
+  run_sprint
+  [ "$(paste -sd, "$FAKE/merged")" = "341,342" ]
 }
