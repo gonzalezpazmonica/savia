@@ -222,6 +222,7 @@ def validate_frontmatter(
     *,
     expected_slug: str | None = None,
     expected_path_n_level: str | None = None,
+    in_vault: bool | None = None,
 ) -> list[str]:
     """Return list of error strings. Empty list = valid.
 
@@ -282,7 +283,10 @@ def validate_frontmatter(
 
     # SPEC-128: N1 cannot live inside any project vault (vault is N2-N4b only).
     # When expected_slug is set (path-derived), the file is inside a vault.
-    if conf == "N1" and expected_slug is not None:
+    # La pertenencia al vault no depende de que se haya podido inferir un proyecto.
+    if in_vault is None:
+        in_vault = expected_slug is not None
+    if conf == "N1" and in_vault:
         errors.append(
             "confidentiality `N1` is not allowed inside a project vault "
             "(vault holds only N2-N4b; N1 belongs in the public workspace)"
@@ -387,7 +391,16 @@ def infer_slug_from_path(path: str) -> str | None:
     m = re.search(r"(?:^|/)tenants/([a-z0-9][\w-]*)(?:/|$)", norm)
     if m:
         return m.group(1)
+    m = re.search(r"(?:^|/)projects/([a-z0-9][\w-]*)/vault(?:/|$)", norm)
+    if m:
+        return m.group(1)
     return None
+
+
+def path_in_project_vault(path: str) -> bool:
+    """La ruta cae dentro de un vault de proyecto (cualquiera de las dos estructuras)."""
+    norm = path.replace("\\", "/")
+    return bool(re.search(r"(?:^|/)projects/[^/]+/(?:.*/)?vault(?:/|$)", norm))
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -424,6 +437,8 @@ def _cmd_check(args: argparse.Namespace) -> int:
         fm,
         expected_slug=expected_slug,
         expected_path_n_level=expected_n_level,
+        in_vault=bool(path_for_inference and path_in_project_vault(path_for_inference))
+        or expected_slug is not None,
     )
 
     if args.json:
