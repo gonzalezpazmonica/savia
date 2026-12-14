@@ -208,3 +208,25 @@ PY
   resolve mail_url "https://user:pw@outlook.office365.com/mail"
   [ "$status" -eq 7 ]
 }
+
+# Hallazgo Codex PR 1809: el navegador normaliza el host (WHATWG) y el guard no.
+
+@test "mail_url con octetos IPv4 codificados en porcentaje se rechaza" {
+  resolve mail_url "https://%31%32%37.0.0.1/"
+  [ "$status" -eq 7 ]
+}
+
+@test "mail_url con host entero decimal se rechaza" {
+  resolve mail_url "https://2130706433/"
+  [ "$status" -eq 7 ]
+}
+
+@test "mail_url con host IPv4 hexadecimal se rechaza" {
+  resolve mail_url "https://0x7f.0.0.1/"
+  [ "$status" -eq 7 ]
+}
+
+@test "mail_url con dígitos de ancho completo se rechaza" {
+  resolve mail_url "https://１２７.0.0.1/"
+  [ "$status" -eq 7 ]
+}
