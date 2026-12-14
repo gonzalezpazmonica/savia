@@ -32,7 +32,7 @@ setup() { setup_control; }
   run sc check --executor b
   [ "$status" -eq 6 ]
   [[ "$output" == *REVOKED* ]]
-  [[ "$output" != *STALE_STATE* ]]
+  grep -q '"op":"STALE_STATE"' "$SAVIA_CONTROL_DIR/control.jsonl"
   ls "$SAVIA_CONTROL_DIR" | grep -q 'state.json.stale-'
 }
 

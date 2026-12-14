@@ -66,6 +66,12 @@ setup() {
   [ "$output" = "OK" ]
 }
 
+@test "fail-closed: operator-grant.sh con exit fuera de contrato (127, 126, señal) -> incompleto, no «no vigente»" {
+  run $X check-error
+  [ "$status" -eq 0 ]
+  [ "$output" = "OK" ]
+}
+
 @test "fail-closed: un grant ilegible se registra, el resto se evalúa y la pasada sale con exit 2" {
   run $X corrupt-grant
   [ "$status" -eq 0 ]
