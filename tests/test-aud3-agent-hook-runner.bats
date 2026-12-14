@@ -165,14 +165,17 @@ PY
   echo "$output" | python3 -c 'import sys,json; l=[x for x in sys.stdin.read().splitlines() if x.startswith("{")][0]; assert json.loads(l)["reason"].startswith("rm")'
 }
 
-@test "P2: el nombre de agente hostil no rompe el JSONL" {
+@test "P2: el nombre de agente hostil se rechaza y no rompe el JSONL" {
   export SAVIA_AGENT_HOOK_FAIL_OPEN=true
   run bash "$SCRIPT" --agent 'a"b' --event "$EVENT"
-  python3 - "$T/output/agent-hook-decisions.jsonl" <<'PY'
+  [ "$status" -eq 1 ]
+  if [ -f "$T/output/agent-hook-decisions.jsonl" ]; then
+    python3 - "$T/output/agent-hook-decisions.jsonl" <<'PY'
 import json, sys
 for l in open(sys.argv[1]).read().splitlines():
     json.loads(l)
 PY
+  fi
 }
 
 @test "P2: si el registro no se puede escribir, el modo estricto deniega" {

@@ -5,7 +5,12 @@
 set -uo pipefail
 
 TIMEOUT=${SAVIA_AGENT_HOOK_TIMEOUT:-30}
-FAIL_OPEN=${SAVIA_AGENT_HOOK_FAIL_OPEN:-true}
+# Política de fallo: dos grafías (AC5 usa FAILOPEN, la implementación original FAIL_OPEN).
+# Solo se abre si todas las definidas valen "true"; si discrepan gana la estricta.
+FAIL_OPEN=true
+for _v in "${SAVIA_AGENT_HOOK_FAILOPEN:-true}" "${SAVIA_AGENT_HOOK_FAIL_OPEN:-true}"; do
+  [[ "$_v" == "true" ]] || FAIL_OPEN=false
+done
 LOG_FILE="${PROJECT_ROOT:-$(pwd)}/output/agent-hook-decisions.jsonl"
 
 # ── Argument parsing ────────────────────────────────────────────────────────
@@ -26,17 +31,20 @@ usage() {
   echo "Env vars:" >&2
   echo "  SAVIA_AGENT_HOOK_TIMEOUT    Seconds before timeout (default: 30)" >&2
   echo "  SAVIA_AGENT_HOOK_FAIL_OPEN  true=allow on failure (default: true)" >&2
+  echo "  SAVIA_AGENT_HOOK_FAILOPEN   same, AC5 spelling; if both set and differ, strict wins" >&2
   exit 1
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --agent)
-      AGENT_NAME="${2:-}"
+      if [[ $# -lt 2 ]]; then echo "ERROR: --agent requires a value" >&2; exit 1; fi
+      AGENT_NAME="$2"
       shift 2
       ;;
     --event)
-      EVENT_JSON="${2:-}"
+      if [[ $# -lt 2 ]]; then echo "ERROR: --event requires a value" >&2; exit 1; fi
+      EVENT_JSON="$2"
       shift 2
       ;;
     --dry-run)
@@ -111,38 +119,42 @@ if [[ -z "$EVENT_JSON" ]]; then
   usage
 fi
 
-# Validate JSON is parseable
-if command -v python3 >/dev/null 2>&1; then
-  if ! python3 -c "import json, sys; json.loads(sys.argv[1])" "$EVENT_JSON" 2>/dev/null; then
-    echo "ERROR: --event value is not valid JSON: $EVENT_JSON" >&2
-    exit 1
-  fi
+# Validar estructura: objeto JSON con herramienta (tool|tool_name) e entrada (input|tool_input|command)
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "ERROR: python3 is required to validate the event" >&2
+  exit 1
+fi
+if ! python3 -c "
+import json, sys
+e = json.loads(sys.argv[1])
+if not isinstance(e, dict): sys.exit(1)
+t = e.get('tool', e.get('tool_name'))
+if not isinstance(t, str) or not t.strip(): sys.exit(1)
+if not any(k in e for k in ('input', 'tool_input', 'command')): sys.exit(1)
+" "$EVENT_JSON" 2>/dev/null; then
+  echo "ERROR: --event must be a JSON object with a tool name and an input (not valid JSON or missing fields): $EVENT_JSON" >&2
+  exit 1
+fi
+
+# El nombre del agente es un identificador, nunca una ruta
+if ! [[ "$AGENT_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "$AGENT_NAME" == *..* ]]; then
+  echo "ERROR: invalid agent name: $AGENT_NAME" >&2
+  exit 1
 fi
 
 # ── Extract event fields ─────────────────────────────────────────────────────
 
-TOOL_NAME=""
-TOOL_INPUT=""
-
-if command -v python3 >/dev/null 2>&1; then
-  TOOL_NAME=$(python3 -c "
+TOOL_NAME=$(python3 -c "
 import json, sys
-try:
-    e = json.loads(sys.argv[1])
-    print(e.get('tool', e.get('tool_name', '')) )
-except:
-    print('')
+e = json.loads(sys.argv[1])
+print(e.get('tool', e.get('tool_name', '')))
 " "$EVENT_JSON" 2>/dev/null)
-  TOOL_INPUT=$(python3 -c "
+TOOL_INPUT=$(python3 -c "
 import json, sys
-try:
-    e = json.loads(sys.argv[1])
-    inp = e.get('input', e.get('tool_input', e.get('command', '')))
-    print(inp if isinstance(inp, str) else json.dumps(inp))
-except:
-    print('')
+e = json.loads(sys.argv[1])
+inp = e.get('input', e.get('tool_input', e.get('command', '')))
+print(inp if isinstance(inp, str) else json.dumps(inp))
 " "$EVENT_JSON" 2>/dev/null)
-fi
 
 TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 START_MS=$(date +%s%3N 2>/dev/null || echo "0")
@@ -163,11 +175,33 @@ _emit_decision() {
   end_ms=$(date +%s%3N 2>/dev/null || echo "0")
   local duration_ms=$(( end_ms - START_MS ))
 
-  echo "{\"decision\":\"$decision\",\"reason\":\"$reason\",\"agent\":\"$AGENT_NAME\",\"timestamp\":\"$TIMESTAMP\"}"
-
-  # Log to output file
-  mkdir -p "$(dirname "$LOG_FILE")"
-  echo "{\"timestamp\":\"$TIMESTAMP\",\"agent\":\"$AGENT_NAME\",\"tool\":\"$TOOL_NAME\",\"decision\":\"$decision\",\"reason\":\"$reason\",\"duration_ms\":$duration_ms}" >> "$LOG_FILE"
+  mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || true
+  # Serializa con json.dumps (comillas, barras, saltos) y comprueba la escritura del registro
+  local out
+  out=$(python3 -c "
+import json, sys
+dec, reason, agent, ts, tool, dur, log = sys.argv[1:8]
+print(json.dumps({'decision': dec, 'reason': reason, 'agent': agent, 'timestamp': ts}, ensure_ascii=False, separators=(',', ':')))
+rec = json.dumps({'timestamp': ts, 'agent': agent, 'tool': tool, 'decision': dec, 'reason': reason, 'duration_ms': int(dur)}, ensure_ascii=False, separators=(',', ':'))
+try:
+    with open(log, 'a', encoding='utf-8') as f:
+        f.write(rec + '\\n')
+except OSError as e:
+    print('LOG_ERROR', file=sys.stderr)
+    sys.exit(3)
+" "$decision" "$reason" "$AGENT_NAME" "$TIMESTAMP" "$TOOL_NAME" "$duration_ms" "$LOG_FILE" 2>/dev/null)
+  local rc=$?
+  if [[ $rc -eq 3 ]]; then
+    echo "ERROR: cannot write decision log $LOG_FILE" >&2
+    if [[ "$FAIL_OPEN" != "true" ]]; then
+      python3 -c "
+import json, sys
+print(json.dumps({'decision': 'deny', 'reason': 'decision_log_unwritable', 'agent': sys.argv[1], 'timestamp': sys.argv[2]}, separators=(',', ':')))
+" "$AGENT_NAME" "$TIMESTAMP"
+      exit 2
+    fi
+  fi
+  echo "$out"
 }
 
 # Try to invoke agent via opencode or claude
@@ -204,11 +238,29 @@ if [[ -z "$INVOKE_CMD" ]]; then
   fi
 fi
 
+# Instrucciones del agente solicitado (su definición): hacen que el prompt dependa de su identidad
+AGENT_INSTRUCTIONS="$(cat "$AGENT_FILE" 2>/dev/null)"
+if [[ -z "$AGENT_INSTRUCTIONS" ]]; then
+  echo "WARN: agent '$AGENT_NAME' definition is empty or unreadable" >&2
+  if [[ "$FAIL_OPEN" == "true" ]]; then
+    _emit_decision "allow" "agent_definition_unreadable_fail_open"
+    exit 0
+  else
+    _emit_decision "deny" "agent_definition_unreadable_fail_closed"
+    exit 2
+  fi
+fi
+
 # Build prompt for agent
-AGENT_PROMPT="You are a security hook gate agent (SE-202).
+AGENT_PROMPT="You are the hook gate agent '$AGENT_NAME' (SE-202). Follow ONLY the instructions of this agent definition:
+
+<agent-definition name=\"$AGENT_NAME\">
+$AGENT_INSTRUCTIONS
+</agent-definition>
+
 Evaluate the following tool event and respond ONLY with JSON.
 
-Response format: {\"decision\": \"allow\" or \"deny\", \"reason\": \"brief explanation\"}
+Response format: {\"decision\": \"allow\" or \"deny\", \"reason\": \"brief explanation\", \"agent\": \"$AGENT_NAME\"}
 
 Event JSON:
 $EVENT_JSON
@@ -229,15 +281,15 @@ if [[ "$INVOKE_CMD" == "opencode" ]]; then
   # `run` is non-interactive by default in OpenCode 1 (`--interactive` is opt-in) and in 2; neither knows
   # `--no-interactive`. In 2, `run` talks to the per-user background service unless `--standalone` is given,
   # which would share session, database and credentials with every other project: use a private server.
-  OC_RUN_ARGS=(run)
-  if opencode run --help 2>&1 | grep -q -- '--standalone'; then OC_RUN_ARGS+=(--standalone); fi
+  OC_RUN_ARGS=(run --agent "$AGENT_NAME")
+  if timeout "$TIMEOUT" opencode run --help 2>&1 | grep -q -- '--standalone'; then OC_RUN_ARGS+=(--standalone); fi
   RAW_RESPONSE=$(timeout "$TIMEOUT" opencode "${OC_RUN_ARGS[@]}" "$AGENT_PROMPT" 2>/dev/null) || INVOKE_EXIT=$?
 elif [[ "$INVOKE_CMD" == "claude" ]]; then
   RAW_RESPONSE=$(timeout "$TIMEOUT" claude -p "$AGENT_PROMPT" 2>/dev/null) || INVOKE_EXIT=$?
 fi
 
-# Timeout or error
-if [[ $INVOKE_EXIT -eq 124 ]] || [[ $INVOKE_EXIT -ne 0 && -z "$RAW_RESPONSE" ]]; then
+# Cualquier fallo de la CLI (timeout, código distinto de cero) aplica la política de fallo
+if [[ $INVOKE_EXIT -ne 0 ]]; then
   echo "WARN: agent '$AGENT_NAME' timed out or failed (exit $INVOKE_EXIT), FAIL_OPEN=$FAIL_OPEN" >&2
   if [[ "$FAIL_OPEN" == "true" ]]; then
     _emit_decision "allow" "agent_timeout_fail_open"
@@ -248,43 +300,56 @@ if [[ $INVOKE_EXIT -eq 124 ]] || [[ $INVOKE_EXIT -ne 0 && -z "$RAW_RESPONSE" ]];
   fi
 fi
 
-# Parse JSON response from agent
-if command -v python3 >/dev/null 2>&1; then
-  PARSED=$(python3 -c "
-import json, sys, re
-
-raw = sys.argv[1]
-# Try to extract JSON object from response
-m = re.search(r'\{[^{}]*\"decision\"[^{}]*\}', raw, re.DOTALL)
-if m:
+# Parse JSON response: exige una decisión válida (allow|deny). Un allow exige además la identidad del agente.
+# Salida: primera línea = decision|ERROR ; resto = motivo (una línea).
+PARSED=$(python3 -c "
+import json, sys
+raw, agent = sys.argv[1], sys.argv[2]
+dec = None
+dec_agent = None
+reason = ''
+conflict = False
+dcd = json.JSONDecoder()
+i = 0
+while True:
+    j = raw.find('{', i)
+    if j < 0:
+        break
     try:
-        obj = json.loads(m.group())
-        d = obj.get('decision', 'allow').lower().strip()
-        r = obj.get('reason', 'agent_response')
-        # Normalize
+        obj, end = dcd.raw_decode(raw, j)
+    except ValueError:
+        i = j + 1
+        continue
+    i = end
+    if isinstance(obj, dict) and 'decision' in obj:
+        d = str(obj.get('decision', '')).lower().strip()
         if d not in ('allow', 'deny'):
-            d = 'allow'
-        print(d + '||' + r)
-        sys.exit(0)
-    except:
-        pass
-# Fallback: check for deny keyword
-if re.search(r'\bdeny\b', raw, re.IGNORECASE):
-    print('deny||agent_denied')
-else:
-    print('allow||agent_allowed')
-" "$RAW_RESPONSE" 2>/dev/null)
+            print('ERROR\nagent_response_invalid_decision'); sys.exit(0)
+        if dec is not None and dec != d:
+            conflict = True
+        if dec is None or d == 'deny':
+            dec, dec_agent, reason = d, obj.get('agent'), str(obj.get('reason', 'agent_response'))
+if dec is None:
+    print('ERROR\nagent_response_unparseable'); sys.exit(0)
+if conflict:
+    dec, reason = 'deny', 'agent_response_conflicting_decisions'
+if dec == 'allow' and dec_agent != agent:
+    print('ERROR\nagent_identity_mismatch'); sys.exit(0)
+print(dec)
+print(' '.join(reason.split())[:300])
+" "$RAW_RESPONSE" "$AGENT_NAME" 2>/dev/null)
 
-  DECISION="${PARSED%%||*}"
-  REASON="${PARSED##*||}"
-else
-  # No python3 — simple grep fallback
-  if echo "$RAW_RESPONSE" | grep -qi '"decision".*"deny"\|deny'; then
-    DECISION="deny"
-    REASON="agent_denied"
+DECISION="$(printf '%s\n' "$PARSED" | sed -n '1p')"
+REASON="$(printf '%s\n' "$PARSED" | sed -n '2p')"
+
+if [[ "$DECISION" != "allow" && "$DECISION" != "deny" ]]; then
+  echo "WARN: agent '$AGENT_NAME' returned an unusable response (${REASON:-no_parse}), FAIL_OPEN=$FAIL_OPEN" >&2
+  if [[ "$FAIL_OPEN" == "true" ]]; then
+    _emit_decision "allow" "${REASON:-agent_response_unparseable}_fail_open"
+    exit 0
   else
-    DECISION="allow"
-    REASON="agent_allowed"
+    _emit_decision "deny" "${REASON:-agent_response_unparseable}_fail_closed"
+    exit 2
   fi
 fi
 
