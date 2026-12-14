@@ -101,28 +101,51 @@ do_sync() {
 
   log_info "Syncing company repo..."
 
+  local failed=0
+
+  # Fetch all branches: without a fresh view nothing is scanned or pushed
+  git -C "$local_path" fetch origin 2>/dev/null || {
+    log_error "Could not fetch from origin: sync aborted"
+    return 1
+  }
+
+  # Process pending messages from exchange branch
+  if [ -f "$SCRIPTS_DIR/savia-branch.sh" ]; then
+    local msg_count
+    if msg_count=$(bash "$SCRIPTS_DIR/savia-branch.sh" fetch-messages "$local_path" "$handle" 2>/dev/null); then
+      [[ "$msg_count" =~ ^[0-9]+$ ]] || msg_count=0
+      [ "$msg_count" -gt 0 ] && log_ok "Fetched $msg_count pending message(s)"
+    else
+      log_error "Pending messages could not be delivered"
+      failed=1
+    fi
+  fi
+
+  # Commit to publish: fixed ONCE; the privacy check analyses exactly that
+  # commit (and every commit not yet on origin) and the push sends that same
+  # SHA, so what is published is what was checked.
+  local sha=""
+  sha=$(git -C "$local_path" rev-parse -q --verify "refs/heads/user/$handle^{commit}" 2>/dev/null) || sha=""
+
   # Privacy check before push (check user branch only)
   if [ -f "$SCRIPTS_DIR/privacy-check-company.sh" ]; then
-    bash "$SCRIPTS_DIR/privacy-check-company.sh" "$local_path" "$handle" || {
+    bash "$SCRIPTS_DIR/privacy-check-company.sh" "$local_path" "$handle" ${sha:+"$sha"} || {
       log_error "Privacy check failed. Fix violations before syncing."
       return 1
     }
   fi
 
-  # Fetch all branches
-  git -C "$local_path" fetch origin 2>/dev/null || true
-
-  # Process pending messages from exchange branch
-  if [ -f "$SCRIPTS_DIR/savia-branch.sh" ]; then
-    local msg_count
-    msg_count=$(bash "$SCRIPTS_DIR/savia-branch.sh" fetch-messages "$local_path" "$handle" 2>/dev/null || echo "0")
-    [ "$msg_count" -gt 0 ] && log_ok "Fetched $msg_count pending message(s)"
+  # Push user/{handle} branch changes
+  if [ -n "$sha" ]; then
+    git -C "$local_path" push origin "$sha:refs/heads/user/$handle" 2>/dev/null || {
+      log_error "Could not push user/$handle branch (check permissions)"
+      failed=1
+    }
   fi
 
-  # Push user/{handle} branch changes
-  git -C "$local_path" push origin "user/$handle" 2>/dev/null || {
-    log_warn "Could not push user/$handle branch (check permissions)"
-  }
-
+  if [ "$failed" -ne 0 ]; then
+    log_error "Sync incomplete: see the errors above"
+    return 1
+  fi
   log_ok "Sync complete"
 }
