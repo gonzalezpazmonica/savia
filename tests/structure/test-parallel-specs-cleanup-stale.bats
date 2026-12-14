@@ -123,7 +123,7 @@ backdate_hours() {
 
 @test "cleanup: respects active worker pidfile" {
   make_worktree busy
-  echo $$ > "$WT_DIR/busy/.parallel-spec-running.pid"
+  echo $$ > "$(git -C "$WT_DIR/busy" rev-parse --absolute-git-dir)/parallel-spec-running.pid"
   backdate_hours "$WT_DIR/busy" 48
   run bash "$SCRIPT" list
   [ "$status" -eq 0 ]
@@ -190,4 +190,37 @@ backdate_hours() {
 
 @test "safety: cleanup-stale.sh has path traversal guard" {
   grep -qE 'path outside WORKTREES_DIR' "$SCRIPT"
+}
+
+@test "cleanup: symlink inside WORKTREES_DIR to an outside worktree is refused" {
+  local outside; outside=$(mktemp -d)
+  git -C "$REPO" worktree add -q -b agent/outside "$outside/wt" main
+  backdate_hours "$outside/wt" 48
+  ln -s "$outside/wt" "$WT_DIR/link"
+  touch -h -d "48 hours ago" "$WT_DIR/link"
+  run bash "$SCRIPT" prune --confirm
+  [ "$status" -eq 0 ]
+  [ -d "$outside/wt" ]
+  [ -e "$WT_DIR/link" ]
+}
+
+@test "cleanup: without a process table prune fails closed (nothing removed)" {
+  make_worktree noproc
+  backdate_hours "$WT_DIR/noproc" 48
+  PARALLEL_PROC_DIR="$REPO/no-such-proc" run bash "$SCRIPT" prune --confirm
+  [ "$status" -eq 0 ]
+  [ -d "$WT_DIR/noproc" ]
+  PARALLEL_PROC_DIR="$REPO/no-such-proc" run bash "$SCRIPT" list
+  [[ "$output" == *"process table unavailable"* ]]
+}
+
+@test "cleanup: worktree with a live process in it is kept (no pidfile needed)" {
+  make_worktree busy
+  backdate_hours "$WT_DIR/busy" 48
+  (cd "$WT_DIR/busy" && exec sleep 30) &
+  local spid=$!
+  sleep 0.3
+  run bash "$SCRIPT" prune --confirm
+  kill "$spid" 2>/dev/null || true
+  [ -d "$WT_DIR/busy" ]
 }

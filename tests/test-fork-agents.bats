@@ -167,3 +167,13 @@ teardown() {
 @test "coverage: script supports --suffixes argument" {
   grep -q -- "--suffixes" "$SCRIPT"
 }
+
+@test "fork-agents: missing claude CLI is a failure, not a success" {
+  printf 'prefix\n' > "$PREFIX_FILE"
+  echo "one" > "$SUFFIXES_DIR/one.txt"
+  echo "two" > "$SUFFIXES_DIR/two.txt"
+  # PATH de sistema sin claude (vive en ~/.local/bin)
+  PATH=/usr/bin:/bin run bash "$SCRIPT" --prefix "$PREFIX_FILE" --suffixes "$SUFFIXES_DIR" --output "$TMPDIR_FA/out-nuevo" --model claude-sonnet-5-5
+  [ "$status" -ne 0 ]
+  ! grep -q '"exit":0' "$TMPDIR_FA/out-nuevo/metrics.jsonl"
+}
