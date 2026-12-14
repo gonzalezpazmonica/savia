@@ -105,8 +105,8 @@ EOF
 #   roles:
 #     <role>:
 #       inherits: <name>
-#       commands: [a, b, c]
-#       members: [x, y]
+#       commands: [a, b, c]      (también en forma multilínea: "- a" por línea,
+#       members: [x, y]         que es la que escribe tenant-create.sh)
 #       gates: [g1]
 # Emits lines on stdout: "role|inherits|commands_csv|members_csv"
 parse_yaml() {
@@ -121,21 +121,29 @@ parse_yaml() {
     in_roles && /^  [A-Za-z_][A-Za-z0-9_-]*:/ {
       if (role != "") print role "|" inh "|" cmds "|" mems
       role=$1; sub(/:$/,"",role)
-      inh=""; cmds=""; mems=""
+      inh=""; cmds=""; mems=""; lst=""
       next
     }
+    in_roles && /^      +- / && lst != "" {
+      item=$0; sub(/^[ \t]*-[ \t]*/,"",item); item=trim(item); gsub(/"/,"",item); gsub(/'\''/,"",item)
+      if (item == "") next
+      if (lst == "c") cmds = (cmds == "" ? item : cmds ", " item)
+      else mems = (mems == "" ? item : mems ", " item)
+      next
+    }
+    in_roles && /^    [A-Za-z_]/ { lst="" }
     in_roles && /^    inherits:/ {
       inh=trim($0); sub(/^inherits:[ \t]*/,"",inh); gsub(/"/,"",inh); gsub(/'\''/,"",inh)
       next
     }
     in_roles && /^    commands:/ {
       line=$0; sub(/^[ \t]*commands:[ \t]*/,"",line)
-      cmds=extract_list(line)
+      cmds=extract_list(line); lst = (line == "" ? "c" : "")
       next
     }
     in_roles && /^    members:/ {
       line=$0; sub(/^[ \t]*members:[ \t]*/,"",line)
-      mems=extract_list(line)
+      mems=extract_list(line); lst = (line == "" ? "m" : "")
       next
     }
     in_roles && /^[A-Za-z]/ && !/^roles:/ { in_roles=0 }
@@ -159,7 +167,10 @@ rewrite_members() {
     {
       if ($0 ~ "^  "role":$") { inrole=1; print; next }
       if (inrole && $0 ~ /^  [A-Za-z_][A-Za-z0-9_-]*:$/ && $0 !~ "^  "role":$") { inrole=0 }
-      if (inrole && $0 ~ /^    members:/) { print "    members: " out; next }
+      if (inrole && $0 ~ /^    members:/) { print "    members: " out; skip=1; next }
+      # lista multilínea previa: sus "- x" ya van dentro de la lista en línea
+      if (inrole && skip && $0 ~ /^      +- /) next
+      skip=0
       print
     }
   ' "$RBAC_FILE" > "$tmp" || { rm -f "$tmp"; return 1; }
@@ -188,6 +199,18 @@ get_members() {
   parse_yaml "$RBAC_FILE" | awk -F'|' -v r="$role" '$1==r {print $4}' | tr ',' ' ' | tr -s ' '
 }
 
+# Relee el fichero tras escribir: si el cambio no quedó reflejado (rol inexistente, esquema que el
+# gestor no sabe editar) no se da por hecho. Fail-closed: exit 1 con el motivo.
+verify_member() {
+  local role="$1" user="$2" want="$3" m found=0
+  for m in $(get_members "$role"); do [[ "$m" == "$user" ]] && found=1; done
+  if { [[ "$want" == present && $found -eq 1 ]] || [[ "$want" == absent && $found -eq 0 ]]; }; then
+    return 0
+  fi
+  echo "rbac-manager: no se pudo verificar el cambio de '$user' en el rol '$role' (¿rol inexistente o esquema no editable?)" >&2
+  return 1
+}
+
 cmd_grant() {
   local role="$1" user="$2"
   ensure_file
@@ -198,7 +221,8 @@ cmd_grant() {
     [[ "$m" == "$user" ]] && return 0
   done
   local updated="$current $user"
-  rewrite_members "$role" "$updated"
+  rewrite_members "$role" "$updated" || return 1
+  verify_member "$role" "$user" present
 }
 
 cmd_revoke() {
@@ -210,7 +234,8 @@ cmd_revoke() {
     [[ "$m" == "$user" ]] && continue
     new="$new $m"
   done
-  rewrite_members "$role" "$new"
+  rewrite_members "$role" "$new" || return 1
+  verify_member "$role" "$user" absent
 }
 
 cmd_list() {
