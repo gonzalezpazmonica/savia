@@ -587,11 +587,15 @@ def _verificar(pol, espejo, commit, tipo, esperado, ahora, contenidos, libro, co
         # R2.8: libro de consumidos (comprobar → anotar; la acción va después).
         if tipo != "savia-delegacion" and libro.usado(art["nonce"], unidad):
             raise no_vigente("R2.8", f"unidad ya consumida: {unidad}")
+        # R2.7: todo 'ahora' aceptado (con o sin consumo) sube el suelo monótono.
+        nuevo = {"punta": punta, "suelo": fmt_fecha(max(suelo, ahora))}
+        # El estado se escribe antes de anotar: un consumidos.jsonl sin estado.json solo
+        # puede ser un libro mutilado, nunca el rastro de una caída entre los dos pasos.
+        libro.guardar(nuevo)
         if consumir and tipo != "savia-delegacion":
             libro.anotar({"nonce": art["nonce"], "unidad": unidad, "commit": m,
                           "tipo": tipo, "ahora": fmt_fecha(ahora)})
-        # R2.7: todo 'ahora' aceptado (con o sin consumo) sube el suelo monótono.
-        libro.guardar({"punta": punta, "suelo": fmt_fecha(max(suelo, ahora))})
+            libro.guardar(nuevo)
         return {"veredicto": "APROBADO", "codigo": APROBADO, "commit": m, "unidad": unidad,
                 "nonce": art["nonce"], "via": f"github:{m[:12]}", "consumido": consumir}
     finally:

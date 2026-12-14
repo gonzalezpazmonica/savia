@@ -241,6 +241,8 @@ class AC12bRecibo(Base):
         pet = self.peticion()
         self.aprobar_pet(pet)
         os.makedirs(self.cfg["libro"], exist_ok=True)
+        with open(os.path.join(self.cfg["libro"], "estado.json"), "w") as f:
+            f.write('{"consumidos": 0}')   # libro con estado: aísla la anomalía del nonce
         with open(os.path.join(self.cfg["libro"], "consumidos.jsonl"), "w") as f:
             f.write(json.dumps({"nonce": pet["artefacto"]["nonce"], "unidad": "politica@" + "f" * 64}) + "\n")
         self.assertCodigo(self.v(pet), mp.MANIPULADO)
@@ -330,6 +332,8 @@ class AC12bRecibo(Base):
         pet = self.peticion()
         self.aprobar_pet(pet)
         os.makedirs(self.cfg["libro"], exist_ok=True)
+        with open(os.path.join(self.cfg["libro"], "estado.json"), "w") as f:
+            f.write('{"consumidos": 0}')   # el flujo real escribe el estado antes de anotar
         with open(os.path.join(self.cfg["libro"], "consumidos.jsonl"), "w") as f:
             f.write(json.dumps({"nonce": pet["artefacto"]["nonce"],
                                 "unidad": "politica@" + mp.digest(self.pol_obj)}) + "\n")

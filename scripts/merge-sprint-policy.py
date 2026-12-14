@@ -719,9 +719,16 @@ def delegation_state(config_path, target_repo, synchronize=False):
         if result.get("codigo")!=ar.APROBADO:
             raise Rechazada(f"recibo no verificable {path}: {result.get('motivo',result)}")
         events.append({"objeto":obj,"commit":result["commit"],"path":path,"present":present})
-    latest=events[0]; obj=latest["objeto"]
-    if obj.get("accion")!="grant":
-        raise Rechazada(f"delegación revocada por {obj.get('id')}")
+    # AC-D3: la delegación evaluada es la última concesión; solo la revoca un recibo
+    # posterior (más reciente en el registro) que identifica SU id. Una revocación de
+    # otra delegación no cuenta. Sin retroceder a una concesión anterior (fail-closed).
+    idx=next((i for i,e in enumerate(events) if e["objeto"].get("accion")=="grant"),None)
+    if idx is None:
+        raise Rechazada("sin delegación concedida: solo hay revocaciones")
+    latest=events[idx]; obj=latest["objeto"]
+    for posterior in events[:idx]:
+        if posterior["objeto"].get("accion")=="revoke" and posterior["objeto"].get("delegacion_id")==obj.get("id"):
+            raise Rechazada(f"delegación revocada por {posterior['objeto'].get('id')}")
     if not latest["present"]:
         raise Rechazada(f"recibo de delegación retirado: {latest['path']}")
     if target_repo not in obj["repos"]:
