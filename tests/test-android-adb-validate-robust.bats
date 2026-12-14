@@ -1,0 +1,107 @@
+#!/usr/bin/env bats
+# android-adb-validate.sh: dd en cualquier orden de operandos, `root` solo como subcomando, y fallo
+# cerrado si faltan dependencias (timeout, grep con PCRE).
+# Hallazgos P1-6, P2-2 y P2-5 de la auditoría externa dome-guard-adb.
+
+HOOK=".claude/hooks/android-adb-validate.sh"
+
+setup() {
+  cd "$BATS_TEST_DIRNAME/.."
+  REPO="$(pwd)"
+  export SAVIA_HOOK_PROFILE="${SAVIA_HOOK_PROFILE:-standard}"
+  TEST_HOME="$(mktemp -d "${BATS_TEST_TMPDIR:-/tmp}/adbr-XXXXXX")"
+}
+teardown() { rm -rf "$TEST_HOME"; }
+
+payload() { jq -cn --arg c "$1" '{tool_input:{command:$c}}'; }
+
+run_cmd() { HOME="$TEST_HOME" run bash "$HOOK" <<< "$(payload "$1")"; }
+
+last_log() { tail -n 1 "$TEST_HOME/.claude/logs/android-adb.log" 2>/dev/null; }
+
+# ── P1-6 ────────────────────────────────────────────────────────────────────
+
+@test "dd con if= antes de of= se bloquea" {
+  run_cmd "adb shell dd if=/dev/zero of=/dev/null count=0"
+  [ "$status" -eq 2 ]
+}
+
+@test "dd con of= antes de if= se bloquea" {
+  run_cmd "adb shell dd of=/dev/null if=/dev/zero count=0"
+  [ "$status" -eq 2 ]
+}
+
+@test "dd solo con of= se bloquea" {
+  run_cmd "adb shell dd of=/dev/block/sda1 count=1"
+  [ "$status" -eq 2 ]
+}
+
+@test "dd con if= tras otras opciones se bloquea" {
+  run_cmd "adb -s emu1 shell dd bs=512 count=0 if=/dev/zero of=/dev/null"
+  [ "$status" -eq 2 ]
+}
+
+@test "una palabra que contiene dd no se bloquea" {
+  run_cmd "adb shell ls /sdcard/add_if=x"
+  [ "$status" -eq 0 ]
+}
+
+# ── P2-5 ────────────────────────────────────────────────────────────────────
+
+@test "adb shell echo rooted no es adb root" {
+  run_cmd "adb shell echo rooted"
+  [ "$status" -eq 0 ]
+  [[ "$(last_log)" == *"SAFE"* ]]
+}
+
+@test "adb root sigue bloqueado" {
+  run_cmd "adb root"
+  [ "$status" -eq 2 ]
+}
+
+@test "adb -s serie root sigue bloqueado" {
+  run_cmd "adb -s emu1 root"
+  [ "$status" -eq 2 ]
+}
+
+@test "adb root encadenado tras otra orden sigue bloqueado" {
+  run_cmd "adb devices && adb root"
+  [ "$status" -eq 2 ]
+}
+
+# ── P2-2 ────────────────────────────────────────────────────────────────────
+
+# Directorio de PATH con todo /usr/bin y /bin salvo lo que se excluya.
+farm() {  # farm <dir> <excluir...>
+  local d="$1"; shift
+  mkdir -p "$d"
+  local f b
+  for f in /usr/bin/* /bin/*; do
+    b="$(basename "$f")"
+    [[ -e "$d/$b" ]] && continue
+    ln -s "$f" "$d/$b" 2>/dev/null || true
+  done
+  for b in "$@"; do rm -f "$d/$b"; done
+}
+
+@test "sin timeout la orden bloqueada se sigue evaluando" {
+  farm "$TEST_HOME/bin" timeout
+  PATH="$TEST_HOME/bin" HOME="$TEST_HOME" run bash "$HOOK" <<< "$(payload 'adb shell rm -rf /sdcard')"
+  [ "$status" -eq 2 ]
+}
+
+@test "grep sin PCRE falla cerrado en una orden bloqueable" {
+  farm "$TEST_HOME/bin" grep
+  cat > "$TEST_HOME/bin/grep" <<'EOF'
+#!/usr/bin/env bash
+for a in "$@"; do
+  case "$a" in -*P*) echo "grep: Perl matching not supported in a --disable-perl-regexp build" >&2; exit 2 ;; esac
+done
+exec /usr/bin/grep "$@"
+EOF
+  chmod +x "$TEST_HOME/bin/grep"
+  PATH="$TEST_HOME/bin" HOME="$TEST_HOME" run bash "$HOOK" <<< "$(payload 'adb shell rm -rf /sdcard')"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"grep"* ]]
+  [[ "$(last_log)" != *"SAFE"* ]]
+}
