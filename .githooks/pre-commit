@@ -51,6 +51,11 @@ if [ -f "$ROOT/scripts/protect-project-privacy.sh" ]; then
     bash "$ROOT/scripts/protect-project-privacy.sh" --hook || rc=1
 fi
 
+# 1b. Rutas N2-N4 del registro (config/sensitive-paths.yaml) en el índice: git decide sobre lo staged
+if [ -f "$ROOT/scripts/check-staged-sensitive-paths.sh" ]; then
+    bash "$ROOT/scripts/check-staged-sensitive-paths.sh" || rc=1
+fi
+
 # 2. Compliance de reglas sobre lo que va en stage, en este repo (no el de la sesión)
 if [ -f "$ROOT/.claude/compliance/runner.sh" ]; then
     if ! (cd "$ROOT" && env -u CLAUDE_PROJECT_DIR bash .claude/compliance/runner.sh --staged); then

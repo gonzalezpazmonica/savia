@@ -13,8 +13,10 @@ fi
 # Read stdin with timeout to avoid hanging if no input arrives
 # Uses timeout+cat to handle input that may lack trailing newline
 INPUT=""
-if INPUT=$(timeout 3 cat 2>/dev/null); then
-  :
+if ! INPUT=$(timeout 3 cat 2>/dev/null); then
+  # Lectura fallida o agotada (aud3 P2 #6): no se pudo evaluar, nunca se permite sin evaluar.
+  echo "BLOQUEADO: no se pudo leer la entrada del hook; no se puede evaluar." >&2
+  exit 2
 fi
 
 # SE-453 S2: sin jq se degrada a un parseo con grep; si tampoco se puede evaluar, sale 2 (nunca 0 sin evaluar).
@@ -45,6 +47,12 @@ fi
 # Detectar GitHub tokens (ghp_, ghs_, ghu_)
 if echo "$COMMAND" | grep -iE '(ghp_|ghs_|ghu_|ghr_)[A-Za-z0-9]{36,}' > /dev/null 2>&1; then
   echo "BLOQUEADO: GitHub token detectado. Usa variables de entorno o vault." >&2
+  exit 2
+fi
+
+# Detectar GitHub fine-grained PAT (github_pat_) — aud3 P2 #4
+if echo "$COMMAND" | grep -E 'github_pat_[A-Za-z0-9_]{22,}' > /dev/null 2>&1; then
+  echo "BLOQUEADO: GitHub token detectado (fine-grained). Usa variables de entorno o vault." >&2
   exit 2
 fi
 
@@ -128,37 +136,19 @@ fi
 # ni checksums legítimos. Heurística conservadora: solo bloquea si aparece en contexto
 # de asignación (=, :, Bearer, Authorization).
 # Refs: SPEC-SE-036 AC-07, docs/rules/domain/savia-enterprise/agent-jwt-mint.md (Slice 3)
-if echo "$COMMAND" | grep -iE '(=|:\s*|Bearer\s+|Authorization:\s+)[A-Za-z0-9+/]{40,}[=]{0,2}([^A-Za-z0-9+/]|$)' > /dev/null 2>&1; then
-  # Excluir falsos positivos comunes: hashes git (40 hex), SHAs, base64 de ficheros legítimos
-  # Solo bloquear si NO es un hash git puro (40 hex lowercase) ni un path
-  if ! echo "$COMMAND" | grep -iE '(=|:\s*)[a-f0-9]{40}([^a-f0-9]|$)' > /dev/null 2>&1; then
-    echo "BLOQUEADO [SPEC-SE-036]: PAT-shaped string detectada (40+ chars en contexto de autenticación)." >&2
-    echo "Usa JWT efímero: jwt-mint.sh --key-stdin --scope <scope> o variable de entorno." >&2
-    exit 2
+# aud3 P1 #3: cada candidato se clasifica por separado. Solo se exime un candidato que sea
+# exactamente un hash git (40 hex); un hash en otra parte de la orden no exime a los demás.
+# (Se eliminó el segundo detector, inalcanzable tras el `exit 0` anterior: no aportaba cobertura.)
+PAT_CTX='(=|:[[:space:]]*|Bearer[[:space:]]+|Authorization:[[:space:]]+)[A-Za-z0-9+/]{40,}[=]{0,2}([^A-Za-z0-9+/]|$)'
+while IFS= read -r CAND; do
+  [[ -z "$CAND" ]] && continue
+  TOK=$(printf '%s' "$CAND" | sed -E 's/^(=|:[[:space:]]*|[Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+|[Aa]uthorization:[[:space:]]+)//; s/[^A-Za-z0-9+/=]$//')
+  if printf '%s' "$TOK" | grep -qE '^[A-Fa-f0-9]{40}$'; then
+    continue
   fi
-fi
-
-exit 0
-
-# Detectar PAT-shaped strings (SPEC-SE-036 Slice 3)
-# Patrón: strings de 40+ caracteres hex o base64 sin contexto de variable segura.
-# Fundamento: Azure DevOps PATs son 52 chars base64; GitHub classic tokens son 40 chars hex.
-# Solo aplica a comandos que no sean read/cat de rutas gitignored (evita falsos positivos).
-# Changelog: SPEC-SE-036-S3 — añadido 2026-06-24
-PAT_SHAPED_PATTERN='[A-Za-z0-9+/]{40,}'
-# Exclude safe contexts: $(cat ...), env var assignments with $VAR, and base64 encode/decode ops
-SAFE_CONTEXT_PATTERN='\$\(cat |\$\{[A-Z_]+\}|base64 (encode|decode|-d|-e|--decode)'
-if echo "$COMMAND" | grep -Eo "$PAT_SHAPED_PATTERN" 2>/dev/null | grep -qv "AKIA\|ghp_\|ghs_\|ghu_\|sk-\|eyJ\|hvs\." 2>/dev/null; then
-  # Candidate found — check it's not in a safe context
-  if ! echo "$COMMAND" | grep -qE "$SAFE_CONTEXT_PATTERN" 2>/dev/null; then
-    # Additional filter: exclude paths (contain / or .) and module names (dots between words)
-    CANDIDATE=$(echo "$COMMAND" | grep -Eo "$PAT_SHAPED_PATTERN" | head -1)
-    if [[ -n "$CANDIDATE" ]] && ! echo "$CANDIDATE" | grep -qE '\.|/' 2>/dev/null; then
-      echo "BLOQUEADO: PAT-shaped string detectada (40+ chars). Usa SAVIA_AGENT_API_KEY o vault en lugar de credenciales inline." >&2
-      exit 2
-    fi
-  fi
-fi
-
+  echo "BLOQUEADO [SPEC-SE-036]: PAT-shaped string detectada (40+ chars en contexto de autenticación)." >&2
+  echo "Usa JWT efímero: jwt-mint.sh --key-stdin --scope <scope> o variable de entorno." >&2
+  exit 2
+done < <(printf '%s\n' "$COMMAND" | grep -oiE "$PAT_CTX")
 
 exit 0
