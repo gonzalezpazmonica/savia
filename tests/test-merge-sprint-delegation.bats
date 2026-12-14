@@ -27,6 +27,22 @@ teardown() { [[ -z "${TMPDIR_T:-}" ]] || rm -rf "$TMPDIR_T"; }
   [[ "$output" == *"delegación revocada"* ]]
 }
 
+@test "AC-D3 una revocación de OTRA delegación no invalida la evaluada (auditoría P2-10)" {
+  run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T" grant
+  [ "$status" -eq 0 ]
+  run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T" revoke-otra
+  [ "$status" -eq 0 ]
+  run python3 scripts/merge-sprint-policy.py delegation-verify --config "$TMPDIR_T/config.json" --repo gonzalezpazmonica/savia --sync
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"veredicto": "VIGENTE"'* ]]
+  # y la revocación que sí la identifica, después, la invalida.
+  run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T" revoke
+  [ "$status" -eq 0 ]
+  run python3 scripts/merge-sprint-policy.py delegation-verify --config "$TMPDIR_T/config.json" --repo gonzalezpazmonica/savia --sync
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"delegación revocada"* ]]
+}
+
 @test "AC-D3 retirar el fichero aprobado de concesión invalida la delegación" {
   run python3 tests/fixtures/merge-sprint-delegation-receipt.py "$TMPDIR_T" grant
   [ "$status" -eq 0 ]

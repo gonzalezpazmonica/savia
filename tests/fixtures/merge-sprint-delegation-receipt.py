@@ -50,13 +50,16 @@ else:
 
 work = Path(state["work"])
 config = state["config"]
-if action in ("grant", "revoke", "fake"):
+if action in ("grant", "revoke", "revoke-otra", "fake"):
     spec = importlib.util.spec_from_file_location("approval_receipt", Path(__file__).parents[2] / "scripts" / "approval-receipt.py")
     ar = importlib.util.module_from_spec(spec); spec.loader.exec_module(ar)
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     if action in ("grant", "fake"):
         obj = {"accion": "grant", "id": state["id"], "repos": ["gonzalezpazmonica/savia", "gonzalezpazmonica/savia-cortex"],
                "tiers": [1, 2, 3, 4], "max_merges_per_day": 2}
+    elif action == "revoke-otra":
+        # Revoca OTRA delegación: no debe tocar la evaluada (AC-D3).
+        obj = {"accion": "revoke", "id": "revoke-otra", "delegacion_id": "otra-delegacion"}
     else:
         obj = {"accion": "revoke", "id": "revoke-main", "delegacion_id": state["id"]}
     path, artifact = ar.nuevo_artefacto("savia-delegacion", obj, now, 24)
