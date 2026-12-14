@@ -234,10 +234,11 @@ teardown() {
 
 # --- Edge cases ---
 
-@test "edge: empty source directory packs ok" {
+@test "edge: empty source directory is refused (aud3: copia vacia no es copia)" {
   mkdir -p "$TMPDIR/empty-src"
   run python3 "$SCRIPT" pack --src "$TMPDIR/empty-src" --out "$TMPDIR/e.tar.gz" --json
-  [ "$status" -eq 0 ]
+  [ "$status" -ne 0 ]
+  [ ! -e "$TMPDIR/e.tar.gz" ]
 }
 
 @test "edge: large filename boundary accepted" {
@@ -247,11 +248,12 @@ teardown() {
   [ "$status" -eq 0 ]
 }
 
-@test "edge: zero member tar detected as empty" {
+@test "edge: zero member tar is rejected by verify (aud3)" {
   python3 -c "import tarfile; tarfile.open('$TMPDIR/empty.tar.gz','w:gz').close()"
+  sha256sum "$TMPDIR/empty.tar.gz" | cut -d' ' -f1 > "$TMPDIR/empty.tar.gz.sha256"
   run python3 "$SCRIPT" verify --src "$TMPDIR/empty.tar.gz" --json
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"members": 0'* ]]
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no files"* ]]
 }
 
 # --- Isolation ---

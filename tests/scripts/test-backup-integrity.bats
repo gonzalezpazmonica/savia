@@ -108,11 +108,11 @@ first_backup() {
 }
 
 @test "enlace simbolico al perfil: se archivan los ficheros efectivos" {
-  mkdir -p "$T/real-profile"
-  printf 'perfil real\n' > "$T/real-profile/identity.md"
+  mkdir -p "$HOME/real-profile"
+  printf 'perfil real\n' > "$HOME/real-profile/identity.md"
   printf 'active_slug: yo\n' > "$PM_WORKSPACE_ROOT/.claude/profiles/active-user.md"
   mkdir -p "$PM_WORKSPACE_ROOT/.claude/profiles/users"
-  ln -s "$T/real-profile" "$PM_WORKSPACE_ROOT/.claude/profiles/users/yo"
+  ln -s "$HOME/real-profile" "$PM_WORKSPACE_ROOT/.claude/profiles/users/yo"
   first_backup
   printf 'pw1\n' | bash "$SCRIPT" restore
   d=$(find "$BK" -maxdepth 1 -name 'restore-*' | head -1)
@@ -139,7 +139,7 @@ first_backup() {
 
 @test "nextcloud rechaza con HTTP 403: now avisa con codigo distinto de 0" {
   first_backup
-  printf 'cloud_type=nextcloud\nnextcloud_url=http://x\nnextcloud_user=u\nnextcloud_pass=p\n' >> "$HOME/.pm-workspace/backup-config"
+  sed -i 's/^cloud_type=.*/cloud_type=nextcloud/;s/^nextcloud_url=.*/nextcloud_url=http:\/\/x/;s/^nextcloud_user=.*/nextcloud_user=u/' "$HOME/.pm-workspace/backup-config"; echo nextcloud_pass=p >> "$HOME/.pm-workspace/backup-config"
   mk_shim curl 'cat >/dev/null; for a in "$@"; do [ "$a" = "-w" ] && { echo 403; exit 0; }; done; exit 0'
   sleep 1
   run bash -c "PATH='$T/shim':\$PATH; printf 'pw1\n' | bash '$SCRIPT' now"
