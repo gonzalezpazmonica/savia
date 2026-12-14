@@ -815,6 +815,8 @@ class AuditoriaLibroYReloj(Base):
             with self.subTest(linea=linea):
                 shutil.rmtree(self.pol["libro"], ignore_errors=True)
                 os.makedirs(self.pol["libro"])
+                with open(self._libro("estado.json"), "w") as f:  # estado sano: aísla la forma del registro
+                    f.write('{"consumidos": 0}')
                 with open(self._libro("consumidos.jsonl"), "w") as f:
                     f.write(linea + "\n")
                 self.assertRechazo(self.verif(m), 2, "R2.8")
