@@ -203,3 +203,65 @@ PY
   run python3 "$MIGRATE_CS" --db "$D" --verify
   [ "$status" -eq 0 ]
 }
+
+# ── Revisión r1: el KG por defecto (project_id NULL) mezcla memoria privada ──
+
+KG="${BATS_TEST_DIRNAME}/../scripts/knowledge-graph.py"
+
+mkreal() {
+  # KG construido con knowledge-graph.py build (sin --project) y un HOME falso
+  # cuya memory-cache.db lleva un canario.
+  W="$BATS_TEST_TMPDIR/ws2"; mkdir -p "$W/output" "$BATS_TEST_TMPDIR/home/.savia"
+  export SAVIA_WORKSPACE_DIR="$W" SAVIA_KG_DB="$W/output/knowledge-graph.db"
+  python3 - "$BATS_TEST_TMPDIR/home/.savia/memory-cache.db" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.execute("CREATE TABLE memory_entries (topic_key TEXT, type TEXT, content TEXT)")
+c.execute("INSERT INTO memory_entries VALUES ('CANARIO_CACHE_Q8','decision','decide sobre SE-291 con CANARIO_BODY_Z3')")
+c.commit()
+PY
+  HOME="$BATS_TEST_TMPDIR/home" python3 "$KG" build --db "$SAVIA_KG_DB" >/dev/null
+}
+
+@test "export del KG construido por defecto no filtra la memoria privada (memory-cache)" {
+  mkreal
+  [ "$(count "$SAVIA_KG_DB" "select count(*) from entities where name='CANARIO_CACHE_Q8'")" -eq 1 ]
+  run bash "$EXPORT" export --mode fast
+  [ "$status" -eq 0 ]
+  run snap_text
+  [[ "$output" != *CANARIO_CACHE_Q8* ]]
+  [[ "$output" != *CANARIO_BODY_Z3* ]]
+}
+
+@test "export del KG construido por defecto conserva las entidades de fuentes publicas" {
+  mkreal
+  bash "$EXPORT" export --mode fast
+  snap_text >/dev/null
+  [ "$(count "$BATS_TEST_TMPDIR/out.db" "select count(*) from entities")" -gt 0 ]
+  [ "$(count "$BATS_TEST_TMPDIR/out.db" "select count(*) from entities where name='pm-workspace'")" -eq 1 ]
+}
+
+@test "export falla cerrado si hay entidades sin columna de procedencia" {
+  mkkg
+  python3 - "$SAVIA_KG_DB" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1]); c.execute("ALTER TABLE entities ADD COLUMN origin TEXT"); c.commit()
+PY
+  run bash "$EXPORT" export --mode fast
+  [ "$status" -eq 0 ]
+  run snap_text
+  [[ "$output" != *PUBLIC_ROW* ]]
+}
+
+# ── Revisión r1 P2: import no debe pisar en silencio el KG local ──
+
+@test "import no sustituye en silencio un KG local existente: guarda copia .bak" {
+  mkkg
+  bash "$EXPORT" export --mode fast
+  before=$(sha256sum "$SAVIA_KG_DB" | cut -d' ' -f1)
+  run bash "$EXPORT" import
+  [ "$status" -eq 0 ]
+  [ -f "$SAVIA_KG_DB.bak" ]
+  [ "$(sha256sum "$SAVIA_KG_DB.bak" | cut -d' ' -f1)" = "$before" ]
+  [[ "$output" == *".bak"* ]]
+}
