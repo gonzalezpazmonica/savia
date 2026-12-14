@@ -113,24 +113,48 @@ do_status() {
 }
 
 # ── Restore ───────────────────────────────────────────────────────────────────
+# Clona primero a un directorio temporal; solo con el clon válido y la
+# confirmación de la persona se apartan los originales (nunca se borran:
+# quedan como <ruta>.pre-restore-<ts>).
 do_restore() {
   local remote_url="${1:-}"
   [[ -z "$remote_url" ]] && { echo "Usage: vault.sh restore <url>"; return 1; }
   vault_exists && { echo "ERROR: Vault exists. Remove first."; return 1; }
+  [[ -e "$VAULT_PATH" ]] && { echo "ERROR: $VAULT_PATH exists and is not a vault. Move it first."; return 1; }
 
   mkdir -p "$(dirname "$VAULT_PATH")"
-  git clone "$remote_url" "$VAULT_PATH" 2>&1
+  local clone; clone="$(mktemp -d "$(dirname "$VAULT_PATH")/.restore-clone.XXXXXX")" || return 1
+  if ! git clone "$remote_url" "$clone/vault" > /dev/null 2>&1; then
+    echo "ERROR: clone failed ($remote_url). Nothing was modified."
+    command rm -rf "$clone"; return 1
+  fi
+  if [[ ! -d "$clone/vault/profile" || ! -d "$clone/vault/instincts" ]]; then
+    echo "ERROR: clone has no profile/ and instincts/. Nothing was modified."
+    command rm -rf "$clone"; return 1
+  fi
 
-  local slug="" junctions=0
+  local slug="" junctions=0 ts; ts=$(date +%Y%m%d-%H%M%S)
   local active_file="$WORKSPACE_ROOT/.claude/profiles/active-user.md"
   [[ -f "$active_file" ]] && slug=$(grep -oP 'active_slug:\s*\K\S+' "$active_file" 2>/dev/null || true)
-  if [[ -n "$slug" ]]; then
-    local dst="$WORKSPACE_ROOT/.claude/profiles/users/$slug"
-    [[ -d "$dst" && ! -L "$dst" ]] && rm -rf "$dst"
+  local dst="" inst="$WORKSPACE_ROOT/.claude/instincts"
+  [[ -n "$slug" ]] && dst="$WORKSPACE_ROOT/.claude/profiles/users/$slug"
+
+  echo "Restore will move aside (kept as *.pre-restore-$ts) and replace with the vault:"
+  [[ -n "$dst" && -d "$dst" && ! -L "$dst" ]] && echo "  $dst"
+  [[ -d "$inst" && ! -L "$inst" ]] && echo "  $inst"
+  local answer=""; echo -n "Type 'si' to continue: "; read -r answer || true
+  if [[ "$answer" != "si" ]]; then
+    echo "Aborted. Nothing was modified."
+    command rm -rf "$clone"; return 1
+  fi
+
+  mv "$clone/vault" "$VAULT_PATH" && command rm -rf "$clone" || { echo "ERROR: could not place vault"; return 1; }
+  if [[ -n "$dst" ]]; then
+    [[ -d "$dst" && ! -L "$dst" ]] && mv "$dst" "$dst.pre-restore-$ts"
     create_junction "$VAULT_PATH/profile" "$dst" && junctions=$((junctions+1))
   fi
-  [[ -d "$WORKSPACE_ROOT/.claude/instincts" && ! -L "$WORKSPACE_ROOT/.claude/instincts" ]] && rm -rf "$WORKSPACE_ROOT/.claude/instincts"
-  create_junction "$VAULT_PATH/instincts" "$WORKSPACE_ROOT/.claude/instincts" && junctions=$((junctions+1))
+  [[ -d "$inst" && ! -L "$inst" ]] && mv "$inst" "$inst.pre-restore-$ts"
+  create_junction "$VAULT_PATH/instincts" "$inst" && junctions=$((junctions+1))
   echo "Restored: $VAULT_PATH | Junctions: $junctions"
 }
 
@@ -138,12 +162,22 @@ do_restore() {
 do_export() {
   vault_exists || { echo "ERROR: No vault"; return 1; }
   local dest="${1:-$HOME/pm-vault-export.enc}"
-  echo "Passphrase (will NOT be stored):"; read -rs PASSPHRASE; echo
+  local PASSPHRASE=""
+  echo "Passphrase (will NOT be stored):"; read -rs PASSPHRASE || true; echo
   [[ -z "$PASSPHRASE" ]] && { echo "ERROR: Empty passphrase."; return 1; }
 
-  tar czf - -C "$(dirname "$VAULT_PATH")" "$(basename "$VAULT_PATH")" \
-    | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -pass "pass:$PASSPHRASE" -out "$dest" 2>/dev/null
-
+  local tmp="$dest.tmp.$$"
+  if ! ( umask 077; set -o pipefail
+         tar czf - -C "$(dirname "$VAULT_PATH")" "$(basename "$VAULT_PATH")" \
+           | EXP_PASS="$PASSPHRASE" openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -pass env:EXP_PASS -out "$tmp" ) 2>/dev/null; then
+    command rm -f "$tmp"; echo "ERROR: export failed (tar or openssl). No archive written."; return 1
+  fi
+  local n
+  n=$(EXP_PASS="$PASSPHRASE" openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -pass env:EXP_PASS -in "$tmp" 2>/dev/null \
+        | tar tzf - 2>/dev/null | grep -vc '/$' || true)
+  if [[ "${n:-0}" -lt 1 ]]; then
+    command rm -f "$tmp"; echo "ERROR: export failed verification (empty or unreadable). No archive written."; return 1
+  fi
+  chmod 600 "$tmp" && mv -f "$tmp" "$dest" || { command rm -f "$tmp"; echo "ERROR: could not publish $dest"; return 1; }
   echo "Exported: $dest ($(du -sh "$dest" 2>/dev/null | cut -f1), AES-256-CBC)"
-  unset PASSPHRASE
 }
