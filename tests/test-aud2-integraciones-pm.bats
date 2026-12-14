@@ -1,0 +1,152 @@
+#!/usr/bin/env bats
+# Auditoría externa de Codex sobre las integraciones PM (2026-12-11):
+#  P1 inyección WIQL desde parámetros externos (query-lib-resolve.sh)
+#  P1 escrituras a Azure DevOps sin confirmación (azdevops-queries.sh update, ado-bridge.sh post/patch)
+#  P2 pull del adaptador sin filtro de iteración (Rule 2)
+#  P2 error HTTP presentado como «0 work items»
+# Sin red: curl y az son dobles en un directorio temporal.
+
+setup() {
+  ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  W="$BATS_TEST_TMPDIR"
+  BIN="$W/bin"; mkdir -p "$BIN" "$W/home/.azure"
+  printf 'pat-x' > "$W/home/.azure/devops-pat"
+  cat > "$BIN/curl" <<'C'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$LOG_DIR/curl.args"
+if [[ -f "$LOG_DIR/curl.fail" ]]; then exit 22; fi
+if [[ -f "$LOG_DIR/curl.http-error" ]]; then
+  printf '%s' '{"message":"unauthorized"}'
+  printf '\n401'
+  exit 0
+fi
+printf '%s' '{"workItems":[{"id":1}]}'
+printf '\n200'
+C
+  cat > "$BIN/az" <<'A'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$LOG_DIR/az.args"
+echo '{"id": 1234}'
+A
+  chmod +x "$BIN/curl" "$BIN/az"
+  export LOG_DIR="$W"; : > "$W/curl.args"; : > "$W/az.args"
+}
+
+# ── P1 WIQL ────────────────────────────────────────────────────────────────────
+@test "wiql: una comilla en un parámetro no cierra el literal (se duplica)" {
+  run bash "$ROOT/scripts/query-lib-resolve.sh" --id sprint-items-detailed \
+    --param project=Alpha --param "team=Team') OR [System.WorkItemType] = 'Bug' --"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Team'') OR [System.WorkItemType] = ''Bug'' --"* ]]
+  [[ "$output" != *"Team') OR"* ]]
+}
+
+@test "wiql: un parámetro con salto de línea se rechaza" {
+  run bash "$ROOT/scripts/query-lib-resolve.sh" --id sprint-items-detailed \
+    --param project=Alpha --param $'team=X\nOR 1=1'
+  [ "$status" -eq 2 ]
+}
+
+@test "wiql: parámetro normal sigue sustituyéndose igual" {
+  run bash "$ROOT/scripts/query-lib-resolve.sh" --id sprint-items-detailed \
+    --param project=Alpha --param "team=Alpha Team"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[Alpha\\Alpha Team]"* ]]
+}
+
+# ── P1 confirmación de escrituras ──────────────────────────────────────────────
+run_q() {
+  run env PATH="$BIN:$PATH" HOME="$W/home" LOG_DIR="$W" AZURE_DEVOPS_ORG_URL="https://dev.azure.example/o" \
+    AZURE_DEVOPS_PAT_FILE="$W/home/.azure/devops-pat" AZURE_DEVOPS_DEFAULT_PROJECT=Demo \
+    AZURE_DEVOPS_DEFAULT_TEAM=T "$@"
+}
+
+@test "confirmación: update sin token no llama a az y muestra el token de la operación" {
+  run_q bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+  [[ "$output" == *"AZDEVOPS_CONFIRM="* ]]
+}
+
+@test "confirmación: update con token de otra operación se rechaza" {
+  run_q env AZDEVOPS_CONFIRM=000000000000 bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+@test "confirmación: update con el token de esa operación escribe" {
+  run_q bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  tok="$(printf '%s' "$output" | grep -o 'AZDEVOPS_CONFIRM=[0-9a-f]*' | head -1 | cut -d= -f2)"
+  [ -n "$tok" ]
+  run_q env AZDEVOPS_CONFIRM="$tok" bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  [ "$status" -eq 0 ]
+  grep -q 'work-item update' "$W/az.args"
+  # el token no vale para otro valor
+  : > "$W/az.args"
+  run_q env AZDEVOPS_CONFIRM="$tok" bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Otro
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+@test "confirmación: ado-bridge post y patch sin token no llaman a curl" {
+  for verb in post patch; do
+    : > "$W/curl.args"
+    run_q env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" "$verb" "p/_apis/wit/workitems" '{"a":1}'
+    [ "$status" -ne 0 ]
+    [ ! -s "$W/curl.args" ]
+    [[ "$output" == *"AZDEVOPS_CONFIRM="* ]]
+  done
+}
+
+@test "confirmación: ado-bridge post con el token de la operación sí envía" {
+  run_q env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" post "p/_apis/wit/workitems" '{"a":1}'
+  tok="$(printf '%s' "$output" | grep -o 'AZDEVOPS_CONFIRM=[0-9a-f]*' | head -1 | cut -d= -f2)"
+  [ -n "$tok" ]
+  run_q env AZURE_DEVOPS_EXT_PAT=x AZDEVOPS_CONFIRM="$tok" bash "$ROOT/scripts/ado-bridge.sh" post "p/_apis/wit/workitems" '{"a":1}'
+  [ "$status" -eq 0 ]
+  [ -s "$W/curl.args" ]
+}
+
+@test "confirmación: ado-bridge wiql (lectura) no necesita token" {
+  run_q env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" wiql Demo "SELECT [System.Id] FROM WorkItems WHERE [System.IterationPath] = 'a'"
+  [ "$status" -eq 0 ]
+  [ -s "$W/curl.args" ]
+}
+
+# ── P2 adaptador de sincronización ─────────────────────────────────────────────
+run_pull() {
+  mkdir -p "$W/bk/pbi"
+  run env PATH="$BIN:$PATH" HOME="$W/home" LOG_DIR="$W" AZURE_DEVOPS_ORG_URL="https://dev.azure.example/o" \
+    bash "$ROOT/scripts/sync-adapters/azure-devops-adapter.sh" pull --project Demo --backlog "$W/bk" "$@"
+}
+
+@test "adaptador: pull filtra por iteración por defecto (Rule 2)" {
+  run_pull
+  [ "$status" -eq 0 ]
+  grep -q 'System.IterationPath' "$W/curl.args"
+}
+
+@test "adaptador: pull usa la iteración pedida, escapada" {
+  run_pull --iteration "Demo\\S1' OR 1=1"
+  grep -q "Demo.*S1'' OR 1=1" "$W/curl.args"
+}
+
+@test "adaptador: cross-sprint solo con --all-iterations explícito" {
+  run_pull --all-iterations
+  [ "$status" -eq 0 ]
+  ! grep -q 'System.IterationPath' "$W/curl.args"
+}
+
+@test "adaptador: fallo de curl no se presenta como 0 work items" {
+  : > "$W/curl.fail"
+  run_pull
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Found 0 work items"* ]]
+}
+
+@test "adaptador: error HTTP con JSON válido no se presenta como 0 work items" {
+  : > "$W/curl.http-error"
+  run_pull
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Found 0 work items"* ]]
+}
