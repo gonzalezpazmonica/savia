@@ -30,10 +30,7 @@ def find_latest_radar(radar_dir):
 
 def extract_radar_items(radar_path):
     """Extract checkbox items under '## Action items abiertos (consolidado)'."""
-    try:
-        text = Path(radar_path).read_text(encoding="utf-8")
-    except Exception:
-        return []
+    text = Path(radar_path).read_text(encoding="utf-8")  # errors -> caller
     m = re.search(
         r"##\s+Action items abiertos[^\n]*\n(.*?)(?=\n## |\n---|\Z)",
         text, re.DOTALL,
@@ -167,7 +164,10 @@ def main():
     else:
         pending = paths["pending"]
 
-    n = update_pending(radar, pending)
+    try:
+        n = update_pending(radar, pending)
+    except (OSError, UnicodeDecodeError) as err:
+        sys.exit("FATAL: cannot read radar " + str(radar) + ": " + str(err))
     print(json.dumps({"added": n, "radar": str(radar), "pending": str(pending)}))
 
 
