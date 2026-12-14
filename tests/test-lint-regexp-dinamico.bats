@@ -49,6 +49,18 @@ write_fx() { printf '%s\n' "$2" > "$FX/$1"; }
   [ "$status" -eq 1 ]
 }
 
+@test "acceso opcional globalThis?.RegExp(x) sale 1 (revisión r1)" {
+  write_fx .opencode/plugins/b.ts 'const r = globalThis?.RegExp(userInput);'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+}
+
+@test "acceso opcional window ?. RegExp?.(x) sale 1 (revisión r1)" {
+  write_fx .opencode/plugins/b.ts 'const r = window ?. RegExp?.(userInput);'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+}
+
 @test "llamada opcional con literal constante no cuenta" {
   write_fx .opencode/plugins/b.ts 'const r = RegExp?.("^abc$");'
   run bash "$LINT" --root "$FX"

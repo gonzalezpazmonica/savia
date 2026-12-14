@@ -329,3 +329,65 @@ mkext() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"enlace"* ]]
 }
+
+# ------------------------------------------------------------ enlaces en ancestros del alcance (revisión r1)
+# Un enlace cuya ruta es prefijo de una ruta del alcance (projects/<p>/scripts,
+# projects/<p>, scripts, .claude, projects) debe salir 2 en modo git y sin git.
+gitlint() { (cd "$R" && git init -q); lint; }
+@test "git: enlace projects/<p>/scripts a directorio externo sale 2" {
+  mkext
+  rm -rf "$R/projects/demo/scripts"
+  ln -s "$R/ext" "$R/projects/demo/scripts"
+  gitlint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "git: enlace projects/<p> a directorio externo sale 2" {
+  mkext
+  rm -rf "$R/projects/demo"
+  ln -s "$R/ext" "$R/projects/demo"
+  gitlint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "git: enlace scripts entero a directorio externo sale 2" {
+  mkext
+  rm -rf "$R/scripts"
+  ln -s "$R/ext" "$R/scripts"
+  mk projects/demo/scripts/otro.sh $'#!/usr/bin/env bash\necho ok'
+  gitlint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "git: enlace .claude a directorio con hooks/ sale 2" {
+  mkext
+  mkdir -p "$R/ext2/hooks"
+  cp "$R/ext/hidden.sh" "$R/ext2/hooks/hidden.sh"
+  rm -rf "$R/.claude"
+  ln -s "$R/ext2" "$R/.claude"
+  gitlint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "sin git: enlace projects (raiz) a directorio externo sale 2" {
+  mkext
+  rm -rf "$R/projects"
+  ln -s "$R/ext" "$R/projects"
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "git: enlace projects (raiz) a directorio externo sale 2" {
+  mkext
+  rm -rf "$R/projects"
+  ln -s "$R/ext" "$R/projects"
+  gitlint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "git: enlace fuera del alcance (projects/<p>/docs) no rompe" {
+  mkext
+  ln -s "$R/ext" "$R/projects/demo/docs"
+  gitlint
+  [ "$status" -eq 0 ]
+}
