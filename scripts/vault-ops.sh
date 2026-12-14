@@ -134,11 +134,16 @@ do_restore() {
   [[ -f "$active_file" ]] && slug=$(grep -oP 'active_slug:\s*\K\S+' "$active_file" 2>/dev/null || true)
 
   # Validar ANTES de tocar nada: el clon debe traer lo que va a enlazarse.
-  if [[ -n "$slug" && ! -d "$tmp/profile" ]]; then
-    _rb_rm "$tmp"; echo "ERROR: vault sin profile/; local intacto, clon retirado."; return 1
+  # -d acepta symlinks: un remoto podria redirigir el enlace fuera del vault.
+  # Se exige directorio real (no symlink) cuya ruta canonica quede dentro del clon.
+  local tmp_real; tmp_real="$(realpath -- "$tmp")"
+  if [[ -n "$slug" ]]; then
+    if [[ -L "$tmp/profile" || ! -d "$tmp/profile" || "$(realpath -- "$tmp/profile")" != "$tmp_real/profile" ]]; then
+      _rb_rm "$tmp"; echo "ERROR: vault sin profile/ valido (ausente o symlink); local intacto, clon retirado."; return 1
+    fi
   fi
-  if [[ ! -d "$tmp/instincts" ]]; then
-    _rb_rm "$tmp"; echo "ERROR: vault sin instincts/; local intacto, clon retirado."; return 1
+  if [[ -L "$tmp/instincts" || ! -d "$tmp/instincts" || "$(realpath -- "$tmp/instincts")" != "$tmp_real/instincts" ]]; then
+    _rb_rm "$tmp"; echo "ERROR: vault sin instincts/ valido (ausente o symlink); local intacto, clon retirado."; return 1
   fi
   mv "$tmp" "$VAULT_PATH" || { _rb_rm "$tmp"; echo "ERROR: no se pudo colocar el vault."; return 1; }
 
