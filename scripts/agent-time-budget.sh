@@ -30,6 +30,19 @@ EOF
   exit 1
 }
 
+# Run a command string as a script FILE in a separate bash process (see agent-gate.sh).
+# $1 = command, rest = optional timeout(1) prefix args.
+_run_isolated() {
+  local cmd="$1"; shift
+  local f rc
+  f="$(mktemp)" || return 70
+  printf '%s\n' "$cmd" > "$f"
+  "$@" bash "$f"
+  rc=$?
+  rm -f "$f"
+  return $rc
+}
+
 # ── Subcommand: run ──────────────────────────────────────────────────────────
 cmd_run() {
   local budget="" run_id="" task="" cmd="" score_cmd=""
@@ -68,10 +81,10 @@ cmd_run() {
   # explicit `exit N` inside it cannot end this script before BUDGET_STATUS is
   # emitted (audit P2-7). TERM first, KILL after a grace period (audit P2-6).
   if [[ "$budget" -eq 0 ]]; then
-    bash -c "$cmd"
+    _run_isolated "$cmd"
     exit_code=$?
   else
-    timeout -k 5 "$budget" bash -c "$cmd"
+    _run_isolated "$cmd" timeout -k 5 "$budget"
     exit_code=$?
     # 124 = TERM was enough; 137 = it ignored TERM and was killed after the grace period.
     if [[ $exit_code -eq 124 || $exit_code -eq 137 ]]; then
@@ -97,7 +110,7 @@ cmd_run() {
   local score="" score_error=""
   if [[ -n "$score_cmd" && "$budget_status" == "completed" ]]; then
     # Bounded separately from the command budget; a failing scorer is reported, not hidden.
-    score=$(timeout -k 5 "${SAVIA_SCORE_TIMEOUT:-60}" bash -c "$score_cmd" 2>/dev/null)
+    score=$(_run_isolated "$score_cmd" timeout -k 5 "${SAVIA_SCORE_TIMEOUT:-60}" 2>/dev/null)
     local score_rc=$?
     if [[ $score_rc -ne 0 ]]; then
       score_error="score-cmd exited with code ${score_rc}"

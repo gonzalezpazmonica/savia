@@ -131,6 +131,18 @@ else:
 ' "$@"
 }
 
+# Run an authorized command string as a script FILE in a separate bash process:
+# the command is data written to disk, never spliced into a `bash -c` program.
+_run_isolated() {
+  local f rc
+  f="$(mktemp)" || return 70
+  printf '%s\n' "$1" > "$f"
+  bash "$f"
+  rc=$?
+  rm -f "$f"
+  return $rc
+}
+
 _b64d() { printf '%s' "$1" | base64 -d; }
 
 # ---------------------------------------------------------------------------
@@ -229,7 +241,7 @@ cmd_run() {
     # Each gate runs in its own process: an `exit 0` inside it cannot end the
     # supervisor before later gates are checked (audit P1-3).
     exit_code=0
-    bash -c "$gcmd" >/dev/null 2>&1 </dev/null || exit_code=$?
+    _run_isolated "$gcmd" >/dev/null 2>&1 </dev/null || exit_code=$?
 
     if [[ $exit_code -eq 0 ]]; then
       echo "GATE OK: ${gname}"
