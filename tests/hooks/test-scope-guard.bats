@@ -185,6 +185,12 @@ run_hook_shim() {
 
 # ── Court: ficheros sin seguimiento y errores de git (auditoría Codex) ──
 
+# run_hook escribe input.json dentro del repo del test (aparecería como fichero
+# sin seguimiento); aquí la entrada va por tubería para no ensuciar el árbol.
+run_hook_stdin() {
+  run bash -c "cd '$TMPDIR' && echo '{}' | bash '$HOOK' 2>&1"
+}
+
 _court_frozen() {
   _commit_base
   printf 'status: frozen\npaths:\n  - src/declared.sh\n' > .review.crc
@@ -193,7 +199,7 @@ _court_frozen() {
 @test "court: fichero NUEVO sin seguimiento fuera del path-set → exit 1" {
   _court_frozen
   echo "n" > src/nuevo.sh
-  run_hook '{}'
+  run_hook_stdin
   [ "$status" -eq 1 ]
   [[ "$output" == *"src/nuevo.sh"* ]]
 }
@@ -202,7 +208,7 @@ _court_frozen() {
   _court_frozen
   printf 'status: frozen\npaths:\n  - src/declared.sh\n  - src/nuevo.sh\n' > .review.crc
   echo "n" > src/nuevo.sh
-  run_hook '{}'
+  run_hook_stdin
   [ "$status" -eq 0 ]
 }
 
@@ -219,7 +225,7 @@ _court_frozen() {
   _commit_base
   _spec "- src/declared.sh"
   echo "n" > src/nuevo.sh
-  run_hook '{}'
+  run_hook_stdin
   [ "$status" -eq 0 ]
   [[ "$output" == *"src/nuevo.sh"* ]]
 }
