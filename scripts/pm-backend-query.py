@@ -247,6 +247,9 @@ def main() -> int:
         title = "SPRINT STATUS" if args.sprint_status else "MY ITEMS"
         _print_table(title, result)
 
+    # Un fallo real (PAT ausente, HTTP, respuesta inválida) no puede salir como éxito.
+    if not use_mock and "error" in result:
+        return 1
     return 0
 
 

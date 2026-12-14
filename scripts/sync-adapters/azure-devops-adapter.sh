@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # azure-devops-adapter.sh — Sync local backlog with Azure DevOps
 # Usage: ./scripts/sync-adapters/azure-devops-adapter.sh <pull|push|diff> [options]
+# Options: --project X --backlog DIR --iteration "Proj\Sprint" | --all-iterations
+#   pull filtra por @CurrentIteration por defecto (Rule 2); --iteration fija otra;
+#   cross-sprint solo con --all-iterations explícito.
 # Requires: AZURE_DEVOPS_ORG_URL, PAT file, project name
 # ─────────────────────────────────────────────────────────────────
 set -uo pipefail
@@ -18,9 +21,14 @@ PROJECT="" BACKLOG="" ITERATION="" ALL_ITERATIONS=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     pull|push|diff) ACTION="$1"; shift ;;
-    --project) PROJECT="$2"; shift 2 ;;
-    --backlog) BACKLOG="$2"; shift 2 ;;
-    --iteration) ITERATION="${2:-}"; shift 2 ;;
+    --project|--backlog|--iteration)
+      [[ $# -ge 2 ]] || { echo "Error: $1 requiere valor" >&2; exit 2; }
+      case "$1" in
+        --project) PROJECT="$2" ;;
+        --backlog) BACKLOG="$2" ;;
+        --iteration) ITERATION="$2" ;;
+      esac
+      shift 2 ;;
     --all-iterations) ALL_ITERATIONS=true; shift ;;
     *) shift ;;
   esac
