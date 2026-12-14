@@ -193,12 +193,17 @@ check_required_files() {
 }
 
 check_secrets() {
-  local out="$TMPDIR_CI/6-secrets"
-  if grep -rn --include="*.md" --include="*.sh" --include="*.json" --include="*.yml" \
+  local out="$TMPDIR_CI/6-secrets" hits rc
+  # Auditoría 2026-12-11: un error de grep (fichero ilegible) no es «sin secretos». rc 0 = coincidencias,
+  # 1 = ninguna, >=2 = error de lectura/herramienta: bloquea en vez de dar PASS.
+  hits=$(grep -rn --include="*.md" --include="*.sh" --include="*.json" --include="*.yml" \
     -E '[a-z0-9]{52}' --exclude-dir=".git" --exclude-dir="node_modules" \
     --exclude-dir="projects" \
     --exclude-dir="output" \
-    . 2>/dev/null | grep -v "mock\|example\|placeholder\|test-data\|\"hash\"\|sha256\|Hash:" > /dev/null 2>&1; then
+    . 2>/dev/null); rc=$?
+  if [ "$rc" -ge 2 ]; then
+    echo "FAIL Secret scan incomplete (grep exit $rc): unreadable files or tool error" > "$out"
+  elif [ "$rc" -eq 0 ] && printf '%s\n' "$hits" | grep -qv "mock\|example\|placeholder\|test-data\|\"hash\"\|sha256\|Hash:"; then
     echo "WARN Possible secret pattern detected" > "$out"
   else echo "PASS No secrets detected" > "$out"; fi
 }
