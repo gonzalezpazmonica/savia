@@ -115,8 +115,15 @@ PY
 )
 
 # Param substitution
+QLANG=$(grep -E '^lang:' "$MATCH_FILE" 2>/dev/null | head -1 | sed 's/^lang:[[:space:]]*//' | tr -d '"')
 for key in "${!PARAMS[@]}"; do
   value="${PARAMS[$key]}"
+  # Valores externos (nombres de equipo, iteración…): sin saltos de línea ni control.
+  if [[ "$value" =~ [[:cntrl:]] ]]; then
+    echo "Error: param '$key' contains control characters" >&2; exit 2
+  fi
+  # WIQL: la comilla simple cierra el literal; se duplica (sintaxis WIQL) antes de sustituir.
+  [[ "$QLANG" == "wiql" ]] && value="${value//\'/\'\'}"
   # Escape special chars for sed
   value_esc=$(printf '%s\n' "$value" | sed -e 's/[&/\]/\\&/g')
   QUERY_BODY=$(echo "$QUERY_BODY" | sed "s/{{${key}}}/${value_esc}/g")
