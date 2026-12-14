@@ -131,6 +131,14 @@ run_pull() {
   grep -q "Demo.*S1'' OR 1=1" "$W/curl.args"
 }
 
+@test "adaptador: --iteration sin valor falla rápido, no se cuelga" {
+  run timeout 5 env PATH="$BIN:$PATH" HOME="$W/home" LOG_DIR="$W" AZURE_DEVOPS_ORG_URL="https://dev.azure.example/o" \
+    bash "$ROOT/scripts/sync-adapters/azure-devops-adapter.sh" pull --project Demo --backlog "$W" --iteration
+  [ "$status" -ne 124 ]
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"--iteration requiere valor"* ]]
+}
+
 @test "adaptador: cross-sprint solo con --all-iterations explícito" {
   run_pull --all-iterations
   [ "$status" -eq 0 ]

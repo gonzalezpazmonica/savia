@@ -61,6 +61,30 @@ class PmBackendAud2(unittest.TestCase):
             out = pmq._ado_sprint_status(BACKEND, "pat")
         self.assertIn("error", out)
         self.assertEqual(out["items"], [])
+    def test_http_403_con_workitems_validos_no_devuelve_items(self):
+        # Discrimina la comprobación de HTTP: el JSON es válido y trae workItems,
+        # solo el código de estado delata el error.
+        calls = []
+        with mock.patch.object(subprocess, "run", _fake(calls, wiql_out='{"workItems":[{"id":1}]}\n403')):
+            out = pmq._ado_sprint_status(BACKEND, "pat")
+        self.assertIn("error", out)
+        self.assertEqual(out["items"], [])
+
+    def test_cli_sale_distinto_de_cero_si_hay_error(self):
+        backend = {"type": "azure-devops", "org_url": "https://x/o", "project": "Demo"}
+        err = {"error": "HTTP 403", "items": []}
+        with mock.patch.object(pmq, "_detect_backend", lambda: backend), \
+             mock.patch.object(pmq, "_resolve_pat", lambda: "pat"), \
+             mock.patch.object(pmq, "_ado_sprint_status", lambda b, p: err), \
+             mock.patch("sys.argv", ["pmq", "--sprint-status", "--json"]), \
+             mock.patch("sys.stdout"):
+            self.assertEqual(pmq.main(), 1)
+
+    def test_cli_sale_cero_en_mock(self):
+        with mock.patch.object(pmq, "_detect_backend", lambda: {"type": "none"}), \
+             mock.patch("sys.argv", ["pmq", "--sprint-status", "--json"]), \
+             mock.patch("sys.stdout"):
+            self.assertEqual(pmq.main(), 0)
 
 
 if __name__ == "__main__":
