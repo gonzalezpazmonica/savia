@@ -115,3 +115,40 @@ EOF
   [ -L "$WS/.claude/instincts" ]
   [ "$(readlink "$WS/.claude/instincts")" = "$T/previo" ]
 }
+
+# remoto cuyo $1 (profile|instincts) es un symlink a un directorio externo
+make_remote_symlink() {
+  local r="$T/remote" ext="$T/externo"
+  mkdir -p "$ext"; echo secreto > "$ext/x.md"
+  mkdir -p "$r"
+  if [[ "$1" == "profile" ]]; then
+    ln -s "$ext" "$r/profile"; mkdir -p "$r/instincts"; echo i > "$r/instincts/i.md"
+  else
+    mkdir -p "$r/profile"; echo p > "$r/profile/profile.md"; ln -s "$ext" "$r/instincts"
+  fi
+  git -C "$r" init -q
+  git -C "$r" config user.email t@local
+  git -C "$r" config user.name t
+  git -C "$r" add -A
+  git -C "$r" commit -qm seed
+  echo "$r"
+}
+
+@test "remoto con profile/ symlink se rechaza y deja el local intacto" {
+  r="$(make_remote_symlink profile)"
+  run bash "$WS/scripts/vault.sh" restore "$r"
+  [ "$status" -ne 0 ]
+  [ ! -L "$WS/.claude/profiles/users/alice" ]
+  [ "$(cat "$WS/.claude/profiles/users/alice/profile.md")" = "perfil-local" ]
+  [ "$(cat "$WS/.claude/instincts/i.md")" = "instinto-local" ]
+  [ ! -e "$VAULT_PATH" ]
+}
+
+@test "remoto con instincts/ symlink se rechaza y deja el local intacto" {
+  r="$(make_remote_symlink instincts)"
+  run bash "$WS/scripts/vault.sh" restore "$r"
+  [ "$status" -ne 0 ]
+  [ ! -L "$WS/.claude/instincts" ]
+  [ "$(cat "$WS/.claude/instincts/i.md")" = "instinto-local" ]
+  [ ! -e "$VAULT_PATH" ]
+}
