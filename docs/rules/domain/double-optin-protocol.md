@@ -47,9 +47,9 @@ Exit codes: `0` ambos OK · `1` falta factor · `2` invocación inválida.
 
 Cada intento (aceptado o denegado) se registra en `<raíz del repo>/output/agent-runs/optin-audit.log` (anclado al repo, no al cwd; igual que la consulta a `scripts/operator-grant.sh`, para que un script plantado en el directorio de trabajo no conceda el factor 1) con campos: `timestamp`, `user`, `skill`, `env=0|1`, `flag=0|1`, `verdict=ok|denied`. Override: `SAVIA_OPTIN_AUDIT_LOG`.
 
-## Bypass de tests
+## Sin bypass de tests
 
-Único bypass válido: `SAVIA_TESTING=1` AND `BATS_TEST_NAME` definido (entorno BATS real). Cualquier otro contexto debe pasar el gate doble.
+El ejecutable distribuido no tiene excepción de pruebas (auditoría 2026-12-14, P1-2): `SAVIA_TESTING` y `BATS_TEST_NAME` los controla el entorno del proceso y no acreditan nada. Los tests aportan la variable y el flag como cualquier llamante.
 
 ## Implementación
 

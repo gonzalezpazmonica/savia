@@ -19,11 +19,13 @@
 #   savia-dual              -> SAVIA_DUAL_FAILOVER_ENABLED
 #
 # Exit codes:
-#   0  both confirmations present (or test bypass active)
+#   0  both confirmations present
 #   1  missing env var, missing flag, or both
 #   2  invalid invocation (missing --skill, unknown skill, bad arg)
 #
-# Test bypass: SAVIA_TESTING=1 + BATS_TEST_NAME set -> exit 0 silently.
+# Sin excepción de pruebas: el entorno del proceso (SAVIA_TESTING, BATS_TEST_NAME)
+# no acredita nada; los tests aportan los dos factores como cualquier llamante
+# (auditoría 2026-12-14, P1-2).
 # Ref: SPEC-186 (Era 199), autonomous-safety.md
 
 set -uo pipefail
@@ -96,11 +98,6 @@ ENV_NAME="$(env_var_for_skill "$SKILL")" || {
   echo "ERROR: unknown skill '$SKILL'. See --help for list." >&2
   exit 2
 }
-
-# Test bypass: ONLY when SAVIA_TESTING=1 AND running inside BATS.
-if [[ "${SAVIA_TESTING:-0}" == "1" && -n "${BATS_TEST_NAME:-}" ]]; then
-  exit 0
-fi
 
 # Resolve env var value via indirection.
 ENV_VAL="${!ENV_NAME:-}"

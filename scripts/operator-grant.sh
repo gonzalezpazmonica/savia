@@ -200,7 +200,7 @@ spent_file() { printf '%s/%s.spent' "$GRANTS_DIR" "$1"; }
 # rechaza los ids consumidos o revocados (merge.spent), así que una copia
 # guardada del grant no se puede volver a usar.
 GRANT_PY='
-import json, os, re, subprocess, sys, tempfile, time
+import json, os, re, stat, subprocess, sys, tempfile, time
 FIELDS = ("id", "scope", "repo", "resource", "grantor", "request_context",
           "issued_at", "issued_epoch", "expires_at", "expires_epoch", "head_sha")
 ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -259,12 +259,34 @@ def verify(rec, sig, signers, ns):
         except (OSError, subprocess.SubprocessError):
             return False
     return r.returncode == 0
-def dump(path, rec):
-    with open(path, "w") as f:
-        f.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
-def load(path):
+def atomic_write(path, data):
+    """Publica de forma atómica y sin seguir enlaces: temporal nuevo (O_EXCL,
+    O_NOFOLLOW, 0600) en el mismo directorio y rename. Un enlace simbólico plantado
+    en `path` se sustituye, no se escribe a través de él."""
+    tmp = os.path.join(os.path.dirname(path) or ".", ".%s.%d.tmp" % (os.path.basename(path), os.getpid()))
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     try:
-        rec = json.load(open(path))
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+def dump(path, rec):
+    atomic_write(path, (json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n").encode())
+def load(path):
+    """Solo un fichero normal, propio y no enlazado (lstat + O_NOFOLLOW)."""
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid():
+            return None
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW)) as f:
+            rec = json.load(f)
     except (OSError, ValueError):
         return None
     return rec if isinstance(rec, dict) else None
@@ -277,8 +299,7 @@ if op in ("write", "request"):
         dump(out, rec)
     else:
         rec.update(id=os.urandom(16).hex(), repo=repo, resource=resource, issued_epoch=int(now), head_sha=head)
-        with open(out, "wb") as f:
-            f.write(payload(rec))
+        atomic_write(out, payload(rec))
         print(payload(rec).decode())
 elif op == "accept":
     req, sigsrc, out, signers, ns, slug, spent, repo, head = sys.argv[2:11]
@@ -305,8 +326,13 @@ elif op == "check":
     if rec is None or rec.get("scope") != scope:
         sys.exit(1)
     if scope != "merge":
+        # Autonomía: la emisión legítima deja source=express-request y un grantor que
+        # es la operadora del perfil activo; sin perfil identificable no vale.
+        # (Que la petición humana sea verificable por un tercero exige una firma,
+        # como en merge: decisión de diseño pendiente, ver la marca de la auditoría.)
         g, ee = rec.get("grantor"), rec.get("expires_epoch")
-        ok = (isinstance(g, str) and g != "" and g != "self" and (not slug or g == slug)
+        ok = (rec.get("source") == "express-request"
+              and isinstance(g, str) and g != "" and g != "self" and bool(slug) and g == slug
               and isinstance(ee, int) and ee >= time.time())
         sys.exit(0 if ok else 1)
     ok = (rec.get("source") == "operator-signature"
@@ -327,7 +353,8 @@ elif op == "spend":
         if isinstance(i, str) and ID_RE.match(i) and i not in ids:
             ids.append(i)
     if ids:
-        with open(spent, "a") as f:
+        fd = os.open(spent, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "a") as f:
             for i in ids:
                 f.write("%s\t%s\t%d\n" % (i, why, int(time.time())))
 elif op == "repo":
@@ -355,8 +382,24 @@ grant_fields() {
 }
 
 ensure_grants_dir() {
+  [[ -L "$GRANTS_DIR" ]] && { echo "ERROR: $GRANTS_DIR es un enlace simbólico; no se usa" >&2; exit 2; }
   mkdir -p "$GRANTS_DIR" 2>/dev/null || { echo "ERROR: cannot create $GRANTS_DIR" >&2; exit 2; }
-  chmod 700 "$GRANTS_DIR" 2>/dev/null || true
+  chmod 700 "$GRANTS_DIR" 2>/dev/null
+  # Directorio propio y 0700 efectivos (un chmod fallido ya no pasa en silencio).
+  [[ -n "$(find "$GRANTS_DIR" -maxdepth 0 -type d -user "$(id -u)" -perm 700 2>/dev/null)" ]] \
+    || { echo "ERROR: $GRANTS_DIR debe ser un directorio propio con permisos 700" >&2; exit 2; }
+}
+
+# Serializa comprobar + gastar: reejecuta este mismo guion con un cerrojo
+# exclusivo (flock) sobre $GRANTS_DIR/.lock heredado por el hijo.
+with_lock() {
+  [[ -n "${_SAVIA_GRANT_LOCKED:-}" ]] && return 0
+  ensure_grants_dir
+  _SAVIA_GRANT_LOCKED=1 exec "$PY3" -I -c 'import fcntl, os, sys
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+fcntl.flock(fd, fcntl.LOCK_EX)
+os.set_inheritable(fd, True)
+os.execv(sys.argv[2], sys.argv[2:])' "$GRANTS_DIR/.lock" "$BASH" "${BASH_SOURCE[0]}" "${ORIG_ARGS[@]}"
 }
 
 # op = write (autonomy:*, grant en vigor) | request (merge, pendiente de firma).
@@ -380,6 +423,7 @@ emit() {
 check_scope() {
   local scope="$1" slug="$2" resource="${3:-}" print_head="${4:-0}" file
   file="$(scope_file "$scope")"
+  [[ -L "$file" ]] && return 1
   [[ ! -f "$file" ]] && return 3
   local head="" res="$resource"
   if [[ "$scope" == "merge" ]]; then
@@ -402,7 +446,13 @@ spend_scope() {
     ( umask 077; python3 -I -c "$GRANT_PY" spend "$(spent_file "$scope")" "$why" "$file" "$req" ) \
       || { echo "ERROR: cannot record spent grant" >&2; return 2; }
   fi
-  rm -f "$file" "$(request_file "$scope")" 2>/dev/null
+  rm -f "$file" "$req" 2>/dev/null
+  # Comprobar la retirada efectiva: sin libro de revocaciones alternativo en autonomía,
+  # un grant que sigue en pie no puede darse por revocado.
+  if [[ -e "$file" || -L "$file" || -e "$req" || -L "$req" ]]; then
+    echo "ERROR: no se pudo retirar el grant de $scope ($file)" >&2
+    return 2
+  fi
   return 0
 }
 
@@ -587,6 +637,7 @@ guard_main() {
 
 # ── Parse ──────────────────────────────────────────────────────────────
 ACTION="" SCOPE="" CONTEXT="" TTL="" GRANTOR="" SIGNATURE="" RESOURCE="" PRINT_HEAD=0
+ORIG_ARGS=("$@")
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -644,9 +695,11 @@ case "$ACTION" in
     # Uso único: solo un grant válido para ese recurso se gasta; su id queda
     # en merge.spent y check rechaza cualquier copia posterior.
     [[ "$SCOPE" == "merge" ]] || { echo "ERROR: consume solo aplica a --scope merge" >&2; exit 2; }
+    with_lock
     check_scope merge "$SLUG" "$RESOURCE" || exit $?
     spend_scope merge consumed; exit $? ;;
   revoke)
+    with_lock
     spend_scope "$SCOPE" revoked; exit $? ;;
   grant)
     if [[ -n "$SIGNATURE" ]]; then
