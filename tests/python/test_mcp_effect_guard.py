@@ -131,6 +131,14 @@ class GuardTest(unittest.TestCase):
         loose = CATALOG.replace("merge_pull_request: merge", "merge_pull_request: read_only")
         self.assertEqual(self.run_guard(call(MERGE), tree=self.tree(catalog=loose)).decision, "deny")
 
+    def test_uppercase_mcp_prefix_merge_denied(self):
+        v = self.run_guard(call("MCP__github__merge_pull_request", {"pull_number": 1}))
+        self.assertEqual(v.decision, "deny")
+
+    def test_mixed_case_mcp_prefix_unknown_asks(self):
+        v = self.run_guard(call("Mcp__nuevo__borra_todo"))
+        self.assertEqual(v.decision, "ask")
+
     # AC-4
     def test_uncatalogued_asks(self):
         v = self.run_guard(call("mcp__claude_ai_Nuevo__hacer_algo"))

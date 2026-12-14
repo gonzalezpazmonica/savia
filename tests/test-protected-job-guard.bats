@@ -104,12 +104,26 @@ _task_input() {
 
 ## AC-4: fail-safe when YAML missing
 
-@test "AC-4: YAML missing → exit 0 with WARN (fail-safe permissive)" {
+@test "AC-4: YAML missing + autonomous → exit 2 (fail-closed)" {
   rm -f "$TMPDIR_PJG/.opencode/protected-jobs.yaml"
   export SAVIA_AUTONOMOUS_MODE=1
   run bash -c "$(printf 'echo %q | bash %q' "$(_task_input architect)" "$HOOK")"
+  [[ "$status" -eq 2 ]]
+  [[ "$output" == *"BLOCKED"* ]]
+}
+
+@test "AC-4b: YAML missing + interactive → exit 0 (no rompe sesiones interactivas)" {
+  rm -f "$TMPDIR_PJG/.opencode/protected-jobs.yaml"
+  run bash -c "$(printf 'echo %q | bash %q' "$(_task_input architect)" "$HOOK")"
   [[ "$status" -eq 0 ]]
-  [[ "$output" == *"WARN"* ]]
+}
+
+@test "AC-4c: YAML missing + autonomous + tool no-Task → exit 0" {
+  rm -f "$TMPDIR_PJG/.opencode/protected-jobs.yaml"
+  export SAVIA_AUTONOMOUS_MODE=1
+  local input='{"tool_name":"Bash","tool_input":{"command":"ls"}}'
+  run bash -c "$(printf 'echo %q | bash %q' "$input" "$HOOK")"
+  [[ "$status" -eq 0 ]]
 }
 
 ## Edge cases

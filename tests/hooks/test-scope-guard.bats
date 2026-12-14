@@ -182,3 +182,44 @@ run_hook_shim() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"src/other.sh"* ]]
 }
+
+# ── Court: ficheros sin seguimiento y errores de git (auditoría Codex) ──
+
+_court_frozen() {
+  _commit_base
+  printf 'status: frozen\npaths:\n  - src/declared.sh\n' > .review.crc
+}
+
+@test "court: fichero NUEVO sin seguimiento fuera del path-set → exit 1" {
+  _court_frozen
+  echo "n" > src/nuevo.sh
+  run_hook '{}'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"src/nuevo.sh"* ]]
+}
+
+@test "court: fichero sin seguimiento dentro del path-set → exit 0" {
+  _court_frozen
+  printf 'status: frozen\npaths:\n  - src/declared.sh\n  - src/nuevo.sh\n' > .review.crc
+  echo "n" > src/nuevo.sh
+  run_hook '{}'
+  [ "$status" -eq 0 ]
+}
+
+@test "court: git falla → exit 1 (fail-closed, no se da por limpio)" {
+  _court_frozen
+  mkdir -p "$TMPDIR/bin"
+  printf '#!/bin/bash\n[[ "$*" == *"diff HEAD"* || "$*" == *"ls-files"* ]] && exit 128\nexec "%s" "$@"\n' "$(command -v git)" > "$TMPDIR/bin/git"
+  chmod +x "$TMPDIR/bin/git"
+  run bash -c "cd '$TMPDIR' && echo '{}' | PATH='$TMPDIR/bin:$PATH' bash '$HOOK' 2>&1"
+  [ "$status" -eq 1 ]
+}
+
+@test "spec activa: avisa también de un fichero NUEVO sin seguimiento fuera de los declarados" {
+  _commit_base
+  _spec "- src/declared.sh"
+  echo "n" > src/nuevo.sh
+  run_hook '{}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"src/nuevo.sh"* ]]
+}
