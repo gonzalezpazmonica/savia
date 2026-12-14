@@ -274,10 +274,11 @@ _agent() {  # $1 nombre, $2 línea token_budget
   [[ "$output" != "777" ]]
 }
 
-@test "lookup P2-8: ficha inexistente sale con estado distinto de 0 (desconocido != cero)" {
+@test "lookup P2-8: --strict: ficha inexistente sale con estado distinto de 0 y sin stdout" {
   mkdir -p "$T/p/.opencode/agents"
-  CLAUDE_PROJECT_DIR="$T/p" run bash "$LOOKUP" nada
+  CLAUDE_PROJECT_DIR="$T/p" run bash "$LOOKUP" --strict nada
   [ "$status" -ne 0 ]
+  [ -z "$(CLAUDE_PROJECT_DIR="$T/p" bash "$LOOKUP" --strict nada 2>/dev/null)" ]
 }
 
 @test "lookup P2-8: cero explícito sigue siendo 0 con estado 0" {
