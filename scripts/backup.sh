@@ -12,6 +12,7 @@ umask 077
 WORKSPACE_DIR="${PM_WORKSPACE_ROOT:-$HOME/claude}"
 SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPTS_DIR/savia-compat.sh"
+source "$SCRIPTS_DIR/lib/path-contain.sh"
 CONFIG_DIR="$HOME/.pm-workspace"
 BACKUP_CONFIG="$CONFIG_DIR/backup-config"
 BACKUP_DIR="$CONFIG_DIR/backups"
@@ -227,7 +228,7 @@ do_now() {
   STAGING="$BACKUP_DIR/staging-$$"
   local staging="$STAGING"
   # Limpieza garantizada (el staging contiene datos sin cifrar)
-  trap 'rm -rf "${STAGING:-}"' EXIT INT TERM HUP
+  trap '[ -n "${STAGING:-}" ] && safe_rm_rf "$BACKUP_DIR" "$STAGING"' EXIT INT TERM HUP
   mkdir -p "$staging/data"
 
   local paths=() path
@@ -350,7 +351,7 @@ do_restore() {
 
   local restore_dir="$BACKUP_DIR/restore-$$"
   if ! do_decrypt "$latest" "$restore_dir" "$passphrase"; then
-    rm -rf "$restore_dir"
+    safe_rm_rf "$BACKUP_DIR" "$restore_dir" || true
     return 1
   fi
 

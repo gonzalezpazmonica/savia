@@ -14,6 +14,7 @@ setup() {
   FAKE="$T/ws"
   mkdir -p "$FAKE/scripts" "$FAKE/.claude/profiles/users/yo" "$FAKE/.claude/instincts"
   cp "$WS/scripts/vault.sh" "$WS/scripts/vault-ops.sh" "$FAKE/scripts/"
+  cp -r "$WS/scripts/lib" "$FAKE/scripts/lib"
   printf 'active_slug: yo\n' > "$FAKE/.claude/profiles/active-user.md"
   echo "perfil original" > "$FAKE/.claude/profiles/users/yo/id.md"
   echo "{}" > "$FAKE/.claude/instincts/registry.json"

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # vault-ops.sh — Personal Vault operations library (N3). Sourced by vault.sh.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/path-contain.sh"
 
 # ── Init ──────────────────────────────────────────────────────────────────────
 do_init() {
@@ -126,11 +127,11 @@ do_restore() {
   local clone; clone="$(mktemp -d "$(dirname "$VAULT_PATH")/.restore-clone.XXXXXX")" || return 1
   if ! git clone "$remote_url" "$clone/vault" > /dev/null 2>&1; then
     echo "ERROR: clone failed ($remote_url). Nothing was modified."
-    command rm -rf "$clone"; return 1
+    safe_rm_rf "$(dirname "$VAULT_PATH")" "$clone"; return 1
   fi
   if [[ ! -d "$clone/vault/profile" || ! -d "$clone/vault/instincts" ]]; then
     echo "ERROR: clone has no profile/ and instincts/. Nothing was modified."
-    command rm -rf "$clone"; return 1
+    safe_rm_rf "$(dirname "$VAULT_PATH")" "$clone"; return 1
   fi
 
   local slug="" junctions=0 ts; ts=$(date +%Y%m%d-%H%M%S)
@@ -145,10 +146,10 @@ do_restore() {
   local answer=""; echo -n "Type 'si' to continue: "; read -r answer || true
   if [[ "$answer" != "si" ]]; then
     echo "Aborted. Nothing was modified."
-    command rm -rf "$clone"; return 1
+    safe_rm_rf "$(dirname "$VAULT_PATH")" "$clone"; return 1
   fi
 
-  mv "$clone/vault" "$VAULT_PATH" && command rm -rf "$clone" || { echo "ERROR: could not place vault"; return 1; }
+  mv "$clone/vault" "$VAULT_PATH" && safe_rm_rf "$(dirname "$VAULT_PATH")" "$clone" || { echo "ERROR: could not place vault"; return 1; }
   if [[ -n "$dst" ]]; then
     [[ -d "$dst" && ! -L "$dst" ]] && mv "$dst" "$dst.pre-restore-$ts"
     create_junction "$VAULT_PATH/profile" "$dst" && junctions=$((junctions+1))
