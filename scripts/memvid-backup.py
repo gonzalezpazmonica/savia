@@ -111,6 +111,9 @@ def pack_tar_gzip(src_dir, out_file):
         "format": "tar-gzip",
         "size_bytes": out.stat().st_size,
         "sha256": digest,
+        "encrypted": False,
+        "warning": "archive is NOT encrypted (0600 only); keep it off shared "
+                   "or remote storage, or encrypt it before moving it",
         "latency_ms": int((time.time() - start) * 1000),
     }
 
