@@ -62,21 +62,33 @@ generate_specs() {
   local specs_root="$ROOT/docs/specs"
   local specs_archive="$ROOT/docs/specs-archive"
 
-  if [[ -d "$specs_root" ]]; then
-    find "$specs_root" -name "*.spec.md" -print0 2>/dev/null | while IFS= read -r -d '' spec; do
-      local rel="${spec#$specs_root/}"
-      mkdir -p "$(dirname "$dir/$rel")"
-      cp "$spec" "$dir/$rel"
-    done
-  fi
-
-  if [[ -d "$specs_archive" ]]; then
-    find "$specs_archive" -name "*.spec.md" -print0 2>/dev/null | while IFS= read -r -d '' spec; do
-      local rel="archive/${spec#$specs_archive/}"
-      mkdir -p "$(dirname "$dir/$rel")"
-      cp "$spec" "$dir/$rel"
-    done
-  fi
+  # Solo ficheros regulares: un spec enlace simbólico (su destino puede estar fuera del repo
+  # y ser confidencial) aborta. El recorrido va a fichero para que un fallo de find no pase.
+  local list rc=0 spec rel src root_dir prefix
+  list="$(mktemp)"
+  for src in "$specs_root:" "$specs_archive:archive/"; do
+    root_dir="${src%%:*}"
+    prefix="${src#*:}"
+    [[ -d "$root_dir" ]] || continue
+    rc=0
+    find "$root_dir" -name "*.spec.md" ! -type d -print0 > "$list" 2>/dev/null || rc=$?
+    if [[ "$rc" -ne 0 ]]; then
+      rm -f "$list"
+      echo "ERROR: el recorrido de specs falló (rc=$rc); paquete abortado" >&2
+      return 1
+    fi
+    while IFS= read -r -d '' spec; do
+      if [[ -L "$spec" || ! -f "$spec" ]]; then
+        rm -f "$list"
+        echo "ERROR: spec no regular o enlace simbólico: $spec; paquete abortado" >&2
+        return 1
+      fi
+      rel="$prefix${spec#$root_dir/}"
+      mkdir -p "$(dirname "$dir/$rel")" || { rm -f "$list"; return 1; }
+      cp -P "$spec" "$dir/$rel" || { rm -f "$list"; echo "ERROR: copia de $spec falló" >&2; return 1; }
+    done < "$list"
+  done
+  rm -f "$list"
 
   local count
   count=$(find "$dir" -name "*.spec.md" 2>/dev/null | wc -l)
@@ -559,7 +571,10 @@ cmd_generate() {
   local t0
   t0=$(date +%s)
 
-  generate_specs "$engagement" "$pkg"
+  if ! generate_specs "$engagement" "$pkg"; then
+    safe_rm_rf "$(dirname -- "$pkg")" "$pkg" >/dev/null 2>&1 || true
+    die "specs collection failed (fail-closed); package removed"
+  fi
   generate_criterion "$engagement" "$pkg"
   generate_decisions "$engagement" "$pkg"
   generate_kg "$engagement" "$pkg"

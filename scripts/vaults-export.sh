@@ -24,7 +24,13 @@ if [[ -z "$VAULT_NAME" || -z "$OUTPUT_DIR" ]]; then
 fi
 
 VAULT_PATH=$(grep -A5 "^  ${VAULT_NAME}:" "$CONFIG_FILE" 2>/dev/null | grep "path:" | head -1 | sed 's/.*path: *//;s/"//g' | xargs)
-[[ -n "$VAULT_PATH" ]] && VAULT_PATH="$ROOT/$VAULT_PATH"
+if [[ -n "$VAULT_PATH" ]]; then
+  VAULT_PATH="$ROOT/$VAULT_PATH"
+  # Canonicalizar SOLO el padre (los ancestros); la raíz se deja tal cual para que el helper
+  # la rechace si es un enlace.
+  _vp_parent="$(cd "$(dirname "$VAULT_PATH")" 2>/dev/null && pwd -P)" || _vp_parent=""
+  [[ -n "$_vp_parent" ]] && VAULT_PATH="$_vp_parent/$(basename "$VAULT_PATH")"
+fi
 
 CONFIGURED_LEVEL=$(grep -A5 "^  ${VAULT_NAME}:" "$CONFIG_FILE" | grep "max_confidentiality:" | head -1 | sed 's/.*max_confidentiality: *//' | xargs)
 
@@ -68,6 +74,23 @@ FILTERED=0
 
 mkdir -p "$OUTPUT_DIR"
 
+# Enumeración a fichero: si find falla a mitad, el export falla cerrado.
+LIST_FILE="$(mktemp)"
+LINK_FILE="$(mktemp)"
+trap 'rm -f "$LIST_FILE" "$LINK_FILE"' EXIT
+find_rc=0
+find "$VAULT_PATH" -type f -name "*.md" -not -path "*/.git/*" -print0 > "$LIST_FILE" 2>/dev/null || find_rc=$?
+if [[ "$find_rc" -ne 0 ]]; then
+  echo "ERROR: la enumeración de la cúpula falló (rc=$find_rc); export abortado" >&2
+  exit 1
+fi
+find_rc=0
+find "$VAULT_PATH" -type l -name "*.md" -not -path "*/.git/*" -print0 > "$LINK_FILE" 2>/dev/null || find_rc=$?
+if [[ "$find_rc" -ne 0 ]]; then
+  echo "ERROR: la enumeración de enlaces falló (rc=$find_rc); export abortado" >&2
+  exit 1
+fi
+
 # Export documents with level filtering
 while IFS= read -r -d '' file; do
   rel="${file#$VAULT_PATH/}"
@@ -76,19 +99,20 @@ while IFS= read -r -d '' file; do
   # (Un hardlink a un fichero externo es un fichero regular y no se distingue: limitación documentada.)
   dest="$OUTPUT_DIR/$rel"
   rc=0
-  doc_level=$(python3 -I "$ROOT/scripts/vaults-export-copy.py" "$VAULT_PATH" "$rel" "$dest" "$MAX_RANK") || rc=$?
+  doc_level=$(python3 -I "$ROOT/scripts/vaults-export-copy.py" "$VAULT_PATH" "$rel" "$dest" "$MAX_RANK" 2>/dev/null) || rc=$?
   case "$rc" in
     0) EXPORTED=$((EXPORTED + 1)) ;;
     3) FILTERED=$((FILTERED + 1)); echo "  FILTERED $rel (level ${doc_level:-sin clasificar} > $MAX_LEVEL)" ;;
-    *) FILTERED=$((FILTERED + 1)); echo "  FILTERED $rel (enlace simbólico, no regular o ilegible)" ;;
+    4) FILTERED=$((FILTERED + 1)); echo "  FILTERED $rel (enlace simbólico, no regular o ilegible)" ;;
+    *) echo "ERROR: fallo al exportar $rel (rc=$rc); export abortado" >&2; exit 1 ;;
   esac
-done < <(find "$VAULT_PATH" -type f -name "*.md" -not -path "*/.git/*" -print0 2>/dev/null)
+done < "$LIST_FILE"
 
 # Los enlaces simbólicos nunca se exportan: su destino puede estar fuera de la cúpula y declarar N1.
 while IFS= read -r -d '' link; do
   FILTERED=$((FILTERED + 1))
   echo "  FILTERED ${link#$VAULT_PATH/} (enlace simbólico)"
-done < <(find "$VAULT_PATH" -type l -name "*.md" -not -path "*/.git/*" -print0 2>/dev/null)
+done < "$LINK_FILE"
 
 # Generate manifest
 cat > "$OUTPUT_DIR/.vault-manifest.yaml" << MANIFEST
