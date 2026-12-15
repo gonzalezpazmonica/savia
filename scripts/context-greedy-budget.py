@@ -822,6 +822,46 @@ def format_explain_table(
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+def fit_rendered_to_budget(
+    graph: dict[str, Any],
+    selected: list[str],
+    stats: dict[str, Any],
+    scores: dict[str, float],
+    query: str,
+    formatter,
+    token_counter,
+) -> tuple[list[str], dict[str, Any], str]:
+    """Enforce the budget on the final rendered document.
+
+    select_subgraph only counts node payloads; headings, metadata and
+    relationships emitted by the formatter also consume tokens. Drop the
+    lowest-priority selected node (last added) until the rendered document fits.
+    tokens_used is reported as the rendered size. With no node left, the fixed
+    document skeleton is still emitted (it cannot be shrunk).
+    """
+    budget = stats["tokens_budget"]
+    nodes_total = stats["nodes_total"]
+    selected = list(selected)
+    while True:
+        cur = dict(stats)
+        cur["nodes_selected"] = len(selected)
+        cur["coverage_pct"] = round(len(selected) / nodes_total * 100, 1) if nodes_total else 0.0
+        # The rendered size includes the stats line that reports it: iterate to a fixed point.
+        cur["tokens_used"] = 0
+        for _ in range(4):
+            output = formatter(graph, selected, cur, scores, query)
+            used = token_counter(output)
+            if used == cur["tokens_used"]:
+                break
+            cur["tokens_used"] = used
+        else:
+            output = formatter(graph, selected, cur, scores, query)
+            cur["tokens_used"] = max(cur["tokens_used"], token_counter(output))
+        if cur["tokens_used"] <= budget or not selected:
+            return selected, cur, output
+        selected.pop()
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="context-greedy-budget",
@@ -912,7 +952,9 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     formatter = _FORMATTERS[args.format]
-    output = formatter(graph, selected, stats, final, args.query)
+    selected, stats, output = fit_rendered_to_budget(
+        graph, selected, stats, final, args.query, formatter, counter
+    )
     sys.stdout.write(output)
     if not output.endswith("\n"):
         sys.stdout.write("\n")

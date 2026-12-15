@@ -133,6 +133,7 @@ Script: `scripts/context-budget-check.sh [percentage]` (o env `CLAUDE_CONTEXT_US
 | STANDARD_COMPACT | >=80% | /compact recomendado | 1 |
 | EMERGENCY_COMPACT | >=95% | Trim tool results, drop oldest (sin LLM) | 2 |
 | CIRCUIT_OPEN | 3+ fallos | No reintentar compact, escalar | 3 |
+| UNKNOWN | valor no numérico | Medida desconocida; no es «dentro de presupuesto» | 4 |
 
 Circuit breaker: si 3 compactaciones consecutivas no bajan del umbral, para de reintentar. Se resetea cuando el contexto baja de 80%. Estado en `~/.savia/compact-failures`.
 

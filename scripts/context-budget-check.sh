@@ -7,8 +7,9 @@
 #   context-budget-check.sh [percentage]
 #   CLAUDE_CONTEXT_USAGE_PCT=82 context-budget-check.sh
 #
-# Output (stdout): NO_ACTION | STANDARD_COMPACT | EMERGENCY_COMPACT | CIRCUIT_OPEN
-# Exit codes: 0 = no action, 1 = compact needed, 2 = emergency, 3 = circuit open
+# Output (stdout): NO_ACTION | STANDARD_COMPACT | EMERGENCY_COMPACT | CIRCUIT_OPEN | UNKNOWN
+# Exit codes: 0 = no action, 1 = compact needed, 2 = emergency, 3 = circuit open,
+#             4 = unknown (supplied value is not a non-negative integer)
 # ──────────────────────────────────────────────────────────────────────────────
 
 set -uo pipefail
@@ -68,9 +69,10 @@ main() {
   pct=$(get_context_pct "${1:-}")
 
   # Validate: must be a non-negative integer
+  # A malformed measurement is NOT "within budget": report it explicitly.
   if ! [[ "$pct" =~ ^[0-9]+$ ]]; then
-    echo "NO_ACTION"
-    exit 0
+    echo "UNKNOWN"
+    exit 4
   fi
 
   local failures
