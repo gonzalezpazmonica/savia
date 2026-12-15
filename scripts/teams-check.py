@@ -145,8 +145,8 @@ def read_teams_via_daemon(alias: str, section: str = "all") -> dict:
     if result_file.exists():
         try:
             result_file.unlink()
-        except Exception:
-            pass
+        except OSError:
+            return {"account": alias, "error": "stale_result_cleanup_failed"}
 
     payload = {"action": "check-teams"}
     if section and section != "all":
