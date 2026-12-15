@@ -113,6 +113,32 @@ sys.exit(1 if (hit or ok) else 0)' "$T/.claude/settings.local.json"
   [ "$status" -eq 0 ]
 }
 
+@test "H2 permisos (r3): VAR=* ./gradlew * no deja ejecutar una orden arbitraria" {
+  mkdir -p "$T/scripts"
+  sed -e "s#^ROOT=.*#ROOT=\"$T\"#" scripts/setup-opencode-permissions.sh > "$T/scripts/s.sh"
+  run bash "$T/scripts/s.sh"
+  [ "$status" -eq 0 ]
+  run python3 -c 'import json,re,sys,fnmatch
+a=json.load(open(sys.argv[1]))["permissions"]["allow"]
+pats=[m.group(1) for p in a for m in [re.match(r"Bash\((.*)\)$",p)] if m]
+hostile=["JAVA_HOME=x bash -c id ./gradlew x","ANDROID_HOME=x python3 -c 1 ./gradlew x","JAVA_HOME=x env sh -c id ./gradlew build"]
+hit=[(h,p) for h in hostile for p in pats if fnmatch.fnmatchcase(h,p)]
+# propiedad: ningun patron empieza por una asignacion con comodin en el valor
+lead=[c for c in pats if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=",c) and not c.startswith("export ")]
+print(hit,lead)
+sys.exit(1 if (hit or lead) else 0)' "$T/.claude/settings.local.json"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "H2 permisos (r3): el cierre parcial lista lo que sigue abierto (pip, gh, git config, PATH)" {
+  for f in scripts/setup-opencode-permissions.sh CHANGELOG.d/aud6-setup-drivers-20261216.md; do
+    for k in 'pip' 'gh alias' 'gh extension' 'git config alias' 'export PATH'; do
+      grep -q -- "$k" "$f" || { echo "falta '$k' en $f"; return 1; }
+    done
+  done
+}
+
 # ── H3 ──────────────────────────────────────────────────────────────────────
 @test "H3 permisos --force: si cp falla aborta y no sobrescribe la configuración" {
   mkdir -p "$T/scripts" "$T/.claude" "$T/bin"
