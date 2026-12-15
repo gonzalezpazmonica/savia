@@ -418,6 +418,12 @@ const TOKEN_SPLIT = new RegExp(WS_CLASS + "'\"`;&|()<>=]+")
 const COMPONENT_SPLIT = new RegExp(WS_CLASS + "/'\"`;&|()<>=:]+")
 const LOWER_SPLIT = new RegExp(WS_CLASS + "/{},=@:]")
 
+/** `rel` aparece en la orden como ruta completa, no como parte de otro nombre (`run` no casa con `runs/`). */
+function pathInCommand(rel: string, command: string): boolean {
+  if (!rel) return true
+  return new RegExp("(?<![\\w.])" + rel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w.\\-])").test(command)
+}
+
 /** La orden menciona la cúpula: ruta, nombre como componente, enlace del workspace o comodín que la alcanza. */
 function mentionsDome(root: string, project: string, command: string): boolean {
   const ws = resolvePath(project)
@@ -427,12 +433,12 @@ function mentionsDome(root: string, project: string, command: string): boolean {
   const components = command.split(COMPONENT_SPLIT).filter((t) => t)
   const name = fileName(rd)
   if (command.includes(root) || command.includes(rd) || (name && components.includes(name))) return true
-  if (rel !== null && command.includes(rel)) return true
+  if (rel !== null && pathInCommand(rel, command)) return true
   const links = symlinksInto(ws, rd, 2)
   if (links === null) return true
   for (const link of links) {
     const r = stripPrefix(link, ws)
-    if (r !== null && command.includes(r)) return true
+    if (r !== null && pathInCommand(r, command)) return true
   }
   for (const t of tokens) {
     if (t.includes("*") || t.includes("?")) {
@@ -651,6 +657,7 @@ class Lexer {
         maybeDup = true
       } else if (nxt === ">") {
         this.i++
+        kind = "out" // `<>` abre en lectura-escritura y crea el fichero
       }
     } else if (nxt === ">") {
       this.i++
@@ -1113,7 +1120,7 @@ function wipesTree(c: Cmd): boolean {
 /** El comando mueve, borra o cambia permisos de lo que nombra, o ejecuta otro programa que podría hacerlo. */
 function destroys(c: Cmd): boolean {
   const words = c.words.map(litOrDollar)
-  if (words.length === 0) return false
+  if (words.length === 0 || c.control) return false
   const prog = baseName(words[0])
   if (DESTROYERS.has(prog) || WRAPPERS.has(prog) || !KNOWN_PROGRAMS.has(prog)) return true
   if (prog === "git") return ["rm", "mv"].includes(gitSubcommand(words)[0]) || wipesTree(c)
@@ -1288,6 +1295,8 @@ function analyseBash(domes: Dome[], files: string[], project: string, ctx: Ctx, 
   const words = script.flatMap((c) => [...c.words, ...c.redirs.map((r) => r.target)]).map(litOrDollar)
   const pathlike = words.filter((w) => w.includes("/") && ![..."*?$"].some((ch) => w.includes(ch)))
   const readsOnly = bashReadsOnly(script)
+  // Operandos literales sin barra (`enlace.md`): pueden ser un enlace a una cúpula aunque haya otra ruta con barra.
+  const operands = words.filter((w) => w !== "" && !w.includes("/") && !w.startsWith("-") && ![..."*?$"].some((ch) => w.includes(ch)))
   // Solo un lector conocido con rutas literales y limpias puede aflojar el nombre (ronda 4 de dome_guard.rs).
   const nameOnlyOk = shifted || pathlike.length === 0 || !readsOnly ||
     words.some((w) => [..."*?=@{}" + WS].some((ch) => w.includes(ch)))
@@ -1297,7 +1306,7 @@ function analyseBash(domes: Dome[], files: string[], project: string, ctx: Ctx, 
     const named = (name !== "" && lowerTokens.includes(name)) || [command, plain].some((c) => mentionsDome(d.root, project, c))
     // Una ruta que cae en la cúpula la nombra, y un directorio de trabajo dentro de ella (el efectivo o el de
     // la sesión) hace que toda orden la toque.
-    const byPath = pathlike.some((w) => touches(d.root, base, w, false)) || touches(d.root, base, ".", false)
+    const byPath = [...pathlike, ...operands].some((w) => touches(d.root, base, w, false)) || touches(d.root, base, ".", false)
     return (named && nameOnlyOk) || byPath
   }
   // Mover o borrar un ancestro se lleva la cúpula o el registro (y con él, todo el guard).
