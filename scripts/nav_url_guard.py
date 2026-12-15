@@ -16,6 +16,7 @@ siguiente vuelva a entrar por el handler. Residuo: DNS rebinding (ver
 import html
 import ipaddress
 import json
+import re
 import socket
 from urllib.parse import urljoin, urlsplit
 
@@ -158,15 +159,23 @@ def route_handler(route):
             # se fija la URL destino con history.replaceState; cualquier otro
             # caso se bloquea (entregarlo bajo el origen original mezclaría
             # orígenes).
-            ctype = {str(k).lower(): v for k, v in dict(response.headers).items()}.get("content-type", "")
+            rh = {str(k).lower(): v for k, v in dict(response.headers).items()}
+            ctype = rh.get("content-type", "")
             if _origin(cur) != _origin(request.url) or "html" not in str(ctype).lower():
                 raise ValueError("redirección 307/308 no representable en la URL original")
+            # El script inline que fija la URL lo bloquearía una CSP (cabecera
+            # o <meta>): la URL final seguiría siendo la original. Fail-closed.
+            raw = response.body()
+            if rh.get("content-security-policy") or re.search(
+                rb"http-equiv\s*=\s*[\"']?content-security-policy", raw, re.I
+            ):
+                raise ValueError("redirección 307/308 con CSP: no se puede fijar la URL destino")
             dest = urlsplit(cur)
             rel = dest.path or "/"
             if dest.query:
                 rel += "?" + dest.query
             js = json.dumps(rel).replace("<", "\\u003c")
-            body = ("<script>history.replaceState(null,''," + js + ")</script>").encode() + response.body()
+            body = ("<script>history.replaceState(null,''," + js + ")</script>").encode() + raw
             route.fulfill(response=response, body=body)
             return
         route.fulfill(response=response)

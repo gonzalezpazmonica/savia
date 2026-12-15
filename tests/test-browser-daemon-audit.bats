@@ -466,6 +466,13 @@ m.install_route_guard(Ctx())"
   [[ "$output" == *'"case": "post307_json", "priv": [], "url": "blocked"'* ]]
 }
 
+@test "doble de Chromium: POST 307 mismo origen con CSP (cabecera o meta) no depende de script inline: bloqueado (P2 PR 1811)" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "post307_csp", "priv": [], "url": "blocked"'* ]]
+  [[ "$output" == *'"case": "post307_meta", "priv": [], "url": "blocked"'* ]]
+}
+
 @test "doble de Chromium: POST 308 -> 307 hacia IP privada no conecta y queda bloqueado" {
   run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
   [ "$status" -eq 0 ]
