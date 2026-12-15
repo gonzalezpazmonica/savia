@@ -32,16 +32,9 @@ A
   export LOG_DIR="$W"; : > "$W/curl.args"; : > "$W/az.args"
   # Copia de los scripts con el aprobador fijado a $W/approver: producción no tiene desvío por
   # entorno, así que el test parchea una copia en vez de usar una variable.
-  S="$W/cp/scripts"; mkdir -p "$S/lib"
-  cp "$ROOT/scripts/azdevops-queries.sh" "$ROOT/scripts/ado-bridge.sh" "$ROOT/scripts/ado-approve.sh" "$S/"
-  cp "$ROOT/scripts/lib/ado-confirm.sh" "$S/lib/"
-  python3 - "$S/lib/ado-confirm.sh" "$W/approver" <<'PYX'
-import re, sys
-p, d = sys.argv[1:3]
-s = open(p).read()
-s = re.sub(r"ado_approver_dir\(\) \{.*?\n\}\n", lambda m: "ado_approver_dir() { printf '%s' '" + d + "'; }\n", s, count=1, flags=re.S)
-open(p, "w").write(s)
-PYX
+  source "$BATS_TEST_DIRNAME/helpers/ado-patched-scripts.bash"
+  S="$W/cp/scripts"
+  ado_patched_copy "$ROOT" "$S" "$W/approver" || return 1
 }
 
 # ── P1 WIQL ────────────────────────────────────────────────────────────────────
@@ -257,13 +250,12 @@ PY
   grep -q 'Passphrase para aprobar' "$W/pty.out"
 }
 
-# P1-b: el aprobador no puede venir del entorno de un proceso agente (fuera de bats).
+# P1-b: el aprobador no puede venir del entorno de un proceso agente (ninguna variable lo desvía).
 @test "confirmación: un AZDEVOPS_APPROVER_DIR del entorno no sustituye al aprobador real" {
   export AZDEVOPS_APPROVER_DIR="$W/atacante"; mkdir -p "$AZDEVOPS_APPROVER_DIR"
   openssl genpkey -algorithm ed25519 -out "$AZDEVOPS_APPROVER_DIR/key.pem" 2>/dev/null
   openssl pkey -in "$AZDEVOPS_APPROVER_DIR/key.pem" -pubout -out "$AZDEVOPS_APPROVER_DIR/pub.pem" 2>/dev/null
-  # producción: sin marcas de bats
-  # el atacante define AMBAS variables (bats y desvío) apuntando a su par de claves
+  # producción (script sin parchear): el atacante define AMBAS variables (bats y desvío) apuntando a su par de claves
   prod() { run_q env BATS_TEST_TMPDIR="$W" AZDEVOPS_APPROVER_DIR="$W/atacante" AZDEVOPS_APPROVAL_DIR="$W/appr" "$@"; }
   prod bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   tok="$(pending_id)"

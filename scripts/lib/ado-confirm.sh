@@ -64,6 +64,10 @@ ado_confirm_gate() {
     echo "Error: la operación debe ser de una sola línea para poder mostrarla y aprobarla; reformula el valor (sin saltos de línea o compactado)." >&2
     return 1
   fi
+  if [[ "$op" == *[[:cntrl:]]* ]]; then
+    echo "Error: la operación contiene caracteres de control (retorno de carro, ESC, tabulador...) que falsearían lo que ve la persona al aprobar; quítalos del valor." >&2
+    return 1
+  fi
   tok="$(ado_confirm_token "$op")" || { echo "Error: no se pudo calcular el identificador de la operación" >&2; return 1; }
   [[ -n "$tok" ]] || return 1
   dir="$(ado_approval_dir)"

@@ -72,7 +72,12 @@ run_q() { run env PATH="${TPATH:-$BIN:$AZBIN}" "$BASH_BIN" "$Q" "$@"; }
 # con TTY real está en test-aud2-integraciones-pm.bats.
 run_upd() {
   local ad="$LOG/appr" kd="$LOG/approver" tok
-  export AZDEVOPS_APPROVAL_DIR="$ad" AZDEVOPS_APPROVER_DIR="$kd"
+  # Producción no lee el aprobador del entorno: se usa una copia parcheada del script.
+  # shellcheck source=helpers/ado-patched-scripts.bash
+  source "$ROOT/tests/helpers/ado-patched-scripts.bash"
+  [[ -f "$LOG/cp/azdevops-queries.sh" ]] || ado_patched_copy "$ROOT" "$LOG/cp" "$kd" || return 1
+  local Q="$LOG/cp/azdevops-queries.sh"
+  export AZDEVOPS_APPROVAL_DIR="$ad"
   if [[ ! -f "$kd/pub.pem" ]]; then
     mkdir -p "$kd"
     ADO_PP=pp openssl genpkey -algorithm ed25519 -aes-256-cbc -pass env:ADO_PP -out "$kd/key.pem" 2>/dev/null
