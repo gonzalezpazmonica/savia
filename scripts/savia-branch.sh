@@ -161,6 +161,21 @@ _safe_relpath() {
     || { echo "savia-branch: ruta fuera del worktree: $rel" >&2; return 1; }
 }
 
+# Política de ramas: solo las ramas de datos de Company Savia (main, user/*,
+# team/*, exchange). Una rama humana (feature/*, develop, agent/*) no se escribe
+# ni se crea desde aquí. main sigue permitida porque la usan savia-crypto,
+# savia-index y la mensajería; su control por rol queda pendiente (decisión de diseño).
+_require_data_branch() {
+  local branch="$1"
+  case "$branch" in
+    *..*|*[[:space:]]*|*//*|/*|*/) echo "savia-branch: nombre de rama no válido: $branch" >&2; return 1 ;;
+    main|exchange) return 0 ;;
+    user/?*|team/?*) return 0 ;;
+  esac
+  echo "savia-branch: rama no permitida (solo main, user/*, team/*, exchange): $branch" >&2
+  return 1
+}
+
 _apply_write() {
   local filepath="$1" content="$2"
   _safe_relpath "$filepath" || return 1
@@ -192,6 +207,7 @@ do_write() {
     content=$(cat)
   fi
   local msg="${5:-"auto: update $filepath"}"
+  _require_data_branch "$branch" || return 1
   _branch_commit "$repo_dir" "$branch" "$msg" _apply_write "$filepath" "$content"
 }
 
@@ -199,6 +215,7 @@ do_write() {
 do_move() {
   local repo_dir="$1" branch="$2" src="$3" dst="$4"
   local msg="${5:-"auto: move $src to $dst"}"
+  _require_data_branch "$branch" || return 1
   _branch_commit "$repo_dir" "$branch" "$msg" _apply_move "$src" "$dst"
 }
 
@@ -228,6 +245,8 @@ do_ensure_orphan() {
     fi
     return 0
   fi
+  # Solo se republica lo que ya existe; crear una rama nueva exige que sea de datos.
+  _require_data_branch "$branch" || return 1
   local wtdir
   wtdir=$(mktemp -d)
   trap "rm -rf '$wtdir'" RETURN
