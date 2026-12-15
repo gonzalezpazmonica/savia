@@ -104,6 +104,45 @@ teardown() {
   [[ "$output" == *"sin mensajes"* ]]
 }
 
+@test "status --id con código Python inyectado se rechaza y no ejecuta nada (auditoría P1)" {
+  bash "$SCRIPT" send --to worker --message "x" >/dev/null 2>&1
+  local marca="$TMPD/INYECTADO"
+  run bash "$SCRIPT" status --id ".*' or __import__('os').system('touch $marca') or '\\|.*"
+  [ "$status" -eq 2 ]
+  [ ! -e "$marca" ]
+  run bash "$SCRIPT" status --id ".*' or print('INJECTED') or '\\|.*"
+  [[ "$output" != *INJECTED* ]]
+}
+
+@test "status con id legítimo sigue funcionando tras validar la lista blanca" {
+  local id; id=$(bash "$SCRIPT" send --to worker --message "x" 2>/dev/null)
+  run bash "$SCRIPT" status --id "$id"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"status=queued"* ]]
+}
+
+@test "list --inbox con escape de ruta no lee bandejas ajenas (auditoría P1)" {
+  bash "$SCRIPT" send --to worker-b --message "secreto-b" >/dev/null 2>&1
+  run bash "$SCRIPT" list --inbox "../inbox/worker-b"
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"secreto-b"* ]]
+  run bash "$SCRIPT" list --inbox "a/b"
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" list --inbox ".."
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" list --inbox ".oculta"
+  [ "$status" -eq 2 ]
+}
+
+@test "list --inbox por enlace simbólico fuera del directorio de bandejas se rechaza" {
+  mkdir -p "$TMPD/fuera" "$SAVIA_MSG_DIR/inbox"
+  printf '%s\n' '{"id":"m-1","from":"x","to":"y","role":"child","message":"fuga","status":"queued","ack_at":""}' > "$TMPD/fuera/real.jsonl"
+  ln -s "$TMPD/fuera/real.jsonl" "$SAVIA_MSG_DIR/inbox/enlace.jsonl"
+  run bash "$SCRIPT" list --inbox enlace
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"fuga"* ]]
+}
+
 @test "stat cuenta inboxes y mensajes del ledger" {
   bash "$SCRIPT" send --to a --message "1" >/dev/null 2>&1
   bash "$SCRIPT" send --to b --message "2" >/dev/null 2>&1

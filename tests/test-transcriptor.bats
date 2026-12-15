@@ -86,6 +86,44 @@ teardown() {
   [ "$status" -ne 0 ]
 }
 
+@test "P2 contencion: ruta absoluta fuera de reuniones no se marca" {
+  local ext="$(mktemp -d)"
+  echo '{"digested": false, "transcribed": true}' > "$ext/meta.json"
+  run bash "$REPO_ROOT/scripts/transcriptor-mark-digested.sh" "$ext"
+  [ "$status" -ne 0 ]
+  grep -q '"digested": false' "$ext/meta.json"
+  ! grep -q '"digested": true' "$ext/meta.json"
+  rm -rf "$ext"
+}
+
+@test "P2 contencion: escape con .. no se marca" {
+  local ext="$SAVIA_TRANSCRIPTOR_DIR/otra"
+  mkdir -p "$ext"
+  echo '{"digested": false, "transcribed": true}' > "$ext/meta.json"
+  run bash "$REPO_ROOT/scripts/transcriptor-mark-digested.sh" "$SAVIA_TRANSCRIPTOR_DIR/reuniones/../otra"
+  [ "$status" -ne 0 ]
+  ! grep -q '"digested": true' "$ext/meta.json"
+}
+
+@test "P2 contencion: enlace simbolico dentro de reuniones hacia fuera no se marca" {
+  local ext="$(mktemp -d)"
+  echo '{"digested": false, "transcribed": true}' > "$ext/meta.json"
+  ln -s "$ext" "$SAVIA_TRANSCRIPTOR_DIR/reuniones/enlace"
+  run bash "$REPO_ROOT/scripts/transcriptor-mark-digested.sh" "$SAVIA_TRANSCRIPTOR_DIR/reuniones/enlace"
+  [ "$status" -ne 0 ]
+  ! grep -q '"digested": true' "$ext/meta.json"
+  run bash "$REPO_ROOT/scripts/transcriptor-mark-digested.sh" enlace
+  [ "$status" -ne 0 ]
+  ! grep -q '"digested": true' "$ext/meta.json"
+  rm -rf "$ext"
+}
+
+@test "P2 contencion: ruta absoluta dentro de reuniones sigue funcionando" {
+  run bash "$REPO_ROOT/scripts/transcriptor-mark-digested.sh" "$SAVIA_TRANSCRIPTOR_DIR/reuniones/2026-08-04-09-15/"
+  [ "$status" -eq 0 ]
+  grep -q '"digested": true' "$SAVIA_TRANSCRIPTOR_DIR/reuniones/2026-08-04-09-15/meta.json"
+}
+
 # ── S03n: comportamiento discriminante de transcriptor-scan ─────────────────
 
 bats_require_minimum_version 1.5.0

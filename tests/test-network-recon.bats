@@ -222,3 +222,41 @@ auth() { printf '%b' "$2" > "$T/output/security/authorization-$1.txt"; }
   [[ "$output" == *"cannot read the authorization file date"* ]]
   [ ! -e "$T/nmap.args" ]
 }
+
+# ── Auditoría Codex bc04e00 P1: un fallo o ausencia de herramienta no puede dar rc 0 ──
+
+@test "exit: nmap failing makes the run exit non-zero and the report says incomplete" {
+  tree; auth host.invalid 'AUTHORIZED\n'
+  printf '#!/bin/sh\nexit 3\n' > "$T/bin/nmap"; chmod +x "$T/bin/nmap"
+  run bash "$NR" --target host.invalid
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"[network-recon] Done."* ]]
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="incomplete" and d["tool_status"]["scan"]=="failed", d' "$T/output/security/network-recon-host.invalid-$(date +%Y%m%d).json"
+}
+
+@test "exit: httpx failing makes the run exit non-zero" {
+  tree; auth host.invalid 'AUTHORIZED\n'
+  printf '#!/bin/sh\ncat >/dev/null; exit 2\n' > "$T/bin/httpx"; chmod +x "$T/bin/httpx"
+  run bash "$NR" --target host.invalid
+  [ "$status" -ne 0 ]
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="incomplete" and d["tool_status"]["httpx"]=="failed", d' "$T/output/security/network-recon-host.invalid-$(date +%Y%m%d).json"
+}
+
+@test "exit: no scanner available (no nmap, no docker) is a failure, not a SKIP with rc 0" {
+  tree; auth host.invalid 'AUTHORIZED\n'
+  mv "$T/bin/nmap" "$T/nmap.off"
+  mkdir -p "$T/sys"
+  for u in bash env cat cut date dirname basename head mkdir stat tr grep jq; do
+    p="$(command -v "$u")" && ln -sf "$p" "$T/sys/$u"
+  done
+  run env PATH="$T/bin:$T/sys" "$T/sys/bash" "$NR" --target host.invalid
+  [ "$status" -ne 0 ]
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="incomplete" and d["tool_status"]["scan"]=="missing", d' "$T/output/security/network-recon-host.invalid-$(date +%Y%m%d).json"
+}
+
+@test "exit: all tools ok marks the report complete" {
+  tree; auth host.invalid 'AUTHORIZED\n'
+  run bash "$NR" --target host.invalid
+  [ "$status" -eq 0 ]
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="complete", d' "$T/output/security/network-recon-host.invalid-$(date +%Y%m%d).json"
+}

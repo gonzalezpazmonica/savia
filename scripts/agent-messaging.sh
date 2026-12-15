@@ -91,8 +91,15 @@ cmd_list() {
     esac
   done
   [[ -n "$inbox" ]] || { echo "ERROR: --inbox required" >&2; return 2; }
+  # Misma lista blanca que send; sin separadores de ruta ni nombres ocultos.
+  [[ "$inbox" =~ ^[A-Za-z0-9_.-]+$ && "$inbox" != .* ]] || { echo "ERROR: bandeja inválida '$inbox'" >&2; return 2; }
   [[ -f "$INBOX_DIR/$inbox.jsonl" ]] || { echo "(sin mensajes para $inbox)"; return 0; }
-  python3 - "$INBOX_DIR/$inbox.jsonl" "$unread" <<'PY'
+  # Contención resuelta: el fichero real (tras enlaces) debe quedar dentro del directorio de bandejas.
+  local real base
+  real=$(realpath -e -- "$INBOX_DIR/$inbox.jsonl" 2>/dev/null) || { echo "ERROR: bandeja ilegible" >&2; return 2; }
+  base=$(realpath -e -- "$INBOX_DIR" 2>/dev/null) || return 2
+  [[ "$real" == "$base"/* ]] || { echo "ERROR: bandeja fuera del directorio de bandejas" >&2; return 2; }
+  python3 - "$real" "$unread" <<'PY'
 import json,sys
 f,unread=sys.argv[1],sys.argv[2]=='true'
 n=0
@@ -152,14 +159,19 @@ cmd_status() {
     esac
   done
   [[ -n "$id" ]] || { echo "ERROR: --id required" >&2; return 2; }
-  grep -h "$id" "$MSG_DIR/ledger.jsonl" 2>/dev/null | python3 -c "
+  # El id es dato, nunca código: lista blanca estricta y paso por argv.
+  [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "ERROR: id inválido" >&2; return 2; }
+  [[ -f "$MSG_DIR/ledger.jsonl" ]] || { echo "no encontrado"; return 1; }
+  python3 - "$MSG_DIR/ledger.jsonl" "$id" <<'PY'
 import json,sys
-for l in sys.stdin:
+f,mid=sys.argv[1],sys.argv[2]
+for l in open(f):
     d=json.loads(l)
-    if d['id']=='$id':
-        print(f\"{d['id']} from={d['from']} to={d['to']} role={d['role']} status={d['status']} ack_at={d.get('ack_at','')}\")
+    if d.get('id')==mid:
+        print(f"{d['id']} from={d['from']} to={d['to']} role={d['role']} status={d['status']} ack_at={d.get('ack_at','')}")
         sys.exit(0)
-print('no encontrado'); sys.exit(1)"
+print('no encontrado'); sys.exit(1)
+PY
 }
 
 cmd_stat() {

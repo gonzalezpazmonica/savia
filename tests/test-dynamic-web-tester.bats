@@ -226,12 +226,12 @@ s03t_run() { run env PATH="$SB/bin:$SB/sys" "$SB/sys/bash" "$RUN" "$@"; }
     [ ! -s "$CALLS" ]
 }
 
-@test "unknown tool name is warned and skipped while valid tools still run" {
+@test "unknown tool name is rejected even when valid tools are listed" {
     s03t_sandbox; s03t_authorize localhost
     s03t_run --target http://localhost:19999 --tools bogus,nuclei
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"[warn] Unknown tool: bogus"* ]]
-    [ "$(cut -d' ' -f1 "$CALLS")" = "nuclei" ]
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"Unknown tool: bogus"* ]]
+    [ ! -s "$CALLS" ]
 }
 
 @test "consolidated JSON report is valid and records target, host, safe mode and tools" {
@@ -251,13 +251,14 @@ assert d['nuclei_results'].endswith('nuclei-results.json')
     [ "$status" -eq 0 ]
 }
 
-@test "scanner binaries missing and no docker daemon: each tool is skipped with exit 0" {
+@test "scanner binaries missing and no docker daemon: each tool is reported MISSING and the run fails" {
+    # Antes (bug P1 de la auditoría bc04e00): SKIP con exit 0 e informe de aspecto correcto.
     s03t_sandbox notools; s03t_authorize localhost
     s03t_run --target http://localhost:19999
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"[dalfox] SKIP"* ]]
-    [[ "$output" == *"[sqlmap] SKIP"* ]]
-    [[ "$output" == *"[nuclei] SKIP"* ]]
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"[dalfox] MISSING"* ]]
+    [[ "$output" == *"[sqlmap] MISSING"* ]]
+    [[ "$output" == *"[nuclei] MISSING"* ]]
     [ ! -s "$CALLS" ]
 }
 
@@ -271,4 +272,64 @@ assert d['nuclei_results'].endswith('nuclei-results.json')
     touch "$SB/output/security/authorization-localhost.txt"
     s03t_run --target http://localhost:19999 --tools nuclei
     [ "$status" -eq 0 ]
+}
+
+# ── Auditoría Codex bc04e00 P1: un fallo o ausencia de herramienta no puede dar rc 0 ──
+
+@test "exit: a selected scanner that fails makes the run exit non-zero, report incomplete" {
+    s03t_sandbox; s03t_authorize localhost
+    printf '#!/usr/bin/env bash\nexit 4\n' > "$SB/bin/sqlmap"
+    s03t_run --target http://localhost:19999 --tools xss,sqli,nuclei
+    [ "$status" -ne 0 ]
+    [[ "$output" != *"[dynamic-web-test] Done."* ]]
+    rep="$(ls "$SB"/output/security/dynamic-test-localhost-*.json)"
+    python3 -c "
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert d['status']=='incomplete', d
+assert d['tool_status']=={'xss':'ok','sqli':'failed','nuclei':'ok'}, d
+" "$rep"
+}
+
+@test "exit: no scanner binary and no docker daemon is a failure with an incomplete report" {
+    s03t_sandbox notools; s03t_authorize localhost
+    s03t_run --target http://localhost:19999
+    [ "$status" -ne 0 ]
+    [ ! -s "$CALLS" ]
+    rep="$(ls "$SB"/output/security/dynamic-test-localhost-*.json)"
+    python3 -c "
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert d['status']=='incomplete' and set(d['tool_status'].values())=={'missing'}, d
+" "$rep"
+}
+
+@test "exit: all scanners ok marks the report complete" {
+    s03t_sandbox; s03t_authorize localhost
+    s03t_run --target http://localhost:19999 --tools nuclei
+    [ "$status" -eq 0 ]
+    rep="$(ls "$SB"/output/security/dynamic-test-localhost-*.json)"
+    python3 -c "
+import json,sys
+d=json.load(open(sys.argv[1]))
+assert d['status']=='complete' and d['tool_status']=={'nuclei':'ok'}, d
+" "$rep"
+}
+
+@test "tools: an unknown tool name is rejected before running anything (no false complete)" {
+    s03t_sandbox; s03t_authorize localhost
+    s03t_run --target http://localhost:19999 --tools nuclei,foo
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"Unknown tool"* ]]
+    [ ! -s "$CALLS" ]
+    ! ls "$SB"/output/security/dynamic-test-localhost-*.json 2>/dev/null
+}
+
+@test "tools: empty or blank --tools list is rejected" {
+    s03t_sandbox; s03t_authorize localhost
+    s03t_run --target http://localhost:19999 --tools ""
+    [ "$status" -ne 0 ]
+    s03t_run --target http://localhost:19999 --tools "nuclei,,"
+    [ "$status" -ne 0 ]
+    [ ! -s "$CALLS" ]
 }

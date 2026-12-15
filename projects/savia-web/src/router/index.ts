@@ -42,7 +42,7 @@ router.beforeEach(async (to) => {
     if (auth.role === 'user' && auth.isLoggedIn) {
       try {
         const { bridgeInit } = await import('../utils/bridgeAuth')
-        const res = await fetch(`${auth.serverUrl}/auth/me`, bridgeInit(auth.token))
+        const res = await fetch(`${auth.serverUrl}/auth/me`, bridgeInit(auth.token, auth.serverUrl))
         if (res.ok) {
           const data = await res.json()
           auth.role = data.role === 'admin' ? 'admin' : 'user'

@@ -244,6 +244,21 @@ first_eval() { ls "$ROOT/teacher/evaluations/$1/"*.enc | head -1; }
   [ "$status" -eq 0 ]
 }
 
+@test "filter-content fails closed when the keyword regex is invalid" {
+  SCHOOL_FORBIDDEN_KEYWORDS='[' run sec filter-content "Proyecto de huerto escolar"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"approved"* ]]
+}
+
+@test "filter-content fails closed when grep is missing" {
+  local bash_bin; bash_bin="$(command -v bash)"
+  mkdir -p "$TMPD/nogrep"
+  ln -s "$bash_bin" "$TMPD/nogrep/bash"
+  PATH="$TMPD/nogrep" run "$bash_bin" "$REPO/$SCRIPT" filter-content "Proyecto de huerto escolar"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"approved"* ]]
+}
+
 # ── Núcleo: matrícula, evaluación, RGPD ──────────────────────────────────────
 
 @test "setup and enroll create folders inaccessible to group and others" {

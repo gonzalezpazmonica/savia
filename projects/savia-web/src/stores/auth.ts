@@ -84,7 +84,7 @@ export const useAuthStore = defineStore('auth', () => {
       return false
     }
     try {
-      const res = await fetch(`${serverUrl.value}/auth/session`, bridgeInit(''))
+      const res = await fetch(`${serverUrl.value}/auth/session`, bridgeInit('', serverUrl.value))
       if (res.ok) { connected.value = true; return true }
     } catch { /* puente inalcanzable: formulario */ }
     sessionMode.value = ''
@@ -98,7 +98,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function logout() {
     if (sessionMode.value === 'cookie') {
-      try { await fetch(`${serverUrl.value}/auth/logout`, bridgeInit('', { method: 'POST' })) }
+      try { await fetch(`${serverUrl.value}/auth/logout`, bridgeInit('', serverUrl.value, { method: 'POST' })) }
       catch { /* la cookie caduca sola */ }
     }
     connected.value = false

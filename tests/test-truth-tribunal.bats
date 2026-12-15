@@ -234,6 +234,53 @@ EOF
   grep -q "verdict: ITERATE" "${f}.truth.crc"
 }
 
+# ── auditoría Codex bc04e00: score como código y jueces ausentes ──────────
+
+@test "aggregate: score con código Python no se ejecuta y falla cerrado" {
+  local f="$TMPDIR_TEST/ceo-report-x.md" pwn="$TMPDIR_TEST/pwned"
+  echo "# x" > "$f"
+  write_all_judges 100 "pass"
+  printf "judge: \"factuality-judge\"\nscore: 1+__import__('os').system('touch %s')\nverdict: \"pass\"\nconfidence: 0.8\n" "$pwn" > "$JUDGES_DIR/factuality.yaml"
+  run bash "$SCRIPT" aggregate "$f" "$JUDGES_DIR"
+  [[ ! -e "$pwn" ]]
+  [[ "$status" -ne 0 ]]
+  ! grep -q "verdict: PUBLISHABLE" "${f}.truth.crc"
+  grep -q "reason: invalid_score" "${f}.truth.crc"
+}
+
+@test "aggregate: score no numérico o fuera de rango falla cerrado" {
+  local s
+  for s in "abc" "150" "-5" "1e400" "95;echo"; do
+    echo "# x" > "$REPORT"
+    write_all_judges 100 "pass"
+    printf 'judge: "x"\nscore: %s\nverdict: "pass"\nconfidence: 0.8\n' "$s" > "$JUDGES_DIR/coherence.yaml"
+    run bash "$SCRIPT" aggregate "$REPORT" "$JUDGES_DIR"
+    [[ "$status" -ne 0 ]]
+    ! grep -q "verdict: PUBLISHABLE" "${REPORT}.truth.crc"
+  done
+}
+
+@test "aggregate: informe ejecutivo con 2 jueces ausentes no es PUBLISHABLE" {
+  local f="$TMPDIR_TEST/ceo-report-x.md"
+  echo "# x" > "$f"
+  write_all_judges 100 "pass"
+  mv "$JUDGES_DIR/source-traceability.yaml" "$TMPDIR_TEST/st.bak"
+  mv "$JUDGES_DIR/compliance.yaml" "$TMPDIR_TEST/co.bak"
+  run bash "$SCRIPT" aggregate "$f" "$JUDGES_DIR"
+  [[ "$status" -ne 0 ]]
+  ! grep -q "verdict: PUBLISHABLE" "${f}.truth.crc"
+  grep -q "reason: incomplete_judges" "${f}.truth.crc"
+}
+
+@test "aggregate: un solo juez ausente tampoco es PUBLISHABLE" {
+  echo "# x" > "$REPORT"
+  write_all_judges 100 "pass"
+  mv "$JUDGES_DIR/hallucination.yaml" "$TMPDIR_TEST/h.bak"
+  run bash "$SCRIPT" aggregate "$REPORT" "$JUDGES_DIR"
+  [[ "$status" -ne 0 ]]
+  ! grep -q "verdict: PUBLISHABLE" "${REPORT}.truth.crc"
+}
+
 # ── verdict subcommand ────────────────────────────────────────────────────
 
 @test "verdict: missing crc returns no-verdict and exits 1" {

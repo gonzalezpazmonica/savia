@@ -1,5 +1,6 @@
 import { ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
+import { isTransportAllowed } from '../utils/bridgeAuth'
 import type { StreamEvent } from '../types/chat'
 
 export function useSSE() {
@@ -25,6 +26,7 @@ export function useSSE() {
   ) {
     const auth = useAuthStore()
     cancelStream() // Cancel any previous stream
+    if (!isTransportAllowed(baseUrl())) return // fallo cerrado: bearer nunca por http remoto
     isStreaming.value = true
     try {
       const res = await fetch(`${baseUrl()}/chat`, {
@@ -72,6 +74,7 @@ export function useSSE() {
 
   async function sendPermission(requestId: string, granted: boolean) {
     const auth = useAuthStore()
+    if (!isTransportAllowed(baseUrl())) return
     try {
       await fetch(`${baseUrl()}/chat/permission`, {
         method: 'POST',

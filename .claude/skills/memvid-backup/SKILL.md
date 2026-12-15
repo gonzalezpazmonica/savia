@@ -60,6 +60,8 @@ python3 scripts/memvid-backup.py restore \
   --json
 ```
 
+Rechaza miembros con ruta absoluta, `..`, enlaces o dispositivos, y no sobrescribe ficheros existentes salvo `--overwrite`.
+
 Output: `format`, `files_extracted`, `latency_ms`.
 
 ### verify

@@ -120,10 +120,13 @@ gdpr_consent_check() {
 # ── Age-Appropriate Content Filter (SCHOOL_FORBIDDEN_KEYWORDS) ────────────────
 content_filter() {
   local forbidden="${SCHOOL_FORBIDDEN_KEYWORDS:-violence|adult|explicit|hate|discrimination}"
-  if printf '%s\n' "$1" | grep -iqE "(${forbidden})"; then
-    echo "❌ Content rejected"; return 1
-  fi
-  echo "✅ Content approved"
+  local rc=0
+  printf '%s\n' "$1" | grep -iqE "(${forbidden})" || rc=$?
+  case "${rc}" in  # grep: 0 coincide, 1 limpio, otro = error (falla cerrado)
+    0) echo "❌ Content rejected"; return 1 ;;
+    1) echo "✅ Content approved" ;;
+    *) echo "❌ Content rejected: filter error (grep exit ${rc})" >&2; return 1 ;;
+  esac
 }
 
 # ── Main dispatcher ───────────────────────────────────────────────────────────

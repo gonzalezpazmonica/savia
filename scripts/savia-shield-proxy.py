@@ -176,10 +176,14 @@ def _mask_in_obj(obj, stats):
 
 
 def process_request_body(body_bytes):
+    # Fail-closed: a body we cannot parse cannot be masked, so it must not
+    # leave the machine (audit Codex bc04e00, P1).
     try:
         body = json.loads(body_bytes)
-    except json.JSONDecodeError:
-        return body_bytes, {"action": "passthrough", "reason": "not_json"}
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise ValueError("not_json")
+    if not isinstance(body, dict):
+        raise ValueError("not_json_object")
 
     stats = {"messages_scanned": 0, "credentials_found": 0,
              "entities_masked": 0}
@@ -204,6 +208,14 @@ def process_request_body(body_bytes):
 
     if "messages" in body:
         _mask_in_obj(body["messages"], stats)
+
+    # Same detector for the other request fields that carry free text.
+    for field in ("tools", "metadata"):
+        if field in body:
+            if isinstance(body[field], str):
+                body[field] = mask_text(body[field])
+            else:
+                _mask_in_obj(body[field], stats)
 
     return json.dumps(body, ensure_ascii=False).encode('utf-8'), stats
 
@@ -282,7 +294,19 @@ class ShieldProxyHandler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         content_length = int(self.headers.get('Content-Length', 0))
         body = self.rfile.read(content_length)
-        masked_body, stats = process_request_body(body)
+        try:
+            masked_body, stats = process_request_body(body)
+        except ValueError as e:
+            audit_log("request_rejected", {"path": self.path,
+                                           "reason": str(e)})
+            err = json.dumps({"error": "shield_rejected_non_json_body"}
+                             ).encode()
+            self.send_response(400)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Content-Length', str(len(err)))
+            self.end_headers()
+            self.wfile.write(err)
+            return
 
         audit_log("request", {
             "path": self.path,
