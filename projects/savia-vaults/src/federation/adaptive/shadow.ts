@@ -17,7 +17,12 @@ export interface ShadowReceipt {
   estimate: { remoteCallsSaved: number; baselineResultsFromSkippedSources: number; baselineResultsTotal: number };
 }
 
-export interface ShadowOptions { selection: SelectionInput; baseline: () => Promise<FederatedSearchResponse>; }
+export interface ShadowOptions {
+  selection: SelectionInput;
+  baseline: () => Promise<FederatedSearchResponse>;
+  /** Store de evidencia (AC15): rastro de auditoría de la federación. Opcional. */
+  store?: { logReceipt(receipt: ShadowReceipt): void };
+}
 
 const configHash = (s: SelectionInput): string => createHash('sha256').update(JSON.stringify({ b: s.budget, f: s.flags ?? {}, g: s.guidance })).digest('hex').slice(0, 16);
 
@@ -39,5 +44,7 @@ export async function runShadow(opts: ShadowOptions): Promise<{ response: Federa
     challenger: { mode: chal.mode, selected: chal.selected, skipped: chal.skipped, deniedCount: chal.deniedCount, termination: chal.termination, estimatedRemoteCalls: estimatedRemote },
     estimate: { remoteCallsSaved: remoteSources.length - estimatedRemote, baselineResultsFromSkippedSources: fromSkipped, baselineResultsTotal: response.results.length },
   };
+  // El rastro de auditoría es secundario: si falla (disco lleno, permisos) no se pierde la respuesta baseline ya calculada.
+  try { opts.store?.logReceipt(receipt); } catch { /* best-effort */ }
   return { response, receipt };
 }

@@ -20,6 +20,8 @@ setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   T="$(mktemp -d)"
   export LEDGER_DIR="$T/ledger" LEDGER="$T/ledger/m.jsonl"
+  export CORPORATE_TRUST_KEY_FILE="$T/trust.key"
+  printf 'clave-de-confianza-de-prueba' > "$CORPORATE_TRUST_KEY_FILE"
   cd "$T"
 }
 
@@ -41,6 +43,7 @@ _fake_repo() {  # _fake_repo <dir>: REPO_ROOT con versión y declinaciones conoc
 
 _valid_card() {  # _valid_card <ruta>
   python3 -c 'import json,sys; json.dump({"body_id":"corp-acme","name":"Acme","version":"1.0.0","issued_by":"cto","engagement_scope":"cliente","issued_at":"2026-11-30T10:00:00Z","signature":"0123456789abcdef0123","entries":[{"id":"CORP-001","ambito":"tecnicas","principio":"tests siempre","dureza":"linea_roja"}]}, open(sys.argv[1],"w"))' "$1"
+  python3 "$REPO/tests/helpers/corporate_sign_card.py" "$1" "$CORPORATE_TRUST_KEY_FILE"
 }
 
 _invalid_card() {  # versión no semver y ámbito desconocido

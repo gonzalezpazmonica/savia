@@ -178,3 +178,30 @@ teardown() {
 @test "SPEC doc for backup protocol exists" {
   [ -f "$BATS_TEST_DIRNAME/../../docs/rules/domain/backup-protocol.md" ]
 }
+
+# ── Fallo de cifrado (auditoría Codex bc04e00, P2) ──────────────────
+
+_fake_failing_openssl() {
+  mkdir -p "$TMPDIR_BK/fakebin"
+  # openssl enc ... -out FILE: deja un artefacto a medias y falla
+  printf '#!/bin/bash\nout=""\nwhile [ $# -gt 0 ]; do [ "$1" = "-out" ] && out="$2"; shift; done\n[ -n "$out" ] && echo partial > "$out"\nexit 1\n' > "$TMPDIR_BK/fakebin/openssl"
+  chmod +x "$TMPDIR_BK/fakebin/openssl"
+}
+
+@test "backup now returns non-zero when encryption fails" {
+  mkdir -p "$TMPDIR_BK/.azure"
+  echo "secret" > "$TMPDIR_BK/.azure/devops-pat"
+  _fake_failing_openssl
+  run env PATH="$TMPDIR_BK/fakebin:$PATH" bash "$SCRIPT" now <<< $'pw\npw'
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Backup completado"* ]]
+}
+
+@test "backup now leaves no partial artifact when encryption fails" {
+  mkdir -p "$TMPDIR_BK/.azure"
+  echo "secret" > "$TMPDIR_BK/.azure/devops-pat"
+  _fake_failing_openssl
+  run env PATH="$TMPDIR_BK/fakebin:$PATH" bash "$SCRIPT" now <<< $'pw\npw'
+  [ -z "$(find "$TMPDIR_BK/.pm-workspace/backups" -name 'pm-backup-*.enc')" ]
+  [ -z "$(find "$TMPDIR_BK/.pm-workspace/backups" -name 'staging-*')" ]
+}

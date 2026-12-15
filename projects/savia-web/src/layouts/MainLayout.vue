@@ -28,7 +28,7 @@ onMounted(async () => {
     if (await auth.restore()) {
       try {
         const slug = auth.username.replace(/^@/, '')
-        const res = await fetch(`${auth.serverUrl}/team`, bridgeInit(auth.token))
+        const res = await fetch(`${auth.serverUrl}/team`, bridgeInit(auth.token, auth.serverUrl))
         if (res.ok) {
           const team: TeamResponse = await res.json()
           auth.setProfile(team.members.find(m => m.slug === slug) || { slug, name: auth.username })
@@ -40,7 +40,7 @@ onMounted(async () => {
   }
   if (auth.isLoggedIn) {
     try {
-      const res = await fetch(`${auth.serverUrl}/auth/me`, bridgeInit(auth.token))
+      const res = await fetch(`${auth.serverUrl}/auth/me`, bridgeInit(auth.token, auth.serverUrl))
       if (res.ok) {
         const data = await res.json()
         auth.role = data.role === 'admin' ? 'admin' : 'user'

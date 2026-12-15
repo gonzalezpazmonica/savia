@@ -15,12 +15,17 @@ export function authHeaders(token: string): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
-/** Opciones de fetch al puente: cabecera si hay token y cookie de sesión. */
-export function bridgeInit(token: string, init: RequestInit = {}): RequestInit {
+/**
+ * Opciones de fetch al puente: cabecera si hay token y el transporte lo
+ * permite (fallo cerrado: http remoto o URL ilegible no llevan el bearer), y
+ * cookie de sesión.
+ */
+export function bridgeInit(token: string, serverUrl: string, init: RequestInit = {}): RequestInit {
+  const bearer = isTransportAllowed(serverUrl) ? authHeaders(token) : {}
   return {
     ...init,
     credentials: 'include',
-    headers: { ...(init.headers as Record<string, string> || {}), ...authHeaders(token) },
+    headers: { ...(init.headers as Record<string, string> || {}), ...bearer },
   }
 }
 
@@ -43,6 +48,22 @@ export function stripLegacyCredentialFromUrl(): boolean {
   const q = params.toString()
   window.history.replaceState(window.history.state, '', `${pathname}${q ? `?${q}` : ''}${hash}`)
   return true
+}
+
+const LOOPBACK_V4 = /^127(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/
+
+/**
+ * Transporte permitido para enviar credenciales al puente: https siempre;
+ * http solo en loopback (127.0.0.0/8, ::1, localhost). Cualquier otra cosa,
+ * incluida una URL que no se pueda interpretar, se rechaza (fallo cerrado).
+ */
+export function isTransportAllowed(serverUrl: string): boolean {
+  let u: URL
+  try { u = new URL(serverUrl) } catch { return false }
+  if (u.protocol === 'https:') return true
+  if (u.protocol !== 'http:') return false
+  const host = u.hostname.toLowerCase()
+  return host === 'localhost' || host === '[::1]' || LOOPBACK_V4.test(host)
 }
 
 /**

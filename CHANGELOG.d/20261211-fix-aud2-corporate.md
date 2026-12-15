@@ -1,0 +1,10 @@
+---
+version_bump: patch
+section: Security
+---
+- **Adopción corporativa (`corporate-adopt.sh`)**: una tarjeta como `{}` ya no se adopta; antes de nada pasa por el validador de tarjetas (una firma vacía o corta pasa de aviso a error). Además la tarjeta se copia una sola vez: validador, gate y adopción leen los mismos bytes, así que cambiarla durante el gate ya no mete entradas no validadas (probado con una tarjeta que se cambia por `CRIT-026`).
+- **Gate de monotonía (`corporate-monotonicity-gate.sh`)**: la dureza de referencia se lee también de `CRITERIO.md`; una tarjeta que declare `existing_dureza: estilo` para una línea roja como `CRIT-001` ya no pasa. Lo declarado por la tarjeta solo puede endurecer el listón, nunca bajarlo.
+- **Ledgers corporativos (`corporate-ledger-verify.sh`, `scripts/lib/corporate-ledger.sh`)**: la cadena de hashes tenía dos definiciones distintas (escritor: ledger entero; verificador: línea anterior) y una cadena legítima fallaba desde el tercer registro; ahora hay una sola. Cada ledger lleva un anclaje `<ledger>.head` (nº de registros y hash de la última línea, con HMAC si hay `LEDGER_HMAC_KEY_FILE`); un ledger truncado, reescrito o sin anclaje deja de verificar.
+- **Atestación (`corporate-attest.sh`)**: las adopciones ya no van fijas a `true`: cada una se declara solo con evidencia comprobada y, si no, queda en `null`. La puntuación de autoauditoría es 0 si el escáner no está. `--sign` añade `signature_kind: checksum-sin-clave`: es un checksum, no una firma que autentique.
+- **Escáner no-write (`corporate-no-write-assert.sh`)**: un `REPO_ROOT` inexistente, un directorio de escaneo ausente o un fallo de `find`/`grep` terminan con error, no con «clean». Se descubrió que el `eval` de `find` fallaba siempre por sintaxis y el escáner no leía ningún fichero; ahora enumera de verdad y los patrones nombran el registro corporativo (`registry`) para no casar «registra/registro».
+- **`tests/test-corporate-aud2.bats`**: un caso por hallazgo, con mutación (cada test falla sin su arreglo).

@@ -130,7 +130,7 @@ teardown() {
 {"role":"user","content":"What is SPEC-023?"}
 {"role":"assistant","content":"Savia LLM Trainer for context brain."}
 EOF
-  run bash "$PREP" --input "$in" --output "$out"
+  run bash "$PREP" --input "$in" --output "$out" --allow-unlabelled
   [ "$status" -eq 0 ]
   [[ -f "$out" ]]
   run grep -c '"instruction"' "$out"
@@ -143,7 +143,7 @@ EOF
   cat > "$in" <<'EOF'
 {"prompt":"Explain SLM","response":"Small Language Model."}
 EOF
-  run bash "$PREP" --input "$in" --output "$out"
+  run bash "$PREP" --input "$in" --output "$out" --allow-unlabelled
   [ "$status" -eq 0 ]
   run grep -c 'Explain SLM' "$out"
   [[ "$output" -ge 1 ]]
@@ -155,7 +155,7 @@ EOF
   cat > "$in" <<'EOF'
 {"instruction":"Name a model","input":"","output":"Qwen2.5-0.5B"}
 EOF
-  run bash "$PREP" --input "$in" --output "$out"
+  run bash "$PREP" --input "$in" --output "$out" --allow-unlabelled
   [ "$status" -eq 0 ]
   run grep -c 'Qwen2.5-0.5B' "$out"
   [[ "$output" -ge 1 ]]
@@ -167,7 +167,7 @@ EOF
   cat > "$in" <<'EOF'
 {"prompt":"Email me at user@example.com","response":"OK."}
 EOF
-  run bash "$PREP" --input "$in" --output "$out" --pii-scrub
+  run bash "$PREP" --input "$in" --output "$out" --pii-scrub --allow-unlabelled
   [ "$status" -eq 0 ]
   run grep -c '\[EMAIL\]' "$out"
   [[ "$output" -ge 1 ]]

@@ -61,6 +61,18 @@ echo -n "1. Removing gate remote (origin) ... "
 git remote remove origin
 echo -e "${GRN}done${NC}"
 
+# 1b. Quitar el pushurl inutilizado por gate-init (si no, el origin restaurado no podría enviar)
+if git config --get-all remote."$UPSTREAM_NAME".pushurl &>/dev/null; then
+  git config --unset-all remote."$UPSTREAM_NAME".pushurl
+fi
+# ...y restaurar los que el usuario tenía antes de init (guardados en savia.gate.pushurl).
+if PREV_PUSHURLS=$(git config --get-all savia.gate.pushurl 2>/dev/null); then
+  while IFS= read -r _u; do
+    git config --add remote."$UPSTREAM_NAME".pushurl "$_u"
+  done <<< "$PREV_PUSHURLS"
+  git config --unset-all savia.gate.pushurl
+fi
+
 # 2. Rename upstream back to origin
 echo -n "2. Renaming $UPSTREAM_NAME -> origin ... "
 git remote rename "$UPSTREAM_NAME" origin
@@ -68,9 +80,16 @@ echo -e "${GRN}done${NC} (origin: $(git remote get-url origin | head -c 60)...)"
 
 # 3. Unset gate config
 echo -n "3. Removing gate config ... "
-git config --unset savia.gate.enabled || true
-git config --unset savia.gate.upstream || true
-git config --unset savia.gate.dir || true
+for key in savia.gate.enabled savia.gate.upstream savia.gate.dir; do
+  # --unset-all: con valores duplicados --unset falla y el marker sobreviviría.
+  if git config --get-all "$key" &>/dev/null; then
+    git config --unset-all "$key"
+  fi
+  if git config --get-all "$key" &>/dev/null; then
+    echo -e "${RED}ERROR${NC}: no se pudo eliminar $key"
+    exit 1
+  fi
+done
 echo -e "${GRN}done${NC}"
 
 # 4. Note about bare repo cleanup
