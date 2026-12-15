@@ -61,48 +61,106 @@ run_q() {
     AZURE_DEVOPS_DEFAULT_TEAM=T "$@"
 }
 
-@test "confirmación: update sin token no llama a az y muestra el token de la operación" {
-  run_q bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+# El agente no puede aprobar: la puerta no imprime ningún secreto que autorice y la aprobación
+# solo la crea scripts/ado-approve.sh desde un TTY de control (simulado aquí con un pty).
+approve_pty() {  # approve_pty <id> <respuesta>
+  AZDEVOPS_APPROVAL_DIR="$W/appr" python3 - "$ROOT/scripts/ado-approve.sh" "$1" "$2" <<'PY'
+import os, pty, sys, time
+script, ident, ans = sys.argv[1:4]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", script, ident])
+time.sleep(0.7); os.write(fd, (ans + "\n").encode())
+try:
+    while os.read(fd, 1024): pass
+except OSError: pass
+_, st = os.waitpid(pid, 0); sys.exit(os.waitstatus_to_exitcode(st))
+PY
+}
+wr() { run_q env AZDEVOPS_APPROVAL_DIR="$W/appr" "$@"; }
+pending_id() { ls "$W/appr" | sed -n 's/^pending-//p' | head -1; }
+
+@test "confirmación: update sin aprobación no llama a az y no imprime ningún token autorizante" {
+  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -ne 0 ]
   ! grep -q 'work-item update' "$W/az.args"
-  [[ "$output" == *"AZDEVOPS_CONFIRM="* ]]
+  [[ "$output" != *"AZDEVOPS_CONFIRM"* ]]
+  [[ "$output" == *"ado-approve.sh"* ]]
+  [ -n "$(pending_id)" ]
 }
 
-@test "confirmación: update con token de otra operación se rechaza" {
-  run_q env AZDEVOPS_CONFIRM=000000000000 bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+@test "confirmación: el viejo AZDEVOPS_CONFIRM ya no autoriza nada" {
+  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  tok="$(pending_id)"
+  wr env AZDEVOPS_CONFIRM="$tok" bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -ne 0 ]
   ! grep -q 'work-item update' "$W/az.args"
 }
 
-@test "confirmación: update con el token de esa operación escribe" {
-  run_q bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
-  tok="$(printf '%s' "$output" | grep -o 'AZDEVOPS_CONFIRM=[0-9a-f]*' | head -1 | cut -d= -f2)"
-  [ -n "$tok" ]
-  run_q env AZDEVOPS_CONFIRM="$tok" bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+@test "confirmación: sin TTY ado-approve.sh se niega y la escritura sigue bloqueada" {
+  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  tok="$(pending_id)"
+  run env AZDEVOPS_APPROVAL_DIR="$W/appr" setsid bash "$ROOT/scripts/ado-approve.sh" "$tok" < /dev/null
+  [ "$status" -ne 0 ]
+  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+@test "confirmación: con TTY y «si» escribe una vez, solo esa operación; el uso se consume" {
+  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  tok="$(pending_id)"
+  run approve_pty "$tok" si
+  [ "$status" -eq 0 ]
+  # otro valor: no vale
+  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Otro
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -eq 0 ]
   grep -q 'work-item update' "$W/az.args"
-  # el token no vale para otro valor
+  # un solo uso
   : > "$W/az.args"
-  run_q env AZDEVOPS_CONFIRM="$tok" bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Otro
+  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -ne 0 ]
   ! grep -q 'work-item update' "$W/az.args"
 }
 
-@test "confirmación: ado-bridge post y patch sin token no llaman a curl" {
+@test "confirmación: con TTY y respuesta distinta de «si» no aprueba" {
+  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  run approve_pty "$(pending_id)" no
+  [ "$status" -ne 0 ]
+  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  [ "$status" -ne 0 ]
+}
+
+@test "confirmación: aprobación caducada no vale" {
+  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  run approve_pty "$(pending_id)" si
+  [ "$status" -eq 0 ]
+  touch -d '2 hours ago' "$W"/appr/ok-*
+  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+@test "confirmación: ado-bridge post y patch sin aprobación no llaman a curl" {
   for verb in post patch; do
     : > "$W/curl.args"
-    run_q env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" "$verb" "p/_apis/wit/workitems" '{"a":1}'
+    wr env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" "$verb" "p/_apis/wit/workitems" '{"a":1}'
     [ "$status" -ne 0 ]
     [ ! -s "$W/curl.args" ]
-    [[ "$output" == *"AZDEVOPS_CONFIRM="* ]]
+    [[ "$output" != *"AZDEVOPS_CONFIRM"* ]]
+    [[ "$output" == *"ado-approve.sh"* ]]
   done
 }
 
-@test "confirmación: ado-bridge post con el token de la operación sí envía" {
-  run_q env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" post "p/_apis/wit/workitems" '{"a":1}'
-  tok="$(printf '%s' "$output" | grep -o 'AZDEVOPS_CONFIRM=[0-9a-f]*' | head -1 | cut -d= -f2)"
-  [ -n "$tok" ]
-  run_q env AZURE_DEVOPS_EXT_PAT=x AZDEVOPS_CONFIRM="$tok" bash "$ROOT/scripts/ado-bridge.sh" post "p/_apis/wit/workitems" '{"a":1}'
+@test "confirmación: ado-bridge post aprobado por TTY sí envía" {
+  wr env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" post "p/_apis/wit/workitems" '{"a":1}'
+  run approve_pty "$(pending_id)" si
+  [ "$status" -eq 0 ]
+  : > "$W/curl.args"
+  wr env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" post "p/_apis/wit/workitems" '{"a":1}'
   [ "$status" -eq 0 ]
   [ -s "$W/curl.args" ]
 }

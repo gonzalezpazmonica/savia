@@ -67,10 +67,13 @@ teardown() { cd /; }
 
 # PATH acotado solo para el script bajo prueba (bats necesita el suyo).
 run_q() { run env PATH="${TPATH:-$BIN:$AZBIN}" "$BASH_BIN" "$Q" "$@"; }
-# Escritura confirmada (Rule 3): token ligado a esta operación (scripts/lib/ado-confirm.sh).
+# Escritura confirmada (Rule 3): la persona aprueba con scripts/ado-approve.sh (TTY); aquí se simula
+# creando la aprobación que ese script deja tras el «si» (el flujo real con pty está en test-aud2).
 run_upd() {
-  local tok; tok="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:12])' "az boards work-item update project=$1 id=$2 $3=$4")"
-  AZDEVOPS_CONFIRM="$tok" run_q update "$@"
+  local op="az boards work-item update project=$1 id=$2 $3=$4" tok
+  tok="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])' "$op")"
+  mkdir -p "$LOG/appr"; printf '%s' "$op" > "$LOG/appr/ok-$tok"
+  AZDEVOPS_APPROVAL_DIR="$LOG/appr" run_q update "$@"
 }
 
 @test "items: el WIQL enviado filtra por iteración (Rule 2) con proyecto y equipo sustituidos" {
