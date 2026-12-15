@@ -5,7 +5,8 @@
 POC for hybrid retrieval over SaviaVaults notes: keyword (BM25) + optional
 dense scores (cosine over the local embedding-server at localhost:7331),
 fusioned deterministically. Zero egress — embeddings come from the local
-endpoint, never the cloud (CRIT-001).
+endpoint, never the cloud (CRIT-001). SAVIA_EMBED_URL solo admite loopback;
+cualquier otro host se rechaza y la consulta degrada a BM25.
 
 Usage:
   hybrid-search.py index --dir NOTES [--out INDEX.json]
@@ -21,6 +22,7 @@ import math
 import os
 import re
 import sys
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -60,7 +62,18 @@ def _cosine(a, b):
     return dot / (na * nb)
 
 
+def _is_loopback_url(url: str) -> bool:
+    """Solo http(s) hacia loopback literal: las notas nunca salen de la máquina."""
+    try:
+        u = urllib.parse.urlparse(url)
+        return u.scheme in ("http", "https") and u.hostname in ("localhost", "127.0.0.1", "::1")
+    except ValueError:
+        return False
+
+
 def _embed(text):
+    if not _is_loopback_url(SAVIA_EMBED_URL):
+        return None  # destino remoto rechazado -> solo BM25
     body = json.dumps({"text": text}).encode()
     try:
         req = urllib.request.Request(SAVIA_EMBED_URL, data=body,
@@ -77,8 +90,11 @@ def index_cmd(args):
         print(f"ERROR: dir not found: {d}", file=sys.stderr)
         return 2
     notes = []
+    root = d.resolve()
     for p in sorted(d.rglob("*.md")):  # deterministic order
         try:
+            if not p.resolve().is_relative_to(root):
+                continue  # enlace que apunta fuera del directorio
             notes.append({"path": str(p.relative_to(d)), "text": p.read_text(encoding="utf-8", errors="ignore")})
         except OSError:
             continue
