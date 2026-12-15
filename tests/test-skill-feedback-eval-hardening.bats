@@ -18,9 +18,7 @@ mkskill() { # dir name
 
 # --- P1: inyeccion de codigo Python desde el nombre de una skill ---
 @test "all: un name malicioso no ejecuta codigo al generar el JSON" {
-  mkskill evil "x'''.strip().split('\\n'):
-    __import__('os').system('touch $T/pwned')
-#"
+  mkskill evil "a'''+str(__import__('os').system('touch $T/pwned'))+'''b"
   run bash "$REPO_ROOT/scripts/skill-quality-eval-all.sh"
   [ ! -e "$T/pwned" ]
 }
