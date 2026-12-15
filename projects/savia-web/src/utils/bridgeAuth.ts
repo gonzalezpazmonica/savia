@@ -15,12 +15,17 @@ export function authHeaders(token: string): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
-/** Opciones de fetch al puente: cabecera si hay token y cookie de sesión. */
-export function bridgeInit(token: string, init: RequestInit = {}): RequestInit {
+/**
+ * Opciones de fetch al puente: cabecera si hay token y el transporte lo
+ * permite (fallo cerrado: http remoto o URL ilegible no llevan el bearer), y
+ * cookie de sesión.
+ */
+export function bridgeInit(token: string, serverUrl: string, init: RequestInit = {}): RequestInit {
+  const bearer = isTransportAllowed(serverUrl) ? authHeaders(token) : {}
   return {
     ...init,
     credentials: 'include',
-    headers: { ...(init.headers as Record<string, string> || {}), ...authHeaders(token) },
+    headers: { ...(init.headers as Record<string, string> || {}), ...bearer },
   }
 }
 

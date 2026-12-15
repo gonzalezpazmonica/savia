@@ -158,7 +158,7 @@ export const useChatStore = defineStore('chat', () => {
     const auth = useAuthStore()
     if (!auth.serverUrl || !auth.isLoggedIn) return
     try {
-      const res = await fetch(`${auth.serverUrl}/sessions`, bridgeInit(auth.token))
+      const res = await fetch(`${auth.serverUrl}/sessions`, bridgeInit(auth.token, auth.serverUrl))
       if (res.ok) {
         const data = await res.json()
         const remote = Array.isArray(data) ? data : (data.sessions ?? [])

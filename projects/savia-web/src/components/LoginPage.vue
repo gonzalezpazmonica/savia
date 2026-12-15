@@ -64,7 +64,7 @@ async function connect() {
     mode = 'memory'
     try {
       const loginRes = await timedFetch(`${serverUrl.value}/auth/login`,
-        bridgeInit(token.value, { method: 'POST' }))
+        bridgeInit(token.value, serverUrl.value, { method: 'POST' }))
       if (loginRes.ok) mode = sessionModeFromLogin(await loginRes.json(), serverUrl.value)
     } catch { /* sin sesión por cookie: modo memoria */ }
 

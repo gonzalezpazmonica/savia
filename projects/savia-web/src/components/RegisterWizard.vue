@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { UserPlus } from 'lucide-vue-next'
 import type { TeamMember } from '../types/bridge'
+import { bridgeInit, isTransportAllowed } from '../utils/bridgeAuth'
 
 const props = defineProps<{ slug: string; serverUrl: string; token: string }>()
 const emit = defineEmits<{ registered: [member: TeamMember]; cancel: [] }>()
@@ -20,15 +21,20 @@ async function register() {
   error.value = ''
 
   try {
-    const res = await fetch(`${props.serverUrl}/team`, {
+    if (!isTransportAllowed(props.serverUrl)) {
+      error.value = 'The token is only sent over https:// (http:// is allowed only for localhost).'
+      saving.value = false
+      return
+    }
+    const res = await fetch(`${props.serverUrl}/team`, bridgeInit(props.token, props.serverUrl, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${props.token}` },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'add',
         slug: props.slug,
         identity: { name: name.value.trim(), role: role.value, email: email.value.trim() },
       }),
-    })
+    }))
     if (!res.ok) { error.value = 'Registration failed. Check permissions.'; saving.value = false; return }
 
     const member: TeamMember = { slug: props.slug, name: name.value.trim(), role: role.value, email: email.value.trim() }
