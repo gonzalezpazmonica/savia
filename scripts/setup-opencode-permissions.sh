@@ -10,11 +10,14 @@ set -uo pipefail
 # Salida: .claude/settings.local.json (configuración de Claude Code; OpenCode la lee
 # desde su propio opencode.json y no usa este fichero).
 # Cierre PARCIAL de la auditoría H2. Retirados: bash/sh genéricos, env, xargs, timeout, python,
-# node, npx, find, awk, sed, source, comodín tras &&/||, `VAR=*` suelto (acotado a ./gradlew)
-# y `npm *` (acotado a test/run/ci/install; `npm exec` = npx).
+# node, npx, find, awk, sed, source, comodín tras &&/||, toda asignación `VAR=*` inicial
+# (también `VAR=* ./gradlew *`: el `*` se traga la orden; ./gradlew * cubre el uso tras
+# `export JAVA_HOME=…`) y `npm *` (acotado a test/run/ci/install; `npm exec` = npx).
 # Siguen ABIERTOS (decisión pendiente, no cerrados aquí): `claude *` (puede lanzar
-# --dangerously-skip-permissions), `git -c core.pager=…` bajo `git *`, y escritura con
-# tee/cp/mv sobre scripts permitidos (bash scripts/roadmap.sh …) que luego se ejecutan.
+# --dangerously-skip-permissions), `git -c core.pager=…` y `git config alias.x '!…'` bajo
+# `git *`, `pip install git+https://…` bajo `pip *`/`pip3 *`, `gh alias set --shell` y
+# `gh extension install` bajo `gh *`, `export PATH=…` + escritura (tee/cp/mv) de un binario
+# plantado, y escritura sobre scripts permitidos (bash scripts/roadmap.sh …) que luego se ejecutan.
 #
 # Este fichero es local (está en .gitignore) y contiene:
 #   - Patrones glob de permisos para herramientas comunes
@@ -214,8 +217,6 @@ ${ADB_PERMS}
       "Bash(export PATH=*)",
       "Bash(export ANDROID_HOME=*)",
       "Bash(export JAVA_HOME=*)",
-      "Bash(ANDROID_HOME=* ./gradlew *)",
-      "Bash(JAVA_HOME=* ./gradlew *)",
 
       "Bash(cd *)",
       "Bash(ip *)",
