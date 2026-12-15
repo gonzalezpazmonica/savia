@@ -178,6 +178,11 @@ def restore_tar_gzip(src_file, out_dir, overwrite=False):
                     else:
                         dest.parent.mkdir(parents=True, exist_ok=True)
                         os.replace(staging / m.name, dest)
+                # Modos de directorio del tar (p.ej. 0700) tras escribir los
+                # ficheros, del mas profundo al mas somero: un 0500 no bloquea.
+                for m in sorted((x for x in members if x.isdir()),
+                                key=lambda x: x.name.count("/"), reverse=True):
+                    os.chmod(out_real / m.name, m.mode & 0o777)
             finally:
                 shutil.rmtree(staging, ignore_errors=True)
     except (tarfile.TarError, OSError) as e:

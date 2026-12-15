@@ -371,3 +371,22 @@ PY
   [ "$status" -eq 0 ]
   [ "$(cat "$TMPDIR/dest2/src/sub/n.md")" = "nested" ]
 }
+
+@test "restore-hardening: directorios conservan su modo (0700 no pasa a 0755)" {
+  chmod 700 "$TMPDIR/src/sub"
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  chmod 755 "$TMPDIR/src/sub"
+  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest3" --json
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$TMPDIR/dest3/src/sub")" = "700" ]
+}
+
+@test "restore-hardening: directorio 0500 con ficheros se restaura sin fallar" {
+  chmod 500 "$TMPDIR/src/sub"
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  chmod 755 "$TMPDIR/src/sub"
+  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest4" --json
+  chmod 755 "$TMPDIR/dest4/src/sub" 2>/dev/null || true
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TMPDIR/dest4/src/sub/n.md")" = "nested" ]
+}
