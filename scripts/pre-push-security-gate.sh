@@ -30,31 +30,26 @@ if [[ -f "$GITIGNORE" ]]; then
 fi
 
 # ── 2. Leer stdin del hook (formato git pre-push) ─────────────────────────────
-# stdin: <local_ref> <local_sha> <remote_ref> <remote_sha>
-LOCAL_REF=""
-LOCAL_SHA=""
-REMOTE_SHA=""
+# stdin: una línea por ref: <local_ref> <local_sha> <remote_ref> <remote_sha>
+# Un solo push puede traer varias refs: se escanea el rango de CADA una.
+ZERO_SHA="0000000000000000000000000000000000000000"
+RANGES=()
 
-while IFS=' ' read -r local_ref local_sha remote_ref remote_sha; do
-  LOCAL_REF="$local_ref"
-  LOCAL_SHA="$local_sha"
-  REMOTE_SHA="$remote_sha"
-  break  # solo primer par
+while IFS=' ' read -r local_ref local_sha remote_ref remote_sha || [[ -n "${local_ref:-}" ]]; do
+  [[ -z "${local_sha:-}" ]] && continue
+  # Borrado de rama: sin commits nuevos que escanear
+  [[ "$local_sha" == "$ZERO_SHA" ]] && continue
+  if [[ -z "${remote_sha:-}" ]] || [[ "$remote_sha" == "$ZERO_SHA" ]]; then
+    # Rama nueva: escanear todo lo que existe localmente
+    RANGES+=("$local_sha")
+  else
+    RANGES+=("${remote_sha}..${local_sha}")
+  fi
 done
 
-# Repo sin commits previos o push de rama nueva
-ZERO_SHA="0000000000000000000000000000000000000000"
-if [[ -z "$LOCAL_SHA" ]] || [[ "$LOCAL_SHA" == "$ZERO_SHA" ]]; then
+if [[ ${#RANGES[@]} -eq 0 ]]; then
   echo "[pre-push-gate] Sin commits nuevos que escanear." >&2
   exit 0
-fi
-
-# Rango de commits a escanear
-if [[ -z "$REMOTE_SHA" ]] || [[ "$REMOTE_SHA" == "$ZERO_SHA" ]]; then
-  # Rama nueva: escanear todo lo que existe localmente
-  LOG_OPTS="$LOCAL_SHA"
-else
-  LOG_OPTS="${REMOTE_SHA}..${LOCAL_SHA}"
 fi
 
 # ── 3. Verificar gitleaks ─────────────────────────────────────────────────────
@@ -76,7 +71,7 @@ if ! command -v gitleaks &>/dev/null; then
   exit 0
 fi
 
-# ── 4. Ejecutar gitleaks sobre el rango de commits ───────────────────────────
+# ── 4. Ejecutar gitleaks sobre cada rango de commits ─────────────────────────
 mkdir -p "$OUTPUT_DIR" 2>/dev/null || true
 
 TOML_ARGS=()
@@ -87,33 +82,17 @@ fi
 TMPFILE="$(mktemp /tmp/gitleaks-prepush-XXXXXX.json)"
 trap 'rm -f "$TMPFILE"' EXIT
 
-gitleaks detect \
-  --source "$REPO_ROOT" \
-  --log-opts="$LOG_OPTS" \
-  --report-format json \
-  --report-path "$TMPFILE" \
-  "${TOML_ARGS[@]}" \
-  --no-banner \
-  --exit-code 1 \
-  2>/dev/null
-GITLEAKS_EXIT=$?
+# Muestra y registra los findings del informe actual ($TMPFILE); no decide el veredicto.
+report_findings() {
+  echo "" >&2
+  echo "╔══════════════════════════════════════════════════════════════════╗" >&2
+  echo "║  ⚠  SAVIA PRE-PUSH SECURITY GATE — SECRETS DETECTADOS           ║" >&2
+  echo "╚══════════════════════════════════════════════════════════════════╝" >&2
+  echo "" >&2
 
-# ── 5. Evaluar resultado ─────────────────────────────────────────────────────
-if [[ $GITLEAKS_EXIT -eq 0 ]]; then
-  echo "[pre-push-gate] OK — sin secrets detectados en commits nuevos." >&2
-  exit 0
-fi
-
-# Hay findings
-echo "" >&2
-echo "╔══════════════════════════════════════════════════════════════════╗" >&2
-echo "║  ⚠  SAVIA PRE-PUSH SECURITY GATE — SECRETS DETECTADOS           ║" >&2
-echo "╚══════════════════════════════════════════════════════════════════╝" >&2
-echo "" >&2
-
-# Mostrar findings SIN el valor del secret
-if [[ -f "$TMPFILE" ]] && command -v python3 &>/dev/null; then
-  python3 - "$TMPFILE" <<'PYEOF'
+  # Mostrar findings SIN el valor del secret
+  if [[ -f "$TMPFILE" ]] && command -v python3 &>/dev/null; then
+    python3 - "$TMPFILE" <<'PYEOF'
 import json, sys
 try:
     findings = json.load(open(sys.argv[1]))
@@ -129,24 +108,24 @@ try:
 except Exception:
     pass
 PYEOF
-fi
+  fi
 
-echo "" >&2
-echo "  Remediar antes de hacer push:" >&2
-echo "  1. Elimina o rota el secret del fichero afectado." >&2
-echo "  2. Si es un commit antiguo, usa: bash scripts/git-history-secret-remediate.sh" >&2
-echo "  3. Para casos de falso positivo, añade excepción en .gitleaks.toml" >&2
-echo "  4. Para saltar el gate (no recomendado): git push --no-verify" >&2
-echo "" >&2
+  echo "" >&2
+  echo "  Remediar antes de hacer push:" >&2
+  echo "  1. Elimina o rota el secret del fichero afectado." >&2
+  echo "  2. Si es un commit antiguo, usa: bash scripts/git-history-secret-remediate.sh" >&2
+  echo "  3. Para casos de falso positivo, añade excepción en .gitleaks.toml" >&2
+  echo "  4. Para saltar el gate (no recomendado): git push --no-verify" >&2
+  echo "" >&2
 
-# Escribir findings a output/security/ si el directorio es seguro
-if [[ "${SKIP_WRITE:-0}" != "1" ]]; then
-  mkdir -p "$OUTPUT_DIR" 2>/dev/null || true
-  if [[ -f "$TMPFILE" ]]; then
-    # Convertir array JSON a JSONL
-    # L2: rutas y fecha por argv; el programa es constante (heredoc con comillas).
-    # Es solo el registro: el veredicto (exit 1) ya está decidido arriba.
-    python3 - "$TMPFILE" "$FINDINGS_FILE" "$DATE_TAG" <<'PYEOF' 2>/dev/null || true
+  # Escribir findings a output/security/ si el directorio es seguro
+  if [[ "${SKIP_WRITE:-0}" != "1" ]]; then
+    mkdir -p "$OUTPUT_DIR" 2>/dev/null || true
+    if [[ -f "$TMPFILE" ]]; then
+      # Convertir array JSON a JSONL
+      # L2: rutas y fecha por argv; el programa es constante (heredoc con comillas).
+      # Es solo el registro: el veredicto (exit 1) ya está decidido por el llamador.
+      python3 - "$TMPFILE" "$FINDINGS_FILE" "$DATE_TAG" <<'PYEOF' 2>/dev/null || true
 import json, sys
 src, dst, date_tag = sys.argv[1:4]
 try:
@@ -158,7 +137,31 @@ try:
 except Exception:
     pass
 PYEOF
+    fi
   fi
-fi
+}
 
+# ── 5. Evaluar resultado: bloquea si CUALQUIER rango falla ───────────────────
+ANY_FAIL=0
+for LOG_OPTS in "${RANGES[@]}"; do
+  : > "$TMPFILE"
+  gitleaks detect \
+    --source "$REPO_ROOT" \
+    --log-opts="$LOG_OPTS" \
+    --report-format json \
+    --report-path "$TMPFILE" \
+    "${TOML_ARGS[@]}" \
+    --no-banner \
+    --exit-code 1 \
+    2>/dev/null
+  GITLEAKS_EXIT=$?
+  [[ $GITLEAKS_EXIT -eq 0 ]] && continue
+  ANY_FAIL=1
+  report_findings
+done
+
+if [[ $ANY_FAIL -eq 0 ]]; then
+  echo "[pre-push-gate] OK — sin secrets detectados en commits nuevos." >&2
+  exit 0
+fi
 exit 1

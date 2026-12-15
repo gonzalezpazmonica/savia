@@ -1,0 +1,134 @@
+#!/usr/bin/env bats
+# Auditoría externa (Codex) de los gates de salida: pre-push-security-gate,
+# pre-push-bats-critical y pre-output-validator. Todo en un directorio temporal.
+
+setup() {
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  T="$(mktemp -d)"
+  # Clave de ejemplo montada en ejecución para no dejar un literal en el repo.
+  KEY_BODY="IOSFODNN7EXAMPLE"
+  KEY="AKIA${KEY_BODY}"
+}
+
+teardown() { rm -rf "$T"; }
+
+# ── Gate de secretos: todas las referencias del stdin ────────────────────────
+
+mk_gate() {
+  SB="$T/repo"
+  mkdir -p "$SB/scripts" "$SB/.claude/hooks/lib" "$T/fakebin" "$T/safebin"
+  cp "$REPO_ROOT/scripts/pre-push-security-gate.sh" "$SB/scripts/"
+  cp "$REPO_ROOT/.claude/hooks/lib/gate-result.sh" "$SB/.claude/hooks/lib/"
+  printf 'output/\n' > "$SB/.gitignore"
+  local t
+  for t in bash env python3 grep mktemp date mkdir rm cat sed head tr basename dirname; do
+    command -v "$t" >/dev/null 2>&1 && ln -sf "$(command -v "$t")" "$T/safebin/$t"
+  done
+  # gitleaks simulado: anota cada invocación; falla si el rango pedido es GL_FAIL_ON
+  cat > "$T/fakebin/gitleaks" <<'EOS'
+#!/usr/bin/env bash
+lo=""
+for a in "$@"; do
+  case "$a" in --log-opts=*) lo="${a#--log-opts=}"; printf '%s\n' "$lo" >> "$GL_CALLS";; esac
+done
+[[ -n "${GL_FAIL_ON:-}" && "$lo" == "$GL_FAIL_ON" ]] && exit 1
+exit 0
+EOS
+  chmod +x "$T/fakebin/gitleaks"
+  ln -sf "$T/fakebin/gitleaks" "$T/safebin/gitleaks"
+  export GL_CALLS="$T/gl-calls"
+  S1="1111111111111111111111111111111111111111"
+  S2="2222222222222222222222222222222222222222"
+  S3="3333333333333333333333333333333333333333"
+  S4="4444444444444444444444444444444444444444"
+}
+
+@test "AUD4-01: con dos refs en el stdin se escanea el rango de cada una" {
+  mk_gate
+  run env PATH="$T/safebin" bash "$SB/scripts/pre-push-security-gate.sh" \
+    < <(printf 'a %s a %s\nb %s b %s\n' "$S1" "$S2" "$S3" "$S4")
+  [ "$status" -eq 0 ]
+  grep -qxF "$S2..$S1" "$GL_CALLS"
+  grep -qxF "$S4..$S3" "$GL_CALLS"
+}
+
+@test "AUD4-02: un secreto solo en la segunda ref bloquea el push" {
+  mk_gate
+  run env PATH="$T/safebin" GL_FAIL_ON="$S4..$S3" \
+    bash "$SB/scripts/pre-push-security-gate.sh" \
+    < <(printf 'a %s a %s\nb %s b %s\n' "$S1" "$S2" "$S3" "$S4")
+  [ "$status" -eq 1 ]
+}
+
+@test "AUD4-03: una ref de borrado entre dos válidas no impide escanear la otra" {
+  mk_gate
+  Z="0000000000000000000000000000000000000000"
+  run env PATH="$T/safebin" GL_FAIL_ON="$S4..$S3" bash "$SB/scripts/pre-push-security-gate.sh" \
+    < <(printf 'a %s a %s\nd %s d %s\nb %s b %s\n' "$S1" "$S2" "$Z" "$S2" "$S3" "$S4")
+  [ "$status" -eq 1 ]
+}
+
+# ── Runner BATS selectivo: test mapeado que falta ────────────────────────────
+
+mk_repo() {
+  R="$T/r"
+  mkdir -p "$R/tests" "$R/scripts"
+  git -C "$R" init -q -b main
+  git -C "$R" config user.email t@t
+  git -C "$R" config user.name t
+  printf '#!/usr/bin/env bats\n@test "ok" { true; }\n' > "$R/tests/test-foo.bats"
+  printf '#!/bin/sh\n' > "$R/scripts/foo.sh"
+  git -C "$R" add -A
+  git -C "$R" commit -q -m base
+  git -C "$R" update-ref refs/remotes/origin/main HEAD
+  git -C "$R" checkout -q -b work
+}
+
+run_runner() {
+  run env -u SAVIA_PRE_PUSH_BATS_ACTIVE REPO_ROOT="$R" bash -c "cd '$R' && bash '$REPO_ROOT/scripts/pre-push-bats-critical.sh'"
+}
+
+@test "AUD4-04: un test mapeado eliminado bloquea y no anuncia que pasó" {
+  mk_repo
+  git -C "$R" rm -q tests/test-foo.bats
+  git -C "$R" commit -q -m del
+  run_runner
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"passed"* ]]
+  [[ "$output" == *"test-foo.bats"* ]]
+}
+
+@test "AUD4-05: test mapeado que existe y pasa sigue dando exit 0" {
+  mk_repo
+  printf '@test "ok2" { true; }\n' >> "$R/tests/test-foo.bats"
+  git -C "$R" commit -q -am mod
+  run_runner
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"1 related test file(s) passed"* ]]
+}
+
+# ── Validador de salida sin jq ───────────────────────────────────────────────
+
+mk_nojq() {
+  mkdir -p "$T/nojq"
+  local t
+  for t in bash env grep sed timeout cat head tr date; do
+    command -v "$t" >/dev/null 2>&1 && ln -sf "$(command -v "$t")" "$T/nojq/$t"
+  done
+}
+
+@test "AUD4-06: sin jq, un JSON de hook con el token en escapes unicode bloquea" {
+  mk_nojq
+  # \u0041 = A: tras decodificar, el comando contiene la clave completa
+  local json="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo \\u0041KIA${KEY_BODY}\"}}"
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< "$json"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD4-07: sin jq, el texto plano sigue evaluándose como antes" {
+  mk_nojq
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< "echo hola"
+  [ "$status" -eq 0 ]
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< "echo $KEY"
+  [ "$status" -eq 2 ]
+}

@@ -90,7 +90,12 @@ else
       TOOL_NAME="raw"
     fi
   else
-    # No jq: treat as raw content
+    # Sin jq no se puede decodificar el JSON del hook (escapes \uXXXX, \n...): evaluarlo como
+    # texto deja pasar contenido codificado. Si parece un JSON de hook, fail-closed.
+    if printf '%s' "$RAW_INPUT" | grep -qE '^[[:space:]]*\{.*"tool_name"'; then
+      echo "BLOCK [pre-output-validator]: jq no está instalado y la entrada es JSON de hook; no se puede validar el contenido (fail-closed). Instala jq." >&2
+      exit 2
+    fi
     CONTENT="$RAW_INPUT"
     TOOL_NAME="raw"
   fi
