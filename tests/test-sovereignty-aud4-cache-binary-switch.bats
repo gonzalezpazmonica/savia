@@ -78,9 +78,92 @@ classify() {
 @test "switch local: si Ollama falta, avisa del proveedor cloud que sigue activo" {
   export HOME="$BATS_TEST_TMPDIR/home"; mkdir -p "$HOME/.savia"
   echo claude > "$HOME/.savia/sovereignty-provider"
-  run env PATH="/usr/bin:/bin" bash "$REAL_ROOT/scripts/sovereignty-switch.sh" local
+  # stub de ollama sin modelos al frente del PATH: no depende de dónde esté instalado el real
+  STUB="$BATS_TEST_TMPDIR/stub"; mkdir -p "$STUB"
+  printf '#!/bin/sh\necho "NAME ID SIZE MODIFIED"\n' > "$STUB/ollama"; chmod +x "$STUB/ollama"
+  run env PATH="$STUB:/usr/bin:/bin" bash "$REAL_ROOT/scripts/sovereignty-switch.sh" local
   [ "$status" -ne 0 ]
   [[ "$output" == *"claude"* ]]
   [[ "$output" == *"sigue activo"* ]]
   [ "$(cat "$HOME/.savia/sovereignty-provider")" = "claude" ]
+}
+
+# ── r1: contenedores comprimidos ───────────────────────────────────────────
+mkzip() {  # mkzip <ruta> <contenido>  (zip deflate real, como un docx/xlsx)
+  python3 -I -c 'import sys,zipfile
+z=zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED)
+z.writestr("word/document.xml",sys.argv[2]*20)
+z.close()' "$1" "$2"
+}
+
+@test "pre-commit: un zip deflate (docx) con credencial se bloquea" {
+  R="$BATS_TEST_TMPDIR/repo"; git init -q "$R"
+  mkzip "$R/doc.docx" "<w:t>$KEY</w:t>"
+  ! grep -aq "$KEY" "$R/doc.docx"
+  git -C "$R" add doc.docx
+  git -C "$R" diff --cached --numstat -- doc.docx | grep -q '^-'
+  cd "$R"
+  run bash "$REAL_ROOT/scripts/pre-commit-sovereignty.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"doc.docx"* ]]
+}
+
+@test "pre-commit: un zip deflate limpio pasa" {
+  R="$BATS_TEST_TMPDIR/repo"; git init -q "$R"
+  mkzip "$R/doc.docx" "<w:t>hola mundo</w:t>"
+  git -C "$R" add doc.docx
+  cd "$R"
+  run bash "$REAL_ROOT/scripts/pre-commit-sovereignty.sh"
+  [ "$status" -eq 0 ]
+}
+
+@test "pre-commit: un PDF con FlateDecode y credencial se bloquea" {
+  R="$BATS_TEST_TMPDIR/repo"; git init -q "$R"
+  python3 -I -c 'import sys,zlib
+d=zlib.compress(("BT (%s) Tj ET\n" % sys.argv[2]).encode()*5)
+open(sys.argv[1],"wb").write(b"%PDF-1.4\n1 0 obj<</Filter/FlateDecode>>stream\n"+d+b"\nendstream\nendobj\n%%EOF\n\x00\xff")' "$R/a.pdf" "$KEY"
+  ! grep -aq "$KEY" "$R/a.pdf"
+  git -C "$R" add a.pdf
+  cd "$R"
+  run bash "$REAL_ROOT/scripts/pre-commit-sovereignty.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"a.pdf"* ]]
+}
+
+@test "pre-commit: un zip corrupto que no se puede inspeccionar se bloquea" {
+  R="$BATS_TEST_TMPDIR/repo"; git init -q "$R"
+  mkzip "$R/x.zip" "datos"
+  head -c 60 "$R/x.zip" > "$R/y.zip"; printf '\x00' >> "$R/y.zip"; rm "$R/x.zip"
+  git -C "$R" add y.zip
+  cd "$R"
+  run bash "$REAL_ROOT/scripts/pre-commit-sovereignty.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"y.zip"* ]]
+}
+
+@test "pre-commit: el comentario no afirma un registro inexistente" {
+  ! grep -q "decisión registrada" "$REAL_ROOT/scripts/pre-commit-sovereignty.sh"
+}
+
+# ── r1: lo que devuelve la caché se revalida ───────────────────────────────
+@test "cache: claves extra y deterministic_matches falso no salen de la caché" {
+  TXT="texto largo sin ningun secreto pero suficientemente extenso para pasar el minimo r1"
+  run classify "$TXT"
+  f=$(ls "$WS"/output/classifier-cache/*.json)
+  jq -c '.evil="x" | .deterministic_matches=["aws_key"]' "$f" > "$f.t" && mv "$f.t" "$f"
+  run classify "$TXT"
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq -r '.evil // "ausente"')" = "ausente" ]
+  [ "$(echo "$output" | jq -c .deterministic_matches)" = "[]" ]
+}
+
+@test "cache: confidence no numérica invalida la entrada" {
+  TXT="texto largo sin ningun secreto pero suficientemente extenso para pasar el minimo r2"
+  run classify "$TXT"
+  f=$(ls "$WS"/output/classifier-cache/*.json)
+  jq -c '.confidence="alta"' "$f" > "$f.t" && mv "$f.t" "$f"
+  run classify "$TXT"
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | jq -r '.cache_hit')" = "false" ]
+  [ "$(echo "$output" | jq -r '.confidence|type')" = "number" ]
 }
