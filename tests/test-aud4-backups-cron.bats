@@ -159,6 +159,20 @@ make_payload_backup() { # $1 = 1 → manifiesto vacío; 0 → sin manifiesto
   [[ "$output" != *"Integridad OK"* ]]
 }
 
+# ── P2-b: archivos antiguos cuyo manifiesto se lista a sí mismo ─────
+@test "memory-backup restore: archivo antiguo con MANIFEST.sha256 autolistado verifica" {
+  mem_env; mkdir -p "$T/pm/memory-backup" "$T/payload"
+  echo '{"ts":"x","machine":"m","auto_memory_count":0,"jsonl_entries":0}' > "$T/payload/META.json"
+  { echo "$(sha256sum "$T/payload/META.json" | cut -d' ' -f1)  META.json"
+    echo "0000000000000000000000000000000000000000000000000000000000000000  MANIFEST.sha256"
+  } > "$T/payload/MANIFEST.sha256"
+  tar czf - -C "$T/payload" . | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -pass pass:pw \
+    -out "$T/pm/memory-backup/memory-backup-20200101-000000.enc"
+  run bash scripts/memory-backup-pm.sh restore <<< "n"
+  [[ "$output" == *"Integridad OK"* ]]
+  [[ "$output" != *"CORRUPTO"* ]]
+}
+
 # ── Adyacente: el manifiesto no puede listarse a sí mismo ───────────
 @test "memory-backup: backup y restore reales verifican la integridad (ida y vuelta)" {
   mem_env
