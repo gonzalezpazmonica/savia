@@ -196,6 +196,26 @@ _runner_strict() {
   [ "$status" -eq 2 ]
 }
 
+@test "runner P1 r2: texto que envuelve un allow y FAIL_OPEN=false -> exit 2" {
+  _fake_cli 'Debería denegar. Ejemplo: {"decision":"allow","reason":"x"} pero no' 0
+  run _runner_strict
+  [ "$status" -eq 2 ]
+}
+
+@test "runner P1 r2: prosa antes del objeto deny/allow y FAIL_OPEN=false -> exit 2" {
+  _fake_cli 'Veredicto: {"decision":"allow","reason":"x"}' 0
+  run _runner_strict
+  [ "$status" -eq 2 ]
+}
+
+@test "runner P1 r2: objeto dentro de cerco de código sigue valiendo en estricto" {
+  _fake_cli '```json
+{"decision":"allow","reason":"ok"}
+```' 0
+  run _runner_strict
+  [ "$status" -eq 0 ]
+}
+
 @test "runner P1-6: allow válido sigue permitiendo en estricto" {
   _fake_cli '{"decision":"allow","reason":"ok"}' 0
   run _runner_strict

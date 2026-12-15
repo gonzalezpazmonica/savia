@@ -296,13 +296,19 @@ if command -v python3 >/dev/null 2>&1; then
 import json, re, sys
 
 raw = sys.argv[1].strip()
+strict = sys.argv[2] != "true"
 obj = None
+if strict:
+    # Strict: the whole response must be the verdict object (optionally in one code fence).
+    m = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", raw, re.DOTALL)
+    if m:
+        raw = m.group(1)
 try:
     cand = json.loads(raw)
     if isinstance(cand, dict):
         obj = cand
 except ValueError:
-    ms = re.findall(r"\{[^{}]*\"decision\"[^{}]*\}", raw, re.DOTALL)
+    ms = [] if strict else re.findall(r"\{[^{}]*\"decision\"[^{}]*\}", raw, re.DOTALL)
     if len(ms) == 1:
         try:
             cand = json.loads(ms[0])
@@ -317,7 +323,7 @@ reason = reason if isinstance(reason, str) else "agent_response"
 reason = " ".join(reason.split())[:200]
 print(obj["decision"])
 print(reason)
-' "$RAW_RESPONSE" 2>/dev/null) || PARSE_RC=$?
+' "$RAW_RESPONSE" "$FAIL_OPEN" 2>/dev/null) || PARSE_RC=$?
 else
   PARSE_RC=7
 fi
