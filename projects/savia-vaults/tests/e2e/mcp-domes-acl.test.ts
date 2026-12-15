@@ -70,6 +70,44 @@ describe('vault_domes solo lista las cúpulas que el llamante puede leer', () =>
     }
   }, 30000);
 
+  it('cuota 1 con N1 primero y N2 después: la solicitud se cobra igualmente (P2 de Codex sobre #1806)', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'savia-domes-quota-n1-'));
+    folders.push(root);
+    const domes: Record<string, unknown> = {};
+    for (const [name, conf] of [['a', 'N1'], ['b', 'N2']]) {
+      fs.mkdirSync(path.join(root, name));
+      domes[name] = { name, path: path.join(root, name), description: `desc-${name}`, confidentiality: conf };
+    }
+    const registry = path.join(root, 'domes.json');
+    fs.writeFileSync(registry, JSON.stringify({ version: 1, defaultDome: 'b', domes }));
+    const users = new UserStore(path.join(root, 'savia-vaults.users.json'));
+    const token = users.createUser('reader-b');
+    users.setPermission('reader-b', 'b', 'reader');
+    users.save();
+    const win = (ms: number) => ({ window: Math.floor(Date.now() / ms), count: 0 });
+    fs.writeFileSync(path.join(root, 'savia-vaults.quotas.json'), JSON.stringify({ version: 1, users: { 'reader-b': {
+      config: { requestsPerMinute: 1, requestsPerHour: 1000, requestsPerDay: 5000 },
+      counters: { minute: win(60000), hour: win(3600000), day: win(86400000) },
+    } } }));
+    const loader = pathToFileURL(path.resolve('node_modules/tsx/dist/loader.mjs')).href;
+    const client = new Client({ name: 'domes-quota-n1', version: '1' });
+    await client.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', loader, path.resolve('src/cli/index.ts'), 'serve', '--transport', 'mcp', '--domes', registry],
+      cwd: root, env: { PATH: process.env.PATH || '', SAVIA_AUTH_TOKEN: token },
+    }));
+    try {
+      const first = await client.callTool({ name: 'vault_domes', arguments: {} });
+      const list = JSON.parse((first.content as { text: string }[])[0].text);
+      expect(list.map((d: { name: string }) => d.name)).toEqual(['a', 'b']);
+      const second = await client.callTool({ name: 'vault_domes', arguments: {} });
+      expect(second.isError).toBe(true);
+      expect((second.content as { text: string }[])[0].text).toMatch(/quota/i);
+    } finally {
+      await client.close();
+    }
+  }, 20000);
+
   it('cuota 1 y dos cúpulas legibles: una sola solicitud cobrada, inventario completo; la siguiente informa la cuota', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'savia-domes-quota-'));
     folders.push(root);

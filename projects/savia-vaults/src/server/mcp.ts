@@ -388,8 +388,10 @@ export class MCPVaultServer {
                 if (e.code === 'unauthorized') return errorResult(e);
               }
             }
-            if (domes.length > 0) {
-              try { await this.authorize(domes[0].name, 'read', 'vault_domes'); } catch (e) { if (e instanceof AuthError) return errorResult(e); throw e; }
+            // N1 se lee como anonymous y authorize() no cobra cuota: se cobra en la primera cúpula no-N1 (si no hay, no hay usuario al que cobrar).
+            const billable = domes.find((d) => d.confidentiality !== 'N1');
+            if (billable) {
+              try { await this.authorize(billable.name, 'read', 'vault_domes'); } catch (e) { if (e instanceof AuthError) return errorResult(e); throw e; }
             }
             const result = await Promise.all(domes.map(async (d) => {
               const inst = this.instances.get(d.name);
