@@ -623,5 +623,18 @@ class Ejemplos(unittest.TestCase):
             self.assertTrue(f.endswith(".example") or f == "README.md", f)
 
 
+class Revision3(NocturnaBase):  # contra-evaluación de Codex sobre aud3-pulse
+    def test_status_no_muestra_el_cierre_de_otra_configuracion(self):
+        accion, _ = self.verde(1)
+        self.assertEqual(accion, "verde")
+        dia = (T0 + dt.timedelta(days=1)).astimezone(UTC).date().isoformat()
+        ajeno = events._event("nocturna_racha_cerrada", "N4", at=store.fmt(T0 + dt.timedelta(days=1)),
+                              longitud=9, dia=dia, config="otra-configuracion")
+        store.append_jsonl(self.root, events.EVENTS, ajeno, "evento")
+        d = status.collect(self.root, ahora=T0 + dt.timedelta(days=1), env=ENV)
+        self.assertNotIn("cerrada", d["nocturna"])
+        self.assertNotIn("9 noches", status.render(d))
+
+
 if __name__ == "__main__":
     unittest.main()
