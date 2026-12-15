@@ -126,7 +126,21 @@ EOF
   [[ "$(last_log)" != *"SAFE"* ]]
 }
 
-@test "un código de salida 2 de grep en un patrón concreto falla cerrado" {
+@test "un código de salida 2 de grep solo en los patrones PCRE bloqueables falla cerrado" {
+  farm "$TEST_HOME/bin" grep
+  cat > "$TEST_HOME/bin/grep" <<'EOF'
+#!/usr/bin/env bash
+# Falla solo la evaluación PCRE de un patrón real (lookbehind); la sonda 'x' y el prefiltro -E funcionan.
+case " $* " in *" -qP "*"(?<"*) echo "grep: exceeded PCRE's backtracking limit" >&2; exit 2 ;; esac
+exec /usr/bin/grep "$@"
+EOF
+  chmod +x "$TEST_HOME/bin/grep"
+  PATH="$TEST_HOME/bin" HOME="$TEST_HOME" run bash "$HOOK" <<< "$(payload 'adb shell ls /sdcard')"
+  [ "$status" -eq 2 ]
+  [[ "$(last_log)" != *"SAFE"* ]]
+}
+
+@test "un código de salida 2 de grep en cualquier patrón falla cerrado" {
   farm "$TEST_HOME/bin" grep
   # La sonda global (patrón 'x') funciona; los patrones reales con lookbehind fallan en ejecución.
   cat > "$TEST_HOME/bin/grep" <<'EOF'
