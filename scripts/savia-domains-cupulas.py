@@ -66,9 +66,11 @@ def catalog_confidentiality(path):
     for line in lines[1:]:
         if line.strip() == "---":
             break
-        if re.match(r"confidentiality\s*:", line.strip(), re.IGNORECASE):
-            m = re.fullmatch(r"confidentiality:\s*(\S+)\s*", line.strip())
-            found.append(m.group(1).strip("\"'") if m else "ilegible")
+        # La clave puede ir entre comillas (YAML la lee igual): "confidentiality": N3
+        if re.match(r"""(["']?)confidentiality\1\s*:""", line.strip(), re.IGNORECASE):
+            m = re.fullmatch(r"""(["']?)confidentiality\1:\s*(\S+)\s*""", line.strip(),
+                             re.IGNORECASE)
+            found.append(m.group(2).strip("\"'") if m else "ilegible")
     if len(found) > 1:
         return "duplicada (" + ", ".join(found) + ")"
     return found[0] if found else None
