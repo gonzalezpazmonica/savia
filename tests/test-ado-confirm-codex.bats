@@ -133,3 +133,31 @@ count_calls() {
   [ "$(count_calls "$AZ_LOG")" -eq 0 ]
   [ "$(count_calls "$CURL_LOG")" -eq 0 ]
 }
+
+@test "consumo concurrente de una misma firma: solo un consumidor la usa (un solo uso)" {
+  source "$BATS_TEST_DIRNAME/helpers/ado-patched-scripts.bash"
+  local S="$TEST_TMP/patched" appr="$TEST_TMP/approver" dir="$TEST_TMP/conc" op="POST Project/x {}" id=0123456789abcdef
+  ado_patched_copy "$ROOT" "$S" "$appr"
+  mkdir -p "$appr" "$dir"
+  openssl genpkey -algorithm ed25519 -out "$appr/key.pem" 2>/dev/null
+  openssl pkey -in "$appr/key.pem" -pubout -out "$appr/pub.pem" 2>/dev/null
+  local n=12 i fails=0 wins round real
+  # openssl lento solo para el verify: ensancha la ventana verificar→borrar y hace la carrera determinista
+  real="$(command -v openssl)"; mkdir -p "$TEST_TMP/slow"
+  printf '#!/usr/bin/env bash\n[[ "$1" == pkeyutl && "$*" == *-verify* ]] && sleep 0.6\nexec %s "$@"\n' "$real" > "$TEST_TMP/slow/openssl"
+  chmod +x "$TEST_TMP/slow/openssl"
+  for round in 1 2 3; do
+    printf '%s\n%s' "$op" "nonce$round" > "$dir/pending-$id"
+    printf '%s\n%s' "$op" "nonce$round" > "$TEST_TMP/msg"
+    openssl pkeyutl -sign -inkey "$appr/key.pem" -rawin -in "$TEST_TMP/msg" -out "$dir/ok-$id.sig"
+    for ((i=0; i<n; i++)); do
+      ( PATH="$TEST_TMP/slow:$PATH" bash -c 'source "$1/lib/ado-confirm.sh"; ado_approval_consume "$2" "$3" "$4"; echo $? > "$5"' _ "$S" "$dir" "$id" "$op" "$TEST_TMP/res-$round-$i" ) &
+    done
+    wait
+    wins=0
+    for ((i=0; i<n; i++)); do [ "$(cat "$TEST_TMP/res-$round-$i")" = 0 ] && wins=$((wins+1)); done
+    [ "$wins" -eq 1 ] || fails=$((fails+1))
+    [ ! -e "$dir/ok-$id.sig" ] && [ ! -e "$dir/pending-$id" ]
+  done
+  [ "$fails" -eq 0 ]
+}

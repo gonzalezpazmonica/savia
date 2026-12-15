@@ -30,30 +30,40 @@ ado_confirm_token() {
 }
 
 # Consume la aprobación: 0 solo si existen pending (op+nonce) y ok (firma), es reciente y la firma
-# sobre "op\nnonce" verifica con la clave pública. Siempre borra ok y pending.
+# sobre "op\nnonce" verifica con la clave pública. Siempre borra ok y pending; el consumo es un claim atómico (rename), seguro ante concurrencia.
 ado_approval_consume() {  # <dir> <id> <op>
   python3 - "$1" "$2" "$3" "${ADO_APPROVAL_TTL:-900}" "$(ado_approver_dir)/pub.pem" <<'PY'
 import os, subprocess, sys, tempfile, time
 d, ident, op, ttl, pub = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
 pend, sig = f"{d}/pending-{ident}", f"{d}/ok-{ident}.sig"
+# Claim atómico: rename() es atómico en POSIX; solo UN consumidor concurrente se lleva cada fichero
+# (el resto recibe ENOENT y falla cerrado). Verificar y borrar ya no son pasos separables.
+claim = f"{d}/.claim-{ident}-{os.getpid()}-{time.time_ns()}"
+csig, cpend = claim + ".sig", claim + ".pending"
+got_sig = got_pend = False
 ok = False
 try:
-    if os.path.isfile(sig) and os.path.isfile(pend) and os.path.isfile(pub):
-        fresh = time.time() - os.stat(sig).st_mtime <= ttl
-        lines = open(pend, encoding="utf-8").read().split("\n")
+    try: os.rename(sig, csig); got_sig = True
+    except OSError: pass
+    try: os.rename(pend, cpend); got_pend = True
+    except OSError: pass
+    if got_sig and got_pend and os.path.isfile(pub):
+        fresh = time.time() - os.stat(csig).st_mtime <= ttl
+        lines = open(cpend, encoding="utf-8").read().split("\n")
         if fresh and lines[0] == op and len(lines) >= 2 and lines[1]:
             with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as f:
                 f.write(op + "\n" + lines[1]); msg = f.name
             try:
                 r = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", pub, "-rawin",
-                                    "-in", msg, "-sigfile", sig], capture_output=True)
+                                    "-in", msg, "-sigfile", csig], capture_output=True)
                 ok = r.returncode == 0
             finally:
                 os.unlink(msg)
 finally:
-    for p in (sig, pend):
-        try: os.unlink(p)
-        except OSError: pass
+    for p, got in ((csig, got_sig), (cpend, got_pend)):
+        if got:
+            try: os.unlink(p)
+            except OSError: pass
 sys.exit(0 if ok else 1)
 PY
 }
