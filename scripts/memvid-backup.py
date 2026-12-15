@@ -21,8 +21,11 @@ Safety: backup/restore operations write files; verify is read-only.
 import argparse
 import hashlib
 import json
+import os
+import stat
 import sys
 import tarfile
+import tempfile
 import time
 from pathlib import Path
 
@@ -142,16 +145,34 @@ def restore_tar_gzip(src_file, out_dir, overwrite=False):
                 reason = _unsafe_member(m, out_real)
                 if reason:
                     return {"ok": False, "error": f"unsafe member: {reason}"}
-            if not overwrite:
+            for m in members:
+                target = out_real / m.name
+                for part in (target, *target.parents):
+                    if part == out_real:
+                        break
+                    if part.is_symlink():
+                        return {"ok": False, "error": f"link in destination: {m.name}"}
+                if target.exists():
+                    info = target.stat()
+                    if m.isfile():
+                        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                            return {"ok": False, "error": f"unsafe destination: {m.name}"}
+                        if not overwrite:
+                            return {"ok": False, "error": f"would overwrite existing file: {m.name} (use --overwrite to replace)"}
+                    elif not stat.S_ISDIR(info.st_mode):
+                        return {"ok": False, "error": f"unsafe destination: {m.name}"}
+            with tempfile.TemporaryDirectory(prefix=".restore-", dir=out_real) as staging:
+                kwargs = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
+                tar.extractall(staging, members=members, **kwargs)
+                moved = set()
                 for m in members:
-                    if m.isfile() and (out_real / m.name).exists():
-                        return {
-                            "ok": False,
-                            "error": f"would overwrite existing file: {m.name} "
-                                     "(use --overwrite to replace)",
-                        }
-            kwargs = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
-            tar.extractall(out_real, members=members, **kwargs)
+                    target = out_real / m.name
+                    if m.isdir():
+                        target.mkdir(parents=True, exist_ok=True)
+                    elif target not in moved:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        os.replace(Path(staging) / m.name, target)
+                        moved.add(target)
     except (tarfile.TarError, OSError) as e:
         return {"ok": False, "error": f"restore failed: {e}"}
     return {

@@ -189,6 +189,9 @@ do_restore() {
   if [[ -L "$tmp/instincts" || ! -d "$tmp/instincts" || "$(realpath -- "$tmp/instincts")" != "$tmp_real/instincts" ]]; then
     _rb_rm "$tmp"; echo "ERROR: vault sin instincts/ valido (ausente o symlink); local intacto, clon retirado."; return 1
   fi
+  if { [[ -e "$tmp/profile" || -L "$tmp/profile" ]] && ! tree_has_no_links "$tmp/profile"; } || ! tree_has_no_links "$tmp/instincts"; then
+    _rb_rm "$tmp"; echo "ERROR: enlaces o error al validar profile/ o instincts/; local intacto, clon retirado."; return 1
+  fi
   mv "$tmp" "$VAULT_PATH" || { _rb_rm "$tmp"; echo "ERROR: no se pudo colocar el vault."; return 1; }
 
   # Las copias van FUERA del repo (junto al vault): son datos N3.

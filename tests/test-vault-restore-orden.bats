@@ -165,3 +165,41 @@ make_remote_symlink() {
   [ "$(cat "$WS/.claude/instincts/i.md")" = "instinto-local" ]
   [ ! -e "$VAULT_PATH" ]
 }
+
+@test "restore rechaza enlace anidado en profile y conserva los originales" {
+  r="$(make_remote completo)"
+  mkdir -p "$r/profile/nested"
+  ln -s "$T/external" "$r/profile/nested/prefs.md"
+  git -C "$r" add -A
+  git -C "$r" commit -qm nested
+  run bash "$WS/scripts/vault.sh" restore "$r"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$WS/.claude/profiles/users/alice/profile.md")" = "perfil-local" ]
+  [ "$(cat "$WS/.claude/instincts/i.md")" = "instinto-local" ]
+  [ ! -e "$VAULT_PATH" ]
+}
+
+@test "restore rechaza enlace anidado en instincts y conserva los originales" {
+  r="$(make_remote completo)"
+  mkdir -p "$r/instincts/nested"
+  ln -s "$T/external" "$r/instincts/nested/i.md"
+  git -C "$r" add -A
+  git -C "$r" commit -qm nested
+  run bash "$WS/scripts/vault.sh" restore "$r"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$WS/.claude/profiles/users/alice/profile.md")" = "perfil-local" ]
+  [ "$(cat "$WS/.claude/instincts/i.md")" = "instinto-local" ]
+  [ ! -e "$VAULT_PATH" ]
+}
+
+@test "restore sin perfil activo rechaza enlaces en profile si existe" {
+  r="$(make_remote completo)"
+  ln -s "$T/external" "$r/profile/prefs.md"
+  git -C "$r" add -A
+  git -C "$r" commit -qm nested
+  printf 'active_slug: \n' > "$WS/.claude/profiles/active-user.md"
+  run bash "$WS/scripts/vault.sh" restore "$r"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$WS/.claude/instincts/i.md")" = "instinto-local" ]
+  [ ! -e "$VAULT_PATH" ]
+}

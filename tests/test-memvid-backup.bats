@@ -341,3 +341,28 @@ PY
   [ "$status" -eq 0 ]
   [ "$(cat "$TMPDIR/dest/src/e1.md")" = "engram 1" ]
 }
+
+@test "restore-hardening: --overwrite rejects an existing hard-linked file" {
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  mkdir -p "$TMPDIR/dest/src"
+  echo "external data" > "$TMPDIR/external"
+  ln "$TMPDIR/external" "$TMPDIR/dest/src/e1.md"
+  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest" --overwrite --json
+  [ "$status" -eq 1 ]
+  [ "$(cat "$TMPDIR/external")" = "external data" ]
+  [ "$(cat "$TMPDIR/dest/src/e1.md")" = "external data" ]
+}
+
+@test "restore: repeated archive member retains its last content" {
+  python3 - "$TMPDIR/repeated.tar.gz" <<'PY'
+import io, sys, tarfile
+with tarfile.open(sys.argv[1], "w:gz") as archive:
+    for data in (b"first", b"last"):
+        member = tarfile.TarInfo("entry")
+        member.size = len(data)
+        archive.addfile(member, io.BytesIO(data))
+PY
+  run python3 "$SCRIPT" restore --src "$TMPDIR/repeated.tar.gz" --out "$TMPDIR/dest" --json
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TMPDIR/dest/entry")" = "last" ]
+}
