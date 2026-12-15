@@ -9,7 +9,8 @@ set -uo pipefail
 #
 # Salida: .claude/settings.local.json (configuración de Claude Code; OpenCode la lee
 # desde su propio opencode.json y no usa este fichero).
-# Los permisos son comandos concretos: nada de intérpretes (bash/sh) ni ./scripts/* genéricos.
+# Sin lanzadores genéricos (bash, sh, env, xargs, timeout, python, node, npx, find, awk, sed,
+# source) ni comodín tras &&/||: cada uno ejecuta código arbitrario. Solo comandos concretos.
 #
 # Este fichero es local (está en .gitignore) y contiene:
 #   - Patrones glob de permisos para herramientas comunes
@@ -159,7 +160,6 @@ ${ENV_ENTRIES}    "AZURE_DEVOPS_EXT_PAT": "\$(cat \$HOME/.azure/devops-pat 2>/de
 
       "Bash(ls *)",
       "Bash(cat *)",
-      "Bash(find *)",
       "Bash(grep *)",
       "Bash(echo *)",
       "Bash(head *)",
@@ -180,13 +180,9 @@ ${ENV_ENTRIES}    "AZURE_DEVOPS_EXT_PAT": "\$(cat \$HOME/.azure/devops-pat 2>/de
       "Bash(realpath *)",
       "Bash(dirname *)",
       "Bash(basename *)",
-      "Bash(xargs *)",
       "Bash(tee *)",
       "Bash(tr *)",
       "Bash(cut *)",
-      "Bash(sed *)",
-      "Bash(awk *)",
-      "Bash(env *)",
       "Bash(which *)",
       "Bash(type *)",
       "Bash(ps *)",
@@ -194,11 +190,7 @@ ${ENV_ENTRIES}    "AZURE_DEVOPS_EXT_PAT": "\$(cat \$HOME/.azure/devops-pat 2>/de
       "Bash(ss *)",
       "Bash(lsof *)",
 
-      "Bash(node *)",
       "Bash(npm *)",
-      "Bash(npx *)",
-      "Bash(python3 *)",
-      "Bash(python *)",
       "Bash(pip *)",
       "Bash(pip3 *)",
       "Bash(jq *)",
@@ -207,7 +199,6 @@ ${ENV_ENTRIES}    "AZURE_DEVOPS_EXT_PAT": "\$(cat \$HOME/.azure/devops-pat 2>/de
       "Bash(bash scripts/roadmap.sh *)",
       "Bash(bash scripts/memory-store.sh *)",
       "Bash(claude *)",
-      "Bash(timeout *)",
 
       "Bash(git *)",
       "Bash(gh *)",
@@ -221,10 +212,6 @@ ${ADB_PERMS}
       "Bash(CLAUDECODE=*)",
 
       "Bash(cd *)",
-      "Bash(cd * && *)",
-      "Bash(cd * || *)",
-      "Bash(source * && *)",
-      "Bash(. * && *)",
       "Bash(ip *)",
       "Bash(ifconfig *)",
       "Bash(hostname *)",
