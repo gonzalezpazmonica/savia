@@ -11,6 +11,7 @@ section: Fixed
   - `savia-branch.sh`: las escrituras rechazan rutas absolutas, `..`, `.git` y enlaces simbólicos, y comprueban cada paso. Un pendiente sin destinatario ya no corta la entrega de los demás.
   - `privacy-check-company.sh`: un error del motor (`grep` con código 2) bloquea; ya no cuenta como «sin coincidencias». Analiza el commit exacto y las líneas de todos los commits pendientes de publicar, y `company-repo.sh sync` publica ese mismo SHA.
   - `sync` termina con error si falla el `fetch`, la entrega de pendientes o el push; antes decía «Sync complete».
+  - `sync` falla cerrado: sin `privacy-check-company.sh` no se publica nada, y sin `savia-branch.sh` termina con error en vez de saltarse la entrega de pendientes.
   - `savia-crypto.sh`: el cuerpo se cifra por tubería, sin `plain.txt` en disco; `keygen --force` genera el par en un directorio privado y solo lo instala si todo salió bien.
   - `read` descifra antes de marcar como leído; un cifrado que no se abre se queda sin leer. El lector de cabeceras ancla el campo al inicio de línea.
-  - Tests: `tests/test-company-messaging-audit3.bats` (19 casos, cada uno en rojo antes del arreglo y mutado después).
+  - Tests: `tests/test-company-messaging-audit3.bats` (21 casos, cada uno en rojo antes del arreglo y mutado después).
