@@ -61,9 +61,9 @@ bats_level() {
 import json, sys
 d = json.load(sys.stdin)
 n = d.get("units_analyzed", d.get("test_count", 0))
-# vacío = lo que no puede fallar (V1, V2, V4), el mismo criterio del motor; V3 es débil, no vacío
+# un solo test vacío descalifica el fichero (la clasificación es por test, no por fichero); vacío = lo que no puede fallar (V1, V2, V4), el mismo criterio del motor; V3 es débil, no vacío
 v = len({x.get("test") for x in d.get("vacuity", []) if x.get("kind") != "V3"})
-print(0 if n == 0 or v >= n else 3)
+print(0 if n == 0 or v > 0 else 3)
 ' 2>/dev/null || echo 0
 }
 
