@@ -37,5 +37,27 @@ describe('diseno-vault-domes-acl-cuota: coherencia con el codigo y los HOLD', ()
 
   it('no incluye identificadores de ejecucion privados', () => {
     expect(doc).not.toMatch(/fusion\d+/i);
+    expect(doc).not.toMatch(/HOLD\s*\d+/i);
+    expect(doc).not.toMatch(/HOLD\s+(6[0-9])\b/);
+    expect(doc).toMatch(/HOLD-A/);
+    expect(doc).toMatch(/HOLD-B/);
+    expect(doc).toMatch(/HOLD-C/);
+  });
+
+  it('caso 33 sigue SE-480 R1: ultimo registro valido mas aviso de estado saneado, sin excepcion', () => {
+    expect(row(33)).toMatch(/[uú]ltimo registro v[aá]lido/);
+    expect(row(33)).toMatch(/publicRegistryState/);
+    expect(row(33)).not.toMatch(/\| Error;/);
+  });
+
+  it('caso 32 cobra 1 solo con autenticacion activa; si no, como el caso 1', () => {
+    expect(row(32)).toMatch(/1 si hay autenticaci[oó]n activa/);
+    expect(row(32)).toMatch(/como el caso 1/);
+  });
+
+  it('la lista de cambios de comportamiento incluye los casos 32 y 33', () => {
+    const line = doc.split('\n').find((l) => l.startsWith('Decisiones que este documento fija')) ?? '';
+    expect(line).toMatch(/caso 32/);
+    expect(line).toMatch(/caso 33/);
   });
 });
