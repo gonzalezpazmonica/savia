@@ -39,7 +39,17 @@ clean_state_report() {
 
   # 1. Checkout principal: el primer worktree de la lista es el principal.
   PRIMARY=$(git -C "$REPO" worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}')
-  DIRTY=$(git -C "$PRIMARY" status --porcelain --untracked-files=all 2>/dev/null | awk '{p=substr($0, 4)} p !~ /^output\// {n++} END {print n+0}')
+  # Falla cerrado: si git status falla o el recuento no es numérico, nunca PASS.
+  local STATUS_OUT
+  if ! STATUS_OUT=$(git -C "$PRIMARY" status --porcelain --untracked-files=all 2>/dev/null); then
+    echo "ERROR: git status falló en el checkout principal ($PRIMARY); no se puede afirmar que esté limpio" >&2
+    return 2
+  fi
+  DIRTY=$(printf '%s\n' "$STATUS_OUT" | awk 'NF {p=substr($0, 4)} NF && p !~ /^output\// {n++} END {print n+0}')
+  if [[ ! "$DIRTY" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: recuento de cambios no numérico ('$DIRTY') en $PRIMARY" >&2
+    return 2
+  fi
   if [[ "$DIRTY" -eq 0 ]]; then
     echo "PASS Checkout principal limpio"
   else
@@ -118,6 +128,9 @@ check_coherence() {
     local last
     last=$(printf '%s\n' "$g" | grep -v '^[[:space:]]*$' | tail -n 1)
     echo "FAIL Coherence: coherence-gates.sh terminó con código $rc${last:+ (última línea: $last)}" > "$out"
+  elif ! printf '%s\n' "$g" | grep -qE '^(PASS|WARN) coherence/'; then
+    # Sin ningún resultado de gate reconocible no hay evidencia de que se ejecutaran.
+    echo "FAIL Coherence: sin resultados de gates reconocibles (salida vacía o ilegible)" > "$out"
   elif printf '%s\n' "$g" | grep -q "WARN coherence"; then
     echo "WARN Coherence: $(printf '%s\n' "$g" | grep -c WARN) gate(s) en advisory" > "$out"
   else
@@ -301,7 +314,9 @@ check_document_cycle() {
 }
 
 check_clean_state() {
-  clean_state_report "$REPO_ROOT_CI" 2>&1 | grep -E '^(PASS|WARN) ' > "$TMPDIR_CI/9b-clean-state"
+  # Advisory: un ERROR del informe se muestra como WARN visible, nunca se descarta en silencio.
+  clean_state_report "$REPO_ROOT_CI" 2>&1 | sed -E 's/^ERROR: /WARN Estado limpio: no se pudo comprobar: /' \
+    | grep -E '^(PASS|WARN) ' > "$TMPDIR_CI/9b-clean-state"
 }
 
 # ── SE-453: gates en «unknown» frente al baseline (primer ciclo: aviso) ──
