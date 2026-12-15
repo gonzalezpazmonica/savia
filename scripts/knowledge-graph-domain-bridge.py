@@ -34,17 +34,35 @@ def open_db(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
-def upsert_entity(conn: sqlite3.Connection, name: str, etype: str) -> int:
+def upsert_entity(
+    conn: sqlite3.Connection, name: str, etype: str, project_id: str
+) -> int | None:
+    """Upsert segregado por proyecto (N4: aislamiento estricto entre proyectos).
+
+    El esquema deduplica globalmente por (name, type), así que el aislamiento se
+    consigue en el nombre: los términos de dominio se guardan como
+    «proyecto::término» (ver ``scoped_term``). Si la entidad ya pertenece a OTRO
+    proyecto, devuelve None y el llamador la omite (fail-closed) en lugar de
+    enlazar dos proyectos a la misma entidad.
+    """
     conn.execute(
-        "INSERT OR IGNORE INTO entities(name, type) VALUES(?,?)", (name, etype)
+        "INSERT OR IGNORE INTO entities(name, type, project_id) VALUES(?,?,?)",
+        (name, etype, project_id),
     )
+    row = conn.execute(
+        "SELECT id, project_id FROM entities WHERE name=? AND type=?", (name, etype)
+    ).fetchone()
+    if row is None or row[1] not in (None, project_id):
+        return None
     conn.execute(
-        "UPDATE entities SET last_seen=datetime('now') WHERE name=? AND type=?",
-        (name, etype),
+        "UPDATE entities SET last_seen=datetime('now'), project_id=? WHERE id=?",
+        (project_id, row[0]),
     )
-    return conn.execute(
-        "SELECT id FROM entities WHERE name=? AND type=?", (name, etype)
-    ).fetchone()[0]
+    return row[0]
+
+
+def scoped_term(project_id: str, term: str) -> str:
+    return f"{project_id}::{term}"
 
 
 def upsert_relation(
@@ -84,10 +102,14 @@ def ingest_context_files(conn: sqlite3.Connection, root: Path) -> int:
     count = 0
     for context_md in root.glob("projects/*/CONTEXT.md"):
         project_name = context_md.parent.name
-        proj_id = upsert_entity(conn, project_name, "project")
+        proj_id = upsert_entity(conn, project_name, "project", project_name)
+        if proj_id is None:
+            continue
         terms = parse_context_md(context_md)
         for term, _defn in terms:
-            term_id = upsert_entity(conn, term, "concept")
+            term_id = upsert_entity(conn, scoped_term(project_name, term), "concept", project_name)
+            if term_id is None:
+                continue
             upsert_relation(conn, proj_id, "DOMAIN_TERM", term_id,
                             source=str(context_md.relative_to(root)))
             count += 1

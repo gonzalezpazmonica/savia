@@ -27,7 +27,7 @@ bridge() { (cd "$REPO" && python3 scripts/knowledge-graph-domain-bridge.py --db 
 @test "mismo termino en dos proyectos: dos entidades, una por proyecto" {
   run bridge
   [ "$status" -eq 0 ]
-  n=$(sqlite3 "$DB" "SELECT COUNT(*) FROM entities WHERE name='Liquidacion' AND type='concept'")
+  n=$(sqlite3 "$DB" "SELECT COUNT(*) FROM entities WHERE name LIKE '%Liquidacion' AND type='concept'")
   [ "$n" -eq 2 ]
 }
 
@@ -50,6 +50,6 @@ bridge() { (cd "$REPO" && python3 scripts/knowledge-graph-domain-bridge.py --db 
 
 @test "reejecutar el puente es idempotente" {
   bridge; bridge
-  n=$(sqlite3 "$DB" "SELECT COUNT(*) FROM entities WHERE name='Liquidacion'")
+  n=$(sqlite3 "$DB" "SELECT COUNT(*) FROM entities WHERE name LIKE '%Liquidacion'")
   [ "$n" -eq 2 ]
 }
