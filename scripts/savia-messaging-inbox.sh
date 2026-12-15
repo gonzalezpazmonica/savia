@@ -102,7 +102,22 @@ do_read() {
     return 1
   fi
 
-  echo "$content"
+  # Cifrado: se descifra ANTES de marcar como leído. Si no se puede abrir
+  # (clave ajena, paquete dañado), el mensaje sigue sin leer y hay error.
+  local shown="$content"
+  if [ "$(printf '%s\n' "$content" | portable_yaml_field encrypted /dev/stdin)" = "true" ]; then
+    local pkg plain header
+    header=$(printf '%s\n' "$content" | awk '{print} /^---$/{n++; if(n==2) exit}')
+    pkg=$(printf '%s\n' "$content" | awk 'n>=2{print} /^---$/{n++}' | grep -m1 . || true)
+    plain=$(printf '%s' "$pkg" | bash "$SCRIPTS_DIR/savia-crypto.sh" decrypt - 2>/dev/null) \
+      || plain=""
+    if [ -z "$pkg" ] || [ -z "$plain" ]; then
+      log_error "Message $msg_id could not be decrypted: it stays unread"
+      return 1
+    fi
+    shown=$(printf '%s\n\n%s' "$header" "$plain")
+  fi
+  echo "$shown"
 
   # Move from unread/ to read/ on user branch (one commit, file leaves unread/)
   if [ "$in_unread" = "true" ]; then

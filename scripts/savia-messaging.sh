@@ -64,15 +64,29 @@ directory_handles() {
 
 # ── Resolve @handle via directory.md on main branch (exact match) ──
 resolve_handle() {
-  local repo_dir="$1" handle="$2"
+  local repo_dir="$1" handle="$2" sha="${3:-}"
   if ! valid_handle "$handle"; then
     log_error "Invalid handle: @$handle"
     return 1
+  fi
+  if [ -n "$sha" ]; then
+    # Anclado al commit remoto verificado: sin caer a la rama local
+    bash "$SCRIPTS_DIR/savia-branch.sh" read-at "$repo_dir" "$sha" "directory.md" 2>/dev/null \
+      | directory_handles | grep -qx -- "$handle" \
+      || { log_error "Handle @$handle not found"; return 1; }
+    return 0
   fi
   bash "$SCRIPTS_DIR/savia-branch.sh" read "$repo_dir" main "directory.md" 2>/dev/null \
     | directory_handles | grep -qx -- "$handle" \
     || { log_error "Handle @$handle not found"; return 1; }
   return 0
+}
+
+# ── Valores de cabecera: una sola línea, sin comillas ni control ──
+# Los campos se interpolan en el frontmatter: un salto de línea o una comilla
+# inyectaría campos propios. Prioridad, hilo y respuesta son identificadores.
+valid_header_id() {
+  [[ "${1:-}" =~ ^[A-Za-z0-9_.-]*$ ]]
 }
 
 # ── Source: inbox, read, reply, announce, broadcast, directory ────
@@ -88,15 +102,36 @@ do_send() {
   local encrypt="false" priority="normal" thread="" reply_to=""
 
   shift 3
+  # Opciones y valores se validan ANTES de tocar el cuerpo: una opción
+  # desconocida, un valor ausente o un valor con forma de opción (que se
+  # comería --encrypt) abortan sin escribir nada.
   while [ $# -gt 0 ]; do
     case "$1" in
       --encrypt)  encrypt="true" ;;
-      --priority) shift; priority="${1:-normal}" ;;
-      --thread)   shift; thread="${1:-}" ;;
-      --reply-to) shift; reply_to="${1:-}" ;;
+      --priority|--thread|--reply-to)
+        local opt="$1"
+        if [ $# -lt 2 ] || [[ "$2" == --* ]]; then
+          log_error "Option $opt needs a value"
+          return 2
+        fi
+        shift
+        case "$opt" in
+          --priority) priority="$1" ;;
+          --thread)   thread="$1" ;;
+          --reply-to) reply_to="$1" ;;
+        esac ;;
+      *) log_error "Unknown option: $1"; return 2 ;;
     esac
     shift
   done
+  [[ "$priority" =~ ^[A-Za-z0-9_-]+$ ]] || { log_error "Invalid priority: $priority"; return 2; }
+  valid_header_id "$thread"   || { log_error "Invalid thread id"; return 2; }
+  valid_header_id "$reply_to" || { log_error "Invalid reply-to id"; return 2; }
+  case "$subject" in
+    *$'\n'*|*$'\r'*) log_error "Subject must be a single line"; return 2 ;;
+  esac
+  subject="${subject//\"/\'}"    # una comilla cerraría el campo del frontmatter
+  subject="${subject//\\/\/}"
 
   local repo_dir handle msg_id
   repo_dir=$(get_repo)
@@ -107,7 +142,12 @@ do_send() {
   # Offline, the last fetched view is used and the user is told so.
   git -C "$repo_dir" fetch -q origin main 2>/dev/null \
     || log_warn "Could not refresh main: using the last fetched directory and keys"
-  resolve_handle "$repo_dir" "$recipient" || return 1
+  # Directorio y clave salen del MISMO commit de origin/main: si falta, error
+  # (nunca la copia de la rama local, que conservaría lo ya revocado).
+  local main_sha
+  main_sha=$(bash "$SCRIPTS_DIR/savia-branch.sh" resolve-origin "$repo_dir" main) \
+    || { log_error "origin/main is not available: cannot verify directory and keys"; return 1; }
+  resolve_handle "$repo_dir" "$recipient" "$main_sha" || return 1
 
   # Subject sensitivity check (warn, don't block)
   local sens_rc=0
@@ -120,7 +160,7 @@ do_send() {
   local final_body="$body"
   if [ "$encrypt" = "true" ]; then
     local pubkey_content
-    pubkey_content=$(bash "$SCRIPTS_DIR/savia-branch.sh" read "$repo_dir" main "pubkeys/$recipient.pem") \
+    pubkey_content=$(bash "$SCRIPTS_DIR/savia-branch.sh" read-at "$repo_dir" "$main_sha" "pubkeys/$recipient.pem") \
       || { log_error "@$recipient has no public key"; return 1; }
     local pubkey_file
     pubkey_file=$(mktemp)
@@ -182,7 +222,13 @@ cli_body() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --body-file) file="${2:-}"; [ -n "$file" ] || { log_error "--body-file needs a path"; exit 2; }; shift 2 ;;
-      --priority|--thread|--reply-to) CLI_OPTS+=("$1" "${2:-}"); shift; [ $# -gt 0 ] && shift ;;
+      --priority|--thread|--reply-to)
+        # El valor es obligatorio y no puede tener forma de opción: si no,
+        # se comería la opción siguiente (p. ej. --encrypt).
+        if [ $# -lt 2 ] || [[ "$2" == --* ]]; then
+          log_error "Option $1 needs a value"; exit 2
+        fi
+        CLI_OPTS+=("$1" "$2"); shift 2 ;;
       --*) CLI_OPTS+=("$1"); shift ;;
       *) CLI_POS+=("$1"); shift ;;
     esac
@@ -194,12 +240,16 @@ cli_body() {
   fi
   if [ -n "$file" ] && [ "$file" != "-" ]; then
     [ -f "$file" ] || { log_error "Body file not found: $file"; exit 1; }
-    mode=$(stat -c '%a' "$file" 2>/dev/null || stat -f '%Lp' "$file")
+    # Una sola apertura: el modo se comprueba sobre el descriptor que luego
+    # se lee, así no hay ventana entre comprobar y leer (TOCTOU).
+    exec 3< "$file" || { log_error "Cannot open body file: $file"; exit 1; }
+    mode=$(stat -L -c '%a' /dev/fd/3 2>/dev/null || stat -L -f '%Lp' /dev/fd/3)
     case "$mode" in
       600|400) ;;
-      *) log_error "Body file must be 0600 (it is $mode): $file"; exit 1 ;;
+      *) exec 3<&-; log_error "Body file must be 0600 (it is $mode): $file"; exit 1 ;;
     esac
-    CLI_BODY=$(cat -- "$file")
+    CLI_BODY=$(cat <&3)
+    exec 3<&-
   else
     if [ -z "$file" ] && [ -t 0 ]; then
       log_error "No message body: use --body-file <file> or pipe it on stdin"

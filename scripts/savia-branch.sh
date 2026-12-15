@@ -20,6 +20,22 @@ do_read() {
     || { echo ""; return 1; }
 }
 
+# ── Lectura anclada a la referencia remota (sin copia local) ────
+# do_resolve_origin devuelve el SHA de origin/<rama> o falla: nunca cae a la
+# rama local, que puede conservar lo que el remoto ya retiró (revocaciones).
+# do_read_at lee <ruta> de ESE commit: directorio y claves salen de la misma
+# versión verificada.
+do_resolve_origin() {
+  local repo_dir="$1" branch="$2"
+  git -C "$repo_dir" rev-parse -q --verify "refs/remotes/origin/${branch}^{commit}"
+}
+
+do_read_at() {
+  local repo_dir="$1" sha="$2" filepath="$3"
+  [[ "$sha" =~ ^[0-9a-f]{40,64}$ ]] || { echo "savia-branch: SHA no válido" >&2; return 1; }
+  git -C "$repo_dir" show "${sha}:${filepath}" 2>/dev/null
+}
+
 # ── List directory contents on branch ──────────────────────────
 do_list() {
   local repo_dir="$1" branch="$2" dir="$3"
@@ -120,17 +136,6 @@ _branch_cleanup() {
   git -C "$1" worktree prune >/dev/null 2>&1 || true   # best effort
 }
 
-# Rutas relativas al worktree, sin `..`, sin absolutas y sin enlaces simbólicos
-# que saquen la escritura del worktree (cwd = worktree temporal).
-_require_inside_worktree() {
-  local filepath="$1"
-  case "$filepath" in
-    ""|/*|..|../*|*/..|*/../*) echo "savia-branch: ruta fuera del worktree rechazada: $filepath" >&2; return 1 ;;
-  esac
-  require_contained "$PWD" "$PWD/$filepath" \
-    || { echo "savia-branch: ruta escapa del worktree (enlace simbólico): $filepath" >&2; return 1; }
-}
-
 # Política de ramas: solo las ramas de datos de Company Savia (main, user/*,
 # team/*, exchange). Una rama humana (feature/*, develop, agent/*) no se escribe
 # ni se crea desde aquí. main sigue permitida porque la usan savia-crypto,
@@ -146,24 +151,51 @@ _require_data_branch() {
   return 1
 }
 
+# Ruta relativa y contenida: sin raíz, sin "..", sin ".git" y sin ningún
+# componente que sea un enlace simbólico en el árbol (el árbol viene del
+# repositorio compartido: un enlace subido por otro miembro desviaría la
+# escritura fuera del worktree).
+_safe_relpath() {
+  local rel="$1" acc="" part
+  local -a comp
+  [ -n "$rel" ] || { echo "savia-branch: ruta vacía" >&2; return 1; }
+  case "$rel" in /*) echo "savia-branch: ruta absoluta rechazada: $rel" >&2; return 1 ;; esac
+  IFS=/ read -r -a comp <<< "$rel"
+  for part in "${comp[@]}"; do
+    case "$part" in
+      ''|.) continue ;;
+      ..|.git) echo "savia-branch: componente no permitido en la ruta: $rel" >&2; return 1 ;;
+    esac
+    acc="${acc:+$acc/}$part"
+    if [ -L "$acc" ]; then
+      echo "savia-branch: enlace simbólico en la ruta rechazado: $acc" >&2
+      return 1
+    fi
+  done
+  require_contained "$PWD" "$PWD/$rel" \
+    || { echo "savia-branch: ruta fuera del worktree: $rel" >&2; return 1; }
+}
+
 _apply_write() {
   local filepath="$1" content="$2"
-  _require_inside_worktree "$filepath" || return 1
-  mkdir -p "$(dirname "$filepath")"
-  _require_inside_worktree "$filepath" || return 1
-  printf '%s\n' "$content" > "$filepath"
-  git add -- "$filepath"
+  _safe_relpath "$filepath" || return 1
+  mkdir -p -- "$(dirname "$filepath")" || return 1
+  _safe_relpath "$filepath" || return 1
+  printf '%s\n' "$content" > "$filepath" || return 1
+  git add -- "$filepath" || return 1
+  [ -n "$(git ls-files -s -- "$filepath")" ] || return 1
 }
 
 _apply_move() {
   local src="$1" dst="$2"
-  _require_inside_worktree "$src" || return 1
-  _require_inside_worktree "$dst" || return 1
+  _safe_relpath "$src" || return 1
+  _safe_relpath "$dst" || return 1
   if [ ! -e "$src" ]; then
     echo "savia-branch: $src does not exist" >&2
     return 1
   fi
-  mkdir -p "$(dirname "$dst")"
+  mkdir -p -- "$(dirname "$dst")" || return 1
+  _safe_relpath "$dst" || return 1
   git mv -f -- "$src" "$dst"
 }
 
@@ -402,7 +434,8 @@ do_fetch_messages() {
     local content
     content=$(do_read "$repo_dir" exchange "$fpath") || continue
     local to_field
-    to_field=$(echo "$content" | grep '^to:' | head -1 \
+    # Un pendiente sin "to:" se salta: no debe cortar la entrega de los demás.
+    to_field=$({ printf '%s\n' "$content" | grep '^to:' || true; } | head -1 \
       | sed 's/to:[[:space:]]*"\{0,1\}@\{0,1\}\([^"]*\)"\{0,1\}/\1/')
     [ "$to_field" = "$handle" ] || continue
     if do_read "$repo_dir" "user/$handle" "inbox/unread/$fname" >/dev/null 2>&1 \
@@ -422,6 +455,8 @@ do_fetch_messages() {
 cmd="${1:-help}"; shift
 case "$cmd" in
   read)             do_read "$@" ;;
+  resolve-origin)   do_resolve_origin "$@" ;;
+  read-at)          do_read_at "$@" ;;
   list)             do_list "$@" ;;
   write)            do_write "$@" ;;
   move)             do_move "$@" ;;

@@ -47,9 +47,10 @@ portable_read_config() {
 portable_yaml_field() {
   local field="$1"
   local file="$2"
-  grep "${field}:" "$file" 2>/dev/null \
+  # Anclado al inicio de línea: "priority:" dentro de un asunto no cuenta.
+  grep "^${field}:" "$file" 2>/dev/null \
     | head -1 \
-    | sed 's/.*'"${field}"':[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}/\1/' \
+    | sed 's/^'"${field}"':[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}.*/\1/' \
     || echo ""
 }
 
