@@ -25,11 +25,16 @@ fi
 [[ -z "$SKILL" || -z "$CMD" || -z "$OUTCOME" ]] && { echo "Required: --skill --command --outcome" >&2; exit 1; }
 
 TS=$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || echo "unknown")
-PROJ_JSON="null"; [[ -n "$PROJECT" ]] && PROJ_JSON="\"$PROJECT\""
-FB_JSON="null"; [[ -n "$FEEDBACK" ]] && FB_JSON="\"$FEEDBACK\""
-
-ENTRY="{\"skill\":\"$SKILL\",\"command\":\"$CMD\",\"timestamp\":\"$TS\",\"project\":$PROJ_JSON,\"outcome\":\"$OUTCOME\",\"duration_ms\":$DURATION,\"user_feedback\":$FB_JSON,\"context_pct\":$CONTEXT_PCT}"
-echo "$ENTRY" >> "$LOG_FILE"
+command -v jq >/dev/null 2>&1 || { echo "jq required" >&2; exit 1; }
+[[ "$DURATION" =~ ^[0-9]+$ ]] || { echo "--duration must be a non-negative integer" >&2; exit 1; }
+[[ "$CONTEXT_PCT" =~ ^[0-9]+$ ]] || { echo "--context-pct must be a non-negative integer" >&2; exit 1; }
+# jq serializa y escapa: comillas y saltos de linea no pueden romper el JSONL
+ENTRY=$(jq -cn --arg skill "$SKILL" --arg command "$CMD" --arg ts "$TS" --arg project "$PROJECT" \
+  --arg outcome "$OUTCOME" --argjson dur "$DURATION" --arg fb "$FEEDBACK" --argjson ctx "$CONTEXT_PCT" \
+  '{skill:$skill,command:$command,timestamp:$ts,project:(if $project=="" then null else $project end),
+    outcome:$outcome,duration_ms:$dur,user_feedback:(if $fb=="" then null else $fb end),context_pct:$ctx}') \
+  || { echo "failed to serialize entry" >&2; exit 1; }
+echo "$ENTRY" >> "$LOG_FILE" || { echo "failed to write $LOG_FILE" >&2; exit 1; }
 
 # Rotation at 2MB
 FILE_SIZE=$(wc -c < "$LOG_FILE" 2>/dev/null || echo 0)

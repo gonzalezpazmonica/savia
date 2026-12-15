@@ -32,8 +32,8 @@ DATE=$(date +%Y%m%d 2>/dev/null || echo "00000000")
 OUT_FILE="$OUT_DIR/${DATE}-skill-rank.md"
 
 # Compute per-skill stats with jq
-STATS=$(jq -r --argjson d90 "$D90" --argjson d30 "$D30" '
-  [inputs] | map(. + {epoch: ((.timestamp | split("T")[0] | split("-") | .[0] + .[1] + .[2]) | tonumber // 0)}) |
+STATS=$(jq -s -r --argjson d90 "$D90" --argjson d30 "$D30" '
+  map(. + {epoch: ((.timestamp | split("T")[0] | split("-") | .[0] + .[1] + .[2]) | tonumber // 0)}) |
   group_by(.skill) | map({
     skill: .[0].skill,
     total: length,
@@ -42,7 +42,7 @@ STATS=$(jq -r --argjson d90 "$D90" --argjson d30 "$D30" '
     feedback_count: [.[] | select(.user_feedback!=null and .user_feedback!="null")] | length,
     label: (if length < 3 then "insufficient_data" elif length == 0 then "dormant" else "ranked" end)
   }) | sort_by(-.total)
-' "$LOG" 2>/dev/null < /dev/null) || STATS="[]"
+' "$LOG") || { echo "ERROR: cannot parse $LOG" >&2; exit 1; }
 
 # Generate output
 TOTAL=$(echo "$STATS" | jq 'map(.total) | add // 0' 2>/dev/null || echo 0)
