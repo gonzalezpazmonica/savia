@@ -71,6 +71,8 @@ Negativo = va mejor (🟢)
 
 ## Paso 4 — Generar Excel
 
+Nombres de proyecto/sprint: solo letras, números, espacio, `.`, `-`, `_`; el CLI rechaza separadores de ruta y salidas fuera de `output/`.
+
 ```bash
 node scripts/report-generator.js \
   --type hours --input /tmp/task-details.json \
