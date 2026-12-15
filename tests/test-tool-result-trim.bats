@@ -139,3 +139,11 @@ teardown() {
   result=$(printf '%s' "$input" | bash "$SCRIPT")
   [[ -n "$result" ]]
 }
+
+@test "recorte conserva la cola: error/veredicto final sobrevive" {
+  input="$(python3 -c "print('A' * 6000, end='')")
+ERROR: verdict FAILED"
+  result=$(printf '%s' "$input" | bash "$SCRIPT")
+  [[ "$result" == *"ERROR: verdict FAILED"* ]]
+  [[ "$result" == *"[...truncado a 5000 chars]" ]]
+}
