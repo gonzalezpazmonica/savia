@@ -461,3 +461,19 @@ assert d['next_id'] == 2 and len(d['goals']) == 1
   [[ $status -eq 0 ]]
   [[ "$output" =~ '"id": 2' ]]
 }
+
+@test "S4.R6: create con --max-goal-rounds negativo → 5 y el almacén sigue legible (r1 Sonora aud4)" {
+  run bash "$SERVICE" cneg create --objective a --max-goal-rounds -5
+  [[ $status -eq 5 ]]
+  run bash "$SERVICE" cneg get
+  [[ $status -eq 0 ]]
+}
+
+@test "S4.R7: edit con --max-goal-rounds negativo → 5, sin cambios y el almacén sigue legible (r1 Sonora aud4)" {
+  bash "$SERVICE" eneg create --objective a >/dev/null
+  run bash "$SERVICE" eneg edit 1 1 --max-goal-rounds -3
+  [[ $status -eq 5 ]]
+  run bash "$SERVICE" eneg get
+  [[ $status -eq 0 ]]
+  [[ "$output" =~ '"revision": 1' ]]
+}
