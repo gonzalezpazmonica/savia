@@ -212,12 +212,14 @@ echo \"\$out \$vis\" >> \"$TMP/spy.log\"; exec $real_cat \"\$@\""
   [[ "$output" != *"Auto Memory inicializada"* ]]
 }
 
-@test "permisos: los ficheros respetan la umask (644 con umask 022), no quedan en 600" {
+@test "permisos: los ficheros son 0600 sea cual sea la umask (notas privadas, aud6 H1)" {
   run bash -c 'umask 022 && bash "$1" mi-api' _ "$TARGET"
   [ "$status" -eq 0 ]
   for f in "$BASE/mi-api/memory/"*.md; do
-    [ "$(stat -c %a "$f")" = "644" ]
+    [ "$(stat -c %a "$f")" = "600" ]
   done
+  run bash -c 'umask 000 && bash "$1" tercero' _ "$TARGET"
+  [ "$(stat -c %a "$BASE/tercero/memory/MEMORY.md")" = "600" ]
   run bash -c 'umask 077 && bash "$1" otro' _ "$TARGET"
   [ "$(stat -c %a "$BASE/otro/memory/MEMORY.md")" = "600" ]
 }

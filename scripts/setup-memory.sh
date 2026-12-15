@@ -8,6 +8,9 @@
 # Exit: 0 ok · 1 fallo de escritura · 2 nombre de proyecto o entorno inválido.
 
 set -euo pipefail
+# Las notas pueden contener secretos (devops-notes.md): todo lo que se cree es privado,
+# sea cual sea la umask heredada.
+umask 077
 
 PROJECT_NAME="${1:-}"
 if [ -z "$PROJECT_NAME" ]; then
@@ -54,9 +57,8 @@ fi
 
 TODAY="$(date +%Y-%m-%d)"
 
-# Permisos de los ficheros creados: los de la umask, como haría una redirección normal
-# (mktemp crea en 0600 y ln conserva el inodo).
-FILE_MODE="$(printf '%o' $(( 0666 & ~$(umask) )))"
+# Permisos de los ficheros creados: siempre 0600 (notas privadas).
+FILE_MODE=600
 
 # write_if_absent <destino> — lee el contenido de stdin y lo publica de forma atómica
 # solo si el destino no existe. Devuelve 0 si lo creó y 3 si ya existía. Un temporal
@@ -111,8 +113,14 @@ if [ -d "$MEMORY_DIR" ]; then
     echo "⚠️  Ya existe: $MEMORY_DIR"
     echo "   Creando solo los ficheros que falten..."
 else
-    mkdir -p "$MEMORY_DIR"
+    mkdir -p -m 700 "$MEMORY_DIR"
     echo "✅ Directorio creado: $MEMORY_DIR"
+fi
+# También al reutilizar un directorio existente: solo el propietario recorre la memoria.
+# (go-rwx conserva los bits del propietario: un directorio de solo lectura sigue fallando cerrado).
+if ! chmod go-rwx "$MEMORY_DIR"; then
+    echo "❌ No se pudo restringir $MEMORY_DIR a su propietario" >&2
+    exit 1
 fi
 
 # MEMORY.md: el nombre y la fecha se insertan como datos (printf %s), nunca como

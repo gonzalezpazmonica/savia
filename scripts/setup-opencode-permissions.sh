@@ -7,7 +7,9 @@ set -uo pipefail
 #   bash scripts/setup-opencode-permissions.sh --force   # regenera (backup previo)
 #   bash scripts/setup-opencode-permissions.sh --check   # solo valida
 #
-# Salida: .claude/settings.local.json
+# Salida: .claude/settings.local.json (configuración de Claude Code; OpenCode la lee
+# desde su propio opencode.json y no usa este fichero).
+# Los permisos son comandos concretos: nada de intérpretes (bash/sh) ni ./scripts/* genéricos.
 #
 # Este fichero es local (está en .gitignore) y contiene:
 #   - Patrones glob de permisos para herramientas comunes
@@ -97,7 +99,10 @@ fi
 # --- Force mode: backup existing ------------------------------------------------
 if [[ "${1:-}" == "--force" && -f "$TARGET" ]]; then
   BACKUP="$TARGET.backup.$(date +%Y%m%d-%H%M%S)"
-  cp "$TARGET" "$BACKUP"
+  if ! cp "$TARGET" "$BACKUP" || ! cmp -s "$TARGET" "$BACKUP"; then
+    fail "No se pudo crear el backup $BACKUP — no sobrescribo la configuración"
+    exit 1
+  fi
   warn "Existing settings backed up to $(basename "$BACKUP")"
 elif [[ -z "${1:-}" && -f "$TARGET" ]]; then
   ok "settings.local.json already exists — use --force to regenerate"
@@ -198,8 +203,9 @@ ${ENV_ENTRIES}    "AZURE_DEVOPS_EXT_PAT": "\$(cat \$HOME/.azure/devops-pat 2>/de
       "Bash(pip3 *)",
       "Bash(jq *)",
       "Bash(curl *)",
-      "Bash(bash *)",
-      "Bash(sh *)",
+      "Bash(bash scripts/validate-ci-local.sh *)",
+      "Bash(bash scripts/roadmap.sh *)",
+      "Bash(bash scripts/memory-store.sh *)",
       "Bash(claude *)",
       "Bash(timeout *)",
 
@@ -223,7 +229,6 @@ ${ADB_PERMS}
       "Bash(ifconfig *)",
       "Bash(hostname *)",
       "Bash(./gradlew *)",
-      "Bash(./scripts/*)",
 
       "Bash(kill *)",
       "Bash(pkill *)",

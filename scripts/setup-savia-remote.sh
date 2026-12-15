@@ -9,6 +9,8 @@
 #
 # Usage: sudo bash setup-savia-remote.sh [--pubkey <path>]
 set -euo pipefail
+# Modos explícitos: nada depende de la umask heredada.
+umask 077
 
 SAVIA_USER="savia"
 SAVIA_HOME="/home/${SAVIA_USER}"
@@ -64,6 +66,7 @@ fi
 
 # ── Log directory ─────────────────────────────────────────────────────────────
 mkdir -p "${LOG_DIR}"
+chmod 700 "${LOG_DIR}"
 chown -R "${SAVIA_USER}:${SAVIA_USER}" "${LOG_DIR}"
 # ── Claude directory (symlink or clone) ───────────────────────────────────────
 if [[ ! -d "${SAVIA_DIR}" ]]; then
@@ -89,6 +92,7 @@ Match User savia
     PermitTTY no
     ForceCommand /home/savia/.savia/allowed-cmds.sh "$SSH_ORIGINAL_COMMAND"
 EOF
+chmod 0644 "${SSHD_CONF}"
 echo "✅ sshd config written to ${SSHD_CONF}"
 
 # ── Allowed commands wrapper (whitelist) ──────────────────────────────────────
@@ -119,7 +123,7 @@ case "${CMD}" in
     exit 1 ;;
 esac
 SCRIPT
-chmod +x "${ALLOWED_CMDS}"
+chmod 0700 "${ALLOWED_CMDS}"
 chown "${SAVIA_USER}:${SAVIA_USER}" "${ALLOWED_CMDS}"
 echo "✅ Allowed-commands whitelist written."
 

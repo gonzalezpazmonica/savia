@@ -15,11 +15,24 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$REPO_ROOT"
 
 # Register built-in no-op driver that always keeps "ours".
-current=$(git config merge.ours.driver 2>/dev/null || echo "")
+current=$(git config --get merge.ours.driver 2>/dev/null)
+rc=$?
+# 1 = clave ausente (normal); cualquier otro código = config ilegible.
+if [[ $rc -ne 0 && $rc -ne 1 ]]; then
+  echo "setup-merge-drivers: ERROR cannot read git config" >&2
+  exit 1
+fi
 if [[ "$current" == "true" ]]; then
   echo "setup-merge-drivers: merge.ours.driver already configured"
 else
-  git config merge.ours.driver true
+  if ! git config merge.ours.driver true; then
+    echo "setup-merge-drivers: ERROR cannot write merge.ours.driver" >&2
+    exit 1
+  fi
+  if [[ "$(git config --get merge.ours.driver 2>/dev/null)" != "true" ]]; then
+    echo "setup-merge-drivers: ERROR merge.ours.driver is not 'true' after write" >&2
+    exit 1
+  fi
   echo "setup-merge-drivers: merge.ours.driver = true  (keeps branch version)"
 fi
 
