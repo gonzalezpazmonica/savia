@@ -163,10 +163,12 @@ do_restore() {
 # enlace. Registra el paso para poder deshacerlo.
 _restore_link() {
   local src="$1" dst="$2" name="$3"
-  _RB_NAMES+=("$name"); _RB_DSTS+=("$dst")
+  # Se registra DESPUES de apartar: si el mv falla, el original sigue en $dst
+  # y el rollback no debe tocarlo (solo borra enlaces creados por esta ejecucion).
   if [[ -e "$dst" || -L "$dst" ]]; then
     mkdir -p "$_RB_DIR" && mv "$dst" "$_RB_DIR/$name" || { echo "ERROR: no se pudo apartar $dst; intacto."; return 1; }
   fi
+  _RB_NAMES+=("$name"); _RB_DSTS+=("$dst")
   if ! create_junction "$src" "$dst" || ! junction_ok "$dst"; then
     echo "ERROR: no se pudo enlazar $dst."
     return 1

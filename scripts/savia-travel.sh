@@ -98,12 +98,14 @@ travel_sync() {
   local pass="${2:-}"
   [[ -z "$pass" ]] && read -s -p "Passphrase: " pass && echo
   echo "Syncing workspace to $usb_path ..."
-  travel_pack "$usb_path" "$pass"
+  travel_pack "$usb_path" "$pass" || { echo "❌ Sync aborted: pack failed" >&2; return 1; }
   local vault="${VAULT_PATH:-$HOME/.savia/personal-vault}"
   if [[ -d "$vault/.git" ]]; then
     make_tmp; local vtmp="$TMP_LAST"
-    tar czf "$vtmp" -C "$(dirname "$vault")" "$(basename "$vault")" 2>/dev/null
-    crypt enc "$pass" "$vtmp" "$usb_path/savia-vault.enc"
+    tar czf "$vtmp" -C "$(dirname "$vault")" "$(basename "$vault")" 2>/dev/null \
+      || { echo "❌ Vault tar failed" >&2; return 1; }
+    crypt enc "$pass" "$vtmp" "$usb_path/savia-vault.enc" \
+      || { echo "❌ Vault encryption failed" >&2; return 1; }
     echo "Vault synced to $usb_path/savia-vault.enc"
   fi
   echo "Sync complete"

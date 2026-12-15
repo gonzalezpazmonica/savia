@@ -144,6 +144,19 @@ make_remote_symlink() {
   [ ! -e "$VAULT_PATH" ]
 }
 
+@test "restore: si falla apartar un enlace existente, el enlace original sobrevive" {
+  r="$(make_remote completo)"
+  mkdir -p "$T/externo"; echo "ext" > "$T/externo/i.md"
+  mv "$WS/.claude/instincts/i.md" "$T/externo/old.md"; rmdir "$WS/.claude/instincts"
+  ln -s "$T/externo" "$WS/.claude/instincts"
+  mkdir -p "$T/bin"
+  printf '#!/bin/sh\nfor a; do last="$a"; done\ncase "$last" in *restore-bak*/instincts) exit 1;; esac\nexec /bin/mv "$@"\n' > "$T/bin/mv"; chmod +x "$T/bin/mv"
+  PATH="$T/bin:$PATH" run bash "$WS/scripts/vault.sh" restore "$r"
+  [ "$status" -ne 0 ]
+  [ -L "$WS/.claude/instincts" ]
+  [ "$(readlink "$WS/.claude/instincts")" = "$T/externo" ]
+}
+
 @test "remoto con instincts/ symlink se rechaza y deja el local intacto" {
   r="$(make_remote_symlink instincts)"
   run bash "$WS/scripts/vault.sh" restore "$r"
