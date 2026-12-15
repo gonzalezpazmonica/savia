@@ -218,6 +218,58 @@ pending_id() { ls "$W/appr" | sed -n 's/^pending-//p' | head -1; }
   [ -s "$W/curl.args" ]
 }
 
+# ── Ronda 1 de revisión ────────────────────────────────────────────────────────
+# P1-a: la persona debe VER la operación y el prompt (stderr no puede ir a /dev/null).
+@test "confirmación: ado-approve.sh muestra la operación y el prompt de passphrase en el TTY" {
+  setup_approver
+  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  tok="$(pending_id)"
+  AZDEVOPS_APPROVAL_DIR="$W/appr" python3 - "$ROOT/scripts/ado-approve.sh" "$tok" "$PP" > "$W/pty.out" <<'PY'
+import os, pty, sys, time
+script, ident, ans = sys.argv[1:4]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", script, ident])
+time.sleep(0.7); os.write(fd, (ans + "\n").encode())
+buf = b""
+try:
+    while True:
+        d = os.read(fd, 1024)
+        if not d: break
+        buf += d
+except OSError: pass
+os.waitpid(pid, 0)
+sys.stdout.write(buf.decode(errors="replace"))
+PY
+  grep -q 'Operación a escribir' "$W/pty.out"
+  grep -q 'System.Title' "$W/pty.out"
+  grep -q 'Passphrase para aprobar' "$W/pty.out"
+}
+
+# P1-b: el aprobador no puede venir del entorno de un proceso agente (fuera de bats).
+@test "confirmación: un AZDEVOPS_APPROVER_DIR del entorno no sustituye al aprobador real" {
+  export AZDEVOPS_APPROVER_DIR="$W/atacante"; mkdir -p "$AZDEVOPS_APPROVER_DIR"
+  openssl genpkey -algorithm ed25519 -out "$AZDEVOPS_APPROVER_DIR/key.pem" 2>/dev/null
+  openssl pkey -in "$AZDEVOPS_APPROVER_DIR/key.pem" -pubout -out "$AZDEVOPS_APPROVER_DIR/pub.pem" 2>/dev/null
+  # producción: sin marcas de bats
+  prod() { run_q env -u BATS_TEST_TMPDIR -u BATS_VERSION -u BATS_TEST_FILENAME AZDEVOPS_APPROVAL_DIR="$W/appr" "$@"; }
+  prod bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  tok="$(pending_id)"
+  openssl pkeyutl -sign -inkey "$AZDEVOPS_APPROVER_DIR/key.pem" -rawin -in "$W/appr/pending-$tok" -out "$W/appr/ok-$tok.sig"
+  prod bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+# P2: una operación multilínea se rechaza con un error claro, no queda pendiente para siempre.
+@test "confirmación: operación multilínea se rechaza con mensaje explícito" {
+  setup_approver
+  wr env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" patch "p/_apis/wit/workitems" $'{\n"a":1\n}'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"una sola línea"* ]]
+  [ ! -s "$W/curl.args" ]
+}
+
 # ── P2 adaptador de sincronización ─────────────────────────────────────────────
 run_pull() {
   mkdir -p "$W/bk/pbi"
