@@ -4,6 +4,8 @@ Regla: sin datos fiables nunca dice «todo bien». Un latido vencido, ausente o
 ilegible es «sin señales».
 """
 import datetime as dt
+import json
+import os
 
 from . import backup, catalogo, events, nocturna, store
 
@@ -24,6 +26,38 @@ def _hace(delta):
         return "%d minutos" % m
     h, m = divmod(m, 60)
     return "%d h %d min" % (h, m) if m else "%d h" % h
+
+
+def _rechazo_sin_superar(root, rechazadas, env):
+    """True si hay una línea rechazada posterior a la última comprobación válida de esta configuración.
+
+    Una línea ilegible puede ser una comprobación truncada: hasta que una válida de la misma
+    configuración la supere, no se sabe cuál fue el último resultado (falla cerrado).
+    """
+    if not rechazadas:
+        return False
+    try:
+        cfg = nocturna.configuracion(env)
+        cid = nocturna.config_id(cfg) if cfg is not None else None
+        with open(os.path.join(root, events.EVENTS), "rb") as fh:
+            lineas = fh.read().split(b"\n")
+    except (store.EntradaInvalida, OSError):
+        return True
+    try:
+        malas = [int(r.split(":")[0].replace("línea ", "")) for r in rechazadas]
+    except ValueError:
+        return True
+    ultima = 0
+    for n, linea in enumerate(lineas, 1):
+        if n in malas:
+            continue
+        try:
+            ev = json.loads(linea.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            continue
+        if isinstance(ev, dict) and ev.get("tipo") == "nocturna_comprobada" and ev.get("config") == cid:
+            ultima = n
+    return any(m > ultima for m in malas)
 
 
 def _nocturna(evs, ahora, env, cola_rota=False):
@@ -103,7 +137,7 @@ def collect(root, ahora=None, env=None):
     cat, ult = catalogo.estado(evs) if est_l == store.OK else ("sin_datos", None)
     out["catalogo"] = {"estado": cat, "agentes": ult["agentes"] if cat == "con_deriva" else []}
     out["nocturna"] = _nocturna(evs if est_l == store.OK else None, ahora, env,
-                                est_l == store.OK and store.cola_incompleta(root, events.EVENTS))
+                                est_l == store.OK and (_rechazo_sin_superar(root, rechazadas, env) or store.cola_incompleta(root, events.EVENTS)))
     out["trabajos"], out["terminados_hoy"] = jobs, fin_hoy
     est_p = backup.estado_peticiones(root)
     out["peticiones"] = est_p

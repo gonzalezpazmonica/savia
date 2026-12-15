@@ -83,6 +83,19 @@ class H3EscrituraParcial(NocturnaBase):
         d = status.collect(self.root, ahora=T0 + dt.timedelta(days=1), env=ENV)
         self.assertEqual(d["nocturna"]["estado"], "rojo")
 
+    def test_append_ajeno_tras_cola_rota_no_devuelve_el_verde(self):
+        """Revisión 4: el append de otro evento cierra la línea rota con un salto; la línea
+        truncada queda rechazada y el verde anterior no puede volver a mostrarse vigente."""
+        self.verde()
+        with self._media_escritura(True):
+            with self.assertRaises(OSError):
+                self.rojo(dias=1)
+        from pulse import events
+        events.job_start(self.root, "ajeno")
+        d = status.collect(self.root, ahora=T0 + dt.timedelta(days=1), env=ENV)
+        self.assertNotEqual(d["nocturna"]["estado"], "verde")
+        self.assertEqual(d["nocturna"]["estado"], "ledger_incompleto")
+
 
 class H4LecturaFallidaDePeticiones(NocturnaBase):
     def _rota(self):
