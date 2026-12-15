@@ -48,7 +48,12 @@ export_snapshot() {
   # Fail-closed: un export que falla (o que cambia de zst a gz) no puede dejar un
   # snapshot previo, posiblemente con datos que la política actual excluiría.
   # Se invalida todo antes de empezar; solo un export completo lo vuelve a crear.
-  rm -f "$SNAPSHOT_FILE" "${SNAPSHOT_FILE%.zst}.gz" "$SNAPSHOT_META"
+  # Si el borrado falla (p. ej. directorio sin escritura), se aborta antes de
+  # exportar: un snapshot previo no puede quedar pasando por bueno.
+  if ! rm -f "$SNAPSHOT_FILE" "${SNAPSHOT_FILE%.zst}.gz" "$SNAPSHOT_META"; then
+    echo "ERROR: cannot invalidate previous snapshot in $SNAPSHOT_DIR — export aborted" >&2
+    exit 1
+  fi
 
   # Verificar que hay KG
   [[ ! -f "$KG_DB" ]] && echo "ERROR: KG not found at $KG_DB — run knowledge-graph.py first" >&2 && exit 1
