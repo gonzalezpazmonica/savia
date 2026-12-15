@@ -101,9 +101,9 @@ assert d['depth'] == 0
 
 ## Edge cases
 
-@test "empty stdin exits cleanly" {
-  run bash "$HOOK"
-  [[ "$status" -eq 0 ]]
+@test "empty stdin is blocked (fail-closed)" {
+  run bash "$HOOK" </dev/null
+  [[ "$status" -eq 2 ]]
 }
 @test "no SAVIA_DELEGATION_DEPTH defaults to 0 (allowed)" {
   local json='{"tool_name":"Agent","tool_input":{"prompt":"Normal","subagent_type":"test-engineer"}}'
