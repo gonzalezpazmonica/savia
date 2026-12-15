@@ -158,3 +158,13 @@ make_payload_backup() { # $1 = 1 → manifiesto vacío; 0 → sin manifiesto
   [ "$status" -ne 0 ]
   [[ "$output" != *"Integridad OK"* ]]
 }
+
+# ── Adyacente: el manifiesto no puede listarse a sí mismo ───────────
+@test "memory-backup: backup y restore reales verifican la integridad (ida y vuelta)" {
+  mem_env
+  run bash scripts/memory-backup-pm.sh backup
+  [ "$status" -eq 0 ]
+  run bash scripts/memory-backup-pm.sh restore <<< "n"
+  [[ "$output" == *"Integridad OK"* ]]
+  [[ "$output" != *"CORRUPTO"* ]]
+}
