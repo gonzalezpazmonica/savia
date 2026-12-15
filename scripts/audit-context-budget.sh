@@ -127,6 +127,17 @@ fi
 if [[ $count_invalid -gt 0 ]]; then
   exit_code=1
 fi
+# Fallo cerrado: sin fuente, fuente vacía o ficheros sin metadata no es PASS.
+if [[ ! -d "$DOMAIN_DIR" ]]; then
+  warn_messages+=("FAIL  directorio fuente ausente: $DOMAIN_DIR")
+  exit_code=1
+elif [[ $count_total -eq 0 ]]; then
+  warn_messages+=("FAIL  directorio fuente sin ficheros .md: $DOMAIN_DIR")
+  exit_code=1
+fi
+if [[ $count_missing -gt 0 ]]; then
+  exit_code=1
+fi
 
 # ── Output ─────────────────────────────────────────────────────────────────────
 if $MODE_JSON; then
