@@ -25,16 +25,24 @@ NET = {
     PUB2 + "/ok": (200, {}, "OK"),
     PUB1 + "/legit": (302, {"location": PUB2 + "/ok"}, ""),
     PRIV + "/x": (200, {}, "PRIV-REACHED"),
+    PUB1 + "/p": (307, {"location": PUB2 + "/q"}, ""),
+    PUB2 + "/q": (200, {}, "GOT"),
+    PUB1 + "/pp": (308, {"location": PUB2 + "/pq"}, ""),
+    PUB2 + "/pq": (307, {"location": PRIV + "/x"}, ""),
 }
+fetched = []  # (url, metodo, cuerpo) de cada fetch de la guarda
 connected = []  # toda conexión real a un servidor, venga o no de la guarda
 state = {"url": "about:blank", "body": ""}
 FRAME = object()
 
 
 class Req:
-    def __init__(self, url):
+    def __init__(self, url, method="GET", post_data=None):
         self.url = url
         self.frame = FRAME
+        self.method = method
+        self.post_data = post_data
+        self.headers = {}
 
     def is_navigation_request(self):
         return True
@@ -46,13 +54,17 @@ class Resp:
 
 
 class Route:
-    def __init__(self, url):
-        self.request = Req(url)
+    def __init__(self, url, method="GET", post_data=None):
+        self.request = Req(url, method, post_data)
 
-    def fetch(self, **kw):
+    def fetch(self, url=None, method=None, post_data=None, **kw):
         assert kw.get("max_redirects") == 0, "fetch no puede seguir redirecciones"
-        connected.append(self.request.url)
-        status, headers, body = NET[self.request.url]
+        url = url or self.request.url
+        method = method or self.request.method
+        post_data = post_data if post_data is not None else self.request.post_data
+        connected.append(url)
+        fetched.append((url, method, post_data))
+        status, headers, body = NET[url]
         return Resp(status, headers, body)
 
     def continue_(self, **kw):
@@ -85,8 +97,8 @@ def browser_follow(url):
         state["url"], state["body"] = url, body
 
 
-def navigate(url):
-    g.route_handler(Route(url))
+def navigate(url, method="GET", post_data=None):
+    g.route_handler(Route(url, method, post_data))
 
 
 def fake_check(addr):
@@ -95,9 +107,16 @@ def fake_check(addr):
 
 
 g._check_ip = fake_check
-for name, start in (("chain", PUB1 + "/a"), ("legit", PUB1 + "/legit")):
+for name, start, method, data in (
+    ("chain", PUB1 + "/a", "GET", None),
+    ("legit", PUB1 + "/legit", "GET", None),
+    ("post307", PUB1 + "/p", "POST", "a=1"),
+    ("post308_priv", PUB1 + "/pp", "POST", "a=1"),
+):
     connected.clear()
+    fetched.clear()
     state.update(url="about:blank", body="")
-    navigate(start)
+    navigate(start, method, data)
     print(json.dumps({"case": name, "priv": [u for u in connected if u.startswith(PRIV)],
-                      "url": state["url"], "body": state["body"]}))
+                      "url": state["url"], "body": state["body"],
+                      "last": list(fetched[-1][1:]) if fetched else None}))

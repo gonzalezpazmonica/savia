@@ -71,6 +71,11 @@ MAX_REDIRECTS = 10
 _hops = {}  # frame -> redirecciones seguidas en la navegación en curso
 
 
+def _origin(url):
+    p = urlsplit(url)
+    return (p.scheme.lower(), (p.hostname or "").lower(), p.port or 443)
+
+
 def _bridge_page(dest):
     """Página mínima que relanza la navegación al destino ya validado."""
     url = html.escape(dest, quote=True)
@@ -92,8 +97,9 @@ def route_handler(route):
     `Location` (estricto) y entrega una página puente que relanza la navegación
     a ese destino. Esa navegación nueva sí entra por este handler, de modo que
     cada salto se valida antes de conectar. Tope de `MAX_REDIRECTS` saltos.
-    Una redirección 307/308 de un método distinto de GET/HEAD se bloquea, porque
-    la página puente no puede conservar el método. Cualquier fallo aborta
+    Las redirecciones 307/308 de un método distinto de GET/HEAD las sigue el
+    propio handler con `route.fetch(url=destino)` (conserva método y cuerpo),
+    validando cada salto con el mismo tope. Cualquier fallo aborta
     (fail-closed).
     """
     request = route.request
@@ -107,16 +113,38 @@ def route_handler(route):
         validate_nav_url(request.url, strict=True)
         response = route.fetch(max_redirects=0)
         frame = getattr(request, "frame", None)
+        method = str(getattr(request, "method", "GET")).upper()
+        cur = request.url
+        # 307/308 con método no seguro: la página puente no conserva método ni
+        # cuerpo, así que el handler sigue esos saltos él mismo, validando cada
+        # `Location` antes de conectar y sin enviar cookies ni credenciales
+        # de la petición original a otro origen.
+        while (
+            method not in ("GET", "HEAD")
+            and int(response.status) in (307, 308)
+        ):
+            location = {str(k).lower(): v for k, v in dict(response.headers).items()}.get("location")
+            if not location:
+                raise ValueError("redirección sin Location")
+            dest = urljoin(cur, str(location))
+            validate_nav_url(dest, strict=True)
+            _hops[frame] = _hops.get(frame, 0) + 1
+            if _hops[frame] > MAX_REDIRECTS:
+                raise ValueError("demasiadas redirecciones")
+            kw = {"url": dest, "max_redirects": 0}
+            if _origin(dest) != _origin(cur):
+                kw["headers"] = {
+                    k: v for k, v in dict(getattr(request, "headers", {}) or {}).items()
+                    if str(k).lower() not in ("cookie", "authorization", "proxy-authorization")
+                }
+            response = route.fetch(**kw)
+            cur = dest
         if 300 <= int(response.status) < 400:
             headers = {str(k).lower(): v for k, v in dict(response.headers).items()}
             location = headers.get("location")
             if not location:
                 raise ValueError("redirección sin Location")
-            if int(response.status) in (307, 308) and str(
-                getattr(request, "method", "GET")
-            ).upper() not in ("GET", "HEAD"):
-                raise ValueError("redirección 307/308 con método no seguro")
-            dest = urljoin(request.url, str(location))
+            dest = urljoin(cur, str(location))
             validate_nav_url(dest, strict=True)
             _hops[frame] = _hops.get(frame, 0) + 1
             if _hops[frame] > MAX_REDIRECTS:

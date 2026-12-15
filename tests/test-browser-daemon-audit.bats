@@ -448,6 +448,18 @@ m.install_route_guard(Ctx())"
   [[ "$output" == *'"case": "legit", "priv": [], "url": "https://93.184.216.35/ok", "body": "OK"'* ]]
 }
 
+@test "doble de Chromium: POST con 307 conserva método y cuerpo hasta el destino público (P2 PR 1811)" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "post307", "priv": [], "url": "https://93.184.216.34/p", "body": "GOT", "last": ["POST", "a=1"]'* ]]
+}
+
+@test "doble de Chromium: POST 308 -> 307 hacia IP privada no conecta y queda bloqueado" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "post308_priv", "priv": [], "url": "blocked"'* ]]
+}
+
 # Chromium real: 127.0.0.1 hace de destino público y 127.0.0.2 de privado.
 # Salta solo si no hay Playwright o Chromium (salida 3), nunca por un fallo.
 chromium_check() {
