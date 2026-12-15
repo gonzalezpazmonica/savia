@@ -204,3 +204,16 @@ _tp() { echo "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"; }
   SAVIA_TRACEPARENT="00-4bf92f3577b34da6a3ce929d0e0e47360-00f067aa0ba902b7-01" run bash "$SCRIPT" start e.x
   [[ "${output:3:12}" != "4bf92f3577b3" ]]
 }
+
+@test "emitter failure is reported for start and end without traceparent" {
+  W="$BATS_TEST_TMPDIR/failing-emitter"
+  mkdir -p "$W/scripts"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo emitter-failed >&2' 'exit 23' > "$W/scripts/otel-emit.sh"
+  chmod +x "$W/scripts/otel-emit.sh"
+  for action in start end; do
+    CLAUDE_PROJECT_DIR="$W" run bash "$BATS_TEST_DIRNAME/../$SCRIPT" "$action" e.x
+    [ "$status" -eq 23 ]
+    [[ "$output" == *"emitter-failed"* ]]
+    [[ "$output" != *"00-"* ]]
+  done
+}

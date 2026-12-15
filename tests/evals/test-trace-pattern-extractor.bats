@@ -128,3 +128,10 @@ assert 'agent-b' in agents, f'agent-b should be included with min=5, got {agents
 @test "trace-optimize command exists" {
   [ -f ".opencode/commands/trace-optimize.md" ]
 }
+
+@test "corrupt JSON fails with line number even after valid traces" {
+  printf '%s\n' '{truncated' >> "$TMPDIR/traces.jsonl"
+  run bash "$SCRIPT" --traces-file "$TMPDIR/traces.jsonl"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"36"* ]]
+}

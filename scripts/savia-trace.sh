@@ -14,7 +14,7 @@
 #   ... trabajo ...
 #   savia-trace.sh end agent.completed agent_name=x duration_ms=100
 #
-# Exit codes: 0 ok, 1 error de argumentos, 2 evento vacío.
+# Exit codes: 0 ok, 1 error de argumentos, 2 evento vacío; emisor fallido propaga su código.
 set -uo pipefail
 
 REPO_ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
@@ -51,7 +51,9 @@ if [[ "$ACTION" == "start" ]]; then
   fi
   EMIT_ARGS=("$EVENT")
   EMIT_ARGS+=("$@")
-  [[ -x "$EMIT" ]] && SAVIA_TRACEPARENT="$emit_tp" "$EMIT" "${EMIT_ARGS[@]}" >/dev/null 2>&1
+  if [[ -x "$EMIT" ]]; then
+    SAVIA_TRACEPARENT="$emit_tp" "$EMIT" "${EMIT_ARGS[@]}" >/dev/null || exit $?
+  fi
   # El traceparent que se propaga es el del nuevo span (hijos de este nivel).
   echo "00-${INHERITED_TRACE}-${NEW_SPAN}-01"
   exit 0
@@ -63,7 +65,9 @@ if [[ "$ACTION" == "end" ]]; then
   # apunta a él: parent_span_id lo deriva otel-emit.sh).
   EMIT_ARGS=("$EVENT")
   EMIT_ARGS+=("$@")
-  [[ -x "$EMIT" ]] && "$EMIT" "${EMIT_ARGS[@]}" >/dev/null 2>&1
+  if [[ -x "$EMIT" ]]; then
+    "$EMIT" "${EMIT_ARGS[@]}" >/dev/null || exit $?
+  fi
   # Restaurar el traceparent del padre (el que entró), sin span propio.
   if [[ -n "$PARENT_SPAN" ]]; then
     echo "00-${INHERITED_TRACE}-${PARENT_SPAN}-01"

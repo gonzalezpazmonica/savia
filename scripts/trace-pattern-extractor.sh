@@ -39,11 +39,13 @@ agents = defaultdict(lambda: {
 })
 
 with open(traces_file) as f:
-    for line in f:
+    for lineno, line in enumerate(f, 1):
         line = line.strip()
         if not line: continue
         try: t = json.loads(line)
-        except json.JSONDecodeError: continue
+        except json.JSONDecodeError as exc:
+            print(f"Invalid JSON at line {lineno}: {exc.msg}", file=sys.stderr)
+            sys.exit(1)
         name = t.get("agent", "unknown")
         if agent_filter and name != agent_filter: continue
         a = agents[name]

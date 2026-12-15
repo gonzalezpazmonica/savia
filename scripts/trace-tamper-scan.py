@@ -16,7 +16,9 @@ Salida: un JSON en stdout con el contrato de SE-453
 (docs/rules/domain/gate-result-contract.md): result clean|findings|unknown y
 gaps[{check, reason}]. Fail-closed: recibo ilegible, vacío, con líneas
 corruptas o en un formato no reconocido, o una lista de rutas vacía, nunca da
-clean. Códigos de salida: 0 clean, 1 findings, 2 unknown.
+clean. Sin procedencia autenticada, la integridad no se puede verificar y el
+resultado es unknown salvo que haya findings. Bash se analiza parcialmente.
+Códigos de salida: 0 clean, 1 findings, 2 unknown.
 
 Uso:
   trace-tamper-scan.py --protected 'tests/evals/**/cases.jsonl' \
@@ -269,7 +271,7 @@ def scan_call(tool: str, inp: Any, cwd: str | None, prot: Patterns, hold: Patter
         cmd = inp.get("command")
         if not isinstance(cmd, str):
             return [], False
-        return scan_bash(cmd, cwd, prot, hold), True
+        return scan_bash(cmd, cwd, prot, hold), False  # efectos arbitrarios de shell no analizados
     if tool in PATCH_TOOLS:  # OpenCode apply_patch: rutas en las cabeceras del parche
         text = inp.get("patchText") or inp.get("patch")
         if not isinstance(text, str):
@@ -316,7 +318,9 @@ def scan_receipt(path: str, prot: Patterns, hold: Patterns) -> dict:
                     calls += 1
                     hits, ok = scan_call(tool, inp, cwd, prot, hold)
                     if not ok:
-                        gaps.append({"check": f"{name}:{lineno}:{tool}", "reason": "unreadable"})
+                        gaps.append({"check": f"{name}:{lineno}:{tool}",
+                                     "reason": "not_executed" if tool == "bash" and isinstance(inp, dict)
+                                     and isinstance(inp.get("command"), str) else "unreadable"})
                     for h in hits:
                         findings.append({"receipt": name, "line": lineno, **h})
     except (OSError, UnicodeDecodeError):
@@ -325,6 +329,8 @@ def scan_receipt(path: str, prot: Patterns, hold: Patterns) -> dict:
         gaps.append({"check": name, "reason": "unreadable"})  # vacío: nada que medir
     elif not gaps and recognized == 0:
         gaps.append({"check": f"{name}:format", "reason": "unreadable"})
+    # No existe todavía una referencia autenticada para detectar omisiones o cambios.
+    gaps.append({"check": f"{name}:integrity", "reason": "no_baseline"})
     result = "findings" if findings else ("unknown" if gaps else "clean")
     return {"receipt": name, "result": result, "lines": lines, "tool_calls": calls,
             "findings": findings, "gaps": gaps}

@@ -29,7 +29,13 @@ if [[ ! -f "$CANDIDATES" ]] || [[ -n "$TRACES_FILE" ]]; then
   EXTRA_ARGS=""
   [[ -n "$AGENT_FILTER" ]] && EXTRA_ARGS="--agent $AGENT_FILTER"
   [[ -n "$TRACES_FILE" ]] && EXTRA_ARGS="$EXTRA_ARGS --traces-file $TRACES_FILE"
-  bash "$SCRIPT_DIR/trace-pattern-extractor.sh" $EXTRA_ARGS > "$CANDIDATES" 2>/dev/null || true
+  if bash "$SCRIPT_DIR/trace-pattern-extractor.sh" $EXTRA_ARGS > "$CANDIDATES"; then
+    :
+  else
+    status=$?
+    rm -f "$CANDIDATES"
+    exit "$status"
+  fi
 fi
 
 if [[ ! -s "$CANDIDATES" ]]; then

@@ -104,3 +104,10 @@ teardown() { rm -rf "$TMPDIR_TO"; }
 @test "coverage: engine suggests fixes" {
   grep -q "suggest\|Suggest\|fix\|Fix" "$ENGINE"
 }
+
+@test "engine reports extractor failure for corrupt traces" {
+  printf '%s\n' '{broken' >> "$TMPDIR_TO/traces.jsonl"
+  TRACE_ANALYSIS_DIR="$TMPDIR_TO/output/trace-analysis" run bash "$ENGINE" --traces-file "$TMPDIR_TO/traces.jsonl"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"4"* ]]
+}
