@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# check-staged-sensitive.sh — pre-commit: bloquea rutas N3+ declaradas en config/sensitive-paths.yaml (SE-258).
+# Uso: check-staged-sensitive.sh [repo]
+# - La política se lee de HEAD (no del árbol de trabajo): una copia debilitada sin preparar no la esquiva.
+#   Sin HEAD (primera confirmación) se usa el índice.
+# - Sin política legible: falla cerrado.
+# - Lista ficheros preparados con -z (espacios, saltos de línea y prefijo «-» no rompen el parseo).
+# - Borrados no se comprueban: retirar un fichero sensible del repo es lo deseable.
+# - La allowlist prevalece sobre los patrones de nivel.
+set -uo pipefail
+
+REPO="${1:-.}"
+G=(git -C "$REPO")
+POLICY_PATH="config/sensitive-paths.yaml"
+
+if "${G[@]}" rev-parse -q --verify HEAD >/dev/null 2>&1 \
+   && POLICY="$("${G[@]}" show "HEAD:$POLICY_PATH" 2>/dev/null)"; then
+  :
+elif POLICY="$("${G[@]}" show ":$POLICY_PATH" 2>/dev/null)"; then
+  :
+else
+  echo "SENSIBLE: no hay política $POLICY_PATH en HEAD ni en el índice de $REPO; falla cerrado." >&2
+  exit 2
+fi
+
+# Patrones de una sección: nivel (N4/N3/N2, bajo levels:) o allowlist (top-level).
+patterns_of() {
+  printf '%s\n' "$POLICY" | awk -v want="$1" '
+    /^[^[:space:]#]/ { top = ($0 ~ /^levels:/) ? "levels" : ($0 ~ /^allowlist:/ ? "allowlist" : "other"); sec = ""; next }
+    top == "levels" && /^  [A-Za-z0-9_]+:/ { s = $1; sub(/:.*/, "", s); sec = s; next }
+    {
+      active = (want == "allowlist") ? (top == "allowlist") : (top == "levels" && sec == want)
+      if (active && $0 ~ /^[[:space:]]*-[[:space:]]/) {
+        sub(/^[[:space:]]*-[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); gsub(/^"|"$/, ""); print
+      }
+    }'
+}
+
+mapfile -t ALLOW < <(patterns_of allowlist)
+LEVELS=(N4 N3 N2)
+mapfile -t PATS_N4 < <(patterns_of N4)
+mapfile -t PATS_N3 < <(patterns_of N3)
+mapfile -t PATS_N2 < <(patterns_of N2)
+
+matches() { # $1 fichero, resto patrones
+  local f="$1" p; shift
+  for p in "$@"; do
+    [ -z "$p" ] && continue
+    case "$f" in $p) return 0 ;; esac
+  done
+  return 1
+}
+
+bad=()
+while IFS= read -r -d '' f; do
+  matches "$f" "${ALLOW[@]}" && continue
+  for l in "${LEVELS[@]}"; do
+    declare -n arr="PATS_$l"
+    if matches "$f" "${arr[@]}"; then bad+=("[$l] $f"); break; fi
+  done
+done < <("${G[@]}" diff --cached --name-only -z --diff-filter=ACMRT)
+
+if [ "${#bad[@]}" -gt 0 ]; then
+  echo "SENSIBLE: commit bloqueado — rutas protegidas en el índice:" >&2
+  for b in "${bad[@]}"; do printf '  %s\n' "$b" >&2; done
+  echo "  Quítalas del índice (git rm --cached) o, si son fixtures, añádelas a la allowlist de $POLICY_PATH." >&2
+  exit 1
+fi
+exit 0
