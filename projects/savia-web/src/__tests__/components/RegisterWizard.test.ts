@@ -44,6 +44,16 @@ describe('RegisterWizard', () => {
     })
   })
 
+  it('no envía el token por http remoto', async () => {
+    const wrapper = shallowMount(RegisterWizard, {
+      props: { ...baseProps, serverUrl: 'http://remoto.example:8922' },
+    })
+    await wrapper.find('input[placeholder="Your name"]').setValue('Alice Smith')
+    await wrapper.find('.btn-register').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('.error-msg').exists()).toBe(true))
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   it('emits cancel when Back is clicked', async () => {
     const wrapper = shallowMount(RegisterWizard, { props: baseProps })
     await wrapper.find('.btn-cancel').trigger('click')

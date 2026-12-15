@@ -152,6 +152,12 @@ resolve() { # campo url
 import json, sys
 sys.path.insert(0, sys.argv[1])
 import nav_url_guard as m
+import socket
+def _stub(host, *a, **k):  # DNS determinista: solo los dominios de Microsoft resuelven
+    if host.endswith((".office365.com", ".microsoft.com")):
+        return [(2, 1, 6, "", ("52.96.0.1", 0))]
+    raise socket.gaierror("sin resolución")
+m.socket.getaddrinfo = _stub
 try:
     print(json.dumps(m.resolve_nav_urls(json.loads(sys.argv[2]))))
 except ValueError as e:
@@ -164,6 +170,12 @@ PY
   resolve other_field x
   [ "$status" -eq 0 ]
   [[ "$output" == *"outlook.office365.com"* ]]
+}
+
+@test "mail_url con host que no resuelve se rechaza (fail-closed, hallazgo Codex P2)" {
+  resolve mail_url "https://no-resuelve.example.invalid/mail"
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"sin verificar"* ]]
 }
 
 @test "mail_url file:// se rechaza" {
@@ -225,9 +237,13 @@ except ValueError as e:
   [ "$status" -eq 7 ]
 }
 
-@test "modo tolerante de configuración sigue aceptando host sin resolver" {
-  guard_py "print(m.validate_nav_url('https://no-resuelve.invalid/x'))"
-  [ "$status" -eq 0 ]
+@test "modo de configuración (no estricto) también rechaza host sin resolver (fail-closed, tras #1809)" {
+  guard_py "
+try:
+    m.validate_nav_url('https://no-resuelve.invalid/x')
+except ValueError as e:
+    print('RECHAZADA', e); sys.exit(7)"
+  [ "$status" -eq 7 ]
 }
 
 @test "route_handler aborta una redirección de navegación a IP privada" {
@@ -527,4 +543,26 @@ chromium_field() { # caso campo
   [ "$output" = "0" ]
   run grep -c "valida el destino de \`Location\` antes de que el navegador conecte" "$ROOT/CHANGELOG.d/browser-daemon-auditoria-p2.md"
   [ "$output" = "0" ]
+}
+
+# Hallazgo Codex PR 1809: el navegador normaliza el host (WHATWG) y el guard no.
+
+@test "mail_url con octetos IPv4 codificados en porcentaje se rechaza" {
+  resolve mail_url "https://%31%32%37.0.0.1/"
+  [ "$status" -eq 7 ]
+}
+
+@test "mail_url con host entero decimal se rechaza" {
+  resolve mail_url "https://2130706433/"
+  [ "$status" -eq 7 ]
+}
+
+@test "mail_url con host IPv4 hexadecimal se rechaza" {
+  resolve mail_url "https://0x7f.0.0.1/"
+  [ "$status" -eq 7 ]
+}
+
+@test "mail_url con dígitos de ancho completo se rechaza" {
+  resolve mail_url "https://１２７.0.0.1/"
+  [ "$status" -eq 7 ]
 }

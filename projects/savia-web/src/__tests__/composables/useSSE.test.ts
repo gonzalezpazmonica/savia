@@ -34,6 +34,17 @@ describe('useSSE', () => {
     expect(isStreaming.value).toBe(false)
   })
 
+  it('no envia bearer por http remoto (chat ni permisos)', async () => {
+    const auth = useAuthStore()
+    auth.save('bridge.example.org', '8922', 'secreto', false)
+    const { streamChat, sendPermission, isStreaming } = useSSE()
+    await streamChat('hola', 's1', () => {})
+    await sendPermission('r1', true)
+    expect(mockFetch).not.toHaveBeenCalled()
+    expect(isStreaming.value).toBe(false)
+    auth.save('localhost', '8922', '', true) // la cookie de conexión persiste entre tests
+  })
+
   describe('streamChat', () => {
     it('sets isStreaming to true during stream, false after', async () => {
       mockFetch.mockResolvedValueOnce({

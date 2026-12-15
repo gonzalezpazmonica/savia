@@ -4,8 +4,8 @@
 Solo https hacia destinos públicos: sin file://, sin credenciales embebidas,
 sin localhost, IP privadas/loopback/link-local ni nombres que resuelvan a ellas.
 
-Dos modos: la validación de configuración al arrancar es tolerante con
-nombres que no resuelven (sin red no se podría arrancar); la guarda de
+La validación de configuración al arrancar y la guarda de
+navegación fallan cerrado ante nombres que no resuelven; la guarda de
 navegación (`install_route_guard`) es estricta y falla cerrado: cada
 navegación se valida antes de conectar y un DNS no verificable la bloquea. Las
 redirecciones no las sigue Chromium: el handler obtiene cada salto sin seguir
@@ -38,7 +38,8 @@ def _check_ip(addr):
 def validate_nav_url(url, strict=False):
     """Devuelve url si es https hacia un host público; ValueError si no.
 
-    strict=True: un host que no resuelve se rechaza (fail-closed).
+    Un host que no resuelve se rechaza siempre (fail-closed); `strict` se
+    conserva por compatibilidad de firma.
     """
     if not isinstance(url, str):
         raise ValueError("URL no es texto")
@@ -50,6 +51,16 @@ def validate_nav_url(url, strict=False):
     host = (parts.hostname or "").rstrip(".").lower()
     if not host:
         raise ValueError("URL sin host")
+    # El navegador normaliza el host (WHATWG: %31%32%37 -> 127, ancho completo
+    # -> ASCII); aquí no se interpreta nada: solo nombres ASCII simples.
+    if "%" in host:
+        raise ValueError(f"host con codificación porcentual no permitido: {host}")
+    try:
+        host = host.encode("idna").decode("ascii").lower()
+    except UnicodeError as exc:
+        raise ValueError(f"host no normalizable: {host}") from exc
+    if not all(c.isalnum() or c in "-._:" for c in host):
+        raise ValueError(f"host con caracteres no permitidos: {host}")
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
         raise ValueError(f"host local no permitido: {host}")
     try:
@@ -57,10 +68,12 @@ def validate_nav_url(url, strict=False):
     except ValueError:
         try:
             infos = socket.getaddrinfo(host, None)
-        except OSError:
-            if strict:
-                raise ValueError(f"DNS no verificable: {host}")
-            return url  # arranque sin red: el navegador fallará solo
+        except OSError as exc:
+            # Fail-closed también en configuración: un destino sin verificar
+            # no se acepta (sin red el daemon no arranca).
+            raise ValueError(f"host no resoluble, destino sin verificar: {host}") from exc
+        if not infos:
+            raise ValueError(f"host sin direcciones, destino sin verificar: {host}")
         for info in infos:
             _check_ip(info[4][0].split("%")[0])
     else:

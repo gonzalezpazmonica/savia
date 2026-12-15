@@ -18,11 +18,6 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "CVE-2026-111943",
-      "motivo": "pendiente de subida: crates.io:rustls-webpki@0.103.10 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "CVE-2026-4538",
       "motivo": "pendiente de subida: PyPI:torch@2.8.0, PyPI:torch@2.8.0+cpu (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
@@ -38,19 +33,12 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-7gmj-67g7-phm9",
-      "motivo": "pendiente de subida: crates.io:tauri@2.10.3 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-82j2-j2ch-gfr8",
-      "motivo": "pendiente de subida: crates.io:rustls-webpki@0.103.10 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-8c75-8mhr-p7r9",
-      "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
+      "id": "GHSA-8w9h-qcf8-jg86",
+      "motivo": "pendiente de subida: PyPI:orjson en el lockfile de Sonora; decisión de la operadora del 2026-12-11, excepción acotada solo a projects/savia-sonora/app/uv.lock hasta el 2026-12-18; vía de cierre: shim de pickledb (opción b del análisis) que permita subir orjson",
+      "caduca": "2026-12-18",
+      "lockfiles": [
+        "projects/savia-sonora/app/uv.lock"
+      ]
     },
     {
       "id": "GHSA-9v7f-9g4p-ffgj",
@@ -63,33 +51,8 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-ghm9-cr32-g9qj",
-      "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-hppc-g8h3-xhp3",
-      "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-hrj5-67jp-wqp9",
-      "motivo": "pendiente de subida: crates.io:url@2.5.8 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-jh2m-fhpj-3vr7",
-      "motivo": "pendiente de subida: crates.io:rustix@1.1.4 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "GHSA-p4g4-x82p-q773",
       "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-pqf5-4pqq-29f5",
-      "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
     },
     {
@@ -98,14 +61,17 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-q83h-524g-xf6h",
-      "motivo": "pendiente de subida: crates.io:h2@0.4.13 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "GHSA-v4x8-3wr5-3wq8",
       "motivo": "pendiente de subida: PyPI:filelock@3.29.0, PyPI:filelock@3.32.3, PyPI:filelock@4.1.0 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
+    },
+    {
+      "id": "GHSA-x24x-6cph-g679",
+      "motivo": "pendiente de subida: PyPI:orjson en el lockfile de Sonora; decisión de la operadora del 2026-12-11, excepción acotada solo a projects/savia-sonora/app/uv.lock hasta el 2026-12-18; vía de cierre: shim de pickledb (opción b del análisis) que permita subir orjson",
+      "caduca": "2026-12-18",
+      "lockfiles": [
+        "projects/savia-sonora/app/uv.lock"
+      ]
     },
     {
       "id": "GHSA-x33g-cr3x-6449",
@@ -118,9 +84,12 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "GHSA-xp3w-r5p5-63rr",
-      "motivo": "pendiente de subida: crates.io:openssl@0.10.76 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
+      "id": "GHSA-xx49-6mph-j9xm",
+      "motivo": "pendiente de subida: PyPI:orjson en el lockfile de Sonora; decisión de la operadora del 2026-12-11, excepción acotada solo a projects/savia-sonora/app/uv.lock hasta el 2026-12-18; vía de cierre: shim de pickledb (opción b del análisis) que permita subir orjson",
+      "caduca": "2026-12-18",
+      "lockfiles": [
+        "projects/savia-sonora/app/uv.lock"
+      ]
     },
     {
       "id": "RUSTSEC-2024-0370",
@@ -130,51 +99,6 @@
     {
       "id": "RUSTSEC-2025-0057",
       "motivo": "pendiente de subida: crates.io:fxhash@0.2.1 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "RUSTSEC-2025-0075",
-      "motivo": "pendiente de subida: crates.io:unic-char-range@0.9.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "RUSTSEC-2025-0080",
-      "motivo": "pendiente de subida: crates.io:unic-common@0.9.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "RUSTSEC-2025-0081",
-      "motivo": "pendiente de subida: crates.io:unic-char-property@0.9.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "RUSTSEC-2025-0098",
-      "motivo": "pendiente de subida: crates.io:unic-ucd-version@0.9.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "RUSTSEC-2025-0100",
-      "motivo": "pendiente de subida: crates.io:unic-ucd-ident@0.9.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "RUSTSEC-2026-0190",
-      "motivo": "pendiente de subida: crates.io:anyhow@1.0.102 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "RUSTSEC-2026-0194",
-      "motivo": "pendiente de subida: crates.io:quick-xml@0.37.5, crates.io:quick-xml@0.38.4 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "RUSTSEC-2026-0195",
-      "motivo": "pendiente de subida: crates.io:quick-xml@0.37.5, crates.io:quick-xml@0.38.4 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "RUSTSEC-2026-0221",
-      "motivo": "pendiente de subida: crates.io:event-listener@5.4.1 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
     },
     {
@@ -190,11 +114,6 @@
     {
       "id": "RUSTSEC-2026-0372",
       "motivo": "pendiente de subida: crates.io:zvariant_derive@5.10.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "RUSTSEC-2026-0386",
-      "motivo": "pendiente de subida: crates.io:tokio@1.50.0 (sin severidad; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
     },
     {
