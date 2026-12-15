@@ -57,6 +57,15 @@ path_without() {
   [ "$status" -eq 0 ]
 }
 
+@test "P1: import con nombre Unicode (@docs/niño.md) también se recorre" {
+  tree "$T/t"
+  printf '\n@docs/niño.md\n' >> "$T/t/docs/critical-facts.md"
+  echo "ruta sintética /home/zzfixture/secreto" > "$T/t/docs/niño.md"
+  run bash "$GUARD" --clean-clone --root "$T/t"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"niño.md"* ]]
+}
+
 # ── P2 bloqueante: cierre duplicado en savia-core ────────────────────────────
 
 core_root() {
