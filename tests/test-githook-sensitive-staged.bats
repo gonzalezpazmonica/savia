@@ -73,18 +73,30 @@ poner() { mkdir -p "$R/$(dirname "$1")"; echo "$RANDOM" > "$R/$1"; git -C "$R" a
   [ "$status" -eq 0 ]
 }
 
-@test "repo sin política en HEAD ni índice: falla cerrado" {
-  R2="$BATS_TEST_TMPDIR/repo2"; mkdir -p "$R2/.githooks" "$R2/scripts"
+@test "repo ajeno sin política ni scripts/ con hook global: puede commitear" {
+  G="$BATS_TEST_TMPDIR/global-hooks"; mkdir -p "$G"
+  cp "$ROOT/.githooks/pre-commit" "$G/"
+  R2="$BATS_TEST_TMPDIR/ajeno"; mkdir -p "$R2"
   git -C "$R2" init -q -b agent/t
   git -C "$R2" config user.email t@example.com; git -C "$R2" config user.name t
   git -C "$R2" config commit.gpgsign false
-  cp "$ROOT/.githooks/pre-commit" "$R2/.githooks/"
-  cp "$ROOT/scripts/check-staged-sensitive.sh" "$R2/scripts/"
-  git -C "$R2" config core.hooksPath .githooks
+  git -C "$R2" config core.hooksPath "$G"
   echo a > "$R2/a.txt"; git -C "$R2" add -f a.txt
   run git -C "$R2" commit -m x
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$R2" rev-list --count HEAD)" -eq 1 ]
+}
+
+@test "repo con política y hook global: el script se resuelve junto al hook y bloquea" {
+  S="$BATS_TEST_TMPDIR/savia"; mkdir -p "$S/.githooks" "$S/scripts"
+  cp "$ROOT/.githooks/pre-commit" "$S/.githooks/"
+  cp "$ROOT/scripts/check-staged-sensitive.sh" "$S/scripts/"
+  rm -f "$R/scripts/check-staged-sensitive.sh"
+  git -C "$R" config core.hooksPath "$S/.githooks"
+  poner .claude/profiles/active-user.md
+  run git -C "$R" commit -m x
   [ "$status" -ne 0 ]
-  [[ "$output" == *"falla cerrado"* ]]
+  [[ "$output" == *".claude/profiles/active-user.md"* ]]
 }
 
 @test "borrar la política del árbol de trabajo no deja commitear un perfil sensible" {
