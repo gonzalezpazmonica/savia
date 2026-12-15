@@ -66,8 +66,10 @@ teardown() {
   [ "$CASES" -ge 6 ]
 }
 
-@test "AC-1.4: AGENTS.md referencia la constitucion o se actualizara" {
-  true
+@test "AC-1.4: alguna regla de dominio referencia la constitucion" {
+  run grep -rl "CONSTITUCION" "$REPO_ROOT/docs/rules/domain"
+  [ "$status" -eq 0 ]
+  [ -n "$output" ]
 }
 
 @test "AC-1.1d: CONSTITUCION.md is not empty" {
