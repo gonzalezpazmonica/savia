@@ -138,16 +138,18 @@ emit_json() {
 # ── Caché (SE-314 S4) ──────────────────────────────────────────────────────
 CACHE_HIT=false
 CACHE_FILE=""
+# La caché solo se consulta si la capa 1 no detecta nada: un detector determinista
+# manda siempre sobre una entrada cacheada (que puede estar manipulada). Además, la
+# entrada debe cumplir el esquema, el hash del contenido, el modelo y la versión.
 if [[ "$NO_CACHE" -eq 0 ]]; then
   mkdir -p "$CACHE_DIR" 2>/dev/null || true
   CACHE_FILE="$CACHE_DIR/${CONTENT_HASH}.json"
-  if [[ -f "$CACHE_FILE" ]]; then
-    # Invalida si cambia modelo o prompt_version
-    C_MODEL="$(jq -r '.model // empty' "$CACHE_FILE" 2>/dev/null)"
-    C_PROMPT="$(jq -r '.prompt_version // empty' "$CACHE_FILE" 2>/dev/null)"
-    if [[ "$C_MODEL" == "$MODEL" && "$C_PROMPT" == "$PROMPT_VERSION" ]]; then
-      jq -c '. + {cache_hit:true}' "$CACHE_FILE" 2>/dev/null
-      exit 0
+  if [[ "$DET_COUNT" -eq 0 && -f "$CACHE_FILE" ]]; then
+    if jq -e --arg h "sha256:${CONTENT_HASH}" --arg m "$MODEL" --arg pv "$PROMPT_VERSION" \
+        '.schema == "savia.classify/2.0" and .hash == $h and .model == $m
+         and .prompt_version == $pv and (.label | IN("public","confidential","ambiguous"))' \
+        "$CACHE_FILE" >/dev/null 2>&1; then
+      jq -c '. + {cache_hit:true}' "$CACHE_FILE" 2>/dev/null && exit 0
     fi
   fi
 fi

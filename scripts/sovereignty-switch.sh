@@ -86,6 +86,9 @@ cmd_local() {
     echo "ERROR: Ollama not installed or no models available." >&2
     echo "  Install: curl -fsSL https://ollama.com/install.sh | sh" >&2
     echo "  Pull model: ollama pull qwen2.5:7b" >&2
+    local current="claude"
+    [[ -f "$CONFIG_FILE" ]] && current=$(cat "$CONFIG_FILE")
+    echo "  El cambio NO se aplicó: el proveedor «$current» sigue activo." >&2
     exit 1
   fi
   echo "local" > "$CONFIG_FILE"

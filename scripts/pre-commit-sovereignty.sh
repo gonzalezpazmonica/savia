@@ -38,28 +38,29 @@ while IFS= read -r -d '' file; do
   IN_PROJECT=false
   case "$file" in projects/*) IN_PROJECT=true ;; esac
 
-  # Skip binary files (portable: use git diff numstat, binary shows as -)
-  git diff --cached --numstat -- "$file" 2>/dev/null | grep -q "^-" && continue
+  # Los binarios NO se omiten: un fichero que git trata como binario puede llevar una credencial en
+  # claro. Se escanean los bytes del blob (grep -a); los contenedores comprimidos siguen sin poder
+  # inspeccionarse con este escaneo (límite conocido, decisión registrada en la auditoría).
 
   # High-confidence credential patterns — FULL file scan
   HIT=""
-  if grep -qiE "(jdbc:|mongodb[+]srv://|Server=.*Password=)" "$SCAN" 2>/dev/null; then
+  if grep -aqiE "(jdbc:|mongodb[+]srv://|Server=.*Password=)" "$SCAN" 2>/dev/null; then
     HIT="connection_string"
-  elif grep -qE "AKIA[0-9A-Z]{16}" "$SCAN" 2>/dev/null; then
+  elif grep -aqE "AKIA[0-9A-Z]{16}" "$SCAN" 2>/dev/null; then
     HIT="aws_key"
-  elif grep -qE "(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82,})" "$SCAN" 2>/dev/null; then
+  elif grep -aqE "(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82,})" "$SCAN" 2>/dev/null; then
     HIT="github_token"
-  elif grep -qE "sk-(proj-)?[A-Za-z0-9]{32,}" "$SCAN" 2>/dev/null; then
+  elif grep -aqE "sk-(proj-)?[A-Za-z0-9]{32,}" "$SCAN" 2>/dev/null; then
     HIT="openai_key"
-  elif grep -qiE "sv=20[0-9]{2}-" "$SCAN" 2>/dev/null; then
+  elif grep -aqiE "sv=20[0-9]{2}-" "$SCAN" 2>/dev/null; then
     HIT="azure_sas"
-  elif grep -qE "AIza[0-9A-Za-z_-]{35}" "$SCAN" 2>/dev/null; then
+  elif grep -aqE "AIza[0-9A-Za-z_-]{35}" "$SCAN" 2>/dev/null; then
     HIT="google_api_key"
-  elif grep -qiE -- "-----BEGIN.*PRIVATE KEY-----" "$SCAN" 2>/dev/null; then
+  elif grep -aqiE -- "-----BEGIN.*PRIVATE KEY-----" "$SCAN" 2>/dev/null; then
     HIT="private_key"
-  elif grep -qE "(192[.]168[.][0-9]+[.][0-9]+|10[.][0-9]+[.][0-9]+[.][0-9]+|172[.](1[6-9]|2[0-9]|3[01])[.][0-9]+[.][0-9]+)" "$SCAN" 2>/dev/null; then
+  elif grep -aqE "(192[.]168[.][0-9]+[.][0-9]+|10[.][0-9]+[.][0-9]+[.][0-9]+|172[.](1[6-9]|2[0-9]|3[01])[.][0-9]+[.][0-9]+)" "$SCAN" 2>/dev/null; then
     # Exclude RFC 5737 documentation IPs (used by Savia Shield masking)
-    if ! grep -qE "(192[.]0[.]2[.]|198[.]51[.]100[.]|203[.]0[.]113[.])" "$SCAN" 2>/dev/null; then
+    if ! grep -aqE "(192[.]0[.]2[.]|198[.]51[.]100[.]|203[.]0[.]113[.])" "$SCAN" 2>/dev/null; then
       if [[ "$IN_PROJECT" == "true" ]]; then
         echo "SAVIA SHIELD (aviso): IP interna en $file; revisa que sea un dato de ejemplo." >&2
       else
