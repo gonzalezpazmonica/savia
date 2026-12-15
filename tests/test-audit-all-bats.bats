@@ -280,3 +280,27 @@ mk_sweep_root() {
   REPO_ROOT="$SWEEP" run bash "$SCRIPT" --quiet
   [ "$status" -eq 0 ]
 }
+
+# ── Errores de escritura (disco lleno) no son éxito ─────────────────────────
+
+@test "sweep: si no puede escribir el informe (ENOSPC) el barrido falla" {
+  mk_sweep_root
+  printf '#!/usr/bin/env bash\necho "{\\"total\\": 90}"\n' > "$SWEEP/scripts/test-auditor.sh"
+  chmod +x "$SWEEP/scripts/test-auditor.sh"
+  echo '@test "x" { :; }' > "$SWEEP/tests/a.bats"
+  mkdir -p "$SWEEP/output"
+  ln -s /dev/full "$SWEEP/output/bats-audit-sweep-$(date +%Y%m%d).md"
+  REPO_ROOT="$SWEEP" run bash "$SCRIPT" --quiet
+  [ "$status" -ne 0 ]
+}
+
+@test "sweep: si no puede escribir los resultados por fichero el barrido falla" {
+  mk_sweep_root
+  mkdir -p "$SWEEP/tmp"
+  printf '#!/usr/bin/env bash\nchmod 500 "$TMPDIR"/tmp.*\necho "{\\"total\\": 90}"\n' > "$SWEEP/scripts/test-auditor.sh"
+  chmod +x "$SWEEP/scripts/test-auditor.sh"
+  echo '@test "x" { :; }' > "$SWEEP/tests/a.bats"
+  TMPDIR="$SWEEP/tmp" REPO_ROOT="$SWEEP" run bash "$SCRIPT" --quiet
+  chmod -R u+w "$SWEEP/tmp"
+  [ "$status" -ne 0 ]
+}

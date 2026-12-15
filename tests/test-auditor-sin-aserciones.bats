@@ -78,3 +78,14 @@ empty_suite() {
   run bash "$FX/scripts/audit-test-quality.sh" --summary
   [[ "$output" == *"Real tests (L2+L3): 1 / 2"* ]]
 }
+
+@test "audit-test-quality: un .bats de hooks cuyo único test solo hace run (V2) no cuenta como test real" {
+  mkdir -p "$FX/scripts" "$FX/tests/hooks"
+  cp scripts/audit-test-quality.sh scripts/test-auditor-engine.py "$FX/scripts/"
+  printf '#!/usr/bin/env bats\n@test "solo run" {\n  run echo hola\n}\n' > "$FX/tests/hooks/solo-run.bats"
+  printf '#!/usr/bin/env bats\n@test "afirma" {\n  run echo hola\n  [ "$status" -eq 0 ]\n  [[ "$output" == *hola* ]]\n}\n' > "$FX/tests/hooks/bueno.bats"
+  run bash "$FX/scripts/audit-test-quality.sh" --detail
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"L0  solo-run.bats"* ]]
+  [[ "$output" == *"L3  bueno.bats"* ]]
+}
