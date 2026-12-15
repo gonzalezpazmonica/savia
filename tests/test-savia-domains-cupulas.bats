@@ -149,3 +149,44 @@ print('ok')"
   [ "$status" -eq 0 ]
   [ "$(find "$TMPD/a/b/vault" -mindepth 2 -name INDEX.md | wc -l)" -eq 34 ]
 }
+
+# ── Clasificación fail-closed del catálogo de entrada (auditoría externa 2026-12-15) ──
+
+mk_catalog() {  # $1 = línea de frontmatter de confidencialidad (vacía = sin ella)
+  {
+    printf -- '---\ntitle: prueba\n'
+    [[ -n "$1" ]] && printf '%s\n' "$1"
+    printf -- '---\n\n| ID | Categoría | Dominio | Temas | Capacidad |\n|---|---|---|---|---|\n'
+    printf '| QQ | Finanzas | Dominio de prueba | dato-confidencial-7f2c | cap |\n'
+  } > "$TMPD/cat.md"
+}
+
+@test "L23: catálogo con confidentiality N3 se rechaza y no genera cúpulas N1" {
+  mk_catalog 'confidentiality: N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"confidentiality"* ]]
+  [ ! -e "$TMPD/vault" ] || [ -z "$(find "$TMPD/vault" -name INDEX.md)" ]
+  ! grep -rq 'dato-confidencial-7f2c' "$TMPD/vault" 2>/dev/null
+}
+
+@test "L23: catálogo sin confidentiality declarada se rechaza (fail-closed)" {
+  mk_catalog ''
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"confidentiality"* ]]
+  [ ! -e "$TMPD/vault" ] || [ -z "$(find "$TMPD/vault" -name INDEX.md)" ]
+}
+
+@test "L23: --check también rechaza un catálogo no N1" {
+  mk_catalog 'confidentiality: N3'
+  run python3 "$GEN" --check --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+}
+
+@test "L23: catálogo con confidentiality N1 explícita genera su cúpula" {
+  mk_catalog 'confidentiality: N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 0 ]
+  [ "$(find "$TMPD/vault" -mindepth 2 -name INDEX.md | wc -l)" -eq 1 ]
+}
