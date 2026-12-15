@@ -9,8 +9,8 @@
 
 setup() {
   REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  GATE="$REPO/.claude/hooks/data-sovereignty-gate.sh"
-  PATHK="$REPO/.claude/hooks/block-pat-file-write.sh"
+  GATE="${GATE_HOOK:-$REPO/.claude/hooks/data-sovereignty-gate.sh}"
+  PATHK="${PATK_HOOK:-$REPO/.claude/hooks/block-pat-file-write.sh}"
   P="$(mktemp -d)"
   mkdir -p "$P/scripts" "$P/output" "$P/docs"
   export CLAUDE_PROJECT_DIR="$P"
