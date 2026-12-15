@@ -4,8 +4,8 @@
 # Para cada `tests/evals/<tribunal>/cases.jsonl` valida:
 #   - JSONL parseable línea a línea,
 #   - campos mínimos por caso (id, input, expected, should_trigger,
-#     should_not_trigger[]), contra config/eval-case.schema.json (jsonschema si
-#     está disponible; si no, validación manual de campos esenciales),
+#     should_not_trigger[]), contra config/eval-case.schema.json (jsonschema,
+#     obligatorio: sin el módulo falla cerrado, no hay validación manual),
 #   - contadores mínimos por tribunal (>=5 should_trigger, >=4
 #     should_not_trigger con route_to no vacío),
 #   - cada `route_to` (salvo `none`/`external:`) resuelve contra

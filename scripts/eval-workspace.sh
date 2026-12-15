@@ -370,7 +370,8 @@ if [[ -f "scripts/test-workspace.sh" ]]; then
     # Guardar output completo
     echo "$TEST_OUT" > "$EVAL_DIR/test-suite-output.txt"
 
-    # Resumen: exige "N passed" y "M failed" numericos, N>=1, M=0 y exit 0.
+    # Resumen: exige "N passed" numerico con N>=1, exit 0 y M=0 si "M failed" aparece
+    # (si falta, cuenta como 0: lo compensa exigir exit 0).
     # Acepta "N passed"/"M failed" y el formato real de test-workspace.sh ("Passed:   N").
     CLEAN_OUT=$(echo "$TEST_OUT" | sed 's/\x1b\[[0-9;]*m//g')
     TESTS_PASSED=$(echo "$CLEAN_OUT" | grep -oiE '[0-9]+ passed|passed:? +[0-9]+' | tail -1 | grep -oE '[0-9]+' || true)

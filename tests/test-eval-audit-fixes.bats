@@ -24,7 +24,8 @@ suite_case() { # $1 = salida de la suite falsa, $2 = codigo de salida
 
 @test "P1 eval-workspace: suite con '0 passed, 1 failed' no es PASS" {
   suite_case "0 passed, 1 failed" 1
-  ! grep -q "PASS: Test suite mock" "$TMP/out.txt"
+  run grep -q "PASS: Test suite mock" "$TMP/out.txt"
+  [ "$status" -ne 0 ]
   grep -q "FAIL: Test suite mock" "$TMP/out.txt"
 }
 
@@ -85,9 +86,8 @@ agent_root() {
   [ "$status" -eq 0 ]
   f=$(find "$A/output/evals/demo" -name '*.yaml' | head -1)
   [ -n "$f" ]
-  ! grep -q '^pairs_evaluated:' "$f"
   grep -q '^pairs_available: 1' "$f"
-  grep -q '^pairs_evaluated: 0' "$f" || ! grep -q 'pairs_evaluated' "$f"
+  grep -q '^pairs_evaluated: 0$' "$f"
   [[ "$output" == *"NOT EVALUATED"* ]]
 }
 
