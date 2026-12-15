@@ -30,6 +30,14 @@ for level in N4 N3 N2; do
   while IFS= read -r p; do [ -n "$p" ] && BLOCK+=("$p"); done < <(sed -n "/^  ${level}:/,/^  [A-Za-z]/p" "$CONFIG" | yaml_items)
 done
 
+# El diff va a un fichero: un fallo de git (índice bloqueado, repo corrupto) no puede pasar por
+# «no hay rutas». Si no se puede leer el stage, falla cerrado.
+STAGED="$(mktemp)"; trap 'rm -f "$CONFIG" "$STAGED"' EXIT
+if ! git -C "$ROOT" diff --cached --name-only --diff-filter=ACMR -z > "$STAGED" 2>/dev/null; then
+  echo "🛑 SENSIBLE: no se pudo leer el stage (git diff --cached falló); bloqueado (falla cerrado)." >&2
+  exit 1
+fi
+
 hits=()
 while IFS= read -r -d '' f; do
   ok=0
@@ -42,7 +50,7 @@ while IFS= read -r -d '' f; do
     # shellcheck disable=SC2254
     case "$f" in $p) hits+=("$f"); break ;; esac
   done
-done < <(git -C "$ROOT" diff --cached --name-only --diff-filter=ACMR -z)
+done < "$STAGED"
 
 if [ "${#hits[@]}" -gt 0 ]; then
   echo "🛑 SENSIBLE: commit bloqueado; rutas N3+ en stage (config/sensitive-paths.yaml):" >&2

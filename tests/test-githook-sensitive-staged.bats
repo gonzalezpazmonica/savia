@@ -120,3 +120,18 @@ poner() { mkdir -p "$R/$(dirname "$1")"; echo "$RANDOM" > "$R/$1"; git -C "$R" a
   run git -C "$R" commit -m x
   [ "$status" -ne 0 ]
 }
+
+@test "si git diff --cached falla, el checker falla cerrado (no da paso sin revisar el stage)" {
+  poner src/ok.py
+  SHIM="$BATS_TEST_TMPDIR/shim"; mkdir -p "$SHIM"
+  REALGIT="$(command -v git)"
+  cat > "$SHIM/git" <<SH
+#!/usr/bin/env bash
+for a in "\$@"; do [ "\$a" = "--cached" ] && { echo "fatal: simulado" >&2; exit 128; }; done
+exec "$REALGIT" "\$@"
+SH
+  chmod +x "$SHIM/git"
+  PATH="$SHIM:$PATH" run bash "$ROOT/scripts/check-staged-sensitive.sh" "$R"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no se pudo leer el stage"* ]]
+}
