@@ -52,24 +52,23 @@ print(text, end='')
 " "$input_file"
 }
 
-# Confidentiality gate: excludes any level marked above N2 and any
-# unrecognised level. NOT fail-closed for unlabelled files: a file with no
-# declared level is allowed (project docs are local N4 by placement), so
-# only an explicit marker excludes. Open decision for the operator:
-# require an explicit N1/N2 label, add an allow-list/--allow-unlabelled,
-# or keep this and document the risk.
-# Exit 0 = allowed; 1 = excluded (N3/N4/N4b/N5 or unrecognised level).
+# Confidentiality gate (fail-closed): only an explicit N1/N2 label passes.
+# A file with no front matter or no `confidentiality:` is EXCLUDED unless the
+# operator opts in with `collect --allow-unlabelled` (SLM_ALLOW_UNLABELLED=1);
+# the opt-in never rescues an explicit level above N2 or an unknown level.
+# Exit 0 = allowed; 1 = excluded.
 _level_allowed() {
   python3 - "$1" <<'PYLVL'
-import re, sys
+import os, re, sys
 head = open(sys.argv[1], errors='replace').read(4096)
 head = head.lstrip('﻿​ \t\r\n')
 m = re.match(r'---\s*\n(.*?)\n---', head, re.S)
+allow = os.environ.get('SLM_ALLOW_UNLABELLED') == '1'
 if not m:
-    sys.exit(0)
+    sys.exit(0 if allow else 1)
 lv = re.search(r'^confidentiality:\s*["\']?([^"\'\s#]+)', m.group(1), re.M | re.I)
 if not lv:
-    sys.exit(0)
+    sys.exit(0 if allow else 1)
 sys.exit(0 if lv.group(1).upper() in ('N1', 'N2') else 1)
 PYLVL
 }
@@ -90,10 +89,11 @@ cmd_collect() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --project) project="$2"; shift 2 ;;
+      --allow-unlabelled) export SLM_ALLOW_UNLABELLED=1; shift ;;
       *) shift ;;
     esac
   done
-  [[ -z "$project" ]] && die "Usage: collect --project NAME"
+  [[ -z "$project" ]] && die "Usage: collect --project NAME [--allow-unlabelled]"
 
   local pdir; pdir=$(_project_dir "$project") || exit $?
   local odir; odir=$(_output_dir "$project")

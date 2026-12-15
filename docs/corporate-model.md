@@ -102,7 +102,7 @@ criterio activo en la instancia, el orden de precedencia es:
   "issued_by": "<entidad emisora>",
   "engagement_scope": "<proyecto|cliente|departamento>",
   "issued_at": "ISO8601",
-  "signature": "<firma criptografica>",
+  "signature": "<HMAC-SHA256 hex del JSON canonico sin signature, clave CORPORATE_TRUST_KEY_FILE>",
   "entries": ["CRIT-C001", "CRIT-C002"]
 }
 ```

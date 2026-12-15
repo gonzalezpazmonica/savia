@@ -17,7 +17,13 @@ read_active_slug() {
 }
 
 # Directorio real, no enlace, sin enlaces dentro.
-tree_has_no_links() { [[ -d "$1" && ! -L "$1" && -z "$(find "$1" -type l -print -quit 2>/dev/null)" ]]; }
+# Fail-closed: si find falla (permisos, I/O) el árbol NO se da por limpio.
+tree_has_no_links() {
+  [[ -d "$1" && ! -L "$1" ]] || return 1
+  local out
+  out=$(find "$1" -type l -print -quit) || return 1
+  [[ -z "$out" ]]
+}
 
 # Remote aprobado explícitamente (env o fichero local); nada se publica sin aprobar.
 remote_approved() {

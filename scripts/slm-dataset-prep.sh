@@ -29,6 +29,7 @@ set -uo pipefail
 INPUT=""
 OUTPUT=""
 PII_SCRUB=0
+ALLOW_UNLABELLED=0
 DRY_RUN=0
 
 usage() {
@@ -38,6 +39,7 @@ Usage:
 
   --input FILE    JSONL raw (chat-format / Q&A / Alpaca)
   --output FILE   JSONL destino Alpaca/Unsloth
+  --allow-unlabelled  Keep records with no confidentiality label (default: dropped)
   --pii-scrub     Scrub emails, phones, and DNI-like patterns (GDPR)
   --dry-run       Valida sin escribir output
 
@@ -50,6 +52,7 @@ while [[ $# -gt 0 ]]; do
     --input) INPUT="$2"; shift 2 ;;
     --output) OUTPUT="$2"; shift 2 ;;
     --pii-scrub) PII_SCRUB=1; shift ;;
+    --allow-unlabelled) ALLOW_UNLABELLED=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "ERROR: unknown arg '$1'" >&2; exit 2 ;;
@@ -63,13 +66,14 @@ command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 required" >&2; exit
 
 # Delegate conversion to a python heredoc (jq alone cannot do the format
 # detection cleanly, and python3 is already required).
-python3 - "$INPUT" "${OUTPUT:-/dev/null}" "$PII_SCRUB" "$DRY_RUN" <<'PY'
+python3 - "$INPUT" "${OUTPUT:-/dev/null}" "$PII_SCRUB" "$DRY_RUN" "$ALLOW_UNLABELLED" <<'PY'
 import json, sys, re, os
 
 input_path = sys.argv[1]
 output_path = sys.argv[2]
 pii_scrub = int(sys.argv[3])
 dry_run = int(sys.argv[4])
+allow_unlabelled = int(sys.argv[5])
 
 EMAIL_RE = re.compile(r'[\w.+-]+@[\w-]+\.[\w.-]+')
 PHONE_RE = re.compile(r'(?:\+?\d{1,3}[\s-]?)?\(?\d{2,4}\)?[\s-]?\d{3}[\s-]?\d{3,4}')
@@ -137,10 +141,11 @@ with open(input_path) as f:
         except json.JSONDecodeError:
             malformed += 1
 
-# Fail-closed confidentiality gate: only N1/N2 (or unlabelled) records pass.
+# Fail-closed confidentiality gate: only explicit N1/N2 records pass; records
+# without a label are dropped unless --allow-unlabelled (never above N2).
 def _allowed(rec):
     if not isinstance(rec, dict) or 'confidentiality' not in rec:
-        return True
+        return bool(allow_unlabelled)
     return str(rec['confidentiality']).strip().upper() in ('N1', 'N2')
 
 _before = len(records)

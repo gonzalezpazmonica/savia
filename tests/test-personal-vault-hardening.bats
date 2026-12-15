@@ -155,3 +155,23 @@ SH
   [ ! -L "$T/ws/.claude/profiles/users/ana" ]
   [ -f "$T/ws/.claude/profiles/users/ana/identity.md" ]
 }
+
+# ── Codex fusion49 P2: el escaneo de enlaces es fail-closed ─────────────────
+
+@test "tree_has_no_links falla si find falla sin imprimir enlaces" {
+  mkdir -p "$T/src" "$T/bin"
+  echo x > "$T/src/f"
+  printf '#!/bin/sh\nexit 1\n' > "$T/bin/find"
+  chmod +x "$T/bin/find"
+  run bash -c 'WORKSPACE_ROOT="$1"; . "$2"; PATH="$3:$PATH"; tree_has_no_links "$4"' _ "$T/ws" "$REPO/scripts/vault-ops.sh" "$T/bin" "$T/src"
+  [ "$status" -ne 0 ]
+}
+
+@test "tree_has_no_links acepta un árbol sin enlaces y rechaza uno con enlace" {
+  mkdir -p "$T/src" "$T/src2"
+  echo x > "$T/src/f"; echo y > "$T/src2/f"; ln -s f "$T/src2/l"
+  run bash -c '. "$1"; tree_has_no_links "$2"' _ "$REPO/scripts/vault-ops.sh" "$T/src"
+  [ "$status" -eq 0 ]
+  run bash -c '. "$1"; tree_has_no_links "$2"' _ "$REPO/scripts/vault-ops.sh" "$T/src2"
+  [ "$status" -ne 0 ]
+}

@@ -14,7 +14,7 @@ setup() {
   export HOME_ORIG="$HOME"
   export HOME="$T/fakehome"
   mkdir -p "$HOME/.savia" "$T/projects/p"
-  printf '# Public rules\n\nRN-001: users must authenticate before access to data. %s\n' "$(printf 'x%.0s' {1..80})" > "$T/projects/p/ok.md"
+  printf -- '---\nconfidentiality: N2\n---\n# Public rules\n\nRN-001: users must authenticate before access to data. %s\n' "$(printf 'x%.0s' {1..80})" > "$T/projects/p/ok.md"
   printf -- '---\nconfidentiality: N4b\n---\n# Secret\n\nSALARY-TABLE-MARKER %s\n' "$(printf 'y%.0s' {1..80})" > "$T/projects/p/secret.md"
   printf -- '---\nconfidentiality: N3\n---\n# Private\n\nPRIVATE-N3-MARKER %s\n' "$(printf 'z%.0s' {1..80})" > "$T/projects/p/priv.md"
   printf -- '---\nconfidentiality: bogus\n---\n# Unknown\n\nUNKNOWN-LEVEL-MARKER %s\n' "$(printf 'w%.0s' {1..80})" > "$T/projects/p/unk.md"
@@ -42,7 +42,7 @@ teardown() {
 }
 
 @test "P1 dataset-prep drops records labelled N3+" {
-  printf '%s\n' '{"prompt":"q1","response":"ok-answer"}' \
+  printf '%s\n' '{"prompt":"q1","response":"ok-answer","confidentiality":"N1"}' \
     '{"prompt":"q2","response":"LEAK-ME","confidentiality":"N4"}' > "$T/in.jsonl"
   run bash "$DSPREP" --input "$T/in.jsonl" --output "$T/out.jsonl"
   [ "$status" -eq 0 ]
@@ -141,4 +141,37 @@ _fake_root() {
   REPO_ROOT="$FR" run bash "$DEPLOY" --project "$T/proj" --adapter a --base b --version v1
   [ "$status" -ne 0 ]
   [[ "$output" != *"All 3 artifacts generated"* ]]
+}
+
+# ── Codex fusion49 P1: la puerta de confidencialidad es fail-closed ──────────
+
+@test "P1 collect excluye ficheros sin etiqueta salvo --allow-unlabelled" {
+  printf '# Sin etiqueta\n\nUNLABELLED-MARKER %s\n' "$(printf 'u%.0s' {1..80})" > "$T/projects/p/nolabel.md"
+  printf -- '---\ntitle: x\n---\n# Front sin nivel\n\nNOLEVEL-MARKER %s\n' "$(printf 'v%.0s' {1..80})" > "$T/projects/p/nolevel.md"
+  run bash "$PREP" collect --project p
+  [ "$status" -eq 0 ]
+  run grep -rl "UNLABELLED-MARKER\|NOLEVEL-MARKER" "$HOME/.savia/slm-data/p/raw"
+  [ "$status" -eq 1 ]
+  run bash "$PREP" collect --project p --allow-unlabelled
+  [ "$status" -eq 0 ]
+  run grep -rl "UNLABELLED-MARKER" "$HOME/.savia/slm-data/p/raw"
+  [ "$status" -eq 0 ]
+  # el opt-in nunca rescata un nivel explícito por encima de N2
+  run grep -rl "SALARY-TABLE-MARKER\|PRIVATE-N3-MARKER" "$HOME/.savia/slm-data/p/raw"
+  [ "$status" -eq 1 ]
+}
+
+@test "P1 dataset-prep descarta registros sin confidentiality salvo --allow-unlabelled" {
+  printf '%s\n' '{"prompt":"q1","response":"labelled-ok","confidentiality":"N2"}' \
+    '{"prompt":"q2","response":"UNLABELLED-LEAK"}' > "$T/in.jsonl"
+  run bash "$DSPREP" --input "$T/in.jsonl" --output "$T/out.jsonl"
+  [ "$status" -eq 0 ]
+  run grep -q "UNLABELLED-LEAK" "$T/out.jsonl"
+  [ "$status" -eq 1 ]
+  run grep -q "labelled-ok" "$T/out.jsonl"
+  [ "$status" -eq 0 ]
+  run bash "$DSPREP" --input "$T/in.jsonl" --output "$T/out2.jsonl" --allow-unlabelled
+  [ "$status" -eq 0 ]
+  run grep -q "UNLABELLED-LEAK" "$T/out2.jsonl"
+  [ "$status" -eq 0 ]
 }

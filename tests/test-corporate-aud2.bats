@@ -10,6 +10,8 @@ setup() {
   T="$(mktemp -d)"
   export LEDGER_DIR="$T/ledger" LEDGER="$T/ledger/adoption-ledger.jsonl"
   unset LEDGER_CHECKPOINT_DIR LEDGER_HMAC_KEY_FILE
+  export CORPORATE_TRUST_KEY_FILE="$T/trust.key"
+  printf 'clave-de-confianza-de-prueba' > "$CORPORATE_TRUST_KEY_FILE"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$T/gate-ok.sh"
   printf 'CRIT-001 — Soberania\n  dureza: linea_roja | constitucion: T4\n  principio: x\n' > "$T/CRITERIO.md"
   cd "$T"
@@ -29,6 +31,7 @@ json.dump({"body_id":"corp-acme","name":"Acme","version":"1.0.0","issued_by":"ct
  "engagement_scope":"cliente","issued_at":"2026-11-30T10:00:00Z","signature":"0123456789abcdef0123",
  "entries":[{"id":i,"ambito":"tecnicas","principio":"tests siempre","dureza":"preferencia"} for i in ids]},
  open(sys.argv[1],"w"))' "$f" "$@"
+  python3 "$REPO/tests/helpers/corporate_sign_card.py" "$f" "$CORPORATE_TRUST_KEY_FILE"
 }
 
 # ── 1 (P1) adopt valida la tarjeta ───────────────────────────────────────────
@@ -46,6 +49,50 @@ json.dump({"body_id":"corp-acme","name":"Acme","version":"1.0.0","issued_by":"ct
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["signature"]="abc"; json.dump(d,open(sys.argv[1],"w"))' "$T/c.json"
   run bash "$REPO/scripts/corporate-body-validate.sh" "$T/c.json"
   [ "$status" -eq 1 ]
+}
+
+# ── Codex fusion49 P1: la firma autentica al emisor ──────────────────────────
+
+_set_sig() {  # _set_sig <tarjeta> <firma>
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["signature"]=sys.argv[2]; json.dump(d,open(sys.argv[1],"w"))' "$1" "$2"
+}
+
+@test "validate: una firma inventada con forma válida se rechaza (BAD_SIGNATURE)" {
+  _valid_card "$T/c.json"
+  _set_sig "$T/c.json" 0123456789abcdef0123
+  run bash "$REPO/scripts/corporate-body-validate.sh" "$T/c.json"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"BAD_SIGNATURE"* ]]
+}
+
+@test "validate: sin clave de confianza no se valida (fail-closed)" {
+  _valid_card "$T/c.json"
+  CORPORATE_TRUST_KEY_FILE="$T/no-existe.key" run bash "$REPO/scripts/corporate-body-validate.sh" "$T/c.json"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"NO_TRUST_KEY"* ]]
+}
+
+@test "validate: tarjeta firmada y luego alterada se rechaza" {
+  _valid_card "$T/c.json"
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["entries"][0]["principio"]="otro"; json.dump(d,open(sys.argv[1],"w"))' "$T/c.json"
+  run bash "$REPO/scripts/corporate-body-validate.sh" "$T/c.json"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"BAD_SIGNATURE"* ]]
+}
+
+@test "validate: firma correcta con el prefijo hmac-sha256: se acepta" {
+  _valid_card "$T/c.json"
+  _set_sig "$T/c.json" "hmac-sha256:$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["signature"])' "$T/c.json")"
+  run bash "$REPO/scripts/corporate-body-validate.sh" "$T/c.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "adopt: una tarjeta con firma inventada no se adopta" {
+  _valid_card "$T/c.json"
+  _set_sig "$T/c.json" 0123456789abcdef0123
+  GATE_SCRIPT="$T/gate-ok.sh" CRITERIO="$T/CRITERIO.md" run bash "$REPO/scripts/corporate-adopt.sh" "$T/c.json" <<< $'y\nfirma\n'
+  [ "$status" -ne 0 ]
+  [ ! -s "$LEDGER" ]
 }
 
 @test "adopt: una tarjeta válida sigue adoptándose" {
