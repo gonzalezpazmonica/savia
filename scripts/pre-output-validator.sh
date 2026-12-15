@@ -92,7 +92,8 @@ else
   else
     # Sin jq no se puede decodificar el JSON del hook (escapes \uXXXX, \n...): evaluarlo como
     # texto deja pasar contenido codificado. Si parece un JSON de hook, fail-closed.
-    if printf '%s' "$RAW_INPUT" | grep -qE '^[[:space:]]*\{.*"tool_name"'; then
+    # Se aplana (tr) para detectar también el JSON multilínea: grep trabaja por líneas.
+    if printf '%s' "$RAW_INPUT" | tr '\n\r' '  ' | grep -qE '^[[:space:]]*\{.*"tool_name"'; then
       echo "BLOCK [pre-output-validator]: jq no está instalado y la entrada es JSON de hook; no se puede validar el contenido (fail-closed). Instala jq." >&2
       exit 2
     fi

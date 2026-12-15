@@ -58,13 +58,14 @@ if ! command -v gitleaks &>/dev/null; then
   echo "  # Linux/macOS (binario):" >&2
   echo "  brew install gitleaks  # macOS" >&2
   echo "  # O descarga desde: https://github.com/gitleaks/gitleaks/releases" >&2
-  # SE-453: gitleaks ausente es «desconocido», no «limpio». Ciclo de aviso (D3): el push sigue y se
-  # registra como no medido; SAVIA_GATE_UNKNOWN=block lo convierte en bloqueo (exit 1).
+  # SE-453: gitleaks ausente es «desconocido», no «limpio». Este gate es de salida (lo que se
+  # publica no se puede retirar): por defecto FALLA CERRADO (auditoría Codex). La salida explícita
+  # es SAVIA_GATE_UNKNOWN=warn (el push sigue y se registra como no medido).
   GATE_RESULT_LINE="$(gate_result_emit unknown "gitleaks:missing_tool")"
   echo "[pre-push-gate] $GATE_RESULT_LINE" >&2
   GATE_UNMEASURED_ROOT="$REPO_ROOT" gate_unmeasured_record "pre-push-security-gate" missing_tool
-  if [[ "${SAVIA_GATE_UNKNOWN:-warn}" == "block" ]]; then
-    echo "[pre-push-gate] SAVIA_GATE_UNKNOWN=block — push bloqueado: el escaneo no se ha podido ejecutar." >&2
+  if [[ "${SAVIA_GATE_UNKNOWN:-block}" != "warn" ]]; then
+    echo "[pre-push-gate] push bloqueado: el escaneo no se ha podido ejecutar. Instala gitleaks o, bajo tu responsabilidad, SAVIA_GATE_UNKNOWN=warn." >&2
     exit 1
   fi
   echo "[pre-push-gate] Push continúa SIN escaneo de secrets (resultado desconocido, registrado en output/unmeasured-gates.jsonl)." >&2

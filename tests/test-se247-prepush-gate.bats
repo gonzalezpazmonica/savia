@@ -43,14 +43,14 @@ teardown() {
 }
 
 # ── 5. Si gitleaks no instalado → warning pero exit 0 ────────────────────────
-@test "SE247-05: si gitleaks no instalado, warning pero continúa (exit 0)" {
+@test "SE247-05: si gitleaks no instalado y SAVIA_GATE_UNKNOWN=warn, warning pero continúa (exit 0)" {
   # Crear un wrapper que oculta gitleaks del PATH
   local fake_home="$TMPDIR_247/nohome"
   mkdir -p "$fake_home/bin"
   # Git sigue disponible, pero gitleaks no
-  run env PATH="$fake_home/bin:$(dirname $(which git))" bash "$SCRIPT_GATE" \
+  run env PATH="$fake_home/bin:$(dirname $(which git))" SAVIA_GATE_UNKNOWN=warn bash "$SCRIPT_GATE" \
     <<< "refs/heads/main abc123 refs/heads/main 0000000000000000000000000000000000000000"
-  # exit 0 cuando gitleaks no existe (no bloquear)
+  # exit 0 solo con la salida explícita «warn» (por defecto bloquea: AUD4-08)
   [[ "$status" -eq 0 ]]
 }
 
@@ -303,9 +303,9 @@ EOP
   [ "$status" -eq 1 ]
 }
 
-@test "gate: gitleaks ausente -> exit 0, resultado unknown y registro de no medido" {
+@test "gate: gitleaks ausente (SAVIA_GATE_UNKNOWN=warn) -> exit 0, resultado unknown y registro de no medido" {
   mk_gate
-  run_gate "r $S1 r $S2"
+  SAVIA_GATE_UNKNOWN=warn run_gate "r $S1 r $S2"
   [ "$status" -eq 0 ]
   [[ "$output" == *'gate-result: {"result":"unknown","gaps":[{"check":"gitleaks","reason":"missing_tool"}]}'* ]]
   [[ "$output" == *"Push continúa SIN escaneo"* ]]

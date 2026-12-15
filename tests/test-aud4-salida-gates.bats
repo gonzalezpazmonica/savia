@@ -132,3 +132,29 @@ mk_nojq() {
   run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< "echo $KEY"
   [ "$status" -eq 2 ]
 }
+
+# ── Segunda ronda de la revisión independiente (Codex, HOLD) ─────────────────
+
+@test "AUD4-08 (P1): sin gitleaks y sin variable, el gate bloquea por defecto (fallo cerrado)" {
+  mk_gate
+  unlink "$T/safebin/gitleaks"
+  run env PATH="$T/safebin" bash "$SB/scripts/pre-push-security-gate.sh" <<< "r $S1 r $S2"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"push bloqueado"* ]]
+  [[ "$output" != *"Push continúa"* ]]
+}
+
+@test "AUD4-09 (P1): sin gitleaks, SAVIA_GATE_UNKNOWN=warn sigue siendo la salida explícita" {
+  mk_gate
+  unlink "$T/safebin/gitleaks"
+  run env PATH="$T/safebin" SAVIA_GATE_UNKNOWN=warn bash "$SB/scripts/pre-push-security-gate.sh" <<< "r $S1 r $S2"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Push continúa SIN escaneo"* ]]
+}
+
+@test "AUD4-10 (P2): sin jq, un JSON de hook multilínea con el token escapado bloquea" {
+  mk_nojq
+  printf '{\n  "tool_name": "Bash",\n  "tool_input": {"command": "echo \\u0041KIA%s"}\n}\n' "$KEY_BODY" > "$T/in.json"
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" < "$T/in.json"
+  [ "$status" -eq 2 ]
+}
