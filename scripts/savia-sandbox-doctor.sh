@@ -55,8 +55,8 @@ PYEOF
   if [[ "${PLUGIN_OK:-0}" == "1" ]]; then
     green "opencode-sandbox declarado en plugin[]"
   else
-    yellow "opencode-sandbox NO en plugin[] -- Capa B desactivada"
-    WARNINGS=$((WARNINGS+1))
+    red "opencode-sandbox NO en plugin[] -- Capa B desactivada (la Capa A requiere la B)"
+    ERRORS=$((ERRORS+1))
   fi
 fi
 

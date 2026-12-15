@@ -62,13 +62,16 @@ def catalog_confidentiality(path):
         lines = fh.read().split("\n")
     if not lines or lines[0].strip() != "---":
         return None
+    found = []
     for line in lines[1:]:
         if line.strip() == "---":
             break
-        m = re.fullmatch(r"confidentiality:\s*(\S+)\s*", line.strip())
-        if m:
-            return m.group(1).strip("\"'")
-    return None
+        if re.match(r"confidentiality\s*:", line.strip(), re.IGNORECASE):
+            m = re.fullmatch(r"confidentiality:\s*(\S+)\s*", line.strip())
+            found.append(m.group(1).strip("\"'") if m else "ilegible")
+    if len(found) > 1:
+        return "duplicada (" + ", ".join(found) + ")"
+    return found[0] if found else None
 
 
 def iso_now():

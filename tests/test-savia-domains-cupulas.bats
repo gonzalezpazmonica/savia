@@ -167,7 +167,28 @@ mk_catalog() {  # $1 = línea de frontmatter de confidencialidad (vacía = sin e
   [ "$status" -eq 2 ]
   [[ "$output" == *"confidentiality"* ]]
   [ ! -e "$TMPD/vault" ] || [ -z "$(find "$TMPD/vault" -name INDEX.md)" ]
-  ! grep -rq 'dato-confidencial-7f2c' "$TMPD/vault" 2>/dev/null
+  run grep -rq 'dato-confidencial-7f2c' "$TMPD/vault"
+  [ "$status" -ne 0 ]
+}
+
+@test "L23: confidentiality duplicada (N1 y luego N3) se rechaza" {
+  mk_catalog $'confidentiality: N1\nconfidentiality: N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"confidentiality"* ]]
+  [ ! -e "$TMPD/vault" ] || [ -z "$(find "$TMPD/vault" -name INDEX.md)" ]
+}
+
+@test "L23: confidentiality duplicada (N3 y luego N1) se rechaza" {
+  mk_catalog $'confidentiality: N3\nconfidentiality: N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+}
+
+@test "L23: confidentiality duplicada con el mismo valor N1 también se rechaza" {
+  mk_catalog $'confidentiality: N1\nconfidentiality: N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
 }
 
 @test "L23: catálogo sin confidentiality declarada se rechaza (fail-closed)" {

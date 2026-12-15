@@ -170,9 +170,9 @@ doc() { run env PATH="$T/bin" "$BASH" "$D2"; }
 @test "doctor: plugin as a string containing the name is not the plugin (substring bypass)" {
   # Antes: «"opencode-sandbox" in "opencode-sandbox-disabled"» era True → Capa B OK.
   doctor_tree '{"plugin":"opencode-sandbox-disabled","agent":{"build":{"permission":{"bash":{"a":"deny","b":"deny","c":"deny"}}}}}'; doc
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   [[ "$output" == *"opencode-sandbox NO en plugin[]"* ]]
-  [[ "$output" == *"1 advertencia(s)"* ]]
+  [[ "$output" == *"1 error(es)"* ]]
 }
 
 @test "doctor: versioned plugin entry counts, a similar name does not" {
@@ -223,5 +223,6 @@ doc() { run env PATH="$T/bin" "$BASH" "$D2"; }
 
 @test "doctor: plugin as a map is not a plugin list" {
   doctor_tree '{"plugin":{"opencode-sandbox":true},"agent":{"build":{"permission":{"bash":{"a":"deny","b":"deny","c":"deny"}}}}}'; doc
+  [ "$status" -eq 1 ]
   [[ "$output" == *"opencode-sandbox NO en plugin[]"* ]]
 }
