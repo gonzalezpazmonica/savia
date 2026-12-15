@@ -47,6 +47,26 @@ sys.exit(1 if bad else 0)' "$f"
   [ "$status" -eq 0 ]
 }
 
+@test "H2 permisos (r1): ningún lanzador genérico ni comodín tras && / || en la lista allow" {
+  mkdir -p "$T/scripts"
+  sed -e "s#^ROOT=.*#ROOT=\"$T\"#" scripts/setup-opencode-permissions.sh > "$T/scripts/s.sh"
+  run bash "$T/scripts/s.sh"
+  [ "$status" -eq 0 ]
+  run python3 -c 'import json,re,sys
+a=json.load(open(sys.argv[1]))["permissions"]["allow"]
+L={"env","xargs","timeout","python","python3","node","npx","find","awk","sed","source",".","eval","exec"}
+bad=[]
+for p in a:
+    m=re.match(r"Bash\((.*)\)$",p)
+    if not m: continue
+    c=m.group(1)
+    if c.split(" ")[0] in L or re.search(r"(&&|\|\|) \*$",c): bad.append(p)
+print(bad)
+sys.exit(1 if bad else 0)' "$T/.claude/settings.local.json"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
 # ── H3 ──────────────────────────────────────────────────────────────────────
 @test "H3 permisos --force: si cp falla aborta y no sobrescribe la configuración" {
   mkdir -p "$T/scripts" "$T/.claude" "$T/bin"
