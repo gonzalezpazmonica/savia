@@ -63,3 +63,23 @@ mk_snaps() {
   [ "$status" -ne 0 ]
   [[ "$output" != *"Snapshot saved"* ]]
 }
+
+@test "snapshot: HEAD desacoplado guarda rama no vacía y load lo da por fresco" {
+  mkdir -p "$T/repo/scripts"
+  cp "$SNAP" "$T/repo/scripts/context-snapshot.sh"
+  git -C "$T/repo" init -q
+  git -C "$T/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+  git -C "$T/repo" checkout -q --detach
+  CONTEXT_CACHE_DIR="$T/cache" run bash "$T/repo/scripts/context-snapshot.sh" save
+  [ "$status" -eq 0 ]
+  CONTEXT_CACHE_DIR="$T/cache" run bash "$T/repo/scripts/context-snapshot.sh" load
+  [[ "$output" != *'"status":"stale"'* ]]
+  echo "$output" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["branch"]'
+}
+
+@test "erosion: --file con un solo snapshot es desconocido (exit 2), no 'No erosion'" {
+  echo hola > "$T/ctx.md"
+  PROJECT_ROOT="$T" run bash "$EROSION" --file "$T/ctx.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"No erosion detected"* ]]
+}
