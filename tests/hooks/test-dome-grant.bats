@@ -126,6 +126,22 @@ field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.ar
   [ "$(field caduca)" = "2026-11-01T15:30:00" ]
 }
 
+@test "en la segunda 02:30 del cambio horario la concesión que se escribe es válida para el guard (auditoría P2-11)" {
+  # Madrid, 2026-10-25: la 02:30 local se repite. Instante real de la segunda: 01:30 UTC = 1793064600.
+  now=$(date -u -d "2026-10-25T01:30:00Z" +%s)
+  TZ=Europe/Madrid SAVIA_DOME_GRANT_EPOCH="$now" run bash "$SCRIPT" g
+  [ "$status" -eq 0 ]
+  run env TZ=Europe/Madrid python3 -I - "$REPO_ROOT" "$SAVIA_DOME_GRANTS_DIR/g.json" "$now" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1] + "/.claude/hooks/lib")
+import dome_guard as dg
+g = json.load(open(sys.argv[2]))
+now = float(sys.argv[3])
+sys.exit(0 if dg.grant_valid("g", g, now) else 1)
+PY
+  [ "$status" -eq 0 ]
+}
+
 @test "sin registro y sin poder crear temporal, ejecutar dome-grant.sh sigue preguntando (falla cerrado, Codex r3b)" {
   unset SAVIA_SPACE_DOMES_FILE
   mkdir -p "$WS/proj"
