@@ -5,6 +5,13 @@ import { resolve } from 'node:path';
 const doc = readFileSync(resolve(__dirname, '../../../docs/diseno-vault-domes-acl-cuota.md'), 'utf8');
 const rows = doc.split('\n').filter((l) => /^\| \d+ \|/.test(l));
 const row = (n: number) => rows.find((l) => l.startsWith(`| ${n} |`)) ?? '';
+const cells = (n: number) => row(n).split('|').slice(1, -1).map((c) => c.trim());
+// columnas: 0 #, 1 caso, 2 resultado, 3 error, 4 cobra, 5 HOLD
+const result = (n: number) => cells(n)[2] ?? '';
+const errCol = (n: number) => cells(n)[3] ?? '';
+const cobra = (n: number) => cells(n)[4] ?? '';
+const holdCol = (n: number) => cells(n)[5] ?? '';
+const errorCodes = (doc.match(/^\| `(\w+)`/gm) ?? []).map((m) => m.replace(/[| `]/g, ''));
 
 describe('diseno-vault-domes-acl-cuota: coherencia con el codigo y los HOLD', () => {
   it('caso 5 no filtra en silencio un unauthorized (HOLD 64)', () => {
@@ -59,5 +66,72 @@ describe('diseno-vault-domes-acl-cuota: coherencia con el codigo y los HOLD', ()
     const line = doc.split('\n').find((l) => l.startsWith('Decisiones que este documento fija')) ?? '';
     expect(line).toMatch(/caso 32/);
     expect(line).toMatch(/caso 33/);
+  });
+});
+
+describe('diseno-vault-domes-acl-cuota: propiedades de la tabla', () => {
+  it('tiene los casos 1..33 consecutivos, cada uno con 6 celdas', () => {
+    expect(rows.length).toBe(33);
+    for (let n = 1; n <= 33; n++) expect(cells(n).length, `caso ${n}`).toBe(6);
+  });
+
+  it('todo codigo de error citado en la tabla existe en la tabla de errores del cliente', () => {
+    expect(errorCodes).toEqual(expect.arrayContaining(['unauthorized', 'forbidden', 'quota_exceeded']));
+    for (let n = 1; n <= 33; n++) {
+      for (const m of errCol(n).matchAll(/`(\w+)`/g)) expect(errorCodes, `caso ${n}`).toContain(m[1]);
+    }
+  });
+
+  it('solo el caso 3 devuelve [] y ninguna fila con error devuelve lista', () => {
+    for (let n = 1; n <= 33; n++) {
+      if (n === 3) expect(result(n)).toBe('`[]`');
+      else expect(result(n), `caso ${n}`).not.toMatch(/^`\[\]`$/);
+    }
+  });
+
+  it('los casos con error incondicional dicen Error en el resultado y llevan codigo', () => {
+    for (const n of [2, 5, 6, 8, 14, 21, 22, 23]) {
+      expect(result(n), `caso ${n}`).toMatch(/^Error/);
+      expect(errCol(n), `caso ${n}`).toMatch(/`(unauthorized|forbidden|quota_exceeded)`/);
+    }
+  });
+
+  it('la cobertura HOLD del texto coincide con la columna HOLD de la tabla', () => {
+    for (const h of ['A', 'B', 'C']) {
+      const fromCol = [...Array(33).keys()].map((i) => i + 1).filter((n) => holdCol(n) === `HOLD-${h}`);
+      const m = doc.match(new RegExp(`HOLD-${h} → (?:casos )?([0-9, ]+)`));
+      expect(m, `HOLD-${h}`).not.toBeNull();
+      const fromText = m![1].split(',').map((x) => Number(x.trim())).filter(Boolean);
+      expect(fromText).toEqual(fromCol);
+    }
+  });
+
+  it('un error de auth o cuota nunca cobra (columna Cobra = 0)', () => {
+    for (const n of [2, 5, 6, 8, 14, 21, 22, 23, 29, 30, 31]) expect(cobra(n), `caso ${n}`).toBe('0');
+  });
+
+  it('caso 19: la carrera que vacia el resultado da error explicito, nunca []', () => {
+    expect(result(19)).toMatch(/omite/);
+    expect(result(19)).toMatch(/no queda ninguna/);
+    expect(result(19)).toMatch(/no `\[\]`/);
+    expect(errCol(19)).toMatch(/`forbidden`/);
+    expect(errCol(19)).toMatch(/`unauthorized`/);
+    expect(cobra(19)).toBe('0 si no queda ninguna no N1; si no, 1');
+  });
+
+  it('caso 33: aviso incluido, ultimo registro conservado y aviso sin cobrar', () => {
+    expect(result(33)).toMatch(/se lista el [uú]ltimo registro v[aá]lido/);
+    expect(result(33)).toMatch(/m[aá]s un aviso de estado/);
+    expect(result(33)).toMatch(/sin cobrar por el aviso/);
+    expect(errCol(33)).toBe('—');
+    expect(cobra(33)).toBe('según el resto');
+  });
+
+  it('el modelo cobra una sola vez, solo si queda una no N1, y ACL antes que cuota', () => {
+    expect(doc).toMatch(/se cobra una sola solicitud/);
+    expect(doc).toMatch(/ACL antes que cuota/);
+    expect(result(23)).toMatch(/Error de permiso, no de cuota/);
+    expect(errCol(23)).toMatch(/`forbidden`/);
+    expect(errCol(21)).toMatch(/`quota_exceeded`/);
   });
 });

@@ -27,7 +27,7 @@ Reglas de agregación tras el paso 2:
 - Toda denegación ACL se filtra (la cúpula no aparece). Un fallo que no sea `AuthError` se propaga; nunca se filtra.
 - Precedencia: `unauthorized` antes que `forbidden`. Si no queda ninguna cúpula y el registro tenía cúpulas activas, es un error explícito, no `[]`: `unauthorized` si falta identidad válida (caso 6), `forbidden` si la identidad es válida (caso 14).
 - Un `unauthorized` nunca se filtra en silencio: ni el token ausente con cúpulas no N1 se resuelve devolviendo solo las N1 (caso 5).
-- Si el registro no tiene cúpulas activas, `[]` es la respuesta verdadera y comprobable (caso 3). Es el único vacío permitido.
+- Si el registro no tiene cúpulas activas, `[]` es la respuesta verdadera y comprobable (caso 3). Es el único vacío permitido; una cúpula que se desactiva durante la llamada y deja el resultado vacío no cuenta (caso 19): se evalúa contra el registro visto al listar.
 - La cuota agotada nunca degrada el resultado a «solo N1» ni a lista parcial: error y nada más.
 - ACL antes que cuota: quien no puede leer nada recibe `forbidden`, no `quota_exceeded`, y no se le cobra.
 
@@ -68,7 +68,7 @@ Fallo de backend en un `noteCount`: la cúpula sigue en la lista con `noteCount:
 | 16 | Credencial con alcance restringido a un subconjunto | Solo ese subconjunto (más N1) | — | 1 | |
 | 17 | Rol insuficiente para N3+ (lector donde se exige escritor) | Esa cúpula se filtra; el resto sigue | — | 1 si queda alguna no N1 | |
 | 18 | N3+ con cliente de nube | Esas cúpulas se filtran; si no queda ninguna, caso 14 | `forbidden` solo si no queda nada | 1 si queda alguna no N1 | |
-| 19 | Una cúpula se desactiva entre listarla y autorizarla | Se omite como si no existiera | — | según el resto | |
+| 19 | Una cúpula se desactiva entre listarla y autorizarla | Se omite como si no existiera; si con ello no queda ninguna cúpula, es la rama de los casos 6 y 14 (el registro tenía cúpulas activas al listar): error explícito, no `[]` | `unauthorized` si falta identidad válida; `forbidden` si la identidad es válida; solo si no queda ninguna | 0 si no queda ninguna no N1; si no, 1 | |
 | 20 | Cuota 1; dos N2 legibles | Ambas; cuota a 0 | — | 1 | HOLD-A |
 | 21 | Llamada siguiente al caso 20 (cuota 0) | Error, sin lista parcial ni `[]` | `quota_exceeded`: «Quota exceeded for "<usuario>"» | 0 | HOLD-A |
 | 22 | Cuota agotada; N1 y N2 legibles | Error; no se degrada a solo N1 | `quota_exceeded` | 0 | HOLD-C |
