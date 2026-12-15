@@ -303,6 +303,32 @@ PY
   [ ! -e "$W/.savia-kg/graph.db.zst" ]
 }
 
+# ── Revisión r3 P1: si no se puede borrar el snapshot previo, el export aborta ──
+
+@test "export aborta con error claro si no puede invalidar el snapshot previo (dir sin escritura, KG ausente)" {
+  mkkg
+  mkdir -p "$W/.savia-kg"
+  echo PRIVATE_N3_CANARY_7F91 > "$W/.savia-kg/graph.db.zst"
+  mv "$SAVIA_KG_DB" "$BATS_TEST_TMPDIR/kg-moved.db"
+  chmod 555 "$W/.savia-kg"
+  run bash "$EXPORT" export --mode fast
+  chmod 755 "$W/.savia-kg"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot invalidate previous snapshot"* ]]
+}
+
+@test "export aborta antes de exportar si no puede invalidar el snapshot previo (KG valido)" {
+  mkkg
+  mkdir -p "$W/.savia-kg"
+  echo PRIVATE_N3_CANARY_7F91 > "$W/.savia-kg/graph.db.zst"
+  chmod 555 "$W/.savia-kg"
+  run bash "$EXPORT" export --mode fast
+  chmod 755 "$W/.savia-kg"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot invalidate previous snapshot"* ]]
+  [[ "$output" != *"EXPORTED"* ]]
+}
+
 @test "export exitoso no deja un snapshot hermano obsoleto (gz previo)" {
   mkkg
   mkdir -p "$W/.savia-kg"
