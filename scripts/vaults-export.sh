@@ -71,29 +71,17 @@ mkdir -p "$OUTPUT_DIR"
 # Export documents with level filtering
 while IFS= read -r -d '' file; do
   rel="${file#$VAULT_PATH/}"
-  # TOCTOU: el fichero pudo cambiar a enlace entre el find y ahora; se recomprueba antes de leer o copiar.
+  # TOCTOU: el helper abre cada componente con O_NOFOLLOW, comprueba el tipo sobre el
+  # descriptor, decide el nivel y copia desde los MISMOS bytes leídos (sin -L/awk/cp separados).
   # (Un hardlink a un fichero externo es un fichero regular y no se distingue: limitación documentada.)
-  if [[ -L "$file" || ! -f "$file" ]]; then
-    FILTERED=$((FILTERED + 1))
-    echo "  FILTERED $rel (enlace simbólico o no regular)"
-    continue
-  fi
   dest="$OUTPUT_DIR/$rel"
-  mkdir -p "$(dirname "$dest")"
-
-  # Check confidentiality level in frontmatter
-  # Solo dentro del frontmatter; ausente => vacío => rango 99 (filtrado).
-  doc_level=$(awk 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} /^confidentiality:/{print; exit}' "$file" 2>/dev/null \
-    | sed 's/.*confidentiality: *//;s/[",}].*//' | xargs || true)
-  doc_rank=$(level_rank "${doc_level:-}")
-
-  if [[ "$doc_rank" -le "$MAX_RANK" ]]; then
-    cp "$file" "$dest"
-    EXPORTED=$((EXPORTED + 1))
-  else
-    FILTERED=$((FILTERED + 1))
-    echo "  FILTERED $rel (level ${doc_level:-sin clasificar} > $MAX_LEVEL)"
-  fi
+  rc=0
+  doc_level=$(python3 -I "$ROOT/scripts/vaults-export-copy.py" "$VAULT_PATH" "$rel" "$dest" "$MAX_RANK") || rc=$?
+  case "$rc" in
+    0) EXPORTED=$((EXPORTED + 1)) ;;
+    3) FILTERED=$((FILTERED + 1)); echo "  FILTERED $rel (level ${doc_level:-sin clasificar} > $MAX_LEVEL)" ;;
+    *) FILTERED=$((FILTERED + 1)); echo "  FILTERED $rel (enlace simbólico, no regular o ilegible)" ;;
+  esac
 done < <(find "$VAULT_PATH" -type f -name "*.md" -not -path "*/.git/*" -print0 2>/dev/null)
 
 # Los enlaces simbólicos nunca se exportan: su destino puede estar fuera de la cúpula y declarar N1.

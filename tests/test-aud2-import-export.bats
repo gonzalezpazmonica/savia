@@ -13,6 +13,7 @@ teardown() { rm -rf "$T"; }
 mk_vault_tree() {
   mkdir -p "$T/r/scripts" "$T/r/config" "$T/r/v"
   cp "$REPO/scripts/vaults-export.sh" "$T/r/scripts/"
+  cp "$REPO/scripts/vaults-export-copy.py" "$T/r/scripts/"
   printf 'vaults:\n  v1:\n    path: v\n    max_confidentiality: N2\n' > "$T/r/config/vaults.yaml"
   local v="$T/r/v"
   printf -- '---\nconfidentiality: N4\n---\nindex secreto\n' > "$v/INDEX.md"
@@ -65,6 +66,41 @@ EOF
   [ "$status" -eq 0 ]
   [ ! -e "$T/out/carrera.md" ]
   ! grep -rq "fuera de la cupula" "$T/out"
+}
+
+@test "vaults-export: carrera en un directorio intermedio (sustituido por enlace tras el find) no exporta el destino externo" {
+  mk_vault_tree
+  mkdir -p "$T/ext"
+  printf -- '---\nconfidentiality: N1\n---\nfuera de la cupula\n' > "$T/ext/x.md"
+  # El directorio sub/ pasó a ser enlace tras el find: el fichero final no es un enlace (-L falso),
+  # pero su ruta atraviesa uno. Solo una apertura sin seguir enlaces por componente lo detecta.
+  ln -s "$T/ext" "$T/r/v/sub"
+  mkdir -p "$T/shim"
+  REALFIND="$(command -v find)"
+  cat > "$T/shim/find" <<EOF
+#!/usr/bin/env bash
+if [[ " \$* " == *" -type f "* ]]; then
+  "$REALFIND" "\$@"
+  printf '%s\0' "$T/r/v/sub/x.md"
+else
+  exec "$REALFIND" "\$@"
+fi
+EOF
+  chmod +x "$T/shim/find"
+  PATH="$T/shim:$PATH" run bash "$T/r/scripts/vaults-export.sh" --vault v1 --output "$T/out"
+  [ "$status" -eq 0 ]
+  [ -f "$T/out/ok.md" ]
+  [ ! -e "$T/out/sub/x.md" ]
+  ! grep -rq "fuera de la cupula" "$T/out"
+}
+
+@test "vaults-export: un fichero no regular (FIFO) se filtra sin bloquear" {
+  mk_vault_tree
+  mkfifo "$T/r/v/tuberia.md"
+  run timeout 20 bash "$T/r/scripts/vaults-export.sh" --vault v1 --output "$T/out"
+  [ "$status" -eq 0 ]
+  [ -f "$T/out/ok.md" ]
+  [ ! -e "$T/out/tuberia.md" ]
 }
 
 @test "vaults-export: --max-level por encima del configurado se rechaza" {
