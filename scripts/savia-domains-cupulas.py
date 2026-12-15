@@ -8,7 +8,7 @@ Capacidad) y crea, para cada dominio, su cúpula N1:
 También mantiene el INDEX.md y MAP.md del dome. Determinista y local
 (CRIT-001, sin red). Uso:
   savia-domains-cupulas.py [--check] [--catalog FILE] [--vault DIR]
-Exit: 0 ok · 1 stale/missing · 2 usage
+Exit: 0 ok · 1 stale/missing · 2 usage o catálogo no acreditado N1
 """
 
 import argparse
@@ -56,6 +56,21 @@ def parse_catalog(path):
     return rows
 
 
+def catalog_confidentiality(path):
+    """Devuelve la confidencialidad del frontmatter del catálogo, o None si no consta."""
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().split("\n")
+    if not lines or lines[0].strip() != "---":
+        return None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        m = re.fullmatch(r"confidentiality:\s*(\S+)\s*", line.strip())
+        if m:
+            return m.group(1).strip("\"'")
+    return None
+
+
 def iso_now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -100,6 +115,14 @@ def main():
     rows = parse_catalog(args.catalog)
     if not rows:
         print(f"ERROR: no se extrajeron dominios de {args.catalog}", file=sys.stderr)
+        sys.exit(2)
+
+    # Fail-closed: las cúpulas generadas se etiquetan N1; solo se generan desde un
+    # catálogo que declare confidentiality: N1.
+    level = catalog_confidentiality(args.catalog)
+    if level != "N1":
+        print(f"ERROR: el catálogo {args.catalog} no acredita confidentiality: N1 "
+              f"(declara: {level or 'nada'}); no se generan cúpulas N1", file=sys.stderr)
         sys.exit(2)
 
     missing = []

@@ -72,10 +72,20 @@ def register(args) -> int:
         return 2
     conn = open_db(args.db)
     cur = conn.cursor()
+    # UPSERT: conserva el id del activo (INSERT OR REPLACE lo cambiaba y dejaba aristas huérfanas).
     cur.execute(
-        "INSERT OR REPLACE INTO catalog_assets (name,type,level,project,source) VALUES (?,?,?,?,?)",
+        "INSERT INTO catalog_assets (name,type,level,project,source) VALUES (?,?,?,?,?) "
+        "ON CONFLICT(name,type) DO UPDATE SET level=excluded.level, "
+        "project=excluded.project, source=excluded.source",
         (args.name, args.type, args.level, args.project, args.source))
-    asset_id = cur.lastrowid
+    asset_id = cur.execute("SELECT id FROM catalog_assets WHERE name=? AND type=?",
+                           (args.name, args.type)).fetchone()["id"]
+    if STRICT:
+        bad = _edge_violation(cur, asset_id, args.level)
+        if bad:
+            print(f"ERROR: lineage {bad} rejected (strict level guard)", file=sys.stderr)
+            conn.close()
+            return 3
     if args.relation and args.from_name:
         if args.relation not in RELATIONS:
             print(f"ERROR: invalid relation '{args.relation}'", file=sys.stderr)
@@ -103,10 +113,23 @@ def register(args) -> int:
 
 
 def _incompatible(a: str, b: str) -> bool:
-    # Simplest strict rule: an asset cannot feed INTO a lower (more sensitive) level lane
-    # without explicit intent; forbid N1 -> N3/N4b chains in the POC catalog.
+    # Data must not flow from a more sensitive level to a less sensitive one
+    # (N3 -> N1 leaks); flowing up (N1 -> N3) or across is fine.
     order = {"N1": 1, "N2": 2, "N3": 3, "N4b": 4}
-    return order.get(a, 3) < order.get(b, 3)
+    return order.get(a, 4) > order.get(b, 4)
+
+
+def _edge_violation(cur, asset_id: int, level: str):
+    """Existing edges of asset_id that break the guard at its (new) level, as 'Nx -> Ny'."""
+    for r in cur.execute("SELECT a.level AS lv FROM catalog_lineage l "
+                         "JOIN catalog_assets a ON a.id=l.src_id WHERE l.dst_id=?", (asset_id,)).fetchall():
+        if _incompatible(r["lv"], level):
+            return f"{r['lv']} -> {level}"
+    for r in cur.execute("SELECT a.level AS lv FROM catalog_lineage l "
+                         "JOIN catalog_assets a ON a.id=l.dst_id WHERE l.src_id=?", (asset_id,)).fetchall():
+        if _incompatible(level, r["lv"]):
+            return f"{level} -> {r['lv']}"
+    return None
 
 
 def show(args) -> int:
