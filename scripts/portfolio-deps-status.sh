@@ -64,6 +64,9 @@ DEPS_FILE="$PROJECT/deps.yaml"
 
 command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 required" >&2; exit 2; }
 
+# Reject ambiguous or mixed tenant declarations before emitting portfolio data.
+python3 "$(dirname "${BASH_SOURCE[0]}")/portfolio-tenant-check.py" "$ROOT" "$DEPS_FILE" || exit 2
+
 python3 - "$PROJECT" "$ROOT" "$JSON" <<'PY'
 import json, re, sys
 from pathlib import Path

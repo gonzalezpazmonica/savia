@@ -55,6 +55,10 @@ case "$FORMAT" in
   *) echo "ERROR: invalid --format '$FORMAT' (allowed: ascii, mermaid)" >&2; exit 2 ;;
 esac
 
+# Reject ambiguous or mixed tenant declarations before emitting portfolio data.
+command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 required" >&2; exit 2; }
+python3 "$(dirname "${BASH_SOURCE[0]}")/portfolio-tenant-check.py" "$ROOT" || exit 2
+
 # Collect all deps.yaml files under root.
 FIND_ERR=$(mktemp)
 FIND_OUT=$(find "$ROOT" -mindepth 2 -maxdepth 2 -name 'deps.yaml' 2>"$FIND_ERR") && FIND_RC=0 || FIND_RC=$?

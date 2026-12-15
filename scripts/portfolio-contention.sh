@@ -60,6 +60,9 @@ done
 
 command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 required" >&2; exit 2; }
 
+# Reject ambiguous or mixed tenant declarations before emitting portfolio data.
+python3 "$(dirname "${BASH_SOURCE[0]}")/portfolio-tenant-check.py" "$ROOT" || exit 2
+
 python3 - "$ROOT" "${CRITICAL_PATH_FILE:-}" "$JSON" <<'PY'
 import json, re, sys
 from pathlib import Path
@@ -73,32 +76,47 @@ def parse_shared(path):
     """Extract shared_resources entries from a deps.yaml."""
     content = path.read_text()
     # Find shared_resources: section.
-    m = re.search(r'^shared_resources:\s*$', content, re.MULTILINE)
-    if not m:
+    sections = list(re.finditer(r'^shared_resources:[^\n]*', content, re.MULTILINE))
+    if not sections:
         return []
+    if len(sections) != 1:
+        raise ValueError(f"{path}: duplicate shared_resources section")
+    m = sections[0]
+    value = m.group().split(":", 1)[1].strip()
+    if value == "[]":
+        return []
+    if value and not value.startswith("#"):
+        raise ValueError(f"{path}: invalid shared_resources section")
     rest = content[m.end():]
     # End at next top-level section or EOF.
     end = re.search(r'^\S', rest, re.MULTILINE)
     block = rest[:end.start()] if end else rest
     # Split entries by "  - person:" (2-space indent).
-    entries = re.split(r'^  - person:\s*', block, flags=re.MULTILINE)
+    entries = re.split(r'^  - ', block, flags=re.MULTILINE)
+    if entries[0].strip():
+        raise ValueError(f"{path}: invalid shared_resources section")
     out = []
-    for e in entries[1:]:
+    for index, e in enumerate(entries[1:], 1):
+        if not e.startswith("person:"):
+            raise ValueError(f"{path}: invalid shared_resources entry {index}")
+        e = e[len("person:"):].lstrip()
         person_m = re.match(r'"?([^"\n]+)"?', e)
         if not person_m:
-            continue
+            raise ValueError(f"{path}: invalid person in entry {index}")
         person = person_m.group(1).strip()
         # Parse projects: and allocation_pct:.
         proj_m = re.search(r'projects:\s*\[([^\]]+)\]', e)
         alloc_m = re.search(r'allocation_pct:\s*\[([^\]]+)\]', e)
         conflict_m = re.search(r'conflict:\s*(true|false)', e)
         if not proj_m or not alloc_m:
-            continue
+            raise ValueError(f"{path}: missing projects or allocation in entry {index}")
         projects = [p.strip().strip('"') for p in proj_m.group(1).split(',')]
         try:
             alloc = [int(a.strip()) for a in alloc_m.group(1).split(',')]
         except ValueError:
-            continue
+            raise ValueError(f"{path}: invalid allocation in entry {index}")
+        if not person or any(not p for p in projects) or len(projects) != len(alloc) or any(a < 0 or a > 100 for a in alloc) or not conflict_m:
+            raise ValueError(f"{path}: invalid shared_resources entry {index}")
         out.append({
             "person": person,
             "projects": projects,
@@ -111,7 +129,11 @@ def parse_shared(path):
 # Scan root.
 all_shared = []
 for f in sorted(root.glob("*/deps.yaml")):
-    entries = parse_shared(f)
+    try:
+        entries = parse_shared(f)
+    except (ValueError, OSError, UnicodeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(2)
     for e in entries:
         e["source_project"] = f.parent.name
         all_shared.append(e)

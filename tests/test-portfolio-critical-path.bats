@@ -174,7 +174,7 @@ YAML
   build_critical_sandbox "$sb"
   run bash "$SCRIPT" --root "$sb" --json
   # Exit 1 because bottleneck detected (at-risk on critical path).
-  [[ "$status" -eq 1 || "$status" -eq 0 ]]
+  [ "$status" -eq 1 ]
   [[ "$output" == *'"erp-migration": 0'* ]]
 }
 
@@ -182,7 +182,7 @@ YAML
   local sb="$BATS_TEST_TMPDIR/sb"
   build_critical_sandbox "$sb"
   run bash "$SCRIPT" --root "$sb" --json
-  [[ "$status" -eq 1 || "$status" -eq 0 ]]
+  [ "$status" -eq 1 ]
   [[ "$output" == *'"mobile-app":'* ]]
   # mobile-app has 2026-09-01 needed_by vs earliest 2026-07-15 → 48 days slack.
   [[ "$output" == *'"mobile-app": 48'* ]]
@@ -218,7 +218,7 @@ YAML
   local sb="$BATS_TEST_TMPDIR/sb"
   build_critical_sandbox "$sb"
   run bash "$SCRIPT" --root "$sb" --json
-  [[ "$status" -eq 1 || "$status" -eq 0 ]]
+  [ "$status" -eq 1 ]
   [[ "$output" == *'"status": "at-risk"'* ]]
   [[ "$output" == *'"slack_days": 0'* ]]
 }
@@ -279,8 +279,10 @@ YAML
   build_critical_sandbox "$sb"
   local h_before
   h_before=$(find "$sb" -name 'deps.yaml' -exec md5sum {} \; | md5sum | awk '{print $1}')
-  bash "$SCRIPT" --root "$sb" >/dev/null 2>&1 || true
-  bash "$SCRIPT" --root "$sb" --json >/dev/null 2>&1 || true
+  run bash "$SCRIPT" --root "$sb"
+  [ "$status" -eq 1 ]
+  run bash "$SCRIPT" --root "$sb" --json
+  [ "$status" -eq 1 ]
   local h_after
   h_after=$(find "$sb" -name 'deps.yaml' -exec md5sum {} \; | md5sum | awk '{print $1}')
   [[ "$h_before" == "$h_after" ]]

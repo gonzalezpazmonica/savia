@@ -277,8 +277,10 @@ YAML
   build_overalloc_sandbox "$sb"
   local h_before
   h_before=$(find "$sb" -name 'deps.yaml' -exec md5sum {} \; | md5sum | awk '{print $1}')
-  bash "$SCRIPT" --root "$sb" >/dev/null 2>&1 || true
-  bash "$SCRIPT" --root "$sb" --json >/dev/null 2>&1 || true
+  run bash "$SCRIPT" --root "$sb"
+  [ "$status" -eq 1 ]
+  run bash "$SCRIPT" --root "$sb" --json
+  [ "$status" -eq 1 ]
   local h_after
   h_after=$(find "$sb" -name 'deps.yaml' -exec md5sum {} \; | md5sum | awk '{print $1}')
   [[ "$h_before" == "$h_after" ]]

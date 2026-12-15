@@ -60,6 +60,9 @@ done
 [[ ! -d "$ROOT" ]] && { echo "ERROR: root directory not found: $ROOT" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "ERROR: python3 required" >&2; exit 2; }
 
+# Reject ambiguous or mixed tenant declarations before emitting portfolio data.
+python3 "$(dirname "${BASH_SOURCE[0]}")/portfolio-tenant-check.py" "$ROOT" || exit 2
+
 python3 - "$ROOT" "$JSON" <<'PY'
 import json, os, re, sys
 from datetime import datetime, timedelta
@@ -111,6 +114,15 @@ for f in deps_files:
     parsed = parse_deps(f)
     if parsed:
         projects[parsed["project"]] = parsed
+
+# Detect cycles before interpreting dates, including undated dependencies.
+from graphlib import CycleError, TopologicalSorter
+try:
+    TopologicalSorter({name: [u["project"] for u in data["upstream"]]
+                       for name, data in projects.items()}).prepare()
+except CycleError:
+    print("ERROR: dependency cycle detected", file=sys.stderr)
+    sys.exit(2)
 
 if not projects:
     out = {"n_projects": 0, "critical_path": [], "bottleneck": None, "slack": {}}
@@ -205,5 +217,5 @@ else:
     else:
         print("No bottleneck detected (all critical path projects on-track)")
 
-sys.exit(0)
+sys.exit(1 if bottleneck else 0)
 PY
