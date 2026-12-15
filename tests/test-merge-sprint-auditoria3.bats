@@ -227,3 +227,28 @@ PY
   run_sprint
   [ "$(paste -sd, "$FAKE/merged")" = "341,342" ]
 }
+
+# ── P2 de la revisora: la rama de status del filtro de main_ci y startup_failure necesitan prueba que las mate ──
+@test "A3-7f block: check-run de main en in_progress que ya trae conclusion no es verde (main_pending)" {
+  mkgreen 351 "scripts/e1.sh"; mkgreen 352 "scripts/e2.sh"
+  printf '{"check_runs":[%s,{"name":"w","status":"in_progress","conclusion":"success"}]}' "$(cr success)" > "$FAKE/main_ci.json"
+  run_sprint
+  [ "$(paste -sd, "$FAKE/merged")" = "351" ]
+  grep -q '"reason":"main_pending"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+}
+
+@test "A3-7g block: check-run de main en queued con conclusion no es verde (main_pending)" {
+  mkgreen 353 "scripts/e3.sh"; mkgreen 354 "scripts/e4.sh"
+  printf '{"check_runs":[%s,{"name":"w","status":"queued","conclusion":"success"}]}' "$(cr success)" > "$FAKE/main_ci.json"
+  run_sprint
+  [ "$(paste -sd, "$FAKE/merged")" = "353" ]
+  grep -q '"reason":"main_pending"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+}
+
+@test "A3-7h block: check-run de main en startup_failure para el sprint (main_fail)" {
+  mkgreen 355 "scripts/e5.sh"; mkgreen 356 "scripts/e6.sh"
+  printf '{"check_runs":[%s,%s]}' "$(cr success)" "$(cr startup_failure)" > "$FAKE/main_ci.json"
+  run_sprint
+  [ "$(paste -sd, "$FAKE/merged")" = "355" ]
+  grep -q '"reason":"main_fail"' "$MERGE_SPRINT_HOME/ledger.jsonl"
+}
