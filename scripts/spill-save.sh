@@ -46,12 +46,34 @@ fi
 SAFE_SESSION=$(printf '%s' "$SESSION" | tr '/\\' '__' | tr -cd '[:alnum:]._-')
 [[ -z "$SAFE_SESSION" || "$SAFE_SESSION" == "." || "$SAFE_SESSION" == ".." ]] && SAFE_SESSION="default"
 SESSION_DIR="$SPILL_ROOT/$SAFE_SESSION"
-if [[ -L "$SESSION_DIR" ]]; then
-  echo "[spill] ERROR: el directorio de sesión es un symlink: $SESSION_DIR" >&2
+
+# Ningún componente de la ruta raíz puede ser enlace: se comprueba SPILL_ROOT y
+# cada ancestro hasta la raíz del repo (o, fuera del repo, los dos niveles sobre
+# SPILL_ROOT), antes y después de crear el directorio.
+_REPO_TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+_no_symlink_path() {
+  local p="$1" n=0
+  while [[ "$p" != "/" && "$p" != "." && -n "$p" ]]; do
+    [[ -L "$p" ]] && return 1
+    if [[ -n "$_REPO_TOP" && "$p" == "$_REPO_TOP" ]]; then return 0; fi
+    n=$((n + 1))
+    if [[ -z "$_REPO_TOP" || "$SPILL_ROOT" != "$_REPO_TOP"/* ]]; then
+      [[ $n -ge 3 ]] && return 0
+    fi
+    p="$(dirname "$p")"
+  done
+  return 0
+}
+if ! _no_symlink_path "$SESSION_DIR"; then
+  echo "[spill] ERROR: la ruta de spill contiene un symlink: $SESSION_DIR" >&2
   exit 1
 fi
 if ! mkdir -p "$SESSION_DIR" 2>/dev/null; then
   echo "[spill] ERROR: no se pudo crear $SESSION_DIR" >&2
+  exit 1
+fi
+if ! _no_symlink_path "$SESSION_DIR"; then
+  echo "[spill] ERROR: la ruta de spill cambió a symlink: $SESSION_DIR" >&2
   exit 1
 fi
 chmod 0700 "$SESSION_DIR" 2>/dev/null || true
