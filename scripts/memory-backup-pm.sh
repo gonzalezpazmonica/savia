@@ -174,6 +174,8 @@ cmd_restore() {
     fi
     while read -r expected_hash rel_path; do
         [[ -z "$expected_hash" ]] && continue
+        # Backups antiguos listaban el manifiesto a sí mismo (hash de un fichero a medio escribir)
+        [[ "$rel_path" == "MANIFEST.sha256" ]] && continue
         checked=$((checked + 1))
         local actual_hash
         actual_hash=$(sha256sum "$tmp_dir/$rel_path" 2>/dev/null | cut -d' ' -f1)

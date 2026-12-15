@@ -29,6 +29,9 @@
 #   bash scripts/vaults-backup-cron.sh --nextcloud-test # prueba conexión (sin subir)
 #   bash scripts/vaults-backup-cron.sh --status         # estado
 #
+# Cúpulas requeridas: una cúpula requerida ausente cuenta como fallo (exit 1) cada noche.
+# Si una máquina no debe tenerla, decláralo: SAVIA_BACKUP_OPTIONAL_DOMES="savia-docs,..."
+#
 # Salida: 0 OK · 1 fallo
 set -uo pipefail
 
