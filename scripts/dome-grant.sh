@@ -62,13 +62,31 @@ if dome["level"] != 2:
 
 env = dict(os.environ)
 now = dg.grant_now(env)
+if env.get(dg.GRANTS_DIR_ENV) and env.get("SAVIA_DOME_GRANT_EPOCH", "").isdigit():  # solo pruebas: instante real exacto
+    now = float(env["SAVIA_DOME_GRANT_EPOCH"])
 if now is None:
     fail("el reloj de pruebas no es una fecha válida")
+fmt = "%Y-%m-%dT%H:%M:%S"
 start = datetime.datetime.fromtimestamp(int(now))
 end_of_day = start.replace(hour=23, minute=59, second=59)
 # Horas reales, no de reloj de pared: el día que se atrasa la hora, 16 h de pared son 17 reales y el guard las rechaza.
 expires = min(datetime.datetime.fromtimestamp(int(now) + hours * 3600), end_of_day)
-fmt = "%Y-%m-%dT%H:%M:%S"
+# El fichero guarda hora local sin zona: en la hora que se repite el guard relee la primera. Se mide lo que el guard
+# va a leer (no lo que se quiso escribir) y se recorta la caducidad hasta que lo releído quepa en las horas pedidas.
+start_read = dg.grant_time(start.strftime(fmt))
+if start_read is None:
+    fail("la hora de emisión no se puede escribir sin ambigüedad")
+limit = min(hours * 3600, dg.GRANT_MAX_SECONDS)
+for _ in range(4):
+    expires_read = dg.grant_time(expires.strftime(fmt))
+    if expires_read is None:
+        fail("la hora de caducidad no existe en el horario local")
+    excess = (expires_read - start_read) - limit
+    if excess <= 0 and expires_read > now:
+        break
+    expires = expires - datetime.timedelta(seconds=max(excess, 1))
+else:
+    fail("no hay una caducidad que el guard lea sin ambigüedad")
 if expires <= start:
     fail("queda menos de un segundo del día de hoy")
 body = {"cupula": dome_id, "nivel": "N2", "emitida": start.strftime(fmt), "caduca": expires.strftime(fmt),
@@ -99,7 +117,12 @@ except BaseException:
     except OSError:
         pass
     raise
-if dome_id not in dg.active_grants([dome], env):
+if env.get("SAVIA_DOME_GRANT_EPOCH", "").isdigit() and env.get(dg.GRANTS_DIR_ENV):  # el reloj de pruebas no expresa la hora repetida
+    written = dg.read_grant(final, uid)
+    ok = dg.grant_valid(dome_id, written, now)
+else:
+    ok = dome_id in dg.active_grants([dome], env)
+if not ok:
     try:
         os.unlink(final)
     except OSError:
