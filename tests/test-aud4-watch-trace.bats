@@ -2,6 +2,7 @@
 # Auditoría externa aud4 (watch/trace): symlinks, redacción, fallos visibles.
 # Todo en directorio temporal; no toca ~/.savia ni el repo real.
 
+bats_require_minimum_version 1.5.0
 setup() {
   cd "$BATS_TEST_DIRNAME/.."
   T="$BATS_TEST_TMPDIR"
@@ -105,4 +106,62 @@ setup() {
   HOME="$H" run timeout 3 bash scripts/savia-watch.sh
   [ "$status" -ne 0 ]
   [[ "$output" == *symlink* ]]
+}
+
+# ── Ronda 2 (revisión r1) ────────────────────────────────────────────────────
+
+@test "otel-emit: redacta el valor cuando la CLAVE indica credencial" {
+  export SAVIA_TELEMETRY_FILE="$T/tel2.jsonl"
+  K1="pass""word"; K2="api""_key"; K3="Author""ization"; K4="my_tok""en"
+  run bash scripts/otel-emit.sh ev "$K1=marcadorA" "$K2=marcadorB" "$K3=marcadorC" "$K4=marcadorD" "nombre=visible"
+  [ "$status" -eq 0 ]
+  ! grep -q "marcador" "$T/tel2.jsonl"
+  grep -q "REDACTED" "$T/tel2.jsonl"
+  grep -q '"nombre":"visible"' "$T/tel2.jsonl"
+}
+
+@test "bootstrap-log: rechaza el directorio del log rotativo si es symlink" {
+  mkdir -p "$T/ext"
+  ln -s "$T/ext" "$T/linkdir"
+  export SAVIA_INSTALL_LOG="$T/linkdir/install.log"
+  run bash scripts/savia-bootstrap-log.sh write paso 0 marker
+  [ ! -e "$T/ext/install.log" ]
+  [[ "$output" == *degradado* ]]
+}
+
+@test "bootstrap-log: fichero rotativo de solo lectura no afirma logged" {
+  [ "$(id -u)" -ne 0 ] || skip "root ignora permisos"
+  : > "$SAVIA_INSTALL_LOG"; chmod 444 "$SAVIA_INSTALL_LOG"
+  run bash scripts/savia-bootstrap-log.sh write paso 0 marker
+  [ "$status" -eq 0 ]
+  [[ "$output" != logged:* ]]
+  [[ "$output" == *degradado* ]]
+}
+
+@test "status: cola corrupta sale != 0 y lo dice" {
+  H="$T/h4"; mkdir -p "$H/.savia"
+  echo '{roto' > "$H/.savia/work-queue.json"
+  HOME="$H" run bash scripts/savia-status.sh
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Error leyendo cola"* ]]
+}
+
+@test "trace: el array de asignación vacío es seguro en bash < 4.4" {
+  # bash 3.2/4.3 con set -u abortan en "${arr[@]}" vacío; exige la forma protegida.
+  ! grep -qE 'env "\$\{env_assign\[@\]\}"' scripts/savia-trace.sh
+  grep -qF '${env_assign[@]+"${env_assign[@]}"}' scripts/savia-trace.sh
+}
+
+@test "trace: start con emisor ausente también señala degradado" {
+  W="$T/ws3"; mkdir -p "$W/scripts"
+  CLAUDE_PROJECT_DIR="$W" run --separate-stderr bash scripts/savia-trace.sh start e.x
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *degradad* ]]
+}
+
+@test "watch: el mensaje distingue directorio symlink de log symlink" {
+  H="$T/h5"; mkdir -p "$T/ext2"; ln -s "$T/ext2" "$H"
+  HOME="$H" run timeout 3 bash scripts/savia-watch.sh
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"directorio"* ]]
 }

@@ -2,6 +2,7 @@
 # BATS tests for scripts/savia-trace.sh
 # SE-313 S2 — contexto distribuido de traza (W3C traceparent).
 # Ref: docs/propuestas/SE-313-observabilidad-trazabilidad-agentes-eu-ai-act.md
+bats_require_minimum_version 1.5.0
 
 SCRIPT="scripts/savia-trace.sh"
 
