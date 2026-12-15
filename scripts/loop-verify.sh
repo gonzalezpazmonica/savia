@@ -108,6 +108,15 @@ if [[ -z "$WORKTREE" ]]; then
   exit 2
 fi
 
+# Valores de una sola línea sin caracteres de control: se interpolan en el prompt
+# del verificador y un salto de línea inyectaría pasos propios.
+for _v in "$WORKTREE" "$SKILL" "$SPEC_PATH"; do
+  if [[ "$_v" =~ [[:cntrl:]] ]]; then
+    echo "ERROR: --worktree/--skill/--spec no admiten caracteres de control ni saltos de línea." >&2
+    exit 2
+  fi
+done
+
 # Resolve worktree path
 if [[ "$WORKTREE" == "." ]]; then
   WORKTREE="$(pwd)"
