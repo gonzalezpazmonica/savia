@@ -318,3 +318,67 @@ teardown() {
   grep -qE '^exit 0$' "$HOOK"
   grep -qiE 'NEVER block' "$HOOK"
 }
+
+# ── Auditoría externa cuota-tracker (2026-12-15) ───────────────────────────
+
+_quota_cfg() {
+  bash "$PREFS_SCRIPT" set budget_kind req-count >/dev/null
+  bash "$PREFS_SCRIPT" set budget_limit 100 >/dev/null
+}
+
+@test "audit P1: record compacts a multiline JSON event to one log line" {
+  _quota_cfg
+  TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  bash "$TRACKER" record "{\"ts\":\"$TS\",\"kind\":\"req\",
+\"value\":100}"
+  log="$SAVIA_QUOTA_DIR/${USER:-default}.jsonl"
+  [ "$(wc -l < "$log")" -eq 1 ]
+  run bash "$TRACKER" threshold
+  [ "$output" = "exceeded" ]
+}
+
+@test "audit P1: record rejects a non-numeric value" {
+  _quota_cfg
+  TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  run bash "$TRACKER" record "{\"ts\":\"$TS\",\"kind\":\"req\",\"value\":\"abc\"}"
+  [ "$status" -eq 2 ]
+}
+
+@test "audit P1: threshold is 'unknown' (not under-70) when a log value is non-numeric" {
+  _quota_cfg
+  mkdir -p "$SAVIA_QUOTA_DIR"
+  TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  printf '{"ts":"%s","kind":"req","value":"abc"}\n' "$TS" > "$SAVIA_QUOTA_DIR/${USER:-default}.jsonl"
+  run bash "$TRACKER" threshold
+  [ "$output" = "unknown" ]
+  [ "$status" -ne 0 ]
+}
+
+@test "audit P1: threshold is 'unknown' when the log is unreadable as a file" {
+  _quota_cfg
+  mkdir -p "$SAVIA_QUOTA_DIR/${USER:-default}.jsonl"
+  run bash "$TRACKER" threshold
+  [ "$output" = "unknown" ]
+}
+
+@test "audit P2: budget guard nudges once across separate invocations of one session" {
+  _quota_cfg
+  TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  bash "$TRACKER" record "{\"ts\":\"$TS\",\"kind\":\"req\",\"value\":75}"
+  export CLAUDE_SESSION_ID="sess-audit-1"
+  first=$(echo '{}' | bash "$HOOK" 2>&1 >/dev/null)
+  second=$(echo '{}' | bash "$HOOK" 2>&1 >/dev/null)
+  [ -n "$first" ]
+  [ -z "$second" ]
+}
+
+@test "audit P2: budget guard sanitizes a hostile session id in the marker name" {
+  _quota_cfg
+  TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  bash "$TRACKER" record "{\"ts\":\"$TS\",\"kind\":\"req\",\"value\":75}"
+  export CLAUDE_SESSION_ID="../../escape"
+  echo '{}' | bash "$HOOK" >/dev/null 2>&1
+  [ ! -e "$TMPDIR/../escape.over-70" ]
+  [ ! -e "$TMPDIR_Q/escape.over-70" ]
+  ls "$TMPDIR"/savia-budget-*/ | grep -q 'escape.*over-70'
+}
