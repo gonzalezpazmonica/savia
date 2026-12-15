@@ -236,3 +236,61 @@ mk_catalog() {  # $1 = línea de frontmatter de confidencialidad (vacía = sin e
   [ "$status" -eq 0 ]
   [ "$(find "$TMPD/vault" -mindepth 2 -name INDEX.md | wc -l)" -eq 1 ]
 }
+
+# ── La clasificación se lee como YAML, no con regex (rediseño tras 3 rondas HOLD) ──
+
+assert_rechazado_sin_indices() {
+  [ "$status" -eq 2 ]
+  [ ! -e "$TMPD/vault" ] || [ -z "$(find "$TMPD/vault" -name INDEX.md)" ]
+}
+
+@test "L23: clave duplicada escrita con escape YAML se rechaza" {
+  mk_catalog $'confidentiality: N1\n"confidentialit\\x79": N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: clave duplicada con comillas y valor N3 no genera INDEX.md" {
+  mk_catalog $'confidentiality: N1\n"confidentiality": N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: clave explícita con interrogante duplicada se rechaza" {
+  mk_catalog $'confidentiality: N1\n? confidentiality\n: N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: confidentiality dentro de un bloque literal no cuenta como declaración" {
+  mk_catalog $'meta: |\n  confidentiality: N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: confidentiality anidada en un mapa no cuenta como declaración" {
+  mk_catalog $'meta:\n  confidentiality: N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: valor de otro tipo (lista, número, N1 entrecomillado con espacio) se rechaza" {
+  mk_catalog $'confidentiality: [N1]'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+  mk_catalog $'confidentiality: 1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: frontmatter YAML inválido se rechaza" {
+  mk_catalog $'confidentiality: N1\nfoo: [sin cerrar'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: frontmatter cuya raíz no es un mapa se rechaza" {
+  mk_catalog $'- confidentiality: N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
