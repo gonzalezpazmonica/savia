@@ -133,4 +133,25 @@ describe('useBridge', () => {
       expect(await healthCheck()).toBe(false)
     })
   })
+
+  describe('transporte (P2 PR 1808)', () => {
+    it('no envia bearer por http remoto en healthCheck', async () => {
+      const auth = useAuthStore()
+      auth.save('bridge.example.org', '8922', 'secreto', false)
+      const { healthCheck, get, post } = useBridge()
+      expect(await healthCheck()).toBe(false)
+      expect(await get('/x')).toBeNull()
+      expect(await post('/x', {})).toBeNull()
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
+    it('permite http en loopback y https remoto', async () => {
+      mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) })
+      const auth = useAuthStore()
+      auth.save('localhost', '8922', 'secreto', false)
+      expect(await useBridge().healthCheck()).toBe(true)
+      auth.save('bridge.example.org', '8922', 'secreto', true)
+      expect(await useBridge().healthCheck()).toBe(true)
+    })
+  })
 })
