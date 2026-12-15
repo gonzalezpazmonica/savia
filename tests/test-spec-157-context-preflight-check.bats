@@ -321,3 +321,30 @@ print(json.dumps({'tool_name':'Task','tool_input':{'subagent_type':'block-agent'
   ts=$(echo "$result" | python3 -c "import sys,json; print(json.load(sys.stdin)['ts'])")
   [ -n "$ts" ]
 }
+
+# ── J. Fail-closed ante error del estimador (auditoría 2026-12-15) ───────────
+
+@test "J1 hook blocks (exit 2) when estimator reports agent_file_not_found and ENFORCE=block" {
+  input='{"tool_name":"Task","tool_input":{"subagent_type":"agent-that-does-not-exist","prompt":"hola"}}'
+  result=0
+  echo "$input" | SAVIA_PREFLIGHT=on SAVIA_BUDGET_ENFORCEMENT=block CLAUDE_PROJECT_DIR="$TMP" bash "$HOOK" 2>/dev/null || result=$?
+  [ "$result" -eq 2 ]
+}
+
+@test "J2 hook blocks (exit 2) when estimator output is not valid JSON and ENFORCE=block" {
+  mkdir -p "$TMP/bin-fake/scripts" "$TMP/bin-fake/.claude/hooks"
+  cp "$HOOK" "$TMP/bin-fake/.claude/hooks/context-preflight-check.sh"
+  cp "$REPO_ROOT/scripts/savia-env.sh" "$TMP/bin-fake/scripts/savia-env.sh"
+  printf '#!/usr/bin/env bash\necho "basura no json"\n' > "$TMP/bin-fake/scripts/context-preflight-check.sh"
+  input='{"tool_name":"Task","tool_input":{"subagent_type":"warn-agent","prompt":"hola"}}'
+  result=0
+  echo "$input" | SAVIA_PREFLIGHT=on SAVIA_BUDGET_ENFORCEMENT=block CLAUDE_PROJECT_DIR="$TMP" bash "$TMP/bin-fake/.claude/hooks/context-preflight-check.sh" 2>/dev/null || result=$?
+  [ "$result" -eq 2 ]
+}
+
+@test "J3 hook only warns (exit 0) on estimator error when ENFORCE=warn" {
+  input='{"tool_name":"Task","tool_input":{"subagent_type":"agent-that-does-not-exist","prompt":"hola"}}'
+  result=0
+  echo "$input" | SAVIA_PREFLIGHT=on SAVIA_BUDGET_ENFORCEMENT=warn CLAUDE_PROJECT_DIR="$TMP" bash "$HOOK" 2>/dev/null || result=$?
+  [ "$result" -eq 0 ]
+}

@@ -113,10 +113,17 @@ teardown() {
   [[ "$output" == "NO_ACTION" ]]
 }
 
-@test "non-numeric input: NO_ACTION graceful fallback" {
+@test "non-numeric input: UNKNOWN with non-zero exit (not reported as within budget)" {
   run bash "$SCRIPT" "abc"
-  [[ "$status" -eq 0 ]]
-  [[ "$output" == "NO_ACTION" ]]
+  [[ "$status" -eq 4 ]]
+  [[ "$output" == "UNKNOWN" ]]
+}
+
+@test "non-numeric env var: UNKNOWN with non-zero exit" {
+  export CLAUDE_CONTEXT_USAGE_PCT="not-a-number"
+  run bash "$SCRIPT"
+  [[ "$status" -eq 4 ]]
+  [[ "$output" == "UNKNOWN" ]]
 }
 
 @test "zero percent: NO_ACTION" {

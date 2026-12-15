@@ -228,3 +228,14 @@ assert d['stats']['nodes_total'] > 0
   [[ -n "$out2" ]]
 }
 
+@test "budget covers the rendered document, not only node payloads" {
+  for fmt in markdown json jsonl; do
+    for b in 60 150 300; do
+      out=$(bash "$SCRIPT" "$FIXTURES/sample-graph.json" "auth jwt" --budget "$b" --format "$fmt")
+      used=$(python3 -c 'import sys; t=sys.argv[1]; print((len(t)+3)//4)' "$out")
+      echo "fmt=$fmt budget=$b rendered_tokens=$used" >&3
+      [[ "$used" -le "$b" ]]
+    done
+  done
+}
+
