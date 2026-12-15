@@ -27,6 +27,21 @@ EVENT="${1:-}"
 [[ -z "$EVENT" ]] && { echo "ERROR: evento requerido" >&2; exit 2; }
 shift
 
+# Emite sin bloquear el flujo, pero señala el resultado degradado (aud4):
+# no afirmamos que el evento se registró si el emisor falta o falla.
+emit_checked() {
+  local env_assign=()
+  if [[ "${1:-}" == SAVIA_TRACEPARENT=* ]]; then env_assign=("$1"); shift; fi
+  if [[ ! -x "$EMIT" ]]; then
+    echo "WARN: traza degradada: emisor ausente ($EMIT); evento no registrado" >&2
+    return 0
+  fi
+  if ! env "${env_assign[@]}" "$EMIT" "$@" >/dev/null 2>&1; then
+    echo "WARN: traza degradada: el emisor falló; evento no registrado" >&2
+  fi
+  return 0
+}
+
 # ── Heredar o generar traceparent ──────────────────────────────────────────
 # SAVIA_TRACEPARENT heredado: "00-{trace}-{span}-{flags}"
 TP="${SAVIA_TRACEPARENT:-}"
@@ -51,7 +66,7 @@ if [[ "$ACTION" == "start" ]]; then
   fi
   EMIT_ARGS=("$EVENT")
   EMIT_ARGS+=("$@")
-  [[ -x "$EMIT" ]] && SAVIA_TRACEPARENT="$emit_tp" "$EMIT" "${EMIT_ARGS[@]}" >/dev/null 2>&1
+  emit_checked SAVIA_TRACEPARENT="$emit_tp" "${EMIT_ARGS[@]}"
   # El traceparent que se propaga es el del nuevo span (hijos de este nivel).
   echo "00-${INHERITED_TRACE}-${NEW_SPAN}-01"
   exit 0
@@ -63,7 +78,7 @@ if [[ "$ACTION" == "end" ]]; then
   # apunta a él: parent_span_id lo deriva otel-emit.sh).
   EMIT_ARGS=("$EVENT")
   EMIT_ARGS+=("$@")
-  [[ -x "$EMIT" ]] && "$EMIT" "${EMIT_ARGS[@]}" >/dev/null 2>&1
+  emit_checked "${EMIT_ARGS[@]}"
   # Restaurar el traceparent del padre (el que entró), sin span propio.
   if [[ -n "$PARENT_SPAN" ]]; then
     echo "00-${INHERITED_TRACE}-${PARENT_SPAN}-01"

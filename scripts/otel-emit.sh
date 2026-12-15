@@ -20,6 +20,9 @@ EVENT_NAME="${1:-}"
 [[ -z "$EVENT_NAME" ]] && exit 1
 shift
 
+# shellcheck source=lib/value-redact.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/value-redact.sh"
+
 # ── Destino ──────────────────────────────────────────────────────────────────
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 OUTPUT_FILE="${SAVIA_TELEMETRY_FILE:-$REPO_ROOT/output/telemetry-events.jsonl}"
@@ -73,6 +76,8 @@ for pair in "$@"; do
   VAL="${pair#*=}"
   # SE-313 S5: paths absolutos -> {project} (redacción en emisión)
   VAL="${VAL//\/home\/[a-zA-Z0-9_.-]*\//\{project\}\/}"
+  # Aud4: valores con forma de credencial se redactan siempre
+  VAL="$(redact_values "$VAL")"
   # Escape básico de comillas para valores string
   VAL_ESC="${VAL//\\/\\\\}"
   VAL_ESC="${VAL_ESC//\"/\\\"}"

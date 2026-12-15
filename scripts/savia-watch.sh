@@ -4,7 +4,11 @@
 
 LOG="$HOME/.savia/live.log"
 mkdir -p "$HOME/.savia"
-touch "$LOG"
+if [[ -L "$LOG" || -L "$HOME/.savia" ]]; then
+  echo "ERROR: $LOG es un symlink; se rechaza" >&2
+  exit 1
+fi
+touch "$LOG" || { echo "ERROR: no se pudo preparar $LOG" >&2; exit 1; }
 
 echo "━━ Savia Watch — actividad en tiempo real ━━"
 echo "   Log: $LOG"

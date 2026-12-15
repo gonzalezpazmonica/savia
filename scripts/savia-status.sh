@@ -6,9 +6,14 @@ QUEUE="$HOME/.savia/work-queue.json"
 LOG="$HOME/.savia/live.log"
 
 echo "━━ Savia Status ━━"
+DEGRADED=0
 
 # Show work queue if exists
 if [[ -f "$QUEUE" ]]; then
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "  Estado degradado: python3 no disponible; no se pudo leer la cola."
+    DEGRADED=1
+  else
   python3 -c "
 import json, sys
 try:
@@ -37,7 +42,8 @@ try:
         print()
 except Exception as e:
     print(f'  Error leyendo cola: {e}')
-" 2>/dev/null
+" 2>/dev/null || { echo "  Estado degradado: fallo leyendo la cola."; DEGRADED=1; }
+  fi
 else
   echo "  Sin cola de trabajo activa."
   echo
@@ -52,3 +58,4 @@ else
 fi
 
 echo "━━━━━━━━━━━━━━━━━━━━"
+exit "$DEGRADED"

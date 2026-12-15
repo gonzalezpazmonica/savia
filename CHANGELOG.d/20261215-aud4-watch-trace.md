@@ -1,0 +1,1 @@
+- Registro de arranque, trazas y estado ya no siguen enlaces simbólicos, redactan valores con forma de credencial y avisan cuando quedan degradados en vez de afirmar que registraron (auditoría aud4 watch/trace).

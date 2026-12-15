@@ -165,7 +165,7 @@ _tp() { echo "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"; }
 @test "sin otel-emit ejecutable start no falla y sigue devolviendo traceparent" {
   W="$BATS_TEST_TMPDIR/ws"
   mkdir -p "$W/scripts"
-  CLAUDE_PROJECT_DIR="$W" run bash "$BATS_TEST_DIRNAME/../$SCRIPT" start e.x
+  CLAUDE_PROJECT_DIR="$W" run --separate-stderr bash "$BATS_TEST_DIRNAME/../$SCRIPT" start e.x
   [ "$status" -eq 0 ]
   [[ "$output" =~ ^00-[0-9a-f]{32}-[0-9a-f]{16}-01$ ]]
   [ ! -s "$SAVIA_TELEMETRY_FILE" ]
@@ -174,7 +174,7 @@ _tp() { echo "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"; }
 @test "sin otel-emit ejecutable end no falla" {
   W="$BATS_TEST_TMPDIR/ws2"
   mkdir -p "$W/scripts"
-  SAVIA_TRACEPARENT="$(_tp)" CLAUDE_PROJECT_DIR="$W" run bash "$BATS_TEST_DIRNAME/../$SCRIPT" end e.x
+  SAVIA_TRACEPARENT="$(_tp)" CLAUDE_PROJECT_DIR="$W" run --separate-stderr bash "$BATS_TEST_DIRNAME/../$SCRIPT" end e.x
   [ "$status" -eq 0 ]
   [ "$output" = "$(_tp)" ]
 }
