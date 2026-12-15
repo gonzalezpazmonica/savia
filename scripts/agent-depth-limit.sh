@@ -107,6 +107,8 @@ done
 
 MAX_DEPTH_VAL=0
 DEEPEST_PATH=""
+CYCLE_FOUND=0
+CYCLE_PATH=""
 
 for root in "${!AGENT_ALLOWLIST[@]}"; do
   declare -A VLOCAL=()
@@ -136,7 +138,14 @@ for root in "${!AGENT_ALLOWLIST[@]}"; do
     fi
 
     for nxt in ${ADJACENCY[$current]:-}; do
-      [[ -z "$nxt" || "$nxt" == "$current" ]] && continue
+      [[ -z "$nxt" ]] && continue
+      # Volver a la raíz (o a sí mismo) = ciclo: recursión sin cota.
+      if [[ "$nxt" == "$root" ]]; then
+        CYCLE_FOUND=1
+        CYCLE_PATH="$root → … → $current → $nxt"
+        continue
+      fi
+      [[ "$nxt" == "$current" ]] && continue
       if [[ -n "${VLOCAL[$nxt]:-}" ]]; then
         continue
       fi
@@ -228,9 +237,14 @@ if [[ "$QUIET" -eq 0 ]]; then
   echo "  output: ${OUTPUT_FILE#$REPO_ROOT/}"
   if [[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]]; then
     echo "  FAIL: max invocation depth ($MAX_DEPTH_VAL) exceeds limit ($MAX_DEPTH)"
-  else
+  elif [[ "$CYCLE_FOUND" -eq 0 ]]; then
     echo "  PASS: invocation depth within limit"
   fi
+fi
+
+if [[ "$CYCLE_FOUND" -eq 1 ]]; then
+  echo "  FAIL: invocation cycle detected ($CYCLE_PATH): unbounded recursion" >&2
+  exit 1
 fi
 
 if [[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]]; then

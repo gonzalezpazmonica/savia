@@ -61,8 +61,8 @@ CANARY_MATCH_TYPE[1]="contains"
 # Canary 3: glm-validate → exit code 0 or 1 (not 2 = crash)
 CANARY_NAMES[2]="glm-validate"
 CANARY_CMDS[2]="bash '$REPO_ROOT/scripts/glm-validate.sh'"
-CANARY_EXPECTS[2]="2"
-CANARY_MATCH_TYPE[2]="exit_not"
+CANARY_EXPECTS[2]="0|1"
+CANARY_MATCH_TYPE[2]="exit_ok_01"
 
 # ── Execute canaries ──────────────────────────────────────────────────────────
 total=3
@@ -105,6 +105,15 @@ for i in 0 1 2; do
       done
       if [[ "$canary_passed" != true ]]; then
         reason="expected output to contain one of '${expect}', got: $(echo "$actual_output" | head -1)"
+      fi
+      ;;
+    exit_ok_01)
+      # Solo 0 y 1 son sanos; 127 (falta el script), 2 (crash) y demás degradan.
+      if [[ "$actual_exit" -eq 0 || "$actual_exit" -eq 1 ]]; then
+        canary_passed=true
+        reason="exit code $actual_exit (0 or 1)"
+      else
+        reason="exit code was $actual_exit (expected 0 or 1)"
       fi
       ;;
     exit_not)

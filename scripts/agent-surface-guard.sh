@@ -133,10 +133,21 @@ cmd_verify() {
   fi
 
   local staged_files
-  staged_files="$(git -C "$WORKSPACE_DIR" diff --cached --name-only 2>/dev/null || true)"
+  # Fail-closed: si git falla, no hay superficie verificable.
+  if ! staged_files="$(git -C "$WORKSPACE_DIR" diff --cached --name-only 2>/dev/null)"; then
+    echo "SURFACE ERROR: git diff failed in '${WORKSPACE_DIR}'; cannot verify staged surface" >&2
+    exit 1
+  fi
 
   if [[ -z "$staged_files" ]]; then
     exit 0
+  fi
+
+  # Enlaces simbólicos staged (modo 120000): su destino puede salir de la superficie.
+  local symlinks
+  if ! symlinks="$(git -C "$WORKSPACE_DIR" ls-files --cached -s 2>/dev/null | awk '$1=="120000" {sub(/^[^\t]*\t/,""); print}')"; then
+    echo "SURFACE ERROR: git ls-files failed" >&2
+    exit 1
   fi
 
   local exit_code=0
@@ -144,6 +155,12 @@ cmd_verify() {
 
   while IFS= read -r file; do
     [[ -z "$file" ]] && continue
+
+    if [[ -n "$symlinks" ]] && grep -Fxq -- "$file" <<< "$symlinks"; then
+      echo "SURFACE VIOLATION: '${file}' is a staged symlink (symlink target not verifiable)" >&2
+      exit_code=1
+      continue
+    fi
 
     if _matches_surface "$file" "$forbidden"; then
       echo "SURFACE VIOLATION: '${file}' is in FORBIDDEN surface" >&2

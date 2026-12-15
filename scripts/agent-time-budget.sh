@@ -73,11 +73,11 @@ cmd_run() {
   else
     # Run with timeout (budget seconds)
     set +e
-    timeout "$budget" bash -c "$cmd"
+    timeout --kill-after="${AGENT_TIME_BUDGET_KILL_GRACE:-2}" "$budget" bash -c "$cmd"
     exit_code=$?
     set -e
-    # timeout exits with 124 on SIGTERM
-    if [[ $exit_code -eq 124 ]]; then
+    # 124 = SIGTERM por plazo; 137 = SIGKILL tras la gracia (ignoró SIGTERM)
+    if [[ $exit_code -eq 124 || $exit_code -eq 137 ]]; then
       budget_status="timeout"
     fi
   fi

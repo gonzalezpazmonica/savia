@@ -25,5 +25,14 @@ BUDGET=$(awk '
   }
   in_tb && /^[^[:space:]]/ { in_tb=0 }
 ' "$AGENT_FILE" 2>/dev/null)
-echo "${BUDGET:-0}"
+# Ausente => 0 (sin presupuesto medible). Presente pero no numérico => error
+# explícito: un metadato roto no puede pasar por "presupuesto cero".
+if [[ -z "$BUDGET" ]]; then
+  if awk '/^---$/{ if(++c==2) exit; next } c==1 && /^token_budget:/ {f=1} END{exit !f}' "$AGENT_FILE" 2>/dev/null; then
+    echo "ERROR: invalid token_budget in ${AGENT_FILE}" >&2
+    exit 3
+  fi
+  BUDGET=0
+fi
+echo "$BUDGET"
 exit 0
