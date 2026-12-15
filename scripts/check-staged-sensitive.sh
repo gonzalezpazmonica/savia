@@ -8,8 +8,15 @@
 set -uo pipefail
 
 ROOT="${1:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
-CONFIG="$ROOT/config/sensitive-paths.yaml"
-[ -f "$CONFIG" ] || exit 0
+# La política sale del commit (HEAD) o, en el primer commit, del índice; NUNCA del árbol de trabajo:
+# borrar o editar el fichero sin commitear no la debilita. Sin política en ninguno, falla cerrado.
+REL="config/sensitive-paths.yaml"
+CONFIG="$(mktemp)"; trap 'rm -f "$CONFIG"' EXIT
+if ! git -C "$ROOT" show "HEAD:$REL" > "$CONFIG" 2>/dev/null \
+   && ! git -C "$ROOT" show ":$REL" > "$CONFIG" 2>/dev/null; then
+  echo "🛑 SENSIBLE: no hay política $REL en HEAD ni en el índice; commit bloqueado (falla cerrado)." >&2
+  exit 1
+fi
 
 yaml_items() { grep '^[[:space:]]*-[[:space:]]' | sed 's/^[[:space:]]*-[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//'; }
 

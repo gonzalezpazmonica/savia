@@ -33,6 +33,17 @@ mk_vault_tree() {
   [ ! -e "$T/out/unknown.md" ]
 }
 
+@test "vaults-export: un enlace simbólico a fichero externo N1 no se exporta" {
+  mk_vault_tree
+  printf -- '---\nconfidentiality: N1\n---\nfuera de la cupula\n' > "$T/externo.md"
+  ln -s "$T/externo.md" "$T/r/v/enlace.md"
+  run bash "$T/r/scripts/vaults-export.sh" --vault v1 --output "$T/out"
+  [ "$status" -eq 0 ]
+  [ -f "$T/out/ok.md" ]
+  [ ! -e "$T/out/enlace.md" ]
+  ! grep -rq "fuera de la cupula" "$T/out"
+}
+
 @test "vaults-export: --max-level por encima del configurado se rechaza" {
   mk_vault_tree
   run bash "$T/r/scripts/vaults-export.sh" --vault v1 --output "$T/out" --max-level N4

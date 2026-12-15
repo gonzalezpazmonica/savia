@@ -15,9 +15,9 @@ setup() {
   git -C "$R" config user.email t@example.com
   git -C "$R" config user.name t
   git -C "$R" config commit.gpgsign false
+  cp "$ROOT/config/sensitive-paths.yaml" "$R/config/"
   echo base > "$R/f.txt"; git -C "$R" add -A; git -C "$R" commit -q -m base
   cp "$ROOT/.githooks/pre-commit" "$R/.githooks/"
-  cp "$ROOT/config/sensitive-paths.yaml" "$R/config/"
   cp "$ROOT/scripts/check-staged-sensitive.sh" "$R/scripts/" 2>/dev/null || true
   git -C "$R" config core.hooksPath .githooks
 }
@@ -73,9 +73,38 @@ poner() { mkdir -p "$R/$(dirname "$1")"; echo "$RANDOM" > "$R/$1"; git -C "$R" a
   [ "$status" -eq 0 ]
 }
 
-@test "sin config/sensitive-paths.yaml no hay nada que comprobar" {
+@test "repo sin política en HEAD ni índice: falla cerrado" {
+  R2="$BATS_TEST_TMPDIR/repo2"; mkdir -p "$R2/.githooks" "$R2/scripts"
+  git -C "$R2" init -q -b agent/t
+  git -C "$R2" config user.email t@example.com; git -C "$R2" config user.name t
+  git -C "$R2" config commit.gpgsign false
+  cp "$ROOT/.githooks/pre-commit" "$R2/.githooks/"
+  cp "$ROOT/scripts/check-staged-sensitive.sh" "$R2/scripts/"
+  git -C "$R2" config core.hooksPath .githooks
+  echo a > "$R2/a.txt"; git -C "$R2" add -f a.txt
+  run git -C "$R2" commit -m x
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"falla cerrado"* ]]
+}
+
+@test "borrar la política del árbol de trabajo no deja commitear un perfil sensible" {
   rm -f "$R/config/sensitive-paths.yaml"
   poner .claude/profiles/active-user.md
   run git -C "$R" commit -m x
-  [ "$status" -eq 0 ]
+  [ "$status" -ne 0 ]
+  [[ "$output" == *".claude/profiles/active-user.md"* ]]
+}
+
+@test "borrar la política en stage tampoco debilita: manda la de HEAD" {
+  git -C "$R" rm -q --cached config/sensitive-paths.yaml
+  poner .claude/profiles/active-user.md
+  run git -C "$R" commit -m x
+  [ "$status" -ne 0 ]
+}
+
+@test "falta el script de comprobación: el hook falla cerrado" {
+  rm -f "$R/scripts/check-staged-sensitive.sh"
+  poner src/ok.py
+  run git -C "$R" commit -m x
+  [ "$status" -ne 0 ]
 }

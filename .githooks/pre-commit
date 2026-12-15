@@ -65,6 +65,9 @@ fi
 # no un `git add` desde Bash. Aquí decide git, sobre lo que de verdad va en el commit.
 if [ -f "$ROOT/scripts/check-staged-sensitive.sh" ]; then
     bash "$ROOT/scripts/check-staged-sensitive.sh" "$ROOT" || rc=1
+else
+    echo "🛑 SENSIBLE: falta scripts/check-staged-sensitive.sh; commit bloqueado (falla cerrado)." >&2
+    rc=1
 fi
 
 exit $rc

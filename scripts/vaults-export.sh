@@ -87,7 +87,13 @@ while IFS= read -r -d '' file; do
     FILTERED=$((FILTERED + 1))
     echo "  FILTERED $rel (level ${doc_level:-sin clasificar} > $MAX_LEVEL)"
   fi
-done < <(find "$VAULT_PATH" -name "*.md" -not -path "*/.git/*" -print0 2>/dev/null)
+done < <(find "$VAULT_PATH" -type f -name "*.md" -not -path "*/.git/*" -print0 2>/dev/null)
+
+# Los enlaces simbólicos nunca se exportan: su destino puede estar fuera de la cúpula y declarar N1.
+while IFS= read -r -d '' link; do
+  FILTERED=$((FILTERED + 1))
+  echo "  FILTERED ${link#$VAULT_PATH/} (enlace simbólico)"
+done < <(find "$VAULT_PATH" -type l -name "*.md" -not -path "*/.git/*" -print0 2>/dev/null)
 
 # Generate manifest
 cat > "$OUTPUT_DIR/.vault-manifest.yaml" << MANIFEST
