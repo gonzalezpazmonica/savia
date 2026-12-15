@@ -71,6 +71,13 @@ mkdir -p "$OUTPUT_DIR"
 # Export documents with level filtering
 while IFS= read -r -d '' file; do
   rel="${file#$VAULT_PATH/}"
+  # TOCTOU: el fichero pudo cambiar a enlace entre el find y ahora; se recomprueba antes de leer o copiar.
+  # (Un hardlink a un fichero externo es un fichero regular y no se distingue: limitación documentada.)
+  if [[ -L "$file" || ! -f "$file" ]]; then
+    FILTERED=$((FILTERED + 1))
+    echo "  FILTERED $rel (enlace simbólico o no regular)"
+    continue
+  fi
   dest="$OUTPUT_DIR/$rel"
   mkdir -p "$(dirname "$dest")"
 
