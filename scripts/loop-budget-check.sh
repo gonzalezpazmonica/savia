@@ -135,6 +135,7 @@ fi
 # ---------------------------------------------------------------------------
 # Load budget file
 # ---------------------------------------------------------------------------
+[[ "$SKILL" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$SKILL" != *..* ]] || die "invalid --skill name (allowed: letters, digits, . _ -; no '..' or '/')"
 BUDGET_FILE="$LOOP_BUDGET_DIR/$SKILL/loop-budget.md"
 
 if [[ ! -f "$BUDGET_FILE" ]]; then
@@ -146,9 +147,10 @@ TOKENS_USED_TODAY="$(parse_field "$BUDGET_FILE" "tokens_used_today")"
 PAUSE_ON_WEEKEND="$(parse_field "$BUDGET_FILE" "pause_on_weekend")"
 LAST_RESET="$(parse_field "$BUDGET_FILE" "last_reset")"
 
-# Provide safe defaults if fields are missing/empty
-DAILY_TOKEN_CAP="${DAILY_TOKEN_CAP:-0}"
-TOKENS_USED_TODAY="${TOKENS_USED_TODAY:-0}"
+# Fallo cerrado: un tope o un total ausente o vacío no equivale a 0 (0 = ilimitado)
+[[ -n "$DAILY_TOKEN_CAP" ]] || die "daily_token_cap missing or empty in $BUDGET_FILE (use 0 explicitly for unlimited)"
+[[ -n "$TOKENS_USED_TODAY" ]] || die "tokens_used_today missing or empty in $BUDGET_FILE"
+# Provide safe defaults for the optional fields
 PAUSE_ON_WEEKEND="${PAUSE_ON_WEEKEND:-false}"
 LAST_RESET="${LAST_RESET:-}"
 
@@ -247,26 +249,29 @@ fi
 # misma señal que un kill condition). Reporta el cap del goal cuando aplica.
 if [[ -n "$GOAL_SESSION" ]]; then
   GOAL_SERVICE="${PROJECT_ROOT}/scripts/goal-service.sh"
-  if [[ -x "$GOAL_SERVICE" ]]; then
-    GOAL_JSON="$(bash "$GOAL_SERVICE" "$GOAL_SESSION" get 2>/dev/null || echo '{"ok":true,"goal":null}')"
-    read -r GOAL_PHASE GOAL_CAP GOAL_CODE <<< "$(printf '%s' "$GOAL_JSON" | python3 -c "
+  # Fallo cerrado: con --goal, un servicio ausente, un fallo de consulta o una
+  # respuesta que no sea JSON con ok:true no se interpretan como «sin goal».
+  [[ -x "$GOAL_SERVICE" ]] || die "goal-service.sh not available for --goal $GOAL_SESSION"
+  GOAL_JSON="$(bash "$GOAL_SERVICE" "$GOAL_SESSION" get 2>/dev/null)" \
+    || die "goal-service query failed for --goal $GOAL_SESSION"
+  GOAL_PARSED="$(printf '%s' "$GOAL_JSON" | python3 -c "
 import json,sys
-try:
-    d=json.load(sys.stdin); g=d.get('goal')
-    if not g:
-        print('none none none')
-    else:
-        print(g.get('phase',''), g.get('max_goal_rounds',''), (g.get('blocked_reason') or {}).get('code',''))
-except Exception:
+d=json.load(sys.stdin)
+if d.get('ok') is not True:
+    sys.exit(1)
+g=d.get('goal')
+if not g:
     print('none none none')
-" 2>/dev/null || echo 'none none none')"
-    if [[ "$GOAL_PHASE" == "blocked" && "$GOAL_CODE" == "round-cap-reached" ]]; then
-      info "KILL: goal round-cap reached (max_goal_rounds=$GOAL_CAP) — run blocked por goal (SE-326 S4)"
-      exit 1
-    fi
-    if [[ "$GOAL_PHASE" == "active" && -n "$GOAL_CAP" ]]; then
-      info "GOAL ROUND CAP: max_goal_rounds=$GOAL_CAP (cap del goal)"
-    fi
+else:
+    print(g.get('phase') or 'none', g.get('max_goal_rounds') or 'none', (g.get('blocked_reason') or {}).get('code') or 'none')
+" 2>/dev/null)" || die "goal-service returned invalid or non-ok response for --goal $GOAL_SESSION"
+  read -r GOAL_PHASE GOAL_CAP GOAL_CODE <<< "$GOAL_PARSED"
+  if [[ "$GOAL_PHASE" == "blocked" && "$GOAL_CODE" == "round-cap-reached" ]]; then
+    info "KILL: goal round-cap reached (max_goal_rounds=$GOAL_CAP) — run blocked por goal (SE-326 S4)"
+    exit 1
+  fi
+  if [[ "$GOAL_PHASE" == "active" && "$GOAL_CAP" != "none" ]]; then
+    info "GOAL ROUND CAP: max_goal_rounds=$GOAL_CAP (cap del goal)"
   fi
 fi
 

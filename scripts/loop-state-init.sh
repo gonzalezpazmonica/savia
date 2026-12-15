@@ -50,6 +50,11 @@ if [[ -z "$SKILL_NAME" ]]; then
   exit 1
 fi
 
+# Nombre de skill: un solo componente, sin «..» ni separadores (evita path traversal)
+[[ "$SKILL_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$SKILL_NAME" != *..* ]] || { echo "ERROR: invalid --skill name (allowed: letters, digits, . _ -; no '..' or '/')" >&2; exit 1; }
+
+# Un symlink en la ruta no puede sacar el estado del directorio base
+if [[ -L "${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}" ]]; then echo "ERROR: state dir is a symlink" >&2; exit 1; fi
 STATE_DIR="${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}"
 STATE_FILE="${STATE_DIR}/STATE.md"
 NOW_UTC="$(date -u '+%Y-%m-%d %H:%M UTC')"

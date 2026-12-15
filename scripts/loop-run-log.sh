@@ -46,13 +46,20 @@ EOF
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
+# Nombre de skill: un solo componente, sin «..» ni separadores (evita path traversal)
+valid_skill() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$1" != *..* ]] || die "--skill inválido (solo letras, dígitos, . _ -; sin '..' ni '/'): $1"
+}
+
 log_file() {
   local skill="$1"
+  valid_skill "$skill"
   echo "$LOOP_RUN_LOG_DIR/$skill/run-log.md"
 }
 
 ensure_log() {
   local skill="$1"
+  valid_skill "$skill"
   local dir="$LOOP_RUN_LOG_DIR/$skill"
   mkdir -p "$dir"
   local f
@@ -96,6 +103,13 @@ cmd_append() {
     DONE|ESCALATED|ABORTED|TIMEOUT) ;;
     *) die "outcome debe ser DONE|ESCALATED|ABORTED|TIMEOUT, recibido: $outcome" ;;
   esac
+
+  # Campos de una sola línea: un salto de línea permitiría falsificar entradas
+  # (los encabezados «## fecha» delimitan las ejecuciones que cuenta stats).
+  local _f
+  for _f in "$notes" "$items" "$actions" "$escalations" "$tokens"; do
+    [[ "$_f" != *$'\n'* && "$_f" != *$'\r'* ]] || die "append: los campos no admiten saltos de línea"
+  done
 
   ensure_log "$skill"
 

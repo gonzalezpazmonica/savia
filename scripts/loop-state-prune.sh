@@ -40,6 +40,7 @@ while [[ $# -gt 0 ]]; do
     --max-resolved)
       [[ -z "${2:-}" ]] && { echo "ERROR: --max-resolved requires a number" >&2; exit 1; }
       MAX_RESOLVED="$2"
+      [[ "$MAX_RESOLVED" =~ ^[0-9]{1,6}$ ]] || { echo "ERROR: --max-resolved requires a non-negative integer" >&2; exit 1; }
       shift 2
       ;;
     --help|-h)
@@ -58,6 +59,11 @@ if [[ -z "$SKILL_NAME" ]]; then
   exit 1
 fi
 
+# Nombre de skill: un solo componente, sin «..» ni separadores (evita path traversal)
+[[ "$SKILL_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$SKILL_NAME" != *..* ]] || { echo "ERROR: invalid --skill name (allowed: letters, digits, . _ -; no '..' or '/')" >&2; exit 1; }
+
+# Un symlink en la ruta no puede sacar el estado del directorio base
+if [[ -L "${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}" || -L "${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}/STATE.md" ]]; then echo "ERROR: state path is a symlink" >&2; exit 1; fi
 STATE_FILE="${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}/STATE.md"
 
 if [[ ! -f "$STATE_FILE" ]]; then
@@ -88,8 +94,14 @@ branch_is_resolved() {
   if git -C "$PROJECT_ROOT" branch --list "$branch_name" 2>/dev/null | grep -q .; then
     return 1
   fi
-  # branch present on remote → not resolved yet
-  if git -C "$PROJECT_ROOT" ls-remote --heads origin "$branch_name" 2>/dev/null | grep -q .; then
+  # branch present on remote → not resolved yet. Un fallo de ls-remote no es
+  # «rama inexistente»: sin verificación posible, la poda aborta (fallo cerrado).
+  local remote_out
+  if ! remote_out="$(git -C "$PROJECT_ROOT" ls-remote --heads origin "$branch_name" 2>/dev/null)"; then
+    echo "ERROR: cannot verify remote branch '$branch_name' (git ls-remote failed); aborting prune" >&2
+    exit 1
+  fi
+  if [[ -n "$remote_out" ]]; then
     return 1
   fi
   # branch not found anywhere → resolved
@@ -139,7 +151,7 @@ while IFS= read -r line; do
       ;;
     "- [ ] "*)
       # Active item — check if resolved
-      item_text="${line#- [ ] }"
+      item_text="${line#- \[ \] }"
 
       # Extract identifier: PR number (#NNN) or branch name (agent/*)
       resolved=false
