@@ -347,16 +347,64 @@ print('OK' if m.response_handler(Resp()) else 'BLOQUEADA')"
   [[ "$output" == *"BLANK about:blank"* ]]
 }
 
-@test "response_handler bloquea si la IP de conexión es desconocida (fail-closed)" {
+@test "response_handler no vacía la página cuando la respuesta fue servida con fulfill (server_addr nulo)" {
+  # Chromium no tiene conexión para una respuesta entregada con fulfill: server_addr() es None.
+  # La navegación ya validó el destino en route_handler; no se puede tratar None como fallo.
   guard_py "
 class Req:
-    url = 'https://publico.example/'
+    url = 'https://93.184.216.34/home'
     def is_navigation_request(self): return True
+class Page:
+    def goto(self, u): print('BLANK', u)
+class Frame: page = Page()
 class Resp:
-    request = Req(); frame = None
+    request = Req(); frame = Frame()
     def server_addr(self): return None
 print('OK' if m.response_handler(Resp()) else 'BLOQUEADA')"
-  [[ "$output" == *"BLOQUEADA"* ]]
+  [[ "$output" == *"OK"* ]]
+  [[ "$output" != *"BLANK"* ]]
+}
+
+@test "encadenado: fulfill de route_handler y luego evento response con server_addr nulo deja la página intacta" {
+  guard_py "
+class Req:
+    url = 'https://93.184.216.34/home'
+    def is_navigation_request(self): return True
+class Page:
+    def goto(self, u): print('BLANK', u)
+class Frame: page = Page()
+class FResp:
+    status = 200; headers = {}
+class Route:
+    request = Req()
+    def fetch(self, **kw): return FResp()
+    def fulfill(self, **kw): print('FULFILL')
+    def abort(self, c): print('ABORT', c)
+    def continue_(self): print('CONTINUE')
+class Resp:
+    request = Req(); frame = Frame()
+    def server_addr(self): return None
+m.route_handler(Route())
+print('OK' if m.response_handler(Resp()) else 'BLOQUEADA')"
+  [[ "$output" == *"FULFILL"* ]]
+  [[ "$output" == *"OK"* ]]
+  [[ "$output" != *"BLANK"* ]]
+}
+
+@test "la documentación de la guarda no afirma cerrar la carrera DNS y declara el residuo de rebinding" {
+  run grep -c "cierra la carrera DNS" "$ROOT/scripts/nav_url_guard.py"
+  [ "$output" = "0" ]
+  run grep -ci "rebinding" "$ROOT/scripts/nav_url_guard.py"
+  [ "$output" -ge 1 ]
+  run grep -c "residuo" "$ROOT/scripts/nav_url_guard.py"
+  [ "$output" -ge 1 ]
+}
+
+@test "el fragmento de CHANGELOG describe la guarda de navegación y sus redirecciones" {
+  run grep -c "guarda de navegación" "$ROOT/CHANGELOG.d/browser-daemon-auditoria-p2.md"
+  [ "$output" -ge 1 ]
+  run grep -c "las redirecciones no se siguen" "$ROOT/CHANGELOG.d/browser-daemon-auditoria-p2.md"
+  [ "$output" = "0" ]
 }
 
 @test "response_handler acepta IP pública" {
