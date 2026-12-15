@@ -255,3 +255,44 @@ _fake_state_root() {
   [ "$status" -ne 0 ]
   [ ! -e "$LOOP_RUN_LOG_DIR/s/run-log.md" ] || ! grep -q '^## 2026-01-01' "$LOOP_RUN_LOG_DIR/s/run-log.md"
 }
+
+# ── Revisión r1: symlink en padres del run-log (base por defecto) ────────────
+_fake_runlog_root() {
+  FAKE="$T/root"; OUTSIDE="$T/outside"; mkdir -p "$FAKE/scripts" "$OUTSIDE"
+  cp "$RUNLOG" "$FAKE/scripts/"
+}
+
+@test "REV2-P1: run-log con base por defecto rechaza output/loop-run-log symlink (padre)" {
+  _fake_runlog_root
+  mkdir -p "$FAKE/output"; ln -s "$OUTSIDE" "$FAKE/output/loop-run-log"
+  run env -u LOOP_RUN_LOG_DIR bash "$FAKE/scripts/loop-run-log.sh" append --skill sk --items 1 --actions 1 --escalations 0 --tokens 1 --outcome DONE
+  [ "$status" -ne 0 ]
+  [ ! -e "$OUTSIDE/sk/run-log.md" ]
+}
+
+@test "REV2-P1: run-log con base por defecto rechaza output symlink (abuelo)" {
+  _fake_runlog_root
+  ln -s "$OUTSIDE" "$FAKE/output"
+  run env -u LOOP_RUN_LOG_DIR bash "$FAKE/scripts/loop-run-log.sh" append --skill sk --items 1 --actions 1 --escalations 0 --tokens 1 --outcome DONE
+  [ "$status" -ne 0 ]
+  [ ! -e "$OUTSIDE/loop-run-log/sk/run-log.md" ]
+}
+
+@test "REV2-P1: run-log con LOOP_RUN_LOG_DIR symlink se rechaza" {
+  mkdir -p "$T/outside"; ln -s "$T/outside" "$T/linkbase"
+  run env LOOP_RUN_LOG_DIR="$T/linkbase" bash "$RUNLOG" append --skill sk --items 1 --actions 1 --escalations 0 --tokens 1 --outcome DONE
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/outside/sk/run-log.md" ]
+}
+
+@test "REV2-P1: run-log con base por defecto real sigue funcionando" {
+  _fake_runlog_root
+  run env -u LOOP_RUN_LOG_DIR bash "$FAKE/scripts/loop-run-log.sh" append --skill sk --items 1 --actions 1 --escalations 0 --tokens 1 --outcome DONE
+  [ "$status" -eq 0 ]
+  [ -f "$FAKE/output/loop-run-log/sk/run-log.md" ]
+}
+
+# ── Revisión r1 P2: los tests de estado no escriben en el output/ real ───────
+@test "REV2-P2: los tests no dejan restos en el output/ del checkout" {
+  ! grep -nE '"\$ROOT/output' "$BATS_TEST_FILENAME" | grep -v 'REV2-P2' | grep -v 'grep -nE'
+}
