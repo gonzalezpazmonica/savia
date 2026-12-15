@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import unicodedata
 from contracts import receipt as validate_receipt
 from protocol import ProtocolError, canonical
 
@@ -32,6 +33,14 @@ def _normalize_scope_path(path):
     # aprobaría la política no sería la que usa quien llama. Se rechaza entera,
     # igual que una unidad `X:`.
     if "\\" in path or (len(path) > 1 and path[1] == ":" and path[0].isalpha()):
+        return None
+    # `．．` (U+FF0E) o `／` (U+FF0F) son segmentos normales para este split, pero otro
+    # consumidor puede plegarlos a `..` o `/`. Se valida también la forma NFKC, solo
+    # para rechazar; la ruta que se compara con los patrones sigue siendo la original.
+    folded = unicodedata.normalize("NFKC", path)
+    if folded != path and (
+            "\\" in folded or folded.startswith("/") or ".." in folded.split("/")
+            or (len(folded) > 1 and folded[1] == ":" and folded[0].isalpha())):
         return None
     parts = path.split("/")
     if path.startswith("/") or ".." in parts:

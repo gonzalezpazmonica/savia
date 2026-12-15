@@ -341,15 +341,26 @@ def _add_dir_allowed(extra, job):
         return False
     gd = out.stdout.strip()
     try:
-        return out.returncode == 0 and bool(gd) and Path(extra).resolve() == Path(gd).resolve()
+        return out.returncode == 0 and bool(gd) and _resolved(extra) == Path(gd).resolve()
     except (OSError, RuntimeError):
         return False
+
+
+def _resolved(path):
+    """`resolve()` no falla ante un bucle de symlinks en Python >= 3.13 y devuelve la
+    ruta sin resolver; un `stat` posterior sí lanza ELOOP. Un destino inexistente se admite."""
+    r = Path(path).resolve()
+    try:
+        r.stat()
+    except FileNotFoundError:
+        pass
+    return r
 
 
 def _inside_strict(child, parent):
     """Como `_inside`, pero ante un error de resolución NO concede (fail-closed para permitir)."""
     try:
-        c, p = Path(child).resolve(), Path(parent).resolve()
+        c, p = _resolved(child), Path(parent).resolve()
     except (OSError, RuntimeError):
         return False
     return c == p or p in c.parents
