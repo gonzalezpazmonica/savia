@@ -188,11 +188,16 @@ doc() { run env PATH="$T/bin" "$BASH" "$D2"; }
   [[ "$output" == *"FAIL bubblewrap NO instalado"* ]]
 }
 
-@test "doctor: broken bwrap isolation is a warning, not an error" {
+@test "doctor: broken bwrap isolation is an error (Capa A requires a working Capa B)" {
   doctor_tree "$GOOD"; printf '#!/bin/sh\nexit 1\n' > "$T/bin/bwrap"; doc
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"bwrap namespace isolation falla"* ]]
-  [[ "$output" == *"1 advertencia(s)"* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL bwrap namespace isolation falla"* ]]
+  [[ "$output" == *"1 error(es)"* ]]
+}
+
+@test "doctor: the summary never calls Capa B optional" {
+  run grep -n 'Capa B/C opcionales' "$DOCTOR"
+  [ "$status" -ne 0 ]
 }
 
 @test "doctor: on non-Linux the bubblewrap check is skipped" {

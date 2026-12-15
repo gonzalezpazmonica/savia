@@ -191,6 +191,31 @@ mk_catalog() {  # $1 = línea de frontmatter de confidencialidad (vacía = sin e
   [ "$status" -eq 2 ]
 }
 
+@test "L23: clave confidentiality entre comillas dobles duplicada con N3 se rechaza" {
+  mk_catalog $'confidentiality: N1\n"confidentiality": N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+  [ ! -e "$TMPD/vault" ] || [ -z "$(find "$TMPD/vault" -name INDEX.md)" ]
+}
+
+@test "L23: clave confidentiality entre comillas simples duplicada con N3 se rechaza" {
+  mk_catalog $'confidentiality: N1\n\'confidentiality\': N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+}
+
+@test "L23: clave entrecomillada sola con N3 se rechaza" {
+  mk_catalog '"confidentiality": N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+}
+
+@test "L23: clave entrecomillada con N1 es válida y única" {
+  mk_catalog '"confidentiality": N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 0 ]
+}
+
 @test "L23: catálogo sin confidentiality declarada se rechaza (fail-closed)" {
   mk_catalog ''
   run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
