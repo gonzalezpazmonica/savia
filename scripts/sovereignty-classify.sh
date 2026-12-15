@@ -147,9 +147,17 @@ if [[ "$NO_CACHE" -eq 0 ]]; then
   if [[ "$DET_COUNT" -eq 0 && -f "$CACHE_FILE" ]]; then
     if jq -e --arg h "sha256:${CONTENT_HASH}" --arg m "$MODEL" --arg pv "$PROMPT_VERSION" \
         '.schema == "savia.classify/2.0" and .hash == $h and .model == $m
-         and .prompt_version == $pv and (.label | IN("public","confidential","ambiguous"))' \
+         and .prompt_version == $pv and (.label | IN("public","confidential","ambiguous"))
+         and .deterministic_matches == [] and (.confidence | type) == "number"
+         and (.llm_confidence | type) == "number" and (.llm_verdict | type) == "string"
+         and ((.error // "") | type) == "string"' \
         "$CACHE_FILE" >/dev/null 2>&1; then
-      jq -c '. + {cache_hit:true}' "$CACHE_FILE" 2>/dev/null && exit 0
+      # Se reemite con emit_json (contrato L5): nada de la entrada, salvo estos campos
+      # ya validados, llega al llamador (ni claves extra ni tipos raros).
+      C_LABEL="$(jq -r .label "$CACHE_FILE")"; C_CONF="$(jq -r .confidence "$CACHE_FILE")"
+      C_LLM="$(jq -r .llm_verdict "$CACHE_FILE")"; C_LLMC="$(jq -r .llm_confidence "$CACHE_FILE")"
+      C_ERR="$(jq -r '.error // ""' "$CACHE_FILE")"
+      emit_json "$C_LABEL" "$C_CONF" "$C_LLM" "$C_LLMC" true "$C_ERR" && exit 0
     fi
   fi
 fi

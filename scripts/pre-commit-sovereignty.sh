@@ -39,8 +39,21 @@ while IFS= read -r -d '' file; do
   case "$file" in projects/*) IN_PROJECT=true ;; esac
 
   # Los binarios NO se omiten: un fichero que git trata como binario puede llevar una credencial en
-  # claro. Se escanean los bytes del blob (grep -a); los contenedores comprimidos siguen sin poder
-  # inspeccionarse con este escaneo (límite conocido, decisión registrada en la auditoría).
+  # claro. Se escanean los bytes del blob (grep -a) y, antes, se descomprimen los contenedores que
+  # entiende sovereignty-expand-binary.py (zip/docx/xlsx/pptx/jar, PDF Flate, gzip/bz2/xz). Un
+  # contenedor que no se puede inspeccionar (corrupto, cifrado, enorme) bloquea: sin veredicto no se publica.
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -I "$(dirname "${BASH_SOURCE[0]}")/sovereignty-expand-binary.py" "$SCAN" 2>/dev/null
+    EXPAND_RC=$?
+  else
+    EXPAND_RC=0
+    case "$(head -c 2 "$SCAN" 2>/dev/null)" in PK|%P) EXPAND_RC=2 ;; esac
+  fi
+  if [[ $EXPAND_RC -ne 0 ]]; then
+    BLOCKED=$((BLOCKED + 1))
+    FINDINGS+="  $file (binario_no_inspeccionable)\n"
+    continue
+  fi
 
   # High-confidence credential patterns — FULL file scan
   HIT=""

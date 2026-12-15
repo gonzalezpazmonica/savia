@@ -82,7 +82,7 @@ cmd_status() {
 
 cmd_local() {
   local model="${1:-$(detect_ollama_best)}"
-  if [[ "$model" == "none" ]]; then
+  if [[ "$model" == "none" || -z "$model" ]]; then
     echo "ERROR: Ollama not installed or no models available." >&2
     echo "  Install: curl -fsSL https://ollama.com/install.sh | sh" >&2
     echo "  Pull model: ollama pull qwen2.5:7b" >&2
