@@ -27,7 +27,7 @@ from browser_helpers import (  # noqa: E402
     click_teams_chat, load_teams_extractor_js,
     list_teams_items, open_chat_by_deep_link,
 )
-from nav_url_guard import resolve_nav_urls  # noqa: E402
+from nav_url_guard import resolve_nav_urls, install_route_guard  # noqa: E402
 
 
 def resolve_cdp_port(alias, cfg):
@@ -76,6 +76,7 @@ def run_daemon(alias, auth_mode=False):
             args=base_args + ["--start-maximized"],
             viewport=None, timeout=0,
         )
+        install_route_guard(browser)
         page = browser.pages[0] if browser.pages else browser.new_page()
         page.goto(mail_url, wait_until="commit")
         print(f"Auth mode: authenticate {alias} in browser. Signal when done.")
@@ -106,6 +107,7 @@ def run_daemon(alias, auth_mode=False):
             ],
             viewport={"width": 1200, "height": 800}, timeout=0,
         )
+        install_route_guard(browser)
         page = browser.pages[0] if browser.pages else browser.new_page()
         page.goto(mail_url)
         page.wait_for_timeout(5000)

@@ -208,3 +208,68 @@ PY
   resolve mail_url "https://user:pw@outlook.office365.com/mail"
   [ "$status" -eq 7 ]
 }
+
+# --- Redirecciones y DNS (revisión Codex PR 1811, P2 bloqueante) ------------
+
+guard_py() { # código python; ejecuta con scripts en sys.path
+  run python3 -I -c "import sys; sys.path.insert(0, '$ROOT/scripts'); import nav_url_guard as m
+$1"
+}
+
+@test "modo estricto rechaza host que no resuelve (fail-closed)" {
+  guard_py "
+try:
+    m.validate_nav_url('https://no-resuelve.invalid/x', strict=True)
+except ValueError as e:
+    print('RECHAZADA', e); sys.exit(7)"
+  [ "$status" -eq 7 ]
+}
+
+@test "modo tolerante de configuración sigue aceptando host sin resolver" {
+  guard_py "print(m.validate_nav_url('https://no-resuelve.invalid/x'))"
+  [ "$status" -eq 0 ]
+}
+
+@test "route_handler aborta una redirección de navegación a IP privada" {
+  guard_py "
+class Req:
+    url = 'https://10.0.0.5/admin'
+    def is_navigation_request(self): return True
+class Route:
+    request = Req(); r = None
+    def abort(self, c): print('ABORT', c)
+    def continue_(self): print('CONTINUE')
+m.route_handler(Route())"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ABORT"* ]]
+}
+
+@test "route_handler aborta navegación con DNS no verificable" {
+  guard_py "
+class Req:
+    url = 'https://no-resuelve.invalid/'
+    def is_navigation_request(self): return True
+class Route:
+    request = Req()
+    def abort(self, c): print('ABORT', c)
+    def continue_(self): print('CONTINUE')
+m.route_handler(Route())"
+  [[ "$output" == *"ABORT"* ]]
+}
+
+@test "route_handler deja pasar subrecursos que no son navegación" {
+  guard_py "
+class Req:
+    url = 'https://10.0.0.5/img.png'
+    def is_navigation_request(self): return False
+class Route:
+    request = Req()
+    def abort(self, c): print('ABORT', c)
+    def continue_(self): print('CONTINUE')
+m.route_handler(Route())"
+  [[ "$output" == *"CONTINUE"* ]]
+}
+
+@test "browser-daemon instala la guarda en ambos contextos" {
+  [ "$(grep -c 'install_route_guard(browser)' "$ROOT/scripts/browser-daemon.py")" -eq 2 ]
+}

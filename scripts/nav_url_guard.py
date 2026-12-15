@@ -4,9 +4,11 @@
 Solo https hacia destinos públicos: sin file://, sin credenciales embebidas,
 sin localhost, IP privadas/loopback/link-local ni nombres que resuelvan a ellas.
 
-Límites conocidos: un nombre que no resuelve en el momento de validar se
-acepta (fallar cerrado impediría arrancar sin red), por lo que un cambio de
-DNS posterior (rebinding) o una redirección no se detectan aquí.
+Dos modos: la validación de configuración al arrancar es tolerante con
+nombres que no resuelven (sin red no se podría arrancar); la guarda de
+navegación (`install_route_guard`) es estricta y falla cerrado: cada petición
+de navegación del navegador, incluidas las redirecciones, se valida y un DNS
+no verificable la bloquea.
 """
 import ipaddress
 import socket
@@ -27,8 +29,11 @@ def _check_ip(addr):
         raise ValueError(f"destino no público: {addr}")
 
 
-def validate_nav_url(url):
-    """Devuelve url si es https hacia un host público; ValueError si no."""
+def validate_nav_url(url, strict=False):
+    """Devuelve url si es https hacia un host público; ValueError si no.
+
+    strict=True: un host que no resuelve se rechaza (fail-closed).
+    """
     if not isinstance(url, str):
         raise ValueError("URL no es texto")
     parts = urlsplit(url.strip())
@@ -47,12 +52,33 @@ def validate_nav_url(url):
         try:
             infos = socket.getaddrinfo(host, None)
         except OSError:
-            return url  # no resoluble aquí: el navegador fallará solo
+            if strict:
+                raise ValueError(f"DNS no verificable: {host}")
+            return url  # arranque sin red: el navegador fallará solo
         for info in infos:
             _check_ip(info[4][0].split("%")[0])
     else:
         _check_ip(host)
     return url
+
+
+def route_handler(route):
+    """Handler Playwright: valida cada navegación (y redirección) en el navegador."""
+    request = route.request
+    try:
+        if request.is_navigation_request():
+            scheme = urlsplit(request.url).scheme.lower()
+            if scheme not in ("about", "blob", "data"):
+                validate_nav_url(request.url, strict=True)
+    except ValueError:
+        route.abort("blockedbyclient")
+        return
+    route.continue_()
+
+
+def install_route_guard(context):
+    """Instala la guarda en un BrowserContext; cubre todas las páginas."""
+    context.route("**/*", route_handler)
 
 
 def resolve_nav_urls(cfg):
