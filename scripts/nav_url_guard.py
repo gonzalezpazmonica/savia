@@ -87,6 +87,41 @@ def _bridge_page(dest):
     )
 
 
+def _csp_blocks_inline_script(header, body):
+    """True si alguna CSP (cabecera o <meta>) puede impedir un script inline.
+
+    Conservador: ante una política que no se sabe interpretar, bloquea. Una
+    política deja pasar el script inline solo si la directiva efectiva
+    (script-src-elem, script-src o default-src) no existe, o contiene
+    'unsafe-inline' sin nonce, hash ni 'strict-dynamic' (que lo anulan).
+    """
+    policies = []
+    if header:
+        policies += str(header).split(",")
+    for tag in re.findall(rb"<meta\b[^>]*>", body or b"", re.I):
+        if not re.search(rb"http-equiv\s*=\s*[\"']?content-security-policy(?!-report)", tag, re.I):
+            continue
+        m = re.search(rb"content\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", tag, re.I)
+        if not m:
+            return True
+        policies.append((m.group(1) or m.group(2)).decode("utf-8", "replace"))
+    for pol in policies:
+        dirs = {}
+        for part in pol.split(";"):
+            toks = part.split()
+            if toks:
+                dirs.setdefault(toks[0].lower(), [t.lower() for t in toks[1:]])
+        for name in ("script-src-elem", "script-src", "default-src"):
+            if name in dirs:
+                src = dirs[name]
+                if "'unsafe-inline'" not in src or "'strict-dynamic'" in src or any(
+                    t.startswith(("'nonce-", "'sha256-", "'sha384-", "'sha512-")) for t in src
+                ):
+                    return True
+                break
+    return False
+
+
 def route_handler(route):
     """Handler Playwright: ningún salto de una redirección conecta sin validarse.
 
@@ -166,9 +201,7 @@ def route_handler(route):
             # El script inline que fija la URL lo bloquearía una CSP (cabecera
             # o <meta>): la URL final seguiría siendo la original. Fail-closed.
             raw = response.body()
-            if rh.get("content-security-policy") or re.search(
-                rb"http-equiv\s*=\s*[\"']?content-security-policy", raw, re.I
-            ):
+            if _csp_blocks_inline_script(rh.get("content-security-policy"), raw):
                 raise ValueError("redirección 307/308 con CSP: no se puede fijar la URL destino")
             dest = urlsplit(cur)
             rel = dest.path or "/"
