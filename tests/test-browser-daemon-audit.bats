@@ -396,7 +396,7 @@ print('OK' if m.response_handler(Resp()) else 'BLOQUEADA')"
   [ "$output" = "0" ]
   run grep -ci "rebinding" "$ROOT/scripts/nav_url_guard.py"
   [ "$output" -ge 1 ]
-  run grep -c "residuo" "$ROOT/scripts/nav_url_guard.py"
+  run grep -ci "residuo" "$ROOT/scripts/nav_url_guard.py"
   [ "$output" -ge 1 ]
 }
 

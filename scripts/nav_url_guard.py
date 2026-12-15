@@ -96,13 +96,19 @@ def route_handler(route):
 
 
 def response_handler(response):
-    """Verifica la IP realmente usada por Chromium (cierra la carrera DNS).
+    """Segunda comprobación: si Chromium conoce la IP de conexión, debe ser pública.
 
-    `route_handler` resuelve el host por su cuenta y Chromium lo vuelve a
-    resolver: una segunda respuesta DNS podría apuntar a una IP privada.
-    Aquí se comprueba `server_addr()` de la conexión real; si no es pública
-    (o no se puede conocer), la página se vacía y la respuesta no se entrega.
-    Devuelve True si la respuesta es aceptable.
+    Las navegaciones se entregan con `route.fulfill`, así que no tienen
+    conexión propia de Chromium y `server_addr()` es None: ese caso se acepta
+    (el destino ya lo validó `route_handler`); tratarlo como fallo dejaba
+    toda navegación en about:blank. Si la IP sí se conoce y no es pública,
+    la página se vacía. Devuelve True si la respuesta es aceptable.
+
+    Residuo conocido (DNS rebinding): `route_handler` resuelve el host con
+    getaddrinfo y `route.fetch` lo vuelve a resolver en el cliente HTTP de
+    Playwright sin que se compruebe esa IP. Un DNS que cambie entre las dos
+    resoluciones puede alcanzar un destino privado. No está cerrado; cerrarlo
+    exige fijar la IP validada en la conexión y queda como decisión pendiente.
     """
     try:
         request = response.request
@@ -112,7 +118,7 @@ def response_handler(response):
             return True
         addr = response.server_addr()
         if not addr or not addr.get("ipAddress"):
-            raise ValueError("IP de conexión desconocida")
+            return True
         _check_ip(str(addr["ipAddress"]).strip("[]").split("%")[0])
         return True
     except Exception:  # fail-closed: cualquier duda bloquea
