@@ -194,6 +194,38 @@ remote_files() {
   [[ "$output" != *notas/k.md* ]]
 }
 
+@test "P1-6 sync: sin privacy-check-company.sh el gate falla cerrado y no se publica nada" {
+  company_repo
+  member alice
+  local hdr="-----BEGIN"
+  git -C "$TMPDIR_TEST/clone-alice" branch user/alice origin/user/alice 2>/dev/null || true
+  local wt="$TMPDIR_TEST/wt-alice"
+  git -C "$TMPDIR_TEST/clone-alice" worktree add -q "$wt" user/alice
+  mkdir -p "$wt/notas"
+  printf '%s RSA PRIVATE KEY-----\n' "$hdr" > "$wt/notas/k.md"
+  git -C "$wt" add notas/k.md
+  git -C "$wt" commit -q -m "nota local"
+  git -C "$TMPDIR_TEST/clone-alice" worktree remove --force "$wt"
+  cp -r "$REPO_ROOT/scripts" "$TMPDIR_TEST/scripts-sin-checker"
+  rm -f "$TMPDIR_TEST/scripts-sin-checker/privacy-check-company.sh"
+  HOME="$TMPDIR_TEST/home-alice" run bash "$TMPDIR_TEST/scripts-sin-checker/company-repo.sh" sync
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Sync complete"* ]]
+  run remote_files user/alice
+  [[ "$output" != *notas/k.md* ]]
+}
+
+@test "P2-7 sync: sin savia-branch.sh la entrega de mensajes no se omite en silencio" {
+  company_repo
+  member alice
+  cp -r "$REPO_ROOT/scripts" "$TMPDIR_TEST/scripts-sin-branch"
+  rm -f "$TMPDIR_TEST/scripts-sin-branch/savia-branch.sh"
+  HOME="$TMPDIR_TEST/home-alice" run bash "$TMPDIR_TEST/scripts-sin-branch/company-repo.sh" sync
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Sync complete"* ]]
+  [[ "$output" == *"savia-branch.sh"* ]]
+}
+
 # ── P1-5: un error del motor de detección no es «sin coincidencias» ──
 
 @test "P1-5 privacy --stdin: grep que falla (rc 2) bloquea en vez de pasar" {
