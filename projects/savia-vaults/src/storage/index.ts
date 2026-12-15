@@ -4,7 +4,7 @@ import * as crypto from 'node:crypto';
 import { simpleGit } from 'simple-git';
 import YAML from 'yaml';
 import type { VaultConfig, Note, Receipt, VaultStats, CommitEntry, Frontmatter } from '../types.js';
-import { signContent, VaultSecurity } from '../security/index.js';
+import { signContent, VaultSecurity, SecurityError } from '../security/index.js';
 import { fileClassification, fileOutOfLevel, fileVerdict, isMarkdown, parseClassification, verdictOf } from './note-level.js';
 
 /** Nota ausente, fuera de nivel o en cuarentena: una sola causa visible para no revelar existencia (SE-485 R3). */
@@ -89,7 +89,21 @@ export class VaultStorage {
     if (existing === 'out-of-level') throw new Error('POLICY_DENIED: en esa ruta hay una nota de nivel superior al de la cúpula');
     const dir = path.dirname(fullPath);
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(fullPath, content);
+    // Sin O_TRUNC ni escritura hasta verificar: la ruta no puede haber pasado a symlink ni a otro inodo tras el open.
+    // Nota nueva: O_EXCL impide seguir un symlink creado en medio; existente: O_WRONLY y verificación posterior.
+    const exists = fs.lstatSync(fullPath, { throwIfNoEntry: false }) !== undefined;
+    const fd = fs.openSync(fullPath, exists ? fs.constants.O_WRONLY : fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o666);
+    try {
+      const after = fs.lstatSync(fullPath);
+      const opened = fs.fstatSync(fd);
+      if (after.isSymbolicLink() || after.ino !== opened.ino || after.dev !== opened.dev) {
+        throw new SecurityError('PATH_OUTSIDE_DOME: la ruta cambió durante la escritura');
+      }
+      fs.ftruncateSync(fd, 0);
+      fs.writeSync(fd, content);
+    } finally {
+      fs.closeSync(fd);
+    }
 
     const hash = crypto.createHash('sha256').update(content).digest('hex');
     const signature = signContent(content);

@@ -15,6 +15,19 @@ const LOCK_FILE = 'sync.lock';
 const LOCK_STALE_MS = 10 * 60 * 1000;
 const SKIP_DIRS = new Set(['node_modules']);
 
+/** Lee un fichero y descarta si la ruta pasó a symlink o a otro inodo tras abrirlo (carrera). */
+function readConfined(file: string): Buffer | null {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY);
+  try {
+    const after = fs.lstatSync(file);
+    const opened = fs.fstatSync(fd);
+    if (after.isSymbolicLink() || after.ino !== opened.ino || after.dev !== opened.dev) return null;
+    return fs.readFileSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 export interface IndexableFile { path: string; mtimeMs: number; size: number }
 
 export function listIndexable(vaultPath: string): IndexableFile[] {
@@ -23,8 +36,10 @@ export function listIndexable(vaultPath: string): IndexableFile[] {
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(path.join(vaultPath, rel), { withFileTypes: true });
-    } catch {
-      return;
+    } catch (err) {
+      // Un fallo de lectura no puede parecer «el directorio está vacío»: purgaría los documentos activos.
+      if (rel === '' && (err as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw err;
     }
     for (const e of entries) {
       if (e.name.startsWith('.')) continue;
@@ -236,7 +251,8 @@ export class RagIndexer {
           else report.docs.unchanged++;
           continue;
         }
-        const buf = fs.readFileSync(path.join(this.o.vaultPath, f.path));
+        const buf = readConfined(path.join(this.o.vaultPath, f.path));
+        if (!buf) { report.docs.skipped++; continue; }
         const hash = sha256(buf);
         const raw = buf.toString('utf-8');
         // R2: clasificación explícita no interpretable ⇒ cuarentena (no se indexa en ninguna cúpula).
