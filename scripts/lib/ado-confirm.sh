@@ -7,12 +7,25 @@
 # ni con un PTY simulado ni escribiendo ficheros. El nonce se renueva por operación pendiente y la
 # aprobación se consume (un solo uso, caduca en ADO_APPROVAL_TTL, 900 s): no es reutilizable.
 # Sin clave pública registrada, ninguna escritura puede aprobarse (falla cerrado).
-# LÍMITE CONOCIDO: un agente con el mismo usuario podría sustituir la clave pública por la suya;
-# esto exige que la persona custodie ~/.savia/ado-approver (o AZDEVOPS_APPROVER_DIR) fuera del agente.
+# LÍMITE CONOCIDO: la garantía es DISUASIÓN ante un agente que sigue los guiones, no una barrera
+# frente a un proceso hostil del mismo usuario del sistema: ese puede escribir en ~/.savia/ado-approver
+# (sustituir la clave pública), o ejecutar `ado-approve.sh --init` bajo un PTY si aún no hay clave.
+# Por eso la persona hace --init ella misma, una vez, y custodia ese directorio fuera del agente.
+# El directorio del aprobador no se lee del entorno (ver ado_approver_dir).
 # Los campos de la operación se unen con espacios: dos operaciones con espacios en la ruta pueden colisionar.
+# La operación debe ser de UNA línea: las multilínea se rechazan con error explícito.
 
 ado_approval_dir() { printf '%s' "${AZDEVOPS_APPROVAL_DIR:-${HOME:-/tmp}/.savia/ado-approvals}"; }
-ado_approver_dir() { printf '%s' "${AZDEVOPS_APPROVER_DIR:-${HOME:-/tmp}/.savia/ado-approver}"; }
+# El directorio del aprobador NO se toma del entorno ni de $HOME (un agente los controla): sale
+# de la base de datos de usuarios. Única excepción: bajo bats (BATS_TEST_TMPDIR definido) se
+# acepta AZDEVOPS_APPROVER_DIR si está dentro de ese directorio temporal. Es una barrera contra
+# el desvío accidental o por guion, no contra un proceso del mismo usuario que imite bats.
+ado_approver_dir() {
+  local o="${AZDEVOPS_APPROVER_DIR:-}" t="${BATS_TEST_TMPDIR:-}" h
+  if [[ -n "$o" && -n "$t" && "$o" == "$t"/* && "$o" != *..* ]]; then printf '%s' "$o"; return; fi
+  h="$(python3 -c 'import os,pwd; print(pwd.getpwuid(os.getuid()).pw_dir)' 2>/dev/null)" || h=""
+  printf '%s' "${h:-/nonexistent}/.savia/ado-approver"
+}
 
 ado_confirm_token() {
   python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])' "$1"
@@ -49,6 +62,10 @@ PY
 
 ado_confirm_gate() {
   local op="$1" tok dir
+  if [[ "$op" == *$'\n'* ]]; then
+    echo "Error: la operación debe ser de una sola línea para poder mostrarla y aprobarla; reformula el valor (sin saltos de línea o compactado)." >&2
+    return 1
+  fi
   tok="$(ado_confirm_token "$op")" || { echo "Error: no se pudo calcular el identificador de la operación" >&2; return 1; }
   [[ -n "$tok" ]] || return 1
   dir="$(ado_approval_dir)"
