@@ -194,11 +194,12 @@ FINDING='[{"RuleID":"aws-key","File":"src/a.py","StartLine":7,"Commit":"abcdef12
   grep -qxF -- "--log-opts=$S2..$S1" "$GL_ARGS"
 }
 
-@test "gate: solo se lee el primer par de refs de stdin" {
+@test "gate: se leen todos los pares de refs de stdin (auditoría: antes solo el primero)" {
   mk_gate; with_gitleaks
   run env PATH="$TMPDIR_247/safebin" bash "$SB/scripts/pre-push-security-gate.sh" < <(printf 'r %s r %s\nr %s r %s\n' "$S1" "$S2" "$S2" "$S1")
   [ "$status" -eq 0 ]
-  grep -qxF -- "--log-opts=$S2..$S1" "$GL_ARGS"
+  # el gitleaks simulado conserva los argumentos de la ÚLTIMA invocación: la segunda ref
+  grep -qxF -- "--log-opts=$S1..$S2" "$GL_ARGS"
 }
 
 @test "gate: gitleaks recibe --source del repo, formato json, --exit-code 1 y --no-banner" {
