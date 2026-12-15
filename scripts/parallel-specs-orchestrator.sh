@@ -246,7 +246,10 @@ spawn_worker() {
     if [[ -x "${ROOT}/scripts/parallel-specs-db-sandbox.sh" ]]; then
       db_out=$(bash "${ROOT}/scripts/parallel-specs-db-sandbox.sh" init "${worktree_name}" 2>/dev/null)
       db_rc=$?
-      db_line=$(printf '%s\n' "${db_out}" | grep -m1 '^DATABASE_URL=' || true)
+      db_line=""
+      while IFS= read -r db_l; do
+        if [[ "${db_l}" == DATABASE_URL=* ]]; then db_line="${db_l}"; break; fi
+      done <<< "${db_out}"
       if [[ "${db_rc}" -ne 0 || -z "${db_line}" ]]; then
         echo "ERROR: DB sandbox init failed for ${worktree_name} (rc=${db_rc}); worker aborted" >> "${log_file}"
         exit 70
