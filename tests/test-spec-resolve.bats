@@ -97,3 +97,28 @@ make_spec() {
   run grep -c 'scripts/spec-resolve.sh' .github/workflows/ci.yml
   [ "$output" -ge 1 ]
 }
+
+@test "AUD6 P2: --reference rejects a symlink named after the ID" {
+  printf '%s\n' 'outside' > "$BATS_TEST_TMPDIR/otro.md"
+  ln -s "$BATS_TEST_TMPDIR/otro.md" "$ROOT/docs/propuestas/SE-999-alias.md"
+  run bash "$SCRIPT" --root "$ROOT" --id SE-999 --reference docs/propuestas/SE-999-alias.md
+  [ "$status" -eq 2 ]
+  [[ "$output" == INVALID_REFERENCE:* ]]
+}
+
+@test "AUD6 P2: --reference rejects a symlinked directory escaping the root" {
+  mkdir -p "$BATS_TEST_TMPDIR/fuera"
+  printf '%s\n' '---' 'status: IMPLEMENTED' '---' > "$BATS_TEST_TMPDIR/fuera/SE-999-x.md"
+  rmdir "$ROOT/docs/specs"
+  ln -s "$BATS_TEST_TMPDIR/fuera" "$ROOT/docs/specs"
+  run bash "$SCRIPT" --root "$ROOT" --id SE-999 --reference docs/specs/SE-999-x.md
+  [ "$status" -eq 2 ]
+  [[ "$output" == INVALID_REFERENCE:* ]]
+}
+
+@test "AUD6 P2: --reference still accepts a regular file" {
+  make_spec "$ROOT/docs/propuestas/SE-999-ok.md"
+  run bash "$SCRIPT" --root "$ROOT" --id SE-999 --reference docs/propuestas/SE-999-ok.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "$ROOT/docs/propuestas/SE-999-ok.md" ]
+}

@@ -119,7 +119,7 @@ teardown() {
 @test "--dry-run does not modify spec file" {
   local before_hash
   before_hash=$(sha256sum "$TMPDIR_SL/SE-TEST.md" | awk '{print $1}')
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status IMPLEMENTED --dry-run
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status REJECTED --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" == *"DRY-RUN"* ]]
   local after_hash
@@ -128,10 +128,10 @@ teardown() {
 }
 
 @test "--dry-run shows status transition" {
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status IMPLEMENTED --dry-run
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status REJECTED --dry-run
   [ "$status" -eq 0 ]
   [[ "$output" == *"PROPOSED"* ]]
-  [[ "$output" == *"IMPLEMENTED"* ]]
+  [[ "$output" == *"REJECTED"* ]]
 }
 
 @test "--dry-run shows note in log entry" {
@@ -143,17 +143,19 @@ teardown() {
 # ── Canonical status accepted ──────────────────────────────────────────────
 
 @test "PROPOSED is canonical (dry-run)" {
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status PROPOSED --dry-run
+  printf -- '---\nspec_id: SE-9020\nstatus: IDEA\n---\n' > "$TMPDIR_SL/SE-IDEA.md"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-IDEA.md" --status PROPOSED --dry-run
   [ "$status" -eq 0 ]
 }
 
 @test "APPROVED is canonical (dry-run)" {
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --dry-run
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approved-by "Persona" --dry-run
   [ "$status" -eq 0 ]
 }
 
 @test "IMPLEMENTED is canonical (dry-run)" {
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status IMPLEMENTED --dry-run
+  printf -- '---\nspec_id: SE-9021\nstatus: APPROVED\n---\n' > "$TMPDIR_SL/SE-APPR.md"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-APPR.md" --status IMPLEMENTED --dry-run
   [ "$status" -eq 0 ]
 }
 
@@ -219,14 +221,14 @@ status: PROPOSED
 priority: P3
 ---
 EOF
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-FULL.md" --status APPROVED --note "BATS smoke test"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-FULL.md" --status APPROVED --approved-by "Persona" --note "BATS smoke test"
   [ "$status" -eq 0 ]
   run grep -E '^status: APPROVED' "$TMPDIR_SL/SE-FULL.md"
   [ "$status" -eq 0 ]
 }
 
 @test "SE-500: real transition writes a LOG.d fragment and leaves LOG.md untouched" {
-  printf -- '---\nspec_id: SE-9003\ntitle: "Log test"\nstatus: PROPOSED\n---\n' > "$TMPDIR_SL/SE-LOG.md"
+  printf -- '---\nspec_id: SE-9003\ntitle: "Log test"\nstatus: APPROVED\n---\n' > "$TMPDIR_SL/SE-LOG.md"
   printf '# Specs Lifecycle Log\n\n## 2026-01-01 SE-1 PROPOSED\n' > "$LOG_FILE_OVERRIDE"
   before=$(sha256sum "$LOG_FILE_OVERRIDE")
   run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-LOG.md" --status IMPLEMENTED --note "LOG smoke" --no-timeline
@@ -240,8 +242,8 @@ EOF
 }
 
 @test "SE-500: two transitions produce two independent fragments" {
-  printf -- '---\nspec_id: SE-9004\nstatus: PROPOSED\n---\n' > "$TMPDIR_SL/SE-FIRST.md"
-  printf -- '---\nspec_id: SE-9005\nstatus: PROPOSED\n---\n' > "$TMPDIR_SL/SE-SECOND.md"
+  printf -- '---\nspec_id: SE-9004\nstatus: APPROVED\n---\n' > "$TMPDIR_SL/SE-FIRST.md"
+  printf -- '---\nspec_id: SE-9005\nstatus: APPROVED\n---\n' > "$TMPDIR_SL/SE-SECOND.md"
   bash "$SCRIPT" --spec "$TMPDIR_SL/SE-FIRST.md" --status IMPLEMENTED --note "First" --no-timeline
   bash "$SCRIPT" --spec "$TMPDIR_SL/SE-SECOND.md" --status IMPLEMENTED --note "Second" --no-timeline
   [ -f "$TMPDIR_SL/LOG.d/SE-9004-IMPLEMENTED.md" ]
@@ -264,7 +266,7 @@ EOF
   printf -- '---\nspec_id: SPEC-9100\nstatus: PROPOSED\n---\n' > "$TMPDIR_SL/SPEC-9100.md"
   printf '# Specs Lifecycle Log\n\n## 2026-01-01 SE-1 PROPOSED\n' > "$LOG_FILE_OVERRIDE"
   before=$(sha256sum "$LOG_FILE_OVERRIDE")
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SPEC-9100.md" --status APPROVED --no-timeline
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SPEC-9100.md" --status APPROVED --approved-by "Persona" --no-timeline
   [ "$status" -eq 0 ]
   [[ "$output" == *"SPEC-9100"*"SE-500"* ]]
   grep -q '^status: APPROVED' "$TMPDIR_SL/SPEC-9100.md"
@@ -284,8 +286,78 @@ EOF
   iso="$TMPDIR_SL/iso"; mkdir -p "$iso"
   printf -- '---\nspec_id: SE-9101\nstatus: PROPOSED\n---\n' > "$TMPDIR_SL/SE-9101.md"
   real_before=$(ls -A "$REPO_ROOT/docs/propuestas/LOG.d" | sha256sum)
-  LOG_FILE_OVERRIDE="$iso/LOG.md" run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-9101.md" --status APPROVED --no-timeline
+  LOG_FILE_OVERRIDE="$iso/LOG.md" run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-9101.md" --status APPROVED --approved-by "Persona" --no-timeline
   [ "$status" -eq 0 ]
   [ -f "$iso/LOG.d/SE-9101-APPROVED.md" ]
   [ "$(ls -A "$REPO_ROOT/docs/propuestas/LOG.d" | sha256sum)" = "$real_before" ]
+}
+
+# ── Auditoría 6 (spec-ciclo-vida): transiciones, frontmatter y status ──────
+
+@test "AUD6 P1: PROPOSED -> IMPLEMENTED is rejected and leaves spec and log untouched" {
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status IMPLEMENTED --no-timeline
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no permitida"* ]]
+  grep -q '^status: PROPOSED' "$TMPDIR_SL/SE-TEST.md"
+  [ ! -e "$TMPDIR_SL/LOG.d/SE-9001-IMPLEMENTED.md" ]
+}
+
+@test "AUD6 P1: PROPOSED -> APPROVED without --approved-by is rejected" {
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --no-timeline
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"--approved-by"* ]]
+  grep -q '^status: PROPOSED' "$TMPDIR_SL/SE-TEST.md"
+  [ ! -e "$TMPDIR_SL/LOG.d/SE-9001-APPROVED.md" ]
+}
+
+@test "AUD6 P1: --approved-by with an agent identity is rejected (Rule 8)" {
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approved-by "Claude" --no-timeline
+  [ "$status" -eq 1 ]
+  grep -q '^status: PROPOSED' "$TMPDIR_SL/SE-TEST.md"
+}
+
+@test "AUD6 P1: PROPOSED -> APPROVED -> IMPLEMENTED works and records the approver" {
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approved-by "Persona Revisora" --no-timeline
+  [ "$status" -eq 0 ]
+  grep -q '^status: APPROVED' "$TMPDIR_SL/SE-TEST.md"
+  grep -q 'Persona Revisora' "$TMPDIR_SL/LOG.d/SE-9001-APPROVED.md"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status IMPLEMENTED --no-timeline
+  [ "$status" -eq 0 ]
+  grep -q '^status: IMPLEMENTED' "$TMPDIR_SL/SE-TEST.md"
+}
+
+@test "AUD6 P1: terminal state RETIRED accepts no transition" {
+  printf -- '---\nspec_id: SE-9010\nstatus: RETIRED\n---\n' > "$TMPDIR_SL/SE-RET.md"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-RET.md" --status PROPOSED --no-timeline
+  [ "$status" -eq 1 ]
+  grep -q '^status: RETIRED' "$TMPDIR_SL/SE-RET.md"
+}
+
+@test "AUD6 P1: same-state transition is rejected" {
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status PROPOSED --no-timeline
+  [ "$status" -eq 1 ]
+}
+
+@test "AUD6 P2: unclosed frontmatter is rejected, spec and log untouched" {
+  printf -- '---\nspec_id: SE-9011\nstatus: PROPOSED\n# sin cierre\n' > "$TMPDIR_SL/SE-OPEN.md"
+  cp "$TMPDIR_SL/SE-OPEN.md" "$TMPDIR_SL/SE-OPEN.orig"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-OPEN.md" --status APPROVED --approved-by "Persona" --no-timeline
+  [ "$status" -eq 1 ]
+  cmp "$TMPDIR_SL/SE-OPEN.md" "$TMPDIR_SL/SE-OPEN.orig"
+  [ ! -e "$TMPDIR_SL/LOG.d/SE-9011-APPROVED.md" ]
+}
+
+@test "AUD6 P2: missing status: fails without writing a LOG.d fragment" {
+  printf -- '---\nspec_id: SE-9012\ntitle: "x"\n---\n# body\n' > "$TMPDIR_SL/SE-NOSTAT.md"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-NOSTAT.md" --status APPROVED --approved-by "Persona" --no-timeline
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"Updated"* ]]
+  [ ! -e "$TMPDIR_SL/LOG.d/SE-9012-APPROVED.md" ]
+  ! grep -q '^status:' "$TMPDIR_SL/SE-NOSTAT.md"
+}
+
+@test "AUD6 P2: duplicate status: lines are rejected" {
+  printf -- '---\nspec_id: SE-9013\nstatus: PROPOSED\nstatus: IMPLEMENTED\n---\n' > "$TMPDIR_SL/SE-DUP.md"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-DUP.md" --status APPROVED --approved-by "Persona" --no-timeline
+  [ "$status" -eq 1 ]
 }
