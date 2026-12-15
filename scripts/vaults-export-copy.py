@@ -20,7 +20,16 @@ def read_nofollow(root, rel):
     parts = [p for p in rel.split("/") if p]
     if not parts or any(p in (".", "..") for p in parts):
         raise OSError("ruta no válida")
-    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    # La raíz tampoco puede ser un enlace: se abre su padre (ruta de confianza, resuelta
+    # por la configuración) y la raíz desde él con O_NOFOLLOW.
+    parent, base = os.path.split(root.rstrip("/"))
+    if not base or base in (".", ".."):
+        raise OSError("raíz no válida")
+    pfd = os.open(parent or ".", os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fd = os.open(base, flags_dir, dir_fd=pfd)
+    finally:
+        os.close(pfd)
     try:
         for part in parts[:-1]:
             nxt = os.open(part, flags_dir, dir_fd=fd)

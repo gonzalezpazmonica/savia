@@ -94,6 +94,30 @@ EOF
   ! grep -rq "fuera de la cupula" "$T/out"
 }
 
+@test "vaults-export: raíz de la cúpula sustituida por enlace tras el find no exporta el destino externo" {
+  mk_vault_tree
+  mkdir -p "$T/ext"
+  printf -- '---\nconfidentiality: N1\n---\nfuera de la cupula\n' > "$T/ext/x.md"
+  # La propia raíz v pasó a ser enlace tras el find: solo abrirla sin seguir enlaces lo detecta.
+  mv "$T/r/v" "$T/r/v.orig"
+  ln -s "$T/ext" "$T/r/v"
+  mkdir -p "$T/shim"
+  REALFIND="$(command -v find)"
+  cat > "$T/shim/find" <<EOF
+#!/usr/bin/env bash
+if [[ " \$* " == *" -type f "* ]]; then
+  "$REALFIND" "\$@"
+  printf '%s\0' "$T/r/v/x.md"
+else
+  exec "$REALFIND" "\$@"
+fi
+EOF
+  chmod +x "$T/shim/find"
+  PATH="$T/shim:$PATH" run bash "$T/r/scripts/vaults-export.sh" --vault v1 --output "$T/out"
+  [ ! -e "$T/out/x.md" ]
+  ! grep -rq "fuera de la cupula" "$T/out" 2>/dev/null
+}
+
 @test "vaults-export: un fichero no regular (FIFO) se filtra sin bloquear" {
   mk_vault_tree
   mkfifo "$T/r/v/tuberia.md"
