@@ -120,14 +120,8 @@ def read_json(path, schema_name):
     return OK, data
 
 
-def read_jsonl(path, schema_name):
-    """(estado, [registros válidos], [motivos de líneas rechazadas]).
-
-    Las líneas ilegibles no se descartan en silencio: se devuelven sus motivos.
-    """
-    estado, raw = _read_bytes_checked(path, 256 * 1024 * 1024)
-    if estado != OK:
-        return estado, [], ([raw] if estado == FALLIDA else [])
+def parse_jsonl(raw, schema_name):
+    """(registros válidos, motivos de líneas rechazadas) de unos bytes ya leídos."""
     sch = schema.load_schema(schema_name)
     records, rejected = [], []
     for n, line in enumerate(raw.split(b"\n"), 1):
@@ -146,7 +140,25 @@ def read_jsonl(path, schema_name):
             rejected.append("línea %d: %s" % (n, errors[0]))
             continue
         records.append(rec)
-    return OK, records, rejected
+    return records, rejected
+
+
+def read_jsonl_snapshot(path, schema_name):
+    """(estado, registros, rechazadas, bytes): una sola lectura; todo se deriva de esos bytes."""
+    estado, raw = _read_bytes_checked(path, 256 * 1024 * 1024)
+    if estado != OK:
+        return estado, [], ([raw] if estado == FALLIDA else []), b""
+    records, rejected = parse_jsonl(raw, schema_name)
+    return OK, records, rejected, raw
+
+
+def read_jsonl(path, schema_name):
+    """(estado, [registros válidos], [motivos de líneas rechazadas]).
+
+    Las líneas ilegibles no se descartan en silencio: se devuelven sus motivos.
+    """
+    estado, records, rejected, _ = read_jsonl_snapshot(path, schema_name)
+    return estado, records, rejected
 
 
 def _lock(root, timeout=10.0, name=".lock", ocupado="otro proceso de Pulse tiene el cerrojo; no se ha escrito nada",

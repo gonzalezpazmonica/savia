@@ -5,7 +5,6 @@ ilegible es «sin señales».
 """
 import datetime as dt
 import json
-import os
 
 from . import backup, catalogo, events, nocturna, store
 
@@ -28,7 +27,7 @@ def _hace(delta):
     return "%d h %d min" % (h, m) if m else "%d h" % h
 
 
-def _rechazo_sin_superar(root, rechazadas, env):
+def _rechazo_sin_superar(raw, rechazadas, env):
     """True si hay una línea rechazada posterior a la última comprobación válida de esta configuración.
 
     Una línea ilegible puede ser una comprobación truncada: hasta que una válida de la misma
@@ -39,9 +38,8 @@ def _rechazo_sin_superar(root, rechazadas, env):
     try:
         cfg = nocturna.configuracion(env)
         cid = nocturna.config_id(cfg) if cfg is not None else None
-        with open(os.path.join(root, events.EVENTS), "rb") as fh:
-            lineas = fh.read().split(b"\n")
-    except (store.EntradaInvalida, OSError):
+        lineas = raw.split(b"\n")  # los mismos bytes que produjeron `rechazadas`
+    except store.EntradaInvalida:
         return True
     try:
         malas = [int(r.split(":")[0].replace("línea ", "")) for r in rechazadas]
@@ -107,7 +105,7 @@ def collect(root, ahora=None, env=None):
                         "duracion_s": lat.get("duracion_s"), "fuentes_vencidas": lat["fuentes_vencidas"]}
     else:
         out["pulse"] = {"estado": "sin_senales", "desde": None, "motivo": lat if est == store.FALLIDA else "no hay latido"}
-    est_l, evs, rechazadas = events.read_ledger(root)
+    est_l, evs, rechazadas, raw = events.read_ledger_snapshot(root)
     out["ledger"] = est_l
     jobs, fin_hoy = [], {"ok": 0, "fallo": 0, "interrumpido": 0}
     if est_l == store.OK:
@@ -137,7 +135,7 @@ def collect(root, ahora=None, env=None):
     cat, ult = catalogo.estado(evs) if est_l == store.OK else ("sin_datos", None)
     out["catalogo"] = {"estado": cat, "agentes": ult["agentes"] if cat == "con_deriva" else []}
     out["nocturna"] = _nocturna(evs if est_l == store.OK else None, ahora, env,
-                                est_l == store.OK and (_rechazo_sin_superar(root, rechazadas, env) or store.cola_incompleta(root, events.EVENTS)))
+                                est_l == store.OK and (_rechazo_sin_superar(raw, rechazadas, env) or (len(raw) > 0 and not raw.endswith(b"\n"))))
     out["trabajos"], out["terminados_hoy"] = jobs, fin_hoy
     est_p = backup.estado_peticiones(root)
     out["peticiones"] = est_p

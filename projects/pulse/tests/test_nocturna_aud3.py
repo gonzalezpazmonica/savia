@@ -96,6 +96,29 @@ class H3EscrituraParcial(NocturnaBase):
         self.assertNotEqual(d["nocturna"]["estado"], "verde")
         self.assertEqual(d["nocturna"]["estado"], "ledger_incompleto")
 
+    def test_rojo_anadido_entre_lecturas_no_deja_ver_el_verde_anterior(self):
+        """Revisión 5: una comprobación roja que entra tras leer el ledger no puede hacer que la
+        línea rota parezca superada mientras los eventos son el snapshot anterior (verde)."""
+        self.verde()
+        with self._media_escritura(True):
+            with self.assertRaises(OSError):
+                self.rojo(dias=1)
+        from pulse import events
+        events.job_start(self.root, "ajeno")
+        real = store._read_bytes_checked
+        hecho = []
+
+        def leer_y_luego_rojo(path, limit):
+            r = real(path, limit)
+            if path.endswith(events.EVENTS) and not hecho:
+                hecho.append(1)
+                self.rojo(dias=1)  # otro proceso añade un rojo completo justo después de la lectura
+            return r
+        with mock.patch("pulse.store._read_bytes_checked", side_effect=leer_y_luego_rojo):
+            d = status.collect(self.root, ahora=T0 + dt.timedelta(days=1), env=ENV)
+        self.assertTrue(hecho)
+        self.assertNotEqual(d["nocturna"]["estado"], "verde")
+
 
 class H4LecturaFallidaDePeticiones(NocturnaBase):
     def _rota(self):

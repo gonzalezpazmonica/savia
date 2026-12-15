@@ -63,6 +63,11 @@ def read_ledger(root):
     return store.read_jsonl(root + "/" + EVENTS, "evento")
 
 
+def read_ledger_snapshot(root):
+    """(estado, eventos, rechazadas, bytes) de una única lectura coherente."""
+    return store.read_jsonl_snapshot(root + "/" + EVENTS, "evento")
+
+
 def _jobs(events):
     """Estado por trabajo derivado solo del ledger: {job_id: {...}}."""
     jobs = {}
