@@ -3,7 +3,7 @@
 # Cubre: vaults-backup-cron.sh (cúpula requerida ausente, verify NONE),
 # backup.sh (HTTP 5xx en WebDAV, pipeline tar|openssl parcial),
 # memory-backup-pm.sh (pipeline parcial, restore sin manifiesto).
-# Ref: /home/monica/.savia/intensivo/runs/codex-audit-backups-cron/ultimo.md
+# Ref: auditoría externa aud4 (backups/cron), hallazgos P1-1..P1-4 y P2-1.
 
 setup() {
   cd "$BATS_TEST_DIRNAME/.."
