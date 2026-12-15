@@ -436,7 +436,7 @@ sanitize_package() {
   # paquete esté limpio. Códigos: 1 = secreto hallado; 2 = escaneo no completado.
   local hits rc_find rc_xargs
   hits=$(find "$pkg" -path "$pkg/05-qa/tests" -prune -o -type f -print0 2>/dev/null \
-    | xargs -0 -r grep -alE "$secret_re" 2>/dev/null; \
+    | xargs -0 -r bash -c 'grep -alE "$0" "$@"; rc=$?; [[ $rc -le 1 ]] || exit "$rc"' "$secret_re" 2>/dev/null; \
     printf '\n%s %s' "${PIPESTATUS[0]}" "${PIPESTATUS[1]}")
   read -r rc_find rc_xargs <<<"${hits##*$'\n'}"
   hits="${hits%$'\n'*}"
@@ -444,8 +444,9 @@ sanitize_package() {
     echo "$hits" | sed 's/^/  [SECRET] /' >&2
     return 1
   fi
-  # xargs: 123 = algún grep salió con 1 (sin coincidencias); >123 = error real.
-  if [[ "$rc_find" != 0 || ( "$rc_xargs" != 0 && "$rc_xargs" != 123 ) ]]; then
+  # El envoltorio de grep normaliza 1 (sin coincidencias) a 0; cualquier otro
+  # estado de xargs (123 = grep con 2 o más, 124-127...) es un escaneo fallido.
+  if [[ "$rc_find" != 0 || "$rc_xargs" != 0 ]]; then
     echo "  [SCAN-ERROR] el escaneo de secretos no se completó (find=$rc_find xargs=$rc_xargs)" >&2
     return 2
   fi

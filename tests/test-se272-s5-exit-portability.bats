@@ -518,3 +518,20 @@ STUB
   [[ ! -e "$TMPDIR/out" ]]
   [[ "$output" != *"GENERATION COMPLETE"* ]]
 }
+
+@test "AUD2-13: si grep falla (rc 2) en el escaneo de secretos, el generador falla cerrado" {
+  make_fake_workspace
+  local realgrep; realgrep="$(command -v grep)"
+  mkdir -p "$TMPDIR/bin"
+  # grep sustituido: falla con 2 solo en el escaneo de secretos (-alE)
+  cat > "$TMPDIR/bin/grep" <<STUB
+#!/usr/bin/env bash
+for a in "\$@"; do [[ "\$a" == "-alE" ]] && exit 2; done
+exec "$realgrep" "\$@"
+STUB
+  chmod +x "$TMPDIR/bin/grep"
+  PATH="$TMPDIR/bin:$PATH" run bash "$WS/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$TMPDIR/out"
+  [[ "$status" -ne 0 ]]
+  [[ ! -e "$TMPDIR/out" ]]
+  [[ "$output" != *"GENERATION COMPLETE"* ]]
+}
