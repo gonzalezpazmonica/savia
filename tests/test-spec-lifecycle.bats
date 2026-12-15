@@ -2,6 +2,19 @@
 # Tests for spec-lifecycle.sh — SE-222 S1 spec status transitions + LOG.md
 # Ref: SPEC SE-222, docs/propuestas/SE-222-okf-adoptable-patterns.md
 
+
+# Firma de aprobación con una clave de prueba: el verificador solo acepta firmantes
+# del origin/main del repo temporal con la copia del script (sin override por entorno).
+sign_approval() {
+  local spec="$1" id sha msg
+  id="$(sed -n 's/^spec_id:[[:space:]]*//p' "$spec" | head -1)"
+  sha="$(sha256sum "$spec" | cut -d' ' -f1)"
+  msg="$(mktemp -p "$TMPDIR_SL")"
+  printf 'savia-spec-approval\nspec_id=%s\nsha256=%s\n' "$id" "$sha" > "$msg"
+  ssh-keygen -q -Y sign -f "$KEYDIR/k" -n "${SIGN_NS:-savia-spec-approval}" "$msg" >/dev/null 2>&1
+  echo "$msg.sig"
+}
+
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/spec-lifecycle.sh"
@@ -22,10 +35,25 @@ priority: P2
 # Test spec body
 EOF
   export TMPDIR_SL
+  KEYDIR="$(mktemp -d)"
+  ssh-keygen -q -t ed25519 -N "" -f "$KEYDIR/k" >/dev/null
+  printf 'operadora namespaces="savia-spec-approval" %s\n' "$(cut -d' ' -f1,2 "$KEYDIR/k.pub")" > "$KEYDIR/signers"
+  # Copia del script en un repo temporal cuyo origin/main contiene los firmantes de prueba.
+  FAKE="$KEYDIR/repo"; mkdir -p "$FAKE/scripts" "$FAKE/config"
+  cp "$REPO_ROOT"/scripts/spec-lifecycle.sh "$REPO_ROOT"/scripts/planning-view.py "$FAKE/scripts/"
+  cp "$KEYDIR/signers" "$FAKE/config/spec-approval-signers"
+  publish_fake_main t0
+  SCRIPT="$FAKE/scripts/spec-lifecycle.sh"
+}
+
+publish_fake_main() {
+  git -C "$FAKE" init -q . && git -C "$FAKE" add -A
+  git -C "$FAKE" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m "$1"
+  git -C "$FAKE" update-ref refs/remotes/origin/main HEAD
 }
 
 teardown() {
-  rm -rf "$TMPDIR_SL"
+  rm -rf "$TMPDIR_SL" "$KEYDIR"
 }
 
 # ── Usage / argument errors ────────────────────────────────────────────────
@@ -149,7 +177,7 @@ teardown() {
 }
 
 @test "APPROVED is canonical (dry-run)" {
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approved-by "Persona" --dry-run
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SE-TEST.md")" --dry-run
   [ "$status" -eq 0 ]
 }
 
@@ -221,7 +249,7 @@ status: PROPOSED
 priority: P3
 ---
 EOF
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-FULL.md" --status APPROVED --approved-by "Persona" --note "BATS smoke test"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-FULL.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SE-FULL.md")" --note "BATS smoke test"
   [ "$status" -eq 0 ]
   run grep -E '^status: APPROVED' "$TMPDIR_SL/SE-FULL.md"
   [ "$status" -eq 0 ]
@@ -266,7 +294,7 @@ EOF
   printf -- '---\nspec_id: SPEC-9100\nstatus: PROPOSED\n---\n' > "$TMPDIR_SL/SPEC-9100.md"
   printf '# Specs Lifecycle Log\n\n## 2026-01-01 SE-1 PROPOSED\n' > "$LOG_FILE_OVERRIDE"
   before=$(sha256sum "$LOG_FILE_OVERRIDE")
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SPEC-9100.md" --status APPROVED --approved-by "Persona" --no-timeline
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SPEC-9100.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SPEC-9100.md")" --no-timeline
   [ "$status" -eq 0 ]
   [[ "$output" == *"SPEC-9100"*"SE-500"* ]]
   grep -q '^status: APPROVED' "$TMPDIR_SL/SPEC-9100.md"
@@ -286,7 +314,7 @@ EOF
   iso="$TMPDIR_SL/iso"; mkdir -p "$iso"
   printf -- '---\nspec_id: SE-9101\nstatus: PROPOSED\n---\n' > "$TMPDIR_SL/SE-9101.md"
   real_before=$(ls -A "$REPO_ROOT/docs/propuestas/LOG.d" | sha256sum)
-  LOG_FILE_OVERRIDE="$iso/LOG.md" run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-9101.md" --status APPROVED --approved-by "Persona" --no-timeline
+  LOG_FILE_OVERRIDE="$iso/LOG.md" run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-9101.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SE-9101.md")" --no-timeline
   [ "$status" -eq 0 ]
   [ -f "$iso/LOG.d/SE-9101-APPROVED.md" ]
   [ "$(ls -A "$REPO_ROOT/docs/propuestas/LOG.d" | sha256sum)" = "$real_before" ]
@@ -310,17 +338,51 @@ EOF
   [ ! -e "$TMPDIR_SL/LOG.d/SE-9001-APPROVED.md" ]
 }
 
-@test "AUD6 P1: --approved-by with an agent identity is rejected (Rule 8)" {
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approved-by "Claude" --no-timeline
+@test "AUD6 P1: --approved-by free text without a signature is rejected (invented identity)" {
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approved-by "Persona Revisora" --no-timeline
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"--approval-signature"* ]]
+  grep -q '^status: PROPOSED' "$TMPDIR_SL/SE-TEST.md"
+}
+
+@test "AUD6 P1: signature by a key not in the signers file is rejected" {
+  local sig; sig="$(sign_approval "$TMPDIR_SL/SE-TEST.md")"
+  ssh-keygen -q -t ed25519 -N "" -f "$KEYDIR/other" >/dev/null
+  printf 'operadora namespaces="savia-spec-approval" %s\n' "$(cut -d' ' -f1,2 "$KEYDIR/other.pub")" > "$FAKE/config/spec-approval-signers"
+  publish_fake_main other
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approval-signature "$sig" --no-timeline
   [ "$status" -eq 1 ]
   grep -q '^status: PROPOSED' "$TMPDIR_SL/SE-TEST.md"
 }
 
-@test "AUD6 P1: PROPOSED -> APPROVED -> IMPLEMENTED works and records the approver" {
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approved-by "Persona Revisora" --no-timeline
+@test "AUD6 P1: signature with another namespace is rejected" {
+  local sig; sig="$(SIGN_NS=savia-operator-grant sign_approval "$TMPDIR_SL/SE-TEST.md")"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approval-signature "$sig" --no-timeline
+  [ "$status" -eq 1 ]
+  grep -q '^status: PROPOSED' "$TMPDIR_SL/SE-TEST.md"
+}
+
+@test "AUD6 P1: signature over different spec content is rejected" {
+  local sig; sig="$(sign_approval "$TMPDIR_SL/SE-TEST.md")"
+  echo "cambio posterior a la firma" >> "$TMPDIR_SL/SE-TEST.md"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approval-signature "$sig" --no-timeline
+  [ "$status" -eq 1 ]
+  grep -q '^status: PROPOSED' "$TMPDIR_SL/SE-TEST.md"
+}
+
+@test "AUD6 P1: env override of signers is not honoured; no origin/main signers -> fail-closed" {
+  local sig; sig="$(sign_approval "$TMPDIR_SL/SE-TEST.md")"
+  git -C "$FAKE" update-ref -d refs/remotes/origin/main
+  SAVIA_SPEC_APPROVAL_TEST_MODE=1 SAVIA_SPEC_APPROVAL_SIGNERS="$KEYDIR/signers" run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approval-signature "$sig" --no-timeline
+  [ "$status" -eq 1 ]
+  grep -q '^status: PROPOSED' "$TMPDIR_SL/SE-TEST.md"
+}
+
+@test "AUD6 P1: PROPOSED -> APPROVED -> IMPLEMENTED works and records the verified approver" {
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SE-TEST.md")" --no-timeline
   [ "$status" -eq 0 ]
   grep -q '^status: APPROVED' "$TMPDIR_SL/SE-TEST.md"
-  grep -q 'Persona Revisora' "$TMPDIR_SL/LOG.d/SE-9001-APPROVED.md"
+  grep -q 'operadora' "$TMPDIR_SL/LOG.d/SE-9001-APPROVED.md"
   run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status IMPLEMENTED --no-timeline
   [ "$status" -eq 0 ]
   grep -q '^status: IMPLEMENTED' "$TMPDIR_SL/SE-TEST.md"
@@ -341,7 +403,7 @@ EOF
 @test "AUD6 P2: unclosed frontmatter is rejected, spec and log untouched" {
   printf -- '---\nspec_id: SE-9011\nstatus: PROPOSED\n# sin cierre\n' > "$TMPDIR_SL/SE-OPEN.md"
   cp "$TMPDIR_SL/SE-OPEN.md" "$TMPDIR_SL/SE-OPEN.orig"
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-OPEN.md" --status APPROVED --approved-by "Persona" --no-timeline
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-OPEN.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SE-OPEN.md")" --no-timeline
   [ "$status" -eq 1 ]
   cmp "$TMPDIR_SL/SE-OPEN.md" "$TMPDIR_SL/SE-OPEN.orig"
   [ ! -e "$TMPDIR_SL/LOG.d/SE-9011-APPROVED.md" ]
@@ -349,7 +411,7 @@ EOF
 
 @test "AUD6 P2: missing status: fails without writing a LOG.d fragment" {
   printf -- '---\nspec_id: SE-9012\ntitle: "x"\n---\n# body\n' > "$TMPDIR_SL/SE-NOSTAT.md"
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-NOSTAT.md" --status APPROVED --approved-by "Persona" --no-timeline
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-NOSTAT.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SE-NOSTAT.md")" --no-timeline
   [ "$status" -eq 1 ]
   [[ "$output" != *"Updated"* ]]
   [ ! -e "$TMPDIR_SL/LOG.d/SE-9012-APPROVED.md" ]
@@ -358,6 +420,6 @@ EOF
 
 @test "AUD6 P2: duplicate status: lines are rejected" {
   printf -- '---\nspec_id: SE-9013\nstatus: PROPOSED\nstatus: IMPLEMENTED\n---\n' > "$TMPDIR_SL/SE-DUP.md"
-  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-DUP.md" --status APPROVED --approved-by "Persona" --no-timeline
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-DUP.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SE-DUP.md")" --no-timeline
   [ "$status" -eq 1 ]
 }

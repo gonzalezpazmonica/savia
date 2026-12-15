@@ -62,6 +62,7 @@ SPEC=""
 NEW_STATUS=""
 NOTE=""
 APPROVED_BY=""
+APPROVAL_SIG=""
 BOOTSTRAP=0
 DRY_RUN=0
 NO_TIMELINE=0  # deprecated no-op
@@ -69,7 +70,7 @@ NO_TIMELINE=0  # deprecated no-op
 usage() {
   cat <<EOF
 Usage:
-  $0 --spec <path> --status <STATUS> [--note "rationale"] [--approved-by WHO] [--dry-run] [--no-timeline]
+  $0 --spec <path> --status <STATUS> [--note "rationale"] --approval-signature SIGFILE [--approved-by WHO] [--dry-run] [--no-timeline]
   $0 --bootstrap [--dry-run]
 
 Changes the status: field of a spec and records the lifecycle transition as a
@@ -80,8 +81,10 @@ Options:
   --spec PATH       Path to spec file (e.g. docs/propuestas/SE-222.md)
   --status STATUS   New status (one of: $CANONICAL_STATUSES)
   --note TEXT       One-line rationale for the LOG.d entry (optional)
-  --approved-by W   Who approved the spec (required for --status APPROVED; a person or
-                    eligible reviewer, never an agent identity)
+  --approval-signature F  Required for --status APPROVED: ssh-keygen -Y sign -n savia-spec-approval
+                    over "savia-spec-approval\nspec_id=<ID>\nsha256=<sha256 of the spec file>\n",
+                    verified against origin/main:config/spec-approval-signers
+  --approved-by W   Optional; must equal the verified signer principal
   --bootstrap       Generate LOG.md from last 10 specs + git history (seed)
   --dry-run         Show what would happen, don't modify files
   --no-timeline     Deprecated no-op (the timeline entry was removed; kept so old callers do not fail)
@@ -103,6 +106,7 @@ while [[ $# -gt 0 ]]; do
     --status)       NEW_STATUS="$2"; shift 2 ;;
     --note)         NOTE="$2"; shift 2 ;;
     --approved-by)  APPROVED_BY="$2"; shift 2 ;;
+    --approval-signature) APPROVAL_SIG="$2"; shift 2 ;;
     --bootstrap)    BOOTSTRAP=1; shift ;;
     --dry-run)      DRY_RUN=1; shift ;;
     --no-timeline)  NO_TIMELINE=1; shift ;;
@@ -110,6 +114,32 @@ while [[ $# -gt 0 ]]; do
     *) echo "ERROR: unknown arg '$1'" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+# --- Aprobación verificable (auditoría 6): firma ed25519 de la persona ------------
+SIGNERS_REL="config/spec-approval-signers"
+APPROVAL_NS="savia-spec-approval"
+_APPROVAL_TMP=""
+cleanup_approval() { [[ -n "$_APPROVAL_TMP" && -d "$_APPROVAL_TMP" ]] && find "$_APPROVAL_TMP" -delete 2>/dev/null; return 0; }
+trap cleanup_approval EXIT
+# Imprime el principal firmante si la firma es válida para este id y este contenido.
+# Firmantes: siempre origin/main (una rama no se autoriza a sí misma); sin override
+# por entorno: quien lo controlase firmaría con su propia clave. PATH fijo de sistema
+# para que git y ssh-keygen no los sustituya el llamante.
+verify_approval() {
+  local PATH="/usr/bin:/bin"
+  local spec="$1" id="$2" sig="$3" signers msg principal sha
+  [[ -f "$sig" && "$id" =~ ^[A-Za-z0-9-]+$ ]] || return 1
+  _APPROVAL_TMP="$(mktemp -d)" || return 1
+  signers="$_APPROVAL_TMP/signers"
+  git -C "$PROJECT_ROOT" cat-file blob "refs/remotes/origin/main:$SIGNERS_REL" > "$signers" 2>/dev/null || return 1
+  sha="$(sha256sum "$spec" | cut -d' ' -f1)"
+  msg="$_APPROVAL_TMP/msg"
+  printf 'savia-spec-approval\nspec_id=%s\nsha256=%s\n' "$id" "$sha" > "$msg"
+  principal="$(ssh-keygen -Y find-principals -f "$signers" -s "$sig" 2>/dev/null | head -1)"
+  [[ -n "$principal" ]] || return 1
+  ssh-keygen -Y verify -f "$signers" -I "$principal" -n "$APPROVAL_NS" -s "$sig" < "$msg" >/dev/null 2>&1 || return 1
+  printf '%s' "$principal"
+}
 
 is_canonical_status() {
   local s="$1"
@@ -319,18 +349,19 @@ if ! is_allowed_transition "$OLD_STATUS" "$NEW_STATUS"; then
   exit 1
 fi
 if [[ "$NEW_STATUS" == "APPROVED" ]]; then
-  if [[ -z "${APPROVED_BY//[[:space:]]/}" ]]; then
-    echo "ERROR: --status APPROVED exige --approved-by (evidencia de aprobación); spec sin cambios" >&2
+  if [[ -z "$APPROVAL_SIG" ]]; then
+    echo "ERROR: --status APPROVED exige --approval-signature (firma ed25519 de la persona que aprueba, namespace savia-spec-approval); un nombre en --approved-by no es evidencia; spec sin cambios" >&2
     exit 1
   fi
-  shopt -s nocasematch
-  if [[ "$APPROVED_BY" =~ ^[[:space:]]*(agent|claude|codex|savia|bot)([^[:alpha:]]|$) ]]; then
-    shopt -u nocasematch
-    echo "ERROR: --approved-by '$APPROVED_BY' es una identidad de agente; la IA no autoaprueba (Rule 8)" >&2
+  if ! APPROVER="$(verify_approval "$SPEC" "$SPEC_ID" "$APPROVAL_SIG")"; then
+    echo "ERROR: firma de aprobación no válida para $SPEC_ID (clave no listada en origin/main:$SIGNERS_REL, namespace o contenido distinto); la IA no autoaprueba (Rule 8); spec sin cambios" >&2
     exit 1
   fi
-  shopt -u nocasematch
-  NOTE="${NOTE:+$NOTE · }Aprobada por: $APPROVED_BY"
+  if [[ -n "$APPROVED_BY" && "$APPROVED_BY" != "$APPROVER" ]]; then
+    echo "ERROR: --approved-by '$APPROVED_BY' no coincide con el firmante verificado '$APPROVER'; spec sin cambios" >&2
+    exit 1
+  fi
+  NOTE="${NOTE:+$NOTE · }Aprobada por: $APPROVER (firma verificada)"
 fi
 
 # Apply changes
