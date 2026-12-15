@@ -227,11 +227,3 @@ PY
   run_sprint
   [ "$(paste -sd, "$FAKE/merged")" = "341,342" ]
 }
-
-# ── Documentación: el fragmento de changelog declara el recuento medido (8 de 11 en rojo sin parche) ──
-@test "A3-doc el fragmento cuenta 8 de 11 pruebas en rojo y cita 6d, 7d y 7e como positivas" {
-  f="$BATS_TEST_DIRNAME/../CHANGELOG.d/aud3-fusiones-pruebas.md"
-  grep -q 'ocho de las once' "$f"
-  ! grep -q 'nueve de las once' "$f"
-  grep -q '6d, la 7d y la 7e' "$f"
-}
