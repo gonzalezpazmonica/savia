@@ -81,12 +81,24 @@ record_event() {
       ;;
   esac
   ensure_log
-  # Validate JSON (avoid corrupt log lines on bad input)
-  if ! printf '%s' "$event_json" | python3 -c "import json,sys; json.loads(sys.stdin.read())" 2>/dev/null; then
-    echo "ERROR: invalid JSON event" >&2
+  # Validate + compact to ONE line: a multiline event would be split by the
+  # line-based reader and silently dropped from the totals (audit 2026-12-15).
+  local compact
+  if ! compact=$(printf '%s' "$event_json" | python3 -c '
+import json, sys, math
+ev = json.loads(sys.stdin.read())
+if not isinstance(ev, dict):
+    sys.exit(1)
+if "value" in ev:
+    v = ev["value"]
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        sys.exit(1)
+print(json.dumps(ev, ensure_ascii=False, separators=(",", ":")))
+' 2>/dev/null) || [[ -z "$compact" ]]; then
+    echo "ERROR: invalid JSON event (must be an object with a numeric value)" >&2
     return 2
   fi
-  printf '%s\n' "$event_json" >> "$QUOTA_LOG"
+  printf '%s\n' "$compact" >> "$QUOTA_LOG"
 }
 
 summary() {
@@ -122,7 +134,11 @@ with open(log_path) as f:
             continue
         if ev.get("kind") not in ("req", "tokens", "dollars"):
             continue
-        total += float(ev.get("value", 0))
+        try:
+            total += float(ev.get("value", 0))
+        except (TypeError, ValueError):
+            print(f"ERROR: non-numeric value in quota log: {ev.get('value')!r}", file=sys.stderr)
+            sys.exit(1)
         events += 1
 unit = {"req-count": "reqs", "token-count": "tokens", "dollar-cap": "$"}.get(kind, "units")
 print(f"kind: {kind}")
@@ -150,11 +166,11 @@ threshold() {
     echo "none"
     return 0
   fi
-  if [[ ! -f "$QUOTA_LOG" ]]; then
+  if [[ ! -e "$QUOTA_LOG" ]]; then
     echo "under-70"
     return 0
   fi
-  total=$(python3 - "$QUOTA_LOG" <<'PY'
+  if ! total=$(python3 - "$QUOTA_LOG" <<'PY'
 import json, sys
 from datetime import datetime, timezone
 now = datetime.now(timezone.utc)
@@ -169,15 +185,30 @@ with open(sys.argv[1]) as f:
             ev = json.loads(line)
         except Exception:
             continue
+        if not isinstance(ev, dict):
+            continue
         if ev.get("ts", "") < month_start:
             continue
-        total += float(ev.get("value", 0))
+        try:
+            v = float(ev.get("value", 0))
+        except (TypeError, ValueError):
+            print(f"non-numeric value in quota log: {ev.get('value')!r}", file=sys.stderr)
+            sys.exit(1)
+        if v != v or v in (float("inf"), float("-inf")):
+            print("non-finite value in quota log", file=sys.stderr)
+            sys.exit(1)
+        total += v
 print(total)
 PY
-)
+  ) || [[ -z "$total" ]]; then
+    # Never turn a read/convert failure into zero consumption.
+    echo "unknown"
+    echo "ERROR: cannot compute consumption from $QUOTA_LOG" >&2
+    return 1
+  fi
   python3 - "$total" "$limit" <<'PY'
 import sys
-total = float(sys.argv[1] or 0)
+total = float(sys.argv[1])
 limit = float(sys.argv[2] or 0)
 if limit <= 0:
     print("none"); sys.exit(0)

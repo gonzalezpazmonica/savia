@@ -349,7 +349,7 @@ _quota_cfg() {
   mkdir -p "$SAVIA_QUOTA_DIR"
   TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   printf '{"ts":"%s","kind":"req","value":"abc"}\n' "$TS" > "$SAVIA_QUOTA_DIR/${USER:-default}.jsonl"
-  run bash "$TRACKER" threshold
+  run bash -c '"$0" threshold 2>/dev/null' "$TRACKER"
   [ "$output" = "unknown" ]
   [ "$status" -ne 0 ]
 }
@@ -357,7 +357,7 @@ _quota_cfg() {
 @test "audit P1: threshold is 'unknown' when the log is unreadable as a file" {
   _quota_cfg
   mkdir -p "$SAVIA_QUOTA_DIR/${USER:-default}.jsonl"
-  run bash "$TRACKER" threshold
+  run bash -c '"$0" threshold 2>/dev/null' "$TRACKER"
   [ "$output" = "unknown" ]
 }
 
