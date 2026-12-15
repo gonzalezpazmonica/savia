@@ -62,10 +62,24 @@ fi
 # Nombre de skill: un solo componente, sin «..» ni separadores (evita path traversal)
 [[ "$SKILL_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$SKILL_NAME" != *..* ]] || { echo "ERROR: invalid --skill name (allowed: letters, digits, . _ -; no '..' or '/')" >&2; exit 1; }
 
-# Un symlink en la ruta no puede sacar el estado del directorio base
-for _p in "${PROJECT_ROOT}/output" "${PROJECT_ROOT}/output/loop-state" "${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}" "${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}/STATE.md"; do
-  if [[ -L "$_p" ]]; then echo "ERROR: state path is a symlink: $_p" >&2; exit 1; fi
-done
+# Guard único de escritura (rediseño r3 aud4). Idéntico en loop-run-log.sh,
+# loop-state-init.sh y loop-state-prune.sh (un test lo verifica). Rechaza, con exit 1,
+# un symlink en la base (con o sin barra final), en cada ancestro de la base dentro
+# de la raíz del proyecto (p. ej. output/), en el directorio de la skill y en el
+# fichero destino. Todo punto que cree, escriba o trunque estado pasa por aquí.
+loop_guard_write() {
+  local base="$1" skill="$2" fname="$3" root="$4" p
+  while [[ "$base" == */ && "$base" != "/" ]]; do base="${base%/}"; done
+  for p in "$base" "$base/$skill" "$base/$skill/$fname"; do
+    if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+  done
+  p="$base"
+  while [[ "$p" == "$root"/* ]]; do
+    p="$(dirname "$p")"
+    if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+  done
+}
+loop_guard_write "${PROJECT_ROOT}/output/loop-state" "$SKILL_NAME" STATE.md "$PROJECT_ROOT"
 STATE_FILE="${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}/STATE.md"
 
 if [[ ! -f "$STATE_FILE" ]]; then
@@ -236,6 +250,7 @@ ALL_RESOLVED=("${NEW_RESOLVED_ENTRIES[@]}"  "${RECENTLY_RESOLVED_EXISTING[@]+"${
 TRIMMED_RESOLVED=("${ALL_RESOLVED[@]:0:${MAX_RESOLVED}}")
 
 # ── Rebuild STATE.md ──────────────────────────────────────────────────────────
+loop_guard_write "${PROJECT_ROOT}/output/loop-state" "$SKILL_NAME" STATE.md "$PROJECT_ROOT"
 {
   # Header
   for h in "${HEADER_LINES[@]}"; do

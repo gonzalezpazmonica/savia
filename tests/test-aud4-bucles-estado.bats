@@ -423,7 +423,8 @@ _seed_old_entry() { # $1 = fichero
 }
 
 @test "R3: todos los puntos de escritura llaman al guard" {
-  [ "$(grep -c 'loop_guard_write ' "$RUNLOG")" -ge 3 ]   # definición + ensure_log + prune
-  [ "$(grep -c 'loop_guard_write ' "$INIT")" -ge 2 ]
-  [ "$(grep -c 'loop_guard_write ' "$PRUNE")" -ge 3 ]    # definición + inicio + antes de reescribir
+  calls() { grep -cE '^\s*loop_guard_write "' "$1"; }
+  [ "$(calls "$RUNLOG")" -eq 2 ]   # ensure_log (append) + prune
+  [ "$(calls "$INIT")" -eq 1 ]     # antes de mkdir/cat
+  [ "$(calls "$PRUNE")" -eq 2 ]    # al inicio + antes de reescribir STATE.md
 }

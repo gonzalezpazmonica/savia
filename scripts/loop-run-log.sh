@@ -14,6 +14,25 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 LOOP_RUN_LOG_DIR="${LOOP_RUN_LOG_DIR:-$PROJECT_ROOT/output/loop-run-log}"
+while [[ "$LOOP_RUN_LOG_DIR" == */ && "$LOOP_RUN_LOG_DIR" != "/" ]]; do LOOP_RUN_LOG_DIR="${LOOP_RUN_LOG_DIR%/}"; done
+
+# Guard único de escritura (rediseño r3 aud4). Idéntico en loop-run-log.sh,
+# loop-state-init.sh y loop-state-prune.sh (un test lo verifica). Rechaza, con exit 1,
+# un symlink en la base (con o sin barra final), en cada ancestro de la base dentro
+# de la raíz del proyecto (p. ej. output/), en el directorio de la skill y en el
+# fichero destino. Todo punto que cree, escriba o trunque estado pasa por aquí.
+loop_guard_write() {
+  local base="$1" skill="$2" fname="$3" root="$4" p
+  while [[ "$base" == */ && "$base" != "/" ]]; do base="${base%/}"; done
+  for p in "$base" "$base/$skill" "$base/$skill/$fname"; do
+    if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+  done
+  p="$base"
+  while [[ "$p" == "$root"/* ]]; do
+    p="$(dirname "$p")"
+    if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+  done
+}
 
 usage() {
   cat <<'EOF'
@@ -63,16 +82,7 @@ ensure_log() {
   local dir="$LOOP_RUN_LOG_DIR/$skill"
   local f
   f="$(log_file "$skill")"
-  # Un symlink en la base, en el directorio de la skill, en el fichero o (base por
-  # defecto) en output/ saca la escritura de la base. Un LOOP_RUN_LOG_DIR del
-  # entorno se confía como ubicación, pero la base en sí tampoco puede ser symlink.
-  local _p
-  for _p in "$LOOP_RUN_LOG_DIR" "$dir" "$f"; do
-    [[ ! -L "$_p" ]] || die "ruta del run-log es un symlink: $_p"
-  done
-  if [[ "$LOOP_RUN_LOG_DIR" == "$PROJECT_ROOT/output/loop-run-log" && -L "$PROJECT_ROOT/output" ]]; then
-    die "ruta del run-log es un symlink: $PROJECT_ROOT/output"
-  fi
+  loop_guard_write "$LOOP_RUN_LOG_DIR" "$skill" run-log.md "$PROJECT_ROOT"
   mkdir -p "$dir"
   if [[ ! -f "$f" ]]; then
     cat >"$f" <<EOF
@@ -262,6 +272,7 @@ cmd_prune() {
 
   local f
   f="$(log_file "$skill")"
+  loop_guard_write "$LOOP_RUN_LOG_DIR" "$skill" run-log.md "$PROJECT_ROOT"
   [[ ! -f "$f" ]] && { echo "prune: log no existe, nada que podar"; return 0; }
 
   python3 - "$f" "$days" <<'PYEOF'
