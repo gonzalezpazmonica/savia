@@ -152,6 +152,12 @@ resolve() { # campo url
 import json, sys
 sys.path.insert(0, sys.argv[1])
 import nav_url_guard as m
+import socket
+def _stub(host, *a, **k):  # DNS determinista: solo los dominios de Microsoft resuelven
+    if host.endswith((".office365.com", ".microsoft.com")):
+        return [(2, 1, 6, "", ("52.96.0.1", 0))]
+    raise socket.gaierror("sin resolución")
+m.socket.getaddrinfo = _stub
 try:
     print(json.dumps(m.resolve_nav_urls(json.loads(sys.argv[2]))))
 except ValueError as e:
@@ -164,6 +170,12 @@ PY
   resolve other_field x
   [ "$status" -eq 0 ]
   [[ "$output" == *"outlook.office365.com"* ]]
+}
+
+@test "mail_url con host que no resuelve se rechaza (fail-closed, hallazgo Codex P2)" {
+  resolve mail_url "https://no-resuelve.example.invalid/mail"
+  [ "$status" -eq 7 ]
+  [[ "$output" == *"sin verificar"* ]]
 }
 
 @test "mail_url file:// se rechaza" {

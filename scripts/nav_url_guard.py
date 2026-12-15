@@ -4,9 +4,10 @@
 Solo https hacia destinos públicos: sin file://, sin credenciales embebidas,
 sin localhost, IP privadas/loopback/link-local ni nombres que resuelvan a ellas.
 
-Límites conocidos: un nombre que no resuelve en el momento de validar se
-acepta (fallar cerrado impediría arrancar sin red), por lo que un cambio de
-DNS posterior (rebinding) o una redirección no se detectan aquí.
+Falla cerrado: un nombre que no resuelve en el momento de validar se rechaza
+(un destino sin verificar no se acepta; sin red el daemon no arranca).
+Límite conocido: un cambio de DNS posterior (rebinding) o una redirección no
+se detectan aquí.
 """
 import ipaddress
 import socket
@@ -56,8 +57,10 @@ def validate_nav_url(url):
     except ValueError:
         try:
             infos = socket.getaddrinfo(host, None)
-        except OSError:
-            return url  # no resoluble aquí: el navegador fallará solo
+        except OSError as exc:
+            raise ValueError(f"host no resoluble, destino sin verificar: {host}") from exc
+        if not infos:
+            raise ValueError(f"host sin direcciones, destino sin verificar: {host}")
         for info in infos:
             _check_ip(info[4][0].split("%")[0])
     else:
