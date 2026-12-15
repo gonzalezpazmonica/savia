@@ -110,13 +110,23 @@ describe('diseno-vault-domes-acl-cuota: propiedades de la tabla', () => {
     for (const n of [2, 5, 6, 8, 14, 21, 22, 23, 29, 30, 31]) expect(cobra(n), `caso ${n}`).toBe('0');
   });
 
-  it('caso 19: la carrera que vacia el resultado da error explicito, nunca []', () => {
+  it('caso 19: la carrera que vacia el resultado da error explicito, nunca [], sin contradecir unauthorized/forbidden', () => {
     expect(result(19)).toMatch(/omite/);
-    expect(result(19)).toMatch(/no queda ninguna/);
     expect(result(19)).toMatch(/no `\[\]`/);
-    expect(errCol(19)).toMatch(/`forbidden`/);
-    expect(errCol(19)).toMatch(/`unauthorized`/);
+    // unauthorized solo si queda una cupula que exige identidad (regla de alcance)
+    expect(errCol(19)).toMatch(/`unauthorized`[^;]*queda alguna no N1/);
+    // vaciado total: error interno, ni unauthorized ni forbidden
+    expect(errCol(19)).toMatch(/error interno/);
+    expect(errCol(19)).toMatch(/ni `unauthorized` ni `forbidden`/);
+    // solo N1 restantes: lista, como casos 4 y 7
+    expect(result(19)).toMatch(/solo N1.*casos 4 y 7/);
     expect(cobra(19)).toBe('0 si no queda ninguna no N1; si no, 1');
+  });
+
+  it('la regla de precedencia acota unauthorized a que quede una cupula que exige identidad', () => {
+    const rule = doc.split('\n').find((l) => l.startsWith('- Precedencia'))!;
+    expect(rule).toMatch(/queda alguna cúpula no N1/);
+    expect(rule).toMatch(/caso 19/);
   });
 
   it('caso 33: aviso incluido, ultimo registro conservado y aviso sin cobrar', () => {

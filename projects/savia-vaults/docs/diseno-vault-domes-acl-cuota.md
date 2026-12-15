@@ -25,7 +25,7 @@ Después se calculan los `noteCount`. No cobran.
 Reglas de agregación tras el paso 2:
 
 - Toda denegación ACL se filtra (la cúpula no aparece). Un fallo que no sea `AuthError` se propaga; nunca se filtra.
-- Precedencia: `unauthorized` antes que `forbidden`. Si no queda ninguna cúpula y el registro tenía cúpulas activas, es un error explícito, no `[]`: `unauthorized` si falta identidad válida (caso 6), `forbidden` si la identidad es válida (caso 14).
+- Precedencia: `unauthorized` antes que `forbidden`. Si no queda ninguna cúpula y el registro tenía cúpulas activas, es un error explícito, no `[]`: `unauthorized` si falta identidad válida y queda alguna cúpula no N1 que la exige (caso 6), `forbidden` si la identidad es válida y quedan cúpulas que no puede leer (caso 14). Si solo quedan N1, se listan (casos 4 y 7). Si la carrera deja cero cúpulas, ni `unauthorized` ni `forbidden` (no es un fallo de identidad ni de permiso): error interno (caso 19).
 - Un `unauthorized` nunca se filtra en silencio: ni el token ausente con cúpulas no N1 se resuelve devolviendo solo las N1 (caso 5).
 - Si el registro no tiene cúpulas activas, `[]` es la respuesta verdadera y comprobable (caso 3). Es el único vacío permitido; una cúpula que se desactiva durante la llamada y deja el resultado vacío no cuenta (caso 19): se evalúa contra el registro visto al listar.
 - La cuota agotada nunca degrada el resultado a «solo N1» ni a lista parcial: error y nada más.
@@ -68,7 +68,7 @@ Fallo de backend en un `noteCount`: la cúpula sigue en la lista con `noteCount:
 | 16 | Credencial con alcance restringido a un subconjunto | Solo ese subconjunto (más N1) | — | 1 | |
 | 17 | Rol insuficiente para N3+ (lector donde se exige escritor) | Esa cúpula se filtra; el resto sigue | — | 1 si queda alguna no N1 | |
 | 18 | N3+ con cliente de nube | Esas cúpulas se filtran; si no queda ninguna, caso 14 | `forbidden` solo si no queda nada | 1 si queda alguna no N1 | |
-| 19 | Una cúpula se desactiva entre listarla y autorizarla | Se omite como si no existiera; si con ello no queda ninguna cúpula, es la rama de los casos 6 y 14 (el registro tenía cúpulas activas al listar): error explícito, no `[]` | `unauthorized` si falta identidad válida; `forbidden` si la identidad es válida; solo si no queda ninguna | 0 si no queda ninguna no N1; si no, 1 | |
+| 19 | Una cúpula se desactiva entre listarla y autorizarla | Se omite como si no existiera. Si quedan cúpulas, se aplican los casos 4-18 sobre las restantes (solo N1 restantes: lista, casos 4 y 7). Si no queda ninguna, error explícito, no `[]` | `unauthorized` solo si falta identidad válida y queda alguna no N1; `forbidden` solo si la identidad es válida y quedan cúpulas no legibles; si se vacía por completo: error interno («el registro cambió durante la llamada»), ni `unauthorized` ni `forbidden` | 0 si no queda ninguna no N1; si no, 1 | |
 | 20 | Cuota 1; dos N2 legibles | Ambas; cuota a 0 | — | 1 | HOLD-A |
 | 21 | Llamada siguiente al caso 20 (cuota 0) | Error, sin lista parcial ni `[]` | `quota_exceeded`: «Quota exceeded for "<usuario>"» | 0 | HOLD-A |
 | 22 | Cuota agotada; N1 y N2 legibles | Error; no se degrada a solo N1 | `quota_exceeded` | 0 | HOLD-C |
