@@ -330,10 +330,10 @@ EOF
   [ ! -e "$TMPDIR_SL/LOG.d/SE-9001-IMPLEMENTED.md" ]
 }
 
-@test "AUD6 P1: PROPOSED -> APPROVED without --approved-by is rejected" {
+@test "AUD6 P1: PROPOSED -> APPROVED without --approval-signature is rejected" {
   run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --no-timeline
   [ "$status" -eq 1 ]
-  [[ "$output" == *"--approved-by"* ]]
+  [[ "$output" == *"--approval-signature"* ]]
   grep -q '^status: PROPOSED' "$TMPDIR_SL/SE-TEST.md"
   [ ! -e "$TMPDIR_SL/LOG.d/SE-9001-APPROVED.md" ]
 }
