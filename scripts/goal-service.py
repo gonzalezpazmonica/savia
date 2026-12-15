@@ -145,6 +145,8 @@ def main() -> int:
         cur = current_goal(state)
         if cur and cur["phase"] not in ("complete",):
             return fail(5, f"ya hay un goal activo (id {cur['id']}, fase {cur['phase']}) — clear o complete antes")
+        if args.max_goal_rounds < 0:
+            return fail(5, "--max-goal-rounds no puede ser negativo")
         max_rounds = args.max_goal_rounds or DEFAULT_MAX_ROUNDS
         goal = {
             "id": state["next_id"],
@@ -199,6 +201,8 @@ def main() -> int:
 
     if op == "edit":
         changed = False
+        if args.max_goal_rounds < 0:
+            return fail(5, "--max-goal-rounds no puede ser negativo")
         if args.objective.strip() and args.objective.strip() != goal["objective"]:
             goal["objective"] = args.objective.strip()
             changed = True
