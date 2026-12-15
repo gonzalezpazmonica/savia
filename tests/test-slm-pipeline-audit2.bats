@@ -175,3 +175,50 @@ _fake_root() {
   run grep -q "UNLABELLED-LEAK" "$T/out2.jsonl"
   [ "$status" -eq 0 ]
 }
+
+# ── Codex fusion50 P1: validate y train rechazan registros sin etiqueta ──────
+
+@test "P1 validate rechaza registros sin confidentiality" {
+  mkdir -p "$HOME/.savia/slm-data/p"
+  printf '%s\n' '{"messages":[{"role":"user","content":"a"},{"role":"assistant","content":"b"}]}' \
+    > "$HOME/.savia/slm-data/p/dataset-sft.jsonl"
+  run bash "$PREP" validate --project p
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"missing confidentiality"* ]]
+}
+
+@test "P1 validate acepta registro N2 y sin etiqueta solo con --allow-unlabelled" {
+  mkdir -p "$HOME/.savia/slm-data/p"
+  printf '%s\n' '{"messages":[{"role":"user","content":"a"},{"role":"assistant","content":"b"}],"confidentiality":"N2"}' \
+    > "$HOME/.savia/slm-data/p/dataset-sft.jsonl"
+  run bash "$PREP" validate --project p
+  [ "$status" -eq 0 ]
+  printf '%s\n' '{"messages":[{"role":"user","content":"a"},{"role":"assistant","content":"b"}]}' \
+    > "$HOME/.savia/slm-data/p/dataset-sft.jsonl"
+  run bash "$PREP" validate --project p --allow-unlabelled
+  [ "$status" -eq 0 ]
+}
+
+@test "P1 pipeline collect+format+validate+split conserva la etiqueta de origen" {
+  bash "$PREP" collect --project p >/dev/null
+  run bash "$PREP" format --project p
+  [ "$status" -eq 0 ]
+  run grep -c '"confidentiality": "N2"' "$HOME/.savia/slm-data/p/dataset-sft.jsonl"
+  [ "$status" -eq 0 ]
+  run bash "$PREP" validate --project p
+  [ "$status" -eq 0 ]
+}
+
+@test "P1 slm-train sft rechaza train-sft.jsonl con registros sin etiqueta o N3+" {
+  TRAIN="$REPO_ROOT/scripts/slm-train.sh"
+  mkdir -p "$HOME/.savia/slm-data/p"
+  printf '%s\n' '{"messages":[{"role":"user","content":"a"},{"role":"assistant","content":"UNLAB-TRAIN"}]}' \
+    > "$HOME/.savia/slm-data/p/train-sft.jsonl"
+  run bash "$TRAIN" sft --project p --base-model x
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"confidentiality"* ]]
+  printf '%s\n' '{"messages":[],"confidentiality":"N4"}' > "$HOME/.savia/slm-data/p/train-sft.jsonl"
+  run bash "$TRAIN" sft --project p --base-model x
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"confidentiality"* ]]
+}

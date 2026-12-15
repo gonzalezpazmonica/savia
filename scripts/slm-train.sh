@@ -131,6 +131,7 @@ cmd_sft() {
       --batch-size) batch_size="$2"; shift 2 ;;
       --learning-rate) learning_rate="$2"; shift 2 ;;
       --max-seq-length) max_seq_length="$2"; shift 2 ;;
+      --allow-unlabelled) export SLM_ALLOW_UNLABELLED=1; shift ;;
       *) shift ;;
     esac
   done
@@ -138,6 +139,27 @@ cmd_sft() {
 
   local train_file="$SLM_DATA_DIR/$project/train-sft.jsonl"
   [[ -f "$train_file" ]] || die "No training data. Run: slm-data-prep.sh collect + format + split --project $project"
+
+  # Puerta de confidencialidad fail-closed: el fichero se revalida aquí, no se confía en validate
+  python3 - "$train_file" <<'PYCONF' || die "training data failed the confidentiality gate (every record needs confidentiality N1/N2)"
+import json, os, sys
+allow = os.environ.get("SLM_ALLOW_UNLABELLED") == "1"
+bad = 0
+for i, line in enumerate(open(sys.argv[1], errors="replace"), 1):
+    if not line.strip():
+        continue
+    try:
+        e = json.loads(line)
+        lv = str(e.get("confidentiality", "")).upper() if isinstance(e, dict) else ""
+    except json.JSONDecodeError:
+        lv = "INVALID"
+    ok = lv in ("N1", "N2") or (allow and lv in ("", "UNLABELLED"))
+    if not ok:
+        bad += 1
+        if bad <= 5:
+            print(f"  line {i}: confidentiality '{lv or 'missing'}' not allowed for training", file=sys.stderr)
+sys.exit(1 if bad else 0)
+PYCONF
 
   # Auto-detect hardware and model
   if [[ "$base_model" == "auto" ]]; then

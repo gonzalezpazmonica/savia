@@ -137,7 +137,7 @@ with open('$HOME/.savia/slm-data/test-project/dataset-sft.jsonl') as f:
 @test "validate passes on well-formed SFT data" {
   bash "$PREP_SCRIPT" collect --project test-project --allow-unlabelled >/dev/null
   bash "$PREP_SCRIPT" format --project test-project --method sft >/dev/null
-  run bash "$PREP_SCRIPT" validate --project test-project
+  run bash "$PREP_SCRIPT" validate --project test-project --allow-unlabelled
   [[ "$status" -eq 0 ]]
   [[ "$output" == *"PASS"* ]]
 }

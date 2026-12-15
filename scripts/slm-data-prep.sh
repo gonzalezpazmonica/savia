@@ -56,7 +56,7 @@ print(text, end='')
 # A file with no front matter or no `confidentiality:` is EXCLUDED unless the
 # operator opts in with `collect --allow-unlabelled` (SLM_ALLOW_UNLABELLED=1);
 # the opt-in never rescues an explicit level above N2 or an unknown level.
-# Exit 0 = allowed; 1 = excluded.
+# Exit 0 = allowed (prints N1/N2/UNLABELLED on stdout); 1 = excluded.
 _level_allowed() {
   python3 - "$1" <<'PYLVL'
 import os, re, sys
@@ -64,12 +64,17 @@ head = open(sys.argv[1], errors='replace').read(4096)
 head = head.lstrip('﻿​ \t\r\n')
 m = re.match(r'---\s*\n(.*?)\n---', head, re.S)
 allow = os.environ.get('SLM_ALLOW_UNLABELLED') == '1'
-if not m:
-    sys.exit(0 if allow else 1)
-lv = re.search(r'^confidentiality:\s*["\']?([^"\'\s#]+)', m.group(1), re.M | re.I)
+lv = re.search(r'^confidentiality:\s*["\']?([^"\'\s#]+)', m.group(1), re.M | re.I) if m else None
 if not lv:
-    sys.exit(0 if allow else 1)
-sys.exit(0 if lv.group(1).upper() in ('N1', 'N2') else 1)
+    if allow:
+        print('UNLABELLED')
+        sys.exit(0)
+    sys.exit(1)
+level = lv.group(1).upper()
+if level in ('N1', 'N2'):
+    print(level)
+    sys.exit(0)
+sys.exit(1)
 PYLVL
 }
 
@@ -102,7 +107,8 @@ cmd_collect() {
 
   echo "Collecting documents from project: $project"
 
-  local count=0 excluded=0
+  local count=0 excluded=0 lvl rawname
+  : > "$odir/labels.tsv"  # nombre_raw<TAB>nivel: format sella cada registro con él
 
   # Collect markdown documents
   while IFS= read -r -d '' f; do
@@ -112,8 +118,10 @@ cmd_collect() {
     [[ "$basename" == *.png || "$basename" == *.jpg || "$basename" == *.pdf ]] && continue
     # Skip empty files
     [[ ! -s "$f" ]] && continue
-    _level_allowed "$f" || { ((excluded++)); continue; }
-    _sanitize_to "$f" "$raw_dir/$(echo "$relpath" | tr '/' '_')" "$relpath"
+    lvl=$(_level_allowed "$f") || { ((excluded++)); continue; }
+    rawname=$(echo "$relpath" | tr '/' '_')
+    _sanitize_to "$f" "$raw_dir/$rawname" "$relpath"
+    printf '%s\t%s\n' "$rawname" "$lvl" >> "$odir/labels.tsv"
     ((count++))
   done < <(find "$pdir" -type f \( -name '*.md' -o -name '*.txt' \) -print0)
 
@@ -125,8 +133,10 @@ cmd_collect() {
       # Skip test files and generated code for cleaner training
       [[ "$relpath" == *test* || "$relpath" == *node_modules* || "$relpath" == *bin/* ]] && continue
       [[ ! -s "$f" ]] && continue
-      _level_allowed "$f" || { ((excluded++)); continue; }
-      _sanitize_to "$f" "$raw_dir/$(echo "$relpath" | tr '/' '_')" "$relpath"
+      lvl=$(_level_allowed "$f") || { ((excluded++)); continue; }
+      rawname=$(echo "$relpath" | tr '/' '_')
+      _sanitize_to "$f" "$raw_dir/$rawname" "$relpath"
+      printf '%s\t%s\n' "$rawname" "$lvl" >> "$odir/labels.tsv"
       ((count++))
     done < <(find "$pdir" -type f -name "$ext" -print0)
   done
@@ -182,7 +192,7 @@ cmd_format() {
 
   echo "Formatting data for $method training (chunk=$chunk_size, stride=$stride)"
 
-  python3 - "$raw_dir" "$odir/dataset-${method}.jsonl" "$chunk_size" "$stride" "$method" << 'PYEOF'
+  python3 - "$raw_dir" "$odir/dataset-${method}.jsonl" "$chunk_size" "$stride" "$method" "$odir/labels.tsv" << 'PYEOF'
 import json, os, glob, sys
 
 raw_dir = sys.argv[1]
@@ -190,6 +200,12 @@ output_file = sys.argv[2]
 chunk_size = int(sys.argv[3])  # characters, not tokens (approx 4:1 ratio)
 stride = int(sys.argv[4])
 method = sys.argv[5]
+labels = {}
+if os.path.isfile(sys.argv[6]):
+    for row in open(sys.argv[6]):
+        name, _, lv = row.rstrip('\n').partition('\t')
+        if lv:
+            labels[name] = lv
 
 entries = []
 
@@ -226,6 +242,8 @@ for fpath in sorted(glob.glob(os.path.join(raw_dir, '*'))):
                 "source": fname,
                 "chunk_idx": i // (chunk_size - stride)
             }
+            if fname in labels:
+                entry["confidentiality"] = labels[fname]
             entries.append(entry)
 
     elif method == "dpo":
@@ -241,6 +259,8 @@ for fpath in sorted(glob.glob(os.path.join(raw_dir, '*'))):
                 "rejected": "I don't have enough information to answer this question.",
                 "source": fname
             }
+            if fname in labels:
+                entry["confidentiality"] = labels[fname]
             entries.append(entry)
 
 with open(output_file, 'w') as out:
@@ -258,10 +278,11 @@ cmd_validate() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --project) project="$2"; shift 2 ;;
+      --allow-unlabelled) export SLM_ALLOW_UNLABELLED=1; shift ;;
       *) shift ;;
     esac
   done
-  [[ -z "$project" ]] && die "Usage: validate --project NAME"
+  [[ -z "$project" ]] && die "Usage: validate --project NAME [--allow-unlabelled]"
 
   local odir; odir=$(_output_dir "$project")
 
@@ -269,6 +290,7 @@ cmd_validate() {
 import json, os, sys
 
 odir = "$odir"
+allow_unl = os.environ.get("SLM_ALLOW_UNLABELLED") == "1"
 issues = []
 total = 0
 methods_found = []
@@ -285,7 +307,13 @@ for method in ["sft", "dpo"]:
                 entry = json.loads(line)
                 count += 1
                 lv = str(entry.get("confidentiality", "")).upper() if isinstance(entry, dict) else ""
-                if lv and lv not in ("N1", "N2"):
+                if not lv:
+                    if not allow_unl:
+                        issues.append(f"{method} line {i}: missing confidentiality label")
+                elif lv == "UNLABELLED":
+                    if not allow_unl:
+                        issues.append(f"{method} line {i}: unlabelled record (use --allow-unlabelled)")
+                elif lv not in ("N1", "N2"):
                     issues.append(f"{method} line {i}: confidentiality {lv} not allowed for training")
                 if method == "sft":
                     msgs = entry.get("messages", [])
