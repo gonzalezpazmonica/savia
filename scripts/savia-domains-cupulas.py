@@ -17,6 +17,8 @@ import os
 import re
 import sys
 
+import yaml
+
 CATEGORY_SLUG = {
     "Sector público": "sector-publico",
     "Legal y normativa": "legal-normativa",
@@ -56,24 +58,50 @@ def parse_catalog(path):
     return rows
 
 
+class _StrictLoader(yaml.SafeLoader):
+    """SafeLoader que falla ante claves duplicadas en cualquier mapa."""
+
+
+def _construct_mapping(loader, node, deep=False):
+    seen = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=True)
+        if isinstance(key, (list, dict)):
+            raise yaml.constructor.ConstructorError(
+                None, None, "clave no hashable", key_node.start_mark)
+        if key in seen:
+            raise yaml.constructor.ConstructorError(
+                None, None, f"clave duplicada: {key!r}", key_node.start_mark)
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+
+_StrictLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping)
+
+
 def catalog_confidentiality(path):
-    """Devuelve la confidencialidad del frontmatter del catálogo, o None si no consta."""
+    """Confidencialidad declarada en la raíz del frontmatter del catálogo.
+
+    Devuelve el valor (str) o None si no consta o el frontmatter no es YAML
+    válido de raíz mapa y sin claves duplicadas. Solo vale `data["confidentiality"]`
+    del mapa raíz; anidadas o dentro de bloques literales no cuentan.
+    """
     with open(path, encoding="utf-8") as fh:
         lines = fh.read().split("\n")
     if not lines or lines[0].strip() != "---":
         return None
-    found = []
-    for line in lines[1:]:
-        if line.strip() == "---":
-            break
-        # La clave puede ir entre comillas (YAML la lee igual): "confidentiality": N3
-        if re.match(r"""(["']?)confidentiality\1\s*:""", line.strip(), re.IGNORECASE):
-            m = re.fullmatch(r"""(["']?)confidentiality\1:\s*(\S+)\s*""", line.strip(),
-                             re.IGNORECASE)
-            found.append(m.group(2).strip("\"'") if m else "ilegible")
-    if len(found) > 1:
-        return "duplicada (" + ", ".join(found) + ")"
-    return found[0] if found else None
+    end = next((i for i, ln in enumerate(lines[1:], 1) if ln.strip() == "---"), None)
+    if end is None:
+        return None
+    try:
+        data = yaml.load("\n".join(lines[1:end]), Loader=_StrictLoader)
+    except yaml.YAMLError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    value = data.get("confidentiality")
+    return value if isinstance(value, str) else None
 
 
 def iso_now():
