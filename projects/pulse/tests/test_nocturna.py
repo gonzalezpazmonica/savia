@@ -629,7 +629,7 @@ class Revision3(NocturnaBase):  # contra-evaluación de Codex sobre aud3-pulse
         self.assertEqual(accion, "verde")
         dia = (T0 + dt.timedelta(days=1)).astimezone(UTC).date().isoformat()
         ajeno = events._event("nocturna_racha_cerrada", "N4", at=store.fmt(T0 + dt.timedelta(days=1)),
-                              longitud=9, dia=dia, config="otra-configuracion")
+                              longitud=9, dia=dia, config="0123456789abcdef")
         store.append_jsonl(self.root, events.EVENTS, ajeno, "evento")
         d = status.collect(self.root, ahora=T0 + dt.timedelta(days=1), env=ENV)
         self.assertNotIn("cerrada", d["nocturna"])
