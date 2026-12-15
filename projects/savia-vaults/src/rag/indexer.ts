@@ -17,7 +17,14 @@ const SKIP_DIRS = new Set(['node_modules']);
 
 /** Lee un fichero y descarta si la ruta pasó a symlink o a otro inodo tras abrirlo (carrera). */
 function readConfined(file: string): Buffer | null {
-  const fd = fs.openSync(file, fs.constants.O_RDONLY);
+  let fd: number;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+  } catch (err) {
+    // ELOOP: la ruta es (o pasó a ser) un symlink; se descarta como el resto de carreras.
+    if ((err as NodeJS.ErrnoException).code === 'ELOOP') return null;
+    throw err;
+  }
   try {
     const after = fs.lstatSync(file);
     const opened = fs.fstatSync(fd);

@@ -91,8 +91,20 @@ export class VaultStorage {
     fs.mkdirSync(dir, { recursive: true });
     // Sin O_TRUNC ni escritura hasta verificar: la ruta no puede haber pasado a symlink ni a otro inodo tras el open.
     // Nota nueva: O_EXCL impide seguir un symlink creado en medio; existente: O_WRONLY y verificación posterior.
+    // O_NOFOLLOW: el open nunca abre el destino de un symlink (ni un FIFO/dispositivo exterior).
     const exists = fs.lstatSync(fullPath, { throwIfNoEntry: false }) !== undefined;
-    const fd = fs.openSync(fullPath, exists ? fs.constants.O_WRONLY : fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o666);
+    const NOFOLLOW = fs.constants.O_NOFOLLOW ?? 0;
+    let fd: number;
+    try {
+      fd = fs.openSync(fullPath, exists ? fs.constants.O_WRONLY | NOFOLLOW : fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | NOFOLLOW, 0o666);
+    } catch (err) {
+      // La ruta cambió entre la comprobación y el open: fallo cerrado con error de dominio.
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'EEXIST' || code === 'ELOOP') {
+        throw new SecurityError(`PATH_OUTSIDE_DOME: la ruta cambió durante la escritura (${code})`);
+      }
+      throw err;
+    }
     try {
       const after = fs.lstatSync(fullPath);
       const opened = fs.fstatSync(fd);
