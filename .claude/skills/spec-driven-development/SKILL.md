@@ -37,6 +37,7 @@ Transforma Tasks de Azure DevOps en Specs ejecutables por un Developer humano **
 3. Is there an existing code pattern in the project to follow? -> If YES: reference as exemplar in spec
 4. Does this touch auth, payments, PII, or public APIs? -> If YES: mandate security-review first
 5. Can an agent implement without asking questions? -> If NO: developer_type = human; If YES: agent
+6. Before coding: supuestos, éxito observable, cambio mínimo y ficheros esperados -> `references/implementation-preflight.md`
 
 ### Abort Conditions
 - Spec has TODO/TBD placeholders -> incomplete, return to spec-writer

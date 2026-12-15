@@ -1,0 +1,9 @@
+{
+  "id": "SE-567",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "B",
+  "title": "Delta a SE-537: cola de voz acotada, síntesis y reproducción solapadas, y realización oral fiel al texto",
+  "evidence": "docs/propuestas/SE-567-delta-se537-cola-acotada-y-realizacion-oral.md",
+  "note": "No modifica SE-537. Cola por segundos, descarte por época, trazas de audio audible y normalización oral anclada al texto canónico. Sin implementar."
+}

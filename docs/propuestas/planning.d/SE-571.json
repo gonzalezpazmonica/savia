@@ -1,0 +1,9 @@
+{
+  "id": "SE-571",
+  "status": "PROPOSED",
+  "priority": "P3",
+  "phase": "A",
+  "title": "EDVC F0-F2: evaluación en Labs de una vista visual navegable frente a Mermaid sobre la proyección de SAM",
+  "evidence": "docs/propuestas/SE-571-edvc-f0-f2-evaluacion-de-comunicacion-visual-por-evidencia.md",
+  "note": "Experimento preregistrado, local y sintético; sin instalar Archify; REJECT es resultado válido. Sin implementar."
+}
