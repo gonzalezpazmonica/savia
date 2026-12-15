@@ -382,7 +382,11 @@ export class MCPVaultServer {
             const domes = [];
             // Solo ACL por cúpula (sin cuota); la solicitud se cobra una vez y un agotamiento se informa, no se oculta.
             for (const d of this.domeRegistry.listActive()) {
-              try { await this.authorize(d.name, 'read', 'vault_domes', false); domes.push(d); } catch (e) { if (!(e instanceof AuthError)) throw e; }
+              try { await this.authorize(d.name, 'read', 'vault_domes', false); domes.push(d); } catch (e) {
+                if (!(e instanceof AuthError)) throw e;
+                // Token ausente/inválido/caducado no es «cúpula inaccesible»: se informa. Solo se filtran las denegaciones ACL.
+                if (e.code === 'unauthorized') return errorResult(e);
+              }
             }
             if (domes.length > 0) {
               try { await this.authorize(domes[0].name, 'read', 'vault_domes'); } catch (e) { if (e instanceof AuthError) return errorResult(e); throw e; }

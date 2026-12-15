@@ -43,6 +43,33 @@ describe('vault_domes solo lista las cúpulas que el llamante puede leer', () =>
     }
   }, 20000);
 
+  it('token inválido o ausente: error unauthorized, no un inventario vacío', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'savia-domes-unauth-'));
+    folders.push(root);
+    fs.mkdirSync(path.join(root, 'b'));
+    const registry = path.join(root, 'domes.json');
+    fs.writeFileSync(registry, JSON.stringify({ version: 1, defaultDome: 'b', domes: { b: { name: 'b', path: path.join(root, 'b'), description: 'd', confidentiality: 'N2' } } }));
+    const users = new UserStore(path.join(root, 'savia-vaults.users.json'));
+    users.setPermission(users.createUser('reader-b') && 'reader-b', 'b', 'reader');
+    users.save();
+    const loader = pathToFileURL(path.resolve('node_modules/tsx/dist/loader.mjs')).href;
+    for (const env of [{ SAVIA_AUTH_TOKEN: 'token-invalido' }, {}]) {
+      const client = new Client({ name: 'domes-unauth', version: '1' });
+      await client.connect(new StdioClientTransport({
+        command: process.execPath,
+        args: ['--import', loader, path.resolve('src/cli/index.ts'), 'serve', '--transport', 'mcp', '--domes', registry],
+        cwd: root, env: { PATH: process.env.PATH || '', ...env },
+      }));
+      try {
+        const res = await client.callTool({ name: 'vault_domes', arguments: {} });
+        expect(res.isError).toBe(true);
+        expect((res.content as { text: string }[])[0].text).toMatch(/unauthorized|token|auth/i);
+      } finally {
+        await client.close();
+      }
+    }
+  }, 30000);
+
   it('cuota 1 y dos cúpulas legibles: una sola solicitud cobrada, inventario completo; la siguiente informa la cuota', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'savia-domes-quota-'));
     folders.push(root);
