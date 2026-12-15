@@ -17,8 +17,7 @@ setup() {
 }
 
 teardown() {
-  rm -rf "$T" "$ROOT/output/aud4-escape-probe" "$ROOT/output/loop-state/aud4-prune"
-  git -C "$ROOT" branch -D agent/rama-activa-aud4 >/dev/null 2>&1 || true
+  rm -rf "$T"
 }
 
 _budget() { # $1 = líneas extra
@@ -85,9 +84,10 @@ _fake_root() { # $1 = contenido de goal-service.sh (vacío = sin servicio)
 
 # ── P1-3: skill traversal ────────────────────────────────────────────────────
 @test "P1-3: loop-state-init rechaza --skill con .." {
-  run bash "$INIT" --skill "../aud4-escape-probe"
+  _fake_state_root
+  run bash "$FAKE/scripts/loop-state-init.sh" --skill "../aud4-escape-probe"
   [ "$status" -ne 0 ]
-  [ ! -e "$ROOT/output/aud4-escape-probe" ]
+  [ ! -e "$FAKE/output/aud4-escape-probe" ]
 }
 
 @test "P1-3: loop-state-init --dry-run rechaza --skill con .." {
@@ -120,8 +120,9 @@ _fake_root() { # $1 = contenido de goal-service.sh (vacío = sin servicio)
 # ── P2-1: ls-remote falla ────────────────────────────────────────────────────
 @test "P2-1: poda aborta si ls-remote no puede verificar y no toca el estado" {
   sk=aud4-prune
-  mkdir -p "$ROOT/output/loop-state/$sk"
-  S="$ROOT/output/loop-state/$sk/STATE.md"
+  _fake_state_root
+  mkdir -p "$FAKE/output/loop-state/$sk"
+  S="$FAKE/output/loop-state/$sk/STATE.md"
   cat > "$S" <<'EOS'
 # Loop State — aud4-prune
 
@@ -141,7 +142,7 @@ EOS
   FB="$T/bin"; mkdir -p "$FB"
   printf '#!/usr/bin/env bash\nif [[ "$*" == *ls-remote* ]]; then exit 128; fi\nexec /usr/bin/git "$@"\n' > "$FB/git"
   chmod +x "$FB/git"
-  run env PATH="$FB:$PATH" bash "$PRUNE" --skill "$sk"
+  run env PATH="$FB:$PATH" bash "$FAKE/scripts/loop-state-prune.sh" --skill "$sk"
   [ "$status" -ne 0 ]
   [ "$(cat "$S")" = "$before" ]
 }
@@ -164,8 +165,9 @@ EOS
 # ── P2-4: --max-resolved ejercitado ──────────────────────────────────────────
 @test "P2-4: --max-resolved recorta Recently Resolved y conserva activos" {
   sk=aud4-prune
-  mkdir -p "$ROOT/output/loop-state/$sk"
-  S="$ROOT/output/loop-state/$sk/STATE.md"
+  _fake_state_root
+  mkdir -p "$FAKE/output/loop-state/$sk"
+  S="$FAKE/output/loop-state/$sk/STATE.md"
   cat > "$S" <<'EOS'
 # Loop State — aud4-prune
 
@@ -186,11 +188,13 @@ Last run: x
 
 ## Noise / Ignored
 EOS
-  git -C "$ROOT" branch agent/rama-activa-aud4 HEAD
+  git -C "$FAKE" init -q
+  git -C "$FAKE" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+  git -C "$FAKE" branch agent/rama-activa-aud4 HEAD
   FB="$T/bin"; mkdir -p "$FB"
   printf '#!/usr/bin/env bash\necho CLOSED\n' > "$FB/gh"
   chmod +x "$FB/gh"
-  run env PATH="$FB:$PATH" bash "$PRUNE" --skill "$sk" --max-resolved 2
+  run env PATH="$FB:$PATH" bash "$FAKE/scripts/loop-state-prune.sh" --skill "$sk" --max-resolved 2
   [ "$status" -eq 0 ]
   [ "$(grep -c '^- \[x\]' "$S")" -eq 2 ]
   grep -q '^- \[x\] #9999' "$S"

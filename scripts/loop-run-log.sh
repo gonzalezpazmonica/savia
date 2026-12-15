@@ -63,8 +63,16 @@ ensure_log() {
   local dir="$LOOP_RUN_LOG_DIR/$skill"
   local f
   f="$(log_file "$skill")"
-  # Un symlink en el directorio de la skill o en el fichero saca la escritura de la base
-  [[ ! -L "$dir" && ! -L "$f" ]] || die "ruta del run-log es un symlink: $dir"
+  # Un symlink en la base, en el directorio de la skill, en el fichero o (base por
+  # defecto) en output/ saca la escritura de la base. Un LOOP_RUN_LOG_DIR del
+  # entorno se confía como ubicación, pero la base en sí tampoco puede ser symlink.
+  local _p
+  for _p in "$LOOP_RUN_LOG_DIR" "$dir" "$f"; do
+    [[ ! -L "$_p" ]] || die "ruta del run-log es un symlink: $_p"
+  done
+  if [[ "$LOOP_RUN_LOG_DIR" == "$PROJECT_ROOT/output/loop-run-log" && -L "$PROJECT_ROOT/output" ]]; then
+    die "ruta del run-log es un symlink: $PROJECT_ROOT/output"
+  fi
   mkdir -p "$dir"
   if [[ ! -f "$f" ]]; then
     cat >"$f" <<EOF
