@@ -98,7 +98,13 @@ else
       # Solo Bash/Write/Edit llevan contenido a evaluar (igual que con jq): el resto pasa.
       # La clave real tiene la comilla sin escapar; dentro de un valor aparece como \"tool_name\".
       # Si el nombre no se puede leer como cadena, fail-closed.
+      # Fail-closed también si el nombre lleva «\» (escapes que jq decodificaría) o si hay más
+      # de una clave "tool_name" (anidada: sin jq no se sabe cuál es la del hook).
       SNIP_NAME=$(printf '%s' "$FLAT_INPUT" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"$/\1/')
+      NAME_KEYS=$(printf '%s' "$FLAT_INPUT" | grep -oE '"tool_name"' | grep -c . || true)
+      if [[ "$SNIP_NAME" == *\\* || "$NAME_KEYS" -gt 1 ]]; then
+        SNIP_NAME=""
+      fi
       case "$SNIP_NAME" in
         Bash|Write|Edit|"")
           echo "BLOCK [pre-output-validator]: jq no está instalado y la entrada es JSON de hook; no se puede validar el contenido (fail-closed). Instala jq." >&2

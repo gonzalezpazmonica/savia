@@ -150,9 +150,10 @@ else
 
   failures=0
   executed=0
+  retired_tests="${SAVIA_RETIRED_TESTS:-}"  # set -u: sin la variable es el caso normal
   while IFS= read -r t; do
     [[ -z "$t" ]] && continue
-    if [[ ! -f "$REPO_ROOT/$t" && " ${SAVIA_RETIRED_TESTS//,/ } " == *" $t "* ]]; then
+    if [[ ! -f "$REPO_ROOT/$t" && " ${retired_tests//,/ } " == *" $t "* ]]; then
       # Retirada declarada a propósito (SAVIA_RETIRED_TESTS="tests/a.bats tests/b.bats").
       log "pre-push-bats: test retirado (declarado en SAVIA_RETIRED_TESTS): $t"
       continue
