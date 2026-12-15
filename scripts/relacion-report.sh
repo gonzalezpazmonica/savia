@@ -5,18 +5,18 @@
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(dirname "$SCRIPT_DIR")"
-LEDGER="$ROOT/data/relacion/ledger.jsonl"
+LEDGER="${LEDGER:-$ROOT/data/relacion/ledger.jsonl}"
 
 if [[ ! -f "$LEDGER" ]]; then
   echo "No hay libro de la relacion todavia."
   exit 0
 fi
 
-python3 << 'PYEOF'
+LEDGER_PATH="$LEDGER" python3 << 'PYEOF'
 import json, sys, os
 from collections import defaultdict, Counter
 
-ledger_path = os.environ.get("LEDGER_PATH", "data/relacion/ledger.jsonl")
+ledger_path = os.environ["LEDGER_PATH"]
 entries = []
 try:
     with open(ledger_path) as f:
