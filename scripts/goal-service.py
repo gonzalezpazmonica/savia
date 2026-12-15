@@ -56,6 +56,7 @@ def load(session: str) -> dict:
         not isinstance(state, dict)
         or not isinstance(state.get("goals"), list)
         or not _is_int(state.get("next_id"))
+        or state["next_id"] < 1
         or not all(_valid_goal(g, state["next_id"]) for g in state["goals"])
     ):
         raise CorruptState(f"almacén con forma inválida: {path}")

@@ -477,3 +477,17 @@ assert d['next_id'] == 2 and len(d['goals']) == 1
   [[ $status -eq 0 ]]
   [[ "$output" =~ '"revision": 1' ]]
 }
+
+@test "S4.R8: next_id < 1 es almacén corrupto: get y create → 6 sin sobrescribir (revisión r6 aud4)" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  local i
+  for i in -1 0; do
+    local body="{\"goals\":[],\"next_id\":$i}"
+    printf '%s' "$body" > "$GOAL_STATE_ROOT/nid$i.json"
+    run bash "$SERVICE" "nid$i" create --objective "x"
+    [[ $status -eq 6 ]] || { echo "next_id=$i create: $status: $output"; return 1; }
+    run bash "$SERVICE" "nid$i" get
+    [[ $status -eq 6 ]]
+    [[ "$(cat "$GOAL_STATE_ROOT/nid$i.json")" == "$body" ]]
+  done
+}
