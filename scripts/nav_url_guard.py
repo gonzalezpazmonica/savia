@@ -6,11 +6,16 @@ sin localhost, IP privadas/loopback/link-local ni nombres que resuelvan a ellas.
 
 Dos modos: la validación de configuración al arrancar es tolerante con
 nombres que no resuelven (sin red no se podría arrancar); la guarda de
-navegación (`install_route_guard`) es estricta y falla cerrado: cada petición
-de navegación del navegador, incluidas las redirecciones, se valida y un DNS
-no verificable la bloquea.
+navegación (`install_route_guard`) es estricta y falla cerrado: cada
+navegación se valida antes de conectar y un DNS no verificable la bloquea. Las
+redirecciones no las sigue Chromium: el handler obtiene cada salto sin seguir
+redirecciones, valida su `Location` y relanza la navegación para que el salto
+siguiente vuelva a entrar por el handler. Residuo: DNS rebinding (ver
+`response_handler`); los subrecursos no se comprueban.
 """
+import html
 import ipaddress
+import json
 import socket
 from urllib.parse import urljoin, urlsplit
 
@@ -62,15 +67,34 @@ def validate_nav_url(url, strict=False):
     return url
 
 
-def route_handler(route):
-    """Handler Playwright: valida cada navegación y sus redirecciones ANTES de conectar.
+MAX_REDIRECTS = 10
+_hops = {}  # frame -> redirecciones seguidas en la navegación en curso
 
-    Playwright solo llama al handler con la URL inicial; las redirecciones las
-    sigue el navegador por su cuenta. Por eso las navegaciones se obtienen aquí
-    con `route.fetch(max_redirects=0)`: si la respuesta es una redirección, se
-    valida el destino (estricto) y solo entonces se entrega (`fulfill`) para que
-    el navegador la siga, volviendo a pasar por este handler. Cualquier fallo
-    aborta (fail-closed). `response_handler` queda como segunda comprobación.
+
+def _bridge_page(dest):
+    """Página mínima que relanza la navegación al destino ya validado."""
+    url = html.escape(dest, quote=True)
+    js = json.dumps(dest).replace("<", "\\u003c")
+    return (
+        "<!doctype html><script>location.replace(" + js + ")</script>"
+        '<noscript><meta http-equiv="refresh" content="0;url=' + url + '"></noscript>'
+    )
+
+
+def route_handler(route):
+    """Handler Playwright: ningún salto de una redirección conecta sin validarse.
+
+    Playwright solo llama al handler con las navegaciones que lanza de verdad;
+    los saltos 3xx que Chromium sigue por su cuenta tras un `fulfill` (o un
+    `continue_`) NO vuelven a pasar por él y conectan directamente. Por eso el
+    handler nunca entrega un 3xx: obtiene la respuesta con
+    `route.fetch(max_redirects=0)` y, si es una redirección, valida el
+    `Location` (estricto) y entrega una página puente que relanza la navegación
+    a ese destino. Esa navegación nueva sí entra por este handler, de modo que
+    cada salto se valida antes de conectar. Tope de `MAX_REDIRECTS` saltos.
+    Una redirección 307/308 de un método distinto de GET/HEAD se bloquea, porque
+    la página puente no puede conservar el método. Cualquier fallo aborta
+    (fail-closed).
     """
     request = route.request
     try:
@@ -82,13 +106,27 @@ def route_handler(route):
             return
         validate_nav_url(request.url, strict=True)
         response = route.fetch(max_redirects=0)
+        frame = getattr(request, "frame", None)
         if 300 <= int(response.status) < 400:
             headers = {str(k).lower(): v for k, v in dict(response.headers).items()}
             location = headers.get("location")
-            if location:
-                validate_nav_url(urljoin(request.url, str(location)), strict=True)
+            if not location:
+                raise ValueError("redirección sin Location")
+            if int(response.status) in (307, 308) and str(
+                getattr(request, "method", "GET")
+            ).upper() not in ("GET", "HEAD"):
+                raise ValueError("redirección 307/308 con método no seguro")
+            dest = urljoin(request.url, str(location))
+            validate_nav_url(dest, strict=True)
+            _hops[frame] = _hops.get(frame, 0) + 1
+            if _hops[frame] > MAX_REDIRECTS:
+                raise ValueError("demasiadas redirecciones")
+            route.fulfill(status=200, content_type="text/html; charset=utf-8", body=_bridge_page(dest))
+            return
+        _hops.pop(frame, None)
         route.fulfill(response=response)
     except Exception:  # fail-closed: cualquier duda bloquea
+        _hops.pop(getattr(route.request, "frame", None), None)
         try:
             route.abort("blockedbyclient")
         except Exception:
@@ -96,12 +134,13 @@ def route_handler(route):
 
 
 def response_handler(response):
-    """Segunda comprobación: si Chromium conoce la IP de conexión, debe ser pública.
+    """Verifica la IP de conexión de Chromium cuando Chromium la conoce.
 
-    Las navegaciones se entregan con `route.fulfill`, así que no tienen
-    conexión propia de Chromium y `server_addr()` es None: ese caso se acepta
-    (el destino ya lo validó `route_handler`); tratarlo como fallo dejaba
-    toda navegación en about:blank. Si la IP sí se conoce y no es pública,
+    No cierra ninguna vía de acceso por sí sola: las navegaciones se entregan
+    con `route.fulfill`, que no tiene conexión propia de Chromium, y
+    `server_addr()` es None (se acepta; tratarlo como fallo dejaba toda
+    navegación en about:blank). Solo actúa en respuestas con conexión de
+    Chromium, y llega después de la petición. Si la IP conocida no es pública,
     la página se vacía. Devuelve True si la respuesta es aceptable.
 
     Residuo conocido (DNS rebinding): `route_handler` resuelve el host con
