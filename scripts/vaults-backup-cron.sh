@@ -71,11 +71,23 @@ nc_push() {
 # Estrutura: projects/savia-vaults/dist/cli/... el backup del servidor vive en
 # vaults/<dome>; cada dome es un repo git propio.
 DOMES=("SaviaLabs" "SaviaLearning" "savia-docs")
+# Cúpulas que pueden faltar sin que sea un fallo (lista separada por espacios o comas).
+# Por defecto todas son requeridas: un origen ausente no es un backup hecho.
+OPTIONAL_DOMES="${SAVIA_BACKUP_OPTIONAL_DOMES:-}"
+
+is_optional_dome() {
+  local d="$1" o
+  for o in ${OPTIONAL_DOMES//,/ }; do [[ "$o" == "$d" ]] && return 0; done
+  return 1
+}
 
 backup_one() {
   local dome="$1"
   local src="${VAULTS_DIR}/${dome}"
-  [[ -d "$src" ]] || { log "skip: $dome (sin dir)"; return 0; }
+  if [[ ! -d "$src" ]]; then
+    if is_optional_dome "$dome"; then log "skip: $dome (sin dir, opcional)"; return 0; fi
+    log "FAIL: $dome requerida y sin dir ($src)"; return 1
+  fi
 
   local ok=1
   # 1) git bundle (repo completo)
@@ -197,8 +209,10 @@ case "${1:-run}" in
         else
           echo "BAD $d: $last_tar"; fail=1
         fi
+      elif is_optional_dome "$d"; then
+        echo "NONE $d (opcional)"
       else
-        echo "NONE $d"
+        echo "NONE $d"; fail=1
       fi
     done
     ;;
