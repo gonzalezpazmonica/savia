@@ -89,8 +89,10 @@ EOF
   [ "$status" -eq 1 ] || [[ "$output" == *"no data"* ]]
 }
 
-@test "safety: has set -uo pipefail" {
-  head -1 "$PROFILER" | grep -q "python3" || true
+@test "safety: sample 0 se rechaza" {
+  printf 'v\n1\n' > "$TESTDIR/data.csv"
+  run python3 "$PROFILER" --sample 0 "$TESTDIR/data.csv"
+  [ "$status" -ne 0 ]
 }
 
 @test "token savings reported" {

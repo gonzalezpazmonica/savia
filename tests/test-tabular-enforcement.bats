@@ -271,3 +271,25 @@ assert 'Do NOT recompute' in d['instruction'], d"
   [ "$status" -eq 0 ]
   [ "$output" == $'Mira\nsolo,una,fila\nProsa' ]
 }
+
+@test "self-audit rechaza entrada inexistente" {
+  export SAVIA_AUDIT_LOG="$BATS_TEST_TMPDIR/audit.jsonl"
+  run bash "$AUDITOR" "$BATS_TEST_TMPDIR/missing"
+  [ "$status" -ne 0 ]
+  [ ! -e "$SAVIA_AUDIT_LOG" ]
+}
+
+@test "self-audit rechaza fallo de escritura" {
+  export SAVIA_AUDIT_LOG="$BATS_TEST_TMPDIR/no-directory/audit.jsonl"
+  printf 'normal\n' > "$BATS_TEST_TMPDIR/turn"
+  run bash "$AUDITOR" "$BATS_TEST_TMPDIR/turn"
+  [ "$status" -ne 0 ]
+}
+
+@test "self-audit lee stdin una vez y detecta uso del perfilador" {
+  export SAVIA_AUDIT_LOG="$BATS_TEST_TMPDIR/audit.jsonl"
+  run bash -c '{ printf "a,b\n1,2\n2,3\n3,4\n4,5\n"; echo tabular-profile.py; } | bash "$1"' _ "$AUDITOR"
+  [ "$status" -eq 0 ]
+  grep -q '"profiler_used":true' "$SAVIA_AUDIT_LOG"
+  grep -q '"verdict":"OK"' "$SAVIA_AUDIT_LOG"
+}

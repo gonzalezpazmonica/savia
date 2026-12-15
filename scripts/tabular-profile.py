@@ -25,10 +25,14 @@ Output format:
   (backward compatible with SE-296 consumers).
 - Multiple tables (multi-sheet xlsx or several files) -> {tables, relations}.
 """
-import sys, json, csv, io, math, os
+import sys, json, csv, io, math, os, itertools, zipfile
 from collections import Counter
 from datetime import datetime
 
+MAX_BYTES = 8 * 1024 * 1024
+MAX_XLSX_EXPANDED = 32 * 1024 * 1024
+MAX_COLUMNS = 256
+MAX_TABLES = 16
 MAX_SAMPLE = 10_000
 TOKEN_BUDGET = 200
 RELATION_SAMPLE = 2_000  # SE-324: cap de valores unicos por columna (AC-2.4)
@@ -198,6 +202,33 @@ def correlation(xs, ys):
     return round(num / (dx * dy), 3)
 
 
+def bounded_lines(stream):
+    """Limit total input and individual line size while reading CSV lazily."""
+    used = 0
+    while True:
+        line = stream.readline(MAX_BYTES + 1)
+        if not line:
+            return
+        used += len(line.encode("utf-8"))
+        if used > MAX_BYTES:
+            raise ValueError("input exceeds byte limit")
+        yield line
+
+
+def checked_rows(rows):
+    for row in rows:
+        if not isinstance(row, dict) or len(row) > MAX_COLUMNS or None in row:
+            raise ValueError("invalid row or too many columns")
+        yield row
+
+
+def bounded_text(stream):
+    text = stream.read(MAX_BYTES + 1)
+    if len(text.encode("utf-8")) > MAX_BYTES:
+        raise ValueError("input exceeds byte limit")
+    return text
+
+
 def read_xlsx(path, sample_size):
     """Read an .xlsx workbook: one table per sheet. SE-324.
 
@@ -212,14 +243,25 @@ def read_xlsx(path, sample_size):
             "Excel no soportado en este entorno: falta openpyxl"
         )
 
+    if os.path.getsize(path) > MAX_BYTES:
+        raise ValueError("input exceeds byte limit")
+    with zipfile.ZipFile(path) as archive:
+        if sum(item.file_size for item in archive.infolist()) > MAX_XLSX_EXPANDED:
+            raise ValueError("expanded workbook exceeds byte limit")
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     tables = []
     try:
+        if len(wb.worksheets) > MAX_TABLES:
+            raise ValueError("too many sheets")
         for ws in wb.worksheets:
+            if ws.max_column and ws.max_column > MAX_COLUMNS:
+                raise ValueError("too many columns")
             rows_iter = ws.iter_rows(values_only=True)
             header = next(rows_iter, None)
             if header is None:
                 continue
+            if len(header) > MAX_COLUMNS:
+                raise ValueError("too many columns")
             cols = [str(h).strip() if h is not None else f"col{i+1}"
                     for i, h in enumerate(header)]
             data = []
@@ -238,45 +280,46 @@ def read_xlsx(path, sample_size):
 
 
 def read_tables(sources, sample_size):
-    """Read one or more sources into a list of {name, rows, source, sheet?}."""
+    """Read bounded sources into a list of tables."""
+    if not sample_size or sample_size < 1 or sample_size > MAX_SAMPLE:
+        raise ValueError("invalid sample size")
+    if len(sources) > MAX_TABLES:
+        raise ValueError("too many sources")
     tables = []
     for source in sources:
         if source in ("-", "", None):
-            text = source if source and source not in ("-", "") else sys.stdin.read()
-            if text.strip().startswith("["):
-                records = json.loads(text)
-                rows = records if sample_size is None else records[:sample_size]
-                tables.append({"name": "stdin", "rows": rows, "source": "-"})
+            text = bounded_text(sys.stdin)
+            if text.lstrip().startswith("["):
+                rows = list(checked_rows(json.loads(text)[:sample_size]))
             else:
-                reader = csv.DictReader(io.StringIO(text))
-                rows = list(reader)
-                if sample_size is not None:
-                    rows = rows[:sample_size]
-                tables.append({"name": "stdin", "rows": rows, "source": "-"})
+                reader = csv.DictReader(bounded_lines(io.StringIO(text)))
+                rows = list(checked_rows(itertools.islice(reader, sample_size)))
+            tables.append({"name": "stdin", "rows": rows, "source": "-"})
             continue
-
         ext = os.path.splitext(source)[1].lower()
         if ext in (".xlsx", ".xlsm"):
             for t in read_xlsx(source, sample_size):
                 t["source"] = source
                 t["sheet"] = t["name"]
                 tables.append(t)
+                if len(tables) > MAX_TABLES:
+                    raise ValueError("too many tables")
         elif ext == ".json":
             with open(source, encoding="utf-8") as f:
-                data = json.load(f)
+                data = json.loads(bounded_text(f))
             if isinstance(data, dict):
                 data = [data]
-            rows = data[:sample_size] if sample_size else data
-            tables.append({"name": os.path.basename(source),
-                           "rows": rows, "source": source})
+            if not isinstance(data, list):
+                raise ValueError("expected JSON array or object")
+            rows = list(checked_rows(data[:sample_size]))
+            tables.append({"name": os.path.basename(source), "rows": rows, "source": source})
         else:
             with open(source, newline="", encoding="utf-8") as f:
-                reader = csv.DictReader(f)
-                rows = list(reader)
-            if sample_size:
-                rows = rows[:sample_size]
-            tables.append({"name": os.path.basename(source),
-                           "rows": rows, "source": source})
+                reader = csv.DictReader(bounded_lines(f))
+                rows = list(checked_rows(itertools.islice(reader, sample_size)))
+            tables.append({"name": os.path.basename(source), "rows": rows, "source": source})
+    if len(tables) > MAX_TABLES:
+        raise ValueError("too many tables")
     return tables
 
 

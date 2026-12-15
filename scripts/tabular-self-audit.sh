@@ -8,19 +8,30 @@ TURN_LOG="${1:-/dev/stdin}"
 WARNINGS=0
 BYPASS_COUNT=0
 
-# Read prior bypass count
-if [[ -f "$AUDIT_LOG" ]]; then
-  BYPASS_COUNT=$(grep -c '"verdict":"BYPASS"' "$AUDIT_LOG" 2>/dev/null | tr -d '\n' || true)
+# grep returns 1 for no matches and 2 for a read error.
+if [[ -e "$AUDIT_LOG" && ! -f "$AUDIT_LOG" ]]; then
+  echo "ERROR: audit log is not a regular file" >&2
+  exit 2
 fi
-  [[ -z "$BYPASS_COUNT" ]] && BYPASS_COUNT=0
+if [[ -f "$AUDIT_LOG" ]]; then
+  if BYPASS_COUNT=$(grep -c '"verdict":"BYPASS"' "$AUDIT_LOG"); then
+    :
+  else
+    rc=$?
+    if [[ $rc -ne 1 ]]; then exit "$rc"; fi
+  fi
+fi
 
-# Detect tabular data in turn
-TABULAR_LINES=$(grep -cE '^\s*\|.+\||^[^,|]+(,[^,|]+)+$|^\w+,[\d.,]+' "$TURN_LOG" 2>/dev/null | tr -d '\n' || true)
-[[ -z "$TABULAR_LINES" ]] && TABULAR_LINES=0
-
-# Check if profiler was used
-PROFILER_USED=$(grep -c "tabular-profile.py\|tabular_query\|tabular-summarize" "$TURN_LOG" 2>/dev/null | tr -d '\n' || true)
-[[ -z "$PROFILER_USED" ]] && PROFILER_USED=0
+# Read the turn once, including stdin; awk propagates input errors.
+if COUNTS=$(awk '
+  /^[[:space:]]*\|.+\||^[^,|]+(,[^,|]+)+$|^[[:alnum:]_]+,[0-9.,]+/ { tabular++ }
+  /tabular-profile[.]py|tabular_query|tabular-summarize/ { profiler++ }
+  END { print tabular+0, profiler+0 }
+' "$TURN_LOG"); then
+  read -r TABULAR_LINES PROFILER_USED <<< "$COUNTS"
+else
+  exit 2
+fi
 
 TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
@@ -28,7 +39,7 @@ if [[ "$TABULAR_LINES" -ge 5 && "$PROFILER_USED" -eq 0 ]]; then
   WARNINGS=1
   BYPASS_COUNT=$((BYPASS_COUNT + 1))
   
-  echo "{\"timestamp\":\"$TIMESTAMP\",\"verdict\":\"BYPASS\",\"tabular_lines\":$TABULAR_LINES,\"profiler_used\":false,\"bypass_count\":$BYPASS_COUNT}" >> "$AUDIT_LOG"
+  echo "{\"timestamp\":\"$TIMESTAMP\",\"verdict\":\"BYPASS\",\"tabular_lines\":$TABULAR_LINES,\"profiler_used\":false,\"bypass_count\":$BYPASS_COUNT}" >> "$AUDIT_LOG" || exit 2
   
   if [[ "$BYPASS_COUNT" -ge 3 ]]; then
     echo "BLOCK [tabular-self-audit]: 3+ turnos con datos tabulares sin usar tabular-profile.py"
@@ -43,6 +54,6 @@ if [[ "$TABULAR_LINES" -ge 5 && "$PROFILER_USED" -eq 0 ]]; then
     exit 0
   fi
 else
-  echo "{\"timestamp\":\"$TIMESTAMP\",\"verdict\":\"OK\",\"tabular_lines\":$TABULAR_LINES,\"profiler_used\":$([[ $PROFILER_USED -gt 0 ]] && echo true || echo false)}" >> "$AUDIT_LOG"
+  echo "{\"timestamp\":\"$TIMESTAMP\",\"verdict\":\"OK\",\"tabular_lines\":$TABULAR_LINES,\"profiler_used\":$([[ $PROFILER_USED -gt 0 ]] && echo true || echo false)}" >> "$AUDIT_LOG" || exit 2
   exit 0
 fi
