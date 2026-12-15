@@ -15,6 +15,12 @@
 
 set -euo pipefail
 
+SCAN_PY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/project-update-devops-scan.py"
+if [[ ! -f "$SCAN_PY" ]]; then
+  echo "ERROR: falta el scanner $SCAN_PY (dependencia no incluida en el repo)." >&2
+  exit 2
+fi
+
 CFG_DIR="$HOME/.azure/projects"
 if [[ ! -d "$CFG_DIR" ]]; then
   echo "ERROR: $CFG_DIR no existe." >&2
@@ -77,7 +83,7 @@ fi
 # Hand off to the scanner. Args go straight as argv to python — no
 # string comparison vs LLM-side literals here.
 echo "[wrapper] config: $CFG_FILE" >&2
-exec python3 scripts/project-update-devops-scan.py \
+exec python3 "$SCAN_PY" \
   --slug "$SLUG" \
   --org "$ORG" \
   --project "$PROJECT" \

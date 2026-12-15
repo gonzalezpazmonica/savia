@@ -1,0 +1,1 @@
+- fix(seguridad): el ámbito `lockfiles` de las excepciones OSV ya no acepta symlinks (ni en el fichero ni en un directorio intermedio) ni rutas no canónicas (`./`, `..`, `//`, absolutas): un enlace podía hacer que se auditara otro fichero bajo la ruta permitida. Ahora es error de formato y el gate falla cerrado.

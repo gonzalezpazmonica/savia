@@ -112,6 +112,7 @@ projects/{slm-name}/
 - **Hardware propio** — training solo en GPU propia del tenant (cloud opt-in).
 - **Audit trail** — cada fase emite hash de input + output + config para reproducibilidad.
 - **GDPR** — si el training set contiene PII, `slm-dataset-prep.sh --pii-scrub` obligatorio.
+- **Sin etiqueta = fuera** — `slm-data-prep.sh collect` y `slm-dataset-prep.sh` excluyen ficheros y registros sin etiqueta de confidencialidad (incluidos los docs de proyecto). `--allow-unlabelled` (en `collect`, `validate` y `sft`) los readmite de forma explícita; `format` sella cada registro con la etiqueta de su documento y `validate`/`sft` rechazan registros sin etiqueta; nunca se recoge nada por encima de N2 ni con nivel desconocido.
 - **Model cards** — cada modelo exportado incluye model card con data sources, eval results, limitaciones.
 
 ## 7. Savia Dual integration

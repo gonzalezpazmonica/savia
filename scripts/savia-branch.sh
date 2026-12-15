@@ -122,6 +122,10 @@ _branch_cleanup() {
 
 _apply_write() {
   local filepath="$1" content="$2"
+  # Corre dentro del worktree temporal: la ruta resuelta debe quedar bajo él
+  # antes de crear directorios o escribir (auditoría bc04e00 P2).
+  require_contained "$PWD" "$filepath" \
+    || { echo "savia-branch: ruta fuera del worktree: $filepath" >&2; return 1; }
   mkdir -p "$(dirname "$filepath")"
   printf '%s\n' "$content" > "$filepath"
   git add -- "$filepath"

@@ -10,6 +10,9 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 LEDGER="${LEDGER:-$REPO_ROOT/data/corporate/adoption-ledger.jsonl}"
 MONOTONICITY_LEDGER="${MONOTONICITY_LEDGER:-$REPO_ROOT/data/corporate/monotonicity-ledger.jsonl}"
 
+# shellcheck source=lib/corporate-ledger.sh
+source "$SCRIPT_DIR/lib/corporate-ledger.sh"
+
 usage() {
   cat <<EOF
 Usage: $(basename "$0") [--ledger <path>] [--monotonicity-ledger <path>]
@@ -38,13 +41,30 @@ verify_single_ledger() {
   echo "Path: $ledger_path"
   echo ""
 
+  # Un ledger ausente o vacío solo es «nada que verificar» si su anclaje tampoco declara registros:
+  # con contador > 0, borrarlo o vaciarlo es el truncado extremo (revisión r1, P1).
+  local anchored
+  anchored=$(cl_anchor_count "$ledger_path")
+
   if [[ ! -f "$ledger_path" ]]; then
+    if [[ "$anchored" -gt 0 ]]; then
+      echo "  ANCHOR MISMATCH — el ledger falta pero su anclaje declara $anchored registro(s)"
+      echo "  Chain integrity: BROKEN (ledger borrado)"
+      echo ""
+      return 1
+    fi
     echo "  Ledger file not found. No entries to verify."
     echo ""
     return 0
   fi
 
   if [[ ! -s "$ledger_path" ]]; then
+    if [[ "$anchored" -gt 0 ]]; then
+      echo "  ANCHOR MISMATCH — el ledger está vacío pero su anclaje declara $anchored registro(s)"
+      echo "  Chain integrity: BROKEN (ledger vaciado)"
+      echo ""
+      return 1
+    fi
     echo "  Ledger is empty. No entries."
     echo ""
     return 0
@@ -99,6 +119,14 @@ verify_single_ledger() {
   echo "  Declined: $declined"
   echo "  Rejected: $rejected"
   echo ""
+
+  # Anclaje externo a la cadena: sin él, un ledger truncado o reescrito con un génesis
+  # fabricado tendría una cadena interna perfectamente válida.
+  local anchor_msg
+  if ! anchor_msg=$(cl_verify_checkpoint "$ledger_path"); then
+    echo "  $anchor_msg"
+    integrity_errors=$((integrity_errors + 1))
+  fi
 
   if [[ "$chain_ok" == true && "$integrity_errors" -eq 0 ]]; then
     echo "  Chain integrity: OK"

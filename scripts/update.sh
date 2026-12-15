@@ -124,8 +124,17 @@ verify_protected_data() {
       if git -C "$WORKSPACE_DIR" check-ignore -q "$full_path" 2>/dev/null; then
         log_ok "$path — protegido por .gitignore"
       else
+        # Un directorio sin ignorar solo es seguro si no guarda ficheros
+        # locales sin versionar ni ignorar (los versionados los gestiona git).
+        local unprotected=""
         if [ -d "$full_path" ]; then
-          log_ok "$path — directorio existente"
+          unprotected=$(git -C "$WORKSPACE_DIR" ls-files --others --exclude-standard -- "$path" 2>/dev/null | head -1) \
+            || unprotected="?"
+        else
+          unprotected="$path"
+        fi
+        if [ -z "$unprotected" ]; then
+          log_ok "$path — directorio sin datos locales desprotegidos"
         else
           log_warn "$path — NO esta en .gitignore, podria verse afectado"
           all_safe=false
@@ -190,8 +199,11 @@ do_install() {
   echo ""
 
   # Paso 1: Verificar datos protegidos
+  # Falla cerrado: sin garantia de proteccion no se toca el arbol de trabajo.
   verify_protected_data || {
-    log_warn "Algunos datos locales podrian no estar protegidos."
+    log_error "Datos locales sin proteger de .gitignore. Actualizacion abortada sin cambios."
+    log_info "Ignora esos paths (o muevelos fuera del repo) y vuelve a ejecutar."
+    return 1
   }
 
   # Paso 2: Verificar rama actual
@@ -208,9 +220,13 @@ do_install() {
 
   # Paso 3: Stash cambios locales si los hay
   local had_stash=false
-  local stash_output
-  stash_output=$(git -C "$WORKSPACE_DIR" stash push -m "pm-workspace-update-$(date +%Y%m%d)" 2>&1)
-  if echo "$stash_output" | grep -q "Saved working directory"; then
+  local stash_restored=true
+  # Detectar el stash por el cambio de refs/stash, no por el texto de git (idioma).
+  local stash_before stash_after
+  stash_before=$(git -C "$WORKSPACE_DIR" rev-parse -q --verify refs/stash 2>/dev/null || true)
+  git -C "$WORKSPACE_DIR" stash push -m "pm-workspace-update-$(date +%Y%m%d)" >/dev/null 2>&1 || true
+  stash_after=$(git -C "$WORKSPACE_DIR" rev-parse -q --verify refs/stash 2>/dev/null || true)
+  if [ "$stash_after" != "$stash_before" ]; then
     had_stash=true
     log_info "Cambios locales guardados en stash"
   fi
@@ -225,7 +241,10 @@ do_install() {
     if ! git -C "$WORKSPACE_DIR" pull --no-edit origin main 2>/dev/null; then
       log_error "Conflicto de merge. Abortando actualizacion..."
       git -C "$WORKSPACE_DIR" merge --abort 2>/dev/null || true
-      [ "$had_stash" = true ] && git -C "$WORKSPACE_DIR" stash pop 2>/dev/null
+      if [ "$had_stash" = true ]; then
+        git -C "$WORKSPACE_DIR" stash pop >/dev/null 2>&1 \
+          || log_warn "No se pudo restaurar el stash; tus cambios siguen en: git stash list"
+      fi
       log_error "La actualizacion no se pudo aplicar automaticamente."
       log_info "Puedes intentar manualmente: git pull origin main"
       return 1
@@ -235,7 +254,8 @@ do_install() {
   # Paso 5: Restaurar stash
   if [ "$had_stash" = true ]; then
     log_info "Restaurando cambios locales..."
-    git -C "$WORKSPACE_DIR" stash pop 2>/dev/null || {
+    git -C "$WORKSPACE_DIR" stash pop >/dev/null 2>&1 || {
+      stash_restored=false
       log_warn "No se pudieron restaurar los cambios del stash automaticamente."
       log_info "Revisa con: git stash list / git stash pop"
     }
@@ -263,10 +283,18 @@ do_install() {
 
   echo ""
   echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-  echo -e "${GREEN}Actualizacion completada: $current -> $new_version${NC}"
+  if [ "$stash_restored" = true ]; then
+    echo -e "${GREEN}Actualizacion completada: $current -> $new_version${NC}"
+  else
+    echo -e "${YELLOW}Actualizacion PARCIAL: $current -> $new_version (codigo aplicado, cambios locales sin restaurar)${NC}"
+  fi
   echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
   echo ""
-  log_ok "Tus perfiles, proyectos y configuracion local estan intactos"
+  if [ "$stash_restored" = true ]; then
+    log_ok "Tus perfiles, proyectos y configuracion local estan intactos"
+  else
+    log_warn "No se verifico la integridad de tus cambios locales: siguen en 'git stash list'."
+  fi
   write_config "last_check" "$(date +%s)"
 
   # Run readiness check post-update (auto-adaptation)
@@ -277,6 +305,8 @@ do_install() {
     bash "$readiness_script" || log_warn "Readiness check reporto problemas. Revisa arriba."
   fi
 
+  # 3 = estado parcial: codigo actualizado pero el stash no se restauro.
+  [ "$stash_restored" = true ] || return 3
   return 0
 }
 

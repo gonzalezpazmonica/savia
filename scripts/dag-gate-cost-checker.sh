@@ -188,6 +188,9 @@ else:
 if not isinstance(data, dict):
     fail("el DAG debe ser un objeto con stages, steps, pipeline o gates")
 
+if not any(k in data for k in ("stages", "steps", "pipeline", "gates")):
+    fail("entrada no vacía sin sección reconocida (stages, steps, pipeline o gates)")
+
 for key in ("stages", "steps", "pipeline", "gates"):
     items = data.get(key)
     if not items:

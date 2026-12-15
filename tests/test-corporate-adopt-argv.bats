@@ -13,6 +13,9 @@ setup() {
   T="$(mktemp -d)"
   export LEDGER_DIR="$T/ledger" LEDGER="$T/ledger/adoption-ledger.jsonl"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$T/gate-ok.sh"
+  # El validador real rechaza a propósito los ids/ámbitos hostiles de estos tests: se simula
+  # igual que el gate; el validador real tiene su propio test (test-corporate-aud2.bats).
+  export VALIDATE_SCRIPT="$T/gate-ok.sh"
   printf '#!/usr/bin/env bash\necho "RESULT: FAIL"\nexit 1\n' > "$T/gate-fail.sh"
   cd "$T"
 }

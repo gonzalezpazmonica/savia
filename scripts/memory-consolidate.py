@@ -13,7 +13,7 @@ TEST_PATTERNS = [
     r'(Test (decision|rebuild)|Dedup test|My Test Bug|dummy|fake)',
     r'(Some entry|Use (Redis|GraphQL|PostgreSQL)|Decision [AB]\b|Login broken)',
     r'(Timeout error|Redis Timeout|Null ref|Circuit Breaker|Grep assert)',
-    r'(GraphQL for Frontend|Microservices|split)',
+    r'(GraphQL for Frontend|Microservices)',
     r'(Edge|First|Second|Daily|Temp|Perm|Only entry|Bypass|WithSource|Auth|DB choice)\b.*\[',
 ]
 

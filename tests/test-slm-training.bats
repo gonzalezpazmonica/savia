@@ -66,7 +66,7 @@ teardown() {
 ## Data prep: collect
 
 @test "collect gathers project documents" {
-  run bash "$PREP_SCRIPT" collect --project test-project
+  run bash "$PREP_SCRIPT" collect --project test-project --allow-unlabelled
   [[ "$status" -eq 0 ]]
   [[ "$output" == *"Collected"* ]]
   [[ -d "$HOME/.savia/slm-data/test-project/raw" ]]
@@ -74,7 +74,7 @@ teardown() {
   [[ "$count" -ge 2 ]]
 }
 @test "collect generates manifest with file hashes" {
-  bash "$PREP_SCRIPT" collect --project test-project >/dev/null
+  bash "$PREP_SCRIPT" collect --project test-project --allow-unlabelled >/dev/null
   [[ -f "$HOME/.savia/slm-data/test-project/collection-manifest.json" ]]
   python3 -c "
 import json
@@ -85,7 +85,7 @@ assert all('sha256' in f for f in m['files'])
 "
 }
 @test "collect sanitizes PII from documents" {
-  bash "$PREP_SCRIPT" collect --project test-project >/dev/null
+  bash "$PREP_SCRIPT" collect --project test-project --allow-unlabelled >/dev/null
   local raw_dir="$HOME/.savia/slm-data/test-project/raw"
   # Find the contact-info file (path separators replaced with _)
   local contact_file; contact_file=$(ls "$raw_dir" | grep "contact" | head -1)
@@ -105,7 +105,7 @@ assert all('sha256' in f for f in m['files'])
 ## Data prep: format
 
 @test "format creates SFT dataset in JSONL" {
-  bash "$PREP_SCRIPT" collect --project test-project >/dev/null
+  bash "$PREP_SCRIPT" collect --project test-project --allow-unlabelled >/dev/null
   run bash "$PREP_SCRIPT" format --project test-project --method sft
   [[ "$status" -eq 0 ]]
   [[ "$output" == *"Generated"* ]]
@@ -121,7 +121,7 @@ with open('$HOME/.savia/slm-data/test-project/dataset-sft.jsonl') as f:
 "
 }
 @test "format creates DPO dataset" {
-  bash "$PREP_SCRIPT" collect --project test-project >/dev/null
+  bash "$PREP_SCRIPT" collect --project test-project --allow-unlabelled >/dev/null
   run bash "$PREP_SCRIPT" format --project test-project --method dpo
   [[ "$status" -eq 0 ]]
   [[ -f "$HOME/.savia/slm-data/test-project/dataset-dpo.jsonl" ]]
@@ -135,9 +135,9 @@ with open('$HOME/.savia/slm-data/test-project/dataset-sft.jsonl') as f:
 ## Data prep: validate
 
 @test "validate passes on well-formed SFT data" {
-  bash "$PREP_SCRIPT" collect --project test-project >/dev/null
+  bash "$PREP_SCRIPT" collect --project test-project --allow-unlabelled >/dev/null
   bash "$PREP_SCRIPT" format --project test-project --method sft >/dev/null
-  run bash "$PREP_SCRIPT" validate --project test-project
+  run bash "$PREP_SCRIPT" validate --project test-project --allow-unlabelled
   [[ "$status" -eq 0 ]]
   [[ "$output" == *"PASS"* ]]
 }
@@ -145,7 +145,7 @@ with open('$HOME/.savia/slm-data/test-project/dataset-sft.jsonl') as f:
 ## Data prep: split
 
 @test "split creates train and eval sets" {
-  bash "$PREP_SCRIPT" collect --project test-project >/dev/null
+  bash "$PREP_SCRIPT" collect --project test-project --allow-unlabelled >/dev/null
   bash "$PREP_SCRIPT" format --project test-project --method sft >/dev/null
   run bash "$PREP_SCRIPT" split --project test-project --ratio 0.8
   [[ "$status" -eq 0 ]]
@@ -156,7 +156,7 @@ with open('$HOME/.savia/slm-data/test-project/dataset-sft.jsonl') as f:
 ## Data prep: stats
 
 @test "stats reports dataset information" {
-  bash "$PREP_SCRIPT" collect --project test-project >/dev/null
+  bash "$PREP_SCRIPT" collect --project test-project --allow-unlabelled >/dev/null
   bash "$PREP_SCRIPT" format --project test-project --method sft >/dev/null
   run bash "$PREP_SCRIPT" stats --project test-project
   [[ "$status" -eq 0 ]]
@@ -177,7 +177,7 @@ with open('$HOME/.savia/slm-data/test-project/dataset-sft.jsonl') as f:
 ## Train: forget
 
 @test "forget cleans all data for a project" {
-  bash "$PREP_SCRIPT" collect --project test-project >/dev/null
+  bash "$PREP_SCRIPT" collect --project test-project --allow-unlabelled >/dev/null
   bash "$PREP_SCRIPT" format --project test-project --method sft >/dev/null
   bash "$PREP_SCRIPT" split --project test-project >/dev/null
   # Verify data exists

@@ -73,3 +73,20 @@ def test_no_real_names_in_module(monkeypatch):
 if __name__ == "__main__":
     import pytest
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+def test_project_paths_rejects_traversal_slug(monkeypatch, tmp_path):
+    """Audit P1: a slug with ../ must not resolve outside docs_root/projects."""
+    import pytest
+    monkeypatch.setenv("SAVIA_DOCS_ROOT", str(tmp_path / "docs"))
+    mod = _load()
+    for bad in ("../../outside", "..", "a/b", "a\\b", "", ".hidden", "x/../y"):
+        with pytest.raises(ValueError):
+            mod.project_paths(bad)
+
+
+def test_project_paths_accepts_codename_with_spaces(monkeypatch, tmp_path):
+    monkeypatch.setenv("SAVIA_DOCS_ROOT", str(tmp_path / "docs"))
+    mod = _load()
+    p = mod.project_paths("Project Aurora")
+    assert str(p["base"]).startswith(str(tmp_path / "docs" / "projects"))
