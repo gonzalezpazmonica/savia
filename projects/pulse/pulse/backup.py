@@ -77,10 +77,12 @@ def estado_peticiones(root):
     return store.read_json(root + "/" + events.PETICIONES, "peticiones")[0]
 
 
-def pendientes(root, ahora=None, incluir_respaldo=False):
+def pendientes(root, ahora=None, incluir_respaldo=False, estricto=False):
     """Peticiones vigentes sin acuse de Soul; por defecto también sin aviso previo del respaldo."""
     ahora = ahora or store.now()
     estado, snap = store.read_json(root + "/" + events.PETICIONES, "peticiones")
+    if estado == store.FALLIDA and estricto:
+        raise PulseError("no puedo leer las peticiones (fichero dañado o inseguro): no sé si hay avisos; no asumas que no hay")
     if estado != store.OK:
         return []
     est_a, acuses, _ = store.read_jsonl(root + "/" + ACUSES, "acuse")
@@ -153,12 +155,12 @@ def entregar(root, max_validez=MAX_VALIDEZ_DEFECTO, maximo=MAX_POR_PASADA, notif
         with store.lock(root):
             events._locked_ledger(root)
             _peticiones_legibles(root)  # la comprobación de fuera del cerrojo no basta: pudo romperse después
-            lista = pendientes(root)[:maximo]
+            lista = pendientes(root, estricto=True)[:maximo]
         for pet in lista:
             with store.lock(root):
                 events._locked_ledger(root)  # ilegible: ni se avisa ni se podría anotar
                 _peticiones_legibles(root)
-                if pet["id"] not in {p["id"] for p in pendientes(root)}:
+                if pet["id"] not in {p["id"] for p in pendientes(root, estricto=True)}:
                     continue  # acusada o caducada entretanto
             texto = "%s: %s" % (MARCA, pet["que"])
             ok = notificador("Savia", texto)

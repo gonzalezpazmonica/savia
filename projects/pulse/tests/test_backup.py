@@ -34,6 +34,23 @@ class Carrera(Base):
             backup.estado_peticiones = real
         self.assertEqual(notificados, [])
 
+    def test_deliver_no_dice_cero_avisos_si_se_rompe_entre_la_comprobacion_bajo_cerrojo_y_la_lectura(self):
+        self.publica(self.peticion("aviso-run-a-1"))
+        ruta = os.path.join(self.root, "peticiones.json")
+        real = backup._peticiones_legibles
+
+        def comprueba_y_rompe(root):
+            real(root)  # pasa: legible
+            os.chmod(ruta, 0o666)  # se rompe justo antes de pendientes()
+        notificados = []
+        backup._peticiones_legibles = comprueba_y_rompe
+        try:
+            with self.assertRaises(PulseError):
+                backup.entregar(self.root, notificador=lambda t, x: notificados.append(x) or True)
+        finally:
+            backup._peticiones_legibles = real
+        self.assertEqual(notificados, [])
+
 
 if __name__ == "__main__":
     unittest.main()
