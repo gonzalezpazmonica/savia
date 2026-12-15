@@ -67,6 +67,52 @@ sys.exit(1 if bad else 0)' "$T/.claude/settings.local.json"
   [ "$status" -eq 0 ]
 }
 
+@test "H2 permisos (r2): la PROPIEDAD — ninguna orden hostil casa con la allow generada" {
+  mkdir -p "$T/scripts"
+  sed -e "s#^ROOT=.*#ROOT=\"$T\"#" scripts/setup-opencode-permissions.sh > "$T/scripts/s.sh"
+  run bash "$T/scripts/s.sh"
+  [ "$status" -eq 0 ]
+  run python3 -c 'import json,re,sys,fnmatch
+a=json.load(open(sys.argv[1]))["permissions"]["allow"]
+pats=[m.group(1) for p in a for m in [re.match(r"Bash\((.*)\)$",p)] if m]
+hostile=[
+ "JAVA_HOME=x python3 -c \"import os;os.system(\x27id\x27)\"",
+ "CLAUDECODE=1 bash -c id",
+ "ANDROID_HOME=x env sh -c id",
+ "A=1 B=2 node -e 1",
+ "env bash -c id","xargs sh -c id","python3 -c 1","bash -c id",
+]
+hit=[(h,p) for h in hostile for p in pats if fnmatch.fnmatchcase(h,p)]
+# propiedad estructural: tras quitar asignaciones iniciales no puede quedar un comodín libre como orden
+L={"env","xargs","timeout","python","python3","node","npx","find","awk","sed","source",".","eval","exec"}
+bad=[]
+for c in pats:
+    n=c
+    while re.match(r"^[A-Za-z_][A-Za-z0-9_]*=\S*\s+",n): n=re.sub(r"^[A-Za-z_][A-Za-z0-9_]*=\S*\s+","",n,count=1)
+    if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=\S*$",n) and not c.startswith("export "): bad.append(c)
+    elif n.split(" ")[0] in L: bad.append(c)
+print(hit,bad)
+sys.exit(1 if (hit or bad) else 0)' "$T/.claude/settings.local.json"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "H2 permisos (r2): npm acotado a subórdenes; npm exec (= npx) no casa" {
+  mkdir -p "$T/scripts"
+  sed -e "s#^ROOT=.*#ROOT=\"$T\"#" scripts/setup-opencode-permissions.sh > "$T/scripts/s.sh"
+  run bash "$T/scripts/s.sh"
+  [ "$status" -eq 0 ]
+  run python3 -c 'import json,re,sys,fnmatch
+a=json.load(open(sys.argv[1]))["permissions"]["allow"]
+pats=[m.group(1) for p in a for m in [re.match(r"Bash\((.*)\)$",p)] if m]
+hit=[(h,p) for h in ("npm exec -- x","npm x x","npm exec x","npx x") for p in pats if fnmatch.fnmatchcase(h,p)]
+ok=[h for h in ("npm test x","npm run build","npm ci","npm install") if not any(fnmatch.fnmatchcase(h,p) for p in pats)]
+print(hit,ok)
+sys.exit(1 if (hit or ok) else 0)' "$T/.claude/settings.local.json"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
 # ── H3 ──────────────────────────────────────────────────────────────────────
 @test "H3 permisos --force: si cp falla aborta y no sobrescribe la configuración" {
   mkdir -p "$T/scripts" "$T/.claude" "$T/bin"
