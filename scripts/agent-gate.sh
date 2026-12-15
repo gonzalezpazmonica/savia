@@ -137,7 +137,7 @@ _run_isolated() {
   local f rc
   f="$(mktemp)" || return 70
   printf '%s\n' "$1" > "$f"
-  bash "$f"
+  bash -o pipefail "$f"
   rc=$?
   rm -f "$f"
   return $rc

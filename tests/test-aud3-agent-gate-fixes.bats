@@ -287,3 +287,17 @@ _agent() {  # $1 nombre, $2 línea token_budget
   [ "$status" -eq 0 ]
   [ "$output" = "0" ]
 }
+
+# ── agent-gate P1 (revisión Codex): pipefail en la puerta aislada ───────────
+
+@test "gate P1-pipefail: puerta 'false | true' bloquea" {
+  bash "$GATE" add --run-id rp --name g --phase pre --cmd "false | true" --on-fail block
+  run bash "$GATE" run --run-id rp --branch b --phase pre
+  [ "$status" -ne 0 ]
+}
+
+@test "gate P1-pipefail: pipeline sana sigue pasando" {
+  bash "$GATE" add --run-id rq --name g --phase pre --cmd "true | true" --on-fail block
+  run bash "$GATE" run --run-id rq --branch b --phase pre
+  [ "$status" -eq 0 ]
+}
