@@ -5,7 +5,8 @@ Cada hallazgo puede llevar `disposition: confirmed | not_actionable | needs_revi
   - confirmed:      exige `path` con source, control y sink en formato fichero:línea.
   - needs_review:   exige `proof_gaps` con al menos un texto no vacío que nombre
                     el hecho concreto que cambiaría el veredicto.
-  - not_actionable: exige `counter_evidence` (control efectivo, componente ausente)
+  - not_actionable: exige `counter_evidence` con fichero:línea y descripción
+                    (control efectivo, componente ausente); revisión humana de fondo.
                     y sigue apareciendo en el informe: nunca se descarta en silencio.
 
 Un informe sin ningún `disposition` es el formato antiguo: pasa con aviso.
@@ -69,8 +70,10 @@ def check_finding(f, label):
         if not (isinstance(gaps, list) and any(nonblank(g) for g in gaps)):
             errs.append(f"{label}: needs_review exige proof_gaps con un hecho concreto que falta")
     else:  # not_actionable
-        if not nonblank(f.get("counter_evidence")):
-            errs.append(f"{label}: not_actionable exige counter_evidence (la prueba en contra)")
+        evidence = f.get("counter_evidence")
+        loc = LOC.search(evidence) if isinstance(evidence, str) else None
+        if not loc or not evidence[:loc.start()].strip() and not evidence[loc.end():].strip():
+            errs.append(f"{label}: not_actionable exige counter_evidence con fichero:línea y descripción")
     return errs
 
 

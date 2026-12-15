@@ -33,10 +33,16 @@ teardown() { cd /; }
   run bash -c 'bash scripts/security-audit-all.sh --json | python3 -c "import json,sys; d=json.load(sys.stdin); assert \"total_critical\" in d; print(\"ok\")"'
   [[ "$output" == *"ok"* ]]
 }
-@test "graceful degradation when sub-scanners missing" {
-  # Should still complete even if a sub-scanner returns {}
-  run bash "$SCRIPT"
-  [[ "$status" -eq 0 || "$status" -eq 1 ]]
+@test "missing sub-scanners produce unknown with gaps" {
+  local fixture="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$fixture/scripts" "$fixture/.claude/hooks/lib"
+  cp "$SCRIPT" "$fixture/scripts/"
+  cp .claude/hooks/lib/gate-result.sh "$fixture/.claude/hooks/lib/"
+  run bash "$fixture/scripts/security-audit-all.sh" --json
+  [ "$status" -eq 0 ] # SE-453 D3: warning cycle
+  printf '%s' "$output" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["result"] == "unknown" and d["verdict"] == "UNKNOWN" and len(d["gaps"]) == 4'
+  run env SAVIA_GATE_UNKNOWN=block bash "$fixture/scripts/security-audit-all.sh" --json
+  [ "$status" -eq 1 ]
 }
 @test "output reports SCANNER header" {
   run bash "$SCRIPT"

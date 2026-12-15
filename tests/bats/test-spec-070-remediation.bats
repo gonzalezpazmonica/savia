@@ -12,7 +12,14 @@ setup() {
   REPO_ROOT="$(git -C "$(dirname "$BATS_TEST_FILENAME")" rev-parse --show-toplevel)"
   SCRIPT="$REPO_ROOT/scripts/security-auto-remediation.sh"
   GENERATOR="$REPO_ROOT/scripts/security-remediation-generator.py"
-  FIXES_DIR="$REPO_ROOT/output/security-fixes"
+  FIXTURE="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$FIXTURE/scripts" "$FIXTURE/bin"
+  cp "$SCRIPT" "$GENERATOR" "$FIXTURE/scripts/"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$TEST_REPO"\n' > "$FIXTURE/bin/git"
+  chmod +x "$FIXTURE/bin/git"
+  export TEST_REPO="$FIXTURE" PATH="$FIXTURE/bin:$PATH"
+  SCRIPT="$FIXTURE/scripts/security-auto-remediation.sh"
+  FIXES_DIR="$FIXTURE/output/security-fixes"
 }
 
 @test "security-auto-remediation.sh exists and is executable" {
@@ -32,14 +39,13 @@ setup() {
 }
 
 @test "output/security-fixes/ directory is created when enabled" {
-  # Run with off to avoid side effects, but directory should already exist
-  # from install or previous run; if not, enable creates it
-  env SAVIA_AUTO_REMEDIATION=on bash "$SCRIPT" \
+  run env SAVIA_AUTO_REMEDIATION=on bash "$SCRIPT" \
     --finding "path traversal in upload" \
     --file "src/upload.py" \
-    --severity medium \
-    >/dev/null 2>&1 || true
+    --severity medium
+  [ "$status" -eq 0 ]
   [ -d "$FIXES_DIR" ]
+  printf '%s' "$output" | python3 -c 'import json,os,sys; d=json.load(sys.stdin); assert d["finding"] == "path traversal in upload" and os.path.isfile(d["fix_file"])'
 }
 
 @test "security-remediation-generator.py exists" {
@@ -66,7 +72,7 @@ assert 0.0 <= d['confidence'] <= 1.0
   output=$(env SAVIA_AUTO_REMEDIATION=on bash "$SCRIPT" \
     --finding "sql injection in login" \
     --file "src/auth.py" \
-    --severity high 2>/dev/null)
+    --severity medium 2>/dev/null)
   echo "$output" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)

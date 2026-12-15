@@ -51,9 +51,6 @@ if [[ "${SAVIA_AUTO_REMEDIATION}" != "on" ]]; then
     exit 0
 fi
 
-# ── Ensure output directory ───────────────────────────────────────────────────
-mkdir -p "$OUTPUT_DIR"
-
 # ── Compute short hash for unique identifiers ─────────────────────────────────
 HASH=$(printf '%s\n' "${FINDING}${FILE_PATH}$(date +%s)" | sha256sum | cut -c1-8)
 DATE=$(date +%Y%m%d)
@@ -105,7 +102,26 @@ FIX_CONFIDENCE=$(echo "$FIX_JSON" | python3 -c \
 # ── Step 2: Write fix to output/security-fixes/{hash}.md ─────────────────────
 FIX_FILE="$OUTPUT_DIR/${HASH}.md"
 
-cat > "$FIX_FILE" <<MDEOF
+python3 -c '
+import os, sys
+root, name = sys.argv[1:]
+flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+fd = os.open(root, flags)
+try:
+    for part in ("output", "security-fixes"):
+        try:
+            os.mkdir(part, dir_fd=fd)
+        except FileExistsError:
+            pass
+        child = os.open(part, flags, dir_fd=fd)
+        os.close(fd)
+        fd = child
+    out = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=fd)
+    with os.fdopen(out, "w", encoding="utf-8") as f:
+        f.write(sys.stdin.read())
+finally:
+    os.close(fd)
+' "$REPO_ROOT" "${HASH}.md" <<MDEOF
 # Security Fix Proposal — ${DATE}
 
 **Hash:** ${HASH}
@@ -190,17 +206,10 @@ Reviewer: ${AUTONOMOUS_REVIEWER}
 fi
 
 # ── Output JSON ───────────────────────────────────────────────────────────────
-python3 - <<PYEOF
-import json
-result = {
-    "finding": """${FINDING}""",
-    "severity": "${SEVERITY}",
-    "vulnerability_type": "${VULN_TYPE}",
-    "fix_proposed": """${FIX_DESCRIPTION}""",
-    "fix_file": "${FIX_FILE}",
-    "branch": "${BRANCH}",
-    "pr_url_or_instructions": """${PR_URL_OR_INSTRUCTIONS}""",
-    "confidence": ${FIX_CONFIDENCE},
-}
+python3 -c '
+import json, sys
+keys = ("finding", "severity", "vulnerability_type", "fix_proposed", "fix_file", "branch", "pr_url_or_instructions")
+result = dict(zip(keys, sys.argv[1:8]))
+result["confidence"] = float(sys.argv[8])
 print(json.dumps(result, indent=2))
-PYEOF
+' "$FINDING" "$SEVERITY" "$VULN_TYPE" "$FIX_DESCRIPTION" "$FIX_FILE" "$BRANCH" "$PR_URL_OR_INSTRUCTIONS" "$FIX_CONFIDENCE"

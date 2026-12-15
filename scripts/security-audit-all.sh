@@ -198,7 +198,13 @@ fi
 # block mira los huecos, no RESULT: un hallazgo LOW bajo --fail-on no puede tapar un sub-escáner
 # ilegible que quizá escondía un CRITICAL.
 [[ ${#GAPS[@]} -gt 0 && "${SAVIA_GATE_UNKNOWN:-warn}" == "block" ]] && EXIT_CODE=1
-VERDICT="$([ $EXIT_CODE -eq 0 ] && echo PASS || echo FAIL)"
+if [[ $EXIT_CODE -ne 0 ]]; then
+  VERDICT="FAIL"
+elif [[ ${#GAPS[@]} -gt 0 ]]; then
+  VERDICT="UNKNOWN"
+else
+  VERDICT="PASS"
+fi
 
 if [[ "$JSON" -eq 1 ]]; then
   scanners_json=""
