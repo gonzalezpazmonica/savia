@@ -431,3 +431,62 @@ m.install_route_guard(Ctx())"
 @test "browser-daemon instala la guarda en ambos contextos" {
   [ "$(grep -c 'install_route_guard(browser)' "$ROOT/scripts/browser-daemon.py")" -eq 2 ]
 }
+
+# --- Cadena de redirecciones (revisión r2, P1 de la PR 1811) -----------------
+# Playwright no enruta los saltos 3xx que sigue Chromium tras un fulfill: el
+# segundo salto conectaba sin pasar por validate_nav_url.
+
+@test "doble de Chromium: cadena PUB->PUB->PRIV no llega al servidor privado (0 conexiones)" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "chain", "priv": [],'* ]]
+}
+
+@test "doble de Chromium: la redirección pública legítima termina en la URL final con su cuerpo" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "legit", "priv": [], "url": "https://93.184.216.35/ok", "body": "OK"'* ]]
+}
+
+# Chromium real: 127.0.0.1 hace de destino público y 127.0.0.2 de privado.
+# Salta solo si no hay Playwright o Chromium (salida 3), nunca por un fallo.
+chromium_check() {
+  command -v openssl >/dev/null || skip "sin openssl"
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$TMPD/k.pem" -out "$TMPD/c.pem" -days 2 \
+    -subj /CN=localhost -addext "subjectAltName=IP:127.0.0.1,IP:127.0.0.2" >/dev/null 2>&1
+  run "${NAV_GUARD_PYTHON:-python3}" "$ROOT/tests/nav_guard_chromium_check.py" "$ROOT/scripts" "$TMPD"
+  if [ "$status" -eq 3 ]; then skip "Playwright o Chromium no disponibles: $output"; fi
+  [ "$status" -eq 0 ]
+}
+
+chromium_field() { # caso campo
+  python3 -c "import json,sys; print(json.loads(sys.argv[1])[sys.argv[2]][sys.argv[3]])" "$output" "$1" "$2"
+}
+
+@test "Chromium real: cadenas de dos y tres saltos hacia el servidor privado no le envían ninguna petición" {
+  chromium_check
+  [ "$(chromium_field hop1 priv_hits)" = "0" ]
+  [ "$(chromium_field hop2 priv_hits)" = "0" ]
+  [ "$(chromium_field hop3 priv_hits)" = "0" ]
+  [ "$(chromium_field loop priv_hits)" = "0" ]
+}
+
+@test "Chromium real: navegación pública legítima, redirección pública, cookie y POST de formulario funcionan" {
+  chromium_check
+  [ "$(chromium_field legit body)" = "PUB-OK" ]
+  [ "$(chromium_field legit_redirect body)" = "PUB-OK" ]
+  [[ "$(chromium_field legit_redirect url)" == */home ]]
+  [ "$(chromium_field cookie body)" = "CK=sid=abc" ]
+  [ "$(chromium_field form body)" = "POSTED=a=1" ]
+}
+
+@test "la documentación de la guarda no afirma que el navegador vuelva a pasar por el handler ni llama segunda comprobación a response_handler" {
+  run grep -c "volviendo a pasar por este handler" "$ROOT/scripts/nav_url_guard.py"
+  [ "$output" = "0" ]
+  run grep -c "segunda comprobación" "$ROOT/scripts/nav_url_guard.py"
+  [ "$output" = "0" ]
+  run grep -c "incluidas las redirecciones, se valida" "$ROOT/scripts/nav_url_guard.py"
+  [ "$output" = "0" ]
+  run grep -c "valida el destino de \`Location\` antes de que el navegador conecte" "$ROOT/CHANGELOG.d/browser-daemon-auditoria-p2.md"
+  [ "$output" = "0" ]
+}
