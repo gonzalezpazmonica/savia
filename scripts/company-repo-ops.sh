@@ -110,7 +110,10 @@ do_sync() {
   }
 
   # Process pending messages from exchange branch
-  if [ -f "$SCRIPTS_DIR/savia-branch.sh" ]; then
+  if [ ! -f "$SCRIPTS_DIR/savia-branch.sh" ]; then
+    log_error "savia-branch.sh not found: pending messages cannot be delivered"
+    failed=1
+  else
     local msg_count
     if msg_count=$(bash "$SCRIPTS_DIR/savia-branch.sh" fetch-messages "$local_path" "$handle" 2>/dev/null); then
       [[ "$msg_count" =~ ^[0-9]+$ ]] || msg_count=0
@@ -128,12 +131,15 @@ do_sync() {
   sha=$(git -C "$local_path" rev-parse -q --verify "refs/heads/user/$handle^{commit}" 2>/dev/null) || sha=""
 
   # Privacy check before push (check user branch only)
-  if [ -f "$SCRIPTS_DIR/privacy-check-company.sh" ]; then
-    bash "$SCRIPTS_DIR/privacy-check-company.sh" "$local_path" "$handle" ${sha:+"$sha"} || {
-      log_error "Privacy check failed. Fix violations before syncing."
-      return 1
-    }
+  # Fail closed: without the checker nothing is published.
+  if [ ! -f "$SCRIPTS_DIR/privacy-check-company.sh" ]; then
+    log_error "privacy-check-company.sh not found: sync aborted (fail-closed)"
+    return 1
   fi
+  bash "$SCRIPTS_DIR/privacy-check-company.sh" "$local_path" "$handle" ${sha:+"$sha"} || {
+    log_error "Privacy check failed. Fix violations before syncing."
+    return 1
+  }
 
   # Push user/{handle} branch changes
   if [ -n "$sha" ]; then
