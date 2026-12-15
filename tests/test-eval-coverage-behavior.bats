@@ -157,6 +157,24 @@ row() { # <agente> <campo>
   [ "$(row behavioral covered)" = "true" ]
 }
 
+@test "P2 revision: output/ que es symlink fuera de la raiz se rechaza y no escribe fuera" {
+  all_fixtures behavioral behavior
+  mkdir -p "$TMP/fuera"
+  rmdir "$R/output"
+  ln -s "$TMP/fuera" "$R/output"
+  run python3 "$R/scripts/eval-coverage-matrix.py" --root "$R"
+  [ "$status" -ne 0 ]
+  [ ! -e "$TMP/fuera/eval-coverage-matrix.json" ]
+  [ ! -e "$TMP/fuera/eval-coverage-matrix.md" ]
+}
+
+@test "P2 revision: las salidas conservan permisos 0644 (no 0600 de mkstemp)" {
+  all_fixtures behavioral behavior
+  run_matrix
+  [ "$(stat -c %a "$R/output/eval-coverage-matrix.json")" = "644" ]
+  [ "$(stat -c %a "$R/output/eval-coverage-matrix.md")" = "644" ]
+}
+
 # ── gate en coherence-gates.sh ─────────────────────────────────────────
 
 gate_root() { # $1 = contenido del JSON de la matriz
