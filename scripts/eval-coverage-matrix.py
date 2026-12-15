@@ -128,17 +128,22 @@ def evidence_for(name: str, root: str, behavior_only: bool = False) -> list:
 
 
 @contextlib.contextmanager
-def atomic_write(outdir: str, name: str):
+def atomic_write(outdir: str, name: str, root: str):
     """Escribe en un temporal del mismo directorio y reemplaza el nombre de salida.
 
     os.replace sustituye un symlink existente en vez de seguirlo: el destino del
-    enlace no se toca. Falla si el directorio de salida no cae bajo la raiz.
+    enlace no se toca. Falla si el directorio de salida (resuelto) no cae bajo
+    la raiz. Las salidas quedan 0644, no el 0600 de mkstemp.
     """
     real = os.path.realpath(outdir)
+    real_root = os.path.realpath(root)
+    if os.path.commonpath([real, real_root]) != real_root:
+        raise RuntimeError(f"directorio de salida fuera de la raiz: {real}")
     fd, tmp = tempfile.mkstemp(prefix="." + name + ".", dir=real)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             yield f
+        os.chmod(tmp, 0o644)
         os.replace(tmp, os.path.join(real, name))
     except BaseException:
         if os.path.lexists(tmp):
@@ -223,10 +228,10 @@ def main() -> int:
     }
     outdir = os.path.join(root, "output")
     os.makedirs(outdir, exist_ok=True)
-    with atomic_write(outdir, "eval-coverage-matrix.json") as f:
+    with atomic_write(outdir, "eval-coverage-matrix.json", root) as f:
         json.dump(payload, f, indent=2, sort_keys=True, ensure_ascii=False)
 
-    with atomic_write(outdir, "eval-coverage-matrix.md") as f:
+    with atomic_write(outdir, "eval-coverage-matrix.md", root) as f:
         f.write("# Matriz de cobertura eval ponderada por riesgo (SE-381)\n\n")
         f.write("v1 report-only. Reutiliza paired-delta/golden existentes; no crea framework.\n\n")
         f.write("Solo las evals de comportamiento (ejecutan el script o agregador real) cuentan "
