@@ -89,9 +89,9 @@ def catalog_confidentiality(path):
     """
     with open(path, encoding="utf-8") as fh:
         lines = fh.read().split("\n")
-    if not lines or lines[0].strip() != "---":
+    if not lines or lines[0].rstrip() != "---":
         return None
-    end = next((i for i, ln in enumerate(lines[1:], 1) if ln.strip() == "---"), None)
+    end = next((i for i, ln in enumerate(lines[1:], 1) if ln.rstrip() == "---"), None)
     if end is None:
         return None
     try:
