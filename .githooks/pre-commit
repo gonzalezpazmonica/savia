@@ -63,11 +63,22 @@ fi
 
 # 3. Rutas N3+ (config/sensitive-paths.yaml) en stage: block-sensitive-tracking.sh solo ve Edit/Write,
 # no un `git add` desde Bash. Aquí decide git, sobre lo que de verdad va en el commit.
-if [ -f "$ROOT/scripts/check-staged-sensitive.sh" ]; then
-    bash "$ROOT/scripts/check-staged-sensitive.sh" "$ROOT" || rc=1
-else
-    echo "🛑 SENSIBLE: falta scripts/check-staged-sensitive.sh; commit bloqueado (falla cerrado)." >&2
-    rc=1
+# Solo se aplica en repos que declaran la política (config/sensitive-paths.yaml en HEAD o en el índice):
+# un repo ajeno que hereda este hook por core.hooksPath global no la tiene y no se bloquea. En un repo que
+# sí la declara, la falta del script falla cerrado. El script se busca en el repo y, si no, junto al hook.
+POLICY_REL="config/sensitive-paths.yaml"
+if git -C "$ROOT" cat-file -e "HEAD:$POLICY_REL" 2>/dev/null || git -C "$ROOT" cat-file -e ":$POLICY_REL" 2>/dev/null; then
+    HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+    SENS_SCRIPT=""
+    for cand in "$ROOT/scripts/check-staged-sensitive.sh" "$HOOK_DIR/../scripts/check-staged-sensitive.sh"; do
+        if [ -f "$cand" ]; then SENS_SCRIPT="$cand"; break; fi
+    done
+    if [ -n "$SENS_SCRIPT" ]; then
+        bash "$SENS_SCRIPT" "$ROOT" || rc=1
+    else
+        echo "🛑 SENSIBLE: falta scripts/check-staged-sensitive.sh; commit bloqueado (falla cerrado)." >&2
+        rc=1
+    fi
 fi
 
 exit $rc

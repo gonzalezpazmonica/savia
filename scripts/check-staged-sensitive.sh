@@ -3,7 +3,11 @@
 # Lo llama .githooks/pre-commit (paso 3). Mira lo que de verdad hay en stage (añadido, copiado,
 # modificado, renombrado); los borrados pasan, porque sacar un fichero sensible del repo es lo deseable.
 # Mismo criterio de patrones que .claude/hooks/block-sensitive-tracking.sh: glob de `case`,
-# la allowlist gana, niveles N4/N3/N2. Sin config no hay nada que comprobar.
+# la allowlist gana, niveles N4/N3/N2.
+# La política se lee de HEAD (o del índice en el primer commit), no del árbol de trabajo. Si el repo no la
+# tiene, falla cerrado; el hook solo llama a este guion en repos que la declaran.
+# Para ampliar la allowlist con un fixture nuevo hacen falta DOS commits: primero la allowlist, después el
+# fixture (la allowlist que cuenta es la de HEAD, no la del commit en curso).
 # Uso: check-staged-sensitive.sh [raíz-del-repo]
 set -uo pipefail
 
@@ -43,7 +47,7 @@ done < <(git -C "$ROOT" diff --cached --name-only --diff-filter=ACMR -z)
 if [ "${#hits[@]}" -gt 0 ]; then
   echo "🛑 SENSIBLE: commit bloqueado; rutas N3+ en stage (config/sensitive-paths.yaml):" >&2
   printf '   %s\n' "${hits[@]}" >&2
-  echo "   Quítalas del stage: git restore --staged <ruta>. Si es un fixture de prueba, añádelo a la allowlist." >&2
+  echo "   Quítalas del stage: git restore --staged <ruta>. Si es un fixture de prueba, añádelo a la allowlist en un commit previo y luego el fixture." >&2
   exit 1
 fi
 exit 0
