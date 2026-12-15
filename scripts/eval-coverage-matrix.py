@@ -12,10 +12,13 @@ Uso: python3 scripts/eval-coverage-matrix.py [--root DIR]
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
+import subprocess
 import sys
+import tempfile
 
 REQUIRED = {
     "L0": ["smoke"],
@@ -31,21 +34,64 @@ def sha(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()[:12]
 
 
-def fixture_stats(path: str) -> dict:
+_EXEC_CACHE: dict = {}
+
+
+def run_aggregate_case(case: dict, root: str, workdir: str) -> bool:
+    """Ejecuta UN case aggregate con el runner real y devuelve True solo si cumple.
+
+    Falla cerrado: runner ausente, case invalido, timeout o discrepancia = False.
+    Una clave "aggregate" sin ejecutar no prueba nada (auditoria Codex 2026-12-15).
+    """
+    agg = case.get("aggregate")
+    if not isinstance(agg, dict) or not isinstance(agg.get("expect"), dict):
+        return False
+    single = os.path.join(workdir, "case.json")
+    with open(single, "w", encoding="utf-8") as f:
+        json.dump({"cases": [case]}, f)
+    if "script" in agg:
+        cmd = ["python3", os.path.join(root, "tests", "bats", "l4_exec_eval.py"), single]
+        if not os.path.isfile(cmd[1]):
+            return False
+    elif isinstance(agg.get("judges"), list) and agg["judges"]:
+        lib = os.path.join(root, "tests", "bats", "l4-eval-lib.bash")
+        script = os.path.join(root, "scripts", "recommendation-tribunal", "aggregate.sh")
+        if not (os.path.isfile(lib) and os.path.isfile(script)):
+            return False
+        cmd = ["bash", "-c", 'source "$1" && l4_aggregate_cases "$2" "$3" "$4"',
+               "_", lib, single, script, workdir]
+    else:
+        return False
+    try:
+        p = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return p.returncode == 0
+
+
+def fixture_stats(path: str, root: str) -> dict:
     """Clasifica un fixture L4 por lo que ejecuta.
 
-    behavior: casos con "aggregate" (se ejecuta el script real y se compara el
-    resultado). definition: checks que solo hacen grep sobre el prompt del agente
+    behavior: casos con "aggregate" que se EJECUTAN con el runner real y cumplen su
+    expect. definition: checks que solo hacen grep sobre el prompt del agente
     o un fichero; se pueden satisfacer escribiendo texto, no prueban comportamiento.
     Un fixture sin ninguno de los dos es declarativo y no prueba nada.
     """
+    key = (os.path.abspath(path), os.path.abspath(root))
+    if key in _EXEC_CACHE:
+        return _EXEC_CACHE[key]
     try:
         cases = json.load(open(path, encoding="utf-8")).get("cases", [])
     except (OSError, ValueError, AttributeError):
         return {"behavior_cases": 0, "definition_checks": 0}
-    behavior = sum(1 for c in cases if isinstance(c, dict) and "aggregate" in c)
+    behavior = 0
+    with tempfile.TemporaryDirectory(prefix="eval-matrix-") as wd:
+        for c in cases:
+            if isinstance(c, dict) and "aggregate" in c and run_aggregate_case(c, root, wd):
+                behavior += 1
     checks = sum(len(c.get("checks") or []) for c in cases if isinstance(c, dict))
-    return {"behavior_cases": behavior, "definition_checks": checks}
+    _EXEC_CACHE[key] = {"behavior_cases": behavior, "definition_checks": checks}
+    return _EXEC_CACHE[key]
 
 
 def evidence_for(name: str, root: str, behavior_only: bool = False) -> list:
@@ -64,7 +110,7 @@ def evidence_for(name: str, root: str, behavior_only: bool = False) -> list:
             path = os.path.join(evals_dir, name, fx)
             if not os.path.exists(path):
                 return False
-            return not behavior_only or fixture_stats(path)["behavior_cases"] > 0
+            return not behavior_only or fixture_stats(path, root)["behavior_cases"] > 0
         if counts("golden.json") or not behavior_only and os.path.isdir(os.path.join(evals_dir, name)):
             ev += ["golden", "regression"]
         for fx, kind in (("edge.json","edge"),("adversarial.json","adversarial"),("bypass.json","bypass")):
@@ -79,6 +125,25 @@ def evidence_for(name: str, root: str, behavior_only: bool = False) -> list:
         if marker in name:
             ev.append(kind)
     return sorted(set(ev))
+
+
+@contextlib.contextmanager
+def atomic_write(outdir: str, name: str):
+    """Escribe en un temporal del mismo directorio y reemplaza el nombre de salida.
+
+    os.replace sustituye un symlink existente en vez de seguirlo: el destino del
+    enlace no se toca. Falla si el directorio de salida no cae bajo la raiz.
+    """
+    real = os.path.realpath(outdir)
+    fd, tmp = tempfile.mkstemp(prefix="." + name + ".", dir=real)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            yield f
+        os.replace(tmp, os.path.join(real, name))
+    except BaseException:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        raise
 
 
 def main() -> int:
@@ -113,7 +178,7 @@ def main() -> int:
         for fx in ("golden", "edge", "adversarial", "bypass"):
             fp = os.path.join(fx_dir, fx + ".json")
             if os.path.exists(fp):
-                for k, v in fixture_stats(fp).items():
+                for k, v in fixture_stats(fp, root).items():
                     stats[k] += v
         if c["kind"] == "agent":
             desc_dir = os.path.join(root, "contracts", "capabilities")
@@ -158,10 +223,10 @@ def main() -> int:
     }
     outdir = os.path.join(root, "output")
     os.makedirs(outdir, exist_ok=True)
-    with open(os.path.join(outdir, "eval-coverage-matrix.json"), "w", encoding="utf-8") as f:
+    with atomic_write(outdir, "eval-coverage-matrix.json") as f:
         json.dump(payload, f, indent=2, sort_keys=True, ensure_ascii=False)
 
-    with open(os.path.join(outdir, "eval-coverage-matrix.md"), "w", encoding="utf-8") as f:
+    with atomic_write(outdir, "eval-coverage-matrix.md") as f:
         f.write("# Matriz de cobertura eval ponderada por riesgo (SE-381)\n\n")
         f.write("v1 report-only. Reutiliza paired-delta/golden existentes; no crea framework.\n\n")
         f.write("Solo las evals de comportamiento (ejecutan el script o agregador real) cuentan "
