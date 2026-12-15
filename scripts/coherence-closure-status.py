@@ -184,11 +184,18 @@ def build(root, gates_text, fresh_text):
             if k in doc:
                 doc[k]["verified"] = False
 
+    closed, open_criteria = closure_state(doc)
     return {"spec": "SE-387", "report": "coherence-closure-status", "sections": s,
             "evidence_verified": False, "evidence_from_log": measured,
-            "definition_of_closed": doc, "closed": all(c["met"] for c in doc.values()),
-            "open_criteria": sorted(k for k, c in doc.items() if not c["met"]),
+            "definition_of_closed": doc, "closed": closed,
+            "open_criteria": open_criteria,
             "policy_evidence_drift": drift, "policy_unverified": unverified}
+
+
+def closure_state(doc):
+    """(closed, abiertos). Un criterio con verified=False no cuenta como cumplido."""
+    open_ = sorted(k for k, c in doc.items() if not c["met"] or c.get("verified") is False)
+    return not open_, open_
 
 
 def to_md(d):
