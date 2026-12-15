@@ -6,9 +6,9 @@ Estado: propuesta (paso 1 del rediseño de PR #1806; sin código). Sustituye el 
 
 Tres HOLD seguidos de Codex sobre #1806 son el mismo defecto visto desde tres lados: `authorize()` hace a la vez ACL y cobro de cuota, y `vault_domes` lo llama una vez por cúpula.
 
-- HOLD 60 (primero): con cuota 1 y dos cúpulas, la segunda autorización falla por cuota y el `catch` la toma por denegación ACL.
-- HOLD 64 (segundo): el `catch` descarta también `unauthorized` (token ausente o inválido) y devuelve `[]`.
-- HOLD 65 (tercero): se cobra con `domes[0]`; si es N1, `authorize()` responde como `anonymous` y no cobra.
+- HOLD-A (primero): con cuota 1 y dos cúpulas, la segunda autorización falla por cuota y el `catch` la toma por denegación ACL.
+- HOLD-B (segundo): el `catch` descarta también `unauthorized` (token ausente o inválido) y devuelve `[]`.
+- HOLD-C (tercero): se cobra con `domes[0]`; si es N1, `authorize()` responde como `anonymous` y no cobra.
 
 Raíz común: la cuota agotada es un `AuthError('forbidden')` con el mismo código que una denegación ACL (`controller.ts`, rama `Quota exceeded`), así que ningún `catch` puede distinguirlas. Mientras eso siga así, cada parche desplaza el hueco.
 
@@ -54,37 +54,37 @@ Fallo de backend en un `noteCount`: la cúpula sigue en la lista con `noteCount:
 | 2 | Hubo usuarios y falta el fichero de usuarios | Error | `unauthorized`: «No se encuentra el fichero de usuarios: acceso denegado» | 0 | |
 | 3 | Registro sin cúpulas activas | `[]` | — | 0 | |
 | 4 | Sin token; solo cúpulas N1 | Lista de las N1 | — | 0 | |
-| 5 | Sin token; N1 y N2+ | Error; no se devuelve un inventario parcial (comportamiento actual, se mantiene) | `unauthorized`: «Authentication required…» | 0 | 64 |
-| 6 | Sin token; solo N2+ | Error, no `[]` | `unauthorized`: «Authentication required…» | 0 | 64 |
+| 5 | Sin token; N1 y N2+ | Error; no se devuelve un inventario parcial (comportamiento actual, se mantiene) | `unauthorized`: «Authentication required…» | 0 | HOLD-B |
+| 6 | Sin token; solo N2+ | Error, no `[]` | `unauthorized`: «Authentication required…» | 0 | HOLD-B |
 | 7 | Token inválido o caducado; solo N1 | Lista de las N1 (N1 no valida token, como `vault_read`) | — | 0 | |
-| 8 | Token inválido o caducado; hay alguna no N1 | Error, sin degradar a N1 | `unauthorized`: «Invalid or expired token» | 0 | 64 |
+| 8 | Token inválido o caducado; hay alguna no N1 | Error, sin degradar a N1 | `unauthorized`: «Invalid or expired token» | 0 | HOLD-B |
 | 9 | Usuario válido; solo hay N1 | Lista de las N1 | — | 0 | |
 | 10 | Usuario válido; una N2 legible | Esa N2 | — | 1 | |
-| 11 | Usuario válido; N1 primera y N2 legible | N1 y N2 | — | 1 | 65 |
-| 12 | Usuario válido; A y B N2 legibles, sin cuota activa | A y B | — | 0 | 60 |
-| 13 | Lector de B; A existe y no tiene permiso | Solo B, formato intacto | — | 1 | 60 |
+| 11 | Usuario válido; N1 primera y N2 legible | N1 y N2 | — | 1 | HOLD-C |
+| 12 | Usuario válido; A y B N2 legibles, sin cuota activa | A y B | — | 0 | HOLD-A |
+| 13 | Lector de B; A existe y no tiene permiso | Solo B, formato intacto | — | 1 | HOLD-A |
 | 14 | Usuario válido sin permiso en ninguna; no hay N1 | Error, no `[]` | `forbidden`: sin cúpulas legibles | 0 | |
-| 15 | Usuario válido sin permiso en ninguna no N1; hay N1 | Solo las N1 | — | 0 | 65 |
+| 15 | Usuario válido sin permiso en ninguna no N1; hay N1 | Solo las N1 | — | 0 | HOLD-C |
 | 16 | Credencial con alcance restringido a un subconjunto | Solo ese subconjunto (más N1) | — | 1 | |
 | 17 | Rol insuficiente para N3+ (lector donde se exige escritor) | Esa cúpula se filtra; el resto sigue | — | 1 si queda alguna no N1 | |
 | 18 | N3+ con cliente de nube | Esas cúpulas se filtran; si no queda ninguna, caso 14 | `forbidden` solo si no queda nada | 1 si queda alguna no N1 | |
 | 19 | Una cúpula se desactiva entre listarla y autorizarla | Se omite como si no existiera | — | según el resto | |
-| 20 | Cuota 1; dos N2 legibles | Ambas; cuota a 0 | — | 1 | 60 |
-| 21 | Llamada siguiente al caso 20 (cuota 0) | Error, sin lista parcial ni `[]` | `quota_exceeded`: «Quota exceeded for "<usuario>"» | 0 | 60 |
-| 22 | Cuota agotada; N1 y N2 legibles | Error; no se degrada a solo N1 | `quota_exceeded` | 0 | 65 |
-| 23 | Cuota agotada; ninguna no N1 legible | Error de permiso, no de cuota | `forbidden`: sin cúpulas legibles | 0 | 60 |
-| 24 | Cuota agotada; solo N1 legibles | Lista de las N1 | — | 0 | 65 |
-| 25 | La cuota se agota durante la llamada (otra solicitud concurrente se lleva la última unidad entre el permiso y el cobro) | Una gana; la otra recibe error, sin lista | `quota_exceeded` | 1 / 0 | 60 |
+| 20 | Cuota 1; dos N2 legibles | Ambas; cuota a 0 | — | 1 | HOLD-A |
+| 21 | Llamada siguiente al caso 20 (cuota 0) | Error, sin lista parcial ni `[]` | `quota_exceeded`: «Quota exceeded for "<usuario>"» | 0 | HOLD-A |
+| 22 | Cuota agotada; N1 y N2 legibles | Error; no se degrada a solo N1 | `quota_exceeded` | 0 | HOLD-C |
+| 23 | Cuota agotada; ninguna no N1 legible | Error de permiso, no de cuota | `forbidden`: sin cúpulas legibles | 0 | HOLD-A |
+| 24 | Cuota agotada; solo N1 legibles | Lista de las N1 | — | 0 | HOLD-C |
+| 25 | La cuota se agota durante la llamada (otra solicitud concurrente se lleva la última unidad entre el permiso y el cobro) | Una gana; la otra recibe error, sin lista | `quota_exceeded` | 1 / 0 | HOLD-A |
 | 26 | Cuota inactiva (ningún límite configurado) | Igual que sin cuota | — | 0 | |
 | 27 | `storage.list` falla en una cúpula | Esa cúpula con `noteCount: null` y `error: "storage_unavailable"`; las demás normales | — | 1 | |
 | 28 | `storage.list` falla en todas | Todas con `noteCount: null` y `error`; no `[]` | — | 1 | |
-| 29 | Fallo no de auth en usuarios o ACL (fichero corrupto, excepción) | Se propaga; no se filtra | error interno | 0 | 64 |
-| 30 | Excepción en tiempo de ejecución del almacén de cuota (`check`/`record` lanzan) | Se propaga; no se filtra ni se concede | error interno | 0 | 60 |
-| 31 | Fichero de cuotas corrupto al cargar (hoy `UserQuotaStore.load()` solo avisa por stderr, deja las cuotas vacías y concede sin límite: falla abierta) | Cambio necesario: la carga fallida deja el almacén en estado de error y todo cobro lanza; no se concede | error interno | 0 | 60 |
-| 32 | Sin registro de cúpulas (`!domeRegistry`; hoy devuelve una entrada sintética N2 sin autorizar nada) | Se autoriza esa cúpula única como cualquier N2; sin identidad válida, `unauthorized` | `unauthorized` si falta identidad | 1 | |
-| 33 | Registro en estado de error (`refreshRegistry` / `getState().error`) | Error; no `[]` ni lista anterior obsoleta | error interno | 0 | |
+| 29 | Fallo no de auth en usuarios o ACL (fichero corrupto, excepción) | Se propaga; no se filtra | error interno | 0 | HOLD-B |
+| 30 | Excepción en tiempo de ejecución del almacén de cuota (`check`/`record` lanzan) | Se propaga; no se filtra ni se concede | error interno | 0 | HOLD-A |
+| 31 | Fichero de cuotas corrupto al cargar (hoy `UserQuotaStore.load()` solo avisa por stderr, deja las cuotas vacías y concede sin límite: falla abierta) | Cambio necesario: la carga fallida deja el almacén en estado de error y todo cobro lanza; no se concede | error interno | 0 | HOLD-A |
+| 32 | Sin registro de cúpulas (`!domeRegistry`; hoy devuelve una entrada sintética N2 sin autorizar nada) | Se autoriza esa cúpula única como cualquier N2; sin identidad válida, `unauthorized` | `unauthorized` si falta identidad | 1 si hay autenticación activa; si no, como el caso 1 | |
+| 33 | Registro en estado de error (`refreshRegistry` / `getState().error`) | Política vigente SE-480 R1 (`src/registry/domes.ts:141-160`), sin excepción: se lista el último registro válido más un aviso de estado saneado como el de `publicRegistryState` (sin cobrar por el aviso) | — | según el resto | |
 
-Cobertura de los HOLD: 60 → casos 12, 13, 20, 21, 23, 25, 30, 31; 64 → 5, 6, 8, 29; 65 → 11, 15, 22, 24.
+Cobertura de los HOLD: HOLD-A → casos 12, 13, 20, 21, 23, 25, 30, 31; HOLD-B → 5, 6, 8, 29; HOLD-C → 11, 15, 22, 24.
 
 ## Invariantes (cada uno con su prueba)
 
@@ -100,4 +100,4 @@ Cobertura de los HOLD: 60 → casos 12, 13, 20, 21, 23, 25, 30, 31; 64 → 5, 6,
 2. `AuthError` con `quota_exceeded`, `howToProceed` y la operación de cobro del controlador.
 3. `vault_domes` con identidad, permiso, cuota y recuento en ese orden.
 
-Decisiones que este documento fija y que cambian el comportamiento actual: caso 27 y 28 (hoy cuentan 0), caso 31 (hoy falla abierta), el nuevo código `quota_exceeded` y el error explícito en lugar de `[]` en los casos 14 y 23. El caso 5 se mantiene como hoy. Si la operadora prefiere devolver solo las N1 sin token, sería una excepción al HOLD 64 y exigiría una marca en la respuesta (`partial: "auth_required"`); el argumento en contra es que filtra en silencio un `unauthorized`.
+Decisiones que este documento fija y que cambian el comportamiento actual: caso 27 y 28 (hoy cuentan 0), caso 31 (hoy falla abierta), caso 32 (hoy no autoriza, no exige identidad ni cobra; pasa a autorizar y a cobrar 1 con autenticación activa), el nuevo código `quota_exceeded` y el error explícito en lugar de `[]` en los casos 14 y 23. El caso 33 no cambia la política del registro (último registro válido más aviso), pero fija que el aviso salga en `vault_domes` y no cobre. El caso 5 se mantiene como hoy. Si la operadora prefiere devolver solo las N1 sin token, sería una excepción al HOLD-B y exigiría una marca en la respuesta (`partial: "auth_required"`); el argumento en contra es que filtra en silencio un `unauthorized`.
