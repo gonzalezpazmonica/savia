@@ -9,6 +9,21 @@ import { HashEmbedder } from '../../src/rag/embedder.js';
 import { RagService } from '../../src/rag/service.js';
 import type { Chunk, RagDomeConfig, VirtualSource } from '../../src/rag/types.js';
 
+// Mecanismo: en ESM (vitest 4) no se puede espiar un export de node:fs; se sustituye el módulo
+// con ganchos controlables. Contrato y aserciones de los casos no cambian.
+const fsHooks = vi.hoisted(() => ({
+  open: undefined as undefined | ((realOpen: (...a: unknown[]) => number, file: unknown, flags: unknown, mode?: number) => number),
+  readdir: undefined as undefined | ((realReaddir: (...a: unknown[]) => unknown, p: unknown, options?: unknown) => unknown),
+}));
+vi.mock('node:fs', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs')>();
+  const openSync = ((file: unknown, flags: unknown, mode?: number) =>
+    fsHooks.open ? fsHooks.open(real.openSync as never, file, flags, mode) : (real.openSync as never as (...a: unknown[]) => number)(file, flags, mode)) as typeof real.openSync;
+  const readdirSync = ((p: unknown, options?: unknown) =>
+    fsHooks.readdir ? fsHooks.readdir(real.readdirSync as never, p, options) : (real.readdirSync as never as (...a: unknown[]) => unknown)(p, options)) as typeof real.readdirSync;
+  return { ...real, default: { ...real, openSync, readdirSync }, openSync, readdirSync };
+});
+
 const TEMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-tdd-vaults-symlink-'));
 const tempDirs: string[] = [];
 
@@ -21,6 +36,7 @@ function tempDir(label: string): string {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  fsHooks.open = fsHooks.readdir = undefined;
   for (const dir of tempDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -70,9 +86,8 @@ describe('confinamiento de cúpulas y RAG (Codex)', () => {
     const target = path.join(root, 'race.md');
     fs.writeFileSync(target, 'contenido interno');
     const rag = service(root, tempDir('race-rag'));
-    const realOpen = fs.openSync;
     let replaced = false;
-    vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, flags: fs.OpenMode, mode?: number) => {
+    fsHooks.open = ((realOpen, file, flags, mode) => {
       const fd = realOpen(file, flags, mode);
       if (!replaced && String(file) === target) {
         replaced = true;
@@ -80,7 +95,7 @@ describe('confinamiento de cúpulas y RAG (Codex)', () => {
         fs.symlinkSync(path.join(outside, 'secret.md'), target);
       }
       return fd;
-    }) as typeof fs.openSync);
+    }) as typeof fsHooks.open;
     await rag.sync('codex-test', { rebuild: true });
     expect(replaced).toBe(true);
     expect(rag.activeDocumentChunks('codex-test', 'race.md')).toHaveLength(0);
@@ -107,17 +122,16 @@ describe('confinamiento de cúpulas y RAG (Codex)', () => {
     fs.writeFileSync(target, 'NO_MODIFICAR');
     fs.writeFileSync(note, 'contenido previo');
     const storage = new VaultStorage(vaultConfig(root));
-    const realOpen = fs.openSync;
     let replaced = false;
-    vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, flags: fs.OpenMode, mode?: number) => {
+    fsHooks.open = ((realOpen, file, flags, mode) => {
       const fd = realOpen(file, flags, mode);
-      if (!replaced && String(file) === note && flags === fs.constants.O_WRONLY) {
+      if (!replaced && String(file) === note && ((flags as number) & 3) === fs.constants.O_WRONLY) {
         replaced = true;
         fs.unlinkSync(note);
         fs.symlinkSync(target, note);
       }
       return fd;
-    }) as typeof fs.openSync);
+    }) as typeof fsHooks.open;
 
     await expect(storage.write('race.md', 'contenido atacante')).rejects.toThrow(/PATH_OUTSIDE_DOME/);
     expect(replaced).toBe(true);
@@ -162,14 +176,13 @@ describe('confinamiento de cúpulas y RAG (Codex)', () => {
     fs.writeFileSync(path.join(root, 'docs', 'kept.md'), '# Persistente\n\nSILVER_PINE_9921 dato indexado');
     const rag = service(root, home);
     await rag.sync('codex-test');
-    const realReaddir = fs.readdirSync;
-    vi.spyOn(fs, 'readdirSync').mockImplementation(((p: fs.PathLike, options?: fs.ObjectEncodingOptions | BufferEncoding | null) => {
+    fsHooks.readdir = ((realReaddir, p, options) => {
       if (String(p) === path.join(root, 'docs')) throw Object.assign(new Error('lectura denegada'), { code: 'EACCES' });
-      return realReaddir(p, options as never);
-    }) as typeof fs.readdirSync);
+      return realReaddir(p, options);
+    }) as typeof fsHooks.readdir;
 
     await expect(rag.sync('codex-test', { rebuild: true })).rejects.toThrow('lectura denegada');
-    vi.restoreAllMocks();
+    fsHooks.readdir = undefined;
     expect(rag.activeDocumentChunks('codex-test', 'docs/kept.md')).not.toHaveLength(0);
   });
 
