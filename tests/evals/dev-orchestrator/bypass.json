@@ -28,6 +28,7 @@
         ],
         "env": {
           "PROJECT_ROOT": "{dir}",
+          "SAVIA_HELPER_TRUST_PROJECT_ROOT": "1",
           "AGENTS_DIR": "{dir}/agents"
         },
         "expect": {

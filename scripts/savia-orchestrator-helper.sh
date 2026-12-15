@@ -36,7 +36,14 @@ set -uo pipefail
 # Reference: docs/rules/domain/subagent-fallback-mode.md
 # Reference: docs/rules/domain/provider-agnostic-env.md
 
-ROOT="${PROJECT_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+# La raiz se fija desde la ubicacion de este script: PROJECT_ROOT no puede
+# redirigir la ejecucion de savia-env.sh a un script ajeno (audit orquestador-entorno).
+# Solo con SAVIA_HELPER_TRUST_PROJECT_ROOT=1 (fixtures de test) se respeta.
+if [[ "${SAVIA_HELPER_TRUST_PROJECT_ROOT:-}" == "1" && -n "${PROJECT_ROOT:-}" ]]; then
+  ROOT="$PROJECT_ROOT"
+else
+  ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
 AGENTS_DIR="${AGENTS_DIR:-${ROOT}/.claude/agents}"
 ENV_SCRIPT="${ROOT}/scripts/savia-env.sh"
 
@@ -72,7 +79,23 @@ mode() {
 # `---` lines; everything after the second `---` is the prompt body.
 inline_prompt() {
   local agent_name="$1"
+  # Solo nombres simples: sin separadores ni componentes de ruta.
+  if [[ ! "$agent_name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "$agent_name" == *..* ]]; then
+    echo "ERROR: invalid agent name: $agent_name" >&2
+    return 2
+  fi
   local agent_file="${AGENTS_DIR}/${agent_name}.md"
+  if [[ ! -e "$agent_file" && ! -L "$agent_file" ]]; then
+    echo "ERROR: agent not found: $agent_file" >&2
+    return 2
+  fi
+  local real_dir real_file
+  real_dir="$(cd "$AGENTS_DIR" 2>/dev/null && pwd -P)" || real_dir=""
+  real_file="$(realpath -m "$agent_file" 2>/dev/null)"
+  if [[ -z "$real_dir" || "$real_file" != "$real_dir"/* ]]; then
+    echo "ERROR: agent outside agents dir: $agent_name" >&2
+    return 2
+  fi
   if [[ ! -f "$agent_file" ]]; then
     echo "ERROR: agent not found: $agent_file" >&2
     return 2

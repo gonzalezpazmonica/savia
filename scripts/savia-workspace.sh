@@ -32,7 +32,6 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n "$WROOT" ]] || { echo "uso: savia-workspace.sh <dir> [--dry-run] [--answers FILE]" >&2; exit 2; }
 WROOT="$(cd "$WROOT" 2>/dev/null && pwd)" || { echo "✗ directorio no existe: $WROOT" >&2; exit 2; }
-mkdir -p "$SHOME"
 
 OUT="$WROOT/AGENTS.md"
 # salida del motor: primera linea = ruta del AGENTS.md, resto = contenido; si exit 2 → sin repos
@@ -152,6 +151,11 @@ if [[ "$DRY" == "1" ]]; then
   exit 0
 fi
 
+mkdir -p "$SHOME"
+if [[ -L "$STATE_FILE" ]]; then
+  echo "✗ el estado es un enlace simbolico, rechazado: $STATE_FILE" >&2
+  exit 2
+fi
 echo "$BODY" > "$OUT"
 echo "✓ composicion: $OUT"
 
@@ -167,7 +171,11 @@ ws = state.setdefault("workspaces", {})
 ws[wdir] = {"repos": persist["repos"], "relations": persist["relations"],
             "relations_manual": persist["manual"], "updated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
 state["version"] = 1
-open(st, "w").write(json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+tmp = st + ".tmp.%d" % os.getpid()
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+with os.fdopen(fd, "w") as fh:
+    fh.write(json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+os.replace(tmp, st)
 print("✓ estado registrado: workspaces[" + os.path.basename(wdir) + "]")
 PY
 echo "repos: $(echo "$PERSIST" | python3 -c "import json,sys; print(', '.join(json.load(sys.stdin)['repos']))")"
