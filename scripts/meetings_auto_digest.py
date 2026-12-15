@@ -236,7 +236,8 @@ def main():
             f.write(log_line)
 
     print("[digest] digested: " + str(digested) + " skipped: " + str(skipped) + " failed: " + str(failed), file=sys.stderr)
+    return 1 if failed > 0 else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
