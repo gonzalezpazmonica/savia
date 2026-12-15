@@ -158,12 +158,12 @@ authorize() { printf 'AUTHORIZED\n' | bash "$AUTH" --target "$1"; }
   python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['subdomains_found']==0, d" "$(ls "$SEC"/surface-map-ejemplo.com-*.json)"
 }
 
-@test "limite: una herramienta desconocida en --tools avisa y no ejecuta nada" {
+@test "limite: una herramienta desconocida en --tools se rechaza y no ejecuta nada" {
   install_tools
   authorize ejemplo.com >/dev/null
   run bash "$MAP" --target ejemplo.com --tools nmap
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"[warn] Unknown tool: nmap"* ]]
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Unknown tool: nmap"* ]]
   [ ! -s "$TOOL_LOG" ]
 }
 
@@ -212,4 +212,24 @@ authorize() { printf 'AUTHORIZED\n' | bash "$AUTH" --target "$1"; }
   run bash "$MAP" --target ejemplo.com --tools subfinder,httpx
   [ "$status" -eq 0 ]
   python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['status']=='complete', d" "$(ls "$SEC"/surface-map-ejemplo.com-*.json)"
+}
+
+@test "negativo: un nombre de herramienta desconocido se rechaza sin ejecutar nada ni informe complete" {
+  install_tools
+  authorize ejemplo.com >/dev/null
+  run bash "$MAP" --target ejemplo.com --tools subfinder,foo
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Unknown tool"* ]]
+  [ ! -s "$TOOL_LOG" ]
+  ! ls "$SEC"/surface-map-ejemplo.com-*.json 2>/dev/null
+}
+
+@test "negativo: lista --tools vacía o con huecos se rechaza" {
+  install_tools
+  authorize ejemplo.com >/dev/null
+  run bash "$MAP" --target ejemplo.com --tools ""
+  [ "$status" -ne 0 ]
+  run bash "$MAP" --target ejemplo.com --tools "subfinder,,"
+  [ "$status" -ne 0 ]
+  [ ! -s "$TOOL_LOG" ]
 }

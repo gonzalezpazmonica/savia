@@ -26,6 +26,22 @@ usage() {
   exit 1
 }
 
+# --tools: lista cerrada. Un nombre desconocido o vacío no puede acabar en "complete".
+validate_tools() {
+  local list="$1" t
+  [[ -n "${list}" ]] || { echo "ERROR: --tools is empty"; usage; }
+  local IFS=','
+  local -a items
+  read -ra items <<< "${list}"
+  [[ "${list}" != *,, && "${list}" != ,* && "${list}" != *,,* && "${list}" != *, ]] || { echo "ERROR: --tools has an empty entry: ${list}"; usage; }
+  for t in "${items[@]}"; do
+    case "${t}" in
+      xss|sqli|nuclei) ;;
+      *) echo "ERROR: Unknown tool: ${t}"; usage ;;
+    esac
+  done
+}
+
 parse_args() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -37,6 +53,7 @@ parse_args() {
     esac
   done
   [[ -z "${TARGET}" ]] && { echo "ERROR: --target is required"; usage; }
+  validate_tools "${TOOLS}"
   # Extract hostname from URL
   TARGET_HOST=$(echo "${TARGET}" | sed 's|^[a-z]*://||' | cut -d'/' -f1 | cut -d':' -f1)
 }
@@ -182,7 +199,7 @@ main() {
       xss)    run_dalfox "${TARGET}" "${xss_out}" || rc=$? ;;
       sqli)   run_sqlmap "${TARGET}" "${report_dir}/sqlmap" || rc=$? ;;
       nuclei) run_nuclei_web "${TARGET}" "${nuclei_out}" || rc=$? ;;
-      *)      echo "[warn] Unknown tool: ${tool}"; continue ;;
+      *)      echo "[warn] Unknown tool: ${tool}"; overall="incomplete"; continue ;;
     esac
     local st
     st=$(status_word "${rc}")

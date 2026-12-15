@@ -28,6 +28,22 @@ valid_target() {
   [[ "$t" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]]
 }
 
+# --tools: lista cerrada. Un nombre desconocido o vacío no puede acabar en "complete".
+validate_tools() {
+  local list="$1" t
+  [[ -n "${list}" ]] || { echo "ERROR: --tools is empty"; usage; }
+  local IFS=','
+  local -a items
+  read -ra items <<< "${list}"
+  [[ "${list}" != *,, && "${list}" != ,* && "${list}" != *,,* && "${list}" != *, ]] || { echo "ERROR: --tools has an empty entry: ${list}"; usage; }
+  for t in "${items[@]}"; do
+    case "${t}" in
+      subfinder|httpx|theharvester|dnstwist) ;;
+      *) echo "ERROR: Unknown tool: ${t}"; usage ;;
+    esac
+  done
+}
+
 parse_args() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -39,6 +55,7 @@ parse_args() {
   done
   [[ -z "${TARGET}" ]] && { echo "ERROR: --target is required"; usage; }
   valid_target "${TARGET}" || { echo "ERROR: --target must be a domain name: ${TARGET}"; usage; }
+  validate_tools "${TOOLS}"
 }
 
 check_authorization() {
@@ -200,7 +217,7 @@ main() {
       httpx)          run_httpx "${subdomains_file}" "${httpx_file}" || rc=$? ;;
       theharvester)   run_theharvester "${TARGET}" "${harvest_dir}" || rc=$? ;;
       dnstwist)       run_dnstwist "${TARGET}" "${dnstwist_file}" || rc=$? ;;
-      *)              echo "[warn] Unknown tool: ${tool}"; continue ;;
+      *)              echo "[warn] Unknown tool: ${tool}"; overall="incomplete"; continue ;;
     esac
     if [[ "${rc}" -eq 3 ]]; then
       # sin entrada: vacío legítimo solo si subfinder ya corrió bien

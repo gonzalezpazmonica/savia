@@ -226,12 +226,12 @@ s03t_run() { run env PATH="$SB/bin:$SB/sys" "$SB/sys/bash" "$RUN" "$@"; }
     [ ! -s "$CALLS" ]
 }
 
-@test "unknown tool name is warned and skipped while valid tools still run" {
+@test "unknown tool name is rejected even when valid tools are listed" {
     s03t_sandbox; s03t_authorize localhost
     s03t_run --target http://localhost:19999 --tools bogus,nuclei
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"[warn] Unknown tool: bogus"* ]]
-    [ "$(cut -d' ' -f1 "$CALLS")" = "nuclei" ]
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"Unknown tool: bogus"* ]]
+    [ ! -s "$CALLS" ]
 }
 
 @test "consolidated JSON report is valid and records target, host, safe mode and tools" {
@@ -314,4 +314,22 @@ import json,sys
 d=json.load(open(sys.argv[1]))
 assert d['status']=='complete' and d['tool_status']=={'nuclei':'ok'}, d
 " "$rep"
+}
+
+@test "tools: an unknown tool name is rejected before running anything (no false complete)" {
+    s03t_sandbox; s03t_authorize localhost
+    s03t_run --target http://localhost:19999 --tools nuclei,foo
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"Unknown tool"* ]]
+    [ ! -s "$CALLS" ]
+    ! ls "$SB"/output/security/dynamic-test-localhost-*.json 2>/dev/null
+}
+
+@test "tools: empty or blank --tools list is rejected" {
+    s03t_sandbox; s03t_authorize localhost
+    s03t_run --target http://localhost:19999 --tools ""
+    [ "$status" -ne 0 ]
+    s03t_run --target http://localhost:19999 --tools "nuclei,,"
+    [ "$status" -ne 0 ]
+    [ ! -s "$CALLS" ]
 }
