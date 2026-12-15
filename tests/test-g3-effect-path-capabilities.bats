@@ -181,7 +181,7 @@ stub_gates() {
   else
     printf 'import sys\nsys.exit(1)\n' > "$FAKE/scripts/eval-coverage-matrix.py"
   fi
-  cp /dev/null "$FAKE/scripts/coherence-gate-policy.yaml"
+  cp "$REPO_ROOT/scripts/coherence-gate-policy.yaml" "$FAKE/scripts/coherence-gate-policy.yaml"
 }
 
 L4_OK='{"rows":[{"risk":"L4","covered":true},{"risk":"L4","covered":true},{"risk":"L2","covered":false}]}'

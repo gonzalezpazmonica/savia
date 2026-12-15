@@ -318,8 +318,8 @@ cc() { run bash "$CC" "$@"; }
   cc score 2 1 3 4; [ "$output" = "score=27 verdict=fail (C=2 H=1 M=3 L=4)" ]
 }
 
-@test "score: sin argumentos es 100 y nunca baja de 0" {
-  cc score; [ "$output" = "score=100 verdict=pass (C=0 H=0 M=0 L=0)" ]
+@test "score: con ceros explícitos es 100 y nunca baja de 0" {
+  cc score 0 0 0 0; [ "$output" = "score=100 verdict=pass (C=0 H=0 M=0 L=0)" ]
   cc score 5 5 5 5; [ "$output" = "score=0 verdict=fail (C=5 H=5 M=5 L=5)" ]
 }
 
@@ -541,4 +541,11 @@ EOP
   [ "$output" = "$(sha256sum "$TMP_DIR/stage.txt" | awk '{print $1}')" ]
   cc hash;                    [ "$status" -eq 1 ]; [[ "$output" == *"Usage: coherence-court.sh hash FILE"* ]]
   cc hash "$TMP_DIR/no.txt";  [ "$status" -eq 1 ]; [[ "$output" == *"File not found"* ]]
+}
+
+# ── Auditoría 2026-12-11: sin contadores no hay veredicto ──
+
+@test "score: sin los cuatro contadores falla y no aprueba" {
+  cc score; [ "$status" -ne 0 ]; [[ "$output" != *"verdict=pass"* ]]
+  cc score 0 0 0; [ "$status" -ne 0 ]; [[ "$output" != *"verdict=pass"* ]]
 }

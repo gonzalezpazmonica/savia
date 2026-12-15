@@ -17,6 +17,20 @@ is_calibrated() { # $1=id
   awk "/- id: $1\$/{f=1} f&&/calibration:/{print \$2; exit}" "$POLICY" 2>/dev/null
 }
 echo "--- Coherence gates (SE-377/380/381/383/386) ---"
+# Fail-closed: sin política legible y completa, un fallo de gate no puede quedar en WARN.
+REQUIRED_GATES="negative-safety chaos-suite entropy debt-budget constitutional-contracts constitutional-coverage"
+if [[ ! -r "$POLICY" ]]; then
+  echo "BLOCK coherence/policy: política inválida, no se puede leer $POLICY (fail-closed)"
+  exit 1
+fi
+MISSING_GATES=""
+for g in $REQUIRED_GATES; do
+  grep -qE "^[[:space:]]*-[[:space:]]+id:[[:space:]]*$g[[:space:]]*\$" "$POLICY" || MISSING_GATES="$MISSING_GATES $g"
+done
+if [[ -n "$MISSING_GATES" ]]; then
+  echo "BLOCK coherence/policy: política inválida, faltan gates:$MISSING_GATES (fail-closed)"
+  exit 1
+fi
 BLOCKED_FATAL=0
 run_gate() { # $1 nombre $2 comando...
   local name="$1"; shift
