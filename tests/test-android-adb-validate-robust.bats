@@ -69,6 +69,26 @@ last_log() { tail -n 1 "$TEST_HOME/.claude/logs/android-adb.log" 2>/dev/null; }
   [ "$status" -eq 2 ]
 }
 
+@test "adb wait-for-device root sigue bloqueado: el cliente encadena la orden tras wait-for" {
+  run_cmd "adb wait-for-device root"
+  [ "$status" -eq 2 ]
+}
+
+@test "adb con serie y wait-for-usb antes de root sigue bloqueado" {
+  run_cmd "adb -s emu1 wait-for-usb root"
+  [ "$status" -eq 2 ]
+}
+
+@test "adb -s con argumento entre comillas con espacios antes de root sigue bloqueado" {
+  run_cmd 'adb -s "a b" root'
+  [ "$status" -eq 2 ]
+}
+
+@test "adb shell echo root no es adb root" {
+  run_cmd "adb shell echo root"
+  [ "$status" -eq 0 ]
+}
+
 # ── P2-2 ────────────────────────────────────────────────────────────────────
 
 # Directorio de PATH con todo /usr/bin y /bin salvo lo que se excluya.
@@ -103,5 +123,21 @@ EOF
   PATH="$TEST_HOME/bin" HOME="$TEST_HOME" run bash "$HOOK" <<< "$(payload 'adb shell rm -rf /sdcard')"
   [ "$status" -eq 2 ]
   [[ "$output" == *"grep"* ]]
+  [[ "$(last_log)" != *"SAFE"* ]]
+}
+
+@test "un código de salida 2 de grep en un patrón concreto falla cerrado" {
+  farm "$TEST_HOME/bin" grep
+  # La sonda global (patrón 'x') funciona; los patrones reales con lookbehind fallan en ejecución.
+  cat > "$TEST_HOME/bin/grep" <<'EOF'
+#!/usr/bin/env bash
+for a in "$@"; do
+  case "$a" in *adb*) echo "grep: exceeded PCRE's backtracking limit" >&2; exit 2 ;; esac
+done
+exec /usr/bin/grep "$@"
+EOF
+  chmod +x "$TEST_HOME/bin/grep"
+  PATH="$TEST_HOME/bin" HOME="$TEST_HOME" run bash "$HOOK" <<< "$(payload 'adb shell ls /sdcard')"
+  [ "$status" -eq 2 ]
   [[ "$(last_log)" != *"SAFE"* ]]
 }
