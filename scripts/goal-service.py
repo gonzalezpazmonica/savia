@@ -55,12 +55,34 @@ def load(session: str) -> dict:
     if (
         not isinstance(state, dict)
         or not isinstance(state.get("goals"), list)
-        or not all(isinstance(g, dict) for g in state["goals"])
-        or not isinstance(state.get("next_id"), int)
-        or isinstance(state.get("next_id"), bool)
+        or not _is_int(state.get("next_id"))
+        or not all(_valid_goal(g, state["next_id"]) for g in state["goals"])
     ):
         raise CorruptState(f"almacén con forma inválida: {path}")
     return state
+
+
+def _is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _valid_goal(g, next_id: int) -> bool:
+    """Esquema mínimo de un goal; un objeto incompleto no puede leerse como «sin goal»."""
+    if not isinstance(g, dict):
+        return False
+    if not all(_is_int(g.get(k)) for k in ("id", "revision", "max_goal_rounds", "rounds_started")):
+        return False
+    if g["id"] < 1 or g["id"] >= next_id:
+        return False
+    if g.get("phase") not in PHASES + ("cleared",):
+        return False
+    if not isinstance(g.get("objective"), str):
+        return False
+    if g["phase"] == "blocked":
+        br = g.get("blocked_reason")
+        if not (isinstance(br, dict) and isinstance(br.get("code"), str) and isinstance(br.get("message"), str)):
+            return False
+    return True
 
 
 def save(session: str, state: dict) -> None:

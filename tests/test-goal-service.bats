@@ -418,3 +418,34 @@ assert d['next_id'] == 2 and len(d['goals']) == 1
   run bash "$SERVICE" corr4 get
   [[ $status -eq 6 ]]
 }
+
+@test "S4.R4: goal incompleto o con tipos inválidos → código 6, sin sobrescribir (revisión r4 aud4)" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  local i=0 body
+  for body in \
+    '{"goals":[{}],"next_id":1}' \
+    '{"goals":[{"id":1}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":1,"phase":"bogus","objective":"x","max_goal_rounds":3,"rounds_started":0}],"next_id":2}' \
+    '{"goals":[{"id":"1","revision":1,"phase":"active","objective":"x","max_goal_rounds":3,"rounds_started":0}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":true,"phase":"active","objective":"x","max_goal_rounds":3,"rounds_started":0}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":1,"phase":"active","objective":7,"max_goal_rounds":3,"rounds_started":0}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":1,"phase":"active","objective":"x","max_goal_rounds":3,"rounds_started":"0"}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":1,"phase":"blocked","objective":"x","max_goal_rounds":3,"rounds_started":0,"blocked_reason":null}],"next_id":2}' \
+    '{"goals":[{"id":5,"revision":1,"phase":"active","objective":"x","max_goal_rounds":3,"rounds_started":0}],"next_id":2}'; do
+    i=$((i+1))
+    printf '%s' "$body" > "$GOAL_STATE_ROOT/inc$i.json"
+    run bash "$SERVICE" "inc$i" get
+    [[ $status -eq 6 ]] || { echo "caso $i: status $status: $output"; return 1; }
+    run bash "$SERVICE" "inc$i" create --objective "x"
+    [[ $status -eq 6 ]]
+    [[ "$(cat "$GOAL_STATE_ROOT/inc$i.json")" == "$body" ]]
+  done
+}
+
+@test "S4.R4b: goal válido (activo, bloqueado con motivo, cleared) sigue cargando" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  printf '%s' '{"goals":[{"id":1,"revision":2,"phase":"cleared","objective":"a","max_goal_rounds":3,"rounds_started":0},{"id":2,"revision":1,"phase":"blocked","objective":"b","max_goal_rounds":3,"rounds_started":1,"blocked_reason":{"code":"c","message":"m"}}],"next_id":3}' > "$GOAL_STATE_ROOT/ok.json"
+  run bash "$SERVICE" ok get
+  [[ $status -eq 0 ]]
+  [[ "$output" =~ '"id": 2' ]]
+}
