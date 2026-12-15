@@ -32,11 +32,8 @@ OUTPUT_DIR="$REPO_ROOT/output"
   run bash "$SCRIPT" --dry-run
   [ "$status" -eq 0 ] || { echo "--dry-run exited $status" >&2; false; }
   # These two files must never appear in the stale list
-  echo "$output" | grep -qF "anti-adulation-telemetry.jsonl" \
-    && { echo "anti-adulation-telemetry.jsonl appeared in cleanup list" >&2; false; }
-  echo "$output" | grep -qF "quality-gate-history.jsonl" \
-    && { echo "quality-gate-history.jsonl appeared in cleanup list" >&2; false; }
-  :  # pass if neither protected file appears
+  [[ "$output" != *"anti-adulation-telemetry.jsonl"* ]]
+  [[ "$output" != *"quality-gate-history.jsonl"* ]]
 }
 
 # --- Comportamiento aislado: el script se copia a un arbol temporal ---
@@ -159,4 +156,37 @@ mk_tree() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"dos-dias.md"* ]]
   [[ "$output" == *"recent.md"* ]]
+}
+
+# --- Auditoria salidas/recorte: enlaces simbolicos (P1/P2) ---
+
+@test "SE-101 TOCTOU: output/sub cambiado a symlink tras listar no borra fuera de output/" {
+  mk_tree
+  OUT_EXT="$BATS_TEST_TMPDIR/outside"
+  mkdir -p "$OUT_EXT"
+  touch -d '200 days ago' "$OUT_EXT/old2.md"
+  # Tras el swap, output/sub/old2.md resolveria a outside/old2.md
+  ( sleep 1; mv "$T/output/sub" "$T/output/sub.orig"; ln -s "$OUT_EXT" "$T/output/sub"; echo y ) \
+    | bash "$CLEAN" --execute >/dev/null 2>&1 || true
+  [ -f "$OUT_EXT/old2.md" ]
+}
+
+@test "SE-101: log del dia que es symlink no escribe en el destino externo" {
+  mk_tree
+  EXT="$BATS_TEST_TMPDIR/ext-log.txt"
+  : > "$EXT"
+  ln -s "$EXT" "$T/output/cleanup-log-$(date +%Y%m%d).txt"
+  run bash "$CLEAN" --dry-run
+  [ "$status" -ne 0 ]
+  [ ! -s "$EXT" ]
+}
+
+@test "SE-101: output/ que es symlink se rechaza" {
+  mk_tree
+  EXT="$BATS_TEST_TMPDIR/ext-out"
+  mkdir -p "$EXT"; touch -d '200 days ago' "$EXT/old.md"
+  mv "$T/output" "$T/output.orig"; ln -s "$EXT" "$T/output"
+  run bash "$CLEAN" --execute <<< "y"
+  [ "$status" -ne 0 ]
+  [ -f "$EXT/old.md" ]
 }
