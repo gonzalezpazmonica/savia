@@ -140,12 +140,19 @@ cmd_sft() {
   local train_file="$SLM_DATA_DIR/$project/train-sft.jsonl"
   [[ -f "$train_file" ]] || die "No training data. Run: slm-data-prep.sh collect + format + split --project $project"
 
-  # Puerta de confidencialidad fail-closed: el fichero se revalida aquí, no se confía en validate
-  python3 - "$train_file" <<'PYCONF' || die "training data failed the confidentiality gate (every record needs confidentiality N1/N2)"
+  # Puerta de confidencialidad fail-closed sobre una instantánea inmutable: se leen los
+  # bytes UNA vez, se validan y esos mismos bytes se escriben en la instantánea que
+  # consume el entrenamiento (sin reabrir la ruta original: evita TOCTOU).
+  local run_id="sft-$(date +%Y%m%d-%H%M%S)"
+  local output_dir="$SLM_MODELS/$project/$run_id"
+  mkdir -p "$output_dir"
+  local snapshot="$output_dir/train-sft.snapshot.jsonl"
+  python3 - "$train_file" "$snapshot" <<'PYCONF' || { rm -f "$snapshot"; rmdir "$output_dir" 2>/dev/null; die "training data failed the confidentiality gate (every record needs confidentiality N1/N2)"; }
 import json, os, sys
 allow = os.environ.get("SLM_ALLOW_UNLABELLED") == "1"
+data = open(sys.argv[1], "rb").read()
 bad = 0
-for i, line in enumerate(open(sys.argv[1], errors="replace"), 1):
+for i, line in enumerate(data.decode("utf-8", errors="replace").splitlines(), 1):
     if not line.strip():
         continue
     try:
@@ -158,7 +165,11 @@ for i, line in enumerate(open(sys.argv[1], errors="replace"), 1):
         bad += 1
         if bad <= 5:
             print(f"  line {i}: confidentiality '{lv or 'missing'}' not allowed for training", file=sys.stderr)
-sys.exit(1 if bad else 0)
+if bad:
+    sys.exit(1)
+fd = os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
+with os.fdopen(fd, "wb") as f:
+    f.write(data)
 PYCONF
 
   # Auto-detect hardware and model
@@ -168,10 +179,6 @@ PYCONF
     [[ -z "$base_model" ]] && die "Not enough VRAM ($vram_mb MB). Need at least 6GB."
     echo "Auto-selected model: $base_model (VRAM: ${vram_mb}MB)"
   fi
-
-  local run_id="sft-$(date +%Y%m%d-%H%M%S)"
-  local output_dir="$SLM_MODELS/$project/$run_id"
-  mkdir -p "$output_dir"
 
   echo "Starting SFT training..."
   echo "  Project: $project"
@@ -219,7 +226,7 @@ model = FastLanguageModel.get_peft_model(
 
 # Load dataset
 print("Loading dataset...")
-dataset = load_dataset("json", data_files="$train_file", split="train")
+dataset = load_dataset("json", data_files="$snapshot", split="train")
 
 # Format for chat
 def format_chat(example):

@@ -222,3 +222,26 @@ _fake_root() {
   [ "$status" -ne 0 ]
   [[ "$output" == *"confidentiality"* ]]
 }
+
+@test "P2 slm-train sft entrena desde la instantanea validada, no reabre la ruta original" {
+  TRAIN="$REPO_ROOT/scripts/slm-train.sh"
+  mkdir -p "$HOME/.savia/slm-data/p"
+  printf '%s\n' '{"messages":[],"confidentiality":"N2"}' > "$HOME/.savia/slm-data/p/train-sft.jsonl"
+  run bash "$TRAIN" sft --project p --base-model x
+  snap=$(ls "$HOME"/.savia/slm-models/p/*/train-sft.snapshot.jsonl 2>/dev/null | head -1)
+  [ -n "$snap" ]
+  cmp "$snap" "$HOME/.savia/slm-data/p/train-sft.jsonl"
+  run grep -c 'data_files="\$snapshot"' "$TRAIN"
+  [ "$output" = "1" ]
+  run grep -c 'data_files="\$train_file"' "$TRAIN"
+  [ "$output" = "0" ]
+}
+
+@test "P2 slm-train sft con datos rechazados no deja directorio de run" {
+  TRAIN="$REPO_ROOT/scripts/slm-train.sh"
+  mkdir -p "$HOME/.savia/slm-data/p"
+  printf '%s\n' '{"messages":[],"confidentiality":"N4"}' > "$HOME/.savia/slm-data/p/train-sft.jsonl"
+  run bash "$TRAIN" sft --project p --base-model x
+  [ "$status" -ne 0 ]
+  [ -z "$(ls "$HOME"/.savia/slm-models/p/ 2>/dev/null)" ]
+}
