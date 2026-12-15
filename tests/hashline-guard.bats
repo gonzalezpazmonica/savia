@@ -210,3 +210,57 @@ teardown() {
   run bash "$EDIT" "/nonexistent/path.txt" "old" "new"
   [ "$status" -ne 0 ]
 }
+
+# ── Auditoría 2 (hashline): regresiones ──────────────────────────────────────
+
+@test "audit2 P1: NEW_STRING is data, never executed as Python" {
+  local marker="$TMP_DIR/pwned"
+  run bash "$EDIT" "$TEST_FILE" "line3" "\"\"\"; open('$marker','w').write('x') #"
+  [ ! -e "$marker" ]
+  grep -qF "open('$marker'" "$TEST_FILE"
+}
+
+@test "audit2 P1: old/new with quotes and backslashes round-trip literally" {
+  printf 'a "q" \\n b\n' > "$TEST_FILE"
+  run bash "$EDIT" "$TEST_FILE" 'a "q" \n b' 'x \\ "y"'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TEST_FILE")" = 'x \\ "y"' ]
+}
+
+@test "audit2 P1: wrapper aborts without editing when the guard fails with an unexpected code" {
+  local d="$TMP_DIR/w"; mkdir -p "$d"
+  cp "$EDIT" "$d/hashline-edit.sh"
+  printf '#!/usr/bin/env bash\nexit 5\n' > "$d/hashline-guard.sh"
+  run bash "$d/hashline-edit.sh" "$TEST_FILE" "line3" "CHANGED"
+  [ "$status" -ne 0 ]
+  ! grep -q CHANGED "$TEST_FILE"
+}
+
+@test "audit2 P2: wrapper rejects a stale read-time anchor (neighbour line changed)" {
+  local h
+  h=$(bash "$GUARD" anchor "$TEST_FILE" 3 | head -1)
+  sed -i 's/line4/line4-changed/' "$TEST_FILE"
+  run bash "$EDIT" "$TEST_FILE" "line3" "REPL" "$h"
+  [ "$status" -eq 1 ]
+  ! grep -q REPL "$TEST_FILE"
+}
+
+@test "audit2 P2: wrapper applies when the read-time anchor still matches" {
+  local h
+  h=$(bash "$GUARD" anchor "$TEST_FILE" 3 | head -1)
+  run bash "$EDIT" "$TEST_FILE" "line3" "REPL" "$h"
+  [ "$status" -eq 0 ]
+  grep -q REPL "$TEST_FILE"
+}
+
+@test "audit2 P2: check passes on an unchanged file for line 1 and the last line" {
+  printf 'a\nb\nc\n' > "$TEST_FILE"
+  local n out h t
+  for n in 1 2 3; do
+    out=$(bash "$GUARD" anchor "$TEST_FILE" "$n")
+    h=$(printf '%s\n' "$out" | head -1)
+    t=$(printf '%s\n' "$out" | tail -n +2)
+    run bash "$GUARD" check "$TEST_FILE" "$t" "$h"
+    [ "$status" -eq 0 ]
+  done
+}
