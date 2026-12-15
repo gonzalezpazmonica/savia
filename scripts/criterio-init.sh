@@ -46,11 +46,11 @@ cat > "$DRAFTS/CRIT-PROPUESTAS.md" << 'HEADER'
 HEADER
 
 # Generar propuestas desde patrones detectados
-python3 << 'PYEOF'
+DRAFTS_DIR="$DRAFTS" python3 << 'PYEOF'
 import os, sys, re
 from datetime import datetime
 
-drafts_dir = os.environ.get("DRAFTS_DIR", "data/relacion/criterio-drafts")
+drafts_dir = os.environ["DRAFTS_DIR"]
 
 propuestas = []
 
