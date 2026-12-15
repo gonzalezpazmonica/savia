@@ -161,11 +161,15 @@ def _inside_git_repo(path: Path) -> bool:
     p = path.resolve()
     while not p.exists() and p != p.parent:
         p = p.parent
+    # aislar GIT_DIR/GIT_WORK_TREE/etc.: un GIT_DIR inválido heredado haría
+    # que git diga «not a git repository» y se tomara un repo por destino privado
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["LC_ALL"] = "C"
     try:
         r = subprocess.run(
             ["git", "-C", str(p), "rev-parse", "--is-inside-work-tree"],
             capture_output=True, text=True, timeout=10,
-            env={**os.environ, "LC_ALL": "C"},
+            env=env,
         )
     except (OSError, subprocess.SubprocessError):
         return True

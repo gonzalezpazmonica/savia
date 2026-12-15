@@ -80,6 +80,14 @@ assert e['contexto'].startswith(\"it's a 'quoted'\"), e"
   [ ! -e "$TMP/repo/proposals/a.md" ]
 }
 
+@test "propose: GIT_DIR inválido heredado no abre un destino en repo" {
+  valid_entity "$TMP/a.md"
+  git init -q "$TMP/repo"
+  GIT_DIR="$TMP/no-existe" run python3 "$REG" propose --file "$TMP/a.md" --out "$TMP/repo/proposals"
+  [ "$status" -ne 0 ]
+  [ ! -e "$TMP/repo/proposals/a.md" ]
+}
+
 @test "propose: un destino privado fuera de repos sigue funcionando" {
   valid_entity "$TMP/a.md"
   run python3 "$REG" propose --file "$TMP/a.md" --out "$TMP/prop"
@@ -101,6 +109,7 @@ assert e['contexto'].startswith(\"it's a 'quoted'\"), e"
   [[ "$output" != *"role-aud"* ]]
 }
 
+# Guarda de regresión: ya pasaba contra el padre (rglob no sigue enlaces de directorio); no discrimina.
 @test "index: descarta un directorio enlazado hacia fuera" {
   mkdir -p "$TMP/dir" "$TMP/ext"
   valid_entity "$TMP/ext/out.md"
