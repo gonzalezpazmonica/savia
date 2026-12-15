@@ -165,3 +165,38 @@ make_remote_symlink() {
   [ "$(cat "$WS/.claude/instincts/i.md")" = "instinto-local" ]
   [ ! -e "$VAULT_PATH" ]
 }
+
+# remoto con profile/ e instincts/ directorios normales; $1 (profile|instincts)
+# lleva dentro un symlink a un fichero externo
+make_remote_inner_symlink() {
+  local r="$T/remote" ext="$T/externo"
+  mkdir -p "$ext" "$r/profile" "$r/instincts"
+  echo secreto > "$ext/prefs.md"
+  echo p > "$r/profile/profile.md"; echo i > "$r/instincts/i.md"
+  ln -s "$ext/prefs.md" "$r/$1/prefs.md"
+  git -C "$r" init -q
+  git -C "$r" config user.email t@local
+  git -C "$r" config user.name t
+  git -C "$r" add -A
+  git -C "$r" commit -qm seed
+  echo "$r"
+}
+
+@test "remoto con symlink dentro de profile/ se rechaza y no mueve nada" {
+  r="$(make_remote_inner_symlink profile)"
+  run bash "$WS/scripts/vault.sh" restore "$r"
+  [ "$status" -ne 0 ]
+  [ ! -L "$WS/.claude/profiles/users/alice" ]
+  [ "$(cat "$WS/.claude/profiles/users/alice/profile.md")" = "perfil-local" ]
+  [ "$(cat "$WS/.claude/instincts/i.md")" = "instinto-local" ]
+  [ ! -e "$VAULT_PATH" ]
+}
+
+@test "remoto con symlink dentro de instincts/ se rechaza y no mueve nada" {
+  r="$(make_remote_inner_symlink instincts)"
+  run bash "$WS/scripts/vault.sh" restore "$r"
+  [ "$status" -ne 0 ]
+  [ ! -L "$WS/.claude/instincts" ]
+  [ "$(cat "$WS/.claude/instincts/i.md")" = "instinto-local" ]
+  [ ! -e "$VAULT_PATH" ]
+}
