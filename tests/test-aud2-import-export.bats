@@ -44,6 +44,29 @@ mk_vault_tree() {
   ! grep -rq "fuera de la cupula" "$T/out"
 }
 
+@test "vaults-export: carrera find->cp (fichero sustituido por enlace) no exporta el destino externo" {
+  mk_vault_tree
+  printf -- '---\nconfidentiality: N1\n---\nfuera de la cupula\n' > "$T/externo.md"
+  ln -s "$T/externo.md" "$T/r/v/carrera.md"
+  # find simulado: informa del enlace como si aún fuera un fichero regular (la ruta cambió tras el find).
+  mkdir -p "$T/shim"
+  REALFIND="$(command -v find)"
+  cat > "$T/shim/find" <<EOF
+#!/usr/bin/env bash
+if [[ " \$* " == *" -type f "* ]]; then
+  "$REALFIND" "\$@"
+  printf '%s\0' "$T/r/v/carrera.md"
+else
+  exec "$REALFIND" "\$@"
+fi
+EOF
+  chmod +x "$T/shim/find"
+  PATH="$T/shim:$PATH" run bash "$T/r/scripts/vaults-export.sh" --vault v1 --output "$T/out"
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/out/carrera.md" ]
+  ! grep -rq "fuera de la cupula" "$T/out"
+}
+
 @test "vaults-export: --max-level por encima del configurado se rechaza" {
   mk_vault_tree
   run bash "$T/r/scripts/vaults-export.sh" --vault v1 --output "$T/out" --max-level N4
