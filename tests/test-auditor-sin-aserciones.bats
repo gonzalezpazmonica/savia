@@ -89,3 +89,12 @@ empty_suite() {
   [[ "$output" == *"L0  solo-run.bats"* ]]
   [[ "$output" == *"L3  bueno.bats"* ]]
 }
+
+@test "audit-test-quality: un .bats de hooks con un test real y otro vacío no cuenta como test real" {
+  mkdir -p "$FX/scripts" "$FX/tests/hooks"
+  cp scripts/audit-test-quality.sh scripts/test-auditor-engine.py "$FX/scripts/"
+  printf '#!/usr/bin/env bats\n@test "real" {\n  run echo hola\n  [ "$status" -eq 0 ]\n  [[ "$output" == *hola* ]]\n}\n@test "vacio" { :; }\n' > "$FX/tests/hooks/mixto.bats"
+  run bash "$FX/scripts/audit-test-quality.sh" --detail
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"L0  mixto.bats"* ]]
+}
