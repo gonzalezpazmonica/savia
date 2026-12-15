@@ -282,6 +282,33 @@ PY
   [ ! -s "$W/curl.args" ]
 }
 
+# ── Ronda 2 de revisión ────────────────────────────────────────────────────────
+# P2-2: un carácter de control (\r, ESC) falsea lo que la persona ve en el TTY: se rechaza.
+@test "confirmación: una operación con retorno de carro o ESC se rechaza antes de pedir firma" {
+  setup_approver
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title $'Malo\rBueno'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"control"* ]]
+  [ -z "$(pending_id)" ]
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title $'Malo\e[2KBueno'
+  [ "$status" -ne 0 ]
+  [ -z "$(pending_id)" ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+# P2-1: el parcheo de las copias de prueba debe fallar a voz en grito si no se aplica.
+@test "helper de pruebas: ado_patched_copy falla si ado_approver_dir no se pudo parchear" {
+  source "$BATS_TEST_DIRNAME/helpers/ado-patched-scripts.bash"
+  ok="$W/h-ok"; ado_patched_copy "$ROOT" "$ok" "$W/h-appr"
+  grep -q "$W/h-appr" "$ok/lib/ado-confirm.sh"
+  fake="$W/h-fake"; mkdir -p "$fake/scripts/lib"
+  cp "$ROOT"/scripts/{azdevops-queries.sh,ado-bridge.sh,ado-approve.sh} "$fake/scripts/"
+  printf 'ado_approver_dir()\n{\n  echo real\n}\n' > "$fake/scripts/lib/ado-confirm.sh"
+  run ado_patched_copy "$fake" "$W/h-bad" "$W/h-appr"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"ado_approver_dir"* ]]
+}
+
 # ── P2 adaptador de sincronización ─────────────────────────────────────────────
 run_pull() {
   mkdir -p "$W/bk/pbi"
