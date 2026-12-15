@@ -431,6 +431,9 @@ assert d['next_id'] == 2 and len(d['goals']) == 1
     '{"goals":[{"id":1,"revision":1,"phase":"active","objective":7,"max_goal_rounds":3,"rounds_started":0}],"next_id":2}' \
     '{"goals":[{"id":1,"revision":1,"phase":"active","objective":"x","max_goal_rounds":3,"rounds_started":"0"}],"next_id":2}' \
     '{"goals":[{"id":1,"revision":1,"phase":"blocked","objective":"x","max_goal_rounds":3,"rounds_started":0,"blocked_reason":null}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":1,"phase":"active","objective":"x","max_goal_rounds":1,"rounds_started":-2}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":1,"phase":"active","objective":"x","max_goal_rounds":-1,"rounds_started":0}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":-1,"phase":"active","objective":"x","max_goal_rounds":3,"rounds_started":0}],"next_id":2}' \
     '{"goals":[{"id":5,"revision":1,"phase":"active","objective":"x","max_goal_rounds":3,"rounds_started":0}],"next_id":2}'; do
     i=$((i+1))
     printf '%s' "$body" > "$GOAL_STATE_ROOT/inc$i.json"
@@ -440,6 +443,15 @@ assert d['next_id'] == 2 and len(d['goals']) == 1
     [[ $status -eq 6 ]]
     [[ "$(cat "$GOAL_STATE_ROOT/inc$i.json")" == "$body" ]]
   done
+}
+
+@test "S4.R5: rounds_started negativo no evade el cap: admit-round → código 6 (revisión r5 aud4)" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  local body='{"goals":[{"id":1,"revision":1,"phase":"active","objective":"x","max_goal_rounds":1,"rounds_started":-2}],"next_id":2}'
+  printf '%s' "$body" > "$GOAL_STATE_ROOT/neg.json"
+  run bash "$SERVICE" neg admit-round 1 1
+  [[ $status -eq 6 ]]
+  [[ "$(cat "$GOAL_STATE_ROOT/neg.json")" == "$body" ]]
 }
 
 @test "S4.R4b: goal válido (activo, bloqueado con motivo, cleared) sigue cargando" {

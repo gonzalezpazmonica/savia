@@ -72,6 +72,8 @@ def _valid_goal(g, next_id: int) -> bool:
         return False
     if not all(_is_int(g.get(k)) for k in ("id", "revision", "max_goal_rounds", "rounds_started")):
         return False
+    if any(g[k] < 0 for k in ("revision", "max_goal_rounds", "rounds_started")):
+        return False
     if g["id"] < 1 or g["id"] >= next_id:
         return False
     if g.get("phase") not in PHASES + ("cleared",):
