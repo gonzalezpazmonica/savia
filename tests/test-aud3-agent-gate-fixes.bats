@@ -14,7 +14,7 @@ setup() {
 }
 
 teardown() {
-  [[ -n "${T:-}" && "$T" == /tmp/* ]] && rm -rf "$T"
+  if [[ -n "${T:-}" && "$T" == /tmp/* ]]; then rm -rf "$T"; fi
 }
 
 # ── agent-gate P1-1: fail-closed ────────────────────────────────────────────
@@ -300,4 +300,27 @@ _agent() {  # $1 nombre, $2 línea token_budget
   bash "$GATE" add --run-id rq --name g --phase pre --cmd "true | true" --on-fail block
   run bash "$GATE" run --run-id rq --branch b --phase pre
   [ "$status" -eq 0 ]
+}
+
+# ── revisión r1: pipefail y nounset en el aislado de time-budget y de gate ──
+
+@test "time-budget r1: budget 0 con 'false | true' acaba en crash (pipefail)" {
+  run bash "$TBUDGET" run --budget 0 --cmd "false | true"
+  [[ "$output" == *"BUDGET_STATUS: crash"* ]]
+}
+
+@test "time-budget r1: budget 0 con variable sin definir acaba en crash (nounset)" {
+  run bash "$TBUDGET" run --budget 0 --cmd 'echo "$VAR_SIN_DEFINIR_R1" >/dev/null'
+  [[ "$output" == *"BUDGET_STATUS: crash"* ]]
+}
+
+@test "time-budget r1: budget 0 con pipeline sana sigue en completed" {
+  run bash "$TBUDGET" run --budget 0 --cmd "true | true"
+  [[ "$output" == *"BUDGET_STATUS: completed"* ]]
+}
+
+@test "gate r1: puerta con variable sin definir bloquea (nounset)" {
+  bash "$GATE" add --run-id ru --name g --phase pre --cmd 'echo "$VAR_SIN_DEFINIR_R1" >/dev/null' --on-fail block
+  run bash "$GATE" run --run-id ru --branch b --phase pre
+  [ "$status" -ne 0 ]
 }
