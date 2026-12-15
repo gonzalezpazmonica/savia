@@ -25,6 +25,6 @@ HEAD_CHARS=$(( MAX_CHARS - TAIL_CHARS ))
 OMITTED=$(( ${#content} - MAX_CHARS ))
 printf '%s' "${content:0:$HEAD_CHARS}"
 printf '\n[...%s chars omitidos...]\n' "$OMITTED"
-printf '%s' "${content: -$TAIL_CHARS}"
+if [[ $TAIL_CHARS -gt 0 ]]; then printf '%s' "${content: -$TAIL_CHARS}"; fi
 printf '\n[...truncado a %s chars]' "$MAX_CHARS"
 exit 0

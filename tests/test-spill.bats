@@ -253,3 +253,20 @@ _dest() { echo "$output" | grep -o "${SPILL_ROOT}/[^ ]*" | head -1; }
   [[ "$output" == *"no se pudo escribir"* ]]
   [[ "$output" != *"preview"* ]]
 }
+
+@test "S2.race: symlink plantado tras la última comprobación no redirige la escritura" {
+  mkdir -p "$TMPD/attacker" "$TMPD/shim"
+  cat > "$TMPD/shim/chmod" <<SH
+#!/usr/bin/env bash
+if [[ "\$*" == *"/sessRace"* ]]; then
+  d="\${@: -1}"
+  mv "\$d" "\$d.orig"; ln -s "$TMPD/attacker" "\$d"
+fi
+exec /bin/chmod "\$@"
+SH
+  /bin/chmod +x "$TMPD/shim/chmod"
+  echo "secreto" > "$TMPD/src.txt"
+  PATH="$TMPD/shim:$PATH" run bash "$SPILL" --session sessRace --name x.txt --file "$TMPD/src.txt"
+  [[ "$status" -ne 0 ]]
+  [[ -z "$(ls -A "$TMPD/attacker")" ]]
+}
