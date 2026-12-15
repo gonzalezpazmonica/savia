@@ -432,15 +432,35 @@ sanitize_package() {
   local secret_re='(gh[pousr]_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIV''ATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10,})'
   # 05-qa/tests son .bats versionados del repo (fixtures deliberadas de detección
   # de secretos, ya cubiertas por el escáner del repo); no son fuentes operativas.
-  local hits
-  hits=$(find "$pkg" -path "$pkg/05-qa/tests" -prune -o -type f -print0 2>/dev/null | xargs -0 -r grep -alE "$secret_re" 2>/dev/null)
+  # Falla cerrado: si el recorrido o el escaneo fallan no se puede afirmar que el
+  # paquete esté limpio. Códigos: 1 = secreto hallado; 2 = escaneo no completado.
+  local hits rc_find rc_xargs
+  hits=$(find "$pkg" -path "$pkg/05-qa/tests" -prune -o -type f -print0 2>/dev/null \
+    | xargs -0 -r grep -alE "$secret_re" 2>/dev/null; \
+    printf '\n%s %s' "${PIPESTATUS[0]}" "${PIPESTATUS[1]}")
+  read -r rc_find rc_xargs <<<"${hits##*$'\n'}"
+  hits="${hits%$'\n'*}"
   if [[ -n "$hits" ]]; then
     echo "$hits" | sed 's/^/  [SECRET] /' >&2
     return 1
   fi
-  grep -rIlE '/(home|Users)/[A-Za-z0-9._-]+' "$pkg" 2>/dev/null | while IFS= read -r f; do
-    sed -i -E 's#/(home|Users)/[A-Za-z0-9._-]+#/\1/<redacted>#g' "$f"
-  done
+  # xargs: 123 = algún grep salió con 1 (sin coincidencias); >123 = error real.
+  if [[ "$rc_find" != 0 || ( "$rc_xargs" != 0 && "$rc_xargs" != 123 ) ]]; then
+    echo "  [SCAN-ERROR] el escaneo de secretos no se completó (find=$rc_find xargs=$rc_xargs)" >&2
+    return 2
+  fi
+  local files rc
+  files=$(grep -rIlE '/(home|Users)/[A-Za-z0-9._-]+' "$pkg" 2>/dev/null)
+  rc=$?
+  if [[ "$rc" -gt 1 ]]; then
+    echo "  [SCAN-ERROR] la redacción de rutas personales falló (rc=$rc)" >&2
+    return 2
+  fi
+  local f
+  while IFS= read -r f; do
+    [[ -z "$f" ]] && continue
+    sed -i -E 's#/(home|Users)/[A-Za-z0-9._-]+#/\1/<redacted>#g' "$f" || return 2
+  done <<<"$files"
   return 0
 }
 
@@ -546,12 +566,16 @@ cmd_generate() {
   generate_kpi "$engagement" "$pkg"
   generate_provenance "$engagement" "$pkg"
   generate_index "$engagement" "$pkg"
-  sanitize_package "$pkg" || {
+  local san_rc=0
+  sanitize_package "$pkg" || san_rc=$?
+  if [[ "$san_rc" -ne 0 ]]; then
+    local why="secret detected in export sources"
+    [[ "$san_rc" -ne 1 ]] && why="secret scan could not complete (fail-closed)"
     if safe_rm_rf "$(dirname -- "$pkg")" "$pkg"; then
-      die "secret detected in export sources; package removed"
+      die "$why; package removed"
     fi
-    die "secret detected in export sources; package NOT removed (delete $pkg manually)"
-  }
+    die "$why; package NOT removed (delete $pkg manually)"
+  fi
   generate_manifest "$pkg"
 
   local t1

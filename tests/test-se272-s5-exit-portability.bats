@@ -501,3 +501,20 @@ db.commit(); db.close()
   [[ "$output" != *"package removed"* ]]
   [[ "$output" == *"package NOT removed"* ]]
 }
+
+@test "AUD2-12: si el recorrido del escaneo de secretos falla, el generador falla cerrado" {
+  make_fake_workspace
+  local realfind; realfind="$(command -v find)"
+  mkdir -p "$TMPDIR/bin"
+  # find sustituido: falla solo en el recorrido de sanitize_package (usa -prune)
+  cat > "$TMPDIR/bin/find" <<STUB
+#!/usr/bin/env bash
+for a in "\$@"; do [[ "\$a" == "-prune" ]] && exit 1; done
+exec "$realfind" "\$@"
+STUB
+  chmod +x "$TMPDIR/bin/find"
+  PATH="$TMPDIR/bin:$PATH" run bash "$WS/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$TMPDIR/out"
+  [[ "$status" -ne 0 ]]
+  [[ ! -e "$TMPDIR/out" ]]
+  [[ "$output" != *"GENERATION COMPLETE"* ]]
+}
