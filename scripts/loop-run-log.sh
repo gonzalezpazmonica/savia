@@ -61,9 +61,11 @@ ensure_log() {
   local skill="$1"
   valid_skill "$skill"
   local dir="$LOOP_RUN_LOG_DIR/$skill"
-  mkdir -p "$dir"
   local f
   f="$(log_file "$skill")"
+  # Un symlink en el directorio de la skill o en el fichero saca la escritura de la base
+  [[ ! -L "$dir" && ! -L "$f" ]] || die "ruta del run-log es un symlink: $dir"
+  mkdir -p "$dir"
   if [[ ! -f "$f" ]]; then
     cat >"$f" <<EOF
 # Loop Run Log — ${skill}
@@ -107,7 +109,7 @@ cmd_append() {
   # Campos de una sola línea: un salto de línea permitiría falsificar entradas
   # (los encabezados «## fecha» delimitan las ejecuciones que cuenta stats).
   local _f
-  for _f in "$notes" "$items" "$actions" "$escalations" "$tokens"; do
+  for _f in "$notes" "$items" "$actions" "$escalations" "$tokens" "${LOOP_RUN_STARTED:-}"; do
     [[ "$_f" != *$'\n'* && "$_f" != *$'\r'* ]] || die "append: los campos no admiten saltos de línea"
   done
 

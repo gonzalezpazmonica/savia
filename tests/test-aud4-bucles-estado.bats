@@ -203,3 +203,55 @@ EOS
   [ "$status" -ne 0 ]
   [[ "$output" == *max-resolved* ]]
 }
+
+# ── Revisión Codex: symlink en directorios padre y LOOP_RUN_STARTED ──────────
+_fake_state_root() {
+  FAKE="$T/root"; OUTSIDE="$T/outside"; mkdir -p "$FAKE/scripts" "$OUTSIDE"
+  cp "$INIT" "$PRUNE" "$FAKE/scripts/"
+}
+
+@test "REV-P1: loop-state-init rechaza output/loop-state que es symlink (padre)" {
+  _fake_state_root
+  mkdir -p "$FAKE/output"; ln -s "$OUTSIDE" "$FAKE/output/loop-state"
+  run bash "$FAKE/scripts/loop-state-init.sh" --skill sk
+  [ "$status" -ne 0 ]
+  [ ! -e "$OUTSIDE/sk/STATE.md" ]
+}
+
+@test "REV-P1: loop-state-init rechaza output que es symlink (abuelo)" {
+  _fake_state_root
+  ln -s "$OUTSIDE" "$FAKE/output"
+  run bash "$FAKE/scripts/loop-state-init.sh" --skill sk
+  [ "$status" -ne 0 ]
+  [ ! -e "$OUTSIDE/loop-state/sk/STATE.md" ]
+}
+
+@test "REV-P1: loop-state-prune rechaza output/loop-state que es symlink" {
+  _fake_state_root
+  mkdir -p "$FAKE/output" "$OUTSIDE/sk"; ln -s "$OUTSIDE" "$FAKE/output/loop-state"
+  echo x > "$OUTSIDE/sk/STATE.md"
+  run bash "$FAKE/scripts/loop-state-prune.sh" --skill sk
+  [ "$status" -ne 0 ]
+}
+
+@test "REV-P1: loop-run-log append rechaza dir de skill symlink" {
+  mkdir -p "$T/outside" "$LOOP_RUN_LOG_DIR"
+  ln -s "$T/outside" "$LOOP_RUN_LOG_DIR/sk"
+  run bash "$RUNLOG" append --skill sk --items 1 --actions 1 --escalations 0 --tokens 1 --outcome DONE
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/outside/run-log.md" ]
+}
+
+@test "REV-P1: loop-run-log append rechaza run-log.md symlink" {
+  mkdir -p "$T/outside" "$LOOP_RUN_LOG_DIR/sk"
+  : > "$T/outside/target"; ln -s "$T/outside/target" "$LOOP_RUN_LOG_DIR/sk/run-log.md"
+  run bash "$RUNLOG" append --skill sk --items 1 --actions 1 --escalations 0 --tokens 1 --outcome DONE
+  [ "$status" -ne 0 ]
+  [ ! -s "$T/outside/target" ]
+}
+
+@test "REV-P2: LOOP_RUN_STARTED multilínea se rechaza" {
+  LOOP_RUN_STARTED=$'x\n## 2026-01-01 00:00 UTC — s — DONE' run bash "$RUNLOG" append --skill s --items 1 --actions 1 --escalations 0 --tokens 1 --outcome DONE
+  [ "$status" -ne 0 ]
+  [ ! -e "$LOOP_RUN_LOG_DIR/s/run-log.md" ] || ! grep -q '^## 2026-01-01' "$LOOP_RUN_LOG_DIR/s/run-log.md"
+}

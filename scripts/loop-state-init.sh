@@ -54,7 +54,9 @@ fi
 [[ "$SKILL_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$SKILL_NAME" != *..* ]] || { echo "ERROR: invalid --skill name (allowed: letters, digits, . _ -; no '..' or '/')" >&2; exit 1; }
 
 # Un symlink en la ruta no puede sacar el estado del directorio base
-if [[ -L "${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}" ]]; then echo "ERROR: state dir is a symlink" >&2; exit 1; fi
+for _p in "${PROJECT_ROOT}/output" "${PROJECT_ROOT}/output/loop-state" "${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}" "${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}/STATE.md"; do
+  if [[ -L "$_p" ]]; then echo "ERROR: state path is a symlink: $_p" >&2; exit 1; fi
+done
 STATE_DIR="${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}"
 STATE_FILE="${STATE_DIR}/STATE.md"
 NOW_UTC="$(date -u '+%Y-%m-%d %H:%M UTC')"
