@@ -300,3 +300,130 @@ _fake_runlog_root() {
 @test "REV2-P2: los tests no dejan restos en el output/ del checkout" {
   ! grep -nE '"\$ROOT/output' "$BATS_TEST_FILENAME" | grep -v 'REV2-P2' | grep -v 'grep -nE'
 }
+
+# ── Rediseño r3: un único guard en todos los puntos de escritura ─────────────
+# Inventario: run-log (ensure_log: mkdir + creación; append: >>; prune: open 'w'),
+# state-init (mkdir + cat >), state-prune (> STATE.md). Todos pasan por
+# loop_guard_write; cada test comprueba exit != 0 y el fichero externo intacto.
+_seed_old_entry() { # $1 = fichero
+  printf '# Loop Run Log — sk\n\n## 2020-01-01 00:00 UTC — sk — DONE\n- outcome: DONE\n' > "$1"
+}
+
+@test "R3: run-log prune rechaza dir de skill symlink y no toca el fichero externo" {
+  mkdir -p "$T/outside" "$LOOP_RUN_LOG_DIR"
+  _seed_old_entry "$T/outside/run-log.md"; before="$(cat "$T/outside/run-log.md")"
+  ln -s "$T/outside" "$LOOP_RUN_LOG_DIR/sk"
+  run bash "$RUNLOG" prune --skill sk --days 1
+  [ "$status" -ne 0 ]
+  [ "$(cat "$T/outside/run-log.md")" = "$before" ]
+}
+
+@test "R3: run-log prune rechaza run-log.md symlink y no toca el destino" {
+  mkdir -p "$T/outside" "$LOOP_RUN_LOG_DIR/sk"
+  _seed_old_entry "$T/outside/target"; before="$(cat "$T/outside/target")"
+  ln -s "$T/outside/target" "$LOOP_RUN_LOG_DIR/sk/run-log.md"
+  run bash "$RUNLOG" prune --skill sk --days 1
+  [ "$status" -ne 0 ]
+  [ "$(cat "$T/outside/target")" = "$before" ]
+}
+
+@test "R3: run-log prune rechaza LOOP_RUN_LOG_DIR symlink" {
+  mkdir -p "$T/outside/sk"
+  _seed_old_entry "$T/outside/sk/run-log.md"; before="$(cat "$T/outside/sk/run-log.md")"
+  ln -s "$T/outside" "$T/linkbase"
+  run env LOOP_RUN_LOG_DIR="$T/linkbase" bash "$RUNLOG" prune --skill sk --days 1
+  [ "$status" -ne 0 ]
+  [ "$(cat "$T/outside/sk/run-log.md")" = "$before" ]
+}
+
+@test "R3: run-log prune con base por defecto rechaza output symlink" {
+  _fake_runlog_root
+  mkdir -p "$OUTSIDE/loop-run-log/sk"
+  _seed_old_entry "$OUTSIDE/loop-run-log/sk/run-log.md"; before="$(cat "$OUTSIDE/loop-run-log/sk/run-log.md")"
+  ln -s "$OUTSIDE" "$FAKE/output"
+  run env -u LOOP_RUN_LOG_DIR bash "$FAKE/scripts/loop-run-log.sh" prune --skill sk --days 1
+  [ "$status" -ne 0 ]
+  [ "$(cat "$OUTSIDE/loop-run-log/sk/run-log.md")" = "$before" ]
+}
+
+@test "R3: run-log append con LOOP_RUN_LOG_DIR con barra final a symlink se rechaza" {
+  mkdir -p "$T/outside"; ln -s "$T/outside" "$T/linkbase"
+  run env LOOP_RUN_LOG_DIR="$T/linkbase/" bash "$RUNLOG" append --skill sk --items 1 --actions 1 --escalations 0 --tokens 1 --outcome DONE
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/outside/sk/run-log.md" ]
+}
+
+@test "R3: run-log prune con LOOP_RUN_LOG_DIR con barra final a symlink se rechaza" {
+  mkdir -p "$T/outside/sk"
+  _seed_old_entry "$T/outside/sk/run-log.md"; before="$(cat "$T/outside/sk/run-log.md")"
+  ln -s "$T/outside" "$T/linkbase"
+  run env LOOP_RUN_LOG_DIR="$T/linkbase//" bash "$RUNLOG" prune --skill sk --days 1
+  [ "$status" -ne 0 ]
+  [ "$(cat "$T/outside/sk/run-log.md")" = "$before" ]
+}
+
+@test "R3: run-log append crea con una ruta de skill symlink dangling: rechazado" {
+  mkdir -p "$LOOP_RUN_LOG_DIR"
+  ln -s "$T/nonexistent-outside" "$LOOP_RUN_LOG_DIR/sk"
+  run bash "$RUNLOG" append --skill sk --items 1 --actions 1 --escalations 0 --tokens 1 --outcome DONE
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/nonexistent-outside" ]
+}
+
+@test "R3: state-init rechaza dir de skill symlink (mkdir + cat)" {
+  _fake_state_root
+  mkdir -p "$FAKE/output/loop-state"; ln -s "$OUTSIDE" "$FAKE/output/loop-state/sk"
+  run bash "$FAKE/scripts/loop-state-init.sh" --skill sk
+  [ "$status" -ne 0 ]
+  [ ! -e "$OUTSIDE/STATE.md" ]
+}
+
+@test "R3: state-init --force rechaza STATE.md symlink y no toca el destino" {
+  _fake_state_root
+  mkdir -p "$FAKE/output/loop-state/sk"; echo keep > "$OUTSIDE/target"
+  ln -s "$OUTSIDE/target" "$FAKE/output/loop-state/sk/STATE.md"
+  run bash "$FAKE/scripts/loop-state-init.sh" --skill sk --force
+  [ "$status" -ne 0 ]
+  [ "$(cat "$OUTSIDE/target")" = "keep" ]
+}
+
+@test "R3: state-init rechaza output/loop-state con barra irrelevante y dangling" {
+  _fake_state_root
+  mkdir -p "$FAKE/output"; ln -s "$T/no-existe" "$FAKE/output/loop-state"
+  run bash "$FAKE/scripts/loop-state-init.sh" --skill sk
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/no-existe" ]
+}
+
+@test "R3: state-prune rechaza dir de skill symlink y no toca el STATE.md externo" {
+  _fake_state_root
+  mkdir -p "$FAKE/output/loop-state"
+  printf '# Loop State — sk\n\n## High Priority\n\n- [ ] #1 x\n' > "$OUTSIDE/STATE.md"; before="$(cat "$OUTSIDE/STATE.md")"
+  ln -s "$OUTSIDE" "$FAKE/output/loop-state/sk"
+  run bash "$FAKE/scripts/loop-state-prune.sh" --skill sk
+  [ "$status" -ne 0 ]
+  [ "$(cat "$OUTSIDE/STATE.md")" = "$before" ]
+}
+
+@test "R3: state-prune rechaza STATE.md symlink y no toca el destino" {
+  _fake_state_root
+  mkdir -p "$FAKE/output/loop-state/sk"
+  printf '# Loop State — sk\n\n## High Priority\n\n- [ ] #1 x\n' > "$OUTSIDE/target"; before="$(cat "$OUTSIDE/target")"
+  ln -s "$OUTSIDE/target" "$FAKE/output/loop-state/sk/STATE.md"
+  run bash "$FAKE/scripts/loop-state-prune.sh" --skill sk
+  [ "$status" -ne 0 ]
+  [ "$(cat "$OUTSIDE/target")" = "$before" ]
+}
+
+@test "R3: el guard loop_guard_write es idéntico en los tres scripts" {
+  ext() { sed -n '/^loop_guard_write()/,/^}/p' "$1"; }
+  [ -n "$(ext "$RUNLOG")" ]
+  [ "$(ext "$RUNLOG")" = "$(ext "$INIT")" ]
+  [ "$(ext "$RUNLOG")" = "$(ext "$PRUNE")" ]
+}
+
+@test "R3: todos los puntos de escritura llaman al guard" {
+  [ "$(grep -c 'loop_guard_write ' "$RUNLOG")" -ge 3 ]   # definición + ensure_log + prune
+  [ "$(grep -c 'loop_guard_write ' "$INIT")" -ge 2 ]
+  [ "$(grep -c 'loop_guard_write ' "$PRUNE")" -ge 3 ]    # definición + inicio + antes de reescribir
+}
