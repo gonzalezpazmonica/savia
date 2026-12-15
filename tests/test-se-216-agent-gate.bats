@@ -18,7 +18,7 @@ setup() {
 }
 
 teardown() {
-  [[ -n "${TMPDIR:-}" && "$TMPDIR" == /tmp/* ]] && rm -rf "$TMPDIR"
+  if [[ -n "${TMPDIR:-}" && "$TMPDIR" == /tmp/* ]]; then rm -rf "$TMPDIR"; fi
 }
 
 # ---------------------------------------------------------------------------
