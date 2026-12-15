@@ -94,6 +94,14 @@ EOF
   [[ "$output" == *'"verdict": "VETO"'* ]]
 }
 
+@test "tiered: confianza NaN con veto true produce VETO (no neutraliza el veto)" {
+  printf '#!/usr/bin/env bash\necho "{\\"judge\\":\\"$1\\",\\"score\\":90,\\"veto\\":true,\\"confidence\\":NaN}"\n' > "$FAKE/scripts/run-judge.sh"
+  run env SAVIA_TIERED_TRIBUNAL=on bash "$FAKE/scripts/tribunal-tiered-runner.sh" \
+    --tribunal court --tier0-judges j1 --tier1-judges j2
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'"verdict": "VETO"'* ]]
+}
+
 @test "tiered: un juez de tier 1 sin fichero de resultado produce VETO (exit 1)" {
   # El juez de tier 1 deja el directorio temporal sin escritura: ni su salida
   # ni su código de resultado llegan a disco, como si el subproceso hubiera muerto.

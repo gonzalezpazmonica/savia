@@ -222,7 +222,7 @@ _run_judge() {
   # distinto cuentan como ERROR y bloquean igual que un veto.
   _judge_verdict() {
     python3 - "$1" "$2" <<'PYEOF'
-import json, sys
+import json, math, sys
 try:
     d = json.load(open(sys.argv[1]))
     if not isinstance(d, dict) or d.get("judge") != sys.argv[2]:
@@ -230,7 +230,8 @@ try:
     else:
         conf = float(d.get("confidence", 0))
         v = d.get("veto", False)
-        if not isinstance(v, bool):
+        # NaN/inf: la comparación con 0.8 sería falsa y neutralizaría el veto
+        if not isinstance(v, bool) or not math.isfinite(conf):
             print("ERROR")
         else:
             print("VETO" if (v and conf >= 0.8) else "PASS")

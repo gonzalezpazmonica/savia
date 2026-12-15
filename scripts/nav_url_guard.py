@@ -76,9 +76,38 @@ def route_handler(route):
     route.continue_()
 
 
+def response_handler(response):
+    """Verifica la IP realmente usada por Chromium (cierra la carrera DNS).
+
+    `route_handler` resuelve el host por su cuenta y Chromium lo vuelve a
+    resolver: una segunda respuesta DNS podría apuntar a una IP privada.
+    Aquí se comprueba `server_addr()` de la conexión real; si no es pública
+    (o no se puede conocer), la página se vacía y la respuesta no se entrega.
+    Devuelve True si la respuesta es aceptable.
+    """
+    try:
+        request = response.request
+        if not request.is_navigation_request():
+            return True
+        if urlsplit(request.url).scheme.lower() in ("about", "blob", "data"):
+            return True
+        addr = response.server_addr()
+        if not addr or not addr.get("ipAddress"):
+            raise ValueError("IP de conexión desconocida")
+        _check_ip(str(addr["ipAddress"]).strip("[]").split("%")[0])
+        return True
+    except Exception:  # fail-closed: cualquier duda bloquea
+        try:
+            response.frame.page.goto("about:blank")
+        except Exception:
+            pass
+        return False
+
+
 def install_route_guard(context):
     """Instala la guarda en un BrowserContext; cubre todas las páginas."""
     context.route("**/*", route_handler)
+    context.on("response", response_handler)
 
 
 def resolve_nav_urls(cfg):

@@ -270,6 +270,55 @@ m.route_handler(Route())"
   [[ "$output" == *"CONTINUE"* ]]
 }
 
+@test "response_handler bloquea una respuesta cuya IP real es privada (DNS rebinding)" {
+  guard_py "
+class Req:
+    url = 'https://publico.example/'
+    def is_navigation_request(self): return True
+class Page:
+    def goto(self, u): print('BLANK', u)
+class Frame: page = Page()
+class Resp:
+    request = Req(); frame = Frame()
+    def server_addr(self): return {'ipAddress': '10.0.0.5', 'port': 443}
+print('OK' if m.response_handler(Resp()) else 'BLOQUEADA')"
+  [[ "$output" == *"BLOQUEADA"* ]]
+  [[ "$output" == *"BLANK about:blank"* ]]
+}
+
+@test "response_handler bloquea si la IP de conexión es desconocida (fail-closed)" {
+  guard_py "
+class Req:
+    url = 'https://publico.example/'
+    def is_navigation_request(self): return True
+class Resp:
+    request = Req(); frame = None
+    def server_addr(self): return None
+print('OK' if m.response_handler(Resp()) else 'BLOQUEADA')"
+  [[ "$output" == *"BLOQUEADA"* ]]
+}
+
+@test "response_handler acepta IP pública" {
+  guard_py "
+class Req:
+    url = 'https://publico.example/'
+    def is_navigation_request(self): return True
+class Resp:
+    request = Req(); frame = None
+    def server_addr(self): return {'ipAddress': '93.184.216.34', 'port': 443}
+print('OK' if m.response_handler(Resp()) else 'BLOQUEADA')"
+  [[ "$output" == *"OK"* ]]
+}
+
+@test "install_route_guard registra también el handler de respuesta" {
+  guard_py "
+class Ctx:
+    def route(self, *a): print('ROUTE')
+    def on(self, ev, h): print('ON', ev)
+m.install_route_guard(Ctx())"
+  [[ "$output" == *"ON response"* ]]
+}
+
 @test "browser-daemon instala la guarda en ambos contextos" {
   [ "$(grep -c 'install_route_guard(browser)' "$ROOT/scripts/browser-daemon.py")" -eq 2 ]
 }
