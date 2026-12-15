@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # hashline-edit.sh — Safe edit wrapper with stale-file protection (SE-149)
 #
-# Usage: bash scripts/hashline-edit.sh <file_path> <old_string> <new_string>
+# Usage: bash scripts/hashline-edit.sh <file_path> <old_string> <new_string> [expected_hash]
 #
 # Exit codes:
 #   0  — edit applied successfully
@@ -46,7 +46,8 @@ OLD_LINE_COUNT=$(printf '%s' "$OLD_STRING" | wc -l)
 CENTER_OFFSET=$(( (OLD_LINE_COUNT - 1) / 2 ))
 CENTER_LINENO=$(( MATCH_LINENO + CENTER_OFFSET ))
 
-ANCHOR_OUT=$(bash "$GUARD_SCRIPT" anchor "$FILE" "$CENTER_LINENO")
+ANCHOR_OUT=$(bash "$GUARD_SCRIPT" anchor "$FILE" "$CENTER_LINENO") \
+  || _die "guard anchor failed"
 OLD_HASH=$(printf '%s' "$ANCHOR_OUT" | head -1)
 
 # ── 3. Re-verify hash (guard check) ───────────────────────────────────────────
@@ -56,7 +57,9 @@ START=$(( CENTER_LINENO - 1 )); [[ $START -lt 1 ]] && START=1
 END=$(( CENTER_LINENO + 1 ));   [[ $END -gt $TOTAL ]] && END=$TOTAL
 ANCHOR_TEXT=$(sed -n "${START},${END}p" "$FILE")
 
-bash "$GUARD_SCRIPT" check "$FILE" "$ANCHOR_TEXT" "$OLD_HASH"
+# Optional 4th arg: hash captured when the file was read; stale if it differs now.
+EXPECTED_HASH="${4:-$OLD_HASH}"
+bash "$GUARD_SCRIPT" check "$FILE" "$ANCHOR_TEXT" "$EXPECTED_HASH"
 CHECK_EXIT=$?
 
 if [[ $CHECK_EXIT -eq 1 ]]; then
@@ -65,23 +68,31 @@ if [[ $CHECK_EXIT -eq 1 ]]; then
 elif [[ $CHECK_EXIT -eq 2 ]]; then
   _log "FAIL\tfile=$FILE\tstatus=anchor_not_found"
   exit 2
+elif [[ $CHECK_EXIT -ne 0 ]]; then
+  _log "FAIL\tfile=$FILE\tstatus=guard_error_$CHECK_EXIT"
+  _die "guard check failed unexpectedly (exit $CHECK_EXIT); file untouched"
 fi
 
 # ── 4. Apply edit (python for safe multiline replace) ────────────────────────
 
-python3 - <<PYEOF
-import sys, pathlib
+# Payload travels as argv (never spliced into Python source) and is handled as
+# bytes, so quotes, backslashes, $(...) and non-UTF-8 bytes stay literal.
+# Read-modify-write runs under an exclusive flock on the target file so that
+# concurrent edits of distinct strings both survive.
+python3 - "$FILE" "$OLD_STRING" "$NEW_STRING" <<'PYEOF'
+import fcntl, os, sys
 
-file_path = """$FILE"""
-old_str   = """$OLD_STRING"""
-new_str   = """$NEW_STRING"""
+file_path, old_str, new_str = (os.fsencode(a) for a in sys.argv[1:4])
 
-content = pathlib.Path(file_path).read_text()
-if old_str not in content:
-    print(f"ERROR: old_string not in file after guard passed", file=sys.stderr)
-    sys.exit(2)
-new_content = content.replace(old_str, new_str, 1)
-pathlib.Path(file_path).write_text(new_content)
+with open(file_path, "r+b") as fh:
+    fcntl.flock(fh, fcntl.LOCK_EX)
+    content = fh.read()
+    if old_str not in content:
+        print("ERROR: old_string not in file after guard passed", file=sys.stderr)
+        sys.exit(2)
+    fh.seek(0)
+    fh.write(content.replace(old_str, new_str, 1))
+    fh.truncate()
 PYEOF
 
 EDIT_EXIT=$?
