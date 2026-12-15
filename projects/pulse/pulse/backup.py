@@ -122,6 +122,11 @@ def resumen_avisos(avisos):
 DELIVER_LOCK = ".deliver.lock"
 
 
+def _peticiones_legibles(root):
+    if estado_peticiones(root) == store.FALLIDA:
+        raise PulseError("no puedo leer las peticiones (fichero dañado o inseguro): no sé si hay avisos; no asumas que no hay")
+
+
 class PasadaEnCurso(PulseError):
     """Otra pasada de respaldo tiene su cerrojo: no es un fallo, esta pasada no hace nada."""
 
@@ -147,10 +152,12 @@ def entregar(root, max_validez=MAX_VALIDEZ_DEFECTO, maximo=MAX_POR_PASADA, notif
                     ocupado="otra pasada de respaldo está en curso; no se avisa dos veces"):
         with store.lock(root):
             events._locked_ledger(root)
+            _peticiones_legibles(root)  # la comprobación de fuera del cerrojo no basta: pudo romperse después
             lista = pendientes(root)[:maximo]
         for pet in lista:
             with store.lock(root):
                 events._locked_ledger(root)  # ilegible: ni se avisa ni se podría anotar
+                _peticiones_legibles(root)
                 if pet["id"] not in {p["id"] for p in pendientes(root)}:
                     continue  # acusada o caducada entretanto
             texto = "%s: %s" % (MARCA, pet["que"])

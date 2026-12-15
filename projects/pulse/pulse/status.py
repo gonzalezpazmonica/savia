@@ -44,7 +44,8 @@ def _nocturna(evs, ahora, env, cola_rota=False):
         return {"estado": "sin_datos"}
     n = est["racha"]
     out = {"estado": u["resultado"], "racha": n, "pasada_edad_s": int((ahora - store.parse_ts(u["at"])).total_seconds())}
-    cierres = [e for e in evs if e["tipo"] == "nocturna_racha_cerrada" and e["dia"] == u["dia"]]
+    cid = nocturna.config_id(cfg)
+    cierres = [e for e in evs if e["tipo"] == "nocturna_racha_cerrada" and e["dia"] == u["dia"] and e.get("config") == cid]
     if cierres and u["resultado"] == "verde":
         out["cerrada"] = cierres[-1]["longitud"]  # solo el día del cierre: al siguiente ya no reaparece
     if u.get("ejecucion_at"):
