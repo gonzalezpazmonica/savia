@@ -12,7 +12,7 @@ no verificable la bloquea.
 """
 import ipaddress
 import socket
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 DEFAULT_URLS = {
     "mail_url": "https://outlook.office365.com/mail/inbox",
@@ -63,17 +63,36 @@ def validate_nav_url(url, strict=False):
 
 
 def route_handler(route):
-    """Handler Playwright: valida cada navegación (y redirección) en el navegador."""
+    """Handler Playwright: valida cada navegación y sus redirecciones ANTES de conectar.
+
+    Playwright solo llama al handler con la URL inicial; las redirecciones las
+    sigue el navegador por su cuenta. Por eso las navegaciones se obtienen aquí
+    con `route.fetch(max_redirects=0)`: si la respuesta es una redirección, se
+    valida el destino (estricto) y solo entonces se entrega (`fulfill`) para que
+    el navegador la siga, volviendo a pasar por este handler. Cualquier fallo
+    aborta (fail-closed). `response_handler` queda como segunda comprobación.
+    """
     request = route.request
     try:
-        if request.is_navigation_request():
-            scheme = urlsplit(request.url).scheme.lower()
-            if scheme not in ("about", "blob", "data"):
-                validate_nav_url(request.url, strict=True)
-    except ValueError:
-        route.abort("blockedbyclient")
-        return
-    route.continue_()
+        if not request.is_navigation_request():
+            route.continue_()
+            return
+        if urlsplit(request.url).scheme.lower() in ("about", "blob", "data"):
+            route.continue_()
+            return
+        validate_nav_url(request.url, strict=True)
+        response = route.fetch(max_redirects=0)
+        if 300 <= int(response.status) < 400:
+            headers = {str(k).lower(): v for k, v in dict(response.headers).items()}
+            location = headers.get("location")
+            if location:
+                validate_nav_url(urljoin(request.url, str(location)), strict=True)
+        route.fulfill(response=response)
+    except Exception:  # fail-closed: cualquier duda bloquea
+        try:
+            route.abort("blockedbyclient")
+        except Exception:
+            pass
 
 
 def response_handler(response):

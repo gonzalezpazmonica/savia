@@ -257,6 +257,67 @@ m.route_handler(Route())"
   [[ "$output" == *"ABORT"* ]]
 }
 
+@test "route_handler no deja pasar con continue una navegación pública: la obtiene sin seguir redirecciones" {
+  guard_py "
+class Req:
+    url = 'https://93.184.216.34/'
+    def is_navigation_request(self): return True
+class Resp:
+    status = 200; headers = {}
+class Route:
+    request = Req()
+    def fetch(self, **kw): print('FETCH', kw.get('max_redirects')); return Resp()
+    def fulfill(self, **kw): print('FULFILL')
+    def abort(self, c): print('ABORT', c)
+    def continue_(self): print('CONTINUE')
+m.route_handler(Route())"
+  [[ "$output" == *"FETCH 0"* ]]
+  [[ "$output" == *"FULFILL"* ]]
+  [[ "$output" != *"CONTINUE"* ]]
+}
+
+@test "route_handler aborta si la respuesta redirige a IP privada (antes de que el navegador conecte)" {
+  guard_py "
+class Req:
+    url = 'https://93.184.216.34/'
+    def is_navigation_request(self): return True
+class Resp:
+    status = 302; headers = {'location': 'https://10.0.0.5/admin'}
+class Route:
+    request = Req()
+    def fetch(self, **kw): return Resp()
+    def fulfill(self, **kw): print('FULFILL')
+    def abort(self, c): print('ABORT', c)
+    def continue_(self): print('CONTINUE')
+m.route_handler(Route())"
+  [[ "$output" == *"ABORT"* ]]
+  [[ "$output" != *"FULFILL"* ]]
+  [[ "$output" != *"CONTINUE"* ]]
+}
+
+@test "route_handler aborta redirección relativa a localhost y fallo del fetch" {
+  guard_py "
+class Req:
+    url = 'https://93.184.216.34/a'
+    def is_navigation_request(self): return True
+class Resp:
+    status = 301; headers = {'Location': 'https://localhost/x'}
+class R1:
+    request = Req()
+    def fetch(self, **kw): return Resp()
+    def fulfill(self, **kw): print('FULFILL')
+    def abort(self, c): print('ABORT1')
+class R2:
+    request = Req()
+    def fetch(self, **kw): raise RuntimeError('x')
+    def fulfill(self, **kw): print('FULFILL')
+    def abort(self, c): print('ABORT2')
+m.route_handler(R1()); m.route_handler(R2())"
+  [[ "$output" == *"ABORT1"* ]]
+  [[ "$output" == *"ABORT2"* ]]
+  [[ "$output" != *"FULFILL"* ]]
+}
+
 @test "route_handler deja pasar subrecursos que no son navegación" {
   guard_py "
 class Req:
