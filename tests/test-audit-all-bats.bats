@@ -238,3 +238,45 @@ teardown() { cd /; }
   run grep -c 'OUTPUT_DIR.*REPO_ROOT/output' "$SCRIPT"
   [[ "$output" -ge 1 ]]
 }
+
+# ── Fallo del auditor / barrido vacío no es éxito ───────────────────────────
+
+mk_sweep_root() {
+  SWEEP="$BATS_TEST_TMPDIR/sweep"
+  mkdir -p "$SWEEP/scripts" "$SWEEP/tests"
+}
+
+@test "sweep: un auditor que falla (exit 42) hace fallar el barrido" {
+  mk_sweep_root
+  printf '#!/usr/bin/env bash\nexit 42\n' > "$SWEEP/scripts/test-auditor.sh"
+  chmod +x "$SWEEP/scripts/test-auditor.sh"
+  echo '@test "x" { :; }' > "$SWEEP/tests/a.bats"
+  REPO_ROOT="$SWEEP" run bash "$SCRIPT" --quiet
+  [ "$status" -ne 0 ]
+}
+
+@test "sweep: salida del auditor sin total numérico hace fallar el barrido" {
+  mk_sweep_root
+  printf '#!/usr/bin/env bash\necho garbage\n' > "$SWEEP/scripts/test-auditor.sh"
+  chmod +x "$SWEEP/scripts/test-auditor.sh"
+  echo '@test "x" { :; }' > "$SWEEP/tests/a.bats"
+  REPO_ROOT="$SWEEP" run bash "$SCRIPT" --quiet
+  [ "$status" -ne 0 ]
+}
+
+@test "sweep: cero ficheros .bats hace fallar el barrido (empty)" {
+  mk_sweep_root
+  printf '#!/usr/bin/env bash\necho "{\\"total\\": 90}"\n' > "$SWEEP/scripts/test-auditor.sh"
+  chmod +x "$SWEEP/scripts/test-auditor.sh"
+  REPO_ROOT="$SWEEP" run bash "$SCRIPT" --quiet
+  [ "$status" -ne 0 ]
+}
+
+@test "sweep: auditor sano con un score bajo sigue siendo éxito (el score no es fallo)" {
+  mk_sweep_root
+  printf '#!/usr/bin/env bash\necho "{\\"total\\": 10}"\n' > "$SWEEP/scripts/test-auditor.sh"
+  chmod +x "$SWEEP/scripts/test-auditor.sh"
+  echo '@test "x" { :; }' > "$SWEEP/tests/a.bats"
+  REPO_ROOT="$SWEEP" run bash "$SCRIPT" --quiet
+  [ "$status" -eq 0 ]
+}
