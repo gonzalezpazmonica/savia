@@ -5,13 +5,14 @@
 
 set -uo pipefail
 
-DETECTOR=""; DATA=""; OUTPUT=""
+DETECTOR=""; DATA=""; OUTPUT=""; CONFIRM=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --detector) DETECTOR="$2"; shift 2 ;;
     --data) DATA="$2"; shift 2 ;;
     --output) OUTPUT="$2"; shift 2 ;;
+    --confirm-autonomous) CONFIRM=(--confirm-autonomous); shift ;;
     *) shift ;;
   esac
 done
@@ -24,8 +25,12 @@ SUMMARY=$(echo "$DATA" | python3 -c "import sys,json; print(json.load(sys.stdin)
 ITEMS=$(echo "$DATA" | python3 -c "import sys,json; items=json.load(sys.stdin).get('items',[]); [print(f'- {i}') for i in items]" 2>/dev/null || echo "$DATA")
 
 # Try LLM-enhanced report via savia-dual
+# La generación con LLM es autónoma: exige doble opt-in (SPEC-186): variable
+# SAVIA_DUAL_FAILOVER_ENABLED=true + --confirm-autonomous. Sin ambos, informe plano.
 ENHANCED=""
-if command -v savia-dual &>/dev/null; then
+REPORTER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if command -v savia-dual &>/dev/null \
+   && bash "$REPORTER_DIR/../../savia-double-optin-check.sh" --skill savia-dual "${CONFIRM[@]}" >/dev/null 2>&1; then
   PROMPT="You are a monitoring reporter for Savia workspace. Generate a brief, direct alert report in Spanish based on this detector data. Format as Markdown. Be concise, zero filler.
 
 Detector: $DETECTOR

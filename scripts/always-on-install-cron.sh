@@ -48,6 +48,14 @@ declare -a SCHEDULES=(
   "0 2 * * *|memory-consolidation|Daily memory consolidation check (02:00)"
 )
 
+# Cita un dato para el shell POSIX de cron: comillas simples; % es especial en cron.
+shq() {
+  local s="$1" q="'"
+  s="${s//$q/$q\\$q$q}"
+  s="${q}${s}${q}"
+  printf '%s' "${s//%/\\%}"
+}
+
 generate_entries() {
   echo "$CRONTAB_MARKER"
   echo "# Installed by scripts/always-on-install-cron.sh (SE-279)"
@@ -59,7 +67,7 @@ generate_entries() {
     DETECTOR_SCRIPT="${DETECTORS_DIR}/${detector_id}.sh"
 
     if [[ -f "$DETECTOR_SCRIPT" ]]; then
-      echo "$cron_expr cd $SCRIPT_DIR/.. && bash $RUNNER $detector_id >> output/always-on/cron.log 2>&1 # $description"
+      echo "$cron_expr cd $(shq "$SCRIPT_DIR/..") && bash $(shq "$RUNNER") $detector_id >> output/always-on/cron.log 2>&1 # $description"
     else
       echo "# $cron_expr (SKIPPED: detector $detector_id not found) # $description"
     fi
@@ -68,10 +76,70 @@ generate_entries() {
   echo "$CRONTAB_END_MARKER"
 }
 
+# Lee el crontab en CURRENT. "Sin crontab" es vacío; cualquier otro fallo aborta.
+read_crontab() {
+  local err rc
+  err=$(mktemp) || { echo "ERROR: no se pudo crear un temporal" >&2; exit 1; }
+  CURRENT=$(crontab -l 2>"$err"); rc=$?
+  if [[ $rc -ne 0 ]]; then
+    if [[ $rc -eq 1 ]] && grep -qi "no crontab" "$err"; then
+      CURRENT=""
+    else
+      echo "ERROR: no se pudo leer el crontab (rc=$rc): $(cat "$err")" >&2
+      rm -- "$err"
+      exit 1
+    fi
+  fi
+  rm -- "$err"
+}
+
+# Exige 0 marcadores o un único par inicio->fin en orden; si no, aborta sin escribir.
+# Deja BLOCK_PRESENT=1/0.
+check_block() {
+  local nb ne lb le
+  nb=$(printf '%s\n' "$CURRENT" | grep -cxF -- "$CRONTAB_MARKER")
+  ne=$(printf '%s\n' "$CURRENT" | grep -cxF -- "$CRONTAB_END_MARKER")
+  BLOCK_PRESENT=0
+  if [[ $nb -eq 0 && $ne -eq 0 ]]; then
+    return 0
+  fi
+  if [[ $nb -eq 1 && $ne -eq 1 ]]; then
+    lb=$(printf '%s\n' "$CURRENT" | grep -nxF -- "$CRONTAB_MARKER" | cut -d: -f1)
+    le=$(printf '%s\n' "$CURRENT" | grep -nxF -- "$CRONTAB_END_MARKER" | cut -d: -f1)
+    if [[ $lb -lt $le ]]; then
+      BLOCK_PRESENT=1
+      return 0
+    fi
+  fi
+  echo "ERROR: bloque SE-279 incompleto o duplicado en el crontab (inicio=$nb, fin=$ne); no se modifica nada. Corrígelo a mano." >&2
+  exit 1
+}
+
+strip_block() {
+  printf '%s\n' "$CURRENT" | awk -v b="$CRONTAB_MARKER" -v e="$CRONTAB_END_MARKER" '
+    $0 == b { skip = 1; next }
+    $0 == e { skip = 0; next }
+    !skip { print }'
+}
+
+write_crontab() {
+  if ! printf '%s\n' "$1" | crontab -; then
+    echo "ERROR: crontab no aceptó la escritura; no se ha modificado nada." >&2
+    exit 1
+  fi
+}
+
 case "$MODE" in
   list)
     echo "==> SE-279 crontab entries"
-    crontab -l 2>/dev/null | grep -A 20 "$CRONTAB_MARKER" | grep -B 20 "$CRONTAB_END_MARKER" || echo "  No SE-279 entries found."
+    read_crontab
+    check_block
+    if [[ $BLOCK_PRESENT -eq 1 ]]; then
+      printf '%s\n' "$CURRENT" | awk -v b="$CRONTAB_MARKER" -v e="$CRONTAB_END_MARKER" '
+        $0 == b { p = 1 } p { print } $0 == e { p = 0 }'
+    else
+      echo "  No SE-279 entries found."
+    fi
     ;;
 
   dry-run)
@@ -82,10 +150,10 @@ case "$MODE" in
 
   remove)
     echo "==> Removing SE-279 crontab entries..."
-    CURRENT=$(crontab -l 2>/dev/null || echo "")
-    if echo "$CURRENT" | grep -q "$CRONTAB_MARKER"; then
-      NEW=$(echo "$CURRENT" | sed "/$CRONTAB_MARKER/,/$CRONTAB_END_MARKER/d")
-      echo "$NEW" | crontab -
+    read_crontab
+    check_block
+    if [[ $BLOCK_PRESENT -eq 1 ]]; then
+      write_crontab "$(strip_block)"
       echo "  Removed."
     else
       echo "  No SE-279 entries found."
@@ -102,14 +170,15 @@ case "$MODE" in
     fi
 
     # Remove existing entries first (idempotent)
-    CURRENT=$(crontab -l 2>/dev/null || echo "")
-    if echo "$CURRENT" | grep -q "$CRONTAB_MARKER"; then
-      CURRENT=$(echo "$CURRENT" | sed "/$CRONTAB_MARKER/,/$CRONTAB_END_MARKER/d")
+    read_crontab
+    check_block
+    if [[ $BLOCK_PRESENT -eq 1 ]]; then
+      CURRENT=$(strip_block)
     fi
 
     # Append new entries
     NEW_ENTRIES=$(generate_entries)
-    printf '%s\n\n%s\n' "$CURRENT" "$NEW_ENTRIES" | crontab -
+    write_crontab "$(printf '%s\n\n%s' "$CURRENT" "$NEW_ENTRIES")"
 
     echo "  Installed $(echo "$NEW_ENTRIES" | grep -c '^[0-9*]') detectors."
     echo "  Logs: output/always-on/cron.log"

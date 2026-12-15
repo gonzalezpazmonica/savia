@@ -9,7 +9,7 @@ export LC_ALL=C
 #
 # NEVER modifies code, branches, or backlog. Only writes to output/always-on/.
 #
-# Usage: always-on-runner.sh <detector-id> [--once] [--detect-only]
+# Usage: always-on-runner.sh <detector-id> [--once] [--detect-only] [--confirm-autonomous]
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${PROJECT_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
@@ -25,13 +25,15 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 DETECTOR_ID="${1:-}"
 ONCE=false
 DETECT_ONLY=false
+CONFIRM_AUTONOMOUS=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --once) ONCE=true; shift ;;
     --detect-only) DETECT_ONLY=true; shift ;;
+    --confirm-autonomous) CONFIRM_AUTONOMOUS=(--confirm-autonomous); shift ;;
     --help|-h)
-      echo "Usage: always-on-runner.sh <detector-id> [--once] [--detect-only]"
+      echo "Usage: always-on-runner.sh <detector-id> [--once] [--detect-only] [--confirm-autonomous]"
       echo ""
       echo "Detectors:"
       for f in "$DETECTORS_DIR"/*.sh; do
@@ -95,8 +97,15 @@ if [[ "$disabled" == "True" ]] && ! $ONCE; then
 fi
 
 # Phase 1: Run detector (bash, no LLM)
-DETECT_OUTPUT=$(bash "$DETECTOR_SCRIPT" 2>/dev/null || echo '{"error":"detector failed"}')
+DETECT_OUTPUT=$(bash "$DETECTOR_SCRIPT" 2>/dev/null)
 DETECT_EXIT=$?
+# Salida no cero o salida que no es un objeto JSON = fallo del detector.
+if [[ $DETECT_EXIT -ne 0 ]]; then
+  DETECT_OUTPUT='{"error":"detector failed"}'
+elif ! echo "$DETECT_OUTPUT" | python3 -c "import sys,json; sys.exit(0 if isinstance(json.load(sys.stdin), dict) else 1)" 2>/dev/null; then
+  DETECT_OUTPUT='{"error":"detector output is not valid JSON"}'
+  DETECT_EXIT=1
+fi
 
 TRIGGERED=$(echo "$DETECT_OUTPUT" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('triggered',False))" 2>/dev/null || echo "False")
 
@@ -160,7 +169,7 @@ if [[ -f "$REPORTER_SCRIPT" ]]; then
   bash "$REPORTER_SCRIPT" \
     --detector "$DETECTOR_ID" \
     --data "$DETECT_OUTPUT" \
-    --output "$REPORT_FILE" 2>/dev/null || {
+    --output "$REPORT_FILE" "${CONFIRM_AUTONOMOUS[@]}" 2>/dev/null || {
       # Fallback: basic markdown report without LLM
       {
         echo "# $DETECTOR_ID — Alert"
