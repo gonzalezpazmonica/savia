@@ -23,10 +23,17 @@ if [[ ! -t 0 ]]; then
     INPUT=$(cat 2>/dev/null) || true
   fi
 fi
-[[ -z "$INPUT" ]] && exit 0
+# Fail-closed: entrada vacía o ilegible no se puede evaluar → se bloquea
+if [[ -z "$INPUT" ]]; then
+  echo "BLOCKED [Delegation Guard]: entrada vacía, no se puede evaluar la delegación (fail-closed)." >&2
+  exit 2
+fi
 
 # Only apply to Agent tool invocations
-TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
+if ! TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null); then
+  echo "BLOCKED [Delegation Guard]: entrada no es JSON válido (fail-closed)." >&2
+  exit 2
+fi
 [[ "$TOOL_NAME" != "Agent" ]] && exit 0
 
 # Check delegation depth
