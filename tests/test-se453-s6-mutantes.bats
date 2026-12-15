@@ -64,6 +64,7 @@ tree_copy() {
   mkdir -p "$root/.claude/hooks/lib" "$root/scripts/lib"
   cp "$REPO/$HOOK" "$root/.claude/hooks/"
   cp "$REPO/.claude/hooks/lib/profile-gate.sh" "$root/.claude/hooks/lib/"
+  cp "$REPO/.claude/hooks/lib/safe-env.sh" "$root/.claude/hooks/lib/"
   cp "$REPO/scripts/savia-env.sh" "$root/scripts/"
   cp "$REPO/scripts/lib/os-detect.sh" "$root/scripts/lib/"
   [[ "$1" == "con-lib" ]] && cp "$REPO/scripts/lib/sh01-code-allowlist.sh" "$root/scripts/lib/"

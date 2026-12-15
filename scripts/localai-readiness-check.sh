@@ -18,7 +18,8 @@
 #   1 = WARNING (non-blocking: RAM/disco justos o no medidos)
 #   2 = FAIL (LocalAI caído / sin /v1/messages / modelo pedido no cargado) or usage error
 #
-# Requiere jq. Switchover (decisión humana), solo si exit < 2:
+# Requiere jq. Switchover (decisión humana): en JSON solo con veredicto OK (exit 0);
+# en texto con OK o WARN (exit < 2), nunca con FAIL:
 #   ANTHROPIC_BASE_URL=<LOCALAI_URL> (sin /v1: Claude Code añade /v1/messages),
 #   ANTHROPIC_MODEL y ANTHROPIC_SMALL_FAST_MODEL=<LOCALAI_MODEL>.
 
@@ -194,7 +195,8 @@ if $OUTPUT_JSON; then
     IFS='|' read -r status check msg <<< "$c"
     jq -nc --arg s "$status" --arg c "$check" --arg m "$msg" '{status:$s, check:$c, message:$m}'
   done | jq -sc --argjson o "$OVERALL" --arg u "$LOCALAI_URL" --arg m "$LOCALAI_MODEL" \
-    '{overall:$o, checks:., switchover:{ANTHROPIC_BASE_URL:$u, ANTHROPIC_MODEL:$m, ANTHROPIC_SMALL_FAST_MODEL:$m}}'
+    '{overall:$o, verdict:(if $o==0 then "OK" elif $o==1 then "WARN" else "FAIL" end), checks:.}
+     + (if $o == 0 then {switchover:{ANTHROPIC_BASE_URL:$u, ANTHROPIC_MODEL:$m, ANTHROPIC_SMALL_FAST_MODEL:$m}} else {} end)'
 else
   echo "=== LocalAI Readiness Check ==="
   for c in "${CHECKS[@]}"; do

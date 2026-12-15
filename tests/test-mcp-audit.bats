@@ -204,12 +204,20 @@ EOF
   [[ "$output" == *"unknown flag"* ]]
 }
 
-@test "negative: malformed JSON config is handled gracefully" {
+@test "negative: malformed JSON config is an error, never OK" {
   echo 'not valid json' > .claude/mcp.json
   run bash scripts/mcp-audit.sh
-  # Exit 0 (no servers found, 0 tokens) and error logged per config
-  [ "$status" -eq 0 ]
+  # Config ilegible: sin evidencia no hay «OK» (auditoría externa 2026-12-11, P2)
+  [ "$status" -ne 0 ]
   [[ "$output" == *"error"* || "$output" == *"ERROR"* ]]
+  [[ "$output" != *"Verdict: OK"* ]]
+}
+
+@test "negative: malformed JSON config with --json reports non-OK verdict" {
+  echo '{broken' > .claude/mcp.json
+  run bash scripts/mcp-audit.sh --json
+  [ "$status" -ne 0 ]
+  [[ "$output" != *'"verdict": "OK'* ]]
 }
 
 @test "negative: missing .claude/mcp.json does not crash" {

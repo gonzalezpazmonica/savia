@@ -184,8 +184,10 @@ challenger exige un holdout nuevo.
 
 AC01–AC06 (schema, policy antes de score, atracción/repulsión, subconjunto, fallback): cubiertos por
 `adaptive-select.test.ts`. AC13 (presupuestos) y AC14 (un salto: solo destinos registrados) en `select`.
-AC15 (receipts) parcial: receipt de shadow, sin integración con el store de evidencia existente. AC16 (explain
-"why this/why not") **no hecho**. AC17–AC20: A/B reproducible, coste+calidad y adversarial hechos; apagado =
+AC15 (receipts): `runShadow` acepta `store` y escribe el receipt en el rastro de auditoría de la federación
+(`FederationAuditLogger.logReceipt`, evento `adaptive_receipt`, sin la consulta). AC16 (explain «why this/why not»):
+`adaptive/explain.ts`, función pura y determinista; nombra solo destinos autorizados y cuenta los denegados.
+AC17–AC20: A/B reproducible, coste+calidad y adversarial hechos; apagado =
 baseline probado en benchmark. AC07–AC12 (pioneer, pesos aprendidos, dormancy) **diferidos**: R04 no justifica GO.
 
 > En el benchmark se ejecuta siempre `route(q) ∩ allowedVaults`; cada id que el router proponga fuera de la policy

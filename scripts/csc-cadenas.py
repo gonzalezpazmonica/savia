@@ -51,8 +51,14 @@ def grupo_fase(fase):
 CAMPOS_TOKENS = ("inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
 
 
+def coste_valido(v):
+    """Un coste medido es un número finito y no negativo; NaN, infinito o negativo es desconocido."""
+    return (isinstance(v, (int, float)) and not isinstance(v, bool)
+            and math.isfinite(v) and v >= 0)
+
+
 def num(v):
-    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else 0.0
+    return float(v) if coste_valido(v) else 0.0
 
 
 def leer_traza(ruta):
@@ -97,7 +103,7 @@ def leer_traza(ruta):
         # Medido solo si total_cost_usd es numérico y modelUsage trae algún modelo con tokens;
         # cualquier otro caso es desconocido, nunca 0 ni estimado (AC-6).
         crudo = d.get("total_cost_usd")
-        medido = (isinstance(crudo, (int, float)) and not isinstance(crudo, bool)
+        medido = (coste_valido(crudo)
                   and any(isinstance(u, dict) and any(num(u.get(k)) > 0 for k in CAMPOS_TOKENS)
                           for u in mu.values()))
         if medido:
