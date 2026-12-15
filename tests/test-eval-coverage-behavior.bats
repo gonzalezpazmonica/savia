@@ -11,6 +11,10 @@ setup() {
   R="$TMP/root"
   mkdir -p "$R/scripts" "$R/.scm" "$R/tests/bats" "$R/tests/evals" "$R/output"
   cp "$REPO_ROOT/scripts/eval-coverage-matrix.py" "$REPO_ROOT/scripts/derived_canon.py" "$R/scripts/"
+  # Runner real de cases aggregate: la matriz ejecuta los cases, no cuenta claves.
+  mkdir -p "$R/tests/bats"
+  cp "$REPO_ROOT/tests/bats/l4_exec_eval.py" "$R/tests/bats/"
+  printf '#!/bin/bash\necho hi\n' > "$R/scripts/ok.sh"
   # derived.sh de mentira: el registry ya existe en la raiz de prueba.
   printf '#!/bin/bash\nexit 0\n' > "$R/scripts/derived.sh"
   python3 - "$R/.scm/registry.json" <<'PYEOF'
@@ -35,7 +39,9 @@ fixture() {
   mkdir -p "$R/tests/evals/$1"
   case "$3" in
     definition) printf '{"scenario":"%s","agent":"%s","cases":[{"id":"c","checks":[{"id":"x","target":"agent","must_match":"veto"}]}]}' "$2" "$1" ;;
-    behavior)   printf '{"scenario":"%s","agent":"%s","cases":[{"id":"c","checks":[],"aggregate":{"judges":[],"expect":{"exit":0}}}]}' "$2" "$1" ;;
+    behavior)   printf '{"scenario":"%s","agent":"%s","cases":[{"id":"c","checks":[],"aggregate":{"script":"scripts/ok.sh","expect":{"exit":0,"stdout_match":"hi"}}}]}' "$2" "$1" ;;
+    emptyagg)   printf '{"scenario":"%s","agent":"%s","cases":[{"id":"c","checks":[],"aggregate":{"judges":[],"expect":{"exit":0}}}]}' "$2" "$1" ;;
+    failingagg) printf '{"scenario":"%s","agent":"%s","cases":[{"id":"c","checks":[],"aggregate":{"script":"scripts/ok.sh","expect":{"exit":0,"stdout_match":"nunca-sale"}}}]}' "$2" "$1" ;;
     declarative) printf '{"scenario":"%s","agent":"%s","cases":[{"input":"vacia","expected":"fail suave"}]}' "$2" "$1" ;;
   esac > "$R/tests/evals/$1/$2.json"
 }
@@ -117,6 +123,38 @@ row() { # <agente> <campo>
   run_matrix
   [ "$(row grep-only covered)" = "false" ]
   [ "$(row grep-only behavior_cases)" = "0" ]
+}
+
+@test "P1 auditoria: aggregate vacio (judges:[]) no cuenta como comportamiento" {
+  all_fixtures grep-only emptyagg
+  run_matrix
+  [ "$(row grep-only covered)" = "false" ]
+  [ "$(row grep-only behavior_cases)" = "0" ]
+}
+
+@test "P1 auditoria: case aggregate que falla al ejecutarse no cuenta" {
+  all_fixtures grep-only failingagg
+  run_matrix
+  [ "$(row grep-only covered)" = "false" ]
+  [ "$(row grep-only behavior_cases)" = "0" ]
+}
+
+@test "P1 auditoria: sin runner el aggregate no cuenta (falla cerrado)" {
+  all_fixtures behavioral behavior
+  unlink "$R/tests/bats/l4_exec_eval.py"
+  run_matrix
+  [ "$(row behavioral covered)" = "false" ]
+}
+
+@test "P2 auditoria: la matriz no sigue un symlink de salida fuera de output/" {
+  all_fixtures behavioral behavior
+  printf 'intacto' > "$TMP/sentinel"
+  ln -s "$TMP/sentinel" "$R/output/eval-coverage-matrix.json"
+  ln -s "$TMP/sentinel" "$R/output/eval-coverage-matrix.md"
+  run_matrix
+  [ "$(cat "$TMP/sentinel")" = "intacto" ]
+  [ ! -L "$R/output/eval-coverage-matrix.json" ]
+  [ "$(row behavioral covered)" = "true" ]
 }
 
 # ── gate en coherence-gates.sh ─────────────────────────────────────────
