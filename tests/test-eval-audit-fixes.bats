@@ -152,3 +152,12 @@ GOOD='{"id":"c","input":"i","expected":"e","should_trigger":["security-judge"],"
   run env PROJECT_ROOT="$TMP" bash "$REPO_ROOT/scripts/eval-improvement-suggest.sh" --dry-run
   [ "$status" -eq 0 ]
 }
+
+@test "P2 eval-lint: sin jsonschema falla cerrado (no degrada a presencia textual)" {
+  lint_dir "$GOOD"
+  mkdir -p "$TMP/stub"
+  printf 'raise ImportError("sin jsonschema")\n' > "$TMP/stub/jsonschema.py"
+  run env PYTHONPATH="$TMP/stub" bash "$REPO_ROOT/scripts/eval-lint.sh" --check "$TMP/ev"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"jsonschema ausente"* ]]
+}

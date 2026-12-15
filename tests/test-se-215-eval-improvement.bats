@@ -253,11 +253,11 @@ REPORT
 }
 
 # ---------------------------------------------------------------------------
-# Test 12: edge — nonexistent --report file → exits gracefully (0)
+# Test 12: edge — nonexistent --report file → error de uso (2), no exito (auditoria 2026-12-15)
 # ---------------------------------------------------------------------------
-@test "T12: nonexistent --report file exits gracefully with code 0" {
+@test "T12: nonexistent --report file is a usage error (exit 2)" {
   run bash "$SCRIPT" --report "${TMPDIR}/nonexistent-report.md"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
 # ---------------------------------------------------------------------------

@@ -35,7 +35,8 @@ Options:
   -h, --help           Show this help
 
 Exit codes:
-  0  Always — this script only proposes, never blocks (SE-215 AC6)
+  0  Valid run, with or without proposals — it only proposes, never blocks (SE-215 AC6)
+  2  Usage error (invalid option/argument, explicit --report file missing)
 EOF
 }
 
@@ -44,7 +45,7 @@ while [[ $# -gt 0 ]]; do
     --report)
       shift
       REPORT_FILE="${1:-}"
-      [[ -z "$REPORT_FILE" ]] && { echo "ERROR: --report requires a file path" >&2; exit 0; }
+      [[ -z "$REPORT_FILE" ]] && { echo "ERROR: --report requires a file path" >&2; exit 2; }
       ;;
     --dry-run)    DRY_RUN=true ;;
     --threshold)
@@ -52,20 +53,20 @@ while [[ $# -gt 0 ]]; do
       THRESHOLD="${1:-$DEFAULT_THRESHOLD}"
       if ! [[ "$THRESHOLD" =~ ^[0-9]+$ ]]; then
         echo "ERROR: --threshold requires an integer" >&2
-        exit 0
+        exit 2
       fi
       ;;
     --since)
       shift
       SINCE_DATE="${1:-}"
-      [[ -z "$SINCE_DATE" ]] && { echo "ERROR: --since requires a date (YYYY-MM-DD)" >&2; exit 0; }
+      [[ -z "$SINCE_DATE" ]] && { echo "ERROR: --since requires a date (YYYY-MM-DD)" >&2; exit 2; }
       ;;
     --json)       JSON_OUTPUT=true ;;
     -h|--help)    _usage; exit 0 ;;
     *)
       echo "ERROR: Unknown option: $1" >&2
       _usage >&2
-      exit 0
+      exit 2
       ;;
   esac
   shift
@@ -111,8 +112,8 @@ if [[ -z "$REPORT_FILE" ]]; then
 fi
 
 if [[ ! -f "$REPORT_FILE" ]]; then
-  echo "INFO: Report file not found: ${REPORT_FILE}. Nothing to propose." >&2
-  exit 0
+  echo "ERROR: Report file not found: ${REPORT_FILE}" >&2
+  exit 2
 fi
 
 # ---------------------------------------------------------------------------

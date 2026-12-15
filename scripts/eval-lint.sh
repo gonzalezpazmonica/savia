@@ -127,6 +127,48 @@ validate_case() {
   done
 }
 
+# ── Esquema completo (tipos, additionalProperties) con fallo cerrado ────────
+# Valida cada línea contra config/eval-case.schema.json. Sin jsonschema o sin
+# esquema legible NO se degrada a "presencia textual": es una violación.
+validate_schema() {
+  local file="$1" abs="$2" out rc=0
+  out=$(python3 - "$SCHEMA" "$abs" <<'PYEOF'
+import json, sys
+try:
+    import jsonschema
+except ImportError:
+    print("0: validador jsonschema ausente (pip install jsonschema); no se valida el esquema")
+    sys.exit(3)
+try:
+    schema = json.load(open(sys.argv[1], encoding="utf-8"))
+    jsonschema.Draft7Validator.check_schema(schema)
+except (OSError, ValueError, jsonschema.SchemaError) as e:
+    print(f"0: esquema ilegible o invalido ({e.__class__.__name__})")
+    sys.exit(3)
+v = jsonschema.Draft7Validator(schema)
+bad = 0
+for i, line in enumerate(open(sys.argv[2], encoding="utf-8"), 1):
+    if not line.strip():
+        continue
+    try:
+        case = json.loads(line)
+    except ValueError:
+        continue  # ya lo informa validate_case (JSONL invalido)
+    for err in sorted(v.iter_errors(case), key=lambda e: list(e.absolute_path)):
+        path = "/".join(str(p) for p in err.absolute_path) or "(raiz)"
+        print(f"{i}: esquema: {path}: {err.message[:120]}")
+        bad += 1
+sys.exit(1 if bad else 0)
+PYEOF
+  ) || rc=$?
+  [[ $rc -eq 0 ]] && return 0
+  while IFS= read -r l; do
+    [[ -n "$l" ]] && fail_case "$file:$l"
+  done <<< "$out"
+  [[ $rc -ge 2 && -z "$out" ]] && fail_case "$file: validacion de esquema fallo (rc=$rc)"
+  return 0
+}
+
 # ── Cobertura mínima por tribunal ───────────────────────────────────────────
 check_min_coverage() {
   local file="$1"
@@ -165,6 +207,7 @@ for file in "${FILES[@]}"; do
   rel="${file#$REPO_ROOT/}"
   [[ -f "$file" ]] || continue
   check_min_coverage "$rel"
+  validate_schema "$rel" "$file"
   local_idx=0
   while IFS= read -r line || [[ -n "$line" ]]; do
     local_idx=$((local_idx+1))
