@@ -24,8 +24,9 @@ else
 fi
 
 # Patrones de una sección: nivel (N4/N3/N2, bajo levels:) o allowlist (top-level).
+# $1 sección, $2 texto de la política (por defecto la activa).
 patterns_of() {
-  printf '%s\n' "$POLICY" | awk -v want="$1" '
+  printf '%s\n' "${2-$POLICY}" | awk -v want="$1" '
     /^[^[:space:]#]/ { top = ($0 ~ /^levels:/) ? "levels" : ($0 ~ /^allowlist:/ ? "allowlist" : "other"); sec = ""; next }
     top == "levels" && /^  [A-Za-z0-9_]+:/ { s = $1; sub(/:.*/, "", s); sec = s; next }
     {
@@ -35,6 +36,37 @@ patterns_of() {
       }
     }'
 }
+
+# Política preparada en el mismo commit: se valida contra la de HEAD. Debe tener estructura
+# reconocible y no debilitar (quitar patrones de nivel o añadir entradas a la allowlist);
+# si es válida y solo amplía, rige la preparada.
+if "${G[@]}" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+  STAGED="$("${G[@]}" show ":$POLICY_PATH" 2>/dev/null)" || STAGED=""
+  if [ -n "$STAGED" ] && [ "$STAGED" != "$POLICY" ]; then
+    weak=()
+    if ! printf '%s\n' "$STAGED" | grep -q '^levels:'; then
+      echo "SENSIBLE: la política $POLICY_PATH preparada no tiene estructura reconocible (levels:/patrones); falla cerrado." >&2
+      exit 2
+    fi
+    for l in N4 N3 N2; do
+      while IFS= read -r p; do
+        [ -z "$p" ] && continue
+        patterns_of "$l" "$STAGED" | grep -Fxq -- "$p" || weak+=("quita [$l] $p")
+      done < <(patterns_of "$l" "$POLICY")
+    done
+    while IFS= read -r p; do
+      [ -z "$p" ] && continue
+      patterns_of allowlist "$POLICY" | grep -Fxq -- "$p" || weak+=("añade a la allowlist $p")
+    done < <(patterns_of allowlist "$STAGED")
+    if [ "${#weak[@]}" -gt 0 ]; then
+      echo "SENSIBLE: la política $POLICY_PATH preparada debilita la de HEAD; falla cerrado:" >&2
+      printf '  %s\n' "${weak[@]}" >&2
+      echo "  Un cambio que debilite la política lo decide una persona fuera del hook." >&2
+      exit 1
+    fi
+    POLICY="$STAGED"
+  fi
+fi
 
 mapfile -t ALLOW < <(patterns_of allowlist)
 LEVELS=(N4 N3 N2)

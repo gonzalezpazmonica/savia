@@ -220,3 +220,63 @@ YAML
   [ "$status" -ne 0 ]
   [[ "$output" == *"-secret.txt"* ]]
 }
+
+@test "bloquea una política debilitada incluida en el mismo commit" {
+  seed_policy
+  cat > "$REPO/config/sensitive-paths.yaml" <<'YAML'
+version: "1"
+levels:
+  N4:
+    paths: []
+  N3:
+    paths: []
+  N2:
+    paths: []
+allowlist:
+  paths: []
+YAML
+  git -C "$REPO" add config/sensitive-paths.yaml
+
+  run commit_staged
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"política"* ]]
+  [[ "$output" == *"debilita"* ]]
+}
+
+@test "bloquea una política staged que amplía la allowlist" {
+  seed_policy
+  printf '    - "**"\n' >> "$REPO/config/sensitive-paths.yaml"
+  git -C "$REPO" add config/sensitive-paths.yaml
+
+  run commit_staged
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"debilita"* ]]
+}
+
+@test "bloquea una política staged malformada sin secciones reconocibles" {
+  seed_policy
+  printf 'garbage: true\n' > "$REPO/config/sensitive-paths.yaml"
+  git -C "$REPO" add config/sensitive-paths.yaml
+
+  run commit_staged
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"falla cerrado"* ]]
+}
+
+@test "permite una política staged que solo añade patrones y aplica los nuevos" {
+  seed_policy
+  sed -i 's|      - "data/relacion/\*\*"|      - "data/relacion/**"\n      - "nuevo/**"|' "$REPO/config/sensitive-paths.yaml"
+  mkdir -p "$REPO/nuevo"
+  printf 'x\n' > "$REPO/nuevo/a.txt"
+  git -C "$REPO" add config/sensitive-paths.yaml
+  run commit_staged
+  [ "$status" -eq 0 ]
+
+  git -C "$REPO" add -- nuevo/a.txt
+  run commit_staged
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"nuevo/a.txt"* ]]
+}
