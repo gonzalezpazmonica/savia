@@ -52,7 +52,7 @@ for f in "$SCRIPTS_DIR"/test-*.sh; do
 done
 
 # bats_level: el nivel de un .bats no se infiere de la extensión. Un fichero sin
-# ningún @test, o cuyos @test son todos vacíos (V4: ninguna sentencia puede
+# ningún @test, o cuyos @test son todos vacíos (V1, V2 o V4: nada puede
 # fallar), es L0; si el motor falla, también (fallo cerrado).
 bats_level() {
   local f="$1" root="$2" out
@@ -61,7 +61,8 @@ bats_level() {
 import json, sys
 d = json.load(sys.stdin)
 n = d.get("units_analyzed", d.get("test_count", 0))
-v = sum(1 for x in d.get("vacuity", []) if x.get("kind") == "V4")
+# vacío = lo que no puede fallar (V1, V2, V4), el mismo criterio del motor; V3 es débil, no vacío
+v = len({x.get("test") for x in d.get("vacuity", []) if x.get("kind") != "V3"})
 print(0 if n == 0 or v >= n else 3)
 ' 2>/dev/null || echo 0
 }
