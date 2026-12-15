@@ -169,7 +169,7 @@ export class MCPVaultServer {
     }
   }
 
-  private async authorize(dome: string, action: AuthAction, tool?: string): Promise<Authorization | undefined> {
+  private async authorize(dome: string, action: AuthAction, tool?: string, charge = true): Promise<Authorization | undefined> {
     // SE-436 §5: antes que cualquier permiso, N3+ no sale a un cliente de nube (también sin usuarios ni ACL).
     if (action !== 'write') {
       const denial = cloudEgressDenial(dome, this.domeRegistry?.get(dome)?.confidentiality, tool);
@@ -184,7 +184,7 @@ export class MCPVaultServer {
     }
     this.hadUsers = true;
     const token = readAuthToken();
-    return this.accessController.authorize({ authToken: token, dome, action, tool });
+    return this.accessController.authorize({ authToken: token, dome, action, tool, charge });
   }
 
   private initVault(): void {
@@ -380,8 +380,12 @@ export class MCPVaultServer {
             }
             // Mismo control que vault_read/vault_search: solo se listan las cúpulas que el llamante puede leer.
             const domes = [];
+            // Solo ACL por cúpula (sin cuota); la solicitud se cobra una vez y un agotamiento se informa, no se oculta.
             for (const d of this.domeRegistry.listActive()) {
-              try { await this.authorize(d.name, 'read', 'vault_domes'); domes.push(d); } catch (e) { if (!(e instanceof AuthError)) throw e; }
+              try { await this.authorize(d.name, 'read', 'vault_domes', false); domes.push(d); } catch (e) { if (!(e instanceof AuthError)) throw e; }
+            }
+            if (domes.length > 0) {
+              try { await this.authorize(domes[0].name, 'read', 'vault_domes'); } catch (e) { if (e instanceof AuthError) return errorResult(e); throw e; }
             }
             const result = await Promise.all(domes.map(async (d) => {
               const inst = this.instances.get(d.name);
