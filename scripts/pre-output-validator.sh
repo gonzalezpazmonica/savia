@@ -93,9 +93,19 @@ else
     # Sin jq no se puede decodificar el JSON del hook (escapes \uXXXX, \n...): evaluarlo como
     # texto deja pasar contenido codificado. Si parece un JSON de hook, fail-closed.
     # Se aplana (tr) para detectar también el JSON multilínea: grep trabaja por líneas.
-    if printf '%s' "$RAW_INPUT" | tr '\n\r' '  ' | grep -qE '^[[:space:]]*\{.*"tool_name"'; then
-      echo "BLOCK [pre-output-validator]: jq no está instalado y la entrada es JSON de hook; no se puede validar el contenido (fail-closed). Instala jq." >&2
-      exit 2
+    FLAT_INPUT=$(printf '%s' "$RAW_INPUT" | tr '\n\r' '  ')
+    if printf '%s' "$FLAT_INPUT" | grep -qE '^[[:space:]]*\{.*"tool_name"'; then
+      # Solo Bash/Write/Edit llevan contenido a evaluar (igual que con jq): el resto pasa.
+      # La clave real tiene la comilla sin escapar; dentro de un valor aparece como \"tool_name\".
+      # Si el nombre no se puede leer como cadena, fail-closed.
+      SNIP_NAME=$(printf '%s' "$FLAT_INPUT" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"$/\1/')
+      case "$SNIP_NAME" in
+        Bash|Write|Edit|"")
+          echo "BLOCK [pre-output-validator]: jq no está instalado y la entrada es JSON de hook; no se puede validar el contenido (fail-closed). Instala jq." >&2
+          exit 2
+          ;;
+        *) exit 0 ;;
+      esac
     fi
     CONTENT="$RAW_INPUT"
     TOOL_NAME="raw"

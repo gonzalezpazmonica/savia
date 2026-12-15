@@ -152,6 +152,11 @@ else
   executed=0
   while IFS= read -r t; do
     [[ -z "$t" ]] && continue
+    if [[ ! -f "$REPO_ROOT/$t" && " ${SAVIA_RETIRED_TESTS//,/ } " == *" $t "* ]]; then
+      # Retirada declarada a propósito (SAVIA_RETIRED_TESTS="tests/a.bats tests/b.bats").
+      log "pre-push-bats: test retirado (declarado en SAVIA_RETIRED_TESTS): $t"
+      continue
+    fi
     if [[ ! -f "$REPO_ROOT/$t" ]]; then
       # Un test mapeado que ya no existe no es «pasado»: es una comprobación perdida.
       echo "pre-push-bats: ❌ mapped test missing: $t (deleted or renamed)" >&2
