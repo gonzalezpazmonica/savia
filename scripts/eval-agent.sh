@@ -28,6 +28,10 @@ list_agents() {
 }
 
 validate_agent() {
+  # Un solo componente: sin barras, sin "..", sin rutas absolutas.
+  if ! [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "$1" == *..* ]]; then
+    echo "ERROR: invalid agent name '$1' (use a single path component)"; return 1
+  fi
   local agent_dir="$EVALS_DIR/$1"
   if [ ! -d "$agent_dir" ]; then
     echo "ERROR: No golden set for '$1'"; list_agents; return 1
@@ -68,7 +72,8 @@ generate_template() {
 agent: $agent
 date: "$DATE"
 golden_set: "$EVALS_DIR/$agent/"
-pairs_evaluated: $pairs
+pairs_available: $pairs
+pairs_evaluated: 0
 metrics:
   precision: 0.0
   recall: 0.0
@@ -110,6 +115,7 @@ main() {
     local pf; pf=$(get_previous_eval "$agent")
     [ -n "$pf" ] && [ -f "$pf" ] && echo "Previous: $pf (use --compare)"
   fi
+  echo "Status: NOT EVALUATED — template only; no cases were run"
   echo "Next: Claude evaluates agent against golden sets and fills $out"
 }
 
