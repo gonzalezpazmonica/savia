@@ -55,13 +55,22 @@ EXPORTED=0
 FILTERED=0
 
 # Copy structure
-cp "$VAULT_PATH/INDEX.md" "$OUTPUT_DIR/" 2>/dev/null || true
-cp "$VAULT_PATH/MAP.md" "$OUTPUT_DIR/" 2>/dev/null || true
+cp -P "$VAULT_PATH/INDEX.md" "$OUTPUT_DIR/" 2>/dev/null || true
+cp -P "$VAULT_PATH/MAP.md" "$OUTPUT_DIR/" 2>/dev/null || true
+[[ -L "$OUTPUT_DIR/INDEX.md" ]] && unlink "$OUTPUT_DIR/INDEX.md"
+[[ -L "$OUTPUT_DIR/MAP.md" ]] && unlink "$OUTPUT_DIR/MAP.md"
 
 # Export documents with level filtering
 while IFS= read -r -d '' file; do
   rel="${file#$VAULT_PATH/}"
   dest="$OUTPUT_DIR/$rel"
+
+  # Un enlace simbólico puede apuntar fuera de la cúpula: nunca se exporta su destino.
+  if [[ -L "$file" ]]; then
+    FILTERED=$((FILTERED + 1))
+    echo "  FILTERED $rel (enlace simbólico)"
+    continue
+  fi
   mkdir -p "$(dirname "$dest")"
 
   # Check confidentiality level in frontmatter
@@ -70,7 +79,15 @@ while IFS= read -r -d '' file; do
 
   if [[ "$doc_rank" -le "$MAX_RANK" ]]; then
     cp "$file" "$dest"
-    EXPORTED=$((EXPORTED + 1))
+    # Carrera: si el fichero se sustituyó por un enlace tras la comprobación, lo copiado
+    # puede ser el destino del enlace. Se revalida la fuente y se descarta la copia.
+    if [[ -L "$file" || -L "$dest" ]]; then
+      unlink "$dest"
+      FILTERED=$((FILTERED + 1))
+      echo "  FILTERED $rel (enlace simbólico)"
+    else
+      EXPORTED=$((EXPORTED + 1))
+    fi
   else
     FILTERED=$((FILTERED + 1))
     echo "  FILTERED $rel (level $doc_level > $MAX_LEVEL)"

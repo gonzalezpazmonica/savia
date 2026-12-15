@@ -15,13 +15,17 @@ set -uo pipefail
 # Zero dependency on Savia runtime to read the package.
 #
 # Usage:
-#   bash scripts/exit-package-generate.sh generate --engagement NAME [--dest DIR]
+#   bash scripts/exit-package-generate.sh generate --engagement NAME [--dest DIR] [--include-operational]
 #   bash scripts/exit-package-generate.sh validate --package DIR
 #   bash scripts/exit-package-generate.sh --help
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEFAULT_DEST="$ROOT/output/exit-packages"
 DEST=""
+INCLUDE_OPERATIONAL=0
+
+# shellcheck source=lib/path-contain.sh
+source "$ROOT/scripts/lib/path-contain.sh"
 
 die() { echo "ERROR: $*" >&2; exit 2; }
 warn() { echo "WARN:  $*" >&2; }
@@ -32,7 +36,9 @@ usage() {
   sed -n '2,18p' "$0" | sed 's/^# //'
   echo ""
   echo "Commands:"
-  echo "  generate --engagement NAME [--dest DIR]   Generate exit package"
+  echo "  generate --engagement NAME [--dest DIR] [--include-operational]"
+  echo "                                             Generate exit package (the KG dump is operational"
+  echo "                                             data and is omitted unless --include-operational)"
   echo "  validate --package DIR                     Validate structure and completeness"
   echo ""
   echo "Package structure produced:"
@@ -161,7 +167,10 @@ generate_kg() {
 
   info "Exporting knowledge graph"
 
-  if [[ -f "$ROOT/output/knowledge-graph.db" ]]; then
+  if [[ "$INCLUDE_OPERATIONAL" -ne 1 ]]; then
+    info "KG dump omitted (operational data; use --include-operational to include it)"
+    echo "# Knowledge graph dump omitted: operational data, not exported by default" > "$dir/README.md"
+  elif [[ -f "$ROOT/output/knowledge-graph.db" ]]; then
     # Try kg-export.sh first
     if [[ -x "$ROOT/scripts/kg-export.sh" ]]; then
       bash "$ROOT/scripts/kg-export.sh" export --mode best 2>/dev/null || true
@@ -416,6 +425,23 @@ generate_manifest() {
   ok "Manifest generated ($(wc -l < "$pkg/MANIFEST.sha256") files)"
 }
 
+# ── Secret scan ───────────────────────────────────────────────────────────────
+
+# Escanea el paquete entero (también ficheros binarios: grep -a). Devuelve 0 si HAY
+# algún secreto. Sin python3: debe funcionar aunque falte.
+SECRET_REGEX='sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----'
+
+package_has_secret() {
+  local pkg="$1"
+  package_secret_matches "$pkg" | grep -q .
+}
+
+# 05-qa/tests/ son los .bats versionados del repo: llevan secretos sintéticos como fixtures
+# de los tests de detección de fugas. Se excluyen del escaneo; el resto del paquete no.
+package_secret_matches() {
+  LC_ALL=C grep -rlaE -e "$SECRET_REGEX" -- "$1" 2>/dev/null | grep -vF -- "${1%/}/05-qa/tests/"
+}
+
 # ── Validate subcommand ───────────────────────────────────────────────────────
 
 cmd_validate() {
@@ -483,6 +509,7 @@ cmd_generate() {
     case "$1" in
       --engagement) engagement="$2"; shift 2 ;;
       --dest) dest="$2"; shift 2 ;;
+      --include-operational) INCLUDE_OPERATIONAL=1; shift ;;
       *) shift ;;
     esac
   done
@@ -517,6 +544,17 @@ cmd_generate() {
   generate_kpi "$engagement" "$pkg"
   generate_provenance "$engagement" "$pkg"
   generate_index "$engagement" "$pkg"
+
+  if package_has_secret "$pkg"; then
+    package_secret_matches "$pkg" | head -20 | sed "s|^$pkg/|  match: |" >&2
+    if safe_rm_rf "$(dirname -- "$pkg")" "$pkg"; then
+      echo "ERROR: secret detected in export sources; package removed" >&2
+    else
+      echo "ERROR: secret detected in export sources; package NOT removed — delete it manually: $pkg" >&2
+    fi
+    exit 3
+  fi
+
   generate_manifest "$pkg"
 
   local t1
