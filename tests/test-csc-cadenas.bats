@@ -338,3 +338,16 @@ cad() { # nombre → entrada de d['cadenas'] como dict
   run grep -En "open\(.*['\"][wa]|write_text|subprocess|os\.system|environ\[" "$SCRIPT"
   [ "$status" -eq 1 ]
 }
+
+@test "P2 #1803: coste negativo, NaN o infinito es desconocido, nunca medido" {
+  for v in -5.0 NaN Infinity -Infinity; do
+    T="$BATS_TEST_TMPDIR/v$RANDOM"; mkdir -p "$T/trazas" "$T/cadenas"
+    cp "$FX/c8/cadenas/"* "$T/cadenas/"
+    printf '{"type": "result", "terminal_reason": "completed", "total_cost_usd": %s, "session_id": "S1", "modelUsage": {"m": {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "costUSD": %s}}}\n' "$v" "$v" \
+      > "$T/trazas/f-maker-20261201T100000.jsonl"
+    run env TZ=CET-1 python3 "$SCRIPT" --trazas "$T/trazas" --cadenas "$T/cadenas" --formato json
+    [ "$status" -eq 0 ] || { echo "falla con $v: $output"; return 1; }
+    [ "$(echo "$output" | pj "[e['procedencia'] for c in d['cadenas'] for e in c['elementos']]")" = "['desconocido']" ] || { echo "medido con $v"; return 1; }
+    [ "$(echo "$output" | pj "[e['coste_usd'] for c in d['cadenas'] for e in c['elementos']]")" = "[None]" ] || { echo "coste con $v"; return 1; }
+  done
+}

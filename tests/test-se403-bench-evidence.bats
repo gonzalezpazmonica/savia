@@ -142,7 +142,7 @@ PY
     SAVIA_BENCH_VERIF_FILE="$TMPDIR/verif$i.txt" bash "$RUNNER" --execute >/dev/null 2>&1 &
     pids+=($!)
   done
-  for p in "${pids[@]}"; do wait "$p" || true; done
+  for p in "${pids[@]}"; do wait "$p"; done
   jq -e . "$SAVIA_BENCH_DIR/frontier.json" >/dev/null
   # 1 semilla + 4 selecciones distintas = 5 claves.
   [ "$(jq 'keys | length' "$SAVIA_BENCH_DIR/frontier.json")" -eq 5 ]
