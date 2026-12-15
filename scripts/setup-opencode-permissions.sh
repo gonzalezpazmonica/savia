@@ -9,8 +9,12 @@ set -uo pipefail
 #
 # Salida: .claude/settings.local.json (configuración de Claude Code; OpenCode la lee
 # desde su propio opencode.json y no usa este fichero).
-# Sin lanzadores genéricos (bash, sh, env, xargs, timeout, python, node, npx, find, awk, sed,
-# source) ni comodín tras &&/||: cada uno ejecuta código arbitrario. Solo comandos concretos.
+# Cierre PARCIAL de la auditoría H2. Retirados: bash/sh genéricos, env, xargs, timeout, python,
+# node, npx, find, awk, sed, source, comodín tras &&/||, `VAR=*` suelto (acotado a ./gradlew)
+# y `npm *` (acotado a test/run/ci/install; `npm exec` = npx).
+# Siguen ABIERTOS (decisión pendiente, no cerrados aquí): `claude *` (puede lanzar
+# --dangerously-skip-permissions), `git -c core.pager=…` bajo `git *`, y escritura con
+# tee/cp/mv sobre scripts permitidos (bash scripts/roadmap.sh …) que luego se ejecutan.
 #
 # Este fichero es local (está en .gitignore) y contiene:
 #   - Patrones glob de permisos para herramientas comunes
@@ -190,7 +194,10 @@ ${ENV_ENTRIES}    "AZURE_DEVOPS_EXT_PAT": "\$(cat \$HOME/.azure/devops-pat 2>/de
       "Bash(ss *)",
       "Bash(lsof *)",
 
-      "Bash(npm *)",
+      "Bash(npm test *)",
+      "Bash(npm run *)",
+      "Bash(npm ci)",
+      "Bash(npm install)",
       "Bash(pip *)",
       "Bash(pip3 *)",
       "Bash(jq *)",
@@ -207,9 +214,8 @@ ${ADB_PERMS}
       "Bash(export PATH=*)",
       "Bash(export ANDROID_HOME=*)",
       "Bash(export JAVA_HOME=*)",
-      "Bash(ANDROID_HOME=*)",
-      "Bash(JAVA_HOME=*)",
-      "Bash(CLAUDECODE=*)",
+      "Bash(ANDROID_HOME=* ./gradlew *)",
+      "Bash(JAVA_HOME=* ./gradlew *)",
 
       "Bash(cd *)",
       "Bash(ip *)",
