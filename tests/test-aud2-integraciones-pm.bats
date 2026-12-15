@@ -30,6 +30,18 @@ echo '{"id": 1234}'
 A
   chmod +x "$BIN/curl" "$BIN/az"
   export LOG_DIR="$W"; : > "$W/curl.args"; : > "$W/az.args"
+  # Copia de los scripts con el aprobador fijado a $W/approver: producción no tiene desvío por
+  # entorno, así que el test parchea una copia en vez de usar una variable.
+  S="$W/cp/scripts"; mkdir -p "$S/lib"
+  cp "$ROOT/scripts/azdevops-queries.sh" "$ROOT/scripts/ado-bridge.sh" "$ROOT/scripts/ado-approve.sh" "$S/"
+  cp "$ROOT/scripts/lib/ado-confirm.sh" "$S/lib/"
+  python3 - "$S/lib/ado-confirm.sh" "$W/approver" <<'PYX'
+import re, sys
+p, d = sys.argv[1:3]
+s = open(p).read()
+s = re.sub(r"ado_approver_dir\(\) \{.*?\n\}\n", lambda m: "ado_approver_dir() { printf '%s' '" + d + "'; }\n", s, count=1, flags=re.S)
+open(p, "w").write(s)
+PYX
 }
 
 # ── P1 WIQL ────────────────────────────────────────────────────────────────────
@@ -66,12 +78,12 @@ run_q() {
 # un PTY sin la passphrase correcta, o un fichero fabricado, no aprueban.
 PP="frase-de-prueba"
 setup_approver() {
-  export AZDEVOPS_APPROVER_DIR="$W/approver"; mkdir -p "$AZDEVOPS_APPROVER_DIR"
-  ADO_PP="$PP" openssl genpkey -algorithm ed25519 -aes-256-cbc -pass env:ADO_PP -out "$AZDEVOPS_APPROVER_DIR/key.pem" 2>/dev/null
-  ADO_PP="$PP" openssl pkey -in "$AZDEVOPS_APPROVER_DIR/key.pem" -passin env:ADO_PP -pubout -out "$AZDEVOPS_APPROVER_DIR/pub.pem" 2>/dev/null
+  mkdir -p "$W/approver"
+  ADO_PP="$PP" openssl genpkey -algorithm ed25519 -aes-256-cbc -pass env:ADO_PP -out "$W/approver/key.pem" 2>/dev/null
+  ADO_PP="$PP" openssl pkey -in "$W/approver/key.pem" -passin env:ADO_PP -pubout -out "$W/approver/pub.pem" 2>/dev/null
 }
 approve_pty() {  # approve_pty <id> <passphrase>
-  AZDEVOPS_APPROVAL_DIR="$W/appr" python3 - "$ROOT/scripts/ado-approve.sh" "$1" "$2" <<'PY'
+  AZDEVOPS_APPROVAL_DIR="$W/appr" python3 - "$S/ado-approve.sh" "$1" "$2" <<'PY'
 import os, pty, sys, time
 script, ident, ans = sys.argv[1:4]
 pid, fd = pty.fork()
@@ -89,42 +101,41 @@ pending_id() { ls "$W/appr" | sed -n 's/^pending-//p' | head -1; }
 
 @test "confirmación: ok fabricado a mano (sin firma válida) no autoriza" {
   setup_approver
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   tok="$(pending_id)"
   op="$(head -n1 "$W/appr/pending-$tok")"
   printf '%s' "$op" > "$W/appr/ok-$tok"; head -c 64 /dev/urandom > "$W/appr/ok-$tok.sig"
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -ne 0 ]
   ! grep -q 'work-item update' "$W/az.args"
 }
 
 @test "confirmación: sin clave de aprobador registrada no se puede aprobar (falla cerrado)" {
-  export AZDEVOPS_APPROVER_DIR="$W/vacio"
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   run approve_pty "$(pending_id)" "$PP"
   [ "$status" -ne 0 ]
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -ne 0 ]
 }
 
 @test "confirmación: una firma ya usada no se puede reutilizar (nonce)" {
   setup_approver
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   tok="$(pending_id)"
   run approve_pty "$tok" "$PP"; [ "$status" -eq 0 ]
   cp "$W/appr/ok-$tok.sig" "$W/saved.sig"
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -eq 0 ]
   : > "$W/az.args"
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo   # nuevo pending, nuevo nonce
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo   # nuevo pending, nuevo nonce
   cp "$W/saved.sig" "$W/appr/ok-$tok.sig"
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -ne 0 ]
   ! grep -q 'work-item update' "$W/az.args"
 }
 
 @test "confirmación: update sin aprobación no llama a az y no imprime ningún token autorizante" {
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -ne 0 ]
   ! grep -q 'work-item update' "$W/az.args"
   [[ "$output" != *"AZDEVOPS_CONFIRM"* ]]
@@ -133,59 +144,59 @@ pending_id() { ls "$W/appr" | sed -n 's/^pending-//p' | head -1; }
 }
 
 @test "confirmación: el viejo AZDEVOPS_CONFIRM ya no autoriza nada" {
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   tok="$(pending_id)"
-  wr env AZDEVOPS_CONFIRM="$tok" bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr env AZDEVOPS_CONFIRM="$tok" bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -ne 0 ]
   ! grep -q 'work-item update' "$W/az.args"
 }
 
 @test "confirmación: sin TTY ado-approve.sh se niega y la escritura sigue bloqueada" {
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   tok="$(pending_id)"
-  run env AZDEVOPS_APPROVAL_DIR="$W/appr" setsid bash "$ROOT/scripts/ado-approve.sh" "$tok" < /dev/null
+  run env AZDEVOPS_APPROVAL_DIR="$W/appr" setsid bash "$S/ado-approve.sh" "$tok" < /dev/null
   [ "$status" -ne 0 ]
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -ne 0 ]
   ! grep -q 'work-item update' "$W/az.args"
 }
 
 @test "confirmación: con TTY y passphrase correcta escribe una vez, solo esa operación; el uso se consume" {
   setup_approver
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   tok="$(pending_id)"
   run approve_pty "$tok" "$PP"
   [ "$status" -eq 0 ]
   # otro valor: no vale
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Otro
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Otro
   [ "$status" -ne 0 ]
   ! grep -q 'work-item update' "$W/az.args"
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -eq 0 ]
   grep -q 'work-item update' "$W/az.args"
   # un solo uso
   : > "$W/az.args"
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -ne 0 ]
   ! grep -q 'work-item update' "$W/az.args"
 }
 
 @test "confirmación: con TTY y passphrase incorrecta no aprueba" {
   setup_approver
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   run approve_pty "$(pending_id)" "otra-frase"
   [ "$status" -ne 0 ]
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -ne 0 ]
 }
 
 @test "confirmación: aprobación caducada no vale" {
   setup_approver
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   run approve_pty "$(pending_id)" "$PP"
   [ "$status" -eq 0 ]
   touch -d '2 hours ago' "$W"/appr/ok-*.sig
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   [ "$status" -ne 0 ]
   ! grep -q 'work-item update' "$W/az.args"
 }
@@ -193,7 +204,7 @@ pending_id() { ls "$W/appr" | sed -n 's/^pending-//p' | head -1; }
 @test "confirmación: ado-bridge post y patch sin aprobación no llaman a curl" {
   for verb in post patch; do
     : > "$W/curl.args"
-    wr env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" "$verb" "p/_apis/wit/workitems" '{"a":1}'
+    wr env AZURE_DEVOPS_EXT_PAT=x bash "$S/ado-bridge.sh" "$verb" "p/_apis/wit/workitems" '{"a":1}'
     [ "$status" -ne 0 ]
     [ ! -s "$W/curl.args" ]
     [[ "$output" != *"AZDEVOPS_CONFIRM"* ]]
@@ -203,11 +214,11 @@ pending_id() { ls "$W/appr" | sed -n 's/^pending-//p' | head -1; }
 
 @test "confirmación: ado-bridge post aprobado por TTY sí envía" {
   setup_approver
-  wr env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" post "p/_apis/wit/workitems" '{"a":1}'
+  wr env AZURE_DEVOPS_EXT_PAT=x bash "$S/ado-bridge.sh" post "p/_apis/wit/workitems" '{"a":1}'
   run approve_pty "$(pending_id)" "$PP"
   [ "$status" -eq 0 ]
   : > "$W/curl.args"
-  wr env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" post "p/_apis/wit/workitems" '{"a":1}'
+  wr env AZURE_DEVOPS_EXT_PAT=x bash "$S/ado-bridge.sh" post "p/_apis/wit/workitems" '{"a":1}'
   [ "$status" -eq 0 ]
   [ -s "$W/curl.args" ]
 }
@@ -222,9 +233,9 @@ pending_id() { ls "$W/appr" | sed -n 's/^pending-//p' | head -1; }
 # P1-a: la persona debe VER la operación y el prompt (stderr no puede ir a /dev/null).
 @test "confirmación: ado-approve.sh muestra la operación y el prompt de passphrase en el TTY" {
   setup_approver
-  wr bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   tok="$(pending_id)"
-  AZDEVOPS_APPROVAL_DIR="$W/appr" python3 - "$ROOT/scripts/ado-approve.sh" "$tok" "$PP" > "$W/pty.out" <<'PY'
+  AZDEVOPS_APPROVAL_DIR="$W/appr" python3 - "$S/ado-approve.sh" "$tok" "$PP" > "$W/pty.out" <<'PY'
 import os, pty, sys, time
 script, ident, ans = sys.argv[1:4]
 pid, fd = pty.fork()
@@ -252,7 +263,8 @@ PY
   openssl genpkey -algorithm ed25519 -out "$AZDEVOPS_APPROVER_DIR/key.pem" 2>/dev/null
   openssl pkey -in "$AZDEVOPS_APPROVER_DIR/key.pem" -pubout -out "$AZDEVOPS_APPROVER_DIR/pub.pem" 2>/dev/null
   # producción: sin marcas de bats
-  prod() { run_q env -u BATS_TEST_TMPDIR -u BATS_VERSION -u BATS_TEST_FILENAME AZDEVOPS_APPROVAL_DIR="$W/appr" "$@"; }
+  # el atacante define AMBAS variables (bats y desvío) apuntando a su par de claves
+  prod() { run_q env BATS_TEST_TMPDIR="$W" AZDEVOPS_APPROVER_DIR="$W/atacante" AZDEVOPS_APPROVAL_DIR="$W/appr" "$@"; }
   prod bash "$ROOT/scripts/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
   tok="$(pending_id)"
   openssl pkeyutl -sign -inkey "$AZDEVOPS_APPROVER_DIR/key.pem" -rawin -in "$W/appr/pending-$tok" -out "$W/appr/ok-$tok.sig"
@@ -264,7 +276,7 @@ PY
 # P2: una operación multilínea se rechaza con un error claro, no queda pendiente para siempre.
 @test "confirmación: operación multilínea se rechaza con mensaje explícito" {
   setup_approver
-  wr env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" patch "p/_apis/wit/workitems" $'{\n"a":1\n}'
+  wr env AZURE_DEVOPS_EXT_PAT=x bash "$S/ado-bridge.sh" patch "p/_apis/wit/workitems" $'{\n"a":1\n}'
   [ "$status" -ne 0 ]
   [[ "$output" == *"una sola línea"* ]]
   [ ! -s "$W/curl.args" ]

@@ -16,13 +16,11 @@
 # La operación debe ser de UNA línea: las multilínea se rechazan con error explícito.
 
 ado_approval_dir() { printf '%s' "${AZDEVOPS_APPROVAL_DIR:-${HOME:-/tmp}/.savia/ado-approvals}"; }
-# El directorio del aprobador NO se toma del entorno ni de $HOME (un agente los controla): sale
-# de la base de datos de usuarios. Única excepción: bajo bats (BATS_TEST_TMPDIR definido) se
-# acepta AZDEVOPS_APPROVER_DIR si está dentro de ese directorio temporal. Es una barrera contra
-# el desvío accidental o por guion, no contra un proceso del mismo usuario que imite bats.
+# El directorio del aprobador NO se toma de ninguna variable de entorno (ni AZDEVOPS_APPROVER_DIR,
+# ni BATS_*, ni $HOME): sale de la base de datos de usuarios. No hay vía de prueba en producción;
+# los tests usan una copia parcheada de este fichero (ver tests/test-aud2-integraciones-pm.bats).
 ado_approver_dir() {
-  local o="${AZDEVOPS_APPROVER_DIR:-}" t="${BATS_TEST_TMPDIR:-}" h
-  if [[ -n "$o" && -n "$t" && "$o" == "$t"/* && "$o" != *..* ]]; then printf '%s' "$o"; return; fi
+  local h
   h="$(python3 -c 'import os,pwd; print(pwd.getpwuid(os.getuid()).pw_dir)' 2>/dev/null)" || h=""
   printf '%s' "${h:-/nonexistent}/.savia/ado-approver"
 }
