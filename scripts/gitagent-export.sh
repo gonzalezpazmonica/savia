@@ -84,6 +84,12 @@ done
 [[ -z "$AGENT" ]] && { echo "ERROR: --agent required" >&2; exit 2; }
 [[ -z "$OUTPUT_DIR" ]] && { echo "ERROR: --output-dir required" >&2; exit 2; }
 
+# Nombre de un solo componente: sin barras, sin "..", sin puntos iniciales.
+if [[ ! "$AGENT" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ || "$AGENT" == *..* ]]; then
+  echo "ERROR: --agent '$AGENT' no válido (un solo componente [A-Za-z0-9_.-])" >&2
+  exit 2
+fi
+
 SRC="$REPO_ROOT/.opencode/agents/$AGENT.md"
 [[ ! -f "$SRC" ]] && { echo "ERROR: agent not found: $SRC" >&2; exit 1; }
 
