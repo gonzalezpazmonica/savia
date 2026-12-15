@@ -36,14 +36,10 @@ set -uo pipefail
 # Reference: docs/rules/domain/subagent-fallback-mode.md
 # Reference: docs/rules/domain/provider-agnostic-env.md
 
-# La raiz se fija desde la ubicacion de este script: PROJECT_ROOT no puede
-# redirigir la ejecucion de savia-env.sh a un script ajeno (audit orquestador-entorno).
-# Solo con SAVIA_HELPER_TRUST_PROJECT_ROOT=1 (fixtures de test) se respeta.
-if [[ "${SAVIA_HELPER_TRUST_PROJECT_ROOT:-}" == "1" && -n "${PROJECT_ROOT:-}" ]]; then
-  ROOT="$PROJECT_ROOT"
-else
-  ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-fi
+# La raiz se fija desde la ubicacion de este script. Ni PROJECT_ROOT ni ningun
+# otro valor de entorno puede redirigir la ejecucion de savia-env.sh a un script
+# ajeno (audit orquestador-entorno). Los fixtures copian el helper a su arbol.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AGENTS_DIR="${AGENTS_DIR:-${ROOT}/.claude/agents}"
 ENV_SCRIPT="${ROOT}/scripts/savia-env.sh"
 

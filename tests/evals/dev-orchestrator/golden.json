@@ -22,13 +22,12 @@
       "aggregate": {
         "script": "scripts/savia-orchestrator-helper.sh",
         "cwd": "{dir}",
+        "relocate": true,
         "args": [
           "inline-prompt",
           "demo"
         ],
         "env": {
-          "PROJECT_ROOT": "{dir}",
-          "SAVIA_HELPER_TRUST_PROJECT_ROOT": "1",
           "AGENTS_DIR": "{dir}/agents"
         },
         "files": {
@@ -55,12 +54,11 @@
       "aggregate": {
         "script": "scripts/savia-orchestrator-helper.sh",
         "cwd": "{dir}",
+        "relocate": true,
         "args": [
           "mode"
         ],
         "env": {
-          "PROJECT_ROOT": "{dir}",
-          "SAVIA_HELPER_TRUST_PROJECT_ROOT": "1",
           "AGENTS_DIR": "{dir}/agents"
         },
         "files": {
