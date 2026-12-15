@@ -18,7 +18,7 @@ teardown() {
 
 suite_case() { # $1 = salida de la suite falsa, $2 = codigo de salida
   mkdir -p "$TMP/ws/scripts"
-  printf '#!/bin/bash\necho "%s"\nexit %s\n' "$1" "$2" > "$TMP/ws/scripts/test-workspace.sh"
+  printf '#!/bin/bash\nprintf "%%b\\n" "%s"\nexit %s\n' "$1" "$2" > "$TMP/ws/scripts/test-workspace.sh"
   ( cd "$TMP/ws" && bash "$REPO_ROOT/scripts/eval-workspace.sh" >"$TMP/out.txt" 2>&1 ) || true
 }
 
@@ -41,6 +41,16 @@ suite_case() { # $1 = salida de la suite falsa, $2 = codigo de salida
 @test "P1 eval-workspace: suite con 5 passed, 0 failed y exit 0 es PASS" {
   suite_case "5 passed, 0 failed" 0
   grep -q "PASS: Test suite mock: 5 passed, 0 failed" "$TMP/out.txt"
+}
+
+@test "P1 eval-workspace: formato real 'Passed: N / Failed: M' con Failed > 0 no es PASS" {
+  suite_case "  Passed:   99\n  Failed:   2" 1
+  ! grep -q "PASS: Test suite mock" "$TMP/out.txt"
+}
+
+@test "P1 eval-workspace: formato real 'Passed: N / Failed: 0' y exit 0 es PASS" {
+  suite_case "  Passed:   99\n  Failed:   0" 0
+  grep -q "PASS: Test suite mock: 99 passed, 0 failed" "$TMP/out.txt"
 }
 
 # ── eval-agent.sh ─────────────────────────────────────────────────────

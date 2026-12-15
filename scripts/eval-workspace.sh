@@ -364,20 +364,22 @@ section "9. Test Suite (mock mode)"
 
 if [[ -f "scripts/test-workspace.sh" ]]; then
     log "   Ejecutando test suite en modo mock..."
-    TEST_OUT=$(bash scripts/test-workspace.sh --mock 2>&1 || true)
-    TEST_EXIT=$?
+    TEST_RC=0
+    TEST_OUT=$(bash scripts/test-workspace.sh --mock 2>&1) || TEST_RC=$?
 
     # Guardar output completo
     echo "$TEST_OUT" > "$EVAL_DIR/test-suite-output.txt"
 
-    # Extraer resumen
-    TESTS_PASSED=$(echo "$TEST_OUT" | grep -oP '\d+(?= passed)' | tail -1 || echo "?")
-    TESTS_FAILED=$(echo "$TEST_OUT" | grep -oP '\d+(?= failed)' | tail -1 || echo "?")
+    # Resumen: exige "N passed" y "M failed" numericos, N>=1, M=0 y exit 0.
+    # Acepta "N passed"/"M failed" y el formato real de test-workspace.sh ("Passed:   N").
+    CLEAN_OUT=$(echo "$TEST_OUT" | sed 's/\x1b\[[0-9;]*m//g')
+    TESTS_PASSED=$(echo "$CLEAN_OUT" | grep -oiE '[0-9]+ passed|passed:? +[0-9]+' | tail -1 | grep -oE '[0-9]+' || true)
+    TESTS_FAILED=$(echo "$CLEAN_OUT" | grep -oiE '[0-9]+ failed|failed:? +[0-9]+' | tail -1 | grep -oE '[0-9]+' || true)
 
-    if echo "$TEST_OUT" | grep -qi "PASA\|passed\|All.*pass"; then
-        pass "Test suite mock: $TESTS_PASSED passed, $TESTS_FAILED failed"
+    if [[ "$TEST_RC" -eq 0 && -n "$TESTS_PASSED" && "$TESTS_PASSED" -ge 1 && "${TESTS_FAILED:-0}" -eq 0 ]]; then
+        pass "Test suite mock: $TESTS_PASSED passed, ${TESTS_FAILED:-0} failed"
     else
-        fail "Test suite mock" "fallos detectados (ver $EVAL_DIR/test-suite-output.txt)"
+        fail "Test suite mock" "exit=$TEST_RC passed=${TESTS_PASSED:-?} failed=${TESTS_FAILED:-?} (ver $EVAL_DIR/test-suite-output.txt)"
     fi
 else
     fail "test-workspace.sh" "no encontrado"
