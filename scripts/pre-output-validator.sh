@@ -94,7 +94,10 @@ else
     # texto deja pasar contenido codificado. Si parece un JSON de hook, fail-closed.
     # Se aplana (tr) para detectar también el JSON multilínea: grep trabaja por líneas.
     FLAT_INPUT=$(printf '%s' "$RAW_INPUT" | tr '\n\r' '  ')
-    if printf '%s' "$FLAT_INPUT" | grep -qE '^[[:space:]]*\{.*"tool_name"'; then
+    # También se considera JSON de hook si empieza por «{» y lleva cualquier escape \uXXXX: la
+    # clave puede venir solo escapada ("\u0074ool_name") y jq la leería igual (revisión r4).
+    if printf '%s' "$FLAT_INPUT" | grep -qE '^[[:space:]]*\{.*"tool_name"' \
+       || { printf '%s' "$FLAT_INPUT" | grep -qE '^[[:space:]]*\{' && printf '%s' "$FLAT_INPUT" | grep -qF '\u'; }; then
       # Solo Bash/Write/Edit llevan contenido a evaluar (igual que con jq): el resto pasa.
       # La clave real tiene la comilla sin escapar; dentro de un valor aparece como \"tool_name\".
       # Si el nombre no se puede leer como cadena, fail-closed.

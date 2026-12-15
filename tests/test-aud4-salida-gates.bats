@@ -212,6 +212,20 @@ mk_nojq() {
   [ "$status" -eq 2 ]
 }
 
+@test "AUD4-17 (P2): sin jq, un JSON con solo la clave tool_name escapada y token escapado bloquea (revisión r4)" {
+  mk_nojq
+  # sin ninguna clave "tool_name" literal: jq lee "Bash" y decodifica el token
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< "{\"\\u0074ool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo \\u0041KIA${KEY_BODY}\"}}"
+  [ "$status" -eq 2 ]
+  # mismo caso en varias líneas
+  printf '{\n"\\u0074ool_name":"Bash",\n"tool_input":{"command":"echo \\u0041KIA%s"}}\n' "$KEY_BODY" > "$T/in2.json"
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" < "$T/in2.json"
+  [ "$status" -eq 2 ]
+  # clave literal ausente y valor de herramienta de solo lectura legítimo sin escapes: sigue pasando como texto no-hook
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< "echo hola"
+  [ "$status" -eq 0 ]
+}
+
 @test "AUD4-13 (P2): un test retirado a propósito y declarado no bloquea el runner" {
   mk_repo
   git -C "$R" rm -q tests/test-foo.bats
