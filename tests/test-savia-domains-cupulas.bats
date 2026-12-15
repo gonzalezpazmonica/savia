@@ -274,11 +274,23 @@ assert_rechazado_sin_indices() {
   assert_rechazado_sin_indices
 }
 
-@test "L23: valor de otro tipo (lista, número, N1 entrecomillado con espacio) se rechaza" {
+@test "L23: valor de otro tipo (lista, número) se rechaza" {
   mk_catalog $'confidentiality: [N1]'
   run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
   assert_rechazado_sin_indices
   mk_catalog $'confidentiality: 1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: un --- sangrado dentro de un bloque literal no cierra el frontmatter" {
+  mk_catalog $'confidentiality: N1\nx: |\n  ---\nconfidentiality: N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: N1 entrecomillado con espacio final se rechaza" {
+  mk_catalog $'confidentiality: "N1 "'
   run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
   assert_rechazado_sin_indices
 }
