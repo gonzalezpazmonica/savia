@@ -428,3 +428,43 @@ _seed_old_entry() { # $1 = fichero
   [ "$(calls "$INIT")" -eq 1 ]     # antes de mkdir/cat
   [ "$(calls "$PRUNE")" -eq 2 ]    # al inicio + antes de reescribir STATE.md
 }
+
+# ── r4: ancestros de una base personalizada fuera de la raíz del proyecto ────
+@test "R4: append con LOOP_RUN_LOG_DIR cuyo padre es symlink externo se rechaza" {
+  mkdir -p "$T/outside"; ln -s "$T/outside" "$T/link"
+  run env LOOP_RUN_LOG_DIR="$T/link/child" bash "$RUNLOG" append --skill sk --items 1 --actions 1 --escalations 0 --tokens 1 --outcome DONE
+  [ "$status" -ne 0 ]
+  [ -z "$(find "$T/outside" -mindepth 1 2>/dev/null)" ]
+}
+
+@test "R4: append con ancestro symlink a varios niveles se rechaza" {
+  mkdir -p "$T/outside"; ln -s "$T/outside" "$T/link"
+  run env LOOP_RUN_LOG_DIR="$T/link/a/b/c" bash "$RUNLOG" append --skill sk --items 1 --actions 1 --escalations 0 --tokens 1 --outcome DONE
+  [ "$status" -ne 0 ]
+  [ -z "$(find "$T/outside" -mindepth 1 2>/dev/null)" ]
+}
+
+@test "R4: prune con LOOP_RUN_LOG_DIR cuyo padre es symlink externo no toca el destino" {
+  mkdir -p "$T/outside/child/sk"
+  printf '# h\n\n## 2020-01-01 00:00 UTC — sk — DONE\n- outcome: DONE\n' > "$T/outside/child/sk/run-log.md"
+  before="$(cat "$T/outside/child/sk/run-log.md")"
+  ln -s "$T/outside" "$T/link"
+  run env LOOP_RUN_LOG_DIR="$T/link/child" bash "$RUNLOG" prune --skill sk --days 1
+  [ "$status" -ne 0 ]
+  [ "$(cat "$T/outside/child/sk/run-log.md")" = "$before" ]
+}
+
+@test "R4: LOOP_RUN_LOG_DIR relativo con ancestro symlink se rechaza" {
+  mkdir -p "$T/outside"; ln -s "$T/outside" "$T/link"
+  cd "$T"
+  run env LOOP_RUN_LOG_DIR="link/child" bash "$RUNLOG" append --skill sk --items 1 --actions 1 --escalations 0 --tokens 1 --outcome DONE
+  [ "$status" -ne 0 ]
+  [ -z "$(find "$T/outside" -mindepth 1 2>/dev/null)" ]
+}
+
+@test "R4: base externa sin symlinks sigue funcionando" {
+  mkdir -p "$T/real"
+  run env LOOP_RUN_LOG_DIR="$T/real/child" bash "$RUNLOG" append --skill sk --items 1 --actions 1 --escalations 0 --tokens 1 --outcome DONE
+  [ "$status" -eq 0 ]
+  [ -f "$T/real/child/sk/run-log.md" ]
+}

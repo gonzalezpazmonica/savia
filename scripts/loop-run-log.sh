@@ -19,7 +19,8 @@ while [[ "$LOOP_RUN_LOG_DIR" == */ && "$LOOP_RUN_LOG_DIR" != "/" ]]; do LOOP_RUN
 # Guard único de escritura (rediseño r3 aud4). Idéntico en loop-run-log.sh,
 # loop-state-init.sh y loop-state-prune.sh (un test lo verifica). Rechaza, con exit 1,
 # un symlink en la base (con o sin barra final), en cada ancestro de la base dentro
-# de la raíz del proyecto (p. ej. output/), en el directorio de la skill y en el
+# de la raíz del proyecto (p. ej. output/) o, si la base es externa, hasta «/»,
+# en el directorio de la skill y en el
 # fichero destino. Todo punto que cree, escriba o trunque estado pasa por aquí.
 loop_guard_write() {
   local base="$1" skill="$2" fname="$3" root="$4" p
@@ -27,11 +28,21 @@ loop_guard_write() {
   for p in "$base" "$base/$skill" "$base/$skill/$fname"; do
     if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
   done
+  [[ "$base" == /* ]] || base="$PWD/$base"
   p="$base"
-  while [[ "$p" == "$root"/* ]]; do
-    p="$(dirname "$p")"
-    if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
-  done
+  if [[ "$base" == "$root"/* ]]; then
+    # Base dentro del proyecto: ancestros hasta la raíz (la raíz puede colgar de un symlink legítimo).
+    while [[ "$p" == "$root"/* ]]; do
+      p="$(dirname "$p")"
+      if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+    done
+  else
+    # Base personalizada fuera del proyecto: todos los ancestros hasta «/».
+    while [[ "$p" != "/" && "$p" != "." ]]; do
+      p="$(dirname "$p")"
+      if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+    done
+  fi
 }
 
 usage() {
