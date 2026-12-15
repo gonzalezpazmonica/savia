@@ -14,7 +14,7 @@ setup() {
   Q="$ROOT/$SCRIPT"
   W="${BATS_TEST_TMPDIR:-${TMPDIR:-/tmp}}"
   BIN="$W/bin"; AZBIN="$W/azbin"; LOG="$W/log"; mkdir -p "$BIN" "$AZBIN" "$LOG"
-  for t in bash jq date cat base64 tr dirname python3 sed grep sort find head cut mkdir; do
+  for t in bash jq date cat base64 tr dirname python3 sed grep sort find head cut mkdir openssl; do
     p="$(command -v "$t")" && ln -sf "$p" "$BIN/$t"
   done
   # az doble: registra argv y entorno; las respuestas salen de ficheros que fija cada test.
@@ -67,13 +67,21 @@ teardown() { cd /; }
 
 # PATH acotado solo para el script bajo prueba (bats necesita el suyo).
 run_q() { run env PATH="${TPATH:-$BIN:$AZBIN}" "$BASH_BIN" "$Q" "$@"; }
-# Escritura confirmada (Rule 3): la persona aprueba con scripts/ado-approve.sh (TTY); aquí se simula
-# creando la aprobación que ese script deja tras el «si» (el flujo real con pty está en test-aud2).
+# Escritura confirmada (Rule 3): la persona aprueba con scripts/ado-approve.sh (firma con su
+# passphrase). Aquí el test hace de persona: genera su clave y firma el pending con ella; el flujo
+# con TTY real está en test-aud2-integraciones-pm.bats.
 run_upd() {
-  local op="az boards work-item update project=$1 id=$2 $3=$4" tok
-  tok="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])' "$op")"
-  mkdir -p "$LOG/appr"; printf '%s' "$op" > "$LOG/appr/ok-$tok"
-  AZDEVOPS_APPROVAL_DIR="$LOG/appr" run_q update "$@"
+  local ad="$LOG/appr" kd="$LOG/approver" tok
+  export AZDEVOPS_APPROVAL_DIR="$ad" AZDEVOPS_APPROVER_DIR="$kd"
+  if [[ ! -f "$kd/pub.pem" ]]; then
+    mkdir -p "$kd"
+    ADO_PP=pp openssl genpkey -algorithm ed25519 -aes-256-cbc -pass env:ADO_PP -out "$kd/key.pem" 2>/dev/null
+    ADO_PP=pp openssl pkey -in "$kd/key.pem" -passin env:ADO_PP -pubout -out "$kd/pub.pem" 2>/dev/null
+  fi
+  run_q update "$@"                      # crea el pending (y falla)
+  tok="$(ls "$ad" | sed -n 's/^pending-//p' | head -1)"
+  ADO_PP=pp openssl pkeyutl -sign -inkey "$kd/key.pem" -passin env:ADO_PP -rawin -in "$ad/pending-$tok" -out "$ad/ok-$tok.sig" 2>/dev/null
+  run_q update "$@"
 }
 
 @test "items: el WIQL enviado filtra por iteración (Rule 2) con proyecto y equipo sustituidos" {

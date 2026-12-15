@@ -1,33 +1,49 @@
 #!/usr/bin/env bash
 # ado-confirm.sh — puerta de confirmación para escrituras en Azure DevOps (Rule 3).
 # Uso: ado_confirm_gate "<operación en una línea>"  (return 0 = aprobada, 1 = falta aprobación)
-# Flujo: la puerta NO imprime ningún secreto que autorice la escritura. Registra la operación
-# pendiente y pide a la persona que ejecute `bash scripts/ado-approve.sh <id>` en SU terminal.
-# Ese script exige un TTY de control (/dev/tty), muestra la operación y pide teclear «si»;
-# solo entonces crea la aprobación, de un solo uso y con caducidad (ADO_APPROVAL_TTL, 900 s).
-# Un proceso sin terminal (agente, CI, pipe) no puede aprobar.
-# LÍMITE CONOCIDO: el agente corre con el mismo usuario del sistema y podría escribir el fichero
-# de aprobación a mano; la puerta lo impide por la vía normal, no frente a un agente hostil.
+# Modelo: la aprobación es una FIRMA Ed25519 de (operación + nonce) hecha con una clave privada
+# cifrada con una passphrase que solo conoce la persona (ado-approve.sh --init, en un TTY).
+# La puerta solo guarda la clave pública: sin la passphrase no se puede fabricar una aprobación,
+# ni con un PTY simulado ni escribiendo ficheros. El nonce se renueva por operación pendiente y la
+# aprobación se consume (un solo uso, caduca en ADO_APPROVAL_TTL, 900 s): no es reutilizable.
+# Sin clave pública registrada, ninguna escritura puede aprobarse (falla cerrado).
+# LÍMITE CONOCIDO: un agente con el mismo usuario podría sustituir la clave pública por la suya;
+# esto exige que la persona custodie ~/.savia/ado-approver (o AZDEVOPS_APPROVER_DIR) fuera del agente.
 # Los campos de la operación se unen con espacios: dos operaciones con espacios en la ruta pueden colisionar.
 
 ado_approval_dir() { printf '%s' "${AZDEVOPS_APPROVAL_DIR:-${HOME:-/tmp}/.savia/ado-approvals}"; }
+ado_approver_dir() { printf '%s' "${AZDEVOPS_APPROVER_DIR:-${HOME:-/tmp}/.savia/ado-approver}"; }
 
 ado_confirm_token() {
   python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])' "$1"
 }
 
-# Consume la aprobación ok-<id>: 0 si existe, es reciente y coincide con la operación; siempre la borra.
-ado_approval_consume() {
-  python3 - "$1" "$2" "${ADO_APPROVAL_TTL:-900}" <<'PY'
-import os, sys, time
-path, op, ttl = sys.argv[1], sys.argv[2], int(sys.argv[3])
+# Consume la aprobación: 0 solo si existen pending (op+nonce) y ok (firma), es reciente y la firma
+# sobre "op\nnonce" verifica con la clave pública. Siempre borra ok y pending.
+ado_approval_consume() {  # <dir> <id> <op>
+  python3 - "$1" "$2" "$3" "${ADO_APPROVAL_TTL:-900}" "$(ado_approver_dir)/pub.pem" <<'PY'
+import os, subprocess, sys, tempfile, time
+d, ident, op, ttl, pub = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
+pend, sig = f"{d}/pending-{ident}", f"{d}/ok-{ident}.sig"
+ok = False
 try:
-    fresh = time.time() - os.stat(path).st_mtime <= ttl
-    same = open(path, encoding="utf-8").read() == op
-    os.unlink(path)
-except OSError:
-    sys.exit(1)
-sys.exit(0 if fresh and same else 1)
+    if os.path.isfile(sig) and os.path.isfile(pend) and os.path.isfile(pub):
+        fresh = time.time() - os.stat(sig).st_mtime <= ttl
+        lines = open(pend, encoding="utf-8").read().split("\n")
+        if fresh and lines[0] == op and len(lines) >= 2 and lines[1]:
+            with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as f:
+                f.write(op + "\n" + lines[1]); msg = f.name
+            try:
+                r = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", pub, "-rawin",
+                                    "-in", msg, "-sigfile", sig], capture_output=True)
+                ok = r.returncode == 0
+            finally:
+                os.unlink(msg)
+finally:
+    for p in (sig, pend):
+        try: os.unlink(p)
+        except OSError: pass
+sys.exit(0 if ok else 1)
 PY
 }
 
@@ -36,13 +52,13 @@ ado_confirm_gate() {
   tok="$(ado_confirm_token "$op")" || { echo "Error: no se pudo calcular el identificador de la operación" >&2; return 1; }
   [[ -n "$tok" ]] || return 1
   dir="$(ado_approval_dir)"
-  ado_approval_consume "$dir/ok-$tok" "$op" && return 0
-  mkdir -p "$dir" && printf '%s' "$op" > "$dir/pending-$tok" 2>/dev/null
+  ado_approval_consume "$dir" "$tok" "$op" && return 0
+  mkdir -p "$dir" && printf '%s\n%s' "$op" "$(python3 -c 'import secrets;print(secrets.token_hex(16))')" > "$dir/pending-$tok" 2>/dev/null
   {
     echo "CONFIRMACIÓN REQUERIDA (Rule 3): escritura en Azure DevOps no ejecutada."
     echo "Operación: $op"
-    echo "La persona debe aprobarla en su terminal: bash scripts/ado-approve.sh $tok"
-    echo "y después relanzar esta misma orden."
+    echo "La persona debe aprobarla en su terminal (con su passphrase): bash scripts/ado-approve.sh $tok"
+    echo "(primera vez: bash scripts/ado-approve.sh --init). Después relanzar esta misma orden."
   } >&2
   return 1
 }
