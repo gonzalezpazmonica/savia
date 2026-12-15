@@ -56,7 +56,19 @@ case "$FORMAT" in
 esac
 
 # Collect all deps.yaml files under root.
-mapfile -t DEPS_FILES < <(find "$ROOT" -mindepth 2 -maxdepth 2 -name 'deps.yaml' 2>/dev/null | sort)
+FIND_ERR=$(mktemp)
+FIND_OUT=$(find "$ROOT" -mindepth 2 -maxdepth 2 -name 'deps.yaml' 2>"$FIND_ERR") && FIND_RC=0 || FIND_RC=$?
+if (( FIND_RC != 0 )); then
+  echo "ERROR: cannot fully scan root $ROOT (find rc=$FIND_RC): $(head -3 "$FIND_ERR")" >&2
+  rm -f "$FIND_ERR"
+  exit 1
+fi
+rm -f "$FIND_ERR"
+if [[ -n "$FIND_OUT" ]]; then
+  mapfile -t DEPS_FILES < <(printf '%s\n' "$FIND_OUT" | sort)
+else
+  DEPS_FILES=()
+fi
 N_FILES=${#DEPS_FILES[@]}
 
 # Arrays to collect nodes (projects) and edges (from → to via type:deliverable).

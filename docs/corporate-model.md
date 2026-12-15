@@ -102,10 +102,17 @@ criterio activo en la instancia, el orden de precedencia es:
   "issued_by": "<entidad emisora>",
   "engagement_scope": "<proyecto|cliente|departamento>",
   "issued_at": "ISO8601",
-  "signature": "<firma criptografica>",
+  "signature": "<HMAC-SHA256 hex del JSON canonico sin signature, clave CORPORATE_TRUST_KEY_FILE>",
   "entries": ["CRIT-C001", "CRIT-C002"]
 }
 ```
+
+### Aprovisionar la clave y firmar una tarjeta
+
+- La validacion exige una clave de confianza en `~/.savia/corporate-trust.key` (o la ruta de `CORPORATE_TRUST_KEY_FILE`). Sin ella `corporate-body-validate.sh` devuelve `NO_TRUST_KEY` y `corporate-adopt.sh` rechaza toda tarjeta.
+- Crear la clave una vez, fuera del repo y con permisos 600: `umask 077; openssl rand -hex 32 > ~/.savia/corporate-trust.key`.
+- Firmar una tarjeta: no hay emisor en `scripts/`. La formula de referencia (JSON canonico con claves ordenadas y separadores `,` `:`, sin `signature`, HMAC-SHA256 hex) esta implementada en `tests/helpers/corporate_sign_card.py <tarjeta.json> <fichero-clave>`.
+- HMAC es simetrico: autentica a quien posee la clave, no es una firma de terceros. Quien emite y quien valida comparten la clave; no sirve como prueba ante una tercera parte.
 
 ## 6. Related
 

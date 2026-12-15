@@ -48,8 +48,27 @@ verify_index() {
   echo "index=${index_name}|entries=$entries|branch=main"
 }
 
+# Compacta un índice: deja la última versión de cada clave (separador TAB),
+# conserva cabeceras y orden de primera aparición. Informa "removed N".
 compact_index() {
-  echo "ℹ️  Index compaction via branch isolation (on-read deduplication)"
+  local repo_dir="${1:?}" index_name="${2:-profiles}"
+  local idx_path=".savia-index/${index_name}.idx"
+  local content; content=$(do_read "$repo_dir" "main" "$idx_path") \
+    || { echo "INDEX_NOT_FOUND: $index_name" >&2; return 1; }
+  local compacted removed
+  compacted=$(printf '%s\n' "$content" | awk -F'\t' '
+    /^#/ || NF < 2 { if (!($0 in seen)) { order[++n] = $0; seen[$0] = 1; plain[$0] = 1 } next }
+    { if (!($1 in last)) order[++n] = "\001" $1; last[$1] = $0 }
+    END { for (i = 1; i <= n; i++) { k = order[i]; if (substr(k, 1, 1) == "\001") print last[substr(k, 2)]; else print k } }')
+  local before after
+  before=$(printf '%s\n' "$content" | grep -c . || true)
+  after=$(printf '%s\n' "$compacted" | grep -c . || true)
+  removed=$(( before - after ))
+  if (( removed > 0 )); then
+    do_write "$repo_dir" "main" "$idx_path" "$compacted" "[index: compact] $index_name" \
+      || { echo "compact: no se pudo escribir $index_name" >&2; return 1; }
+  fi
+  echo "index=${index_name} removed ${removed} entries"
 }
 
 case "${1:-help}" in
@@ -58,7 +77,7 @@ case "${1:-help}" in
   update) update_entry "${2:?}" "${3:?}" "${4:?}" "${@:5}" ;;
   remove) remove_entry "${2:?}" "${3:?}" "${4:?}" ;;
   verify) verify_index "${2:?}" "${3:-profiles}" ;;
-  compact) compact_index "${2:-profiles}" ;;
+  compact) compact_index "${2:?}" "${3:-profiles}" ;;
   help|*) cat <<EOF
 Git Persistence Engine — Savia Index (Branch-Isolated)
 Usage: savia-index.sh <command> <repo_dir> [args]

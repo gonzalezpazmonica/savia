@@ -6,8 +6,8 @@
 # SQLite by default (zero-config); Postgres is opt-in via SPEC_DB_BACKEND
 # and requires an admin URL plus a template database.
 #
-# The orchestrator invokes `init` inside spawn_worker's subshell and
-# `eval`s the output to export DATABASE_URL into the worker. Workers read
+# The orchestrator invokes `init` inside spawn_worker's subshell and parses
+# the `DATABASE_URL=` line as data (never eval'd) to export it. Workers read
 # $DATABASE_URL per 12-factor; they never know they are sandboxed.
 #
 # Hard safety boundaries (autonomous-safety.md):

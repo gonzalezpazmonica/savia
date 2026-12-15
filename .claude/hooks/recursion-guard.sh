@@ -72,6 +72,30 @@ main() {
     fi
   fi
 
+  # Tope de profundidad (auditoría 2026-12-11): a partir de SAVIA_LOOP_MAX_DEPTH (3) no se lanzan más
+  # Agent/Task, aunque la entrada no nombre ningún bucle. Profundidad ilegible = tope alcanzado.
+  # Sin jq (revisión r1, P2-3) el nombre de la herramienta se saca con una regex sobre el JSON crudo:
+  # una dependencia ausente no puede desactivar el tope.
+  local tool_name="" depth="${SAVIA_LOOP_CONTEXT##*:}" max_depth="${SAVIA_LOOP_MAX_DEPTH:-3}"
+  [[ "$max_depth" =~ ^[0-9]+$ ]] || max_depth=3
+  [[ "$SAVIA_LOOP_CONTEXT" == *:* ]] || depth=1
+  if [[ "$trimmed" == \{* ]]; then
+    if command -v jq &>/dev/null; then
+      tool_name=$(jq -r '.tool_name // .name // empty' <<<"$trimmed" 2>/dev/null || true)
+    elif grep -qE '"(tool_name|name)"[[:space:]]*:[[:space:]]*"(Agent|Task)"' <<<"$trimmed"; then
+      tool_name="Agent"
+    fi
+  fi
+  case "$tool_name" in
+    Agent|Task)
+      if [[ ! "$depth" =~ ^[0-9]+$ ]] || (( depth >= max_depth )); then
+        printf 'BLOCKED [recursion-guard]: profundidad de bucle máxima alcanzada (%s, tope %s).\n' "$SAVIA_LOOP_CONTEXT" "$max_depth"
+        printf '  No se pueden lanzar más subagentes (%s) desde este nivel; escala al padre (Handback, SE-332).\n' "$tool_name"
+        exit 2
+      fi
+      ;;
+  esac
+
   local detected_loop
   if ! detected_loop="$(_detect_loop "$tool_input")"; then
     exit 0
