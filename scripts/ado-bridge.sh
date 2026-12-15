@@ -112,11 +112,11 @@ resolve_config || exit 1
 case "${1:-}" in
   get)       shift; ado_get "$@" ;;
   post|patch)
-    # Rule 3: escrituras exigen confirmación ligada a la operación concreta (verbo, ruta, cuerpo).
+    # Rule 3: escrituras exigen confirmación ligada a la operación concreta (organización, verbo, ruta, cuerpo).
     # shellcheck source=lib/ado-confirm.sh
     source "$SCRIPT_DIR/lib/ado-confirm.sh"
     verb="$1"; shift
-    ado_confirm_gate "ado-bridge $verb ${1:-} ${2:-}" || exit 3
+    ado_confirm_gate "ado-bridge org=${ADO_ORG} $verb ${1:-} ${2:-}" || exit 3
     "ado_$verb" "$@" ;;
   wiql)      shift; ado_wiql "$@" ;;
   workitems) shift; ado_get_workitems "$@" ;;

@@ -216,6 +216,29 @@ pending_id() { ls "$W/appr" | sed -n 's/^pending-//p' | head -1; }
   [ -s "$W/curl.args" ]
 }
 
+@test "confirmación: ado-bridge aprobado para la organización A no se repite contra la B" {
+  setup_approver
+  wr env AZURE_DEVOPS_EXT_PAT=x bash "$S/ado-bridge.sh" post "p/_apis/wit/workitems" '{"a":1}'
+  [[ "$output" == *"https://dev.azure.example/o"* ]]
+  run approve_pty "$(pending_id)" "$PP"
+  [ "$status" -eq 0 ]
+  : > "$W/curl.args"
+  wr env AZURE_DEVOPS_EXT_PAT=x AZURE_DEVOPS_ORG_URL="https://dev.azure.example/otra" bash "$S/ado-bridge.sh" post "p/_apis/wit/workitems" '{"a":1}'
+  [ "$status" -ne 0 ]
+  [ ! -s "$W/curl.args" ]
+}
+
+@test "confirmación: update aprobado para la organización A no se repite contra la B" {
+  setup_approver
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  [[ "$output" == *"https://dev.azure.example/o"* ]]
+  run approve_pty "$(pending_id)" "$PP"
+  [ "$status" -eq 0 ]
+  wr env AZURE_DEVOPS_ORG_URL="https://dev.azure.example/otra" bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
 @test "confirmación: ado-bridge wiql (lectura) no necesita token" {
   run_q env AZURE_DEVOPS_EXT_PAT=x bash "$ROOT/scripts/ado-bridge.sh" wiql Demo "SELECT [System.Id] FROM WorkItems WHERE [System.IterationPath] = 'a'"
   [ "$status" -eq 0 ]

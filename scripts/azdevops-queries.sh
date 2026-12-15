@@ -235,7 +235,7 @@ update_workitem() {
   # Rule 3: escribir en Azure DevOps exige confirmación de la persona, ligada a esta operación.
   # shellcheck source=lib/ado-confirm.sh
   source "$(dirname "${BASH_SOURCE[0]}")/lib/ado-confirm.sh"
-  ado_confirm_gate "az boards work-item update project=$project id=$item_id $field=$value" || return 3
+  ado_confirm_gate "az boards work-item update org=${ORG_URL%/} project=$project id=$item_id $field=$value" || return 3
   configure_az "$project"
 
   log "Actualizando item $item_id: $field = $value"
