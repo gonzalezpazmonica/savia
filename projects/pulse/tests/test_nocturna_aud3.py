@@ -168,3 +168,34 @@ class H8CierreInterrumpido(NocturnaBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class R3PeticionesPorConfiguracion(NocturnaBase):
+    """Revisión 3 (Codex, P2 bloqueante): un verde de otra configuración no borra el aviso rojo no resuelto."""
+    ENV_REL = dict(ENV, PULSE_NOCTURNA_RAMA="release")
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch("pulse.store.now", return_value=T0)  # las fixtures son de marzo: que no caduquen con el reloj real
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _noct(self):
+        return [i for i in self.ids_en_fichero() if i.startswith("nocturna-")]
+
+    def test_verde_de_otra_rama_conserva_el_aviso_rojo_de_la_anterior(self):
+        self.rojo()
+        (rojo,) = self._noct()
+        self.paso(respuesta(corrida(horas(2), "success", headBranch="release")), env=self.ENV_REL)
+        self.assertEqual(self._noct(), [rojo])
+
+    def test_rojo_de_otra_rama_no_sustituye_al_de_la_primera(self):
+        self.rojo()
+        self.paso(respuesta(corrida(horas(5), headBranch="release")), env=self.ENV_REL)
+        a, b = self._noct()
+        self.assertNotEqual(a, b)
+
+    def test_el_verde_de_la_misma_configuracion_si_retira_su_aviso(self):
+        self.rojo()
+        self.verde(dias=1)
+        self.assertEqual(self._noct(), [])

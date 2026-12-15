@@ -157,7 +157,15 @@ def estado(evs, config=None):
     return {"racha": racha, "ultimo": ultimo, "rojo_dia": rojo_dia, "cierre_pendiente": pendiente, "del_dia": hoy}
 
 
-def _peticion(ahora, dia, resultado, racha, conclusion, motivo, url, revision=0):
+def _es_de(p, cid):
+    """La petición nocturna es de esta configuración, o es anterior al campo (sin sufijo: no se sabe de cuál era)."""
+    i = p["id"]
+    if not i.startswith(PREFIJO):
+        return False
+    return "_" not in i or re.match(r"^nocturna-\d{8}_%s(-\d+)?$" % cid[:8], i) is not None
+
+
+def _peticion(ahora, dia, resultado, racha, conclusion, motivo, url, revision=0, cid=""):
     enlace = " Lo que falla está en: %s." % url if URL_OK.match(url or "") else ""
     sig = "mañana te lo vuelvo a decir con la noche %d" % (racha + 1)
     if resultado == "no_consultable":
@@ -189,7 +197,7 @@ def _peticion(ahora, dia, resultado, racha, conclusion, motivo, url, revision=0)
         no_contestas = "Sigue en rojo y %s." % sig
         accion = "Abre la ejecución, mira qué prueba falla y decide si se arregla o se aparta con motivo."
     # revisión estable: un cambio de resultado el mismo día es otra petición (no se da por entregada la anterior)
-    return {"id": PREFIJO + dia.replace("-", "") + ("-%d" % revision if revision else ""), "fuente": "AVISO_RUN", "nivel": "N4", "critica": False,
+    return {"id": PREFIJO + dia.replace("-", "") + "_" + cid[:8] + ("-%d" % revision if revision else ""), "fuente": "AVISO_RUN", "nivel": "N4", "critica": False,
             "desde": store.fmt(ahora), "que": que[:300],
             "por_que_ahora": ("Pasada diaria de hoy. " + accion)[:300],
             "si_no_contestas": no_contestas[:300],
@@ -234,11 +242,11 @@ def comprobar(root, ahora=None, env=None, runner=None):
         u = prev["ultimo"]
         repetida = (u is not None and all(u.get(k) == v for k, v in campos.items())
                     and not (resultado == "verde" and prev["racha"] > 0))
-        actuales = [p for p in events._peticiones_vigentes(root) if not p["id"].startswith(PREFIJO)]
+        actuales = [p for p in events._peticiones_vigentes(root) if not _es_de(p, cid)]
         # revisión: posición del evento que representa este resultado entre los del día
         revision = max(0, prev["del_dia"] - 1) if repetida else (prev["del_dia"] if prev["ultimo"] and prev["ultimo"]["dia"] == dia else 0)
         nuevas = [] if resultado == "verde" else [_peticion(
-            ahora, dia, resultado, racha, conclusion, motivo, (ult or {}).get("url"), revision)]
+            ahora, dia, resultado, racha, conclusion, motivo, (ult or {}).get("url"), revision, cid)]
         events._check_peticiones(actuales + nuevas)
         ev = None
         pendiente = prev["cierre_pendiente"]
