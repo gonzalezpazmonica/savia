@@ -20,8 +20,11 @@ set -uo pipefail
 #   bash scripts/exit-package-generate.sh --help
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/path-contain.sh
+source "$ROOT/scripts/lib/path-contain.sh"
 DEFAULT_DEST="$ROOT/output/exit-packages"
 DEST=""
+INCLUDE_OPERATIONAL=0
 
 die() { echo "ERROR: $*" >&2; exit 2; }
 warn() { echo "WARN:  $*" >&2; }
@@ -161,7 +164,12 @@ generate_kg() {
 
   info "Exporting knowledge graph"
 
-  if [[ -f "$ROOT/output/knowledge-graph.db" ]]; then
+  # El grafo contiene datos de personas y N3 sin clasificar: solo se exporta
+  # con --include-operational (decisión explícita de la operadora).
+  if [[ "$INCLUDE_OPERATIONAL" -ne 1 ]]; then
+    warn "Knowledge graph not exported by default (use --include-operational)"
+    echo "# Knowledge graph not exported: it is unclassified (personal data / N3). Regenerate with --include-operational to include it." > "$dir/README.md"
+  elif [[ -f "$ROOT/output/knowledge-graph.db" ]]; then
     # Try kg-export.sh first
     if [[ -x "$ROOT/scripts/kg-export.sh" ]]; then
       bash "$ROOT/scripts/kg-export.sh" export --mode best 2>/dev/null || true
@@ -295,7 +303,7 @@ KPIHEADER
   fi
 
   # Any rate-limiting or usage logs
-  if [[ -f "$ROOT/output/usage-log.jsonl" ]]; then
+  if [[ "$INCLUDE_OPERATIONAL" -eq 1 && -f "$ROOT/output/usage-log.jsonl" ]]; then
     cp "$ROOT/output/usage-log.jsonl" "$dir/usage-log.jsonl"
   fi
 
@@ -316,7 +324,7 @@ generate_provenance() {
 
 > Generated: $(date -Iseconds)
 > Engagement: $engagement
-> Workspace: $ROOT
+> Workspace: (ruta omitida)
 
 ## Agents catalog (what agents were available)
 
@@ -335,13 +343,13 @@ HEREDOC
   fi
 
   # Agent run log
-  if [[ -d "$ROOT/output/agent-runs" ]]; then
+  if [[ "$INCLUDE_OPERATIONAL" -eq 1 && -d "$ROOT/output/agent-runs" ]]; then
     mkdir -p "$dir/agent-runs"
     cp -r "$ROOT/output/agent-runs"/* "$dir/agent-runs/" 2>/dev/null || true
   fi
 
   # Session registry
-  if [[ -f "$ROOT/output/session-registry.jsonl" ]]; then
+  if [[ "$INCLUDE_OPERATIONAL" -eq 1 && -f "$ROOT/output/session-registry.jsonl" ]]; then
     cp "$ROOT/output/session-registry.jsonl" "$dir/session-registry.jsonl"
   fi
 
@@ -349,7 +357,7 @@ HEREDOC
   echo "## File map" >> "$dir/PROVENANCE.md"
   echo "" >> "$dir/PROVENANCE.md"
   echo '```' >> "$dir/PROVENANCE.md"
-  echo "This package was generated from workspace: $ROOT" >> "$dir/PROVENANCE.md"
+  echo "This package was generated from a Savia workspace (path omitted)" >> "$dir/PROVENANCE.md"
   echo "Branch: $(git -C "$ROOT" branch --show-current 2>/dev/null || echo 'unknown')" >> "$dir/PROVENANCE.md"
   echo "HEAD:   $(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo 'unknown')" >> "$dir/PROVENANCE.md"
   echo '```' >> "$dir/PROVENANCE.md"
@@ -414,6 +422,26 @@ generate_manifest() {
     sha256sum "$f" | sed "s|$pkg/||"
   done > "$pkg/MANIFEST.sha256"
   ok "Manifest generated ($(wc -l < "$pkg/MANIFEST.sha256") files)"
+}
+
+# ── Sanitization (fail-closed) ─────────────────────────────────────────────────
+
+# Returns 1 if a secret pattern is present; redacts personal home paths.
+sanitize_package() {
+  local pkg="$1"
+  local secret_re='(gh[pousr]_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIV''ATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10,})'
+  # 05-qa/tests son .bats versionados del repo (fixtures deliberadas de detección
+  # de secretos, ya cubiertas por el escáner del repo); no son fuentes operativas.
+  local hits
+  hits=$(find "$pkg" -path "$pkg/05-qa/tests" -prune -o -type f -print0 2>/dev/null | xargs -0 -r grep -alE "$secret_re" 2>/dev/null)
+  if [[ -n "$hits" ]]; then
+    echo "$hits" | sed 's/^/  [SECRET] /' >&2
+    return 1
+  fi
+  grep -rIlE '/(home|Users)/[A-Za-z0-9._-]+' "$pkg" 2>/dev/null | while IFS= read -r f; do
+    sed -i -E 's#/(home|Users)/[A-Za-z0-9._-]+#/\1/<redacted>#g' "$f"
+  done
+  return 0
 }
 
 # ── Validate subcommand ───────────────────────────────────────────────────────
@@ -483,6 +511,7 @@ cmd_generate() {
     case "$1" in
       --engagement) engagement="$2"; shift 2 ;;
       --dest) dest="$2"; shift 2 ;;
+      --include-operational) INCLUDE_OPERATIONAL=1; shift ;;
       *) shift ;;
     esac
   done
@@ -517,6 +546,12 @@ cmd_generate() {
   generate_kpi "$engagement" "$pkg"
   generate_provenance "$engagement" "$pkg"
   generate_index "$engagement" "$pkg"
+  sanitize_package "$pkg" || {
+    if safe_rm_rf "$(dirname -- "$pkg")" "$pkg"; then
+      die "secret detected in export sources; package removed"
+    fi
+    die "secret detected in export sources; package NOT removed (delete $pkg manually)"
+  }
   generate_manifest "$pkg"
 
   local t1
