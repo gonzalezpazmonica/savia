@@ -59,10 +59,22 @@ audit_one() {
   local f="$1"
   local name
   name=$(basename "$f")
-  local score
-  # Auditor emits JSON with "total": N field.
-  score=$(bash "$AUDITOR" "$f" 2>/dev/null | grep -oE '"total":[[:space:]]*[0-9]+' | grep -oE '[0-9]+' | head -1)
-  score="${score:-0}"
+  local score out rc
+  # Auditor emits JSON with "total": N field. Un fallo del auditor (exit != 0)
+  # o una salida sin total numérico NO es un score bajo: es un fallo del barrido.
+  # exit 1 del auditor = «no certificado» (resultado válido con JSON); >= 2, fallo.
+  out=$(bash "$AUDITOR" "$f" 2>/dev/null)
+  rc=$?
+  if [[ "$rc" -gt 1 ]]; then
+    echo "$name (auditor exit $rc)" > "$WORK/$name.fail"
+    score=0
+  else
+    score=$(printf '%s\n' "$out" | grep -oE '"total":[[:space:]]*[0-9]+' | grep -oE '[0-9]+' | head -1)
+    if [[ -z "$score" ]]; then
+      echo "$name (sin total numérico)" > "$WORK/$name.fail"
+      score=0
+    fi
+  fi
   echo "$score|$name" > "$WORK/$name.score"
 }
 
@@ -159,6 +171,21 @@ fi
 if [[ "$QUIET" -eq 0 ]]; then
   echo "audit-all-bats: total=$total compliant=$at_or_above ($compliant_pct%) avg=$avg"
   echo "  report: ${REPORT#$REPO_ROOT/}"
+fi
+
+# Fallo cerrado: un barrido sin ficheros o con algún auditor roto no es éxito.
+if [[ "$total" -eq 0 ]]; then
+  echo "ERROR: audit-all-bats: sin ficheros .bats en $TESTS_DIR (empty)" >&2
+  exit 1
+fi
+failed=0
+for ff in "$WORK"/*.fail; do
+  [[ -f "$ff" ]] || continue
+  failed=$((failed+1))
+  echo "ERROR: audit-all-bats: auditor falló en $(cat "$ff")" >&2
+done
+if [[ "$failed" -gt 0 ]]; then
+  exit 1
 fi
 
 exit 0
