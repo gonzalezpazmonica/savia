@@ -13,11 +13,10 @@ CACHE_DIR="${CONTEXT_CACHE_DIR:-${ROOT}/.claude/context-cache}"
 SNAPSHOT="${CACHE_DIR}/last-session.json"
 TTL_HOURS=24
 
-mkdir -p "$CACHE_DIR" 2>/dev/null || true
-
-# ── Check snapshot age ──
+# ── Check snapshot age + validity ──
 is_fresh() {
-  [ -f "$SNAPSHOT" ] || return 1
+  [ -s "$SNAPSHOT" ] || return 1
+  python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert isinstance(d,dict) and d.get('timestamp') and d.get('branch')" "$SNAPSHOT" 2>/dev/null || return 1
   local now file_time age_hours
   now=$(date +%s)
   file_time=$(date -r "$SNAPSHOT" +%s 2>/dev/null || stat -c %Y "$SNAPSHOT" 2>/dev/null || echo 0)
@@ -36,7 +35,13 @@ do_save() {
   local last_commits
   last_commits=$(git -C "$ROOT" log --oneline -5 2>/dev/null | sed 's/"/\\"/g' | tr '\n' '|' | sed 's/|$//')
 
-  cat > "$SNAPSHOT" <<EOJSON
+  if ! mkdir -p "$CACHE_DIR"; then
+    echo "Snapshot NOT saved: cannot create $CACHE_DIR" >&2
+    return 1
+  fi
+  local tmp
+  tmp=$(mktemp "${CACHE_DIR}/.last-session.XXXXXX") || { echo "Snapshot NOT saved: cannot write in $CACHE_DIR" >&2; return 1; }
+  if ! cat > "$tmp" <<EOJSON
 {
   "timestamp": "$(date -Iseconds)",
   "branch": "${branch}",
@@ -47,6 +52,12 @@ do_save() {
   "context_window": ${SAVIA_CONTEXT_WINDOW:-128000}
 }
 EOJSON
+  then
+    command rm "$tmp" 2>/dev/null; echo "Snapshot NOT saved: write failed" >&2; return 1
+  fi
+  if ! mv -f "$tmp" "$SNAPSHOT"; then
+    command rm "$tmp" 2>/dev/null; echo "Snapshot NOT saved: rename failed" >&2; return 1
+  fi
   echo "Snapshot saved: $SNAPSHOT"
 }
 
@@ -75,7 +86,7 @@ do_status() {
 }
 
 case "${1:-status}" in
-  save) do_save ;;
+  save) do_save || exit 1 ;;
   load) do_load ;;
   status) do_status ;;
   *) echo "Usage: $0 save|load|status" >&2; exit 1 ;;

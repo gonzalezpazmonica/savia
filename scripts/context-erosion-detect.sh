@@ -32,7 +32,7 @@ Usage:
   context-erosion-detect.sh --snapshot-dir PATH    # compare snapshots
   context-erosion-detect.sh --report               # show last report
 
-Exit: 0 = no erosion, 1 = erosion detected
+Exit: 0 = no erosion, 1 = erosion detected, 2 = unknown (error / <2 snapshots)
 USAGE
   exit 0
 }
@@ -103,8 +103,8 @@ detect_erosion() {
   local threshold_pct="$2"
   local window_days="$3"
 
-  if [[ ! -f "$file" ]]; then
-    echo "{\"error\":\"no snapshots for $file\"}"
+  if [[ ! -d "$file" ]]; then
+    echo "{\"error\":\"not a snapshot directory: $file\"}"
     return 1
   fi
 
@@ -181,14 +181,28 @@ print(json.dumps(output, indent=2, ensure_ascii=False))
 PY
 }
 
+# Ejecuta detect_erosion y fija EROSION_COUNT. Fail-closed: cualquier error de
+# lectura/análisis/validación es resultado desconocido (exit 2), nunca "0 erosiones".
+run_detection() {
+  local dir="$1"
+  if ! detect_erosion "$dir" "$EROSION_THRESHOLD_PCT" "$EROSION_MAX_WINDOW" > "$report_file"; then
+    echo "EROSION UNKNOWN: cannot evaluate $dir" >&2
+    cat "$report_file" >&2
+    exit 2
+  fi
+  if ! EROSION_COUNT=$(python3 -c "import sys, json; d=json.load(open(sys.argv[1])); print(int(d['erosions_detected']))" "$report_file" 2>/dev/null); then
+    echo "EROSION UNKNOWN: invalid report $report_file" >&2
+    exit 2
+  fi
+}
+
 # ── Single file monitoring ─────────────────────────────────────────────────────
 
 if [[ -n "$TARGET_FILE" ]]; then
   mkdir -p "$REPORT_DIR"
   capture_snapshot "$TARGET_FILE" "$snapshot_file"
-  detect_erosion "$REPORT_DIR" "$EROSION_THRESHOLD_PCT" "$EROSION_MAX_WINDOW" > "$report_file"
-
-  erosion_count=$(python3 -c "import sys; import json; d=json.load(open(sys.argv[1])); print(d.get('erosions_detected',0))" "$report_file" 2>/dev/null || echo 0)
+  run_detection "$REPORT_DIR"
+  erosion_count="$EROSION_COUNT"
 
   if [[ "$erosion_count" -gt 0 ]]; then
     echo "EROSION DETECTED: $erosion_count volume losses exceeding ${EROSION_THRESHOLD_PCT}%"
@@ -204,9 +218,8 @@ fi
 # ── Snapshot directory comparison ──────────────────────────────────────────────
 
 if [[ -n "$SNAPSHOT_DIR" ]]; then
-  detect_erosion "$SNAPSHOT_DIR" "$EROSION_THRESHOLD_PCT" "$EROSION_MAX_WINDOW" > "$report_file"
-
-  erosion_count=$(python3 -c "import sys; import json; d=json.load(open(sys.argv[1])); print(d.get('erosions_detected',0))" "$report_file" 2>/dev/null || echo 0)
+  run_detection "$SNAPSHOT_DIR"
+  erosion_count="$EROSION_COUNT"
 
   if [[ "$erosion_count" -gt 0 ]]; then
     echo "EROSION DETECTED: $erosion_count instances"
