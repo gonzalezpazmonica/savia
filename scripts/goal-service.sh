@@ -11,7 +11,7 @@
 #   goal-service.sh <session> get
 #   goal-service.sh <session> admit-round <id> <rev>
 #
-# Exit codes: 0 OK | 3 version-conflict | 4 not-found | 5 invalid-request
+# Exit codes: 0 OK | 3 version-conflict | 4 not-found | 5 invalid-request | 6 corrupt-state
 set -uo pipefail
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"

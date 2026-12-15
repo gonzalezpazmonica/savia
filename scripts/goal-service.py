@@ -19,7 +19,7 @@ Uso:
   goal-service.py <session> get
   goal-service.py <session> admit-round <id> <revision>   # atribuye un turno admitido
 
-Exit codes: 0 OK, 3 version-conflict, 4 not-found, 5 invalid-request.
+Exit codes: 0 OK, 3 version-conflict, 4 not-found, 5 invalid-request, 6 corrupt-state.
 """
 
 import argparse
@@ -39,15 +39,28 @@ def state_path(session: str) -> str:
     return os.path.join(STATE_ROOT, f"{session}.json")
 
 
+class CorruptState(Exception):
+    """Almacén ilegible o con forma inválida: nunca se trata como «sin goal»."""
+
+
 def load(session: str) -> dict:
     path = state_path(session)
-    if not os.path.exists(path):
+    if not os.path.lexists(path):
         return {"goals": [], "next_id": 1}
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
-    except (OSError, json.JSONDecodeError):
-        return {"goals": [], "next_id": 1}
+            state = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise CorruptState(f"almacén ilegible: {path}: {exc.__class__.__name__}") from exc
+    if (
+        not isinstance(state, dict)
+        or not isinstance(state.get("goals"), list)
+        or not all(isinstance(g, dict) for g in state["goals"])
+        or not isinstance(state.get("next_id"), int)
+        or isinstance(state.get("next_id"), bool)
+    ):
+        raise CorruptState(f"almacén con forma inválida: {path}")
+    return state
 
 
 def save(session: str, state: dict) -> None:
@@ -96,7 +109,10 @@ def main() -> int:
     if op not in ALLOWED_OPS and op != "get" and op != "admit-round":
         return fail(5, f"operación no permitida: {op}")
 
-    state = load(session)
+    try:
+        state = load(session)
+    except CorruptState as exc:
+        return fail(6, str(exc))
     now = int(time.time() * 1000)
 
     if op == "create":

@@ -82,6 +82,16 @@ _fake_root() { # $1 = contenido de goal-service.sh (vacío = sin servicio)
   [ "$status" -eq 0 ]
 }
 
+@test "P1-2 r3: --goal con almacén real corrupto no pasa el gate" {
+  _budget $'daily_token_cap: 100\ntokens_used_today: 5'
+  FAKE="$T/root"; mkdir -p "$FAKE/scripts"
+  cp "$BUDGET" "$ROOT/scripts/goal-service.sh" "$ROOT/scripts/goal-service.py" "$FAKE/scripts/"
+  export GOAL_STATE_ROOT="$T/goals"; mkdir -p "$GOAL_STATE_ROOT"
+  printf '{"goals": [ truncado' > "$GOAL_STATE_ROOT/sess.json"
+  run bash "$FAKE/scripts/loop-budget-check.sh" --skill s --goal sess
+  [ "$status" -ne 0 ]
+}
+
 # ── P1-3: skill traversal ────────────────────────────────────────────────────
 @test "P1-3: loop-state-init rechaza --skill con .." {
   _fake_state_root

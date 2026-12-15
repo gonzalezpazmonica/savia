@@ -333,14 +333,14 @@ assert d['next_id'] == 2 and len(d['goals']) == 1
   [ ! -e "$GOAL_STATE_ROOT/g24.json.tmp" ]
 }
 
-@test "estado corrupto se trata como vacío en lugar de romper" {
+@test "estado corrupto falla cerrado (código 6) y no se sobrescribe (revisión r3 aud4)" {
   mkdir -p "$GOAL_STATE_ROOT"
   echo '{no es json' > "$GOAL_STATE_ROOT/g25.json"
   run _gs g25 get
-  [ "$status" -eq 0 ]
-  [ "$(_f "$output" "['goal']")" = "None" ]
+  [ "$status" -eq 6 ]
   run _gs g25 create --objective x
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 6 ]
+  [ "$(cat "$GOAL_STATE_ROOT/g25.json")" = '{no es json' ]
 }
 
 @test "wrapper: id y revisión sin pasar (faltan) se leen como 0 y dan not-found" {
@@ -391,4 +391,30 @@ assert d['next_id'] == 2 and len(d['goals']) == 1
   [ "$status" -eq 0 ]
   [ "$(_f "$output" "['goal']['blocked_reason']")" = "None" ]
   [ "$(_f "$output" "['goal']['phase']")" = "complete" ]
+}
+
+@test "S4.R3: almacén JSON corrupto → get falla con código 6, no 'sin goal'" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  printf '{"goals": [ truncado' > "$GOAL_STATE_ROOT/corr.json"
+  run bash "$SERVICE" corr get
+  [[ $status -eq 6 ]]
+  [[ "$output" =~ '"ok": false' ]]
+}
+
+@test "S4.R3b: almacén corrupto → create no lo sobrescribe" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  printf 'basura' > "$GOAL_STATE_ROOT/corr2.json"
+  run bash "$SERVICE" corr2 create --objective "x"
+  [[ $status -eq 6 ]]
+  [[ "$(cat "$GOAL_STATE_ROOT/corr2.json")" == "basura" ]]
+}
+
+@test "S4.R3c: JSON válido con forma inválida → código 6" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  printf '[]' > "$GOAL_STATE_ROOT/corr3.json"
+  run bash "$SERVICE" corr3 get
+  [[ $status -eq 6 ]]
+  printf '{"goals": "x", "next_id": 1}' > "$GOAL_STATE_ROOT/corr4.json"
+  run bash "$SERVICE" corr4 get
+  [[ $status -eq 6 ]]
 }
