@@ -27,7 +27,9 @@ is_fresh() {
 # ── Save snapshot ──
 do_save() {
   local branch project sprint
-  branch=$(git -C "$ROOT" branch --show-current 2>/dev/null || echo "unknown")
+  # En HEAD desacoplado --show-current devuelve "" con rc 0: is_fresh exige rama.
+  branch=$(git -C "$ROOT" branch --show-current 2>/dev/null)
+  [ -n "$branch" ] || branch="detached"
   project=$(basename "$(grep -l 'CLAUDE.md' "$ROOT"/projects/*/CLAUDE.md 2>/dev/null | head -1 | xargs dirname 2>/dev/null)" 2>/dev/null || echo "none")
   sprint=$(date +%Y-S%V)
 
