@@ -158,3 +158,45 @@ mk_nojq() {
   run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" < "$T/in.json"
   [ "$status" -eq 2 ]
 }
+
+# ── Tercera ronda (revisora independiente r1) ────────────────────────────────
+
+@test "AUD4-11 (P2): sin jq, un JSON de hook de una herramienta de solo lectura no se bloquea" {
+  mk_nojq
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< '{"tool_name":"Read","tool_input":{"file_path":"/tmp/x"}}'
+  [ "$status" -eq 0 ]
+  printf '{\n  "tool_name": "Grep",\n  "tool_input": {"pattern": "x"}\n}\n' > "$T/in.json"
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" < "$T/in.json"
+  [ "$status" -eq 0 ]
+}
+
+@test "AUD4-12 (P2): sin jq, Bash/Write/Edit siguen bloqueando y un nombre ilegible también" {
+  mk_nojq
+  local n
+  for n in Bash Write Edit; do
+    run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< "{\"tool_name\":\"$n\",\"tool_input\":{}}"
+    [ "$status" -eq 2 ]
+  done
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< '{"tool_name":{"x":1},"tool_input":{}}'
+  [ "$status" -eq 2 ]
+  # un "tool_name":"Read" metido dentro del comando (comillas escapadas) no engaña
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< '{"tool_name":"Bash","tool_input":{"command":"echo \"tool_name\":\"Read\""}}'
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD4-13 (P2): un test retirado a propósito y declarado no bloquea el runner" {
+  mk_repo
+  git -C "$R" rm -q tests/test-foo.bats
+  git -C "$R" commit -q -m del
+  run env -u SAVIA_PRE_PUSH_BATS_ACTIVE REPO_ROOT="$R" SAVIA_RETIRED_TESTS="tests/test-foo.bats" bash -c "cd '$R' && bash '$REPO_ROOT/scripts/pre-push-bats-critical.sh'"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"retirado"* ]]
+}
+
+@test "AUD4-14 (P2): declarar otro test como retirado no ampara al que falta" {
+  mk_repo
+  git -C "$R" rm -q tests/test-foo.bats
+  git -C "$R" commit -q -m del
+  run env -u SAVIA_PRE_PUSH_BATS_ACTIVE REPO_ROOT="$R" SAVIA_RETIRED_TESTS="tests/test-otro.bats" bash -c "cd '$R' && bash '$REPO_ROOT/scripts/pre-push-bats-critical.sh'"
+  [ "$status" -eq 1 ]
+}
