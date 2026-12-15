@@ -276,3 +276,38 @@ PY
   [ "$(sha256sum "$SAVIA_KG_DB.bak" | cut -d' ' -f1)" = "$before" ]
   [[ "$output" == *".bak"* ]]
 }
+
+# ── Revisión r2 P1: un export fallido no deja un snapshot previo con datos privados ──
+
+@test "export fallido por KG invalido invalida el snapshot previo (zst, gz y meta)" {
+  mkkg
+  mkdir -p "$W/.savia-kg"
+  echo PRIVATE_N3_CANARY_7F91 > "$W/.savia-kg/graph.db.zst"
+  echo PRIVATE_N3_CANARY_7F91 > "$W/.savia-kg/graph.db.gz"
+  echo '{"sha256":"x"}' > "$W/.savia-kg/meta.json"
+  echo '{"nodes":[]}' > "$SAVIA_KG_DB"
+  run bash "$EXPORT" export --mode fast
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/.savia-kg/graph.db.zst" ]
+  [ ! -e "$W/.savia-kg/graph.db.gz" ]
+  [ ! -e "$W/.savia-kg/meta.json" ]
+}
+
+@test "export fallido por KG inexistente invalida el snapshot previo" {
+  mkkg
+  mkdir -p "$W/.savia-kg"
+  echo PRIVATE_N3_CANARY_7F91 > "$W/.savia-kg/graph.db.zst"
+  mv "$SAVIA_KG_DB" "$BATS_TEST_TMPDIR/kg-moved.db"
+  run bash "$EXPORT" export --mode fast
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/.savia-kg/graph.db.zst" ]
+}
+
+@test "export exitoso no deja un snapshot hermano obsoleto (gz previo)" {
+  mkkg
+  mkdir -p "$W/.savia-kg"
+  echo PRIVATE_N3_CANARY_7F91 > "$W/.savia-kg/graph.db.gz"
+  run bash "$EXPORT" export --mode fast
+  [ "$status" -eq 0 ]
+  [ ! -e "$W/.savia-kg/graph.db.gz" ]
+}
