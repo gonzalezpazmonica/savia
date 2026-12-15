@@ -202,6 +202,16 @@ mk_nojq() {
   [ "$status" -eq 0 ]
 }
 
+@test "AUD4-16 (P2): sin jq, una clave tool_name escapada (\\u0074ool_name) no evade el recuento" {
+  mk_nojq
+  # revisión r3: la clave escapada vale "Bash" para jq; la literal dice Read
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< "{\"tool_name\":\"Read\",\"\\u0074ool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo \\u0041KIA${KEY_BODY}\"}}"
+  [ "$status" -eq 2 ]
+  # variante con un carácter intermedio escapado
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< "{\"tool_nam\\u0065\":\"Bash\",\"tool_name\":\"Read\",\"tool_input\":{\"command\":\"echo ${KEY}\"}}"
+  [ "$status" -eq 2 ]
+}
+
 @test "AUD4-13 (P2): un test retirado a propósito y declarado no bloquea el runner" {
   mk_repo
   git -C "$R" rm -q tests/test-foo.bats

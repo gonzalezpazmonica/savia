@@ -102,7 +102,9 @@ else
       # de una clave "tool_name" (anidada: sin jq no se sabe cuál es la del hook).
       SNIP_NAME=$(printf '%s' "$FLAT_INPUT" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"$/\1/')
       NAME_KEYS=$(printf '%s' "$FLAT_INPUT" | grep -oE '"tool_name"' | grep -c . || true)
-      if [[ "$SNIP_NAME" == *\\* || "$NAME_KEYS" -gt 1 ]]; then
+      # Una clave escapada («tool_name») no se cuenta como literal: cualquier «\u» en la
+      # entrada impide dar por buena la clave y el nombre leídos (jq las decodificaría).
+      if [[ "$SNIP_NAME" == *\\* || "$NAME_KEYS" -gt 1 ]] || printf '%s' "$FLAT_INPUT" | grep -qF '\u'; then
         SNIP_NAME=""
       fi
       case "$SNIP_NAME" in
