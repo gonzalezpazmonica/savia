@@ -85,7 +85,7 @@ mk_repo() {
 }
 
 run_runner() {
-  run env -u SAVIA_PRE_PUSH_BATS_ACTIVE REPO_ROOT="$R" bash -c "cd '$R' && bash '$REPO_ROOT/scripts/pre-push-bats-critical.sh'"
+  run env -u SAVIA_PRE_PUSH_BATS_ACTIVE -u SAVIA_RETIRED_TESTS REPO_ROOT="$R" bash -c "cd '$R' && bash '$REPO_ROOT/scripts/pre-push-bats-critical.sh'"
 }
 
 @test "AUD4-04: un test mapeado eliminado bloquea y no anuncia que pasó" {
@@ -96,6 +96,11 @@ run_runner() {
   [ "$status" -eq 1 ]
   [[ "$output" != *"passed"* ]]
   [[ "$output" == *"test-foo.bats"* ]]
+  # Sin SAVIA_RETIRED_TESTS definida (uso normal): el mensaje y el recuento deben salir,
+  # no un aborto por «variable sin asignar» (set -u) que solo conserva el exit 1.
+  [[ "$output" == *"mapped test missing"* ]]
+  [[ "$output" == *"failed or missing"* ]]
+  [[ "$output" != *"sin asignar"* && "$output" != *"unbound variable"* ]]
 }
 
 @test "AUD4-05: test mapeado que existe y pasa sigue dando exit 0" {
@@ -182,6 +187,19 @@ mk_nojq() {
   # un "tool_name":"Read" metido dentro del comando (comillas escapadas) no engaña
   run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< '{"tool_name":"Bash","tool_input":{"command":"echo \"tool_name\":\"Read\""}}'
   [ "$status" -eq 2 ]
+}
+
+@test "AUD4-15 (P2): sin jq, un tool_name escapado o anidado no deja pasar un Bash con secreto" {
+  mk_nojq
+  # escaped: la clave real va con comillas escapadas (\") dentro de un envoltorio
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< "{\"tool_name\":\"Rea\\u0064\",\"tool_input\":{\"command\":\"echo ${KEY}\"},\"tool_name\":\"Bash\"}"
+  [ "$status" -eq 2 ]
+  # nested: un tool_name "Read" dentro de tool_input precede al real "Bash"
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< "{\"tool_input\":{\"tool_name\":\"Read\",\"command\":\"echo ${KEY}\"},\"tool_name\":\"Bash\"}"
+  [ "$status" -eq 2 ]
+  # el JSON de una herramienta de solo lectura legítima sigue pasando
+  run env PATH="$T/nojq" bash "$REPO_ROOT/scripts/pre-output-validator.sh" <<< '{"tool_name":"Read","tool_input":{"file_path":"/tmp/x"}}'
+  [ "$status" -eq 0 ]
 }
 
 @test "AUD4-13 (P2): un test retirado a propósito y declarado no bloquea el runner" {
