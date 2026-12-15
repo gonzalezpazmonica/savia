@@ -152,6 +152,23 @@ def route_handler(route):
             route.fulfill(status=200, content_type="text/html; charset=utf-8", body=_bridge_page(dest))
             return
         _hops.pop(frame, None)
+        if cur != request.url:
+            # Seguido un 307/308: fulfill entrega la respuesta bajo la URL
+            # original y Chromium no puede mostrar otra. Mismo origen y HTML:
+            # se fija la URL destino con history.replaceState; cualquier otro
+            # caso se bloquea (entregarlo bajo el origen original mezclaría
+            # orígenes).
+            ctype = {str(k).lower(): v for k, v in dict(response.headers).items()}.get("content-type", "")
+            if _origin(cur) != _origin(request.url) or "html" not in str(ctype).lower():
+                raise ValueError("redirección 307/308 no representable en la URL original")
+            dest = urlsplit(cur)
+            rel = dest.path or "/"
+            if dest.query:
+                rel += "?" + dest.query
+            js = json.dumps(rel).replace("<", "\\u003c")
+            body = ("<script>history.replaceState(null,''," + js + ")</script>").encode() + response.body()
+            route.fulfill(response=response, body=body)
+            return
         route.fulfill(response=response)
     except Exception:  # fail-closed: cualquier duda bloquea
         _hops.pop(getattr(route.request, "frame", None), None)

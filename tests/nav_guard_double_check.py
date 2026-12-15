@@ -13,6 +13,7 @@ privado (debe ser 0) y la URL final. Uso: nav_guard_double_check.py <dir-scripts
 import json
 import re
 import sys
+from urllib.parse import urljoin
 
 sys.path.insert(0, sys.argv[1])
 import nav_url_guard as g  # noqa: E402
@@ -26,7 +27,11 @@ NET = {
     PUB1 + "/legit": (302, {"location": PUB2 + "/ok"}, ""),
     PRIV + "/x": (200, {}, "PRIV-REACHED"),
     PUB1 + "/p": (307, {"location": PUB2 + "/q"}, ""),
-    PUB2 + "/q": (200, {}, "GOT"),
+    PUB2 + "/q": (200, {"content-type": "text/html"}, "GOT"),
+    PUB1 + "/ps": (307, {"location": PUB1 + "/qs"}, ""),
+    PUB1 + "/qs": (200, {"content-type": "text/html"}, "SAME"),
+    PUB1 + "/pj": (307, {"location": PUB1 + "/qj"}, ""),
+    PUB1 + "/qj": (200, {"content-type": "application/json"}, "{}"),
     PUB1 + "/pp": (308, {"location": PUB2 + "/pq"}, ""),
     PUB2 + "/pq": (307, {"location": PRIV + "/x"}, ""),
 }
@@ -52,6 +57,9 @@ class Resp:
     def __init__(self, status, headers, body):
         self.status, self.headers, self.body_text = status, headers, body
 
+    def body(self):
+        return self.body_text.encode()
+
 
 class Route:
     def __init__(self, url, method="GET", post_data=None):
@@ -75,11 +83,16 @@ class Route:
 
     def fulfill(self, response=None, status=None, headers=None, body=None, content_type=None, **kw):
         if response is not None:
-            status, headers, body = response.status, response.headers, response.body_text
+            status, headers = response.status, response.headers
+            body = body if body is not None else response.body_text  # como Playwright: body anula el de response
         body = body.decode() if isinstance(body, bytes) else (body or "")
         headers = {str(k).lower(): v for k, v in dict(headers or {}).items()}
         if 300 <= int(status) < 400 and headers.get("location"):
             browser_follow(headers["location"])  # SIN pasar por el handler
+            return
+        m = re.search(r"history\.replaceState\(null,'',(\".*?\")\)", body)
+        if m:  # la página fija la URL destino (mismo origen) antes de renderizar
+            state["url"], state["body"] = urljoin(self.request.url, json.loads(m.group(1))), body
             return
         m = re.search(r"location\.replace\((\".*?\")\)", body)
         if m:  # navegación nueva iniciada por la página: sí se enruta
@@ -111,6 +124,8 @@ for name, start, method, data in (
     ("chain", PUB1 + "/a", "GET", None),
     ("legit", PUB1 + "/legit", "GET", None),
     ("post307", PUB1 + "/p", "POST", "a=1"),
+    ("post307_same", PUB1 + "/ps", "POST", "a=1"),
+    ("post307_json", PUB1 + "/pj", "POST", "a=1"),
     ("post308_priv", PUB1 + "/pp", "POST", "a=1"),
 ):
     connected.clear()

@@ -448,10 +448,22 @@ m.install_route_guard(Ctx())"
   [[ "$output" == *'"case": "legit", "priv": [], "url": "https://93.184.216.35/ok", "body": "OK"'* ]]
 }
 
-@test "doble de Chromium: POST con 307 conserva método y cuerpo hasta el destino público (P2 PR 1811)" {
+@test "doble de Chromium: POST 307 del mismo origen conserva método y cuerpo y termina en la URL destino (P2 PR 1811)" {
   run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"case": "post307", "priv": [], "url": "https://93.184.216.34/p", "body": "GOT", "last": ["POST", "a=1"]'* ]]
+  [[ "$output" == *'"case": "post307_same", "priv": [], "url": "https://93.184.216.34/qs", "body": "<script>'*'SAME", "last": ["POST", "a=1"]'* ]]
+}
+
+@test "doble de Chromium: POST 307 entre orígenes no se entrega bajo la URL original: bloqueado" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "post307", "priv": [], "url": "blocked"'* ]]
+}
+
+@test "doble de Chromium: POST 307 del mismo origen con respuesta no HTML: bloqueado" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "post307_json", "priv": [], "url": "blocked"'* ]]
 }
 
 @test "doble de Chromium: POST 308 -> 307 hacia IP privada no conecta y queda bloqueado" {
