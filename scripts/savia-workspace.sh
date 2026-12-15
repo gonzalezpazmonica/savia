@@ -152,7 +152,14 @@ if [[ "$DRY" == "1" ]]; then
   exit 0
 fi
 
-echo "$BODY" > "$OUT"
+# Nunca escribir a través de un enlace: AGENTS.md -> .gitignore reemplazaría reglas ajenas.
+if [[ -L "$OUT" ]]; then
+  echo "✗ $OUT es un enlace simbólico: no se escribe (retíralo y reintenta)" >&2
+  exit 2
+fi
+OUT_TMP="$(mktemp "$WROOT/.AGENTS.md.XXXXXX")" || { echo "✗ no se pudo crear temporal en $WROOT" >&2; exit 2; }
+echo "$BODY" > "$OUT_TMP" && mv -f -- "$OUT_TMP" "$OUT" \
+  || { rm -f -- "$OUT_TMP"; echo "✗ no se pudo escribir $OUT" >&2; exit 2; }
 echo "✓ composicion: $OUT"
 
 python3 - "$STATE_FILE" "$WROOT" "$PERSIST" <<'PY'
