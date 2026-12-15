@@ -59,18 +59,24 @@ _resolve() {
 }
 
 # Proyectos referenciados: por destino real y, como antes, por referencia textual en la entrada.
+# Solo cuenta un directorio de proyecto existente (ficheros sueltos como projects/README.md y proyectos
+# que aún no existen no son una zona de confianza). Cada proyecto se compara por su ruta REAL, de modo
+# que un proyecto cuyo directorio es un enlace hacia fuera de projects/ también queda protegido.
 declare -A SEEN=()
+RTS=()
 while IFS= read -r t; do
   [[ -n "$t" ]] || continue
   rt=$(_resolve "$t") || _block "no se pudo resolver '$t'."
-  if [[ "$rt" == "$PROJECTS_REAL"/* ]]; then
-    rest="${rt#"$PROJECTS_REAL"/}"; SEEN["${rest%%/*}"]=1
-  fi
+  RTS+=("$rt")
 done <<<"$TARGETS"
 
 for proj_dir in "$PROJECTS_DIR"/*/; do
   [[ -d "$proj_dir" ]] || continue
   pname=$(basename "$proj_dir")
+  preal=$(realpath -m -- "${proj_dir%/}" 2>/dev/null) || _block "no se pudo resolver el proyecto '$pname'."
+  for rt in "${RTS[@]}"; do
+    if [[ "$rt" == "$preal" || "$rt" == "$preal"/* ]]; then SEEN["$pname"]=1; fi
+  done
   if printf '%s' "$HOOK_INPUT" | grep -q "projects/${pname}/" 2>/dev/null; then SEEN["$pname"]=1; fi
 done
 

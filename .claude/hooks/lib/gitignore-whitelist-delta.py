@@ -23,7 +23,11 @@ def main():
         data = json.loads(sys.stdin.read())
     except (ValueError, UnicodeDecodeError):
         return 2
+    if not isinstance(data, dict):
+        return 2
     ti = data.get("tool_input") or {}
+    if not isinstance(ti, dict):
+        return 2
     path = ti.get("file_path") or ti.get("filePath") or ""
     if not isinstance(path, str):
         return 2

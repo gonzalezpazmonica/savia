@@ -47,11 +47,18 @@ else
       exit 2
     }
     HOOK_CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null) || HOOK_CWD=""
+    HOOK_TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null) || HOOK_TOOL=""
   fi
 fi
 
 # No path → nothing to check
+# Una herramienta de escritura sin ruta evaluable no se da por inocua (fail-closed).
 if [[ -z "$INPUT_PATH" ]]; then
+  case "${HOOK_TOOL:-}" in
+    Write|Edit|MultiEdit)
+      echo "BLOCK [SPEC-SE-036 Slice 3]: ${HOOK_TOOL} sin ruta evaluable." >&2
+      exit 2 ;;
+  esac
   exit 0
 fi
 
@@ -69,12 +76,22 @@ _canonical() {
 # Se aplican a componentes completos de la ruta canónica, no a subcadenas (attests/ no es tests/).
 _is_exception() {
   local path="$1"
-  local lower base
-  lower="$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')"
-  base="${lower##*/}"
-  case "/$lower" in
-    */tests/*|*/docs/*) return 0 ;;
-  esac
+  local base rel top d
+  base="$(printf '%s' "${path##*/}" | tr '[:upper:]' '[:lower:]')"
+  # tests/ y docs/ se evalúan relativos a la raíz del repo del destino: un ancestro del workspace
+  # llamado docs o tests (p. ej. ~/docs/repo) no exime. Fuera de un repo no hay carpeta exenta.
+  d="$(dirname "$path")"
+  while [[ ! -d "$d" && "$d" != "/" ]]; do d="$(dirname "$d")"; done
+  top="$(git -C "$d" rev-parse --show-toplevel 2>/dev/null)" || top=""
+  if [[ -n "$top" ]]; then
+    top="$(realpath -m -- "$top" 2>/dev/null)" || top=""
+  fi
+  if [[ -n "$top" && "$path" == "$top"/* ]]; then
+    rel="$(printf '%s' "${path#"$top"/}" | tr '[:upper:]' '[:lower:]')"
+    case "/$rel" in
+      */tests/*|*/docs/*) return 0 ;;
+    esac
+  fi
   case "$base" in
     test-*|*.bats) return 0 ;;
   esac
