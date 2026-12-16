@@ -267,3 +267,99 @@ SH
   [[ "$output" != *'"survival_rate":1'* ]]
   rm -rf "$FSR" "$shim"
 }
+
+# ── Revisión r1 (aud13-fix-survival) ──────────────────────────────────────────
+
+@test "AUD13 r1 P2: ruta con espacio y fix presente sobrevive (sin falso 'eliminado')" {
+  fs_repo
+  echo "repair" > "$FSR/a b.txt"
+  git -C "$FSR" add "a b.txt"
+  git -C "$FSR" commit -q -m "fix: repair con espacio"
+  fs_run --json --days 7
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .fixes_survived <<<"$output")" -eq 1 ]
+  rm -rf "$FSR"
+}
+
+@test "AUD13 r1 P2: ruta no ASCII y fix presente sobrevive" {
+  fs_repo
+  echo "repair" > "$FSR/ñandú.txt"
+  git -C "$FSR" add .
+  git -C "$FSR" commit -q -m "fix: repair no ascii"
+  fs_run --json --days 7
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .fixes_survived <<<"$output")" -eq 1 ]
+  rm -rf "$FSR"
+}
+
+@test "AUD13 r1 P2: ruta con espacio y fix reemplazado a mano sigue contando como eliminado" {
+  fs_repo
+  echo "repair" > "$FSR/a b.txt"
+  git -C "$FSR" add "a b.txt"
+  git -C "$FSR" commit -q -m "fix: repair con espacio"
+  echo "otro" > "$FSR/a b.txt"
+  git -C "$FSR" commit -q -am "chore: reemplaza contenido"
+  fs_run --json --days 7
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .fixes_survived <<<"$output")" -eq 0 ]
+  [ "$(jq -r '.reverted[0].reason' <<<"$output")" = "change no longer present" ]
+  rm -rf "$FSR"
+}
+
+@test "AUD13 r1 P2: lineas triviales (fi) no hacen sobrevivir un fix borrado" {
+  fs_repo
+  printf 'if x; then\n  echo a\nfi\n' > "$FSR/g.sh"
+  git -C "$FSR" add g.sh
+  git -C "$FSR" commit -q -m "chore: base script"
+  printf 'if y; then\n  guard\nfi\n' >> "$FSR/g.sh"
+  git -C "$FSR" commit -q -am "fix: añade guarda"
+  git -C "$FSR" checkout -q HEAD~1 -- g.sh
+  git -C "$FSR" commit -q -am "chore: quita la guarda a mano"
+  fs_run --json --days 7
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .fixes_survived <<<"$output")" -eq 0 ]
+  rm -rf "$FSR"
+}
+
+@test "AUD13 r1 P2: un fix con lineas significativas presentes sobrevive aunque tenga triviales" {
+  fs_repo
+  printf 'if y; then\n  guard\nfi\n' >> "$FSR/f.txt"
+  git -C "$FSR" commit -q -am "fix: añade guarda"
+  fs_run --json --days 7
+  [ "$(jq -r .fixes_survived <<<"$output")" -eq 1 ]
+  rm -rf "$FSR"
+}
+
+@test "AUD13 r1 P2: fallo interno de git show falla cerrado (no da fix presente)" {
+  fs_repo
+  echo repair >> "$FSR/f.txt"
+  git -C "$FSR" commit -q -am "fix: repair"
+  shim="$(mktemp -d)"
+  cat > "$shim/git" <<'SH'
+#!/usr/bin/env bash
+for a in "$@"; do [ "$a" = "show" ] && { echo "fatal: simulated show failure" >&2; exit 128; }; done
+exec /usr/bin/git "$@"
+SH
+  chmod +x "$shim/git"
+  PATH="$shim:$PATH" fs_run --json --days 7
+  [ "$status" -eq 2 ]
+  [[ "$output" != *'"survival_rate":1'* ]]
+  rm -rf "$FSR" "$shim"
+}
+
+@test "AUD13 r1 P2: fallo del programa python falla cerrado (no da fix eliminado)" {
+  fs_repo
+  echo repair >> "$FSR/f.txt"
+  git -C "$FSR" commit -q -am "fix: repair"
+  shim="$(mktemp -d)"
+  cat > "$shim/python3" <<'SH'
+#!/usr/bin/env bash
+for a in "$@"; do case "$a" in *subprocess*) echo "simulated python crash" >&2; exit 3;; esac; done
+exec /usr/bin/python3 "$@"
+SH
+  chmod +x "$shim/python3"
+  PATH="$shim:$PATH" fs_run --json --days 7
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"change no longer present"* ]]
+  rm -rf "$FSR" "$shim"
+}
