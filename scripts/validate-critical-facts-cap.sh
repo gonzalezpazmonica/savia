@@ -28,7 +28,9 @@ done
 # código y de código en línea, también en mitad de línea, y solo si llevan «/» o extensión.
 # Un fallo de awk devuelve distinto de cero: no se confunde con «sin imports».
 _imports_of() {
-  awk '
+  # LC_ALL=C: gawk en un locale UTF-8 rechaza el rango de bytes [\200-\377]
+  # («Invalid collation character»); en C el rango son bytes, también con mawk.
+  LC_ALL=C awk '
     /^[[:space:]]*```/ { fence = !fence; next }
     fence { next }
     {
