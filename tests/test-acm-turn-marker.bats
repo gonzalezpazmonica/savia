@@ -262,3 +262,45 @@ teardown() {
   after=$(find . -maxdepth 2 -type f 2>/dev/null | wc -l)
   [[ "$before" == "$after" ]]
 }
+
+# ── AUD13 (auditoría Codex 2026-12-16): marcador falsificable ───────────
+
+@test "aud13 P1: forged Read of a nonexistent .agent-maps path creates no marker" {
+  local ws="$TEST_DIR/ws"; mkdir -p "$ws"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/fake/projects/alpha/.agent-maps/no-such-file.acm"}}'
+  [ "$status" -eq 0 ]
+  [[ ! -e "$MARKER_DIR/acm-read-alpha" ]]
+}
+
+@test "aud13 P1: Read of a real file outside the workspace creates no marker" {
+  local ws="$TEST_DIR/ws" other="$TEST_DIR/other"
+  mkdir -p "$ws" "$other/projects/alpha/.agent-maps"
+  : > "$other/projects/alpha/.agent-maps/INDEX.acm"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$other/projects/alpha/.agent-maps/INDEX.acm\"}}"
+  [ "$status" -eq 0 ]
+  [[ ! -e "$MARKER_DIR/acm-read-alpha" ]]
+}
+
+@test "aud13 P1: Read of a non-INDEX file in .agent-maps creates no marker" {
+  local ws="$TEST_DIR/ws"; mkdir -p "$ws/projects/alpha/.agent-maps"
+  : > "$ws/projects/alpha/.agent-maps/api.acm"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ws/projects/alpha/.agent-maps/api.acm\"}}"
+  [ "$status" -eq 0 ]
+  [[ ! -e "$MARKER_DIR/acm-read-alpha" ]]
+}
+
+@test "aud13 P1: successful Read of the canonical INDEX.acm creates the marker" {
+  local ws="$TEST_DIR/ws"; mkdir -p "$ws/projects/alpha/.agent-maps"
+  : > "$ws/projects/alpha/.agent-maps/INDEX.acm"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ws/projects/alpha/.agent-maps/INDEX.acm\"}}"
+  [ "$status" -eq 0 ]
+  [[ -f "$MARKER_DIR/acm-read-alpha" ]]
+}
+
+@test "aud13 P1: relative ./ INDEX.acm path is resolved against the workspace" {
+  local ws="$TEST_DIR/ws"; mkdir -p "$ws/projects/alpha/.agent-maps"
+  : > "$ws/projects/alpha/.agent-maps/INDEX.acm"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"./projects/alpha/.agent-maps/INDEX.acm"}}'
+  [ "$status" -eq 0 ]
+  [[ -f "$MARKER_DIR/acm-read-alpha" ]]
+}

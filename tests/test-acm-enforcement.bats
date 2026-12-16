@@ -326,3 +326,53 @@ teardown() {
   [[ "$status" -eq 2 ]]
   [[ "$output" == *".acm-enforce-skip"* ]]
 }
+
+# ── AUD13 (auditoría Codex 2026-12-16): ruta con ./ y entrada no evaluable ──
+
+@test "aud13 P1: ./projects/alpha is classified like projects/alpha (block)" {
+  export SAVIA_ACM_ENFORCE=block
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects/alpha"}}'
+  [[ "$status" -eq 2 ]]
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"./projects/alpha"}}'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 P1: absolute and traversal paths into a project are classified (block)" {
+  export SAVIA_ACM_ENFORCE=block
+  run bash "$SCRIPT" <<< "{\"tool_name\":\"Grep\",\"tool_input\":{\"pattern\":\".*\",\"path\":\"$CLAUDE_PROJECT_DIR/projects/alpha\"}}"
+  [[ "$status" -eq 2 ]]
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"docs/../projects/alpha"}}'
+  [[ "$status" -eq 2 ]]
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects//alpha/"}}'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 P1: ./ path still honours the marker bypass" {
+  export SAVIA_ACM_ENFORCE=block
+  MARKER_DIR="$TMP_DIR/savia-turn-$CLAUDE_TURN_ID"
+  mkdir -p "$MARKER_DIR"; : > "$MARKER_DIR/acm-read-alpha"
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"./projects/alpha"}}'
+  [[ "$status" -eq 0 ]]
+}
+
+@test "aud13 P2: malformed JSON is blocked (fail closed)" {
+  run bash "$SCRIPT" <<< "not valid json"
+  [[ "$status" -eq 2 ]]
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 P2: missing jq is blocked (fail closed)" {
+  local bindir="$TMP_DIR/nojq"; mkdir -p "$bindir"
+  for t in bash cat dirname timeout awk sed date mkdir grep realpath readlink printf env; do
+    p=$(command -v "$t") && ln -s "$p" "$bindir/$t"
+  done
+  PATH="$bindir" run "$bindir/bash" "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects/alpha"}}'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 P2: SAVIA_ACM_ENFORCE=off still bypasses malformed input" {
+  export SAVIA_ACM_ENFORCE=off
+  run bash "$SCRIPT" <<< "not valid json"
+  [[ "$status" -eq 0 ]]
+}
