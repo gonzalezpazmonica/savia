@@ -49,9 +49,9 @@ Fijar, como deltas pequeños sobre specs existentes, lo mínimo para que **una**
 
 Además: lanzar, leer por vía estructurada, leer accesibilidad, capturar y enviar entrada son **permisos distintos**, vinculados a identidad, ventana, sesión, nivel, destino local o nube, operación, caducidad y revocación; se revalidan en cada uso y al cambiar de documento o proyecto. La caída del servidor o la pérdida de identidad revoca la autoridad del agente aunque las ventanas humanas sobrevivan. PARA detiene operaciones del agente; cerrar una app con cambios humanos requiere decisión de la persona.
 
-### Divergencia documental a reconciliar al redactar el delta
+### Referencia de seguridad
 
-La copia de diseño privada de la sesión agéntica dice «sin proyecto, con nivel N1»; SE-439 exige **nivel desconocido** con veto a nube. Se toma SE-439 como referencia de seguridad y se reconcilia la copia privada en Labs, sin tocar ahora ninguno de los dos documentos.
+Si algún material de diseño previo describe una ventana «sin proyecto, con nivel N1», prevalece SE-439: nivel **desconocido** con veto a nube. Esta spec no modifica SE-439.
 
 ### Caso de aplicación local: decisión pendiente de la operadora
 
@@ -111,7 +111,7 @@ S1–S3: S/M documental. S4: el coste orientativo de arriba. Sin tocar código h
 
 - Depende de SE-439 (F0/F1 sin construir) y de **SE-446** (canal de aprobación) para cualquier operación de agente.
 - SE-447 y SE-452 constan aplazadas; no se activan.
-- La copia de diseño privada nace en Labs; esta spec es su derivación pública neutra.
+- Esta spec es autónoma: su referencia de seguridad es SE-439.
 
 ## Riesgos
 
