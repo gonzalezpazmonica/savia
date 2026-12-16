@@ -56,3 +56,30 @@ PY
   delta "$BASE/\n!$BASE/open/\n" "$BASE/*\n!$BASE/open/\n"
   [ "$status" -eq 1 ]
 }
+
+# --- Ronda 1 de revisión (P1 y P2) ---
+
+@test "escape P1: espacio escapado al final de la excepcion bloquea" {
+  delta "$BASE/\n!$BASE/foo\\\\ \n" "$BASE/*\n!$BASE/foo\\\\ \n"
+  [ "$status" -eq 1 ]
+}
+
+@test "escape P2: corchete escapado dentro de una clase bloquea" {
+  delta "$BASE/\n!$BASE/[\\\\]]z/\n" "$BASE/*\n!$BASE/[\\\\]]z/\n"
+  [ "$status" -eq 1 ]
+}
+
+@test "salida de check-ignore: ruta con espacio se compara entera, no por trozos" {
+  # A (foo bar) deja de estar ignorada; B (foo baz) y C (q bar) siguen ignoradas y aportan
+  # los trozos "projects/foo" y "bar/dato.txt": partiendo por espacios, A parecería seguir ignorada.
+  local ant="$BASE/*\n"
+  ant+="!$BASE/foo\\\\ bar/\n$BASE/foo\\\\ bar/\n"
+  ant+="!$BASE/foo\\\\ baz/\n$BASE/foo\\\\ baz/\n"
+  ant+="!$BASE/q\\\\ bar/\n$BASE/q\\\\ bar/\n"
+  local res="$BASE/*\n"
+  res+="!$BASE/foo\\\\ bar/\n"
+  res+="!$BASE/foo\\\\ baz/\n$BASE/foo\\\\ baz/\n"
+  res+="!$BASE/q\\\\ bar/\n$BASE/q\\\\ bar/\n"
+  delta "$ant" "$res"
+  [ "$status" -eq 1 ]
+}
