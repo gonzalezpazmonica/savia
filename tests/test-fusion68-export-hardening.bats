@@ -34,7 +34,7 @@ EOF
   printf -- '---\nconfidentiality: N1\n---\nfuera\n' > "$T/ext/v/a.md"
   ln -s "$T/ext" "$T/real/lnk"
   run python3 -I "$REPO/scripts/vaults-export-copy.py" "$T/real/lnk/v" a.md "$T/o/a.md" 5
-  [ "$status" -eq 4 ]
+  [ "$status" -eq 5 ]
   [ ! -e "$T/o/a.md" ]
   run python3 -I "$REPO/scripts/vaults-export-copy.py" "$T/real/dir/v" a.md "$T/o/a.md" 5
   [ "$status" -eq 0 ]
@@ -107,6 +107,9 @@ EOF
   ln -s "$T/ext" "$T/r/lnk"
   printf 'vaults:\n  v2:\n    path: lnk/v\n    max_confidentiality: N2\n' >> "$T/r/config/vaults.yaml"
   run bash "$T/r/scripts/vaults-export.sh" --vault v2 --output "$T/out"
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/out/.vault-manifest.yaml" ]
+  [[ "$output" != *"Export Complete"* ]]
   ! grep -rq "SECRETO-FUERA" "$T/out" 2>/dev/null
   [ ! -e "$T/out/a.md" ]
 }
@@ -148,6 +151,9 @@ EOF
   mv "$T/r" "$T/real/r"
   ln -s "$T/real" "$T/viaenlace"
   run bash "$T/viaenlace/r/scripts/vaults-export.sh" --vault v1 --output "$T/out"
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/out/.vault-manifest.yaml" ]
+  [[ "$output" != *"Export Complete"* ]]
   [ ! -e "$T/out/ok.md" ]
 }
 

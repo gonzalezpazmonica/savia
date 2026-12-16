@@ -5,7 +5,8 @@ Uso: vaults-export-copy.py <raiz_cupula> <ruta_relativa> <destino> <rango_max>
 Abre cada componente con O_NOFOLLOW desde un descriptor de la raíz, comprueba que el
 resultado es un fichero regular (fstat sobre el mismo descriptor), lee UNA vez los bytes,
 decide el nivel sobre esos bytes y escribe esos mismos bytes. Salidas:
-  0 exportado · 3 filtrado por nivel (nivel en stdout) · 4 enlace/no regular/ilegible.
+  0 exportado · 3 filtrado por nivel (nivel en stdout) · 4 enlace/no regular/ilegible
+  · 5 raíz o ancestro enlazado/ilegible (el wrapper debe abortar, no filtrar).
 """
 import os
 import re
@@ -13,6 +14,10 @@ import stat
 import sys
 
 RANKS = {"N1": 1, "N2": 2, "N3": 3, "N4": 4, "N4b": 5}
+
+
+class RootError(OSError):
+    pass
 
 
 def read_nofollow(root, rel):
@@ -33,6 +38,9 @@ def read_nofollow(root, rel):
             nxt = os.open(part, flags_dir, dir_fd=fd)
             os.close(fd)
             fd = nxt
+    except OSError as exc:
+        os.close(fd)
+        raise RootError(str(exc)) from exc
     except BaseException:
         os.close(fd)
         raise
@@ -70,6 +78,8 @@ def main():
     root, rel, dest, max_rank = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
     try:
         data = read_nofollow(root, rel)
+    except RootError:
+        return 5
     except OSError:
         return 4
     level = frontmatter_level(data)
