@@ -323,8 +323,7 @@ print(json.dumps({'tool_name':'Task','tool_input':{'subagent_type':'block-agent'
   [ "$result" -eq 0 ]
 }
 
-# H8, H9 y H11 requieren aplicar docs/evidence/pr1818-preflight-fail-closed.patch
-# (hook = núcleo de gobernanza: la corrección va como .patch, la aplica la operadora).
+# H8, H9 y H11: el hook falla cerrado ante salida no JSON, vacía o sin verdict.
 # Árbol temporal (BATS_TEST_TMPDIR, se limpia solo) con el hook real y un
 # estimador sustituido por el script bash recibido en $1.
 _hook_con_estimador() {
