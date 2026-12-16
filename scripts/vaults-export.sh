@@ -71,6 +71,15 @@ fi
 EXPORTED=0
 FILTERED=0
 
+# La raíz y todos sus ancestros deben ser directorios reales: un enlace haría que find
+# devolviese una lista vacía con rc=0 y se emitiría manifiesto y "Export Complete".
+root_rc=0
+python3 -I "$ROOT/scripts/vaults-export-copy.py" --check-root "$VAULT_PATH" 2>/dev/null || root_rc=$?
+if [[ "$root_rc" -ne 0 ]]; then
+  echo "ERROR: la raíz de la cúpula o un ancestro es un enlace simbólico o ilegible (rc=$root_rc); export abortado" >&2
+  exit 1
+fi
+
 mkdir -p "$OUTPUT_DIR"
 
 # Enumeración a fichero: si find falla a mitad, el export falla cerrado.

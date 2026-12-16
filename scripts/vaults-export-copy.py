@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """vaults-export-copy.py — copia un .md de una cúpula sin seguir enlaces (sin TOCTOU).
 
-Uso: vaults-export-copy.py <raiz_cupula> <ruta_relativa> <destino> <rango_max>
+Uso: vaults-export-copy.py --check-root <raiz>  (0 ok · 5 raíz/ancestro enlazado)
+     vaults-export-copy.py <raiz_cupula> <ruta_relativa> <destino> <rango_max>
 Abre cada componente con O_NOFOLLOW desde un descriptor de la raíz, comprueba que el
 resultado es un fichero regular (fstat sobre el mismo descriptor), lee UNA vez los bytes,
 decide el nivel sobre esos bytes y escribe esos mismos bytes. Salidas:
@@ -20,18 +21,15 @@ class RootError(OSError):
     pass
 
 
-def read_nofollow(root, rel):
+def open_root(root):
+    """Abre la raíz recorriendo la ruta absoluta desde "/" con O_NOFOLLOW; RootError si falla."""
     flags_dir = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    parts = [p for p in rel.split("/") if p]
-    if not parts or any(p in (".", "..") for p in parts):
-        raise OSError("ruta no válida")
-    # Ni la raíz ni NINGUNO de sus ancestros pueden ser enlaces: se recorre la ruta absoluta
-    # desde "/" componente a componente con O_NOFOLLOW.
+    # Ni la raíz ni NINGUNO de sus ancestros pueden ser enlaces.
     if not os.path.isabs(root):
-        raise OSError("raíz no absoluta")
+        raise RootError("raíz no absoluta")
     root_parts = [p for p in root.split("/") if p]
     if not root_parts or any(p in (".", "..") for p in root_parts):
-        raise OSError("raíz no válida")
+        raise RootError("raíz no válida")
     fd = os.open("/", os.O_RDONLY | os.O_DIRECTORY)
     try:
         for part in root_parts:
@@ -44,6 +42,15 @@ def read_nofollow(root, rel):
     except BaseException:
         os.close(fd)
         raise
+    return fd
+
+
+def read_nofollow(root, rel):
+    flags_dir = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    parts = [p for p in rel.split("/") if p]
+    if not parts or any(p in (".", "..") for p in parts):
+        raise OSError("ruta no válida")
+    fd = open_root(root)
     try:
         for part in parts[:-1]:
             nxt = os.open(part, flags_dir, dir_fd=fd)
@@ -75,6 +82,12 @@ def frontmatter_level(data):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--check-root":
+        try:
+            os.close(open_root(sys.argv[2]))
+        except OSError:
+            return 5
+        return 0
     root, rel, dest, max_rank = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
     try:
         data = read_nofollow(root, rel)

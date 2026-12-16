@@ -198,3 +198,33 @@ EOF
   [ "$status" -ne 0 ]
   ! grep -rq "fuera del repo" "$T/out" 2>/dev/null
 }
+
+# ── Codex fusion77: la propia raíz de la cúpula es un enlace ─────────────────
+@test "vaults-export: raíz de cúpula enlazada a directorio vacío aborta sin manifiesto" {
+  mk_vault_tree
+  mkdir -p "$T/ext/vacio"
+  ln -s "$T/ext/vacio" "$T/r/vlink"
+  printf 'vaults:\n  v3:\n    path: vlink\n    max_confidentiality: N2\n' >> "$T/r/config/vaults.yaml"
+  run bash "$T/r/scripts/vaults-export.sh" --vault v3 --output "$T/out"
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/out/.vault-manifest.yaml" ]
+  [[ "$output" != *"Export Complete"* ]]
+}
+
+@test "vaults-export: raíz de cúpula enlace roto aborta sin manifiesto" {
+  mk_vault_tree
+  ln -s "$T/no-existe" "$T/r/vroto"
+  printf 'vaults:\n  v4:\n    path: vroto\n    max_confidentiality: N2\n' >> "$T/r/config/vaults.yaml"
+  run bash "$T/r/scripts/vaults-export.sh" --vault v4 --output "$T/out"
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/out/.vault-manifest.yaml" ]
+  [[ "$output" != *"Export Complete"* ]]
+}
+
+@test "helper --check-root: real 0, enlazada 5" {
+  mkdir -p "$T/real"; ln -s "$T/real" "$T/lnk"
+  run python3 -I "$REPO/scripts/vaults-export-copy.py" --check-root "$T/real"
+  [ "$status" -eq 0 ]
+  run python3 -I "$REPO/scripts/vaults-export-copy.py" --check-root "$T/lnk"
+  [ "$status" -eq 5 ]
+}
