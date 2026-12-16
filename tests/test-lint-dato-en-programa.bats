@@ -346,3 +346,10 @@ shrinks() { run bash "$REPO/$LINT" --root "$R" --baseline "$(B)" --baseline-shri
   [ "$status" -eq 2 ]
   [[ "$output" == *"mal formada"* ]]
 }
+
+@test "validate-ci-local.sh sigue bajo vigilancia L3: la comprobación de frescura es una entrada conocida, no código invisible" {
+  # La ejecución de la variable $check no puede cambiar de sintaxis para esquivar el lint.
+  run bash "$REPO/$LINT" --root "$REPO" --no-baseline
+  [[ "$output" == *"scripts/validate-ci-local.sh"*"L3-shell-c"* || "$output" == *"L3-shell-c"*"scripts/validate-ci-local.sh"* ]]
+  grep -q $'^L3-shell-c\tscripts/validate-ci-local.sh\t' "$REPO/scripts/lint-dato-en-programa.baseline"
+}

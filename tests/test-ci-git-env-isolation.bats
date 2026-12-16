@@ -229,6 +229,14 @@ art-mal|false|bash regenerar.sh' SAVIA_LOCK_DIRS_FOR_TESTS=' ' SAVIA_AUTHORITY_R
   [[ "$output" == *"motivo (exit 2): awk: error de portabilidad en la linea 7"* ]]
 }
 
+@test "S03k ci: el motivo del FAIL es solo la primera línea de diagnóstico (no vuelca la salida entera al log público)" {
+  mk_repo
+  run env SAVIA_FRESH_CHECKS_FOR_TESTS='art-mal|echo "primera-linea-diag" >&2; echo "SEGUNDA-LINEA-DATO" >&2; exit 2|bash regenerar.sh' SAVIA_LOCK_DIRS_FOR_TESTS=' ' SAVIA_AUTHORITY_REPORT=off bash -c 'cd "$1" && bash "$2"' _ "$FX" "$V"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"motivo (exit 2): primera-linea-diag"* ]]
+  [[ "$output" != *"SEGUNDA-LINEA-DATO"* ]]
+}
+
 @test "S03k ci: --quick omite solo la comprobación sam.py check" {
   mk_repo
   run env SAVIA_FRESH_CHECKS_FOR_TESTS='sam|python3 scripts/sam.py check|x
