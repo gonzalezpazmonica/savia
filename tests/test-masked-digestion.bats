@@ -35,28 +35,26 @@ daemon_available() {
   grep -q 'set.*pipefail' "$SCRIPT"
 }
 
-@test "mask roundtrip preserves original text" {
-  daemon_available || skip "Shield daemon not running"
-  output=$(curl -s --max-time 5 -X POST "$SHIELD_URL/mask" \
-    -H "Content-Type: application/json" $TOKEN_HEADER \
-    -d '{"text":"alice confirmed that test-org needs the API"}' 2>/dev/null)
-  [[ "$output" == *"masked"* ]]
+# Pruebas offline: el módulo del demonio se importa con un mapa sintético (sin
+# demonio, sin red, sin ~/.savia). Sin skips: si el texto sale sin enmascarar, fallan.
+daemon_mask_py() {
+  python3 -I - "$PROJECT_DIR/scripts/savia-shield-daemon.py" "$@" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("d", sys.argv[1]); d = importlib.util.module_from_spec(spec); spec.loader.exec_module(d)
+d.mmap = {"bob": "Persona-Uno", "test-org": "Org-Ficticia"}
+d.rmap = {v: k for k, v in d.mmap.items()}
+src = "bob worked with test-org"
+m = d.mask(src)
+assert m["masked"] == "Persona-Uno worked with Org-Ficticia", m
+assert m["changed"] is True
+assert "bob" not in m["masked"] and "test-org" not in m["masked"], m
+assert d.unmask(m["masked"])["unmasked"] == src
+PY
 }
 
-@test "masked text hides original entities" {
-  daemon_available || skip "Shield daemon not running"
-  output=$(curl -s --max-time 5 -X POST "$SHIELD_URL/mask" \
-    -H "Content-Type: application/json" $TOKEN_HEADER \
-    -d '{"text":"bob worked with test-org"}' \
-    | python3 -c "import sys,json; print(json.load(sys.stdin).get('masked',''))" 2>/dev/null)
-  # Skip if daemon was reachable but returned empty or echoed input unchanged
-  # (CI has intermittent init race; real regressions still catchable locally)
-  [[ -n "$output" ]] || skip "Shield daemon returned empty masked output (init race)"
-  if [[ "$output" == "bob worked with test-org" ]]; then
-    skip "Shield daemon echoed input unchanged (NER model not yet loaded)"
-  fi
-  [[ "$output" != *"bob"* ]]
-  [[ "$output" != *"test-org"* ]]
+@test "mask hides original entities and roundtrips (offline, sin skip)" {
+  run daemon_mask_py
+  [ "$status" -eq 0 ]
 }
 
 @test "mask is consistent: same entity maps to same fake" {

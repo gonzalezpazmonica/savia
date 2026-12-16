@@ -305,7 +305,8 @@ EOF
   anon_file="${OUT_DIR}/anon-names.txt"
   echo "Acme" > "${anon_file}"
   bash "${ANON_SCRIPT}" "${src_dir}" "${OUT_DIR}/anon-named" --anon-list "${anon_file}"
-  ! grep -qi 'AcmeCorporation\|Acme Corporation\|AcmeService' "${OUT_DIR}/anon-named/domain/acme.md" || true
+  run grep -qi 'AcmeCorporation\|Acme Corporation\|AcmeService' "${OUT_DIR}/anon-named/domain/acme.md"
+  [ "$status" -ne 0 ]
   grep -qi '{project}' "${OUT_DIR}/anon-named/domain/acme.md"
 }
 
