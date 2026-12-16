@@ -280,3 +280,34 @@ YAML
   [ "$status" -ne 0 ]
   [[ "$output" == *"nuevo/a.txt"* ]]
 }
+
+@test "bloquea eliminar la política del índice (git rm)" {
+  seed_policy
+  git -C "$REPO" rm -q config/sensitive-paths.yaml
+
+  run commit_staged
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"falla cerrado"* ]]
+}
+
+@test "bloquea renombrar la política (git mv)" {
+  seed_policy
+  git -C "$REPO" mv config/sensitive-paths.yaml config/otro.yaml
+
+  run commit_staged
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"falla cerrado"* ]]
+}
+
+@test "bloquea una política staged vacía" {
+  seed_policy
+  : > "$REPO/config/sensitive-paths.yaml"
+  git -C "$REPO" add config/sensitive-paths.yaml
+
+  run commit_staged
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"falla cerrado"* ]]
+}

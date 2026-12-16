@@ -41,8 +41,12 @@ patterns_of() {
 # reconocible y no debilitar (quitar patrones de nivel o añadir entradas a la allowlist);
 # si es válida y solo amplía, rige la preparada.
 if "${G[@]}" rev-parse -q --verify HEAD >/dev/null 2>&1; then
-  STAGED="$("${G[@]}" show ":$POLICY_PATH" 2>/dev/null)" || STAGED=""
-  if [ -n "$STAGED" ] && [ "$STAGED" != "$POLICY" ]; then
+  if ! STAGED="$("${G[@]}" show ":$POLICY_PATH" 2>/dev/null)"; then
+    echo "SENSIBLE: la política $POLICY_PATH existe en HEAD y falta en el índice (borrada o renombrada); falla cerrado." >&2
+    echo "  Retirar o mover la política lo decide una persona fuera del hook." >&2
+    exit 1
+  fi
+  if [ "$STAGED" != "$POLICY" ]; then
     weak=()
     if ! printf '%s\n' "$STAGED" | grep -q '^levels:'; then
       echo "SENSIBLE: la política $POLICY_PATH preparada no tiene estructura reconocible (levels:/patrones); falla cerrado." >&2
