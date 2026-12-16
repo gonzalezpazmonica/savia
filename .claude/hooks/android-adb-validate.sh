@@ -64,7 +64,7 @@ BLOCKED_PATTERNS=(
 
 for pattern in "${BLOCKED_PATTERNS[@]}"; do
     if grep -qP "$pattern" <<<"$ADB_CMD"; then
-        echo "BLOCKED: Destructive ADB operation: $ADB_CMD" >> "$LOG_FILE" 2>/dev/null || true 2>/dev/null || true
+        echo "BLOCKED: Destructive ADB operation: $ADB_CMD" >> "$LOG_FILE" 2>/dev/null || true
         echo "ADB operation blocked for safety: $pattern" >&2
         exit 2
     fi
