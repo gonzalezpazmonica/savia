@@ -20,7 +20,12 @@ INPUT_PATH=""
 CLI_PATH=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --path) CLI_PATH="${2:-}"; shift 2 ;;
+    --path)
+      if [[ $# -lt 2 ]]; then
+        echo "BLOQUEADO [pat-file-write]: --path exige un valor." >&2
+        exit 2
+      fi
+      CLI_PATH="$2"; shift 2 ;;
     *) shift ;;
   esac
 done

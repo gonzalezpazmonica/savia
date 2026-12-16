@@ -3,8 +3,10 @@ set -uo pipefail
 # block-sensitive-tracking.sh — SE-258 Slice 1
 # Bloquea Write / Edit de rutas declaradas N3+ (el índice de git lo cubre scripts/check-staged-sensitive-paths.sh)
 # Perfil: security
-# aud3: la ruta se resuelve (enlaces, ../, absoluta) a ruta relativa al proyecto antes de comparar con el
-# registro, y la entrada ilegible o la ausencia de jq bloquean (exit 2) en lugar de permitir.
+# aud3: la ruta se normaliza (../, absoluta) y se compara con el registro tanto en su forma lógica
+# (la que escribe el agente, sin seguir enlaces) como en su forma física (enlaces resueltos); basta que
+# una de las dos sea una ruta protegida para bloquear. La entrada ilegible o la ausencia de jq bloquean
+# (exit 2) en lugar de permitir.
 
 LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
 if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
@@ -49,7 +51,8 @@ fi
 
 [ -z "$FILE_PATH" ] && exit 0
 
-# Ruta física relativa a la raíz del proyecto. Fuera del proyecto no hay seguimiento que proteger.
+# Rutas relativas a la raíz del proyecto, en forma lógica (sin seguir enlaces) y física (enlaces
+# resueltos). Fuera del proyecto no hay seguimiento que proteger.
 PROJ=$(realpath -m -- "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null) || PROJ=""
 if [[ -z "$PROJ" ]]; then
   echo "BLOQUEADO [sensitive-tracking]: no se pudo resolver la raíz del proyecto." >&2
@@ -64,43 +67,57 @@ if ! RESOLVED=$(realpath -m -- "$ABS" 2>/dev/null) || [[ -z "$RESOLVED" ]]; then
   echo "BLOQUEADO [sensitive-tracking]: no se pudo resolver la ruta '$FILE_PATH'." >&2
   exit 2
 fi
+if ! LOGICAL=$(realpath -m -s -- "$ABS" 2>/dev/null) || [[ -z "$LOGICAL" ]]; then
+  echo "BLOQUEADO [sensitive-tracking]: no se pudo normalizar la ruta '$FILE_PATH'." >&2
+  exit 2
+fi
+
+CANDIDATES=()
 if [[ "$RESOLVED" == "$PROJ"/* ]]; then
-  REL="${RESOLVED#"$PROJ"/}"
-else
-  exit 0
+  CANDIDATES+=("${RESOLVED#"$PROJ"/}")
 fi
-
-ALLOWLIST_MATCH=0
-while IFS= read -r line; do
-  pattern=$(echo "$line" | sed 's/^[[:space:]]*-[[:space:]]*//' | sed 's/[[:space:]]*$//')
-  [[ -z "$pattern" ]] && continue
-  case "$REL" in
-    $pattern) ALLOWLIST_MATCH=1; break ;;
-  esac
-done < <(sed -n '/^allowlist:/,/^$/p' "$CONFIG" | grep '^[[:space:]]*-[[:space:]]' | sed 's/^[[:space:]]*-[[:space:]]*//' | sed 's/[[:space:]]*$//' | sed 's/^"//; s/"$//' || true)
-
-if [ "$ALLOWLIST_MATCH" -eq 1 ]; then
-  exit 0
+if [[ "$LOGICAL" == "$PROJ"/* ]]; then
+  CANDIDATES+=("${LOGICAL#"$PROJ"/}")
 fi
+# Ninguna forma cae dentro del proyecto: no hay seguimiento que proteger.
+[[ ${#CANDIDATES[@]} -eq 0 ]] && exit 0
+
+ALLOWLIST_PATTERNS=$(sed -n '/^allowlist:/,/^$/p' "$CONFIG" | grep '^[[:space:]]*-[[:space:]]' | sed 's/^[[:space:]]*-[[:space:]]*//' | sed 's/[[:space:]]*$//' | sed 's/^"//; s/"$//' || true)
 
 # Extract patterns from all N-level sections individually to avoid false matches
 # when new keys are added between levels and allowlist sections
-BLOCKED=0
 collect_level_paths() {
   local level="$1"
   sed -n "/^  ${level}:/,/^  [A-Za-z]/p" "$CONFIG" | grep '^[[:space:]]*-[[:space:]]' | sed 's/^[[:space:]]*-[[:space:]]*//' | sed 's/[[:space:]]*$//' | sed 's/^"//; s/"$//'
 }
-
+PROTECTED_PATTERNS=""
 for level in N4 N3 N2; do
+  PROTECTED_PATTERNS+="$(collect_level_paths "$level")"$'\n'
+done
+
+# Una forma de la ruta queda exenta si coincide con la lista de permitidos; bloquea si, sin estar
+# exenta, coincide con una ruta protegida.
+rel_blocked() {
+  local rel="$1" pattern
   while IFS= read -r pattern; do
     [[ -z "$pattern" ]] && continue
-    case "$REL" in
-      $pattern)
-        BLOCKED=1
-        break 2
-        ;;
-    esac
-  done < <(collect_level_paths "$level")
+    # shellcheck disable=SC2254
+    case "$rel" in $pattern) return 1 ;; esac
+  done <<< "$ALLOWLIST_PATTERNS"
+  while IFS= read -r pattern; do
+    [[ -z "$pattern" ]] && continue
+    # shellcheck disable=SC2254
+    case "$rel" in $pattern) return 0 ;; esac
+  done <<< "$PROTECTED_PATTERNS"
+  return 1
+}
+
+BLOCKED=0
+for rel in "${CANDIDATES[@]}"; do
+  if rel_blocked "$rel"; then
+    BLOCKED=1
+    break
+  fi
 done
 
 if [ "$BLOCKED" -eq 1 ]; then
