@@ -331,7 +331,8 @@ _hook_con_estimador() {
   mkdir -p "$FAKE/.claude/hooks" "$FAKE/scripts"
   cp "$REPO_ROOT/.claude/hooks/context-preflight-check.sh" "$FAKE/.claude/hooks/"
   cp "$REPO_ROOT/scripts/savia-env.sh" "$FAKE/scripts/"
-  printf '%s\n' "$1" > "$FAKE/scripts/context-preflight-check.sh"
+  # "__AUSENTE__" = no instalar estimador
+  [ "$1" = "__AUSENTE__" ] || printf '%s\n' "$1" > "$FAKE/scripts/context-preflight-check.sh"
 }
 
 _run_fake() { # $1 = ENFORCE
@@ -351,6 +352,43 @@ _run_fake() { # $1 = ENFORCE
   _hook_con_estimador 'true'
   _run_fake block
   [ "$result" -eq 2 ]
+}
+
+@test "H12 hook falla cerrado con ENFORCE=block si falta el estimador" {
+  _hook_con_estimador '__AUSENTE__'
+  _run_fake block
+  [ "$result" -eq 2 ]
+}
+
+@test "H13 hook con estimador ausente y ENFORCE=warn no bloquea" {
+  _hook_con_estimador '__AUSENTE__'
+  _run_fake warn
+  [ "$result" -eq 0 ]
+}
+
+# PATH sin jq: enlaces solo a las herramientas imprescindibles.
+_run_fake_sin_jq() { # $1 = ENFORCE
+  local input='{"tool_name":"Task","tool_input":{"subagent_type":"x","prompt":"hola"}}'
+  local bin="$BATS_TEST_TMPDIR/bin-sin-jq" t
+  mkdir -p "$bin"
+  for t in bash cat dirname basename env sed grep tr head mkdir pwd readlink; do
+    command -v "$t" >/dev/null 2>&1 && ln -sf "$(command -v "$t")" "$bin/$t"
+  done
+  result=0
+  echo "$input" | PATH="$bin" SAVIA_PREFLIGHT=on SAVIA_BUDGET_ENFORCEMENT="$1" CLAUDE_PROJECT_DIR="$FAKE" \
+    "$bin/bash" "$FAKE/.claude/hooks/context-preflight-check.sh" 2>/dev/null || result=$?
+}
+
+@test "H14 hook falla cerrado con ENFORCE=block si falta jq" {
+  _hook_con_estimador 'echo "{\"verdict\":\"ok\"}"'
+  _run_fake_sin_jq block
+  [ "$result" -eq 2 ]
+}
+
+@test "H15 hook sin jq y ENFORCE=warn no bloquea" {
+  _hook_con_estimador 'echo "{\"verdict\":\"ok\"}"'
+  _run_fake_sin_jq warn
+  [ "$result" -eq 0 ]
 }
 
 @test "H10 hook con salida no JSON y ENFORCE=warn no bloquea" {
