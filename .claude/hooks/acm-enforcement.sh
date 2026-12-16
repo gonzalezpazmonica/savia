@@ -26,7 +26,8 @@ export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 # Ref: docs/propuestas/SE-063-acm-enforcement-pretool-hook.md
 # Related: .opencode/hooks/acm-turn-marker.sh (PostToolUse marker writer)
 
-# set -e omitted intentionally: fail-open on parsing errors to avoid blocking legitimate tools.
+# set -e omitted intentionally (los fallos se tratan de forma explícita).
+# Entrada no evaluable (JSON malformado, jq ausente) = fallo cerrado (exit 2), salvo SAVIA_ACM_ENFORCE=0|off.
 
 # Profile gate
 LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
@@ -46,7 +47,8 @@ LOG_LEVEL="${SAVIA_ACM_LOG_LEVEL:-warn}"
 
 # Require jq for JSON parsing
 if ! command -v jq &>/dev/null; then
-  source "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"; hook_unmeasured_exit acm-enforcement
+  echo "BLOQUEADO: acm-enforcement sin jq no puede evaluar la entrada (instala jq o SAVIA_ACM_ENFORCE=0)." >&2
+  exit 2
 fi
 
 # Read stdin with timeout
@@ -55,6 +57,12 @@ if INPUT=$(timeout 3 cat 2>/dev/null); then
   :
 fi
 [[ -z "$INPUT" ]] && exit 0
+
+# JSON no evaluable: fallo cerrado
+if ! printf '%s' "$INPUT" | jq empty >/dev/null 2>&1; then
+  echo "BLOQUEADO: acm-enforcement recibió JSON malformado; no se puede evaluar." >&2
+  exit 2
+fi
 
 # Parse tool and input
 TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)
@@ -88,11 +96,23 @@ if [[ "$is_wide" == "no" ]]; then
   exit 0
 fi
 
-# Only care about queries targeting a project (not workspace infra)
+# Only care about queries targeting a project (not workspace infra).
+# La ruta se normaliza respecto al workspace (./, //, .., absolutas) antes de clasificarla.
+WS_ROOT=$(realpath -m -- "${CLAUDE_PROJECT_DIR:-$(pwd)}" 2>/dev/null) || exit 0
+REL_PATH=""
+if [[ -n "$PATH_ARG" ]]; then
+  if [[ "$PATH_ARG" == /* ]]; then ABS_PATH=$(realpath -m -- "$PATH_ARG" 2>/dev/null)
+  else ABS_PATH=$(realpath -m -- "$WS_ROOT/$PATH_ARG" 2>/dev/null); fi
+  # Fuera del workspace: no es un proyecto del workspace
+  case "$ABS_PATH" in
+    "$WS_ROOT"/*) REL_PATH="${ABS_PATH#"$WS_ROOT"/}" ;;
+    *) exit 0 ;;
+  esac
+fi
 PROJECT_NAME=""
-case "$PATH_ARG" in
+case "$REL_PATH" in
   projects/*)
-    PROJECT_NAME=$(printf '%s' "$PATH_ARG" | awk -F/ '{print $2}')
+    PROJECT_NAME=$(printf '%s' "$REL_PATH" | awk -F/ '{print $2}')
     ;;
   .claude*|docs*|scripts*|tests*|output*|hooks*|.github*)
     exit 0

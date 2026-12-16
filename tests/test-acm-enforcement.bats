@@ -139,9 +139,9 @@ teardown() {
   [[ "$status" -eq 0 ]]
 }
 
-@test "negative: malformed JSON input returns exit 0 (fail open)" {
+@test "negative: malformed JSON input returns exit 2 (fail closed, AUD13)" {
   run bash "$SCRIPT" <<< "not valid json"
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -eq 2 ]]
 }
 
 @test "negative: missing tool_name exits 0" {
