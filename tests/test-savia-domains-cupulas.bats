@@ -149,3 +149,160 @@ print('ok')"
   [ "$status" -eq 0 ]
   [ "$(find "$TMPD/a/b/vault" -mindepth 2 -name INDEX.md | wc -l)" -eq 34 ]
 }
+
+# ── Clasificación fail-closed del catálogo de entrada (auditoría externa 2026-12-15) ──
+
+mk_catalog() {  # $1 = línea de frontmatter de confidencialidad (vacía = sin ella)
+  {
+    printf -- '---\ntitle: prueba\n'
+    [[ -n "$1" ]] && printf '%s\n' "$1"
+    printf -- '---\n\n| ID | Categoría | Dominio | Temas | Capacidad |\n|---|---|---|---|---|\n'
+    printf '| QQ | Finanzas | Dominio de prueba | dato-confidencial-7f2c | cap |\n'
+  } > "$TMPD/cat.md"
+}
+
+@test "L23: catálogo con confidentiality N3 se rechaza y no genera cúpulas N1" {
+  mk_catalog 'confidentiality: N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"confidentiality"* ]]
+  [ ! -e "$TMPD/vault" ] || [ -z "$(find "$TMPD/vault" -name INDEX.md)" ]
+  run grep -rq 'dato-confidencial-7f2c' "$TMPD/vault"
+  [ "$status" -ne 0 ]
+}
+
+@test "L23: confidentiality duplicada (N1 y luego N3) se rechaza" {
+  mk_catalog $'confidentiality: N1\nconfidentiality: N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"confidentiality"* ]]
+  [ ! -e "$TMPD/vault" ] || [ -z "$(find "$TMPD/vault" -name INDEX.md)" ]
+}
+
+@test "L23: confidentiality duplicada (N3 y luego N1) se rechaza" {
+  mk_catalog $'confidentiality: N3\nconfidentiality: N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+}
+
+@test "L23: confidentiality duplicada con el mismo valor N1 también se rechaza" {
+  mk_catalog $'confidentiality: N1\nconfidentiality: N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+}
+
+@test "L23: clave confidentiality entre comillas dobles duplicada con N3 se rechaza" {
+  mk_catalog $'confidentiality: N1\n"confidentiality": N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+  [ ! -e "$TMPD/vault" ] || [ -z "$(find "$TMPD/vault" -name INDEX.md)" ]
+}
+
+@test "L23: clave confidentiality entre comillas simples duplicada con N3 se rechaza" {
+  mk_catalog $'confidentiality: N1\n\'confidentiality\': N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+}
+
+@test "L23: clave entrecomillada sola con N3 se rechaza" {
+  mk_catalog '"confidentiality": N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+}
+
+@test "L23: clave entrecomillada con N1 es válida y única" {
+  mk_catalog '"confidentiality": N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 0 ]
+}
+
+@test "L23: catálogo sin confidentiality declarada se rechaza (fail-closed)" {
+  mk_catalog ''
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"confidentiality"* ]]
+  [ ! -e "$TMPD/vault" ] || [ -z "$(find "$TMPD/vault" -name INDEX.md)" ]
+}
+
+@test "L23: --check también rechaza un catálogo no N1" {
+  mk_catalog 'confidentiality: N3'
+  run python3 "$GEN" --check --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 2 ]
+}
+
+@test "L23: catálogo con confidentiality N1 explícita genera su cúpula" {
+  mk_catalog 'confidentiality: N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  [ "$status" -eq 0 ]
+  [ "$(find "$TMPD/vault" -mindepth 2 -name INDEX.md | wc -l)" -eq 1 ]
+}
+
+# ── La clasificación se lee como YAML, no con regex (rediseño tras 3 rondas HOLD) ──
+
+assert_rechazado_sin_indices() {
+  [ "$status" -eq 2 ]
+  [ ! -e "$TMPD/vault" ] || [ -z "$(find "$TMPD/vault" -name INDEX.md)" ]
+}
+
+@test "L23: clave duplicada escrita con escape YAML se rechaza" {
+  mk_catalog $'confidentiality: N1\n"confidentialit\\x79": N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: clave duplicada con comillas y valor N3 no genera INDEX.md" {
+  mk_catalog $'confidentiality: N1\n"confidentiality": N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: clave explícita con interrogante duplicada se rechaza" {
+  mk_catalog $'confidentiality: N1\n? confidentiality\n: N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: confidentiality dentro de un bloque literal no cuenta como declaración" {
+  mk_catalog $'meta: |\n  confidentiality: N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: confidentiality anidada en un mapa no cuenta como declaración" {
+  mk_catalog $'meta:\n  confidentiality: N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: valor de otro tipo (lista, número) se rechaza" {
+  mk_catalog $'confidentiality: [N1]'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+  mk_catalog $'confidentiality: 1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: un --- sangrado dentro de un bloque literal no cierra el frontmatter" {
+  mk_catalog $'confidentiality: N1\nx: |\n  ---\nconfidentiality: N3'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: N1 entrecomillado con espacio final se rechaza" {
+  mk_catalog $'confidentiality: "N1 "'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: frontmatter YAML inválido se rechaza" {
+  mk_catalog $'confidentiality: N1\nfoo: [sin cerrar'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
+
+@test "L23: frontmatter cuya raíz no es un mapa se rechaza" {
+  mk_catalog $'- confidentiality: N1'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+}
