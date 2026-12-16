@@ -39,7 +39,7 @@ EOF
 
 # ── helpers ──────────────────────────────────────────────────────────────
 
-write_ledger_entry() {
+write_ledger_entry() (
   local entry_id="$1"
   local action="$2"
   local reason="$3"
@@ -47,14 +47,16 @@ write_ledger_entry() {
   local body_id="$5"
   local body_version="$6"
 
-  mkdir -p "$LEDGER_DIR"
+  mkdir -p "$LEDGER_DIR" || exit 1
+  exec {ledger_lock}>"$LEDGER.lock" || exit 1
+  flock -x "$ledger_lock" || exit 1
 
   local ts
   ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
   # Misma definición que el verificador: hash de la línea anterior, no del ledger entero.
   local prev_hash
-  prev_hash=$(cl_prev_hash "$LEDGER")
+  prev_hash=$(cl_prev_hash "$LEDGER") || exit 1
 
   # Los valores (id y body_id vienen de la tarjeta externa) van por argv.
   python3 -c '
@@ -66,7 +68,7 @@ print(json.dumps(dict(zip(keys, sys.argv[1:9])), ensure_ascii=False))
     >> "$LEDGER" 2>/dev/null \
     && cl_update_checkpoint "$LEDGER" \
     || { echo "FATAL: no se pudo escribir el ledger o su anclaje ($LEDGER)." >&2; exit 1; }
-}
+)
 
 detect_conflicts() {
   local entry_json="$1"
@@ -263,7 +265,7 @@ if i < len(entries):
         echo ""
         echo -n "  Enter adoption signature (identifies you): "
         read -r sig
-        write_ledger_entry "$entry_id" "adopted" "" "${sig:-unsigned}" "$body_id" "$body_version"
+        write_ledger_entry "$entry_id" "adopted" "" "${sig:-unsigned}" "$body_id" "$body_version" || exit 1
         echo "  ADOPTED ($entry_id)"
         adopted=$((adopted + 1))
         ;;
@@ -272,7 +274,7 @@ if i < len(entries):
         read -r reason
         echo -n "  Enter declination signature: "
         read -r sig
-        write_ledger_entry "$entry_id" "declined" "${reason:-no reason given}" "${sig:-unsigned}" "$body_id" "$body_version"
+        write_ledger_entry "$entry_id" "declined" "${reason:-no reason given}" "${sig:-unsigned}" "$body_id" "$body_version" || exit 1
         echo "  DECLINED ($entry_id): ${reason:-no reason given}"
         declined=$((declined + 1))
         ;;

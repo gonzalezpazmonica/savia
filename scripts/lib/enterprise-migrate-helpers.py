@@ -8,6 +8,8 @@ import json
 import os
 import shutil
 import sys
+import stat
+import tempfile
 from datetime import datetime, timezone
 
 
@@ -115,9 +117,21 @@ def cmd_enable(manifest_path: str, module: str) -> None:
     was_enabled = modules[module].get("enabled", False)
     modules[module]["enabled"] = True
     d["modules"] = modules
-    with open(manifest_path, "w") as f:
-        json.dump(d, f, indent=2)
-        f.write("\n")
+    mode = os.lstat(manifest_path).st_mode
+    if not stat.S_ISREG(mode):
+        raise OSError("manifest must be a regular file")
+    fd, temporary = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(manifest_path)))
+    try:
+        with os.fdopen(fd, "w") as f:
+            os.fchmod(f.fileno(), stat.S_IMODE(mode))
+            json.dump(d, f, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temporary, manifest_path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
     print(
         json.dumps(
             {
