@@ -63,6 +63,35 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- ── 1b. audit_redact(jsonb): política de redacción de columnas sensibles ───
+-- Sustituye por "[REDACTED]" toda clave cuyo nombre coincide (sin mayúsculas)
+-- con la lista por defecto o con la GUC savia.audit_redact_keys (lista separada
+-- por comas, ampliable por sesión/rol/base de datos). Se conserva la clave para
+-- que diff_summary siga detectando el cambio sin guardar el valor.
+
+CREATE OR REPLACE FUNCTION audit_redact(p_row jsonb) RETURNS jsonb
+LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE
+  v_keys text[];
+  v_key  text;
+  v_out  jsonb := p_row;
+BEGIN
+  IF p_row IS NULL THEN RETURN NULL; END IF;
+  v_keys := ARRAY['password','passwd','password_hash','secret','token','api_key',
+                  'apikey','private_key','credential','credentials','access_token',
+                  'refresh_token','client_secret'];
+  IF COALESCE(current_setting('savia.audit_redact_keys', true), '') <> '' THEN
+    v_keys := v_keys || string_to_array(lower(current_setting('savia.audit_redact_keys', true)), ',');
+  END IF;
+  FOR v_key IN SELECT jsonb_object_keys(p_row) LOOP
+    IF lower(v_key) = ANY (SELECT trim(k) FROM unnest(v_keys) k) THEN
+      v_out := jsonb_set(v_out, ARRAY[v_key], '"[REDACTED]"'::jsonb);
+    END IF;
+  END LOOP;
+  RETURN v_out;
+END;
+$$;
+
 -- ── 2. Generic trigger function audit_trigger_fn() ─────────────────────────
 -- Table-agnostic: captures 9 fields for every INSERT/UPDATE/DELETE.
 -- Uses AFTER trigger semantics — records the final committed state.
@@ -105,8 +134,8 @@ BEGIN
     (TG_TABLE_NAME,
      v_record_id,
      TG_OP,
-     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
-     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END,
+     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE audit_redact(to_jsonb(OLD)) END,
+     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE audit_redact(to_jsonb(NEW)) END,
      v_user_id,
      v_agent_id,
      v_session_id,

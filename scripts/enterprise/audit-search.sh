@@ -100,6 +100,19 @@ parse_since() {
   fi
 }
 
+# Validación estricta: solo Nd/Nh/Nm, YYYY-MM-DD o YYYY-MM-DDTHH:MM:SS[Z]; límite entero 1..10000.
+if ! [[ "$SINCE" =~ ^[0-9]{1,6}[dhm]$ \
+     || "$SINCE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ \
+     || "$SINCE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}[T\ ][0-9]{2}:[0-9]{2}(:[0-9]{2})?Z?$ ]]; then
+  echo "ERROR: invalid --since: use Nd|Nh|Nm, YYYY-MM-DD or ISO-8601 timestamp." >&2
+  exit 2
+fi
+if ! [[ "$LIMIT" =~ ^[0-9]{1,5}$ ]] || (( 10#$LIMIT < 1 || 10#$LIMIT > 10000 )); then
+  echo "ERROR: invalid --limit: integer 1..10000 required." >&2
+  exit 2
+fi
+LIMIT=$((10#$LIMIT))
+
 SINCE_SQL="$(parse_since "$SINCE")"
 
 # ── Build WHERE clause ───────────────────────────────────────────────────────
