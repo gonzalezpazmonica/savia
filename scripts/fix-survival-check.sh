@@ -94,23 +94,35 @@ FIX_COMMITS=$(printf '%s\n' "$FIX_LOG" \
 # AUD13 P1: ¿sigue presente el cambio del fix en BRANCH? Presente si alguna línea
 # añadida (no vacía) por el fix sigue en ese fichero. Un fix que solo borra líneas,
 # o sin líneas añadidas, se considera presente (no se puede afirmar lo contrario).
-fix_change_present() {  # 0 = presente, 1 = eliminado
-  git -C "$REPO_ROOT" show --format= --unified=0 --no-color "$1" -- 2>/dev/null \
-    | python3 -c '
-import subprocess, sys
+#
+# Límites conocidos de la heurística (documentados, no resueltos): un fichero
+# renombrado después del fix o un reformateo que solo cambia espacios se leen
+# como «eliminado». Las líneas triviales (solo puntuación o una palabra clave de
+# cierre como fi/done/end) no cuentan como evidencia de presencia.
+# Devuelve 0 = presente, 1 = eliminado, 2 = fallo interno (el llamador falla cerrado).
+fix_change_present() {
+  local diff rc
+  diff=$(git -C "$REPO_ROOT" -c core.quotepath=off show --format= --unified=0 --no-color "$1" -- 2>"$LOG_ERR") \
+    || return 2
+  printf '%s\n' "$diff" | python3 -c '
+import re, subprocess, sys
 repo, ref = sys.argv[1], sys.argv[2]
+TRIVIAL_WORDS = {"fi", "done", "end", "esac", "then", "else", "do", "begin", "endif", "endfor", "endwhile"}
+def meaningful(s):
+    return bool(re.search(r"\w", s)) and s not in TRIVIAL_WORDS
 added, cur = {}, None
 for raw in sys.stdin.buffer.read().decode("utf-8", "replace").splitlines():
     if raw.startswith("+++ "):
-        cur = None if raw[4:] == "/dev/null" else raw[4:].removeprefix("b/")
+        p = raw[4:].rstrip("\t")  # git añade un tabulador final si la ruta tiene espacios
+        cur = None if p == "/dev/null" else p.removeprefix("b/")
         if cur is not None:
             added.setdefault(cur, [])
-    elif cur is not None and raw.startswith("+") and raw[1:].strip():
+    elif cur is not None and raw.startswith("+") and meaningful(raw[1:].strip()):
         added[cur].append(raw[1:].strip())
 for path, lines in added.items():
     if not lines:
         continue
-    r = subprocess.run(["git", "-C", repo, "show", ref + ":" + path], capture_output=True)
+    r = subprocess.run(["git", "-c", "core.quotepath=off", "-C", repo, "show", ref + ":" + path], capture_output=True)
     if r.returncode != 0:
         continue
     have = {l.strip() for l in r.stdout.decode("utf-8", "replace").splitlines()}
@@ -118,6 +130,9 @@ for path, lines in added.items():
         sys.exit(0)
 sys.exit(1 if any(added.values()) else 0)
 ' "$REPO_ROOT" "$BRANCH"
+  rc=$?
+  [[ $rc -eq 0 || $rc -eq 1 ]] && return $rc
+  return 2
 }
 
 TOTAL=0
@@ -143,8 +158,14 @@ if [[ -n "$FIX_COMMITS" ]]; then
     REASON=""
     if printf '%s\n' "$WINDOW_BODIES" | grep -qF "reverts commit ${commit}"; then
       REASON="revert detected"
-    elif ! fix_change_present "$commit"; then
-      REASON="change no longer present"
+    else
+      fix_change_present "$commit"
+      PRESENT_RC=$?
+      if [[ $PRESENT_RC -eq 1 ]]; then
+        REASON="change no longer present"
+      elif [[ $PRESENT_RC -ne 0 ]]; then
+        fail_closed "cannot verify fix ${commit:0:7}: $(tr '\n' ' ' < "$LOG_ERR")"
+      fi
     fi
 
     if [[ -n "$REASON" ]]; then
