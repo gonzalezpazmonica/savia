@@ -256,3 +256,20 @@ fs_cleanup() { find "$FSR" -delete; }
   [ -n "$stderr" ]
   fs_cleanup
 }
+
+# ── Sin rutas personales en el test público (revisión r1, P1-1) ──
+
+@test "SPEC-188 F4: fs_repo_cache no fija ninguna ruta personal en el fichero" {
+  local pat="/home/mon""ica"
+  run grep -nF "$pat" "$BATS_TEST_FILENAME"
+  [ "$status" -eq 1 ]
+}
+
+@test "SPEC-188 F4: fs_repo_cache sin SURVIVAL_TMP_BASE usa HOME, no una ruta fija" {
+  unset SURVIVAL_TMP_BASE
+  export HOME="$BATS_TEST_TMPDIR/otro-home"
+  mkdir -p "$HOME"
+  fs_repo_cache
+  [[ "$FSR" == "$BATS_TEST_TMPDIR"/* ]]
+  fs_cleanup
+}
