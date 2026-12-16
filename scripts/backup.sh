@@ -185,8 +185,11 @@ upload_nextcloud() {
   log_info "Subiendo a NextCloud: $(basename "$file")..."
 
   # Credenciales por stdin (no en argv)
-  local creds
-  creds=$(printf 'user = "%s:%s"\n' "$nc_user" "$nc_pass")
+  # En el formato de config de curl, \ y " dentro de comillas se escapan con \.
+  local creds esc_user esc_pass
+  esc_user="${nc_user//\\/\\\\}"; esc_user="${esc_user//\"/\\\"}"
+  esc_pass="${nc_pass//\\/\\\\}"; esc_pass="${esc_pass//\"/\\\"}"
+  creds=$(printf 'user = "%s:%s"\n' "$esc_user" "$esc_pass")
 
   # Crear directorio si no existe (405 si ya existe: se ignora)
   printf '%s\n' "$creds" | curl -sS -K - -o /dev/null -X MKCOL \
