@@ -369,3 +369,46 @@ run_pull() {
   [ "$status" -ne 0 ]
   [[ "$output" != *"Found 0 work items"* ]]
 }
+
+# ── P1 (Codex r1): un agente con PTY no puede inicializar la clave de confianza ──
+init_pty() {  # init_pty [VAR=valor ...]: intenta --init con passphrase doble bajo un PTY
+  env "$@" python3 - "$S/ado-approve.sh" <<'PY'
+import os, pty, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", sys.argv[1], "--init"])
+time.sleep(0.7); os.write(fd, b"pp-agente\npp-agente\n")
+try:
+    while os.read(fd, 1024): pass
+except OSError: pass
+_, st = os.waitpid(pid, 0); sys.exit(os.waitstatus_to_exitcode(st))
+PY
+}
+
+@test "init: un agente con PTY no puede crear la clave y aprobar una escritura" {
+  run init_pty CLAUDECODE=1
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/approver/key.pem" ]
+  [ ! -e "$W/approver/pub.pem" ]
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  run approve_pty "$(pending_id)" "pp-agente"
+  [ "$status" -ne 0 ]
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+@test "init: con el entorno limpiado, un ancestro agente también lo bloquea" {
+  ancestor_agent() { python3 -c '
+import os
+p=os.getppid()
+while p>1:
+    s=open(f"/proc/{p}/stat").read(); c=open(f"/proc/{p}/comm").read().strip().lower()
+    if c in ("claude","opencode","codex"): raise SystemExit(0)
+    p=int(s.rsplit(")",1)[1].split()[1])
+raise SystemExit(1)'; }
+  ancestor_agent || skip "sin ancestro agente en este árbol"
+  run init_pty -u CLAUDECODE -u AI_AGENT -u CLAUDE_CODE_ENTRYPOINT
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/approver/key.pem" ]
+}
