@@ -412,3 +412,14 @@ raise SystemExit(1)'; }
   [ "$status" -ne 0 ]
   [ ! -e "$W/approver/key.pem" ]
 }
+
+@test "init: si python3 falla al decidir el contexto, falla cerrado (Codex r2 P1)" {
+  local fake="$BATS_TEST_TMPDIR/fakebin" real; real="$(command -v python3)"
+  mkdir -p "$fake"
+  printf '#!/bin/sh\n[ "$1" = "-" ] && [ $# -eq 1 ] && exit 3\nexec %s "$@"\n' "$real" > "$fake/python3"
+  chmod +x "$fake/python3"
+  run init_pty -u CLAUDECODE -u AI_AGENT -u CODEX_SANDBOX "PATH=$fake:$PATH"
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/approver/key.pem" ]
+  [ ! -e "$W/approver/pub.pem" ]
+}

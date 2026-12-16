@@ -30,24 +30,32 @@ ado_approver_dir() {
 # fije su propia clave de confianza. Sigue siendo disuasión: un proceso hostil que se desligue del
 # árbol y limpie el entorno la evita (ver LÍMITE CONOCIDO).
 ado_agent_context() {
-  python3 - <<'PY'
-import os, sys
-for k in os.environ:
-    if k in ("CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX") or k.startswith(("CLAUDE_CODE_", "OPENCODE", "CODEX_")):
-        sys.exit(0)
-pid = os.getppid()
-for _ in range(64):
-    if pid <= 1: break
-    try:
-        comm = open(f"/proc/{pid}/comm").read().strip().lower()
-        stat = open(f"/proc/{pid}/stat").read()
-        pid = int(stat.rsplit(")", 1)[1].split()[1])
-    except (OSError, ValueError, IndexError):
-        break
-    if comm in ("claude", "opencode", "codex"):
-        sys.exit(0)
-sys.exit(1)
+  # Falla cerrado: solo el veredicto explícito HUMANO devuelve 1; cualquier otro resultado (python3
+  # ausente, error, salida vacía) cuenta como agente.
+  local v
+  v="$(python3 - 2>/dev/null <<'PY'
+import os
+def verdict():
+    for k in os.environ:
+        if k in ("CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX") or k.startswith(("CLAUDE_CODE_", "OPENCODE", "CODEX_")):
+            return "AGENTE"
+    pid = os.getppid()
+    for _ in range(64):
+        if pid <= 1: break
+        try:
+            comm = open(f"/proc/{pid}/comm").read().strip().lower()
+            stat = open(f"/proc/{pid}/stat").read()
+            pid = int(stat.rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+        if comm in ("claude", "opencode", "codex"):
+            return "AGENTE"
+    return "HUMANO"
+print(verdict())
 PY
+)" || return 0
+  [[ "$v" == "HUMANO" ]] && return 1
+  return 0
 }
 
 ado_confirm_token() {
