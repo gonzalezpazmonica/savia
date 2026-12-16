@@ -74,15 +74,37 @@ BASE = "pro" + "jects"
 CLASE = re.compile(r"\[([^\]])[^\]]*\]")
 
 
+def resolver(pat):
+    """Patrón de excepción -> ruta concreta que git casaría. Un carácter escapado (\\ espacio, \\#, \\!,
+    \\*...) es literal y pierde la barra; un * o ? sin escapar pasa a 'x'; la clase [abc] pasa a 'a'."""
+    out = []
+    i = 0
+    while i < len(pat):
+        c = pat[i]
+        if c == "\\" and i + 1 < len(pat):
+            out.append(pat[i + 1])
+            i += 2
+            continue
+        if c == "[":
+            m = CLASE.match(pat, i)
+            if m:
+                out.append(m.group(1))
+                i = m.end()
+                continue
+        out.append("x" if c in "*?" else c)
+        i += 1
+    return "".join(out)
+
+
 def candidatas(root, *gitignores):
     """Rutas de proyecto a comprobar: las existentes (dos niveles), las que nombran las excepciones
-    (con las clases de caracteres resueltas a su primer carácter) y una sonda sintética."""
+    (con escapes y clases de caracteres resueltos) y una sonda sintética."""
     out = {f"{BASE}/__sonda__/dato.txt"}
     for text in gitignores:
         for line in text.splitlines():
             line = line.strip()
             if line.startswith("!"):
-                pat = CLASE.sub(r"\1", line[1:]).strip("/").replace("*", "x").replace("?", "x")
+                pat = resolver(line[1:]).strip("/")
                 if pat:
                     out.add(f"{pat}/dato.txt")
     base = os.path.join(root, BASE)
