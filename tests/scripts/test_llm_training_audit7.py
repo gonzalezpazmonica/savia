@@ -117,3 +117,72 @@ def test_prepare_success_from_record_itself(tmp_path):
     txt = r.stdout
     assert "success=false" in txt.lower() or "descartad" in txt.lower() or "excluid" in txt.lower()
     assert "unbound variable" not in r.stderr
+
+
+def _prepare_out(tmp_path: Path, output: str, agent="dev"):
+    base = tmp_path / "base"
+    (base / "scripts/llm-training").mkdir(parents=True)
+    shutil.copy(PREPARE, base / "scripts/llm-training/prepare-training-data.sh")
+    (base / "output/agent-traces").mkdir(parents=True)
+    return base, subprocess.run(
+        ["bash", str(base / "scripts/llm-training/prepare-training-data.sh"),
+         "--agent", agent, "--output", output], capture_output=True, text=True)
+
+
+def test_prepare_output_outside_output_dir_rejected_no_truncate(tmp_path):
+    victim = tmp_path / "fuera.txt"
+    victim.write_text("contenido previo")
+    _, r = _prepare_out(tmp_path, str(victim))
+    assert r.returncode != 0
+    assert victim.read_text() == "contenido previo"
+
+
+def test_prepare_output_new_external_not_created(tmp_path):
+    target = tmp_path / "nuevo" / "x.jsonl"
+    _, r = _prepare_out(tmp_path, str(target))
+    assert r.returncode != 0
+    assert not target.exists()
+
+
+def test_prepare_output_dotdot_escape_rejected(tmp_path):
+    victim = tmp_path / "base" / "victima.txt"
+    victim.parent.mkdir(parents=True)
+    victim.write_text("previo")
+    _, r = _prepare_out(tmp_path, str(tmp_path / "base/output/../victima.txt"))
+    assert r.returncode != 0
+    assert victim.read_text() == "previo"
+
+
+def test_prepare_output_symlink_escape_rejected(tmp_path):
+    base = tmp_path / "base"
+    (base / "output").mkdir(parents=True)
+    fuera = tmp_path / "fuera"
+    fuera.mkdir()
+    (fuera / "t.jsonl").write_text("previo")
+    (base / "output" / "lnk").symlink_to(fuera)
+    _, r = _prepare_out(tmp_path, str(base / "output/lnk/t.jsonl"))
+    assert r.returncode != 0
+    assert (fuera / "t.jsonl").read_text() == "previo"
+
+
+def test_prepare_agent_name_traversal_rejected(tmp_path):
+    _, r = _prepare_out_default(tmp_path, "../../evil")
+    assert r.returncode != 0
+    assert not (tmp_path / "evil-alpaca.jsonl").exists()
+    assert not (tmp_path / "base" / "evil-alpaca.jsonl").exists()
+
+
+def _prepare_out_default(tmp_path: Path, agent: str):
+    base = tmp_path / "base"
+    (base / "scripts/llm-training").mkdir(parents=True)
+    shutil.copy(PREPARE, base / "scripts/llm-training/prepare-training-data.sh")
+    (base / "output/agent-traces").mkdir(parents=True)
+    return base, subprocess.run(
+        ["bash", str(base / "scripts/llm-training/prepare-training-data.sh"), "--agent", agent],
+        capture_output=True, text=True)
+
+
+def test_prepare_output_under_output_accepted(tmp_path):
+    base, r = _prepare_out(tmp_path, str(tmp_path / "base/output/training-data/ok.jsonl"))
+    assert r.returncode == 0, r.stderr
+    assert (base / "output/training-data/ok.jsonl").exists()

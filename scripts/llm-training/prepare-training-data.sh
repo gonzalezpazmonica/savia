@@ -49,6 +49,16 @@ done
 mkdir -p "$OUTPUT_DIR"
 [[ -z "$OUTPUT" ]] && OUTPUT="$OUTPUT_DIR/${AGENT}-${FORMAT}.jsonl"
 
+# Acotar el destino a output/ ANTES de escribir nada: realpath -m resuelve
+# "..", rutas relativas y symlinks existentes; fuera de output/ se rechaza.
+OUTPUT_ROOT="$(realpath -m -- "$BASE_DIR/output")"
+OUTPUT_REAL="$(realpath -m -- "$OUTPUT")"
+case "$OUTPUT_REAL" in
+  "$OUTPUT_ROOT"/*) OUTPUT="$OUTPUT_REAL" ;;
+  *) echo "ERROR: ruta de salida fuera de $OUTPUT_ROOT: $OUTPUT" >&2; exit 2 ;;
+esac
+mkdir -p -- "$(dirname -- "$OUTPUT")"
+
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "  Training Data Preparation — $AGENT"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
