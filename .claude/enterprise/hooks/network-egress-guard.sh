@@ -14,7 +14,14 @@ LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/../../../scripts/lib"
 if [[ -f "$LIB_DIR/enterprise-helpers.sh" ]]; then
   # shellcheck source=/dev/null
   source "$LIB_DIR/enterprise-helpers.sh"
-  enterprise_enabled "sovereign-deployment" || exit 0
+  enterprise_enabled "sovereign-deployment"
+  _ent_rc=$?
+  if [[ $_ent_rc -eq 2 ]]; then
+    # Manifiesto ilegible: no se puede afirmar que el modulo este deshabilitado.
+    echo "BLOCKED: manifiesto enterprise ilegible; fail-closed, no se puede confirmar que sovereign-deployment este deshabilitado" >&2
+    exit 2
+  fi
+  [[ $_ent_rc -ne 0 ]] && exit 0
 fi
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
