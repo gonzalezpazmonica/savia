@@ -423,3 +423,24 @@ raise SystemExit(1)'; }
   [ ! -e "$W/approver/key.pem" ]
   [ ! -e "$W/approver/pub.pem" ]
 }
+
+@test "init: un python3 falso en PATH que imprime HUMANO no abre la puerta (Codex r3 P1)" {
+  local fake="$BATS_TEST_TMPDIR/fakebin2" real; real="$(command -v python3)"
+  mkdir -p "$fake"
+  printf '#!/bin/sh\n[ "$1" = "-" ] && [ $# -eq 1 ] && { cat >/dev/null; echo HUMANO; exit 0; }\nexec %s "$@"\n' "$real" > "$fake/python3"
+  chmod +x "$fake/python3"
+  run init_pty CLAUDECODE=1 "PATH=$fake:$PATH"
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/approver/key.pem" ]
+  [ ! -e "$W/approver/pub.pem" ]
+}
+
+@test "init: un python3 que se cuelga en PATH no bloquea ni abre la puerta (Codex r3 P1)" {
+  local fake="$BATS_TEST_TMPDIR/fakebin3" real; real="$(command -v python3)"
+  mkdir -p "$fake"
+  printf '#!/bin/sh\n[ "$1" = "-" ] && [ $# -eq 1 ] && exec sleep 300\nexec %s "$@"\n' "$real" > "$fake/python3"
+  chmod +x "$fake/python3"
+  run timeout 60 bash -c "$(declare -f init_pty); S='$S'; init_pty CLAUDECODE=1 'PATH=$fake:$PATH'"
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/approver/key.pem" ]
+}

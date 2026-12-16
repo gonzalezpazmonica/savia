@@ -32,8 +32,13 @@ ado_approver_dir() {
 ado_agent_context() {
   # Falla cerrado: solo el veredicto explícito HUMANO devuelve 1; cualquier otro resultado (python3
   # ausente, error, salida vacía) cuenta como agente.
-  local v
-  v="$(python3 - 2>/dev/null <<'PY'
+  # El intérprete y timeout se toman de rutas absolutas del sistema, no de PATH (un python3 falso en
+  # PATH podría imprimir HUMANO), y con límite de 5 s (un cuelgue cuenta como agente).
+  local v py="" tm="" c
+  for c in /usr/bin/python3 /bin/python3; do [[ -x "$c" ]] && { py="$c"; break; }; done
+  for c in /usr/bin/timeout /bin/timeout; do [[ -x "$c" ]] && { tm="$c"; break; }; done
+  [[ -n "$py" && -n "$tm" ]] || return 0
+  v="$("$tm" 5 "$py" - 2>/dev/null <<'PY'
 import os
 def verdict():
     for k in os.environ:
