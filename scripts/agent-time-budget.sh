@@ -155,6 +155,11 @@ cmd_run() {
   echo "TOTAL_S: ${total_s}"
   [[ -n "$score_error" ]] && echo "SCORE_ERROR: ${score_error}"
   [[ -n "$persist_error" ]] && echo "PERSIST_ERROR: ${persist_error}"
+  # Fail-closed: quien envuelve una tarea (p. ej. wave-executor) debe ver el fallo.
+  case "$budget_status" in
+    timeout) return 124 ;;
+    crash)   return "$exit_code" ;;
+  esac
   [[ -n "$score_error" || -n "$persist_error" ]] && return 1
   return 0
 }
