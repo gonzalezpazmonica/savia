@@ -5,6 +5,10 @@ set -uo pipefail
 # Hook protocol: exit 0 = allow, exit 2 = block
 # Profile tier: standard
 
+# Con el límite de tamaño de fichero (ulimit -f) agotado, SIGXFSZ mataba el proceso con 153 (no 2) y
+# el hook fallaba abierto. Se ignora la señal: la escritura devuelve error y _log_or_block bloquea con 2.
+trap '' XFSZ
+
 LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
 if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
   # shellcheck source=/dev/null
