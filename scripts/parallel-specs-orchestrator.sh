@@ -145,10 +145,18 @@ resolve_cmd() {
   # plantilla entrecomilla el marcador (barrido 2026-11-27, revisión
   # 2026-11-28). Los valores se reciben para mantener la firma.
   : "$worktree" "$spec_id" "$budget" "$ports"
-  cmd=$(placeholder_subst "$cmd" worktree SPEC_WORKER_WORKTREE)
-  cmd=$(placeholder_subst "$cmd" spec_id SPEC_WORKER_ID)
-  cmd=$(placeholder_subst "$cmd" budget SPEC_WORKER_BUDGET)
-  cmd=$(placeholder_subst "$cmd" ports SPEC_WORKER_PORTS)
+  if [[ "$cmd" == *"{worktree}"* ]]; then
+    cmd=$(placeholder_subst "$cmd" worktree SPEC_WORKER_WORKTREE) || return 1
+  fi
+  if [[ "$cmd" == *"{spec_id}"* ]]; then
+    cmd=$(placeholder_subst "$cmd" spec_id SPEC_WORKER_ID) || return 1
+  fi
+  if [[ "$cmd" == *"{budget}"* ]]; then
+    cmd=$(placeholder_subst "$cmd" budget SPEC_WORKER_BUDGET) || return 1
+  fi
+  if [[ "$cmd" == *"{ports}"* ]]; then
+    cmd=$(placeholder_subst "$cmd" ports SPEC_WORKER_PORTS) || return 1
+  fi
   echo "${cmd}"
 }
 

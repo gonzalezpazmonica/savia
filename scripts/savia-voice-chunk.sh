@@ -70,6 +70,10 @@ for _n in MAX_CHARS CROSSFADE_MS CONCURRENCY; do
     exit 2
   fi
 done
+if [[ ! "$MAX_CHARS" =~ [1-9] ]]; then
+  echo "ERROR: MAX_CHARS must be positive" >&2
+  exit 2
+fi
 # 1. Resolve input text
 if [[ -n "$TEXT" ]]; then
   INPUT="$TEXT"
@@ -151,8 +155,13 @@ synthesize_chunk() {
   # corre en su propio subproceso, así que el export no se pisa entre trozos.
   export SAVIA_TTS_OUT="$out_wav" SAVIA_TTS_TEXT="$chunk_text"
   local cmd
-  cmd=$(placeholder_subst "$TTS_CMD" out SAVIA_TTS_OUT)
-  cmd=$(placeholder_subst "$cmd" text SAVIA_TTS_TEXT)
+  cmd="$TTS_CMD"
+  if [[ "$cmd" == *"{out}"* ]]; then
+    cmd=$(placeholder_subst "$cmd" out SAVIA_TTS_OUT) || return 1
+  fi
+  if [[ "$cmd" == *"{text}"* ]]; then
+    cmd=$(placeholder_subst "$cmd" text SAVIA_TTS_TEXT) || return 1
+  fi
   if ! eval "$cmd" >/dev/null 2>"$WORKDIR/chunk_${idx}.err"; then
     echo "ERROR: TTS failed for chunk $idx" >&2
     cat "$WORKDIR/chunk_${idx}.err" >&2

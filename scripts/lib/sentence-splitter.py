@@ -39,29 +39,24 @@ SPANISH_ABBREV = [
     "izq", "der", "Av", "Avda", "Bvd", "C", "Ctra",
 ]
 
-PLACEHOLDER = "␟"  # unit-separator-ish — extremely unlikely in user input
-
-
-def _protect_abbreviations(text: str, abbrevs: list[str]) -> str:
-    """Replace 'Sr.' with 'Sr<PLACEHOLDER>' so the period cannot break a sentence."""
-    sorted_abbrevs = sorted(set(abbrevs), key=len, reverse=True)
-    for ab in sorted_abbrevs:
-        # Match abbrev followed by a period; don't require a word-boundary AFTER (numbers ok).
-        pattern = re.compile(rf"(?<![A-Za-zÁÉÍÓÚÑáéíóúñ])({re.escape(ab)})\.")
-        text = pattern.sub(rf"\1{PLACEHOLDER}", text)
-    return text
-
-
-def _restore(text: str) -> str:
-    return text.replace(PLACEHOLDER, ".")
-
-
 def _split_sentences(text: str) -> list[str]:
-    text = _protect_abbreviations(text, SPANISH_ABBREV)
-    # Split on terminal punctuation (.!?…) followed by whitespace OR end-of-string.
-    # Keep the terminator with the preceding sentence.
-    parts = re.split(r"(?<=[\.!\?…])\s+", text)
-    return [_restore(p).strip() for p in parts if p.strip()]
+    # Record abbreviation periods by position, without reserving an input character.
+    protected: set[int] = set()
+    for ab in sorted(set(SPANISH_ABBREV), key=len, reverse=True):
+        pattern = re.compile(rf"(?<![A-Za-zÁÉÍÓÚÑáéíóúñ])({re.escape(ab)})\.")
+        protected.update(match.end() - 1 for match in pattern.finditer(text))
+    parts = []
+    start = 0
+    for match in re.finditer(r"(?<=[\.!\?…])\s+", text):
+        if match.start() - 1 not in protected:
+            part = text[start:match.start()].strip()
+            if part:
+                parts.append(part)
+            start = match.end()
+    part = text[start:].strip()
+    if part:
+        parts.append(part)
+    return parts
 
 
 def _split_long(sentence: str, max_chars: int) -> list[str]:
@@ -88,6 +83,8 @@ def _split_long(sentence: str, max_chars: int) -> list[str]:
 
 def chunk(text: str, max_chars: int) -> list[str]:
     """Public entry-point: returns sentence chunks ≤ max_chars each."""
+    if max_chars < 1:
+        raise ValueError("max_chars must be positive")
     chunks: list[str] = []
     for s in _split_sentences(text):
         chunks.extend(_split_long(s, max_chars))
@@ -100,6 +97,8 @@ def _cli() -> int:
     ap.add_argument("--max-chars", type=int, default=600,
                     help="Hard-cap per chunk before secondary split (default 600)")
     args = ap.parse_args()
+    if args.max_chars < 1:
+        ap.error("--max-chars must be positive")
 
     if args.file:
         with open(args.file, "r", encoding="utf-8") as f:

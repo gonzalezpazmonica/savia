@@ -24,9 +24,10 @@
 
 placeholder_subst() {
   local s="$1" tok="{$2}" var="$3"
-  local out="" state=n i=0 n=${#s} c
+  local out="" state=n i=0 n=${#s} c found=0
   while (( i < n )); do
     if [[ "${s:i:${#tok}}" == "$tok" ]]; then
+      found=1
       case "$state" in
         n) out+="\"\$$var\"" ;;
         d) out+="\${$var}" ;;
@@ -54,5 +55,9 @@ placeholder_subst() {
     out+="$c"
     i=$(( i + 1 ))
   done
+  if (( ! found )); then
+    echo "placeholder_subst: marcador requerido ausente: $tok" >&2
+    return 1
+  fi
   printf '%s' "$out"
 }
