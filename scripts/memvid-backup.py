@@ -21,8 +21,10 @@ Safety: backup/restore operations write files; verify is read-only.
 import argparse
 import hashlib
 import json
+import os
 import sys
 import tarfile
+import tempfile
 import time
 from pathlib import Path
 
@@ -78,15 +80,36 @@ def pack_tar_gzip(src_dir, out_file):
     if not src.is_dir():
         return {"ok": False, "error": f"not a directory: {src_dir}"}
     start = time.time()
-    with tarfile.open(out_file, "w:gz") as tar:
-        tar.add(src, arcname=src.name)
-    return {
-        "ok": True,
-        "format": "tar-gzip",
-        "size_bytes": Path(out_file).stat().st_size,
-        "sha256": sha256_file(out_file),
-        "latency_ms": int((time.time() - start) * 1000),
-    }
+    temporary = None
+    try:
+        fd, temporary = tempfile.mkstemp(prefix=".memvid-backup-", dir=Path(out_file).parent)
+        excluded = {os.path.abspath(temporary), os.path.abspath(out_file)}
+
+        def exclude_output(member):
+            relative = Path(member.name).relative_to(src.name)
+            return None if os.path.abspath(src / relative) in excluded else member
+
+        with os.fdopen(fd, "wb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            with tarfile.open(fileobj=stream, mode="w:gz") as tar:
+                tar.add(src, arcname=src.name, filter=exclude_output)
+        result = verify_backup(temporary)
+        if not result["ok"]:
+            return result
+        os.replace(temporary, out_file)
+        temporary = None
+        return {
+            "ok": True,
+            "format": "tar-gzip",
+            "size_bytes": result["size_bytes"],
+            "sha256": result["sha256"],
+            "latency_ms": int((time.time() - start) * 1000),
+        }
+    except (OSError, tarfile.TarError, EOFError) as e:
+        return {"ok": False, "error": f"pack failed: {e}"}
+    finally:
+        if temporary is not None:
+            os.unlink(temporary)
 
 
 def pack_memvid(src_dir, out_file):
@@ -172,6 +195,8 @@ def verify_backup(src_file):
     try:
         with tarfile.open(src, "r:gz") as tar:
             members = tar.getmembers()
+        if not any(member.isfile() for member in members):
+            return {"ok": False, "error": "backup contains no data files"}
         return {
             "ok": True,
             "format": "tar-gzip",
@@ -179,7 +204,7 @@ def verify_backup(src_file):
             "sha256": sha256_file(src_file),
             "members": len(members),
         }
-    except tarfile.TarError as e:
+    except (tarfile.TarError, OSError, EOFError) as e:
         return {"ok": False, "error": f"invalid tar.gz: {e}"}
 
 
