@@ -139,3 +139,18 @@ teardown() {
   result=$(printf '%s' "$input" | bash "$SCRIPT")
   [[ -n "$result" ]]
 }
+
+@test "recorte conserva la cola: error/veredicto final sobrevive" {
+  input="$(python3 -c "print('A' * 6000, end='')")
+ERROR: verdict FAILED"
+  result=$(printf '%s' "$input" | bash "$SCRIPT")
+  [[ "$result" == *"ERROR: verdict FAILED"* ]]
+  [[ "$result" == *"[...truncado a 5000 chars]" ]]
+}
+
+@test "MAX_CHARS<5: cola de cero caracteres no reimprime todo el contenido" {
+  export TOOL_RESULT_MAX_CHARS=4
+  run bash "$SCRIPT" <<< "abcdefghijklmnopqrstuvwxyz0123456789"
+  [[ "$output" != *"mnopqrstuvwxyz"* ]]
+  [[ "$output" == "abcd"* ]]
+}

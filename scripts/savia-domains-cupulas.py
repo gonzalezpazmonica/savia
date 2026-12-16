@@ -8,7 +8,7 @@ Capacidad) y crea, para cada dominio, su cúpula N1:
 También mantiene el INDEX.md y MAP.md del dome. Determinista y local
 (CRIT-001, sin red). Uso:
   savia-domains-cupulas.py [--check] [--catalog FILE] [--vault DIR]
-Exit: 0 ok · 1 stale/missing · 2 usage
+Exit: 0 ok · 1 stale/missing · 2 usage o catálogo no acreditado N1
 """
 
 import argparse
@@ -16,6 +16,8 @@ import datetime
 import os
 import re
 import sys
+
+import yaml
 
 CATEGORY_SLUG = {
     "Sector público": "sector-publico",
@@ -54,6 +56,52 @@ def parse_catalog(path):
             "capacity": cells[4].strip() if len(cells) > 4 else "",
         })
     return rows
+
+
+class _StrictLoader(yaml.SafeLoader):
+    """SafeLoader que falla ante claves duplicadas en cualquier mapa."""
+
+
+def _construct_mapping(loader, node, deep=False):
+    seen = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=True)
+        if isinstance(key, (list, dict)):
+            raise yaml.constructor.ConstructorError(
+                None, None, "clave no hashable", key_node.start_mark)
+        if key in seen:
+            raise yaml.constructor.ConstructorError(
+                None, None, f"clave duplicada: {key!r}", key_node.start_mark)
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep)
+
+
+_StrictLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping)
+
+
+def catalog_confidentiality(path):
+    """Confidencialidad declarada en la raíz del frontmatter del catálogo.
+
+    Devuelve el valor (str) o None si no consta o el frontmatter no es YAML
+    válido de raíz mapa y sin claves duplicadas. Solo vale `data["confidentiality"]`
+    del mapa raíz; anidadas o dentro de bloques literales no cuentan.
+    """
+    with open(path, encoding="utf-8") as fh:
+        lines = fh.read().split("\n")
+    if not lines or lines[0].rstrip() != "---":
+        return None
+    end = next((i for i, ln in enumerate(lines[1:], 1) if ln.rstrip() == "---"), None)
+    if end is None:
+        return None
+    try:
+        data = yaml.load("\n".join(lines[1:end]), Loader=_StrictLoader)
+    except yaml.YAMLError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    value = data.get("confidentiality")
+    return value if isinstance(value, str) else None
 
 
 def iso_now():
@@ -100,6 +148,14 @@ def main():
     rows = parse_catalog(args.catalog)
     if not rows:
         print(f"ERROR: no se extrajeron dominios de {args.catalog}", file=sys.stderr)
+        sys.exit(2)
+
+    # Fail-closed: las cúpulas generadas se etiquetan N1; solo se generan desde un
+    # catálogo que declare confidentiality: N1.
+    level = catalog_confidentiality(args.catalog)
+    if level != "N1":
+        print(f"ERROR: el catálogo {args.catalog} no acredita confidentiality: N1 "
+              f"(declara: {level or 'nada'}); no se generan cúpulas N1", file=sys.stderr)
         sys.exit(2)
 
     missing = []

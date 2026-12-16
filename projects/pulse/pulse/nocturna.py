@@ -13,6 +13,7 @@ conjuntos cerrados, nunca salida de la consulta; la URL de la ejecución solo
 entra en la petición, y solo si es https sin caracteres de control.
 """
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -71,6 +72,11 @@ def configuracion(env=None):
     return repo, flujo, rama
 
 
+def config_id(cfg):
+    """Identificador local opaco de (repo, flujo, rama): separa resultados y rachas por configuración sin guardar nombres."""
+    return hashlib.sha256("\0".join(cfg).encode("utf-8")).hexdigest()[:16]
+
+
 def _motivo_fallo(stderr):
     s = (stderr or "").lower()
     if any(k in s for k in ("gh auth login", "authentication", "401", "bad credentials", "not logged in")):
@@ -85,6 +91,8 @@ def consultar(repo, flujo, ahora, runner=None, rama=RAMA_POR_DEFECTO):
                  "--json", "status,conclusion,createdAt,url,headBranch"], runner)
     except subprocess.TimeoutExpired:
         raise Consulta("tiempo_agotado")
+    except UnicodeError:
+        raise Consulta("respuesta_ilegible")  # salida que no se decodifica: no se fía
     except OSError:
         raise Consulta("herramienta_ausente")
     if r.returncode != 0:
@@ -125,19 +133,39 @@ def evaluar(ult, ahora):
     return "rojo", ult["conclusion"] if ult["conclusion"] in CONCLUSIONES else "otra"
 
 
-def estado(evs):
-    """Estado derivado solo del ledger: racha abierta, último evento y último día en rojo."""
-    racha, ultimo, rojo_dia = 0, None, None
+def estado(evs, config=None):
+    """Estado derivado solo del ledger: racha abierta, último evento, último día en rojo y cierre pendiente.
+
+    Con `config` solo cuentan los eventos de esa configuración (los anteriores a
+    que existiera el campo no cuentan: no se sabe de qué rama eran).
+    """
+    racha, ultimo, rojo_dia, pendiente, hoy = 0, None, None, None, 0
     for ev in evs:
-        if ev["tipo"] != "nocturna_comprobada":
+        if ev["tipo"] not in ("nocturna_comprobada", "nocturna_racha_cerrada"):
             continue
+        if config is not None and ev.get("config") != config:
+            continue
+        if ev["tipo"] == "nocturna_racha_cerrada":
+            pendiente = None
+            continue
+        if ev["resultado"] == "verde" and racha > 0:
+            pendiente = (racha, ev["dia"])  # la racha acaba aquí: falta anotar el cierre
+        hoy = hoy + 1 if ultimo is not None and ultimo["dia"] == ev["dia"] else 1
         ultimo, racha = ev, ev["racha"]
         if ev["resultado"] in ROJOS:
             rojo_dia = ev["dia"]
-    return {"racha": racha, "ultimo": ultimo, "rojo_dia": rojo_dia}
+    return {"racha": racha, "ultimo": ultimo, "rojo_dia": rojo_dia, "cierre_pendiente": pendiente, "del_dia": hoy}
 
 
-def _peticion(ahora, dia, resultado, racha, conclusion, motivo, url):
+def _es_de(p, cid):
+    """La petición nocturna es de esta configuración, o es anterior al campo (sin sufijo: no se sabe de cuál era)."""
+    i = p["id"]
+    if not i.startswith(PREFIJO):
+        return False
+    return "_" not in i or re.match(r"^nocturna-\d{8}_%s(-\d+)?$" % cid[:8], i) is not None
+
+
+def _peticion(ahora, dia, resultado, racha, conclusion, motivo, url, revision=0, cid=""):
     enlace = " Lo que falla está en: %s." % url if URL_OK.match(url or "") else ""
     sig = "mañana te lo vuelvo a decir con la noche %d" % (racha + 1)
     if resultado == "no_consultable":
@@ -168,7 +196,8 @@ def _peticion(ahora, dia, resultado, racha, conclusion, motivo, url):
         que += enlace
         no_contestas = "Sigue en rojo y %s." % sig
         accion = "Abre la ejecución, mira qué prueba falla y decide si se arregla o se aparta con motivo."
-    return {"id": PREFIJO + dia.replace("-", ""), "fuente": "AVISO_RUN", "nivel": "N4", "critica": False,
+    # revisión estable: un cambio de resultado el mismo día es otra petición (no se da por entregada la anterior)
+    return {"id": PREFIJO + dia.replace("-", "") + "_" + cid[:8] + ("-%d" % revision if revision else ""), "fuente": "AVISO_RUN", "nivel": "N4", "critica": False,
             "desde": store.fmt(ahora), "que": que[:300],
             "por_que_ahora": ("Pasada diaria de hoy. " + accion)[:300],
             "si_no_contestas": no_contestas[:300],
@@ -192,8 +221,9 @@ def comprobar(root, ahora=None, env=None, runner=None):
         motivo = None
     except Consulta as exc:
         ult, resultado, conclusion, motivo = None, "no_consultable", None, exc.motivo
+    cid = config_id(cfg)
     with store.lock(root):
-        prev = estado(events._locked_ledger(root))
+        prev = estado(events._locked_ledger(root), cid)
         if resultado == "verde":
             racha = 0
         elif resultado == "no_consultable":
@@ -202,7 +232,7 @@ def comprobar(root, ahora=None, env=None, runner=None):
             racha = prev["racha"]  # misma jornada: no es otra noche
         else:
             racha = prev["racha"] + 1
-        campos = {"resultado": resultado, "dia": dia, "racha": racha}
+        campos = {"resultado": resultado, "dia": dia, "racha": racha, "config": cid}
         if conclusion:
             campos["conclusion"] = conclusion
         if motivo:
@@ -212,17 +242,27 @@ def comprobar(root, ahora=None, env=None, runner=None):
         u = prev["ultimo"]
         repetida = (u is not None and all(u.get(k) == v for k, v in campos.items())
                     and not (resultado == "verde" and prev["racha"] > 0))
-        actuales = [p for p in events._peticiones_vigentes(root) if not p["id"].startswith(PREFIJO)]
+        actuales = [p for p in events._peticiones_vigentes(root) if not _es_de(p, cid)]
+        # revisión: posición del evento que representa este resultado entre los del día
+        revision = max(0, prev["del_dia"] - 1) if repetida else (prev["del_dia"] if prev["ultimo"] and prev["ultimo"]["dia"] == dia else 0)
         nuevas = [] if resultado == "verde" else [_peticion(
-            ahora, dia, resultado, racha, conclusion, motivo, (ult or {}).get("url"))]
+            ahora, dia, resultado, racha, conclusion, motivo, (ult or {}).get("url"), revision, cid)]
         events._check_peticiones(actuales + nuevas)
         ev = None
+        pendiente = prev["cierre_pendiente"]
         if not repetida:
             ev = events._event("nocturna_comprobada", "N4", at=store.fmt(ahora), **campos)
             store.append_jsonl(root, events.EVENTS, ev, "evento")
             if resultado == "verde" and prev["racha"] > 0:
-                cierre = events._event("nocturna_racha_cerrada", "N4", at=store.fmt(ahora), longitud=prev["racha"], dia=dia)
-                store.append_jsonl(root, events.EVENTS, cierre, "evento")
+                pendiente = (prev["racha"], dia)
+        cerrada = None
+        if pendiente:  # idempotente: si un intento anterior se interrumpió, el reintento lo completa
+            cierre = events._event("nocturna_racha_cerrada", "N4", at=store.fmt(ahora), longitud=pendiente[0],
+                                   dia=pendiente[1], config=cid)
+            store.append_jsonl(root, events.EVENTS, cierre, "evento")
+            cerrada = pendiente[0]
+        if ev is not None and cerrada:
+            ev = dict(ev, cierre=cerrada)  # copia tras escribir: solo para el resumen
         store.write_json_atomic(root, events.PETICIONES, events._snapshot(actuales + nuevas), "peticiones")
     return (resultado if ev else "nada"), ev
 
@@ -233,7 +273,7 @@ def resumen(accion, ev):
         return "Sin cambios respecto a la pasada de hoy."
     r = ev["resultado"]
     if r == "verde":
-        return "Comprobación nocturna: bien." + (" La racha en rojo terminó." if ev["racha"] == 0 else "")
+        return "Comprobación nocturna: bien." + (" La racha en rojo terminó." if ev.get("cierre") else "")
     if r == "no_consultable":
         return "No he podido mirar la comprobación nocturna (%s). No sé si está bien; queda una petición." % ev["motivo"]
     if r == "sin_ejecucion":

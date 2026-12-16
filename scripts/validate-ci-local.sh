@@ -378,7 +378,7 @@ report_unverified_gates() {
   local reg="${SAVIA_UNVERIFIED_GATES_FOR_TESTS:-$REPO_ROOT_CI/scripts/lib/unverified-gates.tsv}"
   [[ -f "$reg" ]] || return 0
   local wf name spec reason out=""
-  while IFS=$'\t' read -r wf name spec reason; do
+  while IFS=$'\t' read -r wf name spec reason || [[ -n "$wf" ]]; do
     [[ -z "$wf" || "$wf" == \#* ]] && continue
     out+="    $name ($wf, $spec): $reason"$'\n'
   done < "$reg"
