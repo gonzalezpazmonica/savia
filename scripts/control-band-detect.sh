@@ -59,7 +59,7 @@ collect_samples() {
       if [[ -f "$ROOT/output/telemetry-events.jsonl" ]]; then
         local total anomalies
         total=$(wc -l < "$ROOT/output/telemetry-events.jsonl" 2>/dev/null || echo 0)
-        anomalies=$(grep -cE '"severity":"(error|critical)"' "$ROOT/output/telemetry-events.jsonl" 2>/dev/null || echo 0)
+        anomalies=$(grep -cE '"severity":"(error|critical)"' "$ROOT/output/telemetry-events.jsonl" 2>/dev/null || [[ $? -eq 1 ]])
         [[ "$total" -gt 0 ]] && awk -v a="$anomalies" -v t="$total" 'BEGIN{printf "%.4f", a/t}' || echo "0"
       else
         echo "0"
@@ -69,7 +69,7 @@ collect_samples() {
       if [[ -f "$ROOT/output/session-action-log.jsonl" ]]; then
         local total fails
         total=$(wc -l < "$ROOT/output/session-action-log.jsonl" 2>/dev/null || echo 0)
-        fails=$(grep -cE '"result":"(fail|error)"' "$ROOT/output/session-action-log.jsonl" 2>/dev/null || echo 0)
+        fails=$(grep -cE '"result":"(fail|error)"' "$ROOT/output/session-action-log.jsonl" 2>/dev/null || [[ $? -eq 1 ]])
         [[ "$total" -gt 0 ]] && awk -v f="$fails" -v t="$total" 'BEGIN{printf "%.4f", f/t}' || echo "0"
       else
         echo "0"
@@ -116,7 +116,13 @@ if $DRY; then
   exit 0
 fi
 
-SAMPLE_VALUE=$(collect_samples "$METRIC")
+case "$METRIC" in
+  ci_test_failure_rate) SOURCE="$ROOT/data/ci-duration/failures.jsonl" ;;
+  telemetry_anomaly) SOURCE="$ROOT/output/telemetry-events.jsonl" ;;
+  session_error_rate) SOURCE="$ROOT/output/session-action-log.jsonl" ;;
+esac
+[[ -s "$SOURCE" && -r "$SOURCE" ]] || { echo "ERROR: fuente sin datos: $SOURCE" >&2; exit 1; }
+SAMPLE_VALUE=$(collect_samples "$METRIC") || exit 1
 # Construir serie temporal simple para σ (en producción: ventana rodante real)
 # Aquí usamos el valor actual + baseline sintético del config
 BASELINE=$(grep -A3 "metric: $METRIC" "$CONFIG" 2>/dev/null | grep "baseline" | head -1 | cut -d: -f2 | tr -d ' ')
@@ -127,8 +133,13 @@ THRESHOLD=$(grep -A6 "metric: $METRIC" "$CONFIG" 2>/dev/null | grep -E "threshol
 if [[ -n "$THRESHOLD" ]]; then
   # comparación directa contra umbral configurado
   python3 - "$SAMPLE_VALUE" "$THRESHOLD" <<'PY'
-import sys, json
-val = float(sys.argv[1]); thr = float(sys.argv[2])
+import sys, json, math
+try:
+    val = float(sys.argv[1]); thr = float(sys.argv[2])
+except ValueError:
+    sys.exit("ERROR: valor o umbral inválido")
+if not math.isfinite(val) or not math.isfinite(thr) or thr <= 0:
+    sys.exit("ERROR: valor o umbral inválido")
 print(json.dumps({
     "metric": "VALUE",
     "sigma_level": val/thr if thr else 0,

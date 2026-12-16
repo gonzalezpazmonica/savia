@@ -4,11 +4,15 @@
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  export TMP_HISTORY="$(mktemp -d)"
+  mkdir -p "$TMP_HISTORY/scripts"
+  cp "$REPO_ROOT/scripts/control-band-detect.sh" "$REPO_ROOT/scripts/control-band-agent.sh" "$TMP_HISTORY/scripts/"
+  cp "$REPO_ROOT/control-bands.yaml" "$TMP_HISTORY/"
+  REPO_ROOT="$TMP_HISTORY"
   DETECT="$REPO_ROOT/scripts/control-band-detect.sh"
   AGENT="$REPO_ROOT/scripts/control-band-agent.sh"
   export REPO_ROOT DETECT AGENT
   # historial aislado
-  export TMP_HISTORY="$(mktemp -d)"
 }
 
 teardown() {
@@ -35,15 +39,55 @@ teardown() {
   [[ "$status" -ne 0 ]]
 }
 
-@test "detector con threshold evalúa breach correctamente" {
-  run bash "$DETECT" --metric ci_test_failure_rate
+@test "detector rechaza fuentes ausentes" {
+  for metric in ci_test_failure_rate telemetry_anomaly session_error_rate; do
+    run bash "$DETECT" --metric "$metric"
+    [[ "$status" -ne 0 ]]
+  done
+}
+
+@test "detector evalúa ambos lados del umbral" {
+  mkdir -p "$REPO_ROOT/data/ci-duration"
+  printf '%s\n' '{"ts":"a"}' > "$REPO_ROOT/data/ci-duration/failures.jsonl"
+  printf 'metric: ci_test_failure_rate\n  threshold: 1\n' > "$REPO_ROOT/config.yaml"
+  run bash "$DETECT" --metric ci_test_failure_rate --config "$REPO_ROOT/config.yaml"
   [[ "$status" -eq 0 ]]
-  echo "$output" | python3 -c "
-import sys, json
-d = json.load(sys.stdin)
-assert 'breached' in d, f'falta breached: {d}'
-assert 'sigma_level' in d
-"
+  echo "$output" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["breached"] is True and d["threshold"] == 1'
+  printf 'metric: ci_test_failure_rate\n  threshold: 2\n' > "$REPO_ROOT/config.yaml"
+  run bash "$DETECT" --metric ci_test_failure_rate --config "$REPO_ROOT/config.yaml"
+  [[ "$status" -eq 0 ]]
+  echo "$output" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["breached"] is False and d["threshold"] == 2'
+}
+
+@test "detector rechaza umbral NaN" {
+  mkdir -p "$REPO_ROOT/data/ci-duration"
+  printf '%s\n' '{"ts":"a"}' > "$REPO_ROOT/data/ci-duration/failures.jsonl"
+  printf 'metric: ci_test_failure_rate\n  threshold: NaN\n' > "$REPO_ROOT/config.yaml"
+  run bash "$DETECT" --metric ci_test_failure_rate --config "$REPO_ROOT/config.yaml"
+  [[ "$status" -ne 0 ]]
+}
+
+@test "agente rechaza métrica con traversal sin escribir" {
+  run bash "$AGENT" --metric 'x/../../../../outside' --sigma 1.5
+  [[ "$status" -ne 0 ]]
+  [[ ! -e "$REPO_ROOT/data/control-bands/history.jsonl" ]]
+}
+
+@test "agente rechaza directorio de diagnóstico enlazado fuera" {
+  mkdir -p "$REPO_ROOT/output" "$TMP_HISTORY/elsewhere"
+  ln -s "$TMP_HISTORY/elsewhere" "$REPO_ROOT/output/research"
+  run bash "$AGENT" --metric ci_test_failure_rate --sigma 1.5
+  [[ "$status" -ne 0 ]]
+  [[ -z "$(ls -A "$TMP_HISTORY/elsewhere")" ]]
+}
+
+@test "fuentes vacías fallan para cada métrica" {
+  mkdir -p "$REPO_ROOT/data/ci-duration" "$REPO_ROOT/output"
+  touch "$REPO_ROOT/data/ci-duration/failures.jsonl" "$REPO_ROOT/output/telemetry-events.jsonl" "$REPO_ROOT/output/session-action-log.jsonl"
+  for metric in ci_test_failure_rate telemetry_anomaly session_error_rate; do
+    run bash "$DETECT" --metric "$metric"
+    [[ "$status" -ne 0 ]]
+  done
 }
 
 @test "AC-4: detector no contiene invocaciones LLM" {

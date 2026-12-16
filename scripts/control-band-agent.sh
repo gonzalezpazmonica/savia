@@ -33,6 +33,11 @@ esac; done
 
 [[ -z "$METRIC" || -z "$SIGMA" ]] && { echo "Uso: control-band-agent.sh --metric X --sigma N" >&2; exit 1; }
 
+case "$METRIC" in
+  ci_test_failure_rate|telemetry_anomaly|session_error_rate) ;;
+  *) echo "ERROR: métrica no soportada" >&2; exit 2 ;;
+esac
+
 mkdir -p "$ROOT/data/control-bands" "$INTENT_DIR"
 TS=$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || echo "now")
 
@@ -64,7 +69,10 @@ case "$TIER" in
     ;;
   2sigma)
     local_out="$ROOT/output/research/control-band-${METRIC}-$(date +%Y%m%d).md"
-    mkdir -p "$(dirname "$local_out")"
+    research_dir="$ROOT/output/research"
+    mkdir -p "$research_dir" || exit 1
+    resolved_out=$(realpath -m "$local_out") || exit 1
+    [[ "$resolved_out" == "$ROOT/output/research/"* ]] || { echo "ERROR: destino fuera de output/research" >&2; exit 1; }
     cat > "$local_out" <<EOF
 # Control band diagnóstico — $METRIC ($TS)
 
