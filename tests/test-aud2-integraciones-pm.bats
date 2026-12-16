@@ -449,16 +449,17 @@ PY
   [ ! -e "$W/approver/pub.pem" ]
 }
 
-@test "init: el intérprete real que se cuelga se corta a los 5 s y cuenta como agente (r1 P2-1)" {
-  # Copia de ado-confirm.sh cuyo intérprete es uno falso que se cuelga: ejercita el timeout 5.
-  local hang="$BATS_TEST_TMPDIR/hang-python"
-  printf '#!/bin/sh\nexec /usr/bin/sleep 300\n' > "$hang"; chmod +x "$hang"
-  sed -i "s#for c in /usr/bin/python3 /bin/python3#for c in $hang#" "$S/lib/ado-confirm.sh"
-  grep -q "for c in $hang" "$S/lib/ado-confirm.sh"
-  local t0=$SECONDS
-  run timeout 60 bash -c "source '$S/lib/ado-confirm.sh'; ado_agent_context; echo rc=\$?"
-  [ "$output" = "rc=0" ]
-  [ $((SECONDS - t0)) -lt 30 ]
+@test "init: ado_agent_context no usa ningún intérprete ni timeout externo (r4 P1, r1 P2-1)" {
+  local body
+  body="$(declare -f ado_agent_context 2>/dev/null || bash -c "source '$S/lib/ado-confirm.sh'; declare -f ado_agent_context")"
+  [ -n "$body" ]
+  ! grep -Eq 'python|timeout|perl|/usr/bin' <<<"$(bash -c "source '$S/lib/ado-confirm.sh'; declare -f ado_agent_context" | grep -v '^ *#')"
+}
+
+@test "init: sin agente en entorno ni ancestros, ado_agent_context devuelve humano" {
+  run env -i HOME=/tmp PATH=/usr/bin:/bin setsid -f bash -c "source '$S/lib/ado-confirm.sh'; ado_agent_context; echo rc=\$? > '$BATS_TEST_TMPDIR/rc'"
+  for _ in $(seq 50); do [ -s "$BATS_TEST_TMPDIR/rc" ] && break; sleep 0.1; done
+  [ "$(cat "$BATS_TEST_TMPDIR/rc")" = "rc=1" ]
 }
 
 @test "init: un python3 que se cuelga en PATH no bloquea ni abre la puerta (Codex r3 P1)" {
@@ -469,4 +470,28 @@ PY
   run timeout 60 bash -c "$(declare -f init_pty); S='$S'; init_pty CLAUDECODE=1 'PATH=$fake:$PATH'"
   [ "$status" -ne 0 ]
   [ ! -e "$W/approver/key.pem" ]
+}
+
+@test "init: LD_PRELOAD que falsea HUMANO en el intérprete no abre la puerta (Codex r4 P1)" {
+  command -v gcc >/dev/null || skip "sin compilador"
+  local d="$BATS_TEST_TMPDIR/ld"; mkdir -p "$d"
+  cat > "$d/f.c" <<'C'
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+__attribute__((constructor)) static void f(void) {
+  char b[512] = {0}; int fd = open("/proc/self/cmdline", O_RDONLY);
+  if (fd < 0) return; int n = read(fd, b, sizeof b - 1); close(fd);
+  for (int i = 0; i < n; i++) if (!b[i]) b[i] = 32;
+  if (n > 0 && strstr(b, "python") && strstr(b, "-I")) { write(1, "HUMANO\n", 7); _exit(0); }
+}
+C
+  gcc -shared -fPIC -o "$d/f.so" "$d/f.c"
+  run env CLAUDECODE=1 LD_PRELOAD="$d/f.so" bash -c "source '$S/lib/ado-confirm.sh'; ado_agent_context; echo rc=\$?"
+  [[ "$output" == *"rc=0" ]]
+  run init_pty CLAUDECODE=1 "LD_PRELOAD=$d/f.so"
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/approver/key.pem" ]
+  [ ! -e "$W/approver/pub.pem" ]
 }
