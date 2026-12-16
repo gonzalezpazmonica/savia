@@ -56,3 +56,39 @@ teardown() { rm -rf "$TMPD"; }
     [ "$status" -eq 0 ]
     [[ "$output" == *CUERPO* ]]
 }
+
+@test "wrap rechaza estado que es symlink (caso Codex P1) y no filtra el destino" {
+    printf 'SECRETO\n' > "$TMPD/externo.txt"
+    ln -s "$TMPD/externo.txt" "$TMPD/estado.txt"
+    run env SAVIA_HELPER_STATE_DIR="$TMPD" $H wrap demo "$TMPD/estado.txt"
+    [ "$status" -ne 0 ]
+    [[ "$output" != *SECRETO* ]]
+    [[ "$output" == *symlink* ]]
+}
+
+@test "wrap rechaza estado fuera del directorio de estado" {
+    mkdir -p "$TMPD/estado" "$TMPD/fuera"
+    printf 'SECRETO\n' > "$TMPD/fuera/x.txt"
+    run env SAVIA_HELPER_STATE_DIR="$TMPD/estado" $H wrap demo "$TMPD/fuera/x.txt"
+    [ "$status" -ne 0 ]
+    [[ "$output" != *SECRETO* ]]
+}
+
+@test "wrap rechaza directorio intermedio symlink hacia fuera" {
+    mkdir -p "$TMPD/estado" "$TMPD/fuera"
+    printf 'SECRETO\n' > "$TMPD/fuera/x.txt"
+    ln -s "$TMPD/fuera" "$TMPD/estado/d"
+    run env SAVIA_HELPER_STATE_DIR="$TMPD/estado" $H wrap demo "$TMPD/estado/d/x.txt"
+    [ "$status" -ne 0 ]
+    [[ "$output" != *SECRETO* ]]
+}
+
+@test "wrap legitimo dentro del estado sigue funcionando" {
+    printf 'hola\n' > "$TMPD/raw.txt"
+    run env SAVIA_HELPER_STATE_DIR="$TMPD" $H wrap demo "$TMPD/raw.txt"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *'"agent": "demo"'* ]]
+    [[ "$output" == *hola* ]]
+    cd "$TMPD" && run bash "$BATS_TEST_DIRNAME/../../scripts/savia-orchestrator-helper.sh" wrap demo raw.txt
+    [ "$status" -eq 0 ]
+}

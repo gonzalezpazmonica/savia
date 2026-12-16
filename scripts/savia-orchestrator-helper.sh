@@ -106,8 +106,29 @@ inline_prompt() {
 # verdict aggregators) get the same shape regardless of mode.
 wrap() {
   local agent_name="$1" output_file="$2"
+  # Fichero de estado: ni el enlace final ni ningun componente del camino puede
+  # ser symlink, y debe quedar dentro del directorio de estado esperado
+  # (SAVIA_HELPER_STATE_DIR, por defecto el directorio actual). `-f` sigue
+  # enlaces, por eso se comprueba `-L` y la ruta canonica antes de leer.
+  if [[ -L "$output_file" ]]; then
+    echo "ERROR: output file is a symlink: $output_file" >&2
+    return 2
+  fi
   if [[ ! -f "$output_file" ]]; then
     echo "ERROR: output file not found: $output_file" >&2
+    return 2
+  fi
+  local state_dir real_state real_out abs_out
+  state_dir="${SAVIA_HELPER_STATE_DIR:-$PWD}"
+  real_state="$(cd "$state_dir" 2>/dev/null && pwd -P)" || real_state=""
+  real_out="$(realpath -e "$output_file" 2>/dev/null)" || real_out=""
+  abs_out="$(cd "$(dirname "$output_file")" 2>/dev/null && printf '%s/%s' "$(pwd -L)" "$(basename "$output_file")")"
+  if [[ -z "$real_state" || -z "$real_out" || "$real_out" != "$real_state"/* ]]; then
+    echo "ERROR: output file outside state dir: $output_file" >&2
+    return 2
+  fi
+  if [[ "$abs_out" != "$real_out" && "$(cd "$(dirname "$output_file")" && pwd -P)/$(basename "$output_file")" != "$real_out" ]]; then
+    echo "ERROR: output file path contains symlink: $output_file" >&2
     return 2
   fi
   python3 - "$agent_name" "$output_file" <<'PY'
