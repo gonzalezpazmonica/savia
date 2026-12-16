@@ -4,6 +4,8 @@
 # Run: bats tests/test-spec188-f4-survival.bats
 # Ref: SPEC-188 F4 — docs/propuestas/SPEC-188-root-cause-investigation-architecture.md
 
+bats_require_minimum_version 1.5.0
+
 setup() {
   REPO_ROOT="$(git -C "$(dirname "$BATS_TEST_FILENAME")" rev-parse --show-toplevel 2>/dev/null || pwd)"
   SURVIVAL_SCRIPT="${REPO_ROOT}/scripts/fix-survival-check.sh"
@@ -211,4 +213,46 @@ fs_run() { CLAUDE_PROJECT_DIR="$FSR" run bash "$SURVIVAL_SCRIPT" "$@"; }
   [[ "$(jq -r .week <<<"$output")" =~ ^[0-9]{4}-W[0-9]{2}$ ]]
   [[ "$(jq -r .checked_at <<<"$output")" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]]
   rm -rf "$FSR"
+}
+
+# ── Fallo cerrado ante ref inexistente o error de git log (auditoría Codex, P2) ──
+
+# Repo sintético en disco (no en /tmp, que es tmpfs); se borra con find -delete.
+fs_repo_cache() {
+  local base="${SURVIVAL_TMP_BASE:-/home/monica/.cache/quema-tmp/aud10-p2-menores}"
+  mkdir -p "$base"
+  FSR="$(mktemp -d -p "$base")"
+  git -C "$FSR" init -q -b main
+  git -C "$FSR" config user.email t@example.org
+  git -C "$FSR" config user.name t
+  git -C "$FSR" config commit.gpgsign false
+  echo base > "$FSR/f.txt"
+  git -C "$FSR" add f.txt
+  git -C "$FSR" commit -q -m "chore: base"
+}
+
+fs_cleanup() { find "$FSR" -delete; }
+
+@test "SPEC-188 F4: una ref inexistente sale con código distinto de 0, error en stderr y sin tasa 1.0" {
+  fs_repo_cache
+  fs_commit "fix: uno"
+  CLAUDE_PROJECT_DIR="$FSR" run --separate-stderr bash "$SURVIVAL_SCRIPT" --json --days 7 --branch no-such-ref
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"no-such-ref"* ]]
+  [[ "$output" != *"survival_rate"* ]]
+  fs_cleanup
+}
+
+@test "SPEC-188 F4: un error de git log no se convierte en cero fixes y tasa 1.0" {
+  fs_repo_cache
+  fs_commit "fix: uno"
+  # Objeto corrupto: la ref resuelve pero git log falla al leer el historial.
+  obj="$(git -C "$FSR" rev-parse HEAD)"
+  chmod u+w "$FSR/.git/objects/${obj:0:2}/${obj:2}"
+  printf 'basura' > "$FSR/.git/objects/${obj:0:2}/${obj:2}"
+  CLAUDE_PROJECT_DIR="$FSR" run --separate-stderr bash "$SURVIVAL_SCRIPT" --json --days 7
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"survival_rate"* ]]
+  [ -n "$stderr" ]
+  fs_cleanup
 }
