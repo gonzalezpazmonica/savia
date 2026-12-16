@@ -75,6 +75,26 @@ abs_path() {
 
 ABS=$(abs_path "$PATH_ARG")
 
+# Resolver symlinks antes de clasificar: un enlace dentro del workspace que apunta
+# fuera (p. ej. docs/critical-facts.md -> /ext/x.md) no hereda la confianza del
+# prefijo. realpath -m tolera rutas inexistentes (se normalizan léxicamente).
+resolve_real() {
+  if command -v realpath >/dev/null 2>&1; then
+    realpath -m -- "$1" 2>/dev/null
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$1" 2>/dev/null
+  else
+    return 1
+  fi
+}
+# Sin forma de resolver symlinks no se puede confiar en el prefijo: falla cerrado.
+if ! REAL_ABS=$(resolve_real "$ABS") || [[ -z "$REAL_ABS" ]]; then
+  echo "untrusted"
+  exit 0
+fi
+ABS="$REAL_ABS"
+REAL_WS=$(resolve_real "$WORKSPACE") && [[ -n "$REAL_WS" ]] && WORKSPACE="$REAL_WS"
+
 resolve_tier() {
   local p="$1"
 
