@@ -435,6 +435,32 @@ raise SystemExit(1)'; }
   [ ! -e "$W/approver/pub.pem" ]
 }
 
+@test "init: un sitecustomize en PYTHONPATH que imprime HUMANO no abre la puerta (r1 P1-1)" {
+  local d="$BATS_TEST_TMPDIR/sc"; mkdir -p "$d"
+  cat > "$d/sitecustomize.py" <<'PY'
+import os, sys
+# Solo actúa en el intérprete que lee el script de stdin (cmdline "python3 -"), no en el PTY del test.
+if os.environ.get("CLAUDECODE") and open("/proc/self/cmdline", "rb").read().split(b"\0")[1:-1] == [b"-"]:
+    print("HUMANO"); sys.stdout.flush(); os._exit(0)
+PY
+  run init_pty CLAUDECODE=1 "PYTHONPATH=$d"
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/approver/key.pem" ]
+  [ ! -e "$W/approver/pub.pem" ]
+}
+
+@test "init: el intérprete real que se cuelga se corta a los 5 s y cuenta como agente (r1 P2-1)" {
+  # Copia de ado-confirm.sh cuyo intérprete es uno falso que se cuelga: ejercita el timeout 5.
+  local hang="$BATS_TEST_TMPDIR/hang-python"
+  printf '#!/bin/sh\nexec /usr/bin/sleep 300\n' > "$hang"; chmod +x "$hang"
+  sed -i "s#for c in /usr/bin/python3 /bin/python3#for c in $hang#" "$S/lib/ado-confirm.sh"
+  grep -q "for c in $hang" "$S/lib/ado-confirm.sh"
+  local t0=$SECONDS
+  run timeout 60 bash -c "source '$S/lib/ado-confirm.sh'; ado_agent_context; echo rc=\$?"
+  [ "$output" = "rc=0" ]
+  [ $((SECONDS - t0)) -lt 30 ]
+}
+
 @test "init: un python3 que se cuelga en PATH no bloquea ni abre la puerta (Codex r3 P1)" {
   local fake="$BATS_TEST_TMPDIR/fakebin3" real; real="$(command -v python3)"
   mkdir -p "$fake"
