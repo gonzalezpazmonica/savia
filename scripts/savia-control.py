@@ -292,6 +292,13 @@ class Ctx:
         self.epoch = max([0, self.origin_epoch, mk.get("epoch_hwm", 0), *local_epoch,
                           *[r.get("epoch", 0) for r in jl]])
         self.stop_seq = max([0, mk.get("stop_seq_hwm", 0), *local_seq, *[r.get("stop_seq", 0) for r in jl]])
+        # Auditoría 2026-12-14 P1-3: una instantánea válida pero anterior a la última transición registrada
+        # (diario o marca) conserva el número de revocación y pierde el modo revocado. Se trata como estado
+        # no fiable: global REVOKED hasta que una orden de escritura lo materialice.
+        if self.kind == "OK":
+            journal_seq = max([mk.get("stop_seq_hwm", 0), *[r.get("stop_seq", 0) for r in jl]])
+            if self.state["stop_seq"] < journal_seq:
+                self.kind = "STALE_STATE"
         if self.kind in ("OK", "NEW"):
             self.stops = self.state["stops"]
         else:
@@ -450,12 +457,13 @@ class Ctx:
         if self.kind == "UNSUPPORTED_STATE_VERSION":
             raise Fail(2, "UNSUPPORTED_STATE_VERSION: actualiza savia-control.py; el estado no se sobrescribe")
         os.makedirs(self.cdir, exist_ok=True)
-        if self.kind in ("LOST_STATE", "UNREADABLE_STATE"):
+        if self.kind in ("LOST_STATE", "UNREADABLE_STATE", "STALE_STATE"):
             kind, entry = self.kind, self.stops["global"]
             entry.pop("synthetic", None)
             entry["actor"] = actor()
-            if kind == "UNREADABLE_STATE" and os.path.exists(self.state_path):
-                aside = f"{self.state_path}.unreadable-{sha256(self.raw_state or b'')[:12]}"
+            if kind in ("UNREADABLE_STATE", "STALE_STATE") and os.path.exists(self.state_path):
+                tag = "unreadable" if kind == "UNREADABLE_STATE" else "stale"
+                aside = f"{self.state_path}.{tag}-{sha256(self.raw_state or b'')[:12]}"
                 os.replace(self.state_path, aside)
             self.stop_seq = entry["stop_seq"]
             self.save_state()
@@ -536,8 +544,12 @@ def propagate(ctx, before, op, reason="", targets=None):
         if resp is None:
             lines.append(f"SIN_ACUSE {name}")
             continue
+        # `stop_seq` de la parada que manda sobre el ejecutor: un acuse de una orden anterior (misma época y modo)
+        # no vale para una parada renovada (auditoría 2026-12-14).
+        cause = ctx.mode_of(["global", f"executor:{name}"])[1]
         ack = {"executor": name, "epoch": ctx.epoch, "mode": mode, "native_state": resp["native_state"],
-               "at": now(), "pending_manual": resp.get("pending_manual")}
+               "at": now(), "pending_manual": resp.get("pending_manual"),
+               "stop_seq": ctx.stops[cause]["stop_seq"] if cause else None}
         atomic_write(os.path.join(ctx.cdir, "acks", f"{name}.json"), json.dumps(ack, sort_keys=True) + "\n")
         if op == "resume" and resp["native_state"] == "STOPPED":
             lines.append(f"RESUME_INCOMPLETE {name}: {resp.get('pending_manual') or '(sin orden)'}")
@@ -674,7 +686,7 @@ def weak_resumes(ctx):
     for r in ctx.journal or []:
         if r.get("op") == "resume" and r.get("via") == "terminal":
             weak[r["scope"]] = True
-        elif r.get("op") in ("pause", "revoke", "quarantine", "LOST_STATE", "UNREADABLE_STATE"):
+        elif r.get("op") in ("pause", "revoke", "quarantine", "LOST_STATE", "UNREADABLE_STATE", "STALE_STATE"):
             weak.pop(r.get("scope"), None)
     return sorted(weak)
 
@@ -735,7 +747,9 @@ def cmd_status(a):
             pass
         rep["executors"].append({"executor": name, "expected": mode, "native_state": native,
                                  "ack_epoch": (ack or {}).get("epoch")})
-        stale = not ack or ack.get("epoch") != ctx.epoch or ack.get("mode") != mode
+        cause = ctx.mode_of(["global", f"executor:{name}"])[1]
+        stale = (not ack or ack.get("epoch") != ctx.epoch or ack.get("mode") != mode
+                 or (cause is not None and ack.get("stop_seq") != ctx.stops[cause]["stop_seq"]))
         if mode != "RUNNING":
             if stale or native != "STOPPED":
                 rep["propagation_incomplete"].append(name)

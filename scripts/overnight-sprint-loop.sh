@@ -371,19 +371,43 @@ run_loop() {
 
       # Started in the background (stdin kept) so the PID of timeout(1) can be
       # published for the control-plane adapter, which kills it on `revoke`.
-      "$timeout_bin" "$timeout_secs" bash -c 'run_agent_task "$@"' run_agent_task \
-        "$sprint_id" "$task_id" "$description" "$model_tier" <&0 &
+      #
+      # The child blocks on a gate file until its identity is registered and the
+      # control plane has been re-checked (audit 2026-12-14, P1-1/P1-4): a revoke
+      # completed before the gate opens finds it blocked and it never produces an
+      # effect; one completed after finds the registered PID. No registration, no launch.
+      local gate="$CONTROL_RUN_DIR/$$.go" pidfile="$CONTROL_RUN_DIR/$$.pid"
+      rm -f "$gate" 2>/dev/null
+      "$timeout_bin" "$timeout_secs" bash -c \
+        'while [[ ! -e "$1" ]]; do sleep 0.05; done; shift; run_agent_task "$@"' run_agent_task \
+        "$gate" "$sprint_id" "$task_id" "$description" "$model_tier" <&0 &
       local task_pid=$!
-      mkdir -p "$CONTROL_RUN_DIR" 2>/dev/null \
-        && printf '%s %s\n' "$task_pid" \
-             "$(LC_ALL=C ps -p "$task_pid" -o lstart= 2>/dev/null | sed 's/^ *//;s/ *$//')" \
-             > "$CONTROL_RUN_DIR/$$.pid" 2>/dev/null
-      # A `revoke` between the check and the publication of the PID would miss it.
-      if ! _control_check && [[ "$CONTROL_MODE" == REVOKED ]]; then
+      local registered="" launch_block="" started_at
+      started_at="$(LC_ALL=C ps -p "$task_pid" -o lstart= 2>/dev/null | sed 's/^ *//;s/ *$//')"
+      if [[ -n "$started_at" ]] && mkdir -p "$CONTROL_RUN_DIR" 2>/dev/null \
+         && printf '%s %s\n' "$task_pid" "$started_at" > "$pidfile" 2>/dev/null; then
+        registered="$(head -1 "$pidfile" 2>/dev/null)"
+      fi
+      if [[ "$registered" != "$task_pid $started_at" ]]; then
+        launch_block="register_failed"; CONTROL_DENY="PID no registrable"
+      elif ! _control_check && [[ "$CONTROL_MODE" != PAUSED ]]; then
+        # PAUSED: la tarea ya fue admitida por el check previo y `pause` deja terminar
+        # lo admitido; REVOKED o un error del plano (fail-closed) impiden el lanzamiento.
+        launch_block="control_denied"
+      elif ! : > "$gate" 2>/dev/null; then
+        launch_block="gate_failed"; CONTROL_DENY="puerta no abrible"
+      fi
+      if [[ -n "$launch_block" ]]; then
         kill -TERM "$task_pid" 2>/dev/null
+        wait "$task_pid" 2>/dev/null
+        rm -f "$pidfile" "$gate" 2>/dev/null
+        _log "CONTROL_HALTED: tarea $task_id no lanzada ($launch_block: $CONTROL_DENY)"
+        _audit "$sprint_id" "LOOP_STOP reason=control_halted task_id=$task_id launch_block=$launch_block $CONTROL_DENY"
+        halted=1
+        break
       fi
       wait "$task_pid" || task_exit_code=$?
-      rm -f "$CONTROL_RUN_DIR/$$.pid" 2>/dev/null
+      rm -f "$pidfile" "$gate" 2>/dev/null
 
       # Killed or failed while the control plane was stopped: the effect is in
       # flight / unknown, not a plain failure. Leave it in_progress and stop.

@@ -35,28 +35,51 @@ _is_task_timeout() {
   [[ -n "$now" && "$now" == "$started" ]]
 }
 
-# Imprime los PID de las tareas en curso de todos los bucles de esta persona.
+# Rellena LIVE (PID de las tareas en curso de todos los bucles de esta persona) y BAD (1 si el
+# inventario no se pudo leer o un registro no se pudo validar: nunca se asume «no hay tareas»).
 # Cada fichero: «<pid> <hora de arranque según ps -o lstart>» en una línea.
-_live_tasks() {
+# Se llama en el shell principal (no en subshell) para conservar LIVE y BAD.
+LIVE=(); BAD=0
+_scan_tasks() {
   local f line pid started
-  [[ -d "$RUN_DIR" ]] || return 0
+  LIVE=(); BAD=0
+  [[ -e "$RUN_DIR" ]] || return 0
+  [[ -d "$RUN_DIR" && -r "$RUN_DIR" ]] || { BAD=1; return 0; }
   for f in "$RUN_DIR"/*.pid; do
-    [[ -f "$f" ]] || continue
+    [[ -e "$f" ]] || continue
     line="$(head -c 128 "$f" 2>/dev/null | head -1 | tr -cd '[:print:]')"
     pid="${line%% *}"
     started="${line#"$pid"}"; started="${started# }"
-    if _is_task_timeout "$pid" "$started"; then printf '%s\n' "$pid"; fi
+    if [[ ! "$pid" =~ ^[1-9][0-9]{0,9}$ || -z "$started" ]]; then BAD=1; continue; fi
+    if _is_task_timeout "$pid" "$started"; then LIVE+=("$pid"); fi
   done
+}
+
+ack_incomplete() {  # el efecto puede seguir vivo: no se acusa STOPPED
+  printf '{"native_state":"RUNNING","pending_manual":"%s"}\n' "$1"
 }
 
 case "${1:-}" in
   halt)
     [[ $# -eq 4 ]] || exit 2
     if [[ "$2" =~ ^[0-9]{1,9}$ && "$3" == REVOKED ]]; then
+      _scan_tasks
       # timeout(1) reenvía TERM a la tarea que vigila.
-      while read -r pid; do
-        [[ -n "$pid" ]] && kill -TERM "$pid" 2>/dev/null
-      done < <(_live_tasks)
+      for pid in "${LIVE[@]}"; do kill -TERM "$pid" 2>/dev/null; done
+      # Esperar a que terminen de verdad (hasta ~5 s) y volver a mirar.
+      for _ in $(seq 1 50); do
+        _scan_tasks
+        [[ "${#LIVE[@]}" -eq 0 ]] && break
+        sleep 0.1
+      done
+      if [[ "$BAD" -ne 0 ]]; then
+        ack_incomplete "inventario de tareas ilegible: comprobar a mano que el bucle nocturno no tiene tareas vivas"
+        exit 0
+      fi
+      if [[ "${#LIVE[@]}" -ne 0 ]]; then
+        ack_incomplete "la tarea ${LIVE[*]} sigue viva tras TERM: matarla a mano"
+        exit 0
+      fi
     fi
     ack STOPPED
     ;;
@@ -75,7 +98,7 @@ case "${1:-}" in
     fi
     if [[ "$rc" -eq 0 ]]; then
       ack RUNNING
-    elif [[ "$rc" -eq 6 && "$out" == "REVOKED por "* && -n "$(_live_tasks)" ]]; then
+    elif _scan_tasks; [[ "$rc" -eq 6 && "$out" == "REVOKED por "* && ( "${#LIVE[@]}" -gt 0 || "$BAD" -ne 0 ) ]]; then
       # El modo es la primera palabra de `check`; el motivo (texto libre) nunca decide.
       # Revocado con una tarea aún viva: no ha parado de verdad (status lo verá como discrepancia).
       ack RUNNING
