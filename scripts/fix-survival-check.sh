@@ -69,22 +69,64 @@ WEEK=$(week_label)
 # Match commits with subject starting with fix(, fix:, hotfix(, hotfix:, revert "fix
 # BRANCH va como revisión: `--branches=main` sin comodín significa `refs/heads/main/*`
 # y no devuelve nada, así que el recuento salía siempre en cero.
-FIX_COMMITS=$(git -C "$REPO_ROOT" log \
-  --since="$SINCE" \
-  --format="%H %s" \
-  "$BRANCH" -- \
-  2>/dev/null \
+# AUD13 P2: fallo cerrado. Una ref inexistente o un `git log` fallido no son
+# «cero fixes» ni tasa perfecta: salen con error (código 2).
+fail_closed() {
+  local msg=${1//\\/\\\\}
+  msg=${msg//\"/\\\"}
+  echo "{\"error\":\"${msg}\",\"fixes_total\":0,\"fixes_survived\":0,\"survival_rate\":0}" >&2
+  exit 2
+}
+
+git -C "$REPO_ROOT" rev-parse --verify --quiet --end-of-options "${BRANCH}^{commit}" >/dev/null \
+  || fail_closed "ref not found: ${BRANCH}"
+
+LOG_ERR=$(mktemp) || fail_closed "cannot create temp file"
+trap 'rm -f "$LOG_ERR"' EXIT
+FIX_LOG=$(git -C "$REPO_ROOT" log --since="$SINCE" --format="%H %s" "$BRANCH" -- 2>"$LOG_ERR") \
+  || fail_closed "git log failed: $(tr '\n' ' ' < "$LOG_ERR")"
+FIX_COMMITS=$(printf '%s\n' "$FIX_LOG" \
   | grep -E '^[0-9a-f]{40} (fix[:(]|hotfix[:(]|bugfix[:(])' \
   | awk '{print $1}' \
   | head -200 \
   || true)
+
+# AUD13 P1: ¿sigue presente el cambio del fix en BRANCH? Presente si alguna línea
+# añadida (no vacía) por el fix sigue en ese fichero. Un fix que solo borra líneas,
+# o sin líneas añadidas, se considera presente (no se puede afirmar lo contrario).
+fix_change_present() {  # 0 = presente, 1 = eliminado
+  git -C "$REPO_ROOT" show --format= --unified=0 --no-color "$1" -- 2>/dev/null \
+    | python3 -c '
+import subprocess, sys
+repo, ref = sys.argv[1], sys.argv[2]
+added, cur = {}, None
+for raw in sys.stdin.buffer.read().decode("utf-8", "replace").splitlines():
+    if raw.startswith("+++ "):
+        cur = None if raw[4:] == "/dev/null" else raw[4:].removeprefix("b/")
+        if cur is not None:
+            added.setdefault(cur, [])
+    elif cur is not None and raw.startswith("+") and raw[1:].strip():
+        added[cur].append(raw[1:].strip())
+for path, lines in added.items():
+    if not lines:
+        continue
+    r = subprocess.run(["git", "-C", repo, "show", ref + ":" + path], capture_output=True)
+    if r.returncode != 0:
+        continue
+    have = {l.strip() for l in r.stdout.decode("utf-8", "replace").splitlines()}
+    if any(l in have for l in lines):
+        sys.exit(0)
+sys.exit(1 if any(added.values()) else 0)
+' "$REPO_ROOT" "$BRANCH"
+}
 
 TOTAL=0
 SURVIVED=0
 REVERTED_LIST=""
 WINDOW_BODIES=""
 if [[ -n "$FIX_COMMITS" ]]; then
-  WINDOW_BODIES=$(git -C "$REPO_ROOT" log --since="$SINCE" --format="%B" "$BRANCH" -- 2>/dev/null || true)
+  WINDOW_BODIES=$(git -C "$REPO_ROOT" log --since="$SINCE" --format="%B" "$BRANCH" -- 2>"$LOG_ERR") \
+    || fail_closed "git log failed: $(tr '\n' ' ' < "$LOG_ERR")"
 fi
 
 if [[ -n "$FIX_COMMITS" ]]; then
@@ -98,14 +140,19 @@ if [[ -n "$FIX_COMMITS" ]]; then
     # A revert commit references the original SHA in its message: "Revert "...", "This reverts commit SHA"
     # `git revert` deja el SHA original en el cuerpo ("This reverts commit <sha>"),
     # no en el asunto: se busca ahí.
-    REVERT_FOUND=$(printf '%s\n' "$WINDOW_BODIES" | grep -F "reverts commit ${commit}" || true)
+    REASON=""
+    if printf '%s\n' "$WINDOW_BODIES" | grep -qF "reverts commit ${commit}"; then
+      REASON="revert detected"
+    elif ! fix_change_present "$commit"; then
+      REASON="change no longer present"
+    fi
 
-    if [[ -n "$REVERT_FOUND" ]]; then
-      # Reverted — did not survive
+    if [[ -n "$REASON" ]]; then
+      # Reverted or manually removed — did not survive
       SHORT="${commit:0:7}"
       SUBJECT_ESC=${SUBJECT//\\/\\\\}
       SUBJECT_ESC=${SUBJECT_ESC//\"/\\\"}
-      REVERTED_LIST="${REVERTED_LIST}{\"commit\":\"${SHORT}\",\"subject\":\"${SUBJECT_ESC}\",\"reason\":\"revert detected\"},"
+      REVERTED_LIST="${REVERTED_LIST}{\"commit\":\"${SHORT}\",\"subject\":\"${SUBJECT_ESC}\",\"reason\":\"${REASON}\"},"
     else
       SURVIVED=$((SURVIVED + 1))
     fi
