@@ -13,7 +13,6 @@ CACHE_DIR="${CONTEXT_CACHE_DIR:-${ROOT}/.claude/context-cache}"
 SNAPSHOT="${CACHE_DIR}/last-session.json"
 TTL_HOURS=24
 
-mkdir -p "$CACHE_DIR" 2>/dev/null || true
 
 # ── Check snapshot age ──
 is_fresh() {
@@ -28,6 +27,7 @@ is_fresh() {
 # ── Save snapshot ──
 do_save() {
   local branch project sprint
+  mkdir -p "$CACHE_DIR" || return 1
   branch=$(git -C "$ROOT" branch --show-current 2>/dev/null || echo "unknown")
   project=$(basename "$(grep -l 'CLAUDE.md' "$ROOT"/projects/*/CLAUDE.md 2>/dev/null | head -1 | xargs dirname 2>/dev/null)" 2>/dev/null || echo "none")
   sprint=$(date +%Y-S%V)
@@ -36,7 +36,7 @@ do_save() {
   local last_commits
   last_commits=$(git -C "$ROOT" log --oneline -5 2>/dev/null | sed 's/"/\\"/g' | tr '\n' '|' | sed 's/|$//')
 
-  cat > "$SNAPSHOT" <<EOJSON
+  cat > "$SNAPSHOT" <<EOJSON || return 1
 {
   "timestamp": "$(date -Iseconds)",
   "branch": "${branch}",

@@ -47,6 +47,20 @@ if [[ -z "$FROM_NIDO" ]]; then
   exit 1
 fi
 
+# Los nombres son componentes, nunca rutas; comprobar también enlaces existentes.
+for nido in "$FROM_NIDO" ${TO_NIDO:+"$TO_NIDO"}; do
+  if [[ ! "$nido" =~ ^[[:alnum:]_-][[:alnum:]_.-]*$ || "$nido" == "." || "$nido" == ".." ]]; then
+    echo "ERROR: nombre de nido inválido" >&2
+    exit 1
+  fi
+  base=$(realpath -e -- "$FOCAL_DIR") || exit 1
+  resolved=$(realpath -m -- "$FOCAL_DIR/$nido.json") || exit 1
+  if [[ "$resolved" != "$base/$nido.json" ]]; then
+    echo "ERROR: estado de nido fuera del directorio focal" >&2
+    exit 1
+  fi
+done
+
 _now_iso() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }
 _now_epoch() { date +%s; }
 
