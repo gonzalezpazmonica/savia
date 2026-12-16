@@ -219,8 +219,8 @@ fs_run() { CLAUDE_PROJECT_DIR="$FSR" run bash "$SURVIVAL_SCRIPT" "$@"; }
 
 # Repo sintético en disco (no en /tmp, que es tmpfs); se borra con find -delete.
 fs_repo_cache() {
-  local base="${SURVIVAL_TMP_BASE:-/home/monica/.cache/quema-tmp/aud10-p2-menores}"
-  mkdir -p "$base"
+  local base="${SURVIVAL_TMP_BASE:-$HOME/.cache/savia-test-tmp/survival}"
+  mkdir -p "$base" 2>/dev/null || base="$BATS_TEST_TMPDIR"
   FSR="$(mktemp -d -p "$base")"
   git -C "$FSR" init -q -b main
   git -C "$FSR" config user.email t@example.org
