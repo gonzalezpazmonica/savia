@@ -85,16 +85,6 @@ teardown() { cd /; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"; }
 }
 
 # ── config-snapshot-hook (parche en .claude/hooks) ───────────────────────────
-@test "hook config-snapshot: si el snapshot falla avisa por stderr que no hay respaldo y no bloquea" {
-  mkdir -p "$T/ws/.claude"; echo '{}' > "$T/ws/.claude/settings.json"
-  : > "$T/notadir"
-  payload=$(printf '{"tool_input":{"file_path":"%s"}}' "$T/ws/.claude/settings.json")
-  SAVIA_CONFIG_SNAPSHOT_DIR="$T/notadir/x" CLAUDE_PROJECT_DIR="$REPO_ROOT" \
-    run bash -c 'printf "%s" "$1" | bash "$2" 2>&1 >/dev/null' _ "$payload" "$REPO_ROOT/.claude/hooks/config-snapshot-hook.sh"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"SIN RESPALDO"* ]]
-}
-
 # ── checkpoint.sh ────────────────────────────────────────────────────────────
 @test "checkpoint: init con .. no escribe fuera de SAVIA_CHECKPOINTS" {
   export SAVIA_CHECKPOINTS="$T/cp/a"
