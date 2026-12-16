@@ -1,5 +1,10 @@
 #!/usr/bin/env bats
-# Reglas deny de Edit/Write/MultiEdit sobre ~/.savia/preferences.yaml (HOLD de Codex en #1796).
+# Reglas deny de Edit sobre ~/.savia/preferences.yaml (HOLD de Codex en #1796).
+#
+# Desde Claude Code v2.1.330 una regla Edit(ruta) cubre todas las herramientas de escritura;
+# Write(...) «never match» y MultiEdit(...) «matches no tool». Las reglas muertas dan falsa
+# sensación de protección, así que el test exige solo Edit(...) y falla si queda alguna
+# Write( o MultiEdit( en .permissions.deny.
 #
 # El guard Bash que bloqueaba las escrituras de ese fichero se retiró: bloquear cada vía de
 # escritura es una carrera de regex que no se gana con el agente corriendo con el mismo UID.
@@ -12,17 +17,16 @@ setup() {
   SETTINGS="$REPO_ROOT/.claude/settings.json"
 }
 
-@test "deny: Edit y Write sobre preferences.yaml en forma ~ y absoluta //**/" {
-  for r in 'Edit(~/.savia/preferences.yaml)' 'Write(~/.savia/preferences.yaml)' \
-           'Edit(//**/.savia/preferences.yaml)' 'Write(//**/.savia/preferences.yaml)'; do
+@test "deny: Edit sobre preferences.yaml en forma ~ y absoluta //**/" {
+  for r in 'Edit(~/.savia/preferences.yaml)' 'Edit(//**/.savia/preferences.yaml)'; do
     jq -e --arg r "$r" '.permissions.deny // [] | index($r)' "$SETTINGS" >/dev/null || { echo "falta deny: $r"; return 1; }
   done
 }
 
-@test "deny: cubre también MultiEdit" {
-  for r in 'MultiEdit(~/.savia/preferences.yaml)' 'MultiEdit(//**/.savia/preferences.yaml)'; do
-    jq -e --arg r "$r" '.permissions.deny // [] | index($r)' "$SETTINGS" >/dev/null || { echo "falta deny: $r"; return 1; }
-  done
+@test "deny: ninguna regla Write( ni MultiEdit( (no casan, falsa protección)" {
+  run jq -r '.permissions.deny // [] | map(select(startswith("Write(") or startswith("MultiEdit("))) | .[]' "$SETTINGS"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ] || { echo "reglas muertas: $output"; return 1; }
 }
 
 @test "sin guard Bash: el hook ya no conoce el fichero de preferencias ni su juez" {
