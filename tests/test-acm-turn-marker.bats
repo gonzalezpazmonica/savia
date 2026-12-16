@@ -315,3 +315,22 @@ teardown() {
   [ "$status" -eq 0 ]
   [[ -f "$MARKER_DIR/acm-read-alpha" ]]
 }
+
+# ── AUD13 revisión r1 ───────────────────────────────────────────────────
+
+@test "aud13 r1 P2: nested INDEX.acm inside a project subdir does not mark the parent project" {
+  local ws="$TEST_DIR/ws"; mkdir -p "$ws/projects/alpha/sub/.agent-maps"
+  : > "$ws/projects/alpha/sub/.agent-maps/INDEX.acm"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ws/projects/alpha/sub/.agent-maps/INDEX.acm\"}}"
+  [ "$status" -eq 0 ]
+  [[ ! -e "$MARKER_DIR/acm-read-alpha" ]]
+}
+
+@test "aud13 r1 P2: Read of INDEX.acm in a symlinked project creates the marker" {
+  local ws="$TEST_DIR/ws" ext="$TEST_DIR/ext-pb"
+  mkdir -p "$ws/projects" "$ext/.agent-maps"; : > "$ext/.agent-maps/INDEX.acm"
+  ln -s "$ext" "$ws/projects/pb"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ws/projects/pb/.agent-maps/INDEX.acm\"}}"
+  [ "$status" -eq 0 ]
+  [[ -f "$MARKER_DIR/acm-read-pb" ]]
+}

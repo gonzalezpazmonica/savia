@@ -376,3 +376,29 @@ teardown() {
   run bash "$SCRIPT" <<< "not valid json"
   [[ "$status" -eq 0 ]]
 }
+
+# ── AUD13 revisión r1 ───────────────────────────────────────────────────
+
+@test "aud13 r1 P2: project symlinked outside the workspace is still enforced" {
+  export SAVIA_ACM_ENFORCE=block
+  local ext="$TMP_DIR/external-pb"
+  mkdir -p "$ext/.agent-maps"; : > "$ext/.agent-maps/INDEX.acm"
+  ln -s "$ext" "$CLAUDE_PROJECT_DIR/projects/pb"
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects/pb"}}'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 r1 P2: JSON array is not evaluable and fails closed" {
+  run bash "$SCRIPT" <<< '[]'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 r1 P2: JSON string is not evaluable and fails closed" {
+  run bash "$SCRIPT" <<< '"x"'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 r1 P2: Grep with non-object tool_input fails closed" {
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":"x"}'
+  [[ "$status" -eq 2 ]]
+}
