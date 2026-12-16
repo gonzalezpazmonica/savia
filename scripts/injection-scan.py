@@ -505,8 +505,8 @@ def scan_paths(paths, workspace):
     for p in paths:
         if not should_scan_path(p, workspace):
             continue
-        if os.path.isdir(p):
-            continue  # un directorio no es un fichero leído
+        if os.path.exists(p) and not os.path.isfile(p):
+            continue  # directorio, /dev/null, FIFO: no es un fichero regular leído
         text = read_text_file(p)
         v = dict(UNREADABLE) if text is None else detect_file(p, text)
         if v["decision"] != "ALLOW":

@@ -38,11 +38,11 @@ import {
   type InjectionVerdict,
 } from "../lib/injection-patterns.ts";
 
-function isDirectory(p: string): boolean {
+function isNonRegular(p: string): boolean {
   try {
-    return statSync(p).isDirectory();
+    return !statSync(p).isFile(); // existe y no es regular
   } catch {
-    return false;
+    return false; // inexistente o ilegible: sigue el camino fail-closed
   }
 }
 
@@ -86,7 +86,7 @@ export async function promptInjectionGuard(input: ToolInput, output: ToolOutput)
     const ws = workspaceDir();
     for (const p of paths) {
       if (!shouldScanPath(p, ws)) continue;
-      if (isDirectory(p)) continue; // un directorio no es un fichero leído
+      if (isNonRegular(p)) continue; // directorio, /dev/null, FIFO: no es un fichero regular leído
       const text = readTextFile(p);
       const v = text === null ? { ...UNREADABLE } : detectFile(p, text);
       if (v.blocked || v.warned) {
