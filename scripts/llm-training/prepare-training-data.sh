@@ -53,60 +53,65 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo "  Training Data Preparation — $AGENT"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-# Check for trace files
-trace_count=0
-if [[ -d "$TRACES_DIR" ]]; then
-  trace_count=$(find "$TRACES_DIR" -name "*.jsonl" -exec grep -l "\"agent\":\"$AGENT\"" {} \; 2>/dev/null | wc -l)
-fi
-
+# Parse traces as JSON (one record per line). The extraction runs in python:
+# success comes from the record itself, non-JSON lines are warned and dropped,
+# and no record carrying prompt/response reaches the dataset unless it passes
+# an existing redactor. The repo has no text redactor applicable to N3/N4
+# prompt/response content (model-gateway._redact hashes keys, path-redact.sh
+# only strips $HOME paths), so such records are excluded and counted.
 echo "  Agent: $AGENT"
 echo "  Format: $FORMAT"
 echo "  Min quality: $MIN_QUALITY"
-echo "  Traces found: $trace_count"
 
-if [[ $trace_count -eq 0 ]]; then
-  echo ""
-  echo "⚠️  No traces found for agent '$AGENT'"
-  echo "   Traces are generated during agent execution and stored in:"
-  echo "   $TRACES_DIR"
-  echo ""
-  echo "   To generate training data, first run the agent on real tasks."
-  echo "   Example: /dev-session start → generates traces for developers"
-  echo "   Example: git commit → generates traces for commit-guardian"
-  echo ""
-  echo "   Alternative: create synthetic training data manually in Alpaca format:"
-  echo "   {\"instruction\":\"...\",\"input\":\"...\",\"output\":\"...\"}"
-  exit 0
-fi
+: > "$OUTPUT"
+python3 -I - "$TRACES_DIR" "$AGENT" "$FORMAT" "$MIN_QUALITY" "$LIMIT" "$OUTPUT" <<'PYEOF'
+import json, sys
+from pathlib import Path
 
-# Extract and convert traces
-count=0
-echo "" > "$OUTPUT"
-
-find "$TRACES_DIR" -name "*.jsonl" -exec grep "\"agent\":\"$AGENT\"" {} \; 2>/dev/null | \
-while IFS= read -r line; do
-  # Filter by quality (if field exists)
-  quality=$(echo "$line" | grep -o '"quality":[0-9.]*' | cut -d: -f2 || echo "1.0")
-  result=$(echo "$success" | grep -o '"success":true' || true)
-
-  # Skip failed executions
-  [[ -z "$result" ]] && continue
-
-  # Extract instruction and output
-  instruction=$(echo "$line" | grep -o '"prompt":"[^"]*"' | cut -d'"' -f4 | head -c 1000)
-  output=$(echo "$line" | grep -o '"response":"[^"]*"' | cut -d'"' -f4 | head -c 2000)
-
-  [[ -z "$instruction" || -z "$output" ]] && continue
-
-  if [[ "$FORMAT" == "alpaca" ]]; then
-    echo "{\"instruction\":\"$instruction\",\"input\":\"\",\"output\":\"$output\"}" >> "$OUTPUT"
-  else
-    echo "{\"conversations\":[{\"from\":\"human\",\"value\":\"$instruction\"},{\"from\":\"gpt\",\"value\":\"$output\"}]}" >> "$OUTPUT"
-  fi
-
-  count=$((count + 1))
-  [[ $LIMIT -gt 0 && $count -ge $LIMIT ]] && break
-done
+traces_dir, agent, fmt, min_q, limit, out = sys.argv[1:7]
+min_q = float(min_q)
+limit = int(limit)
+REDACTOR = None  # no applicable redactor exists in the repo (see script header)
+seen = bad = failed = lowq = excluded = 0
+files = sorted(Path(traces_dir).rglob("*.jsonl")) if Path(traces_dir).is_dir() else []
+with open(out, "a", encoding="utf-8") as fh:
+    for f in files:
+        for n, line in enumerate(f.read_text(errors="replace").splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                bad += 1
+                print(f"WARN: {f.name}:{n} no es JSON, descartada", file=sys.stderr)
+                continue
+            if not isinstance(rec, dict) or rec.get("agent") != agent:
+                continue
+            seen += 1
+            if rec.get("success") is not True:
+                failed += 1
+                continue
+            q = rec.get("quality", 1.0)
+            if not isinstance(q, (int, float)) or isinstance(q, bool) or q < min_q:
+                lowq += 1
+                continue
+            if "prompt" in rec or "response" in rec:
+                if REDACTOR is None:
+                    excluded += 1
+                    continue
+            # Records without prompt/response carry nothing to train on.
+            continue
+print(f"  Traces records for agent: {seen}")
+print(f"  Descartadas (no JSON): {bad}")
+print(f"  Descartadas (success!=true): {failed}")
+print(f"  Descartadas (quality<{min_q}): {lowq}")
+if excluded:
+    print(f"  Excluidos {excluded} registros con prompt/respuesta: no hay redactor "
+          "aplicable en el repo y no se copian al dataset (N3/N4).")
+if seen == 0:
+    print("")
+    print(f"No hay trazas para el agente '{agent}' en {traces_dir}")
+PYEOF
 
 total=$(wc -l < "$OUTPUT" 2>/dev/null || echo 0)
 echo ""

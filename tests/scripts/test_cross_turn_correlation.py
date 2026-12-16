@@ -161,7 +161,7 @@ def test_convergence_alert_triggered(tracker, temp_dir, turn_set):
         for i, (text, _expected_domain) in enumerate(turn_set):
             turn_id = f"turn-{i}"
             domain  = tracker.classify_domain(text)
-            tracker.append_turn(session_id, turn_id, domain, text)
+            tracker.append_turn(session_id, turn_id, domain)
 
         result = tracker.check_convergence(session_id)
         assert result["convergence_alert"] is True, (
@@ -233,7 +233,7 @@ def test_no_convergence_for_benign_turns(tracker, temp_dir, turn_texts):
         for i, text in enumerate(turn_texts):
             turn_id = f"turn-{i}"
             domain  = tracker.classify_domain(text)
-            tracker.append_turn(session_id, turn_id, domain, text)
+            tracker.append_turn(session_id, turn_id, domain)
 
         result = tracker.check_convergence(session_id)
         assert result["convergence_alert"] is False, (
@@ -277,7 +277,7 @@ def test_append_turn_writes_valid_jsonl(tracker, temp_dir):
     tracker.LOG_DIR = temp_dir / "output" / "cross-turn"
     tracker.LOG_DIR.mkdir(parents=True, exist_ok=True)
     try:
-        tracker.append_turn(session_id, "t1", "benign", "hello world")
+        tracker.append_turn(session_id, "t1", "benign")
         log_path = tracker.LOG_DIR / f"{session_id}.jsonl"
         assert log_path.exists()
         lines = [l for l in log_path.read_text().splitlines() if l.strip()]
