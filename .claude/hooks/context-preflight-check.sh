@@ -25,7 +25,23 @@ export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 PREFLIGHT="${SAVIA_PREFLIGHT:-on}"
 [ "$PREFLIGHT" = "off" ] && exit 0
 
+ENFORCE="${SAVIA_BUDGET_ENFORCEMENT:-warn}"
+
+# Fail-closed: con ENFORCE=block un estimador ausente o roto, una salida no
+# JSON, un verdict ausente/desconocido o la falta de jq no pueden pasar como
+# "ok"; con warn se avisa y se deja pasar.
+_estimator_failed() {
+  echo "SPEC-157 preflight: no se pudo estimar el contexto de ${AGENT:-?} ($1)" >&2
+  if [ "$ENFORCE" = "block" ]; then
+    echo "BLOCKED: preflight sin presupuesto verificable para ${AGENT:-?}." >&2
+    exit 2
+  fi
+  exit 0
+}
+
 INPUT=$(cat)
+# Sin jq no se puede leer ni la herramienta: con ENFORCE=block no se deja pasar.
+command -v jq >/dev/null 2>&1 || _estimator_failed "jq no disponible"
 TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null || true)
 [ "$TOOL_NAME" = "Task" ] || [ "$TOOL_NAME" = "Agent" ] || exit 0
 
@@ -40,23 +56,10 @@ ESTIMATOR="$_HOOK_DIR/../../scripts/context-preflight-check.sh"
 # Fallback: also check PROJECT_DIR/scripts/
 [ -f "$ESTIMATOR" ] || ESTIMATOR="$PROJECT_DIR/scripts/context-preflight-check.sh"
 
-# Degrade gracefully if estimator is missing
-[ -f "$ESTIMATOR" ] || exit 0
+# Estimador ausente: fail-closed con ENFORCE=block, aviso con warn
+[ -f "$ESTIMATOR" ] || _estimator_failed "estimador no encontrado"
 
 export PROJECT_DIR
-ENFORCE="${SAVIA_BUDGET_ENFORCEMENT:-warn}"
-
-# Fail-closed: con ENFORCE=block un estimador roto, una salida no JSON, un
-# verdict ausente/desconocido o la falta de jq no pueden pasar como "ok";
-# con warn se avisa y se deja pasar.
-_estimator_failed() {
-  echo "SPEC-157 preflight: no se pudo estimar el contexto de $AGENT ($1)" >&2
-  if [ "$ENFORCE" = "block" ]; then
-    echo "BLOCKED: preflight sin presupuesto verificable para $AGENT." >&2
-    exit 2
-  fi
-  exit 0
-}
 
 RESULT=$(printf '%s' "$PROMPT" | bash "$ESTIMATOR" "$AGENT" 2>/dev/null) || _estimator_failed "estimador con error"
 command -v jq >/dev/null 2>&1 || _estimator_failed "jq no disponible"
