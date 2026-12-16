@@ -44,7 +44,22 @@ ESTIMATOR="$_HOOK_DIR/../../scripts/context-preflight-check.sh"
 [ -f "$ESTIMATOR" ] || exit 0
 
 export PROJECT_DIR
-RESULT=$(printf '%s' "$PROMPT" | bash "$ESTIMATOR" "$AGENT" 2>/dev/null) || exit 0
+ENFORCE="${SAVIA_BUDGET_ENFORCEMENT:-warn}"
+
+# Fail-closed: con ENFORCE=block un estimador roto o un agente sin presupuesto
+# legible no puede pasar como "ok"; con warn se avisa y se deja pasar.
+_estimator_failed() {
+  echo "SPEC-157 preflight: no se pudo estimar el contexto de $AGENT ($1)" >&2
+  if [ "$ENFORCE" = "block" ]; then
+    echo "BLOCKED: preflight sin presupuesto verificable para $AGENT." >&2
+    exit 2
+  fi
+  exit 0
+}
+
+RESULT=$(printf '%s' "$PROMPT" | bash "$ESTIMATOR" "$AGENT" 2>/dev/null) || _estimator_failed "estimador con error"
+ERR=$(printf '%s' "$RESULT" | jq -r '.error // empty' 2>/dev/null || true)
+[ -n "$ERR" ] && _estimator_failed "$ERR"
 
 VERDICT=$(printf '%s' "$RESULT" | jq -r '.verdict // "ok"' 2>/dev/null || echo "ok")
 [ "$VERDICT" = "ok" ] && exit 0
@@ -65,7 +80,6 @@ POLICY=$(printf '%s' "$RESULT"   | jq -r '.policy // "warn"' 2>/dev/null || echo
 } >&2
 
 # Block only on explicit enforcement + exceeded + agent policy=block
-ENFORCE="${SAVIA_BUDGET_ENFORCEMENT:-warn}"
 if [ "$ENFORCE" = "block" ] && [ "$VERDICT" = "exceeded" ] && [ "$POLICY" = "block" ]; then
   echo "BLOCKED: context budget exceeded for $AGENT. Split the task or compact context first." >&2
   exit 2
