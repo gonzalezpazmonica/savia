@@ -7,7 +7,8 @@ set -uo pipefail
 #
 # Usage:
 #   audit-search.sh --tenant <uuid> --table <name> [--agent <id>]
-#                   [--since 7d|30d|90d|YYYY-MM-DD] [--limit 50] [--json]
+#                   [--since 7d|12h|30m|YYYY-MM-DD|YYYY-MM-DDTHH:MM:SS[Z|+HH[:MM]]]
+#                   [--limit 1..10000] [--json]
 #   audit-search.sh --help
 #
 # Output: tabular -- ts | table | record_id | operation | user_id | diff_summary
@@ -25,6 +26,7 @@ TABLE=""
 AGENT=""
 SINCE="7d"
 LIMIT=50
+MAX_LIMIT=10000   # tope fijo de --limit
 JSON_MODE=0
 
 # ── Usage ────────────────────────────────────────────────────────────────────
@@ -40,8 +42,9 @@ Options:
   --tenant <uuid>   Filter by tenant_id
   --table  <name>   Filter by table_name
   --agent  <id>     Filter by agent_id
-  --since  <val>    Time window: 7d, 30d, 90d, or YYYY-MM-DD (default: 7d)
-  --limit  <n>      Max rows to return (default: 50)
+  --since  <val>    Time window: Nd/Nh/Nm, YYYY-MM-DD or
+                    YYYY-MM-DDTHH:MM:SS with optional zone (Z, +HH, +HH:MM). Default: 7d
+  --limit  <n>      Max rows, integer 1..${MAX_LIMIT} (default: 50)
   --json            Output as JSON (uses row_to_json)
   --help            Show this help and exit 0
 
@@ -78,6 +81,25 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# ── Validate --since / --limit (fail closed, before touching psql) ───────────
+# Values reach psql only as -v variables (:'name'), never as SQL text.
+
+SINCE_KIND=""; SINCE_N=""
+ISO_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}([T][0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}(:[0-9]{2})?)?)?$'
+if [[ "$SINCE" =~ ^([0-9]{1,6})([dhm])$ ]]; then
+  SINCE_KIND="${BASH_REMATCH[2]}"; SINCE_N="${BASH_REMATCH[1]}"
+elif [[ "$SINCE" =~ $ISO_RE ]]; then
+  SINCE_KIND="iso"
+else
+  echo "ERROR: invalid --since '${SINCE}': use Nd|Nh|Nm, YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS[Z|+HH[:MM]]." >&2
+  exit 2
+fi
+
+if ! [[ "$LIMIT" =~ ^[1-9][0-9]{0,4}$ ]] || (( LIMIT > MAX_LIMIT )); then
+  echo "ERROR: invalid --limit '${LIMIT}': integer between 1 and ${MAX_LIMIT}." >&2
+  exit 2
+fi
+
 # ── DSN check (required) ─────────────────────────────────────────────────────
 
 if [[ -z "${SAVIA_ENTERPRISE_DSN:-}" ]]; then
@@ -85,22 +107,14 @@ if [[ -z "${SAVIA_ENTERPRISE_DSN:-}" ]]; then
   exit 3
 fi
 
-# ── parse_since: Nd/Nh/Nm → interval, ISO-8601 → timestamptz ────────────────
+# ── Time window expression (references psql variables only) ─────────────────
 
-parse_since() {
-  local since="$1"
-  if [[ "$since" =~ ^([0-9]+)d$ ]]; then
-    echo "NOW() - interval '${BASH_REMATCH[1]} days'"
-  elif [[ "$since" =~ ^([0-9]+)h$ ]]; then
-    echo "NOW() - interval '${BASH_REMATCH[1]} hours'"
-  elif [[ "$since" =~ ^([0-9]+)m$ ]]; then
-    echo "NOW() - interval '${BASH_REMATCH[1]} minutes'"
-  else
-    echo "'${since}'::timestamptz"
-  fi
-}
-
-SINCE_SQL="$(parse_since "$SINCE")"
+case "$SINCE_KIND" in
+  d)   SINCE_SQL="NOW() - interval '1 days' * :'since_n'::int" ;;
+  h)   SINCE_SQL="NOW() - interval '1 hours' * :'since_n'::int" ;;
+  m)   SINCE_SQL="NOW() - interval '1 minutes' * :'since_n'::int" ;;
+  iso) SINCE_SQL=":'since_arg'::timestamptz" ;;
+esac
 
 # ── Build WHERE clause ───────────────────────────────────────────────────────
 # Base filter: created_at >= <window>
@@ -140,7 +154,7 @@ if [[ "$JSON_MODE" -eq 1 ]]; then
       FROM audit_log
       ${WHERE}
       ORDER BY created_at DESC
-      LIMIT ${LIMIT}
+      LIMIT :'limit_n'::int
   ) t;"
 else
   SQL="SELECT
@@ -153,7 +167,7 @@ else
     FROM audit_log
     ${WHERE}
     ORDER BY created_at DESC
-    LIMIT ${LIMIT};"
+    LIMIT :'limit_n'::int;"
 fi
 
 # ── Execute ──────────────────────────────────────────────────────────────────
@@ -163,4 +177,6 @@ if ! command -v psql >/dev/null 2>&1; then
   exit 1
 fi
 
-psql "${SAVIA_ENTERPRISE_DSN}" -P pager=off -P border=2 -c "$SQL"
+# SQL goes via stdin: psql -c does not interpolate :'var'.
+printf '%s\n' "$SQL" | psql "${SAVIA_ENTERPRISE_DSN}" -P pager=off -P border=2 \
+  -v ON_ERROR_STOP=1 -v "since_arg=${SINCE}" -v "since_n=${SINCE_N:-0}" -v "limit_n=${LIMIT}" -f -
