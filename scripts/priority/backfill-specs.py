@@ -17,7 +17,9 @@ import argparse
 import json
 import os
 import re
+import stat
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -131,10 +133,29 @@ def is_safe_target(path: Path, root: Path) -> bool:
 
 
 def safe_write(path: Path, text: str) -> None:
-    """Escribe sin seguir symlinks (O_NOFOLLOW) sobre un fichero ya existente."""
-    fd = os.open(path, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(text)
+    """Escritura atómica: temporal en el mismo directorio + rename sobre el destino.
+
+    Si la escritura falla (límite de tamaño, disco lleno, señal), el temporal se
+    borra y el destino queda intacto. El destino no puede ser un symlink; el
+    temporal lo crea mkstemp (O_EXCL, fichero regular) y nunca es un symlink.
+    """
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError(f"refusing to write non-regular file or symlink: {path}")
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp_name, stat.S_IMODE(st.st_mode))
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except FileNotFoundError:
+            pass
+        raise
 
 
 def process_spec(path: Path, dry_run: bool, validate_only: bool) -> dict[str, Any]:
