@@ -131,3 +131,11 @@ with_registry() {
   run_validation --quick
   [[ "$output" != *"Gates sin cobertura del detector de vacuidad"* ]]
 }
+
+@test "A07: una última fila del registro sin salto de línea final no se pierde" {
+  with_registry '.github/workflows/x.yaml\tGate X\tSE-1\tmotivo x\n.github/workflows/y.yaml\tGate Y\tSE-2\tmotivo y'
+  [ -n "$(tail -c 1 "$SAVIA_UNVERIFIED_GATES_FOR_TESTS")" ]
+  run_validation --quick
+  [[ "$output" == *"    Gate X (.github/workflows/x.yaml, SE-1): motivo x"* ]]
+  [[ "$output" == *"    Gate Y (.github/workflows/y.yaml, SE-2): motivo y"* ]]
+}
