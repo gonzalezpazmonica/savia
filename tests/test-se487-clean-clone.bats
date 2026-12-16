@@ -378,3 +378,36 @@ run_hook() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"falta el fichero de arranque docs/critical-facts.md"* ]]
 }
+
+# ── gawk bajo locale UTF-8 (CI ubuntu) ───────────────────────────────────────
+# gawk, a diferencia de mawk, rechaza el rango [\200-\377] en un locale UTF-8
+# («Invalid collation character»). El guard debe extraer @imports con LC_ALL=C.UTF-8.
+
+# gawk_as_awk DIR — pone un «awk» que es gawk en DIR; salta si no hay gawk.
+# GAWK_BIN permite apuntar a un gawk no instalado en el sistema.
+gawk_as_awk() {
+  local g="${GAWK_BIN:-$(command -v gawk || true)}"
+  [[ -n "$g" && -x "$g" ]] || skip "gawk no disponible"
+  mkdir -p "$1"
+  ln -sf "$g" "$1/awk"
+}
+
+@test "gawk: clean-clone pasa bajo LC_ALL=C.UTF-8 con @imports de rutas con acentos" {
+  gawk_as_awk "$TMP/bin"
+  fixture_tree "$TMP/t"
+  printf '# W\n@docs/critical-facts.md\n@docs/extra.md\n@docs/caf\xc3\xa9.md\n' > "$TMP/t/CLAUDE.md"
+  echo "Sin datos." > "$TMP/t/docs/café.md"
+  LC_ALL=C.UTF-8 PATH="$TMP/bin:$PATH" run bash "$GUARD" --clean-clone --root "$TMP/t"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS clean-clone"* ]]
+}
+
+@test "gawk: el import con acento se examina (dato personal en él da FAIL)" {
+  gawk_as_awk "$TMP/bin"
+  fixture_tree "$TMP/t"
+  printf '# W\n@docs/critical-facts.md\n@docs/caf\xc3\xa9.md\n' > "$TMP/t/CLAUDE.md"
+  echo "ruta /home/zz/x" > "$TMP/t/docs/café.md"
+  LC_ALL=C.UTF-8 PATH="$TMP/bin:$PATH" run bash "$GUARD" --clean-clone --root "$TMP/t"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"café.md"* ]]
+}
