@@ -3,7 +3,7 @@
 # Usage: bash scripts/vaults-export.sh --vault <name> --output <dir> [--max-level N2]
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 CONFIG_FILE="$ROOT/config/vaults.yaml"
 VAULT_NAME=""
 OUTPUT_DIR=""
@@ -26,10 +26,8 @@ fi
 VAULT_PATH=$(grep -A5 "^  ${VAULT_NAME}:" "$CONFIG_FILE" 2>/dev/null | grep "path:" | head -1 | sed 's/.*path: *//;s/"//g' | xargs)
 if [[ -n "$VAULT_PATH" ]]; then
   VAULT_PATH="$ROOT/$VAULT_PATH"
-  # Canonicalizar SOLO el padre (los ancestros); la raíz se deja tal cual para que el helper
-  # la rechace si es un enlace.
-  _vp_parent="$(cd "$(dirname "$VAULT_PATH")" 2>/dev/null && pwd -P)" || _vp_parent=""
-  [[ -n "$_vp_parent" ]] && VAULT_PATH="$_vp_parent/$(basename "$VAULT_PATH")"
+  # ROOT ya es canónico (pwd -P). El resto NO se canonicaliza: el helper recorre la ruta
+  # absoluta con O_NOFOLLOW y rechaza cualquier ancestro enlazado dentro de la cúpula.
 fi
 
 CONFIGURED_LEVEL=$(grep -A5 "^  ${VAULT_NAME}:" "$CONFIG_FILE" | grep "max_confidentiality:" | head -1 | sed 's/.*max_confidentiality: *//' | xargs)

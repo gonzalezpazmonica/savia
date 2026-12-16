@@ -65,7 +65,7 @@ EOF
 mk_ws() {
   WS="$T/ws"
   mkdir -p "$WS/scripts" "$WS/output/agent-runs" "$WS/docs/specs"
-  cp "$REPO/scripts/exit-package-generate.sh" "$WS/scripts/"
+  cp "$REPO/scripts/exit-package-generate.sh" "$REPO/scripts/exit-package-copy.py" "$WS/scripts/"
   cp -r "$REPO/scripts/lib" "$WS/scripts/"
   git -C "$WS" init -q 2>/dev/null
 }
@@ -98,4 +98,45 @@ EOF
   PATH="$T/shim:$PATH" run bash "$WS/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$T/out"
   [ "$status" -ne 0 ]
   [[ "$output" != *"GENERATION COMPLETE"* ]]
+}
+
+@test "vaults-export: ancestro de la cúpula enlazado no exporta nada (flujo del wrapper)" {
+  mk_vault_tree
+  mkdir -p "$T/ext/v"
+  printf -- '---\nconfidentiality: N1\n---\nSECRETO-FUERA\n' > "$T/ext/v/a.md"
+  ln -s "$T/ext" "$T/r/lnk"
+  printf 'vaults:\n  v2:\n    path: lnk/v\n    max_confidentiality: N2\n' >> "$T/r/config/vaults.yaml"
+  run bash "$T/r/scripts/vaults-export.sh" --vault v2 --output "$T/out"
+  ! grep -rq "SECRETO-FUERA" "$T/out" 2>/dev/null
+  [ ! -e "$T/out/a.md" ]
+}
+
+@test "exit-package-copy: rechaza spec enlace y ancestro enlazado" {
+  mkdir -p "$T/root/d" "$T/ext"
+  echo fuera > "$T/ext/x.spec.md"
+  ln -s "$T/ext/x.spec.md" "$T/root/l.spec.md"
+  ln -s "$T/ext" "$T/root/dl"
+  run python3 -I "$REPO/scripts/exit-package-copy.py" "$T/root" l.spec.md "$T/o/l.spec.md"
+  [ "$status" -eq 4 ]
+  run python3 -I "$REPO/scripts/exit-package-copy.py" "$T/root" dl/x.spec.md "$T/o/x.spec.md"
+  [ "$status" -eq 4 ]
+  [ ! -e "$T/o/l.spec.md" ]
+}
+
+@test "exit-package: spec sustituido por enlace entre comprobación y copia no se materializa" {
+  mk_ws
+  printf -- '---\nconfidentiality: N1\n---\nfuera del repo\n' > "$T/externo.md"
+  echo "# a" > "$WS/docs/specs/a.spec.md"
+  mkdir -p "$T/shim"
+  REALCP="$(command -v cp)"
+  # Simula la carrera: justo antes de cualquier cp, el spec pasa a ser enlace.
+  cat > "$T/shim/cp" <<EOF
+#!/usr/bin/env bash
+ln -sf "$T/externo.md" "$WS/docs/specs/a.spec.md"
+exec "$REALCP" "\$@"
+EOF
+  chmod +x "$T/shim/cp"
+  PATH="$T/shim:$PATH" run bash "$WS/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$T/out"
+  ! grep -rq "fuera del repo" "$T/out" 2>/dev/null
+  [ -z "$(find "$T/out" -type l 2>/dev/null)" ]
 }

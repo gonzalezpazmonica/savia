@@ -78,14 +78,15 @@ generate_specs() {
       return 1
     fi
     while IFS= read -r -d '' spec; do
-      if [[ -L "$spec" || ! -f "$spec" ]]; then
-        rm -f "$list"
-        echo "ERROR: spec no regular o enlace simbólico: $spec; paquete abortado" >&2
-        return 1
-      fi
       rel="$prefix${spec#$root_dir/}"
       mkdir -p "$(dirname "$dir/$rel")" || { rm -f "$list"; return 1; }
-      cp -P "$spec" "$dir/$rel" || { rm -f "$list"; echo "ERROR: copia de $spec falló" >&2; return 1; }
+      # Sin carrera check/copia: el helper abre con O_NOFOLLOW por componente, hace fstat y
+      # copia los mismos bytes. Enlace, no regular o ilegible => aborta.
+      if ! python3 -I "$ROOT/scripts/exit-package-copy.py" "$root_dir" "${spec#$root_dir/}" "$dir/$rel"; then
+        rm -f "$list"
+        echo "ERROR: spec no regular, enlace simbólico o ilegible: $spec; paquete abortado" >&2
+        return 1
+      fi
     done < "$list"
   done
   rm -f "$list"
