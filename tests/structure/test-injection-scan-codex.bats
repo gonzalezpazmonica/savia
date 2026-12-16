@@ -29,10 +29,12 @@ EOF
   [[ "$output" == *'"decision": "BLOCK"'* || "$output" == *'"decision":"BLOCK"'* ]]
 }
 
-@test "Python bloquea una ruta seleccionada que es directorio" {
+# Politica declarada (CHANGELOG.d/aud9-injection-scan-cerrado.md): los directorios
+# y ficheros especiales no se escanean; leerlos falla en la herramienta, no hay contenido.
+@test "Python ignora por politica una ruta que es directorio" {
   run python_hook "$DIRECTORY"
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"decision": "BLOCK"'* || "$output" == *'"decision":"BLOCK"'* ]]
+  [[ "$output" == *'"decision": "ALLOW"'* || "$output" == *'"decision":"ALLOW"'* ]]
 }
 
 @test "Python bloquea un fichero que desaparece tras seleccionarlo" {
@@ -78,7 +80,7 @@ PY
   [ "$status" -eq 0 ]
   local py_decision
   py_decision="$(printf '%s' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["decision"])')"
-  run bun -e 'import { promptInjectionGuard } from "./.opencode/plugins/guards/prompt-injection-guard.ts"; const p=process.argv[1]; try { await promptInjectionGuard({toolName:"read",args:{filePath:p}}, {args:{filePath:p}}); console.log("ALLOW") } catch { console.log("BLOCK") }' "$CLEAN_FILE"
+  run bun -e 'import { promptInjectionGuard } from "./.opencode/plugins/guards/prompt-injection-guard.ts"; const p=process.argv[1]; try { await promptInjectionGuard({tool:"read",args:{filePath:p}}, {args:{filePath:p}}); console.log("ALLOW") } catch { console.log("BLOCK") }' "$CLEAN_FILE"
   [ "$status" -eq 0 ]
   [ "$py_decision" = "$output" ]
 }
@@ -88,7 +90,7 @@ PY
   [ "$status" -eq 0 ]
   local py_decision
   py_decision="$(printf '%s' "$output" | python3 -c 'import json,sys; print(json.load(sys.stdin)["decision"])')"
-  run bun -e 'import { promptInjectionGuard } from "./.opencode/plugins/guards/prompt-injection-guard.ts"; const p=process.argv[1]; try { await promptInjectionGuard({toolName:"read",args:{filePath:p}}, {args:{filePath:p}}); console.log("ALLOW") } catch { console.log("BLOCK") }' "$MISSING_FILE"
+  run bun -e 'import { promptInjectionGuard } from "./.opencode/plugins/guards/prompt-injection-guard.ts"; const p=process.argv[1]; try { await promptInjectionGuard({tool:"read",args:{filePath:p}}, {args:{filePath:p}}); console.log("ALLOW") } catch { console.log("BLOCK") }' "$MISSING_FILE"
   [ "$status" -eq 0 ]
   [ "$py_decision" = "$output" ]
   [ "$output" = "BLOCK" ]
