@@ -18,10 +18,35 @@
 
 set -uo pipefail
 
+# Fail-closed: sin una herramienta no se puede garantizar el control, y una ausencia no puede
+# leerse como «sin hallazgos» (antes, sin sed o grep, el clean-clone daba PASS).
+for _tool in awk sed grep wc cut sort head; do
+  command -v "$_tool" >/dev/null 2>&1 || { echo "ERROR: herramienta requerida ausente: $_tool" >&2; exit 2; }
+done
+
+# @imports como los reconoce scripts/context-fixed-measure.sh (imports_of): fuera de bloques de
+# código y de código en línea, también en mitad de línea, y solo si llevan «/» o extensión.
+# Un fallo de awk devuelve distinto de cero: no se confunde con «sin imports».
+_imports_of() {
+  awk '
+    /^[[:space:]]*```/ { fence = !fence; next }
+    fence { next }
+    {
+      line = $0
+      gsub(/`[^`]*`/, "", line)
+      while (match(line, /(^|[[:space:]])@([A-Za-z0-9_.\/~-]|[\200-\377])+/)) {
+        tok = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
+        sub(/^[[:space:]]*@/, "", tok); sub(/[.,;:]+$/, "", tok)
+        if (tok ~ /\// || tok ~ /\.[A-Za-z0-9_][A-Za-z0-9_]?[A-Za-z0-9_]?[A-Za-z0-9_]?[A-Za-z0-9_]?$/) print tok
+      }
+    }
+  ' "$1"
+}
+
 # ── SE-487: modo --clean-clone ───────────────────────────────────────────────
 _cc_report() { echo "FAIL $1: $2"; FOUND=$((FOUND+1)); }
 clean_clone_guard() {
-  local ROOT f imp d slug name t hit is_git=false FOUND=0
+  local ROOT f imp d slug name t hit rc is_git=false FOUND=0
   local -a REQUIRED OPTIONAL FILES TERMS
   ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
   while [[ $# -gt 0 ]]; do
@@ -48,13 +73,16 @@ clean_clone_guard() {
   for f in "${OPTIONAL[@]}"; do [[ -f "$f" ]] && FILES+=("$f"); done
   # @imports de CLAUDE.md y, como Claude Code, los anidados (hasta 5 niveles). Los
   # gitignored (perfil activo, memoria local) son locales por diseño.
-  local -a level next
-  local depth
-  level=(CLAUDE.md)
+  local -a level next visited
+  local depth impl
+  level=(CLAUDE.md docs/critical-facts.md)
+  visited=("${level[@]}")
   for depth in 1 2 3 4 5; do
     next=()
     for f in "${level[@]}"; do
+      impl=$(_imports_of "$f") || { echo "ERROR: no se pudieron extraer los @imports de $f" >&2; return 2; }
       while IFS= read -r imp; do
+        [[ -n "$imp" ]] || continue
         # Como Claude Code: relativo al fichero que importa; si no existe, relativo a la
         # raíz (revisar de más antes que de menos). Se normaliza respecto a la raíz.
         [[ "$imp" == /* || "$imp" == "~"* ]] && continue
@@ -64,9 +92,12 @@ clean_clone_guard() {
         [[ -f "$rel" ]] && imp="$rel"
         [[ -f "$imp" ]] || continue
         if $is_git && git check-ignore -q "$imp" 2>/dev/null; then continue; fi
-        [[ " ${FILES[*]} " == *" $imp "* ]] && continue
-        FILES+=("$imp"); next+=("$imp")
-      done < <(sed -n 's/^@\([^[:space:]]*\).*/\1/p' "$f")
+        # «Examinado» (FILES) y «recorrido» (visited) son cosas distintas: un fichero ya examinado
+        # (critical-facts.md) también debe recorrerse para llegar a sus imports anidados.
+        [[ " ${FILES[*]} " == *" $imp "* ]] || FILES+=("$imp")
+        [[ " ${visited[*]} " == *" $imp "* ]] && continue
+        visited+=("$imp"); next+=("$imp")
+      done <<< "$impl"
     done
     [[ ${#next[@]} -eq 0 ]] && break
     level=("${next[@]}")
@@ -90,15 +121,25 @@ clean_clone_guard() {
 
   for f in "${FILES[@]}"; do
     for t in ${TERMS[@]+"${TERMS[@]}"}; do
-      if grep -qiwF -- "$t" "$f"; then
+      grep -qiwF -- "$t" "$f"; rc=$?
+      if [[ $rc -eq 0 ]]; then
         _cc_report "$f" "contiene un dato de un perfil local (slug o nombre de .claude/profiles/users/)"
+      elif [[ $rc -ne 1 ]]; then
+        echo "ERROR: grep falló (rc=$rc) al revisar $f" >&2; return 2
       fi
     done
+    local paths
+    paths=$(grep -noE '/(home|Users)/[A-Za-z0-9._-]+([^A-Za-z0-9._<-]|$)|[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._-]' "$f" 2>/dev/null); rc=$?
+    if [[ $rc -gt 1 ]]; then echo "ERROR: grep falló (rc=$rc) al revisar $f" >&2; return 2; fi
     while IFS= read -r hit; do
+      [[ -n "$hit" ]] || continue
       _cc_report "$f" "ruta personal ${hit}"
-    done < <(grep -noE '/(home|Users)/[A-Za-z0-9._-]+([^A-Za-z0-9._<-]|$)|[A-Za-z]:[\\/]+Users[\\/]+[A-Za-z0-9._-]' "$f" 2>/dev/null | cut -d: -f1 | sort -u | sed 's/^/en la línea /')
-    if grep -qE 'profile slug `|activated [0-9]{4}-[0-9]{2}-[0-9]{2}' "$f"; then
+    done < <([[ -n "$paths" ]] && printf '%s\n' "$paths" | cut -d: -f1 | sort -u | sed 's/^/en la línea /')
+    grep -qE 'profile slug `|activated [0-9]{4}-[0-9]{2}-[0-9]{2}' "$f"; rc=$?
+    if [[ $rc -eq 0 ]]; then
       _cc_report "$f" "identidad de una persona activa (formato del generador antiguo de critical-facts)"
+    elif [[ $rc -ne 1 ]]; then
+      echo "ERROR: grep falló (rc=$rc) al revisar $f" >&2; return 2
     fi
   done
 
@@ -128,28 +169,34 @@ if [[ ! "$CAP" =~ ^[0-9]+$ ]]; then
   echo "ERROR: CRITICAL_FACTS_TOKEN_CAP must be a non-negative integer: '$CAP'" >&2
   exit 1
 fi
+# «08» es un error aritmético en octal (y antes acababa en éxito): se fuerza decimal.
+CAP=$((10#$CAP))
 
 if [[ ! -f "$FILE" ]]; then
   echo "ERROR: $FILE not found" >&2
   exit 1
 fi
 
-# Verify markers: exactly one START line and one END line after it, in the exact
-# form awk extracts. A marker named in prose, or END before START, extracted zero
-# words and passed the cap.
-n_start=$(grep -c '<!-- CRITICAL_FACTS_START -->' "$FILE")
-n_end=$(grep -c '<!-- CRITICAL_FACTS_END -->' "$FILE")
-l_start=$(grep -n '<!-- CRITICAL_FACTS_START -->' "$FILE" | head -1 | cut -d: -f1)
-l_end=$(grep -n '<!-- CRITICAL_FACTS_END -->' "$FILE" | head -1 | cut -d: -f1)
-if [[ "$n_start" -ne 1 || "$n_end" -ne 1 || "${l_start:-0}" -ge "${l_end:-0}" ]]; then
-  echo "ERROR: markers <!-- CRITICAL_FACTS_START --> / <!-- CRITICAL_FACTS_END --> not found in $FILE (need one of each, START before END)" >&2
+# Marcadores: exactamente uno de cada, cada uno en su propia línea, START antes de END.
+# Un marcador citado en prosa, dos en la misma línea o END antes de START extraían cero
+# palabras (o las equivocadas) y pasaban el tope.
+S='<!-- CRITICAL_FACTS_START -->'; E='<!-- CRITICAL_FACTS_END -->'
+n_start=$(grep -oF -- "$S" "$FILE" | wc -l); n_end=$(grep -oF -- "$E" "$FILE" | wc -l)
+l_start=$(grep -nxF -- "$S" "$FILE" | head -1 | cut -d: -f1)
+l_end=$(grep -nxF -- "$E" "$FILE" | head -1 | cut -d: -f1)
+n_start=${n_start//[[:space:]]/}; n_end=${n_end//[[:space:]]/}
+if [[ "$n_start" != 1 || "$n_end" != 1 || -z "$l_start" || -z "$l_end" || "$l_start" -ge "$l_end" ]]; then
+  echo "ERROR: markers <!-- CRITICAL_FACTS_START --> / <!-- CRITICAL_FACTS_END --> not found in $FILE (need one of each on their own line, START before END)" >&2
   exit 1
 fi
 
-# Extract content between markers
-CONTENT=$(awk '/<!-- CRITICAL_FACTS_START -->/{flag=1; next} /<!-- CRITICAL_FACTS_END -->/{flag=0} flag' "$FILE")
+# Extract content between markers (los marcadores son líneas completas)
+CONTENT=$(awk -v s="$S" -v e="$E" '$0 == s {flag=1; next} $0 == e {flag=0} flag' "$FILE") \
+  || { echo "ERROR: awk failed extracting $FILE" >&2; exit 2; }
 
-WORDS=$(echo "$CONTENT" | wc -w)
+WORDS=$(printf '%s\n' "$CONTENT" | wc -w) || { echo "ERROR: wc failed" >&2; exit 2; }
+WORDS=${WORDS//[[:space:]]/}
+[[ "$WORDS" =~ ^[0-9]+$ ]] || { echo "ERROR: unreadable word count: '$WORDS'" >&2; exit 2; }
 # Approximate token count: words * 1.3 (rounded up via integer math)
 TOKENS=$(( (WORDS * 13 + 9) / 10 ))
 
