@@ -17,18 +17,43 @@ if [[ ! -r "$CONFIG" ]]; then
   exit 1
 fi
 
-_items() {  # _items <expresión sed de rango>
-  sed -n "$1" "$CONFIG" | grep '^[[:space:]]*-[[:space:]]' \
-    | sed 's/^[[:space:]]*-[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//' || true
+_fail() {
+  echo "🛑 RUTAS SENSIBLES: registro $CONFIG inválido ($1); commit bloqueado (fail-closed)." >&2
+  exit 1
 }
 
-mapfile -t ALLOW < <(_items '/^allowlist:/,/^$/p')
-PATTERNS=()
+# _section <expresión sed de rango>: líneas de la sección. Falla si sed falla.
+_section() { sed -n "$1" "$CONFIG"; }
+# _items: elementos de lista "- valor" de stdin, sin comillas. Sin elementos no es error aquí.
+_items() {
+  { grep '^[[:space:]]*-[[:space:]]' || [[ $? -eq 1 ]]; } \
+    | sed 's/^[[:space:]]*-[[:space:]]*//; s/[[:space:]]*$//; s/^"//; s/"$//'
+}
+
+# Estructura mínima obligatoria: sin ella un parseo vacío dejaría pasar todo.
+grep -q '^levels:' "$CONFIG" || _fail "falta 'levels:'"
+grep -q '^allowlist:' "$CONFIG" || _fail "falta 'allowlist:'"
 for level in N4 N3 N2; do
-  while IFS= read -r p; do
-    [[ -n "$p" ]] && PATTERNS+=("$level	$p")
-  done < <(_items "/^  ${level}:/,/^  [A-Za-z]/p")
+  grep -q "^  ${level}:" "$CONFIG" || _fail "falta el nivel ${level}"
 done
+
+ALLOW=()
+PATTERNS=()
+sec="$(_section '/^allowlist:/,/^$/p')" || _fail "no se pudo leer allowlist"
+mapfile -t ALLOW < <(_items <<<"$sec")
+for level in N4 N3 N2; do
+  sec="$(_section "/^  ${level}:/,/^  [A-Za-z]/p")" || _fail "no se pudo leer ${level}"
+  n=0
+  while IFS= read -r p; do
+    [[ -n "$p" ]] && { PATTERNS+=("$level	$p"); n=$((n+1)); }
+  done < <(_items <<<"$sec")
+  if ((n == 0)); then
+    # Solo se admite vacío si está declarado explícitamente (paths: []).
+    grep -q '^[[:space:]]*paths:[[:space:]]*\[\][[:space:]]*$' <<<"$sec" \
+      || _fail "el nivel ${level} no tiene rutas ni 'paths: []'"
+  fi
+done
+((${#PATTERNS[@]} > 0)) || _fail "sin patrones cargados"
 
 bad=0
 while IFS= read -r -d '' f; do

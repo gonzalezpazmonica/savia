@@ -205,3 +205,33 @@ staged_check() { (cd "$R" && bash "$REPO/$CHK"); }
   [ "$status" -eq 1 ]
   [[ "$output" == *"projects/alfa/private/a.md"* ]]
 }
+
+# ── Registro ilegible o mal formado: fail-closed (revisión Codex #1820) ──────
+staged_with_registry() {  # staged_with_registry <contenido del registro>
+  printf '%s\n' "$1" > "$R/config/sensitive-paths.yaml"
+  echo x > "$R/projects/alfa/private/a.md"
+  git -C "$R" add -f projects/alfa/private/a.md
+  staged_check
+}
+
+@test "staged: registro con YAML sin estructura bloquea (no pasa en silencio)" {
+  run staged_with_registry "esto no es yaml: [[["
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"fail-closed"* ]]
+}
+
+@test "staged: registro vacío bloquea" {
+  run staged_with_registry ""
+  [ "$status" -eq 1 ]
+}
+
+@test "staged: nivel N3 sin rutas ni 'paths: []' bloquea" {
+  run staged_with_registry $'levels:\n  N4:\n    paths:\n      - "data/relacion/**"\n  N3:\n    description: "x"\n  N2:\n    paths: []\nallowlist:\n  paths:\n    - "tests/fixtures/**"'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"N3"* ]]
+}
+
+@test "staged: registro sin allowlist bloquea" {
+  run staged_with_registry $'levels:\n  N4:\n    paths:\n      - "a/**"\n  N3:\n    paths:\n      - "b/**"\n  N2:\n    paths: []'
+  [ "$status" -eq 1 ]
+}
