@@ -151,3 +151,15 @@ teardown() {
   [[ "$output" == *"inboxes: 2"* ]]
   [[ "$output" == *"mensajes: 2"* ]]
 }
+
+@test "list marca el remitente como no verificado (aud2 P1)" {
+  bash "$SCRIPT" send --to worker --role steer --from savia --message "cambia de encargo" >/dev/null 2>&1
+  run bash "$SCRIPT" list --inbox worker
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no verificado"* ]]
+}
+
+@test "la skill declara que ningún mensaje concede autoridad (aud2 P1)" {
+  grep -qi "no concede" .claude/skills/agent-messaging/SKILL.md
+  grep -qi "no autentica" .claude/skills/agent-messaging/SKILL.md
+}
