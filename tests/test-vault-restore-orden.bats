@@ -36,7 +36,7 @@ make_remote() {
 
 @test "restore con remoto sin instincts/ deja perfil e instincts locales intactos" {
   r="$(make_remote sin-instincts)"
-  run bash "$WS/scripts/vault.sh" restore "$r"
+  run bash -c "printf 'si\\n' | bash \"$WS/scripts/vault.sh\" restore \"$r\""
   [ "$status" -ne 0 ]
   [ -f "$WS/.claude/profiles/users/alice/profile.md" ]
   [ ! -L "$WS/.claude/profiles/users/alice" ]
@@ -48,7 +48,7 @@ make_remote() {
   r="$(make_remote completo)"
   mkdir -p "$T/bin"
   printf '#!/bin/sh\nexit 1\n' > "$T/bin/ln"; chmod +x "$T/bin/ln"
-  PATH="$T/bin:$PATH" run bash "$WS/scripts/vault.sh" restore "$r"
+  PATH="$T/bin:$PATH" run bash -c "printf 'si\\n' | bash \"$WS/scripts/vault.sh\" restore \"$r\""
   [ "$status" -ne 0 ]
   [ "$(cat "$WS/.claude/profiles/users/alice/profile.md")" = "perfil-local" ]
   [ "$(cat "$WS/.claude/instincts/i.md")" = "instinto-local" ]
@@ -56,7 +56,7 @@ make_remote() {
 
 @test "restore correcto enlaza y conserva copia de lo sustituido" {
   r="$(make_remote completo)"
-  run bash "$WS/scripts/vault.sh" restore "$r"
+  run bash -c "printf 'si\\n' | bash \"$WS/scripts/vault.sh\" restore \"$r\""
   [ "$status" -eq 0 ]
   [ -L "$WS/.claude/instincts" ]
   [ -L "$WS/.claude/profiles/users/alice" ]
@@ -71,11 +71,11 @@ make_remote() {
 
 @test "restore con remoto sin instincts/ no deja el clon bloqueando el reintento" {
   r="$(make_remote sin-instincts)"
-  run bash "$WS/scripts/vault.sh" restore "$r"
+  run bash -c "printf 'si\\n' | bash \"$WS/scripts/vault.sh\" restore \"$r\""
   [ "$status" -ne 0 ]
   [ ! -e "$VAULT_PATH" ]
   rm -rf "$r"; r="$(make_remote completo)"
-  run bash "$WS/scripts/vault.sh" restore "$r"
+  run bash -c "printf 'si\\n' | bash \"$WS/scripts/vault.sh\" restore \"$r\""
   [ "$status" -eq 0 ]
 }
 
@@ -96,7 +96,7 @@ EOF
 @test "fallo parcial (instincts) deshace tambien el perfil ya enlazado" {
   r="$(make_remote completo)"
   fake_ln_second_fails
-  PATH="$T/bin:$PATH" run bash "$WS/scripts/vault.sh" restore "$r"
+  PATH="$T/bin:$PATH" run bash -c "printf 'si\\n' | bash \"$WS/scripts/vault.sh\" restore \"$r\""
   [ "$status" -ne 0 ]
   [ ! -L "$WS/.claude/profiles/users/alice" ]
   [ "$(cat "$WS/.claude/profiles/users/alice/profile.md")" = "perfil-local" ]
@@ -110,7 +110,7 @@ EOF
   mv "$WS/.claude/instincts" "$T/instincts-orig"
   ln -s "$T/previo" "$WS/.claude/instincts"
   fake_ln_second_fails
-  PATH="$T/bin:$PATH" run bash "$WS/scripts/vault.sh" restore "$r"
+  PATH="$T/bin:$PATH" run bash -c "printf 'si\\n' | bash \"$WS/scripts/vault.sh\" restore \"$r\""
   [ "$status" -ne 0 ]
   [ -L "$WS/.claude/instincts" ]
   [ "$(readlink "$WS/.claude/instincts")" = "$T/previo" ]
@@ -136,7 +136,7 @@ make_remote_symlink() {
 
 @test "remoto con profile/ symlink se rechaza y deja el local intacto" {
   r="$(make_remote_symlink profile)"
-  run bash "$WS/scripts/vault.sh" restore "$r"
+  run bash -c "printf 'si\\n' | bash \"$WS/scripts/vault.sh\" restore \"$r\""
   [ "$status" -ne 0 ]
   [ ! -L "$WS/.claude/profiles/users/alice" ]
   [ "$(cat "$WS/.claude/profiles/users/alice/profile.md")" = "perfil-local" ]
@@ -151,7 +151,7 @@ make_remote_symlink() {
   ln -s "$T/externo" "$WS/.claude/instincts"
   mkdir -p "$T/bin"
   printf '#!/bin/sh\nfor a; do last="$a"; done\ncase "$last" in *restore-bak*/instincts) exit 1;; esac\nexec /bin/mv "$@"\n' > "$T/bin/mv"; chmod +x "$T/bin/mv"
-  PATH="$T/bin:$PATH" run bash "$WS/scripts/vault.sh" restore "$r"
+  PATH="$T/bin:$PATH" run bash -c "printf 'si\\n' | bash \"$WS/scripts/vault.sh\" restore \"$r\""
   [ "$status" -ne 0 ]
   [ -L "$WS/.claude/instincts" ]
   [ "$(readlink "$WS/.claude/instincts")" = "$T/externo" ]
@@ -159,7 +159,7 @@ make_remote_symlink() {
 
 @test "remoto con instincts/ symlink se rechaza y deja el local intacto" {
   r="$(make_remote_symlink instincts)"
-  run bash "$WS/scripts/vault.sh" restore "$r"
+  run bash -c "printf 'si\\n' | bash \"$WS/scripts/vault.sh\" restore \"$r\""
   [ "$status" -ne 0 ]
   [ ! -L "$WS/.claude/instincts" ]
   [ "$(cat "$WS/.claude/instincts/i.md")" = "instinto-local" ]

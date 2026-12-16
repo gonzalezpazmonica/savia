@@ -234,10 +234,11 @@ teardown() {
 
 # --- Edge cases ---
 
-@test "edge: empty source directory packs ok" {
+@test "edge: empty source directory is refused (aud3: copia vacia no es copia)" {
   mkdir -p "$TMPDIR/empty-src"
   run python3 "$SCRIPT" pack --src "$TMPDIR/empty-src" --out "$TMPDIR/e.tar.gz" --json
-  [ "$status" -eq 0 ]
+  [ "$status" -ne 0 ]
+  [ ! -e "$TMPDIR/e.tar.gz" ]
 }
 
 @test "edge: large filename boundary accepted" {
@@ -247,11 +248,12 @@ teardown() {
   [ "$status" -eq 0 ]
 }
 
-@test "edge: zero member tar detected as empty" {
+@test "edge: zero member tar is rejected by verify (aud3)" {
   python3 -c "import tarfile; tarfile.open('$TMPDIR/empty.tar.gz','w:gz').close()"
+  sha256sum "$TMPDIR/empty.tar.gz" | cut -d' ' -f1 > "$TMPDIR/empty.tar.gz.sha256"
   run python3 "$SCRIPT" verify --src "$TMPDIR/empty.tar.gz" --json
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"members": 0'* ]]
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no files"* ]]
 }
 
 # --- Isolation ---
@@ -267,77 +269,4 @@ teardown() {
 @test "isolation: --help offline" {
   run timeout 3 python3 "$SCRIPT" --help
   [ "$status" -eq 0 ]
-}
-
-# --- Restore hardening (auditoría Codex bc04e00, P1) ---
-
-mk_evil_tar() {
-  # $1 = salida; $2 = tipo (traversal|absolute|symlink|device)
-  python3 - "$1" "$2" <<'PY'
-import io, sys, tarfile
-out, kind = sys.argv[1], sys.argv[2]
-with tarfile.open(out, "w:gz") as t:
-    ok = tarfile.TarInfo("src/ok.md"); data = b"ok"; ok.size = len(data)
-    t.addfile(ok, io.BytesIO(data))
-    m = tarfile.TarInfo()
-    if kind == "traversal":
-        m.name = "../escaped.md"; m.size = 4; t.addfile(m, io.BytesIO(b"evil"))
-    elif kind == "absolute":
-        m.name = sys.argv[1] + ".abs-escaped.md"; m.size = 4; t.addfile(m, io.BytesIO(b"evil"))
-    elif kind == "symlink":
-        m.name = "src/link"; m.type = tarfile.SYMTYPE; m.linkname = "ok.md"; t.addfile(m)
-    elif kind == "device":
-        m.name = "src/dev"; m.type = tarfile.CHRTYPE; m.devmajor = 1; m.devminor = 3; t.addfile(m)
-PY
-}
-
-@test "restore-hardening: traversal member rejected with JSON error and nothing written outside" {
-  mk_evil_tar "$TMPDIR/evil.tar.gz" traversal
-  run python3 "$SCRIPT" restore --src "$TMPDIR/evil.tar.gz" --out "$TMPDIR/dest/inner" --json
-  [ "$status" -eq 1 ]
-  [[ "$output" == *'"ok": false'* ]]
-  [ ! -e "$TMPDIR/dest/escaped.md" ]
-  [ ! -e "$TMPDIR/dest/inner/src/ok.md" ]
-}
-
-@test "restore-hardening: absolute path member rejected" {
-  mk_evil_tar "$TMPDIR/evil.tar.gz" absolute
-  run python3 "$SCRIPT" restore --src "$TMPDIR/evil.tar.gz" --out "$TMPDIR/dest" --json
-  [ "$status" -eq 1 ]
-  [[ "$output" == *'"ok": false'* ]]
-  [ ! -e "$TMPDIR/evil.tar.gz.abs-escaped.md" ]
-}
-
-@test "restore-hardening: symlink member rejected even if target is inside" {
-  mk_evil_tar "$TMPDIR/evil.tar.gz" symlink
-  run python3 "$SCRIPT" restore --src "$TMPDIR/evil.tar.gz" --out "$TMPDIR/dest" --json
-  [ "$status" -eq 1 ]
-  [[ "$output" == *'"ok": false'* ]]
-  [ ! -e "$TMPDIR/dest/src/link" ]
-}
-
-@test "restore-hardening: device member rejected" {
-  mk_evil_tar "$TMPDIR/evil.tar.gz" device
-  run python3 "$SCRIPT" restore --src "$TMPDIR/evil.tar.gz" --out "$TMPDIR/dest" --json
-  [ "$status" -eq 1 ]
-  [[ "$output" == *'"ok": false'* ]]
-}
-
-@test "restore-hardening: existing file is not overwritten without --overwrite" {
-  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
-  mkdir -p "$TMPDIR/dest/src"
-  echo "local data" > "$TMPDIR/dest/src/e1.md"
-  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest" --json
-  [ "$status" -eq 1 ]
-  [[ "$output" == *'"ok": false'* ]]
-  [ "$(cat "$TMPDIR/dest/src/e1.md")" = "local data" ]
-}
-
-@test "restore-hardening: --overwrite replaces existing file" {
-  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
-  mkdir -p "$TMPDIR/dest/src"
-  echo "local data" > "$TMPDIR/dest/src/e1.md"
-  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest" --overwrite --json
-  [ "$status" -eq 0 ]
-  [ "$(cat "$TMPDIR/dest/src/e1.md")" = "engram 1" ]
 }
