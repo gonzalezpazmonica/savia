@@ -61,3 +61,20 @@ _bash_pre() {
   [ "$status" -eq 0 ]
   [[ "$output" != *BLOCKED* ]]
 }
+
+@test "unreadable-regresion: ficheros especiales (/dev/null) leidos por Bash no bloquean" {
+  run _bash_pre "grep -q foo $CLAUDE_PROJECT_DIR/docs/rules/domain /dev/null"
+  [ "$status" -eq 0 ]
+  run _bash_pre "diff /dev/null /dev/null"
+  [ "$status" -eq 0 ]
+  run _bash_pre "cat /dev/null"
+  [ "$status" -eq 0 ]
+  run _bash_pre "cat /dev/stdin"
+  [ "$status" -eq 0 ]
+}
+
+@test "unreadable-regresion: una FIFO en el workspace no bloquea" {
+  mkfifo "$CLAUDE_PROJECT_DIR/docs/rules/domain/tuberia.md"
+  run _bash_pre "cat $CLAUDE_PROJECT_DIR/docs/rules/domain/tuberia.md"
+  [ "$status" -eq 0 ]
+}
