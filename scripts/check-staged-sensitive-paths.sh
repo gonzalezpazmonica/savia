@@ -55,6 +55,13 @@ for level in N4 N3 N2; do
 done
 ((${#PATTERNS[@]} > 0)) || _fail "sin patrones cargados"
 
+# Enumerar el índice ANTES del bucle y comprobar el resultado: un fallo de git no puede
+# parecer «índice vacío» (la sustitución de procesos oculta el código de salida).
+STAGED_FILE="$(mktemp)" || _fail "no se pudo crear fichero temporal"
+trap 'rm -f "$STAGED_FILE"' EXIT
+git -C "$ROOT" diff --cached --name-only --diff-filter=ACMRT -z >"$STAGED_FILE" \
+  || _fail "git diff --cached falló; no se pudo enumerar el índice"
+
 bad=0
 while IFS= read -r -d '' f; do
   allowed=0
@@ -70,7 +77,7 @@ while IFS= read -r -d '' f; do
       break
     fi
   done
-done < <(git -C "$ROOT" diff --cached --name-only --diff-filter=ACMRT -z)
+done <"$STAGED_FILE"
 
 if ((bad)); then
   echo "   Quita la ruta del índice: git rm --cached <ruta>. Si es un fixture de test, añádelo a la allowlist del registro." >&2

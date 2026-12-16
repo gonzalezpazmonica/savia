@@ -187,6 +187,15 @@ staged_check() { (cd "$R" && bash "$REPO/$CHK"); }
   [ "$status" -eq 1 ]
 }
 
+@test "staged: fallo del enumerador del índice bloquea (fail-closed)" {
+  setup_sens
+  echo x > "$R/conf/a.txt"
+  printf 'basura que no es un indice' > "$R/.git/index"
+  run staged_check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no se pudo enumerar el índice"* ]]
+}
+
 @test "staged (control): fichero normal y allowlist no bloquean" {
   setup_sens
   echo x > "$R/conf/a.txt"; git -C "$R" add conf/a.txt
