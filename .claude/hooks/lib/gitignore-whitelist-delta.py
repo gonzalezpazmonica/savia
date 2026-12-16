@@ -71,7 +71,21 @@ def main():
 
 
 BASE = "pro" + "jects"
-CLASE = re.compile(r"\[([^\]])[^\]]*\]")
+# Clase de caracteres: el primer elemento puede ser un escape (\]) o un ] literal ([]x]); el resto, escapes
+# o cualquier carácter que no cierre la clase.
+CLASE = re.compile(r"\[(\\.|\]|[^\]\\])(?:\\.|[^\]\\])*\]")
+
+
+def limpiar(line):
+    """Quita el salto de línea y los espacios finales NO escapados, como hace git (\\ + espacio al final
+    es un espacio literal del nombre y se conserva)."""
+    line = line.rstrip("\r\n")
+    while line.endswith(" ") or line.endswith("\t"):
+        barras = len(line[:-1]) - len(line[:-1].rstrip("\\"))
+        if line.endswith(" ") and barras % 2 == 1:
+            break
+        line = line[:-1]
+    return line.lstrip()
 
 
 def resolver(pat):
@@ -88,7 +102,8 @@ def resolver(pat):
         if c == "[":
             m = CLASE.match(pat, i)
             if m:
-                out.append(m.group(1))
+                g = m.group(1)
+                out.append(g[1] if g.startswith("\\") else g)
                 i = m.end()
                 continue
         out.append("x" if c in "*?" else c)
@@ -102,7 +117,7 @@ def candidatas(root, *gitignores):
     out = {f"{BASE}/__sonda__/dato.txt"}
     for text in gitignores:
         for line in text.splitlines():
-            line = line.strip()
+            line = limpiar(line)
             if line.startswith("!"):
                 pat = resolver(line[1:]).strip("/")
                 if pat:
@@ -132,7 +147,8 @@ def ignoradas(gitignore, paths, git):
                             "--stdin"], input="\n".join(paths) + "\n", text=True, capture_output=True)
         if p.returncode not in (0, 1):
             raise OSError("git check-ignore")
-        return set(p.stdout.split())
+        # Una ruta por línea: las rutas con espacio no se parten.
+        return set(p.stdout.splitlines())
 
 
 def publicables_nuevas(current, result, root):
