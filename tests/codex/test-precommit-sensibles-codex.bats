@@ -311,3 +311,36 @@ YAML
   [ "$status" -ne 0 ]
   [[ "$output" == *"falla cerrado"* ]]
 }
+
+first_commit_with_policy() { # $1 contenido de la política
+  mkdir -p "$REPO/config"
+  printf '%s' "$1" > "$REPO/config/sensitive-paths.yaml"
+  mkdir -p "$REPO/.claude/rules"
+  printf 's\n' > "$REPO/.claude/rules/pm-config.local.md"
+  git -C "$REPO" add config/sensitive-paths.yaml .claude/rules/pm-config.local.md
+  commit_staged
+}
+
+@test "primer commit: política malformada sin levels falla cerrado" {
+  run first_commit_with_policy $'garbage: true\n'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"falla cerrado"* ]]
+}
+
+@test "primer commit: política vacía falla cerrado" {
+  run first_commit_with_policy ""
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"falla cerrado"* ]]
+}
+
+@test "primer commit: levels sin ningún patrón falla cerrado" {
+  run first_commit_with_policy $'levels:\n  N4:\n    paths: []\nallowlist:\n  paths:\n    - "**"\n'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"falla cerrado"* ]]
+}
+
+@test "primer commit: política válida bloquea la ruta sensible" {
+  run first_commit_with_policy "$(cat "$REPO_ROOT/config/sensitive-paths.yaml")"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"pm-config.local.md"* ]]
+}

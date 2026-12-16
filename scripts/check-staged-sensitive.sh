@@ -72,6 +72,14 @@ if "${G[@]}" rev-parse -q --verify HEAD >/dev/null 2>&1; then
   fi
 fi
 
+# La política activa (HEAD, índice o primer commit) debe tener estructura y al menos un patrón de nivel;
+# si no, no protegería nada y aprobaría todo.
+if ! printf '%s\n' "$POLICY" | grep -q '^levels:' \
+   || [ -z "$( { patterns_of N4; patterns_of N3; patterns_of N2; } | tr -d '[:space:]')" ]; then
+  echo "SENSIBLE: la política $POLICY_PATH no tiene estructura reconocible o no define patrones de nivel; falla cerrado." >&2
+  exit 2
+fi
+
 mapfile -t ALLOW < <(patterns_of allowlist)
 LEVELS=(N4 N3 N2)
 mapfile -t PATS_N4 < <(patterns_of N4)
