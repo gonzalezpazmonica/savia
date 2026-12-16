@@ -99,7 +99,7 @@ teardown() {
 }
 
 @test "CHANGELOG declara diferidos: cifrado de memvid y restore del export cifrado (aud3 r1)" {
-  C="$BATS_TEST_DIRNAME/../CHANGELOG.d/20261214-fix-aud3-backup-rescate.md"
+  C="$BATS_TEST_DIRNAME/../CHANGELOG.d/20261216-rehacer-aud3-backup-rescate.md"
   grep -qi 'memvid.*sin cifrar' "$C"
   grep -qi 'export cifrado' "$C"
 }
