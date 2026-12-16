@@ -36,7 +36,10 @@ set -uo pipefail
 # Reference: docs/rules/domain/subagent-fallback-mode.md
 # Reference: docs/rules/domain/provider-agnostic-env.md
 
-ROOT="${PROJECT_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+# La raiz se fija desde la ubicacion de este script. Ni PROJECT_ROOT ni ningun
+# otro valor de entorno puede redirigir la ejecucion de savia-env.sh a un script
+# ajeno (audit orquestador-entorno). Los fixtures copian el helper a su arbol.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AGENTS_DIR="${AGENTS_DIR:-${ROOT}/.claude/agents}"
 ENV_SCRIPT="${ROOT}/scripts/savia-env.sh"
 
@@ -72,7 +75,23 @@ mode() {
 # `---` lines; everything after the second `---` is the prompt body.
 inline_prompt() {
   local agent_name="$1"
+  # Solo nombres simples: sin separadores ni componentes de ruta.
+  if [[ ! "$agent_name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "$agent_name" == *..* ]]; then
+    echo "ERROR: invalid agent name: $agent_name" >&2
+    return 2
+  fi
   local agent_file="${AGENTS_DIR}/${agent_name}.md"
+  if [[ ! -e "$agent_file" && ! -L "$agent_file" ]]; then
+    echo "ERROR: agent not found: $agent_file" >&2
+    return 2
+  fi
+  local real_dir real_file
+  real_dir="$(cd "$AGENTS_DIR" 2>/dev/null && pwd -P)" || real_dir=""
+  real_file="$(realpath -m "$agent_file" 2>/dev/null)"
+  if [[ -z "$real_dir" || "$real_file" != "$real_dir"/* ]]; then
+    echo "ERROR: agent outside agents dir: $agent_name" >&2
+    return 2
+  fi
   if [[ ! -f "$agent_file" ]]; then
     echo "ERROR: agent not found: $agent_file" >&2
     return 2
@@ -87,8 +106,29 @@ inline_prompt() {
 # verdict aggregators) get the same shape regardless of mode.
 wrap() {
   local agent_name="$1" output_file="$2"
+  # Fichero de estado: ni el enlace final ni ningun componente del camino puede
+  # ser symlink, y debe quedar dentro del directorio de estado esperado
+  # (SAVIA_HELPER_STATE_DIR, por defecto el directorio actual). `-f` sigue
+  # enlaces, por eso se comprueba `-L` y la ruta canonica antes de leer.
+  if [[ -L "$output_file" ]]; then
+    echo "ERROR: output file is a symlink: $output_file" >&2
+    return 2
+  fi
   if [[ ! -f "$output_file" ]]; then
     echo "ERROR: output file not found: $output_file" >&2
+    return 2
+  fi
+  local state_dir real_state real_out abs_out
+  state_dir="${SAVIA_HELPER_STATE_DIR:-$PWD}"
+  real_state="$(cd "$state_dir" 2>/dev/null && pwd -P)" || real_state=""
+  real_out="$(realpath -e "$output_file" 2>/dev/null)" || real_out=""
+  abs_out="$(cd "$(dirname "$output_file")" 2>/dev/null && printf '%s/%s' "$(pwd -L)" "$(basename "$output_file")")"
+  if [[ -z "$real_state" || -z "$real_out" || "$real_out" != "$real_state"/* ]]; then
+    echo "ERROR: output file outside state dir: $output_file" >&2
+    return 2
+  fi
+  if [[ "$abs_out" != "$real_out" && "$(cd "$(dirname "$output_file")" && pwd -P)/$(basename "$output_file")" != "$real_out" ]]; then
+    echo "ERROR: output file path contains symlink: $output_file" >&2
     return 2
   fi
   python3 - "$agent_name" "$output_file" <<'PY'
