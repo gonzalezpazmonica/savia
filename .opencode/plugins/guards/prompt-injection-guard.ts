@@ -17,6 +17,7 @@
 //
 // tests/test-prompt-injection-parity.bats compara las decisiones con las del hook bash.
 
+import { statSync } from "node:fs";
 import {
   extractToolName,
   extractFilePath,
@@ -30,11 +31,20 @@ import {
   detectInjection,
   postShouldScan,
   readTextFile,
+  UNREADABLE,
   shouldScanPath,
   shouldScanWritePath,
   workspaceDir,
   type InjectionVerdict,
 } from "../lib/injection-patterns.ts";
+
+function isDirectory(p: string): boolean {
+  try {
+    return statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
 
 function where(source: string, v: InjectionVerdict): string {
   return v.line ? `${source}:${v.line}` : source;
@@ -76,9 +86,9 @@ export async function promptInjectionGuard(input: ToolInput, output: ToolOutput)
     const ws = workspaceDir();
     for (const p of paths) {
       if (!shouldScanPath(p, ws)) continue;
+      if (isDirectory(p)) continue; // un directorio no es un fichero leído
       const text = readTextFile(p);
-      if (text === null) continue;
-      const v = detectFile(p, text);
+      const v = text === null ? { ...UNREADABLE } : detectFile(p, text);
       if (v.blocked || v.warned) {
         verdict = v;
         source = p;
