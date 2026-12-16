@@ -142,7 +142,7 @@ make_input() {
 @test "empty JSON object does not crash" {
   run_hook '{}'
   [ "$status" -eq 0 ]
-  python3 -c "assert True"
+  [ -z "$output" ]
 }
 
 # JWT detection: precise (must start with eyJ on header AND payload)
