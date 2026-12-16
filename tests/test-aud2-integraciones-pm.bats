@@ -372,7 +372,7 @@ run_pull() {
 
 # ── P1 (Codex r1): un agente con PTY no puede inicializar la clave de confianza ──
 init_pty() {  # init_pty [VAR=valor ...]: intenta --init con passphrase doble bajo un PTY
-  env "$@" python3 - "$S/ado-approve.sh" <<'PY'
+  env "$@" "$(command -v python3)" - "$S/ado-approve.sh" <<'PY'
 import os, pty, sys, time
 pid, fd = pty.fork()
 if pid == 0:
