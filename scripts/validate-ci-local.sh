@@ -250,10 +250,15 @@ check_generated_fresh() {
     # SE-501: la fila del SAM es ahora «derived.sh verify --only scm» (generación y determinismo).
     if $QUICK_MODE && [[ "$check" == *"sam.py check"* || "$check" == *"verify --only scm"* ]]; then continue; fi
     i=$((i+1))
-    ( if (cd "$REPO_ROOT_CI" && bash -c "$check") >/dev/null 2>&1; then
+    # El motivo (primeras líneas de la salida de la comprobación) se conserva: antes se tiraba
+    # y un error de herramienta (p. ej. awk) se leía como «dato personal» sin serlo.
+    ( rc=0; why=$(cd "$REPO_ROOT_CI" && bash -s 2>&1 <<< "$check") || rc=$?
+      if [[ $rc -eq 0 ]]; then
         echo "PASS Generado al día: $name"
       else
-        echo "FAIL Generado desfasado: $name → regenerar: $regen"
+        # Una sola línea: el informe completo solo conserva las líneas PASS/FAIL.
+        why=$(printf '%s\n' "$why" | grep -v '^[[:space:]]*$' | head -3 | cut -c1-200 | tr '\n' ' ')
+        echo "FAIL Generado desfasado: $name → regenerar: $regen${why:+ | motivo (exit $rc): ${why% }}"
       fi ) > "$TMPDIR_CI/8-fresh-$i" &
   done <<< "$table"
   FRESH_EXPECTED=$i
