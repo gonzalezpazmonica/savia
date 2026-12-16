@@ -143,12 +143,19 @@ upload_nextcloud() {
   curl -s -u "$nc_user:$nc_pass" -X MKCOL \
     "$nc_url/remote.php/dav/files/$nc_user/pm-workspace-backups/" 2>/dev/null || true
 
-  curl -s -u "$nc_user:$nc_pass" -T "$file" "$remote_path" 2>/dev/null
-  if [ $? -eq 0 ]; then
-    log_ok "Subido a NextCloud"
-  else
-    log_error "Error al subir a NextCloud"
-  fi
+  # El código de salida de curl no basta: un HTTP 4xx/5xx sale con 0 sin --fail.
+  local http_code
+  http_code=$(curl -s -o /dev/null -w "%{http_code}" -u "$nc_user:$nc_pass" \
+    -T "$file" "$remote_path" 2>/dev/null) || http_code="000"
+  case "$http_code" in
+    2[0-9][0-9])
+      log_ok "Subido a NextCloud"
+      ;;
+    *)
+      log_error "Error al subir a NextCloud (HTTP $http_code)"
+      return 1
+      ;;
+  esac
 }
 
 # ── Rotación ────────────────────────────────────────────────────────
@@ -248,21 +255,24 @@ do_now() {
     rotate_backups
 
     # Subir a cloud si configurado
-    local cloud_type
+    local cloud_type upload_failed=0
     cloud_type=$(read_config "cloud_type")
     if [ "$cloud_type" = "nextcloud" ]; then
-      upload_nextcloud "$backup_file"
+      upload_nextcloud "$backup_file" || upload_failed=1
     elif [ "$cloud_type" = "gdrive" ]; then
       log_info "Google Drive: usa el MCP connector para subir $backup_file"
     fi
 
+    rm -rf "$staging"
+    if [ "$upload_failed" -eq 1 ]; then
+      log_warn "Backup local completado ($backup_file) pero NO subido a la nube"
+      return 1
+    fi
     log_ok "Backup completado: $backup_file"
   else
     rm -rf "$staging"
     return 1
   fi
-
-  rm -rf "$staging"
 }
 
 # ── Restaurar ──────────────────────────────────────────────────────
