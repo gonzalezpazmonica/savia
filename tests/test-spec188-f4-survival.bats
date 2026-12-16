@@ -212,3 +212,58 @@ fs_run() { CLAUDE_PROJECT_DIR="$FSR" run bash "$SURVIVAL_SCRIPT" "$@"; }
   [[ "$(jq -r .checked_at <<<"$output")" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]]
   rm -rf "$FSR"
 }
+
+# ── Auditoría Codex 2026-12-16 (sobre c3af0f5) ────────────────────────────────
+
+@test "AUD13 P1: un fix eliminado a mano (sin git revert) no cuenta como superviviente" {
+  fs_repo
+  echo "repair" >> "$FSR/f.txt"
+  git -C "$FSR" commit -q -am "fix: repair behavior"
+  bad="$(git -C "$FSR" rev-parse HEAD)"
+  git -C "$FSR" checkout -q HEAD~1 -- f.txt
+  git -C "$FSR" commit -q -am "chore: remove repair manually"
+  fs_run --json --days 7
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .fixes_total <<<"$output")" -eq 1 ]
+  [ "$(jq -r .fixes_survived <<<"$output")" -eq 0 ]
+  [ "$(jq -r .survival_rate <<<"$output")" = "0.0" ]
+  [ "$(jq -r '.reverted[0].commit' <<<"$output")" = "${bad:0:7}" ]
+  rm -rf "$FSR"
+}
+
+@test "AUD13 P1: un fix que sigue presente tras commits posteriores sobrevive" {
+  fs_repo
+  echo "repair" >> "$FSR/f.txt"
+  git -C "$FSR" commit -q -am "fix: repair behavior"
+  fs_commit "feat: otra cosa"
+  fs_run --json --days 7
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .fixes_survived <<<"$output")" -eq 1 ]
+  rm -rf "$FSR"
+}
+
+@test "AUD13 P2: --branch con ref inexistente falla cerrado (no tasa 1.0)" {
+  fs_repo
+  fs_commit "fix: uno"
+  fs_run --json --days 7 --branch no-such-ref
+  [ "$status" -ne 0 ]
+  [[ "$output" != *'"survival_rate":1'* ]]
+  [[ "$output" == *"no-such-ref"* ]]
+  rm -rf "$FSR"
+}
+
+@test "AUD13 P2: un fallo de git log se propaga y no da tasa perfecta" {
+  fs_repo
+  fs_commit "fix: uno"
+  shim="$(mktemp -d)"
+  cat > "$shim/git" <<'SH'
+#!/usr/bin/env bash
+for a in "$@"; do [ "$a" = "log" ] && { echo "fatal: simulated log failure" >&2; exit 128; }; done
+exec /usr/bin/git "$@"
+SH
+  chmod +x "$shim/git"
+  PATH="$shim:$PATH" fs_run --json --days 7
+  [ "$status" -ne 0 ]
+  [[ "$output" != *'"survival_rate":1'* ]]
+  rm -rf "$FSR" "$shim"
+}
