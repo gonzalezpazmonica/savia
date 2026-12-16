@@ -21,7 +21,7 @@ ado_approval_dir() { printf '%s' "${AZDEVOPS_APPROVAL_DIR:-${HOME:-/tmp}/.savia/
 # los tests usan una copia parcheada de este fichero (ver tests/test-aud2-integraciones-pm.bats).
 ado_approver_dir() {
   local h
-  h="$(python3 -c 'import os,pwd; print(pwd.getpwuid(os.getuid()).pw_dir)' 2>/dev/null)" || h=""
+  h="$(python3 -I -c 'import os,pwd; print(pwd.getpwuid(os.getuid()).pw_dir)' 2>/dev/null)" || h=""
   printf '%s' "${h:-/nonexistent}/.savia/ado-approver"
 }
 
@@ -38,7 +38,7 @@ ado_agent_context() {
   for c in /usr/bin/python3 /bin/python3; do [[ -x "$c" ]] && { py="$c"; break; }; done
   for c in /usr/bin/timeout /bin/timeout; do [[ -x "$c" ]] && { tm="$c"; break; }; done
   [[ -n "$py" && -n "$tm" ]] || return 0
-  v="$("$tm" 5 "$py" - 2>/dev/null <<'PY'
+  v="$("$tm" 5 "$py" -I - 2>/dev/null <<'PY'
 import os
 def verdict():
     for k in os.environ:
@@ -64,13 +64,13 @@ PY
 }
 
 ado_confirm_token() {
-  python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])' "$1"
+  python3 -I -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])' "$1"
 }
 
 # Consume la aprobación: 0 solo si existen pending (op+nonce) y ok (firma), es reciente y la firma
 # sobre "op\nnonce" verifica con la clave pública. Siempre borra ok y pending.
 ado_approval_consume() {  # <dir> <id> <op>
-  python3 - "$1" "$2" "$3" "${ADO_APPROVAL_TTL:-900}" "$(ado_approver_dir)/pub.pem" <<'PY'
+  python3 -I - "$1" "$2" "$3" "${ADO_APPROVAL_TTL:-900}" "$(ado_approver_dir)/pub.pem" <<'PY'
 import os, subprocess, sys, tempfile, time
 d, ident, op, ttl, pub = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
 pend, sig = f"{d}/pending-{ident}", f"{d}/ok-{ident}.sig"
@@ -110,7 +110,7 @@ ado_confirm_gate() {
   [[ -n "$tok" ]] || return 1
   dir="$(ado_approval_dir)"
   ado_approval_consume "$dir" "$tok" "$op" && return 0
-  mkdir -p "$dir" && printf '%s\n%s' "$op" "$(python3 -c 'import secrets;print(secrets.token_hex(16))')" > "$dir/pending-$tok" 2>/dev/null
+  mkdir -p "$dir" && printf '%s\n%s' "$op" "$(python3 -I -c 'import secrets;print(secrets.token_hex(16))')" > "$dir/pending-$tok" 2>/dev/null
   {
     echo "CONFIRMACIÓN REQUERIDA (Rule 3): escritura en Azure DevOps no ejecutada."
     echo "Operación: $op"
