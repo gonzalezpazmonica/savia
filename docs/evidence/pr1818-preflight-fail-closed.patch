@@ -1,0 +1,38 @@
+--- a/.claude/hooks/context-preflight-check.sh
++++ b/.claude/hooks/context-preflight-check.sh
+@@ -46,8 +46,9 @@
+ export PROJECT_DIR
+ ENFORCE="${SAVIA_BUDGET_ENFORCEMENT:-warn}"
+ 
+-# Fail-closed: con ENFORCE=block un estimador roto o un agente sin presupuesto
+-# legible no puede pasar como "ok"; con warn se avisa y se deja pasar.
++# Fail-closed: con ENFORCE=block un estimador roto, una salida no JSON, un
++# verdict ausente/desconocido o la falta de jq no pueden pasar como "ok";
++# con warn se avisa y se deja pasar.
+ _estimator_failed() {
+   echo "SPEC-157 preflight: no se pudo estimar el contexto de $AGENT ($1)" >&2
+   if [ "$ENFORCE" = "block" ]; then
+@@ -58,11 +59,20 @@
+ }
+ 
+ RESULT=$(printf '%s' "$PROMPT" | bash "$ESTIMATOR" "$AGENT" 2>/dev/null) || _estimator_failed "estimador con error"
+-ERR=$(printf '%s' "$RESULT" | jq -r '.error // empty' 2>/dev/null || true)
++command -v jq >/dev/null 2>&1 || _estimator_failed "jq no disponible"
++printf '%s' "$RESULT" | jq -e 'type == "object"' >/dev/null 2>&1 \
++  || _estimator_failed "salida del estimador no es JSON"
++ERR=$(printf '%s' "$RESULT" | jq -r '.error // empty' 2>/dev/null) \
++  || _estimator_failed "no se pudo leer .error"
+ [ -n "$ERR" ] && _estimator_failed "$ERR"
+ 
+-VERDICT=$(printf '%s' "$RESULT" | jq -r '.verdict // "ok"' 2>/dev/null || echo "ok")
+-[ "$VERDICT" = "ok" ] && exit 0
++VERDICT=$(printf '%s' "$RESULT" | jq -r '.verdict // empty' 2>/dev/null) \
++  || _estimator_failed "no se pudo leer .verdict"
++case "$VERDICT" in
++  ok) exit 0 ;;
++  warn|exceeded) ;;
++  *) _estimator_failed "verdict ausente o desconocido" ;;
++esac
+ 
+ PROJECTED=$(printf '%s' "$RESULT" | jq -r '.projected // 0' 2>/dev/null || echo 0)
+ BUDGET=$(printf '%s' "$RESULT"   | jq -r '.budget // 0'    2>/dev/null || echo 0)

@@ -323,6 +323,49 @@ print(json.dumps({'tool_name':'Task','tool_input':{'subagent_type':'block-agent'
   [ "$result" -eq 0 ]
 }
 
+# H8, H9 y H11 requieren aplicar docs/evidence/pr1818-preflight-fail-closed.patch
+# (hook = núcleo de gobernanza: la corrección va como .patch, la aplica la operadora).
+# Árbol temporal (BATS_TEST_TMPDIR, se limpia solo) con el hook real y un
+# estimador sustituido por el script bash recibido en $1.
+_hook_con_estimador() {
+  FAKE="$BATS_TEST_TMPDIR/fake"
+  mkdir -p "$FAKE/.claude/hooks" "$FAKE/scripts"
+  cp "$REPO_ROOT/.claude/hooks/context-preflight-check.sh" "$FAKE/.claude/hooks/"
+  cp "$REPO_ROOT/scripts/savia-env.sh" "$FAKE/scripts/"
+  printf '%s\n' "$1" > "$FAKE/scripts/context-preflight-check.sh"
+}
+
+_run_fake() { # $1 = ENFORCE
+  local input='{"tool_name":"Task","tool_input":{"subagent_type":"x","prompt":"hola"}}'
+  result=0
+  echo "$input" | SAVIA_PREFLIGHT=on SAVIA_BUDGET_ENFORCEMENT="$1" CLAUDE_PROJECT_DIR="$FAKE" \
+    bash "$FAKE/.claude/hooks/context-preflight-check.sh" 2>/dev/null || result=$?
+}
+
+@test "H8 hook falla cerrado con ENFORCE=block si el estimador devuelve salida no JSON" {
+  _hook_con_estimador 'echo "esto no es json"'
+  _run_fake block
+  [ "$result" -eq 2 ]
+}
+
+@test "H9 hook falla cerrado con ENFORCE=block si el estimador devuelve salida vacía" {
+  _hook_con_estimador 'true'
+  _run_fake block
+  [ "$result" -eq 2 ]
+}
+
+@test "H10 hook con salida no JSON y ENFORCE=warn no bloquea" {
+  _hook_con_estimador 'echo "esto no es json"'
+  _run_fake warn
+  [ "$result" -eq 0 ]
+}
+
+@test "H11 hook falla cerrado con ENFORCE=block si el JSON no trae verdict" {
+  _hook_con_estimador 'echo "{\"agent\":\"x\"}"'
+  _run_fake block
+  [ "$result" -eq 2 ]
+}
+
 # ── I. Output correctness ─────────────────────────────────────────────────────
 
 @test "I1 budget field matches per_invocation in agent frontmatter" {
