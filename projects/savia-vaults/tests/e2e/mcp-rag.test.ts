@@ -100,13 +100,18 @@ describe('SE-410 MCP RAG', () => {
   }, 30000);
 
   it('vault_write programa sync con debounce (disparador de escritura)', async () => {
-    const { client } = await start(false);
+    const { client, root } = await start(false);
     try {
       await client.callTool({ name: 'vault_rag_sync', arguments: { dome: 'docs' } });
-      await client.callTool({ name: 'vault_write', arguments: { vault: 'docs', path: 'rules/nueva.md', content: `# Nueva\n\n${long('regla nueva sobre despliegues nocturnos')}`, message: 'test' } });
+      const written = await client.callTool({ name: 'vault_write', arguments: { vault: 'docs', path: 'rules/nueva.md', content: `# Nueva\n\n${long('regla nueva sobre despliegues nocturnos')}`, message: 'test' } });
+      expect(written.isError).not.toBe(true);
+      expect(fs.existsSync(path.join(root, 'docs', 'rules', 'nueva.md'))).toBe(true);
       await new Promise(r => setTimeout(r, 3500));
       const status = await client.callTool({ name: 'vault_rag_status', arguments: { domes: ['docs'] } });
       expect(JSON.parse(text(status))[0].pendingDocs).toBe(0);
+      const found = await client.callTool({ name: 'vault_rag', arguments: { query: 'regla nueva sobre despliegues nocturnos', domes: ['docs'] } });
+      expect(found.isError).not.toBe(true);
+      expect(JSON.stringify(JSON.parse(text(found)).results[0].hits)).toContain('nueva.md');
     } finally {
       await client.close();
     }
