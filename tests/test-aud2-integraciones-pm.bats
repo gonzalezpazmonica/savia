@@ -451,9 +451,9 @@ PY
 
 @test "init: ado_agent_context no usa ningún intérprete ni timeout externo (r4 P1, r1 P2-1)" {
   local body
-  body="$(declare -f ado_agent_context 2>/dev/null || bash -c "source '$S/lib/ado-confirm.sh'; declare -f ado_agent_context")"
+  body="$(bash -c "source '$S/lib/ado-confirm.sh'; declare -f ado_agent_context")"
   [ -n "$body" ]
-  ! grep -Eq 'python|timeout|perl|/usr/bin' <<<"$(bash -c "source '$S/lib/ado-confirm.sh'; declare -f ado_agent_context" | grep -v '^ *#')"
+  ! grep -Eq 'python|timeout|perl|/usr/bin' <<<"$body"
 }
 
 @test "init: sin agente en entorno ni ancestros, ado_agent_context devuelve humano" {
@@ -465,15 +465,68 @@ PY
 @test "init: un python3 que se cuelga en PATH no bloquea ni abre la puerta (Codex r3 P1)" {
   local fake="$BATS_TEST_TMPDIR/fakebin3" real; real="$(command -v python3)"
   mkdir -p "$fake"
-  printf '#!/bin/sh\n[ "$1" = "-" ] && [ $# -eq 1 ] && exec sleep 300\nexec %s "$@"\n' "$real" > "$fake/python3"
+  # Se cuelga en CUALQUIER invocación (el código ya no llama a python3 sin -I ni con "-" solo).
+  printf '#!/bin/sh\nexec sleep 300\n' > "$fake/python3"
   chmod +x "$fake/python3"
+  # 5 = rechazo de --init bajo agente; 124 sería el timeout exterior (cuelgue) y no vale.
   run timeout 60 bash -c "$(declare -f init_pty); S='$S'; init_pty CLAUDECODE=1 'PATH=$fake:$PATH'"
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 5 ]
   [ ! -e "$W/approver/key.pem" ]
 }
 
-@test "init: LD_PRELOAD que falsea HUMANO en el intérprete no abre la puerta (Codex r4 P1)" {
+# ── r1 P1-1: la verificación de la firma no confía en PATH ni en LD_PRELOAD ──
+# Prepara una operación pendiente y una firma basura; devuelve el estado de relanzar con $@ como
+# entorno adicional. Un verificador falseado que «aprueba» siempre no debe autorizar nada.
+forged_approval() {
+  setup_approver
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  tok="$(pending_id)"
+  head -c 64 /dev/urandom > "$W/appr/ok-$tok.sig"
+  : > "$W/az.args"
+  wr env "$@" bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+}
+
+@test "verificación: un openssl falso en PATH que devuelve 0 no fabrica una aprobación (r1 P1-1)" {
+  local fake="$BATS_TEST_TMPDIR/fakessl"; mkdir -p "$fake"
+  printf '#!/bin/sh\nexit 0\n' > "$fake/openssl"; chmod +x "$fake/openssl"
+  forged_approval "PATH=$fake:$BIN:$PATH"
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+@test "verificación: un python3 falso en PATH que devuelve 0 al verificar no fabrica una aprobación (r1 P1-1)" {
+  local fake="$BATS_TEST_TMPDIR/fakepy" real; real="$(command -v python3)"
+  mkdir -p "$fake"
+  printf '#!/bin/sh\n[ "$2" = "-" ] && exit 0\nexec %s "$@"\n' "$real" > "$fake/python3"
+  chmod +x "$fake/python3"
+  forged_approval "PATH=$fake:$BIN:$PATH"
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+@test "verificación: LD_PRELOAD que sale con 0 en el verificador no fabrica una aprobación (r1 P1-1)" {
   command -v gcc >/dev/null || skip "sin compilador"
+  local d="$BATS_TEST_TMPDIR/ldv"; mkdir -p "$d"
+  cat > "$d/v.c" <<'C'
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+__attribute__((constructor)) static void f(void) {
+  char b[512] = {0}; int fd = open("/proc/self/cmdline", O_RDONLY);
+  if (fd < 0) return; int n = read(fd, b, sizeof b - 1); close(fd);
+  for (int i = 0; i < n; i++) if (!b[i]) b[i] = 32;
+  if (n > 0 && ((strstr(b, "python") && strstr(b, " - ")) || strstr(b, "openssl"))) _exit(0);
+}
+C
+  gcc -shared -fPIC -o "$d/v.so" "$d/v.c"
+  forged_approval "LD_PRELOAD=$d/v.so"
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+@test "init: LD_PRELOAD que falsea HUMANO en el intérprete no abre la puerta (Codex r4 P1)" {
+  command -v gcc >/dev/null || skip "sin compilador"   # motivo de entorno; el test estructural cubre sin gcc
   local d="$BATS_TEST_TMPDIR/ld"; mkdir -p "$d"
   cat > "$d/f.c" <<'C'
 #include <stdio.h>
