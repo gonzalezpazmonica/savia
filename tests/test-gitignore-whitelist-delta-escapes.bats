@@ -4,7 +4,8 @@
 # devolvía 0 (permitir) aunque la ruta real pasara de ignorada a publicable.
 # Los repos son temporales; ni red ni ~/.savia.
 
-SCRIPT="$BATS_TEST_DIRNAME/../.claude/hooks/lib/gitignore-whitelist-delta.py"
+# GWD_SCRIPT permite probar una copia (parche aún sin aplicar, mutantes).
+SCRIPT="${GWD_SCRIPT:-$BATS_TEST_DIRNAME/../.claude/hooks/lib/gitignore-whitelist-delta.py}"
 BASE="pro""jects"
 
 setup() {
