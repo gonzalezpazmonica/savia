@@ -14,12 +14,14 @@ PROVIDER="azure-devops"
 PAT_FILE="${HOME}/.azure/devops-pat"
 ORG_URL="${AZURE_DEVOPS_ORG_URL:-}"
 PROJECT="" BACKLOG=""
+ITERATION_PATH="${AZURE_DEVOPS_ITERATION_PATH:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     pull|push|diff) ACTION="$1"; shift ;;
     --project) PROJECT="$2"; shift 2 ;;
     --backlog) BACKLOG="$2"; shift 2 ;;
+    --iteration-path) ITERATION_PATH="$2"; shift 2 ;;
     *) shift ;;
   esac
 done
@@ -33,27 +35,51 @@ validate() {
   [ ! -d "$BACKLOG" ] && { echo "Error: Backlog not found: $BACKLOG" >&2; exit 1; }
 }
 
-# ── API call helper ──
+# ── API call helper (PAT por stdin, nunca en argv; Regla 1) ──
 az_api() {
   local path="$1"
-  local pat; pat=$(cat "$PAT_FILE")
-  curl -s -u ":${pat}" \
+  api_curl "" "$(cat "$PAT_FILE")" \
     -H "Content-Type: application/json" \
-    "${ORG_URL}/${PROJECT}/_apis/${path}&api-version=7.1" 2>/dev/null
+    "${ORG_URL}/${PROJECT}/_apis/${path}&api-version=7.1"
+}
+
+# ── Ruta de iteracion (Regla 2): parametro > env > ITERATION_PATH_ROOT del proyecto ──
+resolve_iteration_path() {
+  if [ -z "$ITERATION_PATH" ]; then
+    local cfg="${ROOT}/projects/${PROJECT}/CLAUDE.md"
+    if [ -f "$cfg" ]; then
+      ITERATION_PATH=$(grep -E '^ITERATION_PATH_ROOT[[:space:]]*=' "$cfg" | head -1 \
+        | sed -E 's/^[^=]*=[[:space:]]*"([^"]*)".*/\1/; s/\\\\/\\/g')
+    fi
+  fi
+  if [ -z "$ITERATION_PATH" ]; then
+    echo "Error: iteration path requerida (Regla 2): usa --iteration-path, AZURE_DEVOPS_ITERATION_PATH o ITERATION_PATH_ROOT en projects/${PROJECT}/CLAUDE.md" >&2
+    return 1
+  fi
 }
 
 # ── Pull: download work items to local backlog ──
 do_pull() {
+  resolve_iteration_path || exit 1
   echo "Pulling from Azure DevOps: ${PROJECT}..."
-  local wiql='{"query":"SELECT [System.Id],[System.Title],[System.State] FROM WorkItems WHERE [System.WorkItemType] = '\''Product Backlog Item'\'' ORDER BY [System.CreatedDate] DESC"}'
+  local wiql
+  wiql=$(WIQL_PATH="$ITERATION_PATH" python3 -c '
+import json, os
+q = ("SELECT [System.Id],[System.Title],[System.State] FROM WorkItems "
+     "WHERE [System.WorkItemType] = \x27Product Backlog Item\x27 "
+     "AND [System.IterationPath] UNDER \x27" + os.environ["WIQL_PATH"].replace("\x27", "\x27\x27") + "\x27 "
+     "ORDER BY [System.CreatedDate] DESC")
+print(json.dumps({"query": q}))') || { echo "Error: no se pudo construir la WIQL" >&2; exit 1; }
   local response
-  response=$(curl -s -u ":$(cat "$PAT_FILE")" \
+  response=$(api_curl "" "$(cat "$PAT_FILE")" \
     -H "Content-Type: application/json" \
     -d "$wiql" \
-    "${ORG_URL}/${PROJECT}/_apis/wit/wiql?api-version=7.1" 2>/dev/null)
+    "${ORG_URL}/${PROJECT}/_apis/wit/wiql?api-version=7.1") \
+    || { echo "Error: fallo de la API de Azure DevOps" >&2; exit 1; }
 
   local count
-  count=$(echo "$response" | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d.get('workItems',[])))" 2>/dev/null || echo "0")
+  count=$(printf '%s' "$response" | json_check "len(d['workItems']) if isinstance(d.get('workItems'),list) else (_ for _ in ()).throw(ValueError())") \
+    || { echo "Error: respuesta de Azure DevOps no valida (no JSON o sin workItems)" >&2; exit 1; }
   echo "Found $count work items in Azure DevOps"
   echo "Pull complete. Items would be merged into: $BACKLOG/pbi/"
   sync_log "pull" "$PROVIDER" "all" "found_${count}"
