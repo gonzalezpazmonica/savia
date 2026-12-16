@@ -59,10 +59,12 @@ assert found, 'hook no registrado'
   [ -z "$output" ]
 }
 
-@test "nonexistent: unknown task type yields empty output, never a tier" {
-  run bash -c 'source "$1/scripts/savia-env.sh" && savia_model_by_uncertainty bogus-type' _ "$ROOT_DIR"
-  [ "$status" -eq 0 ]
+@test "nonexistent: unknown task type is rejected (status 2), never a tier" {
+  run bash -c 'source "$1/scripts/savia-env.sh" && savia_model_by_uncertainty bogus-type 2>/dev/null' _ "$ROOT_DIR"
+  [ "$status" -eq 2 ]
   [ -z "$output" ]
+  run bash -c 'source "$1/scripts/savia-env.sh" && savia_model_by_uncertainty bogus-type 2>&1 >/dev/null' _ "$ROOT_DIR"
+  [[ "$output" == *"task_type inválido"* ]]
 }
 
 @test "empty: fronesis reminder hook exits 0 on empty stdin (warn-only)" {
