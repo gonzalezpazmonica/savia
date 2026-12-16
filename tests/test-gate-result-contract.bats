@@ -110,10 +110,12 @@ last_result() { printf '%s\n' "$output" | grep '^gate-result: ' | tail -1 | sed 
   python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["result"]=="unknown" and d["gaps"][0]["reason"]=="missing_tool", d' "$r"
 }
 
-@test "pre-push: sin gitleaks avisa unknown, registra no medido y deja pasar; con SAVIA_GATE_UNKNOWN=block bloquea" {
+@test "pre-push: sin gitleaks bloquea por defecto (fail-closed); con SAVIA_GATE_UNKNOWN=warn avisa unknown, registra no medido y deja pasar" {
   sha="$(git -C "$REPO" rev-parse HEAD)"
   line="refs/heads/x $sha refs/heads/x 0000000000000000000000000000000000000000"
   run env PATH="$NOTOOLS" /usr/bin/bash -c "echo '$line' | bash '$WORK/proj/scripts/pre-push-security-gate.sh'"
+  [ "$status" -eq 1 ]
+  run env PATH="$NOTOOLS" SAVIA_GATE_UNKNOWN=warn /usr/bin/bash -c "echo '$line' | bash '$WORK/proj/scripts/pre-push-security-gate.sh'"
   [ "$status" -eq 0 ]
   [[ "$output" == *'"result":"unknown"'* ]]
   python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).readline()); assert d["hook"]=="pre-push-security-gate" and d["reason"]=="missing_tool", d' "$WORK/proj/output/unmeasured-gates.jsonl"
