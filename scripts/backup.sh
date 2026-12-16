@@ -87,14 +87,15 @@ do_encrypt() {
   local output_file="$2"
   local passphrase="$3"
 
-  tar czf - -C "$(dirname "$source_dir")" "$(basename "$source_dir")" 2>/dev/null | \
+  # pipefail (set arriba) hace que el fallo de tar u openssl llegue al if.
+  if tar czf - -C "$(dirname "$source_dir")" "$(basename "$source_dir")" 2>/dev/null | \
     openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 \
-    -pass "pass:$passphrase" -out "$output_file" 2>/dev/null
-
-  if [ -f "$output_file" ]; then
+    -pass "pass:$passphrase" -out "$output_file" 2>/dev/null \
+    && [ -s "$output_file" ]; then
     log_ok "Cifrado: $(basename "$output_file") ($(du -h "$output_file" | cut -f1))"
     return 0
   else
+    rm -f "$output_file"
     log_error "Error al cifrar"
     return 1
   fi
@@ -256,6 +257,9 @@ do_now() {
     fi
 
     log_ok "Backup completado: $backup_file"
+  else
+    rm -rf "$staging"
+    return 1
   fi
 
   rm -rf "$staging"

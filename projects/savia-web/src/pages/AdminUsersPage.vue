@@ -51,14 +51,14 @@ async function revokeUser(slug: string) {
 
 async function deleteUser(slug: string) {
   try {
-    await fetch(`${auth.serverUrl}/users/${slug}`, bridgeInit(auth.token, { method: 'DELETE' }))
+    await fetch(`${auth.serverUrl}/users/${slug}`, bridgeInit(auth.token, auth.serverUrl, { method: 'DELETE' }))
     await loadUsers()
   } catch {}
 }
 
 async function changeRole(slug: string, role: string) {
   try {
-    await fetch(`${auth.serverUrl}/users/${slug}`, bridgeInit(auth.token, {
+    await fetch(`${auth.serverUrl}/users/${slug}`, bridgeInit(auth.token, auth.serverUrl, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ role }),
     }))

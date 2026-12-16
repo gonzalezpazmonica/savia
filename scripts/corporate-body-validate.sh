@@ -16,7 +16,8 @@ Validates a corporate criterion body card:
   - Required fields present (body_id, name, version, issued_by,
     engagement_scope, issued_at, signature, entries)
   - Version follows semver
-  - Signature present (not empty)
+  - Signature authenticated: HMAC-SHA256 of the canonical card with the operator trust key
+    (CORPORATE_TRUST_KEY_FILE, default ~/.savia/corporate-trust.key); no key = invalid (fail-closed)
   - Each entry has required fields (id, ambito, principio, dureza)
   - Ambito is a known domain
   - Dureza is a known value
@@ -57,9 +58,10 @@ main() {
   fi
 
   # Validate top-level fields
+  local TRUST_KEY="${CORPORATE_TRUST_KEY_FILE:-$HOME/.savia/corporate-trust.key}"
   local result
   result=$(python3 -c "
-import json, sys, re
+import json, sys, re, hmac, hashlib
 from datetime import datetime
 
 errors = []
@@ -93,11 +95,32 @@ if 'issued_at' in card and card['issued_at']:
         errors.append(f'BAD_DATE: {card[\"issued_at\"]} (expect ISO8601)')
 
 # ── signature ──
+# Autenticación real: HMAC-SHA256 sobre el JSON canónico de la tarjeta (sin el campo
+# signature) con la clave de confianza del operador (CORPORATE_TRUST_KEY_FILE, por
+# defecto ~/.savia/corporate-trust.key). Sin clave legible la tarjeta NO se valida
+# (fail-closed): una cadena con forma de firma no autentica a nadie.
 if 'signature' in card:
-    if not card['signature'] or not isinstance(card['signature'], str):
-        warnings.append('WEAK_SIGNATURE: signature empty or not a string')
-    elif len(card['signature']) < 16:
-        warnings.append('SHORT_SIGNATURE: signature < 16 chars')
+    sig = card['signature']
+    if not sig or not isinstance(sig, str):
+        errors.append('WEAK_SIGNATURE: signature empty or not a string')
+    else:
+        key_path = sys.argv[2]
+        key = b''
+        try:
+            key = open(key_path, 'rb').read().strip()
+        except OSError:
+            key = b''
+        if not key:
+            errors.append(f'NO_TRUST_KEY: sin clave de confianza legible en {key_path}; no se puede autenticar la firma')
+        else:
+            body = {k: v for k, v in card.items() if k != 'signature'}
+            canon = json.dumps(body, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()
+            want = hmac.new(key, canon, hashlib.sha256).hexdigest()
+            got = sig.strip()
+            if got.lower().startswith('hmac-sha256:'):
+                got = got.split(':', 1)[1]
+            if not hmac.compare_digest(got.lower().encode(), want.encode()):
+                errors.append('BAD_SIGNATURE: la firma no coincide con el HMAC de la tarjeta (emisor no autenticado)')
 
 # ── engagement_scope ──
 valid_scopes = ['proyecto', 'cliente', 'departamento', 'organizacion', 'producto']
@@ -136,7 +159,7 @@ for w in warnings:
 print(f'ERRORS: {len(errors)}')
 print(f'WARNINGS: {len(warnings)}')
 sys.exit(1 if errors else 0)
-" "$CARD" 2>&1)
+" "$CARD" "$TRUST_KEY" 2>&1)
   local rc=$?
 
   echo "$result"
