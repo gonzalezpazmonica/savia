@@ -250,15 +250,20 @@ check_generated_fresh() {
     # SE-501: la fila del SAM es ahora «derived.sh verify --only scm» (generación y determinismo).
     if $QUICK_MODE && [[ "$check" == *"sam.py check"* || "$check" == *"verify --only scm"* ]]; then continue; fi
     i=$((i+1))
-    # El motivo (primeras líneas de la salida de la comprobación) se conserva: antes se tiraba
-    # y un error de herramienta (p. ej. awk) se leía como «dato personal» sin serlo.
-    ( rc=0; why=$(cd "$REPO_ROOT_CI" && bash -s 2>&1 <<< "$check") || rc=$?
-      if [[ $rc -eq 0 ]]; then
+    # El motivo se conserva: antes se tiraba y un error de herramienta (p. ej. awk) se leía como
+    # «dato personal» sin serlo. La salida de la comprobación va a ficheros del TMPDIR de la CI desde
+    # dentro de la orden; la línea que la ejecuta no cambia (sigue siendo la entrada L3 conocida de
+    # lint-dato-en-programa.baseline: no se esquiva el lint ni se toca la lista base).
+    # Solo la PRIMERA línea de diagnóstico llega al log, que en CI es público.
+    why_f="$TMPDIR_CI/8-why-$i"
+    check="( $check ) >\"$why_f\" 2>&1; rc=\$?; echo \$rc > \"$why_f.rc\"; exit \$rc"
+    ( if (cd "$REPO_ROOT_CI" && bash -c "$check") >/dev/null 2>&1; then
         echo "PASS Generado al día: $name"
       else
         # Una sola línea: el informe completo solo conserva las líneas PASS/FAIL.
-        why=$(printf '%s\n' "$why" | grep -v '^[[:space:]]*$' | head -3 | cut -c1-200 | tr '\n' ' ')
-        echo "FAIL Generado desfasado: $name → regenerar: $regen${why:+ | motivo (exit $rc): ${why% }}"
+        why=$(grep -v '^[[:space:]]*$' "$why_f" 2>/dev/null | head -1 | cut -c1-200)
+        rc=$(cat "$why_f.rc" 2>/dev/null)
+        echo "FAIL Generado desfasado: $name → regenerar: $regen${why:+ | motivo (exit ${rc:-?}): $why}"
       fi ) > "$TMPDIR_CI/8-fresh-$i" &
   done <<< "$table"
   FRESH_EXPECTED=$i
