@@ -50,10 +50,13 @@ echo "$TOOL_OUTPUT" > "$RAW_FILE"
 
 # Generate compressed bullets via fast-tier model (speed over quality)
 FAST_MODEL="$(savia_resolve_model fast 2>/dev/null || echo "fast")"
-BULLETS=$(echo "$TOOL_OUTPUT" | \
+if printf '%s\n' "$TOOL_OUTPUT" | grep -Eq 'VERDICT|ERROR|FAIL|BLOQUEADO'; then
+    BULLETS="$TOOL_OUTPUT"
+elif ! BULLETS=$(echo "$TOOL_OUTPUT" | \
     claude -p "Compress this agent output to 5-8 structured bullet points. Include: action taken, files modified, key decisions/errors, state for next agent. Be concrete. Output ONLY the bullets, no preamble." \
-    --model "$FAST_MODEL" 2>/dev/null || \
-    echo "- Output compressed (raw saved to $RAW_FILE)")
+    --model "$FAST_MODEL" 2>/dev/null) || [[ -z "$BULLETS" ]]; then
+    BULLETS="$TOOL_OUTPUT"
+fi
 
 WORD_COUNT=$(echo "$BULLETS" | wc -w)
 echo "<!-- COMPRESSED (${TOKEN_ESTIMATE} tokens → ${WORD_COUNT} words | raw: $RAW_FILE) -->"

@@ -77,7 +77,7 @@ if [[ ! -f "$GRAPH_JSON" ]]; then
 fi
 
 # Calcular lista filtrada
-FILTERED_LIST=$(python3 - "$SUBAGENT" "$GRAPH_JSON" "$WORKSPACE" <<'PY'
+if ! FILTERED_LIST=$(python3 - "$SUBAGENT" "$GRAPH_JSON" "$WORKSPACE" <<'PY'
 import sys
 import json
 import os
@@ -92,10 +92,14 @@ try:
     with open(graph_path, "r", encoding="utf-8") as fh:
         data = json.load(fh)
 except Exception:
-    print(json.dumps({"subagent": subagent, "allowed": [], "denied": [], "error": "graph load failed"}))
-    sys.exit(0)
+    sys.exit(1)
 
-agents = data.get("agents", {})
+if not isinstance(data, dict) or not isinstance(data.get("agents"), dict):
+    sys.exit(1)
+agents = data["agents"]
+if not all(isinstance(k, str) and isinstance(v, list) and
+           all(isinstance(path, str) for path in v) for k, v in agents.items()):
+    sys.exit(1)
 # allowed: paths donde el subagente o all-agents apareza en audience
 allowed_set = set(agents.get(subagent, []))
 allowed_set.update(agents.get("all-agents", []))
@@ -123,7 +127,10 @@ out = {
 }
 print(json.dumps(out))
 PY
-)
+); then
+  echo 'ERROR: audience graph invalid or unavailable' >&2
+  exit 2
+fi
 
 # Escribir audit log con timestamp
 mkdir -p "$(dirname "$AUDIT_LOG")" 2>/dev/null || true
