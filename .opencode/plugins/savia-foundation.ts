@@ -106,7 +106,10 @@ async function setupV2(ctx: any): Promise<void> {
     }
   };
 
-  await register("tool", "execute.before", async (event: any) => {
+  if (typeof ctx?.tool?.hook !== "function") {
+    throw new Error("savia-foundation: tool.execute.before hook unavailable");
+  }
+  await ctx.tool.hook("execute.before", async (event: any) => {
     const { input, output } = toV1Before(event);
     await runBeforeGuards(input, output);
     // Los guards pueden sustituir args (redacción); propaga la copia si la hubo.
