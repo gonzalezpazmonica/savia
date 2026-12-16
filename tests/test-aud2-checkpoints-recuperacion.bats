@@ -187,6 +187,19 @@ mkrepo() {
   [ "$(stat -c '%Y %s' "$glob" 2>/dev/null || echo none)" = "$before" ]
 }
 
+@test "restore-checkpoint: sin SAVIA_CHECKPOINT_FILE los metadatos van al estado del usuario, no a un directorio compartido" {
+  mkrepo
+  unset SAVIA_CHECKPOINT_FILE
+  export HOME="$T/home"; mkdir -p "$HOME"
+  unset XDG_STATE_HOME
+  export TMPDIR="$T/tmpdir"; mkdir -p "$TMPDIR"
+  echo cp > a
+  run bash "$CP" save desc
+  [ "$status" -eq 0 ]
+  [ -f "$HOME/.local/state/savia/checkpoint.json" ]
+  [ -z "$(ls "$TMPDIR")" ]
+}
+
 # ── spill-save.sh: carrera symlink entre comprobación y apertura ─────────────
 @test "spill: directorio de sesión sustituido por symlink tras la comprobación no redirige la escritura" {
   mkdir -p "$T/bin" "$T/outside" "$T/spill"
