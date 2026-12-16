@@ -34,7 +34,9 @@ invoke_hook() {
 
 @test "deniega operaciones ADB registrables si el directorio de registro no es escribible" {
   mkdir -p "$TEST_HOME/.claude/logs"
-  chmod 500 "$TEST_HOME/.claude"
+  # Es el propio directorio de logs el que debe perder la escritura: quitarla al padre no impide
+  # crear android-adb.log dentro de un logs/ ya existente.
+  chmod 500 "$TEST_HOME/.claude/logs"
 
   for hook in "${HOOKS[@]}"; do
     run invoke_hook "$hook" 'adb devices'
@@ -42,10 +44,24 @@ invoke_hook() {
   done
 }
 
-@test "bloquea ADB destructivo cuando el registro falla por límite de escritura" {
+@test "bloquea ADB seguro cuando el registro falla por límite de escritura" {
   for hook in "${HOOKS[@]}"; do
     run env HOME="$TEST_HOME" bash -c 'ulimit -f 0; exec bash "$1"' _ "$hook" <<<'{"tool_input":{"command":"adb devices"}}'
     [ "$status" -eq 2 ]
+  done
+}
+
+@test "bloquea ADB destructivo (RISKY) cuando el registro falla por límite de escritura" {
+  for hook in "${HOOKS[@]}"; do
+    run env HOME="$TEST_HOME" bash -c 'ulimit -f 0; exec bash "$1"' _ "$hook" <<<'{"tool_input":{"command":"adb shell pm uninstall com.example.app"}}'
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "la redirección del registro BLOCKED no lleva el sufijo 2>/dev/null || true repetido" {
+  for hook in "${HOOKS[@]}"; do
+    run grep -cE '\|\| true 2>/dev/null \|\| true' "$hook"
+    [ "$output" = "0" ]
   done
 }
 
