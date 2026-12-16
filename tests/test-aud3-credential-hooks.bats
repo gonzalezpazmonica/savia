@@ -149,6 +149,21 @@ setup_sens() {
   run sens Write "$R/tests/fixtures/data/relacion/a.md"; [ "$status" -eq 0 ]
 }
 
+@test "sens: enlace dentro del proyecto que apunta fuera sigue bloqueando la ruta N3 registrada (ruta original)" {
+  setup_sens
+  mkdir -p "$R/.claude/external-memory" "$BATS_TEST_TMPDIR/fuera-mem/auto"
+  ln -s "$BATS_TEST_TMPDIR/fuera-mem/auto" "$R/.claude/external-memory/auto"
+  run sens Write ".claude/external-memory/auto/MEMORY.md"
+  [ "$status" -eq 2 ]
+  run sens Write "$R/.claude/external-memory/auto/MEMORY.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "pat: --path sin valor no se cuelga y sale 2" {
+  run timeout 5 bash "$H/block-pat-file-write.sh" --path
+  [ "$status" -eq 2 ]
+}
+
 @test "sens: JSON malformado sale 2" {
   setup_sens
   run bash -c "printf 'not-json' | CLAUDE_PROJECT_DIR='$R' bash '$H/block-sensitive-tracking.sh'"
