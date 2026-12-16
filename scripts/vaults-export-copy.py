@@ -21,7 +21,7 @@ def read_nofollow(root, rel):
     if not parts or any(p in (".", "..") for p in parts):
         raise OSError("ruta no válida")
     # Ni la raíz ni NINGUNO de sus ancestros pueden ser enlaces: se recorre la ruta absoluta
-    # desde "/" componente a componente con O_NOFOLLOW (el script pasa el padre canonicalizado).
+    # desde "/" componente a componente con O_NOFOLLOW.
     if not os.path.isabs(root):
         raise OSError("raíz no absoluta")
     root_parts = [p for p in root.split("/") if p]

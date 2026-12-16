@@ -3,7 +3,9 @@
 # Usage: bash scripts/vaults-export.sh --vault <name> --output <dir> [--max-level N2]
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+# ROOT lógico (sin -P): el helper recorre esta ruta desde "/" con O_NOFOLLOW y rechaza
+# cualquier ancestro enlazado; canonicalizar aquí ocultaría el enlace.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG_FILE="$ROOT/config/vaults.yaml"
 VAULT_NAME=""
 OUTPUT_DIR=""
@@ -26,8 +28,7 @@ fi
 VAULT_PATH=$(grep -A5 "^  ${VAULT_NAME}:" "$CONFIG_FILE" 2>/dev/null | grep "path:" | head -1 | sed 's/.*path: *//;s/"//g' | xargs)
 if [[ -n "$VAULT_PATH" ]]; then
   VAULT_PATH="$ROOT/$VAULT_PATH"
-  # ROOT ya es canónico (pwd -P). El resto NO se canonicaliza: el helper recorre la ruta
-  # absoluta con O_NOFOLLOW y rechaza cualquier ancestro enlazado dentro de la cúpula.
+  # Nada se canonicaliza: el helper recorre la ruta absoluta con O_NOFOLLOW.
 fi
 
 CONFIGURED_LEVEL=$(grep -A5 "^  ${VAULT_NAME}:" "$CONFIG_FILE" | grep "max_confidentiality:" | head -1 | sed 's/.*max_confidentiality: *//' | xargs)

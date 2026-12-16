@@ -140,3 +140,55 @@ EOF
   ! grep -rq "fuera del repo" "$T/out" 2>/dev/null
   [ -z "$(find "$T/out" -type l 2>/dev/null)" ]
 }
+
+# ── Codex fusion73: ancestros de la raíz del wrapper ─────────────────────────
+@test "vaults-export: wrapper invocado por un ancestro enlazado de la raíz no exporta" {
+  mk_vault_tree
+  mkdir -p "$T/real"
+  mv "$T/r" "$T/real/r"
+  ln -s "$T/real" "$T/viaenlace"
+  run bash "$T/viaenlace/r/scripts/vaults-export.sh" --vault v1 --output "$T/out"
+  [ ! -e "$T/out/ok.md" ]
+}
+
+@test "exit-package: wrapper invocado por un ancestro enlazado de la raíz no copia specs" {
+  mk_ws
+  echo "# a" > "$WS/docs/specs/a.spec.md"
+  mkdir -p "$T/real"
+  mv "$WS" "$T/real/ws"
+  ln -s "$T/real" "$T/viaenlace"
+  run bash "$T/viaenlace/ws/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$T/out"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"GENERATION COMPLETE"* ]]
+  [ -z "$(find "$T/out" -name '*.spec.md' 2>/dev/null)" ]
+}
+
+@test "exit-package-copy: la raíz con ancestro enlazado se rechaza" {
+  mkdir -p "$T/real/root"
+  echo x > "$T/real/root/a.spec.md"
+  ln -s "$T/real" "$T/lnk"
+  run python3 -I "$REPO/scripts/exit-package-copy.py" "$T/lnk/root" a.spec.md "$T/o/a.spec.md"
+  [ "$status" -eq 4 ]
+  [ ! -e "$T/o/a.spec.md" ]
+}
+
+@test "exit-package: spec sustituido por enlace tras el find y antes de copiar no se materializa (carrera real)" {
+  mk_ws
+  printf -- 'fuera del repo\n' > "$T/externo.md"
+  echo "# a" > "$WS/docs/specs/a.spec.md"
+  mkdir -p "$T/shim"
+  REALFIND="$(command -v find)"
+  cat > "$T/shim/find" <<EOF
+#!/usr/bin/env bash
+if [[ " \$* " == *"*.spec.md"* ]]; then
+  "$REALFIND" "\$@"; rc=\$?
+  ln -sf "$T/externo.md" "$WS/docs/specs/a.spec.md"
+  exit \$rc
+fi
+exec "$REALFIND" "\$@"
+EOF
+  chmod +x "$T/shim/find"
+  PATH="$T/shim:$PATH" run bash "$WS/scripts/exit-package-generate.sh" generate --engagement e1 --dest "$T/out"
+  [ "$status" -ne 0 ]
+  ! grep -rq "fuera del repo" "$T/out" 2>/dev/null
+}
