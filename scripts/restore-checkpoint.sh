@@ -5,7 +5,9 @@ set -euo pipefail
 action="${1:-list}"
 shift 2>/dev/null || true
 
-checkpoint_file="${SAVIA_CHECKPOINT_FILE:-${TMPDIR:-/var/tmp}/savia-checkpoint-$(id -u).json}"
+# Por defecto, en el estado del usuario (no en un directorio compartido con nombre predecible).
+checkpoint_file="${SAVIA_CHECKPOINT_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/savia/checkpoint.json}"
+if [[ "$action" == "save" ]]; then mkdir -p "$(dirname "$checkpoint_file")"; fi
 
 case "$action" in
   save)
