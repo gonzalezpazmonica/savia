@@ -10,6 +10,10 @@ OUTPUT_DIR="$HARNESS_DIR/output/run-$(date +%Y%m%d-%H%M%S)"
 REPORT="$OUTPUT_DIR/report.md"
 METRICS_CSV="$OUTPUT_DIR/metrics.csv"
 MODE="${1:-mock}"
+case "$MODE" in
+  mock|live) ;;
+  *) echo "Invalid mode: $MODE (expected mock or live)" >&2; exit 1 ;;
+esac
 SINGLE_SCENARIO="${2:-}"
 MAX_TURNS="${SAVIA_MAX_TURNS:-3}"
 TIMEOUT="${SAVIA_TIMEOUT:-120}"
@@ -144,7 +148,7 @@ main() {
   log "═══════════════════════════════════════════════════════════"
   log "  Total: $TOTAL | ✅ $PASS | ❌ $FAIL | 💥 $ERRORS | ⚠️  $CONTEXT_WARNINGS"
   log "═══════════════════════════════════════════════════════════"
-  [ "$FAIL" -eq 0 ] && [ "$ERRORS" -eq 0 ] && exit 0 || exit 1
+  [ "$TOTAL" -gt 0 ] && [ "$FAIL" -eq 0 ] && [ "$ERRORS" -eq 0 ] && exit 0 || exit 1
 }
 
 main

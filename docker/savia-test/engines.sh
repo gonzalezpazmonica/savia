@@ -76,6 +76,10 @@ live_exec() {
   end_ms=$(date +%s%3N 2>/dev/null || date +%s)
   duration_ms=$((end_ms - start_ms))
   echo "$output" > "$step_dir/response.json"
+  if ! printf '%s\n' "$output" | jq -se 'length == 1 and (.[0] | type == "object" and .type == "result" and .subtype == "success" and .is_error == false and ((.usage.input_tokens // 0) | type == "number") and ((.usage.output_tokens // 0) | type == "number"))' >/dev/null 2>&1; then
+    echo "{\"status\":\"error\",\"error\":\"Invalid or unsuccessful Claude response\",\"duration_ms\":$duration_ms}"
+    return
+  fi
   local tokens_in tokens_out
   tokens_in=$(echo "$output" | jq -r '.usage.input_tokens // 0' 2>/dev/null || echo "0")
   tokens_out=$(echo "$output" | jq -r '.usage.output_tokens // 0' 2>/dev/null || echo "0")
