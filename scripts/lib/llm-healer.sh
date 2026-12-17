@@ -65,6 +65,7 @@ ALLOW = {"cat","grep","egrep","fgrep","head","tail","sort","uniq","wc","tr","cut
          "read","echo","printf","true","false","test","[","[[","exit","return",":","sleep","date"}
 SKIP = {"fi","done","esac","then","else","do","in","!","time","if","elif","while","until"}
 WHOLE = {"for","case","select"}
+DENYVAR = {"BASH_ENV","ENV","SHELLOPTS","BASHOPTS","PS4","PROMPT_COMMAND","BASH_XTRACEFD","IFS","PATH","LD_PRELOAD"}
 s = sys.argv[1]
 s = s.replace("\"", " ").replace("\x27", " ")
 s = re.sub(r"[0-9]*[<>]&[0-9-]+", " ", s)
@@ -86,9 +87,17 @@ for ch in s:
 segs.append((cur, False))
 def unsafe(w):
     i = 0
+    assigned = False
     while i < len(w):
         t = w[i]
-        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=\S*", t):
+        m = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)=\S*", t)
+        if m:
+            # BASH_ENV/ENV/SHELLOPTS... hacen que un bash hijo cargue o ejecute
+            # stdin antes de su -c; se rechazan siempre, y cualquier asignacion
+            # delante de bash/sh.
+            if m.group(1) in DENYVAR:
+                return True
+            assigned = True
             i += 1; continue
         if t in SKIP:
             i += 1; continue
@@ -100,6 +109,8 @@ def unsafe(w):
                 i += 1
             continue
         if t in ("bash", "sh"):
+            if assigned:
+                return True
             if i + 1 < len(w) and w[i+1] == "-c":
                 w = w[i+2:]; i = 0
                 if not w: return True
