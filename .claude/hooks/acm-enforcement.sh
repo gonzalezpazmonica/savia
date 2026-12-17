@@ -26,7 +26,9 @@ export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 # Ref: docs/propuestas/SE-063-acm-enforcement-pretool-hook.md
 # Related: .opencode/hooks/acm-turn-marker.sh (PostToolUse marker writer)
 
-# set -e omitted intentionally: fail-open on parsing errors to avoid blocking legitimate tools.
+# set -e omitted intentionally (los fallos se tratan de forma explícita).
+# Entrada no evaluable (JSON malformado, no objeto, tool_input no objeto en Glob/Grep, jq ausente)
+# = fallo cerrado (exit 2), salvo SAVIA_ACM_ENFORCE=0|off. Entrada vacía: no-op (exit 0).
 
 # Profile gate
 LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
@@ -46,7 +48,8 @@ LOG_LEVEL="${SAVIA_ACM_LOG_LEVEL:-warn}"
 
 # Require jq for JSON parsing
 if ! command -v jq &>/dev/null; then
-  source "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"; hook_unmeasured_exit acm-enforcement
+  echo "BLOQUEADO: acm-enforcement sin jq no puede evaluar la entrada (instala jq o SAVIA_ACM_ENFORCE=0)." >&2
+  exit 2
 fi
 
 # Read stdin with timeout
@@ -56,13 +59,25 @@ if INPUT=$(timeout 3 cat 2>/dev/null); then
 fi
 [[ -z "$INPUT" ]] && exit 0
 
+# JSON no evaluable (malformado o que no es un objeto): fallo cerrado
+if ! printf '%s' "$INPUT" | jq -e 'type == "object"' >/dev/null 2>&1; then
+  echo "BLOQUEADO: acm-enforcement recibió JSON malformado o que no es un objeto; no se puede evaluar." >&2
+  exit 2
+fi
+
 # Parse tool and input
-TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)
+TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty | strings' 2>/dev/null)
 [[ -z "$TOOL_NAME" ]] && exit 0
 
 # Only act on Glob/Grep
 if [[ "$TOOL_NAME" != "Glob" && "$TOOL_NAME" != "Grep" ]]; then
   exit 0
+fi
+
+# Glob/Grep con tool_input que no es objeto: no evaluable, fallo cerrado
+if ! printf '%s' "$INPUT" | jq -e '.tool_input | type == "object"' >/dev/null 2>&1; then
+  echo "BLOQUEADO: acm-enforcement recibió $TOOL_NAME sin tool_input objeto; no se puede evaluar." >&2
+  exit 2
 fi
 
 PATTERN=$(printf '%s' "$INPUT" | jq -r '.tool_input.pattern // empty' 2>/dev/null)
@@ -88,11 +103,33 @@ if [[ "$is_wide" == "no" ]]; then
   exit 0
 fi
 
-# Only care about queries targeting a project (not workspace infra)
+# Only care about queries targeting a project (not workspace infra).
+# La ruta se normaliza respecto al workspace (./, //, .., absolutas) antes de clasificarla.
+# -s: normalización léxica sin resolver enlaces; un projects/<p> enlazado a un directorio
+# externo sigue siendo un proyecto del workspace (si no, la ruta evitaría el control).
+# realpath ausente o fallido = ruta no evaluable: fallo cerrado (exit 2), nunca permitir.
+acm_norm_fail() {
+  echo "BLOQUEADO: acm-enforcement no puede normalizar la ruta (realpath ausente o fallido); no se puede evaluar." >&2
+  exit 2
+}
+command -v realpath &>/dev/null || acm_norm_fail
+WS_ROOT=$(realpath -m -s -- "${CLAUDE_PROJECT_DIR:-$(pwd)}" 2>/dev/null) || acm_norm_fail
+[[ -n "$WS_ROOT" ]] || acm_norm_fail
+REL_PATH=""
+if [[ -n "$PATH_ARG" ]]; then
+  if [[ "$PATH_ARG" == /* ]]; then ABS_PATH=$(realpath -m -s -- "$PATH_ARG" 2>/dev/null) || acm_norm_fail
+  else ABS_PATH=$(realpath -m -s -- "$WS_ROOT/$PATH_ARG" 2>/dev/null) || acm_norm_fail; fi
+  [[ -n "$ABS_PATH" ]] || acm_norm_fail
+  # Fuera del workspace: no es un proyecto del workspace
+  case "$ABS_PATH" in
+    "$WS_ROOT"/*) REL_PATH="${ABS_PATH#"$WS_ROOT"/}" ;;
+    *) exit 0 ;;
+  esac
+fi
 PROJECT_NAME=""
-case "$PATH_ARG" in
+case "$REL_PATH" in
   projects/*)
-    PROJECT_NAME=$(printf '%s' "$PATH_ARG" | awk -F/ '{print $2}')
+    PROJECT_NAME=$(printf '%s' "$REL_PATH" | awk -F/ '{print $2}')
     ;;
   .claude*|docs*|scripts*|tests*|output*|hooks*|.github*)
     exit 0
