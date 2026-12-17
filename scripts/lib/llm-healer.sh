@@ -65,6 +65,8 @@ ALLOW = {"cat","grep","egrep","fgrep","head","tail","sort","uniq","wc","tr","cut
          "read","echo","printf","true","false","test","[","[[","exit","return",":","sleep","date"}
 SKIP = {"fi","done","esac","then","else","do","in","!","time","if","elif","while","until"}
 WHOLE = {"for","case","select"}
+ARITH = {"-eq","-ne","-lt","-le","-gt","-ge"}
+VARTEST = {"-v","-R"}
 DENYVAR = {"BASH_ENV","ENV","SHELLOPTS","BASHOPTS","PS4","PROMPT_COMMAND","BASH_XTRACEFD","IFS","PATH","LD_PRELOAD"}
 s = sys.argv[1]
 s = s.replace("\"", " ").replace("\x27", " ")
@@ -116,7 +118,18 @@ def unsafe(w):
                 if not w: return True
                 continue
             return True
-        return t not in ALLOW
+        if t not in ALLOW:
+            return True
+        args = w[i+1:]
+        # Estas ordenes evaluan como aritmetica (subindices a[$(...)]) lo que
+        # reciben en comparaciones numericas, -v/-R y printf -v.
+        if t == "[[" and any(a in ARITH or a in VARTEST for a in args):
+            return True
+        if t in ("test", "[") and any(a in VARTEST for a in args):
+            return True
+        if t == "printf" and "-v" in args:
+            return True
+        return False
     return False
 for seg, pattern in segs:
     if pattern: continue
