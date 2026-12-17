@@ -96,3 +96,41 @@ GH
   run bash "$SCRIPT" validate 'el environment y un decision log general, profiles públicos'
   [ "$status" -eq 0 ]
 }
+
+@test "validate no distingue mayusculas en confidencial ni en rutas excluidas" {
+  for s in 'Confidencial: no publicar' 'CONFIDENCIAL' 'ver Decision-Log.md' 'ver PROFILES/USERS/ana' \
+           'ver TOKEN.PAT' 'ver Projects/X' 'ver PM-Config.Local.md' 'ver CONFIG.LOCAL/x' 'cargar .ENV'; do
+    run bash "$SCRIPT" validate "$s"
+    [ "$status" -ne 0 ] || { echo "pasó: $s"; return 1; }
+  done
+}
+
+@test "mayusculas no provocan falsos positivos" {
+  run bash "$SCRIPT" validate 'Environment, Decision Log, Profiles públicos y My-Projects'
+  [ "$status" -eq 0 ]
+}
+
+@test "issue valida las labels: dominio privado NO publica" {
+  run bash "$SCRIPT" issue "Idea: mejora" "cuerpo limpio" "dev.azure.com/org" --confirm
+  [ "$status" -ne 0 ]
+  [ ! -s "$GH_LOG" ]
+}
+
+@test "issue con labels normales publica" {
+  run bash "$SCRIPT" issue "Idea: mejora" "cuerpo limpio" "bug,community,from-savia" --confirm
+  [ "$status" -eq 0 ]
+  grep -q -- "--label bug,community,from-savia" "$GH_LOG"
+}
+
+@test "comandos consumidores pasan --confirm a contribute.sh issue" {
+  for f in contribute feedback; do
+    while IFS= read -r l; do
+      [[ "$l" == *"--confirm"* ]] || { echo "sin --confirm en $f.md: $l"; return 1; }
+    done < <(grep 'contribute\.sh issue' "$REPO_ROOT/.claude/commands/$f.md")
+  done
+}
+
+@test "contribute.md (bug) tiene paso de confirmar con el usuario" {
+  run awk '/Contribute · Bug/{f=1} f&&/Confirmar con el usuario/{print "ok"; exit}' "$REPO_ROOT/.claude/commands/contribute.md"
+  [ "$output" = "ok" ]
+}
