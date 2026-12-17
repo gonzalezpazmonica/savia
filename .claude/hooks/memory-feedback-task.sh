@@ -82,6 +82,19 @@ fi
 LESSON="${LESSON:0:150}"
 MEMORY_ENTRY="outcome:${OUTCOME} agent:${AGENT_NAME} lesson:${LESSON} [${TS}]"
 
+# ── Confidentiality filter (fail-closed): la salida de Task no es de confianza ──
+# shellcheck source=lib/memory-confidentiality.sh
+if [[ -f "$HOOK_DIR/lib/memory-confidentiality.sh" ]]; then
+    source "$HOOK_DIR/lib/memory-confidentiality.sh"
+else
+    memory_text_is_safe() { return 1; }
+fi
+if ! memory_text_is_safe "$MEMORY_ENTRY"; then
+    printf '{"ts":"%s","source":"memory-feedback-task","outcome":"%s","agent":"%s","written":false,"reason_skip":"confidentiality_filter"}\n' \
+        "$TS" "$OUTCOME" "$AGENT_NAME" >> "$TELEMETRY" 2>/dev/null || true
+    exit 0
+fi
+
 # ── Write to memory-store ─────────────────────────────────────────────────────
 WRITE_RESULT=0
 bash "$MEMORY_STORE" save \

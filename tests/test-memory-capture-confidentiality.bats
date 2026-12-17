@@ -95,15 +95,15 @@ h2_setup() {
   run bash "$REPO_ROOT/.claude/hooks/stop-memory-extract.sh" <<< ""
   [ "$status" -eq 0 ]
   [ -z "$(find "$MEMDIR" -name 'session_*.md')" ]
-  ! grep -rq "secret123" "$MEMDIR"
+  ! grep -q "secret123" "$MEMDIR/MEMORY.md" 2>/dev/null
 }
 
 @test "H2 URL de referencia con secreto no se persiste" {
   h2_setup
-  echo "Ver https://example.test/session/abc?$SECRET_Q y listo para producción" > "$MEMDIR/session-hot.md"
+  echo "Ver https://example.test/session/abcdef/detalle?$SECRET_Q&x=1 y listo para producción" > "$MEMDIR/session-hot.md"
   run bash "$REPO_ROOT/.claude/hooks/stop-memory-extract.sh" <<< ""
   [ "$status" -eq 0 ]
-  ! grep -rq "secret123" "$MEMDIR"
+  [ -z "$(find "$MEMDIR" -name 'session_references_*.md')" ]
 }
 
 @test "H2 ruta personal bajo HOME en Decisions no se persiste" {

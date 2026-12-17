@@ -148,6 +148,19 @@ else
 fi
 [[ -z "$CHANGE" ]] && CHANGE="Revisar y proponer correccion"
 
+# ── Filtro de confidencialidad (fail-closed): la salida de Task no es de confianza y la
+#    propuesta es un fichero versionable. Se evalúa la respuesta original (la normalizada va
+#    en minúsculas y esconde patrones de claves) y los campos que se escribirán.
+HOOK_DIR_LC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$HOOK_DIR_LC/lib/memory-confidentiality.sh" ]]; then
+  # shellcheck source=lib/memory-confidentiality.sh
+  source "$HOOK_DIR_LC/lib/memory-confidentiality.sh"
+else
+  memory_text_is_safe() { return 1; }
+fi
+memory_text_is_safe "$(printf '%s' "$TOOL_RESPONSE" | head -c 8192)" || exit 0
+memory_text_is_safe "$AGENT_NAME $DIAGNOSIS $CHANGE" || exit 0
+
 # ── Generate learning proposal (idempotent) ──────────────────────────────
 bash "$PROPOSAL_SCRIPT" \
   --origin "hook captura: agente $AGENT_NAME reconoce error ($FOUND_KEYWORD)" \
