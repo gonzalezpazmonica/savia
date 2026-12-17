@@ -66,9 +66,9 @@ Límites del failover (verificados en `tests/test-savia-dual.bats`):
   `x-savia-classification: N3|N4|N4b`, con un secreto reconocible (claves
   AWS/GitHub/API, clave privada) o que case con `local_only.patterns`
   nunca llega a Anthropic. Va solo a Ollama; sin Ollama responde 503, no
-  cae a la nube. Rutas sin fallback la rechazan con 403. El log guarda el
-  motivo, nunca el contenido. Límite: el proxy no clasifica prosa libre;
-  lo no marcado sigue siendo cloud-first.
+  cae a la nube. Rutas sin fallback: 403. El log guarda el motivo, nunca
+  el contenido. Límite: no clasifica prosa libre; lo no marcado sigue
+  siendo cloud-first.
 
 ## Modelo local por hardware
 
