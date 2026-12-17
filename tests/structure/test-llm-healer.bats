@@ -242,3 +242,41 @@ teardown() { rm -rf "$TMP"; }
     done
   done
 }
+
+# ── AUD-14 P1 (ronda 4): cerrar la CLASE de contextos aritméticos de bash ──
+# Subíndices en ${x:off:len}, ${a[x]}, ${!x}, ${#a[x]}, read NOMBRE, (( )) :
+# bash evalúa recursivamente el valor de la variable leída. Mide el efecto.
+@test "aud14 r4: contextos aritméticos con la variable leída no ejecutan el texto del LLM" {
+  local r
+  local runners=(
+    'read l; [[ ${l:l} == x ]]'
+    'read l; [ "${l:l}" = x ]'
+    'read l; test "${l:0:l}" = x'
+    'read l; [[ ${a[l]} == x ]]'
+    'read l; echo ${a[l]}; [[ $l == x ]]'
+    'read l; case ${l:l} in x) true ;; *) exit 1 ;; esac'
+    'read l; head -n 1 <<< "${l:l}"; false'
+    'read l; [[ ${!l} == x ]]'
+    'read l; echo "${!l}"; false'
+    'read l; echo "${#a[l]}"; false'
+    'read l; read "$l"; false'
+    'read l; read $l; false'
+    'read l; read -a "$l"; false'
+    'read l; (( l )); false'
+    'read l; if (( l > 0 )); then true; fi; false'
+  )
+  for r in "${runners[@]}"; do
+    command rm -f "$TMP/marcador"
+    LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="printf \"a[\\\$(touch $TMP/marcador)]\"" \
+      run bash "$SCRIPT" run --query "false" --runner "$r"
+    [ ! -e "$TMP/marcador" ] || { echo "EJECUTADO: $r"; return 1; }
+    [ "$status" -eq 2 ] || { echo "no rechazado: $r (rc=$status)"; return 1; }
+  done
+}
+
+@test "aud14 r4: expansiones simples y read de nombres planos siguen aceptándose" {
+  run bash "$SCRIPT" run --query "x" --runner 'read l; [[ ${l} == x ]] && echo "$l" && echo ${l}'
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" run --query "x y" --runner 'read -r a b; [ "$b" = y ] && echo ok'
+  [ "$status" -eq 0 ]
+}
