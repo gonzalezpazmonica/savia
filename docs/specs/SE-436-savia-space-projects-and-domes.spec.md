@@ -306,7 +306,7 @@ Decidida por la operadora el 2026-12-03 («Concesión diaria de cúpula»). Prob
 
 **Estado de la enmienda:** PROPOSED, 2026-12-17. No aprobada: no se implementa nada hasta que la operadora la apruebe (regla 8). La spec sigue APPROVED en lo anterior.
 
-**Motivo de la versión:** decisión humana. La operadora decidió el 2026-12-17 adoptar solo este hueco del inventario de la tesis sobre cúpulas federadas (Savia Labs, privado), que retoma un hallazgo previo de Labs.
+Motivo de la versión: dato nuevo (E4-E6 verificados en el código el 2026-12-17). Además, decisión de la operadora del 2026-12-17: adoptar solo este hueco del inventario de la tesis sobre cúpulas federadas (Savia Labs, privado), que retoma un hallazgo previo de Labs.
 
 ### Problema (verificado en el código el 2026-12-17)
 
