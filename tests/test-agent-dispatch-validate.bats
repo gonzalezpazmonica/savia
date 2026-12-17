@@ -33,14 +33,14 @@ teardown() { cd /; }
   [ "$status" -eq 0 ]
 }
 
-@test "skip: empty tool_name exits 0" {
+@test "block: missing tool_name exits 2 (fail-closed)" {
   run bash "$HOOK" <<< '{"tool_input":{"prompt":"crear command"}}'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
-@test "skip: Task with empty prompt exits 0" {
+@test "block: Task with empty prompt exits 2 (fail-closed)" {
   run bash "$HOOK" <<< '{"tool_name":"Task","tool_input":{"prompt":""}}'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
 # ── Command creation validation (ERROR cases block) ──────
@@ -95,20 +95,20 @@ teardown() { cd /; }
 
 # ── Negative cases ──────────────────────────────────────
 
-@test "negative: malformed JSON exits 0 (fail open)" {
+@test "negative: malformed JSON exits 2 (fail-closed)" {
   run bash "$HOOK" <<< "not json"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
 @test "negative: empty stdin handled" {
   run bash "$HOOK" <<< ""
-  # jq on empty returns empty string, TOOL_NAME empty, exits 0
-  [ "$status" -eq 0 ]
+  # entrada vacía: fail-closed
+  [ "$status" -eq 2 ]
 }
 
-@test "negative: Task with null prompt exits 0" {
+@test "negative: Task with null prompt exits 2 (fail-closed)" {
   run bash "$HOOK" <<< '{"tool_name":"Task","tool_input":{"prompt":null}}'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
 # ── Edge cases ──────────────────────────────────────────
