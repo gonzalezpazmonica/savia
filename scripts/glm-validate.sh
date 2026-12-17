@@ -16,7 +16,7 @@ set -uo pipefail
 set -uo pipefail
 
 MANIFEST=".well-known/governance-layer-manifest.json"
-YAML_MANIFEST=".opencode/governance-manifest.yaml"
+YAML_MANIFEST="${GLM_YAML_MANIFEST:-.opencode/governance-manifest.yaml}"
 PASS=0
 WARN=0
 FAIL=0
@@ -49,21 +49,31 @@ else
   pass "$YAML_MANIFEST present"
 fi
 
-# Check 3: Constraint enforcement paths (YAML manifest)
+# Check 3: Constraint enforcement declarations (YAML manifest) -> real consumers
 echo "[3] Constraint enforcement paths"
-ENFORCEMENT_PATHS=(
-  ".opencode/hooks/block-credential-leak.sh"
-  "scripts/savia-env.sh"
-  "scripts/spec-approval-gate.sh"
-  ".opencode/agents/commit-guardian.md"
-)
-for path in "${ENFORCEMENT_PATHS[@]}"; do
-  if [[ -e "$path" ]]; then
-    pass "$path"
-  else
-    warn "enforcement path missing: $path"
+if [[ ! -f "$YAML_MANIFEST" ]]; then
+  fail "cannot check enforcement: $YAML_MANIFEST missing"
+else
+  mapfile -t ENFORCEMENTS < <(grep -E '^[[:space:]]+enforcement:[[:space:]]*' "$YAML_MANIFEST" \
+    | sed -E 's/^[[:space:]]+enforcement:[[:space:]]*//; s/^"//; s/"[[:space:]]*(#.*)?$//')
+  if [[ ${#ENFORCEMENTS[@]} -eq 0 ]]; then
+    fail "no enforcement declarations found in $YAML_MANIFEST (empty or malformed manifest)"
   fi
-done
+  for decl in "${ENFORCEMENTS[@]}"; do
+    case "$decl" in
+      agent:*)  path=".opencode/agents/${decl#agent:}.md" ;;
+      hook:*)   path="${decl#hook:}" ;;
+      *)        path="${decl%%:*}" ;;   # "file:symbol()" -> file
+    esac
+    if [[ -z "$path" ]]; then
+      fail "enforcement declaration malformed: '$decl'"
+    elif [[ -e "$path" ]]; then
+      pass "$decl -> $path"
+    else
+      fail "enforcement consumer missing for '$decl': $path"
+    fi
+  done
+fi
 
 # Check 4: ethical_principles reference exists
 echo "[4] Ethical framework reference"
