@@ -22,6 +22,7 @@ import { routeSearch } from '../retrieval/runner.js';
 import { RouteError } from '../retrieval/route.js';
 import { FilesService, FILES_TOOL, callFilesTool } from '../files/service.js';
 import { FilesError } from '../files/types.js';
+import { emptyDomesError } from './domes-empty.js';
 import { UserStore, AccessController, AuthError, AuditLogger, UserQuotaStore } from '../auth/index.js';
 import type { AuthAction, Authorization } from '../auth/index.js';
 import { howToProceed } from './how-to-proceed.js';
@@ -381,12 +382,19 @@ export class MCPVaultServer {
             // Mismo control que vault_read/vault_search: solo se listan las cúpulas que el llamante puede leer.
             const domes = [];
             // Solo ACL por cúpula (sin cuota); la solicitud se cobra una vez y un agotamiento se informa, no se oculta.
-            for (const d of this.domeRegistry.listActive()) {
+            const active = this.domeRegistry.listActive();
+            const denials: AuthError[] = [];
+            for (const d of active) {
               try { await this.authorize(d.name, 'read', 'vault_domes', false); domes.push(d); } catch (e) {
                 if (!(e instanceof AuthError)) throw e;
+                denials.push(e);
                 // Token ausente/inválido/caducado no es «cúpula inaccesible»: se informa. Solo se filtran las denegaciones ACL.
                 if (e.code === 'unauthorized') return errorResult(e);
               }
+            }
+            if (domes.length === 0) {
+              const empty = emptyDomesError(active.length, denials);
+              if (empty) return errorResult(empty);
             }
             // N1 se lee como anonymous y authorize() no cobra cuota: se cobra en la primera cúpula no-N1 (si no hay, no hay usuario al que cobrar).
             const billable = domes.find((d) => d.confidentiality !== 'N1');
