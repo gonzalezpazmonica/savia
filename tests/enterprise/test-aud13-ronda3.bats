@@ -155,7 +155,7 @@ PSQL
   pg_start; mk_ws
   psql "$PGC dbname=postgres" -qAt -c "GRANT savia_audit_purger TO app" >/dev/null
   run psql "$PGC dbname=savia user=app" -qAt -v ON_ERROR_STOP=1 -c "UPDATE audit_log SET operation='DELETE'"
-  [ "$status" -ne 0 ]
+  # RLS sin política UPDATE filtra en silencio (0 filas, sin error): se comprueba el efecto abajo.
   run psql "$PGC dbname=savia user=app" -qAt -v ON_ERROR_STOP=1 -c "INSERT INTO audit_log(table_name,record_id,operation) VALUES ('x','1','INSERT')"
   [ "$status" -ne 0 ]
   ops="$(psql "$PGC dbname=savia" -qAt -c "SELECT DISTINCT operation FROM audit_log")"

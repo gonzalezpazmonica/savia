@@ -54,7 +54,7 @@ en una tabla `audit_log` append-only por constraint. Una sola línea (`CALL atta
 REVOKE UPDATE, DELETE ON audit_log FROM PUBLIC;
 ```
 
-Sólo el rol `audit_purge` (con grant explícito) puede DELETE, y solo desde el script `audit-purge.sh` que exige `--confirm` y retention policy file presente.
+Sólo el rol `savia_audit_purger` puede SELECT y DELETE (políticas RLS separadas, nunca `FOR ALL`), y solo desde `audit-purge.sh`, que exige `--confirm` y retention policy file. La membresía la concede un superusuario: `GRANT savia_audit_purger TO <login> WITH SET TRUE` (un instalador con solo `CREATEROLE` crea la membresía sin `SET` y `SET ROLE` falla).
 
 ### 2. Multi-tenant RLS (SPEC-SE-002)
 
@@ -74,7 +74,7 @@ En DELETE no hay NEW; en INSERT no hay OLD. El template usa CASE para evitar `to
 
 ### 6. CLI filtros mínimos
 
-`audit-search.sh` debe soportar como mínimo: `--tenant <uuid>`, `--table <name>`, `--agent <id>`, `--since <duration|date>`. Output tabular con diff column (computado de `old_row` vs `new_row`).
+`audit-search.sh` debe soportar como mínimo: `--tenant <uuid>` (obligatorio: la RLS es fail-closed por tenant), `--table <name>`, `--agent <id>`, `--since <duration|date>`. Debe conectarse con un rol miembro de `savia_audit_reader`; si no, falla con error explícito. Output tabular con diff column (computado de `old_row` vs `new_row`).
 
 ## Por qué AFTER y no BEFORE
 

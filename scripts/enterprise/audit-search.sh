@@ -186,6 +186,13 @@ if ! command -v psql >/dev/null 2>&1; then
   exit 1
 fi
 
+# USAGE (no MEMBER): en PG16 quien crea el rol tiene membresía sin herencia y no lee. Un rol que no sea lector vería (0 rows) por la RLS fail-closed: falla explícito.
+IS_READER="$(psql "${SAVIA_ENTERPRISE_DSN}" -qAt -c "SELECT pg_has_role(current_user,'savia_audit_reader','USAGE')" 2>/dev/null || true)"
+if [[ "$IS_READER" == "f" ]]; then
+  echo "ERROR: the connected role is not a member of savia_audit_reader; audit_log would appear empty (RLS). Connect as a reader role." >&2
+  exit 3
+fi
+
 # Fija savia.tenant_id en la sesión (lo que lee la política RLS del lector).
 PGOPTIONS="${PGOPTIONS:+${PGOPTIONS} }-c savia.tenant_id=${TENANT}" \
   psql "${SAVIA_ENTERPRISE_DSN}" -P pager=off -P border=2 -c "$SQL"

@@ -78,9 +78,16 @@ CREATE POLICY audit_log_tenant_isolation ON audit_log
   FOR SELECT TO savia_audit_reader
   USING (tenant_id::text = current_setting('savia.tenant_id', true));
 
+-- Solo SELECT y DELETE (el DELETE necesita leer el WHERE). Una política FOR ALL
+-- sin WITH CHECK abriría INSERT y UPDATE a todo miembro del rol con ese GRANT.
 DROP POLICY IF EXISTS audit_log_purge ON audit_log;
-CREATE POLICY audit_log_purge ON audit_log
-  FOR ALL TO savia_audit_purger
+DROP POLICY IF EXISTS audit_log_purge_select ON audit_log;
+DROP POLICY IF EXISTS audit_log_purge_delete ON audit_log;
+CREATE POLICY audit_log_purge_select ON audit_log
+  FOR SELECT TO savia_audit_purger
+  USING (true);
+CREATE POLICY audit_log_purge_delete ON audit_log
+  FOR DELETE TO savia_audit_purger
   USING (true);
 
 -- Inserción solo para quien instala (dueña del trigger SECURITY DEFINER),
