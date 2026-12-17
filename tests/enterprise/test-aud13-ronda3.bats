@@ -148,3 +148,27 @@ PSQL
   run "$R/scripts/enterprise/compliance-report-generator.sh" --framework dora --tenant '../x'
   [ "$status" -ne 0 ]
 }
+
+# ── Ronda 4: privilegios mínimos por rol ─────────────────────────────────────
+
+@test "pg: el purger concedido a un rol con GRANT ALL no abre UPDATE ni INSERT, y la purga sigue" {
+  pg_start; mk_ws
+  psql "$PGC dbname=postgres" -qAt -c "GRANT savia_audit_purger TO app" >/dev/null
+  run psql "$PGC dbname=savia user=app" -qAt -v ON_ERROR_STOP=1 -c "UPDATE audit_log SET operation='DELETE'"
+  [ "$status" -ne 0 ]
+  run psql "$PGC dbname=savia user=app" -qAt -v ON_ERROR_STOP=1 -c "INSERT INTO audit_log(table_name,record_id,operation) VALUES ('x','1','INSERT')"
+  [ "$status" -ne 0 ]
+  ops="$(psql "$PGC dbname=savia" -qAt -c "SELECT DISTINCT operation FROM audit_log")"
+  [ "$ops" = "INSERT" ]
+  run env PGDATABASE="$PGC dbname=savia user=own" "$T/ws/scripts/enterprise/audit-purge.sh" --before 2999-01-01 --table tenants --confirm
+  [ "$status" -eq 0 ]
+  [ "$(psql "$PGC dbname=savia" -qAt -c "SELECT count(*) FROM audit_log")" -eq 0 ]
+}
+
+@test "pg: audit-search falla con mensaje claro si el rol no es miembro de savia_audit_reader" {
+  pg_start; mk_ws
+  run env SAVIA_ENTERPRISE_DSN="$PGC dbname=savia user=own" "$T/ws/scripts/enterprise/audit-search.sh" --since 30d --tenant 123e4567-e89b-12d3-a456-426614174000
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"savia_audit_reader"* ]]
+  [[ "$output" != *"(0 rows)"* ]]
+}
