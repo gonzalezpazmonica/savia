@@ -72,10 +72,53 @@ def main():
 
 BASE = "pro" + "jects"
 
+# Un carácter que pertenece a cada clase POSIX (git admite estas; el resto no casa con nada).
+POSIX = {"alpha": "a", "alnum": "a", "lower": "a", "upper": "A", "digit": "1", "xdigit": "a",
+         "graph": "a", "print": "a", "punct": ".", "space": " ", "blank": " "}
+
+
+def _clase(pat, i):
+    """Interpreta `[...]` desde pat[i] == '['. Devuelve (carácter_muestra, índice_siguiente) o None si no
+    está cerrada (git la trata como literal). `\\X` y `[:nombre:]` se resuelven dentro de la clase."""
+    n = len(pat)
+    j = i + 1
+    negada = j < n and pat[j] in "!^"
+    if negada:
+        j += 1
+    miembros = []
+    k = j
+    primero = True
+    while k < n:
+        c = pat[k]
+        if c == "]" and not primero:
+            break
+        primero = False
+        if c == "[" and pat[k + 1:k + 2] == ":":
+            fin = pat.find(":]", k + 2)
+            if fin != -1:
+                miembros.append(POSIX.get(pat[k + 2:fin], "x"))
+                k = fin + 2
+                continue
+        if c == "\\" and k + 1 < n:
+            miembros.append(pat[k + 1])
+            k += 2
+            continue
+        miembros.append(c)
+        k += 1
+    if k >= n:
+        return None
+    if negada:
+        muestra = next((m for m in "xyzqQ9_" if m not in miembros), "x")
+    else:
+        muestra = miembros[0] if miembros else "x"
+    return muestra, k + 1
+
 
 def literal(pat):
-    """Ruta concreta que casa con un patrón de gitignore: `\\X` es el carácter X, `[abc]` su primer
-    carácter (`[!a]`/`[^a]` y `[]a]` incluidos), `*` y `?` una `x`. Un escape final sin carácter se descarta."""
+    """Ruta concreta que casa con un patrón de gitignore: `\\X` es el carácter X, `[...]` un carácter de la
+    clase (con `[!a]`/`[^a]`, `[]a]`, `[[:alpha:]]` y `\\X` dentro de la clase), `*` y `?` una `x`. Un escape
+    final sin carácter se descarta. Es una aproximación: `publicables_nuevas` comprueba con git que la
+    candidata casa con su patrón y, si no, falla cerrado."""
     out, i, n = [], 0, len(pat)
     while i < n:
         c = pat[i]
@@ -84,18 +127,13 @@ def literal(pat):
                 out.append(pat[i + 1])
             i += 2
         elif c == "[":
-            j = i + 1
-            if j < n and pat[j] in "!^":
-                j += 1
-            k = j + 1 if j < n and pat[j] == "]" else j
-            while k < n and pat[k] != "]":
-                k += 1
-            if k >= n:  # clase sin cerrar: git la trata como literal
+            r = _clase(pat, i)
+            if r is None:  # clase sin cerrar: git la trata como literal
                 out.append(c)
                 i += 1
             else:
-                out.append("x" if pat[i + 1:i + 2] in ("!", "^") else (pat[j] if j < n else "x"))
-                i = k + 1
+                out.append(r[0])
+                i = r[1]
         elif c in "*?":
             out.append("x")
             i += 1
@@ -106,9 +144,9 @@ def literal(pat):
 
 
 def sin_blancos_finales(line):
-    """Quita los espacios finales no escapados (como hace git) y los iniciales."""
+    """Quita los espacios finales no escapados (como hace git; los tabuladores no se quitan) y los iniciales."""
     line = line.lstrip()
-    while line.endswith((" ", "\t")) and not _escapado(line, len(line) - 1):
+    while line.endswith(" ") and not _escapado(line, len(line) - 1):
         line = line[:-1]
     return line
 
@@ -120,17 +158,25 @@ def _escapado(line, idx):
     return n % 2 == 1
 
 
-def candidatas(root, *gitignores):
-    """Rutas de proyecto a comprobar: las existentes (dos niveles), las que nombran las excepciones
-    (con las clases de caracteres resueltas a su primer carácter) y una sonda sintética."""
-    out = {f"{BASE}/__sonda__/dato.txt"}
+def excepciones(*gitignores):
+    """Patrones de excepción (!) de los .gitignore, sin el `!`."""
+    out = []
     for text in gitignores:
         for line in text.splitlines():
             line = sin_blancos_finales(line)
             if line.startswith("!"):
-                pat = literal(line[1:]).strip("/")
-                if pat:
-                    out.add(f"{pat}/dato.txt")
+                out.append(line[1:])
+    return out
+
+
+def candidatas(root, *gitignores):
+    """Rutas de proyecto a comprobar: las existentes (dos niveles), las que nombran las excepciones
+    (con las clases de caracteres resueltas a un carácter) y una sonda sintética."""
+    out = {f"{BASE}/__sonda__/dato.txt"}
+    for pat in excepciones(*gitignores):
+        pat = literal(pat).strip("/")
+        if pat:
+            out.add(f"{pat}/dato.txt")
     base = os.path.join(root, BASE)
     try:
         for name in os.listdir(base)[:500]:
@@ -153,10 +199,24 @@ def ignoradas(gitignore, paths, git):
         with open(os.path.join(d, ".gitignore"), "w") as fh:
             fh.write(gitignore)
         p = subprocess.run([git, "-C", d, "-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index",
-                            "--stdin"], input="\n".join(paths) + "\n", text=True, capture_output=True)
+                            "-z", "--stdin"], input="\0".join(paths) + "\0", text=True, capture_output=True)
         if p.returncode not in (0, 1):
             raise OSError("git check-ignore")
-        return set(p.stdout.split())
+        return {x for x in p.stdout.split("\0") if x}
+
+
+def candidatas_validas(textos, git):
+    """Cada excepción con clase o escape debe casar, según git, con la candidata que se generó para ella.
+    Si no casa, el muestreo no representa al patrón y no se puede decidir: False (fallar cerrado)."""
+    for pat in excepciones(*textos):
+        if "[" not in pat and "\\" not in pat:
+            continue
+        cand = literal(pat).strip("/")
+        if not cand:
+            continue
+        if f"{cand}/dato.txt" not in ignoradas(pat + "\n", [f"{cand}/dato.txt"], git):
+            return False
+    return True
 
 
 def publicables_nuevas(current, result, root):
@@ -166,6 +226,8 @@ def publicables_nuevas(current, result, root):
         return 2
     paths = candidatas(root, current, result)
     try:
+        if not candidatas_validas((current, result), git):
+            return 2
         antes = ignoradas(current, paths, git)
         despues = ignoradas(result, paths, git)
     except OSError:
