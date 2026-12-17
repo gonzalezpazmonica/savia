@@ -221,3 +221,10 @@ teardown() { rm -rf "$TMP"; }
   run bash "$SCRIPT" run --query "x" --runner "read l; [[ \$l == x ]] && echo OK"
   [ "$status" -eq 0 ]
 }
+
+@test "aud14 r2: un case/esac cerrado no oculta un ejecutor posterior" {
+  for r in "case x in a) true ;; esac; bash" "read l; case \$l in x) bash ;; esac" "if true; then bash; fi" "(bash)" "{ bash; }"; do
+    run bash "$SCRIPT" run --query "x" --runner "$r"
+    [ "$status" -eq 2 ] || { echo "no rechazado: $r (rc=$status)"; return 1; }
+  done
+}

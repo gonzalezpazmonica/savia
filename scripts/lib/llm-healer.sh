@@ -49,11 +49,85 @@ _record_stat() {
     >> "$LLM_HEALER_STATS_FILE" 2>/dev/null || true
 }
 
-# Runners that interpret stdin as code would execute LLM output verbatim
-# (AUD-14 P1). Rejected: the healed text must only ever be data for the runner.
+# AUD-14 P1: the healed text must only ever be data for the runner. The runner
+# is launched with `bash -c`, so ANY command that evaluates its input (shells,
+# wrappers, awk system(), sed e, eval loops...) would run LLM output. A name
+# blacklist cannot bound that, so this is an ALLOWLIST: every command word of
+# the runner must be a known data-only tool; anything unknown, unparseable or
+# able to evaluate text (substitutions, @P, arithmetic operators) is rejected.
+# Returns 0 when the runner is NOT provably data-only (fail-closed: a missing
+# python3 or any validator error also counts as "executes input").
 _runner_executes_input() {
-  local re='(^|[;&|(`]|\$\()[[:space:]]*((env|exec|command|sudo|nice|timeout[[:space:]]+[0-9a-z]+)[[:space:]]+)*(/[^[:space:];&|]*/)?(bash|sh|zsh|dash|ksh|ash|fish|csh|tcsh|python[0-9.]*|perl|ruby|node|nodejs|php|lua|eval|source|\.)([[:space:]]|$)'
-  [[ "$1" =~ $re ]]
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 -I - "$1" <<'PY'
+import re, shlex, sys
+src = sys.argv[1]
+ALLOWED = {"cat", "grep", "egrep", "fgrep", "head", "tail", "wc", "tr", "cut",
+           "uniq", "jq", "read", "echo", "printf", "true", "false", "test",
+           "[", "[[", "exit", ":"}
+KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{"}
+CLOSERS = {"fi", "done", "}", "esac", "]]"}
+SEPS = {";", "&&", "||", "|", "&", "(", "|&", "\n"}
+REDIR = {">", ">>", "<", ">&", "<&", "&>", "<<<"}
+ARITH = {"-eq", "-ne", "-lt", "-gt", "-le", "-ge"}
+def reject():
+    sys.exit(0)  # 0 == "executes input" for the shell caller
+if re.search(r"\$\(|`|<\(|>\(|\$\{[^}]*@[PKQEAa]|\$\[|\bprintf\s+-v", src):
+    reject()
+try:
+    lex = shlex.shlex(src, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    toks = list(lex)
+except ValueError:
+    reject()
+if "\n" in src:
+    reject()
+cmd = True      # next word is in command position
+pattern = False  # inside a case pattern list
+i = 0
+while i < len(toks):
+    t = toks[i]; i += 1
+    if pattern:
+        if t == "esac":
+            pattern, cmd = False, False
+        elif t == ")":
+            pattern, cmd = False, True
+        continue
+    if t == ";;":
+        pattern = True
+        continue
+    if t in SEPS or t == ")":
+        cmd = True
+        continue
+    if t in REDIR:
+        i += 1          # skip redirection target
+        continue
+    if re.fullmatch(r"\d*[<>]+&?\d*", t):
+        continue
+    if not cmd:
+        if t in ARITH:
+            reject()
+        if t in CLOSERS:
+            cmd = False
+        continue
+    if t in KEYWORDS:
+        continue
+    if t in CLOSERS:
+        cmd = False
+        continue
+    if t == "case":
+        while i < len(toks) and toks[i] != "in":
+            i += 1
+        i += 1
+        pattern, cmd = True, False
+        continue
+    if t in ALLOWED:
+        cmd = False
+        continue
+    reject()
+sys.exit(1)
+PY
+  (( $? != 1 ))
 }
 
 # Public: heal_run <query> <runner_cmd> <heal_prompt_template>
