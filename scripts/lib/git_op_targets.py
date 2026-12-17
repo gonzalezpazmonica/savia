@@ -703,7 +703,8 @@ def do_git(argv, ctx):
             # alias (`git ci` con alias.ci=commit, también global) u orden
             # externa git-<a>: puede hacer commit → se trata como commit en el
             # destino, sin exigir que el texto diga `commit`.
-            ctx.out.append((PRIMARY[1], "" if target is UNKNOWN else target))
+            ctx.out.append((PRIMARY[1], "" if target is UNKNOWN
+                            or alias_is_shell(a, target) else target))
         return
 
 
@@ -721,6 +722,17 @@ def is_restore(args):
                 return True
             return UNKNOWN if UNKNOWN in rest else False
     return False
+
+
+def alias_is_shell(name, target):
+    """True si alias.<name> es de shell (`!…`): puede ejecutar git en cualquier
+    otro repo (`!git -C /otro commit`), así que su destino es desconocido."""
+    try:
+        res = subprocess.run(["git", "-C", target, "config", "--get", "alias." + name],
+                             capture_output=True, text=True, timeout=2)
+    except Exception:
+        return True  # fail-closed
+    return res.returncode == 0 and res.stdout.lstrip().startswith("!")
 
 
 def alias_is_safe(name, target):
