@@ -1440,3 +1440,18 @@ PY
   PATH="$T/shim:$PATH" run bash "$R/scripts/derived.sh" key --only rules
   [ "$status" -ne 0 ]
 }
+
+@test "aud14 P2: si la consulta de hash de objetos falla, key devuelve ≠ 0 y ensure no sella" {
+  mkrepo; fake_gens
+  mkdir -p "$T/shim"
+  local real; real=$(command -v git)
+  printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = hash-object ] && exit 1; done\nexec "%s" "$@"\n' "$real" > "$T/shim/git"
+  chmod +x "$T/shim/git"
+  PATH="$T/shim:$PATH" run bash "$R/scripts/derived.sh" key --only scm
+  [ "$status" -ne 0 ]
+  PATH="$T/shim:$PATH" run bash "$R/scripts/derived.sh" key --only rules
+  [ "$status" -ne 0 ]
+  PATH="$T/shim:$PATH" run bash "$R/scripts/derived.sh" ensure --only rules
+  [ "$status" -ne 0 ]
+  [ ! -f "$R/docs/rules/.derived-stamp" ]
+}
