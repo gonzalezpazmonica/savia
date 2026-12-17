@@ -68,5 +68,16 @@ class Clases(unittest.TestCase):
         self.assertEqual(run({"file_path": ".gitignore", "old_string": "*.log\n", "new_string": ""}, cur), 0)
 
 
+class Blancos(unittest.TestCase):
+    def test_git_solo_quita_espacios_finales_no_tabuladores(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("gwd", SCRIPT)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(mod.sin_blancos_finales("a\t"), "a\t")
+        self.assertEqual(mod.sin_blancos_finales("a  "), "a")
+        self.assertEqual(mod.sin_blancos_finales("a\\ "), "a\\ ")
+
+
 if __name__ == "__main__":
     unittest.main()
