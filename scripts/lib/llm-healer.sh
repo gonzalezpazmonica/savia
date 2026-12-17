@@ -82,6 +82,7 @@ except ValueError:
     reject()
 if "\n" in src:
     reject()
+intest = False   # inside the arguments of test / [ / [[
 cmd = True      # next word is in command position
 pattern = False  # inside a case pattern list
 i = 0
@@ -98,6 +99,7 @@ while i < len(toks):
         continue
     if t in SEPS or t == ")":
         cmd = True
+        intest = False
         continue
     if t in REDIR:
         i += 1          # skip redirection target
@@ -106,6 +108,10 @@ while i < len(toks):
         continue
     if not cmd:
         if t in ARITH:
+            reject()
+        # test/[/[[ -v|-R evaluate the operand as an arithmetic subscript,
+        # which runs $(...) found in it (AUD-14 P1 r3).
+        if intest and t in {"-v", "-R"}:
             reject()
         if t in CLOSERS:
             cmd = False
@@ -123,6 +129,7 @@ while i < len(toks):
         continue
     if t in ALLOWED:
         cmd = False
+        intest = t in {"test", "[", "[["}
         continue
     reject()
 sys.exit(1)
