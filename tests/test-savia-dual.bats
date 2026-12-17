@@ -437,3 +437,86 @@ SH
   run bash "$REPO_ROOT/$SCRIPT" --no-launch
   [ "$(cat "$HOME/.savia/dual/config.json")" = '{"mine": true}' ]
 }
+
+# ── Proxy: política local-only N3+ (fail-closed, hallazgo aud14) ─────────────
+
+# local_only_cfg <json_local_only>: inyecta local_only en la config ya escrita
+local_only_cfg() {
+  python3 - "$WORK/config.json" "$1" <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1])); c["local_only"] = json.loads(sys.argv[2])
+json.dump(c, open(sys.argv[1], "w"))
+PY
+}
+
+@test "local-only: cabecera x-savia-classification N3 no llega a Anthropic, va a ollama" {
+  start_fake primary ok; start_fake ollama ok
+  write_config "$PRIMARY_PORT" "$OLLAMA_PORT"; start_proxy
+  run post /v1/messages -H 'x-savia-classification: N3'
+  [ "$output" = "200" ]
+  grep -q '"ollama"' "$WORK/resp"
+  [ "$(count primary)" = 0 ]
+  [ "$(count ollama)" = 1 ]
+  grep -q 'local_only:marker:N3' "$WORK/events.jsonl"
+}
+
+@test "local-only: canario configurado en el cuerpo nunca llega al upstream cloud" {
+  start_fake primary ok; start_fake ollama ok
+  write_config "$PRIMARY_PORT" "$OLLAMA_PORT"
+  local_only_cfg '{"patterns": ["N3_CANARY"]}'
+  start_proxy
+  run curl -s -o "$WORK/resp" -w '%{http_code}' -X POST "http://127.0.0.1:$PROXY_PORT/v1/messages" \
+    -H 'Content-Type: application/json' -d '{"content":"N3_CANARY"}'
+  [ "$output" = "200" ]
+  refute_grep "N3_CANARY" "$WORK/primary.rec"
+  [ "$(count primary)" = 0 ]
+  grep -q "N3_CANARY" "$WORK/ollama.rec"
+  refute_grep "N3_CANARY" "$WORK/events.jsonl"
+}
+
+@test "local-only: un secreto con forma de clave AWS en el prompt se queda local" {
+  start_fake primary ok; start_fake ollama ok
+  write_config "$PRIMARY_PORT" "$OLLAMA_PORT"; start_proxy
+  local secret="AK""IA""ABCDEFGHIJKLMNOP"
+  run curl -s -o "$WORK/resp" -w '%{http_code}' -X POST "http://127.0.0.1:$PROXY_PORT/v1/messages" \
+    -H 'Content-Type: application/json' -d "{\"content\":\"$secret\"}"
+  [ "$output" = "200" ]
+  [ "$(count primary)" = 0 ]
+  refute_grep "$secret" "$WORK/events.jsonl"
+  grep -q 'pattern:aws_key' "$WORK/events.jsonl"
+}
+
+@test "local-only: con ollama caído responde 503 y no cae a la nube (fail-closed)" {
+  start_fake primary ok
+  write_config "$PRIMARY_PORT" 1; start_proxy
+  run post /v1/messages -H 'x-savia-classification: N4'
+  [ "$output" = "503" ]
+  [ "$(count primary)" = 0 ]
+}
+
+@test "local-only: ruta sin fallback con N3+ se rechaza 403 sin tocar Anthropic" {
+  start_fake primary ok; start_fake ollama ok
+  write_config "$PRIMARY_PORT" "$OLLAMA_PORT"; start_proxy
+  run post /v1/messages/batches -H 'x-savia-classification: N3'
+  [ "$output" = "403" ]
+  [ "$(count primary)" = 0 ]
+  [ "$(count ollama)" = 0 ]
+}
+
+@test "local-only: tráfico sin marcar sigue siendo cloud-first (sin regresión)" {
+  start_fake primary ok; start_fake ollama ok
+  write_config "$PRIMARY_PORT" "$OLLAMA_PORT"; start_proxy
+  run post /v1/messages
+  [ "$output" = "200" ]
+  [ "$(count primary)" = 1 ]
+  [ "$(count ollama)" = 0 ]
+}
+
+@test "local-only: patrón regex inválido aborta el arranque con exit 2" {
+  start_fake primary ok; start_fake ollama ok
+  write_config "$PRIMARY_PORT" "$OLLAMA_PORT"
+  local_only_cfg '{"patterns": ["("]}'
+  run timeout 10 python3 "$REPO_ROOT/$PROXY" --config "$WORK/config.json" --port 0
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"invalid local_only pattern"* ]]
+}
