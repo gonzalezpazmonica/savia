@@ -78,6 +78,12 @@ validate_privacy() {
     violations+=("Referencia a projects/, output/ o CLAUDE.local.md")
   fi
 
+  # Resto de ficheros/carpetas excluidos (community-protocol.md): profiles/users/,
+  # decision-log.md, pm-config.local.md, config.local/, .env*, *.pat
+  if echo "$content" | grep -qE '(^|[^A-Za-z0-9_-])profiles/users(/|$|[^A-Za-z0-9_-])|decision-log\.md|pm-config\.local\.md|(^|[^A-Za-z0-9_-])config\.local(/|$|[^A-Za-z0-9_-])|(^|[^A-Za-z0-9_.-])\.env([^A-Za-z0-9_-]|$|\.[A-Za-z0-9_.-]+)|[A-Za-z0-9_-]*\.pat([^A-Za-z0-9_]|$)'; then
+    violations+=("Referencia a fichero excluido (profiles/users, decision-log, pm-config.local, config.local, .env*, *.pat)")
+  fi
+
   # Marcadores de nivel de confidencialidad privado (N2-N4b)
   if echo "$content" | grep -qE '(^|[^A-Za-z0-9])N(2|3|4b?)([^A-Za-z0-9]|$)|confidencial'; then
     violations+=("Marcador de confidencialidad (N2-N4b/confidencial) detectado")

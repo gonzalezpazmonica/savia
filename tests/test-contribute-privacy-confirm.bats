@@ -76,3 +76,23 @@ GH
   [ "$status" -ne 0 ]
   [ ! -s "$GH_LOG" ]
 }
+
+@test "validate bloquea cada ruta excluida por community-protocol" {
+  for s in 'ver profiles/users/ana/perfil.md' 'ver decision-log.md' 'ver pm-config.local.md' \
+           'ver config.local/secrets' 'cargar .env' 'cargar .env.production' 'token en ruta.pat' 'ver mi.pat ahora'; do
+    run bash "$SCRIPT" validate "$s"
+    [ "$status" -ne 0 ] || { echo "pasó: $s"; return 1; }
+  done
+}
+
+@test "validate bloquea connection strings" {
+  for s in 'Server=db;Password=x' 'jdbc:mysql://h/db' 'mongodb+srv://u:p@h/db'; do
+    run bash "$SCRIPT" validate "$s"
+    [ "$status" -ne 0 ] || { echo "pasó: $s"; return 1; }
+  done
+}
+
+@test "no hay falsos positivos por palabras parecidas" {
+  run bash "$SCRIPT" validate 'el environment y un decision log general, profiles públicos'
+  [ "$status" -eq 0 ]
+}
