@@ -426,3 +426,12 @@ make_git_worktree() {
   [ ! -e "$BATS_TEST_TMPDIR/PWNED_SQ" ]
   [ "$(cat "$BATS_TEST_TMPDIR/got")" = "$id" ]
 }
+
+@test "orchestrator: SPEC_WORKER_CMD sin {worktree} arranca el worker (recibe SPEC_WORKER_WORKTREE por entorno)" {
+  make_spec "SE-190" "S"
+  SPEC_WORKER_CMD='bash -c "test -n \"\$SPEC_WORKER_WORKTREE\""' \
+    run timeout 30 bash "$SCRIPT" SE-190
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"workers total  : 1"* ]]
+  [[ "$output" == *"failures       : 0"* ]]
+}

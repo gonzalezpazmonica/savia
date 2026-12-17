@@ -130,3 +130,13 @@ teardown() { command rm -rf "$TMP"; }
   [ "$status" -eq 0 ]
   [[ "$output" == *'WorkingDirectory=/opt/a\1/home/savia'* ]]
 }
+
+@test "render_unit: savia-bridge.service real con espacios: *Paths= y Documentation= escapados (P2)" {
+  run bash -c "source '$LIB'; render_unit '$ROOT/scripts/savia-bridge.service' '/opt/a b' ana '/home/a b'"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'ReadOnlyPaths=/opt/a\x20b'* ]]
+  [[ "$output" == *'ReadWritePaths=/home/a\x20b/.savia/bridge'* ]]
+  [[ "$output" == *'Documentation=file:///opt/a%%20b/scripts/savia-bridge.py'* ]]
+  # ninguna linea de lista de rutas conserva un espacio crudo dentro de la ruta
+  ! grep -E '^(ReadOnlyPaths|ReadWritePaths)=.* ' <<< "$output"
+}
