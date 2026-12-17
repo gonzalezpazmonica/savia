@@ -301,6 +301,21 @@ class Targets(unittest.TestCase):
         self.assertEqual(self.run_git(f"git -C {repo} redir"), [("commit", "")])
         self.assertEqual(self.run_git(f"git -C {repo} sh"), [("commit", "")])
 
+    def test_aud13_r1_chained_alias_to_shell_alias_is_unknown(self):
+        # alias.x=redir y alias.redir=!git -C <otro> commit: git sigue la
+        # cadena hasta la shell; el destino es desconocido igual que en redir.
+        repo = self._alias_repo()
+        env = dict(os.environ, HOME=self.home, GIT_CONFIG_NOSYSTEM="1")
+        env.pop("GIT_CONFIG_GLOBAL", None)
+        for k, v in (("alias.redir2", "!git -C " + self.base + " commit -m x"),
+                     ("alias.x", "redir2"), ("alias.y", "x"),
+                     ("alias.loop1", "loop2"), ("alias.loop2", "loop1")):
+            subprocess.run(["git", "-C", repo, "config", k, v], check=True, env=env)
+        self.assertEqual(self.run_git(f"git -C {repo} x"), [("commit", "")])
+        self.assertEqual(self.run_git(f"git -C {repo} y"), [("commit", "")])
+        self.assertEqual(self.run_git(f"git -C {repo} loop1"), [("commit", "")])  # ciclo: cerrado
+        self.assertEqual(self.run_git(f"git -C {repo} ci2 -m x"), [("commit", repo)])  # cadena segura
+
     def test_rev4_p1_2_safe_alias_and_builtin_do_not_emit(self):
         repo = self._alias_repo()
         self.assertEqual(self.run_git(f"git -C {repo} st"), [])
