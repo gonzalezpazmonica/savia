@@ -183,7 +183,7 @@ _prop() { ls "$SCL_PROPOSALS_DIR"/*.md | head -1; }
 }
 
 @test "el diagnostico recoge el texto de la respuesta y se trunca a 300 caracteres" {
-  long=$(printf 'x%.0s' $(seq 1 600))
+  long=$(printf 'xxx %.0s' $(seq 1 150))
   _cap "{\"tool_name\":\"Task\",\"tool_response\":\"se reconoce el error: $long\",\"tool_input\":{\"agent\":\"t\"}}"
   diag=$(sed -n '/^## Diagn/,/^## Cambio/p' "$(_prop)" | sed '1d;$d' | tr -d '\n')
   [[ "$diag" == "se reconoce el error: xxx"* ]]

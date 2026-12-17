@@ -161,7 +161,7 @@ teardown() {
 @test "content: first 200 chars passed as content" {
   export TOOL_NAME=Edit
   local F="$CLAUDE_PROJECT_DIR/scripts/big.sh"
-  printf '%.0sabc' {1..100} > "$F"
+  printf '%.0sabc ' {1..100} > "$F"
   export EDITED_FILE="$F"
   bash "$HOOK"
   # Content passed to memory-store
