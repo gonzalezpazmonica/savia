@@ -129,6 +129,9 @@ def unsafe(w):
             return True
         if t == "printf" and "-v" in args:
             return True
+        # sort -o/--output escribe en disco; --compress-program ejecuta un programa.
+        if t == "sort" and any(re.match(r"-[^-]*o|--(o|comp)", a) for a in args):
+            return True
         return False
     return False
 for seg, pattern in segs:
