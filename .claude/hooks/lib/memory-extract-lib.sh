@@ -11,7 +11,7 @@ is_sensitive_text() {
   printf '%s' "$text" | grep -qiE \
     '(password|passwd|passphrase|secret|credential|api[_-]?key|access[_-]?key|private[_-]?key|bearer |authorization:|token|BEGIN [A-Z ]*PRIVATE KEY)' && return 0
   printf '%s' "$text" | grep -qE \
-    '(ghp_|gho_|ghs_|github_pat_|glpat-|xox[abps]-|AKIA[0-9A-Z]{8,}|sk-[A-Za-z0-9_-]{12,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})' && return 0
+    '(ghp_|gho_|ghs_|github_pat_|glpat-|xox[abps]-|AKIA[0-9A-Z]{8,}|sk-[A-Za-z0-9_-]{12,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})' && return 0  # patrón de detección de credenciales (detector, no un secreto)
   printf '%s' "$text" | grep -qiE \
     '(https?://[^ ]*(/sessions?/|[?&;](sig|key|auth|code|sid|session[_-]?id)=)|session[_-]?id)' && return 0
   printf '%s' "$text" | grep -qE \
