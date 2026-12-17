@@ -226,3 +226,52 @@ for l in open(sys.argv[1]): json.loads(l)' "$LLM_HEALER_STATS_FILE"
   run bash "$SCRIPT" run --query hola --runner "bash -c 'cat'"
   [ "$status" -eq 0 ]
 }
+
+@test "aud13 r1 P2-1: nivel no reconocido o con otra capitalizacion falla cerrado" {
+  local lv i=0
+  for lv in N4B n4B 'N3 ' N5 secreto; do
+    i=$((i+1))
+    CAPTURE="$TMP/egress-$i.txt"
+    LLM_HEALER_DATA_LEVEL="$lv" LLM_HEALER_MAX_ATTEMPTS=2 \
+      LLM_HEALER_LLM_CMD="tee $CAPTURE" \
+      run bash "$SCRIPT" run --query "dato-secreto" --runner "false"
+    [ ! -s "$CAPTURE" ] || { echo "egress con nivel '$lv'"; false; }
+  done
+}
+
+@test "aud13 r1 P2-1: N1 y N2 (cualquier capitalizacion) siguen enviando al proveedor" {
+  local lv
+  for lv in N1 n2 ' N2'; do
+    LLM_HEALER_DATA_LEVEL="$lv" LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="echo recovered" \
+      run bash "$SCRIPT" run --query bad --runner "read l; [[ \$l == recovered ]] && echo OK || (echo err >&2; exit 1)"
+    [ "$status" -eq 0 ] || { echo "bloqueado con nivel '$lv'"; false; }
+  done
+}
+
+@test "aud13 r1 P2-2: ollama con modelo -cloud o OLLAMA_HOST remoto no cuenta como local" {
+  mkdir -p "$TMP/bin"
+  printf '#!/bin/sh\ncat >> "%s"\necho recovered\n' "$TMP/egress-ollama.txt" > "$TMP/bin/ollama"
+  chmod +x "$TMP/bin/ollama"
+  PATH="$TMP/bin:$PATH" LLM_HEALER_DATA_LEVEL=N3 LLM_HEALER_MAX_ATTEMPTS=2 \
+    LLM_HEALER_LLM_CMD="ollama run llama3-cloud" \
+    run bash "$SCRIPT" run --query "dato-N3" --runner "false"
+  [ ! -s "$TMP/egress-ollama.txt" ]
+  PATH="$TMP/bin:$PATH" OLLAMA_HOST=http://10.9.9.9:11434 LLM_HEALER_DATA_LEVEL=N3 LLM_HEALER_MAX_ATTEMPTS=2 \
+    LLM_HEALER_LLM_CMD="ollama run llama3" \
+    run bash "$SCRIPT" run --query "dato-N3" --runner "false"
+  [ ! -s "$TMP/egress-ollama.txt" ]
+}
+
+@test "aud13 r1 P2-2: ollama local con N3 sigue permitido" {
+  mkdir -p "$TMP/bin"
+  printf '#!/bin/sh\ncat >> "%s"\necho recovered\n' "$TMP/egress-ollama.txt" > "$TMP/bin/ollama"
+  chmod +x "$TMP/bin/ollama"
+  PATH="$TMP/bin:$PATH" OLLAMA_HOST=127.0.0.1:11434 LLM_HEALER_DATA_LEVEL=N3 LLM_HEALER_MAX_ATTEMPTS=2 \
+    LLM_HEALER_LLM_CMD="ollama run llama3" \
+    run bash "$SCRIPT" run --query "dato-N3" --runner "false"
+  [ -s "$TMP/egress-ollama.txt" ]
+}
+
+@test "aud13 r1 P1-2: el control N3+ opt-in queda marcado como decision de la operadora" {
+  grep -q "DECISION DE LA OPERADORA (aud13 r1 P1-2)" "$SCRIPT"
+}
