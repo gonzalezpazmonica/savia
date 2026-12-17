@@ -27,7 +27,8 @@ export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 # Related: .opencode/hooks/acm-turn-marker.sh (PostToolUse marker writer)
 
 # set -e omitted intentionally (los fallos se tratan de forma explícita).
-# Entrada no evaluable (JSON malformado, jq ausente) = fallo cerrado (exit 2), salvo SAVIA_ACM_ENFORCE=0|off.
+# Entrada no evaluable (JSON malformado, no objeto, tool_input no objeto en Glob/Grep, jq ausente)
+# = fallo cerrado (exit 2), salvo SAVIA_ACM_ENFORCE=0|off. Entrada vacía: no-op (exit 0).
 
 # Profile gate
 LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
@@ -58,19 +59,25 @@ if INPUT=$(timeout 3 cat 2>/dev/null); then
 fi
 [[ -z "$INPUT" ]] && exit 0
 
-# JSON no evaluable: fallo cerrado
-if ! printf '%s' "$INPUT" | jq empty >/dev/null 2>&1; then
-  echo "BLOQUEADO: acm-enforcement recibió JSON malformado; no se puede evaluar." >&2
+# JSON no evaluable (malformado o que no es un objeto): fallo cerrado
+if ! printf '%s' "$INPUT" | jq -e 'type == "object"' >/dev/null 2>&1; then
+  echo "BLOQUEADO: acm-enforcement recibió JSON malformado o que no es un objeto; no se puede evaluar." >&2
   exit 2
 fi
 
 # Parse tool and input
-TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)
+TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty | strings' 2>/dev/null)
 [[ -z "$TOOL_NAME" ]] && exit 0
 
 # Only act on Glob/Grep
 if [[ "$TOOL_NAME" != "Glob" && "$TOOL_NAME" != "Grep" ]]; then
   exit 0
+fi
+
+# Glob/Grep con tool_input que no es objeto: no evaluable, fallo cerrado
+if ! printf '%s' "$INPUT" | jq -e '.tool_input | type == "object"' >/dev/null 2>&1; then
+  echo "BLOQUEADO: acm-enforcement recibió $TOOL_NAME sin tool_input objeto; no se puede evaluar." >&2
+  exit 2
 fi
 
 PATTERN=$(printf '%s' "$INPUT" | jq -r '.tool_input.pattern // empty' 2>/dev/null)
@@ -98,11 +105,13 @@ fi
 
 # Only care about queries targeting a project (not workspace infra).
 # La ruta se normaliza respecto al workspace (./, //, .., absolutas) antes de clasificarla.
-WS_ROOT=$(realpath -m -- "${CLAUDE_PROJECT_DIR:-$(pwd)}" 2>/dev/null) || exit 0
+# -s: normalización léxica sin resolver enlaces; un projects/<p> enlazado a un directorio
+# externo sigue siendo un proyecto del workspace (si no, la ruta evitaría el control).
+WS_ROOT=$(realpath -m -s -- "${CLAUDE_PROJECT_DIR:-$(pwd)}" 2>/dev/null) || exit 0
 REL_PATH=""
 if [[ -n "$PATH_ARG" ]]; then
-  if [[ "$PATH_ARG" == /* ]]; then ABS_PATH=$(realpath -m -- "$PATH_ARG" 2>/dev/null)
-  else ABS_PATH=$(realpath -m -- "$WS_ROOT/$PATH_ARG" 2>/dev/null); fi
+  if [[ "$PATH_ARG" == /* ]]; then ABS_PATH=$(realpath -m -s -- "$PATH_ARG" 2>/dev/null)
+  else ABS_PATH=$(realpath -m -s -- "$WS_ROOT/$PATH_ARG" 2>/dev/null); fi
   # Fuera del workspace: no es un proyecto del workspace
   case "$ABS_PATH" in
     "$WS_ROOT"/*) REL_PATH="${ABS_PATH#"$WS_ROOT"/}" ;;

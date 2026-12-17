@@ -36,15 +36,19 @@ FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev
 [[ -z "$FILE_PATH" ]] && exit 0
 
 # Solo una lectura del INDEX.acm canónico de un proyecto del workspace, y solo si existe.
-# Ruta normalizada respecto al workspace (./, .., symlinks); fuera de él o inexistente: no marca.
-WS_ROOT=$(realpath -m -- "${CLAUDE_PROJECT_DIR:-$(pwd)}" 2>/dev/null) || exit 0
-if [[ "$FILE_PATH" == /* ]]; then ABS_PATH=$(realpath -m -- "$FILE_PATH" 2>/dev/null)
-else ABS_PATH=$(realpath -m -- "$WS_ROOT/$FILE_PATH" 2>/dev/null); fi
-[[ "$ABS_PATH" == "$WS_ROOT"/projects/*/.agent-maps/INDEX.acm ]] || exit 0
-[[ -f "$ABS_PATH" ]] || exit 0
-REL="${ABS_PATH#"$WS_ROOT"/projects/}"
+# Ruta normalizada respecto al workspace (./, ..) sin resolver enlaces (-s), igual que
+# acm-enforcement.sh: un projects/<p> enlazado fuera del workspace sigue siendo un proyecto.
+WS_ROOT=$(realpath -m -s -- "${CLAUDE_PROJECT_DIR:-$(pwd)}" 2>/dev/null) || exit 0
+if [[ "$FILE_PATH" == /* ]]; then ABS_PATH=$(realpath -m -s -- "$FILE_PATH" 2>/dev/null)
+else ABS_PATH=$(realpath -m -s -- "$WS_ROOT/$FILE_PATH" 2>/dev/null); fi
+# Estrictamente projects/*/.agent-maps/INDEX.acm con un único nivel de proyecto (sin subdirectorios intermedios)
+case "$ABS_PATH" in
+  "$WS_ROOT"/projects/*) REL="${ABS_PATH#"$WS_ROOT"/projects/}" ;;
+  *) exit 0 ;;
+esac
 PROJECT_NAME="${REL%%/*}"
-[[ -z "$PROJECT_NAME" || "$PROJECT_NAME" == */* ]] && exit 0
+[[ -z "$PROJECT_NAME" || "$REL" != "$PROJECT_NAME/.agent-maps/INDEX.acm" ]] && exit 0
+[[ -f "$ABS_PATH" ]] || exit 0
 
 TURN_ID="${CLAUDE_TURN_ID:-${CLAUDE_SESSION_ID:-default}}"
 MARKER_DIR="${TMPDIR:-/tmp}/savia-turn-${TURN_ID}"
