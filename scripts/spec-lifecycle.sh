@@ -217,6 +217,13 @@ if [[ ! -f "$SPEC" ]]; then
   exit 1
 fi
 
+# Confinamiento de ruta: una spec no puede ser un symlink ni contener
+# segmentos '..' (evita escribir fuera de la spec indicada).
+if [[ -L "$SPEC" || "/$SPEC/" == *"/../"* ]]; then
+  echo "ERROR: spec path must not be a symlink nor contain '..': $SPEC" >&2
+  exit 1
+fi
+
 # Extract spec_id and title from frontmatter
 SPEC_ID="$(get_field "$SPEC" "spec_id")"
 [[ -z "$SPEC_ID" ]] && SPEC_ID="$(basename "$SPEC" .md | sed -E 's/^(SE-[0-9]+|SPEC-[A-Z0-9]+-?[0-9]*).*/\1/')"
