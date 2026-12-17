@@ -204,3 +204,25 @@ for l in open(sys.argv[1]): json.loads(l)' "$LLM_HEALER_STATS_FILE"
   run bash "$SCRIPT" stats
   [[ "$output" == *"total=1"* ]]
 }
+
+# ── Revisión r1 (aud13): la clase de evasion del filtro de runners ─────────
+
+@test "aud13 r1 P1-1: runners interpretes envueltos o con tuberia no ejecutan la salida del modelo" {
+  local r i=0
+  for r in 'timeout 30 bash' 'cat | bash' 'bash /dev/stdin' '{ bash; }' 'sh -c "sh"' \
+           'nice sh' 'bash<&0' '(bash)' 'busybox sh' 'env X=1 bash -s' 'timeout 5 python3 -'; do
+    i=$((i+1))
+    POC="$TMP/poc-$i"
+    LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="printf 'mkdir $POC'" \
+      run bash "$SCRIPT" run --query 'exit 1' --runner "$r"
+    [ ! -e "$POC" ] || { echo "ejecutado con runner: $r"; false; }
+    [ "$status" -ne 0 ] || { echo "rc=0 con runner: $r"; false; }
+  done
+}
+
+@test "aud13 r1 P1-1: runners que tratan stdin como datos siguen permitidos" {
+  run bash "$SCRIPT" run --query hola --runner 'timeout 5 cat'
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" run --query hola --runner "bash -c 'cat'"
+  [ "$status" -eq 0 ]
+}
