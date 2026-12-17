@@ -45,6 +45,10 @@ download_hf_model() {
   local ok=true
   if command -v huggingface-cli &>/dev/null; then
     huggingface-cli download "$repo" --local-dir "$dest" 2>&1 | tail -2 || ok=false
+  elif [[ "${4:-}" == "cli-only" ]]; then
+    # repos whose weights are not model.bin (e.g. Kokoro: kokoro-v1_0.pth) have no curl fallback
+    echo -e "  ${RED}✗${NC} $name: requires huggingface-cli (pip install huggingface_hub[cli])" >&2
+    ok=false
   else
     local f
     for f in model.bin config.json vocabulary.json tokenizer.json; do
@@ -121,7 +125,7 @@ download_whisper_models() {
 }
 
 download_kokoro() {
-  download_hf_model "hexgrad/Kokoro-82M" "$CACHE_DIR/models/kokoro-82m" "Kokoro TTS 82M (313MB)"
+  download_hf_model "hexgrad/Kokoro-82M" "$CACHE_DIR/models/kokoro-82m" "Kokoro TTS 82M (313MB)" cli-only
 }
 
 download_ollama_binary() {
@@ -275,10 +279,20 @@ copy_to_usb() {
   if [[ "$(cd "$usb" && pwd -P)" != "$usb" ]]; then
     echo -e "  ${RED}✗${NC} $usb resolves outside $real; refusing to write" >&2; return 1
   fi
-  if [[ -n "$(find "$usb" -type l -print -quit)" ]]; then
-    echo -e "  ${RED}✗${NC} $usb contains symlinks; refusing to write through them" >&2; return 1
+  # Symlinks already inside the USB (e.g. versioned workspace links copied by a
+  # previous run) are fine only if they resolve inside $usb; anything pointing
+  # outside, or dangling, could redirect the copy.
+  local l tgt
+  while IFS= read -r -d '' l; do
+    tgt="$(realpath -m -- "$l")"
+    if [[ "$tgt" != "$usb"/* ]]; then
+      echo -e "  ${RED}✗${NC} $l points outside $usb; refusing to write through it" >&2; return 1
+    fi
+  done < <(find "$usb" -type l -print0)
+  if [[ -L "$usb/install.sh" ]]; then
+    echo -e "  ${RED}✗${NC} $usb/install.sh is a symlink; refusing to write" >&2; return 1
   fi
-  cp -rP "$CACHE_DIR"/. "$usb/" || return 1
+  cp -rP --remove-destination "$CACHE_DIR"/. "$usb/" || return 1
   rm -f "$usb/install.sh"
   cat > "$usb/install.sh" << 'INST'
 #!/usr/bin/env bash
