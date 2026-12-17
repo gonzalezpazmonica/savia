@@ -207,10 +207,9 @@ EOF
         --source="$source" --expires-at="$expires_at" || _rc=$?
     [[ $_rc -eq 3 ]] && return 0   # duplicado: ya informado, nada que indexar
     [[ $_rc -ne 0 ]] && return 1
-    # El guardado ya es firme; si el índice secundario falla, aviso verificable (stderr + marca).
+    # El guardado ya es firme; si el índice secundario falla, aviso por stderr.
     if ! _update_memory_index "$topic_key" "$title" "$type" "$origin" 2>/dev/null; then
-        echo "Aviso: guardado OK pero el índice MEMORY.md no se actualizó (pendiente; ejecuta rebuild-index)." >&2
-        : > "${STORE_FILE%.jsonl}.index-pending" 2>/dev/null || true
+        echo "Aviso: guardado OK pero el índice MEMORY.md no se actualizó (pendiente; ejecuta: bash scripts/memory-index-rebuild.sh)." >&2
     fi
     _maybe_rebuild_index
 
