@@ -68,7 +68,9 @@ Límites del failover (verificados en `tests/test-savia-dual.bats`):
   nunca llega a Anthropic. Va solo a Ollama; sin Ollama responde 503, no
   cae a la nube. Rutas sin fallback la rechazan con 403. El log guarda el
   motivo, nunca el contenido. Límite: el proxy no clasifica prosa libre;
-  lo no marcado sigue siendo cloud-first.
+  lo no marcado sigue siendo cloud-first. La config solo puede añadir
+  niveles y patrones: desactivar los patrones integrados, quitar N3/N4/N4B
+  o renombrar la cabecera aborta el arranque (exit 2).
 
 ## Modelo local por hardware
 

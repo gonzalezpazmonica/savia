@@ -123,18 +123,38 @@ SECRET_PATTERNS = {
 }
 
 
+REQUIRED_HEADER = "x-savia-classification"
+REQUIRED_LEVELS = {"N3", "N4", "N4B"}
+
+
 class LocalOnlyPolicy:
     """Decides whether a request must stay on this machine. Fail-closed: an
     unreadable pattern aborts startup instead of being ignored."""
 
     def __init__(self, cfg: dict[str, Any]) -> None:
-        self.header = str(cfg["header"]).lower()
-        self.levels = {str(x).upper() for x in cfg["levels"]}
+        # The floor of the policy is not configurable: config may only add
+        # levels and patterns, never weaken or rename what is protected.
+        if not isinstance(cfg.get("header"), str) or \
+                cfg["header"].lower() != REQUIRED_HEADER:
+            raise ConfigError(f"local_only.header must be {REQUIRED_HEADER!r}")
+        levels = cfg.get("levels")
+        if not isinstance(levels, list) or not all(isinstance(x, str) for x in levels):
+            raise ConfigError("local_only.levels must be a list of strings")
+        if cfg.get("builtin_secret_patterns") is not True:
+            raise ConfigError("local_only.builtin_secret_patterns cannot be disabled")
+        customs = cfg.get("patterns")
+        if not isinstance(customs, list) or not all(isinstance(x, str) for x in customs):
+            raise ConfigError("local_only.patterns must be a list of strings")
+        self.header = REQUIRED_HEADER
+        self.levels = {x.upper() for x in levels}
+        missing = REQUIRED_LEVELS - self.levels
+        if missing:
+            raise ConfigError(
+                f"local_only.levels must include {sorted(missing)} (cannot be removed)")
         pats: dict[str, str] = {}
-        if cfg["builtin_secret_patterns"]:
-            pats.update(SECRET_PATTERNS)
-        for i, raw in enumerate(cfg["patterns"]):
-            pats[f"custom_{i}"] = str(raw)
+        pats.update(SECRET_PATTERNS)
+        for i, raw in enumerate(customs):
+            pats[f"custom_{i}"] = raw
         try:
             self.patterns = [(n, re.compile(r)) for n, r in pats.items()]
         except re.error as exc:

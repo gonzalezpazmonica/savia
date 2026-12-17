@@ -520,3 +520,41 @@ PY
   [ "$status" -eq 2 ]
   [[ "$output" == *"invalid local_only pattern"* ]]
 }
+
+# Una config no puede debilitar la política: el arranque aborta (exit 2).
+@test "local-only: config que desactiva patrones integrados aborta con exit 2" {
+  start_fake primary ok; start_fake ollama ok
+  write_config "$PRIMARY_PORT" "$OLLAMA_PORT"
+  local_only_cfg '{"builtin_secret_patterns": false}'
+  run timeout 10 python3 "$REPO_ROOT/$PROXY" --config "$WORK/config.json" --port 0
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"cannot be disabled"* ]]
+}
+
+@test "local-only: config que vacía levels aborta con exit 2" {
+  start_fake primary ok; start_fake ollama ok
+  write_config "$PRIMARY_PORT" "$OLLAMA_PORT"
+  local_only_cfg '{"levels": []}'
+  run timeout 10 python3 "$REPO_ROOT/$PROXY" --config "$WORK/config.json" --port 0
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"cannot be removed"* ]]
+}
+
+@test "local-only: config que renombra la cabecera aborta con exit 2" {
+  start_fake primary ok; start_fake ollama ok
+  write_config "$PRIMARY_PORT" "$OLLAMA_PORT"
+  local_only_cfg '{"header": "x-otra"}'
+  run timeout 10 python3 "$REPO_ROOT/$PROXY" --config "$WORK/config.json" --port 0
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"local_only.header"* ]]
+}
+
+@test "local-only: levels como cadena (no lista) aborta con exit 2" {
+  start_fake primary ok; start_fake ollama ok
+  write_config "$PRIMARY_PORT" "$OLLAMA_PORT"
+  local_only_cfg '{"levels": "N3"}'
+  run timeout 10 python3 "$REPO_ROOT/$PROXY" --config "$WORK/config.json" --port 0
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"must be a list"* ]]
+}
+
