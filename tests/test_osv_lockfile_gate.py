@@ -36,9 +36,17 @@ def offline(tmp_path, ids, vulns):
     return p
 
 
+PILLOW = {"ecosystem": "PyPI", "package": "pillow", "version": "9.0.0"}
+
+
+def _con_paquete(exceptions):
+    """La excepción exige identidad de paquete (ecosistema, nombre, versión): el repo de pruebas usa pillow 9.0.0."""
+    return [{**PILLOW, **e} if isinstance(e, dict) else e for e in exceptions]
+
+
 def baseline(tmp_path, exceptions):
     p = tmp_path / "baseline.json"
-    p.write_text(json.dumps({"version": 1, "exceptions": exceptions}))
+    p.write_text(json.dumps({"version": 1, "exceptions": _con_paquete(exceptions)}))
     return p
 
 
@@ -229,7 +237,7 @@ def gitrepo(tmp_path):
 
 def _write_base(r, exceptions):
     p = r / "docs" / "osv-baseline.json"
-    p.write_text(json.dumps({"version": 1, "exceptions": exceptions}))
+    p.write_text(json.dumps({"version": 1, "exceptions": _con_paquete(exceptions)}))
     return p
 
 
