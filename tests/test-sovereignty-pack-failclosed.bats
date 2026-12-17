@@ -143,6 +143,17 @@ ops() {
   [ -f "$T/dest/SAVIA-USB/workspace/real/f" ]
 }
 
+@test "download_hf_model: cli-only repo without huggingface-cli fails explaining it, no curl" {
+  D="$T/bin"; mkdir -p "$D"
+  for b in find wc mkdir rm mv tail dirname cat python3; do ln -s "$(command -v $b)" "$D/$b"; done
+  printf '#!/usr/bin/env bash\ntouch "%s/curl-called"\nexit 22\n' "$T" > "$D/curl"; chmod +x "$D/curl"
+  run env PATH="$D" "$BASH" -c 'set -euo pipefail; DRY_RUN=false; source "$1"; download_hf_model r/m "$CACHE_DIR/models/m" m cli-only' _ "$OPS"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"huggingface-cli"* ]]
+  [ ! -e "$T/curl-called" ]
+  [ ! -d "$CACHE_DIR/models/m" ]
+}
+
 @test "copy_to_usb: internal symlink pointing outside the USB is still refused" {
   mkdir -p "$T/dest/SAVIA-USB/workspace" "$T/elsewhere"
   ln -s "$T/elsewhere" "$T/dest/SAVIA-USB/workspace/out"
