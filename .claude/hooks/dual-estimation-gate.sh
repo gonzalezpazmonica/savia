@@ -17,7 +17,10 @@ fi
 input=$(cat)
 
 file_path=$(echo "$input" | grep -o '"file_path":"[^"]*"' | cut -d'"' -f4 2>/dev/null || true)
-[[ -z "$file_path" ]] && exit 0
+if [[ -z "$file_path" ]]; then
+  echo "Dual Estimation: sin file_path en la entrada; no se comprueba la estimacion. (Warning - no bloquea)" >&2
+  exit 0
+fi
 
 # Filter: only spec/PBI/task files
 case "$file_path" in
@@ -25,10 +28,16 @@ case "$file_path" in
   *) exit 0 ;;
 esac
 
-[[ ! -f "$file_path" ]] && exit 0
+if [[ ! -f "$file_path" ]]; then
+  echo "Dual Estimation: $file_path no existe; no se comprueba la estimacion. (Warning - no bloquea)" >&2
+  exit 0
+fi
 
 content=$(cat "$file_path" 2>/dev/null || true)
-[[ -z "$content" ]] && exit 0
+if [[ -z "$content" ]]; then
+  echo "Dual Estimation: $file_path vacio o ilegible; no se comprueba la estimacion. (Warning - no bloquea)" >&2
+  exit 0
+fi
 
 # Check if file has ANY estimation
 if ! echo "$content" | grep -qiE "(effort|esfuerzo|estimat|hours|horas|minutes|minutos)"; then
