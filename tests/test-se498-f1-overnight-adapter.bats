@@ -272,3 +272,17 @@ EOF
   [ "$status" -eq 0 ]
   grep -q "LOOP_END .* halted=0" "$WS/output/agent-runs/g-audit.log"
 }
+
+@test "AUD13: si falla TERM no acusa STOPPED con la tarea viva" {
+  timeout 20 sleep 20 &
+  live=$!
+  _publish_task "$live"
+  cat > "$T/fail-kill.sh" <<'SH'
+kill() { return 1; }
+SH
+  run env BASH_ENV="$T/fail-kill.sh" "$ADP" halt 1 REVOKED x
+  result=$status
+  kill "$live"
+  if wait "$live" 2>/dev/null; then :; fi
+  [ "$result" -ne 0 ]
+}
