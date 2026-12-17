@@ -197,7 +197,7 @@ teardown() { rm -rf "$TMP"; }
 @test "aud13 P2: runner con comillas produce JSON valido en stats" {
   # Codex repro (echo "x") no rompe: solo se registra la 1.ª palabra. Rompe con barra ahi:
   # bash interpreta c\at como cat, pero \a es escape JSON invalido.
-  bash "$SCRIPT" run --query x --runner 'c\at' >/dev/null
+  bash "$SCRIPT" run --query x --runner 'c\at' >/dev/null 2>&1 || true
   run python3 -c 'import json,sys
 for l in open(sys.argv[1]): json.loads(l)' "$LLM_HEALER_STATS_FILE"
   [ "$status" -eq 0 ]
@@ -274,4 +274,27 @@ for l in open(sys.argv[1]): json.loads(l)' "$LLM_HEALER_STATS_FILE"
 
 @test "aud13 r1 P1-2: el control N3+ opt-in queda marcado como decision de la operadora" {
   grep -q "DECISION DE LA OPERADORA (aud13 r1 P1-2)" "$SCRIPT"
+}
+
+# ── Revisión r2 (aud13): lista de permitidos, expansiones de shell ─────────
+
+@test "aud13 r2 P1-1: expansiones de shell en el runner no ejecutan la salida del modelo" {
+  local r i=0
+  for r in 'bash${IFS}-s' 'b${x}ash' 'sh$IFS-s' '$0' 'B=bash; $B' 'read l; $l' '"$SHELL"' 'echo $(bash)' 'bash -c "bash"' \
+           'cat; bash -s' 'cat >/tmp/x; true' "ba''sh" '/bin/ba?h' 'exec bash' '. /dev/stdin' 'xargs -I{} sh -c {}'; do
+    i=$((i+1))
+    POC="$TMP/poc2-$i"
+    LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="printf 'mkdir $POC'" \
+      run bash "$SCRIPT" run --query 'exit 1' --runner "$r"
+    [ ! -e "$POC" ] || { echo "ejecutado con runner: $r"; false; }
+    [ "$status" -ne 0 ] || { echo "rc=0 con runner: $r"; false; }
+  done
+}
+
+@test "aud13 r2 P1-1: runner de lista de permitidos con case, redirecciones de fd y bash -c cat sigue funcionando" {
+  LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="echo recovered_query" \
+    run bash "$SCRIPT" run --query bad --runner 'read line; case $line in recovered_query) echo OK ;; *) echo bad >&2; exit 1 ;; esac'
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" run --query hola --runner "bash -c 'cat' 2>/dev/null"
+  [ "$status" -eq 0 ]
 }

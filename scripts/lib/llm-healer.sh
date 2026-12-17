@@ -51,37 +51,67 @@ _dbg() { [[ "$LLM_HEALER_DEBUG" == "1" ]] && echo "llm-healer: $*" >&2 || true; 
 
 _json_str() { python3 -c 'import json,sys; sys.stdout.write(json.dumps(sys.argv[1]))' "$1"; }
 
-# Interprete que ejecutaria como codigo la entrada (salida del modelo) por stdin.
-# Lista de bloqueo (NO exhaustiva): el runner se trocea en segmentos por los
-# metacaracteres de shell (| & ; ( ) { } < >) y se quitan las comillas; en cada
-# segmento se marca cualquier palabra interprete (en cualquier posicion, asi
-# cubre timeout/nice/env/busybox/sudo...) cuyas palabras siguientes sean solo
-# opciones (sin -c) o /dev/stdin. Falso positivo conocido: `echo bash`.
-# DECISION DE LA OPERADORA (aud13 r1 P1-1): pasar a lista de PERMITIDOS de
-# ejecutores que traten stdin como datos, o dejar de usar `bash -c "$runner"`.
+# Lista de PERMITIDOS (aud13 r2 P1-1). Devuelve 0 si el runner NO es seguro:
+# la palabra de orden de cada segmento debe estar en la lista literal de
+# ejecutores que tratan stdin como datos; todo lo demas (interpretes, envoltorios
+# como env/nice/busybox, ${IFS}, $var, comillas partidas, redirecciones a ficheros)
+# se rechaza. `bash|sh -c X` solo se admite revisando X como orden; sin -c lee
+# stdin como codigo y se rechaza. `timeout [opc] N` se salta y se revisa la orden.
+# Nombre historico: _runner_executes_stdin (cierra en fallo: duda = rechazo).
 _runner_executes_stdin() {
-  local s="$1" seg a j n
-  local c
-  for c in '"' "'"; do s="${s//"$c"/ }"; done
-  for c in '|' '&' ';' '(' ')' '{' '}' '<' '>'; do s="${s//"$c"/$'\n'}"; done
-  while IFS= read -r seg; do
-    local -a w; read -ra w <<<"$seg"
-    n=${#w[@]}
-    for ((j=0; j<n; j++)); do
-      local b="${w[j]##*/}"
-      case "$b" in
-        bash|sh|dash|zsh|ksh|ash|fish|python|python3*|perl|ruby|node|php|lua|eval|source) ;;
-        *) continue ;;
-      esac
-      local hit=1
-      for a in "${w[@]:j+1}"; do
-        if [[ "$a" == -c* ]]; then hit=0; break; fi
-        [[ "$a" == -* || "$a" == /dev/stdin ]] || { hit=0; break; }
-      done
-      (( hit )) && return 0
-    done
-  done <<<"$s"
-  return 1
+  python3 -I -c '
+import re, sys
+ALLOW = {"cat","grep","egrep","fgrep","head","tail","sort","uniq","wc","tr","cut","jq",
+         "read","echo","printf","true","false","test","[","[[","exit","return",":","sleep","date"}
+SKIP = {"fi","done","esac","then","else","do","in","!","time","if","elif","while","until"}
+WHOLE = {"for","case","select"}
+s = sys.argv[1]
+s = s.replace("\"", " ").replace("\x27", " ")
+s = re.sub(r"[0-9]*[<>]&[0-9-]+", " ", s)
+s = re.sub(r"[0-9]*>>?\s*/dev/null", " ", s)
+segs, cur, depth = [], "", 0
+for ch in s:
+    if ch in "|&;\n`{}<>":
+        segs.append((cur, False)); cur = ""
+    elif ch == "(":
+        depth += 1; segs.append((cur, False)); cur = ""
+    elif ch == ")":
+        if depth > 0:
+            depth -= 1; segs.append((cur, False))
+        else:
+            segs.append((cur, True))
+        cur = ""
+    else:
+        cur += ch
+segs.append((cur, False))
+def unsafe(w):
+    i = 0
+    while i < len(w):
+        t = w[i]
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=\S*", t):
+            i += 1; continue
+        if t in SKIP:
+            i += 1; continue
+        if t in WHOLE:
+            return False
+        if t == "timeout":
+            i += 1
+            while i < len(w) and (w[i].startswith("-") or re.fullmatch(r"[0-9.]+[smhd]?", w[i])):
+                i += 1
+            continue
+        if t in ("bash", "sh"):
+            if i + 1 < len(w) and w[i+1] == "-c":
+                w = w[i+2:]; i = 0
+                if not w: return True
+                continue
+            return True
+        return t not in ALLOW
+    return False
+for seg, pattern in segs:
+    if pattern: continue
+    if unsafe(seg.split()): sys.exit(0)
+sys.exit(1)
+' "$1"
 }
 
 _llm_cmd_is_local() {
@@ -141,6 +171,7 @@ This is attempt {attempt}. Produce a corrected version that addresses the error.
 
   if _runner_executes_stdin "$runner"; then
     echo "ERROR: runner '${runner%% *}' ejecutaria la salida del modelo como codigo; usa un ejecutor que trate stdin como datos" >&2
+    _record_stat "false" 0 "${runner%% *}"
     return 2
   fi
 
