@@ -25,6 +25,23 @@ class PinoutInvalid(unittest.TestCase):
             with self.assertRaises(ValueError):
                 generate_pinout("esp32", [bad])
 
+    def test_alimentacion_compartida_se_acepta(self):
+        for rail in ("GND", "3V3", "5V"):
+            out = generate_pinout("esp32", [{"pin": rail, "device": "servo"},
+                                            {"pin": rail, "device": "led"}])
+            self.assertIn("servo", out)
+            self.assertIn("led", out)
+
+    def test_senal_duplicada_sigue_rechazada(self):
+        with self.assertRaises(ValueError):
+            generate_pinout("esp32", [{"pin": "G4", "device": "a"},
+                                      {"pin": "G4", "device": "b"}])
+
+    def test_conexion_no_dict_se_rechaza_con_valueerror(self):
+        for bad in (5, "G4", None, ["G4"]):
+            with self.assertRaises(ValueError):
+                generate_pinout("esp32", [bad])
+
     def test_pin_valido_se_pinta(self):
         out = generate_pinout("esp32", [{"pin": "GPIO4", "device": "servo"}])
         self.assertIn("── servo", out)
