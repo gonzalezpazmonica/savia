@@ -27,11 +27,9 @@ set -uo pipefail
 #                            va a un proveedor local (ollama, llama-cli...); si no,
 #                            falla cerrado sin enviar nada. Solo N1/N2 (sin distinguir
 #                            mayusculas ni espacios) pasan; cualquier otro valor definido
-#                            se trata como N3+. Sin definir: sin control.
-#                            DECISION DE LA OPERADORA (aud13 r1 P1-2): que sin
-#                            LLM_HEALER_DATA_LEVEL el valor por defecto falle cerrado
-#                            (solo local) cambia el comportamiento de los llamadores; ver
-#                            el bloque `case "$(_data_level)"` de heal_run. No se hace aqui.
+#                            se trata como N3+. Sin definir o vacio: falla cerrado
+#                            (solo proveedor local); para usar un proveedor en la nube hay
+#                            que declarar N1 o N2 de forma explicita (aud13 r2 P1).
 #
 # Exit codes:
 #   0 ok (initial success or recovered after healing)
@@ -227,10 +225,10 @@ This is attempt {attempt}. Produce a corrected version that addresses the error.
       break
     fi
     case "$(_data_level)" in
-      ""|n1|n2) ;;
+      n1|n2) ;;
       *)
         if ! _llm_cmd_is_local; then
-          echo "ERROR: datos ${LLM_HEALER_DATA_LEVEL} (N3+ o nivel no reconocido): heal solo con proveedor local; sin egress" >&2
+          echo "ERROR: datos '${LLM_HEALER_DATA_LEVEL:-sin declarar}' (N3+, sin declarar o nivel no reconocido): heal solo con proveedor local; sin egress" >&2
           _record_stat "false" "$attempt" "${runner%% *}"
           return 1
         fi ;;

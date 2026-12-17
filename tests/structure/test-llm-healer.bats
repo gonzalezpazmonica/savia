@@ -7,6 +7,9 @@ setup() {
   TMP=$(mktemp -d)
   export LLM_HEALER_STATS_FILE="$TMP/stats.jsonl"
   export PROJECT_ROOT="$TMP"
+  # Por defecto (sin nivel) el healer solo admite proveedor local (aud13 r2 P1);
+  # los tests del bucle de heal con un proveedor ficticio declaran N1 explicito.
+  export LLM_HEALER_DATA_LEVEL=N1
 }
 teardown() { rm -rf "$TMP"; }
 
@@ -194,6 +197,30 @@ teardown() { rm -rf "$TMP"; }
   [ "$status" -eq 0 ]
 }
 
+@test "aud13 r2 P1: sin LLM_HEALER_DATA_LEVEL con proveedor no local falla cerrado sin egress" {
+  CAPTURE="$TMP/egress-nolevel.txt"
+  unset LLM_HEALER_DATA_LEVEL
+  LLM_HEALER_MAX_ATTEMPTS=2 \
+    LLM_HEALER_LLM_CMD="tee $CAPTURE" \
+    run bash "$SCRIPT" run --query "dato-secreto-sin-nivel" --runner "false"
+  [ "$status" -ne 0 ]
+  [ ! -s "$CAPTURE" ]
+  LLM_HEALER_DATA_LEVEL="" LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="tee $CAPTURE" \
+    run bash "$SCRIPT" run --query "dato-secreto-sin-nivel" --runner "false"
+  [ ! -s "$CAPTURE" ]
+}
+
+@test "aud13 r2 P1: sin nivel y con proveedor local el heal sigue funcionando" {
+  mkdir -p "$TMP/bin"
+  printf '#!/bin/sh\ncat >/dev/null\necho recovered\n' > "$TMP/bin/ollama"
+  chmod +x "$TMP/bin/ollama"
+  unset LLM_HEALER_DATA_LEVEL
+  PATH="$TMP/bin:$PATH" OLLAMA_HOST=127.0.0.1:11434 LLM_HEALER_MAX_ATTEMPTS=2 \
+    LLM_HEALER_LLM_CMD="ollama run llama3" \
+    run bash "$SCRIPT" run --query bad --runner "read l; [[ \$l == recovered ]] && echo OK || (echo err >&2; exit 1)"
+  [ "$status" -eq 0 ]
+}
+
 @test "aud13 P2: runner con comillas produce JSON valido en stats" {
   # Codex repro (echo "x") no rompe: solo se registra la 1.ª palabra. Rompe con barra ahi:
   # bash interpreta c\at como cat, pero \a es escape JSON invalido.
@@ -272,8 +299,9 @@ for l in open(sys.argv[1]): json.loads(l)' "$LLM_HEALER_STATS_FILE"
   [ -s "$TMP/egress-ollama.txt" ]
 }
 
-@test "aud13 r1 P1-2: el control N3+ opt-in queda marcado como decision de la operadora" {
-  grep -q "DECISION DE LA OPERADORA (aud13 r1 P1-2)" "$SCRIPT"
+@test "aud13 r2 P1: la cabecera documenta que sin nivel falla cerrado" {
+  grep -q "Sin definir o vacio: falla cerrado" "$SCRIPT"
+  ! grep -q "DECISION DE LA OPERADORA" "$SCRIPT"
 }
 
 # ── Revisión r2 (aud13): lista de permitidos, expansiones de shell ─────────
