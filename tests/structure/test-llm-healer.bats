@@ -342,3 +342,56 @@ for l in open(sys.argv[1]): json.loads(l)' "$LLM_HEALER_STATS_FILE"
     run bash "$SCRIPT" run --query bad --runner 'read l; test "$l" = recovered && echo OK || (echo err >&2; exit 1)'
   [ "$status" -eq 0 ]
 }
+
+@test "aud13 r3 P2-2: sort -o y --output no escriben la salida del modelo en disco" {
+  local r i=0
+  for r in "sort -o $TMP/out-1" "sort --output=$TMP/out-2" "sort -uo $TMP/out-3" "sort --out $TMP/out-4" \
+           "sort --compress-program=sh"; do
+    i=$((i+1))
+    LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="echo payload" \
+      run bash "$SCRIPT" run --query 'exit 1' --runner "$r"
+    [ ! -e "$TMP/out-$i" ] || { echo "escrito con runner: $r"; false; }
+    [ "$status" -ne 0 ] || { echo "rc=0 con runner: $r"; false; }
+  done
+}
+
+@test "aud13 r3 P2-2: sort sin opciones de salida sigue permitido" {
+  run bash "$SCRIPT" run --query hola --runner 'sort -u'
+  [ "$status" -eq 0 ]
+}
+
+@test "aud13 r3 P2-B: OLLAMA_HOST con nombre remoto que empieza por 127. o 0.0.0.0 no cuenta como local" {
+  mkdir -p "$TMP/bin"
+  printf '#!/bin/sh\ncat >> "%s"\necho recovered\n' "$TMP/egress-ollama.txt" > "$TMP/bin/ollama"
+  chmod +x "$TMP/bin/ollama"
+  local h
+  for h in 127.0.0.1.nip.io:11434 0.0.0.0.evil.example 127.1.2.3@evil.example '[::1]evil.example' localhost.evil.example; do
+    PATH="$TMP/bin:$PATH" OLLAMA_HOST="http://$h" LLM_HEALER_DATA_LEVEL=N3 LLM_HEALER_MAX_ATTEMPTS=2 \
+      LLM_HEALER_LLM_CMD="ollama run llama3" \
+      run bash "$SCRIPT" run --query "dato-N3" --runner "false"
+    [ ! -s "$TMP/egress-ollama.txt" ] || { echo "egress con host: $h"; false; }
+  done
+}
+
+@test "aud13 r3 P2-B: loopback con y sin puerto sigue siendo local" {
+  mkdir -p "$TMP/bin"
+  printf '#!/bin/sh\ncat >> "%s"\necho recovered\n' "$TMP/egress-ollama.txt" > "$TMP/bin/ollama"
+  chmod +x "$TMP/bin/ollama"
+  local h
+  for h in 127.0.0.1 127.0.0.1:11434 localhost localhost:11434 '[::1]:11434' 0.0.0.0:11434; do
+    : > "$TMP/egress-ollama.txt"
+    PATH="$TMP/bin:$PATH" OLLAMA_HOST="$h" LLM_HEALER_DATA_LEVEL=N3 LLM_HEALER_MAX_ATTEMPTS=2 \
+      LLM_HEALER_LLM_CMD="ollama run llama3" \
+      run bash "$SCRIPT" run --query "dato-N3" --runner "false"
+    [ -s "$TMP/egress-ollama.txt" ] || { echo "bloqueado host local: $h"; false; }
+  done
+}
+
+@test "aud13 r3 nit: sin python3 el filtro de runners cierra (rechaza) en vez de abrir" {
+  mkdir -p "$TMP/nopy"
+  local t
+  for t in dirname mkdir date mktemp cat; do ln -sf "$(command -v $t)" "$TMP/nopy/$t"; done
+  BASH_BIN="$(command -v bash)"
+  PATH="$TMP/nopy" LLM_HEALER_MAX_ATTEMPTS=1 run "$BASH_BIN" "$SCRIPT" run --query hola --runner 'cat'
+  [ "$status" -eq 2 ]
+}
