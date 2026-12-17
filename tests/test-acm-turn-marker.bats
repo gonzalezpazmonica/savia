@@ -170,13 +170,31 @@ teardown() {
   unset CLAUDE_SESSION_ID
 }
 
-@test "turn: fallback to default when neither env var set" {
+@test "turn: sin ID de turno ni sesion no se escribe marcador compartido (default)" {
   unset CLAUDE_TURN_ID CLAUDE_SESSION_ID
-  local default_marker="$TMPDIR/savia-turn-default"
-  rm -rf "$default_marker"
   bash "$HOOK" <<< "$(rd d)" >/dev/null
-  [[ -d "$default_marker" ]]
-  rm -rf "$default_marker"
+  [[ ! -e "$TMPDIR/savia-turn-default" ]]
+  [[ -z "$(ls -d "$TMPDIR"/savia-turn-* 2>/dev/null)" ]]
+}
+
+@test "turn: session_id del JSON separa sesiones" {
+  unset CLAUDE_TURN_ID CLAUDE_SESSION_ID
+  bash "$HOOK" <<< "$(rd s | jq -c '. + {session_id:"sess-one"}')" >/dev/null
+  [[ -f "$TMPDIR/savia-turn-sess-one/acm-read-s" ]]
+  [[ ! -e "$TMPDIR/savia-turn-sess-two" ]]
+}
+
+@test "turn: un prompt nuevo en el transcript cambia el ID (marcador no cruza turnos)" {
+  unset CLAUDE_TURN_ID CLAUDE_SESSION_ID
+  local tr="$TMPDIR/t.jsonl"
+  echo '{"type":"user","uuid":"u1","message":{"content":"hola"}}' > "$tr"
+  bash "$HOOK" <<< "$(rd s | jq -c --arg t "$tr" '. + {session_id:"S",transcript_path:$t}')" >/dev/null
+  [[ -f "$TMPDIR/savia-turn-S-u1/acm-read-s" ]]
+  echo '{"type":"user","uuid":"u2","message":{"content":[{"type":"tool_result","content":"x"}]}}' >> "$tr"
+  echo '{"type":"user","uuid":"u3","message":{"content":"otra cosa"}}' >> "$tr"
+  bash "$HOOK" <<< "$(rd q | jq -c --arg t "$tr" '. + {session_id:"S",transcript_path:$t}')" >/dev/null
+  [[ -f "$TMPDIR/savia-turn-S-u3/acm-read-q" ]]
+  [[ ! -e "$TMPDIR/savia-turn-S-u3/acm-read-s" ]]
 }
 
 # ── jq missing fallback ─────────────────────────────────

@@ -50,7 +50,9 @@ PROJECT_NAME="${REL%%/*}"
 [[ -z "$PROJECT_NAME" || "$REL" != "$PROJECT_NAME/.agent-maps/INDEX.acm" ]] && exit 0
 [[ -f "$ABS_PATH" ]] || exit 0
 
-TURN_ID="${CLAUDE_TURN_ID:-${CLAUDE_SESSION_ID:-default}}"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/acm-turn-id.sh"
+TURN_ID=$(acm_turn_id "$INPUT")
+[[ -z "$TURN_ID" ]] && exit 0  # sin identidad de turno no se escribe marcador compartido
 MARKER_DIR="${TMPDIR:-/tmp}/savia-turn-${TURN_ID}"
 mkdir -p "$MARKER_DIR" 2>/dev/null || exit 0
 

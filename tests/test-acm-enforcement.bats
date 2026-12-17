@@ -435,3 +435,27 @@ teardown() {
   PATH="$bindir" run "$bindir/bash" "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects/alpha"}}'
   [[ "$status" -eq 0 ]]
 }
+
+@test "turno: lectura ACM de un turno anterior no habilita consultas del turno siguiente (aud13 P2)" {
+  unset CLAUDE_TURN_ID CLAUDE_SESSION_ID
+  export SAVIA_ACM_ENFORCE=block
+  local tr="$TMP_DIR/t.jsonl"
+  echo '{"type":"user","uuid":"u1","message":{"content":"turno 1"}}' > "$tr"
+  local rd gl
+  rd=$(jq -nc --arg f "$CLAUDE_PROJECT_DIR/projects/alpha/.agent-maps/INDEX.acm" --arg t "$tr" '{tool_name:"Read",tool_input:{file_path:$f},session_id:"S",transcript_path:$t}')
+  gl=$(jq -nc --arg t "$tr" '{tool_name:"Glob",tool_input:{pattern:"**/*",path:"projects/alpha"},session_id:"S",transcript_path:$t}')
+  run bash "$MARKER_SCRIPT" <<< "$rd"
+  run bash "$SCRIPT" <<< "$gl"
+  [[ "$status" -eq 0 ]]
+  echo '{"type":"user","uuid":"u2","message":{"content":"turno 2"}}' >> "$tr"
+  run bash "$SCRIPT" <<< "$gl"
+  [[ "$status" -eq 2 ]]
+}
+
+@test "turno: sin identidad de sesion el marcador no habilita (no hay default compartido)" {
+  unset CLAUDE_TURN_ID CLAUDE_SESSION_ID
+  export SAVIA_ACM_ENFORCE=block
+  mkdir -p "$TMPDIR/savia-turn-default"; : > "$TMPDIR/savia-turn-default/acm-read-alpha"
+  run bash "$SCRIPT" <<< '{"tool_name":"Glob","tool_input":{"pattern":"**/*","path":"projects/alpha"}}'
+  [[ "$status" -eq 2 ]]
+}

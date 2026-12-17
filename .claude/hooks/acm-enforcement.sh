@@ -156,11 +156,14 @@ if [[ -f "$PROJECT_DIR/.agent-maps/.acm-enforce-skip" ]]; then
 fi
 
 # Check turn marker (Slice 2 creates it via PostToolUse acm-turn-marker.sh)
-TURN_ID="${CLAUDE_TURN_ID:-${CLAUDE_SESSION_ID:-default}}"
+# shellcheck source=/dev/null
+source "$LIB_DIR/acm-turn-id.sh"
+TURN_ID=$(acm_turn_id "$INPUT")
 MARKER_DIR="${TMPDIR:-/tmp}/savia-turn-${TURN_ID}"
 MARKER="$MARKER_DIR/acm-read-${PROJECT_NAME}"
 
-if [[ -f "$MARKER" ]]; then
+# Sin identidad de turno no hay marcador fiable: nunca se compartía un "default" entre turnos.
+if [[ -n "$TURN_ID" && -f "$MARKER" ]]; then
   # ACM already consulted this turn
   exit 0
 fi
