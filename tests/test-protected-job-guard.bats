@@ -9,7 +9,7 @@
 # Era: 251
 # Problem: autonomous loops can invoke costly agents without gate, burning tokens
 # Solution: PreToolUse hook on Task tool reads allowlist YAML and blocks protected agents in autonomous context
-# Acceptance: AC-1 block in autonomous, AC-2 pass interactive, AC-3 override env, AC-4 missing YAML fail-safe
+# Acceptance: AC-1 block in autonomous, AC-2 pass interactive, AC-3 override env, AC-4 missing/invalid YAML fail-closed when autonomous
 # Dependencies: protected-job-guard.sh, .opencode/protected-jobs.yaml
 
 ## Problem: heavy agents (architect, sdd-spec-writer) in overnight loops cost 80-120k tokens unguarded
@@ -102,14 +102,49 @@ _task_input() {
   [[ "$output" == *"OVERRIDE"* ]]
 }
 
-## AC-4: fail-safe when YAML missing
+## AC-4: fail-closed in autonomous context when YAML missing/empty/malformed (aud14 P1)
 
-@test "AC-4: YAML missing → exit 0 with WARN (fail-safe permissive)" {
-  rm -f "$TMPDIR_PJG/.opencode/protected-jobs.yaml"
+@test "AC-4: YAML missing + autonomous -> blocked (exit 2)" {
+  mv "$TMPDIR_PJG/.opencode/protected-jobs.yaml" "$TMPDIR_PJG/moved.yaml"
+  export SAVIA_AUTONOMOUS_MODE=1
+  run bash -c "$(printf 'echo %q | bash %q 2>&1' "$(_task_input architect)" "$HOOK")"
+  [[ "$status" -eq 2 ]]
+  [[ "$output" == *"fail-closed"* ]]
+}
+
+@test "AC-4: YAML empty + autonomous -> blocked (exit 2)" {
+  : > "$TMPDIR_PJG/.opencode/protected-jobs.yaml"
   export SAVIA_AUTONOMOUS_MODE=1
   run bash -c "$(printf 'echo %q | bash %q' "$(_task_input architect)" "$HOOK")"
+  [[ "$status" -eq 2 ]]
+}
+
+@test "AC-4: YAML without protected_agents + autonomous -> blocked (exit 2)" {
+  printf 'autonomous_modes:\n  - overnight-sprint\n' > "$TMPDIR_PJG/.opencode/protected-jobs.yaml"
+  export SAVIA_AUTONOMOUS_MODE=1
+  run bash -c "$(printf 'echo %q | bash %q' "$(_task_input architect)" "$HOOK")"
+  [[ "$status" -eq 2 ]]
+}
+
+@test "AC-4: protected_agents with empty list + autonomous -> blocked (exit 2)" {
+  printf 'protected_agents:\nautonomous_modes:\n  - x\n' > "$TMPDIR_PJG/.opencode/protected-jobs.yaml"
+  export SAVIA_AUTONOMOUS_MODE=1
+  run bash -c "$(printf 'echo %q | bash %q' "$(_task_input architect)" "$HOOK")"
+  [[ "$status" -eq 2 ]]
+}
+
+@test "AC-4: YAML missing + interactive -> permitted (never breaks interactive)" {
+  mv "$TMPDIR_PJG/.opencode/protected-jobs.yaml" "$TMPDIR_PJG/moved.yaml"
+  run bash -c "$(printf 'echo %q | bash %q' "$(_task_input architect)" "$HOOK")"
   [[ "$status" -eq 0 ]]
-  [[ "$output" == *"WARN"* ]]
+}
+
+@test "AC-4: YAML missing + autonomous + override -> permitted" {
+  mv "$TMPDIR_PJG/.opencode/protected-jobs.yaml" "$TMPDIR_PJG/moved.yaml"
+  export SAVIA_AUTONOMOUS_MODE=1
+  export SAVIA_PROTECTED_JOB_OVERRIDE="@test-handle"
+  run bash -c "$(printf 'echo %q | bash %q' "$(_task_input architect)" "$HOOK")"
+  [[ "$status" -eq 0 ]]
 }
 
 ## Edge cases
