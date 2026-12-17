@@ -249,12 +249,15 @@ outfile() { ls "$OUTD"/*-"$1".jsonl; }
   [ "$(jq -r '.type + " " + (.score == 1 | tostring) + " " + .a.hash + .b.hash' "$(outfile scan)")" = "duplicate true ab" ]
 }
 
-@test "scan: lineas vacias o con JSON roto se ignoran sin abortar" {
+@test "scan: lineas vacias se ignoran; JSON roto aborta (aud14)" {
   mkenv
-  printf '%s\n' '{"hash":"a","content":"x uno"}' '' 'no es json' '{"hash":"b","content":"x uno"}' > "$STORE_T"
+  printf '%s\n' '{"hash":"a","content":"x uno"}' '' '{"hash":"b","content":"x uno"}' > "$STORE_T"
   cons scan --store "$STORE_T"
   [ "$status" -eq 0 ]
   [[ "$output" == "scan: 1 candidato(s)"* ]]
+  printf '%s\n' '{"hash":"a","content":"x uno"}' 'no es json' > "$STORE_T"
+  cons scan --store "$STORE_T"
+  [ "$status" -eq 1 ]
 }
 
 @test "link: cita de hash y cita de titulo (>12 caracteres) generan derived-from; no se enlaza a si misma" {
@@ -335,13 +338,45 @@ outfile() { ls "$OUTD"/*-"$1".jsonl; }
   [ "$(cat "$STORE_T")" = "$before" ]
 }
 
-@test "prune --apply marca dry_run=false pero tampoco modifica el store" {
+@test "prune --apply se rechaza (no aplica nada): sale 2, no escribe salida ni toca el store" {
   mkenv
   echo '{"hash":"a","title":"A","quality":"absorbed"}' > "$STORE_T"
   before=$(cat "$STORE_T")
   cons prune --store "$STORE_T" --apply
-  [ "$(jq -r .dry_run "$(outfile prune)")" = "false" ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--apply"* ]]
+  [ ! -e "$OUTD" ]
   [ "$(cat "$STORE_T")" = "$before" ]
+}
+
+@test "aud14 P1: output/memory-consolidation symlink no escribe fuera del almacen" {
+  mkenv
+  mkdir -p "$TREE/output" "$BATS_TEST_TMPDIR/externo"
+  ln -s "$BATS_TEST_TMPDIR/externo" "$OUTD"
+  printf '%s\n' '{"hash":"a","content":"x y z"}' '{"hash":"b","content":"x y z"}' > "$STORE_T"
+  cons scan --store "$STORE_T"
+  [ "$status" -ne 0 ]
+  [ -z "$(ls -A "$BATS_TEST_TMPDIR/externo")" ]
+}
+
+@test "aud14 P1: fichero de salida symlink no se sigue" {
+  mkenv
+  mkdir -p "$OUTD"
+  : > "$BATS_TEST_TMPDIR/victima"
+  ln -s "$BATS_TEST_TMPDIR/victima" "$OUTD/$(date -u +%Y%m%d)-scan.jsonl"
+  printf '%s\n' '{"hash":"a","content":"x y z"}' '{"hash":"b","content":"x y z"}' > "$STORE_T"
+  cons scan --store "$STORE_T"
+  [ "$status" -ne 0 ]
+  [ ! -s "$BATS_TEST_TMPDIR/victima" ]
+}
+
+@test "aud14 P2: linea JSON invalida aborta con numero de linea, sin salida parcial" {
+  mkenv
+  printf '%s\n' '{"hash":"a","content":"x y z"}' 'no es json' '{"hash":"b","content":"x y z"}' > "$STORE_T"
+  cons scan --store "$STORE_T"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"línea 2"* ]]
+  [ ! -e "$OUTD/$(date -u +%Y%m%d)-scan.jsonl" ]
 }
 
 @test "absorbed gana a tier D cuando ambos se dan (una sola razon por nota)" {
