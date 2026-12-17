@@ -25,7 +25,13 @@ set -uo pipefail
 #   LLM_HEALER_DEBUG         set to 1 for verbose stderr trace
 #   LLM_HEALER_DATA_LEVEL    nivel N1..N4b de la consulta. N3/N4/N4b: el heal solo
 #                            va a un proveedor local (ollama, llama-cli...); si no,
-#                            falla cerrado sin enviar nada. Sin definir: sin control.
+#                            falla cerrado sin enviar nada. Solo N1/N2 (sin distinguir
+#                            mayusculas ni espacios) pasan; cualquier otro valor definido
+#                            se trata como N3+. Sin definir: sin control.
+#                            DECISION DE LA OPERADORA (aud13 r1 P1-2): que sin
+#                            LLM_HEALER_DATA_LEVEL el valor por defecto falle cerrado
+#                            (solo local) cambia el comportamiento de los llamadores; ver
+#                            el bloque `case "$(_data_level)"` de heal_run. No se hace aqui.
 #
 # Exit codes:
 #   0 ok (initial success or recovered after healing)
@@ -81,7 +87,26 @@ _runner_executes_stdin() {
 _llm_cmd_is_local() {
   local -a w; read -ra w <<<"$LLM_HEALER_LLM_CMD"
   local b="${w[0]:-}"; b="${b##*/}"
-  case "$b" in ollama|llama-cli|llama-server|llamafile|llama.cpp) return 0 ;; *) return 1 ;; esac
+  case "$b" in
+    ollama)
+      # Modelos en la nube de ollama (sufijo -cloud / :cloud) o servidor remoto: no es local.
+      [[ "$LLM_HEALER_LLM_CMD" == *-cloud* || "$LLM_HEALER_LLM_CMD" == *:cloud* ]] && return 1
+      local h="${OLLAMA_HOST:-}"
+      h="${h#*://}"; h="${h%%/*}"
+      case "$h" in
+        ""|localhost|localhost:*|127.*|\[::1\]*|::1|0.0.0.0*) return 0 ;;
+        *) return 1 ;;
+      esac ;;
+    llama-cli|llama-server|llamafile|llama.cpp) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Nivel de dato normalizado (minusculas, sin espacios). Vacio = sin declarar.
+_data_level() {
+  local l="${LLM_HEALER_DATA_LEVEL:-}"
+  l="${l,,}"; l="${l//[[:space:]]/}"
+  printf '%s' "$l"
 }
 
 _record_stat() {
@@ -140,10 +165,11 @@ This is attempt {attempt}. Produce a corrected version that addresses the error.
     if (( attempt >= LLM_HEALER_MAX_ATTEMPTS )); then
       break
     fi
-    case "${LLM_HEALER_DATA_LEVEL:-}" in
-      N3|N4|N4b|n3|n4|n4b)
+    case "$(_data_level)" in
+      ""|n1|n2) ;;
+      *)
         if ! _llm_cmd_is_local; then
-          echo "ERROR: datos ${LLM_HEALER_DATA_LEVEL} (N3+): heal solo con proveedor local; sin egress" >&2
+          echo "ERROR: datos ${LLM_HEALER_DATA_LEVEL} (N3+ o nivel no reconocido): heal solo con proveedor local; sin egress" >&2
           _record_stat "false" "$attempt" "${runner%% *}"
           return 1
         fi ;;
