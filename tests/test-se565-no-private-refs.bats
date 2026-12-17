@@ -17,3 +17,8 @@ setup() { cd "$(dirname "$BATS_TEST_FILENAME")/.." || exit 1; }
   run grep -c -i "PROPOSED" docs/propuestas/SE-565-*.md
   [ "$output" -ge 1 ]
 }
+
+@test "SE-565 no atribuye escenarios a material de diseño previo" {
+  run grep -n -i -E "material de diseño|diseño previo|nivel N1" docs/propuestas/SE-565-*.md
+  [ "$status" -eq 1 ]
+}

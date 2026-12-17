@@ -51,7 +51,7 @@ Además: lanzar, leer por vía estructurada, leer accesibilidad, capturar y envi
 
 ### Referencia de seguridad
 
-Si algún material de diseño previo describe una ventana «sin proyecto, con nivel N1», prevalece SE-439: nivel **desconocido** con veto a nube. Esta spec no modifica SE-439.
+Prevalece SE-439: una ventana sin proyecto asociado tiene nivel **desconocido** con veto a nube, sin asignar nivel por defecto. Esta spec no modifica SE-439.
 
 ### Caso de aplicación local: decisión pendiente de la operadora
 
