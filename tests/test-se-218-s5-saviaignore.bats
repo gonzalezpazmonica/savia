@@ -79,17 +79,26 @@ teardown() {
 
 @test "assertion: negation pattern (!) is handled without crash" {
   printf "output/*.tsv\n!output/keep.tsv\n" > "$TMP_DIR/.saviaignore"
-  # Negation support is best-effort in the fallback implementation
-  # The key assertion: script does not crash and returns a valid exit code
   run bash "$SCRIPT" "output/keep.tsv"
-  [[ "$status" -eq 0 || "$status" -eq 1 ]]
+  [ "$status" -eq 1 ]   # la negación gana: NO ignorado
+  run bash "$SCRIPT" "output/other.tsv"
+  [ "$status" -eq 0 ]   # el resto del patrón sigue ignorado
+}
+
+@test "negation: la última regla que casa decide (re-ignorar tras negar)" {
+  printf "output/*.tsv\n!output/keep.tsv\noutput/keep.tsv\n" > "$TMP_DIR/.saviaignore"
+  run bash "$SCRIPT" "output/keep.tsv"
+  [ "$status" -eq 0 ]
 }
 
 @test "negative: path matching directory pattern is handled without crash" {
   echo ".savia-kg/" > "$TMP_DIR/.saviaignore"
   run bash "$SCRIPT" ".savia-kg/graph.db.zst"
-  # Dir patterns (with trailing /) are best-effort — must not crash
-  [[ "$status" -eq 0 || "$status" -eq 1 ]]
+  [ "$status" -eq 0 ]   # dentro de un directorio excluido: ignorado
+  run bash "$SCRIPT" "other/graph.db.zst"
+  [ "$status" -eq 1 ]
+  run bash "$SCRIPT" "sub/.savia-kg/deep/graph.db"
+  [ "$status" -eq 0 ]
 }
 
 @test "negative: multiple patterns — second match also works" {

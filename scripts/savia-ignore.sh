@@ -12,31 +12,27 @@ TARGET="${1:-}"
 [[ -z "$TARGET" ]] && echo "Usage: savia-ignore.sh <path>" >&2 && exit 2
 [[ ! -f "$IGNORE_FILE" ]] && exit 1  # sin .saviaignore: nada ignorado
 
-# Usar git check-ignore si está disponible (respeta sintaxis gitignore completa)
-if command -v git >/dev/null 2>&1; then
-  if git -C "$WORKSPACE_ROOT" check-ignore -q --no-index \
-       --stdin <<< "$TARGET" 2>/dev/null; then
-    exit 0
-  fi
-  # Fallback: usar el fichero directamente
-  if git check-ignore -q --no-index \
-       --stdin <<< "$TARGET" \
-       --input "$IGNORE_FILE" 2>/dev/null; then
-    exit 0
-  fi
-fi
 
-# Fallback manual: matching simple de patrones
-while IFS= read -r pattern; do
+# Evaluación propia contra .saviaignore (no contra .gitignore): la última regla
+# que casa decide; `!patron` re-incluye, `dir/` excluye todo lo que hay dentro.
+# Diferencias conocidas con gitignore (no es una implementación completa): `*` también casa `/`
+# (`output/*.tsv` ignora `output/sub/x.tsv`), `dir/` casa también un fichero con ese nombre y un
+# patrón anclado `/foo` no casa nunca.
+_matches() {
+  local pat="$1" t="$2"
+  pat="${pat%/}"
+  # shellcheck disable=SC2053
+  [[ "$t" == $pat || "$t" == */$pat || "$t" == $pat/* || "$t" == */$pat/* ]]
+}
+
+result=1
+while IFS= read -r pattern || [[ -n "$pattern" ]]; do
   [[ -z "$pattern" || "$pattern" == \#* ]] && continue
-  # Negación
   if [[ "$pattern" == \!* ]]; then
-    stripped="${pattern#!}"
-    [[ "$TARGET" == $stripped || "$TARGET" == */"$stripped" ]] && exit 1
+    _matches "${pattern#!}" "$TARGET" && result=1
     continue
   fi
-  # Match directo o glob
-  [[ "$TARGET" == $pattern || "$TARGET" == */"$pattern" || "$TARGET" == "$pattern"/* ]] && exit 0
+  _matches "$pattern" "$TARGET" && result=0
 done < "$IGNORE_FILE"
 
-exit 1
+exit "$result"

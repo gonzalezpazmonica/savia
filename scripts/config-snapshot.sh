@@ -24,8 +24,8 @@ do_snapshot() {
   local sha; sha=$(sha256sum "$abs" | cut -c1-8)
   local ts; ts=$(date -u +%Y%m%dT%H%M%S%N | cut -c1-21)
   mkdir -p "$DIR/$base" || return 1
-  cp -p "$abs" "$DIR/$base/$ts-$sha"
-  printf '%s\n' "$abs" > "$DIR/$base/$ts-$sha.path"
+  cp -p "$abs" "$DIR/$base/$ts-$sha" || return 1
+  printf '%s\n' "$abs" > "$DIR/$base/$ts-$sha.path" || return 1
   # Retención: conservar los KEEP más recientes (los nombres ordenan por fecha).
   local old
   old=$(find "$DIR/$base" -maxdepth 1 -type f ! -name '*.path' -printf '%f\n' | sort -r | tail -n +$((KEEP + 1)))
@@ -49,11 +49,25 @@ do_restore() {
   local id="${1:-}" confirm="${2:-}"
   [[ -z "$id" ]] && usage
   [[ "$confirm" == "--confirm" ]] || { echo "ERROR: restore exige --confirm (sin cambios)" >&2; return 2; }
+  # El id es el generado: <basename>/<UTC>-<sha8>, dos segmentos sin '..'.
+  if [[ ! "$id" =~ ^([A-Za-z0-9._-]+)/([0-9T]+)-([0-9a-f]{8})$ || "$id" == *..* ]]; then
+    echo "ERROR: id de snapshot inválido: $id" >&2; return 1
+  fi
+  local ibase="${BASH_REMATCH[1]}" isha="${BASH_REMATCH[3]}"
   local snap="$DIR/$id"
-  [[ -f "$snap" && -f "$snap.path" ]] || { echo "ERROR: snapshot desconocido: $id" >&2; return 1; }
-  local target; target=$(cat "$snap.path")
-  [[ -f "$target" ]] && do_snapshot "$target" >/dev/null
-  cp -p "$snap" "$target"
+  [[ -f "$snap" && ! -L "$snap" && -f "$snap.path" ]] || { echo "ERROR: snapshot desconocido: $id" >&2; return 1; }
+  # Integridad: el contenido debe coincidir con el sha8 del id.
+  local actual; actual=$(sha256sum "$snap" | cut -c1-8)
+  [[ "$actual" == "$isha" ]] || { echo "ERROR: snapshot manipulado (hash $actual != $isha): $id" >&2; return 1; }
+  local target; target=$(cat "$snap.path") || { echo "ERROR: no se pudo leer $snap.path" >&2; return 1; }
+  [[ -n "$target" && "$(basename "$target")" == "$ibase" ]] \
+    || { echo "ERROR: destino no coincide con el snapshot ($target)" >&2; return 1; }
+  [[ ! -L "$target" ]] || { echo "ERROR: destino es un symlink: $target" >&2; return 1; }
+  if [[ -f "$target" ]]; then
+    do_snapshot "$target" >/dev/null || { echo "ERROR: no se pudo guardar el estado actual; sin cambios" >&2; return 1; }
+  fi
+  cp -p "$snap" "$target" || { echo "ERROR: fallo al restaurar $target" >&2; return 1; }
+  cmp -s "$snap" "$target" || { echo "ERROR: la copia restaurada no coincide: $target" >&2; return 1; }
   echo "Restaurado $target desde $id"
 }
 
