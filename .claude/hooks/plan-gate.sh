@@ -24,7 +24,8 @@ if [[ -z "$FILE" && ! -t 0 ]]; then
     echo "Plan Gate: jq no disponible; no se puede leer la ruta. (Warning - no bloquea)" >&2
     exit 0
   fi
-  FILE=$(timeout 3 cat 2>/dev/null | jq -r '.tool_input.file_path // empty' 2>/dev/null) || FILE=""
+  # Claude Code: tool_input.file_path. Copilot CLI: toolArgs (cadena JSON) con path|file_path.
+  FILE=$(timeout 3 cat 2>/dev/null | jq -r '(.tool_input.file_path // ((.toolArgs // empty) | if type == "string" then (try fromjson catch {}) else . end | (.file_path // .path)) // empty)' 2>/dev/null) || FILE=""
 fi
 if [[ -z "$FILE" ]]; then
   echo "Plan Gate: sin tool_input.file_path legible; no se evalua la spec. (Warning - no bloquea)" >&2
