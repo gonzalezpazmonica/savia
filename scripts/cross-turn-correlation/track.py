@@ -104,7 +104,9 @@ def load_recent_turns(session_id: str, n: int = CONVERGENCE_WINDOW) -> list[dict
         return []
     lines = [l for l in path.read_text().splitlines() if l.strip()]
     entries = []
-    for line in lines[-n:]:
+    # Validate the WHOLE log, not just the window: corruption anywhere
+    # means the state cannot be trusted (aud13 P1 residual).
+    for line in lines:
         try:
             entry = json.loads(line)
         except json.JSONDecodeError as exc:
@@ -112,7 +114,7 @@ def load_recent_turns(session_id: str, n: int = CONVERGENCE_WINDOW) -> list[dict
         if not isinstance(entry, dict) or not isinstance(entry.get("domain"), str):
             raise CorruptStateError(f"record without valid 'domain' in {path.name}")
         entries.append(entry)
-    return entries
+    return entries[-n:]
 
 
 # ── Convergence detector ─────────────────────────────────────────────────────
