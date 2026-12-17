@@ -1,0 +1,1 @@
+- test(se-453 s6): `tests/test-se453-s6-anclaje-fuente-unica.bats` fija que la lista de código de SH01 tiene una sola fuente (`scripts/lib/sh01-code-allowlist.sh`): el hook la carga, decide con `sh01_all_code_like` y no lleva lista propia. Pasa en main (el anclaje ya existía); comprobado por mutación. El gemelo TS (`isCodeToken`) queda pendiente de decisión de la operadora.
