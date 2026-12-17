@@ -113,6 +113,9 @@ teardown() {
 }
 
 @test "mock_mcp_response handles null input" {
-  run bash -c "source '$MOCK_LIB' && mock_mcp_response 2>/dev/null || echo ok"
+  run bash -c "source '$MOCK_LIB' && mock_mcp_response"
   [ "$status" -eq 0 ]
+  echo "$output" | jq -e . >/dev/null
+  [ "$(echo "$output" | jq -r '.tool')" = "query" ]
+  [ "$(echo "$output" | jq -r '.mock')" = "true" ]
 }
