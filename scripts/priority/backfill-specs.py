@@ -17,7 +17,9 @@ import argparse
 import json
 import os
 import re
+import stat
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -113,6 +115,49 @@ def compute_priority_score(value: int, urgency: int, effort_score: int) -> float
     return round((value * urgency) / max(1, effort_score), 1)
 
 
+def repo_root() -> Path:
+    """Raíz autorizada: PRIORITY_REPO_ROOT (tests) o la raíz del repo de este script."""
+    env = os.environ.get("PRIORITY_REPO_ROOT")
+    return (Path(env) if env else Path(__file__).resolve().parents[2]).resolve()
+
+
+def is_safe_target(path: Path, root: Path) -> bool:
+    """Fichero regular, no symlink, cuya ruta real queda bajo root."""
+    if path.is_symlink() or not path.is_file():
+        return False
+    try:
+        path.resolve(strict=True).relative_to(root)
+    except (ValueError, OSError):
+        return False
+    return True
+
+
+def safe_write(path: Path, text: str) -> None:
+    """Escritura atómica: temporal en el mismo directorio + rename sobre el destino.
+
+    Si la escritura falla (límite de tamaño, disco lleno, señal), el temporal se
+    borra y el destino queda intacto. El destino no puede ser un symlink; el
+    temporal lo crea mkstemp (O_EXCL, fichero regular) y nunca es un symlink.
+    """
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError(f"refusing to write non-regular file or symlink: {path}")
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp_name, stat.S_IMODE(st.st_mode))
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except FileNotFoundError:
+            pass
+        raise
+
+
 def process_spec(path: Path, dry_run: bool, validate_only: bool) -> dict[str, Any]:
     """
     Process one spec file.
@@ -150,6 +195,7 @@ def process_spec(path: Path, dry_run: bool, validate_only: bool) -> dict[str, An
             result["action"] = "missing-metadata"
             result["details"] = "no V/U/E and no needs-triage"
             return result
+        result["action"] = "partial-metadata"
         result["details"] = "partial metadata"
         return result
 
@@ -232,7 +278,7 @@ def process_spec(path: Path, dry_run: bool, validate_only: bool) -> dict[str, An
     # Write back only if modified and not dry_run
     if modified and not dry_run:
         new_text = write_frontmatter(fields, body)
-        path.write_text(new_text, encoding="utf-8")
+        safe_write(path, new_text)
 
     return result
 
@@ -244,12 +290,23 @@ def main() -> int:
     parser.add_argument("--dir", default="docs/propuestas", help="Directory to scan")
     args = parser.parse_args()
 
+    root = repo_root()
     base = Path(args.dir)
     if not base.is_dir():
         print(f"ERROR: {base} is not a directory", file=sys.stderr)
         return 1
+    try:
+        base.resolve(strict=True).relative_to(root)
+    except (ValueError, OSError):
+        print(f"ERROR: --dir {base} resolves outside the repo root {root}", file=sys.stderr)
+        return 1
 
     specs = sorted(base.glob("*.md"))
+    unsafe = [s for s in specs if not is_safe_target(s, root)]
+    if unsafe:
+        for s in unsafe:
+            print(f"ERROR: {s} is a symlink, not a regular file, or resolves outside {root}", file=sys.stderr)
+        return 1
     results = []
     for spec in specs:
         r = process_spec(spec, dry_run=args.dry_run, validate_only=args.validate)
@@ -285,7 +342,10 @@ def main() -> int:
         print(f"  {action}: {count}")
 
     if args.validate:
-        has_errors = stats.get("inconsistent", 0) > 0 or stats.get("missing-metadata", 0) > 0
+        has_errors = any(
+            stats.get(k, 0) > 0
+            for k in ("inconsistent", "missing-metadata", "partial-metadata")
+        )
         if has_errors:
             print("\nVALIDATION FAILED: inconsistencies detected (see stats above)")
             return 1
