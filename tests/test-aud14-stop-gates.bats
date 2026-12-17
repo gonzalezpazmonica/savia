@@ -126,6 +126,7 @@ start_mock() {
     [[ "$(basename "$f")" == curl ]] && continue
     ln -s "$f" "$TMP/bin/" 2>/dev/null || true
   done
+  export ANTHROPIC_BASE_URL="http://127.0.0.1:9"
   PATH="$TMP/bin" run bash "$HOOKS/pr-summary-gate.sh"
   [ "$status" -eq 2 ]
   [[ "$output" == *BLOQUEADO* ]]
@@ -257,4 +258,109 @@ pc_run() {  # pc_run [stdin]
   cd "$L"
   run "$L/.git/hooks/pre-commit"
   [ "$status" -ne 0 ]
+}
+
+# ── r1: hallazgos de la revisión independiente ──────────────────────────────
+# P1  sin revisor configurado (ANTHROPIC_BASE_URL) el gate no puede llamar a api.anthropic.com
+#     con una clave de relleno: avisa de que falta el revisor y no bloquea; con revisor, cierra.
+# P1  un error de la API (401) se dice como error de configuración, no como «no parseable».
+# P2  pre-commit: nombres de variable y ficheros de test no son credenciales.
+# P2  DOD-004: `echo x | grep x` no es una comprobación; `bash -c "git status"` sí.
+# P2  la regla canónica describe el comportamiento real.
+
+fake_curl() {  # curl falso que anota la llamada: ninguna prueba toca la red
+  mkdir -p "$TMP/fakebin"
+  printf '#!/bin/bash\necho llamado >> "%s/curl-llamado"\nexit 7\n' "$TMP" > "$TMP/fakebin/curl"
+  chmod +x "$TMP/fakebin/curl"
+}
+
+@test "pr-summary r1 P1: sin ANTHROPIC_BASE_URL no hay llamada de red y el aviso dice que falta el revisor" {
+  pr_setup
+  fake_curl
+  unset ANTHROPIC_BASE_URL
+  PATH="$TMP/fakebin:$PATH" run bash "$HOOKS/pr-summary-gate.sh"
+  [ "$status" -eq 0 ]
+  [ ! -e "$TMP/curl-llamado" ]
+  [[ "$output" == *ANTHROPIC_BASE_URL* ]]
+}
+
+@test "pr-summary r1 P1: sin revisor siguen bloqueando las comprobaciones locales (falta el fichero)" {
+  pr_setup
+  fake_curl
+  unset ANTHROPIC_BASE_URL
+  rm -f "$CLAUDE_PROJECT_DIR/.pr-summary.md"
+  PATH="$TMP/fakebin:$PATH" run bash "$HOOKS/pr-summary-gate.sh"
+  [ "$status" -eq 2 ]
+}
+
+@test "pr-summary r1 P1: un 401 del proxy bloquea con mensaje de configuración, no «no parseable»" {
+  pr_setup
+  export MOCK_STATUS=401
+  export MOCK_BODY='{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}'
+  export ANTHROPIC_BASE_URL="http://127.0.0.1:$(start_mock)"
+  run bash "$HOOKS/pr-summary-gate.sh"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *authentication_error* ]]
+  [[ "$output" != *"no parseable"* ]]
+}
+
+@test "pr-summary r1 P1: una respuesta ilegible con revisor configurado sigue bloqueando como «no parseable»" {
+  pr_setup
+  export MOCK_BODY='no es json'
+  export ANTHROPIC_BASE_URL="http://127.0.0.1:$(start_mock)"
+  run bash "$HOOKS/pr-summary-gate.sh"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no parseable"* ]]
+}
+
+@test "pre-commit-review r1 P2: un valor con forma de nombre de variable de entorno no es credencial" {
+  pc_setup
+  printf 'SECRET = "CONFIDENTIALITY_HMAC_KEY_NAME"\n' > "$REPO/chk.py"
+  git -C "$REPO" add chk.py
+  run pc_run
+  [ "$status" -eq 0 ]
+}
+
+@test "pre-commit-review r1 P2: una fixture bajo tests/ no bloquea" {
+  pc_setup
+  mkdir -p "$REPO/tests"
+  printf 'password = "supersecreto123"\n' > "$REPO/tests/cred_fixture.py"
+  git -C "$REPO" add tests/cred_fixture.py
+  run pc_run
+  [ "$status" -eq 0 ]
+}
+
+@test "pre-commit-review r1 P2: una credencial real fuera de tests sigue bloqueando" {
+  pc_setup
+  printf 'API_KEY = "sk-live-abcdef123456"\n' > "$REPO/svc.py"
+  git -C "$REPO" add svc.py
+  run pc_run
+  [ "$status" -eq 2 ]
+}
+
+@test "DOD-004 r1 P2: echo canalizado a grep no cuenta como comprobación" {
+  run dod "$(turn "La CI está en marcha." 'Bash:echo listo | grep listo')"
+  [[ "$output" == *DOD-004* ]]
+  rm -f "$TMPDIR"/stop-dod-gate-*.turn
+  run dod "$(turn "La CI está en marcha." 'Bash:printf listo | wc -c')"
+  [[ "$output" == *DOD-004* ]]
+}
+
+@test "DOD-004 r1 P2: git real canalizado a grep sí cuenta, y bash -c con git también" {
+  run dod "$(turn "La CI está en marcha." 'Bash:git log --oneline | grep fix')"
+  [[ "$output" != *DOD-004* ]]
+  rm -f "$TMPDIR"/stop-dod-gate-*.turn
+  run dod "$(turn "La CI está en marcha." 'Bash:bash -c "git status"')"
+  [[ "$output" != *DOD-004* ]]
+  rm -f "$TMPDIR"/stop-dod-gate-*.turn
+  run dod "$(turn "La CI está en marcha." 'Bash:bash -c "echo hola"')"
+  [[ "$output" == *DOD-004* ]]
+}
+
+@test "regla canónica r1 P2: ya no dice que la revisión LLM sea fail-open ni que deje pasar" {
+  local R="$ROOT/docs/rules/domain/pr-natural-language-summary.md"
+  run grep -c 'fail-open\|gate omitido\|deja pasar' "$R"
+  [ "$output" = "0" ]
+  grep -q 'ANTHROPIC_BASE_URL' "$R"
+  grep -qi 'fail-closed\|falla cerrado\|bloquea' "$R"
 }

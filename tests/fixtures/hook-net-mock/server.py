@@ -3,7 +3,8 @@
 
 Uso: server.py MODE PORTFILE
   ok         HTTP 200 a todo. GET devuelve {"models": []}. POST guarda el cuerpo
-             en $MOCK_LOG (si existe) y responde con $MOCK_BODY (o {}).
+             en $MOCK_LOG (si existe) y responde con $MOCK_BODY (o {}) y el
+             estado $MOCK_STATUS (200 por defecto).
   blackhole  Acepta conexiones TCP y nunca responde (servicio colgado).
 Escribe el puerto elegido en PORTFILE cuando ya escucha. Solo 127.0.0.1.
 """
@@ -14,9 +15,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, body):
+    def _send(self, body, status=200):
         data = body.encode("utf-8")
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -32,7 +33,7 @@ class Handler(BaseHTTPRequestHandler):
         if log:
             with open(log, "a", encoding="utf-8") as f:
                 f.write(body + "\n")
-        self._send(os.environ.get("MOCK_BODY", "{}"))
+        self._send(os.environ.get("MOCK_BODY", "{}"), int(os.environ.get("MOCK_STATUS", "200")))
 
     def log_message(self, *args):
         return
