@@ -49,12 +49,17 @@ write_ledger_entry() {
 
   mkdir -p "$LEDGER_DIR"
 
-  local ts
-  ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  # prev_hash, append y anclaje bajo un mismo lock (aud14 P1) y sin seguir symlinks (P2).
+  _WL_ARGS=("$entry_id" "$action" "$reason" "$signature" "$body_id" "$body_version")
+  cl_locked_append "$LEDGER" _append_adoption \
+    || { echo "FATAL: no se pudo escribir el ledger o su anclaje ($LEDGER)." >&2; exit 1; }
+}
 
+_append_adoption() {
+  local ledger="$1" ts prev_hash
+  ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   # Misma definición que el verificador: hash de la línea anterior, no del ledger entero.
-  local prev_hash
-  prev_hash=$(cl_prev_hash "$LEDGER")
+  prev_hash=$(cl_prev_hash "$ledger")
 
   # Los valores (id y body_id vienen de la tarjeta externa) van por argv.
   python3 -c '
@@ -62,10 +67,9 @@ import json, sys
 keys = ("entry_id", "action", "reason", "signature", "body_id",
         "body_version", "prev_ledger_hash", "timestamp")
 print(json.dumps(dict(zip(keys, sys.argv[1:9])), ensure_ascii=False))
-' "$entry_id" "$action" "$reason" "$signature" "$body_id" "$body_version" "$prev_hash" "$ts" \
-    >> "$LEDGER" 2>/dev/null \
-    && cl_update_checkpoint "$LEDGER" \
-    || { echo "FATAL: no se pudo escribir el ledger o su anclaje ($LEDGER)." >&2; exit 1; }
+' "${_WL_ARGS[@]}" "$prev_hash" "$ts" \
+    >> "$ledger" 2>/dev/null \
+    && cl_update_checkpoint "$ledger"
 }
 
 detect_conflicts() {
