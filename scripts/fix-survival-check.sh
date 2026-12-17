@@ -18,6 +18,9 @@ set -uo pipefail
 #     "survival_rate": 0.XX,
 #     "reverted": [{"commit": "abc123", "subject": "...", "reason": "revert detected"}]
 #   }
+#   reason: "revert detected" (git revert en la ventana) o
+#           "change no longer present" (eliminado a mano: ninguna línea añadida
+#           por el fix sigue en el fichero). Un fallo interno sale con código 2.
 #
 # Cron example (weekly, Monday 06:00):
 #   0 6 * * 1 cd /path/to/savia && bash scripts/fix-survival-check.sh --json
@@ -102,33 +105,38 @@ FIX_COMMITS=$(printf '%s\n' "$FIX_LOG" \
 # Devuelve 0 = presente, 1 = eliminado, 2 = fallo interno (el llamador falla cerrado).
 fix_change_present() {
   local diff rc
-  diff=$(git -C "$REPO_ROOT" -c core.quotepath=off show --format= --unified=0 --no-color "$1" -- 2>"$LOG_ERR") \
+  diff=$(git -C "$REPO_ROOT" -c core.quotepath=off show --format= --unified=0 --no-color --src-prefix=a/ --dst-prefix=b/ "$1" -- 2>"$LOG_ERR") \
     || return 2
   printf '%s\n' "$diff" | python3 -c '
 import re, subprocess, sys
-repo, ref = sys.argv[1], sys.argv[2]
-TRIVIAL_WORDS = {"fi", "done", "end", "esac", "then", "else", "do", "begin", "endif", "endfor", "endwhile"}
-def meaningful(s):
-    return bool(re.search(r"\w", s)) and s not in TRIVIAL_WORDS
-added, cur = {}, None
-for raw in sys.stdin.buffer.read().decode("utf-8", "replace").splitlines():
-    if raw.startswith("+++ "):
-        p = raw[4:].rstrip("\t")  # git añade un tabulador final si la ruta tiene espacios
-        cur = None if p == "/dev/null" else p.removeprefix("b/")
-        if cur is not None:
-            added.setdefault(cur, [])
-    elif cur is not None and raw.startswith("+") and meaningful(raw[1:].strip()):
-        added[cur].append(raw[1:].strip())
-for path, lines in added.items():
-    if not lines:
-        continue
-    r = subprocess.run(["git", "-c", "core.quotepath=off", "-C", repo, "show", ref + ":" + path], capture_output=True)
-    if r.returncode != 0:
-        continue
-    have = {l.strip() for l in r.stdout.decode("utf-8", "replace").splitlines()}
-    if any(l in have for l in lines):
-        sys.exit(0)
-sys.exit(1 if any(added.values()) else 0)
+def main():
+    repo, ref = sys.argv[1], sys.argv[2]
+    TRIVIAL_WORDS = {"fi", "done", "end", "esac", "then", "else", "do", "begin", "endif", "endfor", "endwhile"}
+    def meaningful(s):
+        return bool(re.search(r"\w", s)) and s not in TRIVIAL_WORDS
+    added, cur = {}, None
+    for raw in sys.stdin.buffer.read().decode("utf-8", "replace").splitlines():
+        if raw.startswith("+++ "):
+            p = raw[4:].rstrip("\t")  # git añade un tabulador final si la ruta tiene espacios
+            cur = None if p == "/dev/null" else p.removeprefix("b/")
+            if cur is not None:
+                added.setdefault(cur, [])
+        elif cur is not None and raw.startswith("+") and meaningful(raw[1:].strip()):
+            added[cur].append(raw[1:].strip())
+    for path, lines in added.items():
+        if not lines:
+            continue
+        r = subprocess.run(["git", "-c", "core.quotepath=off", "-C", repo, "show", ref + ":" + path], capture_output=True)
+        if r.returncode != 0:
+            continue
+        have = {l.strip() for l in r.stdout.decode("utf-8", "replace").splitlines()}
+        if any(l in have for l in lines):
+            sys.exit(0)
+    sys.exit(1 if any(added.values()) else 0)
+try:
+    main()
+except Exception:  # una excepcion real sale con 1 = «eliminado»: falla cerrado con 2
+    sys.exit(2)
 ' "$REPO_ROOT" "$BRANCH"
   rc=$?
   [[ $rc -eq 0 || $rc -eq 1 ]] && return $rc
