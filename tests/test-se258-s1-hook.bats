@@ -59,9 +59,9 @@ teardown() {
   [ "$status" -ne 0 ]
 }
 
-@test "se258-s1: invalid JSON input exits with zero (graceful)" {
+@test "se258-s1: invalid JSON input fails closed (exit 2, contrato Codex caso 10)" {
   run bash "$HOOK" <<< "not-json"
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -eq 2 ]]
 }
 
 @test "se258-s1: null file_path in Write tool does not crash" {
