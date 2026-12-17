@@ -34,5 +34,16 @@ class EnmiendaCitaArregloPrevio(unittest.TestCase):
         self.assertIn("sin fusionar", enmienda())
 
 
+class EnmiendaPasaElCicloDocumental(unittest.TestCase):
+    def test_document_cycle_check_no_avisa_de_la_enmienda(self):
+        import subprocess
+
+        out = subprocess.run(
+            ["bash", str(ROOT / "scripts/document-cycle-check.sh")],
+            capture_output=True, text=True, cwd=ROOT, check=False,
+        ).stdout
+        self.assertNotIn("estados de cobertura", out)
+
+
 if __name__ == "__main__":
     unittest.main()
