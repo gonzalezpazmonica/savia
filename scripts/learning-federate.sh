@@ -136,14 +136,25 @@ fi
 [[ -d "$VAULT" ]] || { echo "ERROR: vault not found: $VAULT" >&2; exit 3; }
 LEARN_DIR="$VAULT/learning"
 [[ -d "$LEARN_DIR" ]] || { echo "ERROR: no learning dir in vault: $LEARN_DIR" >&2; exit 3; }
+# El fichero resuelto (sin symlinks) debe vivir dentro de learning/ (AUD14).
+in_learn_dir() {
+  local real base
+  real=$(realpath -e -- "$1" 2>/dev/null) || return 1
+  base=$(realpath -e -- "$LEARN_DIR") || return 1
+  [[ "$real" == "$base"/* ]]
+}
 
 # ── Modo share (SCL-007): envía una lección a un dome remoto via /share ──
 if [[ -n "$SHARE_ID" ]]; then
   [[ -z "$REMOTE_URL" ]] && { echo "ERROR: --to <url> requerido con --share" >&2; exit 2; }
   SRC="$LEARN_DIR/${SHARE_ID}.md"
   [[ -f "$SRC" ]] || { echo "ERROR: lesson not found: $SHARE_ID" >&2; exit 3; }
+  in_learn_dir "$SRC" || { echo "ERROR: lección fuera de learning/ (symlink): $SHARE_ID" >&2; exit 3; }
   # Política de exportación (AUD14 P1), fail-closed: sin campo o nivel
   # desconocido => no exportable. N2 solo con opt-in explícito; N3+ nunca.
+  # Campo duplicado/ambiguo (también con sangría) => no exportable.
+  NCONF=$(grep -cE '^[[:space:]]*confidentiality[[:space:]]*:' "$SRC" || true)
+  [[ "$NCONF" -le 1 ]] || { echo "ERROR: confidentiality duplicada/ambigua ($NCONF) — no exportable" >&2; exit 3; }
   CONF=$(grep -m1 '^confidentiality:' "$SRC" | sed 's/^confidentiality:[[:space:]]*//' | tr -d '\r ')
   case "$CONF" in
     N1) ;;
@@ -184,6 +195,7 @@ if [[ -z "$IMPORT_ID" ]]; then
 fi
 SRC="$LEARN_DIR/${IMPORT_ID}.md"
 [[ -f "$SRC" ]] || { echo "ERROR: lesson not found: $IMPORT_ID" >&2; exit 3; }
+in_learn_dir "$SRC" || { echo "ERROR: lección fuera de learning/ (symlink): $IMPORT_ID" >&2; exit 3; }
 
 # Extraer campos de la nota de cúpula
 ORIGIN=$(grep -m1 '^  origin: ' "$SRC" | sed 's/^  origin: //')

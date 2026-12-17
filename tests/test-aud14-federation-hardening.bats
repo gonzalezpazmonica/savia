@@ -137,3 +137,36 @@ keys = [l.split(':')[0] for l in fm.splitlines() if l and not l.startswith(' ')]
 assert keys.count('provenance') == 1 and 'y' not in keys, keys
 PY
 }
+
+@test "P1 (Codex): --share rechaza confidentiality duplicada N1 + N3" {
+  mk_lesson les-dup N1
+  sed -i 's/^confidentiality: N1$/confidentiality: N1\nconfidentiality: N3/' "$TMPD/vault/learning/les-dup.md"
+  run bash "$FED" --share les-dup --to "http://127.0.0.1:$PORT"
+  [ "$status" -ne 0 ]
+  [ ! -s "$TMPD/rx.log" ]
+}
+
+@test "P1 (Codex): --share rechaza confidentiality duplicada con sangría" {
+  mk_lesson les-dup2 N1
+  sed -i 's/^confidentiality: N1$/confidentiality: N1\n  confidentiality: N3/' "$TMPD/vault/learning/les-dup2.md"
+  run bash "$FED" --share les-dup2 --to "http://127.0.0.1:$PORT"
+  [ "$status" -ne 0 ]
+  [ ! -s "$TMPD/rx.log" ]
+}
+
+@test "P2 (Codex): --share rechaza symlink que apunta fuera de learning/" {
+  mkdir -p "$TMPD/outside"
+  printf -- '---\nconfidentiality: N1\n---\nsecreto-externo\n' > "$TMPD/outside/x.md"
+  ln -s "$TMPD/outside/x.md" "$TMPD/vault/learning/les-link.md"
+  run bash "$FED" --share les-link --to "http://127.0.0.1:$PORT"
+  [ "$status" -ne 0 ]
+  [ ! -s "$TMPD/rx.log" ]
+}
+
+@test "P2 (Codex): --import rechaza symlink que apunta fuera de learning/" {
+  printf -- '---\nlearning:\n  id: x\n---\nsecreto-externo\n' > "$TMPD/outside-i.md"
+  ln -s "$TMPD/outside-i.md" "$TMPD/vault/learning/les-link.md"
+  run bash "$FED" --import les-link
+  [ "$status" -ne 0 ]
+  ! grep -rq secreto-externo "$TMPD/out"
+}
