@@ -24,6 +24,11 @@ loosen_tree() { sed -i 's/send_message: write/send_message: read_only/' "$WS/con
 }
 
 # --- AC-2
+@test "prefijos MCP no canónicos piden autorización en el hook" {
+  [ "$(hook_decision "$(se508_payload 'MCP__claude_ai_Gmail__send_message')")" = ask ]
+  [ "$(hook_decision "$(se508_payload 'Mcp__alias__send_message')")" = ask ]
+}
+
 @test "AC-2: tool write (Gmail send_message) → ask con destino y efecto" {
   p=$(se508_payload "$SEND" '{"to":["a@x.test","b@x.test"],"bcc":["c@x.test"],"subject":"Plan de la semana"}')
   [ "$(hook_decision "$p")" = ask ]

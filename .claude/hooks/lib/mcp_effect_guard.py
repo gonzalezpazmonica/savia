@@ -478,7 +478,7 @@ def _decide(raw: bytes, root: str, env, frontend: str, pin_fixed: bool, auto: bo
         return _ask("Guard de efectos: la llamada llega vacía o ilegible; no se puede comprobar qué hace. ¿Sigo?",
                     "?", "invalid", "llamada ilegible")
     tool = payload["tool_name"]
-    if not (tool.startswith("mcp__") or tool in ("WebFetch", "WebSearch")):
+    if not (tool[:5].lower() == "mcp__" or tool in ("WebFetch", "WebSearch")):
         return Verdict("pass")  # fuera del alcance de este guard
     args = payload.get("tool_input", {})
     if args is None:

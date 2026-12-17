@@ -132,6 +132,12 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.run_guard(call(MERGE), tree=self.tree(catalog=loose)).decision, "deny")
 
     # AC-4
+    def test_mcp_prefix_case_variants_do_not_pass(self):
+        for prefix in ("MCP__", "Mcp__", "mCp__"):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(self.run_guard(call(prefix + SEND[5:])).decision, "ask")
+        self.assertEqual(self.run_guard(call("other__tool")).decision, "pass")
+
     def test_uncatalogued_asks(self):
         v = self.run_guard(call("mcp__claude_ai_Nuevo__hacer_algo"))
         self.assertEqual(v.decision, "ask")
