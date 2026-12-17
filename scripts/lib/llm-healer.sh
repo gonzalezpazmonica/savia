@@ -59,6 +59,8 @@ _json_str() { python3 -c 'import json,sys; sys.stdout.write(json.dumps(sys.argv[
 # stdin como codigo y se rechaza. `timeout [opc] N` se salta y se revisa la orden.
 # Nombre historico: _runner_executes_stdin (cierra en fallo: duda = rechazo).
 _runner_executes_stdin() {
+  # Sin python3 no hay filtro: cerrar (rechazar) en vez de abrir.
+  command -v python3 >/dev/null 2>&1 || return 0
   python3 -I -c '
 import re, sys
 ALLOW = {"cat","grep","egrep","fgrep","head","tail","sort","uniq","wc","tr","cut","jq",
@@ -150,10 +152,11 @@ _llm_cmd_is_local() {
       [[ "$LLM_HEALER_LLM_CMD" == *-cloud* || "$LLM_HEALER_LLM_CMD" == *:cloud* ]] && return 1
       local h="${OLLAMA_HOST:-}"
       h="${h#*://}"; h="${h%%/*}"
-      case "$h" in
-        ""|localhost|localhost:*|127.*|\[::1\]*|::1|0.0.0.0*) return 0 ;;
-        *) return 1 ;;
-      esac ;;
+      # Coincidencia del host completo (IP o nombre) con puerto opcional: un
+      # prefijo como 127.0.0.1.nip.io o 0.0.0.0.evil.example no es local.
+      [[ -z "$h" || "$h" == "::1" ]] && return 0
+      [[ "$h" =~ ^(localhost|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(:[0-9]+)?$ ]] && return 0
+      return 1 ;;
     llama-cli|llama-server|llamafile|llama.cpp) return 0 ;;
     *) return 1 ;;
   esac
