@@ -74,18 +74,21 @@ validate_privacy() {
   fi
 
   # Material de carpetas/ficheros excluidos del protocolo
-  if echo "$content" | grep -qE '(^|[^a-zA-Z0-9_-])(projects|output)/[A-Za-z0-9._-]|CLAUDE\.local\.md'; then
+  if echo "$content" | grep -qEi '(^|[^a-zA-Z0-9_-])(projects|output)/[A-Za-z0-9._-]|CLAUDE\.local\.md'; then
     violations+=("Referencia a projects/, output/ o CLAUDE.local.md")
   fi
 
   # Resto de ficheros/carpetas excluidos (community-protocol.md): profiles/users/,
   # decision-log.md, pm-config.local.md, config.local/, .env*, *.pat
-  if echo "$content" | grep -qE '(^|[^A-Za-z0-9_-])profiles/users(/|$|[^A-Za-z0-9_-])|decision-log\.md|pm-config\.local\.md|(^|[^A-Za-z0-9_-])config\.local(/|$|[^A-Za-z0-9_-])|(^|[^A-Za-z0-9_.-])\.env([^A-Za-z0-9_-]|$|\.[A-Za-z0-9_.-]+)|[A-Za-z0-9_-]*\.pat([^A-Za-z0-9_]|$)'; then
+  if echo "$content" | grep -qEi '(^|[^A-Za-z0-9_-])profiles/users(/|$|[^A-Za-z0-9_-])|decision-log\.md|pm-config\.local\.md|(^|[^A-Za-z0-9_-])config\.local(/|$|[^A-Za-z0-9_-])|(^|[^A-Za-z0-9_.-])\.env([^A-Za-z0-9_-]|$|\.[A-Za-z0-9_.-]+)|[A-Za-z0-9_-]*\.pat([^A-Za-z0-9_]|$)'; then
     violations+=("Referencia a fichero excluido (profiles/users, decision-log, pm-config.local, config.local, .env*, *.pat)")
   fi
 
   # Marcadores de nivel de confidencialidad privado (N2-N4b)
-  if echo "$content" | grep -qE '(^|[^A-Za-z0-9])N(2|3|4b?)([^A-Za-z0-9]|$)|confidencial'; then
+  # Niveles N2-N4b en mayúscula (en minúscula daría falsos positivos como «-n2»);
+  # «confidencial» sin distinguir mayúsculas.
+  if echo "$content" | grep -qE '(^|[^A-Za-z0-9])N(2|3|4b?)([^A-Za-z0-9]|$)' \
+      || echo "$content" | grep -qi 'confidencial'; then
     violations+=("Marcador de confidencialidad (N2-N4b/confidencial) detectado")
   fi
 
@@ -187,6 +190,10 @@ do_issue() {
   fi
   if ! validate_privacy "$title"; then
     log_error "Título del issue contiene datos privados."
+    exit 1
+  fi
+  if ! [[ "$labels" =~ ^[A-Za-z0-9,_\ :-]+$ ]] || ! validate_privacy "$labels"; then
+    log_error "Labels inválidas o con datos privados (solo letras, números, coma, guion, espacio)."
     exit 1
   fi
 
