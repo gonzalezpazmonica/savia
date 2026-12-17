@@ -64,7 +64,7 @@ teardown() {
   [[ "$status" -eq 2 ]]
 }
 
-@test "se258-s1: null file_path in Write tool does not crash" {
+@test "se258-s1: Write sin file_path falla cerrado (exit 2)" {
   run bash "$HOOK" <<< '{"tool_name":"Write","tool_input":{}}'
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -eq 2 ]]
 }

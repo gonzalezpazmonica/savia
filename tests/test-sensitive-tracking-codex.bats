@@ -93,3 +93,15 @@ run_hook() {
   run bash -c 'printf %s "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\".claude/external-memory/auto/x\"}}" | PATH="$2" CLAUDE_PROJECT_DIR="$1" SAVIA_HOOK_PROFILE=security bash "$1/.claude/hooks/block-sensitive-tracking.sh"' _ "$TEST_ROOT" "$no_jq"
   [ "$status" -eq 2 ]
 }
+
+@test "bloquea Write/Edit sin file_path, con null o sin tool_input (esquema incompleto)" {
+  local json
+  for json in \
+    '{"tool_name":"Write","tool_input":{}}' \
+    '{"tool_name":"Write","tool_input":{"file_path":null}}' \
+    '{"tool_name":"Edit","tool_input":{"file_path":""}}' \
+    '{"tool_name":"Write"}'; do
+    run bash -c 'printf %s "$2" | CLAUDE_PROJECT_DIR="$1" SAVIA_HOOK_PROFILE=security bash "$1/.claude/hooks/block-sensitive-tracking.sh"' _ "$TEST_ROOT" "$json"
+    [ "$status" -eq 2 ] || { echo "pasó: $json"; return 1; }
+  done
+}

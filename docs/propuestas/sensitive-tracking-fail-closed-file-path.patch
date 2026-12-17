@@ -1,0 +1,14 @@
+--- a/.claude/hooks/block-sensitive-tracking.sh	2026-12-17 04:30:59.726469006 +0100
++++ b/.claude/hooks/block-sensitive-tracking.sh	2026-12-17 04:30:59.736707125 +0100
+@@ -49,7 +49,10 @@
+   exit 0
+ fi
+ 
+-[ -z "$FILE_PATH" ] && exit 0
++if [ -z "$FILE_PATH" ]; then
++  echo "BLOQUEADO [sensitive-tracking]: evento $TOOL sin file_path; no se puede clasificar la ruta." >&2
++  exit 2
++fi
+ 
+ # Rutas relativas a la raíz del proyecto, en forma lógica (sin seguir enlaces) y física (enlaces
+ # resueltos). Fuera del proyecto no hay seguimiento que proteger.

@@ -114,8 +114,10 @@ hook() {
   done
 }
 
-@test "sin file_path el hook no bloquea" {
+@test "Write/Edit sin file_path falla cerrado; otras herramientas sin file_path pasan" {
   run bash -c "printf '%s' '{\"tool_name\":\"Write\",\"tool_input\":{}}' | bash '$SCRIPT'"
+  [ "$status" -eq 2 ]
+  run bash -c "printf '%s' '{\"tool_name\":\"Bash\",\"tool_input\":{}}' | bash '$SCRIPT'"
   [ "$status" -eq 0 ]
 }
 
