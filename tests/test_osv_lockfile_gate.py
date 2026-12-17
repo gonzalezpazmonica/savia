@@ -578,3 +578,46 @@ def test_orjson_excepcion_versionada_acotada_a_sonora():
         assert by_id[gid]["lockfiles"] == ["projects/savia-sonora/app/uv.lock"]
         assert by_id[gid]["caduca"] == osv.date(2026, 12, 18)
         assert "operadora" in by_id[gid]["motivo"] and "pickledb" in by_id[gid]["motivo"]
+
+
+# --- ratchet de identidad de paquete (revisión Codex, P2 bloqueante): ampliar versiones/paquete no pasa ---
+
+def _ratchet_ident(gitrepo, tmp_path, capsys, antes, despues):
+    _write_base(gitrepo, [{**A, **antes}])
+    _commit(gitrepo)
+    _write_base(gitrepo, [{**A, **despues}])
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    rc = ratchet_gate(gitrepo, off)
+    return rc, json.loads(capsys.readouterr().out)["gate"]["ratchet"]
+
+
+def test_ident_ratchet_ampliar_versiones_sale_en_rojo(gitrepo, tmp_path, capsys):
+    rc, r = _ratchet_ident(gitrepo, tmp_path, capsys, {}, {"version": ["9.0.0", "9.0.1"]})
+    assert rc == 1 and r["extended"] == ["GHSA-aaaa-bbbb-cccc"]
+
+
+@pytest.mark.parametrize("cambio", [{"package": "otro"}, {"ecosystem": "npm"}])
+def test_ident_ratchet_cambiar_paquete_o_ecosistema_sale_en_rojo(gitrepo, tmp_path, capsys, cambio):
+    rc, r = _ratchet_ident(gitrepo, tmp_path, capsys, {}, cambio)
+    assert rc == 1 and r["extended"] == ["GHSA-aaaa-bbbb-cccc"]
+
+
+def test_ident_ratchet_cambiar_version_por_otra_sale_en_rojo(gitrepo, tmp_path, capsys):
+    rc, r = _ratchet_ident(gitrepo, tmp_path, capsys, {}, {"version": "9.0.1"})
+    assert rc == 1 and r["extended"] == ["GHSA-aaaa-bbbb-cccc"]
+
+
+def test_ident_ratchet_encoger_versiones_no_es_ampliar(gitrepo, tmp_path, capsys):
+    rc, r = _ratchet_ident(gitrepo, tmp_path, capsys, {"version": ["9.0.0", "9.0.1"]}, {"version": "9.0.0"})
+    assert rc == 0 and r["extended"] == []
+
+
+def test_ident_ratchet_base_sin_identidad_migra_sin_alerta(gitrepo, tmp_path, capsys):
+    # la base (main) aún no tiene identidad: la excepción cubría todo; añadirla acota, no amplía
+    p = gitrepo / "docs" / "osv-baseline.json"
+    p.write_text(json.dumps({"version": 1, "exceptions": [A]}))
+    _commit(gitrepo)
+    _write_base(gitrepo, [A])
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert ratchet_gate(gitrepo, off) == 0
+    assert json.loads(capsys.readouterr().out)["gate"]["ratchet"]["extended"] == []

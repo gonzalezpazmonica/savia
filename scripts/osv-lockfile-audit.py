@@ -584,8 +584,19 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
         raise AuditError(f"ratchet: no se pudo ejecutar git: {exc}") from exc
 
 
-def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, tuple[str, list[str] | None]] | None:
-    """{id: (caduca, lockfiles|None)} de la línea base tal como está en `ref`.
+def _ident_of(e: dict) -> tuple[str, str, list[str]] | None:
+    """(ecosystem, package, versiones) tal como figura en una entrada cruda; None si la entrada no la declara."""
+    if not all(isinstance(e.get(k), str) for k in ("ecosystem", "package")):
+        return None
+    ver = e.get("version")
+    vers = [ver] if isinstance(ver, str) else ver
+    if not isinstance(vers, list) or not vers or not all(isinstance(v, str) for v in vers):
+        return None
+    return e["ecosystem"].strip(), e["package"].strip(), sorted({v.strip() for v in vers})
+
+
+def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, tuple] | None:
+    """{id: (caduca, lockfiles|None, identidad|None)} de la línea base tal como está en `ref`.
 
     Sin fichero en `ref` -> None (arranque): la PR que instala la línea base no puede compararse con
     una rama destino que aún no la tiene; tratar todo como alta bloquearía esa única PR para siempre.
@@ -606,7 +617,8 @@ def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, tuple[s
         data = json.loads(shown.stdout) if shown.returncode == 0 else None
         entries = data["exceptions"]
         return {str(e["id"]).strip(): (str(e.get("caduca", "")),
-                                       sorted(map(str, e["lockfiles"])) if isinstance(e.get("lockfiles"), list) else None)
+                                       sorted(map(str, e["lockfiles"])) if isinstance(e.get("lockfiles"), list) else None,
+                                       _ident_of(e))
                 for e in entries}
     except (ValueError, KeyError, TypeError) as exc:
         raise AuditError(f"ratchet: la línea base en {ref} es ilegible") from exc
@@ -619,13 +631,25 @@ def _scope_widened(old: list[str] | None, new: list[str] | None) -> bool:
     return new is None or not set(new) <= set(old)
 
 
-def apply_ratchet(exceptions: list[dict], base: dict[str, tuple[str, list[str] | None]] | None, ref: str) -> dict:
+def _ident_widened(old: tuple | None, e: dict) -> bool:
+    """Ampliar = otro ecosistema/paquete o versiones fuera de las ya cubiertas. Sin identidad en la base la
+    excepción cubría cualquier paquete: declararla acota. Quitarla en la nueva es imposible (load_baseline la exige)."""
+    if old is None:
+        return False
+    new = _ident_of(e)
+    if new is None:
+        return True
+    return new[:2] != old[:2] or not set(new[2]) <= set(old[2])
+
+
+def apply_ratchet(exceptions: list[dict], base: dict[str, tuple] | None, ref: str) -> dict:
     if base is None:
         return {"base": ref, "new": [], "extended": [], "bootstrap": True}
     new = sorted(e["id"] for e in exceptions if e["id"] not in base)
     extended = sorted(e["id"] for e in exceptions
                       if e["id"] in base and (e["caduca"].isoformat() > base[e["id"]][0]
-                                              or _scope_widened(base[e["id"]][1], e.get("lockfiles"))))
+                                              or _scope_widened(base[e["id"]][1], e.get("lockfiles"))
+                                              or _ident_widened(base[e["id"]][2], e)))
     return {"base": ref, "new": new, "extended": extended}
 
 
