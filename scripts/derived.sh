@@ -135,7 +135,7 @@ preflight() {  # preflight <grupo> → falla cerrado si falta git, python3 o un 
 }
 
 key() {  # key <grupo> → clave de frescura; ≠ 0 (sin clave) si falla cualquier consulta de git
-  local g specs=() f xy head tree st rc
+  local g specs=() f xy h head tree st rc
   mapfile -t specs < <(derived_pathspecs | sed 's/^:(literal)/:(exclude,literal)/')
   head=$(git -C "$ROOT" rev-parse HEAD) || { echo "derived: git rev-parse HEAD falló" >&2; return 1; }
   tree=$(git -C "$ROOT" rev-parse 'HEAD^{tree}') || { echo "derived: git rev-parse HEAD^{tree} falló" >&2; return 1; }
@@ -155,15 +155,23 @@ key() {  # key <grupo> → clave de frescura; ≠ 0 (sin clave) si falla cualqui
       xy=${f:0:2}; f=${f:3}
       [[ "$xy" == *[RC]* ]] && IFS= read -r -d '' _
       if [[ -f "$ROOT/$f" && ! -L "$ROOT/$f" ]]; then
-        printf '%s %s\n' "$(git -C "$ROOT" hash-object -- "$f")" "$f" || exit 1
+        # aud14: capturar antes de imprimir; «printf "$(cmd)" || exit» comprueba printf, no cmd.
+        h=$(git -C "$ROOT" hash-object -- "$f") || exit 1
+        printf '%s %s\n' "$h" "$f"
       fi
     done < "$st"
     for g in $(group_code "$1"); do
-      [[ -f "$ROOT/$g" ]] && { printf 'gen %s %s\n' "$(git -C "$ROOT" hash-object -- "$g")" "$g" || exit 1; }
+      if [[ -f "$ROOT/$g" ]]; then
+        h=$(git -C "$ROOT" hash-object -- "$g") || exit 1
+        printf 'gen %s %s\n' "$h" "$g"
+      fi
     done
     if [[ "$1" == scm ]]; then
       for f in $(group_required rules); do
-        [[ -f "$ROOT/$f" ]] && { printf 'in %s %s\n' "$(git -C "$ROOT" hash-object -- "$f")" "$f" || exit 1; }
+        if [[ -f "$ROOT/$f" ]]; then
+          h=$(git -C "$ROOT" hash-object -- "$f") || exit 1
+          printf 'in %s %s\n' "$h" "$f"
+        fi
       done
     fi
     exit 0
