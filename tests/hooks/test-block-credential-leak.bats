@@ -134,7 +134,7 @@ make_input() {
 # ── Edge cases ──
 
 @test "cat of PAT_FILE reference passes (not hardcoded)" {
-  run_hook "$(make_input 'cat \$HOME/.azure/devops-pat')"
+  run_hook "$(make_input 'cat \\$HOME/.azure/devops-pat')"
   [ "$status" -eq 0 ]
   [[ ! "$output" == *"BLOCK"* ]]
 }
@@ -142,7 +142,7 @@ make_input() {
 @test "empty JSON object does not crash" {
   run_hook '{}'
   [ "$status" -eq 0 ]
-  python3 -c "assert True"
+  [ -z "$output" ]
 }
 
 # JWT detection: precise (must start with eyJ on header AND payload)

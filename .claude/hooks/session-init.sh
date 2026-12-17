@@ -311,7 +311,8 @@ fi
 # para recall (sin inyectar snippets — presupuesto de contexto del banner).
 check_timeout
 if [ -x "${_si_dir}/../../scripts/learning-recall.sh" ]; then
-  LP_ACTIVE=$(grep -rl "lifecycle: active" "${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}/docs/learning-proposals/" 2>/dev/null | wc -l)
+  # grep sale con 1 si no hay coincidencias: con pipefail+ERR abortaba el arranque.
+  LP_ACTIVE=$({ grep -rl "lifecycle: active" "${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}/docs/learning-proposals/" 2>/dev/null || true; } | wc -l)
   if [ "${LP_ACTIVE:-0}" -gt 0 ]; then
     ITEMS+=("SCL: $LP_ACTIVE lección(es) active para recall")
   fi

@@ -2,13 +2,15 @@
 set -uo pipefail
 # block-pat-file-write.sh — SPEC-SE-036 Slice 3: PreToolUse hook — bloquea writes a paths PAT/token/secret
 # Hook: PreToolUse matcher Write|Edit
-# Master switch: SAVIA_PAT_BLOCK=on|off (default on — es seguridad, no opt-in)
+# Master switch: SAVIA_PAT_BLOCK=off desactiva; cualquier otro valor (o ninguno) deja el guard activo.
 # Ref: docs/rules/domain/savia-enterprise/agent-jwt-mint.md
 # Ref: CLAUDE.md Rule #1
+# aud3: rutas resueltas (enlaces y ../) antes de clasificar, excepciones por componente completo,
+# confirmación positiva de git dentro del repo y fail-closed ante entrada ilegible o jq ausente.
 
 # ── Master switch ─────────────────────────────────────────────────────────────
-SAVIA_PAT_BLOCK="${SAVIA_PAT_BLOCK:-on}"
-if [[ "$SAVIA_PAT_BLOCK" != "on" ]]; then
+# Solo el literal "off" desactiva (aud3 P2 #7): un valor inesperado no apaga la protección.
+if [[ "${SAVIA_PAT_BLOCK:-on}" == "off" ]]; then
   exit 0
 fi
 
@@ -18,7 +20,12 @@ INPUT_PATH=""
 CLI_PATH=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --path) CLI_PATH="$2"; shift 2 ;;
+    --path)
+      if [[ $# -lt 2 ]]; then
+        echo "BLOQUEADO [pat-file-write]: --path exige un valor." >&2
+        exit 2
+      fi
+      CLI_PATH="$2"; shift 2 ;;
     *) shift ;;
   esac
 done
@@ -26,17 +33,23 @@ done
 if [[ -n "$CLI_PATH" ]]; then
   INPUT_PATH="$CLI_PATH"
 else
-  # Read JSON from stdin, extract file_path
   INPUT=""
-  if INPUT=$(timeout 3 cat 2>/dev/null); then
-    :
+  if ! INPUT=$(timeout 3 cat 2>/dev/null); then
+    echo "BLOQUEADO [pat-file-write]: no se pudo leer la entrada del hook; no se puede evaluar." >&2
+    exit 2
   fi
-  if [[ -n "$INPUT" ]] && command -v jq &>/dev/null; then
-    INPUT_PATH=$(printf '%s' "$INPUT" | jq -r '
-      .tool_input.file_path //
-      .tool_input.filePath //
-      .tool_input.path //
-      empty' 2>/dev/null) || INPUT_PATH=""
+  # Entrada vacía: nada que evaluar. Entrada no vacía: o se evalúa o se bloquea (aud3 P2 #6).
+  if [[ -n "$INPUT" ]]; then
+    if ! command -v jq &>/dev/null; then
+      echo "BLOQUEADO [pat-file-write]: jq no está disponible; no se puede evaluar la entrada (instala jq)." >&2
+      exit 2
+    fi
+    if ! INPUT_PATH=$(printf '%s' "$INPUT" | jq -er '
+      (.tool_input.file_path // .tool_input.filePath // .tool_input.path // "")
+      | if type == "string" then . else error("ruta no textual") end' 2>/dev/null); then
+      echo "BLOQUEADO [pat-file-write]: entrada del hook malformada; no se puede evaluar." >&2
+      exit 2
+    fi
   fi
 fi
 
@@ -45,51 +58,65 @@ if [[ -z "$INPUT_PATH" ]]; then
   exit 0
 fi
 
-# ── Exceptions: test files and docs are always allowed ───────────────────────
+# ── Resolución de la ruta (enlaces y componentes relativos) ──────────────────
+_path="$INPUT_PATH"
+if [[ "$_path" == "~" || "$_path" == "~/"* ]]; then
+  _path="${HOME}${_path#\~}"
+fi
+if ! RESOLVED=$(realpath -m -- "$_path" 2>/dev/null) || [[ -z "$RESOLVED" ]]; then
+  echo "BLOQUEADO [pat-file-write]: no se pudo resolver la ruta '${INPUT_PATH}'." >&2
+  exit 2
+fi
+
+# Ancestro existente más cercano (git -C necesita un directorio real)
+ANC="$(dirname "$RESOLVED")"
+while [[ ! -d "$ANC" && "$ANC" != "/" ]]; do
+  ANC="$(dirname "$ANC")"
+done
+TOP=""
+if command -v git &>/dev/null; then
+  TOP="$(git -C "$ANC" rev-parse --show-toplevel 2>/dev/null || true)"
+fi
+
+# Componentes sobre los que se evalúan las excepciones: relativos al repo si está dentro;
+# la ruta resuelta completa si no.
+CLASS_PATH="$RESOLVED"
+if [[ -n "$TOP" && "$RESOLVED" == "$TOP"/* ]]; then
+  CLASS_PATH="${RESOLVED#"$TOP"/}"
+fi
+
+_has_component() {  # _has_component RUTA nombre... — componente completo, sin distinguir mayúsculas
+  local p="${1,,}" c comp; shift
+  local IFS='/'
+  for comp in $p; do
+    for c in "$@"; do
+      [[ "$comp" == "$c" ]] && return 0
+    done
+  done
+  return 1
+}
+
+# ── Exceptions: test files and docs are always allowed (por componente completo) ──
 _is_exception() {
-  local path="$1"
-  # Normalize
-  local lower
-  lower="$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')"
-  # tests/ directory — any path containing /tests/
-  case "$lower" in
-    *tests/*) return 0 ;;
-    *test-*)  return 0 ;;
-    *.bats)   return 0 ;;
-  esac
-  # docs/ directory
-  case "$lower" in
-    *docs/*) return 0 ;;
-  esac
-  # scripts/*.bats test files
-  case "$lower" in
-    */scripts/*.bats) return 0 ;;
-  esac
+  local base="${CLASS_PATH##*/}"
+  base="${base,,}"
+  _has_component "$CLASS_PATH" tests docs && return 0
+  [[ "$base" == test-* || "$base" == *.bats ]] && return 0
   return 1
 }
 
 # ── Check .gitignore ──────────────────────────────────────────────────────────
+# Dentro de un repo manda git: solo la confirmación positiva de check-ignore cuenta.
+# Fuera de un repo se aceptan directorios de credenciales conocidos (por componente completo).
 _is_gitignored() {
-  local path="$1"
-  # Use git check-ignore if available and inside a git repo
-  if command -v git &>/dev/null; then
-    if git -C "$(dirname "$path" 2>/dev/null || echo .)" check-ignore -q "$path" 2>/dev/null; then
-      return 0
-    fi
-    # Also check common gitignored patterns from workspace root
-    if git check-ignore -q "$path" 2>/dev/null; then
-      return 0
-    fi
+  if [[ -n "$TOP" ]]; then
+    git -C "$ANC" check-ignore -q -- "$RESOLVED" 2>/dev/null
+    return $?
   fi
-  # Fallback: check if path is under known gitignored dirs
-  local lower
-  lower="$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')"
-  case "$lower" in
-    */\.savia/*|~/.savia/*) return 0 ;;
-    */\.azure/*|~/.azure/*) return 0 ;;
-    */.secrets/*|*/secrets/*) return 0 ;;
-    */pm-config.local*) return 0 ;;
-  esac
+  local base="${RESOLVED##*/}"
+  base="${base,,}"
+  _has_component "$RESOLVED" .savia .azure .secrets secrets && return 0
+  [[ "$base" == pm-config.local* ]] && return 0
   return 1
 }
 
@@ -123,17 +150,17 @@ _is_sensitive_path() {
 # ── Main logic ────────────────────────────────────────────────────────────────
 
 # Exception: test/docs paths always allowed
-if _is_exception "$INPUT_PATH"; then
+if _is_exception; then
   exit 0
 fi
 
 # Exception: gitignored paths allowed (credentials live there by design)
-if _is_gitignored "$INPUT_PATH"; then
+if _is_gitignored; then
   exit 0
 fi
 
-# Check for sensitive filename patterns
-if _is_sensitive_path "$INPUT_PATH"; then
+# Check for sensitive filename patterns (ruta original y ruta resuelta)
+if _is_sensitive_path "$INPUT_PATH" || _is_sensitive_path "$RESOLVED"; then
   cat >&2 <<EOF
 BLOCK [SPEC-SE-036 Slice 3]: write to sensitive credential path rejected.
   Path  : ${INPUT_PATH}
