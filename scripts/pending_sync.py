@@ -7,6 +7,8 @@ PENDING path resolution: --pending flag > SAVIA_PENDING_PATH env > first
 */notes/PENDING.md found under the current project root.
 """
 import argparse
+import fcntl
+import hashlib
 import json
 import os
 import re
@@ -47,39 +49,19 @@ def load_existing(pending_path):
     if not pending_path.exists():
         return set(), ""
     content = pending_path.read_text(encoding="utf-8")
-    ids = set(m.group(0) for m in re.finditer(r"\[P(\d+)\.(\d+)\]", content))
+    ids = set(m.group(0).strip("[]") for m in re.finditer(r"\[?\bP\d+\.\d+\b\]?", content))
     return ids, content
 
 
 def radar_id_to_pending(radar_item):
     src = radar_item.get("source", "rdr")
     rid = radar_item.get("id", "")
-    hid = abs(hash(src + str(rid))) % 9999
+    digest = hashlib.sha256((src + "\0" + str(rid)).encode("utf-8")).hexdigest()
+    hid = int(digest[:8], 16) % 9999
     return "P9." + str(hid)
 
 
-def main():
-    ap = argparse.ArgumentParser(description="PENDING auto-sync (SPEC-X01)")
-    ap.add_argument("--radar-report", default=str(Path.home() / ".savia" / "pm-radar" / "radar-report.json"))
-    ap.add_argument("--pending", default=None)
-    ap.add_argument("--max-adds", type=int, default=10)
-    ap.add_argument("--dry-run", action="store_true")
-    args = ap.parse_args()
-
-    report_path = Path(args.radar_report)
-    pending_path = resolve_pending_path(args.pending)
-    if not report_path.exists():
-        print("radar-report.json missing: " + str(report_path), file=sys.stderr)
-        sys.exit(2)
-
-    radar = json.loads(report_path.read_text(encoding="utf-8"))
-    items = radar.get("items", [])
-    if not items:
-        print("[sync] no items", file=sys.stderr)
-        return
-    items.sort(key=lambda x: -(x.get("score") or 0))
-    hot = [i for i in items if (i.get("score") or 0) >= 60]
-
+def sync(args, pending_path, hot):
     existing_ids, existing_content = load_existing(pending_path)
     print("[sync] target: " + str(pending_path), file=sys.stderr)
     print("[sync] existing ids: " + str(len(existing_ids)), file=sys.stderr)
@@ -123,10 +105,42 @@ def main():
         block.append("")
 
     new_content = existing_content + "\n".join(block) + "\n"
-    tmp = pending_path.with_suffix(".tmp")
+    tmp = pending_path.with_name(pending_path.name + ".%d.tmp" % os.getpid())
     tmp.write_text(new_content, encoding="utf-8")
     tmp.replace(pending_path)
     print("[sync] done: +" + str(len(additions)) + " items", file=sys.stderr)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="PENDING auto-sync (SPEC-X01)")
+    ap.add_argument("--radar-report", default=str(Path.home() / ".savia" / "pm-radar" / "radar-report.json"))
+    ap.add_argument("--pending", default=None)
+    ap.add_argument("--max-adds", type=int, default=10)
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+
+    report_path = Path(args.radar_report)
+    pending_path = resolve_pending_path(args.pending)
+    if not report_path.exists():
+        print("radar-report.json missing: " + str(report_path), file=sys.stderr)
+        sys.exit(2)
+
+    radar = json.loads(report_path.read_text(encoding="utf-8"))
+    items = radar.get("items", [])
+    if not items:
+        print("[sync] no items", file=sys.stderr)
+        return
+    items.sort(key=lambda x: -(x.get("score") or 0))
+    hot = [i for i in items if (i.get("score") or 0) >= 60]
+
+    pending_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = pending_path.with_name(pending_path.name + ".lock")
+    with open(lock_path, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            sync(args, pending_path, hot)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 if __name__ == "__main__":
