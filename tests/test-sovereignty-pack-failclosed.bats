@@ -131,3 +131,22 @@ ops() {
   [ -x "$T/dest/SAVIA-USB/install.sh" ]
   [ -f "$T/dest/SAVIA-USB/bin/a" ]
 }
+
+@test "copy_to_usb: second run over the same USB with a versioned internal symlink works" {
+  mkdir -p "$T/dest" "$CACHE_DIR/workspace/real"; echo x > "$CACHE_DIR/workspace/real/f"
+  ln -s real "$CACHE_DIR/workspace/skills"
+  DEST_T="$T/dest" run ops "copy_to_usb"
+  [ "$status" -eq 0 ]
+  DEST_T="$T/dest" run ops "copy_to_usb"
+  [ "$status" -eq 0 ]
+  [ -L "$T/dest/SAVIA-USB/workspace/skills" ]
+  [ -f "$T/dest/SAVIA-USB/workspace/real/f" ]
+}
+
+@test "copy_to_usb: internal symlink pointing outside the USB is still refused" {
+  mkdir -p "$T/dest/SAVIA-USB/workspace" "$T/elsewhere"
+  ln -s "$T/elsewhere" "$T/dest/SAVIA-USB/workspace/out"
+  DEST_T="$T/dest" run ops "copy_to_usb"
+  [ "$status" -ne 0 ]
+  [ -z "$(ls -A "$T/elsewhere")" ]
+}
