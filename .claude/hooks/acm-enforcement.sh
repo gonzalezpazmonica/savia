@@ -107,11 +107,19 @@ fi
 # La ruta se normaliza respecto al workspace (./, //, .., absolutas) antes de clasificarla.
 # -s: normalización léxica sin resolver enlaces; un projects/<p> enlazado a un directorio
 # externo sigue siendo un proyecto del workspace (si no, la ruta evitaría el control).
-WS_ROOT=$(realpath -m -s -- "${CLAUDE_PROJECT_DIR:-$(pwd)}" 2>/dev/null) || exit 0
+# realpath ausente o fallido = ruta no evaluable: fallo cerrado (exit 2), nunca permitir.
+acm_norm_fail() {
+  echo "BLOQUEADO: acm-enforcement no puede normalizar la ruta (realpath ausente o fallido); no se puede evaluar." >&2
+  exit 2
+}
+command -v realpath &>/dev/null || acm_norm_fail
+WS_ROOT=$(realpath -m -s -- "${CLAUDE_PROJECT_DIR:-$(pwd)}" 2>/dev/null) || acm_norm_fail
+[[ -n "$WS_ROOT" ]] || acm_norm_fail
 REL_PATH=""
 if [[ -n "$PATH_ARG" ]]; then
-  if [[ "$PATH_ARG" == /* ]]; then ABS_PATH=$(realpath -m -s -- "$PATH_ARG" 2>/dev/null)
-  else ABS_PATH=$(realpath -m -s -- "$WS_ROOT/$PATH_ARG" 2>/dev/null); fi
+  if [[ "$PATH_ARG" == /* ]]; then ABS_PATH=$(realpath -m -s -- "$PATH_ARG" 2>/dev/null) || acm_norm_fail
+  else ABS_PATH=$(realpath -m -s -- "$WS_ROOT/$PATH_ARG" 2>/dev/null) || acm_norm_fail; fi
+  [[ -n "$ABS_PATH" ]] || acm_norm_fail
   # Fuera del workspace: no es un proyecto del workspace
   case "$ABS_PATH" in
     "$WS_ROOT"/*) REL_PATH="${ABS_PATH#"$WS_ROOT"/}" ;;

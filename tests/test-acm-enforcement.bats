@@ -402,3 +402,36 @@ teardown() {
   run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":"x"}'
   [[ "$status" -eq 2 ]]
 }
+
+# ── AUD13 revisión Codex: realpath ausente o fallido ─────────────────────
+
+@test "aud13 codex P2: missing realpath is blocked (fail closed)" {
+  export SAVIA_ACM_ENFORCE=block
+  local bindir="$TMP_DIR/norealpath"; mkdir -p "$bindir"
+  for t in bash cat dirname timeout awk sed date mkdir grep readlink printf env jq; do
+    p=$(command -v "$t") && ln -s "$p" "$bindir/$t"
+  done
+  PATH="$bindir" run "$bindir/bash" "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects/alpha"}}'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 codex P2: failing realpath is blocked (fail closed)" {
+  export SAVIA_ACM_ENFORCE=block
+  local bindir="$TMP_DIR/badrealpath"; mkdir -p "$bindir"
+  for t in bash cat dirname timeout awk sed date mkdir grep readlink printf env jq; do
+    p=$(command -v "$t") && ln -s "$p" "$bindir/$t"
+  done
+  printf '#!/bin/sh\nexit 1\n' > "$bindir/realpath"; chmod +x "$bindir/realpath"
+  PATH="$bindir" run "$bindir/bash" "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects/alpha"}}'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 codex P2: SAVIA_ACM_ENFORCE=off bypasses missing realpath" {
+  export SAVIA_ACM_ENFORCE=off
+  local bindir="$TMP_DIR/norealpath2"; mkdir -p "$bindir"
+  for t in bash cat dirname timeout awk sed date mkdir grep readlink printf env jq; do
+    p=$(command -v "$t") && ln -s "$p" "$bindir/$t"
+  done
+  PATH="$bindir" run "$bindir/bash" "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects/alpha"}}'
+  [[ "$status" -eq 0 ]]
+}
