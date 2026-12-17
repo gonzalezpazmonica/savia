@@ -26,6 +26,13 @@ Safety contract:
     outage, and it neither falls back nor counts for the circuit breaker.
   - Credentials (x-api-key, authorization, cookie...) never reach Ollama:
     only an allowlist of protocol headers is forwarded there.
+  - Local-only policy (fail-closed): a request marked N3+ (header
+    x-savia-classification: N3|N4|N4b), carrying a built-in secret pattern or
+    matching a configured "local_only.patterns" regex never reaches Anthropic.
+    It goes to Ollama only; if Ollama is down the answer is 503, not the cloud.
+    Routes without fallback (batches, files) refuse it with 403. The log keeps
+    the reason (marker/pattern name), never the content. The proxy cannot
+    classify free text semantically: unmarked prose is still cloud-first.
   - Successful responses are relayed as a stream (SSE included). Once the
     first byte is sent there is no failover; a cut stream ends with an SSE
     error event and a "stream_interrupted" entry in events.jsonl.
@@ -39,6 +46,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import socket
 import sys
 import threading
@@ -69,6 +77,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "consecutive_failures": 3,
         "cooldown_seconds": 60,
     },
+    "local_only": {
+        "header": "x-savia-classification",
+        "levels": ["N3", "N4", "N4B"],
+        "builtin_secret_patterns": True,
+        "patterns": [],
+    },
     "local_model": "gemma4:e4b",
     "log_path": "~/.savia/dual/events.jsonl",
 }
@@ -95,6 +109,46 @@ UPSTREAM_ERRORS = (
     urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError,
     http.client.HTTPException, OSError,
 )
+
+
+# Secrets are never cloud material. Built from pieces so scanners that read
+# this file do not mistake the patterns for credentials.
+SECRET_PATTERNS = {
+    "aws_key": r"AKIA[0-9A-Z]{16}",
+    "github_pat": r"gh" + r"p_[A-Za-z0-9]{36}",
+    "github_fine_pat": r"github_" + r"pat_[A-Za-z0-9_]{82,}",
+    "api_key": r"sk-(?:proj-|ant-)?[A-Za-z0-9_-]{32,}",
+    "google_api_key": r"AIza[0-9A-Za-z_-]{35}",
+    "private_key": r"-----BEG" + r"IN [A-Z ]*PRIV" + r"ATE KEY-----",
+}
+
+
+class LocalOnlyPolicy:
+    """Decides whether a request must stay on this machine. Fail-closed: an
+    unreadable pattern aborts startup instead of being ignored."""
+
+    def __init__(self, cfg: dict[str, Any]) -> None:
+        self.header = str(cfg["header"]).lower()
+        self.levels = {str(x).upper() for x in cfg["levels"]}
+        pats: dict[str, str] = {}
+        if cfg["builtin_secret_patterns"]:
+            pats.update(SECRET_PATTERNS)
+        for i, raw in enumerate(cfg["patterns"]):
+            pats[f"custom_{i}"] = str(raw)
+        try:
+            self.patterns = [(n, re.compile(r)) for n, r in pats.items()]
+        except re.error as exc:
+            raise ConfigError(f"invalid local_only pattern: {exc}") from exc
+
+    def check(self, headers: dict[str, str], body: bytes) -> str | None:
+        for k, v in headers.items():
+            if k.lower() == self.header and v.strip().upper() in self.levels:
+                return f"marker:{v.strip().upper()}"
+        text = body.decode("utf-8", errors="replace")
+        for name, rx in self.patterns:
+            if rx.search(text):
+                return f"pattern:{name}"
+        return None
 
 
 def is_loopback_host(host: str) -> bool:
@@ -146,6 +200,7 @@ class DualProxy:
             config["circuit_breaker"]["consecutive_failures"],
             config["circuit_breaker"]["cooldown_seconds"],
         )
+        self.policy = LocalOnlyPolicy(config["local_only"])
         log_path = Path(os.path.expanduser(config["log_path"]))
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self.log_path = log_path
@@ -231,8 +286,19 @@ class DualProxy:
         the caller relays the body and logs the event once delivery ends."""
         start = time.time()
         can_fallback = (method, path.split("?", 1)[0]) in FALLBACK_ROUTES
-        skip_primary = can_fallback and self.breaker.should_skip_primary()
-        fallback_reason: str | None = "circuit_open"
+        local_reason = self.policy.check(headers, body)
+        if local_reason is not None and not can_fallback:
+            return 403, {"Content-Type": "application/json"}, json.dumps({
+                "type": "error",
+                "error": {"type": "local_only_refused",
+                          "message": "N3+ request refused: this route has no local fallback",
+                          "reason": local_reason},
+            }).encode("utf-8"), {"route": "none", "status": 403,
+                                 "local_only": local_reason}
+        skip_primary = local_reason is not None or (
+            can_fallback and self.breaker.should_skip_primary())
+        fallback_reason: str | None = (
+            "local_only:" + local_reason if local_reason else "circuit_open")
 
         if not skip_primary:
             status, resp_headers, payload, err = self.forward(
@@ -404,7 +470,10 @@ def load_config(path: Path) -> dict[str, Any]:
         raise ConfigError(f"cannot read config {path}: {exc}") from exc
     if not isinstance(user, dict):
         raise ConfigError(f"config {path} must be a JSON object")
-    merged.update({k: v for k, v in user.items() if k not in ("fallback_triggers", "circuit_breaker")})
+    merged.update({k: v for k, v in user.items()
+                   if k not in ("fallback_triggers", "circuit_breaker", "local_only")})
+    if isinstance(user.get("local_only"), dict):
+        merged["local_only"].update(user["local_only"])
     if isinstance(user.get("fallback_triggers"), dict):
         merged["fallback_triggers"].update(user["fallback_triggers"])
     if isinstance(user.get("circuit_breaker"), dict):
@@ -434,7 +503,11 @@ def main() -> int:
         print(f"savia-dual: refusing to listen on {config['listen_host']!r}: "
               "only loopback hosts (127.0.0.1, ::1, localhost) are allowed", file=sys.stderr)
         return 2
-    proxy = DualProxy(config)
+    try:
+        proxy = DualProxy(config)
+    except ConfigError as exc:
+        print(f"savia-dual: {exc}", file=sys.stderr)
+        return 2
     ProxyHandler.proxy = proxy
     try:
         server = ThreadingHTTPServer((config["listen_host"], config["listen_port"]), ProxyHandler)
