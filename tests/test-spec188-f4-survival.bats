@@ -363,3 +363,33 @@ SH
   [[ "$output" != *"change no longer present"* ]]
   rm -rf "$FSR" "$shim"
 }
+
+@test "AUD13 r2 H1: excepcion real de python (codigo 1) falla cerrado, no cuenta como fix eliminado" {
+  fs_repo
+  echo repair >> "$FSR/f.txt"
+  git -C "$FSR" commit -q -am "fix: repair"
+  shim="$(mktemp -d)"
+  cat > "$shim/python3" <<'SH'
+#!/usr/bin/env bash
+for a in "$@"; do case "$a" in *subprocess*) exec /usr/bin/python3 -c 'raise RuntimeError("crash")';; esac; done
+exec /usr/bin/python3 "$@"
+SH
+  chmod +x "$shim/python3"
+  PATH="$shim:$PATH" fs_run --json --days 7
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"change no longer present"* ]]
+  rm -rf "$FSR" "$shim"
+}
+
+@test "AUD13 r2 H2: diff.dstPrefix en la config no da falso eliminado" {
+  fs_repo
+  echo repair >> "$FSR/f.txt"
+  git -C "$FSR" commit -q -am "fix: repair"
+  git -C "$FSR" config diff.dstPrefix dst/
+  git -C "$FSR" config diff.srcPrefix src/
+  fs_run --json --days 7
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"fixes_survived": 1'* ]]
+  [[ "$output" != *"change no longer present"* ]]
+  rm -rf "$FSR"
+}
