@@ -83,3 +83,50 @@ teardown() { command rm -rf "$TMP"; }
   # el escaner usa su propia lista (no una copia en un case)
   grep -q '\$HOME_GENERIC_USERS' "$ROOT/scripts/confidentiality-scan.sh"
 }
+
+# --- aud14 render-placeholder (auditoría Codex 2026-12-17) ---
+
+@test "render_unit: salto de linea en repo no inyecta directivas (P1)" {
+  run bash -c "source '$LIB'; render_unit '$TMP/u.service' \$'/opt/r\nExecStartPre=/bin/evil' ana /home/ana"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ExecStartPre=/bin/evil"* ]]
+}
+
+@test "render_unit: salto de linea en usuario o home se rechaza (P1)" {
+  run bash -c "source '$LIB'; render_unit '$TMP/u.service' /opt/r \$'ana\nExecStartPre=/bin/evil' /home/ana"
+  [ "$status" -ne 0 ]
+  run bash -c "source '$LIB'; render_unit '$TMP/u.service' /opt/r ana \$'/home/a\nX=1'"
+  [ "$status" -ne 0 ]
+}
+
+@test "render_unit: usuario con caracteres no validos se rechaza" {
+  run bash -c "source '$LIB'; render_unit '$TMP/u.service' /opt/r 'a b' /home/ana"
+  [ "$status" -ne 0 ]
+}
+
+@test "render_unit: espacios en la ruta no parten ExecStart (P2)" {
+  printf '[Service]\nExecStart=/usr/bin/python3 /home/savia/savia/x.py --a\nWorkingDirectory=/home/savia/savia\n' > "$TMP/e.service"
+  run bash -c "source '$LIB'; render_unit '$TMP/e.service' '/opt/mi repo' ana /home/ana"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'ExecStart=/usr/bin/python3 /opt/mi\srepo/x.py --a'* ]]
+  [[ "$output" == *'WorkingDirectory=/opt/mi repo'* ]]
+}
+
+@test "render_unit: % se duplica para systemd (P2)" {
+  run bash -c "source '$LIB'; render_unit '$TMP/u.service' '/opt/100%x' ana /home/ana"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WorkingDirectory=/opt/100%%x"* ]]
+}
+
+@test "render_unit: unidad sin ningun marcador falla (P2)" {
+  printf '[Service]\nExecStart=/bin/true\n' > "$TMP/n.service"
+  run bash -c "source '$LIB'; render_unit '$TMP/n.service' /opt/r ana /home/ana"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"marcador"* ]]
+}
+
+@test "render_unit: el valor no se reinterpreta como sed ni como marcador" {
+  run bash -c "source '$LIB'; render_unit '$TMP/u.service' '/opt/a\\1/home/savia' ana /home/ana"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'WorkingDirectory=/opt/a\1/home/savia'* ]]
+}
