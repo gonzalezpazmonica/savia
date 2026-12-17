@@ -36,7 +36,9 @@ set -uo pipefail
 # Reference: docs/rules/domain/subagent-fallback-mode.md
 # Reference: docs/rules/domain/provider-agnostic-env.md
 
-ROOT="${PROJECT_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+# ROOT por defecto = repo del propio helper (no depende del cwd). PROJECT_ROOT
+# y AGENTS_DIR siguen siendo el override documentado para fixtures y tests.
+ROOT="${PROJECT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 AGENTS_DIR="${AGENTS_DIR:-${ROOT}/.claude/agents}"
 ENV_SCRIPT="${ROOT}/scripts/savia-env.sh"
 
@@ -77,6 +79,14 @@ inline_prompt() {
     echo "ERROR: agent not found: $agent_file" >&2
     return 2
   fi
+  if [[ -z "$agent_name" || "$agent_name" == */* || "$agent_name" == *..* ]]; then
+    echo "ERROR: invalid agent name: $agent_name" >&2
+    return 2
+  fi
+  if [[ -L "$agent_file" ]]; then
+    echo "ERROR: symlink rejected: $agent_file" >&2
+    return 2
+  fi
   awk '
     /^---$/ { c++; next }
     c >= 2  { print }
@@ -87,6 +97,10 @@ inline_prompt() {
 # verdict aggregators) get the same shape regardless of mode.
 wrap() {
   local agent_name="$1" output_file="$2"
+  if [[ -L "$output_file" ]]; then
+    echo "ERROR: symlink rejected: $output_file" >&2
+    return 2
+  fi
   if [[ ! -f "$output_file" ]]; then
     echo "ERROR: output file not found: $output_file" >&2
     return 2
