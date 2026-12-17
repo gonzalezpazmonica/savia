@@ -177,9 +177,12 @@ HIGH_SEV=',"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S
   run python3 -I -c '
 import json, sys
 ids = {l.strip() for l in open(sys.argv[2]) if l.strip() and not l.startswith("#")}
-lista = [e["id"] for e in json.load(open(sys.argv[1]))["exceptions"]]
+exc = json.load(open(sys.argv[1]))["exceptions"]
+lista = [e["id"] for e in exc]
 base = set(lista)
-ajenos = sorted(base - ids)
+# Avisos publicados después del 2026-11-28 (p. ej. orjson, #1810) no pueden estar en la foto:
+# se admiten solo con alcance por lockfile y caducidad (nunca una excepción global sin fecha).
+ajenos = sorted(e["id"] for e in exc if e["id"] not in ids and not (e.get("lockfiles") and e.get("caduca")))
 print(len(ids), len(lista), "ajenos:", ajenos[:5])
 sys.exit(1 if len(ids) != 143 or ajenos or len(lista) != len(base) or not lista else 0)' \
     "$ROOT/docs/security/osv-baseline.json" "$ROOT/tests/fixtures/se466-osv-bloqueantes-20261128.txt"
