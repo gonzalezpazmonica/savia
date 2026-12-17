@@ -12,52 +12,7 @@ PROPOSALS="${ROOT}/output/egress-proposals.md"
 ACTION="${1:-}"; DOMAIN="${2:-}"; EXTRA="${3:-}"
 
 [[ "${SAVIA_EGRESS_GATE:-on}" == "off" ]] && exit 0
-mkdir -p "$(dirname "$EGRESS_LOG")" "$(dirname "$ALLOWLIST")"
-
-ensure_allowlist() {
-  if [[ ! -f "$ALLOWLIST" ]]; then
-    mkdir -p "$(dirname "$ALLOWLIST")"
-    cat > "$ALLOWLIST" << 'YAML'
-# egress.yaml — Egress allowlist (SE-273 S3)
-# deny-by-default. Operator edits this file to add domains.
-# Savia proposes additions via: bash scripts/egress-gate.sh propose <domain> <reason>
-domains:
-  - domain: github.com
-    protocols: [https]
-    purpose: "Code hosting, PRs"
-    added_by: operator
-  - domain: api.github.com
-    protocols: [https]
-    purpose: "GitHub API"
-    added_by: operator
-  - domain: raw.githubusercontent.com
-    protocols: [https]
-    purpose: "Raw content"
-    added_by: operator
-  - domain: registry.npmjs.org
-    protocols: [https]
-    purpose: "npm registry"
-    added_by: operator
-  - domain: pypi.org
-    protocols: [https]
-    purpose: "PyPI"
-    added_by: operator
-  - domain: dev.azure.com
-    protocols: [https]
-    purpose: "Azure DevOps"
-    added_by: operator
-  - domain: localhost
-    protocols: [http, https]
-    purpose: "Local dev"
-    added_by: operator
-  - domain: 127.0.0.1
-    protocols: [http, https]
-    purpose: "Loopback"
-    added_by: operator
-isolated_by_default: false
-YAML
-  fi
-}
+mkdir -p "$(dirname "$EGRESS_LOG")"
 
 # Solo nombres de host o IPv4 literales; cualquier otra cosa se deniega antes de
 # tocar el allowlist (hueco G3: el dominio llegaba interpolado en código Python).
@@ -73,7 +28,6 @@ do_check() {
     echo "DENIED: dominio o protocolo con formato no válido" >&2
     return 1
   fi
-  ensure_allowlist
   local rc=0
   python3 - "$ALLOWLIST" "$domain" "$protocol" <<'PYEOF' 2>/dev/null || rc=$?
 import sys
@@ -127,7 +81,6 @@ do_propose() {
 }
 
 do_status() {
-  ensure_allowlist
   echo "=== Egress Gate (SE-273 S3) ==="
   echo "Allowlist: $ALLOWLIST"
   local count

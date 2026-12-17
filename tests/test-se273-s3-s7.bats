@@ -11,6 +11,8 @@ setup() {
   export PROJECT_ROOT="$TMPDIR/root"
   mkdir -p "$PROJECT_ROOT/output"
   ln -s "$REPO_ROOT/config" "$PROJECT_ROOT/config"
+  mkdir -p "$PROJECT_ROOT/engagements/default"
+  printf "domains:\n  - domain: github.com\n    protocols: [https]\n" > "$PROJECT_ROOT/engagements/default/egress.yaml"
 }
 
 teardown() {
