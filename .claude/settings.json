@@ -1276,11 +1276,7 @@
     "defaultMode": "auto",
     "deny": [
       "Edit(~/.savia/preferences.yaml)",
-      "Edit(//**/.savia/preferences.yaml)",
-      "Write(~/.savia/preferences.yaml)",
-      "Write(//**/.savia/preferences.yaml)",
-      "MultiEdit(~/.savia/preferences.yaml)",
-      "MultiEdit(//**/.savia/preferences.yaml)"
+      "Edit(//**/.savia/preferences.yaml)"
     ]
   },
   "env": {
