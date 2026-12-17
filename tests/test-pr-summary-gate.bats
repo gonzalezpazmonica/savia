@@ -98,21 +98,21 @@ run_timed() {
   [ "$status" -ne 0 ]
 }
 
-@test "boundary: hung proxy is bounded by PR_SUMMARY_LLM_TIMEOUT and fails open" {
+@test "boundary: hung proxy is bounded by PR_SUMMARY_LLM_TIMEOUT and fails closed" {
   export ANTHROPIC_BASE_URL="http://127.0.0.1:$(start_mock blackhole)"
   export PR_SUMMARY_LLM_TIMEOUT=2
   run_timed
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"no respondio"* ]]
   # Antes: 90 s fijos.
   [ "$ELAPSED_MS" -lt 5000 ]
 }
 
-@test "boundary: closed proxy port fails open fast (<3s)" {
+@test "boundary: closed proxy port fails closed fast (<3s)" {
   export ANTHROPIC_BASE_URL="http://127.0.0.1:$(closed_port)"
   run_timed
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"ADVERTENCIA"* ]]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOQUEADO"* ]]
   [ "$ELAPSED_MS" -lt 3000 ]
 }
 
@@ -121,8 +121,8 @@ run_timed() {
   local v
   for v in abc 0 -5 '1;id'; do
     PR_SUMMARY_LLM_TIMEOUT="$v" run bash "$SCRIPT"
-    [ "$status" -eq 0 ]
-    [[ "$output" == *"ADVERTENCIA"* ]]
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"BLOQUEADO"* ]]
     [[ "$output" != *"uid="* ]]
   done
 }
@@ -155,10 +155,10 @@ run_timed() {
   [ "$status" -eq 0 ]
 }
 
-@test "edge: unparseable LLM answer fails open with warning" {
+@test "edge: unparseable LLM answer fails closed" {
   export MOCK_BODY='not json at all'
   export ANTHROPIC_BASE_URL="http://127.0.0.1:$(start_mock ok)"
   run bash "$SCRIPT"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
   [[ "$output" == *"no parseable"* ]]
 }

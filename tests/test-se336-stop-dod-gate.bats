@@ -181,7 +181,9 @@ with open(f, "w") as fh:
     fh.write(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}})+"\n")
     fh.write(json.dumps({"type":"user","message":{"content":[{"type":"text","text":"nuevo turno"}]}})+"\n")
     for t in tools:
-        fh.write(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":t,"input":{}}]}})+"\n")
+        # Bash lleva una orden de comprobación real (git status): DOD-004 exige una verificación pertinente.
+        inp = {"command":"git status"} if t == "Bash" else {}
+        fh.write(json.dumps({"type":"assistant","message":{"content":[{"type":"tool_use","name":t,"input":inp}]}})+"\n")
         fh.write(json.dumps({"type":"user","message":{"content":[{"type":"tool_result","content":"ok"}]}})+"\n")
     fh.write(json.dumps({"type":"assistant","message":{"content":[{"type":"text","text":text}]}})+"\n")
 PYEOF
