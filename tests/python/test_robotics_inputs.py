@@ -32,6 +32,12 @@ class PinoutInvalid(unittest.TestCase):
             self.assertIn("servo", out)
             self.assertIn("led", out)
 
+    def test_3v3_en_no_es_alimentacion_compartible(self):
+        # En la Pico 3V3_EN es la entrada de habilitación del regulador, no un rail.
+        with self.assertRaises(ValueError):
+            generate_pinout("rpi-pico", [{"pin": "3V3_EN", "device": "a"},
+                                         {"pin": "3V3_EN", "device": "b"}])
+
     def test_senal_duplicada_sigue_rechazada(self):
         with self.assertRaises(ValueError):
             generate_pinout("esp32", [{"pin": "G4", "device": "a"},

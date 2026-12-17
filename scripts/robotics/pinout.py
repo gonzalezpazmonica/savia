@@ -47,7 +47,7 @@ RPI_PICO = {
 }
 
 # Pines de alimentación/masa: admiten varios dispositivos por diseño.
-POWER_PINS = {"GND", "3V3", "5V", "VIN", "VBUS", "VSYS", "IOREF", "3V3_EN"}
+POWER_PINS = {"GND", "3V3", "5V", "VIN", "VBUS", "VSYS", "IOREF"}
 
 BOARDS = {
     "esp32": ESP32_DEVKIT_V1,
