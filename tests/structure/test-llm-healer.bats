@@ -319,3 +319,26 @@ for l in open(sys.argv[1]): json.loads(l)' "$LLM_HEALER_STATS_FILE"
   run bash "$SCRIPT" run --query hola --runner 'LC_ALL=C sort'
   [ "$status" -eq 0 ]
 }
+
+@test "aud13 r3 P2-1: [[, test y printf no evaluan la salida del modelo como aritmetica" {
+  local r i=0
+  for r in 'read l; [[ $l -eq 1 ]]' 'read l; [[ l -eq 1 ]]' 'read l; test -v "$l"' \
+           'read l; [[ -v $l ]]' 'read l; printf -v "$l" x' 'read l; [ -v "$l" ]' \
+           'read l; [[ $l -lt 1 ]]'; do
+    i=$((i+1))
+    POC="$TMP/poc4-$i"
+    LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="printf 'a[\$(mkdir $POC)]'" \
+      run bash "$SCRIPT" run --query 'exit 1' --runner "$r"
+    [ ! -e "$POC" ] || { echo "ejecutado con runner: $r"; false; }
+    [ "$status" -ne 0 ] || { echo "rc=0 con runner: $r"; false; }
+  done
+}
+
+@test "aud13 r3 P2-1: [[ con == y [ con -eq sobre datos siguen permitidos" {
+  LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="echo recovered" \
+    run bash "$SCRIPT" run --query bad --runner 'read l; [[ $l == recovered ]] && echo OK || (echo err >&2; exit 1)'
+  [ "$status" -eq 0 ]
+  LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="echo recovered" \
+    run bash "$SCRIPT" run --query bad --runner 'read l; test "$l" = recovered && echo OK || (echo err >&2; exit 1)'
+  [ "$status" -eq 0 ]
+}
