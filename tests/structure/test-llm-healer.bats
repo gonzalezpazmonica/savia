@@ -228,3 +228,17 @@ teardown() { rm -rf "$TMP"; }
     [ "$status" -eq 2 ] || { echo "no rechazado: $r (rc=$status)"; return 1; }
   done
 }
+
+# ── AUD-14 P1 (ronda 3): test/[/[[ con -v|-R evalúan subíndices con $(…) ───
+# Mide el EFECTO (marcador creado), no solo el rc=2: la ronda 2 solo medía el rc.
+@test "aud14 r3: test/[/[[ con -v y -R no ejecutan sustituciones del texto del LLM" {
+  local r flag
+  for flag in -v -R; do
+    for r in "read l; [ $flag \"\$l\" ]" "read l; [[ $flag \$l ]]" "read l; test $flag \"\$l\""; do
+      LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="printf \"a[\\\$(touch $TMP/marcador)]\"" \
+        run bash "$SCRIPT" run --query "false" --runner "$r"
+      [ ! -e "$TMP/marcador" ] || { echo "EJECUTADO: $r"; return 1; }
+      [ "$status" -eq 2 ] || { echo "no rechazado: $r (rc=$status)"; return 1; }
+    done
+  done
+}
