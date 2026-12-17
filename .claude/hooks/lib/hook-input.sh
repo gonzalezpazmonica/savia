@@ -15,6 +15,12 @@ hook_extract_command() {
   local trimmed="${input#"${input%%[![:space:]]*}"}"
   if command -v jq &>/dev/null; then
     if HOOK_COMMAND=$(jq -r '.tool_input.command // empty' <<<"$input" 2>/dev/null); then
+      # Bash sin command string (ausente, null, número…) no es evaluable: fallo cerrado, no «sin comando».
+      if jq -e '.tool_name == "Bash" and ((.tool_input.command | type) != "string")' <<<"$input" >/dev/null 2>&1; then
+        HOOK_COMMAND=""
+        echo "BLOQUEADO: Bash sin tool_input.command de tipo texto; no se puede evaluar." >&2
+        return 2
+      fi
       return 0
     fi
     HOOK_COMMAND=""
@@ -34,6 +40,10 @@ hook_extract_command() {
   if [[ -z "$raw" ]]; then
     if [[ "$input" == *'"command"'* ]]; then
       echo "BLOQUEADO: sin jq no se puede evaluar el comando (instala jq)." >&2
+      return 2
+    fi
+    if grep -qE '"tool_name"[[:space:]]*:[[:space:]]*"Bash"' <<<"$input"; then
+      echo "BLOQUEADO: Bash sin tool_input.command evaluable (instala jq)." >&2
       return 2
     fi
     return 0
