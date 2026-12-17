@@ -85,12 +85,14 @@ ado_confirm_token() {
 ado_approval_consume() {  # <dir> <id> <op>
   local ssl; ssl="$(_ado_bin openssl)" || return 1
   _ado_py - "$1" "$2" "$3" "${ADO_APPROVAL_TTL:-900}" "$(ado_approver_dir)/pub.pem" "$ssl" <<'PY'
-import os, subprocess, sys, tempfile, time
+import os, stat, subprocess, sys, tempfile, time
 d, ident, op, ttl, pub, ssl = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5], sys.argv[6]
 pend, sig = f"{d}/pending-{ident}", f"{d}/ok-{ident}.sig"
 ok = False
 try:
-    if os.path.isfile(sig) and os.path.isfile(pend) and os.path.isfile(pub):
+    def regular(p):  # lstat: un enlace simbólico no cuenta como fichero del aprobador
+        return stat.S_ISREG(os.lstat(p).st_mode)
+    if regular(sig) and regular(pend) and regular(pub):
         fresh = time.time() - os.stat(sig).st_mtime <= ttl
         lines = open(pend, encoding="utf-8").read().split("\n")
         if fresh and lines[0] == op and len(lines) >= 2 and lines[1]:
@@ -103,6 +105,8 @@ try:
                 ok = r.returncode == 0
             finally:
                 os.unlink(msg)
+except OSError:
+    ok = False
 finally:
     for p in (sig, pend):
         try: os.unlink(p)

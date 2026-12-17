@@ -525,6 +525,19 @@ C
   ! grep -q 'work-item update' "$W/az.args"
 }
 
+@test "verificación: un pub.pem que es un enlace simbólico no se acepta aunque la firma sea válida (Codex P1)" {
+  setup_approver
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  tok="$(pending_id)"
+  run approve_pty "$tok" "$PP"; [ "$status" -eq 0 ]
+  # Misma clave pública, pero detrás de un enlace: la ruta ya no es un fichero regular del aprobador.
+  mv "$W/approver/pub.pem" "$W/elsewhere.pem"; ln -s "$W/elsewhere.pem" "$W/approver/pub.pem"
+  : > "$W/az.args"
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
 @test "init: LD_PRELOAD que falsea HUMANO en el intérprete no abre la puerta (Codex r4 P1)" {
   command -v gcc >/dev/null || skip "sin compilador"   # motivo de entorno; el test estructural cubre sin gcc
   local d="$BATS_TEST_TMPDIR/ld"; mkdir -p "$d"
