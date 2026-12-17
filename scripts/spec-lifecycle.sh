@@ -129,7 +129,9 @@ verify_approval() {
   local PATH="/usr/bin:/bin"
   local spec="$1" id="$2" sig="$3" signers msg principal sha
   [[ -f "$sig" && "$id" =~ ^[A-Za-z0-9-]+$ ]] || return 1
+  # Se llama dentro de $(...): el trap EXIT del padre no ve la variable; limpiar aquí.
   _APPROVAL_TMP="$(mktemp -d)" || return 1
+  trap 'cleanup_approval' RETURN
   signers="$_APPROVAL_TMP/signers"
   git -C "$PROJECT_ROOT" cat-file blob "refs/remotes/origin/main:$SIGNERS_REL" > "$signers" 2>/dev/null || return 1
   sha="$(sha256sum "$spec" | cut -d' ' -f1)"
@@ -306,8 +308,9 @@ fi
 # La ruta canónica (resolviendo symlinks intermedios) debe quedar dentro de propuestas.
 SPEC_REAL="$(realpath -e -- "$SPEC" 2>/dev/null)" || { echo "ERROR: cannot resolve spec path: $SPEC" >&2; exit 1; }
 PROP_REAL="$(realpath -e -- "$PROPUESTAS_DIR" 2>/dev/null)" || { echo "ERROR: propuestas dir not found: $PROPUESTAS_DIR" >&2; exit 1; }
-if [[ "$SPEC_REAL" != "$PROP_REAL"/* ]]; then
-  echo "ERROR: spec resolves outside propuestas dir ($SPEC_REAL)" >&2
+SPECS_REAL="$(realpath -e -- "$(dirname "$PROP_REAL")/specs" 2>/dev/null || true)"
+if [[ "$SPEC_REAL" != "$PROP_REAL"/* && ( -z "$SPECS_REAL" || "$SPEC_REAL" != "$SPECS_REAL"/* ) ]]; then
+  echo "ERROR: spec resolves outside propuestas and specs dirs ($SPEC_REAL)" >&2
   exit 1
 fi
 

@@ -18,7 +18,7 @@ sign_approval() {
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/spec-lifecycle.sh"
-  TMPDIR_SL="$(mktemp -d)"
+  TMPDIR_SL="$(mktemp -d "$BATS_TEST_TMPDIR/sl.XXXXXX")"
 
   # Isolate writes: override PROPUESTAS_DIR and LOG.md so tests don't
   # touch the real docs/propuestas/LOG.md.
@@ -35,7 +35,7 @@ priority: P2
 # Test spec body
 EOF
   export TMPDIR_SL
-  KEYDIR="$(mktemp -d)"
+  KEYDIR="$(mktemp -d "$BATS_TEST_TMPDIR/key.XXXXXX")"
   ssh-keygen -q -t ed25519 -N "" -f "$KEYDIR/k" >/dev/null
   printf 'operadora namespaces="savia-spec-approval" %s\n' "$(cut -d' ' -f1,2 "$KEYDIR/k.pub")" > "$KEYDIR/signers"
   # Copia del script en un repo temporal cuyo origin/main contiene los firmantes de prueba.
