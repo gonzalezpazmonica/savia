@@ -4,10 +4,12 @@ set -uo pipefail
 # Ref: docs/rules/domain/pr-natural-language-summary.md
 # Hook type: command (PreToolUse, matcher: Bash(gh pr create*))
 # Exits: 0 = ok (o skip), 2 = blocked
-# Red acotada: conexion <= 3s (un proxy inexistente o caido no bloquea) y
-# respuesta <= PR_SUMMARY_LLM_TIMEOUT (90s por defecto, entero 1-90: sin datos
-# de latencia del proxy no se acorta el plazo del modelo). Si el proxy no contesta a tiempo, el gate se omite con
-# ADVERTENCIA (fail-open); las comprobaciones locales 1-3 siempre bloquean.
+# Red acotada: conexion <= 3s y respuesta <= PR_SUMMARY_LLM_TIMEOUT (90s por
+# defecto, entero 1-90: sin datos de latencia del proxy no se acorta el plazo del
+# modelo). FALLO CERRADO (aud14-stop-gates): sin curl, sin conexion, sin respuesta,
+# respuesta no parseable o "ok" no booleano, el gate BLOQUEA (exit 2): sin revision
+# LLM valida no hay evidencia de que el resumen sea adecuado. Tambien bloquea una
+# seccion narrativa vacia. Reintenta cuando el proxy vuelva a responder.
 
 source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
 export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
@@ -73,18 +75,25 @@ fi
 
 # ── 4. Revision LLM via proxy ─────────────────────────────────────────────
 if ! command -v curl &>/dev/null; then
-  echo "ADVERTENCIA: curl no disponible — revision LLM omitida." >&2
-  exit 0
+  echo "BLOQUEADO: curl no disponible — no se puede hacer la revision LLM del resumen." >&2
+  echo "  Instala curl y vuelve a ejecutar gh pr create." >&2
+  exit 2
 fi
 
-# Extraer solo la seccion narrativa (hasta el proximo heading o EOF)
+# Extraer solo la seccion narrativa (hasta el proximo heading o EOF). Sin seccion
+# (heading sin texto debajo) la salida es vacia y el gate bloquea.
 SECTION=$(python3 -c "
 import sys, re
 text = open(sys.argv[1]).read()
 m = re.search(r'##\s*Qu[^\n]+\n(.*?)(?=\n##|\Z)', text, re.DOTALL)
-section = m.group(1).strip()[:600] if m else text[:600]
-print(section)
-" "$SUMMARY_FILE" 2>/dev/null || head -c 600 "$SUMMARY_FILE")
+print(m.group(1).strip()[:600] if m else '')
+" "$SUMMARY_FILE" 2>/dev/null)
+
+if [[ -z "${SECTION//[[:space:]]/}" ]]; then
+  echo "BLOQUEADO: la seccion narrativa de .pr-summary.md esta vacia." >&2
+  printf "  Escribe el parrafo bajo '## Qu\u00e9 hace este PR (en lenguaje no t\u00e9cnico)'.\n" >&2
+  exit 2
+fi
 
 # Construir payload — prompt compacto para reducir thinking en modelos locales.
 # La seccion viaja por entorno: un fichero fijo en /tmp lo compartian (y se
@@ -114,8 +123,8 @@ INNERPY
 )
 
 if [[ -z "$PAYLOAD" ]]; then
-  echo "ADVERTENCIA: no se pudo construir payload LLM — gate omitido." >&2
-  exit 0
+  echo "BLOQUEADO: no se pudo construir el payload LLM — sin revision no hay resumen valido." >&2
+  exit 2
 fi
 
 LLM_RESPONSE=$(curl -s --connect-timeout 3 --max-time "$LLM_TIMEOUT" \
@@ -128,11 +137,12 @@ CURL_RC=$?
 
 if [[ -z "$LLM_RESPONSE" ]]; then
   case "$CURL_RC" in
-    28) echo "ADVERTENCIA: proxy LLM no respondio en ${LLM_TIMEOUT}s — gate omitido." >&2 ;;
-    7)  echo "ADVERTENCIA: proxy LLM no accesible (${PROXY_URL}, conexion rechazada) — gate omitido." >&2 ;;
-    *)  echo "ADVERTENCIA: proxy LLM no respondio (curl ${CURL_RC}) — gate omitido." >&2 ;;
+    28) echo "BLOQUEADO: proxy LLM no respondio en ${LLM_TIMEOUT}s — resumen sin revisar." >&2 ;;
+    7)  echo "BLOQUEADO: proxy LLM no accesible (${PROXY_URL}, conexion rechazada) — resumen sin revisar." >&2 ;;
+    *)  echo "BLOQUEADO: proxy LLM no respondio (curl ${CURL_RC}) — resumen sin revisar." >&2 ;;
   esac
-  exit 0
+  echo "  Reintenta cuando el proxy responda." >&2
+  exit 2
 fi
 
 # Extraer bloque text (puede haber bloque thinking previo en modelos locales)
@@ -153,15 +163,17 @@ except Exception:
 " <<< "$LLM_RESPONSE" 2>/dev/null || true)
 
 if [[ -z "$JSON_BLOCK" ]]; then
-  echo "ADVERTENCIA: respuesta LLM no parseable — gate omitido." >&2
-  exit 0
+  echo "BLOQUEADO: respuesta LLM no parseable — resumen sin revisar." >&2
+  exit 2
 fi
 
 OK=$(python3 -c "
 import sys, json
 try:
     d = json.loads(sys.argv[1])
-    print('true' if d.get('ok') else 'false')
+    ok = d.get('ok')
+    # Solo booleanos reales: la cadena \"false\" o un 1 no son un veredicto.
+    print('true' if ok is True else 'false' if ok is False else 'unknown')
 except Exception:
     print('unknown')
 " "$JSON_BLOCK" 2>/dev/null || echo "unknown")
@@ -187,6 +199,6 @@ elif [[ "$OK" == "false" ]]; then
   echo "  y vuelve a ejecutar gh pr create." >&2
   exit 2
 else
-  echo "ADVERTENCIA: resultado LLM ambiguo — gate omitido." >&2
-  exit 0
+  echo "BLOQUEADO: resultado LLM ambiguo (sin «ok» booleano) — resumen sin revisar." >&2
+  exit 2
 fi

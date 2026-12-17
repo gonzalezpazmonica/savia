@@ -141,20 +141,89 @@ printf '%s' "$NORMALIZED" | grep -qE "$STATUS_RE" && HIT_STATUS=1
 printf '%s' "$NORMALIZED" | grep -E "$PROSE_Q_WORDS" | grep -qE "$PROSE_Q_RE" && HIT_PROSE=1
 if [[ -n "$HIT_STATUS$HIT_PROSE" ]]; then
   # Herramientas usadas en el turno actual (desde el último mensaje de texto del usuario).
+  # Imprime los nombres de herramienta y, si alguna fue una comprobación pertinente Y exitosa del
+  # estado (aud14: antes bastaba cualquier herramienta, p. ej. `echo`), el marcador __VERIFIED__.
   TURN_TOOLS=$(python3 - "$TRANSCRIPT" <<'PYEOF' 2>/dev/null || true
-import json, sys
-tools = []
+import json, os, re, shlex, sys
+
+READERS = {"Read", "Grep", "Glob", "ListAgents", "TaskOutput"}
+# Órdenes que leen el estado de la fuente (git, PR, ficheros, procesos, checks). Excluye echo, true,
+# printf, sleep, `:` y similares, que no comprueban nada.
+VERIFIERS = {"git", "gh", "ls", "cat", "stat", "test", "[", "pgrep", "ps", "systemctl", "journalctl",
+             "tail", "head", "grep", "rg", "wc", "find", "bats", "jq", "diff", "readlink", "du", "df",
+             "sha256sum", "md5sum", "tmux", "pytest", "shellcheck"}
+WRAPPERS = {"time", "command", "sudo", "env", "nohup", "exec"}
+PUNCT = ";&|()\n"
+
+def verifying_command(cmd):
+    if not isinstance(cmd, str) or not cmd.strip():
+        return False
+    try:
+        lx = shlex.shlex(cmd, posix=True, punctuation_chars=PUNCT)
+        lx.whitespace_split = True
+        lx.whitespace = " \t\r"
+        toks = list(lx)
+    except ValueError:
+        return False
+    seg, segs = [], []
+    for t in toks:
+        if t and all(ch in PUNCT for ch in t):
+            segs.append(seg); seg = []
+        else:
+            seg.append(t)
+    segs.append(seg)
+    for s in segs:
+        i = 0
+        while i < len(s) and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", s[i]) or s[i] in WRAPPERS):
+            i += 1
+        if i >= len(s):
+            continue
+        first = os.path.basename(s[i])
+        if first in VERIFIERS:
+            return True
+        if first in ("bash", "sh") and any(a.endswith(".sh") for a in s[i + 1:]):
+            return True
+    return False
+
+turn = []
 for line in reversed(open(sys.argv[1], encoding="utf-8").read().splitlines()):
     try: e = json.loads(line)
     except Exception: continue
     c = (e.get("message") or {}).get("content")
-    if e.get("type") == "user":
-        if isinstance(c, str) or any(isinstance(b, dict) and b.get("type") == "text" for b in (c or [])):
-            break
+    if e.get("type") == "user" and (isinstance(c, str) or any(isinstance(b, dict) and b.get("type") == "text" for b in (c or []))):
+        break
+    turn.append(e)
+turn.reverse()
+
+uses, order = {}, []
+for e in turn:
+    c = (e.get("message") or {}).get("content")
+    if not isinstance(c, list):
         continue
-    if e.get("type") == "assistant" and isinstance(c, list):
-        tools += [b.get("name", "") for b in c if isinstance(b, dict) and b.get("type") == "tool_use"]
-print(" ".join(tools))
+    for b in c:
+        if not isinstance(b, dict):
+            continue
+        if e.get("type") == "assistant" and b.get("type") == "tool_use":
+            u = {"name": b.get("name", ""), "input": b.get("input") or {}, "ok": None}
+            uses[b.get("id") or f"_{len(order)}"] = u
+            order.append(u)
+        elif e.get("type") == "user" and b.get("type") == "tool_result":
+            u = uses.get(b.get("tool_use_id"))
+            if u is None:
+                u = next((x for x in order if x["ok"] is None), None)
+            if u is not None:
+                u["ok"] = not b.get("is_error")
+
+verified = False
+for u in order:
+    if u["ok"] is not True:
+        continue
+    if u["name"] in READERS:
+        verified = True
+    elif u["name"] == "Bash" and verifying_command((u["input"] or {}).get("command")):
+        verified = True
+names = [u["name"] for u in order]
+print(" ".join(names + (["__VERIFIED__"] if verified else [])))
 PYEOF
 )
   TURN_KEY=$(printf '%s' "$LAST_TEXT" | sha256sum | cut -c1-16)
@@ -163,9 +232,9 @@ PYEOF
   if [[ -n "$HIT_PROSE" && " $TURN_TOOLS " != *" AskUserQuestion "* ]]; then
     log_event "DOD-005" "block" "decision question in prose without AskUserQuestion"
     REASON="DoD Gate [DOD-005] (CRIT-038): planteas una decisión o confirmación como pregunta en prosa. Toda decisión de la operadora va con AskUserQuestion (opciones, consecuencias y recomendación). Sustituye la pregunta en prosa por una pregunta interactiva."
-  elif [[ -n "$HIT_STATUS" && -z "${TURN_TOOLS// /}" ]]; then
+  elif [[ -n "$HIT_STATUS" && " $TURN_TOOLS " != *" __VERIFIED__ "* ]]; then
     log_event "DOD-004" "block" "status claim without verification in turn"
-    REASON="DoD Gate [DOD-004] (CRIT-034): afirmas estado («en marcha», «listo», «esperando», «te aviso…») sin ninguna comprobación en este turno. Verifica la fuente ahora (git y ficheros, estado y SHA del PR, checks del SHA exacto, marca de fin del agente) y reformula con lo comprobado, o elimina la afirmación."
+    REASON="DoD Gate [DOD-004] (CRIT-034): afirmas estado («en marcha», «listo», «esperando», «te aviso…») sin una comprobación pertinente y exitosa en este turno (una herramienta cualquiera, como echo, o una comprobación fallida no cuentan). Verifica la fuente ahora (git y ficheros, estado y SHA del PR, checks del SHA exacto, marca de fin del agente) y reformula con lo comprobado, o elimina la afirmación."
   fi
   if [[ -n "$REASON" && "$STATUS_MODE" == "block" && ! -f "$TURN_COUNTER" ]]; then
     echo 1 > "$TURN_COUNTER" 2>/dev/null || true
