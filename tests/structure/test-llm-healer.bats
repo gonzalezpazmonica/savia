@@ -298,3 +298,24 @@ for l in open(sys.argv[1]): json.loads(l)' "$LLM_HEALER_STATS_FILE"
   run bash "$SCRIPT" run --query hola --runner "bash -c 'cat' 2>/dev/null"
   [ "$status" -eq 0 ]
 }
+
+# ── Revisión r3 (aud13): asignaciones de prefijo, subindices aritmeticos, sort -o ──
+
+@test "aud13 r3 P1-1: asignacion de prefijo (BASH_ENV, ENV...) no ejecuta la salida del modelo" {
+  local r i=0
+  for r in 'BASH_ENV=/dev/stdin bash -c cat' 'BASH_ENV=/dev/stdin bash -c true' 'ENV=/dev/stdin sh -c cat' \
+           'SHELLOPTS=xtrace bash -c cat' 'X=1 bash -c cat' 'BASH_ENV=/dev/stdin; bash -c cat' \
+           'BASH_ENV=/dev/stdin cat' 'timeout 5 env BASH_ENV=/dev/stdin bash -c cat'; do
+    i=$((i+1))
+    POC="$TMP/poc3-$i"
+    LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="printf 'mkdir $POC'" \
+      run bash "$SCRIPT" run --query 'exit 1' --runner "$r"
+    [ ! -e "$POC" ] || { echo "ejecutado con runner: $r"; false; }
+    [ "$status" -ne 0 ] || { echo "rc=0 con runner: $r"; false; }
+  done
+}
+
+@test "aud13 r3 P1-1: asignacion inocua delante de una orden de datos sigue permitida" {
+  run bash "$SCRIPT" run --query hola --runner 'LC_ALL=C sort'
+  [ "$status" -eq 0 ]
+}
