@@ -71,7 +71,53 @@ def main():
 
 
 BASE = "pro" + "jects"
-CLASE = re.compile(r"\[([^\]])[^\]]*\]")
+
+
+def literal(pat):
+    """Ruta concreta que casa con un patrón de gitignore: `\\X` es el carácter X, `[abc]` su primer
+    carácter (`[!a]`/`[^a]` y `[]a]` incluidos), `*` y `?` una `x`. Un escape final sin carácter se descarta."""
+    out, i, n = [], 0, len(pat)
+    while i < n:
+        c = pat[i]
+        if c == "\\":
+            if i + 1 < n:
+                out.append(pat[i + 1])
+            i += 2
+        elif c == "[":
+            j = i + 1
+            if j < n and pat[j] in "!^":
+                j += 1
+            k = j + 1 if j < n and pat[j] == "]" else j
+            while k < n and pat[k] != "]":
+                k += 1
+            if k >= n:  # clase sin cerrar: git la trata como literal
+                out.append(c)
+                i += 1
+            else:
+                out.append("x" if pat[i + 1:i + 2] in ("!", "^") else (pat[j] if j < n else "x"))
+                i = k + 1
+        elif c in "*?":
+            out.append("x")
+            i += 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def sin_blancos_finales(line):
+    """Quita los espacios finales no escapados (como hace git) y los iniciales."""
+    line = line.lstrip()
+    while line.endswith((" ", "\t")) and not _escapado(line, len(line) - 1):
+        line = line[:-1]
+    return line
+
+
+def _escapado(line, idx):
+    n = 0
+    while idx - 1 - n >= 0 and line[idx - 1 - n] == "\\":
+        n += 1
+    return n % 2 == 1
 
 
 def candidatas(root, *gitignores):
@@ -80,9 +126,9 @@ def candidatas(root, *gitignores):
     out = {f"{BASE}/__sonda__/dato.txt"}
     for text in gitignores:
         for line in text.splitlines():
-            line = line.strip()
+            line = sin_blancos_finales(line)
             if line.startswith("!"):
-                pat = CLASE.sub(r"\1", line[1:]).strip("/").replace("*", "x").replace("?", "x")
+                pat = literal(line[1:]).strip("/")
                 if pat:
                     out.add(f"{pat}/dato.txt")
     base = os.path.join(root, BASE)
