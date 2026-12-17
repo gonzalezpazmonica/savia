@@ -432,6 +432,23 @@ def test_record_without_domain_is_corrupt(tracker, temp_dir):
         tracker.LOG_DIR = original
 
 
+def test_corruption_before_window_still_fails_closed(tracker, temp_dir):
+    """P1 residual (codex): corrupción fuera de las últimas N líneas no se ignora."""
+    original = tracker.LOG_DIR
+    _isolated(tracker, temp_dir)
+    try:
+        path = tracker.LOG_DIR / "sess-old.jsonl"
+        path.write_text("{not json\n")
+        for i in range(tracker.CONVERGENCE_WINDOW + 5):
+            tracker.append_turn("sess-old", str(i), "benign", "x")
+        result = tracker.check_convergence("sess-old")
+        assert result["state_valid"] is False
+        assert result["convergence_alert"] is True
+        assert result["alert_type"] == "corrupt_state"
+    finally:
+        tracker.LOG_DIR = original
+
+
 def test_cli_check_exits_nonzero_on_corrupt_state(temp_dir):
     """P1: el CLI --check sale con 1 y avisa por stderr ante estado corrupto."""
     log_dir = temp_dir / "output" / "cross-turn"
