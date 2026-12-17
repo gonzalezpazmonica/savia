@@ -2,6 +2,7 @@
 import subprocess
 import json
 import os
+import tempfile
 
 
 def scan_wifi(port=None):
@@ -55,18 +56,22 @@ print(json.dumps(r))
 
 def deploy_config(config, port=None):
     """Deploy config.json to ESP32 via mpremote. Returns (ok, output)."""
-    config_path = os.path.join(
-        os.path.dirname(__file__), '..', 'firmware', 'config.json')
-    with open(config_path, 'w') as f:
-        json.dump(config, f, indent=4)
-    cmd = ["python3", "-m", "mpremote"]
-    if port:
-        cmd += ["connect", port]
-    cmd += ["cp", config_path, ":config.json"]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-        return r.returncode == 0, r.stdout + r.stderr
-    except (FileNotFoundError, subprocess.TimeoutExpired) as e:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = os.path.realpath(os.path.join(os.path.dirname(__file__), '..', '..'))
+            if os.path.commonpath((repo, os.path.realpath(tmp))) == repo:
+                return False, "Temporary directory must be outside the repository"
+            config_path = os.path.join(tmp, 'config.json')
+            fd = os.open(config_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, 'w') as f:
+                json.dump(config, f, indent=4)
+            cmd = ["python3", "-m", "mpremote"]
+            if port:
+                cmd += ["connect", port]
+            cmd += ["cp", config_path, ":config.json"]
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+            return r.returncode == 0, r.stdout + r.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
         return False, str(e)
 
 
