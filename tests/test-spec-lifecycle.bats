@@ -443,3 +443,29 @@ EOF
   run bash "$SCRIPT" --spec "$TMPDIR_SL/inlink/SE-TEST.md" --status REJECTED
   [ "$status" -eq 0 ]
 }
+
+# ── Revisión r1: P1 specs de docs/specs/ (carpeta hermana de propuestas) ─────
+@test "r1 P1: acepta spec en la carpeta hermana specs/ de propuestas" {
+  PROOT="$KEYDIR/fx/docs"; mkdir -p "$PROOT/propuestas" "$PROOT/specs"
+  printf -- '---\nspec_id: SE-9020\ntitle: "hermana"\nstatus: PROPOSED\n---\n' > "$PROOT/specs/SE-9020-x.spec.md"
+  run env PROPUESTAS_DIR_OVERRIDE="$PROOT/propuestas" bash "$SCRIPT" --spec "$PROOT/specs/SE-9020-x.spec.md" --status DEFERRED --no-timeline
+  [ "$status" -eq 0 ]
+  grep -q '^status: DEFERRED' "$PROOT/specs/SE-9020-x.spec.md"
+}
+
+@test "r1 P1: sigue rechazando una spec fuera de propuestas y de specs/" {
+  PROOT="$KEYDIR/fx/docs"; mkdir -p "$PROOT/propuestas" "$PROOT/otra"
+  printf -- '---\nspec_id: SE-9021\ntitle: "fuera"\nstatus: PROPOSED\n---\n' > "$PROOT/otra/SE-9021.md"
+  run env PROPUESTAS_DIR_OVERRIDE="$PROOT/propuestas" bash "$SCRIPT" --spec "$PROOT/otra/SE-9021.md" --status DEFERRED --no-timeline
+  [ "$status" -ne 0 ]
+  grep -q '^status: PROPOSED' "$PROOT/otra/SE-9021.md"
+}
+
+# ── Revisión r1: P2 el directorio temporal de verify_approval no se filtra ──
+@test "r1 P2: un APPROVED con firma falsa no deja directorios temporales" {
+  mkdir -p "$KEYDIR/tmpiso"
+  echo basura > "$KEYDIR/falsa.sig"
+  run env TMPDIR="$KEYDIR/tmpiso" bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approval-signature "$KEYDIR/falsa.sig" --no-timeline
+  [ "$status" -eq 1 ]
+  [ -z "$(ls -A "$KEYDIR/tmpiso")" ]
+}
