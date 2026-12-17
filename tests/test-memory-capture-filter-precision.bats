@@ -114,6 +114,16 @@ EOF
   [ ! -e "$d/session_x.md" ]
 }
 
+@test "P2 control: directorio con umask 002 y grupo propio (775) sí guarda" {
+  source "$REPO_ROOT/.claude/hooks/lib/memory-extract-lib.sh"
+  d="$T/mem"
+  mkdir -p "$d"
+  chmod 775 "$d"
+  ITEMS_SAVED=0
+  save_memory_file "$d" "$d/MEMORY.md" "session_x.md" "x" "descripcion" "project" "contenido"
+  [ -f "$d/session_x.md" ]
+}
+
 @test "P2 control: directorio privado de la usuaria sí guarda" {
   source "$REPO_ROOT/.claude/hooks/lib/memory-extract-lib.sh"
   d="$T/mem"
