@@ -168,3 +168,39 @@ teardown() { rm -rf "$TMP"; }
 @test "safety: never invokes git push or merge" {
   ! grep -E '^[^#]*git\s+(push|merge)' "$SCRIPT"
 }
+
+# ── Auditoría Codex 2026-12-16 (aud13): reproducciones ─────────────────────
+
+@test "aud13 P1: salida del modelo no se ejecuta con runner interprete (bash)" {
+  POC="$TMP/healer-poc"
+  LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="printf 'touch $POC'" \
+    run bash "$SCRIPT" run --query x --runner bash
+  [ ! -e "$POC" ]
+  [ "$status" -ne 0 ]
+}
+
+@test "aud13 P1: N3+ con proveedor no local falla cerrado sin egress del prompt" {
+  CAPTURE="$TMP/egress.txt"
+  LLM_HEALER_DATA_LEVEL=N3 LLM_HEALER_MAX_ATTEMPTS=2 \
+    LLM_HEALER_LLM_CMD="tee $CAPTURE" \
+    run bash "$SCRIPT" run --query "dato-secreto-N3" --runner "false"
+  [ "$status" -ne 0 ]
+  [ ! -s "$CAPTURE" ]
+}
+
+@test "aud13 P1: N1 con proveedor no local sigue funcionando" {
+  LLM_HEALER_DATA_LEVEL=N1 LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="echo recovered" \
+    run bash "$SCRIPT" run --query bad --runner "read l; [[ \$l == recovered ]] && echo OK || (echo err >&2; exit 1)"
+  [ "$status" -eq 0 ]
+}
+
+@test "aud13 P2: runner con comillas produce JSON valido en stats" {
+  # Codex repro (echo "x") no rompe: solo se registra la 1.ª palabra. Rompe con barra ahi:
+  # bash interpreta c\at como cat, pero \a es escape JSON invalido.
+  bash "$SCRIPT" run --query x --runner 'c\at' >/dev/null
+  run python3 -c 'import json,sys
+for l in open(sys.argv[1]): json.loads(l)' "$LLM_HEALER_STATS_FILE"
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" stats
+  [[ "$output" == *"total=1"* ]]
+}
