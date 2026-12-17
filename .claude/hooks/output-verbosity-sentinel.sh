@@ -53,18 +53,18 @@ VERBOSITY="L1"             # caveman-default level
 # Read tool result fields
 IS_ERROR=""
 OUTPUT_CONTENT=""
+INPUT_VALID=true
 
 if [[ -n "$INPUT" ]]; then
-    if command -v jq &>/dev/null; then
+    if ! command -v jq &>/dev/null || ! printf '%s' "$INPUT" | jq -e -s 'length == 1 and (.[0] | type == "object")' >/dev/null 2>&1; then
+        INPUT_VALID=false
+    else
         IS_ERROR=$(printf '%s' "$INPUT"    | jq -r '.tool_result.is_error // .is_error // false' 2>/dev/null || echo "false")
         OUTPUT_CONTENT=$(printf '%s' "$INPUT" | jq -r '.tool_result.output // .output // ""' 2>/dev/null || true)
         # Also check TOOL_OUTPUT env (set by OpenCode before calling hook)
         if [[ -z "$OUTPUT_CONTENT" ]]; then
             OUTPUT_CONTENT="${TOOL_OUTPUT:-}"
         fi
-    else
-        IS_ERROR="${TOOL_RESULT_IS_ERROR:-false}"
-        OUTPUT_CONTENT="${TOOL_OUTPUT:-}"
     fi
 else
     IS_ERROR="${TOOL_RESULT_IS_ERROR:-false}"
@@ -74,7 +74,9 @@ fi
 OUTPUT_LEN="${#OUTPUT_CONTENT}"
 
 # Classification logic
-if [[ "$IS_ERROR" == "true" ]] || printf '%s' "$OUTPUT_CONTENT" | grep -qE '(^|\s)(ERROR:|FAIL:|FATAL)'; then
+if [[ "$INPUT_VALID" == "false" ]]; then
+    : # Keep the safe NEW_ASK/L1 default.
+elif [[ "$IS_ERROR" == "true" ]] || printf '%s' "$OUTPUT_CONTENT" | grep -qE '(^|\s)(ERROR:|FAIL:|FATAL)'; then
     CLASSIFICATION="ERROR"
     VERBOSITY="L1"  # full reasoning — do not reduce
 elif [[ $OUTPUT_LEN -lt 100 ]]; then
