@@ -802,7 +802,12 @@ export class RagService {
     for (const d of list) {
       const cfg = this.config(d);
       const pointer = readActive(this.home, d.name);
-      const pending = await this.indexer(d, cfg).pending();
+      // Un recorrido fallido (p. ej. EACCES) no tumba el informe de todas las cúpulas: se marca la cúpula.
+      let walkError: string | undefined;
+      const pending = await this.indexer(d, cfg).pending().catch((e: unknown) => {
+        walkError = e instanceof Error ? e.message : String(e);
+        return { totalDocs: 0, pendingDocs: 0, lagHours: 0, fingerprint: '' };
+      });
       const manifest = pointer.active ? FlatVectorStore.readManifest(path.join(domeDir(this.home, d.name), pointer.active)) : undefined;
       let currentDigest: string | undefined;
       let digestMatch = true;
@@ -818,6 +823,7 @@ export class RagService {
       const slo = sloStatus({ enabled: cfg.enabled, hasGeneration: Boolean(manifest), indexed: Boolean(pointer.active || pointer.shadow || pointer.previous), totalDocs: pending.totalDocs, pendingDocs: pending.pendingDocs, lagHours: pending.lagHours, digestMatch });
       const autosync = this.autosyncState?.() ?? readAutosyncState(this.home);
       const alerts = [...slo.alerts];
+      if (walkError) alerts.push(`walk-failed: ${walkError}`);
       if (autosync && autosync.consecutiveFailures >= AUTOSYNC_FAIL_THRESHOLD && cfg.enabled) alerts.push(AUTOSYNC_FAILING_ALERT);
       out.push({
         name: d.name, enabled: cfg.enabled, confidentiality: d.confidentiality,
