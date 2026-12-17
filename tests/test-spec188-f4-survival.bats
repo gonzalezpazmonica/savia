@@ -371,10 +371,17 @@ SH
   shim="$(mktemp -d)"
   cat > "$shim/python3" <<'SH'
 #!/usr/bin/env bash
-for a in "$@"; do case "$a" in *subprocess*) exec /usr/bin/python3 -c 'raise RuntimeError("crash")';; esac; done
+# Ejecuta el programa real; sitecustomize hace que subprocess.run lance una excepcion real.
+for a in "$@"; do case "$a" in *subprocess*) PYTHONPATH="$(dirname "$0")${PYTHONPATH:+:$PYTHONPATH}" exec /usr/bin/python3 "$@";; esac; done
 exec /usr/bin/python3 "$@"
 SH
   chmod +x "$shim/python3"
+  cat > "$shim/sitecustomize.py" <<'PY'
+import subprocess
+def _boom(*a, **k):
+    raise RuntimeError("crash")
+subprocess.run = _boom
+PY
   PATH="$shim:$PATH" fs_run --json --days 7
   [ "$status" -eq 2 ]
   [[ "$output" != *"change no longer present"* ]]
