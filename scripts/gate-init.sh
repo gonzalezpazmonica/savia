@@ -73,9 +73,16 @@ if git config --get savia.gate.enabled &>/dev/null; then
     echo "  Reinicializa: bash scripts/gate-teardown.sh && bash scripts/gate-init.sh"
     exit 1
   fi
-  if [[ -z "$(git --git-dir="$ACTIVE_DIR" remote get-url upstream 2>/dev/null || true)" ]]; then
+  GATE_UP=$(git --git-dir="$ACTIVE_DIR" remote get-url upstream 2>/dev/null || true)
+  if [[ -z "$GATE_UP" ]]; then
     echo -e "${RED}ERROR${NC}: el gate $ACTIVE_DIR no tiene remoto 'upstream': no reenviaría nada"
     echo "  Reinicializa: bash scripts/gate-teardown.sh && bash scripts/gate-init.sh"
+    exit 1
+  fi
+  EXPECTED_UP=$(git remote get-url "$(git config --get savia.gate.upstream 2>/dev/null || echo "$UPSTREAM_NAME")" 2>/dev/null || true)
+  if [[ -z "$EXPECTED_UP" || "$GATE_UP" != "$EXPECTED_UP" ]]; then
+    echo -e "${RED}ERROR${NC}: el remoto 'upstream' del gate ($GATE_UP) no coincide con el remoto original (${EXPECTED_UP:-ausente})"
+    echo "  Reenviaría al destino equivocado. Reinicializa: bash scripts/gate-teardown.sh && bash scripts/gate-init.sh"
     exit 1
   fi
   for _pair in "gate-post-receive.sh:post-receive" "gate-pre-receive.sh:pre-receive"; do

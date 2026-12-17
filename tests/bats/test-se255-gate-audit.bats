@@ -257,3 +257,12 @@ _run_post_receive() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"SKIP"* ]]
 }
+
+# Revisión Codex (HOLD, P2 bloqueante): upstream debe apuntar al remoto original.
+@test "AC-7.23: gate-init falla cerrado si la URL upstream del gate fue alterada" {
+  bash scripts/gate-init.sh
+  git --git-dir="$GATE_DIR" remote set-url upstream /tmp/destino-equivocado.git
+  run bash scripts/gate-init.sh
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"SKIP"* ]]
+}
