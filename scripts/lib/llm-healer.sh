@@ -23,6 +23,9 @@ set -uo pipefail
 #   LLM_HEALER_LLM_CMD       default "claude -p" (or set to opencode CLI)
 #   LLM_HEALER_STATS_FILE    default ${ROOT}/output/llm-healer-stats.jsonl
 #   LLM_HEALER_DEBUG         set to 1 for verbose stderr trace
+#   LLM_HEALER_DATA_LEVEL    nivel N1..N4b de la consulta. N3/N4/N4b: el heal solo
+#                            va a un proveedor local (ollama, llama-cli...); si no,
+#                            falla cerrado sin enviar nada. Sin definir: sin control.
 #
 # Exit codes:
 #   0 ok (initial success or recovered after healing)
@@ -40,12 +43,35 @@ LLM_HEALER_DEBUG="${LLM_HEALER_DEBUG:-0}"
 
 _dbg() { [[ "$LLM_HEALER_DEBUG" == "1" ]] && echo "llm-healer: $*" >&2 || true; }
 
+_json_str() { python3 -c 'import json,sys; sys.stdout.write(json.dumps(sys.argv[1]))' "$1"; }
+
+# Interprete que ejecutaria como codigo la entrada (salida del modelo) por stdin.
+_runner_executes_stdin() {
+  local -a w; read -ra w <<<"$1"
+  local i=0 b
+  while [[ "${w[i]:-}" == env || "${w[i]:-}" == */env || "${w[i]:-}" == *=* ]]; do i=$((i+1)); done
+  b="${w[i]:-}"; b="${b##*/}"
+  case "$b" in
+    bash|sh|dash|zsh|ksh|ash|fish|python|python3*|perl|ruby|node|php|lua|eval|source) ;;
+    *) return 1 ;;
+  esac
+  local a
+  for a in "${w[@]:i+1}"; do [[ "$a" != -* ]] && return 1; [[ "$a" == -c* ]] && return 1; done
+  return 0
+}
+
+_llm_cmd_is_local() {
+  local -a w; read -ra w <<<"$LLM_HEALER_LLM_CMD"
+  local b="${w[0]:-}"; b="${b##*/}"
+  case "$b" in ollama|llama-cli|llama-server|llamafile|llama.cpp) return 0 ;; *) return 1 ;; esac
+}
+
 _record_stat() {
   local healed="$1" attempts="$2" runner="$3"
   mkdir -p "$(dirname "$LLM_HEALER_STATS_FILE")" 2>/dev/null || true
   local ts; ts=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-  printf '{"ts":"%s","healed":%s,"attempts":%s,"runner":"%s"}\n' \
-    "$ts" "$healed" "$attempts" "$runner" \
+  printf '{"ts":"%s","healed":%s,"attempts":%s,"runner":%s}\n' \
+    "$ts" "$healed" "$attempts" "$(_json_str "$runner")" \
     >> "$LLM_HEALER_STATS_FILE" 2>/dev/null || true
 }
 
@@ -70,6 +96,11 @@ Original input was:
 This is attempt {attempt}. Produce a corrected version that addresses the error. Return ONLY the corrected query/code, no commentary.'
   fi
 
+  if _runner_executes_stdin "$runner"; then
+    echo "ERROR: runner '${runner%% *}' ejecutaria la salida del modelo como codigo; usa un ejecutor que trate stdin como datos" >&2
+    return 2
+  fi
+
   local current="$query"
   local last_stderr=""
   local attempt=0
@@ -91,6 +122,14 @@ This is attempt {attempt}. Produce a corrected version that addresses the error.
     if (( attempt >= LLM_HEALER_MAX_ATTEMPTS )); then
       break
     fi
+    case "${LLM_HEALER_DATA_LEVEL:-}" in
+      N3|N4|N4b|n3|n4|n4b)
+        if ! _llm_cmd_is_local; then
+          echo "ERROR: datos ${LLM_HEALER_DATA_LEVEL} (N3+): heal solo con proveedor local; sin egress" >&2
+          _record_stat "false" "$attempt" "${runner%% *}"
+          return 1
+        fi ;;
+    esac
     # Build heal prompt and ask the LLM for a corrected query
     local heal_prompt
     heal_prompt="${tpl//\{error\}/$last_stderr}"
