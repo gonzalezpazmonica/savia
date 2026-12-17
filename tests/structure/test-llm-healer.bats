@@ -191,3 +191,33 @@ teardown() { rm -rf "$TMP"; }
   run bash "$SCRIPT" run --query "x" --runner "read l; echo \$l"
   [ "$status" -eq 0 ]
 }
+
+# ── AUD-14 P1 (ronda 2): lista blanca, no lista negra ──────────────────────
+@test "aud14 r2: nohup bash -s no ejecuta el texto del LLM (PoC revisora)" {
+  cd "$TMP"
+  LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="printf 'echo EXECUTED > out-poc.txt'" \
+    run bash "$SCRIPT" run --query "false" --runner "nohup bash -s"
+  [ "$status" -eq 2 ]
+  [ ! -e "$TMP/out-poc.txt" ]
+}
+
+@test "aud14 r2: ejecutores que interpretan stdin sin nombrar intérprete se rechazan" {
+  for r in "stdbuf -o0 bash" "busybox sh" "xargs -I{} sh -c {}" "awk '{system(\$0)}'" \
+           "sed e" "while read l; do eval \"\$l\"; done" "setsid bash" "time bash" \
+           "script -qc bash /dev/null" "ssh localhost" "cat | nohup sh" "echo \$(bash)" \
+           "read l; [[ \$l -eq 0 ]]" "read l; echo \${l@P}" "FOO=1 bash"; do
+    run bash "$SCRIPT" run --query "x" --runner "$r"
+    [ "$status" -eq 2 ] || { echo "no rechazado: $r (rc=$status)"; return 1; }
+  done
+}
+
+@test "aud14 r2: runners de solo datos siguen aceptándose (case, subshell, filtros)" {
+  run bash "$SCRIPT" run --query "recovered_query" --runner "read line; case \$line in recovered_query) echo OK ;; *) echo bad >&2; exit 1 ;; esac"
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" run --query "hello" --runner "grep -q . && cat || (echo err >&2; exit 1)"
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" run --query "a b" --runner "wc -w"
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" run --query "x" --runner "read l; [[ \$l == x ]] && echo OK"
+  [ "$status" -eq 0 ]
+}
