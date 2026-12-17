@@ -18,6 +18,9 @@ casa con lo medido (deriva de verdad escrita a mano, §10).
 import argparse, json, os, re, sys
 
 LINE = re.compile(r"^(PASS|WARN|BLOCK|OBSERVE|INFO) coherence/([\w.-]+?)(?::\s*(.*)|\s+\((.*)\))?$")
+# Criterios de la Definition of Closed que se derivan del log de gates aportado.
+LOG_DERIVED = ("gates_l4_blocking", "eval_l4_blocking", "debt_wave1_target", "truth_derived_no_drift",
+               "entropy_v1_or_v0_provisional", "f2_grounding_fail_closed", "f3_handoff_active", "f4_checkpoint_proven")
 HARNESS = {"f2_grounding_fail_closed": "grounding-verify.sh",
            "f3_handoff_active": "validate-handoff-integrity.sh",
            "f4_checkpoint_proven": "checkpoint.sh"}
@@ -174,10 +177,25 @@ def build(root, gates_text, fresh_text):
         if got is not None and mm and (int(mm.group(1)), int(mm.group(2))) != got:
             drift.append({"gate": gid, "declared": mm.group(0), "measured": f"{got[0]}/{got[1]}"})
 
+    # El log lo aporta quien invoca: sin vínculo a una ejecución autenticada no es evidencia verificada.
+    if measured:
+        s["gates"]["evidence"] = "NO VERIFICADA: log aportado por quien invoca, sin procedencia"
+        for k in LOG_DERIVED:
+            if k in doc:
+                doc[k]["verified"] = False
+
+    closed, open_criteria = closure_state(doc)
     return {"spec": "SE-387", "report": "coherence-closure-status", "sections": s,
-            "definition_of_closed": doc, "closed": all(c["met"] for c in doc.values()),
-            "open_criteria": sorted(k for k, c in doc.items() if not c["met"]),
+            "evidence_verified": False, "evidence_from_log": measured,
+            "definition_of_closed": doc, "closed": closed,
+            "open_criteria": open_criteria,
             "policy_evidence_drift": drift, "policy_unverified": unverified}
+
+
+def closure_state(doc):
+    """(closed, abiertos). Un criterio con verified=False no cuenta como cumplido."""
+    open_ = sorted(k for k, c in doc.items() if not c["met"] or c.get("verified") is False)
+    return not open_, open_
 
 
 def to_md(d):
@@ -185,7 +203,9 @@ def to_md(d):
            "# SE-387 — coherence-closure-status", "",
            f"**Cerrado:** {'sí' if d['closed'] else 'no'} · criterios abiertos: {len(d['open_criteria'])}", "",
            "## Definition of Closed (§14)", "", "| Criterio | Cumple | Evidencia |", "|---|---|---|"]
-    out += [f"| {k} | {'sí' if c['met'] else 'no'} | {c['evidence']} |" for k, c in d["definition_of_closed"].items()]
+    out += [f"| {k} | {('sí (no verificado)' if c.get('verified') is False else 'sí') if c['met'] else 'no'} | {c['evidence']} |" for k, c in d["definition_of_closed"].items()]
+    if d.get("evidence_from_log") and not d.get("evidence_verified", False):
+        out += ["", "> Evidencia no verificada: los resultados de gates salen de un log aportado, sin procedencia autenticada.", ""]
     out += ["", "## Secciones (§17)", ""]
     out += [f"- **{k}**: {v.get('status')}" for k, v in sorted(d["sections"].items())]
     if d["policy_evidence_drift"]:
