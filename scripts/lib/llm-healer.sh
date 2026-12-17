@@ -46,18 +46,36 @@ _dbg() { [[ "$LLM_HEALER_DEBUG" == "1" ]] && echo "llm-healer: $*" >&2 || true; 
 _json_str() { python3 -c 'import json,sys; sys.stdout.write(json.dumps(sys.argv[1]))' "$1"; }
 
 # Interprete que ejecutaria como codigo la entrada (salida del modelo) por stdin.
+# Lista de bloqueo (NO exhaustiva): el runner se trocea en segmentos por los
+# metacaracteres de shell (| & ; ( ) { } < >) y se quitan las comillas; en cada
+# segmento se marca cualquier palabra interprete (en cualquier posicion, asi
+# cubre timeout/nice/env/busybox/sudo...) cuyas palabras siguientes sean solo
+# opciones (sin -c) o /dev/stdin. Falso positivo conocido: `echo bash`.
+# DECISION DE LA OPERADORA (aud13 r1 P1-1): pasar a lista de PERMITIDOS de
+# ejecutores que traten stdin como datos, o dejar de usar `bash -c "$runner"`.
 _runner_executes_stdin() {
-  local -a w; read -ra w <<<"$1"
-  local i=0 b
-  while [[ "${w[i]:-}" == env || "${w[i]:-}" == */env || "${w[i]:-}" == *=* ]]; do i=$((i+1)); done
-  b="${w[i]:-}"; b="${b##*/}"
-  case "$b" in
-    bash|sh|dash|zsh|ksh|ash|fish|python|python3*|perl|ruby|node|php|lua|eval|source) ;;
-    *) return 1 ;;
-  esac
-  local a
-  for a in "${w[@]:i+1}"; do [[ "$a" != -* ]] && return 1; [[ "$a" == -c* ]] && return 1; done
-  return 0
+  local s="$1" seg a j n
+  local c
+  for c in '"' "'"; do s="${s//"$c"/ }"; done
+  for c in '|' '&' ';' '(' ')' '{' '}' '<' '>'; do s="${s//"$c"/$'\n'}"; done
+  while IFS= read -r seg; do
+    local -a w; read -ra w <<<"$seg"
+    n=${#w[@]}
+    for ((j=0; j<n; j++)); do
+      local b="${w[j]##*/}"
+      case "$b" in
+        bash|sh|dash|zsh|ksh|ash|fish|python|python3*|perl|ruby|node|php|lua|eval|source) ;;
+        *) continue ;;
+      esac
+      local hit=1
+      for a in "${w[@]:j+1}"; do
+        if [[ "$a" == -c* ]]; then hit=0; break; fi
+        [[ "$a" == -* || "$a" == /dev/stdin ]] || { hit=0; break; }
+      done
+      (( hit )) && return 0
+    done
+  done <<<"$s"
+  return 1
 }
 
 _llm_cmd_is_local() {
