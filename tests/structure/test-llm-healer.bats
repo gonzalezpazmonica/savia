@@ -168,3 +168,26 @@ teardown() { rm -rf "$TMP"; }
 @test "safety: never invokes git push or merge" {
   ! grep -E '^[^#]*git\s+(push|merge)' "$SCRIPT"
 }
+
+# ── AUD-14 P1: el texto curado por el LLM nunca se ejecuta como código ─────
+@test "aud14: runner bash is rejected, LLM output not executed" {
+  LLM_HEALER_MAX_ATTEMPTS=2 LLM_HEALER_LLM_CMD="printf 'touch $TMP/poc'" \
+    run bash "$SCRIPT" run --query "false" --runner bash
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"interprets stdin as code"* ]]
+  [ ! -e "$TMP/poc" ]
+}
+
+@test "aud14: interpreter runners in pipelines/paths/env are rejected" {
+  for r in "sh" "/bin/bash -s" "env python3 -" "cat | bash" "true; perl" "echo x && zsh"; do
+    run bash "$SCRIPT" run --query "x" --runner "$r"
+    [ "$status" -eq 2 ] || { echo "not rejected: $r"; return 1; }
+  done
+}
+
+@test "aud14: data-only runners still accepted" {
+  run bash "$SCRIPT" run --query "hello" --runner "grep -q hello && cat"
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" run --query "x" --runner "read l; echo \$l"
+  [ "$status" -eq 0 ]
+}

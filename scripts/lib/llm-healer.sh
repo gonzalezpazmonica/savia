@@ -49,6 +49,13 @@ _record_stat() {
     >> "$LLM_HEALER_STATS_FILE" 2>/dev/null || true
 }
 
+# Runners that interpret stdin as code would execute LLM output verbatim
+# (AUD-14 P1). Rejected: the healed text must only ever be data for the runner.
+_runner_executes_input() {
+  local re='(^|[;&|(`]|\$\()[[:space:]]*((env|exec|command|sudo|nice|timeout[[:space:]]+[0-9a-z]+)[[:space:]]+)*(/[^[:space:];&|]*/)?(bash|sh|zsh|dash|ksh|ash|fish|csh|tcsh|python[0-9.]*|perl|ruby|node|nodejs|php|lua|eval|source|\.)([[:space:]]|$)'
+  [[ "$1" =~ $re ]]
+}
+
 # Public: heal_run <query> <runner_cmd> <heal_prompt_template>
 #   - <runner_cmd> is the shell command that consumes the query on stdin
 #     and returns 0 on success / non-zero on failure with error to stderr
@@ -60,6 +67,10 @@ heal_run() {
   local query="$1" runner="$2" tpl="${3:-}"
   [[ -z "$query"  ]] && { echo "ERROR: heal_run requires <query>" >&2; return 2; }
   [[ -z "$runner" ]] && { echo "ERROR: heal_run requires <runner_cmd>" >&2; return 2; }
+  if _runner_executes_input "$runner"; then
+    echo "ERROR: runner interprets stdin as code (shell/interpreter); LLM-healed text would be executed. Use a runner that treats stdin as data." >&2
+    return 2
+  fi
   if [[ -z "$tpl" ]]; then
     tpl='The previous attempt failed with this error:
 {error}
