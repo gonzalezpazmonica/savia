@@ -60,6 +60,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+[[ "$TENANT" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || die "invalid tenant slug: ${TENANT}"
+# Aislamiento: las fuentes del workspace son globales. Con un tenant concreto solo
+# se recopila desde .claude/enterprise/tenants/<tenant>/evidence; las globales se
+# registran como hueco, nunca se copian al paquete de otro tenant.
+TENANT_SCOPED=0
+TENANT_SRC=""
+if [[ "$TENANT" != "default" ]]; then
+  TENANT_SCOPED=1
+  TENANT_SRC="${ROOT_DIR}/.claude/enterprise/tenants/${TENANT}/evidence"
+  OUTPUT_BASE="${OUTPUT_BASE}/${TENANT}"
+fi
+
 GENERATED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 RUN_DIR="${OUTPUT_BASE}/${DATE}"
 INDEX_FILE="${RUN_DIR}/index.json"
@@ -84,7 +96,9 @@ collect_framework() {
     local src="$1" label="$2"
     local sep=""
     [[ -n "$artifacts_list" ]] && sep=","
-    if [[ -f "$src" ]]; then
+    if (( TENANT_SCOPED )) && [[ "$src" != "${TENANT_SRC}"* ]]; then
+      artifacts_list="${artifacts_list}${sep}{\"label\":\"${label}\",\"source\":\"${src}\",\"collected\":false,\"gap\":\"global source not tenant-scoped\"}"
+    elif [[ -f "$src" ]]; then
       local dst="${fw_dir}/$(basename "$src")"
       if cp "$src" "$dst" 2>/dev/null; then
         artifacts_list="${artifacts_list}${sep}{\"label\":\"${label}\",\"source\":\"${src}\",\"collected\":true}"
@@ -110,6 +124,8 @@ collect_framework() {
       artifacts_list="${artifacts_list}${sep}{\"label\":\"${label}\",\"source\":\"${src}\",\"collected\":false,\"gap\":\"not found\"}"
     fi
   }
+
+  (( TENANT_SCOPED )) && add_artifact "${TENANT_SRC}" "Tenant evidence (${TENANT})"
 
   case "$fw" in
     eu-ai-act)

@@ -45,11 +45,22 @@ CREATE INDEX IF NOT EXISTS audit_log_agent_time
 -- Writers (trigger function) can INSERT but NEVER UPDATE or DELETE.
 -- Retention purge runs as a dedicated role with explicit grant only.
 -- This enforces compliance-grade immutability at the DB layer.
-REVOKE UPDATE, DELETE ON audit_log FROM PUBLIC;
+REVOKE ALL ON audit_log FROM PUBLIC;
+REVOKE ALL ON SEQUENCE audit_log_id_seq FROM PUBLIC;
+
+-- Lectura del rastro: solo el rol savia_audit_reader (más RLS por tenant).
+-- Escritura: solo vía audit_trigger_fn() (SECURITY DEFINER); nadie inserta a mano.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'savia_audit_reader') THEN
+    CREATE ROLE savia_audit_reader NOLOGIN;
+  END IF;
+END $$;
+GRANT SELECT ON audit_log TO savia_audit_reader;
 
 -- ── RLS multi-tenant isolation (SPEC-SE-002) ─────────────────────────────────
 -- Fail-closed: if savia.tenant_id is not set, caller sees nothing.
 ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
 
 DO $$ BEGIN
   IF NOT EXISTS (
@@ -59,33 +70,60 @@ DO $$ BEGIN
       AND policyname = 'audit_log_tenant_isolation'
   ) THEN
     CREATE POLICY audit_log_tenant_isolation ON audit_log
+      FOR SELECT TO savia_audit_reader
       USING (tenant_id::text = current_setting('savia.tenant_id', true));
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = current_schema()
+      AND tablename  = 'audit_log'
+      AND policyname = 'audit_log_trigger_insert'
+  ) THEN
+    CREATE POLICY audit_log_trigger_insert ON audit_log
+      FOR INSERT WITH CHECK (true);
   END IF;
 END $$;
 
 -- ── 1b. audit_redact(jsonb): política de redacción de columnas sensibles ───
--- Sustituye por "[REDACTED]" toda clave cuyo nombre coincide (sin mayúsculas)
--- con la lista por defecto o con la GUC savia.audit_redact_keys (lista separada
--- por comas, ampliable por sesión/rol/base de datos). Se conserva la clave para
--- que diff_summary siga detectando el cambio sin guardar el valor.
+-- Sustituye por "[REDACTED]" todo valor cuya clave contiene (sin mayúsculas)
+-- alguno de los patrones sensibles, a cualquier profundidad (objetos anidados y
+-- arrays). Coincidencia por subcadena: pass, secret, token, key, credential,
+-- auth, bearer, cookie, session, signature, salt, hash, pin, otp, cvv, iban...
+-- La GUC savia.audit_redact_keys solo AMPLÍA la lista (nunca la reduce).
+-- Se conserva la clave para que diff_summary siga detectando el cambio.
 
 CREATE OR REPLACE FUNCTION audit_redact(p_row jsonb) RETURNS jsonb
-LANGUAGE plpgsql IMMUTABLE AS $$
+LANGUAGE plpgsql STABLE AS $$
 DECLARE
-  v_keys text[];
-  v_key  text;
-  v_out  jsonb := p_row;
+  v_extra   text[] := ARRAY[]::text[];
+  v_pattern text   := '(pass|secret|token|key|credential|auth|bearer|cookie|session|signature|salt|hash|otp|cvv|iban|ssn|dni|pin$|^pin)';
+  v_key     text;
+  v_val     jsonb;
+  v_out     jsonb;
+  v_elem    jsonb;
 BEGIN
   IF p_row IS NULL THEN RETURN NULL; END IF;
-  v_keys := ARRAY['password','passwd','password_hash','secret','token','api_key',
-                  'apikey','private_key','credential','credentials','access_token',
-                  'refresh_token','client_secret'];
-  IF COALESCE(current_setting('savia.audit_redact_keys', true), '') <> '' THEN
-    v_keys := v_keys || string_to_array(lower(current_setting('savia.audit_redact_keys', true)), ',');
+
+  IF jsonb_typeof(p_row) = 'array' THEN
+    v_out := '[]'::jsonb;
+    FOR v_elem IN SELECT * FROM jsonb_array_elements(p_row) LOOP
+      v_out := v_out || jsonb_build_array(audit_redact(v_elem));
+    END LOOP;
+    RETURN v_out;
   END IF;
-  FOR v_key IN SELECT jsonb_object_keys(p_row) LOOP
-    IF lower(v_key) = ANY (SELECT trim(k) FROM unnest(v_keys) k) THEN
+  IF jsonb_typeof(p_row) <> 'object' THEN RETURN p_row; END IF;
+
+  IF COALESCE(current_setting('savia.audit_redact_keys', true), '') <> '' THEN
+    v_extra := string_to_array(lower(current_setting('savia.audit_redact_keys', true)), ',');
+  END IF;
+
+  v_out := p_row;
+  FOR v_key, v_val IN SELECT * FROM jsonb_each(p_row) LOOP
+    IF lower(v_key) ~ v_pattern
+       OR lower(v_key) = ANY (SELECT trim(k) FROM unnest(v_extra) k) THEN
       v_out := jsonb_set(v_out, ARRAY[v_key], '"[REDACTED]"'::jsonb);
+    ELSIF jsonb_typeof(v_val) IN ('object', 'array') THEN
+      v_out := jsonb_set(v_out, ARRAY[v_key], audit_redact(v_val));
     END IF;
   END LOOP;
   RETURN v_out;
@@ -99,7 +137,7 @@ $$;
 -- tenant_id extracted from the row itself (not from session) for integrity.
 
 CREATE OR REPLACE FUNCTION audit_trigger_fn() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
 DECLARE
   v_user_id    text;
   v_agent_id   text;
@@ -144,6 +182,7 @@ BEGIN
   RETURN COALESCE(NEW, OLD);
 END;
 $$;
+REVOKE ALL ON FUNCTION audit_trigger_fn() FROM PUBLIC;
 
 -- ── 3. Helper procedure: attach_audit(p_table regclass) ────────────────────
 -- One-liner to add the audit trigger to any regulated table.
