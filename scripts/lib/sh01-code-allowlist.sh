@@ -92,7 +92,7 @@ sh01_code_regex() { local IFS='|'; printf '%s' "${SH01_CODE_PATTERNS[*]}"; }
 
 # sh01_all_code_like <json del daemon> → 0 si se puede rebajar a aviso; 1 si no (fail-closed).
 sh01_all_code_like() {
-  local result="$1" texts non_code
+  local result="$1" texts grep_status
   # Hay entidades, todas con tipo de nombre, texto no vacío y sin saltos de línea.
   printf '%s' "$result" | jq -e --arg nt "^(${SH01_NAME_TYPES})\$" '
     (.entities | type == "array" and length > 0) and
@@ -103,8 +103,15 @@ sh01_all_code_like() {
   # clave=valor con clave de secreto: nunca es «solo código».
   if printf '%s\n' "$texts" | grep -qiE '(pwd|pass|secret|token|key|auth|cred)[A-Za-z0-9_]*[[:space:]]*='; then
     return 1
+  else
+    grep_status=$?
+    [[ $grep_status -eq 1 ]] || return 1
   fi
   # Con mayúsculas (sin -i): «Restrepo» no es REST ni «Terror» un Error.
-  non_code=$(printf '%s\n' "$texts" | grep -vxE "$(sh01_code_regex)")
-  [[ -z "$non_code" ]]
+  if printf '%s\n' "$texts" | grep -vxE "$(sh01_code_regex)" >/dev/null; then
+    return 1
+  else
+    grep_status=$?
+    [[ $grep_status -eq 1 ]]
+  fi
 }

@@ -98,3 +98,26 @@ rebaja() {
   run bash -c 'source "$1"; sh01_all_code_like "$2"' _ "$LIB" "$(una PERSON Restrepo)"
   [ "$status" -eq 1 ]
 }
+
+comprueba_error_grep() {
+    run bash -c '
+      source "$1"
+      etapa="$2"
+      grep() {
+        case "$etapa:$1" in
+          secretos:-qiE|codigo:-vxE) return 2 ;;
+          *) command grep "$@" ;;
+        esac
+      }
+      sh01_all_code_like "$3"
+    ' _ "$LIB" "$1" '{"entities":[{"type":"PERSON","text":"HTTP"}]}'
+    [ "$status" -eq 1 ]
+}
+
+@test "error de grep al buscar secretos bloquea" {
+  comprueba_error_grep secretos
+}
+
+@test "error de grep al buscar código bloquea" {
+  comprueba_error_grep codigo
+}
