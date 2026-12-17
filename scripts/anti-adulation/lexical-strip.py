@@ -74,10 +74,10 @@ def detect(draft: str, patterns_path: Path = DEFAULT_PATTERNS) -> dict:
     Returns the FIRST match found (obvious patterns first, then subtle, in
     file order). If no match, returns category="none", score=0.
     """
+    compiled = _compile_patterns(str(patterns_path))
     if not draft:
         return {"score": 0, "category": "none", "pattern": "", "position": -1, "stripped": draft}
 
-    compiled = _compile_patterns(str(patterns_path))
     for category, regex in compiled:
         m = regex.search(draft)
         if m:
@@ -117,7 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     draft = sys.stdin.read() if args.draft == "-" else args.draft
     try:
         result = detect(draft, Path(args.patterns))
-    except (FileNotFoundError, ValueError, re.error) as exc:
+    except (OSError, ValueError, re.error) as exc:
         # ValueError covers json.JSONDecodeError. The hook treats exit 3 as fail-open.
         print(f"lexical-strip: {exc}", file=sys.stderr)
         return 3
