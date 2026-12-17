@@ -72,7 +72,12 @@ REDIR = {">", ">>", "<", ">&", "<&", "&>", "<<<"}
 ARITH = {"-eq", "-ne", "-lt", "-gt", "-le", "-ge"}
 def reject():
     sys.exit(0)  # 0 == "executes input" for the shell caller
-if re.search(r"\$\(|`|<\(|>\(|\$\{[^}]*@[PKQEAa]|\$\[|\bprintf\s+-v", src):
+if re.search(r"\$\(|`|<\(|>\(|\$\[|\bprintf\s+-v", src):
+    reject()
+# Bash evaluates a variable's VALUE as an arithmetic expression (and so runs
+# $(...) inside a subscript) in ${x:off:len}, ${a[x]}, ${!x}, ${#a[x]}, @P...
+# Only the plain ${name} form is allowed (AUD-14 P1 r4: close the class).
+if re.search(r"\$\{(?![A-Za-z_][A-Za-z0-9_]*\})", src):
     reject()
 try:
     lex = shlex.shlex(src, posix=True, punctuation_chars=True)
@@ -83,6 +88,7 @@ except ValueError:
 if "\n" in src:
     reject()
 intest = False   # inside the arguments of test / [ / [[
+inread = False   # inside the arguments of read
 cmd = True      # next word is in command position
 pattern = False  # inside a case pattern list
 i = 0
@@ -100,6 +106,7 @@ while i < len(toks):
     if t in SEPS or t == ")":
         cmd = True
         intest = False
+        inread = False
         continue
     if t in REDIR:
         i += 1          # skip redirection target
@@ -112,6 +119,10 @@ while i < len(toks):
         # test/[/[[ -v|-R evaluate the operand as an arithmetic subscript,
         # which runs $(...) found in it (AUD-14 P1 r3).
         if intest and t in {"-v", "-R"}:
+            reject()
+        # `read NAME` with an expanded NAME (`read "$l"`, `read -a $l`) treats
+        # the value as a variable reference and evaluates its subscript.
+        if inread and "$" in t:
             reject()
         if t in CLOSERS:
             cmd = False
@@ -130,6 +141,7 @@ while i < len(toks):
     if t in ALLOWED:
         cmd = False
         intest = t in {"test", "[", "[["}
+        inread = t == "read"
         continue
     reject()
 sys.exit(1)
