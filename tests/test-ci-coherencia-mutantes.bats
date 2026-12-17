@@ -131,3 +131,16 @@ with_registry() {
   run_validation --quick
   [[ "$output" != *"Gates sin cobertura del detector de vacuidad"* ]]
 }
+
+@test "el registro incluye la última fila sin salto de línea" {
+  with_registry '.github/workflows/x.yaml\tGate X\tSE-1\tmotivo x\n.github/workflows/y.yaml\tGate Y\tSE-2\tmotivo y'
+  run_validation --quick
+  [[ "$output" == *"Gate X (.github/workflows/x.yaml, SE-1): motivo x"* ]]
+  [[ "$output" == *"Gate Y (.github/workflows/y.yaml, SE-2): motivo y"* ]]
+}
+
+@test "un comentario final sin salto de línea no crea una entrada" {
+  with_registry '# comentario final'
+  run_validation --quick
+  [[ "$output" != *"Gates sin cobertura del detector de vacuidad"* ]]
+}
