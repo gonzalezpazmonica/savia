@@ -3,7 +3,7 @@
 # PreToolUse (gh pr create): exige .pr-summary.md y lo revisa con un LLM vía proxy.
 # La revisión LLM tiene un plazo corto y determinista: conexión ≤ 3 s y respuesta
 # ≤ PR_SUMMARY_LLM_TIMEOUT (90 s por defecto, como antes). Si el proxy no
-# existe o no contesta a tiempo, el gate se omite con aviso (fail-open documentado).
+# existe o no contesta a tiempo, el gate BLOQUEA (fallo cerrado, aud14-stop-gates).
 #
 # Limitación conocida: no hay test fiable de `--connect-timeout 3`. Un puerto
 # cerrado se rechaza al instante y el servidor blackhole sí completa la conexión

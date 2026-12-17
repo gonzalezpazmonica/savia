@@ -82,7 +82,7 @@ export CLAUDE_PROJECT_DIR
 HOOKS_DIR="$CLAUDE_PROJECT_DIR/.claude/hooks"
 
 # 1. Revisión automática de código
-"$HOOKS_DIR/pre-commit-review.sh" < /dev/null
+"$HOOKS_DIR/pre-commit-review.sh" < /dev/null || exit 1
 
 # 2. Detección de secrets en cambios staged
 "$HOOKS_DIR/stop-quality-gate.sh" < /dev/null
