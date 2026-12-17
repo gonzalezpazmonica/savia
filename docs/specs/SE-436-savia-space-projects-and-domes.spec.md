@@ -302,6 +302,115 @@ Decidida por la operadora el 2026-12-03 («Concesión diaria de cúpula»). Prob
 
 **Reglas que añade la operadora (no se editan desde el repositorio).** En `ask`: `Bash(bash scripts/dome-grant.sh:*)` con la ruta tal como la use el cliente. En `deny`, sobre la ruta de concesiones: `Edit(//**/.savia/dome-grants/**)`, `Write(//**/.savia/dome-grants/**)` y `Bash(*/.savia/dome-grants*)`, cuidando el formato `//**/` (`**/` no casa en worktrees fuera del proyecto).
 
+## Enmienda 2026-12-17: estados de cobertura en la búsqueda de cúpulas (PROPOSED)
+
+**Estado de la enmienda:** PROPOSED, 2026-12-17. No aprobada: no se implementa nada hasta que la operadora la apruebe (regla 8). La spec sigue APPROVED en lo anterior.
+
+**Motivo de la versión:** decisión humana. La operadora decidió el 2026-12-17 adoptar solo este hueco del inventario de la tesis sobre cúpulas federadas (Savia Labs, privado), que retoma un hallazgo previo de Labs.
+
+### Problema (verificado en el código el 2026-12-17)
+
+Una persona que busca en sus cúpulas puede recibir «sin resultados» cuando en realidad una cúpula le fue denegada, falló o respondió solo en parte. Se verificaron los dos síntomas con el código actual (Vaults en `main` c3af0f531; Space en la rama `agent/fix-20261215-aud4-space-engine`, ca52f03d, cuyo fichero `vaults.rs` coincide con `origin/main` de Space en lo que sigue).
+
+| # | Hecho | Dónde |
+|---|---|---|
+| E1 | Vaults ya separa estados por cúpula en `vault_rag`: `ok`, `stale`, `degraded`, `denied`, `timeout`, `error`, `not_indexed`. Las denegadas «se declaran, nunca se omiten». | `projects/savia-vaults/src/rag/types.ts:8`, `src/rag/service.ts:479-501`, `src/rag/format.ts:44` |
+| E2 | La respuesta de `vault_rag` no tiene estado global: la persona o el cliente deben deducirlo de la lista `domes[]`. `routeSearch` calcula un peor estado por cúpula (`rank`), pero tampoco publica uno global. | `src/rag/format.ts:33-48`, `src/retrieval/runner.ts:109,160,289` |
+| E3 | `vault_search` y `vault_query` (una sola cúpula) devuelven `isError: true` con texto `Error: …`, sin campo que distinga denegación de fallo. Todo error del servidor (`AuthError`, `RagError`, excepciones) sale por el mismo `errorResult`. | `src/server/mcp.ts:34-42,441-454,591-600,642-644` |
+| E4 | **Confirmado: error → denegada.** El cliente de Space convierte cualquier `isError: true` en `ToolError::Denied`. | Space `crates/space-server/src/vaults.rs:53-57` |
+| E5 | **Confirmado: denegada → lista vacía.** `Denied` se traduce en `Ok(vec![])` en la búsqueda (y en `None` en lista y lectura). | Space `vaults.rs:192-199,202-214` |
+| E6 | **Confirmado: la denegación por cúpula se pierde.** `parse_rag` solo marca `degraded` en cada acierto; una cúpula con `denied`, `error` o `timeout` y cero aciertos no deja rastro. Si todas fallan, el resultado es `[]` con éxito. | Space `vaults.rs:70-96` |
+| E7 | Los consumidores heredan el hueco: candidatos de contexto (`"warnings": []` fijo), carril local (`hits` vacío; solo un fallo de transporte da «las cúpulas no responden») y la consulta «#» del chat. | Space `app.rs:663-676`, `local_lane.rs:226-249`, `knowledge_layer.rs:383-391` |
+| E8 | Fuga posible: la cúpula denegada por nivel se declara con su nombre y nivel en `detail` (`cloudEgressDenial`), y la denegación del autorizador usa el mensaje del `AuthError`. | `src/security/egress.ts:24-29`, `src/rag/service.ts:494-500`, `src/auth/controller.ts:104-127` |
+| E9 | No es el mismo hueco, y ya está bien: `scripts/learning-recall.sh:313-318` trata un fallo del buscador como error (`SEARCH_FAILED`), no como «sin aciertos». Los hooks (`dome_guard.py`, telemetría de descubrimiento) no consumen resultados de búsqueda. | — |
+| E10 | **Arreglo previo, alcance limitado.** El commit `b05e4ea12` (`emptyDomesError`, caso 19) hace que `vault_domes` nunca devuelva `[]` si el registro tenía cúpulas activas: `forbidden` si hubo denegación, error interno si desapareció. Está sin fusionar (solo en `agent/integra-20261210-tarde`, no en `main`). Alcance: solo cubre `vault_domes`: no toca `vault_search`, `vault_rag`, `vault_query` ni el cliente de Space, que conservan E2-E6 tal cual. | `projects/savia-vaults/src/server/domes-empty.ts:8-13`, uso en `src/server/mcp.ts` (bucle de `vault_domes`) |
+
+La falta de un estado global (E2) y de una señal de error distinta de la denegación (E3) obligan al cliente a adivinar; Space adivina mal (E4-E6).
+
+### Decisión de ubicación
+
+La enmienda va aquí porque SE-436 §4 define cómo Space consume las cúpulas y su Delta «niveles con proveedor en la nube» fija qué se deniega. SE-429 solo describe la API de Space y SE-541 mide otra cosa (si los fragmentos cubren los términos de la pregunta: `covered/partial/not_covered`); no se solapan, pero hay que no confundirlas (ver «Relación con SE-541»).
+
+### Vocabulario cerrado
+
+Estados **por cúpula** (cinco, no hay más):
+
+| Estado | Significa | Mapeo desde Vaults hoy |
+|---|---|---|
+| `completa` | La cúpula se consultó entera y con su índice al día. | `ok` |
+| `parcial` | Se consultó, pero con menos garantía: índice atrasado o solo lexical. Hay resultados utilizables. | `stale`, `degraded` |
+| `denegada` | La persona no puede leer esta cúpula. No se sabe (ni se dice) si existe. | `denied`, y cúpula desconocida |
+| `error` | Debía consultarse y falló. | `error`, `timeout` |
+| `no_consultada` | No se buscó en ella: sin índice, cortacircuitos abierto o fuera del alcance pedido. | `not_indexed`, `skipped` de federación |
+
+Estado **global** de la respuesta, calculado solo con las cúpulas pedidas:
+
+1. `completa`: todas las cúpulas pedidas son `completa`. Cero resultados con estado `completa` sí es «sin resultados».
+2. `denegada`: todas son `denegada`.
+3. `error`: ninguna es `completa` ni `parcial`, y no todas son `denegada`.
+4. `parcial`: cualquier otro caso (al menos una `completa` o `parcial`, y alguna que no es `completa`).
+
+Orden de gravedad por cúpula, para el peor caso: `completa` < `parcial` < `no_consultada` < `error` < `denegada`. Esto no es SE-541: allí `partial` mide cobertura de términos de una respuesta; aquí mide la fiabilidad del acceso. Una respuesta tiene los dos ejes y no se mezclan.
+
+### Reglas
+
+1. **Nunca «completa» por omisión.** Una respuesta global con alguna cúpula `parcial`, `error`, `denegada` o `no_consultada` no puede presentarse ni etiquetarse como completa, ni en la API ni en Space ni en el texto que el motor recibe.
+2. **Nunca vacía por fallo.** Ningún consumidor convierte `denegada`, `error` o `no_consultada` en lista vacía, `None` o «sin resultados». Un resultado vacío solo se muestra como «sin resultados» si el estado global es `completa`.
+3. **Contrato en Vaults.** `vault_rag` añade `coverage: {state, domes: [{state, count?}]}` con los estados cerrados (se conserva `domes[].status` por compatibilidad). `vault_search` y `vault_query` devuelven, en error, un campo `kind` con `denied` o `error` (nunca el mensaje de un `AuthError` literal). Una cúpula inexistente y una no visible dan el mismo `denied` y el mismo texto.
+4. **No revelar cúpulas invisibles.** La respuesta de una denegación no incluye el nombre, el nivel, la ruta ni el número de notas de la cúpula. Si la persona la nombró en la petición, se repite lo que ella escribió y nada más. Con `domes: '*'`, las denegadas se cuentan sin nombre (`denegadas: n`). `detail` de una denegación es un texto fijo, sin `cloudEgressDenial` ni mensaje del autorizador. Aplica los principios §10 y §16 de la tesis (Savia Labs, privado); no se cita su ruta.
+5. **Cliente de Space.** Distingue por `kind`: un `isError` con `denied` es `denegada`; con `error`, `error`; transporte caído o JSON ilegible, `error`. Se retira el comentario «tool-level errors read as denied». `parse_rag` devuelve el estado por cúpula, no solo `degraded` por acierto.
+6. **Consumidores.** Candidatos de contexto, carril local y consulta «#» propagan el estado global y por cúpula. El campo `warnings` de candidatos deja de ser fijo `[]`. Un fallo parcial no tira los resultados válidos: se muestran junto al aviso.
+7. **Lo que no cambia.** El filtrado por nivel (N3+ fuera de `*`), los permisos y los recibos no se tocan; esta enmienda solo etiqueta lo que ya ocurre.
+
+### Qué ve una persona en Space
+
+Texto base, sin siglas ni códigos; el estado visible es siempre el global y, al desplegar, el de cada cúpula nombrada por la persona.
+
+| Estado global | Lo que dice Space |
+|---|---|
+| `completa`, con resultados | Los resultados, sin aviso. |
+| `completa`, sin resultados | «No hay nada sobre esto en tus cúpulas.» |
+| `parcial` | Los resultados y encima: «Esta búsqueda no es completa: alguna cúpula respondió con información atrasada o incompleta. Puede faltar algo.» Al desplegar: qué cúpulas (las que ella nombró) y por qué. |
+| `denegada` | «No tienes acceso para buscar aquí. Si debería ser así, pídele acceso a quien administra la cúpula.» Sin «sin resultados». |
+| `error` | «No he podido buscar ahora mismo. No significa que no haya nada. Reintenta en un momento.» Con botón de reintentar. |
+| mezcla con alguna `denegada` | Los resultados de las demás y: «En una parte de las cúpulas no tienes acceso, así que no la he mirado.» Sin nombrarla si ella no la pidió. |
+
+El texto que recibe el motor lleva el mismo estado global, para que no afirme que «no existe» algo que no pudo mirar.
+
+### Criterios de aceptación
+
+Cada AC lleva su caso negativo. Pruebas con cúpulas de ejemplo y un autorizador que deniega o falla a demanda; los de Space se ejecutan con un `vaults` de pruebas que habla el protocolo real.
+
+- **AC31 (completa):** con dos cúpulas `ok` y resultados, el estado global es `completa` y no hay aviso. **Negativo:** con una cúpula `ok` y otra `stale`, el global no es `completa` y la interfaz muestra el aviso de `parcial`.
+- **AC32 (parcial):** con una cúpula `degraded`, el global es `parcial`, los resultados válidos se conservan y el aviso aparece. **Negativo:** no se presenta como `completa` aunque el número de resultados sea el pedido.
+- **AC33 (denegada):** con todas las cúpulas denegadas, el global es `denegada`, Space muestra el texto de acceso y la API no devuelve lista vacía con éxito. **Negativo:** `Denied` ya no se traduce en `Ok(vec![])`; un test falla si ese camino reaparece.
+- **AC34 (error):** con el servidor MCP caído, con `isError` de tipo `error`, con JSON ilegible y con `timeout`, el global es `error` y se ofrece reintentar. **Negativo:** nunca se muestra «sin resultados» ni se dice que no hay nada.
+- **AC35 (no consultada):** con una cúpula sin índice (`not_indexed`) o con el cortacircuitos abierto, su estado es `no_consultada` y el global no es `completa`. **Negativo:** no cuenta como `completa` con cero aciertos.
+- **AC36 (mezcla):** con una cúpula `completa`, otra `denegada` y otra `error`, el global es `parcial`, los aciertos de la `completa` se muestran y el aviso menciona la falta de acceso y el fallo. **Negativo:** un fallo parcial no descarta los aciertos válidos, ni se oculta al final.
+- **AC37 (no revelar):** con una cúpula N3 de nombre `secreta-x` que la persona no nombró y `domes: '*'`, la respuesta no contiene `secreta-x`, su nivel ni su ruta, solo `denegadas: n`. **Negativo:** una cúpula inexistente y una denegada dan respuestas idénticas byte a byte (mismos `kind`, texto y forma). Aplica a `vault_rag`, `vault_search`, `vault_query` y a lo que Space devuelve al navegador.
+- **AC38 (contrato):** `vault_rag` incluye `coverage` con el estado global y por cúpula, con los cinco estados y solo ellos; `vault_search` y `vault_query` devuelven `kind`. **Negativo:** un estado fuera del vocabulario cerrado hace fallar el test de contrato en ambos lados.
+- **AC39 (consumidores):** candidatos de contexto, carril local y «#» propagan el estado; `warnings` refleja `parcial` y `error`. **Negativo:** con todo `denegada` ninguno devuelve una lista vacía sin estado.
+- **AC40 (regresión):** `learning-recall.sh` sigue tratando el fallo del buscador como error (E9) y un test lo fija. **Negativo:** no se introduce ningún consumidor nuevo que convierta fallo en vacío.
+
+### Slices propuestas (para después de aprobar)
+
+1. **S-A Vaults:** `coverage` en `vault_rag` y `kind` en errores de `vault_search`/`vault_query`; nombres fuera de las denegaciones (AC33, AC37, AC38).
+2. **S-B Space:** cliente y `parse_rag` con estados; consumidores y textos (AC31-AC36, AC39).
+3. **S-C contrato y regresión:** prueba de contrato compartida y AC40.
+
+Orden: S-A antes de S-B (el cliente de Space necesita el campo `kind`). Cada slice es una PR y se revisa por separado, con la persona como revisora (regla 8).
+
+### Relación con SE-541 y con SE-429
+
+SE-541 (gate de no cubierto) decide si el contenido devuelto cubre la pregunta (`covered/partial/not_covered`) y no cambia por esta enmienda. Los dos ejes se muestran juntos: «parcial» en esta enmienda es sobre acceso e índice; en SE-541, sobre términos. SE-429 define la API de Space que transporta el estado y se actualiza cuando se implemente la enmienda.
+
+### Fuera de alcance
+
+- Tocar los permisos, los niveles o el filtrado por nivel.
+- Medir calidad de recuperación (SE-489, SE-541).
+- Reordenar o fusionar resultados de cúpulas federadas.
+- Reintentos automáticos: la persona decide si reintenta.
+
 ## OpenCode Implementation Plan
 
 ### Bindings touched
