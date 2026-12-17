@@ -143,9 +143,10 @@ resolve_cmd() {
   # la variable que spawn_worker exporta (SPEC_WORKER_*), nunca por el valor:
   # un id de spec como 'SE-9$(orden)' no entra como código, tampoco si la
   # plantilla entrecomilla el marcador (barrido 2026-11-27, revisión
-  # 2026-11-28). Los valores se reciben para mantener la firma.
+  # 2026-11-28). Los valores se reciben para mantener la firma. {worktree} es
+  # opcional: el worker siempre recibe SPEC_WORKER_WORKTREE por entorno.
   : "$worktree" "$spec_id" "$budget" "$ports"
-  cmd=$(placeholder_subst "$cmd" worktree SPEC_WORKER_WORKTREE required) || return 1
+  cmd=$(placeholder_subst "$cmd" worktree SPEC_WORKER_WORKTREE)
   cmd=$(placeholder_subst "$cmd" spec_id SPEC_WORKER_ID)
   cmd=$(placeholder_subst "$cmd" budget SPEC_WORKER_BUDGET)
   cmd=$(placeholder_subst "$cmd" ports SPEC_WORKER_PORTS)
@@ -229,7 +230,6 @@ spawn_worker() {
   mkdir -p "${log_dir}" "${tmp_dir}"
 
   local resolved; resolved=$(resolve_cmd "${SPEC_WORKER_CMD}" "${worktree}" "${spec_id}" "${budget}" "${ports}")
-  [[ -n "$resolved" ]] || { echo "ERROR: SPEC_WORKER_CMD sin marcador {worktree}" >&2; return 1; }
 
   # Worker subshell: isolation envvars + timeout + logging
   (

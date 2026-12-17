@@ -7,6 +7,8 @@
 # index()/substr(), sin construir ningun programa con ellos (auditoria 2026-12-17).
 # Escape segun el campo de systemd:
 #   toda linea:           % -> %%  (especificadores)
+#   *Paths=:              espacio -> \x20 (systemd parte estas listas por espacios)
+#   Documentation=:       espacio -> %%20 (URL)
 #   Exec*= y Environment= \ -> \\, espacio -> \s, " -> \", ' -> \', ; -> \; ; en Exec* tambien $ -> $$
 # Se rechazan caracteres de control (saltos de linea incluidos) en repo, usuario y home.
 render_unit() {
@@ -43,11 +45,14 @@ render_unit() {
       for (i = 1; i <= length(v); i++) {
         c = substr(v, i, 1)
         if (c == "%") o = o "%%"
-        else if (mode >= 1 && c == "\\") o = o "\\\\"
-        else if (mode >= 1 && c == " ") o = o "\\s"
-        else if (mode >= 1 && c == "\"") o = o "\\\""
-        else if (mode >= 1 && c == "\047") o = o "\\\047"
-        else if (mode >= 1 && c == ";") o = o "\\;"
+        else if (mode == 3 && c == " ") o = o "\\x20"
+        else if (mode == 3 && c == "\\") o = o "\\\\"
+        else if (mode == 4 && c == " ") o = o "%%20"
+        else if ((mode == 1 || mode == 2) && c == "\\") o = o "\\\\"
+        else if ((mode == 1 || mode == 2) && c == " ") o = o "\\s"
+        else if ((mode == 1 || mode == 2) && c == "\"") o = o "\\\""
+        else if ((mode == 1 || mode == 2) && c == "\047") o = o "\\\047"
+        else if ((mode == 1 || mode == 2) && c == ";") o = o "\\;"
         else if (mode == 2 && c == "$") o = o "$$"
         else o = o c
       }
@@ -58,6 +63,8 @@ render_unit() {
       mode = 0
       if ($0 ~ /^Exec[A-Za-z]*=/) mode = 2
       else if ($0 ~ /^Environment=/) mode = 1
+      else if ($0 ~ /^[A-Za-z]*Paths=/) mode = 3
+      else if ($0 ~ /^Documentation=/) mode = 4
       line = rep($0, "/home/savia/savia", "\001R\001")
       line = rep(line, "/home/savia", esc(H, mode))
       line = rep(line, "\001R\001", esc(R, mode))
