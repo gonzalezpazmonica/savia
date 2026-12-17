@@ -423,3 +423,13 @@ EOF
   run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-DUP.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SE-DUP.md")" --no-timeline
   [ "$status" -eq 1 ]
 }
+
+@test "AUD9 P2: syntactically invalid YAML frontmatter is rejected, spec and log untouched" {
+  printf -- '---\nspec_id: SE-9014\nstatus: PROPOSED\ntitle: "sin cerrar\nlist: [a, b\n---\n# body\n' > "$TMPDIR_SL/SE-BADYAML.md"
+  cp "$TMPDIR_SL/SE-BADYAML.md" "$TMPDIR_SL/SE-BADYAML.orig"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-BADYAML.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SE-BADYAML.md")" --no-timeline
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"YAML"* ]]
+  cmp "$TMPDIR_SL/SE-BADYAML.md" "$TMPDIR_SL/SE-BADYAML.orig"
+  [ ! -e "$TMPDIR_SL/LOG.d/SE-9014-APPROVED.md" ]
+}

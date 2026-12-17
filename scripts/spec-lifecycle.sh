@@ -167,6 +167,21 @@ frontmatter_closed() {
   awk 'NR==1 { if ($0 != "---") exit 1; next } $0 == "---" { ok=1; exit } END { exit ok ? 0 : 1 }' "$1"
 }
 
+# El frontmatter debe ser YAML sintácticamente válido y un mapping (fail-closed:
+# sin python3/PyYAML o ante cualquier error de parseo, devuelve 1).
+frontmatter_valid_yaml() {
+  python3 -I - "$1" <<'PY' 2>/dev/null
+import sys
+import yaml
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+end = next((i for i in range(1, len(lines)) if lines[i] == "---"), None)
+if lines[0] != "---" or end is None:
+    sys.exit(1)
+data = yaml.safe_load("\n".join(lines[1:end]))
+sys.exit(0 if isinstance(data, dict) else 1)
+PY
+}
+
 # Número de líneas `status:` dentro del frontmatter.
 count_status_fields() {
   awk '
@@ -324,6 +339,10 @@ fi
 # Estructura y transición: todo se valida antes de escribir nada (log incluido).
 if ! frontmatter_closed "$SPEC"; then
   echo "ERROR: $SPEC no tiene frontmatter YAML cerrado (--- ... ---); spec sin cambios" >&2
+  exit 1
+fi
+if ! frontmatter_valid_yaml "$SPEC"; then
+  echo "ERROR: el frontmatter de $SPEC no es YAML válido (o no hay parser YAML); spec sin cambios" >&2
   exit 1
 fi
 STATUS_FIELDS="$(count_status_fields "$SPEC")"
