@@ -35,7 +35,7 @@ LOCAL_MEMORY = [
 def _llm_cmd(prompt, timeout=30):
     try:
         from .llm_backend import execute
-        return execute(prompt)
+        return execute(prompt, timeout=timeout)
     except Exception:
         return None
 

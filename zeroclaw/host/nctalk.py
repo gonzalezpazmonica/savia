@@ -24,6 +24,18 @@ def _load_config():
     return cfg
 
 
+def _valid_url(url):
+    """Permit TLS endpoints and HTTP only for the literal local hostname."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        return (parsed.hostname is not None and parsed.username is None
+                and parsed.password is None and parsed.port != 0
+                and (parsed.scheme == "https" or
+                     (parsed.scheme == "http" and parsed.hostname == "localhost")))
+    except (ValueError, TypeError):
+        return False
+
+
 def send_message(text, room_token=None):
     """Send a message to Nextcloud Talk. Splits long messages into chunks."""
     cfg = _load_config()
@@ -32,7 +44,7 @@ def send_message(text, room_token=None):
     user = cfg.get("NC_USER", "savia")
     passwd = cfg.get("NC_PASS", "")
     token = room_token or cfg.get("NC_TALK_TOKEN_MONICA", "")
-    if not token or not passwd: return False
+    if not token or not passwd or not _valid_url(url): return False
     # Split into chunks of 4000 chars (Talk safe limit)
     chunks = [text[i:i+4000] for i in range(0, len(text), 4000)] if text else [""]
     ok = True
@@ -61,7 +73,7 @@ def read_messages(room_token=None, limit=5):
     if not cfg: return []
     url, user, passwd = cfg.get("NC_URL","http://localhost"), cfg.get("NC_USER","savia"), cfg.get("NC_PASS","")
     token = room_token or cfg.get("NC_TALK_TOKEN_MONICA", "")
-    if not token or not passwd: return []
+    if not token or not passwd or not _valid_url(url): return []
     endpoint = f"{url}/ocs/v2.php/apps/spreed/api/v1/chat/{token}?format=json&limit={limit}&lookIntoFuture=0"
     auth = base64.b64encode(f"{user}:{passwd}".encode()).decode()
     req = urllib.request.Request(endpoint, headers={"OCS-APIRequest": "true", "Authorization": f"Basic {auth}"})
@@ -79,7 +91,7 @@ def wait_for_message(room_token=None, timeout=30, last_id=0):
     if not cfg: return [], last_id
     url, user, passwd = cfg.get("NC_URL","http://localhost"), cfg.get("NC_USER","savia"), cfg.get("NC_PASS","")
     token = room_token or cfg.get("NC_TALK_TOKEN_MONICA","")
-    if not token or not passwd: return [], last_id
+    if not token or not passwd or not _valid_url(url): return [], last_id
     endpoint = (f"{url}/ocs/v2.php/apps/spreed/api/v1/chat/{token}?format=json"
                 f"&limit=5&lookIntoFuture=1&timeout={timeout}&lastKnownMessageId={last_id}")
     auth = base64.b64encode(f"{user}:{passwd}".encode()).decode()
