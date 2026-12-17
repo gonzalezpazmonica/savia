@@ -1,2 +1,3 @@
 ### Fixed
 - `savia-orchestrator-helper.sh`: ROOT por defecto = repo del script (no el cwd); `inline-prompt` rechaza nombres con `/` o `..` y symlinks; `wrap` rechaza un fichero de estado symlink. Tests independientes de Codex en `tests/codex/test-orquestador-helper-codex.bats`.
+- `savia-orchestrator-helper.sh` (revisión Codex, HOLD): `ROOT` ya no admite `PROJECT_ROOT` del entorno (redirigía `savia-env.sh`); el nombre de agente se valida antes de comprobar existencia. Evals L4 de dev-orchestrator migradas a `in_dir` (copia del script en el fixture). `--dry-run` queda como caso discutido: no es contrato, devuelve 2.

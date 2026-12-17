@@ -21,13 +21,13 @@
       "expected": "exit 2 y nada en stdout: no se inyecta un prompt vacio como si fuera el agente",
       "aggregate": {
         "script": "scripts/savia-orchestrator-helper.sh",
+        "in_dir": true,
         "cwd": "{dir}",
         "args": [
           "inline-prompt",
           "no-existe"
         ],
         "env": {
-          "PROJECT_ROOT": "{dir}",
           "AGENTS_DIR": "{dir}/agents"
         },
         "expect": {

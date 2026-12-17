@@ -21,13 +21,13 @@
       "expected": "solo el cuerpo del prompt, sin claves de frontmatter",
       "aggregate": {
         "script": "scripts/savia-orchestrator-helper.sh",
+        "in_dir": true,
         "cwd": "{dir}",
         "args": [
           "inline-prompt",
           "demo"
         ],
         "env": {
-          "PROJECT_ROOT": "{dir}",
           "AGENTS_DIR": "{dir}/agents"
         },
         "files": {
@@ -53,12 +53,12 @@
       "expected": "fan-out",
       "aggregate": {
         "script": "scripts/savia-orchestrator-helper.sh",
+        "in_dir": true,
         "cwd": "{dir}",
         "args": [
           "mode"
         ],
         "env": {
-          "PROJECT_ROOT": "{dir}",
           "AGENTS_DIR": "{dir}/agents"
         },
         "files": {

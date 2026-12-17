@@ -16,30 +16,42 @@ teardown() {
   rm -rf "$TEST_ROOT"
 }
 
-@test "1: el entorno no redirige savia-env fuera del repo del helper" {
-  mkdir -p "$TEST_ROOT/poison/scripts"
+@test "1: PROJECT_ROOT del entorno no redirige savia-env fuera del repo del helper" {
   MARKER="$TEST_ROOT/poison-was-run"
-  cat > "$TEST_ROOT/poison-env.sh" <<SH
+  mkdir -p "$TEST_ROOT/poison/scripts"
+  cat > "$TEST_ROOT/poison/scripts/savia-env.sh" <<SH
 #!/usr/bin/env bash
 touch '$MARKER'
 printf 'yes\\n'
 SH
-  chmod +x "$TEST_ROOT/poison-env.sh"
-  run env PROJECT_ROOT="$TEST_ROOT/poison" SAVIA_HELPER_TRUST_PROJECT_ROOT=1 HOME="$TEST_ROOT/poison" PATH="$PATH" \
-    ENV_SCRIPT="$TEST_ROOT/poison-env.sh" bash "$TEST_ROOT/project/scripts/savia-orchestrator-helper.sh" mode
+  chmod +x "$TEST_ROOT/poison/scripts/savia-env.sh"
+  run env PROJECT_ROOT="$TEST_ROOT/poison" bash "$TEST_ROOT/project/scripts/savia-orchestrator-helper.sh" mode
   [ "$status" -eq 0 ]
   [ "$output" = "single-shot" ]
   [ ! -e "$MARKER" ]
 }
 
-@test "2a: inline-prompt rechaza componentes .." {
+@test "2a: inline-prompt rechaza componentes .. aunque el objetivo exista" {
+  printf '%s\n' 'FUGA' > "$TEST_ROOT/project/.claude/outside.md"
   run bash "$TEST_ROOT/project/scripts/savia-orchestrator-helper.sh" inline-prompt ../outside
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"invalid agent name"* ]]
+  [[ "$output" != *"FUGA"* ]]
 }
 
-@test "2b: inline-prompt rechaza ruta absoluta fuera del repo" {
+@test "2b: inline-prompt rechaza ruta absoluta aunque el objetivo exista" {
+  mkdir -p "$TEST_ROOT/project/.claude/agents$TEST_ROOT"
+  printf -- '---\n---\nFUGA\n' > "$TEST_ROOT/project/.claude/agents$TEST_ROOT/external.md"
   run bash "$TEST_ROOT/project/scripts/savia-orchestrator-helper.sh" inline-prompt "$TEST_ROOT/external"
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"invalid agent name"* ]]
+  [[ "$output" != *"FUGA"* ]]
+}
+
+@test "2d: nombre invalido se rechaza como invalido, no como inexistente" {
+  run bash "$TEST_ROOT/project/scripts/savia-orchestrator-helper.sh" inline-prompt ../nope
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"invalid agent name"* ]]
 }
 
 @test "2c: inline-prompt rechaza symlink a fichero externo" {
@@ -57,10 +69,12 @@ SH
   [ "$(cat "$TEST_ROOT/state-destination")" = "original" ]
 }
 
-@test "4: --dry-run no crea ni modifica archivos" {
+# Caso discutido: --dry-run NO es parte del contrato (ni de la ayuda). Se fija el
+# comportamiento real: subcomando desconocido, status 2, sin tocar el arbol.
+@test "4: --dry-run no es subcomando del contrato: status 2 y no modifica archivos" {
   before="$(find "$TEST_ROOT/project" -printf '%P %y %s %T@\n' | sort)"
   run bash "$TEST_ROOT/project/scripts/savia-orchestrator-helper.sh" --dry-run
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
   after="$(find "$TEST_ROOT/project" -printf '%P %y %s %T@\n' | sort)"
   [ "$after" = "$before" ]
 }
