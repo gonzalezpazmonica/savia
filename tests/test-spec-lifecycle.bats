@@ -311,10 +311,10 @@ EOF
 
 @test "SE-500: LOG_FILE_OVERRIDE alone also isolates LOG.d fragments" {
   unset PROPUESTAS_DIR_OVERRIDE
-  iso="$TMPDIR_SL/iso"; mkdir -p "$iso"
-  printf -- '---\nspec_id: SE-9101\nstatus: PROPOSED\n---\n' > "$TMPDIR_SL/SE-9101.md"
+  iso="$TMPDIR_SL/iso"; mkdir -p "$iso" "$FAKE/docs/propuestas"
+  printf -- '---\nspec_id: SE-9101\nstatus: PROPOSED\n---\n' > "$FAKE/docs/propuestas/SE-9101.md"
   real_before=$(ls -A "$REPO_ROOT/docs/propuestas/LOG.d" | sha256sum)
-  LOG_FILE_OVERRIDE="$iso/LOG.md" run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-9101.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SE-9101.md")" --no-timeline
+  LOG_FILE_OVERRIDE="$iso/LOG.md" run bash "$SCRIPT" --spec "$FAKE/docs/propuestas/SE-9101.md" --status APPROVED --approval-signature "$(sign_approval "$FAKE/docs/propuestas/SE-9101.md")" --no-timeline
   [ "$status" -eq 0 ]
   [ -f "$iso/LOG.d/SE-9101-APPROVED.md" ]
   [ "$(ls -A "$REPO_ROOT/docs/propuestas/LOG.d" | sha256sum)" = "$real_before" ]
@@ -422,4 +422,24 @@ EOF
   printf -- '---\nspec_id: SE-9013\nstatus: PROPOSED\nstatus: IMPLEMENTED\n---\n' > "$TMPDIR_SL/SE-DUP.md"
   run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-DUP.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SE-DUP.md")" --no-timeline
   [ "$status" -eq 1 ]
+}
+
+# ── Confinamiento: symlink en directorio intermedio (Codex P1) ─────────────
+@test "rechaza spec cuyo directorio intermedio es symlink hacia fuera de propuestas" {
+  ext="$KEYDIR/ext"; mkdir -p "$ext"
+  cp "$TMPDIR_SL/SE-TEST.md" "$ext/SE-TEST.md"
+  ln -s "$ext" "$TMPDIR_SL/linkdir"
+  before="$(sha256sum "$ext/SE-TEST.md")"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/linkdir/SE-TEST.md" --status REJECTED
+  after="$(sha256sum "$ext/SE-TEST.md")"
+  [ "$status" -ne 0 ]
+  [ "$before" = "$after" ]
+}
+
+@test "acepta symlink de directorio que resuelve dentro de propuestas" {
+  mkdir "$TMPDIR_SL/real"
+  cp "$TMPDIR_SL/SE-TEST.md" "$TMPDIR_SL/real/SE-TEST.md"
+  ln -s "$TMPDIR_SL/real" "$TMPDIR_SL/inlink"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/inlink/SE-TEST.md" --status REJECTED
+  [ "$status" -eq 0 ]
 }

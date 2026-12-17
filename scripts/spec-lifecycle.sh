@@ -303,6 +303,13 @@ if [[ -L "$SPEC" || "/$SPEC/" == *"/../"* ]]; then
   echo "ERROR: spec path must not be a symlink nor contain '..': $SPEC" >&2
   exit 1
 fi
+# La ruta canónica (resolviendo symlinks intermedios) debe quedar dentro de propuestas.
+SPEC_REAL="$(realpath -e -- "$SPEC" 2>/dev/null)" || { echo "ERROR: cannot resolve spec path: $SPEC" >&2; exit 1; }
+PROP_REAL="$(realpath -e -- "$PROPUESTAS_DIR" 2>/dev/null)" || { echo "ERROR: propuestas dir not found: $PROPUESTAS_DIR" >&2; exit 1; }
+if [[ "$SPEC_REAL" != "$PROP_REAL"/* ]]; then
+  echo "ERROR: spec resolves outside propuestas dir ($SPEC_REAL)" >&2
+  exit 1
+fi
 
 # Extract spec_id and title from frontmatter
 SPEC_ID="$(get_field "$SPEC" "spec_id")"
