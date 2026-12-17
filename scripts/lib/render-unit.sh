@@ -7,7 +7,8 @@
 # index()/substr(), sin construir ningun programa con ellos (auditoria 2026-12-17).
 # Escape segun el campo de systemd:
 #   toda linea:           % -> %%  (especificadores)
-#   *Paths=:              espacio -> \x20 (systemd parte estas listas por espacios)
+#   *Paths=:              sin escapes C (systemd no los aplica): el elemento con espacios va entre
+#                         comillas dobles; una comilla doble en la ruta se rechaza
 #   Documentation=:       espacio -> %%20 (URL)
 #   Exec*= y Environment= \ -> \\, espacio -> \s, " -> \", ' -> \', ; -> \; ; en Exec* tambien $ -> $$
 # Se rechazan caracteres de control (saltos de linea incluidos) en repo, usuario y home.
@@ -45,8 +46,6 @@ render_unit() {
       for (i = 1; i <= length(v); i++) {
         c = substr(v, i, 1)
         if (c == "%") o = o "%%"
-        else if (mode == 3 && c == " ") o = o "\\x20"
-        else if (mode == 3 && c == "\\") o = o "\\\\"
         else if (mode == 4 && c == " ") o = o "%%20"
         else if ((mode == 1 || mode == 2) && c == "\\") o = o "\\\\"
         else if ((mode == 1 || mode == 2) && c == " ") o = o "\\s"
@@ -65,6 +64,25 @@ render_unit() {
       else if ($0 ~ /^Environment=/) mode = 1
       else if ($0 ~ /^[A-Za-z]*Paths=/) mode = 3
       else if ($0 ~ /^Documentation=/) mode = 4
+      if (mode == 3) {
+        # systemd no aplica escapes C en *Paths=: el elemento de la lista que lleva
+        # la ruta sustituida va entre comillas dobles si la ruta contiene espacios.
+        if ((index($0, "/home/savia/savia") && index(R, "\"")) || (index($0, "/home/savia") && index(H, "\""))) {
+          print "render_unit: comillas dobles no permitidas en rutas de *Paths=" > "/dev/stderr"; bad = 1; exit 1
+        }
+        eq = index($0, "=")
+        n = split(substr($0, eq + 1), tok, " ")
+        line = substr($0, 1, eq)
+        for (k = 1; k <= n; k++) {
+          t = rep(tok[k], "/home/savia/savia", "\001R\001")
+          t = rep(t, "/home/savia", esc(H, mode))
+          t = rep(t, "\001R\001", esc(R, mode))
+          if (t != tok[k] && index(t, " ")) t = "\"" t "\""
+          line = line (k > 1 ? " " : "") t
+        }
+        print line
+        next
+      }
       line = rep($0, "/home/savia/savia", "\001R\001")
       line = rep(line, "/home/savia", esc(H, mode))
       line = rep(line, "\001R\001", esc(R, mode))
