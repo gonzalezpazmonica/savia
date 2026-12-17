@@ -57,31 +57,37 @@ DO $$ BEGIN
 END $$;
 GRANT SELECT ON audit_log TO savia_audit_reader;
 
+-- Purga por retención: rol explícito, único con DELETE (FORCE RLS deja a la
+-- dueña sin filas, así que sin este rol la retención sería un no-op silencioso).
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'savia_audit_purger') THEN
+    CREATE ROLE savia_audit_purger NOLOGIN;
+  END IF;
+END $$;
+GRANT SELECT, DELETE ON audit_log TO savia_audit_purger;
+
 -- ── RLS multi-tenant isolation (SPEC-SE-002) ─────────────────────────────────
 -- Fail-closed: if savia.tenant_id is not set, caller sees nothing.
 ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
 
+-- Idempotente hacia el estado nuevo: se sustituyen las políticas antiguas
+-- (la original era de todos los comandos y para PUBLIC).
+DROP POLICY IF EXISTS audit_log_tenant_isolation ON audit_log;
+CREATE POLICY audit_log_tenant_isolation ON audit_log
+  FOR SELECT TO savia_audit_reader
+  USING (tenant_id::text = current_setting('savia.tenant_id', true));
+
+DROP POLICY IF EXISTS audit_log_purge ON audit_log;
+CREATE POLICY audit_log_purge ON audit_log
+  FOR ALL TO savia_audit_purger
+  USING (true);
+
+-- Inserción solo para quien instala (dueña del trigger SECURITY DEFINER),
+-- no para PUBLIC: un GRANT ALL ON ALL TABLES no permite forjar filas.
+DROP POLICY IF EXISTS audit_log_trigger_insert ON audit_log;
 DO $$ BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = current_schema()
-      AND tablename  = 'audit_log'
-      AND policyname = 'audit_log_tenant_isolation'
-  ) THEN
-    CREATE POLICY audit_log_tenant_isolation ON audit_log
-      FOR SELECT TO savia_audit_reader
-      USING (tenant_id::text = current_setting('savia.tenant_id', true));
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = current_schema()
-      AND tablename  = 'audit_log'
-      AND policyname = 'audit_log_trigger_insert'
-  ) THEN
-    CREATE POLICY audit_log_trigger_insert ON audit_log
-      FOR INSERT WITH CHECK (true);
-  END IF;
+  EXECUTE format('CREATE POLICY audit_log_trigger_insert ON audit_log FOR INSERT TO %I WITH CHECK (true)', current_user);
 END $$;
 
 -- ── 1b. audit_redact(jsonb): política de redacción de columnas sensibles ───
@@ -97,6 +103,8 @@ LANGUAGE plpgsql STABLE AS $$
 DECLARE
   v_extra   text[] := ARRAY[]::text[];
   v_pattern text   := '(pass|secret|token|key|credential|auth|bearer|cookie|session|signature|salt|hash|otp|cvv|iban|ssn|dni|pin$|^pin)';
+  -- Claves que contienen un patrón por subcadena pero no son secretas.
+  v_safe    text   := '^(author|authors|authored_by|keyword|keywords|hash_algorithm|hash_alg)$';
   v_key     text;
   v_val     jsonb;
   v_out     jsonb;
@@ -119,7 +127,7 @@ BEGIN
 
   v_out := p_row;
   FOR v_key, v_val IN SELECT * FROM jsonb_each(p_row) LOOP
-    IF lower(v_key) ~ v_pattern
+    IF (lower(v_key) ~ v_pattern AND lower(v_key) !~ v_safe)
        OR lower(v_key) = ANY (SELECT trim(k) FROM unnest(v_extra) k) THEN
       v_out := jsonb_set(v_out, ARRAY[v_key], '"[REDACTED]"'::jsonb);
     ELSIF jsonb_typeof(v_val) IN ('object', 'array') THEN

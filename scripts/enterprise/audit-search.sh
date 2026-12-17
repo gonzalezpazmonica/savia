@@ -37,7 +37,7 @@ Usage:
   audit-search.sh --tenant <uuid> --table <name> [options]
 
 Options:
-  --tenant <uuid>   Filter by tenant_id
+  --tenant <uuid>   Tenant to read (required; RLS isolates per tenant)
   --table  <name>   Filter by table_name
   --agent  <id>     Filter by agent_id
   --since  <val>    Time window: 7d, 30d, 90d, or YYYY-MM-DD (default: 7d)
@@ -112,6 +112,16 @@ if ! [[ "$LIMIT" =~ ^[0-9]{1,5}$ ]] || (( 10#$LIMIT < 1 || 10#$LIMIT > 10000 ));
   exit 2
 fi
 LIMIT=$((10#$LIMIT))
+# La RLS de audit_log es fail-closed por tenant: sin --tenant uuid no hay filas.
+UUID_RE='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+if [[ -z "$TENANT" ]]; then
+  echo "ERROR: --tenant <uuid> is required (audit_log is row-level isolated per tenant)." >&2
+  exit 2
+fi
+if ! [[ "$TENANT" =~ $UUID_RE ]]; then
+  echo "ERROR: invalid --tenant: UUID required." >&2
+  exit 2
+fi
 
 SINCE_SQL="$(parse_since "$SINCE")"
 
@@ -176,4 +186,6 @@ if ! command -v psql >/dev/null 2>&1; then
   exit 1
 fi
 
-psql "${SAVIA_ENTERPRISE_DSN}" -P pager=off -P border=2 -c "$SQL"
+# Fija savia.tenant_id en la sesión (lo que lee la política RLS del lector).
+PGOPTIONS="${PGOPTIONS:+${PGOPTIONS} }-c savia.tenant_id=${TENANT}" \
+  psql "${SAVIA_ENTERPRISE_DSN}" -P pager=off -P border=2 -c "$SQL"

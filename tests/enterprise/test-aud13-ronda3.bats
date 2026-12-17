@@ -46,7 +46,7 @@ SQL
   psql "$PGC dbname=savia user=own" -q -v ON_ERROR_STOP=1 -f "$T/schema.sql" >/dev/null
   psql "$PGC dbname=savia user=own" -q -v ON_ERROR_STOP=1 -f "$R/scripts/enterprise/audit-trigger.sql" >/dev/null 2>&1
   psql "$PGC dbname=postgres" -qAt -c "GRANT savia_audit_reader TO rdr" >/dev/null
-  psql "$PGC dbname=postgres" -qAt -c "GRANT savia_audit_purger TO own" >/dev/null 2>&1 || true
+  { psql "$PGC dbname=postgres" -qAt -c "GRANT savia_audit_purger TO own WITH SET TRUE" || psql "$PGC dbname=postgres" -qAt -c "GRANT savia_audit_purger TO own"; } >/dev/null 2>&1
   psql "$PGC dbname=savia user=own" -qAt -c "GRANT ALL ON ALL TABLES IN SCHEMA public TO app" >/dev/null
   psql "$PGC dbname=savia user=own" -qAt -c "GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO app" >/dev/null
   cat > "$T/seed.sql" <<'SQL'
@@ -111,7 +111,7 @@ PSQL
 
 @test "pg: redacción conserva author y redacta secretos anidados" {
   pg_start
-  out="$(psql "$PGC dbname=savia user=own" -qAt -c "SELECT new_row::text FROM audit_log WHERE new_row->>'name'='acme'")"
+  out="$(psql "$PGC dbname=savia" -qAt -c "SELECT new_row::text FROM audit_log WHERE new_row->>'name'='acme'")"
   [[ "$out" == *'"author": "ana"'* ]]
   [[ "$out" != *"sk-1"* ]]
   [[ "$out" != *"s3"* ]]
