@@ -29,9 +29,31 @@ excluded_names() {
   grep -v -E '^[[:space:]]*(#|$)' "$EXCL" | cut -d'|' -f1 | sed -E 's/^ +| +$//g' | LC_ALL=C sort -u
 }
 
+# Imprime las líneas inválidas de un fichero de exclusiones; sale con error si
+# el fichero no existe o no se puede leer (sin enmascarar fallos de la tubería).
+exclusion_invalid_lines() {
+  local f="$1"
+  [ -r "$f" ] || { echo "no legible: $f" >&2; return 2; }
+  awk -F'|' '/^[[:space:]]*(#|$)/ { next }
+    NF < 2 || $1 ~ /^[[:space:]]*$/ || $2 ~ /^[[:space:]]*$/ { print }' "$f"
+}
+
 @test "exclusiones: cada línea lleva nombre y motivo no vacío" {
-  run bash -c "grep -v -E '^[[:space:]]*(#|\$)' '$EXCL' | grep -v -E '^[^|]+[^[:space:]|][[:space:]]*\|[[:space:]]*[^[:space:]]' || true"
+  run exclusion_invalid_lines "$EXCL"
+  [ "$status" -eq 0 ]
   [ -z "$output" ]
+}
+
+@test "validador de exclusiones: detecta línea sin motivo" {
+  printf '# c\nfoo | \nbar | motivo\n' > "$BATS_TEST_TMPDIR/x.txt"
+  run exclusion_invalid_lines "$BATS_TEST_TMPDIR/x.txt"
+  [ "$status" -eq 0 ]
+  [ "$output" = "foo | " ]
+}
+
+@test "validador de exclusiones: fichero ausente falla (no pasa en falso)" {
+  run exclusion_invalid_lines "$BATS_TEST_TMPDIR/no-existe.txt"
+  [ "$status" -ne 0 ]
 }
 
 @test "SKILLS.md lista más de 150 skills (el parseo no está vacío)" {
