@@ -203,3 +203,25 @@ EOS
   run bash -c 'echo payload | bash "$1" --session s1 --name x' _ "$REPO_ROOT/scripts/spill-save.sh"
   [ -z "$(ls -A "$T/outside")" ]
 }
+
+# Fallar cerrado es deliberado: si no se puede fijar 0700 en un directorio de sesión
+# que ya existe, el volcado no escribe nada (antes el chmod era tolerante).
+@test "spill: directorio de sesión previo con permisos abiertos queda en 0700" {
+  mkdir -p "$T/spill/s2"; chmod 0755 "$T/spill/s2"
+  export SPILL_ROOT="$T/spill"
+  run bash -c 'echo payload | bash "$1" --session s2 --name x' _ "$REPO_ROOT/scripts/spill-save.sh"
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$T/spill/s2")" = "700" ]
+}
+
+@test "spill: directorio de sesión ajeno (no se puede fijar 0700) falla cerrado sin escribir" {
+  [ "$(id -u)" -ne 0 ] || skip "root puede cambiar permisos de cualquier directorio"
+  [ "$(stat -c %u /tmp)" != "$(id -u)" ] || skip "/tmp es del usuario actual"
+  before=$(stat -c %a /tmp)
+  export SPILL_ROOT="/"
+  run bash -c 'echo payload | bash "$1" --session tmp --name x' _ "$REPO_ROOT/scripts/spill-save.sh"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no se pudo escribir"* ]]
+  [ "$(stat -c %a /tmp)" = "$before" ]
+  [ -z "$(find /tmp -maxdepth 1 -name '*-x' -user "$(id -un)" -newer "$BATS_TEST_FILENAME" 2>/dev/null)" ]
+}
