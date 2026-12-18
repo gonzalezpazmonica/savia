@@ -135,7 +135,8 @@ make_input() {
 # ── Edge cases ──
 
 @test "cat of PAT_FILE reference passes (not hardcoded)" {
-  run_hook "$(make_input 'cat \$HOME/.azure/devops-pat')"
+  # JSON válido: `\$` no es un escape JSON y el hook falla cerrado ante entrada malformada.
+  run_hook "$(make_input 'cat $HOME/.azure/devops-pat')"
   [ "$status" -eq 0 ]
   [[ ! "$output" == *"BLOCK"* ]]
 }

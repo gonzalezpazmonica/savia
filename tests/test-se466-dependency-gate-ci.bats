@@ -173,17 +173,84 @@ HIGH_SEV=',"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S
 # Contrato cambiado el 2026-12-05: el 2026-11-28 había 143 avisos altos; las subidas de versión
 # corrigieron 103 y quedan 40 vigentes (medido con el gate OSV). La línea base ya no cubre los 143:
 # cada excepción vigente debe ser uno de aquellos 143 (nada inventado) y sin duplicados.
-@test "P1-1: la línea base versionada es un subconjunto sin duplicados de los 143 avisos del 2026-11-28" {
-  run python3 -I -c '
-import json, sys
+# Comprueba la foto del 2026-11-28 sobre la línea base $1 (por defecto la versionada).
+foto_base() {
+  python3 -I -c '
+import importlib.util, json, sys, tempfile, os
+from datetime import date
 ids = {l.strip() for l in open(sys.argv[2]) if l.strip() and not l.startswith("#")}
-lista = [e["id"] for e in json.load(open(sys.argv[1]))["exceptions"]]
+exc = json.load(open(sys.argv[1]))["exceptions"]
+lista = [e["id"] for e in exc]
 base = set(lista)
-ajenos = sorted(base - ids)
+# Avisos publicados después del 2026-11-28 (p. ej. orjson, #1810) no pueden estar en la foto:
+# se admiten solo con alcance por lockfile (nunca global) y con una caducidad. El formato real lo
+# decide el validador del gate (load_baseline: caduca AAAA-MM-DD con tope, lockfiles = lista no
+# vacía de rutas canónicas existentes), no un chequeo de «truthy» duplicado aquí.
+s = importlib.util.spec_from_file_location("g", sys.argv[3]); g = importlib.util.module_from_spec(s); s.loader.exec_module(g)
+ajenas = [e for e in exc if e["id"] not in ids]
+ajenos = sorted(e["id"] for e in ajenas if "lockfiles" not in e or "caduca" not in e)
+malos = []
+for e in ajenas:
+    if e["id"] in ajenos:
+        continue
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "una.json")
+        json.dump({"version": 1, "exceptions": [e]}, open(p, "w"))
+        try:
+            g.load_baseline(p, today=date(2026, 12, 5), root=sys.argv[4])
+        except g.AuditError as exc_:
+            malos.append(e["id"])
+ajenos = sorted(ajenos + malos)
 print(len(ids), len(lista), "ajenos:", ajenos[:5])
 sys.exit(1 if len(ids) != 143 or ajenos or len(lista) != len(base) or not lista else 0)' \
-    "$ROOT/docs/security/osv-baseline.json" "$ROOT/tests/fixtures/se466-osv-bloqueantes-20261128.txt"
+    "${1:-$ROOT/docs/security/osv-baseline.json}" "$ROOT/tests/fixtures/se466-osv-bloqueantes-20261128.txt" \
+    "$ROOT/scripts/osv-lockfile-audit.py" "$ROOT"
+}
+
+# Copia la línea base versionada a $BATS_TEST_TMPDIR/mut.json cambiando, en la primera excepción
+# ajena a la foto, el campo $1 al valor JSON $2 (o quitándolo si $2 es «-»).
+mutar_ajena() {
+  python3 -I -c '
+import json, sys
+campo, valor, src, fot, dst = sys.argv[1:6]
+ids = {l.strip() for l in open(fot) if l.strip() and not l.startswith("#")}
+d = json.load(open(src))
+e = next(e for e in d["exceptions"] if e["id"] not in ids)
+if valor == "-":
+    e.pop(campo)
+else:
+    e[campo] = json.loads(valor)
+json.dump(d, open(dst, "w"))' "$1" "$2" "$ROOT/docs/security/osv-baseline.json" \
+    "$ROOT/tests/fixtures/se466-osv-bloqueantes-20261128.txt" "$BATS_TEST_TMPDIR/mut.json"
+}
+
+@test "P1-1: la línea base versionada es un subconjunto sin duplicados de los 143 avisos del 2026-11-28" {
+  run foto_base
   [ "$status" -eq 0 ]
+}
+
+@test "P1-1 mutación: una excepción ajena con lockfiles mal formado (\"x\") no pasa la foto" {
+  mutar_ajena lockfiles '"x"'
+  run foto_base "$BATS_TEST_TMPDIR/mut.json"
+  [ "$status" -ne 0 ]
+}
+
+@test "P1-1 mutación: una excepción ajena con caduca mal formada (\"x\") no pasa la foto" {
+  mutar_ajena caduca '"x"'
+  run foto_base "$BATS_TEST_TMPDIR/mut.json"
+  [ "$status" -ne 0 ]
+}
+
+@test "P1-1 mutación: una excepción ajena sin lockfiles (global) no pasa la foto" {
+  mutar_ajena lockfiles -
+  run foto_base "$BATS_TEST_TMPDIR/mut.json"
+  [ "$status" -ne 0 ]
+}
+
+@test "P1-1 mutación: una excepción ajena sin caduca no pasa la foto" {
+  mutar_ajena caduca -
+  run foto_base "$BATS_TEST_TMPDIR/mut.json"
+  [ "$status" -ne 0 ]
 }
 
 @test "P1-1: la línea base versionada pasa la validación estricta del gate" {
