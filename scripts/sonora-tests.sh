@@ -42,7 +42,19 @@ backend() {
       -p sonora_weights_skip -p no:cacheprovider)
 }
 
+check_node() {
+  local v major minor
+  v="$(node --version 2>/dev/null || true)"
+  if [[ "$v" =~ ^v([0-9]+)\.([0-9]+)\. ]]; then
+    major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"
+    if (( major > 22 || (major == 22 && minor >= 19) )); then return 0; fi
+  fi
+  echo "ERROR: se necesita node >= 22.19 (undici@8.12.2 del lockfile); detectado: ${v:-ninguno}" >&2
+  return 1
+}
+
 frontend() {
+  check_node
   local pnpm="${SONORA_PNPM:-corepack $PNPM_PIN}"
   echo "== frontend: $pnpm install --frozen-lockfile"
   # shellcheck disable=SC2086  # la orden pnpm puede llevar prefijo (corepack)

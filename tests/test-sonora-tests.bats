@@ -2,7 +2,7 @@
 # test-sonora-tests.bats — SE-537: los tests de Sonora corren en el CI raíz
 # Ref: scripts/sonora-tests.sh, scripts/lib/sonora_weights_skip.py,
 #      scripts/sonora-tests-weights.txt
-#      (el workflow sonora-tests.yml es gobernanza tier 4 y viaja aparte, en parche)
+#      (el workflow sonora-tests.yml es gobernanza tier 4: va en la rama, aplicado por la orquestadora)
 
 REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
 SCRIPT="$REPO_ROOT/scripts/sonora-tests.sh"
