@@ -226,3 +226,30 @@ call() { call_ev PreToolUse "$@"; }
   run bash -c 'printf "%s" "no-json" | CLAUDE_PROJECT_DIR="$1" bash "$2"' _ "$FIX" "$HOOK"
   [ "$status" -eq 0 ]
 }
+
+# Copilot CLI registra el guard en postToolUse con entrada camelCase y sin hook_event_name:
+# es un evento post-hoc y nunca debe bloquear, tampoco en agent/*.
+@test "AUD14: en agent/x la entrada postToolUse de Copilot (sin hook_event_name) sale con 0" {
+  on_branch agent/x
+  run bash -c 'python3 -c "import json;print(json.dumps({\"timestamp\":1,\"cwd\":\"/x\",\"toolName\":\"bash\",\"toolArgs\":json.dumps({\"command\":\"ls\"}),\"toolResult\":{\"resultType\":\"success\"}}))" | CLAUDE_PROJECT_DIR="$1" bash "$2"' _ "$FIX" "$HOOK"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"BLOQUEADO"* ]]
+}
+
+@test "AUD14: en agent/x la entrada de Copilot con SAVIA_AUTONOMOUS_RUN=1 tambien sale con 0" {
+  run bash -c 'python3 -c "import json;print(json.dumps({\"toolName\":\"bash\",\"toolArgs\":\"{}\",\"toolResult\":{\"resultType\":\"success\"}}))" | SAVIA_AUTONOMOUS_RUN=1 CLAUDE_PROJECT_DIR="$1" bash "$2"' _ "$FIX" "$HOOK"
+  [ "$status" -eq 0 ]
+}
+
+@test "AUD14: en agent/x una entrada con toolName pero sin toolResult ni evento sigue bloqueando" {
+  on_branch agent/x
+  run bash -c 'printf "%s" "{\"toolName\":\"bash\",\"toolArgs\":\"{}\"}" | CLAUDE_PROJECT_DIR="$1" bash "$2"' _ "$FIX" "$HOOK"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD14: en agent/x un PreToolUse con campos de Copilot sigue bloqueando la 3a repeticion" {
+  on_branch agent/x
+  for i in 1 2; do call s9 Bash '{"command":"ls"}' >/dev/null 2>&1; done
+  run bash -c 'python3 -c "import json;print(json.dumps({\"hook_event_name\":\"PreToolUse\",\"session_id\":\"s9\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"},\"toolResult\":{}}))" | CLAUDE_PROJECT_DIR="$1" bash "$2"' _ "$FIX" "$HOOK"
+  [ "$status" -eq 2 ]
+}
