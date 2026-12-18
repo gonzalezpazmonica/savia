@@ -1,4 +1,5 @@
 #!/usr/bin/env bats
+bats_require_minimum_version 1.5.0
 # SE-453 — contrato de resultado de los gates (clean / findings / unknown).
 # Spec: docs/specs/SE-453-gate-result-contract.spec.md · Contrato: docs/rules/domain/gate-result-contract.md
 # Cada caso fija un comportamiento: herramienta ausente, tope superado y guards sin jq.
@@ -109,10 +110,12 @@ last_result() { printf '%s\n' "$output" | grep '^gate-result: ' | tail -1 | sed 
   python3 -c 'import json,sys; d=json.loads(sys.argv[1]); assert d["result"]=="unknown" and d["gaps"][0]["reason"]=="missing_tool", d' "$r"
 }
 
-@test "pre-push: sin gitleaks avisa unknown, registra no medido y deja pasar; con SAVIA_GATE_UNKNOWN=block bloquea" {
+@test "pre-push: sin gitleaks bloquea por defecto (fail-closed); con SAVIA_GATE_UNKNOWN=warn avisa unknown, registra no medido y deja pasar" {
   sha="$(git -C "$REPO" rev-parse HEAD)"
   line="refs/heads/x $sha refs/heads/x 0000000000000000000000000000000000000000"
   run env PATH="$NOTOOLS" /usr/bin/bash -c "echo '$line' | bash '$WORK/proj/scripts/pre-push-security-gate.sh'"
+  [ "$status" -eq 1 ]
+  run env PATH="$NOTOOLS" SAVIA_GATE_UNKNOWN=warn /usr/bin/bash -c "echo '$line' | bash '$WORK/proj/scripts/pre-push-security-gate.sh'"
   [ "$status" -eq 0 ]
   [[ "$output" == *'"result":"unknown"'* ]]
   python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).readline()); assert d["hook"]=="pre-push-security-gate" and d["reason"]=="missing_tool", d' "$WORK/proj/output/unmeasured-gates.jsonl"
@@ -242,4 +245,38 @@ ghtoken() { printf 'ghp_%s' "$(printf 'A%.0s' $(seq 1 36))"; }
   echo 0 > "$WORK/base"; echo 'no json' > "$WORK/log"
   run env GATE_UNMEASURED_LOG="$WORK/log" GATE_UNKNOWN_BASELINE="$WORK/base" bash "$S" check
   [ "$status" -eq 1 ]
+}
+
+# ── gate-unknown-check: fallo de python3 no puede dar PASS (auditoría Codex, P2) ─
+
+@test "gate-unknown-check: python3 que falla al procesar el log no da PASS y sale 1" {
+  S="$REPO_ROOT/.claude/hooks/lib/gate-result.sh"
+  echo 0 > "$WORK/base"
+  printf '{"hook":"x","reason":"missing_tool","day":"2000-01-01"}\n' > "$WORK/log"
+  mkdir -p "$WORK/shim"
+  printf '#!/bin/sh\necho "boom simulado" >&2\nexit 3\n' > "$WORK/shim/python3"
+  chmod +x "$WORK/shim/python3"
+  run --separate-stderr env PATH="$WORK/shim:$PATH" GATE_UNMEASURED_LOG="$WORK/log" GATE_UNKNOWN_BASELINE="$WORK/base" bash "$S" check
+  [ "$status" -eq 1 ]
+  [[ "$output" != PASS* ]]
+  [[ "$output" == FAIL* ]]
+  [[ "$stderr" == *gate-unknown* ]]
+}
+
+@test "gate-unknown-check: log con bytes no UTF-8 (python3 real falla) no da PASS y sale 1" {
+  S="$REPO_ROOT/.claude/hooks/lib/gate-result.sh"
+  echo 0 > "$WORK/base"
+  printf '\xff\xfe{"hook":"x"}\n' > "$WORK/log"
+  run --separate-stderr env PYTHONUTF8=1 GATE_UNMEASURED_LOG="$WORK/log" GATE_UNKNOWN_BASELINE="$WORK/base" bash "$S" check
+  [ "$status" -eq 1 ]
+  [[ "$output" != PASS* ]]
+  [[ "$stderr" == *gate-unknown* ]]
+}
+
+@test "gate-unknown-check: log válido de hoy sigue contando igual (regresión)" {
+  S="$REPO_ROOT/.claude/hooks/lib/gate-result.sh"
+  echo 1 > "$WORK/base"
+  printf '{"hook":"x","reason":"missing_tool","day":"%s"}\n' "$(date +%Y-%m-%d)" > "$WORK/log"
+  run env GATE_UNMEASURED_LOG="$WORK/log" GATE_UNKNOWN_BASELINE="$WORK/base" bash "$S" check
+  [ "$status" -eq 0 ]; [[ "$output" == "PASS gate-unknown: 1 gates en unknown (baseline 1)" ]]
 }

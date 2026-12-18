@@ -4,6 +4,7 @@ Regla: sin datos fiables nunca dice «todo bien». Un latido vencido, ausente o
 ilegible es «sin señales».
 """
 import datetime as dt
+import json
 
 from . import backup, catalogo, events, nocturna, store
 
@@ -26,7 +27,38 @@ def _hace(delta):
     return "%d h %d min" % (h, m) if m else "%d h" % h
 
 
-def _nocturna(evs, ahora, env):
+def _rechazo_sin_superar(raw, rechazadas, env):
+    """True si hay una línea rechazada posterior a la última comprobación válida de esta configuración.
+
+    Una línea ilegible puede ser una comprobación truncada: hasta que una válida de la misma
+    configuración la supere, no se sabe cuál fue el último resultado (falla cerrado).
+    """
+    if not rechazadas:
+        return False
+    try:
+        cfg = nocturna.configuracion(env)
+        cid = nocturna.config_id(cfg) if cfg is not None else None
+        lineas = raw.split(b"\n")  # los mismos bytes que produjeron `rechazadas`
+    except store.EntradaInvalida:
+        return True
+    try:
+        malas = [int(r.split(":")[0].replace("línea ", "")) for r in rechazadas]
+    except ValueError:
+        return True
+    ultima = 0
+    for n, linea in enumerate(lineas, 1):
+        if n in malas:
+            continue
+        try:
+            ev = json.loads(linea.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            continue
+        if isinstance(ev, dict) and ev.get("tipo") == "nocturna_comprobada" and ev.get("config") == cid:
+            ultima = n
+    return any(m > ultima for m in malas)
+
+
+def _nocturna(evs, ahora, env, cola_rota=False):
     """Estado de la comprobación nocturna para status. Sin datos fiables nunca es «bien»."""
     try:
         cfg = nocturna.configuracion(env)
@@ -34,18 +66,26 @@ def _nocturna(evs, ahora, env):
         return {"estado": "config_invalida"}
     if cfg is None:
         return {"estado": "sin_configurar"}
-    u = nocturna.estado(evs)["ultimo"] if evs is not None else None
+    if evs is None:
+        return {"estado": "sin_datos"}
+    if cola_rota:
+        return {"estado": "ledger_incompleto"}  # una escritura interrumpida: no se sabe cuál fue el último resultado
+    est = nocturna.estado(evs, nocturna.config_id(cfg))
+    u = est["ultimo"]
     if u is None:
         return {"estado": "sin_datos"}
-    n = nocturna.estado(evs)["racha"]
+    n = est["racha"]
     out = {"estado": u["resultado"], "racha": n, "pasada_edad_s": int((ahora - store.parse_ts(u["at"])).total_seconds())}
-    cierres = [e for e in evs if e["tipo"] == "nocturna_racha_cerrada" and e["dia"] == u["dia"]]
+    cid = nocturna.config_id(cfg)
+    cierres = [e for e in evs if e["tipo"] == "nocturna_racha_cerrada" and e["dia"] == u["dia"] and e.get("config") == cid]
     if cierres and u["resultado"] == "verde":
         out["cerrada"] = cierres[-1]["longitud"]  # solo el día del cierre: al siguiente ya no reaparece
     if u.get("ejecucion_at"):
         out["ejecucion_edad_s"] = int((ahora - store.parse_ts(u["ejecucion_at"])).total_seconds())
     if out["pasada_edad_s"] > nocturna.MAX_EDAD.total_seconds():
         out["estado"] = "pasada_vieja"
+    elif out["estado"] == "verde" and out.get("ejecucion_edad_s", 0) > nocturna.MAX_EDAD.total_seconds():
+        out["estado"] = "ejecucion_vieja"  # el verde caducó entre dos consultas
     return out
 
 
@@ -65,7 +105,7 @@ def collect(root, ahora=None, env=None):
                         "duracion_s": lat.get("duracion_s"), "fuentes_vencidas": lat["fuentes_vencidas"]}
     else:
         out["pulse"] = {"estado": "sin_senales", "desde": None, "motivo": lat if est == store.FALLIDA else "no hay latido"}
-    est_l, evs, rechazadas = events.read_ledger(root)
+    est_l, evs, rechazadas, raw = events.read_ledger_snapshot(root)
     out["ledger"] = est_l
     jobs, fin_hoy = [], {"ok": 0, "fallo": 0, "interrumpido": 0}
     if est_l == store.OK:
@@ -94,8 +134,13 @@ def collect(root, ahora=None, env=None):
         out["problemas"].append("%d líneas del registro de eventos son ilegibles" % len(rechazadas))
     cat, ult = catalogo.estado(evs) if est_l == store.OK else ("sin_datos", None)
     out["catalogo"] = {"estado": cat, "agentes": ult["agentes"] if cat == "con_deriva" else []}
-    out["nocturna"] = _nocturna(evs if est_l == store.OK else None, ahora, env)
+    out["nocturna"] = _nocturna(evs if est_l == store.OK else None, ahora, env,
+                                est_l == store.OK and (_rechazo_sin_superar(raw, rechazadas, env) or (len(raw) > 0 and not raw.endswith(b"\n"))))
     out["trabajos"], out["terminados_hoy"] = jobs, fin_hoy
+    est_p = backup.estado_peticiones(root)
+    out["peticiones"] = est_p
+    if est_p == store.FALLIDA:
+        out["problemas"].append("no puedo leer la lista de pendientes; no sé si hay algo esperando")
     todas = backup.pendientes(root, ahora, incluir_respaldo=True)
     out["avisos"] = sum(1 for p in todas if backup.es_aviso(p))
     out["pendientes"] = [{"que": p["que"], "critica": p["critica"]} for p in todas if not backup.es_aviso(p)]
@@ -118,6 +163,11 @@ def _linea_nocturna(n):
         return "Comprobación nocturna: la configuración no es válida; no consulto nada."
     if e == "sin_datos":
         return "Comprobación nocturna: todavía no se ha comprobado."
+    if e == "ledger_incompleto":
+        return "Comprobación nocturna: el registro quedó a medias en la última escritura; no sé cómo está."
+    if e == "ejecucion_vieja":
+        return ("Comprobación nocturna: la última ejecución verde tiene más de 26 h (hace %s); no sé cómo está ahora."
+                % _hace(dt.timedelta(seconds=n["ejecucion_edad_s"])))
     if e == "pasada_vieja":
         return ("Comprobación nocturna: la última comprobación de Pulse fue hace %s; no sé cómo está ahora."
                 % _hace(dt.timedelta(seconds=n["pasada_edad_s"])))
@@ -171,6 +221,8 @@ def render(d):
     if d["pendientes"]:
         crit = sum(1 for x in d["pendientes"] if x["critica"])
         L.append("Esperan algo de ti: %d%s. Detalle: pulse inbox." % (len(d["pendientes"]), " (%d crítica(s))" % crit if crit else ""))
+    elif d.get("peticiones") == store.FALLIDA:
+        L.append("Esperan algo de ti: no puedo leerlo, no asumas que no hay nada.")
     else:
         L.append("Esperan algo de ti: nada que conste.")
     c = d["catalogo"]

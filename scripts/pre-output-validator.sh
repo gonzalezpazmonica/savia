@@ -90,7 +90,34 @@ else
       TOOL_NAME="raw"
     fi
   else
-    # No jq: treat as raw content
+    # Sin jq no se puede decodificar el JSON del hook (escapes \uXXXX, \n...): evaluarlo como
+    # texto deja pasar contenido codificado. Si parece un JSON de hook, fail-closed.
+    # Se aplana (tr) para detectar también el JSON multilínea: grep trabaja por líneas.
+    FLAT_INPUT=$(printf '%s' "$RAW_INPUT" | tr '\n\r' '  ')
+    # También se considera JSON de hook si empieza por «{» y lleva cualquier escape \uXXXX: la
+    # clave puede venir solo escapada ("\u0074ool_name") y jq la leería igual (revisión r4).
+    if printf '%s' "$FLAT_INPUT" | grep -qE '^[[:space:]]*\{.*"tool_name"' \
+       || { printf '%s' "$FLAT_INPUT" | grep -qE '^[[:space:]]*\{' && printf '%s' "$FLAT_INPUT" | grep -qF '\u'; }; then
+      # Solo Bash/Write/Edit llevan contenido a evaluar (igual que con jq): el resto pasa.
+      # La clave real tiene la comilla sin escapar; dentro de un valor aparece como \"tool_name\".
+      # Si el nombre no se puede leer como cadena, fail-closed.
+      # Fail-closed también si el nombre lleva «\» (escapes que jq decodificaría) o si hay más
+      # de una clave "tool_name" (anidada: sin jq no se sabe cuál es la del hook).
+      SNIP_NAME=$(printf '%s' "$FLAT_INPUT" | grep -oE '"tool_name"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"$/\1/')
+      NAME_KEYS=$(printf '%s' "$FLAT_INPUT" | grep -oE '"tool_name"' | grep -c . || true)
+      # Una clave escapada («tool_name») no se cuenta como literal: cualquier «\u» en la
+      # entrada impide dar por buena la clave y el nombre leídos (jq las decodificaría).
+      if [[ "$SNIP_NAME" == *\\* || "$NAME_KEYS" -gt 1 ]] || printf '%s' "$FLAT_INPUT" | grep -qF '\u'; then
+        SNIP_NAME=""
+      fi
+      case "$SNIP_NAME" in
+        Bash|Write|Edit|"")
+          echo "BLOCK [pre-output-validator]: jq no está instalado y la entrada es JSON de hook; no se puede validar el contenido (fail-closed). Instala jq." >&2
+          exit 2
+          ;;
+        *) exit 0 ;;
+      esac
+    fi
     CONTENT="$RAW_INPUT"
     TOOL_NAME="raw"
   fi

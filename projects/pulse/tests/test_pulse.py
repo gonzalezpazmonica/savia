@@ -820,7 +820,8 @@ class Revision1576(Base):
         self.assertEqual(store.read_json(os.path.join(self.root, "peticiones.json"), "peticiones")[0], store.FALLIDA)
         for cmd in (("status",), ("status", "--json"), ("inbox",), ("deliver",)):
             r = self.cli(*cmd)
-            self.assertEqual(r.returncode, 0, (cmd, r.stderr))
+            # deliver con peticiones ilegibles no sabe si hay avisos: sale con 1 (auditoría 2026-12-14, H4)
+            self.assertEqual(r.returncode, 1 if cmd == ("deliver",) else 0, (cmd, r.stderr))
             self.assertNotIn("Traceback", r.stderr)
         self.assertIn("No puedo leer la lista de pendientes", self.cli("inbox").stdout)
 

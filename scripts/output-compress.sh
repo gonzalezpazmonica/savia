@@ -86,7 +86,15 @@ CLEAN=$(printf '%s\n' "$CLEAN" | awk '{
 # Step 8: Cap at max-lines with footer
 RESULT_LINES=$(printf '%s\n' "$CLEAN" | wc -l)
 if [[ $RESULT_LINES -gt $MAX_LINES ]]; then
-  CLEAN=$(printf '%s\n' "$CLEAN" | head -$((MAX_LINES - 1)))
+  # Reserve up to a third of the budget for the LAST error/verdict lines of the
+  # whole input, so a final FAIL/FATAL is never cut by the head-only cap.
+  CLEAN=$(printf '%s\n' "$CLEAN" | awk -v B=$((MAX_LINES - 1)) -v R=$(( (MAX_LINES - 1) / 3 )) '
+    {l[NR]=$0; if(tolower($0)~/(error|fatal|fail|verdict|panic|exception|traceback)/)m[++mc]=NR}
+    END{
+      for(i=mc; i>=1 && sel<R; i--){keep[m[i]]=1; sel++}
+      for(i=1; i<=NR && cnt<B-sel; i++) if(!(i in keep)){keep[i]=1; cnt++}
+      for(i=1; i<=NR; i++) if(i in keep) print l[i]
+    }')
   SAVED=$(( (ORIG_LINES - MAX_LINES + 1) * 20 / 4 ))
   CLEAN="${CLEAN}
 [... ${ORIG_LINES} lines -> ${MAX_LINES} lines, ~${SAVED} tokens saved]"

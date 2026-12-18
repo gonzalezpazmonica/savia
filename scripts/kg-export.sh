@@ -45,26 +45,43 @@ export_snapshot() {
 
   mkdir -p "$SNAPSHOT_DIR"
 
+  # Fail-closed: un export que falla (o que cambia de zst a gz) no puede dejar un
+  # snapshot previo, posiblemente con datos que la política actual excluiría.
+  # Se invalida todo antes de empezar; solo un export completo lo vuelve a crear.
+  # Si el borrado falla (p. ej. directorio sin escritura), se aborta antes de
+  # exportar: un snapshot previo no puede quedar pasando por bueno.
+  if ! rm -f "$SNAPSHOT_FILE" "${SNAPSHOT_FILE%.zst}.gz" "$SNAPSHOT_META"; then
+    echo "ERROR: cannot invalidate previous snapshot in $SNAPSHOT_DIR — export aborted" >&2
+    exit 1
+  fi
+
   # Verificar que hay KG
   [[ ! -f "$KG_DB" ]] && echo "ERROR: KG not found at $KG_DB — run knowledge-graph.py first" >&2 && exit 1
 
   local level=9
   [[ "$mode" == "fast" ]] && level=3
 
-  # Verificar zstd disponible
+  # Política de privacidad (fail-closed): se comprime una copia filtrada, nunca la DB completa
+  local filt; filt=$(mktemp "$SNAPSHOT_DIR/.filtered.XXXXXX") || { echo "ERROR: no temp file" >&2; exit 1; }
+  # shellcheck disable=SC2064
+  trap "rm -f '$filt'" EXIT
+  python3 "$(dirname "${BASH_SOURCE[0]}")/kg-export-filter.py" "$KG_DB" "$filt" || {
+    echo "ERROR: export refused by privacy policy (KG unclassifiable or invalid)" >&2; exit 1
+  }
+
   if ! command -v zstd >/dev/null 2>&1; then
     echo "WARN: zstd not available — using gzip fallback" >&2
-    gzip -"$level" -c "$KG_DB" > "${SNAPSHOT_FILE%.zst}.gz" 2>/dev/null || {
+    local gz_file="${SNAPSHOT_FILE%.zst}.gz"
+    gzip -"$level" -c "$filt" > "$gz_file" 2>/dev/null || {
       echo "ERROR: neither zstd nor gzip available" >&2; exit 1
     }
-    local gz_file="${SNAPSHOT_FILE%.zst}.gz"
     echo "EXPORTED mode=$mode file=$gz_file" >&2
     _write_meta "$mode" "$gz_file"
     _ensure_gitattributes "$gz_file"
     return 0
   fi
 
-  zstd -"$level" -f -q "$KG_DB" -o "$SNAPSHOT_FILE" 2>/dev/null || {
+  zstd -"$level" -f -q "$filt" -o "$SNAPSHOT_FILE" 2>/dev/null || {
     echo "ERROR: compression failed" >&2; exit 1
   }
 
@@ -72,7 +89,7 @@ export_snapshot() {
   _ensure_gitattributes "$SNAPSHOT_FILE"
 
   local size; size=$(wc -c < "$SNAPSHOT_FILE" 2>/dev/null || echo "?")
-  local orig; orig=$(wc -c < "$KG_DB" 2>/dev/null || echo "?")
+  local orig; orig=$(wc -c < "$filt" 2>/dev/null || echo "?")
   echo "EXPORTED mode=$mode file=$SNAPSHOT_FILE size=${size}B orig=${orig}B" >&2
 }
 
@@ -94,25 +111,42 @@ import_snapshot() {
     if [[ -n "$saved_sha" ]]; then
       local actual_sha; actual_sha=$(sha256sum "$snap" 2>/dev/null | cut -d' ' -f1 || echo "")
       if [[ -n "$actual_sha" && "$saved_sha" != "$actual_sha" ]]; then
-        echo "WARN: SHA mismatch on snapshot (saved=$saved_sha actual=$actual_sha) — skipping import" >&2
-        exit 0
+        echo "ERROR: SHA mismatch on snapshot (saved=$saved_sha actual=$actual_sha) — import aborted, KG untouched" >&2
+        exit 1
       fi
     fi
   fi
 
   mkdir -p "$(dirname "$KG_DB")"
+  # Descomprimir a temporal junto al destino; el KG actual no se toca hasta validar
+  local tmp; tmp=$(mktemp "$(dirname "$KG_DB")/.kg-import.XXXXXX") || { echo "ERROR: no temp file" >&2; exit 1; }
+  # shellcheck disable=SC2064
+  trap "rm -f '$tmp'" EXIT
 
   if [[ "$snap" == *.zst ]]; then
-    command -v zstd >/dev/null 2>&1 || { echo "WARN: zstd not available — cannot import .zst" >&2; exit 0; }
-    zstd -d -f -q "$snap" -o "$KG_DB" 2>/dev/null || {
-      echo "WARN: decompression failed — snapshot may be corrupt" >&2; exit 0
+    command -v zstd >/dev/null 2>&1 || { echo "ERROR: zstd not available — cannot import .zst" >&2; exit 1; }
+    zstd -d -f -q "$snap" -o "$tmp" 2>/dev/null || {
+      echo "ERROR: decompression failed — snapshot may be corrupt; KG untouched" >&2; exit 1
     }
   else
-    gzip -d -c "$snap" > "$KG_DB" 2>/dev/null || {
-      echo "WARN: gzip decompression failed" >&2; exit 0
+    gzip -d -c "$snap" > "$tmp" 2>/dev/null || {
+      echo "ERROR: gzip decompression failed; KG untouched" >&2; exit 1
     }
   fi
 
+  python3 -c "
+import sqlite3, sys
+r = sqlite3.connect('file:' + sys.argv[1] + '?mode=ro', uri=True).execute('PRAGMA quick_check').fetchone()
+sys.exit(0 if r and r[0] == 'ok' else 1)" "$tmp" 2>/dev/null || {
+    echo "ERROR: snapshot is not a valid SQLite database; KG untouched" >&2; exit 1
+  }
+
+  # El snapshot es una copia filtrada: no debe pisar en silencio un KG local completo
+  if [[ -f "$KG_DB" ]]; then
+    cp -f "$KG_DB" "$KG_DB.bak" || { echo "ERROR: could not back up KG; untouched" >&2; exit 1; }
+    echo "WARN: KG local existente guardado en $KG_DB.bak (el snapshot es una copia filtrada)" >&2
+  fi
+  mv -f "$tmp" "$KG_DB" || { echo "ERROR: could not replace KG; untouched" >&2; exit 1; }
   echo "IMPORTED $snap -> $KG_DB" >&2
 }
 

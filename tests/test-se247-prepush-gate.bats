@@ -43,14 +43,14 @@ teardown() {
 }
 
 # ── 5. Si gitleaks no instalado → warning pero exit 0 ────────────────────────
-@test "SE247-05: si gitleaks no instalado, warning pero continúa (exit 0)" {
+@test "SE247-05: si gitleaks no instalado y SAVIA_GATE_UNKNOWN=warn, warning pero continúa (exit 0)" {
   # Crear un wrapper que oculta gitleaks del PATH
   local fake_home="$TMPDIR_247/nohome"
   mkdir -p "$fake_home/bin"
   # Git sigue disponible, pero gitleaks no
-  run env PATH="$fake_home/bin:$(dirname $(which git))" bash "$SCRIPT_GATE" \
+  run env PATH="$fake_home/bin:$(dirname $(which git))" SAVIA_GATE_UNKNOWN=warn bash "$SCRIPT_GATE" \
     <<< "refs/heads/main abc123 refs/heads/main 0000000000000000000000000000000000000000"
-  # exit 0 cuando gitleaks no existe (no bloquear)
+  # exit 0 solo con la salida explícita «warn» (por defecto bloquea: AUD4-08)
   [[ "$status" -eq 0 ]]
 }
 
@@ -194,11 +194,12 @@ FINDING='[{"RuleID":"aws-key","File":"src/a.py","StartLine":7,"Commit":"abcdef12
   grep -qxF -- "--log-opts=$S2..$S1" "$GL_ARGS"
 }
 
-@test "gate: solo se lee el primer par de refs de stdin" {
+@test "gate: se leen todos los pares de refs de stdin (auditoría: antes solo el primero)" {
   mk_gate; with_gitleaks
   run env PATH="$TMPDIR_247/safebin" bash "$SB/scripts/pre-push-security-gate.sh" < <(printf 'r %s r %s\nr %s r %s\n' "$S1" "$S2" "$S2" "$S1")
   [ "$status" -eq 0 ]
-  grep -qxF -- "--log-opts=$S2..$S1" "$GL_ARGS"
+  # el gitleaks simulado conserva los argumentos de la ÚLTIMA invocación: la segunda ref
+  grep -qxF -- "--log-opts=$S1..$S2" "$GL_ARGS"
 }
 
 @test "gate: gitleaks recibe --source del repo, formato json, --exit-code 1 y --no-banner" {
@@ -302,9 +303,9 @@ EOP
   [ "$status" -eq 1 ]
 }
 
-@test "gate: gitleaks ausente -> exit 0, resultado unknown y registro de no medido" {
+@test "gate: gitleaks ausente (SAVIA_GATE_UNKNOWN=warn) -> exit 0, resultado unknown y registro de no medido" {
   mk_gate
-  run_gate "r $S1 r $S2"
+  SAVIA_GATE_UNKNOWN=warn run_gate "r $S1 r $S2"
   [ "$status" -eq 0 ]
   [[ "$output" == *'gate-result: {"result":"unknown","gaps":[{"check":"gitleaks","reason":"missing_tool"}]}'* ]]
   [[ "$output" == *"Push continúa SIN escaneo"* ]]

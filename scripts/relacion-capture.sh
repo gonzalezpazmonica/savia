@@ -50,23 +50,28 @@ fi
 # Generar entry_id unico
 ENTRY_ID="${TIPO}-$(date +%Y%m%d-%H%M%S)-$$"
 
-# Construir entrada JSON
-python3 -c "
-import json, sys
+# Construir entrada JSON. Los campos viajan por entorno/argumentos, nunca
+# interpolados en el código Python (el texto es entrada no confiable).
+TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+ENTRY_ID="$ENTRY_ID" TIPO="$TIPO" TEXTO="$TEXTO" TS="$TS" PREV_HASH="$PREV_HASH" \
+CLAIM_ID="$CLAIM_ID" CONTEXTO="$CONTEXTO" python3 -c '
+import json, os
+e = os.environ
 entry = {
-    'entry_id': '$ENTRY_ID',
-    'tipo': '$TIPO',
-    'texto': '''$TEXTO''',
-    'ts': '$(date -u +%Y-%m-%dT%H:%M:%SZ)',
-    'provenance': 'auto_capture',
-    'hash_prev': '$PREV_HASH',
+    "entry_id": e["ENTRY_ID"],
+    "tipo": e["TIPO"],
+    "texto": e["TEXTO"],
+    "ts": e["TS"],
+    "provenance": "auto_capture",
+    "hash_prev": e["PREV_HASH"],
 }
-if '$CLAIM_ID':
-    entry['claim_id'] = '$CLAIM_ID'
-if '$CONTEXTO':
-    entry['contexto'] = open('$CONTEXTO').read()[:500] if '$CONTEXTO' else ''
+if e["CLAIM_ID"]:
+    entry["claim_id"] = e["CLAIM_ID"]
+if e["CONTEXTO"]:
+    with open(e["CONTEXTO"]) as f:
+        entry["contexto"] = f.read()[:500]
 print(json.dumps(entry, ensure_ascii=False))
-" >> "$LEDGER"
+' >> "$LEDGER"
 
 # Verificar append-only (la ultima linea debe contener este entry_id)
 if ! tail -1 "$LEDGER" | grep -q "$ENTRY_ID"; then

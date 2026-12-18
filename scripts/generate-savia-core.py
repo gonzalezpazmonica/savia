@@ -56,14 +56,20 @@ def extract(text, rid, src):
     op, cl = f"<!-- {rid} -->", f"<!-- /{rid} -->"
     lines = text.splitlines()
     starts = [i for i, l in enumerate(lines) if l.strip() == op]
+    ends = [i for i, l in enumerate(lines) if l.strip() == cl]
     if not starts:
         raise GenError(f"región '{rid}' ausente en {src}")
     if len(starts) > 1:
         raise GenError(f"región '{rid}' duplicada en {src}")
     s = starts[0]
-    ends = [i for i, l in enumerate(lines) if l.strip() == cl and i > s]
+    # Exactamente un cierre y posterior a la apertura: un cierre duplicado truncaba la región en
+    # silencio (1 de 6 reglas) y un cierre anterior a la apertura se ignoraba.
     if not ends:
         raise GenError(f"región '{rid}' sin cierre en {src}")
+    if len(ends) > 1:
+        raise GenError(f"región '{rid}' con cierre duplicado en {src}")
+    if ends[0] < s:
+        raise GenError(f"región '{rid}' con el cierre antes de la apertura en {src}")
     body = lines[s + 1:ends[0]]
     # Cualquier marca savia-core (apertura o cierre de otra región) dentro del cuerpo es anidamiento.
     if any(re.match(r"^<!-- /?savia-core:", l.strip()) for l in body):
@@ -153,8 +159,31 @@ def main(argv):
             return 1
         print(f"generate-savia-core: OK {OUT} al día")
         return 0
-    with open(out, "w", encoding="utf-8") as f:
-        f.write(content)
+    # Nunca se escribe a través de un enlace ni sobre algo que no sea un fichero regular
+    # (antes un enlace simbólico hacía sobrescribir su destino), y la sustitución es atómica.
+    outdir = os.path.dirname(out)
+    if os.path.islink(out) or os.path.islink(outdir) or (os.path.exists(out) and not os.path.isfile(out)):
+        print(f"generate-savia-core: ERROR {OUT} es un enlace o no es un fichero regular; no se escribe",
+              file=sys.stderr)
+        return 1
+    import tempfile
+    try:
+        fd, tmp = tempfile.mkstemp(dir=outdir, prefix=".savia-core.")
+    except OSError as e:
+        print(f"generate-savia-core: ERROR no se puede escribir junto a {OUT}: {e}", file=sys.stderr)
+        return 1
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, out)
+    except OSError as e:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        print(f"generate-savia-core: ERROR al escribir {OUT}: {e}", file=sys.stderr)
+        return 1
     print(f"generate-savia-core: escrito {OUT}")
     return 0
 

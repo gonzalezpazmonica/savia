@@ -53,6 +53,18 @@ run_hook() {
   [ "$status" -eq 0 ]
 }
 
+@test "regression: the @import regex is accepted by mawk and keeps non-ASCII paths (CI runner)" {
+  fixture_tree "$TMP/t"
+  printf '# W\n@docs/critical-facts.md\n@docs/ñandú.md\n' > "$TMP/t/CLAUDE.md"
+  echo "Regla sin datos de nadie." > "$TMP/t/docs/ñandú.md"
+  mkdir -p "$TMP/bin"
+  if command -v mawk >/dev/null 2>&1; then ln -s "$(command -v mawk)" "$TMP/bin/awk"; else ln -s "$(command -v awk)" "$TMP/bin/awk"; fi
+  for t in sed grep wc cut sort head bash cat dirname git; do ln -sf "$(command -v $t)" "$TMP/bin/$t" 2>/dev/null || true; done
+  LC_ALL=C PATH="$TMP/bin" run "$(command -v bash)" "$GUARD" --clean-clone --root "$TMP/t"
+  [[ "$output" != *"no se pudieron extraer los @imports"* ]]
+  [ "$status" -eq 0 ]
+}
+
 @test "AC-3 negative: slug of a local profile injected in critical-facts fails" {
   fixture_tree "$TMP/t"
   echo '- **Usuario activo**: zz-fixture' >> "$TMP/t/docs/critical-facts.md"

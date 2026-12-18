@@ -32,7 +32,7 @@ elif [[ -f "$START_FILE" ]]; then
     ELAPSED=$(( NOW_MS - START_TS ))
     rm -f "$START_FILE"
 else
-    ELAPSED=0
+    ELAPSED="?"  # sin medición válida: no fingir 0ms
 fi
 
 # Determine agent label from env (SAVIA_AGENT_NAME) or fallback to tool name
@@ -41,7 +41,7 @@ AGENT="${SAVIA_AGENT_NAME:-savia}"
 # Build action description per tool type
 case "$TOOL_NAME" in
     Bash)
-        DESC=$(echo "$TOOL_INPUT" | jq -r '.description // .command // ""' 2>/dev/null | head -c 60)
+        DESC=$(echo "$TOOL_INPUT" | jq -r '(.description // .command // "")[0:60]' 2>/dev/null)
         ACTION="bash: ${DESC}"
         ;;
     Edit)
@@ -57,15 +57,15 @@ case "$TOOL_NAME" in
         ACTION="read: ${FILE}"
         ;;
     Agent|Task*)
-        DESC=$(echo "$TOOL_INPUT" | jq -r '.description // .prompt // ""' 2>/dev/null | head -c 50)
+        DESC=$(echo "$TOOL_INPUT" | jq -r '(.description // .prompt // "")[0:50]' 2>/dev/null)
         ACTION="agent: ${DESC}"
         ;;
     Glob)
-        PAT=$(echo "$TOOL_INPUT" | jq -r '.pattern // ""' 2>/dev/null | head -c 40)
+        PAT=$(echo "$TOOL_INPUT" | jq -r '(.pattern // "")[0:40]' 2>/dev/null)
         ACTION="glob: ${PAT}"
         ;;
     Grep)
-        PAT=$(echo "$TOOL_INPUT" | jq -r '.pattern // ""' 2>/dev/null | head -c 40)
+        PAT=$(echo "$TOOL_INPUT" | jq -r '(.pattern // "")[0:40]' 2>/dev/null)
         ACTION="grep: ${PAT}"
         ;;
     Skill)
