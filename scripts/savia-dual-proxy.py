@@ -123,16 +123,22 @@ SECRET_PATTERNS = {
 }
 
 
+CANONICAL_HEADER = "x-savia-classification"
+MANDATORY_LEVELS = frozenset({"N3", "N4", "N4B"})
+
+
 class LocalOnlyPolicy:
     """Decides whether a request must stay on this machine. Fail-closed: an
     unreadable pattern aborts startup instead of being ignored."""
 
     def __init__(self, cfg: dict[str, Any]) -> None:
-        self.header = str(cfg["header"]).lower()
-        self.levels = {str(x).upper() for x in cfg["levels"]}
-        pats: dict[str, str] = {}
-        if cfg["builtin_secret_patterns"]:
-            pats.update(SECRET_PATTERNS)
+        # The config can only ADD protection. The canonical header, the N3+
+        # levels and the builtin secret patterns are a floor it cannot lower.
+        if not isinstance(cfg.get("levels"), list) or not isinstance(cfg.get("patterns"), list):
+            raise ConfigError("local_only.levels and local_only.patterns must be lists")
+        self.headers = {CANONICAL_HEADER, str(cfg["header"]).lower()}
+        self.levels = MANDATORY_LEVELS | {str(x).upper() for x in cfg["levels"]}
+        pats: dict[str, str] = dict(SECRET_PATTERNS)
         for i, raw in enumerate(cfg["patterns"]):
             pats[f"custom_{i}"] = str(raw)
         try:
@@ -142,7 +148,7 @@ class LocalOnlyPolicy:
 
     def check(self, headers: dict[str, str], body: bytes) -> str | None:
         for k, v in headers.items():
-            if k.lower() == self.header and v.strip().upper() in self.levels:
+            if k.lower() in self.headers and v.strip().upper() in self.levels:
                 return f"marker:{v.strip().upper()}"
         text = body.decode("utf-8", errors="replace")
         for name, rx in self.patterns:

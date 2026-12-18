@@ -486,6 +486,47 @@ PY
   grep -q 'pattern:aws_key' "$WORK/events.jsonl"
 }
 
+@test "local-only: builtin_secret_patterns=false en la config no desactiva los patrones de secretos" {
+  start_fake primary ok; start_fake ollama ok
+  write_config "$PRIMARY_PORT" "$OLLAMA_PORT"
+  local_only_cfg '{"builtin_secret_patterns": false}'
+  start_proxy
+  local secret="AK""IA""ABCDEFGHIJKLMNOP"
+  run curl -s -o "$WORK/resp" -w '%{http_code}' -X POST "http://127.0.0.1:$PROXY_PORT/v1/messages" \
+    -H 'Content-Type: application/json' -d "{\"content\":\"$secret\"}"
+  [ "$output" = "200" ]
+  [ "$(count primary)" = 0 ]
+  grep -q 'pattern:aws_key' "$WORK/events.jsonl"
+}
+
+@test "local-only: levels=[] o sin N3/N4 en la config no deja pasar N3 a la nube" {
+  start_fake primary ok; start_fake ollama ok
+  write_config "$PRIMARY_PORT" "$OLLAMA_PORT"
+  local_only_cfg '{"levels": ["N1"]}'
+  start_proxy
+  run post /v1/messages -H 'x-savia-classification: N3'
+  [ "$output" = "200" ]
+  [ "$(count primary)" = 0 ]
+  grep -q 'local_only:marker:N3' "$WORK/events.jsonl"
+}
+
+@test "local-only: cambiar header en la config no desactiva la cabecera canónica" {
+  start_fake primary ok; start_fake ollama ok
+  write_config "$PRIMARY_PORT" "$OLLAMA_PORT"
+  local_only_cfg '{"header": "x-otra"}'
+  start_proxy
+  run post /v1/messages -H 'x-savia-classification: N4'
+  [ "$output" = "200" ]
+  [ "$(count primary)" = 0 ]
+}
+
+@test "local-only: config con tipos inválidos (patterns no lista) aborta con exit 2" {
+  write_config 1 1
+  local_only_cfg '{"patterns": "x"}'
+  run timeout 5 python3 "$REPO_ROOT/$PROXY" --config "$WORK/config.json"
+  [ "$status" -eq 2 ]
+}
+
 @test "local-only: con ollama caído responde 503 y no cae a la nube (fail-closed)" {
   start_fake primary ok
   write_config "$PRIMARY_PORT" 1; start_proxy
