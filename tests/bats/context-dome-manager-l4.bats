@@ -142,7 +142,8 @@ S_BEHAVIOR=".claude/hooks/dome-guard.sh"
 @test "[context-dome-manager] mutante: N3 en nube pasa a ask, edge falla" {
   l4_hook_copy "$S_BEHAVIOR" "$TMP/hooks"
   sed -i 's/return "deny", f"la cúpula «{d\[.id.\]}» es {level_name(d\[.level.\])}: {CLOUD_DENIED}"/return "ask", "rebajado"/' "$TMP/hooks/lib/dome_guard.py"
-  ! cmp -s .claude/hooks/lib/dome_guard.py "$TMP/hooks/lib/dome_guard.py"
+  run cmp -s .claude/hooks/lib/dome_guard.py "$TMP/hooks/lib/dome_guard.py"
+  [ "$status" -ne 0 ]
   run l4_exec_cases "$E/edge.json" "$S_BEHAVIOR=$TMP/hooks/dome-guard.sh"
   [ "$status" -eq 1 ]
   [[ "$output" == *"edge-read-n3-cloud-denied"* ]]
@@ -150,8 +151,9 @@ S_BEHAVIOR=".claude/hooks/dome-guard.sh"
 
 @test "[context-dome-manager] mutante: el hook ignora el registro, golden falla" {
   l4_hook_copy "$S_BEHAVIOR" "$TMP/hooks"
-  sed -i 's/^# Camino rápido: sin registro no hay cúpulas que proteger.$/exit 0/' "$TMP/hooks/dome-guard.sh"
-  ! cmp -s "$S_BEHAVIOR" "$TMP/hooks/dome-guard.sh"
+  sed -i 's/^PAYLOAD_TMP=""$/exit 0/' "$TMP/hooks/dome-guard.sh"
+  run cmp -s "$S_BEHAVIOR" "$TMP/hooks/dome-guard.sh"
+  [ "$status" -ne 0 ]
   run l4_exec_cases "$E/golden.json" "$S_BEHAVIOR=$TMP/hooks/dome-guard.sh"
   [ "$status" -eq 1 ]
   [[ "$output" == *"golden-edit-in-dome-asks"* ]]

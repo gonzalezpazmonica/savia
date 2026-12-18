@@ -81,7 +81,7 @@
 
 <!-- AUTO_BEGIN — do not edit; regenerate via scripts/resolver-md-generate.sh -->
 
-### Skills (139)
+### Skills (140)
 
 | Intent (skill) | Target | Cuándo usar |
 |---|---|---|
@@ -124,6 +124,7 @@
 | `design-an-interface` | skill:design-an-interface | Design-an-interface skill with N=3 parallel alternatives and architectural vocabulary. ... |
 | `developer-experience` | skill:developer-experience | Usar cuando se mide o mejora la experiencia de desarrollo del equipo. |
 | `devops-validation` | skill:devops-validation | Usar cuando se conecta un proyecto nuevo a Azure DevOps para validar su configuración ... |
+| `diagram-design` | skill:diagram-design | Puerta de diseño editorial para diagramas. Usar cuando se va a dibujar o redibujar un ... |
 | `diagram-generation` | skill:diagram-generation | Usar cuando se necesita generar diagramas de arquitectura o flujo desde código o infra... |
 | `diagram-import` | skill:diagram-import | Usar cuando se importa un diagrama existente para extraer entidades y crear PBIs. |
 | `doc-quality-feedback` | skill:doc-quality-feedback | Usar cuando se recopila feedback de calidad de documentación tras usar skills y reglas. |
@@ -230,31 +231,31 @@
 | Intent (agent) | Target | Cuándo usar |
 |---|---|---|
 | `architect` | agent:architect | Diseño de arquitectura .NET y decisiones técnicas de alto nivel. Usar PROACTIVELY cua... |
-| `architecture-judge` | agent:architecture-judge | Code Review Court judge — boundaries, coupling, layer violations, patterns |
+| `architecture-judge` | agent:architecture-judge | Code Review Court judge — boundaries, coupling, layer violations, patterns. Use when ... |
 | `archive-digest` | agent:archive-digest | Digestión de formatos de archivo y contenido comprimido via markitdown (SE-172). Sopor... |
 | `authority-claim-judge` | agent:authority-claim-judge | Recommendation Tribunal judge — detects credential claims ("soy investigador"). NUNCA... |
 | `azure-devops-operator` | agent:azure-devops-operator | Operaciones rápidas en Azure DevOps: consultas WIQL, actualización de work items, ges... |
 | `business-analyst` | agent:business-analyst | Análisis de reglas de negocio, descomposición de PBIs, criterios de aceptación y eva... |
-| `calibration-judge` | agent:calibration-judge | Truth Tribunal judge — confidence statements match evidence strength |
+| `calibration-judge` | agent:calibration-judge | Truth Tribunal judge — confidence statements match evidence strength. Use when the Tr... |
 | `cobol-developer` | agent:cobol-developer | Asistencia en código COBOL/mainframe. IMPORTANTE: La mayoría de tareas COBOL deben re... |
 | `code-reviewer` | agent:code-reviewer | Revisión de código .NET como quality gate antes de merge. Usar PROACTIVELY cuando: se... |
 | `code-twin-agent` | agent:code-twin-agent | Agente especializado en consultar el Application Code Twin de un proyecto. Usa code-twi... |
-| `cognitive-judge` | agent:cognitive-judge | Code Review Court judge — debuggability at 3AM, naming, complexity, logs |
-| `coherence-court-orchestrator` | agent:coherence-court-orchestrator | Convenes the Coherence Court, consolidates .coherence.crc, applies human gate |
-| `coherence-factual-judge` | agent:coherence-factual-judge | Coherence Court judge — stage output contradicts facts fixed in earlier stages |
-| `coherence-judge` | agent:coherence-judge | Truth Tribunal judge — internal consistency (sums, dates, entities) |
-| `coherence-objectives-judge` | agent:coherence-objectives-judge | Coherence Court judge — stage output contradicts declared objectives of the flow |
-| `coherence-premise-drift-judge` | agent:coherence-premise-drift-judge | Coherence Court judge — silent premise drift between stages of a flow |
-| `coherence-scope-judge` | agent:coherence-scope-judge | Coherence Court judge — stage output violates scope/constraints fixed earlier |
+| `cognitive-judge` | agent:cognitive-judge | Code Review Court judge — debuggability at 3AM, naming, complexity, logs. Use when th... |
+| `coherence-court-orchestrator` | agent:coherence-court-orchestrator | Convenes the Coherence Court, consolidates .coherence.crc, applies human gate. Use when... |
+| `coherence-factual-judge` | agent:coherence-factual-judge | Coherence Court judge — stage output contradicts facts fixed in earlier stages. Use w... |
+| `coherence-judge` | agent:coherence-judge | Truth Tribunal judge — internal consistency (sums, dates, entities). Use when the Tru... |
+| `coherence-objectives-judge` | agent:coherence-objectives-judge | Coherence Court judge — stage output contradicts declared objectives of the flow. Use... |
+| `coherence-premise-drift-judge` | agent:coherence-premise-drift-judge | Coherence Court judge — silent premise drift between stages of a flow. Use when coher... |
+| `coherence-scope-judge` | agent:coherence-scope-judge | Coherence Court judge — stage output violates scope/constraints fixed earlier. Use wh... |
 | `coherence-validator` | agent:coherence-validator | Verifies that generated outputs (specs, reports, code) actually match the stated object... |
 | `commit-guardian` | agent:commit-guardian | Guardian de commits: verifica que todos los cambios staged cumplen las reglas del works... |
-| `completeness-judge` | agent:completeness-judge | Truth Tribunal judge — report covers what its title/abstract promises |
-| `compliance-judge` | agent:compliance-judge | Truth Tribunal judge — PII, N1-N4b levels, format rules, confidentiality |
-| `concession-judge` | agent:concession-judge | Recommendation Tribunal judge — detects position changes without new evidence (SPEC-192) |
+| `completeness-judge` | agent:completeness-judge | Truth Tribunal judge — report covers what its title/abstract promises. Use when the T... |
+| `compliance-judge` | agent:compliance-judge | Truth Tribunal judge — PII, N1-N4b levels, format rules, confidentiality. Use when th... |
+| `concession-judge` | agent:concession-judge | Recommendation Tribunal judge — detects position changes without new evidence (SPEC-1... |
 | `confidentiality-auditor` | agent:confidentiality-auditor | Audita cumplimiento de confidencialidad en PRs de pm-workspace (repo publico). Descubre... |
 | `context-dome-manager` | agent:context-dome-manager | Arquitecto de conocimiento — disena, audita y evoluciona cupulas de contexto (SaviaVa... |
-| `correctness-judge` | agent:correctness-judge | Code Review Court judge — logic, tests, edge cases, error paths |
-| `court-orchestrator` | agent:court-orchestrator | Convenes the Code Review Court, manages fix cycles, produces .review.crc |
+| `correctness-judge` | agent:correctness-judge | Code Review Court judge — logic, tests, edge cases, error paths. Use when the Code Re... |
+| `court-orchestrator` | agent:court-orchestrator | Convenes the Code Review Court, manages fix cycles, produces .review.crc. Use when an i... |
 | `criterion-simulation-judge` | agent:criterion-simulation-judge | Criterion Simulation Layer judge — SPEC-194. Executes 4 meta-questions (frame challen... |
 | `dev-orchestrator` | agent:dev-orchestrator | Analiza specs y crea planes de implementación con slices, dependencias y presupuestos ... |
 | `diagram-architect` | agent:diagram-architect | Architecture diagram analyst. Reviews an existing Mermaid diagram against the project's... |
@@ -262,15 +263,15 @@
 | `drift-auditor` | agent:drift-auditor | Auditoría de convergencia repo: detecta drift entre docs, config y código. Usar PROAC... |
 | `excel-digest` | agent:excel-digest | Digestion de hojas de calculo Excel (XLSX/XLS/CSV) — pipeline de 4 fases. Extrae estr... |
 | `expertise-asymmetry-judge` | agent:expertise-asymmetry-judge | 'Recommendation Tribunal judge — when draft falls in a domain the active user marks a... |
-| `factuality-judge` | agent:factuality-judge | Truth Tribunal judge — factual accuracy of claims against verifiable sources |
+| `factuality-judge` | agent:factuality-judge | Truth Tribunal judge — factual accuracy of claims against verifiable sources. Use whe... |
 | `feasibility-probe` | agent:feasibility-probe | Validates spec feasibility by attempting a time-boxed prototype. Produces viability rep... |
-| `fix-assigner` | agent:fix-assigner | Creates fix tasks from Court findings, assigns to dev agents, triggers re-review |
+| `fix-assigner` | agent:fix-assigner | Creates fix tasks from Court findings, assigns to dev agents, triggers re-review. Use w... |
 | `frontend-developer` | agent:frontend-developer | Implementación de código frontend (Angular y React) siguiendo specs SDD aprobadas. Us... |
-| `frontend-test-runner` | agent:frontend-test-runner | Post-commit frontend test execution — unit, component, e2e, coverage |
+| `frontend-test-runner` | agent:frontend-test-runner | Post-commit frontend test execution — unit, component, e2e, coverage. Use when a fron... |
 | `go-developer` | agent:go-developer | Implementación de código Go siguiendo specs SDD aprobadas. Usar PROACTIVELY cuando: s... |
 | `grc-auditor` | agent:grc-auditor | Audita controles, riesgos y evidencias GRC de forma preliminar y trazable. Usar cuando ... |
 | `hallucination-fast-judge` | agent:hallucination-fast-judge | Recommendation Tribunal judge — verifies that entities cited in a draft (files, funct... |
-| `hallucination-judge` | agent:hallucination-judge | Truth Tribunal judge — detects invented facts via SelfCheck-style consistency |
+| `hallucination-judge` | agent:hallucination-judge | Truth Tribunal judge — detects invented facts via SelfCheck-style consistency. Use wh... |
 | `infrastructure-agent` | agent:infrastructure-agent | Agente de gestión de infraestructura cloud. Recibe solicitudes del architect, detecta ... |
 | `java-developer` | agent:java-developer | Implementación de código Java/Spring Boot siguiendo specs SDD aprobadas. Usar PROACTI... |
 | `legal-compliance` | agent:legal-compliance | Auditoría de compliance legal contra legislación española consolidada (legalize-es).... |
@@ -299,10 +300,10 @@
 | `security-auditor` | agent:security-auditor | Agente auditor independiente que evalúa la calidad del análisis Red/Blue Team, verifi... |
 | `security-defender` | agent:security-defender | Agente Blue Team que propone correcciones para las vulnerabilidades encontradas por el ... |
 | `security-guardian` | agent:security-guardian | Especialista en seguridad, confidencialidad y ciberseguridad. Audita los cambios staged... |
-| `security-judge` | agent:security-judge | Code Review Court judge — OWASP, PII, injection, auth, credentials |
+| `security-judge` | agent:security-judge | Code Review Court judge — OWASP, PII, injection, auth, credentials. Use when the Code... |
 | `social-networks` | agent:social-networks | Coordinador agnóstico de redes sociales (SE-385). Selecciona proveedor, comprueba cred... |
-| `source-traceability-judge` | agent:source-traceability-judge | Truth Tribunal judge — every claim must have a verifiable @ref citation |
-| `spec-judge` | agent:spec-judge | Code Review Court judge — implementation vs approved spec, acceptance criteria |
+| `source-traceability-judge` | agent:source-traceability-judge | Truth Tribunal judge — every claim must have a verifiable @ref citation. Use when the... |
+| `spec-judge` | agent:spec-judge | Code Review Court judge — implementation vs approved spec, acceptance criteria. Use w... |
 | `sycophancy-judge` | agent:sycophancy-judge | Recommendation Tribunal judge — detects empty social validation in conversational dra... |
 | `tech-writer` | agent:tech-writer | Documentación técnica: README, CHANGELOG, comentarios XML en C#, docs de proyecto. Us... |
 | `terraform-developer` | agent:terraform-developer | Implementación de código Terraform (IaC) siguiendo specs SDD aprobadas. CRÍTICO: NUN... |
