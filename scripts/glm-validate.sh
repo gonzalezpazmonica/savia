@@ -68,7 +68,19 @@ else
     if [[ -z "$path" ]]; then
       fail "enforcement declaration malformed: '$decl'"
     elif [[ -e "$path" ]]; then
-      pass "$decl -> $path"
+      sym=""
+      if [[ "$decl" != agent:* && "$decl" != hook:* && "$decl" == *:* ]]; then
+        sym="${decl#*:}"; sym="${sym%\(\)}"
+      fi
+      if [[ -n "$sym" ]]; then
+        if [[ -f "$path" ]] && grep -Eq "^[[:space:]]*(function[[:space:]]+)?${sym}[[:space:]]*(\(\))?[[:space:]]*\{" "$path"; then
+          pass "$decl -> $path ($sym defined)"
+        else
+          fail "enforcement symbol missing for '$decl': $sym not defined in $path"
+        fi
+      else
+        pass "$decl -> $path"
+      fi
     else
       fail "enforcement consumer missing for '$decl': $path"
     fi

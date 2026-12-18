@@ -305,3 +305,21 @@ in_w() { (cd "$W" && bash "$@"); }
   run grep -rl "reaction-rules" "$REPO_ROOT/scripts" "$REPO_ROOT/.claude/hooks"
   [ -z "$output" ]
 }
+
+@test "aud14: glm-validate fails when the declared symbol does not exist in the consumer" {
+  tmp="$(mktemp -d)"
+  printf 'constraints:\n  - id: "x"\n    enforcement: "scripts/savia-env.sh:funcion_inexistente_aud14()"\n' > "$tmp/m.yaml"
+  cd "$REPO_ROOT"
+  GLM_YAML_MANIFEST="$tmp/m.yaml" run bash "$VALIDATE"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"symbol missing"* ]]
+}
+
+@test "aud14: glm-validate accepts a declared symbol that exists in the consumer" {
+  tmp="$(mktemp -d)"
+  printf 'constraints:\n  - id: "x"\n    enforcement: "scripts/savia-env.sh:savia_autonomous_reviewer()"\n' > "$tmp/m.yaml"
+  cd "$REPO_ROOT"
+  GLM_YAML_MANIFEST="$tmp/m.yaml" run bash "$VALIDATE"
+  [[ "$output" == *"savia_autonomous_reviewer() ->"* ]]
+  [[ "$output" != *"symbol missing"* ]]
+}
