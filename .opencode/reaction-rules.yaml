@@ -1,4 +1,11 @@
 # .opencode/reaction-rules.yaml — SPEC-050: Declarative SDD Pipeline Reaction Rules
+#
+# AVISO (aud14): este fichero es DOCUMENTACION, sin efecto en runtime. Ningun
+# codigo lo carga: scripts/reaction-engine-core.py usa su propia tabla
+# DEFAULT_REACTIONS (ci-failure, review-changes-requested, test-failure,
+# approved-and-green). Editar o borrar reglas aqui NO cambia el motor.
+# Equivalencias: tests-failed=test-failure, ci-failed=ci-failure,
+# changes-requested=review-changes-requested.
 reactions:
   spec-approved:
     action: notify
