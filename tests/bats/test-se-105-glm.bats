@@ -281,7 +281,25 @@ in_w() { (cd "$W" && bash "$@"); }
   cd "$REPO_ROOT"
   GLM_YAML_MANIFEST="$tmp/m.yaml" run bash "$VALIDATE"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"no enforcement declarations"* ]]
+  [[ "$output" == *"manifest enforcement unparseable"* || "$output" == *"no enforcement declarations"* ]]
+}
+
+@test "aud14: glm-validate fails on malformed YAML that still contains a valid enforcement line" {
+  tmp="$(mktemp -d)"
+  printf 'constraints:\n  - id: "x"\n    enforcement: "scripts/savia-env.sh"\n  bad: [unclosed\n' > "$tmp/m.yaml"
+  cd "$REPO_ROOT"
+  GLM_YAML_MANIFEST="$tmp/m.yaml" run bash "$VALIDATE"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"invalid YAML"* ]]
+}
+
+@test "aud14: glm-validate fails when enforcement sits outside a constraints list" {
+  tmp="$(mktemp -d)"
+  printf 'other:\n  enforcement: "scripts/savia-env.sh"\n' > "$tmp/m.yaml"
+  cd "$REPO_ROOT"
+  GLM_YAML_MANIFEST="$tmp/m.yaml" run bash "$VALIDATE"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"manifest enforcement unparseable"* ]]
 }
 
 @test "aud14: glm-validate fails when a declared enforcement consumer does not exist" {

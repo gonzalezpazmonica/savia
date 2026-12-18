@@ -54,9 +54,35 @@ echo "[3] Constraint enforcement paths"
 if [[ ! -f "$YAML_MANIFEST" ]]; then
   fail "cannot check enforcement: $YAML_MANIFEST missing"
 else
-  mapfile -t ENFORCEMENTS < <(grep -E '^[[:space:]]+enforcement:[[:space:]]*' "$YAML_MANIFEST" \
-    | sed -E 's/^[[:space:]]+enforcement:[[:space:]]*//; s/^"//; s/"[[:space:]]*(#.*)?$//')
-  if [[ ${#ENFORCEMENTS[@]} -eq 0 ]]; then
+  # Parseo real del YAML (no grep): invalido o con estructura inesperada => fail.
+  ENF_OUT="$(python3 -I - "$YAML_MANIFEST" <<'PYEOF' 2>&1
+import sys
+try:
+    import yaml
+except ImportError:
+    print("ERR:PyYAML not available"); sys.exit(0)
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        d = yaml.safe_load(f)
+except Exception as e:
+    print("ERR:invalid YAML: " + str(e).splitlines()[0]); sys.exit(0)
+if not isinstance(d, dict) or not isinstance(d.get("constraints"), list):
+    print("ERR:'constraints' must be a list"); sys.exit(0)
+for i, c in enumerate(d["constraints"]):
+    e = c.get("enforcement") if isinstance(c, dict) else None
+    if not isinstance(e, str) or not e.strip():
+        print("ERR:constraints[%d] has no string 'enforcement'" % i); sys.exit(0)
+    print("OK:" + e.strip())
+PYEOF
+)"
+  ENFORCEMENTS=()
+  while IFS= read -r line; do
+    case "$line" in
+      ERR:*) fail "manifest enforcement unparseable: ${line#ERR:}" ;;
+      OK:*)  ENFORCEMENTS+=("${line#OK:}") ;;
+    esac
+  done <<< "$ENF_OUT"
+  if [[ ${#ENFORCEMENTS[@]} -eq 0 && "$ENF_OUT" != ERR:* ]]; then
     fail "no enforcement declarations found in $YAML_MANIFEST (empty or malformed manifest)"
   fi
   for decl in "${ENFORCEMENTS[@]}"; do
