@@ -48,7 +48,7 @@ Abrir un issue de tipo enhancement:
 1. Mostrar banner: `🦉 Contribute · Idea`
 2. Validar privacidad del título y descripción
 3. Confirmar con el usuario
-4. `bash scripts/contribute.sh issue "título" "descripción" "enhancement,community,from-savia"`
+4. `bash scripts/contribute.sh issue "título" "descripción" "enhancement,community,from-savia" --confirm`
 5. Mostrar URL del issue
 
 ### `/contribute bug "título"`
@@ -58,8 +58,9 @@ Abrir un issue de tipo bug:
 1. Mostrar banner: `🦉 Contribute · Bug`
 2. Pedir al usuario pasos para reproducir (sanitizados)
 3. Validar privacidad
-4. `bash scripts/contribute.sh issue "título" "descripción" "bug,community,from-savia"`
-5. Mostrar URL del issue
+4. Confirmar con el usuario
+5. `bash scripts/contribute.sh issue "título" "descripción" "bug,community,from-savia" --confirm`
+6. Mostrar URL del issue
 
 ### `/contribute status`
 

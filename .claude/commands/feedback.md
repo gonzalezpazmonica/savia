@@ -34,7 +34,7 @@ Reportar un bug:
 3. Pedir pasos para reproducir si el usuario no los ha dado
 4. Validar privacidad: `bash scripts/contribute.sh validate "contenido"`
 5. Confirmar con el usuario
-6. `bash scripts/contribute.sh issue "Bug: descripción" "cuerpo" "bug,community"`
+6. `bash scripts/contribute.sh issue "Bug: descripción" "cuerpo" "bug,community" --confirm`
 7. Mostrar URL del issue creado
 8. Banner fin: `✅ Bug reportado`
 
@@ -45,7 +45,7 @@ Proponer una idea nueva:
 1. Mostrar banner: `🦉 Feedback · Idea`
 2. Validar privacidad
 3. Confirmar con el usuario
-4. `bash scripts/contribute.sh issue "Idea: descripción" "cuerpo" "enhancement,idea,community"`
+4. `bash scripts/contribute.sh issue "Idea: descripción" "cuerpo" "enhancement,idea,community" --confirm`
 5. Mostrar URL
 
 ### `/feedback improve "descripción"`
@@ -55,7 +55,7 @@ Sugerir una mejora a algo existente:
 1. Mostrar banner: `🦉 Feedback · Mejora`
 2. Validar privacidad
 3. Confirmar con el usuario
-4. `bash scripts/contribute.sh issue "Mejora: descripción" "cuerpo" "improvement,community"`
+4. `bash scripts/contribute.sh issue "Mejora: descripción" "cuerpo" "improvement,community" --confirm`
 5. Mostrar URL
 
 ### `/feedback list`
