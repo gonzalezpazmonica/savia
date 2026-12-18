@@ -8,6 +8,7 @@ REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
 SCRIPT="$REPO_ROOT/scripts/sonora-tests.sh"
 PLUGIN_DIR="$REPO_ROOT/scripts/lib"
 WEIGHTS="$REPO_ROOT/scripts/sonora-tests-weights.txt"
+WORKFLOW="$REPO_ROOT/.github/workflows/sonora-tests.yml"
 APP="$REPO_ROOT/projects/savia-sonora/app"
 
 setup() {
@@ -124,6 +125,18 @@ EOF
     "$PY" -m pytest -q -p sonora_weights_skip -p no:cacheprovider .
   [ "$status" -ne 0 ]
   [[ "$output" == *"1 failed, 1 passed"* ]]
+}
+
+@test "SE-537 workflow: dos jobs, acciones fijadas por SHA y llama al script" {
+  [ -f "$WORKFLOW" ]
+  grep -q 'sonora-tests.sh backend' "$WORKFLOW"
+  grep -q 'sonora-tests.sh frontend' "$WORKFLOW"
+  run grep -E '^\s*-?\s*uses:' "$WORKFLOW"
+  [ "$status" -eq 0 ]
+  while IFS= read -r l; do
+    [[ "$l" =~ @[0-9a-f]{40} ]] || { echo "sin SHA: $l"; return 1; }
+  done <<< "$output"
+  grep -q 'permissions:' "$WORKFLOW"
 }
 
 @test "SE-537 uv.lock: la raíz del lock coincide con el nombre de pyproject" {
