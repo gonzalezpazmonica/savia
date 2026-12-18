@@ -111,7 +111,7 @@ HIGH_SEV=',"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S
 }
 
 @test "AC3 CLI: el mismo aviso con excepción vigente sale 0" {
-  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable: test","caduca":"2027-01-31"}'
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","ecosystem":"PyPI","package":"pillow","version":"9.0.0","motivo":"no alcanzable: test","caduca":"2027-01-31"}'
   run run_gate
   [ "$status" -eq 0 ]
 }
@@ -123,7 +123,7 @@ HIGH_SEV=',"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S
 }
 
 @test "excepción caducada vuelve a bloquear (CLI)" {
-  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable: test","caduca":"2026-11-27"}'
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","ecosystem":"PyPI","package":"pillow","version":"9.0.0","motivo":"no alcanzable: test","caduca":"2026-11-27"}'
   run run_gate
   [ "$status" -eq 1 ]
   [[ "$output" == *"CADUCADA"* ]]
@@ -153,11 +153,11 @@ HIGH_SEV=',"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S
 }
 
 @test "P1-2 CLI: el ratchet bloquea una excepción nueva respecto a la base de git y lo dice" {
-  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable: test","caduca":"2027-01-31"}'
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","ecosystem":"PyPI","package":"pillow","version":"9.0.0","motivo":"no alcanzable: test","caduca":"2027-01-31"}'
   git -C "$G" init -q
   git -C "$G" add -A
   git -C "$G" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m base
-  printf '{"version":1,"exceptions":[{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable: test","caduca":"2027-01-31"},{"id":"GHSA-zzzz-zzzz-zzzz","motivo":"no alcanzable: otro","caduca":"2027-01-31"}]}' > "$G/base.json"
+  printf '{"version":1,"exceptions":[{"id":"GHSA-aaaa-bbbb-cccc","ecosystem":"PyPI","package":"pillow","version":"9.0.0","motivo":"no alcanzable: test","caduca":"2027-01-31"},{"id":"GHSA-zzzz-zzzz-zzzz","ecosystem":"PyPI","package":"pillow","version":"9.0.0","motivo":"no alcanzable: otro","caduca":"2027-01-31"}]}' > "$G/base.json"
   run run_gate --ratchet-base HEAD
   [ "$status" -eq 1 ]
   [[ "$output" == *"EXCEPCIÓN NUEVA GHSA-zzzz-zzzz-zzzz"* ]]

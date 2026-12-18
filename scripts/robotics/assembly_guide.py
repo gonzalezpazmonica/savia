@@ -64,12 +64,20 @@ COMPONENTS = {
 
 
 def generate_bom(component_keys):
-    """Generate Bill of Materials from component list."""
+    """Generate Bill of Materials from component list.
+
+    Raises ValueError if any key is not in COMPONENTS (fail closed: an
+    unknown part would carry no safety data).
+    """
+    unknown = [k for k in component_keys if k not in COMPONENTS]
+    if unknown:
+        raise ValueError(
+            f"Componentes desconocidos (sin datos de seguridad): {unknown}")
     lines = ["## Bill of Materials (BOM)", ""]
     lines.append("| # | Component | Voltage | Notes |")
     lines.append("|---|-----------|---------|-------|")
     for i, key in enumerate(component_keys, 1):
-        comp = COMPONENTS.get(key, {"name": key, "voltage": "?", "warning": ""})
+        comp = COMPONENTS[key]
         lines.append(f"| {i} | {comp['name']} | {comp.get('voltage', '?')} "
                      f"| {comp.get('warning', '')[:60]} |")
     lines.append("")

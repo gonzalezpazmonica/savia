@@ -108,6 +108,8 @@ def _line_of(starts, offset):
 
 
 TOO_LARGE = {"decision": "BLOCK", "category": "limit", "match": "too-large-to-scan", "line": 0}
+# Un fichero que la política manda escanear y no se puede leer no se da por limpio (fail-closed).
+UNREADABLE = {"decision": "BLOCK", "category": "unreadable", "match": "file-not-readable", "line": 0}
 
 
 def detect(text, binary=False):
@@ -503,10 +505,10 @@ def scan_paths(paths, workspace):
     for p in paths:
         if not should_scan_path(p, workspace):
             continue
+        if os.path.exists(p) and not os.path.isfile(p):
+            continue  # directorio, /dev/null, FIFO: no es un fichero regular leído
         text = read_text_file(p)
-        if text is None:
-            continue
-        v = detect_file(p, text)
+        v = dict(UNREADABLE) if text is None else detect_file(p, text)
         if v["decision"] != "ALLOW":
             return v, p
     return {"decision": "ALLOW"}, ""
@@ -599,7 +601,8 @@ def main(argv):
         print(json.dumps(hook(data, ws), ensure_ascii=False))
     elif mode == "scan-file":
         text = read_text_file(argv[2])
-        print(json.dumps(detect_file(argv[2], text) if text else detect(""), ensure_ascii=False))
+        v = dict(UNREADABLE) if text is None else (detect_file(argv[2], text) if text else detect(""))
+        print(json.dumps(v, ensure_ascii=False))
     elif mode == "scan-stdin":
         print(json.dumps(detect(sys.stdin.read()), ensure_ascii=False))
     else:

@@ -34,7 +34,16 @@ jobs:
             LATEST="${{ github.event.inputs.force_version }}"
             echo "Force version from workflow_dispatch: $LATEST"
           else
-            LATEST=$(grep -oP '^\#\# \[\K[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md | head -1)
+            # Solo cuenta una cabecera con fecha real (AAAA-MM-DD). Una entrada con
+            # la fecha pendiente («AAAA-MM-DD») es un corte preparado, no publicado:
+            # fusionarla no crea etiqueta ni release hasta que una persona pone la fecha.
+            HEADER=$(grep -m1 -E '^## \[[0-9]+\.[0-9]+\.[0-9]+\]' CHANGELOG.md || true)
+            if echo "$HEADER" | grep -qE '^## \[[0-9]+\.[0-9]+\.[0-9]+\] — [0-9]{4}-[0-9]{2}-[0-9]{2}'; then
+              LATEST=$(echo "$HEADER" | grep -oP '^\#\# \[\K[0-9]+\.[0-9]+\.[0-9]+')
+            else
+              echo "Cabecera superior sin fecha ISO ($HEADER): corte pendiente, no se etiqueta."
+              LATEST=""
+            fi
           fi
 
           if [ -z "$LATEST" ]; then

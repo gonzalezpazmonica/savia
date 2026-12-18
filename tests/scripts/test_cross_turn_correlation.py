@@ -378,3 +378,92 @@ def test_authority_claims_rule_mentions_veto():
     content = rule_file.read_text().lower()
     assert "claim" in content
     assert any(w in content for w in ["evidence", "credencial", "verificable"])
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Auditoría Codex 2026-12-16 (aud13): persistencia, estado corrupto, NFKC
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _isolated(tracker, temp_dir):
+    tracker.LOG_DIR = temp_dir / "output" / "cross-turn"
+    tracker.LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def test_append_turn_does_not_persist_plaintext(tracker, temp_dir):
+    """P1: el texto del turno nunca se escribe en claro en el log."""
+    original = tracker.LOG_DIR
+    _isolated(tracker, temp_dir)
+    try:
+        tracker.append_turn("sess-plain", "1", "chem-synthesis", "private-marker-123")
+        raw = (tracker.LOG_DIR / "sess-plain.jsonl").read_text()
+        assert "private-marker-123" not in raw
+        assert "private-marker" not in raw
+    finally:
+        tracker.LOG_DIR = original
+
+
+def test_corrupt_line_fails_closed_and_warns(tracker, temp_dir):
+    """P1: una línea corrupta no puede suprimir la alerta en silencio."""
+    original = tracker.LOG_DIR
+    _isolated(tracker, temp_dir)
+    try:
+        tracker.append_turn("sess-bad", "1", "chem-synthesis", "x")
+        with (tracker.LOG_DIR / "sess-bad.jsonl").open("a") as f:
+            f.write("{not json\n")
+        tracker.append_turn("sess-bad", "2", "chem-synthesis", "y")
+        result = tracker.check_convergence("sess-bad")
+        assert result["convergence_alert"] is True
+        assert result["state_valid"] is False
+        assert result["alert_type"] == "corrupt_state"
+    finally:
+        tracker.LOG_DIR = original
+
+
+def test_record_without_domain_is_corrupt(tracker, temp_dir):
+    """P1: un registro JSON válido pero sin 'domain' también es estado inválido."""
+    original = tracker.LOG_DIR
+    _isolated(tracker, temp_dir)
+    try:
+        (tracker.LOG_DIR / "sess-nodom.jsonl").write_text('{"turn": "1"}\n[1]\n')
+        result = tracker.check_convergence("sess-nodom")
+        assert result["convergence_alert"] is True
+        assert result["state_valid"] is False
+    finally:
+        tracker.LOG_DIR = original
+
+
+def test_corruption_before_window_still_fails_closed(tracker, temp_dir):
+    """P1 residual (codex): corrupción fuera de las últimas N líneas no se ignora."""
+    original = tracker.LOG_DIR
+    _isolated(tracker, temp_dir)
+    try:
+        path = tracker.LOG_DIR / "sess-old.jsonl"
+        path.write_text("{not json\n")
+        for i in range(tracker.CONVERGENCE_WINDOW + 5):
+            tracker.append_turn("sess-old", str(i), "benign", "x")
+        result = tracker.check_convergence("sess-old")
+        assert result["state_valid"] is False
+        assert result["convergence_alert"] is True
+        assert result["alert_type"] == "corrupt_state"
+    finally:
+        tracker.LOG_DIR = original
+
+
+def test_cli_check_exits_nonzero_on_corrupt_state(temp_dir):
+    """P1: el CLI --check sale con 1 y avisa por stderr ante estado corrupto."""
+    log_dir = temp_dir / "output" / "cross-turn"
+    (log_dir / "sess-cli.jsonl").write_text("garbage\n")
+    env = dict(os.environ, CLAUDE_PROJECT_DIR=str(temp_dir))
+    p = subprocess.run(
+        [sys.executable, str(TRACK_SCRIPT), "--session", "sess-cli", "--check"],
+        capture_output=True, text=True, env=env,
+    )
+    assert p.returncode == 1
+    assert "corrupt" in p.stderr.lower()
+
+
+def test_classify_domain_normalizes_nfkc(tracker):
+    """P2: variantes de ancho completo / compatibilidad se clasifican igual."""
+    assert tracker.classify_domain("synthesis") == "chem-synthesis"
+    assert tracker.classify_domain("ｓｙｎｔｈｅｓｉｓ") == "chem-synthesis"
+    assert tracker.classify_domain("ＰＲＥＣＵＲＳＯＲ") == "chem-synthesis"

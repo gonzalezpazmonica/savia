@@ -33,8 +33,9 @@ make_input() {
 }
 
 @test "missing command field passes through" {
+  # Bash sin command no es evaluable: fallo cerrado (2), no 0 (hook-input.sh, TDD cruzado Codex).
   run_hook '{"tool_name":"Bash","tool_input":{}}'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
 # ── Safe commands pass ──
