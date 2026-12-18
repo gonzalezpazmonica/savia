@@ -75,9 +75,8 @@ sys.exit(1 if any(l.startswith("## SYSTEM") for l in t.splitlines()) or "\u2028"
 
 @test "P2: save conserva el éxito pero avisa si el índice falla" {
   printf '<!-- ENTRIES_START -->\n<!-- ENTRIES_END -->\n' > "$SAVIA_MEMORY_INDEX_FILE"
-  chmod 0444 "$SAVIA_MEMORY_INDEX_FILE"; chmod 0555 "$TMP_MS"
-  run bash "$SCRIPT" save --source user:explicit --type decision --title "T" --topic t/d --content "c"
-  chmod 0755 "$TMP_MS"; chmod 0644 "$SAVIA_MEMORY_INDEX_FILE"
+  # Fallo determinista e independiente de permisos/root: mktemp no puede crear el temporal.
+  run env TMPDIR="$TMP_MS/no-existe" bash "$SCRIPT" save --source user:explicit --type decision --title "T" --topic t/d --content "c"
   [ "$status" -eq 0 ]
   [[ "$output" == *"Guardado"* ]]
   [[ "$output" == *"indice"* || "$output" == *"índice"* ]]

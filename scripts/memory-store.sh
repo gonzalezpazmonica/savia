@@ -117,7 +117,7 @@ _update_memory_index() {
     local marker="[${topic_key}]"
     local soft_cap="${MEMORY_INDEX_SOFT_CAP:-200}"
 
-    local tmp; tmp=$(mktemp)
+    local tmp; tmp=$(mktemp) || return 1
     local in_entries=false replaced=false
     # Pass 1 — copy file replacing the existing line for topic_key (if any)
     while IFS= read -r line || [[ -n "$line" ]]; do
@@ -136,7 +136,7 @@ _update_memory_index() {
 
     # Pass 2 — if no replacement happened, insert new entry at top of block
     if ! $replaced; then
-        local tmp2; tmp2=$(mktemp)
+        local tmp2; tmp2=$(mktemp) || { rm -f "$tmp"; return 1; }
         local injected=false
         while IFS= read -r line || [[ -n "$line" ]]; do
             echo "$line" >> "$tmp2"
@@ -151,7 +151,7 @@ _update_memory_index() {
     local entry_count
     entry_count=$(awk '/^<!-- ENTRIES_START -->$/{flag=1; next} /^<!-- ENTRIES_END -->$/{flag=0} flag && /^- /' "$tmp" | wc -l)
     if (( entry_count > soft_cap )); then
-        local tmp3; tmp3=$(mktemp)
+        local tmp3; tmp3=$(mktemp) || { rm -f "$tmp"; return 1; }
         python3 - "$tmp" "$tmp3" "$soft_cap" <<'PY' 2>/dev/null || cp "$tmp" "$tmp3"
 import sys
 src, dst, cap = sys.argv[1], sys.argv[2], int(sys.argv[3])
@@ -183,7 +183,7 @@ PY
         mv "$tmp3" "$tmp"
     fi
 
-    mv "$tmp" "$idx_file"
+    mv "$tmp" "$idx_file" || { rm -f "$tmp"; return 1; }
 }
 
 _maybe_rebuild_index() {
