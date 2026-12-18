@@ -20,9 +20,17 @@ TIMEOUT=30
 # La ruta llega en tool_input.file_path por stdin; CLAUDE_TOOL_INPUT_FILE no lo define ningún runtime.
 FILE="${CLAUDE_TOOL_INPUT_FILE:-}"
 if [[ -z "$FILE" && ! -t 0 ]]; then
-  FILE=$(timeout 3 cat 2>/dev/null | jq -r '.tool_input.file_path // empty' 2>/dev/null || true)
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "Plan Gate: jq no disponible; no se puede leer la ruta. (Warning - no bloquea)" >&2
+    exit 0
+  fi
+  # Claude Code: tool_input.file_path. Copilot CLI: toolArgs (cadena JSON) con path|file_path.
+  FILE=$(timeout 3 cat 2>/dev/null | jq -r '(.tool_input.file_path // ((.toolArgs // empty) | if type == "string" then (try fromjson catch {}) else . end | (.file_path // .path)) // empty)' 2>/dev/null) || FILE=""
 fi
-[[ -z "$FILE" ]] && exit 0
+if [[ -z "$FILE" ]]; then
+  echo "Plan Gate: sin tool_input.file_path legible; no se evalua la spec. (Warning - no bloquea)" >&2
+  exit 0
+fi
 
 case "$FILE" in
     *.cs|*.ts|*.tsx|*.js|*.jsx|*.py|*.go|*.rs|*.php|*.rb|*.java|*.kt|*.swift|*.dart|*.vb|*.cbl) ;;
@@ -34,7 +42,10 @@ PROJECT_DIR="${CLAUDE_PROJECT_DIR:-.}"
 SPECS_DIR="$PROJECT_DIR/projects"
 
 # Si no hay directorio de proyectos, skip
-[[ ! -d "$SPECS_DIR" ]] && exit 0
+if [[ ! -d "$SPECS_DIR" ]]; then
+  echo "Plan Gate: no existe $SPECS_DIR; no se puede buscar spec aprobada. (Warning - no bloquea)" >&2
+  exit 0
+fi
 
 # Buscar specs recientes (último sprint = últimos 14 días) with timeout
 RECENT_SPECS=$(timeout $TIMEOUT find "$SPECS_DIR" -name "*.spec.md" -mtime -14 2>/dev/null | head -5)

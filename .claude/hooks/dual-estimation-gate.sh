@@ -16,8 +16,25 @@ fi
 # Read tool input from stdin
 input=$(cat)
 
-file_path=$(echo "$input" | grep -o '"file_path":"[^"]*"' | cut -d'"' -f4 2>/dev/null || true)
-[[ -z "$file_path" ]] && exit 0
+# Claude Code: tool_input.file_path. Copilot CLI: toolArgs (cadena JSON) con path|file_path.
+file_path=$(echo "$input" | python3 -c "
+import sys, json
+try:
+    d = json.load(sys.stdin)
+    p = d.get('tool_input')
+    ta = d.get('toolArgs')
+    if isinstance(ta, str):
+        ta = json.loads(ta)
+    for src in (p, ta):
+        if isinstance(src, dict) and (src.get('file_path') or src.get('path')):
+            print(src.get('file_path') or src.get('path')); break
+except (ValueError, AttributeError, TypeError):
+    pass
+" 2>/dev/null || true)
+if [[ -z "$file_path" ]]; then
+  echo "Dual Estimation: sin file_path en la entrada; no se comprueba la estimacion. (Warning - no bloquea)" >&2
+  exit 0
+fi
 
 # Filter: only spec/PBI/task files
 case "$file_path" in
@@ -25,10 +42,16 @@ case "$file_path" in
   *) exit 0 ;;
 esac
 
-[[ ! -f "$file_path" ]] && exit 0
+if [[ ! -f "$file_path" ]]; then
+  echo "Dual Estimation: $file_path no existe; no se comprueba la estimacion. (Warning - no bloquea)" >&2
+  exit 0
+fi
 
 content=$(cat "$file_path" 2>/dev/null || true)
-[[ -z "$content" ]] && exit 0
+if [[ -z "$content" ]]; then
+  echo "Dual Estimation: $file_path vacio o ilegible; no se comprueba la estimacion. (Warning - no bloquea)" >&2
+  exit 0
+fi
 
 # Check if file has ANY estimation
 if ! echo "$content" | grep -qiE "(effort|esfuerzo|estimat|hours|horas|minutes|minutos)"; then
