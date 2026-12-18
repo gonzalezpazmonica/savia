@@ -158,7 +158,7 @@ mkdir -p "${PARALLEL_RUNS_DIR}" "${WORKTREES_DIR}"
 # worktree/tmp/port allocation in spawn_worker in lock-step. Without this,
 # plan and spawn called date(1) independently and produced different
 # worktree names → different port hashes → plan output became misleading.
-RUN_TS=$(date -u +%Y%m%d-%H%M%S)
+RUN_TS="${PARALLEL_RUN_TS:-$(date -u +%Y%m%d-%H%M%S)}"
 
 # Validate all specs first (fail-fast before spawning)
 declare -A SPEC_FILES SPEC_EFFORTS SPEC_BUDGETS SPEC_WORKTREE_NAMES SPEC_PORTS
@@ -238,10 +238,33 @@ spawn_worker() {
     export SPEC_WORKER_ID="${spec_id}"
     export SPEC_WORKER_WORKTREE="${worktree}"
     # Slice 3: per-worker DB sandbox via DATABASE_URL.
-    # Best-effort — missing script or backend errors do NOT kill the worker.
+    # Missing script = no sandbox (skip). Any init failure ABORTS the worker:
+    # a worker must never run against an inherited, shared DATABASE_URL.
+    # The inherited URL is cleared first; init output is parsed as data
+    # (never eval'd) so paths with shell metacharacters cannot execute.
+    unset DATABASE_URL
     if [[ -x "${ROOT}/scripts/parallel-specs-db-sandbox.sh" ]]; then
-      eval "$(bash "${ROOT}/scripts/parallel-specs-db-sandbox.sh" init "${worktree_name}" 2>/dev/null || true)"
-      [[ -n "${DATABASE_URL:-}" ]] && export DATABASE_URL
+      db_out=$(bash "${ROOT}/scripts/parallel-specs-db-sandbox.sh" init "${worktree_name}" 2>/dev/null)
+      db_rc=$?
+      db_line=""
+      while IFS= read -r db_l; do
+        if [[ "${db_l}" == DATABASE_URL=* ]]; then db_line="${db_l}"; break; fi
+      done <<< "${db_out}"
+      if [[ "${db_rc}" -ne 0 || -z "${db_line}" ]]; then
+        echo "ERROR: DB sandbox init failed for ${worktree_name} (rc=${db_rc}); worker aborted" >> "${log_file}"
+        exit 70
+      fi
+      export DATABASE_URL="${db_line#DATABASE_URL=}"
+    fi
+    # Active-worker pidfile (read by parallel-specs-cleanup-stale.sh).
+    # Stored in the worktree's git dir, NEVER in the working tree: a file in
+    # the tree would be swept up by `git add -A` into the agent's branch and
+    # leave the worktree dirty (blocking cleanup) after removal.
+    # Written atomically (tmp + mv); removed on exit.
+    if [[ -d "${worktree}" ]] && pid_gitdir=$(git -C "${worktree}" rev-parse --absolute-git-dir 2>/dev/null); then
+      pid_file="${pid_gitdir}/parallel-spec-running.pid"
+      printf '%s\n' "${BASHPID}" > "${pid_file}.tmp" && mv -f "${pid_file}.tmp" "${pid_file}"
+      trap 'rm -f "${pid_file}" "${pid_file}.tmp"' EXIT
     fi
     {
       echo "=== parallel-specs worker start ==="

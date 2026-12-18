@@ -98,10 +98,28 @@ if $DRY_RUN; then
   exit 0
 fi
 
+# 0. Guardar los pushurl que el usuario ya tenía (puede ser más de uno) para que
+# teardown los restaure. Se hace ANTES del rename: si algo falla aquí no queda un
+# repo a medias sin `origin`.
+PREV_PUSHURLS=$(git config --get-all remote.origin.pushurl 2>/dev/null || true)
+git config --unset-all savia.gate.pushurl 2>/dev/null || true
+if [[ -n "$PREV_PUSHURLS" ]]; then
+  while IFS= read -r _u; do
+    git config --add savia.gate.pushurl "$_u"
+  done <<< "$PREV_PUSHURLS"
+fi
+
 # 1. Rename origin -> origin-upstream
 echo -n "1. Renaming origin -> $UPSTREAM_NAME ... "
 git remote rename origin "$UPSTREAM_NAME"
 echo -e "${GRN}done${NC} (upstream: $(git remote get-url $UPSTREAM_NAME | head -c 50)...)"
+
+# 1b. Cerrar el envío directo: sin esto, `git push origin-upstream` se salta el gate.
+# Solo se inutiliza la URL de envío; fetch/pull siguen usando la URL real.
+# El hook del gate envía con su propio remoto `upstream` (en el repo bare), no con este.
+echo -n "1b. Disabling direct push to $UPSTREAM_NAME ... "
+git config --replace-all remote."$UPSTREAM_NAME".pushurl "DISABLED-by-savia-gate:use-origin-gate"
+echo -e "${GRN}done${NC}"
 
 # 2. Create bare repo gate
 echo -n "2. Creating gate at $GATE_DIR ... "
@@ -118,6 +136,13 @@ if [[ ! -f "$HOOK_SRC" ]]; then
 fi
 cp "$HOOK_SRC" "$GATE_DIR/hooks/post-receive"
 chmod +x "$GATE_DIR/hooks/post-receive"
+PRE_SRC="$SCRIPT_DIR/gate-pre-receive.sh"
+if [[ ! -f "$PRE_SRC" ]]; then
+  echo -e "${RED}ERROR${NC}: $PRE_SRC not found"
+  exit 1
+fi
+cp "$PRE_SRC" "$GATE_DIR/hooks/pre-receive"
+chmod +x "$GATE_DIR/hooks/pre-receive"
 echo -e "${GRN}done${NC}"
 
 # 4. Point origin to gate
