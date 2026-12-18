@@ -133,6 +133,21 @@ _task_input() {
   [[ "$status" -eq 2 ]]
 }
 
+@test "AC-4: protected list valid-looking + malformed YAML + autonomous -> blocked (exit 2)" {
+  printf 'protected_agents:\n  - pentester\nautonomous_modes: [unclosed\n  bad: : :\n\t- tab\n' > "$TMPDIR_PJG/.opencode/protected-jobs.yaml"
+  export SAVIA_AUTONOMOUS_MODE=1
+  run bash -c "$(printf 'echo %q | bash %q 2>&1' "$(_task_input architect)" "$HOOK")"
+  [[ "$status" -eq 2 ]]
+  [[ "$output" == *"fail-closed"* ]]
+}
+
+@test "AC-4: protected_agents not a list of strings + autonomous -> blocked (exit 2)" {
+  printf 'protected_agents:\n  key: value\n' > "$TMPDIR_PJG/.opencode/protected-jobs.yaml"
+  export SAVIA_AUTONOMOUS_MODE=1
+  run bash -c "$(printf 'echo %q | bash %q 2>&1' "$(_task_input architect)" "$HOOK")"
+  [[ "$status" -eq 2 ]]
+}
+
 @test "AC-4: YAML missing + interactive -> permitted (never breaks interactive)" {
   mv "$TMPDIR_PJG/.opencode/protected-jobs.yaml" "$TMPDIR_PJG/moved.yaml"
   run bash -c "$(printf 'echo %q | bash %q' "$(_task_input architect)" "$HOOK")"

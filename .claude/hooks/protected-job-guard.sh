@@ -59,15 +59,29 @@ if [[ -n "$OVERRIDE_VALUE" ]]; then
   exit 0
 fi
 
-# Extract protected_agents list from YAML (lines starting with "  - " under protected_agents)
-PROTECTED=$(awk '
-  /^protected_agents:/ { in_list=1; next }
-  /^[a-z_]+:/ { in_list=0 }
-  in_list && /^[[:space:]]*-[[:space:]]+/ { sub(/^[[:space:]]*-[[:space:]]+/, ""); print }
-' "$YAML")
+# Parse the allowlist with a real YAML parser (PyYAML). Any parse error, wrong
+# type or missing parser → fail-closed. grep/awk alone would accept a
+# recognisable list inside malformed YAML and leave other agents unprotected.
 [[ -r "$YAML" ]] || block_config "protected-jobs.yaml missing or unreadable"
-grep -qE '^protected_agents:[[:space:]]*$' "$YAML" || block_config "protected_agents key missing or malformed"
-[[ -n "${PROTECTED//[[:space:]]/}" ]] || block_config "protected_agents list empty"
+command -v python3 >/dev/null 2>&1 || block_config "python3 unavailable to validate YAML"
+PROTECTED=$(python3 -I - "$YAML" 2>/dev/null <<'PY'
+import sys
+try:
+    import yaml
+    with open(sys.argv[1], encoding="utf-8") as fh:
+        data = yaml.safe_load(fh)
+except Exception:
+    sys.exit(3)
+if not isinstance(data, dict):
+    sys.exit(4)
+lst = data.get("protected_agents")
+if not isinstance(lst, list) or not lst:
+    sys.exit(5)
+if not all(isinstance(x, str) and x.strip() for x in lst):
+    sys.exit(6)
+print("\n".join(x.strip() for x in lst))
+PY
+) || block_config "protected-jobs.yaml invalid (parse error, protected_agents missing/empty/not a list of names)"
 
 if printf '%s\n' "$PROTECTED" | grep -qxF "$SUBAGENT"; then
   cat >&2 <<MSG
