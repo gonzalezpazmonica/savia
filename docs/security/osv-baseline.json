@@ -34,8 +34,8 @@
     },
     {
       "id": "GHSA-8w9h-qcf8-jg86",
-      "motivo": "pendiente de subida: PyPI:orjson en el lockfile de Sonora; decisión de la operadora del 2026-12-11, excepción acotada solo a projects/savia-sonora/app/uv.lock hasta el 2026-12-18, prorrogada al 2026-12-25 por decisión de la operadora del 2026-12-17 (vaciado de PR); vía de cierre: shim de pickledb (opción b del análisis) que permita subir orjson",
-      "caduca": "2026-12-25",
+      "motivo": "pendiente de subida: PyPI:orjson en el lockfile de Sonora; decisión de la operadora del 2026-12-11, excepción acotada solo a projects/savia-sonora/app/uv.lock hasta el 2026-12-18; vía de cierre: shim de pickledb (opción b del análisis) que permita subir orjson",
+      "caduca": "2026-12-18",
       "lockfiles": [
         "projects/savia-sonora/app/uv.lock"
       ]
@@ -67,8 +67,8 @@
     },
     {
       "id": "GHSA-x24x-6cph-g679",
-      "motivo": "pendiente de subida: PyPI:orjson en el lockfile de Sonora; decisión de la operadora del 2026-12-11, excepción acotada solo a projects/savia-sonora/app/uv.lock hasta el 2026-12-18, prorrogada al 2026-12-25 por decisión de la operadora del 2026-12-17 (vaciado de PR); vía de cierre: shim de pickledb (opción b del análisis) que permita subir orjson",
-      "caduca": "2026-12-25",
+      "motivo": "pendiente de subida: PyPI:orjson en el lockfile de Sonora; decisión de la operadora del 2026-12-11, excepción acotada solo a projects/savia-sonora/app/uv.lock hasta el 2026-12-18; vía de cierre: shim de pickledb (opción b del análisis) que permita subir orjson",
+      "caduca": "2026-12-18",
       "lockfiles": [
         "projects/savia-sonora/app/uv.lock"
       ]
@@ -85,8 +85,8 @@
     },
     {
       "id": "GHSA-xx49-6mph-j9xm",
-      "motivo": "pendiente de subida: PyPI:orjson en el lockfile de Sonora; decisión de la operadora del 2026-12-11, excepción acotada solo a projects/savia-sonora/app/uv.lock hasta el 2026-12-18, prorrogada al 2026-12-25 por decisión de la operadora del 2026-12-17 (vaciado de PR); vía de cierre: shim de pickledb (opción b del análisis) que permita subir orjson",
-      "caduca": "2026-12-25",
+      "motivo": "pendiente de subida: PyPI:orjson en el lockfile de Sonora; decisión de la operadora del 2026-12-11, excepción acotada solo a projects/savia-sonora/app/uv.lock hasta el 2026-12-18; vía de cierre: shim de pickledb (opción b del análisis) que permita subir orjson",
+      "caduca": "2026-12-18",
       "lockfiles": [
         "projects/savia-sonora/app/uv.lock"
       ]
