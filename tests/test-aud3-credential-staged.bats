@@ -52,3 +52,11 @@ staged_check() { (cd "$R" && bash "$REPO/$CHK"); }
   run staged_check
   [ "$status" -eq 0 ]
 }
+
+@test "staged: registro ausente bloquea (fail-closed)" {
+  # setup no copia el registro: el repo temporal no lo tiene
+  [ ! -e "$R/config/sensitive-paths.yaml" ]
+  run staged_check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"falta"* ]]
+}

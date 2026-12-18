@@ -3,7 +3,7 @@
 # Valida los nombres del índice de git contra el registro N2-N4 de config/sensitive-paths.yaml.
 # Lo invoca .githooks/pre-commit: decide git sobre lo que de verdad va en stage, sin depender de cómo
 # se invocó `git add` (git -C, scripts, heredocs). Sale 1 y nombra las rutas si alguna está registrada
-# y no está en la allowlist. Sin registro no hay nada que aplicar; registro ilegible falla cerrado.
+# y no está en la allowlist. Registro ausente o ilegible falla cerrado.
 set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
@@ -11,7 +11,10 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   exit 1
 }
 CONFIG="$ROOT/config/sensitive-paths.yaml"
-[[ -e "$CONFIG" ]] || exit 0
+if [[ ! -e "$CONFIG" ]]; then
+  echo "🛑 RUTAS SENSIBLES: falta $CONFIG; commit bloqueado (fail-closed)." >&2
+  exit 1
+fi
 if [[ ! -r "$CONFIG" ]]; then
   echo "🛑 RUTAS SENSIBLES: no se puede leer $CONFIG; commit bloqueado (fail-closed)." >&2
   exit 1
