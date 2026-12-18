@@ -13,7 +13,7 @@ set -uo pipefail
 #     no se afirma vigencia
 
 LEGALIZE_ES_DEFAULT_PATH="${LEGALIZE_ES_PATH:-$HOME/.savia/legalize-es}"
-LEGALIZE_ES_REPO="https://github.com/legalize-dev/legalize-es.git"
+LEGALIZE_ES_REPO="https://github.com/legalize-dev/legalize-es.git"  # remoto canónico (no configurable por entorno)
 SEARCH_LIMIT=20
 # Antigüedad máxima (días) de la versión del corpus para afirmar vigencia.
 LEGALIZE_ES_MAX_AGE_DAYS="${LEGALIZE_ES_MAX_AGE_DAYS:-60}"
@@ -64,6 +64,15 @@ corpus_freshness() {
   ts=$(git -C "$LEGALIZE_ES_DEFAULT_PATH" log -1 --format=%ct 2>/dev/null)
   if [[ -z "$ts" ]]; then
     echo "sin procedencia git: no se puede verificar la versión del corpus"
+    return 1
+  fi
+  # Origen: el corpus solo es verificable si procede del remoto canónico.
+  local origin norm_origin norm_expected
+  origin=$(git -C "$LEGALIZE_ES_DEFAULT_PATH" config --get remote.origin.url 2>/dev/null)
+  norm_origin="${origin%/}"; norm_origin="${norm_origin%.git}"
+  norm_expected="${LEGALIZE_ES_REPO%/}"; norm_expected="${norm_expected%.git}"
+  if [[ -z "$origin" || "$norm_origin" != "$norm_expected" ]]; then
+    echo "origen del corpus no verificado (origin='${origin:-ninguno}', esperado '$LEGALIZE_ES_REPO'): no se afirma vigencia"
     return 1
   fi
   # Integridad: ningún fichero modificado ni sin seguimiento respecto a HEAD.

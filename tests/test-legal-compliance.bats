@@ -100,6 +100,7 @@ EOF
 sellar_corpus() {
   local d="${1:-$(date -u +%FT%TZ)}"
   git -C "$CORPUS" init -q
+  [[ "${SIN_ORIGEN:-}" == 1 ]] || git -C "$CORPUS" remote add origin "${ORIGEN_TEST:-https://github.com/legalize-dev/legalize-es.git}"
   git -C "$CORPUS" add -A
   GIT_AUTHOR_DATE="$d" GIT_COMMITTER_DATE="$d" \
     git -C "$CORPUS" -c user.email=t@t -c user.name=t commit -q -m "Corpus de prueba"
@@ -484,4 +485,27 @@ make_origin() {
   run bash "$SCRIPT" check-status BOE-A-2018-16673
   [ "$status" -eq 4 ]
   [[ "$output" == *"NO VERIFICADO"* ]]
+}
+
+@test "check-status origen: repo git local sin remoto sale 4" {
+  SIN_ORIGEN=1 sellar_corpus
+  run bash "$SCRIPT" check-status BOE-A-2018-16673
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"origen"* ]]
+  [[ "$output" != *"Estado: VIGENTE"* ]]
+}
+
+@test "check-status origen: remoto ajeno sale 4 y status lo avisa" {
+  ORIGEN_TEST="https://example.com/otro/legalize-es.git" sellar_corpus
+  run bash "$SCRIPT" check-status BOE-A-2018-16673
+  [ "$status" -eq 4 ]
+  [[ "$output" != *"Estado: VIGENTE"* ]]
+  run bash "$SCRIPT" status
+  [[ "$output" == *"NO VERIFICADO"* ]]
+}
+
+@test "check-status origen: remoto canónico sin .git final también vale" {
+  ORIGEN_TEST="https://github.com/legalize-dev/legalize-es" sellar_corpus
+  run bash "$SCRIPT" check-status BOE-A-2018-16673
+  [ "$status" -eq 0 ]
 }
