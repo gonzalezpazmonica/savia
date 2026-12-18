@@ -193,7 +193,7 @@ do_issue() {
     exit 1
   fi
   if ! [[ "$labels" =~ ^[A-Za-z0-9,_\ :-]+$ ]] || ! validate_privacy "$labels"; then
-    log_error "Labels inválidas o con datos privados (solo letras, números, coma, guion, espacio)."
+    log_error "Labels inválidas o con datos privados (solo letras, números, coma, guion, guion bajo, dos puntos y espacio)."
     exit 1
   fi
 
