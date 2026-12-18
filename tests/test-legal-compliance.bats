@@ -467,3 +467,21 @@ make_origin() {
   run bash "$SCRIPT" search ley
   [ "$status" -eq 3 ]
 }
+
+@test "check-status alterado: Markdown modificado sin commit con HEAD reciente sale 4" {
+  sellar_corpus
+  f=$(find "$CORPUS" -name 'BOE-A-2018-16673.md' | head -1)
+  echo "alteracion local" >> "$f"
+  run bash "$SCRIPT" check-status BOE-A-2018-16673
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"NO VERIFICADO"* ]]
+  [[ "$output" != *"Estado: VIGENTE"* ]]
+}
+
+@test "check-status alterado: Markdown nuevo sin seguimiento tambien sale 4" {
+  sellar_corpus
+  echo "---" > "$CORPUS/es/BOE-A-9999-0001.md"
+  run bash "$SCRIPT" check-status BOE-A-2018-16673
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"NO VERIFICADO"* ]]
+}

@@ -66,6 +66,16 @@ corpus_freshness() {
     echo "sin procedencia git: no se puede verificar la versión del corpus"
     return 1
   fi
+  # Integridad: ningún fichero modificado ni sin seguimiento respecto a HEAD.
+  local dirty
+  if ! dirty=$(git -C "$LEGALIZE_ES_DEFAULT_PATH" status --porcelain --untracked-files=all 2>/dev/null); then
+    echo "no se pudo comprobar la integridad del corpus (git status falló)"
+    return 1
+  fi
+  if [[ -n "$dirty" ]]; then
+    echo "corpus con cambios locales respecto a HEAD ($(printf '%s\n' "$dirty" | wc -l) ficheros): restaurar con 'legalize-es.sh update' o reinstalar"
+    return 1
+  fi
   now=$(date +%s)
   age=$(( (now - ts) / 86400 ))
   if (( age > LEGALIZE_ES_MAX_AGE_DAYS )); then
