@@ -55,7 +55,7 @@ do_restore() {
   fi
   local ibase="${BASH_REMATCH[1]}" isha="${BASH_REMATCH[3]}"
   local snap="$DIR/$id"
-  [[ -f "$snap" && ! -L "$snap" && -f "$snap.path" ]] || { echo "ERROR: snapshot desconocido: $id" >&2; return 1; }
+  [[ -f "$snap" && ! -L "$snap" && -f "$snap.path" && ! -L "$snap.path" ]] || { echo "ERROR: snapshot desconocido: $id" >&2; return 1; }
   # Integridad: el contenido debe coincidir con el sha8 del id.
   local actual; actual=$(sha256sum "$snap" | cut -c1-8)
   [[ "$actual" == "$isha" ]] || { echo "ERROR: snapshot manipulado (hash $actual != $isha): $id" >&2; return 1; }
@@ -63,6 +63,16 @@ do_restore() {
   [[ -n "$target" && "$(basename "$target")" == "$ibase" ]] \
     || { echo "ERROR: destino no coincide con el snapshot ($target)" >&2; return 1; }
   [[ ! -L "$target" ]] || { echo "ERROR: destino es un symlink: $target" >&2; return 1; }
+  # El .path no está autenticado: el destino debe ser una config vigilada (las
+  # mismas que el hook), con ruta absoluta canónica (sin '..' ni symlinks).
+  case "$target" in
+    /*/.claude/settings.json|/*/.claude/settings.local.json|/*/opencode.json|"$HOME/.savia/preferences.yaml") ;;
+    *) echo "ERROR: destino fuera de las configuraciones vigiladas: $target" >&2; return 1 ;;
+  esac
+  local canon; canon=$(realpath -e -- "$target" 2>/dev/null || realpath -m -- "$target" 2>/dev/null) || canon=""
+  if [[ "$target" == *..* || "$canon" != "$target" ]]; then
+    echo "ERROR: destino no canónico (.. o symlink en la ruta): $target" >&2; return 1
+  fi
   if [[ -f "$target" ]]; then
     do_snapshot "$target" >/dev/null || { echo "ERROR: no se pudo guardar el estado actual; sin cambios" >&2; return 1; }
   fi

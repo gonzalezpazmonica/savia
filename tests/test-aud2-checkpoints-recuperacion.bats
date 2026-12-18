@@ -76,12 +76,12 @@ teardown() { cd /; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"; }
 
 @test "config-snapshot: restore legítimo sigue funcionando" {
   export SAVIA_CONFIG_SNAPSHOT_DIR="$T/snaps"
-  mkdir -p "$T/ws"; echo '{"v":1}' > "$T/ws/settings.json"
-  id=$(bash "$REPO_ROOT/scripts/config-snapshot.sh" snapshot "$T/ws/settings.json")
-  echo '{"v":2}' > "$T/ws/settings.json"
+  mkdir -p "$T/ws/.claude"; echo '{"v":1}' > "$T/ws/.claude/settings.json"
+  id=$(bash "$REPO_ROOT/scripts/config-snapshot.sh" snapshot "$T/ws/.claude/settings.json")
+  echo '{"v":2}' > "$T/ws/.claude/settings.json"
   run bash "$REPO_ROOT/scripts/config-snapshot.sh" restore "$id" --confirm
   [ "$status" -eq 0 ]
-  [ "$(cat "$T/ws/settings.json")" = '{"v":1}' ]
+  [ "$(cat "$T/ws/.claude/settings.json")" = '{"v":1}' ]
 }
 
 # ── checkpoint.sh ────────────────────────────────────────────────────────────
