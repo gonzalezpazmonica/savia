@@ -104,6 +104,17 @@ sellar_corpus() {
   git -C "$CORPUS" add -A
   GIT_AUTHOR_DATE="$d" GIT_COMMITTER_DATE="$d" \
     git -C "$CORPUS" -c user.email=t@t -c user.name=t commit -q -m "Corpus de prueba"
+  [[ "${NO_PUBLICAR:-}" == 1 ]] || publicar_canonico
+}
+
+# Remoto canónico simulado con el HEAD del corpus publicado.
+publicar_canonico() {
+  # La URL canónica se redirige (insteadOf) a un bare local: sin red.
+  export GIT_CONFIG_GLOBAL="$TMPDIR_T/gitconfig"
+  git config --file "$GIT_CONFIG_GLOBAL" "url.$TMPDIR_T/canon.git.insteadOf" "https://github.com/legalize-dev/legalize-es.git"
+  git init -q --bare "$TMPDIR_T/canon.git"
+  git -C "$CORPUS" push -q "$TMPDIR_T/canon.git" HEAD:refs/heads/main
+  git -C "$TMPDIR_T/canon.git" symbolic-ref HEAD refs/heads/main
 }
 
 teardown() {
@@ -508,4 +519,27 @@ make_origin() {
   ORIGEN_TEST="https://github.com/legalize-dev/legalize-es" sellar_corpus
   run bash "$SCRIPT" check-status BOE-A-2018-16673
   [ "$status" -eq 0 ]
+}
+
+@test "check-status procedencia: repo local falsificado con origin canónico y HEAD ajeno sale 4" {
+  NO_PUBLICAR=1 sellar_corpus
+  # El remoto canónico real tiene otro historial: se reutiliza el helper con otro repo.
+  rm -rf "$TMPDIR_T/real"
+  git init -q "$TMPDIR_T/real"
+  echo x > "$TMPDIR_T/real/f"
+  git -C "$TMPDIR_T/real" add -A
+  git -C "$TMPDIR_T/real" -c user.email=t@t -c user.name=t commit -q -m real
+  CORPUS="$TMPDIR_T/real" publicar_canonico
+  run bash "$SCRIPT" check-status BOE-A-2018-16673
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"no coincide"* ]]
+  [[ "$output" != *"Estado: VIGENTE"* ]]
+}
+
+@test "check-status procedencia: remoto canónico inalcanzable sale 4" {
+  sellar_corpus
+  rm -rf "$TMPDIR_T/canon.git"
+  run bash "$SCRIPT" check-status BOE-A-2018-16673
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"remoto canónico"* ]]
 }

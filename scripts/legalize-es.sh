@@ -75,6 +75,21 @@ corpus_freshness() {
     echo "origen del corpus no verificado (origin='${origin:-ninguno}', esperado '$LEGALIZE_ES_REPO'): no se afirma vigencia"
     return 1
   fi
+  # Autenticidad: el HEAD local debe ser el HEAD del remoto canónico (URL fija,
+  # no la de .git/config, que un repo local ajeno puede falsificar). Sin red o
+  # sin coincidencia no se afirma vigencia.
+  local local_head remote_head
+  local_head=$(git -C "$LEGALIZE_ES_DEFAULT_PATH" rev-parse HEAD 2>/dev/null)
+  remote_head=$(GIT_TERMINAL_PROMPT=0 timeout "${LEGALIZE_ES_REMOTE_TIMEOUT:-20}" \
+    git ls-remote "$LEGALIZE_ES_REPO" HEAD 2>/dev/null | awk 'NR==1{print $1}')
+  if [[ -z "$remote_head" ]]; then
+    echo "no se pudo contrastar el corpus con el remoto canónico (sin red): no se afirma vigencia"
+    return 1
+  fi
+  if [[ -z "$local_head" || "$local_head" != "$remote_head" ]]; then
+    echo "el commit del corpus (${local_head:0:12}) no coincide con el HEAD del remoto canónico (${remote_head:0:12}): actualizar con 'legalize-es.sh update' o reinstalar"
+    return 1
+  fi
   # Integridad: ningún fichero modificado ni sin seguimiento respecto a HEAD.
   local dirty
   if ! dirty=$(git -C "$LEGALIZE_ES_DEFAULT_PATH" status --porcelain --untracked-files=all 2>/dev/null); then
