@@ -34,7 +34,7 @@ _imports_of() {
     {
       line = $0
       gsub(/`[^`]*`/, "", line)
-      while (match(line, /(^|[[:space:]])@([A-Za-z0-9_.\/~-]|[\200-\377])+/)) {
+      while (match(line, /(^|[[:space:]])@([A-Za-z0-9_.\/~-]|[^[:print:][:cntrl:]]|[[:alpha:]])+/)) {
         tok = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
         sub(/^[[:space:]]*@/, "", tok); sub(/[.,;:]+$/, "", tok)
         if (tok ~ /\// || tok ~ /\.[A-Za-z0-9_][A-Za-z0-9_]?[A-Za-z0-9_]?[A-Za-z0-9_]?[A-Za-z0-9_]?$/) print tok
