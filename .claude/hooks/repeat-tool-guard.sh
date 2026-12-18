@@ -70,8 +70,10 @@ except Exception:
   [[ -n "${SAVIA_LOOP_WINDOW_SECONDS:-}" ]] && ARGS+=(--window "$SAVIA_LOOP_WINDOW_SECONDS")
   python3 "$GUARD" "${ARGS[@]}" >&2
   RC=$?
-  [[ $RC -eq 2 ]] && exit 2
-  exit 0
+  [[ $RC -eq 0 ]] && exit 0
+  # 2 = bloqueo normal; cualquier otro código = el helper falló (no pudo contar): fail-closed.
+  [[ $RC -ne 2 ]] && echo "[loop-guard] BLOQUEADO: el helper terminó con código $RC; sin contador fiable no se permite la llamada." >&2
+  exit 2
 fi
 
 # Modo post (SE-326): OFF por defecto — solo con SAVIA_LOOP_GUARD=1; nunca bloquea.

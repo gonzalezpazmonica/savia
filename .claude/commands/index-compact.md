@@ -38,7 +38,8 @@ tier: core
    - Si no → error: `Index directory not found. Run /index-rebuild first`
 3. Detectar modo (--all o específico)
 4. Para cada index a compactar:
-   - Ejecutar: `bash scripts/savia-index.sh compact {tipo}`
+   - Ejecutar: `bash scripts/savia-index.sh compact "$REPO" {tipo}` con `REPO=$(git rev-parse --show-toplevel)` (la firma es `compact <repo> [índice]`; `{tipo}` = profiles, messages, projects, specs o timesheets)
+   - Si devuelve `INDEX_NOT_FOUND` o error → mostrarlo, no contarlo como compactado
    - Contar entradas antes y después
    - Mostrar: `📋 Compacting {tipo}... {removed} orphaned entries`
 5. Al finalizar, mostrar resumen:

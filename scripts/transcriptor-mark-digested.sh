@@ -57,6 +57,19 @@ if [[ ! -d "$SESSION_PATH" ]]; then
   exit 1
 fi
 
+# Contencion: la ruta real (sin .. ni enlaces) debe quedar dentro de la raiz
+# real de reuniones; si no, se podria marcar cualquier carpeta con meta.json.
+MEETINGS_REAL="$(realpath -e -- "$MEETINGS_DIR" 2>/dev/null)" || {
+  echo "ERROR: no se resuelve el directorio de reuniones $MEETINGS_DIR; la reunion NO se ha marcado" >&2
+  exit 1
+}
+SESSION_REAL="$(realpath -e -- "$SESSION_PATH" 2>/dev/null)" || SESSION_REAL=""
+if [[ -z "$SESSION_REAL" || "$SESSION_REAL" != "$MEETINGS_REAL"/* ]]; then
+  echo "ERROR: $SESSION_PATH queda fuera del directorio de reuniones $MEETINGS_REAL; la reunion NO se ha marcado" >&2
+  exit 1
+fi
+SESSION_PATH="$SESSION_REAL"
+
 if [[ "$FORCE" == "1" && "$CONFIRM" != "$(basename "$SESSION_PATH")" ]]; then
   echo "ERROR: --force exige --confirm $(basename "$SESSION_PATH") (peticion expresa de la usuaria); la reunion NO se ha marcado" >&2
   exit 1

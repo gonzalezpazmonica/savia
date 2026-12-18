@@ -89,7 +89,11 @@ OUTPUT_RATIO=0.3
 estimate_tokens() {
   local file="$1"
   local chars
-  chars=$(wc -c < "$file" 2>/dev/null || echo 0)
+  if [[ ! -r "$file" ]]; then
+    echo "ERROR: no se puede leer '$file'" >&2
+    return 1
+  fi
+  chars=$(wc -c < "$file") || return 1
   echo $(( chars / 4 ))
 }
 
@@ -113,7 +117,7 @@ calc_effort() {
 
 # === Single file ===
 if [[ -f "$TARGET" ]]; then
-  TOKENS=$(estimate_tokens "$TARGET")
+  TOKENS=$(estimate_tokens "$TARGET") || exit 2
   COST=$(calc_cost "$TOKENS" "$INPUT_COST" "$OUTPUT_COST")
   CACHE_COST_VAL=$(calc_cost "$TOKENS" "$CACHE_COST" "$OUTPUT_COST")
   EFFORT=$(calc_effort "$TOKENS")
@@ -139,7 +143,7 @@ if [[ -d "$TARGET" ]]; then
   MAX_TOKENS=0
 
   while IFS= read -r -d '' file; do
-    tokens=$(estimate_tokens "$file")
+    tokens=$(estimate_tokens "$file") || exit 2
     TOTAL_TOKENS=$((TOTAL_TOKENS + tokens))
     TOTAL_FILES=$((TOTAL_FILES + 1))
     if [[ "$tokens" -gt "$MAX_TOKENS" ]]; then

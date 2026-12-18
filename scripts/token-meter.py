@@ -40,13 +40,17 @@ def estimate_tokens(text: str, role: str = "user") -> int:
     return framing + int(raw / 4 * ROLE_WEIGHT.get(role, 1.0))
 
 
+class SurfaceError(ValueError):
+    """Superficie solicitada pero inválida o ausente (no es lo mismo que vacía)."""
+
+
 def load_surface(raw: str) -> list:
     if not raw or raw.strip() == "":
         return []
     try:
         parsed = json.loads(raw)
-    except (json.JSONDecodeError, TypeError):
-        return []
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise SurfaceError(f"superficie JSON inválida: {exc}") from exc
     if isinstance(parsed, list):
         return parsed
     if isinstance(parsed, dict):
@@ -80,10 +84,16 @@ def main() -> int:
 
     project_dir = args.project_dir or os.environ.get("CLAUDE_PROJECT_DIR", os.getcwd())
 
-    surface = load_surface(args.surface)
-    if args.surface_file and os.path.exists(args.surface_file):
-        with open(args.surface_file, encoding="utf-8") as fh:
-            surface = load_surface(fh.read())
+    try:
+        surface = load_surface(args.surface)
+        if args.surface_file:
+            if not os.path.isfile(args.surface_file):
+                raise SurfaceError(f"--surface-file no existe: {args.surface_file}")
+            with open(args.surface_file, encoding="utf-8") as fh:
+                surface = load_surface(fh.read())
+    except (SurfaceError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
 
     nodes = []
     for i, node in enumerate(surface):

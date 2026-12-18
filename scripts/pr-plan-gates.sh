@@ -299,8 +299,14 @@ g6() {
   echo "${#suite_files[@]}/${#suite_files[@]} changed suites"
 }
 g7() {
-  local out; out=$(bash scripts/confidentiality-scan.sh --pr 2>&1) || true
+  # Auditoría 2026-12-11: «sin BLOCKED» no es «limpio». Exige exit 0 y gate-result clean; un resultado
+  # desconocido (diff ilegible, hueco) o un fallo del escáner bloquea (SAVIA_GATE_UNKNOWN=block).
+  local out rc=0; out=$(SAVIA_GATE_UNKNOWN=block bash scripts/confidentiality-scan.sh --pr 2>&1) || rc=$?
   echo "$out" | grep -q "BLOCKED" && { echo "FAIL: $(echo "$out" | grep 'FAIL ' | head -3 | tr '\n' '; ')"; return; }
+  if [[ "$rc" -ne 0 ]] || ! echo "$out" | grep -q '^gate-result: {"result":"clean"'; then
+    echo "FAIL: escaneo no concluyente (exit $rc, resultado distinto de clean): $(echo "$out" | grep -E 'FAIL |WARN:|gate-result' | head -3 | tr '\n' '; ')"
+    return
+  fi
   echo "0 violations"
 }
 g8() {

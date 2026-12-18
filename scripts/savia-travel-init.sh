@@ -107,8 +107,8 @@ main() {
   local tmp_dir=$(mktemp -d)
   trap 'rm -rf "$tmp_dir"' EXIT
 
-  if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 \
-    -pass "pass:$passphrase" \
+  if ! SAVIA_TRAVEL_PASS="$passphrase" openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 \
+    -pass env:SAVIA_TRAVEL_PASS \
     -in "$usb_path/savia-backup.enc" \
     -out "$tmp_dir/savia.tar.gz"; then
     echo "❌ Decryption failed"
