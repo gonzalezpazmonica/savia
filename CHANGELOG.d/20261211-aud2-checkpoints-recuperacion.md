@@ -9,4 +9,4 @@ section: Fixed
 - Restaurar un checkpoint recupera exactamente el stash guardado (no el último que haya, que puede ser de otro trabajo), y guardar sin cambios ya no dice «guardado». Los fallos de copia, escritura y Python dejan de anunciarse como éxito.
 - Los metadatos del checkpoint de `restore-checkpoint.sh` se pueden mover con `SAVIA_CHECKPOINT_FILE` (por defecto, un fichero por usuario bajo `$TMPDIR` o `/var/tmp`, ya no la ruta global `/tmp/savia-checkpoint.json`); los tests ya no tocan el fichero real.
 - El volcado de salidas largas (`spill-save.sh`) crea el fichero relativo al directorio ya abierto, sin seguir enlaces, para cerrar la carrera entre la comprobación y la escritura.
-- Parche pendiente para el hook de copia previa de configuración: avisa por stderr cuando la edición queda sin respaldo.
+- El volcado de salidas largas ahora falla cerrado: si el directorio de sesión ya existe y no se puede fijar a permisos 0700 (por ejemplo, es de otro usuario), no escribe nada y devuelve error; antes ignoraba ese fallo.
