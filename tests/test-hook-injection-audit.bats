@@ -148,6 +148,21 @@ hook04_dir() { # hook04_dir <nombre> <línea>
   [[ "$output" != *"HOOK-04"* ]]
 }
 
+@test "HOOK-04 marca fallback posterior al cierre (|| fail_closed || true)" {
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04g 'source "$X/lib.sh" 2>/dev/null || fail_closed x || true')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04h 'source "$X/lib.sh" 2>/dev/null || fail_closed x; true')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04i 'source "$X/lib.sh" 2>/dev/null || exit 2 || true')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04j 'source "$X/lib.sh" 2>/dev/null || { echo x >&2; exit 2; } || true')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+}
+
 @test "HOOK-04 acepta source || { ...; exit 2; }" {
   run bash "$SCRIPT" --hook-dir "$(hook04_dir h04f 'source "$X/lib.sh" 2>/dev/null || { echo "BLOQUEADO" >&2; exit 2; }')" --json
   [ "$status" -eq 0 ]

@@ -115,7 +115,8 @@ audit_hook() {
 
   # HOOK-04: silent suppression on critical logic (|| : or || true after risky ops)
   # Heuristic: redirect to /dev/null AND failure-swallow on same line with network/eval.
-  # No es silencio el fallo cerrado: `|| fail_closed ...` o `|| [{ ...;] exit N` (N>=1) se aceptan;
+  # No es silencio el fallo cerrado: `|| fail_closed ...` o `|| [{ ...;] exit N` (N>=1) se aceptan solo como cierre terminal de la línea
+  # (un `|| true`, `;` o `&&` posterior reabre el silencio y se marca);
   # `|| true`, `|| :`, `|| echo ...` o `;` tras 2>/dev/null siguen marcándose.
   if ! is_exempt "$exempt" "HOOK-04"; then
     while IFS= read -r ln; do
@@ -123,7 +124,7 @@ audit_hook() {
       local lineno="${ln%%:*}"
       add_finding "HOOK-04" "MEDIUM" "$rel" "$lineno" "Silent error suppression on risky op"
     done < <(grep -nE '(curl|wget|eval|source).*2>/dev/null[[:space:]]*(\|\||;)' "$f" 2>/dev/null \
-      | grep -vE '2>/dev/null[[:space:]]*\|\|[[:space:]]*(fail_closed([[:space:]]|$)|(\{[^}]*;[[:space:]]*)?exit[[:space:]]+[1-9])' | head -3)
+      | grep -vE '2>/dev/null[[:space:]]*\|\|[[:space:]]*(fail_closed([[:space:]][^|;&]*)?|exit[[:space:]]+[1-9][0-9]*|\{[^}]*;[[:space:]]*exit[[:space:]]+[1-9][0-9]*[[:space:]]*;?[[:space:]]*\})[[:space:]]*(#.*)?$' | head -3)
   fi
 
   # HOOK-05: reverse shell pattern /dev/tcp
