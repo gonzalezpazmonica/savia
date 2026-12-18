@@ -203,3 +203,26 @@ call() { call_ev PreToolUse "$@"; }
   run bash -c 'SAVIA_LOOP_BLOCK=off CLAUDE_PROJECT_DIR="$1" bash "$2" </dev/null' _ "$FIX" "$HOOK"
   [ "$status" -eq 0 ]
 }
+
+@test "AUD14: en agent/x entrada no-JSON sin literal PreToolUse bloquea con 2" {
+  on_branch agent/x
+  run bash -c 'printf "%s" "no-json" | CLAUDE_PROJECT_DIR="$1" bash "$2"' _ "$FIX" "$HOOK"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD14: en agent/x JSON valido sin hook_event_name bloquea con 2" {
+  on_branch agent/x
+  run bash -c 'printf "%s" "{\"tool_name\":\"Bash\",\"tool_input\":{}}" | CLAUDE_PROJECT_DIR="$1" bash "$2"' _ "$FIX" "$HOOK"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD14: en agent/x evento escondido en un valor no evade (Pre real con literal PostToolUse previo)" {
+  on_branch agent/x
+  run bash -c 'printf "%s" "{\"x\":\"\\\"hook_event_name\\\":\\\"PostToolUse\\\"\",\"hook_event_name\":\"PreToolUse\"}" | CLAUDE_PROJECT_DIR="$1" bash "$2"' _ "$FIX" "$HOOK"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD14: fuera de modo autonomo, no-JSON sigue permitiendo" {
+  run bash -c 'printf "%s" "no-json" | CLAUDE_PROJECT_DIR="$1" bash "$2"' _ "$FIX" "$HOOK"
+  [ "$status" -eq 0 ]
+}

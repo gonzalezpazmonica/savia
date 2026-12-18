@@ -59,6 +59,21 @@ if [[ "$INPUT" =~ \"hook_event_name\"[[:space:]]*:[[:space:]]*\"([A-Za-z]+)\" ]]
   EVENT="${BASH_REMATCH[1]}"
 fi
 
+# En modo autonomo el evento se decide con parseo JSON estricto, no con la regex: una entrada
+# invalida (sin el literal PreToolUse) o con el literal escondido en un valor no puede evadir el bloqueo.
+if _autonomous_block_on; then
+  EVENT=$(printf '%s' "$INPUT" | python3 -c "
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    e = d.get('hook_event_name') if isinstance(d, dict) else None
+    print(e if e in ('PreToolUse', 'PostToolUse') else 'INVALID')
+except Exception:
+    print('INVALID')
+" 2>/dev/null) || EVENT="INVALID"
+  [[ "$EVENT" == "INVALID" || -z "$EVENT" ]] && _fail_closed "entrada invalida o evento no reconocido"
+fi
+
 if [[ "$EVENT" == "PreToolUse" ]]; then
   _autonomous_block_on || exit 0
   [[ -f "$GUARD" ]] || _fail_closed "helper ausente ($GUARD)"
