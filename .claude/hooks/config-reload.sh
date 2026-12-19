@@ -9,6 +9,7 @@ export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 INPUT=$(timeout 2 cat 2>/dev/null) || true
 [[ -z "$INPUT" ]] && exit 0
 
+command -v jq >/dev/null 2>&1 || { source "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"; hook_unmeasured_exit config-reload; }
 SOURCE=$(printf '%s' "$INPUT" | jq -r '.source // empty' 2>/dev/null) || exit 0
 FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.file_path // empty' 2>/dev/null) || true
 TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")
@@ -17,8 +18,8 @@ REPO_ROOT="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 LOG_DIR="$REPO_ROOT/output/config-changes"
 mkdir -p "$LOG_DIR" 2>/dev/null || true
 
-printf '{"ts":"%s","source":"%s","file":"%s"}\n' \
-  "$TIMESTAMP" "$SOURCE" "$FILE_PATH" >> "$LOG_DIR/changes.jsonl" 2>/dev/null
+jq -cn --arg ts "$TIMESTAMP" --arg source "$SOURCE" --arg file "$FILE_PATH" \
+  '{ts:$ts,source:$source,file:$file}' >> "$LOG_DIR/changes.jsonl" 2>/dev/null
 
 # Invalidate profile cache if user settings changed
 if [[ "$SOURCE" == "user_settings" ]] || [[ "$SOURCE" == "local_settings" ]]; then
