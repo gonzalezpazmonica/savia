@@ -92,6 +92,8 @@ export class AccessController {
     dome: string;
     action: AuthAction;
     tool?: string;
+    /** false: solo comprueba la ACL; no aplica ni consume cuota (listados que cobran una sola solicitud). */
+    charge?: boolean;
   }): Promise<Authorization> {
     let username: string | undefined;
     let result: 'allowed' | 'denied' = 'denied';
@@ -162,7 +164,7 @@ export class AccessController {
 
   private checkUser(
     user: { username: string; subjectId?: string; formerNames?: string[]; permissions: Record<string, { role: UserRole }> },
-    domeInfo: DomeInfo, params: { dome: string; action: AuthAction; tool?: string }, credential?: Credential,
+    domeInfo: DomeInfo, params: { dome: string; action: AuthAction; tool?: string; charge?: boolean }, credential?: Credential,
   ): Authorization {
     let reason: string | undefined;
     const username = user.username;
@@ -193,7 +195,8 @@ export class AccessController {
       throw new AuthError('forbidden', reason);
     }
 
-    if (this.quotaStore && this.quotaStore.isActive()) {
+    const charge = params.charge !== false;
+    if (charge && this.quotaStore && this.quotaStore.isActive()) {
       const quota = this.quotaStore.check(username);
       if (!quota.allowed) {
         reason = `Quota exceeded for "${username}"`;
@@ -204,7 +207,7 @@ export class AccessController {
 
     this.recordAudit(username, params.dome, params.action, 'allowed', undefined, params.tool);
 
-    if (this.quotaStore && this.quotaStore.isActive()) {
+    if (charge && this.quotaStore && this.quotaStore.isActive()) {
       this.quotaStore.record(username);
     }
 
