@@ -1,0 +1,5 @@
+# Skills de SKILLS.md que pueden faltar en el índice AUTO de docs/RESOLVER.md
+# o en skills-manifest.json. Formato: nombre | motivo (obligatorio).
+# Vacío a propósito: 2026-12-18 las 21 diferencias eran ausencias accidentales
+# (generadores con profundidades distintas y manifiesto sin regenerar) y se corrigieron.
+# Añadir una línea solo con motivo escrito (retirada, exclusión intencionada u ocultación).
