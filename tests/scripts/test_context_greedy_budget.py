@@ -247,6 +247,42 @@ def test_adapter_acm_include_cycle_guard(cgb, tmp_path):
     assert "b::b" in graph["nodes"]
 
 
+def test_adapter_acm_include_confined_to_authorized_tree(cgb, tmp_path):
+    """@include must not escape the tree of the root file (traversal, absolute, symlink)."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.acm").write_text("## Secret\nsecret-token-leak\n", encoding="utf-8")
+    root = tmp_path / "maps"
+    root.mkdir()
+    (root / "link.acm").symlink_to(outside / "secret.acm")
+    (root / "ok.acm").write_text("## Ok\nlegit child\n", encoding="utf-8")
+    index = root / "INDEX.acm"
+    index.write_text(
+        "## Parent\n"
+        "@include ../outside/secret.acm\n"
+        f"@include {outside / 'secret.acm'}\n"
+        "@include link.acm\n"
+        "@include ok.acm\n",
+        encoding="utf-8",
+    )
+    graph = cgb.adapter_acm(index)
+    blob = json.dumps(graph)
+    assert "secret-token-leak" not in blob
+    assert "secret::secret" not in graph["nodes"]
+    assert "ok::ok" in graph["nodes"]  # includes dentro del árbol siguen funcionando
+    nbrs = graph["nodes"]["index::parent"]["neighbors"]
+    assert "secret" not in nbrs
+
+
+def test_adapter_acm_include_nested_dir_still_allowed(cgb, tmp_path):
+    """Subdirectory includes (domain/entities.acm layout) stay allowed."""
+    (tmp_path / "domain").mkdir()
+    (tmp_path / "domain" / "entities.acm").write_text("## Ent\nbody\n", encoding="utf-8")
+    index = tmp_path / "INDEX.acm"
+    index.write_text("## Idx\n@include domain/entities.acm\n", encoding="utf-8")
+    assert "entities::ent" in cgb.adapter_acm(index)["nodes"]
+
+
 def test_adapter_acm_missing_include_silently_skipped(cgb, tmp_path):
     """A broken @include reference should not break the parent parse."""
     parent = tmp_path / "INDEX.acm"

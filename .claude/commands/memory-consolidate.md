@@ -57,7 +57,7 @@ Use case: Run at end of day to keep memory lean, prevent drift.
 Además del flujo LLM descrito arriba, existe el pase de reflexión determinista:
 
 ```
-scripts/memory-consolidate.sh scan|link|distill|prune [--store <file>] [--apply]
+scripts/memory-consolidate.sh scan|link|distill|prune [--store <file>]
 ```
 
 - `scan` — duplicados y near-duplicates (fingerprint + difflib),

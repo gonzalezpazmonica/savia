@@ -104,6 +104,16 @@ if [ -f "$ACTIVE_USER_FILE" ]; then
     # SE-487: nombre e idioma también van sin escapar al JSON; fuera barras invertidas y controles.
     PROFILE_NAME=$(printf '%s' "$PROFILE_NAME" | tr -d '\\\000-\037')
     PROFILE_LANG=$(printf '%s' "$PROFILE_LANG" | tr -d '\\\000-\037')
+    # aud14: el perfil es dato no confiable que entra al contexto del modelo. Nombre: forma de
+    # nombre propio (letras, espacios, guion, apostrofe; <=40 car., <=4 palabras) o cae al slug.
+    # Idioma: solo codigo tipo es / es-ES. Una frase o instruccion nunca pasa.
+    _lc_save="${LC_ALL:-}"; export LC_ALL=C.UTF-8 2>/dev/null || true
+    if ! [[ "$PROFILE_NAME" =~ ^[[:alpha:]][[:alpha:]\ \'-]{0,39}$ ]] || \
+       [ "$(printf '%s' "$PROFILE_NAME" | wc -w)" -gt 4 ]; then
+      PROFILE_NAME="$ACTIVE_SLUG"
+    fi
+    [[ "$PROFILE_LANG" =~ ^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8}){0,2}$ ]] || PROFILE_LANG=""
+    if [ -n "$_lc_save" ]; then export LC_ALL="$_lc_save"; else unset LC_ALL; fi
     if [ "$PROFILE_ROLE" = "Agent" ]; then
       AGENT_MODE="true"
       ITEMS+=("Perfil: $PROFILE_NAME (Agent) · slug $ACTIVE_SLUG")
@@ -301,7 +311,8 @@ fi
 # para recall (sin inyectar snippets — presupuesto de contexto del banner).
 check_timeout
 if [ -x "${_si_dir}/../../scripts/learning-recall.sh" ]; then
-  LP_ACTIVE=$(grep -rl "lifecycle: active" "${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}/docs/learning-proposals/" 2>/dev/null | wc -l)
+  # grep sale con 1 si no hay coincidencias: con pipefail+ERR abortaba el arranque.
+  LP_ACTIVE=$({ grep -rl "lifecycle: active" "${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}/docs/learning-proposals/" 2>/dev/null || true; } | wc -l)
   if [ "${LP_ACTIVE:-0}" -gt 0 ]; then
     ITEMS+=("SCL: $LP_ACTIVE lección(es) active para recall")
   fi
