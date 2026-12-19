@@ -1,12 +1,12 @@
 {
   "version": "1.0",
-  "generated_at": "2026-10-03T19:18:05Z",
+  "generated_at": "2026-12-18T21:12:36Z",
   "source": ".opencode/skills/*/SKILL.md",
   "skills": {
     "adversarial-security": {
       "path": ".opencode/skills/adversarial-security/SKILL.md",
       "description": "Usar cuando se necesita auditar la seguridad de un proyecto con pipeline Red Team / Blue Team.",
-      "maturity": "beta"
+      "maturity": "stable"
     },
     "agent-code-map": {
       "path": ".opencode/skills/agent-code-map/SKILL.md",
@@ -55,8 +55,8 @@
     },
     "attack-surface-mapper": {
       "path": ".opencode/skills/attack-surface-mapper/SKILL.md",
-      "description": "Mapear la superficie de ataque de un dominio: subdominios, OSINT, typosquatting.",
-      "maturity": "beta"
+      "description": "Mapear la superficie de ataque de un dominio (subdominios, OSINT, typosquatting). Usar solo en pr...",
+      "maturity": "stable"
     },
     "automation-scheduler": {
       "path": ".opencode/skills/automation-scheduler/SKILL.md",
@@ -145,7 +145,7 @@
     },
     "context-dome": {
       "path": ".opencode/skills/context-dome/SKILL.md",
-      "description": "Genera CONTEXT_DOME.md para modulos con Bus Factor bajo. Captura conocimiento tacito: proposito, ...",
+      "description": "Genera CONTEXT_DOME.md con el conocimiento tácito de un módulo. Usar cuando un módulo tiene bus f...",
       "maturity": "beta"
     },
     "context-interview-conductor": {
@@ -198,6 +198,11 @@
       "description": "Usar cuando se conecta un proyecto nuevo a Azure DevOps para validar su configuración Agile.",
       "maturity": "beta"
     },
+    "diagram-design": {
+      "path": ".opencode/skills/diagram-design/SKILL.md",
+      "description": "Puerta de diseño editorial para diagramas. Usar cuando se va a dibujar o redibujar un diagrama té...",
+      "maturity": "experimental"
+    },
     "diagram-generation": {
       "path": ".opencode/skills/diagram-generation/SKILL.md",
       "description": "Usar cuando se necesita generar diagramas de arquitectura o flujo desde código o infraestructura.",
@@ -215,7 +220,7 @@
     },
     "dynamic-web-tester": {
       "path": ".opencode/skills/dynamic-web-tester/SKILL.md",
-      "description": "Testing dinámico de endpoints web: XSS (DalFox), SQLi (sqlmap), Nuclei.",
+      "description": "Testing dinámico de endpoints web (XSS, SQLi, Nuclei). Usar solo en pruebas autorizadas, cuando h...",
       "maturity": "beta"
     },
     "ecosystem-watcher": {
@@ -226,7 +231,7 @@
     "emergency-mode": {
       "path": ".opencode/skills/emergency-mode/SKILL.md",
       "description": "Usar cuando la API de Anthropic está caída y se necesita continuar operando con LocalAI.",
-      "maturity": "beta"
+      "maturity": "stable"
     },
     "enterprise-analytics": {
       "path": ".opencode/skills/enterprise-analytics/SKILL.md",
@@ -265,13 +270,13 @@
     },
     "git-secret-scanner": {
       "path": ".opencode/skills/git-secret-scanner/SKILL.md",
-      "description": "Escanea el historial git o los commits pendientes de push buscando secrets con gitleaks. SE-239/S...",
+      "description": "Escanea el historial git o los commits pendientes con gitleaks. Usar cuando haya que comprobar qu...",
       "maturity": "stable"
     },
     "governance-enterprise": {
       "path": ".opencode/skills/governance-enterprise/SKILL.md",
       "description": "Revisa governance enterprise. Usar cuando se audita compliance o se registran decisiones; nunca e...",
-      "maturity": "beta"
+      "maturity": "stable"
     },
     "grc-evidence-analysis": {
       "path": ".opencode/skills/grc-evidence-analysis/SKILL.md",
@@ -293,6 +298,11 @@
       "description": "Adversarial review that hunts every weakness, assumption, edge case, and missing test. Opponent m...",
       "maturity": "beta"
     },
+    "harness-architecture": {
+      "path": ".opencode/skills/harness-architecture/SKILL.md",
+      "description": "Diseña la arquitectura de un harness de agentes: único, orquestado o metaharness, flujos largos, ...",
+      "maturity": "draft"
+    },
     "human-code-map": {
       "path": ".opencode/skills/human-code-map/SKILL.md",
       "description": "Usar cuando se incorpora un dev nuevo, se toca un módulo sin mapa, o alguien re-lee el mismo códi...",
@@ -311,7 +321,7 @@
     "legal-compliance": {
       "path": ".opencode/skills/legal-compliance/SKILL.md",
       "description": "Usar cuando se audita compliance legal contra legislación española consolidada.",
-      "maturity": "beta"
+      "maturity": "stable"
     },
     "lightpanda-browser": {
       "path": ".opencode/skills/lightpanda-browser/SKILL.md",
@@ -332,6 +342,11 @@
       "path": ".opencode/skills/memvid-backup/SKILL.md",
       "description": "Usar cuando se crea un backup portable de la memoria externa de Savia.",
       "maturity": "stable"
+    },
+    "merge-plan": {
+      "path": ".opencode/skills/merge-plan/SKILL.md",
+      "description": "Prepara el plan ordenado de un merge-sprint y lee sus choques previstos. Usar cuando se va a pedi...",
+      "maturity": "beta"
     },
     "meta-reflection": {
       "path": ".opencode/skills/meta-reflection/SKILL.md",
@@ -355,7 +370,7 @@
     },
     "network-recon": {
       "path": ".opencode/skills/network-recon/SKILL.md",
-      "description": "Reconocimiento de red: port scan con nmap/RustScan + HTTP detection con httpx.",
+      "description": "Reconocimiento de red (puertos con nmap/RustScan, servicios HTTP con httpx). Usar solo en pruebas...",
       "maturity": "beta"
     },
     "nuclei-scanning": {
@@ -375,12 +390,12 @@
     },
     "org-meeting-capture": {
       "path": ".opencode/skills/org-meeting-capture/SKILL.md",
-      "description": "Captura de Conocimiento Tácito de Reunión: extrae decisores, acuerdos informales y señales políti...",
+      "description": "Extrae decisores, acuerdos informales y señales políticas de transcripciones de reuniones. Usar c...",
       "maturity": "beta"
     },
     "org-political-landscape": {
       "path": ".opencode/skills/org-political-landscape/SKILL.md",
-      "description": "Análisis de Paisaje Político Interno: detecta tensiones, alianzas y centros de poder a partir de ...",
+      "description": "Detecta tensiones, alianzas y centros de poder a partir de un mapa de stakeholders. Usar cuando u...",
       "maturity": "beta"
     },
     "org-registrar": {
@@ -390,7 +405,7 @@
     },
     "org-stakeholder-mapper": {
       "path": ".opencode/skills/org-stakeholder-mapper/SKILL.md",
-      "description": "Mapeador de Stakeholders y Decisores: extrae roles formales y reales, motivaciones, alianzas y te...",
+      "description": "Mapea roles formales y reales, motivaciones, alianzas y tensiones de una organización. Usar cuand...",
       "maturity": "beta"
     },
     "orgchart-import": {
@@ -406,7 +421,7 @@
     "parallel-dispatch": {
       "path": ".opencode/skills/parallel-dispatch/SKILL.md",
       "description": "Usar cuando se necesitan subagentes en paralelo con admission-handle — lanza N tareas en backgrou...",
-      "maturity": "beta"
+      "maturity": "stable"
     },
     "pbi-decomposition": {
       "path": ".opencode/skills/pbi-decomposition/SKILL.md",
@@ -416,7 +431,7 @@
     "pentesting": {
       "path": ".opencode/skills/pentesting/SKILL.md",
       "description": "Usar cuando se ejecuta un pentest contra una aplicación o infraestructura.",
-      "maturity": "beta"
+      "maturity": "stable"
     },
     "performance-audit": {
       "path": ".opencode/skills/performance-audit/SKILL.md",
@@ -440,7 +455,7 @@
     },
     "professional-domain": {
       "path": ".opencode/skills/professional-domain/SKILL.md",
-      "description": "Family index for professional-domain skills (controlling, finance, labour, legal, sales). Load in...",
+      "description": "Índice de las skills de dominio profesional (controlling, finanzas, laboral, legal, ventas). Usar...",
       "maturity": "unknown"
     },
     "controlling-kpi-analyst": {
@@ -568,6 +583,11 @@
       "description": "Usar cuando se necesitan referencias a recursos y plantillas del workspace.",
       "maturity": "beta"
     },
+    "reverse-engineering-sovereignty": {
+      "path": ".opencode/skills/reverse-engineering-sovereignty/SKILL.md",
+      "description": "Usar cuando se necesita comprobar qué hace un software opaco del que se depende, o poder salir de...",
+      "maturity": "beta"
+    },
     "risk-scoring": {
       "path": ".opencode/skills/risk-scoring/SKILL.md",
       "description": "Usar cuando se calcula el riesgo de una tarea para decidir el nivel de revisión requerido.",
@@ -650,7 +670,7 @@
     },
     "social-linkedin": {
       "path": ".opencode/skills/social-linkedin/SKILL.md",
-      "description": "Provider skill de LinkedIn para el agente social-networks (SE-385 MVP1). Import manual del export...",
+      "description": "Importa el export oficial de LinkedIn y genera digests locales (temas, historia, estilo). Usar cu...",
       "maturity": "unknown"
     },
     "sovereignty-auditor": {
@@ -691,7 +711,7 @@
     "tech-research-agent": {
       "path": ".opencode/skills/tech-research-agent/SKILL.md",
       "description": "Usar cuando se necesita investigación técnica autónoma sobre un tema específico.",
-      "maturity": "beta"
+      "maturity": "stable"
     },
     "test-architect": {
       "path": ".opencode/skills/test-architect/SKILL.md",
