@@ -691,6 +691,29 @@ class Respaldo(Base):
         self.write("peticiones.json", "{roto")
         self.assertIn("No asumas que no hay nada", backup.inbox_text(self.root))
 
+    def test_peticiones_ilegible_se_propaga_y_ausente_es_vacio(self):
+        self.assertEqual(backup.pendientes(self.root), [])  # ausente: legítimo
+        for contenido, modo in (("{roto", 0o600), ("[]", 0o600),
+                                (json.dumps({"schema_version": "1", "at": ts(), "peticiones": []}), 0o666)):
+            self.write("peticiones.json", contenido, modo)
+            with self.assertRaises(PulseError):
+                backup.pendientes(self.root)
+        self.write("peticiones.json", "{roto")
+        r = self.cli("deliver")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertEqual(self.avisos, [])
+
+    def test_status_con_peticiones_ilegible_informa_degradado(self):
+        d = status.collect(self.root)
+        self.assertIsNone(d["pendientes_error"])
+        self.assertIn("nada que conste", status.render(d))
+        self.write("peticiones.json", "{roto")
+        d = status.collect(self.root)
+        self.assertTrue(d["pendientes_error"])
+        txt = status.render(d)
+        self.assertNotIn("nada que conste", txt)
+        self.assertIn("degradado", txt)
+
     def test_acuses_ilegibles_no_silencian_el_respaldo(self):
         self.pendiente()
         self.write("acuses.jsonl", "basura\n", 0o666)
@@ -820,7 +843,8 @@ class Revision1576(Base):
         self.assertEqual(store.read_json(os.path.join(self.root, "peticiones.json"), "peticiones")[0], store.FALLIDA)
         for cmd in (("status",), ("status", "--json"), ("inbox",), ("deliver",)):
             r = self.cli(*cmd)
-            self.assertEqual(r.returncode, 0, (cmd, r.stderr))
+            # deliver falla cerrado (1): no afirma que no haya pendientes; el resto informa y sale 0
+            self.assertEqual(r.returncode, 1 if cmd == ("deliver",) else 0, (cmd, r.stderr))
             self.assertNotIn("Traceback", r.stderr)
         self.assertIn("No puedo leer la lista de pendientes", self.cli("inbox").stdout)
 
