@@ -15,9 +15,9 @@ set -uo pipefail
 #   --today YYYY-MM-DD Reference date instead of the system date (reproducible checks)
 #
 # Exit codes:
-#   0 — all CTFs are fresh (or no CTFs found)
+#   0 — all CTFs are fresh
 #   1 — one or more CTFs are stale
-#   2 — argument / IO error
+#   2 — argument / IO error, no CTFs, or a .md with invalid/missing metadata
 set -uo pipefail
 
 TWIN_DIR=""
@@ -89,11 +89,12 @@ json_output = sys.argv[4] == "1"
 today = datetime.strptime(today_str, "%Y-%m-%d").date()
 
 all_ctfs = []
+invalid = []
 stale = []
 
 for root, dirs, files in os.walk(twin_dir):
     for fname in sorted(files):
-        if not fname.endswith(".md") or fname == "index.md":
+        if not fname.endswith(".md") or fname in ("index.md", "README.md"):
             continue
         fpath = os.path.join(root, fname)
         with open(fpath, encoding="utf-8") as fh:
@@ -103,7 +104,11 @@ for root, dirs, files in os.walk(twin_dir):
         ls_m  = re.search(r"^last_sync:\s*[\"']?([0-9]{4}-[0-9]{2}-[0-9]{2})", content, re.MULTILINE)
         sad_m = re.search(r"^stale_after_days:\s*([0-9]+)", content, re.MULTILINE)
 
+        rel_dir = os.path.relpath(root, twin_dir).split(os.sep)[0]
+        if rel_dir == "db" and not content.startswith("---"):
+            continue  # db/schema.md: schema doc, not a CTF
         if not (mid_m and ls_m and sad_m):
+            invalid.append(os.path.relpath(fpath, twin_dir))
             continue
 
         module_id  = mid_m.group(1).strip().strip('"\'')
@@ -119,6 +124,13 @@ for root, dirs, files in os.walk(twin_dir):
                 "stale_after_days": stale_days,
                 "file": os.path.relpath(fpath, twin_dir),
             })
+
+if invalid or not all_ctfs:
+    if invalid:
+        print("ERROR: documents without valid CTF metadata: " + ", ".join(invalid), file=sys.stderr)
+    else:
+        print("ERROR: no CTFs found in twin directory", file=sys.stderr)
+    sys.exit(2)
 
 total   = len(all_ctfs)
 fresh   = total - len(stale)

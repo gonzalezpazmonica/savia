@@ -30,6 +30,14 @@ SHA_A = "a" * 40
 SHA_B = "b" * 40
 
 
+# La CLI solo acepta --ahora a ±300 s del reloj local: los tests con fechas fijas ejecutan la CLI
+# con el reloj sustituido en proceso (sin puerta trasera en producción).
+RELOJ_FIJO = ("import sys,importlib.util,datetime as dt;"
+              "sp=importlib.util.spec_from_file_location('ar',%r);m=importlib.util.module_from_spec(sp);"
+              "sp.loader.exec_module(m);f=dt.datetime.fromisoformat(sys.argv[1].replace('Z','+00:00'));"
+              "m.reloj=lambda:f;sys.exit(m.main(sys.argv[2:]))" % SCRIPT)
+
+
 def _git_env(gnupghome):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GNUPGHOME=gnupghome,
@@ -622,7 +630,7 @@ class AC1bConsumo(Base):
         pol = os.path.join(self.tmp, "pol.json")
         with open(pol, "w") as f:
             json.dump(self.pol, f)
-        cmd = [sys.executable, SCRIPT, "consumir", "--politica", pol, "--espejo", self.repo,
+        cmd = [sys.executable, "-c", RELOJ_FIJO, ar.fmt_fecha(T0 + 2 * H), "consumir", "--politica", pol, "--espejo", self.repo,
                "--commit", m, "--tipo", "savia-merge", "--ahora", ar.fmt_fecha(T0 + 2 * H),
                "--esperado", json.dumps({"repo": REPO, "numero": 7, "head_sha": SHA_A})]
         for _ in range(3):  # varias rondas: cada una con su libro limpio
@@ -650,7 +658,7 @@ class AC1bConsumo(Base):
         fcntl.flock(cerrojo, fcntl.LOCK_EX)
         ino = os.fstat(cerrojo.fileno()).st_ino
         try:
-            p = subprocess.Popen([sys.executable, SCRIPT, "consumir", "--politica", pol, "--espejo",
+            p = subprocess.Popen([sys.executable, "-c", RELOJ_FIJO, ar.fmt_fecha(T0 + 2 * H), "consumir", "--politica", pol, "--espejo",
                                   self.repo, "--commit", m, "--tipo", "savia-merge", "--ahora",
                                   ar.fmt_fecha(T0 + 2 * H), "--esperado",
                                   json.dumps({"repo": REPO, "numero": 7, "head_sha": SHA_A})],
@@ -685,6 +693,36 @@ class AC1bConsumo(Base):
         self.assertRechazo(self.verif(m), 2, "R2.8")
 
 
+class AC3Auditoria2(Base):
+    """Auditoría externa 2026-12-11 (grants/recibos)."""
+
+    def test_estado_json_no_diccionario_es_invalido(self):
+        # P2: un estado.json válido pero no-dict borraba el suelo monótono en memoria.
+        m, _, _ = self.aprobar()
+        self.assertEqual(self.verif(m)["codigo"], 0)  # escribe estado.json sin consumir
+        otro = {"repo": REPO, "numero": 7, "head_sha": SHA_A}
+        for basura in ("[]", "null", "3", '"x"'):
+            with self.subTest(basura=basura):
+                with open(os.path.join(self.pol["libro"], "estado.json"), "w") as f:
+                    f.write(basura)
+                self.assertRechazo(self.verif(m, otro), 2, "R2.8")
+
+    def test_cli_no_acepta_ahora_retrocedido(self):
+        # P1: el llamante no puede fijar el reloj en el pasado para aceptar un recibo caducado.
+        # El recibo caduca en T0+24h; el reloj real está mucho más allá.
+        m, _, _ = self.aprobar()
+        pol = os.path.join(self.tmp, "pol.json")
+        with open(pol, "w") as f:
+            json.dump(self.pol, f)
+        p = subprocess.run([sys.executable, SCRIPT, "verificar", "--politica", pol, "--espejo",
+                            self.repo, "--commit", m, "--tipo", "savia-merge", "--ahora",
+                            ar.fmt_fecha(T0 + 2 * H), "--esperado",
+                            json.dumps({"repo": REPO, "numero": 7, "head_sha": SHA_A})],
+                           capture_output=True, text=True)
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("APROBADO", p.stdout)
+
+
 class AC2FailClosed(Base):
     def test_sin_gpg(self):
         m, _, _ = self.aprobar()
@@ -694,7 +732,8 @@ class AC2FailClosed(Base):
         binsolo = os.path.join(self.tmp, "bin")
         os.makedirs(binsolo)
         os.symlink(shutil.which("git"), os.path.join(binsolo, "git"))
-        p = subprocess.run([sys.executable, SCRIPT, "verificar", "--politica", pol, "--espejo", self.repo,
+        p = subprocess.run([sys.executable, "-c", RELOJ_FIJO, ar.fmt_fecha(T0 + 2 * H), "verificar",
+                            "--politica", pol, "--espejo", self.repo,
                             "--commit", m, "--tipo", "savia-merge", "--ahora", ar.fmt_fecha(T0 + 2 * H),
                             "--esperado", json.dumps({"repo": REPO, "numero": 7, "head_sha": SHA_A})],
                            env={**os.environ, "PATH": binsolo}, capture_output=True, text=True)

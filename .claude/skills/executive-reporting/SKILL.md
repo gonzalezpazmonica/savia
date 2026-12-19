@@ -64,9 +64,11 @@ Lógica:
 ```bash
 node scripts/report-generator.js \
   --type executive --format pptx \
-  --proyectos "proyecto-alpha,proyecto-beta" \
-  --output "$OUTPUT_DIR/$(date +%Y%m%d)-executive-report.pptx"
+  --datos /tmp/exec-datos.json \
+  --output "output/$(date +%Y%m%d)-executive-report.pptx"
 ```
+
+`--datos`: array JSON de proyectos (campo `nombre` obligatorio) obtenido de Azure DevOps. Sin `--datos` el CLI falla; los datos de ejemplo solo salen con `--demo true`. La salida debe quedar dentro de `output/`.
 
 > Detalle: @references/pptx-structure.md
 
@@ -76,14 +78,7 @@ Diapositivas: Portada | Resumen | Por proyecto | KPIs | Hitos | Decisiones | Pr�
 
 ## Flujo 4 — Generar Word Ejecutivo
 
-```bash
-node scripts/report-generator.js \
-  --type executive --format docx \
-  --proyectos "proyecto-alpha,proyecto-beta" \
-  --output "$OUTPUT_DIR/$(date +%Y%m%d)-executive-report.docx"
-```
-
-Estructura: Resumen | Por proyecto | Consolidadas | Plan próxima semana
+No implementado: el CLI rechaza `--format docx`. Usar el Flujo 3 (pptx).
 
 ---
 

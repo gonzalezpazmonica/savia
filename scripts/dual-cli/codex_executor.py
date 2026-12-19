@@ -321,7 +321,38 @@ def _safe_args(job):
     if not isinstance(job.model, str) or not _MODEL_RE.fullmatch(job.model):
         return False
     paths = (job.workdir, job.run_dir, *job.add_dirs)
-    return all(isinstance(x, str) and x and not x.startswith("-") and "\0" not in x for x in paths)
+    if not all(isinstance(x, str) and x and not x.startswith("-") and "\0" not in x for x in paths):
+        return False
+    return all(_add_dir_allowed(x, job) for x in job.add_dirs)
+
+
+def _add_dir_allowed(extra, job):
+    """`--add-dir` concede escritura bajo `workspace-write`: solo el propio worktree
+    (o dentro), el run_dir o el git-common-dir de ese worktree. Cualquier otra ruta
+    (p. ej. ~/.ssh) amplía el ámbito autorizado y se bloquea. `..` se rechaza."""
+    if ".." in Path(extra).parts:
+        return False
+    if _inside_strict(extra, job.workdir) or _inside_strict(extra, job.run_dir):
+        return True
+    try:
+        out = subprocess.run(["git", "-C", job.workdir, "rev-parse", "--path-format=absolute",
+                              "--git-common-dir"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    gd = out.stdout.strip()
+    try:
+        return out.returncode == 0 and bool(gd) and Path(extra).resolve() == Path(gd).resolve()
+    except (OSError, RuntimeError):
+        return False
+
+
+def _inside_strict(child, parent):
+    """Como `_inside`, pero ante un error de resolución NO concede (fail-closed para permitir)."""
+    try:
+        c, p = Path(child).resolve(), Path(parent).resolve()
+    except (OSError, RuntimeError):
+        return False
+    return c == p or p in c.parents
 
 
 def _inside(child, parent):

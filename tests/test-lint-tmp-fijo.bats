@@ -293,3 +293,101 @@ lint() { run bash "$REPO/$LINT" --root "$R" --no-baseline "$@"; }
   # cada hallazgo actual está congelado; al arreglar alguno (#1704) la lista solo puede sobrar
   [ "$entries" -ge "$hits" ]
 }
+
+# ------------------------------------------------------------ enlaces simbólicos (auditoría Codex 2026-12-11)
+# El destino vive en $R/ext (fuera del alcance del lint); el teardown lo borra.
+mkext() {
+  mkdir -p "$R/ext"
+  printf '#!/usr/bin/env bash\necho x > /tmp/unsafe-fixed-path\n' > "$R/ext/hidden.sh"
+}
+@test "enlace a directorio externo en scripts/ sale 2 (fail-closed, no se omite)" {
+  mkext
+  ln -s "$R/ext" "$R/scripts/linked"
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "enlace a fichero en scripts/ sale 2" {
+  mkext
+  ln -s "$R/ext/hidden.sh" "$R/scripts/hidden.sh"
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "enlace a directorio en .claude/hooks sale 2 sin git" {
+  mkext
+  ln -s "$R/ext" "$R/.claude/hooks/linked"
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "enlace a directorio en scripts/ sale 2 dentro de un repo git" {
+  mkext
+  ln -s "$R/ext" "$R/scripts/linked"
+  (cd "$R" && git init -q)
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+
+# ------------------------------------------------------------ enlaces en ancestros del alcance (revisión r1)
+# Un enlace cuya ruta es prefijo de una ruta del alcance (projects/<p>/scripts,
+# projects/<p>, scripts, .claude, projects) debe salir 2 en modo git y sin git.
+gitlint() { (cd "$R" && git init -q); lint; }
+@test "git: enlace projects/<p>/scripts a directorio externo sale 2" {
+  mkext
+  rm -rf "$R/projects/demo/scripts"
+  ln -s "$R/ext" "$R/projects/demo/scripts"
+  gitlint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "git: enlace projects/<p> a directorio externo sale 2" {
+  mkext
+  rm -rf "$R/projects/demo"
+  ln -s "$R/ext" "$R/projects/demo"
+  gitlint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "git: enlace scripts entero a directorio externo sale 2" {
+  mkext
+  rm -rf "$R/scripts"
+  ln -s "$R/ext" "$R/scripts"
+  mk projects/demo/scripts/otro.sh $'#!/usr/bin/env bash\necho ok'
+  gitlint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "git: enlace .claude a directorio con hooks/ sale 2" {
+  mkext
+  mkdir -p "$R/ext2/hooks"
+  cp "$R/ext/hidden.sh" "$R/ext2/hooks/hidden.sh"
+  rm -rf "$R/.claude"
+  ln -s "$R/ext2" "$R/.claude"
+  gitlint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "sin git: enlace projects (raiz) a directorio externo sale 2" {
+  mkext
+  rm -rf "$R/projects"
+  ln -s "$R/ext" "$R/projects"
+  lint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "git: enlace projects (raiz) a directorio externo sale 2" {
+  mkext
+  rm -rf "$R/projects"
+  ln -s "$R/ext" "$R/projects"
+  gitlint
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"enlace"* ]]
+}
+@test "git: enlace fuera del alcance (projects/<p>/docs) no rompe" {
+  mkext
+  ln -s "$R/ext" "$R/projects/demo/docs"
+  gitlint
+  [ "$status" -eq 0 ]
+}

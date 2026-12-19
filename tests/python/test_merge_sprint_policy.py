@@ -30,8 +30,14 @@ def _cargar(nombre, ruta):
 mp = _cargar("merge_sprint_policy", SCRIPT)
 fx = _cargar("fixture_se488", os.path.join(ROOT, "tests", "python", "test_approval_receipt.py"))
 
+# La CLI solo acepta --ahora a ±300 s del reloj local: los tests con fechas fijas sustituyen el reloj en proceso.
+RELOJ_FIJO_MP = ("import sys,importlib.util,datetime as dt;"
+                 "sp=importlib.util.spec_from_file_location('mps',%r);m=importlib.util.module_from_spec(sp);"
+                 "sp.loader.exec_module(m);f=dt.datetime.fromisoformat(sys.argv[1].replace('Z','+00:00'));"
+                 "m.ar.reloj=lambda:f;sys.exit(m.main(sys.argv[2:]))" % SCRIPT)
+
 H = dt.timedelta(hours=1)
-MIN = dt.timedelta(minutes=1)
+MIN =dt.timedelta(minutes=1)
 NB = dt.datetime(2026, 11, 10, 22, 0, 0, tzinfo=dt.timezone.utc)   # not_before: 22:00
 NA = NB + 10 * H                                                     # not_after: 08:00
 fmt = mp.ar.fmt_fecha
@@ -524,8 +530,11 @@ class RequestCLI(unittest.TestCase):
                        "espejo": os.path.join(self.tmp, "espejo"), "repo_aprobaciones": "org/aprobaciones"}
         self.cfg(self.cfg_ok)
         self.preq = os.path.join(self.home, "policy", "0123456789abcdef.request.json")
+        self._reloj = mp.ar.reloj
+        mp.ar.reloj = lambda: NB - 30 * MIN   # `_request` en proceso: --ahora solo vale a ±300 s del reloj
 
     def tearDown(self):
+        mp.ar.reloj = self._reloj
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def cfg(self, c):
@@ -533,7 +542,7 @@ class RequestCLI(unittest.TestCase):
             json.dump(c, f)
 
     def req(self, *extra):
-        return subprocess.run([sys.executable, SCRIPT, "--home", self.home, "request", "--politica", self.fp,
+        return subprocess.run([sys.executable, "-c", RELOJ_FIJO_MP, fmt(NB - 30 * MIN), "--home", self.home, "request", "--politica", self.fp,
                                "--aprobacion", self.fc, "--ahora", fmt(NB - 30 * MIN), *extra],
                               capture_output=True, text=True)
 
@@ -793,6 +802,54 @@ class AislamientoDelTipo(unittest.TestCase):
         self.assertIn("reutiliza el módulo", p.stderr)
 
 
+class AhoraAcotado(Base):
+    """`--ahora` de plan/request/verify solo vale a ±300 s del reloj local (mismo P1 que approval-receipt)."""
+
+    def _cli(self, orden, ahora, reloj):
+        pet = self.peticion()
+        self.aprobar_pet(pet)
+        home = os.path.join(self.tmp, "home")
+        os.makedirs(os.path.join(home, "policy"))
+        if orden != "request":
+            with open(os.path.join(home, "policy", f"{self.pol_obj['id']}.request.json"), "w") as f:
+                json.dump(pet, f)
+        fp, fc = os.path.join(self.tmp, "p.json"), os.path.join(self.tmp, "c.json")
+        with open(fp, "w") as f:
+            f.write(mp.canonico(self.pol_obj))
+        with open(fc, "w") as f:
+            json.dump(self.cfg, f)
+        return subprocess.run([sys.executable, "-c", RELOJ_FIJO_MP, fmt(reloj), "--home", home, orden, "--politica", fp,
+                               "--aprobacion", fc, "--ahora", fmt(ahora)], capture_output=True, text=True)
+
+    def test_verify_con_ahora_retrocedido_rechazado(self):
+        p = self._cli("verify", NB + H - 2 * H, NB + H)
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertNotIn("Traceback", p.stderr)
+        self.assertIn("--ahora", p.stdout + p.stderr)
+
+    def test_verify_con_ahora_dentro_de_tolerancia_sigue_adelante(self):
+        p = self._cli("verify", NB + H + 2 * MIN, NB + H)
+        self.assertNotIn("--ahora", p.stdout + p.stderr)
+
+    def test_request_con_ahora_retrocedido_rechazado(self):
+        p = self._cli("request", NB + H, NB - 30 * MIN)
+        self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+        self.assertIn("--ahora", p.stderr)
+
+    def test_ahora_de_plan_comparte_la_cota_con_approval_receipt(self):
+        """plan/request/verify pasan por `_ahora`: retrocedido o adelantado más de 300 s, rechazo."""
+        viejo = mp.ar.reloj
+        mp.ar.reloj = lambda: NB + H
+        try:
+            for ahora in (NB - 30 * MIN, NB + 3 * H):
+                with self.subTest(ahora=ahora), self.assertRaises(mp.ar.Rechazo):
+                    mp._ahora(fmt(ahora))
+            self.assertEqual(mp._ahora(fmt(NB + H + 2 * MIN)), NB + H + 2 * MIN)
+            self.assertEqual(mp._ahora(None), NB + H)
+        finally:
+            mp.ar.reloj = viejo
+
+
 class Entorno(Base):
     """CLI con PATH sin gpg o sin git: sin grant (3)."""
 
@@ -809,7 +866,7 @@ class Entorno(Base):
         with open(fc, "w") as f:
             json.dump(self.cfg, f)
         env = {**os.environ, "PATH": path}
-        return subprocess.run([sys.executable, SCRIPT, "--home", home, "verify", "--politica", fp,
+        return subprocess.run([sys.executable, "-c", RELOJ_FIJO_MP, fmt(NB + H), "--home", home, "verify", "--politica", fp,
                                "--aprobacion", fc, "--ahora", fmt(NB + H)], env=env, capture_output=True, text=True)
 
     def _bin(self, *progs):

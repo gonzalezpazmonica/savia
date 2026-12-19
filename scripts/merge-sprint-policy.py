@@ -675,7 +675,7 @@ def _guardar(ruta, contenido):
 
 
 def _ahora(s):
-    return ar.parse_fecha(s) if s else dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    return ar.ahora_acotado(s)
 
 
 def delegation_state(config_path, target_repo, synchronize=False):
@@ -831,7 +831,12 @@ def main(argv=None):
         except Exception as e:
             print(json.dumps({"veredicto": "SIN_GRANT", "codigo": SIN_GRANT, "motivo": f"sincronización: {e}"}))
             return SIN_GRANT
-    r = verificar(pol, cfg, pet, _ahora(a.ahora))
+    try:
+        ahora = _ahora(a.ahora)
+    except ar.Rechazo as e:
+        print(json.dumps({"veredicto": "SIN_GRANT", "codigo": SIN_GRANT, "motivo": e.motivo}, ensure_ascii=False))
+        return SIN_GRANT
+    r = verificar(pol, cfg, pet, ahora)
     print(json.dumps(r, ensure_ascii=False))
     return r["codigo"]
 
