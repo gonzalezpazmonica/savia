@@ -71,3 +71,24 @@ print(n)")
   [ "$status" -eq 0 ]
   [ -z "$output" ]
 }
+
+@test "memory_save: el rechazo de memory-store llega al cliente MCP como error" {
+  d="$BATS_TEST_TMPDIR/wrap"
+  mkdir -p "$d"
+  cp "$SCRIPT" "$d/savia-memory-mcp-stdio.sh"
+  printf '#!/usr/bin/env bash\necho "rechazado: falta --type" >&2\nexit 2\n' > "$d/memory-store.sh"
+  chmod +x "$d/memory-store.sh" "$d/savia-memory-mcp-stdio.sh"
+  run bash -c "printf '%s\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"memory_save\",\"arguments\":{\"content\":\"x\"}}}' | bash $d/savia-memory-mcp-stdio.sh 2>/dev/null"
+  [ "$status" -eq 0 ]
+  echo "$output" | jq -e '(.error != null) or (.result.isError == true)' >/dev/null
+}
+
+@test "memory_save: un guardado correcto no es error" {
+  d="$BATS_TEST_TMPDIR/wrap"
+  mkdir -p "$d"
+  cp "$SCRIPT" "$d/savia-memory-mcp-stdio.sh"
+  printf '#!/usr/bin/env bash\necho guardado\nexit 0\n' > "$d/memory-store.sh"
+  chmod +x "$d/memory-store.sh" "$d/savia-memory-mcp-stdio.sh"
+  run bash -c "printf '%s\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"memory_save\",\"arguments\":{\"content\":\"x\"}}}' | bash $d/savia-memory-mcp-stdio.sh 2>/dev/null"
+  echo "$output" | jq -e '.result.isError != true and (.result.content[0].text | contains("guardado"))' >/dev/null
+}

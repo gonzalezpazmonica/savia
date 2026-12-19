@@ -181,7 +181,15 @@ adjust() {
     echo "  [ajustar] autonomía L0-L3 por p_consistent=$base_p (dry-run)"
     return
   fi
-  bash "$ROOT/scripts/learning-autonomy.sh" --p-consistent "$base_p" --requested L2 2>/dev/null | tail -1 || echo "  [ajustar] n/a"
+  # SE-497 S7 (D4): el nivel sale de evidencia combinada si se declara
+  # (SAGI_AUTONOMY_EVIDENCE/STATE/NOW); sin ella, p solo da techo L1. Informativo:
+  # ningún paso de este orquestador ni de otro flujo actúa con el nivel.
+  local args=(--p-consistent "$base_p" --requested L2)
+  [[ -n "${SAGI_AUTONOMY_EVIDENCE:-}" ]] && args+=(--evidence "$SAGI_AUTONOMY_EVIDENCE")
+  [[ -n "${SAGI_AUTONOMY_STATE:-}" ]] && args+=(--state "$SAGI_AUTONOMY_STATE")
+  [[ -n "${SAGI_AUTONOMY_NOW:-}" ]] && args+=(--now "$SAGI_AUTONOMY_NOW")
+  echo "  [ajustar] informativo, no concede nada (SE-497 S7)"
+  bash "$ROOT/scripts/learning-autonomy.sh" "${args[@]}" 2>/dev/null | tail -1 || echo "  [ajustar] n/a"
 }
 
 # ── Capa metacognitiva (L13) ──────────────────────────────────────────────────

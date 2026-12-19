@@ -22,7 +22,13 @@ COMMAND="$HOOK_COMMAND"
 if [[ "${SAVIA_SCRUB_ENV:-}" == "1" ]]; then
   SCRUB_SCRIPT="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}/scripts/env-scrub.sh"
   if [[ -x "$SCRUB_SCRIPT" ]]; then
-    bash "$SCRUB_SCRIPT" check "$COMMAND" 2>&1 || true
+    # Política sin cambios: el scrub nunca bloquea. Si falla, se avisa por stderr con su rc
+    # y el hook sigue (antes el fallo se descartaba en silencio con `|| true`).
+    scrub_rc=0
+    bash "$SCRUB_SCRIPT" check "$COMMAND" 2>&1 || scrub_rc=$?
+    if [[ "$scrub_rc" -ne 0 ]]; then
+      echo "agent-git-discipline: env-scrub check terminó con rc=$scrub_rc (solo aviso, no bloquea)" >&2
+    fi
   fi
 fi
 

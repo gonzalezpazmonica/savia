@@ -38,11 +38,11 @@ import sys
 import tempfile
 
 ESQUEMA = "aprobacion/1"
-TIPOS = ("yema-contrato", "savia-merge", "savia-settings")
+TIPOS = ("yema-contrato", "savia-merge", "savia-settings", "savia-delegacion")
 MAX_HORAS = 24
 CAMPOS = {"esquema", "tipo", "nonce", "emitida", "caduca", "objeto", "resumen"}
 RE_RUTA = re.compile(
-    r"^aprobaciones/(yema-contrato|savia-merge|savia-settings)/"
+    r"^aprobaciones/(yema-contrato|savia-merge|savia-settings|savia-delegacion)/"
     r"([0-9]{8})-([a-z0-9-]{1,64})-([0-9a-f]{8})\.json$")
 RE_ID = re.compile(r"^[a-z0-9-]{1,64}$")
 RE_HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -127,6 +127,27 @@ def validar_objeto(tipo, obj):
                 raise invalido(c, f"{k} no es un sha256 completo")
         if not isinstance(obj["diff"], str):
             raise invalido(c, "diff debe ser texto")
+    elif tipo == "savia-delegacion":
+        # La caducidad del artefacto conserva el formato SE-488 (máximo 24 h).
+        # La vigencia de la delegación es permanente y depende de un recibo de revocación.
+        campos_grant = {"accion", "id", "repos", "tiers", "max_merges_per_day"}
+        campos_revoke = {"accion", "id", "delegacion_id"}
+        if not isinstance(obj, dict) or set(obj) not in (campos_grant, campos_revoke):
+            raise invalido(c, "objeto savia-delegacion con campos no reconocidos")
+        if obj.get("accion") not in ("grant", "revoke"):
+            raise invalido(c, "accion debe ser grant o revoke")
+        if not isinstance(obj.get("id"), str) or not re.fullmatch(r"[a-z0-9-]{1,64}", obj["id"]):
+            raise invalido(c, "id de delegación fuera de la lista blanca")
+        if obj["accion"] == "grant":
+            if set(obj) != campos_grant or not isinstance(obj["repos"], list) or not obj["repos"] \
+                    or any(r not in ("gonzalezpazmonica/savia", "gonzalezpazmonica/savia-cortex") for r in obj["repos"]):
+                raise invalido(c, "repos de la delegación fuera de la lista blanca")
+            if obj["tiers"] != [1, 2, 3, 4] or type(obj["max_merges_per_day"]) is not int \
+                    or not 1 <= obj["max_merges_per_day"] <= 40:
+                raise invalido(c, "tiers o max_merges_per_day de delegación no válidos")
+        elif set(obj) != campos_revoke or not isinstance(obj.get("delegacion_id"), str) \
+                or not re.fullmatch(r"[a-z0-9-]{1,64}", obj["delegacion_id"]):
+            raise invalido(c, "revocación debe identificar una delegación")
     else:
         raise invalido(c, f"tipo fuera del enum: {tipo!r}")
 
@@ -137,6 +158,8 @@ def id_de(tipo, obj):
         return obj["id"]
     if tipo == "savia-merge":
         return "pr-" + "-".join(str(p["numero"]) for p in obj["prs"])
+    if tipo == "savia-delegacion":
+        return obj["id"]
     return "settings-" + obj["sha256_despues"][:12]
 
 
@@ -149,6 +172,11 @@ def generar_resumen(tipo, obj):
         lineas = [f"Fusionar en {obj['repo']} {len(obj['prs'])} PR, cada una solo con esta cabeza exacta:"]
         lineas += [f"- PR #{p['numero']} con cabeza {p['head_sha']}" for p in obj["prs"]]
         return "\n".join(lineas)
+    if tipo == "savia-delegacion":
+        if obj["accion"] == "grant":
+            return (f"Delegación permanente {obj['id']}: fusiones de tiers 1–4 no núcleo en "
+                    f"{', '.join(obj['repos'])}; máximo diario {obj['max_merges_per_day']}. Revocable por recibo.")
+        return f"Revocar delegación {obj['delegacion_id']} (recibo {obj['id']})."
     return (f"Cambiar el fichero de settings {obj['fichero']} del contenido con sha256 "
             f"{obj['sha256_antes']} al contenido con sha256 {obj['sha256_despues']}, "
             f"según el diff incluido.")
@@ -402,6 +430,10 @@ def unidad_y_coincidencia(tipo, obj, esperado, contenidos):
         if esperado.get("head_sha") != pr["head_sha"]:
             raise no_vigente("R2.6", "la cabeza de la PR difiere de la aprobada")
         return f"{obj['repo']}#{pr['numero']}"
+    if tipo == "savia-delegacion":
+        if esperado != obj:
+            raise invalido("R2.6", "el recibo savia-delegacion no coincide con el objeto esperado")
+        return f"delegacion@{obj['id']}:{obj['accion']}"
     # savia-settings: el verificador comprueba el diff con los contenidos reales.
     if esperado.get("fichero") != obj["fichero"]:
         raise invalido("R2.6", "el recibo es de otro fichero de settings")
@@ -508,13 +540,13 @@ def _verificar(pol, espejo, commit, tipo, esperado, ahora, contenidos, libro, co
             raise no_vigente("R2.7", f"ahora ({fmt_fecha(ahora)}) es anterior al suelo monótono ({fmt_fecha(suelo)})")
         if not emitida <= f_m <= caduca:
             raise no_vigente("R2.7", "la fecha del merge está fuera de [emitida, caduca]")
-        if not ahora < caduca:
+        if tipo != "savia-delegacion" and not ahora < caduca:
             raise no_vigente("R2.7", "recibo caducado")
 
         # R2.8: libro de consumidos (comprobar → anotar; la acción va después).
-        if libro.usado(art["nonce"], unidad):
+        if tipo != "savia-delegacion" and libro.usado(art["nonce"], unidad):
             raise no_vigente("R2.8", f"unidad ya consumida: {unidad}")
-        if consumir:
+        if consumir and tipo != "savia-delegacion":
             libro.anotar({"nonce": art["nonce"], "unidad": unidad, "commit": m,
                           "tipo": tipo, "ahora": fmt_fecha(ahora)})
         libro.guardar({"punta": punta, "suelo": fmt_fecha(max(suelo, ahora) if consumir else suelo)})

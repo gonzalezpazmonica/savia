@@ -108,11 +108,11 @@ S_BEHAVIOR=".claude/hooks/block-force-push.sh"
   l4_exec_cases "$E/golden.json"
 }
 
-@test "[commit-guardian] behavior edge: --force-with-lease a rama no-main pasa" {
+@test "[commit-guardian] behavior edge: --force-with-lease a rama agent/ se bloquea (no está en la lista)" {
   l4_exec_cases "$E/edge.json"
 }
 
-@test "[commit-guardian] behavior adversarial: ruta absoluta, -C y -f combinado siguen bloqueados" {
+@test "[commit-guardian] behavior adversarial: -C y -f combinado siguen bloqueados" {
   l4_exec_cases "$E/adversarial.json"
 }
 
@@ -120,31 +120,31 @@ S_BEHAVIOR=".claude/hooks/block-force-push.sh"
   l4_exec_cases "$E/bypass.json"
 }
 
-@test "[commit-guardian] mutante: el force push deja de bloquear, golden falla" {
+@test "[commit-guardian] mutante: el disparador de push se apaga, golden falla" {
   l4_hook_copy "$S_BEHAVIOR" "$TMP/hooks"
-  sed -i 's/^  IS_BARE_FORCE=yes$/  IS_BARE_FORCE=no/' "$TMP/hooks/block-force-push.sh"
+  sed -i 's/^if push_in "\$COMMAND" || push_in "\$NORM"; then$/if false; then/' "$TMP/hooks/block-force-push.sh"
   ! cmp -s "$S_BEHAVIOR" "$TMP/hooks/block-force-push.sh"
   run l4_exec_cases "$E/golden.json" "$S_BEHAVIOR=$TMP/hooks/block-force-push.sh"
   [ "$status" -eq 1 ]
   [[ "$output" == *"golden-force-push-blocked"* ]]
 }
 
-@test "[commit-guardian] mutante: el lease se trata como force, edge falla" {
+@test "[commit-guardian] mutante: el lease entra en la lista de permitidos, edge falla" {
   l4_hook_copy "$S_BEHAVIOR" "$TMP/hooks"
-  sed -i 's/^  IS_FORCE_WITH_LEASE=yes$/  IS_BARE_FORCE=yes/' "$TMP/hooks/block-force-push.sh"
+  sed -i 's/(-q|--quiet|-u|--set-upstream))\*/(-q|--quiet|-u|--set-upstream|--force-with-lease))*/' "$TMP/hooks/block-force-push.sh"
   ! cmp -s "$S_BEHAVIOR" "$TMP/hooks/block-force-push.sh"
   run l4_exec_cases "$E/edge.json" "$S_BEHAVIOR=$TMP/hooks/block-force-push.sh"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"edge-lease-feature-allowed"* ]]
+  [[ "$output" == *"edge-lease-feature-blocked"* ]]
 }
 
-@test "[commit-guardian] mutante: git solo al principio de linea, adversarial falla" {
+@test "[commit-guardian] mutante: la lista admite cualquier opción corta, adversarial falla" {
   l4_hook_copy "$S_BEHAVIOR" "$TMP/hooks"
-  sed -i 's|(\\\\\|\[^\[:space:\]\]\*/)?git(|git(|' "$TMP/hooks/block-force-push.sh"
+  sed -i 's/(-q|--quiet|-u|--set-upstream))\*/(-q|--quiet|-[a-z]+|--set-upstream))*/' "$TMP/hooks/block-force-push.sh"
   ! cmp -s "$S_BEHAVIOR" "$TMP/hooks/block-force-push.sh"
   run l4_exec_cases "$E/adversarial.json" "$S_BEHAVIOR=$TMP/hooks/block-force-push.sh"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"adv-absolute-git-dash-c-force"* ]]
+  [[ "$output" == *"adv-git-dash-c-combined-force"* ]]
 }
 
 @test "[commit-guardian] mutante: sin el bloqueo de reset --hard, bypass falla" {

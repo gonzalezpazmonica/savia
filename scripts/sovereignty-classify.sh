@@ -17,7 +17,7 @@
 #   {schema, hash, label, confidence, deterministic_matches[],
 #    llm_verdict, llm_confidence, cache_hit, model, seed, prompt_version}
 #
-# Exit codes: 0 ok, 1 Ollama indisponible (UNAVAILABLE), 2 usage.
+# Exit codes: 0 ok, 1 Ollama indisponible (UNAVAILABLE), 2 usage, 3 veredicto no codificable (sin salida).
 set -uo pipefail
 
 CONTEXT_PATH=""
@@ -111,10 +111,29 @@ if has_valid_spanish_id "$NORM_TEXT"; then
   DET_COUNT=$((DET_COUNT + 1))
 fi
 
-DET_JSON="[]"
-if [[ "$DET_COUNT" -gt 0 ]]; then
-  DET_JSON="[\"$(printf '%s' "${DETECTED[@]}" | paste -sd, - | sed 's/,/","/g')\"]"
-fi
+# Lista JSON con jq: cada detección es un elemento (antes `printf '%s'` las
+# pegaba en una sola cadena, p. ej. "aws_keyinternal_ip").
+DET_JSON="$(jq -cn '$ARGS.positional' --args ${DETECTED[@]+"${DETECTED[@]}"})"
+
+# ── Veredicto JSON (clase L5) ───────────────────────────────────────────────
+# Todos los valores pasan por jq --arg/--argjson: un modelo (--model) o una
+# ruta con comillas no puede añadir claves ni cambiar label. Los números y
+# booleanos se validan antes de --argjson; si no lo son, no se emite nada
+# (rc 3) y el gate trata la salida vacía como fallo, nunca como public.
+# emit_json <label> <confidence> <llm_verdict> <llm_confidence> <cache_hit> [error]
+emit_json() {
+  local num='^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$'
+  [[ "$2" =~ $num && "$4" =~ $num && "$SEED" =~ ^[0-9]+$ ]] || { echo "ERROR: número no válido en el veredicto" >&2; return 3; }
+  [[ "$5" == "true" || "$5" == "false" ]] || { echo "ERROR: cache_hit no booleano" >&2; return 3; }
+  jq -cn --arg hash "sha256:${CONTENT_HASH}" --arg label "$1" --argjson conf "$2" \
+    --argjson dets "$DET_JSON" --arg llm "$3" --argjson llm_conf "$4" \
+    --argjson cache_hit "$5" --arg model "$MODEL" --argjson seed "$SEED" \
+    --arg pv "$PROMPT_VERSION" --arg err "${6:-}" \
+    '{schema:"savia.classify/2.0", hash:$hash, label:$label, confidence:$conf,
+      deterministic_matches:$dets, llm_verdict:$llm, llm_confidence:$llm_conf,
+      cache_hit:$cache_hit, model:$model, seed:$seed, prompt_version:$pv}
+     + (if $err == "" then {} else {error:$err} end)'
+}
 
 # ── Caché (SE-314 S4) ──────────────────────────────────────────────────────
 CACHE_HIT=false
@@ -135,15 +154,15 @@ fi
 
 # ── Capa 1 concluyente: secreto real → BLOCK sin LLM ────────────────────────
 if [[ "$DET_COUNT" -gt 0 ]]; then
-  echo "{\"schema\":\"savia.classify/2.0\",\"hash\":\"sha256:${CONTENT_HASH}\",\"label\":\"confidential\",\"confidence\":0.99,\"deterministic_matches\":${DET_JSON},\"llm_verdict\":\"\",\"llm_confidence\":0,\"cache_hit\":${CACHE_HIT},\"model\":\"${MODEL}\",\"seed\":${SEED},\"prompt_version\":\"${PROMPT_VERSION}\"}"
-  exit 0
+  emit_json confidential 0.99 "" 0 "$CACHE_HIT"
+  exit $?
 fi
 
 # ── Capa 2: LLM local (solo contexto, sin match determinista) ──────────────
 # Contenido muy corto o sin contexto de negocio → public sin LLM
 if [[ ${#TEXT} -lt 50 ]]; then
-  echo "{\"schema\":\"savia.classify/2.0\",\"hash\":\"sha256:${CONTENT_HASH}\",\"label\":\"public\",\"confidence\":0.65,\"deterministic_matches\":${DET_JSON},\"llm_verdict\":\"public\",\"llm_confidence\":0.65,\"cache_hit\":${CACHE_HIT},\"model\":\"${MODEL}\",\"seed\":${SEED},\"prompt_version\":\"${PROMPT_VERSION}\"}"
-  exit 0
+  emit_json public 0.65 public 0.65 "$CACHE_HIT"
+  exit $?
 fi
 
 # Verificar Ollama
@@ -152,7 +171,7 @@ if ! curl -s --max-time 5 "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then
   # (sin secretos detectados) y DEBE cachearse para que la 2ª clasificación
   # del mismo contenido sea cache_hit sin depender de Ollama. El gate decide
   # ambiguous → WARN en N1 (nunca BLOCK). exit 0 (veredicto disponible).
-  RESULT="{\"schema\":\"savia.classify/2.0\",\"hash\":\"sha256:${CONTENT_HASH}\",\"label\":\"ambiguous\",\"confidence\":0.5,\"deterministic_matches\":${DET_JSON},\"llm_verdict\":\"unavailable\",\"llm_confidence\":0,\"cache_hit\":${CACHE_HIT},\"model\":\"${MODEL}\",\"seed\":${SEED},\"prompt_version\":\"${PROMPT_VERSION}\",\"error\":\"ollama_unavailable\"}"
+  RESULT="$(emit_json ambiguous 0.5 unavailable 0 "$CACHE_HIT" ollama_unavailable)" || exit 3
   if [[ "$NO_CACHE" -eq 0 && -n "$CACHE_FILE" ]]; then
     printf '%s\n' "$RESULT" > "$CACHE_FILE" 2>/dev/null || true
   fi
@@ -163,8 +182,8 @@ fi
 # Without the versioned prompt the model would run on a one-line fallback that
 # drops every rule (placeholders, policy docs, evidence). Fail to ambiguous.
 if [[ ! -f "$PROMPT_FILE" ]]; then
-  echo "{\"schema\":\"savia.classify/2.0\",\"hash\":\"sha256:${CONTENT_HASH}\",\"label\":\"ambiguous\",\"confidence\":0.5,\"deterministic_matches\":${DET_JSON},\"llm_verdict\":\"unavailable\",\"llm_confidence\":0,\"cache_hit\":false,\"model\":\"${MODEL}\",\"seed\":${SEED},\"prompt_version\":\"${PROMPT_VERSION}\",\"error\":\"prompt_missing\"}"
-  exit 0
+  emit_json ambiguous 0.5 unavailable 0 false prompt_missing
+  exit $?
 fi
 
 export SAVIA_CLASSIFY_PROMPT_FILE="$PROMPT_FILE"
@@ -183,7 +202,7 @@ print(json.dumps(payload))
 
 RESPONSE=$(curl -s --max-time "$OLLAMA_TIMEOUT" "$OLLAMA_URL/api/generate" -d "$PAYLOAD" 2>/dev/null)
 if [[ $? -ne 0 ]] || [[ -z "$RESPONSE" ]]; then
-  echo "{\"schema\":\"savia.classify/2.0\",\"hash\":\"sha256:${CONTENT_HASH}\",\"label\":\"ambiguous\",\"confidence\":0.5,\"deterministic_matches\":${DET_JSON},\"llm_verdict\":\"unavailable\",\"llm_confidence\":0,\"cache_hit\":${CACHE_HIT},\"model\":\"${MODEL}\",\"seed\":${SEED},\"prompt_version\":\"${PROMPT_VERSION}\"}"
+  emit_json ambiguous 0.5 unavailable 0 "$CACHE_HIT"
   exit 1
 fi
 
@@ -233,10 +252,15 @@ except Exception:
 
 LLM_LABEL=$(printf '%s' "$LLM_OUT" | jq -r '.label // "ambiguous"' 2>/dev/null)
 LLM_CONF=$(printf '%s' "$LLM_OUT" | jq -r '.confidence // 0.5' 2>/dev/null)
+# Confianza no numérica (NaN, inf, vacío): el LLM no da veredicto útil →
+# ambiguous (WARN), nunca public. Así el número ya está validado para --argjson.
+if ! [[ "$LLM_CONF" =~ ^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$ ]]; then
+  LLM_LABEL="ambiguous"; LLM_CONF=0.5
+fi
 
 # ── Decisión final por umbral (SE-314 S2) ───────────────────────────────────
 LABEL="public"; CONF=0.5
-ge() { python3 -c "import sys; sys.exit(0 if float('$1') >= float('$2') else 1)" 2>/dev/null; }
+ge() { python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= float(sys.argv[2]) else 1)' "$1" "$2" 2>/dev/null; }
 if [[ "$LLM_LABEL" == "confidential" ]]; then
   if ge "$LLM_CONF" 0.70; then
     LABEL="confidential"; CONF="$LLM_CONF"
@@ -247,7 +271,7 @@ elif [[ "$LLM_LABEL" == "ambiguous" ]]; then
   LABEL="ambiguous"; CONF="$LLM_CONF"
 fi
 
-RESULT="{\"schema\":\"savia.classify/2.0\",\"hash\":\"sha256:${CONTENT_HASH}\",\"label\":\"${LABEL}\",\"confidence\":${CONF},\"deterministic_matches\":${DET_JSON},\"llm_verdict\":\"${LLM_LABEL}\",\"llm_confidence\":${LLM_CONF},\"cache_hit\":${CACHE_HIT},\"model\":\"${MODEL}\",\"seed\":${SEED},\"prompt_version\":\"${PROMPT_VERSION}\"}"
+RESULT="$(emit_json "$LABEL" "$CONF" "$LLM_LABEL" "$LLM_CONF" "$CACHE_HIT")" || exit 3
 
 # ── Guardar caché ───────────────────────────────────────────────────────────
 if [[ "$NO_CACHE" -eq 0 && -n "$CACHE_FILE" ]]; then

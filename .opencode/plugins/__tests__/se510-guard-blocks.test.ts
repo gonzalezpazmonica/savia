@@ -1,13 +1,19 @@
 // se510-guard-blocks.test.ts — SE-510 S2: paridad TS del destino de git add/commit (AC-7)
 // (el registro de bloqueos, AC-4, está en guard-blocks.test.ts).
-import { test, expect } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { test, expect, afterAll } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateBashGlobal, unresolvedGitOp } from "../guards/validate-bash-global.ts";
 import { BEFORE_GUARDS } from "../lib/before-guards.ts";
 
-const tmp = () => mkdtempSync(join(tmpdir(), "se510-ts-"));
+const made: string[] = [];
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), "se510-ts-"));
+  made.push(d);
+  return d;
+};
+afterAll(() => made.forEach((d) => rmSync(d, { recursive: true, force: true })));
 const bash = (command: string, workdir?: string) => ({ tool: "bash", args: { command, workdir } }) as any;
 
 test("B1: git -C con destino no literal se bloquea, como en bash", async () => {

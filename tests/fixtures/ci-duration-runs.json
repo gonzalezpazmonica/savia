@@ -1,0 +1,1708 @@
+{
+ "repo": "fixture/repo",
+ "prs": [
+  {
+   "number": 1780,
+   "mergedAt": "2026-12-03T08:49:15Z",
+   "runs": [
+    {
+     "id": 47049488496,
+     "name": "CI",
+     "conclusion": "success",
+     "head_sha": "0dcabdc992a51b37c7d763097bd7d9218b3c05ea",
+     "run_attempt": 1,
+     "run_started_at": "2026-12-03T06:22:06Z",
+     "updated_at": "2026-12-03T06:43:25Z",
+     "jobs": [
+      {
+       "name": "Blast-radius (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:22:20Z"
+      },
+      {
+       "name": "Validate workspace",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:22:50Z"
+      },
+      {
+       "name": "Lint Markdown",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:30:54Z"
+      },
+      {
+       "name": "Hook Latency Gate",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:22:36Z"
+      },
+      {
+       "name": "Scope Creep (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:22:35Z"
+      },
+      {
+       "name": "BATS Hook Tests",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:43:25Z",
+       "steps": [
+        {
+         "name": "Set up job",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:22:10Z",
+         "completed_at": "2026-12-03T06:22:12Z"
+        },
+        {
+         "name": "Checkout",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:22:12Z",
+         "completed_at": "2026-12-03T06:22:18Z"
+        },
+        {
+         "name": "Setup Node.js",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:22:18Z",
+         "completed_at": "2026-12-03T06:22:19Z"
+        },
+        {
+         "name": "Install BATS and dependencies",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:22:19Z",
+         "completed_at": "2026-12-03T06:22:25Z"
+        },
+        {
+         "name": "Generate derived artifacts (SE-501)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:22:25Z",
+         "completed_at": "2026-12-03T06:22:29Z"
+        },
+        {
+         "name": "Derived generation verified (SE-501)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:22:29Z",
+         "completed_at": "2026-12-03T06:22:44Z"
+        },
+        {
+         "name": "Upload regenerated SAM",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:22:44Z",
+         "completed_at": "2026-12-03T06:22:45Z"
+        },
+        {
+         "name": "Set up Bun (dual-cli parity)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:22:45Z",
+         "completed_at": "2026-12-03T06:22:46Z"
+        },
+        {
+         "name": "Run dual-cli contract tests",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:22:46Z",
+         "completed_at": "2026-12-03T06:24:19Z"
+        },
+        {
+         "name": "Dome guard parity (SE-436 S5)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:24:19Z",
+         "completed_at": "2026-12-03T06:26:34Z"
+        },
+        {
+         "name": "MCP effect guard parity (SE-508)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:26:34Z",
+         "completed_at": "2026-12-03T06:27:04Z"
+        },
+        {
+         "name": "Agent permission levels gate",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:27:04Z",
+         "completed_at": "2026-12-03T06:27:16Z"
+        },
+        {
+         "name": "Generated artifacts fresh",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:27:16Z",
+         "completed_at": "2026-12-03T06:27:27Z"
+        },
+        {
+         "name": "Plano de control (SE-498)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:27:27Z",
+         "completed_at": "2026-12-03T06:29:30Z"
+        },
+        {
+         "name": "Tests de frescura de artefactos (validate-ci-local)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:29:30Z",
+         "completed_at": "2026-12-03T06:33:59Z"
+        },
+        {
+         "name": "Compliance pre-commit y runner (#1413)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:33:59Z",
+         "completed_at": "2026-12-03T06:34:08Z"
+        },
+        {
+         "name": "Corpus de \u00f3rdenes leg\u00edtimas (SE-510)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:34:08Z",
+         "completed_at": "2026-12-03T06:35:06Z"
+        },
+        {
+         "name": "Clon limpio neutral (SE-487)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:35:06Z",
+         "completed_at": "2026-12-03T06:35:13Z"
+        },
+        {
+         "name": "Installer contracts, planner and detection (SE-399 F1+F2)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:35:13Z",
+         "completed_at": "2026-12-03T06:35:14Z"
+        },
+        {
+         "name": "Trace tamper scan (SE-470 S2)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:35:14Z",
+         "completed_at": "2026-12-03T06:35:16Z"
+        },
+        {
+         "name": "Approval receipts by PR merge (SE-488 S1)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:35:16Z",
+         "completed_at": "2026-12-03T06:35:23Z"
+        },
+        {
+         "name": "Night policy grant (SE-512 S1)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:35:23Z",
+         "completed_at": "2026-12-03T06:35:41Z"
+        },
+        {
+         "name": "Gate guards parity (SE-453 S2)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:35:41Z",
+         "completed_at": "2026-12-03T06:37:30Z"
+        },
+        {
+         "name": "Recall trazado (SE-515 S1)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:37:30Z",
+         "completed_at": "2026-12-03T06:38:12Z"
+        },
+        {
+         "name": "Cola de fusi\u00f3n y modo cola de merge-sprint (SE-433)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:38:12Z",
+         "completed_at": "2026-12-03T06:39:55Z"
+        },
+        {
+         "name": "Generate BATS dependency map",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:39:55Z",
+         "completed_at": "2026-12-03T06:39:58Z"
+        },
+        {
+         "name": "Select BATS tests based on changes",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:39:58Z",
+         "completed_at": "2026-12-03T06:39:58Z"
+        },
+        {
+         "name": "Run selected BATS tests (dynamic)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:39:58Z",
+         "completed_at": "2026-12-03T06:40:43Z"
+        },
+        {
+         "name": "Run full BATS test suite (fallback)",
+         "conclusion": "skipped",
+         "started_at": "2026-12-03T06:40:43Z",
+         "completed_at": "2026-12-03T06:40:43Z"
+        },
+        {
+         "name": "Run test quality audit",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:40:43Z",
+         "completed_at": "2026-12-03T06:40:44Z"
+        },
+        {
+         "name": "Gate: Test Quality (SPEC-055 \u2014 all tests >= 80)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:40:44Z",
+         "completed_at": "2026-12-03T06:41:59Z"
+        },
+        {
+         "name": "Upload SPEC-200 telemetry (quality-gate-history.jsonl)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:41:59Z",
+         "completed_at": "2026-12-03T06:42:00Z"
+        },
+        {
+         "name": "Run coverage report",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:42:00Z",
+         "completed_at": "2026-12-03T06:42:06Z"
+        },
+        {
+         "name": "Run security scan",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:42:06Z",
+         "completed_at": "2026-12-03T06:42:10Z"
+        },
+        {
+         "name": "Run vulnerability scan",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:42:10Z",
+         "completed_at": "2026-12-03T06:42:20Z"
+        },
+        {
+         "name": "Run extended CI checks",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:42:20Z",
+         "completed_at": "2026-12-03T06:43:22Z"
+        },
+        {
+         "name": "Post Set up Bun (dual-cli parity)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:43:22Z",
+         "completed_at": "2026-12-03T06:43:22Z"
+        },
+        {
+         "name": "Post Setup Node.js",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:43:22Z",
+         "completed_at": "2026-12-03T06:43:22Z"
+        },
+        {
+         "name": "Post Checkout",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:43:22Z",
+         "completed_at": "2026-12-03T06:43:23Z"
+        },
+        {
+         "name": "Complete job",
+         "conclusion": "success",
+         "started_at": "2026-12-03T06:43:23Z",
+         "completed_at": "2026-12-03T06:43:23Z"
+        }
+       ]
+      },
+      {
+       "name": "Eval Lint",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:22:23Z"
+      },
+      {
+       "name": "Incident RCA Eval (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:22:20Z"
+      },
+      {
+       "name": "Vault Graph (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:22:17Z"
+      },
+      {
+       "name": "Agent Plugins Compliance (SE-333)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:22:24Z"
+      },
+      {
+       "name": "Agent Sync Check",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:22:19Z"
+      },
+      {
+       "name": "SaviaVaults (tsc, eslint, vitest)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:23:58Z"
+      },
+      {
+       "name": "Standards Compliance Gate",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:22:37Z"
+      },
+      {
+       "name": "Dependency Audit (SE-258 Slice 5)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T06:22:09Z",
+       "completed_at": "2026-12-03T06:22:27Z"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 1776,
+   "mergedAt": "2026-12-03T00:50:30Z",
+   "runs": [
+    {
+     "id": 47004012432,
+     "name": "CI",
+     "conclusion": "success",
+     "head_sha": "59487703978f55b034b6521693a99fd600b9143d",
+     "run_attempt": 1,
+     "run_started_at": "2026-12-03T00:31:42Z",
+     "updated_at": "2026-12-03T00:49:58Z",
+     "jobs": [
+      {
+       "name": "Incident RCA Eval (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:31:45Z",
+       "completed_at": "2026-12-03T00:31:54Z"
+      },
+      {
+       "name": "Scope Creep (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:31:45Z",
+       "completed_at": "2026-12-03T00:31:55Z"
+      },
+      {
+       "name": "BATS Hook Tests",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:31:52Z",
+       "completed_at": "2026-12-03T00:49:57Z",
+       "steps": [
+        {
+         "name": "Set up job",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:31:52Z",
+         "completed_at": "2026-12-03T00:31:53Z"
+        },
+        {
+         "name": "Checkout",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:31:53Z",
+         "completed_at": "2026-12-03T00:31:58Z"
+        },
+        {
+         "name": "Setup Node.js",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:31:58Z",
+         "completed_at": "2026-12-03T00:31:59Z"
+        },
+        {
+         "name": "Install BATS and dependencies",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:31:59Z",
+         "completed_at": "2026-12-03T00:32:04Z"
+        },
+        {
+         "name": "Generate derived artifacts (SE-501)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:32:04Z",
+         "completed_at": "2026-12-03T00:32:07Z"
+        },
+        {
+         "name": "Derived generation verified (SE-501)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:32:07Z",
+         "completed_at": "2026-12-03T00:32:19Z"
+        },
+        {
+         "name": "Upload regenerated SAM",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:32:19Z",
+         "completed_at": "2026-12-03T00:32:20Z"
+        },
+        {
+         "name": "Set up Bun (dual-cli parity)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:32:20Z",
+         "completed_at": "2026-12-03T00:32:21Z"
+        },
+        {
+         "name": "Run dual-cli contract tests",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:32:21Z",
+         "completed_at": "2026-12-03T00:33:46Z"
+        },
+        {
+         "name": "Dome guard parity (SE-436 S5)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:33:46Z",
+         "completed_at": "2026-12-03T00:35:33Z"
+        },
+        {
+         "name": "MCP effect guard parity (SE-508)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:35:33Z",
+         "completed_at": "2026-12-03T00:35:59Z"
+        },
+        {
+         "name": "Agent permission levels gate",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:35:59Z",
+         "completed_at": "2026-12-03T00:36:09Z"
+        },
+        {
+         "name": "Generated artifacts fresh",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:36:09Z",
+         "completed_at": "2026-12-03T00:36:18Z"
+        },
+        {
+         "name": "Plano de control (SE-498)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:36:18Z",
+         "completed_at": "2026-12-03T00:38:01Z"
+        },
+        {
+         "name": "Tests de frescura de artefactos (validate-ci-local)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:38:01Z",
+         "completed_at": "2026-12-03T00:41:36Z"
+        },
+        {
+         "name": "Compliance pre-commit y runner (#1413)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:41:36Z",
+         "completed_at": "2026-12-03T00:41:43Z"
+        },
+        {
+         "name": "Corpus de \u00f3rdenes leg\u00edtimas (SE-510)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:41:43Z",
+         "completed_at": "2026-12-03T00:42:28Z"
+        },
+        {
+         "name": "Clon limpio neutral (SE-487)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:42:28Z",
+         "completed_at": "2026-12-03T00:42:34Z"
+        },
+        {
+         "name": "Installer contracts, planner and detection (SE-399 F1+F2)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:42:34Z",
+         "completed_at": "2026-12-03T00:42:35Z"
+        },
+        {
+         "name": "Trace tamper scan (SE-470 S2)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:42:35Z",
+         "completed_at": "2026-12-03T00:42:36Z"
+        },
+        {
+         "name": "Approval receipts by PR merge (SE-488 S1)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:42:36Z",
+         "completed_at": "2026-12-03T00:42:43Z"
+        },
+        {
+         "name": "Night policy grant (SE-512 S1)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:42:43Z",
+         "completed_at": "2026-12-03T00:42:58Z"
+        },
+        {
+         "name": "Gate guards parity (SE-453 S2)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:42:58Z",
+         "completed_at": "2026-12-03T00:44:25Z"
+        },
+        {
+         "name": "Recall trazado (SE-515 S1)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:44:25Z",
+         "completed_at": "2026-12-03T00:45:04Z"
+        },
+        {
+         "name": "Cola de fusi\u00f3n y modo cola de merge-sprint (SE-433)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:45:04Z",
+         "completed_at": "2026-12-03T00:46:27Z"
+        },
+        {
+         "name": "Generate BATS dependency map",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:46:27Z",
+         "completed_at": "2026-12-03T00:46:29Z"
+        },
+        {
+         "name": "Select BATS tests based on changes",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:46:29Z",
+         "completed_at": "2026-12-03T00:46:31Z"
+        },
+        {
+         "name": "Run selected BATS tests (dynamic)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:46:31Z",
+         "completed_at": "2026-12-03T00:47:32Z"
+        },
+        {
+         "name": "Run full BATS test suite (fallback)",
+         "conclusion": "skipped",
+         "started_at": "2026-12-03T00:47:32Z",
+         "completed_at": "2026-12-03T00:47:32Z"
+        },
+        {
+         "name": "Run test quality audit",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:47:32Z",
+         "completed_at": "2026-12-03T00:47:33Z"
+        },
+        {
+         "name": "Gate: Test Quality (SPEC-055 \u2014 all tests >= 80)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:47:33Z",
+         "completed_at": "2026-12-03T00:48:38Z"
+        },
+        {
+         "name": "Upload SPEC-200 telemetry (quality-gate-history.jsonl)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:48:38Z",
+         "completed_at": "2026-12-03T00:48:39Z"
+        },
+        {
+         "name": "Run coverage report",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:48:39Z",
+         "completed_at": "2026-12-03T00:48:44Z"
+        },
+        {
+         "name": "Run security scan",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:48:44Z",
+         "completed_at": "2026-12-03T00:48:48Z"
+        },
+        {
+         "name": "Run vulnerability scan",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:48:48Z",
+         "completed_at": "2026-12-03T00:48:57Z"
+        },
+        {
+         "name": "Run extended CI checks",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:48:57Z",
+         "completed_at": "2026-12-03T00:49:55Z"
+        },
+        {
+         "name": "Post Set up Bun (dual-cli parity)",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:49:55Z",
+         "completed_at": "2026-12-03T00:49:55Z"
+        },
+        {
+         "name": "Post Setup Node.js",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:49:55Z",
+         "completed_at": "2026-12-03T00:49:55Z"
+        },
+        {
+         "name": "Post Checkout",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:49:55Z",
+         "completed_at": "2026-12-03T00:49:55Z"
+        },
+        {
+         "name": "Complete job",
+         "conclusion": "success",
+         "started_at": "2026-12-03T00:49:55Z",
+         "completed_at": "2026-12-03T00:49:56Z"
+        }
+       ]
+      },
+      {
+       "name": "Standards Compliance Gate",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:31:45Z",
+       "completed_at": "2026-12-03T00:32:13Z"
+      },
+      {
+       "name": "Eval Lint",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:31:45Z",
+       "completed_at": "2026-12-03T00:32:00Z"
+      },
+      {
+       "name": "Validate workspace",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:31:51Z",
+       "completed_at": "2026-12-03T00:32:31Z"
+      },
+      {
+       "name": "Agent Sync Check",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:31:45Z",
+       "completed_at": "2026-12-03T00:31:53Z"
+      },
+      {
+       "name": "SaviaVaults (tsc, eslint, vitest)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:31:56Z",
+       "completed_at": "2026-12-03T00:34:05Z"
+      },
+      {
+       "name": "Agent Plugins Compliance (SE-333)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:31:54Z",
+       "completed_at": "2026-12-03T00:32:10Z"
+      },
+      {
+       "name": "Hook Latency Gate",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:31:45Z",
+       "completed_at": "2026-12-03T00:32:07Z"
+      },
+      {
+       "name": "Blast-radius (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:31:45Z",
+       "completed_at": "2026-12-03T00:31:59Z"
+      },
+      {
+       "name": "Dependency Audit (SE-258 Slice 5)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:31:45Z",
+       "completed_at": "2026-12-03T00:32:01Z"
+      },
+      {
+       "name": "Lint Markdown",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:31:57Z",
+       "completed_at": "2026-12-03T00:37:42Z"
+      },
+      {
+       "name": "Vault Graph (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-03T00:32:00Z",
+       "completed_at": "2026-12-03T00:32:08Z"
+      }
+     ]
+    },
+    {
+     "id": 46865373899,
+     "name": "CI",
+     "conclusion": "success",
+     "head_sha": "77f573b1e524624fbfe6dc148efcfe9ca42f4ec5",
+     "run_attempt": 1,
+     "run_started_at": "2026-12-02T10:51:22Z",
+     "updated_at": "2026-12-02T11:10:48Z",
+     "jobs": [
+      {
+       "name": "Validate workspace",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:25Z",
+       "completed_at": "2026-12-02T10:52:09Z"
+      },
+      {
+       "name": "Incident RCA Eval (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:25Z",
+       "completed_at": "2026-12-02T10:51:35Z"
+      },
+      {
+       "name": "Scope Creep (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:25Z",
+       "completed_at": "2026-12-02T10:51:41Z"
+      },
+      {
+       "name": "Blast-radius (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:24Z",
+       "completed_at": "2026-12-02T10:51:37Z"
+      },
+      {
+       "name": "Vault Graph (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:24Z",
+       "completed_at": "2026-12-02T10:51:31Z"
+      },
+      {
+       "name": "Eval Lint",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:24Z",
+       "completed_at": "2026-12-02T10:51:41Z"
+      },
+      {
+       "name": "Dependency Audit (SE-258 Slice 5)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:24Z",
+       "completed_at": "2026-12-02T10:51:40Z"
+      },
+      {
+       "name": "Agent Plugins Compliance (SE-333)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:24Z",
+       "completed_at": "2026-12-02T10:51:38Z"
+      },
+      {
+       "name": "Agent Sync Check",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:24Z",
+       "completed_at": "2026-12-02T10:51:31Z"
+      },
+      {
+       "name": "BATS Hook Tests",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:29Z",
+       "completed_at": "2026-12-02T11:10:47Z",
+       "steps": [
+        {
+         "name": "Set up job",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:51:30Z",
+         "completed_at": "2026-12-02T10:51:32Z"
+        },
+        {
+         "name": "Checkout",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:51:32Z",
+         "completed_at": "2026-12-02T10:51:38Z"
+        },
+        {
+         "name": "Setup Node.js",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:51:38Z",
+         "completed_at": "2026-12-02T10:51:38Z"
+        },
+        {
+         "name": "Install BATS and dependencies",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:51:38Z",
+         "completed_at": "2026-12-02T10:51:51Z"
+        },
+        {
+         "name": "Generate derived artifacts (SE-501)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:51:51Z",
+         "completed_at": "2026-12-02T10:51:54Z"
+        },
+        {
+         "name": "Derived generation verified (SE-501)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:51:54Z",
+         "completed_at": "2026-12-02T10:52:05Z"
+        },
+        {
+         "name": "Upload regenerated SAM",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:52:05Z",
+         "completed_at": "2026-12-02T10:52:07Z"
+        },
+        {
+         "name": "Set up Bun (dual-cli parity)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:52:07Z",
+         "completed_at": "2026-12-02T10:52:09Z"
+        },
+        {
+         "name": "Run dual-cli contract tests",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:52:09Z",
+         "completed_at": "2026-12-02T10:53:34Z"
+        },
+        {
+         "name": "Dome guard parity (SE-436 S5)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:53:34Z",
+         "completed_at": "2026-12-02T10:55:39Z"
+        },
+        {
+         "name": "MCP effect guard parity (SE-508)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:55:39Z",
+         "completed_at": "2026-12-02T10:56:06Z"
+        },
+        {
+         "name": "Agent permission levels gate",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:56:06Z",
+         "completed_at": "2026-12-02T10:56:18Z"
+        },
+        {
+         "name": "Generated artifacts fresh",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:56:18Z",
+         "completed_at": "2026-12-02T10:56:26Z"
+        },
+        {
+         "name": "Plano de control (SE-498)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:56:26Z",
+         "completed_at": "2026-12-02T10:58:20Z"
+        },
+        {
+         "name": "Tests de frescura de artefactos (validate-ci-local)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T10:58:20Z",
+         "completed_at": "2026-12-02T11:02:17Z"
+        },
+        {
+         "name": "Compliance pre-commit y runner (#1413)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:02:17Z",
+         "completed_at": "2026-12-02T11:02:25Z"
+        },
+        {
+         "name": "Corpus de \u00f3rdenes leg\u00edtimas (SE-510)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:02:25Z",
+         "completed_at": "2026-12-02T11:03:10Z"
+        },
+        {
+         "name": "Clon limpio neutral (SE-487)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:03:10Z",
+         "completed_at": "2026-12-02T11:03:17Z"
+        },
+        {
+         "name": "Installer contracts, planner and detection (SE-399 F1+F2)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:03:17Z",
+         "completed_at": "2026-12-02T11:03:18Z"
+        },
+        {
+         "name": "Trace tamper scan (SE-470 S2)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:03:18Z",
+         "completed_at": "2026-12-02T11:03:19Z"
+        },
+        {
+         "name": "Approval receipts by PR merge (SE-488 S1)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:03:19Z",
+         "completed_at": "2026-12-02T11:03:26Z"
+        },
+        {
+         "name": "Night policy grant (SE-512 S1)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:03:26Z",
+         "completed_at": "2026-12-02T11:03:41Z"
+        },
+        {
+         "name": "Gate guards parity (SE-453 S2)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:03:41Z",
+         "completed_at": "2026-12-02T11:05:16Z"
+        },
+        {
+         "name": "Recall trazado (SE-515 S1)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:05:16Z",
+         "completed_at": "2026-12-02T11:05:56Z"
+        },
+        {
+         "name": "Cola de fusi\u00f3n y modo cola de merge-sprint (SE-433)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:05:56Z",
+         "completed_at": "2026-12-02T11:07:29Z"
+        },
+        {
+         "name": "Generate BATS dependency map",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:07:29Z",
+         "completed_at": "2026-12-02T11:07:31Z"
+        },
+        {
+         "name": "Select BATS tests based on changes",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:07:31Z",
+         "completed_at": "2026-12-02T11:07:34Z"
+        },
+        {
+         "name": "Run selected BATS tests (dynamic)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:07:34Z",
+         "completed_at": "2026-12-02T11:08:34Z"
+        },
+        {
+         "name": "Run full BATS test suite (fallback)",
+         "conclusion": "skipped",
+         "started_at": "2026-12-02T11:08:34Z",
+         "completed_at": "2026-12-02T11:08:34Z"
+        },
+        {
+         "name": "Run test quality audit",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:08:34Z",
+         "completed_at": "2026-12-02T11:08:34Z"
+        },
+        {
+         "name": "Gate: Test Quality (SPEC-055 \u2014 all tests >= 80)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:08:34Z",
+         "completed_at": "2026-12-02T11:09:38Z"
+        },
+        {
+         "name": "Upload SPEC-200 telemetry (quality-gate-history.jsonl)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:09:38Z",
+         "completed_at": "2026-12-02T11:09:39Z"
+        },
+        {
+         "name": "Run coverage report",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:09:39Z",
+         "completed_at": "2026-12-02T11:09:44Z"
+        },
+        {
+         "name": "Run security scan",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:09:44Z",
+         "completed_at": "2026-12-02T11:09:47Z"
+        },
+        {
+         "name": "Run vulnerability scan",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:09:47Z",
+         "completed_at": "2026-12-02T11:09:56Z"
+        },
+        {
+         "name": "Run extended CI checks",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:09:56Z",
+         "completed_at": "2026-12-02T11:10:44Z"
+        },
+        {
+         "name": "Post Set up Bun (dual-cli parity)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:10:44Z",
+         "completed_at": "2026-12-02T11:10:45Z"
+        },
+        {
+         "name": "Post Setup Node.js",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:10:45Z",
+         "completed_at": "2026-12-02T11:10:45Z"
+        },
+        {
+         "name": "Post Checkout",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:10:45Z",
+         "completed_at": "2026-12-02T11:10:45Z"
+        },
+        {
+         "name": "Complete job",
+         "conclusion": "success",
+         "started_at": "2026-12-02T11:10:45Z",
+         "completed_at": "2026-12-02T11:10:45Z"
+        }
+       ]
+      },
+      {
+       "name": "Hook Latency Gate",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:24Z",
+       "completed_at": "2026-12-02T10:51:50Z"
+      },
+      {
+       "name": "Lint Markdown",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:25Z",
+       "completed_at": "2026-12-02T10:57:12Z"
+      },
+      {
+       "name": "Standards Compliance Gate",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:25Z",
+       "completed_at": "2026-12-02T10:51:52Z"
+      },
+      {
+       "name": "SaviaVaults (tsc, eslint, vitest)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T10:51:30Z",
+       "completed_at": "2026-12-02T10:53:39Z"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "number": 1744,
+   "mergedAt": "2026-12-02T14:08:04Z",
+   "runs": [
+    {
+     "id": 46895134070,
+     "name": "CI",
+     "conclusion": "success",
+     "head_sha": "a76778625c0a64f32eb2c9470dc3945028517dbf",
+     "run_attempt": 1,
+     "run_started_at": "2026-12-02T13:46:40Z",
+     "updated_at": "2026-12-02T14:07:47Z",
+     "jobs": [
+      {
+       "name": "Lint Markdown",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:43Z",
+       "completed_at": "2026-12-02T13:51:38Z"
+      },
+      {
+       "name": "Incident RCA Eval (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:43Z",
+       "completed_at": "2026-12-02T13:46:54Z"
+      },
+      {
+       "name": "Agent Plugins Compliance (SE-333)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:43Z",
+       "completed_at": "2026-12-02T13:46:59Z"
+      },
+      {
+       "name": "Vault Graph (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:43Z",
+       "completed_at": "2026-12-02T13:46:49Z"
+      },
+      {
+       "name": "Validate workspace",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:43Z",
+       "completed_at": "2026-12-02T13:47:26Z"
+      },
+      {
+       "name": "Agent Sync Check",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:43Z",
+       "completed_at": "2026-12-02T13:46:54Z"
+      },
+      {
+       "name": "Scope Creep (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:43Z",
+       "completed_at": "2026-12-02T13:46:51Z"
+      },
+      {
+       "name": "Eval Lint",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:43Z",
+       "completed_at": "2026-12-02T13:46:56Z"
+      },
+      {
+       "name": "Blast-radius (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:44Z",
+       "completed_at": "2026-12-02T13:47:01Z"
+      },
+      {
+       "name": "Dependency Audit (SE-258 Slice 5)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:49Z",
+       "completed_at": "2026-12-02T13:47:04Z"
+      },
+      {
+       "name": "Standards Compliance Gate",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:43Z",
+       "completed_at": "2026-12-02T13:47:09Z"
+      },
+      {
+       "name": "Hook Latency Gate",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:43Z",
+       "completed_at": "2026-12-02T13:47:10Z"
+      },
+      {
+       "name": "SaviaVaults (tsc, eslint, vitest)",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:43Z",
+       "completed_at": "2026-12-02T13:48:29Z"
+      },
+      {
+       "name": "BATS Hook Tests",
+       "conclusion": "success",
+       "started_at": "2026-12-02T13:46:54Z",
+       "completed_at": "2026-12-02T14:07:46Z",
+       "steps": [
+        {
+         "name": "Set up job",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:46:55Z",
+         "completed_at": "2026-12-02T13:46:57Z"
+        },
+        {
+         "name": "Checkout",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:46:57Z",
+         "completed_at": "2026-12-02T13:47:05Z"
+        },
+        {
+         "name": "Setup Node.js",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:47:05Z",
+         "completed_at": "2026-12-02T13:47:06Z"
+        },
+        {
+         "name": "Install BATS and dependencies",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:47:06Z",
+         "completed_at": "2026-12-02T13:47:12Z"
+        },
+        {
+         "name": "Generate derived artifacts (SE-501)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:47:12Z",
+         "completed_at": "2026-12-02T13:47:16Z"
+        },
+        {
+         "name": "Derived generation verified (SE-501)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:47:16Z",
+         "completed_at": "2026-12-02T13:47:30Z"
+        },
+        {
+         "name": "Upload regenerated SAM",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:47:30Z",
+         "completed_at": "2026-12-02T13:47:32Z"
+        },
+        {
+         "name": "Set up Bun (dual-cli parity)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:47:32Z",
+         "completed_at": "2026-12-02T13:47:36Z"
+        },
+        {
+         "name": "Run dual-cli contract tests",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:47:36Z",
+         "completed_at": "2026-12-02T13:49:05Z"
+        },
+        {
+         "name": "Dome guard parity (SE-436 S5)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:49:05Z",
+         "completed_at": "2026-12-02T13:51:16Z"
+        },
+        {
+         "name": "MCP effect guard parity (SE-508)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:51:16Z",
+         "completed_at": "2026-12-02T13:51:45Z"
+        },
+        {
+         "name": "Agent permission levels gate",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:51:45Z",
+         "completed_at": "2026-12-02T13:51:58Z"
+        },
+        {
+         "name": "Generated artifacts fresh",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:51:58Z",
+         "completed_at": "2026-12-02T13:52:08Z"
+        },
+        {
+         "name": "Plano de control (SE-498)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:52:08Z",
+         "completed_at": "2026-12-02T13:54:05Z"
+        },
+        {
+         "name": "Tests de frescura de artefactos (validate-ci-local)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:54:05Z",
+         "completed_at": "2026-12-02T13:58:23Z"
+        },
+        {
+         "name": "Compliance pre-commit y runner (#1413)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:58:23Z",
+         "completed_at": "2026-12-02T13:58:32Z"
+        },
+        {
+         "name": "Corpus de \u00f3rdenes leg\u00edtimas (SE-510)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:58:32Z",
+         "completed_at": "2026-12-02T13:59:26Z"
+        },
+        {
+         "name": "Clon limpio neutral (SE-487)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:59:26Z",
+         "completed_at": "2026-12-02T13:59:33Z"
+        },
+        {
+         "name": "Installer contracts, planner and detection (SE-399 F1+F2)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:59:33Z",
+         "completed_at": "2026-12-02T13:59:35Z"
+        },
+        {
+         "name": "Trace tamper scan (SE-470 S2)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:59:35Z",
+         "completed_at": "2026-12-02T13:59:36Z"
+        },
+        {
+         "name": "Approval receipts by PR merge (SE-488 S1)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:59:36Z",
+         "completed_at": "2026-12-02T13:59:43Z"
+        },
+        {
+         "name": "Night policy grant (SE-512 S1)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T13:59:43Z",
+         "completed_at": "2026-12-02T14:00:00Z"
+        },
+        {
+         "name": "Gate guards parity (SE-453 S2)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:00:00Z",
+         "completed_at": "2026-12-02T14:01:44Z"
+        },
+        {
+         "name": "Recall trazado (SE-515 S1)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:01:44Z",
+         "completed_at": "2026-12-02T14:02:25Z"
+        },
+        {
+         "name": "Cola de fusi\u00f3n y modo cola de merge-sprint (SE-433)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:02:25Z",
+         "completed_at": "2026-12-02T14:04:03Z"
+        },
+        {
+         "name": "Generate BATS dependency map",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:04:03Z",
+         "completed_at": "2026-12-02T14:04:05Z"
+        },
+        {
+         "name": "Select BATS tests based on changes",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:04:05Z",
+         "completed_at": "2026-12-02T14:04:05Z"
+        },
+        {
+         "name": "Run selected BATS tests (dynamic)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:04:05Z",
+         "completed_at": "2026-12-02T14:05:13Z"
+        },
+        {
+         "name": "Run full BATS test suite (fallback)",
+         "conclusion": "skipped",
+         "started_at": "2026-12-02T14:05:13Z",
+         "completed_at": "2026-12-02T14:05:13Z"
+        },
+        {
+         "name": "Run test quality audit",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:05:13Z",
+         "completed_at": "2026-12-02T14:05:14Z"
+        },
+        {
+         "name": "Gate: Test Quality (SPEC-055 \u2014 all tests >= 80)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:05:14Z",
+         "completed_at": "2026-12-02T14:06:21Z"
+        },
+        {
+         "name": "Upload SPEC-200 telemetry (quality-gate-history.jsonl)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:06:21Z",
+         "completed_at": "2026-12-02T14:06:23Z"
+        },
+        {
+         "name": "Run coverage report",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:06:23Z",
+         "completed_at": "2026-12-02T14:06:29Z"
+        },
+        {
+         "name": "Run security scan",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:06:29Z",
+         "completed_at": "2026-12-02T14:06:33Z"
+        },
+        {
+         "name": "Run vulnerability scan",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:06:33Z",
+         "completed_at": "2026-12-02T14:06:43Z"
+        },
+        {
+         "name": "Run extended CI checks",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:06:43Z",
+         "completed_at": "2026-12-02T14:07:41Z"
+        },
+        {
+         "name": "Post Set up Bun (dual-cli parity)",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:07:41Z",
+         "completed_at": "2026-12-02T14:07:41Z"
+        },
+        {
+         "name": "Post Setup Node.js",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:07:41Z",
+         "completed_at": "2026-12-02T14:07:41Z"
+        },
+        {
+         "name": "Post Checkout",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:07:41Z",
+         "completed_at": "2026-12-02T14:07:41Z"
+        },
+        {
+         "name": "Complete job",
+         "conclusion": "success",
+         "started_at": "2026-12-02T14:07:41Z",
+         "completed_at": "2026-12-02T14:07:41Z"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": 46324926337,
+     "name": "CI",
+     "conclusion": "failure",
+     "head_sha": "b2f24df3bf34067107cedfe6d93649756f411ea4",
+     "run_attempt": 1,
+     "run_started_at": "2026-11-29T23:44:20Z",
+     "updated_at": "2026-11-29T23:53:28Z",
+     "jobs": [
+      {
+       "name": "Validate workspace",
+       "conclusion": "success",
+       "started_at": "2026-11-29T23:44:23Z",
+       "completed_at": "2026-11-29T23:45:06Z"
+      },
+      {
+       "name": "Dependency Audit (SE-258 Slice 5)",
+       "conclusion": "success",
+       "started_at": "2026-11-29T23:44:22Z",
+       "completed_at": "2026-11-29T23:44:38Z"
+      },
+      {
+       "name": "Agent Sync Check",
+       "conclusion": "success",
+       "started_at": "2026-11-29T23:44:23Z",
+       "completed_at": "2026-11-29T23:44:32Z"
+      },
+      {
+       "name": "Scope Creep (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-11-29T23:44:23Z",
+       "completed_at": "2026-11-29T23:44:35Z"
+      },
+      {
+       "name": "Eval Lint",
+       "conclusion": "success",
+       "started_at": "2026-11-29T23:44:34Z",
+       "completed_at": "2026-11-29T23:44:50Z"
+      },
+      {
+       "name": "Agent Plugins Compliance (SE-333)",
+       "conclusion": "success",
+       "started_at": "2026-11-29T23:44:27Z",
+       "completed_at": "2026-11-29T23:44:43Z"
+      },
+      {
+       "name": "Standards Compliance Gate",
+       "conclusion": "success",
+       "started_at": "2026-11-29T23:44:23Z",
+       "completed_at": "2026-11-29T23:44:46Z"
+      },
+      {
+       "name": "Incident RCA Eval (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-11-29T23:44:23Z",
+       "completed_at": "2026-11-29T23:44:37Z"
+      },
+      {
+       "name": "Blast-radius (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-11-29T23:44:38Z",
+       "completed_at": "2026-11-29T23:44:46Z"
+      },
+      {
+       "name": "BATS Hook Tests",
+       "conclusion": "failure",
+       "started_at": "2026-11-29T23:44:23Z",
+       "completed_at": "2026-11-29T23:50:57Z",
+       "steps": [
+        {
+         "name": "Set up job",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:44:24Z",
+         "completed_at": "2026-11-29T23:44:25Z"
+        },
+        {
+         "name": "Checkout",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:44:25Z",
+         "completed_at": "2026-11-29T23:44:29Z"
+        },
+        {
+         "name": "Setup Node.js",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:44:29Z",
+         "completed_at": "2026-11-29T23:44:30Z"
+        },
+        {
+         "name": "Install BATS and dependencies",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:44:30Z",
+         "completed_at": "2026-11-29T23:44:35Z"
+        },
+        {
+         "name": "Generate derived artifacts (SE-501)",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:44:35Z",
+         "completed_at": "2026-11-29T23:44:39Z"
+        },
+        {
+         "name": "Derived generation verified (SE-501)",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:44:39Z",
+         "completed_at": "2026-11-29T23:44:51Z"
+        },
+        {
+         "name": "Upload regenerated SAM",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:44:51Z",
+         "completed_at": "2026-11-29T23:44:53Z"
+        },
+        {
+         "name": "Set up Bun (dual-cli parity)",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:44:53Z",
+         "completed_at": "2026-11-29T23:44:55Z"
+        },
+        {
+         "name": "Run dual-cli contract tests",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:44:55Z",
+         "completed_at": "2026-11-29T23:46:22Z"
+        },
+        {
+         "name": "Dome guard parity (SE-436 S5)",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:46:22Z",
+         "completed_at": "2026-11-29T23:48:13Z"
+        },
+        {
+         "name": "MCP effect guard parity (SE-508)",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:48:13Z",
+         "completed_at": "2026-11-29T23:48:43Z"
+        },
+        {
+         "name": "Agent permission levels gate",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:48:43Z",
+         "completed_at": "2026-11-29T23:48:53Z"
+        },
+        {
+         "name": "Generated artifacts fresh",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:48:53Z",
+         "completed_at": "2026-11-29T23:49:02Z"
+        },
+        {
+         "name": "Plano de control (SE-498)",
+         "conclusion": "failure",
+         "started_at": "2026-11-29T23:49:02Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Tests de frescura de artefactos (validate-ci-local)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Compliance pre-commit y runner (#1413)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Corpus de \u00f3rdenes leg\u00edtimas (SE-510)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Clon limpio neutral (SE-487)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Installer contracts, planner and detection (SE-399 F1+F2)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Trace tamper scan (SE-470 S2)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Approval receipts by PR merge (SE-488 S1)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Night policy grant (SE-512 S1)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Gate guards parity (SE-453 S2)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Recall trazado (SE-515 S1)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Cola de fusi\u00f3n y modo cola de merge-sprint (SE-433)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Generate BATS dependency map",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Select BATS tests based on changes",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Run selected BATS tests (dynamic)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Run full BATS test suite (fallback)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Run test quality audit",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Gate: Test Quality (SPEC-055 \u2014 all tests >= 80)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:53Z"
+        },
+        {
+         "name": "Upload SPEC-200 telemetry (quality-gate-history.jsonl)",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:50:53Z",
+         "completed_at": "2026-11-29T23:50:54Z"
+        },
+        {
+         "name": "Run coverage report",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:54Z",
+         "completed_at": "2026-11-29T23:50:54Z"
+        },
+        {
+         "name": "Run security scan",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:54Z",
+         "completed_at": "2026-11-29T23:50:54Z"
+        },
+        {
+         "name": "Run vulnerability scan",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:54Z",
+         "completed_at": "2026-11-29T23:50:54Z"
+        },
+        {
+         "name": "Run extended CI checks",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:54Z",
+         "completed_at": "2026-11-29T23:50:54Z"
+        },
+        {
+         "name": "Post Set up Bun (dual-cli parity)",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:54Z",
+         "completed_at": "2026-11-29T23:50:54Z"
+        },
+        {
+         "name": "Post Setup Node.js",
+         "conclusion": "skipped",
+         "started_at": "2026-11-29T23:50:54Z",
+         "completed_at": "2026-11-29T23:50:54Z"
+        },
+        {
+         "name": "Post Checkout",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:50:54Z",
+         "completed_at": "2026-11-29T23:50:54Z"
+        },
+        {
+         "name": "Complete job",
+         "conclusion": "success",
+         "started_at": "2026-11-29T23:50:54Z",
+         "completed_at": "2026-11-29T23:50:54Z"
+        }
+       ]
+      },
+      {
+       "name": "Hook Latency Gate",
+       "conclusion": "success",
+       "started_at": "2026-11-29T23:44:28Z",
+       "completed_at": "2026-11-29T23:44:54Z"
+      },
+      {
+       "name": "SaviaVaults (tsc, eslint, vitest)",
+       "conclusion": "success",
+       "started_at": "2026-11-29T23:44:37Z",
+       "completed_at": "2026-11-29T23:46:39Z"
+      },
+      {
+       "name": "Vault Graph (report-only)",
+       "conclusion": "success",
+       "started_at": "2026-11-29T23:44:39Z",
+       "completed_at": "2026-11-29T23:44:45Z"
+      },
+      {
+       "name": "Lint Markdown",
+       "conclusion": "success",
+       "started_at": "2026-11-29T23:44:39Z",
+       "completed_at": "2026-11-29T23:53:27Z"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

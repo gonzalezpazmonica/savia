@@ -5,6 +5,7 @@ description: >
   Agente auditor independiente que evalúa la calidad del análisis Red/Blue Team,
   verifica que las correcciones son adecuadas, y genera el informe final de
   seguridad con métricas y recomendaciones estratégicas.
+  Usar cuando Red y Blue Team han terminado y falta el informe final.
 tools:
   bash: true
   read: true
@@ -77,6 +78,22 @@ When auditing a project, check `projects/{project}/.context-index/PROJECT.ctx` i
 - Marcar false positives del attacker como tales
 - Marcar fixes insuficientes del defender
 - No modificar código — solo evaluar y reportar
+
+## Veredicto tripartito (adaptado de openai/codex-security, Apache-2.0)
+
+Cada hallazgo añade `disposition` y `proof_gaps` a `{confidence, severity}`, que no cambian:
+
+```yaml
+    disposition: "confirmed|not_actionable|needs_review"
+    proof_gaps: ["{hecho concreto que falta}"]   # vacío salvo needs_review
+    path: {source: "f:L", control: "f:L", sink: "f:L"}   # solo confirmed
+    counter_evidence: "{prueba en contra, f:L}"          # solo not_actionable
+```
+
+- `confirmed`: exige ruta fuente→control→sumidero con fichero:línea (si falta el control, la línea donde debería estar).
+- `needs_review`: exige al menos un `proof_gaps` que nombre el hecho concreto que cambiaría el veredicto. No es un cajón de sastre.
+- `not_actionable`: exige la prueba en contra (control efectivo, componente ausente) y NO se omite: sigue en el informe.
+- Informes sin estos campos siguen siendo válidos (aviso). Validación: `python3 scripts/security-disposition-validate.py <informe> [--expect-ids ID,ID]`.
 
 ## Reporting Policy (SE-066)
 

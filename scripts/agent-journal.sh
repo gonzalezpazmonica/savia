@@ -44,18 +44,27 @@ case "$ACTION" in
     [[ -z "$ACTOR" || -z "$EVT" ]] && { echo "ERROR: --actor and --action required" >&2; exit 2; }
     mkdir -p "$(dirname "$JOURNAL_FILE")"
     TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    python3 -c "
+    # L2: programa constante; los datos llegan por argv y nunca forman parte
+    # del texto del programa. Un --meta que no es JSON falla cerrado sin escribir.
+    LINE=$(python3 -I -c '
 import json, sys
+ts, actor, action, target, result, meta = sys.argv[1:7]
+try:
+    meta_obj = json.loads(meta)
+except ValueError as exc:
+    sys.stderr.write("ERROR: --meta no es JSON valido: %s\n" % exc)
+    sys.exit(2)
 entry = {
-  'ts': '$TS',
-  'actor': '$ACTOR',
-  'action': '$EVT',
-  'target': '$TARGET',
-  'result': '$RESULT',
-  'meta': json.loads('''$META''')
+  "ts": ts,
+  "actor": actor,
+  "action": action,
+  "target": target,
+  "result": result,
+  "meta": meta_obj,
 }
 print(json.dumps(entry, ensure_ascii=False))
-" >> "$JOURNAL_FILE"
+' "$TS" "$ACTOR" "$EVT" "$TARGET" "$RESULT" "$META") || exit 2
+    printf '%s\n' "$LINE" >> "$JOURNAL_FILE"
     echo "LOGGED $EVT → $JOURNAL_FILE"
     ;;
   tail)

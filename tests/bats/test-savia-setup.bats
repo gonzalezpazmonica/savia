@@ -242,18 +242,46 @@ PY
     [ "$(jqf '.mcp | has("otro")' "$SB/opencode.json")" = "false" ]
 }
 
-@test "autonomy: escribe revisora y aviso en pm-config.local y reemplaza el valor anterior" {
+@test "autonomy: revisora en ~/.savia/preferences.yaml, aviso en pm-config.local; reemplaza el valor anterior" {
     echo '{"autonomy":{"autonomous_reviewer":"alguien","research_notify":"canal"}}' > "$SV/a.json"
     run run_setup autonomy --answers "$SV/a.json"
     [ "$status" -eq 0 ]
-    local f="$SB/.claude/rules/pm-config.local.md"
-    grep -qx 'AUTONOMOUS_REVIEWER="alguien"' "$f"
+    local f="$SB/.claude/rules/pm-config.local.md" p="$SV/preferences.yaml"
+    grep -qx 'autonomous_reviewer: "alguien"' "$p"
     grep -qx 'AUTONOMOUS_RESEARCH_NOTIFY="canal"' "$f"
+    ! grep -q '^AUTONOMOUS_REVIEWER' "$f"
     echo '{"autonomy":{"autonomous_reviewer":"otra"}}' > "$SV/b.json"
     run_setup autonomy --answers "$SV/b.json" >/dev/null
-    [ "$(grep -c '^AUTONOMOUS_REVIEWER=' "$f")" = "1" ]
-    grep -qx 'AUTONOMOUS_REVIEWER="otra"' "$f"
+    [ "$(grep -c '^autonomous_reviewer:' "$p")" = "1" ]
+    grep -qx 'autonomous_reviewer: "otra"' "$p"
     grep -qx 'AUTONOMOUS_RESEARCH_NOTIFY="canal"' "$f"
+}
+
+@test "autonomy: una revisora con comillas o saltos de línea no se escribe" {
+    printf '%s' '{"autonomy":{"autonomous_reviewer":"x\"\nautonomous_reviewer: \"@intrusa"}}' > "$SV/a.json"
+    run run_setup autonomy --answers "$SV/a.json"
+    [ "$status" -ne 0 ]
+    ! grep -q 'intrusa' "$SV/preferences.yaml" 2>/dev/null
+}
+
+@test "autonomy: una revisora no válida hace fallar setup y deja preferences.yaml como estaba" {
+    printf 'autonomous_reviewer: "@previa"\n' > "$SV/preferences.yaml"
+    chmod 600 "$SV/preferences.yaml"
+    printf '%s' '{"autonomy":{"autonomous_reviewer":"x\"\nautonomous_reviewer: \"@intrusa"}}' > "$SV/a.json"
+    run run_setup autonomy --answers "$SV/a.json"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"revisora no valida"* ]]
+    [ "$(cat "$SV/preferences.yaml")" = 'autonomous_reviewer: "@previa"' ]
+}
+
+@test "autonomy: si preferences.yaml es un enlace no escribe en su destino y falla" {
+    printf 'destino intacto\n' > "$TMPD/destino"
+    ln -s "$TMPD/destino" "$SV/preferences.yaml"
+    echo '{"autonomy":{"autonomous_reviewer":"@alguien"}}' > "$SV/a.json"
+    run run_setup autonomy --answers "$SV/a.json"
+    [ "$status" -ne 0 ]
+    [ "$(cat "$TMPD/destino")" = "destino intacto" ]
+    [ -L "$SV/preferences.yaml" ]
 }
 
 @test "autonomy: sin revisora ni aviso no crea el fichero" {
@@ -621,11 +649,12 @@ PY
     echo '{"models":{"provider":"deepseek"},"autonomy":{"autonomous_reviewer":"x"}}' > "$SV/a.json"
     run_setup --answers "$SV/a.json" >/dev/null
     unlink "$SV/preferences.yaml"
-    unlink "$SB/.claude/rules/pm-config.local.md"
+    [ ! -f "$SB/.claude/rules/pm-config.local.md" ]
     run run_setup autonomy
     [ "$status" -eq 0 ]
-    [ -f "$SB/.claude/rules/pm-config.local.md" ]
-    [ ! -f "$SV/preferences.yaml" ]
+    # autonomy solo escribe la revisora; el módulo models (provider) no se aplica.
+    grep -qx 'autonomous_reviewer: "x"' "$SV/preferences.yaml"
+    ! grep -q '^provider:' "$SV/preferences.yaml"
 }
 
 @test "remote en vault sin repo previo: si falla 'git remote add' el error no pasa inadvertido" {

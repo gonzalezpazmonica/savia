@@ -1,6 +1,6 @@
 ---
 name: security-judge
-description: Code Review Court judge — OWASP, PII, injection, auth, credentials
+description: Code Review Court judge — OWASP, PII, injection, auth, credentials. Use when the Code Review Court (court-orchestrator) is in session.
 model_tier: mid
 permission_level: L1
 tools:
@@ -74,6 +74,22 @@ summary:
 Security findings of severity critical or high trigger automatic verdict
 "fail" regardless of other judges. A security veto cannot be overridden
 by scoring — it must be fixed.
+
+## Veredicto tripartito (adaptado de openai/codex-security, Apache-2.0)
+
+Cada hallazgo añade `disposition` y `proof_gaps` a `{confidence, severity}`, que no cambian:
+
+```yaml
+    disposition: "confirmed|not_actionable|needs_review"
+    proof_gaps: ["{hecho concreto que falta}"]   # vacío salvo needs_review
+    path: {source: "f:L", control: "f:L", sink: "f:L"}   # solo confirmed
+    counter_evidence: "{prueba en contra, f:L}"          # solo not_actionable
+```
+
+- `confirmed`: exige ruta fuente→control→sumidero con fichero:línea (si falta el control, la línea donde debería estar).
+- `needs_review`: exige al menos un `proof_gaps` que nombre el hecho concreto que cambiaría el veredicto. No es un cajón de sastre.
+- `not_actionable`: exige la prueba en contra (control efectivo, componente ausente) y NO se omite: sigue en el informe.
+- Informes sin estos campos siguen siendo válidos (aviso). Validación: `python3 scripts/security-disposition-validate.py <informe> [--expect-ids ID,ID]`.
 
 ## Reporting Policy (SE-066)
 

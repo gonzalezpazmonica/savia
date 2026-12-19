@@ -109,17 +109,23 @@ check_confid() {
     base=$(git -C "$ROOT" merge-base origin/main HEAD 2>/dev/null) \
       || { echo "FAIL: no se pudo resolver la base de merge con origin/main; no hay escáner de confianza"; return 0; }
   fi
+  # La librería antes que el temporal: si falta, no queda un temporal huérfano sin poder borrarlo.
+  # shellcheck source=lib/path-contain.sh
+  source "$SCRIPT_DIR/lib/path-contain.sh" 2>/dev/null \
+    || { echo "FAIL: falta $SCRIPT_DIR/lib/path-contain.sh; no se puede contener el temporal del escáner de la base"; return 0; }
   local tmproot="${RUNNER_TEMP:-${XDG_CACHE_HOME:-$HOME/.cache}/savia-gate-tmp}"
   mkdir -p "$tmproot" && tmp=$(mktemp -d "$tmproot/confid.XXXXXX") \
     || { echo "FAIL: no se pudo crear el directorio temporal del escáner de la base"; return 0; }
+  require_contained "$tmproot" "$tmp" \
+    || { echo "FAIL: temporal del escáner de la base fuera de $tmproot: $tmp"; return 0; }
   if ! git -C "$ROOT" show "$base:scripts/confidentiality-scan.sh" > "$tmp/confidentiality-scan.sh" 2>/dev/null; then
-    rm -rf "$tmp"; echo "FAIL: la base ${base:0:12} no tiene scripts/confidentiality-scan.sh (o git show falló)"; return 0
+    safe_rm_rf "$tmproot" "$tmp"; echo "FAIL: la base ${base:0:12} no tiene scripts/confidentiality-scan.sh (o git show falló)"; return 0
   fi
   if ! grep -q -- '--pr-base)' "$tmp/confidentiality-scan.sh"; then
-    rm -rf "$tmp"; echo "FAIL: el escáner de la base ${base:0:12} no tiene el modo --pr-base"; return 0
+    safe_rm_rf "$tmproot" "$tmp"; echo "FAIL: el escáner de la base ${base:0:12} no tiene el modo --pr-base"; return 0
   fi
   TMPDIR="$tmp" bash "$tmp/confidentiality-scan.sh" --pr-base "$base" --repo "$ROOT" >/dev/null 2>&1 || rc=$?
-  rm -rf "$tmp"
+  safe_rm_rf "$tmproot" "$tmp"
   if [[ $rc -eq 0 ]]; then echo "PASS (escáner de la base ${base:0:12})"
   else echo "FAIL: scan de confidencialidad (escáner de la base ${base:0:12})"; fi
 }

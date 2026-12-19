@@ -260,9 +260,9 @@ automático por convención.
 # Listar todos los perfiles Claude Code disponibles en el sistema
 bash scripts/profile-discover.sh list
 # OUTPUT:
-# /home/monica/.claude          (active)
-# /home/monica/.claude-work     (inactive)
-# /home/monica/.claude-personal (inactive)
+# ~/.claude          (active)
+# ~/.claude-work     (inactive)
+# ~/.claude-personal (inactive)
 
 # Devuelve la ruta del perfil activo
 bash scripts/profile-discover.sh active

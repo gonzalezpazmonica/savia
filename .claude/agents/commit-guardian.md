@@ -2,9 +2,10 @@
 name: commit-guardian
 permission_level: L4
 description: >
-  Guardian de commits: verifica que todos los cambios staged cumplen las reglas del
-  workspace ANTES de hacer el commit. Invocar SIEMPRE antes de cualquier git commit.
-  Si algo falla, NO hace el commit y delega la corrección al subagente responsable.
+  Guardian de commits: verifica que todos los cambios staged cumplen las reglas
+  del workspace ANTES de hacer el commit. Usar SIEMPRE antes de cualquier git
+  commit. Si algo falla, NO hace el commit y delega la corrección al subagente
+  responsable.
 tools:
   - Bash
   - Read

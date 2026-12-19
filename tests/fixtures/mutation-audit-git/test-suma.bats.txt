@@ -1,0 +1,19 @@
+#!/usr/bin/env bats
+# Suite del repo aislado de tests/test-mutation-audit-git.bats (se copia como tests/test-suma.bats).
+# Vive aquí y no en un heredoc de setup(): bats 1.9 (CI) cuenta como propios los @test que
+# lleva dentro un heredoc y falla con «unknown test name».
+setup() { ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd -P)"; }
+@test "el árbol es su propio repo git" {
+  run git -C "$ROOT" rev-parse --show-toplevel
+  [ "$status" -eq 0 ]
+  [ "$output" = "$ROOT" ]
+}
+@test "el objetivo y el consumidor están versionados" {
+  run git -C "$ROOT" ls-files --error-unmatch scripts/lib/suma.sh scripts/cli.sh
+  [ "$status" -eq 0 ]
+}
+@test "el consumidor suma" {
+  run bash "$ROOT/scripts/cli.sh" 2 3
+  [ "$status" -eq 0 ]
+  [ "$output" = "5" ]
+}

@@ -260,13 +260,36 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/os-detect.sh"
 # --------------------------------------------------------------------------
 # AUTONOMOUS_REVIEWER resolver (autonomous-safety.md)
 #
-# Fallback chain:
-#   1) $SAVIA_AUTONOMOUS_REVIEWER  (explicit env override)
-#   2) .claude/rules/pm-config.local.md  AUTONOMOUS_REVIEWER = "..."
-#   3) ~/.savia/preferences.yaml         autonomous_reviewer: ...
-#   4) git config user.email             (zero-config common case)
-#   5) "@local-user"                     (generic fallback, never blocks)
+# The reviewer is an AUTHORITY identity: it must come from the person, never
+# from the workspace, which any agent can write (.claude/rules/*.local.md, the
+# repo's own git config, a .env…). Only two sources count:
+#   1) $SAVIA_AUTONOMOUS_REVIEWER  (the person's environment)
+#   2) ~/.savia/preferences.yaml   autonomous_reviewer: ...
+#      only if the file and ~/.savia are owned by the user, are not symlinks,
+#      are not writable by group or others, and live outside the workspace.
+#   3) "@local-user"               (sentinel: no reviewer; never an identity)
+# AUTONOMOUS_REVIEWER in .claude/rules/pm-config.local.md and the workspace's
+# git user.email are ignored (with a warning on stderr pointing to the fix).
 # --------------------------------------------------------------------------
+_savia_mode_writable_by_others() {  # $1 path → 0 if group/other can write it
+  local m
+  m="$(stat -c %a -- "$1" 2>/dev/null || stat -f %Lp -- "$1" 2>/dev/null)" || return 0
+  [[ "$m" =~ ^[0-7]+$ ]] || return 0
+  (( (8#$m & 8#022) != 0 ))
+}
+
+_savia_path_inside() {  # $1 path, $2 dir → 0 if the physical path of $1 is under $2
+  local p d
+  p="$(cd -P -- "$(dirname -- "$1")" 2>/dev/null && pwd -P)" || return 0  # unresolvable → treat as inside (fail-closed)
+  [[ -n "$p" ]] || return 0
+  p="$p/$(basename -- "$1")"
+  d="$(cd -P -- "$2" 2>/dev/null && pwd -P)" || return 1
+  [[ -n "$d" ]] || return 1
+  [[ "$p" == "$d" || "$p" == "$d"/* ]]
+}
+
+_savia_reviewer_warn() { echo "savia-env: revisora: $*" >&2; }
+
 savia_autonomous_reviewer() {
   if [[ -n "${SAVIA_AUTONOMOUS_REVIEWER:-}" ]]; then
     printf '%s\n' "$SAVIA_AUTONOMOUS_REVIEWER"
@@ -274,39 +297,42 @@ savia_autonomous_reviewer() {
   fi
 
   local ws; ws="$(_resolve_workspace)"
+  local hint="ponla en ~/.savia/preferences.yaml (autonomous_reviewer: \"@tu-usuario\", chmod 600) o en SAVIA_AUTONOMOUS_REVIEWER"
+
   local local_cfg="$ws/.claude/rules/pm-config.local.md"
-  if [[ -r "$local_cfg" ]]; then
-    local v
-    v="$(grep -E '^\s*AUTONOMOUS_REVIEWER\s*=' "$local_cfg" 2>/dev/null \
-         | head -n1 \
-         | sed -E 's/^[^=]*=\s*"?([^"]*)"?\s*$/\1/' \
-         | tr -d '[:space:]')"
-    if [[ -n "$v" && "$v" != "@local-user" ]]; then
-      printf '%s\n' "$v"
-      return 0
-    fi
+  if [[ -r "$local_cfg" ]] && grep -qE '^\s*AUTONOMOUS_REVIEWER\s*=\s*"?[^"[:space:]]' "$local_cfg" 2>/dev/null \
+     && ! grep -qE '^\s*AUTONOMOUS_REVIEWER\s*=\s*"?@local-user"?\s*$' "$local_cfg" 2>/dev/null; then
+    _savia_reviewer_warn "AUTONOMOUS_REVIEWER en .claude/rules/pm-config.local.md ya no cuenta (el workspace lo puede escribir un agente); $hint"
   fi
 
-  local prefs="$HOME/.savia/preferences.yaml"
-  if [[ -r "$prefs" ]]; then
-    local v
-    v="$(grep -E '^\s*autonomous_reviewer\s*:' "$prefs" 2>/dev/null \
-         | head -n1 \
-         | sed -E 's/^[^:]*:\s*"?([^"]*)"?\s*$/\1/' \
-         | tr -d '[:space:]')"
-    if [[ -n "$v" ]]; then
-      printf '%s\n' "$v"
-      return 0
+  local sdir="$HOME/.savia" prefs="$HOME/.savia/preferences.yaml"
+  if [[ -e "$prefs" || -L "$prefs" ]]; then
+    local why=""
+    if [[ -L "$sdir" || -L "$prefs" ]]; then
+      why="~/.savia o preferences.yaml es un enlace simbólico"
+    elif _savia_path_inside "$prefs" "$ws"; then
+      why="~/.savia está dentro del workspace"
+    elif [[ ! -O "$sdir" || ! -O "$prefs" ]]; then
+      why="~/.savia o preferences.yaml no es tuyo"
+    elif _savia_mode_writable_by_others "$sdir" || _savia_mode_writable_by_others "$prefs"; then
+      why="permisos: ~/.savia o preferences.yaml lo puede escribir el grupo u otros (usa chmod 700 ~/.savia y chmod 600 en el fichero)"
+    elif [[ ! -r "$prefs" ]]; then
+      why="preferences.yaml no se puede leer"
     fi
-  fi
-
-  if command -v git >/dev/null 2>&1; then
-    local email
-    email="$(git -C "$ws" config user.email 2>/dev/null)"
-    if [[ -n "$email" ]]; then
-      # Convert "user.name@example.com" -> "@user-name"
-      printf '@%s\n' "${email%@*}"
-      return 0
+    if [[ -n "$why" ]]; then
+      if grep -qE '^\s*autonomous_reviewer\s*:' "$prefs" 2>/dev/null; then
+        _savia_reviewer_warn "autonomous_reviewer ignorado: $why"
+      fi
+    else
+      local v
+      v="$(grep -E '^\s*autonomous_reviewer\s*:' "$prefs" 2>/dev/null \
+           | head -n1 \
+           | sed -E 's/^[^:]*:\s*"?([^"]*)"?\s*$/\1/' \
+           | tr -d '[:space:]')"
+      if [[ -n "$v" ]]; then
+        printf '%s\n' "$v"
+        return 0
+      fi
     fi
   fi
 

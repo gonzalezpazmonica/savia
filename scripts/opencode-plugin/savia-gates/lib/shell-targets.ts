@@ -5,7 +5,10 @@
 // on gate files were denied already; the same rewrite through `bash` (`> .claude/settings.json`,
 // recursive `rm` of `.claude`, `sed -i`, `git checkout -- .codex`) went through. The text is read, never
 // run. `cd`/`pushd` move the base of the relative paths that follow; `git -C`/`--work-tree` too. Code of
-// other interpreters (`python -c`) is not analysed: that gap is stated, not hidden.
+// other interpreters is denied only for a list of known shapes (`python -c`, `perl -e`, a script from stdin
+// as its own word...). It is not a guarantee: code stuck to its option (`-c'...'`), `-mX`, `<(...)`, and
+// options through the environment (`PERL5OPT`) still pass (review r2 of PR #1782). The full list of known
+// limits is in the header of scripts/dual-cli/shell_targets.py; the closing proposal is SE-549.
 // A text the tokenizer cannot close throws INVALID_EVENT, never "no targets".
 
 import { lstatSync, readdirSync, realpathSync } from "node:fs"
@@ -47,6 +50,110 @@ const GIT_INDEX_ONLY: Record<string, [Set<string>, Set<string>]> = {
 const GIT_BRANCH_VALUED = new Set(["-b", "-B", "--orphan", "-c", "-C"])
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"])
 const SHELL_VALUED = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file"])
+// Interpreters of other languages: code on the command line or on stdin is not shell text, so it cannot be
+// read here. key -> [flag regex that carries code, options with a value, flags that end the options with
+// something harmless, options that run a file or a module].
+type InterpreterSpec = [RegExp | null, Set<string>, Set<string>, Set<string>]
+const INTERPRETERS: Record<string, InterpreterSpec> = {
+  python: [/^-[a-zA-Z]*[ci]$/, new Set(["-W", "-X", "--check-hash-based-pycs"]), new Set(["-V", "--version", "-h", "--help"]), new Set(["-m"])],
+  node: [/^(-[a-zA-Z]*[epi]|--eval|--print|--interactive)$/, new Set(),
+    new Set(["-v", "--version", "-h", "--help", "--check", "-c"]), new Set()],
+  perl: [/^-[a-zA-Z]*[eE]$/, new Set(["-I"]), new Set(["-v", "--version", "-h", "--help"]), new Set()],
+  ruby: [/^-[a-zA-Z]*e$/, new Set(["-I", "-C"]), new Set(["-v", "--version", "-h", "--help", "-c"]), new Set()],
+  php: [/^-[a-zA-Z]*[rRBE]$/, new Set(["-c", "-d", "-z"]), new Set(["-v", "--version", "-h", "--help", "-l", "-m", "-i"]), new Set()],
+  lua: [/^-[a-zA-Z]*[ei]$/, new Set(), new Set(["-v", "-h"]), new Set()],
+  awk: [null, new Set(["-F", "-v", "-f"]), new Set(["--version", "-V", "--help"]), new Set()],
+}
+const INTERPRETER_ALIASES: Record<string, string> = {
+  python2: "python", python3: "python", pypy: "python", pypy3: "python", nodejs: "node", bun: "node", deno: "node",
+  gawk: "awk", mawk: "awk", nawk: "awk",
+}
+// Options whose value is loaded and run: a module name or a path, or it is code (see _LOADERS).
+const LOADERS: Record<string, Set<string>> = {
+  node: new Set(["-r", "--require", "--import", "--loader", "--experimental-loader"]),
+  perl: new Set(["-M", "-m"]), ruby: new Set(["-r"]), lua: new Set(["-l"]),
+}
+const MODULE_LIKE = /^-?[\w@./+-]+(?:::\w+)*(?:=[\w,]+)?$/
+const STDIN_PATH = /^\/(?:dev\/(?:stdin|fd\/.*)|proc\/[^/]+\/fd\/.*)$/s
+const STDIN_MODULES = new Set(["code", "codeop", "pdb", "ipdb", "idlelib", "timeit", "runpy", "IPython"])
+const dynamicName = (w: Word): boolean => w.dynamic && pyBasename(w.text).includes("$")
+
+function interpreterKey(name: string): string | null {
+  if (/^(python|pypy|ruby|perl|php|lua)[0-9.]+$/.test(name)) name = name.replace(/[0-9.]+$/, "")
+  const key = INTERPRETER_ALIASES[name] ?? name
+  return Object.prototype.hasOwnProperty.call(INTERPRETERS, key) ? key : null
+}
+
+// `python3 -c'code'` reaches the analyser as ONE word (`-ccode`): walk the short-option cluster letter by letter.
+const CODE_LETTERS: Record<string, string> = { python: "ci", node: "epi", perl: "eE", ruby: "e", php: "rRBE", lua: "ei" }
+const VALUE_LETTERS: Record<string, string> = { python: "WXm", perl: "IMm", ruby: "ICr", php: "cdz", node: "r", lua: "l" }
+
+function attachedCode(key: string, t: string): boolean {
+  if (t.length < 2 || t[0] !== "-" || t[1] === "-") return false
+  for (const ch of t.slice(1)) {
+    if (/[0-9]/.test(ch)) continue // digits are the option's own argument (`perl -0e`, `ruby -W0e`)
+    if (!/[A-Za-z]/.test(ch) || (VALUE_LETTERS[key] ?? "").includes(ch)) return false
+    if ((CODE_LETTERS[key] ?? "").includes(ch)) return true
+  }
+  return false
+}
+
+/** Fail closed on an interpreter that runs code this text does not hold: inline (`-c`, `-e`), from stdin (`-`,
+ * or no script at all) or an awk program. A script file or module is not analysed. Port of _check_interpreter. */
+function checkInterpreter(key: string, args: Word[]): void {
+  const [codeFlag, valued, harmless, runsFile] = INTERPRETERS[key]
+  const loaders = LOADERS[key] ?? new Set<string>()
+  let k = 0
+  let program = false
+  let quiet = false
+  while (k < args.length) {
+    const t = args[k].text
+    const opt = t.split("=")[0]
+    if (t === "--") {
+      k += 1
+      program = k < args.length
+      if (program && STDIN_PATH.test(args[k].text)) throw new Error("INVALID_EVENT")
+      break
+    }
+    if (t === "-") throw new Error("INVALID_EVENT")
+    const loader = [...loaders].find((o) => t === o || (opt === o && o.startsWith("--")) ||
+      (o.length === 2 && t.startsWith(o) && !t.startsWith("--")))
+    if (loader) {
+      const attached: string | null = loader.length === 2 && t !== loader ? t.slice(2) : (t.includes("=") ? t.slice(t.indexOf("=") + 1) : null)
+      const value = attached ?? (k + 1 < args.length ? args[k + 1].text : null)
+      const dynamic = attached === null && k + 1 < args.length ? args[k + 1].dynamic : false
+      if (value === null || dynamic || !MODULE_LIKE.test(value)) throw new Error("INVALID_EVENT")
+      k += attached !== null ? 1 : 2
+      continue
+    }
+    if ((codeFlag && t.startsWith("-") && codeFlag.test(opt)) || attachedCode(key, t)) throw new Error("INVALID_EVENT")
+    if (harmless.has(t)) {
+      quiet = true
+      k += 1
+      continue
+    }
+    if (runsFile.has(t)) {
+      const mod = k + 1 < args.length ? args[k + 1] : null
+      if (mod === null || mod.dynamic || STDIN_MODULES.has(mod.text.split(".")[0])) throw new Error("INVALID_EVENT")
+      return
+    }
+    if (valued.has(t)) k += 2
+    else if (t.startsWith("-")) k += 1
+    else {
+      if (STDIN_PATH.test(t)) throw new Error("INVALID_EVENT")
+      program = true
+      break
+    }
+  }
+  if (key === "awk") {
+    for (let j = 0; j < args.length; j++) {
+      if (args[j].text === "-f" && j + 1 < args.length && STDIN_PATH.test(args[j + 1].text)) throw new Error("INVALID_EVENT")
+    }
+    if (args.some((w) => w.text === "-f" || w.text.startsWith("--file"))) return
+    throw new Error("INVALID_EVENT")
+  }
+  if (!program && !quiet) throw new Error("INVALID_EVENT")
+}
 const RECURSIVE_COPY = /^(?:-[a-zA-Z]*[rRa][a-zA-Z]*|--recursive|--archive)$/
 const XARGS_VALUED = new Set(["-I", "-n", "-L", "-P", "-d", "-s", "-E", "-a", "--max-args", "--max-lines",
   "--max-procs", "--delimiter", "--max-chars", "--arg-file", "--eof", "--process-slot-var"])
@@ -477,27 +584,62 @@ function commandTargets(words: Word[], depth: number, bodies: string[] = []): Ta
     }
   }
   if (i >= words.length) return []
+  if (dynamicName(words[i])) throw new Error("INVALID_EVENT")
   return targetsOf(pyBasename(words[i].text), words.slice(i + 1), depth, bodies)
     .map(([w, d]) => [rebase(w, base, loose), d])
 }
 
 function targetsOf(name: string, args: Word[], depth: number, bodies: string[]): Target[] {
+  if (name === "busybox") {  // `busybox sh -c …`: the applet is the command
+    if (args.length === 0) return []
+    if (dynamicName(args[0])) throw new Error("INVALID_EVENT")
+    return targetsOf(pyBasename(args[0].text), args.slice(1), depth, bodies)
+  }
+  if (name === "deno" && args.length > 0) {  // `deno eval CODE`, `deno repl`; `deno run FILE` is a file
+    if (args[0].text === "eval" || args[0].text === "repl") throw new Error("INVALID_EVENT")
+    if (args[0].text === "run") args = args.slice(1)
+  }
+  const key = interpreterKey(name)
+  if (key) checkInterpreter(key, args)
   if (SHELLS.has(name)) {
     let k = 0
     while (k < args.length) {
       const t = args[k].text
-      if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(t)) return k + 1 < args.length ? analyse(args[k + 1].text, depth + 1) : []
+      if (/^-[a-zA-Z]*c[a-zA-Z]*$/.test(t)) {
+        if (k + 1 >= args.length) return []
+        // A script built at run time, or one with positional arguments, is not what the text says.
+        if (args[k + 1].dynamic || k + 2 < args.length) throw new Error("INVALID_EVENT")
+        return analyse(args[k + 1].text, depth + 1)
+      }
       if (SHELL_VALUED.has(t)) k += 2
       else if (t.startsWith("-") || t.startsWith("+")) k += 1
       else return []
     }
+    if (bodies.length === 0) throw new Error("INVALID_EVENT")  // a pipe is not in the text
     return bodies.flatMap((body) => analyse(body, depth + 1))
   }
   if (name === "eval") return analyse(args.map((w) => w.text).join(" "), depth + 1)
   if (name === "xargs") {
     let k = 0
-    while (k < args.length && args[k].text.startsWith("-")) k += XARGS_VALUED.has(args[k].text) ? 2 : 1
-    return commandTargets(args.slice(k), depth)
+    let repl: string | null = null
+    while (k < args.length && args[k].text.startsWith("-")) {
+      const t = args[k].text
+      if (t === "-I" && k + 1 < args.length) repl = args[k + 1].text
+      else if (t.startsWith("-I") && !t.startsWith("--")) repl = t.slice(2)
+      else if (t === "-i" || t === "--replace") repl = "{}"
+      else if (t.startsWith("-i") || t.startsWith("--replace=")) repl = t.includes("=") ? t.slice(t.indexOf("=") + 1) : t.slice(2)
+      k += XARGS_VALUED.has(t) ? 2 : 1
+    }
+    const inner = args.slice(k)
+    // `-I{}` puts each input line inside the text of `sh -c 'touch {}'`: code built from stdin.
+    if (repl) {
+      const j = inner.findIndex((w) => {
+        const b = pyBasename(w.text)
+        return SHELLS.has(b) || b === "eval" || b === "busybox" || interpreterKey(b) !== null
+      })
+      if (j >= 0 && inner.slice(j + 1).some((w) => w.text.includes(repl as string))) throw new Error("INVALID_EVENT")
+    }
+    return commandTargets(inner, depth)
   }
   if (name === "find") return findTargets(args, depth)
   if (ALL_ARGS.has(name)) {
@@ -603,7 +745,9 @@ function findTargets(args: Word[], depth: number): Target[] {
       continue
     }
     if (FIND_NAME.has(t) && k + 1 < args.length) {
-      names.push([args[k + 1].text, t === "-iname"])
+      // A pattern with an expansion ($VAR, ${VAR}, $(cmd)) is unknown until it runs: no gate can be ruled out.
+      if (args[k + 1].dynamic) narrow = false
+      else names.push([args[k + 1].text, t === "-iname"])
       k += 2
       continue
     }
@@ -680,35 +824,97 @@ export function analyse(text: unknown, depth = 0): Target[] {
 
 const escapeRegex = (c: string) => c.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&")
 
-function globRegex(pattern: string): string {
-  let out = ""
+/** A glob as a list of one-character atoms; null is a `*` (any run without `/`). Consecutive `*` are one. */
+function globAtoms(pattern: string): (string | null)[] {
+  const out: (string | null)[] = []
   const n = pattern.length
   for (let i = 0; i < n; i++) {
     const c = pattern[i]
-    if (c === "*") out += "[^/]*"
-    else if (c === "?") out += "[^/]"
+    if (c === "*") {
+      if (out.length === 0 || out[out.length - 1] !== null) out.push(null)
+    } else if (c === "?") out.push("[^/]")
     else if (c === "[") {
+      // Monotonic with main (PR #1782, counter-evaluation P2): the `]` is searched from the first member, so
+      // `[]x]`, `[!]x]` and `[^]x]` are an empty class: INVALID_EVENT, as re.error is in the Python twin.
       const j = pattern.indexOf("]", i + 1 < n && "!^".includes(pattern[i + 1]) ? i + 2 : i + 1)
-      if (j < 0) out += "\\["
+      if (j < 0) out.push("\\[")
       else {
         let body = pattern.slice(i + 1, j)
         const neg = body.startsWith("!") || body.startsWith("^")
         if (neg) body = body.slice(1)
-        out += "[" + (neg ? "^" : "") + body.replace(/([\\\]\[^])/g, "\\$1") + "]"
+        if (body === "") invalid()
+        out.push("[" + (neg ? "^" : "") + body.replace(/([\\\]\[^])/g, "\\$1") + "]")
         i = j
       }
-    } else out += escapeRegex(c)
+    } else out.push(escapeRegex(c))
   }
   return out
 }
 
-/** Port of _rx: a glob that is no valid pattern (`[z-a]`) is INVALID_EVENT, as re.error is in Python. */
-function rx(pattern: string, ci = false): RegExp {
+export type GlobMatcher = { test(text: string): boolean }
+
+/** PR #1672 (P2-1 de seguridad): each text character walks every pattern position, so the cost grows with the
+ * atoms. A glob of more atoms than this cannot be a real name (≤255 bytes) save through its `*`: INVALID_EVENT. */
+export const MAX_GLOB_ATOMS = 512
+
+/**
+ * Port of _rx. Alert #116: the glob was one regex (`*` -> `[^/]*`) and `a*a*…*b`, written by the agent in a
+ * `find -name`, backtracks exponentially against a long name and hangs the guard. Each atom is now a one-character
+ * regex and the glob runs as a set of pattern positions over the text: O(text × atoms), no backtracking, the same
+ * answers as the whole regex. A glob that is no valid pattern (`[z-a]`) is INVALID_EVENT, as re.error is in Python.
+ */
+export function globMatcher(pattern: string, ci = false): GlobMatcher {
+  const flags = ci ? "si" : "s"
+  const raw = globAtoms(pattern)
+  if (raw.length > MAX_GLOB_ATOMS) invalid()
+  let atoms: (RegExp | null)[]
   try {
-    return new RegExp(`^(?:${globRegex(pattern)})$`, ci ? "si" : "s")
+    atoms = raw.map((a) => (a === null ? null : new RegExp(`^${a}$`, flags)))
   } catch {
     invalid()
   }
+  const end = atoms.length
+  const test = (text: string): boolean => {
+    let cur = new Uint8Array(end + 1)
+    let next = new Uint8Array(end + 1)
+    // A `*` may match nothing: reaching it also reaches the atom after it.
+    const add = (set: Uint8Array, p: number) => {
+      set[p] = 1
+      while (p < end && atoms[p] === null) set[++p] = 1
+    }
+    add(cur, 0)
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i]
+      next.fill(0)
+      let alive = false
+      for (let p = 0; p < end; p++) {
+        if (!cur[p]) continue
+        const a = atoms[p]
+        if (a === null) {
+          if (ch !== "/") {
+            add(next, p)
+            alive = true
+          }
+        } else if (a.test(ch)) {
+          add(next, p + 1)
+          alive = true
+        }
+      }
+      if (!alive) return false
+      ;[cur, next] = [next, cur]
+    }
+    return cur[end] === 1
+  }
+  return { test }
+}
+
+const rx = globMatcher
+
+/** `s` without its trailing `/`, in linear time (`/\/+$/` is polynomial on a run of `/` not at the end). */
+function trimSlashes(s: string): string {
+  let k = s.length
+  while (k > 0 && s[k - 1] === "/") k -= 1
+  return s.slice(0, k)
 }
 
 /** os.path.normpath for absolute paths. */
@@ -839,7 +1045,7 @@ export function protectedTarget(command: unknown, cwd: string, root: string, pro
     for (const cand of [path, realPath(path)]) {
       for (const base of realBases) {
         if (cand === base || cand.startsWith(base + sep)) return true
-        if (destructive && base.startsWith(cand.replace(/\/+$/, "") + sep)) return true
+        if (destructive && base.startsWith(trimSlashes(cand) + sep)) return true
       }
     }
     return false

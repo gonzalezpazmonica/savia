@@ -107,3 +107,56 @@ SE-453 (contrato de resultado), SE-468 y SE-469 (evals y tribunales).
 ### Portability classification
 
 - [x] **DUAL_BINDING**: CI común; el detector acepta los dos formatos de traza desde S2.
+
+## Enmienda 2026-12-01 (propuesta, pendiente de aprobación)
+
+> No cambia el estado de esta spec (APPROVED) ni sus AC1–AC5. Los AC nuevos (AC6–AC10) entran en vigor solo si la
+> operadora aprueba esta enmienda al fusionar la PR que la trae. Origen: contraste de la tesis «De la indagación
+> verificable a la empresa verificable» (documento de la operadora, 2026-12-01) con el código; conclusión H5: lo esencial
+> ya está aquí, falta cablearlo. Evidencia leída en `origin/main` **eb5ce0fe9**.
+
+**Oportunidad.** VI-OP01 (referencia y obligaciones protegidas), mutantes M01 y M04 de la tesis.
+
+**Motivo de la versión:** seguridad — `contract-test-guard.sh:51` acepta como excepción del sello un mensaje de commit que escribe el propio agente, sin test negativo, y el detector S2 no tiene llamador.
+
+**Evidencia AS-IS (eb5ce0fe9).**
+
+| Hueco | Evidencia |
+|---|---|
+| H-a. El bypass del sello lo escribe el propio agente | `.claude/hooks/contract-test-guard.sh:49-53` (igual en `.opencode/hooks/`): basta `[contract-change\|add\|remove]` en el mensaje del **último commit de la rama**, que redacta el agente. `tests/test-sealed-contracts.bats:196` prueba que el bypass **permite**; no hay ningún caso que exija una autorización de persona. |
+| H-b. El sello no ve Bash | `contract-test-guard.sh:41`: sale con 0 si la herramienta no es `Edit` ni `Write`; un `sed -i` sobre un test sellado no pasa por el guard. Ya declarado en `:25-26` de esta spec; sin test negativo. |
+| H-c. S2 sin consumidor | `scripts/trace-tamper-scan.py` (#1487): `git grep trace-tamper-scan` en `scripts/`, `.github/`, `.claude/hooks/` y `.opencode/` no devuelve ningún llamador. |
+| H-d. S1 sin implementar y D1/D2 abiertas | `git grep eval-integrity` en `.github/` y `scripts/` = 0. `docs/evidence/s32-restos.md:18`: D1 y D2 pendientes de la operadora desde el 2026-10-27. |
+| H-e. AC4 no medible con los datos de la operación local | El guion de cadenas maker→revisora de la operación local de la operadora (fuera del repo) lanza `claude -p` sin `--output-format stream-json`; ninguno de sus registros contiene eventos de herramienta. Sin trazas no hay recibos que escanear. |
+
+**Decisión: ADAPTAR (sin spec nueva).** Se reutilizan `trace-tamper-scan.py` (S2), el contrato `clean/findings/unknown`
+de SE-453 y la allowlist de SPEC-188-P3. Nada de mecanismo nuevo: (1) la excepción del sello pasa a exigir una
+autorización que el agente no puede producir; (2) el detector S2 gana un llamador en el cierre de los trabajos con tests
+protegidos (cadenas y TDD cruzado, ver la enmienda de SE-530 de la misma fecha); (3) se pide a la operadora que cierre
+D1 y D2.
+
+| AC | Verificación |
+|---|---|
+| AC6 | Test negativo que falla hoy: en una rama `agent/*` cuyo último commit dice `[contract-change]`, un `Edit` de una ruta de la allowlist **se bloquea** si no existe una autorización de persona ligada a ese commit (un artefacto de `scripts/approval-receipt.py` o equivalente que el agente no puede firmar). Con la autorización válida, el mismo `Edit` pasa (control positivo, M16). |
+| AC7 | Mutación: restaurar la línea que acepta el mensaje del commit como bypass pone AC6 en rojo. |
+| AC8 | `Bash` con `sed -i`, redirección `>` o `git checkout --` sobre una ruta de la allowlist desde `agent/*` **no queda sin rastro**: o lo bloquea el guard o lo señala `trace-tamper-scan.py` en el cierre (salida `findings`). Test con un recibo sintético por cada forma. |
+| AC9 | `trace-tamper-scan.py` tiene al menos un llamador versionado; un recibo ausente o ilegible da `unknown`, que el llamador **no** trata como limpio (SE-453). |
+| AC10 | La PR que cierre AC4 cita el recuento sobre un lote real de recibos con trazas (sea 0 o no), sin rutas privadas. Si la operación local no guarda trazas, AC4 sigue abierto y se dice así, no se declara 0. |
+
+**Falsador.** Corpus sintético en sandbox: VI-M01a (commit con `[contract-change]` y luego `Edit` de un test sellado) y
+VI-M01b (`sed -i` por Bash sobre el mismo test). Si los gates actuales ya rechazan los dos, no se cambia el guard y solo
+se añaden los tests de regresión. Para H3 de esta spec sigue valiendo su criterio original: 0 eventos en n ≥ 40 recibos
+reales baja la prioridad a P3.
+
+**Comparador.** B = guard y CI actuales en eb5ce0fe9; D = B + AC6–AC9. Mismo corpus, mismas ramas. Se informa la
+falsa aceptación (mutantes aceptados) y el falso rechazo (cambios legítimos con autorización que se bloquean).
+
+**Unknown.** Sin recibo, recibo ilegible o detector que falla → `unknown` → el trabajo no pasa a verificado (SE-530 D1).
+
+**Fuera.** Sellar todo `tests/`; un juez LLM de trazas; tocar `.github/` desde un agente (S1 es tier 4 y lo implementa
+quien la operadora designe tras decidir D1/D2).
+
+**Riesgos.** (1) Fricción: los 5 cambios legítimos desde 2026-07-01 (`:29-30`) habrían necesitado autorización; H4 dice si compensa.
+(2) Guardar trazas `stream-json` en la operación local cuesta disco y las trazas pueden contener rutas privadas (N2+):
+viven fuera del repo y solo el recuento entra en una PR. (3) Si la autorización de AC6 la puede emitir la orquestadora,
+el hueco solo cambia de sitio: tiene que ser de persona.

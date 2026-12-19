@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+cmd=rm
+$cmd -rf $outside

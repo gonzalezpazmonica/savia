@@ -1,0 +1,130 @@
+diff --git a/.claude/hooks/cognitive-debt-check.sh b/.claude/hooks/cognitive-debt-check.sh
+index b32c3b8..48031da 100755
+--- a/.claude/hooks/cognitive-debt-check.sh
++++ b/.claude/hooks/cognitive-debt-check.sh
+@@ -34,7 +34,8 @@ fi
+ SESSION_START=$(cat "$SESSION_START_FILE" 2>/dev/null || date +%s)
+ NOW=$(date +%s)
+ # La marca vive en /tmp por defecto: solo un entero entra en la aritmética.
+-[[ "$SESSION_START" =~ ^[0-9]{1,12}$ ]] || SESSION_START=$NOW
++# Sin ceros a la izquierda: bash lee 08 como octal y la resta falla.
++[[ "$SESSION_START" =~ ^[1-9][0-9]{0,11}$ ]] || SESSION_START=$NOW
+ ELAPSED_SECONDS=$(( NOW - SESSION_START ))
+ ELAPSED_HOURS=$(echo "scale=1; $ELAPSED_SECONDS / 3600" | bc 2>/dev/null || echo "0")
+ 
+diff --git a/.claude/hooks/discovery-order-telemetry.sh b/.claude/hooks/discovery-order-telemetry.sh
+index 50bb3f0..88d3fb2 100755
+--- a/.claude/hooks/discovery-order-telemetry.sh
++++ b/.claude/hooks/discovery-order-telemetry.sh
+@@ -66,9 +66,10 @@ if [[ -f "$STATE_FILE" ]]; then
+   SEQUENCE=$(head -1 "$STATE_FILE")
+   COUNT=$(tail -1 "$STATE_FILE")
+   # El estado vive en $TMPDIR o /tmp: solo un entero entra en (( )).
+-  [[ "$COUNT" =~ ^[0-9]{1,9}$ ]] || { SEQUENCE=""; COUNT=0; }
++  # Sin ceros a la izquierda: '08' es octal inválido y el estado se atasca.
++  [[ "$COUNT" =~ ^(0|[1-9][0-9]{0,8})$ ]] || { SEQUENCE=""; COUNT=0; }
+ fi
+-[[ "$MAX_TOOLS" =~ ^[0-9]{1,9}$ ]] || MAX_TOOLS=12
++[[ "$MAX_TOOLS" =~ ^(0|[1-9][0-9]{0,8})$ ]] || MAX_TOOLS=12
+ 
+ # ventana: al superar MAX_TOOLS sin herramienta de conocimiento, consolida na
+ if (( COUNT >= MAX_TOOLS )); then
+diff --git a/.claude/hooks/postponement-judge.sh b/.claude/hooks/postponement-judge.sh
+index e1b7052..c7dbdb5 100755
+--- a/.claude/hooks/postponement-judge.sh
++++ b/.claude/hooks/postponement-judge.sh
+@@ -39,8 +39,10 @@ CURRENT_COUNT=0
+ [[ -f "$COUNTER_FILE" ]] && CURRENT_COUNT=$(cat "$COUNTER_FILE" 2>/dev/null || echo 0)
+ # El contador vive en /tmp: solo un entero entra en (( )); 'HOME[$(orden)]'
+ # ejecutaría la orden. Un contador corrupto cuenta como tope alcanzado.
+-[[ "$MAX_INTERVENTIONS" =~ ^[0-9]{1,9}$ ]] || MAX_INTERVENTIONS=2
+-[[ "$CURRENT_COUNT" =~ ^[0-9]{1,9}$ ]] || CURRENT_COUNT="$MAX_INTERVENTIONS"
++# Sin ceros a la izquierda: '08' es octal inválido, (( )) falla, el juez
++# interviene y el contador no avanza (el tope deja de valer).
++[[ "$MAX_INTERVENTIONS" =~ ^(0|[1-9][0-9]{0,8})$ ]] || MAX_INTERVENTIONS=2
++[[ "$CURRENT_COUNT" =~ ^(0|[1-9][0-9]{0,8})$ ]] || CURRENT_COUNT="$MAX_INTERVENTIONS"
+ if (( CURRENT_COUNT >= MAX_INTERVENTIONS )); then
+   exit 0
+ fi
+diff --git a/.claude/hooks/propuestas-index-refresh.sh b/.claude/hooks/propuestas-index-refresh.sh
+index 6d359fc..bbe0bae 100755
+--- a/.claude/hooks/propuestas-index-refresh.sh
++++ b/.claude/hooks/propuestas-index-refresh.sh
+@@ -49,7 +49,8 @@ if [[ -f "$LOCK_FILE" ]]; then
+   LAST=$(cat "$LOCK_FILE" 2>/dev/null || echo 0)
+   # El lock vive en /tmp: otro usuario puede plantarlo. Solo un entero entra en
+   # la aritmética; 'HOME[$(orden)]' ejecutaría la orden.
+-  [[ "$LAST" =~ ^[0-9]{1,12}$ ]] || LAST=0
++  # Sin ceros a la izquierda: bash lee 08 como octal y la resta falla.
++  [[ "$LAST" =~ ^[1-9][0-9]{0,11}$ ]] || LAST=0
+   DIFF=$(( NOW - LAST ))
+   if [[ $DIFF -lt 60 ]]; then
+     exit 0
+diff --git a/scripts/contract-pin.sh b/scripts/contract-pin.sh
+index 71295cd..92133cd 100755
+--- a/scripts/contract-pin.sh
++++ b/scripts/contract-pin.sh
+@@ -87,7 +87,9 @@ cmd_pin() {
+       '([.[$n].current.version] + [.[$n].previous[]?.version] | map(select(. != null)) | max // 0)' \
+       "$CATALOG")"
+     # El catálogo es un fichero editable: solo un entero entra en $(( )).
+-    is_int "$max_ver" || die "pin: versión no entera en el catálogo para $name: '$max_ver'"
++    # Hasta 18 cifras: con 19 o más, $(( )) desborda y la versión nueva sale
++    # negativa (más vieja que todas las previas).
++    { is_int "$max_ver" && [ "${#max_ver}" -le 18 ]; } || die "pin: versión no entera en el catálogo para $name: '$max_ver'"
+     new_ver=$((10#$max_ver + 1))
+     if [ -n "$ver" ]; then
+       [ "$ver" -gt "$max_ver" ] || die "pin: --version $ver debe ser > $max_ver (una versión vieja nunca recupera autoridad)"
+diff --git a/tests/test-arith-1683-mutantes.bats b/tests/test-arith-1683-mutantes.bats
+index 44ca7e2..78599a9 100644
+--- a/tests/test-arith-1683-mutantes.bats
++++ b/tests/test-arith-1683-mutantes.bats
+@@ -288,3 +288,48 @@ dot_run() { # $1 = contenido del estado (dos líneas), resto = entorno extra
+   [ "$(head -1 "$DOT_STATE")" = "read," ]
+   [ "$(tail -1 "$DOT_STATE")" = "1" ]
+ }
++
++# ── Defectos de main (20261129-pr1683-aritmetica.md, D1 y D2) ────────────────
++
++@test "D1 contract-pin: versión de 19 cifras falla cerrado (no desborda a negativa)" {
++  cp_pin "$BIG"
++  [ "$status" -ne 0 ]
++  [[ "$output" == *"versión no entera"* ]]
++  [ "$(jq -r '.demo.current.digest' "$CP_CAT")" = "sha256:viejo" ]
++}
++
++@test "D1 contract-pin: versión numérica de 19 cifras en el JSON falla cerrado" {
++  local cat="$BATS_TEST_TMPDIR/contract-digests.json"
++  printf '{"x":%s}\n' "$RANDOM" > "$BATS_TEST_TMPDIR/c.json"
++  printf '{"demo":{"current":{"digest":"sha256:viejo","version":%s,"path":"c.json"}}}\n' "$BIG" > "$cat"
++  run env CONTRACT_DIGESTS_FILE="$cat" bash "$ROOT/scripts/contract-pin.sh" \
++    pin demo --path "$BATS_TEST_TMPDIR/c.json"
++  [ "$status" -ne 0 ]
++  [ "$(jq -r '.demo.current.digest' "$cat")" = "sha256:viejo" ]
++}
++
++@test "D2 propuestas-index-refresh: lock '08' refresca sin error aritmético" {
++  pir_run "08"
++  [ "$status" -eq 0 ]
++  [ -z "$output" ]
++  [ -e "$BATS_TEST_TMPDIR/ran" ]
++}
++
++@test "D2 cognitive-debt-check: marca '08' sin error aritmético ni aviso" {
++  cdc_run "08"
++  [ "$status" -eq 0 ]
++  [ -z "$output" ]
++}
++
++@test "D2 postponement-judge: contador '08' cuenta como tope y no interviene" {
++  pj_run "08"
++  [ "$status" -eq 0 ]
++  [ -z "$output" ]
++}
++
++@test "D2 discovery-order-telemetry: COUNT '08' reinicia el turno" {
++  dot_run "$(printf 'grep,\n08\n')"
++  [ "$status" -eq 0 ]
++  [ "$(head -1 "$DOT_STATE")" = "read," ]
++  [ "$(tail -1 "$DOT_STATE")" = "1" ]
++}

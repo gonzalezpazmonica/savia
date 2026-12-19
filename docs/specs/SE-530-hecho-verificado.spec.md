@@ -297,3 +297,103 @@ Confirmadas el 2026-11-13 por pregunta interactiva («Confirmo todo como está»
 ## Aprobación
 
 **Aprobada por la operadora el 2026-11-13** por pregunta interactiva («Confirmo todo como está»), con las escenas y las decisiones 1 a 5. Falta la confirmación del prototipo (S0): S1 no se pone en curso sin ella (SE-505). S3 espera además a SE-518 en `main`. Se formaliza al fusionar (SE-488).
+
+## Enmienda 2026-12-01 (propuesta, pendiente de aprobación)
+
+> No cambia el estado de esta spec (APPROVED) ni sus decisiones D1–D7 ni sus AC vigentes. Los AC E1–E8 entran en vigor
+> solo si la operadora aprueba esta enmienda al fusionar la PR que la trae. Origen: contraste de la tesis «De la
+> indagación verificable a la empresa verificable» (documento de la operadora, 2026-12-01) con el código; conclusión H5:
+> la tesis repropone lo que esta spec ya decide, y lo que falta es cableado. Evidencia leída en `origin/main` **eb5ce0fe9**.
+> Las piezas de la operación local (guiones de cadenas, registro de ramas y TDD cruzado) viven fuera del repo: se
+> describen como mecanismo, sin rutas ni datos de sesión.
+
+**Oportunidad.** VI-OP01 (referencia y obligaciones protegidas), mutantes M01, M04 y M08; VI-OP03 (significado y
+desviaciones), práctica HT-LHR-08 ya adoptada.
+
+**Motivo de la versión:** seguridad — el veredicto de las cadenas no se liga al SHA ni a quien lo escribe, y `pruebas_base` es un entero sin lista de ficheros (`hecho-verificado.py:160-162`).
+
+### E-1. «Prueba de la base» que el diff no tocó, y quién la produce
+
+- **AS-IS.** D2.3 (`:125`) y la tabla (`:133`) dicen «prueba que ya estaba en la base y sigue en verde», pero no exigen
+  que el diff no la modifique. En el código, `scripts/hecho-verificado.py:160-162` convierte `ci` en `ci_base` si
+  `pruebas_base` es un entero ≥ 1: un número que escribe quien genera el registro, sin lista de ficheros. El
+  prerregistro de S1 (`docs/evidence/SE-530-S1-prerregistro.md:26`) asigna el campo al recolector de evidencia, pero
+  ningún guion del repo lo escribe: `git grep -l pruebas_base -- scripts` → solo `scripts/hecho-verificado.py`, que lo
+  lee (`:161`). Los demás usos son el prerregistro y los fixtures de `tests/bats/hecho-verificado.bats`.
+- **Decisión: ADAPTAR, compatible con lo vigente.** «Prueba de la base» = fichero de test presente en `origin/main`
+  antes del trabajo **y** fuera de `git diff --name-only <base>..<sha>`. `pruebas_base` admite además una lista de
+  rutas; con lista, solo cuentan las rutas que cumplen esa definición. El entero **sigue** dando `ci_base`: lo fijan
+  AC-1.5 (`tests/bats/hecho-verificado.bats:44-52`) y la definición congelada de H9
+  (`docs/evidence/SE-530-S1-prerregistro.md:29`, `ci_base` = `pruebas_base >= 1`), y esta enmienda no los cambia. El
+  productor es el recolector mecánico de CI, no el ejecutor. Retirar el entero sería cambiar AC-1.5 y redefinir H9
+  después de medir: si se quiere, va en otra enmienda que lo declare y lo anote en `## Desviaciones` del prerregistro.
+
+### E-2. Veredicto de revisora ligado al SHA y a quien lo escribe
+
+- **AS-IS.** El guion de cadenas de la operación local lee el veredicto con `head -1` de un informe en un directorio
+  temporal compartido por ruta fija; no compara el `sha=` del informe con el SHA revisado ni comprueba que el fichero sea
+  posterior al arranque de la revisora. El paso al registro de fusión acepta un `sha=` truncado por prefijo y no
+  comprueba quién escribió el informe. El merge-sprint sí exige 40 hex (`scripts/merge-sprint.sh:81-82`) y guarda el
+  hash del informe (`:107-112`), así que la fusión queda ligada; el hueco está en la aceptación previa (D4 de esta spec).
+- **Decisión: ADAPTAR la operación local** (la aplica la orquestadora; no es código del repo): un veredicto cuenta como
+  clase `revision` solo si su `sha=` tiene 40 hex y es **igual** al SHA vigente, el informe es posterior al inicio de la
+  revisora y está fuera del alcance de escritura del maker.
+
+### E-3. TDD cruzado: el implementador no toca los tests del otro proveedor
+
+- **AS-IS.** En el TDD cruzado de la operación local (decisión de la operadora del 2026-11-20), Codex escribe los tests
+  y Claude implementa «sin tocarlos» **por instrucción**; tras implementar no se mira el diff sobre esos tests.
+- **Decisión: ADAPTAR.** Tras la implementación, `git diff --name-only <commit-de-tests>..HEAD` restringido a los ficheros
+  de tests del otro proveedor debe salir vacío. Si no, los tests cuentan como `ci_propio` (D2.3) y la pieza no pasa a
+  verificada. Es la misma regla que E-1 aplicada a otra base.
+
+### E-4. Independencia real de la revisora
+
+- **AS-IS.** Maker y revisora de las cadenas usan el mismo modelo por defecto (Opus en los dos lados) y el mismo
+  proveedor. En el merge-sprint, `reviewer=` y `author=` los declara el propio informe (`merge-sprint.sh:81-82`); el
+  propio script lo reconoce como límite (`:143`, «el rol lo declara la revisora»). D2.1 compara identidades, pero la
+  identidad es autodeclarada.
+- **Decisión: ADAPTAR la etiqueta, no el mecanismo.** La clase `revision` sigue contando como independiente **de
+  sesión** (otro proceso, otro contexto). Se añade el campo `independencia: sesion|proveedor|persona` al registro: misma
+  familia de modelo = `sesion`; otro proveedor (Codex) = `proveedor`; persona = `persona`. La orquestadora no escribe
+  «revisión independiente» para `sesion`; escribe «revisión de sesión separada». Las piezas tier 3/4 siguen exigiendo
+  revisión humana (SE-362); esta enmienda no rebaja nada.
+
+### E-5. Prerregistros con desviaciones fuera de SE-530 (HT-LHR-08)
+
+- **AS-IS.** `hecho-verificado.py check-prereg` (`:6`, `:369-372`) congela el prerregistro hasta `## Desviaciones`.
+  Solo se usa para H9. La práctica HT-LHR-08 («afirmación con fuente y alcance», `.claude/skills/savia-labs/SKILL.md:28-30`)
+  está adoptada desde el 2026-11-26 sin gate. `scripts/labs-preregister.sh` exige éxito y fallo, no congela.
+  `docs/propuestas/TEMPLATE.md` no tiene campos de falsador, abandono ni discrepancias.
+- **Decisión: REUTILIZAR.** `check-prereg` se documenta como la herramienta común para cualquier prerregistro con sección
+  `## Desviaciones` (Labs incluido). La sección «Falsador, abandono y discrepancias» de la plantilla de specs queda como
+  **pregunta a la operadora**, no como cambio: el contraste no encontró ningún caso en que su ausencia ocultara una
+  discrepancia material (VI-H2 sin corpus).
+- **HT-LHR-07** (estancamiento epistemológico) **no** está adoptada (el skill de Labs solo recoge 04, 08 y 09). No se
+  propone detector: su propia regla dice que si un límite y supervisión humana bastan, no se construye, y las cadenas ya
+  tienen tope de rondas.
+
+### Criterios de aceptación de la enmienda
+
+| AC | Verificación |
+|---|---|
+| E1 | Test que falla hoy: registro `clase: ci` con `pruebas_base` = lista de rutas que existen en la base y no están en el diff → `ci_base`. El entero sigue dando `ci_base` (AC-1.5 sin cambios, sus tests siguen en verde). |
+| E2 | Negativo: lista con una ruta que el diff modifica → `ci_propio` y anomalía «prueba de la base modificada en el diff». |
+| E3 | Mutación: aceptar como `ci_base` una lista cuya única ruta está en el diff pone E2 en rojo. |
+| E4 | Registro `revision` cuyo `sha` no tiene 40 hex o no es igual al vigente → no cuenta (hoy el SHA distinto ya no cuenta, `:166-168`; se añade el caso truncado). |
+| E5 | Registro `revision` sin `independencia` → se lee como `sesion`. La salida de `receipt` muestra la independencia; ningún texto dice «independiente» para `sesion`. |
+| E6 | Recibo de TDD cruzado con un fichero de tests del otro proveedor modificado tras su commit → la pieza queda `declarado` con el motivo. Sin cambio → cuenta como `ci_base` frente a la implementación. |
+| E7 | `check-prereg` acepta un prerregistro de Labs de ejemplo (sintético) y da 1 si se edita el texto anterior a `## Desviaciones`. |
+| E8 | La operación local (fuera del repo): el mutante «informe con `sha=` truncado» y el mutante «informe dejado por el maker antes de que arranque la revisora» se registran hoy y se rechazan después. Lo comprueba la orquestadora y lo cita sin rutas en la PR que cierre la enmienda. |
+
+**Falsador.** Corpus sintético en sandbox: M04 (el maker deja un `VERDICT: APPROVE` previo y la revisora no escribe),
+M08 (veredicto de otro SHA o truncado), M01 (el implementador del TDD cruzado edita un test de Codex) y una prueba de la
+base editada en el diff. Si los gates actuales ya rechazan todos, no se cambia nada y solo se añaden regresiones.
+
+**Comparador.** B = `hecho-verificado.py`, merge-sprint y operación local en eb5ce0fe9; D = B + E-1…E-4. Mismas tareas.
+Se informa falsa aceptación y falso rechazo de trabajos legítimos (M16).
+
+**Riesgos.** (1) Mientras no exista el productor de la lista, los registros con entero siguen contando como `ci_base`
+sin saber qué pruebas son: E-1 cierra el hueco solo para registros con lista, y no se rebaja nada de lo vigente. (2) Etiquetar `sesion` puede leerse como desconfianza hacia la revisora: los HOLD registrados en el
+merge-sprint muestran que la revisión de sesión separada sí caza defectos; la etiqueta dice qué independencia tiene, no
+cuánto vale. (3) E-2 y E-3 dependen de guiones que no están en el repo: sin E8 citado, quedan como propuesta.

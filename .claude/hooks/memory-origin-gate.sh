@@ -4,7 +4,8 @@
 #
 # Fires after each tool call. Maintains a per-turn taint flag keyed by session_id.
 # When a tool result comes from a network source (webfetch, web-research, curl,
-# wget, gh api, git fetch remote), the rest of the turn is marked TAINTED so any
+# wget, gh api, git fetch remote; P1-4: gh pr/issue/run view…, WebSearch y las
+# herramientas MCP salvo el índice de código local), the rest of the turn is marked TAINTED so any
 # memory saved afterwards is classified origin=untrusted by memory-save.sh.
 #
 # Taint file: /tmp/savia-memory-taint/<session_id> (0600, auto-expired 30min)
@@ -71,6 +72,19 @@ fi
 if echo "$COMMAND" | grep -qE '^https?://'; then
   NETWORK_TOOL=true
 fi
+# P1-4: contenido escrito por terceros que llega por otras vías.
+#   - gh que lee de GitHub (PR, issues, comentarios, logs, búsquedas): un comentario
+#     hostil en una PR es el caso típico. gh auth/config/alias/help/version son locales.
+#   - WebSearch y cualquier herramienta MCP: su resultado viene de fuera del repo. El
+#     índice de código local (codebase-memory, codegraph) equivale a un Read del repo.
+if [[ "$TOOL_NAME" == "Bash" ]] && echo "$COMMAND" | grep -qE '(^|[^[:alnum:]_-])gh[[:space:]]+(pr|issue|run|release|search|repo|gist|discussion|workflow|cache|label|project|ruleset|secret|variable|attestation|codespace|org|status)([[:space:]]|$)'; then
+  NETWORK_TOOL=true
+fi
+case "$TOOL_NAME" in
+  WebSearch|web_search|websearch|web-search) NETWORK_TOOL=true ;;
+  mcp__codebase-memory-mcp__*|mcp__codegraph__*) ;;
+  mcp__*) NETWORK_TOOL=true ;;
+esac
 
 # ── Write taint file (no data, just the flag) ────────────────────────────────
 if $NETWORK_TOOL && [[ -n "$SESSION_ID" && "$SESSION_ID" != "unknown" ]]; then

@@ -22,9 +22,9 @@ g0() {
 g0b() {
   local receipt_script="$ROOT/scripts/receipt-v2.sh"
   [[ ! -x "$receipt_script" ]] && return  # no receipt script, pass through
-  local result
-  result=$(bash "$receipt_script" verify --branch "$BRANCH" 2>&1) || true
-  if echo "$result" | grep -q "RECEIPT VALID"; then
+  local result v_rc=0
+  result=$(bash "$receipt_script" verify --branch "$BRANCH" 2>&1) || v_rc=$?
+  if [[ "$v_rc" -eq 0 ]] && echo "$result" | grep -q "RECEIPT VALID"; then
     echo "PASS: receipt v2 valid — skipping content re-review"
     RECEIPT_VALID=true
     return
@@ -33,6 +33,9 @@ g0b() {
     FAILED_FILE="receipt-v2"
   elif echo "$result" | grep -q "no receipt found"; then
     return  # no receipt = normal flow
+  elif [[ "$v_rc" -ne 0 ]]; then
+    # rc!=0 sin veredicto reconocido: no se salta nada, sigue el plan completo (como antes), pero se avisa.
+    echo "WARN: receipt-v2 verify terminó con rc=$v_rc sin veredicto reconocido — plan completo"
   fi
 }
 
@@ -74,7 +77,11 @@ _resolve_changelog_conflict() {
   [[ -z "$mv" ]] && { sed -i '/^<<<<<<< HEAD$/d; /^=======$/d; /^>>>>>>> origin\/main$/d' CHANGELOG.md; return; }
   # Directorio propio por invocación: con /tmp fijo, trabajadores en paralelo se pisaban el CHANGELOG.
   local tmpd; tmpd=$(mktemp -d) || { echo "FAIL: mktemp -d failed resolving CHANGELOG.md"; return 1; }
-  trap 'rm -rf -- "$tmpd"; trap - RETURN' RETURN
+  # shellcheck source=lib/path-contain.sh
+  source "$(dirname "${BASH_SOURCE[0]}")/lib/path-contain.sh" \
+    && require_contained "${TMPDIR:-/tmp}" "$tmpd" \
+    || { echo "FAIL: temporal fuera de ${TMPDIR:-/tmp} o sin lib/path-contain.sh: $tmpd"; return 1; }
+  trap 'safe_rm_rf "${TMPDIR:-/tmp}" "$tmpd"; trap - RETURN' RETURN
   git show origin/main:CHANGELOG.md > "$tmpd/base.md" 2>/dev/null || true
   local my_entry=""
   my_entry=$(sed -n "1,/^## \[$mv\]/{ /^## \[$mv\]/d; p; }" CHANGELOG.md \
@@ -292,8 +299,14 @@ g6() {
   echo "${#suite_files[@]}/${#suite_files[@]} changed suites"
 }
 g7() {
-  local out; out=$(bash scripts/confidentiality-scan.sh --pr 2>&1) || true
+  # Auditoría 2026-12-11: «sin BLOCKED» no es «limpio». Exige exit 0 y gate-result clean; un resultado
+  # desconocido (diff ilegible, hueco) o un fallo del escáner bloquea (SAVIA_GATE_UNKNOWN=block).
+  local out rc=0; out=$(SAVIA_GATE_UNKNOWN=block bash scripts/confidentiality-scan.sh --pr 2>&1) || rc=$?
   echo "$out" | grep -q "BLOCKED" && { echo "FAIL: $(echo "$out" | grep 'FAIL ' | head -3 | tr '\n' '; ')"; return; }
+  if [[ "$rc" -ne 0 ]] || ! echo "$out" | grep -q '^gate-result: {"result":"clean"'; then
+    echo "FAIL: escaneo no concluyente (exit $rc, resultado distinto de clean): $(echo "$out" | grep -E 'FAIL |WARN:|gate-result' | head -3 | tr '\n' '; ')"
+    return
+  fi
   echo "0 violations"
 }
 g8() {
@@ -316,7 +329,8 @@ g9() {
   [[ -n "$leaks" ]] && echo "FAIL: Private data:$leaks"
 }
 g10() {
-  local out; out=$(bash scripts/validate-ci-local.sh 2>&1) || true
+  local out g_rc=0; out=$(bash scripts/validate-ci-local.sh 2>&1) || g_rc=$?
+  [[ "$g_rc" -eq 0 ]] || { echo "FAIL: CI issues (validate-ci-local.sh rc=$g_rc)"; return; }
   echo "$out" | grep -q "safe to push" || { echo "FAIL: CI issues (run validate-ci-local.sh)"; return; }
 }
 # G_SUMMARY: PR natural-language summary required (rule pr-natural-language-summary.md)
@@ -829,4 +843,24 @@ g20_derived_absent() {
   if (( rc == 0 )); then echo "PASS"; return; fi
   FAILED_FILE="scripts/derived-paths.txt"
   echo "FAIL: $(echo "$out" | grep -v '^G20 FAIL' | tr '\n' ' ' | sed 's/  */ /g')"
+}
+
+# G21 — preflight dirigido en árbol limpio: las suites BATS que CI elegiría para este diff (ci-select-bats.sh),
+# ejecutadas en un worktree temporal del commit candidato con el entorno y las versiones del workflow
+# (scripts/ci-preflight-clean.sh). Un skip donde CI exige runtime es FAIL; versiones distintas, WARN.
+# Si un rojo de CI NO se reproduce con este mismo SHA es de infraestructura: reintentar solo el job afectado
+# (`gh run rerun <id> --job <job-id>`), no el workflow. Si se reproduce, corregir antes de volver a subir.
+# Solapamiento con G6: G6 ejecuta en el árbol de trabajo (sucio) las suites .bats cambiadas; G21 las suites que CI
+# elegiría, en el commit limpio. Si discrepan, manda G21: es lo que verá CI. Cada pasada suma ~100 s.
+# PR_PLAN_SKIP_CLEAN_PREFLIGHT=1 lo omite (ahorra el coste cuando ya se corrió a mano).
+g21_clean_tree_bats() {
+  [[ "${PR_PLAN_SKIP_CLEAN_PREFLIGHT:-0}" == "1" ]] && { echo "WARN: omitido por PR_PLAN_SKIP_CLEAN_PREFLIGHT"; return; }
+  [[ -f scripts/ci-preflight-clean.sh ]] || { echo "WARN: ci-preflight-clean.sh missing"; return; }
+  local out; out=$(bash scripts/ci-preflight-clean.sh 2>&1 | tail -1)
+  case "$out" in
+    FAIL:*) FAILED_FILE="output/ci-preflight-clean.log"; echo "$out" ;;
+    WARN:*) echo "$out" ;;
+    PASS:*) echo "${out#PASS: }" ;;
+    *) echo "WARN: salida inesperada del preflight limpio" ;;
+  esac
 }

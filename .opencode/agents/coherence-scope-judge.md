@@ -1,6 +1,6 @@
 ---
 name: coherence-scope-judge
-description: Coherence Court judge — stage output violates scope/constraints fixed earlier
+description: Coherence Court judge — stage output violates scope/constraints fixed earlier. Use when coherence-court-orchestrator reviews a stage of a multi-stage flow.
 model_tier: mid
 permission_level: L1
 tools:

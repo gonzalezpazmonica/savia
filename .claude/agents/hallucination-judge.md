@@ -1,6 +1,6 @@
 ---
 name: hallucination-judge
-description: Truth Tribunal judge — detects invented facts via SelfCheck-style consistency
+description: Truth Tribunal judge — detects invented facts via SelfCheck-style consistency. Use when the Truth Tribunal (truth-tribunal-orchestrator) is in session.
 model_tier: heavy
 permission_level: L1
 tools: [Read, Glob, Grep, Bash]

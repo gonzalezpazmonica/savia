@@ -30,7 +30,7 @@ Si los tests fallan, no hay APK. No hay forma de saltarse los tests en la cadena
   `:data/network/`. Los certificados viven en `~/.savia/bridge/certs/` en el servidor
 - Para **el sistema OTA** → endpoints `/update/check` y `/update/download` en `:data`,
   lógica de instalación en `:app/update/`
-- Para **ejecutar el build** → `JAVA_HOME=/snap/android-studio/209/jbr ANDROID_HOME=/home/monica/Android/Sdk ./gradlew buildAndPublish`
+- Para **ejecutar el build** → `JAVA_HOME=/snap/android-studio/209/jbr ANDROID_HOME=$HOME/Android/Sdk ./gradlew buildAndPublish`
 - Para **ver APK publicado** → `~/.savia/bridge/apk/` y `scripts/dist/`
 
 ## Gotchas (comportamientos no obvios)

@@ -39,4 +39,10 @@ describe("Sidebar", () => {
     expect(screen.getByText("Reuniones")).toBeInTheDocument();
     expect(screen.getByText("Ajustes")).toBeInTheDocument();
   });
+
+  it("enlaza la conversación con Savia (SE-537 S1)", () => {
+    renderSidebar();
+    const link = screen.getByText("Conversación").closest("a");
+    expect(link?.getAttribute("href")).toBe("/dashboard/conversation");
+  });
 });

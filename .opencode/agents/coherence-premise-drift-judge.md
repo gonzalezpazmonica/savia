@@ -1,6 +1,6 @@
 ---
 name: coherence-premise-drift-judge
-description: Coherence Court judge — silent premise drift between stages of a flow
+description: Coherence Court judge — silent premise drift between stages of a flow. Use when coherence-court-orchestrator reviews a stage of a multi-stage flow.
 model_tier: mid
 permission_level: L1
 tools:

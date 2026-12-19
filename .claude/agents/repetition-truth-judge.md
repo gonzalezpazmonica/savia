@@ -1,6 +1,6 @@
 ---
 name: repetition-truth-judge
-description: Recommendation Tribunal judge — detects user claims repeated and assumed true without verification (SPEC-192)
+description: Recommendation Tribunal judge — detects user claims repeated and assumed true without verification (SPEC-192). Use when recommendation-tribunal-orchestrator reviews a draft recommendation.
 model_tier: fast
 permission_level: L1
 tools:

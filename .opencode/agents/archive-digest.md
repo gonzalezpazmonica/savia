@@ -5,6 +5,7 @@ description: >
   Digestión de formatos de archivo y contenido comprimido via markitdown (SE-172).
   Soporta ZIP (itera contenidos), EPub, Outlook .msg. Usa markitdown como capa 0
   universal de extracción e indexa el output en memoria del proyecto.
+  Usar cuando aparece un ZIP, EPub o .msg que hay que digerir.
 tools:
   read: true
   write: true

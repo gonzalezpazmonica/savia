@@ -157,7 +157,7 @@ else
   done
   echo ""
   echo "  NOTE: src/types/bridge.ts and src/stores/project.ts require the TDD gate"
-  echo "  to be bypassed. Set CLAUDE_PROJECT_DIR=/home/monica/savia/projects/savia-web"
+  echo "  to be bypassed. Set CLAUDE_PROJECT_DIR=<repo>/projects/savia-web"
   echo "  before running Claude Code in the worktree, or disable the TDD gate."
   echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
   exit 1

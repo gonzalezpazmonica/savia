@@ -5,11 +5,11 @@ Wants=ollama.service
 
 [Service]
 Type=simple
-User=monica
+User=savia
 Environment=SAVIA_WATCHDOG_INTERVAL=300
 Environment=SAVIA_WATCHDOG_THRESHOLD=3
 Environment=SAVIA_EMERGENCY_MODEL=qwen2.5:3b
-ExecStart=/home/monica/claude/scripts/savia-watchdog.sh
+ExecStart=/home/savia/savia/scripts/savia-watchdog.sh
 Restart=always
 RestartSec=10
 

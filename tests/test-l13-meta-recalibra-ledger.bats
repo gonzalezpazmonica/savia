@@ -9,8 +9,8 @@ setup() {
   FIXDIR=$(mktemp -d)
   cat > "$FIXDIR/lifecycle.jsonl" <<'EOF'
 {"id":"LP-A","from":"proposed","to":"canary","actor":"agent","revert":"false"}
-{"id":"LP-A","from":"canary","to":"active","actor":"operadora","revert":"false"}
-{"id":"LP-B","from":"canary","to":"active","actor":"operadora","revert":"false"}
+{"id":"LP-A","from":"canary","to":"active","actor":"operadora","metric_before":"0.4","metric_after":"0.9","revert":"false"}
+{"id":"LP-B","from":"canary","to":"active","actor":"operadora","metric_before":"0.4","metric_after":"0.9","revert":"false"}
 {"id":"LP-C","from":"proposed","to":"canary","actor":"agent","revert":"false"}
 {"id":"LP-C","from":"canary","to":"proposed","actor":"operadora","revert":"true"}
 EOF
@@ -78,7 +78,7 @@ PY
   run python3 -c "
 import hashlib
 a=hashlib.sha256(open('$FIXDIR/lifecycle.jsonl','rb').read()).hexdigest()
-b=hashlib.sha256(b'''{\"id\":\"LP-A\",\"from\":\"proposed\",\"to\":\"canary\",\"actor\":\"agent\",\"revert\":\"false\"}\n{\"id\":\"LP-A\",\"from\":\"canary\",\"to\":\"active\",\"actor\":\"operadora\",\"revert\":\"false\"}\n{\"id\":\"LP-B\",\"from\":\"canary\",\"to\":\"active\",\"actor\":\"operadora\",\"revert\":\"false\"}\n{\"id\":\"LP-C\",\"from\":\"proposed\",\"to\":\"canary\",\"actor\":\"agent\",\"revert\":\"false\"}\n{\"id\":\"LP-C\",\"from\":\"canary\",\"to\":\"proposed\",\"actor\":\"operadora\",\"revert\":\"true\"}\n''').hexdigest()
+b=hashlib.sha256(b'''{\"id\":\"LP-A\",\"from\":\"proposed\",\"to\":\"canary\",\"actor\":\"agent\",\"revert\":\"false\"}\n{\"id\":\"LP-A\",\"from\":\"canary\",\"to\":\"active\",\"actor\":\"operadora\",\"metric_before\":\"0.4\",\"metric_after\":\"0.9\",\"revert\":\"false\"}\n{\"id\":\"LP-B\",\"from\":\"canary\",\"to\":\"active\",\"actor\":\"operadora\",\"metric_before\":\"0.4\",\"metric_after\":\"0.9\",\"revert\":\"false\"}\n{\"id\":\"LP-C\",\"from\":\"proposed\",\"to\":\"canary\",\"actor\":\"agent\",\"revert\":\"false\"}\n{\"id\":\"LP-C\",\"from\":\"canary\",\"to\":\"proposed\",\"actor\":\"operadora\",\"revert\":\"true\"}\n''').hexdigest()
 assert a==b, (a,b)
 "
 }

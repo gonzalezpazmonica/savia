@@ -40,10 +40,17 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# L1/L2: --days llega a `date -d`, al Python de respaldo y al JSON de salida.
+# Solo un entero validado sigue adelante; lo demás sale con error (fallo cerrado).
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/uint.sh
+source "$SCRIPT_DIR/lib/uint.sh" 2>/dev/null || { echo "ERROR: cannot load $SCRIPT_DIR/lib/uint.sh" >&2; exit 2; }
+require_uint "--days" "$DAYS" 36500
+
 # ── Helpers ───────────────────────────────────────────────────────────────
 iso_now() { date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || python3 -c "from datetime import datetime, timezone; print(datetime.now(timezone.utc).isoformat())"; }
 week_label() { date -u +"%G-W%V" 2>/dev/null || python3 -c "from datetime import date; d=date.today(); print(f'{d.isocalendar()[0]}-W{d.isocalendar()[1]:02d}')"; }
-since_date() { date -u -d "$1 days ago" +"%Y-%m-%d" 2>/dev/null || python3 -c "from datetime import date, timedelta; print((date.today()-timedelta(days=$1)).isoformat())"; }
+since_date() { date -u -d "$1 days ago" +"%Y-%m-%d" 2>/dev/null || python3 -c 'import sys; from datetime import date, timedelta; print((date.today()-timedelta(days=int(sys.argv[1]))).isoformat())' "$1"; }
 
 require_git() {
   if ! git -C "$REPO_ROOT" rev-parse --git-dir >/dev/null 2>&1; then
@@ -109,7 +116,11 @@ fi
 if [[ "$TOTAL" -eq 0 ]]; then
   RATE="1.0"
 else
-  RATE=$(python3 -c "print(round($SURVIVED / $TOTAL, 4))")
+  # Contadores validados y por argv: nada se interpola en el programa (L2).
+  require_uint "fixes_survived" "$SURVIVED"
+  require_uint "fixes_total" "$TOTAL"
+  RATE=$(python3 -c 'import sys; print(round(int(sys.argv[1]) / int(sys.argv[2]), 4))' "$SURVIVED" "$TOTAL") \
+    || { echo "ERROR: could not compute survival rate" >&2; exit 2; }
 fi
 
 # ── Strip trailing comma from reverted list ───────────────────────────────

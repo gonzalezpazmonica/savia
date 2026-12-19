@@ -104,11 +104,15 @@ SAVIA_PERMISSION_MODE=read-only bash scripts/permission-mode-gate.sh  # negativo
 > **Estado de la enmienda: PROPOSED.** No cambia el estado de esta spec; vale cuando la operadora la apruebe y fusione la PR que la trae.
 > Origen: análisis de davila7/claude-code-templates del 2026-11-28 (commit `0f656c8787`, MIT), pieza `hooks/security/subagent-read-only-guard.py`. Verificado en main 232c55af6.
 
+
+**Motivo de la versión:** decisión humana — la operadora decidió el 2026-11-28, en pregunta interactiva: «Guard de solo lectura L1, tdd-gate rojo-verde, Nota de la puerta en Labs» (cita literal más abajo, en «Decisión de la operadora»).
 ### Decisión de la operadora (2026-11-28, pregunta interactiva)
 
 > «Guard de solo lectura L1, tdd-gate rojo-verde, Nota de la puerta en Labs»
 
 Esta enmienda cubre «Guard de solo lectura L1». El tdd-gate va en SE-540.
+
+**Motivo de la versión:** decisión humana — 2026-11-28: «Guard de solo lectura L1, tdd-gate rojo-verde, Nota de la puerta en Labs» (la cita ya constaba arriba, en la pregunta interactiva).
 
 ### Por qué es una enmienda de esta spec
 

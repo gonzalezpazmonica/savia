@@ -18,6 +18,21 @@ test("una orden envuelta por el sandbox no esquiva un guard anclado", async () =
   await expect(runGuardsOnVariants([blocksSudo], { tool: "bash" }, output)).rejects.toThrow(/sudo/);
 });
 
+// HOLD f11 P1-2 (Codex, PR #1775): comilla doble y bundles -lc dentro del envoltorio.
+test("unwrapSandbox: bash -c con comilla doble y -lc", () => {
+  const b = "bwrap --bind /a /a";
+  expect(unwrapSandbox(`${b} bash -c "sudo apt install x"`)).toBe("sudo apt install x");
+  expect(unwrapSandbox(`${b} bash -lc 'sudo id'`)).toBe("sudo id");
+  expect(unwrapSandbox(`${b} sh -c "sudo echo \\"hola\\""`)).toBe('sudo echo "hola"');
+  const fake = `${b} bash -c "echo hola"; sudo x`;
+  expect(unwrapSandbox(fake)).toBe(fake);
+});
+
+test("un envoltorio con comilla doble no esquiva un guard anclado", async () => {
+  const output = { args: { command: 'bwrap --bind /a /a bash -c "sudo apt install x"' } };
+  await expect(runGuardsOnVariants([blocksSudo], { tool: "bash" }, output)).rejects.toThrow(/sudo/);
+});
+
 test("las mutaciones de la pasada desenvuelta no tocan los argumentos reales", async () => {
   const mutate = async (_i: any, o: any) => { o.args.command = o.args.command + "!"; };
   const output = { args: { command: wrap("echo hola") } };

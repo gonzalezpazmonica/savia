@@ -20,6 +20,7 @@ import type {
   LLMConfig,
   LLMPreset,
   LLMTestResult,
+  HotkeyField,
 } from "./types";
 
 export const api = {
@@ -58,6 +59,11 @@ export const api = {
 
   async copyToClipboard(text: string): Promise<void> {
     await rpc.call("copy_to_clipboard", { text });
+  },
+
+  /** «Parar trabajo» (SE-537 D4). Solo tras la confirmación de la persona. */
+  async requestCancelExecution(confirmed: boolean): Promise<{ cancelled: boolean; reason?: string }> {
+    return rpc.call("request_cancel_execution", { confirmed });
   },
 
   async stopRecording(): Promise<void> {
@@ -148,7 +154,7 @@ export const api = {
   // Hotkey validation
   async validateHotkey(
     hotkey: string,
-    excludeCurrent?: "holdHotkey" | "toggleHotkey"
+    excludeCurrent?: HotkeyField
   ): Promise<HotkeyValidation> {
     return rpc.call("validate_hotkey", { hotkey, excludeCurrent });
   },

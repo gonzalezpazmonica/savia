@@ -77,7 +77,7 @@ teardown() {
 }
 
 @test "paths absolutos se redactan a placeholder {project} (SE-313 S5)" {
-  run bash "$SCRIPT" tool.executed target="/home/monica/savia/scripts/savia-env.sh"
+  run bash "$SCRIPT" tool.executed target="/home/alguien/savia/scripts/savia-env.sh"
   [ "$status" -eq 0 ]
   # /home/<user>/ -> {project}/; el workspace root permanece como subruta relativa
   run jq -e '.target | startswith("{project}/") and (contains("/home/") | not)' "$SAVIA_TELEMETRY_FILE"

@@ -4,12 +4,20 @@
 # y ningún tramo de más de 64. El guard usa la intersección con la copia del `main` remoto:
 # añadir un host aquí no vale hasta que se fusiona. Lista corta a propósito: es la defensa principal
 # contra la exfiltración por la dirección. Se afina con lo que registre el modo observación.
+#
+# Es la lista por defecto. Cada instalación puede tener la suya en ~/.savia/webfetch-allow-hosts (mismo
+# formato): si existe, sustituye a esta como lista local, y como sigue cruzándose con el `main` remoto
+# solo puede quitar hosts, nunca añadirlos. Vacía o con una línea inválida, ningún host pasa.
+#
+# Lista elegida por la operadora el 2026-11-28 (SE-508 S0): documentación + GitHub + claude.com.
+# Documentación
 docs.python.org
 developer.mozilla.org
 docs.github.com
 docs.anthropic.com
 docs.claude.com
 code.claude.com
+platform.claude.com
 opencode.ai
 git-scm.com
 nodejs.org
@@ -18,3 +26,10 @@ doc.rust-lang.org
 pypi.org
 www.gnu.org
 bats-core.readthedocs.io
+www.first.org
+www.cisa.gov
+# GitHub: lecturas públicas. Una ruta puede llevar texto hacia un repositorio ajeno (hasta 200 caracteres).
+github.com
+raw.githubusercontent.com
+# claude.com
+claude.com

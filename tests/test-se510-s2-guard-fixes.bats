@@ -103,7 +103,8 @@ for name, doc in [("vacio", {"ported": {}, "not_exposed": {}}),
 print("real", sorted(k.load_parity(Path(k.PARITY_PATH))["not_exposed"]))
 EOF
   [ "$status" -eq 0 ]
-  [ "$output" = $'vacio PARITY_SCHEMA\ndoble PARITY_SCHEMA\ncorto PARITY_SCHEMA\nreal [\'pr-summary-gate\']' ]
+  # agent-git-discipline: no expuesto en TS, corre el mismo bash por el puente (SE-510 D3.5, enmienda 2026-12-01).
+  [ "$output" = $'vacio PARITY_SCHEMA\ndoble PARITY_SCHEMA\ncorto PARITY_SCHEMA\nreal [\'agent-git-discipline\', \'pr-summary-gate\']' ]
 }
 
 # ── Resolvedor común de destino (scripts/lib/git_op_targets.py) ──────────────

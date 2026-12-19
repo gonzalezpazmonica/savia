@@ -229,6 +229,21 @@ class R1Artefacto(Base):
             with self.subTest(tipo=tipo, obj=obj), self.assertRaises(ar.Rechazo):
                 ar.validar_objeto(tipo, obj)
 
+    def test_savia_delegacion_valida_concesion_y_revocacion_y_rechaza_alcance_ajeno(self):
+        grant = {"accion": "grant", "id": "savia-permanente",
+                 "repos": ["gonzalezpazmonica/savia", "gonzalezpazmonica/savia-cortex"],
+                 "tiers": [1, 2, 3, 4], "max_merges_per_day": 12}
+        revoke = {"accion": "revoke", "id": "revocacion-1", "delegacion_id": "savia-permanente"}
+        for obj in (grant, revoke):
+            ar.validar_objeto("savia-delegacion", obj)
+            ruta, art = ar.nuevo_artefacto("savia-delegacion", obj, T0, 24)
+            self.assertEqual(ruta.split("/")[1], "savia-delegacion")
+            self.assertEqual(ar.validar_artefacto(art, ruta), (T0, T0 + 24 * H))
+        for cambio in ({**grant, "repos": ["org/otro"]}, {**grant, "tiers": [1, 2]},
+                       {**grant, "max_merges_per_day": 0}, {**revoke, "delegacion_id": "otro\n"}):
+            with self.subTest(obj=cambio), self.assertRaises(ar.Rechazo):
+                ar.validar_objeto("savia-delegacion", cambio)
+
     def test_cli_nuevo_y_artefacto(self):
         obj = json.dumps({"id": "contrato-1", "huella": "c" * 64})
         p = subprocess.run([sys.executable, SCRIPT, "nuevo", "--tipo", "yema-contrato",
@@ -250,6 +265,19 @@ class R1Artefacto(Base):
 
 
 class R2Recibo(Base):
+    def test_savia_delegacion_sigue_vigente_tras_caducar_el_artefacto(self):
+        obj = {"accion": "grant", "id": "savia-permanente",
+               "repos": ["gonzalezpazmonica/savia", "gonzalezpazmonica/savia-cortex"],
+               "tiers": [1, 2, 3, 4], "max_merges_per_day": 12}
+        m, _, _ = self.aprobar(tipo="savia-delegacion", objeto=obj)
+        self.pol["tipos"].append("savia-delegacion")
+        activada = ar.verificar(self.pol, self.repo, m, "savia-delegacion", obj,
+                                T0 + 2 * H, consumir=True)
+        self.assertEqual(activada["codigo"], 0, activada)
+        r = ar.verificar(self.pol, self.repo, m, "savia-delegacion", obj,
+                         T0 + dt.timedelta(days=365))
+        self.assertEqual(r["codigo"], 0, r)
+
     def test_acepta_merge_valido(self):
         m, _, art = self.aprobar()
         r = self.verif(m)

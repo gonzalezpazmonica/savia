@@ -122,6 +122,7 @@ Un hit cuya nota ya no existe, ha quedado fuera de nivel o está en cuarentena s
 
 - Estados de admisión, ContextBundle, AEK: SE-482.
 - Migración o reclasificación masiva de notas existentes.
+- Nivel ausente o desconocido de una **cúpula** en el registro del servidor: el filtro de salida a la nube (`src/security/egress.ts`, SE-436 §5) no la bloquea. Deuda declarada en la revisión de la PR #1714; pendiente de decisión.
 - OCR, reranker y ANN.
 
 ## Rollback
@@ -152,11 +153,15 @@ Revert de la PR. El índice BM25 v2 se reconstruye solo a v1 al bajar la versió
 > **Estado de la enmienda: PROPOSED.** No cambia el estado de esta spec (IMPLEMENTED); vale cuando la operadora la apruebe y fusione la PR que la trae. Es un requisito nuevo, R7, con el mismo patrón que H1: un error de lectura no puede convertirse en «sin datos».
 > Origen: análisis de fabio-rovai/open-ontologies del 2026-11-28 (commit `ef583f5ed2`, MIT), patrones `vocab_check.py` (vocabulario cerrado) y `shacl.py::_focus_nodes` (una forma que no selecciona nada no es conformidad). No se adopta ningún código, motor ni dependencia. Verificado en main 232c55af6.
 
+
+**Motivo de la versión:** decisión humana — la operadora decidió el 2026-11-28, en pregunta interactiva: «Esquema de Vaults falla cerrado, Estado certified, Gate de no cubierto» (cita literal más abajo, en «Decisión de la operadora»).
 ### Decisión de la operadora (2026-11-28, pregunta interactiva)
 
 > «Esquema de Vaults falla cerrado, Estado certified, Gate de no cubierto»
 
 Esta enmienda cubre «Esquema de Vaults falla cerrado». «Estado certified» va como enmienda de SE-086 y «Gate de no cubierto» en SE-541.
+
+**Motivo de la versión:** decisión humana — 2026-11-28: «Esquema de Vaults falla cerrado, Estado certified, Gate de no cubierto» (la cita ya constaba arriba, en la pregunta interactiva).
 
 ### Problema (verificado en main 232c55af6)
 

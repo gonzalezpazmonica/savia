@@ -1,0 +1,17 @@
+2026-12-04T10:00:00.0000000Z ##[group]Set up job
+2026-12-04T10:00:00.0000001Z Current runner version: '2.330.0'
+2026-12-04T10:00:00.0000002Z ##[endgroup]
+2026-12-04T10:00:01.0000000Z ##[group]Run python3 -m unittest tests/python/test_dome_guard.py
+2026-12-04T10:00:01.0000001Z python3 -m unittest tests/python/test_dome_guard.py
+2026-12-04T10:00:01.0000002Z set -o pipefail
+2026-12-04T10:00:01.0000003Z shell: /usr/bin/bash -e {0}
+2026-12-04T10:00:01.0000004Z env:
+2026-12-04T10:00:01.0000005Z   SAVIA_REQUIRE_TS: 1
+2026-12-04T10:00:01.0000006Z   GITHUB_TOKEN: ***
+2026-12-04T10:00:01.0000007Z ##[endgroup]
+2026-12-04T10:00:02.0000000Z .F
+2026-12-04T10:00:02.0000001Z ======================================================================
+2026-12-04T10:00:02.0000002Z FAIL: test_every_shared_case (tests.python.test_dome_guard.T)
+2026-12-04T10:00:02.0000003Z ----------------------------------------------------------------------
+2026-12-04T10:00:02.0000004Z AssertionError: 'a' != 'b'
+2026-12-04T10:00:03.0000000Z ##[error]Process completed with exit code 1.

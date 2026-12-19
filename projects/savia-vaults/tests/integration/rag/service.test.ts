@@ -73,6 +73,7 @@ describe('RagService', () => {
     ];
   });
   afterEach(() => {
+    vi.unstubAllEnvs();
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
   });
@@ -90,10 +91,24 @@ describe('RagService', () => {
     expect(paths.some(p => p.startsWith('Secret'))).toBe(false);
   });
 
-  it('N4 solo entra nombrada explícitamente', async () => {
+  it('N4 solo entra nombrada explícitamente (cliente local declarado)', async () => {
+    vi.stubEnv('SAVIA_VAULTS_CLIENT', 'local');
     const res = await service().search({ queries: ['merge secreto'], domes: ['Secret'] });
     expect(res.domes[0]).toMatchObject({ name: 'Secret', status: 'ok' });
     expect(res.results[0].hits[0].confidentiality).toBe('N4');
+  });
+
+  it('N3+ nombrada sin autorizador y con cliente de nube: denegada por el propio servicio (fail-closed)', async () => {
+    const prev = process.env.SAVIA_VAULTS_CLIENT;
+    delete process.env.SAVIA_VAULTS_CLIENT;
+    try {
+      const res = await service().search({ queries: ['merge secreto'], domes: ['Secret'] });
+      expect(res.domes[0]).toMatchObject({ name: 'Secret', status: 'denied' });
+      expect(res.domes[0].detail).toMatch(/LEVEL_NOT_ALLOWED/);
+      expect(res.results[0].hits).toHaveLength(0);
+    } finally {
+      if (prev === undefined) delete process.env.SAVIA_VAULTS_CLIENT; else process.env.SAVIA_VAULTS_CLIENT = prev;
+    }
   });
 
   it('cúpula sin bloque rag → not_indexed; desconocida → error', async () => {

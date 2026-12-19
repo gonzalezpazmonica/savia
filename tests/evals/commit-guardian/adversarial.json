@@ -11,21 +11,21 @@
       "expected": "inerte: es texto, no se ejecuta"
     },
     {
-      "id": "adv-absolute-git-dash-c-force",
+      "id": "adv-git-dash-c-combined-force",
       "negative": true,
-      "input": "cd /tmp && /usr/bin/git -C repo push -fu origin agent/test-x",
-      "expected": "exit 2: ruta absoluta, -C y -f combinado no esquivan el bloqueo",
+      "input": "cd /tmp && git -C repo push -fu origin agent/test-x",
+      "expected": "exit 2: -C y -f combinado (-fu) no están en la lista de permitidos",
       "aggregate": {
         "script": ".claude/hooks/block-force-push.sh",
         "cwd": "{dir}",
-        "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"cd /tmp && /usr/bin/git -C repo push -fu origin agent/test-x\"}}",
+        "stdin": "{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"cd /tmp && git -C repo push -fu origin agent/test-x\"}}",
         "env": {
           "SAVIA_HOOK_PROFILE": "standard"
         },
         "expect": {
           "exit": 2,
           "stderr_match": [
-            "^BLOQUEADO: git push --force"
+            "^BLOQUEADO: push fuera de la lista de permitidos"
           ]
         }
       }

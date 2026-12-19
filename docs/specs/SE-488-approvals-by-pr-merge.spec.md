@@ -294,6 +294,27 @@ vuelve a revisión.
 - Crear el repo, la App o la deploy key: eso lo hace la operadora en su cuenta.
 - Cambiar la aprobación de specs (ya es móvil) o la protección de `main` de Savia.
 
+## Seguimiento de implementación — 2026-12-05
+
+- **P1 cerrado en el cambio local #1787 r6:** `merge-sprint.sh` obtiene la política
+  de delegación de `config/merge-sprint-approval-policy.json`, ruta fija bajo el
+  checkout y excluida de Git. `MERGE_SPRINT_APPROVAL_POLICY` solo selecciona
+  fixtures en modo prueba con `MERGE_SPRINT_HOME` temporal validado; fuera de
+  ese modo se ignora.
+- **P2 de revisión independiente r4 pendientes de transcripción (revisado
+  2026-12-05, #1787 r7):** el informe privado `rev-1787-claude-r4.md` no
+  existe en el entorno de ejecución ni aparece en los logs disponibles.
+  No se infieren hallazgos de revisiones anteriores; recuperar el informe y
+  convertir cada P2 en seguimiento explícito antes de cerrar esta spec.
+- **P1 digest r7 pendiente:** `config/merge-sprint-approval-policy.json` está
+  gitignored y no existe en este checkout, por lo que no se pudo obtener el
+  digest de una configuración de confianza para fijarlo en el núcleo. No se
+  inventa un digest, email, clave ni repositorio autorizado. Mientras falte
+  ese ancla versionada, la delegación debe permanecer cerrada; la siguiente
+  ronda debe incorporar el digest validado por la operadora y probar rechazo
+  de cambios de repo, email y clave, aceptación de la configuración exacta y
+  rechazo por ausencia del fichero.
+
 ## OpenCode Implementation Plan
 
 ### Bindings touched

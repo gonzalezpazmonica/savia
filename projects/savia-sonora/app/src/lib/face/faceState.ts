@@ -5,9 +5,9 @@
  * La cara solo observa: no manda nada al backend y la conversación no
  * depende de ella. `turn-started`, `tool-running`, `turn-finished` y
  * `speech-interrupted` son los eventos de SE-537 D4. Los de escucha, voz y
- * red son los nombres que esta vista espera de SE-537; si el backend los
+ * red son los de SE-537 (services/conversation/events.py); si el backend los
  * publica con otro nombre, se cambia solo aquí. El nivel de la boca
- * (`speech-level`) es S2 y no se lee en este slice.
+ * (`speech-level`) lo lee useSpeechMouth, no este estado.
  */
 import { useReducer } from "react";
 import { useBackendEvent } from "@/hooks/useBackendEvent";
@@ -39,7 +39,10 @@ export const FACE_EVENTS = {
   toolRunning: "tool-running",
   turnFinished: "turn-finished",
   speechStarted: "speech-started",
-  speechEnded: "speech-ended",
+  // El worker de voz (tts_worker.py) publica speech-finished por frase y
+  // speech-unavailable si no hay voz; los dos terminan «hablando».
+  speechEnded: "speech-finished",
+  speechUnavailable: "speech-unavailable",
   speechInterrupted: "speech-interrupted",
   sessionOffline: "session-offline",
   sessionOnline: "session-online",
@@ -48,7 +51,9 @@ export const FACE_EVENTS = {
 export const INITIAL_FACE_STATE: FaceState = { mode: "idle", working: false };
 
 export function nextFaceState(s: FaceState, e: FaceEvent): FaceState {
-  if (s.mode === "offline" && e.type !== "session-online") return s;
+  // «Sin red» gana a todo salvo a la vuelta de la red o a un turno nuevo: la
+  // sesión se reintenta en el siguiente turno y la vista ya borra su aviso.
+  if (s.mode === "offline" && e.type !== "session-online" && e.type !== "turn-started") return s;
   switch (e.type) {
     case "session-offline":
       return { mode: "offline", working: false };
@@ -89,6 +94,7 @@ export function useFaceState(): FaceState {
   useBackendEvent(FACE_EVENTS.turnFinished, () => dispatch({ type: "turn-finished" }));
   useBackendEvent(FACE_EVENTS.speechStarted, () => dispatch({ type: "speech-started" }));
   useBackendEvent(FACE_EVENTS.speechEnded, () => dispatch({ type: "speech-ended" }));
+  useBackendEvent(FACE_EVENTS.speechUnavailable, () => dispatch({ type: "speech-ended" }));
   useBackendEvent(FACE_EVENTS.speechInterrupted, () => dispatch({ type: "speech-interrupted" }));
   useBackendEvent(FACE_EVENTS.sessionOffline, () => dispatch({ type: "session-offline" }));
   useBackendEvent(FACE_EVENTS.sessionOnline, () => dispatch({ type: "session-online" }));

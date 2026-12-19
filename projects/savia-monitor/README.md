@@ -20,7 +20,7 @@ Torre de control de escritorio para orquestar multiples sesiones de Claude Code 
 - Node.js 18+
 - Rust toolchain (rustup)
 - **Windows**: MSVC Build Tools + Windows SDK
-- **Linux**: WebKitGTK, GTK3, librsvg2 (ver abajo)
+- **Linux**: WebKitGTK, GTK3, librsvg2, libdbus-1 (ver abajo)
 - **macOS**: Xcode Command Line Tools
 
 ### Linux — prerequisitos sistema
@@ -28,13 +28,14 @@ Torre de control de escritorio para orquestar multiples sesiones de Claude Code 
 **Debian/Ubuntu:**
 ```bash
 sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-                 librsvg2-dev build-essential curl wget file libssl-dev libxdo-dev
+                 librsvg2-dev build-essential curl wget file libssl-dev libxdo-dev \
+                 libdbus-1-dev
 ```
 
 **Fedora/RHEL:**
 ```bash
 sudo dnf install webkit2gtk4.1-devel openssl-devel curl wget file \
-                 libappindicator-gtk3-devel librsvg2-devel gtk3-devel
+                 libappindicator-gtk3-devel librsvg2-devel gtk3-devel dbus-devel
 ```
 
 ## Desarrollo

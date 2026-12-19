@@ -79,3 +79,44 @@ scan_line() {
   [[ "$output" == *"FAIL juan@realcorp.net"* ]]
   [[ "$output" != *"FAIL lib@1.0.0.js"* ]]
 }
+
+# ── Auditoría de mutación de #1679 (docs/evidence/mutacion/20261129-pr1679.md) ──
+
+@test "email positivo L6: subdominio que empieza por dígitos (a@1.2.example.org, x@2.0.mail.es, user@10.1.corp.es)" {
+  # Lección L6 (review-1676b P2-a): la exclusión «@N.N.» eximía estos emails.
+  local s
+  for s in 'escribe a a@1.2.example.org' 'contacto x@2.0.mail.es' 'avisa a user@10.1.corp.es'; do
+    scan_line "$s"
+    [ "$status" -eq 1 ] || { echo "no detectado: $s"; false; }
+    [[ "$output" == *"Real emails found"* ]]
+  done
+}
+
+@test "email negativo L6: versiones reales (pkg@1.2.3, @scope/lib@2.0.1, foo@1.2.3-beta.1) no son emails" {
+  local s
+  for s in 'npm i pkg@1.2.3' 'npm i @scope/lib@2.0.1' 'npm i foo@1.2.3-beta.1'; do
+    scan_line "$s"
+    [[ "$output" != *"Real emails found"* ]] || { echo "falso positivo: $s"; false; }
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "email positivo: la extensión de código seguida de dominio no exime (ancla final de la exclusión)" {
+  # Mata el mutante que quita «$»: a@1.2.js.realcorp.net es un email con subdominio «js».
+  local s
+  for s in 'escribe a a@1.2.js.realcorp.net' 'u@1.0.min.css.realcorp.net' 'v@2.0.0.js.map.realcorp.net'; do
+    scan_line "$s"
+    [ "$status" -eq 1 ] || { echo "no detectado: $s"; false; }
+    [[ "$output" == *"Real emails found"* ]]
+  done
+}
+
+@test "email negativo: la extensión en mayúsculas (lib@1.0.0.JS, ui@2.1.0.MIN.CSS) tampoco es email" {
+  # Mata el mutante que quita -i de la exclusión.
+  local s
+  for s in 'cdn/lib@1.0.0.JS' 'cdn/ui@2.1.0.MIN.CSS'; do
+    scan_line "$s"
+    [[ "$output" != *"Real emails found"* ]] || { echo "falso positivo: $s"; false; }
+    [ "$status" -eq 0 ]
+  done
+}

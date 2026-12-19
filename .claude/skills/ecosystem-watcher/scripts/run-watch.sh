@@ -14,6 +14,10 @@ HIST="$OUT_DIR/ecosystem-watcher-history.jsonl"
 RUN_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 RUN_YM="$(date -u +%Y-%m)"
 REPORT="$OUT_DIR/research-skills-update-$RUN_YM.md"
+# Endpoints propios para la comprobación PQC: configuración local gitignored
+# (un host[:puerto] por línea, # comentarios). Nunca hosts en el repo.
+PQC_ENDPOINTS_FILE="${PQC_ENDPOINTS_FILE:-.savia-memory/pqc-endpoints.txt}"
+PQC_CHECK="${PQC_CHECK:-scripts/tls-security-check.sh}"
 
 mkdir -p "$SNAP_DIR" "$OUT_DIR"
 
@@ -34,6 +38,13 @@ docs_failed=0
 parse_repos() {
   awk '/^repos:/{flag=1; next} /^[a-z]/{flag=0} flag && /github:/{gsub(/.*github: */,""); print}' "$LIST"
 }
+parse_manifest_repos() {  # repos con `manifest_signals: true` (SPEC-146, enmienda 2026-12-01)
+  awk '/^repos:/{flag=1; next} /^[a-z]/{flag=0}
+       flag && /^  - github:/{cur=$3}
+       flag && /manifest_signals: *true/{print cur}' "$LIST"
+}
+MANIFEST_REPOS=" $(parse_manifest_repos | tr '\n' ' ') "
+MARKETPLACE_WATCH="$REPO_ROOT/scripts/ecosystem-marketplace-watch.sh"
 parse_docs() {
   awk '/^docs:/{flag=1; next} /^[a-z]/{flag=0} flag && /url:/{gsub(/.*url: */,""); print}' "$LIST"
 }
@@ -66,6 +77,10 @@ for repo in $(parse_repos); do
     else
       echo "- commits since $SINCE: **$commits**" >> "$REPORT"
       [[ -n "$releases" ]] && echo "- new releases: $releases" >> "$REPORT"
+      # Catálogos de plugins: commits y señales de licencia/permisos/telemetría.
+      if [[ "$MANIFEST_REPOS" == *" $repo "* && -f "$MARKETPLACE_WATCH" ]]; then
+        bash "$MARKETPLACE_WATCH" "$repo" "$SINCE" >> "$REPORT"
+      fi
       # Save snapshot
       snap_file="$SNAP_DIR/$(echo "$repo" | tr '/' '-')-$RUN_YM.md"
       gh api "repos/$repo" --jq '{stars: .stargazers_count, forks: .forks_count, updated: .updated_at, topics: .topics}' > "$snap_file" 2>/dev/null || true
@@ -96,6 +111,58 @@ for url in $(parse_docs); do
   fi
 done
 
+# --- PQC: grupo TLS 1.3 de los endpoints propios --------------------------
+{
+  echo ""
+  echo "## TLS postcuántico (endpoints propios)"
+  echo ""
+} >> "$REPORT"
+pqc_checked=0
+pqc_failed=0
+# Los endpoints son privados y locales: el runner de CI no los tiene, así que
+# allí la comprobación no aplica y nunca cuenta como comprobada.
+pqc_in_ci=0
+[[ -n "${GITHUB_ACTIONS:-}" || -n "${CI:-}" ]] && pqc_in_ci=1
+if [[ "$pqc_in_ci" -eq 0 && -f "$PQC_ENDPOINTS_FILE" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%%#*}"
+    line="${line//[[:space:]]/}"
+    [[ -z "$line" ]] && continue
+    ep_host="${line%%:*}"
+    ep_port="443"
+    [[ "$line" == *:* ]] && ep_port="${line#*:}"
+    if [[ ! "$ep_host" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || ! "$ep_port" =~ ^[1-9][0-9]{0,4}$ || "$ep_port" -gt 65535 ]]; then
+      echo "- _omitido: entrada con formato inválido_" >> "$REPORT"
+      continue
+    fi
+    res=$(bash "$PQC_CHECK" --host "$ep_host" --port "$ep_port" --pqc-only 2>&1 | grep -m1 '^PQC_KEX:' || true)
+    if [[ -z "$res" ]]; then
+      # sin línea PQC_KEX el comprobador falló: intento fallido, no comprobación
+      pqc_failed=$((pqc_failed+1))
+      echo "- \`$ep_host:$ep_port\` — **fallo del comprobador**: sin resultado" >> "$REPORT"
+      continue
+    fi
+    pqc_checked=$((pqc_checked+1))
+    res="${res#PQC_KEX: }"
+    case "$res" in
+      clasico*) echo "- \`$ep_host:$ep_port\` — $res — **revisar**: sin intercambio híbrido" >> "$REPORT" ;;
+      *)        echo "- \`$ep_host:$ep_port\` — $res" >> "$REPORT" ;;
+    esac
+  done < "$PQC_ENDPOINTS_FILE"
+fi
+if [[ "$pqc_in_ci" -eq 1 ]]; then
+  pqc_stat="- pqc endpoints: no aplicable en CI (endpoints locales)"
+  echo "- _no aplicable en CI: los endpoints son locales (se comprueban en local con \`PQC_ENDPOINTS_FILE\`)_" >> "$REPORT"
+elif [[ "$pqc_checked" -eq 0 && "$pqc_failed" -eq 0 ]]; then
+  pqc_stat="- pqc endpoints: no evaluado"
+  echo "- _no evaluado: sin endpoints válidos (fichero local \`PQC_ENDPOINTS_FILE\`)_" >> "$REPORT"
+else
+  pqc_stat="- pqc endpoints checked: $pqc_checked"
+  [[ "$pqc_failed" -gt 0 ]] && pqc_stat="$pqc_stat"$'\n'"- pqc endpoints failed: $pqc_failed"
+fi
+echo "" >> "$REPORT"
+echo "_Versiones de rustls, aws-lc-rs y OpenSSL: ver sus repos en la sección de repos (ML-KEM por defecto)._" >> "$REPORT"
+
 # --- Footer + history -----------------------------------------------------
 {
   echo ""
@@ -109,6 +176,7 @@ done
   echo "- repos failed: $repos_failed"
   echo "- docs checked: $docs_checked"
   echo "- docs failed: $docs_failed"
+  echo "$pqc_stat"
   echo "- since: $SINCE"
   echo "- run timestamp: $RUN_TS"
 } >> "$REPORT"
@@ -123,3 +191,4 @@ printf '{"ts":"%s","report":"%s","repos_checked":%d,"repos_failed":%d,"docs_chec
 echo "✓ Ecosystem watch complete. Report: $REPORT"
 echo "  repos: $repos_checked checked, $repos_failed failed"
 echo "  docs:  $docs_checked checked, $docs_failed failed"
+[[ "$pqc_failed" -eq 0 ]] || { echo "  pqc:   $pqc_failed endpoint(s) sin resultado del comprobador" >&2; exit 1; }

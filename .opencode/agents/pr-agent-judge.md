@@ -1,6 +1,6 @@
 ---
 name: pr-agent-judge
-description: External 5th judge of the Code Review Court — wraps qodo-ai/pr-agent OSS (SPEC-124). Opt-in via COURT_INCLUDE_PR_AGENT=true.
+description: External 5th judge of the Code Review Court — wraps qodo-ai/pr-agent OSS (SPEC-124). Opt-in via COURT_INCLUDE_PR_AGENT=true. Use when the Code Review Court is in session with COURT_INCLUDE_PR_AGENT=true.
 model_tier: mid
 permission_level: L1
 tools:

@@ -10,10 +10,62 @@ from services.transcription import TranscriptionService
 from services.hotkey import HotkeyService
 from services.clipboard import ClipboardService
 from services.dictation import DictationPipeline
+from services.conversation.claude_session import OFFLINE_TEXT, ClaudeSession
+from services.conversation.pipeline import ConversationPipeline
+from services.conversation.speech_engine import MODEL_MISSING
+from services.conversation.tts_worker import SpeechCoordinator, TtsWorkerProcess
 from services.recording.controller import MeetingsController
 from services.logger import info, error, debug, warning, exception
 from services.gpu import is_cuda_available, get_gpu_name, get_cuda_compute_types, validate_device_setting, get_cudnn_status, reset_cuda_cache, has_nvidia_gpu
 from services.cudnn_downloader import download_cudnn, is_cuda_libs_installed, get_download_size_mb, get_download_progress, clear_cuda_dir
+from services.hotkey import are_hotkeys_conflicting
+
+
+class SettingsRejected(ValueError):
+    """A settings update that would leave the conversation broken. Nothing is
+    written; the message is shown to the person as is (SE-537 #1682 P2-2/P2-3)."""
+
+
+_HOTKEY_KEYS = ("hold_hotkey", "hold_hotkey_enabled", "toggle_hotkey", "toggle_hotkey_enabled",
+                "conversation_hotkey", "conversation_hotkey_enabled")
+
+
+def check_settings_update(current, mapped: dict) -> None:
+    """Reject, before writing, what would not work.
+
+    * An enabled conversation hotkey equal to an enabled dictation one:
+      `HotkeyService.conversation_enabled()` would turn it off silently while
+      the window shows it on. Same rule as the service: only enabled hotkeys
+      count, and turning the conversation off is always allowed.
+    * A Savia directory that is not an absolute path to an existing folder
+      with `.claude/`: the session would only fail on the first turn. Empty
+      clears it.
+    """
+    if any(k in mapped for k in _HOTKEY_KEYS):
+        def value(key):
+            return mapped[key] if mapped.get(key) is not None else getattr(current, key)
+
+        conversation = value("conversation_hotkey")
+        if value("conversation_hotkey_enabled") and conversation:
+            for mode, prefix in (("Hold Mode", "hold"), ("Toggle Mode", "toggle")):
+                if value(f"{prefix}_hotkey_enabled") and are_hotkeys_conflicting(
+                    conversation, value(f"{prefix}_hotkey")
+                ):
+                    raise SettingsRejected(
+                        f"El atajo de conversación choca con el de {mode}: "
+                        "cambia uno de los dos o apaga uno antes"
+                    )
+
+    workspace = mapped.get("conversation_workspace_dir")
+    if workspace:
+        if not os.path.isabs(workspace):
+            raise SettingsRejected(f"Directorio de Savia: tiene que ser una ruta absoluta ({workspace})")
+        if not os.path.isdir(workspace):
+            raise SettingsRejected(f"Directorio de Savia: no existe la carpeta {workspace}")
+        if not os.path.isdir(os.path.join(workspace, ".claude")):
+            raise SettingsRejected(
+                f"Directorio de Savia: {workspace} no tiene .claude/; elige la carpeta donde abres Claude Code con Savia"
+            )
 
 
 class AppController:
@@ -69,10 +121,26 @@ class AppController:
         self._on_amplitude: Optional[Callable[[float], None]] = None
         self._on_error: Optional[Callable[[str], None]] = None
 
+        # Conversation with the Claude session (SE-537). Created lazily on the
+        # first turn from the configured workspace directory.
+        self._conversation_session: Optional[ClaudeSession] = None
+        self._conversation_session_error: Optional[str] = None
+        self._conversation_event_emitter: Optional[Callable[[str, dict], None]] = None
+        self._conversation_lock = threading.Lock()
+        # Savia's voice (SE-537 S2): sentence queue in its own process, fed by
+        # the session's text-delta. Created on first use; None = not yet.
+        self._speech: Optional[SpeechCoordinator] = None
+        self._speech_worker_factory: Callable = self._default_speech_worker
+        self._speech_interrupter: Optional[Callable[[], None]] = None
+
         # Setup hotkey callbacks
         self.hotkey_service.set_callbacks(
             on_activate=self._handle_hotkey_activate,
             on_deactivate=self._handle_hotkey_deactivate,
+        )
+        self.hotkey_service.set_conversation_callbacks(
+            on_start=self._handle_conversation_start,
+            on_end=self._handle_conversation_end,
         )
 
         # Setup audio amplitude callback
@@ -97,6 +165,10 @@ class AppController:
         Routes meeting transcribe/summarize/recording-state events to the frontend."""
         self._meetings_event_emitter = emitter
 
+    def set_conversation_event_emitter(self, emitter: Callable[[str, dict], None]) -> None:
+        """Route conversation events (turn-started, text-delta, ...) to the UI."""
+        self._conversation_event_emitter = emitter
+
     def initialize(self):
         """Initialize the app - load model and start hotkey listener."""
         settings = self.settings_service.get_settings()
@@ -115,22 +187,7 @@ class AppController:
         except Exception as exc:
             warning(f"Meetings recovery sweep failed: {exc}")
 
-        # Load whisper model in background
-        def load_model():
-            self._model_loading = True
-            try:
-                info(f"Loading model: {settings.model} on device: {settings.device}...")
-                self.transcription_service.load_model(settings.model, settings.device)
-                self._model_loaded = True
-                info("Model loaded successfully!")
-            except Exception as e:
-                exception(f"Failed to load model: {e}")
-                if self._on_error:
-                    self._on_error(f"Failed to load model: {e}")
-            finally:
-                self._model_loading = False
-
-        threading.Thread(target=load_model, daemon=True).start()
+        self._load_whisper_at_startup(settings)
 
         # Configure hotkey service with settings
         self.hotkey_service.configure(
@@ -138,6 +195,8 @@ class AppController:
             hold_enabled=settings.hold_hotkey_enabled,
             toggle_hotkey=settings.toggle_hotkey,
             toggle_enabled=settings.toggle_hotkey_enabled,
+            conversation_hotkey=settings.conversation_hotkey,
+            conversation_enabled=settings.conversation_hotkey_enabled,
         )
 
         # Start hotkey listener
@@ -146,6 +205,61 @@ class AppController:
         # Clean old history based on retention setting
         self.db.clear_old_history(settings.retention)
 
+    # ------------------------------------------------------------------
+    # Whisper at startup (SE-537 AC «caché fría»): only a cached model is
+    # loaded. faster-whisper would otherwise download it from the network on
+    # first load, without the person asking. The download stays an explicit
+    # action in Ajustes; on_model_downloaded loads it afterwards.
+    # ------------------------------------------------------------------
+
+    def _is_whisper_cached(self, model_name: str) -> bool:
+        from services.model_manager import get_model_manager
+        return get_model_manager().is_model_cached(model_name)
+
+    def _load_whisper(self, model_name: str, device: str) -> bool:
+        self._model_loading = True
+        try:
+            info(f"Loading model: {model_name} on device: {device}...")
+            self.transcription_service.load_model(model_name, device)
+            self._model_loaded = True
+            info("Model loaded successfully!")
+            return True
+        except Exception as e:
+            exception(f"Failed to load model: {e}")
+            if self._on_error:
+                self._on_error(f"Failed to load model: {e}")
+            return False
+        finally:
+            self._model_loading = False
+
+    def _load_whisper_at_startup(self, settings) -> None:
+        if not self._is_whisper_cached(settings.model):
+            self._whisper_missing = True
+            warning(f"Whisper model '{settings.model}' not cached; not downloading")
+            self._emit_model_missing(settings.model)
+            return
+        self._whisper_missing = False
+        self._run_in_background(lambda: self._load_whisper(settings.model, settings.device))
+
+    def _emit_model_missing(self, model_name: str) -> None:
+        self._emit_conversation("model-missing", {
+            "model": model_name,
+            "message": f"{MODEL_MISSING}: descarga «{model_name}» en Ajustes",
+        })
+
+    def on_model_downloaded(self, model_name: str, success: bool) -> None:
+        """A download finished (started by the person from Ajustes)."""
+        settings = self.settings_service.get_settings()
+        if not success or model_name != settings.model:
+            return
+
+        def load():
+            if self._load_whisper(settings.model, settings.device):
+                self._whisper_missing = False
+                self._emit_conversation("model-ready", {"model": model_name})
+
+        self._run_in_background(load)
+
     def shutdown(self):
         """Clean shutdown. Idempotent — wired from both QApplication.aboutToQuit
         and main.py's post-app.run() path, so it can fire twice on a normal exit."""
@@ -153,6 +267,8 @@ class AppController:
             return
         self._shutdown_done = True
         self.hotkey_service.stop()
+        self._drop_conversation_session()
+        self._drop_speech()
         # Stop any active meeting recording before tearing down. parec /
         # sounddevice hold PipeWire / PortAudio handles that, if leaked, can
         # corrupt the global audio routing graph (observed: Teams loses
@@ -207,7 +323,195 @@ class AppController:
                 if self._on_transcription_complete:
                     self._on_transcription_complete("")
 
-        threading.Thread(target=transcribe, daemon=True).start()
+        self._run_in_background(transcribe)
+
+    # ------------------------------------------------------------------
+    # Conversation (SE-537 S1): hold the conversation hotkey, speak, release.
+    # Transcribed locally; only the text goes to the Claude session. Never
+    # pastes at the cursor and never touches the dictation history.
+    # ------------------------------------------------------------------
+
+    def _run_in_background(self, fn):
+        threading.Thread(target=fn, daemon=True).start()
+
+    def _conv_lock(self) -> threading.Lock:
+        # Controllers built with __new__ in tests skip __init__; create lazily.
+        return self.__dict__.setdefault("_conversation_lock", threading.Lock())
+
+    def _emit_conversation(self, name: str, payload: Optional[dict] = None):
+        emitter = self._conversation_event_emitter
+        if emitter is not None:
+            emitter(name, payload or {})
+
+    def _on_session_event(self, name: str, payload: Optional[dict] = None):
+        """Session emit: voice first (sentences queue as text arrives), then UI.
+
+        The work indicator lives in the UI and only reads these session
+        events; speech-* never reach this path.
+        """
+        try:
+            # The offline phrase may be the first thing Savia ever says.
+            wants_voice = name in ("turn-started", "session-offline")
+            speech = self._get_speech() if wants_voice else self.__dict__.get("_speech")
+            if speech is not None:
+                speech.on_session_event(name, payload)
+        except Exception as e:  # noqa: BLE001 — a voice bug must never hide the text
+            exception(f"Speech feed error: {e}")
+        self._emit_conversation(name, payload)
+
+    def _on_speech_event(self, name: str, payload: Optional[dict] = None):
+        """Worker emit: track speaking state, then UI (speech-level → mouth)."""
+        speech = self.__dict__.get("_speech")
+        if speech is not None:
+            speech.on_speech_event(name, payload)
+        self._emit_conversation(name, payload)
+
+    def _default_speech_worker(self, emit):
+        worker = TtsWorkerProcess(emit=emit, engine="kokoro", sink="sounddevice")
+        worker.start()
+        return worker
+
+    def _get_speech(self) -> Optional[SpeechCoordinator]:
+        with self._conv_lock():
+            speech = self.__dict__.get("_speech")
+            if speech is not None:
+                return speech
+            factory = self.__dict__.get("_speech_worker_factory") or self._default_speech_worker
+            try:
+                worker = factory(self._on_speech_event)
+            except Exception as e:  # noqa: BLE001 — no voice, text still flows
+                exception(f"Speech worker failed to start: {e}")
+                self._emit_conversation("speech-unavailable", {
+                    "reason": "engine-failed", "message": "no tengo voz",
+                })
+                return None
+            self._speech = SpeechCoordinator(worker)
+            return self._speech
+
+    def _drop_speech(self):
+        with self._conv_lock():
+            speech = self.__dict__.get("_speech")
+            self._speech = None
+        stop = getattr(getattr(speech, "worker", None), "stop", None)
+        if callable(stop):
+            stop()
+
+    def _get_conversation_session(self) -> Optional[ClaudeSession]:
+        with self._conv_lock():
+            if self._conversation_session is not None:
+                return self._conversation_session
+            settings_service = getattr(self, "settings_service", None)
+            if settings_service is None:
+                self._conversation_session_error = "ajustes no disponibles"
+                return None
+            settings = settings_service.get_settings()
+            try:
+                self._conversation_session = ClaudeSession(
+                    workspace_dir=settings.conversation_workspace_dir,
+                    emit=self._on_session_event,
+                    claude_bin=settings.conversation_claude_bin or "claude",
+                )
+                self._conversation_session_error = None
+            except ValueError as exc:
+                self._conversation_session_error = str(exc)
+                return None
+            return self._conversation_session
+
+    def _drop_conversation_session(self):
+        with self._conv_lock():
+            session = getattr(self, "_conversation_session", None)
+            self._conversation_session = None
+        if session is not None:
+            session.stop()
+
+    def set_speech_interrupter(self, fn: Optional[Callable[[], None]]) -> None:
+        """Extra hook run by request_cancel_execution after Savia's own voice
+        (S2's interrupt_speech) is silenced and before the turn is cut."""
+        self._speech_interrupter = fn
+
+    def _silence_voice(self) -> None:
+        speech = self.__dict__.get("_speech")
+        if speech is not None:
+            try:
+                speech.interrupt_speech()
+            except Exception as e:  # noqa: BLE001 — stopping work must not depend on voice
+                exception(f"Speech interrupt failed: {e}")
+
+    def request_cancel_execution(self, confirmed: bool = False) -> dict:
+        """«Parar trabajo» (SE-537 D4). Only after the person confirms in the
+        window. Interrupts the session turn over stdin without killing the
+        process; the session emits execution-cancel-requested and then
+        execution-cancelled. Spoken words never reach this path: a turn that
+        says «borra… no, no borres» is just text for the session."""
+        if not confirmed:
+            return {"cancelled": False, "reason": "sin confirmar"}
+        self._silence_voice()
+        interrupter = getattr(self, "_speech_interrupter", None)
+        if interrupter is not None:
+            try:
+                interrupter()
+            except Exception as e:
+                exception(f"Speech interrupter failed: {e}")
+        with self._conv_lock():
+            session = getattr(self, "_conversation_session", None)
+        if session is None or not session.interrupt():
+            return {"cancelled": False, "reason": "no hay trabajo en curso"}
+        return {"cancelled": True}
+
+    def _handle_conversation_start(self):
+        """Conversation hotkey pressed: listen."""
+        if not self._popup_enabled:
+            debug("Conversation hotkey ignored - popup disabled (onboarding)")
+            return
+        if self.__dict__.get("_whisper_missing", False):
+            # Nothing to transcribe with: say it, record nothing, send nothing.
+            self._emit_model_missing(self.settings_service.get_settings().model)
+            return
+        # Barge-in: pressing while Savia speaks silences her. It only cuts the
+        # voice (new epoch, empty queue); the session turn keeps running.
+        speech = self.__dict__.get("_speech")
+        if speech is not None and speech.is_speaking:
+            speech.interrupt_speech()
+        # Visible while held: what is said here goes to the Claude session.
+        self._emit_conversation("listen-start", {"notice": "esto se envía a tu sesión de Claude"})
+        if self._on_recording_start:
+            self._on_recording_start()
+        self.audio_service.start_recording()
+
+    def _handle_conversation_end(self):
+        """Conversation hotkey released: transcribe locally and send the turn."""
+        if self.__dict__.get("_whisper_missing", False):
+            return  # the press already said «falta el modelo de voz»
+        if self._on_recording_stop:
+            self._on_recording_stop()
+        audio = self.audio_service.stop_recording()
+        self._emit_conversation("listen-end", {})
+        if len(audio) == 0:
+            warning("No audio recorded (conversation)")
+            if self._on_transcription_complete:
+                self._on_transcription_complete("")
+            return
+
+        def converse():
+            try:
+                session = self._get_conversation_session()
+                if session is None:
+                    # Through the session path so the fixed phrase is spoken too.
+                    self._on_session_event("session-offline", {
+                        "text": OFFLINE_TEXT,
+                        "reason": self._conversation_session_error or "sin sesión",
+                    })
+                    return
+                ConversationPipeline(dictation=self.dictation, session=session).run(audio)
+            except Exception as e:
+                exception(f"Conversation error: {e}")
+                if self._on_error:
+                    self._on_error(f"Conversation failed: {e}")
+            finally:
+                if self._on_transcription_complete:
+                    self._on_transcription_complete("")
+
+        self._run_in_background(converse)
 
     def _handle_amplitude(self, amplitude: float):
         """Forward amplitude to UI."""
@@ -222,16 +526,26 @@ class AppController:
         debug(f"update_settings called with: {kwargs}")
         mapped = rpc_to_settings_kwargs(kwargs)
         debug(f"Mapped settings: {mapped}")
+        check_settings_update(self.settings_service.get_settings(), mapped)
         settings = self.settings_service.update_settings(**mapped)
 
         # Reload model if model or device changed. The thread re-reads settings
         # at execution time (not the snapshot from this call) so two rapid
         # updates converge on the latest model regardless of thread scheduling;
         # load_model itself serializes and short-circuits redundant loads.
+        # Never downloads: an uncached model says «falta el modelo de voz»
+        # (SE-537); a good load unblocks the conversation again.
         if "model" in mapped or "device" in mapped:
             def reload():
                 latest = self.settings_service.get_settings()
-                self.transcription_service.load_model(latest.model, latest.device)
+                if not self._is_whisper_cached(latest.model):
+                    self._whisper_missing = True
+                    warning(f"Whisper model '{latest.model}' not cached; not downloading")
+                    self._emit_model_missing(latest.model)
+                    return
+                if self._load_whisper(latest.model, latest.device):
+                    self._whisper_missing = False
+                    self._emit_conversation("model-ready", {"model": latest.model})
             threading.Thread(target=reload, daemon=True).start()
 
         # Update microphone if changed
@@ -241,14 +555,22 @@ class AppController:
             info(f"Microphone updated to: {mic_id}")
 
         # Reconfigure hotkey service if any hotkey settings changed
-        hotkey_keys = ["hold_hotkey", "hold_hotkey_enabled", "toggle_hotkey", "toggle_hotkey_enabled"]
+        hotkey_keys = ["hold_hotkey", "hold_hotkey_enabled", "toggle_hotkey", "toggle_hotkey_enabled",
+                       "conversation_hotkey", "conversation_hotkey_enabled"]
         if any(k in mapped for k in hotkey_keys):
             self.hotkey_service.configure(
                 hold_hotkey=settings.hold_hotkey,
                 hold_enabled=settings.hold_hotkey_enabled,
                 toggle_hotkey=settings.toggle_hotkey,
                 toggle_enabled=settings.toggle_hotkey_enabled,
+                conversation_hotkey=settings.conversation_hotkey,
+                conversation_enabled=settings.conversation_hotkey_enabled,
             )
+        # A new workspace means a new session on the next turn. The claude
+        # binary is not settable over RPC (not in RPC_SETTINGS_FIELDS), so it
+        # cannot change here.
+        if "conversation_workspace_dir" in mapped:
+            self._drop_conversation_session()
 
         return self.get_settings()
 

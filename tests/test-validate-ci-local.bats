@@ -91,3 +91,19 @@ teardown() {
 @test "SPEC: pre-commit-bats.md rule exists" {
   [ -f "$REPO_ROOT/docs/rules/domain/pre-commit-bats.md" ]
 }
+
+# ── Sin ruta fija en /tmp (lint-tmp-fijo, #1718) ──
+
+@test "TMPDIR_CI no cae a una ruta fija /tmp/ci-\$\$ si mktemp falla" {
+  ! grep -qF '/tmp/ci-$$' "$SCRIPT"
+}
+
+@test "validate-ci-local.sh aborta con 2 si mktemp -d falla" {
+  grep -qE 'TMPDIR_CI=\$\(mktemp -d\) \|\| ' "$SCRIPT"
+}
+
+@test "validate-ci-local: el trap de limpieza se arma antes del mkdir del temporal" {
+  t="$(grep -n "^trap 'rm -rf \"\$TMPDIR_CI\"' EXIT" "$BATS_TEST_DIRNAME/../scripts/validate-ci-local.sh" | head -1 | cut -d: -f1)"
+  m="$(grep -n 'mkdir -p "\$TMPDIR_CI/raw"' "$BATS_TEST_DIRNAME/../scripts/validate-ci-local.sh" | head -1 | cut -d: -f1)"
+  [ -n "$t" ] && [ -n "$m" ] && [ "$t" -lt "$m" ]
+}

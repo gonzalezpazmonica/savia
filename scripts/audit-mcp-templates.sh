@@ -6,6 +6,7 @@
 #   - type in {local, remote}
 #   - _savia_meta.scope declared
 #   - if remote: oauth declared
+#   - if command is npx: package pinned to an exact version (Enmienda A3)
 
 set -uo pipefail
 
@@ -65,6 +66,17 @@ audit_template() {
           errors+=("$key: _savia_meta.scope not declared")
         fi
 
+        # Enmienda 2026-12-01 (A3): npx must run an exact version, never
+        # whatever the registry serves at start time.
+        local cmd0 pkg
+        cmd0=$(printf '%s' "$stripped" | jq -r ".mcp.\"$key\".command[0]? // \"\"")
+        if [[ "$cmd0" == "npx" ]]; then
+          pkg=$(printf '%s' "$stripped" | jq -r ".mcp.\"$key\".command[1:] | map(select(startswith(\"-\") | not)) | .[0] // \"\"")
+          if ! [[ "$pkg" =~ ^(@[^/@]+/)?[^/@]+@[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            errors+=("$key: unpinned npx package '${pkg}' (use name@x.y.z)")
+          fi
+        fi
+
         if [[ "$type" == "remote" ]]; then
           oauth=$(printf '%s' "$stripped" | jq -r ".mcp.\"$key\".oauth // empty")
           if [[ -z "$oauth" ]]; then
@@ -94,4 +106,9 @@ for f in "$TEMPLATES_DIR"/*.jsonc.example; do
 done
 echo "---"
 echo "Result: $PASS pass, $FAIL fail"
+# Cero plantillas auditadas no es un pase: sin evidencia no hay verde.
+if [[ $((PASS + FAIL)) -eq 0 ]]; then
+  echo "ERROR: no templates (*.jsonc.example) found in $TEMPLATES_DIR"
+  EXIT_CODE=1
+fi
 exit $EXIT_CODE

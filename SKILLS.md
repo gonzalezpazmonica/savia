@@ -56,6 +56,7 @@ To use a skill: read `<path>` and follow its instructions.
 | design-an-interface | `.opencode/skills/design-an-interface/SKILL.md` | Design-an-interface skill with N=3 parallel alternatives and architectural vocabulary. Use when d... |
 | developer-experience | `.opencode/skills/developer-experience/SKILL.md` | Usar cuando se mide o mejora la experiencia de desarrollo del equipo. |
 | devops-validation | `.opencode/skills/devops-validation/SKILL.md` | Usar cuando se conecta un proyecto nuevo a Azure DevOps para validar su configuración Agile. |
+| diagram-design | `.opencode/skills/diagram-design/SKILL.md` | Puerta de diseño editorial para diagramas. Usar cuando se va a dibujar o redibujar un diagrama té... |
 | diagram-generation | `.opencode/skills/diagram-generation/SKILL.md` | Usar cuando se necesita generar diagramas de arquitectura o flujo desde código o infraestructura. |
 | diagram-import | `.opencode/skills/diagram-import/SKILL.md` | Usar cuando se importa un diagrama existente para extraer entidades y crear PBIs. |
 | doc-quality-feedback | `.opencode/skills/doc-quality-feedback/SKILL.md` | Usar cuando se recopila feedback de calidad de documentación tras usar skills y reglas. |

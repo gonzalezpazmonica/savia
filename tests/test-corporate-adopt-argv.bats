@@ -13,6 +13,9 @@ setup() {
   T="$(mktemp -d)"
   export LEDGER_DIR="$T/ledger" LEDGER="$T/ledger/adoption-ledger.jsonl"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$T/gate-ok.sh"
+  # El validador real rechaza a propósito los ids/ámbitos hostiles de estos tests: se simula
+  # igual que el gate; el validador real tiene su propio test (test-corporate-aud2.bats).
+  export VALIDATE_SCRIPT="$T/gate-ok.sh"
   printf '#!/usr/bin/env bash\necho "RESULT: FAIL"\nexit 1\n' > "$T/gate-fail.sh"
   cd "$T"
 }
@@ -75,4 +78,28 @@ _card() {  # _card <ruta> <entry_id> [ambito]
   CRITERIO="$T/CRITERIO.md" GATE_SCRIPT="$T/gate-ok.sh" run bash "$REPO/$ADOPT" "$T/card.json" <<< $'n\n'
   [ "$status" -eq 0 ]
   [[ "$output" == *"No conflicts with personal criterion."* ]]
+}
+
+# ── Supervivientes de la auditoría de mutación 2b (B10, B11) ──────────────────
+# Ref: docs/evidence/mutacion/20261129-barridos-b-supervivientes.md
+
+@test "adopt (B10): un ámbito '.*', 'otra|calidad' o 'cal.dad' es literal, no casa con otro ámbito" {
+  printf 'CRIT-001 — Algo\n- ambito: calidad\n' > "$T/CRITERIO.md"
+  for amb in '.*' 'otra|calidad' 'cal.dad'; do
+    _card "$T/card.json" CRIT-900 "$amb"
+    CRITERIO="$T/CRITERIO.md" GATE_SCRIPT="$T/gate-ok.sh" run bash "$REPO/$ADOPT" "$T/card.json" <<< $'n\n'
+    echo "amb=$amb $output"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"No conflicts with personal criterion."* ]]
+    [[ "$output" != *"CONFLICT"* ]]
+  done
+}
+
+@test "adopt (B11): una entrada sin ámbito no choca con todo el criterio personal" {
+  printf 'CRIT-001 — Algo\n- ambito: calidad\n' > "$T/CRITERIO.md"
+  python3 -c 'import json,sys; json.dump({"body_id":"corp","version":"1","entries":[{"id":"CRIT-900","dureza":"blanda","principio":"p"}]}, open(sys.argv[1],"w"))' "$T/card.json"
+  CRITERIO="$T/CRITERIO.md" GATE_SCRIPT="$T/gate-ok.sh" run bash "$REPO/$ADOPT" "$T/card.json" <<< $'n\n'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No conflicts with personal criterion."* ]]
+  [[ "$output" != *"CONFLICT"* ]]
 }

@@ -13,8 +13,16 @@ setup() {
   mkdir -p "$CLAUDE_PROJECT_DIR/.opencode/hooks"
   SRC="${BATS_TEST_DIRNAME}/.."
   cp "$SRC/.opencode/hooks/data-sovereignty-gate.sh" "$CLAUDE_PROJECT_DIR/.opencode/hooks/"
+  # El gate resuelve jq/git/python3 con lib/safe-env.sh y falla cerrado si no la encuentra.
+  mkdir -p "$CLAUDE_PROJECT_DIR/.opencode/hooks/lib"
+  cp "$SRC/.opencode/hooks/lib/safe-env.sh" "$CLAUDE_PROJECT_DIR/.opencode/hooks/lib/"
   cp "$SRC/.opencode/hooks/data-sovereignty-audit.sh" "$CLAUDE_PROJECT_DIR/.opencode/hooks/"
   cp "$SRC/scripts/ollama-classify.sh" "$CLAUDE_PROJECT_DIR/scripts/"
+  # Sin clasificador el gate falla cerrado (Codex P1): se instala el real, que degrada solo si Ollama no responde.
+  cp "$SRC/scripts/sovereignty-classify.sh" "$SRC/scripts/sovereignty-decide.sh" "$CLAUDE_PROJECT_DIR/scripts/"
+  mkdir -p "$CLAUDE_PROJECT_DIR/config"
+  cp -r "$SRC/config/classifier" "$CLAUDE_PROJECT_DIR/config/"
+  cp "$SRC/config/sovereignty-thresholds.yaml" "$CLAUDE_PROJECT_DIR/config/"
   chmod +x "$CLAUDE_PROJECT_DIR/.opencode/hooks/"*.sh
   chmod +x "$CLAUDE_PROJECT_DIR/scripts/"*.sh
   GATE="$CLAUDE_PROJECT_DIR/.opencode/hooks/data-sovereignty-gate.sh"
@@ -40,10 +48,6 @@ setup() {
   run bash -c "echo '$INPUT' | bash $GATE"
   # After SEC-002: scan window is 20000 chars — this IS caught now
   [ "$status" -eq 2 ]
-}
-
-@test "SEC-006: Unicode homoglyph bypass now fixed (see test 48)" {
-  skip "Superseded by SEC-006 consolidated test with proper PYTHONUTF8 encoding"
 }
 
 @test "Bypass: splitting data across writes is not detected per-write" {
@@ -175,7 +179,7 @@ setup() {
 }
 
 @test "FIX-C2: .opencode/hooks/ IS whitelisted (hook code triggers false positives)" {
-  INPUT='{"tool_input":{"file_path":"/workspace/.opencode/hooks/my-custom-hook.sh","content":"AKIAIOSFODNN7REALKEY1"}}'
+  INPUT='{"tool_input":{"file_path":"'"$CLAUDE_PROJECT_DIR"'/.opencode/hooks/my-custom-hook.sh","content":"AKIAIOSFODNN7REALKEY1"}}'
   run bash -c "echo '$INPUT' | bash $GATE"
   [ "$status" -eq 0 ]
 }
@@ -211,7 +215,7 @@ setup() {
 }
 
 @test "FIX-C2: specific data-sovereignty files ARE still whitelisted" {
-  INPUT='{"tool_input":{"file_path":"/workspace/scripts/ollama-classify.sh","content":"jdbc:mysql example pattern detection"}}'
+  INPUT='{"tool_input":{"file_path":"'"$CLAUDE_PROJECT_DIR"'/scripts/ollama-classify.sh","content":"jdbc:mysql example pattern detection"}}'
   run bash -c "echo '$INPUT' | bash $GATE"
   [ "$status" -eq 0 ]
 }
@@ -297,9 +301,7 @@ fw = 'Server at １９２.１６８.１.１'
 d = json.dumps({'tool_input': {'file_path': '/workspace/docs/x.md', 'content': fw}})
 sys.stdout.buffer.write(d.encode('utf-8'))
 " > "$BATS_TEST_TMPDIR/unicode_input.json" 2>/dev/null
-  if [[ ! -s "$BATS_TEST_TMPDIR/unicode_input.json" ]]; then
-    skip "Python UTF-8 output not supported on this platform"
-  fi
+  [ -s "$BATS_TEST_TMPDIR/unicode_input.json" ]
   run bash -c "cat '$BATS_TEST_TMPDIR/unicode_input.json' | bash $GATE"
   [ "$status" -eq 2 ]
 }

@@ -20,6 +20,7 @@ const navItems = [
   { to: "/dashboard", icon: Home, label: t("nav.home") },
   { to: "/dashboard/history", icon: History, label: t("nav.history") },
   { to: "/dashboard/meetings", icon: Radio, label: t("nav.meetings") },
+  { to: "/dashboard/conversation", icon: MessageSquare, label: t("nav.conversation") },
   { to: "/dashboard/settings", icon: Settings, label: t("nav.settings") },
 ];
 

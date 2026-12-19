@@ -6,6 +6,7 @@ description: >
   realizarlas humanos expertos en legacy. El agente asiste con: análisis de copybooks,
   documentación automática, generación de test scaffolding, y validación sintáctica.
   NUNCA refactorizar mainframe sin validación humana explícita.
+  Usar cuando se analiza o documenta código COBOL con supervisión humana.
 tools:
   - Read
   - Write

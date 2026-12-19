@@ -1,0 +1,2 @@
+{"type": "system"}
+{"type": "result", "subtype": "success", "is_error": true, "terminal_reason": "api_error", "total_cost_usd": 0.0, "usage": {"input_tokens": 10}, "session_id": "S2", "modelUsage": {"claude-opus-5-5": {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "costUSD": 0.0}}}

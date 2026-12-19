@@ -48,8 +48,15 @@ mark_base() {
   git -C "$FX" checkout -q -b pr
 }
 
+# El gate y su dependencia scripts/lib/path-contain.sh (contención del temporal, L13), como en el repo.
+copy_gate() {  # copy_gate <raíz del fixture>
+  cp "$GATE" "$1/scripts/standards-compliance-gate.sh"
+  mkdir -p "$1/scripts/lib"
+  cp "$REPO_ROOT/scripts/lib/path-contain.sh" "$REPO_ROOT/scripts/lib/safe_rmtree.py" "$1/scripts/lib/"
+}
+
 run_gate() {
-  cp "$GATE" "$FX/scripts/standards-compliance-gate.sh"
+  copy_gate "$FX"
   cd "$FX"
   run env -u SLDC_GATE_ROOT bash "$FX/scripts/standards-compliance-gate.sh" --check confid
 }
@@ -112,7 +119,7 @@ run_gate() {
   lowered_scanner; commit_all "rebaja"
   mark_base
   echo cambio > "$FX/b.txt"; commit_all cambio
-  cp "$GATE" "$FX/scripts/standards-compliance-gate.sh"
+  copy_gate "$FX"
   cd "$FX"
   run env -u SLDC_GATE_ROOT bash "$FX/scripts/standards-compliance-gate.sh" --check confid --base "$bloqueante"
   echo "$output"
@@ -123,7 +130,7 @@ run_gate() {
 @test "L7: --base que no existe → falla cerrado" {
   lowered_scanner; commit_all base
   mark_base
-  cp "$GATE" "$FX/scripts/standards-compliance-gate.sh"
+  copy_gate "$FX"
   cd "$FX"
   run env -u SLDC_GATE_ROOT bash "$FX/scripts/standards-compliance-gate.sh" --check confid --base no-existe-esta-ref
   echo "$output"
@@ -136,11 +143,28 @@ run_gate() {
   mkdir -p "$nogit/scripts"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$nogit/scripts/confidentiality-scan.sh"
   chmod +x "$nogit/scripts/confidentiality-scan.sh"
-  cp "$GATE" "$nogit/scripts/standards-compliance-gate.sh"
+  copy_gate "$nogit"
   cd "$nogit"
   GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" run env -u SLDC_GATE_ROOT bash "$nogit/scripts/standards-compliance-gate.sh" --check confid
   echo "$output"
   [ "$status" -eq 0 ]
   [[ "$output" == *"confid: PASS"* ]]
   [[ "$output" == *"escáner del árbol de trabajo, no de la base"* ]]
+}
+
+@test "L7: sin lib/path-contain.sh falla cerrado y no deja el temporal del escáner huérfano" {
+  blocking_scanner; commit_all base
+  mark_base
+  echo cambio > "$FX/b.txt"; commit_all cambio
+  cp "$GATE" "$FX/scripts/standards-compliance-gate.sh"   # sin scripts/lib/
+  local cache="$BATS_TEST_TMPDIR/cache"; mkdir -p "$cache"
+  cd "$FX"
+  run env -u SLDC_GATE_ROOT -u RUNNER_TEMP XDG_CACHE_HOME="$cache" \
+    bash "$FX/scripts/standards-compliance-gate.sh" --check confid
+  echo "$output"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"falta"*"path-contain.sh"* ]]
+  run find "$cache" -mindepth 2 -name 'confid.*'
+  echo "huérfanos: $output"
+  [ -z "$output" ]
 }

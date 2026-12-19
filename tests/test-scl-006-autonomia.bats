@@ -1,6 +1,8 @@
 #!/usr/bin/env bats
 # SCL-006 — Autonomía graduada por p_consistent
 # Ref: docs/specs/SCL-006-autonomia-graduada.spec.md
+# Enmendado por SE-497 S7 (decisión D4 2026-12-01): sin --evidence, p solo da techo L1.
+# El criterio por evidencia se prueba en tests/test-se497-s7-autonomia-evidencia.bats.
 
 set -uo pipefail
 
@@ -25,36 +27,36 @@ setup() {
   [[ "$output" == *"GRANTED"* ]]
 }
 
-@test "AC-3: p 0.7-0.85 permite L2, no L3" {
+@test "AC-3 (enmienda SE-497 S7): p 0.7-0.85 sin evidencia ya no concede L2 ni L3" {
   run bash "$AUT" --p-consistent 0.8 --requested L2
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   run bash "$AUT" --p-consistent 0.8 --requested L3
   [ "$status" -ne 0 ]
 }
 
-@test "AC-4: p >= 0.85 degrada a L2 sin historial+aprobacion (gates loop-phasing)" {
+@test "AC-4 (enmienda SE-497 S7): p >= 0.85 sin evidencia se queda en el techo L1" {
   run bash "$AUT" --p-consistent 0.9 --requested L3
   [ "$status" -ne 0 ]
-  [[ "$output" == *"L2"* ]]
+  [[ "$output" == *"nivel permitido: L1"* ]]
 }
 
-@test "AC-5: p >= 0.85 + historial + humano permite L3" {
+@test "AC-5 (enmienda SE-497 S7): historial y humano declarados por flag no conceden L3" {
   run bash "$AUT" --p-consistent 0.9 --requested L3 --history-ok --human-ok
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"L3"* ]]
-  [[ "$output" == *"GRANTED"* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"nivel permitido: L1"* ]]
+  [[ "$output" == *"DENIED"* ]]
 }
 
 @test "AC-5a: p >= 0.85 sin aprobación humana no permite L3" {
   run bash "$AUT" --p-consistent 0.9 --requested L3 --history-ok
   [ "$status" -ne 0 ]
-  [[ "$output" == *"L2"* ]]
+  [[ "$output" == *"nivel permitido: L1"* ]]
 }
 
 @test "AC-5b: p >= 0.85 sin historial no permite L3" {
   run bash "$AUT" --p-consistent 0.9 --requested L3 --human-ok
   [ "$status" -ne 0 ]
-  [[ "$output" == *"L2"* ]]
+  [[ "$output" == *"nivel permitido: L1"* ]]
 }
 
 @test "AC-6: pedir menos de lo permitido siempre se concede" {
@@ -75,22 +77,20 @@ setup() {
 
 # ── Comportamiento: fronteras exactas, salida y errores ──────────────────────
 
-lvl_of() { bash "$AUT" --p-consistent "$@" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["allowed"])'; }
+lvl_of() { bash "$AUT" --p-consistent "$@" --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["allowed"])'; }
 
-@test "fronteras: 0.49->L0, 0.50->L1, 0.69->L1, 0.70->L2, 0.84->L2, 0.85->L3 (con gates)" {
+@test "fronteras sin evidencia: 0.49->L0, 0.50->L1 y de ahí arriba techo L1 (también con flags)" {
   [ "$(lvl_of 0.49)" = "L0" ]
   [ "$(lvl_of 0.50)" = "L1" ]
   [ "$(lvl_of 0.69)" = "L1" ]
-  [ "$(lvl_of 0.70)" = "L2" ]
-  [ "$(lvl_of 0.84)" = "L2" ]
-  [ "$(lvl_of 0.85 --history-ok --human-ok)" = "L3" ]
-  [ "$(lvl_of 0.849 --history-ok --human-ok)" = "L2" ]
+  [ "$(lvl_of 0.70)" = "L1" ]
+  [ "$(lvl_of 0.85 --history-ok --human-ok)" = "L1" ]
 }
 
-@test "extremos 0 y 1 son válidos: 0 -> L0, 1 -> L3 con gates y L2 sin ellos" {
+@test "extremos 0 y 1 son válidos: 0 -> L0, 1 -> L1 con o sin flags" {
   [ "$(lvl_of 0)" = "L0" ]
-  [ "$(lvl_of 1 --history-ok --human-ok)" = "L3" ]
-  [ "$(lvl_of 1)" = "L2" ]
+  [ "$(lvl_of 1 --history-ok --human-ok)" = "L1" ]
+  [ "$(lvl_of 1)" = "L1" ]
 }
 
 @test "fuera de rango por ambos lados: -0.01 y 1.01 -> exit 3 con mensaje" {
@@ -101,10 +101,10 @@ lvl_of() { bash "$AUT" --p-consistent "$@" --json | python3 -c 'import json,sys;
   [ "$status" -eq 3 ]
 }
 
-@test "L3 sin gates se degrada a L2 aunque se pida L2: concedido" {
+@test "p alto sin evidencia: pedir L2 se deniega con techo L1" {
   run bash "$AUT" --p-consistent 0.95 --requested L2
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"nivel permitido: L2"* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"nivel permitido: L1"* ]]
 }
 
 @test "sin --requested: concede, no imprime línea de nivel solicitado y el JSON dice none" {
@@ -129,10 +129,10 @@ lvl_of() { bash "$AUT" --p-consistent "$@" --json | python3 -c 'import json,sys;
   [[ "$output" != *"GRANTED"* ]]
 }
 
-@test "JSON exacto con gates y denegación" {
+@test "JSON exacto con flag ignorado y denegación" {
   run bash "$AUT" --p-consistent 0.9 --requested L3 --history-ok --json
   [ "$status" -eq 1 ]
-  [ "$output" = '{"p_consistent":0.9,"allowed":"L2","requested":"L3","granted":false,"history_ok":true,"human_ok":false}' ]
+  [ "${lines[-1]}" = '{"p_consistent":0.9,"allowed":"L1","requested":"L3","granted":false,"criterion":"p_only","informative":true,"ignored_flags":["history_ok"]}' ]
 }
 
 @test "nivel solicitado inválido se deniega siempre (no se interpreta como bajo)" {
@@ -147,7 +147,7 @@ lvl_of() { bash "$AUT" --p-consistent "$@" --json | python3 -c 'import json,sys;
 
 @test "cada escalón: pedir uno por encima se deniega y el exacto se concede" {
   local p req ok
-  for pair in "0.2 L0 L1" "0.6 L1 L2" "0.75 L2 L3"; do
+  for pair in "0.2 L0 L1" "0.6 L1 L2" "0.75 L1 L2"; do
     set -- $pair
     run bash "$AUT" --p-consistent "$1" --requested "$2"
     [ "$status" -eq 0 ]

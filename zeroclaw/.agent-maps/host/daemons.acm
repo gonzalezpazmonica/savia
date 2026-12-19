@@ -5,7 +5,7 @@
 - **Type**: systemd main daemon entry point
 - **File**: `zeroclaw/host/saviaclaw_daemon.py`
 - **Module run**: `python3 -m zeroclaw.host.saviaclaw_daemon`
-- **Service unit**: `saviaclaw.service` (User=monica, WorkingDirectory=/home/monica/claude, Restart=always)
+- **Service unit**: `saviaclaw.service` (User=<usuario>, WorkingDirectory=<repo>, Restart=always)
 - **Log**: `~/.savia/zeroclaw/daemon.log` (RotatingFileHandler, 1MB×3)
 - **Status file**: `~/.savia/zeroclaw/status` written by `write_status()` (starting|searching|connected|error)
 - **Responsibilities**:

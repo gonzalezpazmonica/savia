@@ -8,31 +8,31 @@
 
 ### 1. gradle/wrapper/gradle-wrapper.jar (294 KB)
 - **Source:** Downloaded from GitHub gradle/gradle repository (v8.13)
-- **Location:** `/home/monica/savia/projects/savia-mobile-android/gradle/wrapper/gradle-wrapper.jar`
+- **Location:** `<repo>/projects/savia-mobile-android/gradle/wrapper/gradle-wrapper.jar`
 - **Purpose:** Bootstrap jar that downloads and runs the actual Gradle distribution
 
 ### 2. gradle/wrapper/gradle-wrapper.properties
 - **Status:** Already existed OK
 - **Configuration:** Gradle 8.13 from official distribution URL
 - **URL:** https://services.gradle.org/distributions/gradle-8.13-bin.zip
-- **Location:** `/home/monica/savia/projects/savia-mobile-android/gradle/wrapper/gradle-wrapper.properties`
+- **Location:** `<repo>/projects/savia-mobile-android/gradle/wrapper/gradle-wrapper.properties`
 
 ### 3. gradlew (3.0 KB)
 - **Type:** Unix/Linux shell script
 - **Executable:** Yes (chmod +x)
-- **Location:** `/home/monica/savia/projects/savia-mobile-android/gradlew`
+- **Location:** `<repo>/projects/savia-mobile-android/gradlew`
 - **Purpose:** Wrapper script for running Gradle on Unix-like systems
 
 ### 4. gradlew.bat (2.4 KB)
 - **Type:** Windows batch script
-- **Location:** `/home/monica/savia/projects/savia-mobile-android/gradlew.bat`
+- **Location:** `<repo>/projects/savia-mobile-android/gradlew.bat`
 - **Purpose:** Wrapper script for running Gradle on Windows systems
 
 ## How to Use
 
 ### On Linux/macOS:
 ```bash
-cd /home/monica/savia/projects/savia-mobile-android
+cd <repo>/projects/savia-mobile-android
 ./gradlew build
 ./gradlew assembleDebug
 ./gradlew test

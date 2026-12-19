@@ -1,0 +1,4 @@
+[
+  {"sha": "bbbbbbb2222222222222222222222222222222222", "commit": {"message": "Add hooks to alpha-review\n\ndetalle", "author": {"date": "2026-11-20T10:00:00Z"}}},
+  {"sha": "ccccccc3333333333333333333333333333333333", "commit": {"message": "beta-format: MCP server", "author": {"date": "2026-11-10T10:00:00Z"}}}
+]

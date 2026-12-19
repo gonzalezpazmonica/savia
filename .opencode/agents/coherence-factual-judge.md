@@ -1,6 +1,6 @@
 ---
 name: coherence-factual-judge
-description: Coherence Court judge — stage output contradicts facts fixed in earlier stages
+description: Coherence Court judge — stage output contradicts facts fixed in earlier stages. Use when coherence-court-orchestrator reviews a stage of a multi-stage flow.
 model_tier: mid
 permission_level: L1
 tools:

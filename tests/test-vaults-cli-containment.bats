@@ -113,3 +113,17 @@ teardown() {
   [ "$status" -eq 0 ]
   [ ! -e "$SAVIA_VAULT_ROOT/d1" ]
 }
+
+# ── Superviviente de la auditoría de mutación 2b (B15) ───────────────────────
+# Ref: docs/evidence/mutacion/20261129-barridos-b-supervivientes.md
+@test "federate add (B15): weight inf, -inf o nan se rechaza y el config queda intacto" {
+  cfg="$SAVIA_VAULT_ROOT/d1/savia-vaults.config.json"
+  before="$(sha256sum "$cfg")"
+  for w in inf -inf nan Infinity; do
+    run bash "$VAULTS" dome federate add peer "http://peer.example" --weight "$w"
+    echo "w=$w status=$status"
+    [ "$status" -ne 0 ]
+    [ "$(sha256sum "$cfg")" = "$before" ]
+  done
+  ! grep -qE 'Infinity|NaN' "$cfg"
+}

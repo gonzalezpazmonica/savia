@@ -59,7 +59,15 @@ def recalibrate(task, outcome, predicted):
     )
     return r.returncode == 0
 
-counts = {"processed": 0, "success": 0, "fail": 0, "skipped": 0}
+import re
+NUM = re.compile(r"^-?[0-9]+(\.[0-9]+)?$")
+def measured(ev):
+    # AY-1 (SCL-001 S3, enmienda 2026-12-01): sin las dos métricas numéricas la
+    # activación es «no medido» y no alimenta la curva como acierto.
+    return ev.get("metric", "medido") != "no medido" and all(
+        NUM.match(str(ev.get(k, ""))) for k in ("metric_before", "metric_after"))
+
+counts = {"processed": 0, "success": 0, "fail": 0, "skipped": 0, "no_medido": 0}
 with open(ledger, encoding="utf-8") as fh:
     for line in fh:
         line = line.strip()
@@ -79,7 +87,9 @@ with open(ledger, encoding="utf-8") as fh:
         revert = ev.get("revert", "false")
         actor = ev.get("actor", "")
         # Señal de "éxito": la operadora ha activado la lección (→active).
-        if to == "active" and actor == "operadora":
+        if to == "active" and actor == "operadora" and not ev.get("status") and not measured(ev):
+            counts["no_medido"] += 1
+        elif to == "active" and actor == "operadora" and not ev.get("status"):
             ok = recalibrate(f"{task_type}:{lp_id}", "success", predicted)
             counts["success"] += ok
         elif revert == "true" or (to == "proposed" and fr in ("canary", "active")):
@@ -89,5 +99,5 @@ with open(ledger, encoding="utf-8") as fh:
         # Promociones agent→canary (o eventos sin señal humana) se omiten.
         counts["processed"] += 1
 
-print(f"ledger_rows={counts['processed']} signal_success={counts['success']} signal_fail={counts['fail']} skipped={counts['skipped']}")
+print(f"ledger_rows={counts['processed']} signal_success={counts['success']} signal_fail={counts['fail']} skipped={counts['skipped']} no_medido={counts['no_medido']}")
 PY

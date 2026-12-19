@@ -7,6 +7,7 @@ SCRIPT="scripts/merge-sprint.sh"
 
 setup() {
   T="$(mktemp -d)"
+  export MERGE_SPRINT_TEST_MODE=2
   export MERGE_SPRINT_HOME="$T/state" TZ=UTC
   mkdir -p "$T/bin"
   cat > "$T/bin/gh" <<'EOF'

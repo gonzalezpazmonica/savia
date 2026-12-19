@@ -34,10 +34,20 @@ HAS_JQ=false
 
 die() { echo "FATAL: $1" >&2; exit 2; }
 
+# jq es obligatorio: todo el JSON del veredicto se codifica con jq (clase L5).
+# Sin jq no hay forma segura de emitirlo, así que se aborta (exit 2, fatal).
 check_jq() {
-  if command -v jq &>/dev/null; then
-    HAS_JQ=true
-  fi
+  command -v jq &>/dev/null || die "jq is required to build the verification JSON"
+  HAS_JQ=true
+}
+
+# _num <valor>: el valor si es un entero no negativo; si no, 0. Antes de --argjson.
+_num() { [[ "$1" =~ ^[0-9]+$ ]] && printf '%s' "$1" || printf '0'; }
+
+# _issue <file> <line> <issue> <severity>: una incidencia como objeto JSON (una línea)
+_issue() {
+  jq -cn --arg file "$1" --argjson line "$(_num "$2")" --arg issue "$3" --arg severity "$4" \
+    '{file:$file, line:$line, issue:$issue, severity:$severity}'
 }
 
 json_output() {
@@ -47,18 +57,13 @@ json_output() {
   local verdict="$4"
   local veto="$5"
 
-  if [[ "$HAS_JQ" == "true" ]]; then
-    jq -n \
-      --argjson traceability "$traceability_json" \
-      --argjson tests "$tests_json" \
-      --argjson consistency "$consistency_json" \
-      --arg verdict "$verdict" \
-      --argjson veto "$veto" \
-      '{traceability: $traceability, tests: $tests, consistency: $consistency, verdict: $verdict, security_veto: $veto}'
-  else
-    printf '{"traceability":%s,"tests":%s,"consistency":%s,"verdict":"%s","security_veto":%s}\n' \
-      "$traceability_json" "$tests_json" "$consistency_json" "$verdict" "$veto"
-  fi
+  jq -n \
+    --argjson traceability "$traceability_json" \
+    --argjson tests "$tests_json" \
+    --argjson consistency "$consistency_json" \
+    --arg verdict "$verdict" \
+    --argjson veto "$veto" \
+    '{traceability: $traceability, tests: $tests, consistency: $consistency, verdict: $verdict, security_veto: $veto}'
 }
 
 parse_args() {
@@ -124,8 +129,7 @@ check_traceability() {
 
   IFS=',' read -ra files <<< "$files_csv"
   local matched=0
-  local gaps_json="["
-  local first=true
+  local gaps_lines=""
 
   for req in "${reqs[@]}"; do
     local status="missing"
@@ -135,8 +139,12 @@ check_traceability() {
       search_term="$req"
     else
       # For AC items, extract key words (first 3 significant words)
-      search_term=$(echo "$req" | sed 's/^AC://' | awk '{for(i=1;i<=3&&i<=NF;i++) printf "%s ", $i}' | xargs)
+      # Sin xargs: interpretaba comillas y barras del criterio, dejaba el término
+      # vacío y `grep ""` lo daba por cubierto.
+      search_term=$(printf '%s\n' "${req#AC:}" | awk '{for(i=1;i<=3&&i<=NF;i++) printf "%s%s", (i>1?" ":""), $i}')
     fi
+    # Término vacío no prueba nada: cuenta como no cubierto.
+    [[ -z "$search_term" ]] && search_term=$'\x01no-match\x01'
 
     # Search in implemented files
     local found=false
@@ -163,20 +171,16 @@ check_traceability() {
     fi
 
     if [[ "$status" != "covered" ]]; then
-      [[ "$first" == "true" ]] && first=false || gaps_json+=","
-      local req_id
-      req_id=$(echo "$req" | sed 's/"/\\"/g')
-      gaps_json+="{\"req_id\":\"$req_id\",\"status\":\"$status\"}"
+      gaps_lines+="$(jq -cn --arg id "$req" --arg st "$status" '{req_id:$id, status:$st}')"$'\n'
     fi
   done
-  gaps_json+="]"
 
   local score=0
   if [[ "$total" -gt 0 ]]; then
     score=$(( (matched * 100) / total ))
   fi
 
-  echo "{\"score\":$score,\"gaps\":$gaps_json}" > "$output_file"
+  printf '%s' "$gaps_lines" | jq -cs --argjson score "$(_num "$score")" '{score:$score, gaps:.}' > "$output_file"
   return 0
 }
 
@@ -190,8 +194,7 @@ check_tests() {
   IFS=',' read -ra files <<< "$files_csv"
   local total_files=${#files[@]}
   local files_with_tests=0
-  local failures_json="["
-  local first_failure=true
+  local -a failures=()
 
   for f in "${files[@]}"; do
     local basename_f
@@ -222,19 +225,16 @@ check_tests() {
         if grep -q "$name_no_ext" "$tp" 2>/dev/null; then
           ((files_with_tests++))
         else
-          [[ "$first_failure" == "true" ]] && first_failure=false || failures_json+=","
-          failures_json+="\"Test file $tp does not reference $name_no_ext\""
+          failures+=("Test file $tp does not reference $name_no_ext")
         fi
         break
       fi
     done
 
     if [[ "$test_found" == "false" ]]; then
-      [[ "$first_failure" == "true" ]] && first_failure=false || failures_json+=","
-      failures_json+="\"No test file found for $basename_f\""
+      failures+=("No test file found for $basename_f")
     fi
   done
-  failures_json+="]"
 
   local coverage_pct=0
   if [[ "$total_files" -gt 0 ]]; then
@@ -242,7 +242,7 @@ check_tests() {
   fi
 
   local pass="false"
-  if [[ "$coverage_pct" -ge "$COVERAGE_THRESHOLD" ]] && [[ "$first_failure" == "true" || "$failures_json" == "[]" ]]; then
+  if [[ "$coverage_pct" -ge "$COVERAGE_THRESHOLD" ]] && [[ "${#failures[@]}" -eq 0 ]]; then
     pass="true"
   fi
   # Even with failures, if coverage meets threshold and failures are non-critical
@@ -250,7 +250,9 @@ check_tests() {
     pass="true"
   fi
 
-  echo "{\"pass\":$pass,\"coverage_pct\":$coverage_pct,\"failures\":$failures_json}" > "$output_file"
+  jq -cn --argjson pass "$pass" --argjson cov "$(_num "$coverage_pct")" \
+    '{pass:$pass, coverage_pct:$cov, failures:$ARGS.positional}' \
+    --args ${failures[@]+"${failures[@]}"} > "$output_file"
   return 0
 }
 
@@ -262,8 +264,7 @@ check_consistency() {
   local output_file="$2"
 
   IFS=',' read -ra files <<< "$files_csv"
-  local issues_json="["
-  local first_issue=true
+  local issues_lines=""
   local total_checks=0
   local issues_found=0
   local has_critical=false
@@ -284,8 +285,7 @@ check_consistency() {
       while IFS= read -r tl; do
         local lnum
         lnum=$(echo "$tl" | cut -d: -f1)
-        [[ "$first_issue" == "true" ]] && first_issue=false || issues_json+=","
-        issues_json+="{\"file\":\"$basename_f\",\"line\":$lnum,\"issue\":\"TODO/FIXME without ticket reference\",\"severity\":\"minor\"}"
+        issues_lines+="$(_issue "$basename_f" "$lnum" "TODO/FIXME without ticket reference" minor)"$'\n'
       done <<< "$todo_lines"
     fi
 
@@ -299,8 +299,7 @@ check_consistency() {
       while IFS= read -r dl; do
         local lnum
         lnum=$(echo "$dl" | cut -d: -f1)
-        [[ "$first_issue" == "true" ]] && first_issue=false || issues_json+=","
-        issues_json+="{\"file\":\"$basename_f\",\"line\":$lnum,\"issue\":\"Debug statement in production code\",\"severity\":\"critical\"}"
+        issues_lines+="$(_issue "$basename_f" "$lnum" "Debug statement in production code" critical)"$'\n'
       done <<< "$debug_lines"
     fi
 
@@ -315,8 +314,7 @@ check_consistency() {
       while IFS= read -r sl; do
         local lnum
         lnum=$(echo "$sl" | cut -d: -f1)
-        [[ "$first_issue" == "true" ]] && first_issue=false || issues_json+=","
-        issues_json+="{\"file\":\"$basename_f\",\"line\":$lnum,\"issue\":\"SQL injection: string concatenation with SQL keywords\",\"severity\":\"critical\"}"
+        issues_lines+="$(_issue "$basename_f" "$lnum" "SQL injection: string concatenation with SQL keywords" critical)"$'\n'
       done <<< "$sql_injection"
     fi
 
@@ -331,8 +329,7 @@ check_consistency() {
       while IFS= read -r sl; do
         local lnum
         lnum=$(echo "$sl" | cut -d: -f1)
-        [[ "$first_issue" == "true" ]] && first_issue=false || issues_json+=","
-        issues_json+="{\"file\":\"$basename_f\",\"line\":$lnum,\"issue\":\"Potential hardcoded secret\",\"severity\":\"critical\"}"
+        issues_lines+="$(_issue "$basename_f" "$lnum" "Potential hardcoded secret" critical)"$'\n'
       done <<< "$secrets"
     fi
 
@@ -340,8 +337,7 @@ check_consistency() {
     ((total_checks++))
     if [[ "$line_count" -gt 500 ]]; then
       ((issues_found++))
-      [[ "$first_issue" == "true" ]] && first_issue=false || issues_json+=","
-      issues_json+="{\"file\":\"$basename_f\",\"line\":0,\"issue\":\"File too long: $line_count lines (>500)\",\"severity\":\"major\"}"
+      issues_lines+="$(_issue "$basename_f" 0 "File too long: $line_count lines (>500)" major)"$'\n'
     fi
 
     # Check 6: Empty catch/except blocks
@@ -353,12 +349,10 @@ check_consistency() {
       while IFS= read -r cl; do
         local lnum
         lnum=$(echo "$cl" | cut -d: -f1)
-        [[ "$first_issue" == "true" ]] && first_issue=false || issues_json+=","
-        issues_json+="{\"file\":\"$basename_f\",\"line\":$lnum,\"issue\":\"Empty catch/except block\",\"severity\":\"major\"}"
+        issues_lines+="$(_issue "$basename_f" "$lnum" "Empty catch/except block" major)"$'\n'
       done <<< "$empty_catch"
     fi
   done
-  issues_json+="]"
 
   # Calculate score
   local score=100
@@ -370,7 +364,9 @@ check_consistency() {
   fi
 
   # Write result with veto flag
-  echo "{\"score\":$score,\"issues\":$issues_json,\"has_critical\":$has_critical,\"security_veto\":$has_security_veto}" > "$output_file"
+  printf '%s' "$issues_lines" | jq -cs --argjson score "$(_num "$score")" \
+    --argjson crit "$has_critical" --argjson veto "$has_security_veto" \
+    '{score:$score, issues:., has_critical:$crit, security_veto:$veto}' > "$output_file"
   return 0
 }
 

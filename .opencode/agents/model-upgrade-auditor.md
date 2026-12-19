@@ -1,7 +1,7 @@
 ---
 name: model-upgrade-auditor
 permission_level: L3
-description: "Audits agents, skills, and prompts for workarounds that newer models may no longer need. Proposes simplifications with eval-backed evidence."
+description: "Audits agents, skills, and prompts for workarounds that newer models may no longer need. Proposes simplifications with eval-backed evidence. Use when a new model becomes available."
 tools:
   read: true
   write: true

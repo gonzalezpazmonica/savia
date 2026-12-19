@@ -75,7 +75,34 @@ Show a table: `term | proposed definition | confidence`. Ask:
 | AC   | Acceptance Criterion — testable condition on a spec. | [REVIEW] |
 ```
 
-Status values: `stable`, `[REVIEW]`, `[INCONSISTENT]`.
+Status values: `stable`, `[REVIEW]`, `[INCONSISTENT]`, `certified`.
+
+## Estado `certified` (A1)
+
+Origen del formato: el glosario SKOS de SaviaDomains, donde cada término lleva
+`status: {state: draft|certified, person, date}`. Esta skill usa el mismo
+vocabulario y la misma forma, sin variantes; en la tabla la celda de estado es:
+
+```
+{state: certified, person: <nombre>, date: YYYY-MM-DD}
+```
+
+Reglas:
+- `certified` registra una revisión humana (persona + fecha ISO). Sin persona o
+  con fecha no ISO, el extractor rechaza el glosario con error.
+- Nada sale `certified` por extracción: `--auto-update` y `--export-glossary`
+  nunca lo escriben, ni promocionan una fila `stable`.
+- Solo lo escribe la orden explícita de la persona:
+  `python3 scripts/extract-domain-entities.py --project X --certify TERM --person NOMBRE [--date YYYY-MM-DD]`
+  (sin `--date`, la de hoy). No se combina con `--auto-update`.
+- Al reextraer, una fila `certified` no se degrada a `[REVIEW]` y se conserva
+  tal cual. Solo pasa a `[INCONSISTENT]` si la fuente trae una fila explícita
+  `| Term | Definition |` con otra definición; la frase que la heurística
+  infiere no lo provoca. La celda conserva `{state: certified, person, date}`
+  y la definición certificada queda intacta; recertificar es decisión de la
+  persona.
+- El informe cuenta los términos del glosario por estado (certified, stable,
+  draft, inconsistent).
 
 ## Script mode (Slice 2)
 

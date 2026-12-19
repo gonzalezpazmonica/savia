@@ -412,7 +412,7 @@ def habilitar_tipo_politica(mod):
     o_validar, o_id, o_resumen = mod.validar_objeto, mod.id_de, mod.generar_resumen
     o_unidad, o_artefacto = mod.unidad_y_coincidencia, mod.validar_artefacto
     mod.TIPOS = tuple(mod.TIPOS) + (TIPO,)
-    mod.RE_RUTA = re.compile(r"^aprobaciones/(yema-contrato|savia-merge|savia-settings|savia-politica)/"
+    mod.RE_RUTA = re.compile(r"^aprobaciones/(yema-contrato|savia-merge|savia-settings|savia-delegacion|savia-politica)/"
                              r"([0-9]{8})-([a-z0-9-]{1,64})-([0-9a-f]{8})\.json$")
 
     def validar_objeto(tipo, obj):
@@ -678,6 +678,59 @@ def _ahora(s):
     return ar.parse_fecha(s) if s else dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
 
 
+def delegation_state(config_path, target_repo, synchronize=False):
+    """Resuelve la última delegación solo desde recibos verificados por SE-488."""
+    cfg = _leer(config_path)
+    tipo = "savia-delegacion"
+    ruta_rx = re.compile(r"^aprobaciones/savia-delegacion/[0-9]{8}-[a-z0-9-]{1,64}-[0-9a-f]{8}\.json$")
+    if not isinstance(cfg, dict) or not isinstance(cfg.get("espejo"), str) or not isinstance(cfg.get("repo_aprobaciones"), str):
+        raise Rechazada("configuración SE-488 sin espejo o repo_aprobaciones")
+    if tipo not in cfg.get("tipos", []):
+        raise Rechazada("savia-delegacion no habilitado en la política SE-488")
+    mirror, branch = cfg["espejo"], cfg.get("rama", "main")
+    remote = _git(mirror, "config", "--get", "remote.origin.url").strip()
+    normalized = remote.removeprefix("https://github.com/").removeprefix("ssh://git@github.com/").removeprefix("git@github.com:")
+    normalized = normalized.removesuffix(".git").strip("/")
+    if normalized != cfg["repo_aprobaciones"]:
+        raise Rechazada("el espejo origin no coincide con repo_aprobaciones de SE-488")
+    if synchronize:
+        ar.sincronizar(mirror, cfg["remoto"], branch)
+    ref = f"refs/heads/{branch}"
+    log = _git(mirror, "log", "--first-parent", "--diff-filter=A", "--format=COMMIT:%H", "--name-only",
+               ref, "--", "aprobaciones/savia-delegacion/")
+    candidates=[]; commit=None
+    for line in log.splitlines():
+        if line.startswith("COMMIT:"):
+            commit=line[7:]
+        elif line.startswith("aprobaciones/savia-delegacion/") and commit:
+            if not ruta_rx.fullmatch(line):
+                raise Rechazada("ruta de recibo de delegación mal formada")
+            candidates.append((commit,line))
+    if not candidates:
+        raise Rechazada("sin recibos de delegación aprobados")
+    events=[]; now=dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    for merge_commit,path in candidates:
+        present=subprocess.run(["git","-C",mirror,"cat-file","-e",f"{ref}:{path}"],capture_output=True).returncode==0
+        try:
+            artifact=json.loads(_git(mirror,"show",f"{merge_commit}:{path}")); obj=artifact["objeto"]
+        except (ValueError,KeyError,TypeError) as e:
+            raise Rechazada(f"recibo ilegible {path}: {e}")
+        result=ar.verificar(cfg,mirror,merge_commit,tipo,obj,now)
+        if result.get("codigo")!=ar.APROBADO:
+            raise Rechazada(f"recibo no verificable {path}: {result.get('motivo',result)}")
+        events.append({"objeto":obj,"commit":result["commit"],"path":path,"present":present})
+    latest=events[0]; obj=latest["objeto"]
+    if obj.get("accion")!="grant":
+        raise Rechazada(f"delegación revocada por {obj.get('id')}")
+    if not latest["present"]:
+        raise Rechazada(f"recibo de delegación retirado: {latest['path']}")
+    if target_repo not in obj["repos"]:
+        raise Rechazada(f"repo fuera del alcance de la delegación: {target_repo}")
+    return {"veredicto":"VIGENTE","id":obj["id"],"repos":obj["repos"],"tiers":obj["tiers"],
+            "max_merges_per_day":obj["max_merges_per_day"],"receipt_commit":latest["commit"],
+            "receipt_path":latest["path"],"receipt_ref":f"github:{latest['commit']}"}
+
+
 def _request(a, pol, cfg, preq):
     """policy-request. Todas las validaciones van antes de cualquier efecto; el registro de la
     petición se escribe solo si todo lo anterior (también --abrir) ha ido bien. Una política
@@ -736,8 +789,17 @@ def main(argv=None):
     s = sub.add_parser("verify"); s.add_argument("--politica", required=True)
     s.add_argument("--aprobacion", required=True); s.add_argument("--ahora")
     s.add_argument("--sincronizar", action="store_true")
+    s = sub.add_parser("delegation-verify"); s.add_argument("--config", required=True)
+    s.add_argument("--repo", required=True); s.add_argument("--sync", action="store_true")
     a = ap.parse_args(argv)
     pdir = os.path.join(a.home, "policy")
+    if a.orden == "delegation-verify":
+        try:
+            print(json.dumps(delegation_state(a.config,a.repo,a.sync),ensure_ascii=False))
+            return 0
+        except Exception as e:
+            print(json.dumps({"veredicto":"SIN_DELEGACION","motivo":str(e)},ensure_ascii=False))
+            return 3
     if a.orden == "plan":
         try:
             pol = plan(_leer(a.borrador), _ahora(a.ahora), a.raiz)

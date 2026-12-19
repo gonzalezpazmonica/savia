@@ -14,8 +14,8 @@ setup() {
   TS_RUNTIME=""
   if command -v bun >/dev/null 2>&1; then
     TS_RUNTIME="bun"
-  elif [[ -x "$HOME/.bun/bin/bun" ]]; then
-    TS_RUNTIME="$HOME/.bun/bin/bun"
+  elif [[ -x "$SE508_REAL_HOME/.bun/bin/bun" ]]; then
+    TS_RUNTIME="$SE508_REAL_HOME/.bun/bin/bun"
   elif node --experimental-strip-types --no-warnings -e '' >/dev/null 2>&1; then
     TS_RUNTIME="node --experimental-strip-types --no-warnings"
   fi

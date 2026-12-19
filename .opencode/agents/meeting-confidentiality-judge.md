@@ -2,9 +2,10 @@
 name: meeting-confidentiality-judge
 permission_level: L1
 description: >
-  Juez de confidencialidad post-extraccion de reuniones. Valida que datos marcados como
-  confidenciales NO se filtren a ficheros del proyecto. Verifica limites de secciones
-  confidenciales y clasifica datos sensibles. Invocado por meeting-digest, NO directamente.
+  Juez de confidencialidad post-extraccion de reuniones. Valida que datos
+  marcados como confidenciales NO se filtren a ficheros del proyecto. Verifica
+  limites de secciones confidenciales y clasifica datos sensibles. Usar solo
+  cuando lo invoca meeting-digest, nunca directamente.
 tools:
   read: true
   grep: true

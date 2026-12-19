@@ -18,6 +18,8 @@ import tempfile
 import unittest
 from unittest.mock import patch, MagicMock
 
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
 
 class TestPhaseLatido(unittest.TestCase):
 
@@ -246,12 +248,12 @@ class TestConsciousnessIntegracion(unittest.TestCase):
     """Verifica via AST que consciousness.py integra survival_tick correctamente."""
 
     def test_import_survival_tick(self):
-        with open("/home/monica/savia/zeroclaw/host/consciousness.py") as f:
+        with open(os.path.join(REPO_ROOT, "zeroclaw/host/consciousness.py")) as f:
             src = f.read()
         self.assertIn("from .survival import survival_tick as _survival_tick", src)
 
     def test_llamada_en_tick(self):
-        with open("/home/monica/savia/zeroclaw/host/consciousness.py") as f:
+        with open(os.path.join(REPO_ROOT, "zeroclaw/host/consciousness.py")) as f:
             src = f.read()
         tree = ast.parse(src)
         tick_src = None
@@ -263,7 +265,7 @@ class TestConsciousnessIntegracion(unittest.TestCase):
         self.assertIn("_survival_tick(ser", tick_src)
 
     def test_survival_tick_antes_de_return(self):
-        with open("/home/monica/savia/zeroclaw/host/consciousness.py") as f:
+        with open(os.path.join(REPO_ROOT, "zeroclaw/host/consciousness.py")) as f:
             lines = f.readlines()
         survival_line = None
         return_line = None
@@ -285,7 +287,7 @@ class TestConsciousnessIntegracion(unittest.TestCase):
             "zeroclaw/host/remote_host.py",
         ]
         for modulo in modulos:
-            path = f"/home/monica/savia/{modulo}"
+            path = os.path.join(REPO_ROOT, modulo)
             with open(path) as f:
                 lineas = f.readlines()
             self.assertLessEqual(

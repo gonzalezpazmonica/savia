@@ -11,6 +11,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import sys
 import tempfile
 import unittest
@@ -18,10 +19,32 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
+# Todo lo temporal de la ejecución cuelga de una sola raíz, que se borra al salir aunque una señal corte
+# la suite a mitad (tests/python/test_dome_guard_tmp_leaks.py): el 2026-11-29 las ejecuciones cortadas
+# habían dejado miles de dome-guard-* en /tmp, un tmpfs, hasta agotar sus inodos.
+_RUN_TMP = tempfile.mkdtemp(prefix="dome-guard-run-")
+
+
+def _purge_run_tmp() -> None:
+    cleanup(_RUN_TMP)
+
+
+def _exit_on_signal(signum, _frame):
+    # Limpia y muere de la propia señal. No basta con SystemExit: unittest la captura como error del test en
+    # curso y sigue con los demás, así que el proceso no paraba (revisión r1, P1-1).
+    _purge_run_tmp()
+    signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
+
+
+atexit.register(_purge_run_tmp)
+for _sig in (signal.SIGTERM, signal.SIGHUP):
+    if signal.getsignal(_sig) is signal.SIG_DFL:
+        signal.signal(_sig, _exit_on_signal)
+
 # SE-462 S1: una lectura N2+ deja marca de sesión; nunca en el HOME real.
-_MARKS_TMP = tempfile.mkdtemp(prefix="dome-read-")
+_MARKS_TMP = tempfile.mkdtemp(prefix="dome-read-", dir=_RUN_TMP)
 os.environ["SAVIA_DOME_READ_DIR"] = os.path.join(_MARKS_TMP, "dome-read")
-atexit.register(shutil.rmtree, _MARKS_TMP, ignore_errors=True)
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = ROOT / "tests/hooks/fixtures/dome-guard-cases.json"
@@ -41,7 +64,7 @@ def sub(value, ws: str):
 
 
 def build_workspace(table: dict, case: dict) -> str:
-    ws = os.path.realpath(tempfile.mkdtemp(prefix="dome-guard-"))
+    ws = os.path.realpath(tempfile.mkdtemp(prefix="dome-guard-", dir=_RUN_TMP))
     for d in table["dirs"]:
         os.makedirs(os.path.join(ws, d), exist_ok=True)
     for f in table["files"]:
@@ -58,7 +81,30 @@ def build_workspace(table: dict, case: dict) -> str:
             Path(path).write_text(body, encoding="utf-8")
     for rel, mode in case.get("chmod", []):
         os.chmod(os.path.join(ws, rel), int(mode, 8))
+    build_grants(ws, case)
     return ws
+
+
+def build_grants(ws: str, case: dict) -> None:
+    """Concesiones diarias de cúpula (SE-436 S5b) en `@WS@/.grants` (`SAVIA_DOME_GRANTS_DIR` de las pruebas).
+    Cada entrada: `file`, `body` (objeto o texto), `mode` (octal), `link_to` (enlace simbólico) o `mkdir`."""
+    if "grants" not in case or case.get("grants_dir_absent"):
+        return
+    real = os.path.join(ws, ".grants-real" if case.get("grants_dir_link") else ".grants")
+    os.mkdir(real, 0o700)
+    if case.get("grants_dir_link"):
+        os.symlink(real, os.path.join(ws, ".grants"))
+    for g in case["grants"]:
+        path = os.path.join(real, g["file"])
+        if "link_to" in g:
+            os.symlink(os.path.join(real, g["link_to"]), path)
+        elif g.get("mkdir"):
+            os.mkdir(path, 0o700)
+        else:
+            text = g["body"] if isinstance(g["body"], str) else json.dumps(g["body"])
+            Path(path).write_text(text, encoding="utf-8")
+            os.chmod(path, int(g.get("mode", "600"), 8))
+    os.chmod(real, int(case.get("grants_dir_mode", "700"), 8))
 
 
 def cleanup(ws: str) -> None:
@@ -173,7 +219,7 @@ class SessionMarks(unittest.TestCase):
     MARKS = [{"id": "gallinero", "level": 2}]
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="marks-")
+        self.tmp = tempfile.mkdtemp(prefix="marks-", dir=_RUN_TMP)
         self.root = os.path.join(self.tmp, "area", "dome-read")
         self.addCleanup(shutil.rmtree, self.tmp, True)
 
@@ -300,7 +346,7 @@ class UnknownCwdCost(unittest.TestCase):
     def test_the_unknown_working_directory_verdict_costs_the_same_with_many_domes(self):
         """Ronda 9: con cwd desconocido no hay análisis por cúpula; 300 cúpulas cuestan lo mismo que una."""
         import time
-        ws = os.path.realpath(tempfile.mkdtemp(prefix="dome-guard-many-"))
+        ws = os.path.realpath(tempfile.mkdtemp(prefix="dome-guard-many-", dir=_RUN_TMP))
         try:
             os.makedirs(os.path.join(ws, "projects/savia-vaults"))
             reg = os.path.join(ws, "projects/savia-vaults/savia-vaults.domes.json")

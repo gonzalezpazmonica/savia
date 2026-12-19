@@ -15,6 +15,11 @@ repos:
   - github: anthropics/skills
     interest: "nuevos skills oficiales, releases periódicas"
     high_signal_patterns: ["skill-creator", "mcp-builder", "webapp-testing"]
+  - github: anthropics/claude-plugins-official
+    interest: "catálogo oficial de plugins: plugins nuevos, cambios de licencia, permisos, hooks y telemetría"
+    high_signal_patterns: ["hooks", "mcpServers", "permissions", "license", "telemetry"]
+    # Enmienda 2026-12-01 a SPEC-146: señal propia de manifiestos (scripts/ecosystem-marketplace-watch.sh).
+    manifest_signals: true
   - github: github/spec-kit
     interest: "nuevos commands /speckit.*, breaking changes"
     high_signal_patterns: ["constitution", "specify", "implement", "checklist"]
@@ -28,6 +33,15 @@ repos:
   - github: sst/opencode
     interest: "releases de OpenCode, breaking changes en hook events"
     high_signal_patterns: ["plugin", "hook", "permission", "mcp"]
+  - github: rustls/rustls
+    interest: "ML-KEM/X25519MLKEM768 por defecto (solo con proveedor aws-lc-rs; ring no lo implementa)"
+    high_signal_patterns: ["mlkem", "ml-kem", "post-quantum", "prefer-post-quantum", "ring"]
+  - github: aws/aws-lc-rs
+    interest: "soporte ML-KEM/ML-DSA del proveedor criptográfico de rustls"
+    high_signal_patterns: ["mlkem", "ml-kem", "ml-dsa", "fips"]
+  - github: openssl/openssl
+    interest: "releases con ML-KEM por defecto (3.5+); fallos que afecten al grupo híbrido"
+    high_signal_patterns: ["ml-kem", "mlkem", "x25519mlkem768", "post-quantum"]
 
 docs:
   - url: https://code.claude.com/docs/en/hooks

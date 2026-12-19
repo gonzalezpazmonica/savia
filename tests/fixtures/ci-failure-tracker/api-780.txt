@@ -1,0 +1,5 @@
+2026-12-04T12:00:00.0000000Z ##[group]Run bash scripts/slow-suite.sh
+2026-12-04T12:00:00.0000001Z bash scripts/slow-suite.sh
+2026-12-04T12:00:00.0000002Z ##[endgroup]
+2026-12-04T12:00:01.0000000Z working on it
+2026-12-04T12:00:02.0000000Z The runner has received a shutdown signal. fail

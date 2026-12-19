@@ -38,6 +38,8 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+# Cita un valor para sh: comillas simples, cada ' como '\''.
+sh_quote() { local s=${1//\'/\'\\\'\'}; printf "'%s'" "$s"; }
 say() { [[ "$QUIET" -eq 1 ]] || echo "$*"; }
 log() {
   local step="$1" code="$2" msg="${3:-}"
@@ -71,11 +73,25 @@ say "Savia install — bootstrap central (idempotente)"
 if ! command -v node >/dev/null 2>&1 && [[ ! -x "$HOME/.savia/node/bin/node" ]]; then
   say "── node-detect: node ausente — instalando en ~/.savia/node (infra propia)..."
   mkdir -p "$HOME/.savia/node"
-  if curl -fsSL --max-time 90 "https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz" -o /tmp/savia-node.tar.xz 2>/dev/null \
-     && tar -xJf /tmp/savia-node.tar.xz -C "$HOME/.savia/node" --strip-components=1 2>/dev/null; then
+  # Directorio propio 0700 (mktemp -d): sin nombre fijo en /tmp que otro usuario
+  # pueda sembrar con un symlink que curl -o seguiría.
+  NODE_TMP_ROOT="${TMPDIR:-/tmp}"
+  NODE_TMP="$(mktemp -d "$NODE_TMP_ROOT/savia-node.XXXXXX" 2>/dev/null)" || NODE_TMP=""
+  # Borrado contenido (L13): safe_rm_rf; sin la librería el temporal se deja (falla cerrado).
+  node_tmp_clean() {
+    [[ -n "$NODE_TMP" ]] || return 0
+    # shellcheck source=lib/path-contain.sh
+    source "$(dirname "${BASH_SOURCE[0]}")/lib/path-contain.sh" 2>/dev/null \
+      && safe_rm_rf "$NODE_TMP_ROOT" "$NODE_TMP" || true
+  }
+  if [[ -n "$NODE_TMP" ]] \
+     && curl -fsSL --max-time 90 "https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz" -o "$NODE_TMP/node.tar.xz" 2>/dev/null \
+     && tar -xJf "$NODE_TMP/node.tar.xz" -C "$HOME/.savia/node" --strip-components=1 2>/dev/null; then
+    node_tmp_clean
     say "── node-detect: node $( "$HOME/.savia/node/bin/node" --version 2>/dev/null || echo '?') instalado local"
     log "node-detect" 0 "node instalado en ~/.savia/node"
   else
+    node_tmp_clean
     say "── node-detect: no se pudo descargar node (sin red) — recall/grafo degradados hasta instalar node"
     log "node-detect" 3 "node ausente y descarga no disponible"
   fi
@@ -101,7 +117,9 @@ if [[ -x "$ROOT/scripts/savia-automations.sh" ]]; then
   have_orch=$("$ROOT/scripts/savia-automations.sh" list 2>/dev/null | grep -c "sagi-orquestador-diario" || true)
   if [[ "$have_orch" -eq 0 ]]; then
     run_step "orchestrator-daily" "orquestador SAGI diario (LLM local)" \
-      bash -c "SAVIA_AUTOMATIONS_DIR='$ROOT/.savia/automations' $ROOT/scripts/savia-automations.sh create --name sagi-orquestador-diario --schedule 'daily 08:30' --instructions 'Ejecutar el orquestador SAGI con LLM local (bash scripts/savia-orchestrator.sh --task \"consolidar aprendizaje\" --decide llm --iterations 1). CRIT-001: solo Ollama 127.0.0.1:11434, NUNCA cloud.' || true"
+      env SAVIA_AUTOMATIONS_DIR="$ROOT/.savia/automations" "$ROOT/scripts/savia-automations.sh" create \
+        --name sagi-orquestador-diario --schedule 'daily 08:30' \
+        --instructions 'Ejecutar el orquestador SAGI con LLM local (bash scripts/savia-orchestrator.sh --task "consolidar aprendizaje" --decide llm --iterations 1). CRIT-001: solo Ollama 127.0.0.1:11434, NUNCA cloud.'
   else
     log "orchestrator-daily" 0 "ya existe"
   fi
@@ -137,7 +155,10 @@ fi
 if command -v crontab >/dev/null 2>&1; then
   marker="# >>> savia-automations-run-due >>>"
   end_marker="# <<< savia-automations-run-due <<<"
-  entry="*/30 * * * * cd '$ROOT' && bash scripts/savia-automations.sh run-due --max 2 >> '$ROOT/output/install-logs/automations.log' 2>&1"
+  # cron ejecuta la línea con sh: la ruta va citada para sh, nunca en crudo.
+  q_root="$(sh_quote "$ROOT")"
+  q_log="$(sh_quote "$ROOT/output/install-logs/automations.log")"
+  entry="*/30 * * * * cd $q_root && bash scripts/savia-automations.sh run-due --max 2 >> $q_log 2>&1"
   if [[ "$DRY_RUN" -eq 1 ]]; then
     log "automations-cron" 0 "dry-run"
   else

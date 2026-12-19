@@ -31,16 +31,35 @@ SIEMPRE → Las recomendaciones son PROPUESTAS, no acciones
 
 ## Configuración requerida
 
-`AUTONOMOUS_REVIEWER` y `AUTONOMOUS_RESEARCH_NOTIFY` se resuelven en runtime
-desde **fuentes locales gitignored** (NUNCA del repo público — Rule #20):
+La revisora (`AUTONOMOUS_REVIEWER`) es identidad de autoridad: sale de la
+persona, nunca del workspace, que cualquier agente puede escribir.
+`scripts/savia-env.sh` (`savia_autonomous_reviewer()`) aplica esta cadena:
 
 ```
-1) .claude/rules/pm-config.local.md  (gitignored)
-2) ~/.savia/preferences.yaml          (SPEC-127)
-3) Slug del usuario activo en .claude/profiles/active-user.md (fallback genérico "@local-user")
+1) SAVIA_AUTONOMOUS_REVIEWER en el entorno de la persona (la puerta G2 de pre-tribunal-gates.sh la ignora: solo lee el fichero del punto 2)
+2) ~/.savia/preferences.yaml  autonomous_reviewer: "@handle"
+   solo si fichero y ~/.savia son de la persona, no son enlaces, no los
+   escribe el grupo ni otros (700/600) y están fuera del workspace
+3) "@local-user"  (sin revisora: no es una identidad)
 ```
 
-scripts/savia-env.sh expone `savia_autonomous_reviewer()` que aplica esta cadena.
+Ese handle es una propuesta, no una autoridad: el agente corre con el mismo UID y
+puede escribir el fichero. La autoridad la da GitHub. La puerta G2
+(`scripts/lib/g2_github_reviewer.py`) lo acepta solo si
+`gh api repos/<owner>/<repo>/collaborators/<handle>/permission` (owner y repo del
+remoto `origin`) devuelve `write`, `maintain` o `admin`; si no es una cuenta bot
+(`type == Bot` o sufijo `[bot]`); y si no es la identidad del agente. Esa identidad
+sale de `SAVIA_AGENT_IDENTITY` (handles separados por comas, siempre rechazados), de
+la cuenta con la que `gh` empuja y del login del correo noreply de git
+(`<id>+<login>` en el dominio noreply de GitHub); estas dos últimas se toleran solo si el handle
+es la operadora única del repositorio (la única persona con escritura). Falla
+cerrado, sin caché: sin red, sin `gh`, sin autenticación, 404, otro permiso, handle
+vacío o con caracteres fuera de `[A-Za-z0-9-]`.
+
+`AUTONOMOUS_REVIEWER` en `.claude/rules/pm-config.local.md` y el `user.email`
+local de git del repo ya no cuentan: se avisa por stderr. Migración en
+`docs/migracion-revisora-fuera-workspace.md`. `AUTONOMOUS_RESEARCH_NOTIFY`
+(a quién avisar, sin autoridad) sigue en `pm-config.local.md`.
 ### Gate de arranque
 
 Reviewer distinto elegible: solicitar revisión. Si la operadora autenticada es

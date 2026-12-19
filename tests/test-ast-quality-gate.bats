@@ -215,6 +215,27 @@ report() { cat "$TMPDIR"/out/*.json; }
   [ "$(report | jq -r '.issues[0].gate')" = "QG-02" ]
 }
 
+@test "semgrep: always runs with --metrics=off (no telemetry leaves the machine)" {
+  fake semgrep 0 '{"results":[],"errors":[]}'
+  gate "$TMPDIR/py proj" --semgrep-only
+  grep -q -- "--metrics=off" "$FAKE_LOG"
+}
+
+@test "semgrep: missing names the pinned version to install, not an unpinned pip install" {
+  pin="$(bash "$REPO_ROOT/scripts/semgrep-check.sh" --pinned)"
+  gate "$TMPDIR/py proj" --semgrep-only
+  detail="$(report | jq -r '.meta.tool_chain[] | select(.layer == "semgrep") | .detail')"
+  [[ "$detail" == *"semgrep==$pin"* ]]
+}
+
+@test "semgrep: native ok + semgrep missing is partial coverage and says so, never silent green" {
+  fake ruff 0 '[]'
+  gate "$TMPDIR/py proj"
+  [ "$(report | jq -r .meta.coverage)" = "partial" ]
+  [[ "$output" == *"AVISO semgrep/semgrep: missing"* ]]
+  [[ "$output" == *"Cobertura parcial"* ]]
+}
+
 @test "semgrep: exit code >= 2 with no JSON is failed" {
   fake semgrep 2 'Fatal error: invalid config'
   gate "$TMPDIR/py proj" --semgrep-only
@@ -287,6 +308,23 @@ report() { cat "$TMPDIR"/out/*.json; }
   [ "$status" -eq 0 ]
   [ "$(report | jq -r .meta.language)" = "unknown" ]
   [ "$(report | jq -r .meta.coverage)" = "partial" ]
+}
+
+@test "zero files analyzed: empty target with a healthy layer is UNVERIFIED (exit 3), never PASS" {
+  mkdir -p "$TMPDIR/empty"
+  fake semgrep 0 '{"results":[],"errors":[]}'
+  gate "$TMPDIR/empty" --semgrep-only
+  [ "$status" -eq 3 ]
+  [ "$(report | jq -r .meta.files_analyzed)" = "0" ]
+  [ "$(report | jq -r .score.verdict)" = "UNVERIFIED" ]
+}
+
+@test "file count: a filename containing a newline counts as one file, not two" {
+  mkdir -p "$TMPDIR/lf"
+  printf 'import os\n' > "$TMPDIR/lf/$(printf 'a\nb.py')"
+  fake ruff 0 '[]'
+  gate "$TMPDIR/lf" --native-only
+  [ "$(report | jq -r .meta.files_analyzed)" = "1" ]
 }
 
 @test "languages: single-file targets map by extension (.go, .rb, .tf, .kt)" {

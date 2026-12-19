@@ -89,6 +89,18 @@ done
 
 echo ""
 
+# Check 2b (fail-closed): get_routed_agents solo lee `- agent: nombre` en una
+# línea. Una clave agent en otra forma YAML válida (valor en la línea siguiente,
+# flujo `{…, agent: x}`, clave entre comillas, valor vacío) escondería una fila
+# colgante: se rechaza como fila ilegible en vez de ignorarla.
+while IFS= read -r unparsed; do
+  red "UNPARSED ROW: ${ROUTING}:${unparsed%%:*}: use '- agent: nombre' en una sola línea"
+  errors=$((errors + 1))
+done < <(grep -nE "^[[:space:]]*(-[[:space:]]+)?[\"']?agent[\"']?[[:space:]]*:|[{,][[:space:]]*[\"']?agent[\"']?[[:space:]]*:" "$ROUTING" \
+           | grep -vE "^[0-9]+:[[:space:]]*(-[[:space:]]+)?agent[[:space:]]*:[[:space:]]*[\"']?[^[:space:]#\"'{}]+[\"']?[[:space:]]*(#.*)?$")
+
+echo ""
+
 # Check 3: retired (SE-527 S1). The two tombstoned framing judges were retired
 # with their rows; any disabled row left behind is now caught by Check 2.
 

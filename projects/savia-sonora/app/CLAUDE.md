@@ -11,7 +11,7 @@
 
 | Aspecto | Eleccion |
 |---------|----------|
-| Lenguaje | Python 3.10+ (core) + React 18 (frontend) |
+| Lenguaje | Python 3.11+ (core) + React 18 (frontend) |
 | Shell | Pyloid (PySide6 + Qt WebEngine) |
 | Base | [VoiceFlow](https://github.com/infiniV/VoiceFlow) (MIT) |
 | Audio | WASAPI (Win) / PipeWire (Linux) / BlackHole (macOS) |

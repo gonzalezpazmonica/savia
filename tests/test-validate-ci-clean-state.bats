@@ -145,3 +145,11 @@ run_check() { run bash "$REPO_ROOT/$SCRIPT" --clean-state-only --repo "$T/main" 
   [[ "$output" == *"PASS Worktrees agent/*: ninguno retirable"* ]]
   [[ "$output" != *"feature/humana"* ]]
 }
+
+@test "reject: git status falla en el checkout principal ⇒ ERROR visible, nunca PASS limpio" {
+  printf 'indice corrupto\n' > "$T/main/.git/index"
+  if git -C "$T/main" status --porcelain >/dev/null 2>&1; then skip "el fixture no consigue que git status falle"; fi
+  run_check
+  [[ "$output" != *"PASS Checkout principal limpio"* ]]
+  [[ "$output" == *"ERROR"* ]]
+}

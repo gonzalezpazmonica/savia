@@ -26,22 +26,23 @@ TRACE_FILE="$SESSIONS_DIR/$SESSION_ID/transitions.jsonl"
 emit_trace() {
   local ts; ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   mkdir -p "$(dirname "$TRACE_FILE")"
-  printf '{"event":"state_transition","session":"%s","from":"%s","to":"%s","at":"%s"}\n' \
-    "$SESSION_ID" "$1" "$2" "$ts" >> "$TRACE_FILE"
+  # L5: JSON codificado con jq; el id de sesión no puede añadir claves.
+  jq -cn --arg session "$SESSION_ID" --arg from "$1" --arg to "$2" --arg at "$ts" \
+    '{event:"state_transition",session:$session,from:$from,to:$to,at:$at}' >> "$TRACE_FILE"
 }
 
 case "$MODE" in
   init)
     mkdir -p "$(dirname "$STATE_FILE")"
     local_ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    printf '{"session_id":"%s","status":"spawning","previous_status":null,"status_changed_at":"%s","transitions":[]}\n' \
-      "$SESSION_ID" "$local_ts" > "$STATE_FILE"
+    jq -cn --arg sid "$SESSION_ID" --arg at "$local_ts" \
+      '{session_id:$sid,status:"spawning",previous_status:null,status_changed_at:$at,transitions:[]}' > "$STATE_FILE"
     emit_trace "null" "spawning"
     echo "OK: session $SESSION_ID initialized as spawning"
     ;;
   status)
     [[ ! -f "$STATE_FILE" ]] && { echo "ERROR: session $SESSION_ID not found" >&2; exit 1; }
-    python3 -c "import json; print(json.load(open('$STATE_FILE')).get('status','unknown'))"
+    python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('status','unknown'))" "$STATE_FILE"
     ;;
   transition)
     [[ ! -f "$STATE_FILE" ]] && { echo "ERROR: session $SESSION_ID not found" >&2; exit 1; }
@@ -89,7 +90,7 @@ with open(state_file, 'w') as f:
     json.dump(state, f)
 print(f'OK: {current} -> {target}')
 " || exit $?
-    prev=$(python3 -c "import json; print(json.load(open('$STATE_FILE')).get('previous_status','unknown'))")
+    prev=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('previous_status','unknown'))" "$STATE_FILE")
     emit_trace "$prev" "$TRANSITION"
     ;;
 esac

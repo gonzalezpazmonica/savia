@@ -16,6 +16,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
 export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 
 EVENT=$(printf '%s' "$INPUT" | jq -r '.hook_event_name // empty' 2>/dev/null) || exit 0
+# La guarda de arriba es textual: "hook_event_name" como valor de otro campo
+# la pasa. Sin evento real (ausente, vacío o null) no hay nada que registrar.
+[[ -z "$EVENT" ]] && exit 0
 TASK_ID=$(printf '%s' "$INPUT" | jq -r '.task_id // empty' 2>/dev/null) || exit 0
 TASK_SUBJECT=$(printf '%s' "$INPUT" | jq -r '.task_subject // empty' 2>/dev/null) || exit 0
 TEAM=$(printf '%s' "$INPUT" | jq -r '.team_name // empty' 2>/dev/null) || true

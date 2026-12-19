@@ -27,18 +27,29 @@ TOTAL_TURNS=0
 OK_TURNS=0
 FALSE_TURNS=0
 NA_TURNS=0
+EXCLUDED_ROWS=0
 declare -A FS_TOP=()
 
 if [[ -f "$DISCOVERY_LOG" ]]; then
   while IFS= read -r line; do
     [[ -z "$line" ]] && continue
+    # Una fila JSON cuyo ts no es ISO-8601 UTC no la escribió el hook: es un
+    # resto de test (p. ej. ts:"t") y no entra en el indicador.
     ORDER_OK=$(echo "$line" | python3 -c "
-import json,sys
+import json,re,sys
 try:
     d=json.loads(sys.stdin.read())
-    print(d.get('order_ok','na'))
+    ts=d.get('ts') if isinstance(d,dict) else None
+    if not (isinstance(ts,str) and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ', ts)):
+        print('excluded')
+    else:
+        print(d.get('order_ok','na'))
 except Exception:
     print('parse-error')" 2>/dev/null)
+    if [[ "$ORDER_OK" == "excluded" ]]; then
+      EXCLUDED_ROWS=$((EXCLUDED_ROWS + 1))
+      continue
+    fi
     FIRST_TOOLS=$(echo "$line" | python3 -c "
 import json,sys
 try:
@@ -113,7 +124,7 @@ if $JSON_MODE; then
     first=false
     printf '"%s":%d' "$k" "${DOD_RULES[$k]}"
   done
-  printf '}}\n'
+  printf '},"excluded_rows":%d}\n' "$EXCLUDED_ROWS"
   exit 0
 fi
 
@@ -133,6 +144,7 @@ mkdir -p "$OUT_DIR"
   echo "| order_ok=true | $OK_TURNS |"
   echo "| order_ok=false | $FALSE_TURNS |"
   echo "| order_ok=na (no-cognitivo) | $NA_TURNS |"
+  echo "| Filas excluidas (ts no ISO, restos de test) | $EXCLUDED_ROWS |"
   echo "| **% order_ok (excl. na)** | **$PCT_OK%** |"
   echo "| DOD bloqueos | $DOD_BLOCK |"
   echo "| DOD warnings | $DOD_WARN |"

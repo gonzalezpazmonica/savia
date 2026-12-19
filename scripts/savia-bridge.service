@@ -1,21 +1,21 @@
 [Unit]
 Description=Savia Bridge — HTTPS bridge to Claude Code CLI
-Documentation=file:///home/monica/claude/scripts/savia-bridge.py
+Documentation=file:///home/savia/savia/scripts/savia-bridge.py
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=monica
-Group=monica
-WorkingDirectory=/home/monica/claude
-ExecStart=/usr/bin/python3 /home/monica/claude/scripts/savia-bridge.py --port 8922 --host 0.0.0.0
+User=savia
+Group=savia
+WorkingDirectory=/home/savia/savia
+ExecStart=/usr/bin/python3 /home/savia/savia/scripts/savia-bridge.py --port 8922 --host 0.0.0.0
 Restart=on-failure
 RestartSec=5
-Environment=HOME=/home/monica
-Environment=PATH=/home/monica/.local/bin:/usr/local/bin:/usr/bin:/bin
-StandardOutput=append:/home/monica/.savia/bridge/systemd.log
-StandardError=append:/home/monica/.savia/bridge/systemd.log
+Environment=HOME=/home/savia
+Environment=PATH=/home/savia/.local/bin:/usr/local/bin:/usr/bin:/bin
+StandardOutput=append:/home/savia/.savia/bridge/systemd.log
+StandardError=append:/home/savia/.savia/bridge/systemd.log
 
 # Security hardening — read-only home except the bridge state dir
 PrivateTmp=true
@@ -24,8 +24,8 @@ ProtectHome=read-only
 NoNewPrivileges=true
 MemoryMax=512M
 CPUQuota=50%
-ReadWritePaths=/home/monica/.savia/bridge
-ReadOnlyPaths=/home/monica/claude
+ReadWritePaths=/home/savia/.savia/bridge
+ReadOnlyPaths=/home/savia/savia
 
 [Install]
 WantedBy=multi-user.target

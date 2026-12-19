@@ -122,3 +122,13 @@ cases:
     negative:
       - "revisa el contrato de un proveedor"
       - "optimiza el tamaño de las imágenes del CDN"
+
+  diagram-design:
+    positive:
+      - "este diagrama de arquitectura no se entiende, límpialo"
+      - "qué tipo de diagrama uso para explicar el ciclo de vida del pedido"
+      - "redibuja este Mermaid para que sea legible en una presentación"
+      - "revisa que el SVG del despliegue sea accesible y sin flechas cruzadas"
+    negative:
+      - "haz un gráfico de barras con la velocidad del sprint"
+      - "importa el diagrama de Draw.io y crea los PBIs"

@@ -1,6 +1,6 @@
 ---
 name: fix-assigner
-description: Creates fix tasks from Court findings, assigns to dev agents, triggers re-review
+description: Creates fix tasks from Court findings, assigns to dev agents, triggers re-review. Use when the Court returns findings that need fixing.
 model_tier: mid
 permission_level: L2
 tools: [Read, Write, Edit, Glob, Grep]

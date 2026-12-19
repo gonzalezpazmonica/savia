@@ -226,6 +226,11 @@ Con la opción A1 el esfuerzo de los lectores desaparece y aparecen la App, el r
 
 - [x] **PURE_BASH**: bash y Python stdlib; los workflows son de la CI y ningún binding depende del frontend.
 
+## Límites conocidos de `workflow-hmac-check.py`
+
+- Paso posterior a la cabeza: el paso de datos admitido trae la cabeza de la PR a `refs/remotes/*`, y el checker no impide que un paso posterior la use (por ejemplo, extraerla al árbol de trabajo). El mismo hueco existía ya al traer la cabeza solo por número, sin nombrar `head.sha`. La puerta es de forma por paso, no de flujo de datos; queda abierto para una iteración propia (nocturna-roja r1 P2-1, integra r1 P2-1).
+- Desde integra r1 P1-1, la ruta de `-C` del `fetch` y la del `rev-parse` del paso de datos deben coincidir: con rutas distintas el sha se compara contra otro repositorio y el paso se rechaza.
+
 ## Aprobación
 
 Las PR de implementación son tier 4: tocan `.github/workflows/`, el escaneo de confidencialidad y `scripts/merge-sprint.sh`. La revisa y la fusiona la operadora a mano, fuera de cualquier manifiesto de merge-sprint. Esta PR solo toca `docs/` y `risk-tier.py` la clasifica en tier 1, pero cambia una garantía de confidencialidad y de SE-433 §2.6: la operadora no la incluye en ningún manifiesto y la fusiona ella tras aprobarla. Ningún agente la fusiona. Al aprobar se elige la opción: B (recomendada) o A1, y A1 conlleva la autorización permanente descrita en la opción A.

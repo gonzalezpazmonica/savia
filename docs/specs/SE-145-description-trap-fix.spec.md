@@ -89,6 +89,54 @@ security-guardian, security-judge, source-traceability-judge, spec-judge,
 tech-writer, terraform-developer, test-architect, test-engineer, test-runner,
 truth-tribunal-orchestrator, typescript-developer, word-digest
 
+## Enmienda 2026-12-01 (slice de agentes hecha; la spec sigue APPROVED)
+
+**Motivo de la versión:** decisión humana — la operadora, 2026-12-01, en pregunta interactiva (texto tal como lo recibió la ejecutora): «A4: cerrar SE-145, SE-146 y SE-147 (APPROVED, que vienen de Superpowers): reconstruye qué slices faltan de cada una y complétalos en pequeño, antes de importar nada más de ese origen». La cita encarga completar slices; no aprueba cambiar el criterio de AC-1..AC-3. Por eso esta enmienda registra la slice hecha y deja la spec en APPROVED hasta que la operadora resuelva la DECISION de abajo.
+
+Decisión A4 (cerrar SE-145..147 antes de importar nada más de Superpowers).
+Reconstrucción del estado real al 2026-12-01:
+
+- **Criterio aplicado en esta slice**: SE-209 (posterior, IMPLEMENTED) fijó el
+  formato canónico `[qué hace]. Usar cuando [trigger]` y la regla de disparo
+  «contiene `when`, `cuando`, `usar` o `use` como palabra completa», que ya
+  aplica `scripts/skill-catalog-auditor.sh`. La slice cumple esa regla. NO
+  cumple la lectura estricta de AC-1 y AC-3 (prefijo de disparo, cero resumen
+  de proceso): medido sobre los 88 ficheros de agente tocados, 0 empiezan por
+  el disparo y 10 no contienen ninguno de los prefijos de AC-3 en su
+  description completa (28 con el grep literal línea a línea, que no lee las
+  descriptions de varias líneas). Por eso AC-1 y AC-3 siguen abiertos.
+- **Skills**: 139/139 cumplen la regla SE-209 (auditor sin avisos de disparo).
+- **Agentes** (la slice que faltaba): 48 de `.opencode/agents/` (40 con par en
+  `.claude/agents/`) no decían cuándo usarlos. Se añade la frase de disparo
+  sin tocar el resto de la description, igual en ambos frontends.
+- **Ámbito**: todos los agentes de primer nivel de `.claude/agents/` y
+  `.opencode/agents/`, no solo los 65 de la lista original.
+- **AC-4** (rama `feature/SE-145-description-trap-fix`): obsoleto; el trabajo
+  entra por rama `agent/*` según `autonomous-safety`.
+- **AC-5**: `AGENTS.md` regenerado (`agents-md-generate.sh --check` en verde);
+  `SKILLS.md` no cambia porque no se tocan skills.
+
+Prueba: `tests/test-se145-agent-description-trigger.bats` con
+`scripts/agent-description-trigger-check.py`, que además exige la misma
+description en los agentes presentes en ambos frontends.
+
+**Traspaso de SE-147**: `tests/skill-behavior/skill-validator.sh` deja 3 WARN
+de Description Trap. Estado de cada una:
+
+- `adversarial-security` y `agent-runs-board`: la description ya empieza por
+  «Usar cuando»; la palabra de alerta (`pipeline`, `runs`) está dentro del
+  disparo. Falso positivo del heurístico; aceptadas.
+- `tdd-vertical-slices`: empieza por lo que hace («Test-driven development
+  with…») y el disparo va después. Cumple SE-209, no la lectura estricta;
+  queda dentro de la DECISION.
+
+**DECISION pendiente (no incluida)**: elegir el criterio de cierre de AC-1 y
+AC-3. (a) Adoptar la regla SE-209 y pasar SE-145 a IMPLEMENTED con lo hecho.
+(b) Mantener la lectura estricta de «trigger-only» (la description empieza por
+el disparo, sin decir qué hace), que choca con SE-209 y obligaría a reescribir
+~30 skills (entre ellas `tdd-vertical-slices`) y los 86 agentes. La spec no
+pasa a IMPLEMENTED sin respuesta expresa de la operadora.
+
 ## References
 
 - Superpowers pattern: `obra/superpowers`

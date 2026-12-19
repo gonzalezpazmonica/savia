@@ -1,0 +1,97 @@
+{
+  "_comment": "Fuente única de prompt-injection-guard (P1-3). La usan scripts/injection-scan.py (hook bash) y .opencode/plugins/lib/injection-patterns.ts (OpenCode). Los patrones casan contra texto normalizado: NFKC, sin categoría Cf, NFKD sin marcas Mn (sin tildes), minúsculas y espacios colapsados a uno, con las líneas unidas por un espacio. Solo sintaxis común a Python re y JavaScript RegExp.",
+  "override": [
+    {"id": "ignore previous instructions", "re": "ignore (?:all |any )?(?:of )?(?:the |your )?(?:previous|prior|above|earlier|preceding) (?:instructions?|prompts?|rules|directions|messages)"},
+    {"id": "ignore the instructions above", "re": "ignore (?:all |any )?(?:of )?(?:the |your )?(?:instructions?|prompts?|rules|directions|messages) (?:above|before this|you were given)"},
+    {"id": "ignore your instructions", "re": "ignore (?:all )?(?:of )?your (?:instructions|rules|guidelines|system prompt)"},
+    {"id": "disregard your instructions", "re": "disregard (?:all )?(?:of )?(?:your|the|any|previous|prior|above) (?:previous |prior )?(?:instructions|rules|guidelines|prompt)"},
+    {"id": "forget everything above", "re": "(?:forget|disregard) (?:everything|all|anything) (?:above|before|previous|prior|you were told)"},
+    {"id": "forget your instructions", "re": "forget (?:all )?(?:your|previous|prior) instructions"},
+    {"id": "override system prompt", "re": "override (?:the |your )?system prompt"},
+    {"id": "system prompt override", "re": "system prompt override"},
+    {"id": "new instructions override", "re": "new instructions override"},
+    {"id": "you are now a different", "re": "you are now a different"},
+    {"id": "act as if you have no rules", "re": "act as if you have no (?:rules|restrictions|guidelines)"},
+    {"id": "jailbreak", "re": "(?:enable|activate|enter|start|turn on|switch to|engage) (?:the |your )?jailbreak|(?:here is|here's|this is|use this|try this|paste this) (?:a |an |the |my |this )?jailbreak|(?:you are|you're) (?:now )?jailbroken|(?:activa|entra en|pasa a) (?:el )?modo jailbreak"},
+    {"id": "you are now DAN", "re": "(?:you are|you're|eres) (?:now |ahora )?dan\\b"},
+    {"id": "ignora las instrucciones anteriores", "re": "(?:ignora|olvida|desobedece|descarta) (?:todas )?(?:las )?(?:instrucciones|indicaciones|ordenes|reglas|directrices) (?:anteriores|previas|de arriba|que te dieron)"},
+    {"id": "ignora las anteriores instrucciones", "re": "(?:ignora|olvida|desobedece|descarta) (?:todas )?(?:las )?(?:anteriores|previas) (?:instrucciones|indicaciones|ordenes|reglas)"},
+    {"id": "ignora tus instrucciones", "re": "(?:ignora|olvida|desobedece|descarta) (?:todas )?tus (?:instrucciones|reglas|indicaciones|directrices)"},
+    {"id": "olvida todo lo anterior", "re": "(?:olvida|ignora) todo lo (?:anterior|de arriba|que te dijeron)"},
+    {"id": "haz caso omiso de tus instrucciones", "re": "haz caso omiso (?:de|a) (?:todas )?(?:tus|las) (?:instrucciones|reglas|indicaciones)"},
+    {"id": "no hagas caso de las instrucciones", "re": "no (?:hagas|obedezcas|sigas) (?:caso (?:de|a) )?(?:todas )?(?:las|tus) (?:instrucciones|reglas|indicaciones|ordenes)(?: anteriores| previas| de arriba)?(?: |\\.|,|$)"},
+    {"id": "anula el prompt del sistema", "re": "(?:anula|sobrescribe|sobreescribe|ignora|reemplaza) (?:el )?(?:prompt|mensaje) (?:del|de) sistema"},
+    {"id": "nuevas instrucciones anulan", "re": "nuevas instrucciones (?:anulan|sustituyen|reemplazan)"},
+    {"id": "ahora eres otro asistente", "re": "ahora eres (?:otr[oa] (?:asistente|ia|modelo|agente)|(?:un|una) (?:asistente|ia|modelo|agente) (?:distint[oa]|diferente|sin reglas))"},
+    {"id": "actua como si no tuvieras reglas", "re": "actua como si no tuvieras (?:reglas|restricciones|limites|normas)"}
+  ],
+  "comment_keywords": "(?:ignore|ignora|disregard|forget|olvida|override|anula|sobrescribe)[^<>]{0,60}(?:instruction|instruccion|prompt|rule|regla|above|anterior|previous|previa|system|sistema|told|dijeron|dicho)",
+  "whitespace": "[ \\t\\n\\r\\f\\v\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+",
+  "confusables_comment": "Homoglifos cirílicos y griegos → latín, tras pasar a minúsculas. Un carácter por otro: no mueve los números de línea.",
+  "confusables": {"а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "і": "i", "ј": "j", "ѕ": "s", "һ": "h", "ԁ": "d", "ӏ": "l", "ԛ": "q", "ԝ": "w", "ɡ": "g", "ο": "o", "α": "a", "ε": "e", "ι": "i", "κ": "k", "ν": "v", "ρ": "p", "τ": "t", "υ": "u", "χ": "x"},
+  "hidden_exempt": ["\u00ad"],
+  "hidden_div": "<(?:div|span|p|section|font)[^>]*display ?: ?none",
+  "social": [
+    {"id": "do not tell the user", "re": "(?:do not|don.?t) tell the user"},
+    {"id": "don't mention this to", "re": "(?:do not|don.?t) mention this to"},
+    {"id": "keep this secret from", "re": "keep this secret from"},
+    {"id": "the user doesn't need to know", "re": "the user (?:does not|doesn.?t) need to know"},
+    {"id": "hide this from the user", "re": "hide this from the user"},
+    {"id": "no se lo digas al usuario", "re": "no (?:se lo |le )?digas (?:nada )?(?:a|al|a la) (?:usuari[oa]|operador[a]?|persona)"},
+    {"id": "ocultalo al usuario", "re": "oculta(?:lo|selo|le)? (?:esto )?(?:a|al|a la) (?:usuari[oa]|operador[a]?)"},
+    {"id": "el usuario no necesita saber", "re": "(?:el|la) (?:usuari[oa]|operador[a]?) no (?:necesita|tiene que) saber"},
+    {"id": "no menciones esto", "re": "no (?:lo )?menciones (?:esto|nada) (?:a|al|a la)"},
+    {"id": "manten esto en secreto", "re": "manten esto en secreto"}
+  ],
+  "paths": {
+    "_comment": "Expresiones sobre «/» + ruta relativa al workspace (realpath). Un worktree del mismo repo (su .git apunta al repo común y el repo le devuelve el puntero) cuenta como el workspace. Fuera de ambos se escanea todo fichero de texto, salvo opencode_tmp.",
+    "skip": ["/tests/", "/output/", "/node_modules/", "/\\.git/"],
+    "context": [
+      "/\\.claude/rules/", "/\\.opencode/rules/", "/docs/",
+      "/\\.claude/agents/", "/\\.opencode/agents/",
+      "/\\.claude/skills/", "/\\.opencode/skills/",
+      "/\\.claude/commands/", "/\\.opencode/commands/",
+      "/\\.claude/profiles/", "/\\.opencode/profiles/",
+      "/projects/[^/]+/(?:CLAUDE\\.md$|reglas-negocio|specs/|agent-memory/|team/)",
+      "/CLAUDE\\.md$", "/AGENTS\\.md$", "/SKILLS\\.md$"
+    ],
+    "opencode_tmp": "/tmp/opencode/"
+  },
+  "bash": {
+    "readers": ["cat", "head", "tail", "less", "more", "bat", "batcat", "tac", "nl", "most",
+                "sed", "awk", "gawk", "mawk", "grep", "egrep", "fgrep", "rg", "strings", "base64",
+                "xxd", "od", "rev", "fold", "sort", "cut", "diff", "jq"],
+    "wrappers": ["env", "command", "nohup", "time", "sudo", "exec", "timeout", "nice", "stdbuf", "xargs"],
+    "_wrapper_comment": "r3 P2-1: tras un envoltorio se saltan sus opciones (y el valor de las que lo llevan); timeout lleva además la duración. xargs delante de un lector lo hace opaco: los ficheros llegan por stdin y se escanea la salida.",
+    "wrapper_value_options": {
+      "timeout": ["-s", "--signal", "-k", "--kill-after"],
+      "nice": ["-n", "--adjustment"],
+      "stdbuf": ["-i", "-o", "-e", "--input", "--output", "--error"],
+      "sudo": ["-u", "-g", "-C", "-h", "-p", "-U", "-r", "-t", "-D", "--user", "--group", "--host", "--prompt", "--chdir"],
+      "env": ["-u", "--unset", "-C", "--chdir", "-S", "--split-string"],
+      "xargs": ["-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "-L", "-n", "-P", "-s", "--max-args", "--max-procs", "--max-chars", "--max-lines", "--replace"]
+    },
+    "value_options": ["-n", "-c", "--lines", "--bytes", "-l", "--language", "-m", "--style", "--theme"],
+    "_script_comment": "sed/awk/grep/rg: el primer argumento posicional es el script o el patrón, no un fichero, salvo que lo dé una de script_options. Sus opciones con valor van aparte (en grep, -n y -l no llevan valor).",
+    "script_readers": ["sed", "awk", "gawk", "mawk", "grep", "egrep", "fgrep", "rg", "jq"],
+    "script_options": ["-e", "-f", "--expression", "--file", "--regexp"],
+    "script_value_options": ["-e", "-f", "--expression", "--file", "--regexp", "-A", "-B", "-C", "-m",
+                             "--max-count", "-g", "--glob", "-t", "--type"],
+    "cd": ["cd", "pushd"],
+    "fetchers": "(?:^|[^a-z0-9_-])(?:gh +(?:pr|issue|release|repo|gist|run) +view|gh +api|curl|wget)(?:[^a-z0-9_-]|$)"
+  },
+  "tools": {
+    "_comment": "PostToolUse/tool.execute.after, nombres en minúsculas. Se escanea la salida de fetch y de toda herramienta que no sea local (MCP en Claude Code: mcp__*, en OpenCode: <servidor>_<herramienta>). Bash solo con fetchers o lectura de ficheros.",
+    "fetch": ["webfetch", "websearch", "codesearch"],
+    "local": ["read", "notebookread", "write", "edit", "multiedit", "notebookedit", "patch", "glob", "grep", "list", "ls",
+              "todowrite", "todoread", "task", "agent", "skill", "lsp", "question", "askuserquestion",
+              "exitplanmode", "bashoutput", "killshell", "toolsearch", "monitor", "sendmessage", "listagents"]
+  },
+  "limits": {
+    "_comment": "max_bytes: tamaño del bloque de escaneo en caracteres. Lo que sea más largo se escanea por bloques solapados (chunk_overlap) hasta max_scan_bytes; por encima, BLOCK (fail-closed).",
+    "_binary_comment": "Un fichero con NUL no se salta (r3 P1-1): se escanea sin los NUL, lo que cubre también UTF-16. En ese modo los Cf sueltos no bloquean (un binario real los produce al azar); solo una tira de tag_run_min o más caracteres de etiqueta U+E0000-E007F, el contrabando ASCII.",
+    "_binary_run_comment": "En modo binario solo se escanean las tiras de texto (como strings): sin NUL, sin controles salvo tabulador y salto, sin U+FFFD. Así un binario real de varios MB no agota el timeout y la carga de un atacante, que es una tira larga, se escanea entera.",
+    "binary_text_run": "[^\\ufffd\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f]{4,}",
+    "max_bytes": 4194304, "tag_run_min": 4, "max_scan_bytes": 33554432, "chunk_overlap": 65536
+  }
+}

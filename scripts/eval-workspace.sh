@@ -388,16 +388,22 @@ section "10. Validate Commands Script"
 # ══════════════════════════════════════════════════════════════════════════════
 
 if [[ -f "scripts/validate-commands.sh" ]]; then
-    VAL_OUT=$(bash scripts/validate-commands.sh 2>&1 || true)
+    VAL_RC=0
+    VAL_OUT=$(bash scripts/validate-commands.sh 2>&1) || VAL_RC=$?
     echo "$VAL_OUT" > "$EVAL_DIR/validate-commands-output.txt"
 
-    VAL_ERRORS=$(echo "$VAL_OUT" | grep -c "ERROR" || true)
-    VAL_WARNS=$(echo "$VAL_OUT" | grep -c "WARN" || true)
+    # grep -c sale 1 cuando cuenta 0 (normal); solo rc>=2 es un fallo real de grep.
+    VAL_ERRORS=0; VAL_WARNS=0; cnt_rc=0
+    VAL_ERRORS=$(grep -c "ERROR" <<< "$VAL_OUT") || cnt_rc=$?
+    [[ "$cnt_rc" -le 1 ]] || { VAL_ERRORS=1; echo "aviso: grep ERROR rc=$cnt_rc" >&2; }
+    cnt_rc=0
+    VAL_WARNS=$(grep -c "WARN" <<< "$VAL_OUT") || cnt_rc=$?
+    [[ "$cnt_rc" -le 1 ]] || echo "aviso: grep WARN rc=$cnt_rc" >&2
 
-    if [[ $VAL_ERRORS -eq 0 ]]; then
+    if [[ $VAL_ERRORS -eq 0 && $VAL_RC -eq 0 ]]; then
         pass "validate-commands: 0 errores ($VAL_WARNS warnings)"
     else
-        fail "validate-commands" "$VAL_ERRORS errores (ver $EVAL_DIR/validate-commands-output.txt)"
+        fail "validate-commands" "$VAL_ERRORS errores, rc=$VAL_RC (ver $EVAL_DIR/validate-commands-output.txt)"
     fi
 else
     fail "validate-commands.sh" "no encontrado"

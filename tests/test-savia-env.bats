@@ -4,6 +4,7 @@
 # Cada prueba corre en `env -i` con HOME y workspace temporales: ninguna lee la
 # configuración real de la persona usuaria.
 
+bats_require_minimum_version 1.5.0
 SCRIPT="scripts/savia-env.sh"
 
 setup() {
@@ -187,26 +188,30 @@ assert d == {'workspace': '$T/ws', 'provider': 'copilot', 'project': 'demo', 're
   [ "$output" = "@env" ]
 }
 
-@test "reviewer: pm-config.local.md gana sobre preferencias" {
+@test "reviewer: pm-config.local.md (workspace) ya no gana; cuentan las preferencias de la persona" {
   mkdir -p "$T/ws/.claude/rules"
   echo 'AUTONOMOUS_REVIEWER = "@local"' > "$T/ws/.claude/rules/pm-config.local.md"
   echo 'autonomous_reviewer: "@prefs"' > "$T/home/.savia/preferences.yaml"
-  run direct SAVIA_WORKSPACE_DIR="$T/ws" -- reviewer
-  [ "$output" = "@local" ]
+  chmod 700 "$T/home/.savia"; chmod 600 "$T/home/.savia/preferences.yaml"
+  run --separate-stderr direct SAVIA_WORKSPACE_DIR="$T/ws" -- reviewer
+  [ "$output" = "@prefs" ]
+  [[ "$stderr" == *"pm-config.local.md ya no cuenta"* ]]
 }
 
-@test "reviewer: el valor @local-user del fichero local se ignora y pasa a preferencias" {
+@test "reviewer: el valor @local-user del fichero local no avisa y pasa a preferencias" {
   mkdir -p "$T/ws/.claude/rules"
   echo 'AUTONOMOUS_REVIEWER = "@local-user"' > "$T/ws/.claude/rules/pm-config.local.md"
   echo 'autonomous_reviewer: "@prefs"' > "$T/home/.savia/preferences.yaml"
-  run direct SAVIA_WORKSPACE_DIR="$T/ws" -- reviewer
+  chmod 700 "$T/home/.savia"; chmod 600 "$T/home/.savia/preferences.yaml"
+  run --separate-stderr direct SAVIA_WORKSPACE_DIR="$T/ws" -- reviewer
   [ "$output" = "@prefs" ]
+  [ -z "$stderr" ]
 }
 
-@test "reviewer: sin config usa git user.email → @parte-local" {
+@test "reviewer: el user.email de la config local de git ya no da identidad → @local-user" {
   git -C "$T/ws" config user.email "ana.perez@example.com"
   run direct SAVIA_WORKSPACE_DIR="$T/ws" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null -- reviewer
-  [ "$output" = "@ana.perez" ]
+  [ "$output" = "@local-user" ]
 }
 
 @test "reviewer: sin nada → @local-user y nunca bloquea (empty fallback)" {

@@ -1,0 +1,6 @@
+Compilar	Build	2026-12-04T10:00:00.0000000Z ##[group]Run make all
+Compilar	Build	2026-12-04T10:00:00.0000001Z ##[endgroup]
+Compilar	Build	2026-12-04T10:00:01.0000000Z compilando modulo a
+Compilar	Build	2026-12-04T10:00:02.0000000Z src/a.c:10: error: tipo desconocido
+Compilar	Build	2026-12-04T10:00:02.0000001Z make: *** [all] Error 1
+Compilar	Build	2026-12-04T10:00:03.0000000Z ##[error]Process completed with exit code 2.

@@ -37,6 +37,21 @@ LABEL="$(printf '%s' "$INPUT" | jq -r '.label // empty' 2>/dev/null)"
 CONF="$(printf '%s' "$INPUT" | jq -r '.confidence // 0' 2>/dev/null)"
 DETS="$(printf '%s' "$INPUT" | jq -r '.deterministic_matches // []' 2>/dev/null)"
 
+# Esquema de la salida del clasificador (fail-closed): objeto con label de la
+# lista cerrada, confidence numérica en [0,1] y, si existe, deterministic_matches
+# como lista de cadenas. Los campos extra se toleran pero nunca deciden.
+# Sin esquema válido la decisión es BLOCK; solo una etiqueta válida llega a ALLOW.
+SCHEMA_OK=false
+if printf '%s' "$INPUT" | jq -e '
+  type == "object"
+  and (.label | type == "string" and IN("public","confidential","ambiguous"))
+  and (.confidence | type == "number" and . >= 0 and . <= 1)
+  and ((has("deterministic_matches") | not)
+       or (.deterministic_matches | type == "array" and all(type == "string")))
+' >/dev/null 2>&1; then
+  SCHEMA_OK=true
+fi
+
 # Leer política YAML (python3 + yaml; sin dependencias)
 # La ruta va por argv, nunca dentro del código Python.
 POLICY_JSON="$(python3 -c '
@@ -73,11 +88,15 @@ if [[ "$DEST" == "n1" ]]; then
   done
 fi
 
-# Decisión
-ACTION="ALLOW"
-REASON="below_threshold"
+# Decisión. Defecto cerrado: sin una rama que lo permita explícitamente, BLOCK.
+ACTION="BLOCK"
+REASON="invalid_classifier_output"
 if [[ "$HARD_BLOCK" == "true" ]]; then
   ACTION="BLOCK"; REASON="hard_block_deterministic"
+elif [[ "$SCHEMA_OK" != "true" ]]; then
+  ACTION="BLOCK"; REASON="invalid_classifier_output"
+elif [[ "$LABEL" == "public" ]]; then
+  ACTION="ALLOW"; REASON="below_threshold"
 elif [[ "$LABEL" == "confidential" ]]; then
   CB="$(printf '%s' "$DEST_CFG" | jq -r '.confidential_block_below // 0.90' 2>/dev/null)"
   num_ge "$CONF" "$CB"; rc=$?
@@ -99,7 +118,10 @@ elif [[ "$LABEL" == "confidential" ]]; then
   fi
 elif [[ "$LABEL" == "ambiguous" ]]; then
   AMB_ACT="$(printf '%s' "$DEST_CFG" | jq -r '.ambiguous_action // "WARN"' 2>/dev/null)"
-  ACTION="$AMB_ACT"; REASON="ambiguous"
+  case "$AMB_ACT" in
+    ALLOW|WARN|BLOCK) ACTION="$AMB_ACT"; REASON="ambiguous" ;;
+    *) ACTION="BLOCK"; REASON="invalid_policy" ;;
+  esac
 fi
 
 # Salida con jq: label y confianza vienen del clasificador y no pueden añadir ni pisar claves.

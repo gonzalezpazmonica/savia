@@ -117,15 +117,15 @@ alguien la cambió después de aprobarla. Medido sobre `main` (0dd2ea30b):
 - **Límite a declarar**: el sello HMAC con clave local no separa a la persona del agente (argumento de SE-491 y SE-496). S1–S2 son higiene de vigencia y procedencia, no prueba de aprobación humana. Una aprobación con autoridad pasa por SE-488.
 - S2 (revalidar en cada disparo) es el antecedente de la revalidación antes del efecto de SE-515 S4.
 
-## Enmienda 2026-11-28 (pendiente de aprobación)
+## Enmienda 2026-11-28 (aprobada 2026-12-03 por la operadora)
 
-> No cambia el estado de esta spec (APPROVED) ni sus AC aprobados. Vale cuando la operadora la apruebe y se fusione su PR.
+> No cambia el estado de esta spec (APPROVED). La operadora aprobó esta enmienda (AC10–AC12) el 2026-12-03; entra en vigor al fusionarse su PR.
 
-**Motivo de la versión:** dato nuevo — (1) la idea de que una fuente revocada no debe reaparecer por una derivada viene de EDOA TC06/TC07 (documento privado de la operadora), que la versión anterior no citaba; (2) medición en main (c2789a179): `scripts/memory-stack-load.sh` L3 sirve la caché SQLite sin filtro de vigencia ni origen. La adopción la decidió la operadora el 2026-11-28, pero su texto literal no consta en esta rama; por eso no se declara como «decisión humana» (`document-cycle-stop.md`, «Quién decide»). Si quiere, lo añade al aprobar.
+**Motivo de la versión:** decisión humana — 2026-12-03, la operadora, a la pregunta «¿Apruebas las enmiendas de criterios de #1700, con las decisiones de arriba?»: «Aprobar las cuatro» (SE-460 AC10–AC12, SE-473 AC8–AC10, SE-497 AC-1b, AC-2b, AC-3b y AC-9b, y SE-536 salvaguarda de retirada). Origen del contenido (dato nuevo, ya declarado en la versión anterior): (1) la idea de que una fuente revocada no debe reaparecer por una derivada viene de EDOA TC06/TC07 (documento privado de la operadora), que la versión anterior no citaba; (2) medición en main (c2789a179): `scripts/memory-stack-load.sh` L3 sirve la caché SQLite sin filtro de vigencia ni origen. La aprobación consta ahora con su cita literal (arriba).
 
 **Hueco que cubre.** S3 y S4 están sin implementar: hoy `scripts/memory-stack-load.sh` no filtra nada en ninguna ruta (ni la caché ni la búsqueda directa en ficheros). Cuando se implementen, filtrar solo la lectura de la fuente no basta, porque la memoria tiene copias derivadas que se sirven por otro camino. Verificado en main (c2789a179): la capa L3 consulta primero la caché SQLite `~/.savia/memory-cache.db`, que `scripts/memory-cache-rebuild.sh` rellena con los `.md` de la memoria auto, y esa consulta no mira vigencia ni origen; la caché tampoco guarda esos campos. También derivan de la memoria el índice vectorial (`memory-store.sh rebuild-index`), el grafo (`build-graph`) y los resúmenes (`consolidate`, `session-summary`). Filtrar solo la fuente deja abierta la vuelta por la copia.
 
-«Revocada» significa aquí cualquiera de los estados que S3 y S4 excluyen: caducada (`valid_until` vencido en el frontmatter, S4) o, en sesión autónoma, de origen `untrusted` o sin origen (S3). Las entradas sustituidas (`supersedes`, SE-366) no están en S3; incluirlas ampliaría su alcance y queda en D5.
+«Revocada» significa aquí cualquiera de los estados que S3 y S4 excluyen: caducada (`valid_until` vencido en el frontmatter, S4) o, en sesión autónoma, de origen `untrusted` o sin origen (S3). Las entradas sustituidas (`supersedes`, SE-366) no están en S3; incluirlas ampliaría su alcance y queda resuelto en D5 (no se incluyen, de momento).
 
 | AC | Verificación |
 |---|---|
@@ -133,6 +133,6 @@ alguien la cambió después de aprobarla. Medido sobre `main` (0dd2ea30b):
 | AC11 | El mismo caso por las otras derivadas que existan al implementar (índice vectorial, grafo, resumen consolidado): tras revocar la fuente, ninguna búsqueda o carga que use la derivada devuelve el marcador. Cada derivada tiene su caso o se declara en el test que no sirve contexto a la sesión. |
 | AC12 | Revocar no exige reconstruir: si la derivada está desfasada respecto a la fuente, se filtra contra la vigencia de la fuente al servir, no solo al reconstruir. Caso: revocar sin `memory-cache-rebuild.sh` → AC10 sigue en verde. |
 
-**DECISION D4 (operadora).** `vault_rag` y las cúpulas también sirven copias derivadas (fragmentos indexados), pero esta spec trata memoria y automatizaciones, no cúpulas. Propuesta: dejar las cúpulas fuera de SE-460 y llevar el mismo caso a la spec de admisión de Vaults (SE-486) cuando se apruebe; no se fuerza aquí.
+**DECISION D4 (decidida 2026-12-03 por la operadora: «Fuera, a SE-486»).** `vault_rag` y las cúpulas también sirven copias derivadas (fragmentos indexados), pero esta spec trata memoria y automatizaciones, no cúpulas. Decidido: las cúpulas quedan fuera de SE-460 y el mismo caso se lleva a la spec de admisión de Vaults (SE-486) cuando se apruebe.
 
-**DECISION D5 (operadora).** ¿Cuenta como revocada una entrada sustituida (`supersedes`, SE-366)? A favor: una entrada sustituida que vuelve por la caché es el mismo hueco. En contra: S3 no la excluye hoy y añadirla amplía un slice aprobado. Propuesta: no incluirla en AC10–AC12 hasta que la operadora lo decida.
+**DECISION D5 (decidida 2026-12-03 por la operadora: «No, de momento»).** ¿Cuenta como revocada una entrada sustituida (`supersedes`, SE-366)? A favor: una entrada sustituida que vuelve por la caché es el mismo hueco. En contra: S3 no la excluye hoy y añadirla amplía un slice aprobado. Decidido: no se incluye en AC10–AC12 de momento.

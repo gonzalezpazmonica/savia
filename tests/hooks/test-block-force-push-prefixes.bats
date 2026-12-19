@@ -63,35 +63,40 @@ run_cmd() {
   [ "$status" -eq 2 ]
 }
 
-@test "mention in a commit message passes" {
+# PR #1775, lista de permitidos (2026-12-08): con «push» en el texto solo pasa la forma literal de la lista, sin
+# prefijos de entorno ni envoltorios; las menciones también bloquean. Antes estos casos pasaban.
+@test "allowlist: mention in a commit message blocks (the word push is the trigger)" {
   run_cmd 'git commit -m "no hacer git push --force"'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOQUEADO"* ]]
 }
 
-@test "mention inside an echo passes" {
+@test "allowlist: mention inside an echo blocks" {
   run_cmd 'echo "LANG=C git push --force origin feat"'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
-@test "force-with-lease to a feature branch with a prefix still passes" {
+@test "allowlist: force-with-lease with a prefix blocks (never in the list)" {
   run_cmd 'LANG=C git push --force-with-lease origin feat'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
-@test "a -f of another command after the push passes" {
+@test "allowlist: a push followed by another command blocks" {
   run_cmd 'git push origin feat && ls -f'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
-@test "normal push with an environment prefix passes" {
-  run_cmd 'LANG=C git push origin feat'
+@test "allowlist: a push with an environment prefix blocks; the literal form passes" {
+  run_cmd 'LANG=C git push origin agent/feat'
+  [ "$status" -eq 2 ]
+  run_cmd 'git push origin agent/feat'
   [ "$status" -eq 0 ]
 }
 
 @test "boundary: git -C with a quoted path containing spaces is still blocked" {
   run_cmd 'git -C "/home/me/mi repo" push --force origin feat'
   [ "$status" -eq 2 ]
-  [[ "$output" == *"--force-with-lease"* ]]
+  [[ "$output" == *"BLOQUEADO"* ]]
 }
 
 @test "large: a long chain of environment assignments is still blocked" {

@@ -261,7 +261,8 @@ run_semgrep() {
   local target="$1" out="$2" raw="$WORK_TMP/semgrep.raw" rc
   echo "[]" > "$out"
   if ! command -v semgrep &>/dev/null; then
-    record semgrep semgrep missing "'semgrep' no está en el PATH (pip install semgrep)"
+    local pin; pin="$(bash "$SCRIPT_DIR/semgrep-check.sh" --pinned 2>/dev/null)"
+    record semgrep semgrep missing "'semgrep' no está en el PATH; la capa Semgrep no analiza (pipx install semgrep==${pin:-?})"
     return
   fi
   if [[ ! -f "$RULES_FILE" ]]; then
@@ -276,7 +277,7 @@ run_semgrep() {
     record semgrep semgrep unsupported "ninguna regla de $(basename "$RULES_FILE") cubre '$DETECTED_LANG'"
     return
   fi
-  semgrep --config "$RULES_FILE" --json --no-git-ignore --quiet "$target" > "$raw" 2>"$raw.err"; rc=$?
+  semgrep --config "$RULES_FILE" --metrics=off --json --no-git-ignore --quiet "$target" > "$raw" 2>"$raw.err"; rc=$?
   # Exit >= 2 or error-level entries in .errors (invalid rule, crash): the scan did not happen,
   # even if an empty .results is present. Warning-level entries (skipped files) are tolerated.
   local sg_err
@@ -326,7 +327,7 @@ def verdict: if . >= 90 then "PASS" elif . >= 75 then "PASS_WITH_WARNINGS" elif 
 {
   meta: {timestamp: $ts, language: $lang, target: $target, files_analyzed: $files,
          coverage: $cov, tool_chain: $chain},
-  score: (if $cov == "none" then {total: null, grade: null, verdict: "UNVERIFIED", blocking_gates: []}
+  score: (if $cov == "none" or $files == 0 then {total: null, grade: null, verdict: "UNVERIFIED", blocking_gates: []}
           else {total: $score, grade: ($score | grade),
                 verdict: (if ($bg | length) > 0 then "BLOCK" else ($score | verdict) end),
                 blocking_gates: $bg} end),
@@ -361,7 +362,8 @@ fi
 mkdir -p "$OUTPUT_DIR" || die "no se puede crear $OUTPUT_DIR"
 # PID + RANDOM: two runs in the same second must not overwrite each other.
 OUTPUT_FILE="$OUTPUT_DIR/$(date +%Y%m%d-%H%M%S)-${DETECTED_LANG}-$$-${RANDOM}.json"
-FILES_COUNT=$(find "$TARGET" -type f -not -path "*/.git/*" -not -path "*/node_modules/*" 2>/dev/null | wc -l | tr -d ' ')
+# NUL-separated: a newline inside a filename must not count as a second file.
+FILES_COUNT=$(find "$TARGET" -type f -not -path "*/.git/*" -not -path "*/node_modules/*" -print0 2>/dev/null | tr -cd '\0' | wc -c | tr -d ' ')
 
 jq -n \
   --arg ts "$(date -u +"%Y-%m-%dT%H:%M:%SZ")" \
@@ -380,7 +382,7 @@ COVERAGE=$(jq -r '.meta.coverage' "$OUTPUT_FILE")
 echo ""
 jq -r '.meta.tool_chain[] | select(.status != "ok") | "AVISO \(.layer)/\(.tool): \(.status) — \(.detail)"' "$OUTPUT_FILE" >&2
 if [[ "$VERDICT" == "UNVERIFIED" ]]; then
-  echo "Veredicto: UNVERIFIED — ninguna capa de análisis pudo ejecutarse; el código NO está verificado."
+  echo "Veredicto: UNVERIFIED — ninguna capa de análisis pudo ejecutarse o no había ficheros que analizar; el código NO está verificado."
 else
   jq -r '.score | "Score: \(.total)/100 (\(.grade)) — \(.verdict)" +
     (if (.blocking_gates | length) > 0 then " [gates bloqueantes: \(.blocking_gates | join(", "))]" else "" end)' "$OUTPUT_FILE"

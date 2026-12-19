@@ -82,7 +82,8 @@ fi
 # ── Run normalizer ───────────────────────────────────────────────────────────
 RESULT=""
 if [[ -f "$NORMALIZE_PY" ]] && command -v python3 &>/dev/null; then
-  RESULT=$(python3 "$NORMALIZE_PY" --text "$TEXT" --json 2>/dev/null) || RESULT=""
+  # --text=VALOR: un texto que empiece por «-» no puede pasar por opción.
+  RESULT=$(python3 "$NORMALIZE_PY" --text="$TEXT" --json 2>/dev/null) || RESULT=""
 fi
 
 if [[ -z "$RESULT" ]]; then
@@ -97,8 +98,9 @@ if command -v jq &>/dev/null; then
   SCORE=$(printf '%s' "$RESULT" | jq -r '.homoglyph_score // 0' 2>/dev/null)
   BIDI=$(printf '%s' "$RESULT"  | jq -r '.bidi_present // false' 2>/dev/null)
 elif command -v python3 &>/dev/null; then
-  SCORE=$(python3 -c "import json,sys; d=json.loads('''$RESULT'''); print(d.get('homoglyph_score',0))" 2>/dev/null || echo 0)
-  BIDI=$(python3  -c "import json,sys; d=json.loads('''$RESULT'''); print('true' if d.get('bidi_present') else 'false')" 2>/dev/null || echo false)
+  # El JSON del normalizador llega por stdin a un programa constante.
+  SCORE=$(python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(d.get("homoglyph_score",0))' <<< "$RESULT" 2>/dev/null || echo 0)
+  BIDI=$(python3  -I -c 'import json,sys; d=json.load(sys.stdin); print("true" if d.get("bidi_present") else "false")' <<< "$RESULT" 2>/dev/null || echo false)
 fi
 
 # ── Telemetry writer ─────────────────────────────────────────────────────────
@@ -107,21 +109,28 @@ _write_telemetry() {
   local ts
   ts=$(date -Iseconds 2>/dev/null || date)
   mkdir -p "$(dirname "$TELEMETRY_LOG")" 2>/dev/null || true
-  python3 -c "
+  # Programa constante (heredoc literal); los valores llegan solo por argv (clase L2).
+  python3 -I - "$ts" "$decision" "$reason" "$SCORE" "$BIDI" "$MODE" "$REDTEAM_MODE" \
+    >> "$WORKSPACE_DIR/$TELEMETRY_LOG" 2>/dev/null <<'PY' || true
 import json, sys
+ts, decision, reason, score, bidi, mode, redteam = sys.argv[1:8]
+try:
+    score_val = int(score)
+except ValueError:
+    score_val = float(score)
 entry = {
-  'ts': '$ts',
-  'layer': 'A',
-  'hook': 'context-sanitize-input',
-  'decision': '$decision',
-  'evidence': '$reason',
-  'score': $SCORE,
-  'bidi': '$BIDI',
-  'mode': '$MODE',
-  'redteam': '$REDTEAM_MODE',
+  "ts": ts,
+  "layer": "A",
+  "hook": "context-sanitize-input",
+  "decision": decision,
+  "evidence": reason,
+  "score": score_val,
+  "bidi": bidi,
+  "mode": mode,
+  "redteam": redteam,
 }
 print(json.dumps(entry))
-" >> "$WORKSPACE_DIR/$TELEMETRY_LOG" 2>/dev/null || true
+PY
 }
 
 # ── Decision logic ───────────────────────────────────────────────────────────

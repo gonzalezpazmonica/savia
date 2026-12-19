@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # lint-regexp-dinamico.sh — Lección L12 (ReDoS y coste superlineal en guards).
 #
-# Prohibido `new RegExp(` / `RegExp(` con entrada no escapada. Lista cada
+# Prohibido `new RegExp(` / `RegExp(` (también `globalThis.RegExp(`,
+# `window.RegExp(`…) con entrada no escapada. Lista cada
 # llamada cuyo primer argumento no es:
 #   - un literal de cadena ('..', "..", `..` sin ${}, String.raw`..` sin ${}),
 #   - un literal regex (/../),
@@ -32,7 +33,7 @@ while [[ $# -gt 0 ]]; do
     --root) ROOT="${2:-}"; shift 2 ;;
     --baseline) BASELINE="${2:-}"; shift 2 ;;
     --print-baseline) PRINT_BASELINE=true; shift ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "lint-regexp-dinamico: argumento desconocido: $1" >&2; exit 2 ;;
   esac
 done
@@ -56,7 +57,8 @@ ESCAPE_FNS = {"escapeRegExp", "escapeRegex", "escapeRegexp", "escapeRE",
 EXTS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 SKIP_DIRS = {"node_modules", "dist", "test", "tests", "__tests__"}
 TEST_FILE = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
-CALL = re.compile(r"(?<![\w$.])(?:new\s+)?RegExp\s*\(")
+# globalThis./window./self./global. delante de RegExp es el mismo constructor.
+CALL = re.compile(r"(?<![\w$.])(?:new\s+)?(?:(?:globalThis|window|self|global)\s*\.\s*)?RegExp\s*\(")
 
 
 def in_scope(rel):

@@ -6,6 +6,7 @@ description: >
   detecta infraestructura existente, crea recursos al MENOR COSTE posible, y
   propone escalados que REQUIEREN aprobación humana. Soporta Azure, AWS, GCP,
   Terraform y otras herramientas IaC.
+  Usar cuando el architect pide recursos de infraestructura.
 tools:
   read: true
   write: true

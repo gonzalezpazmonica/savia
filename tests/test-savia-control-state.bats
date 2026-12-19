@@ -157,7 +157,10 @@ EOF
 @test "AC-14: la marca se resuelve desde el script, no desde el cwd (repo ajeno recién creado)" {
   sc revoke --reason x
   rm -f "$SAVIA_CONTROL_DIR/state.json" "$SAVIA_CONTROL_DIR/control.jsonl"
-  mkdir -p "$T/ajeno"; git init -q "$T/ajeno"
+  # El repo ajeno es un worktree enlazado: ahí --git-common-dir sale absoluto, como en el incidente 2026-12-01
+  # (desde un repo normal sale «.git» relativo y una marca resuelta desde el cwd coincidiría por azar).
+  git init -q -b main "$T/ajeno-base"; git -C "$T/ajeno-base" commit -q --allow-empty -m base
+  git -C "$T/ajeno-base" worktree add -q -b ajeno "$T/ajeno"
   cd "$T/ajeno"
   run sc check --executor a; [ "$status" -eq 6 ]
   run sc epoch; [ "${lines[0]}" = 1 ]

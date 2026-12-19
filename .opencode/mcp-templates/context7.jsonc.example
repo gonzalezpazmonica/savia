@@ -1,15 +1,20 @@
 // SPEC-141 · context7 MCP template
 // Upstash Context7 - docs vivas por version. Mata invencion de APIs antiguas.
+// Backend en la nube: la consulta sale a context7.com. Solo nombres publicos de
+// libreria y preguntas genericas (N1); nunca codigo, prompts ni datos N2+.
+// Version fijada (Enmienda A3 de SPEC-141); subirla es una decision revisada.
 {
   "mcp": {
     "context7": {
       "type": "local",
-      "command": ["npx", "-y", "@upstash/context7-mcp"],
+      "command": ["npx", "-y", "@upstash/context7-mcp@4.9.1"],
       "environment": {
         "CONTEXT7_API_KEY": "${env:CONTEXT7_API_KEY}"
       },
       "_savia_meta": {
         "scope": "read:docs",
+        "egress": ["context7.com"],
+        "data_class": "N1",
         "auth": "api_key",
         "rotation_days": 90,
         "trigger": "antes de invocar API cuya version no conoces con seguridad",

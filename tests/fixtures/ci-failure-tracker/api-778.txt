@@ -1,0 +1,41 @@
+2026-12-04T11:00:00.0000000Z ##[group]Set up job
+2026-12-04T11:00:00.0000001Z Current runner version: '2.330.0'
+2026-12-04T11:00:00.0000002Z ##[endgroup]
+2026-12-04T11:00:01.0000000Z ##[group]Run actions/checkout@v4
+2026-12-04T11:00:01.0000001Z with:
+2026-12-04T11:00:01.0000002Z   fetch-depth: 0
+2026-12-04T11:00:01.0000003Z ##[endgroup]
+2026-12-04T11:00:02.0000000Z ##[group]Fetching the repository
+2026-12-04T11:00:02.0000001Z  * [new branch]      agent/fail-closed-guard -> origin/agent/fail-closed-guard
+2026-12-04T11:00:02.0000002Z  * [new branch]      agent/fail-open-audit   -> origin/agent/fail-open-audit
+2026-12-04T11:00:02.0000003Z  * [new branch]      agent/error-budget      -> origin/agent/error-budget
+2026-12-04T11:00:02.0000004Z ##[endgroup]
+2026-12-04T11:00:03.0000000Z ##[group]Setting up auth
+2026-12-04T11:00:03.0000001Z Temporarily overriding HOME
+2026-12-04T11:00:03.0000002Z ##[endgroup]
+2026-12-04T11:00:04.0000000Z ##[group]Run bash scripts/quality-gate.sh
+2026-12-04T11:00:04.0000001Z bash scripts/quality-gate.sh
+2026-12-04T11:00:04.0000002Z shell: /usr/bin/bash -e {0}
+2026-12-04T11:00:04.0000003Z ##[endgroup]
+2026-12-04T11:00:05.0000000Z ✅ All 127 hooks have set -uo pipefail
+2026-12-04T11:00:05.0000001Z threshold 80 (fail-open disabled)
+2026-12-04T11:00:05.0000002Z grep: write error: Broken pipe
+2026-12-04T11:00:06.0000000Z ##[group]Run bash scripts/ci-extended-checks.sh
+2026-12-04T11:00:06.0000001Z bash scripts/ci-extended-checks.sh
+2026-12-04T11:00:06.0000002Z set -o pipefail
+2026-12-04T11:00:06.0000003Z shell: /usr/bin/bash -e {0}
+2026-12-04T11:00:06.0000004Z env:
+2026-12-04T11:00:06.0000005Z   BASELINE_MODE: strict
+2026-12-04T11:00:06.0000006Z ##[endgroup]
+2026-12-04T11:00:06.5000000Z ##[group]Installing helper tools
+2026-12-04T11:00:06.5000001Z helper tools ready
+2026-12-04T11:00:06.5000002Z ##[endgroup]
+2026-12-04T11:00:07.0000000Z ✅ All 127 hooks have set -uo pipefail
+2026-12-04T11:00:07.0000010Z ✅ No failures in lint
+2026-12-04T11:00:07.0000020Z running sub-checks under set -euo pipefail
+2026-12-04T11:00:07.0000001Z ❌ Contexto fijo (versioned): FAIL: versionado 3335 tokens > baseline 3334
+2026-12-04T11:00:07.0000002Z ❌ Contexto fijo total: FAIL: 9001 tokens > baseline 9000
+2026-12-04T11:00:08.0000000Z ##[error]Process completed with exit code 1.
+2026-12-04T11:00:09.0000000Z ##[group]Post job cleanup
+2026-12-04T11:00:09.0000001Z Cleaning up orphan processes
+2026-12-04T11:00:09.0000002Z ##[endgroup]

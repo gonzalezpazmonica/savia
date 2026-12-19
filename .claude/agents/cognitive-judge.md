@@ -1,6 +1,6 @@
 ---
 name: cognitive-judge
-description: Code Review Court judge — debuggability at 3AM, naming, complexity, logs
+description: Code Review Court judge — debuggability at 3AM, naming, complexity, logs. Use when the Code Review Court (court-orchestrator) is in session.
 model_tier: mid
 permission_level: L1
 tools: [Read, Glob, Grep]

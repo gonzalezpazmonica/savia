@@ -100,7 +100,7 @@ Add response fields:
     }
   ],
   "breadcrumb": ["Savia", "projects", "savia-web", "src"],
-  "absolute_path": "/home/monica/savia/projects/savia-web/src"
+  "absolute_path": "<repo>/projects/savia-web/src"
 }
 ```
 

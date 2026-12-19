@@ -76,16 +76,8 @@ EOF
 }
 
 @test "AC-10: sin timeout en PATH el bucle no lanza la tarea y sale con error" {
-    mkdir -p "$T/bin"
     # PATH con todo /usr/bin y /bin salvo timeout/gtimeout.
-    for d in /usr/local/bin /usr/bin /bin; do
-        [[ -d "$d" ]] || continue
-        for f in "$d"/*; do
-            b="${f##*/}"
-            [[ "$b" == timeout || "$b" == gtimeout ]] && continue
-            [[ -e "$T/bin/$b" ]] || ln -s "$f" "$T/bin/$b"
-        done
-    done
+    path_farm "$T/bin" 'timeout|gtimeout' /usr/local/bin /usr/bin /bin
     run env PATH="$T/bin" bash -c 'command -v timeout || command -v gtimeout'
     [[ "$status" -eq 1 ]]
     _tasks_with "$T/tasks-t.json" "tarea normal"
@@ -98,15 +90,7 @@ EOF
 }
 
 _path_without() {
-    mkdir -p "$T/bin-$1"
-    for d in /usr/local/bin /usr/bin /bin; do
-        [[ -d "$d" ]] || continue
-        for f in "$d"/*; do
-            b="${f##*/}"
-            [[ "$b" == "$1" ]] && continue
-            [[ -e "$T/bin-$1/$b" ]] || ln -s "$f" "$T/bin-$1/$b"
-        done
-    done
+    path_farm "$T/bin-$1" "$1" /usr/local/bin /usr/bin /bin
     echo "$T/bin-$1"
 }
 
@@ -134,4 +118,31 @@ _path_without() {
     hits="$(grep -nE "'[\$][{]?[a-z_]+[}]?'" "$LOOP" | grep -vE '(_log|_audit|_warn|_err|echo) ' || true)"
     echo "$hits"
     [[ -z "$hits" ]]
+}
+
+# ── Supervivientes de la auditoría de mutación 2b (O2, O7) ──────────────────
+# Ref: docs/evidence/mutacion/20261129-barridos-b-supervivientes.md
+
+@test "AC-10 (O2): un retorno de carro en la descripción queda como \\r literal en el audit log" {
+    _tasks_with "$T/tasks-cr.json" $'x\r[2026-01-01T00:00:00Z] TASK_DONE task_id=99 model=heavy'
+    _run_loop cr
+    log="$T/ws-cr/output/agent-runs/cr-audit.log"
+    grep -q 'TASK_START task_id=1 ' "$log"
+    # Ningún byte 0x0D: un visor de terminal no puede sobrescribir la línea.
+    [[ "$(LC_ALL=C tr -cd '\r' < "$log" | wc -c)" -eq 0 ]]
+    grep -qF 'x\r[2026-01-01T00:00:00Z] TASK_DONE task_id=99' "$log"
+}
+
+@test "AC-10 (O7): sin timeout pero con gtimeout (coreutils de Homebrew) la tarea corre con su time-box" {
+    p="$(_path_without timeout)"
+    printf '#!/usr/bin/env bash\necho "$1" > "%s"\nshift\nexec "$@"\n' "$T/gsecs" > "$p/gtimeout"
+    chmod +x "$p/gtimeout"
+    run env PATH="$p" bash -c 'command -v timeout'
+    [[ "$status" -eq 1 ]]
+    _tasks_with "$T/tasks-g.json" "tarea normal"
+    run env SAVIA_WORKSPACE_DIR="$T/ws-g" PATH="$p" AGENT_TASK_TIMEOUT_MINUTES=15 \
+        bash "$LOOP" --sprint-id g --tasks "$T/tasks-g.json" --max-tasks 1 --dry-run
+    [[ "$status" -eq 0 ]]
+    [[ "$output" == *"DRY-RUN: would execute task 1 'tarea normal'"* ]]
+    [[ "$(cat "$T/gsecs")" == 900 ]]
 }

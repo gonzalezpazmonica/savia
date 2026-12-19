@@ -5,15 +5,15 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=monica
-WorkingDirectory=/home/monica/claude
+User=savia
+WorkingDirectory=/home/savia/savia
 ExecStart=/usr/bin/python3 -m zeroclaw.host.saviaclaw_headless
 Restart=always
 RestartSec=10
 StandardOutput=journal
 StandardError=journal
 Environment=PYTHONUNBUFFERED=1
-Environment=PATH=/home/monica/.opencode/bin:/home/monica/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=/home/savia/.opencode/bin:/home/savia/.local/bin:/usr/local/bin:/usr/bin:/bin
 
 NoNewPrivileges=true
 PrivateTmp=true

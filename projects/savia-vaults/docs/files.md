@@ -191,7 +191,7 @@ $SAVIA_FILES_HOME/<cúpula>/          (0700; def. ~/.savia-vaults/files/)
   10 s) antes de devolver `LOCKED`.
 - El nombre visible nunca es una ruta: se rechazan `/`, `\`, `.`, `..`, caracteres
   de control, caracteres Unicode de formato (bidi como U+202E, zero-width como U+200B,
-  BOM U+FEFF), U+2028/U+2029 y nombres de más de 255 bytes. Así, `factura‮fdp.exe`
+  BOM U+FEFF), U+2028/U+2029 y nombres de más de 255 bytes. Así, `factura<U+202E>fdp.exe`
   no puede mostrarse como `factuaexe.pdf`.
 - El almacén resuelve symlinks antes de comprobar que no está dentro de git
   (SE-414; también `SAVIA_RAG_HOME`).

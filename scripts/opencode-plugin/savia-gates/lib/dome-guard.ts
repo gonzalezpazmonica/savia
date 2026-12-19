@@ -24,14 +24,27 @@
 // como cada herramienta y gana la más estricta.
 // Falsos positivos aceptados (preguntan sin tocar una cúpula): un programa desconocido con `.` o una variable
 // (`prettier --write .`), `rm -rf $X`, `mv a ..` y un literal entre comillas de un guion `-c`/`-e` que nombra
-// un ancestro de una cúpula o del registro.
+// un ancestro de una cúpula o del registro. Cualquier orden que mencione `dome-grant.sh` o `dome-grants` y no sea un
+// lector conocido (`cat`, `grep`, `ls`, `head`, `tail`, `wc`, `stat`, `du`, `diff`, `nl`; `git` con `log`, `diff`, `show`,
+// `status`, `blame`, `ls-files`, `ls-tree`, `grep`, `rev-parse`, `shortlog`, `cat-file`) ni un test (`bats`, `pytest`, `python -m unittest|pytest`) pregunta, aunque no lo
+// escriba ni lo ejecute (p. ej. `echo scripts/dome-grant.sh`); esos lectores y tests pasan. En una rama `agent/*` o en modo autónomo el `ask` pasa a `deny` (r1 P2-2).
 //
 // Límite conocido: es un guard léxico. Una ruta montada en tiempo de ejecución dentro de un guion
 // (`python3 -c "open('gall'+'inero/a','w')"`, variables calculadas) no se ve. La defensa en profundidad es el
 // sandbox del motor o el modo mediado de Savia Space (SE-434).
+//
+// Límite de la concesión diaria (decisión de la operadora, 2026-12-03, «Límite declarado»): el guard es léxico y la
+// concesión no es infalsificable. Un agente con el mismo usuario puede fabricar un fichero válido con formas que no
+// reconoce (una ruta troceada en `python3 -c`, una variable calculada o cualquier comodín, p. ej.
+// `cd ~/.sav* && cd dome-gr* && touch g.json`: no hay regla de comodín porque bloqueaba órdenes normales). Lo que protege de
+// verdad son las reglas deny de la operadora (`Edit(//**/.savia/dome-grants/**)`, `Write(//**/.savia/dome-grants/**)`,
+// `Bash(*/.savia/dome-grants*)`); el guard solo impide lo evidente. El entorno del proceso
+// también es raíz de confianza: `SAVIA_DOME_GRANTS_DIR=/ruta claude -p …` hace que el hook hijo acepte una concesión
+// fabricada fuera de `~/.savia`, donde las reglas deny no llegan (r1 P2-3). Impacto acotado: solo lectura de cúpulas N2, N3+
+// sigue en deny y la concesión caduca a medianoche.
 
 import {
-  chmodSync, closeSync, fstatSync, futimesSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync,
+  chmodSync, closeSync, fstatSync, futimesSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync,
   statSync, unlinkSync, writeSync, constants as fsc,
 } from "node:fs"
 import { execFileSync } from "node:child_process"
@@ -71,6 +84,54 @@ export const UNKNOWN_NOTICE =
 export const CLOUD_DENIED =
   "contenido N3 o superior no sale a la nube: esta cúpula no se lee con el motor. " +
   "Pide a la persona una tarea del carril local; el resultado lo ve ella y no vuelve a ti"
+export const GRANT_NOTICE =
+  "la concesión diaria de una cúpula no la crea el motor: la crea la persona con scripts/dome-grant.sh y confirmando este aviso"
+const GRANT_MENTIONS = ["dome-grant.sh", "dome-grants"]
+/** Subcomandos de git que solo leen (sin `-c`, que puede fijar un programa, ni `--output`, que escribe, ni `-O`/`--open-files-in-pager`, que ejecuta una orden).
+ * `--ext-diff`/`--textconv` dependen de la configuración, no de la orden, y se aceptan. */
+const GIT_READ = new Set(["log", "diff", "show", "status", "blame", "ls-files", "ls-tree", "grep", "rev-parse", "shortlog", "cat-file"])
+
+/**
+ * La orden que menciona `dome-grant.sh` o `dome-grants` solo lee o corre sus tests (r1 P2-2): lectores conocidos
+ * (`cat`, `grep`, `ls`…), `git log|diff|show|…` sin `-c` ni `--output`, y `bats`/`pytest`/`python -m unittest|pytest`
+ * cuando lo que mencionan es un fichero de prueba. Sin redirección de salida, sin asignaciones y con cada orden
+ * anidada (`$(…)`) también segura; cualquier otra cosa pregunta, aunque no escriba ni ejecute el guion (conservador).
+ */
+function grantMentionIsRead(cmds: Cmd[]): boolean {
+  const mention = (w: string) => GRANT_MENTIONS.some((m) => w.toLowerCase().includes(m))
+  return cmds.length > 0 && cmds.every((c) => {
+    if (c.control || c.assigns.length > 0 || outputs(c) || c.words.length === 0) return false
+    const args = c.words.map(literal)
+    if (args.some((a) => a === null)) {
+      // Una palabra dinámica (`~`, `$HOME`) solo vale en un lector conocido.
+      return READ_ONLY.has(baseName(args[0] ?? ""))
+    }
+    const w = args as string[]
+    const prog = baseName(w[0])
+    if (READ_ONLY.has(prog)) return true
+    if (prog === "git") {
+      let i = 1
+      while (i < w.length && w[i].startsWith("-")) {
+        if (w[i] !== "-C" || i + 1 >= w.length) return false
+        i += 2
+      }
+      // `-O<orden>` (también agrupado: `-nO`), `--open-files-in-pager=<orden>` y sus abreviaturas únicas (`--op…`) ejecutan
+      // la orden por la shell; `--output` y sus abreviaturas (`--ou…`) escriben (r1 P1-1, ronda 2).
+      return i < w.length && GIT_READ.has(w[i]) && !w.slice(i).some((a) => /^(--ou|--op|-[A-Za-z0-9]*O)/.test(a))
+    }
+    const testFile = (a: string) => !mention(a) || a.endsWith(".bats") || a.endsWith(".py")
+    if (prog === "bats" || prog === "pytest") return w.slice(1).every(testFile)
+    if (/^python[0-9.]*$/.test(prog)) return w[1] === "-m" && ["unittest", "pytest"].includes(w[2]) && w.slice(3).every(testFile)
+    return false
+  })
+}
+
+/** Aviso del fichero protegido que se toca: la concesión diaria tiene el suyo; el resto es el registro. */
+let protectedGrantsDir = ""
+function fileNotice(f: string): string {
+  return protectedGrantsDir !== "" && f === protectedGrantsDir ? GRANT_NOTICE : REGISTRY_NOTICE
+}
+
 export const REGISTRY_NOTICE =
   "el registro de cúpulas no lo cambia el motor: lo cambia la persona desde Savia Space o con savia-vaults dome create"
 export const PAYLOAD_NOTICE = "la llamada no se puede leer; no se sabe si toca una cúpula"
@@ -907,9 +968,11 @@ interface Dome {
   root: string
   level: number
 }
-type Registry = { domes: Dome[]; files: string[] } | { error: string }
+type Registry = { domes: Dome[]; files: string[]; default?: string } | { error: string }
 interface Ctx {
   cloud: boolean
+  /** SE-436 §5: el servidor de cúpulas está declarado local (`SAVIA_VAULTS_CLIENT=local`). */
+  serverLocal?: boolean
   attached: string[]
   granted: string[]
   /** SE-462 S1: cúpulas N2+ que las lecturas de la llamada tocan. */
@@ -1216,6 +1279,11 @@ function analyseBash(domes: Dome[], files: string[], project: string, ctx: Ctx, 
     throw e
   }
   const plain = unquoted(script)
+  // Una concesión baja un `ask` a `pass`: el guion y su directorio se mencionen como se mencionen, preguntan.
+  // Cualquier mención que no sea un lector o un test conocido pregunta, aunque no escriba ni ejecute (conservador, r1 P2-2).
+  if ([command.toLowerCase(), plain.toLowerCase()].some((t) => GRANT_MENTIONS.some((m) => t.includes(m))) && !grantMentionIsRead(cmds)) {
+    return { decision: "ask", reason: GRANT_NOTICE }
+  }
   const lowerTokens = plain.toLowerCase().split(LOWER_SPLIT)
   const words = script.flatMap((c) => [...c.words, ...c.redirs.map((r) => r.target)]).map(litOrDollar)
   const pathlike = words.filter((w) => w.includes("/") && ![..."*?$"].some((ch) => w.includes(ch)))
@@ -1250,7 +1318,10 @@ function analyseBash(domes: Dome[], files: string[], project: string, ctx: Ctx, 
     markReads(ctx, readHit)
     return { decision: "ask", reason: writes(cmds) ? WRITE_NOTICE : UNKNOWN_NOTICE }
   }
-  if (!readsOnly && files.some((f) => direct({ root: f }))) return { decision: "ask", reason: REGISTRY_NOTICE }
+  // Leer o listar el directorio de concesiones (`ls ~/.savia/dome-grants/`) no lo modifica: pasa (r1 P2-2).
+  const grantRead = grantMentionIsRead(cmds)
+  const fileHit = readsOnly ? undefined : files.find((f) => direct({ root: f }) && !(grantRead && f === protectedGrantsDir))
+  if (fileHit !== undefined) return { decision: "ask", reason: fileNotice(fileHit) }
   const touched = [...directHit]
   for (const d of domes) {
     if (!touched.some((t) => t.id === d.id) && traversalReaches(cmds, base, d.root)) touched.push(d)
@@ -1312,10 +1383,117 @@ function decideUnknown(registry: Registry, project: string, input: Record<string
   const paths = pathValues(input)
   if (paths.length === 0) return { decision: "pass", reason: "" }
   if ("error" in registry) return { decision: "ask", reason: `registro de cúpulas ilegible (${registry.error}): ${WRITE_NOTICE}` }
-  if (registry.domes.length === 0) return { decision: "pass", reason: "" }
+  // Sin cúpulas solo queda la comprobación de `files` (registro y directorio de concesiones), como en Write (r9).
   if (paths.some((p) => registry.domes.some((d) => touches(d.root, project, p, true)))) return { decision: "ask", reason: UNKNOWN_TOOL_NOTICE }
-  if (paths.some((p) => registry.files.some((f) => touches(f, project, p, true)))) return { decision: "ask", reason: REGISTRY_NOTICE }
+  const fileHit = registry.files.find((f) => paths.some((p) => touches(f, project, p, true)))
+  if (fileHit !== undefined) return { decision: "ask", reason: fileNotice(fileHit) }
   return { decision: "pass", reason: "" }
+}
+
+// ── Tools MCP de SaviaVaults (SE-436 §5) ─────────────────────────────────────
+// «La regla vale igual para las lecturas por las tools MCP `vault_*`»: N3+ con proveedor de nube → deny. Nombres de
+// Claude Code (`mcp__savia-vaults__vault_read`) y de OpenCode (`savia-vaults_vault_read`). La N2 por MCP no cambia
+// aquí (pregunta con recibo: pendiente de decisión). `vault_rag` con «*» la resuelve el servidor, que con un cliente
+// de nube excluye N3+ (`SAVIA_VAULTS_CLIENT`, projects/savia-vaults/src/security/egress.ts). Gemelo: dome_guard.py.
+const VAULTS_TOOL = /^(?:mcp__)?savia[-_]vaults(?:__|_)(vault_[a-z0-9_]+)$/
+// No devuelven contenido de notas: escrituras (las gobierna el permiso del servidor) y metadatos.
+const VAULTS_NO_CONTENT = new Set(["vault_write", "vault_index", "vault_rag_sync", "vault_domes", "vault_rag_status"])
+const VAULTS_DOME_KEYS = new Set(["vault", "dome", "domes"])
+// Lecturas que, sin `vault`, leen la cúpula por defecto. Una tool `vault_*` que no esté aquí sin cúpula nombrada
+// cuenta como todas.
+const VAULTS_DEFAULT_READS = new Set(["vault_read", "vault_search", "vault_list", "vault_stats", "vault_diff", "vault_log",
+  "vault_tags", "vault_introspect", "vault_graph", "vault_query", "vault_health", "vault_wikilink_health"])
+
+function vaultsTool(permission: string): string | null {
+  const m = VAULTS_TOOL.exec(permission)
+  return m ? m[1] : null
+}
+
+/** Valores bajo las claves `vault`, `dome` o `domes`, también anidados (hasta 8 niveles). */
+function domeValues(value: unknown, depth = 0): unknown[] {
+  const out: unknown[] = []
+  if (depth > 8) return out
+  if (Array.isArray(value)) {
+    for (const v of value) out.push(...domeValues(v, depth + 1))
+  } else if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (VAULTS_DOME_KEYS.has(k)) out.push(v)
+      else if (v && typeof v === "object") out.push(...domeValues(v, depth + 1))
+    }
+  }
+  return out
+}
+
+const isStrList = (v: unknown): v is string[] => Array.isArray(v) && v.every(isStr)
+
+/** Cúpulas que lee la llamada. `null` = «*» de `vault_rag` (lo resuelve el servidor). Lo que no se entiende cuenta
+ * como todas las cúpulas (falla cerrado). */
+function vaultsTargets(registry: { domes: Dome[]; default?: string }, tool: string, rawInput: unknown): Dome[] | null {
+  const domes = registry.domes
+  if (!rawInput || typeof rawInput !== "object" || Array.isArray(rawInput)) return domes
+  const input = rawInput as Record<string, unknown>
+  const byId = new Map(domes.map((d) => [d.id, d] as [string, Dome]))
+  const pick = (names: string[]) => names.filter((n) => byId.has(n)).map((n) => byId.get(n) as Dome)
+  if (tool === "vault_rag") {
+    const v = input.domes
+    if (v === undefined || v === null || v === "*") return null
+    return isStrList(v) ? pick(v) : domes
+  }
+  const values = domeValues(input)
+  if (values.length === 0) {
+    const def = registry.default
+    return VAULTS_DEFAULT_READS.has(tool) && def !== undefined && byId.has(def) ? [byId.get(def) as Dome] : domes
+  }
+  const out: Dome[] = []
+  for (const v of values) {
+    const names = isStr(v) ? [v] : v
+    if (!isStrList(names)) return domes
+    out.push(...pick(names))
+  }
+  return out
+}
+
+function decideVaults(registry: Registry, tool: string, rawInput: unknown, ctx: Ctx): DomeVerdict {
+  if ("error" in registry) return { decision: "ask", reason: `registro de cúpulas ilegible (${registry.error}): ${WRITE_NOTICE}` }
+  if (registry.domes.length === 0 || !ctx.cloud) return { decision: "pass", reason: "" }
+  const targets = vaultsTargets(registry, tool, rawInput)
+  if (targets === null) {
+    // El servidor actual nunca incluye N3+ en «*», pero el guard no ve qué versión corre: con el servidor declarado
+    // local y una N3+ en el registro, deniega por si acaso (defensa en profundidad), sin afirmar lo que no sabe.
+    if (ctx.serverLocal) {
+      for (const d of registry.domes) {
+        if (d.level >= 3) {
+          return {
+            decision: "deny",
+            reason: `el servidor de cúpulas está declarado local (SAVIA_VAULTS_CLIENT=local) y la sesión es de nube: ` +
+              `con «*» el guard no puede comprobar qué cúpulas lee el servidor, y la cúpula «${d.id}» es ` +
+              `${levelName(d.level)}. Nombra las cúpulas que quieres leer`,
+          }
+        }
+      }
+    }
+    return { decision: "pass", reason: "" }
+  }
+  for (const d of targets) {
+    if (d.level >= 3) return { decision: "deny", reason: `la cúpula «${d.id}» es ${levelName(d.level)}: ${CLOUD_DENIED}` }
+  }
+  return { decision: "pass", reason: "" }
+}
+
+/** La orden menciona el guion de concesión o su directorio y no solo lo lee (gemela de `grant_mention_blocked`, Python).
+ *  Una orden que no se puede analizar y lo menciona, pregunta. */
+function grantMentionBlocked(command: string): boolean {
+  let script: Cmd[]
+  let cmds: Cmd[]
+  try {
+    script = parseShell(command)
+    cmds = flatten(script)
+  } catch (e) {
+    if (e instanceof ShellParseError) return GRANT_MENTIONS.some((m) => command.toLowerCase().includes(m))
+    throw e
+  }
+  const plain = unquoted(script)
+  return [command.toLowerCase(), plain.toLowerCase()].some((t) => GRANT_MENTIONS.some((m) => t.includes(m))) && !grantMentionIsRead(cmds)
 }
 
 /** `cwdKnown`: el directorio de la llamada se conoce (en Claude Code, el `cwd` del payload es texto). */
@@ -1331,19 +1509,30 @@ function decide(registry: Registry, project: string, tool: string, rawInput: unk
 function decideTool(registry: Registry, project: string, tool: string, rawInput: unknown, ctx: Ctx, cwdKnown: boolean): DomeVerdict {
   const input = rawInput && typeof rawInput === "object" && !Array.isArray(rawInput) ? (rawInput as Record<string, unknown>) : {}
   const permission = toolPermission(tool)
+  const vaults = vaultsTool(permission)
+  if (vaults !== null && !VAULTS_NO_CONTENT.has(vaults)) return decideVaults(registry, vaults, rawInput, ctx)
   if (!(permission === "bash" || FILE_TOOLS.has(permission) || WRITE_TOOLS.has(permission))) return decideUnknown(registry, project, input)
   if ("error" in registry) return { decision: "ask", reason: `registro de cúpulas ilegible (${registry.error}): ${WRITE_NOTICE}` }
   const { domes, files } = registry
-  if (domes.length === 0) return { decision: "pass", reason: "" }
+  if (domes.length === 0) {
+    // Sin cúpulas no hay nada que proteger, salvo la concesión: una orden que ejecute o escriba el guion dejaría
+    // una concesión que valdría cuando se registre la cúpula (r7).
+    if (permission === "bash" && isStr(input.command) && grantMentionBlocked(input.command)) return { decision: "ask", reason: GRANT_NOTICE }
+    // Las herramientas de fichero siguen la rama de escritura: sin cúpulas solo queda la comprobación de `files`
+    // (registro y directorio de concesiones), la misma que con cúpulas (r8).
+    if (!WRITE_TOOLS.has(permission)) return { decision: "pass", reason: "" }
+  }
   if (WRITE_TOOLS.has(permission)) {
     const paths = WRITE_PATH_KEYS.map((k) => input[k]).filter(isStr)
     for (const k of ["patchText", "patch"]) {
       const v = input[k]
       if (isStr(v)) paths.push(...patchPathsOf(v))
     }
-    if (paths.length === 0) return { decision: "ask", reason: `no se sabe qué ruta escribe el motor: ${WRITE_NOTICE}` }
+    // Sin cúpulas, una escritura sin ruta legible no toca nada que proteger (la rama de abajo la preguntaría).
+    if (paths.length === 0 && domes.length > 0) return { decision: "ask", reason: `no se sabe qué ruta escribe el motor: ${WRITE_NOTICE}` }
     if (paths.some((p) => domes.some((d) => touches(d.root, project, p, false)))) return { decision: "ask", reason: WRITE_NOTICE }
-    if (paths.some((p) => files.some((f) => touches(f, project, p, false)))) return { decision: "ask", reason: REGISTRY_NOTICE }
+    const fileHit = files.find((f) => paths.some((p) => touches(f, project, p, false)))
+    if (fileHit !== undefined) return { decision: "ask", reason: fileNotice(fileHit) }
     return { decision: "pass", reason: "" }
   }
   if (permission === "bash") return decideBash(domes, files, project, ctx, rawInput, cwdKnown)
@@ -1386,7 +1575,7 @@ function dirName(p: string): string {
   return head || "."
 }
 
-function readRegistryFile(file: string): Dome[] {
+function readRegistryFile(file: string, meta?: { default?: string }): Dome[] {
   let raw: string
   try {
     if (!statSync(file).isFile()) throw new Error(`${file}: no es un fichero`)
@@ -1418,6 +1607,7 @@ function readRegistryFile(file: string): Dome[] {
     if (level === null) throw new Error(`${file}: nivel «${conf}» de «${id}» no válido`)
     out.push({ id, root: join(folder, e.path), level })
   }
+  if (meta && isStr(data.defaultDome) && data.defaultDome) meta.default = data.defaultDome
   return out
 }
 
@@ -1445,12 +1635,13 @@ function registryEntryExists(file: string): boolean {
 function loadRegistry(file: string, required: boolean): Registry {
   const base = baseRegistryPath(file)
   let merged: Dome[] = []
+  const meta: { default?: string } = {}
   let found = false
   try {
     for (const f of [base, localRegistryPath(base)]) {
       if (!registryEntryExists(f)) continue
       found = true
-      for (const d of readRegistryFile(f)) merged = [...merged.filter((m) => m.id !== d.id), d]
+      for (const d of readRegistryFile(f, meta)) merged = [...merged.filter((m) => m.id !== d.id), d]
     }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) }
@@ -1458,13 +1649,111 @@ function loadRegistry(file: string, required: boolean): Registry {
   if (!found && required) return { error: `${base}: no existe` }
   // Orden fijo por id: decide qué cúpula nombra el aviso cuando la orden toca varias.
   // `files`: el registro base y el local, que el motor no puede escribir (si los vaciara, el guard dejaría de proteger).
-  return { domes: merged.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), files: [base, localRegistryPath(base)] }
+  // `default`: la cúpula por defecto de SaviaVaults (la del local gana, como en el servidor); la usan las tools
+  // MCP `vault_*` que no nombran cúpula.
+  const out: Registry = { domes: merged.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)), files: [base, localRegistryPath(base)] }
+  if (meta.default !== undefined) out.default = meta.default
+  return out
 }
 
 function sessionContext(raw: unknown): Ctx {
   const o = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as DomeContext) : {}
   const ids = (v: unknown) => (Array.isArray(v) ? v.filter(isStr) : [])
   return { cloud: o.cloud !== false, attached: ids(o.attached), granted: ids(o.granted) }
+}
+
+
+// ── Concesión diaria de cúpula (SE-436 S5b, enmienda 2026-12-03) ─────────────
+// Gemelo de `active_grants` de lib/dome_guard.py: misma validación, mismo formato, mismo directorio. Una
+// concesión es un fichero local `<dir>/<cúpula>.json` que solo crea `scripts/dome-grant.sh`; vale solo para
+// leer una cúpula N2 (caduca como mucho a las 16 h y nunca pasada la medianoche local). Cualquier duda la ignora.
+
+const GRANTS_DIR_ENV = "SAVIA_DOME_GRANTS_DIR" // solo pruebas: redirige el directorio de concesiones
+const GRANT_NOW_ENV = "SAVIA_DOME_GRANT_NOW" // solo pruebas: fija el reloj (YYYY-MM-DDTHH:MM:SS, hora local)
+const GRANT_MAX_SECONDS = 16 * 3600
+const GRANT_MAX_BYTES = 4096
+const GRANT_FIELDS = ["cupula", "nivel", "emitida", "caduca", "emisor"]
+const GRANT_ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/
+const GRANT_TIME_RE = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})$/
+
+export function grantsDir(env: Record<string, string | undefined>): string {
+  return env[GRANTS_DIR_ENV] || pathJoin(homedir(), ".savia", "dome-grants")
+}
+
+/** Segundos desde la época de `YYYY-MM-DDTHH:MM:SS` en hora local; `null` si no es una fecha real. */
+function grantTime(text: unknown): number | null {
+  const m = isStr(text) ? GRANT_TIME_RE.exec(text) : null
+  if (!m) return null
+  const [y, mo, d, h, mi, sec] = m.slice(1).map(Number)
+  if (y < 1970) return null
+  const date = new Date(y, mo - 1, d, h, mi, sec)
+  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d || date.getHours() !== h ||
+      date.getMinutes() !== mi || date.getSeconds() !== sec) return null
+  return date.getTime() / 1000
+}
+
+export function grantNow(env: Record<string, string | undefined>): number | null {
+  return env[GRANT_NOW_ENV] !== undefined && env[GRANTS_DIR_ENV] ? grantTime(env[GRANT_NOW_ENV]) : Date.now() / 1000
+}
+
+function grantDirOk(path: string, uid: number): boolean {
+  try {
+    const st = lstatSync(path)
+    return st.isDirectory() && st.uid === uid && (st.mode & 0o022) === 0
+  } catch {
+    return false
+  }
+}
+
+function readGrant(path: string, uid: number): unknown {
+  let fd: number
+  try {
+    fd = openSync(path, fsc.O_RDONLY | fsc.O_NOFOLLOW | fsc.O_NONBLOCK)
+  } catch {
+    return null
+  }
+  try {
+    const st = fstatSync(fd)
+    if (!st.isFile() || st.uid !== uid || (st.mode & 0o022) !== 0 || st.size > GRANT_MAX_BYTES) return null
+    const buf = Buffer.alloc(GRANT_MAX_BYTES + 1)
+    const n = readSync(fd, buf, 0, buf.length, 0)
+    if (n > GRANT_MAX_BYTES) return null
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buf.subarray(0, n)))
+  } catch {
+    return null
+  } finally {
+    closeSync(fd)
+  }
+}
+
+function grantValid(id: string, g: unknown, now: number): boolean {
+  if (!g || typeof g !== "object" || Array.isArray(g)) return false
+  const o = g as Record<string, unknown>
+  const keys = Object.keys(o)
+  if (keys.length !== GRANT_FIELDS.length || !GRANT_FIELDS.every((k) => keys.includes(k)) || !keys.every((k) => isStr(o[k]))) return false
+  const [cupula, nivel, emitida, caduca, emisor] = GRANT_FIELDS.map((k) => o[k] as string)
+  if (cupula !== id || nivel !== "N2" || emisor.replace(/^[ \t\n\r\x0b\x0c]+|[ \t\n\r\x0b\x0c]+$/g, "") === "") return false
+  const e = grantTime(emitida)
+  const c = grantTime(caduca)
+  if (e === null || c === null || emitida.slice(0, 10) !== caduca.slice(0, 10)) return false
+  return e <= now && now < c && c - e <= GRANT_MAX_SECONDS
+}
+
+/** Ids de las cúpulas N2 con una concesión vigente y de fiar. Cualquier fallo: ninguna. */
+export function activeGrants(domes: Dome[], env: Record<string, string | undefined>): string[] {
+  const now = grantNow(env)
+  if (now === null) return []
+  const dir = grantsDir(env)
+  const uid = process.getuid?.() ?? -1
+  const out: string[] = []
+  let dirOk: boolean | null = null
+  for (const d of domes) {
+    if (d.level !== 2 || !GRANT_ID_RE.test(d.id)) continue
+    dirOk ??= grantDirOk(dir, uid)
+    if (!dirOk) return []
+    if (grantValid(d.id, readGrant(pathJoin(dir, d.id + ".json"), uid), now)) out.push(d.id)
+  }
+  return out
 }
 
 
@@ -1549,7 +1838,20 @@ export function decideDome(req: DomeRequest): DomeVerdict {
   const env = req.env.SAVIA_SPACE_DOMES_FILE ?? ""
   const file = env || join(req.root, "projects/savia-vaults/savia-vaults.domes.json")
   const ctx = sessionContext(req.context)
-  const verdict = decide(loadRegistry(file, env !== ""), req.project, req.tool, req.input, ctx, req.cwdKnown ?? true)
+  ctx.serverLocal = req.env.SAVIA_VAULTS_CLIENT === "local"
+  const loaded = loadRegistry(file, env !== "")
+  // La concesión baja un `ask` a `pass`: su directorio se protege como el registro.
+  protectedGrantsDir = grantsDir(req.env)
+  const registry: Registry = "error" in loaded ? loaded : { ...loaded, files: [...loaded.files, protectedGrantsDir] }
+  if (!("error" in registry)) {
+    try {
+      ctx.granted = [...ctx.granted, ...activeGrants(registry.domes, req.env)]
+    } catch {
+      /* sin concesión se decide como antes (falla cerrado) */
+    }
+  }
+  const verdict = decide(registry, req.project, req.tool, req.input, ctx, req.cwdKnown ?? true)
+  if (verdict.reason === GRANT_NOTICE && verdict.decision === "ask" && autonomousRun(req.env, req.project)) return { decision: "deny", reason: GRANT_NOTICE }
   if (verdict.decision === "deny" || !ctx.marks || ctx.marks.length === 0) return verdict
   // SE-462 S1: lectura N2+ permitida o preguntada → constancia en la sesión. Sin constancia posible, falla cerrado.
   const valid = validSession(req.sessionId)

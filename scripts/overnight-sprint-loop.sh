@@ -25,8 +25,8 @@ AGENT_RUNS_DIR="$WORKSPACE_DIR/output/agent-runs"
 STATE_SCRIPT="$SCRIPT_DIR/overnight-sprint-state.sh"
 
 # ── Defaults ─────────────────────────────────────────────────────────────────
-MAX_CONSECUTIVE_FAILURES="${AGENT_MAX_CONSECUTIVE_FAILURES:-3}"
-TASK_TIMEOUT_MIN="${AGENT_TASK_TIMEOUT_MINUTES:-15}"
+MAX_CONSECUTIVE_FAILURES="${AGENT_MAX_CONSECUTIVE_FAILURES-3}"  # set-but-empty → rejected, not defaulted
+TASK_TIMEOUT_MIN="${AGENT_TASK_TIMEOUT_MINUTES-15}"
 MAX_TASKS=10
 DRY_RUN=0
 SPRINT_ID=""
@@ -46,6 +46,28 @@ _err()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 _warn() { printf 'WARN:  %s\n' "$*" >&2; }
 
 _jq_available() { command -v jq &>/dev/null; }
+
+# Enteros: scripts/lib/uint.sh (L1, una sola biblioteca). Se carga desde el directorio de
+# este script; sin ella no hay validación y el bucle para (fail-closed). Cada límite se valida
+# con regex y tope ANTES de cualquier aritmética (review-1673 P2-2); el mínimo se comprueba
+# después, ya con el valor validado.
+_UINT_LIB="${SCRIPT_DIR}/lib/uint.sh"
+# shellcheck source=lib/uint.sh
+source "$_UINT_LIB" 2>/dev/null || _err "no se puede cargar $_UINT_LIB (validación de enteros, L1)"
+
+_check_min() { # _check_min <name> <value> <min>: valida ambos con la biblioteca antes de comparar (r2 P1-2)
+  require_uint "$1" "$2" 999999 1
+  require_uint "$1" "$3" 999999 1
+  (( $2 >= $3 )) || _err "$1 inválido: se espera un entero decimal >= $3 (review-1673 P2-2)"
+}
+
+_validate_limits() {
+  require_uint AGENT_TASK_TIMEOUT_MINUTES "$TASK_TIMEOUT_MIN" 1440 1
+  _check_min AGENT_TASK_TIMEOUT_MINUTES "$TASK_TIMEOUT_MIN" 1
+  require_uint AGENT_MAX_CONSECUTIVE_FAILURES "$MAX_CONSECUTIVE_FAILURES" 1000 1
+  _check_min AGENT_MAX_CONSECUTIVE_FAILURES "$MAX_CONSECUTIVE_FAILURES" 1
+  require_uint --max-tasks "$MAX_TASKS" 100000 1
+}
 
 # Resolve timeout(1): GNU coreutils name, or gtimeout (Homebrew coreutils).
 _timeout_bin() { command -v timeout 2>/dev/null || command -v gtimeout 2>/dev/null; }
@@ -252,6 +274,8 @@ parse_args() {
 run_loop() {
   local sprint_id="$SPRINT_ID"
   local audit_file="$AGENT_RUNS_DIR/${sprint_id}-audit.log"
+  # Limits first: nothing below may evaluate them before they are validated.
+  _validate_limits
   # Fail closed: without timeout(1) a task would run with no time-box (SE-498 AC-10).
   local timeout_bin
   timeout_bin="$(_timeout_bin)" \

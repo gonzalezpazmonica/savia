@@ -180,21 +180,45 @@ print(' '.join(scores))
 fi
 
 # Entero o decimal (el umbral adaptativo puede no ser entero). Solo un número
-# validado llega a interpolarse en el Python de abajo.
+# validado llega al Python de abajo, y lo hace por argv.
 if ! [[ "$THRESHOLD" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
   echo "  Umbral no numérico: '$THRESHOLD' (fallo cerrado del aviso)"
   AUDIT_OK=false
   THRESHOLD=0
 fi
 
-# Filter failed tests against the threshold
-FAILED=$(echo "$AUDIT" | python3 -c "
+# L2: el umbral viaja por argv a un programa constante; nunca se interpola.
+# Filtro y listado comparten programa. Una puntuación que no es número (texto,
+# null, booleano) no se puede comparar: sale con 3 y cuenta como «sin medir» (L10),
+# nunca como aprobada.
+# Uso: printf '%s' "$AUDIT" | score_filter <umbral> count|list
+score_filter() {
+  python3 -c '
 import json, sys
-threshold = $THRESHOLD
+limit = float(sys.argv[1])
+mode = sys.argv[2]
 data = json.load(sys.stdin)
-failed = [r for r in data.get('results', []) if r.get('total', 0) < threshold]
-print(len(failed))
-" 2>/dev/null || echo "0")
+failed = []
+for r in data.get("results", []):
+    t = r.get("total", 0)
+    if isinstance(t, bool) or not isinstance(t, (int, float)) or t != t:
+        sys.exit(3)
+    if t < limit:
+        failed.append(r)
+if mode == "count":
+    print(len(failed))
+else:
+    for r in failed:
+        print("    %s: %s/100 (threshold %s)" % (r.get("file"), r.get("total", 0), sys.argv[1]))
+' "$@"
+}
+
+# Filter failed tests against the threshold
+if ! FAILED=$(printf '%s' "$AUDIT" | score_filter "$THRESHOLD" count 2>/dev/null) \
+   || ! [[ "$FAILED" =~ ^[0-9]+$ ]]; then
+  AUDIT_OK=false
+  FAILED=0
+fi
 
 echo "  Audited: $TOTAL files, $FAILED below threshold ($THRESHOLD)"
 if ! $AUDIT_OK; then
@@ -203,14 +227,7 @@ if ! $AUDIT_OK; then
 fi
 
 if [[ "$FAILED" -gt 0 ]]; then
-  echo "$AUDIT" | python3 -c "
-import json, sys
-threshold = $THRESHOLD
-data = json.load(sys.stdin)
-for r in data.get('results', []):
-    if r.get('total', 0) < threshold:
-        print('    %s: %s/100 (threshold %s)' % (r.get('file'), r.get('total', 0), threshold))
-" 2>/dev/null
+  printf '%s' "$AUDIT" | score_filter "$THRESHOLD" list 2>/dev/null
   PASS=false
 fi
 

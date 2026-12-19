@@ -83,8 +83,10 @@ Ver comandos por lenguaje en `references/language-commands.md`.
 
 ```bash
 semgrep --config .claude/skills/ast-quality-gate/references/semgrep-rules.yaml \
-        --json --no-git-ignore "$TARGET"
+        --metrics=off --json --no-git-ignore "$TARGET"
 ```
+
+`--metrics=off` obligatorio. Lo instala la persona: `pipx install semgrep==1.187.0` (fijada en `scripts/semgrep-check.sh`; sin él, capa `missing`, cobertura `partial` y aviso en readiness).
 
 ### Paso 4: Normalizar a JSON unificado
 

@@ -1,0 +1,2 @@
+{"type": "system", "subtype": "hook_started"}
+{"type": "result", "subtype": "success", "is_error": false, "terminal_reason": "completed", "total_cost_usd": 5.0, "usage": {"input_tokens": 10, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0, "output_tokens": 5}, "modelUsage": {"claude-opus-5-5": {"inputTokens": 10, "outputTokens": 5, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "costUSD": 5.0}}}

@@ -14,8 +14,9 @@
 #   python:   same + return-value-null
 #   typescript: same + return-value-null
 #
-# NO aplica mutaciones al repo real — opera sobre una copia aislada (git archive
-# o cp) en $TMPDIR.
+# NO aplica mutaciones al repo real — opera sobre una copia aislada (git ls-files
+# | tar, o cp) en $TMPDIR, convertida en un repo git propio (git init + commit,
+# sin hooks) para que las suites que llaman a git funcionen (lección L15).
 #
 # Usage:
 #   mutation-audit.sh --target scripts/X.sh --tests tests/test-X.bats
@@ -209,6 +210,36 @@ build_isolated_tree() {
     mkdir -p "$(dirname "$workdir/$target_rel")" && cp -a "$PROJECT_ROOT/$target_rel" "$workdir/$target_rel" 2>/dev/null || true
     mkdir -p "$(dirname "$workdir/$tests_rel")" && cp -a "$PROJECT_ROOT/$tests_rel" "$workdir/$tests_rel" 2>/dev/null || true
   fi
+  init_isolated_repo "$workdir"
+}
+
+# The isolated tree is its own git repo (lesson L15): suites that call git
+# (rev-parse, ls-files, grep) or reach the target's consumers through git see
+# a repo holding exactly the copied content. The real .git is never touched:
+# `git init --template=` creates a fresh one with no hooks, GIT_* variables
+# that could redirect git to the real repo are dropped, and the commit ignores
+# global hooks and signing. Fail-closed: if git exists but the repo cannot be
+# built, abort instead of running the suite against a half-made tree.
+GIT_REDIRECT_VARS=(GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
+  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE)
+
+init_isolated_repo() {
+  local tree="$1"
+  command -v git >/dev/null 2>&1 || return 0
+  (
+    unset "${GIT_REDIRECT_VARS[@]}"
+    local -a g=(git -C "$tree" -c core.hooksPath=/dev/null -c commit.gpgsign=false
+      -c user.name=mutation-audit -c user.email=mutation-audit@localhost)
+    git init -q --template= "$tree" &&
+      mkdir -p "$tree/.git/info" &&
+      printf '%s\n' '/.pristine-target' >> "$tree/.git/info/exclude" &&
+      "${g[@]}" add -A &&
+      "${g[@]}" add -f -- "$target_rel" "$tests_rel" &&
+      "${g[@]}" commit -q --allow-empty -m "mutation-audit: isolated tree"
+  ) >/dev/null 2>&1 || {
+    echo "ERROR: could not initialise the isolated git repo in $tree. Aborting (fail-closed)." >&2
+    return 3
+  }
 }
 
 # Rebase the runner command to point at the workdir copy of the test file.
@@ -222,7 +253,9 @@ clear_bytecode_cache() {
 }
 
 execute_real() {
-  build_isolated_tree "$WORKDIR"
+  build_isolated_tree "$WORKDIR" || return 3
+  # From here on git must resolve to the isolated repo, never the real one.
+  unset "${GIT_REDIRECT_VARS[@]}"
 
   local wtarget="$WORKDIR/$target_rel"
   local pristine="$WORKDIR/.pristine-target"

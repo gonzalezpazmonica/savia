@@ -239,3 +239,4 @@ school-savia/
 
 # Temporal de scripts/web-guidance-import.sh junto al destino; un SIGKILL antes del trap lo deja ahí.
 /references/.wg.*/
+config/merge-sprint-approval-policy.json

@@ -46,6 +46,16 @@ se508_setup() {
   BARE="$TMPD/remote.git"
   export SAVIA_MCP_GUARD_TEST=1 SAVIA_MCP_GUARD_TEST_REMOTE="file://$BARE" SAVIA_MCP_GUARD_TEST_TODAY=2026-11-10
   export SAVIA_MCP_GUARD_TEST_LOG="$TMPD/decisions.jsonl" CLAUDE_PROJECT_DIR="$WS"
+  # La lista de webs de la persona vive en ~/.savia/webfetch-allow-hosts: los tests nunca leen la real.
+  SE508_REAL_HOME="${SE508_REAL_HOME:-$HOME}"
+  mkdir -p "$TMPD/home"
+  export HOME="$TMPD/home"
+}
+
+# se508_person_hosts HOSTS → escribe la lista de webs de la persona de fixture
+se508_person_hosts() {
+  mkdir -p "$HOME/.savia"
+  printf '%s\n' "$1" > "$HOME/.savia/webfetch-allow-hosts"
 }
 
 se508_teardown() {

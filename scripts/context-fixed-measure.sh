@@ -12,6 +12,14 @@
 #                 El reloj NO se fija: un hook que dependa de la fecha puede cambiar de un día a otro.
 #   --local       versionado + ficheros locales gitignored (perfil activo, memoria externa).
 #                 Solo cifras por pieza: ni rutas ni contenido. Aviso (sin gate) por encima de 6000.
+#   --frontends   los dos frontends en una ejecución (Claude Code: CLAUDE.md; OpenCode: instructions de
+#                 opencode.json), con desglose por fichero, subtotal versionado y TOTAL por frontend.
+#                 Suma lo local con etiqueta (perfil-activo, memoria-externa) y lo de usuario fuera del
+#                 repo: claude-md-usuario y memoria-frontend (las 200 primeras líneas del MEMORY.md de
+#                 la memoria auto de Claude Code) en claude; en claude también `.claude/rules/**/*.md`
+#                 (los que declaran `paths:` son condicionales: no cuentan y se declaran) y CLAUDE.local.md; agents-md-usuario en opencode. Dos métodos:
+#                 caracteres / 4 y el proxy calibrado caracteres / 2,2 (error −3,0 %..+5,1 % frente al
+#                 proveedor). Sin gate: la parte local cambia por máquina.
 # Opciones:
 #   --entry claude|opencode   punto de entrada. Por defecto claude. opencode mide los ficheros de
 #                 `instructions` de opencode.json (lo que OpenCode carga) con sus @imports como cota
@@ -37,19 +45,20 @@ ROOT="${CONTEXT_FIXED_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 BASELINE_DIR="${CI_BASELINE_DIR:-$ROOT/.ci-baseline}"
 FIXTURE="${CONTEXT_FIXED_FIXTURE:-$ROOT/tests/fixtures/context-fixed/turn.json}"
 
-MODE=""; ENTRY="claude"; CHECK=0; JSON=0
+MODE=""; ENTRY="claude"; ENTRY_SET=0; CHECK=0; JSON=0
 usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --versioned|--hooks|--local|--gates) [[ -n "$MODE" ]] && { echo "ERROR: un solo modo por ejecución" >&2; exit 2; }; MODE="${1#--}"; shift ;;
-    --entry) ENTRY="${2:-}"; [[ "$ENTRY" == claude || "$ENTRY" == opencode ]] || { echo "ERROR: --entry claude|opencode" >&2; exit 2; }; shift 2 ;;
+    --versioned|--hooks|--local|--gates|--frontends) [[ -n "$MODE" ]] && { echo "ERROR: un solo modo por ejecución" >&2; exit 2; }; MODE="${1#--}"; shift ;;
+    --entry) ENTRY_SET=1; ENTRY="${2:-}"; [[ "$ENTRY" == claude || "$ENTRY" == opencode ]] || { echo "ERROR: --entry claude|opencode" >&2; exit 2; }; shift 2 ;;
     --check) CHECK=1; shift ;;
     --json) JSON=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "ERROR: opción desconocida: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
-[[ -n "$MODE" ]] || { echo "ERROR: falta modo (--versioned|--hooks|--local|--gates)" >&2; usage >&2; exit 2; }
+[[ -n "$MODE" ]] || { echo "ERROR: falta modo (--versioned|--hooks|--local|--gates|--frontends)" >&2; usage >&2; exit 2; }
+[[ "$MODE" == frontends && $ENTRY_SET -eq 1 ]] && { echo "ERROR: --frontends mide los dos puntos de entrada; sin --entry" >&2; exit 2; }
 if [[ $CHECK -eq 1 ]] && ! [[ "$MODE" == hooks || ( "$MODE" == versioned && "$ENTRY" == claude ) ]]; then
   echo "ERROR: --check solo existe para --versioned (entry claude) y --hooks: no hay baseline para --$MODE --entry $ENTRY" >&2; exit 2
 fi
@@ -69,10 +78,17 @@ def die(msg):
 
 def tok(chars): return chars // 4
 
+def _check_ignore(rel):
+    return subprocess.run(["git", "-C", ROOT, "check-ignore", "-q", "--", rel],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+
 def is_ignored(rel):
-    r = subprocess.run(["git", "-C", ROOT, "check-ignore", "-q", "--", rel],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return r.returncode == 0
+    rc = _check_ignore(rel)
+    if rc != 128: return rc == 0
+    # 128: git no evalúa rutas «detrás de un enlace simbólico» (p. ej. .claude/external-memory/auto ->
+    # ~/.savia-memory/auto). La ruta está ignorada si lo está alguno de sus directorios padre.
+    parts = os.path.normpath(rel).split(os.sep)
+    return any(_check_ignore(os.path.join(*parts[:i])) == 0 for i in range(1, len(parts)))
 
 # `@ruta` fuera de bloques de código y de código en línea; exige `/` o extensión para no confundir
 # con prosa como «@imports».
@@ -134,8 +150,8 @@ def resolve(entry_rel):
     walk(entry_rel, [], False)
     return versioned, local, absent
 
-def entries():
-    if ENTRY == "claude": return ["CLAUDE.md"]
+def entries(entry=None):
+    if (entry or ENTRY) == "claude": return ["CLAUDE.md"]
     # OpenCode carga como instrucciones la lista `instructions` de opencode.json (no .opencode/CLAUDE.md).
     try:
         with open(os.path.join(ROOT, "opencode.json"), encoding="utf-8") as f: ins = json.load(f)["instructions"]
@@ -145,10 +161,29 @@ def entries():
     if any(re.search(r'[*?\[{]', x) for x in ins): die("glob en instructions de opencode.json: no soportado")
     return [os.path.normpath(x) for x in ins]
 
-def measure_files():
+def claude_extra_entries():
+    """Lo que Claude Code carga en cada turno sin @import: todo .claude/rules/**/*.md (salvo los que declaran
+    `paths:` en su frontmatter, que son condicionales) y CLAUDE.local.md. Devuelve (entradas, condicionales)."""
+    out, cond = [], 0
+    base = os.path.join(ROOT, ".claude", "rules")
+    for dp, dn, fn in os.walk(base):
+        dn.sort()
+        for f in sorted(fn):
+            if not f.endswith(".md"): continue
+            path = os.path.join(dp, f)
+            try:
+                with open(path, encoding="utf-8") as fh: head = fh.read()
+            except (OSError, UnicodeDecodeError): die("fichero ilegible: <fichero local>" if is_ignored(os.path.relpath(path, ROOT)) else "fichero ilegible: " + os.path.relpath(path, ROOT))
+            m = re.match(r'---\r?\n(.*?)\r?\n---', head, re.S)
+            if m and re.search(r'^paths\s*:', m.group(1), re.M): cond += 1; continue
+            out.append(os.path.relpath(path, ROOT))
+    if os.path.isfile(os.path.join(ROOT, "CLAUDE.local.md")): out.append("CLAUDE.local.md")
+    return out, cond
+
+def measure_files(entry=None, extra=()):
     v, l, a = [], [], 0
     seen = set()
-    for e in entries():
+    for e in list(entries(entry)) + list(extra):
         if not os.path.exists(os.path.join(ROOT, e)) and not is_ignored(e): die("entrada ausente: " + e)
         vv, ll, aa = resolve(e)
         for x in vv:
@@ -157,6 +192,61 @@ def measure_files():
             if x[0] not in seen: seen.add(x[0]); l.append(x)
         a += aa
     return v, l, a
+
+# --- frontends: piezas por frontend, también las de fuera del repo ------------
+# Proxy calibrado: caracteres / 2,2, entero hacia arriba. Calibrado con los recuentos del proveedor
+# (Haiku, claude -p, mediana − vacío) de tests/evals/se511-d4/results/tokcount-AC3-20261128.json:
+# error −3,0 % a +5,1 % en 5 textos del repo; caracteres / 4 infra-cuenta un 44-47 %.
+CAL_CHARS_PER_TOKEN = 2.2
+def tokcal(chars): return -(-chars * 10 // 22)
+LOCAL_LABELS = {".claude/profiles/active-user.md": "perfil-activo",
+                ".claude/external-memory/auto/MEMORY.md": "memoria-externa",
+                "CLAUDE.local.md": "claude-local", ".claude/rules/pm-config.local.md": "regla-local"}
+CC_MEMORY_LINES = 200   # Claude Code carga las 200 primeras líneas de MEMORY.md
+
+def project_root_for_memory():
+    """Claude Code guarda la memoria auto por proyecto git: los worktrees comparten la del checkout
+    principal (directorio padre del git common dir)."""
+    r = subprocess.run(["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                       capture_output=True, text=True)
+    if r.returncode == 0 and r.stdout.strip():
+        return os.path.realpath(os.path.dirname(r.stdout.strip()))
+    return os.path.realpath(ROOT)
+
+def user_piece(label, path, max_lines=None, no_imports=True):
+    """Fichero de usuario fuera del repo: (label, bytes, chars) o None si no existe. Sin ruta en errores."""
+    if not os.path.isfile(path): return None
+    raw, text = read(path, hidden=True)
+    if max_lines is not None:
+        text = "".join(text.splitlines(keepends=True)[:max_lines]); raw = text.encode()
+    if no_imports and imports_of(text):
+        die("%s con @imports: no se resuelven y se infra-contaría; medición no válida" % label)
+    return (label, len(raw), len(text))
+
+def user_pieces(entry):
+    home = os.environ.get("HOME", "")
+    if not home: return []
+    if entry == "claude":
+        slug = re.sub(r'[^A-Za-z0-9]', '-', project_root_for_memory())
+        got = [user_piece("claude-md-usuario", os.path.join(home, ".claude", "CLAUDE.md")),
+               user_piece("memoria-frontend", os.path.join(home, ".claude", "projects", slug, "memory", "MEMORY.md"),
+                          max_lines=CC_MEMORY_LINES, no_imports=False)]
+    else:
+        got = [user_piece("agents-md-usuario", os.path.join(home, ".config", "opencode", "AGENTS.md"))]
+    return [g for g in got if g]
+
+def measure_frontend(entry):
+    extra, cond = claude_extra_entries() if entry == "claude" else ([], 0)
+    v, l, absent = measure_files(entry, extra)
+    pieces = [(rel, b, c, "versionado") for rel, b, c in v]
+    pieces += [(LOCAL_LABELS.get(rel, "local-%d" % (i + 1)), b, c, "local") for i, (rel, b, c) in enumerate(l)]
+    pieces += [(lab, b, c, "local") for lab, b, c in user_pieces(entry)]
+    vc = sum(p[2] for p in pieces if p[3] == "versionado"); tc = sum(p[2] for p in pieces)
+    return dict(pieces=[dict(name=p[0], bytes=p[1], chars=p[2], tokens=tok(p[2]), tokens_calibrated=tokcal(p[2]),
+                             kind=p[3]) for p in pieces],
+                bytes=sum(p[1] for p in pieces), chars=tc, tokens=tok(tc), tokens_calibrated=tokcal(tc),
+                versioned_chars=vc, versioned_tokens=tok(vc), versioned_tokens_calibrated=tokcal(vc),
+                local_absent=absent, conditional_rules=cond)
 
 # --- hooks -----------------------------------------------------------------
 # Todos los hooks registrados se miden (sin exclusiones): corren en una copia desechable, así que los
@@ -282,6 +372,28 @@ if MODE in ("versioned", "local"):
         print(result["warning"], file=MSG_OUT)
     if CHECK:   # la combinación ya se validó en bash (solo versioned + claude llega aquí)
         ok = ratchet("versionado", tok(tc), "context-fixed-tokens.count")
+elif MODE == "frontends":
+    fr = {e: measure_frontend(e) for e in ("claude", "opencode")}   # todo medido antes de imprimir nada
+    result = {"mode": MODE, "frontends": fr, "tokenizer": {
+        "default": "caracteres / 4, entero hacia abajo (scripts/token-estimator.sh)",
+        "calibrated": {"chars_per_token": CAL_CHARS_PER_TOKEN, "rounding": "ceil",
+                       "error_vs_provider_pct": [-3.0, 5.1],
+                       "source": "tests/evals/se511-d4/results/tokcount-AC3-20261128.json"}}}
+    if not AS_JSON:
+        print("# context-fixed (frontends; tokens = caracteres/4 · cal = caracteres/%.1f, error -3,0 %%..+5,1 %%)"
+              % CAL_CHARS_PER_TOKEN)
+        for e, f in fr.items():
+            print("## %s" % e)
+            print("%-52s %-10s %8s %8s %7s %7s" % ("pieza", "tipo", "bytes", "chars", "tokens", "cal"))
+            for p in f["pieces"]:
+                print("%-52s %-10s %8d %8d %7d %7d" % (p["name"], p["kind"], p["bytes"], p["chars"], p["tokens"],
+                                                       p["tokens_calibrated"]))
+            print("%-52s %-10s %8s %8d %7d %7d" % ("versionado " + e, "", "", f["versioned_chars"],
+                                                   f["versioned_tokens"], f["versioned_tokens_calibrated"]))
+            print("%-52s %-10s %8d %8d %7d %7d" % ("TOTAL " + e, "", f["bytes"], f["chars"], f["tokens"],
+                                                   f["tokens_calibrated"]))
+            if f["conditional_rules"]: print("reglas condicionales (paths:), no cuentan: %d" % f["conditional_rules"])
+            if f["local_absent"]: print("locales ausentes (gitignored, no cuentan): %d" % f["local_absent"])
 elif MODE == "gates":
     table = os.path.join(ROOT, "docs/rules/domain/savia-core-gates.tsv")
     if not os.path.isfile(table): die("falta docs/rules/domain/savia-core-gates.tsv")

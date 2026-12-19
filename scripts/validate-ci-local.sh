@@ -39,7 +39,17 @@ clean_state_report() {
 
   # 1. Checkout principal: el primer worktree de la lista es el principal.
   PRIMARY=$(git -C "$REPO" worktree list --porcelain | awk '/^worktree /{print substr($0, 10); exit}')
-  DIRTY=$(git -C "$PRIMARY" status --porcelain --untracked-files=all 2>/dev/null | awk '{p=substr($0, 4)} p !~ /^output\// {n++} END {print n+0}')
+  # Falla cerrado: si git status falla o el recuento no es numérico, nunca PASS.
+  local STATUS_OUT
+  if ! STATUS_OUT=$(git -C "$PRIMARY" status --porcelain --untracked-files=all 2>/dev/null); then
+    echo "ERROR: git status falló en el checkout principal ($PRIMARY); no se puede afirmar que esté limpio" >&2
+    return 2
+  fi
+  DIRTY=$(printf '%s\n' "$STATUS_OUT" | awk 'NF {p=substr($0, 4)} NF && p !~ /^output\// {n++} END {print n+0}')
+  if [[ ! "$DIRTY" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: recuento de cambios no numérico ('$DIRTY') en $PRIMARY" >&2
+    return 2
+  fi
   if [[ "$DIRTY" -eq 0 ]]; then
     echo "PASS Checkout principal limpio"
   else
@@ -95,8 +105,9 @@ if $CLEAN_ONLY; then
   clean_state_report "$CLEAN_REPO"
   exit $?
 fi
-TMPDIR_CI=$(mktemp -d 2>/dev/null || echo "/tmp/ci-$$"); mkdir -p "$TMPDIR_CI/raw"
+TMPDIR_CI=$(mktemp -d) || { echo "ERROR: mktemp -d fallo; no se usa una ruta fija en /tmp" >&2; exit 2; }
 trap 'rm -rf "$TMPDIR_CI"' EXIT
+mkdir -p "$TMPDIR_CI/raw"
 
 echo ""
 echo "--- Validacion CI Local — pm-workspace (parallel) ---"
@@ -117,6 +128,9 @@ check_coherence() {
     local last
     last=$(printf '%s\n' "$g" | grep -v '^[[:space:]]*$' | tail -n 1)
     echo "FAIL Coherence: coherence-gates.sh terminó con código $rc${last:+ (última línea: $last)}" > "$out"
+  elif ! printf '%s\n' "$g" | grep -qE '^(PASS|WARN) coherence/'; then
+    # Sin ningún resultado de gate reconocible no hay evidencia de que se ejecutaran.
+    echo "FAIL Coherence: sin resultados de gates reconocibles (salida vacía o ilegible)" > "$out"
   elif printf '%s\n' "$g" | grep -q "WARN coherence"; then
     echo "WARN Coherence: $(printf '%s\n' "$g" | grep -c WARN) gate(s) en advisory" > "$out"
   else
@@ -192,12 +206,17 @@ check_required_files() {
 }
 
 check_secrets() {
-  local out="$TMPDIR_CI/6-secrets"
-  if grep -rn --include="*.md" --include="*.sh" --include="*.json" --include="*.yml" \
+  local out="$TMPDIR_CI/6-secrets" hits rc
+  # Auditoría 2026-12-11: un error de grep (fichero ilegible) no es «sin secretos». rc 0 = coincidencias,
+  # 1 = ninguna, >=2 = error de lectura/herramienta: bloquea en vez de dar PASS.
+  hits=$(grep -rn --include="*.md" --include="*.sh" --include="*.json" --include="*.yml" \
     -E '[a-z0-9]{52}' --exclude-dir=".git" --exclude-dir="node_modules" \
     --exclude-dir="projects" \
     --exclude-dir="output" \
-    . 2>/dev/null | grep -v "mock\|example\|placeholder\|test-data\|\"hash\"\|sha256\|Hash:" > /dev/null 2>&1; then
+    . 2>/dev/null); rc=$?
+  if [ "$rc" -ge 2 ]; then
+    echo "FAIL Secret scan incomplete (grep exit $rc): unreadable files or tool error" > "$out"
+  elif [ "$rc" -eq 0 ] && printf '%s\n' "$hits" | grep -qv "mock\|example\|placeholder\|test-data\|\"hash\"\|sha256\|Hash:"; then
     echo "WARN Possible secret pattern detected" > "$out"
   else echo "PASS No secrets detected" > "$out"; fi
 }
@@ -212,7 +231,11 @@ settings-hooks pin|bash scripts/contract-pin.sh check settings-hooks|revisar el 
 docs/propuestas/INDEX.md|bash scripts/propuestas-index-gen.sh --check|bash scripts/propuestas-index-gen.sh
 planning-state.json|bash scripts/roadmap.sh validate --diff origin/main|registrar o corregir la spec con bash scripts/roadmap.sh register SE-NNN --status ... (escribe docs/propuestas/planning.d/SE-NNN.json y LOG.d/SE-NNN-ESTADO.md; la base solo cambia con roadmap.sh consolidate) y bash scripts/roadmap.sh render
 docs/critical-facts.md|bash scripts/generate-critical-facts.sh --check|bash scripts/generate-critical-facts.sh
-arranque sin datos personales (SE-487)|bash scripts/validate-critical-facts-cap.sh --clean-clone|mover el dato personal a un fichero local gitignored (CLAUDE.local.md, perfil activo)'
+arranque sin datos personales (SE-487)|bash scripts/validate-critical-facts-cap.sh --clean-clone|mover el dato personal a un fichero local gitignored (CLAUDE.local.md, perfil activo)
+skills y comandos sin ejecución de shell al cargarse|bash scripts/lint-skill-shell-injection.sh|quitar la línea !`orden` o el bloque ```! que nombra bash scripts/lint-skill-shell-injection.sh (Claude Code la ejecuta antes de los hooks)
+sin rutas fijas nuevas en /tmp (#1718)|bash scripts/lint-tmp-fijo.sh|usar d=$(mktemp -d) con trap de limpieza; bash scripts/lint-tmp-fijo.sh lista las nuevas (la lista base solo se recorta, nunca se amplía)
+lint dato en programa (L2, L3)|bash scripts/lint-dato-en-programa.sh && bash scripts/lint-dato-en-programa.sh --baseline-shrinks-from origin/main|bash scripts/lint-dato-en-programa.sh nombra el caso nuevo: pasar el dato por argv (python3 - con heredoc citado y sys.argv; bash -c con argumentos); la lista base solo encoge, nunca se le añaden entradas
+contención de rm -rf (L13)|bash scripts/path-contain-lint.sh && bash scripts/path-contain-lint.sh --base-ref origin/main|bash scripts/path-contain-lint.sh nombra el borrado recursivo con variable fuera de safe_rm_rf (scripts/lib/path-contain.sh); la lista base solo encoge, nunca se le añaden entradas'
 REPO_ROOT_CI="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 FRESH_EXPECTED=0  # nº de comprobaciones lanzadas; --fresh-only exige una línea PASS por cada una
@@ -296,7 +319,9 @@ check_document_cycle() {
 }
 
 check_clean_state() {
-  clean_state_report "$REPO_ROOT_CI" 2>&1 | grep -E '^(PASS|WARN) ' > "$TMPDIR_CI/9b-clean-state"
+  # Advisory: un ERROR del informe se muestra como WARN visible, nunca se descarta en silencio.
+  clean_state_report "$REPO_ROOT_CI" 2>&1 | sed -E 's/^ERROR: /WARN Estado limpio: no se pudo comprobar: /' \
+    | grep -E '^(PASS|WARN) ' > "$TMPDIR_CI/9b-clean-state"
 }
 
 # ── SE-453: gates en «unknown» frente al baseline (primer ciclo: aviso) ──

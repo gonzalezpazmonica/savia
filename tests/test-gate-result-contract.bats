@@ -148,7 +148,10 @@ STUB
 # ── AC5/AC6: guards blocking sin jq ──────────────────────────────────────────
 
 guard() { # guard <hook> <path> <json>
-  printf '%s' "$3" | env PATH="$2" /usr/bin/bash "$REPO_ROOT/.claude/hooks/$1.sh"
+  # Los guards de autoridad reconstruyen PATH desde directorios de confianza (lib/safe-env.sh): un PATH
+  # sin jq ya no basta para quitarlo. La lista de confianza se fija al mismo directorio para que «sin jq»
+  # siga siendo sin jq dentro del guard.
+  printf '%s' "$3" | env PATH="$2" SAVIA_TRUSTED_BIN_DIRS="$2" /usr/bin/bash "$REPO_ROOT/.claude/hooks/$1.sh"
 }
 ghtoken() { printf 'ghp_%s' "$(printf 'A%.0s' $(seq 1 36))"; }
 

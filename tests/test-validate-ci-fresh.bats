@@ -183,9 +183,34 @@ lock_dir() {
   run grep -qE "npm install --prefix scripts|package-lock-only" "$ci"
   [ "$status" -ne 0 ]
   [ "$(grep -c 'npm ci --prefix scripts' "$ci")" -ge 2 ]
-  grep -q "npm audit --prefix projects/savia-vaults" "$ci"
+  # SE-466 S4: el `npm audit ... || true` se sustituyó por el gate OSV, que audita todos los lockfiles
+  # versionados (incluido el de savia-vaults) y falla cerrado; ya no hay audit que no bloquee.
+  run grep -qE "npm audit .*\|\| true" "$ci"
+  [ "$status" -ne 0 ]
+  grep -q "osv-lockfile-audit.py --fail-on high --baseline docs/security/osv-baseline.json" "$ci"
+  [ -f "$REPO_ROOT/projects/savia-vaults/package-lock.json" ]
   grep -q "savia-vaults:" "$ci"
   grep -q "npx vitest run" "$ci"
+}
+
+@test "SE-466 S3: la línea base OSV no pide aprobar excepciones muertas ni miente sobre su tamaño" {
+  base="$REPO_ROOT/docs/security/osv-baseline.json"
+  run grep -c "los 143 avisos" "$base"
+  [ "$output" = "0" ]
+  run grep -c "los 143 avisos" "$REPO_ROOT/CHANGELOG.d/se466-gate-osv-conectado.md"
+  [ "$output" = "0" ]
+  # Medido el 2026-12-05: 40 avisos altos vigentes. La línea base solo puede encoger.
+  n="$(python3 -I -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["exceptions"]))' "$base")"
+  [ "$n" -le 40 ]
+}
+
+# «sobrantes: 0» se mide en el job Dependency Audit (consulta OSV por red); aquí no: una caída de
+# api.osv.dev o un aviso nuevo pondrían en rojo el check obligatorio BATS Hook Tests (revisión r2, P2-1).
+
+@test "SE-466 S3: el descubrimiento del gate incluye el lock de savia-vaults" {
+  run python3 -I "$REPO_ROOT/scripts/osv-lockfile-audit.py" --root "$REPO_ROOT" --list
+  [ "$status" -eq 0 ]
+  grep -qx "projects/savia-vaults/package-lock.json" <<<"$output"
 }
 
 @test "SE-425 G7: el email público del aviso deprecated de npm no bloquea; cualquier otro email sí" {
@@ -235,6 +260,26 @@ lock_dir() {
   [[ "$output" == *"FAIL Generado desfasado: fake-artefacto"* ]]
 }
 
+@test "PR #1718: la tabla por defecto (que la CI ejecuta con --fresh-only) rechaza una ruta fija nueva en /tmp" {
+  table="$(awk "/^FRESH_CHECKS_DEFAULT='/{f=1;sub(/^FRESH_CHECKS_DEFAULT='/,\"\")} f{print} f&&/'\$/{exit}" "$REPO_ROOT/$SCRIPT")"
+  row="$(grep -F 'lint-tmp-fijo.sh' <<<"$table")"
+  [ -n "$row" ]
+  IFS='|' read -r _ check _ <<<"$row"
+  # --quick no la omite
+  [[ "$check" != *"sam.py check"* && "$check" != *"verify --only scm"* ]]
+  mkdir -p "$TMP/scripts"
+  cp "$REPO_ROOT/scripts/lint-tmp-fijo.sh" "$TMP/scripts/"
+  # Lista base vacía: la real tiene entradas de ficheros que este árbol de prueba no contiene
+  # y, con razón, una entrada obsoleta hace fallar el lint.
+  printf '# vacía\n' > "$TMP/scripts/lint-tmp-fijo.baseline"
+  printf '#!/usr/bin/env bash\necho hola\n' > "$TMP/scripts/limpio.sh"
+  run bash -c "cd '$TMP' && $check"
+  [ "$status" -eq 0 ]
+  printf '#!/usr/bin/env bash\necho x > /tmp/savia-fijo.log\n' > "$TMP/scripts/malo.sh"
+  run bash -c "cd '$TMP' && $check"
+  [ "$status" -ne 0 ]
+}
+
 @test "CI: el paso --fresh-only no es opcional (sin continue-on-error ni if) y esta suite se ejecuta en CI" {
   ci="$REPO_ROOT/.github/workflows/ci.yml"
   step="$(awk '/- name: Generated artifacts fresh/{f=1;print;next} f&&/^      - name:/{exit} f' "$ci")"
@@ -245,8 +290,11 @@ lock_dir() {
 }
 
 @test "propuestas-index-gen: el orden no depende del idioma del sistema (CI en C, máquinas en es_ES)" {
-  command -v locale >/dev/null && locale -a 2>/dev/null | grep -qi '^es_ES.utf' || skip "sin locale es_ES.UTF-8"
+  # Hermético: el script fija LC_ALL él mismo; se comprueba eso y que el resultado es idéntico bajo
+  # cualquier idioma del entorno, exista o no es_ES.UTF-8 en la máquina (en la CI no existe).
+  grep -qE '^export LC_ALL=C\.UTF-8$' "$REPO_ROOT/scripts/propuestas-index-gen.sh"
   a=$(cd "$REPO_ROOT" && LC_ALL=C.UTF-8 bash scripts/propuestas-index-gen.sh --dry-run | grep -v 'Last regenerated')
-  b=$(cd "$REPO_ROOT" && LC_ALL=es_ES.UTF-8 bash scripts/propuestas-index-gen.sh --dry-run | grep -v 'Last regenerated')
+  b=$(cd "$REPO_ROOT" && LC_ALL=es_ES.UTF-8 LANG=es_ES.UTF-8 bash scripts/propuestas-index-gen.sh --dry-run | grep -v 'Last regenerated')
+  [ -n "$a" ]
   [ "$a" = "$b" ]
 }

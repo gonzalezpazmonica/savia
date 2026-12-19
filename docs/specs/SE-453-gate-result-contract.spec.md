@@ -116,6 +116,28 @@ S0 S, S1 S, S2 S, S3 M, S4 S.
 - **D3**: `unknown` bloquea CI desde el primer día o tras un ciclo de aviso con contador baseline
   (propuesta: un ciclo).
 
+## Enmienda 2026-12-01 (aprobada por la operadora en pregunta interactiva)
+
+**Motivo de la versión:** decisión humana — 2026-12-01, pregunta interactiva: «A2: la capa Semgrep del gate de AST deja de estar inerte. Instrucciones de instalación con versión fijada (la instala la persona), --metrics=off obligatorio, y readiness avisa si falta. Sin Semgrep el gate lo dice, no da verde en silencio.»
+
+Origen: análisis de ideas externas del 2026-11-29, propuesta A2. La capa Semgrep de
+`scripts/ast-quality-gate.sh` corre en cada edición (hook PostToolUse) pero, sin Semgrep instalado,
+registra `missing` y no analiza nada. Cambio, sin gate nuevo:
+
+- **Versión fijada**: `scripts/semgrep-check.sh` es la fuente única (`--pinned`). Savia no instala
+  Semgrep; la instalación es de la persona con la orden exacta (`pipx install semgrep==<versión>`)
+  que dan el gate, readiness y `SKILL.md`.
+- **`--metrics=off` obligatorio** en la orden del gate.
+- **Readiness avisa** (WARN + orden de instalación) si falta Semgrep o no está en la versión fijada.
+- Sin Semgrep el informe sigue marcando la capa `missing` y la cobertura `partial`, y la salida lo
+  dice («AVISO semgrep/semgrep: missing», «Cobertura parcial»): nunca verde en silencio.
+
+AC de la enmienda: bats rojo→verde en `tests/test-semgrep-check.bats` y
+`tests/test-ast-quality-gate.bats` (`--metrics=off`, versión exacta en el aviso, cobertura parcial
+dicha). Pendiente: con Semgrep instalado en la versión fijada, comprobar que las reglas de
+`semgrep-rules.yaml` pasan sus casos positivos y negativos. Si el gate pasa algún día a CI, reglas y
+guion salen de la base, no de la PR.
+
 ## Referencias cruzadas
 
 `docs/rules/domain/checker-fail-closed.md` (regla de texto que esta spec hace ejecutable),
@@ -142,3 +164,59 @@ SE-244 (escaneo de dependencias).
 ### Portability classification
 
 - [x] **DUAL_BINDING**: S2 en ambos desde la primera slice; S1, S3 y S4 son PURE_BASH.
+
+## Enmienda 2026-12-01 (propuesta, pendiente de aprobación)
+
+> No cambia el estado de esta spec (APPROVED) ni sus AC vigentes. Origen: contraste de la tesis «De la indagación
+> verificable a la empresa verificable» (documento de la operadora, 2026-12-01) con el código. La tesis propone seis
+> estados de verificación (`PASS/FAIL/UNKNOWN/ERROR/NOT_RUN/STALE`, su §5.4). Evidencia en `origin/main` **eb5ce0fe9**.
+
+**Oportunidad.** VI-OP02 (verificación y resultado tipados), mutante M09 (timeout, error o unknown).
+
+**Motivo de la versión:** dato nuevo — la tesis del 2026-12-01 propone seis estados de verificación; el contraste con los vocabularios existentes, citados abajo, muestra que basta una tabla.
+
+**Evidencia AS-IS.** Ya hay vocabularios coherentes en el punto que importa (inconcluso ≠ éxito):
+`docs/rules/domain/gate-result-contract.md:21-24` (`clean/findings/unknown`, «un elemento omitido no es un elemento
+limpio»); `scripts/dual-cli/codex_executor.py:273-279` (`succeeded/failed/unknown`, rc 0 sin postcondición =
+`RC0_NOT_VERIFIED`); `scripts/hecho-verificado.py:166-168` (SHA distinto no cuenta); `scripts/savia-control.py:16`
+(efecto PREPARED = `INDETERMINATE`); `scripts/lib/planning-completion.sh:66-76` (SE-444: `ausente`/`insuficiente`).
+Ficheros de `scripts/` que declaran o leen este contrato en main, medidos con
+`git grep -lE 'gate-result\.sh|gate_result_emit|gate-result: |gate-result-contract' -- scripts` (17):
+
+- **Emisores** (15), que devuelven `clean/findings/unknown`: `confidentiality-scan.sh` (gate de confidencialidad de PR),
+  `dependency-scan.sh`, `evals-paired-delta.py`, `evals-runner.sh`, `git-history-secret-scan.sh`,
+  `iac-security-scan.sh`, `mcp-audit.sh`, `mcp-security-audit.sh`, `mobile-security-scan.sh`,
+  `pre-push-security-gate.sh`, `prompt-security-scan.sh`, `security-audit-all.sh`, `security-scan.sh`,
+  `trace-tamper-scan.py` y `vuln-scan.sh`.
+- **Lectores** (2), que no emiten resultado propio: `merge-sprint.sh` (invoca `confidentiality-scan.sh`) y
+  `validate-ci-local.sh` (compara los `unknown` con el baseline).
+
+La orden casa por texto; un gate que siga el contrato sin nombrarlo no aparece. Por eso E2 se define sobre lo que la
+orden devuelva al implementarla, no sobre esta lista.
+
+**Decisión: REUTILIZAR; descartar un esquema nuevo de seis estados.** Se añade solo una **tabla de correspondencia** en
+`gate-result-contract.md` (hoy 109 líneas; la tabla cabe sin pasar de 150):
+
+| Estado de la tesis | Contrato de gates | Ejecutor Codex | Hecho verificado (SE-530) |
+|---|---|---|---|
+| PASS | `clean` | `succeeded` | cuenta para `verificado` |
+| FAIL | `findings` | `failed` | `refutado` si es independiente |
+| UNKNOWN | `unknown` + `gaps[]` | `unknown` | `declarado` con motivo |
+| ERROR | `unknown`, `reason` del hueco | `unknown` (`EXECUTOR_DIED`) | `declarado`; un error interno nunca es `refutado` |
+| NOT_RUN | `unknown`, `reason: not_run` | `cancelled` | `declarado` |
+| STALE | `unknown`, `reason: stale_sha` | — | no cuenta (SHA distinto) |
+
+`ERROR` y `NOT_RUN` se pliegan en `unknown` con motivo porque hoy ningún consumidor decide distinto entre ellos.
+Separarlos solo compensa cuando aparezca uno que lo haga.
+
+| AC | Verificación |
+|---|---|
+| E1 | La tabla está en `gate-result-contract.md` y el fichero sigue ≤ 150 líneas (Standards Compliance Gate). |
+| E2 | `tests/test-gate-result-contract.bats` gana un caso por fila: para cada emisor que devuelva la orden de arriba, un error de entorno (herramienta ausente, plazo vencido) sale como `unknown`, nunca como `clean`. Mutación: forzar `clean` ante el error pone el caso en rojo. |
+
+**Falsador.** Buscar un gate cuyo error de entorno salga con el mismo resultado que un pase. Si aparece, es errata de ese
+gate (se arregla con su test), no motivo para un esquema nuevo.
+
+**Comparador.** Coste de mantener la tabla frente a un incidente de `unknown` tratado como pase en el periodo.
+
+**Riesgos.** Que la tabla se lea como esquema obligatorio para gates nuevos: no lo es; es una traducción.

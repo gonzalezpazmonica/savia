@@ -1,59 +1,72 @@
 #!/usr/bin/env bash
-# ci-duration.sh — SE-361: mide duración de jobs de CI (wrapper).
-# set -uo pipefail
+# ci-duration.sh — SE-361: mide la duración de la CI (wrapper).
 #
-# Recoge duraciones de jobs de CI (desde gh run list, o cache local) y genera
-# el informe de duración con p50/p95 y detección de jobs sobre presupuesto.
+# Modos:
+#   1. Informe de CI (por defecto): recoge con `gh pr list` + `gh api
+#      actions/runs/<id>/jobs` las N últimas PR fusionadas y da, por run, job y
+#      paso, la mediana de CI verde, el camino crítico (job más lento) y el
+#      reparto preparación/ejecución del job BATS.
+#        ci-duration.sh [--last 30] [--repo owner/repo] [--format markdown|json]
+#                       [--runs FICHERO.json] [--collect-to FICHERO.json] [--out FICHERO]
+#      --runs: lee datos ya recogidos (fixture o caché) sin llamar a gh.
+#   2. Presupuesto por job (SE-361 original): `--input jobs.jsonl` con
+#      {name, duration_ms, conclusion} → p50/p95 y jobs sobre presupuesto.
+#        ci-duration.sh --input jobs.jsonl [--budget 5] [--format markdown|json]
 #
-# Uso:
-#   ci-duration.sh [--days 14] [--budget 5] [--format markdown|json] [--offline]
-#
-# --offline: usa el cache local (data/ci-duration/jobs.jsonl) sin llamar a gh.
-# Ref: SE-361 — presupuesto de tiempo de CI
+# No escribe dentro del repo: la salida va a stdout (o a --out).
+# Antes pedía el campo «jobs» a `gh run list`, que no existe; el error se tragaba
+# y se medía siempre un caché vacío. Ahora un fallo de gh termina con error.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DAYS=14
 BUDGET=5
 FORMAT="markdown"
-OFFLINE=false
-JOBS_FILE="$ROOT/data/ci-duration/jobs.jsonl"
+LAST=30
+RUNS=""
+INPUT=""
+OUT=""
+REPO=""
+COLLECT_TO=""
 
 while [[ $# -gt 0 ]]; do case "$1" in
-  --days) DAYS="$2"; shift 2 ;;
   --budget) BUDGET="$2"; shift 2 ;;
   --format) FORMAT="$2"; shift 2 ;;
-  --offline) OFFLINE=true; shift ;;
-  --input) JOBS_FILE="$2"; shift 2 ;;
-  *) shift ;;
+  --last) LAST="$2"; shift 2 ;;
+  --runs) RUNS="$2"; shift 2 ;;
+  --input) INPUT="$2"; shift 2 ;;
+  --out) OUT="$2"; shift 2 ;;
+  --repo) REPO="$2"; shift 2 ;;
+  --collect-to) COLLECT_TO="$2"; shift 2 ;;
+  --offline|--days) [[ "$1" == "--days" ]] && shift; shift ;;
+  *) echo "ci-duration: opción desconocida: $1" >&2; exit 2 ;;
 esac; done
 
-mkdir -p "$ROOT/data/ci-duration"
+run_agg() {
+  if [[ "$FORMAT" == "json" ]]; then
+    python3 "$ROOT/scripts/ci-duration-agg.py" --input "$INPUT" --budget "$BUDGET" --json
+  else
+    python3 "$ROOT/scripts/ci-duration-agg.py" --input "$INPUT" --budget "$BUDGET"
+  fi
+}
 
-if ! $OFFLINE && command -v gh >/dev/null 2>&1; then
-  # Recoger jobs recientes (best-effort; si gh falla, usa cache)
-  gh run list --limit 20 --json jobs --jq '.jobs[] | {name: .name, duration_ms: ((.completed_at // now) - (.started_at // now) | if type=="number" then .*1000 else 0 end), conclusion: .conclusion}' 2>/dev/null \
-    | python3 -c "
-import sys, json
-for line in sys.stdin:
-    line = line.strip()
-    if not line: continue
-    try:
-        print(line)
-    except Exception:
-        pass
-" >> "$JOBS_FILE" 2>/dev/null || true
+run_report() {
+  local args=(--last "$LAST" --format "$FORMAT")
+  [[ -n "$RUNS" ]] && args+=(--runs "$RUNS")
+  [[ -n "$REPO" ]] && args+=(--repo "$REPO")
+  [[ -n "$COLLECT_TO" ]] && args+=(--collect-to "$COLLECT_TO")
+  python3 "$ROOT/scripts/ci-duration-report.py" "${args[@]}"
+}
+
+if [[ -n "$INPUT" ]]; then
+  CMD=run_agg
+else
+  CMD=run_report
 fi
 
-if [[ "$FORMAT" == "json" ]]; then
-  python3 "$ROOT/scripts/ci-duration-agg.py" --input "$JOBS_FILE" --budget "$BUDGET" --json
-  exit 0
+if [[ -n "$OUT" ]]; then
+  "$CMD" > "$OUT"
+  rc=$?
+  [[ $rc -eq 0 ]] && echo "Informe ci-duration escrito: $OUT"
+  exit $rc
 fi
-
-OUT_DIR="$ROOT/output/research"
-mkdir -p "$OUT_DIR"
-OUT_FILE="$OUT_DIR/ci-duration-$(date +%Y%m%d).md"
-python3 "$ROOT/scripts/ci-duration-agg.py" --input "$JOBS_FILE" --budget "$BUDGET" > "$OUT_FILE"
-echo "Informe ci-duration escrito: $OUT_FILE"
-echo "---"
-cat "$OUT_FILE"
+"$CMD"

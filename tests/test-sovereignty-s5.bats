@@ -29,13 +29,14 @@ setup() {
 }
 
 @test "AC-S5.2: LLM caido → edicion en N1 no bloqueada (WARN) + evento" {
+  _policy
   export OLLAMA_URL="http://127.0.0.1:1"
   TEXT="long technical content that would need llm classification for business context decision"
   echo "$TEXT" > "$CLAUDE_PROJECT_DIR/in.txt"
   OUT=$(bash scripts/sovereignty-classify.sh --no-cache < "$CLAUDE_PROJECT_DIR/in.txt" 2>/dev/null || true)
   DEC=$(printf '%s' "$OUT" | bash scripts/sovereignty-decide.sh --dest n1 2>/dev/null || true)
-  ACTION=$(printf '%s' "$DEC" | jq -r '.action // "ALLOW"' 2>/dev/null)
-  [[ "$ACTION" != "BLOCK" ]]
+  ACTION=$(printf '%s' "$DEC" | jq -r '.action // "MISSING"' 2>/dev/null)
+  [[ "$ACTION" == "WARN" ]]
   unset OLLAMA_URL
 }
 

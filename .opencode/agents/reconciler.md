@@ -2,7 +2,7 @@
 name: reconciler
 model_tier: mid
 permission_level: L1
-description: "Classifies contradictions into 3 buckets: evolution, auto-resolve, conflict-doc. Invoked by drift-auditor."
+description: "Classifies contradictions into 3 buckets: evolution, auto-resolve, conflict-doc. Invoked by drift-auditor. Use when drift-auditor finds contradictions to classify."
 tools:
   read: true
   glob: true

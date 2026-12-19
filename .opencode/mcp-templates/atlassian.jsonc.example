@@ -5,7 +5,7 @@
   "mcp": {
     "atlassian": {
       "type": "local",
-      "command": ["npx", "-y", "mcp-remote", "https://mcp.atlassian.com/v1/sse", "--transport", "http-only"],
+      "command": ["npx", "-y", "mcp-remote@0.17.2", "https://mcp.atlassian.com/v1/sse", "--transport", "http-only"],
       "_savia_meta": {
         "scope": "read:issues",
         "auth": "oauth",

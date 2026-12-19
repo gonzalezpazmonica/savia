@@ -151,6 +151,11 @@ ITEMS+=("Rama: $BRANCH")
 
 # ── Nido detection (Savia Nidos — parallel terminal isolation) ──
 check_timeout
+# Escribe `export NOMBRE=<valor con escape shell>` en el fichero de entorno de Claude.
+_env_export() {
+  [ -n "${CLAUDE_ENV_FILE:-}" ] || return 0
+  printf 'export %s=%q\n' "$1" "$2" >> "$CLAUDE_ENV_FILE"
+}
 SAVIA_NIDO=""
 NIDOS_BASE=""
 case "${OSTYPE:-}" in
@@ -172,9 +177,14 @@ if [[ "$PWD" == "$NIDOS_CMP"/* ]]; then
   SAVIA_NIDO="${PWD#"$NIDOS_CMP"/}"
   SAVIA_NIDO="${SAVIA_NIDO%%/*}"
   NIDO_BRANCH=$(git branch --show-current 2>/dev/null | tr -d '\r')
-  ITEMS+=("Nido: $SAVIA_NIDO | Rama nido: ${NIDO_BRANCH:-N/A}")
-  if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
-    echo "export SAVIA_NIDO=$SAVIA_NIDO" >> "$CLAUDE_ENV_FILE"
+  # El nombre sale de la ruta (dato no confiable): solo [A-Za-z0-9._-]+ se exporta
+  # y llega al contexto. Fail-closed: un nombre que no casa ni se exporta ni se
+  # registra, sin abortar.
+  if [[ "$SAVIA_NIDO" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    ITEMS+=("Nido: $SAVIA_NIDO | Rama nido: ${NIDO_BRANCH:-N/A}")
+    _env_export SAVIA_NIDO "$SAVIA_NIDO"
+  else
+    SAVIA_NIDO=""
   fi
 fi
 
@@ -310,21 +320,33 @@ fi
 
 # ── Variables de entorno ─────────────────────────────────────────────────────
 if [ -n "${CLAUDE_ENV_FILE:-}" ]; then
-  echo "export PM_WORKSPACE_ROOT=${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}" >> "$CLAUDE_ENV_FILE"
-  echo "export PM_SESSION_DATE=$(date +%Y-%m-%d)" >> "$CLAUDE_ENV_FILE"
+  _env_export PM_WORKSPACE_ROOT "${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
+  _env_export PM_SESSION_DATE "$(date +%Y-%m-%d)"
   if [ -x "$HOME/.savia/node/bin/node" ]; then
-    echo "export PATH=$HOME/.savia/node/bin:$PATH" >> "$CLAUDE_ENV_FILE"
+    _env_export PATH "$HOME/.savia/node/bin:$PATH"
   fi
+fi
+
+# ── Frescura de la cúpula savia-docs (SE-335: cúpulas primero) ───────────────
+# Solo git local (~20 ms), con tope de 1 s. Una línea solo si va atrasada (STALE) o no
+# se puede medir (UNKNOWN); silencio si está al día o no existe en esta máquina (CI,
+# otros operadores). Nunca bloquea el arranque. La línea sale del historial de la
+# cúpula: fuera comillas, barras invertidas y controles antes de ir al JSON.
+check_timeout
+if [ -f "${_si_dir}/../../scripts/vaults-freshness.sh" ]; then
+  VF_MSG=$(timeout 1 bash "${_si_dir}/../../scripts/vaults-freshness.sh" --summary 2>/dev/null | head -1 | tr -d '"\\\000-\037' || true)
+  [ -n "$VF_MSG" ] && ITEMS+=("$VF_MSG")
 fi
 
 # ── SE-230: focal status en banner ───────────────────────────────────────────
 FOCAL_SUMMARY=$(timeout 0.5 bash "${_si_dir}/../../scripts/focal-status.sh" --summary 2>/dev/null || echo "Focal: timeout")
 [ -n "$FOCAL_SUMMARY" ] && ITEMS+=("$FOCAL_SUMMARY")
 
-# ── Generar output (bash puro, sin jq) ───────────────────────────────────────
+# ── Generar output ───────────────────────────────────────────────────────────
+# CTX es texto plano con saltos de línea reales; el escape JSON se hace al emitir.
 CTX="Savia Init:"
 for item in "${ITEMS[@]}"; do
-  CTX="$CTX\\n- $item"
+  CTX="$CTX"$'\n- '"$item"
 done
 
 # Regenerar manifesto si está desactualizado (skills más nuevos que el manifesto)
@@ -435,7 +457,7 @@ if [[ -n "$REGISTRY_SCRIPT" ]]; then
   # List active sessions (timeout 2s to avoid adding latency)
   ACTIVE_SESSIONS=$(timeout 2s bash "$REGISTRY_SCRIPT" list 2>/dev/null || true)
   if [[ -n "$ACTIVE_SESSIONS" ]] && ! grep -q "No active sessions" <<< "$ACTIVE_SESSIONS" 2>/dev/null; then
-    ITEMS+=("Sesiones activas:\\n${ACTIVE_SESSIONS}")
+    ITEMS+=("Sesiones activas:"$'\n'"${ACTIVE_SESSIONS}")
   fi
 
   # Register current session if inside a nido
@@ -451,9 +473,7 @@ if [[ -n "$REGISTRY_SCRIPT" ]]; then
       --task    "$_REG_TASK" \
       --worktree "$_REG_WORKTREE" \
       >/dev/null 2>&1 || true
-    if [[ -n "${CLAUDE_ENV_FILE:-}" ]]; then
-      echo "export SAVIA_SESSION_ID=${_SESSION_ID}" >> "$CLAUDE_ENV_FILE"
-    fi
+    _env_export SAVIA_SESSION_ID "$_SESSION_ID"
   fi
 fi
 
@@ -465,4 +485,13 @@ if [[ -x "${_si_dir}/../../scripts/otel-emit.sh" ]]; then
     branch="${BRANCH:-N/A}" retention_days=180 >/dev/null 2>&1 || true
 fi
 
-printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$CTX"
+# Serializar con un codificador JSON (nunca printf manual): ramas, nidos o tareas de
+# sesión pueden llevar comillas, barras o saltos de línea.
+_emit_json() {
+  if command -v jq >/dev/null 2>&1; then
+    jq -cn --arg c "$1" '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$c}}' && return 0
+  fi
+  python3 -c 'import json,sys; print(json.dumps({"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":sys.argv[1]}}, ensure_ascii=False))' "$1" 2>/dev/null && return 0
+  printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"Savia Init:\\n- Savia lista (sin codificador JSON)"}}\n'
+}
+_emit_json "$CTX"

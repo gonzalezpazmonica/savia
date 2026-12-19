@@ -154,7 +154,7 @@ _run_hook() {
   run _run_hook "$TMPDIR_INJ/projects/test/CLAUDE.md"
   [[ "$status" -eq 0 ]]
 }
-@test "no input (empty stdin) exits cleanly" {
-  run bash "$HOOK"
-  [[ "$status" -eq 0 ]]
+@test "no input (empty stdin) is fail-closed (fusion5 P2)" {
+  run bash "$HOOK" < /dev/null
+  [[ "$status" -eq 2 ]]
 }

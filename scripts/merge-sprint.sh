@@ -9,7 +9,7 @@
 #   policy-plan | policy-request | policy-verify   SE-512 S1: grant de política (scripts/merge-sprint-policy.py)
 #
 # Estado: ${MERGE_SPRINT_HOME:-$HOME/.savia/merge-sprint} (fuera del repo). Política: config/merge-sprint-policy.conf.
-# Nunca: rebase, force-push, revert automático, tier 4, reintento de CI.
+# Nunca: rebase, force-push, revert automático, tier 4 núcleo, reintento de CI.
 # Salida de run: 0 terminado o parado (STOP manual, TTL, máximo, main no verde) · 5 anomalía o sprint ya parado
 # (hace falta un grant nuevo) · 6 en pausa, un PR espera al juez (§2.7) · 3/4 sin grant, cerrojo o datos manipulados.
 # Modo cola (apagado por defecto; MERGE_SPRINT_QUEUE=1 o merge_queue=1 en la política): cada PR autorizada entra en
@@ -21,22 +21,137 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HOME_MS="${MERGE_SPRINT_HOME:-$HOME/.savia/merge-sprint}"
-POLICY="${MERGE_SPRINT_POLICY:-$ROOT/config/merge-sprint-policy.conf}"
-REPO="${MERGE_SPRINT_REPO:-gonzalezpazmonica/savia}"
-GH="${GH:-gh}"
-ORCH="${MERGE_SPRINT_ORCHESTRATOR:-savia-orchestrator savia-orquestadora}"   # ids del orquestador, separados por espacios
-REG="$HOME_MS/reviews.jsonl"; JREG="$HOME_MS/judge.jsonl"; LEDGER="$HOME_MS/ledger.jsonl"; GRANT="$HOME_MS/grant.json"
-STOPF="$HOME_MS/STOP"; MANIFEST="$HOME_MS/manifest.json"
-GITROOT="${MERGE_SPRINT_GIT_ROOT:-$ROOT}"     # repo git sobre el que se re-sincronizan las ramas
-RESYNC="${MERGE_SPRINT_RESYNC:-1}"           # v2: re-sync con main dentro de run (0 = solo v1)
-BASE="${MERGE_SPRINT_BASE:-main}"
+TEST_MODE="${MERGE_SPRINT_TEST_MODE:-0}"
+if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then
+  HOME_MS="${MERGE_SPRINT_HOME:-}"
+  POLICY="${MERGE_SPRINT_POLICY:-$ROOT/config/merge-sprint-policy.conf}"
+  REPO="${MERGE_SPRINT_REPO:-gonzalezpazmonica/savia}"
+  ORCH="${MERGE_SPRINT_ORCHESTRATOR:-savia-orchestrator savia-orquestadora}"
+  GITROOT="${MERGE_SPRINT_GIT_ROOT:-$ROOT}"
+  BASE="${MERGE_SPRINT_BASE:-main}"
+  RESYNC="${MERGE_SPRINT_RESYNC:-1}"
+else
+  # Production authority inputs come from this checkout and the canonical repository.
+  # Environment values must not redirect policy, repository, base, or git operations.
+  HOME_MS="$HOME/.savia/merge-sprint"
+  POLICY="$ROOT/config/merge-sprint-policy.conf"
+  REPO="gonzalezpazmonica/savia"
+  ORCH="savia-orchestrator savia-orquestadora"
+  GITROOT="$ROOT"
+  BASE=main
+  RESYNC=1
+fi
+if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then GH="${GH:-gh}"; else GH=gh; fi
+if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then
+  JUDGE_MIN="${MERGE_SPRINT_JUDGE_MIN:-60}"
+else
+  JUDGE_MIN=60
+fi
+if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then
+  # In tests only, callers may supply a fixture after the temporary HOME_MS check above.
+  DELEGATION_CONFIG="${MERGE_SPRINT_APPROVAL_POLICY:-$ROOT/config/merge-sprint-approval-policy.json}"
+else
+  # Approval authority is loaded only from this fixed, ignored installation file.
+  # Environment variables cannot redirect the verifier to an agent-created repository/config.
+  DELEGATION_CONFIG="$ROOT/config/merge-sprint-approval-policy.json"
+  [[ -f "$DELEGATION_CONFIG" ]] || DELEGATION_CONFIG=""
+fi
+DELEGATED=0; DELEGATION_JSON=""; DELEGATION_ID=""; DELEGATION_REF=""; DELEGATION_LIMIT=0
 
 die() { echo "merge-sprint: $*" >&2; exit "${2:-1}"; }
 is_orch() { [[ " $ORCH " == *" $1 "* ]]; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 sha() { sha256sum | cut -d' ' -f1; }
+case "$TEST_MODE" in
+  0|1|2)
+    if [[ "$TEST_MODE" == 0 && -n "${MERGE_SPRINT_HOME:-}" ]]; then
+      # A caller may isolate state without entering fixture mode only under a validated temporary directory.
+      TEST_HOME="$MERGE_SPRINT_HOME"
+    elif [[ "$TEST_MODE" != 0 ]]; then
+      TEST_HOME="${MERGE_SPRINT_HOME:-}"
+    else
+      TEST_HOME=""
+    fi
+    if [[ -n "$TEST_HOME" ]]; then
+    [[ -n "${MERGE_SPRINT_HOME:-}" ]] || die "modo de prueba requiere MERGE_SPRINT_HOME temporal explícito" 3
+    python3 - "$TEST_HOME" "${TMPDIR:-/tmp}" <<'PY' || die "modo de prueba requiere MERGE_SPRINT_HOME temporal explícito" 3
+from pathlib import Path
+import sys
+try:
+    home=Path(sys.argv[1])
+    tmp=Path(sys.argv[2]).resolve(strict=True)
+    user_home=Path.home().resolve(strict=True)
+    resolved=home.resolve(strict=False)
+    resolved.relative_to(tmp)
+    try: resolved.relative_to(user_home)
+    except ValueError: pass
+    else: raise ValueError("temporary state must stay outside the real home")
+    if not home.is_absolute() or resolved == tmp: raise ValueError("home must be a child of TMPDIR")
+except Exception:
+    sys.exit(1)
+PY
+      HOME_MS="$TEST_HOME"
+    elif [[ "$TEST_MODE" != 0 ]]; then
+      die "modo de prueba requiere MERGE_SPRINT_HOME temporal explícito" 3
+    fi
+    case "${1:-}" in
+      plan|run|external-review|external-check|policy-*) NEED_FAKE_GH=1 ;;
+      *) NEED_FAKE_GH=0 ;;
+    esac
+    if [[ "$TEST_MODE" == 2 && "$NEED_FAKE_GH" == 1 ]]; then
+      python3 - "${GH:-gh}" "${TMPDIR:-/tmp}" <<'PY' || die "modo fixture requiere GH falso bajo TMPDIR" 3
+from pathlib import Path
+import hashlib,shutil,sys
+p=Path(sys.argv[1])
+found=Path(shutil.which(str(p)) or p)
+resolved=found.resolve(strict=False)
+tmp=Path(sys.argv[2]).resolve(strict=True)
+try: resolved.relative_to(tmp)
+except Exception: sys.exit(1)
+if not resolved.is_file() or found.is_symlink(): sys.exit(1)
+data=resolved.read_bytes()
+if not data.startswith(b"#!"): sys.exit(1)   # un binario (ELF) no es un gh falso
+import os
+dig=hashlib.sha256(data).digest()
+for d in os.environ.get("PATH","").split(os.pathsep):   # copia del contenido de cualquier gh del PATH que viva fuera de TMPDIR
+    c=Path(d or ".")/"gh"
+    try:
+        r=c.resolve(strict=True)
+        if not r.is_file(): continue
+        try: r.relative_to(tmp); continue
+        except ValueError: pass
+        if hashlib.sha256(r.read_bytes()).digest()==dig: sys.exit(1)
+    except OSError: continue
+PY
+    fi
+    ;;
+  *) die "MERGE_SPRINT_TEST_MODE inválido: use 0, 1 o 2" 3 ;;
+esac
+REG="$HOME_MS/reviews.jsonl"; JREG="$HOME_MS/judge.jsonl"; EREG="$HOME_MS/external.jsonl"; LEDGER="$HOME_MS/ledger.jsonl"; GRANT="$HOME_MS/grant.json"
+STOPF="$HOME_MS/STOP"; MANIFEST="$HOME_MS/manifest.json"
 mkdir -p "$HOME_MS" && chmod 700 "$HOME_MS"
+if [[ "$TEST_MODE" == 2 && "${NEED_FAKE_GH:-0}" == 1 ]]; then
+  # El gh de prueba corre con entorno mínimo (env -i + lista de permitidos): sin tokens, sin HOME real, sin gh en el PATH.
+  SAFEBIN="$HOME_MS/safe-bin"
+  if [[ ! -x "$SAFEBIN/.ready" ]]; then   # construcción atómica: otro run concurrente nunca ve el directorio a medias
+    SB_TMP=$(mktemp -d "$HOME_MS/safe-bin.XXXXXX")
+    for t in bash sh env cat dirname basename sha256sum date sort awk sed grep egrep tr cut head tail printf echo wc mkdir cp mv ls ln touch tee uniq paste xargs find readlink realpath mktemp sleep true false test stat python3 jq git diff comm id uname hostname expr flock timeout kill rm rmdir chmod ps pgrep nohup setsid od base64 gzip tar cmp yes seq nl rev fold gpg gpgconf gpg-agent gpg-connect-agent; do
+      tp=$(PATH="/usr/local/bin:/usr/bin:/bin" command -v "$t" 2>/dev/null) && [[ "$tp" == /* ]] && ln -sf "$tp" "$SB_TMP/$t"
+    done
+    : > "$SB_TMP/.ready"; chmod +x "$SB_TMP/.ready"
+    mv -T "$SB_TMP" "$SAFEBIN" 2>/dev/null || find "$SB_TMP" -delete
+  fi
+  GH_INNER=$(python3 -c 'import shutil,sys;from pathlib import Path;print(Path(shutil.which(sys.argv[1]) or sys.argv[1]).resolve())' "$GH")
+  {
+    printf '#!%s\n' "$SAFEBIN/bash"
+    mkdir -p "$SAFEBIN/home"
+    printf 'a=(HOME=%q PATH=%q)\n' "$SAFEBIN/home" "$SAFEBIN"
+    printf '%s\n' 'while IFS= read -r n; do case "$n" in HOME|PATH) continue;; GH_FLIP_*|GH_TIER4*|GH_RENAME|GH_MISSING_PREVIOUS) ;; GH_*|GITHUB_*|XDG_*|SSH_*|AWS_*|ANTHROPIC_*|OPENAI_*|*TOKEN*|*SECRET*|*PASSWORD*|*PASSWD*|*CREDENTIAL*|*API_KEY*) continue;; esac; a+=("$n=${!n}"); done < <(compgen -e)'
+    printf 'exec %q -i "${a[@]}" %q "$@"\n' "$SAFEBIN/env" "$GH_INNER"
+  } > "$SAFEBIN/gh-sandbox"
+  chmod 700 "$SAFEBIN/gh-sandbox"
+  GH="$SAFEBIN/gh-sandbox"
+fi
 
 policy() {  # policy <clave> → valor; fail-closed si falta el fichero o la clave
   [[ -f "$POLICY" ]] || die "política ausente: $POLICY" 2
@@ -45,8 +160,57 @@ policy() {  # policy <clave> → valor; fail-closed si falta el fichero o la cla
   echo "$v"
 }
 
+policy_optional() {  # policy_optional <clave> → valor vacío si el campo todavía no está fijado
+  [[ -f "$POLICY" ]] || die "política ausente: $POLICY" 2
+  awk -F'=' -v k="$1" '$1==k {sub(/^[^=]*=/,""); print; found=1; exit} END {if (!found) print ""}' "$POLICY"
+}
+
+main_policy_digest() {  # el pin de delegación solo procede del ref de autoridad actualizado, nunca del worktree
+  local value
+  value=$(git -C "$GITROOT" show "origin/main:config/merge-sprint-policy.conf" 2>/dev/null) || return 1
+  awk -F= '$1=="delegation_policy_sha256" {sub(/^[^=]*=/,""); print; found++} END {if (found != 1) exit 1}' <<<"$value"
+}
+
+delegation_digest_guard() {  # compara el pin del manifiesto con origin/main antes de ejecutar y de cada merge
+  local pinned current
+  pinned=$(python3 - "$MANIFEST" <<'PY'
+import json,sys
+try:
+    value=json.load(open(sys.argv[1])).get("delegation_policy_sha256")
+    if not isinstance(value,str): raise ValueError()
+    print(value)
+except Exception:
+    sys.exit(1)
+PY
+  ) || return 1
+  if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then
+    current=$(policy_optional delegation_policy_sha256) || return 1
+  else
+    git -C "$GITROOT" fetch -q origin 2>/dev/null || return 1
+    current=$(main_policy_digest) || return 1
+  fi
+  [[ "$pinned" == "$current" ]]
+}
+
+delegation_policy_enabled() {  # activa solo con digest versionado y coincidencia byte a byte
+  local expected actual
+  if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then
+    expected=$(policy_optional delegation_policy_sha256) || die "no se pudo leer delegation_policy_sha256" 2
+  else
+    expected=$(main_policy_digest) || die "no se pudo leer delegation_policy_sha256 desde origin/main" 2
+  fi
+  [[ -n "$expected" ]] || return 1
+  [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || die "delegation_policy_sha256 inválido" 3
+  [[ -n "$DELEGATION_CONFIG" && -r "$DELEGATION_CONFIG" ]] || die "digest de delegación fijado pero falta la política SE-488" 3
+  actual=$(sha256sum -- "$DELEGATION_CONFIG") || die "no se pudo leer la política SE-488" 3
+  actual=${actual%% *}
+  [[ "$actual" == "$expected" ]] || die "digest de política SE-488 distinto del fijado" 3
+  return 0
+}
+
 queue_mode() {  # 0 si el modo cola está activo; la variable manda sobre la política; fail-closed ante otro valor
-  local v="${MERGE_SPRINT_QUEUE:-}"
+  local v=""
+  [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]] && v="${MERGE_SPRINT_QUEUE:-}"
   if [[ -z "$v" ]]; then
     [[ -f "$POLICY" ]] || die "política ausente: $POLICY" 2
     v=$(awk -F'=' '$1=="merge_queue" {sub(/^[^=]*=/,""); print; exit}' "$POLICY"); v="${v:-0}"
@@ -92,6 +256,7 @@ cmd_review_register() {
   local pr="$1" file="$2"
   [[ -f "$file" ]] || die "informe inexistente: $file"
   [[ "$pr" =~ ^[0-9]+$ ]] || die "pr inválido: $pr" 3
+  [[ "$(head -c 9 "$file")" != "EXTERNAL:" ]] || die "EXTERNAL no se acepta por review-register" 3
   if [[ "$(head -c 6 "$file")" == "JUDGE:" ]]; then
     # Veredicto del juez de cambios (§2.7): se registra tal cual; run lo valida y, si no es válido, para.
     local copy="$HOME_MS/judge/$pr-$(sha < "$file" | cut -c1-12).verdict.md"
@@ -134,6 +299,31 @@ sys.exit(0 if not hold and need <= roles else 1)
 PY
 }
 
+delegated_reviews_ok() {  # además exige revisores distintos para correctness y security en tier 3/4
+  python3 - "$REG" "$1" "$2" "$3" "$ORCH" <<'PY'
+import hashlib,json,sys
+reg,pr,sha,tier,orch=sys.argv[1],int(sys.argv[2]),sys.argv[3],int(sys.argv[4]),sys.argv[5]
+need=("correctness","security") if tier>=3 else ("correctness",)
+orchestrators={x.lower() for x in orch.split()}
+roles={}
+try:
+    for line in open(reg,encoding="utf-8"):
+        d=json.loads(line)
+        if d.get("pr")!=pr or d.get("sha")!=sha: continue
+        if hashlib.sha256(open(d["file"],"rb").read()).hexdigest()!=d["hash"]: sys.exit(1)
+        if d.get("verdict")!="APPROVE": sys.exit(1)
+        reviewer,author=d.get("reviewer"),d.get("author")
+        if not isinstance(reviewer,str) or not isinstance(author,str): sys.exit(1)
+        reviewer,author=reviewer.lower(),author.lower()
+        if reviewer==author or reviewer in orchestrators: sys.exit(1)
+        roles.setdefault(d.get("role"),set()).add(reviewer)
+    if any(not roles.get(r) for r in need): sys.exit(1)
+    if len(need)>1 and not any(a!=b for a in roles[need[0]] for b in roles[need[1]]): sys.exit(1)
+except Exception:
+    sys.exit(1)
+PY
+}
+
 hold_blocks() {  # hold_blocks <pr> <sha_usado> <cabeza_actual> → 0 si un HOLD retiene la PR (incidente #1642)
   # reviews_ok solo mira (pr, sha_usado): una cabeza equivalente posterior con HOLD pasaba con la APPROVE antigua.
   # Retiene: cualquier HOLD sobre la cabeza actual o sobre el sha usado; y cualquier otro HOLD de la PR que no
@@ -168,10 +358,317 @@ PY
   [[ $? -ne 1 ]]
 }
 
+gh_no_changes_requested() {  # gh_no_changes_requested <pr> <sha> → 0 si no hay CHANGES_REQUESTED vigente; API ilegible = rechazo
+  local raw
+  raw=$($GH api --paginate "repos/$REPO/pulls/$1/reviews" --jq '.[] | @json') || return 1
+  python3 - "$2" "$raw" <<'PY'
+import json,sys
+sha,raw=sys.argv[1:]
+try:
+    reviews=[json.loads(line) for line in raw.splitlines() if line]
+    latest={}
+    for r in sorted(reviews,key=lambda x:x.get("submitted_at") or ""):
+        login=(r.get("user") or {}).get("login")
+        if not isinstance(login,str) or not isinstance(r.get("state"),str): raise ValueError("review malformed")
+        latest[login.lower()]=r
+    if any(r.get("state")=="CHANGES_REQUESTED" for r in latest.values()): sys.exit(1)
+except Exception:
+    sys.exit(2)
+PY
+}
+
 pr_tier() {  # tier calculado por risk-tier.py sobre los ficheros del PR
-  local files; files=$($GH pr diff "$1" -R "$REPO" --name-only 2>/dev/null | tr '\n' ' ')
-  [[ -n "$files" ]] || { echo 4; return; }
-  python3 "$ROOT/scripts/risk-tier.py" --diff "$files" --base "origin/$BASE" --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tier",4))' 2>/dev/null || echo 4
+  local rows result files
+  if rows=$($GH api --paginate "repos/$REPO/pulls/$1/files" --jq '.[] | [if (.status=="renamed" and (.previous_filename|type)=="string") then "R100" elif .status=="renamed" then "?" elif .status=="added" then "A" elif .status=="removed" then "D" elif (.status=="modified" or .status=="changed") then "M" else "?" end, (if (.status=="renamed" or .status=="removed") then (.previous_filename // .filename) else .filename end), (if .status=="renamed" then .filename else "" end)] | @tsv' 2>/dev/null); then
+    [[ -n "$rows" ]] || { echo 4; return; }
+    result=$(python3 "$ROOT/scripts/risk-tier.py" --name-status "$rows" --base "origin/$BASE" --json 2>/dev/null) || { echo 4; return; }
+    python3 -c 'import json,sys; print(json.load(sys.stdin).get("tier",4))' <<<"$result" 2>/dev/null || echo 4
+    return
+  fi
+  # El diff omite previous_filename: un fallo de API no puede rebajar el riesgo.
+  echo 4
+}
+
+pr_core() {  # true si alguna ruta nueva o antigua del PR está en el núcleo; error = fail-closed
+  local rows
+  if ! rows=$($GH api --paginate "repos/$REPO/pulls/$1/files" --jq '.[] | [if (.status=="renamed" and (.previous_filename|type)=="string") then "R100" elif .status=="renamed" then "?" elif .status=="added" then "A" elif .status=="removed" then "D" elif (.status=="modified" or .status=="changed") then "M" else "?" end, (if (.status=="renamed" or .status=="removed") then (.previous_filename // .filename) else .filename end), (if .status=="renamed" then .filename else "" end)] | @tsv' 2>/dev/null); then return 0; fi
+  python3 - "$ROOT/scripts/risk-tier.py" "$rows" <<'PY'
+import importlib.util, sys
+spec=importlib.util.spec_from_file_location("risk_tier",sys.argv[1]); mod=importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+try:
+    rows=[line.split("\t") for line in sys.argv[2].splitlines() if line]
+    if not rows: raise ValueError("empty PR file list")
+    for row in rows:
+        if len(row)<2 or row[0] not in ("M","A","D","T","R100"): raise ValueError("malformed file row")
+        if row[0]=="R100" and (len(row)<3 or not row[2]): raise ValueError("rename without previous filename")
+        if mod.is_core(row[1]) or (len(row)>2 and row[2] and mod.is_core(row[2])): sys.exit(0)
+except Exception: sys.exit(0)
+sys.exit(1)
+PY
+}
+
+pr_delegation_exclusion() {  # imprime núcleo_SE-362, excepción_SE-362 o vacío; entrada/API dudosa = excluida
+  local rows
+  if ! rows=$($GH api --paginate "repos/$REPO/pulls/$1/files" --jq '.[] | [if (.status=="renamed" and (.previous_filename|type)=="string") then "R100" elif .status=="renamed" then "?" elif .status=="added" then "A" elif .status=="removed" then "D" elif (.status=="modified" or .status=="changed") then "M" else "?" end, (if (.status=="renamed" or .status=="removed") then (.previous_filename // .filename) else .filename end), (if .status=="renamed" then .filename else "" end)] | @tsv' 2>/dev/null); then echo clasificacion_ilegible; return 0; fi
+  python3 - "$ROOT/scripts/risk-tier.py" "$rows" <<'PY'
+import importlib.util,sys
+s=importlib.util.spec_from_file_location("risk_tier",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m)
+try:
+    rows=[line.split("\t") for line in sys.argv[2].splitlines() if line]
+    if not rows: raise ValueError("empty PR file list")
+    paths=[]
+    for r in rows:
+        if len(r)<2 or r[0] not in ("M","A","D","T","R100"): raise ValueError("bad status")
+        paths.extend([r[1]] + ([r[2]] if len(r)>2 and r[2] else []))
+    if any(m.is_core(p) for p in paths): print("nucleo_SE-362")
+    elif any(p.replace("\\","/").lower() in tuple(x.lower() for x in m.TIER_3_EXACT) for p in paths): print("excepcion_SE-362")
+    else: print("")
+except Exception:
+    print("clasificacion_ilegible")
+PY
+}
+
+human_ok() {  # human_ok <pr> <sha>: última revisión de una persona independiente con escritura
+  python3 - "$GH" "$REPO" "$1" "$2" "$ORCH" <<'PY'
+import json, subprocess, sys
+gh, repo, pr, sha, orch=sys.argv[1:]
+def call(*args):
+    r=subprocess.run([gh,*args],capture_output=True,text=True)
+    if r.returncode: raise RuntimeError("gh api failed")
+    return json.loads(r.stdout)
+try:
+    detail=call("pr","view",pr,"-R",repo,"--json","author,headRefOid")
+    if detail.get("headRefOid") != sha: sys.exit(1)
+    author=detail["author"]["login"].lower()
+    sprint=call("api","user")["login"].lower()
+    orchestrators={x.lower() for x in orch.split()}
+    raw=subprocess.run([gh,"api","--paginate",f"repos/{repo}/pulls/{pr}/reviews","--jq",".[] | @json"],capture_output=True,text=True)
+    if raw.returncode: raise RuntimeError("gh reviews failed")
+    reviews=[json.loads(line) for line in raw.stdout.splitlines() if line]
+    if not isinstance(reviews,list): sys.exit(1)
+    latest={}
+    for review in reviews:
+        login=(review.get("user") or {}).get("login")
+        if login: latest[login.lower()]=review
+    if any((r.get("commit_id") == sha and r.get("state") == "CHANGES_REQUESTED") for r in latest.values()): sys.exit(1)
+    for login, review in latest.items():
+        if login in (author,sprint) or login in orchestrators or review.get("commit_id") != sha or review.get("state") != "APPROVED": continue
+        if call("api",f"users/{login}").get("type") != "User": continue
+        perm=call("api",f"repos/{repo}/collaborators/{login}/permission").get("permission")
+        if perm in ("write","maintain","admin"):
+            print(review.get("id", "")); sys.exit(0)
+except Exception as exc:
+    print(f"merge-sprint: no se pudo validar aprobación humana: {exc}", file=sys.stderr)
+sys.exit(1)
+PY
+}
+
+ci_full() {  # ci_full <sha>: todos los check-runs de la cabeza deben terminar en success
+  local checks; checks=$($GH api --paginate "repos/$REPO/commits/$1/check-runs" --jq '.check_runs[] | [.name,.status,.conclusion] | @tsv' 2>/dev/null) || return 1
+  python3 - "$checks" <<'PY'
+import sys
+rows=[x.split("\t") for x in sys.argv[1].splitlines() if x]
+sys.exit(0 if rows and all(len(r)==3 and r[1]=="completed" and r[2]=="success" for r in rows) else 1)
+PY
+}
+
+external_ok() {  # external_ok <pr> <sha>: informe íntegro creado por external-review, APPROVE sin P0/P1/bloqueantes
+  python3 - "$EREG" "$HOME_MS/external" "$1" "$2" "$(policy external_bin)" <<'PY'
+import hashlib,json,os,sys
+reg,root,pr,sha,configured_bin=sys.argv[1],sys.argv[2],int(sys.argv[3]),sys.argv[4],sys.argv[5]
+try:
+    prev="genesis"; found=[]
+    for line in open(reg):
+        d=json.loads(line)
+        if d.get("prev") != prev: raise ValueError("broken chain")
+        prev=hashlib.sha256(line.encode()).hexdigest()
+        if d.get("pr") != pr or d.get("sha") != sha: continue
+        report=os.path.realpath(d["report"])
+        if os.path.commonpath([os.path.realpath(root),report]) != os.path.realpath(root): raise ValueError("report outside external dir")
+        parent=os.path.dirname(report); name=os.path.basename(parent)
+        if os.path.dirname(parent)!=os.path.realpath(root) or not name.startswith(f"{pr}-{sha}-"): raise ValueError("report outside subcommand directory layout")
+        if os.stat(parent).st_mode & 0o777 != 0o700 or os.stat(report).st_mode & 0o777 != 0o600: raise ValueError("report permissions are not private")
+        if not os.path.isfile(report) or hashlib.sha256(open(report,"rb").read()).hexdigest()!=d.get("report_sha256"): raise ValueError("report hash mismatch")
+        prompt=os.path.join(parent,"prompt.txt")
+        if not os.path.isfile(prompt) or os.stat(prompt).st_mode & 0o777 != 0o600 or hashlib.sha256(open(prompt,"rb").read()).hexdigest()!=d.get("prompt_sha256"): raise ValueError("prompt hash mismatch")
+        doc=json.load(open(report))
+        if doc.get("sha")!=sha or doc.get("pr")!=pr or doc.get("verdict")!=d.get("verdict"): raise ValueError("report mismatch")
+        if doc.get("provider")!="codex-cli" or doc.get("reviewer")!="codex" or d.get("reviewer")!="codex": raise ValueError("wrong reviewer")
+        version=d.get("cli_version",""); cli_bin=d.get("cli_bin","")
+        if not isinstance(version,str) or not __import__("re").fullmatch(r"codex-cli[ \t]+[0-9]+(?:\.[0-9]+){1,2}",version): raise ValueError("not a configured Codex CLI version")
+        if not isinstance(cli_bin,str) or not os.path.isabs(cli_bin) or os.path.realpath(cli_bin)!=os.path.realpath(configured_bin): raise ValueError("not the configured Codex CLI binary")
+        findings=doc.get("findings")
+        if not isinstance(findings,list): raise ValueError("invalid findings")
+        counts={"P0":0,"P1":0,"P2":0}; blocking=0
+        for f in findings:
+            if not isinstance(f,dict) or set(f)!={"sev","file","line","text","blocking"} or f.get("sev") not in counts or type(f.get("line")) is not int or f["line"]<0 or not isinstance(f.get("file"),str) or not isinstance(f.get("text"),str) or type(f.get("blocking")) is not bool: raise ValueError("invalid finding")
+            counts[f["sev"]]+=1
+            if f["sev"]=="P2" and f["blocking"]: blocking+=1
+        if (doc.get("p0"),doc.get("p1"),doc.get("p2"),doc.get("p2_blocking"))!=(counts["P0"],counts["P1"],counts["P2"],blocking): raise ValueError("finding counters mismatch")
+        if doc.get("verdict")!="APPROVE" or any(type(doc.get(k)) is not int or doc.get(k)!=0 for k in ("p0","p1","p2_blocking")): raise ValueError("not approvable")
+        found.append(d)
+    sys.exit(0 if found and not any(d.get("verdict")!="APPROVE" for d in found) else 1)
+except Exception: sys.exit(1)
+PY
+}
+
+github_holds_clear() {  # bloquea si una revisión vigente de cualquier login pide cambios sobre el SHA exacto
+  local reviews
+  reviews=$($GH api --paginate "repos/$REPO/pulls/$1/reviews" --jq '.[] | @json' 2>/dev/null) || return 1
+  python3 - "$1" "$2" "$reviews" <<'PY'
+import json,sys
+pr,sha,raw=int(sys.argv[1]),sys.argv[2],sys.argv[3]
+try:
+    latest={}
+    for line in raw.splitlines():
+        if not line: continue
+        r=json.loads(line); login=(r.get("user") or {}).get("login")
+        if login: latest[login.lower()]=r
+    sys.exit(1 if any(r.get("commit_id")==sha and r.get("state")=="CHANGES_REQUESTED" for r in latest.values()) else 0)
+except Exception: sys.exit(1)
+PY
+}
+
+cmd_external_review() {  # external-review <pr>: solo Codex escribe informes externos
+  local pr="$1" head tier bin model timeout_min today count work prompt diff last raw report rc start finish base_sha report_hash body template schema version session_id="unavailable" invalid=0 current_head
+  [[ "$pr" =~ ^[0-9]+$ ]] || die "pr inválido" 3
+  if [[ -n "${MERGE_SPRINT_EXTERNAL_BIN:-}" && "${MERGE_SPRINT_TEST_MODE:-0}" != 1 ]]; then
+    die "MERGE_SPRINT_EXTERNAL_BIN requiere MERGE_SPRINT_TEST_MODE=1" 3
+  fi
+  head=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid) || die "no se pudo leer la cabeza" 4
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || die "SHA inválido" 4
+  tier=$(pr_tier "$pr"); [[ "$tier" == 4 ]] || die "external-review requiere tier 4" 3
+  pr_core "$pr" && die "external-review no revisa núcleo" 3
+  reviews_ok "$pr" "$head" 4 || die "faltan APPROVE correctness/security sobre SHA exacto" 3
+  ci_full "$head" || die "CI completa no está verde" 3
+  verify_chain "$EREG" || die "registro externo manipulado" 4
+  external_ok "$pr" "$head" && die "ya hay una aprobación externa válida para este SHA" 3
+  exec 8>"$HOME_MS/external.lock"; flock -n 8 || die "otra revisión externa está en curso" 7
+  today=$(date -u +%F)
+  count=$(python3 - "$EREG" "$today" <<'PY'
+import json,sys
+try: print(sum(1 for l in open(sys.argv[1]) if json.loads(l).get("ts","").startswith(sys.argv[2])))
+except FileNotFoundError: print(0)
+PY
+  )
+  (( count < $(policy external_max_per_day) )) || { ledger event=EXTERNAL_SKIP pr="$pr" sha="$head" reason=quota; die "cuota diaria agotada" 7; }
+  bin=$(policy external_bin); model=$(policy external_model); timeout_min=$(policy external_timeout_min)
+  if [[ -n "${MERGE_SPRINT_EXTERNAL_BIN:-}" ]]; then
+    [[ "${MERGE_SPRINT_TEST_MODE:-0}" == 1 ]] || die "MERGE_SPRINT_EXTERNAL_BIN requiere MERGE_SPRINT_TEST_MODE=1" 3
+    bin="$MERGE_SPRINT_EXTERNAL_BIN"
+  fi
+  install_cmd='sudo install -o root -g root -m 0755 "$(command -v codex)" /usr/local/bin/codex'
+  [[ -x "$bin" ]] || die "Codex debe estar instalado y ser ejecutable; instala o reinstala con: $install_cmd" 7
+  if [[ "$TEST_MODE" != 1 ]]; then
+    local owner
+    owner=$(stat -c '%u' -- "$bin" 2>/dev/null) || die "no se pudo comprobar el propietario de Codex; instala o reinstala con: $install_cmd" 7
+    [[ "$owner" == 0 ]] || die "Codex debe ser propiedad de root; instala o reinstala con: $install_cmd" 7
+    version=$("$bin" --version 2>/dev/null) || die "no se pudo leer versión del CLI Codex" 7
+    [[ "$version" =~ ^codex-cli[[:space:]] ]] || die "binario externo no es codex-cli" 7
+    [[ "$bin" == /* ]] || die "external_bin debe ser una ruta absoluta" 7
+  else
+    version="codex-cli test-mode"
+  fi
+  mkdir -p "$HOME_MS/external"; chmod 700 "$HOME_MS/external"
+  work=$(mktemp -d "$HOME_MS/external/.review-$pr-$head.XXXXXX") || die "no se pudo crear directorio de informe" 4
+  chmod 700 "$work"
+  base_sha=$(git -C "$GITROOT" rev-parse "origin/$BASE^{commit}" 2>/dev/null) || { safe_rm_rf "$HOME_MS/external" "$work"; die "sin base congelada" 4; }
+  diff="$work/diff.patch"; prompt="$work/prompt.txt"; last="$work/last.json"; raw="$work/events.jsonl"; template="$work/review-prompt.md"; schema="$work/verdict.schema.json"
+  git -C "$GITROOT" show "origin/main:config/merge-sprint-external/review-prompt.md" > "$template" || die "prompt externo no existe en origin/main" 4
+  git -C "$GITROOT" show "origin/main:config/merge-sprint-external/verdict.schema.json" > "$schema" || die "esquema externo no existe en origin/main" 4
+  $GH pr diff "$pr" -R "$REPO" --patch > "$diff" || { safe_rm_rf "$HOME_MS/external" "$work"; die "no se pudo obtener diff" 4; }
+  current_head=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid) || { safe_rm_rf "$HOME_MS/external" "$work"; die "no se pudo volver a leer la cabeza tras el diff" 4; }
+  [[ "$current_head" == "$head" ]] || { safe_rm_rf "$HOME_MS/external" "$work"; die "la cabeza de la PR cambió después de obtener el diff" 4; }
+  sed -e "s/{{PR}}/$pr/g" -e "s/{{SHA}}/$head/g" -e "s/{{BASE_SHA}}/$base_sha/g" -e "s|{{DIFF_FILE}}|$diff|g" \
+    "$template" > "$prompt" || { safe_rm_rf "$HOME_MS/external" "$work"; die "prompt no legible" 4; }
+  start=$(date +%s)
+  timeout "${timeout_min}m" "$bin" exec --json -m "$model" -s read-only -C "$ROOT" \
+    -c project_doc_max_bytes=0 --output-schema "$schema" \
+    -o "$last" - < "$prompt" > "$raw" 2> "$work/stderr.log"
+  rc=$?; finish=$(date +%s)
+  current_head=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid) || { safe_rm_rf "$HOME_MS/external" "$work"; die "no se pudo volver a leer la cabeza tras Codex" 4; }
+  [[ "$current_head" == "$head" ]] || { safe_rm_rf "$HOME_MS/external" "$work"; die "la cabeza de la PR cambió durante la revisión" 4; }
+  if (( rc == 0 )) && python3 - "$last" "$pr" "$head" <<'PY'
+import json,sys
+try:
+ d=json.load(open(sys.argv[1])); assert set(d)=={"verdict","pr","sha","p0","p1","p2","p2_blocking","findings"}
+ assert d["pr"]==int(sys.argv[2]) and d["sha"]==sys.argv[3]
+ assert d["verdict"] in ("APPROVE","HOLD") and all(type(d[k]) is int and d[k]>=0 for k in ("p0","p1","p2","p2_blocking"))
+ assert isinstance(d["findings"],list)
+ counts={"P0":0,"P1":0,"P2":0}; blocking=0
+ for f in d["findings"]:
+  assert set(f)=={"sev","file","line","text","blocking"} and f["sev"] in ("P0","P1","P2") and type(f["line"]) is int and f["line"]>=0 and isinstance(f["file"],str) and isinstance(f["text"],str) and type(f["blocking"]) is bool
+  counts[f["sev"]]+=1
+  if f["sev"]=="P2" and f["blocking"]: blocking+=1
+ if (d["p0"],d["p1"],d["p2"],d["p2_blocking"])!=(counts["P0"],counts["P1"],counts["P2"],blocking):
+  d["verdict"]="INVALID"; json.dump(d,open(sys.argv[1],"w"),sort_keys=True)
+except Exception: sys.exit(1)
+PY
+  then
+    session_id=$(python3 - "$raw" <<'PY'
+import json,sys
+try:
+ for line in open(sys.argv[1]):
+  d=json.loads(line)
+  if d.get("type")=="thread.started" and isinstance(d.get("thread_id"),str) and d["thread_id"]: print(d["thread_id"]); sys.exit(0)
+except Exception: pass
+sys.exit(1)
+PY
+    ) || rc=1
+  else
+    rc=1
+    if python3 - "$last" <<'PY'
+import json,sys
+try: sys.exit(0 if json.load(open(sys.argv[1])).get("verdict")=="INVALID" else 1)
+except Exception: sys.exit(1)
+PY
+    then invalid=1; rc=0; fi
+  fi
+  if (( rc != 0 )); then
+    report="$work/report.json"
+    python3 - "$report" "$pr" "$head" "$rc" "$start" "$finish" <<'PY'
+import json,sys
+json.dump({"pr":int(sys.argv[2]),"sha":sys.argv[3],"verdict":"HOLD","p0":0,"p1":0,"p2":0,"p2_blocking":1,"provider":"codex-cli","reviewer":"codex","error":"invalid or failed CLI output","exit":int(sys.argv[4])},open(sys.argv[1],"w"),sort_keys=True)
+PY
+  elif (( invalid )); then
+    python3 - "$last" "$work/report.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1])); d["verdict"]="INVALID"; d["provider"]="codex-cli"; d["reviewer"]="codex"
+json.dump(d,open(sys.argv[2],"w"),sort_keys=True)
+PY
+  else
+    python3 - "$last" "$work/report.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1]));
+if d["verdict"]=="APPROVE" and (d["p0"]>0 or d["p1"]>0 or d["p2_blocking"]>0): d["verdict"]="HOLD"
+d["provider"]="codex-cli"; d["reviewer"]="codex"; json.dump(d,open(sys.argv[2],"w"),sort_keys=True)
+PY
+  fi
+  chmod 600 "$diff" "$prompt" "$raw" "$work/stderr.log" "$template" "$schema" "$work/report.json" || die "no se pudieron proteger los artefactos de revisión" 4
+  [[ ! -e "$last" ]] || chmod 600 "$last" || die "no se pudo proteger el resultado del revisor" 4
+  local final_dir; final_dir="$HOME_MS/external/$pr-$head-$(date +%s)"; mkdir -m 700 "$final_dir" || die "no se pudo crear el directorio final"
+  mv "$diff" "$prompt" "$raw" "$template" "$schema" "$work/stderr.log" "$work/report.json" "$final_dir/" || die "no se pudieron conservar los artefactos"
+  [[ ! -e "$last" ]] || mv "$last" "$final_dir/last.json" || die "no se pudo conservar el resultado del revisor"
+  rmdir "$work" || die "directorio temporal de revisión no vacío"
+  report="$final_dir/report.json"
+  report_hash=$(sha < "$report")
+  body=$(python3 - "$pr" "$head" "$report" "$report_hash" "$start" "$finish" "$session_id" "$version" "$model" "$bin" "$final_dir/prompt.txt" <<'PY'
+import json,sys,datetime,hashlib
+a=sys.argv[1:]; print(json.dumps({"ts":datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),"pr":int(a[0]),"sha":a[1],"verdict":json.load(open(a[2])).get("verdict"),"report":a[2],"report_sha256":a[3],"duration_s":int(a[5])-int(a[4]),"reviewer":"codex","session_id":a[6],"cli_version":a[7],"model":a[8],"cli_bin":a[9],"prompt_sha256":hashlib.sha256(open(a[10],"rb").read()).hexdigest(),"schema_sha256":hashlib.sha256(open(a[2].replace("report.json","verdict.schema.json"),"rb").read()).hexdigest()},sort_keys=True,separators=(",",":")))
+PY
+  ) || die "no se pudo codificar el informe" 4
+  chain_append "$EREG" "$body" || die "no se pudo registrar el informe externo" 4
+  python3 - "$report" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1])); print(f"external-review #{d['pr']} {d['sha'][:8]} {d['verdict']} p0={d['p0']} p1={d['p1']} p2={d['p2']}")
+PY
+}
+
+tier4_gate() {  # tier4_gate <pr> <sha>: no core, third-party approval and full green CI
+  pr_core "$1" && return 1
+  github_holds_clear "$1" "$2" || return 1
+  external_ok "$1" "$2" || return 1
+  ci_full "$2"
 }
 
 blob_on_main() { git -C "$GITROOT" rev-parse -q --verify "origin/$BASE:$1" 2>/dev/null; }
@@ -259,9 +756,21 @@ PY
 
 cmd_plan() {
   verify_chain "$REG" || die "registro de revisiones manipulado" 4
-  git -C "$GITROOT" fetch -q origin 2>/dev/null
+  verify_chain "$EREG" || die "registro externo manipulado" 4
+  local policy_digest
+  if [[ "$TEST_MODE" == 1 || "$TEST_MODE" == 2 ]]; then
+    policy_digest=$(policy_optional delegation_policy_sha256) || die "no se pudo leer delegation_policy_sha256" 2
+  else
+    git -C "$GITROOT" fetch -q origin 2>/dev/null || die "no se pudo actualizar origin/main" 4
+    policy_digest=$(main_policy_digest) || die "no se pudo leer delegation_policy_sha256 desde origin/main" 4
+  fi
+  if delegation_policy_enabled; then
+    DELEGATION_JSON=$(delegation_check) || die "delegación SE-488 no verificable: $DELEGATION_JSON" 3
+    DELEGATED=1; delegation_load_fields || die "recibo de delegación mal formado" 3
+  fi
   clean_labels
   local max_prs allowed; max_prs=$(policy max_prs) || exit 2; allowed=$(policy allowed_tiers) || exit 2
+  (( DELEGATED == 0 )) || allowed="1,2,3,4"
   # Código congelado (SE-500 S2): el commit de main y el blob del resolutor entran en el manifiesto y en el digest;
   # la equivalencia de este plan ya regenera derivados con ese mismo commit.
   local mc rsb
@@ -277,13 +786,22 @@ cmd_plan() {
     local cur_head="$head"
     tier=$(pr_tier "$n")
     [[ ",$allowed," == *",$tier,"* ]] || continue
+    local third_party=""
+    if (( DELEGATED )); then
+      local exclusion; exclusion=$(pr_delegation_exclusion "$n")
+      [[ -z "$exclusion" ]] || { echo "excluida PR $n: $exclusion" >&2; continue; }
+    fi
+    if (( tier == 4 )); then
+      pr_core "$n" && { echo "excluida PR $n: tier_4_nucleo" >&2; continue; }
+    fi
     # El workflow remoto integra main en las ramas tras cada merge: si el head actual no tiene revisión
     # propia, vale la revisión más reciente cuyo sha sea equivalente al head (§2.6). El manifiesto lleva
     # el sha revisado; run vuelve a exigir la equivalencia con el head de ese momento.
-    if ! reviews_ok "$n" "$head" "$tier"; then
+    local review_gate=reviews_ok; (( DELEGATED == 0 )) || review_gate=delegated_reviews_ok
+    if ! "$review_gate" "$n" "$head" "$tier"; then
       local cand found="" rev=0
       for cand in $(reviewed_shas "$n"); do
-        reviews_ok "$n" "$cand" "$tier" || continue
+        "$review_gate" "$n" "$cand" "$tier" || continue
         rev=1
         head_equivalent "$cand" "$head" "$(pr_refs "$n" "$cand")" && { found="$cand"; break; }
       done
@@ -298,12 +816,23 @@ cmd_plan() {
     if hold_blocks "$n" "$head" "$cur_head"; then
       echo "excluida PR $n: HOLD registrado sobre la cabeza actual o posterior a la revisión usada" >&2; continue
     fi
+    if (( tier == 4 )); then
+      external_ok "$n" "$head" || { echo "excluida PR $n: falta APPROVE de Codex sobre SHA exacto" >&2; continue; }
+      third_party="codex:$(python3 - "$EREG" "$n" "$head" <<'PY'
+import json,sys
+for l in reversed(open(sys.argv[1]).read().splitlines()):
+ d=json.loads(l)
+ if d.get("pr")==int(sys.argv[2]) and d.get("sha")==sys.argv[3] and d.get("verdict")=="APPROVE": print(d.get("report_sha256","")); break
+PY
+)"
+      ci_full "$head" || { echo "excluida PR $n: CI completa no está verde" >&2; continue; }
+    fi
     local meta files; meta=$(pr_meta "$n") || continue
     # Los checks congelados son los de $BASE: un PR hacia otra rama no los tiene, no entra al manifiesto.
     [[ "${meta%% *}" == "$BASE" ]] || continue
     files=$($GH pr diff "$n" -R "$REPO" --name-only 2>/dev/null) && [[ -n "$files" ]] || continue
     refs=$(pr_refs "$n" "$head")
-    out=$(python3 -c 'import json,sys; a=json.loads(sys.argv[1]); b,r,o=sys.argv[5].split(); a.append({"pr":int(sys.argv[2]),"head":sys.argv[3],"tier":int(sys.argv[4]),"base_ref":b,"head_repo":r,"reopens":int(o),"files":sorted(sys.argv[6].split()),"refs":json.loads(sys.argv[7])}); print(json.dumps(a))' "$out" "$n" "$head" "$tier" "$meta" "$files" "$refs")
+    out=$(python3 -c 'import json,sys; a=json.loads(sys.argv[1]); b,r,o=sys.argv[5].split(); a.append({"pr":int(sys.argv[2]),"head":sys.argv[3],"tier":int(sys.argv[4]),"base_ref":b,"head_repo":r,"reopens":int(o),"files":sorted(sys.argv[6].split()),"refs":json.loads(sys.argv[7]),"third_party":sys.argv[8] or None}); print(json.dumps(a))' "$out" "$n" "$head" "$tier" "$meta" "$files" "$refs" "$third_party")
   done
   # Blobs del ejecutor y del clasificador en origin/<base> y checks obligatorios de la protección (§2.2).
   local rb cb fb req
@@ -318,10 +847,22 @@ cmd_plan() {
   python3 -c 'import json,sys; a=json.loads(sys.argv[1])[:int(sys.argv[2])]; o=json.loads(sys.argv[11])
 print(json.dumps({"repo":sys.argv[3],"base":sys.argv[4],"runner_blob":sys.argv[5],"classifier_blob":sys.argv[6],
  "f5_blob":sys.argv[8],"resolver_blob":sys.argv[9],"main_commit":sys.argv[10],"required_checks":sys.argv[7].splitlines(),"prs":a,
+ "delegation_policy_sha256":sys.argv[12],
+ "judge_min":int(sys.argv[13]),
  "order":o["order"],"collisions":o["collisions"]},sort_keys=True,separators=(",",":")))' \
-    "$out" "$max_prs" "$REPO" "$BASE" "$rb" "$cb" "$req" "$fb" "$rsb" "$mc" "$ord" > "$MANIFEST"
+    "$out" "$max_prs" "$REPO" "$BASE" "$rb" "$cb" "$req" "$fb" "$rsb" "$mc" "$ord" "$policy_digest" "$JUDGE_MIN" > "$MANIFEST"
+  if (( DELEGATED )); then
+    python3 - "$MANIFEST" "$DELEGATION_JSON" <<'PY' || die "no se pudo fijar el recibo de delegación en el manifiesto" 4
+import json,sys
+p,raw=sys.argv[1:]; d=json.loads(raw)
+with open(p,encoding="utf-8") as f: m=json.load(f)
+m["delegation"]={k:d[k] for k in ("id","receipt_commit","receipt_path","receipt_ref","max_merges_per_day")}
+with open(p,"w",encoding="utf-8") as f: json.dump(m,f,sort_keys=True,separators=(",",":"))
+PY
+  fi
   chmod 600 "$MANIFEST"
   echo "manifiesto: $(python3 -c 'import json,sys; print(" ".join("#%d(t%d)"%(p["pr"],p["tier"]) for p in json.load(open(sys.argv[1]))["prs"]))' "$MANIFEST")"
+  (( DELEGATED == 0 )) || echo "delegación vigente: $DELEGATION_ID ($DELEGATION_REF), máximo diario $DELEGATION_LIMIT"
   # Avisos para la pregunta del grant: colisiones previstas, solapamientos sin conflicto y pares no calculables.
   python3 -c 'import json,sys; o=json.loads(sys.argv[1])
 print("orden: " + " ".join("#%d" % n for n in o["order"]))
@@ -336,6 +877,7 @@ for p in json.load(open(sys.argv[1]))["prs"]:
 
 cmd_grant() {
   local digest="$1"
+  [[ "$(python3 -c 'import json,sys; print(json.dumps("delegation" in json.load(open(sys.argv[1]))))' "$MANIFEST" 2>/dev/null)" != true ]] || die "el manifiesto usa delegación permanente; no requiere grant por lote" 3
   [[ -f "$MANIFEST" && "$(sha < "$MANIFEST")" == "$digest" ]] || die "el digest no coincide con el manifiesto vigente" 3
   local ttl max; ttl=$(policy ttl_hours) || exit 2; max=$(policy max_merges) || exit 2
   printf '{"digest":"%s","id":"%s","issued_at":"%s","expires_epoch":%s,"max_merges":%s,"merged":0}\n' \
@@ -374,6 +916,8 @@ DERIVED_RE='^(docs/propuestas/ROADMAP-CURRENT\.md$|docs/propuestas/INDEX\.md$)'
 is_derived() { grep -qE "$DERIVED_RE" <<<"$1"; }
 # D (SE-501): lista cerrada de scripts/derived-paths.txt, comparación exacta o por prefijo. Sin ella, fail-closed.
 # shellcheck source=derived.sh
+# shellcheck source=lib/path-contain.sh
+source "$ROOT/scripts/lib/path-contain.sh" || die "falta scripts/lib/path-contain.sh (L13)" 2
 source "$ROOT/scripts/derived.sh"
 derived_paths_load "$ROOT" || die "falta scripts/derived-paths.txt (SE-501)" 2
 is_d() { is_derived_path "$1"; }
@@ -674,6 +1218,21 @@ anomaly() {  # anomaly <motivo> [pr] → STOP del sprint, sin merge ni revert
 
 live_gate() {  # live_gate [pr] → STOP, grant vigente y TTL; sale del run (el trap saca de la cola lo encolado)
   stop_gate
+  if delegation_policy_enabled; then
+    (( DELEGATED == 1 )) || anomaly digest_delegacion_fijado_durante_run ${1:+"$1"}
+  else
+    (( DELEGATED == 0 )) || anomaly digest_delegacion_retirado ${1:+"$1"}
+  fi
+  if (( DELEGATED )); then
+    local current current_id current_ref used
+    current=$(delegation_check) || anomaly delegacion_revocada ${1:+"$1"}
+    current_id=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$current") || anomaly delegacion_ilegible ${1:+"$1"}
+    current_ref=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["receipt_ref"])' <<<"$current") || anomaly delegacion_ilegible ${1:+"$1"}
+    [[ "$current_id" == "$DELEGATION_ID" && "$current_ref" == "$DELEGATION_REF" ]] || anomaly delegacion_cambiada ${1:+"$1"}
+    used=$(delegation_daily_count) || anomaly ledger_delegacion_ilegible ${1:+"$1"}
+    (( used < DELEGATION_LIMIT )) || { ledger event=STOP reason=delegacion_tope_diario used="$used" max="$DELEGATION_LIMIT"; echo "STOP: tope diario de delegación"; exit 0; }
+    return 0
+  fi
   [[ -f "$GRANT" && "$(grant_field digest)" == "$DIGEST" ]] || anomaly grant_revocado ${1:+"$1"}   # §2.5: anomalía, exit ≠ 0
   (( $(date +%s) < $(grant_field expires_epoch) )) || { ledger event=STOP reason=ttl; echo "STOP: grant caducado"; exit 0; }
 }
@@ -704,6 +1263,18 @@ reconcilable() {  # reconcilable <pr> → imprime el SHA reservado si el merge r
 mf() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print("\n".join(v) if isinstance(v,list) else v)' "$MANIFEST" "$1"; }
 mf_entry() { python3 -c 'import json,sys; print(json.dumps(next(p for p in json.load(open(sys.argv[1]))["prs"] if p["pr"]==int(sys.argv[2]))))' "$MANIFEST" "$1"; }
 
+delegation_check() {  # sincroniza y verifica el último recibo SE-488; nada local concede autoridad
+  delegation_policy_enabled || return $?
+  [[ -n "$DELEGATION_CONFIG" && -r "$DELEGATION_CONFIG" ]] || return 1
+  python3 "$ROOT/scripts/merge-sprint-policy.py" delegation-verify --config "$DELEGATION_CONFIG" --repo "$REPO" --sync
+}
+delegation_load_fields() {
+  DELEGATION_ID=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' <<<"$DELEGATION_JSON") || return 1
+  DELEGATION_REF=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["receipt_ref"])' <<<"$DELEGATION_JSON") || return 1
+  DELEGATION_LIMIT=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["max_merges_per_day"])' <<<"$DELEGATION_JSON") || return 1
+  [[ "$DELEGATION_LIMIT" =~ ^[1-9][0-9]*$ ]]
+}
+
 check_required() {  # checks obligatorios vivos ⊇ los del manifiesto y no vacíos (AC-16)
   local live; live=$(required_live)
   [[ -n "$live" ]] || anomaly checks_obligatorios_vacios
@@ -712,6 +1283,12 @@ check_required() {  # checks obligatorios vivos ⊇ los del manifiesto y no vac�
 
 sprint_gate() {  # paso 1 de cada entrada: STOP, grant vigente, TTL, contador y checks obligatorios
   live_gate
+  if (( DELEGATED )); then
+    local used; used=$(delegation_daily_count) || anomaly ledger_delegacion_ilegible
+    (( used + $(wc -w <<<"$QUEUED") < DELEGATION_LIMIT )) || { ledger event=STOP reason=delegacion_tope_diario used="$used" max="$DELEGATION_LIMIT"; echo "STOP: tope diario de delegación"; exit 0; }
+    check_required
+    return 0
+  fi
   # Modo cola: las PR que esperan en la cola cuentan ya contra el máximo (GitHub puede fusionarlas todas). Al
   # tocarlo se espera a que se resuelvan: si alguna sale expulsada, su hueco vuelve a estar libre.
   (( MERGED + $(wc -w <<<"$QUEUED") < $(grant_field max_merges) )) || queue_drain
@@ -727,6 +1304,8 @@ main_ci_gate() {  # main_ci_gate <pr> <merge_commit> → vuelve solo si main que
 
 merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7–8 de §2.5 sobre el SHA S
   local pr="$1" s="$2"
+  # Defensa en profundidad: ningún camino de fusión corre con el modo de prueba activo (vacío o 0 es producción).
+  [[ -z "${MERGE_SPRINT_TEST_MODE:-}" || "${MERGE_SPRINT_TEST_MODE}" == 0 ]] || die "modo de prueba no puede fusionar" 3
   wait_ci "$pr"
   case "$CI_ST" in
     pass) ;;
@@ -734,6 +1313,25 @@ merge_at() {  # merge_at <pr> <S> → 0 mergeado; 1 con FAIL=<motivo>. Pasos 7�
     *) FAIL=ci_pendiente; return 1 ;;
   esac
   [[ "$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid)" == "$s" ]] || { FAIL=head_movido; return 1; }
+  if (( DELEGATED )); then
+    check_required
+    local merge_tier merge_head exclusion
+    merge_tier=$(mf_entry "$pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tier"])')
+    exclusion=$(pr_delegation_exclusion "$pr")
+    [[ -z "$exclusion" ]] || { FAIL="$exclusion"; return 1; }
+    delegated_reviews_ok "$pr" "$s" "$merge_tier" || { FAIL=revision_obsoleta; return 1; }
+    merge_head=$($GH pr view "$pr" -R "$REPO" --json headRefOid --jq .headRefOid) || { FAIL=head_ilegible; return 1; }
+    hold_blocks "$pr" "$s" "$merge_head" && { FAIL=hold_vigente; return 1; }
+    gh_no_changes_requested "$pr" "$s" || { FAIL=changes_requested; return 1; }
+    if [[ "$merge_tier" == 4 ]]; then
+      external_ok "$pr" "$s" || { FAIL=codex_obsoleto; return 1; }
+      ci_full "$s" || { FAIL=ci_completa_no_verde; return 1; }
+    fi
+    [[ "$(required_ok "$pr")" == pass ]] || { FAIL=ci_no_verde; return 1; }
+  fi
+  if [[ "$(mf_entry "$pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["tier"])')" == 4 ]]; then
+    tier4_gate "$pr" "$s" || { FAIL=tier4_gate; return 1; }
+  fi
   [[ -e "$STOPF" ]] && { park "$pr" stop_antes_de_merge; ledger event=STOP reason=manual; echo "STOP manual"; exit 0; }
   # La espera de CI puede durar más que el TTL o coincidir con un revoke, y con la cola vacía watch_gate no mira
   # nada: grant y TTL se revalidan aquí, antes de reservar, encolar o fusionar (§2.5).
@@ -826,6 +1424,22 @@ merged_count() {  # merges registrados en el ledger bajo el grant vigente: el co
   python3 -c 'import json,sys; print(sum(1 for d in map(json.loads, open(sys.argv[1])) if d.get("event")=="MERGED" and d.get("grant")==sys.argv[2]))' "$LEDGER" "$GRANT_ID"
 }
 
+delegation_daily_count() {
+  [[ -s "$LEDGER" ]] || { echo 0; return; }
+  python3 - "$LEDGER" "$DELEGATION_REF" "$(date -u +%F)" <<'PY'
+import json,sys
+n=0
+try:
+    for line in open(sys.argv[1],encoding="utf-8"):
+        d=json.loads(line)
+        if d.get("event")=="MERGED" and d.get("delegation_receipt")==sys.argv[2] and str(d.get("ts","" )).startswith(sys.argv[3]+"T"):
+            n+=1
+except Exception:
+    sys.exit(2)
+print(n)
+PY
+}
+
 record_merge() {  # record_merge <pr> <tier> <S> <equivalencia> [judge_ref] → ledger, contador, reserva cerrada y CI de main
   # La reserva sigue submitted hasta que el MERGED está en el ledger: una caída en cualquier punto anterior
   # la deja reconciliable, y al reconciliar no se repite un MERGED ya escrito (idempotente por PR y manifiesto).
@@ -834,8 +1448,14 @@ record_merge() {  # record_merge <pr> <tier> <S> <equivalencia> [judge_ref] → 
   # Registros recalculados (registry_merge, o judge_safe con registros): blob del resolutor congelado y hashes.
   local rx=()
   [[ "$4" == registry_merge || -n "${REG_HASHES:-}" ]] && rx=(resolver_blob="$(git hash-object "$RESOLVER")" registry_hashes="${REG_HASHES:-}")
+  if [[ "$2" == 4 ]]; then
+    local review_id; review_id=$(mf_entry "$1" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("third_party") or "")')
+    [[ -n "$review_id" ]] || anomaly third_party_ilegible "$1"
+    rx+=(third_party="human:$review_id")
+  fi
+  (( DELEGATED == 0 )) || rx+=(delegation_receipt="$DELEGATION_REF")
   ledger_merged "$1" || ledger event=MERGED pr="$1" digest="$DIGEST" grant="$GRANT_ID" tier="$2" head="$3" merge_commit="$mc" equivalence="$4" ${5:+judge_ref="$5"} "${rx[@]}"
-  MERGED=$(merged_count); grant_set_merged "$MERGED"
+  MERGED=$(merged_count); (( DELEGATED )) || grant_set_merged "$MERGED"
   f5 close pr.merge "$1" >/dev/null || anomaly f5_close "$1"
   echo "  MERGED #$1 → ${mc:0:8}"
   main_ci_gate "$1" "$mc"
@@ -915,7 +1535,7 @@ judge_request() {  # judge_request <pr> <H0> <H1> <T> <tier> → escribe la soli
 }
 
 judge_verdict() {  # judge_verdict <request> → SAFE:<hash> | PENDING | STOP:<motivo>
-  python3 - "$JREG" "$1" "$ORCH" "${MERGE_SPRINT_JUDGE_MIN:-60}" <<'PY'
+  python3 - "$JREG" "$1" "$ORCH" "$JUDGE_MIN" <<'PY'
 import hashlib, json, os, re, sys, time
 jreg, reqf, orch, minutes = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 q = json.load(open(reqf)); deadline = q["requested_epoch"] + minutes * 60
@@ -1107,12 +1727,14 @@ try_merge() {  # try_merge <pr> <head> <tier> [to] → RESULT=merged|awaiting_ju
       pf=$(judge_prefilter "$tt" "$cur" "$tier" "$(mf_entry "$pr")") || anomaly judge_prefiltro_fallo "$pr"
       # Derivados o registros manipulados tras la revisión: la PR se aparca; el resto del sprint sigue.
       [[ "$pf" != prefiltro_solo_derivados ]] || { RESULT=derivados_no_equivalentes; return; }
+      [[ "$tier" != 4 ]] || { RESULT=externo_obsoleto; return; }  # tier 4 no puede degradar al juez Claude
       [[ -z "$pf" ]] || anomaly "judge_$pf" "$pr"    # el prefiltro para sin consultar al juez (AC-11)
       judge_request "$pr" "$head" "$cur" "$tt" "$tier" || anomaly judge_solicitud_fallo "$pr"
       AWAIT_TO="$cur"; RESULT=awaiting_judge; return
     fi
     # Último punto antes del merge: la cabeza que se va a fusionar (tras resync o espera de CI) no puede tener HOLD.
     hold_blocks "$pr" "$head" "$cur" && { RESULT=revision; return; }
+    delegation_digest_guard || anomaly delegation_policy_cambiada "$pr"
     if merge_at "$pr" "$cur"; then CUR="$cur"; RESULT=merged; [[ "$QUEUE" == 1 ]] && RESULT=queued; return; fi
     RESULT=$FAIL
     if [[ "$RESYNC" == 1 && "$QUEUE" != 1 && ( "$FAIL" == *:DIRTY || "$FAIL" == *:BEHIND ) ]]; then
@@ -1123,23 +1745,46 @@ try_merge() {  # try_merge <pr> <head> <tier> [to] → RESULT=merged|awaiting_ju
 }
 
 cmd_run() {
-  [[ -f "$GRANT" ]] || die "sin grant" 3
+  # Primera línea: cualquier valor distinto de vacío o 0 (1, 2, true, 02, espacios…) se niega antes de leer nada más.
+  [[ -z "${MERGE_SPRINT_TEST_MODE:-}" || "${MERGE_SPRINT_TEST_MODE}" == 0 ]] || die "modo de prueba no puede fusionar" 3
+  [[ -f "$MANIFEST" ]] || die "sin manifiesto" 3
+  if [[ "$(python3 -c 'import json,sys; print(json.dumps("delegation" in json.load(open(sys.argv[1]))))' "$MANIFEST" 2>/dev/null)" == true ]]; then
+    delegation_policy_enabled || die "manifiesto delegado sin digest SE-488 fijado" 3
+    DELEGATED=1
+    [[ -n "$DELEGATION_CONFIG" ]] || die "manifiesto delegado sin configuración SE-488" 3
+  else
+    [[ -f "$GRANT" ]] || die "sin grant ni delegación vigente" 3
+  fi
   exec 9>"$HOME_MS/run.lock"; flock -n 9 || die "otro sprint en curso" 3
   verify_chain "$LEDGER" || die "ledger manipulado" 4
   verify_chain "$REG" || die "registro de revisiones manipulado" 4
+  verify_chain "$EREG" || die "registro externo manipulado" 4
   verify_chain "$JREG" || die "registro de veredictos del juez manipulado" 4
   DIGEST=$(sha < "$MANIFEST")
-  [[ "$DIGEST" == "$(grant_field digest)" ]] || die "manifiesto alterado tras el grant" 4
-  # Solicitudes al juez acotadas a este grant (§2.7): las de grants anteriores nunca se reutilizan.
-  GRANT_ID=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("id") or d["digest"][:12])' "$GRANT")
+  if (( DELEGATED )); then
+    local planned_id planned_ref
+    planned_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["delegation"]["id"])' "$MANIFEST") || die "delegación ilegible en manifiesto" 4
+    planned_ref=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["delegation"]["receipt_ref"])' "$MANIFEST") || die "delegación ilegible en manifiesto" 4
+    DELEGATION_JSON=$(delegation_check) || die "delegación SE-488 revocada o ilegible: $DELEGATION_JSON" 3
+    delegation_load_fields || die "recibo de delegación mal formado" 3
+    [[ "$DELEGATION_ID" == "$planned_id" && "$DELEGATION_REF" == "$planned_ref" ]] || die "delegación cambió desde plan; vuelva a planificar" 3
+    GRANT_ID="delegation:$DELEGATION_ID"
+  else
+    [[ "$DIGEST" == "$(grant_field digest)" ]] || die "manifiesto alterado tras el grant" 4
+    # Solicitudes al juez acotadas a este grant (§2.7): las de grants anteriores nunca se reutilizan.
+    GRANT_ID=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("id") or d["digest"][:12])' "$GRANT")
+  fi
+  delegation_digest_guard || die "la política de delegación de origin/main cambió desde planificar" 3
   JDIR="$HOME_MS/judge/$GRANT_ID"
-  local allowed; allowed=$(policy allowed_tiers) || exit 2
+  local allowed; allowed=$(policy allowed_tiers) || exit 2; (( DELEGATED == 0 )) || allowed="1,2,3,4"
   stop_gate   # un sprint parado (anomalía o main no verde) no se reanuda con el mismo grant
   queue_mode && QUEUE=1
   MERGED=$(merged_count)
-  ledger event=RUN digest="$DIGEST" mode="$( [[ "$QUEUE" == 1 ]] && echo cola || echo serie )" candidates="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["prs"]))' "$MANIFEST")"
+  local run_receipt=(); (( DELEGATED == 0 )) || run_receipt+=(delegation_receipt="$DELEGATION_REF")
+  ledger event=RUN digest="$DIGEST" mode="$( [[ "$QUEUE" == 1 ]] && echo cola || echo serie )" candidates="$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["prs"]))' "$MANIFEST")" "${run_receipt[@]}"
   # La base de la equivalencia y del juez es la congelada en el manifiesto, no la del entorno.
   [[ "$(mf base)" == "$BASE" ]] || anomaly base_distinta
+  [[ "$(mf judge_min)" == "$JUDGE_MIN" ]] || anomaly judge_min_distinto
   # El ejecutor, el clasificador y las reservas F5 que corren deben ser los blobs congelados en el manifiesto (AC-17).
   [[ "$(git hash-object "$ROOT/scripts/merge-sprint.sh")" == "$(mf runner_blob)" ]] || anomaly blob_ejecutor
   [[ "$(git hash-object "$ROOT/scripts/risk-tier.py")" == "$(mf classifier_blob)" ]] || anomaly blob_clasificador
@@ -1203,6 +1848,10 @@ for n in o: p=by[n]; print(p["pr"],p["head"],p["tier"],p["base_ref"],p["head_rep
     [[ "$meta" == "$base $hrepo $reopens" ]] || anomaly "pr_alterado" "$pr"   # base, repo de head o reabierto (AC-18)
     local t; t=$(pr_tier "$pr")
     (( t <= tier )) && [[ ",$allowed," == *",$t,"* ]] || { park "$pr" "tier_$t"; continue; }
+    if (( t == 4 )); then
+      pr_core "$pr" && { park "$pr" tier_4_nucleo; continue; }
+      tier4_gate "$pr" "$head" || { park "$pr" tier4_gate; continue; }
+    fi
     reviews_ok "$pr" "$head" "$tier" || { park "$pr" revision; continue; }
     # Solicitud al juez de este grant para el head actual: se espera su veredicto, sin re-sincronizar.
     # Si el head se movió después, la solicitud es obsoleta y el head nuevo se evalúa de cero (§2.7).
@@ -1308,6 +1957,8 @@ PY
 
 case "${1:-}" in
   review-register) shift; [[ $# -eq 2 ]] || die "uso: review-register <pr> <informe>"; cmd_review_register "$@" ;;
+  external-review) shift; [[ $# -eq 1 ]] || die "uso: external-review <pr>"; cmd_external_review "$1" ;;
+  external-check) shift; [[ $# -eq 2 ]] || die "uso: external-check <pr> <sha>"; verify_chain "$EREG" || die "registro externo manipulado" 4; [[ "$($GH pr view "$1" -R "$REPO" --json headRefOid --jq .headRefOid)" == "$2" ]] || die "SHA no es la cabeza vigente" 3; tier4_gate "$1" "$2" || die "sin OK externo válido" 3 ;;
   plan) cmd_plan ;;
   grant) [[ $# -eq 2 ]] || die "uso: grant <manifest-digest>"; cmd_grant "$2" ;;
   run) cmd_run ;;
@@ -1317,7 +1968,8 @@ case "${1:-}" in
   report) cmd_report ;;
   # SE-512 S1: grant de política (plan, petición de aprobación SE-488 y verificación). Sin run ni fusiones.
   policy-plan|policy-request|policy-verify) sub="${1#policy-}"; shift
-    MERGE_SPRINT_HOME="$HOME_MS" MERGE_SPRINT_GIT_ROOT="$GITROOT" GH="$GH" exec python3 "$ROOT/scripts/merge-sprint-policy.py" "$sub" "$@" ;;
-  verify-ledger) verify_chain "$LEDGER" && verify_chain "$REG" && verify_chain "$JREG" && echo "íntegro" || die "cadena rota" 4 ;;
-  *) die "uso: merge-sprint.sh review-register|plan|grant|run|status|stop|revoke|report|verify-ledger|policy-plan|policy-request|policy-verify" ;;
+    MERGE_SPRINT_HOME="$HOME_MS" MERGE_SPRINT_GIT_ROOT="$GITROOT" MERGE_SPRINT_ORCHESTRATOR="$ORCH" GH="$GH" \
+      exec python3 "$ROOT/scripts/merge-sprint-policy.py" "$sub" "$@" ;;
+  verify-ledger) verify_chain "$LEDGER" && verify_chain "$REG" && verify_chain "$JREG" && verify_chain "$EREG" && echo "íntegro" || die "cadena rota" 4 ;;
+  *) die "uso: merge-sprint.sh review-register|external-review|external-check|plan|grant|run|status|stop|revoke|report|verify-ledger|policy-plan|policy-request|policy-verify" ;;
 esac

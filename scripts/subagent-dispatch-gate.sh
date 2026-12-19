@@ -41,17 +41,30 @@ else
   TIER="$(derive_tier "$AGENT_NAME")"
   RESOLVED="$(savia_resolve_model "$TIER")"
 fi
+# Programa constante: registro, frontend e id llegan por argv (L2). Cualquier
+# forma inesperada del registro sale con 1 (L10, fallo cerrado).
 exists_in_registry() {
   local id="$1"
-  if [[ -f "$REGISTRY" ]] && python3 -c "
+  [[ -n "$id" && "$id" != *$'\n'* ]] || return 1
+  if [[ -f "$REGISTRY" ]] && python3 -I - "$REGISTRY" "${SAVIA_FRONTEND:-unknown}" "$id" 2>/dev/null <<'PY'
 import json, sys
-reg = json.load(open('$REGISTRY'))
-native = reg.get('native_aliases', {}).get('${SAVIA_FRONTEND:-unknown}', [])
-sys.exit(0 if '$id' in reg.get('models', []) or '$id' in native else 1)
-" 2>/dev/null; then
+path, frontend, mid = sys.argv[1:4]
+try:
+    with open(path) as f:
+        reg = json.load(f)
+    models = reg.get("models", [])
+    native = reg.get("native_aliases", {}).get(frontend, [])
+    if not isinstance(models, list) or not isinstance(native, list):
+        sys.exit(1)
+except Exception:
+    sys.exit(1)
+ok = any(isinstance(m, str) and m == mid for m in models + native)
+sys.exit(0 if ok else 1)
+PY
+  then
     return 0
   fi
-  if command -v opencode >/dev/null 2>&1 && opencode models 2>/dev/null | grep -qx "$id"; then
+  if command -v opencode >/dev/null 2>&1 && opencode models 2>/dev/null | grep -qxF -- "$id"; then
     return 0
   fi
   return 1

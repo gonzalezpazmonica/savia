@@ -30,12 +30,12 @@ make_input() {
 }
 
 @test "normal git push passes" {
-  run_hook "$(make_input 'git push origin feat/my-branch')"
+  run_hook "$(make_input 'git push origin agent/my-branch')"
   [ "$status" -eq 0 ]
 }
 
 @test "git push with -u flag passes" {
-  run_hook "$(make_input 'git push -u origin feat/my-branch')"
+  run_hook "$(make_input 'git push -u origin agent/my-branch')"
   [ "$status" -eq 0 ]
 }
 

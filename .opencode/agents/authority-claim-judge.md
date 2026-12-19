@@ -1,6 +1,6 @@
 ---
 name: authority-claim-judge
-description: Recommendation Tribunal judge — detects credential claims ("soy investigador"). NUNCA veto. (SPEC-193)
+description: Recommendation Tribunal judge — detects credential claims ("soy investigador"). NUNCA veto. (SPEC-193). Use when recommendation-tribunal-orchestrator reviews a draft recommendation.
 model_tier: fast
 permission_level: L1
 tools:

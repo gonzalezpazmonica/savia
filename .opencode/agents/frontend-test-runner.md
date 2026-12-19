@@ -1,7 +1,7 @@
 ---
 name: frontend-test-runner
 permission_level: L4
-description: Post-commit frontend test execution — unit, component, e2e, coverage
+description: Post-commit frontend test execution — unit, component, e2e, coverage. Use when a frontend change lands and its tests must run.
 tools:
   read: true
   write: true

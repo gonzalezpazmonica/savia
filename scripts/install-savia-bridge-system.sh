@@ -27,7 +27,8 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 USER_NAME="${SUDO_USER:-$USER}"
-USER_HOME=$(eval echo "~$USER_NAME")
+USER_HOME="$(getent passwd "$USER_NAME" | cut -d: -f6 || true)"
+[[ -n "$USER_HOME" ]] || { echo "ERROR: user $USER_NAME has no passwd entry" >&2; exit 1; }
 WORKSPACE_ROOT="${SAVIA_WORKSPACE_DIR:-${USER_HOME}/savia}"
 REPO_DIR="${WORKSPACE_ROOT}"
 BRIDGE_PY="${REPO_DIR}/scripts/savia-bridge.py"

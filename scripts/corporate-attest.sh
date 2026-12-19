@@ -52,12 +52,13 @@ mkdir -p "$CORP_REGISTRY/attestations"
 # ── detect Savia version ──────────────────────────────────────────────────────
 SAVIA_VERSION="unknown"
 if [[ -f "$REPO_ROOT/.claude/settings.json" ]]; then
-  SAVIA_VERSION=$(python3 -c "
-import json
-with open('$REPO_ROOT/.claude/settings.json') as f:
+  # Ruta por argv, nunca dentro del programa: una comilla en REPO_ROOT no es código (L2).
+  SAVIA_VERSION=$(python3 -c '
+import json, sys
+with open(sys.argv[1]) as f:
     d = json.load(f)
-print(d.get('version', 'unknown'))
-" 2>/dev/null || echo "unknown")
+print(d.get("version", "unknown"))
+' "$REPO_ROOT/.claude/settings.json" 2>/dev/null || echo "unknown")
 fi
 
 if [[ "$SAVIA_VERSION" == "unknown" && -f "$REPO_ROOT/VERSION" ]]; then
@@ -114,24 +115,43 @@ if [[ -f "$REPO_ROOT/output/wall-incidents.jsonl" ]]; then
 fi
 
 # ── self-audit ────────────────────────────────────────────────────────────────
-SELF_AUDIT_SCORE=100
+# Sin escáner o con el escáner fallando, no hay 100: antes un escáner ausente daba 100.
+SELF_AUDIT_SCORE=0
+NO_WRITE_RAN=false
 if [[ -f "$SCRIPT_DIR/corporate-no-write-assert.sh" ]]; then
-  bash "$SCRIPT_DIR/corporate-no-write-assert.sh" > /dev/null 2>&1 || SELF_AUDIT_SCORE=99
+  if REPO_ROOT="$REPO_ROOT" bash "$SCRIPT_DIR/corporate-no-write-assert.sh" > /dev/null 2>&1; then
+    SELF_AUDIT_SCORE=100
+    NO_WRITE_RAN=true
+  else
+    SELF_AUDIT_SCORE=99
+  fi
 fi
+
+# ── evidencia de cada adopción: true solo si se comprueba; null = sin evidencia ──────
+# (auditoría P1-5: antes las cuatro iban fijas a true.) Evidencia = artefacto de la
+# adopción presente en REPO_ROOT; no_write_path_assertion = el escáner acaba de pasar.
+ev() { [[ -f "$REPO_ROOT/$1" ]] && echo true || echo null; }
+ADOPT_CAPACITY=$(ev scripts/engagement-capacity-check.sh)
+[[ "$ADOPT_CAPACITY" == true && ! -f "$REPO_ROOT/docs/engagement-capacity-model.md" ]] && ADOPT_CAPACITY=null
+ADOPT_ATTEST=$(ev scripts/corporate-attest.sh)
+ADOPT_FLEET=$(ev scripts/fleet-dashboard.sh)
+ADOPT_NOWRITE=null
+[[ "$NO_WRITE_RAN" == true ]] && ADOPT_NOWRITE=true
+export ADOPT_CAPACITY ADOPT_ATTEST ADOPT_FLEET ADOPT_NOWRITE
 
 # ── collect declinations ──────────────────────────────────────────────────────
 DECLINATIONS_JSON="[]"
 if [[ -f "$REPO_ROOT/corporate/declinations.yaml" ]]; then
-  DECLINATIONS_JSON=$(python3 -c "
-import json
+  DECLINATIONS_JSON=$(python3 -c '
+import json, sys
 try:
     import yaml
-    with open('$REPO_ROOT/corporate/declinations.yaml') as f:
+    with open(sys.argv[1]) as f:
         d = yaml.safe_load(f) or {}
-    print(json.dumps(d.get('declinations', [])))
+    print(json.dumps(d.get("declinations", [])))
 except Exception:
-    print('[]')
-" 2>/dev/null || echo "[]")
+    print("[]")
+' "$REPO_ROOT/corporate/declinations.yaml" 2>/dev/null || echo "[]")
 fi
 
 # ── build attestation document ────────────────────────────────────────────────
@@ -141,7 +161,7 @@ export BODY_ID SAVIA_VERSION ENGAGEMENTS="$ENGAGEMENTS_JSON"
 export DECLINATIONS="$DECLINATIONS_JSON" WALL_INTEGRITY WALL_INCIDENTS
 export SELF_AUDIT_SCORE ATTEST_ID ATTEST_DATE
 
-ATTESTATION=$(python3 << PYEOF
+ATTESTATION=$(python3 << 'PYEOF'
 import json, os
 
 body = os.environ.get('BODY_ID', 'unknown')
@@ -154,6 +174,10 @@ audit_score = int(os.environ.get('SELF_AUDIT_SCORE', '100'))
 attest_id = os.environ.get('ATTEST_ID', '')
 attest_date = os.environ.get('ATTEST_DATE', '')
 
+def adopt(k):
+    # true solo con evidencia; sin ella, null (desconocido), nunca true.
+    return True if os.environ.get(k) == 'true' else None
+
 doc = {
     "attestation_id": attest_id,
     "generated_at": attest_date,
@@ -161,11 +185,13 @@ doc = {
         "id": body,
         "savia_version": version
     },
+    # true = artefacto presente en el repo (no adopción registrada en el ledger); null = sin evidencia.
+    "adoptions_basis": "artefacto-presente",
     "adoptions": {
-        "engagement_capacity_model": True,
-        "corporate_attestation": True,
-        "fleet_dashboard": True,
-        "no_write_path_assertion": True
+        "engagement_capacity_model": adopt("ADOPT_CAPACITY"),
+        "corporate_attestation": adopt("ADOPT_ATTEST"),
+        "fleet_dashboard": adopt("ADOPT_FLEET"),
+        "no_write_path_assertion": adopt("ADOPT_NOWRITE")
     },
     "declinations": declinations,
     "active_engagements": engagements,
@@ -213,13 +239,23 @@ fi
 
 # ── sign if requested ─────────────────────────────────────────────────────────
 if [[ "$SIGN" == "true" ]]; then
-  SIG=$(echo -n "$ATTESTATION" | sha256sum | cut -d' ' -f1)
-  ATTESTATION=$(echo "$ATTESTATION" | python3 -c "
+  # Es un checksum sin clave: detecta edición accidental, no autentica a nadie (cualquiera
+  # que edite el documento puede recalcularlo). El documento lo declara (auditoría P2-8);
+  # una firma real necesita clave de la entidad (decisión de diseño pendiente).
+  ATTESTATION=$(echo "$ATTESTATION" | python3 -c '
 import json, sys
 doc = json.load(sys.stdin)
-doc['signature'] = {'algo': 'sha256', 'hash': '$SIG', 'signed_at': '$ATTEST_DATE'}
+doc["signature_kind"] = "checksum-sin-clave"
 print(json.dumps(doc, indent=2))
-")
+')
+  SIG=$(echo -n "$ATTESTATION" | sha256sum | cut -d' ' -f1)
+  # Hash y fecha por argv: el programa que firma es constante (L2).
+  ATTESTATION=$(echo "$ATTESTATION" | python3 -c '
+import json, sys
+doc = json.load(sys.stdin)
+doc["signature"] = {"algo": "sha256", "hash": sys.argv[1], "signed_at": sys.argv[2]}
+print(json.dumps(doc, indent=2))
+' "$SIG" "$ATTEST_DATE")
 fi
 
 # ── write attestation file ────────────────────────────────────────────────────

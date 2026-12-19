@@ -22,6 +22,7 @@
 //
 // Guard execution order (tool.execute.after):
 //   Non-blocking audit, best-effort.
+//   0. prompt-injection-after (P1-3: retira salida no fiable con inyección)
 //   1. data-sovereignty-audit (re-scans written file, ~0-50ms)
 //   2. edit-ledger-record     (SE-402, path + sha256 to ~/.savia/edits, ~5ms)
 //
@@ -33,6 +34,8 @@ import { stripSaviaKeys, toV1After, toV1Before } from "./lib/v2-compat.ts";
 
 import { applyModelTiers } from "./lib/model-tiers.ts";
 import { dataSovereigntyAudit } from "./guards/data-sovereignty-audit.ts";
+// P1-3: escaneo de la salida de webfetch, MCP y bash con gh view/curl/cat
+import { promptInjectionAfter } from "./guards/prompt-injection-guard.ts";
 // SE-402: attributed edit ledger (path + hash, never content)
 import { editLedgerRecord } from "./guards/edit-ledger-record.ts";
 // SE-221: context-engineering guards (port of bash hooks)
@@ -51,6 +54,8 @@ import { recordGuardBlock } from "./lib/guard-blocks.ts";
 import { BEFORE_GUARDS } from "./lib/before-guards.ts";
 
 const AFTER_GUARDS = [
+  // P1-3: primero, para que ningún guard posterior resuma contenido no fiable antes de escanearlo
+  promptInjectionAfter,
   dataSovereigntyAudit,
   // SE-402: record successful edit/write in the attributed edit ledger
   editLedgerRecord,

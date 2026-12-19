@@ -147,11 +147,11 @@ L63=$(printf 'a%.0s' $(seq 63))
     [[ "$status" -eq 0 ]]
 }
 
-@test "scan: unknown tool is reported and nothing is run" {
+@test "scan: unknown tool is rejected and nothing is run" {
     echo "AUTHORIZED" > "$AUTH_FILE"
     run timeout 20 bash "$SCRIPT" --target "$TEST_TARGET" --tools nmap
-    [[ "$status" -eq 0 ]]
-    [[ "$output" == *"[warn] Unknown tool: nmap"* ]]
+    [[ "$status" -ne 0 ]]
+    [[ "$output" == *"Unknown tool: nmap"* ]]
     [[ ! -e "$TOOLLOG" ]]
 }
 

@@ -8,7 +8,7 @@ S="scripts/f5-state.sh"
 setup() {
   set -o pipefail
   cd "$BATS_TEST_DIRNAME/../.."
-  FX="$(mktemp -d)"
+  FX="$(mktemp -d "$BATS_TEST_TMPDIR/fx.XXXXXX")"  # bats lo borra al acabar
   export SAVIA_RESERVATIONS="$FX/reservations"
   BIN="$FX/bin"
   mkdir -p "$SAVIA_RESERVATIONS" "$BIN"

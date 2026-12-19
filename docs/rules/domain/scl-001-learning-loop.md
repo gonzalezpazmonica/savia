@@ -96,7 +96,8 @@ entradas al sustrato. Ese límite es alineación, no capacidad.
 2. **Promoción condicionada a métrica**: en `canary`, si `metric_after <
    metric_before` (regresión de `L`), la entrada NO asciende — se revierte a
    `proposed` con causa registrada (el "arreglé un bug y metí otro" detectado en
-   canary).
+   canary). Sin las dos métricas numéricas no asciende y queda `metric: "no medido"`
+   con el motivo; nunca cuenta como medida ni como acierto de calibración (AY-1).
 3. **Rollback como comando auditable** (`learning-rollback.sh`): restaura el
    sustrato al estado previo vía git y registra motivo + p_consistent antes/después.
    Nunca es un `git revert` manual a ciegas.

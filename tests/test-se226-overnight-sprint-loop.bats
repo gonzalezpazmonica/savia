@@ -93,12 +93,12 @@ setup() {
     tmpdir=$(mktemp -d)
     export COHERENCE_PREMISES_DIR="$tmpdir/data"
     mkdir -p "$tmpdir/data"
-    bash scripts/coherence-court.sh premises coh-flow init >/dev/null
-    pid=$(bash scripts/coherence-court.sh premises coh-flow add decision "t1" --stage task-1)
+    bash "$SRC_ROOT/scripts/coherence-court.sh" premises coh-flow init >/dev/null
+    pid=$(bash "$SRC_ROOT/scripts/coherence-court.sh" premises coh-flow add decision "t1" --stage task-1)
     [[ -n "$pid" ]]
-    out=$(bash scripts/coherence-court.sh premises coh-flow list --json)
+    out=$(bash "$SRC_ROOT/scripts/coherence-court.sh" premises coh-flow list --json)
     echo "$out" | python3 -c "import sys,json; rows=json.load(sys.stdin); assert len(rows)==1, rows"
-    bash scripts/coherence-court.sh premises coh-flow list | grep -q "t1"
+    bash "$SRC_ROOT/scripts/coherence-court.sh" premises coh-flow list | grep -q "t1"
     rm -rf "$tmpdir"
 }
 

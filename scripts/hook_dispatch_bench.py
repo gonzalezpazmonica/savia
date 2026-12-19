@@ -141,8 +141,11 @@ def one_round(cmds, payload, env, cwd, parallel: bool):
     t0 = time.monotonic()
     if parallel:
         procs = [_spawn(c, payload, env, cwd) for c in cmds]
+        # Plazo común desde el lanzamiento: si cada hook contara 30 s desde que se
+        # le espera, dos colgados darían 60 s de pared en vez de 30.
+        deadline = time.monotonic() + HOOK_TIMEOUT_S
         for p in procs:
-            code, c = _reap(p.pid, time.monotonic() + HOOK_TIMEOUT_S)
+            code, c = _reap(p.pid, deadline)
             p.returncode = code
             codes.append(code)
             cpu += c

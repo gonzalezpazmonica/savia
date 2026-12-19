@@ -5,6 +5,6 @@
   "phase": "A",
   "title": "Contexto fijo por turno a la mitad o menos",
   "evidence": "docs/specs/SE-511-contexto-fijo-por-turno-a-la-mitad.spec.md",
-  "note": "S1 en curso (medición del contexto fijo por turno). Prototipo S0 confirmado 2026-11-09 («Sí, pero recupera la voz»); el recorte (S2) sigue condicionado a la validación D4 con el método de EXP-509.",
+  "note": "S1 cerrada el 2026-12-03 (medición del contexto fijo por turno, #1509; evidencia en docs/evidence/SE-511-S1-medicion.md); S2 fusionada (#1515, #1527) con el recorte aplicado tras GO de la validación D4 en Haiku y Sonnet (informe D4b); pendiente AC-3 (6.273 > 5.000 tokens, docs/evidence/SE-511-AC3-medicion.md). Prototipo S0 confirmado 2026-11-09 («Sí, pero recupera la voz»).",
   "approval": "Operadora, pregunta interactiva 2026-11-09 («Savia Viva + tokens y efectos»), con escenas confirmadas («Confirmo las escenas»); se formaliza al fusionar la PR (SE-488); con recorte condicionado («Aprobar con recorte condicionado (Recommended)»): la medición empieza ya, el recorte espera a la validación D4 con el método de EXP-509"
 }

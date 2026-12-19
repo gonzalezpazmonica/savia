@@ -26,6 +26,7 @@ import { UserStore, AccessController, AuthError, AuditLogger, UserQuotaStore } f
 import type { AuthAction, Authorization } from '../auth/index.js';
 import { howToProceed } from './how-to-proceed.js';
 import { writeWarningsResult } from './write-warnings.js';
+import { cloudEgressDenial } from '../security/egress.js';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -169,6 +170,11 @@ export class MCPVaultServer {
   }
 
   private async authorize(dome: string, action: AuthAction, tool?: string): Promise<Authorization | undefined> {
+    // SE-436 §5: antes que cualquier permiso, N3+ no sale a un cliente de nube (también sin usuarios ni ACL).
+    if (action !== 'write') {
+      const denial = cloudEgressDenial(dome, this.domeRegistry?.get(dome)?.confidentiality, tool);
+      if (denial) throw new AuthError('forbidden', denial);
+    }
     if (!this.accessController) return undefined;
     // SE-424 H3: revocaciones, altas y tokens regenerados valen en la siguiente llamada, sin reiniciar.
     this.userStore?.reloadIfChanged();
@@ -423,7 +429,12 @@ export class MCPVaultServer {
             const receipt = await inst.storage.write(args.path as string, args.content as string, args.message as string);
             this.rag.scheduleSync(dome);
             // Avisos: nunca bloquean ni cambian la escritura ya hecha; fail-open solo en ellos.
-            const extra = await writeWarningsResult(inst.storage, receipt.path, inst.dome.confidentiality ?? 'N2');
+            // SE-436 §5 (revisión r2 P1-1): los avisos citan títulos y valores de otras notas de la cúpula; en una N3+
+            // con cliente de nube no salen (la escritura sí se hace).
+            const withheld = cloudEgressDenial(dome, this.domeRegistry?.get(dome)?.confidentiality ?? inst.dome.confidentiality, 'vault_write');
+            const extra = withheld
+              ? { warnings_unavailable: true as const, warnings_withheld: withheld }
+              : await writeWarningsResult(inst.storage, receipt.path, inst.dome.confidentiality ?? 'N2');
             return { content: [{ type: 'text', text: JSON.stringify({ ...receipt, ...extra }, null, 2) }] };
           }
 

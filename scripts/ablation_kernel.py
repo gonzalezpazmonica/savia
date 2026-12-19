@@ -60,8 +60,11 @@ LIMITATIONS = [
     "STATIC_CLOSURE_DYNAMIC_DISPATCH_NOT_RESOLVED",
     "NO_ESSENTIALITY_CLASSIFICATION_FROM_THIS_RECEIPT",
 ]
+# gc.auto=0 y maintenance.auto=false: el snapshot «full» tiene miles de ficheros y el commit lanzaría
+# `git maintenance run --auto --detach`, que escribe en .git después de borrar el snapshot (SE-510, r3 P2-1).
 GIT = ["git", "-c", "user.name=se400-probe", "-c", "user.email=probe@invalid",
-       "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false"]
+       "-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false",
+       "-c", "gc.auto=0", "-c", "maintenance.auto=false"]
 
 
 def load_json(path: Path) -> dict:
@@ -533,12 +536,17 @@ def load_parity(path: Path) -> dict:
 
 def run_ts_guards(snap: Path, workdir: Path, jobs: list[dict], ts_entry: str | None) -> dict:
     """Corre los guards TS del snapshot con la misma orden y el mismo directorio que bash."""
-    bun = find_bun()
-    if not bun:
-        raise InventoryError("TS_RUNTIME", "bun no disponible: la paridad no se puede medir")
-    argv = [bun, "run", str(snap / TS_CLI)] + (["--entry", ts_entry] if ts_entry else [])
+    # bun si existe; en el runner de CI (sin bun) node >= 22.6 con strip-types: la CLI no usa APIs de Bun.
+    runtime = find_bun()
+    launcher = [runtime, "run"] if runtime else None
+    if not runtime:
+        runtime = shutil.which("node")
+        launcher = [runtime, "--experimental-strip-types", "--no-warnings"] if runtime else None
+    if not runtime or not launcher:
+        raise InventoryError("TS_RUNTIME", "ni bun ni node disponibles: la paridad no se puede medir")
+    argv = launcher + [str(snap / TS_CLI)] + (["--entry", ts_entry] if ts_entry else [])
     env = _env(snap, workdir / "home-ts") | GUARD_ENV
-    env["PATH"] = os.pathsep.join([str(Path(bun).parent), env["PATH"]])
+    env["PATH"] = os.pathsep.join([str(Path(runtime).parent), env["PATH"]])
     proc = subprocess.run(argv, input=json.dumps(jobs), text=True, capture_output=True,
                           cwd=snap, env=env, timeout=300)
     if proc.returncode != 0:
@@ -657,6 +665,9 @@ def guard_main(args) -> int:
     finally:
         if not args.keep:
             shutil.rmtree(workdir, ignore_errors=True)
+    if not args.keep and workdir.exists():
+        print(f"GUARD-CORPUS: INVALID no se pudo borrar el directorio de trabajo {workdir}", file=sys.stderr)
+        return 2
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{GUARD_REPORT_NAME}.json").write_text(
         json.dumps(receipt, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")

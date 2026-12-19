@@ -62,12 +62,11 @@ class DictationPipeline:
             waited += poll_s
         return "ready" if self._is_model_loaded() else "timeout"
 
-    def run(self, audio: np.ndarray) -> str:
-        """Transcribe `audio`, paste the text at the cursor, save history.
+    def transcribe_text(self, audio: np.ndarray) -> str:
+        """Local transcription only: no paste, no history, nothing sent.
 
-        Blocking — callers run it on a worker thread. Returns the pasted text,
-        or "" when nothing usable came out (model unavailable / empty
-        transcript). Raises on transcription/paste errors."""
+        Shared step with the conversation pipeline (SE-537). Returns "" when
+        the model is unavailable or nothing was transcribed."""
         readiness = self.wait_for_model()
         if readiness == "absent":
             warning("Model not loaded and not loading, skipping transcription")
@@ -88,6 +87,21 @@ class DictationPipeline:
         if not text:
             warning("No text transcribed (empty result)")
             return ""
+        return text
+
+    def run(self, audio: np.ndarray) -> str:
+        """Transcribe `audio`, paste the text at the cursor, save history.
+
+        Dictation only pastes: it has no handle on the Claude session and never
+        sends anything to it (SE-537 arbitration).
+
+        Blocking — callers run it on a worker thread. Returns the pasted text,
+        or "" when nothing usable came out (model unavailable / empty
+        transcript). Raises on transcription/paste errors."""
+        text = self.transcribe_text(audio)
+        if not text:
+            return ""
+        settings = self.settings_service.get_settings()
 
         # Prepend space if enabled (useful for continuous dictation)
         if settings.prepend_space:

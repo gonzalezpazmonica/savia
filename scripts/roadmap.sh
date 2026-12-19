@@ -212,13 +212,14 @@ case "$CMD" in
     # 7b. No volver atrás desde IMPLEMENTED (SE-378 §3): ninguna entrada de LOG.md con fecha
     #     estrictamente posterior a la primera IMPLEMENTED puede dejar la iniciativa en un estado
     #     previo. Salidas legítimas: SUPERSEDED, RETIRED, REJECTED, DEFERRED. El orden dentro de un
-    #     mismo día no es fiable en la vista; solo se comparan fechas distintas.
+    #     mismo día no es fiable en la vista; solo se comparan fechas distintas. Cualquier otro
+    #     estado (también los no canónicos, p. ej. APPROVED_WITH_CONCERNS) cuenta como vuelta atrás.
     REGRESS=$(awk '/^## [0-9]{4}-[0-9]{2}-[0-9]{2} SE-[0-9]+( |$)/ {
         # estado destino normalizado: «APPROVED→IMPLEMENTED» y «(IMPLEMENTED)» cuentan como IMPLEMENTED
         d=$2; id=$3; st=$NF; sub(/.*→/,"",st); gsub(/[^A-Z_]/,"",st); n++; D[n]=d; I[n]=id; S[n]=st
         if (st=="IMPLEMENTED" && (!(id in imp) || d<imp[id])) imp[id]=d
       } END {
-        for (i=1;i<=n;i++) if ((I[i] in imp) && D[i]>imp[I[i]] && S[i] ~ /^(IDEA|PROPOSED|APPROVED|IMPLEMENTING)$/) seen[I[i]]=1
+        for (i=1;i<=n;i++) if ((I[i] in imp) && D[i]>imp[I[i]] && S[i] !~ /^(IMPLEMENTED|SUPERSEDED|RETIRED|REJECTED|DEFERRED)$/) seen[I[i]]=1
         for (k in seen) print k
       }' "$LOG" 2>/dev/null | sort -V | tr '\n' ' ')
     [[ -n "${REGRESS// /}" ]] && { echo "FAIL: vuelta atrás desde IMPLEMENTED en LOG.md: ${REGRESS% }"; ERR=1; }

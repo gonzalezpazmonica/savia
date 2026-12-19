@@ -27,7 +27,7 @@ correctamente.
 
 **Verificar que el server funciona:**
 ```bash
-/home/monica/.local/bin/codebase-memory-mcp --version
+~/.local/bin/codebase-memory-mcp --version
 # Debe mostrar: codebase-memory-mcp 0.8.x
 ```
 

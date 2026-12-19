@@ -30,17 +30,36 @@ done
 
 CONTENT=$(cat "$TWIN_FILE")
 
+# Sustitución literal (clase L4): slug, ROOT_DIR y nombres de proyecto nunca
+# entran en un programa sed; viajan por argv y se escapan en python3.
+#   lit <desde> <hacia> [i]   filtro stdin→stdout; «i» = sin distinguir caja
+lit() {
+  python3 -c '
+import io, re, sys
+f, t = sys.argv[1], sys.argv[2]
+flags = re.IGNORECASE if len(sys.argv) > 3 and sys.argv[3] == "i" else 0
+src = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8", errors="surrogateescape").read()
+out = re.sub(re.escape(f), lambda _m: t, src, flags=flags) if f else src
+sys.stdout.buffer.write(out.encode("utf-8", "surrogateescape"))
+' "$@"
+}
+# anon <desde> <hacia> [i]: aplica lit a CONTENT; si falla, aborta sin escribir
+anon() {
+  CONTENT=$(printf '%s\n' "$CONTENT" | lit "$@") \
+    || { echo "ERROR: anonymization step failed" >&2; exit 2; }
+}
+
 # ── Anonymization transformations ────────────────────────────────────────────
 # 1. Replace twin_id with anon slug
-CONTENT=$(echo "$CONTENT" | sed "s|twin_id: \"${SLUG}\"|twin_id: \"${SLUG_ANON}\"|g")
+anon "twin_id: \"${SLUG}\"" "twin_id: \"${SLUG_ANON}\""
 
 # 1b. Strip absolute ROOT_DIR prefix from all paths
-CONTENT=$(echo "$CONTENT" | sed "s|${ROOT_DIR}/||g")
+anon "${ROOT_DIR}/" ""
 # 1c. Cualquier otra ruta absoluta de home (otro checkout, twin antiguo) → relativa
 CONTENT=$(echo "$CONTENT" | sed -E 's#/(home|Users)/[^"[:space:]]*/(projects|docs|scripts|tests|output)/#\2/#g')
 
 # 2. Replace projects/{slug}/ paths with generic evidence ref
-CONTENT=$(echo "$CONTENT" | sed "s|projects/${SLUG}/|case-study/|g")
+anon "projects/${SLUG}/" "case-study/"
 
 # 3. Remove any handle-like patterns (@word)
 CONTENT=$(echo "$CONTENT" | sed -E 's/@[a-z][a-z0-9_-]+/@role/g')
@@ -51,7 +70,7 @@ LOCAL_PROJECTS_FILE="${ROOT_DIR}/.claude/rules/twin-anon-projects.local.txt"
 if [[ -f "$LOCAL_PROJECTS_FILE" ]]; then
   while IFS= read -r proj || [[ -n "$proj" ]]; do
     [[ -z "$proj" || "$proj" == \#* ]] && continue
-    CONTENT=$(echo "$CONTENT" | sed -E "s|${proj}|[PROJECT]|gI")
+    anon "$proj" "[PROJECT]" i
   done < "$LOCAL_PROJECTS_FILE"
 fi
 

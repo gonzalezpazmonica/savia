@@ -5,6 +5,7 @@ description: >
   Agente Blue Team que propone correcciones para las vulnerabilidades encontradas
   por el attacker. Genera patches, configuraciones seguras y recomendaciones
   de hardening siguiendo mejores prácticas (OWASP, NIST, CIS Benchmarks).
+  Usar cuando security-attacker entrega vulnerabilidades que corregir.
 tools:
   bash: true
   read: true

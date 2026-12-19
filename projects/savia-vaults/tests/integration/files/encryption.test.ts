@@ -1,7 +1,7 @@
 // SE-417 — cifrado en reposo de extremo a extremo: Savia Files + Savia RAG en una cúpula N3.
 // Nada en claro en el almacén ni en el índice (tampoco el BM25 persistido), búsqueda con cita,
 // rotación sin re-embeber, migración de una cúpula en claro y borrado.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -39,6 +39,8 @@ describe('SE-417 cifrado de extremo a extremo', () => {
   const search = async (dome: string, q: string) => (await rag.search({ queries: [q], domes: [dome], k: 5, mode: 'bm25' })).results[0].hits;
 
   beforeEach(() => {
+    // Cliente local declarado: la N3 solo se lee así (SE-436 §5); el servicio RAG lo exige por sí mismo.
+    vi.stubEnv('SAVIA_VAULTS_CLIENT', 'local');
     root = fs.mkdtempSync(path.join(os.tmpdir(), 'savia-e2e-enc-'));
     env = {
       SAVIA_FILES_HOME: path.join(root, 'files'), SAVIA_FILES_KEYS_HOME: path.join(root, 'keys'),
@@ -59,7 +61,7 @@ describe('SE-417 cifrado de extremo a extremo', () => {
       onEncrypted: (d) => rag.sealIndex(d), resealIndex: (d) => rag.resealIndex(d),
     });
   });
-  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+  afterEach(() => { vi.unstubAllEnvs(); fs.rmSync(root, { recursive: true, force: true }); });
 
   it('AC1: N3 — nada en claro en disco (almacén e índice); búsqueda con cita y descarga idéntica', async () => {
     const csv = `equipo,ubicación\n${MARK},sala norte\n`;

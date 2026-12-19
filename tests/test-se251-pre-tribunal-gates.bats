@@ -19,8 +19,29 @@
 
 SCRIPT="scripts/pre-tribunal-gates.sh"
 
+load "fixtures/fake-gh"
+
 setup() {
   cd "${BATS_TEST_DIRNAME}/.."
+  # Los tests de G1/G3/G4 usan el savia-env.sh real: necesitan una revisora
+  # resuelta para no detenerse en G2. Sin ella, savia-env devuelve el centinela
+  # @local-user, que G2 trata como «sin revisora» y bloquea. G2 no cree a la variable
+  # SAVIA_AUTONOMOUS_REVIEWER (la puede prefijar un agente): la revisora de prueba va en
+  # el ~/.savia/preferences.yaml de una persona de prueba (700/600).
+  export HOME="$BATS_TEST_TMPDIR/persona"
+  mkdir -p "$HOME/.savia"; chmod 700 "$HOME/.savia"
+  printf 'autonomous_reviewer: "@revisora-de-prueba"\n' > "$HOME/.savia/preferences.yaml"
+  chmod 600 "$HOME/.savia/preferences.yaml"
+  unset SAVIA_AUTONOMOUS_REVIEWER AUTONOMOUS_REVIEWER SAVIA_AGENT_IDENTITY
+  # G2 valida la revisora contra GitHub (permiso write/maintain/admin), no contra el fichero.
+  # Sin red real: gh falso (tests/fixtures/fake-gh.bash).
+  fake_gh_install
+  fake_gh_perm revisora-de-prueba write
+  # La puerta real no lee variables que cambien qué se ejecuta: se prueba una copia con el gh falso
+  # en sus rutas fijas (fixtures/fake-gh.bash, g2_make_gate).
+  g2_make_gate "$BATS_TEST_TMPDIR/gate0"
+  G2_GATE0="$GATE_COPIA"
+  SCRIPT="$G2_GATE0"
 }
 
 # ── Structure tests ──────────────────────────────────────────────────────────
@@ -131,15 +152,25 @@ setup() {
 }
 
 # ── Comportamiento: precedencia de gates, fronteras y JSON exacto ─────────
-# Se ejecuta desde un directorio temporal: los gates leen scripts/savia-env.sh
-# relativo al cwd, así que cada test controla el revisor con un stub.
+# Se ejecuta desde un directorio temporal. La puerta lee savia-env.sh junto a
+# sí misma (no relativo al cwd), así que para controlar la revisora con un stub
+# se ejecuta una copia de la puerta con el stub al lado. Sin argumento se usa la
+# puerta real con el savia-env.sh real (revisora del entorno, ver setup).
 
-_w() {  # _w [reviewer]  → crea cwd aislado; con argumento instala stub de savia-env
+OWNER_T="org-test"; REPO_T="repo-test"
+_origin_url() { printf 'https://%s/%s/%s.git' github.com "$OWNER_T" "$REPO_T"; }
+
+_w() {  # _w [reviewer]  → cwd aislado; con argumento, copia de la puerta + stub de savia-env
   W="$BATS_TEST_TMPDIR/w"; rm -rf "$W"; mkdir -p "$W/scripts"; cd "$W"
+  ABS="$G2_GATE0"
   if [[ $# -gt 0 ]]; then
+    g2_make_gate "$W"
     printf '#!/usr/bin/env bash\nprintf "%%s\\n" %q\n' "$1" > "$W/scripts/savia-env.sh"
+    ABS="$W/scripts/pre-tribunal-gates.sh"
+    # La revisora del stub es colaboradora con write en el gh falso si su handle es válido.
+    local h="${1//[[:space:]\"\']/}"; h="${h#@}"
+    if [[ "$h" =~ ^[A-Za-z0-9-]+$ ]]; then fake_gh_perm "$h" write; fi
   fi
-  ABS="${BATS_TEST_DIRNAME}/../$SCRIPT"
 }
 
 _g() { bash "$ABS" "$@"; }
@@ -264,6 +295,57 @@ _verd() { echo "$output" | jq -r .verdict; }
     [ "$(_gate)" = "G2" ]
     [[ "$output" == *"AUTONOMOUS_REVIEWER unresolvable"* ]]
   done
+}
+
+@test "G2: el centinela @local-user es «sin revisora» y bloquea" {
+  for r in "@local-user" '"@local-user"' " @local-user "; do
+    _w "$r"
+    run _g --decision deploy --context '{}'
+    [ "$status" -eq 1 ]
+    [ "$(_gate)" = "G2" ]
+    [[ "$output" == *"AUTONOMOUS_REVIEWER unresolvable"* ]]
+  done
+}
+
+@test "G2: un handle que solo contiene local-user no es el centinela y pasa" {
+  _w "@local-user-2"
+  run _g --decision deploy --context '{}'
+  [ "$status" -eq 0 ]
+}
+
+@test "G2: con el savia-env.sh real y sin revisora configurada, bloquea" {
+  _w
+  mkdir -p "$BATS_TEST_TMPDIR/home"
+  run env -u SAVIA_AUTONOMOUS_REVIEWER -u AUTONOMOUS_REVIEWER HOME="$BATS_TEST_TMPDIR/home" \
+    bash "$ABS" --decision deploy --context '{}'
+  [ "$status" -eq 1 ]
+  [ "$(_gate)" = "G2" ]
+}
+
+# P1 de la revisión de Codex (#1771): un agente puede prefijar la variable al invocar la puerta.
+# G2 solo cree a un origen autenticable: ~/.savia/preferences.yaml de la persona (700/600).
+@test "G2 P1: SAVIA_AUTONOMOUS_REVIEWER prefijada por quien invoca la puerta no la satisface" {
+  _w
+  cp "${BATS_TEST_DIRNAME}/../scripts/savia-env.sh" "$W/scripts/"
+  cp -r "${BATS_TEST_DIRNAME}/../scripts/lib" "$W/scripts/"
+  mkdir -p "$BATS_TEST_TMPDIR/home"
+  run env -u AUTONOMOUS_REVIEWER HOME="$BATS_TEST_TMPDIR/home" SAVIA_AUTONOMOUS_REVIEWER="@suplantada" \
+    bash "$ABS" --decision deploy --context '{}'
+  [ "$status" -eq 1 ]
+  [ "$(_gate)" = "G2" ]
+}
+
+@test "G2 P1: la revisora de ~/.savia/preferences.yaml de la persona sí la satisface" {
+  _w
+  cp "${BATS_TEST_DIRNAME}/../scripts/savia-env.sh" "$W/scripts/"
+  cp -r "${BATS_TEST_DIRNAME}/../scripts/lib" "$W/scripts/"
+  local h="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$h/.savia"; chmod 700 "$h/.savia"
+  printf 'autonomous_reviewer: "@ana"\n' > "$h/.savia/preferences.yaml"; chmod 600 "$h/.savia/preferences.yaml"
+  git -C "$W" init -q; git -C "$W" remote add origin "$(_origin_url)"; fake_gh_perm ana write
+  run env -u AUTONOMOUS_REVIEWER -u SAVIA_AUTONOMOUS_REVIEWER HOME="$h" \
+    bash "$ABS" --decision deploy --context '{}'
+  [ "$status" -eq 0 ]
 }
 
 @test "G2: sin savia-env.sh el gate no se evalúa" {

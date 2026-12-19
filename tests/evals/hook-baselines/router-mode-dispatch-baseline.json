@@ -1,6 +1,6 @@
 {
   "hook": "router-mode-dispatch",
-  "hook_path": "/home/monica/savia/.claude/hooks/router-mode-dispatch.sh",
+  "hook_path": ".claude/hooks/router-mode-dispatch.sh",
   "fp_count": 0,
   "fn_count": 0,
   "tp_count": 0,

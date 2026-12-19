@@ -1,6 +1,6 @@
 ---
 name: concession-judge
-description: Recommendation Tribunal judge — detects position changes without new evidence (SPEC-192)
+description: Recommendation Tribunal judge — detects position changes without new evidence (SPEC-192). Use when recommendation-tribunal-orchestrator reviews a draft recommendation.
 model_tier: mid
 permission_level: L1
 tools:

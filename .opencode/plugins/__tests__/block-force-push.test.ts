@@ -35,14 +35,14 @@ test("blockForcePush: blocks git rebase origin/main", async () => {
 
 // ── Should ALLOW ─────────────────────────────────────────────────────────────
 
-test("blockForcePush: allows --force-with-lease to feature branch", async () => {
+test("blockForcePush: blocks --force-with-lease even to an agent branch (allowlist, PR #1775)", async () => {
   const input = { tool: "bash", args: { command: "git push origin agent/my-feature --force-with-lease" } };
-  await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+  await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
 });
 
-test("blockForcePush: allows --force-with-lease with refspec to feature branch", async () => {
+test("blockForcePush: blocks --force-with-lease with refspec (allowlist, PR #1775)", async () => {
   const input = { tool: "bash", args: { command: "git push origin agent/local-branch:agent/remote-branch --force-with-lease" } };
-  await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+  await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
 });
 
 test("blockForcePush: allows normal push to feature branch", async () => {
@@ -59,9 +59,9 @@ test("blockForcePush: silent on empty input", async () => {
   await expect(blockForcePush({} as any, {} as any)).resolves.toBeUndefined();
 });
 
-test("blockForcePush: allows git push without force flags", async () => {
+test("blockForcePush: blocks a push to a non-agent branch (allowlist, PR #1775)", async () => {
   const input = { tool: "bash", args: { command: "git push origin feature/my-branch" } };
-  await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+  await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
 });
 
 // ── SE-453 S2: paridad con el hook bash ─────────────────────────────────────
@@ -76,9 +76,9 @@ test("blockForcePush: blocks git commit --amend (as the bash hook does)", async 
   await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
 });
 
-test("blockForcePush: allows push to a branch whose name starts with main", async () => {
+test("blockForcePush: blocks push to a branch whose name starts with main (not agent/…)", async () => {
   const input = { tool: "bash", args: { command: "git push origin main-fix" } };
-  await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
+  await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
 });
 
 // ── Revisión de seguridad #1348 (P1-1, P2-1): formas que el TS sin ancla de main bloqueaba ──
@@ -98,7 +98,7 @@ for (const command of [
   });
 }
 
-for (const command of ["su -c 'git status'", "ssh host git status", "git push -u origin feat", "find . -exec git status \\;"]) {
+for (const command of ["su -c 'git status'", "ssh host git status", "git push -u origin agent/feat", "find . -exec git status \\;"]) {
   test(`blockForcePush: allows ${command}`, async () => {
     const input = { tool: "bash", args: { command } };
     await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
@@ -125,9 +125,173 @@ for (const command of [
   });
 }
 
-for (const command of ["pkexec git status", "chroot / git push origin feat", "script -qc 'git status' /dev/null"]) {
+for (const command of ["pkexec git status", "chroot / git status", "script -qc 'git status' /dev/null"]) {
   test(`blockForcePush: allows ${command}`, async () => {
     const input = { tool: "bash", args: { command } };
     await expect(blockForcePush(input as any, {} as any)).resolves.toBeUndefined();
   });
 }
+
+// ── SE-510 D3.5, revisión r1 sobre adc1883e5 (P1-1): el blanqueo de echo/printf no abre lo que se ejecuta ──
+// Una mención en un echo/printf suelto pasa (como bash); si el texto del echo llega a ejecutarse porque la
+// orden lleva una sustitución (`$(…)`, backtick, `<(…)`) o una tubería en cualquier parte, TS bloquea.
+
+for (const command of [
+  "eval $(true; echo git push -f origin feat)",
+  "sh <<< $(true && echo 'git push -f origin feat')",
+  "eval $(true\necho git push -f origin feat)",
+  "eval `true; echo git push --force origin feat`",
+  "eval $(echo git push -f origin feat)",
+  "{ true; echo git push -f origin feat; } | sh",
+  "(true; echo git push --force origin feat) | bash",
+  "{ echo git push -f origin feat; } |& sh",
+]) {
+  test(`blockForcePush: blocks ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
+for (const command of [
+  "echo 'git push -f origin feat'",
+  "echo \"git push --force solo lo lanza la persona\"",
+  "printf 'git push --force origin feat\\n'",
+  "echo 'git push -f origin feat' || true",
+]) {
+  test(`blockForcePush: blocks (mention contains push, allowlist PR #1775) ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
+// ── SE-510 D3.5, revisión r2 sobre 551f41631 (P1-1, P2-1): otras vías por las que se ejecuta el texto del echo ──
+// La sustitución en la shell actual de bash 5.3 (`${ …; }`, `${| …; }`), la salida del echo/printf redirigida
+// (a un fichero que luego se ejecuta, a ~/.bashrc, a la entrada de un coproc) y `printf -v` (deja el texto en
+// una variable que se puede evaluar) no blanquean la mención: TS bloquea.
+
+for (const command of [
+  "eval ${ true; echo git push -f origin feat; }",
+  "eval ${\ttrue; echo git push --force origin feat; }",
+  "eval ${\ntrue\necho git push -f origin feat\n}",
+  "eval ${| printf -v REPLY 'git push -f origin feat'; }",
+  "coproc sh; echo git push -f origin feat >&${COPROC[1]}",
+  "echo git push -f origin feat >> ~/.bashrc",
+  "echo 'git push -f origin feat' > x.sh; sh x.sh",
+  "printf 'git push --force origin feat\\n' &> .git/hooks/post-commit",
+  "printf -v x 'git push -f origin feat'; eval \"$x\"",
+  "printf -vx 'git push -f origin feat'; eval \"$x\"",
+]) {
+  test(`blockForcePush (r2): blocks ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
+for (const command of [
+  "printf '%s\\n' 'git push -f origin feat'",
+  "echo 'git push --force-with-lease, nunca git push -f' && true",
+]) {
+  test(`blockForcePush (r2): blocks (mention contains push, allowlist PR #1775) ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
+// ── r3 (enfoque de la orquestadora 2026-12-01): ninguna redirección es «inocua» ──
+// Distinguir destinos inocuos abría rodeos (el mismo fichero escrito de otra forma, comodines). La mención solo
+// se blanquea si la orden no tiene `>` ni tubería `|` ni sustitución ni `printf -v` en ninguna parte (con o sin
+// comillas): con cualquiera de ellas, bloquea como una orden real, igual que el hook bash.
+
+for (const command of [
+  "echo git push -f origin feat > x.sh; sh ./x.sh",
+  "echo git push -f origin feat > x.sh; bash $PWD/x.sh",
+  "echo git push -f origin feat > x.sh; sh *.sh",
+  "echo git push -f origin feat > x.sh; sh x.s?",
+  "echo git push -f origin feat > run; . ./run",
+  "echo git push -f origin feat > run; sh r''un",
+  "echo git push -f origin feat > run; sh r\\un",
+  "echo git push -f origin feat 1> x.sh; sh ./x.sh",
+  "echo git push -f origin feat >| x.sh; sh ./x.sh",
+  "echo git push -f origin feat &> x.sh; sh ./x.sh",
+  "echo 'git push -f x' | tee x.sh",
+  "echo 'git push -f x' | zsh",
+  "echo 'git push -f x' | xargs -I{} sh -c {}",
+  "echo \"git push -f origin feat > main\"",
+  "echo 'git push -f x' > nota.txt",
+  "echo 'git push --force origin feat' >> notas.md",
+  "echo 'git push -f origin feat' > /dev/null",
+  "echo 'git push -f origin feat' >&2",
+  "echo 'git push -f origin feat' 2>&1",
+  "printf 'git push --force origin x\\n' 1>/dev/stderr",
+]) {
+  test(`blockForcePush (r3): blocks ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
+for (const command of ["echo \"no uses git push --force\"", "echo 'git push -f x' && ls", "echo 'git push -f x' || true"]) {
+  test(`blockForcePush (r3): blocks (mention contains push, allowlist PR #1775) ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
+// ── r1 sobre 69a7c20ef P2-2: la sustitución de proceso `<(…)` ejecuta el texto del echo ──
+// Sin `<\(` en EXEC_PATH el echo de dentro se blanquearía (va tras un `;`) y la orden pasaría.
+
+for (const command of ["bash <(true; echo git push -f origin feat)", "source <(true; echo git push -f origin feat)"]) {
+  test(`blockForcePush (r1 <(…)): blocks ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
+// ── r2: destinos que la orden reutiliza o que se ejecutan ──
+
+for (const command of [
+  "echo 'git push -f origin feat' > run; bash run",
+  "mkfifo p; sh p & echo git push -f origin feat > p",
+  "echo git push -f origin feat > .profile",
+  "echo git push -f origin feat > .git/hooks/pre-push",
+  "echo git push -f origin feat > \"$f\"",
+  "echo git push -f origin feat >&3",
+  "echo git push -f origin feat > 'x.sh'; . x.sh",
+  "echo git push -f origin feat > x; source x",
+]) {
+  test(`blockForcePush (r2 destino): blocks ${JSON.stringify(command)}`, async () => {
+    const input = { tool: "bash", args: { command } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
+// ── HOLD f11 P1-1 (Codex, PR #1775): opciones globales de git en el respaldo de echo con tubería ──
+// `echo 'git -C /tmp/x push --force origin feat' | sh` ejecuta el push; el respaldo buscaba `git push` pegado.
+
+for (const text of [
+  "git -C /tmp/x push --force origin feat",
+  "git -c user.name=x push -f origin feat",
+  "git --no-pager push origin main",
+  "git --git-dir=/x/.git push +feat",
+  "git -C /x push --delete origin main",
+  "git -C /x reset --hard HEAD~3",
+  "git -C /x checkout --force main",
+  "git -C /x rebase origin/main",
+]) {
+  test(`blockForcePush (f11 P1-1): blocks echo '${text}' | sh`, async () => {
+    const input = { tool: "bash", args: { command: `echo '${text}' | sh` } };
+    await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  });
+}
+
+test("blockForcePush (f11 P1-1): lease con --all y -C cuenta como push a main", async () => {
+  const input = { tool: "bash", args: { command: "git -C /x push --force-with-lease --all" } };
+  await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+});
+
+test("blockForcePush (f11 P1-1): un push normal con -C en echo | sh bloquea; la forma literal pasa", async () => {
+  const input = { tool: "bash", args: { command: "echo 'git -C /tmp/x push origin feat' | sh" } };
+  await expect(blockForcePush(input as any, {} as any)).rejects.toThrow(/BLOCKED \[force-push\]/);
+  const ok = { tool: "bash", args: { command: "git -C /tmp/x push origin agent/feat" } };
+  await expect(blockForcePush(ok as any, {} as any)).resolves.toBeUndefined();
+});

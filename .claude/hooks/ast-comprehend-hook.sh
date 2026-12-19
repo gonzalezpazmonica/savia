@@ -17,8 +17,24 @@ MIN_LINES=50         # minimum lines threshold for ACM enrichment
 COMPLEXITY_WARN=15   # complexity warning threshold
 
 _py_extract() {
-  # Helper: extract field from JSON via python3 (used by ACM enrichment)
-  python3 -c "$1" 2>/dev/null || echo ""
+  # Helper: lee el JSON de la llamada por stdin y saca un campo; el nombre del
+  # campo va por argv (L2: ningún dato forma parte del texto del programa).
+  #   tool_name → d['tool_name'] · pattern → pattern/query/include de tool_input
+  python3 -I -c '
+import sys, json
+try:
+  d = json.load(sys.stdin)
+  if not isinstance(d, dict):
+    raise ValueError
+  if sys.argv[1] == "pattern":
+    ti = d.get("tool_input", d)
+    v = (ti.get("pattern", "") or ti.get("query", "") or ti.get("include", "")) if isinstance(ti, dict) else ""
+  else:
+    v = d.get(sys.argv[1], "")
+  print(v if isinstance(v, str) else "")
+except Exception:
+  print("")
+' "$1" 2>/dev/null || echo ""
 }
 
 # ── Leer input JSON ───────────────────────────────────────────────────────────
@@ -32,26 +48,7 @@ fi
 
 # ── Extraer tool_name ─────────────────────────────────────────────────────────
 
-TOOL_NAME=$(python3 -c "
-import sys, json
-try:
-  d = json.loads('''$( echo "$INPUT_JSON" | python3 -c "import sys,json; print(json.dumps(sys.stdin.read()))" 2>/dev/null || echo '""' )''')
-  print(d.get('tool_name', ''))
-except:
-  print('')
-" 2>/dev/null || true)
-
-# Fallback: usar python3 con stdin si el quoting inline falló
-if [[ -z "$TOOL_NAME" ]]; then
-  TOOL_NAME=$(echo "$INPUT_JSON" | python3 -c "
-import sys, json
-try:
-  d = json.load(sys.stdin)
-  print(d.get('tool_name', ''))
-except:
-  print('')
-" 2>/dev/null || true)
-fi
+TOOL_NAME=$(printf '%s' "$INPUT_JSON" | _py_extract tool_name)
 
 # ── Filtro: solo Grep y Glob. NUNCA Read. ────────────────────────────────────
 
@@ -66,75 +63,53 @@ esac
 
 # ── Extraer pattern/query del input ──────────────────────────────────────────
 
-PATTERN=$(echo "$INPUT_JSON" | python3 -c "
-import sys, json
-try:
-  d = json.load(sys.stdin)
-  ti = d.get('tool_input', d)
-  # Grep usa 'pattern', Glob usa 'pattern' también
-  p = ti.get('pattern', '') or ti.get('query', '') or ti.get('include', '')
-  print(p)
-except:
-  print('')
-" 2>/dev/null || true)
+PATTERN=$(printf '%s' "$INPUT_JSON" | _py_extract pattern)
 
 [[ -z "$PATTERN" ]] && exit 0
 
 # ── Consultar ACM con el pattern ──────────────────────────────────────────────
+# El patrón va por argv; la salida de ACM por stdin.
 
 ACM_RESULT=$(timeout 10 bash "$SCRIPT" "$WORKSPACE_ROOT" --surface-only 2>/dev/null | \
-  python3 -c "
+  python3 -I -c '
 import sys, json
 try:
   data = json.load(sys.stdin)
-  pattern = '$( printf '%s' "$PATTERN" | python3 -c "import sys; s=sys.stdin.read(); print(s.replace(chr(39), chr(39)+chr(92)+chr(39)+chr(39)))" 2>/dev/null || echo "$PATTERN" )'
+  pattern = sys.argv[1]
   # Buscar coincidencias en funciones, clases e imports
   matches = []
-  structure = data.get('structure', data)
-  for fn in structure.get('functions', []):
-    name = fn.get('name', '') if isinstance(fn, dict) else str(fn)
+  structure = data.get("structure", data)
+  for fn in structure.get("functions", []):
+    name = fn.get("name", "") if isinstance(fn, dict) else str(fn)
     if pattern.lower() in name.lower():
-      matches.append('function: ' + name)
-  for cls in structure.get('classes', []):
-    name = cls.get('name', '') if isinstance(cls, dict) else str(cls)
+      matches.append("function: " + name)
+  for cls in structure.get("classes", []):
+    name = cls.get("name", "") if isinstance(cls, dict) else str(cls)
     if pattern.lower() in name.lower():
-      matches.append('class: ' + name)
-  for imp in data.get('imports', []):
-    name = imp.get('module', imp.get('name', '')) if isinstance(imp, dict) else str(imp)
+      matches.append("class: " + name)
+  for imp in data.get("imports", []):
+    name = imp.get("module", imp.get("name", "")) if isinstance(imp, dict) else str(imp)
     if pattern.lower() in name.lower():
-      matches.append('import: ' + name)
+      matches.append("import: " + name)
   print(json.dumps(matches))
-except:
-  print('[]')
-" 2>/dev/null || echo "[]")
+except Exception:
+  print("[]")
+' "$PATTERN" 2>/dev/null || echo "[]")
 
 # ── Emitir additionalContext si hay resultados ────────────────────────────────
+# Patrón por argv y coincidencias (JSON) por stdin: nada se interpola.
 
-MATCH_COUNT=$(echo "$ACM_RESULT" | python3 -c "
-import sys, json
-try:
-  print(len(json.loads(sys.stdin.read())))
-except:
-  print(0)
-" 2>/dev/null || echo "0")
-
-if [[ "${MATCH_COUNT:-0}" -gt 0 ]]; then
-  MATCHES_TEXT=$(echo "$ACM_RESULT" | python3 -c "
-import sys, json
-try:
-  items = json.loads(sys.stdin.read())
-  print('\n'.join(items))
-except:
-  print('')
-" 2>/dev/null || true)
-
-  if [[ -n "$MATCHES_TEXT" ]]; then
-    python3 -c "
+printf '%s' "$ACM_RESULT" | python3 -I -c '
 import json, sys
-msg = 'ACM matches for ' + repr('$PATTERN') + ':\n' + '''$MATCHES_TEXT'''
-print(json.dumps({'additionalContext': msg}))
-" 2>/dev/null || true
-  fi
-fi
+try:
+  items = json.load(sys.stdin)
+except Exception:
+  items = []
+if isinstance(items, list) and items:
+  text = "\n".join(str(i) for i in items)
+  if text:
+    msg = "ACM matches for " + repr(sys.argv[1]) + ":\n" + text
+    print(json.dumps({"additionalContext": msg}))
+' "$PATTERN" 2>/dev/null || true
 
 exit 0

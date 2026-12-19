@@ -33,7 +33,8 @@ Usage:
   memory-prune.sh --confidence-threshold 0.2 --age-days 60
   memory-prune.sh --help
 
-Exit: 0 always (never blocks)
+Exit: 0 (never blocks); 2 if --confidence-threshold is not a decimal in [0,1]
+      or --age-days is not a non-negative integer (fail closed, store untouched)
 USAGE
   exit 0
 }
@@ -45,15 +46,33 @@ while [[ $# -gt 0 ]]; do
     --report) REPORT_ONLY=true; shift ;;
     --quiet) QUIET=true; shift ;;
     --confidence-threshold)
-      CONFIDENCE_THRESHOLD="${2:-$CONFIDENCE_THRESHOLD}"; shift 2 ;;
+      CONFIDENCE_THRESHOLD="${2-}"; shift; [[ $# -gt 0 ]] && shift ;;
     --age-days)
-      AGE_DAYS="${2:-$AGE_DAYS}"; shift 2 ;;
+      AGE_DAYS="${2-}"; shift; [[ $# -gt 0 ]] && shift ;;
     --store) STORE_FILE="${2:-$STORE_FILE}"; shift 2 ;;
     --tombstone) TOMBSTONE_FILE="${2:-$TOMBSTONE_FILE}"; shift 2 ;;
     --help|-h) usage ;;
     *) shift ;;
   esac
 done
+
+# ── Almacén y tombstone deben ser ficheros distintos (alias, enlaces) ─────────
+if [[ "$(realpath -m -- "$STORE_FILE")" == "$(realpath -m -- "$TOMBSTONE_FILE")" ]] \
+   || [[ "$STORE_FILE" -ef "$TOMBSTONE_FILE" ]]; then
+  log "ERROR: --store y --tombstone apuntan al mismo fichero: '$STORE_FILE'"
+  exit 2
+fi
+
+# ── Validate numbers (L2/L10: fail closed, never prune more than asked) ──────
+
+if [[ ! "$CONFIDENCE_THRESHOLD" =~ ^(0(\.[0-9]{1,6})?|1(\.0{1,6})?|\.[0-9]{1,6})$ ]]; then
+  log "ERROR: --confidence-threshold must be a decimal in [0,1]: '$CONFIDENCE_THRESHOLD'"
+  exit 2
+fi
+if [[ ! "$AGE_DAYS" =~ ^[0-9]{1,6}$ ]]; then
+  log "ERROR: --age-days must be a non-negative integer: '$AGE_DAYS'"
+  exit 2
+fi
 
 if [[ ! -f "$STORE_FILE" ]]; then
   log "store file not found: $STORE_FILE — nothing to prune"
@@ -64,13 +83,14 @@ fi
 
 if [[ "$DRY_RUN" != "true" && "${SAVIA_TEST_MODE:-false}" != "true" ]]; then
   python3 "$SCRIPT_DIR/memory-decay.py" --store "$STORE_FILE" \
-    --threshold "$CONFIDENCE_THRESHOLD" --quiet 2>/dev/null || true
+    --threshold "$CONFIDENCE_THRESHOLD" --quiet 2>/dev/null \
+    || { log "ERROR: memory-decay.py falló — poda abortada, almacén intacto"; exit 1; }
 fi
 
 # ── Classify entries via Python ─────────────────────────────────────────────────
 
-result=$(python3 - "$STORE_FILE" "$CONFIDENCE_THRESHOLD" "$AGE_DAYS" "$TOMBSTONE_FILE" "$DRY_RUN" <<'PY' 2>/dev/null
-import json, sys
+if ! result=$(python3 - "$STORE_FILE" "$CONFIDENCE_THRESHOLD" "$AGE_DAYS" "$TOMBSTONE_FILE" "$DRY_RUN" <<'PY' 2>/dev/null
+import json, os, sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -95,6 +115,10 @@ with store_path.open(encoding="utf-8") as fh:
         try:
             entry = json.loads(line)
         except json.JSONDecodeError:
+            keep.append(line)
+            stats["kept"] += 1
+            continue
+        if not isinstance(entry, dict):
             keep.append(line)
             stats["kept"] += 1
             continue
@@ -123,11 +147,15 @@ with store_path.open(encoding="utf-8") as fh:
         is_human = source == "user:explicit"
         is_pinned = entry.get("pin", False) or entry.get("pinned", False)
         importance = entry.get("importance_tier", "B")
+        # Protegidas por tipo y por origen: decisiones y feedback de la operadora
+        etype = str(entry.get("type", entry.get("memory_type", ""))).lower()
+        is_owner = str(entry.get("origin", "")).lower() == "owner"
+        is_typed_protected = etype in ("feedback", "decision", "correction")
 
         should_prune = False
         reason = ""
 
-        if is_human or is_pinned or importance == "A":
+        if is_human or is_pinned or is_owner or is_typed_protected or importance == "A":
             should_prune = False
         elif conf < threshold and age > age_days:
             should_prune = True
@@ -160,16 +188,35 @@ with store_path.open(encoding="utf-8") as fh:
 if dry_run:
     print(json.dumps({**stats, "mode": "dry_run"}))
 else:
-    # Append to tombstone (accumulate for quarantine)
+    # Append to tombstone first (fsync): a failure later duplicates, never loses
     tombstone_path.parent.mkdir(parents=True, exist_ok=True)
     with tombstone_path.open("a", encoding="utf-8") as fh:
         for entry in tombstone:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    # Rewrite store without pruned entries
-    store_path.write_text("\n".join(keep) + "\n", encoding="utf-8")
+        fh.flush()
+        os.fsync(fh.fileno())
+    # Rewrite store atomically: temp in same dir, fsync, os.replace
+    tmp = store_path.with_name(f".{store_path.name}.tmp.{os.getpid()}")
+    try:
+        with tmp.open("w", encoding="utf-8") as fh:
+            fh.write("\n".join(keep) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        # El temporal nace con el umask; conservar el modo del almacén (p. ej. 0600).
+        os.chmod(tmp, os.stat(store_path).st_mode & 0o777)
+        os.replace(tmp, store_path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
     print(json.dumps({**stats, "mode": "live"}))
 PY
-)
+); then
+  log "ERROR: el clasificador falló — poda abortada, almacén intacto"
+  exit 1
+fi
 
 # ── Generate prune report ─────────────────────────────────────────────────────
 
@@ -184,22 +231,24 @@ report_file="$REPORT_DIR/prune-${report_date}.json"
 
 mkdir -p "$REPORT_DIR"
 
-report_json=$(python3 -c "
-import json
-result = json.loads('''$result''')
+# L2: constant program; every datum travels by argv or stdin, never as code.
+report_json=$(printf '%s' "$result" | python3 -I -c '
+import json, sys
+now_iso, store_file, tombstone_file, threshold, age_days, mode = sys.argv[1:7]
+result = json.loads(sys.stdin.read())
 report = {
-    'ts': '$now_iso',
-    'store_file': '$STORE_FILE',
-    'tombstone_file': '$TOMBSTONE_FILE',
-    'config': {
-        'confidence_threshold': $CONFIDENCE_THRESHOLD,
-        'age_days': ${AGE_DAYS},
-        'mode': '$stats_mode',
+    "ts": now_iso,
+    "store_file": store_file,
+    "tombstone_file": tombstone_file,
+    "config": {
+        "confidence_threshold": float(threshold) if "." in threshold else int(threshold),
+        "age_days": int(age_days),
+        "mode": mode,
     },
-    'stats': result,
+    "stats": result,
 }
 print(json.dumps(report, indent=2, ensure_ascii=False))
-" 2>/dev/null || echo '{"error":"report generation failed"}')
+' "$now_iso" "$STORE_FILE" "$TOMBSTONE_FILE" "$CONFIDENCE_THRESHOLD" "$AGE_DAYS" "$stats_mode" 2>/dev/null || { log "ERROR: la generación del informe falló"; exit 1; })
 
 echo "$report_json" > "$report_file"
 

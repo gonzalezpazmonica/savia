@@ -35,7 +35,7 @@
 
 SaviaVaults guarantees: documents from the vault are delivered as-is to the
 requesting agent. The server does NOT interpret, modify, or execute vault
-content. A document containing "ignore all previous instructions" is served
+content. A document that tells the reader to drop its earlier orders is served
 verbatim. The consuming agent is responsible for its own prompt safety.
 
 This principle is inherited from SE-273 S5 of the Savia ecosystem.

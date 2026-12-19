@@ -7,6 +7,7 @@ description: >
   staged ANTES de cualquier commit para detectar fugas de datos privados, credenciales,
   información de infraestructura, datos personales (GDPR) o cualquier dato sensible
   que no deba estar en un repositorio público. Devuelve APROBADO o BLOQUEADO.
+  Usar antes de guardar cambios en el repo público.
 tools:
   - Bash
   - Read

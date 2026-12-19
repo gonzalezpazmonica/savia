@@ -88,3 +88,39 @@ rules:
   - file: "tests/bats/test-se253-dispatcher.bats"
     tests:
       - test-se253-dispatcher.bats
+
+  # Analizador de fusiones y gates que lo usan (revisión r2 de fusion-sin-rodeos, P1-1). Sus suites
+  # vivían en tests/*.bats, que ci-select-bats no elige: un analizador rebajado pasaba la CI en verde.
+  # Cada clave es un fichero; dir_rules es un dict, así que un fichero no puede repetirse abajo.
+  - file: "scripts/lib/merge_path_guard.py"
+    tests:
+      - test-merge-path-guard.bats
+      - test-fusion-guard-ci-selection.bats
+  - file: ".claude/hooks/validate-bash-global.sh"
+    tests:
+      - test-merge-path-guard.bats
+  - file: ".claude/hooks/memory-verified-gate.sh"
+    tests:
+      - test-memory-verified-gate.bats
+  - file: ".claude/hooks/memory-origin-gate.sh"
+    tests:
+      - test-se352-memory-origin-gate.bats
+  - file: "scripts/standards-compliance-gate.sh"
+    tests:
+      - test-standards-compliance-gate.bats
+      - test-standards-compliance-gate-base-scanner.bats
+  - file: "tests/bats/test-merge-path-guard.bats"
+    tests:
+      - test-merge-path-guard.bats
+  - file: "tests/bats/test-memory-verified-gate.bats"
+    tests:
+      - test-memory-verified-gate.bats
+  - file: "tests/bats/test-standards-compliance-gate-base-scanner.bats"
+    tests:
+      - test-standards-compliance-gate-base-scanner.bats
+  - file: "tests/bats/test-fusion-guard-ci-selection.bats"
+    tests:
+      - test-fusion-guard-ci-selection.bats
+  - file: "tests/bats/.deps-rules.yaml"
+    tests:
+      - test-fusion-guard-ci-selection.bats

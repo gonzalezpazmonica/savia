@@ -93,7 +93,7 @@ if [[ ! -f "$MANIFEST_FILE" ]]; then
   FINDINGS+=("rule-manifest.json not found at $MANIFEST_FILE — run: bash scripts/derived.sh ensure")
   EXIT_CODE=1
 else
-  if ! python3 -c "import json; json.load(open('$MANIFEST_FILE'))" 2>/dev/null; then
+  if ! python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$MANIFEST_FILE" 2>/dev/null; then
     MANIFEST_OK=false
     FINDINGS+=("rule-manifest.json is not valid JSON")
     EXIT_CODE=1
@@ -106,9 +106,10 @@ MISSING_ENTRIES=()
 if [[ "$MANIFEST_OK" == "true" ]]; then
   # Extract rule file paths from manifest (heuristic: any value matching *.md)
   # SE-338: el schema usa los *.md como KEYS del dict `rules`; incluirlas también.
-  MANIFEST_FILES=$(python3 -c "
+  # L2: la ruta va por argv; el programa es constante (heredoc con comillas).
+  MANIFEST_FILES=$(python3 - "$MANIFEST_FILE" 2>/dev/null <<'PY' | sort -u
 import json, sys
-with open('$MANIFEST_FILE') as f:
+with open(sys.argv[1]) as f:
     data = json.load(f)
 def walk(v):
     if isinstance(v, dict):
@@ -122,7 +123,8 @@ def walk(v):
         yield v
 for path in walk(data):
     print(path)
-" 2>/dev/null | sort -u)
+PY
+)
   MANIFEST_ENTRIES=$(echo "$MANIFEST_FILES" | grep -c '.md' 2>/dev/null || [ $? -eq 1 ] || echo 0)
 
   # Manifest entry → filesystem existence
