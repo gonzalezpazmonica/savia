@@ -187,3 +187,73 @@ _run_post_receive() {
   run git config --get-all savia.gate.enabled
   [ "$status" -ne 0 ]
 }
+
+# Auditoría Codex gate-pre-receive (2026-12-17, P2 bloqueante): refs fuera de
+# refs/heads/ no se validaban y salían con éxito.
+@test "AC-7.15: pre-receive rechaza refs fuera de refs/heads (tags, notes, refs ad hoc)" {
+  _gate_with_pre
+  for ref in refs/tags/release refs/notes/commits refs/pull/1/head refs/custom/x; do
+    run git push "$GATE_DIR" "HEAD:$ref"
+    [ "$status" -ne 0 ]
+    run git --git-dir="$GATE_DIR" rev-parse --verify --quiet "$ref"
+    [ "$status" -ne 0 ]
+  done
+}
+
+@test "AC-7.16: pre-receive rechaza un tag directo y una ref mixta aborta todo el envío" {
+  _gate_with_pre
+  run bash -c "printf '%s\n' '1111111111111111111111111111111111111111 2222222222222222222222222222222222222222 refs/tags/release' | bash '$PRE_HOOK'"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"GATE REJECTED"* ]]
+  head=$(git rev-parse HEAD)
+  run bash -c "printf '%s\n' '0000000000000000000000000000000000000000 $head refs/heads/ok' '0000000000000000000000000000000000000000 $head refs/tags/t' | bash '$PRE_HOOK'"
+  [ "$status" -ne 0 ]
+}
+
+@test "AC-7.17: pre-receive sigue aceptando una rama nueva" {
+  _gate_with_pre
+  run git push "$GATE_DIR" HEAD:refs/heads/nueva
+  [ "$status" -eq 0 ]
+}
+
+# Auditoría Codex gate-pre-receive (P2): init no puede declarar SKIP con un gate roto.
+@test "AC-7.18: gate-init repara el hook pre-receive retirado en vez de declarar SKIP" {
+  bash scripts/gate-init.sh
+  rm "$GATE_DIR/hooks/pre-receive"
+  run bash scripts/gate-init.sh
+  [ "$status" -eq 0 ]
+  [ -x "$GATE_DIR/hooks/pre-receive" ]
+  [ -x "$GATE_DIR/hooks/post-receive" ]
+}
+
+@test "AC-7.19: gate-init repara un hook no ejecutable o alterado" {
+  bash scripts/gate-init.sh
+  chmod -x "$GATE_DIR/hooks/post-receive"
+  echo 'exit 0' > "$GATE_DIR/hooks/pre-receive"
+  run bash scripts/gate-init.sh
+  [ "$status" -eq 0 ]
+  [ -x "$GATE_DIR/hooks/post-receive" ]
+  cmp "$GATE_DIR/hooks/pre-receive" scripts/gate-pre-receive.sh
+}
+
+@test "AC-7.20: gate-init falla cerrado si origin ya no apunta al gate" {
+  bash scripts/gate-init.sh
+  git remote set-url origin "$FAKE_UPSTREAM"
+  run bash scripts/gate-init.sh
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"SKIP"* ]]
+}
+
+@test "AC-7.21: gate-init falla cerrado si el bare repo perdió el remoto upstream" {
+  bash scripts/gate-init.sh
+  git --git-dir="$GATE_DIR" remote remove upstream
+  run bash scripts/gate-init.sh
+  [ "$status" -ne 0 ]
+}
+
+@test "AC-7.22: gate-init con el gate sano sigue reportando SKIP" {
+  bash scripts/gate-init.sh
+  run bash scripts/gate-init.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"SKIP"* ]]
+}

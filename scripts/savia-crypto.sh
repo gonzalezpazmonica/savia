@@ -21,6 +21,7 @@ log_warn()  { echo -e "${YELLOW}⚠️${NC}  $1"; }
 log_error() { echo -e "${RED}❌${NC} $1"; }
 
 # ── Source: encrypt and decrypt operations ───────────────────────
+source "$SCRIPTS_DIR/lib/path-contain.sh"
 source "$SCRIPTS_DIR/savia-crypto-ops.sh"
 # shellcheck source=lib/path-contain.sh
 source "$SCRIPTS_DIR/lib/path-contain.sh"

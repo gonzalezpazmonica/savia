@@ -362,6 +362,7 @@ EOF
   git -C "$TMPDIR_TEST/ex" commit -qam "cifrado ajeno"
   git -C "$TMPDIR_TEST/ex" push -q origin exchange
   run as bob inbox
+  [ "$status" -eq 0 ]
   run as bob read "$id"
   [ "$status" -ne 0 ]
   run remote_files user/bob

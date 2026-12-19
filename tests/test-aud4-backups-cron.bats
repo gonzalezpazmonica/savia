@@ -119,7 +119,7 @@ print(re.sub(r"\\(.)", r"\1", m.group(1)), end="")
   [ "$output" = "u:$pass" ]
 }
 
-# ── P1-3backup.sh do_encrypt con tar parcial ───────────────────────
+# ── P1-3 backup.sh do_encrypt con tar parcial ───────────────────────
 fake_tar_fail() {
   cat > "$T/bin/tar" <<'EOS'
 #!/bin/bash
