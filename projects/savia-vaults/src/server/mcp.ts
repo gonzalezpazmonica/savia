@@ -176,7 +176,13 @@ export class MCPVaultServer {
       const denial = cloudEgressDenial(dome, this.domeRegistry?.get(dome)?.confidentiality, tool);
       if (denial) throw new AuthError('forbidden', denial);
     }
-    if (!this.accessController) return undefined;
+    if (!this.accessController) {
+      // Modo legado (sin registro cargado): si hay usuarios configurados no hay ACL aplicable; falla cerrado, no abre.
+      if (!this.domeRegistry && fs.existsSync(path.resolve('savia-vaults.users.json'))) {
+        throw new AuthError('unauthorized', 'Hay usuarios configurados pero el registro de cúpulas no está cargado: acceso denegado');
+      }
+      return undefined;
+    }
     // SE-424 H3: revocaciones, altas y tokens regenerados valen en la siguiente llamada, sin reiniciar.
     this.userStore?.reloadIfChanged();
     if (!this.accessController.isActive) {
@@ -377,6 +383,7 @@ export class MCPVaultServer {
         switch (name) {
           case 'vault_domes': {
             if (!this.domeRegistry) {
+              try { await this.authorize(this.config.name, 'read', 'vault_domes'); } catch (e) { if (e instanceof AuthError) return errorResult(e); throw e; }
               return { content: [{ type: 'text', text: JSON.stringify([{ name: this.config.name, description: '', confidentiality: 'N2', noteCount: 0 }], null, 2) }] };
             }
             // Mismo control que vault_read/vault_search: solo se listan las cúpulas que el llamante puede leer.
