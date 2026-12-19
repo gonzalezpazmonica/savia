@@ -167,10 +167,17 @@ EOF
 }
 
 @test "edge: neither trivy nor docker available is an error with install guidance" {
-  PATH="/usr/bin:/bin" command -v trivy >/dev/null && skip "trivy real en /usr/bin"
-  PATH="/usr/bin:/bin" command -v docker >/dev/null && skip "docker real en /usr/bin"
+  # PATH aislado: solo las herramientas que el script necesita, sin trivy ni docker reales
+  # (los runners de GitHub traen docker en /usr/bin; el test no puede depender del entorno).
+  local iso="$TMPDIR/iso" t p
+  mkdir -p "$iso"
+  for t in bash env jq dirname basename date mktemp mkdir find grep sed cat rm mv cp ln ls tee wc cut sleep timeout head tail tr sort uniq uname readlink awk touch chmod; do
+    p="$(command -v "$t" 2>/dev/null)" || continue
+    [[ "$p" == /* ]] && ln -sf "$p" "$iso/$t"
+  done
+  [ ! -e "$iso/docker" ] && [ ! -e "$iso/trivy" ]
   rm -f "$TMPDIR/bin/trivy"
-  run env PATH="$TMPDIR/bin:/usr/bin:/bin" bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj"
+  run env PATH="$iso" bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj"
   [ "$status" -eq 2 ]
   [[ "$output" == *"Instala Trivy"* ]]
 }
