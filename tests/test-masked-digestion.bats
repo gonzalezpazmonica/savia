@@ -147,9 +147,21 @@ PY
 
 @test "dry-run blocks actual file writing" {
   daemon_available
-  local input="alice confirmed sprint 25"
-  output=$(echo "$input" | bash "$SCRIPT" --dry-run 2>&1)
-  [[ "$output" == *"DRY RUN"* ]] || [[ "$output" == *"Masked"* ]]
+  local input="alice confirmed sprint 25" verified
+  verified=$(curl -s --max-time 5 -X POST "$SHIELD_URL/mask" \
+    -H "Content-Type: application/json" $TOKEN_HEADER \
+    -d "{\"text\":\"$input\"}" \
+    | python3 -c "import sys,json; print(json.load(sys.stdin).get('safe'))")
+  run bash -c 'echo "$1" | bash "$2" --dry-run 2>&1' _ "$input" "$SCRIPT"
+  if [[ "$verified" == "True" ]]; then
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"DRY RUN"* ]]
+  else
+    # Demonio sin NER (suite aislada): fail-closed, nada se entrega (changed != seguro).
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"no garantiza"* ]]
+    [[ "$output" != *"DRY RUN"* ]]
+  fi
 }
 
 # --- Edge: empty, nonexistent, boundary ---
