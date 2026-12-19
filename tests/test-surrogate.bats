@@ -22,8 +22,8 @@ teardown() {
   cd /
 }
 
-_router() { # extra args...; telemetry always to the temp dir
-  WORKSPACE_DIR="$ROOT_DIR" "$SURROGATE_PY" "$SURROGATE_DIR/llm-router.py" --telemetry "$FX/t.jsonl" "$@"
+_router() { # extra args...; telemetry always under the temp workspace's output/ (confinement)
+  WORKSPACE_DIR="$FX" "$SURROGATE_PY" "$SURROGATE_DIR/llm-router.py" --telemetry "$FX/output/t.jsonl" "$@"
 }
 
 _require_sklearn() {
@@ -200,5 +200,5 @@ PY
   _require_sklearn
   run _router --check
   [ "$status" -eq 0 ]
-  [ -s "$FX/t.jsonl" ]
+  [ -s "$FX/output/t.jsonl" ]
 }

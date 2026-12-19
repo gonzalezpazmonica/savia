@@ -2,12 +2,17 @@
 # tests/test-cross-turn-track-session.bats — barrido Python 2026-11-27.
 # scripts/cross-turn-correlation/track.py: --session es un identificador, nunca una ruta.
 
-TRACK="${BATS_TEST_DIRNAME}/../scripts/cross-turn-correlation/track.py"
+# track.py acota sus escrituras a <workspace>/output (aud7): el test corre una copia
+# del script dentro de un workspace falso para que la raíz de confianza sea la copia.
+SRC="${BATS_TEST_DIRNAME}/../scripts/cross-turn-correlation"
 
 setup() {
-  export CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/ws"
-  export SAVIA_HARDENING_LOG="$BATS_TEST_TMPDIR/telemetry.jsonl"
-  mkdir -p "$CLAUDE_PROJECT_DIR"
+  export WS="$BATS_TEST_TMPDIR/ws"
+  mkdir -p "$WS/scripts/cross-turn-correlation" "$WS/output"
+  cp "$SRC/track.py" "$SRC/sensitive-taxonomy.json" "$WS/scripts/cross-turn-correlation/"
+  TRACK="$WS/scripts/cross-turn-correlation/track.py"
+  unset CLAUDE_PROJECT_DIR
+  export SAVIA_HARDENING_LOG="$WS/output/telemetry.jsonl"
 }
 
 @test "session con ../ se rechaza y no escribe fuera de output/cross-turn" {
@@ -25,7 +30,7 @@ setup() {
 @test "session válida sigue registrando el turno" {
   run python3 "$TRACK" --session "abc-123_X" --turn t1 --text "hola"
   [ "$status" -eq 0 ]
-  [ -f "$CLAUDE_PROJECT_DIR/output/cross-turn/abc-123_X.jsonl" ]
+  [ -f "$WS/output/cross-turn/abc-123_X.jsonl" ]
 }
 
 # ── Casi equivalente de la auditoría de mutación 2b (B12) ────────────────────

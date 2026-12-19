@@ -21,8 +21,12 @@ Safety: backup/restore operations write files; verify is read-only.
 import argparse
 import hashlib
 import json
+import os
+import shutil
+import stat
 import sys
 import tarfile
+import tempfile
 import time
 from pathlib import Path
 
@@ -150,8 +154,37 @@ def restore_tar_gzip(src_file, out_dir, overwrite=False):
                             "error": f"would overwrite existing file: {m.name} "
                                      "(use --overwrite to replace)",
                         }
+            # Destinos existentes: solo ficheros regulares propios (no enlaces
+            # simbolicos, dispositivos ni directorios donde va un fichero).
+            for m in members:
+                dest = out_real / m.name
+                if not os.path.lexists(dest):
+                    continue
+                if m.isdir():
+                    if dest.is_symlink() or not dest.is_dir():
+                        return {"ok": False, "error": f"destination is not a directory: {m.name}"}
+                elif dest.is_symlink() or not stat.S_ISREG(os.lstat(dest).st_mode):
+                    return {"ok": False, "error": f"destination is not a regular file: {m.name}"}
+            # Se extrae a staging y se reemplaza cada fichero con os.replace: un
+            # hard link en el destino nunca se abre ni se trunca (inode compartido).
             kwargs = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
-            tar.extractall(out_real, members=members, **kwargs)
+            staging = Path(tempfile.mkdtemp(prefix=".restore-staging-", dir=out_real))
+            try:
+                tar.extractall(staging, members=members, **kwargs)
+                for m in members:
+                    dest = out_real / m.name
+                    if m.isdir():
+                        dest.mkdir(parents=True, exist_ok=True)
+                    else:
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        os.replace(staging / m.name, dest)
+                # Modos de directorio del tar (p.ej. 0700) tras escribir los
+                # ficheros, del mas profundo al mas somero: un 0500 no bloquea.
+                for m in sorted((x for x in members if x.isdir()),
+                                key=lambda x: x.name.count("/"), reverse=True):
+                    os.chmod(out_real / m.name, m.mode & 0o777)
+            finally:
+                shutil.rmtree(staging, ignore_errors=True)
     except (tarfile.TarError, OSError) as e:
         return {"ok": False, "error": f"restore failed: {e}"}
     return {

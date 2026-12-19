@@ -210,7 +210,7 @@ PY
   gw_run <<'PY'
 gw.OLLAMA = upurl + "/api/chat"
 st, body, _ = call("/v1/chat/completions", {"model": "m"}, {"X-Caller": "a"})
-assert json.loads(body) == {"echo": "/api/chat/api/chat"}, body
+assert json.loads(body) == {"echo": "/api/chat"}, body
 print("ok")
 PY
   [ "$status" -eq 0 ]
