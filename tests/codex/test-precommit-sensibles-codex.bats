@@ -256,6 +256,19 @@ YAML
   [[ "$output" == *"debilita"* ]]
 }
 
+@test "bloquea una política staged con comodín entre comillas simples junto a un fichero protegido" {
+  seed_policy
+  printf "    - '*'\n" >> "$REPO/config/sensitive-paths.yaml"
+  mkdir -p "$REPO/data/relacion"
+  printf 's\n' > "$REPO/data/relacion/secreto.txt"
+  git -C "$REPO" add config/sensitive-paths.yaml data/relacion/secreto.txt
+
+  run commit_staged
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"debilita"* ]]
+}
+
 @test "bloquea una política staged malformada sin secciones reconocibles" {
   seed_policy
   printf 'garbage: true\n' > "$REPO/config/sensitive-paths.yaml"
