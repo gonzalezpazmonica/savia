@@ -65,6 +65,24 @@ mk_ws() {
   cp "$R/docs/rules/domain/savia-enterprise/audit-retention.md" "$T/ws/docs/rules/domain/savia-enterprise/"
 }
 
+@test "pg_find_bin: encuentra initdb en la instalación de paquete (/usr/lib/postgresql/<ver>/bin), la más nueva" {
+  mkdir -p "$T/lib/9.6/bin" "$T/lib/16/bin" "$T/lib/14/bin"
+  for v in 9.6 16 14; do printf '#!/bin/sh\n' > "$T/lib/$v/bin/initdb"; chmod +x "$T/lib/$v/bin/initdb"; done
+  # initdb no está en PATH ni hay PG_BIN: solo el directorio de paquete lo ofrece
+  run env -u PG_BIN PG_LIB_ROOT="$T/lib" PATH="$T/bin:/usr/bin:/bin" bash -c 'source "$1"; pg_find_bin' _ "$R/tests/enterprise/pg-helper.bash"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$T/lib/16/bin" ]
+}
+
+@test "pg_find_bin: PG_BIN manda sobre el directorio de paquete y sin binarios devuelve error" {
+  mkdir -p "$T/lib/16/bin" "$T/own"
+  for d in "$T/lib/16/bin" "$T/own"; do printf '#!/bin/sh\n' > "$d/initdb"; chmod +x "$d/initdb"; done
+  run env PG_BIN="$T/own" PG_LIB_ROOT="$T/lib" PATH="$T/bin:/usr/bin:/bin" bash -c 'source "$1"; pg_find_bin' _ "$R/tests/enterprise/pg-helper.bash"
+  [ "$output" = "$T/own" ]
+  run env -u PG_BIN PG_LIB_ROOT="$T/vacio" PATH="$T/bin:/usr/bin:/bin" bash -c 'source "$1"; pg_find_bin' _ "$R/tests/enterprise/pg-helper.bash"
+  [ "$status" -ne 0 ]
+}
+
 @test "pg: la dueña sin superusuario purga por retención (FORCE RLS no la deja a 0)" {
   pg_start; mk_ws
   run env PGDATABASE="$PGC dbname=savia user=own" "$T/ws/scripts/enterprise/audit-purge.sh" --before 2999-01-01 --table tenants --confirm
