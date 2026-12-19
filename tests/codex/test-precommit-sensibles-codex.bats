@@ -10,7 +10,8 @@ HOOK_SOURCE="$REPO_ROOT/.githooks/pre-commit"
 CHECKER_SOURCE="$REPO_ROOT/scripts/check-staged-sensitive.sh"
 
 setup() {
-  : "${CODEX_SENSITIVE_TMP_ROOT:?Define CODEX_SENSITIVE_TMP_ROOT en la caché solicitada}"
+  # Sin variable (CI, ejecución local sin caché dedicada) se usa el tmp de BATS.
+  CODEX_SENSITIVE_TMP_ROOT="${CODEX_SENSITIVE_TMP_ROOT:-${BATS_TMPDIR:-${TMPDIR:-/tmp}}/codex-sensitive}"
   mkdir -p "$CODEX_SENSITIVE_TMP_ROOT"
   CASE_ROOT="$(mktemp -d "$CODEX_SENSITIVE_TMP_ROOT/case.XXXXXX")"
   REPO="$CASE_ROOT/repo"

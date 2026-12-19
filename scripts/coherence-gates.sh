@@ -15,7 +15,7 @@ if [[ ! -r "$POLICY" ]]; then
 fi
 MISSING_GATES=""
 for g in $REQUIRED_GATES; do
-  grep -qE "^[[:space:]]*-[[:space:]]+id:[[:space:]]*$g[[:space:]]*\$" "$POLICY" 2>/dev/null || MISSING_GATES="$MISSING_GATES $g"
+  grep -qE "^[[:space:]]*-[[:space:]]+id:[[:space:]]*${g}[[:space:]]*\$" "$POLICY" 2>/dev/null || MISSING_GATES="$MISSING_GATES $g"
 done
 if [[ -n "$MISSING_GATES" ]]; then
   echo "BLOCK coherence/policy: política inválida, faltan gates:$MISSING_GATES (fail-closed)"
