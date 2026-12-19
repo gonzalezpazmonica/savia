@@ -56,7 +56,6 @@ teardown() {
 # ── Negative cases ──
 
 @test "mock_mcp_response handles empty tool name" {
-  [[ -n "${CI:-}" ]] && skip "needs mock environment"
   run bash -c "source '$MOCK_LIB' && mock_mcp_response '' | jq -e '.tool'"
   [ "$status" -eq 0 ]
   [ "$status" -eq 0 ]  # tool field exists (may have default value)
@@ -70,7 +69,6 @@ teardown() {
 # ── Edge case ──
 
 @test "mock_sprint_data includes expected fields" {
-  [[ -n "${CI:-}" ]] && skip "needs mock environment"
   run bash -c "source '$MOCK_LIB' && mock_sprint_data | jq -e '.startDate and .endDate'"
   [ "$status" -eq 0 ]
 }
