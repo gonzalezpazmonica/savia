@@ -126,6 +126,31 @@ teardown() { cd /; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"; }
   [ "$status" -ne 0 ]
 }
 
+@test "checkpoint: init no sigue un symlink hacia fuera (P1 Codex)" {
+  export SAVIA_CHECKPOINTS="$T/cp"; mkdir -p "$T/cp"
+  echo ORIGINAL > "$T/victim.txt"; ln -s "$T/victim.txt" "$T/cp/run1.json"
+  run bash "$REPO_ROOT/scripts/checkpoint.sh" init run1 spec
+  [ "$status" -ne 0 ]
+  [ "$(cat "$T/victim.txt")" = ORIGINAL ]
+}
+
+@test "checkpoint: update no sigue un symlink hacia fuera (P1 Codex)" {
+  export SAVIA_CHECKPOINTS="$T/cp"; mkdir -p "$T/cp"
+  echo '{"completed_steps":[],"pending_steps":[],"last_safe_checkpoint":""}' > "$T/victim.txt"
+  ln -s "$T/victim.txt" "$T/cp/run1.json"
+  run bash "$REPO_ROOT/scripts/checkpoint.sh" update run1 s done x
+  [ "$status" -ne 0 ]
+  [ "$(cat "$T/victim.txt")" = '{"completed_steps":[],"pending_steps":[],"last_safe_checkpoint":""}' ]
+}
+
+@test "checkpoint: init sobre symlink colgante no crea el destino" {
+  export SAVIA_CHECKPOINTS="$T/cp"; mkdir -p "$T/cp"
+  ln -s "$T/nuevo.txt" "$T/cp/run1.json"
+  run bash "$REPO_ROOT/scripts/checkpoint.sh" init run1 spec
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/nuevo.txt" ]
+}
+
 @test "checkpoint: init/update/status legítimos" {
   export SAVIA_CHECKPOINTS="$T/cp"
   bash "$REPO_ROOT/scripts/checkpoint.sh" init run1 spec

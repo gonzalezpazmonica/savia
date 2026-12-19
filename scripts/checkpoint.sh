@@ -12,23 +12,37 @@ case "$CMD" in
     fi ;;
 esac
 F="$DIR/$RUN.json"
+# El destino nunca es un enlace simbólico (ni colgante): escribiría fuera de $DIR.
+if [[ -L "$F" ]]; then
+  echo "ERROR: $F es un enlace simbólico; se rechaza" >&2; exit 1
+fi
 case "$CMD" in
   init)
     python3 -c "
-import json, sys
+import json, os, sys
 f, run, spec, ts = sys.argv[1:5]
 x = {'run_id': run, 'spec_id': spec, 'current_slice': '', 'completed_steps': [], 'pending_steps': [],
      'artifact_refs': [], 'receipts': [], 'budget': {}, 'retry_count': 0, 'last_safe_checkpoint': ts}
-with open(f, 'w') as fh:
+# O_NOFOLLOW cierra la carrera entre la comprobación -L y la apertura.
+fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+with os.fdopen(fd, 'w') as fh:
     json.dump(x, fh)
     fh.write('\\n')
 " "$F" "$RUN" "${3:-}" "$(date -u +%FT%TZ)" || { echo "ERROR: no se pudo escribir $F" >&2; exit 1; }
     echo "checkpoint init: $F" ;;
   update)
-    python3 -c "import json,sys;f,s,st,d=sys.argv[1:5];x=json.load(open(f));
-x['completed_steps'].append(s) if st=='done' and s not in x['completed_steps'] else None;
-x['pending_steps'].append(s) if st=='pending' and s not in x['pending_steps'] else None;
-x['last_safe_checkpoint']=d or x['last_safe_checkpoint'];json.dump(x,open(f,'w'),indent=2);print('checkpoint update',s,st)" "$F" "${3:-}" "${4:-}" "${5:-}"
+    python3 -c "
+import json, os, sys
+f, s, st, d = sys.argv[1:5]
+with os.fdopen(os.open(f, os.O_RDONLY | os.O_NOFOLLOW)) as fh:
+    x = json.load(fh)
+if st == 'done' and s not in x['completed_steps']: x['completed_steps'].append(s)
+if st == 'pending' and s not in x['pending_steps']: x['pending_steps'].append(s)
+x['last_safe_checkpoint'] = d or x['last_safe_checkpoint']
+with os.fdopen(os.open(f, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW), 'w') as fh:
+    json.dump(x, fh, indent=2)
+print('checkpoint update', s, st)
+" "$F" "${3:-}" "${4:-}" "${5:-}"
     exit $?
     ;;
   status)
