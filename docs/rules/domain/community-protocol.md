@@ -111,7 +111,7 @@ _pm-workspace vX.Y.Z · Contribución comunitaria_
 3. `validate_privacy()` sobre TODO el texto
 4. Si falla → mostrar qué se detectó, pedir corrección
 5. Si pasa → mostrar al usuario para confirmación
-6. Solo tras "sí" explícito → enviar a GitHub
+6. Solo tras "sí" explícito → enviar a GitHub. `contribute.sh issue` lo impone: sin el argumento `--confirm` no publica (sale con código 2)
 7. Mostrar URL del resultado
 
 ---

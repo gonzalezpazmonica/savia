@@ -51,12 +51,33 @@ for f in "$SCRIPTS_DIR"/test-*.sh; do
   LEVEL_FILES["$f"]="$level"
 done
 
+# bats_level: el nivel de un .bats no se infiere de la extensión. Un fichero sin
+# ningún @test, o cuyos @test son todos vacíos (V1, V2 o V4: nada puede
+# fallar), es L0; si el motor falla, también (fallo cerrado).
+bats_level() {
+  local f="$1" root="$2" out
+  out=$(python3 "$SCRIPTS_DIR/test-auditor-engine.py" "$f" "$root" 2>/dev/null) || { echo 0; return; }
+  printf '%s' "$out" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+n = d.get("units_analyzed", d.get("test_count", 0))
+# un solo test vacío descalifica el fichero (la clasificación es por test, no por fichero); vacío = lo que no puede fallar (V1, V2, V4), el mismo criterio del motor; V3 es débil, no vacío
+v = len({x.get("test") for x in d.get("vacuity", []) if x.get("kind") != "V3"})
+print(0 if n == 0 or v > 0 else 3)
+' 2>/dev/null || echo 0
+}
+
 # Also check BATS tests
-for f in "$(dirname "$SCRIPTS_DIR")"/tests/hooks/*.bats; do
+REPO_DIR="$(dirname "$SCRIPTS_DIR")"
+for f in "$REPO_DIR"/tests/hooks/*.bats; do
   [ -f "$f" ] || continue
   ((TOTAL++))
-  ((L3++))
-  LEVEL_FILES["$f"]=3
+  level=$(bats_level "$f" "$REPO_DIR")
+  case "$level" in
+    0) ((L0++)) ;;
+    *) ((L3++)) ;;
+  esac
+  LEVEL_FILES["$f"]="$level"
 done
 
 case "$MODE" in

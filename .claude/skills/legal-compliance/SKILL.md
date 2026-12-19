@@ -47,7 +47,10 @@ disponible.
 **Regla anti-alucinación**: solo se cita un artículo que `search-article`
 haya devuelto con exit 0. Exit 1 o 3 significa *sin fuente*: el hallazgo
 queda como «NO VERIFICADO», nunca como CUMPLE. Sin corpus (exit 3) no se
-emite auditoría, solo las instrucciones de instalación.
+emite auditoría, solo las instrucciones de instalación. `check-status` con
+exit 4 (corpus sin procedencia git o más antiguo que
+`LEGALIZE_ES_MAX_AGE_DAYS`, 60 por defecto) también es «NO VERIFICADO»:
+actualizar con `update` antes de afirmar vigencia.
 
 ## Algoritmo de búsqueda (3 fases)
 
