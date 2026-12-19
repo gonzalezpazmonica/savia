@@ -511,3 +511,164 @@ use_clone() {
   run tasks move TASK-0099 done
   [ "$status" -eq 1 ]
 }
+
+# ── Auditoría externa 2026-12-11: rutas, IDs legacy y tablero ──────
+
+@test "sprint-start: nombre con ../ se rechaza y no escribe fuera del worktree (reject)" {
+  mkdir -p "$TMPDIR_TEST/wt"
+  export TMPDIR="$TMPDIR_TEST/wt"
+  run flow sprint-start webapp "../../../../escaped" "meta" 2026-09-01 2026-09-12
+  [ "$status" -ne 0 ]
+  [ ! -e "$TMPDIR_TEST/wt/escaped" ]
+  run git -C "$BARE" cat-file -e team/backend:projects/webapp/sprints/../../../../escaped/sprint.md
+  [ "$status" -ne 0 ]
+}
+
+@test "proyecto con ../ se rechaza en create-pbi (reject)" {
+  mkdir -p "$REPO/projects/webapp/sub"
+  run flow create-pbi "webapp/../webapp" "T" "d"
+  [ "$status" -ne 0 ]
+}
+
+@test "do_write: ruta con .. no escribe fuera de la raiz del worktree (reject)" {
+  mkdir -p "$TMPDIR_TEST/wt"
+  export TMPDIR="$TMPDIR_TEST/wt"
+  run bash -c 'source "$1"; cd "$2" && mkdir root && cd root && git init -q && _apply_write ../escaped.txt proof' _ "$ROOT/$BRANCH_SH" "$TMPDIR_TEST/wt"
+  [ "$status" -ne 0 ]
+  [ ! -e "$TMPDIR_TEST/wt/escaped.txt" ]
+}
+
+@test "do_write: enlace simbolico que apunta fuera no permite escribir a traves de el (reject)" {
+  mkdir -p "$TMPDIR_TEST/wt" "$TMPDIR_TEST/outside"
+  run bash -c 'source "$1"; cd "$2" && mkdir root && cd root && git init -q && ln -s "$3" link && _apply_write link/x.txt proof' _ "$ROOT/$BRANCH_SH" "$TMPDIR_TEST/wt" "$TMPDIR_TEST/outside"
+  [ "$status" -ne 0 ]
+  [ ! -e "$TMPDIR_TEST/outside/x.txt" ]
+}
+
+@test "create-pbi legacy: dos altas dan PBI-001 y PBI-002 sin pisarse (collision)" {
+  run flow create-pbi webapp "Uno" "primero"
+  [ "$status" -eq 0 ]
+  run flow create-pbi webapp "Dos" "segundo"
+  [ "$status" -eq 0 ]
+  run show team/backend projects/webapp/backlog/pbi-001.md
+  [[ "$output" == *'title: "Uno"'* ]]
+  run show team/backend projects/webapp/backlog/pbi-002.md
+  [[ "$output" == *'title: "Dos"'* ]]
+}
+
+@test "create-pbi legacy: 3 altas en paralelo dan 3 PBI distintos (concurrencia)" {
+  for i in 1 2 3; do flow create-pbi webapp "P$i" "d$i" >/dev/null 2>&1 & done
+  wait
+  run git -C "$BARE" ls-tree --name-only team/backend projects/webapp/backlog/
+  [ "$(echo "$output" | grep -c 'pbi-00')" -eq 3 ]
+}
+
+@test "assign legacy: asigna el PBI y escribe la copia del usuario (no 'no encontrada')" {
+  flow create-pbi webapp "Uno" "primero" >/dev/null 2>&1
+  run flow assign webapp PBI-001 bob
+  [ "$status" -eq 0 ]
+  run show team/backend projects/webapp/backlog/pbi-001.md
+  [[ "$output" == *'assignee: "bob"'* ]]
+  run show user/bob flow/assigned/PBI-001.md
+  [ "$status" -eq 0 ]
+}
+
+@test "move legacy: cambia estado y done archiva el PBI (no 'no encontrada')" {
+  flow create-pbi webapp "Uno" "primero" >/dev/null 2>&1
+  run flow move webapp PBI-001 review
+  [ "$status" -eq 0 ]
+  run show team/backend projects/webapp/backlog/pbi-001.md
+  [[ "$output" == *'status: "review"'* ]]
+  run flow move webapp PBI-001 done
+  [ "$status" -eq 0 ]
+  run show team/backend projects/webapp/backlog/archive/pbi-001.md
+  [[ "$output" == *'status: "done"'* ]]
+}
+
+@test "move legacy: PBI inexistente falla con error (null)" {
+  flow create-pbi webapp "Uno" "primero" >/dev/null 2>&1
+  run flow move webapp PBI-099 done
+  [ "$status" -ne 0 ]
+}
+
+@test "board legacy: muestra las tarjetas y los contadores, no 'empty' (subshell)" {
+  flow create-pbi webapp "Uno" "primero" >/dev/null 2>&1
+  flow create-pbi webapp "Dos" "segundo" >/dev/null 2>&1
+  flow move webapp PBI-002 in-progress >/dev/null 2>&1
+  run flow board webapp
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"(empty)"* ]]
+  [[ "$output" == *"NEW (1)"* ]]
+  [[ "$output" == *"IN PROGRESS (1)"* ]]
+  [[ "$output" == *"PBI-001"* ]]
+}
+
+@test "board legacy: backlog vacio dice empty (empty)" {
+  run flow board webapp
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"(empty)"* ]]
+}
+
+# ── Revisión r1: done sin duplicado, mensaje de sprint y lock fijado ──
+
+@test "move legacy: done mueve el PBI al archivo y no deja el original en backlog (duplicado)" {
+  flow create-pbi webapp "Uno" "primero" >/dev/null 2>&1
+  flow move webapp PBI-001 review >/dev/null 2>&1
+  run flow move webapp PBI-001 done
+  [ "$status" -eq 0 ]
+  run git -C "$BARE" cat-file -e team/backend:projects/webapp/backlog/pbi-001.md
+  [ "$status" -ne 0 ]
+  run show team/backend projects/webapp/backlog/archive/pbi-001.md
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'status: "done"'* ]]
+  run flow board webapp
+  [[ "$output" != *"PBI-001"* ]]
+}
+
+@test "sprint-start: nombre invalido da el mensaje de la primera barrera y no crea nada (reject)" {
+  run flow sprint-start webapp "../../../../escaped" "meta" 2026-09-01 2026-09-12
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Nombre de sprint invalido"* ]]
+}
+
+@test "create-pbi legacy: espera el lock de la rama del equipo (lock fijado)" {
+  command -v flock >/dev/null || skip "sin flock"
+  git -C "$REPO" fetch -q origin
+  common=$(git -C "$REPO" rev-parse --git-common-dir)
+  case "$common" in /*) ;; *) common="$REPO/$common" ;; esac
+  ( flock 9; sleep 3 ) 9>"$common/savia-lock-team_backend" &
+  sleep 0.5
+  start=$(date +%s)
+  run flow create-pbi webapp "Uno" "primero"
+  end=$(date +%s)
+  wait
+  [ "$status" -eq 0 ]
+  [ $((end - start)) -ge 2 ]
+}
+
+# ── Revisión r2: IDs de PBI archivados no se reutilizan ni se pisan ──
+
+@test "create-pbi legacy: tras archivar PBI-001 la siguiente alta es PBI-002 (reuso de ID)" {
+  flow create-pbi webapp "Uno" "primero" >/dev/null 2>&1
+  run flow move webapp PBI-001 done
+  [ "$status" -eq 0 ]
+  run flow create-pbi webapp "Dos" "segundo"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PBI-002"* ]]
+  run show team/backend projects/webapp/backlog/pbi-002.md
+  [[ "$output" == *"title: \"Dos\""* ]]
+  run show team/backend projects/webapp/backlog/archive/pbi-001.md
+  [[ "$output" == *"title: \"Uno\""* ]]
+}
+
+@test "move legacy: done falla si archive/<fichero> ya existe y conserva el archivado (reject)" {
+  flow create-pbi webapp "Dos" "segundo" >/dev/null 2>&1
+  seed team/backend projects/webapp/backlog/archive/pbi-001.md $'---\nid: "PBI-001"\ntitle: "Uno"\nstatus: "done"\n---'
+  run flow move webapp PBI-001 done
+  [ "$status" -ne 0 ]
+  run show team/backend projects/webapp/backlog/archive/pbi-001.md
+  [[ "$output" == *"title: \"Uno\""* ]]
+  [[ "$output" != *"Dos"* ]]
+  run show team/backend projects/webapp/backlog/pbi-001.md
+  [ "$status" -eq 0 ]
+}
