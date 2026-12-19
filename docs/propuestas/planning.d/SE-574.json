@@ -1,0 +1,9 @@
+{
+  "id": "SE-574",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "Metaorquestación de CLI externos",
+  "evidence": "docs/propuestas/SE-574-metaorquestacion-cli-externos.md",
+  "note": "Propuesta por fases: revisión entre proveedores, aislamiento, cuota y cola persistente; sin implementación."
+}
