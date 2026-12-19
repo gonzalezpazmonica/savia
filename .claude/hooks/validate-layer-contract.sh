@@ -18,34 +18,51 @@ INPUT=""
 if [[ ! -t 0 ]]; then
   INPUT=$(timeout 3 cat 2>/dev/null)
 fi
-[[ -z "$INPUT" ]] && exit 0
+layer_fail() {
+  echo "BLOCKED: SE-001 layer contract no pudo validar la edicion: $1" >&2
+  echo "Fail-closed: sin ruta legible no se puede comprobar la dependencia Core->Enterprise." >&2
+  exit 2
+}
+[[ -z "$INPUT" ]] && layer_fail "entrada vacia (stdin sin payload)"
 
-# Parse JSON with explicit error handling (no bare except)
-FILE_PATH=$(echo "$INPUT" | python3 -c "
+# Parse JSON with explicit error handling (no bare except).
+# Soporta dos esquemas: Claude Code (tool_input.{file_path,content,new_string})
+# y Copilot CLI (toolArgs: cadena JSON con path|file_path y content|new_str|file_text).
+parse_field() {
+  echo "$INPUT" | python3 -c "
 import sys, json
+want = sys.argv[1]
 try:
     d = json.load(sys.stdin)
-    p = d.get('tool_input', {})
-    print(p.get('file_path', p.get('path', '')))
-except (json.JSONDecodeError, ValueError, KeyError):
+    p = d.get('tool_input')
+    if not isinstance(p, dict):
+        p = {}
+    ta = d.get('toolArgs')
+    if isinstance(ta, str):
+        try:
+            ta = json.loads(ta)
+        except ValueError:
+            ta = {}
+    if not isinstance(ta, dict):
+        ta = {}
+    src = dict(ta); src.update(p)
+    if want == 'path':
+        v = src.get('file_path', src.get('path', ''))
+    else:
+        v = src.get('content', src.get('new_string', src.get('new_str', src.get('file_text', ''))))
+    print(str(v)[:8000])
+except (ValueError, KeyError, AttributeError, TypeError):
     print('')
-" 2>/dev/null)
-[[ -z "$FILE_PATH" ]] && exit 0
+" "$1" 2>/dev/null
+}
+FILE_PATH=$(parse_field path)
+[[ -z "$FILE_PATH" ]] && layer_fail "JSON invalido o sin ruta (tool_input.file_path / toolArgs.path)"
 
-CONTENT=$(echo "$INPUT" | python3 -c "
-import sys, json
-try:
-    d = json.load(sys.stdin)
-    p = d.get('tool_input', {})
-    c = p.get('content', p.get('new_string', ''))
-    print(c[:8000])
-except (json.JSONDecodeError, ValueError, KeyError):
-    print('')
-" 2>/dev/null)
+CONTENT=$(parse_field content)
 [[ -z "$CONTENT" ]] && exit 0
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
-cd "$PROJECT_DIR" || exit 0
+cd "$PROJECT_DIR" 2>/dev/null || layer_fail "no se puede entrar en el directorio del proyecto ($PROJECT_DIR)"
 
 # Normalize path relative to project
 REL_PATH="${FILE_PATH#$PROJECT_DIR/}"
