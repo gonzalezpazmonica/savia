@@ -13,9 +13,10 @@ REPO="${1:-.}"
 G=(git -C "$REPO")
 POLICY_PATH="config/sensitive-paths.yaml"
 
+FROM_HEAD=0
 if "${G[@]}" rev-parse -q --verify HEAD >/dev/null 2>&1 \
    && POLICY="$("${G[@]}" show "HEAD:$POLICY_PATH" 2>/dev/null)"; then
-  :
+  FROM_HEAD=1
 elif POLICY="$("${G[@]}" show ":$POLICY_PATH" 2>/dev/null)"; then
   :
 else
@@ -85,6 +86,28 @@ LEVELS=(N4 N3 N2)
 mapfile -t PATS_N4 < <(patterns_of N4)
 mapfile -t PATS_N3 < <(patterns_of N3)
 mapfile -t PATS_N2 < <(patterns_of N2)
+
+# Política sin referencia en HEAD (primer commit o política nueva): nada la compara con una
+# base de confianza, así que una allowlist que cubra un patrón de nivel la anularía
+# (la allowlist prevalece). Se rechaza si algún ejemplar de un patrón de nivel casa con ella.
+if [ "$FROM_HEAD" -eq 0 ]; then
+  broad=()
+  for a in "${ALLOW[@]}"; do
+    [ -z "$a" ] && continue
+    for q in "${PATS_N4[@]}" "${PATS_N3[@]}" "${PATS_N2[@]}"; do
+      [ -z "$q" ] && continue
+      sample="${q//\*/x}"
+      # shellcheck disable=SC2254
+      case "$sample" in $a) broad+=("$a cubre $q"); break ;; esac
+    done
+  done
+  if [ "${#broad[@]}" -gt 0 ]; then
+    echo "SENSIBLE: la política $POLICY_PATH no tiene base en HEAD y su allowlist cubre rutas protegidas; falla cerrado:" >&2
+    printf '  %s\n' "${broad[@]}" >&2
+    echo "  Acota la allowlist a fixtures concretos; ampliarla lo decide una persona." >&2
+    exit 1
+  fi
+fi
 
 matches() { # $1 fichero, resto patrones
   local f="$1" p; shift

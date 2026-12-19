@@ -344,3 +344,24 @@ first_commit_with_policy() { # $1 contenido de la política
   [ "$status" -ne 0 ]
   [[ "$output" == *"pm-config.local.md"* ]]
 }
+
+@test "primer commit: allowlist con comodín que cubre rutas sensibles falla cerrado" {
+  run first_commit_with_policy $'levels:\n  N3:\n    paths:\n      - ".claude/rules/pm-config.local.md"\nallowlist:\n  paths:\n    - "*"\n'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"falla cerrado"* ]]
+}
+
+@test "política nueva sobre HEAD sin política: allowlist amplia falla cerrado" {
+  printf 'b\n' > "$REPO/baseline.txt"
+  git -C "$REPO" add baseline.txt
+  git -C "$REPO" -c core.hooksPath=/dev/null commit -qm base
+  run first_commit_with_policy $'levels:\n  N3:\n    paths:\n      - ".claude/rules/pm-config.local.md"\nallowlist:\n  paths:\n    - "**"\n'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"falla cerrado"* ]]
+}
+
+@test "primer commit: allowlist acotada a fixtures sigue permitida" {
+  run first_commit_with_policy $'levels:\n  N3:\n    paths:\n      - ".claude/rules/pm-config.local.md"\nallowlist:\n  paths:\n    - "tests/fixtures/**"\n'
+  [[ "$output" == *"pm-config.local.md"* ]]
+  [[ "$output" != *"falla cerrado"* ]]
+}
