@@ -262,3 +262,21 @@ class TestCLIValidate:
         p.write_text(json.dumps(data))
         rc = main(["--validate", str(p)])
         assert rc == 1
+
+
+_AUD2_BASE = {
+    "id": "12345678-1234-4234-8234-123456789abc", "sender": "operator",
+    "receiver": "x", "role": "agent",
+    "content_blocks": [{"type": "text", "content": "hi"}],
+    "ts": "2026-12-12T10:00:00Z", "session_id": "s",
+}
+
+
+def test_aud2_role_outside_enum_is_rejected():
+    msg = mod.from_dict({**_AUD2_BASE, "role": "operator"})
+    assert any("role" in e for e in msg.validate())
+
+
+def test_aud2_extra_properties_are_rejected_on_deserialize():
+    with pytest.raises(TypeError):
+        mod.from_dict({**_AUD2_BASE, "extra": "x"})
