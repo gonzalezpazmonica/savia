@@ -221,6 +221,330 @@ PY
   [ "$status" -eq 7 ]
 }
 
+# --- Redirecciones y DNS (revisión Codex PR 1811, P2 bloqueante) ------------
+
+guard_py() { # código python; ejecuta con scripts en sys.path
+  run python3 -I -c "import sys; sys.path.insert(0, '$ROOT/scripts'); import nav_url_guard as m
+$1"
+}
+
+@test "modo estricto rechaza host que no resuelve (fail-closed)" {
+  guard_py "
+try:
+    m.validate_nav_url('https://no-resuelve.invalid/x', strict=True)
+except ValueError as e:
+    print('RECHAZADA', e); sys.exit(7)"
+  [ "$status" -eq 7 ]
+}
+
+@test "modo de configuración (no estricto) también rechaza host sin resolver (fail-closed, tras #1809)" {
+  guard_py "
+try:
+    m.validate_nav_url('https://no-resuelve.invalid/x')
+except ValueError as e:
+    print('RECHAZADA', e); sys.exit(7)"
+  [ "$status" -eq 7 ]
+}
+
+@test "route_handler aborta una redirección de navegación a IP privada" {
+  guard_py "
+class Req:
+    url = 'https://10.0.0.5/admin'
+    def is_navigation_request(self): return True
+class Route:
+    request = Req(); r = None
+    def abort(self, c): print('ABORT', c)
+    def continue_(self): print('CONTINUE')
+m.route_handler(Route())"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ABORT"* ]]
+}
+
+@test "route_handler aborta navegación con DNS no verificable" {
+  guard_py "
+class Req:
+    url = 'https://no-resuelve.invalid/'
+    def is_navigation_request(self): return True
+class Route:
+    request = Req()
+    def abort(self, c): print('ABORT', c)
+    def continue_(self): print('CONTINUE')
+m.route_handler(Route())"
+  [[ "$output" == *"ABORT"* ]]
+}
+
+@test "route_handler no deja pasar con continue una navegación pública: la obtiene sin seguir redirecciones" {
+  guard_py "
+class Req:
+    url = 'https://93.184.216.34/'
+    def is_navigation_request(self): return True
+class Resp:
+    status = 200; headers = {}
+class Route:
+    request = Req()
+    def fetch(self, **kw): print('FETCH', kw.get('max_redirects')); return Resp()
+    def fulfill(self, **kw): print('FULFILL')
+    def abort(self, c): print('ABORT', c)
+    def continue_(self): print('CONTINUE')
+m.route_handler(Route())"
+  [[ "$output" == *"FETCH 0"* ]]
+  [[ "$output" == *"FULFILL"* ]]
+  [[ "$output" != *"CONTINUE"* ]]
+}
+
+@test "route_handler aborta si la respuesta redirige a IP privada (antes de que el navegador conecte)" {
+  guard_py "
+class Req:
+    url = 'https://93.184.216.34/'
+    def is_navigation_request(self): return True
+class Resp:
+    status = 302; headers = {'location': 'https://10.0.0.5/admin'}
+class Route:
+    request = Req()
+    def fetch(self, **kw): return Resp()
+    def fulfill(self, **kw): print('FULFILL')
+    def abort(self, c): print('ABORT', c)
+    def continue_(self): print('CONTINUE')
+m.route_handler(Route())"
+  [[ "$output" == *"ABORT"* ]]
+  [[ "$output" != *"FULFILL"* ]]
+  [[ "$output" != *"CONTINUE"* ]]
+}
+
+@test "route_handler aborta redirección relativa a localhost y fallo del fetch" {
+  guard_py "
+class Req:
+    url = 'https://93.184.216.34/a'
+    def is_navigation_request(self): return True
+class Resp:
+    status = 301; headers = {'Location': 'https://localhost/x'}
+class R1:
+    request = Req()
+    def fetch(self, **kw): return Resp()
+    def fulfill(self, **kw): print('FULFILL')
+    def abort(self, c): print('ABORT1')
+class R2:
+    request = Req()
+    def fetch(self, **kw): raise RuntimeError('x')
+    def fulfill(self, **kw): print('FULFILL')
+    def abort(self, c): print('ABORT2')
+m.route_handler(R1()); m.route_handler(R2())"
+  [[ "$output" == *"ABORT1"* ]]
+  [[ "$output" == *"ABORT2"* ]]
+  [[ "$output" != *"FULFILL"* ]]
+}
+
+@test "route_handler deja pasar subrecursos que no son navegación" {
+  guard_py "
+class Req:
+    url = 'https://10.0.0.5/img.png'
+    def is_navigation_request(self): return False
+class Route:
+    request = Req()
+    def abort(self, c): print('ABORT', c)
+    def continue_(self): print('CONTINUE')
+m.route_handler(Route())"
+  [[ "$output" == *"CONTINUE"* ]]
+}
+
+@test "response_handler bloquea una respuesta cuya IP real es privada (DNS rebinding)" {
+  guard_py "
+class Req:
+    url = 'https://publico.example/'
+    def is_navigation_request(self): return True
+class Page:
+    def goto(self, u): print('BLANK', u)
+class Frame: page = Page()
+class Resp:
+    request = Req(); frame = Frame()
+    def server_addr(self): return {'ipAddress': '10.0.0.5', 'port': 443}
+print('OK' if m.response_handler(Resp()) else 'BLOQUEADA')"
+  [[ "$output" == *"BLOQUEADA"* ]]
+  [[ "$output" == *"BLANK about:blank"* ]]
+}
+
+@test "response_handler no vacía la página cuando la respuesta fue servida con fulfill (server_addr nulo)" {
+  # Chromium no tiene conexión para una respuesta entregada con fulfill: server_addr() es None.
+  # La navegación ya validó el destino en route_handler; no se puede tratar None como fallo.
+  guard_py "
+class Req:
+    url = 'https://93.184.216.34/home'
+    def is_navigation_request(self): return True
+class Page:
+    def goto(self, u): print('BLANK', u)
+class Frame: page = Page()
+class Resp:
+    request = Req(); frame = Frame()
+    def server_addr(self): return None
+print('OK' if m.response_handler(Resp()) else 'BLOQUEADA')"
+  [[ "$output" == *"OK"* ]]
+  [[ "$output" != *"BLANK"* ]]
+}
+
+@test "encadenado: fulfill de route_handler y luego evento response con server_addr nulo deja la página intacta" {
+  guard_py "
+class Req:
+    url = 'https://93.184.216.34/home'
+    def is_navigation_request(self): return True
+class Page:
+    def goto(self, u): print('BLANK', u)
+class Frame: page = Page()
+class FResp:
+    status = 200; headers = {}
+class Route:
+    request = Req()
+    def fetch(self, **kw): return FResp()
+    def fulfill(self, **kw): print('FULFILL')
+    def abort(self, c): print('ABORT', c)
+    def continue_(self): print('CONTINUE')
+class Resp:
+    request = Req(); frame = Frame()
+    def server_addr(self): return None
+m.route_handler(Route())
+print('OK' if m.response_handler(Resp()) else 'BLOQUEADA')"
+  [[ "$output" == *"FULFILL"* ]]
+  [[ "$output" == *"OK"* ]]
+  [[ "$output" != *"BLANK"* ]]
+}
+
+@test "la documentación de la guarda no afirma cerrar la carrera DNS y declara el residuo de rebinding" {
+  run grep -c "cierra la carrera DNS" "$ROOT/scripts/nav_url_guard.py"
+  [ "$output" = "0" ]
+  run grep -ci "rebinding" "$ROOT/scripts/nav_url_guard.py"
+  [ "$output" -ge 1 ]
+  run grep -ci "residuo" "$ROOT/scripts/nav_url_guard.py"
+  [ "$output" -ge 1 ]
+}
+
+@test "el fragmento de CHANGELOG describe la guarda de navegación y sus redirecciones" {
+  run grep -c "guarda de navegación" "$ROOT/CHANGELOG.d/browser-daemon-auditoria-p2.md"
+  [ "$output" -ge 1 ]
+  run grep -c "las redirecciones no se siguen" "$ROOT/CHANGELOG.d/browser-daemon-auditoria-p2.md"
+  [ "$output" = "0" ]
+}
+
+@test "response_handler acepta IP pública" {
+  guard_py "
+class Req:
+    url = 'https://publico.example/'
+    def is_navigation_request(self): return True
+class Resp:
+    request = Req(); frame = None
+    def server_addr(self): return {'ipAddress': '93.184.216.34', 'port': 443}
+print('OK' if m.response_handler(Resp()) else 'BLOQUEADA')"
+  [[ "$output" == *"OK"* ]]
+}
+
+@test "install_route_guard registra también el handler de respuesta" {
+  guard_py "
+class Ctx:
+    def route(self, *a): print('ROUTE')
+    def on(self, ev, h): print('ON', ev)
+m.install_route_guard(Ctx())"
+  [[ "$output" == *"ON response"* ]]
+}
+
+@test "browser-daemon instala la guarda en ambos contextos" {
+  [ "$(grep -c 'install_route_guard(browser)' "$ROOT/scripts/browser-daemon.py")" -eq 2 ]
+}
+
+# --- Cadena de redirecciones (revisión r2, P1 de la PR 1811) -----------------
+# Playwright no enruta los saltos 3xx que sigue Chromium tras un fulfill: el
+# segundo salto conectaba sin pasar por validate_nav_url.
+
+@test "doble de Chromium: cadena PUB->PUB->PRIV no llega al servidor privado (0 conexiones)" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "chain", "priv": [],'* ]]
+}
+
+@test "doble de Chromium: la redirección pública legítima termina en la URL final con su cuerpo" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "legit", "priv": [], "url": "https://93.184.216.35/ok", "body": "OK"'* ]]
+}
+
+@test "doble de Chromium: POST 307 del mismo origen conserva método y cuerpo y termina en la URL destino (P2 PR 1811)" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "post307_same", "priv": [], "url": "https://93.184.216.34/qs", "body": "<script>'*'SAME", "last": ["POST", "a=1"]'* ]]
+}
+
+@test "doble de Chromium: POST 307 entre orígenes no se entrega bajo la URL original: bloqueado" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "post307", "priv": [], "url": "blocked"'* ]]
+}
+
+@test "doble de Chromium: POST 307 del mismo origen con respuesta no HTML: bloqueado" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "post307_json", "priv": [], "url": "blocked"'* ]]
+}
+
+@test "doble de Chromium: POST 307 mismo origen con CSP (cabecera o meta) no depende de script inline: bloqueado (P2 PR 1811)" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "post307_csp", "priv": [], "url": "blocked"'* ]]
+  [[ "$output" == *'"case": "post307_meta", "priv": [], "url": "blocked"'* ]]
+}
+
+@test "doble de Chromium: POST 307 con CSP que permite script inline sigue legitimo; con nonce se bloquea (P2 PR 1811)" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "post307_unsafe", "priv": [], "url": "https://93.184.216.34/qu"'* ]]
+  [[ "$output" == *'"case": "post307_nonce", "priv": [], "url": "blocked"'* ]]
+}
+
+@test "doble de Chromium: POST 308 -> 307 hacia IP privada no conecta y queda bloqueado" {
+  run python3 -I "$ROOT/tests/nav_guard_double_check.py" "$ROOT/scripts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"case": "post308_priv", "priv": [], "url": "blocked"'* ]]
+}
+
+# Chromium real: 127.0.0.1 hace de destino público y 127.0.0.2 de privado.
+# Salta solo si no hay Playwright o Chromium (salida 3), nunca por un fallo.
+chromium_check() {
+  command -v openssl >/dev/null || skip "sin openssl"
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$TMPD/k.pem" -out "$TMPD/c.pem" -days 2 \
+    -subj /CN=localhost -addext "subjectAltName=IP:127.0.0.1,IP:127.0.0.2" >/dev/null 2>&1
+  run "${NAV_GUARD_PYTHON:-python3}" "$ROOT/tests/nav_guard_chromium_check.py" "$ROOT/scripts" "$TMPD"
+  if [ "$status" -eq 3 ]; then skip "Playwright o Chromium no disponibles: $output"; fi
+  [ "$status" -eq 0 ]
+}
+
+chromium_field() { # caso campo
+  python3 -c "import json,sys; print(json.loads(sys.argv[1])[sys.argv[2]][sys.argv[3]])" "$output" "$1" "$2"
+}
+
+@test "Chromium real: cadenas de dos y tres saltos hacia el servidor privado no le envían ninguna petición" {
+  chromium_check
+  [ "$(chromium_field hop1 priv_hits)" = "0" ]
+  [ "$(chromium_field hop2 priv_hits)" = "0" ]
+  [ "$(chromium_field hop3 priv_hits)" = "0" ]
+  [ "$(chromium_field loop priv_hits)" = "0" ]
+}
+
+@test "Chromium real: navegación pública legítima, redirección pública, cookie y POST de formulario funcionan" {
+  chromium_check
+  [ "$(chromium_field legit body)" = "PUB-OK" ]
+  [ "$(chromium_field legit_redirect body)" = "PUB-OK" ]
+  [[ "$(chromium_field legit_redirect url)" == */home ]]
+  [ "$(chromium_field cookie body)" = "CK=sid=abc" ]
+  [ "$(chromium_field form body)" = "POSTED=a=1" ]
+}
+
+@test "la documentación de la guarda no afirma que el navegador vuelva a pasar por el handler ni llama segunda comprobación a response_handler" {
+  run grep -c "volviendo a pasar por este handler" "$ROOT/scripts/nav_url_guard.py"
+  [ "$output" = "0" ]
+  run grep -c "segunda comprobación" "$ROOT/scripts/nav_url_guard.py"
+  [ "$output" = "0" ]
+  run grep -c "incluidas las redirecciones, se valida" "$ROOT/scripts/nav_url_guard.py"
+  [ "$output" = "0" ]
+  run grep -c "valida el destino de \`Location\` antes de que el navegador conecte" "$ROOT/CHANGELOG.d/browser-daemon-auditoria-p2.md"
+  [ "$output" = "0" ]
+}
+
 # Hallazgo Codex PR 1809: el navegador normaliza el host (WHATWG) y el guard no.
 
 @test "mail_url con octetos IPv4 codificados en porcentaje se rechaza" {

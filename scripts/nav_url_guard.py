@@ -4,14 +4,21 @@
 Solo https hacia destinos públicos: sin file://, sin credenciales embebidas,
 sin localhost, IP privadas/loopback/link-local ni nombres que resuelvan a ellas.
 
-Falla cerrado: un nombre que no resuelve en el momento de validar se rechaza
-(un destino sin verificar no se acepta; sin red el daemon no arranca).
-Límite conocido: un cambio de DNS posterior (rebinding) o una redirección no
-se detectan aquí.
+La validación de configuración al arrancar y la guarda de
+navegación fallan cerrado ante nombres que no resuelven; la guarda de
+navegación (`install_route_guard`) es estricta y falla cerrado: cada
+navegación se valida antes de conectar y un DNS no verificable la bloquea. Las
+redirecciones no las sigue Chromium: el handler obtiene cada salto sin seguir
+redirecciones, valida su `Location` y relanza la navegación para que el salto
+siguiente vuelva a entrar por el handler. Residuo: DNS rebinding (ver
+`response_handler`); los subrecursos no se comprueban.
 """
+import html
 import ipaddress
+import json
+import re
 import socket
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 DEFAULT_URLS = {
     "mail_url": "https://outlook.office365.com/mail/inbox",
@@ -28,8 +35,12 @@ def _check_ip(addr):
         raise ValueError(f"destino no público: {addr}")
 
 
-def validate_nav_url(url):
-    """Devuelve url si es https hacia un host público; ValueError si no."""
+def validate_nav_url(url, strict=False):
+    """Devuelve url si es https hacia un host público; ValueError si no.
+
+    Un host que no resuelve se rechaza siempre (fail-closed); `strict` se
+    conserva por compatibilidad de firma.
+    """
     if not isinstance(url, str):
         raise ValueError("URL no es texto")
     parts = urlsplit(url.strip())
@@ -58,6 +69,8 @@ def validate_nav_url(url):
         try:
             infos = socket.getaddrinfo(host, None)
         except OSError as exc:
+            # Fail-closed también en configuración: un destino sin verificar
+            # no se acepta (sin red el daemon no arranca).
             raise ValueError(f"host no resoluble, destino sin verificar: {host}") from exc
         if not infos:
             raise ValueError(f"host sin direcciones, destino sin verificar: {host}")
@@ -66,6 +79,199 @@ def validate_nav_url(url):
     else:
         _check_ip(host)
     return url
+
+
+MAX_REDIRECTS = 10
+_hops = {}  # frame -> redirecciones seguidas en la navegación en curso
+
+
+def _origin(url):
+    p = urlsplit(url)
+    return (p.scheme.lower(), (p.hostname or "").lower(), p.port or 443)
+
+
+def _bridge_page(dest):
+    """Página mínima que relanza la navegación al destino ya validado."""
+    url = html.escape(dest, quote=True)
+    js = json.dumps(dest).replace("<", "\\u003c")
+    return (
+        "<!doctype html><script>location.replace(" + js + ")</script>"
+        '<noscript><meta http-equiv="refresh" content="0;url=' + url + '"></noscript>'
+    )
+
+
+def _csp_blocks_inline_script(header, body):
+    """True si alguna CSP (cabecera o <meta>) puede impedir un script inline.
+
+    Conservador: ante una política que no se sabe interpretar, bloquea. Una
+    política deja pasar el script inline solo si la directiva efectiva
+    (script-src-elem, script-src o default-src) no existe, o contiene
+    'unsafe-inline' sin nonce, hash ni 'strict-dynamic' (que lo anulan).
+    """
+    policies = []
+    if header:
+        policies += str(header).split(",")
+    for tag in re.findall(rb"<meta\b[^>]*>", body or b"", re.I):
+        if not re.search(rb"http-equiv\s*=\s*[\"']?content-security-policy(?!-report)", tag, re.I):
+            continue
+        m = re.search(rb"content\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", tag, re.I)
+        if not m:
+            return True
+        policies.append((m.group(1) or m.group(2)).decode("utf-8", "replace"))
+    for pol in policies:
+        dirs = {}
+        for part in pol.split(";"):
+            toks = part.split()
+            if toks:
+                dirs.setdefault(toks[0].lower(), [t.lower() for t in toks[1:]])
+        for name in ("script-src-elem", "script-src", "default-src"):
+            if name in dirs:
+                src = dirs[name]
+                if "'unsafe-inline'" not in src or "'strict-dynamic'" in src or any(
+                    t.startswith(("'nonce-", "'sha256-", "'sha384-", "'sha512-")) for t in src
+                ):
+                    return True
+                break
+    return False
+
+
+def route_handler(route):
+    """Handler Playwright: ningún salto de una redirección conecta sin validarse.
+
+    Playwright solo llama al handler con las navegaciones que lanza de verdad;
+    los saltos 3xx que Chromium sigue por su cuenta tras un `fulfill` (o un
+    `continue_`) NO vuelven a pasar por él y conectan directamente. Por eso el
+    handler nunca entrega un 3xx: obtiene la respuesta con
+    `route.fetch(max_redirects=0)` y, si es una redirección, valida el
+    `Location` (estricto) y entrega una página puente que relanza la navegación
+    a ese destino. Esa navegación nueva sí entra por este handler, de modo que
+    cada salto se valida antes de conectar. Tope de `MAX_REDIRECTS` saltos.
+    Las redirecciones 307/308 de un método distinto de GET/HEAD las sigue el
+    propio handler con `route.fetch(url=destino)` (conserva método y cuerpo),
+    validando cada salto con el mismo tope. Cualquier fallo aborta
+    (fail-closed).
+    """
+    request = route.request
+    try:
+        if not request.is_navigation_request():
+            route.continue_()
+            return
+        if urlsplit(request.url).scheme.lower() in ("about", "blob", "data"):
+            route.continue_()
+            return
+        validate_nav_url(request.url, strict=True)
+        response = route.fetch(max_redirects=0)
+        frame = getattr(request, "frame", None)
+        method = str(getattr(request, "method", "GET")).upper()
+        cur = request.url
+        # 307/308 con método no seguro: la página puente no conserva método ni
+        # cuerpo, así que el handler sigue esos saltos él mismo, validando cada
+        # `Location` antes de conectar y sin enviar cookies ni credenciales
+        # de la petición original a otro origen.
+        while (
+            method not in ("GET", "HEAD")
+            and int(response.status) in (307, 308)
+        ):
+            location = {str(k).lower(): v for k, v in dict(response.headers).items()}.get("location")
+            if not location:
+                raise ValueError("redirección sin Location")
+            dest = urljoin(cur, str(location))
+            validate_nav_url(dest, strict=True)
+            _hops[frame] = _hops.get(frame, 0) + 1
+            if _hops[frame] > MAX_REDIRECTS:
+                raise ValueError("demasiadas redirecciones")
+            kw = {"url": dest, "max_redirects": 0}
+            if _origin(dest) != _origin(cur):
+                kw["headers"] = {
+                    k: v for k, v in dict(getattr(request, "headers", {}) or {}).items()
+                    if str(k).lower() not in ("cookie", "authorization", "proxy-authorization")
+                }
+            response = route.fetch(**kw)
+            cur = dest
+        if 300 <= int(response.status) < 400:
+            headers = {str(k).lower(): v for k, v in dict(response.headers).items()}
+            location = headers.get("location")
+            if not location:
+                raise ValueError("redirección sin Location")
+            dest = urljoin(cur, str(location))
+            validate_nav_url(dest, strict=True)
+            _hops[frame] = _hops.get(frame, 0) + 1
+            if _hops[frame] > MAX_REDIRECTS:
+                raise ValueError("demasiadas redirecciones")
+            route.fulfill(status=200, content_type="text/html; charset=utf-8", body=_bridge_page(dest))
+            return
+        _hops.pop(frame, None)
+        if cur != request.url:
+            # Seguido un 307/308: fulfill entrega la respuesta bajo la URL
+            # original y Chromium no puede mostrar otra. Mismo origen y HTML:
+            # se fija la URL destino con history.replaceState; cualquier otro
+            # caso se bloquea (entregarlo bajo el origen original mezclaría
+            # orígenes).
+            rh = {str(k).lower(): v for k, v in dict(response.headers).items()}
+            ctype = rh.get("content-type", "")
+            if _origin(cur) != _origin(request.url) or "html" not in str(ctype).lower():
+                raise ValueError("redirección 307/308 no representable en la URL original")
+            # El script inline que fija la URL lo bloquearía una CSP (cabecera
+            # o <meta>): la URL final seguiría siendo la original. Fail-closed.
+            raw = response.body()
+            if _csp_blocks_inline_script(rh.get("content-security-policy"), raw):
+                raise ValueError("redirección 307/308 con CSP: no se puede fijar la URL destino")
+            dest = urlsplit(cur)
+            rel = dest.path or "/"
+            if dest.query:
+                rel += "?" + dest.query
+            js = json.dumps(rel).replace("<", "\\u003c")
+            body = ("<script>history.replaceState(null,''," + js + ")</script>").encode() + raw
+            route.fulfill(response=response, body=body)
+            return
+        route.fulfill(response=response)
+    except Exception:  # fail-closed: cualquier duda bloquea
+        _hops.pop(getattr(route.request, "frame", None), None)
+        try:
+            route.abort("blockedbyclient")
+        except Exception:
+            pass
+
+
+def response_handler(response):
+    """Verifica la IP de conexión de Chromium cuando Chromium la conoce.
+
+    No cierra ninguna vía de acceso por sí sola: las navegaciones se entregan
+    con `route.fulfill`, que no tiene conexión propia de Chromium, y
+    `server_addr()` es None (se acepta; tratarlo como fallo dejaba toda
+    navegación en about:blank). Solo actúa en respuestas con conexión de
+    Chromium, y llega después de la petición. Si la IP conocida no es pública,
+    la página se vacía. Devuelve True si la respuesta es aceptable.
+
+    Residuo conocido (DNS rebinding): `route_handler` resuelve el host con
+    getaddrinfo y `route.fetch` lo vuelve a resolver en el cliente HTTP de
+    Playwright sin que se compruebe esa IP. Un DNS que cambie entre las dos
+    resoluciones puede alcanzar un destino privado. No está cerrado; cerrarlo
+    exige fijar la IP validada en la conexión y queda como decisión pendiente.
+    """
+    try:
+        request = response.request
+        if not request.is_navigation_request():
+            return True
+        if urlsplit(request.url).scheme.lower() in ("about", "blob", "data"):
+            return True
+        addr = response.server_addr()
+        if not addr or not addr.get("ipAddress"):
+            return True
+        _check_ip(str(addr["ipAddress"]).strip("[]").split("%")[0])
+        return True
+    except Exception:  # fail-closed: cualquier duda bloquea
+        try:
+            response.frame.page.goto("about:blank")
+        except Exception:
+            pass
+        return False
+
+
+def install_route_guard(context):
+    """Instala la guarda en un BrowserContext; cubre todas las páginas."""
+    context.route("**/*", route_handler)
+    context.on("response", response_handler)
 
 
 def resolve_nav_urls(cfg):
