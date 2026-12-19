@@ -81,3 +81,45 @@ hook_payload() { printf '{"tool_name":"%s","tool_input":{"file_path":"%s"},"cwd"
   [ "$status" -eq 2 ]
   [[ "$output" == *"Usage"* ]]
 }
+
+# --- Revisión independiente (Codex) P1: confinamiento del destino de restore ---
+
+mk_snap() { bash "$SCRIPT" snapshot "$CFG" >/dev/null; id=$(bash "$SCRIPT" list "$CFG" | awk 'NR==1{print $1}'); }
+
+@test "P1: restore rejects a tampered .path pointing outside watched configs" {
+  mk_snap
+  victim="$TMPDIR/evil/settings.json"; mkdir -p "$TMPDIR/evil"; echo orig > "$victim"
+  printf '%s\n' "$victim" > "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path"
+  run bash "$SCRIPT" restore "$id" --confirm
+  [ "$status" -eq 1 ]
+  [ "$(cat "$victim")" = orig ]
+}
+
+@test "P1: restore rejects a dot-dot .path" {
+  mk_snap
+  printf '%s\n' "$WS/.claude/../.claude/settings.json" > "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path"
+  echo '{"v":2}' > "$CFG"
+  run bash "$SCRIPT" restore "$id" --confirm
+  [ "$status" -eq 1 ]
+  grep -q '"v":2' "$CFG"
+}
+
+@test "P1: restore rejects a target reached through a symlinked directory" {
+  mk_snap
+  mkdir -p "$TMPDIR/real/.claude"; echo '{"v":9}' > "$TMPDIR/real/.claude/settings.json"
+  ln -s "$TMPDIR/real" "$TMPDIR/link"
+  printf '%s\n' "$TMPDIR/link/.claude/settings.json" > "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path"
+  run bash "$SCRIPT" restore "$id" --confirm
+  [ "$status" -eq 1 ]
+  grep -q '"v":9' "$TMPDIR/real/.claude/settings.json"
+}
+
+@test "P1: restore rejects a symlinked .path file" {
+  mk_snap
+  echo "$CFG" > "$TMPDIR/otherpath"
+  rm "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path"; ln -s "$TMPDIR/otherpath" "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path"
+  echo '{"v":2}' > "$CFG"
+  run bash "$SCRIPT" restore "$id" --confirm
+  [ "$status" -eq 1 ]
+  grep -q '"v":2' "$CFG"
+}

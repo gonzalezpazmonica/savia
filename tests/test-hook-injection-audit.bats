@@ -113,6 +113,68 @@ SH
   [[ "$output" == *"HOOK-07"* ]]
 }
 
+# C7 (INC H2): HOOK-04 marca el silencio real, no el fallo cerrado.
+hook04_dir() { # hook04_dir <nombre> <línea>
+  local d="$BATS_TEST_TMPDIR/$1"
+  mkdir -p "$d"
+  printf '#!/bin/bash\nset -uo pipefail\n%s\n' "$2" > "$d/h.sh"
+  echo "$d"
+}
+
+@test "HOOK-04 detecta source silencioso con || true" {
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04a 'source "$X/lib.sh" 2>/dev/null || true')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+}
+
+@test "HOOK-04 detecta source silencioso con || :" {
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04b 'source "$X/lib.sh" 2>/dev/null || :')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+}
+
+@test "HOOK-04 detecta source silencioso con ; y con || echo" {
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04c 'source "$X/lib.sh" 2>/dev/null; echo hecho')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04d 'source "$X/lib.sh" 2>/dev/null || echo ignorado')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+}
+
+@test "HOOK-04 acepta source || fail_closed" {
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04e 'source "$X/lib.sh" 2>/dev/null || fail_closed "falta lib"')" --json
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"HOOK-04"* ]]
+}
+
+@test "HOOK-04 marca fallback posterior al cierre (|| fail_closed || true)" {
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04g 'source "$X/lib.sh" 2>/dev/null || fail_closed x || true')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04h 'source "$X/lib.sh" 2>/dev/null || fail_closed x; true')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04i 'source "$X/lib.sh" 2>/dev/null || exit 2 || true')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04j 'source "$X/lib.sh" 2>/dev/null || { echo x >&2; exit 2; } || true')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+}
+
+@test "HOOK-04 acepta source || { ...; exit 2; }" {
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04f 'source "$X/lib.sh" 2>/dev/null || { echo "BLOQUEADO" >&2; exit 2; }')" --json
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"HOOK-04"* ]]
+}
+
+@test "HOOK-04 no acepta exit 0 como fallo cerrado" {
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04g 'source "$X/lib.sh" 2>/dev/null || { echo x >&2; exit 0; }')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+}
+
 @test "clean hooks dir = PASS" {
   local d="$BATS_TEST_TMPDIR/clean"
   mkdir -p "$d"
