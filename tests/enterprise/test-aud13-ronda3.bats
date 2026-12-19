@@ -6,6 +6,7 @@
 setup() {
   T="$(mktemp -d)"
   R="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
+  source "$R/tests/enterprise/pg-helper.bash"
   mkdir -p "$T/bin"
   cat > "$T/bin/psql" <<'PSQL'
 #!/usr/bin/env bash
@@ -23,9 +24,8 @@ teardown() {
 }
 
 pg_start() {
-  local bin="${PG_BIN:-}"
-  if [ -z "$bin" ] && command -v initdb >/dev/null 2>&1; then bin="$(dirname "$(command -v initdb)")"; fi
-  if [ -z "$bin" ] || [ ! -x "$bin/initdb" ]; then skip "sin binarios de Postgres (PG_BIN o initdb)"; fi
+  local bin
+  bin="$(pg_find_bin)" || skip "sin binarios de Postgres (PG_BIN, initdb o /usr/lib/postgresql)"
   PATH="$bin:${PATH#"$T/bin":}"
   mkdir -p "$T/sock"
   initdb -D "$T/pgdata" -A trust >/dev/null 2>&1
@@ -172,8 +172,9 @@ PSQL
 @test "pg: el purger concedido a un rol con GRANT ALL no abre UPDATE ni INSERT, y la purga sigue" {
   pg_start; mk_ws
   psql "$PGC dbname=postgres" -qAt -c "GRANT savia_audit_purger TO app" >/dev/null
-  run psql "$PGC dbname=savia user=app" -qAt -v ON_ERROR_STOP=1 -c "UPDATE audit_log SET operation='DELETE'"
   # RLS sin política UPDATE filtra en silencio (0 filas, sin error): se comprueba el efecto abajo.
+  run psql "$PGC dbname=savia user=app" -qAt -v ON_ERROR_STOP=1 -c "UPDATE audit_log SET operation='DELETE'"
+  [ "$status" -eq 0 ] || [[ "$output" == *"permission denied"* ]]
   run psql "$PGC dbname=savia user=app" -qAt -v ON_ERROR_STOP=1 -c "INSERT INTO audit_log(table_name,record_id,operation) VALUES ('x','1','INSERT')"
   [ "$status" -ne 0 ]
   ops="$(psql "$PGC dbname=savia" -qAt -c "SELECT DISTINCT operation FROM audit_log")"
