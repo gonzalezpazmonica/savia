@@ -51,8 +51,41 @@ fi
 
 CURRENT_ORIGIN=$(git remote get-url origin 2>/dev/null || echo "")
 
-# Check if gate is already active
+# Check if gate is already active. `savia.gate.enabled` por sí solo no basta: se
+# comprueba el estado efectivo (origin -> gate, remoto upstream del bare repo y
+# ambos hooks). Hooks ausentes, no ejecutables o distintos de los versionados se
+# reinstalan; origin o upstream incoherentes fallan cerrado (no se declara SKIP).
+_install_hook() { # $1=origen $2=destino
+  [[ -f "$1" ]] || { echo -e "${RED}ERROR${NC}: $1 not found"; return 1; }
+  cp "$1" "$2" && chmod +x "$2"
+}
+
 if git config --get savia.gate.enabled &>/dev/null; then
+  ACTIVE_DIR=$(git config --get savia.gate.dir 2>/dev/null || echo "$GATE_DIR")
+  ORIGIN_NOW=$(git remote get-url origin 2>/dev/null || echo "")
+  if [[ "$ORIGIN_NOW" != "$ACTIVE_DIR" ]]; then
+    echo -e "${RED}ERROR${NC}: gate marcado activo pero origin ($ORIGIN_NOW) no apunta al gate ($ACTIVE_DIR)"
+    echo "  Estado incoherente. Reinicializa: bash scripts/gate-teardown.sh && bash scripts/gate-init.sh"
+    exit 1
+  fi
+  if [[ ! -d "$ACTIVE_DIR" ]] || ! git --git-dir="$ACTIVE_DIR" rev-parse --is-bare-repository &>/dev/null; then
+    echo -e "${RED}ERROR${NC}: gate marcado activo pero $ACTIVE_DIR no es un repo bare válido"
+    echo "  Reinicializa: bash scripts/gate-teardown.sh && bash scripts/gate-init.sh"
+    exit 1
+  fi
+  if [[ -z "$(git --git-dir="$ACTIVE_DIR" remote get-url upstream 2>/dev/null || true)" ]]; then
+    echo -e "${RED}ERROR${NC}: el gate $ACTIVE_DIR no tiene remoto 'upstream': no reenviaría nada"
+    echo "  Reinicializa: bash scripts/gate-teardown.sh && bash scripts/gate-init.sh"
+    exit 1
+  fi
+  for _pair in "gate-post-receive.sh:post-receive" "gate-pre-receive.sh:pre-receive"; do
+    _src="$SCRIPT_DIR/${_pair%%:*}"; _dst="$ACTIVE_DIR/hooks/${_pair##*:}"
+    if [[ ! -x "$_dst" ]] || ! cmp -s "$_src" "$_dst"; then
+      echo -e "${YEL}REPAIR${NC}: hook ${_pair##*:} ausente, no ejecutable o alterado; reinstalando"
+      mkdir -p "$ACTIVE_DIR/hooks"
+      _install_hook "$_src" "$_dst" || exit 1
+    fi
+  done
   echo -e "${YEL}SKIP${NC}: gate already active (savia.gate.enabled=true)"
   echo "  origin: $(git remote get-url origin 2>/dev/null)"
   echo "  upstream: $(git remote get-url origin-upstream 2>/dev/null || echo 'not set')"

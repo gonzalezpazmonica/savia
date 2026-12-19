@@ -303,5 +303,3 @@ L2-python-c	scripts/truth-tribunal.sh	${scores[source-traceability]:-0} * $w_s +
 L2-python-c	scripts/turn-sdlc-audit.sh	python3 -c "import json,sys; json.load(open('$SETTINGS'))" 2>/dev/null \
 L3-shell-c	scripts/validate-ci-local.sh	( if (cd "$REPO_ROOT_CI" && bash -c "$check") >/dev/null 2>&1; then
 L2-python-c	scripts/verify-principal.sh	with open('$ROOT/.claude/settings.local.json') as f:
-L3-shell-c	scripts/wave-executor.sh	else bash -c "$CMD" >"$TMPF" 2>&1 </dev/null & fi
-L3-shell-c	scripts/wave-executor.sh	if [[ -n "$TIMEOUT_CMD" ]]; then $TIMEOUT_CMD -k "$KILL_AFTER" "$TMO" bash -c "$CMD" >"$TMPF" 2>&1 </dev/null &

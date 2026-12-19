@@ -81,7 +81,7 @@
 
 <!-- AUTO_BEGIN — do not edit; regenerate via scripts/resolver-md-generate.sh -->
 
-### Skills (140)
+### Skills (157)
 
 | Intent (skill) | Target | Cuándo usar |
 |---|---|---|
@@ -176,6 +176,23 @@
 | `pr-agent-judge` | skill:pr-agent-judge | Usar cuando se añade pr-agent como juez externo en el Code Review Court. |
 | `product-discovery` | skill:product-discovery | Usar antes de descomponer PBIs, cuando se necesita análisis JTBD y PRD del producto. |
 | `professional-domain` | skill:professional-domain | Índice de las skills de dominio profesional (controlling, finanzas, laboral, legal, ve... |
+| `controlling-kpi-analyst` | skill:controlling-kpi-analyst | Evalúa KPIs de gestión, identifica tendencias y genera narrativa comentada con semáf... |
+| `controlling-management-report` | skill:controlling-management-report | Genera informes de gestión mensual adaptados a la audiencia (CFO/CEO/board/operaciones... |
+| `controlling-variance-analyzer` | skill:controlling-variance-analyzer | Análisis de desviaciones real vs budget con causa raíz, narrativa para dirección y s... |
+| `finance-cash-flow-analyst` | skill:finance-cash-flow-analyst | Análisis de liquidez y forecast de tesorería con ratios, períodos de riesgo y recome... |
+| `finance-financial-report-writer` | skill:finance-financial-report-writer | Redacta informes financieros adaptados a la audiencia (inversores/banco/regulador/direc... |
+| `finance-investment-analyst` | skill:finance-investment-analyst | Análisis de inversiones con Investment Memo estructurado, DCF, IRR/VAN/Payback y tabla... |
+| `labour-conflict-resolver` | skill:labour-conflict-resolver | Analiza conflictos laborales (individuales y colectivos) y propone mínimo 3 opciones d... |
+| `labour-convention-analyzer` | skill:labour-convention-analyzer | Extrae y analiza cláusulas de convenios colectivos españoles. Interpreta en lenguaje ... |
+| `labour-document-drafter` | skill:labour-document-drafter | Redacta documentos laborales (cartas disciplinarias, despido, extinción) con base en E... |
+| `labour-onboarding-offboarding` | skill:labour-onboarding-offboarding | Genera checklists y documentación de onboarding/offboarding laboral con plazos duros (... |
+| `legal-compliance-checker` | skill:legal-compliance-checker | Verifica procesos o documentos contra regulaciones ES (RGPD, LO 3/2018, ET, CCom). Prod... |
+| `legal-contract-reviewer` | skill:legal-contract-reviewer | Revisión de contratos con matriz de riesgos RAG, red flags y resumen ejecutivo. Jurisd... |
+| `legal-document-drafter` | skill:legal-document-drafter | Genera borradores de documentos legales ES (NDAs, cartas disciplinarias, acuerdos extin... |
+| `sales-account-research` | skill:sales-account-research | Research de Cuenta Comercial: genera un Account Brief estructurado con snapshot, situac... |
+| `sales-objection-analyzer` | skill:sales-objection-analyzer | Analizador de Objeciones Comerciales: clasifica y responde objeciones según taxonomía... |
+| `sales-pipeline-analyst` | skill:sales-pipeline-analyst | Analista de Pipeline de Ventas: analiza salud del pipeline con metodología MEDDIC y pr... |
+| `sales-proposal-writer` | skill:sales-proposal-writer | Redactor de Propuesta Comercial B2B: genera propuestas consultivas personalizadas con ... |
 | `project-update` | skill:project-update | Usar cuando se necesita una actualización integral del proyecto activo desde todas las... |
 | `prompt-optimizer` | skill:prompt-optimizer | Usar cuando se optimiza el prompt de un skill o agente para mejorar su efectividad. |
 | `prospectiva-basica` | skill:prospectiva-basica | Prospectiva sistemica local: micro-MICMAC (variables motrices vs dependientes) y micro-... |

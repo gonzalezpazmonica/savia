@@ -62,6 +62,12 @@ Límites del failover (verificados en `tests/test-savia-dual.bats`):
 - Respuestas en streaming: tras el primer byte no hay failover; un corte
   cierra con evento SSE `error` y `"stream_interrupted": true` en el log.
 - El proxy rechaza escuchar fuera de loopback (exit 2).
+- Política local-only (fail-closed, aud14): una petición con cabecera
+  `x-savia-classification: N3|N4|N4b`, con un secreto reconocible (claves
+  AWS/GitHub/API, clave privada) o que case con `local_only.patterns`
+  nunca llega a Anthropic. Va solo a Ollama; sin Ollama responde 503, no
+  cae a la nube; rutas sin fallback: 403. El log guarda el motivo, nunca
+  el contenido. La config solo añade (N3/N4/N4b, cabecera y secretos fijos). Prosa libre no se clasifica.
 
 ## Modelo local por hardware
 
