@@ -201,6 +201,29 @@ mkrepo() {
   [ "$(stat -c '%Y %s' "$glob" 2>/dev/null || echo none)" = "$before" ]
 }
 
+@test "restore-checkpoint: save no sobrescribe el destino de un enlace simbólico" {
+  mkrepo
+  echo intacto > "$T/victim"
+  ln -s "$T/victim" "$SAVIA_CHECKPOINT_FILE"
+  echo cp > a
+  run bash "$CP" save desc
+  [ "$status" -eq 0 ]
+  [ "$(cat "$T/victim")" = intacto ]
+  [ ! -L "$SAVIA_CHECKPOINT_FILE" ]
+  python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["stash_sha"]' "$SAVIA_CHECKPOINT_FILE"
+}
+
+@test "restore-checkpoint: save no crea el destino de un enlace colgante" {
+  mkrepo
+  ln -s "$T/absent" "$SAVIA_CHECKPOINT_FILE"
+  echo cp > a
+  run bash "$CP" save desc
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/absent" ]
+  [ ! -L "$SAVIA_CHECKPOINT_FILE" ]
+  [ -f "$SAVIA_CHECKPOINT_FILE" ]
+}
+
 # ── spill-save.sh: carrera symlink entre comprobación y apertura ─────────────
 @test "spill: directorio de sesión sustituido por symlink tras la comprobación no redirige la escritura" {
   mkdir -p "$T/bin" "$T/outside" "$T/spill"
