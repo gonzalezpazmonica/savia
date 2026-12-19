@@ -78,7 +78,9 @@ stamp_run() {
   : > "$TMP/env"
   (cd "$N" && HOME="$H" CLAUDE_ENV_FILE="$TMP/env" CLAUDE_PROJECT_DIR="$ROOT" SAVIA_WORKSPACE_DIR="$ROOT" \
      OLLAMA_URL=http://127.0.0.1:1 bash "$INIT" </dev/null >/dev/null 2>&1) || true
-  grep -q 'SAVIA_NIDO' "$TMP/env"
+  # main valida el nombre con lista blanca ([A-Za-z0-9._-]+): un nido con metacaracteres ni se
+  # exporta ni llega al fichero de entorno (más estricto que escaparlo con %q).
+  ! grep -q 'touch pwn' "$TMP/env"
   (cd "$TMP" && bash -c "source '$TMP/env'" >/dev/null 2>&1) || true
   [ ! -e "$TMP/pwn" ]
 }
