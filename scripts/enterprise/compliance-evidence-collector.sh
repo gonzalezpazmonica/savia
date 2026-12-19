@@ -60,6 +60,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+[[ "$TENANT" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || die "invalid tenant slug: ${TENANT}"
+# Aislamiento: las fuentes del workspace son globales. Con un tenant concreto solo
+# se recopila desde .claude/enterprise/tenants/<tenant>/evidence; las globales se
+# registran como hueco, nunca se copian al paquete de otro tenant.
+TENANT_SCOPED=0
+TENANT_SRC=""
+if [[ "$TENANT" != "default" ]]; then
+  TENANT_SCOPED=1
+  TENANT_SRC="${ROOT_DIR}/.claude/enterprise/tenants/${TENANT}/evidence"
+  OUTPUT_BASE="${OUTPUT_BASE}/${TENANT}"
+fi
+
 GENERATED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 RUN_DIR="${OUTPUT_BASE}/${DATE}"
 INDEX_FILE="${RUN_DIR}/index.json"
@@ -68,6 +80,7 @@ mkdir -p "$RUN_DIR"
 
 FRAMEWORKS_JSON=""
 ARTIFACTS_COLLECTED=0
+COPY_FAILURES=0
 
 # ── Evidence collection per framework ────────────────────────────────────────
 
@@ -83,24 +96,36 @@ collect_framework() {
     local src="$1" label="$2"
     local sep=""
     [[ -n "$artifacts_list" ]] && sep=","
-    if [[ -f "$src" ]]; then
+    if (( TENANT_SCOPED )) && [[ "$src" != "${TENANT_SRC}"* ]]; then
+      artifacts_list="${artifacts_list}${sep}{\"label\":\"${label}\",\"source\":\"${src}\",\"collected\":false,\"gap\":\"global source not tenant-scoped\"}"
+    elif [[ -f "$src" ]]; then
       local dst="${fw_dir}/$(basename "$src")"
-      cp "$src" "$dst" 2>/dev/null || true
-      artifacts_list="${artifacts_list}${sep}{\"label\":\"${label}\",\"source\":\"${src}\",\"collected\":true}"
-      count=$(( count + 1 ))
+      if cp "$src" "$dst" 2>/dev/null; then
+        artifacts_list="${artifacts_list}${sep}{\"label\":\"${label}\",\"source\":\"${src}\",\"collected\":true}"
+        count=$(( count + 1 ))
+      else
+        artifacts_list="${artifacts_list}${sep}{\"label\":\"${label}\",\"source\":\"${src}\",\"collected\":false,\"gap\":\"copy failed\"}"
+        COPY_FAILURES=$(( COPY_FAILURES + 1 ))
+      fi
     elif [[ -d "$src" ]]; then
       # Directory: copy its files
       while IFS= read -r f; do
         local dst="${fw_dir}/$(basename "$f")"
-        cp "$f" "$dst" 2>/dev/null || true
-        artifacts_list="${artifacts_list}${sep}{\"label\":\"${label}: $(basename "$f")\",\"source\":\"${f}\",\"collected\":true}"
+        if cp "$f" "$dst" 2>/dev/null; then
+          artifacts_list="${artifacts_list}${sep}{\"label\":\"${label}: $(basename "$f")\",\"source\":\"${f}\",\"collected\":true}"
+          count=$(( count + 1 ))
+        else
+          artifacts_list="${artifacts_list}${sep}{\"label\":\"${label}: $(basename "$f")\",\"source\":\"${f}\",\"collected\":false,\"gap\":\"copy failed\"}"
+          COPY_FAILURES=$(( COPY_FAILURES + 1 ))
+        fi
         sep=","
-        count=$(( count + 1 ))
       done < <(find "$src" -maxdepth 1 -name "*.md" -o -name "*.json" -o -name "*.jsonl" 2>/dev/null)
     else
       artifacts_list="${artifacts_list}${sep}{\"label\":\"${label}\",\"source\":\"${src}\",\"collected\":false,\"gap\":\"not found\"}"
     fi
   }
+
+  (( TENANT_SCOPED )) && add_artifact "${TENANT_SRC}" "Tenant evidence (${TENANT})"
 
   case "$fw" in
     eu-ai-act)
@@ -172,6 +197,11 @@ cat > "$INDEX_FILE" <<JSON
   "frameworks": [${FRAMEWORKS_JSON}]
 }
 JSON
+
+if (( COPY_FAILURES > 0 )); then
+  echo "ERROR: ${COPY_FAILURES} artifact copy failure(s); see ${INDEX_FILE}" >&2
+  exit 1
+fi
 
 echo "OK: evidence collected — ${ARTIFACTS_COLLECTED} artifacts"
 echo "    index: ${INDEX_FILE}"

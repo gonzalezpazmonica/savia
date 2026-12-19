@@ -1,0 +1,2 @@
+### Fixed
+- `block-sensitive-tracking.sh`: normaliza la ruta (`../`, absoluta), compara formas lógica, física y cada salto de enlace simbólico contra el registro N3/N4, y falla cerrado (exit 2) con JSON ilegible, stdin ilegible (timeout de `cat`) o sin `jq`. Un alias del proyecto que cruza `.claude/external-memory/auto` y resuelve fuera ya se bloquea. Tests cruzados de Codex en `tests/test-sensitive-tracking-codex.bats`; `tests/test-se258-s1-hook.bats` ya no espera salida 0 con JSON inválido (contradecía el caso 10 de Codex).

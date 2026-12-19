@@ -97,23 +97,19 @@ cmd_check() {
     exit 1
   fi
 
-  # Text found — now verify the hash of the 3-line context
-  # Center line of anchor_text: floor(anchor_line_count / 2) offset from match
-  local center_offset=$(( anchor_line_count / 2 ))
-  local center_lineno=$(( match_lineno + center_offset ))
-
-  local current_context
-  current_context=$(_extract_context "$file" "$center_lineno")
-  local current_hash
-  current_hash=$(printf '%s' "$current_context" | sha256sum | awk '{print $1}')
-
-  if [[ "$current_hash" != "$anchor_hash" ]]; then
-    # Hash mismatch → stale
-    exit 1
-  fi
-
-  # All good
-  exit 0
+  # Text found — now verify the hash of the 3-line context.
+  # Center is count/2 for a full 3-line context, but a context clipped at the
+  # first or last line has 2 lines and its center sits at offset 0 or 1:
+  # accept the hash if it matches either candidate.
+  local off center_lineno current_context current_hash
+  for off in $(( anchor_line_count / 2 )) $(( (anchor_line_count - 1) / 2 )); do
+    center_lineno=$(( match_lineno + off ))
+    current_context=$(_extract_context "$file" "$center_lineno")
+    current_hash=$(printf '%s' "$current_context" | sha256sum | awk '{print $1}')
+    [[ "$current_hash" == "$anchor_hash" ]] && exit 0
+  done
+  # Hash mismatch → stale
+  exit 1
 }
 
 # ── dispatch ─────────────────────────────────────────────────────────────────

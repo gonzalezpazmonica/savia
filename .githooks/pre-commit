@@ -61,4 +61,15 @@ if [ -f "$ROOT/.claude/compliance/runner.sh" ]; then
     fi
 fi
 
+# 3. Rutas sensibles (N3+) en stage, según la política de HEAD. Un repo sin config/sensitive-paths.yaml
+# (repo ajeno que hereda core.hooksPath) no se toca; con política y sin guion, falla cerrado.
+if git cat-file -e "HEAD:config/sensitive-paths.yaml" 2>/dev/null || git cat-file -e ":config/sensitive-paths.yaml" 2>/dev/null; then
+    if [ ! -f "$ROOT/scripts/check-staged-sensitive.sh" ]; then
+        echo "🛑 SENSIBLE: falta scripts/check-staged-sensitive.sh en $ROOT con política config/sensitive-paths.yaml; falla cerrado." >&2
+        rc=1
+    else
+        bash "$ROOT/scripts/check-staged-sensitive.sh" "$ROOT" || rc=1
+    fi
+fi
+
 exit $rc

@@ -282,7 +282,9 @@ EOF
 }
 
 cmd_score() {
-  local c="${1:-0}" h="${2:-0}" m="${3:-0}" l="${4:-0}"
+  local c="${1-}" h="${2-}" m="${3-}" l="${4-}"
+  # Fail-closed: exactamente cuatro contadores; omitidos o sobrantes no son 0 ni pass.
+  [[ $# -eq 4 ]] || die "score requires four counters: C H M L (omitted or extra counters are not accepted)"
   _require_uint C "$c"; _require_uint H "$h"; _require_uint M "$m"; _require_uint L "$l"
   _require_uint COHERENCE_SCORE_PASS "$COHERENCE_SCORE_PASS" 100
   _require_uint COHERENCE_SCORE_CONDITIONAL "$COHERENCE_SCORE_CONDITIONAL" 100

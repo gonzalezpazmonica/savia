@@ -44,7 +44,7 @@ try:
     n = sum(len(r.get("Misconfigurations") or []) for r in json.loads(txt).get("Results") or [])
 except Exception as exc:
     sys.stderr.write("stub: %s\n" % exc); n = 0
-sys.exit(ec if n else 0)
+sys.exit(int(os.environ["TRIVY_EXIT"]) if os.environ.get("TRIVY_EXIT") else (ec if n else 0))
 STUB
   chmod +x "$WORK/stub/trivy"
   ORIG_PATH="$PATH"
@@ -507,4 +507,203 @@ gate_line() { printf '%s\n' "$output" | tail -1; }
   run --separate-stderr bash "$SCAN" --path "$INFRA" --image myapp:latest --format json
   [ "$status" -eq 0 ]
   printf '%s' "$output" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["result"]=="clean" and d["gaps"]==[], d'
+}
+
+# ── SE-376 S03 g8: huecos que dejaban vivos mutantes del script ─────────────────────────────────
+
+docker_stub() {
+  mv "$WORK/stub/trivy" "$WORK/trivy.off"
+  cat > "$WORK/stub/docker" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$DOCKER_ARGS"
+cat "$TRIVY_JSON"
+STUB
+  chmod +x "$WORK/stub/docker"
+  export DOCKER_ARGS="$WORK/docker.args"
+}
+
+@test "g8: --path, --ignorefile y --format con valor vacío o que parece otra opción ⇒ exit 2 'requiere un valor'" {
+  run bash "$SCAN" --path ""
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--path requiere un valor"* ]]
+  run bash "$SCAN" --path --severity CRITICAL
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--path requiere un valor"* ]]
+  run bash "$SCAN" --path "$INFRA" --ignorefile ""
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--ignorefile requiere un valor"* ]]
+  [ ! -s "$TRIVY_LOG" ]
+}
+
+@test "g8: --severity sin valor al final ⇒ exit 2 (no aborta por variable sin definir)" {
+  run bash "$SCAN" --path "$INFRA" --severity
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--severity requiere un valor"* ]]
+}
+
+@test "g8: --severity con espacios tras la coma se normaliza; un fragmento de severidad no es válido" {
+  run bash "$SCAN" --path "$INFRA" --severity "CRITICAL, HIGH"
+  [ "$status" -eq 1 ]
+  [ "$(jget "$(report)" 'd["summary"]["blocking"]')" = "3" ]
+  run bash "$SCAN" --path "$INFRA" --severity IGH
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Severidad inválida: 'IGH'"* ]]
+  [ "$(wc -l < "$TRIVY_LOG")" -eq 1 ]
+}
+
+@test "g8: --skip-update en modo imagen pasa --skip-db-update, nunca --skip-check-update" {
+  run bash "$SCAN" --image app:1 --skip-update
+  grep -q -- '--skip-db-update' "$TRIVY_LOG"
+  run grep -q -- '--skip-check-update' "$TRIVY_LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "g8: fallback docker fija un ignorefile vacío (/dev/null) en config y en imagen" {
+  docker_stub
+  run bash "$SCAN" --path "$INFRA"
+  [ "$status" -eq 1 ]
+  grep -A1 -x -- '--ignorefile' "$DOCKER_ARGS" | grep -qx '/dev/null'
+  : > "$DOCKER_ARGS"
+  run bash "$SCAN" --image app:1
+  [ "$status" -eq 1 ]
+  grep -A1 -x -- '--ignorefile' "$DOCKER_ARGS" | grep -qx '/dev/null'
+  grep -qx 'image' "$DOCKER_ARGS"
+}
+
+@test "g8: detecta bicep, Dockerfile con sufijo y compose.yml; ningún tipo si no hay IaC" {
+  mkdir -p "$WORK/mix"
+  printf 'param x string\n' > "$WORK/mix/main.bicep"
+  printf 'FROM alpine\n' > "$WORK/mix/Dockerfile.prod"
+  printf 'services: {}\n' > "$WORK/mix/compose.yml"
+  run bash "$SCAN" --path "$WORK/mix"
+  [[ "$output" == *"Tipos detectados: bicep dockerfile docker-compose"* ]]
+  mkdir -p "$WORK/vacio"
+  printf 'hola\n' > "$WORK/vacio/README.md"
+  run bash "$SCAN" --path "$WORK/vacio"
+  [[ "$output" == *"Tipos detectados: ninguno"* ]]
+}
+
+@test "g8: la detección llega a 5 niveles de profundidad y no a 6" {
+  mkdir -p "$WORK/p5/a/b/c/d" "$WORK/p6/a/b/c/d/e"
+  printf 'x\n' > "$WORK/p5/a/b/c/d/main.tf"
+  printf 'x\n' > "$WORK/p6/a/b/c/d/e/main.tf"
+  run bash "$SCAN" --path "$WORK/p5"
+  [[ "$output" == *"Tipos detectados: terraform"* ]]
+  run bash "$SCAN" --path "$WORK/p6"
+  [[ "$output" == *"Tipos detectados: ninguno"* ]]
+}
+
+@test "g8: un JSON cuya raíz no es un objeto o con Results que no es lista se rechaza con su motivo (exit 2)" {
+  TRIVY_RAW='[]' run bash "$SCAN" --path "$INFRA"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"la raíz del JSON no es un objeto"* ]]
+  TRIVY_RAW='{"Results":{"a":1}}' run bash "$SCAN" --path "$INFRA"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Results no es una lista"* ]]
+  TRIVY_RAW='no es json' run bash "$SCAN" --path "$INFRA"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"salida JSON de Trivy inválida"* ]]
+}
+
+@test "g8: los comentarios del ignorefile no cuentan como supresión ni como supresión sin uso" {
+  printf '# nota de la revisora\nAVD-AWS-0089\n' > "$INFRA/.trivyignore"
+  run bash "$SCAN" --path "$INFRA"
+  [ "$status" -eq 1 ]
+  [ "$(jget "$(report)" 'd["summary"]["unused_ignores"]')" = "[]" ]
+  [ "$(jget "$(report)" 'd["summary"]["suppressed"]')" = "1" ]
+  [[ "$output" != *"supresiones sin hallazgo"* ]]
+}
+
+@test "g8: la severidad en minúsculas del JSON de trivy bloquea igual" {
+  printf '{"Results":[{"Target":"main.tf","Misconfigurations":[{"ID":"X1","AVDID":"AVD-X-1","Title":"t","Severity":"high","Status":"FAIL"}]}]}' > "$WORK/low.json"
+  TRIVY_JSON="$WORK/low.json" run bash "$SCAN" --path "$INFRA"
+  [ "$status" -eq 1 ]
+  [ "$(jget "$(report)" 'd["findings"][0]["severity"]')" = "HIGH" ]
+}
+
+@test "g8: un hallazgo informativo suprimido cuenta solo como suprimido, y solo CRITICAL avisa" {
+  printf '{"Results":[{"Target":"main.tf","Misconfigurations":[%s,%s]}]}' \
+    "$(mis AVD-AWS-0086 AVD-AWS-0086 'Block public acls' MEDIUM)" "$(mis DS002 AVD-DS-0002 'Root user' HIGH)" > "$WORK/two.json"
+  printf 'AVD-AWS-0086\nDS002\n' > "$INFRA/.trivyignore"
+  TRIVY_JSON="$WORK/two.json" run bash "$SCAN" --path "$INFRA"
+  [ "$status" -eq 0 ]
+  [ "$(jget "$(report)" 'd["summary"]["suppressed"]')" = "2" ]
+  [ "$(jget "$(report)" 'd["summary"]["informative"]')" = "0" ]
+  [ "$(jget "$(report)" 'd["summary"]["suppressed_critical"]')" = "0" ]
+  [[ "$output" != *"CRITICAL suprimidos"* ]]
+}
+
+@test "g8: salida vacía de trivy se informa como 'no produjo salida JSON', no como JSON inválido" {
+  TRIVY_RAW='' run bash "$SCAN" --path "$INFRA"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Trivy no produjo salida JSON"* ]]
+  [[ "$output" != *"JSON inválido o ilegible"* ]]
+}
+
+@test "g8: sin IaC pero con hallazgos informativos no se declara NO_IAC: el veredicto final es PASS" {
+  mkdir -p "$WORK/solo-md"
+  printf 'hola\n' > "$WORK/solo-md/README.md"
+  printf '{"Results":[{"Target":"x","Misconfigurations":[%s]}]}' "$(mis AVD-AWS-0086 AVD-AWS-0086 'Block public acls' MEDIUM)" > "$WORK/info.json"
+  TRIVY_JSON="$WORK/info.json" run bash "$SCAN" --path "$WORK/solo-md"
+  [ "$status" -eq 0 ]
+  [ "$(jget "$(report)" 'd["status"]')" = "PASS" ]
+  [[ "$output" == *"PASS — sin hallazgos"* ]]
+  [[ "$output" != *"NO_IAC — no se detectó IaC"* ]]
+}
+
+@test "g8: el veredicto NO_IAC solo aparece sin --image; con imagen limpia el veredicto final es PASS" {
+  mkdir -p "$WORK/solo-md"
+  printf 'hola\n' > "$WORK/solo-md/README.md"
+  printf '{"Results":[]}' > "$WORK/clean.json"
+  TRIVY_JSON="$WORK/clean.json" run bash "$SCAN" --path "$WORK/solo-md"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"NO_IAC — no se detectó IaC en $WORK/solo-md"* ]]
+  TRIVY_JSON="$WORK/clean.json" run bash "$SCAN" --path "$WORK/solo-md" --image app:1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PASS — sin hallazgos"* ]]
+  [[ "$output" != *"NO_IAC — no se detectó IaC"* ]]
+}
+
+# ── SE-376 S03 g8 (2a tanda): supervivientes de la mutación ──────────────────────────────────
+
+@test "g8: el texto del escaneo ordena CRITICAL, HIGH, MEDIUM, LOW por gravedad, no por orden de trivy" {
+  run bash "$SCAN" --path "$INFRA"
+  [ "$status" -eq 1 ]
+  local sev
+  sev="$(printf '%s\n' "$output" | grep -oE '^ *\[(BLOQUEA|INFO)\] +[A-Z]+' | awk '{print $NF}' | tr '\n' ' ')"
+  [ "$sev" = "CRITICAL HIGH HIGH MEDIUM LOW " ] || { echo "orden: $sev"; return 1; }
+}
+
+@test "g8: summary.informative cuenta MEDIUM y LOW no suprimidos, no los bloqueantes" {
+  run bash "$SCAN" --path "$INFRA"
+  [ "$status" -eq 1 ]
+  [ "$(jget "$(report)" 'd["summary"]["informative"]')" = "2" ]
+  [ "$(jget "$(report)" 'd["summary"]["blocking"]')" = "3" ]
+  [[ "$output" == *"Bloqueantes: 3"*"Informativos: 2"* ]]
+}
+
+@test "g8: la línea 'Resultado config' dice FAIL con hallazgos y PASS sin ellos, nunca NO_IAC" {
+  run bash "$SCAN" --path "$INFRA"
+  [[ "$output" == *"Resultado config: FAIL"* ]]
+  [[ "$output" != *"NO_IAC"* ]]
+  printf '{"Results":[]}' > "$WORK/clean.json"
+  TRIVY_JSON="$WORK/clean.json" run bash "$SCAN" --path "$INFRA"
+  [[ "$output" == *"Resultado config: PASS"* ]]
+  [[ "$output" != *"NO_IAC"* ]]
+}
+
+@test "g8: el report final conserva los caracteres no ASCII del título (UTF-8, no \\u escapes)" {
+  printf '{"Results":[{"Target":"main.tf","Misconfigurations":[%s]}]}' \
+    "$(mis AVD-X-1 AVD-X-1 'Política pública ñandú' HIGH)" > "$WORK/utf.json"
+  TRIVY_JSON="$WORK/utf.json" run bash "$SCAN" --path "$INFRA"
+  [ "$status" -eq 1 ]
+  grep -q 'Política pública ñandú' "$(report)"
+  ! grep -q '\\u00' "$(report)"
+}
+
+@test "g8: trivy que escribe JSON limpio pero sale con código distinto de 0 no se da por PASS" {
+  printf '{"Results":[]}' > "$WORK/clean.json"
+  TRIVY_JSON="$WORK/clean.json" TRIVY_EXIT=3 run bash "$SCAN" --path "$INFRA"
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"Resultado config: PASS"* ]]
 }
