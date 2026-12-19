@@ -281,6 +281,8 @@ def process_agents(dry_run=False):
         agent_name = agent_file.stem
 
         try:
+            if agent_file.is_symlink() or not agent_file.resolve().is_relative_to(agents_dir.resolve()):
+                raise ValueError("refusing symlink or path outside agents directory")
             with open(agent_file, 'r', encoding='utf-8') as f:
                 content = f.read()
 
