@@ -80,7 +80,9 @@ stamp_run() {
      OLLAMA_URL=http://127.0.0.1:1 bash "$INIT" </dev/null >/dev/null 2>&1) || true
   # main valida el nombre con lista blanca ([A-Za-z0-9._-]+): un nido con metacaracteres ni se
   # exporta ni llega al fichero de entorno (más estricto que escaparlo con %q).
-  ! grep -q 'touch pwn' "$TMP/env"
+  grep -q 'PM_WORKSPACE_ROOT' "$TMP/env"   # el hook llegó a escribir el entorno
+  run grep -q 'touch pwn' "$TMP/env"; [ "$status" -ne 0 ]
+  run grep -q '^export SAVIA_NIDO=' "$TMP/env"; [ "$status" -ne 0 ]
   (cd "$TMP" && bash -c "source '$TMP/env'" >/dev/null 2>&1) || true
   [ ! -e "$TMP/pwn" ]
 }
