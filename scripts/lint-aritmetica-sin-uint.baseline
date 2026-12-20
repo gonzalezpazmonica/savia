@@ -60,7 +60,6 @@ scripts/agent-size-remediation-plan.sh	BUDGET	offenders_json+="{\"file\":\"$rel\
 scripts/agent-size-remediation-plan.sh	BUDGET	over=$((size - BUDGET))
 scripts/agent-wait-idle.sh	TIMEOUT	if [[ $ELAPSED -ge $TIMEOUT ]]; then
 scripts/agent-wait-idle.sh	IDLE_THRESHOLD	if [[ $IDLE_DURATION -ge $IDLE_THRESHOLD ]]; then
-scripts/agents-catalog-sync.sh	catalog_rows	[[ "$catalog_rows" -gt 0 ]] && catalog_rows=$((catalog_rows - 1))
 scripts/always-on/detectors/memory-consolidation.sh	THRESHOLD	if [[ "$TOTAL" -ge "$THRESHOLD" ]] || [[ "$DAYS_SINCE" -ge 7 ]]; then
 scripts/always-on/detectors/memory-consolidation.sh	TOTAL	if [[ "$TOTAL" -ge "$THRESHOLD" ]] || [[ "$DAYS_SINCE" -ge 7 ]]; then
 scripts/always-on/detectors/memory-consolidation.sh	TOTAL	if [[ -z "$TOTAL" ]] || [[ "$TOTAL" -eq 0 ]]; then
@@ -68,7 +67,6 @@ scripts/architectural-vocabulary-audit.sh	VIOLATIONS	if [ "$VIOLATIONS" -gt 0 ];
 scripts/audit-all-bats.sh	MIN_SCORE	if [[ "$score" -lt "$MIN_SCORE" ]]; then
 scripts/audit-all-bats.sh	MAX_PARALLEL	while [[ $(jobs -rp | wc -l) -ge $MAX_PARALLEL ]]; do
 scripts/audit-receipts.sh	seq	seq=$((seq + 1))
-scripts/backlog-pbi-crud.sh	counter	counter=$((counter + 1))
 scripts/baseline-tighten.sh	PREVIOUS	elif [[ "$CURRENT" -lt "$PREVIOUS" ]]; then
 scripts/baseline-tighten.sh	PREVIOUS	if [[ "$CURRENT" -gt "$PREVIOUS" ]]; then
 scripts/blast-radius.sh	max_depth	[[ "$cdepth" -gt "$max_depth" ]] && continue
@@ -80,7 +78,6 @@ scripts/blast-radius.sh	d	if [[ "$d" -eq 1 ]]; then echo "HIGH"
 scripts/blast-radius.sh	d	if [[ "$d" -eq 1 ]]; then echo 10
 scripts/blast-radius.sh	s	if [[ "$s" -le 20 ]]; then echo "LOW"
 scripts/changelog-consolidate.sh	first_header	sed -n "1,$((first_header-1))p" "$CHANGELOG"
-scripts/check-daemon-auth.sh	STALE_THRESHOLD_SECONDS	if [ "$age_minutes" != "null" ] && [ "$age_minutes" -gt $(( STALE_THRESHOLD_SECONDS / 60 )) ]; then
 scripts/ci-bats-deps.sh	bats_latest	if [[ "${bats_latest%.*}" -gt "${deps_latest%.*}" ]]; then
 scripts/ci-extended-checks.sh	compliance	if [[ "$compliance" -ge "$floor" ]]; then
 scripts/ci-extended-checks.sh	baseline_count	if [[ "$current_count" -le "$baseline_count" ]]; then
@@ -186,8 +183,6 @@ scripts/enterprise/governance-audit-trail.sh	1	[[ "$(tr -d '\000' < "$1" | wc -c
 scripts/enterprise/governance-audit-trail.sh	1	need_val() { [[ "$1" -ge 2 ]] || usage_err "$2 requires a value"; }
 scripts/enterprise/project-valuation.sh	1	elif (( $(echo "$strategic_value >= 4" | awk '{print ($1 >= 4)}') )); then
 scripts/enterprise/project-valuation.sh	1	if (( $(echo "$strategic_value >= 7" | awk '{print ($1 >= 7)}') )); then
-scripts/enterprise/rbac-check.sh	exit_code	**{'allowed': $([[ $exit_code -eq 0 ]] && echo 'True' || echo 'False')})
-scripts/enterprise/rbac-check.sh	exit_code	d['allowed'] = $([[ $exit_code -eq 0 ]] && echo 'True' || echo 'False')
 scripts/estimate-calibrate.sh	COUNT	elif [[ "$COUNT" -gt 0 ]]; then
 scripts/estimate-calibrate.sh	COUNT	if [[ "$COUNT" -ge "$MIN_SAMPLES" ]]; then
 scripts/estimate-calibrate.sh	MIN_SAMPLES	if [[ "$COUNT" -ge "$MIN_SAMPLES" ]]; then
@@ -207,7 +202,6 @@ scripts/executive-audit.sh	SEC_FINDINGS	SEC_CONTRIB=0; [ "$SEC_FINDINGS" -eq 0 ]
 scripts/executive-audit.sh	1	pct() { [ "$2" -eq 0 ] && echo 0 || echo $(( ($1 * 100) / $2 )); }
 scripts/executive-audit.sh	2	pct() { [ "$2" -eq 0 ] && echo 0 || echo $(( ($1 * 100) / $2 )); }
 scripts/exit-drill-execute.sh	t0	local duration=$((t1 - t0))
-scripts/fix-survival-check.sh	1	since_date() { date -u -d "$1 days ago" +"%Y-%m-%d" 2>/dev/null || python3 -c "from datetime import date, timedelta; print((date.today()-timedelta(days=$1)).isoformat())"; }
 scripts/focal-status.sh	switches	elif [[ $switches -le 6 ]]; then
 scripts/focal-status.sh	switches	if [[ $switches -le 3 ]]; then
 scripts/focal-status.sh	n	if [[ ${#s} -gt $n ]]; then
@@ -343,8 +337,6 @@ scripts/sagi-e2e.sh	steps_done	if (( steps_done >= 2 )); then quality=$(( qualit
 scripts/sagi-e2e.sh	steps_done	if (( steps_done >= 3 )); then quality=$(( quality + 20 )); fi # VALIDAR
 scripts/sagi-e2e.sh	steps_done	if (( steps_done >= 4 )); then quality=$(( quality + 20 )); fi # PERSISTIR
 scripts/sagi-e2e.sh	steps_done	if (( steps_done >= 5 )); then quality=$(( quality + 30 )); fi # MEDIR
-scripts/savia-flow-ops.sh	num	[ -n "$num" ] && [ "$num" -gt "$max_id" ] 2>/dev/null && max_id="$num"
-scripts/savia-flow-ops.sh	max_id	local next_id=$((max_id + 1))
 scripts/savia-flow-timesheet.sh	2	if (!(($2) in sum)) order[++n] = $2
 scripts/savia-flow-timesheet.sh	from	local y=$((10#${from:0:4})) m=$((10#${from:5:2})) ym all=""
 scripts/savia-hub-sync.sh	BR	[ "$(g rev-list --count "HEAD..origin/$BR")" -eq 0 ] || die 7 "El remote tiene cambios nuevos: ejecuta pull antes de push"
