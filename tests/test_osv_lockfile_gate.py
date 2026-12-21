@@ -576,5 +576,5 @@ def test_orjson_excepcion_versionada_acotada_a_sonora():
     by_id = {e["id"]: e for e in entries}
     for gid in ("GHSA-8w9h-qcf8-jg86", "GHSA-xx49-6mph-j9xm", "GHSA-x24x-6cph-g679"):
         assert by_id[gid]["lockfiles"] == ["projects/savia-sonora/app/uv.lock"]
-        assert by_id[gid]["caduca"] == osv.date(2026, 12, 18)
+        assert by_id[gid]["caduca"] == osv.date(2026, 12, 25)  # prórroga de la #1826
         assert "operadora" in by_id[gid]["motivo"] and "pickledb" in by_id[gid]["motivo"]
