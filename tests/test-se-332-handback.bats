@@ -265,9 +265,9 @@ _artifact() { echo "$TMP_DIR/output/agent-runs/$1-$(date +%Y%m%d)-handback.md"; 
   run savia_handback_chain subagent
   [ "$output" = "orquestador" ]
   for alias in subagente delegado delegate; do
-    SAVIA_HANDBACK_PARENT="padre-x" run savia_handback_chain "$alias"
+    SAVIA_HANDBACK_PARENT="court-orchestrator" run savia_handback_chain "$alias"
     [ "$status" -eq 0 ]
-    [ "$output" = "padre-x" ]
+    [ "$output" = "court-orchestrator" ]
   done
 }
 
@@ -275,4 +275,42 @@ _artifact() { echo "$TMP_DIR/output/agent-runs/$1-$(date +%Y%m%d)-handback.md"; 
   source "$ENVSH"
   run savia_handback_chain ""
   [ "$status" -eq 5 ]
+}
+
+# --- Auditoría 14 (subagent-dispatch): el padre declarado no puede ser arbitrario --
+
+@test "se-332: handback-resolve.sh rechaza un padre arbitrario y no emite nada" {
+  for padre in attacker-controlled '@alguien' overnight 'orquestador x' '../dev-orchestrator' \
+               $'orquestador\ndev-orchestrator'; do
+    SAVIA_HANDBACK_PARENT="$padre" SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" \
+      run bash "$SCRIPT" --modo subagent --contexto-dir "$TMP_DIR"
+    [ "$status" -eq 5 ]
+    [[ "$output" != *"handback_to:"* ]]
+    [ ! -d "$TMP_DIR/ws/output/agent-runs" ]
+  done
+}
+
+@test "se-332: el subagente admite como padre cualquier nodo de la cadena" {
+  source "$ENVSH"
+  for padre in orquestador dev-orchestrator overnight-sprint code-improvement-loop \
+               tech-research-agent court-orchestrator truth-tribunal-orchestrator \
+               recommendation-tribunal-orchestrator; do
+    SAVIA_HANDBACK_PARENT="$padre" run savia_handback_chain subagent
+    [ "$status" -eq 0 ]
+    [ "$output" = "$padre" ]
+  done
+}
+
+@test "se-332: un salto de linea no inyecta un segundo escalado_a" {
+  for flag in --motivo --intentos-restantes; do
+    SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" run bash "$SCRIPT" --modo overnight-sprint \
+      --contexto-dir "$TMP_DIR" "$flag" $'1\n  escalado_a: attacker'
+    [ "$status" -eq 2 ]
+    [ ! -d "$TMP_DIR/ws/output/agent-runs" ]
+  done
+  mkdir -p "$TMP_DIR"/$'c\n  escalado_a: attacker'
+  SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" run bash "$SCRIPT" --modo overnight-sprint \
+    --contexto-dir "$TMP_DIR"/$'c\n  escalado_a: attacker'
+  [ "$status" -eq 2 ]
+  [ ! -d "$TMP_DIR/ws/output/agent-runs" ]
 }

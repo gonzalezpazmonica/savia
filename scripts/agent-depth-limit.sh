@@ -50,6 +50,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# A non-decimal limit makes every [[ -gt ]] below error out and report PASS.
+# shellcheck source=scripts/lib/uint.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/uint.sh"
+require_uint "--max-depth" "$MAX_DEPTH"
+
 mkdir -p "$OUTPUT_DIR"
 
 # ── Phase 1: Parse agent permission.task.allowlist declarations ────────────

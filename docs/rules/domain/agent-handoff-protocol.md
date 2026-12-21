@@ -89,7 +89,7 @@ handback:
 | `intentos_restantes` | int | no | Reintentos de modelo restantes |
 | `timestamp` | string | sí | ISO-8601 de la escalación |
 
-**Reglas**: (1) `escalado_a` lo resuelve `handback-resolve.sh` — no a mano; (2) `contexto_ref`
+**Reglas**: (1) `escalado_a` lo resuelve `handback-resolve.sh` — no a mano; en subagentes, `SAVIA_HANDBACK_PARENT` solo admite `orquestador`, `dev-orchestrator` o un modo/orquestador de la cadena (otro valor: exit 5); (2) `contexto_ref`
 son paths relativos al `REPO_ROOT` sin `./`; el orquestador reanuda leyendo esos artifacts;
 (3) a diferencia de `handoff:` `completed`, el `handback` **no activa** al destino — requiere
 resolución humana explícita y registra `handback_to` en el audit trail.

@@ -43,6 +43,16 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/savia-env.sh
 source "$SCRIPT_DIR/savia-env.sh"
+# shellcheck source=scripts/lib/uint.sh
+source "$SCRIPT_DIR/lib/uint.sh"
+
+# Values are written line by line into the YAML artifact: a newline would forge
+# fields such as a second escalado_a.
+if [[ "$MOTIVO$CONTEXTO_DIR" == *[[:cntrl:]]* ]]; then
+  echo "ERROR: --motivo y --contexto-dir no admiten caracteres de control" >&2
+  exit 2
+fi
+[[ -z "$INTENTOS" ]] || require_uint "--intentos-restantes" "$INTENTOS"
 
 # ── 1. Resolve immediate parent (authority chain, not re-derived by hand) ────
 PADRE="$(savia_handback_chain "$MODO")"
