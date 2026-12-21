@@ -18,6 +18,20 @@ case "$*" in
 esac
 EOF
   chmod +x "$T/bin/gh"; export GH="$T/bin/gh" FAKE_REQUIRED="$T/required"
+  # La CLI solo acepta --ahora a ±300 s del reloj local. Con fechas fijas, este python3 sustituye el reloj
+  # en proceso (RELOJ_BATS), como RELOJ_FIJO_MP en tests/python/test_merge_sprint_policy.py. Solo en el test.
+  export PYTHON_REAL="$(command -v python3)"
+  cat > "$T/bin/python3" <<'EOF'
+#!/usr/bin/env bash
+if [[ -n "${RELOJ_BATS:-}" && "${1:-}" == */merge-sprint-policy.py ]]; then
+  exec "$PYTHON_REAL" -c 'import sys,importlib.util,datetime as dt
+sp=importlib.util.spec_from_file_location("mps",sys.argv[2]); m=importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+f=dt.datetime.fromisoformat(sys.argv[1].replace("Z","+00:00")); m.ar.reloj=lambda:f
+sys.exit(m.main(sys.argv[3:]))' "$RELOJ_BATS" "$@"
+fi
+exec "$PYTHON_REAL" "$@"
+EOF
+  chmod +x "$T/bin/python3"; export PATH="$T/bin:$PATH"
   printf 'CI\nCodeQL\n' > "$FAKE_REQUIRED"
   # Repo con origin/main: ejecutor, clasificador, f5, resolutor y un workflow sin filtro en push a main.
   git init -q --bare "$T/origin.git"
@@ -48,7 +62,7 @@ borrador() {
   echo "$T/b.json"
 }
 
-plan_at() { run bash "$SCRIPT" policy-plan --borrador "$1" --ahora "$2"; }
+plan_at() { RELOJ_BATS="$2" run bash "$SCRIPT" policy-plan --borrador "$1" --ahora "$2"; }
 
 sin_politica() { [ -z "$(ls -A "$MERGE_SPRINT_HOME/policy" 2>/dev/null)" ]; }
 
@@ -207,7 +221,7 @@ EOF
   id=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$output")
   echo "clave de prueba" > "$T/clave.asc"
   echo '{"genesis":"0000000000000000000000000000000000000000","autor":{"email":"x@x.invalid"},"clave_webflow":"'"$T"'/clave.asc","huella_webflow":"0000000000000000000000000000000000000000","tipos":["savia-politica"],"libro":"'"$T"'/libro","espejo":"'"$T"'/esp","repo_aprobaciones":"org/aprob"}' > "$T/cfg.json"
-  run bash "$SCRIPT" policy-request --politica "$f" --aprobacion "$T/cfg.json" --ahora 2026-11-10T22:00:00Z
+  RELOJ_BATS=2026-11-10T22:00:00Z run bash "$SCRIPT" policy-request --politica "$f" --aprobacion "$T/cfg.json" --ahora 2026-11-10T22:00:00Z
   [ "$status" -eq 0 ]
   [ -f "$MERGE_SPRINT_HOME/policy/$id.request.json" ]
   cp "$f" "$T/orig.json"
@@ -215,10 +229,19 @@ EOF
            'p["repos"][0]["include"].append("scripts/**")' 'p["repos"][0]["repo"]="org/otro"'; do
     python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); exec(sys.argv[2]); open(sys.argv[3],"w").write(json.dumps(p,sort_keys=True,separators=(",",":"))+"\n")' \
       "$T/orig.json" "$e" "$f"
-    run bash "$SCRIPT" policy-verify --politica "$f" --aprobacion "$T/cfg.json" --ahora 2026-11-10T23:00:00Z
+    RELOJ_BATS=2026-11-10T23:00:00Z run bash "$SCRIPT" policy-verify --politica "$f" --aprobacion "$T/cfg.json" --ahora 2026-11-10T23:00:00Z
     [ "$status" -eq 5 ] || { echo "campo $e: status $status $output"; return 1; }
     [[ "$output" == *ANOMALIA*digest* ]]
   done
+}
+
+@test "R2.7 --ahora a más de 300 s del reloj local → plan rechazado y sin política; a 300 s justos se acepta" {
+  RELOJ_BATS=2026-11-10T22:00:00Z run bash "$SCRIPT" policy-plan --borrador "$T/base.json" --ahora 2026-11-10T21:54:59Z
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--ahora se aparta más de 300 s"* ]]
+  sin_politica
+  RELOJ_BATS=2026-11-10T22:00:00Z run bash "$SCRIPT" policy-plan --borrador "$T/base.json" --ahora 2026-11-10T21:55:00Z
+  [ "$status" -eq 0 ]
 }
 
 @test "AC-8 no existe subcomando para ampliar la política" {
@@ -261,7 +284,7 @@ EOF
   plan_at "$T/base.json" 2026-11-10T22:00:00Z
   f=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["politica"])' "$output")
   echo '{}' > "$T/cfg.json"
-  run bash "$SCRIPT" policy-verify --politica "$f" --aprobacion "$T/cfg.json" --ahora 2026-11-10T23:00:00Z
+  RELOJ_BATS=2026-11-10T23:00:00Z run bash "$SCRIPT" policy-verify --politica "$f" --aprobacion "$T/cfg.json" --ahora 2026-11-10T23:00:00Z
   [ "$status" -eq 3 ]
   [[ "$output" == *SIN_GRANT* ]]
 }
@@ -298,7 +321,7 @@ EOF
   f=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["politica"])' "$output")
   python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); p["tiers"]=[1,3]; open(sys.argv[1],"w").write(json.dumps(p))' "$f"
   echo '{}' > "$T/cfg.json"
-  run bash "$SCRIPT" policy-request --politica "$f" --aprobacion "$T/cfg.json" --ahora 2026-11-10T22:00:00Z
+  RELOJ_BATS=2026-11-10T22:00:00Z run bash "$SCRIPT" policy-request --politica "$f" --aprobacion "$T/cfg.json" --ahora 2026-11-10T22:00:00Z
   [ "$status" -eq 2 ]
   [ -z "$(ls "$MERGE_SPRINT_HOME/policy/"*.request.json 2>/dev/null)" ]
 }
