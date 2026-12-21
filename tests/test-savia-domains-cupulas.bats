@@ -306,3 +306,13 @@ assert_rechazado_sin_indices() {
   run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
   assert_rechazado_sin_indices
 }
+
+# ── CodeQL py/clear-text-logging-sensitive-data (alerta #141 de la PR #1819) ──
+
+@test "L23: el rechazo no vuelca en el log el valor declarado por el catálogo" {
+  mk_catalog 'confidentiality: valor-opaco-9b31'
+  run python3 "$GEN" --catalog "$TMPD/cat.md" --vault "$TMPD/vault"
+  assert_rechazado_sin_indices
+  [[ "$output" == *"no acredita confidentiality: N1"* ]]
+  [[ "$output" != *"valor-opaco-9b31"* ]]
+}

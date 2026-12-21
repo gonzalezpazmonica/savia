@@ -152,10 +152,10 @@ def main():
 
     # Fail-closed: las cúpulas generadas se etiquetan N1; solo se generan desde un
     # catálogo que declare confidentiality: N1.
-    level = catalog_confidentiality(args.catalog)
-    if level != "N1":
-        print(f"ERROR: el catálogo {args.catalog} no acredita confidentiality: N1 "
-              f"(declara: {level or 'nada'}); no se generan cúpulas N1", file=sys.stderr)
+    # El valor declarado es contenido del fichero: no se vuelca en el log.
+    if catalog_confidentiality(args.catalog) != "N1":
+        print(f"ERROR: el catálogo {args.catalog} no acredita confidentiality: N1; "
+              "no se generan cúpulas N1", file=sys.stderr)
         sys.exit(2)
 
     missing = []
