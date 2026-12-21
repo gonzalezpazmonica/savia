@@ -26,6 +26,17 @@ Este campo cumple dos funciones:
    agentes compartidos en su audience. Ese par es evidencia de conexion
    no obvia que alimenta el knowledge graph.
 
+## Que se aplica y que no
+
+- Claude Code: `subagent-audience-filter.sh` deniega (exit 2) `Read`, y `Grep`
+  con contenido, hechos por un subagente sobre un fichero cuya `audience` no le
+  incluye. Lee el frontmatter; no depende del grafo. Exige el registro sincrono
+  con matcher `Read|Grep` en `.claude/settings.json`; sin el, no bloquea nada.
+- La lista de `output/audience-filter.jsonl` al crear el subagente es telemetria.
+- No cubierto: lectura por `Bash`, herramientas MCP, contenido que el hilo
+  principal copie en el prompt, ni OpenCode. No guardar secretos confiando solo
+  en `audience`.
+
 ## Formato
 
 Tres variantes validas:

@@ -279,6 +279,76 @@ EOF
   [ "$count" -eq 2 ]
 }
 
+# === Enforcement en lectura (subagente) — auditoria 14, P1 ===
+
+_restricted() {
+  mkdir -p "$WS/docs"
+  printf -- '---\naudience: %s\n---\nSECRETO\n' "$2" > "$WS/docs/$1"
+}
+
+# _call <agent_type|""> <tool> <tool_input json>
+_call() {
+  local agent=""
+  [ -n "$1" ] && agent="\"agent_id\":\"a1\",\"agent_type\":\"$1\","
+  printf '{%s"cwd":"%s","tool_name":"%s","tool_input":%s}' "$agent" "$WS" "$2" "$3" | bash "$FILTER"
+}
+
+@test "enforce: subagente NO puede leer humans-only (sin grafo)" {
+  _restricted private.md humans-only
+  [ ! -e "$WS/output/context-audience-graph.json" ]
+  run _call architect Read "{\"file_path\":\"$WS/docs/private.md\"}"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"audience"* ]]
+  [[ "$output" != *"SECRETO"* ]]
+}
+
+@test "enforce: audience de otro agente deniega, ruta relativa y symlink incluidos" {
+  _restricted owasp.md "[code-reviewer]"
+  ln -s owasp.md "$WS/docs/alias.md"
+  run _call architect Read '{"file_path":"docs/owasp.md"}'
+  [ "$status" -eq 2 ]
+  run _call architect Read '{"file_path":"docs/alias.md"}'
+  [ "$status" -eq 2 ]
+}
+
+@test "enforce: lista multilinea restringida deniega" {
+  mkdir -p "$WS/docs"
+  printf -- '---\naudience:\n  - code-reviewer\n---\nx\n' > "$WS/docs/m.md"
+  run _call architect Read '{"file_path":"docs/m.md"}'
+  [ "$status" -eq 2 ]
+}
+
+@test "enforce: agente listado, all-agents y sin audience pueden leer" {
+  _restricted owasp.md "[code-reviewer, architect]"
+  _restricted all.md all-agents
+  echo "libre" > "$WS/docs/free.md"
+  for f in owasp.md all.md free.md no-existe.md; do
+    run _call architect Read "{\"file_path\":\"docs/$f\"}"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "enforce: el hilo principal (sin agent_type) lee humans-only" {
+  _restricted private.md humans-only
+  run _call "" Read '{"file_path":"docs/private.md"}'
+  [ "$status" -eq 0 ]
+}
+
+@test "enforce: Grep con contenido sobre fichero o directorio restringido se deniega" {
+  _restricted private.md humans-only
+  run _call architect Grep '{"pattern":"S","path":"docs/private.md","output_mode":"content"}'
+  [ "$status" -eq 2 ]
+  run _call architect Grep '{"pattern":"S","output_mode":"content"}'
+  [ "$status" -eq 2 ]
+  run _call architect Grep '{"pattern":"S","path":"docs"}'
+  [ "$status" -eq 0 ]
+}
+
+@test "enforce: entrada ilegible de un subagente falla cerrada" {
+  run bash -c "printf '{\"agent_type\":\"architect\",\"tool_name\":\"Read\",' | bash '$FILTER'"
+  [ "$status" -eq 2 ]
+}
+
 # === KG integration ===
 
 @test "kg: import-audience requiere --tsv" {

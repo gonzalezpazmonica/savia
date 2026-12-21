@@ -17,9 +17,15 @@ set -uo pipefail
 # - Sin audience (default implicito = all-agents) → candidato.
 # - Subagente desconocido → solo "all-agents" (deny by default).
 #
-# El hook PASSTHROUGH del input JSON. El filtro se publica como side-effect en
-# output/audience-filter.jsonl con la lista filtrada. Otros componentes pueden
-# consumir esa lista. NO bloquea ni modifica la invocacion del Task tool.
+# Dos modos, segun la llamada:
+# - Read/Grep hechos DENTRO de un subagente (el input trae agent_type): ENFORCEMENT.
+#   Se lee el frontmatter del fichero (no depende del grafo) y se deniega con exit 2
+#   si el subagente no esta en audience. Si no se puede evaluar, deniega.
+#   Requiere registro sincrono con matcher "Read|Grep" (un hook async no bloquea).
+# - Task/Agent: PASSTHROUGH + lista filtrada en output/audience-filter.jsonl
+#   (telemetria; no bloquea).
+#
+# Limite: Bash (cat, grep) y el port de OpenCode no quedan cubiertos.
 
 # Resolucion de paths
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -50,6 +56,64 @@ passthrough() {
 }
 
 [[ -z "$INPUT" ]] && exit 0
+
+# Enforcement: solo llamadas de subagente. El hilo principal no paga el coste.
+if [[ "$INPUT" == *'"agent_type"'* ]]; then
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "BLOQUEADO [subagent-audience]: sin python3 no se puede validar audience" >&2
+    exit 2
+  fi
+  printf '%s' "$INPUT" | python3 -c '
+import json, os, re, sys
+
+def deny(msg):
+    print("BLOQUEADO [subagent-audience]: " + msg, file=sys.stderr)
+    sys.exit(2)
+
+def restricted(path, agent):
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as fh:
+            head = fh.read(65536)
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+        return False
+    m = re.match(r"---[ \t]*\n(.*?)\n---[ \t]*(\n|$)", head, re.S)
+    if not m:
+        return False
+    a = re.search(r"^audience:[ \t]*(.*(?:\n(?:[ \t]+.*|-.*|))*)", m.group(1), re.M)
+    if not a:
+        return False
+    names = set(re.findall(r"[A-Za-z0-9_:.-]+", re.sub(r"(^|\s)#.*", "", a.group(1)))) - {"-"}
+    return "humans-only" in names or not names & {"all-agents", agent}
+
+try:
+    data = json.load(sys.stdin)
+    agent = data.get("agent_type")
+    tool = data.get("tool_name")
+    if not agent or tool not in ("Read", "Grep"):
+        sys.exit(0)
+    args = data["tool_input"]
+    cwd = data.get("cwd") or os.getcwd()
+    raw = args["file_path"] if tool == "Read" else args.get("path") or cwd
+    target = os.path.realpath(os.path.join(cwd, os.path.expanduser(raw)))
+    hits = []
+    if not os.path.isdir(target):
+        if restricted(target, agent):
+            hits = [raw]
+    elif tool == "Grep" and args.get("output_mode") == "content":
+        for root, dirs, files in os.walk(target):
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "target")]
+            hits = [os.path.join(root, f) for f in files
+                    if f.endswith(".md") and restricted(os.path.join(root, f), agent)]
+            if hits:
+                break
+    if hits:
+        deny("audience de " + hits[0] + " no incluye al subagente " + str(agent))
+except Exception as exc:
+    deny("no se pudo validar audience (" + type(exc).__name__ + ")")
+'
+  rc=$?
+  [[ $rc -eq 0 ]] || exit 2
+fi
 
 # Necesitamos jq y python3
 if ! command -v jq >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
