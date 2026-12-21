@@ -13,6 +13,12 @@ private_refs() {
     "$@"
 }
 
+# Artefactos públicos de las tres specs bajo la raíz $1.
+scan_artifacts() {
+  private_refs "$1"/docs/propuestas/SE-56[345]-*.md "$1"/docs/propuestas/LOG.d/SE-56[345]-*.md \
+    "$1"/docs/propuestas/planning.d/SE-56[345].json "$1"/CHANGELOG.d/*specs-se563-se565*.md
+}
+
 @test "specs SE-563/564/565 sin referencia a copia de diseño privada" {
   run grep -n -i -E "copia (de diseño )?privada" docs/propuestas/SE-563-*.md docs/propuestas/SE-564-*.md docs/propuestas/SE-565-*.md
   [ "$status" -eq 1 ]
@@ -59,7 +65,26 @@ private_refs() {
 }
 
 @test "artefactos de SE-563/564/565 sin referencias privadas" {
-  run private_refs docs/propuestas/SE-56[345]-*.md docs/propuestas/LOG.d/SE-56[345]-*.md \
-    docs/propuestas/planning.d/SE-56[345].json CHANGELOG.d/*specs-se563-se565*.md
+  run scan_artifacts .
   [ "$status" -eq 1 ]
+}
+
+# Copia de los artefactos sin fragmentos, como queda tras changelog-consolidate.
+consolidated_tree() {
+  local root="$BATS_TEST_TMPDIR/tree"
+  mkdir -p "$root/docs/propuestas/LOG.d" "$root/docs/propuestas/planning.d" "$root/CHANGELOG.d"
+  cp docs/propuestas/SE-56[345]-*.md "$root/docs/propuestas/"
+  cp docs/propuestas/LOG.d/SE-56[345]-*.md "$root/docs/propuestas/LOG.d/"
+  cp docs/propuestas/planning.d/SE-56[345].json "$root/docs/propuestas/planning.d/"
+  echo "$root"
+}
+
+@test "la comprobación sigue en verde tras consolidar el CHANGELOG" {
+  run scan_artifacts "$(consolidated_tree)"
+  [ "$status" -eq 1 ]
+}
+
+@test "sin las specs la comprobación da error, no verde" {
+  run scan_artifacts "$BATS_TEST_TMPDIR/vacio"
+  [ "$status" -eq 2 ]
 }
