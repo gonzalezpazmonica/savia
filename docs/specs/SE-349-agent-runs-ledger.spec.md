@@ -112,6 +112,9 @@ toma si hay `SAVIA_RUN_ID` y espera como mucho 5 s antes de rendirse con exit 0.
 
 ### Enmienda 2026-12-21: la columna solo afirma que la revisión está aprobada
 
+Motivo de la versión: dato nuevo (un run con CI pendiente y posibilidad de integración
+desconocida salía como listo para fusionar).
+
 La columna de `approved` miraba únicamente `pr.review` y su nombre anterior daba a
 entender que la PR estaba lista: admitía CI pendiente o desconocida y posibilidad de
 integración desconocida. Pasa a llamarse REVIEW APPROVED. El estado derivado
