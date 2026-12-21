@@ -61,7 +61,7 @@ Reutilizar los contratos, preflight y ejecución existentes; no crear otro motor
 
 ### Configuration
 
-Perfil local gitignored por operador, sin cuentas ni rutas personales incorporadas al repo: proveedores habilitados, clasificación, modelos, límites, zona horaria, concurrencia y rondas. Todo desactivado por defecto; adaptadores se detectan sin instalar dependencias automáticamente. Clasificación obligatoria: N3 y N4 nunca salen a proveedor cloud; desconocida o inválida bloquea. La clasificación se comprueba antes de cada llamada, incluidos checker y reintentos. Dos perfiles independientes no comparten estado, credenciales ni cuota.
+Perfil local gitignored por operador, sin cuentas ni rutas personales incorporadas al repo: proveedores habilitados, clasificación, modelos, límites, zona horaria, concurrencia y rondas. Todo desactivado por defecto; adaptadores se detectan sin instalar dependencias automáticamente. Clasificación obligatoria, con lista cerrada de niveles que pueden salir a un proveedor cloud: N1, sin condición; N2, solo con autorización expresa de la persona operadora para ese trabajo y proveedor, registrada en un recibo local ligado al identificador del trabajo, al proveedor y al digest del contenido enviado; sin recibo válido bloquea. N3, N4, N4b y clasificación ausente, desconocida o inválida bloquean siempre: ni configuración ni autorización los habilitan (niveles en `docs/rules/domain/context-placement-confirmation.md`). Contenido de varios niveles toma el más restrictivo. La clasificación y el recibo se comprueban antes de cada llamada, incluidos checker y reintentos. Dos perfiles independientes no comparten estado, credenciales ni cuota.
 
 ## Acceptance criteria
 
@@ -69,7 +69,7 @@ Perfil local gitignored por operador, sin cuentas ni rutas personales incorporad
 2. Fase 2: pruebas de contrato y stream con CLI simulado aceptan init y result válidos; modelo distinto, result duplicado, esquema inválido, créditos habilitados o confinamiento ausente bloquean antes de aceptar resultado. Prueba de confinamiento verifica denegación de escritura fuera del caso y HOME temporal, incluida caída del sandbox propio.
 3. Fase 3: pruebas concurrentes muestran reservas atómicas, reencolado por cuota y ausencia de doble cobro al repetir recibo; coste desconocido bloquea y nunca activa facturación. Probar exactamente el límite y una unidad por encima.
 4. Fase 4: pruebas reinician el supervisor y cierran la sesión gráfica, comprueban persistencia, orden y registro; backend ausente bloquea y dos trabajadores no superan el límite. Un intento de efecto incierto no se relanza automáticamente.
-5. En cada fase, pruebas multioperador verifican separación; N3, N4 y clasificación desconocida nunca llegan a un proveedor cloud. La suite relevante y las regresiones de contratos existentes pasan.
+5. En cada fase, pruebas multioperador verifican separación; N1 se despacha; N2 sin recibo, o con recibo de otro trabajo, proveedor o contenido, bloquea, y con recibo válido se despacha; N3, N4, N4b y clasificación ausente o desconocida nunca llegan a un proveedor cloud, tampoco presentando un recibo. La suite relevante y las regresiones de contratos existentes pasan.
 
 ## Out of scope
 
