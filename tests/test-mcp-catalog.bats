@@ -104,10 +104,10 @@ EOF
   [[ "$output" == *"hardcoded secret"* ]]
 }
 
-@test "AC-02 (edge): empty templates directory exits 0 with no failures" {
+@test "AC-02 (edge): empty templates directory fails: zero templates audited is not a pass" {
   run bash scripts/audit-mcp-templates.sh "$TMPDIR_TEST"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"0 fail"* ]]
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no templates"* ]]
 }
 
 @test "AC-02 (edge): nonexistent directory exits non-zero" {

@@ -2,7 +2,8 @@
 # savia-hub-sync.sh — status / push / pull / flight de SaviaHub (skill savia-hub-sync)
 # Uso: bash scripts/savia-hub-sync.sh {status | push [--yes] [--force] | pull [--force] | flight on|off}
 # Exit: 0 ok · 1 uso · 2 hub no inicializado · 3 sin remote · 4 modo vuelo activo
-#       5 remote inalcanzable · 6 fichero local rastreado (fuga) · 7 remote por delante · 8 conflicto
+#       5 remote inalcanzable · 6 fichero local o ignorado rastreado (fuga) · 7 remote por delante · 8 conflicto
+#       9 posible secreto en el contenido a subir (control fail-closed, también en la vista previa)
 set -uo pipefail
 
 HUB="${SAVIA_HUB_PATH:-$HOME/.savia-hub}"
@@ -38,6 +39,24 @@ guard_local_only() {  # antes de stagear: exclusión asegurada (también en hubs
     [ ! -e "$HUB/$f" ] || g check-ignore -q -- "$f" || die 6 "$f no queda ignorado (¿regla ! en .gitignore?): no se sube"
   done
 }
+# Patrones de secreto; control propio que falla cerrado (error de lectura o escaneo = bloqueo).
+SECRET_RX='(AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9]{32,}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY)|((password|passwd|pwd|secret|token|api[_-]?key|credential)s?[[:space:]]*[:=][[:space:]]*["'"'"']?[^[:space:]"'"'"']{6,})'
+guard_ignored_tracked() {  # rastreado o preparado a la fuerza pese a estar ignorado: no se sube
+  local bad; bad=$(g ls-files -ci --exclude-standard) || die 6 "no se pudo comprobar los ficheros ignorados"
+  [ -z "$bad" ] || die 6 "Ficheros ignorados pero rastreados/preparados a la fuerza: $(echo "$bad" | tr '\n' ' ')— git rm --cached"
+}
+scan_content() {  # scan_content "$files" <base>: ficheros a subir + commits sin subir (base..HEAD)
+  local f hits="" d
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ -f "$HUB/$f" ] || continue
+    grep -aEiq -e "$SECRET_RX" -- "$HUB/$f"
+    case $? in 0) hits="$hits $f" ;; 1) ;; *) die 9 "no se pudo escanear $f: push bloqueado" ;; esac
+  done <<< "$1"
+  d=$(g diff -U0 --no-color "$2" HEAD) || die 9 "no se pudo escanear los commits sin subir: push bloqueado"
+  printf '%s\n' "$d" | grep -aE '^\+[^+]' | grep -aEiq -e "$SECRET_RX"
+  case $? in 0) hits="$hits (commits sin subir)" ;; 1) ;; *) die 9 "escaneo de commits fallido: push bloqueado" ;; esac
+  [ -z "$hits" ] || die 9 "Posible secreto/credencial en:$hits. Nada subido. Retíralo (los secretos no van al SaviaHub)."
+}
 mark_synced() { set_cfg last_sync "\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\""; [ -f "$QUEUE" ] && : > "$QUEUE"; return 0; }
 
 g rev-parse --verify -q HEAD >/dev/null 2>&1 || die 2 "SaviaHub no inicializado en $HUB (bash scripts/savia-hub-init.sh)"
@@ -67,6 +86,7 @@ status)
 push)
   require_remote "$FORCE"
   guard_local_only
+  guard_ignored_tracked
   if remote_branch; then
     [ "$(g rev-list --count "HEAD..origin/$BR")" -eq 0 ] || die 7 "El remote tiene cambios nuevos: ejecuta pull antes de push"
     files=$( { g diff --name-only "origin/$BR..HEAD"; g status --porcelain --untracked-files=all | cut -c4-; } | sort -u)
@@ -74,9 +94,10 @@ push)
     files=$( { g ls-tree -r --name-only HEAD; g status --porcelain --untracked-files=all | cut -c4-; } | sort -u)
   fi
   if [ -z "$files" ]; then echo "Nada que sincronizar"; mark_synced; exit 0; fi
+  if remote_branch; then scan_content "$files" "origin/$BR"; else scan_content "$files" 4b825dc642cb6eb9a060e54bf8d69288fbee4904; fi
   echo "Se van a subir $(echo "$files" | wc -l) ficheros a origin/$BR:"; echo "$files" | sed 's/^/  /'
   if [ "$YES" != 1 ]; then echo "Vista previa: nada subido. Confirma con el PM y repite con --yes."; exit 0; fi
-  g add -A
+  g add -A || die 1 "git add -A falló (¿index.lock?): nada confirmado ni subido; last_sync sin tocar"
   if ! g diff --cached --quiet; then
     g commit -q -m "[savia-hub] sync: $(g diff --cached --name-only | wc -l) ficheros" || die 1 "git commit falló"
   fi

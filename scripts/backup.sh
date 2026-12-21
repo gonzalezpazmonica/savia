@@ -87,15 +87,23 @@ do_encrypt() {
   local output_file="$2"
   local passphrase="$3"
 
+  local -a rc
+  # errexit fuera un instante: hay que leer PIPESTATUS, no morir en el pipeline.
+  set +e
   tar czf - -C "$(dirname "$source_dir")" "$(basename "$source_dir")" 2>/dev/null | \
     openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 \
     -pass "pass:$passphrase" -out "$output_file" 2>/dev/null
+  rc=("${PIPESTATUS[@]}")
+  set -e
 
-  if [ -f "$output_file" ]; then
+  # Éxito solo si tar Y openssl terminaron bien y la salida no está vacía.
+  # Un .enc parcial nunca se conserva como backup válido.
+  if [ "${rc[0]}" -eq 0 ] && [ "${rc[1]}" -eq 0 ] && [ -s "$output_file" ]; then
     log_ok "Cifrado: $(basename "$output_file") ($(du -h "$output_file" | cut -f1))"
     return 0
   else
-    log_error "Error al cifrar"
+    rm -f "$output_file"
+    log_error "Error al cifrar (tar=${rc[0]} openssl=${rc[1]})"
     return 1
   fi
 }
@@ -142,12 +150,19 @@ upload_nextcloud() {
   curl -s -u "$nc_user:$nc_pass" -X MKCOL \
     "$nc_url/remote.php/dav/files/$nc_user/pm-workspace-backups/" 2>/dev/null || true
 
-  curl -s -u "$nc_user:$nc_pass" -T "$file" "$remote_path" 2>/dev/null
-  if [ $? -eq 0 ]; then
-    log_ok "Subido a NextCloud"
-  else
-    log_error "Error al subir a NextCloud"
-  fi
+  # El código de salida de curl no basta: un HTTP 4xx/5xx sale con 0 sin --fail.
+  local http_code
+  http_code=$(curl -s -o /dev/null -w "%{http_code}" -u "$nc_user:$nc_pass" \
+    -T "$file" "$remote_path" 2>/dev/null) || http_code="000"
+  case "$http_code" in
+    2[0-9][0-9])
+      log_ok "Subido a NextCloud"
+      ;;
+    *)
+      log_error "Error al subir a NextCloud (HTTP $http_code)"
+      return 1
+      ;;
+  esac
 }
 
 # ── Rotación ────────────────────────────────────────────────────────
@@ -247,18 +262,24 @@ do_now() {
     rotate_backups
 
     # Subir a cloud si configurado
-    local cloud_type
+    local cloud_type upload_failed=0
     cloud_type=$(read_config "cloud_type")
     if [ "$cloud_type" = "nextcloud" ]; then
-      upload_nextcloud "$backup_file"
+      upload_nextcloud "$backup_file" || upload_failed=1
     elif [ "$cloud_type" = "gdrive" ]; then
       log_info "Google Drive: usa el MCP connector para subir $backup_file"
     fi
 
+    rm -rf "$staging"
+    if [ "$upload_failed" -eq 1 ]; then
+      log_warn "Backup local completado ($backup_file) pero NO subido a la nube"
+      return 1
+    fi
     log_ok "Backup completado: $backup_file"
+  else
+    rm -rf "$staging"
+    return 1
   fi
-
-  rm -rf "$staging"
 }
 
 # ── Restaurar ──────────────────────────────────────────────────────

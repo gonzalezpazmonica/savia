@@ -26,7 +26,10 @@ Sale 1 si queda algún aviso de severidad >= umbral («sin severidad» cuenta
 como alto) que no esté cubierto por una excepción vigente de la línea base.
 Cada excepción lleva `id` (el aviso o uno de sus alias), `motivo` y `caduca`
 (AAAA-MM-DD, vigente hasta ese día incluido); una caducada no cubre nada y
-el aviso vuelve a bloquear. Una línea base ausente, rota o con entradas
+el aviso vuelve a bloquear. Una excepción puede llevar `lockfiles: [rutas]`: entonces solo cubre el aviso si
+todos los lockfiles donde aparece están en esa lista (el mismo id en otro lockfile bloquea);
+una ruta inexistente es error de formato. El ratchet trata ampliar el ámbito como ampliar la caducidad.
+Una línea base ausente, rota o con entradas
 incompletas o duplicadas sale 2 (falla cerrado), igual que la red.
 
 Modo offline: `--offline respuesta.json` con la forma
@@ -39,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import subprocess
 import sys
@@ -407,6 +411,8 @@ def build_report(locks: dict[str, set], batch: dict, vulns: dict, queries: list,
                 adv["packages"].append(f"{eco}:{name}@{ver}")
                 entries.append({"package": name, "version": ver, "ecosystem": eco,
                                 "advisory": canon, "osv_id": vid})
+        for e in entries:
+            advisories[e["advisory"]].setdefault("lockfiles", set()).add(path)
         files.append({"path": path, "packages": len(locks[path]), "alerts": len(entries),
                       "findings": entries, "unpinned": unpinned.get(path, [])})
     # cada fila muestra la severidad del aviso fusionado, para que tabla y resumen cuadren
@@ -418,6 +424,7 @@ def build_report(locks: dict[str, set], batch: dict, vulns: dict, queries: list,
         adv["ids"].sort()
         adv["aliases"] = sorted(adv.get("aliases", set()) - set(adv["ids"]))
         adv["packages"] = sorted(set(adv["packages"]))
+        adv["lockfiles"] = sorted(adv.get("lockfiles", set()))
     by_sev: dict[str, int] = {}
     for adv in advisories.values():
         by_sev[adv["severity"]] = by_sev.get(adv["severity"], 0) + 1
@@ -478,9 +485,34 @@ def _check_motivo(vid: str, motivo: str) -> int:
                      f"{' / '.join(repr(p) for p in MOTIVO_PREFIXES)} seguido de la explicación ({motivo!r})")
 
 
-def load_baseline(path: Path, today: date | None = None) -> list[dict]:
-    """Lee y valida la línea base de excepciones; cualquier defecto -> AuditError."""
+def _check_scope(vid: str, scope, root: Path) -> list[str]:
+    """Campo opcional `lockfiles`: lista no vacía de rutas relativas a `root` que existen (fail-closed)."""
+    if (not isinstance(scope, list) or not scope
+            or not all(isinstance(x, str) and x.strip() for x in scope)):
+        raise AuditError(f"excepción {vid}: «lockfiles» debe ser una lista no vacía de rutas ({scope!r})")
+    out = sorted({x.strip() for x in scope})
+    real_root = root.resolve()
+    for rel in out:
+        # el gate compara rutas léxicas con las que descubre CI: solo vale la forma canónica (sin
+        # `./`, `..`, `//` ni absolutas), y la identidad del fichero no puede depender de un symlink
+        if posixpath.normpath(rel) != rel or rel.startswith("/") or rel == ".." or rel.startswith("../"):
+            raise AuditError(f"excepción {vid}: «lockfiles» exige rutas canónicas relativas a la raíz "
+                             f"(sin './', '..', '//' ni absolutas): {rel}")
+        path = root / rel
+        if not path.is_file():
+            raise AuditError(f"excepción {vid}: «lockfiles» apunta a una ruta inexistente: {rel}")
+        if path.resolve() != real_root / rel:
+            raise AuditError(f"excepción {vid}: «lockfiles» pasa por un symlink y no identifica al "
+                             f"fichero que se audita: {rel}")
+    return out
+
+
+def load_baseline(path: Path, today: date | None = None, root: Path | None = None) -> list[dict]:
+    """Lee y valida la línea base de excepciones; cualquier defecto -> AuditError.
+
+    `lockfiles` (opcional) acota la excepción a esos lockfiles; sin el campo vale para todos."""
     today = today or datetime.now(timezone.utc).date()
+    root = Path(root) if root is not None else Path.cwd()
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -513,7 +545,10 @@ def load_baseline(path: Path, today: date | None = None) -> list[dict]:
         if vid in seen:
             raise AuditError(f"excepción {vid}: duplicada")
         seen.add(vid)
-        out.append({"id": vid, "motivo": motivo, "caduca": expires})
+        entry = {"id": vid, "motivo": motivo, "caduca": expires}
+        if "lockfiles" in e:
+            entry["lockfiles"] = _check_scope(vid, e["lockfiles"], root)
+        out.append(entry)
     return out
 
 
@@ -524,8 +559,8 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
         raise AuditError(f"ratchet: no se pudo ejecutar git: {exc}") from exc
 
 
-def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, str] | None:
-    """{id: caduca} de la línea base tal como está en `ref`.
+def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, tuple[str, list[str] | None]] | None:
+    """{id: (caduca, lockfiles|None)} de la línea base tal como está en `ref`.
 
     Sin fichero en `ref` -> None (arranque): la PR que instala la línea base no puede compararse con
     una rama destino que aún no la tiene; tratar todo como alta bloquearía esa única PR para siempre.
@@ -545,17 +580,27 @@ def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, str] | 
     try:
         data = json.loads(shown.stdout) if shown.returncode == 0 else None
         entries = data["exceptions"]
-        return {str(e["id"]).strip(): str(e.get("caduca", "")) for e in entries}
+        return {str(e["id"]).strip(): (str(e.get("caduca", "")),
+                                       sorted(map(str, e["lockfiles"])) if isinstance(e.get("lockfiles"), list) else None)
+                for e in entries}
     except (ValueError, KeyError, TypeError) as exc:
         raise AuditError(f"ratchet: la línea base en {ref} es ilegible") from exc
 
 
-def apply_ratchet(exceptions: list[dict], base: dict[str, str] | None, ref: str) -> dict:
+def _scope_widened(old: list[str] | None, new: list[str] | None) -> bool:
+    """Ampliar = pasar de acotada a global, o añadir lockfiles al ámbito. Acotar nunca amplía."""
+    if old is None:
+        return False
+    return new is None or not set(new) <= set(old)
+
+
+def apply_ratchet(exceptions: list[dict], base: dict[str, tuple[str, list[str] | None]] | None, ref: str) -> dict:
     if base is None:
         return {"base": ref, "new": [], "extended": [], "bootstrap": True}
     new = sorted(e["id"] for e in exceptions if e["id"] not in base)
     extended = sorted(e["id"] for e in exceptions
-                      if e["id"] in base and e["caduca"].isoformat() > base[e["id"]])
+                      if e["id"] in base and (e["caduca"].isoformat() > base[e["id"]][0]
+                                              or _scope_widened(base[e["id"]][1], e.get("lockfiles"))))
     return {"base": ref, "new": new, "extended": extended}
 
 
@@ -574,6 +619,8 @@ def apply_gate(rep: dict, exceptions: list[dict], fail_on: str, today: date, rat
             continue
         matches = [by_id[i] for i in sorted({adv["id"], *adv["ids"], *adv.get("aliases", [])}) if i in by_id]
         used.update(m["id"] for m in matches)
+        # excepción acotada: solo cubre si TODOS los lockfiles donde aparece el aviso están en su ámbito
+        matches = [m for m in matches if "lockfiles" not in m or set(adv.get("lockfiles", [])) <= set(m["lockfiles"])]
         live = [m for m in matches if m["caduca"] >= today]
         row = {"id": adv["id"], "severity": adv["severity"], "cvss": adv["cvss"], "packages": adv["packages"]}
         if live:
@@ -695,7 +742,7 @@ def main(argv: list[str] | None = None) -> int:
                 today = date.fromisoformat(args.today) if args.today else datetime.now(timezone.utc).date()
             except ValueError as exc:
                 raise AuditError(f"--today no es AAAA-MM-DD: {args.today!r}") from exc
-            exceptions = load_baseline(Path(args.baseline), today=today)
+            exceptions = load_baseline(Path(args.baseline), today=today, root=Path(args.root).resolve())
             ratchet = None
             if args.ratchet_base:
                 base = load_ratchet_base(Path(args.root).resolve(), Path(args.baseline), args.ratchet_base)

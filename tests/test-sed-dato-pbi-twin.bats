@@ -11,7 +11,7 @@ setup() {
   # Copia mínima para backlog-pbi-crud.sh (ROOT = dirname del guion + /..)
   B="$D/ws"
   mkdir -p "$B/scripts" "$B/.claude/templates/backlog" "$B/projects/p/backlog/pbi"
-  cp "$REPO_ROOT/scripts/backlog-pbi-crud.sh" "$B/scripts/"
+  cp "$REPO_ROOT/scripts/backlog-pbi-crud.sh" "$REPO_ROOT/scripts/backlog-resolver.sh" "$B/scripts/"
   cp "$REPO_ROOT/.claude/templates/backlog/pbi-template.md" "$B/.claude/templates/backlog/"
   printf 'project: p\nid_counter: 0\n' > "$B/projects/p/backlog/_config.yaml"
   PBI="$B/scripts/backlog-pbi-crud.sh"

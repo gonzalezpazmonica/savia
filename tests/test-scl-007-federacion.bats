@@ -80,7 +80,7 @@ teardown() {
   parse_remote "$(start_remote "$TMPD/remote/vault")"
   SERVER_PID="$PID"
   id=$(basename "$(ls "$TMPD/vault/learning/"*.md | head -1)" .md)
-  run bash "$FED" --share "$id" --to "http://127.0.0.1:$PORT"
+  run bash "$FED" --share "$id" --to "http://127.0.0.1:$PORT" --allow-confidentiality N2
   [ "$status" -eq 0 ]
   [[ "$output" == *"SHARED"* ]]
   [ -f "$TMPD/remote/vault/learning/${id}.md" ]

@@ -285,7 +285,8 @@ Y
 }
 
 @test "grant to a role that does not exist grants nothing" {
-  rbac grant nosuchrole mallory
+  run rbac grant nosuchrole mallory
+  [[ "$status" -eq 1 ]]
   run rbac check mallory sprint-status
   [[ "$status" -eq 1 ]]
 }

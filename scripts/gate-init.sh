@@ -51,8 +51,41 @@ fi
 
 CURRENT_ORIGIN=$(git remote get-url origin 2>/dev/null || echo "")
 
-# Check if gate is already active
+# Check if gate is already active. `savia.gate.enabled` por sí solo no basta: se
+# comprueba el estado efectivo (origin -> gate, remoto upstream del bare repo y
+# ambos hooks). Hooks ausentes, no ejecutables o distintos de los versionados se
+# reinstalan; origin o upstream incoherentes fallan cerrado (no se declara SKIP).
+_install_hook() { # $1=origen $2=destino
+  [[ -f "$1" ]] || { echo -e "${RED}ERROR${NC}: $1 not found"; return 1; }
+  cp "$1" "$2" && chmod +x "$2"
+}
+
 if git config --get savia.gate.enabled &>/dev/null; then
+  ACTIVE_DIR=$(git config --get savia.gate.dir 2>/dev/null || echo "$GATE_DIR")
+  ORIGIN_NOW=$(git remote get-url origin 2>/dev/null || echo "")
+  if [[ "$ORIGIN_NOW" != "$ACTIVE_DIR" ]]; then
+    echo -e "${RED}ERROR${NC}: gate marcado activo pero origin ($ORIGIN_NOW) no apunta al gate ($ACTIVE_DIR)"
+    echo "  Estado incoherente. Reinicializa: bash scripts/gate-teardown.sh && bash scripts/gate-init.sh"
+    exit 1
+  fi
+  if [[ ! -d "$ACTIVE_DIR" ]] || ! git --git-dir="$ACTIVE_DIR" rev-parse --is-bare-repository &>/dev/null; then
+    echo -e "${RED}ERROR${NC}: gate marcado activo pero $ACTIVE_DIR no es un repo bare válido"
+    echo "  Reinicializa: bash scripts/gate-teardown.sh && bash scripts/gate-init.sh"
+    exit 1
+  fi
+  if [[ -z "$(git --git-dir="$ACTIVE_DIR" remote get-url upstream 2>/dev/null || true)" ]]; then
+    echo -e "${RED}ERROR${NC}: el gate $ACTIVE_DIR no tiene remoto 'upstream': no reenviaría nada"
+    echo "  Reinicializa: bash scripts/gate-teardown.sh && bash scripts/gate-init.sh"
+    exit 1
+  fi
+  for _pair in "gate-post-receive.sh:post-receive" "gate-pre-receive.sh:pre-receive"; do
+    _src="$SCRIPT_DIR/${_pair%%:*}"; _dst="$ACTIVE_DIR/hooks/${_pair##*:}"
+    if [[ ! -x "$_dst" ]] || ! cmp -s "$_src" "$_dst"; then
+      echo -e "${YEL}REPAIR${NC}: hook ${_pair##*:} ausente, no ejecutable o alterado; reinstalando"
+      mkdir -p "$ACTIVE_DIR/hooks"
+      _install_hook "$_src" "$_dst" || exit 1
+    fi
+  done
   echo -e "${YEL}SKIP${NC}: gate already active (savia.gate.enabled=true)"
   echo "  origin: $(git remote get-url origin 2>/dev/null)"
   echo "  upstream: $(git remote get-url origin-upstream 2>/dev/null || echo 'not set')"
@@ -98,10 +131,28 @@ if $DRY_RUN; then
   exit 0
 fi
 
+# 0. Guardar los pushurl que el usuario ya tenía (puede ser más de uno) para que
+# teardown los restaure. Se hace ANTES del rename: si algo falla aquí no queda un
+# repo a medias sin `origin`.
+PREV_PUSHURLS=$(git config --get-all remote.origin.pushurl 2>/dev/null || true)
+git config --unset-all savia.gate.pushurl 2>/dev/null || true
+if [[ -n "$PREV_PUSHURLS" ]]; then
+  while IFS= read -r _u; do
+    git config --add savia.gate.pushurl "$_u"
+  done <<< "$PREV_PUSHURLS"
+fi
+
 # 1. Rename origin -> origin-upstream
 echo -n "1. Renaming origin -> $UPSTREAM_NAME ... "
 git remote rename origin "$UPSTREAM_NAME"
 echo -e "${GRN}done${NC} (upstream: $(git remote get-url $UPSTREAM_NAME | head -c 50)...)"
+
+# 1b. Cerrar el envío directo: sin esto, `git push origin-upstream` se salta el gate.
+# Solo se inutiliza la URL de envío; fetch/pull siguen usando la URL real.
+# El hook del gate envía con su propio remoto `upstream` (en el repo bare), no con este.
+echo -n "1b. Disabling direct push to $UPSTREAM_NAME ... "
+git config --replace-all remote."$UPSTREAM_NAME".pushurl "DISABLED-by-savia-gate:use-origin-gate"
+echo -e "${GRN}done${NC}"
 
 # 2. Create bare repo gate
 echo -n "2. Creating gate at $GATE_DIR ... "
@@ -118,6 +169,13 @@ if [[ ! -f "$HOOK_SRC" ]]; then
 fi
 cp "$HOOK_SRC" "$GATE_DIR/hooks/post-receive"
 chmod +x "$GATE_DIR/hooks/post-receive"
+PRE_SRC="$SCRIPT_DIR/gate-pre-receive.sh"
+if [[ ! -f "$PRE_SRC" ]]; then
+  echo -e "${RED}ERROR${NC}: $PRE_SRC not found"
+  exit 1
+fi
+cp "$PRE_SRC" "$GATE_DIR/hooks/pre-receive"
+chmod +x "$GATE_DIR/hooks/pre-receive"
 echo -e "${GRN}done${NC}"
 
 # 4. Point origin to gate

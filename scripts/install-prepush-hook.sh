@@ -54,11 +54,14 @@ if [[ -f "$HOOK_TARGET" ]]; then
 fi
 
 # ── Instalar hook como wrapper que llama al script ───────────────────────────
+# La ruta se inserta con printf %q: $(), backticks, comillas y espacios quedan
+# como datos y no se ejecutan en cada push.
+GATE_QUOTED="$(printf '%q' "$GATE_SCRIPT")"
 cat > "$HOOK_TARGET" <<HOOK
 #!/usr/bin/env bash
 # SE-247 — Pre-push security gate (instalado por install-prepush-hook.sh)
 # Para desinstalar: rm .git/hooks/pre-push
-exec bash "${GATE_SCRIPT}" "\$@" <&0
+exec bash ${GATE_QUOTED} "\$@" <&0
 HOOK
 
 chmod +x "$HOOK_TARGET"

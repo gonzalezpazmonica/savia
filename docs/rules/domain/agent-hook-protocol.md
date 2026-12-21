@@ -85,13 +85,13 @@ Cada decisión se registra en `output/agent-hook-decisions.jsonl`:
 ## Configuración: fail-open vs fail-closed
 
 ```bash
-SAVIA_AGENT_HOOK_FAIL_OPEN=true   # default: allow on agent failure/timeout
-SAVIA_AGENT_HOOK_FAIL_OPEN=false  # strict: deny on agent failure/timeout
+SAVIA_AGENT_HOOK_FAIL_OPEN=false  # default: deny on agent failure/timeout/invalid response
+SAVIA_AGENT_HOOK_FAIL_OPEN=true   # opt-in explicit: allow on agent absent/CLI absent/timeout
 SAVIA_AGENT_HOOK_TIMEOUT=30       # seconds before timeout (default: 30)
 ```
 
-Recomendación: `fail_open=true` para producción (evita bloqueos por latencia).
-`fail_open=false` solo en entornos con SLA de latencia del agente garantizado.
+Una respuesta del agente que no sea un objeto JSON con `decision` exactamente `allow` o `deny` se deniega siempre, con o sin fail-open.
+`fail_open=true` solo como opt-in explícito en entornos donde la latencia del agente no puede bloquear.
 
 ## Cómo registrar un agent hook
 

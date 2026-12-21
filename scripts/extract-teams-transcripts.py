@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import unicodedata
@@ -321,7 +322,48 @@ def extract_transcript(port, max_iter=80, stop_stalls=3):
     return "\n".join(l for l, _ in ordered)
 
 
+def check_out_dir(out_dir):
+    """Rechaza un destino dentro de un repo git salvo que este ignorado.
+
+    La transcripcion se guarda cruda (titulo y texto sin filtrar): dentro de un
+    repo sin ignore acabaria en un commit. Falla cerrado: si no se puede
+    comprobar con git, se rechaza.
+    """
+    probe = os.path.join(os.path.realpath(out_dir), ".transcript-probe")
+    root = os.path.dirname(probe)
+    while not os.path.isdir(root):
+        root = os.path.dirname(root)
+    try:
+        top = subprocess.run(
+            ["git", "-C", root, "rev-parse", "--show-toplevel"],
+            capture_output=True, text=True, timeout=30,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError("no se pudo ejecutar git para comprobar el destino: " + out_dir)
+    if top.returncode != 0:
+        if "not a git repository" in top.stderr:
+            return  # fuera de cualquier repo git
+        raise ValueError("git no pudo comprobar el destino " + out_dir + ": " + top.stderr.strip())
+    root = top.stdout.strip()
+    try:
+        r = subprocess.run(
+            ["git", "-C", root, "check-ignore", "-q", "--", probe],
+            capture_output=True, timeout=30,
+        )
+        ignored = r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ignored = False
+    if not ignored:
+        raise ValueError(
+            "destino dentro del repo git " + root + " y sin ignorar: " + out_dir
+            + ". La transcripcion cruda no debe ir a un repo; usa un directorio"
+            " fuera del repo (p. ej. ~/.savia/transcriptor) o ignora la ruta en .gitignore"
+        )
+
+
 def save_transcript(out_dir, title, text):
+    check_out_dir(out_dir)
     os.makedirs(out_dir, exist_ok=True)
     slug = re.sub(r"[^\w\-]+", "-", title)[:70].strip("-")
     dstr = time.strftime("%Y%m%d")
@@ -370,6 +412,12 @@ def main():
     ap.add_argument("--substring")
     ap.add_argument("--batch", action="store_true")
     args = ap.parse_args()
+
+    try:
+        check_out_dir(args.out_dir)
+    except ValueError as exc:
+        print("ERROR: " + str(exc), file=sys.stderr)
+        return 2
 
     titles = expand_and_list(args.port)
     print("Meeting chats found: " + str(len(titles)))

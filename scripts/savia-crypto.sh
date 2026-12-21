@@ -21,7 +21,10 @@ log_warn()  { echo -e "${YELLOW}⚠️${NC}  $1"; }
 log_error() { echo -e "${RED}❌${NC} $1"; }
 
 # ── Source: encrypt and decrypt operations ───────────────────────
+source "$SCRIPTS_DIR/lib/path-contain.sh"
 source "$SCRIPTS_DIR/savia-crypto-ops.sh"
+# shellcheck source=lib/path-contain.sh
+source "$SCRIPTS_DIR/lib/path-contain.sh"
 
 # ── Keygen: generate RSA-4096 keypair ───────────────────────────────
 do_keygen() {
@@ -34,16 +37,35 @@ do_keygen() {
   fi
 
   mkdir -p "$KEYS_DIR"
+  chmod 700 "$KEYS_DIR" 2>/dev/null || true
+
+  # Se genera y valida el par en un directorio privado dentro de KEYS_DIR
+  # (mismo sistema de ficheros) y solo entonces sustituye al anterior: un
+  # fallo o una interrupción a medias nunca deja un par inconsistente.
+  local stage
+  stage=$(mktemp -d "$KEYS_DIR/.keygen.XXXXXX") \
+    || { log_error "Could not create a private staging directory"; return 1; }
+  chmod 700 "$stage"
 
   log_info "Generating RSA-4096 keypair..."
-  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 \
-    -out "$KEYS_DIR/private.pem" 2>/dev/null
+  if ! { ( umask 077; openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 \
+             -out "$stage/private.pem" 2>/dev/null ) \
+         && openssl rsa -in "$stage/private.pem" -pubout \
+             -out "$stage/public.pem" 2>/dev/null \
+         && [ -s "$stage/private.pem" ] && [ -s "$stage/public.pem" ]; }; then
+    safe_rm_rf "$KEYS_DIR" "$stage"
+    log_error "Keypair generation failed: the existing pair (if any) was not touched"
+    return 1
+  fi
 
-  openssl rsa -in "$KEYS_DIR/private.pem" -pubout \
-    -out "$KEYS_DIR/public.pem" 2>/dev/null
-
-  chmod 600 "$KEYS_DIR/private.pem"
-  chmod 644 "$KEYS_DIR/public.pem"
+  chmod 600 "$stage/private.pem"
+  chmod 644 "$stage/public.pem"
+  # Privada primero: sin par anterior, una interrupción deja solo la privada
+  # (keygen sin --force la reconoce y no regenera encima).
+  mv -f -- "$stage/private.pem" "$KEYS_DIR/private.pem" \
+    && mv -f -- "$stage/public.pem" "$KEYS_DIR/public.pem" \
+    || { safe_rm_rf "$KEYS_DIR" "$stage"; log_error "Could not install the new keypair"; return 1; }
+  safe_rm_rf "$KEYS_DIR" "$stage"
 
   log_ok "Keypair generated at $KEYS_DIR/"
   log_info "Private key: $KEYS_DIR/private.pem (chmod 600)"
@@ -55,6 +77,12 @@ do_keygen() {
 do_export_pubkey() {
   local repo_dir="${1:?Uso: savia-crypto.sh export-pubkey <repo_dir> <handle>}"
   local handle="${2:?Falta handle}"
+
+  # El handle es un único componente de ruta seguro (sin barras ni ..).
+  if ! require_safe_id "$handle"; then
+    log_error "Handle no válido: $handle"
+    return 1
+  fi
 
   if [ ! -f "$KEYS_DIR/public.pem" ]; then
     log_error "No public key found. Run 'keygen' first."

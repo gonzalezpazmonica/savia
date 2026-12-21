@@ -251,7 +251,9 @@ add_finding() {
   local rule="$1" sev="$2" server="$3" detail="$4" config="$5"
   local rank
   rank=$(sev_rank "$sev")
-  [[ "$rank" -lt "$MIN_RANK" ]] && return 0
+  # MCP-00 (configuración ilegible o estructuralmente inválida) no se filtra por severidad:
+  # filtrarlo daría `clean` sobre algo que no se pudo auditar.
+  [[ "$rule" != "MCP-00" && "$rank" -lt "$MIN_RANK" ]] && return 0
   FINDINGS+=("$rule|$sev|$server|$detail|$config")
 }
 
@@ -271,15 +273,24 @@ audit_config() {
 
   # Extract mcpServers entries
   local servers_json
-  servers_json=$(python3 -c "
+  # Estructura inválida (mcpServers no objeto, o entrada no objeto) => exit 3 => MCP-00, nunca clean.
+  if ! servers_json=$(python3 -c "
 import json, sys
 with open(sys.argv[1]) as f:
     d = json.load(f)
+if not isinstance(d, dict):
+    sys.exit(3)
 servers = d.get('mcpServers', {})
+if not isinstance(servers, dict):
+    sys.exit(3)
 for name, cfg in servers.items():
-    if isinstance(cfg, dict):
-        print(json.dumps({'name': name, 'cfg': cfg}))
-" "$cfg" 2>/dev/null)
+    if not isinstance(cfg, dict):
+        sys.exit(3)
+    print(json.dumps({'name': name, 'cfg': cfg}))
+" "$cfg" 2>/dev/null); then
+    add_finding "MCP-00" "HIGH" "_global" "Invalid mcpServers structure in $cfg" "$cfg"
+    return 0
+  fi
 
   while IFS= read -r line; do
     [[ -z "$line" ]] && continue

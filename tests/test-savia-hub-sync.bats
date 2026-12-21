@@ -318,3 +318,79 @@ commit_in() { (cd "$1" && git add -A && git commit -qm "$2"); }
   [ "$status" -eq 0 ]
   [ "$(remote_files | grep -c '^clients/c[0-9]*/profile.md$')" -eq 300 ]
 }
+
+@test "push --yes: si git add falla (index.lock) aborta con rc!=0, no confirma ni marca last_sync" {
+  hub_with_remote
+  bash "$SY" push --yes >/dev/null
+  before="$(sed -n 's/^last_sync: *//p' "$SAVIA_HUB_PATH/.savia-hub-config.md")"
+  head_before="$(git -C "$SAVIA_HUB_PATH" rev-parse HEAD)"
+  echo cambio > "$SAVIA_HUB_PATH/clients/nuevo.md"
+  touch "$SAVIA_HUB_PATH/.git/index.lock"
+  run bash "$SY" push --yes
+  [ "$status" -ne 0 ]
+  refute grep -q "Sincronizado" <<<"$output"
+  grep -qi "git add" <<<"$output"
+  [ "$(git -C "$SAVIA_HUB_PATH" rev-parse HEAD)" = "$head_before" ]
+  [ "$(sed -n 's/^last_sync: *//p' "$SAVIA_HUB_PATH/.savia-hub-config.md")" = "$before" ]
+  [ -z "$(remote_files | grep 'clients/nuevo.md')" ]
+}
+
+# Auditoría externa 2026-12-11 (hub-sync): control de contenido, rutas ignoradas, git add y remoto.
+@test "push scan: credenciales en un fichero nuevo abortan exit 9, también en vista previa, sin subir" {
+  hub_with_remote
+  mkdir -p "$SAVIA_HUB_PATH/clients/acme"
+  printf 'password: SuperSecreta123\n' > "$SAVIA_HUB_PATH/clients/acme/credentials.md"
+  run bash "$SY" push
+  [ "$status" -eq 9 ]
+  run bash "$SY" push --yes
+  [ "$status" -eq 9 ]
+  [ -z "$(remote_files)" ]
+}
+
+@test "push scan: secreto ya commiteado y sin subir también se detecta" {
+  hub_with_remote
+  printf 'k = %s\n' "AKIA$(printf 'IOSFODNN7EXAMPLE')" > "$SAVIA_HUB_PATH/notes.md"
+  git -C "$SAVIA_HUB_PATH" add notes.md && git -C "$SAVIA_HUB_PATH" commit -qm local
+  run bash "$SY" push --yes
+  [ "$status" -eq 9 ]
+  [ -z "$(remote_files | grep notes.md)" ]
+}
+
+@test "push scan: contenido limpio sigue subiendo" {
+  hub_with_remote
+  mkdir -p "$SAVIA_HUB_PATH/clients/acme"; echo "cliente: Acme" > "$SAVIA_HUB_PATH/clients/acme/profile.md"
+  run bash "$SY" push --yes
+  [ "$status" -eq 0 ]
+}
+
+@test "push ignored: fichero ignorado pero rastreado (add -f) aborta exit 6 sin subir" {
+  hub_with_remote
+  echo 'private/' >> "$SAVIA_HUB_PATH/.git/info/exclude"
+  mkdir -p "$SAVIA_HUB_PATH/private"; echo "nota interna" > "$SAVIA_HUB_PATH/private/x.md"
+  git -C "$SAVIA_HUB_PATH" add -f private/x.md
+  run bash "$SY" push --yes
+  [ "$status" -eq 6 ]
+  [ -z "$(remote_files | grep private)" ]
+}
+
+@test "push add: fallo de git add -A (index.lock) no da falso éxito ni toca last_sync" {
+  hub_with_remote
+  before=$(grep '^last_sync' "$SAVIA_HUB_PATH/.savia-hub-config.md")
+  echo "cambio" > "$SAVIA_HUB_PATH/company/nuevo.md"
+  : > "$SAVIA_HUB_PATH/.git/index.lock"
+  run bash "$SY" push --yes
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Sincronizado"* ]]
+  [ "$before" = "$(grep '^last_sync' "$SAVIA_HUB_PATH/.savia-hub-config.md")" ]
+}
+
+@test "init remote: transportes ext:: y valores con guion inicial se rechazan exit 1" {
+  run bash "$INIT" --remote "ext::sh -c touch% $TMP/pwned"
+  [ "$status" -eq 1 ]
+  [ ! -e "$TMP/pwned" ]
+  [ ! -d "$SAVIA_HUB_PATH/.git" ]
+  SAVIA_HUB_REMOTE="ext::sh -c touch% $TMP/pwned" run bash "$INIT"
+  [ "$status" -eq 1 ]
+  run bash "$INIT" --remote "--upload-pack=x"
+  [ "$status" -eq 1 ]
+}

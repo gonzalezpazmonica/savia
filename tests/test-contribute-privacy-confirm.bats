@@ -1,0 +1,78 @@
+#!/usr/bin/env bats
+# Regresión auditoría aud14-contribute: validación de privacidad exhaustiva
+# y confirmación explícita antes de publicar issues.
+
+setup() {
+  export REPO_ROOT="${BATS_TEST_DIRNAME}/.."
+  SCRIPT="$REPO_ROOT/scripts/contribute.sh"
+  FAKE="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$FAKE"
+  cat > "$FAKE/gh" <<'GH'
+#!/bin/bash
+if [ "$1" = "auth" ]; then exit 0; fi
+echo "$@" >> "$GH_LOG"
+GH
+  chmod +x "$FAKE/gh"
+  export GH_LOG="$BATS_TEST_TMPDIR/gh.log"
+  export PATH="$FAKE:$PATH"
+  export PM_WORKSPACE_ROOT="$BATS_TEST_TMPDIR/ws"
+  mkdir -p "$PM_WORKSPACE_ROOT"
+}
+
+@test "validate bloquea URL de Azure DevOps" {
+  run bash "$SCRIPT" validate 'ver https://dev.azure.com/empresa/proyecto/_workitems/edit/482'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Azure DevOps"* ]]
+}
+
+@test "validate bloquea visualstudio.com y work items" {
+  run bash "$SCRIPT" validate 'https://empresa.visualstudio.com/p/_boards'
+  [ "$status" -ne 0 ]
+}
+
+@test "validate bloquea marcadores de nivel de confidencialidad N3/N4" {
+  run bash "$SCRIPT" validate 'perfil: evaluación confidencial N3.'
+  [ "$status" -ne 0 ]
+}
+
+@test "validate bloquea referencias a projects/ output/ y CLAUDE.local.md" {
+  run bash "$SCRIPT" validate 'ver projects/foo/specs/a.md'
+  [ "$status" -ne 0 ]
+  run bash "$SCRIPT" validate 'copiado de output/20261201-informe.md'
+  [ "$status" -ne 0 ]
+  run bash "$SCRIPT" validate 'según CLAUDE.local.md'
+  [ "$status" -ne 0 ]
+}
+
+@test "email corporativo no se oculta por un gmail en el mismo texto" {
+  run bash "$SCRIPT" validate 'a@gmail.com y juan@empresa.com'
+  [ "$status" -ne 0 ]
+}
+
+@test "ruta personal no se oculta por /home/u/claude en el mismo texto" {
+  run bash "$SCRIPT" validate '/home/u/claude/x y /home/u/secretos/y'
+  [ "$status" -ne 0 ]
+}
+
+@test "contenido legítimo pasa" {
+  run bash "$SCRIPT" validate 'Propuesta: mejorar el mensaje de error de scripts/contribute.sh'
+  [ "$status" -eq 0 ]
+}
+
+@test "issue sin --confirm NO publica" {
+  run bash "$SCRIPT" issue "Idea: mejora" "cuerpo limpio" "community"
+  [ "$status" -ne 0 ]
+  [ ! -s "$GH_LOG" ]
+}
+
+@test "issue con --confirm publica" {
+  run bash "$SCRIPT" issue "Idea: mejora" "cuerpo limpio" "community" --confirm
+  [ "$status" -eq 0 ]
+  grep -q "issue create" "$GH_LOG"
+}
+
+@test "issue con --confirm pero contenido privado NO publica" {
+  run bash "$SCRIPT" issue "Bug" "https://dev.azure.com/o/p/_workitems/edit/1" "community" --confirm
+  [ "$status" -ne 0 ]
+  [ ! -s "$GH_LOG" ]
+}
