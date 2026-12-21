@@ -13,10 +13,16 @@ private_refs() {
     "$@"
 }
 
-# Artefactos públicos de las tres specs bajo la raíz $1.
+# Artefactos públicos de las tres specs bajo la raíz $1. Los fragmentos son
+# opcionales: scripts/changelog-consolidate.sh los borra. El resto es obligatorio.
 scan_artifacts() {
-  private_refs "$1"/docs/propuestas/SE-56[345]-*.md "$1"/docs/propuestas/LOG.d/SE-56[345]-*.md \
-    "$1"/docs/propuestas/planning.d/SE-56[345].json "$1"/CHANGELOG.d/*specs-se563-se565*.md
+  local frag
+  local -a files=("$1"/docs/propuestas/SE-56[345]-*.md "$1"/docs/propuestas/LOG.d/SE-56[345]-*.md
+    "$1"/docs/propuestas/planning.d/SE-56[345].json)
+  for frag in "$1"/CHANGELOG.d/*specs-se563-se565*.md; do
+    if [ -e "$frag" ]; then files+=("$frag"); fi
+  done
+  private_refs "${files[@]}"
 }
 
 @test "specs SE-563/564/565 sin referencia a copia de diseño privada" {
