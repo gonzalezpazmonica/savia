@@ -3,6 +3,16 @@
 
 setup() { cd "$(dirname "$BATS_TEST_FILENAME")/.." || exit 1; }
 
+# Estado 0 si hay referencia privada (e imprime la línea), 1 si no; 2 si falta un fichero.
+private_refs() {
+  grep -n -i -E \
+    -e 'material de diseño|diseño previo' \
+    -e '(~|\$HOME|\$\{HOME\})/' \
+    -e '/(home|Users)/[[:alnum:]_.-]+|[A-Z]:\\Users\\' \
+    -e '\.(savia|savia-memory|yema)/|personal-vault|external-memory' \
+    "$@"
+}
+
 @test "specs SE-563/564/565 sin referencia a copia de diseño privada" {
   run grep -n -i -E "copia (de diseño )?privada" docs/propuestas/SE-563-*.md docs/propuestas/SE-564-*.md docs/propuestas/SE-565-*.md
   [ "$status" -eq 1 ]
@@ -18,7 +28,31 @@ setup() { cd "$(dirname "$BATS_TEST_FILENAME")/.." || exit 1; }
   [ "$output" -ge 1 ]
 }
 
-@test "SE-565 no atribuye escenarios a material de diseño previo" {
-  run grep -n -i -E "material de diseño|diseño previo|nivel N1" docs/propuestas/SE-565-*.md
+@test "los niveles de clasificación son texto legítimo" {
+  printf '%s\n' "Un documento de nivel N1 puede proyectarse." "Nunca se rebaja a N1." > "$BATS_TEST_TMPDIR/ok.md"
+  run private_refs "$BATS_TEST_TMPDIR/ok.md"
+  [ "$status" -eq 1 ]
+}
+
+@test "detecta referencias privadas en forma de ruta" {
+  local ref
+  for ref in '~/.savia/nota.md' '~/notas/diseno.md' '$HOME/.savia/x' '${HOME}/x' \
+    '/home/persona/x' '/Users/persona/x' 'C:\Users\persona\x' '.savia/session-handoff.md' \
+    '.savia-memory/auto/MEMORY.md' '.yema/estado' 'personal-vault/profile' '.claude/external-memory/auto'; do
+    printf 'Ver %s para el detalle.\n' "$ref" > "$BATS_TEST_TMPDIR/bad.md"
+    run private_refs "$BATS_TEST_TMPDIR/bad.md"
+    [ "$status" -eq 0 ] || { echo "no detectada: $ref"; return 1; }
+  done
+}
+
+@test "detecta la atribución a material de diseño previo" {
+  echo "Si algún material de diseño previo dice otra cosa." > "$BATS_TEST_TMPDIR/bad.md"
+  run private_refs "$BATS_TEST_TMPDIR/bad.md"
+  [ "$status" -eq 0 ]
+}
+
+@test "artefactos de SE-563/564/565 sin referencias privadas" {
+  run private_refs docs/propuestas/SE-56[345]-*.md docs/propuestas/LOG.d/SE-56[345]-*.md \
+    docs/propuestas/planning.d/SE-56[345].json CHANGELOG.d/*specs-se563-se565*.md
   [ "$status" -eq 1 ]
 }
