@@ -22,3 +22,20 @@ PY
   [ "$status" -ne 0 ]
   [[ "$output" != *'# skip'* ]]
 }
+
+@test "run-all.sh (camino FULL del job BATS) no ejecuta la suite de Chromium" {
+  shim="$BATS_TEST_TMPDIR/shim"; mkdir -p "$shim"
+  printf '#!/bin/sh\necho "$@" >> "%s/llamadas"\nexit 0\n' "$BATS_TEST_TMPDIR" > "$shim/bats"
+  chmod +x "$shim/bats"
+  run env PATH="$shim:$PATH" bash "$ROOT/tests/run-all.sh" --filter test-browser-daemon
+  [ -f "$BATS_TEST_TMPDIR/llamadas" ]
+  run grep -c 'test-browser-daemon-chromium.bats' "$BATS_TEST_TMPDIR/llamadas"
+  [ "$output" = "0" ]
+}
+
+@test "la sombra en FULL no asigna la suite de Chromium a ningún grupo" {
+  run bash "$ROOT/scripts/ci-bats-sombra-grupo.sh" --plan 3 FULL
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'SOMBRA-PLAN '* ]]
+  [[ "$output" != *'test-browser-daemon-chromium.bats'* ]]
+}
