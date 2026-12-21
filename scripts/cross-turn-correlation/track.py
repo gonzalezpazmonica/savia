@@ -23,8 +23,8 @@ from pathlib import Path
 # ── Locate workspace root and taxonomy ─────────────────────────────────────
 
 SCRIPT_DIR  = Path(__file__).resolve().parent
-TRUSTED_ROOT = SCRIPT_DIR.parent.parent
-WORKSPACE   = Path(os.environ.get("CLAUDE_PROJECT_DIR", TRUSTED_ROOT))
+REPO_ROOT = SCRIPT_DIR.parent.parent
+WORKSPACE   = Path(os.environ.get("CLAUDE_PROJECT_DIR", REPO_ROOT))
 TAXONOMY_FILE = SCRIPT_DIR / "sensitive-taxonomy.json"
 LOG_DIR     = WORKSPACE / "output" / "cross-turn"
 SESSION_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -144,8 +144,8 @@ def _telemetry_path() -> Path:
 
 
 def _under_output(path: Path) -> bool:
-    """True if realpath(path) is inside realpath(TRUSTED_ROOT/output)."""
-    base = (TRUSTED_ROOT / "output").resolve()
+    """True if realpath(path) is inside realpath(REPO_ROOT/output)."""
+    base = (REPO_ROOT / "output").resolve()
     try:
         Path(os.path.realpath(path)).relative_to(base)
     except ValueError:
@@ -155,11 +155,11 @@ def _under_output(path: Path) -> bool:
 
 def validate_write_paths() -> str | None:
     """Return an error message if any write target escapes <workspace>/output."""
-    if os.path.realpath(WORKSPACE) != os.path.realpath(TRUSTED_ROOT):
-        return f"CLAUDE_PROJECT_DIR must resolve to the workspace ({TRUSTED_ROOT})"
+    if os.path.realpath(WORKSPACE) != os.path.realpath(REPO_ROOT):
+        return "CLAUDE_PROJECT_DIR must resolve to the workspace that contains this script"
     for label, p in (("log dir", LOG_DIR), ("SAVIA_HARDENING_LOG", _telemetry_path())):
         if not _under_output(p):
-            return f"{label} resolves outside {TRUSTED_ROOT}/output: {p}"
+            return f"{label} resolves outside the workspace output/ directory"
     return None
 
 

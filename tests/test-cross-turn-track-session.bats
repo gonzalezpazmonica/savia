@@ -42,3 +42,24 @@ setup() {
   [[ "$output" == *"invalid --session"* ]]
   [[ "$output" != *"Traceback"* ]]
 }
+
+# ── CodeQL py/clear-text-logging-sensitive-data (PR #1820) ───────────────────
+# El error de confinamiento nombra qué variable falla, nunca vuelca rutas del entorno.
+
+@test "SAVIA_HARDENING_LOG fuera de output: exit 3 sin volcar su valor ni la raíz" {
+  export SAVIA_HARDENING_LOG="$BATS_TEST_TMPDIR/valor-marcado-7f3a/t.jsonl"
+  run python3 "$TRACK" --session abc --turn t1 --text "hola"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"SAVIA_HARDENING_LOG"* ]]
+  [[ "$output" != *"valor-marcado-7f3a"* ]]
+  [[ "$output" != *"$WS"* ]]
+  [ ! -e "$SAVIA_HARDENING_LOG" ]
+}
+
+@test "CLAUDE_PROJECT_DIR ajeno: exit 3 sin volcar su valor ni la raíz" {
+  CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/ajeno-9c1d" run python3 "$TRACK" --session abc --report
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"CLAUDE_PROJECT_DIR"* ]]
+  [[ "$output" != *"ajeno-9c1d"* ]]
+  [[ "$output" != *"$WS"* ]]
+}
