@@ -29,6 +29,12 @@ setup() {
   [[ "$output" != *"política inválida"* ]]
 }
 
+@test "coherence-gates: ninguna variable sin llaves seguida de corchete (ShellCheck SC1087)" {
+  # Sin depender de que shellcheck esté instalado: «$g[[:space:]]» es el error que puso el Gate 4 en rojo.
+  run grep -nE '\$[A-Za-z_][A-Za-z0-9_]*\[' "$REPO_ROOT/scripts/coherence-gates.sh"
+  [ "$status" -eq 1 ] || { echo "$output"; return 1; }
+}
+
 @test "closure-status: un log aportado se marca como evidencia no verificada" {
   mkdir -p "$R/output"
   cp "$REPO_ROOT/scripts/coherence-gate-policy.yaml" "$R/scripts/"
