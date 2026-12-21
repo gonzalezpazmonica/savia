@@ -39,3 +39,26 @@ PY
   [[ "$output" == *'SOMBRA-PLAN '* ]]
   [[ "$output" != *'test-browser-daemon-chromium.bats'* ]]
 }
+
+@test "el servidor HTTPS de prueba fija TLS 1.2 como mínimo aunque el valor por defecto sea más bajo" {
+  run python3 - "$BATS_TEST_DIRNAME/nav_guard_chromium_check.py" <<'PY'
+import importlib.util, ssl, sys, types
+
+applied = []
+
+class Stub:
+    def __init__(self, protocol):
+        self.minimum_version = ssl.TLSVersion.MINIMUM_SUPPORTED
+
+    def load_cert_chain(self, *a):
+        applied.append(a)
+
+spec = importlib.util.spec_from_file_location("nav_check", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.ssl = types.SimpleNamespace(SSLContext=Stub, PROTOCOL_TLS_SERVER=ssl.PROTOCOL_TLS_SERVER, TLSVersion=ssl.TLSVersion)
+assert mod.server_ssl_context("x").minimum_version == ssl.TLSVersion.TLSv1_2
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+}

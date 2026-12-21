@@ -16,6 +16,7 @@ siguiente vuelva a entrar por el handler. Residuo: DNS rebinding (ver
 import html
 import ipaddress
 import json
+import logging
 import re
 import socket
 from urllib.parse import urljoin, urlsplit
@@ -80,6 +81,8 @@ def validate_nav_url(url, strict=False):
         _check_ip(host)
     return url
 
+
+log = logging.getLogger(__name__)
 
 MAX_REDIRECTS = 10
 _hops = {}  # frame -> redirecciones seguidas en la navegación en curso
@@ -229,8 +232,8 @@ def route_handler(route):
         _hops.pop(getattr(route.request, "frame", None), None)
         try:
             route.abort("blockedbyclient")
-        except Exception:
-            pass
+        except Exception as exc:  # la petición queda sin resolver: no conecta
+            log.warning("no se pudo abortar la navegación bloqueada: %s", type(exc).__name__)
 
 
 def response_handler(response):
@@ -263,8 +266,9 @@ def response_handler(response):
     except Exception:  # fail-closed: cualquier duda bloquea
         try:
             response.frame.page.goto("about:blank")
-        except Exception:
-            pass
+        except Exception as exc:  # el contenido sigue a la vista: se cierra la página
+            log.warning("no se pudo vaciar la página, se cierra: %s", type(exc).__name__)
+            response.frame.page.close()
         return False
 
 

@@ -228,10 +228,12 @@ try:
     if not isinstance(d, dict) or d.get("judge") != sys.argv[2]:
         print("ERROR")
     else:
-        conf = float(d.get("confidence", 0))
-        v = d.get("veto", False)
+        conf = d.get("confidence")
+        v = d.get("veto")
+        # Campos obligatorios: un veredicto incompleto no puede contar como PASS.
         # NaN/inf: la comparación con 0.8 sería falsa y neutralizaría el veto
-        if not isinstance(v, bool) or not math.isfinite(conf):
+        if (not isinstance(v, bool) or type(conf) not in (int, float)
+                or not math.isfinite(conf)):
             print("ERROR")
         else:
             print("VETO" if (v and conf >= 0.8) else "PASS")

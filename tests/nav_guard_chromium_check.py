@@ -59,6 +59,13 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, b"POSTED=" + self.rfile.read(n))
 
 
+def server_ssl_context(certdir):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2  # no depender del valor por defecto
+    ctx.load_cert_chain(os.path.join(certdir, "c.pem"), os.path.join(certdir, "k.pem"))
+    return ctx
+
+
 def main():
     scripts, certdir = sys.argv[1], sys.argv[2]
     sys.path.insert(0, scripts)
@@ -69,8 +76,7 @@ def main():
         return 3
     import nav_url_guard as g
 
-    ctx_ssl = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx_ssl.load_cert_chain(os.path.join(certdir, "c.pem"), os.path.join(certdir, "k.pem"))
+    ctx_ssl = server_ssl_context(certdir)
     pub_srv = ThreadingHTTPServer((PUB, 0), Handler)
     state["port"] = pub_srv.server_address[1]
     priv_srv = ThreadingHTTPServer((PRIV, state["port"]), Handler)

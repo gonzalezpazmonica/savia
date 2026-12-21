@@ -534,3 +534,36 @@ m.install_route_guard(Ctx())"
   resolve mail_url "https://１２７.0.0.1/"
   [ "$status" -eq 7 ]
 }
+
+@test "response_handler cierra la página y lo registra si no puede vaciarla tras una IP privada" {
+  guard_py "
+class Req:
+    url = 'https://publico.example/'
+    def is_navigation_request(self): return True
+class Page:
+    def goto(self, u): raise RuntimeError('goto')
+    def close(self): print('CERRADA')
+class Frame: page = Page()
+class Resp:
+    request = Req(); frame = Frame()
+    def server_addr(self): return {'ipAddress': '10.0.0.5', 'port': 443}
+print('OK' if m.response_handler(Resp()) else 'BLOQUEADA')"
+  [[ "$output" == *"CERRADA"* ]]
+  [[ "$output" == *"BLOQUEADA"* ]]
+  [[ "$output" == *"no se pudo vaciar la página"* ]]
+}
+
+@test "route_handler registra un abort que falla en vez de tragarlo" {
+  guard_py "
+class Req:
+    url = 'https://10.0.0.5/'
+    def is_navigation_request(self): return True
+class Route:
+    request = Req()
+    def abort(self, c): raise RuntimeError('abort')
+    def continue_(self): print('CONTINUE')
+m.route_handler(Route())"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no se pudo abortar"* ]]
+  [[ "$output" != *"CONTINUE"* ]]
+}

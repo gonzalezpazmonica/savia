@@ -141,6 +141,19 @@ EOF
   [[ "$output" == *'"verdict": "PASS"'* ]]
 }
 
+@test "tiered: un veredicto sin veto o sin confidence numérica produce VETO" {
+  local full body
+  for full in '{"judge":"%s"}' '{"judge":"%s","veto":false}' '{"judge":"%s","confidence":0.9}' \
+    '{"judge":"%s","veto":false,"confidence":"0.9"}' '{"judge":"%s","veto":false,"confidence":true}'; do
+    body="${full//%s/\$1}"
+    printf '#!/usr/bin/env bash\ncat <<JSON\n%s\nJSON\n' "$body" > "$FAKE/scripts/run-judge.sh"
+    run env SAVIA_TIERED_TRIBUNAL=on bash "$FAKE/scripts/tribunal-tiered-runner.sh" \
+      --tribunal court --tier0-judges j1 --tier1-judges j2
+    [ "$status" -eq 1 ]
+    [[ "$output" == *'"verdict": "VETO"'* ]]
+  done
+}
+
 # ── 6: recommendation aggregate sin scores utilizables ───────────────────────
 
 @test "recommendation aggregate: cuatro JSON sin score no dan PASS" {
