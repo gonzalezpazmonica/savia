@@ -9,7 +9,9 @@ SCRIPT="scripts/propuestas-index-gen.sh"
 setup() {
   set -uo pipefail
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  INDEX_GEN="$REPO_ROOT/$SCRIPT"
+  # Rutas literales: ci-bats-deps.sh selecciona esta suite cuando cambian.
+  INDEX_GEN="$REPO_ROOT/scripts/propuestas-index-gen.sh"
+  HOOK_REGEN="$REPO_ROOT/.claude/hooks/agents-md-auto-regenerate.sh"
   AGENTS_GEN="$REPO_ROOT/scripts/agents-md-generate.sh"
   SAFE_LOG="$REPO_ROOT/scripts/agents-md-safe-log.py"
   SUITE="$REPO_ROOT/tests/test_autoregeneradores_seguridad.py"
@@ -80,6 +82,7 @@ teardown() {
 @test "autoregeneradores: generadores con set -u y sintaxis valida" {
   grep -q '^set -uo pipefail' "$INDEX_GEN"
   grep -q '^set -uo pipefail' "$AGENTS_GEN"
+  bash -n "$HOOK_REGEN"
   bash -n "$INDEX_GEN"
   bash -n "$AGENTS_GEN"
 }
