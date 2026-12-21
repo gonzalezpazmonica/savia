@@ -29,7 +29,7 @@ SARA propuso un runtime de aplicaciones heterogéneas (Linux, VM, Wine, RemoteAp
 2. El catálogo de Space es de assets del motor (comandos, agentes, skills, hooks), no de aplicaciones. El `SandboxBackend` aísla el proceso bash del motor, no una aplicación gráfica. «Adapter» existe como proveedor de inferencia y como backend de sandbox; ninguno es un adaptador de runtime de aplicaciones.
 3. SE-439 ya diseña la base. Lo que falta es el **recorrido de una aplicación** que la conecte con proyecto, datos, autoridad y recibos: catálogo → lanzamiento autorizado → instancia → superficie → objeto y proyecto → interacción mediada → artefactos y recibos → cierre o recuperación.
 
-Hay una dependencia de seguridad abierta: la prueba S0 de SE-446 registró dos vías de autoaprobación en modo interactivo (`pair.sock` y `engine.sock`) con montaje degradado; el modo mediado quedó sin medir. Hasta cerrarla, no se concede a un agente ninguna operación sobre una aplicación.
+Hay una dependencia de seguridad abierta: la prueba S0 de SE-446 no está cerrada con evidencia pública. Hasta cerrarla, no se concede a un agente ninguna operación sobre una aplicación.
 
 ## Objetivo
 
