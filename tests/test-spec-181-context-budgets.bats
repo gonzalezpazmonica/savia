@@ -264,3 +264,40 @@ l1_rules() {
   run bash -c 'diff <(printf "") <(grep -l "^context_tier: L1$" '"$DOMAIN_DIR"'/*.md)'
   [ "$status" -ne 0 ]
 }
+
+# ── Fail-closed: sin fuente o sin metadata no hay PASS ────────────────────────
+
+mk_budget_root() {
+  BROOT="$BATS_TEST_TMPDIR/broot"
+  mkdir -p "$BROOT/scripts"
+  cp "$SCRIPT" "$BROOT/scripts/"
+}
+
+@test "SPEC-181 (negative): directorio fuente ausente falla" {
+  mk_budget_root
+  run bash "$BROOT/scripts/audit-context-budget.sh" --json
+  [ "$status" -ne 0 ]
+}
+
+@test "SPEC-181 (negative): directorio fuente vacío (cero ficheros) falla" {
+  mk_budget_root
+  mkdir -p "$BROOT/docs/rules/domain"
+  run bash "$BROOT/scripts/audit-context-budget.sh" --json
+  [ "$status" -ne 0 ]
+}
+
+@test "SPEC-181 (negative): fichero sin metadata hace fallar el script" {
+  mk_budget_root
+  mkdir -p "$BROOT/docs/rules/domain"
+  echo "# sin frontmatter" > "$BROOT/docs/rules/domain/a.md"
+  run bash "$BROOT/scripts/audit-context-budget.sh" --json
+  [ "$status" -ne 0 ]
+}
+
+@test "SPEC-181: fuente con metadata válida sigue pasando" {
+  mk_budget_root
+  mkdir -p "$BROOT/docs/rules/domain"
+  printf -- '---\ncontext_tier: L2\ntoken_budget: 100\n---\n# a\n' > "$BROOT/docs/rules/domain/a.md"
+  run bash "$BROOT/scripts/audit-context-budget.sh" --json
+  [ "$status" -eq 0 ]
+}

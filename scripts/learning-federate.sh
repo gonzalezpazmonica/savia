@@ -10,7 +10,8 @@
 # Usage:
 #   learning-federate.sh --list                       # lista lecciones locales
 #   learning-federate.sh --import <id> [--output-dir] # importa como INFERRED
-#   learning-federate.sh --share <id> --to <url> [--token]  # push a dome remoto
+#   learning-federate.sh --share <id> --to <url> [--token] [--allow-confidentiality N2]
+#                                       # push a dome remoto (solo N1 por defecto)
 #   learning-federate.sh --search-remote --url <url> --query <q>  # busca en remoto
 #
 # Exit codes: 0 ok, 1 ya existe, 2 usage, 3 no encontrado/fail
@@ -33,9 +34,10 @@ REMOTE_URL=""
 REMOTE_TOKEN=""
 SEARCH_REMOTE=false
 REMOTE_QUERY=""
+ALLOW_CONF="N1"   # nivel máximo exportable; N2 exige --allow-confidentiality N2
 
 usage() {
-  sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -51,10 +53,41 @@ while [[ $# -gt 0 ]]; do
     --search-remote) SEARCH_REMOTE=true; shift ;;
     --url) REMOTE_URL="$2"; shift 2 ;;
     --query) REMOTE_QUERY="$2"; shift 2 ;;
+    --allow-confidentiality) ALLOW_CONF="${2:-}"; shift 2 ;;
     -h|--help) usage ;;
     *) shift ;;
   esac
 done
+
+# IDs: allowlist estricta, sin separadores ni '..' (AUD14: path traversal).
+valid_id() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [[ "$1" != *..* ]]
+}
+for _idv in "$SHARE_ID" "$IMPORT_ID"; do
+  if [[ -n "$_idv" ]] && ! valid_id "$_idv"; then
+    echo "ERROR: id inválido (solo [A-Za-z0-9._-], sin '..'): $_idv" >&2
+    exit 2
+  fi
+done
+case "$ALLOW_CONF" in
+  N1|N2) ;;
+  *) echo "ERROR: --allow-confidentiality solo admite N1 o N2" >&2; exit 2 ;;
+esac
+
+# Normaliza a una sola línea sin caracteres de control (CR, LF, NEL, LS, PS).
+yt() {
+  python3 -c '
+import re, sys
+print(re.sub(r"[\x00-\x1f\x7f\x85\u2028\u2029]+", " ", sys.argv[1]).strip())' "$1"
+}
+# Escalar YAML seguro: texto llano solo si no tiene sintaxis YAML (sin ':',
+# '#', comillas, corchetes...); si no, entrecomillado JSON (YAML válido).
+yq() {
+  python3 -c '
+import json, re, sys
+v = sys.argv[1]
+print(v if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./ -]*", v) else json.dumps(v, ensure_ascii=False))' "$(yt "$1")"
+}
 
 # ── SCL-009: resolver URL desde el registry si no se pasó --url/--to ────────
 # Requisito de URL SOLO para modos remotos (--share/--search-remote). Los modos
@@ -109,8 +142,16 @@ if [[ -n "$SHARE_ID" ]]; then
   [[ -z "$REMOTE_URL" ]] && { echo "ERROR: --to <url> requerido con --share" >&2; exit 2; }
   SRC="$LEARN_DIR/${SHARE_ID}.md"
   [[ -f "$SRC" ]] || { echo "ERROR: lesson not found: $SHARE_ID" >&2; exit 3; }
+  # Política de exportación (AUD14 P1), fail-closed: sin campo o nivel
+  # desconocido => no exportable. N2 solo con opt-in explícito; N3+ nunca.
+  CONF=$(grep -m1 '^confidentiality:' "$SRC" | sed 's/^confidentiality:[[:space:]]*//' | tr -d '\r ')
+  case "$CONF" in
+    N1) ;;
+    N2) [[ "$ALLOW_CONF" == "N2" ]] || { echo "ERROR: lección N2 no exportable sin --allow-confidentiality N2" >&2; exit 3; } ;;
+    *) echo "ERROR: confidencialidad '${CONF:-ausente}' no exportable (solo N1, o N2 con opt-in)" >&2; exit 3 ;;
+  esac
   CONTENT=$(cat "$SRC")
-  PAYLOAD=$(python3 -c "import json,sys;print(json.dumps({'path':'learning/$SHARE_ID.md','content':sys.argv[1]}))" "$CONTENT")
+  PAYLOAD=$(python3 -c "import json,sys;print(json.dumps({'path':'learning/'+sys.argv[2]+'.md','content':sys.argv[1]}))" "$CONTENT" "$SHARE_ID")
   AUTH=(); [[ -n "$REMOTE_TOKEN" ]] && AUTH=(-H "Authorization: Bearer $REMOTE_TOKEN")
   RESP=$(curl -s --max-time 8 -X POST "${AUTH[@]}" -H 'Content-Type: application/json' \
     -d "$PAYLOAD" "$REMOTE_URL/share" 2>/dev/null) || true
@@ -152,7 +193,8 @@ EHASH=$(grep -m1 '^  evidence_hash: ' "$SRC" | sed 's/^  evidence_hash: //')
 CRITERION_ID=$(grep -m1 '^  criterion_id: ' "$SRC" | sed 's/^  criterion_id: //' || true)
 DIAG=$(sed -n '/^## Diagnóstico/,/^## Cambio propuesto/p' "$SRC" | grep -v '^##' | grep -v '^$' | head -2 | tr '\n' ' ' | sed 's/  */ /g')
 CHANGE=$(sed -n '/^## Cambio propuesto/,/^## Origen/p' "$SRC" | grep -v '^##' | grep -v '^$' | head -2 | tr '\n' ' ' | sed 's/  */ /g')
-FED_ORIGIN="[federada de la cúpula] $ORIGIN"
+FED_ORIGIN=$(yt "[federada de la cúpula] $ORIGIN")
+DIAG=$(yt "$DIAG"); CHANGE=$(yt "$CHANGE"); TARGET_T=$(yt "$TARGET"); EHASH_T=$(yt "$EHASH")
 
 mkdir -p "$OUTPUT_DIR"
 LOCAL_FILE="$OUTPUT_DIR/${IMPORT_ID}.md"
@@ -170,11 +212,11 @@ id: $IMPORT_ID
 type: learning_proposal
 provenance: INFERRED
 lifecycle: proposed
-origin: $FED_ORIGIN
-trigger: $TRIGGER
-target: $TARGET
-criterion_id: $CRITERION_ID
-evidence_hash: $EHASH
+origin: $(yq "$FED_ORIGIN")
+trigger: $(yq "$TRIGGER")
+target: $(yq "$TARGET")
+criterion_id: $(yq "$CRITERION_ID")
+evidence_hash: $(yq "$EHASH")
 created_utc: $CREATED_UTC
 federated: true
 source_dome: SaviaLearning
@@ -188,7 +230,7 @@ $FED_ORIGIN
 
 ## Evidencia
 
-$EHASH (hash de la cúpula)
+$EHASH_T (hash de la cúpula)
 
 ## Diagnóstico
 
@@ -200,7 +242,7 @@ $CHANGE
 
 ## Destino
 
-$TARGET
+$TARGET_T
 EOF
 
 echo "IMPORTED: $LOCAL_FILE"

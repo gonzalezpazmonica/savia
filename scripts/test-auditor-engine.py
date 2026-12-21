@@ -100,7 +100,7 @@ def c9_assertions(c):
 
 # SE-456: tests que no pueden fallar. V1 = aserción anulada con `|| true`/`|| :`;
 # V2 = `run` sin ninguna aserción detrás (ni $status, ni $output, ni nada que pueda fallar);
-# V3 = `run` cuyo estado se ignora pero con otras aserciones detrás: débil, no vacío.
+# V4 = @test sin ninguna sentencia que pueda fallar (cuerpo vacío, `:`, `echo`…); V3 = `run` cuyo estado se ignora pero con otras aserciones detrás: débil, no vacío.
 ASSERT_LINE = re.compile(r'(?:^|;\s*)(?:\[\[?\s|test\s|(?:assert|refute)_\w+|grep\s+(?:-\S+\s+)*(?:-\w*q\w*|--quiet)\b)')
 NEUTRALIZED = re.compile(r'\|\|\s*(?:true|:|(?:/\S+/)?true|exit\s+0|return\s+0|echo\b[^|&;()\[\]]*)\s*;?\s*(?:#.*)?$')
 RUN_LINE = re.compile(r'^run(\s|$)')
@@ -319,9 +319,20 @@ def units_analyzed(c):
     """Número de @test que el motor analiza (L8: comparable con `grep -c '^@test '`)."""
     return sum(1 for kind, _, _ in _blocks(c) if kind == "test")
 
+# Tuberías, sustituciones, redirecciones y encadenados pueden hacer fallar la sentencia.
+CAN_FAIL_SYNTAX = re.compile(r'\||\$\(|`|&&|>|<')
+
+def no_failing_statement(body):
+    """V4: ni una sentencia del cuerpo puede hacer fallar el test (vacío, `:`, `true`, `echo`, asignaciones)."""
+    return all(NON_ASSERT.match(s) and not RUN_LINE.match(s) and not CAN_FAIL_SYNTAX.search(s) for _, s in body)
+
 def vacuity_all(c):
     found = []
     for kind, name, body in _blocks(c):
+        if kind == "test" and no_failing_statement(body):
+            found.append({"test": name, "line": body[0][0] if body else 0, "kind": "V4",
+                          "text": (body[0][1][:120] if body else "(sin cuerpo)")})
+            continue
         for idx, (n, s) in enumerate(body):
             if (ASSERT_LINE.search(s) and NEUTRALIZED.search(s) and only_assertions(s)) or IF_NOOP.match(s):
                 found.append({"test": name, "line": n, "kind": "V1", "text": s[:120]})

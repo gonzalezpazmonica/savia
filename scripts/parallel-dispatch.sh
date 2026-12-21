@@ -29,6 +29,14 @@ DISPATCH_DIR="${SAVIA_DISPATCH_DIR:-$HOME/.savia/dispatch}"
 mkdir -p "$DISPATCH_DIR"
 iso_now() { date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown"; }
 
+# El id forma parte de rutas: solo [A-Za-z0-9._-], sin empezar por punto ni contener «..».
+valid_id() {
+  if [[ ! "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ || "$1" == *..* ]]; then
+    echo "ERROR: id inválido (solo letras, números, '.', '_' y '-'; sin '..' ni '/'): $1" >&2
+    return 2
+  fi
+}
+
 job_file() { echo "$DISPATCH_DIR/$1.job.json"; }
 out_file() { echo "$DISPATCH_DIR/$1.out"; }
 
@@ -36,7 +44,7 @@ cmd_launch() {
   local id="" dir="" cmd="" timeout=3600
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --id) id="$2"; shift 2 ;;
+      --id) id="${2:-}"; valid_id "$id" || return 2; shift 2 ;;
       --dir) dir="$2"; shift 2 ;;
       --cmd) cmd="$2"; shift 2 ;;
       --timeout) timeout="$2"; shift 2 ;;
@@ -78,7 +86,7 @@ cmd_status() {
   local id="" quiet=false
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --id) id="$2"; shift 2 ;;
+      --id) id="${2:-}"; valid_id "$id" || return 2; shift 2 ;;
       --all) id=""; shift ;;
       --quiet) quiet=true; shift ;;
       *) shift ;;
@@ -110,7 +118,7 @@ cmd_collect() {
   local id="" fail_fast=false
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --id) id="$2"; shift 2 ;;
+      --id) id="${2:-}"; valid_id "$id" || return 2; shift 2 ;;
       --all) id=""; shift ;;
       --fail-fast) fail_fast=true; shift ;;
       *) shift ;;
@@ -147,7 +155,7 @@ cmd_clean() {
   local id="" all_done=false
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --id) id="$2"; shift 2 ;;
+      --id) id="${2:-}"; valid_id "$id" || return 2; shift 2 ;;
       --done) all_done=true; shift ;;
       *) shift ;;
     esac

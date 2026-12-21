@@ -107,7 +107,8 @@ for l in open(f):
     d=json.loads(l)
     if unread and d.get('status')=='read': continue
     n+=1
-    print(f"{d['id']}\t{d['from']}->{d['to']}\t[{d['role']}]\t{d['status']}\t{d['message'][:80]}")
+    # El remitente lo declara quien escribe: no está autenticado.
+    print(f"{d['id']}\t{d['from']}(no verificado)->{d['to']}\t[{d['role']}]\t{d['status']}\t{d['message'][:80]}")
 if n==0: print("(sin mensajes pendientes)")
 PY
 }

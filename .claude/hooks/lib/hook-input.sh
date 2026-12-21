@@ -21,6 +21,15 @@ hook_extract_command() {
         echo "BLOQUEADO: Bash sin tool_input.command de tipo texto; no se puede evaluar." >&2
         return 2
       fi
+      # command presente con tipo no string (array, objeto, número, booleano) en cualquier herramienta: fallo cerrado.
+      # Ausente o null sigue siendo 0 fuera de Bash: Write, Read… no llevan command.
+      local _ctype
+      _ctype=$(jq -r '.tool_input.command | type' <<<"$input" 2>/dev/null) || _ctype=""
+      if [[ "$_ctype" != "string" && "$_ctype" != "null" ]]; then
+        HOOK_COMMAND=""
+        echo "BLOQUEADO: tool_input.command no es una cadena; no se puede evaluar." >&2
+        return 2
+      fi
       return 0
     fi
     HOOK_COMMAND=""
