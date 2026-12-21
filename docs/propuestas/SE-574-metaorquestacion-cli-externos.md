@@ -10,6 +10,12 @@ phase: A
 risk: L2
 human_surface: false
 related_specs: [SE-457, SE-461, SE-477, SE-495, SE-531, SE-557]
+origin: "Decisión de la operadora por pregunta interactiva el 2026-12-19: excepción a la congelación del 2026-11-25, primero la spec y después la implementación por fases. Solo spec, sin implementar."
+timeline:
+  - from: "2026-12-19"
+    learned: "2026-12-19"
+    value: "PROPOSED"
+    source: "operadora, decisión por pregunta interactiva, 2026-12-19"
 ---
 
 # SE-574 — Metaorquestación de CLI externos
@@ -18,7 +24,7 @@ related_specs: [SE-457, SE-461, SE-477, SE-495, SE-531, SE-557]
 
 ## Objective
 
-Proponer una capacidad instalable por cualquier operador para encadenar CLI de distintos proveedores con revisión independiente, aislamiento, presupuestos y cola persistente. La decisión de la operadora del 2026-12-19 exceptúa esta spec de la congelación; la implementación queda para fases posteriores y requiere aprobación. Las estimaciones son preliminares, sin medición.
+Proponer una capacidad instalable por cualquier operador para encadenar CLI de distintos proveedores con revisión independiente, aislamiento, presupuestos y cola persistente. La decisión de la operadora del 2026-12-19 exceptúa esta spec de la congelación del 2026-11-25 (`docs/ROADMAP.md:34`); la excepción aún no consta en ese documento, cuya única excepción escrita es otra, y la persona la confirma al revisar. La implementación queda para fases posteriores y requiere aprobación. Las estimaciones son preliminares, sin medición.
 
 ## Principles affected
 
