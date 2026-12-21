@@ -350,3 +350,29 @@ for r in d["runs"]:
   [[ "$output" == *"derived_status : needs_input"* ]]
   [[ "$output" == *"espera humana · CI: fallida"* ]]
 }
+
+# La skill es lo que leen los agentes para interpretar el tablero.
+SKILL=".claude/skills/agent-runs-board/SKILL.md"
+
+@test "skill names the approved column as the CLI does and never claims readiness" {
+  run grep -i "ready to merge" "$SKILL"
+  [ "$status" -eq 1 ]
+  grep -q '^  savia.summary: .*/In review/Review approved/Done\.' "$SKILL"
+  row=$(grep '^| REVIEW APPROVED |' "$SKILL")
+  [[ "$row" == *"la revisión está aprobada"* ]]
+  [[ "$row" == *"no dice nada de CI, conflictos, vigencia ni autoridad"* ]]
+  [[ "$row" != *"mergeable"* ]]
+}
+
+@test "skill board section tells readers to look at the separate factors" {
+  section=$(awk '/^## Lectura del board/{on=1; next} /^## /{on=0} on' "$SKILL")
+  for word in '`factors`' "espera humana" "CI" "conflictos" "vigencia de la revisión" "autoridad" "desconocid"; do
+    [[ "$section" == *"$word"* ]]
+  done
+}
+
+@test "SE-349 amendment declares an admitted version reason" {
+  run bash scripts/document-cycle-check.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"SE-349-agent-runs-ledger"* ]]
+}
