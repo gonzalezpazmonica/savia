@@ -207,25 +207,37 @@ sys.exit(1 if len(ids) != 143 or ajenos or len(lista) != len(base) or not lista 
     "$ROOT/scripts/osv-lockfile-audit.py" "$ROOT"
 }
 
-# Copia la línea base versionada a $BATS_TEST_TMPDIR/mut.json cambiando, en la primera excepción
-# ajena a la foto, el campo $1 al valor JSON $2 (o quitándolo si $2 es «-»).
+# Copia la línea base versionada a $BATS_TEST_TMPDIR/mut.json añadiendo una excepción válida ajena
+# a la foto (la línea base puede no tener ninguna) y cambiando en ella el campo $1 al valor JSON $2
+# (o quitándolo si $2 es «-»). Sin $1, la añade sin mutar.
 mutar_ajena() {
   python3 -I -c '
 import json, sys
 campo, valor, src, fot, dst = sys.argv[1:6]
 ids = {l.strip() for l in open(fot) if l.strip() and not l.startswith("#")}
 d = json.load(open(src))
-e = next(e for e in d["exceptions"] if e["id"] not in ids)
-if valor == "-":
+e = {"id": "GHSA-aaaa-bbbb-cccc", "motivo": "sin versión corregida: ajena de prueba",
+     "caduca": "2026-12-31", "lockfiles": ["projects/savia-sonora/app/uv.lock"]}
+assert e["id"] not in ids
+d["exceptions"].append(e)
+if not campo:
+    pass
+elif valor == "-":
     e.pop(campo)
 else:
     e[campo] = json.loads(valor)
-json.dump(d, open(dst, "w"))' "$1" "$2" "$ROOT/docs/security/osv-baseline.json" \
+json.dump(d, open(dst, "w"))' "${1:-}" "${2:-}" "$ROOT/docs/security/osv-baseline.json" \
     "$ROOT/tests/fixtures/se466-osv-bloqueantes-20261128.txt" "$BATS_TEST_TMPDIR/mut.json"
 }
 
 @test "P1-1: la línea base versionada es un subconjunto sin duplicados de los 143 avisos del 2026-11-28" {
   run foto_base
+  [ "$status" -eq 0 ]
+}
+
+@test "P1-1 control: una excepción ajena acotada y con caducidad pasa la foto" {
+  mutar_ajena
+  run foto_base "$BATS_TEST_TMPDIR/mut.json"
   [ "$status" -eq 0 ]
 }
 
