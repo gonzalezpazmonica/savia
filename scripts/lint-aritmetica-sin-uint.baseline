@@ -29,10 +29,8 @@
 .claude/hooks/pre-llm-tabular-detect.sh	MD_LINES	TOTAL_TABULAR=$((CSV_LINES + MD_LINES))
 .claude/hooks/pre-llm-tabular-detect.sh	mode	if ((mode == "keep") == (t == 1)) print line[i]
 .claude/hooks/protected-job-guard.sh	SAVIA_DELEGATION_DEPTH	elif [[ "${SAVIA_DELEGATION_DEPTH:-0}" -ge 1 ]]; then
-.claude/hooks/re-anchor-redlines.sh	ANCHOR_INTERVAL	if [[ "$((TURN_COUNT % ANCHOR_INTERVAL))" -eq 0 ]] && [[ "$TURN_COUNT" -gt 0 ]]; then
 .claude/hooks/session-init.sh	LP_ACTIVE	if [ "${LP_ACTIVE:-0}" -gt 0 ]; then
 .claude/hooks/spec156-token-budget-projection.sh	CTX_TARGET	PROJECTED=$(( PROMPT_TOKENS + CTX_TARGET ))
-.claude/hooks/stop-quality-gate.sh	SECRETS_FOUND	if [ "$SECRETS_FOUND" -gt 0 ]; then
 .claude/hooks/token-tracker-middleware.sh	MAX	PCT=$(( USED * 100 / MAX ))
 .claude/hooks/token-tracker-middleware.sh	USED	PCT=$(( USED * 100 / MAX ))
 .claude/hooks/token-tracker-middleware.sh	USED	[[ "$USED" -eq 0 ]] && exit 0 # Variables no disponibles → fail-safe
@@ -424,7 +422,6 @@ scripts/twin-load.sh	TOKEN_BUDGET	TWIN_CONTENT="${TWIN_CONTENT:0:$(( TOKEN_BUDGE
 scripts/twin-load.sh	TOKEN_BUDGET	if [[ "$TOKEN_EST" -gt "$TOKEN_BUDGET" ]]; then
 scripts/twin-refresh.sh	SLIP_NUM	if [[ "$SLIP_NUM" -ge 4 ]] || [[ "$NEXT_BLOCKER_VAL" != "no blockers detected" ]]; then
 scripts/twin-refresh.sh	SLIP_NUM	if [[ "$SLIP_NUM" -ge 6 ]]; then
-scripts/validate-ci-local.sh	DIRTY	if [[ "$DIRTY" -eq 0 ]]; then
 scripts/validate-critical-facts-cap.sh	l_end	if [[ "$n_start" -ne 1 || "$n_end" -ne 1 || "${l_start:-0}" -ge "${l_end:-0}" ]]; then
 scripts/validate-critical-facts-cap.sh	l_start	if [[ "$n_start" -ne 1 || "$n_end" -ne 1 || "${l_start:-0}" -ge "${l_end:-0}" ]]; then
 scripts/validate-devops-checks.sh	with_dates	elif [[ "$with_dates" -eq 0 ]]; then
