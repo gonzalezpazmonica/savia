@@ -67,6 +67,13 @@ jobs:
           SONORA_VENV: ${{ runner.temp }}/sonora-venv312
         run: bash scripts/sonora-tests.sh backend
 
+      - name: Plugin tests (fail closed on stale weights list)
+        env:
+          SONORA_VENV: ${{ runner.temp }}/sonora-venv312
+        run: |
+          sudo apt-get install -y --no-install-recommends bats
+          bats tests/test-sonora-tests.bats
+
   frontend:
     name: Sonora frontend (vitest + tsc)
     runs-on: ubuntu-24.04
@@ -80,7 +87,7 @@ jobs:
       - name: Setup Node.js 22
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22'
+          node-version: '22.19'
 
       - name: Frontend tests and typecheck
         run: bash scripts/sonora-tests.sh frontend
