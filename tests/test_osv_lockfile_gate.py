@@ -561,12 +561,11 @@ def test_scope_ratchet_acotar_no_es_ampliar(gitrepo, tmp_path, capsys):
     assert ratchet_gate(gitrepo, off) == 0
 
 
-def test_orjson_excepcion_versionada_acotada_a_sonora():
+def test_orjson_fuera_de_sonora_y_sin_excepciones():
     root = SCRIPT.parent.parent
     entries = osv.load_baseline(root / "docs" / "security" / "osv-baseline.json",
-                                today=osv.date(2026, 12, 11), root=root)
-    by_id = {e["id"]: e for e in entries}
-    for gid in ("GHSA-8w9h-qcf8-jg86", "GHSA-xx49-6mph-j9xm", "GHSA-x24x-6cph-g679"):
-        assert by_id[gid]["lockfiles"] == ["projects/savia-sonora/app/uv.lock"]
-        assert by_id[gid]["caduca"] == osv.date(2026, 12, 18)
-        assert "operadora" in by_id[gid]["motivo"] and "pickledb" in by_id[gid]["motivo"]
+                                today=osv.date(2026, 12, 21), root=root)
+    retirados = {"GHSA-8w9h-qcf8-jg86", "GHSA-xx49-6mph-j9xm", "GHSA-x24x-6cph-g679"}
+    assert not retirados & {e["id"] for e in entries}
+    lock = (root / "projects" / "savia-sonora" / "app" / "uv.lock").read_text(encoding="utf-8")
+    assert 'name = "orjson"' not in lock
