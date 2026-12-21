@@ -7,6 +7,7 @@ import datetime as dt
 import json
 
 from . import backup, catalogo, events, nocturna, store
+from .store import PulseError
 
 LOCAL = "%H:%M"
 
@@ -137,11 +138,13 @@ def collect(root, ahora=None, env=None):
     out["nocturna"] = _nocturna(evs if est_l == store.OK else None, ahora, env,
                                 est_l == store.OK and (_rechazo_sin_superar(raw, rechazadas, env) or (len(raw) > 0 and not raw.endswith(b"\n"))))
     out["trabajos"], out["terminados_hoy"] = jobs, fin_hoy
-    est_p = backup.estado_peticiones(root)
-    out["peticiones"] = est_p
-    if est_p == store.FALLIDA:
-        out["problemas"].append("no puedo leer la lista de pendientes; no sé si hay algo esperando")
-    todas = backup.pendientes(root, ahora, incluir_respaldo=True)
+    try:
+        todas = backup.pendientes(root, ahora, incluir_respaldo=True)
+        out["pendientes_error"] = None
+    except PulseError as exc:
+        todas = []
+        out["pendientes_error"] = str(exc)
+        out["problemas"].append("no puedo leer la lista de pendientes (%s)" % exc)
     out["avisos"] = sum(1 for p in todas if backup.es_aviso(p))
     out["pendientes"] = [{"que": p["que"], "critica": p["critica"]} for p in todas if not backup.es_aviso(p)]
     out["modo"] = MODO
@@ -221,8 +224,8 @@ def render(d):
     if d["pendientes"]:
         crit = sum(1 for x in d["pendientes"] if x["critica"])
         L.append("Esperan algo de ti: %d%s. Detalle: pulse inbox." % (len(d["pendientes"]), " (%d crítica(s))" % crit if crit else ""))
-    elif d.get("peticiones") == store.FALLIDA:
-        L.append("Esperan algo de ti: no puedo leerlo, no asumas que no hay nada.")
+    elif d.get("pendientes_error"):
+        L.append("Esperan algo de ti: no lo sé, no puedo leer la lista de pendientes. Estado degradado; no asumas que no hay nada.")
     else:
         L.append("Esperan algo de ti: nada que conste.")
     c = d["catalogo"]

@@ -96,6 +96,15 @@ EOF
   cd "$REPO_ROOT"
 }
 
+# Corpus con procedencia git; $1 = fecha ISO de la versión (default: ahora).
+sellar_corpus() {
+  local d="${1:-$(date -u +%FT%TZ)}"
+  git -C "$CORPUS" init -q
+  git -C "$CORPUS" add -A
+  GIT_AUTHOR_DATE="$d" GIT_COMMITTER_DATE="$d" \
+    git -C "$CORPUS" -c user.email=t@t -c user.name=t commit -q -m "Corpus de prueba"
+}
+
 teardown() {
   rm -rf "$TMPDIR_T"
 }
@@ -271,18 +280,21 @@ teardown() {
 # --- check-status: cmd_check_status, validate_id, fm_field -------------------
 
 @test "check-status: norma vigente" {
+  sellar_corpus
   run bash "$SCRIPT" check-status BOE-A-2018-16673
   [ "$status" -eq 0 ]
   [[ "$output" == *"VIGENTE"* ]]
 }
 
 @test "check-status: norma derogada" {
+  sellar_corpus
   run bash "$SCRIPT" check-status BOE-A-1999-23750
   [ "$status" -eq 0 ]
   [[ "$output" == *"DEROGADA"* ]]
 }
 
 @test "check-status null: sin campo status lo dice explícitamente" {
+  sellar_corpus
   run bash "$SCRIPT" check-status BOE-A-2020-1
   [ "$status" -eq 0 ]
   [[ "$output" == *"DESCONOCIDO"* ]]
@@ -419,4 +431,39 @@ make_origin() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"git pull falló"* ]]
   [[ "$output" != *"Actualizado."* ]]
+}
+
+# --- AUD14: frescura y procedencia del corpus -------------------------------
+
+@test "check-status stale: corpus antiguo no se presenta como VIGENTE (sale 4)" {
+  sellar_corpus "2024-01-01T00:00:00Z"
+  run bash "$SCRIPT" check-status BOE-A-2018-16673
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"NO VERIFICADO"* ]]
+  [[ "$output" != *"Estado: VIGENTE"* ]]
+}
+
+@test "check-status stale: el límite es configurable y explícito" {
+  sellar_corpus "2024-01-01T00:00:00Z"
+  LEGALIZE_ES_MAX_AGE_DAYS=100000 run bash "$SCRIPT" check-status BOE-A-2018-16673
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"VIGENTE"* ]]
+}
+
+@test "check-status sin procedencia: corpus sin git sale 4 como no verificado" {
+  run bash "$SCRIPT" check-status BOE-A-2018-16673
+  [ "$status" -eq 4 ]
+  [[ "$output" == *"NO VERIFICADO"* ]]
+}
+
+@test "status: corpus obsoleto lo avisa" {
+  sellar_corpus "2024-01-01T00:00:00Z"
+  run bash "$SCRIPT" status
+  [[ "$output" == *"NO VERIFICADO"* ]]
+}
+
+@test "corpus sin normas: es/ vacío sale 3" {
+  find "$CORPUS/es" -name '*.md' -delete
+  run bash "$SCRIPT" search ley
+  [ "$status" -eq 3 ]
 }

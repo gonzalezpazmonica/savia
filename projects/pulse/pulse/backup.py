@@ -77,14 +77,18 @@ def estado_peticiones(root):
     return store.read_json(root + "/" + events.PETICIONES, "peticiones")[0]
 
 
-def pendientes(root, ahora=None, incluir_respaldo=False, estricto=False):
-    """Peticiones vigentes sin acuse de Soul; por defecto también sin aviso previo del respaldo."""
+def pendientes(root, ahora=None, incluir_respaldo=False):
+    """Peticiones vigentes sin acuse de Soul; por defecto también sin aviso previo del respaldo.
+
+    Fichero ausente (aún no hay peticiones) = lista vacía legítima. Ilegible,
+    corrupto, inseguro o con JSON inválido: PulseError; nunca «no hay nada».
+    """
     ahora = ahora or store.now()
     estado, snap = store.read_json(root + "/" + events.PETICIONES, "peticiones")
-    if estado == store.FALLIDA and estricto:
-        raise PulseError("no puedo leer las peticiones (fichero dañado o inseguro): no sé si hay avisos; no asumas que no hay")
-    if estado != store.OK:
+    if estado == store.SIN_CONECTAR:
         return []
+    if estado != store.OK:
+        raise PulseError("peticiones.json ilegible (%s); no se sabe qué espera a Soul" % snap)
     est_a, acuses, _ = store.read_jsonl(root + "/" + ACUSES, "acuse")
     # acuses ilegibles: no se sabe qué entregó Soul; se informa (mejor repetir que callar)
     acusados = {a["id"] for a in acuses} if est_a == store.OK else set()
@@ -155,12 +159,12 @@ def entregar(root, max_validez=MAX_VALIDEZ_DEFECTO, maximo=MAX_POR_PASADA, notif
         with store.lock(root):
             events._locked_ledger(root)
             _peticiones_legibles(root)  # la comprobación de fuera del cerrojo no basta: pudo romperse después
-            lista = pendientes(root, estricto=True)[:maximo]
+            lista = pendientes(root)[:maximo]
         for pet in lista:
             with store.lock(root):
                 events._locked_ledger(root)  # ilegible: ni se avisa ni se podría anotar
                 _peticiones_legibles(root)
-                if pet["id"] not in {p["id"] for p in pendientes(root, estricto=True)}:
+                if pet["id"] not in {p["id"] for p in pendientes(root)}:
                     continue  # acusada o caducada entretanto
             texto = "%s: %s" % (MARCA, pet["que"])
             ok = notificador("Savia", texto)
@@ -175,14 +179,15 @@ def entregar(root, max_validez=MAX_VALIDEZ_DEFECTO, maximo=MAX_POR_PASADA, notif
 
 def inbox_text(root):
     """Lo pendiente, en llano, con las cinco cosas de cada petición."""
-    todas = pendientes(root, incluir_respaldo=True)
+    try:
+        todas = pendientes(root, incluir_respaldo=True)
+    except PulseError:
+        return "No puedo leer la lista de pendientes (fichero dañado o inseguro). No asumas que no hay nada."
     avisos = [p for p in todas if es_aviso(p)] if len(todas) else []
     avisos = avisos if len(avisos) >= 2 else []  # uno solo se muestra completo
     pend = [p for p in todas if p not in avisos]
     if not todas:
         estado, _snap = store.read_json(root + "/" + events.PETICIONES, "peticiones")
-        if estado == store.FALLIDA:
-            return "No puedo leer la lista de pendientes (fichero dañado o inseguro). No asumas que no hay nada."
         if estado == store.SIN_CONECTAR:
             return "Todavía no hay lista de pendientes: Pulse no ha publicado ninguna."
         return "No hay nada pendiente de ti."

@@ -50,13 +50,11 @@ validate_privacy() {
     violations+=("Azure credential detectada")
   fi
 
-  # Emails corporativos (excluir @gmail, @outlook, @github)
-  # FIX: Perl lookahead (?!...) doesn't work in grep -E. Use two-stage grep instead.
-  if echo "$content" | grep -qEi '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}'; then
-    # Check if it's NOT one of the known providers
-    if ! echo "$content" | grep -qEi '[a-z0-9._%+-]+@(gmail|outlook|github|hotmail|yahoo)[a-z0-9.-]*\.[a-z]{2,}'; then
-      violations+=("Email corporativo detectado")
-    fi
+  # Emails corporativos: cada direccion por separado (un gmail en el texto
+  # no debe ocultar un email corporativo).
+  if echo "$content" | grep -oEi '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}' \
+      | grep -qviE '@(gmail|outlook|github|hotmail|yahoo)[a-z0-9.-]*\.[a-z]{2,}$'; then
+    violations+=("Email corporativo detectado")
   fi
 
   # IPs privadas
@@ -64,11 +62,25 @@ validate_privacy() {
     violations+=("IP privada detectada")
   fi
 
-  # Rutas absolutas de usuario (two-stage: match /home/user/X, exclude /home/user/claude)
-  if echo "$content" | grep -qE '/home/[a-z]+/[a-z]'; then
-    if ! echo "$content" | grep -qE '/home/[a-z]+/claude(/|$)'; then
-      violations+=("Ruta personal detectada")
-    fi
+  # Rutas absolutas de usuario: cada ruta por separado, excepto /home/user/claude
+  if echo "$content" | grep -oE '/home/[a-z]+/[a-z][^ ]*' \
+      | grep -qvE '^/home/[a-z]+/claude(/|$)'; then
+    violations+=("Ruta personal detectada")
+  fi
+
+  # Datos de Azure DevOps (community-protocol.md): URLs de org, work items, boards
+  if echo "$content" | grep -qEi 'dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com|_workitems|_boards|_apis/wit'; then
+    violations+=("Datos de Azure DevOps detectados")
+  fi
+
+  # Material de carpetas/ficheros excluidos del protocolo
+  if echo "$content" | grep -qE '(^|[^a-zA-Z0-9_-])(projects|output)/[A-Za-z0-9._-]|CLAUDE\.local\.md'; then
+    violations+=("Referencia a projects/, output/ o CLAUDE.local.md")
+  fi
+
+  # Marcadores de nivel de confidencialidad privado (N2-N4b)
+  if echo "$content" | grep -qE '(^|[^A-Za-z0-9])N(2|3|4b?)([^A-Za-z0-9]|$)|confidencial'; then
+    violations+=("Marcador de confidencialidad (N2-N4b/confidencial) detectado")
   fi
 
   # Nombres de proyecto de CLAUDE.local.md
@@ -151,6 +163,12 @@ do_pr() {
 
 # ── Crear Issue ─────────────────────────────────────────────────────
 do_issue() {
+  # Confirmacion explicita por invocacion: --confirm en cualquier posicion.
+  local confirmed=0 args=() a
+  for a in "$@"; do
+    if [ "$a" = "--confirm" ]; then confirmed=1; else args+=("$a"); fi
+  done
+  set -- "${args[@]+"${args[@]}"}"
   local title="${1:?Uso: contribute.sh issue 'título' 'cuerpo' [labels]}"
   local body="${2:-}"
   local labels="${3:-community}"
@@ -177,6 +195,14 @@ do_issue() {
 _pm-workspace $version · Enviado con Savia_"
   else
     full_body="_pm-workspace $version · Enviado con Savia_"
+  fi
+
+  if [ "$confirmed" -ne 1 ]; then
+    log_warn "Issue NO publicado: falta confirmación explícita."
+    echo "  Título: $title"
+    echo "  Muestra el contenido a la persona y, solo tras su «sí», repite el"
+    echo "  mismo comando añadiendo --confirm."
+    exit 2
   fi
 
   log_info "Creando issue en $REPO_FULL..."
@@ -233,6 +259,8 @@ main() {
       fi
       if validate_privacy "$content"; then
         log_ok "Contenido limpio — sin datos privados detectados"
+      else
+        exit 1
       fi
       ;;
     help|*)
@@ -242,7 +270,7 @@ main() {
       echo ""
       echo "Comandos:"
       echo "  pr 'título' ['cuerpo'] [labels]  — Preparar PR comunitario"
-      echo "  issue 'título' ['cuerpo'] [labels] — Crear issue"
+      echo "  issue 'título' ['cuerpo'] [labels] --confirm — Crear issue (sin --confirm no publica)"
       echo "  list [all|pr|issue]               — Listar PRs/issues abiertos"
       echo "  search 'query'                    — Buscar issues/PRs"
       echo "  validate 'contenido'              — Validar privacidad"
