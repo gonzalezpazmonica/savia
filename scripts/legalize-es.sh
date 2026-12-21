@@ -9,10 +9,14 @@ set -uo pipefail
 #   1 sin resultados, norma o artículo inexistente, fallo de git
 #   2 uso o argumento inválido (término vacío, ámbito o identificador no válidos)
 #   3 corpus no disponible (sin fuente no se puede evaluar cumplimiento)
+#   4 corpus no verificado (sin procedencia git o más antiguo que el límite):
+#     no se afirma vigencia
 
 LEGALIZE_ES_DEFAULT_PATH="${LEGALIZE_ES_PATH:-$HOME/.savia/legalize-es}"
 LEGALIZE_ES_REPO="https://github.com/legalize-dev/legalize-es.git"
 SEARCH_LIMIT=20
+# Antigüedad máxima (días) de la versión del corpus para afirmar vigencia.
+LEGALIZE_ES_MAX_AGE_DAYS="${LEGALIZE_ES_MAX_AGE_DAYS:-60}"
 
 usage() {
   cat <<'EOF'
@@ -36,6 +40,7 @@ Exit codes: 0 encontrado · 1 sin resultados/no encontrado · 2 uso inválido
 
 Variables de entorno:
   LEGALIZE_ES_PATH     Ruta del corpus (default: ~/.savia/legalize-es)
+  LEGALIZE_ES_MAX_AGE_DAYS  Antigüedad máxima del corpus para afirmar vigencia (default: 60)
 EOF
 }
 
@@ -43,12 +48,31 @@ err() { echo "ERROR: $*" >&2; }
 
 # El corpus existe si hay normas estatales en es/.
 require_corpus() {
-  if [[ ! -d "$LEGALIZE_ES_DEFAULT_PATH/es" ]]; then
+  if [[ ! -d "$LEGALIZE_ES_DEFAULT_PATH/es" ]] \
+     || [[ -z "$(find "$LEGALIZE_ES_DEFAULT_PATH/es" -name '*.md' -print -quit 2>/dev/null)" ]]; then
     err "legalize-es no instalado en $LEGALIZE_ES_DEFAULT_PATH (falta es/)."
     err "Sin corpus no hay fuente: no se puede afirmar cumplimiento."
     err "Instalar con: bash scripts/legalize-es.sh install"
     exit 3
   fi
+}
+
+# Procedencia y frescura: imprime el motivo y devuelve 1 si el corpus no se
+# puede dar por verificado (sin historial git, o versión más antigua que el límite).
+corpus_freshness() {
+  local ts now age
+  ts=$(git -C "$LEGALIZE_ES_DEFAULT_PATH" log -1 --format=%ct 2>/dev/null)
+  if [[ -z "$ts" ]]; then
+    echo "sin procedencia git: no se puede verificar la versión del corpus"
+    return 1
+  fi
+  now=$(date +%s)
+  age=$(( (now - ts) / 86400 ))
+  if (( age > LEGALIZE_ES_MAX_AGE_DAYS )); then
+    echo "corpus de hace $age días (límite $LEGALIZE_ES_MAX_AGE_DAYS): actualizar con 'legalize-es.sh update'"
+    return 1
+  fi
+  return 0
 }
 
 # Identificadores tipo BOE-A-2018-16673: sin comodines, barras ni puntos.
@@ -105,7 +129,14 @@ cmd_install() {
   if git clone --depth=1 "$LEGALIZE_ES_REPO" "$LEGALIZE_ES_DEFAULT_PATH" 2>&1; then
     local count
     count=$(find "$LEGALIZE_ES_DEFAULT_PATH/es" -name "*.md" 2>/dev/null | wc -l)
+    if [[ "$count" -eq 0 ]]; then
+      err "La instalación no contiene normas en es/: clon descartado."
+      find "$LEGALIZE_ES_DEFAULT_PATH" -mindepth 1 -delete 2>/dev/null
+      return 1
+    fi
     echo "Instalado: $count normas estatales disponibles"
+    echo "   Origen: $LEGALIZE_ES_REPO"
+    echo "   Versión: $(git -C "$LEGALIZE_ES_DEFAULT_PATH" log -1 --format='%H %ci' 2>/dev/null)"
   else
     err "Error al clonar. Verifica conexión a internet."
     return 1
@@ -143,6 +174,10 @@ cmd_status() {
   echo "   Comunidades autónomas: $ccaa_count"
   echo "   Último commit BOE: ${last_commit:-desconocido (sin historial git)}"
   echo "   Espacio en disco: $disk_usage"
+  local why
+  if ! why=$(corpus_freshness); then
+    echo "   NO VERIFICADO: $why"
+  fi
 }
 
 cmd_search() {
@@ -287,6 +322,14 @@ cmd_check_status() {
   if [[ -z "$file" ]]; then
     err "Norma $boe_id no encontrada en el corpus"
     exit 1
+  fi
+
+  local why
+  if ! why=$(corpus_freshness); then
+    echo "$boe_id"
+    echo "   Estado: NO VERIFICADO — $why"
+    echo "   No afirmar vigencia ni cumplimiento con este corpus."
+    exit 4
   fi
 
   local title status rank last_updated status_label
