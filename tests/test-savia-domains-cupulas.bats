@@ -12,6 +12,14 @@ setup() {
   TMPD="$(mktemp -d)"
 }
 
+# El vault real está gitignored: donde no existe (CI, clon limpio) se genera uno temporal.
+vault_bajo_prueba() {
+  if [[ ! -d "$VAULT" ]]; then
+    VAULT="$TMPD/vault-generado"
+    "$GEN" --catalog "$CATALOG" --vault "$VAULT" >/dev/null
+  fi
+}
+
 teardown() {
   rm -rf "$TMPD" 2>/dev/null || true
 }
@@ -51,8 +59,8 @@ assert all(not os.path.isabs(x['path']) for x in d['domes'].values()), d
   done
 }
 
-@test "L23: cada cúpula del vault real tiene lifecycle válido y N1" {
-  [[ -d "$VAULT" ]] || skip "vault local SaviaDomains no presente (gitignored)"
+@test "L23: cada cúpula del vault (real o generado) tiene lifecycle válido y N1" {
+  vault_bajo_prueba
   # Una cúpula nace cupula-creada y pasa a digerida al procesar su dominio
   # (ej. RBT, docs/domains/savia-domains-catalog.md).
   for f in "$VAULT"/*/*/INDEX.md; do
@@ -61,9 +69,9 @@ assert all(not os.path.isabs(x['path']) for x in d['domes'].values()), d
   done
 }
 
-@test "L23: --check sobre el vault real → OK (34 presentes)" {
+@test "L23: --check sobre el vault (real o generado) → OK (34 presentes)" {
   # vaults/ está gitignored: solo existe en el checkout local de la operadora.
-  [[ -d "$VAULT" ]] || skip "vault local SaviaDomains no presente (gitignored)"
+  vault_bajo_prueba
   "$GEN" --check --catalog "$CATALOG" --vault "$VAULT"
 }
 

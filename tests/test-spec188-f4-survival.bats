@@ -6,6 +6,7 @@
 
 bats_require_minimum_version 1.5.0
 
+# El clon de CI no tiene rama local main: los tests sobre el repo real miden HEAD.
 setup() {
   REPO_ROOT="$(git -C "$(dirname "$BATS_TEST_FILENAME")" rev-parse --show-toplevel 2>/dev/null || pwd)"
   SURVIVAL_SCRIPT="${REPO_ROOT}/scripts/fix-survival-check.sh"
@@ -20,14 +21,14 @@ setup() {
 
 # 2 — --json flag produces valid JSON
 @test "fix-survival-check.sh --json produces valid JSON" {
-  run bash "$SURVIVAL_SCRIPT" --json --days 7
+  run bash "$SURVIVAL_SCRIPT" --json --days 7 --branch HEAD
   [ "$status" -eq 0 ]
   echo "$output" | python3 -c "import sys, json; json.load(sys.stdin)"
 }
 
 # 3 — survival_rate is in [0, 1]
 @test "fix-survival-check.sh survival_rate is in [0.0, 1.0]" {
-  OUTPUT=$(bash "$SURVIVAL_SCRIPT" --json --days 7)
+  OUTPUT=$(bash "$SURVIVAL_SCRIPT" --json --days 7 --branch HEAD)
   python3 -c "
 import sys, json
 d = json.loads('''$OUTPUT''')
@@ -39,7 +40,7 @@ print('ok:', rate)
 
 # 4 — JSON output contains all required fields
 @test "fix-survival-check.sh JSON has required fields" {
-  OUTPUT=$(bash "$SURVIVAL_SCRIPT" --json --days 7)
+  OUTPUT=$(bash "$SURVIVAL_SCRIPT" --json --days 7 --branch HEAD)
   python3 -c "
 import sys, json
 d = json.loads('''$OUTPUT''')
@@ -54,7 +55,7 @@ print('all fields present')
 
 # 5 — reverted field is a list
 @test "fix-survival-check.sh reverted field is a JSON array" {
-  OUTPUT=$(bash "$SURVIVAL_SCRIPT" --json --days 7)
+  OUTPUT=$(bash "$SURVIVAL_SCRIPT" --json --days 7 --branch HEAD)
   python3 -c "
 import sys, json
 d = json.loads('''$OUTPUT''')
@@ -65,7 +66,7 @@ print('reverted is list, len:', len(d['reverted']))
 
 # 9 — fix-survival-check.sh handles zero commits gracefully
 @test "fix-survival-check.sh handles zero fix commits (--days 0)" {
-  run bash "$SURVIVAL_SCRIPT" --json --days 0
+  run bash "$SURVIVAL_SCRIPT" --json --days 0 --branch HEAD
   [ "$status" -eq 0 ]
   echo "$output" | python3 -c "
 import sys, json

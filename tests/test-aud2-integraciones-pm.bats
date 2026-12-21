@@ -398,28 +398,27 @@ PY
   ! grep -q 'work-item update' "$W/az.args"
 }
 
+# Ancestro agente fabricado (bash invocado como «claude») y entorno vacío: la prueba no depende de
+# quién lance la suite (en CI no hay agente). Salida 5 = rechazo por contexto de agente.
+init_pty_bajo_agente() {  # init_pty_bajo_agente [VAR=valor ...]
+  local d="$BATS_TEST_TMPDIR/agentbin"; mkdir -p "$d"
+  ln -sf "$(command -v bash)" "$d/claude"
+  env -i "PATH=$PATH" "HOME=$HOME" "S=$S" "$d/claude" -c "$(declare -f init_pty)"'; init_pty "$@"; exit $?' _ "$@"
+}
+
 @test "init: con el entorno limpiado, un ancestro agente también lo bloquea" {
-  ancestor_agent() { python3 -c '
-import os
-p=os.getppid()
-while p>1:
-    s=open(f"/proc/{p}/stat").read(); c=open(f"/proc/{p}/comm").read().strip().lower()
-    if c in ("claude","opencode","codex"): raise SystemExit(0)
-    p=int(s.rsplit(")",1)[1].split()[1])
-raise SystemExit(1)'; }
-  ancestor_agent || skip "sin ancestro agente en este árbol"
-  run init_pty -u CLAUDECODE -u AI_AGENT -u CLAUDE_CODE_ENTRYPOINT
-  [ "$status" -ne 0 ]
+  run init_pty_bajo_agente
+  [ "$status" -eq 5 ]
   [ ! -e "$W/approver/key.pem" ]
 }
 
-@test "init: si python3 falla al decidir el contexto, falla cerrado (Codex r2 P1)" {
+@test "init: un python3 que falla no desactiva la detección de agente (Codex r2 P1)" {
   local fake="$BATS_TEST_TMPDIR/fakebin" real; real="$(command -v python3)"
   mkdir -p "$fake"
   printf '#!/bin/sh\n[ "$1" = "-" ] && [ $# -eq 1 ] && exit 3\nexec %s "$@"\n' "$real" > "$fake/python3"
   chmod +x "$fake/python3"
-  run init_pty -u CLAUDECODE -u AI_AGENT -u CODEX_SANDBOX "PATH=$fake:$PATH"
-  [ "$status" -ne 0 ]
+  run init_pty_bajo_agente "PATH=$fake:$PATH"
+  [ "$status" -eq 5 ]
   [ ! -e "$W/approver/key.pem" ]
   [ ! -e "$W/approver/pub.pem" ]
 }
