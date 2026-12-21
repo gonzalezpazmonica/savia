@@ -209,12 +209,15 @@ the Stop hook `agents-md-auto-regenerate.sh` whenever an agent file changes.
 HEADER
   # Iterate agents alphabetically — sort -V for stable output
   local rows=""
+  local token='^[A-Za-z0-9][A-Za-z0-9_.-]*$'
+  local tool_list='^[A-Za-z0-9_.:*(), /-]+$'
   while IFS= read -r f; do
     [[ -f "$f" ]] || continue
     [[ "$(basename "$f")" == "README.md" ]] && continue
     local name perm desc tools model
     name=$(extract_field "$f" "name")
     [[ -z "$name" ]] && { echo "WARN: skipping ${f}: no name field" >&2; continue; }
+    [[ "$name" =~ $token ]] || { echo "WARN: skipping ${f}: invalid name field" >&2; continue; }
     perm=$(extract_field "$f" "permission_level")
     [[ -z "$perm" ]] && perm="—"
     model=$(extract_field "$f" "model_tier")
@@ -223,6 +226,10 @@ HEADER
     desc=$(sanitise_description "$desc")
     tools=$(extract_tools "$f")
     [[ -z "$tools" ]] && tools="—"
+    # AGENTS.md se lee como instrucciones: nada de `|`, HTML ni texto libre en estas celdas.
+    [[ "$perm" == "—" || "$perm" =~ $token ]] || { echo "WARN: ${f}: invalid permission_level" >&2; perm="invalid"; }
+    [[ "$model" == "—" || "$model" =~ $token ]] || { echo "WARN: ${f}: invalid model_tier" >&2; model="invalid"; }
+    [[ "$tools" == "—" || "$tools" =~ $tool_list ]] || { echo "WARN: ${f}: invalid tools" >&2; tools="invalid"; }
     rows+="| ${name} | ${model} | ${perm} | ${tools} | ${desc} |"$'\n'
   done < <(find "${AGENTS_DIR}" -maxdepth 1 -type f -name '*.md' | sort)
   printf '%s' "$rows"

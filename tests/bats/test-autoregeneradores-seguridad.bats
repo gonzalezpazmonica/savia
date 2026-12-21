@@ -2,13 +2,14 @@
 # BATS tests de los autoregeneradores (AUD14): INDEX.md de propuestas y AGENTS.md.
 # Las aserciones viven en tests/test_autoregeneradores_seguridad.py; esta suite
 # las engancha a la CI, que solo recorre tests/*.bats y tests/python/.
-# SCRIPT=scripts/propuestas-index-gen.sh
 # Ref: docs/specs-archive/2026/SE-222-okf-adoptable-patterns.md
+
+SCRIPT="scripts/propuestas-index-gen.sh"
 
 setup() {
   set -uo pipefail
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  INDEX_GEN="$REPO_ROOT/scripts/propuestas-index-gen.sh"
+  INDEX_GEN="$REPO_ROOT/$SCRIPT"
   AGENTS_GEN="$REPO_ROOT/scripts/agents-md-generate.sh"
   SAFE_LOG="$REPO_ROOT/scripts/agents-md-safe-log.py"
   SUITE="$REPO_ROOT/tests/test_autoregeneradores_seguridad.py"
@@ -49,6 +50,31 @@ teardown() {
   run env PROPUESTAS_DIR_OVERRIDE="$TMP/nonexistent" bash "$INDEX_GEN" --dry-run
   [ "$status" -eq 2 ]
   [[ "$output" == *"not found"* ]]
+}
+
+@test "autoregeneradores: get_field y normalize_status sobre un frontmatter limite (boundary)" {
+  printf -- '---\nspec_id: SE-009\nstatus: aprobado\n---\n' > "$TMP/SE-009.md"
+  : > "$TMP/SE-010-empty.md"
+  run env PROPUESTAS_DIR_OVERRIDE="$TMP" bash "$INDEX_GEN" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"## APPROVED (1)"* ]]
+  [[ "$output" == *"**Total specs**: 1"* ]]
+}
+
+@test "autoregeneradores: usage rechaza un argumento invalido" {
+  run bash "$INDEX_GEN" --inventado
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"unknown arg"* ]]
+}
+
+@test "autoregeneradores: generate_index aplica clean_cell y es zero-diff al repetir" {
+  printf -- '---\nspec_id: SE-011\ntitle: a|<b>\n---\n' > "$TMP/SE-011.md"
+  run env PROPUESTAS_DIR_OVERRIDE="$TMP" bash "$INDEX_GEN"
+  [ "$status" -eq 0 ]
+  grep -qF '| SE-011 | a-&lt;b> |' "$TMP/INDEX.md"
+  run env PROPUESTAS_DIR_OVERRIDE="$TMP" bash "$INDEX_GEN"
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Unchanged: "* ]]
 }
 
 @test "autoregeneradores: generadores con set -u y sintaxis valida" {

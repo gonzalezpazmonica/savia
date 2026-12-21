@@ -71,6 +71,17 @@ done
 
 [[ ! -d "$PROPUESTAS_DIR" ]] && { echo "ERROR: $PROPUESTAS_DIR not found" >&2; exit 2; }
 
+# El directorio por defecto ha de ser el del repo: si docs/ o docs/propuestas son enlaces, no se lee ni se
+# escribe fuera. Los *_OVERRIDE son elección explícita de quien llama.
+if [[ -z "${PROPUESTAS_DIR_OVERRIDE:-}" ]]; then
+  if [[ "$(cd "$PROPUESTAS_DIR" && pwd -P)" != "$(cd "$PROJECT_ROOT" && pwd -P)/docs/propuestas" ]]; then
+    echo "ERROR: $PROPUESTAS_DIR resolves outside the repository; refusing" >&2
+    exit 2
+  fi
+fi
+# mv sobre un directorio (o un enlace a uno) metería el índice dentro de él.
+[[ -d "$INDEX_FILE" ]] && { echo "ERROR: $INDEX_FILE is a directory; refusing" >&2; exit 2; }
+
 # Extract a YAML frontmatter field from a file. Returns empty string if absent.
 get_field() {
   local file="$1" field="$2"
@@ -111,6 +122,19 @@ normalize_status() {
     SUPERSEDED*) printf 'SUPERSEDED' ;;
     *) printf 'UNLABELED' ;;
   esac
+}
+
+# Celda de tabla segura (en REPLY): sin tabuladores (separan columnas internas), sin `|` y sin `<` que abra
+# HTML o un comentario. `<4KB` no abre nada y se deja como está.
+clean_cell() {
+  local v="${1//$'\t'/ }" next
+  v="${v//$'\r'/}"
+  v="${v//|/-}"
+  while [[ "$v" =~ \<([A-Za-z!/?]) ]]; do
+    next="${BASH_REMATCH[1]}"
+    v="${v//"<$next"/"&lt;$next"}"
+  done
+  REPLY="$v"
 }
 
 # Generate the INDEX.md content to stdout
@@ -166,10 +190,12 @@ generate_index() {
     # Fallback: derive status
     status_norm="$(normalize_status "${status:-UNLABELED}")"
 
-    # Sanitize for table (strip pipe chars, escape backticks)
-    title="${title//|/-}"
-    priority="${priority//|/-}"
-    effort="${effort//|/-}"
+    # Sanitize every frontmatter value before it reaches the table
+    clean_cell "$spec_id"; spec_id="$REPLY"
+    clean_cell "$title"; title="$REPLY"
+    clean_cell "$priority"; priority="$REPLY"
+    clean_cell "$effort"; effort="$REPLY"
+    clean_cell "$era"; era="$REPLY"
 
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$status_norm" "$spec_id" "$title" "$priority" "$effort" "$era" "$basename_f" >> "$tmp"
     total_count=$((total_count + 1))
@@ -211,15 +237,19 @@ for line in sys.stdin:
 
 case "$MODE" in
   generate)
-    generate_index > "$INDEX_FILE.tmp"
+    # mktemp crea un fichero nuevo (O_EXCL): un INDEX.md.tmp enlazado de antemano no se sigue.
+    tmp_index="$(mktemp "$INDEX_FILE.XXXXXX")" || { echo "ERROR: cannot create temp file for $INDEX_FILE" >&2; exit 2; }
+    trap 'rm -f "$tmp_index"' EXIT
+    chmod "$(printf '%o' $((0666 & ~8#$(umask))))" "$tmp_index"
+    generate_index > "$tmp_index"
     # Idempotente: si solo cambiaría la marca de tiempo, no se reescribe (evita
     # diffs espurios en cada edición de spec vía post-spec-edit-reindex).
     if [[ -f "$INDEX_FILE" ]] && diff -q <(grep -v '^<!-- Last regenerated:' "$INDEX_FILE") \
-         <(grep -v '^<!-- Last regenerated:' "$INDEX_FILE.tmp") >/dev/null; then
-      rm -f "$INDEX_FILE.tmp"
+         <(grep -v '^<!-- Last regenerated:' "$tmp_index") >/dev/null; then
+      rm -f "$tmp_index"
       echo "Unchanged: $INDEX_FILE"
     else
-      mv "$INDEX_FILE.tmp" "$INDEX_FILE"
+      mv "$tmp_index" "$INDEX_FILE"
       echo "Wrote: $INDEX_FILE"
     fi
     ;;

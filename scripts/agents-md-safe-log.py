@@ -10,7 +10,8 @@ def main():
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     descriptors = []
     try:
-        root = os.open(sys.argv[1], flags)
+        # La raíz la elige quien abre el proyecto y puede ser un enlace; lo que cuelga de ella, no.
+        root = os.open(os.path.realpath(sys.argv[1]), flags)
         descriptors.append(root)
         parent = root
         for component in ("output", "agent-runs"):
@@ -28,6 +29,9 @@ def main():
             shutil.copyfileobj(sys.stdin.buffer, log)
     except (OSError, IndexError) as error:
         print(f"agents-md: cannot write log: {error}", file=sys.stderr)
+        # Vaciar la entrada: si se cierra la tubería, el generador muere a medias y trunca AGENTS.md.
+        while sys.stdin.buffer.read(65536):
+            pass
         return 1
     finally:
         for fd in reversed(descriptors):
