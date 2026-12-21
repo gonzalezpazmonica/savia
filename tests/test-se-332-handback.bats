@@ -18,6 +18,7 @@ setup() {
 }
 
 teardown() {
+  cd "$BATS_TEST_DIRNAME" || true
   [[ -n "${TMP_DIR:-}" && -d "$TMP_DIR" ]] && rm -rf "$TMP_DIR"
 }
 
