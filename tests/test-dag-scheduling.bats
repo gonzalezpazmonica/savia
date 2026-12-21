@@ -145,8 +145,8 @@ no_orphans() {
   graph '{"tasks":[{"id":"a","command":"true","depends_on":[]},{"id":"b","command":"true","depends_on":[],"timeout_seconds":7}]}'
   PATH="$WORK/bin:$PATH" we
   [ "$status" -eq 0 ]
-  grep -qx -- '-k 1 60 bash -c true' "$WORK/timeout.args"
-  grep -qx -- '-k 1 7 bash -c true' "$WORK/timeout.args"
+  grep -qx -- '-k 1 60 bash -o pipefail -c true' "$WORK/timeout.args"
+  grep -qx -- '-k 1 7 bash -o pipefail -c true' "$WORK/timeout.args"
   [ "$(wc -l < "$WORK/timeout.args")" -eq 2 ]
 }
 

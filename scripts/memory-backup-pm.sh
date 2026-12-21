@@ -94,15 +94,7 @@ cmd_backup() {
         cp "$SAVIA_DIR/devops-read/"*.json "$tmp_dir/cache/devops/" 2>/dev/null || true
     fi
 
-    # 4. Generate manifest
-    find "$tmp_dir" -type f | while read -r f; do
-        local rel="${f#$tmp_dir/}"
-        local hash
-        hash=$(sha256sum "$f" | cut -d' ' -f1)
-        echo "$hash  $rel"
-    done > "$tmp_dir/MANIFEST.sha256"
-
-    # 5. Add metadata
+    # 4. Add metadata (antes del manifiesto, para que quede cubierto por él)
     cat > "$tmp_dir/META.json" << EOFMETA
 {
     "ts": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")",
@@ -114,10 +106,25 @@ cmd_backup() {
 }
 EOFMETA
 
+    # 5. Generate manifest (excluye el propio manifiesto)
+    find "$tmp_dir" -type f ! -name MANIFEST.sha256 | while read -r f; do
+        local rel="${f#$tmp_dir/}"
+        local hash
+        hash=$(sha256sum "$f" | cut -d' ' -f1)
+        echo "$hash  $rel"
+    done > "$tmp_dir/MANIFEST.sha256"
+
     # 6. Tar + encrypt
     local backup_file="$BACKUP_DIR/memory-backup-$(date +%Y%m%d-%H%M%S).enc"
+    local -a rc
     tar czf - -C "$tmp_dir" . | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 \
         -pass "pass:$passphrase" -out "$backup_file"
+    rc=("${PIPESTATUS[@]}")
+    if [[ "${rc[0]}" -ne 0 || "${rc[1]}" -ne 0 || ! -s "$backup_file" ]]; then
+        rm -f "$backup_file"
+        echo "Error: empaquetado o cifrado fallido (tar=${rc[0]} openssl=${rc[1]}); no se rota ni se da por hecho el backup" >&2
+        exit 1
+    fi
 
     # 7. Keep only last 3 backups
     ls -t "$BACKUP_DIR"/memory-backup-*.enc 2>/dev/null | tail -n +4 | xargs rm -f 2>/dev/null || true
@@ -160,15 +167,24 @@ cmd_restore() {
 
     # Verify manifest
     echo "Verificando integridad..."
-    local errors=0
+    local errors=0 checked=0
+    if [[ ! -s "$tmp_dir/MANIFEST.sha256" ]]; then
+        echo "Error: MANIFEST.sha256 ausente o vacío; no se puede verificar la integridad. Abortando."
+        exit 1
+    fi
     while read -r expected_hash rel_path; do
+        [[ -z "$expected_hash" ]] && continue
+        # Backups antiguos listaban el manifiesto a sí mismo (hash de un fichero a medio escribir)
+        [[ "$rel_path" == "MANIFEST.sha256" ]] && continue
+        checked=$((checked + 1))
         local actual_hash
         actual_hash=$(sha256sum "$tmp_dir/$rel_path" 2>/dev/null | cut -d' ' -f1)
         if [[ "$expected_hash" != "$actual_hash" ]]; then
             echo "  CORRUPTO: $rel_path"
-            ((errors++))
+            errors=$((errors + 1))
         fi
     done < "$tmp_dir/MANIFEST.sha256"
+    [[ $checked -eq 0 ]] && { echo "Error: el manifiesto no contiene entradas. Abortando."; exit 1; }
     [[ $errors -gt 0 ]] && { echo "$errors ficheros corruptos. Abortando."; exit 1; }
     echo "Integridad OK"
 
