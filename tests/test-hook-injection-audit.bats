@@ -206,6 +206,43 @@ fc_hook() { hook04_dir "$1" "$2"$'\n'"$FC_CALL"; }
   [[ "$output" == *"HOOK-04"* ]]
 }
 
+# Un cierre válido al final de la línea no tapa un silencio anterior en la misma línea.
+@test "HOOK-04 marca un silencio anterior aunque la línea termine en cierre válido" {
+  local i=0 line def='fail_closed() { exit 2; }'
+  for line in \
+    'source a 2>/dev/null; source b 2>/dev/null || exit 2' \
+    'source a 2>/dev/null || true; source b 2>/dev/null || exit 2' \
+    'source a 2>/dev/null || echo x 2>/dev/null || exit 2' \
+    'source a 2>/dev/null || true; source b 2>/dev/null || fail_closed x' \
+    'source a 2>/dev/null || true # 2>/dev/null || exit 2' \
+    'source a 2> /dev/null || true; source b 2>/dev/null || exit 2' \
+    'source a &>/dev/null || true; source b 2>/dev/null || exit 2' \
+    'source a >/dev/null 2>&1 || true; source b 2>/dev/null || exit 2'; do
+    i=$((i + 1))
+    run bash "$SCRIPT" --hook-dir "$(hook04_dir "h04s$i" "$def"$'\n'"$line")" --json
+    [ "$status" -eq 1 ] || { echo "aceptada: $line"; return 1; }
+    [[ "$output" == *"HOOK-04"* ]]
+  done
+}
+
+@test "HOOK-04 marca fail_closed con exec en el cuerpo o anulada con unset" {
+  local i=0 def
+  for def in \
+    'fail_closed() { exec true; exit 2; }' \
+    $'fail_closed() { exit 2; }\nunset -f fail_closed' \
+    $'fail_closed() { exit 2; }\nunset fail_closed'; do
+    i=$((i + 1))
+    run bash "$SCRIPT" --hook-dir "$(fc_hook "h04e$i" "$def")" --json
+    [ "$status" -eq 1 ] || { echo "aceptada: $def"; return 1; }
+    [[ "$output" == *"HOOK-04"* ]]
+  done
+}
+
+@test "HOOK-04 acepta un unico silencio aunque haya otro unset" {
+  run bash "$SCRIPT" --hook-dir "$(fc_hook h04o $'fail_closed() { exit 2; }\nunset X _fail_closed')" --json
+  [ "$status" -eq 0 ]
+}
+
 @test "HOOK-04 acepta source || { ...; exit 2; }" {
   run bash "$SCRIPT" --hook-dir "$(hook04_dir h04f 'source "$X/lib.sh" 2>/dev/null || { echo "BLOQUEADO" >&2; exit 2; }')" --json
   [ "$status" -eq 0 ]
