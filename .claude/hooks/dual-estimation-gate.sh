@@ -29,8 +29,13 @@ try:
         if isinstance(src, dict) and (src.get('file_path') or src.get('path')):
             print(src.get('file_path') or src.get('path')); break
 except (ValueError, AttributeError, TypeError):
-    pass
-" 2>/dev/null || true)
+    sys.exit(3)
+" 2>/dev/null)
+parse_rc=$?
+if [[ $parse_rc -ne 0 ]]; then
+  echo "Dual Estimation: entrada ilegible (rc=$parse_rc); no se comprueba la estimacion. (Warning - no bloquea)" >&2
+  exit 0
+fi
 if [[ -z "$file_path" ]]; then
   echo "Dual Estimation: sin file_path en la entrada; no se comprueba la estimacion. (Warning - no bloquea)" >&2
   exit 0

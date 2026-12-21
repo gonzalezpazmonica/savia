@@ -64,6 +64,12 @@ setup() {
   [[ "$output" == *"Dual Estimation"* ]]
 }
 
+@test "dual-estimation: JSON ilegible avisa que no pudo leer la entrada (L10) y no bloquea" {
+  run bash -c "printf '%s' 'esto no es json' | bash '$DUAL' 2>&1"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"entrada ilegible"* ]]
+}
+
 @test "dual-estimation: spec inexistente avisa y no bloquea" {
   run bash -c "printf '%s' '{\"tool_input\":{\"file_path\":\"/nonexistent/a.spec.md\"}}' | bash '$DUAL' 2>&1"
   [ "$status" -eq 0 ]
