@@ -22,7 +22,10 @@ CRED = [
     (r'(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)', 'internal_ip'),
 ]
 ner = None; mmap = {}; rmap = {}
-EMAIL_RE = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+')
+# Misma detección que r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+' (la
+# parte local con '+' era polynomial-redos: O(n^2) sobre cadenas sin '@'). Para
+# un booleano de búsqueda basta un carácter local justo antes de la '@'.
+EMAIL_RE = re.compile(r'(?<=[A-Za-z0-9._%+-])@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+')
 
 # NER false-positive mitigation (3 layers):
 # 1. Allow-list loaded from shield-ner-allowlist.txt (editable without code changes)
