@@ -5,6 +5,8 @@
 # Se retira o actualiza al pasar a APPROVED.
 
 setup() {
+  set -uo pipefail
+  TMP="$BATS_TEST_TMPDIR"
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   SPEC="$REPO_ROOT/docs/propuestas/SE-574-metaorquestacion-cli-externos.md"
   LOG="$REPO_ROOT/docs/propuestas/LOG.d/SE-574-PROPOSED.md"
@@ -56,11 +58,49 @@ fase3() { grep -F '**Fase 3 — cuota.**' "$SPEC"; }
   [[ "$output" == *"N4b"* ]]
 }
 
+@test "block: la regla permisiva que solo vetaba N3 y N4 es invalid" {
+  run grep -q 'N3 y N4 nunca salen' "$SPEC"
+  [ "$status" -ne 0 ]
+}
+
+@test "block: ningun nivel N2 a N4b queda sin condicion (boundary N1)" {
+  run grep -qE 'N(2|3|4|4b), sin condici' "$SPEC"
+  [ "$status" -ne 0 ]
+}
+
+@test "missing: clasificacion ausente o empty bloquea como la desconocida" {
+  run configuracion
+  [[ "$output" == *"clasificación ausente, desconocida o inválida bloquean siempre"* ]]
+}
+
+@test "invalid: la spec sin implementar no declara APPROVED ni IMPLEMENTED" {
+  frontmatter > "$TMP/frontmatter"
+  run grep -qE 'APPROVED|IMPLEMENTED' "$TMP/frontmatter" "$LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "reject: la spec publica no lleva rutas personales (zero /home/)" {
+  run grep -qE '/home/|@gmail' "$SPEC" "$LOG"
+  [ "$status" -ne 0 ]
+}
+
+@test "empty: las secciones que se comprueban no estan vacias" {
+  configuracion > "$TMP/configuracion"
+  fase2 > "$TMP/fase2"
+  fase3 > "$TMP/fase3"
+  criterio5 > "$TMP/criterio5"
+  [ -s "$TMP/configuracion" ]
+  [ -s "$TMP/fase2" ]
+  [ -s "$TMP/fase3" ]
+  [ -s "$TMP/criterio5" ]
+}
+
 # --- Coste sobre SE-557 ---
 
 @test "SE-574 declara SE-557 como relacionada" {
-  run bash -c "awk 'NR==1{next} /^---\$/{exit} /^related_specs:/' '$SPEC'"
-  [[ "$output" == *"SE-557"* ]]
+  frontmatter > "$TMP/frontmatter"
+  run grep -q '^related_specs:.*SE-557' "$TMP/frontmatter"
+  [ "$status" -eq 0 ]
 }
 
 @test "la fase 3 reutiliza el recibo de SE-557 y justifica las reservas" {
