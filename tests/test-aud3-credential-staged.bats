@@ -24,9 +24,7 @@ setup_sens() {
 }
 
 # ── Hallazgo 1: el índice de git se valida contra el registro N3/N4 ──────────
-CHK="scripts/check-staged-sensitive-paths.sh"
-
-staged_check() { (cd "$R" && bash "$REPO/$CHK"); }
+staged_check() { (cd "$R" && bash "${AUD3_STAGED_CHECK:-$REPO/scripts/check-staged-sensitive-paths.sh}"); }
 
 @test "staged: una ruta N3 en el índice bloquea (salida 1) y nombra la ruta" {
   setup_sens
@@ -59,4 +57,40 @@ staged_check() { (cd "$R" && bash "$REPO/$CHK"); }
   run staged_check
   [ "$status" -eq 1 ]
   [[ "$output" == *"falta"* ]]
+}
+
+@test "staged: registro incompleto bloquea aunque no haya rutas en el índice" {
+  printf 'levels: {}\nallowlist: {paths: []}\n' > "$R/config/sensitive-paths.yaml"
+  run staged_check
+  [ "$status" -eq 1 ]
+}
+
+@test "staged: registro YAML inválido bloquea" {
+  setup_sens
+  printf '\nlevels: [\n' >> "$R/config/sensitive-paths.yaml"
+  run staged_check
+  [ "$status" -eq 1 ]
+}
+
+@test "staged: nivel con paths de tipo incorrecto bloquea" {
+  setup_sens
+  sed -i 's/paths: \[\]/paths: invalid/' "$R/config/sensitive-paths.yaml"
+  run staged_check
+  [ "$status" -eq 1 ]
+}
+
+@test "staged: claves YAML duplicadas bloquean" {
+  setup_sens
+  printf '\nlevels: {}\n' >> "$R/config/sensitive-paths.yaml"
+  run staged_check
+  [ "$status" -eq 1 ]
+}
+
+@test "staged: fallo del intérprete bloquea" {
+  setup_sens
+  mkdir -p "$R/bin"
+  printf '#!/bin/sh\nexit 1\n' > "$R/bin/python3"
+  chmod +x "$R/bin/python3"
+  PATH="$R/bin:$PATH" run staged_check
+  [ "$status" -eq 1 ]
 }
