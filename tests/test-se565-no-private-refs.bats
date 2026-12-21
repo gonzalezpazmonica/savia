@@ -90,6 +90,14 @@ consolidated_tree() {
   [ "$status" -eq 1 ]
 }
 
+@test "la comprobación cubre todos los fragmentos de SE-565" {
+  local root
+  root="$(consolidated_tree)"
+  echo "Ver ~/notas/diseno.md." > "$root/CHANGELOG.d/20261221-se565-private-refs-test.md"
+  run scan_artifacts "$root"
+  [ "$status" -eq 0 ]
+}
+
 @test "sin las specs la comprobación da error, no verde" {
   run scan_artifacts "$BATS_TEST_TMPDIR/vacio"
   [ "$status" -eq 2 ]
