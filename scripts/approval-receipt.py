@@ -656,7 +656,7 @@ def main(argv=None):
             with open(a.antes, "rb") as f1, open(a.despues, "rb") as f2:
                 contenidos = (f1.read(), f2.read())
         ahora = ahora_acotado(a.ahora) if a.ahora else None
-        r =verificar(pol, a.espejo, a.commit, a.tipo, json.loads(a.esperado), ahora,
+        r = verificar(pol, a.espejo, a.commit, a.tipo, json.loads(a.esperado), ahora,
                       contenidos, consumir=(a.orden == "consumir"))
     except Rechazo as e:
         r = {"veredicto": "INVALIDO", "codigo": INVALIDO, "condicion": e.condicion, "motivo": e.motivo}
