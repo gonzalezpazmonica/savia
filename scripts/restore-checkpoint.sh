@@ -26,11 +26,20 @@ case "$action" in
       exit 1
     fi
     _CP_DESC="$desc" _CP_TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)" _CP_SHA="$after" \
-      _CP_REF="$(git stash list -1 --format='%gd')" python3 -c "
-import json, os
-print(json.dumps({'description': os.environ['_CP_DESC'], 'timestamp': os.environ['_CP_TS'],
-                  'stash_ref': os.environ['_CP_REF'], 'stash_sha': os.environ['_CP_SHA']}))
-" > "$checkpoint_file"
+      _CP_REF="$(git stash list -1 --format='%gd')" python3 -c '
+import json, os, sys, tempfile
+path = os.path.abspath(sys.argv[1])
+fd, temp = tempfile.mkstemp(prefix=".savia-checkpoint-", dir=os.path.dirname(path))
+try:
+    with os.fdopen(fd, "w") as stream:
+        json.dump({"description": os.environ["_CP_DESC"], "timestamp": os.environ["_CP_TS"],
+                   "stash_ref": os.environ["_CP_REF"], "stash_sha": os.environ["_CP_SHA"]}, stream)
+        stream.write("\n")
+    os.replace(temp, path)
+finally:
+    if os.path.exists(temp):
+        os.unlink(temp)
+' "$checkpoint_file"
     echo "Checkpoint saved: $desc"
     ;;
   restore)
