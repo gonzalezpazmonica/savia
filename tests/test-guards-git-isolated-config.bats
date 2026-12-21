@@ -143,18 +143,32 @@ fake_git() {
 
 # Con git traducido, «no es un repositorio git» tiene que seguir leyéndose como fuera de repo: el
 # hook fija LC_ALL=C. Sin eso, un falso positivo bloquearía todo destino privado fuera de repo.
-es_git_or_skip() {
-  LANGUAGE= LC_ALL=es_ES.UTF-8 git -C / rev-parse 2>&1 | grep -q "no es un repositorio" || skip "git sin traducción al español"
+# El ejecutable traducido se simula: el runner de CI no trae la traducción y un skip no cuenta en una
+# suite exigida. Contesta en inglés solo si el hook le pasa LC_ALL=C.
+fake_git_es() {
+  F="$BATS_TEST_TMPDIR/fakegit-es"; mkdir -p "$F"
+  cat > "$F/git" <<'SH'
+#!/bin/sh
+if [ "${LC_ALL:-}" = C ]; then
+  echo "fatal: not a git repository" >&2
+else
+  echo "fatal: no es un repositorio git" >&2
+fi
+exit 128
+SH
+  chmod +x "$F/git"
 }
 
 @test "soberanía (control): fuera de repo con git en español conserva la exención" {
-  es_git_or_skip
-  run_env "$GATE" "$BATS_TEST_TMPDIR/norepo/projects/a/x.md" "clave $KEY" LC_ALL=es_ES.UTF-8 LANGUAGE=es
+  fake_git_es
+  run_env "$GATE" "$BATS_TEST_TMPDIR/norepo/projects/a/x.md" "clave $KEY" \
+    LC_ALL=es_ES.UTF-8 LANGUAGE=es SAVIA_TRUSTED_BIN_DIRS="$F:/usr/bin:/bin"
   [ "$status" -eq 0 ]
 }
 
 @test "refs (control): fuera de repo con git en español conserva la exención" {
-  es_git_or_skip
-  run_env "$GIR" "$BATS_TEST_TMPDIR/norepo/projects/a/x.md" "ver $OUTREF" LC_ALL=es_ES.UTF-8 LANGUAGE=es
+  fake_git_es
+  run_env "$GIR" "$BATS_TEST_TMPDIR/norepo/projects/a/x.md" "ver $OUTREF" \
+    LC_ALL=es_ES.UTF-8 LANGUAGE=es SAVIA_TRUSTED_BIN_DIRS="$F:/usr/bin:/bin"
   [ "$status" -eq 0 ]
 }
