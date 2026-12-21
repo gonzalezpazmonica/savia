@@ -22,6 +22,7 @@ import { routeSearch } from '../retrieval/runner.js';
 import { RouteError } from '../retrieval/route.js';
 import { FilesService, FILES_TOOL, callFilesTool } from '../files/service.js';
 import { FilesError } from '../files/types.js';
+import { emptyDomesError } from './domes-empty.js';
 import { UserStore, AccessController, AuthError, AuditLogger, UserQuotaStore } from '../auth/index.js';
 import type { AuthAction, Authorization } from '../auth/index.js';
 import { howToProceed } from './how-to-proceed.js';
@@ -169,13 +170,19 @@ export class MCPVaultServer {
     }
   }
 
-  private async authorize(dome: string, action: AuthAction, tool?: string): Promise<Authorization | undefined> {
+  private async authorize(dome: string, action: AuthAction, tool?: string, charge = true): Promise<Authorization | undefined> {
     // SE-436 §5: antes que cualquier permiso, N3+ no sale a un cliente de nube (también sin usuarios ni ACL).
     if (action !== 'write') {
       const denial = cloudEgressDenial(dome, this.domeRegistry?.get(dome)?.confidentiality, tool);
       if (denial) throw new AuthError('forbidden', denial);
     }
-    if (!this.accessController) return undefined;
+    if (!this.accessController) {
+      // Modo legado (sin registro cargado): si hay usuarios configurados no hay ACL aplicable; falla cerrado, no abre.
+      if (!this.domeRegistry && fs.existsSync(path.resolve('savia-vaults.users.json'))) {
+        throw new AuthError('unauthorized', 'Hay usuarios configurados pero el registro de cúpulas no está cargado: acceso denegado');
+      }
+      return undefined;
+    }
     // SE-424 H3: revocaciones, altas y tokens regenerados valen en la siguiente llamada, sin reiniciar.
     this.userStore?.reloadIfChanged();
     if (!this.accessController.isActive) {
@@ -184,7 +191,7 @@ export class MCPVaultServer {
     }
     this.hadUsers = true;
     const token = readAuthToken();
-    return this.accessController.authorize({ authToken: token, dome, action, tool });
+    return this.accessController.authorize({ authToken: token, dome, action, tool, charge });
   }
 
   private initVault(): void {
@@ -376,9 +383,31 @@ export class MCPVaultServer {
         switch (name) {
           case 'vault_domes': {
             if (!this.domeRegistry) {
+              try { await this.authorize(this.config.name, 'read', 'vault_domes'); } catch (e) { if (e instanceof AuthError) return errorResult(e); throw e; }
               return { content: [{ type: 'text', text: JSON.stringify([{ name: this.config.name, description: '', confidentiality: 'N2', noteCount: 0 }], null, 2) }] };
             }
-            const domes = this.domeRegistry.listActive();
+            // Mismo control que vault_read/vault_search: solo se listan las cúpulas que el llamante puede leer.
+            const domes = [];
+            // Solo ACL por cúpula (sin cuota); la solicitud se cobra una vez y un agotamiento se informa, no se oculta.
+            const active = this.domeRegistry.listActive();
+            const denials: AuthError[] = [];
+            for (const d of active) {
+              try { await this.authorize(d.name, 'read', 'vault_domes', false); domes.push(d); } catch (e) {
+                if (!(e instanceof AuthError)) throw e;
+                denials.push(e);
+                // Token ausente/inválido/caducado no es «cúpula inaccesible»: se informa. Solo se filtran las denegaciones ACL.
+                if (e.code === 'unauthorized') return errorResult(e);
+              }
+            }
+            if (domes.length === 0) {
+              const empty = emptyDomesError(active.length, denials);
+              if (empty) return errorResult(empty);
+            }
+            // N1 se lee como anonymous y authorize() no cobra cuota: se cobra en la primera cúpula no-N1 (si no hay, no hay usuario al que cobrar).
+            const billable = domes.find((d) => d.confidentiality !== 'N1');
+            if (billable) {
+              try { await this.authorize(billable.name, 'read', 'vault_domes'); } catch (e) { if (e instanceof AuthError) return errorResult(e); throw e; }
+            }
             const result = await Promise.all(domes.map(async (d) => {
               const inst = this.instances.get(d.name);
               let noteCount = 0;
