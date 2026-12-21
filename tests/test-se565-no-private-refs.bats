@@ -35,6 +35,17 @@ scan_artifacts() {
   [ "$status" -eq 1 ]
 }
 
+@test "specs SE-563/564/565 sin detalle de debilidades de aprobación abiertas" {
+  run grep -n -i -E '[[:alnum:]_-]+\.sock|vías de autoaprobación|S0 de SE-446 registró' \
+    docs/propuestas/SE-563-*.md docs/propuestas/SE-564-*.md docs/propuestas/SE-565-*.md
+  [ "$status" -eq 1 ]
+}
+
+@test "SE-565 conserva el veto a operaciones de agente mientras SE-446 siga abierto" {
+  run grep -c -E 'SE-446 no está cerrada con evidencia pública|\*\*AC-7\.\*\*' docs/propuestas/SE-565-*.md
+  [ "$output" -eq 2 ]
+}
+
 @test "SE-565 sigue PROPOSED" {
   run grep -c -i "PROPOSED" docs/propuestas/SE-565-*.md
   [ "$output" -ge 1 ]
