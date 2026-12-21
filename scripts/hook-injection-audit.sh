@@ -90,10 +90,11 @@ fail_closed_ok() {
       if (i > 0 && st[i] ~ /(\|\||&&|\||\\)[[:space:]]*$/) return 0
       rest = body
       gsub("exit[[:space:]]+" code, "", rest)
-      return rest !~ /(^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$)/
+      return rest !~ /(^|[^A-Za-z0-9_])(exit|return|exec)([^A-Za-z0-9_]|$)/
     }
     BEGIN { code = "([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])" }
     { line = $0; sub(/(^|[[:space:]])#.*$/, "", line) }
+    line ~ /(^|[^A-Za-z0-9_])unset[[:space:]]([^;|&]*[[:space:]])?fail_closed([^A-Za-z0-9_]|$)/ { bad = 1 }
     !inside && line ~ /(^[[:space:]]*function[[:space:]]+fail_closed([^A-Za-z0-9_]|$))|(fail_closed[[:space:]]*\([[:space:]]*\))/ {
       if (line !~ /^fail_closed\(\)[[:space:]]*\{/) { bad = 1; next }
       if (NR < call) seen = 1
@@ -115,6 +116,10 @@ hook04_closed() {
   local re_exit="${head}exit[[:space:]]+${code}${tail}"
   local re_group="${head}\{([^}]*);[[:space:]]*exit[[:space:]]+${code}[[:space:]]*;?[[:space:]]*\}${tail}"
   local re_func="${head}fail_closed([[:space:]][^|;&]*)?${tail}"
+  # El cierre solo vale si la línea silencia stderr una única vez: con más, alguno queda sin cerrar.
+  local quiet='(2>>?|&>>?)[[:space:]]*/dev/null|>[[:space:]]*/dev/null[[:space:]]+2>&1'
+  [[ "$2" =~ $quiet ]] || return 1
+  [[ "${2#*"${BASH_REMATCH[0]}"}" =~ $quiet ]] && return 1
   [[ "$2" =~ $re_exit ]] && return 0
   if [[ "$2" =~ $re_group ]]; then
     [[ ! "${BASH_REMATCH[1]}" =~ (^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$) ]]
