@@ -132,7 +132,17 @@ json.dump(d, open('$SCL_FEDERATION_REGISTRY','w'))"
   echo "inst-secreta,http://127.0.0.1:9997,TOKENSECRETO123" > "$SCL_FEDERATION_POOL"
   run bash "$SCRIPT" --check
   [[ "$status" -eq 0 ]]
-  ! grep -q "TOKENSECRETO123" "$SCL_FEDERATION_REGISTRY" || true
+  # El registry debe existir (si no, el grep negativo pasaría en vacío)
+  [[ -f "$SCL_FEDERATION_REGISTRY" ]]
+  grep -q "inst-secreta" "$SCL_FEDERATION_REGISTRY"
+  run grep -q "TOKENSECRETO123" "$SCL_FEDERATION_REGISTRY"
+  [[ "$status" -eq 1 ]]
+}
+
+@test "RN-05 (negativo): el chequeo detecta un token persistido en el registry" {
+  echo '[{"id":"x","token":"TOKENSECRETO123"}]' > "$SCL_FEDERATION_REGISTRY"
+  run grep -q "TOKENSECRETO123" "$SCL_FEDERATION_REGISTRY"
+  [[ "$status" -eq 0 ]]
 }
 @test "safety: federation-discover.sh declara set -uo pipefail" {
   grep -q '^set -uo pipefail' "$SCRIPT"
