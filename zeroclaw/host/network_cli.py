@@ -40,7 +40,7 @@ def cmd_setup(args):
     # 3. Password (hidden input)
     print()
     print("📋 2/4 — WiFi password")
-    print("  (stored ONLY on ESP32 flash + local config.json, never in git)")
+    print("  (stored ONLY on ESP32 flash, never in the repo)")
     password = getpass.getpass("  WiFi password: ")
 
     # 4. Generate and deploy
