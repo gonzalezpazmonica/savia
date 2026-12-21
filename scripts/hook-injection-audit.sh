@@ -77,6 +77,52 @@ is_exempt() {
   [[ ",$rules," == *",$rule,"* ]]
 }
 
+# ¿fail_closed() está definida en el fichero antes de la línea $2 y TODA definición acaba en error?
+# Forma exigida: `fail_closed() {` en columna 0, última sentencia `exit 1..255` incondicional,
+# sin `return` ni otro `exit`. Lo que no se puede comprobar no cuenta como cierre.
+fail_closed_ok() {
+  awk -v call="$2" '
+    function check(body,   n, i, st, prev, rest) {
+      n = split(body, st, /\n|;/)
+      while (n > 0 && st[n] ~ /^[[:space:]]*$/) n--
+      if (n == 0 || st[n] !~ ("^[[:space:]]*exit[[:space:]]+" code "[[:space:]]*$")) return 0
+      for (i = n - 1; i > 0 && st[i] ~ /^[[:space:]]*$/; i--) ;
+      if (i > 0 && st[i] ~ /(\|\||&&|\||\\)[[:space:]]*$/) return 0
+      rest = body
+      gsub("exit[[:space:]]+" code, "", rest)
+      return rest !~ /(^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$)/
+    }
+    BEGIN { code = "([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])" }
+    { line = $0; sub(/(^|[[:space:]])#.*$/, "", line) }
+    !inside && line ~ /(^[[:space:]]*function[[:space:]]+fail_closed([^A-Za-z0-9_]|$))|(fail_closed[[:space:]]*\([[:space:]]*\))/ {
+      if (line !~ /^fail_closed\(\)[[:space:]]*\{/) { bad = 1; next }
+      if (NR < call) seen = 1
+      sub(/^fail_closed\(\)[[:space:]]*\{/, "", line)
+      if (line ~ /\}[[:space:]]*$/) { sub(/\}[[:space:]]*$/, "", line); if (!check(line)) bad = 1 }
+      else { inside = 1; body = line }
+      next
+    }
+    inside && line ~ /^\}[[:space:]]*$/ { inside = 0; if (!check(body)) bad = 1; next }
+    inside { body = body "\n" line }
+    END { exit !(seen && !bad && !inside) }
+  ' "$1"
+}
+
+# HOOK-04: ¿la línea $2 (nº $3) del fichero $1 termina en un fallo cerrado?
+hook04_closed() {
+  local code='([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])'
+  local head='2>/dev/null[[:space:]]*\|\|[[:space:]]*' tail='[[:space:]]*(#.*)?$'
+  local re_exit="${head}exit[[:space:]]+${code}${tail}"
+  local re_group="${head}\{([^}]*);[[:space:]]*exit[[:space:]]+${code}[[:space:]]*;?[[:space:]]*\}${tail}"
+  local re_func="${head}fail_closed([[:space:]][^|;&]*)?${tail}"
+  [[ "$2" =~ $re_exit ]] && return 0
+  if [[ "$2" =~ $re_group ]]; then
+    [[ ! "${BASH_REMATCH[1]}" =~ (^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$) ]]
+    return
+  fi
+  [[ "$2" =~ $re_func ]] && fail_closed_ok "$1" "$3"
+}
+
 # Audit a single hook file
 audit_hook() {
   local f="$1"
@@ -115,16 +161,19 @@ audit_hook() {
 
   # HOOK-04: silent suppression on critical logic (|| : or || true after risky ops)
   # Heuristic: redirect to /dev/null AND failure-swallow on same line with network/eval.
-  # No es silencio el fallo cerrado: `|| fail_closed ...` o `|| [{ ...;] exit N` (N>=1) se aceptan solo como cierre terminal de la línea
-  # (un `|| true`, `;` o `&&` posterior reabre el silencio y se marca);
-  # `|| true`, `|| :`, `|| echo ...` o `;` tras 2>/dev/null siguen marcándose.
+  # No es silencio el fallo cerrado, solo como cierre terminal de la línea (un `|| true`, `;` o `&&`
+  # posterior reabre el silencio): `|| exit N` y `|| { ...; exit N; }` (N en 1..255), o
+  # `|| fail_closed ...` si el propio fichero la define y siempre termina en error (hook04_closed).
   if ! is_exempt "$exempt" "HOOK-04"; then
+    local found=0
     while IFS= read -r ln; do
       [[ -z "$ln" ]] && continue
       local lineno="${ln%%:*}"
+      hook04_closed "$f" "${ln#*:}" "$lineno" && continue
       add_finding "HOOK-04" "MEDIUM" "$rel" "$lineno" "Silent error suppression on risky op"
-    done < <(grep -nE '(curl|wget|eval|source).*2>/dev/null[[:space:]]*(\|\||;)' "$f" 2>/dev/null \
-      | grep -vE '2>/dev/null[[:space:]]*\|\|[[:space:]]*(fail_closed([[:space:]][^|;&]*)?|exit[[:space:]]+[1-9][0-9]*|\{[^}]*;[[:space:]]*exit[[:space:]]+[1-9][0-9]*[[:space:]]*;?[[:space:]]*\})[[:space:]]*(#.*)?$' | head -3)
+      found=$((found + 1))
+      [[ $found -ge 3 ]] && break
+    done < <(grep -nE '(curl|wget|eval|source).*2>/dev/null[[:space:]]*(\|\||;)' "$f" 2>/dev/null)
   fi
 
   # HOOK-05: reverse shell pattern /dev/tcp

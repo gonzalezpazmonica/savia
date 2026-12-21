@@ -51,6 +51,8 @@ SE-059. PERM-01..PERM-08 — wildcard Bash/Write/WebFetch sin deny, defaultMode 
 
 SE-060. HOOK-01..HOOK-09 — eval unquoted, curl POST exfil, pipe-to-shell, silent error suppression, reverse shell /dev/tcp, sudo sin -n, redirect a SSH/auth files, unquoted $() en comandos críticos, rm sin validación.
 
+HOOK-04 solo da por cerrado `|| exit N`, `|| { …; exit N; }` (N en 1..255) o `|| fail_closed …` cuando el hook define `fail_closed() {` antes de la llamada y toda definición acaba en `exit N`, sin `return` ni otro `exit`.
+
 ## CI integration
 
 ```yaml

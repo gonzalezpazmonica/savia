@@ -142,10 +142,53 @@ hook04_dir() { # hook04_dir <nombre> <línea>
   [[ "$output" == *"HOOK-04"* ]]
 }
 
-@test "HOOK-04 acepta source || fail_closed" {
-  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04e 'source "$X/lib.sh" 2>/dev/null || fail_closed "falta lib"')" --json
+# fc_hook <nombre> <definición de fail_closed> — hook con la definición y el source protegido
+FC_CALL='source "$X/lib.sh" 2>/dev/null || fail_closed "falta lib"'
+fc_hook() { hook04_dir "$1" "$2"$'\n'"$FC_CALL"; }
+
+@test "HOOK-04 acepta source || fail_closed definida que termina con error" {
+  run bash "$SCRIPT" --hook-dir "$(fc_hook h04e 'fail_closed() { echo "$1" >&2; exit 2; }')" --json
   [ "$status" -eq 0 ]
-  [[ "$output" != *"HOOK-04"* ]]
+  run bash "$SCRIPT" --hook-dir "$(fc_hook h04m $'fail_closed() {\n  echo "$1" >&2  # motivo\n  exit 2\n}')" --json
+  [ "$status" -eq 0 ]
+}
+
+@test "HOOK-04 marca fail_closed sin definir o definida tras la llamada" {
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04u "$FC_CALL")" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+  run bash "$SCRIPT" --hook-dir "$(hook04_dir h04v "$FC_CALL"$'\n''fail_closed() { exit 2; }')" --json
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HOOK-04"* ]]
+}
+
+@test "HOOK-04 marca fail_closed que no garantiza error" {
+  local i=0 def
+  for def in \
+    'fail_closed() { return 0; }' \
+    'fail_closed() { exit 0; }' \
+    'fail_closed() { exit 256; }' \
+    'fail_closed() { echo "$1" >&2; }' \
+    'fail_closed() { return 0; exit 2; }' \
+    $'fail_closed() {\n  case "$T" in 1) exit 0 ;; *) exit 2 ;; esac\n}' \
+    $'fail_closed() {\n  [[ -n "$T" ]] ||\n  exit 2\n}' \
+    $'fail_closed() {\n  if false; then\n  exit 2\n  fi\n}' \
+    $'fail_closed() { exit 2; }\nfail_closed() { return 0; }' \
+    $'fail_closed() { exit 2; }\nfunction fail_closed { :; }'; do
+    i=$((i + 1))
+    run bash "$SCRIPT" --hook-dir "$(fc_hook "h04n$i" "$def")" --json
+    [ "$status" -eq 1 ] || { echo "aceptada: $def"; return 1; }
+    [[ "$output" == *"HOOK-04"* ]]
+  done
+}
+
+@test "HOOK-04 marca cierre en línea con exit 0, return o exit 256" {
+  local i=0 tail_
+  for tail_ in '{ exit 0; exit 2; }' '{ return 0; exit 2; }' 'exit 256' '{ echo x; exit 256; }'; do
+    i=$((i + 1))
+    run bash "$SCRIPT" --hook-dir "$(hook04_dir "h04x$i" "source \"\$X/lib.sh\" 2>/dev/null || $tail_")" --json
+    [ "$status" -eq 1 ] || { echo "aceptado: $tail_"; return 1; }
+  done
 }
 
 @test "HOOK-04 marca fallback posterior al cierre (|| fail_closed || true)" {
