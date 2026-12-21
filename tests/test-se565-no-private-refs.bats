@@ -51,6 +51,13 @@ private_refs() {
   [ "$status" -eq 0 ]
 }
 
+@test "los fragmentos de SE-563/564/565 no disparan la puerta de deriva de specs" {
+  run bash scripts/spec-status-drift-audit.sh --json
+  [[ "$output" == *'"verdict":'* ]]
+  run grep -E '"id":"SE-56[345]"' <<<"$output"
+  [ "$status" -eq 1 ]
+}
+
 @test "artefactos de SE-563/564/565 sin referencias privadas" {
   run private_refs docs/propuestas/SE-56[345]-*.md docs/propuestas/LOG.d/SE-56[345]-*.md \
     docs/propuestas/planning.d/SE-56[345].json CHANGELOG.d/*specs-se563-se565*.md
