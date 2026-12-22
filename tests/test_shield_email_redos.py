@@ -1,0 +1,60 @@
+"""Shield daemon: EMAIL_RE no debe ser vulnerable a ReDoS (CodeQL py/polynomial-redos)
+y debe detectar exactamente lo mismo que la expresión anterior."""
+import importlib.util
+import pathlib
+import random
+import re
+import time
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("shield_daemon", ROOT / "scripts" / "savia-shield-daemon.py")
+daemon = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(daemon)
+
+OLD = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+')
+NEW = daemon.EMAIL_RE
+THRESHOLD_S = 0.5
+N = 30000
+
+
+def _time(rx, s):
+    t = time.perf_counter()
+    rx.search(s)
+    return time.perf_counter() - t
+
+
+class ShieldEmailRedosTest(unittest.TestCase):
+    def test_adversarial_input_is_fast_with_new_regex(self):
+        for s in ("%" * N, "a" * N, "." * N, "%" * N + "@", "a@" + "a" * N, "a@" + "a-" * N):
+            self.assertLess(_time(NEW, s), THRESHOLD_S, s[:5])
+
+    def test_old_regex_is_quadratic_on_same_input(self):
+        # Reproduce el defecto: la expresión anterior supera con creces el umbral.
+        self.assertGreater(_time(OLD, "%" * N), 5 * THRESHOLD_S)
+
+    def test_mask_adversarial_input_under_threshold(self):
+        daemon.ner = None
+        t = time.perf_counter()
+        daemon.mask("%" * N)
+        self.assertLess(time.perf_counter() - t, 2.0)
+
+    def test_positive_detections(self):
+        for s in ("a@b.co", "x.y+z%q@d-1.example.org", "texto juan@acme.com fin", "@@a@b.c", "-@a.b", "%@a.b"):
+            self.assertTrue(NEW.search(s), s)
+
+    def test_negative_detections(self):
+        for s in ("", "@a.b", "a@b", "a@.b", "a@b.", "a @b.c", " @a.b", "a@-", "a@b..c", "sin arroba.com"):
+            self.assertIsNone(NEW.search(s), s)
+            self.assertIsNone(OLD.search(s), s)
+
+    def test_equivalent_to_old_on_random_inputs(self):
+        rnd = random.Random(1818)
+        alphabet = "ab9._%+- @@.-é,\n"
+        for _ in range(20000):
+            s = "".join(rnd.choice(alphabet) for _ in range(rnd.randint(0, 14)))
+            self.assertEqual(bool(NEW.search(s)), bool(OLD.search(s)), repr(s))
+
+
+if __name__ == "__main__":
+    unittest.main()

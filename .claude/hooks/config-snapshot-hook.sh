@@ -9,7 +9,6 @@ set -uo pipefail
 # ~/.savia/preferences.yaml.
 # Ref: docs/specs/SE-405-harness-observability-increments.spec.md
 
-ROOT="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 command -v jq >/dev/null 2>&1 || { source "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh"; hook_unmeasured_exit config-snapshot-hook; }
 path=$(jq -r '.tool_input.file_path // .tool_input.filePath // empty' 2>/dev/null) || {
   echo "config-snapshot-hook: SIN RESPALDO: entrada JSON ilegible; la edición continúa sin copia previa" >&2
@@ -21,7 +20,8 @@ case "$path" in
   *) exit 0 ;;
 esac
 [[ -f "$path" ]] || exit 0
-if ! bash "$ROOT/scripts/config-snapshot.sh" snapshot "$path" >/dev/null 2>&1; then
+TRUSTED_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if ! bash "$TRUSTED_ROOT/scripts/config-snapshot.sh" snapshot "$path" >/dev/null 2>&1; then
   echo "config-snapshot-hook: SIN RESPALDO: no se pudo guardar copia previa de $path; la edición continúa sin copia" >&2
 fi
 exit 0

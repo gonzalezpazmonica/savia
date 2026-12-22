@@ -135,7 +135,7 @@ pat_stdin() { printf '%s' "$1" | env SAVIA_PAT_BLOCK=on bash "$HOOK"; }
   [ "$status" -eq 2 ]
 }
 
-@test "stdin JSON: ruta no sensible pasa; JSON sin ruta pasa; entrada ilegible bloquea (aud3 P2 #6)" {
+@test "stdin JSON: ruta no sensible pasa; JSON vacío o sin ruta pasa; entrada ilegible bloquea (fail-closed, aud3 P2 #6, auditoría 2026-12-11)" {
   run pat_stdin '{"tool_input":{"file_path":"/srv/app/main.py"}}'
   [ "$status" -eq 0 ]
   [ -z "$output" ]

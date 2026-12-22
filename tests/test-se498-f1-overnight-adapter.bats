@@ -10,8 +10,9 @@ load fixtures/savia-control/setup
 
 setup() {
   setup_control
+  agent_branch_fixture
   export OVERNIGHT_COHERENCE_GATE=off
-  for f in overnight-sprint-loop.sh overnight-sprint-state.sh recursion-guard-export.sh; do
+  for f in overnight-sprint-loop.sh overnight-sprint-state.sh recursion-guard-export.sh savia-double-optin-check.sh; do
     cp "$SRC_ROOT/scripts/$f" "$R/scripts/"
   done
   mkdir -p "$R/scripts/control-adapters"
@@ -28,7 +29,7 @@ _tasks() {  # _tasks <id-sprint> → dos tareas pendientes
 }
 
 _loop() {  # _loop <id-sprint> → bucle en dry-run
-  run env SAVIA_WORKSPACE_DIR="$WS" bash "$LOOP" --sprint-id "$1" --tasks "$T/tasks-$1.json" --max-tasks 2 --dry-run
+  run env GIT_DIR="$AGENT_GIT_DIR" SAVIA_WORKSPACE_DIR="$WS" bash "$LOOP" --sprint-id "$1" --tasks "$T/tasks-$1.json" --max-tasks 2 --dry-run
 }
 
 register_overnight() {
@@ -74,7 +75,7 @@ run_agent_task() { echo "RAN \$2" >> "$T/ran-m"; [[ "\$2" == 1 ]] && python3 -I 
 SPRINT_ID=m; TASKS_FILE="$T/tasks-m.json"; MAX_TASKS=2
 run_loop
 EOF
-  run env SAVIA_WORKSPACE_DIR="$WS" bash "$T/caller.sh"
+  run env GIT_DIR="$AGENT_GIT_DIR" SAVIA_WORKSPACE_DIR="$WS" bash "$T/caller.sh"
   [ "$(cat "$T/ran-m")" = "RAN 1" ]
 }
 
@@ -82,7 +83,7 @@ EOF
   _tasks e
   sc pause --reason x
   mkdir -p "$T/otro"
-  run env SAVIA_WORKSPACE_DIR="$WS" SAVIA_CONTROL_DIR="$T/otro" bash "$LOOP" --sprint-id e --tasks "$T/tasks-e.json" --max-tasks 2 --dry-run
+  run env GIT_DIR="$AGENT_GIT_DIR" SAVIA_WORKSPACE_DIR="$WS" SAVIA_CONTROL_DIR="$T/otro" bash "$LOOP" --sprint-id e --tasks "$T/tasks-e.json" --max-tasks 2 --dry-run
   [[ "$output" != *"DRY-RUN: would execute"* ]]
   [[ "$output" == *"CONTROL_HALTED"*"exit=2"* ]]
 }
@@ -90,7 +91,7 @@ EOF
 @test "F1 S4: sin python3 en PATH el bucle no lanza la tarea (fail-closed)" {
   _tasks y
   path_farm "$T/nopy" 'python3.*|python' /usr/local/bin /usr/bin /bin
-  run env SAVIA_WORKSPACE_DIR="$WS" PATH="$T/nopy" bash "$LOOP" --sprint-id y --tasks "$T/tasks-y.json" --max-tasks 2 --dry-run
+  run env GIT_DIR="$AGENT_GIT_DIR" SAVIA_WORKSPACE_DIR="$WS" PATH="$T/nopy" bash "$LOOP" --sprint-id y --tasks "$T/tasks-y.json" --max-tasks 2 --dry-run
   [[ "$output" != *"DRY-RUN: would execute"* ]]
   [[ "$output" == *"CONTROL_HALTED"* ]]
 }
@@ -127,7 +128,7 @@ run_agent_task() { echo started > "$T/started-k"; sleep 20; echo finished > "$T/
 SPRINT_ID=k; TASKS_FILE="$T/tasks-k.json"; MAX_TASKS=2
 run_loop
 EOF
-  env SAVIA_WORKSPACE_DIR="$WS" bash "$T/caller.sh" > "$T/loop-k.out" 2>&1 &
+  env GIT_DIR="$AGENT_GIT_DIR" SAVIA_WORKSPACE_DIR="$WS" bash "$T/caller.sh" > "$T/loop-k.out" 2>&1 &
   loop_pid=$!
   for _ in $(seq 1 100); do [[ -e "$T/started-k" ]] && break; sleep 0.1; done
   [ -e "$T/started-k" ]
@@ -151,7 +152,7 @@ run_agent_task() { echo started > "$T/started-w"; sleep 2; echo finished > "$T/f
 SPRINT_ID=w; TASKS_FILE="$T/tasks-w.json"; MAX_TASKS=2
 run_loop
 EOF
-  env SAVIA_WORKSPACE_DIR="$WS" bash "$T/caller.sh" > "$T/loop-w.out" 2>&1 &
+  env GIT_DIR="$AGENT_GIT_DIR" SAVIA_WORKSPACE_DIR="$WS" bash "$T/caller.sh" > "$T/loop-w.out" 2>&1 &
   loop_pid=$!
   for _ in $(seq 1 100); do [[ -e "$T/started-w" ]] && break; sleep 0.1; done
   sc pause --reason x
@@ -217,7 +218,7 @@ run_agent_task() { sleep 1; echo finished > "$T/finished-z"; return 0; }
 SPRINT_ID=z; TASKS_FILE="$T/tasks-z.json"; MAX_TASKS=2
 run_loop
 EOF
-  run env SAVIA_WORKSPACE_DIR="$WS" bash "$T/caller.sh"
+  run env GIT_DIR="$AGENT_GIT_DIR" SAVIA_WORKSPACE_DIR="$WS" bash "$T/caller.sh"
   echo "$output"
   [ -e "$T/finished-z" ]
   [ "$(grep -c TASK_DONE "$WS/output/agent-runs/z-audit.log")" -eq 1 ]

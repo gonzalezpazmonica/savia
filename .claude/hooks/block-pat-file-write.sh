@@ -8,6 +8,9 @@ set -uo pipefail
 # aud3: rutas resueltas (enlaces y ../) antes de clasificar, excepciones por componente completo,
 # confirmación positiva de git dentro del repo y fail-closed ante entrada ilegible o jq ausente.
 
+# aud2 (auditoría 2026-12-11): además del nombre se inspecciona el CONTENIDO escrito
+# (content / new_string / text) en busca de credenciales. Sin dependencia de jq.
+
 # ── Master switch ─────────────────────────────────────────────────────────────
 # Solo el literal "off" desactiva (aud3 P2 #7): un valor inesperado no apaga la protección.
 if [[ "${SAVIA_PAT_BLOCK:-on}" == "off" ]]; then
@@ -18,37 +21,79 @@ fi
 # Hook input arrives as JSON on stdin OR via --path CLI argument (tests).
 INPUT_PATH=""
 CLI_PATH=""
+INPUT_CONTENT=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --path)
-      if [[ $# -lt 2 ]]; then
-        echo "BLOQUEADO [pat-file-write]: --path exige un valor." >&2
-        exit 2
-      fi
+      [[ $# -lt 2 ]] && { echo "BLOQUEADO [pat-file-write]: --path exige un valor." >&2; exit 2; }
       CLI_PATH="$2"; shift 2 ;;
     *) shift ;;
   esac
 done
+
+fail_closed() {
+  echo "BLOCK [SPEC-SE-036 Slice 3]: $1 (fail-closed)." >&2
+  echo "  Bypass: SAVIA_PAT_BLOCK=off (temporal — reactivar tras resolver el bloqueante)." >&2
+  exit 2
+}
 
 if [[ -n "$CLI_PATH" ]]; then
   INPUT_PATH="$CLI_PATH"
 else
   INPUT=""
   if ! INPUT=$(timeout 3 cat 2>/dev/null); then
-    echo "BLOQUEADO [pat-file-write]: no se pudo leer la entrada del hook; no se puede evaluar." >&2
-    exit 2
+    fail_closed "no se pudo leer la entrada del hook; no se puede evaluar"
   fi
   # Entrada vacía: nada que evaluar. Entrada no vacía: o se evalúa o se bloquea (aud3 P2 #6).
   if [[ -n "$INPUT" ]]; then
-    if ! command -v jq &>/dev/null; then
-      echo "BLOQUEADO [pat-file-write]: jq no está disponible; no se puede evaluar la entrada (instala jq)." >&2
-      exit 2
-    fi
-    if ! INPUT_PATH=$(printf '%s' "$INPUT" | jq -er '
-      (.tool_input.file_path // .tool_input.filePath // .tool_input.path // "")
-      | if type == "string" then . else error("ruta no textual") end' 2>/dev/null); then
-      echo "BLOQUEADO [pat-file-write]: entrada del hook malformada; no se puede evaluar." >&2
-      exit 2
+    # Output: line 1 = PATH=<path>, line 2 = HASCONTENT=0|1, rest = written content.
+    # INVALID when the input is not a JSON object.
+    PARSED=$(printf '%s' "$INPUT" | python3 -c '
+import json, sys
+try:
+    d = json.loads(sys.stdin.read())
+except Exception:
+    print("INVALID"); sys.exit(0)
+if not isinstance(d, dict):
+    print("INVALID"); sys.exit(0)
+ti = d.get("tool_input")
+if ti is None or ti is False:
+    ti = {}
+if not isinstance(ti, dict):
+    print("INVALID"); sys.exit(0)
+for k in ("file_path", "filePath", "path"):
+    v = ti.get(k)
+    if v is not None and v is not False:
+        if not isinstance(v, str):
+            print("INVALID"); sys.exit(0)
+        break
+path = ""
+for k in ("file_path", "filePath", "path"):
+    v = ti.get(k)
+    if isinstance(v, str) and v:
+        path = v
+        break
+parts = []
+for k in ("content", "new_string", "text", "new_source"):
+    v = ti.get(k)
+    if isinstance(v, str):
+        parts.append(v)
+edits = ti.get("edits")
+if isinstance(edits, list):
+    for e in edits:
+        if isinstance(e, dict) and isinstance(e.get("new_string"), str):
+            parts.append(e["new_string"])
+print("PATH=" + path.replace("\n", " "))
+print("HASCONTENT=" + ("1" if parts else "0"))
+sys.stdout.write("\n".join(parts))
+' 2>/dev/null) || fail_closed "no se pudo evaluar la entrada (python3 ausente o error)"
+    FIRST=$(printf '%s\n' "$PARSED" | sed -n 1p)
+    [[ "$FIRST" == "INVALID" ]] && fail_closed "entrada del hook malformada (JSON no valido): no se puede comprobar la ruta"
+    INPUT_PATH="${FIRST#PATH=}"
+    HASCONTENT=$(printf '%s\n' "$PARSED" | sed -n 2p)
+    INPUT_CONTENT=$(printf '%s\n' "$PARSED" | sed -n '3,$p')
+    if [[ -z "$INPUT_PATH" && "$HASCONTENT" == "HASCONTENT=1" ]]; then
+      fail_closed "escritura con contenido pero sin ruta evaluable"
     fi
   fi
 fi
@@ -58,15 +103,31 @@ if [[ -z "$INPUT_PATH" ]]; then
   exit 0
 fi
 
-# ── Resolución de la ruta (enlaces y componentes relativos) ──────────────────
+# ── Ruta canonica (aud2 r3 + aud3) ────────────────────────────────────────────
+# Una sola vez, antes de gitignore, nombre y exencion de contenido: expande `~` y
+# resuelve `..`, `.`, `//` y symlinks contra la raiz del proyecto. RESOLVED es la
+# ruta absoluta; CHECK_PATH es relativa a la raiz si queda dentro (asi un tests/
+# del padre de la raiz no exime). Si no se puede resolver, bloquea.
 _path="$INPUT_PATH"
 if [[ "$_path" == "~" || "$_path" == "~/"* ]]; then
   _path="${HOME}${_path#\~}"
 fi
-if ! RESOLVED=$(realpath -m -- "$_path" 2>/dev/null) || [[ -z "$RESOLVED" ]]; then
-  echo "BLOQUEADO [pat-file-write]: no se pudo resolver la ruta '${INPUT_PATH}'." >&2
-  exit 2
+_ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
+if ! CANON=$(printf '%s' "$_path" | python3 -c '
+import os, sys
+p = sys.stdin.read()
+root = os.path.realpath(sys.argv[1]) if sys.argv[1] else os.getcwd()
+full = os.path.realpath(p if os.path.isabs(p) else os.path.join(root, p))
+rel = full
+if full == root or full.startswith(root.rstrip("/") + "/"):
+    rel = os.path.relpath(full, root)
+print(full)
+print(rel)
+' "$_ROOT" 2>/dev/null) || [[ -z "$CANON" ]]; then
+  fail_closed "no se pudo resolver la ruta '${INPUT_PATH}'"
 fi
+RESOLVED=$(printf '%s\n' "$CANON" | sed -n 1p)
+CHECK_PATH=$(printf '%s\n' "$CANON" | sed -n 2p)
 
 # Ancestro existente más cercano (git -C necesita un directorio real)
 ANC="$(dirname "$RESOLVED")"
@@ -147,26 +208,59 @@ _is_sensitive_path() {
   return 1
 }
 
-# ── Main logic ────────────────────────────────────────────────────────────────
+# ── Credential-shaped content ─────────────────────────────────────────────────
+# Azure DevOps PAT (52 chars base32), GitHub tokens, AWS access key, PEM key header.
+_CONTENT_CRED_RE='(^|[^A-Za-z0-9])[a-z2-7]{52}([^A-Za-z0-9]|$)|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIV'"ATE KEY-----"
+_content_has_credential() {
+  local content="$1"
+  [[ -z "$content" ]] && return 1
+  printf '%s' "$content" | grep -Eq "$_CONTENT_CRED_RE"
+}
 
-# Exception: test/docs paths always allowed
-if _is_exception; then
-  exit 0
-fi
+# Exception de contenido, estrecha: solo tests/ y *.bats pueden llevar valores
+# de ejemplo. Las excepciones de NOMBRE (docs/, *test-*) no aplican al contenido:
+# docs/ es publico y *test-* casa con latest-notes.txt o contest-x.md.
+_is_content_exempt() {
+  local p="$1" root lower
+  # Las rutas llegan absolutas: relativizar a la raiz del proyecto para que solo
+  # el tests/ de la raiz (no docs/tests/) quede eximido.
+  root="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
+  if [[ -n "$root" ]]; then
+    p="${p#"${root%/}"/}"
+  fi
+  case "$p" in
+    tests/*|*.bats) return 0 ;;
+  esac
+  return 1
+}
+
+# ── Main logic ────────────────────────────────────────────────────────────────
 
 # Exception: gitignored paths allowed (credentials live there by design)
 if _is_gitignored; then
   exit 0
 fi
 
-# Check for sensitive filename patterns (ruta original y ruta resuelta)
-if _is_sensitive_path "$INPUT_PATH" || _is_sensitive_path "$RESOLVED"; then
+# Check for sensitive filename patterns (ruta original y ruta resuelta), con sus
+# excepciones de nombre (tests/docs)
+if ! _is_exception && { _is_sensitive_path "$INPUT_PATH" || _is_sensitive_path "$RESOLVED"; }; then
   cat >&2 <<EOF
 BLOCK [SPEC-SE-036 Slice 3]: write to sensitive credential path rejected.
   Path  : ${INPUT_PATH}
   Rule  : CLAUDE.md Rule #1 — NUNCA hardcodear credenciales en paths versionados.
   Fix   : Store credentials in SAVIA_AGENT_API_KEY env var (off-repo vault).
           Use: bash scripts/jwt-mint.sh --key-stdin --scope <scope> to get a JWT.
+  Bypass: SAVIA_PAT_BLOCK=off (temporal — reactivar tras resolver el bloqueante).
+EOF
+  exit 2
+fi
+
+# Check the written content for credential-shaped strings
+if ! _is_content_exempt "$CHECK_PATH" && _content_has_credential "$INPUT_CONTENT"; then
+  cat >&2 <<EOF
+BLOCK [SPEC-SE-036 Slice 3]: credential-shaped content in a versioned path rejected.
+  Path  : ${INPUT_PATH}
+  Rule  : CLAUDE.md Rule #1 — NUNCA hardcodear credenciales; usa \$(cat \$PAT_FILE) o el vault.
   Bypass: SAVIA_PAT_BLOCK=off (temporal — reactivar tras resolver el bloqueante).
 EOF
   exit 2

@@ -36,6 +36,25 @@ LOCK_FILE="$SESSIONS_DIR/${SESSION_ID}.lock"
 STATE_DIR="$DEV_SESSIONS_DIR/$SESSION_ID"
 STATE_FILE="$STATE_DIR/state.json"
 
+for _p in "$LOCK_FILE" "$STATE_DIR" "$STATE_FILE" "$SESSIONS_DIR" "$DEV_SESSIONS_DIR" \
+         "$BASE_DIR/output" "$BASE_DIR/.claude" "$DISCARD_LOG" "${STATE_FILE}.discarded"; do
+  if [[ -L "$_p" ]]; then
+    echo "ERROR: symlink not allowed in session path: $_p"
+    exit 1
+  fi
+done
+# Ruta canonica de los directorios existentes dentro del workspace.
+_base_real="$(cd "$BASE_DIR" 2>/dev/null && pwd -P)" || { echo "ERROR: invalid workspace: $BASE_DIR"; exit 1; }
+for _p in "$SESSIONS_DIR" "$DEV_SESSIONS_DIR"; do
+  if [[ -d "$_p" ]]; then
+    _c="$(cd "$_p" && pwd -P)"
+    if [[ "$_c" != "$_base_real"/* ]]; then
+      echo "ERROR: session dir outside workspace: $_c"
+      exit 1
+    fi
+  fi
+done
+
 HAS_LOCK=false
 HAS_STATE=false
 
