@@ -68,6 +68,12 @@ gate_ts() {
   [ "$status" -eq 0 ] || { echo "$output"; false; }
 }
 
+@test "bash: fichero LF y old_string CRLF de varias líneas pasa" {
+  printf 'uno\ndos\ntres\n' > "$F"
+  run gate_bash $'uno\r\ndos' $'uno\r\nDOS'
+  [ "$status" -eq 0 ] || { echo "$output"; false; }
+}
+
 @test "los dos gates: un secreto recompuesto por un Edit sobre CRLF se sigue bloqueando" {
   printf 'cabecera\r\n%s\r\nHUECO\r\n' "${B64:0:34}" > "$F"
   run gate_bash $'\nHUECO' "${B64:34}"

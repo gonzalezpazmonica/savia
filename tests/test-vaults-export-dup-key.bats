@@ -76,3 +76,55 @@ assert_filtered() { [ "$status" -eq 3 ]; [ ! -e "$T/o/a.md" ]; }
   [ ! -e "$T/out/dup.md" ]
   [[ "$output" == *"FILTERED dup.md"* ]]
 }
+
+# Revisión r1 (P2-1): los casos que el motor (note-level.ts) pone en cuarentena.
+
+@test "clave duplicada camuflada con BOM literal no sale" {
+  note '---\nconfidentiality: N1\n\xef\xbb\xbfconfidentiality: N3\n---\nsecreto\n'
+  export_note
+  assert_filtered
+}
+
+@test "clave duplicada camuflada con BOM escapado no sale" {
+  note '---\nconfidentiality: N1\n"\\uFEFFconfidentiality": N3\n---\nsecreto\n'
+  export_note
+  assert_filtered
+}
+
+@test "nivel en bloque literal (acaba en salto de línea) no sale" {
+  note '---\nconfidentiality: |\n  N1\n---\nsecreto\n'
+  export_note
+  assert_filtered
+}
+
+@test "nivel con un carácter prohibido por el motor no sale" {
+  local v
+  for v in 'N1\\n' '\\tN1' 'N1\\x85' 'N1\\u200B' 'N1\\uFEFF' '\\u00ADN1'; do
+    note "---\nconfidentiality: \"$v\"\n---\nsecreto\n"
+    export_note
+    assert_filtered || { echo "exporta: $v"; false; }
+  done
+}
+
+@test "clave camuflada con un control que el motor no recorta no sale" {
+  note '---\n"confidentiality\\x85": N1\n---\nsecreto\n'
+  export_note
+  assert_filtered
+}
+
+# Revisión r1 (P2-3): sin PyYAML se aborta diciendo la causa real.
+
+@test "vaults-export sin PyYAML aborta y nombra PyYAML, no un enlace simbólico" {
+  mkdir -p "$T/r/scripts" "$T/r/config" "$T/r/v" "$T/bin"
+  cp "$REPO/scripts/vaults-export.sh" "$REPO/scripts/vaults-export-copy.py" "$T/r/scripts/"
+  printf 'vaults:\n  v1:\n    path: v\n    max_confidentiality: N2\n' > "$T/r/config/vaults.yaml"
+  printf -- '---\nconfidentiality: N1\n---\nok\n' > "$T/r/v/a.md"
+  # python3 sin site-packages: `import yaml` falla como en un equipo sin PyYAML.
+  printf '#!/usr/bin/env bash\nexec %q -S "$@"\n' "$(command -v python3)" > "$T/bin/python3"
+  chmod +x "$T/bin/python3"
+  run env PATH="$T/bin:$PATH" bash "$T/r/scripts/vaults-export.sh" --vault v1 --output "$T/out" --max-level N2
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/out/a.md" ]
+  [[ "$output" == *"PyYAML"* ]] || { echo "$output"; false; }
+  [[ "$output" != *"enlace simbólico"* ]]
+}
