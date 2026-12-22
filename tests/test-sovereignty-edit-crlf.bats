@@ -84,7 +84,40 @@ gate_ts() {
   [ "$status" -eq 2 ] || { echo "ts: $output"; false; }
 }
 
-@test "los dos gates: old_string que no está sigue bloqueado" {
+@test "los dos gates: rechaza el secreto de new_string CRLF sobre un fichero empty" {
+  : > "$F"
+  run gate_bash $'uno\r\ndos' $'uno\r\n'"$B64"
+  [ "$status" -eq 2 ] || { echo "bash: $output"; false; }
+  run gate_ts $'uno\r\ndos' $'uno\r\n'"$B64"
+  [ "$status" -eq 2 ] || { echo "ts: $output"; false; }
+}
+
+@test "los dos gates: old_string boundary de un solo salto CRLF sobre LF pasa" {
+  printf 'uno\ndos\n' > "$F"
+  run gate_bash $'\r\n' $'\r\n'
+  [ "$status" -eq 0 ] || { echo "bash: $output"; false; }
+  run gate_ts $'\r\n' $'\r\n'
+  [ "$status" -eq 0 ] || { echo "ts: $output"; false; }
+}
+
+@test "los dos gates: large, fichero CRLF de miles de líneas con old_string LF pasa" {
+  printf 'linea %s\r\n' {1..3000} > "$F"
+  run gate_bash $'linea 2999\nlinea 3000' $'linea 2999\nfin'
+  [ "$status" -eq 0 ] || { echo "bash: $output"; false; }
+  run gate_ts $'linea 2999\nlinea 3000' $'linea 2999\nfin'
+  [ "$status" -eq 0 ] || { echo "ts: $output"; false; }
+}
+
+@test "los dos gates: falla cerrado si un secreto llega sobre un fichero nonexistent" {
+  [ ! -e "$F" ]
+  run gate_bash $'uno\r\ndos' "$B64"
+  [ "$status" -eq 2 ] || { echo "bash: $output"; false; }
+  [[ "$output" == *"BLOQUEADO"* ]]
+  run gate_ts $'uno\r\ndos' "$B64"
+  [ "$status" -eq 2 ] || { echo "ts: $output"; false; }
+}
+
+@test "los dos gates: rechaza un old_string que no está en el fichero (error)" {
   printf 'uno\r\ndos\r\n' > "$F"
   run gate_bash $'no\nestá' 'x'
   [ "$status" -eq 2 ]
