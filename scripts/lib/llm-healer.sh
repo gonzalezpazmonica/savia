@@ -49,7 +49,6 @@ LLM_HEALER_DEBUG="${LLM_HEALER_DEBUG:-0}"
 
 _dbg() { [[ "$LLM_HEALER_DEBUG" == "1" ]] && echo "llm-healer: $*" >&2 || true; }
 
-_json_str() { python3 -c 'import json,sys; sys.stdout.write(json.dumps(sys.argv[1]))' "$1"; }
 
 # Lista de PERMITIDOS (aud13 r2 P1-1). Devuelve 0 si el runner NO es seguro:
 # la palabra de orden de cada segmento debe estar en la lista literal de
@@ -173,8 +172,11 @@ _record_stat() {
   local healed="$1" attempts="$2" runner="$3"
   mkdir -p "$(dirname "$LLM_HEALER_STATS_FILE")" 2>/dev/null || true
   local ts; ts=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-  printf '{"ts":"%s","healed":%s,"attempts":%s,"runner":%s}\n' \
-    "$ts" "$healed" "$attempts" "$(_json_str "$runner")" \
+  # Los datos van por argv: nunca dentro de una plantilla JSON (lint-dato-en-filtro).
+  python3 -I -c 'import json,sys
+ts,healed,attempts,runner=sys.argv[1:]
+print(json.dumps({"ts":ts,"healed":json.loads(healed),"attempts":json.loads(attempts),"runner":runner},separators=(",",":")))' \
+    "$ts" "$healed" "$attempts" "$runner" \
     >> "$LLM_HEALER_STATS_FILE" 2>/dev/null || true
 }
 

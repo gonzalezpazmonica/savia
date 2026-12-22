@@ -75,9 +75,10 @@ WEEK=$(week_label)
 # AUD13 P2: fallo cerrado. Una ref inexistente o un `git log` fallido no son
 # «cero fixes» ni tasa perfecta: salen con error (código 2).
 fail_closed() {
-  local msg=${1//\\/\\\\}
-  msg=${msg//\"/\\\"}
-  echo "{\"error\":\"${msg}\",\"fixes_total\":0,\"fixes_survived\":0,\"survival_rate\":0}" >&2
+  # El mensaje va por argv, no dentro de un JSON montado a mano (lint-dato-en-filtro).
+  python3 -I -c 'import json,sys
+print(json.dumps({"error":sys.argv[1],"fixes_total":0,"fixes_survived":0,"survival_rate":0},separators=(",",":"),ensure_ascii=False))' \
+    "$1" >&2 || printf 'ERROR: %s\n' "$1" >&2
   exit 2
 }
 
