@@ -52,7 +52,8 @@ check_traversable() {
   fi
 
   [[ "$errors" -eq 0 ]] && ok "Package fully traversable, no symlinks"
-  return "$errors"
+  # El estado de salida se trunca a módulo 256: nunca devolver el recuento.
+  return $((errors > 0))
 }
 
 # ── Check 1: All files readable without Savia ─────────────────────────────────
