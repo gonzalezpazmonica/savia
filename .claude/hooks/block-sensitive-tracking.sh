@@ -18,9 +18,12 @@ if [[ "${SAVIA_SENSITIVE_TRACKING:-on}" == "off" ]]; then
   exit 0
 fi
 
-# Sin registro no hay nada que aplicar (decisión de diseño vigente; ver nota de la auditoría).
+# Sin registro no hay nada que aplicar (decisión de diseño vigente; ver nota de la auditoría). Un
+# registro presente que no se pueda leer o interpretar (enlace roto, directorio, YAML inválido,
+# esquema incompleto) bloquea.
 CONFIG="${CLAUDE_PROJECT_DIR:-.}/config/sensitive-paths.yaml"
-if [[ ! -f "$CONFIG" ]]; then
+CONFIG_DIR="${CONFIG%/*}"
+if [[ ! -e "$CONFIG" && ! -L "$CONFIG" ]] && [[ ! -d "$CONFIG_DIR" || -x "$CONFIG_DIR" ]]; then
   exit 0
 fi
 
@@ -82,18 +85,20 @@ fi
 # Ninguna forma cae dentro del proyecto: no hay seguimiento que proteger.
 [[ ${#CANDIDATES[@]} -eq 0 ]] && exit 0
 
-ALLOWLIST_PATTERNS=$(sed -n '/^allowlist:/,/^$/p' "$CONFIG" | grep '^[[:space:]]*-[[:space:]]' | sed 's/^[[:space:]]*-[[:space:]]*//' | sed 's/[[:space:]]*$//' | sed 's/^"//; s/"$//' || true)
-
-# Extract patterns from all N-level sections individually to avoid false matches
-# when new keys are added between levels and allowlist sections
-collect_level_paths() {
-  local level="$1"
-  sed -n "/^  ${level}:/,/^  [A-Za-z]/p" "$CONFIG" | grep '^[[:space:]]*-[[:space:]]' | sed 's/^[[:space:]]*-[[:space:]]*//' | sed 's/[[:space:]]*$//' | sed 's/^"//; s/"$//'
-}
+if [[ ! -f "$CONFIG" || ! -r "$CONFIG" ]] ||
+  ! RECORDS=$(timeout 5 python3 "$LIB_DIR/sensitive-registry.py" "$CONFIG"); then
+  echo "BLOQUEADO [sensitive-tracking]: registro '$CONFIG' ilegible o no interpretable; no se puede evaluar (requiere python3 y PyYAML)." >&2
+  exit 2
+fi
+ALLOWLIST_PATTERNS=""
 PROTECTED_PATTERNS=""
-for level in N4 N3 N2; do
-  PROTECTED_PATTERNS+="$(collect_level_paths "$level")"$'\n'
-done
+while IFS=$'\t' read -r level pattern; do
+  if [[ "$level" == ALLOW ]]; then
+    ALLOWLIST_PATTERNS+="$pattern"$'\n'
+  else
+    PROTECTED_PATTERNS+="$pattern"$'\n'
+  fi
+done <<< "$RECORDS"
 
 # Una forma de la ruta queda exenta si coincide con la lista de permitidos; bloquea si, sin estar
 # exenta, coincide con una ruta protegida.

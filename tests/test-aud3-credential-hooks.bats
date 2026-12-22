@@ -228,6 +228,14 @@ sens_reg() {  # sens_reg CONTENIDO -> Write sobre una ruta N4 con ese registro
   [ "$status" -eq 2 ]
 }
 
+@test "sens: registro sin permiso de lectura bloquea" {
+  [ "$(id -u)" -ne 0 ] || skip "root lee sin permisos"
+  setup_sens
+  chmod 000 "$R/config/sensitive-paths.yaml"
+  run sens Write "$R/data/relacion/a.md"
+  [ "$status" -eq 2 ]
+}
+
 @test "sens: registro que no es un fichero bloquea" {
   mkdir -p "$R/config/sensitive-paths.yaml"
   run sens Write "$R/data/relacion/a.md"
