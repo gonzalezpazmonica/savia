@@ -19,28 +19,39 @@ fi
 case "$CMD" in
   init)
     python3 -c "
-import json, os, sys
+import json, os, sys, tempfile
 f, run, spec, ts = sys.argv[1:5]
 x = {'run_id': run, 'spec_id': spec, 'current_slice': '', 'completed_steps': [], 'pending_steps': [],
      'artifact_refs': [], 'receipts': [], 'budget': {}, 'retry_count': 0, 'last_safe_checkpoint': ts}
-# O_NOFOLLOW cierra la carrera entre la comprobación -L y la apertura.
-fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-with os.fdopen(fd, 'w') as fh:
-    json.dump(x, fh)
-    fh.write('\\n')
+# Temporal 0600 y rename: no se escribe a través de un symlink ni de un hardlink.
+fd, tmp = tempfile.mkstemp(prefix='.checkpoint-', dir=os.path.dirname(f))
+try:
+    with os.fdopen(fd, 'w') as fh:
+        json.dump(x, fh)
+        fh.write('\\n')
+    os.replace(tmp, f)
+finally:
+    if os.path.exists(tmp):
+        os.unlink(tmp)
 " "$F" "$RUN" "${3:-}" "$(date -u +%FT%TZ)" || { echo "ERROR: no se pudo escribir $F" >&2; exit 1; }
     echo "checkpoint init: $F" ;;
   update)
     python3 -c "
-import json, os, sys
+import json, os, sys, tempfile
 f, s, st, d = sys.argv[1:5]
 with os.fdopen(os.open(f, os.O_RDONLY | os.O_NOFOLLOW)) as fh:
     x = json.load(fh)
 if st == 'done' and s not in x['completed_steps']: x['completed_steps'].append(s)
 if st == 'pending' and s not in x['pending_steps']: x['pending_steps'].append(s)
 x['last_safe_checkpoint'] = d or x['last_safe_checkpoint']
-with os.fdopen(os.open(f, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW), 'w') as fh:
-    json.dump(x, fh, indent=2)
+fd, tmp = tempfile.mkstemp(prefix='.checkpoint-', dir=os.path.dirname(f))
+try:
+    with os.fdopen(fd, 'w') as fh:
+        json.dump(x, fh, indent=2)
+    os.replace(tmp, f)
+finally:
+    if os.path.exists(tmp):
+        os.unlink(tmp)
 print('checkpoint update', s, st)
 " "$F" "${3:-}" "${4:-}" "${5:-}"
     exit $?

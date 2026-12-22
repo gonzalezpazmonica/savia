@@ -98,7 +98,15 @@ do_restore() {
   if [[ -f "$target" ]]; then
     do_snapshot "$target" >/dev/null || { echo "ERROR: no se pudo guardar el estado actual; sin cambios" >&2; return 1; }
   fi
-  cp -p "$snap" "$target" || { echo "ERROR: fallo al restaurar $target" >&2; return 1; }
+  # Se sustituye la entrada con rename, sin escribir sobre el inodo existente: un
+  # hardlink en el destino modificaría también el fichero enlazado fuera.
+  # El rename ignora el permiso del fichero; un destino de solo lectura se respeta.
+  [[ ! -e "$target" || -w "$target" ]] || { echo "ERROR: fallo al restaurar $target (solo lectura)" >&2; return 1; }
+  local tmp; tmp=$(mktemp "$(dirname "$target")/.savia-restore.XXXXXX") \
+    || { echo "ERROR: fallo al restaurar $target (sin temporal)" >&2; return 1; }
+  if ! { cp -p "$snap" "$tmp" && mv -fT "$tmp" "$target"; }; then
+    rm -f "$tmp"; echo "ERROR: fallo al restaurar $target" >&2; return 1
+  fi
   cmp -s "$snap" "$target" || { echo "ERROR: la copia restaurada no coincide: $target" >&2; return 1; }
   echo "Restaurado $target desde $id"
 }
