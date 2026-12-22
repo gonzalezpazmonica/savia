@@ -136,9 +136,14 @@ print(json.dumps(entry))
 " >> "$DISCARD_LOG" 2>/dev/null
 
 if [[ $? -ne 0 ]]; then
-  # Fallback: write JSON manually if python3 fails
-  SAFE_REASON=$(echo "$REASON" | sed 's/"/\\"/g')
-  if ! echo "{\"session_id\":\"$SESSION_ID\",\"reason\":\"$SAFE_REASON\",\"timestamp\":\"$TIMESTAMP\",\"had_lock\":$HAS_LOCK,\"had_state\":$HAS_STATE,\"slices_completed\":$SLICES_COMPLETED,\"slices_total\":$SLICES_TOTAL}" >> "$DISCARD_LOG" 2>/dev/null; then
+  # Si python3 falla, jq serializa. Sin ninguno de los dos no hay registro y no se toca nada.
+  [[ "$SLICES_COMPLETED" =~ ^[0-9]+$ ]] || SLICES_COMPLETED=0
+  [[ "$SLICES_TOTAL" =~ ^[0-9]+$ ]] || SLICES_TOTAL=0
+  if ! jq -nc --arg sid "$SESSION_ID" --arg reason "$REASON" --arg ts "$TIMESTAMP" \
+      --argjson lock "$HAS_LOCK" --argjson state "$HAS_STATE" \
+      --argjson done "$SLICES_COMPLETED" --argjson total "$SLICES_TOTAL" \
+      '{session_id: $sid, reason: $reason, timestamp: $ts, had_lock: $lock, had_state: $state,
+        slices_completed: $done, slices_total: $total}' >> "$DISCARD_LOG" 2>/dev/null; then
     echo "ERROR: discard log not written ($DISCARD_LOG); lock and state left untouched"
     exit 1
   fi

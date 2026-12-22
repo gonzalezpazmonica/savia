@@ -31,7 +31,8 @@ cd "$root" || exit 2
 
 lista() {  # lista ordenada de rutas relativas, en el orden en que la recorre el job original
   if [[ "$sel" == "FULL" ]]; then
-    find "$root/tests" -name "*.bats" -type f ! -name "test-browser-daemon-chromium.bats" | sort | sed "s#^$root/##"
+    # El cwd es la raíz: rutas ya relativas, sin meter la ruta del repo en ningún programa.
+    find tests -name "*.bats" -type f ! -name "test-browser-daemon-chromium.bats" | sort
   else
     local t
     for t in $sel; do

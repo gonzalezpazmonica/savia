@@ -174,7 +174,13 @@ _fail() {  # $1 código de motivo, $2 mensaje
   if command -v python3 >/dev/null 2>&1; then
     _emit_decision "deny" "$1_fail_closed" >/dev/null 2>&1 || true
   fi
-  echo "{\"decision\":\"deny\",\"reason\":\"$1_fail_closed\"}"
+  # JSON literal por código: este camino también corre sin python3 y ningún dato entra en él.
+  case "$1" in
+    python3_missing)    echo '{"decision":"deny","reason":"python3_missing_fail_closed"}' ;;
+    agent_name_invalid) echo '{"decision":"deny","reason":"agent_name_invalid_fail_closed"}' ;;
+    event_invalid)      echo '{"decision":"deny","reason":"event_invalid_fail_closed"}' ;;
+    *)                  echo '{"decision":"deny","reason":"invalid_input_fail_closed"}' ;;
+  esac
   exit 2
 }
 
