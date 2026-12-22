@@ -274,3 +274,70 @@ in_w() { (cd "$W" && bash "$@"); }
   [ "$status" -eq 0 ]
   [[ "$output" == *"PASS"* ]]
 }
+
+# ── aud14 P2: enforcement declarations are validated against real consumers ───
+@test "aud14: glm-validate fails when manifest has no enforcement declarations" {
+  tmp="$(mktemp -d)"; : > "$tmp/m.yaml"
+  cd "$REPO_ROOT"
+  GLM_YAML_MANIFEST="$tmp/m.yaml" run bash "$VALIDATE"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"manifest enforcement unparseable"* || "$output" == *"no enforcement declarations"* ]]
+}
+
+@test "aud14: glm-validate fails on malformed YAML that still contains a valid enforcement line" {
+  tmp="$(mktemp -d)"
+  printf 'constraints:\n  - id: "x"\n    enforcement: "scripts/savia-env.sh"\n  bad: [unclosed\n' > "$tmp/m.yaml"
+  cd "$REPO_ROOT"
+  GLM_YAML_MANIFEST="$tmp/m.yaml" run bash "$VALIDATE"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"invalid YAML"* ]]
+}
+
+@test "aud14: glm-validate fails when enforcement sits outside a constraints list" {
+  tmp="$(mktemp -d)"
+  printf 'other:\n  enforcement: "scripts/savia-env.sh"\n' > "$tmp/m.yaml"
+  cd "$REPO_ROOT"
+  GLM_YAML_MANIFEST="$tmp/m.yaml" run bash "$VALIDATE"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"manifest enforcement unparseable"* ]]
+}
+
+@test "aud14: glm-validate fails when a declared enforcement consumer does not exist" {
+  tmp="$(mktemp -d)"
+  printf 'constraints:\n  - id: "x"\n    enforcement: "scripts/does-not-exist-aud14.sh"\n' > "$tmp/m.yaml"
+  cd "$REPO_ROOT"
+  GLM_YAML_MANIFEST="$tmp/m.yaml" run bash "$VALIDATE"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"consumer missing"* ]]
+}
+
+@test "aud14: glm-validate resolves the real manifest enforcement declarations" {
+  cd "$REPO_ROOT"
+  run bash "$VALIDATE"
+  [[ "$output" == *"hook:.opencode/hooks/block-credential-leak.sh ->"* ]]
+  [[ "$output" != *"consumer missing"* ]]
+}
+
+@test "aud14: reaction-rules.yaml declares it has no runtime effect and no code loads it" {
+  grep -q "DOCUMENTACION, sin efecto en runtime" "$REPO_ROOT/.opencode/reaction-rules.yaml"
+  run grep -rl "reaction-rules" "$REPO_ROOT/scripts" "$REPO_ROOT/.claude/hooks"
+  [ -z "$output" ]
+}
+
+@test "aud14: glm-validate fails when the declared symbol does not exist in the consumer" {
+  tmp="$(mktemp -d)"
+  printf 'constraints:\n  - id: "x"\n    enforcement: "scripts/savia-env.sh:funcion_inexistente_aud14()"\n' > "$tmp/m.yaml"
+  cd "$REPO_ROOT"
+  GLM_YAML_MANIFEST="$tmp/m.yaml" run bash "$VALIDATE"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"symbol missing"* ]]
+}
+
+@test "aud14: glm-validate accepts a declared symbol that exists in the consumer" {
+  tmp="$(mktemp -d)"
+  printf 'constraints:\n  - id: "x"\n    enforcement: "scripts/savia-env.sh:savia_autonomous_reviewer()"\n' > "$tmp/m.yaml"
+  cd "$REPO_ROOT"
+  GLM_YAML_MANIFEST="$tmp/m.yaml" run bash "$VALIDATE"
+  [[ "$output" == *"savia_autonomous_reviewer() ->"* ]]
+  [[ "$output" != *"symbol missing"* ]]
+}

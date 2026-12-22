@@ -783,11 +783,13 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
 
 @test "edge: analizador nonexistent, el hook bloquea gh (fail-closed) y deja pasar ls" {
   local d="$BATS_TEST_TMPDIR/sin-analizador"
-  mkdir -p "$d/.claude/hooks"
+  mkdir -p "$d/.claude/hooks/lib"
   cp .claude/hooks/validate-bash-global.sh "$d/.claude/hooks/"
+  cp .claude/hooks/lib/safe-env.sh "$d/.claude/hooks/lib/"
   run bash -c 'jq -nc --arg c "gh pr view 1" "{tool_name:\"Bash\",tool_input:{command:\$c}}" | CLAUDE_PROJECT_DIR="$1" bash "$1/.claude/hooks/validate-bash-global.sh"' _ "$d"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"BLOQUEADO"* ]]
+  # Debe bloquear por el analizador ausente, no porque al fixture le falte otra librería.
+  [[ "$output" == *"analizador de fusiones no disponible"* ]]
   run bash -c 'jq -nc --arg c "ls -la" "{tool_name:\"Bash\",tool_input:{command:\$c}}" | CLAUDE_PROJECT_DIR="$1" bash "$1/.claude/hooks/validate-bash-global.sh"' _ "$d"
   [ "$status" -eq 0 ]
 }

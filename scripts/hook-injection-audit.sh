@@ -115,12 +115,15 @@ audit_hook() {
 
   # HOOK-04: silent suppression on critical logic (|| : or || true after risky ops)
   # Heuristic: redirect to /dev/null AND failure-swallow on same line with network/eval
+  # No es supresión cargar una librería propia (ruta literal relativa al hook) y salir con 2 si
+  # falla: fallo cerrado. Solo esa forma, con la línea completa.
+  local fail_closed='^[0-9]+:source "(\$\(dirname "\$\{BASH_SOURCE\[0\]\}"\)|\$LIB_DIR)/(lib/)?[A-Za-z0-9_-]+\.sh" 2>/dev/null \|\| \{ echo "[^"$`\]*" >&2; exit 2; \}$'
   if ! is_exempt "$exempt" "HOOK-04"; then
     while IFS= read -r ln; do
       [[ -z "$ln" ]] && continue
       local lineno="${ln%%:*}"
       add_finding "HOOK-04" "MEDIUM" "$rel" "$lineno" "Silent error suppression on risky op"
-    done < <(grep -nE '(curl|wget|eval|source).*2>/dev/null[[:space:]]*(\|\||;)' "$f" 2>/dev/null | head -3)
+    done < <(grep -nE '(curl|wget|eval|source).*2>/dev/null[[:space:]]*(\|\||;)' "$f" 2>/dev/null | grep -vE "$fail_closed" | head -3)
   fi
 
   # HOOK-05: reverse shell pattern /dev/tcp

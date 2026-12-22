@@ -355,3 +355,52 @@ PY
   [ "$status" -eq 0 ]
   [ "$(cat "$TMPDIR/dest/src/e1.md")" = "engram 1" ]
 }
+
+@test "restore-hardening: --overwrite sobre hard link externo no toca el inode compartido" {
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  mkdir -p "$TMPDIR/dest/src"
+  echo "externo intacto" > "$TMPDIR/externo.md"
+  ln "$TMPDIR/externo.md" "$TMPDIR/dest/src/e1.md"
+  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest" --overwrite --json
+  [ "$(cat "$TMPDIR/externo.md")" = "externo intacto" ]
+  # o falla cerrado o reemplaza el destino por un fichero independiente
+  if [ "$status" -eq 0 ]; then
+    [ "$(cat "$TMPDIR/dest/src/e1.md")" = "engram 1" ]
+  fi
+}
+
+@test "restore-hardening: --overwrite rechaza destino existente que es symlink" {
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  mkdir -p "$TMPDIR/dest/src"
+  echo "externo intacto" > "$TMPDIR/externo.md"
+  ln -s "$TMPDIR/externo.md" "$TMPDIR/dest/src/e1.md"
+  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest" --overwrite --json
+  [ "$status" -eq 1 ]
+  [ "$(cat "$TMPDIR/externo.md")" = "externo intacto" ]
+}
+
+@test "restore-hardening: restore normal a destino nuevo sigue funcionando" {
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest2" --json
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TMPDIR/dest2/src/sub/n.md")" = "nested" ]
+}
+
+@test "restore-hardening: directorios conservan su modo (0700 no pasa a 0755)" {
+  chmod 700 "$TMPDIR/src/sub"
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  chmod 755 "$TMPDIR/src/sub"
+  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest3" --json
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$TMPDIR/dest3/src/sub")" = "700" ]
+}
+
+@test "restore-hardening: directorio 0500 con ficheros se restaura sin fallar" {
+  chmod 500 "$TMPDIR/src/sub"
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  chmod 755 "$TMPDIR/src/sub"
+  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest4" --json
+  chmod 755 "$TMPDIR/dest4/src/sub" 2>/dev/null || true
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TMPDIR/dest4/src/sub/n.md")" = "nested" ]
+}

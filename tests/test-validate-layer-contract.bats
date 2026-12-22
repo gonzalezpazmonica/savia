@@ -35,9 +35,9 @@ teardown() {
 
 # ── Hook: positive cases (should allow) ─────────────────────────────────────
 
-@test "hook allows: empty stdin (no hook input)" {
+@test "hook blocks: empty stdin (fail-closed, AUD14)" {
   run bash "$HOOK" < /dev/null
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -eq 2 ]]
 }
 
 @test "hook allows: file outside Core paths" {

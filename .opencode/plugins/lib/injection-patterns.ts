@@ -116,6 +116,9 @@ function lineOf(starts: number[], offset: number): number {
   return line;
 }
 
+// Fichero que la política manda escanear y no se puede leer: no se da por limpio (fail-closed).
+export const UNREADABLE: InjectionVerdict = { blocked: true, warned: false, category: "unreadable", match: "file-not-readable", line: 0 };
+
 const TOO_LARGE: InjectionVerdict = { blocked: true, warned: false, category: "limit", match: "too-large-to-scan", line: 0 };
 
 function countNl(text: string, end: number): number {

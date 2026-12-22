@@ -36,9 +36,17 @@ def offline(tmp_path, ids, vulns):
     return p
 
 
+PILLOW = {"ecosystem": "PyPI", "package": "pillow", "version": "9.0.0"}
+
+
+def _con_paquete(exceptions):
+    """La excepción exige identidad de paquete (ecosistema, nombre, versión): el repo de pruebas usa pillow 9.0.0."""
+    return [{**PILLOW, **e} if isinstance(e, dict) else e for e in exceptions]
+
+
 def baseline(tmp_path, exceptions):
     p = tmp_path / "baseline.json"
-    p.write_text(json.dumps({"version": 1, "exceptions": exceptions}))
+    p.write_text(json.dumps({"version": 1, "exceptions": _con_paquete(exceptions)}))
     return p
 
 
@@ -229,7 +237,7 @@ def gitrepo(tmp_path):
 
 def _write_base(r, exceptions):
     p = r / "docs" / "osv-baseline.json"
-    p.write_text(json.dumps({"version": 1, "exceptions": exceptions}))
+    p.write_text(json.dumps({"version": 1, "exceptions": _con_paquete(exceptions)}))
     return p
 
 
@@ -561,6 +569,49 @@ def test_scope_ratchet_acotar_no_es_ampliar(gitrepo, tmp_path, capsys):
     assert ratchet_gate(gitrepo, off) == 0
 
 
+# ------------------------------------------- ratchet: la identidad de paquete tampoco puede ampliarse
+def _ratchet_identidad(gitrepo, tmp_path, capsys, antes, despues):
+    _write_base(gitrepo, [{**A, **antes}])
+    _commit(gitrepo)
+    _write_base(gitrepo, [{**A, **despues}])
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    rc = ratchet_gate(gitrepo, off)
+    return rc, json.loads(capsys.readouterr().out)["gate"]["ratchet"]["extended"]
+
+
+@pytest.mark.parametrize("despues", [
+    {"version": ["9.0.0", "9.1.0"]},     # versión añadida
+    {"version": "9.1.0"},                # versión cambiada
+    {"package": "otro-paquete"},
+    {"ecosystem": "npm"},
+])
+def test_ratchet_ampliar_o_cambiar_el_paquete_sale_en_rojo(gitrepo, tmp_path, capsys, despues):
+    rc, extended = _ratchet_identidad(gitrepo, tmp_path, capsys, {}, despues)
+    assert rc == 1
+    assert extended == ["GHSA-aaaa-bbbb-cccc"]
+
+
+@pytest.mark.parametrize("antes,despues", [
+    ({"version": ["9.0.0", "9.1.0"]}, {"version": "9.0.0"}),       # acotar versiones
+    ({"version": "9.0.0"}, {"version": ["9.0.0"]}),                # cadena y lista son lo mismo
+    ({"version": ["9.1.0", "9.0.0"]}, {"version": ["9.0.0", "9.1.0"]}),  # el orden no cuenta
+])
+def test_ratchet_acotar_o_reescribir_el_paquete_no_es_ampliar(gitrepo, tmp_path, capsys, antes, despues):
+    rc, extended = _ratchet_identidad(gitrepo, tmp_path, capsys, antes, despues)
+    assert rc == 0
+    assert extended == []
+
+
+def test_ratchet_base_sin_identidad_de_paquete_no_marca_ampliacion(gitrepo, tmp_path, capsys):
+    # una base anterior al campo no restringía nada: declararlo ahora solo acota
+    (gitrepo / "docs" / "osv-baseline.json").write_text(json.dumps({"version": 1, "exceptions": [A]}))
+    _commit(gitrepo)
+    _write_base(gitrepo, [A])
+    off = offline(tmp_path, ["GHSA-aaaa-bbbb-cccc"], HIGH)
+    assert ratchet_gate(gitrepo, off) == 0
+    assert json.loads(capsys.readouterr().out)["gate"]["ratchet"]["extended"] == []
+
+
 def test_orjson_excepcion_versionada_acotada_a_sonora():
     root = SCRIPT.parent.parent
     entries = osv.load_baseline(root / "docs" / "security" / "osv-baseline.json",
@@ -568,5 +619,5 @@ def test_orjson_excepcion_versionada_acotada_a_sonora():
     by_id = {e["id"]: e for e in entries}
     for gid in ("GHSA-8w9h-qcf8-jg86", "GHSA-xx49-6mph-j9xm", "GHSA-x24x-6cph-g679"):
         assert by_id[gid]["lockfiles"] == ["projects/savia-sonora/app/uv.lock"]
-        assert by_id[gid]["caduca"] == osv.date(2026, 12, 18)
+        assert by_id[gid]["caduca"] == osv.date(2026, 12, 25)  # prórroga de la #1826
         assert "operadora" in by_id[gid]["motivo"] and "pickledb" in by_id[gid]["motivo"]

@@ -47,6 +47,15 @@ if [[ -n "$REFERENCE" ]]; then
     echo "NOT_FOUND: $REFERENCE"
     exit 1
   }
+  # Sin symlinks: ni el fichero ni ningún directorio intermedio pueden sacar
+  # la resolución de ROOT o apuntar a otro fichero que el del ID pedido.
+  real_root="$(realpath -e -- "$ROOT" 2>/dev/null)" || real_root=""
+  real_ref="$(realpath -e -- "$ROOT/$REFERENCE" 2>/dev/null)" || real_ref=""
+  if [[ -L "$ROOT/$REFERENCE" || -z "$real_root" || -z "$real_ref" \
+        || "$real_ref" != "$real_root/$REFERENCE" ]]; then
+    echo "INVALID_REFERENCE: $REFERENCE"
+    exit 2
+  fi
   echo "$ROOT/$REFERENCE"
   exit 0
 fi

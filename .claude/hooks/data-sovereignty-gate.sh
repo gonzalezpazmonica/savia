@@ -113,16 +113,13 @@ _dsg_git() {
     LC_ALL=C LANGUAGE= git "$@"
 }
 dest_is_git_ignored() {
-  local p="$1" abs dir err
+  local p="$1" abs dir
   case "$p" in /*) abs="$p" ;; *) abs="$PWD/$p" ;; esac
   dir=$(dirname "$abs")
   while [[ ! -d "$dir" && "$dir" != "/" ]]; do dir=$(dirname "$dir"); done
-  command -v git >/dev/null 2>&1 || return 1
-  if ! err=$(_dsg_git -C "$dir" rev-parse --show-toplevel 2>&1 >/dev/null); then
-    [[ "$err" == *"not a git repository"* ]]
-    return
-  fi
-  _dsg_git -C "$dir" check-ignore -q -- "$abs" 2>/dev/null
+  # Solo lo que ignora el propio repo (sin ignore global ni GIT_* heredadas); fuera de todo repo, exención
+  # por patrón; sin git o con otro error: escanear (revisión #1698 r1, P2-3).
+  case "$(savia_git_repo_state "$dir" "$abs")" in ignored|norepo) return 0 ;; *) return 1 ;; esac
 }
 case "$NORM_PATH" in
   */projects/*|projects/*|*/tenants/*|tenants/*|*.local.*|*/output/*|*private-agent-memory*|*/config.local/*|*/.savia/*|*/.claude/sessions/*|*settings.local.json*)
@@ -364,12 +361,20 @@ fi
 B64_RE='[A-Za-z0-9+/]{40,}={0,2}'
 B64_SECRET_RE='(jdbc:|mongodb|AKIA[0-9A-Z]{16})'
 B64_MAX_LOOP=1000
+B64_MAX_PY=20000   # la ruta Python es un proceso único: tope mucho mayor, pero finito
 if command -v python3 >/dev/null 2>&1; then
   B64_VERDICT=$(printf '%s' "$NORM_CONTENT" | python3 -c '
 import base64, binascii, re, sys
 text = sys.stdin.read()
 secret = re.compile(sys.argv[2], re.I)
-for blob in set(re.findall(sys.argv[1], text)):
+limit = int(sys.argv[3])
+blobs = set()
+for m in re.finditer(sys.argv[1], text):
+    blobs.add(m.group(0))
+    if len(blobs) > limit:
+        print("many")
+        sys.exit(0)
+for blob in blobs:
     s = blob.rstrip("=")
     if len(s) % 4 == 1:
         s = s[:-1]
@@ -381,10 +386,11 @@ for blob in set(re.findall(sys.argv[1], text)):
         print("hit")
         sys.exit(0)
 print("ok")
-' "$B64_RE" "$B64_SECRET_RE" 2>/dev/null) || B64_VERDICT=""
+' "$B64_RE" "$B64_SECRET_RE" "$B64_MAX_PY" 2>/dev/null) || B64_VERDICT=""
   case "$B64_VERDICT" in
     ok) ;;
     hit) block_fallback "base64_credential" ;;
+    many) block_fallback "base64_too_many_blocks" ;;
     *) block_fallback "base64_check_failed" ;;
   esac
 elif command -v base64 >/dev/null 2>&1; then

@@ -194,7 +194,7 @@ gate_run() {
 }
 
 @test "fix-survival: --days 7 da JSON válido con tasa en [0,1] (control)" {
-  run env CLAUDE_PROJECT_DIR="$REPO" bash "$REPO/scripts/fix-survival-check.sh" --json --days 7
+  run env CLAUDE_PROJECT_DIR="$REPO" bash "$REPO/scripts/fix-survival-check.sh" --json --days 7 --branch HEAD
   [ "$status" -eq 0 ]
   python3 -c '
 import json, sys

@@ -12,3 +12,4 @@ section: Fixed
   - Guarda de rutas sensibles: compara la ruta lógica (absoluta, `../`) y la física (enlaces resueltos) con el registro; basta que una sea protegida. Un enlace dentro del proyecto que apunta fuera (p. ej. la memoria activa N3) sigue bloqueando.
   - Los tres guardas bloquean (salida 2) si no pueden leer o interpretar la entrada o falta `jq`, en vez de permitir.
   - Tests: batería nueva `tests/test-aud3-credential-hooks.bats` y `tests/test-aud3-credential-staged.bats`, aserciones endurecidas (salida exacta 2 y motivo; fuera la tautología `assert True`) y el mutante de la excepción de hash git de `tests/bats/security-guardian-l4.bats` alineado con el patrón actual.
+  - Sin un `jq` de confianza (tren c): el guard de ficheros PAT solo deja seguir una ruta literal simple en un JSON bien formado; los tres guardas resuelven sus binarios fuera del PATH que el agente puede escribir.

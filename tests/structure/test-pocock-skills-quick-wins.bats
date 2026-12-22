@@ -220,11 +220,11 @@ EOF
 
 # ── C10: edge cases ─────────────────────────────────────────────────────────
 
-@test "edge: empty skills dir produces zero-issue report (empty boundary)" {
+@test "edge: empty skills dir is an error, never a zero-issue pass (empty boundary)" {
   mkdir -p "$TMPDIR_T/skills"
   SKILLS_DIR="$TMPDIR_T/skills" OUTPUT_DIR="$TMPDIR_T/out" run bash "$AUDITOR_ABS" --json
-  [ "$status" -eq 0 ]
-  python3 -c "import json,sys; r=json.loads(sys.argv[1]); assert r['skill_count']==0; assert r['warn']==0; assert r['fail']==0" "$output"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"catálogo vacío"* ]]
 }
 
 @test "edge: skill dir without SKILL.md is reported as FAIL (missing-skill-md)" {

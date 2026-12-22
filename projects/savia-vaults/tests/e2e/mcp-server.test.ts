@@ -5,6 +5,9 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import { pathToFileURL } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { MCPVaultServer } from '../../src/server/mcp.js';
 import type { VaultConfig } from '../../src/types.js';
 
@@ -61,22 +64,44 @@ describe('SaviaVaults E2E — MCP Protocol', () => {
     expect(server).toBeDefined();
   });
 
-  it('vault contains expected notes after setup', () => {
-    expect(fs.existsSync(path.join(vaultPath, 'README.md'))).toBe(true);
-    expect(fs.existsSync(path.join(vaultPath, 'docs', 'api.md'))).toBe(true);
-  });
+  async function withClient<T>(fn: (c: Client) => Promise<T>): Promise<T> {
+    const registry = path.join(vaultPath, '..', `${path.basename(vaultPath)}-domes.json`);
+    fs.writeFileSync(registry, JSON.stringify({ version: 1, defaultDome: 'e2e-vault', domes: {
+      'e2e-vault': { name: 'e2e-vault', path: vaultPath, description: '', confidentiality: 'N2' },
+    } }));
+    const loader = pathToFileURL(path.resolve('node_modules/tsx/dist/loader.mjs')).href;
+    const client = new Client({ name: 'server-e2e', version: '1' });
+    await client.connect(new StdioClientTransport({
+      command: process.execPath,
+      args: ['--import', loader, path.resolve('src/cli/index.ts'), 'serve', '--transport', 'mcp', '--domes', registry],
+      cwd: vaultPath, env: { PATH: process.env.PATH || '' },
+    }));
+    try { return await fn(client); } finally { await client.close(); fs.rmSync(registry, { force: true }); }
+  }
+  const body = (r: any) => (r.content as { text: string }[])[0].text;
 
-  it('directory structure matches expected layout', () => {
-    const entries = fs.readdirSync(vaultPath, { withFileTypes: true });
-    const files = entries.filter((e) => e.isFile()).map((e) => e.name);
-    const dirs = entries.filter((e) => e.isDirectory()).map((e) => e.name);
+  it('vault_read via MCP returns the seeded notes', async () => {
+    await withClient(async (c) => {
+      const api = await c.callTool({ name: 'vault_read', arguments: { vault: 'e2e-vault', path: 'docs/api.md' } });
+      expect(api.isError).not.toBe(true);
+      expect(body(api)).toContain('MCP tools: vault_read');
+      const readme = await c.callTool({ name: 'vault_read', arguments: { vault: 'e2e-vault', path: 'README.md' } });
+      expect(readme.isError).not.toBe(true);
+      expect(body(readme)).toContain('A context dome server for AI agents.');
+      const missing = await c.callTool({ name: 'vault_read', arguments: { vault: 'e2e-vault', path: 'nope.md' } });
+      expect(missing.isError).toBe(true);
+    });
+  }, 30000);
 
-    expect(files).toContain('README.md');
-    expect(files).toContain('INDEX.md');
-    expect(files).toContain('MAP.md');
-    expect(dirs).toContain('docs');
-    expect(dirs).toContain('.git');
-  });
+  it('vault_list via MCP lists the seeded layout', async () => {
+    await withClient(async (c) => {
+      const res = await c.callTool({ name: 'vault_list', arguments: { vault: 'e2e-vault' } });
+      expect(res.isError).not.toBe(true);
+      const out = body(res);
+      expect(out).toContain('README.md');
+      expect(out).toContain('docs');
+    });
+  }, 30000);
 
   it('security blocks traversal attacks', async () => {
     const { VaultSecurity: VS } = await import('../../src/security/index.js');

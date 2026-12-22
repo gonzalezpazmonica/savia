@@ -26,7 +26,7 @@ while IFS= read -r entry; do
   if [[ "$level" == ALLOW ]]; then ALLOW+=("$pat"); else PATTERNS+=("$entry"); fi
 done < "$tmp/patterns"
 if ! git -C "$ROOT" diff --cached --name-only --diff-filter=ACMRT -z > "$tmp/staged"; then
-  echo "RUTAS SENSIBLES: no se pudo leer el índice; commit bloqueado." >&2
+  echo "RUTAS SENSIBLES: no se pudo enumerar el índice (no se pudo leer el índice); commit bloqueado." >&2
   exit 1
 fi
 bad=0

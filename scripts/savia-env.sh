@@ -461,6 +461,10 @@ fi
 # --------------------------------------------------------------------------
 savia_model_by_uncertainty() {
   local task_type="${1:-code}"
+  case "$task_type" in
+    routing|code|audit|report) ;;
+    *) echo "savia_model_by_uncertainty: task_type inválido '${task_type//[^[:alnum:]_-]/?}' (routing|code|audit|report)" >&2; return 2 ;;
+  esac
   local ws; ws="$(_resolve_workspace)"
   local router="$ws/scripts/surrogate/llm-router.py"
   [[ -f "$router" ]] || { echo ""; return 0; }
@@ -473,9 +477,10 @@ savia_model_by_uncertainty() {
   [[ -n "$out" ]] || { echo ""; return 0; }
   printf '%s' "$out" | python3 -c "
 import json, sys
+task_type = sys.argv[1]
 try:
     d = json.load(sys.stdin)
-    r = d.get('results', {}).get('$task_type', {})
+    r = d.get('results', {}).get(task_type, {})
     model = r.get('model', '')
     std = r.get('std', '')
     verdict = r.get('verdict', '')
@@ -484,7 +489,7 @@ try:
     else:
         print('')
 except Exception:
-    print('')"
+    print('')" "$task_type"
 }
 
 

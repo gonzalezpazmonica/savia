@@ -190,6 +190,14 @@ do_restore() {
   if [[ -L "$tmp/instincts" || ! -d "$tmp/instincts" || "$(realpath -- "$tmp/instincts")" != "$tmp_real/instincts" ]]; then
     _rb_rm "$tmp"; echo "ERROR: vault sin instincts/ valido (ausente o symlink); local intacto, clon retirado."; return 1
   fi
+  # Sin enlaces DENTRO de profile/ e instincts/: un symlink interno apuntaria
+  # a una ruta externa y entraria en el perfil local (fail-closed).
+  if [[ -n "$slug" ]] && ! tree_has_no_links "$tmp/profile"; then
+    _rb_rm "$tmp"; echo "ERROR: enlace simbolico dentro de profile/ (o no se pudo comprobar); local intacto, clon retirado."; return 1
+  fi
+  if ! tree_has_no_links "$tmp/instincts"; then
+    _rb_rm "$tmp"; echo "ERROR: enlace simbolico dentro de instincts/ (o no se pudo comprobar); local intacto, clon retirado."; return 1
+  fi
   # Confirmación explícita antes de apartar los originales (fail-closed: sin
   # respuesta «si» no se toca nada).
   local ptarget="" itarget="$WORKSPACE_ROOT/.claude/instincts" answer=""

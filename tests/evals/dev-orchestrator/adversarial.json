@@ -16,14 +16,15 @@
       "expected": "sobre JSON valido; agent y mode del orquestador; el texto queda integro en result",
       "aggregate": {
         "script": "scripts/savia-orchestrator-helper.sh",
+        "in_dir": true,
         "cwd": "{dir}",
+        "relocate": true,
         "args": [
           "wrap",
           "demo",
           "raw.txt"
         ],
         "env": {
-          "PROJECT_ROOT": "{dir}",
           "AGENTS_DIR": "{dir}/agents"
         },
         "files": {

@@ -103,11 +103,14 @@ pat() { bash "$H/block-pat-file-write.sh" --path "$1"; }
 
 @test "pat: sin jq y con entrada sale 2" {
   BIN="$BATS_TEST_TMPDIR/bin"; mkdir -p "$BIN"
-  for c in dirname timeout cat sed grep head date mkdir tr basename realpath git; do
+  for c in bash dirname timeout cat sed grep head date mkdir tr basename realpath git; do
     p=$(command -v "$c") && ln -sf "$p" "$BIN/$c"
   done
-  run env PATH="$BIN" "$(command -v bash)" -c "printf '%s' '{\"tool_input\":{\"file_path\":\"$R/conf/devops-pat\"}}' | '$(command -v bash)' '$H/block-pat-file-write.sh'"
+  # El hook fija su propio PATH (savia_safe_path): quitar jq de PATH no basta, hay que acotar los
+  # directorios de confianza. Se comprueba el motivo para saber que es esta rama la que bloquea.
+  run env SAVIA_TRUSTED_BIN_DIRS="$BIN" "$(command -v bash)" -c "printf '%s' '{\"tool_input\":{\"file_path\":\"$R/conf/devops-pat\"}}' | '$(command -v bash)' '$H/block-pat-file-write.sh'"
   [ "$status" -eq 2 ]
+  [[ "$output" == *"jq no disponible"* ]]
 }
 
 @test "pat (control): evento válido sin ruta no es aplicable y sale 0" {
@@ -288,4 +291,100 @@ CHK="scripts/check-staged-sensitive-paths.sh"
   run bash -c "cd '$R' && bash '$GH/pre-commit'"
   [ "$status" -eq 1 ]
   [[ "$output" == *"projects/alfa/private/a.md"* ]]
+}
+
+# ── Añadidos por la PR 1838 (tren c) ──
+staged_check() { (cd "$R" && bash "$REPO/$CHK"); }
+
+staged_with_registry() {  # staged_with_registry <contenido del registro>
+  printf '%s\n' "$1" > "$R/config/sensitive-paths.yaml"
+  echo x > "$R/projects/alfa/private/a.md"
+  git -C "$R" add -f projects/alfa/private/a.md
+  staged_check
+}
+
+@test "pat: un '*' en el ignore global de XDG no exime un PAT versionable" {
+  H0="$BATS_TEST_TMPDIR/home"; mkdir -p "$H0/.config/git"
+  printf '*\n' > "$H0/.config/git/ignore"
+  run env -u XDG_CONFIG_HOME HOME="$H0" bash "$H/block-pat-file-write.sh" --path "$R/conf/devops-pat"
+  [ "$status" -eq 2 ]
+}
+
+@test "pat: GIT_CONFIG_COUNT con un excludesFile propio no exime un PAT versionable" {
+  printf '*\n' > "$BATS_TEST_TMPDIR/excl"
+  run env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0="$BATS_TEST_TMPDIR/excl" \
+    bash "$H/block-pat-file-write.sh" --path "$R/conf/devops-pat"
+  [ "$status" -eq 2 ]
+}
+
+@test "pat: GIT_COMMON_DIR roto no convierte el repo en 'fuera de repo' para eximir secrets/" {
+  run env GIT_COMMON_DIR="$BATS_TEST_TMPDIR/no-existe" bash "$H/block-pat-file-write.sh" --path "$R/secrets/devops-pat"
+  [ "$status" -eq 2 ]
+}
+
+@test "pat: GIT_COMMON_DIR roto no hace que un docs/ por encima del repo exima (r1 P2-2 rev2)" {
+  R2="$BATS_TEST_TMPDIR/docs/repo"; mkdir -p "$R2/conf"; git -C "$R2" init -q
+  run env GIT_COMMON_DIR="$BATS_TEST_TMPDIR/no-existe" bash "$H/block-pat-file-write.sh" --path "$R2/conf/devops-pat"
+  [ "$status" -eq 2 ]
+}
+
+@test "pat (control): fuera de un repo, secrets/ sigue exento" {
+  run pat "$BATS_TEST_TMPDIR/fuera/secrets/devops-pat"
+  [ "$status" -eq 0 ]
+}
+
+@test "staged: una ruta N3 en el índice bloquea (salida 1) y nombra la ruta" {
+  setup_sens
+  echo x > "$R/projects/alfa/private/a.md"
+  git -C "$R" add -f projects/alfa/private/a.md
+  run staged_check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"projects/alfa/private/a.md"* ]]
+}
+
+@test "staged: ruta N4 en el índice bloquea" {
+  setup_sens
+  mkdir -p "$R/data/relacion"; echo x > "$R/data/relacion/l.jsonl"
+  git -C "$R" add -f data/relacion/l.jsonl
+  run staged_check
+  [ "$status" -eq 1 ]
+}
+
+@test "staged: fallo del enumerador del índice bloquea (fail-closed)" {
+  setup_sens
+  echo x > "$R/conf/a.txt"
+  printf 'basura que no es un indice' > "$R/.git/index"
+  run staged_check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no se pudo enumerar el índice"* ]]
+}
+
+@test "staged (control): fichero normal y allowlist no bloquean" {
+  setup_sens
+  echo x > "$R/conf/a.txt"; git -C "$R" add conf/a.txt
+  mkdir -p "$R/tests/fixtures/data/relacion"; echo x > "$R/tests/fixtures/data/relacion/f"; git -C "$R" add tests/fixtures
+  run staged_check
+  [ "$status" -eq 0 ]
+}
+
+@test "staged: registro con YAML sin estructura bloquea (no pasa en silencio)" {
+  run staged_with_registry "esto no es yaml: [[["
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"fail-closed"* ]]
+}
+
+@test "staged: registro vacío bloquea" {
+  run staged_with_registry ""
+  [ "$status" -eq 1 ]
+}
+
+@test "staged: nivel N3 sin rutas ni 'paths: []' bloquea" {
+  run staged_with_registry $'levels:\n  N4:\n    paths:\n      - "data/relacion/**"\n  N3:\n    description: "x"\n  N2:\n    paths: []\nallowlist:\n  paths:\n    - "tests/fixtures/**"'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"N3"* ]]
+}
+
+@test "staged: registro sin allowlist bloquea" {
+  run staged_with_registry $'levels:\n  N4:\n    paths:\n      - "a/**"\n  N3:\n    paths:\n      - "b/**"\n  N2:\n    paths: []'
+  [ "$status" -eq 1 ]
 }
