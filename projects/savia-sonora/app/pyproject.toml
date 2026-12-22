@@ -52,10 +52,13 @@ dev = [
 ]
 
 [tool.uv]
-# kokoro arrastra transformers, que admite huggingface-hub 2.x. faster-whisper
-# y la caché fría de Whisper (SE-537) se probaron con la 1.x: no se cambia de
-# versión mayor sin probarla.
-constraint-dependencies = ["huggingface-hub<2"]
+# transformers (vía kokoro) >= 5.25.0 exige huggingface-hub >= 2.4.0
+# (GHSA-p9cj-vqc4-6qf6). Probado el 2026-12-22 con 2.4.0, Linux, Python 3.12, CPU:
+# suite, descarga y cancelación de `tiny`, caché fría sin descargas (SE-537),
+# caché bajada con 1.33.0 leída por faster-whisper sin red, y síntesis con kokoro.
+# Sin probar: Windows, macOS, GPU y modelos mayores que `tiny`. La siguiente
+# versión mayor no se admite sin repetir la prueba.
+constraint-dependencies = ["huggingface-hub<3"]
 
 [tool.pytest.ini_options]
 testpaths = ["src-pyloid/tests"]
