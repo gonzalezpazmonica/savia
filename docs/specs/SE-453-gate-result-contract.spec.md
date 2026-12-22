@@ -188,7 +188,8 @@ Ficheros de `scripts/` que declaran o leen este contrato en main, medidos con
   `iac-security-scan.sh`, `mcp-audit.sh`, `mcp-security-audit.sh`, `mobile-security-scan.sh`,
   `pre-push-security-gate.sh`, `prompt-security-scan.sh`, `security-audit-all.sh`, `security-scan.sh`,
   `trace-tamper-scan.py` y `vuln-scan.sh`.
-- **Lectores** (2), que no emiten resultado propio: `merge-sprint.sh` (invoca `confidentiality-scan.sh`) y
+- **Lectores** (3), que no emiten resultado propio: `merge-sprint.sh` (invoca `confidentiality-scan.sh`),
+  `pr-plan-gates.sh` (exige `clean` al escaneo de confidencialidad) y
   `validate-ci-local.sh` (compara los `unknown` con el baseline).
 
 La orden casa por texto; un gate que siga el contrato sin nombrarlo no aparece. Por eso E2 se define sobre lo que la
