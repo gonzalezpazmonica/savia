@@ -149,6 +149,19 @@ class WifiServerPollTest(unittest.TestCase):
         self.assertEqual(self.srv.handler.calls, [])
         self.assertEqual(self._read(c), b"")
 
+    def test_content_length_negativo_no_se_ejecuta(self):
+        c = self._connect(_head(-5) + b"in")
+        self._poll(2)
+        try:
+            c.sendall(b"fo")
+        except OSError:
+            pass  # el servidor ya pudo cerrar
+        self._poll(2)
+        self.assertEqual(self.srv.handler.calls, [], "ejecutó un cuerpo truncado")
+        c.shutdown(socket.SHUT_WR)
+        self._poll(2)
+        self.assertEqual(self.srv.handler.calls, [])
+
     def test_peticion_demasiado_grande_se_descarta(self):
         c = self._connect(_head(2100) + b"a" * 2100)
         self._poll(3)
