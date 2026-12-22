@@ -72,13 +72,17 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -z "$FRAMEWORK" ]] && die "--framework is required"
+[[ "$TENANT" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || die "invalid tenant slug: ${TENANT}"
 
 GENERATED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 REPORT_DATE="$(date +%Y-%m-%d)"
 
 # Auto-detect most recent evidence dir for this framework
 if [[ -z "$EVIDENCE_DIR" ]]; then
-  latest_run="$(find "$OUTPUT_BASE" -maxdepth 2 -type d -name "$FRAMEWORK" 2>/dev/null | sort | tail -1)"
+  # Colector: default -> <base>/<fecha>/<fw>; tenant -> <base>/<tenant>/<fecha>/<fw>.
+  search_base="$OUTPUT_BASE"
+  [[ "$TENANT" != "default" ]] && search_base="${OUTPUT_BASE}/${TENANT}"
+  latest_run="$(find "$search_base" -mindepth 2 -maxdepth 2 -type d -name "$FRAMEWORK" 2>/dev/null | sort | tail -1)"
   EVIDENCE_DIR="${latest_run:-}"
 fi
 

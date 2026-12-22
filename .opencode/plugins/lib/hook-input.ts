@@ -92,6 +92,18 @@ export function extractContent(input?: ToolInput, output?: ToolOutput): string {
   return typeof c === "string" ? c : "";
 }
 
+/** Edit: texto a sustituir (OpenCode `oldString`, Claude Code `old_string`); null si no es un Edit. */
+export function extractOldString(input?: ToolInput, output?: ToolOutput): string | null {
+  const args = pickArgs(input, output);
+  const o = args.oldString ?? args.old_string;
+  return typeof o === "string" ? o : null;
+}
+
+export function extractReplaceAll(input?: ToolInput, output?: ToolOutput): boolean {
+  const args = pickArgs(input, output);
+  return (args.replaceAll ?? args.replace_all) === true;
+}
+
 export function extractPattern(input?: ToolInput, output?: ToolOutput): string {
   const p = pickArgs(input, output).pattern;
   return typeof p === "string" ? p : "";

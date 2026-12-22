@@ -114,8 +114,10 @@ hook() {
   done
 }
 
-@test "sin file_path el hook no bloquea" {
+@test "Write/Edit sin file_path falla cerrado; otras herramientas sin file_path pasan" {
   run bash -c "printf '%s' '{\"tool_name\":\"Write\",\"tool_input\":{}}' | bash '$SCRIPT'"
+  [ "$status" -eq 2 ]
+  run bash -c "printf '%s' '{\"tool_name\":\"Bash\",\"tool_input\":{}}' | bash '$SCRIPT'"
   [ "$status" -eq 0 ]
 }
 
@@ -144,13 +146,14 @@ hook() {
   [ "$status" -eq 0 ]
 }
 
-@test "sin jq falla abierto (exit 0) en vez de bloquear a ciegas" {
+@test "sin jq falla cerrado (exit 2 con diagnóstico): nunca permite sin evaluar (aud3 P2 #6)" {
   BIN="$BATS_TEST_TMPDIR/bin"; mkdir -p "$BIN"
-  for c in dirname timeout cat sed grep head date mkdir tr basename; do
+  for c in dirname timeout cat sed grep head date mkdir tr basename realpath; do
     p=$(command -v "$c") && ln -sf "$p" "$BIN/$c"
   done
   run env PATH="$BIN" "$(command -v bash)" -c "printf '%s' '{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"data/relacion/x.md\"}}' | $(command -v bash) '$REPO/$SCRIPT'"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"jq"* ]]
 }
 
 @test "el config real del repo protege la identidad activa y el vault de relacion" {

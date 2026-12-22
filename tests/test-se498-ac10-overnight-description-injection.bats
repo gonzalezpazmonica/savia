@@ -34,12 +34,16 @@ _run_loop() {
 @test "AC-10: comilla simple en la descripción no ejecuta órdenes" {
     _tasks_with "$T/tasks-q.json" "x'; touch $T/PWNED-q; echo '"
     _run_loop q
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"DRY-RUN: would execute task 1"* ]]   # el bucle sí ejecutó la tarea (no pasa en vacío)
     [[ ! -e "$T/PWNED-q" ]]
 }
 
 @test "AC-10: \$(…) y acentos graves en la descripción no se expanden" {
     _tasks_with "$T/tasks-s.json" "\$(touch $T/PWNED-s) \`touch $T/PWNED-b\`"
     _run_loop s
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"DRY-RUN: would execute task 1"* ]]
     [[ ! -e "$T/PWNED-s" ]]
     [[ ! -e "$T/PWNED-b" ]]
 }

@@ -81,16 +81,16 @@ const FLOOR_RULES: Array<{ rx: RegExp; msg: string }> = [
 ];
 
 // A simple command that is echo/printf, optionally after shell keywords, `(`, `{`, `!`, builtin/command or a path.
-const ECHO_HEAD = new RegExp(
-  String.raw`^${S}*(?:(?:then|do|else|elif|if|while|until|!|\{|\()${S}*)*(?:(?:builtin|command)${S}+)?(?:\S*/)?(?:echo|printf)(?:${S}|$)`,
-);
+// A literal (L12): `[^\S\n]` is S written out.
+const ECHO_HEAD =
+  /^[^\S\n]*(?:(?:then|do|else|elif|if|while|until|!|\{|\()[^\S\n]*)*(?:(?:builtin|command)[^\S\n]+)?(?:\S*\/)?(?:echo|printf)(?:[^\S\n]|$)/;
 // Anything through which the text of an echo/printf may get run, anywhere in the command, quoted or not: an
 // output redirection (`>`, `>>`, `>|`, `&>`, `>&`: a file run later, ~/.bashrc, a coproc's input), a pipe
 // (`| sh`, `| tee`, `| xargs`, `|&`; `||` is not a pipe), a substitution (`$(`, backtick, `<(`, `>(`, bash 5.3
 // `${ …; }` / `${| …; }`) or `printf -v` (the text lands in a variable that can be evaluated). With any of them
 // no mention is blanked: it blocks like a real command (fail-closed; telling harmless targets apart opened
 // bypasses in three review rounds). Same expression as EXEC_PATH in the bash hook.
-const EXEC_PATH = new RegExp(String.raw`>|(?:^|[^|])\|(?!\|)|\$\(|\x60|<\(|\$\{(?:\s|\||$)|printf${S}+["']?-v`, "m");
+const EXEC_PATH = />|(?:^|[^|])\|(?!\|)|\$\(|\x60|<\(|\$\{(?:\s|\||$)|printf[^\S\n]+["']?-v/m;
 
 // Blanks (keeping newlines) each echo/printf simple command, unless the command matches EXEC_PATH.
 // Simple commands end at an unquoted `;`, `&`, `&&`, `||` or newline (`<&` is a redirection, not a separator).

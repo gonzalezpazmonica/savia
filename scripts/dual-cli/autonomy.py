@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import unicodedata
 from contracts import receipt as validate_receipt
 from protocol import ProtocolError, canonical
 
@@ -22,6 +23,31 @@ GATES = {"push": "EXTERNAL_EFFECT", "merge": "EXTERNAL_EFFECT",
          "product_choice": "DECISION_AUTHORITY", "authority_change": "RISK_ESCALATION",
          "sandbox_disable": "RISK_ESCALATION"}
 
+def _normalize_scope_path(path):
+    """Ruta relativa y sin escapes, o None. fnmatch compara cadenas: `src/../x`
+    casaría con `src/*` y evadiría el patrón prohibido, así que se rechaza todo
+    lo absoluto, con `..`, con NUL o no textual, y se normaliza `./` y `//`."""
+    if not isinstance(path, str) or not path or "\0" in path:
+        return None
+    # `\` es un nombre válido en POSIX y separador/raíz en Windows: la ruta que
+    # aprobaría la política no sería la que usa quien llama. Se rechaza entera,
+    # igual que una unidad `X:`.
+    if "\\" in path or (len(path) > 1 and path[1] == ":" and path[0].isalpha()):
+        return None
+    # `．．` (U+FF0E) o `／` (U+FF0F) son segmentos normales para este split, pero otro
+    # consumidor puede plegarlos a `..` o `/`. Se valida también la forma NFKC, solo
+    # para rechazar; la ruta que se compara con los patrones sigue siendo la original.
+    folded = unicodedata.normalize("NFKC", path)
+    if folded != path and (
+            "\\" in folded or folded.startswith("/") or ".." in folded.split("/")
+            or (len(folded) > 1 and folded[1] == ":" and folded[0].isalpha())):
+        return None
+    parts = path.split("/")
+    if path.startswith("/") or ".." in parts:
+        return None
+    clean = [p for p in parts if p not in ("", ".")]
+    return "/".join(clean) if clean else None
+
 class AutonomyPolicy:
     def __init__(self, allowed, forbidden, max_risk="L2"):
         if max_risk != "L2": raise PolicyError("AUTHORITY_ESCALATION")
@@ -34,6 +60,9 @@ class AutonomyPolicy:
         if action not in AUTONOMOUS:
             return self._result("NEEDS_HUMAN", "UNKNOWN", action)
         if path is not None:
+            path = _normalize_scope_path(path)
+            if path is None:
+                return self._result("NEEDS_HUMAN", "SCOPE_EXPANSION", action)
             if any(fnmatch(path, rule) for rule in self.forbidden):
                 return self._result("NEEDS_HUMAN", "SCOPE_EXPANSION", action)
             if self.allowed and not any(fnmatch(path, rule) for rule in self.allowed):

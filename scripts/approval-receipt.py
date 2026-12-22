@@ -337,6 +337,9 @@ def entrada_unica(esp, m):
     return ruta, campos[3]
 
 
+TOLERANCIA_RELOJ_S = 300
+
+
 def commit_aprobado(esp, sha, pol):
     """R2.2–R2.5 para un commit de la cadena. Devuelve (ruta, blob)."""
     padres = esp.out("rev-list", "--parents", "-n", "1", sha).split()[1:]
@@ -374,11 +377,13 @@ class Libro:
         try:
             with open(self.estado_f) as f:
                 e = json.load(f)
-            return e if isinstance(e, dict) else {}
         except FileNotFoundError:
             return {}
         except (OSError, ValueError):
             raise invalido("R2.8", "libro de consumidos ilegible")
+        if not isinstance(e, dict):
+            raise invalido("R2.8", "estado del libro corrupto (no es un objeto): se rechaza, no se reinicia el suelo")
+        return e
 
     def guardar(self, e):
         tmp = self.estado_f + ".tmp"
@@ -557,9 +562,26 @@ def _verificar(pol, espejo, commit, tipo, esperado, ahora, contenidos, libro, co
         shutil.rmtree(gh, ignore_errors=True)
 
 
+def reloj():
+    """Reloj local: única fuente de 'ahora' de la CLI (los tests la sustituyen en proceso)."""
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+
+
+def ahora_acotado(texto):
+    """'ahora' de una CLI: el reloj local, o `texto` solo si está a ±TOLERANCIA_RELOJ_S de él.
+
+    El llamante no puede retroceder el reloj para aceptar un recibo caducado (R2.7)."""
+    if not texto:
+        return reloj()
+    ahora = parse_fecha(texto, "R2.7")
+    if abs((ahora - reloj()).total_seconds()) > TOLERANCIA_RELOJ_S:
+        raise invalido("R2.7", f"--ahora se aparta más de {TOLERANCIA_RELOJ_S} s del reloj local")
+    return ahora
+
+
 def verificar(pol, espejo, commit, tipo, esperado, ahora=None, contenidos=None, consumir=False):
     """Punto de enganche para consumidores (R4). Siempre devuelve un dict; nunca lanza."""
-    ahora = ahora or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    ahora = ahora or reloj()
     try:
         libro_dir = pol.get("libro") if isinstance(pol, dict) else None
         if not isinstance(libro_dir, str) or not libro_dir:
@@ -606,7 +628,7 @@ def main(argv=None):
         s.add_argument("--politica", required=True); s.add_argument("--espejo", required=True)
         s.add_argument("--commit", required=True); s.add_argument("--tipo", required=True)
         s.add_argument("--esperado", required=True, help="JSON con la unidad esperada")
-        s.add_argument("--ahora", help="fecha UTC; con red, la del servidor (R2.7)")
+        s.add_argument("--ahora", help="fecha UTC del servidor (R2.7); solo se acepta a ±%d s del reloj local" % TOLERANCIA_RELOJ_S)
         s.add_argument("--antes"); s.add_argument("--despues")
     s = sub.add_parser("sincronizar"); s.add_argument("--espejo", required=True)
     s.add_argument("--remoto", required=True); s.add_argument("--rama", default="main")
@@ -633,7 +655,7 @@ def main(argv=None):
                 raise invalido("R2.6", "--antes y --despues van juntos")
             with open(a.antes, "rb") as f1, open(a.despues, "rb") as f2:
                 contenidos = (f1.read(), f2.read())
-        ahora = parse_fecha(a.ahora, "R2.7") if a.ahora else None
+        ahora = ahora_acotado(a.ahora) if a.ahora else None
         r = verificar(pol, a.espejo, a.commit, a.tipo, json.loads(a.esperado), ahora,
                       contenidos, consumir=(a.orden == "consumir"))
     except Rechazo as e:

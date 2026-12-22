@@ -52,9 +52,13 @@ if [[ ! -d "$TWIN_DIR" ]]; then
   exit 2
 fi
 
+TWIN_REAL=$(realpath -e -- "$TWIN_DIR")
+
 # Find CTF file by scanning module_id frontmatter
 CTF_FILE=""
 while IFS= read -r -d '' f; do
+  real=$(realpath -e -- "$f" 2>/dev/null) || continue
+  [[ "$real" == "$TWIN_REAL"/* ]] || continue
   if grep -q "^module_id: ${MODULE_ID}$" "$f" 2>/dev/null; then
     CTF_FILE="$f"
     break

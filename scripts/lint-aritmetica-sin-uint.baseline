@@ -439,7 +439,6 @@ scripts/validate-devops-checks.sh	with_dates	elif [[ "$with_dates" -eq 0 ]]; the
 scripts/validate-devops-checks.sh	total	if [[ "$total" -eq 0 ]]; then
 scripts/validate-devops.sh	REPORT	[[ "$(jq '.summary.fail' <<<"$REPORT")" -eq 0 ]] || exit 1
 scripts/validate-spec.sh	AMBIGUOUS	if [[ "$AMBIGUOUS" -gt 2 ]]; then
-scripts/vaults-export.sh	doc_rank	if [[ "$doc_rank" -le "$MAX_RANK" ]]; then
 scripts/verification-middleware.sh	consistency_score	if [[ "$consistency_score" -lt "$CONSISTENCY_THRESHOLD" ]] || [[ "$has_crit" == "true" ]]; then
 scripts/verification-middleware.sh	consistency_score	if [[ "$consistency_score" -lt "$CONSISTENCY_THRESHOLD" ]]; then
 scripts/verification-middleware.sh	trace_score	if [[ "$trace_score" -lt "$TRACEABILITY_THRESHOLD" ]]; then

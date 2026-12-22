@@ -130,7 +130,7 @@ code-twin/
 ## Usage
 
 \`\`\`bash
-# Verify freshness
+# Verify freshness (exit 2 until the twin has at least one CTF)
 bash scripts/code-twin-sync-check.sh .code-twin/ --json
 
 # Generate CTFs from source

@@ -416,6 +416,7 @@ def main():
     sys.stderr.write("---\n")
 
     resumenes = []
+    fallidos = []
     for s in args.sprints:
         try:
             resumenes.append(procesar_sprint(
@@ -424,6 +425,7 @@ def main():
             ))
         except Exception as err:
             sys.stderr.write(f"ERROR Sprint {s}: {err}\n")
+            fallidos.append({"sprint": s, "error": str(err)})
 
     # Guardar resumen global
     summary_file = out_dir / "summary.json"
@@ -432,6 +434,8 @@ def main():
         "org": args.org,
         "proyecto": args.project,
         "sprints": resumenes,
+        "fallidos": fallidos,
+        "completo": not fallidos,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     sys.stderr.write(f"\nResumen global guardado en {summary_file}\n")
 
@@ -440,8 +444,13 @@ def main():
         "org": args.org,
         "proyecto": args.project,
         "sprints": resumenes,
+        "fallidos": fallidos,
     }, ensure_ascii=False, indent=2))
+    if fallidos:
+        sys.stderr.write(f"FALLO: {len(fallidos)} sprint(s) sin importar\n")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

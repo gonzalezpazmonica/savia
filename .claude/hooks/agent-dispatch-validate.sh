@@ -10,7 +10,18 @@ export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 # ────────────────────────────────────────────────────────────────────────────
 
 INPUT=$(cat)
-TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // empty')
+# Fail-closed: entrada vacía o JSON ilegible no se puede validar → se bloquea
+# (en cualquier perfil: antes el JSON roto pasaba sin ninguna comprobación).
+if [ -z "$INPUT" ] || ! printf '%s' "$INPUT" | jq -r '.tool_name // empty' >/dev/null 2>&1; then
+  # JSON legible pero sin forma de objeto: mismo bloqueo, con el motivo exacto (#1822).
+  if [ -n "$INPUT" ] && printf '%s' "$INPUT" | jq -e . >/dev/null 2>&1; then
+    echo "BLOQUEADO [Agent Dispatch]: entrada JSON sin tool_name válido (fail-closed)." >&2
+  else
+    echo "BLOQUEADO [Agent Dispatch]: entrada vacía o JSON ilegible, no se puede validar (fail-closed)." >&2
+  fi
+  exit 2
+fi
+TOOL_NAME=$(printf '%s' "$INPUT" | jq -r 'if type=="object" and (.tool_name|type)=="string" then .tool_name else empty end' 2>/dev/null) || TOOL_NAME=""
 
 # ── SE-313 S7c: dispatch tracing (non-blocking) ──────────────────────────
 # Resuelve el modelo del subagente, verifica contra config/model-registry.json
@@ -25,6 +36,31 @@ if [ "$TOOL_NAME" = "Task" ] || [ "$TOOL_NAME" = "Agent" ]; then
       # El gate deriva el tier del frontmatter del agente si no se pasa --tier.
       bash "$GATE" --agent "$AGENT_TYPE" >/dev/null 2>&1 || \
         echo "⚠ [SE-313] dispatch de '$AGENT_TYPE' con modelo no resoluble — ver output/telemetry-events.jsonl" >&2
+    fi
+  fi
+fi
+
+# ── Fail-closed estructural (todos los perfiles salvo minimal) ───────────
+# Corre antes del profile gate strict: entrada ilegible o malformada no pasa.
+if [ "${SAVIA_HOOK_PROFILE:-standard}" != "minimal" ]; then
+  if [ -z "$INPUT" ] || ! printf '%s' "$INPUT" | jq -e . >/dev/null 2>&1; then
+    echo "BLOQUEADO [Agent Dispatch]: entrada vacía o JSON ilegible, no se puede validar (fail-closed)." >&2
+    exit 2
+  fi
+  if [ -z "$TOOL_NAME" ]; then
+    echo "BLOQUEADO [Agent Dispatch]: entrada JSON sin tool_name válido (fail-closed)." >&2
+    exit 2
+  fi
+  if [ "$TOOL_NAME" = "Task" ] || [ "$TOOL_NAME" = "Agent" ]; then
+    _ptype=$(printf '%s' "$INPUT" | jq -r 'if (.tool_input|type)=="object" then (.tool_input.prompt|type) else "null" end' 2>/dev/null)
+    _pempty=$(printf '%s' "$INPUT" | jq -r 'if (.tool_input.prompt|type)=="string" and .tool_input.prompt=="" then "1" else "0" end' 2>/dev/null)
+    if [ "$_ptype" = "null" ] || [ "$_pempty" = "1" ]; then
+      echo "BLOQUEADO [Agent Dispatch]: falta tool_input.prompt en la invocación de agente (fail-closed)." >&2
+      exit 2
+    fi
+    if [ "$_ptype" != "string" ]; then
+      echo "BLOQUEADO [Agent Dispatch]: tool_input.prompt debe ser texto (fail-closed)." >&2
+      exit 2
     fi
   fi
 fi

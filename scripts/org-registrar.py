@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -131,8 +133,12 @@ def index_dir(directory: Path) -> dict:
     graph: dict[str, dict] = {}
     if not directory.exists():
         return {"entities": graph, "count": 0}
+    root = directory.resolve()
     for f in sorted(directory.rglob("*.md")):
         if f.name.startswith("_"):
+            continue
+        # no seguir enlaces: solo ficheros reales bajo el directorio raíz
+        if f.is_symlink() or not f.resolve().is_relative_to(root):
             continue
         text = f.read_text(encoding="utf-8")
         data, _ = _parse_frontmatter(text)
@@ -144,6 +150,33 @@ def index_dir(directory: Path) -> dict:
                 "relations": data.get("relations", []) or [],
             }
     return {"entities": graph, "count": len(graph)}
+
+
+def _inside_git_repo(path: Path) -> bool:
+    """True si la ruta resuelta (sin enlaces) cae dentro de un árbol git.
+
+    Pregunta a git desde el ancestro existente más cercano; si git no está o
+    falla de forma inesperada, devuelve True (fail-closed: no escribe).
+    """
+    p = path.resolve()
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    # aislar GIT_DIR/GIT_WORK_TREE/etc.: un GIT_DIR inválido heredado haría
+    # que git diga «not a git repository» y se tomara un repo por destino privado
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env["LC_ALL"] = "C"
+    try:
+        r = subprocess.run(
+            ["git", "-C", str(p), "rev-parse", "--is-inside-work-tree"],
+            capture_output=True, text=True, timeout=10,
+            env=env,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    if r.returncode == 0:
+        return True
+    # «no es un repositorio» (128 con mensaje de repo) → privado; otro fallo → cerrado
+    return "not a git repository" not in r.stderr.lower() and "no es un repositorio" not in r.stderr.lower()
 
 
 def query_uses_resource(graph: dict, resource_id: str) -> list[str]:
@@ -193,8 +226,9 @@ def main() -> int:
     if args.cmd == "query":
         try:
             graph = json.loads(Path(args.graph).read_text()).get("entities", {})
-        except Exception:
-            graph = {}
+        except (OSError, ValueError, AttributeError) as exc:
+            print(f"error: grafo ilegible o inválido ({args.graph}): {exc}", file=sys.stderr)
+            return 1
         if args.what == "uses_resource":
             result = query_uses_resource(graph, args.id)
             print(json.dumps(result))
@@ -202,12 +236,19 @@ def main() -> int:
 
     if args.cmd == "propose":
         res = validate(Path(args.file))
+        if not res["valid"]:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+            return 2
         out_dir = Path(args.out)
+        if _inside_git_repo(out_dir):
+            print(f"error: --out {out_dir} cae dentro de un repo versionado; usa una ruta privada fuera de él",
+                  file=sys.stderr)
+            return 1
         out_dir.mkdir(parents=True, exist_ok=True)
         out_file = out_dir / Path(args.file).name
         out_file.write_text(Path(args.file).read_text(encoding="utf-8"), encoding="utf-8")
         print(f"propuesta preparada en {out_file} — requiere confirmación humana (escritura mediada)")
-        return 0 if res["valid"] else 2
+        return 0
 
     parser.print_help()
     return 1

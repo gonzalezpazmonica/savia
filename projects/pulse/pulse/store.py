@@ -120,14 +120,8 @@ def read_json(path, schema_name):
     return OK, data
 
 
-def read_jsonl(path, schema_name):
-    """(estado, [registros válidos], [motivos de líneas rechazadas]).
-
-    Las líneas ilegibles no se descartan en silencio: se devuelven sus motivos.
-    """
-    estado, raw = _read_bytes_checked(path, 256 * 1024 * 1024)
-    if estado != OK:
-        return estado, [], ([raw] if estado == FALLIDA else [])
+def parse_jsonl(raw, schema_name):
+    """(registros válidos, motivos de líneas rechazadas) de unos bytes ya leídos."""
     sch = schema.load_schema(schema_name)
     records, rejected = [], []
     for n, line in enumerate(raw.split(b"\n"), 1):
@@ -146,7 +140,25 @@ def read_jsonl(path, schema_name):
             rejected.append("línea %d: %s" % (n, errors[0]))
             continue
         records.append(rec)
-    return OK, records, rejected
+    return records, rejected
+
+
+def read_jsonl_snapshot(path, schema_name):
+    """(estado, registros, rechazadas, bytes): una sola lectura; todo se deriva de esos bytes."""
+    estado, raw = _read_bytes_checked(path, 256 * 1024 * 1024)
+    if estado != OK:
+        return estado, [], ([raw] if estado == FALLIDA else []), b""
+    records, rejected = parse_jsonl(raw, schema_name)
+    return OK, records, rejected, raw
+
+
+def read_jsonl(path, schema_name):
+    """(estado, [registros válidos], [motivos de líneas rechazadas]).
+
+    Las líneas ilegibles no se descartan en silencio: se devuelven sus motivos.
+    """
+    estado, records, rejected, _ = read_jsonl_snapshot(path, schema_name)
+    return estado, records, rejected
 
 
 def _lock(root, timeout=10.0, name=".lock", ocupado="otro proceso de Pulse tiene el cerrojo; no se ha escrito nada",
@@ -197,6 +209,34 @@ def write_json_atomic(root, name, data, schema_name):
         raise
 
 
+def _escribir_todo(fd, datos):
+    """Escribe todo `datos`; una escritura corta se continúa, una sin progreso es un error."""
+    vista = memoryview(datos)
+    while vista:
+        n = os.write(fd, vista)
+        if n <= 0:
+            raise PulseError("escritura sin progreso; el registro puede haber quedado incompleto")
+        vista = vista[n:]
+
+
+def _termina_en_salto(name, root):
+    try:
+        with open(os.path.join(root, name), "rb") as fh:
+            fh.seek(-1, os.SEEK_END)
+            return fh.read(1) == b"\n"
+    except OSError:
+        return False
+
+
+def cola_incompleta(root, name):
+    """True si el fichero tiene contenido y no acaba en salto de línea (escritura interrumpida)."""
+    p = os.path.join(root, name)
+    try:
+        return os.path.getsize(p) > 0 and not _termina_en_salto(name, root)
+    except OSError:
+        return False
+
+
 def append_jsonl(root, name, record, schema_name):
     """Valida y añade una línea (solo añadir, 0600). Un registro inválido no se escribe."""
     errors = schema.validate(record, schema.load_schema(schema_name))
@@ -212,7 +252,9 @@ def append_jsonl(root, name, record, schema_name):
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or _unsafe_mode(st):
             raise PulseError(name + " no es del usuario o es escribible por otros; no se escribe")
-        os.write(fd, line)
+        if st.st_size > 0 and not _termina_en_salto(name, root):
+            line = b"\n" + line  # cola rota de una escritura anterior: se cierra para no pegarle este registro
+        _escribir_todo(fd, line)
         os.fsync(fd)
     finally:
         os.close(fd)

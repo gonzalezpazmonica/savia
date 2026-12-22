@@ -33,14 +33,14 @@ teardown() { cd /; }
   [ "$status" -eq 0 ]
 }
 
-@test "skip: empty tool_name exits 0" {
+@test "block: missing tool_name exits 2 (fail-closed)" {
   run bash "$HOOK" <<< '{"tool_input":{"prompt":"crear command"}}'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
-@test "skip: Task with empty prompt exits 0" {
+@test "block: Task with empty prompt exits 2 (fail-closed)" {
   run bash "$HOOK" <<< '{"tool_name":"Task","tool_input":{"prompt":""}}'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
 # ── Command creation validation (ERROR cases block) ──────
@@ -55,8 +55,8 @@ teardown() { cd /; }
 @test "pass: Task prompt with proper command frontmatter" {
   local prompt='crear command .opencode/commands/foo.md con frontmatter name, description y ver ejemplo existente'
   run bash "$HOOK" <<< "{\"tool_name\":\"Task\",\"tool_input\":{\"prompt\":\"$prompt\"}}"
-  # May warn but not block
-  [[ "$status" -eq 0 || "$status" -eq 2 ]]
+  # Frontmatter y ejemplo presentes: debe pasar exactamente
+  [ "$status" -eq 0 ]
 }
 
 # ── CHANGELOG modification validation ───────────────────
@@ -95,20 +95,26 @@ teardown() { cd /; }
 
 # ── Negative cases ──────────────────────────────────────
 
-@test "negative: malformed JSON exits 0 (fail open)" {
+@test "negative: malformed JSON bloquea (fail-closed)" {
   run bash "$HOOK" <<< "not json"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOQUEADO"* ]]
 }
 
-@test "negative: empty stdin handled" {
+@test "negative: empty stdin bloquea (fail-closed)" {
   run bash "$HOOK" <<< ""
-  # jq on empty returns empty string, TOOL_NAME empty, exits 0
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOQUEADO"* ]]
 }
 
-@test "negative: Task with null prompt exits 0" {
+@test "negative: malformed JSON bloquea también en perfil standard" {
+  SAVIA_HOOK_PROFILE=standard run bash "$HOOK" <<< "{rota"
+  [ "$status" -eq 2 ]
+}
+
+@test "negative: Task with null prompt exits 2 (fail-closed)" {
   run bash "$HOOK" <<< '{"tool_name":"Task","tool_input":{"prompt":null}}'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
 # ── Edge cases ──────────────────────────────────────────
@@ -157,11 +163,11 @@ teardown() { cd /; }
 
 # ── Isolation ─────────────────────────────────────────────
 
-@test "isolation: exit codes are {0, 2} only (never 1)" {
+@test "isolation: entrada vacía y prompt prohibido salen con 2 exacto (nunca 0 ni 1)" {
   run bash "$HOOK" <<< ""
-  [[ "$status" -eq 0 || "$status" -eq 2 ]]
+  [ "$status" -eq 2 ]
   run bash "$HOOK" <<< '{"tool_name":"Task","tool_input":{"prompt":"modifica CHANGELOG"}}'
-  [[ "$status" -eq 0 || "$status" -eq 2 ]]
+  [ "$status" -eq 2 ]
 }
 
 @test "isolation: hook does not write to disk during validation" {
