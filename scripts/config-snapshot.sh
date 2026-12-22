@@ -4,7 +4,9 @@ set -uo pipefail
 #
 #   snapshot <file>              copia el contenido actual
 #   list [<file>]                lista snapshots (id, fecha, tamaño), más reciente primero
-#   restore <id> --confirm       restaura; antes guarda snapshot del estado sustituido
+#   restore <id> --confirm       restaura; antes guarda snapshot del estado sustituido.
+#                                Solo dentro del proyecto actual (CLAUDE_PROJECT_DIR, raíz
+#                                git o directorio actual) o en las vigiladas de $HOME.
 #
 # Destino: ${SAVIA_CONFIG_SNAPSHOT_DIR:-$HOME/.savia/config-snapshots}/<basename>/<UTC>-<sha8>
 # Un id es "<basename>/<UTC>-<sha8>". Retención: 30 por fichero. La ruta original
@@ -45,6 +47,16 @@ do_list() {
     | awk -F'\t' '{print $1"\t"$2" bytes"}'
 }
 
+# Proyecto actual: CLAUDE_PROJECT_DIR, si no la raíz git, si no el directorio
+# actual. Vacío si es /, $HOME o un antecesor suyo: abriría los demás proyectos.
+project_root() {
+  local root="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+  root=$(realpath -e -- "$root" 2>/dev/null) || return 0
+  local home; home=$(realpath -m -- "$HOME")
+  [[ "$root" == / || "$home/" == "$root"/* ]] && return 0
+  printf '%s' "$root"
+}
+
 do_restore() {
   local id="${1:-}" confirm="${2:-}"
   [[ -z "$id" ]] && usage
@@ -64,7 +76,8 @@ do_restore() {
     || { echo "ERROR: destino no coincide con el snapshot ($target)" >&2; return 1; }
   [[ ! -L "$target" ]] || { echo "ERROR: destino es un symlink: $target" >&2; return 1; }
   # El .path no está autenticado: el destino debe ser una config vigilada (las
-  # mismas que el hook), con ruta absoluta canónica (sin '..' ni symlinks).
+  # mismas que el hook), con ruta absoluta canónica (sin '..' ni symlinks), y
+  # estar dentro del proyecto actual o ser una de las vigiladas de $HOME.
   case "$target" in
     /*/.claude/settings.json|/*/.claude/settings.local.json|/*/opencode.json|"$HOME/.savia/preferences.yaml") ;;
     *) echo "ERROR: destino fuera de las configuraciones vigiladas: $target" >&2; return 1 ;;
@@ -73,6 +86,15 @@ do_restore() {
   if [[ "$target" == *..* || "$canon" != "$target" ]]; then
     echo "ERROR: destino no canónico (.. o symlink en la ruta): $target" >&2; return 1
   fi
+  case "$target" in
+    "$HOME/.claude/settings.json"|"$HOME/.claude/settings.local.json"|"$HOME/opencode.json"|"$HOME/.config/opencode/opencode.json"|"$HOME/.savia/preferences.yaml") ;;
+    *)
+      local root; root=$(project_root)
+      [[ -n "$root" && "$target" == "$root"/* && "$target" != */.savia/preferences.yaml ]] || {
+        echo "ERROR: destino fuera del proyecto actual (${root:-ninguno}): $target. Ejecuta restore desde ese proyecto (sin cambios)" >&2
+        return 1
+      } ;;
+  esac
   if [[ -f "$target" ]]; then
     do_snapshot "$target" >/dev/null || { echo "ERROR: no se pudo guardar el estado actual; sin cambios" >&2; return 1; }
   fi

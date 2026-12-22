@@ -49,19 +49,20 @@ finally:
       echo "No checkpoints found."
       exit 2
     fi
-    if [[ -f "$checkpoint_file" ]]; then
-      want=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('stash_sha',''))" "$checkpoint_file" 2>/dev/null || true)
-      if [[ -n "$want" ]]; then
-        found=""
-        while read -r gd sha; do
-          [[ "$sha" == "$want" ]] && { found="$gd"; break; }
-        done < <(git stash list --format='%gd %H')
-        if [[ -z "$found" ]]; then
-          echo "ERROR: el stash registrado en $checkpoint_file ya no existe; no se restaura nada." >&2
-          exit 1
-        fi
-        ref="$found"
-      fi
+    # Sin registro legible no se adivina cuál restaurar: se falla sin tocar nada.
+    want=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))['stash_sha'])" "$checkpoint_file" 2>/dev/null) || want=""
+    if [[ ! "$want" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+      echo "ERROR: registro ausente, malformado o sin stash_sha válido: $checkpoint_file; no se restaura nada." >&2
+      echo "Consulta los checkpoints con 'restore-checkpoint.sh list' y aplica el que quieras con 'git stash apply --index stash@{N}'." >&2
+      exit 1
+    fi
+    ref=""
+    while read -r gd sha; do
+      [[ "$sha" == "$want" ]] && { ref="$gd"; break; }
+    done < <(git stash list --format='%gd %H')
+    if [[ -z "$ref" ]]; then
+      echo "ERROR: el stash registrado en $checkpoint_file ya no existe; no se restaura nada. Ver 'restore-checkpoint.sh list'." >&2
+      exit 1
     fi
     git stash pop --index "$ref"
     if [[ "${1:-}" == "--verify" ]]; then
