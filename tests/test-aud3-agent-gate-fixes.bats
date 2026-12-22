@@ -50,6 +50,24 @@ teardown() {
   [[ "$output" != *"added"* ]]
 }
 
+@test "gate fail-open: si no se puede borrar el temporal, add lo dice y falla" {
+  mkdir -p inject
+  cat > inject/sitecustomize.py <<'PY'
+import os
+
+def _boom(*a, **k):
+    raise OSError("inyectado")
+
+os.replace = _boom
+os.unlink = _boom
+PY
+  PYTHONPATH="$T/inject" run bash "$GATE" add --run-id r4b --name g --phase pre --cmd "true"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot write"* ]]
+  [[ "$output" == *"cannot remove temp file"* ]]
+  [[ "$output" != *"added"* ]]
+}
+
 # ── agent-gate P1-2: metadatos no son código ────────────────────────────────
 
 @test "gate P1-2: nombre con apóstrofo se registra y se lista" {

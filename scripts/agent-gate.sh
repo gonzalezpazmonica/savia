@@ -105,8 +105,8 @@ if mode == "add":
         except OSError as e:
             try:
                 os.unlink(tmp)
-            except OSError:
-                pass
+            except OSError as rm_err:
+                sys.stderr.write("WARN: cannot remove temp file %s: %s\n" % (tmp, rm_err))
             fail("cannot write %s: %s" % (path, e))
 elif mode == "select":
     path, branch, phase = sys.argv[2:5]
