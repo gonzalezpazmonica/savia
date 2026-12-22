@@ -44,9 +44,10 @@ sin_datos_de_equipo() {
   [ "$status" -eq 0 ]
 }
 
-@test "el texto cuenta las 15 entradas retiradas, incluidas las de #1836" {
-  grep -q 'Retira 15 entradas' "$TEXTO"
+@test "el texto cuenta las 19 entradas retiradas, incluidas las de #1836 y las del límite de profundidad" {
+  grep -q 'Retira 19 entradas' "$TEXTO"
   grep -q '#1836' "$TEXTO"
+  grep -q '4 de agent-depth-limit' "$TEXTO"
 }
 
 @test "la evidencia de SE-537 usa la fórmula neutra sobre la cuenta" {
