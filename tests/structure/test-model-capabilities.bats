@@ -70,6 +70,21 @@ teardown() {
   ! echo "$output" | grep -q "SAVIA_CONTEXT_WINDOW=128000"
 }
 
+# claude-<id>:tier:umbral. Límites leídos en modelUsage de `claude -p` (2026-12-21).
+@test "resolver resolves the 5.x models with 1M window and their family tier" {
+  for spec in claude-opus-5-6:max:70 claude-sonnet-5-6:high:65 \
+    claude-haiku-5-5:fast:45 claude-fable-5-2:heavy:70; do
+    IFS=: read -r m tier pct <<< "$spec"
+    run bash -c "echo '' | $ROOT/scripts/model-capability-resolver.sh --model $m"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"SAVIA_CONTEXT_WINDOW=1000000"* ]]
+    [[ "$output" == *"SAVIA_MODEL_TIER=$tier"* ]]
+    [[ "$output" == *"SAVIA_COMPACT_THRESHOLD=$pct"* ]]
+    [[ "$output" == *"SAVIA_SUPPORTS_THINKING=true"* ]]
+    [[ "$output" == *"SAVIA_MODEL_METADATA_STATUS=verified"* ]]
+  done
+}
+
 @test "adaptive-strategy-selector.sh exists and is executable" {
   [ -x "$ROOT/scripts/adaptive-strategy-selector.sh" ]
 }
