@@ -210,8 +210,6 @@ scripts/guardrail-audit.sh	SKILLS	echo "| **total guardrails** | **$((HOOKS + AG
 scripts/hashline-edit.sh	MATCH_LINENO	CENTER_LINENO=$(( MATCH_LINENO + CENTER_OFFSET ))
 scripts/hashline-guard.sh	anchor_line_count	file_section=$(sed -n "${match_lineno},$((match_lineno + anchor_line_count - 1))p" "$file")
 scripts/hashline-guard.sh	match_lineno	file_section=$(sed -n "${match_lineno},$((match_lineno + anchor_line_count - 1))p" "$file")
-scripts/hashline-guard.sh	match_lineno	local center_lineno=$(( match_lineno + center_offset ))
-scripts/hashline-guard.sh	anchor_line_count	local center_offset=$(( anchor_line_count / 2 ))
 scripts/hashline-guard.sh	lineno	local end=$(( lineno + 1 ))
 scripts/hashline-guard.sh	lineno	local start=$(( lineno - 1 ))
 scripts/hook-assignment-rule.sh	doc_score	elif [[ "$doc_score" -gt "$hook_score" ]]; then
