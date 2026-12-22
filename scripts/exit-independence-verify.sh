@@ -28,6 +28,33 @@ usage() {
   echo "  --strict          Fail on warnings too"
 }
 
+# ── Check 0: Package fully traversable, no symlinks ───────────────────────────
+
+check_traversable() {
+  local pkg="$1" errors=0 errfile links rc
+  echo ""
+  echo "=== Check 0: Traversable, no symlinks ==="
+
+  errfile="$(mktemp)" || { echo "  [FAIL] cannot create temp file"; return 1; }
+  links=$(find "$pkg" -type l -print 2>"$errfile")
+  rc=$?
+  if [[ "$rc" -ne 0 || -s "$errfile" ]]; then
+    echo "  [FAIL] Cannot traverse package completely:"
+    sed 's/^/         /' "$errfile"
+    errors=$((errors + 1))
+  fi
+  unlink "$errfile"
+  if [[ -n "$links" ]]; then
+    while IFS= read -r l; do
+      echo "  [FAIL] Symbolic link (not portable): $l"
+      errors=$((errors + 1))
+    done <<< "$links"
+  fi
+
+  [[ "$errors" -eq 0 ]] && ok "Package fully traversable, no symlinks"
+  return "$errors"
+}
+
 # ── Check 1: All files readable without Savia ─────────────────────────────────
 
 check_open_formats() {
@@ -271,6 +298,7 @@ main() {
 
   local total_errors=0
 
+  check_traversable "$pkg"; total_errors=$((total_errors + $?))
   check_open_formats "$pkg"; total_errors=$((total_errors + $?))
   check_no_savia_runtime "$pkg"; total_errors=$((total_errors + $?))
   check_section_content "$pkg"; total_errors=$((total_errors + $?))

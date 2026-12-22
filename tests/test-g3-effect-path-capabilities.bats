@@ -182,6 +182,7 @@ stub_gates() {
     printf 'import sys\nsys.exit(1)\n' > "$FAKE/scripts/eval-coverage-matrix.py"
   fi
   cp /dev/null "$FAKE/scripts/coherence-gate-policy.yaml"
+  P="$FAKE/scripts/coherence-gate-policy.yaml"; for _g in negative-safety chaos-suite entropy debt-budget constitutional-contracts constitutional-coverage; do grep -qE "^[[:space:]]*-[[:space:]]+id:[[:space:]]*$_g[[:space:]]*\$" "$P" || printf "  - id: %s\\n" "$_g" >> "$P"; done
 }
 
 L4_OK='{"rows":[{"risk":"L4","covered":true},{"risk":"L4","covered":true},{"risk":"L2","covered":false}]}'

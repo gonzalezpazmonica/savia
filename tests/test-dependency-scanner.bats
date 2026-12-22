@@ -167,10 +167,17 @@ EOF
 }
 
 @test "edge: neither trivy nor docker available is an error with install guidance" {
-  PATH="/usr/bin:/bin" command -v trivy >/dev/null && skip "trivy real en /usr/bin"
-  PATH="/usr/bin:/bin" command -v docker >/dev/null && skip "docker real en /usr/bin"
+  # PATH aislado: solo las herramientas que el script necesita, sin trivy ni docker reales
+  # (los runners de GitHub traen docker en /usr/bin; el test no puede depender del entorno).
+  local iso="$TMPDIR/iso" t p
+  mkdir -p "$iso"
+  for t in bash env jq dirname basename date mktemp mkdir find grep sed cat rm mv cp ln ls tee wc cut sleep timeout head tail tr sort uniq uname readlink awk touch chmod; do
+    p="$(command -v "$t" 2>/dev/null)" || continue
+    [[ "$p" == /* ]] && ln -sf "$p" "$iso/$t"
+  done
+  [ ! -e "$iso/docker" ] && [ ! -e "$iso/trivy" ]
   rm -f "$TMPDIR/bin/trivy"
-  run env PATH="$TMPDIR/bin:/usr/bin:/bin" bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj"
+  run env PATH="$iso" bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj"
   [ "$status" -eq 2 ]
   [[ "$output" == *"Instala Trivy"* ]]
 }
@@ -379,4 +386,124 @@ EOF
   rc_a=0; wait "$pid_a" || rc_a=$?
   [ "$rc_a" -eq 1 ]
   grep -q "CVE-2021-23337" "$TMPDIR/a.out"
+}
+
+# ── SE-376 S03 g8: huecos que dejaban vivos mutantes del script ────────────────────────────────
+
+last_line() { printf '%s\n' "$output" | tail -n 1; }
+
+@test "g8: --path pointing to a file is a usage error (exit 2) and trivy never runs" {
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj/package.json"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"el path no existe"* ]]
+  [ ! -s "$FAKE_LOG" ]
+}
+
+@test "g8: empty, trailing-comma, lowercase and shell-metachar severities are all rejected before trivy" {
+  local sev
+  for sev in "" "HIGH," ",HIGH" "HIGH,,LOW" "high" "HIGH LOW" 'HIGH$(id)'; do
+    run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj" --severity "$sev"
+    [ "$status" -eq 2 ] || { echo "severity '$sev' status=$status"; return 1; }
+    [[ "$output" == *"severidades inválidas"* ]]
+  done
+  [ ! -s "$FAKE_LOG" ]
+}
+
+@test "g8: a multi-severity list is accepted and reaches trivy verbatim" {
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj" --severity CRITICAL,HIGH,MEDIUM
+  [ "$status" -eq 0 ]
+  grep -q -- "--severity CRITICAL,HIGH,MEDIUM " "$FAKE_LOG"
+}
+
+@test "g8: trivy gets exactly --scanners vuln (no secret or misconfig scanners sneak in)" {
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj"
+  [ "$status" -eq 0 ]
+  grep -qE -- "--scanners vuln( |$)" "$FAKE_LOG"
+  ! grep -qE -- "--scanners vuln," "$FAKE_LOG"
+}
+
+@test "g8: manifests up to 5 levels deep are detected, deeper ones are not" {
+  mkdir -p "$TMPDIR/deep5/a/b/c/d" "$TMPDIR/deep6/a/b/c/d/e"
+  printf 'module x\n' > "$TMPDIR/deep5/a/b/c/d/go.mod"
+  printf 'module x\n' > "$TMPDIR/deep6/a/b/c/d/e/go.mod"
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/deep5"
+  [[ "$output" == *"detectados: go"* ]]
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/deep6"
+  [[ "$output" == *"detectados: unknown"* ]]
+}
+
+@test "g8: trivy exit 124 is reported as a timeout gap, any other failure as unreadable" {
+  FAKE_RC=124
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj"
+  [ "$status" -eq 2 ]
+  [ "$(last_line)" = 'gate-result: {"result":"unknown","gaps":[{"check":"trivy","reason":"timeout"}]}' ]
+  FAKE_RC=125
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj"
+  [ "$status" -eq 2 ]
+  [ "$(last_line)" = 'gate-result: {"result":"unknown","gaps":[{"check":"trivy","reason":"unreadable"}]}' ]
+}
+
+@test "g8: Results containing a null entry is rejected (exit 2), not read as clean" {
+  FAKE_JSON='{"SchemaVersion":2,"Results":[null]}'
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj"
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"PASS"* ]]
+  ls "$TMPDIR/out"/dep-scan-*.json.failed
+}
+
+@test "g8: an SBOM whose bomFormat is not CycloneDX is rejected even though bomFormat is set" {
+  export FAKE_SBOM='{"bomFormat":"SPDX","components":[{"name":"lodash"}]}'
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj" --generate-sbom
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"SBOM no generado"* ]]
+  run ls "$TMPDIR/out"/sbom-*.json
+  [ "$status" -ne 0 ]
+  ls "$TMPDIR/out"/sbom-*.json.failed
+}
+
+@test "g8: a failed SBOM that left no output keeps no .failed artifact and says so" {
+  FAKE_SBOM_RC=1
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj" --generate-sbom
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no dejó salida de SBOM"* ]]
+  [ "$(last_line)" = 'gate-result: {"result":"unknown","gaps":[{"check":"sbom","reason":"unreadable"}]}' ]
+  run ls "$TMPDIR/out"/sbom-*
+  [ "$status" -ne 0 ]
+}
+
+@test "g8: the summary names the SBOM only when it was really generated" {
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj" --generate-sbom
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"SBOM:   $TMPDIR/out/sbom-"* ]]
+  find "$TMPDIR/out" -name 'sbom-*' -delete
+  FAKE_SBOM_RC=1
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj" --generate-sbom
+  [ "$status" -eq 2 ]
+  [[ "$output" != *"SBOM:   "* ]]
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj"
+  [[ "$output" != *"SBOM:   "* ]]
+}
+
+@test "g8: sin trivy ni docker en el PATH: exit 2, gap trivy:missing_tool y nada se escanea" {
+  mkdir -p "$TMPDIR/sys"
+  local b p
+  for b in bash jq find grep mkdir mktemp mv rm date cat dirname basename sort head tail wc tr sed awk env ls cp python3 uname; do
+    p="$(command -v "$b" 2>/dev/null)" && ln -sf "$p" "$TMPDIR/sys/$b"
+  done
+  PATH="$TMPDIR/sys" run "$TMPDIR/sys/bash" "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Ni Trivy ni Docker disponibles"* ]]
+  [ "$(last_line)" = 'gate-result: {"result":"unknown","gaps":[{"check":"trivy","reason":"missing_tool"}]}' ]
+  [ -z "$(ls "$TMPDIR/out")" ]
+}
+
+@test "g8: directorio de salida existente pero sin permiso de escritura: exit 2, gap output-dir:unreadable" {
+  [ "$(id -u)" -ne 0 ] || { echo "root escribe en todo: la condición no se puede reproducir"; return 1; }
+  chmod 500 "$TMPDIR/out"
+  run bash "$REPO_ROOT/$SCRIPT" --path "$TMPDIR/proj"
+  chmod 700 "$TMPDIR/out"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no se puede escribir en"* ]]
+  [ "$(last_line)" = 'gate-result: {"result":"unknown","gaps":[{"check":"output-dir","reason":"unreadable"}]}' ]
+  [ ! -s "$FAKE_LOG" ]
 }

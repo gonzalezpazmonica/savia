@@ -7,6 +7,20 @@ POLICY="$ROOT/scripts/coherence-gate-policy.yaml"
 STRICT="false"
 [[ "${1:-}" == "--strict" ]] && STRICT="true"
 FAILED=0
+# Fail-closed: sin política legible y completa, un fallo de gate no puede quedar en WARN.
+REQUIRED_GATES="negative-safety chaos-suite entropy debt-budget constitutional-contracts constitutional-coverage"
+if [[ ! -r "$POLICY" ]]; then
+  echo "BLOCK coherence/policy: política inválida, no se puede leer $POLICY (fail-closed)"
+  exit 1
+fi
+MISSING_GATES=""
+for g in $REQUIRED_GATES; do
+  grep -qE "^[[:space:]]*-[[:space:]]+id:[[:space:]]*${g}[[:space:]]*\$" "$POLICY" 2>/dev/null || MISSING_GATES="$MISSING_GATES $g"
+done
+if [[ -n "$MISSING_GATES" ]]; then
+  echo "BLOCK coherence/policy: política inválida, faltan gates:$MISSING_GATES (fail-closed)"
+  exit 1
+fi
 # SE-387 Slice A: un gate declarado BLOCK con calibration complete bloquea
 gate_status() { # $1=id → imprime BLOCK|WARN|OBSERVE|WARN (default)
   local id="$1" st
