@@ -93,7 +93,12 @@ teardown() {
 }
 
 @test "coverage: uses git check-ignore" {
-  grep -q "git.*check-ignore" "$SCRIPT"
+  # La consulta vive en savia_git_repo_state: el hook la llama (no vale en un comentario)
+  # y esa función es la que ejecuta check-ignore.
+  grep -qE '^[^#]*\$\(savia_git_repo_state "\$ANC" "\$RESOLVED"\)' "$SCRIPT"
+  run bash -c 'source "$1"; declare -f savia_git_repo_state' _ "$(dirname "$SCRIPT")/lib/safe-env.sh"
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *'"$g" '*' check-ignore -q -- "$abs"'* ]]
 }
 
 @test "boundary: pat as a mid-name token (a_pat_b) is blocked" {

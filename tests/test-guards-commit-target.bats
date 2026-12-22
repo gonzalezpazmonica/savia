@@ -234,11 +234,11 @@ no_python_path() {
 
 @test "vbg y bcm sin python3: fail-closed, bloquean git commit desde cualquier rama" {
   P=$(no_python_path)
-  run env PATH="$P" bash -c "jq -n --arg c 'git -C $MAIN commit -m x' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
+  run env PATH="$P" SAVIA_TRUSTED_BIN_DIRS="$P" bash -c "jq -n --arg c 'git -C $MAIN commit -m x' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
   blocked_unsure_vbg
-  run env PATH="$P" bash -c "jq -n --arg c 'git -C $WT commit -m x' --arg d '$WT' '{tool_input:{command:\$c},cwd:\$d}' | (cd '$WT' && bash '$BCM')"
+  run env PATH="$P" SAVIA_TRUSTED_BIN_DIRS="$P" bash -c "jq -n --arg c 'git -C $WT commit -m x' --arg d '$WT' '{tool_input:{command:\$c},cwd:\$d}' | (cd '$WT' && bash '$BCM')"
   blocked_unsure_bcm
-  run env PATH="$P" bash -c "jq -n --arg c 'git -C $WT commit -m x' '{tool_input:{command:\$c}}' | (cd '$MAIN' && bash '$VBG')"
+  run env PATH="$P" SAVIA_TRUSTED_BIN_DIRS="$P" bash -c "jq -n --arg c 'git -C $WT commit -m x' '{tool_input:{command:\$c}}' | (cd '$MAIN' && bash '$VBG')"
   blocked_vbg
 }
 
@@ -440,11 +440,11 @@ EOF
 
 @test "bcm y vbg sin python3: git status no se bloquea; git commit sí" {
   P=$(no_python_path)
-  run env PATH="$P" bash -c "jq -n --arg c 'git status' --arg d '$WT' '{tool_input:{command:\$c},cwd:\$d}' | (cd '$WT' && bash '$BCM')"
+  run env PATH="$P" SAVIA_TRUSTED_BIN_DIRS="$P" bash -c "jq -n --arg c 'git status' --arg d '$WT' '{tool_input:{command:\$c},cwd:\$d}' | (cd '$WT' && bash '$BCM')"
   [ "$status" -eq 0 ] && [ -z "$output" ]
-  run env PATH="$P" bash -c "jq -n --arg c 'git status' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
+  run env PATH="$P" SAVIA_TRUSTED_BIN_DIRS="$P" bash -c "jq -n --arg c 'git status' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
   [ "$status" -eq 0 ]
-  run env PATH="$P" bash -c "jq -n --arg c 'git -C $WT commit -m x' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
+  run env PATH="$P" SAVIA_TRUSTED_BIN_DIRS="$P" bash -c "jq -n --arg c 'git -C $WT commit -m x' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
   blocked_unsure_vbg
 }
 
@@ -468,20 +468,20 @@ EOF
 
 @test "vbg sin python3: git stage cuenta como add (fail-closed); git status pasa" {
   P=$(no_python_path)
-  run env PATH="$P" bash -c "jq -n --arg c 'git -C $WT stage -A' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
+  run env PATH="$P" SAVIA_TRUSTED_BIN_DIRS="$P" bash -c "jq -n --arg c 'git -C $WT stage -A' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
   blocked_unsure_vbg
-  run env PATH="$P" bash -c "jq -n --arg c 'git -C $WT status' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
+  run env PATH="$P" SAVIA_TRUSTED_BIN_DIRS="$P" bash -c "jq -n --arg c 'git -C $WT status' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
   [ "$status" -eq 0 ]
 }
 
 @test "vbg sin python3: un ejecutable variable seguido de commit bloquea (paridad con el guard TS)" {
   # Codex P1-2 en #1596: \"\$x\" -C \$WT commit (x=git) pasaba sin resolvedor.
   P=$(no_python_path)
-  run env PATH="$P" bash -c "jq -n --arg c '\"\$x\" -C $WT commit -m x' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
+  run env PATH="$P" SAVIA_TRUSTED_BIN_DIRS="$P" bash -c "jq -n --arg c '\"\$x\" -C $WT commit -m x' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
   blocked_unsure_vbg
   # con status no es un commit (no sale el aviso de commit), pero desde #1706 el nombre sin
   # resolver cae al analizador de fusiones, que sin python3 falla cerrado: puede ser gh.
-  run env PATH="$P" bash -c "jq -n --arg c '\"\$x\" -C $WT status' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
+  run env PATH="$P" SAVIA_TRUSTED_BIN_DIRS="$P" bash -c "jq -n --arg c '\"\$x\" -C $WT status' '{tool_input:{command:\$c}}' | (cd '$WT' && bash '$VBG')"
   [ "$status" -eq 2 ]
   [[ "$output" == *"analizador de fusiones no disponible"* ]]
   [[ "$output" != *"git -C <ruta>"* ]]
