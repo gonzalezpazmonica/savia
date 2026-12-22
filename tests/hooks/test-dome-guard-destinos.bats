@@ -116,3 +116,51 @@ expect() {
   expect pass 'echo $HOME' 'echo ~' 'echo "$HOME" > src/a' 'git -C ~ status' 'sort "$HOME/x" -o src/a'
   expect ask 'sort --output="$HOME/notas/a" src/a' 'dd if=src/a of="$HOME/notas/a"' 'sort -o"$HOME/notas/a" src/a'
 }
+
+@test "an option that takes a value does not hide the destination, wherever it goes" {
+  expect ask 'rsync -a src/ "$d" --exclude node_modules' 'install src/a "$f" -m 644' 'cp src/a "$f" -S .bak' \
+    'ln -s src/a "$f" -S .b' 'scp src/a "$f" -P 22' 'git clone -c a=b http://x/r "$d"' \
+    'git clone -j 4 http://x/r "$d"' 'git clone --jobs 4 http://x/r "$d"' \
+    'git clone --filter blob:none http://x/r "$d"' 'git clone --unlisted-flag v http://x/r "$d"' \
+    'git init --object-format sha256 "$d"' 'git bundle create --version 3 "$f" HEAD'
+  expect pass 'cp "$f" src/a -v' 'git clone -c a=b "$u" src/r' 'git clone -j 4 "$u" src/r' \
+    'git clone --filter blob:none "$u" src/r'
+}
+
+@test "a destination inside the double-quoted text of a shell -c or eval is still unreadable" {
+  expect ask 'bash -c "sort -o $f src/a"' 'eval "sort -o $f"' 'sh -c "tee $f"' 'eval sort -o "$f"' \
+    'bash -c "echo x > ${f}"' 'bash -c "sort -o $(echo z) src/a"' 'timeout 5 bash -c "sort -o $f"'
+  expect pass 'bash -c "sort $f"' 'eval "echo $f"'
+}
+
+@test "output options of the listed programs ask in every spelling" {
+  expect ask 'yq --inplace .a=1 "$f"' 'go test -coverprofile "$f" ./src' 'go test -cpuprofile="$f" ./src' \
+    'ruff --config x format "$f"' 'wget --save-cookies "$f" http://x' 'wget --warc-file="$f" http://x' \
+    'rsync --backup-dir="$d" src/a src/b' 'rsync --partial-dir="$d" src/a src/b' \
+    'rsync --write-batch="$f" src/a src/b' 'tar -c -f src/a.tar -g "$f" src' 'tar -cf src/a.tar --index-file="$g" src' \
+    'mypy --html-report "$d" src' 'pytest --cov-report=xml:"$f"' 'cargo new "$d"' 'cargo init "$d"' \
+    'cargo install --root "$d" x' 'npm install --prefix "$d"' 'make -C "$d" install'
+  expect pass 'go test ./src' 'cargo new --name "$n" src/p'
+}
+
+@test "git options and subcommands that write ask for an unreadable place" {
+  expect ask 'git config -f "$f" a.b c' 'git config --file="$f" a.b c' 'git submodule add http://x/r "$d"' \
+    'git apply --directory="$d" src/a.diff' 'git checkout-index -a --prefix="$d"' \
+    'git clone --separate-git-dir "$d" http://x/r src/r' 'git -C "$d" commit -m x' \
+    'git --work-tree="$d" checkout -- src/a' 'git --git-dir "$d" init'
+  expect pass 'git -C "$d" status' 'git -C "$d" log --oneline' 'git config -f "$f" --get a.b' \
+    'git -C src commit -m "$m"'
+}
+
+@test "a read-write redirection and a write after an unreadable cd ask" {
+  expect ask 'echo x <> "$f"' 'cat src/a <> vaults/gallinero/a' 'cd "$d" && echo x > a' \
+    'cd "$d" && sort -o a src/a' 'pushd "$d"; tee a'
+  expect pass 'cd "$d" && ls' 'cd "$d" && echo x > /dev/null' 'cd src && echo x > a' 'cd "$d" && sort a' \
+    'echo x > a; cd "$d"'
+}
+
+@test "an unreadable option value that is not a destination still passes" {
+  expect pass 'truncate -s "$n" src/a' 'touch -d "$t" src/a' 'mkdir -m "$m" src/x' 'uniq -f 1 src/a' \
+    'uniq -f "$n" src/a' 'uniq -f 1 "$f"' 'curl -H"Do: $t" http://x'
+  expect ask 'truncate -s "$n" "$f"' 'mkdir -m 755 "$d"' 'uniq -f 1 src/a "$f"' 'touch -d "$t" "$f"'
+}
