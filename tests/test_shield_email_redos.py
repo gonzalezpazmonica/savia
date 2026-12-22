@@ -6,6 +6,7 @@ import random
 import re
 import time
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("shield_daemon", ROOT / "scripts" / "savia-shield-daemon.py")
@@ -32,6 +33,12 @@ class ShieldEmailRedosTest(unittest.TestCase):
     def test_old_regex_is_quadratic_on_same_input(self):
         # Reproduce el defecto: la expresión anterior supera con creces el umbral.
         self.assertGreater(_time(OLD, "%" * N), 5 * THRESHOLD_S)
+
+    def test_quadratic_detection_does_not_depend_on_machine_speed(self):
+        # Reloj 4 veces más lento en avanzar = máquina 4 veces más rápida.
+        real = time.perf_counter
+        with mock.patch.object(time, "perf_counter", lambda: real() / 4):
+            self.test_old_regex_is_quadratic_on_same_input()
 
     def test_mask_adversarial_input_under_threshold(self):
         daemon.ner = None
