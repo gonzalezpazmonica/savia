@@ -339,6 +339,17 @@ whitelist_base() {  # .gitignore con projects/* ignorado y un proyecto público
   [ "$(cat "$R/.claude/.project-authorizations")" = "demo" ]
 }
 
+@test "privacy: a tracked file of a non-whitelisted project replaced by a symlink (type T) is blocked" {
+  whitelist_base
+  mkdir -p "$R/projects/secret"; echo x > "$R/projects/secret/a.md"
+  git -C "$R" add -f projects/secret/a.md && git -C "$R" -c core.hooksPath=/dev/null commit -q -m previo
+  rm "$R/projects/secret/a.md"; ln -s ../../base.txt "$R/projects/secret/a.md"
+  git -C "$R" add -f projects/secret/a.md
+  run ppp --hook
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"BLOQUEADO"*"'secret'"* ]]
+}
+
 cl() { printf '%b' "$1" > "$BATS_TEST_TMPDIR/CH.md"; run bash "$ROOT/scripts/validate-changelog-links.sh" "$BATS_TEST_TMPDIR/CH.md"; }
 
 @test "changelog: every version with its link passes" {

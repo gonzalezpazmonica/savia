@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # check-staged-sensitive.sh — ninguna ruta N3+ de config/sensitive-paths.yaml entra en un commit.
-# Lo llama .githooks/pre-commit (paso 3). Mira lo que de verdad hay en stage (añadido, copiado,
-# modificado, renombrado); los borrados pasan, porque sacar un fichero sensible del repo es lo deseable.
+# Lo llama .githooks/pre-commit (paso 3). Mira lo que de verdad hay en stage: todo estado salvo el borrado
+# (incluido el cambio de tipo fichero <-> enlace); sacar un fichero sensible del repo es lo deseable.
 # Mismo criterio de patrones que .claude/hooks/block-sensitive-tracking.sh: glob de `case`,
 # la allowlist gana, niveles N4/N3/N2.
 # La política se lee de HEAD (o del índice en el primer commit), no del árbol de trabajo. Si el repo no la
@@ -33,7 +33,7 @@ done
 # El diff va a un fichero: un fallo de git (índice bloqueado, repo corrupto) no puede pasar por
 # «no hay rutas». Si no se puede leer el stage, falla cerrado.
 STAGED="$(mktemp)"; trap 'rm -f "$CONFIG" "$STAGED"' EXIT
-if ! git -C "$ROOT" diff --cached --name-only --diff-filter=ACMR -z > "$STAGED" 2>/dev/null; then
+if ! git -C "$ROOT" diff --cached --name-only --diff-filter=d -z > "$STAGED" 2>/dev/null; then
   echo "🛑 SENSIBLE: no se pudo leer el stage (git diff --cached falló); bloqueado (falla cerrado)." >&2
   exit 1
 fi

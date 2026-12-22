@@ -73,6 +73,35 @@ poner() { mkdir -p "$R/$(dirname "$1")"; echo "$RANDOM" > "$R/$1"; git -C "$R" a
   [ "$status" -eq 0 ]
 }
 
+# Cambio de tipo (estado T de git): sustituir un fichero rastreado por un enlace, o al revés, publica
+# contenido nuevo y no puede salir del filtro del stage.
+@test "sensible ya rastreado sustituido por un enlace simbólico (tipo T): bloqueado" {
+  poner .claude/profiles/active-user.md
+  git -C "$R" -c core.hooksPath=/dev/null commit -q -m previo
+  rm "$R/.claude/profiles/active-user.md"
+  ln -s /home/alguien/perfil.md "$R/.claude/profiles/active-user.md"
+  git -C "$R" add -f .claude/profiles/active-user.md
+  [[ "$(git -C "$R" diff --cached --name-status)" == T* ]]
+  run git -C "$R" commit -m x
+  [ "$status" -ne 0 ]
+  [[ "$output" == *".claude/profiles/active-user.md"* ]]
+  [ "$(commits)" -eq 2 ]
+}
+
+@test "enlace rastreado en ruta sensible sustituido por un fichero (tipo T): bloqueado" {
+  mkdir -p "$R/data/relacion"
+  ln -s ../../f.txt "$R/data/relacion/pareja.md"
+  git -C "$R" add -f data/relacion/pareja.md
+  git -C "$R" -c core.hooksPath=/dev/null commit -q -m previo
+  rm "$R/data/relacion/pareja.md"
+  poner data/relacion/pareja.md
+  [[ "$(git -C "$R" diff --cached --name-status)" == T* ]]
+  run git -C "$R" commit -m x
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"data/relacion/pareja.md"* ]]
+  [ "$(commits)" -eq 2 ]
+}
+
 @test "repo ajeno sin política ni scripts/ con hook global: puede commitear" {
   G="$BATS_TEST_TMPDIR/global-hooks"; mkdir -p "$G"
   cp "$ROOT/.githooks/pre-commit" "$G/"
