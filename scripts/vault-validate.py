@@ -376,7 +376,8 @@ def infer_path_n_level(path: str) -> str:
 
 
 def infer_slug_from_path(path: str) -> str | None:
-    """Extract project slug from `projects/{slug}_main/...` or `tenants/{slug}/...`.
+    """Extract project slug from `projects/{slug}_main/...`, `tenants/{slug}/...`
+    or any other `projects/{slug}/.../vault/...` (the layouts the hook gates).
 
     Returns None if no slug detectable.
     """
@@ -387,6 +388,11 @@ def infer_slug_from_path(path: str) -> str | None:
     m = re.search(r"(?:^|/)tenants/([a-z0-9][\w-]*)(?:/|$)", norm)
     if m:
         return m.group(1)
+    # Any other project vault: without a slug the N1-in-vault block never fires.
+    # Greedy prefix picks the last `projects/` (the workspace may live under one).
+    m = re.search(r"^(?:.*/)?projects/([^/]+)/(?:.*/)?vault/", norm)
+    if m:
+        return m.group(1).removesuffix("_main")
     return None
 
 
