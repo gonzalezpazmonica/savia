@@ -128,3 +128,19 @@ assert_filtered() { [ "$status" -eq 3 ]; [ ! -e "$T/o/a.md" ]; }
   [[ "$output" == *"PyYAML"* ]] || { echo "$output"; false; }
   [[ "$output" != *"enlace simbólico"* ]]
 }
+
+@test "saltos de línea que solo ve PyYAML (CR suelto, NEL, U+2028, U+2029) no salen" {
+  local fm
+  for fm in '#\rconfidentiality: N1' '#\xe2\x80\xa8confidentiality: N1' '#\xc2\x85confidentiality: N1' \
+            '#\xe2\x80\xa9confidentiality: N1' 'confidentiality: N1\n\xe2\x80\xa8' 'confidentiality:\r  N1'; do
+    note "---\n$fm\n---\nsecreto\n"
+    export_note
+    assert_filtered || { echo "exporta: $fm"; false; }
+  done
+}
+
+@test "frontmatter con CRLF dentro del bloque sigue saliendo" {
+  note '---\ntitle: x\r\nconfidentiality: N1\r\n---\nok\n'
+  export_note
+  [ "$status" -eq 0 ]
+}
