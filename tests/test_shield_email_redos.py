@@ -31,8 +31,11 @@ class ShieldEmailRedosTest(unittest.TestCase):
             self.assertLess(_time(NEW, s), THRESHOLD_S, s[:5])
 
     def test_old_regex_is_quadratic_on_same_input(self):
-        # Reproduce el defecto: la expresión anterior supera con creces el umbral.
-        self.assertGreater(_time(OLD, "%" * N), 5 * THRESHOLD_S)
+        # Reproduce el defecto midiendo crecimiento, no segundos: con 4 veces más
+        # entrada, lo lineal tarda ~4 veces más y lo cuadrático ~16.
+        small = min(_time(OLD, "%" * (N // 6)) for _ in range(3))
+        big = min(_time(OLD, "%" * (4 * N // 6)) for _ in range(3))
+        self.assertGreater(big / small, 8)
 
     def test_quadratic_detection_does_not_depend_on_machine_speed(self):
         # Reloj 4 veces más lento en avanzar = máquina 4 veces más rápida.
