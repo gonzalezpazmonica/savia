@@ -104,7 +104,8 @@ while [[ ! -d "$ANC" && "$ANC" != "/" ]]; do
 done
 TOP=""
 if command -v git &>/dev/null; then
-  TOP="$(git -C "$ANC" rev-parse --show-toplevel 2>/dev/null || true)"
+  # Sin GIT_* heredadas: un GIT_COMMON_DIR roto dejaba TOP vacío y un docs/ superior eximía.
+  TOP="$( (for _v in $(compgen -e GIT_); do unset "$_v"; done; git -C "$ANC" rev-parse --show-toplevel) 2>/dev/null || true)"
 fi
 
 # Componentes sobre los que se evalúan las excepciones: relativos al repo si está dentro;
