@@ -6,7 +6,8 @@ set -uo pipefail
 # aud3: la ruta se normaliza (../, absoluta) y se compara con el registro tanto en su forma lógica
 # (la que escribe el agente, sin seguir enlaces) como en su forma física (enlaces resueltos); basta que
 # una de las dos sea una ruta protegida para bloquear. La entrada ilegible o la ausencia de jq bloquean
-# (exit 2) en lugar de permitir.
+# (exit 2) en lugar de permitir. Un evento sin los campos esperados también bloquea; el stdin vacío
+# (no hay evento) sale 0.
 
 LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
 if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
@@ -41,7 +42,19 @@ if ! command -v jq &>/dev/null; then
   exit 2
 fi
 
-if ! PARSED=$(printf '%s' "$INPUT" | jq -er '[(.tool_name // ""), (.tool_input.file_path // "")] | map(if type == "string" then . else error("no textual") end) | join("\u0001")' 2>/dev/null); then
+# Un evento incompleto no es un permiso (HOLD PR 1825): se exige un único objeto JSON con tool_name y,
+# en Edit/Write, tool_input.file_path, ambos texto no vacío. Los campos ausentes nunca se rellenan.
+# shellcheck disable=SC2016
+EVENT_FILTER='
+  def text: if type == "string" and . != "" then . else error("campo ausente o no textual") end;
+  if length != 1 or (.[0] | type) != "object" then error("se espera un único objeto") else .[0] end
+  | (.tool_name | text) as $tool
+  | if $tool == "Edit" or $tool == "Write"
+    then [$tool, (.tool_input.file_path | text)]
+    else [$tool, ""]
+    end
+  | join("\u0001")'
+if ! PARSED=$(printf '%s' "$INPUT" | jq -ers "$EVENT_FILTER" 2>/dev/null); then
   echo "BLOQUEADO [sensitive-tracking]: entrada del hook malformada; no se puede evaluar." >&2
   exit 2
 fi
@@ -51,8 +64,6 @@ FILE_PATH="${PARSED#*$'\x01'}"
 if [ "$TOOL" != "Edit" ] && [ "$TOOL" != "Write" ]; then
   exit 0
 fi
-
-[ -z "$FILE_PATH" ] && exit 0
 
 # Rutas relativas a la raíz del proyecto, en forma lógica (sin seguir enlaces) y física (enlaces
 # resueltos). Fuera del proyecto no hay seguimiento que proteger.
