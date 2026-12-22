@@ -88,6 +88,15 @@ if ! [[ "$PID" =~ ^[0-9]+$ ]]; then
   exit 3
 fi
 
+# Durations must be integers (timeout/threshold >= 0, poll-interval >= 1)
+for _kv in "TIMEOUT:0" "POLL_INTERVAL:1" "IDLE_THRESHOLD:0"; do
+  _name="${_kv%%:*}"; _min="${_kv##*:}"; _val="${!_name}"
+  if ! [[ "$_val" =~ ^[0-9]+$ ]] || [[ "$_val" -lt "$_min" ]]; then
+    echo "ERROR: --${_name,,} must be an integer >= $_min, got: $_val" >&2
+    exit 3
+  fi
+done
+
 # PID 0 is the process group — not a valid agent PID
 if [[ "$PID" -eq 0 ]]; then
   echo "ERROR: PID 0 is not a valid agent PID" >&2
@@ -130,11 +139,11 @@ fi
 _get_activity_value() {
   if [[ -n "$LOG_FILE" ]]; then
     # Mode A: log file mtime as seconds since epoch
+    # A missing/unreadable log is NOT inactivity: signal "no valid source" (empty + rc 1)
     if [[ -e "$LOG_FILE" ]]; then
-      stat -c '%Y' "$LOG_FILE" 2>/dev/null || echo "0"
+      stat -c '%Y' "$LOG_FILE" 2>/dev/null || return 1
     else
-      # Log file does not yet exist — no activity
-      echo "0"
+      return 1
     fi
   else
     # Mode B: sum of fd position values from /proc/PID/fdinfo
@@ -170,7 +179,14 @@ while true; do
   fi
 
   # Sample current activity marker
-  CURRENT_VAL=$(_get_activity_value)
+  if ! CURRENT_VAL=$(_get_activity_value) || [[ -z "$CURRENT_VAL" ]]; then
+    # No valid activity source yet: never declare idle; keep waiting until timeout
+    LAST_ACTIVITY_VAL=""
+    IDLE_SINCE=0
+    _remaining=$(( TIMEOUT - ELAPSED ))
+    sleep "$(( POLL_INTERVAL < _remaining ? POLL_INTERVAL : _remaining ))"
+    continue
+  fi
 
   if [[ "$CURRENT_VAL" != "$LAST_ACTIVITY_VAL" ]]; then
     # Activity detected — reset idle clock
@@ -187,5 +203,6 @@ while true; do
     fi
   fi
 
-  sleep "$POLL_INTERVAL"
+  _remaining=$(( TIMEOUT - (NOW - START_EPOCH) ))
+  sleep "$(( POLL_INTERVAL < _remaining ? POLL_INTERVAL : _remaining ))"
 done
