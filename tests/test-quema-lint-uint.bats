@@ -36,6 +36,21 @@ teardown() { rm -rf "$TMP"; }
   [ ! -e "$MARK" ]
 }
 
+@test "check-daemon-auth: un umbral rechazado sale 2 pero entrega el JSON de cuentas" {
+  printf '{"status":"needs_auth"}\n' >"$TMP/account1-status.json"
+  cp "$TMP/account1-status.json" "$TMP/account2-status.json"
+  for umbral in 01800 1000000 abc "$PAYLOAD"; do
+    rc=0
+    SAVIA_DAEMON_STATUS_DIR="$TMP" SAVIA_STALE_THRESHOLD_SECONDS="$umbral" \
+      bash "$ROOT/scripts/check-daemon-auth.sh" >"$TMP/out.json" 2>"$TMP/err" || rc=$?
+    [ "$rc" -eq 2 ]
+    [ "$(jq -r '.accounts.account1.status' "$TMP/out.json")" = "needs_auth" ]
+    [ "$(jq -r '.accounts.account2.status' "$TMP/out.json")" = "needs_auth" ]
+    grep -q 'SAVIA_STALE_THRESHOLD_SECONDS' "$TMP/err"
+  done
+  [ ! -e "$MARK" ]
+}
+
 @test "eval-suite-verdict: un contador Failed ilegible en aritmética es FAIL" {
   run bash "$ROOT/scripts/eval-suite-verdict.sh" 0 <<<$'Passed: 3\nFailed: 08'
   [ "$status" -eq 1 ]
