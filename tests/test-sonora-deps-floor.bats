@@ -56,6 +56,8 @@ check_floor() {
 @test "filelock >= 4.2.1 (alto)" { run check_floor filelock 4.2.1; echo "$output"; [ "$status" -eq 0 ]; }
 @test "fsspec >= 2026.6.0 (alto)" { run check_floor fsspec 2026.6.0; echo "$output"; [ "$status" -eq 0 ]; }
 
+@test "transformers >= 5.25.0 (GHSA-p9cj-vqc4-6qf6)" { run check_floor transformers 5.25.0; echo "$output"; [ "$status" -eq 0 ]; }
+
 @test "requires-python >= 3.11: pillow 13 y filelock 4.2.1 no admiten 3.10 (fin de vida 2026-10)" {
   run grep -E '^requires-python = ">=3\.1[1-9]"' "$APP/pyproject.toml"
   [ "$status" -eq 0 ]
