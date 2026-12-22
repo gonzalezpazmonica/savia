@@ -29,10 +29,12 @@ do_snapshot() {
   cp -p "$abs" "$DIR/$base/$ts-$sha" || return 1
   printf '%s\n' "$abs" > "$DIR/$base/$ts-$sha.path" || return 1
   # Retención: conservar los KEEP más recientes (los nombres ordenan por fecha).
+  # La copia que se está restaurando (segundo argumento) no se poda en esta vuelta.
   local old
   old=$(find "$DIR/$base" -maxdepth 1 -type f ! -name '*.path' -printf '%f\n' | sort -r | tail -n +$((KEEP + 1)))
   local f
   for f in $old; do
+    [[ "$DIR/$base/$f" != "${2:-}" ]] || continue
     find "$DIR/$base" -maxdepth 1 \( -name "$f" -o -name "$f.path" \) -delete
   done
   echo "$base/$ts-$sha"
@@ -96,7 +98,7 @@ do_restore() {
       } ;;
   esac
   if [[ -f "$target" ]]; then
-    do_snapshot "$target" >/dev/null || { echo "ERROR: no se pudo guardar el estado actual; sin cambios" >&2; return 1; }
+    do_snapshot "$target" "$snap" >/dev/null ||{ echo "ERROR: no se pudo guardar el estado actual; sin cambios" >&2; return 1; }
   fi
   # Se sustituye la entrada con rename, sin escribir sobre el inodo existente: un
   # hardlink en el destino modificaría también el fichero enlazado fuera.

@@ -117,7 +117,8 @@ hook04_closed() {
   local re_group="${head}\{([^}]*);[[:space:]]*exit[[:space:]]+${code}[[:space:]]*;?[[:space:]]*\}${tail}"
   local re_func="${head}fail_closed([[:space:]][^|;&]*)?${tail}"
   # El cierre solo vale si la línea silencia stderr una única vez: con más, alguno queda sin cerrar.
-  local quiet='(2>>?|&>>?)[[:space:]]*/dev/null|>[[:space:]]*/dev/null[[:space:]]+2>&1|>&[[:space:]]*/dev/null'
+  local null='["'\'']?/dev/null["'\'']?'
+  local quiet="(2>>?|&>>?)[[:space:]]*$null|>[[:space:]]*$null[[:space:]]+2>&1|>&[[:space:]]*$null|2>&[[:space:]]*-"
   [[ "$2" =~ $quiet ]] || return 1
   [[ "${2#*"${BASH_REMATCH[0]}"}" =~ $quiet ]] && return 1
   [[ "$2" =~ $re_exit ]] && return 0

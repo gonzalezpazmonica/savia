@@ -21,7 +21,7 @@ case "$action" in
     fi
     after=$(git rev-parse -q --verify refs/stash 2>/dev/null || true)
     if [[ -z "$after" || "$after" == "$before" ]] \
-       || [[ "$(git log -1 --format=%s "$after")" != *"SAVIA-CHECKPOINT: $desc" ]]; then
+       || [[ "$(git log -1 --format=%B "$after")" != *"SAVIA-CHECKPOINT: ${desc%%$'\n'*}"* ]]; then
       echo "ERROR: no se creó el stash del checkpoint (¿sin cambios que guardar?); no se escriben metadatos." >&2
       exit 1
     fi
