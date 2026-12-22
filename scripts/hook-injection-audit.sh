@@ -127,7 +127,7 @@ hook04_closed() {
   [[ "${2#*"${BASH_REMATCH[0]}"}" =~ $quiet ]] && return 1
   [[ "$2" =~ $re_exit ]] && return 0
   if [[ "$2" =~ $re_group ]]; then
-    [[ ! "${BASH_REMATCH[2]}" =~(^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$) ]]
+    [[ ! "${BASH_REMATCH[2]}" =~ (^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$) ]]
     return
   fi
   [[ "$2" =~ $re_func ]] && fail_closed_ok "$1" "$3"
