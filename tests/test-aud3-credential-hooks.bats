@@ -103,11 +103,14 @@ pat() { bash "$H/block-pat-file-write.sh" --path "$1"; }
 
 @test "pat: sin jq y con entrada sale 2" {
   BIN="$BATS_TEST_TMPDIR/bin"; mkdir -p "$BIN"
-  for c in dirname timeout cat sed grep head date mkdir tr basename realpath git; do
+  for c in bash dirname timeout cat sed grep head date mkdir tr basename realpath git; do
     p=$(command -v "$c") && ln -sf "$p" "$BIN/$c"
   done
-  run env PATH="$BIN" "$(command -v bash)" -c "printf '%s' '{\"tool_input\":{\"file_path\":\"$R/conf/devops-pat\"}}' | '$(command -v bash)' '$H/block-pat-file-write.sh'"
+  # El hook fija su propio PATH (savia_safe_path): quitar jq de PATH no basta, hay que acotar los
+  # directorios de confianza. Se comprueba el motivo para saber que es esta rama la que bloquea.
+  run env SAVIA_TRUSTED_BIN_DIRS="$BIN" "$(command -v bash)" -c "printf '%s' '{\"tool_input\":{\"file_path\":\"$R/conf/devops-pat\"}}' | '$(command -v bash)' '$H/block-pat-file-write.sh'"
   [ "$status" -eq 2 ]
+  [[ "$output" == *"jq no disponible"* ]]
 }
 
 @test "pat (control): evento válido sin ruta no es aplicable y sale 0" {
