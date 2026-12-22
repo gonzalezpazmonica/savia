@@ -131,6 +131,42 @@ def derive(r):
         return "pr_open", "pr.state=open (no other signal)"
     if act == "active": return "working", "activity_state=active"
     return "idle", "no pr and activity_state=" + act
+
+# Factores por separado junto al estado derivado. No deciden nada: lo que el ledger
+# no registra (vigencia de la revisión, autoridad) queda siempre como unknown.
+def factors(r):
+    pr = r.get("pr")
+    if not pr:
+        return None
+    ci = pr.get("ci")
+    return {"ci": ci if ci in ("pending", "passing", "failing") else "unknown",
+            "conflicts": {"true": "none", "false": "present"}.get(pr.get("mergeable"), "unknown"),
+            "review_currency": "unknown",
+            "authority": "unknown",
+            "human_wait": r.get("activity_state") in ("waiting_input", "blocked")}
+
+# Línea de la vista; None si no hay PR o el run ya está en DONE o TERMINATED.
+def factor_line(r):
+    f = factors(r)
+    if not f or derive(r)[0] in ("merged", "terminated"):
+        return None
+    parts = [str(r.get("run_id", "?"))]
+    if f["human_wait"]: parts.append("espera humana")
+    parts.append("CI: " + {"passing": "superada", "pending": "pendiente", "failing": "fallida"}.get(f["ci"], "desconocida"))
+    parts.append("conflictos: " + {"none": "ninguno detectado", "present": "hay conflictos"}.get(f["conflicts"], "desconocido"))
+    parts.append("vigencia de la revisión: desconocida")
+    parts.append("autoridad: desconocida")
+    state = r["pr"].get("state")
+    if state in ("closed", "merged"): parts.append("PR: " + {"closed": "cerrada", "merged": "integrada"}[state])
+    return " · ".join(parts)
+
+def print_factors(runs):
+    lines = [x for x in map(factor_line, runs) if x]
+    if lines:
+        print("")
+        print("Factores por run (REVIEW APPROVED solo indica que la revisión está aprobada):")
+        for x in lines:
+            print("  " + x)
 '
 export SAVIA_RUNS_DERIVE_PY="$_DERIVE_PY"
 _RUN_COLUMNS="working needs_input ci_failed changes_requested merge_conflict draft review_pending pr_open approved merged terminated idle"
@@ -425,6 +461,7 @@ with open(sys.argv[1], encoding="utf-8", errors="replace") as fh:
         except Exception:
             continue
         r["derived_status"] = derive(r)[0]
+        r["factors"] = factors(r)
         runs.append(r)
 
 out = {"as_of": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -447,7 +484,7 @@ COLUMN_ORDER = [
     ("IN REVIEW",       "draft"),
     ("IN REVIEW",       "review_pending"),
     ("IN REVIEW",       "pr_open"),
-    ("READY TO MERGE",  "approved"),
+    ("REVIEW APPROVED", "approved"),
     ("DONE",            "merged"),
     ("TERMINATED",      "terminated"),
 ]
@@ -486,7 +523,7 @@ for label, st in COLUMN_ORDER:
     columns[label] += [r for r in runs if r["derived_status"] == st]
 idle = [r for r in runs if r["derived_status"] == "idle"]
 
-header = ["WORKING", "NEEDS YOU", "IN REVIEW", "READY TO MERGE", "DONE", "TERMINATED"]
+header = ["WORKING", "NEEDS YOU", "IN REVIEW", "REVIEW APPROVED", "DONE", "TERMINATED"]
 widths = {h: max(len(h), 4) for h in header}
 as_of = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -506,6 +543,7 @@ for i in range(nrows):
     print()
 if not runs:
     print("(no runs)")
+print_factors(runs)
 if idle:
     print("")
     print("idle (sin actividad): %d" % len(idle))
@@ -548,6 +586,7 @@ with open(ledger, encoding="utf-8", errors="replace") as fh:
         if mode_filter and r.get("mode") != mode_filter:
             continue
         r["derived_status"] = derive(r)[0]
+        r["factors"] = factors(r)
         rows.append(r)
 rows.sort(key=lambda x: x.get("started_at", ""))
 
@@ -565,6 +604,7 @@ for r in rows:
     print("%-38s %-10s %-18s %-12s %-28s %s" % (
         rid[:38], (r.get("mode") or "")[:10], (r.get("agent") or "")[:18],
         r["derived_status"], (r.get("branch") or "")[:28], (r.get("started_at") or "")[:19]))
+print_factors(rows)
 PY
 }
 
@@ -614,6 +654,12 @@ else:
   echo ""
   echo "derived_status : $derived"
   echo "trace          : $trace"
+  python3 -c '
+import os, sys, json
+exec(os.environ["SAVIA_RUNS_DERIVE_PY"])
+line = factor_line(json.loads(sys.stdin.read()))
+if line: print("factors        : " + line)
+' <<< "$existing"
 }
 
 # ── Subcommand: derive (SE-530 S2) ───────────────────────────────────────

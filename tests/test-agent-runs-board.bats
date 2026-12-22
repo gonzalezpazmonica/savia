@@ -166,7 +166,7 @@ assert d['runs'][0]['derived_status']=='merged', d['runs'][0]
 " "$output" "$R"
   run bash "$CLI" status
   [ "$status" -eq 0 ]
-  [[ "$output" == *"READY TO MERGE (0)"* ]]
+  [[ "$output" == *"REVIEW APPROVED (0)"* ]]
   [[ "$output" == *"DONE (1)"* ]]
   run bash "$CLI" show "$R"
   [ "$status" -eq 0 ]
@@ -258,4 +258,121 @@ assert d['runs'][0]['derived_status']=='merged', d['runs'][0]
   [ "$status" -ne 0 ]
   run bash "$CLI" finish no-existe
   [ "$status" -ne 0 ]
+}
+
+# 144 combinaciones sintéticas: actividad(2) × estado PR(2) × CI(4) × revisión(3) × mergeable(3).
+matrix_ledger() {
+  mkdir -p "$TMPDIR/data"
+  python3 -c '
+import itertools, json, sys
+with open(sys.argv[1], "w") as f:
+    for act, st, ci, rv, mg in itertools.product(("active","waiting_input"), ("open","draft"),
+            ("unknown","pending","passing","failing"), ("requested","changes_requested","approved"),
+            ("unknown","true","false")):
+        f.write(json.dumps({"schema_version":"1", "run_id":"-".join((act,st,ci,rv,mg)), "mode":"overnight",
+            "agent":"dev", "task":"t", "activity_state":act, "is_terminated":False,
+            "started_at":"2026-01-01T00:00:00Z",
+            "pr":{"number":1, "state":st, "ci":ci, "review":rv, "mergeable":mg, "url":None}}) + "\n")
+' "$SAVIA_RUNS_LEDGER"
+}
+
+# Lee la vista de stdin y comprueba la línea de factores de cada una de las 144.
+CHECK_VIEW='
+import sys
+out = sys.stdin.read()
+assert "READY TO MERGE" not in out.upper()
+lines = {}
+for l in out.splitlines():
+    if " · CI: " in l:
+        lines[l.split()[0]] = l
+assert len(lines) == 144, len(lines)
+CI = {"unknown":"desconocida", "pending":"pendiente", "passing":"superada", "failing":"fallida"}
+MG = {"unknown":"desconocido", "true":"ninguno detectado", "false":"hay conflictos"}
+both = 0
+for rid, l in lines.items():
+    act, st, ci, rv, mg = rid.split("-")
+    f = l.split(" · ")
+    assert "CI: " + CI[ci] in f, l
+    assert "conflictos: " + MG[mg] in f, l
+    assert "vigencia de la revisión: desconocida" in f, l
+    assert "autoridad: desconocida" in f, l
+    assert ("espera humana" in f) == (act == "waiting_input"), l
+    both += act == "waiting_input" and ci == "failing"
+assert both == 18, both
+'
+
+@test "matrix 144: status shows each pending factor and never presents unknown or pending CI as ready" {
+  matrix_ledger
+  run bash "$CLI" status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"REVIEW APPROVED (6)"* ]]
+  python3 -c "$CHECK_VIEW" <<< "$output"
+}
+
+@test "matrix 144: list table shows the same factors" {
+  matrix_ledger
+  run bash "$CLI" list
+  [ "$status" -eq 0 ]
+  python3 -c "$CHECK_VIEW" <<< "$output"
+}
+
+@test "matrix 144: JSON keeps derived states and columns, and only adds factors" {
+  matrix_ledger
+  run bash "$CLI" status --json
+  [ "$status" -eq 0 ]
+  python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert set(d) == {"as_of", "columns", "runs"}, sorted(d)
+assert len(d["columns"]) == 12 and len(d["runs"]) == 144
+assert len(d["columns"]["approved"]) == 6, d["columns"]["approved"]
+src = {r["run_id"]: r for r in map(json.loads, open(sys.argv[1]))}
+for r in d["runs"]:
+    old = dict(r); f = old.pop("factors"); old.pop("derived_status")
+    assert old == src[r["run_id"]], r
+    pr = r["pr"]
+    assert f == {"ci": pr["ci"],
+                 "conflicts": {"true": "none", "false": "present", "unknown": "unknown"}[pr["mergeable"]],
+                 "review_currency": "unknown", "authority": "unknown",
+                 "human_wait": r["activity_state"] == "waiting_input"}, (r["run_id"], f)
+' "$SAVIA_RUNS_LEDGER" <<< "$output"
+  run bash "$CLI" list --json
+  [ "$status" -eq 0 ]
+  python3 -c 'import json,sys; d=json.load(sys.stdin); assert len(d)==144 and all("factors" in r for r in d)' <<< "$output"
+}
+
+@test "show reports human wait and failing CI together" {
+  R=$(start_run)
+  bash "$CLI" pr "$R" 5 --ci failing >/dev/null
+  bash "$CLI" state "$R" waiting_input >/dev/null
+  run bash "$CLI" show "$R"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"derived_status : needs_input"* ]]
+  [[ "$output" == *"espera humana · CI: fallida"* ]]
+}
+
+# La skill es lo que leen los agentes para interpretar el tablero.
+SKILL=".claude/skills/agent-runs-board/SKILL.md"
+
+@test "skill names the approved column as the CLI does and never claims readiness" {
+  run grep -i "ready to merge" "$SKILL"
+  [ "$status" -eq 1 ]
+  grep -q '^  savia.summary: .*/In review/Review approved/Done\.' "$SKILL"
+  row=$(grep '^| REVIEW APPROVED |' "$SKILL")
+  [[ "$row" == *"la revisión está aprobada"* ]]
+  [[ "$row" == *"no dice nada de CI, conflictos, vigencia ni autoridad"* ]]
+  [[ "$row" != *"mergeable"* ]]
+}
+
+@test "skill board section tells readers to look at the separate factors" {
+  section=$(awk '/^## Lectura del board/{on=1; next} /^## /{on=0} on' "$SKILL")
+  for word in '`factors`' "espera humana" "CI" "conflictos" "vigencia de la revisión" "autoridad" "desconocid"; do
+    [[ "$section" == *"$word"* ]]
+  done
+}
+
+@test "SE-349 amendment declares an admitted version reason" {
+  run bash scripts/document-cycle-check.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"SE-349-agent-runs-ledger"* ]]
 }
