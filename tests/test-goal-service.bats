@@ -333,13 +333,13 @@ assert d['next_id'] == 2 and len(d['goals']) == 1
   [ ! -e "$GOAL_STATE_ROOT/g24.json.tmp" ]
 }
 
-@test "estado corrupto falla cerrado (código 5) y no se sobrescribe (auditoría 2026-12-11)" {
+@test "estado corrupto falla cerrado (código 6) y no se sobrescribe (revisión r3 aud4)" {
   mkdir -p "$GOAL_STATE_ROOT"
   echo '{no es json' > "$GOAL_STATE_ROOT/g25.json"
   run _gs g25 get
-  [ "$status" -eq 5 ]
+  [ "$status" -eq 6 ]
   run _gs g25 create --objective x
-  [ "$status" -eq 5 ]
+  [ "$status" -eq 6 ]
   [ "$(cat "$GOAL_STATE_ROOT/g25.json")" = '{no es json' ]
 }
 
@@ -391,4 +391,103 @@ assert d['next_id'] == 2 and len(d['goals']) == 1
   [ "$status" -eq 0 ]
   [ "$(_f "$output" "['goal']['blocked_reason']")" = "None" ]
   [ "$(_f "$output" "['goal']['phase']")" = "complete" ]
+}
+
+@test "S4.R3: almacén JSON corrupto → get falla con código 6, no 'sin goal'" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  printf '{"goals": [ truncado' > "$GOAL_STATE_ROOT/corr.json"
+  run bash "$SERVICE" corr get
+  [[ $status -eq 6 ]]
+  [[ "$output" =~ '"ok": false' ]]
+}
+
+@test "S4.R3b: almacén corrupto → create no lo sobrescribe" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  printf 'basura' > "$GOAL_STATE_ROOT/corr2.json"
+  run bash "$SERVICE" corr2 create --objective "x"
+  [[ $status -eq 6 ]]
+  [[ "$(cat "$GOAL_STATE_ROOT/corr2.json")" == "basura" ]]
+}
+
+@test "S4.R3c: JSON válido con forma inválida → código 6" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  printf '[]' > "$GOAL_STATE_ROOT/corr3.json"
+  run bash "$SERVICE" corr3 get
+  [[ $status -eq 6 ]]
+  printf '{"goals": "x", "next_id": 1}' > "$GOAL_STATE_ROOT/corr4.json"
+  run bash "$SERVICE" corr4 get
+  [[ $status -eq 6 ]]
+}
+
+@test "S4.R4: goal incompleto o con tipos inválidos → código 6, sin sobrescribir (revisión r4 aud4)" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  local i=0 body
+  for body in \
+    '{"goals":[{}],"next_id":1}' \
+    '{"goals":[{"id":1}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":1,"phase":"bogus","objective":"x","max_goal_rounds":3,"rounds_started":0}],"next_id":2}' \
+    '{"goals":[{"id":"1","revision":1,"phase":"active","objective":"x","max_goal_rounds":3,"rounds_started":0}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":true,"phase":"active","objective":"x","max_goal_rounds":3,"rounds_started":0}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":1,"phase":"active","objective":7,"max_goal_rounds":3,"rounds_started":0}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":1,"phase":"active","objective":"x","max_goal_rounds":3,"rounds_started":"0"}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":1,"phase":"blocked","objective":"x","max_goal_rounds":3,"rounds_started":0,"blocked_reason":null}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":1,"phase":"active","objective":"x","max_goal_rounds":1,"rounds_started":-2}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":1,"phase":"active","objective":"x","max_goal_rounds":-1,"rounds_started":0}],"next_id":2}' \
+    '{"goals":[{"id":1,"revision":-1,"phase":"active","objective":"x","max_goal_rounds":3,"rounds_started":0}],"next_id":2}' \
+    '{"goals":[{"id":5,"revision":1,"phase":"active","objective":"x","max_goal_rounds":3,"rounds_started":0}],"next_id":2}'; do
+    i=$((i+1))
+    printf '%s' "$body" > "$GOAL_STATE_ROOT/inc$i.json"
+    run bash "$SERVICE" "inc$i" get
+    [[ $status -eq 6 ]] || { echo "caso $i: status $status: $output"; return 1; }
+    run bash "$SERVICE" "inc$i" create --objective "x"
+    [[ $status -eq 6 ]]
+    [[ "$(cat "$GOAL_STATE_ROOT/inc$i.json")" == "$body" ]]
+  done
+}
+
+@test "S4.R5: rounds_started negativo no evade el cap: admit-round → código 6 (revisión r5 aud4)" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  local body='{"goals":[{"id":1,"revision":1,"phase":"active","objective":"x","max_goal_rounds":1,"rounds_started":-2}],"next_id":2}'
+  printf '%s' "$body" > "$GOAL_STATE_ROOT/neg.json"
+  run bash "$SERVICE" neg admit-round 1 1
+  [[ $status -eq 6 ]]
+  [[ "$(cat "$GOAL_STATE_ROOT/neg.json")" == "$body" ]]
+}
+
+@test "S4.R4b: goal válido (activo, bloqueado con motivo, cleared) sigue cargando" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  printf '%s' '{"goals":[{"id":1,"revision":2,"phase":"cleared","objective":"a","max_goal_rounds":3,"rounds_started":0},{"id":2,"revision":1,"phase":"blocked","objective":"b","max_goal_rounds":3,"rounds_started":1,"blocked_reason":{"code":"c","message":"m"}}],"next_id":3}' > "$GOAL_STATE_ROOT/ok.json"
+  run bash "$SERVICE" ok get
+  [[ $status -eq 0 ]]
+  [[ "$output" =~ '"id": 2' ]]
+}
+
+@test "S4.R6: create con --max-goal-rounds negativo → 5 y el almacén sigue legible (r1 Sonora aud4)" {
+  run bash "$SERVICE" cneg create --objective a --max-goal-rounds -5
+  [[ $status -eq 5 ]]
+  run bash "$SERVICE" cneg get
+  [[ $status -eq 0 ]]
+}
+
+@test "S4.R7: edit con --max-goal-rounds negativo → 5, sin cambios y el almacén sigue legible (r1 Sonora aud4)" {
+  bash "$SERVICE" eneg create --objective a >/dev/null
+  run bash "$SERVICE" eneg edit 1 1 --max-goal-rounds -3
+  [[ $status -eq 5 ]]
+  run bash "$SERVICE" eneg get
+  [[ $status -eq 0 ]]
+  [[ "$output" =~ '"revision": 1' ]]
+}
+
+@test "S4.R8: next_id < 1 es almacén corrupto: get y create → 6 sin sobrescribir (revisión r6 aud4)" {
+  mkdir -p "$GOAL_STATE_ROOT"
+  local i
+  for i in -1 0; do
+    local body="{\"goals\":[],\"next_id\":$i}"
+    printf '%s' "$body" > "$GOAL_STATE_ROOT/nid$i.json"
+    run bash "$SERVICE" "nid$i" create --objective "x"
+    [[ $status -eq 6 ]] || { echo "next_id=$i create: $status: $output"; return 1; }
+    run bash "$SERVICE" "nid$i" get
+    [[ $status -eq 6 ]]
+    [[ "$(cat "$GOAL_STATE_ROOT/nid$i.json")" == "$body" ]]
+  done
 }

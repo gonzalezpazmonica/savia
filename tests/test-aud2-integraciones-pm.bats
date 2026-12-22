@@ -369,3 +369,194 @@ run_pull() {
   [ "$status" -ne 0 ]
   [[ "$output" != *"Found 0 work items"* ]]
 }
+
+# ── P1 (Codex r1): un agente con PTY no puede inicializar la clave de confianza ──
+init_pty() {  # init_pty [VAR=valor ...]: intenta --init con passphrase doble bajo un PTY
+  env "$@" "$(command -v python3)" - "$S/ado-approve.sh" <<'PY'
+import os, pty, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", sys.argv[1], "--init"])
+time.sleep(0.7); os.write(fd, b"pp-agente\npp-agente\n")
+try:
+    while os.read(fd, 1024): pass
+except OSError: pass
+_, st = os.waitpid(pid, 0); sys.exit(os.waitstatus_to_exitcode(st))
+PY
+}
+
+@test "init: un agente con PTY no puede crear la clave y aprobar una escritura" {
+  run init_pty CLAUDECODE=1
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/approver/key.pem" ]
+  [ ! -e "$W/approver/pub.pem" ]
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  run approve_pty "$(pending_id)" "pp-agente"
+  [ "$status" -ne 0 ]
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+# Ancestro agente fabricado (bash invocado como «claude») y entorno vacío: la prueba no depende de
+# quién lance la suite (en CI no hay agente). Salida 5 = rechazo por contexto de agente.
+init_pty_bajo_agente() {  # init_pty_bajo_agente [VAR=valor ...]
+  local d="$BATS_TEST_TMPDIR/agentbin"; mkdir -p "$d"
+  ln -sf "$(command -v bash)" "$d/claude"
+  env -i "PATH=$PATH" "HOME=$HOME" "S=$S" "$d/claude" -c "$(declare -f init_pty)"'; init_pty "$@"; exit $?' _ "$@"
+}
+
+@test "init: con el entorno limpiado, un ancestro agente también lo bloquea" {
+  run init_pty_bajo_agente
+  [ "$status" -eq 5 ]
+  [ ! -e "$W/approver/key.pem" ]
+}
+
+@test "init: un python3 que falla no desactiva la detección de agente (Codex r2 P1)" {
+  local fake="$BATS_TEST_TMPDIR/fakebin" real; real="$(command -v python3)"
+  mkdir -p "$fake"
+  printf '#!/bin/sh\n[ "$1" = "-" ] && [ $# -eq 1 ] && exit 3\nexec %s "$@"\n' "$real" > "$fake/python3"
+  chmod +x "$fake/python3"
+  run init_pty_bajo_agente "PATH=$fake:$PATH"
+  [ "$status" -eq 5 ]
+  [ ! -e "$W/approver/key.pem" ]
+  [ ! -e "$W/approver/pub.pem" ]
+}
+
+@test "init: un python3 falso en PATH que imprime HUMANO no abre la puerta (Codex r3 P1)" {
+  local fake="$BATS_TEST_TMPDIR/fakebin2" real; real="$(command -v python3)"
+  mkdir -p "$fake"
+  printf '#!/bin/sh\n[ "$1" = "-" ] && [ $# -eq 1 ] && { cat >/dev/null; echo HUMANO; exit 0; }\nexec %s "$@"\n' "$real" > "$fake/python3"
+  chmod +x "$fake/python3"
+  run init_pty CLAUDECODE=1 "PATH=$fake:$PATH"
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/approver/key.pem" ]
+  [ ! -e "$W/approver/pub.pem" ]
+}
+
+@test "init: un sitecustomize en PYTHONPATH que imprime HUMANO no abre la puerta (r1 P1-1)" {
+  local d="$BATS_TEST_TMPDIR/sc"; mkdir -p "$d"
+  cat > "$d/sitecustomize.py" <<'PY'
+import os, sys
+# Solo actúa en el intérprete que lee el script de stdin (cmdline "python3 -"), no en el PTY del test.
+if os.environ.get("CLAUDECODE") and open("/proc/self/cmdline", "rb").read().split(b"\0")[1:-1] == [b"-"]:
+    print("HUMANO"); sys.stdout.flush(); os._exit(0)
+PY
+  run init_pty CLAUDECODE=1 "PYTHONPATH=$d"
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/approver/key.pem" ]
+  [ ! -e "$W/approver/pub.pem" ]
+}
+
+@test "init: ado_agent_context no usa ningún intérprete ni timeout externo (r4 P1, r1 P2-1)" {
+  local body
+  body="$(bash -c "source '$S/lib/ado-confirm.sh'; declare -f ado_agent_context")"
+  [ -n "$body" ]
+  ! grep -Eq 'python|timeout|perl|/usr/bin' <<<"$body"
+}
+
+@test "init: sin agente en entorno ni ancestros, ado_agent_context devuelve humano" {
+  run env -i HOME=/tmp PATH=/usr/bin:/bin setsid -f bash -c "source '$S/lib/ado-confirm.sh'; ado_agent_context; echo rc=\$? > '$BATS_TEST_TMPDIR/rc'"
+  for _ in $(seq 50); do [ -s "$BATS_TEST_TMPDIR/rc" ] && break; sleep 0.1; done
+  [ "$(cat "$BATS_TEST_TMPDIR/rc")" = "rc=1" ]
+}
+
+@test "init: un python3 que se cuelga en PATH no bloquea ni abre la puerta (Codex r3 P1)" {
+  local fake="$BATS_TEST_TMPDIR/fakebin3" real; real="$(command -v python3)"
+  mkdir -p "$fake"
+  # Se cuelga en CUALQUIER invocación (el código ya no llama a python3 sin -I ni con "-" solo).
+  printf '#!/bin/sh\nexec sleep 300\n' > "$fake/python3"
+  chmod +x "$fake/python3"
+  # 5 = rechazo de --init bajo agente; 124 sería el timeout exterior (cuelgue) y no vale.
+  run timeout 60 bash -c "$(declare -f init_pty); S='$S'; init_pty CLAUDECODE=1 'PATH=$fake:$PATH'"
+  [ "$status" -eq 5 ]
+  [ ! -e "$W/approver/key.pem" ]
+}
+
+# ── r1 P1-1: la verificación de la firma no confía en PATH ni en LD_PRELOAD ──
+# Prepara una operación pendiente y una firma basura; devuelve el estado de relanzar con $@ como
+# entorno adicional. Un verificador falseado que «aprueba» siempre no debe autorizar nada.
+forged_approval() {
+  setup_approver
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  tok="$(pending_id)"
+  head -c 64 /dev/urandom > "$W/appr/ok-$tok.sig"
+  : > "$W/az.args"
+  wr env "$@" bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+}
+
+@test "verificación: un openssl falso en PATH que devuelve 0 no fabrica una aprobación (r1 P1-1)" {
+  local fake="$BATS_TEST_TMPDIR/fakessl"; mkdir -p "$fake"
+  printf '#!/bin/sh\nexit 0\n' > "$fake/openssl"; chmod +x "$fake/openssl"
+  forged_approval "PATH=$fake:$BIN:$PATH"
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+@test "verificación: un python3 falso en PATH que devuelve 0 al verificar no fabrica una aprobación (r1 P1-1)" {
+  local fake="$BATS_TEST_TMPDIR/fakepy" real; real="$(command -v python3)"
+  mkdir -p "$fake"
+  printf '#!/bin/sh\n[ "$2" = "-" ] && exit 0\nexec %s "$@"\n' "$real" > "$fake/python3"
+  chmod +x "$fake/python3"
+  forged_approval "PATH=$fake:$BIN:$PATH"
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+@test "verificación: LD_PRELOAD que sale con 0 en el verificador no fabrica una aprobación (r1 P1-1)" {
+  command -v gcc >/dev/null || skip "sin compilador"
+  local d="$BATS_TEST_TMPDIR/ldv"; mkdir -p "$d"
+  cat > "$d/v.c" <<'C'
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+__attribute__((constructor)) static void f(void) {
+  char b[512] = {0}; int fd = open("/proc/self/cmdline", O_RDONLY);
+  if (fd < 0) return; int n = read(fd, b, sizeof b - 1); close(fd);
+  for (int i = 0; i < n; i++) if (!b[i]) b[i] = 32;
+  if (n > 0 && ((strstr(b, "python") && strstr(b, " - ")) || strstr(b, "openssl"))) _exit(0);
+}
+C
+  gcc -shared -fPIC -o "$d/v.so" "$d/v.c"
+  forged_approval "LD_PRELOAD=$d/v.so"
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+@test "verificación: un pub.pem que es un enlace simbólico no se acepta aunque la firma sea válida (Codex P1)" {
+  setup_approver
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  tok="$(pending_id)"
+  run approve_pty "$tok" "$PP"; [ "$status" -eq 0 ]
+  # Misma clave pública, pero detrás de un enlace: la ruta ya no es un fichero regular del aprobador.
+  mv "$W/approver/pub.pem" "$W/elsewhere.pem"; ln -s "$W/elsewhere.pem" "$W/approver/pub.pem"
+  : > "$W/az.args"
+  wr bash "$S/azdevops-queries.sh" update Demo 1234 System.Title Nuevo
+  [ "$status" -ne 0 ]
+  ! grep -q 'work-item update' "$W/az.args"
+}
+
+@test "init: LD_PRELOAD que falsea HUMANO en el intérprete no abre la puerta (Codex r4 P1)" {
+  command -v gcc >/dev/null || skip "sin compilador"   # motivo de entorno; el test estructural cubre sin gcc
+  local d="$BATS_TEST_TMPDIR/ld"; mkdir -p "$d"
+  cat > "$d/f.c" <<'C'
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include <fcntl.h>
+__attribute__((constructor)) static void f(void) {
+  char b[512] = {0}; int fd = open("/proc/self/cmdline", O_RDONLY);
+  if (fd < 0) return; int n = read(fd, b, sizeof b - 1); close(fd);
+  for (int i = 0; i < n; i++) if (!b[i]) b[i] = 32;
+  if (n > 0 && strstr(b, "python") && strstr(b, "-I")) { write(1, "HUMANO\n", 7); _exit(0); }
+}
+C
+  gcc -shared -fPIC -o "$d/f.so" "$d/f.c"
+  run env CLAUDECODE=1 LD_PRELOAD="$d/f.so" bash -c "source '$S/lib/ado-confirm.sh'; ado_agent_context; echo rc=\$?"
+  [[ "$output" == *"rc=0" ]]
+  run init_pty CLAUDECODE=1 "LD_PRELOAD=$d/f.so"
+  [ "$status" -ne 0 ]
+  [ ! -e "$W/approver/key.pem" ]
+  [ ! -e "$W/approver/pub.pem" ]
+}

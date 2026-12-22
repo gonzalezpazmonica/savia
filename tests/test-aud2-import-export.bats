@@ -170,11 +170,13 @@ EOF
 
 @test "kg-export import: gzip valido sigue restaurando" {
   mkdir -p "$T/ws/.savia-kg" "$T/ws/output"
-  echo "nuevo" | gzip > "$T/ws/.savia-kg/graph.db.gz"
+  # #1819 exige que el snapshot sea SQLite válido (quick_check) antes de reemplazar
+  python3 -c "import sqlite3,sys;c=sqlite3.connect(sys.argv[1]);c.execute('CREATE TABLE nuevo (id INTEGER)');c.commit()" "$T/nuevo.db"
+  gzip -c "$T/nuevo.db" > "$T/ws/.savia-kg/graph.db.gz"
   SAVIA_WORKSPACE_DIR="$T/ws" SAVIA_KG_DB="$T/ws/output/knowledge-graph.db" \
     run bash "$REPO/scripts/kg-export.sh" import
   [ "$status" -eq 0 ]
-  [ "$(cat "$T/ws/output/knowledge-graph.db")" = "nuevo" ]
+  cmp "$T/nuevo.db" "$T/ws/output/knowledge-graph.db"
 }
 
 # ── import_sprint_story: fallo de sprint => codigo distinto de cero ──────────

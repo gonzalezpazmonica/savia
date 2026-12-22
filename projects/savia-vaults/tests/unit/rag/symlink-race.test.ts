@@ -81,7 +81,10 @@ describe('VaultStorage.write — carreras de symlink', () => {
     const root = tmp('w2-dome');
     const note = path.join(root, 'gone.md');
     fs.writeFileSync(note, 'previo');
-    hooks.beforeOpen = (file) => { if (file === note) fs.unlinkSync(note); };
+    // Solo en el open de escritura: la clasificación previa (#1816) también abre la nota, en lectura.
+    hooks.beforeOpen = (file, flags) => {
+      if (file === note && (Number(flags) & (fs.constants.O_WRONLY | fs.constants.O_RDWR))) fs.unlinkSync(note);
+    };
     await expect(new VaultStorage(vaultConfig(root)).write('gone.md', 'x')).rejects.toThrow(/PATH_OUTSIDE_DOME/);
   });
 

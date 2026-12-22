@@ -19,7 +19,7 @@ Uso:
   goal-service.py <session> get
   goal-service.py <session> admit-round <id> <revision>   # atribuye un turno admitido
 
-Exit codes: 0 OK, 3 version-conflict, 4 not-found, 5 invalid-request.
+Exit codes: 0 OK, 3 version-conflict, 4 not-found, 5 invalid-request, 6 corrupt-state.
 """
 
 import argparse
@@ -40,7 +40,7 @@ SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
 class StateError(Exception):
-    """Sesión inválida o estado ilegible: se falla cerrado."""
+    """Sesión o ruta de estado inválida: se falla cerrado."""
 
 
 def state_path(session: str) -> str:
@@ -53,18 +53,53 @@ def state_path(session: str) -> str:
     return path
 
 
+class CorruptState(Exception):
+    """Almacén ilegible o con forma inválida: nunca se trata como «sin goal»."""
+
+
 def load(session: str) -> dict:
     path = state_path(session)
-    if not os.path.exists(path):
+    if not os.path.lexists(path):
         return {"goals": [], "next_id": 1}
     try:
         with open(path, encoding="utf-8") as fh:
             state = json.load(fh)
-    except (OSError, json.JSONDecodeError) as exc:
-        raise StateError(f"estado ilegible o corrupto en {path}: {exc} — no se sobrescribe") from exc
-    if not isinstance(state, dict) or not isinstance(state.get("goals"), list) or not isinstance(state.get("next_id"), int):
-        raise StateError(f"estado con formato inválido en {path} — no se sobrescribe")
+    except (OSError, ValueError) as exc:
+        raise CorruptState(f"almacén ilegible: {path}: {exc.__class__.__name__}") from exc
+    if (
+        not isinstance(state, dict)
+        or not isinstance(state.get("goals"), list)
+        or not _is_int(state.get("next_id"))
+        or state["next_id"] < 1
+        or not all(_valid_goal(g, state["next_id"]) for g in state["goals"])
+    ):
+        raise CorruptState(f"almacén con forma inválida: {path}")
     return state
+
+
+def _is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _valid_goal(g, next_id: int) -> bool:
+    """Esquema mínimo de un goal; un objeto incompleto no puede leerse como «sin goal»."""
+    if not isinstance(g, dict):
+        return False
+    if not all(_is_int(g.get(k)) for k in ("id", "revision", "max_goal_rounds", "rounds_started")):
+        return False
+    if any(g[k] < 0 for k in ("revision", "max_goal_rounds", "rounds_started")):
+        return False
+    if g["id"] < 1 or g["id"] >= next_id:
+        return False
+    if g.get("phase") not in PHASES + ("cleared",):
+        return False
+    if not isinstance(g.get("objective"), str):
+        return False
+    if g["phase"] == "blocked":
+        br = g.get("blocked_reason")
+        if not (isinstance(br, dict) and isinstance(br.get("code"), str) and isinstance(br.get("message"), str)):
+            return False
+    return True
 
 
 def save(session: str, state: dict) -> None:
@@ -117,6 +152,8 @@ def main() -> int:
         state = load(session)
     except StateError as exc:
         return fail(5, str(exc))
+    except CorruptState as exc:
+        return fail(6, str(exc))
     now = int(time.time() * 1000)
 
     if op == "create":
@@ -125,6 +162,8 @@ def main() -> int:
         cur = current_goal(state)
         if cur and cur["phase"] not in ("complete",):
             return fail(5, f"ya hay un goal activo (id {cur['id']}, fase {cur['phase']}) — clear o complete antes")
+        if args.max_goal_rounds < 0:
+            return fail(5, "--max-goal-rounds no puede ser negativo")
         max_rounds = args.max_goal_rounds or DEFAULT_MAX_ROUNDS
         goal = {
             "id": state["next_id"],
@@ -179,6 +218,8 @@ def main() -> int:
 
     if op == "edit":
         changed = False
+        if args.max_goal_rounds < 0:
+            return fail(5, "--max-goal-rounds no puede ser negativo")
         if args.objective.strip() and args.objective.strip() != goal["objective"]:
             goal["objective"] = args.objective.strip()
             changed = True

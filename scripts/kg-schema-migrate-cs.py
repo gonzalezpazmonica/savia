@@ -58,6 +58,10 @@ CREATE_INDEX_TS = (
 )
 
 INDEXES = [CREATE_INDEX_TASK_ID, CREATE_INDEX_TS]
+INDEX_COLUMNS = {
+    "idx_frame_reaffirmations_task": ("frame_reaffirmations", "task_id"),
+    "idx_frame_reaffirmations_ts":   ("frame_reaffirmations", "ts"),
+}
 
 
 def _table_exists(cursor: sqlite3.Cursor, table: str) -> bool:
@@ -72,6 +76,19 @@ def _index_exists(cursor: sqlite3.Cursor, index_name: str) -> bool:
         "SELECT name FROM sqlite_master WHERE type='index' AND name=?", (index_name,)
     )
     return cursor.fetchone() is not None
+
+
+def _index_matches(cursor: sqlite3.Cursor, index_name: str) -> bool:
+    """True si el índice está sobre la tabla y columna esperadas, no solo por nombre."""
+    table, column = INDEX_COLUMNS[index_name]
+    cursor.execute(
+        "SELECT tbl_name FROM sqlite_master WHERE type='index' AND name=?", (index_name,)
+    )
+    row = cursor.fetchone()
+    if row is None or row[0] != table:
+        return False
+    cursor.execute(f"PRAGMA index_info({index_name})")
+    return [r[2] for r in cursor.fetchall()] == [column]
 
 
 def migrate(db_path: Path, dry_run: bool = False) -> dict:
@@ -103,7 +120,10 @@ def migrate(db_path: Path, dry_run: bool = False) -> dict:
         # Indexes
         for idx_name, idx_sql in INDEXES:
             if _index_exists(cursor, idx_name):
-                skipped.append(f"index {idx_name} (already exists)")
+                if _index_matches(cursor, idx_name):
+                    skipped.append(f"index {idx_name} (already exists)")
+                else:
+                    errors.append(f"index {idx_name} exists but on the wrong table/column")
             else:
                 if not dry_run:
                     conn.execute(idx_sql)
@@ -140,6 +160,8 @@ def verify(db_path: Path) -> dict:
     for idx_name, _ in INDEXES:
         if not _index_exists(cursor, idx_name):
             missing.append(f"index {idx_name}")
+        elif not _index_matches(cursor, idx_name):
+            missing.append(f"index {idx_name} (wrong table/column)")
 
     conn.close()
     return {"valid": len(missing) == 0, "missing": missing}

@@ -5,7 +5,7 @@
 # La aprobación es una firma Ed25519 con la clave privada cifrada: un proceso sin la passphrase
 # (agente, CI, pipe, PTY simulado) no puede producirla. Exige /dev/tty.
 # --init es un paso que hace solo la persona, en su terminal: quien lo ejecute fija la clave de
-# confianza. Si lo ejecuta un proceso agente con PTY, la garantía desaparece (ver ado-confirm.sh).
+# confianza. Se rechaza bajo un agente (entorno o ancestro; ado_agent_context en ado-confirm.sh).
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/ado-confirm.sh
@@ -14,6 +14,10 @@ arg="${1:-}"
 { exec 3</dev/tty; } 2>/dev/null && [[ -t 3 ]] || { echo "Error: se necesita un terminal interactivo; un proceso sin TTY no puede aprobar." >&2; exit 4; }
 kdir="$(ado_approver_dir)"
 if [[ "$arg" == "--init" ]]; then
+  if ado_agent_context; then
+    echo "Error: --init no puede ejecutarlo un agente ni un proceso bajo un agente: fija la clave de confianza y lo hace solo la persona, en su propia terminal fuera de la sesión del agente." >&2
+    exit 5
+  fi
   [[ -e "$kdir/key.pem" ]] && { echo "Ya existe $kdir/key.pem; no se sobrescribe." >&2; exit 1; }
   printf 'Nueva passphrase: ' >&2; read -rs p1 <&3; echo >&2
   printf 'Repítela: ' >&2; read -rs p2 <&3; echo >&2

@@ -4,6 +4,9 @@
 # Run: bats tests/test-spec188-f4-survival.bats
 # Ref: SPEC-188 F4 — docs/propuestas/SPEC-188-root-cause-investigation-architecture.md
 
+bats_require_minimum_version 1.5.0
+
+# El clon de CI no tiene rama local main: los tests sobre el repo real miden HEAD.
 setup() {
   REPO_ROOT="$(git -C "$(dirname "$BATS_TEST_FILENAME")" rev-parse --show-toplevel 2>/dev/null || pwd)"
   SURVIVAL_SCRIPT="${REPO_ROOT}/scripts/fix-survival-check.sh"
@@ -18,14 +21,14 @@ setup() {
 
 # 2 — --json flag produces valid JSON
 @test "fix-survival-check.sh --json produces valid JSON" {
-  run bash "$SURVIVAL_SCRIPT" --json --days 7
+  run bash "$SURVIVAL_SCRIPT" --json --days 7 --branch HEAD
   [ "$status" -eq 0 ]
   echo "$output" | python3 -c "import sys, json; json.load(sys.stdin)"
 }
 
 # 3 — survival_rate is in [0, 1]
 @test "fix-survival-check.sh survival_rate is in [0.0, 1.0]" {
-  OUTPUT=$(bash "$SURVIVAL_SCRIPT" --json --days 7)
+  OUTPUT=$(bash "$SURVIVAL_SCRIPT" --json --days 7 --branch HEAD)
   python3 -c "
 import sys, json
 d = json.loads('''$OUTPUT''')
@@ -37,7 +40,7 @@ print('ok:', rate)
 
 # 4 — JSON output contains all required fields
 @test "fix-survival-check.sh JSON has required fields" {
-  OUTPUT=$(bash "$SURVIVAL_SCRIPT" --json --days 7)
+  OUTPUT=$(bash "$SURVIVAL_SCRIPT" --json --days 7 --branch HEAD)
   python3 -c "
 import sys, json
 d = json.loads('''$OUTPUT''')
@@ -52,7 +55,7 @@ print('all fields present')
 
 # 5 — reverted field is a list
 @test "fix-survival-check.sh reverted field is a JSON array" {
-  OUTPUT=$(bash "$SURVIVAL_SCRIPT" --json --days 7)
+  OUTPUT=$(bash "$SURVIVAL_SCRIPT" --json --days 7 --branch HEAD)
   python3 -c "
 import sys, json
 d = json.loads('''$OUTPUT''')
@@ -63,7 +66,7 @@ print('reverted is list, len:', len(d['reverted']))
 
 # 9 — fix-survival-check.sh handles zero commits gracefully
 @test "fix-survival-check.sh handles zero fix commits (--days 0)" {
-  run bash "$SURVIVAL_SCRIPT" --json --days 0
+  run bash "$SURVIVAL_SCRIPT" --json --days 0 --branch HEAD
   [ "$status" -eq 0 ]
   echo "$output" | python3 -c "
 import sys, json
@@ -211,4 +214,63 @@ fs_run() { CLAUDE_PROJECT_DIR="$FSR" run bash "$SURVIVAL_SCRIPT" "$@"; }
   [[ "$(jq -r .week <<<"$output")" =~ ^[0-9]{4}-W[0-9]{2}$ ]]
   [[ "$(jq -r .checked_at <<<"$output")" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]]
   rm -rf "$FSR"
+}
+
+# ── Fallo cerrado ante ref inexistente o error de git log (auditoría Codex, P2) ──
+
+# Repo sintético en disco (no en /tmp, que es tmpfs); se borra con find -delete.
+fs_repo_cache() {
+  local base="${SURVIVAL_TMP_BASE:-$HOME/.cache/savia-test-tmp/survival}"
+  mkdir -p "$base" 2>/dev/null || base="$BATS_TEST_TMPDIR"
+  FSR="$(mktemp -d -p "$base")"
+  git -C "$FSR" init -q -b main
+  git -C "$FSR" config user.email t@example.org
+  git -C "$FSR" config user.name t
+  git -C "$FSR" config commit.gpgsign false
+  echo base > "$FSR/f.txt"
+  git -C "$FSR" add f.txt
+  git -C "$FSR" commit -q -m "chore: base"
+}
+
+fs_cleanup() { find "$FSR" -delete; }
+
+@test "SPEC-188 F4: una ref inexistente sale con código distinto de 0, error en stderr y sin tasa 1.0" {
+  fs_repo_cache
+  fs_commit "fix: uno"
+  CLAUDE_PROJECT_DIR="$FSR" run --separate-stderr bash "$SURVIVAL_SCRIPT" --json --days 7 --branch no-such-ref
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *"no-such-ref"* ]]
+  [[ "$output" != *"survival_rate"* ]]
+  fs_cleanup
+}
+
+@test "SPEC-188 F4: un error de git log no se convierte en cero fixes y tasa 1.0" {
+  fs_repo_cache
+  fs_commit "fix: uno"
+  # Objeto corrupto: la ref resuelve pero git log falla al leer el historial.
+  obj="$(git -C "$FSR" rev-parse HEAD)"
+  chmod u+w "$FSR/.git/objects/${obj:0:2}/${obj:2}"
+  printf 'basura' > "$FSR/.git/objects/${obj:0:2}/${obj:2}"
+  CLAUDE_PROJECT_DIR="$FSR" run --separate-stderr bash "$SURVIVAL_SCRIPT" --json --days 7
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"survival_rate"* ]]
+  [ -n "$stderr" ]
+  fs_cleanup
+}
+
+# ── Sin rutas personales en el test público (revisión r1, P1-1) ──
+
+@test "SPEC-188 F4: fs_repo_cache no fija ninguna ruta personal en el fichero" {
+  local pat="/home/mon""ica"
+  run grep -nF "$pat" "$BATS_TEST_FILENAME"
+  [ "$status" -eq 1 ]
+}
+
+@test "SPEC-188 F4: fs_repo_cache sin SURVIVAL_TMP_BASE usa HOME, no una ruta fija" {
+  unset SURVIVAL_TMP_BASE
+  export HOME="$BATS_TEST_TMPDIR/otro-home"
+  mkdir -p "$HOME"
+  fs_repo_cache
+  [[ "$FSR" == "$BATS_TEST_TMPDIR"/* ]]
+  fs_cleanup
 }

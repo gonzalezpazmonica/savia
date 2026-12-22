@@ -75,6 +75,8 @@ def cmd_check(project_dir: str, manifest_path: str) -> None:
         "warnings": warnings,
     }
     print(json.dumps(result, indent=2))
+    if not compatible:
+        sys.exit(1)
 
 
 def cmd_status(manifest_path: str) -> None:
