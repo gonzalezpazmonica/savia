@@ -85,6 +85,33 @@ teardown() { cd /; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"; }
   [ "$(cat "$T/ws/.claude/settings.json")" = '{"v":1}' ]
 }
 
+@test "config-snapshot: restore no escribe a través de un hardlink hacia fuera (P1 Codex)" {
+  export SAVIA_CONFIG_SNAPSHOT_DIR="$T/snaps"
+  mkdir -p "$T/ws/.claude"; echo '{"v":1}' > "$T/ws/.claude/settings.json"
+  export CLAUDE_PROJECT_DIR="$T/ws"
+  id=$(bash "$REPO_ROOT/scripts/config-snapshot.sh" snapshot "$T/ws/.claude/settings.json")
+  echo secret > "$T/victim"; ln -f "$T/victim" "$T/ws/.claude/settings.json"
+  run bash "$REPO_ROOT/scripts/config-snapshot.sh" restore "$id" --confirm
+  [ "$status" -eq 0 ]
+  [ "$(cat "$T/victim")" = secret ]
+  [ "$(cat "$T/ws/.claude/settings.json")" = '{"v":1}' ]
+  [ "$(ls -A "$T/ws/.claude")" = settings.json ]
+}
+
+@test "config-snapshot: restore con sustitución fallida conserva el destino y no deja temporales" {
+  export SAVIA_CONFIG_SNAPSHOT_DIR="$T/snaps"
+  mkdir -p "$T/ws/.claude" "$T/bin"; echo '{"v":1}' > "$T/ws/.claude/settings.json"
+  export CLAUDE_PROJECT_DIR="$T/ws"
+  id=$(bash "$REPO_ROOT/scripts/config-snapshot.sh" snapshot "$T/ws/.claude/settings.json")
+  echo '{"v":2}' > "$T/ws/.claude/settings.json"
+  printf '#!/bin/sh\nexit 1\n' > "$T/bin/mv"; chmod +x "$T/bin/mv"
+  PATH="$T/bin:$PATH" run bash "$REPO_ROOT/scripts/config-snapshot.sh" restore "$id" --confirm
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Restaurado"* ]]
+  [ "$(cat "$T/ws/.claude/settings.json")" = '{"v":2}' ]
+  [ "$(ls -A "$T/ws/.claude")" = settings.json ]
+}
+
 # ── checkpoint.sh ────────────────────────────────────────────────────────────
 @test "checkpoint: init con .. no escribe fuera de SAVIA_CHECKPOINTS" {
   export SAVIA_CHECKPOINTS="$T/cp/a"
@@ -150,6 +177,26 @@ teardown() { cd /; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"; }
   run bash "$REPO_ROOT/scripts/checkpoint.sh" init run1 spec
   [ "$status" -ne 0 ]
   [ ! -e "$T/nuevo.txt" ]
+}
+
+@test "checkpoint: init no escribe a través de un hardlink hacia fuera" {
+  export SAVIA_CHECKPOINTS="$T/cp"; mkdir -p "$T/cp"
+  echo ORIGINAL > "$T/victim.txt"; ln "$T/victim.txt" "$T/cp/run1.json"
+  run bash "$REPO_ROOT/scripts/checkpoint.sh" init run1 spec
+  [ "$status" -eq 0 ]
+  [ "$(cat "$T/victim.txt")" = ORIGINAL ]
+  [ "$(jq -r .spec_id "$T/cp/run1.json")" = spec ]
+}
+
+@test "checkpoint: update no escribe a través de un hardlink hacia fuera" {
+  export SAVIA_CHECKPOINTS="$T/cp"; mkdir -p "$T/cp"
+  orig='{"completed_steps":[],"pending_steps":[],"last_safe_checkpoint":""}'
+  echo "$orig" > "$T/victim.txt"; ln "$T/victim.txt" "$T/cp/run1.json"
+  run bash "$REPO_ROOT/scripts/checkpoint.sh" update run1 s done x
+  [ "$status" -eq 0 ]
+  [ "$(cat "$T/victim.txt")" = "$orig" ]
+  [ "$(jq -r '.completed_steps[0]' "$T/cp/run1.json")" = s ]
+  [ "$(ls -A "$T/cp")" = run1.json ]
 }
 
 @test "checkpoint: init/update/status legítimos" {
