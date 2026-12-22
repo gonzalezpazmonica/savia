@@ -8,7 +8,7 @@ set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/uint.sh" || { echo "FAIL: sin lib/uint.sh"; exit 1; }
 
 RC="${1:-}"
-[[ "$RC" =~ ^[0-9]+$ ]] || { echo "FAIL: exit real de la suite no indicado" ; exit 1; }
+(require_uint exit "$RC" 255) || { echo "FAIL: exit real de la suite no indicado" ; exit 1; }
 
 OUT=$(sed $'s/\x1b\\[[0-9;]*m//g')
 PASSED=$(grep -oE '^[[:space:]]*Passed:[[:space:]]*[0-9]+' <<<"$OUT" | tail -1 | grep -oE '[0-9]+$')
