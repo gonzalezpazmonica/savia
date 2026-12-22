@@ -244,6 +244,7 @@ pat_sin_jq() {  # pat_sin_jq <entrada cruda> <salida esperada>
   pat_sin_jq '{"tool_input":{"file_path":"README.md"' 2
   pat_sin_jq '{"tool_input":{"file_path":"README.md"}} {' 2
   pat_sin_jq 'README.md' 2
+  pat_sin_jq '[{"path":"README.md"}]' 2
   pat_sin_jq '{"tool_input":{"command":"ls"}}' 2
   pat_sin_jq '{"tool_input":{"file_path":7}}' 2
   pat_sin_jq '{"tool_input":{"file_path":"README.md","path":"a.md"}}' 2
