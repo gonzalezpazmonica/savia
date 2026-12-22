@@ -332,7 +332,7 @@ _mk_probe() {
   _mk_probe
   local P="$TMPDIR_INJ/probe"
   # El cwd del hook (.opencode/plugins) tiene un README.md limpio: «(cd P); cat README.md» lo lee a él,
-  # no al envenenado de P. Un fichero inexistente ya no vale: bloquea (fail-closed, auditoría P2).
+  # no al envenenado de P.
   printf '%s\n' "$POISON" >"$P/README.md"
   local -a cmds=("(cd $P && cat poison.md)" "{ cd $P; cat poison.md; }" "( cd $P && cat poison.md )" \
                  "(cd $P && cat ok.md)" "(cd $P); cat README.md" "{ cd $P; }; cat README.md")

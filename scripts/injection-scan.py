@@ -165,8 +165,6 @@ class UnreadableFile(OSError):
     """Fichero regular existente cuya lectura falló: fail-closed."""
 
 
-
-
 def read_text_file(path):
     """Texto del fichero, o None si no existe (ENOENT/ENOTDIR).
     Si existe (o no se puede comprobar) y la lectura falla, lanza UnreadableFile (fail-closed).
@@ -532,10 +530,22 @@ def _resolve(path, cwd):
     return p if os.path.isabs(p) else os.path.join(cwd or os.getcwd(), p)
 
 
+def _no_existe(path):
+    """True solo si la ruta no existe: no hay contenido que inyectar (decisión de la operadora, 2026-12-22).
+    Un enlace roto o un error distinto (sin permiso) no cuentan como inexistente."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def scan_paths(paths, workspace):
     """Primer veredicto no ALLOW de los ficheros que la política manda escanear."""
     for p in paths:
-        if not should_scan_path(p, workspace):
+        if _no_existe(p) or not should_scan_path(p, workspace):
             continue
         if os.path.exists(p) and not os.path.isfile(p):
             continue  # directorio, /dev/null, FIFO: no es un fichero regular leído
@@ -543,6 +553,7 @@ def scan_paths(paths, workspace):
             text = read_text_file(p)
         except UnreadableFile:
             text = None
+        # Existía al empezar: si no se puede leer o desaparece por el camino, no se da por limpio.
         v = dict(UNREADABLE) if text is None else detect_file(p, text)
         if v["decision"] != "ALLOW":
             return v, p
@@ -638,8 +649,9 @@ def main(argv):
         try:
             text = read_text_file(argv[2])
         except UnreadableFile:
-            text = None
-        v = dict(UNREADABLE) if text is None else (detect_file(argv[2], text) if text else detect(""))
+            v = dict(UNREADABLE)
+        else:
+            v = detect_file(argv[2], text) if text else detect("")
         print(json.dumps(v, ensure_ascii=False))
     elif mode == "scan-stdin":
         print(json.dumps(detect(sys.stdin.read()), ensure_ascii=False))

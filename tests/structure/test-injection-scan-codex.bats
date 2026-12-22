@@ -23,10 +23,11 @@ python_hook() {
 EOF
 }
 
-@test "Python bloquea un fichero seleccionado que no existe" {
+# Decisión de la operadora (2026-12-22): lo que no existe no bloquea; lo que desaparece tras seleccionarlo, sí.
+@test "Python no bloquea un fichero que no existe" {
   run python_hook "$MISSING_FILE"
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"decision": "BLOCK"'* || "$output" == *'"decision":"BLOCK"'* ]]
+  [[ "$output" == *'"decision": "ALLOW"'* || "$output" == *'"decision":"ALLOW"'* ]]
 }
 
 # Politica declarada (CHANGELOG.d/aud9-injection-scan-cerrado.md): los directorios
@@ -85,7 +86,7 @@ PY
   [ "$py_decision" = "$output" ]
 }
 
-@test "Python y TypeScript bloquean igual un fichero seleccionado que no existe" {
+@test "Python y TypeScript deciden igual ante un fichero que no existe: no bloquean" {
   run python_hook "$MISSING_FILE"
   [ "$status" -eq 0 ]
   local py_decision
@@ -93,7 +94,7 @@ PY
   run bun -e 'import { promptInjectionGuard } from "./.opencode/plugins/guards/prompt-injection-guard.ts"; const p=process.argv[1]; try { await promptInjectionGuard({tool:"read",args:{filePath:p}}, {args:{filePath:p}}); console.log("ALLOW") } catch { console.log("BLOCK") }' "$MISSING_FILE"
   [ "$status" -eq 0 ]
   [ "$py_decision" = "$output" ]
-  [ "$output" = "BLOCK" ]
+  [ "$output" = "ALLOW" ]
 }
 
 @test "Python y TypeScript bloquean un fichero legible con inyeccion real (el guard se ejercita)" {

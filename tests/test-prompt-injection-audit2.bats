@@ -93,11 +93,16 @@ _ts_decision() {
   [ "$(_ts_decision "$CLAUDE_PROJECT_DIR/docs/rules/domain/secreto.md")" = "BLOCK" ]
 }
 
-# Tren final: entre esta regla y la de la PR 1838 queda la más estricta (lo seleccionado y no legible bloquea).
-@test "P2: un fichero de contexto inexistente bloquea (fail-closed)" {
+# Decisión de la operadora (2026-12-22): lo que no existe no puede inyectar nada y no bloquea; lo que existe
+# y no se puede leer sí (casos de arriba y de abajo).
+@test "P2: un fichero de contexto inexistente no bloquea (python)" {
   run _read "$CLAUDE_PROJECT_DIR/docs/rules/domain/no-existe.md"
-  [ "$status" -eq 2 ]
-  [[ "$output" == *BLOCKED* ]]
+  [ "$status" -eq 0 ]
+}
+
+@test "P2: un fichero de contexto inexistente no bloquea (ts)" {
+  command -v bun >/dev/null 2>&1 || skip "bun no disponible"
+  [ "$(_ts_decision "$CLAUDE_PROJECT_DIR/docs/rules/domain/no-existe.md")" = "ALLOW" ]
 }
 
 ## r1 P1-1 — symlink de directorio intermedio hacia tests/

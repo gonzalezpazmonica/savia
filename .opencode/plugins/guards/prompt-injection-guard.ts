@@ -17,7 +17,7 @@
 //
 // tests/test-prompt-injection-parity.bats compara las decisiones con las del hook bash.
 
-import { statSync } from "node:fs";
+import { lstatSync, statSync } from "node:fs";
 import {
   extractToolName,
   extractFilePath,
@@ -44,6 +44,18 @@ function isNonRegular(p: string): boolean {
     return !statSync(p).isFile(); // existe y no es regular
   } catch {
     return false; // inexistente o ilegible: sigue el camino fail-closed
+  }
+}
+
+// Solo ENOENT/ENOTDIR: no hay contenido que inyectar (decisión de la operadora, 2026-12-22). Un enlace roto o
+// un error de permisos no cuentan como inexistente. Paridad: _no_existe en scripts/injection-scan.py.
+function missing(p: string): boolean {
+  try {
+    lstatSync(p);
+    return false;
+  } catch (e) {
+    const code = (e as { code?: string }).code;
+    return code === "ENOENT" || code === "ENOTDIR";
   }
 }
 
@@ -86,17 +98,17 @@ export async function promptInjectionGuard(input: ToolInput, output: ToolOutput)
     }
     const ws = workspaceDir();
     for (const p of paths) {
-      if (!shouldScanPath(p, ws)) continue;
+      if (missing(p) || !shouldScanPath(p, ws)) continue;
       if (isNonRegular(p)) continue; // directorio, /dev/null, FIFO: no es un fichero regular leído
-      let text: string | null;
+      let v: InjectionVerdict;
       try {
-        text = readTextFile(p);
+        const text = readTextFile(p);
+        // Existía al empezar: si desaparece por el camino, no se da por limpio.
+        v = text === null ? { ...UNREADABLE } : detectFile(p, text);
       } catch (e) {
         if (!(e instanceof UnreadableFile)) throw e;
-        text = null;
+        v = { ...UNREADABLE }; // existe y no se puede leer: no se da por limpio
       }
-      // Fichero que la política manda escanear y no existe o no se puede leer: no se da por limpio.
-      const v = text === null ? { ...UNREADABLE } : detectFile(p, text);
       if (v.blocked || v.warned) {
         verdict = v;
         source = p;

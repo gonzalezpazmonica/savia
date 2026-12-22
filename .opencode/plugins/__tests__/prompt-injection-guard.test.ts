@@ -79,10 +79,11 @@ async function conWorkspace(fn: (dir: string) => Promise<void>): Promise<void> {
   }
 }
 
-test("promptInjectionGuard: read de fichero de contexto inexistente bloquea y cita la ruta", async () => {
+// Decisión de la operadora (2026-12-22): lo que no existe no puede inyectar nada.
+test("promptInjectionGuard: read de fichero de contexto inexistente no bloquea", async () => {
   await conWorkspace(async (dir) => {
     const f = join(dir, "desaparecido.md");
-    await expect(promptInjectionGuard({ tool: "read", args: { filePath: f } } as any, {} as any)).rejects.toThrow(f);
+    await expect(promptInjectionGuard({ tool: "read", args: { filePath: f } } as any, {} as any)).resolves.toBeUndefined();
   });
 });
 

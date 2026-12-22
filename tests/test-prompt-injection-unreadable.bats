@@ -5,7 +5,8 @@
 # Safety: todo en un directorio temporal; sin red
 # Problem: auditoría Codex P2: scan_paths seguía si read_text_file devolvía None y acababa en ALLOW
 # Solution: fail-closed con el nombre del fichero; el port TS (prompt-injection-guard.ts) igual
-# Acceptance: inexistente e ilegible bloquean y citan el fichero; legible y limpio sigue en ALLOW
+# Acceptance: ilegible bloquea y cita el fichero; inexistente no bloquea (decisión de la operadora, 2026-12-22);
+#             un enlace roto bloquea; legible y limpio sigue en ALLOW
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
@@ -28,8 +29,14 @@ _bash_pre() {
     '{hook_event_name:"PreToolUse",tool_name:"Bash",cwd:$d,tool_input:{command:$c}}' | bash "$HOOK" 2>&1
 }
 
-@test "unreadable: fichero de contexto inexistente bloquea y cita la ruta" {
-  f="$CLAUDE_PROJECT_DIR/docs/rules/domain/desaparecido.md"
+@test "unreadable: fichero de contexto inexistente no bloquea" {
+  run _read "$CLAUDE_PROJECT_DIR/docs/rules/domain/desaparecido.md"
+  [ "$status" -eq 0 ]
+}
+
+@test "unreadable: un enlace roto en una ruta de contexto bloquea y cita la ruta" {
+  f="$CLAUDE_PROJECT_DIR/docs/rules/domain/roto.md"
+  ln -s "$TMPDIR_INJ/no-esta.md" "$f"
   run _read "$f"
   [ "$status" -eq 2 ]
   [[ "$output" == *"$f"* ]]
@@ -44,9 +51,9 @@ _bash_pre() {
   [[ "$output" == *"$f"* ]]
 }
 
-@test "unreadable: cat de un fichero de contexto inexistente bloquea" {
+@test "unreadable: cat de un fichero de contexto inexistente no bloquea" {
   run _bash_pre "cat $CLAUDE_PROJECT_DIR/docs/rules/domain/desaparecido.md"
-  [ "$status" -eq 2 ]
+  [ "$status" -eq 0 ]
 }
 
 @test "unreadable: un directorio no es un fichero leído (no bloquea)" {
