@@ -9,7 +9,8 @@ setup() {
     # so nothing is written in the real repo. Fake tools on PATH log their argv:
     # no real scanner (nor Docker) is ever started.
     REPO="$BATS_TEST_TMPDIR/repo"
-    mkdir -p "$REPO/scripts"
+    mkdir -p "$REPO/scripts/lib"
+    cp scripts/lib/uint.sh "$REPO/scripts/lib/"
     cp scripts/attack-surface-map.sh scripts/surface-map-authorize.sh "$REPO/scripts/"
     SCRIPT="$REPO/scripts/attack-surface-map.sh"
     AUTHORIZE="$REPO/scripts/surface-map-authorize.sh"

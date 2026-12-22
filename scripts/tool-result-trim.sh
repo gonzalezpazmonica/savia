@@ -8,6 +8,10 @@
 set -uo pipefail
 
 MAX_CHARS="${TOOL_RESULT_MAX_CHARS:-5000}"
+# shellcheck source=lib/uint.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/uint.sh" 2>/dev/null
+# En subshell: un tope inválido (o sin librería) no bloquea, vuelve al valor por defecto.
+(require_uint TOOL_RESULT_MAX_CHARS "$MAX_CHARS") || MAX_CHARS=5000
 
 # Read all stdin
 content=$(cat)

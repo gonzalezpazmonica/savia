@@ -33,6 +33,8 @@ unavailable() {
   exit 0
 }
 
+# shellcheck source=lib/uint.sh
+source "$HERE/lib/uint.sh" || unavailable "sin lib/uint.sh"
 # shellcheck source=lib/path-contain.sh
 source "$HERE/lib/path-contain.sh" || { echo "- _señales de manifiesto no disponibles: sin lib/path-contain.sh_"; exit 0; }
 tmproot="$(mktemp -d)" || unavailable "sin directorio temporal"
@@ -43,6 +45,7 @@ trap 'safe_rm_rf "$tmproot" "$tmp"; rmdir "$tmproot" 2>/dev/null' EXIT
 gh api "repos/$REPO/commits?since=$SINCE&per_page=100" > "$tmp/commits.json" 2>/dev/null \
   || unavailable "gh api commits falló"
 n=$(jq 'length' "$tmp/commits.json" 2>/dev/null) || unavailable "respuesta de commits ilegible"
+(require_uint commits "$n") || unavailable "respuesta de commits ilegible"
 
 if [[ "$n" -eq 0 ]]; then
   echo "- señales de manifiesto: sin commits en la ventana"

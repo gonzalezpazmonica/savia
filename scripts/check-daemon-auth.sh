@@ -13,9 +13,12 @@
 # Salida JSON estructurada en stdout y lineas human-readable en stderr.
 
 set -u
+# shellcheck source=lib/uint.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/uint.sh" || exit 2
 
 STATUS_DIR="${SAVIA_DAEMON_STATUS_DIR:-$HOME/.savia/outlook-inbox}"
 STALE_THRESHOLD_SECONDS="${SAVIA_STALE_THRESHOLD_SECONDS:-1800}"  # 30 min
+require_uint SAVIA_STALE_THRESHOLD_SECONDS "$STALE_THRESHOLD_SECONDS" 999999 2
 
 ACCOUNTS=("account1" "account2")
 

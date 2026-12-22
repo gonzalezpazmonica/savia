@@ -17,6 +17,8 @@
 # Salida: 0 limpio · 1 hallazgos · 2 error (fichero obligatorio ausente, uso).
 
 set -uo pipefail
+# shellcheck source=lib/uint.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/uint.sh" || exit 2
 
 # Fail-closed: sin una herramienta no se puede garantizar el control, y una ausencia no puede
 # leerse como «sin hallazgos» (antes, sin sed o grep, el clean-clone daba PASS).
@@ -185,10 +187,14 @@ n_start=$(grep -oF -- "$S" "$FILE" | wc -l); n_end=$(grep -oF -- "$E" "$FILE" | 
 l_start=$(grep -nxF -- "$S" "$FILE" | head -1 | cut -d: -f1)
 l_end=$(grep -nxF -- "$E" "$FILE" | head -1 | cut -d: -f1)
 n_start=${n_start//[[:space:]]/}; n_end=${n_end//[[:space:]]/}
-if [[ "$n_start" != 1 || "$n_end" != 1 || -z "$l_start" || -z "$l_end" || "$l_start" -ge "$l_end" ]]; then
+markers_error() {
   echo "ERROR: markers <!-- CRITICAL_FACTS_START --> / <!-- CRITICAL_FACTS_END --> not found in $FILE (need one of each on their own line, START before END)" >&2
   exit 1
-fi
+}
+[[ "$n_start" == 1 && "$n_end" == 1 && -n "$l_start" && -n "$l_end" ]] || markers_error
+require_uint l_start "$l_start" 999999 1
+require_uint l_end "$l_end" 999999 1
+[[ "$l_start" -lt "$l_end" ]] || markers_error
 
 # Extract content between markers (los marcadores son líneas completas)
 CONTENT=$(awk -v s="$S" -v e="$E" '$0 == s {flag=1; next} $0 == e {flag=0} flag' "$FILE") \

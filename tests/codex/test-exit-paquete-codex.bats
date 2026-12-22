@@ -15,6 +15,7 @@ setup() {
   cp "$BATS_TEST_DIRNAME/../../scripts/vaults-export-copy.py" "$ROOT/scripts/"
   cp "$BATS_TEST_DIRNAME/../../scripts/lib/path-contain.sh" "$ROOT/scripts/lib/"
   cp "$BATS_TEST_DIRNAME/../../scripts/lib/safe_rmtree.py" "$ROOT/scripts/lib/"
+  cp "$BATS_TEST_DIRNAME/../../scripts/lib/uint.sh" "$ROOT/scripts/lib/"
 }
 
 teardown() {

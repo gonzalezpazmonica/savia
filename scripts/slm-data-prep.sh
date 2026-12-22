@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
+# shellcheck source=lib/uint.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/uint.sh" || exit 2
 # slm-data-prep.sh — Prepare project data for SLM fine-tuning
 # SPEC: SE-027 SLM Training Pipeline
 #
@@ -183,7 +185,8 @@ cmd_format() {
   done
   [[ -z "$project" ]] && die "Usage: format --project NAME [--method sft|dpo]"
   [[ "$method" == "sft" || "$method" == "dpo" ]] || die "invalid --method '$method' (sft|dpo)"
-  [[ "$chunk_size" =~ ^[0-9]+$ && "$stride" =~ ^[0-9]+$ ]] || die "--chunk-size/--stride must be integers"
+  require_uint --chunk-size "$chunk_size"
+  require_uint --stride "$stride"
   (( chunk_size > 0 && stride < chunk_size )) || die "need chunk-size > 0 and stride < chunk-size"
 
   local odir; odir=$(_output_dir "$project")

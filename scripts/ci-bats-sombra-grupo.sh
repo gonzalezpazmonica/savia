@@ -15,6 +15,8 @@
 #     si alguna falló.
 # Marcas en el log: «SOMBRA-MODO», «SOMBRA-PLAN <g> <ruta>», «SOMBRA-PLAN-TOTAL <g> <n>» y «SOMBRA-SUITE <ruta>».
 set -uo pipefail
+# shellcheck source=lib/uint.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/uint.sh" || exit 2
 
 plan=0
 if [[ "${1-}" == "--plan" ]]; then plan=1; shift; set -- 0 "$@"; fi
@@ -22,7 +24,8 @@ idx="${1:?uso: ci-bats-sombra-grupo.sh <indice> <num_grupos> <seleccion> | --pla
 n="${2:?falta num_grupos}"
 sel="${3-}"
 
-[[ "$idx" =~ ^[0-9]+$ && "$n" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: indice y num_grupos deben ser enteros" >&2; exit 2; }
+require_uint indice "$idx"
+require_uint num_grupos "$n"
 (( idx < n )) || { echo "ERROR: indice $idx fuera de rango (< $n)" >&2; exit 2; }
 [[ -n "${sel// /}" ]] || { echo "ERROR: selección vacía; el job original tampoco ejecutaría nada" >&2; exit 2; }
 

@@ -11,7 +11,8 @@ teardown() { rm -rf "$T"; }
 
 # ── vaults-export: fail-closed ───────────────────────────────────────────────
 mk_vault_tree() {
-  mkdir -p "$T/r/scripts" "$T/r/config" "$T/r/v"
+  mkdir -p "$T/r/scripts/lib" "$T/r/config" "$T/r/v"
+  cp "$REPO/scripts/lib/uint.sh" "$T/r/scripts/lib/"
   cp "$REPO/scripts/vaults-export.sh" "$T/r/scripts/"
   cp "$REPO/scripts/vaults-export-copy.py" "$T/r/scripts/"
   printf 'vaults:\n  v1:\n    path: v\n    max_confidentiality: N2\n' > "$T/r/config/vaults.yaml"

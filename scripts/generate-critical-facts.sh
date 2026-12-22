@@ -8,6 +8,8 @@
 # gitignored profile. Same output on any machine (determinism, AC4).
 
 set -uo pipefail
+# shellcheck source=lib/uint.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/uint.sh" || exit 2
 
 # --check: exit 1 if the file is stale; never writes.
 CHECK=false
@@ -38,10 +40,14 @@ line_of() { grep -nxF -- "$1" "$FILE" | cut -d: -f1; }
 n_start=$(count_of "$START_RE") || { echo "ERROR: no se pudo leer $FILE" >&2; exit 2; }
 n_end=$(count_of "$END_RE") || { echo "ERROR: no se pudo leer $FILE" >&2; exit 2; }
 l_start=$(line_of "$START_RE" | head -1); l_end=$(line_of "$END_RE" | head -1)
-if [[ "$n_start" != 1 || "$n_end" != 1 || -z "$l_start" || -z "$l_end" || "$l_start" -ge "$l_end" ]]; then
+markers_error() {
   echo "ERROR: $FILE necesita exactamente un $START_RE y un $END_RE, cada uno en su línea y START antes de END" >&2
   exit 2
-fi
+}
+[[ "$n_start" == 1 && "$n_end" == 1 && -n "$l_start" && -n "$l_end" ]] || markers_error
+require_uint l_start "$l_start"
+require_uint l_end "$l_end"
+[[ "$l_start" -lt "$l_end" ]] || markers_error
 
 # Los temporales viven junto al destino: el reemplazo final es un mv atómico en el mismo
 # sistema de ficheros y, si el directorio no es escribible, falla aquí y no al anunciar éxito.

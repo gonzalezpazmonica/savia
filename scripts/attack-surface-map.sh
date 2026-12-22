@@ -6,6 +6,8 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=lib/uint.sh
+source "${SCRIPT_DIR}/lib/uint.sh" || exit 2
 OUTPUT_DIR="${REPO_ROOT}/output/security"
 DATE_STAMP=$(date +%Y%m%d)
 
@@ -104,6 +106,7 @@ check_authorization() {
 # alguna requerida falla o falta (auditoría Codex bc04e00, P1).
 # $1 = nombre, $2 = rc; imprime Done/FAILED.
 report_rc() {
+  require_uint rc "$2"
   [[ "$2" -eq 0 ]] && echo "[$1] Done ($3)" || echo "[$1] FAILED (rc=$2)"
 }
 

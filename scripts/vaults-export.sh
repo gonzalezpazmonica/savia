@@ -7,6 +7,8 @@ set -euo pipefail
 # cualquier ancestro enlazado; canonicalizar aquí ocultaría el enlace.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG_FILE="$ROOT/config/vaults.yaml"
+# shellcheck source=lib/uint.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/uint.sh" || exit 2
 VAULT_NAME=""
 OUTPUT_DIR=""
 MAX_LEVEL="N2"
@@ -60,6 +62,7 @@ if [[ "$MAX_RANK" -eq 99 ]]; then
   exit 2
 fi
 CFG_RANK=$(level_rank "${CONFIGURED_LEVEL:-N2}")
+require_uint CFG_RANK "$CFG_RANK" 99 2
 if [[ "$CFG_RANK" -eq 99 ]]; then
   echo "ERROR: max_confidentiality configurado no válido: ${CONFIGURED_LEVEL}" >&2
   exit 1
