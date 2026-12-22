@@ -98,7 +98,7 @@ class MiniHTTPServer:
                     length = int(ln[15:])
                 except ValueError:
                     return False
-        return len(data) - end - 4 >= length
+        return 0 <= length <= len(data) - end - 4  # negative never completes
 
     def _reply(self, cl, data):
         try:
