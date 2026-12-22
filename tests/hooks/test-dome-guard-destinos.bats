@@ -111,3 +111,8 @@ expect() {
   expect pass 'git clone "$u" src/r' 'git clone --branch "$b" http://x/r src/r' 'git worktree add src/w "$b"' \
     'git worktree add -b "$n" src/w' 'git bundle create src/a.bundle "$rev"' 'git init -q'
 }
+
+@test "HOME is resolved only in write destinations: naming it as an argument still passes" {
+  expect pass 'echo $HOME' 'echo ~' 'echo "$HOME" > src/a' 'git -C ~ status' 'sort "$HOME/x" -o src/a'
+  expect ask 'sort --output="$HOME/notas/a" src/a' 'dd if=src/a of="$HOME/notas/a"' 'sort -o"$HOME/notas/a" src/a'
+}
