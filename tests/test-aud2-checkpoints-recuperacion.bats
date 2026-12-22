@@ -77,6 +77,7 @@ teardown() { cd /; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"; }
 @test "config-snapshot: restore legítimo sigue funcionando" {
   export SAVIA_CONFIG_SNAPSHOT_DIR="$T/snaps"
   mkdir -p "$T/ws/.claude"; echo '{"v":1}' > "$T/ws/.claude/settings.json"
+  export CLAUDE_PROJECT_DIR="$T/ws"
   id=$(bash "$REPO_ROOT/scripts/config-snapshot.sh" snapshot "$T/ws/.claude/settings.json")
   echo '{"v":2}' > "$T/ws/.claude/settings.json"
   run bash "$REPO_ROOT/scripts/config-snapshot.sh" restore "$id" --confirm
@@ -222,6 +223,45 @@ mkrepo() {
   [ ! -e "$T/absent" ]
   [ ! -L "$SAVIA_CHECKPOINT_FILE" ]
   [ -f "$SAVIA_CHECKPOINT_FILE" ]
+}
+
+# Codex #1828 P1: sin un registro legible no se adivina qué checkpoint restaurar.
+two_checkpoints() {
+  mkrepo
+  echo uno > a; bash "$CP" save uno >/dev/null
+  echo dos > b; bash "$CP" save dos >/dev/null
+}
+assert_nothing_restored() {
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"restore-checkpoint.sh list"* ]]
+  [ "$(cat a)" = 1 ]
+  [ "$(cat b)" = 1 ]
+  [ "$(bash "$CP" list | grep -c SAVIA-CHECKPOINT)" -eq 2 ]
+}
+
+@test "restore-checkpoint: registro ausente falla sin restaurar" {
+  two_checkpoints
+  mv "$SAVIA_CHECKPOINT_FILE" "$T/apartado"
+  run bash "$CP" restore
+  assert_nothing_restored
+}
+
+@test "restore-checkpoint: registro malformado falla sin restaurar ni borrarlo" {
+  two_checkpoints
+  echo '{' > "$SAVIA_CHECKPOINT_FILE"
+  run bash "$CP" restore
+  assert_nothing_restored
+  [ "$(cat "$SAVIA_CHECKPOINT_FILE")" = '{' ]
+}
+
+@test "restore-checkpoint: registro sin stash_sha válido falla sin restaurar ni borrarlo" {
+  two_checkpoints
+  for json in '{"description":"dos"}' '{"stash_sha":""}' '{"stash_sha":"HEAD"}' '{"stash_sha":7}' '[]'; do
+    echo "$json" > "$SAVIA_CHECKPOINT_FILE"
+    run bash "$CP" restore
+    assert_nothing_restored
+    [ "$(cat "$SAVIA_CHECKPOINT_FILE")" = "$json" ]
+  done
 }
 
 # ── spill-save.sh: carrera symlink entre comprobación y apertura ─────────────
