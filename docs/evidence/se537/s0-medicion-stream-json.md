@@ -166,7 +166,7 @@ Salida recortada:
 ## 8. Qué queda por medir en el Mac
 
 1. Que `claude --help` del Mac tenga los mismos flags (`--permission-prompt-tool`, `--permission-prompts`, `--include-partial-messages`, `--replay-user-messages`) y la misma versión de Claude Code.
-2. La cuenta: En algunos equipos solo vale la cuenta de Claude que fija la organización. Repetir 1–5 con ella; puede que `-p` esté bloqueado o el modelo limitado.
+2. La cuenta. En algunos equipos solo vale la cuenta de Claude que fija la organización. Repetir 1–5 con ella; puede que `-p` esté bloqueado o el modelo limitado.
 3. Latencia real (primer texto parcial y fin de turno) con el directorio de Savia, con hooks y contexto completos, y con el modelo que decida la persona.
 4. `unshare` no existe en macOS: la prueba sin red debe hacerse de otra forma (cortar el wifi o `pfctl`). Medir ahí el tiempo hasta el primer `api_retry` y hasta el error final, y la caída de red a mitad de sesión.
 5. Si `manual` + `stdio` se comporta igual (campos de `can_use_tool`; que no se cuelga si Sonora responde en menos de 100 ms).
