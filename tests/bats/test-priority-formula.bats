@@ -63,7 +63,7 @@ Body.
 EOF
   original_content=$(cat "$spec_dir/TEST-001.md")
 
-  run python3 "$BACKFILL_PY" --dry-run --dir "$spec_dir"
+  PRIORITY_REPO_ROOT="$TMPDIR_PF" run python3 "$BACKFILL_PY" --dry-run --dir "$spec_dir"
   [[ "$status" -eq 0 ]]
 
   new_content=$(cat "$spec_dir/TEST-001.md")

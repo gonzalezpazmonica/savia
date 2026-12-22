@@ -96,6 +96,10 @@ inline_prompt() {
     echo "ERROR: agent not found: $agent_file" >&2
     return 2
   fi
+  if [[ -L "$agent_file" ]]; then
+    echo "ERROR: symlink rejected: $agent_file" >&2
+    return 2
+  fi
   awk '
     /^---$/ { c++; next }
     c >= 2  { print }

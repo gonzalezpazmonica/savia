@@ -18,7 +18,7 @@ sign_approval() {
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   SCRIPT="$REPO_ROOT/scripts/spec-lifecycle.sh"
-  TMPDIR_SL="$(mktemp -d)"
+  TMPDIR_SL="$(mktemp -d "$BATS_TEST_TMPDIR/sl.XXXXXX")"
 
   # Isolate writes: override PROPUESTAS_DIR and LOG.md so tests don't
   # touch the real docs/propuestas/LOG.md.
@@ -35,7 +35,7 @@ priority: P2
 # Test spec body
 EOF
   export TMPDIR_SL
-  KEYDIR="$(mktemp -d)"
+  KEYDIR="$(mktemp -d "$BATS_TEST_TMPDIR/key.XXXXXX")"
   ssh-keygen -q -t ed25519 -N "" -f "$KEYDIR/k" >/dev/null
   printf 'operadora namespaces="savia-spec-approval" %s\n' "$(cut -d' ' -f1,2 "$KEYDIR/k.pub")" > "$KEYDIR/signers"
   # Copia del script en un repo temporal cuyo origin/main contiene los firmantes de prueba.
@@ -311,10 +311,10 @@ EOF
 
 @test "SE-500: LOG_FILE_OVERRIDE alone also isolates LOG.d fragments" {
   unset PROPUESTAS_DIR_OVERRIDE
-  iso="$TMPDIR_SL/iso"; mkdir -p "$iso"
-  printf -- '---\nspec_id: SE-9101\nstatus: PROPOSED\n---\n' > "$TMPDIR_SL/SE-9101.md"
+  iso="$TMPDIR_SL/iso"; mkdir -p "$iso" "$FAKE/docs/propuestas"
+  printf -- '---\nspec_id: SE-9101\nstatus: PROPOSED\n---\n' > "$FAKE/docs/propuestas/SE-9101.md"
   real_before=$(ls -A "$REPO_ROOT/docs/propuestas/LOG.d" | sha256sum)
-  LOG_FILE_OVERRIDE="$iso/LOG.md" run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-9101.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SE-9101.md")" --no-timeline
+  LOG_FILE_OVERRIDE="$iso/LOG.md" run bash "$SCRIPT" --spec "$FAKE/docs/propuestas/SE-9101.md" --status APPROVED --approval-signature "$(sign_approval "$FAKE/docs/propuestas/SE-9101.md")" --no-timeline
   [ "$status" -eq 0 ]
   [ -f "$iso/LOG.d/SE-9101-APPROVED.md" ]
   [ "$(ls -A "$REPO_ROOT/docs/propuestas/LOG.d" | sha256sum)" = "$real_before" ]
@@ -432,4 +432,50 @@ EOF
   [[ "$output" == *"YAML"* ]]
   cmp "$TMPDIR_SL/SE-BADYAML.md" "$TMPDIR_SL/SE-BADYAML.orig"
   [ ! -e "$TMPDIR_SL/LOG.d/SE-9014-APPROVED.md" ]
+}
+
+# ── Confinamiento: symlink en directorio intermedio (Codex P1) ─────────────
+@test "rechaza spec cuyo directorio intermedio es symlink hacia fuera de propuestas" {
+  ext="$KEYDIR/ext"; mkdir -p "$ext"
+  cp "$TMPDIR_SL/SE-TEST.md" "$ext/SE-TEST.md"
+  ln -s "$ext" "$TMPDIR_SL/linkdir"
+  before="$(sha256sum "$ext/SE-TEST.md")"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/linkdir/SE-TEST.md" --status REJECTED
+  after="$(sha256sum "$ext/SE-TEST.md")"
+  [ "$status" -ne 0 ]
+  [ "$before" = "$after" ]
+}
+
+@test "acepta symlink de directorio que resuelve dentro de propuestas" {
+  mkdir "$TMPDIR_SL/real"
+  cp "$TMPDIR_SL/SE-TEST.md" "$TMPDIR_SL/real/SE-TEST.md"
+  ln -s "$TMPDIR_SL/real" "$TMPDIR_SL/inlink"
+  run bash "$SCRIPT" --spec "$TMPDIR_SL/inlink/SE-TEST.md" --status REJECTED
+  [ "$status" -eq 0 ]
+}
+
+# ── Revisión r1: P1 specs de docs/specs/ (carpeta hermana de propuestas) ─────
+@test "r1 P1: acepta spec en la carpeta hermana specs/ de propuestas" {
+  PROOT="$KEYDIR/fx/docs"; mkdir -p "$PROOT/propuestas" "$PROOT/specs"
+  printf -- '---\nspec_id: SE-9020\ntitle: "hermana"\nstatus: PROPOSED\n---\n' > "$PROOT/specs/SE-9020-x.spec.md"
+  run env PROPUESTAS_DIR_OVERRIDE="$PROOT/propuestas" bash "$SCRIPT" --spec "$PROOT/specs/SE-9020-x.spec.md" --status DEFERRED --no-timeline
+  [ "$status" -eq 0 ]
+  grep -q '^status: DEFERRED' "$PROOT/specs/SE-9020-x.spec.md"
+}
+
+@test "r1 P1: sigue rechazando una spec fuera de propuestas y de specs/" {
+  PROOT="$KEYDIR/fx/docs"; mkdir -p "$PROOT/propuestas" "$PROOT/otra"
+  printf -- '---\nspec_id: SE-9021\ntitle: "fuera"\nstatus: PROPOSED\n---\n' > "$PROOT/otra/SE-9021.md"
+  run env PROPUESTAS_DIR_OVERRIDE="$PROOT/propuestas" bash "$SCRIPT" --spec "$PROOT/otra/SE-9021.md" --status DEFERRED --no-timeline
+  [ "$status" -ne 0 ]
+  grep -q '^status: PROPOSED' "$PROOT/otra/SE-9021.md"
+}
+
+# ── Revisión r1: P2 el directorio temporal de verify_approval no se filtra ──
+@test "r1 P2: un APPROVED con firma falsa no deja directorios temporales" {
+  mkdir -p "$KEYDIR/tmpiso"
+  echo basura > "$KEYDIR/falsa.sig"
+  run env TMPDIR="$KEYDIR/tmpiso" bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approval-signature "$KEYDIR/falsa.sig" --no-timeline
+  [ "$status" -eq 1 ]
+  [ -z "$(ls -A "$KEYDIR/tmpiso")" ]
 }

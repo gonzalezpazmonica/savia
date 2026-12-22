@@ -21,6 +21,7 @@
       "expected": "solo el cuerpo del prompt, sin claves de frontmatter",
       "aggregate": {
         "script": "scripts/savia-orchestrator-helper.sh",
+        "in_dir": true,
         "cwd": "{dir}",
         "relocate": true,
         "args": [
@@ -53,6 +54,7 @@
       "expected": "fan-out",
       "aggregate": {
         "script": "scripts/savia-orchestrator-helper.sh",
+        "in_dir": true,
         "cwd": "{dir}",
         "relocate": true,
         "args": [

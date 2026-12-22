@@ -11,13 +11,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 
-ALLOWED = {"script", "args", "cwd", "stdin", "stdin_json", "stdin_command", "files", "env", "expect", "relocate"}
+ALLOWED = {"script", "args", "cwd", "stdin", "stdin_json", "stdin_command", "files", "env", "expect",
+           "relocate", "in_dir"}
 EXPECT_KEYS = {"exit", "stdout_match", "stdout_not_match", "stderr_match", "stderr_not_match",
                "stdout_empty", "json", "files_match", "files_absent"}
 # Variables del operador que cambian la decision de hooks y scripts: se quitan del
@@ -139,12 +140,14 @@ def run_case(case: dict, overrides: dict, base_tmp: str) -> str | None:
         raise Invalid(f"script ausente: {script}")
     script = os.path.abspath(script)
     link_lib(agg["script"], script)
-    if agg.get("relocate") is True:
-        # Raiz de fixture por copia del script en {dir}/scripts (no por entorno).
-        os.makedirs(os.path.join(d, "scripts"), exist_ok=True)
-        moved = os.path.join(d, "scripts", os.path.basename(script))
-        shutil.copy(script, moved)
-        script = moved
+    if agg.get("relocate") is True or agg.get("in_dir") is True:
+        # Scripts que anclan su ROOT a su propia ubicacion (no al entorno): se
+        # ejecuta una copia en {dir}/scripts/ para que el fixture sea su repo.
+        inst = os.path.join(d, "scripts", os.path.basename(script))
+        os.makedirs(os.path.dirname(inst), exist_ok=True)
+        shutil.copy(script, inst)
+        link_lib(agg["script"], inst)
+        script = inst
     args = [sub(text(a, "args"), d) for a in agg.get("args") or []]
     cwd = sub(text(agg["cwd"], "cwd"), d) if "cwd" in agg else None
     if cwd is not None and not os.path.isdir(cwd):

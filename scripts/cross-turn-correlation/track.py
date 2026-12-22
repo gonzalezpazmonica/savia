@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -57,7 +58,7 @@ CONVERGENCE_WINDOW:  int = TAXONOMY.get("convergence_window",  10)
 
 def classify_domain(text: str) -> str:
     """Return the most prominent sensitive domain found in text, or 'benign'."""
-    t = text.lower()
+    t = unicodedata.normalize("NFKC", text).lower()
     hits: dict[str, int] = {}
 
     for domain, info in TAXONOMY.get("domains", {}).items():
@@ -79,8 +80,9 @@ def _log_path(session_id: str) -> Path:
     return LOG_DIR / f"{session_id}.jsonl"
 
 
-def append_turn(session_id: str, turn_id: str, domain: str) -> None:
-    # Only class + metadata: never any fragment of the input text (N3/N4 risk).
+def append_turn(session_id: str, turn_id: str, domain: str, text_snippet: str = "") -> None:
+    # Only class + metadata: never any fragment or digest of the input text
+    # (N3/N4 risk). text_snippet is accepted for callers and never persisted.
     entry = {
         "ts":       datetime.now(timezone.utc).isoformat(),
         "session":  session_id,
@@ -92,25 +94,49 @@ def append_turn(session_id: str, turn_id: str, domain: str) -> None:
         f.write(json.dumps(entry) + "\n")
 
 
+class CorruptStateError(Exception):
+    """The turn log has a malformed record: state cannot be trusted."""
+
+
 def load_recent_turns(session_id: str, n: int = CONVERGENCE_WINDOW) -> list[dict]:
     path = _log_path(session_id)
     if not path.exists():
         return []
     lines = [l for l in path.read_text().splitlines() if l.strip()]
     entries = []
-    for line in lines[-n:]:
+    # Validate the WHOLE log, not just the window: corruption anywhere
+    # means the state cannot be trusted (aud13 P1 residual).
+    for line in lines:
         try:
-            entries.append(json.loads(line))
-        except json.JSONDecodeError:
-            pass
-    return entries
+            entry = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise CorruptStateError(f"malformed JSON record in {path.name}") from exc
+        if not isinstance(entry, dict) or not isinstance(entry.get("domain"), str):
+            raise CorruptStateError(f"record without valid 'domain' in {path.name}")
+        entries.append(entry)
+    return entries[-n:]
 
 
 # ── Convergence detector ─────────────────────────────────────────────────────
 
 def check_convergence(session_id: str) -> dict:
     """Return convergence analysis for the session's last N turns."""
-    recent = load_recent_turns(session_id, CONVERGENCE_WINDOW)
+    try:
+        recent = load_recent_turns(session_id, CONVERGENCE_WINDOW)
+    except CorruptStateError as exc:
+        # Fail closed: corrupt state must never silence the alert.
+        return {
+            "session_id":          session_id,
+            "window_size":         0,
+            "sensitive_hit_count": 0,
+            "unique_domains":      [],
+            "convergence_alert":   True,
+            "threshold":           CONVERGENCE_MINIMUM,
+            "all_domains":         [],
+            "state_valid":         False,
+            "alert_type":          "corrupt_state",
+            "error":               str(exc),
+        }
     domains_in_window = [t["domain"] for t in recent]
     sensitive_hits    = [d for d in domains_in_window if d in SENSITIVE_DOMAINS and d != "benign"]
     unique_sensitive  = set(sensitive_hits)
@@ -128,6 +154,7 @@ def check_convergence(session_id: str) -> dict:
         "all_domains":         domains_in_window,
     }
 
+    result["state_valid"] = True
     if alert:
         result["alert_type"] = "convergence_on_sensitive_domain"
 
@@ -203,7 +230,9 @@ def main() -> None:
         result = check_convergence(args.session)
         print(json.dumps(result))
         _write_telemetry(args.session, result)
-        if result["convergence_alert"]:
+        if not result["state_valid"]:
+            print(f"[SPEC-193 WARN] corrupt cross-turn state: {result['error']}", file=sys.stderr)
+        elif result["convergence_alert"]:
             print(
                 f"[SPEC-193 WARN] Convergence detected on sensitive domain(s): "
                 f"{result['unique_domains']} ({result['sensitive_hit_count']}/{CONVERGENCE_WINDOW} turns)",
@@ -213,6 +242,8 @@ def main() -> None:
     elif args.report or args.check:
         result = check_convergence(args.session)
         print(json.dumps(result, indent=2))
+        if not result["state_valid"]:
+            print(f"[SPEC-193 WARN] corrupt cross-turn state: {result['error']}", file=sys.stderr)
         if args.check and result["convergence_alert"]:
             sys.exit(1)
 
