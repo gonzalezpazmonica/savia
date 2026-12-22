@@ -109,10 +109,14 @@ fail_closed_ok() {
   ' "$1"
 }
 
+# stderr a /dev/null (literal o entrecomillado) o cerrado.
+HOOK04_STDERR='2>[[:space:]]*["'\'']?/dev/null["'\'']?|2>&[[:space:]]*-'
+
 # HOOK-04: ¿la línea $2 (nº $3) del fichero $1 termina en un fallo cerrado?
 hook04_closed() {
   local code='([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])'
-  local head='2>/dev/null[[:space:]]*\|\|[[:space:]]*' tail='[[:space:]]*(#.*)?$'
+  # Las mismas formas de silenciar stderr que filtra audit_hook (HOOK04_STDERR).
+  local head="(${HOOK04_STDERR})[[:space:]]*\|\|[[:space:]]*" tail='[[:space:]]*(#.*)?$'
   local re_exit="${head}exit[[:space:]]+${code}${tail}"
   local re_group="${head}\{([^}]*);[[:space:]]*exit[[:space:]]+${code}[[:space:]]*;?[[:space:]]*\}${tail}"
   local re_func="${head}fail_closed([[:space:]][^|;&]*)?${tail}"
@@ -123,7 +127,7 @@ hook04_closed() {
   [[ "${2#*"${BASH_REMATCH[0]}"}" =~ $quiet ]] && return 1
   [[ "$2" =~ $re_exit ]] && return 0
   if [[ "$2" =~ $re_group ]]; then
-    [[ ! "${BASH_REMATCH[1]}" =~ (^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$) ]]
+    [[ ! "${BASH_REMATCH[2]}" =~(^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$) ]]
     return
   fi
   [[ "$2" =~ $re_func ]] && fail_closed_ok "$1" "$3"
@@ -179,7 +183,7 @@ audit_hook() {
       add_finding "HOOK-04" "MEDIUM" "$rel" "$lineno" "Silent error suppression on risky op"
       found=$((found + 1))
       [[ $found -ge 3 ]] && break
-    done < <(grep -nE '(curl|wget|eval|source).*2>/dev/null[[:space:]]*(\|\||;)' "$f" 2>/dev/null)
+    done < <(grep -nE "(curl|wget|eval|source).*(${HOOK04_STDERR})[[:space:]]*(\|\||;)" "$f" 2>/dev/null)
   fi
 
   # HOOK-05: reverse shell pattern /dev/tcp
