@@ -65,13 +65,52 @@ teardown() { cd /; chmod -R u+w "$T" 2>/dev/null; rm -rf "$T"; }
 }
 
 @test "config-snapshot: restore no anuncia éxito si la copia falla" {
+  [ "$(id -u)" -ne 0 ] || skip "root escribe sobre ficheros de solo lectura"
   export SAVIA_CONFIG_SNAPSHOT_DIR="$T/snaps"
-  mkdir -p "$T/ws"; echo '{"v":1}' > "$T/ws/settings.json"
-  id=$(bash "$REPO_ROOT/scripts/config-snapshot.sh" snapshot "$T/ws/settings.json")
-  echo '{"v":2}' > "$T/ws/settings.json"; chmod 444 "$T/ws/settings.json"
+  mkdir -p "$T/ws/.claude"; echo '{"v":1}' > "$T/ws/.claude/settings.json"
+  export CLAUDE_PROJECT_DIR="$T/ws"
+  id=$(bash "$REPO_ROOT/scripts/config-snapshot.sh" snapshot "$T/ws/.claude/settings.json")
+  echo '{"v":2}' > "$T/ws/.claude/settings.json"; chmod 444 "$T/ws/.claude/settings.json"
   run bash "$REPO_ROOT/scripts/config-snapshot.sh" restore "$id" --confirm
   [ "$status" -ne 0 ]
   [[ "$output" != *"Restaurado"* ]]
+  [[ "$output" == *"solo lectura"* ]]
+  [ "$(cat "$T/ws/.claude/settings.json")" = '{"v":2}' ]
+}
+
+@test "config-snapshot: restore no anuncia éxito si lo escrito no coincide con la copia" {
+  export SAVIA_CONFIG_SNAPSHOT_DIR="$T/snaps"
+  mkdir -p "$T/ws/.claude" "$T/bin"; echo '{"v":1}' > "$T/ws/.claude/settings.json"
+  export CLAUDE_PROJECT_DIR="$T/ws"
+  id=$(bash "$REPO_ROOT/scripts/config-snapshot.sh" snapshot "$T/ws/.claude/settings.json")
+  echo '{"v":2}' > "$T/ws/.claude/settings.json"
+  real_cp=$(command -v cp)
+  cat > "$T/bin/cp" <<EOS
+#!/bin/sh
+for last in "\$@"; do :; done
+case "\$last" in *.savia-restore.*) echo truncado > "\$last"; exit 0 ;; esac
+exec "$real_cp" "\$@"
+EOS
+  chmod +x "$T/bin/cp"
+  PATH="$T/bin:$PATH" run bash "$REPO_ROOT/scripts/config-snapshot.sh" restore "$id" --confirm
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Restaurado"* ]]
+  [[ "$output" == *"no coincide"* ]]
+}
+
+@test "config-snapshot: restore de la copia más antigua con la retención llena no la borra" {
+  export SAVIA_CONFIG_SNAPSHOT_DIR="$T/snaps" SAVIA_CONFIG_SNAPSHOT_KEEP=2
+  mkdir -p "$T/ws/.claude"; echo '{"v":1}' > "$T/ws/.claude/settings.json"
+  export CLAUDE_PROJECT_DIR="$T/ws"
+  id=$(bash "$REPO_ROOT/scripts/config-snapshot.sh" snapshot "$T/ws/.claude/settings.json")
+  echo '{"v":2}' > "$T/ws/.claude/settings.json"
+  bash "$REPO_ROOT/scripts/config-snapshot.sh" snapshot "$T/ws/.claude/settings.json" >/dev/null
+  echo '{"v":3}' > "$T/ws/.claude/settings.json"
+  run bash "$REPO_ROOT/scripts/config-snapshot.sh" restore "$id" --confirm
+  [ "$status" -eq 0 ]
+  [ "$(cat "$T/ws/.claude/settings.json")" = '{"v":1}' ]
+  [ "$(cat "$SAVIA_CONFIG_SNAPSHOT_DIR/$id")" = '{"v":1}' ]
+  [ -f "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path" ]
 }
 
 @test "config-snapshot: restore legítimo sigue funcionando" {
@@ -270,6 +309,37 @@ mkrepo() {
   [ ! -e "$T/absent" ]
   [ ! -L "$SAVIA_CHECKPOINT_FILE" ]
   [ -f "$SAVIA_CHECKPOINT_FILE" ]
+}
+
+# El asunto del stash recorta espacios finales y une las líneas: la descripción
+# tal cual no sirve para comprobar que se guardó.
+assert_saved() {
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Checkpoint saved"* ]]
+  [ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["stash_sha"])' "$SAVIA_CHECKPOINT_FILE")" = "$(git rev-parse refs/stash)" ]
+}
+
+@test "restore-checkpoint: save con espacio final en la descripción registra el stash creado" {
+  mkrepo
+  echo cp > a
+  run bash "$CP" save "desc "
+  assert_saved
+}
+
+@test "restore-checkpoint: save con descripción de varias líneas registra el stash creado" {
+  mkrepo
+  echo cp > a
+  run bash "$CP" save $'primera\nsegunda'
+  assert_saved
+  run bash "$CP" restore
+  [ "$(cat a)" = cp ]
+}
+
+@test "restore-checkpoint: save con salto de línea final registra el stash creado" {
+  mkrepo
+  echo cp > a
+  run bash "$CP" save $'desc\n'
+  assert_saved
 }
 
 # Codex #1828 P1: sin un registro legible no se adivina qué checkpoint restaurar.

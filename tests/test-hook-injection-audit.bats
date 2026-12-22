@@ -237,6 +237,23 @@ fc_hook() { hook04_dir "$1" "$2"$'\n'"$FC_CALL"; }
   done
 }
 
+@test "HOOK-04 marca un silencio anterior con destino entrecomillado o stderr cerrado" {
+  local i=0 line
+  for line in \
+    'source a 2>"/dev/null" || true; source b 2>/dev/null || exit 2' \
+    "source a 2>'/dev/null' || true; source b 2>/dev/null || exit 2" \
+    'source a 2>&- || true; source b 2>/dev/null || exit 2' \
+    'source a 2>& - || true; source b 2>/dev/null || exit 2' \
+    'source a &>"/dev/null" || true; source b 2>/dev/null || exit 2' \
+    'source a >"/dev/null" 2>&1 || true; source b 2>/dev/null || exit 2' \
+    'source a >&"/dev/null" || true; source b 2>/dev/null || exit 2'; do
+    i=$((i + 1))
+    run bash "$SCRIPT" --hook-dir "$(hook04_dir "h04q$i" "$line")" --json
+    [ "$status" -eq 1 ] || { echo "aceptada: $line"; return 1; }
+    [[ "$output" == *"HOOK-04"* ]]
+  done
+}
+
 @test "HOOK-04 marca fail_closed con exec en el cuerpo o anulada con unset" {
   local i=0 def
   for def in \
