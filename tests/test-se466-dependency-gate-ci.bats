@@ -200,6 +200,7 @@ for e in ajenas:
             g.load_baseline(p, today=date(2026, 12, 5), root=sys.argv[4])
         except g.AuditError as exc_:
             malos.append(e["id"])
+            print(exc_)
 ajenos = sorted(ajenos + malos)
 print(len(ids), len(lista), "ajenos:", ajenos[:5])
 sys.exit(1 if len(ids) != 143 or ajenos or len(lista) != len(base) or not lista else 0)' \
@@ -245,24 +246,32 @@ json.dump(d, open(dst, "w"))' "${1:-}" "${2:-}" "$ROOT/docs/security/osv-baselin
   mutar_ajena lockfiles '"x"'
   run foto_base "$BATS_TEST_TMPDIR/mut.json"
   [ "$status" -ne 0 ]
+  [[ "$output" == *"«lockfiles» debe ser una lista"* ]]
 }
 
 @test "P1-1 mutación: una excepción ajena con caduca mal formada (\"x\") no pasa la foto" {
   mutar_ajena caduca '"x"'
   run foto_base "$BATS_TEST_TMPDIR/mut.json"
   [ "$status" -ne 0 ]
+  [[ "$output" == *"«caduca» debe ser AAAA-MM-DD"* ]]
 }
 
 @test "P1-1 mutación: una excepción ajena sin lockfiles (global) no pasa la foto" {
   mutar_ajena lockfiles -
   run foto_base "$BATS_TEST_TMPDIR/mut.json"
   [ "$status" -ne 0 ]
+  # Rechazada por el filtro de alcance y caducidad; el validador no tiene nada que objetar.
+  [[ "$output" == *"ajenos: ['GHSA-aaaa-bbbb-cccc']"* ]]
+  [[ "$output" != *"excepción GHSA-aaaa-bbbb-cccc"* ]]
 }
 
 @test "P1-1 mutación: una excepción ajena sin caduca no pasa la foto" {
   mutar_ajena caduca -
   run foto_base "$BATS_TEST_TMPDIR/mut.json"
   [ "$status" -ne 0 ]
+  # Rechazada por el filtro de alcance y caducidad; el validador no tiene nada que objetar.
+  [[ "$output" == *"ajenos: ['GHSA-aaaa-bbbb-cccc']"* ]]
+  [[ "$output" != *"excepción GHSA-aaaa-bbbb-cccc"* ]]
 }
 
 @test "P1-1: la línea base versionada pasa la validación estricta del gate" {
