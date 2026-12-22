@@ -145,6 +145,45 @@ class SeguridadRegeneradores(unittest.TestCase):
         self.assertIn('| sucio | invalid | invalid | invalid |  |', result.stdout)
         self.assertIn('| ultimo | mid | L1 |', result.stdout)
 
+    def _generar(self, *args, **extra):
+        env = dict(os.environ, PROJECT_ROOT=str(self.repo), SAVIA_SESSION_ACTIVE='0', **extra)
+        env.pop('AGENTS_DIR', None)
+        env.pop('AGENTS_MD', None)
+        return subprocess.run(['bash', str(self.repo / 'scripts/agents-md-generate.sh'), *args], env=env, capture_output=True, text=True)
+
+    def test_agents_md_rechaza_destino_que_es_directorio_enlazado(self):
+        self._repo_agents_md()
+        (self.repo / 'AGENTS.md').symlink_to(self.outside, target_is_directory=True)
+        for args, extra in ((('--apply',), {}), (('--apply',), {'SENTINEL_MODE': '1'}), (('--check',), {})):
+            result = self._generar(*args, **extra)
+            self.assertEqual(result.returncode, 2, (args, extra, result.stderr))
+            self.assertIn('is a directory', result.stderr)
+        self._hook(self.repo)
+        self.assertEqual(list(self.outside.iterdir()), [])
+        log = self.repo / 'output/agent-runs/agents-md-regen.log'
+        self.assertIn('is a directory', log.read_text())
+
+    def test_agents_md_sentinel_no_crea_el_destino_de_un_enlace_colgante(self):
+        self._repo_agents_md()
+        shutil.copy(ROOT / 'scripts/sentinel-regen.sh', self.repo / 'scripts/sentinel-regen.sh')
+        destino = self.outside / 'no-existe'
+        (self.repo / 'AGENTS.md').symlink_to(destino)
+        result = self._generar('--apply', SENTINEL_MODE='1')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(destino.exists())
+        self.assertFalse((self.repo / 'AGENTS.md').is_symlink())
+        self._assert_agents_md_integro()
+
+    def test_descripcion_de_agentes_neutralizada(self):
+        agentes = self._repo_agents_md()
+        (agentes / 'html.md').write_text('---\nname: html\ndescription: "<!-- oculto --> <img src=x> a|b c\\|d <4KB"\n---\n')
+        (agentes / 'largo.md').write_text('---\nname: largo\ndescription: >\n  ' + 'x' * 115 + ' <b> fin\n---\n')
+        result = self._generar()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        filas = {l.split('|')[1].strip(): l for l in result.stdout.splitlines() if l.startswith('| ')}
+        self.assertEqual(filas['html'], '| html | — | — | — | &lt;!-- oculto --> &lt;img src=x> a\\|b c\\\\\\|d <4KB |')
+        self.assertEqual(filas['largo'], '| largo | — | — | — | ' + 'x' * 115 + ' <... |')
+
     def test_log_normal_y_archivo_enlazado(self):
         (self.repo / 'output/agent-runs').mkdir(parents=True)
         logger = ['python3', str(self.repo / 'scripts/agents-md-safe-log.py'), str(self.repo)]

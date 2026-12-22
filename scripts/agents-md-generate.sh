@@ -134,16 +134,23 @@ extract_tools() {
   ' "$file"
 }
 
-# Truncate to 120 chars and escape pipes (so it survives a markdown table cell)
+# Truncate to 120 chars, then neutralise pipes and HTML: AGENTS.md se lee como instrucciones y un
+# comentario HTML no se ve al renderizar, pero el modelo sí lo lee.
 sanitise_description() {
   local s="$1"
   # Collapse whitespace
   s=$(echo "$s" | tr -s '[:space:]' ' ' | sed -E 's/^ +| +$//g')
-  # Escape pipes
-  s="${s//|/\\|}"
   if [[ ${#s} -gt 120 ]]; then
     s="${s:0:117}..."
   fi
+  # La barra invertida primero: `\|` de origen dejaría la columna abierta.
+  s="${s//\\/\\\\}"
+  s="${s//|/\\|}"
+  local next
+  while [[ "$s" =~ \<([A-Za-z!/?]) ]]; do
+    next="${BASH_REMATCH[1]}"
+    s="${s//"<$next"/"&lt;$next"}"
+  done
   echo "$s"
 }
 
@@ -235,6 +242,9 @@ HEADER
   printf '%s' "$rows"
 }
 
+# mv sobre un directorio (o un enlace a uno) metería el temporal dentro de él, quizá fuera del repo.
+[[ -d "$TARGET" ]] && { echo "ERROR: $TARGET is a directory; refusing" >&2; exit 2; }
+
 GENERATED=$(build)
 
 case "$MODE" in
@@ -245,8 +255,11 @@ case "$MODE" in
       # primitive, preserving any @user blocks present in the file.
       table_content=$(printf '%s' "$GENERATED" | awk '/^\| Name \| Tier \|/{flag=1} flag')
       [[ -f "$TARGET" ]] || {
-        # First-time bootstrap: write header-only file (without table)
-        printf '%s' "$GENERATED" | awk '/^\| Name \| Tier \|/{exit} {print}' > "$TARGET"
+        # First-time bootstrap: write header-only file (without table).
+        # Temporal + mv: `>` seguiría un enlace colgante y crearía su destino.
+        tmp=$(mktemp)
+        printf '%s' "$GENERATED" | awk '/^\| Name \| Tier \|/{exit} {print}' > "$tmp"
+        mv "$tmp" "$TARGET"
       }
       printf '%s' "$table_content" | bash "$(dirname "$0")/sentinel-regen.sh" inject "$TARGET" agents-table
       echo "wrote (sentinel) ${TARGET} ($(wc -l < "$TARGET") lines)"
