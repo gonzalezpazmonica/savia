@@ -164,4 +164,6 @@ expect() {
   expect pass 'truncate -s "$n" src/a' 'touch -d "$t" src/a' 'mkdir -m "$m" src/x' 'uniq -f 1 src/a' \
     'uniq -f "$n" src/a' 'uniq -f 1 "$f"' 'curl -H"Do: $t" http://x'
   expect ask 'truncate -s "$n" "$f"' 'mkdir -m 755 "$d"' 'uniq -f 1 src/a "$f"' 'touch -d "$t" "$f"'
+  # Tras `--` no hay opciones: `-m` es un nombre y lo que sigue es un destino.
+  expect ask 'mkdir -- -m "$d"' 'touch -- -t "$f"'
 }
