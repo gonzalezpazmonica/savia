@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 set -uo pipefail
+# Binarios solo de directorios del sistema no escribibles (barrido-rutas 3): un jq o un python3
+# plantado delante en PATH salía 0 sin escribir nada y el guard leía «nada que evaluar». Sin la
+# librería no se puede garantizar: fallo cerrado.
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/lib/safe-env.sh" 2>/dev/null || { echo "BLOQUEADO [block-pat-file-write]: falta lib/safe-env.sh; no se puede evaluar." >&2; exit 2; }
+savia_safe_path
 # block-pat-file-write.sh — SPEC-SE-036 Slice 3: PreToolUse hook — bloquea writes a paths PAT/token/secret
 # Hook: PreToolUse matcher Write|Edit
 # Master switch: SAVIA_PAT_BLOCK=off desactiva; cualquier otro valor (o ninguno) deja el guard activo.
@@ -34,11 +40,15 @@ else
     exit 2
   fi
   # Entrada vacía: nada que evaluar. Entrada no vacía: o se evalúa o se bloquea (aud3 P2 #6).
-  if [[ -n "$INPUT" ]]; then
-    if ! command -v jq &>/dev/null; then
-      echo "BLOQUEADO [pat-file-write]: jq no está disponible; no se puede evaluar la entrada (instala jq)." >&2
+  # Sin un jq de confianza no hay ruta fiable: si la entrada nombra un PAT, token o secreto, fallo cerrado.
+  # «pat» solo como palabra (no letra a ambos lados): antes casaba en la clave «file_path» y bloqueaba
+  # todo Write/Edit (revisión r1 #1698, P2-3).
+  if [[ -n "$INPUT" ]] && ! savia_jq_ok; then
+    if printf '%s' "$INPUT" | grep -qiE '(^|[^a-z])pat([^a-z]|$)|token|secret'; then
+      echo "BLOQUEADO [block-pat-file-write]: jq no disponible en un directorio de confianza; no se puede evaluar." >&2
       exit 2
     fi
+  elif [[ -n "$INPUT" ]]; then
     if ! INPUT_PATH=$(printf '%s' "$INPUT" | jq -er '
       (.tool_input.file_path // .tool_input.filePath // .tool_input.path // "")
       | if type == "string" then . else error("ruta no textual") end' 2>/dev/null); then

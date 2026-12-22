@@ -258,3 +258,29 @@ test("auditoría post-escritura: aplica las mismas exenciones ancladas", () => {
   expect(run("docs/tests/hooks/fuga.md").stderr).toContain("BLOCKED");
   expect(run("tests/hooks/ok.md").stderr).not.toContain("BLOCKED");
 });
+
+// Revisión #1698 r1 P2-3: el ignore global (XDG_CONFIG_HOME/git/ignore) lo puede escribir el agente;
+// un «*» ahí hacía «ignorado» cualquier destino aunque el repo lo versione.
+test("un ignore global con «*» no deja exento un fichero público de projects/", () => {
+  const r = makeRepo();
+  const xdg = tmp("dsg-tb-xdg-");
+  mkdirSync(join(xdg, "git"), { recursive: true });
+  writeFileSync(join(xdg, "git", "ignore"), "*\n");
+  const res = runChild(
+    `console.log(String(mod.isGitIgnoredDestination(${JSON.stringify(join(r, PJ, "pub", "nuevo.md"))})));`,
+    { XDG_CONFIG_HOME: xdg },
+  );
+  expect(res.out).toBe("false");
+});
+
+test("(control) un destino ignorado por el propio repo sigue exento con un ignore global presente", () => {
+  const r = makeRepo();
+  const xdg = tmp("dsg-tb-xdg-");
+  mkdirSync(join(xdg, "git"), { recursive: true });
+  writeFileSync(join(xdg, "git", "ignore"), "*\n");
+  const res = runChild(
+    `console.log(String(mod.isGitIgnoredDestination(${JSON.stringify(join(r, PJ, "priv", "x.md"))})));`,
+    { XDG_CONFIG_HOME: xdg },
+  );
+  expect(res.out).toBe("true");
+});
