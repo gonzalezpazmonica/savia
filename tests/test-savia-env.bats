@@ -232,8 +232,8 @@ assert d == {'workspace': '$T/ws', 'provider': 'copilot', 'project': 'demo', 're
 @test "handback: subagente usa SAVIA_HANDBACK_PARENT o 'orquestador' por defecto" {
   run envrun -- "source '$REPO/$SCRIPT'; savia_handback_chain subagent"
   [ "$output" = "orquestador" ]
-  run envrun SAVIA_HANDBACK_PARENT=padre-1 -- "source '$REPO/$SCRIPT'; savia_handback_chain delegate"
-  [ "$output" = "padre-1" ]
+  run envrun SAVIA_HANDBACK_PARENT=dev-orchestrator -- "source '$REPO/$SCRIPT'; savia_handback_chain delegate"
+  [ "$output" = "dev-orchestrator" ]
 }
 
 @test "handback: modo desconocido o vacío → código 5 (invariante: sin terminal manual)" {

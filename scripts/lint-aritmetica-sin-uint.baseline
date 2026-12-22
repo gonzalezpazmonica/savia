@@ -35,10 +35,6 @@
 .claude/hooks/token-tracker-middleware.sh	USED	PCT=$(( USED * 100 / MAX ))
 .claude/hooks/token-tracker-middleware.sh	USED	[[ "$USED" -eq 0 ]] && exit 0 # Variables no disponibles → fail-safe
 projects/savia-vaults/scripts/install.sh	NODE_VERSION	if [[ "$NODE_VERSION" -lt 22 ]]; then
-scripts/agent-depth-limit.sh	MAX_DEPTH	[[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]] && depth_ok="false"
-scripts/agent-depth-limit.sh	MAX_DEPTH	[[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]] && depth_status="FAIL"
-scripts/agent-depth-limit.sh	MAX_DEPTH	if [[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]]; then
-scripts/agent-depth-limit.sh	MAX_DEPTH	if [[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]]; then
 scripts/agent-run-logger.sh	status	.[$status] = ((.[$status] // 0) + 1)
 scripts/agent-run-logger.sh	tool	.tools_invoked[$tool] = ((.tools_invoked[$tool] // 0) + 1) |
 scripts/agent-run-report.sh	count	if [[ "$count" -eq 0 ]]; then

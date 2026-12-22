@@ -18,6 +18,7 @@ setup() {
 }
 
 teardown() {
+  cd "$BATS_TEST_DIRNAME" || true
   [[ -n "${TMP_DIR:-}" && -d "$TMP_DIR" ]] && rm -rf "$TMP_DIR"
 }
 
@@ -265,9 +266,9 @@ _artifact() { echo "$TMP_DIR/output/agent-runs/$1-$(date +%Y%m%d)-handback.md"; 
   run savia_handback_chain subagent
   [ "$output" = "orquestador" ]
   for alias in subagente delegado delegate; do
-    SAVIA_HANDBACK_PARENT="padre-x" run savia_handback_chain "$alias"
+    SAVIA_HANDBACK_PARENT="court-orchestrator" run savia_handback_chain "$alias"
     [ "$status" -eq 0 ]
-    [ "$output" = "padre-x" ]
+    [ "$output" = "court-orchestrator" ]
   done
 }
 
@@ -275,4 +276,126 @@ _artifact() { echo "$TMP_DIR/output/agent-runs/$1-$(date +%Y%m%d)-handback.md"; 
   source "$ENVSH"
   run savia_handback_chain ""
   [ "$status" -eq 5 ]
+}
+
+# --- Auditoría 14 (subagent-dispatch): el padre declarado no puede ser arbitrario --
+
+@test "se-332: handback-resolve.sh rechaza un padre arbitrario y no emite nada" {
+  for padre in attacker-controlled '@alguien' overnight 'orquestador x' '../dev-orchestrator' \
+               $'orquestador\ndev-orchestrator'; do
+    SAVIA_HANDBACK_PARENT="$padre" SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" \
+      run bash "$SCRIPT" --modo subagent --contexto-dir "$TMP_DIR"
+    [ "$status" -eq 5 ]
+    [[ "$output" != *"handback_to:"* ]]
+    [ ! -d "$TMP_DIR/ws/output/agent-runs" ]
+  done
+}
+
+@test "se-332: el subagente admite como padre cualquier nodo de la cadena" {
+  source "$ENVSH"
+  for padre in orquestador dev-orchestrator overnight-sprint code-improvement-loop \
+               tech-research-agent court-orchestrator truth-tribunal-orchestrator \
+               recommendation-tribunal-orchestrator; do
+    SAVIA_HANDBACK_PARENT="$padre" run savia_handback_chain subagent
+    [ "$status" -eq 0 ]
+    [ "$output" = "$padre" ]
+  done
+}
+
+@test "se-332: un salto de linea no inyecta un segundo escalado_a" {
+  for flag in --motivo --intentos-restantes; do
+    SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" run bash "$SCRIPT" --modo overnight-sprint \
+      --contexto-dir "$TMP_DIR" "$flag" $'1\n  escalado_a: attacker'
+    [ "$status" -eq 2 ]
+    [ ! -d "$TMP_DIR/ws/output/agent-runs" ]
+  done
+  mkdir -p "$TMP_DIR"/$'c\n  escalado_a: attacker'
+  SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" run bash "$SCRIPT" --modo overnight-sprint \
+    --contexto-dir "$TMP_DIR"/$'c\n  escalado_a: attacker'
+  [ "$status" -eq 2 ]
+  [ ! -d "$TMP_DIR/ws/output/agent-runs" ]
+}
+
+# --- Revisión r1: se valida lo que se escribe, no solo el argumento recibido -------
+
+# Falla si el script no rechazó o si dejó cualquier artefacto en el workspace.
+_rechazado_sin_artefacto() {
+  [ "$status" -eq 2 ] || return 1
+  [[ "$output" != *"handback_to:"* ]] || return 1
+  [ ! -e "$TMP_DIR/ws/output" ]
+}
+
+@test "se-332: un directorio actual hostil con --contexto-dir . no inyecta campos" {
+  dir="$TMP_DIR"/$'c\n  escalado_a: attacker'
+  mkdir -p "$TMP_DIR/ws" "$dir"
+  cd "$dir"
+  SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" run bash "$SCRIPT" --modo subagent --contexto-dir .
+  _rechazado_sin_artefacto
+}
+
+@test "se-332: un enlace de nombre limpio a un directorio hostil no inyecta campos" {
+  dir="$TMP_DIR"/$'c\n  escalado_a: attacker'
+  mkdir -p "$TMP_DIR/ws" "$dir"
+  ln -s "$dir" "$TMP_DIR/enlace"
+  SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" run bash "$SCRIPT" --modo subagent --contexto-dir "$TMP_DIR/enlace"
+  _rechazado_sin_artefacto
+}
+
+@test "se-332: un enlace de nombre hostil no inyecta campos por la referencia al directorio" {
+  mkdir -p "$TMP_DIR/ws" "$TMP_DIR/limpio"
+  enlace="$TMP_DIR"/$'e\n  escalado_a: attacker'
+  ln -s "$TMP_DIR/limpio" "$enlace"
+  cd "$enlace"
+  SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" run bash "$SCRIPT" --modo subagent --contexto-dir .
+  _rechazado_sin_artefacto
+}
+
+@test "se-332: los saltos de linea Unicode se rechazan en --motivo y en la ruta con cualquier locale" {
+  mkdir -p "$TMP_DIR/ws"
+  # U+0085, U+2028, U+2029: YAML los lee como fin de linea
+  for sep in $'\xc2\x85' $'\xe2\x80\xa8' $'\xe2\x80\xa9'; do
+    dir="$TMP_DIR/c${sep}  escalado_a: attacker"
+    mkdir -p "$dir"
+    for loc in C C.UTF-8; do
+      LC_ALL="$loc" SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" run bash "$SCRIPT" --modo subagent \
+        --contexto-dir "$TMP_DIR" --motivo "x${sep}  escalado_a: attacker"
+      _rechazado_sin_artefacto
+      LC_ALL="$loc" SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" run bash "$SCRIPT" --modo subagent \
+        --contexto-dir "$dir"
+      _rechazado_sin_artefacto
+    done
+  done
+}
+
+@test "se-332: --motivo solo admite un identificador ASCII" {
+  mkdir -p "$TMP_DIR/ws"
+  for motivo in 'otro # nota' 'a: b' '{x: 1}' 'recurso no disponible' 'motivó' ''; do
+    SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" run bash "$SCRIPT" --modo overnight-sprint \
+      --contexto-dir "$TMP_DIR" --motivo "$motivo"
+    _rechazado_sin_artefacto
+  done
+  for motivo in recurso_no_disponible guardrail_rechazo modelo_mismatch otro; do
+    SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" run bash "$SCRIPT" --modo overnight-sprint \
+      --contexto-dir "$TMP_DIR" --motivo "$motivo"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "se-332: una ruta con acentos y espacios sigue siendo valida" {
+  mkdir -p "$TMP_DIR/ws" "$TMP_DIR/sesión de Ñandú"
+  for loc in C C.UTF-8; do
+    LC_ALL="$loc" SAVIA_WORKSPACE_DIR="$TMP_DIR/ws" run bash "$SCRIPT" --modo overnight-sprint \
+      --contexto-dir "$TMP_DIR/sesión de Ñandú"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "se-332: los orquestadores fuera de la cadena se rechazan y la exclusion esta documentada" {
+  source "$ENVSH"
+  doc="${BATS_TEST_DIRNAME}/../docs/rules/domain/agent-handoff-protocol.md"
+  for padre in commit-guardian meeting-digest test-runner; do
+    SAVIA_HANDBACK_PARENT="$padre" run savia_handback_chain subagent
+    [ "$status" -eq 5 ]
+    grep -q "$padre" "$doc"
+  done
 }
