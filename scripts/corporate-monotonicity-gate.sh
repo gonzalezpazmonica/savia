@@ -59,26 +59,31 @@ log_rejection() {
 
   mkdir -p "$LEDGER_DIR"
 
-  local ts
-  ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-
   local body_hash
   body_hash=$(sha256sum "$CANDIDATE" 2>/dev/null | awk '{print $1}' || echo "unknown")
 
-  local prev_hash
-  prev_hash=$(cl_prev_hash "$LEDGER")
+  # prev_hash, append y anclaje bajo un mismo lock (aud14 P1) y sin seguir symlinks (P2).
+  _RJ_BODY_ID="$body_id" _RJ_ENTRY_ID="$entry_id" _RJ_REASON="$reason" \
+  _RJ_VIOLATED="$violated" _RJ_HASH="$body_hash" \
+    cl_locked_append "$LEDGER" _append_rejection \
+    || echo "WARN: no se pudo registrar el rechazo en $LEDGER" >&2
+}
+
+_append_rejection() {
+  local ledger="$1" ts prev_hash
+  ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  prev_hash=$(cl_prev_hash "$ledger")
 
   # Valores por entorno, no interpolados en el código Python: comillas, barras o saltos de línea
   # en body_id o en el motivo no deben impedir que quede constancia del rechazo.
-  B_ID="$body_id" E_ID="$entry_id" REASON="$reason" VIOLATED="$violated" \
-  B_HASH="$body_hash" PREV="$prev_hash" TS="$ts" python3 -c "
+  B_ID="$_RJ_BODY_ID" E_ID="$_RJ_ENTRY_ID" REASON="$_RJ_REASON" VIOLATED="$_RJ_VIOLATED" \
+  B_HASH="$_RJ_HASH" PREV="$prev_hash" TS="$ts" python3 -c "
 import json, os
 e = os.environ
 print(json.dumps({'body_id': e['B_ID'], 'entry_id': e['E_ID'], 'reason': e['REASON'],
                   'violated': e['VIOLATED'], 'body_hash': e['B_HASH'],
                   'prev_ledger_hash': e['PREV'], 'timestamp': e['TS']}, ensure_ascii=False))
-" >> "$LEDGER" 2>/dev/null && cl_update_checkpoint "$LEDGER" \
-    || echo "WARN: no se pudo registrar el rechazo en $LEDGER" >&2
+" >> "$ledger" 2>/dev/null && cl_update_checkpoint "$ledger"
 }
 
 # trusted_dureza <id>: dureza de la entrada en CRITERIO.md (fuente local de confianza); vacío si no está.

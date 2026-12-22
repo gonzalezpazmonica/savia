@@ -28,6 +28,12 @@ teardown() {
   grep -q "SPEC-SE-036" "$SCRIPT"
 }
 
+@test "header: no atribuye el fail-closed a jq, que el hook no usa" {
+  run grep -c 'jq ausente' "$SCRIPT"
+  [ "$output" = 0 ]
+  grep -q '^# .*python3 ausente' "$SCRIPT"
+}
+
 # --- positive: non-PAT paths pass through ---
 
 @test "positive: write to README.md is allowed" {

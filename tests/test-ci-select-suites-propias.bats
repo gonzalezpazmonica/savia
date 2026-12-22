@@ -210,3 +210,75 @@ commit_all() { git add -A; git commit -q -m cambio; }
   [ "$status" -eq 1 ]
   [[ "$output" == *"FULL"* ]]
 }
+
+# --- Auditoría externa Codex (2026-12-11): selector de CI ---
+
+@test "P1: base válida sin merge-base común pide FULL con código distinto de cero" {
+  echo '# cambio' >> tests/bats/viejo.bats
+  commit_all
+  vacio=$(git hash-object -t tree /dev/null)
+  git update-ref refs/heads/huerfana "$(git commit-tree "$vacio" -m raiz-distinta)"
+  run bash scripts/ci-select-bats.sh --base huerfana
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"FULL"* ]]
+}
+
+@test "P1: el selector rechaza nombres de suite con metacaracteres de shell (pide FULL)" {
+  printf '#!/usr/bin/env bats\n@test "n" { true; }\n' > 'tests/bats/$(toca).bats'
+  commit_all
+  run bash -c 'bash scripts/ci-select-bats.sh --base main 2>/dev/null'
+  [ "$status" -eq 1 ]
+  [ "$output" = "FULL" ]
+}
+
+@test "P2: una suite con salto de línea en el nombre no se fragmenta en ci-changed-suites --nul" {
+  nombre=$'tests/hooks/a\nb.bats'
+  printf '#!/usr/bin/env bats\n@test "n" { true; }\n' > "$nombre"
+  commit_all
+  run bash -c 'bash scripts/ci-changed-suites.sh --base main --nul | tr "\0" "|"'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'tests/hooks/a\nb.bats|' ]
+}
+
+@test "P2: el selector no deja pasar una suite de tests/bats con salto de línea (pide FULL)" {
+  nombre=$'tests/bats/a\nb.bats'
+  printf '#!/usr/bin/env bats\n@test "n" { true; }\n' > "$nombre"
+  commit_all
+  run bash scripts/ci-select-bats.sh --base main
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FULL"* ]]
+}
+
+@test "P2: ci-run-suites falla si una suite entregada no existe" {
+  run bash scripts/ci-run-suites.sh absent.bats
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"absent.bats"* ]]
+}
+
+# --- Revisión r1: un git diff fallido no se lee como «sin cambios» ---
+# git envoltorio: falla solo el diff del selector (el de ci-changed-suites lleva --diff-filter).
+git_diff_roto() {
+  real=$(command -v git)
+  mkdir -p "$FIX/fakebin"
+  printf '#!/usr/bin/env bash\nif [[ "${1:-}" == diff && "$*" != *--diff-filter* ]]; then echo "fatal: diff roto" >&2; exit 128; fi\nexec %s "$@"\n' "$real" > "$FIX/fakebin/git"
+  chmod +x "$FIX/fakebin/git"
+  export PATH="$FIX/fakebin:$PATH"
+}
+
+@test "P2-1: git diff fallido con merge-base válido pide FULL, no «sin cambios»" {
+  echo '# cambio' >> tests/bats/viejo.bats
+  commit_all
+  git_diff_roto
+  run bash -c 'bash scripts/ci-select-bats.sh --base main 2>/dev/null'
+  [ "$status" -eq 1 ]
+  [ "$output" = "FULL" ]
+}
+
+@test "P2-1: git diff fallido en la rama de reserva HEAD~1 pide FULL" {
+  echo '# cambio' >> tests/bats/viejo.bats
+  commit_all
+  git_diff_roto
+  run bash -c 'bash scripts/ci-select-bats.sh --base no-existe 2>/dev/null'
+  [ "$status" -eq 1 ]
+  [ "$output" = "FULL" ]
+}

@@ -21,7 +21,10 @@ Safety: backup/restore operations write files; verify is read-only.
 import argparse
 import hashlib
 import json
+import os
+import shutil
 import sys
+import tempfile
 import tarfile
 import time
 from pathlib import Path
@@ -72,19 +75,45 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+def sidecar_path(out_file):
+    return Path(str(out_file) + ".sha256")
+
+
 def pack_tar_gzip(src_dir, out_file):
-    """Fallback: tar.gz packing."""
+    """Fallback: tar.gz packing. Private (0600), atomic, with sha256 sidecar."""
     src = Path(src_dir)
+    if src.is_symlink():
+        return {"ok": False, "error": f"source root is a symlink: {src_dir}"}
     if not src.is_dir():
         return {"ok": False, "error": f"not a directory: {src_dir}"}
+    if not any(p.is_file() for p in src.rglob("*")):
+        return {"ok": False, "error": f"no files to back up in: {src_dir}"}
     start = time.time()
-    with tarfile.open(out_file, "w:gz") as tar:
-        tar.add(src, arcname=src.name)
+    out = Path(out_file)
+    old_umask = os.umask(0o077)
+    tmp = out.with_name(out.name + f".tmp.{os.getpid()}")
+    try:
+        with tarfile.open(tmp, "w:gz") as tar:
+            tar.add(src, arcname=src.name)
+        os.chmod(tmp, 0o600)
+        digest = sha256_file(tmp)
+        os.replace(tmp, out)
+        sidecar_path(out).write_text(digest + "\n")
+        os.chmod(sidecar_path(out), 0o600)
+    except OSError as e:
+        if tmp.exists():
+            tmp.unlink()
+        return {"ok": False, "error": f"pack failed: {e}"}
+    finally:
+        os.umask(old_umask)
     return {
         "ok": True,
         "format": "tar-gzip",
-        "size_bytes": Path(out_file).stat().st_size,
-        "sha256": sha256_file(out_file),
+        "size_bytes": out.stat().st_size,
+        "sha256": digest,
+        "encrypted": False,
+        "warning": "archive is NOT encrypted (0600 only); keep it off shared "
+                   "or remote storage, or encrypt it before moving it",
         "latency_ms": int((time.time() - start) * 1000),
     }
 
@@ -131,6 +160,9 @@ def restore_tar_gzip(src_file, out_dir, overwrite=False):
     src = Path(src_file)
     if not src.is_file():
         return {"ok": False, "error": f"not a file: {src_file}"}
+    check = verify_backup(src_file)
+    if not check.get("ok"):
+        return {"ok": False, "error": f"backup failed verification: {check.get('error')}"}
     out = Path(out_dir)
     start = time.time()
     try:
@@ -157,26 +189,36 @@ def restore_tar_gzip(src_file, out_dir, overwrite=False):
     return {
         "ok": True,
         "format": "tar-gzip",
-        "files_extracted": len(list(out.rglob("*"))),
+        "files_extracted": sum(1 for m in members if m.isfile()),
         "latency_ms": int((time.time() - start) * 1000),
     }
 
 
 def verify_backup(src_file):
+    """Integrity against the sha256 sidecar written by pack + non-empty inventory."""
     src = Path(src_file)
     if not src.is_file():
         return {"ok": False, "error": f"not a file: {src_file}"}
     size = src.stat().st_size
     if size == 0:
         return {"ok": False, "error": "empty file"}
+    side = sidecar_path(src)
+    if not side.is_file():
+        return {"ok": False, "error": f"missing reference checksum: {side.name}"}
+    expected = side.read_text().split()[0] if side.read_text().split() else ""
+    actual = sha256_file(src_file)
+    if expected != actual:
+        return {"ok": False, "error": "sha256 does not match reference"}
     try:
         with tarfile.open(src, "r:gz") as tar:
             members = tar.getmembers()
+        if not any(m.isfile() for m in members):
+            return {"ok": False, "error": "archive contains no files"}
         return {
             "ok": True,
             "format": "tar-gzip",
             "size_bytes": size,
-            "sha256": sha256_file(src_file),
+            "sha256": actual,
             "members": len(members),
         }
     except tarfile.TarError as e:

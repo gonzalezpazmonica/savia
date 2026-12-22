@@ -1390,3 +1390,68 @@ PY
   [ "$status" -eq 0 ]
   [[ "$output" == *ok* ]]
 }
+
+# ── Auditoría aud14 (Codex, área derived) ───────────────────────────────────
+
+@test "aud14 P1: ensure rechaza un directorio de salida que es un enlace y no escribe fuera del repo" {
+  mkrepo; fake_gens
+  mkdir -p "$T/fuera"
+  ln -s "$T/fuera" "$R/.scm"
+  run bash "$R/scripts/derived.sh" ensure --only scm
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"enlace"* ]]
+  [ -z "$(ls -A "$T/fuera")" ]
+}
+
+@test "aud14 P1: un enlace en un padre (docs/rules → fuera) y un fichero de salida enlazado también se rechazan" {
+  mkrepo; fake_gens
+  mkdir -p "$T/fuera2" "$T/mov"
+  mv "$R/docs/rules" "$T/mov/rules"
+  ln -s "$T/fuera2" "$R/docs/rules"
+  run bash "$R/scripts/derived.sh" ensure --only rules
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"enlace"* ]]
+  [ -z "$(ls -A "$T/fuera2")" ]
+  unlink "$R/docs/rules"; mv "$T/mov/rules" "$R/docs/rules"
+  mkdir -p "$R/.scm"; echo secreto > "$T/objetivo"
+  ln -s "$T/objetivo" "$R/.scm/sam.json"
+  run bash "$R/scripts/derived.sh" ensure --only scm
+  [ "$status" -ne 0 ]
+  [ "$(cat "$T/objetivo")" = secreto ]
+}
+
+@test "aud14 P1 negativo: sin enlaces ensure sigue generando" {
+  mkrepo; fake_gens
+  run bash "$R/scripts/derived.sh" ensure
+  [ "$status" -eq 0 ]
+  [ -f "$R/.scm/sam.json" ]
+}
+
+@test "aud14 P2: si el estado del árbol no se puede leer, ensure no genera ni sella y devuelve ≠ 0" {
+  mkrepo; fake_gens
+  mkdir -p "$T/shim"
+  local real; real=$(command -v git)
+  printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = status ] && exit 1; done\nexec "%s" "$@"\n' "$real" > "$T/shim/git"
+  chmod +x "$T/shim/git"
+  PATH="$T/shim:$PATH" run bash "$R/scripts/derived.sh" ensure --only rules
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"status"* ]]
+  [ ! -f "$R/docs/rules/.derived-stamp" ]
+  PATH="$T/shim:$PATH" run bash "$R/scripts/derived.sh" key --only rules
+  [ "$status" -ne 0 ]
+}
+
+@test "aud14 P2: si la consulta de hash de objetos falla, key devuelve ≠ 0 y ensure no sella" {
+  mkrepo; fake_gens
+  mkdir -p "$T/shim"
+  local real; real=$(command -v git)
+  printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" = hash-object ] && exit 1; done\nexec "%s" "$@"\n' "$real" > "$T/shim/git"
+  chmod +x "$T/shim/git"
+  PATH="$T/shim:$PATH" run bash "$R/scripts/derived.sh" key --only scm
+  [ "$status" -ne 0 ]
+  PATH="$T/shim:$PATH" run bash "$R/scripts/derived.sh" key --only rules
+  [ "$status" -ne 0 ]
+  PATH="$T/shim:$PATH" run bash "$R/scripts/derived.sh" ensure --only rules
+  [ "$status" -ne 0 ]
+  [ ! -f "$R/docs/rules/.derived-stamp" ]
+}
