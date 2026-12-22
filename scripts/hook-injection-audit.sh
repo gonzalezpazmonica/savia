@@ -110,21 +110,25 @@ fail_closed_ok() {
 }
 
 # stderr a /dev/null (literal o entrecomillado) o cerrado.
-HOOK04_STDERR='2>[[:space:]]*["'\'']?/dev/null["'\'']?|2>&[[:space:]]*-'
+HOOK04_NULL='["'\'']?/dev/null["'\'']?'
+HOOK04_STDERR='2>[[:space:]]*'"$HOOK04_NULL"'|2>&[[:space:]]*-'
+# Además: append y redirección combinada con stdout. Solo cuentan seguidas de `||`:
+# `command -v x >/dev/null 2>&1; then` es una condición, no un fallo tragado.
+# Sin paréntesis: hook04_closed lee el cuerpo del grupo { …; } en BASH_REMATCH[2].
+HOOK04_COMBINED="2>>[[:space:]]*${HOOK04_NULL}|&>>?[[:space:]]*${HOOK04_NULL}|>[[:space:]]*${HOOK04_NULL}[[:space:]]+2>&1|>&[[:space:]]*${HOOK04_NULL}"
+HOOK04_QUIET="${HOOK04_STDERR}|${HOOK04_COMBINED}"
 
 # HOOK-04: ¿la línea $2 (nº $3) del fichero $1 termina en un fallo cerrado?
 hook04_closed() {
   local code='([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])'
-  # Las mismas formas de silenciar stderr que filtra audit_hook (HOOK04_STDERR).
-  local head="(${HOOK04_STDERR})[[:space:]]*\|\|[[:space:]]*" tail='[[:space:]]*(#.*)?$'
+  # Las mismas formas de silenciar stderr que filtra audit_hook (HOOK04_QUIET).
+  local head="(${HOOK04_QUIET})[[:space:]]*\|\|[[:space:]]*" tail='[[:space:]]*(#.*)?$'
   local re_exit="${head}exit[[:space:]]+${code}${tail}"
   local re_group="${head}\{([^}]*);[[:space:]]*exit[[:space:]]+${code}[[:space:]]*;?[[:space:]]*\}${tail}"
   local re_func="${head}fail_closed([[:space:]][^|;&]*)?${tail}"
   # El cierre solo vale si la línea silencia stderr una única vez: con más, alguno queda sin cerrar.
-  local null='["'\'']?/dev/null["'\'']?'
-  local quiet="(2>>?|&>>?)[[:space:]]*${null}|>[[:space:]]*${null}[[:space:]]+2>&1|>&[[:space:]]*${null}|2>&[[:space:]]*-"
-  [[ "$2" =~ $quiet ]] || return 1
-  [[ "${2#*"${BASH_REMATCH[0]}"}" =~ $quiet ]] && return 1
+  [[ "$2" =~ $HOOK04_QUIET ]] || return 1
+  [[ "${2#*"${BASH_REMATCH[0]}"}" =~ $HOOK04_QUIET ]] && return 1
   [[ "$2" =~ $re_exit ]] && return 0
   if [[ "$2" =~ $re_group ]]; then
     [[ ! "${BASH_REMATCH[2]}" =~ (^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$) ]]
@@ -183,7 +187,7 @@ audit_hook() {
       add_finding "HOOK-04" "MEDIUM" "$rel" "$lineno" "Silent error suppression on risky op"
       found=$((found + 1))
       [[ $found -ge 3 ]] && break
-    done < <(grep -nE "(curl|wget|eval|source).*(${HOOK04_STDERR})[[:space:]]*(\|\||;)" "$f" 2>/dev/null)
+    done < <(grep -nE "(curl|wget|eval|source).*((${HOOK04_STDERR})[[:space:]]*(\|\||;)|(${HOOK04_COMBINED})[[:space:]]*\|\|)" "$f" 2>/dev/null)
   fi
 
   # HOOK-05: reverse shell pattern /dev/tcp
