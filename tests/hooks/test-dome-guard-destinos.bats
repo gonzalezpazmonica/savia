@@ -174,3 +174,21 @@ expect() {
   expect pass "bash -c \"sort '\$f'\"" "eval \"echo '\$f'\"" "bash -c \"cat '\$f' > src/out\"" \
     "bash -c \"tee '\$HOME/x'\""
 }
+
+@test "a readable last destination, a sed substitution and a glued option value do not ask" {
+  expect pass 'cp "$a" "$b" src/' 'rsync "$a" "$b" src/' 'sed -i "s/$a/b/" src/a' 'sed -i "s|$a|b|g" src/a' \
+    'truncate -s"$n" src/a' 'truncate --size="$n" src/a' 'touch --date="$t" src/a' 'mkdir -pm "$m" src/x' \
+    'mkdir -m"$m" src/x'
+  expect ask 'cp "$a" src/b "$f"' 'cp "$a" "$d" -v' 'sed -i "s/a/b/w $f" src/a' 'sed -i "s/$a/b/" "$f"' \
+    'sed -i "$e" src/a' 'sed -i s/$a/b/ src/a' 'truncate -s"$n" "$f"' 'mkdir -pm "$m" "$d"' \
+    'touch --date="$t" "$f"'
+}
+
+@test "git subcommands that only read pass in an unreadable place; the ones that write ask" {
+  expect pass 'git -C "$d" remote -v' 'git -C "$d" remote show origin' 'git -C "$d" branch' \
+    'git -C "$d" branch -a' 'git -C "$d" stash list' 'git -C "$d" worktree list' 'git -C "$d" tag -l' \
+    'git -C "$d" config --get a.b' 'git -C "$d" config --list' 'cd "$d" && git branch'
+  expect ask 'git -C "$d" branch -D x' 'git -C "$d" branch n' 'git -C "$d" stash' 'git -C "$d" stash pop' \
+    'git -C "$d" tag v1' 'git -C "$d" remote add a b' 'git -C "$d" worktree add src/w' \
+    'git -C "$d" config a.b c'
+}
