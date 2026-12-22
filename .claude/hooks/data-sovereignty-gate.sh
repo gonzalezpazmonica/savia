@@ -272,6 +272,92 @@ if [[ -f "$FILE_PATH" ]]; then
   fi
 fi
 
+# Base64 fragmentado (auditoría Codex 2026-12-11, P1): un secreto partido en escrituras de base64
+# corto (<40 caracteres) solo se recompone al juzgar lo que QUEDA en el fichero, y su texto decodificado
+# no llegaba al clasificador (el bruto no pasa de 50 caracteres). Se decodifica todo bloque de 24+
+# caracteres del contenido nuevo y del contenido RESULTANTE (revisión r1): en Write, el contenido nuevo
+# (reemplaza el fichero); en Edit, el fichero con old_string→new_string (todas las apariciones con
+# replace_all), también con los espacios de cada costura quitados (izquierda, derecha y ambos lados).
+# Si un Edit no se puede calcular (old_string ausente del fichero, o más de 200 apariciones) se bloquea. El texto decodificado va DELANTE del bruto (detrás, el
+# relleno lo empujaba fuera del tope) y se corta en 20 000 caracteres, el tope del clasificador.
+CLASSIFY_INPUT="$NORM_CONTENT"
+if command -v python3 >/dev/null 2>&1; then
+  _frag_in=$(mktemp 2>/dev/null) || block_fallback "base64_fragments_failed"
+  printf '%s' "$INPUT" > "$_frag_in"
+  FRAG_RC=0
+  FRAG_TEXT=$(python3 -I -c '
+import base64, json, os, re, sys, unicodedata
+ti = (json.load(open(sys.argv[1], encoding="utf-8")).get("tool_input") or {})
+content = ti.get("content", ti.get("new_string", "")) or ""
+old_s = ti.get("old_string")
+fp = sys.argv[2]
+existing = ""
+if os.path.isfile(fp):
+    existing = open(fp, encoding="utf-8", errors="replace").read()
+literals = [content]
+if isinstance(old_s, str) and old_s and existing:
+    first = existing.find(old_s)
+    if first < 0:
+        sys.exit(3)  # Edit que no se puede calcular
+    if ti.get("replace_all") is True:
+        pieces = existing.split(old_s)
+    else:
+        pieces = [existing[:first], existing[first + len(old_s):]]
+    if len(pieces) - 1 > 200:
+        sys.exit(3)  # demasiadas costuras para calcular lo que queda
+    literals.append(content.join(pieces))
+    # Variantes por costura: solo una ventana alrededor de la costura (un bloque de base64 no cruza
+    # espacios en blanco). Copiar el fichero entero por costura agotaba el tiempo del hook (r2).
+    W = 4096
+    for k in range(len(pieces) - 1):
+        prefix = pieces[k]
+        j = k - 1
+        while j >= 0 and len(prefix) < W:
+            prefix = pieces[j] + content + prefix
+            j -= 1
+        prefix = prefix[-W:]
+        suffix = pieces[k + 1]
+        j = k + 2
+        while j < len(pieces) and len(suffix) < W:
+            suffix = suffix + content + pieces[j]
+            j += 1
+        suffix = suffix[:W]
+        literals.append(prefix.rstrip() + content.lstrip() + suffix)
+        literals.append(prefix + content.rstrip() + suffix.lstrip())
+        literals.append(prefix.rstrip() + content.strip() + suffix.lstrip())
+sources = [unicodedata.normalize("NFKC", x) for x in literals]
+rx = re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")
+blobs = set()
+for s in sources:
+    blobs.update(rx.findall(s))
+out, total = [], 0
+for b in sorted(blobs):
+    s = b.rstrip("=")
+    if len(s) % 4 == 1:
+        s = s[:-1]
+    try:
+        txt = base64.b64decode(s + "=" * (-len(s) % 4)).decode("utf-8")
+    except Exception:
+        continue
+    if len(txt) < 8:
+        continue
+    if sum(1 for c in txt if c >= " " or c in "\n\t") / len(txt) < 0.9:
+        continue
+    total += len(txt)
+    out.append(txt)
+    if total > 20000:
+        break  # el clasificador solo lee 20 000 caracteres: no hace falta decodificar más
+sys.stdout.write("\n".join(out)[:20000])
+' "$_frag_in" "$FILE_PATH" 2>/dev/null) || FRAG_RC=$?
+  rm -f "$_frag_in"
+  if [[ "$FRAG_RC" -eq 3 ]]; then
+    block_fallback "edit_unresolvable"
+  elif [[ "$FRAG_RC" -ne 0 ]]; then
+    block_fallback "base64_fragments_failed"
+  fi
+  [[ -n "$FRAG_TEXT" ]] && CLASSIFY_INPUT="${FRAG_TEXT}"$'\n'"${NORM_CONTENT}"
+fi
+
 # Base64 decode check: find long base64 blobs and scan decoded content.
 # Todos los bloques (con head -3 un secreto en el cuarto pasaba), en un único proceso: uno por bloque
 # llevaba un lockfile grande o un relleno de miles de bloques hasta el timeout del hook (15 s).
@@ -357,7 +443,9 @@ EMIT="$PROJECT_DIR/scripts/otel-emit.sh"
 # Con el bash que ejecuta este hook: el primero del PATH de confianza puede ser otro (en macOS,
 # /bin/bash 3.2, que no entiende ${x^^} y deja al clasificador sin salida).
 HOOK_BASH="${BASH:-bash}"
-if [[ ${#NORM_CONTENT} -gt 50 ]]; then
+# Con texto decodificado de base64 se clasifica siempre: con un contenido nuevo corto (o vacío, en un
+# Edit que borra) la suma no pasaba de 50 y un secreto de 49 caracteres recompuesto no llegaba (r2).
+if [[ ${#CLASSIFY_INPUT} -gt 50 || -n "${FRAG_TEXT:-}" ]]; then
   # Fail-closed (L10, F11): sin clasificador o decisor ejecutable = BLOCK.
   if [[ ! -x "$CLASSIFY" ]] || [[ ! -x "$DECIDE" ]]; then
     block_fallback "classifier_unavailable"
@@ -365,7 +453,7 @@ if [[ ${#NORM_CONTENT} -gt 50 ]]; then
   CLASS_RC=0
   # El clasificador lee solo los primeros 20 000 caracteres (su propio tope de contexto); el resto
   # ya lo han recorrido las regex deterministas de arriba.
-  CLASS_OUT=$(printf '%s' "${NORM_CONTENT:0:20000}" | "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
+  CLASS_OUT=$(printf '%s' "${CLASSIFY_INPUT:0:20000}" | "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
   # Fail-closed (L10): fallo, sin salida o JSON inválido = BLOCK.
   if [[ "$CLASS_RC" -ne 0 ]] || [[ -z "$CLASS_OUT" ]] || ! echo "$CLASS_OUT" | jq -e . >/dev/null 2>&1; then
     block_fallback "classifier_invalid_output"

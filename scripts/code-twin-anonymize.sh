@@ -66,25 +66,44 @@ twin_dir  = sys.argv[1]
 out_dir   = sys.argv[2]
 anon_list = sys.argv[3]
 
-# Load project name exclusion list
+def fail(msg):
+    print(f"ERROR: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+# Load project name exclusion list (required: an absent/empty list would
+# silently leave project names in the output)
 anon_names = []
-if os.path.isfile(anon_list):
-    with open(anon_list, encoding="utf-8") as fh:
-        for line in fh:
-            line = line.strip()
-            if line and not line.startswith("#"):
-                anon_names.append(line)
+if not os.path.isfile(anon_list):
+    fail(f"anonymization list not found: {anon_list}")
+with open(anon_list, encoding="utf-8") as fh:
+    for line in fh:
+        line = line.strip()
+        if line and not line.startswith("#"):
+            anon_names.append(line)
+if not anon_names:
+    fail(f"anonymization list has no names: {anon_list}")
+
+EMAIL_RE = re.compile(r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+')
+TEXT_EXTS = {".md", ".jsonl", ".json", ".txt", ".yaml", ".yml", ".csv", ".sql"}
 
 ABS_PATH_RE = re.compile(r'(?<![{])(?:/(?:home|Users|var|opt|srv|workspace|root)/[^\s`"\'\n]*|/[a-zA-Z0-9_.\-]+(?:/[a-zA-Z0-9_.\-]+){2,})')
 
 def anonymize(content: str) -> str:
     # Replace absolute paths with {project_path}
     content = ABS_PATH_RE.sub("{project_path}", content)
+    content = EMAIL_RE.sub("{email}", content)
     # Replace project names (case-insensitive)
     for name in anon_names:
         if name:
             content = re.sub(re.escape(name), "{project}", content, flags=re.IGNORECASE)
     return content
+
+out_real = os.path.realpath(out_dir)
+twin_real = os.path.realpath(twin_dir)
+
+def contained(path, base):
+    real = os.path.realpath(path)
+    return real == base or real.startswith(base + os.sep)
 
 os.makedirs(out_dir, exist_ok=True)
 
@@ -92,20 +111,26 @@ count = 0
 for root, dirs, files in os.walk(twin_dir):
     rel_root = os.path.relpath(root, twin_dir)
     target_root = os.path.join(out_dir, rel_root) if rel_root != "." else out_dir
+    if not contained(target_root, out_real):
+        fail(f"output path escapes out_dir (symlink?): {target_root}")
     os.makedirs(target_root, exist_ok=True)
+    if not contained(target_root, out_real):
+        fail(f"output path escapes out_dir (symlink?): {target_root}")
 
     for fname in sorted(files):
         src = os.path.join(root, fname)
         dst = os.path.join(target_root, fname)
-        if fname.endswith(".md"):
-            with open(src, encoding="utf-8") as fh:
-                original = fh.read()
-            anonymized = anonymize(original)
-            with open(dst, "w", encoding="utf-8") as fh:
-                fh.write(anonymized)
-            count += 1
-        else:
-            shutil.copy2(src, dst)
+        if not contained(src, twin_real):
+            fail(f"input escapes twin_dir (symlink?): {src}")
+        if os.path.islink(dst) or not contained(dst, out_real):
+            fail(f"output path escapes out_dir (symlink?): {dst}")
+        if os.path.splitext(fname)[1].lower() not in TEXT_EXTS:
+            fail(f"unsupported file format cannot be anonymized: {src}")
+        with open(src, encoding="utf-8") as fh:
+            original = fh.read()
+        with open(dst, "w", encoding="utf-8") as fh:
+            fh.write(anonymize(original))
+        count += 1
 
-print(f"OK: anonymized {count} CTF(s) → {out_dir}")
+print(f"OK: anonymized {count} file(s) → {out_dir}")
 PYEOF

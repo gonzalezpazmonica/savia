@@ -87,11 +87,11 @@ PYEOF
   [ ! -e "$ARGS" ]
 }
 
-@test "fichero de entrada inexistente se trata como entrada vacia" {
+@test "fichero de entrada inexistente es un error de lectura, no una entrada vacia" {
   mkpipe
   run bash "$P/kg-pipeline.sh" "$P/no-existe.txt"
-  [ "$status" -eq 0 ]
-  [ "$output" = '{"extracted":false,"reason":"empty input"}' ]
+  [ "$status" -eq 1 ]
+  [ "$output" = '{"extracted":false,"error":"input unreadable"}' ]
   [ ! -e "$ARGS" ]
 }
 
@@ -128,12 +128,12 @@ PYEOF
   [ -z "$output" ]
 }
 
-@test "si el extractor falla, la tuberia responde error JSON y sale con 0" {
+@test "si el extractor falla, la tuberia responde error JSON y sale con 1" {
   mkpipe
   printf 'import sys\nsys.exit(3)\n' > "$P/kg-extract.py"
   echo "SE-291" > "$P/in.txt"
   run bash "$P/kg-pipeline.sh" "$P/in.txt"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   [ "$output" = '{"extracted":false,"error":"extraction failed"}' ]
 }
 
@@ -142,7 +142,7 @@ PYEOF
   printf 'import sys\nprint("parcial")\nsys.exit(1)\n' > "$P/kg-extract.py"
   echo "SE-291" > "$P/in.txt"
   run bash "$P/kg-pipeline.sh" "$P/in.txt"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   [[ "$output" == *"parcial"* && "$output" == *'"error":"extraction failed"'* ]]
 }
 

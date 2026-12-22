@@ -71,11 +71,13 @@ teardown() {
   [[ "$output" == *"raw_crops"* ]]
 }
 
-@test "strict level guard rejects N1 -> N3 chain (exit 3)" {
-  python3 "$SCRIPT" register --type dataset --name public_map --level N1
-  run python3 "$SCRIPT" register --type model --name risky --level N3 \
-    --from-name public_map --from-type dataset --relation trained_on
+@test "strict level guard rejects N3 -> N1 chain (exit 3): lo sensible no alimenta lo público" {
+  python3 "$SCRIPT" register --type dataset --name secret --level N3
+  run python3 "$SCRIPT" register --type model --name public-dome --level N1 \
+    --from-name secret --from-type dataset --relation feeds
   [ "$status" -eq 3 ]
+  run python3 "$SCRIPT" show --name public-dome
+  [ "$status" -eq 1 ]
 }
 
 @test "lineage source not found -> exit 1" {
@@ -227,47 +229,49 @@ reg() { python3 "$SCRIPT" register "$@"; }
   [[ "${lines[1]}" == *"-> trained_on"*"model:clon"* ]]
 }
 
-@test "guarda de niveles: de menor a mayor sensibilidad se rechaza (N1->N2, N2->N3, N1->N4b, N3->N4b)" {
-  reg --type dataset --name a1 --level N1 > /dev/null
+@test "guarda de niveles: de mayor a menor sensibilidad se rechaza (N2->N1, N3->N2, N4b->N1, N4b->N3)" {
   reg --type dataset --name a2 --level N2 > /dev/null
   reg --type dataset --name a3 --level N3 > /dev/null
-  run reg --type model --name m --level N2 --from-name a1 --from-type dataset --relation feeds
+  reg --type dataset --name a4 --level N4b > /dev/null
+  run reg --type model --name m --level N1 --from-name a2 --from-type dataset --relation feeds
   [ "$status" -eq 3 ]
-  [[ "$output" == *"N1 -> N2 rejected"* ]]
-  run reg --type model --name m --level N3 --from-name a2 --from-type dataset --relation feeds
+  [[ "$output" == *"N2 -> N1 rejected"* ]]
+  run reg --type model --name m --level N2 --from-name a3 --from-type dataset --relation feeds
   [ "$status" -eq 3 ]
-  run reg --type model --name m --level N4b --from-name a1 --from-type dataset --relation feeds
+  run reg --type model --name m --level N1 --from-name a4 --from-type dataset --relation feeds
   [ "$status" -eq 3 ]
-  run reg --type model --name m --level N4b --from-name a3 --from-type dataset --relation feeds
+  run reg --type model --name m --level N3 --from-name a4 --from-type dataset --relation feeds
   [ "$status" -eq 3 ]
 }
 
-@test "guarda de niveles: mismo nivel o hacia abajo se acepta (N3->N3, N3->N2, N4b->N1)" {
+@test "guarda de niveles: mismo nivel o hacia arriba se acepta (N3->N3, N1->N3, N1->N4b, N3->N4b)" {
+  reg --type dataset --name a1 --level N1 > /dev/null
   reg --type dataset --name a3 --level N3 > /dev/null
-  reg --type dataset --name a4 --level N4b > /dev/null
   run reg --type model --name m1 --level N3 --from-name a3 --from-type dataset --relation feeds
   [ "$status" -eq 0 ]
-  run reg --type model --name m2 --level N2 --from-name a3 --from-type dataset --relation feeds
+  run reg --type model --name m2 --level N3 --from-name a1 --from-type dataset --relation feeds
   [ "$status" -eq 0 ]
-  run reg --type report --name r --level N1 --from-name a4 --from-type dataset --relation used_in
+  run reg --type report --name r --level N4b --from-name a1 --from-type dataset --relation used_in
+  [ "$status" -eq 0 ]
+  run reg --type report --name r2 --level N4b --from-name a3 --from-type dataset --relation used_in
   [ "$status" -eq 0 ]
 }
 
 @test "un rechazo de la guarda no deja el activo registrado" {
-  reg --type dataset --name publico --level N1 > /dev/null
-  run reg --type model --name riesgo --level N3 --from-name publico --from-type dataset --relation trained_on
+  reg --type dataset --name secreto --level N3 > /dev/null
+  run reg --type model --name riesgo --level N1 --from-name secreto --from-type dataset --relation trained_on
   [ "$status" -eq 3 ]
   run python3 "$SCRIPT" show --name riesgo
   [ "$status" -eq 1 ]
 }
 
 @test "SAVIA_CATALOG_STRICT=0 desactiva la guarda de niveles" {
-  reg --type dataset --name publico --level N1 > /dev/null
-  SAVIA_CATALOG_STRICT=0 run python3 "$SCRIPT" register --type model --name riesgo --level N3 \
-    --from-name publico --from-type dataset --relation trained_on
+  reg --type dataset --name secreto --level N3 > /dev/null
+  SAVIA_CATALOG_STRICT=0 run python3 "$SCRIPT" register --type model --name riesgo --level N1 \
+    --from-name secreto --from-type dataset --relation trained_on
   [ "$status" -eq 0 ]
   run python3 "$SCRIPT" lineage --name riesgo
-  [[ "$output" == *"<- trained_on"*"dataset:publico (N1)"* ]]
+  [[ "$output" == *"<- trained_on"*"dataset:secreto (N3)"* ]]
 }
 
 @test "origen inexistente: exit 1, mensaje que nombra el origen y el activo no se crea" {
@@ -350,4 +354,32 @@ print('ok')"
   [[ "$output" == *"required: --name"* ]]
   run python3 "$SCRIPT" list
   [ "$status" -eq 1 ]
+}
+
+@test "re-registrar un activo conserva su id y el lineage con sus vecinos" {
+  reg --type dataset --name up --level N2 > /dev/null
+  reg --type feature --name down --level N2 --from-name up --from-type dataset --relation feeds > /dev/null
+  run reg --type dataset --name up --level N2 --project nuevo
+  [ "$status" -eq 0 ]
+  run python3 "$SCRIPT" show --name up
+  [[ "$output" == "1"$'\t'"up"* ]]
+  [[ "$output" == *$'\tnuevo\t'* ]]
+  run python3 "$SCRIPT" lineage --name down
+  [[ "$output" == *"<- feeds"*"dataset:up (N2)"* ]]
+}
+
+@test "re-registrar un origen con un nivel que rompe la guarda de sus aristas se rechaza (exit 3)" {
+  reg --type dataset --name up --level N1 > /dev/null
+  reg --type feature --name down --level N1 --from-name up --from-type dataset --relation feeds > /dev/null
+  run reg --type dataset --name up --level N3
+  [ "$status" -eq 3 ]
+  run python3 "$SCRIPT" show --name up
+  [[ "$output" == *$'\tN1\t'* ]]
+}
+
+@test "re-registrar un destino por debajo del nivel de su origen se rechaza (exit 3)" {
+  reg --type dataset --name up --level N3 > /dev/null
+  reg --type feature --name down --level N3 --from-name up --from-type dataset --relation feeds > /dev/null
+  run reg --type feature --name down --level N1
+  [ "$status" -eq 3 ]
 }

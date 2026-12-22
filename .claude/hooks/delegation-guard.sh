@@ -23,10 +23,22 @@ if [[ ! -t 0 ]]; then
     INPUT=$(cat 2>/dev/null) || true
   fi
 fi
-[[ -z "$INPUT" ]] && exit 0
+# Fail-closed ante entrada ilegible o malformada (profile_gate ya saltó minimal)
+if [[ -z "$INPUT" ]]; then
+  echo "BLOCKED [Delegation Guard]: entrada vacía, no se puede evaluar la delegación (fail-closed)." >&2
+  exit 2
+fi
+if ! printf '%s' "$INPUT" | jq -e . >/dev/null 2>&1; then
+  echo "BLOCKED [Delegation Guard]: entrada no es JSON válido (fail-closed)." >&2
+  exit 2
+fi
+TOOL_NAME=$(printf '%s' "$INPUT" | jq -r 'if type=="object" and (.tool_name|type)=="string" and .tool_name!="" then .tool_name else empty end' 2>/dev/null) || TOOL_NAME=""
+if [[ -z "$TOOL_NAME" ]]; then
+  echo "BLOCKED [Delegation Guard]: entrada JSON sin tool_name válido (fail-closed)." >&2
+  exit 2
+fi
 
 # Only apply to Agent tool invocations
-TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
 [[ "$TOOL_NAME" != "Agent" ]] && exit 0
 
 # Check delegation depth
@@ -38,7 +50,11 @@ if [[ "$DEPTH" -ge 1 ]]; then
 fi
 
 # Extract agent prompt to check for delegation instructions
-PROMPT=$(printf '%s' "$INPUT" | jq -r '.tool_input.prompt // empty' 2>/dev/null) || true
+PROMPT=$(printf '%s' "$INPUT" | jq -r 'if (.tool_input|type)=="object" and (.tool_input.prompt|type)=="string" then .tool_input.prompt else empty end' 2>/dev/null) || true
+if [[ -z "$PROMPT" ]]; then
+  echo "BLOCKED [Delegation Guard]: falta tool_input.prompt en la invocación de agente (fail-closed)." >&2
+  exit 2
+fi
 
 if [[ -n "$PROMPT" ]] && [[ "$DEPTH" -ge 1 ]]; then
   # Check if subagent prompt tries to delegate

@@ -15,7 +15,7 @@ azure-devops-queries	Incomplete	134	REFACTOR	2026-11-15: test de comportamiento 
 azure-pipelines	Incomplete	125	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
 backlog-git-tracker	Incomplete	107	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
 banking-architecture	Incomplete	71	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
-bus-factor-analysis	Incomplete	100	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
+bus-factor-analysis	Incomplete	100	REFACTOR	2026-12-16: test de comportamiento certificado (88, 52 casos); mutación de bus-factor-scan.py (37/40, 3 equivalentes) y del wrapper .sh (13/13) verificada; hueco corregido (rutas con «unset» o «-text» se descartaban como binarias); falta solo savia.maturity: stable (edita .claude/, pendiente de la operadora)
 capacity-planning	Incomplete	127	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
 caveman	Incomplete	62	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
 client-profile-manager	Incomplete	140	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
@@ -34,7 +34,7 @@ context-rot-strategy	Incomplete	147	REFACTOR	completar tests/DOMAIN para calibra
 context-task-classifier	Calibrated	96	CALIBRATED	2026-11-15: test de comportamiento certificado (>=80) sobre clasificador y medidor, verificado por mutación (22 de 22 mutantes caen) y maturity stable
 cost-management	Incomplete	128	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
 dag-scheduling	Incomplete	141	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
-dependency-scanner	Incomplete	92	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
+dependency-scanner	Incomplete	92	REFACTOR	2026-12-16: test de comportamiento certificado (88, 47 casos); mutación de dependency-scan.sh 30/30 verificada; falta solo savia.maturity: stable (pendiente de la operadora)
 design-an-interface	Incomplete	107	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
 developer-experience	Incomplete	138	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
 devops-validation	Incomplete	119	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
@@ -55,7 +55,7 @@ git-secret-scanner	Calibrated	101	CALIBRATED	2026-10-02: test de comportamiento 
 governance-enterprise	Calibrated	89	CALIBRATED	2026-10-20: test de comportamiento certificado (>=80), lock del audit trail corregido (O_EXCL) y maturity stable; promocion pendiente del OK de la operadora al revisar el PR
 grill-me	Incomplete	65	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
 human-code-map	Incomplete	150	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
-iac-security-scanner	Incomplete	102	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
+iac-security-scanner	Incomplete	102	REFACTOR	2026-12-16: test de comportamiento certificado (90, 69 casos); mutación de iac-security-scan.sh 29/30 (1 equivalente) verificada; falta solo savia.maturity: stable (pendiente de la operadora)
 legal-compliance	Calibrated	128	CALIBRATED	2026-10-20: test de comportamiento certificado (>=80), install/update cubiertos sin red y maturity stable; promocion pendiente del OK de la operadora al revisar el PR
 lightpanda-browser	Incomplete	103	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)
 managed-content	Incomplete	73	REFACTOR	completar tests/DOMAIN para calibrar (propuesta)

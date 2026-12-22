@@ -65,6 +65,15 @@ describe('SE-424 H5: contención del almacenamiento', () => {
     expect(fs.existsSync(path.join(tmp, 'nuevo-fuera.md'))).toBe(false);
   });
 
+  it('auditoría Codex P1: si el enlace aparece tras contain(), write no pisa el destino externo', async () => {
+    fs.symlinkSync(path.join(tmp, 'fuera.md'), path.join(root, 'carrera.txt'));
+    const sec = (storage as unknown as { security: VaultSecurity }).security;
+    // Simula la carrera: contain() ve una ruta normal y, antes de escribir, la ruta pasa a ser un enlace.
+    vi.spyOn(sec, 'contain').mockReturnValue({ abs: path.join(fs.realpathSync(root), 'carrera.txt'), rel: 'carrera.txt' });
+    await expect(storage.write('carrera.txt', '# pisado\n')).rejects.toThrow();
+    expect(fs.readFileSync(path.join(tmp, 'fuera.md'), 'utf-8')).toBe('# Fuera\ncontenido-fuera\n');
+  });
+
   it('diff y log: no comparan ni listan rutas de fuera, ni aceptan opciones de git como ruta', async () => {
     for (const p of escapes()) {
       await expect(storage.diff(p), p).rejects.toThrow();

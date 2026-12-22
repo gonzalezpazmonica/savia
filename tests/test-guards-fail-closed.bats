@@ -265,3 +265,19 @@ plant_jq() {
   run env PATH="$SHIM:$PATH" bash -c 'printf "%s" "$1" | bash "$2"' _ '{"tool_name":"Bash","tool_input":{"command":"ls"}}' "$AREVIEW"
   [ "$status" -eq 2 ]
 }
+
+@test "precommit: enlace rastreado sustituido por un fichero con clave (tipo T) se escanea y bloquea" {
+  G="$BATS_TEST_TMPDIR/tipo"
+  git init -q -b agent/t "$G"
+  git -C "$G" config user.email t@example.com
+  git -C "$G" config user.name t
+  git -C "$G" config commit.gpgsign false
+  echo base > "$G/base.txt"; ln -s base.txt "$G/cfg.txt"
+  git -C "$G" add -A; git -C "$G" commit -q -m base
+  rm "$G/cfg.txt"; printf '%s\n' "$KEY" > "$G/cfg.txt"
+  git -C "$G" add cfg.txt
+  [[ "$(git -C "$G" diff --cached --name-status)" == T* ]]
+  run bash -c 'cd "$1" && bash "$2"' _ "$G" "$PRECOMMIT"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cfg.txt"* ]]
+}

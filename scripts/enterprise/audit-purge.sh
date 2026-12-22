@@ -118,7 +118,7 @@ esac
 
 SAFE_TABLE="${TABLE//\'/\'\'}"
 COUNT_SQL="SELECT count(*) FROM audit_log WHERE table_name = '${SAFE_TABLE}' AND created_at < '${BEFORE}'::timestamptz;"
-DELETE_SQL="DELETE FROM audit_log WHERE table_name = '${SAFE_TABLE}' AND created_at < '${BEFORE}'::timestamptz;"
+DELETE_SQL="WITH d AS (DELETE FROM audit_log WHERE table_name = '${SAFE_TABLE}' AND created_at < '${BEFORE}'::timestamptz RETURNING 1) SELECT count(*) FROM d;"
 
 # ── Dry-run when PGDATABASE is not set ───────────────────────────────────────
 
@@ -138,9 +138,14 @@ if ! command -v psql >/dev/null 2>&1; then
   exit 1
 fi
 
-# ── Pre-purge count ───────────────────────────────────────────────────────────
+# ── Pre-purge count y purga (rol savia_audit_purger: FORCE RLS) ─────────────
+# Fail-closed: si el rol no existe/no es miembro, psql falla y no se purga.
 
-ROWS="$(psql "${PGDATABASE}" -At -c "$COUNT_SQL" 2>&1)" || {
+run_sql() {
+  printf '%s\n' "SET ROLE savia_audit_purger;" "$1" | psql "${PGDATABASE}" -q -At -v ON_ERROR_STOP=1 2>&1
+}
+
+ROWS="$(run_sql "$COUNT_SQL")" || {
   echo "ERROR: psql count query failed: ${ROWS}" >&2
   exit 1
 }
@@ -150,12 +155,15 @@ POLICY_HASH="$(sha256sum "$RETENTION_DOC" | cut -d' ' -f1)"
 echo "Pre-purge: ${ROWS} rows in audit_log WHERE table_name='${TABLE}' AND created_at < '${BEFORE}'"
 echo "Retention policy hash: ${POLICY_HASH:0:16}..."
 
-# ── Execute purge ──────────────────────────────────────────────────────────────
-
-DELETED="$(psql "${PGDATABASE}" -At -c "$DELETE_SQL" 2>&1)" || {
+DELETED="$(run_sql "$DELETE_SQL")" || {
   echo "ERROR: purge failed: ${DELETED}" >&2
   exit 1
 }
+
+if ! [[ "$ROWS" =~ ^[0-9]+$ && "$DELETED" =~ ^[0-9]+$ ]] || (( DELETED < ROWS )); then
+  echo "ERROR: purge incomplete: counted ${ROWS} rows, deleted ${DELETED:-?}. Check that the role has the savia_audit_purger grant (RLS hides rows silently)." >&2
+  exit 1
+fi
 
 mkdir -p "$PURGE_LOG_DIR"
 LOG_FILE="${PURGE_LOG_DIR}/$(date +%Y-%m-%d).log"
@@ -166,8 +174,8 @@ LOG_FILE="${PURGE_LOG_DIR}/$(date +%Y-%m-%d).log"
   echo "operator:       ${USER:-unknown}"
   echo "table:          ${TABLE}"
   echo "before:         ${BEFORE}"
-  echo "rows_deleted:   ${ROWS}"
+  echo "rows_deleted:   ${DELETED}"
   echo "retention_hash: ${POLICY_HASH}"
 } >> "$LOG_FILE"
 
-echo "OK: purged ${ROWS} rows from audit_log (table_name='${TABLE}', before='${BEFORE}'). Log: ${LOG_FILE}"
+echo "OK: purged ${DELETED} rows from audit_log (table_name='${TABLE}', before='${BEFORE}'). Log: ${LOG_FILE}"

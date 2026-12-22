@@ -79,7 +79,11 @@ for n, line in enumerate(open(sys.argv[1]), 1):
     if d.get("day") == sys.argv[2] and d.get("hook"):
         seen.add(d["hook"])
 print(",".join(sorted(seen)))
-' "$log" "$day")"
+' "$log" "$day")" || {
+      echo "FAIL gate-unknown: python3 falló al leer o procesar $log (no medido)"
+      echo "gate-unknown: python3 falló al leer o procesar $log" >&2
+      return 1
+    }
   fi
   if [[ "$hooks" == INVALID:* ]]; then
     echo "FAIL gate-unknown: línea ${hooks#INVALID:} de $log no es JSON"

@@ -68,6 +68,8 @@ def falla(exc):
 
 
 class NocturnaBase(Base):
+    CID = nocturna.config_id(nocturna.configuracion(ENV))[:8]
+
     def paso(self, runner, dias=0, env=ENV):
         """Una pasada en T0 + `dias` días."""
         return nocturna.comprobar(self.root, ahora=T0 + dt.timedelta(days=dias), env=env, runner=runner)
@@ -189,17 +191,17 @@ class Racha(NocturnaBase):  # AC-35
         (p,) = self.peticiones_noct(dias=4)
         self.assertIn("5 noches seguidas", p["que"])
         self.assertIn("noche 6", p["si_no_contestas"])
-        self.assertEqual(p["id"], "nocturna-20260314")
+        self.assertEqual(p["id"], "nocturna-20260314_" + self.CID)
 
     def test_una_sola_peticion_nocturna_vigente_aunque_pasen_los_dias(self):
         for n in range(3):
             self.rojo(dias=n)
-        self.assertEqual(self.ids_en_fichero(), ["nocturna-20260312"])
+        self.assertEqual(self.ids_en_fichero(), ["nocturna-20260312_" + self.CID])
 
     def test_la_peticion_nocturna_vigente_de_ayer_se_sustituye_y_las_ajenas_se_respetan(self):
         self.publica(self.peticion("nocturna-20260309"), self.peticion("otra-cosa"))
         self.rojo(0)
-        self.assertEqual(sorted(self.ids_en_fichero()), ["nocturna-20260310", "otra-cosa"])
+        self.assertEqual(sorted(self.ids_en_fichero()), ["nocturna-20260310_" + self.CID, "otra-cosa"])
         self.publica(self.peticion("nocturna-20260309"), self.peticion("otra-cosa"))
         self.verde(1)
         self.assertEqual(self.ids_en_fichero(), ["otra-cosa"])
@@ -621,6 +623,19 @@ class Ejemplos(unittest.TestCase):
         d = os.path.join(PROJECT, "systemd")
         for f in os.listdir(d):
             self.assertTrue(f.endswith(".example") or f == "README.md", f)
+
+
+class Revision3(NocturnaBase):  # contra-evaluación de Codex sobre aud3-pulse
+    def test_status_no_muestra_el_cierre_de_otra_configuracion(self):
+        accion, _ = self.verde(1)
+        self.assertEqual(accion, "verde")
+        dia = (T0 + dt.timedelta(days=1)).astimezone(UTC).date().isoformat()
+        ajeno = events._event("nocturna_racha_cerrada", "N4", at=store.fmt(T0 + dt.timedelta(days=1)),
+                              longitud=9, dia=dia, config="0123456789abcdef")
+        store.append_jsonl(self.root, events.EVENTS, ajeno, "evento")
+        d = status.collect(self.root, ahora=T0 + dt.timedelta(days=1), env=ENV)
+        self.assertNotIn("cerrada", d["nocturna"])
+        self.assertNotIn("9 noches", status.render(d))
 
 
 if __name__ == "__main__":

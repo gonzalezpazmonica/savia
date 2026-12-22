@@ -28,23 +28,45 @@ read -r -d '' NEW_CONTENT <<EOF || true
 - **Tono**: Radical Honesty (Rule 24) · sin filler · femenino siempre (Savia)
 EOF
 
-# Replace section between markers
-TMP=$(mktemp)
+# Integridad previa: un único START y un único END, cada uno en su propia línea,
+# START antes de END. Sin esto el awk borraba el pie (sin END) o regeneraba en falso.
+START_RE='<!-- CRITICAL_FACTS_START -->'
+END_RE='<!-- CRITICAL_FACTS_END -->'
+[[ -f "$FILE" && -r "$FILE" ]] || { echo "ERROR: $FILE no existe o no es legible" >&2; exit 2; }
+count_of() { local n; n=$(grep -oF -- "$1" "$FILE" | wc -l) || return 1; echo "${n//[[:space:]]/}"; }
+line_of() { grep -nxF -- "$1" "$FILE" | cut -d: -f1; }
+n_start=$(count_of "$START_RE") || { echo "ERROR: no se pudo leer $FILE" >&2; exit 2; }
+n_end=$(count_of "$END_RE") || { echo "ERROR: no se pudo leer $FILE" >&2; exit 2; }
+l_start=$(line_of "$START_RE" | head -1); l_end=$(line_of "$END_RE" | head -1)
+if [[ "$n_start" != 1 || "$n_end" != 1 || -z "$l_start" || -z "$l_end" || "$l_start" -ge "$l_end" ]]; then
+  echo "ERROR: $FILE necesita exactamente un $START_RE y un $END_RE, cada uno en su línea y START antes de END" >&2
+  exit 2
+fi
+
+# Los temporales viven junto al destino: el reemplazo final es un mv atómico en el mismo
+# sistema de ficheros y, si el directorio no es escribible, falla aquí y no al anunciar éxito.
+CONTENT_TMP=$(mktemp) || { echo "ERROR: mktemp" >&2; exit 2; }
+if $CHECK; then TMP=$(mktemp) || { rm -f "$CONTENT_TMP"; exit 2; }
+else TMP=$(mktemp "${FILE}.XXXXXX") || { rm -f "$CONTENT_TMP"; echo "ERROR: no se puede escribir junto a $FILE" >&2; exit 2; }; fi
+trap 'rm -f "$CONTENT_TMP" "$TMP"' EXIT
+printf '%s\n' "$NEW_CONTENT" > "$CONTENT_TMP" || { echo "ERROR: escritura temporal" >&2; exit 2; }
 # BSD awk (macOS) rejects -v values containing newlines; pass content via file.
-CONTENT_TMP=$(mktemp)
-printf '%s\n' "$NEW_CONTENT" > "$CONTENT_TMP"
 awk -v newfile="$CONTENT_TMP" '
-  /<!-- CRITICAL_FACTS_START -->/ { print; while ((getline line < newfile) > 0) print line; in_section=1; next }
-  /<!-- CRITICAL_FACTS_END -->/ { in_section=0 }
+  $0 == "'"$START_RE"'" { print; while ((getline line < newfile) > 0) print line; in_section=1; next }
+  $0 == "'"$END_RE"'" { in_section=0 }
   !in_section { print }
-' "$FILE" > "$TMP"
-rm -f "$CONTENT_TMP"
+' "$FILE" > "$TMP" || { echo "ERROR: awk falló; $FILE intacto" >&2; exit 2; }
+# El resultado debe conservar ambos marcadores y no estar vacío antes de sustituir nada.
+if [[ ! -s "$TMP" ]] || [[ "$(grep -cxF -- "$START_RE" "$TMP")" != 1 ]] || [[ "$(grep -cxF -- "$END_RE" "$TMP")" != 1 ]]; then
+  echo "ERROR: el resultado generado no es válido; $FILE intacto" >&2; exit 2
+fi
 
 if $CHECK; then
-  if cmp -s "$TMP" "$FILE"; then rm -f "$TMP"; echo "OK: $FILE up to date"; exit 0; fi
-  diff "$FILE" "$TMP" | head -20; rm -f "$TMP"
+  if cmp -s "$TMP" "$FILE"; then echo "OK: $FILE up to date"; exit 0; fi
+  diff "$FILE" "$TMP" | head -20
   echo "STALE: $FILE — run: bash scripts/generate-critical-facts.sh" >&2
   exit 1
 fi
-mv "$TMP" "$FILE"
+chmod --reference="$FILE" "$TMP" 2>/dev/null || true
+mv -f "$TMP" "$FILE" || { echo "ERROR: no se pudo reemplazar $FILE" >&2; exit 2; }
 echo "Regenerated $FILE (workspace invariants only, SE-487)"

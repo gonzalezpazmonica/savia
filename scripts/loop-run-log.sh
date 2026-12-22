@@ -14,6 +14,36 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 LOOP_RUN_LOG_DIR="${LOOP_RUN_LOG_DIR:-$PROJECT_ROOT/output/loop-run-log}"
+while [[ "$LOOP_RUN_LOG_DIR" == */ && "$LOOP_RUN_LOG_DIR" != "/" ]]; do LOOP_RUN_LOG_DIR="${LOOP_RUN_LOG_DIR%/}"; done
+
+# Guard único de escritura (rediseño r3 aud4). Idéntico en loop-run-log.sh,
+# loop-state-init.sh y loop-state-prune.sh (un test lo verifica). Rechaza, con exit 1,
+# un symlink en la base (con o sin barra final), en cada ancestro de la base dentro
+# de la raíz del proyecto (p. ej. output/) o, si la base es externa, hasta «/»,
+# en el directorio de la skill y en el
+# fichero destino. Todo punto que cree, escriba o trunque estado pasa por aquí.
+loop_guard_write() {
+  local base="$1" skill="$2" fname="$3" root="$4" p
+  while [[ "$base" == */ && "$base" != "/" ]]; do base="${base%/}"; done
+  for p in "$base" "$base/$skill" "$base/$skill/$fname"; do
+    if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+  done
+  [[ "$base" == /* ]] || base="$PWD/$base"
+  p="$base"
+  if [[ "$base" == "$root"/* ]]; then
+    # Base dentro del proyecto: ancestros hasta la raíz (la raíz puede colgar de un symlink legítimo).
+    while [[ "$p" == "$root"/* ]]; do
+      p="$(dirname "$p")"
+      if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+    done
+  else
+    # Base personalizada fuera del proyecto: todos los ancestros hasta «/».
+    while [[ "$p" != "/" && "$p" != "." ]]; do
+      p="$(dirname "$p")"
+      if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+    done
+  fi
+}
 
 usage() {
   cat <<'EOF'
@@ -46,17 +76,25 @@ EOF
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
+# Nombre de skill: un solo componente, sin «..» ni separadores (evita path traversal)
+valid_skill() {
+  [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$1" != *..* ]] || die "--skill inválido (solo letras, dígitos, . _ -; sin '..' ni '/'): $1"
+}
+
 log_file() {
   local skill="$1"
+  valid_skill "$skill"
   echo "$LOOP_RUN_LOG_DIR/$skill/run-log.md"
 }
 
 ensure_log() {
   local skill="$1"
+  valid_skill "$skill"
   local dir="$LOOP_RUN_LOG_DIR/$skill"
-  mkdir -p "$dir"
   local f
   f="$(log_file "$skill")"
+  loop_guard_write "$LOOP_RUN_LOG_DIR" "$skill" run-log.md "$PROJECT_ROOT"
+  mkdir -p "$dir"
   if [[ ! -f "$f" ]]; then
     cat >"$f" <<EOF
 # Loop Run Log — ${skill}
@@ -96,6 +134,13 @@ cmd_append() {
     DONE|ESCALATED|ABORTED|TIMEOUT) ;;
     *) die "outcome debe ser DONE|ESCALATED|ABORTED|TIMEOUT, recibido: $outcome" ;;
   esac
+
+  # Campos de una sola línea: un salto de línea permitiría falsificar entradas
+  # (los encabezados «## fecha» delimitan las ejecuciones que cuenta stats).
+  local _f
+  for _f in "$notes" "$items" "$actions" "$escalations" "$tokens" "${LOOP_RUN_STARTED:-}"; do
+    [[ "$_f" != *$'\n'* && "$_f" != *$'\r'* ]] || die "append: los campos no admiten saltos de línea"
+  done
 
   ensure_log "$skill"
 
@@ -238,6 +283,7 @@ cmd_prune() {
 
   local f
   f="$(log_file "$skill")"
+  loop_guard_write "$LOOP_RUN_LOG_DIR" "$skill" run-log.md "$PROJECT_ROOT"
   [[ ! -f "$f" ]] && { echo "prune: log no existe, nada que podar"; return 0; }
 
   python3 - "$f" "$days" <<'PYEOF'
