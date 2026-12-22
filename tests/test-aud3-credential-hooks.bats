@@ -180,11 +180,72 @@ setup_sens() {
   [ "$status" -eq 2 ]
 }
 
+# ── HOLD Codex PR 1825: registro presente pero no interpretable bloquea ──────
+sens_reg() {  # sens_reg CONTENIDO -> Write sobre una ruta N4 con ese registro
+  printf '%s\n' "$1" > "$R/config/sensitive-paths.yaml"
+  sens Write "$R/data/relacion/a.md"
+}
+
+@test "sens: registro vacío bloquea" {
+  run sens_reg ""
+  [ "$status" -eq 2 ]
+}
+
+@test "sens: registro con YAML inválido bloquea" {
+  run sens_reg 'levels: [sin cerrar'
+  [ "$status" -eq 2 ]
+}
+
+@test "sens: registro sin niveles bloquea" {
+  run sens_reg 'version: "1.0"'
+  [ "$status" -eq 2 ]
+}
+
+@test "sens: registro con una clave de nivel duplicada bloquea" {
+  run sens_reg $'levels:\n  N4:\n    paths: ["data/relacion/**"]\n  N4:\n    paths: ["otra/**"]\n  N3:\n    paths: ["p/**"]\n  N2:\n    paths: []\nallowlist:\n  paths: []'
+  [ "$status" -eq 2 ]
+}
+
+@test "sens: registro con listas en línea se interpreta y protege" {
+  run sens_reg $'levels:\n  N4:\n    paths: ["data/relacion/**"]\n  N3:\n    paths: ["p/**"]\n  N2:\n    paths: []\nallowlist:\n  paths: []'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"protected path"* ]]
+}
+
+@test "sens: fallo de sed al leer el registro no abre la ruta protegida" {
+  setup_sens
+  BIN="$BATS_TEST_TMPDIR/bin-sed"; mkdir -p "$BIN"
+  printf '#!/bin/sh\nexit 1\n' > "$BIN/sed"; chmod +x "$BIN/sed"
+  PATH="$BIN:$PATH" run sens Write "$R/data/relacion/a.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "sens: sin PyYAML bloquea" {
+  setup_sens
+  mkdir -p "$BATS_TEST_TMPDIR/sinyaml"
+  echo 'raise ImportError("sin yaml")' > "$BATS_TEST_TMPDIR/sinyaml/yaml.py"
+  PYTHONPATH="$BATS_TEST_TMPDIR/sinyaml" run sens Write "$R/conf/a.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "sens: registro que no es un fichero bloquea" {
+  mkdir -p "$R/config/sensitive-paths.yaml"
+  run sens Write "$R/data/relacion/a.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "sens: registro como enlace simbólico roto bloquea" {
+  ln -s "$R/no-existe" "$R/config/sensitive-paths.yaml"
+  run sens Write "$R/data/relacion/a.md"
+  [ "$status" -eq 2 ]
+}
+
 CHK="scripts/check-staged-sensitive-paths.sh"
 
 @test "pre-commit invoca el control de rutas sensibles y rechaza el commit" {
   setup_sens
-  mkdir -p "$R/scripts"; cp "$REPO/$CHK" "$R/scripts/"
+  mkdir -p "$R/scripts" "$R/.claude/hooks/lib"; cp "$REPO/$CHK" "$R/scripts/"
+  cp "$REPO/.claude/hooks/lib/sensitive-registry.py" "$R/.claude/hooks/lib/"
   echo x > "$R/projects/alfa/private/a.md"
   git -C "$R" add -f projects/alfa/private/a.md
   git -C "$R" switch -q -c agent/t
