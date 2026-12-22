@@ -32,7 +32,7 @@ pending, implementing, validating, verified, completed. Pero no modela:
 agent-orchestrator modela 16 estados con transiciones explicitas, reset
 de contadores en cada transicion, y deteccion automatica de stuck/errored.
 pm-workspace necesita esto para cerrar el gap entre "slice completado"
-y "PR mergeado". El reaction engine (SPEC-050) está retirado.
+y "PR mergeado".
 
 ---
 
@@ -101,11 +101,6 @@ Estados transversales: stuck (timeout), needs_input (esperando humano)
 Reemplaza los 5 estados de slice por los 13 estados de sesion.
 Los locks siguen existiendo para crash recovery (PID detection).
 El state file se enriquece con status, transitions, pr info.
-
-### SPEC-050 (retirada)
-
-SPEC-050 está retirada: ningún componente actualiza el status a partir de
-eventos ni activa reacciones configuradas.
 
 ### Con agent-trace-log.sh
 

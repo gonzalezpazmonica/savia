@@ -76,3 +76,19 @@ teardown() {
   [ "$status" -eq 1 ]
   [[ "$output" != *"reaction"* ]]
 }
+
+@test "SPEC-051 no declara dependencias del motor retirado" {
+  SPEC051="$ROOT/docs/propuestas/SPEC-051-session-state-machine.md"
+  [ -s "$SPEC051" ]
+  run grep -niE 'SPEC-050|reaction|reacci' "$SPEC051"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "ninguna otra propuesta depende del motor retirado" {
+  run git -C "$ROOT" grep -niE 'SPEC-050|reaction.engine|reaction_retries' -- \
+    docs/propuestas ':!docs/propuestas/SPEC-050-reaction-engine.md' \
+    ':!docs/propuestas/INDEX.md'
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}

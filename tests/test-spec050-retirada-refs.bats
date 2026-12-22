@@ -12,7 +12,7 @@ setup() { cd "$(dirname "$BATS_TEST_FILENAME")/.." || exit 1; }
 @test "SPEC-051 solo nombra SPEC-050 diciendo que está retirada" {
   local spec=docs/propuestas/SPEC-051-session-state-machine.md
   run grep -c -i -E 'SPEC-050|reaction engine' "$spec"
-  [ "$output" -ge 1 ]
+  [ "$output" -eq 0 ]
   run bash -c "grep -n -i -E 'SPEC-050|reaction engine' $spec | grep -v -i 'retirad'"
   [ "$status" -eq 1 ]
 }
