@@ -1,33 +1,33 @@
-# ZeroClaw WiFi HTTP server — enables wireless Savia↔ESP32 comms
-# Runs a minimal HTTP server on the ESP32 for receiving commands
-# and sending responses over WiFi instead of serial USB.
+# ZeroClaw WiFi HTTP server — wireless Savia↔ESP32 comms instead of serial USB.
 import json
 import socket
 import gc
+import time
 
 
 class MiniHTTPServer:
     """Tiny HTTP server for ESP32 — handles JSON commands over WiFi.
 
-    Endpoints:
-      GET  /ping           → {"pong": true, "ip": "..."}
-      POST /cmd            → execute command, return JSON   (token)
-      GET  /status         → device info                    (token)
+    GET /ping → {"pong": true, "ip": "..."}; with token: POST /cmd, GET /status.
 
     SE-442 #25: binds only to the STA interface address (not every
     interface) and refuses to start without a shared token of
     MIN_TOKEN_LEN+ chars; /cmd and /status need header X-Zeroclaw-Token.
     """
     MIN_TOKEN_LEN = 16
+    MAX_PENDING = 4      # incomplete connections kept; the oldest is dropped
+    DEADLINE_MS = 1000   # total time to send the whole request
+    MAX_REQUEST = 2048
 
     def __init__(self, handler, port=80, token=None):
         self.handler = handler
         self.port = port
         self.token = token or ""
         self.sock = None
+        self.pending = []  # [socket, bytes received, accept ticks]
 
     def start(self):
-        """Start listening on the STA IP. Non-blocking via poll()."""
+        """Start listening on the STA IP."""
         if len(self.token) < self.MIN_TOKEN_LEN:
             raise ValueError("http_token missing or shorter than %d chars" % self.MIN_TOKEN_LEN)
         import network
@@ -57,43 +57,70 @@ class MiniHTTPServer:
         return diff == 0
 
     def poll(self):
-        """Check for incoming requests. Non-blocking."""
+        """Accept and read without blocking; answer complete requests only."""
         if not self.sock:
             return
         try:
-            cl, addr = self.sock.accept()
+            cl = self.sock.accept()[0]
+            cl.setblocking(False)
+            if len(self.pending) >= self.MAX_PENDING:
+                self.pending.pop(0)[0].close()
+            self.pending.append([cl, b"", time.ticks_ms()])
         except OSError:
-            return  # No connection waiting
+            pass  # No connection waiting
+        for conn in list(self.pending):
+            cl, data, since = conn
+            eof = False
+            try:
+                chunk = cl.recv(self.MAX_REQUEST + 1 - len(data))
+                eof = not chunk
+                data = conn[1] = data + chunk
+            except OSError:
+                pass  # Nothing to read yet; the deadline bounds real errors
+            done = self._complete(data)
+            expired = time.ticks_diff(time.ticks_ms(), since) >= self.DEADLINE_MS
+            if done or eof or expired or len(data) > self.MAX_REQUEST:
+                self.pending.remove(conn)
+                if done and len(data) <= self.MAX_REQUEST:
+                    self._reply(cl, data)
+                cl.close()
+                gc.collect()
+
+    def _complete(self, data):
+        """Headers ended and Content-Length bytes of body received."""
+        end = data.find(b"\r\n\r\n")
+        if end < 0:
+            return False
+        length = 0
+        for ln in data[:end].lower().split(b"\r\n")[1:]:
+            if ln.startswith(b"content-length:"):
+                try:
+                    length = int(ln[15:])
+                except ValueError:
+                    return False
+        return len(data) - end - 4 >= length
+
+    def _reply(self, cl, data):
         try:
-            cl.settimeout(2)
-            request = cl.recv(2048).decode('utf-8', 'ignore')
-            response = self._handle(request)
-            cl.send("HTTP/1.0 200 OK\r\n")
-            cl.send("Content-Type: application/json\r\n")
-            cl.send("Access-Control-Allow-Origin: *\r\n")
-            cl.send(f"Content-Length: {len(response)}\r\n")
-            cl.send("\r\n")
-            cl.send(response)
+            cl.settimeout(0.5)  # a peer that does not read cannot stall us
+            body = self._handle(data.decode('utf-8', 'ignore')).encode()
+            cl.sendall(("HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n"
+                        "Access-Control-Allow-Origin: *\r\n"
+                        "Content-Length: %d\r\n\r\n" % len(body)).encode() + body)
         except Exception as e:
             try:
                 err = json.dumps({"error": str(e)})
-                cl.send(f"HTTP/1.0 500 Error\r\n\r\n{err}")
+                cl.sendall(("HTTP/1.0 500 Error\r\n\r\n" + err).encode())
             except Exception:
                 pass
-        finally:
-            cl.close()
-            gc.collect()
 
     def _handle(self, request):
         """Route request to handler."""
         lines = request.split('\r\n')
-        if not lines:
-            return json.dumps({"error": "empty request"})
         method, path = "GET", "/"
         parts = lines[0].split(' ')
         if len(parts) >= 2:
             method, path = parts[0], parts[1]
-
         if path == "/ping":
             import network
             ip = network.WLAN(network.STA_IF).ifconfig()[0]
@@ -104,21 +131,20 @@ class MiniHTTPServer:
 
         if path == "/status":
             return json.dumps(self.handler.process("info"))
-
         if path == "/cmd" and method == "POST":
-            # Extract body
             body = ""
             if '\r\n\r\n' in request:
                 body = request.split('\r\n\r\n', 1)[1]
             if body:
-                result = self.handler.process(body)
-                return json.dumps(result)
+                return json.dumps(self.handler.process(body))
             return json.dumps({"error": "no body"})
 
         return json.dumps({"error": f"unknown: {method} {path}",
                            "routes": ["/ping", "/status", "/cmd"]})
 
     def stop(self):
+        while self.pending:
+            self.pending.pop()[0].close()
         if self.sock:
             self.sock.close()
             self.sock = None
