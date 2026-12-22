@@ -78,7 +78,6 @@ if ! _no_symlink_path "$SESSION_DIR"; then
   echo "[spill] ERROR: la ruta de spill cambió a symlink: $SESSION_DIR" >&2
   exit 1
 fi
-chmod 0700 "$SESSION_DIR" 2>/dev/null || true
 
 # ── Nombre final: random + safeName ─────────────────────────────────────────
 RANDOM_SUFFIX="$(od -An -N6 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"

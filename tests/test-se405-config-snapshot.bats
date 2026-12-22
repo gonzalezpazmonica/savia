@@ -10,6 +10,8 @@ setup() {
   WS="$TMPDIR/ws"; mkdir -p "$WS/.claude"
   CFG="$WS/.claude/settings.json"
   echo '{"v":1}' > "$CFG"
+  # Proyecto actual = $WS (restore solo escribe dentro de él o en los vigilados de HOME).
+  unset CLAUDE_PROJECT_DIR; export GIT_CEILING_DIRECTORIES="$TMPDIR"; cd "$WS"
 }
 
 teardown() { cd /; }
@@ -80,4 +82,97 @@ hook_payload() { printf '{"tool_name":"%s","tool_input":{"file_path":"%s"},"cwd"
   run bash "$SCRIPT"
   [ "$status" -eq 2 ]
   [[ "$output" == *"Usage"* ]]
+}
+
+# --- Revisión independiente (Codex) P1: confinamiento del destino de restore ---
+
+mk_snap() { bash "$SCRIPT" snapshot "$CFG" >/dev/null; id=$(bash "$SCRIPT" list "$CFG" | awk 'NR==1{print $1}'); }
+
+@test "P1: restore rejects a tampered .path pointing outside watched configs" {
+  mk_snap
+  victim="$TMPDIR/evil/settings.json"; mkdir -p "$TMPDIR/evil"; echo orig > "$victim"
+  printf '%s\n' "$victim" > "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path"
+  run bash "$SCRIPT" restore "$id" --confirm
+  [ "$status" -eq 1 ]
+  [ "$(cat "$victim")" = orig ]
+}
+
+@test "P1: restore rejects a dot-dot .path" {
+  mk_snap
+  printf '%s\n' "$WS/.claude/../.claude/settings.json" > "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path"
+  echo '{"v":2}' > "$CFG"
+  run bash "$SCRIPT" restore "$id" --confirm
+  [ "$status" -eq 1 ]
+  grep -q '"v":2' "$CFG"
+}
+
+@test "P1: restore rejects a target reached through a symlinked directory" {
+  mk_snap
+  mkdir -p "$TMPDIR/real/.claude"; echo '{"v":9}' > "$TMPDIR/real/.claude/settings.json"
+  ln -s "$TMPDIR/real" "$TMPDIR/link"
+  printf '%s\n' "$TMPDIR/link/.claude/settings.json" > "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path"
+  run bash "$SCRIPT" restore "$id" --confirm
+  [ "$status" -eq 1 ]
+  grep -q '"v":9' "$TMPDIR/real/.claude/settings.json"
+}
+
+# Codex #1828 P1: el destino se limita al proyecto actual y a los vigilados de HOME.
+@test "P1: restore rejects a canonical .path pointing to another directory's config" {
+  mk_snap
+  victim="$TMPDIR/ajeno/.claude/settings.json"; mkdir -p "${victim%/*}"; echo orig > "$victim"
+  printf '%s\n' "$victim" > "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path"
+  run bash "$SCRIPT" restore "$id" --confirm
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"fuera del proyecto actual"* ]]
+  [ "$(cat "$victim")" = orig ]
+}
+
+@test "P1: a sibling directory sharing the project's name prefix is outside it" {
+  mk_snap
+  victim="$WS-otro/.claude/settings.json"; mkdir -p "${victim%/*}"; echo orig > "$victim"
+  printf '%s\n' "$victim" > "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path"
+  run bash "$SCRIPT" restore "$id" --confirm
+  [ "$status" -eq 1 ]
+  [ "$(cat "$victim")" = orig ]
+}
+
+@test "P1: without CLAUDE_PROJECT_DIR the current project is the git toplevel" {
+  git init -q "$WS"; mk_snap; echo '{"v":2}' > "$CFG"
+  unset CLAUDE_PROJECT_DIR
+  mkdir "$WS/sub"; cd "$WS/sub"
+  run bash "$SCRIPT" restore "$id" --confirm
+  [ "$status" -eq 0 ]
+  grep -q '"v":1' "$CFG"
+}
+
+@test "P1: HOME as current directory does not open every project under it" {
+  export HOME="$TMPDIR/home"; victim="$HOME/otro/.claude/settings.json"
+  mkdir -p "${victim%/*}"; echo orig > "$victim"
+  mk_snap; printf '%s\n' "$victim" > "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path"
+  unset CLAUDE_PROJECT_DIR; export GIT_CEILING_DIRECTORIES="$TMPDIR"
+  cd "$HOME"
+  run bash "$SCRIPT" restore "$id" --confirm
+  [ "$status" -eq 1 ]
+  [ "$(cat "$victim")" = orig ]
+}
+
+@test "P1: watched files of HOME restore from any project" {
+  export HOME="$TMPDIR/home"
+  for f in .claude/settings.json .claude/settings.local.json .config/opencode/opencode.json .savia/preferences.yaml; do
+    mkdir -p "$HOME/$(dirname "$f")"; echo before > "$HOME/$f"
+    id=$(bash "$SCRIPT" snapshot "$HOME/$f"); echo after > "$HOME/$f"
+    run bash "$SCRIPT" restore "$id" --confirm
+    [ "$status" -eq 0 ]
+    [ "$(cat "$HOME/$f")" = before ]
+  done
+}
+
+@test "P1: restore rejects a symlinked .path file" {
+  mk_snap
+  echo "$CFG" > "$TMPDIR/otherpath"
+  rm "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path"; ln -s "$TMPDIR/otherpath" "$SAVIA_CONFIG_SNAPSHOT_DIR/$id.path"
+  echo '{"v":2}' > "$CFG"
+  run bash "$SCRIPT" restore "$id" --confirm
+  [ "$status" -eq 1 ]
+  grep -q '"v":2' "$CFG"
 }
