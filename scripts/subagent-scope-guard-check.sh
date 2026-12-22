@@ -35,7 +35,9 @@ check_guard() {
   for state in DONE DONE_WITH_CONCERNS BLOCKED; do
     [[ "$body" == *"$state"* ]] || { echo "sin estado $state: $f"; return 1; }
   done
-  [[ "$(wc -l < "$f")" -le 150 ]] || { echo "más de 150 líneas: $f"; return 1; }
+  local lines
+  lines=$(wc -l < "$f")
+  [[ "$lines" -le 150 ]] || { echo "más de 150 líneas: $f"; return 1; }
 }
 
 files=("$@")

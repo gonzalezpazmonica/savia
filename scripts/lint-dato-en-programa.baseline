@@ -8,7 +8,6 @@ L3-eval	projects/savia-vaults/scripts/e2e-test-dome.sh	if eval "$condition" 2>/d
 L3-eval	scripts/agent-degradation-canary.sh	actual_output=$(eval "$cmd" 2>&1) || actual_exit=$?
 L2-python-c	scripts/agent-gate.sh	_py() { python3 -c "$@"; }
 L3-eval	scripts/agent-gate.sh	eval "$gcmd" >/dev/null 2>&1 || exit_code=$?
-L2-python-c	scripts/agent-messaging.sh	if d['id']=='$id':
 L3-eval	scripts/agent-time-budget.sh	eval "$cmd"
 L3-eval	scripts/agent-time-budget.sh	score=$(eval "$score_cmd" 2>/dev/null)
 L3-shell-c	scripts/agent-time-budget.sh	timeout "$budget" bash -c "$cmd"
@@ -25,8 +24,6 @@ L2-python-c	scripts/ci-bats-deps.sh	print(f'wrote $DEPS_FILE ({total} tests, {le
 L2-python-c	scripts/ci-bats-deps.sh	rules_file = '$RULES_FILE'
 L2-python-c	scripts/ci-bats-deps.sh	total = int('$total')
 L2-python-c	scripts/ci-bats-deps.sh	with open('$DEPS_FILE', 'w') as f:
-L2-python-c	scripts/ci-test-quality-gate.sh	threshold = $THRESHOLD
-L2-python-c	scripts/ci-test-quality-gate.sh	threshold = $THRESHOLD
 L2-python-c	scripts/classifier-corpus-run.sh	if python3 -c "import sys; sys.exit(0 if float('$CONF') >= float('$CONF_MIN') else 1)" 2>/dev/null; then OK_CONF=1; fi
 L2-python-c	scripts/claude-md-drift-check.sh	d = json.load(open('$ROOT/.claude/settings.json'))
 L2-python-c	scripts/competitive-design.sh	data = json.load(open('$designs_file'))
@@ -40,7 +37,6 @@ L2-python-c	scripts/context-erosion-detect.sh	'file': '$file',
 L2-python-c	scripts/context-erosion-detect.sh	'lines': $lines,
 L2-python-c	scripts/context-erosion-detect.sh	'md5': '$md5',
 L2-python-c	scripts/context-erosion-detect.sh	'ts': '$now_iso',
-L3-eval	scripts/corporate-no-write-assert.sh	done < <(eval find "$SCAN_DIRS" -type f \( "$SCAN_EXTS" \) -print0 2>/dev/null)
 L2-python-c	scripts/dag-gate-cost-checker.sh	DAG_STEPS=$(python3 -c "$PARSER" "$INPUT_FILE") || exit 2
 L2-python-c	scripts/dag-gate-cost-checker.sh	DAG_STEPS=$(python3 -c "$PARSER") || exit 2
 L2-python-c	scripts/dev-session-discard.sh	with open('$STATE_FILE') as f:
@@ -51,8 +47,6 @@ L2-python-c	scripts/exit-package-generate.sh	db = sqlite3.connect('$ROOT/output/
 L2-python-c	scripts/exit-package-generate.sh	with open('$dir/kg-dump.json', 'w') as f:
 L2-python-c	scripts/exit-package-generate.sh	with open('$dir/kg-error.txt', 'w') as f:
 L2-python-c	scripts/ext-platform-card-validate.sh	_py() { python3 -c "$@"; }
-L2-python-c	scripts/fix-survival-check.sh	RATE=$(python3 -c "print(round($SURVIVED / $TOTAL, 4))")
-L2-python-c	scripts/fix-survival-check.sh	since_date() { date -u -d "$1 days ago" +"%Y-%m-%d" 2>/dev/null || python3 -c "from datetime import date, timedelta; print((date.today()-timedelta(days=$1)).isoformat())"; }
 L2-python-c	scripts/glm-validate.sh	data = json.load(open('$MANIFEST'))
 L2-python-c	scripts/glm-validate.sh	data = json.load(open('$MANIFEST'))
 L2-python-c	scripts/glm-verify.sh	data = json.load(open('$MANIFEST'))
@@ -63,9 +57,7 @@ L2-python-c	scripts/graph-temporal-ops.sh	'valid_from': '$ts',
 L2-python-c	scripts/graph-temporal-ops.sh	and e.get('invalid_at')=='$ts'):
 L2-python-c	scripts/graph-temporal-ops.sh	if (e.get('from')=='$FROM' and e.get('to')=='$TO' and e.get('relation')=='$REL'
 L2-python-c	scripts/graph-temporal-ops.sh	with open('$tmp') as f:
-L2-python-c	scripts/heat-scheduler.sh	data = json.load(open('$input'))
 L2-python-c	scripts/hooks-integrity-check.sh	d = json.load(open('$SETTINGS'))
-L3-eval	scripts/install-savia-bridge-system.sh	USER_HOME=$(eval echo "~$USER_NAME")
 L2-python-c	scripts/judge-calibration.sh	JC_JUDGE="$PUBLISH_JUDGE" python3 -c "$JC_LOADER"'
 L2-python-c	scripts/judge-calibration.sh	JC_JUDGE="${REPORT_JUDGE:-all}" python3 -c "$JC_LOADER"'
 L2-python-c	scripts/l13-meta-pruebas.sh	emit "M1" "$gap_mon" "$gap_base" "$(python3 -c "print(round($gap_base-$gap_mon,1))")" "$v" \
@@ -77,7 +69,6 @@ L2-python-c	scripts/l13-meta-pruebas.sh	gap_mon=$(python3 -c "print(round(abs($m
 L2-python-c	scripts/l13-meta-pruebas.sh	python3 -c "exit(0 if $adj <= $prev else 1)" && fit=$((fit+1))
 L2-python-c	scripts/l13-meta-pruebas.sh	python3 -c "exit(0 if $g2 < $g1 else 1)" && v="PASS"
 L2-python-c	scripts/l13-meta-pruebas.sh	python3 -c "exit(0 if $gap_mon < 15 or $gap_mon < $gap_base else 1)" && v="PASS"
-L2-python-c	scripts/learning-federate.sh	PAYLOAD=$(python3 -c "import json,sys;print(json.dumps({'path':'learning/$SHARE_ID.md','content':sys.argv[1]}))" "$CONTENT")
 L2-python-c	scripts/learning-reconcile.sh	if ( python3 -c "exit(0 if float('$sim') >= $SIM_THRESHOLD else 1)" ); then
 L2-python-c	scripts/learning-reconcile.sh	if [[ "$target_a" == "$target_b" ]] && ( python3 -c "exit(0 if float('$sim') >= $SIM_THRESHOLD else 1)" ); then
 L3-shell-c	scripts/lib/llm-healer.sh	healed=$(printf '%s' "$heal_prompt" | bash -c "$LLM_HEALER_LLM_CMD" 2>/dev/null || true)
@@ -101,22 +92,11 @@ L2-python-c	scripts/operator-grant.sh	python3 -I -c "$GRANT_PY" "$op" "$out" "$s
 L2-python-c	scripts/operator-grant.sh	python3 -I -c "$GRANT_PY" accept "$(request_file merge)" "$SIGNATURE" "$(scope_file merge)" \
 L2-python-c	scripts/operator-grant.sh	python3 -I -c "$GRANT_PY" check "$file" "$scope" "$slug" "$resource" \
 L2-python-c	scripts/operator-grant.sh	python3 -I -c "$GRANT_PY" repo "$u" 2>/dev/null || true
-L3-shell-c	scripts/overnight-sprint-state.sh	_assert "checkpoint sets in_progress" bash -c "grep -q 'in_progress' '$sf'"
-L3-shell-c	scripts/overnight-sprint-state.sh	_assert "complete resets failures" bash -c "python3 -c \"import json; d=json.load(open('$sf')); exit(0 if d['consecutive_failures']==0 else 1)\""
-L3-shell-c	scripts/overnight-sprint-state.sh	_assert "complete sets done" bash -c "grep -q '\"done\"' '$sf'"
-L3-shell-c	scripts/overnight-sprint-state.sh	_assert "export has header" bash -c "printf '%s\n' \"$tsv\" | head -1 | grep -q 'task_id'"
-L3-shell-c	scripts/overnight-sprint-state.sh	_assert "fail increments consecutive_failures" bash -c "python3 -c \"import json; d=json.load(open('$sf')); exit(0 if d['consecutive_failures']==1 else 1)\""
-L3-shell-c	scripts/overnight-sprint-state.sh	_assert "status has sprint_id field" bash -c "printf '%s' '$st2' | python3 -c \"import sys,json; d=json.load(sys.stdin); exit(0 if 'sprint_id' in d else 1)\""
-L3-shell-c	scripts/overnight-sprint-state.sh	_assert "status returns JSON" bash -c "printf '%s' '$st' | python3 -c 'import sys,json; json.load(sys.stdin)'"
 L3-shell-c	scripts/parallel-dispatch.sh	timeout "$timeout" bash -c "$cmd" > "$of" 2>&1
-L3-eval	scripts/parallel-specs-orchestrator.sh	eval "$(bash "${ROOT}/scripts/parallel-specs-db-sandbox.sh" init "${worktree_name}" 2>/dev/null || true)"
 L3-shell-c	scripts/parallel-specs-orchestrator.sh	timeout "${MAX_RUNTIME_MINUTES}m" bash -c "${resolved}" >> "${log_file}" 2>&1
 L3-shell-c	scripts/pipeline-stage-runner.sh	if timeout "$TIMEOUT" bash -c "$COMMAND" >> "$STAGE_LOG" 2>&1; then
 L3-shell-c	scripts/poc-verify.sh	"$image" bash -c "$inner" > "$tmp_out" 2>&1
 L3-shell-c	scripts/poc-verify.sh	POC_VERIFY_POC="$poc_path" timeout "$timeout_secs" bash -c "$resolved" > "$tmp_out" 2>&1
-L2-python-c	scripts/pre-push-security-gate.sh	item['scan_ts'] = '$DATE_TAG'
-L2-python-c	scripts/pre-push-security-gate.sh	items = json.load(open('$TMPFILE'))
-L2-python-c	scripts/pre-push-security-gate.sh	with open('$FINDINGS_FILE', 'a') as out:
 L2-python-c	scripts/priority/validate-spec-frontmatter.sh	expected=$(python3 -c "print(round(($value * $urgency) / max(1, $effort_score), 1))")
 L2-python-c	scripts/priority/validate-spec-frontmatter.sh	tolerance = expected * $TOLERANCE + 0.1
 L2-python-c	scripts/priority/validate-spec-frontmatter.sh	v, u, e, ps = $value, $urgency, $effort_score, $priority_score
@@ -143,18 +123,7 @@ L2-python-c	scripts/reconciliation-pilot.sh	| auto-resolve | ${COUNT_AUTO} | $(p
 L2-python-c	scripts/reconciliation-pilot.sh	| conflict-doc | ${COUNT_CONFLICT} | $(python3 -c "print(f'{${COUNT_CONFLICT}/${COUNT_TOTAL}*100:.1f}%')" 2>/dev/null || echo "n/a") |
 L2-python-c	scripts/reconciliation-pilot.sh	| evolution | ${COUNT_EVOLUTION} | $(python3 -c "print(f'{${COUNT_EVOLUTION}/${COUNT_TOTAL}*100:.1f}%')" 2>/dev/null || echo "n/a") |
 L2-python-c	scripts/reconciliation-stats.sh	echo " auto-rate: $(python3 -c "print(f'{$auto/$total*100:.1f}%')" 2>/dev/null || echo 'n/a')"
-L2-python-c	scripts/relacion-capture.sh	'entry_id': '$ENTRY_ID',
-L2-python-c	scripts/relacion-capture.sh	'hash_prev': '$PREV_HASH',
-L2-python-c	scripts/relacion-capture.sh	'texto': '''$TEXTO''',
-L2-python-c	scripts/relacion-capture.sh	'tipo': '$TIPO',
-L2-python-c	scripts/relacion-capture.sh	'ts': '$(date -u +%Y-%m-%dT%H:%M:%SZ)',
-L2-python-c	scripts/relacion-capture.sh	entry['claim_id'] = '$CLAIM_ID'
-L2-python-c	scripts/relacion-capture.sh	entry['contexto'] = open('$CONTEXTO').read()[:500] if '$CONTEXTO' else ''
-L2-python-c	scripts/relacion-capture.sh	if '$CLAIM_ID':
-L2-python-c	scripts/relacion-capture.sh	if '$CONTEXTO':
 L2-python-c	scripts/release-invariants.sh	hooks) python3 -c "import json,sys;d=json.load(open('$ROOT/.claude/settings.json'));print(sum(len(m.get('hooks',[])) for ev in d.get('hooks',{}).values() for m in ev))" 2>/dev/null || echo 0 ;;
-L2-python-c	scripts/rule-manifest-integrity.sh	if ! python3 -c "import json; json.load(open('$MANIFEST_FILE'))" 2>/dev/null; then
-L2-python-c	scripts/rule-manifest-integrity.sh	with open('$MANIFEST_FILE') as f:
 L2-python-c	scripts/sagi-pruebas.sh	delta=$(python3 -c "print(round($l10-$base,1))")
 L2-python-c	scripts/sagi-pruebas.sh	python3 -c "exit(0 if $l10 > $l1 and ($l10-$base) > 0 else 1)" || v="FAIL"
 L2-python-c	scripts/sagi-pruebas.sh	python3 -c "print(round(float('$1')*100,1))"
@@ -178,7 +147,6 @@ L2-python-c	scripts/savia-goal.sh	d['updated_at'] = '${ts}'
 L2-python-c	scripts/savia-goal.sh	read_current | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('${field}',''))" 2>/dev/null
 L2-python-c	scripts/savia-goal.sh	updated=$(echo "$cur" | python3 -c "import sys,json; d=json.load(sys.stdin); d['state']='paused'; d['paused_at']='${ts}'; d['updated_at']='${ts}'; print(json.dumps(d))")
 L2-python-c	scripts/savia-goal.sh	updated=$(echo "$cur" | python3 -c "import sys,json; d=json.load(sys.stdin); d['state']='pursuing'; d['paused_at']=None; d['updated_at']='${ts}'; print(json.dumps(d))")
-L3-shell-c	scripts/savia-install.sh	bash -c "SAVIA_AUTOMATIONS_DIR='$ROOT/.savia/automations' $ROOT/scripts/savia-automations.sh create --name sagi-orquestador-diario --schedule 'daily 08:30' --instructions 'Ejecutar el orquestador SAGI con LLM local (bash scripts/savia-orchestrator.sh --task \"consolidar aprendizaje\" --decide llm --iterations 1). CRIT-001: solo Ollama 127.0.0.1:11434, NUNCA cloud.' || true"
 L2-python-c	scripts/savia-setup.sh	printf '%-14s %s\n' "mcp" "$(python3 -c "import json;d=json.load(open('$OPENCODE_JSON'));print(','.join(k for k,v in (d.get('mcp') or {}).items() if v.get('enabled')!=False) or 'ninguno')" 2>/dev/null)"
 L2-python-c	scripts/savia-setup.sh	printf '%-14s %s\n' "workspaces" "$(python3 -c "import json,os;d=json.load(open('$STATE_FILE')) if os.path.exists('$STATE_FILE') else {};ws=d.get('workspaces') or {};print(', '.join(os.path.basename(k) for k in ws) or 'ninguno')" 2>/dev/null)"
 L3-eval	scripts/savia-setup.sh	eval "printf '%s' \"\${$a}\""
@@ -194,7 +162,6 @@ L2-python-c	scripts/setup-opencode-permissions.sh	denys=$(python3 -c "import jso
 L2-python-c	scripts/setup-opencode-permissions.sh	perms=$(python3 -c "import json; d=json.load(open('$TARGET')); print(len(d.get('permissions',{}).get('allow',[])))" 2>/dev/null || echo "0")
 L2-python-c	scripts/setup-opencode-permissions.sh	perms=$(python3 -c "import json; d=json.load(open('$TARGET')); print(len(d.get('permissions',{}).get('allow',[])))" 2>/dev/null || echo "?")
 L3-eval	scripts/setup-savia-dual.sh	run() { if [[ $DRY_RUN -eq 1 ]]; then echo " + $*"; else eval "$*"; fi }
-L3-eval	scripts/setup-savia-remote.sh	MAIN_SAVIA="$(eval echo ~"$(logname 2>/dev/null || echo monica)")/savia"
 L2-python-c	scripts/skill-quality-eval-all.sh	'block': $BLOCK_COUNT,
 L2-python-c	scripts/skill-quality-eval-all.sh	'cached': $CACHED_COUNT,
 L2-python-c	scripts/skill-quality-eval-all.sh	'date': '$(date +%Y-%m-%d)',
@@ -293,13 +260,6 @@ L2-python-c	scripts/tribunal-critic.sh	r = json.load(open('$RUBRIC_FILE'))
 L2-python-c	scripts/tribunal-critic.sh	r = json.load(open('$RUBRIC_FILE'))
 L2-python-c	scripts/tribunal-critic.sh	r = json.load(open('$RUBRIC_FILE'))
 L2-python-c	scripts/tribunal-critic.sh	r = json.load(open('$RUBRIC_FILE'))
-L2-python-c	scripts/truth-tribunal.sh	${scores[calibration]:-0} * $w_cal +
-L2-python-c	scripts/truth-tribunal.sh	${scores[coherence]:-0} * $w_coh +
-L2-python-c	scripts/truth-tribunal.sh	${scores[completeness]:-0} * $w_cmp +
-L2-python-c	scripts/truth-tribunal.sh	${scores[compliance]:-0} * $w_comp,
-L2-python-c	scripts/truth-tribunal.sh	${scores[factuality]:-0} * $w_f +
-L2-python-c	scripts/truth-tribunal.sh	${scores[hallucination]:-0} * $w_h +
-L2-python-c	scripts/truth-tribunal.sh	${scores[source-traceability]:-0} * $w_s +
 L2-python-c	scripts/turn-sdlc-audit.sh	python3 -c "import json,sys; json.load(open('$SETTINGS'))" 2>/dev/null \
 L3-shell-c	scripts/validate-ci-local.sh	( if (cd "$REPO_ROOT_CI" && bash -c "$check") >/dev/null 2>&1; then
 L2-python-c	scripts/verify-principal.sh	with open('$ROOT/.claude/settings.local.json') as f:
