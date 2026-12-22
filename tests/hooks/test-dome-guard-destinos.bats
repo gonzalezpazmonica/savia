@@ -165,3 +165,12 @@ expect() {
     'uniq -f "$n" src/a' 'uniq -f 1 "$f"' 'curl -H"Do: $t" http://x'
   expect ask 'truncate -s "$n" "$f"' 'mkdir -m 755 "$d"' 'uniq -f 1 src/a "$f"' 'touch -d "$t" "$f"'
 }
+
+@test "single quotes inside a shell -c or eval do not make an expanded variable readable" {
+  expect ask "bash -c \"sort -o '\$f' src/a\"" "bash -c \"tee '\$f'\"" "sh -c \"echo x > '\$f'\"" \
+    "bash -c \"cp src/a '\$f'\"" "bash -c \"rm '\$f'\"" "eval \"tee '\$f'\"" "bash -c \"tee '\${f}'\"" \
+    "bash -c \"tee '\$(echo z)'\"" "bash -c \"tee '\$1'\"" "bash -c \"sort -o'\$f' src/a\"" \
+    'bash -c "tee \\$f"' "sh -c \"bash -c \\\"tee '\$f'\\\"\"" "bash -c \"tee '\$HOME/notas/a'\""
+  expect pass "bash -c \"sort '\$f'\"" "eval \"echo '\$f'\"" "bash -c \"cat '\$f' > src/out\"" \
+    "bash -c \"tee '\$HOME/x'\""
+}
