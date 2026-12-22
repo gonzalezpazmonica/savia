@@ -95,6 +95,13 @@ MOCK_MY_ITEMS = {
 }
 
 
+def _wiql_literal(value: str) -> str:
+    """Literal WIQL entre comillas simples; la comilla interna se duplica. Rechaza control."""
+    if any(ord(c) < 32 for c in value):
+        raise ValueError("control characters in WIQL value")
+    return "'" + value.replace("'", "''") + "'"
+
+
 def _ado_wiql(query: str, org: str, project: str, pat: str) -> list:
     """Execute WIQL query. PAT never logged."""
     auth = base64.b64encode(f":{pat}".encode()).decode()
@@ -104,13 +111,19 @@ def _ado_wiql(query: str, org: str, project: str, pat: str) -> list:
          "-H", "Content-Type: application/json",
          "-X", "POST",
          f"{org.rstrip('/')}/_apis/wit/wiql?api-version=7.1",
+         "-w", "\n%{http_code}",
          "-d", json.dumps({"query": query})],
         capture_output=True, text=True, timeout=15,
     )
     if result.returncode != 0:
         raise RuntimeError(f"curl error: {result.stderr[:100]}")
-    data = json.loads(result.stdout)
-    return data.get("workItems", [])
+    body, _, code = result.stdout.rpartition("\n")
+    if not code.strip().startswith("2"):
+        raise RuntimeError(f"Azure DevOps HTTP {code.strip() or '?'}")
+    data = json.loads(body)
+    if not isinstance(data, dict) or "workItems" not in data:
+        raise RuntimeError("unexpected Azure DevOps response (no workItems)")
+    return data["workItems"]
 
 
 def _ado_sprint_status(backend: dict, pat: str) -> dict:
@@ -124,7 +137,10 @@ def _ado_sprint_status(backend: dict, pat: str) -> dict:
              f"{org.rstrip('/')}/{project}/_apis/work/teamsettings/iterations?$timeframe=current&api-version=7.1"],
             capture_output=True, text=True, timeout=10,
         )
-        iterations = json.loads(resp.stdout).get("value", [])
+        idata = json.loads(resp.stdout)
+        if resp.returncode != 0 or not isinstance(idata, dict) or "value" not in idata:
+            raise RuntimeError("unexpected Azure DevOps response for iterations")
+        iterations = idata["value"]
         if not iterations:
             return {"error": "No current sprint found", "items": []}
         sprint = iterations[0]
@@ -132,7 +148,7 @@ def _ado_sprint_status(backend: dict, pat: str) -> dict:
         iter_path = sprint.get("path", "")
         wiql = (
             f"SELECT [System.Id],[System.Title],[System.State],[System.AssignedTo] "
-            f"FROM WorkItems WHERE [System.IterationPath] = '{iter_path}'"
+            f"FROM WorkItems WHERE [System.IterationPath] = {_wiql_literal(iter_path)}"
         )
         items = _ado_wiql(wiql, org, project, pat)
         return {
@@ -231,6 +247,9 @@ def main() -> int:
         title = "SPRINT STATUS" if args.sprint_status else "MY ITEMS"
         _print_table(title, result)
 
+    # Un fallo real (PAT ausente, HTTP, respuesta inválida) no puede salir como éxito.
+    if not use_mock and "error" in result:
+        return 1
     return 0
 
 

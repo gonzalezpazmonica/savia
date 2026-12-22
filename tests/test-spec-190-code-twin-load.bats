@@ -17,6 +17,7 @@ setup() {
   LINT_SCRIPT="${REPO_ROOT}/scripts/code-twin-lint.sh"
   TWIN="${REPO_ROOT}/${FIXTURES}"
   OUT_DIR="$(mktemp -d)"
+  echo "Zzproj" > "${OUT_DIR}/names0.txt"
 }
 
 teardown() {
@@ -240,22 +241,22 @@ EOF
 # ---------------------------------------------------------------------------
 
 @test "anonymize exits 0 on valid input" {
-  run bash "${ANON_SCRIPT}" "${TWIN}" "${OUT_DIR}/anon"
+  run bash "${ANON_SCRIPT}" "${TWIN}" "${OUT_DIR}/anon" --anon-list "${OUT_DIR}/names0.txt"
   [ "$status" -eq 0 ]
 }
 
 @test "anonymize reports count of CTFs processed" {
-  run bash "${ANON_SCRIPT}" "${TWIN}" "${OUT_DIR}/anon"
+  run bash "${ANON_SCRIPT}" "${TWIN}" "${OUT_DIR}/anon" --anon-list "${OUT_DIR}/names0.txt"
   [[ "$output" == *"anonymized"* ]]
 }
 
 @test "anonymize creates output directory" {
-  bash "${ANON_SCRIPT}" "${TWIN}" "${OUT_DIR}/anon-out"
+  bash "${ANON_SCRIPT}" "${TWIN}" "${OUT_DIR}/anon-out" --anon-list "${OUT_DIR}/names0.txt"
   [ -d "${OUT_DIR}/anon-out" ]
 }
 
 @test "anonymize preserves directory structure in output" {
-  bash "${ANON_SCRIPT}" "${TWIN}" "${OUT_DIR}/anon-struct"
+  bash "${ANON_SCRIPT}" "${TWIN}" "${OUT_DIR}/anon-struct" --anon-list "${OUT_DIR}/names0.txt"
   [ -d "${OUT_DIR}/anon-struct/domain" ]
   [ -d "${OUT_DIR}/anon-struct/application" ]
 }
@@ -279,7 +280,7 @@ status: DRAFT
 # TestModule
 **Source**: `/home/user/myproject/src/domain/module.py`
 EOF
-  bash "${ANON_SCRIPT}" "${src_dir}" "${OUT_DIR}/anon-paths"
+  bash "${ANON_SCRIPT}" "${src_dir}" "${OUT_DIR}/anon-paths" --anon-list "${OUT_DIR}/names0.txt"
   grep -q '{project_path}' "${OUT_DIR}/anon-paths/domain/module.md"
   ! grep -q '/home/user/myproject' "${OUT_DIR}/anon-paths/domain/module.md"
 }
@@ -305,7 +306,8 @@ EOF
   anon_file="${OUT_DIR}/anon-names.txt"
   echo "Acme" > "${anon_file}"
   bash "${ANON_SCRIPT}" "${src_dir}" "${OUT_DIR}/anon-named" --anon-list "${anon_file}"
-  ! grep -qi 'AcmeCorporation\|Acme Corporation\|AcmeService' "${OUT_DIR}/anon-named/domain/acme.md" || true
+  run grep -qi 'AcmeCorporation\|Acme Corporation\|AcmeService' "${OUT_DIR}/anon-named/domain/acme.md"
+  [ "$status" -ne 0 ]
   grep -qi '{project}' "${OUT_DIR}/anon-named/domain/acme.md"
 }
 
@@ -337,8 +339,7 @@ EOF
   empty_twin="${OUT_DIR}/empty-twin"
   mkdir -p "${empty_twin}"
   run bash "${SYNC_SCRIPT}" "${empty_twin}"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"OK"* ]]
+  [ "$status" -eq 2 ]
 }
 
 @test "boundary: load at exactly 80 percent triggers summary mode" {

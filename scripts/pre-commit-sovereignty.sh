@@ -14,7 +14,7 @@ RED='\033[0;31m'; NC='\033[0m'
 STAGED_Z=$(mktemp 2>/dev/null) || { echo "SAVIA SHIELD: no se pudo crear un temporal; no se puede evaluar." >&2; exit 1; }
 SCAN=$(mktemp 2>/dev/null) || { echo "SAVIA SHIELD: no se pudo crear un temporal; no se puede evaluar." >&2; exit 1; }
 trap 'rm -f "$STAGED_Z" "$SCAN"' EXIT
-git diff --cached --name-only -z --diff-filter=ACM > "$STAGED_Z" 2>/dev/null || { echo "SAVIA SHIELD: git no pudo listar lo staged; no se puede evaluar." >&2; exit 1; }
+git diff --cached --name-only -z --diff-filter=d > "$STAGED_Z" 2>/dev/null || { echo "SAVIA SHIELD: git no pudo listar lo staged; no se puede evaluar." >&2; exit 1; }
 [[ -s "$STAGED_Z" ]] || exit 0
 
 BLOCKED=0

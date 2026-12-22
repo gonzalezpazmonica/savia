@@ -73,7 +73,7 @@ campos. Los hooks que no pueden medir (sin `jq`) lo registran con `gate_unmeasur
 | `ast-quality-gate.sh` | 0 / 1 | `clean` / `findings` |
 | | 2 (entorno), 3 (UNVERIFIED) | `unknown` |
 | `pre-push-security-gate.sh` | 0 con gitleaks / 1 | `clean` / `findings` |
-| | 0 sin gitleaks | `unknown` (registrado; con `SAVIA_GATE_UNKNOWN=block` sale 1) |
+| | 1 sin gitleaks (por defecto) | `unknown` (registrado; gate de salida: falla cerrado; con `SAVIA_GATE_UNKNOWN=warn` sale 0) |
 | `security-scan.sh`, `vuln-scan.sh` | 0 sin `--ci` | según la línea `gate-result` |
 | | `--ci`: 0 / 1 | `clean` / `findings` |
 | | `--ci`: 0 con aviso `WARN` | `unknown` (grep ilegible o sin hooks; registrado; con `SAVIA_GATE_UNKNOWN=block` sale 1) |

@@ -95,7 +95,9 @@ def is_binary_file(repo, path):
     rc, out, _ = _run(["git", "check-attr", "diff", "--", path], repo)
     if rc != 0:
         return False
-    return "unset" in out or "-text" in out
+    # Salida: "<ruta>: diff: <valor>". Se mira el valor (tras el ultimo ": "), no toda la linea:
+    # una ruta como "src/unset.py" o "docs/my-text.md" no la convierte en binaria.
+    return out.strip().rsplit(": ", 1)[-1] == "unset"
 
 
 def get_tracked_files(repo):

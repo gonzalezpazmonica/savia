@@ -34,8 +34,10 @@
 # ilegible, lista mal formada, ningún fichero que analizar).
 #
 # Fuera de alcance (no detectado; revisión de seguridad de #1718):
-#   - Un fichero que git lista pero no se puede comprobar (directorio sin permiso x) o un
-#     enlace simbólico en scripts/ se omiten sin error; ANALIZADOS solo vigila el caso de 0.
+#   - Un fichero que git lista pero no se puede comprobar (directorio sin permiso x) se
+#     omite sin error; ANALIZADOS solo vigila el caso de 0.
+#   - Un enlace simbólico (a fichero o directorio) dentro del alcance sale 2: no se sigue
+#     ni se omite (auditoría de Codex 2026-12-11).
 # Lo que hace cumplir la CI: la fila de `validate-ci-local.sh --fresh-only --quick`
 # («Generated artifacts fresh») ejecuta este lint y falla con salida 1 ante una ruta
 # fija nueva o ante una entrada obsoleta de la lista base. La suite
@@ -93,10 +95,34 @@ def in_scope(rel):
     return ((p[0] == "scripts" and len(p) > 1) or (p[:2] == [".claude", "hooks"] and len(p) > 2)
             or (p[0] == "projects" and len(p) > 3 and p[2] == "scripts"))
 
+def relevant(rel):
+    """¿rel es el alcance, un ancestro suyo o algo dentro? Un enlace ahí lo esconde."""
+    p = rel.split("/")
+    return (p[0] == "scripts" or (p[0] == ".claude" and (len(p) == 1 or p[1] == "hooks"))
+            or (p[0] == "projects" and (len(p) <= 2 or p[2] == "scripts")))
+
+_linkcache = {}
+def link_in_chain(rel):
+    """Primer componente de rel (de la raíz hacia dentro) que es enlace y es relevante."""
+    p = rel.split("/")
+    for k in range(1, len(p) + 1):
+        sub = "/".join(p[:k])
+        if sub not in _linkcache:
+            _linkcache[sub] = relevant(sub) and os.path.islink(os.path.join(root, sub))
+        if _linkcache[sub]:
+            return sub
+    return None
+
 def candidates():
     top = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel"],
                          capture_output=True, text=True)
     if top.returncode == 0 and os.path.realpath(top.stdout.strip()) == root:
+        # git no lista nada tras un enlace de pathspec (.claude/hooks con .claude enlace):
+        # los ancestros fijos se comprueban antes de preguntar a git.
+        for fixed in ("scripts", ".claude", ".claude/hooks", "projects"):
+            bad = link_in_chain(fixed)
+            if bad:
+                die(f"enlace simbólico en el alcance (no se sigue ni se omite): {bad}")
         ls = subprocess.run(["git", "-C", root, "ls-files", "-z", "-co", "--exclude-standard",
                              "--", "scripts", ".claude/hooks", "projects"], capture_output=True)
         if ls.returncode != 0:
@@ -108,11 +134,20 @@ def candidates():
             die(f"no se pudo leer el directorio {e.filename}: {e.strerror}")
         for dirpath, dirs, files in os.walk(root, onerror=onerr):
             dirs.sort()
+            # os.walk no entra en enlaces a directorio: un enlace en el alcance
+            # esconderia scripts enteros. Fail-closed.
+            for d in dirs:
+                drel = os.path.relpath(os.path.join(dirpath, d), root).replace(os.sep, "/")
+                if os.path.islink(os.path.join(dirpath, d)) and relevant(drel):
+                    die(f"enlace simbólico en el alcance (no se sigue ni se omite): {drel}")
             for f in sorted(files):
                 rels.append(os.path.relpath(os.path.join(dirpath, f), root).replace(os.sep, "/"))
     for rel in rels:
         full = os.path.join(root, rel)
-        if in_scope(rel) and os.path.isfile(full) and not os.path.islink(full):
+        bad = link_in_chain(rel)
+        if bad:
+            die(f"enlace simbólico en el alcance (no se sigue ni se omite): {bad}")
+        if in_scope(rel) and os.path.isfile(full):
             yield rel, full
 
 SH_BANG = re.compile(rb"^#!.*[/ ](ba|da|z|k)?sh(\s|$)")

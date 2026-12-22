@@ -46,12 +46,36 @@ fi
 SAFE_SESSION=$(printf '%s' "$SESSION" | tr '/\\' '__' | tr -cd '[:alnum:]._-')
 [[ -z "$SAFE_SESSION" || "$SAFE_SESSION" == "." || "$SAFE_SESSION" == ".." ]] && SAFE_SESSION="default"
 SESSION_DIR="$SPILL_ROOT/$SAFE_SESSION"
-if [[ -L "$SESSION_DIR" ]]; then
-  echo "[spill] ERROR: el directorio de sesión es un symlink: $SESSION_DIR" >&2
+
+# Ningún componente de la ruta raíz puede ser enlace: se comprueba SPILL_ROOT y
+# cada ancestro hasta la raíz del repo (o, fuera del repo, los dos niveles sobre
+# SPILL_ROOT), antes y después de crear el directorio.
+_REPO_TOP="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+_no_symlink_path() {
+  local p="$1" n=0
+  while [[ "$p" != "/" && "$p" != "." && -n "$p" ]]; do
+    [[ -L "$p" ]] && return 1
+    if [[ -n "$_REPO_TOP" && "$p" == "$_REPO_TOP" ]]; then _BOUNDARY="$p"; return 0; fi
+    n=$((n + 1))
+    if [[ -z "$_REPO_TOP" || "$SPILL_ROOT" != "$_REPO_TOP"/* ]]; then
+      [[ $n -ge 3 ]] && { _BOUNDARY="$p"; return 0; }
+    fi
+    p="$(dirname "$p")"
+  done
+  _BOUNDARY="$p"
+  return 0
+}
+_BOUNDARY="/"
+if ! _no_symlink_path "$SESSION_DIR"; then
+  echo "[spill] ERROR: la ruta de spill contiene un symlink: $SESSION_DIR" >&2
   exit 1
 fi
 if ! mkdir -p "$SESSION_DIR" 2>/dev/null; then
   echo "[spill] ERROR: no se pudo crear $SESSION_DIR" >&2
+  exit 1
+fi
+if ! _no_symlink_path "$SESSION_DIR"; then
+  echo "[spill] ERROR: la ruta de spill cambió a symlink: $SESSION_DIR" >&2
   exit 1
 fi
 chmod 0700 "$SESSION_DIR" 2>/dev/null || true
@@ -63,39 +87,45 @@ if [[ -z "$RANDOM_SUFFIX" ]]; then
 fi
 DEST="$SESSION_DIR/${RANDOM_SUFFIX}-${SAFE_NAME}"
 
-# ── Escritura exclusiva ('wx') — un symlink plantado falla seguro ────────────
-if [[ -n "$SRC_FILE" ]]; then
-  if ! python3 -c "
+# ── Escritura exclusiva anclada a descriptores de directorio ────────────────
+# La ruta se recorre desde _BOUNDARY (ancestro confiable) con O_NOFOLLOW por
+# componente y la escritura usa dir_fd: un symlink plantado entre la
+# comprobación de bash y la escritura no puede redirigirla (TOCTOU).
+if ! python3 -c "
 import os, sys
-src, dst = sys.argv[1], sys.argv[2]
-fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+boundary, session_dir, name, src = sys.argv[1:5]
+rel = os.path.relpath(session_dir, boundary)
+flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+dfd = os.open(os.path.realpath(boundary), os.O_RDONLY | os.O_DIRECTORY)
 try:
-    with open(src, 'rb') as fin, os.fdopen(fd, 'wb') as fout:
-        fout.write(fin.read())
-except BaseException:
-    try: os.unlink(dst)
-    except OSError: pass
-    raise
-" "$SRC_FILE" "$DEST" 2>/dev/null; then
-    echo "[spill] ERROR: no se pudo escribir $DEST" >&2
-    exit 1
-  fi
-else
-  if ! python3 -c "
-import os, sys
-dst = sys.argv[1]
-fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-try:
-    with os.fdopen(fd, 'wb') as fout:
-        fout.write(sys.stdin.buffer.read())
-except BaseException:
-    try: os.unlink(dst)
-    except OSError: pass
-    raise
-" "$DEST" 2>/dev/null; then
-    echo "[spill] ERROR: no se pudo escribir $DEST" >&2
-    exit 1
-  fi
+    for part in [c for c in rel.split(os.sep) if c not in ('', '.')]:
+        if part == '..':
+            raise OSError('componente invalido')
+        try:
+            os.mkdir(part, 0o700, dir_fd=dfd)
+        except FileExistsError:
+            pass
+        nfd = os.open(part, flags, dir_fd=dfd)
+        os.close(dfd)
+        dfd = nfd
+    os.fchmod(dfd, 0o700)
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dfd)
+    try:
+        with os.fdopen(fd, 'wb') as fout:
+            if src:
+                with open(src, 'rb') as fin:
+                    fout.write(fin.read())
+            else:
+                fout.write(sys.stdin.buffer.read())
+    except BaseException:
+        try: os.unlink(name, dir_fd=dfd)
+        except OSError: pass
+        raise
+finally:
+    os.close(dfd)
+" "$_BOUNDARY" "$SESSION_DIR" "${RANDOM_SUFFIX}-${SAFE_NAME}" "$SRC_FILE" 2>/dev/null; then
+  echo "[spill] ERROR: no se pudo escribir $DEST" >&2
+  exit 1
 fi
 
 BYTES=$(wc -c < "$DEST" 2>/dev/null || echo 0)

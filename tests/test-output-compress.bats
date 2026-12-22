@@ -126,3 +126,12 @@ teardown() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"commit"* ]] || [[ "$output" == *"Author"* ]] || [[ $(echo "$output" | wc -l) -le 50 ]]
 }
+
+@test "max-lines conserva la linea de veredicto final aunque quede fuera del limite" {
+  input=$(python3 -c "
+print('\n'.join('line %d' % i for i in range(60)))
+print('FATAL VERDICT: FAIL')")
+  result=$(printf '%s\n' "$input" | bash "$SCRIPT" --command "generic" --max-lines 10)
+  [[ "$result" == *"FATAL VERDICT: FAIL"* ]]
+  [[ $(printf '%s\n' "$result" | wc -l) -le 11 ]]
+}

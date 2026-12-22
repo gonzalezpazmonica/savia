@@ -137,10 +137,10 @@ if git diff --cached --name-only 2>/dev/null | grep -q "^\.gitignore$"; then
 fi
 
 # Verificación 2: ¿Hay archivos staged en projects/ de un proyecto no whitelisteado?
-# R incluido: un `git mv` hacia projects/<x>/ también publica (con ACM pasaba sin bloqueo).
+# Todo salvo borrados: un `git mv` hacia projects/<x>/ (R) o un cambio de tipo (T) también publican.
 # -z: sin él git entrecomilla las rutas no ASCII ("projects/cl\303\255ente/..."),
 # que no casaban con ^projects/ y dejaban pasar el proyecto.
-STAGED_PROJECTS=$(git diff --cached --name-only -z --diff-filter=ACMR 2>/dev/null \
+STAGED_PROJECTS=$(git diff --cached --name-only -z --diff-filter=d 2>/dev/null \
     | tr '\0' '\n' \
     | grep "^projects/" \
     | sed 's|^projects/||; s|/.*||' \

@@ -291,3 +291,299 @@ jq_py() {
   [[ "$output" == *'"unknown": 1'* ]]
   [[ "$output" == *'"critical": 1'* ]]
 }
+
+# ── SE-376 S03 g8: huecos que dejaban vivos mutantes del motor ───────────────
+
+# files_of <modulo>: rutas de los ficheros de un modulo, en el orden del JSON
+files_of() { jq_py "[f['path'] for m in d['modules'] if m['name']=='$1' for f in m['files']]"; }
+
+@test "g8: bots sin [bot] ni noreply se excluyen por nombre, sin distinguir mayusculas" {
+  local spec name email i=0
+  for spec in "github-actions|gha@corp.example" "Renovate Runner|rr@corp.example" "snyk-bot|sb@corp.example" \
+              "Automated Release|rel@corp.example" "DEPENDABOT|d2@corp.example" "Dependabot Preview|d3@corp.example"; do
+    name="${spec%%|*}"; email="${spec##*|}"; i=$((i + 1))
+    local r="$TMPDIR_TEST/bot$i"; mkrepo "$r"
+    commit_as "$r" Ana ana@corp.example src/m/a.py 10
+    commit_as "$r" "$name" "$email" src/m/a.py 30
+    scan "$r"
+    [ "$(jq_py "[o['dev'] for o in d['modules'][0]['files'][0]['owners']]")" = "['ana@corp.example']" ] \
+      || { echo "bot '$name' contado como humano"; return 1; }
+  done
+}
+
+@test "g8: el commit de un bot entre dos humanos no suma a ninguno (empate 50/50 intacto)" {
+  local r="$TMPDIR_TEST/entre"; mkrepo "$r"
+  commit_as "$r" Bob bob@corp.example src/m/a.py 10
+  commit_as "$r" "dependabot[bot]" bot@corp.example src/m/a.py 30
+  commit_as "$r" Ana ana@corp.example src/m/a.py 10
+  scan "$r"
+  [ "$(jq_py "d['modules'][0]['files'][0]['bus_factor']")" = "2" ]
+  [ "$(jq_py "sorted(o['score'] for o in d['modules'][0]['files'][0]['owners'])")" = "[0.5, 0.5]" ]
+  # el modulo se cubre con un solo autor aunque el fichero tenga dos owners
+  [ "$(jq_py "d['modules'][0]['bus_factor']")" = "1" ]
+}
+
+@test "g8: un fichero con atributo -diff se excluye; BF_EXCLUDE_BINARY=0|false|no lo vuelve a incluir" {
+  local r="$TMPDIR_TEST/bin"; mkrepo "$r"
+  printf '*.dat -diff\n' > "$r/.gitattributes"
+  commit_as "$r" Ana ana@corp.example src/m/a.py 10
+  commit_as "$r" Bob bob@corp.example src/m/blob.dat 10
+  scan "$r"
+  [ "$(files_of src/m)" = "['src/m/a.py']" ]
+  local v
+  for v in 0 false no; do
+    BF_EXCLUDE_BINARY=$v scan "$r"
+    [ "$(files_of src/m)" = "['src/m/a.py', 'src/m/blob.dat']" ] || { echo "BF_EXCLUDE_BINARY=$v no incluye el fichero"; return 1; }
+  done
+}
+
+@test "g8: un fichero de texto cuya ruta contiene '-text' o 'unset' no se descarta como binario" {
+  local r="$TMPDIR_TEST/nombres"; mkrepo "$r"
+  commit_as "$r" Ana ana@corp.example src/m/my-text.py 10
+  commit_as "$r" Ana ana@corp.example src/m/unset.py 10
+  commit_as "$r" Ana ana@corp.example src/m/plain.py 10
+  scan "$r"
+  [ "$(files_of src/m)" = "['src/m/my-text.py', 'src/m/plain.py', 'src/m/unset.py']" ]
+}
+
+@test "g8: BF_EXCLUDE_GENERATED_PATTERNS casa por nombre exacto y por ruta con directorio" {
+  local r="$TMPDIR_TEST/gen"; mkrepo "$r"
+  commit_as "$r" Ana ana@corp.example src/m/schema.py 5
+  commit_as "$r" Ana ana@corp.example src/m/gen/x.go 5
+  commit_as "$r" Ana ana@corp.example src/m/keep.py 5
+  BF_EXCLUDE_GENERATED_PATTERNS="schema.py,src/m/gen/*.go" scan "$r"
+  [ "$(files_of src/m)" = "['src/m/keep.py']" ]
+  scan "$r"
+  [ "$(files_of src/m)" = "['src/m/gen/x.go', 'src/m/keep.py', 'src/m/schema.py']" ]
+}
+
+@test "g8: modulo solo con commits de bots queda UNKNOWN con aviso no_history_in_module" {
+  local r="$TMPDIR_TEST/solobot"; mkrepo "$r"
+  commit_as "$r" "renovate[bot]" rn@corp.example src/m/a.py 5
+  scan "$r"
+  [ "$(jq_py "d['modules'][0]['risk_level']")" = "UNKNOWN" ]
+  [ "$(jq_py "d['modules'][0]['bus_factor']")" = "0" ]
+  [ "$(jq_py "d['modules'][0]['warnings']")" = "['no_history_in_module']" ]
+  [ "$(jq_py "d['summary']['unknown']")" = "1" ]
+}
+
+@test "g8: set cover se detiene cuando ningun autor restante aporta ficheros nuevos" {
+  local r="$TMPDIR_TEST/cover"; mkrepo "$r"
+  local f
+  for f in f1 f2; do
+    commit_as "$r" Ana ana@corp.example "src/m/$f.py" 10
+    commit_as "$r" Bob bob@corp.example "src/m/$f.py" 10
+  done
+  for f in f3 f4 f5 f6; do commit_as "$r" "dependabot[bot]" bot@corp.example "src/m/$f.py" 5; done
+  scan "$r"
+  # Ana cubre 2 de 6 ficheros (objetivo 3); Bob solo repite f1 y f2: no se anade
+  [ "$(jq_py "d['modules'][0]['bus_factor']")" = "1" ]
+  [ "$(jq_py "[o['files_owned'] for o in d['modules'][0]['owners']]")" = "[2]" ]
+}
+
+@test "g8: files_owned cuenta los ficheros del autor, no los cubiertos hasta ese momento" {
+  local r="$TMPDIR_TEST/owned"; mkrepo "$r"
+  commit_as "$r" Ana ana@corp.example src/m/a.py 10
+  commit_as "$r" Ana ana@corp.example src/m/b.py 10
+  commit_as "$r" Bob bob@corp.example src/m/c.py 10
+  commit_as "$r" Cleo cleo@corp.example src/m/d.py 10
+  commit_as "$r" Dan dan@corp.example src/m/e.py 10
+  commit_as "$r" Eva eva@corp.example src/m/f.py 10
+  scan "$r"
+  # objetivo 3 ficheros: Ana (2) y un segundo autor (1); el segundo no hereda los 3 cubiertos
+  [ "$(jq_py "d['modules'][0]['bus_factor']")" = "2" ]
+  [ "$(jq_py "[o['files_owned'] for o in d['modules'][0]['owners']]")" = "[2, 1]" ]
+}
+
+@test "g8: 6 ficheros con 6 owners dan BF=3 y riesgo MEDIUM (frontera MEDIUM/LOW)" {
+  local r="$TMPDIR_TEST/seis"; mkrepo "$r"
+  local p
+  for p in a b c d e f; do commit_as "$r" "Dev$p" "$p@corp.example" "src/m/$p.py" 3; done
+  scan "$r"
+  [ "$(jq_py "d['modules'][0]['bus_factor']")" = "3" ]
+  [ "$(jq_py "d['modules'][0]['risk_level']")" = "MEDIUM" ]
+}
+
+@test "g8: los modulos salen ordenados por nombre aunque git ls-files los entregue en otro orden" {
+  local r="$TMPDIR_TEST/orden"; mkrepo "$r"
+  commit_as "$r" Ana ana@corp.example a-b/x.py 5
+  commit_as "$r" Ana ana@corp.example a/c.py 5
+  # git ls-files ordena por bytes: 'a-b/x.py' (0x2d) antes que 'a/c.py' (0x2f)
+  scan "$r"
+  [ "$(jq_py "[m['name'] for m in d['modules']]")" = "['a', 'a-b']" ]
+}
+
+@test "g8: un clon superficial avisa shallow_clone_detected; un repo completo no" {
+  local r="$TMPDIR_TEST/full"; mkrepo "$r"
+  commit_as "$r" Ana ana@corp.example src/m/a.py 5
+  commit_as "$r" Ana ana@corp.example src/m/a.py 5
+  scan "$r"
+  [ "$(jq_py "d['warnings']")" = "[]" ]
+  git clone -q --depth 1 "file://$r" "$TMPDIR_TEST/shallow"
+  scan "$TMPDIR_TEST/shallow"
+  [ "$(jq_py "d['warnings']")" = "['shallow_clone_detected:results_may_be_incomplete']" ]
+}
+
+@test "g8: generated_at esta en UTC real (no hora local ni desplazada)" {
+  local r="$TMPDIR_TEST/utc"; mkrepo "$r"
+  commit_as "$r" Ana ana@corp.example src/m/a.py 5
+  TZ=Asia/Tokyo scan "$r"
+  run python3 - "$TMPDIR_TEST/scan.json" <<'PYEOF'
+import datetime, json, sys
+ts = json.load(open(sys.argv[1]))["generated_at"]
+assert ts.endswith("Z"), ts
+got = datetime.datetime.strptime(ts[:-1], "%Y-%m-%dT%H:%M:%S.%f")
+now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+assert abs((now - got).total_seconds()) < 300, (ts, now)
+PYEOF
+  [ "$status" -eq 0 ]
+}
+
+@test "g8: --project fija el nombre del proyecto en el JSON; sin el, se usa el nombre del directorio" {
+  local r="$TMPDIR_TEST/nombre-dir"; mkrepo "$r"
+  commit_as "$r" Ana ana@corp.example src/m/a.py 5
+  scan "$r"
+  [ "$(jq_py "d['project']")" = "nombre-dir" ]
+  scan --project otro "$r"
+  [ "$(jq_py "d['project']")" = "otro" ]
+}
+
+@test "g8: _run devuelve (1, '', 'timeout') cuando el comando excede el limite" {
+  run python3 - "$REPO_ROOT/$SCRIPT" <<'PYEOF'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("bfscan", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+assert m._run(["sleep", "5"], ".", timeout=1) == (1, "", "timeout")
+rc, out, err = m._run(["definitivamente-no-existe-bf"], ".")
+assert rc == 1 and out == "" and err, (rc, out, err)
+PYEOF
+  [ "$status" -eq 0 ]
+}
+
+@test "g8: exclusiones por defecto: vendor/, node_modules/ y *.lock fuera; vendor_client.py y vendored/ dentro" {
+  local r="$TMPDIR_TEST/excl"; mkrepo "$r"
+  commit_as "$r" Ana ana@corp.example src/m/a.py 5
+  commit_as "$r" Ana ana@corp.example src/m/deps.lock 5
+  commit_as "$r" Ana ana@corp.example vendor/lib.py 5
+  commit_as "$r" Ana ana@corp.example node_modules/x.js 5
+  commit_as "$r" Ana ana@corp.example vendor_client.py 5
+  commit_as "$r" Ana ana@corp.example vendored/y.py 5
+  scan "$r"
+  [ "$(jq_py "sorted(f['path'] for m in d['modules'] for f in m['files'])")" = "['src/m/a.py', 'vendor_client.py', 'vendored/y.py']" ]
+}
+
+@test "g8: BF_EXCLUDE_PATTERNS casa por glob sin barra final (*.gen.py) y por prefijo con barra final" {
+  local r="$TMPDIR_TEST/excl2"; mkrepo "$r"
+  commit_as "$r" Ana ana@corp.example src/m/a.py 5
+  commit_as "$r" Ana ana@corp.example src/m/b.gen.py 5
+  commit_as "$r" Ana ana@corp.example docs/x.py 5
+  BF_EXCLUDE_PATTERNS="*.gen.py" scan "$r"
+  [ "$(jq_py "sorted(f['path'] for m in d['modules'] for f in m['files'])")" = "['docs/x.py', 'src/m/a.py']" ]
+  BF_EXCLUDE_PATTERNS="docs/" scan "$r"
+  [ "$(jq_py "sorted(f['path'] for m in d['modules'] for f in m['files'])")" = "['src/m/a.py', 'src/m/b.gen.py']" ]
+}
+
+@test "g8: el resumen cuenta los modulos HIGH, y solo esos" {
+  local r="$TMPDIR_TEST/high"; mkrepo "$r"
+  local p
+  for p in a b c d; do commit_as "$r" "Dev$p" "$p@corp.example" "src/m/$p.py" 10; done
+  scan "$r"
+  [ "$(jq_py "d['modules'][0]['risk_level']")" = "HIGH" ]
+  [ "$(jq_py "[d['summary'][k] for k in ('critical','high','medium','low','unknown')]")" = "[0, 1, 0, 0, 0]" ]
+}
+
+# ── SE-376 S03 g8: wrapper bus-factor-scan.sh (exit codes y .gitignore) ──────────────────────
+
+@test "g8: wrapper sin --project o con formato no soportado sale 1 y no escribe nada" {
+  run bash "$REPO_ROOT/$SCAN_SH"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"--project es obligatorio"* ]]
+  local r="$TMPDIR_TEST/f"; mkrepo "$r"; commit_as "$r" Ana ana@corp.example src/m/a.py 5
+  run bash "$REPO_ROOT/$SCAN_SH" --project "$r" --format csv
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"formato no soportado: csv"* ]]
+  [ -z "$(ls "$BF_OUTPUT_DIR")" ]
+}
+
+@test "g8: wrapper --help y -h imprimen la ayuda y salen 1; argumento desconocido tambien" {
+  local a
+  for a in --help -h; do
+    run bash "$REPO_ROOT/$SCAN_SH" "$a"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Usage: bus-factor-scan.sh"* ]]
+  done
+  run bash "$REPO_ROOT/$SCAN_SH" --nope
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"argumento desconocido: --nope"* ]]
+}
+
+@test "g8: wrapper con directorio inexistente o que no es repo git sale 1 sin informe" {
+  run bash "$REPO_ROOT/$SCAN_SH" --project "$TMPDIR_TEST/no-existe"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"directorio no existe"* ]]
+  mkdir -p "$TMPDIR_TEST/plano"
+  run bash "$REPO_ROOT/$SCAN_SH" --project "$TMPDIR_TEST/plano"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no es un repositorio git"* ]]
+  [ -z "$(ls "$BF_OUTPUT_DIR")" ]
+}
+
+@test "g8: wrapper falta el motor .py o el motor falla: sale 1 y avisa" {
+  local r="$TMPDIR_TEST/m"; mkrepo "$r"; commit_as "$r" Ana ana@corp.example src/m/a.py 5
+  local w="$TMPDIR_TEST/w1/scripts"; mkdir -p "$w"
+  cp "$REPO_ROOT/$SCAN_SH" "$w/"
+  run bash "$w/bus-factor-scan.sh" --project "$r"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no encontrado"*"bus-factor-scan.py"* ]]
+  printf 'import sys\nsys.exit(3)\n' > "$w/bus-factor-scan.py"
+  run bash "$w/bus-factor-scan.sh" --project "$r"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"el motor bus-factor-scan.py fallo"* ]]
+}
+
+@test "g8: wrapper no toca .gitignore si ya ignora output/ o su directorio; lo completa si no ignora ninguno" {
+  local r="$TMPDIR_TEST/g"; mkrepo "$r"; commit_as "$r" Ana ana@corp.example src/m/a.py 5
+  export BF_OUTPUT_DIR="$CLAUDE_PROJECT_DIR/output/bf"
+  printf 'output/\n' > "$CLAUDE_PROJECT_DIR/.gitignore"
+  run bash "$REPO_ROOT/$SCAN_SH" --project "$r"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CLAUDE_PROJECT_DIR/.gitignore")" = "output/" ]
+  printf 'otra/cosa\noutput/bf\n' > "$CLAUDE_PROJECT_DIR/.gitignore"
+  run bash "$REPO_ROOT/$SCAN_SH" --project "$r"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$CLAUDE_PROJECT_DIR/.gitignore")" = "$(printf 'otra/cosa\noutput/bf')" ]
+  printf 'node_modules/\n' > "$CLAUDE_PROJECT_DIR/.gitignore"
+  run bash "$REPO_ROOT/$SCAN_SH" --project "$r"
+  [ "$status" -eq 0 ]
+  [ "$(tail -n1 "$CLAUDE_PROJECT_DIR/.gitignore")" = "output/bf/" ]
+}
+
+@test "g8: wrapper sin --output escribe <proyecto>-<timestamp UTC>.json en BF_OUTPUT_DIR y con --output usa esa ruta" {
+  local r="$TMPDIR_TEST/nom"; mkrepo "$r"; commit_as "$r" Ana ana@corp.example src/m/a.py 5
+  run bash "$REPO_ROOT/$SCAN_SH" --project "$r"
+  [ "$status" -eq 0 ]
+  [[ "$(ls "$BF_OUTPUT_DIR")" =~ ^nom-[0-9]{8}T[0-9]{6}Z\.json$ ]]
+  run bash "$REPO_ROOT/$SCAN_SH" --project "$r" --output "$TMPDIR_TEST/elegido.json"
+  [ "$status" -eq 0 ]
+  [ "$(python3 -c "import json;print(json.load(open('$TMPDIR_TEST/elegido.json'))['project'])")" = "nom" ]
+}
+
+@test "g8: wrapper sin git en el PATH sale 1 y nombra la dependencia" {
+  mkdir -p "$TMPDIR_TEST/sys"
+  local b p
+  for b in bash python3 dirname basename mkdir date grep cat; do
+    p="$(command -v "$b")" && ln -sf "$p" "$TMPDIR_TEST/sys/$b"
+  done
+  PATH="$TMPDIR_TEST/sys" run "$TMPDIR_TEST/sys/bash" "$REPO_ROOT/$SCAN_SH" --project "$TMPDIR_TEST"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"dependencia no encontrada: git"* ]]
+}
+
+@test "g8: wrapper sin CLAUDE_PROJECT_DIR ni BF_OUTPUT_DIR escribe en <raiz del script>/output/bus-factor" {
+  local r="$TMPDIR_TEST/def"; mkrepo "$r"; commit_as "$r" Ana ana@corp.example src/m/a.py 5
+  local w="$TMPDIR_TEST/w2"; mkdir -p "$w/scripts"
+  cp "$REPO_ROOT/$SCAN_SH" "$REPO_ROOT/$SCRIPT" "$w/scripts/"
+  run env -u CLAUDE_PROJECT_DIR -u BF_OUTPUT_DIR bash "$w/scripts/bus-factor-scan.sh" --project "$r"
+  [ "$status" -eq 0 ]
+  [[ "$(ls "$w/output/bus-factor")" =~ ^def-.*\.json$ ]]
+}

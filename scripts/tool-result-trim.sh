@@ -3,7 +3,7 @@
 # Ref: SPEC-087 — Tool Result Trimming
 # Usage: echo "content" | bash scripts/tool-result-trim.sh
 #   Reads stdin, outputs trimmed content on stdout.
-#   If content > TOOL_RESULT_MAX_CHARS (default 5000), truncates and appends message.
+#   If content > TOOL_RESULT_MAX_CHARS (default 5000), keeps head + tail (20%) and appends message.
 #   Exit 0 always (trimming is informational, never blocks).
 set -uo pipefail
 
@@ -18,7 +18,13 @@ if [[ -z "$content" ]] || [[ ${#content} -le $MAX_CHARS ]]; then
   exit 0
 fi
 
-# Truncate and append informational message
-printf '%s' "${content:0:$MAX_CHARS}"
+# Truncate keeping head AND tail: a final error/verdict lives at the end.
+# Kept content totals MAX_CHARS (head + tail), plus informational markers.
+TAIL_CHARS=$(( MAX_CHARS / 5 ))
+HEAD_CHARS=$(( MAX_CHARS - TAIL_CHARS ))
+OMITTED=$(( ${#content} - MAX_CHARS ))
+printf '%s' "${content:0:$HEAD_CHARS}"
+printf '\n[...%s chars omitidos...]\n' "$OMITTED"
+if [[ $TAIL_CHARS -gt 0 ]]; then printf '%s' "${content: -$TAIL_CHARS}"; fi
 printf '\n[...truncado a %s chars]' "$MAX_CHARS"
 exit 0

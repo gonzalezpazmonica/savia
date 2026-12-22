@@ -149,9 +149,22 @@ else
   # ── Execute ───────────────────────────────────────────────────────────────
 
   failures=0
+  executed=0
+  retired_tests="${SAVIA_RETIRED_TESTS:-}"  # set -u: sin la variable es el caso normal
   while IFS= read -r t; do
     [[ -z "$t" ]] && continue
-    [[ ! -f "$REPO_ROOT/$t" ]] && continue
+    if [[ ! -f "$REPO_ROOT/$t" && " ${retired_tests//,/ } " == *" $t "* ]]; then
+      # Retirada declarada a propósito (SAVIA_RETIRED_TESTS="tests/a.bats tests/b.bats").
+      log "pre-push-bats: test retirado (declarado en SAVIA_RETIRED_TESTS): $t"
+      continue
+    fi
+    if [[ ! -f "$REPO_ROOT/$t" ]]; then
+      # Un test mapeado que ya no existe no es «pasado»: es una comprobación perdida.
+      echo "pre-push-bats: ❌ mapped test missing: $t (deleted or renamed)" >&2
+      failures=$((failures+1))
+      continue
+    fi
+    executed=$((executed+1))
     if [[ "$QUIET" -eq 1 ]]; then
       bats "$REPO_ROOT/$t" >/dev/null 2>&1 || failures=$((failures+1))
     else
@@ -161,12 +174,12 @@ else
 
   if [[ "$failures" -gt 0 ]]; then
     log ""
-    log "pre-push-bats: ❌ $failures test file(s) failed"
+    log "pre-push-bats: ❌ $failures test file(s) failed or missing ($executed executed)"
     exit 1
   fi
 
   log ""
-  log "pre-push-bats: ✅ $test_count related test file(s) passed"
+  log "pre-push-bats: ✅ $executed related test file(s) passed"
 fi
 
 # ── G14 — Skill quality gate (SE-084 Slice 2) ─────────────────────────────
