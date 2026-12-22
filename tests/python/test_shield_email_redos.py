@@ -8,46 +8,51 @@ import time
 import unittest
 from unittest import mock
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("shield_daemon", ROOT / "scripts" / "savia-shield-daemon.py")
 daemon = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(daemon)
 
 OLD = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+')
 NEW = daemon.EMAIL_RE
-THRESHOLD_S = 0.5
+# Se compara el tiempo con N y con 2N, sin segundos absolutos: lo lineal da ~2 y
+# lo cuadrático ~4. Tiempo de CPU para que la carga de la máquina no cuente.
+MAX_LINEAR_GROWTH = 3.0
 N = 30000
 
 
-def _time(rx, s):
-    t = time.perf_counter()
-    rx.search(s)
-    return time.perf_counter() - t
+def _cpu_time(fn, s):
+    t = time.process_time()
+    fn(s)
+    return time.process_time() - t
+
+
+def _growth(fn, make, n):
+    """Coste con 2n dividido por coste con n (mejor de 5, alternando tamaños)."""
+    small, big = make(n), make(2 * n)
+    samples = [(_cpu_time(fn, small), _cpu_time(fn, big)) for _ in range(5)]
+    return min(b for _, b in samples) / min(a for a, _ in samples)
 
 
 class ShieldEmailRedosTest(unittest.TestCase):
-    def test_adversarial_input_is_fast_with_new_regex(self):
-        for s in ("%" * N, "a" * N, "." * N, "%" * N + "@", "a@" + "a" * N, "a@" + "a-" * N):
-            self.assertLess(_time(NEW, s), THRESHOLD_S, s[:5])
+    def test_adversarial_input_is_linear_with_new_regex(self):
+        for make in (lambda n: "%" * n, lambda n: "a" * n, lambda n: "." * n, lambda n: "%" * n + "@",
+                     lambda n: "a@" + "a" * n, lambda n: "a@" + "a-" * n):
+            # 200000: con menos, la búsqueda lineal dura muy poco para medirla.
+            self.assertLess(_growth(NEW.search, make, 200000), MAX_LINEAR_GROWTH, make(3))
 
     def test_old_regex_is_quadratic_on_same_input(self):
-        # Reproduce el defecto midiendo crecimiento, no segundos: con 4 veces más
-        # entrada, lo lineal tarda ~4 veces más y lo cuadrático ~16.
-        small = min(_time(OLD, "%" * (N // 6)) for _ in range(3))
-        big = min(_time(OLD, "%" * (4 * N // 6)) for _ in range(3))
-        self.assertGreater(big / small, 8)
+        self.assertGreater(_growth(OLD.search, lambda n: "%" * n, N // 6), MAX_LINEAR_GROWTH)
 
     def test_quadratic_detection_does_not_depend_on_machine_speed(self):
         # Reloj 4 veces más lento en avanzar = máquina 4 veces más rápida.
-        real = time.perf_counter
-        with mock.patch.object(time, "perf_counter", lambda: real() / 4):
+        real = time.process_time
+        with mock.patch.object(time, "process_time", lambda: real() / 4):
             self.test_old_regex_is_quadratic_on_same_input()
 
-    def test_mask_adversarial_input_under_threshold(self):
+    def test_mask_adversarial_input_is_linear(self):
         daemon.ner = None
-        t = time.perf_counter()
-        daemon.mask("%" * N)
-        self.assertLess(time.perf_counter() - t, 2.0)
+        self.assertLess(_growth(daemon.mask, lambda n: "%" * n, N), MAX_LINEAR_GROWTH)
 
     def test_positive_detections(self):
         for s in ("a@b.co", "x.y+z%q@d-1.example.org", "texto juan@acme.com fin", "@@a@b.c", "-@a.b", "%@a.b"):
