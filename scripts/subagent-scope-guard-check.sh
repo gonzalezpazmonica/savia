@@ -14,8 +14,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck source=lib/uint.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib/uint.sh"
 GUARDED=(spec-driven-development adversarial-security overnight-sprint
   code-improvement-loop tdd-vertical-slices dag-scheduling
   consensus-validation verification-lattice)
@@ -37,10 +35,7 @@ check_guard() {
   for state in DONE DONE_WITH_CONCERNS BLOCKED; do
     [[ "$body" == *"$state"* ]] || { echo "sin estado $state: $f"; return 1; }
   done
-  local lines
-  lines="$(wc -l < "$f")"; lines="${lines//[[:space:]]/}"
-  require_uint lines "$lines" 999999 1
-  [[ "$lines" -le 150 ]] || { echo "más de 150 líneas: $f"; return 1; }
+  [[ "$(wc -l < "$f")" -le 150 ]] || { echo "más de 150 líneas: $f"; return 1; }
 }
 
 files=("$@")

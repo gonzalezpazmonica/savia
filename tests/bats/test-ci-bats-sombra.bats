@@ -15,9 +15,8 @@ WF="$ROOT/.github/workflows/bats-sombra.yml"
 setup() {
   TMP="$(mktemp -d)"
   REPO="$TMP/repo"
-  mkdir -p "$REPO/tests/bats" "$REPO/tests/otra" "$REPO/scripts/lib"
+  mkdir -p "$REPO/tests/bats" "$REPO/tests/otra" "$REPO/scripts"
   cp "$GRUPO" "$REPO/scripts/"
-  cp "$ROOT/scripts/lib/uint.sh" "$REPO/scripts/lib/"
   for s in a b c d e; do
     printf '#!/usr/bin/env bats\n@test "%s pasa" { true; }\n' "$s" > "$REPO/tests/bats/test-$s.bats"
   done
