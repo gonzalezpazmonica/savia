@@ -7,15 +7,18 @@ GHSA-xx49-6mph-j9xm, GHSA-x24x-6cph-g679).
 Cubre solo lo que ``pyloid.store`` usa de ``PickleDB`` (get, set, remove, all,
 purge, save) más ``load``, sin el cual lo ya guardado no se podría leer. Solo
 en modo síncrono. Mismo formato en disco: JSON compacto en UTF-8, escrito en
-``<fichero>.tmp`` y renombrado. Contrato: ``test_pickledb_shim.py``.
+un temporal y renombrado. Contrato: ``test_pickledb_shim.py``.
 
-Diferencia asumida: ``save`` solo admite tipos JSON; ``orjson`` serializaba
-además fechas, dataclasses y UUID.
+Diferencias asumidas: ``save`` solo admite tipos JSON (``orjson`` serializaba
+además fechas, dataclasses y UUID), y el temporal no es ``<fichero>.tmp``: un
+nombre predecible permite plantar ahí un enlace y sobrescribir su destino.
 """
 
+import contextlib
 import json
 import math
 import os
+import secrets
 
 
 def _jsonable(value):
@@ -68,10 +71,21 @@ class PickleDB:
 
     def save(self):
         data = _dumps(self.db)
-        temp = f"{self.location}.tmp"
-        with open(temp, "wb") as handle:
-            handle.write(data)
-        os.replace(temp, self.location)
+        temp = f"{self.location}.{secrets.token_hex(8)}.tmp"
+        # "x" crea en exclusiva: nunca abre algo existente ni sigue enlaces.
+        handle = open(temp, "xb")
+        try:
+            with handle:
+                handle.write(data)
+            os.replace(temp, self.location)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(temp)
+            raise
+        # Resto del nombre antiguo (guardado interrumpido): unlink quita el
+        # enlace, no su destino.
+        with contextlib.suppress(OSError):
+            os.unlink(f"{self.location}.tmp")
         return True
 
     def set(self, key, value):

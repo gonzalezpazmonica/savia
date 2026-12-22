@@ -13,6 +13,7 @@ real (fuera del proyecto, que ya no lo instala):
 """
 import json
 import os
+import secrets
 import subprocess
 import sys
 import tomllib
@@ -191,6 +192,54 @@ def test_partial_tmp_left_behind_is_ignored_and_overwritten(path):
     db.save()
     assert path.read_bytes() == SAVED
     assert not tmp.exists()
+
+
+# --- temporal seguro -------------------------------------------------------
+
+def symlink_to_victim(link, tmp_path):
+    victim = tmp_path / "victima.txt"
+    victim.write_bytes(b"intacto")
+    try:
+        Path(link).symlink_to(victim)
+    except OSError:
+        pytest.skip("el sistema no permite crear enlaces simbólicos")
+    return victim
+
+
+@pytest.mark.skipif(REAL, reason="el real sigue el enlace: divergencia asumida")
+class TestSafeTemp:
+    def test_symlink_at_the_tmp_path_is_not_followed(self, path, tmp_path):
+        victim = symlink_to_victim(f"{path}.tmp", tmp_path)
+        db = db_at(path)
+        db.set("k", 1)
+        assert db.save() is True
+        assert victim.read_bytes() == b"intacto"
+        assert not path.is_symlink()
+        assert path.read_bytes() == b'{"k":1}'
+
+    def test_existing_temp_is_never_opened(self, path, tmp_path, monkeypatch):
+        monkeypatch.setattr(secrets, "token_hex", lambda *_a: "fijo")
+        planted = Path(f"{path}.fijo.tmp")
+        victim = symlink_to_victim(planted, tmp_path)
+        path.write_bytes(SAVED)
+        db = db_at(path)
+        db.set("k", 1)
+        with pytest.raises(FileExistsError):
+            db.save()
+        assert victim.read_bytes() == b"intacto"
+        assert path.read_bytes() == SAVED
+        assert planted.is_symlink()  # no es nuestro: no se borra
+
+    def test_failed_save_leaves_no_temp_behind(self, path, tmp_path, monkeypatch):
+        def boom(*_a, **_k):
+            raise OSError("corte")
+
+        monkeypatch.setattr(os, "replace", boom)
+        db = db_at(path)
+        db.set("k", 1)
+        with pytest.raises(OSError, match="corte"):
+            db.save()
+        assert list(tmp_path.iterdir()) == []
 
 
 # --- integración con pyloid y el lockfile ----------------------------------
