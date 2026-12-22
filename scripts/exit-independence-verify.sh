@@ -28,6 +28,9 @@ usage() {
   echo "  --strict          Fail on warnings too"
 }
 
+# Cada check_* devuelve 0 (pasa) o 1 (falla), nunca el recuento: el estado de
+# salida se trunca a módulo 256 y 256 fallos contarían como cero.
+
 # ── Check 0: Package fully traversable, no symlinks ───────────────────────────
 
 check_traversable() {
@@ -52,7 +55,6 @@ check_traversable() {
   fi
 
   [[ "$errors" -eq 0 ]] && ok "Package fully traversable, no symlinks"
-  # El estado de salida se trunca a módulo 256: nunca devolver el recuento.
   return $((errors > 0))
 }
 
@@ -103,7 +105,7 @@ check_open_formats() {
   else
     echo "  Found $errors binary file(s)"
   fi
-  return "$errors"
+  return $((errors > 0))
 }
 
 # ── Check 2: No Savia runtime references ──────────────────────────────────────
@@ -154,7 +156,7 @@ check_no_savia_runtime() {
   else
     echo "  Found $errors Savia runtime reference(s)"
   fi
-  return "$errors"
+  return $((errors > 0))
 }
 
 # ── Check 3: All sections have readable content ───────────────────────────────
@@ -197,7 +199,7 @@ check_section_content() {
   else
     echo "  $errors section(s) empty or missing"
   fi
-  return "$errors"
+  return $((errors > 0))
 }
 
 # ── Check 4: Index is standalone readable ─────────────────────────────────────
@@ -241,7 +243,7 @@ check_index_readable() {
   else
     echo "  $errors issue(s) with index"
   fi
-  return "$errors"
+  return $((errors > 0))
 }
 
 # ── Check 5: Manifest integrity ───────────────────────────────────────────────
@@ -285,7 +287,7 @@ check_manifest_integrity() {
     echo "  $failed manifest issue(s)"
     errors=$((errors + 1))
   fi
-  return "$errors"
+  return $((errors > 0))
 }
 
 # ── Main ──────────────────────────────────────────────────────────────────────
@@ -324,7 +326,7 @@ main() {
     echo "Result: INDEPENDENT — package is readable without Savia"
     return 0
   else
-    echo "Result: DEPENDENT — $total_errors issue(s) found"
+    echo "Result: DEPENDENT — $total_errors check(s) failed"
     return 1
   fi
 }
