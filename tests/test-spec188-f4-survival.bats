@@ -261,8 +261,8 @@ fs_cleanup() { find "$FSR" -delete; }
 # ── Sin rutas personales en el test público (revisión r1, P1-1) ──
 
 @test "SPEC-188 F4: fs_repo_cache no fija ninguna ruta personal en el fichero" {
-  local pat="/home/mon""ica"
-  run grep -nF "$pat" "$BATS_TEST_FILENAME"
+  # Patrón genérico: cualquier /home/<usuario> o /Users/<usuario> literal, sin nombrar a nadie.
+  run grep -nE '/(home|Users)/[A-Za-z0-9._-]+' "$BATS_TEST_FILENAME"
   [ "$status" -eq 1 ]
 }
 

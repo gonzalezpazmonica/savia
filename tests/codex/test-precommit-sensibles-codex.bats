@@ -1,6 +1,5 @@
 #!/usr/bin/env bats
 # Pruebas adversariales cruzadas del pre-commit de rutas sensibles.
-# Ref: encargo intensivo codex-tdd-precommit-sensibles (2026-12-15).
 # Estrategia: cada caso crea un repositorio git aislado, instala una copia del hook
 # y comprueba el commit real; incluye política HEAD/index, fail-closed, allowlist,
 # borrados y nombres que suelen romper el parseo de rutas.

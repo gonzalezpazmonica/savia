@@ -10,11 +10,15 @@ decide el nivel sobre esos bytes y escribe esos mismos bytes. Salidas:
   · 5 raíz o ancestro enlazado/ilegible (el wrapper debe abortar, no filtrar).
 """
 import os
-import re
 import stat
 import sys
 
+import yaml
+
 RANKS = {"N1": 1, "N2": 2, "N3": 3, "N4": 4, "N4b": 5}
+
+
+MAX_FRONTMATTER = 64 * 1024
 
 
 class RootError(OSError):
@@ -69,16 +73,56 @@ def read_nofollow(root, rel):
 
 
 def frontmatter_level(data):
+    """Nivel declarado en el frontmatter, o "" si no consta o no se puede interpretar.
+
+    Se lee como YAML: clave duplicada (en cualquier mapa), YAML roto, bloque sin cerrar o
+    valor no textual dan nivel desconocido, como la cuarentena del motor (note-level.ts).
+    """
     lines = data.decode("utf-8", "replace").split("\n")
-    if not lines or lines[0] != "---":
+    if lines[0] != "---" or "---" not in lines[1:]:
         return ""
-    for line in lines[1:]:
-        if line == "---":
+    block = "\n".join(lines[1:lines.index("---", 1)])
+    if len(block) > MAX_FRONTMATTER:
+        return ""
+    try:
+        root = yaml.compose(block, Loader=yaml.SafeLoader)
+        if not isinstance(root, yaml.MappingNode) or _has_duplicate_keys(root, set()):
             return ""
-        if line.startswith("confidentiality:"):
-            val = re.sub(r"[\",}].*", "", re.sub(r".*confidentiality: *", "", line))
-            return val.strip().strip("'")
-    return ""
+    except (yaml.YAMLError, RecursionError):
+        return ""
+    values = [v for k, v in root.value if _key_name(k) == "confidentiality"]
+    if len(values) != 1 or values[0].tag != "tag:yaml.org,2002:str":
+        return ""
+    return " ".join(values[0].value.split())
+
+
+def _key_name(key):
+    """Nombre de una clave escalar; `confidentiality` sin distinguir mayúsculas ni espacios."""
+    if not isinstance(key, yaml.ScalarNode):
+        return None
+    name = key.value
+    return "confidentiality" if name.strip().lower() == "confidentiality" else name
+
+
+def _has_duplicate_keys(node, seen):
+    """True si algún mapa del frontmatter repite una clave."""
+    if id(node) in seen:  # alias ya recorrido
+        return False
+    seen.add(id(node))
+    if isinstance(node, yaml.SequenceNode):
+        return any(_has_duplicate_keys(item, seen) for item in node.value)
+    if not isinstance(node, yaml.MappingNode):
+        return False
+    keys = set()
+    for key, value in node.value:
+        name = _key_name(key)
+        if name is not None:
+            if name in keys:
+                return True
+            keys.add(name)
+        if _has_duplicate_keys(key, seen) or _has_duplicate_keys(value, seen):
+            return True
+    return False
 
 
 def main():
