@@ -23,7 +23,8 @@ from pathlib import Path
 # ── Locate workspace root and taxonomy ─────────────────────────────────────
 
 SCRIPT_DIR  = Path(__file__).resolve().parent
-WORKSPACE   = Path(os.environ.get("CLAUDE_PROJECT_DIR", SCRIPT_DIR.parent.parent))
+REPO_ROOT = SCRIPT_DIR.parent.parent
+WORKSPACE   = Path(os.environ.get("CLAUDE_PROJECT_DIR", REPO_ROOT))
 TAXONOMY_FILE = SCRIPT_DIR / "sensitive-taxonomy.json"
 LOG_DIR     = WORKSPACE / "output" / "cross-turn"
 SESSION_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")
@@ -78,13 +79,13 @@ def _log_path(session_id: str) -> Path:
     return LOG_DIR / f"{session_id}.jsonl"
 
 
-def append_turn(session_id: str, turn_id: str, domain: str, text_snippet: str = "") -> None:
+def append_turn(session_id: str, turn_id: str, domain: str) -> None:
+    # Only class + metadata: never any fragment of the input text (N3/N4 risk).
     entry = {
         "ts":       datetime.now(timezone.utc).isoformat(),
         "session":  session_id,
         "turn":     turn_id,
         "domain":   domain,
-        "snippet":  text_snippet[:80],
     }
     path = _log_path(session_id)
     with path.open("a") as f:
@@ -135,11 +136,35 @@ def check_convergence(session_id: str) -> dict:
 
 # ── Telemetry writer ─────────────────────────────────────────────────────────
 
-def _write_telemetry(session_id: str, convergence: dict) -> None:
-    log_path = os.environ.get(
+def _telemetry_path() -> Path:
+    return Path(os.environ.get(
         "SAVIA_HARDENING_LOG",
         str(WORKSPACE / "output" / "context-hardening-telemetry.jsonl")
-    )
+    ))
+
+
+def _under_output(path: Path) -> bool:
+    """True if realpath(path) is inside realpath(REPO_ROOT/output)."""
+    base = (REPO_ROOT / "output").resolve()
+    try:
+        Path(os.path.realpath(path)).relative_to(base)
+    except ValueError:
+        return False
+    return True
+
+
+def validate_write_paths() -> str | None:
+    """Return an error message if any write target escapes <workspace>/output."""
+    if os.path.realpath(WORKSPACE) != os.path.realpath(REPO_ROOT):
+        return "CLAUDE_PROJECT_DIR must resolve to the workspace that contains this script"
+    for label, p in (("log dir", LOG_DIR), ("SAVIA_HARDENING_LOG", _telemetry_path())):
+        if not _under_output(p):
+            return f"{label} resolves outside the workspace output/ directory"
+    return None
+
+
+def _write_telemetry(session_id: str, convergence: dict) -> None:
+    log_path = _telemetry_path()
     entry = {
         "ts":      datetime.now(timezone.utc).isoformat(),
         "layer":   "C",
@@ -167,9 +192,14 @@ def main() -> None:
     if not SESSION_ID_RE.fullmatch(args.session):
         parser.error("invalid --session: expected [A-Za-z0-9_-]{1,128}")
 
+    err = validate_write_paths()  # also guards the mkdir done by read paths
+    if err:
+        print(f"[SPEC-193 ERROR] {err}", file=sys.stderr)
+        sys.exit(3)
+
     if args.text and args.turn:
         domain = classify_domain(args.text)
-        append_turn(args.session, args.turn, domain, args.text[:80])
+        append_turn(args.session, args.turn, domain)
         result = check_convergence(args.session)
         print(json.dumps(result))
         _write_telemetry(args.session, result)

@@ -1,0 +1,9 @@
+# Raíz de confianza de la aprobación de specs (APPROVED), auditoría 6.
+# Formato allowed_signers de OpenSSH, una clave PÚBLICA por línea:
+#   <slug> namespaces="savia-spec-approval" ssh-ed25519 AAAA... <comentario>
+# La privada vive en el móvil o en Savia Space de la persona que aprueba; nunca
+# en este equipo. `spec-lifecycle.sh --status APPROVED` solo acepta una firma
+# (`ssh-keygen -Y sign -n savia-spec-approval`) verificada contra la versión de
+# ESTE fichero en origin/main, sobre el id y el sha256 exactos de la spec.
+# Sin ninguna línea de clave, ninguna spec se aprueba por script (fail-closed).
+# Solo lo cambia la persona, por PR.

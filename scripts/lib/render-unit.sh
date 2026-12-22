@@ -14,6 +14,14 @@ render_unit() {
     echo "render_unit: repo, usuario y home son obligatorios (home vacio: usuario inexistente?)" >&2
     return 1
   fi
+  # Un salto de linea o retorno de carro inyectaria directivas en la unidad systemd.
+  local v
+  for v in "$repo" "$user" "$home"; do
+    case "$v" in
+      *$'\n'*|*$'\r'*)
+        echo "render_unit: repo, usuario y home no pueden contener saltos de linea" >&2; return 1 ;;
+    esac
+  done
   local r u h
   r=$(_render_unit_escape "$repo"); u=$(_render_unit_escape "$user"); h=$(_render_unit_escape "$home")
   sed -e "s|/home/savia/savia|$r|g" -e "s|/home/savia|$h|g" \

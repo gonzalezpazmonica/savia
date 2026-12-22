@@ -58,6 +58,26 @@ teardown() { command rm -rf "$TMP"; }
   grep -q "User=ana" "$TMP/dest.service"
 }
 
+@test "render_unit rechaza salto de linea o retorno de carro en usuario, repo y home sin escribir la unidad" {
+  local nl=$'\n' cr=$'\r' field val r u h
+  for field in repo user home; do
+    for val in "x${nl}ExecStartPre=/bin/evil" "x${cr}y"; do
+      r=/opt/repo; u=ana; h=/home/ana
+      case "$field" in
+        repo) r="/opt/$val" ;;
+        user) u="$val" ;;
+        home) h="/home/$val" ;;
+      esac
+      run bash -c "source '$LIB'; render_unit_to '$TMP/out.service' '$TMP/u.service' \"\$1\" \"\$2\" \"\$3\"" _ "$r" "$u" "$h"
+      [ "$status" -ne 0 ]
+      [ ! -e "$TMP/out.service" ]
+      run bash -c "source '$LIB'; render_unit '$TMP/u.service' \"\$1\" \"\$2\" \"\$3\"" _ "$r" "$u" "$h"
+      [ "$status" -ne 0 ]
+      [[ "$output" != *"ExecStartPre"* ]]
+    done
+  done
+}
+
 @test "los instaladores usan render_unit_to, no redirect directo" {
   grep -q "render_unit_to" "$ROOT/install.sh"
   grep -q "render_unit_to" "$ROOT/scripts/install-watchdog.sh"

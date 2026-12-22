@@ -308,3 +308,29 @@ SPEC
   cd "$BATS_TEST_DIRNAME/.."
   [[ "$h_before" == "$h_after" ]]
 }
+
+@test "AUD6 P2: unclosed frontmatter with uppercase status is NOT a PASS" {
+  local root="$BATS_TEST_TMPDIR/unclosed"
+  mkdir -p "$root/docs/propuestas" "$root/scripts"
+  cp "$SCRIPT" "$root/scripts/"
+  printf -- '---\nid: SE-123\nstatus: PROPOSED\n# sin cierre\n' > "$root/docs/propuestas/SE-123-open.md"
+  cd "$root"
+  run bash scripts/specs-frontmatter-normalize.sh --scan
+  cd "$BATS_TEST_DIRNAME/.."
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"VERDICT: FAIL"* ]]
+  [[ "$output" == *"unclosed"* || "$output" == *"sin cierre"* ]]
+}
+
+@test "AUD6 P2: --apply never rewrites an unclosed-frontmatter file and exits 1" {
+  local root="$BATS_TEST_TMPDIR/unclosed-apply"
+  mkdir -p "$root/docs/propuestas" "$root/scripts"
+  cp "$SCRIPT" "$root/scripts/"
+  printf -- '---\nid: SE-124\nstatus: proposed\n# sin cierre\n' > "$root/docs/propuestas/SE-124-open.md"
+  cp "$root/docs/propuestas/SE-124-open.md" "$root/orig"
+  cd "$root"
+  run bash scripts/specs-frontmatter-normalize.sh --apply
+  cd "$BATS_TEST_DIRNAME/.."
+  [ "$status" -eq 1 ]
+  cmp "$root/docs/propuestas/SE-124-open.md" "$root/orig"
+}
