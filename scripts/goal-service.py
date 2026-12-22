@@ -25,6 +25,7 @@ Exit codes: 0 OK, 3 version-conflict, 4 not-found, 5 invalid-request.
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -35,8 +36,21 @@ ALLOWED_OPS = ("create", "edit", "pause", "resume", "complete", "block", "clear"
 STATE_ROOT = os.environ.get("GOAL_STATE_ROOT", "output/goals")
 
 
+SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+class StateError(Exception):
+    """Sesión inválida o estado ilegible: se falla cerrado."""
+
+
 def state_path(session: str) -> str:
-    return os.path.join(STATE_ROOT, f"{session}.json")
+    if not SESSION_RE.match(session) or ".." in session:
+        raise StateError(f"sesión inválida: {session!r} (un único componente [A-Za-z0-9._-])")
+    root = os.path.realpath(STATE_ROOT)
+    path = os.path.realpath(os.path.join(root, f"{session}.json"))
+    if os.path.dirname(path) != root:
+        raise StateError("la ruta de estado sale del directorio de estado")
+    return path
 
 
 def load(session: str) -> dict:
@@ -45,9 +59,12 @@ def load(session: str) -> dict:
         return {"goals": [], "next_id": 1}
     try:
         with open(path, encoding="utf-8") as fh:
-            return json.load(fh)
-    except (OSError, json.JSONDecodeError):
-        return {"goals": [], "next_id": 1}
+            state = json.load(fh)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise StateError(f"estado ilegible o corrupto en {path}: {exc} — no se sobrescribe") from exc
+    if not isinstance(state, dict) or not isinstance(state.get("goals"), list) or not isinstance(state.get("next_id"), int):
+        raise StateError(f"estado con formato inválido en {path} — no se sobrescribe")
+    return state
 
 
 def save(session: str, state: dict) -> None:
@@ -96,7 +113,10 @@ def main() -> int:
     if op not in ALLOWED_OPS and op != "get" and op != "admit-round":
         return fail(5, f"operación no permitida: {op}")
 
-    state = load(session)
+    try:
+        state = load(session)
+    except StateError as exc:
+        return fail(5, str(exc))
     now = int(time.time() * 1000)
 
     if op == "create":

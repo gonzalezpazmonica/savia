@@ -30,6 +30,25 @@ write_fx() { printf '%s\n' "$2" > "$FX/$1"; }
   [[ "$output" == *'.opencode/plugins/g.ts:2:execSync(`tar -xzf "${f}"`, { stdio: "pipe" });'* ]]
 }
 
+@test "execSync?.(cadena + variable) sale 1 (auditoría Codex 2026-12-11)" {
+  write_fx .opencode/plugins/b.ts $'import { execSync } from "node:child_process";\nexecSync?.("echo " + userInput);'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".opencode/plugins/b.ts:2:"* ]]
+}
+
+@test "execSync ?. (plantilla) con espacios sale 1" {
+  write_fx .opencode/plugins/b.ts $'import { execSync } from "node:child_process";\nexecSync ?. (`echo ${x}`);'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+}
+
+@test "execSync?.(literal) no cuenta" {
+  write_fx .opencode/plugins/b.ts $'import { execSync } from "node:child_process";\nexecSync?.("git status");'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 0 ]
+}
+
 @test "execSync con concatenación sale 1" {
   write_fx projects/demo/src/c.js 'const out = execSync("git log -- " + file);'
   run bash "$LINT" --root "$FX"

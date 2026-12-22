@@ -118,6 +118,14 @@ matches() { # $1 fichero, resto patrones
   return 1
 }
 
+# El listado pasa por un fichero para poder mirar el código de salida de git.
+STAGED_LIST="$(mktemp)" || { echo "SENSIBLE: no se pudo leer el stage (mktemp falló); falla cerrado." >&2; exit 1; }
+trap 'rm -f "$STAGED_LIST"' EXIT
+if ! "${G[@]}" diff --cached --name-only -z --diff-filter=ACMRT > "$STAGED_LIST" 2>/dev/null; then
+  echo "SENSIBLE: no se pudo leer el stage (git diff --cached falló); falla cerrado." >&2
+  exit 1
+fi
+
 bad=()
 while IFS= read -r -d '' f; do
   matches "$f" "${ALLOW[@]}" && continue
@@ -125,7 +133,7 @@ while IFS= read -r -d '' f; do
     declare -n arr="PATS_$l"
     if matches "$f" "${arr[@]}"; then bad+=("[$l] $f"); break; fi
   done
-done < <("${G[@]}" diff --cached --name-only -z --diff-filter=ACMRT)
+done < "$STAGED_LIST"
 
 if [ "${#bad[@]}" -gt 0 ]; then
   echo "SENSIBLE: commit bloqueado — rutas protegidas en el índice:" >&2

@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { readContainedFile } from '../security/safe-fs.js';
+import { SecurityError } from '../security/index.js';
 import { chunkMarkdown } from './chunker.js';
 import type { Embedder } from './embedder.js';
 import { FlatVectorStore, domeDir, ensureSafeHome, gcGeneration, generationId, readActive, writeActive } from './store.js';
@@ -15,46 +17,26 @@ const LOCK_FILE = 'sync.lock';
 const LOCK_STALE_MS = 10 * 60 * 1000;
 const SKIP_DIRS = new Set(['node_modules']);
 
-/** Lee un fichero y descarta si la ruta pasó a symlink o a otro inodo tras abrirlo (carrera). */
-function readConfined(file: string): Buffer | null {
-  let fd: number;
-  try {
-    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
-  } catch (err) {
-    // ELOOP: la ruta es (o pasó a ser) un symlink; se descarta como el resto de carreras.
-    if ((err as NodeJS.ErrnoException).code === 'ELOOP') return null;
-    throw err;
-  }
-  try {
-    const after = fs.lstatSync(file);
-    const opened = fs.fstatSync(fd);
-    if (after.isSymbolicLink() || after.ino !== opened.ino || after.dev !== opened.dev) return null;
-    return fs.readFileSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
 export interface IndexableFile { path: string; mtimeMs: number; size: number }
 
 export function listIndexable(vaultPath: string): IndexableFile[] {
   const out: IndexableFile[] = [];
   const walk = (rel: string) => {
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(path.join(vaultPath, rel), { withFileTypes: true });
-    } catch (err) {
-      // Un fallo de lectura no puede parecer «el directorio está vacío»: purgaría los documentos activos.
-      if (rel === '' && (err as NodeJS.ErrnoException).code === 'ENOENT') return;
-      throw err;
-    }
+    // Auditoría Codex P2: un recorrido incompleto no se publica (se leería como borrados masivos) ni
+    // puede parecer «el directorio está vacío». Ni la raíz ausente ni un subdirectorio desaparecido
+    // se omiten: cualquier fallo de lectura aborta.
+    const entries = fs.readdirSync(path.join(vaultPath, rel), { withFileTypes: true });
     for (const e of entries) {
       if (e.name.startsWith('.')) continue;
       const relPath = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {
         if (!SKIP_DIRS.has(e.name)) walk(relPath);
       } else if (e.isFile() && e.name.toLowerCase().endsWith('.md')) {
-        const st = fs.statSync(path.join(vaultPath, relPath));
+        let st: fs.Stats;
+        try { st = fs.statSync(path.join(vaultPath, relPath)); } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue; // borrado durante el recorrido
+          throw e;
+        }
         if (st.size <= RAG_LIMITS.maxFileBytes) out.push({ path: relPath, mtimeMs: st.mtimeMs, size: st.size });
       }
     }
@@ -258,8 +240,16 @@ export class RagIndexer {
           else report.docs.unchanged++;
           continue;
         }
-        const buf = readConfined(path.join(this.o.vaultPath, f.path));
-        if (!buf) { report.docs.skipped++; continue; }
+        // Auditoría Codex P1: sin seguir enlaces ni salir de la cúpula; un fichero que ya no es
+        // una nota normal (borrado, enlace) se omite en esta generación.
+        let buf: Buffer;
+        try { buf = readContainedFile(this.o.vaultPath, f.path); } catch (e) {
+          // Solo los casos esperados de carrera (borrado, enlace, salida de la cúpula) se omiten;
+          // EACCES, EIO, EMFILE… abortan el sync para no publicar un fichero ilegible como borrado.
+          const code = (e as NodeJS.ErrnoException).code;
+          if (e instanceof SecurityError || code === 'ENOENT' || code === 'ELOOP') { report.docs.skipped++; continue; }
+          throw e;
+        }
         const hash = sha256(buf);
         const raw = buf.toString('utf-8');
         // R2: clasificación explícita no interpretable ⇒ cuarentena (no se indexa en ninguna cúpula).

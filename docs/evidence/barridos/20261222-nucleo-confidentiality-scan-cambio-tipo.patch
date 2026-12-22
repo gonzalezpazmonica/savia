@@ -1,0 +1,60 @@
+diff --git a/scripts/confidentiality-scan.sh b/scripts/confidentiality-scan.sh
+index df75f682d..ff9bb8e1b 100755
+--- a/scripts/confidentiality-scan.sh
++++ b/scripts/confidentiality-scan.sh
+@@ -180,11 +180,11 @@ get_lines() {
+   cd "$ROOT_DIR" || exit 2
+   case "$MODE" in
+     --staged)
+-      git diff --text --cached --diff-filter=ACMR -U0 | tr -d '\000' | drop_excluded \
++      git diff --text --cached --diff-filter=d -U0 | tr -d '\000' | drop_excluded \
+         | grep "^+" | grep -v "^+++"
+       ;;
+     --pr)
+-      git diff --text origin/main...HEAD --diff-filter=ACMR -U0 | tr -d '\000' | drop_excluded \
++      git diff --text origin/main...HEAD --diff-filter=d -U0 | tr -d '\000' | drop_excluded \
+         | grep "^+" | grep -v "^+++"
+       ;;
+     --full-repo)
+@@ -204,8 +204,8 @@ get_lines() {
+ changed_files() {
+   cd "$ROOT_DIR" || exit 2
+   case "$MODE" in
+-    --staged) git diff --cached --diff-filter=ACMR --name-only ;;
+-    --pr)     git diff origin/main...HEAD --diff-filter=ACMR --name-only ;;
++    --staged) git diff --cached --diff-filter=d --name-only ;;
++    --pr)     git diff origin/main...HEAD --diff-filter=d --name-only ;;
+   esac
+ }
+ 
+@@ -237,8 +237,8 @@ check_session_links() {
+   local diff hits
+   cd "$ROOT_DIR" || exit 2
+   case "$MODE" in
+-    --staged) diff=$(git diff --text --cached --diff-filter=ACMR -U0 --no-color | tr -d '\000') ;;
+-    --pr)     diff=$(git diff --text origin/main...HEAD --diff-filter=ACMR -U0 --no-color | tr -d '\000') ;;
++    --staged) diff=$(git diff --text --cached --diff-filter=d -U0 --no-color | tr -d '\000') ;;
++    --pr)     diff=$(git diff --text origin/main...HEAD --diff-filter=d -U0 --no-color | tr -d '\000') ;;
+   esac
+   hits=$(printf '%s\n' "$diff" | awk '
+     /^diff --git /{hdr=1; f=""; next}
+diff --git a/tests/test-confidentiality-scan-enlace-sesion.bats b/tests/test-confidentiality-scan-enlace-sesion.bats
+index 213a37eba..4734cb70a 100644
+--- a/tests/test-confidentiality-scan-enlace-sesion.bats
++++ b/tests/test-confidentiality-scan-enlace-sesion.bats
+@@ -57,6 +57,15 @@ pr_scan() {
+   [[ "$output" == *"FAIL tests/x.bats:3"* ]]
+ }
+ 
++@test "(b3) cambio de tipo (T): enlace simbólico sustituido por fichero con enlace de sesión bloquea" {
++  ln -s doc.md "$R/nota.md"; G add -A; G commit -qm enlace
++  G update-ref refs/remotes/origin/main HEAD
++  unlink "$R/nota.md"; printf 'ver %s\n' "$LINK" > "$R/nota.md"
++  pr_scan
++  [ "$status" -eq 1 ]
++  [[ "$output" == *"FAIL nota.md:1"* ]]
++}
++
+ @test "(c) quitar el enlace (línea borrada) no bloquea" {
+   printf 'uno\n%s\n' "$LINK" > "$R/doc.md"
+   G add -A; G commit -qm con-enlace

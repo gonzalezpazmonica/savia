@@ -10,6 +10,12 @@ export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 # ────────────────────────────────────────────────────────────────────────────
 
 INPUT=$(cat)
+# Fail-closed: entrada vacía o JSON ilegible no se puede validar → se bloquea
+# (en cualquier perfil: antes el JSON roto pasaba sin ninguna comprobación).
+if [ -z "$INPUT" ] || ! printf '%s' "$INPUT" | jq -r '.tool_name // empty' >/dev/null 2>&1; then
+  echo "BLOQUEADO [Agent Dispatch]: entrada vacía o JSON ilegible, no se puede validar (fail-closed)." >&2
+  exit 2
+fi
 TOOL_NAME=$(printf '%s' "$INPUT" | jq -r 'if type=="object" and (.tool_name|type)=="string" then .tool_name else empty end' 2>/dev/null) || TOOL_NAME=""
 
 # ── SE-313 S7c: dispatch tracing (non-blocking) ──────────────────────────

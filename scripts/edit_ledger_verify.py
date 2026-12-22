@@ -27,6 +27,17 @@ def git(root: Path, *args: str, binary: bool = False):
     return res.stdout if binary else res.stdout.decode("utf-8", "replace")
 
 
+class VerifyError(RuntimeError):
+    """A git query needed for verification failed: never treat it as 'no changes'."""
+
+
+def git_req(root: Path, *args: str) -> str:
+    out = git(root, *args)
+    if out is None:
+        raise VerifyError("git " + " ".join(args) + " failed")
+    return out
+
+
 def load_exclusions(root: Path) -> list[str]:
     path = root / "config" / "edit-ledger-exclusions.txt"
     if not path.is_file():
@@ -67,21 +78,18 @@ def load_ledger(ledger_dir: Path, root: Path) -> dict[str, set[str]]:
 
 def changed_files(root: Path, base: str) -> set[str]:
     files: set[str] = set()
-    merge_base = (git(root, "merge-base", base, "HEAD") or "").strip()
-    if merge_base:
-        files.update(filter(None, (git(root, "diff", "--name-only", f"{merge_base}..HEAD") or "").splitlines()))
-    files.update(filter(None, (git(root, "diff", "--name-only", "HEAD") or "").splitlines()))
-    files.update(filter(None, (git(root, "ls-files", "--others", "--exclude-standard") or "").splitlines()))
+    merge_base = git_req(root, "merge-base", base, "HEAD").strip()
+    files.update(filter(None, git_req(root, "diff", "--name-only", f"{merge_base}..HEAD").splitlines()))
+    files.update(filter(None, git_req(root, "diff", "--name-only", "HEAD").splitlines()))
+    files.update(filter(None, git_req(root, "ls-files", "--others", "--exclude-standard").splitlines()))
     return files
 
 
 def branch_versions(root: Path, base: str, rel: str) -> set[str]:
     """sha256 of every version of `rel` committed on base..HEAD."""
     out: set[str] = set()
-    merge_base = (git(root, "merge-base", base, "HEAD") or "").strip()
-    if not merge_base:
-        return out
-    for commit in filter(None, (git(root, "rev-list", f"{merge_base}..HEAD", "--", rel) or "").splitlines()):
+    merge_base = git_req(root, "merge-base", base, "HEAD").strip()
+    for commit in filter(None, git_req(root, "rev-list", f"{merge_base}..HEAD", "--", rel).splitlines()):
         blob = git(root, "show", f"{commit}:{rel}", binary=True)
         out.add("" if blob is None else hashlib.sha256(blob).hexdigest())
     return out
@@ -108,7 +116,12 @@ def main() -> int:
     ledger = load_ledger(Path(a.ledger_dir), root)
     patterns = load_exclusions(root)
     unattributed = []
-    for rel in sorted(changed_files(root, a.base)):
+    try:
+        changed = sorted(changed_files(root, a.base))
+    except VerifyError as e:
+        print(f"edit-ledger verify: {e} (base '{a.base}' sin ancestro común?)", file=sys.stderr)
+        return 2
+    for rel in changed:
         if excluded(rel, patterns):
             continue
         known = ledger.get(rel)
@@ -117,8 +130,12 @@ def main() -> int:
             continue
         path = root / rel
         current = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
-        if current in known or known & branch_versions(root, a.base, rel):
-            continue
+        try:
+            if current in known or known & branch_versions(root, a.base, rel):
+                continue
+        except VerifyError as e:
+            print(f"edit-ledger verify: {e}", file=sys.stderr)
+            return 2
         unattributed.append(rel)
 
     if a.json:

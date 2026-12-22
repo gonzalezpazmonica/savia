@@ -31,10 +31,18 @@ def sha(s: str) -> str:
     return hashlib.sha256(s.encode()).hexdigest()[:12]
 
 
+def valid_aggregate(agg) -> bool:
+    """Un agregador ejecutable es un objeto con un "expect" objeto no vacío.
+
+    La mera presencia de la clave ("aggregate": null) no es comportamiento.
+    """
+    return isinstance(agg, dict) and isinstance(agg.get("expect"), dict) and bool(agg["expect"])
+
+
 def fixture_stats(path: str) -> dict:
     """Clasifica un fixture L4 por lo que ejecuta.
 
-    behavior: casos con "aggregate" (se ejecuta el script real y se compara el
+    behavior: casos con "aggregate" válido (objeto con "expect"; se ejecuta el script real y se compara el
     resultado). definition: checks que solo hacen grep sobre el prompt del agente
     o un fichero; se pueden satisfacer escribiendo texto, no prueban comportamiento.
     Un fixture sin ninguno de los dos es declarativo y no prueba nada.
@@ -43,7 +51,7 @@ def fixture_stats(path: str) -> dict:
         cases = json.load(open(path, encoding="utf-8")).get("cases", [])
     except (OSError, ValueError, AttributeError):
         return {"behavior_cases": 0, "definition_checks": 0}
-    behavior = sum(1 for c in cases if isinstance(c, dict) and "aggregate" in c)
+    behavior = sum(1 for c in cases if isinstance(c, dict) and valid_aggregate(c.get("aggregate")))
     checks = sum(len(c.get("checks") or []) for c in cases if isinstance(c, dict))
     return {"behavior_cases": behavior, "definition_checks": checks}
 

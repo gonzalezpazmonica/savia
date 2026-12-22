@@ -1,9 +1,23 @@
 # lint-regexp-dinamico: lista base congelada (L12). fichero<TAB>texto normalizado
 .opencode/plugins/guards/block-force-push.ts	const rx = (body: string) => new RegExp(GIT_AT + body, "im");
-.opencode/plugins/guards/block-force-push.ts	const PUSH_MENTIONS_MAIN = new RegExp(
-.opencode/plugins/guards/block-force-push.ts	rx: new RegExp(String.raw`git${S}+push${S}+(?:.*${S})?(?:--force(?!-with-lease)|-f)(?:${S}|$)`, "im"),
-.opencode/plugins/guards/block-force-push.ts	rx: new RegExp(String.raw`git${S}+push${S}+(?:.*${S})?origin${S}+(?:main|master)(?![\w./-])`, "im"),
-.opencode/plugins/guards/block-force-push.ts	rx: new RegExp(String.raw`git${S}+reset${S}+--hard`, "im"),
+# GITSUB y S son constantes String.raw del fichero; el comando solo se evalúa contra la regex. Un literal duplicaría la gramática GIT_OPTS.
+.opencode/plugins/guards/block-force-push.ts	rx: new RegExp(String.raw`${GITSUB}reset${S}+--hard`, "im"),
+# Constantes GITSUB y S del fichero; el comando no entra en el patrón. Un literal duplicaría GIT_OPTS.
+.opencode/plugins/guards/block-force-push.ts	rx: new RegExp(String.raw`${GITSUB}checkout${S}+--force`, "i"),
+# Constantes GITSUB y S del fichero; el comando no entra en el patrón. Un literal duplicaría GIT_OPTS.
+.opencode/plugins/guards/block-force-push.ts	rx: new RegExp(String.raw`${GITSUB}rebase${S}+origin/(?:main|master)`, "i"),
+# Compuesta solo de las constantes A_* del fichero, las mismas piezas que el hook bash; el comando no entra en el patrón.
+.opencode/plugins/guards/block-force-push.ts	const PUSH_ALLOW = new RegExp(
+# Patrones de scripts/lib/injection-patterns.json (versionado, ruta fija relativa al módulo, sin variable de entorno); el texto escaneado no entra en el patrón.
+.opencode/plugins/lib/injection-patterns.ts	const mk = (s: string) => new RegExp(s, "u");
+# CFG.whitespace del mismo JSON versionado; no recibe texto escaneado.
+.opencode/plugins/lib/injection-patterns.ts	ws: new RegExp(CFG.whitespace, "gu"),
+# Claves de CFG.confusables del mismo JSON (letras homógrafas, sin metacaracteres de clase); no recibe texto escaneado.
+.opencode/plugins/lib/injection-patterns.ts	confusablesRx: new RegExp("[" + Object.keys(CFG.confusables).join("") + "]", "gu"),
+# CFG.limits.binary_text_run del mismo JSON; es una regex, escaparla cambiaría su significado.
+.opencode/plugins/lib/injection-patterns.ts	textRun: new RegExp(CFG.limits.binary_text_run, "gu"),
+# Única interpolación: Number(CFG.limits.tag_run_min) del mismo JSON; un número no inyecta sintaxis.
+.opencode/plugins/lib/injection-patterns.ts	tagRun: new RegExp(`[\\u{E0000}-\\u{E007F}]{${Number(CFG.limits.tag_run_min)},}`, "u"),
 .opencode/plugins/guards/block-infra-destructive.ts	rx: new RegExp(`\\bterraform\\s+apply\\b.*${ENV_TOKEN}`, "i"),
 .opencode/plugins/guards/block-proposal-as-source.ts	const regex = new RegExp(pattern.source, pattern.flags);
 .opencode/plugins/guards/sycophancy-guard.ts	return obvious.map((pattern) => new RegExp(pattern, "i"));
@@ -22,9 +36,9 @@ projects/soul-continuity/src/adapters/oauth.ts	const ADMIN = new RegExp(`AADSTS(
 projects/soul-continuity/src/api/schema.ts	if (s.pattern && !new RegExp(s.pattern).test(v)) errores.push(`${r}: no casa ${s.pattern}`);
 projects/soul-continuity/src/web/adaptador/grabacion.ts	const ESCRITURA = new RegExp(`(^|[^a-z])(${VERBOS})`, "i");
 projects/soul-continuity/src/web/adaptador/grabacion.ts	const VERBO = new RegExp(`^(${VERBOS})$`, "i");
-projects/soul-continuity/src/web/receta/patrones.ts	return new RegExp(`^${partes.join(login ? COMODIN_LOGIN : COMODIN)}$`);
 scripts/opencode-plugin/savia-gates/lib/dome-guard.ts	const TOKEN_SPLIT = new RegExp(WS_CLASS + "'\"`;&|()<>=]+")
 scripts/opencode-plugin/savia-gates/lib/dome-guard.ts	const COMPONENT_SPLIT = new RegExp(WS_CLASS + "/'\"`;&|()<>=:]+")
 scripts/opencode-plugin/savia-gates/lib/dome-guard.ts	const LOWER_SPLIT = new RegExp(WS_CLASS + "/{},=@:]")
 scripts/opencode-plugin/savia-gates/lib/shell-bridge.ts	return new RegExp(matcherExpression(matcher), "is")
-scripts/opencode-plugin/savia-gates/lib/shell-targets.ts	return new RegExp(`^(?:${globRegex(pattern)})$`, ci ? "si" : "s")
+# El glob SÍ viene de la orden del agente, pero globAtoms escapa cada carácter (escapeRegex; en clases, \ ] [ ^), cada átomo casa un solo carácter y un rango inválido lanza INVALID_EVENT.
+scripts/opencode-plugin/savia-gates/lib/shell-targets.ts	atoms = raw.map((a) => (a === null ? null : new RegExp(`^${a}$`, flags)))

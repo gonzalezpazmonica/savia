@@ -7,7 +7,7 @@ import { fileSources } from '../files/rag-source.js';
 import { asPrincipal, canRead, type Principal } from '../files/policy.js';
 import { indexCipher } from '../files/keys.js';
 import { sodiumReady } from '../files/crypto.js';
-import { RagIndexer, listIndexable, logEvent } from './indexer.js';
+import { RagIndexer, listIndexable, logEvent, type PendingInfo } from './indexer.js';
 import { fileServable, isMarkdown } from '../storage/note-level.js';
 import { fanOut, withTimeout, TimeoutError } from './parallel.js';
 import { AUTOSYNC_FAILING_ALERT, AUTOSYNC_FAIL_THRESHOLD, readAutosyncState, writeAutosyncState, type AutosyncState } from './autosync.js';
@@ -582,9 +582,17 @@ export class RagService {
           return undefined;
         }
         const s0 = Date.now();
-        const pending = await this.indexer(d, cfg).pending();
+        // Revisión R1-4: un recorrido fallido degrada solo esta cúpula a stale; se sigue sirviendo su índice activo.
+        let pending: PendingInfo;
         let status: DomeOutcome['status'] = 'ok';
         let detail: string | undefined;
+        try {
+          pending = await this.indexer(d, cfg).pending();
+        } catch (e) {
+          pending = { totalDocs: 0, pendingDocs: 0, lagHours: 0, fingerprint: '' };
+          status = 'stale';
+          detail = `recorrido de la cúpula incompleto: ${e instanceof Error ? e.message : String(e)}`;
+        }
         if (pending.pendingDocs > 0) {
           if (pending.pendingDocs <= cfg.inlineSyncBudget) {
             try {
@@ -712,9 +720,10 @@ export class RagService {
         const before = hits.length;
         hits = hits.filter(h => h.source?.documentId || noteOk(h.path));
         revalidated += before - hits.length;
-        if (files) {
+        // Auditoría Codex P1: sin almacén activo no se puede comprobar la ACL: los hits de ficheros se descartan.
+        {
           const n = hits.length;
-          hits = hits.filter(h => !h.source?.documentId || canSee(h.source.documentId));
+          hits = hits.filter(h => !h.source?.documentId || (files !== undefined && canSee(h.source.documentId)));
           filtered += n - hits.length;
         }
         hits = hits.slice(0, opt.k);
@@ -802,12 +811,17 @@ export class RagService {
     for (const d of list) {
       const cfg = this.config(d);
       const pointer = readActive(this.home, d.name);
-      // Un recorrido fallido (p. ej. EACCES) no tumba el informe de todas las cúpulas: se marca la cúpula.
+      let pending: PendingInfo;
       let walkError: string | undefined;
-      const pending = await this.indexer(d, cfg).pending().catch((e: unknown) => {
+      try {
+        pending = await this.indexer(d, cfg).pending();
+      } catch (e) {
+        // Revisión R1-4: un recorrido fallido (p. ej. EACCES) no tumba el estado de las demás cúpulas.
         walkError = e instanceof Error ? e.message : String(e);
-        return { totalDocs: 0, pendingDocs: 0, lagHours: 0, fingerprint: '' };
-      });
+        const m = pointer.active ? FlatVectorStore.readManifest(path.join(domeDir(this.home, d.name), pointer.active)) : undefined;
+        const n = m ? Object.keys(m.docs).length : 0;
+        pending = { totalDocs: n, pendingDocs: n, lagHours: 0, fingerprint: '' };
+      }
       const manifest = pointer.active ? FlatVectorStore.readManifest(path.join(domeDir(this.home, d.name), pointer.active)) : undefined;
       let currentDigest: string | undefined;
       let digestMatch = true;

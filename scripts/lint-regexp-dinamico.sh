@@ -58,7 +58,7 @@ EXTS = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
 SKIP_DIRS = {"node_modules", "dist", "test", "tests", "__tests__"}
 TEST_FILE = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
 # globalThis./window./self./global. delante de RegExp es el mismo constructor.
-CALL = re.compile(r"(?<![\w$.])(?:new\s+)?(?:(?:globalThis|window|self|global)\s*\.\s*)?RegExp\s*\(")
+CALL = re.compile(r"(?<![\w$.])(?:new\s+)?(?:(?:globalThis|window|self|global)\s*\??\.\s*)?RegExp\s*(?:\?\.\s*)?\(")
 
 
 def in_scope(rel):

@@ -36,6 +36,37 @@ write_fx() { printf '%s\n' "$2" > "$FX/$1"; }
   [[ "$output" == *"projects/demo/src/a.js:1:"* ]]
 }
 
+@test "llamada opcional RegExp?.(x) sale 1 (auditoría Codex 2026-12-11)" {
+  write_fx .opencode/plugins/b.ts 'const r = RegExp?.(userInput);'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *".opencode/plugins/b.ts:1:"* ]]
+}
+
+@test "llamada opcional con globalThis y espacios sale 1" {
+  write_fx .opencode/plugins/b.ts 'const r = globalThis.RegExp ?. (userInput);'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+}
+
+@test "acceso opcional globalThis?.RegExp(x) sale 1 (revisión r1)" {
+  write_fx .opencode/plugins/b.ts 'const r = globalThis?.RegExp(userInput);'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+}
+
+@test "acceso opcional window ?. RegExp?.(x) sale 1 (revisión r1)" {
+  write_fx .opencode/plugins/b.ts 'const r = window ?. RegExp?.(userInput);'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 1 ]
+}
+
+@test "llamada opcional con literal constante no cuenta" {
+  write_fx .opencode/plugins/b.ts 'const r = RegExp?.("^abc$");'
+  run bash "$LINT" --root "$FX"
+  [ "$status" -eq 0 ]
+}
+
 @test "plantilla con interpolación sin escapar sale 1 (caso tdd-gate)" {
   write_fx scripts/opencode-plugin/t.ts 'const rx = new RegExp(`\\.${path.ext}$`);'
   run bash "$LINT" --root "$FX"

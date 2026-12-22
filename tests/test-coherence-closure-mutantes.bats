@@ -246,8 +246,7 @@ gates_fixture() { # $1 = cuerpo del debt-budget-check.sh simulado
   G="$R/gates-repo"
   mkdir -p "$G/scripts" "$G/tests/chaos" "$G/output"
   cp "$REPO_ROOT/scripts/coherence-gates.sh" "$G/scripts/"
-  cp "$R/scripts/coherence-gate-policy.yaml" "$G/scripts/"
-  P="$G/scripts/coherence-gate-policy.yaml"; for _g in negative-safety chaos-suite entropy debt-budget constitutional-contracts constitutional-coverage; do grep -qE "^[[:space:]]*-[[:space:]]+id:[[:space:]]*$_g[[:space:]]*\$" "$P" || printf "  - id: %s\\n" "$_g" >> "$P"; done
+  cp "$REPO_ROOT/scripts/coherence-gate-policy.yaml" "$G/scripts/"
   local f
   for f in guardrail-negative-tests.sh contract-check.sh law-check.sh frontend-probe.sh \
            grounding-verify.sh validate-handoff.sh validate-handoff-integrity.sh checkpoint.sh \

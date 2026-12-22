@@ -24,6 +24,9 @@ LOG_DERIVED = ("gates_l4_blocking", "eval_l4_blocking", "debt_wave1_target", "tr
 HARNESS = {"f2_grounding_fail_closed": "grounding-verify.sh",
            "f3_handoff_active": "validate-handoff-integrity.sh",
            "f4_checkpoint_proven": "checkpoint.sh"}
+# Criterios de la Definition of Closed que se derivan del log de gates aportado.
+LOG_DERIVED = ("gates_l4_blocking", "eval_l4_blocking", "debt_wave1_target", "truth_derived_no_drift",
+               "entropy_v1_or_v0_provisional", *HARNESS)
 
 
 def load_json(path):

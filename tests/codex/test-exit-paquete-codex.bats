@@ -12,6 +12,7 @@ setup() {
   cp "$BATS_TEST_DIRNAME/../../scripts/exit-independence-verify.sh" "$ROOT/scripts/"
   cp "$BATS_TEST_DIRNAME/../../scripts/kg-export.sh" "$ROOT/scripts/"
   cp "$BATS_TEST_DIRNAME/../../scripts/vaults-export.sh" "$ROOT/scripts/"
+  cp "$BATS_TEST_DIRNAME/../../scripts/vaults-export-copy.py" "$ROOT/scripts/"
   cp "$BATS_TEST_DIRNAME/../../scripts/lib/path-contain.sh" "$ROOT/scripts/lib/"
   cp "$BATS_TEST_DIRNAME/../../scripts/lib/safe_rmtree.py" "$ROOT/scripts/lib/"
 }
@@ -136,21 +137,25 @@ CONFIG
 CONFIG
   printf '%s\n' '---' 'confidentiality: N1' '---' 'synthetic external secret' > "$external"
   printf '%s\n' '---' 'confidentiality: N1' '---' 'initial synthetic file' > "$vault/race.md"
-  real_cp="$(command -v cp)"
-  cat > "$CASE_DIR/bin/cp" <<'STUB'
+  # La copia la hace vaults-export-copy.py: la carrera se inyecta justo antes de que abra race.md.
+  real_py="$(command -v python3)"
+  cat > "$CASE_DIR/bin/python3" <<'STUB'
 #!/usr/bin/env bash
-src="${1-}"
-if [[ "$src" == */race.md ]]; then
-  mv -- "$src" "$src.original"
-  ln -s -- "$RACE_EXTERNAL" "$src"
-fi
-exec "$REAL_CP" "$@"
+for a in "$@"; do
+  if [[ "$a" == race.md && ! -L "$RACE_SRC" ]]; then
+    mv -- "$RACE_SRC" "$RACE_SRC.original"
+    ln -s -- "$RACE_EXTERNAL" "$RACE_SRC"
+  fi
+done
+exec "$REAL_PY" "$@"
 STUB
-  chmod +x "$CASE_DIR/bin/cp"
+  chmod +x "$CASE_DIR/bin/python3"
 
-  run env HOME="$HOME" PATH="$CASE_DIR/bin:$PATH" REAL_CP="$real_cp" RACE_EXTERNAL="$external" \
+  run env HOME="$HOME" PATH="$CASE_DIR/bin:$PATH" REAL_PY="$real_py" RACE_SRC="$vault/race.md" \
+    RACE_EXTERNAL="$external" \
     bash "$ROOT/scripts/vaults-export.sh" --vault synthetic --output "$output_dir"
 
   [ "$status" -eq 0 ]
+  [ -L "$vault/race.md" ]
   [ ! -e "$output_dir/race.md" ]
 }
