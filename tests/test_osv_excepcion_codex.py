@@ -108,9 +108,14 @@ def test_carga_rechaza_excepcion_sin_paquete_o_version(monkeypatch):
         osv.load_baseline(Path("baseline-de-prueba.json"), today=TODAY, root=Path.cwd())
 
 
-def test_excepcion_actual_de_orjson_3119_sigue_cubriendo_el_lockfile_legitimo():
-    baseline = Path(__file__).resolve().parents[1] / "docs/security/osv-baseline.json"
-    exceptions = osv.load_baseline(baseline, today=TODAY, root=baseline.parents[2])
+def test_excepcion_de_orjson_3119_cargada_cubre_el_lockfile_legitimo(tmp_path):
+    # Línea base de prueba: la versionada ya no lleva la excepción de orjson (se subió la versión).
+    root = Path(__file__).resolve().parents[1]
+    baseline = tmp_path / "osv-baseline.json"
+    entry = exception()
+    entry["caduca"] = entry["caduca"].isoformat()
+    baseline.write_text(json.dumps({"version": 1, "exceptions": [entry]}), encoding="utf-8")
+    exceptions = osv.load_baseline(baseline, today=TODAY, root=root)
     result = osv.apply_gate(
         report("PyPI:orjson@3.11.9"), exceptions, "high", TODAY,
     )

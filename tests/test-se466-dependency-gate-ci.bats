@@ -218,7 +218,8 @@ campo, valor, src, fot, dst = sys.argv[1:6]
 ids = {l.strip() for l in open(fot) if l.strip() and not l.startswith("#")}
 d = json.load(open(src))
 e = {"id": "GHSA-aaaa-bbbb-cccc", "motivo": "sin versión corregida: ajena de prueba",
-     "caduca": "2026-12-31", "lockfiles": ["projects/savia-sonora/app/uv.lock"]}
+     "caduca": "2026-12-31", "lockfiles": ["projects/savia-sonora/app/uv.lock"],
+     "ecosystem": "PyPI", "package": "pillow", "version": "9.0.0"}
 assert e["id"] not in ids
 d["exceptions"].append(e)
 if not campo:
