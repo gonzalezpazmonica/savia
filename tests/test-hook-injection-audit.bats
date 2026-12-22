@@ -254,6 +254,36 @@ fc_hook() { hook04_dir "$1" "$2"$'\n'"$FC_CALL"; }
   done
 }
 
+@test "HOOK-04 marca el silencio entrecomillado o con stderr cerrado sin 2>/dev/null literal" {
+  local i=0 line
+  for line in \
+    'source a 2>"/dev/null" || true' \
+    "source a 2>'/dev/null' || true" \
+    'source a 2> "/dev/null" || true' \
+    'source a 2> /dev/null || true' \
+    'source a 2>&- || true' \
+    'source a 2>& - || true' \
+    'source a 2>&-; true'; do
+    i=$((i + 1))
+    run bash "$SCRIPT" --hook-dir "$(hook04_dir "h04solo$i" "$line")" --json
+    [ "$status" -eq 1 ] || { echo "aceptada: $line"; return 1; }
+    [[ "$output" == *"HOOK-04"* ]]
+  done
+}
+
+@test "HOOK-04 acepta el cierre tras un silencio entrecomillado o con stderr cerrado" {
+  local i=0 line def='fail_closed() { exit 2; }'
+  for line in \
+    'source a 2>"/dev/null" || exit 2' \
+    "source a 2>'/dev/null' || { echo x >&2; exit 2; }" \
+    'source a 2>&- || exit 2' \
+    'source a 2> /dev/null || fail_closed x'; do
+    i=$((i + 1))
+    run bash "$SCRIPT" --hook-dir "$(hook04_dir "h04solook$i" "$def"$'\n'"$line")" --json
+    [ "$status" -eq 0 ] || { echo "rechazada: $line"; return 1; }
+  done
+}
+
 @test "HOOK-04 marca fail_closed con exec en el cuerpo o anulada con unset" {
   local i=0 def
   for def in \
