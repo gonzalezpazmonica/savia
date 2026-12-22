@@ -25,9 +25,9 @@ if [[ -z "$SESSION_ID" ]]; then
   exit 1
 fi
 
-# ── ID de un solo segmento (sin .., /, ni caracteres raros) ──────────────────
+# ── Validate ID format: no traversal, no separators ──────────────────────────
 if [[ ! "$SESSION_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ || "$SESSION_ID" == *..* ]]; then
-  echo "ERROR: session ID inválido (solo [A-Za-z0-9._-], un segmento, sin '..')"
+  echo "ERROR: invalid session ID '$SESSION_ID' (allowed: letters, digits, . _ - ; no '..')"
   exit 1
 fi
 
@@ -72,6 +72,21 @@ if [[ "$HAS_LOCK" == "false" && "$HAS_STATE" == "false" ]]; then
   exit 1
 fi
 
+# ── Refuse to discard a lock owned by a live process ─────────────────────────
+if [[ "$HAS_LOCK" == "true" ]]; then
+  LOCK_PID=$(python3 -c "
+import json, sys
+try:
+    print(int(json.load(open(sys.argv[1])).get('pid', 0)))
+except Exception:
+    print(0)
+" "$LOCK_FILE" 2>/dev/null || echo 0)
+  if [[ "$LOCK_PID" =~ ^[0-9]+$ && "$LOCK_PID" -gt 0 ]] && kill -0 "$LOCK_PID" 2>/dev/null; then
+    echo "ERROR: session '$SESSION_ID' is active (lock PID $LOCK_PID alive); stop it first"
+    exit 1
+  fi
+fi
+
 # ── Extract slice info from state file if available ───────────────────────────
 SLICES_COMPLETED=0
 SLICES_TOTAL=0
@@ -98,7 +113,7 @@ except (json.JSONDecodeError, FileNotFoundError, KeyError):
 fi
 
 # ── Ensure output directories exist ──────────────────────────────────────────
-mkdir -p "$DEV_SESSIONS_DIR"
+mkdir -p "$DEV_SESSIONS_DIR" || { echo "ERROR: cannot create $DEV_SESSIONS_DIR"; exit 1; }
 
 # ── Write discard log entry ──────────────────────────────────────────────────
 TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || date +"%Y-%m-%dT%H:%M:%SZ")
@@ -123,7 +138,10 @@ print(json.dumps(entry))
 if [[ $? -ne 0 ]]; then
   # Fallback: write JSON manually if python3 fails
   SAFE_REASON=$(echo "$REASON" | sed 's/"/\\"/g')
-  echo "{\"session_id\":\"$SESSION_ID\",\"reason\":\"$SAFE_REASON\",\"timestamp\":\"$TIMESTAMP\",\"had_lock\":$HAS_LOCK,\"had_state\":$HAS_STATE,\"slices_completed\":$SLICES_COMPLETED,\"slices_total\":$SLICES_TOTAL}" >> "$DISCARD_LOG"
+  if ! echo "{\"session_id\":\"$SESSION_ID\",\"reason\":\"$SAFE_REASON\",\"timestamp\":\"$TIMESTAMP\",\"had_lock\":$HAS_LOCK,\"had_state\":$HAS_STATE,\"slices_completed\":$SLICES_COMPLETED,\"slices_total\":$SLICES_TOTAL}" >> "$DISCARD_LOG" 2>/dev/null; then
+    echo "ERROR: discard log not written ($DISCARD_LOG); lock and state left untouched"
+    exit 1
+  fi
 fi
 
 # ── Clean lock file ──────────────────────────────────────────────────────────

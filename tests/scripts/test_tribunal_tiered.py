@@ -16,10 +16,10 @@ RUNNER = ROOT / "scripts" / "tribunal-tiered-runner.sh"
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 
-def _mock_judge_fixture(veto: bool, score: int = 80, confidence: float = 0.9) -> dict:
+def _mock_judge_fixture(judge: str, veto: bool, score: int = 80, confidence: float = 0.9) -> dict:
     """Build a judge verdict fixture."""
     return {
-        "judge": "mock-judge",
+        "judge": judge,
         "score": score,
         "veto": veto,
         "confidence": confidence,
@@ -72,11 +72,11 @@ class TestTier0VetoSkipsTier1:
         mock_dir.mkdir()
         # security-judge vetos
         (mock_dir / "security-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=True, confidence=0.95))
+            json.dumps(_mock_judge_fixture("security-judge", veto=True, confidence=0.95))
         )
         # correctness-judge would pass if reached
         (mock_dir / "correctness-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=False))
+            json.dumps(_mock_judge_fixture("correctness-judge", veto=False))
         )
 
         proc = _run_runner(
@@ -95,7 +95,7 @@ class TestTier0VetoSkipsTier1:
         mock_dir = tmp_path / "mocks"
         mock_dir.mkdir()
         (mock_dir / "compliance-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=True, confidence=0.9))
+            json.dumps(_mock_judge_fixture("compliance-judge", veto=True, confidence=0.9))
         )
 
         proc = _run_runner(
@@ -114,7 +114,7 @@ class TestTier0VetoSkipsTier1:
         mock_dir = tmp_path / "mocks"
         mock_dir.mkdir()
         (mock_dir / "security-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=True, confidence=0.85))
+            json.dumps(_mock_judge_fixture("security-judge", veto=True, confidence=0.85))
         )
 
         proc = _run_runner(
@@ -128,7 +128,7 @@ class TestTier0VetoSkipsTier1:
         mock_dir = tmp_path / "mocks"
         mock_dir.mkdir()
         (mock_dir / "hallucination-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=True, confidence=0.9))
+            json.dumps(_mock_judge_fixture("hallucination-judge", veto=True, confidence=0.9))
         )
 
         proc = _run_runner(
@@ -153,10 +153,10 @@ class TestTier0PassRunsTier1:
         mock_dir = tmp_path / "mocks"
         mock_dir.mkdir()
         (mock_dir / "security-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=False, score=90))
+            json.dumps(_mock_judge_fixture("security-judge", veto=False, score=90))
         )
         (mock_dir / "correctness-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=False, score=85))
+            json.dumps(_mock_judge_fixture("correctness-judge", veto=False, score=85))
         )
 
         proc = _run_runner(
@@ -175,7 +175,7 @@ class TestTier0PassRunsTier1:
         mock_dir = tmp_path / "mocks"
         mock_dir.mkdir()
         (mock_dir / "compliance-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=False, score=95))
+            json.dumps(_mock_judge_fixture("compliance-judge", veto=False, score=95))
         )
 
         proc = _run_runner(
@@ -194,7 +194,7 @@ class TestTier0PassRunsTier1:
         mock_dir = tmp_path / "mocks"
         mock_dir.mkdir()
         (mock_dir / "security-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=False))
+            json.dumps(_mock_judge_fixture("security-judge", veto=False))
         )
 
         proc = _run_runner(
@@ -212,7 +212,7 @@ class TestTelemetry:
         mock_dir = tmp_path / "mocks"
         mock_dir.mkdir()
         (mock_dir / "security-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=False))
+            json.dumps(_mock_judge_fixture("security-judge", veto=False))
         )
 
         telemetry_file = tmp_path / "telemetry.jsonl"
@@ -233,7 +233,7 @@ class TestTelemetry:
         mock_dir = tmp_path / "mocks"
         mock_dir.mkdir()
         (mock_dir / "compliance-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=False))
+            json.dumps(_mock_judge_fixture("compliance-judge", veto=False))
         )
 
         proc = _run_runner(
@@ -290,7 +290,7 @@ class TestFeatureFlag:
         mock_dir.mkdir()
         # Even with a VETO fixture, full panel returns PASS in mock dry-run
         (mock_dir / "security-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=True, confidence=0.95))
+            json.dumps(_mock_judge_fixture("security-judge", veto=True, confidence=0.95))
         )
 
         proc = subprocess.run(
@@ -321,11 +321,11 @@ class TestSequentialOrder:
         mock_dir.mkdir()
         # First judge vetos
         (mock_dir / "compliance-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=True, confidence=0.9))
+            json.dumps(_mock_judge_fixture("compliance-judge", veto=True, confidence=0.9))
         )
         # Second judge would pass — but should NOT be in judges_run if stopped early
         (mock_dir / "hallucination-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=False))
+            json.dumps(_mock_judge_fixture("hallucination-judge", veto=False))
         )
 
         proc = _run_runner(
@@ -350,7 +350,7 @@ class TestSequentialOrder:
         mock_dir = tmp_path / "mocks"
         mock_dir.mkdir()
         (mock_dir / "security-judge.json").write_text(
-            json.dumps(_mock_judge_fixture(veto=True, confidence=0.88))
+            json.dumps(_mock_judge_fixture("security-judge", veto=True, confidence=0.88))
         )
 
         proc = _run_runner(

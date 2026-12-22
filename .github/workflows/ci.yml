@@ -314,6 +314,29 @@ jobs:
           echo "::notice::Vault graph: ${NEDGES} aristas extraídas (SE-325)"
           bash scripts/vault-links.sh validate /tmp/vault-links.jsonl || true
 
+  browser-chromium:
+    name: Browser Chromium Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bats-core/bats-core
+          ref: 6636e2c2ef5ffe361535cb45fc61682c5ef46b71 # v1.9.0
+          path: .ci-bats
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11.11'
+      - name: Install pinned browser dependencies
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/ci-playwright.lock.txt
+          # Playwright 1.51.0 fixes Chromium 134.0.6998.35, revision 1161.
+          python -m playwright install --with-deps chromium
+          echo "$GITHUB_WORKSPACE/.ci-bats/bin" >> "$GITHUB_PATH"
+      - name: Run Chromium suite without skips
+        run: bash scripts/ci-run-suites.sh tests/test-browser-daemon-chromium.bats
+
   bats-tests:
     timeout-minutes: 90
     name: BATS Hook Tests
@@ -522,7 +545,15 @@ jobs:
             echo "No suites added or modified outside tests/bats/"
             exit 0
           fi
-          bash scripts/ci-run-suites.sh "${OWN[@]}"
+          GENERAL=()
+          for suite in "${OWN[@]}"; do
+            if [[ "$suite" != tests/test-browser-daemon-chromium.bats ]]; then
+              GENERAL+=("$suite")
+            fi
+          done
+          if (( ${#GENERAL[@]} )); then
+            bash scripts/ci-run-suites.sh "${GENERAL[@]}"
+          fi
 
       - name: "Run full BATS test suite (fallback)"
         if: steps.select.outputs.tests == 'FULL'
