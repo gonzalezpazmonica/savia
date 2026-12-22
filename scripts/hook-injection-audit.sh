@@ -129,11 +129,14 @@ hook04_closed() {
   # El cierre solo vale si la línea silencia stderr una única vez: con más, alguno queda sin cerrar.
   [[ "$2" =~ $HOOK04_QUIET ]] || return 1
   [[ "${2#*"${BASH_REMATCH[0]}"}" =~ $HOOK04_QUIET ]] && return 1
+  # Ni eval ni una sustitución de órdenes (salvo la ruta del propio hook) cuentan como cierre:
+  # se ejecutan antes de que el `|| exit` decida nada.
+  local own='$(dirname "${BASH_SOURCE[0]}")' subst='\$\(|`'
+  local rest="${2//"$own"/}"
+  [[ "$rest" =~ $subst || "$rest" =~ (^|[^A-Za-z0-9_])eval([^A-Za-z0-9_]|$) ]] && return 1
   [[ "$2" =~ $re_exit ]] && return 0
   if [[ "$2" =~ $re_group ]]; then
-    # Tampoco cierra un grupo que ejecuta una sustitución de órdenes antes de salir.
-    local body="${BASH_REMATCH[2]}" subst='\$\(|`'
-    [[ ! "$body" =~ (^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$) && ! "$body" =~ $subst ]]
+    [[ ! "${BASH_REMATCH[2]}" =~ (^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$) ]]
     return
   fi
   [[ "$2" =~ $re_func ]] && fail_closed_ok "$1" "$3"
