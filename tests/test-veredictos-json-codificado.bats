@@ -172,7 +172,7 @@ _sov_check() {  # $1=label esperado
   cd "$W"
   printf '%s\n' 'nada' > spec.md
   printf '%s\n' 'ok' > a.py
-  printf '%s\n' 'a' > test_a.py
+  printf '%s\n' 'assert a' > test_a.py
   run bash "$REPO/scripts/verification-middleware.sh" --spec-slice spec.md \
     --files a.py --project p --session-id s --slice-number 2
   [ "$status" -eq 0 ]
