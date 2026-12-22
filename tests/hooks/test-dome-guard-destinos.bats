@@ -140,6 +140,7 @@ expect() {
     'rsync --write-batch="$f" src/a src/b' 'tar -c -f src/a.tar -g "$f" src' 'tar -cf src/a.tar --index-file="$g" src' \
     'mypy --html-report "$d" src' 'pytest --cov-report=xml:"$f"' 'cargo new "$d"' 'cargo init "$d"' \
     'cargo install --root "$d" x' 'npm install --prefix "$d"' 'make -C "$d" install'
+  expect ask 'ls src | xargs go build -o' 'go test --coverprofile "$f" ./src'
   expect pass 'go test ./src' 'cargo new --name "$n" src/p'
 }
 
