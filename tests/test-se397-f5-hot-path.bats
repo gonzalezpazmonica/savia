@@ -108,9 +108,9 @@ PY
   done
 }
 
-@test "malformed empty and non-string commands preserve full path" {
+@test "malformed and empty commands preserve full path" {
   local payload
-  for payload in '' 'broken json' '{"tool_input":{}}' '{"tool_input":{"command":["printf","ok"]}}'; do
+  for payload in '' 'broken json' '{"tool_input":{}}'; do
     local trace="$BATS_TEST_TMPDIR/trace-${RANDOM}"
     exec 19>"$trace"
     run env BASH_XTRACEFD=19 bash -x "$HOOK" <<< "$payload"
@@ -118,4 +118,11 @@ PY
     [[ "$status" -eq 0 ]]
     grep -q 'savia-env\.sh' "$trace"
   done
+}
+
+@test "non-string command is blocked, never taken as a fast path" {
+  # Desde #1823 (hook-input.sh) una orden que no es cadena no se puede evaluar: falla cerrado.
+  run bash "$HOOK" <<< '{"tool_input":{"command":["printf","ok"]}}'
+  [[ "$status" -eq 2 ]]
+  [[ "$output" == *"no es una cadena"* ]]
 }
