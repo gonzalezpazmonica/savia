@@ -85,7 +85,6 @@ Estados transversales: stuck (timeout), needs_input (esperando humano)
   "previous_status": "pr_open",
   "status_changed_at": "2026-03-30T10:15:00Z",
   "pr": { "number": 42, "url": "...", "ci_status": "passing" },
-  "reaction_retries": { "ci-failed": 0, "changes-requested": 0 },
   "transitions": [
     { "from": "spawning", "to": "implementing", "at": "...", "trigger": "context_loaded" },
     { "from": "implementing", "to": "pr_open", "at": "...", "trigger": "pr_created" }
