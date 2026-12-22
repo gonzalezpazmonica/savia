@@ -3,6 +3,7 @@
 # Estrategia: cada caso crea un repositorio git aislado, instala una copia del hook
 # y comprueba el commit real; incluye política HEAD/index, fail-closed, allowlist,
 # borrados y nombres que suelen romper el parseo de rutas.
+# Ref: docs/rules/domain/critical-rules-extended.md
 
 REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
 HOOK_SOURCE="$REPO_ROOT/.githooks/pre-commit"

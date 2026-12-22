@@ -2,10 +2,12 @@
 # Revisión del tren A (#1836), hallazgo 1: la exportación de cúpulas decidía el nivel
 # con la primera línea `confidentiality:`. Clave duplicada o no interpretable = nivel
 # desconocido y no sale.
+# Ref: docs/specs/SE-481-vaults-classification-fail-closed.spec.md
 
 REPO="${BATS_TEST_DIRNAME}/.."
 
 setup() {
+  set -uo pipefail
   T="$(cd "$BATS_TEST_TMPDIR" && pwd -P)"
   mkdir -p "$T/v"
 }
@@ -143,4 +145,28 @@ assert_filtered() { [ "$status" -eq 3 ]; [ ! -e "$T/o/a.md" ]; }
   note '---\ntitle: x\r\nconfidentiality: N1\r\n---\nok\n'
   export_note
   [ "$status" -eq 0 ]
+}
+
+@test "nivel null o empty no sale" {
+  local v
+  for v in '' ' null' ' ~' ' ""' ' "   "'; do
+    note "---\nconfidentiality:$v\n---\nsecreto\n"
+    export_note
+    assert_filtered || { echo "exporta: [$v]"; false; }
+  done
+}
+
+@test "frontmatter large, por encima del tope de 64 KiB, no sale" {
+  { printf -- '---\nconfidentiality: N1\ntitle: '; head -c 70000 /dev/zero | tr '\0' 'x'; printf '\n---\nsecreto\n'; } > "$T/v/a.md"
+  export_note
+  assert_filtered
+}
+
+@test "nota empty o sin frontmatter no sale" {
+  : > "$T/v/a.md"
+  export_note
+  assert_filtered
+  note 'solo texto\n'
+  export_note
+  assert_filtered
 }

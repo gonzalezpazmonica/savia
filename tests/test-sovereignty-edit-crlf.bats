@@ -2,8 +2,10 @@
 # Revisión del tren A (#1836), hallazgo 2: un Edit sobre un fichero CRLF con old_string
 # de varias líneas en LF (o al revés) no debe bloquearse como «no calculable», y el
 # secreto recompuesto por ese Edit se sigue bloqueando. Los dos gates, misma entrada.
+# Ref: docs/propuestas/SE-314-sovereignty-classifier-redesign.md
 
 setup() {
+  set -uo pipefail
   REPO="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   GATE="$REPO/.claude/hooks/data-sovereignty-gate.sh"
   TS_GATE="$REPO/.opencode/plugins/guards/data-sovereignty-gate.ts"
