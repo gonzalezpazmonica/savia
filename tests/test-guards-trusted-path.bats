@@ -199,7 +199,7 @@ GIR=block-gitignored-references
 # P2-3b: sin jq de confianza, «pat» casaba en la clave «file_path» y bloqueaba todo Write/Edit.
 sin_jq_dir() {
   mkdir -p "$BATS_TEST_TMPDIR/vacio"
-  for b in bash cat dirname timeout grep sed sort git basename tr; do
+  for b in bash cat dirname timeout grep sed sort git basename tr realpath; do
     ln -sf "$(command -v $b)" "$BATS_TEST_TMPDIR/vacio/$b"
   done
 }
@@ -221,4 +221,43 @@ run_sin_jq() { run env SAVIA_TRUSTED_BIN_DIRS="$BATS_TEST_TMPDIR/vacio" bash -c 
   [ "$status" -eq 2 ]
   run_sin_jq block-pat-file-write '{"tool_name":"Write","tool_input":{"file_path":"x/PAT"}}'
   [ "$status" -eq 2 ]
+}
+
+# ── 4. Tren c 2026-12-22, revisión r1 P2-1: sin jq solo se permite una ruta literal simple ──
+# Entradas en comillas simples: el hook recibe el texto tal cual, con sus escapes JSON sin decodificar.
+pat_sin_jq() {  # pat_sin_jq <entrada cruda> <salida esperada>
+  run_sin_jq block-pat-file-write "$1"
+  [ "$status" -eq "$2" ] || { echo "esperado $2, salió $status: $1"; echo "$output"; return 1; }
+}
+
+@test "pat sin jq: una ruta escondida tras escapes JSON bloquea" {
+  sin_jq_dir
+  pat_sin_jq '{"tool_name":"Write","tool_input":{"file_path":"conf/my_t\u006fken.txt"}}' 2
+  pat_sin_jq '{"tool_name":"Write","tool_input":{"file_path":"conf/devops-p\u0061t"}}' 2
+  # clave escapada con un señuelo: la ruta real no se reconoce sin decodificar
+  pat_sin_jq '{"tool_input":{"x":{"path":"README.md"},"file_p\u0061th":"conf/devops-p\u0061t"}}' 2
+}
+
+@test "pat sin jq: entrada malformada o sin una ruta literal reconocible bloquea" {
+  sin_jq_dir
+  pat_sin_jq '{no-json' 2
+  pat_sin_jq '{"tool_input":{"file_path":"README.md"' 2
+  pat_sin_jq '{"tool_input":{"file_path":"README.md"}} {' 2
+  pat_sin_jq 'README.md' 2
+  pat_sin_jq '{"tool_input":{"command":"ls"}}' 2
+  pat_sin_jq '{"tool_input":{"file_path":7}}' 2
+  pat_sin_jq '{"tool_input":{"file_path":"README.md","path":"a.md"}}' 2
+}
+
+@test "pat sin jq (control): contenido multilínea con escapes y campos del evento no bloquea" {
+  sin_jq_dir
+  pat_sin_jq '{"session_id":"s1","transcript_path":"/x/y.jsonl","cwd":"/x","tool_name":"Write","tool_input":{"file_path":"README.md","content":"a\n\"b\" {[ ] \u00e9","n":-1.5e+3,"f":false,"z":null,"l":[1,{}]}}' 0
+  pat_sin_jq $'{\n  "tool_name": "Edit",\n  "tool_input": {\n    "file_path": "docs/a b.md",\n    "old_string": "\\"path\\": \\"x\\"",\n    "new_string": ""\n  }\n}' 0
+}
+
+@test "pat sin jq: un enlace de nombre inocuo hacia un fichero PAT bloquea" {
+  sin_jq_dir
+  mkdir -p "$WS/conf"
+  ln -s conf/devops-pat "$WS/inocuo.md"
+  pat_sin_jq "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$WS/inocuo.md\"}}" 2
 }
