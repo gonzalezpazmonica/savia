@@ -217,7 +217,9 @@ setup() {
 mk_state() {
   mkdir -p "$T/scripts" "$T/output/loop-state/sk"
   cp "$REPO_ROOT/scripts/loop-state-prune.sh" "$T/scripts/"
-  # agent/rama-inexistente no existe ni local ni remota (T no es repo) -> se resuelve.
+  # La poda aborta si no puede consultar el remoto: repo con un origin vacio.
+  git init -q --bare "$T/origin.git"; git init -q "$T"; git -C "$T" remote add origin "$T/origin.git"
+  # agent/rama-inexistente no existe ni local ni remota -> se resuelve.
   cat > "$T/output/loop-state/sk/STATE.md" <<'S'
 # Loop State — sk
 

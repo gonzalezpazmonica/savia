@@ -22,6 +22,7 @@ setup() {
 echo "$@" >> "$DBL/argv"
 [ -t 0 ] || cat >> "$DBL/stdin"
 cat "$DBL/response"
+[[ "$*" == *"%{http_code}"* ]] && printf '\n200'
 exit "$(cat "$DBL/rc")"
 DBLEOF
   cat > "$T/bin/gh" <<'DBLEOF'

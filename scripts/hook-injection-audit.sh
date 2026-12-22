@@ -131,7 +131,9 @@ hook04_closed() {
   [[ "${2#*"${BASH_REMATCH[0]}"}" =~ $HOOK04_QUIET ]] && return 1
   [[ "$2" =~ $re_exit ]] && return 0
   if [[ "$2" =~ $re_group ]]; then
-    [[ ! "${BASH_REMATCH[2]}" =~ (^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$) ]]
+    # Tampoco cierra un grupo que ejecuta una sustitución de órdenes antes de salir.
+    local body="${BASH_REMATCH[2]}" subst='\$\(|`'
+    [[ ! "$body" =~ (^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$) && ! "$body" =~ $subst ]]
     return
   fi
   [[ "$2" =~ $re_func ]] && fail_closed_ok "$1" "$3"

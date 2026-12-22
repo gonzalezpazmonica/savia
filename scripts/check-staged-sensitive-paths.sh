@@ -16,6 +16,11 @@ trap 'rm -f "$tmp/patterns" "$tmp/staged"; rmdir "$tmp"' EXIT
 # Sin PyYAML, con claves duplicadas o con esquema inválido se bloquea.
 PARSER="$(dirname "${BASH_SOURCE[0]}")/../.claude/hooks/lib/sensitive-registry.py"
 if ! python3 "$PARSER" "$CONFIG" > "$tmp/patterns"; then
+  # Diagnóstico: nombrar el nivel protegido que no declara ni rutas ni 'paths: []'.
+  for level in N4 N3 N2; do
+    sed -n "/^  ${level}:/,/^  [A-Za-z]/p" "$CONFIG" | grep -qE '^[[:space:]]*(-[[:space:]]|paths:[[:space:]]*\[)' \
+      || echo "RUTAS SENSIBLES: el nivel ${level} no tiene rutas ni 'paths: []'." >&2
+  done
   echo "RUTAS SENSIBLES: commit bloqueado (fail-closed)." >&2
   exit 1
 fi

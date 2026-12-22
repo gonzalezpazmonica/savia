@@ -93,9 +93,11 @@ _ts_decision() {
   [ "$(_ts_decision "$CLAUDE_PROJECT_DIR/docs/rules/domain/secreto.md")" = "BLOCK" ]
 }
 
-@test "P2: sin regresión, un fichero inexistente no bloquea" {
+# Tren final: entre esta regla y la de la PR 1838 queda la más estricta (lo seleccionado y no legible bloquea).
+@test "P2: un fichero de contexto inexistente bloquea (fail-closed)" {
   run _read "$CLAUDE_PROJECT_DIR/docs/rules/domain/no-existe.md"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *BLOCKED* ]]
 }
 
 ## r1 P1-1 — symlink de directorio intermedio hacia tests/
