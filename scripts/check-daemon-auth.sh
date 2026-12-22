@@ -6,7 +6,9 @@
 # Exit codes:
 #   0 → ambos daemons OK (status=running y ts <30 min).
 #   1 → alguno needs_auth / session_expired / error.
-#   2 → fichero(s) missing (tratar como needs_auth).
+#   2 → fichero(s) missing (tratar como needs_auth), o configuración inválida:
+#       SAVIA_STALE_THRESHOLD_SECONDS rechazado (el JSON sale igualmente, con el
+#       umbral por defecto) o falta lib/uint.sh (sin JSON).
 #   3 → stale (ts >30 min, ausente, inválido o en el futuro, con status=running).
 # El campo es `ts` (UTC con sufijo Z; sin sufijo se lee como hora local);
 # `last_check` se acepta por compatibilidad.
@@ -18,7 +20,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib/uint.sh" || exit 2
 
 STATUS_DIR="${SAVIA_DAEMON_STATUS_DIR:-$HOME/.savia/outlook-inbox}"
 STALE_THRESHOLD_SECONDS="${SAVIA_STALE_THRESHOLD_SECONDS:-1800}"  # 30 min
-require_uint SAVIA_STALE_THRESHOLD_SECONDS "$STALE_THRESHOLD_SECONDS" 999999 2
+bad_config=0
+# En subshell: un umbral rechazado no corta antes del JSON (lo lee project-update.py
+# para saltar las cuentas sin auth). Se evalúa con 1800 y se sale 2 al final.
+if ! (require_uint SAVIA_STALE_THRESHOLD_SECONDS "$STALE_THRESHOLD_SECONDS"); then
+  STALE_THRESHOLD_SECONDS=1800
+  bad_config=1
+fi
 
 ACCOUNTS=("account1" "account2")
 
@@ -134,8 +142,8 @@ done
 printf '}}\n'
 
 # Precedencia de exit codes (del spec):
-# 2 missing > 1 needs_auth > 3 stale > 0 ok
-if [ $any_missing -eq 1 ]; then
+# 2 config inválida o missing > 1 needs_auth > 3 stale > 0 ok
+if [ $bad_config -eq 1 ] || [ $any_missing -eq 1 ]; then
   exit 2
 fi
 if [ $any_needs_auth -eq 1 ]; then
