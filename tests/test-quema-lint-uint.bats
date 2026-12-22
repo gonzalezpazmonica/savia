@@ -57,6 +57,17 @@ teardown() { rm -rf "$TMP"; }
   [[ "$output" == *"FAIL"* ]]
 }
 
+@test "eval-suite-verdict: un exit con cero inicial o fuera de 0-255 es FAIL" {
+  for rc in 08 18446744073709551616 256; do
+    run bash "$ROOT/scripts/eval-suite-verdict.sh" "$rc" <<<$'Passed: 3\nFailed: 0'
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"FAIL: exit real de la suite no indicado"* ]]
+  done
+  run bash "$ROOT/scripts/eval-suite-verdict.sh" 255 <<<$'Passed: 3\nFailed: 0'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"3 passed, 0 failed (exit 255)"* ]]
+}
+
 @test "slm-data-prep format: rechaza un stride con cero inicial" {
   run bash "$ROOT/scripts/slm-data-prep.sh" format --project p --chunk-size 4096 --stride 010
   [ "$status" -ne 0 ]
