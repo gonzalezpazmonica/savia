@@ -86,4 +86,3 @@ stamp_run() {
         bash "$INIT" </dev/null 2>/dev/null)
   printf '%s' "$out" | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); assert "a\"b" in d["hookSpecificOutput"]["additionalContext"]'
 }
-
