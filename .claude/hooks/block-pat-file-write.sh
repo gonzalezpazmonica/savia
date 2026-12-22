@@ -29,11 +29,12 @@ _literal_path() {
   local flat str='"([^"\\]|\\.)*"' key='"(file_path|filePath|path)"[[:space:]]*:' keys routes
   flat=$(printf '%s' "$1" | tr '\n\r\t' '   ')
   # Estructura: cadenas → @, escalares → #, y se pliegan objetos y listas hasta que quede un valor.
-  printf '%s\n' "$flat" | sed -E "s/[@#]/!/g; s/$str/@/g
+  # El programa de sed es literal (repite $str): el lint prohíbe interpolar en él (clase L4-sed).
+  printf '%s\n' "$flat" | sed -E 's/[@#]/!/g; s/"([^"\\]|\\.)*"/@/g
     s/true|false|null|-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?/#/g
     :a
     s/\{ *(@ *: *[@#]( *, *@ *: *[@#])*)? *\}/#/; ta
-    s/\[ *([@#]( *, *[@#])*)? *\]/#/; ta" | grep -qE '^ *# *$' || return 1
+    s/\[ *([@#]( *, *[@#])*)? *\]/#/; ta' | grep -qE '^ *# *$' || return 1
   [[ "$flat" =~ ^\ *\{ ]] || return 1
   keys=$(printf '%s\n' "$flat" | grep -oE "$str([[:space:]]*:)?" | grep -E ':$')
   [[ "$keys" != *\\* ]] || return 1
@@ -134,13 +135,15 @@ _is_exception() {
 }
 
 # ── Check .gitignore ──────────────────────────────────────────────────────────
-# Dentro de un repo manda git: solo la confirmación positiva de check-ignore cuenta.
-# Fuera de un repo se aceptan directorios de credenciales conocidos (por componente completo).
+# Dentro de un repo manda git, y solo su propio ignore (savia_git_repo_state: sin configuración global
+# ni GIT_*; tren c r1 P2-1). Solo «fuera de repo» (o sin git) cae a los directorios de credenciales
+# conocidos (por componente completo); cualquier error de git no exime.
 _is_gitignored() {
-  if [[ -n "$TOP" ]]; then
-    git -C "$ANC" check-ignore -q -- "$RESOLVED" 2>/dev/null
-    return $?
-  fi
+  case "$(savia_git_repo_state "$ANC" "$RESOLVED")" in
+    ignored) return 0 ;;
+    norepo|nogit) ;;
+    *) return 1 ;;
+  esac
   local base="${RESOLVED##*/}"
   base="${base,,}"
   _has_component "$RESOLVED" .savia .azure .secrets secrets && return 0
