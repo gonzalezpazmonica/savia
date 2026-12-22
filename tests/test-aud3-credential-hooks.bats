@@ -82,6 +82,31 @@ pat() { bash "$H/block-pat-file-write.sh" --path "$1"; }
   [ "$status" -eq 0 ]
 }
 
+# ── r1 P2-1 (tren c): la exención solo la decide el ignore del propio repo ───
+@test "pat: un '*' en el ignore global de XDG no exime un PAT versionable" {
+  H0="$BATS_TEST_TMPDIR/home"; mkdir -p "$H0/.config/git"
+  printf '*\n' > "$H0/.config/git/ignore"
+  run env -u XDG_CONFIG_HOME HOME="$H0" bash "$H/block-pat-file-write.sh" --path "$R/conf/devops-pat"
+  [ "$status" -eq 2 ]
+}
+
+@test "pat: GIT_CONFIG_COUNT con un excludesFile propio no exime un PAT versionable" {
+  printf '*\n' > "$BATS_TEST_TMPDIR/excl"
+  run env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.excludesFile GIT_CONFIG_VALUE_0="$BATS_TEST_TMPDIR/excl" \
+    bash "$H/block-pat-file-write.sh" --path "$R/conf/devops-pat"
+  [ "$status" -eq 2 ]
+}
+
+@test "pat: GIT_COMMON_DIR roto no convierte el repo en 'fuera de repo' para eximir secrets/" {
+  run env GIT_COMMON_DIR="$BATS_TEST_TMPDIR/no-existe" bash "$H/block-pat-file-write.sh" --path "$R/secrets/devops-pat"
+  [ "$status" -eq 2 ]
+}
+
+@test "pat (control): fuera de un repo, secrets/ sigue exento" {
+  run pat "$BATS_TEST_TMPDIR/fuera/secrets/devops-pat"
+  [ "$status" -eq 0 ]
+}
+
 # ── Hallazgo 7: interruptor ──────────────────────────────────────────────────
 @test "pat: valores desconocidos del interruptor (disabled, 0, ON) mantienen la protección" {
   for v in disabled 0 ON no; do

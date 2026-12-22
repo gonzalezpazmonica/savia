@@ -292,6 +292,11 @@ EOF
   grep -q $'^L5-printf\tscripts/merge-sprint.sh\t' "$REPO/scripts/lint-dato-en-filtro.baseline"
 }
 
+@test "repo real: la lista base no arrastra entradas que ya no casan" {
+  run bash "$LINT"
+  [[ "$output" == *"obsoletos: 0 "* ]]
+}
+
 @test "repo real: una copia de un script con jq interpolado sale 1 y la nombra" {
   mkdir -p "$T/scripts" "$T/.claude" "$T/projects"
   cp -r "$REPO/scripts/." "$T/scripts/"

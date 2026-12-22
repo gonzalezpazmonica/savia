@@ -378,6 +378,25 @@ EOF
   grep -q '^status: PROPOSED' "$TMPDIR_SL/SE-TEST.md"
 }
 
+@test "r1 P1-2: GIT_DIR o GIT_COMMON_DIR de otro repo no cambian la lista de firmantes" {
+  local otro="$KEYDIR/otro" var sig
+  ssh-keygen -q -t ed25519 -N "" -f "$KEYDIR/intruso" >/dev/null
+  mkdir -p "$otro/config"
+  printf 'intruso namespaces="savia-spec-approval" %s\n' "$(cut -d' ' -f1,2 "$KEYDIR/intruso.pub")" > "$otro/config/spec-approval-signers"
+  git -C "$otro" init -q . && git -C "$otro" add -A
+  git -C "$otro" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m intruso
+  git -C "$otro" update-ref refs/remotes/origin/main HEAD
+  cp "$KEYDIR/intruso" "$KEYDIR/k"; cp "$KEYDIR/intruso.pub" "$KEYDIR/k.pub"
+  sig="$(sign_approval "$TMPDIR_SL/SE-TEST.md")"
+  [ -s "$sig" ]
+  for var in GIT_DIR GIT_COMMON_DIR; do
+    run env "$var=$otro/.git" bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approval-signature "$sig" --no-timeline
+    [ "$status" -eq 1 ] || { echo "$var aceptó la firma ajena: $output"; return 1; }
+    [[ "$output" == *"firma de aprobación no válida"* ]]
+    grep -q '^status: PROPOSED' "$TMPDIR_SL/SE-TEST.md"
+  done
+}
+
 @test "AUD6 P1: PROPOSED -> APPROVED -> IMPLEMENTED works and records the verified approver" {
   run bash "$SCRIPT" --spec "$TMPDIR_SL/SE-TEST.md" --status APPROVED --approval-signature "$(sign_approval "$TMPDIR_SL/SE-TEST.md")" --no-timeline
   [ "$status" -eq 0 ]
