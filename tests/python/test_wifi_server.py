@@ -10,8 +10,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "zeroclaw" / "firmware"))
 
-from lib.wifi_server import MiniHTTPServer  # noqa: E402
-
 
 def _req(length, body=b""):
     return b"POST /cmd HTTP/1.0\r\nContent-Length: %s\r\n\r\n%s" % (length, body)
@@ -19,6 +17,9 @@ def _req(length, body=b""):
 
 class CompleteTest(unittest.TestCase):
     def setUp(self):
+        sys.modules.pop("lib.wifi_server", None)
+        sys.modules.pop("lib", None)
+        from lib.wifi_server import MiniHTTPServer
         self.srv = MiniHTTPServer(None)
 
     def test_longitud_negativa_nunca_esta_completa(self):

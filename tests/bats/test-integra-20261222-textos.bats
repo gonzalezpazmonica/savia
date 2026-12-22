@@ -1,31 +1,96 @@
 #!/usr/bin/env bats
+# Ref: docs/specs/SE-537-sonora-conversacion-claude.spec.md
 # Revisión r1 del tren integra-20261222 (P2-1 y P2-2): lo que publican los textos
-# tiene que ser cierto y no llevar datos del equipo de trabajo de nadie.
+# sobre scripts/lint-aritmetica-sin-uint.sh tiene que ser cierto, y la evidencia
+# de SE-537 no lleva datos del equipo de trabajo de nadie.
+
+SCRIPT="scripts/lint-aritmetica-sin-uint.sh"
+NEUTRA='En algunos equipos solo vale la cuenta de Claude que fija la organización'
 
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  FRAG="$ROOT/CHANGELOG.d/c8-lint-aritmetica.md"
+  TMP="$(mktemp -d)"
+  EVIDENCIA="$ROOT/docs/evidence/se537/s0-medicion-stream-json.md"
+  # Consolidado el fragmento, el mismo texto vive en CHANGELOG.md.
+  TEXTO="$ROOT/CHANGELOG.d/c8-lint-aritmetica.md"
+  [[ -f "$TEXTO" ]] || TEXTO="$ROOT/CHANGELOG.md"
 }
 
-@test "el fragmento del lint no promete rc=0 si el lint no sale con rc=0" {
-  # Consolidado el fragmento en CHANGELOG.md, no queda nada que comprobar aquí.
-  [ -f "$FRAG" ] || return 0
-  run bash "$ROOT/scripts/lint-aritmetica-sin-uint.sh"
-  if [ "$status" -ne 0 ]; then
-    run grep -E 'sale con rc=0' "$FRAG"
-    [ "$status" -eq 1 ]
-  fi
+teardown() {
+  command rm -r "$TMP"
 }
 
-@test "el fragmento del lint cuenta las 15 entradas retiradas, incluidas las de #1836" {
-  [ -f "$FRAG" ] || return 0
-  grep -q 'Retira 15 entradas' "$FRAG"
-  grep -q '#1836' "$FRAG"
+# Falla si el texto promete rc=0 y el lint no salió con 0, o si no hay texto.
+promesa_cierta() {
+  local fichero="$1" rc="$2"
+  [[ -s "$fichero" ]] || return 2
+  [[ "$rc" -eq 0 ]] && return 0
+  ! grep -q 'El lint sale con rc=0' "$fichero"
+}
+
+# Falla si el texto describe el equipo de trabajo, o si no hay texto.
+sin_datos_de_equipo() {
+  [[ -s "$1" ]] || return 2
+  ! grep -qiE 'Mac del trabajo|condiciones de la organización' "$1"
+}
+
+@test "el texto publicado del lint no promete rc=0 si el lint no sale con rc=0" {
+  run bash "$ROOT/$SCRIPT"
+  local rc="$status"
+  # Un lint que revienta (rc=2) no sirve para juzgar la promesa.
+  [ "$rc" -le 1 ]
+  [[ "$output" == *"ANALIZADOS:"* ]]
+  run promesa_cierta "$TEXTO" "$rc"
+  [ "$status" -eq 0 ]
+}
+
+@test "el texto cuenta las 15 entradas retiradas, incluidas las de #1836" {
+  grep -q 'Retira 15 entradas' "$TEXTO"
+  grep -q '#1836' "$TEXTO"
 }
 
 @test "la evidencia de SE-537 usa la fórmula neutra sobre la cuenta" {
-  local doc="$ROOT/docs/evidence/se537/s0-medicion-stream-json.md"
-  run grep -iE 'Mac del trabajo|condiciones de la organización' "$doc"
+  run sin_datos_de_equipo "$EVIDENCIA"
+  [ "$status" -eq 0 ]
+  grep -q "$NEUTRA" "$EVIDENCIA"
+}
+
+@test "negativo: rechaza una promesa de rc=0 con el lint en error" {
+  printf '%s\n' 'antes de la aritmética. El lint sale con rc=0.' > "$TMP/frag.md"
+  run promesa_cierta "$TMP/frag.md" 1
   [ "$status" -eq 1 ]
-  grep -q 'En algunos equipos solo vale la cuenta de Claude que fija la organización' "$doc"
+  run promesa_cierta "$TMP/frag.md" 0
+  [ "$status" -eq 0 ]
+}
+
+@test "negativo: rechaza la frase sobre el equipo de trabajo" {
+  printf '%s\n' 'en el Mac del trabajo vale solo una cuenta' > "$TMP/doc.md"
+  run sin_datos_de_equipo "$TMP/doc.md"
+  [ "$status" -eq 1 ]
+}
+
+@test "borde: texto empty o nonexistent no cuenta como válido" {
+  : > "$TMP/vacio.md"
+  run promesa_cierta "$TMP/vacio.md" 1
+  [ "$status" -eq 2 ]
+  run sin_datos_de_equipo "$TMP/no-existe.md"
+  [ "$status" -eq 2 ]
+}
+
+@test "borde: con rc zero el texto puede prometer el resultado" {
+  printf '%s\n' 'El lint sale con rc=0.' > "$TMP/frag.md"
+  run promesa_cierta "$TMP/frag.md" 0
+  [ "$status" -eq 0 ]
+}
+
+@test "borde: la fórmula neutra no se confunde con datos de un equipo" {
+  printf '%s\n' "$NEUTRA." > "$TMP/doc.md"
+  run sin_datos_de_equipo "$TMP/doc.md"
+  [ "$status" -eq 0 ]
+}
+
+@test "el lint comprobado usa set -uo pipefail y rechaza un root nonexistent" {
+  grep -q 'set -uo pipefail' "$ROOT/$SCRIPT"
+  run bash "$ROOT/$SCRIPT" --root "$TMP/no-existe"
+  [ "$status" -eq 2 ]
 }
