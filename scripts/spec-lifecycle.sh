@@ -123,8 +123,11 @@ cleanup_approval() { [[ -n "$_APPROVAL_TMP" && -d "$_APPROVAL_TMP" ]] && find "$
 trap cleanup_approval EXIT
 # Imprime el principal firmante si la firma es válida para este id y este contenido.
 # Firmantes: siempre origin/main (una rama no se autoriza a sí misma); sin override
-# por entorno: quien lo controlase firmaría con su propia clave. PATH fijo de sistema
-# para que git y ssh-keygen no los sustituya el llamante.
+# por variable de firmantes: quien la controlase firmaría con su propia clave. PATH fijo
+# de sistema y GIT_* limpias para que el llamante no redirija git ni ssh-keygen por ahí.
+# Límite: esto NO es una frontera frente a quien controla la máquina (una función
+# exportada o reescribir refs/remotes/origin/main en local lo sortean); la garantía
+# tiene que darla la CI.
 verify_approval() {
   local PATH="/usr/bin:/bin"
   local spec="$1" id="$2" sig="$3" signers msg principal sha
