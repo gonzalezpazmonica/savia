@@ -202,3 +202,8 @@ expect() {
     'cd "$d" && git log --oneline' 'cd "$d" && timeout 5 grep x a' 'cd "$d" && git -C /nonexistent commit -m x' \
     'cd src && rm /nonexistent/x'
 }
+
+@test "a redirection attached to a directory change is checked" {
+  expect ask 'cd src > "$f"' 'pushd src >> "$f"' 'popd > "$f"' 'cd src > vaults/gallinero/a'
+  expect pass 'cd src > /dev/null' 'cd vaults/gallinero > /dev/null' 'popd > src/out'
+}
