@@ -1,7 +1,7 @@
 #!/bin/bash
 set -uo pipefail
 # block-sensitive-tracking.sh — SE-258 Slice 1
-# Bloquea Write / Edit de rutas declaradas N3+ (el índice de git lo cubre scripts/check-staged-sensitive-paths.sh)
+# Bloquea Write / Edit de rutas declaradas N3+ (el índice de git lo cubre scripts/check-staged-sensitive.sh)
 # Perfil: security
 # aud3: la ruta se normaliza (../, absoluta) y se compara con el registro tanto en su forma lógica
 # (la que escribe el agente, sin seguir enlaces) como en su forma física (enlaces resueltos); basta que

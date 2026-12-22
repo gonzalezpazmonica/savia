@@ -13,7 +13,12 @@ INPUT=$(cat)
 # Fail-closed: entrada vacía o JSON ilegible no se puede validar → se bloquea
 # (en cualquier perfil: antes el JSON roto pasaba sin ninguna comprobación).
 if [ -z "$INPUT" ] || ! printf '%s' "$INPUT" | jq -r '.tool_name // empty' >/dev/null 2>&1; then
-  echo "BLOQUEADO [Agent Dispatch]: entrada vacía o JSON ilegible, no se puede validar (fail-closed)." >&2
+  # JSON legible pero sin forma de objeto: mismo bloqueo, con el motivo exacto (#1822).
+  if [ -n "$INPUT" ] && printf '%s' "$INPUT" | jq -e . >/dev/null 2>&1; then
+    echo "BLOQUEADO [Agent Dispatch]: entrada JSON sin tool_name válido (fail-closed)." >&2
+  else
+    echo "BLOQUEADO [Agent Dispatch]: entrada vacía o JSON ilegible, no se puede validar (fail-closed)." >&2
+  fi
   exit 2
 fi
 TOOL_NAME=$(printf '%s' "$INPUT" | jq -r 'if type=="object" and (.tool_name|type)=="string" then .tool_name else empty end' 2>/dev/null) || TOOL_NAME=""
