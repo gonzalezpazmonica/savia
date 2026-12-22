@@ -407,13 +407,130 @@ print('OK' if m.response_handler(Resp()) else 'BLOQUEADA')"
   [[ "$output" != *"BLANK"* ]]
 }
 
-@test "la documentación de la guarda no afirma cerrar la carrera DNS y declara el residuo de rebinding" {
+@test "la documentación de la guarda explica que el rebinding lo cierra el proxy, no la validación" {
   run grep -c "cierra la carrera DNS" "$ROOT/scripts/nav_url_guard.py"
   [ "$output" = "0" ]
   run grep -ci "rebinding" "$ROOT/scripts/nav_url_guard.py"
   [ "$output" -ge 1 ]
-  run grep -ci "residuo" "$ROOT/scripts/nav_url_guard.py"
-  [ "$output" -ge 1 ]
+  run grep -c "pinned_launch_options" "$ROOT/scripts/nav_url_guard.py"
+  [ "$output" -ge 2 ]
+}
+
+# --- Proxy de fijación de IP (DNS rebinding, P2 bloqueante de Codex) --------
+
+# Habla CONNECT con el proxy y cuenta las resoluciones y las conexiones.
+proxy_py() { # código python; `m`, `connect(autoridad)` y `resolved` disponibles
+  guard_py "
+import socket, threading
+srv = socket.socket(); srv.bind(('127.0.0.1', 0)); srv.listen(); PORT = srv.getsockname()[1]
+def echo():
+    while True:
+        c, _ = srv.accept(); c.sendall(b'DESTINO'); c.close()
+threading.Thread(target=echo, daemon=True).start()
+resolved = []
+real = socket.getaddrinfo
+def dns(host, port, *a, **k):
+    if host.endswith('.test'):
+        resolved.append(host)
+        ips = {'pub.test': ['127.0.0.1'], 'mixto.test': ['127.0.0.1', '10.0.0.5']}[host]
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', (ip, port)) for ip in ips]
+    return real(host, port, *a, **k)
+socket.getaddrinfo = dns
+def check(ip):
+    if ip != '127.0.0.1': raise ValueError('no publico ' + ip)
+m._check_ip = check
+server = m.pinned_launch_options()['proxy']['server']
+def connect(authority, verb='CONNECT'):
+    h, p = server[len('http://'):].split(':')
+    s = socket.create_connection((h, int(p)), timeout=5)
+    s.sendall((verb + ' ' + authority + ' HTTP/1.1\\r\\n\\r\\n').encode())
+    out = b''
+    while True:
+        d = s.recv(4096)
+        if not d: return out.decode()
+        out += d
+        if out.endswith(b'DESTINO'): return out.decode()
+$1"
+}
+
+@test "el proxy resuelve una sola vez y conecta a la IP validada" {
+  proxy_py "
+print(connect('pub.test:%d' % PORT).replace(chr(13), ''))
+print('RESOLUCIONES', len(resolved))"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"200 Connection Established"* ]]
+  [[ "$output" == *"DESTINO"* ]]
+  [[ "$output" == *"RESOLUCIONES 1"* ]]
+}
+
+@test "el proxy rechaza un nombre con alguna IP privada, localhost, IP privada y peticiones sin CONNECT" {
+  proxy_py "
+for a in ('mixto.test:%d' % PORT, 'localhost:%d' % PORT, '10.0.0.5:443', '[::1]:443', 'pub.test', ':443'):
+    print('R', connect(a).split()[1])
+print('G', connect('http://pub.test/', 'GET').split()[1])"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^R 403' <<<"$output")" -eq 6 ]
+  [[ "$output" == *"G 403"* ]]
+}
+
+@test "response_handler acepta la dirección del proxy de fijación y rechaza otro puerto de loopback" {
+  guard_py "
+port = int(m.pinned_launch_options()['proxy']['server'].rsplit(':', 1)[1])
+class Req:
+    url = 'https://publico.example/'
+    def is_navigation_request(self): return True
+class Page:
+    def goto(self, u): print('BLANK', u)
+class Frame: page = Page()
+class Resp:
+    request = Req(); frame = Frame()
+    def __init__(self, p): self.p = p
+    def server_addr(self): return {'ipAddress': '127.0.0.1', 'port': self.p}
+print('PROXY', m.response_handler(Resp(port)))
+print('OTRO', m.response_handler(Resp(port + 1)))"
+  [[ "$output" == *"PROXY True"* ]]
+  [[ "$output" == *"OTRO False"* ]]
+}
+
+@test "browser-daemon lanza el navegador a través del proxy de fijación en ambos modos" {
+  mkdir -p "$TMPD/stub/playwright"
+  : > "$TMPD/stub/playwright/__init__.py"
+  cat > "$TMPD/stub/playwright/sync_api.py" <<'PY'
+class _Chromium:
+    def launch_persistent_context(self, session_dir, **kw):
+        print("PROXY", (kw.get("proxy") or {}).get("server"), " ".join(kw.get("args", [])))
+        raise SystemExit(0)
+class _PW:
+    chromium = _Chromium()
+    def start(self): return self
+def sync_playwright():
+    return _PW()
+PY
+  for mode in --auth ""; do
+    run python3 -I - "$ROOT/scripts" "$TMPD" $mode <<'PY'
+import os, runpy, sys, types
+from pathlib import Path
+scripts, tmp = sys.argv[1], Path(sys.argv[2])
+sys.path[:0] = [scripts, str(tmp / "stub")]
+h = types.ModuleType("browser_helpers")
+h.SIGNAL = tmp / "signal"; h.OUTPUT_DIR = tmp / "out"
+h.COMMANDS_DIR = tmp / "cmd"; h.KEEPALIVE_INTERVAL = 1
+h.DEFAULT_CDP_PORTS = {}
+h.load_account = lambda alias: {"session_dir": "s"}
+for n in ("extract_emails extract_calendar extract_teams_chat_list "
+          "extract_teams_active_chat click_teams_chat load_teams_extractor_js "
+          "list_teams_items open_chat_by_deep_link").split():
+    setattr(h, n, lambda *a, **k: None)
+sys.modules["browser_helpers"] = h
+import socket
+socket.getaddrinfo = lambda *a, **k: [(2, 1, 6, "", ("52.96.0.1", 0))]
+sys.argv = ["browser-daemon.py", "account1"] + sys.argv[3:]
+runpy.run_path(os.path.join(scripts, "browser-daemon.py"), run_name="__main__")
+PY
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"PROXY http://127.0.0.1:"* ]]
+    [[ "$output" == *"disable_non_proxied_udp"* ]]
+  done
 }
 
 @test "el fragmento de CHANGELOG describe la guarda de navegación y sus redirecciones" {

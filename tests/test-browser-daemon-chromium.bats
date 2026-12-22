@@ -12,8 +12,9 @@ chromium_check() {
   command -v openssl >/dev/null
   openssl req -x509 -newkey rsa:2048 -nodes -keyout "$TMPD/k.pem" -out "$TMPD/c.pem" -days 2 \
     -subj /CN=localhost -addext "subjectAltName=IP:127.0.0.1,IP:127.0.0.2" >/dev/null 2>&1 || return 1
-  run "${NAV_GUARD_PYTHON:-python3}" "$ROOT/tests/nav_guard_chromium_check.py" "$ROOT/scripts" "$TMPD"
-  [ "$status" -eq 0 ]
+  # stderr aparte: los avisos de conexiones bloqueadas no son parte del JSON.
+  output="$("${NAV_GUARD_PYTHON:-python3}" "$ROOT/tests/nav_guard_chromium_check.py" "$ROOT/scripts" "$TMPD" 2>"$TMPD/err")" \
+    || { printf '%s\n' "$output"; tail -20 "$TMPD/err"; return 1; }
 }
 
 chromium_field() { # caso campo
@@ -37,3 +38,16 @@ chromium_field() { # caso campo
   [ "$(chromium_field form body)" = "POSTED=a=1" ]
 }
 
+
+@test "Chromium real: DNS rebinding tras la validación no llega al servidor privado (IP fijada en la conexión)" {
+  chromium_check
+  [ "$(chromium_field rebind priv_hits)" = "0" ]
+  [ "$(chromium_field rebind body)" = "PUB-OK" ]
+  [ "$(chromium_field flip priv_hits)" = "0" ]
+}
+
+@test "Chromium real: los subrecursos hacia destinos privados o rebindeados no le envían ninguna petición" {
+  chromium_check
+  [ "$(chromium_field subresource body)" = "SUB" ]
+  [ "$(chromium_field subresource priv_hits)" = "0" ]
+}

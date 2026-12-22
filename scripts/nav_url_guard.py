@@ -10,8 +10,13 @@ navegación (`install_route_guard`) es estricta y falla cerrado: cada
 navegación se valida antes de conectar y un DNS no verificable la bloquea. Las
 redirecciones no las sigue Chromium: el handler obtiene cada salto sin seguir
 redirecciones, valida su `Location` y relanza la navegación para que el salto
-siguiente vuelva a entrar por el handler. Residuo: DNS rebinding (ver
-`response_handler`); los subrecursos no se comprueban.
+siguiente vuelva a entrar por el handler.
+
+Esa validación no fija la conexión. La fija el proxy local de
+`pinned_launch_options` (`nav_pin_proxy`): todo lo que conecta el navegador,
+`route.fetch` y subrecursos incluidos, sale por él, que resuelve una vez, valida
+y conecta a la IP validada (sin hueco para DNS rebinding). El navegador hay que
+lanzarlo con esas opciones; sin ellas la guarda no cubre el rebinding.
 """
 import html
 import ipaddress
@@ -20,6 +25,8 @@ import logging
 import re
 import socket
 from urllib.parse import urljoin, urlsplit
+
+from nav_pin_proxy import PinningProxy
 
 DEFAULT_URLS = {
     "mail_url": "https://outlook.office365.com/mail/inbox",
@@ -34,6 +41,27 @@ def _check_ip(addr):
         ip = ip.ipv4_mapped
     if not ip.is_global:
         raise ValueError(f"destino no público: {addr}")
+
+
+def resolve_public(host, port=None):
+    """Direcciones (tuplas de getaddrinfo) de un host público; ValueError si no.
+
+    Basta una dirección no pública para rechazar el host entero.
+    """
+    name = host.rstrip(".").lower()
+    if name == "localhost" or name.endswith((".localhost", ".local", ".internal")):
+        raise ValueError(f"host local no permitido: {name}")
+    try:
+        infos = socket.getaddrinfo(name, port, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError) as exc:
+        # Fail-closed también en configuración: un destino sin verificar
+        # no se acepta (sin red el daemon no arranca).
+        raise ValueError(f"host no resoluble, destino sin verificar: {name}") from exc
+    if not infos:
+        raise ValueError(f"host sin direcciones, destino sin verificar: {name}")
+    for info in infos:
+        _check_ip(info[4][0].split("%")[0])
+    return infos
 
 
 def validate_nav_url(url, strict=False):
@@ -62,21 +90,10 @@ def validate_nav_url(url, strict=False):
         raise ValueError(f"host no normalizable: {host}") from exc
     if not all(c.isalnum() or c in "-._:" for c in host):
         raise ValueError(f"host con caracteres no permitidos: {host}")
-    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
-        raise ValueError(f"host local no permitido: {host}")
     try:
         ipaddress.ip_address(host)
     except ValueError:
-        try:
-            infos = socket.getaddrinfo(host, None)
-        except OSError as exc:
-            # Fail-closed también en configuración: un destino sin verificar
-            # no se acepta (sin red el daemon no arranca).
-            raise ValueError(f"host no resoluble, destino sin verificar: {host}") from exc
-        if not infos:
-            raise ValueError(f"host sin direcciones, destino sin verificar: {host}")
-        for info in infos:
-            _check_ip(info[4][0].split("%")[0])
+        resolve_public(host)
     else:
         _check_ip(host)
     return url
@@ -85,6 +102,7 @@ def validate_nav_url(url, strict=False):
 log = logging.getLogger(__name__)
 
 MAX_REDIRECTS = 10
+_proxies = []  # proxies de fijación de IP vivos (uno por proceso)
 _hops = {}  # frame -> redirecciones seguidas en la navegación en curso
 
 
@@ -244,13 +262,8 @@ def response_handler(response):
     `server_addr()` es None (se acepta; tratarlo como fallo dejaba toda
     navegación en about:blank). Solo actúa en respuestas con conexión de
     Chromium, y llega después de la petición. Si la IP conocida no es pública,
-    la página se vacía. Devuelve True si la respuesta es aceptable.
-
-    Residuo conocido (DNS rebinding): `route_handler` resuelve el host con
-    getaddrinfo y `route.fetch` lo vuelve a resolver en el cliente HTTP de
-    Playwright sin que se compruebe esa IP. Un DNS que cambie entre las dos
-    resoluciones puede alcanzar un destino privado. No está cerrado; cerrarlo
-    exige fijar la IP validada en la conexión y queda como decisión pendiente.
+    la página se vacía. La excepción es la dirección del proxy de fijación de
+    IP, que ya validó el destino. Devuelve True si la respuesta es aceptable.
     """
     try:
         request = response.request
@@ -261,7 +274,10 @@ def response_handler(response):
         addr = response.server_addr()
         if not addr or not addr.get("ipAddress"):
             return True
-        _check_ip(str(addr["ipAddress"]).strip("[]").split("%")[0])
+        ip = str(addr["ipAddress"]).strip("[]").split("%")[0]
+        if any((ip, addr.get("port")) == proxy.server_address for proxy in _proxies):
+            return True
+        _check_ip(ip)
         return True
     except Exception:  # fail-closed: cualquier duda bloquea
         try:
@@ -270,6 +286,22 @@ def response_handler(response):
             log.warning("no se pudo vaciar la página, se cierra: %s", type(exc).__name__)
             response.frame.page.close()
         return False
+
+
+def pinned_launch_options():
+    """Opciones de lanzamiento (`proxy`, `args`) que fijan la IP de conexión.
+
+    Arranca el proxy si no lo está. Si el proxy muere, el navegador no conecta
+    (fail-closed). El proxy sustituye a cualquier proxy de sistema: no encadena
+    con uno corporativo.
+    """
+    if not _proxies:
+        _proxies.append(PinningProxy(resolve_public))
+    return {
+        "proxy": {"server": _proxies[0].url},
+        # WebRTC es la única salida por UDP que no pasa por el proxy.
+        "args": ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
+    }
 
 
 def install_route_guard(context):

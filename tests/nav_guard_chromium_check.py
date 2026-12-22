@@ -4,11 +4,17 @@
 127.0.0.1 hace de destino «público» y 127.0.0.2 de «privado» (servidores HTTPS
 locales con certificado autofirmado). Imprime una línea JSON con lo medido:
 peticiones recibidas por el servidor privado, URL final y cuerpo de cada caso.
+
+Rebinding: para la guarda (Python), `rebind.test` resuelve a la IP pública;
+para Chromium (--host-resolver-rules) y el cliente de `route.fetch` (preload de
+Node) resuelve a la privada, como haría un DNS que cambia tras la validación.
+`flip.test` además cambia en la propia guarda: pública la primera vez.
 Uso: nav_guard_chromium_check.py <dir-scripts> <dir-cert>
 Salida 3: Playwright o Chromium no disponibles (no es un fallo de la guarda).
 """
 import json
 import os
+import socket
 import ssl
 import sys
 import threading
@@ -17,6 +23,23 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PUB, PRIV = "127.0.0.1", "127.0.0.2"
 hits = {"priv": [], "pub": []}
 state = {"port": 0}
+REBIND, FLIP = "rebind.test", "flip.test"
+NODE_DNS = """
+const dns = require('dns');
+const real = dns.lookup;
+dns.lookup = function (host, options, cb) {
+  if (typeof options === 'function') { cb = options; options = {}; }
+  if (host !== 'rebind.test' && host !== 'flip.test') return real.call(dns, host, options, cb);
+  if (options && options.all) return process.nextTick(cb, null, [{address: 'PRIV', family: 4}]);
+  process.nextTick(cb, null, 'PRIV', 4);
+};
+const realAsync = dns.promises.lookup;
+dns.promises.lookup = async function (host, options) {
+  if (host !== 'rebind.test' && host !== 'flip.test') return realAsync.call(dns.promises, host, options);
+  const answer = {address: 'PRIV', family: 4};
+  return options && options.all ? [answer] : answer;
+};
+"""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -48,6 +71,8 @@ class Handler(BaseHTTPRequestHandler):
             "/getck": (200, (self.headers.get("Cookie") or "").encode(), ()),
             "/form": (200, b'<form id=f method=post action="/post"><input name=a value=1></form>', [("Content-Type", "text/html")]),
             "/x": (200, b"PRIV-REACHED", ()),
+            "/sub": (200, f'<img src="https://{REBIND}:{p}/x"><img src="{priv}/x">SUB'.encode(),
+                     [("Content-Type", "text/html")]),
         }
         code, body, hdr = routes.get(self.path, (404, b"", ()))
         self._send(code, body, hdr)
@@ -92,12 +117,32 @@ def main():
             raise ValueError(f"destino no público: {addr}")
 
     g._check_ip = check
+    real_getaddrinfo = socket.getaddrinfo
+    flips = []
+
+    def fake_getaddrinfo(host, port, *a, **k):
+        if host in (REBIND, FLIP):
+            ip = PUB
+            if host == FLIP:
+                ip = PRIV if flips else PUB
+                flips.append(1)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0))]
+        return real_getaddrinfo(host, port, *a, **k)
+
+    socket.getaddrinfo = fake_getaddrinfo
+    preload = os.path.join(certdir, "dns-preload.js")
+    with open(preload, "w") as fh:
+        fh.write(NODE_DNS.replace("PRIV", PRIV))
+    os.environ["NODE_OPTIONS"] = f"--require {preload}"
+    pin = getattr(g, "pinned_launch_options", lambda: {})()
+    args = list(pin.pop("args", [])) + [f"--host-resolver-rules=MAP {REBIND} {PRIV},MAP {FLIP} {PRIV}",
+                                       "--disable-features=LocalNetworkAccessChecks"]  # que mida la guarda, no a Chromium
     out = {}
     base = f"https://{PUB}:{state['port']}"
     with sync_playwright() as pw:
         try:
             exe = os.environ.get("NAV_GUARD_CHROMIUM") or None
-            browser = pw.chromium.launch(executable_path=exe)
+            browser = pw.chromium.launch(executable_path=exe, args=args, **pin)
         except Exception as exc:  # Chromium no instalado
             print(f"chromium no disponible: {exc}")
             return 3
@@ -134,6 +179,19 @@ def main():
             page.wait_for_load_state()
             res["body"] = page.inner_text("body")
 
+        def named(host, path):
+            def run(page, res):
+                page.goto(f"https://{host}:{state['port']}{path}")
+                res["body"] = page.inner_text("body")
+            return run
+
+        def subresources(page, res):
+            page.goto(base + "/sub", wait_until="load")
+            res["body"] = page.inner_text("body").strip()
+
+        case("rebind", named(REBIND, "/home"))
+        case("flip", named(FLIP, "/home"))
+        case("subresource", subresources)
         case("legit", goto("/home"))
         case("legit_redirect", goto("/redirpub"))
         case("hop1", goto("/redir"))
