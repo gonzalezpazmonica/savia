@@ -109,8 +109,14 @@ function buildStub(filePath: string, tier: string, verdict: Verdict, abstract: s
     return '<stub origin="' + filePath + '" tier="' + tier + '" verdict="DROP" reason="' + reason.replace(/"/g, "'") + '"/>';
   }
   // STUB
-  const safeAbstract = (abstract || "(abstract no disponible)").replace(/"/g, "'");
-  return '<stub origin="' + filePath + '" tier="' + tier + '" full-content-at="' + filePath + '" abstract="' + safeAbstract + '"/>';
+  // El abstract sale de contenido no confiable: sin comillas, < > ni control,
+  // y marcado como no confiable para quien lea el stub.
+  const safeAbstract = (abstract || "(abstract no disponible)")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/"/g, "'")
+    .replace(/</g, "(")
+    .replace(/>/g, ")");
+  return '<stub origin="' + filePath + '" tier="' + tier + '" full-content-at="' + filePath + '" abstract-untrusted="true" abstract="' + safeAbstract + '"/>';
 }
 
 async function appendAudit(entry: object): Promise<void> {

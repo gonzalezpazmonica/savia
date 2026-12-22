@@ -108,7 +108,6 @@ if [[ "$LINE_COUNT" -lt "$MIN_LINES" ]]; then
   passthrough
 fi
 
-
 # Resolver tier
 TIER="untrusted"
 if [[ -x "$TAG_SCRIPT" ]]; then

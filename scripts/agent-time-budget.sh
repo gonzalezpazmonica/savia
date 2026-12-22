@@ -30,6 +30,19 @@ EOF
   exit 1
 }
 
+# Run a command string as a script FILE in a separate bash process (see agent-gate.sh).
+# $1 = command, rest = optional timeout(1) prefix args.
+_run_isolated() {
+  local cmd="$1"; shift
+  local f rc
+  f="$(mktemp)" || return 70
+  printf '%s\n' "$cmd" > "$f"
+  "$@" bash -uo pipefail "$f"
+  rc=$?
+  rm -f "$f"
+  return $rc
+}
+
 # ── Subcommand: run ──────────────────────────────────────────────────────────
 cmd_run() {
   local budget="" run_id="" task="" cmd="" score_cmd=""
@@ -64,20 +77,17 @@ cmd_run() {
   start_s=$(date +%s)
   budget_status="completed"
 
+  # The command always runs in its own process (never eval in this shell): an
+  # explicit `exit N` inside it cannot end this script before BUDGET_STATUS is
+  # emitted (audit P2-7). TERM first, KILL after a grace period (audit P2-6).
   if [[ "$budget" -eq 0 ]]; then
-    # No timeout — run until completion
-    set +e
-    eval "$cmd"
+    _run_isolated "$cmd"
     exit_code=$?
-    set -e
   else
-    # Run with timeout (budget seconds)
-    set +e
-    timeout "$budget" bash -c "$cmd"
+    _run_isolated "$cmd" timeout -k 5 "$budget"
     exit_code=$?
-    set -e
-    # timeout exits with 124 on SIGTERM
-    if [[ $exit_code -eq 124 ]]; then
+    # 124 = TERM was enough; 137 = it ignored TERM and was killed after the grace period.
+    if [[ $exit_code -eq 124 || $exit_code -eq 137 ]]; then
       budget_status="timeout"
     fi
   fi
@@ -97,14 +107,19 @@ cmd_run() {
   fi
 
   # ── Score capture ─────────────────────────────────────────────────────────
-  local score=""
+  local score="" score_error=""
   if [[ -n "$score_cmd" && "$budget_status" == "completed" ]]; then
-    set +e
-    score=$(eval "$score_cmd" 2>/dev/null)
-    set -e
+    # Bounded separately from the command budget; a failing scorer is reported, not hidden.
+    score=$(_run_isolated "$score_cmd" timeout -k 5 "${SAVIA_SCORE_TIMEOUT:-60}" 2>/dev/null)
+    local score_rc=$?
+    if [[ $score_rc -ne 0 ]]; then
+      score_error="score-cmd exited with code ${score_rc}"
+      score=""
+    fi
   fi
 
   # ── Register in agent-run-log if --run-id and --task present ─────────────
+  local persist_error=""
   if [[ -n "$run_id" && -n "$task" && -f "$RUN_LOG" ]]; then
     case "$budget_status" in
       completed)
@@ -113,21 +128,21 @@ cmd_run() {
           --task "$task" \
           --score "${score:-}" \
           --description "time-budget completed in ${elapsed_s}s" \
-          2>/dev/null || true
+          2>/dev/null || persist_error="agent-run-log failed for status ${budget_status}"
         ;;
       timeout)
         bash "$RUN_LOG" discard \
           --run-id "$run_id" \
           --task "$task" \
           --reason "timeout after ${elapsed_s}s (budget=${budget}s)" \
-          2>/dev/null || true
+          2>/dev/null || persist_error="agent-run-log failed for status ${budget_status}"
         ;;
       crash)
         bash "$RUN_LOG" crash \
           --run-id "$run_id" \
           --task "$task" \
           --error "cmd exited with code ${exit_code} after ${elapsed_s}s" \
-          2>/dev/null || true
+          2>/dev/null || persist_error="agent-run-log failed for status ${budget_status}"
         ;;
     esac
   fi
@@ -136,11 +151,17 @@ cmd_run() {
   echo "BUDGET_STATUS: ${budget_status}"
   echo "ELAPSED_S: ${elapsed_s}"
   echo "SCORE: ${score}"
+  local total_s=$(( $(date +%s) - start_s ))
+  echo "TOTAL_S: ${total_s}"
+  [[ -n "$score_error" ]] && echo "SCORE_ERROR: ${score_error}"
+  [[ -n "$persist_error" ]] && echo "PERSIST_ERROR: ${persist_error}"
   # Fail-closed: quien envuelve una tarea (p. ej. wave-executor) debe ver el fallo.
   case "$budget_status" in
     timeout) return 124 ;;
     crash)   return "$exit_code" ;;
   esac
+  [[ -n "$score_error" || -n "$persist_error" ]] && return 1
+  return 0
 }
 
 # ── Subcommand: report ───────────────────────────────────────────────────────
