@@ -20,6 +20,28 @@ if [[ "${SAVIA_PAT_BLOCK:-on}" == "off" ]]; then
   exit 0
 fi
 
+# ── Lectura sin jq ────────────────────────────────────────────────────────────
+# _literal_path JSON → imprime la ruta; rc 1 salvo que la entrada sea un objeto JSON bien formado, sin
+# escapes en las claves y con una sola clave de ruta cuyo valor es un texto sin escapes. No decodifica:
+# un «\u006f» escondería «token» (tren c 2026-12-22, r1 P2-1). Fuera de las cadenas no hay comillas,
+# así que grep -o trocea un JSON válido cadena a cadena.
+_literal_path() {
+  local flat str='"([^"\\]|\\.)*"' key='"(file_path|filePath|path)"[[:space:]]*:' keys routes
+  flat=$(printf '%s' "$1" | tr '\n\r\t' '   ')
+  # Estructura: cadenas → @, escalares → #, y se pliegan objetos y listas hasta que quede un valor.
+  printf '%s\n' "$flat" | sed -E "s/[@#]/!/g; s/$str/@/g
+    s/true|false|null|-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?/#/g
+    :a
+    s/\{ *(@ *: *[@#]( *, *@ *: *[@#])*)? *\}/#/; ta
+    s/\[ *([@#]( *, *[@#])*)? *\]/#/; ta" | grep -qE '^ *# *$' || return 1
+  [[ "$flat" =~ ^\ *\{ ]] || return 1
+  keys=$(printf '%s\n' "$flat" | grep -oE "$str([[:space:]]*:)?" | grep -E ':$')
+  [[ "$keys" != *\\* ]] || return 1
+  [[ "$(printf '%s\n' "$keys" | grep -cE "^$key\$")" == 1 ]] || return 1
+  routes=$(printf '%s\n' "$flat" | grep -oE "$key"'[[:space:]]*"[^"\\]+"[[:space:]]*[,}]') || return 1
+  printf '%s' "$routes" | sed -E 's/^"[^"]*"[[:space:]]*:[[:space:]]*"([^"]*)".*$/\1/'
+}
+
 # ── Parse input ───────────────────────────────────────────────────────────────
 # Hook input arrives as JSON on stdin OR via --path CLI argument (tests).
 INPUT_PATH=""
@@ -40,11 +62,12 @@ else
     exit 2
   fi
   # Entrada vacía: nada que evaluar. Entrada no vacía: o se evalúa o se bloquea (aud3 P2 #6).
-  # Sin un jq de confianza no hay ruta fiable: si la entrada nombra un PAT, token o secreto, fallo cerrado.
-  # «pat» solo como palabra (no letra a ambos lados): antes casaba en la clave «file_path» y bloqueaba
-  # todo Write/Edit (revisión r1 #1698, P2-3).
+  # Sin un jq de confianza: si la entrada nombra un PAT, token o secreto, fallo cerrado. «pat» solo como
+  # palabra (no letra a ambos lados): antes casaba en la clave «file_path» y bloqueaba todo Write/Edit
+  # (revisión r1 #1698, P2-3). Si no lo nombra, solo se evalúa una ruta literal simple; lo demás bloquea.
   if [[ -n "$INPUT" ]] && ! savia_jq_ok; then
-    if printf '%s' "$INPUT" | grep -qiE '(^|[^a-z])pat([^a-z]|$)|token|secret'; then
+    if printf '%s' "$INPUT" | grep -qiE '(^|[^a-z])pat([^a-z]|$)|token|secret' \
+      || ! INPUT_PATH=$(_literal_path "$INPUT"); then
       echo "BLOQUEADO [block-pat-file-write]: jq no disponible en un directorio de confianza; no se puede evaluar." >&2
       exit 2
     fi
