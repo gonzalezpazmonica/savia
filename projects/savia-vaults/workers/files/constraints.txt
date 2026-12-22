@@ -12,11 +12,11 @@ colorlog==6.12.0
 defusedxml==0.7.1
 dill==0.4.1
 doclang==0.10.1
-docling==2.144.0
+docling==2.143.1
 docling-core==2.108.0
 docling-ibm-models==4.0.5
 docling-parse==7.28.0
-docling-slim==2.144.0
+docling-slim==2.143.1
 et-xmlfile==2.0.0
 faker==40.40.0
 filelock==4.2.1
