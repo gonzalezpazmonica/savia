@@ -378,6 +378,7 @@ EOF
   grep -q '^status: PROPOSED' "$TMPDIR_SL/SE-TEST.md"
 }
 
+# El bypass medido es GIT_DIR. GIT_COMMON_DIR sola ya fallaba cerrado: queda como caso negativo.
 @test "r1 P1-2: GIT_DIR o GIT_COMMON_DIR de otro repo no cambian la lista de firmantes" {
   local otro="$KEYDIR/otro" var sig
   ssh-keygen -q -t ed25519 -N "" -f "$KEYDIR/intruso" >/dev/null
