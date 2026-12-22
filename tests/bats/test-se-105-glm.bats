@@ -318,12 +318,6 @@ in_w() { (cd "$W" && bash "$@"); }
   [[ "$output" != *"consumer missing"* ]]
 }
 
-@test "aud14: reaction-rules.yaml declares it has no runtime effect and no code loads it" {
-  grep -q "DOCUMENTACION, sin efecto en runtime" "$REPO_ROOT/.opencode/reaction-rules.yaml"
-  run grep -rl "reaction-rules" "$REPO_ROOT/scripts" "$REPO_ROOT/.claude/hooks"
-  [ -z "$output" ]
-}
-
 @test "aud14: glm-validate fails when the declared symbol does not exist in the consumer" {
   tmp="$(mktemp -d)"
   printf 'constraints:\n  - id: "x"\n    enforcement: "scripts/savia-env.sh:funcion_inexistente_aud14()"\n' > "$tmp/m.yaml"

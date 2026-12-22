@@ -29,7 +29,7 @@ SARA propuso un runtime de aplicaciones heterogéneas (Linux, VM, Wine, RemoteAp
 2. El catálogo de Space es de assets del motor (comandos, agentes, skills, hooks), no de aplicaciones. El `SandboxBackend` aísla el proceso bash del motor, no una aplicación gráfica. «Adapter» existe como proveedor de inferencia y como backend de sandbox; ninguno es un adaptador de runtime de aplicaciones.
 3. SE-439 ya diseña la base. Lo que falta es el **recorrido de una aplicación** que la conecte con proyecto, datos, autoridad y recibos: catálogo → lanzamiento autorizado → instancia → superficie → objeto y proyecto → interacción mediada → artefactos y recibos → cierre o recuperación.
 
-Hay una dependencia de seguridad abierta: la prueba S0 de SE-446 registró dos vías de autoaprobación en modo interactivo (`pair.sock` y `engine.sock`) con montaje degradado; el modo mediado quedó sin medir. Hasta cerrarla, no se concede a un agente ninguna operación sobre una aplicación.
+Hay una dependencia de seguridad abierta: la prueba S0 de SE-446 no está cerrada con evidencia pública. Hasta cerrarla, no se concede a un agente ninguna operación sobre una aplicación.
 
 ## Objetivo
 
@@ -49,9 +49,9 @@ Fijar, como deltas pequeños sobre specs existentes, lo mínimo para que **una**
 
 Además: lanzar, leer por vía estructurada, leer accesibilidad, capturar y enviar entrada son **permisos distintos**, vinculados a identidad, ventana, sesión, nivel, destino local o nube, operación, caducidad y revocación; se revalidan en cada uso y al cambiar de documento o proyecto. La caída del servidor o la pérdida de identidad revoca la autoridad del agente aunque las ventanas humanas sobrevivan. PARA detiene operaciones del agente; cerrar una app con cambios humanos requiere decisión de la persona.
 
-### Divergencia documental a reconciliar al redactar el delta
+### Referencia de seguridad
 
-La copia de diseño privada de la sesión agéntica dice «sin proyecto, con nivel N1»; SE-439 exige **nivel desconocido** con veto a nube. Se toma SE-439 como referencia de seguridad y se reconcilia la copia privada en Labs, sin tocar ahora ninguno de los dos documentos.
+Prevalece SE-439: una ventana sin proyecto asociado tiene nivel **desconocido** con veto a nube, sin asignar nivel por defecto. Esta spec no modifica SE-439.
 
 ### Caso de aplicación local: decisión pendiente de la operadora
 
@@ -111,7 +111,7 @@ S1–S3: S/M documental. S4: el coste orientativo de arriba. Sin tocar código h
 
 - Depende de SE-439 (F0/F1 sin construir) y de **SE-446** (canal de aprobación) para cualquier operación de agente.
 - SE-447 y SE-452 constan aplazadas; no se activan.
-- La copia de diseño privada nace en Labs; esta spec es su derivación pública neutra.
+- Esta spec es autónoma: su referencia de seguridad es SE-439.
 
 ## Riesgos
 

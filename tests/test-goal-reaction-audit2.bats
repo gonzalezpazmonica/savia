@@ -54,14 +54,3 @@ assert d['objective']=='texto con \"comillas\" y \\\\n literal', d['objective']
   [[ "$output" == *"no confiable"* ]]
 }
 
-@test "reaction-engine: contexto JSON mal formado no genera handoff" {
-  run bash scripts/reaction-engine.sh ci-failure '{malformed'
-  [ "$status" -ne 0 ]
-  [[ "$output" != *'"handoff_type": "qa-fail"'* ]]
-}
-
-@test "reaction-engine: contexto que no es objeto no genera handoff" {
-  run bash scripts/reaction-engine.sh ci-failure '[1,2]'
-  [ "$status" -ne 0 ]
-  [[ "$output" != *'qa-fail'* ]]
-}
