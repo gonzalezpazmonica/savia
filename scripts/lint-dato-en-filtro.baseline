@@ -139,8 +139,6 @@ L5-echo	scripts/frontend-probe.sh	echo "{\"frontend\":\"codex\",\"present\":true
 L5-echo	scripts/judge-calibration.sh	echo "{\"error\":\"disposicion invalida: $DISPOSE_VALUE. Validas: $valid_disps\"}" >&2
 L5-echo	scripts/l13-meta-pruebas.sh	echo "{\"capa\":\"l13-meta\",\"pruebas\":\"$PRUEBAS\",\"run\":\"run-1\"}"
 L5-echo	scripts/lib/mock-env.sh	echo "{\"mock\": true, \"tool\": \"$tool\", \"result\": {\"status\": \"ok\", \"data\": []}}"
-L5-echo	scripts/llm-training/prepare-training-data.sh	echo "{\"conversations\":[{\"from\":\"human\",\"value\":\"$instruction\"},{\"from\":\"gpt\",\"value\":\"$output\"}]}" >> "$OUTPUT"
-L5-echo	scripts/llm-training/prepare-training-data.sh	echo "{\"instruction\":\"$instruction\",\"input\":\"\",\"output\":\"$output\"}" >> "$OUTPUT"
 L5-echo	scripts/memory-recall-audit.sh	echo "{\"total\":$total_entries,\"active\":$active_entries,\"cap\":$cap,\"utilization\":$utilization,\"excluded\":$excluded,\"oldest_active\":$oldest_json,\"simulate_k\":$sim_json,\"recommendation\":\"$recommendation\"}"
 L5-echo	scripts/memory-recall-audit.sh	echo '{"error":"MEMORY.md not found","file":"'"$MEMORY_FILE"'","total":0,"active":0,"cap":'"$CAP_DEFAULT"',"utilization":0.0}'
 L5-echo	scripts/mobile-security-scan.sh	$([ "$MANIFEST_FINDINGS" -gt 0 ] && echo "{\"severity\":\"HIGH\",\"type\":\"manifest_findings\",\"count\":${MANIFEST_FINDINGS}}," || echo "")
@@ -285,7 +283,6 @@ L5-printf	scripts/learning-report.sh	printf '{"window":"%s","captured":%s,"activ
 L5-printf	scripts/lesson-pipeline.sh	index_entry=$(printf '{"date":"%s","slug":"%s","domain":"%s","projects":"%s","agents":"%s","confidence":%d,"file":"%s"}' \
 L5-printf	scripts/lib/adb-wrapper.sh	printf '{"screenshot":"%s","hierarchy":"%s","logcat":"%s","failed":%d}\n' \
 L5-printf	scripts/lib/adb-wrapper.sh	printf '{"serial":"%s","android":"%s","sdk":"%s","model":"%s","manufacturer":"%s","screen":"%s","density":"%s"}\n' \
-L5-printf	scripts/lib/llm-healer.sh	printf '{"ts":"%s","healed":%s,"attempts":%s,"runner":"%s"}\n' \
 L5-printf	scripts/mcp-security-audit.sh	printf '{"ts":%s,"check":"osv","executor":%s,"ecosystem":%s,"name":%s,"version":%s,"result":%s,"exit":%d,"reason":%s,"advisories":[%s]}' \
 L5-printf	scripts/memory-canary-check.sh	printf '{"verdict":"FAIL","errors":%s}\n' "$err_json"
 L5-printf	scripts/merge-sprint.sh	printf '{"digest":"%s","id":"%s","issued_at":"%s","expires_epoch":%s,"max_merges":%s,"merged":0}\n' \

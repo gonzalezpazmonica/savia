@@ -133,7 +133,11 @@ verify_approval() {
   _APPROVAL_TMP="$(mktemp -d)" || return 1
   trap 'cleanup_approval' RETURN
   signers="$_APPROVAL_TMP/signers"
-  git -C "$PROJECT_ROOT" cat-file blob "refs/remotes/origin/main:$SIGNERS_REL" > "$signers" 2>/dev/null || return 1
+  # GIT_DIR y compañía mandan sobre -C: sin limpiarlas, los firmantes saldrían de un repo ajeno.
+  (
+    for _v in $(compgen -e GIT_); do unset "$_v"; done
+    git -C "$PROJECT_ROOT" cat-file blob "refs/remotes/origin/main:$SIGNERS_REL"
+  ) > "$signers" 2>/dev/null || return 1
   sha="$(sha256sum "$spec" | cut -d' ' -f1)"
   msg="$_APPROVAL_TMP/msg"
   printf 'savia-spec-approval\nspec_id=%s\nsha256=%s\n' "$id" "$sha" > "$msg"
