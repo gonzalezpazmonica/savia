@@ -102,6 +102,7 @@ _store_con_podable() {
   PYTHONPATH="$T/boom" run bash "$REPO_ROOT/scripts/memory-prune.sh" --apply --quiet \
     --store "$F" --tombstone "$T/tomb.jsonl"
   [ "$status" -ne 0 ]
+  [[ "$output" == *"el clasificador falló"* ]]
   [ "$before" = "$(sha256sum "$F")" ]
 }
 
@@ -137,6 +138,7 @@ EOF
   PATH="$T/bin:$PATH" SAVIA_TEST_MODE=false run bash "$REPO_ROOT/scripts/memory-prune.sh" --apply --quiet \
     --store "$F" --tombstone "$T/tomb.jsonl"
   [ "$status" -ne 0 ]
+  [[ "$output" == *"memory-decay.py falló"* ]]
   [ "$before" = "$(sha256sum "$F")" ]
   [ ! -s "$T/tomb.jsonl" ]
 }
@@ -187,6 +189,7 @@ EOF
   PATH="$T/bin:$PATH" run bash "$REPO_ROOT/scripts/memory-prune.sh" --apply --quiet \
     --store "$F" --tombstone "$T/tomb.jsonl"
   [ "$status" -ne 0 ]
+  [[ "$output" == *"el clasificador falló"* ]]
   [ "$before" = "$(sha256sum "$F")" ]
 }
 
