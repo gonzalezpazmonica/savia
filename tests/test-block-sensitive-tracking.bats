@@ -114,9 +114,10 @@ hook() {
   done
 }
 
-@test "sin file_path el hook no bloquea" {
+@test "Write sin file_path es un evento incompleto y bloquea (HOLD PR 1825)" {
   run bash -c "printf '%s' '{\"tool_name\":\"Write\",\"tool_input\":{}}' | bash '$SCRIPT'"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"malformada"* ]]
 }
 
 @test "SAVIA_SENSITIVE_TRACKING=off desactiva el bloqueo; cualquier otro valor lo deja activo" {

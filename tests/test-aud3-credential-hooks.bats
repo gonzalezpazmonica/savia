@@ -248,6 +248,34 @@ sens_reg() {  # sens_reg CONTENIDO -> Write sobre una ruta N4 con ese registro
   [ "$status" -eq 2 ]
 }
 
+# ── HOLD Codex PR 1825: un evento incompleto no es un permiso ────────────────
+sens_ev() {  # sens_ev JSON
+  printf '%s' "$1" | CLAUDE_PROJECT_DIR="$R" bash "$H/block-sensitive-tracking.sh"
+}
+
+@test "sens: evento sin los campos esperados sale 2" {
+  setup_sens
+  for ev in '{}' '{"tool_input":{"file_path":"data/relacion/a.md"}}' \
+    '{"tool_name":null}' '{"tool_name":""}' '{"tool_name":false}' \
+    '{"tool_name":"Write"}' '{"tool_name":"Write","tool_input":null}' \
+    '{"tool_name":"Write","tool_input":{}}' '{"tool_name":"Edit","tool_input":{"file_path":null}}' \
+    '{"tool_name":"Edit","tool_input":{"file_path":""}}' '{"tool_name":"Write","tool_input":{"file_path":false}}' \
+    '[]' 'null' '   ' \
+    '{"tool_name":"Bash"} {"tool_name":"Write","tool_input":{"file_path":"data/relacion/a.md"}}'; do
+    run sens_ev "$ev"
+    [ "$status" -eq 2 ] || { echo "permitido: $ev"; return 1; }
+    [[ "$output" == *"malformada"* ]] || { echo "sin diagnóstico: $ev"; return 1; }
+  done
+}
+
+@test "sens (control): otra herramienta sin file_path sigue permitida" {
+  setup_sens
+  run sens_ev '{"tool_name":"Bash","tool_input":{"command":"ls"}}'
+  [ "$status" -eq 0 ]
+  run sens_ev '{"tool_name":"Read"}'
+  [ "$status" -eq 0 ]
+}
+
 CHK="scripts/check-staged-sensitive-paths.sh"
 
 @test "pre-commit invoca el control de rutas sensibles y rechaza el commit" {
