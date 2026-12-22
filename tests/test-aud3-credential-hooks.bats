@@ -102,6 +102,12 @@ pat() { bash "$H/block-pat-file-write.sh" --path "$1"; }
   [ "$status" -eq 2 ]
 }
 
+@test "pat: GIT_COMMON_DIR roto no hace que un docs/ por encima del repo exima (r1 P2-2 rev2)" {
+  R2="$BATS_TEST_TMPDIR/docs/repo"; mkdir -p "$R2/conf"; git -C "$R2" init -q
+  run env GIT_COMMON_DIR="$BATS_TEST_TMPDIR/no-existe" bash "$H/block-pat-file-write.sh" --path "$R2/conf/devops-pat"
+  [ "$status" -eq 2 ]
+}
+
 @test "pat (control): fuera de un repo, secrets/ sigue exento" {
   run pat "$BATS_TEST_TMPDIR/fuera/secrets/devops-pat"
   [ "$status" -eq 0 ]

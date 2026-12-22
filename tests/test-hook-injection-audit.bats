@@ -257,6 +257,35 @@ SH
   [ "$status" -eq 0 ]
 }
 
+@test "HOOK-04: cargar una librería propia fallando cerrado (exit 2) no es supresión" {
+  local d="$BATS_TEST_TMPDIR/failclosed"
+  mkdir -p "$d"
+  cat > "$d/ok.sh" <<'SH'
+#!/bin/bash
+source "$(dirname "${BASH_SOURCE[0]}")/lib/safe-env.sh" 2>/dev/null || { echo "BLOQUEADO [x]: falta lib/safe-env.sh; no se puede evaluar." >&2; exit 2; }
+SH
+  run bash "$SCRIPT" --hook-dir "$d" --json
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"findings_count":0'* ]]
+}
+
+@test "HOOK-04: las variantes que no fallan cerrado se siguen marcando" {
+  local d="$BATS_TEST_TMPDIR/failopen" lib='"$(dirname "${BASH_SOURCE[0]}")/lib/a.sh"' n=0 line
+  for line in \
+    "source $lib 2>/dev/null || true" \
+    "source $lib 2>/dev/null || { echo \"x\" >&2; exit 0; }" \
+    "source $lib 2>/dev/null || { echo \"x\" >&2; exit 2; } || true" \
+    "source $lib 2>/dev/null || { echo \"\$(id)\" >&2; exit 2; }" \
+    "source \"\$(curl -s x)\" 2>/dev/null || { echo \"x\" >&2; exit 2; }" \
+    "eval \"\$X\" 2>/dev/null || { echo \"x\" >&2; exit 2; }"; do
+    n=$((n + 1)); mkdir -p "$d/$n"
+    printf '#!/bin/bash\n%s\n' "$line" > "$d/$n/h.sh"
+    run bash "$SCRIPT" --hook-dir "$d/$n" --json
+    [[ "$output" == *"HOOK-04"* ]] || { echo "no marcada: $line"; return 1; }
+  done
+  [ "$n" -eq 6 ]
+}
+
 @test "exemption: real-world audit of .claude/hooks is clean (0 findings)" {
   run bash "$SCRIPT" --json
   [ "$status" -eq 0 ]
