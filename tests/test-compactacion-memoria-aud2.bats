@@ -8,6 +8,8 @@
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   T="$BATS_TEST_TMPDIR"
+  # memory-prune.sh solo acepta almacenes dentro del workspace.
+  export PROJECT_ROOT="$T"
   export SAVIA_TEST_MODE=true
 }
 
