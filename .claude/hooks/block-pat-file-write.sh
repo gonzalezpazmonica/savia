@@ -6,7 +6,7 @@ set -uo pipefail
 # Ref: docs/rules/domain/savia-enterprise/agent-jwt-mint.md
 # Ref: CLAUDE.md Rule #1
 # aud3: rutas resueltas (enlaces y ../) antes de clasificar, excepciones por componente completo,
-# confirmación positiva de git dentro del repo y fail-closed ante entrada ilegible o jq ausente.
+# confirmación positiva de git dentro del repo y fail-closed ante entrada ilegible o python3 ausente.
 
 # aud2 (auditoría 2026-12-11): además del nombre se inspecciona el CONTENIDO escrito
 # (content / new_string / text) en busca de credenciales. Sin dependencia de jq.
