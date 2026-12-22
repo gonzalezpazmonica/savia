@@ -290,16 +290,19 @@ EOF
 }
 
 @test "policy-plan con borrador nonexistent o JSON invalid → error 2 y nada escrito" {
-  run bash "$SCRIPT" policy-plan --borrador "$T/no-existe.json" --ahora 2026-11-10T22:00:00Z
+  plan_at "$T/no-existe.json" 2026-11-10T22:00:00Z
   [ "$status" -eq 2 ]
+  [[ "$output" == *"policy-plan: rechazada: "*"$T/no-existe.json"* ]]
   sin_politica
   printf '{"repos": [' > "$T/roto.json"
-  run bash "$SCRIPT" policy-plan --borrador "$T/roto.json" --ahora 2026-11-10T22:00:00Z
+  plan_at "$T/roto.json" 2026-11-10T22:00:00Z
   [ "$status" -eq 2 ]
+  [[ "$output" == *"policy-plan: rechazada: Expecting value"* ]]
   sin_politica
   echo '[]' > "$T/lista.json"
-  run bash "$SCRIPT" policy-plan --borrador "$T/lista.json" --ahora 2026-11-10T22:00:00Z
+  plan_at "$T/lista.json" 2026-11-10T22:00:00Z
   [ "$status" -eq 2 ]
+  [[ "$output" == *"policy-plan: rechazada: el borrador debe ser un objeto JSON"* ]]
   sin_politica
 }
 
