@@ -46,6 +46,7 @@ def main(argv: list[str]) -> int:
         return 1
     if not records:
         print(f"sin datos: no hay ningún caso registrado en {path}")
+        print("no es un cero: la regla puede no estar activa, no haber habido casos o no haber podido anotar")
         if bad:
             print(f"líneas ilegibles: {bad}")
         return 0
