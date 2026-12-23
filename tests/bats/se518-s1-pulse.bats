@@ -90,6 +90,10 @@ setup() {
   run python3 -I "$REPO_ROOT/projects/pulse/tests/test_nocturna.py"
   [ "$status" -eq 0 ]
   [[ "$output" == *"OK"* ]]
+  # Incluye la escritura corta en el ledger (SE-559 H1): sin esta línea CI no la ejecuta.
+  run python3 -I "$REPO_ROOT/projects/pulse/tests/test_nocturna_aud3.py"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK"* ]]
 }
 
 @test "SE-518 A1 S1n negativo: sin configuración nocturna sale con 1 y no consulta" {
