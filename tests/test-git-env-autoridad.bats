@@ -141,12 +141,12 @@ verify_with_foreign_git_dir() { verify_with GIT_DIR="$OTHER/.git"; }
 
 @test "confidentiality-sign: el guion mantiene set -uo pipefail y descarta también GIT_COMMON_DIR" {
   head -n 3 "$ROOT/$SCRIPT" | grep -q '^set -uo pipefail$'
-  # GIT_COMMON_DIR solo, sin GIT_DIR, también cambia de qué repo salen refs y objetos.
+  # GIT_COMMON_DIR ajeno cambia de dónde salen los objetos: sin la limpieza el árbol propio no se lee.
   verify_setup
-  sign_of "$OTHER"
+  sign_of "$REAL"
   verify_with GIT_COMMON_DIR="$OTHER/.git"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"Diff hash mismatch"* ]]
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Diff: MATCH"* ]]
 }
 
 # ── confidentiality-sign.sh: el repositorio es el del guion, no el del directorio actual ──
