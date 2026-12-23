@@ -52,8 +52,6 @@ scripts/agent-size-remediation-plan.sh	block_count	if [[ "$block_count" -ge 3 ]]
 scripts/agent-size-remediation-plan.sh	BUDGET	if [[ "$size" -gt "$BUDGET" ]]; then
 scripts/agent-size-remediation-plan.sh	BUDGET	offenders_json+="{\"file\":\"$rel\",\"size_bytes\":$size,\"over_budget\":$((size - BUDGET)),\"extractable_blocks\":\"$blocks\",\"estimated_savings_bytes\":$savings},"
 scripts/agent-size-remediation-plan.sh	BUDGET	over=$((size - BUDGET))
-scripts/agent-wait-idle.sh	TIMEOUT	if [[ $ELAPSED -ge $TIMEOUT ]]; then
-scripts/agent-wait-idle.sh	IDLE_THRESHOLD	if [[ $IDLE_DURATION -ge $IDLE_THRESHOLD ]]; then
 scripts/always-on/detectors/memory-consolidation.sh	THRESHOLD	if [[ "$TOTAL" -ge "$THRESHOLD" ]] || [[ "$DAYS_SINCE" -ge 7 ]]; then
 scripts/always-on/detectors/memory-consolidation.sh	TOTAL	if [[ "$TOTAL" -ge "$THRESHOLD" ]] || [[ "$DAYS_SINCE" -ge 7 ]]; then
 scripts/always-on/detectors/memory-consolidation.sh	TOTAL	if [[ -z "$TOTAL" ]] || [[ "$TOTAL" -eq 0 ]]; then
@@ -247,7 +245,6 @@ scripts/learning-report.sh	ACTIVATED	if awk -v d="$DELTA" 'BEGIN{exit !(d<=0)}' 
 scripts/lib/adb-wrapper.sh	interval	if ! _adb_is_uint "$interval" || (( interval < 1 )); then
 scripts/lib/adb-wrapper.sh	timeout	local deadline=$(( SECONDS + timeout ))
 scripts/lib/adb-wrapper.sh	seconds	printf '%s.000' "$(( now - seconds ))"
-scripts/llm-training/prepare-training-data.sh	LIMIT	[[ $LIMIT -gt 0 && $count -ge $LIMIT ]] && break
 scripts/mcp-security-audit.sh	code	[[ "$code" -eq 0 ]] && { code=2; result=unknown; gap="osv-receipt:unreadable"; reason="recibo no escrito"; }
 scripts/mcp-security-audit.sh	MIN_SEVERITY	if [[ "$(sev_rank "$MIN_SEVERITY")" -eq 0 ]]; then
 scripts/memory-canary-check.sh	SOFT_CAP	[[ "$LINES" -gt "$SOFT_CAP" ]] && ERRORS+=("lines_over_cap:$LINES/$SOFT_CAP")
@@ -378,7 +375,6 @@ scripts/slm-train.sh	vram_mb	elif [[ "$vram_mb" -ge 6000 ]]; then
 scripts/slm-train.sh	vram_mb	elif [[ "$vram_mb" -ge 8000 ]]; then
 scripts/slm-train.sh	vram_mb	if [[ "$vram_mb" -ge 20000 ]]; then
 scripts/slm-train.sh	lora_rank	lora_alpha=$((lora_rank * 2)),
-scripts/sovereignty-pack.sh	TIER	[[ $TIER -ge 2 ]] && download_node
 scripts/spec-budget.sh	SEED	RANDOM=$((SEED % 32768))
 scripts/spec-budget.sh	hi	if [[ "$v" -gt "$hi" ]]; then v=$hi; fi
 scripts/spec-budget.sh	v	if [[ "$v" -gt "$hi" ]]; then v=$hi; fi

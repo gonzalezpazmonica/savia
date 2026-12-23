@@ -22,6 +22,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# El tier entra en [[ -ge ]] (aquí y en sovereignty-ops.sh): sin validar ejecutaría órdenes.
+[[ "$TIER" =~ ^[1-3]$ ]] || { echo "ERROR: --tier debe ser 1, 2 o 3" >&2; exit 2; }
+
 echo -e "\n${BOLD}${CYAN}Savia Sovereignty Pack${NC} — Tier $TIER"
 echo -e "Cache: ${CYAN}$CACHE_DIR${NC}\n"
 mkdir -p "$CACHE_DIR"/{python,wheels,models,ollama,bin,node,workspace}

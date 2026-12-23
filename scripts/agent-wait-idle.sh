@@ -102,6 +102,10 @@ for _pair in "timeout:$TIMEOUT:1" "poll-interval:$POLL_INTERVAL:1" "idle-thresho
     exit 3
   fi
 done
+# Una comprobación por variable: el lint de aritmética no sigue la del bucle.
+[[ "$TIMEOUT" =~ ^[0-9]{1,9}$ ]] || exit 3
+[[ "$POLL_INTERVAL" =~ ^[0-9]{1,9}$ ]] || exit 3
+[[ "$IDLE_THRESHOLD" =~ ^[0-9]{1,9}$ ]] || exit 3
 TIMEOUT=$((10#$TIMEOUT)); POLL_INTERVAL=$((10#$POLL_INTERVAL)); IDLE_THRESHOLD=$((10#$IDLE_THRESHOLD))
 PROC_ROOT="${AGENT_WAIT_IDLE_PROC_ROOT:-/proc}"
 
