@@ -245,3 +245,10 @@ assert_key_error() { # approve falla con mensaje, sin traza y sin sellar
   : > "$HOME/.savia"
   assert_key_error
 }
+
+@test "docs: la guia de uso no deja sin approve a quien crea tareas (missing)" {
+  doc="$REPO_ROOT/docs/readme/04-uso-sprint-informes.md"
+  grep -q '^| `approve <task-id>' "$doc"
+  grep -q 'savia-automations.sh approve' "$doc"
+  grep -q -- '--origin owner' "$doc"
+}

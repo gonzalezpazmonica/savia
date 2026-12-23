@@ -172,3 +172,11 @@ def test_blocked_run_does_not_execute_success_checks(tmp_path):
     task = make_task(success_checks=[f"touch {marker}"])
     blocked(task, tmp_path, "huella")
     assert not marker.exists()
+
+
+def test_docstring_declares_unsealed_fields_that_decide_execution():
+    from automations import seal
+
+    for name in ("enabled", "next_run", "last_run"):
+        assert name not in seal.SEALED_FIELDS
+        assert name in seal.__doc__, f"{name} decide la ejecucion, no se sella y no se declara"
