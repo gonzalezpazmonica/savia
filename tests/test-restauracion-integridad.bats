@@ -591,6 +591,37 @@ shim_realpath_bsd() {
   [[ "$output" == *"partial files may remain"* ]]
 }
 
+# BusyBox: sin --quoting-style y con los nombres en crudo, saltos incluidos.
+shim_tar_busybox() {
+  mkdir -p "$T/shim"
+  printf '#!/bin/sh\nfor a in "$@"; do case "$a" in --quoting-style*) echo "tar: unrecognized option" >&2; exit 1 ;; esac; done\ncase "$1" in -t*) exec %s --quoting-style=literal "$@" ;; esac\nexec %s "$@"\n' \
+    "$(command -v tar)" "$(command -v tar)" > "$T/shim/tar"
+  chmod +x "$T/shim/tar"
+}
+
+@test "travel unpack: sin GNU y con nombres en crudo, un salto de línea no se da por borrado" {
+  local raro=$'sal\nto'
+  echo "nuevo" > "$T/src/pkg/$raro"
+  conflict_z
+  travel_package "./$raro" ./z
+  shim_tar_busybox
+  PATH="$T/shim:$PATH" run_unpack
+  assert_unpack_failed
+  [[ "$output" != *"files created by this run were deleted"* ]]
+  [[ "$output" == *"partial files may remain"* ]]
+}
+
+@test "travel unpack: sin GNU y en crudo, salto al final del último nombre (boundary)" {
+  local raro=$'fin\n'
+  echo "nuevo" > "$T/src/pkg/$raro"
+  conflict_z
+  travel_package ./z "./$raro"
+  shim_tar_busybox
+  PATH="$T/shim:$PATH" run_unpack
+  assert_unpack_failed
+  [[ "$output" != *"files created by this run were deleted"* ]]
+}
+
 @test "travel unpack: no lanza realpath por cada ruta que ya existe" {
   local i members=()
   mkdir -p "$HOME/claude" "$T/shim"
