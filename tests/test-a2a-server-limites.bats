@@ -44,6 +44,9 @@ probe() {
 @test "chunked sin Content-Length (missing): 411" { probe cl-chunked; }
 @test "cabeceras sin terminar al vencer el plazo (timeout): 408" { probe slow-headers-status; }
 
+@test "el timeout del socket vence antes que el plazo total: aun así 408" { probe socket-timeout-first; }
+@test "el plazo vence antes de la primera lectura (boundary): 408" { probe deadline-before-read; }
+
 @test "la sonda de arranque falla con un servidor que no arranca" {
   printf 'raise SystemExit(3)\n' > "$BATS_TEST_TMPDIR/roto.py"
   run timeout 20 python3 "$PROBE" "$BATS_TEST_TMPDIR/roto.py" normal

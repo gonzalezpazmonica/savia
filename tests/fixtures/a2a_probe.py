@@ -3,6 +3,7 @@
 
 Uso: a2a_probe.py <servidor.py> <caso>. Sale con 0 solo si el caso se cumple.
 """
+import importlib.util
 import json
 import os
 import socket
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from http.server import HTTPServer
 
 HOST = "127.0.0.1"
 NORMAL = json.dumps(
@@ -191,8 +193,50 @@ def check_timeout_status(port):
     assert "result" not in json.loads(body), body
 
 
+def forced_order(server, after_setup, delay):
+    """Cabeceras sin terminar con el servidor en este proceso, para fijar qué vence antes."""
+    spec = importlib.util.spec_from_file_location("a2a", server)
+    a2a = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(a2a)
+
+    class Forced(a2a.A2AHandler):
+        read_timeout = 0.5
+
+        def setup(self):
+            super().setup()
+            after_setup(self)
+
+    httpd = HTTPServer((HOST, 0), Forced)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        with socket.create_connection((HOST, httpd.server_port), timeout=4) as s:
+            s.sendall(b"POST / HTTP/1.1\r\nHost: x\r\n")
+            time.sleep(delay)
+            data = b""
+            while chunk := s.recv(4096):
+                data += chunk
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+    status, _, body = parse(data)
+    assert status == 408, f"HTTP {status}, se esperaba 408"
+    assert "result" not in json.loads(body), body
+
+
+IN_PROCESS = {
+    # El timeout del socket vence mucho antes que el plazo total.
+    "socket-timeout-first": lambda s: forced_order(s, lambda h: h.connection.settimeout(0.05), 0),
+    # El plazo vence antes de la primera lectura, con los datos ya recibidos.
+    "deadline-before-read": lambda s: forced_order(s, lambda h: time.sleep(0.8), 0),
+}
+
+
 def main():
     server, case = sys.argv[1], sys.argv[2]
+    if case in IN_PROCESS:
+        IN_PROCESS[case](server)
+        print(f"OK {case}")
+        return
     # Casos de lentitud: plazo corto. El resto: largo, para que un rechazo
     # no pueda deberse al plazo y solo pase si no se lee el cuerpo.
     env = {"A2A_READ_TIMEOUT": "1" if case.startswith("slow") else "30"}
