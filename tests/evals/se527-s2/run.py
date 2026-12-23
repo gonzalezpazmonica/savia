@@ -18,7 +18,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -106,9 +105,6 @@ def main():
     if a.cmd == "analyze":
         h.analyze(raw, os.path.join(HERE, "results", "summary.json"), "B")
         return
-    tmp = os.path.expanduser("~/.cache/quema-tmp")
-    os.makedirs(tmp, exist_ok=True)
-    tempfile.tempdir = tmp
     with open(os.path.join(HERE, "corpus.json"), encoding="utf-8") as f:
         cases = json.load(f)["cases"]
     a_texts = {m: text_of(f"A-{m}.md") for m in MODES}
