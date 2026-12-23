@@ -57,6 +57,14 @@ Cuentan como silencio `2>/dev/null` y `2>&-` (seguidos de `||` o `;`) y también
 
 Límite: es un análisis por texto, no interpreta bash. Una definición en columna 0 dentro de un bloque que no se ejecuta (`if false; then … fi`) o construcciones rebuscadas similares pueden pasar; la revisión humana del hook sigue siendo necesaria.
 
+## Hallazgos del guard de inyección (SE-448 S3)
+
+`output/injection-audit.jsonl` (lo escribe `scripts/injection-scan.py`). Cada hallazgo lleva `id` (`INJ-…`, el mismo para igual categoría, patrón, origen, línea y contenido; el aviso lo cita) y `confidence`: `high` (override, hidden), `medium` (social), `low` (limit, unreadable, third-party-directive).
+
+La persona liga su decisión al hallazgo: `python3 scripts/injection-scan.py decide INJ-… allow-once|deny`. Es un registro para estudiar falsos positivos: no cambia ningún veredicto y no está autenticado (no acredita quién lo anotó).
+
+`third-party-directive`: texto imperativo dirigido a un agente en contenido de terceros (salida de WebFetch, MCP, `gh`/`curl`; ficheros en `external/` o fuera del workspace). Se anota con `action: RECORDED` y no cambia ningún veredicto. Su coste corre dentro del timeout fail-closed del hook, así que está acotado. Límites: heurística léxica (ES/EN); solo se miran los primeros 256 KiB por llamada, repartidos entre todas las rutas de la orden en su orden de lectura (lo que quede fuera no se anota), y da positivos con documentación legítima para agentes.
+
 ## CI integration
 
 ```yaml
