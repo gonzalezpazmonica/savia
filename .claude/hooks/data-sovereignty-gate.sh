@@ -321,7 +321,7 @@ if command -v python3 >/dev/null 2>&1; then
   NORM_CONTENT=$(printf '%s' "$CONTENT" | python3 -c "import sys,unicodedata;print(unicodedata.normalize('NFKC',sys.stdin.read()))" 2>/dev/null) || NORM_CONTENT="$CONTENT"
 fi
 
-# Las búsquedas de abajo leen por sustitución de procesos, nunca por tubería: con pipefail, grep -q
+# Las búsquedas de abajo van por has_match, nunca por tubería a grep -q: con pipefail, grep -q
 # cerraba al acertar, el productor moría por SIGPIPE y un secreto al principio de un texto de más de
 # 64 KB no bloqueaba.
 # Cross-write: if file exists, combine existing + new content for split detection
