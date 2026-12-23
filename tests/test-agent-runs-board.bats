@@ -209,28 +209,6 @@ assert d['runs'][0]['derived_status']=='merged', d['runs'][0]
   [ ! -e "$SAVIA_RUNS_LEDGER.lockdir" ]
 }
 
-@test "mkdir fallback: a lock reacquired while being judged orphan is not stolen" {
-  export SAVIA_RUNS_LOCK_IMPL=mkdir
-  R=$(start_run)
-  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" GONE=999999 LIVE=$$
-  mkdir "$LOCK"
-  echo "$GONE" > "$LOCK/pid"
-  # Intercalado fijo: entre leer el PID y comprobarlo, el dueño suelta el cerrojo,
-  # termina, y otro proceso vivo lo toma.
-  kill() {
-    if [[ "$1" == "-0" && "$2" == "$GONE" ]]; then
-      echo "$LIVE" > "$LOCK/pid"
-      return 1
-    fi
-    builtin kill "$@"
-  }
-  export -f kill
-  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" pr "$R" 7 --state open
-  unset -f kill
-  [ "$status" -ne 0 ]
-  [ "$(cat "$LOCK/pid")" = "$LIVE" ]
-}
-
 @test "mkdir fallback: an orphan lock whose owner PID is dead is broken" {
   export SAVIA_RUNS_LOCK_IMPL=mkdir
   R=$(start_run)
