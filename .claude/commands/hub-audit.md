@@ -75,6 +75,18 @@ Si el usuario acepta, actualizar `semantic-hub-index.md` con los nuevos datos.
 
 ---
 
+### Paso 6 — Skills sin uso (SE-409 S2)
+
+```bash
+python3 scripts/usage-report.py
+```
+
+Mostrar las candidatas a DEPRECATED de `output/usage-report.md`. Si el informe
+dice «No determinable», decirlo tal cual: no hay candidatas. Decide la persona;
+no archivar ni editar ninguna skill.
+
+---
+
 ## Subcomandos
 
 - `/hub-audit` — auditoría completa con comparación

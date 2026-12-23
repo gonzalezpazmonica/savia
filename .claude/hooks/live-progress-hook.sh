@@ -56,6 +56,16 @@ case "$TOOL_NAME" in
   Skill)
     SKILL=$(echo "$TOOL_INPUT" | jq -r '.skill // empty' 2>/dev/null)
     echo "[$TS] ⚡ Skill:      $SKILL" >> "$LOG"
+    # SE-409 S2: anota el uso para la retirada por desuso (data/ está en .gitignore).
+    if [[ -n "$SKILL" ]]; then
+      ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+      SESSION=$(echo "$INPUT" | jq -r '.session_id // "unknown"' 2>/dev/null)
+      mkdir -p "$ROOT/data" 2>/dev/null &&
+        { command -v flock >/dev/null 2>&1 && flock -w 2 9
+          python3 "$ROOT/scripts/skill-usage-tracker.py" --repo-root "$ROOT" \
+            --skill "$SKILL" --command Skill --session "$SESSION"
+        } 9>>"$ROOT/data/skill-invocations.jsonl.lock" >/dev/null 2>&1
+    fi
     ;;
   Task*)
     DESC=$(echo "$TOOL_INPUT" | jq -r '.description // .status // empty' 2>/dev/null | head -c 60)
