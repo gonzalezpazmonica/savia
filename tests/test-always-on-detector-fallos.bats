@@ -170,3 +170,18 @@ assert_error() {
   run bash "$TMP/scripts/always-on-runner.sh" fake --detect-only
   [ "$output" = '{"triggered":true,"count":2}' ]
 }
+
+# ── detector memory-consolidation ───────────────────────────────────────────
+
+@test "memory-consolidation con dos fechas: usa la más reciente y da JSON válido" {
+  mkdir -p "$PROJECT_ROOT/scripts" "$HOME/.savia-memory/auto"
+  printf '#!/usr/bin/env bash\necho "total: 3"\n' > "$PROJECT_ROOT/scripts/memory-store.sh"
+  today="$(date +%F)"
+  printf 'Última consolidación: %s\nÚltima consolidación: 2020-01-01\n' "$today" \
+    > "$HOME/.savia-memory/auto/MEMORY.md"
+  cp "$REPO/scripts/always-on/detectors/memory-consolidation.sh" "$TMP/scripts/always-on/detectors/fake.sh"
+  runner
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"status":"clear"'* ]]
+  [ "$(jq -r .consecutive_failures "$STATE")" = "0" ]
+}
