@@ -435,3 +435,131 @@ DOUBLE
   grep -q -- '-m spacy download es_core_news_md' "$WORK/py.log"
   grep -q -- '-m spacy download en_core_web_md' "$WORK/py.log"
 }
+
+# ── Cuando Shield no puede analizar, bloquea y explica (decisión 2026-12-23) ──
+# Solo destinos públicos. Un fallo del analizador no se anuncia como hallazgo.
+
+@test "sin modelo inglés: el daemon marca qué modelo falta" {
+  py main_gate_model_missing
+}
+
+@test "sin modelo inglés: destino público bloquea y dice qué instalar, sin hablar de hallazgos" {
+  run_gate_hook "$WORK/proj/docs/nota.md" "$(py emit gate missing)"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"python3 -m spacy download en_core_web_md"* ]]
+  [[ "$output" != *"PII detectado"* ]]
+}
+
+@test "sin modelo inglés: con un hallazgo salen los dos mensajes" {
+  run_gate_hook "$WORK/proj/docs/nota.md" "$(py emit gate missing-name)"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"PII detectado"* ]]
+  [[ "$output" == *"spacy download en_core_web_md"* ]]
+}
+
+@test "sin modelo inglés: destino privado sigue permitiendo lo que permitía" {
+  run_gate_hook "$WORK/proj/vaults/nota.md" "$(py emit gate missing)"
+  [ "$status" -eq 0 ]
+  run_gate_hook "$WORK/proj/vaults/nota.md" "$(py emit gate missing-name)"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"nombres propios permitidos"* ]]
+  run_gate_hook "$WORK/proj/vaults/docs/nota.md" "$(py emit gate missing)"
+  [ "$status" -eq 0 ]
+}
+
+@test "control: un hallazgo con análisis completo no habla de fallo del analizador" {
+  run_gate_hook "$WORK/proj/docs/nota.md" \
+    '{"verdict":"BLOCK","entities":[{"type":"PERSON","text":"Zyxal Quorvane","action":"BLOCK"}]}'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"PII detectado"* ]]
+  [[ "$output" != *"no se puede revisar"* ]]
+}
+
+# $1: código con el que sale la llamada a /gate.
+gate_curl_fails() {
+  gate_curl_double
+  cat > "$WORK/bin/curl" <<DOUBLE
+#!/usr/bin/env bash
+case "\$*" in
+  */health*) echo '{"status":"ok"}' ;;
+  */gate*) cat >/dev/null; exit $1 ;;
+esac
+DOUBLE
+}
+
+# $1: ruta de destino. El contenido es el de $WORK/content.
+run_gate_on() {
+  jq -nc --arg p "$1" --rawfile c "$WORK/content" \
+    '{tool_name:"Write",tool_input:{file_path:$p,content:$c}}' > "$WORK/input.json"
+  run env SAVIA_TRUSTED_BIN_DIRS="$WORK/bin:/usr/bin:/bin" \
+    SAVIA_WORKSPACE_DIR="$WORK/proj" SAVIA_HOOK_PROFILE=security SAVIA_SHIELD_ENABLED=true \
+    bash "$REPO/.claude/hooks/data-sovereignty-gate.sh" < "$WORK/input.json"
+}
+
+assert_too_large() {
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"demasiado grande para revisarlo"* ]]
+  [[ "$output" == *"Pártelo"* ]]
+  [[ "$output" != *"PII detectado"* ]]
+}
+
+@test "tiempo límite: destino público bloquea y pide partir el fichero" {
+  gate_curl_fails 28
+  filler 10 > "$WORK/content"
+  run_gate_on "$WORK/proj/docs/n.md"
+  assert_too_large
+}
+
+@test "tiempo límite: destino privado sigue pasando" {
+  gate_curl_fails 28
+  filler 10 > "$WORK/content"
+  run_gate_on "$WORK/proj/vaults/n.md"
+  [ "$status" -eq 0 ]
+}
+
+@test "control: otro fallo de la llamada al daemon sigue yendo al respaldo" {
+  gate_curl_fails 22
+  filler 10 > "$WORK/content"
+  run_gate_on "$WORK/proj/docs/n.md"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"demasiado grande"* ]]
+}
+
+# filler: 24 bytes por línea (45000 pasa de 1 MiB; 40000 no llega).
+@test "más de 1 MiB: destino público bloquea igual y no se envía al daemon" {
+  gate_curl_double
+  filler 45000 > "$WORK/content"
+  run_gate_on "$WORK/proj/docs/n.md"
+  [ "$(wc -c < "$WORK/input.json")" -gt 1048576 ]
+  assert_too_large
+  [ ! -f "$WORK/gate.log" ]
+}
+
+@test "control: por debajo de 1 MiB se envía al daemon y pasa" {
+  gate_curl_double
+  filler 40000 > "$WORK/content"
+  run_gate_on "$WORK/proj/docs/n.md"
+  [ "$(wc -c < "$WORK/input.json")" -lt 1048576 ]
+  [ -f "$WORK/gate.log" ]
+  [ "$status" -eq 0 ]
+}
+
+@test "más de 1 MiB: destino privado sigue pasando" {
+  gate_curl_double
+  filler 45000 > "$WORK/content"
+  run_gate_on "$WORK/proj/vaults/n.md"
+  [ "$status" -eq 0 ]
+}
+
+# ── Respaldo sin daemon: credencial al principio de un contenido grande ────────
+
+@test "respaldo grande: una credencial al principio bloquea; sin ella pasa" {
+  no_daemon_doubles
+  { printf 'AK''IA0000000000000000\n'; filler 9000; } > "$WORK/content"
+  run_gate_on "$WORK/proj/docs/n.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"aws_key"* ]]
+  filler 9000 > "$WORK/content"
+  run_gate_on "$WORK/proj/docs/n.md"
+  [ "$status" -eq 0 ]
+}

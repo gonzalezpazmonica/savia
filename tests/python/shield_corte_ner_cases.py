@@ -283,9 +283,63 @@ def crosswrite_past_ten_thousand():
     assert result["verdict"] == "BLOCK" and "split_write" in types_of(result), result
 
 
+def _missing_model_daemon():
+    """Daemon tras un init() real con Presidio presente y sin el modelo inglés."""
+    pa = types.ModuleType("presidio_analyzer")
+    nlp = types.ModuleType("presidio_analyzer.nlp_engine")
+    spacy = types.ModuleType("spacy")
+
+    def absent(name):
+        raise OSError("synthetic: model not installed")
+
+    spacy.load = absent
+
+    class Analyzer(NameNER):
+        def __init__(self, nlp_engine, supported_languages):
+            super().__init__()
+            self.languages = supported_languages
+            self.registry = types.SimpleNamespace(recognizers=[],
+                                                  add_recognizer=lambda r: None)
+
+        def analyze(self, text, language, score_threshold):
+            assert language in self.languages, language
+            return super().analyze(text, language, score_threshold)
+
+    nlp.SpacyNlpEngine = lambda models: None
+    pa.AnalyzerEngine, pa.PatternRecognizer = Analyzer, lambda **kw: None
+    sys.modules.update({"presidio_analyzer": pa, "presidio_analyzer.nlp_engine": nlp,
+                        "spacy": spacy})
+    daemon = load("savia-shield-daemon.py")
+    with contextlib.redirect_stderr(io.StringIO()):
+        daemon.init()
+    return daemon
+
+
+def main_gate_model_missing():
+    daemon = _missing_model_daemon()
+    result = gate(daemon, "texto sin nada que detectar")
+    assert result["verdict"] == "BLOCK", result
+    assert types_of(result) == {"NER_MODEL_MISSING"}, result
+    assert result["missing_models"] == ["en_core_web_md"], result
+    # Un hallazgo real en español se entrega junto a la marca.
+    result = gate(daemon, NAME + " firma el acta")
+    assert types_of(result) == {"NER_MODEL_MISSING", "PERSON"}, result
+    # Control: con el análisis completo no hay marca ni campo.
+    result = gate(_main_daemon(NameNER()), "texto sin nada que detectar")
+    assert result["verdict"] == "ALLOW" and "missing_models" not in result, result
+
+
 def emit(endpoint, mode):
-    """JSON real del daemon para alimentar a un hook. mode: budget, fail u ok."""
+    """JSON real del daemon para alimentar a un hook.
+
+    mode: budget, fail, ok, missing (sin modelo inglés) o missing-name."""
     text = NAME + " firma. " + "palabra " * 5000
+    if mode.startswith("missing"):
+        content = text if mode == "missing-name" else "palabra " * 50
+        with contextlib.redirect_stderr(io.StringIO()):
+            result = gate(_missing_model_daemon(), content)
+        print(json.dumps(result))
+        return
     daemon = _main_daemon(NameNER(fail=("es", "en") if mode == "fail" else ()))
     if mode == "budget":
         daemon.NER_BUDGET_S = -1.0
