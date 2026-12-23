@@ -75,3 +75,25 @@ field() {
     [ "$output" = "0" ]
     grep -q "no se fija tras compactar" "$BRIDGE"
 }
+
+@test "un digest con el titulo de una entrada propia no la sustituye ni la arrastra a cuarentena" {
+    local type
+    for type in decision pdf; do
+        local mem="$type"
+        [ "$type" = "pdf" ] && mem="discovery"
+        bash "$STORE" save --type "$mem" --title "Tema compartido $mem" --content "texto propio $mem" --source user:explicit
+        bash "$BRIDGE" --type "$type" --title "Tema compartido $mem" --what "texto ajeno $mem"
+    done
+    [ "$(grep -c 'texto propio' "$STORE_FILE")" = "2" ]
+    bash "$STORE" consolidate
+    [ "$(grep -c '"origin":"owner"' "$STORE_FILE")" = "2" ]
+    [ "$(grep -c '"content":"texto propio' "$STORE_FILE")" = "2" ]
+}
+
+@test "repetir el digest del mismo titulo actualiza su entrada, sin duplicarla" {
+    bash "$BRIDGE" --type pdf --title "Doc repetido" --what "version uno"
+    bash "$BRIDGE" --type pdf --title "Doc repetido" --what "version dos"
+    [ "$(wc -l < "$STORE_FILE")" -eq 1 ]
+    [ "$(field rev)" = "2" ]
+    [ "$(field topic_key)" = "digest/discovery/doc-repetido" ]
+}
