@@ -108,7 +108,12 @@ teardown() {
 @test "Skill: skill name logged" {
   local reg="data/skill-invocations.jsonl" before after
   before=$(cat "$reg" 2>/dev/null | sha256sum)
-  HOME="$TEST_HOME" run bash "$HOOK" <<< '{"tool_name":"Skill","tool_input":{"skill":"pr-plan"}}'
+  # El hook calcula la raíz desde su ruta: se ejecuta una copia en un árbol temporal.
+  local ws="$TEST_HOME/ws"
+  mkdir -p "$ws/.claude/hooks" "$ws/scripts"
+  cp "$HOOK" "$ws/.claude/hooks/"
+  cp scripts/skill-usage-tracker.py "$ws/scripts/"
+  HOME="$TEST_HOME" run bash "$ws/.claude/hooks/live-progress-hook.sh" <<<'{"tool_name":"Skill","tool_input":{"skill":"pr-plan"}}'
   after=$(cat "$reg" 2>/dev/null | sha256sum)
   run cat "$TEST_HOME/.savia/live.log"
   [[ "$output" == *"Skill"* ]]
