@@ -265,4 +265,7 @@ for _ in range(300):
   run ! grep -q 'el script de instalacion no lo descarga' "$REPO/docs/savia-shield.md"
   grep -q 'timeout --version' "$REPO/.claude/hooks/data-sovereignty-gate.sh"
   run ! grep -q 'la escritura sigue' "$REPO/CHANGELOG.d/shield-corte-ner.md"
+  # El rango medido vale para prosa: no se publica sin decirlo.
+  run bash -c "grep '30 000 y 60 000' '$REPO/CHANGELOG.d/20261223-guards-recorte-2.md' 2>/dev/null | grep -v prosa"
+  [ -z "$output" ] || { echo "$output"; false; }
 }
