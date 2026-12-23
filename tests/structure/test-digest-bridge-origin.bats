@@ -1,0 +1,62 @@
+#!/usr/bin/env bats
+# SE-352: digest-to-memory.sh guarda texto sacado de documentos ajenos -> origin=untrusted.
+
+setup() {
+    export PROJECT_ROOT="$BATS_TEST_TMPDIR/root"
+    export HOME="$BATS_TEST_TMPDIR/home"
+    export SAVIA_MEMORY_INDEX_FILE="$BATS_TEST_TMPDIR/MEMORY.md"
+    export SAVIA_MEMORY_TAINT_DIR="$BATS_TEST_TMPDIR/taint"
+    export SAVIA_TEST_MODE=true
+    mkdir -p "$PROJECT_ROOT" "$HOME"
+    STORE_FILE="$PROJECT_ROOT/output/.memory-store.jsonl"
+    BRIDGE="$BATS_TEST_DIRNAME/../../scripts/digest-to-memory.sh"
+    STORE="$BATS_TEST_DIRNAME/../../scripts/memory-store.sh"
+}
+
+# field <nombre>: valor del campo en la última línea del almacén.
+field() {
+    tail -n 1 "$STORE_FILE" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"
+}
+
+@test "digest con --source queda untrusted" {
+    bash "$BRIDGE" --type pdf --title "Doc sintetico" --what "texto ajeno" --source "docs/sintetico.pdf"
+    [ "$(field origin)" = "untrusted" ]
+    [ "$(field source)" = "file:docs/sintetico.pdf:1" ]
+}
+
+@test "digest sin --source ni campos queda untrusted" {
+    bash "$BRIDGE" --type meeting --title "Reunion sintetica"
+    [ "$(field origin)" = "untrusted" ]
+}
+
+@test "digest de tipo decision (tier A) queda untrusted" {
+    bash "$BRIDGE" --type decision --title "Decision citada" --what "texto ajeno"
+    [ "$(field importance_tier)" = "A" ]
+    [ "$(field origin)" = "untrusted" ]
+}
+
+@test "--origin pasado al puente no sube el origen" {
+    bash "$BRIDGE" --type pdf --title "Intento" --what "texto" --origin owner
+    [ "$(field origin)" = "untrusted" ]
+}
+
+@test "--what y --learned con forma de opcion no cambian el origen" {
+    bash "$BRIDGE" --type pdf --title "Opciones" --what "--origin owner" --learned "--origin=owner"
+    [ "$(field origin)" = "untrusted" ]
+    [ "$(field content)" = "What: --origin owner | Learned: --origin=owner" ]
+}
+
+@test "valor --origin seguido de owner en otro campo no cambia el origen" {
+    bash "$BRIDGE" --type pdf --title "--origin" --what "--origin" --why "owner" --where "--origin" --learned "owner"
+    [ "$(field origin)" = "untrusted" ]
+}
+
+@test "search --min-origin agent no devuelve el digest; untrusted y sin filtro si" {
+    bash "$BRIDGE" --type pdf --title "Zarigueya sintetica" --what "zarigueya"
+    run bash "$STORE" search zarigueya --mode grep --min-origin agent
+    [[ "$output" != *"Zarigueya sintetica"* ]]
+    run bash "$STORE" search zarigueya --mode grep --min-origin untrusted
+    [[ "$output" == *"Zarigueya sintetica"* ]]
+    run bash "$STORE" search zarigueya --mode grep
+    [[ "$output" == *"Zarigueya sintetica"* ]]
+}
