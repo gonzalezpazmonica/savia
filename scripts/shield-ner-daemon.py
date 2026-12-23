@@ -19,6 +19,9 @@ import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from savia_shield_lang import foreign_model_noise
+
 DEFAULT_PORT = 8444
 PROJECT_DIR = os.environ.get("CLAUDE_PROJECT_DIR",
     str(Path(__file__).resolve().parent.parent))
@@ -99,12 +102,14 @@ def scan_text(text, threshold=0.7):
     """
     t0 = time.time()
     results = []
+    noise = []
     errors = []
     for lang in ["es", "en"]:
         try:
             r = analyzer.analyze(text=text, language=lang,
                                   score_threshold=0.4)
-            results.extend(r)
+            for x in r:
+                (noise if foreign_model_noise(text, x, lang) else results).append(x)
         except Exception as e:
             # Solo el tipo: el mensaje puede arrastrar el texto analizado.
             print(f"  NER {lang} error: {type(e).__name__}", file=sys.stderr)
@@ -133,6 +138,11 @@ def scan_text(text, threshold=0.7):
         })
         if r.score >= threshold:
             pii_found = True
+
+    # Nombres del modelo inglés sobre español: aviso. Van fuera del solapamiento
+    # para que no tapen lo que sí bloquea.
+    entities += [{"type": r.entity_type, "text": text[r.start:r.end],
+                  "score": round(r.score, 2), "action": "WARN"} for r in noise]
 
     latency = int((time.time() - t0) * 1000)
     verdict = "PII_DETECTED" if pii_found else "UNKNOWN" if errors else "CLEAN"

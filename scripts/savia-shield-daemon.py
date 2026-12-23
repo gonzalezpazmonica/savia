@@ -8,6 +8,9 @@ import http.server, json, os, re, sys, time, base64
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from savia_shield_lang import foreign_model_noise
+
 PORT = int(os.environ.get("SAVIA_SHIELD_PORT", "8444"))
 PROJ = os.environ.get("CLAUDE_PROJECT_DIR", str(Path(__file__).resolve().parent.parent))
 CRED = [
@@ -225,14 +228,14 @@ def scan(text, th=None, file_path=""):
                     complete = False
                     continue
                 try:
-                    results += ner.analyze(text=chunk, language=la,
-                                           score_threshold=0.4)
+                    results += [(la, r) for r in ner.analyze(
+                        text=chunk, language=la, score_threshold=0.4)]
                 except Exception as e:
                     # Solo el tipo: el mensaje puede arrastrar el texto analizado.
                     print(f"  NER {la} error: {type(e).__name__}", file=sys.stderr)
                     errors.add(la)
                     complete = False
-            for r in results:
+            for la, r in results:
                 # Una entidad cortada por el borde se ve entera en el trozo vecino.
                 if off and r.end - r.start < NER_OVERLAP and (
                         r.start == 0 or (r.end == len(chunk) and not last)):
@@ -299,8 +302,10 @@ def scan(text, th=None, file_path=""):
                 words = [w for w in words if w]
                 if words and all(w in NER_ALLOW_LOWER for w in words):
                     continue
-                # Filter 2: soft types in docs — warn only
-                if is_docs and r.entity_type in NER_SOFT_TYPES:
+                # Filter 2: soft types in docs, and English-model names on
+                # Spanish text (the Spanish model covers it) — warn only
+                if (is_docs and r.entity_type in NER_SOFT_TYPES) \
+                        or foreign_model_noise(chunk, r, la):
                     hits.append({"type": r.entity_type, "text": entity_text,
                                  "score": round(r.score, 2),
                                  "action": "WARN", "layer": 1.5})
@@ -310,14 +315,13 @@ def scan(text, th=None, file_path=""):
                 hits.append({"type": r.entity_type, "text": entity_text,
                              "score": round(r.score, 2),
                              "action": action, "layer": 1.5})
-    # Deduplicate
-    seen = set()
-    dd = []
+    # Deduplicate: un aviso nunca tapa el bloqueo del mismo hallazgo.
+    seen = {}
     for h in hits:
         k = (h["text"], h["type"])
-        if k not in seen:
-            seen.add(k)
-            dd.append(h)
+        if k not in seen or (h["action"] == "BLOCK" != seen[k]["action"]):
+            seen[k] = h
+    dd = list(seen.values())
     if any(h["action"] == "BLOCK" for h in dd):
         verdict = "PII_DETECTED"
     else:
