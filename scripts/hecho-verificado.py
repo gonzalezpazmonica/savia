@@ -167,10 +167,10 @@ def aviso_estado(job, st, sha, det):
         txt += ". La verificación es de un SHA anterior"
     for ref, clase, ver in det.get("ajenas", []):
         txt += ". Falla `%s` (%s de %s), que no es independiente: no se verifica" % (linea(ref), clase, linea(ver))
-    if det.get("propone"):
-        txt += ". El trabajador propone esta comprobación: `%s`. No cuenta hasta que la apruebes" % linea(det["propone"])
-    if det.get("propone_rojo"):
-        txt += ". Esa comprobación está en rojo"
+    for ref, rojo in det.get("propone", []):
+        txt += ". El trabajador propone esta comprobación: `%s`. No cuenta hasta que la apruebes" % linea(ref)
+        if rojo:
+            txt += ". Esa comprobación está en rojo"
     if det.get("propia_falla"):
         txt += ". La comprobación propia del ejecutor falla"
     return "aviso=" + txt
@@ -216,6 +216,7 @@ def evaluar(estado, prr, job, ev, orch, repo=None, det=None):
             anom.append("resultado ambiguo ignorado")
             continue
         vistas.add(clase)
+        nombre = linea(r.get("ref") or "") or clase  # un ref en blanco no sale vacío en el aviso
         ejec, ver = r.get("ejecutor"), r.get("verificador")
         if not (isinstance(ejec, str) and ejec and isinstance(ver, str) and ver):
             anom.append("registro sin ejecutor o verificador: no cuenta")
@@ -231,8 +232,7 @@ def evaluar(estado, prr, job, ev, orch, repo=None, det=None):
         pp = r.get("propuesta_por", None if clase not in MECANICAS else ver)
         # solo si aprobarla la haría contar: nunca ci_propio ni verificada por el propio ejecutor
         if pp == ejec and ver != ejec and clase != "ci_propio" and not aprobada(r, ejec, orch):
-            det["propone"] = r.get("ref") or clase
-            det["propone_rojo"] = res == "fallida"
+            det.setdefault("propone", []).append((nombre, res == "fallida"))
         if indep and pp != ver:
             indep = aprobada(r, ejec, orch)
         if not indep:
@@ -240,11 +240,11 @@ def evaluar(estado, prr, job, ev, orch, repo=None, det=None):
                 propia_falla = det["propia_falla"] = True
             elif res == "fallida":
                 ajena_falla = ajena_falla or (clase, ver)
-                det.setdefault("ajenas", []).append((r.get("ref") or clase, clase, ver))
+                det.setdefault("ajenas", []).append((nombre, clase, ver))
             continue
         indeps.add(clase)
         (pasan if res == "superada" else fallan).append((clase, ver))
-        det.setdefault(*(("pasa", ver) if res == "superada" else ("falla", r.get("ref") or clase)))
+        det.setdefault(*(("pasa", ver) if res == "superada" else ("falla", nombre)))
     if fallan:
         c, v = fallan[0]
         return "refutado", "falla %s de %s sobre %s" % (c, v, head[:8]), vistas, indeps, anom, propia_falla
