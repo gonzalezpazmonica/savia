@@ -7,8 +7,8 @@
 #   0 → ambos daemons OK (status=running y ts <30 min).
 #   1 → alguno needs_auth / session_expired / error.
 #   2 → fichero(s) missing (tratar como needs_auth).
-#   3 → stale (ts >30 min, ausente, inválido o en el futuro, o `pid` muerto,
-#       con status=running). Un fichero que no es JSON válido es corrupto (1).
+#   3 → stale (ts >30 min, ausente, inválido o en el futuro, o `pid` ausente o
+#       muerto, con status=running). Un fichero que no es JSON válido es corrupto (1).
 # El campo es `ts` (UTC con sufijo Z; sin sufijo se lee como hora local);
 # `last_check` se acepta por compatibilidad.
 # Salida JSON estructurada en stdout y lineas human-readable en stderr.
@@ -111,10 +111,10 @@ PYEOF
     fi
   fi
 
-  # Con pid anotado, un proceso que ya no existe no cuenta como vivo (los
-  # estados sin pid, de daemons anteriores, se juzgan solo por antigüedad).
+  # running exige un pid vivo. Un estado sin pid (daemon anterior) no se puede
+  # comprobar: se trata como stale.
   dead=0
-  if [ "$pid" != "-" ] && ! kill -0 "$pid" 2>/dev/null; then dead=1; fi
+  if [ "$pid" = "-" ] || ! kill -0 "$pid" 2>/dev/null; then dead=1; fi
 
   if [ "$status" = "running" ]; then
     # Stale: proceso muerto, antiguo, o timestamp ausente/inválido (null).

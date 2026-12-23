@@ -134,8 +134,39 @@ fi
 # Step 4: register the plugin in an OpenCode config. The key differs by flavor (v1 `plugin`, v2 `plugins`) and
 # a bare name would be read as an npm package, so the entry is the linked directory.
 OC_CONFIG="${OPENCODE_DIR}/opencode.json"
+
+# merge_config: adds our entry and keeps everything else. Only our own entry is
+# removed from the other flavor's key. Unreadable config: left as is, exit 3.
+merge_config() {
+  local key="plugins" other="plugin" target tmp
+  [[ "$FLAVOR" == "v1" ]] && { key="plugin"; other="plugins"; }
+  command -v jq >/dev/null 2>&1 || die "jq not found: cannot merge into ${OC_CONFIG}; file left unchanged"
+  target="$(readlink -f "${OC_CONFIG}")" # a symlinked config stays a symlink
+  tmp="$(mktemp "${target}.XXXXXX")" || die "cannot create a temporary file next to ${target}"
+  cp -p "$target" "$tmp" # keeps the file mode
+  if ! jq -e --arg dst "$PLUGIN_DST" --arg key "$key" --arg other "$other" '
+      def ours: . == $dst or (type == "object" and .package == $dst)
+                or (type == "array" and .[0] == $dst);
+      if type != "object" then error("not an object") else . end
+      | if has($other) then
+          .[$other] |= map(select(ours | not))
+          | if .[$other] == [] then del(.[$other]) else . end
+        else . end
+      | if any(.[$key] // [] | .[]; ours) then .
+        else .[$key] = (.[$key] // [])
+             + [if $key == "plugins" then {package: $dst} else $dst end]
+        end
+    ' "$target" > "$tmp"; then
+    rm -f "$tmp"
+    die "cannot merge ${OC_CONFIG} (not plain JSON?); file left unchanged. Add ${PLUGIN_DST} to \"${key}\" by hand"
+  fi
+  mv "$tmp" "$target"
+}
+
 if [[ "$DRY_RUN" -ne 1 ]]; then
-  if [[ "$FLAVOR" == "v2" ]]; then
+  if [[ -s "${OC_CONFIG}" ]]; then
+    merge_config
+  elif [[ "$FLAVOR" == "v2" ]]; then
     cat > "${OC_CONFIG}" <<EOF
 {
   "\$schema": "https://opencode.ai/config.json",
