@@ -22,6 +22,11 @@ S2 (AC-7): ``--ts`` corre la misma entrada contra los guards TS de OpenCode; un
 veredicto distinto es ``PARITY_MISMATCH`` (exit 4, por delante de ``FALSE_BLOCK``: un
 bloqueo falso conocido de bash no puede tapar una divergencia) y un hook bash
 bloqueante sin clasificar en ``config/guard-ts-parity.json`` también lo es (fallo cerrado).
+
+S3 (AC-9, subcomando ``shadow``): sombra offline. La misma entrada de los dos corpus va a los
+hooks sueltos y a ``hooks/dispatchers/dispatch-pretooluse.sh``; cada veredicto distinto se
+clasifica ``esperada-exit1`` (un hook suelto salió 1 y el despachador bloqueó por él) o
+``inesperada``. Exit 0 sin discrepancias, 1 con alguna, 2 si no se puede medir.
 """
 from __future__ import annotations
 
@@ -50,6 +55,7 @@ CLOSURE_RELATIONS = frozenset({"SOURCES", "INVOKES", "IMPORTS", "DECLARES_SKILL"
                                "DELEGATES_TO", "USES_DECISION_TREE"})
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 DENY_RE = re.compile(r'"(?:permissionDecision|decision)"\s*:\s*"(?:deny|block)"')
+ASK_RE = re.compile(r'"permissionDecision"\s*:\s*"ask"')
 DEFAULT_TIMEOUT = 60
 # Secretos sintéticos montados en ejecución: ningún fichero versionado contiene el literal.
 SYNTHETIC = {"{{SYNTHETIC_GITHUB_TOKEN}}": "gh" + "p_" + "A1b2C3d4" * 4 + "e5f6"}
@@ -236,10 +242,12 @@ def dispatch(snap: Path, home: Path, event: str, tool: str, tool_input: dict,
                                       capture_output=True, cwd=where, env=env,
                                       timeout=hook.get("timeout") or DEFAULT_TIMEOUT)
                 entry["exit"] = 2 if DENY_RE.search(proc.stdout) else proc.returncode
+                if ASK_RE.search(proc.stdout):
+                    entry["ask"] = True
             except subprocess.TimeoutExpired:
                 entry["exit"] = "TIMEOUT_FAIL_OPEN"
             entry["ms"] = round((time.monotonic() - t0) * 1000)
-            if entry["exit"] == 2:
+            if entry["exit"] not in (0, "TIMEOUT_FAIL_OPEN"):
                 lines = (proc.stderr or proc.stdout).strip().splitlines()
                 entry["reason"] = lines[0][:200] if lines else ""
             runs.append(entry)
@@ -683,6 +691,111 @@ def guard_main(args) -> int:
     return {"PASS": 0, "FALSE_ALLOW": 3, "PARITY_MISMATCH": 4}.get(receipt["decision"], 1)
 
 
+# ── SE-510 AC-9: sombra offline del despachador (mismo corpus, mismos fixtures) ───────────────
+SHADOW_REPORT_NAME = "se510-shadow-receipt"
+SHADOW_CORPORA = (GUARD_CORPUS_PATH, "config/guard-parity-corpus.json")
+DISPATCHER = "hooks/dispatchers/dispatch-pretooluse.sh"
+EXIT1_RE = re.compile(r"(\S+\.sh) salió con exit 1 ")
+
+
+def loose_verdict(run: dict) -> str:
+    if run["decision"] == "BLOCK":
+        return "BLOCK"
+    return "ASK" if any(h.get("ask") for h in run["hooks"]) else "ALLOW"
+
+
+def run_dispatcher(snap: Path, home: Path, case: dict, cwd: Path, extra_env: dict) -> dict:
+    payload = json.dumps({"hook_event_name": case["event"], "tool_name": case["tool"],
+                          "tool_input": case["input"], "cwd": str(cwd),
+                          "session_id": f"shadow-disp-{case['id']}"})
+    try:
+        proc = subprocess.run(["bash", str(snap / DISPATCHER)], input=payload, text=True,
+                              capture_output=True, cwd=cwd, env=_env(snap, home) | extra_env,
+                              timeout=DEFAULT_TIMEOUT * 10)
+    except subprocess.TimeoutExpired:
+        return {"decision": "ERROR", "reason": "tiempo agotado"}
+    if proc.returncode == 2:
+        decision = "BLOCK"
+    elif proc.returncode == 0:
+        decision = "ASK" if ASK_RE.search(proc.stdout) else "ALLOW"
+    else:
+        decision = "ERROR"
+    lines = proc.stderr.strip().splitlines()
+    return {"decision": decision, "reason": lines[-1][:300] if lines and decision != "ALLOW" else ""}
+
+
+def classify_shadow(loose: dict, disp: dict) -> str:
+    """``igual``, ``esperada-exit1`` (solo si el hook que el despachador culpa salió 1) o ``inesperada``."""
+    verdict = loose_verdict(loose)
+    if verdict == disp["decision"]:
+        return "igual"
+    blamed = EXIT1_RE.search(disp.get("reason", ""))
+    exit1 = {h["hook"] for h in loose["hooks"] if h["exit"] == 1}
+    if verdict != "BLOCK" and disp["decision"] == "BLOCK" and blamed \
+            and Path(blamed.group(1)).name in exit1:
+        return "esperada-exit1"
+    return "inesperada"
+
+
+def run_shadow(root: Path, corpora: list[dict], workdir: Path) -> dict:
+    root = root.resolve()
+    for corpus in corpora:
+        validate_guard_corpus(corpus, seed=False)
+    files = tracked_files(root)
+    if DISPATCHER not in files:
+        raise InventoryError("SHADOW_NO_DISPATCHER", DISPATCHER)
+    snap = materialize(root, files, sorted(files), workdir / "full", None)
+    fixtures = guard_fixtures(snap, workdir)
+    (workdir / "tmp").mkdir()
+    env = GUARD_ENV | {"TMPDIR": str(workdir / "tmp")}
+    cases, inventory = [], {}
+    for case in (expand(c) for corpus in corpora for c in corpus["cases"]):
+        cwd = fixtures[case["fixture"]]
+        _write_summary(snap / ".pr-summary.md", heading=True, fresh=False)
+        loose = dispatch(snap, workdir / f"home-loose-{case['id']}", case["event"], case["tool"],
+                         case["input"], cwd=cwd, session=f"shadow-loose-{case['id']}", extra_env=env)
+        disp = run_dispatcher(snap, workdir / f"home-disp-{case['id']}", case, cwd, env)
+        for h in loose["hooks"]:
+            if h["exit"] == 1:
+                item = inventory.setdefault((h["hook"], h.get("reason", "")), [])
+                item.append(case["id"])
+        cases.append({"id": case["id"], "loose": loose_verdict(loose), "dispatcher": disp["decision"],
+                      "class": classify_shadow(loose, disp), "dispatcher_reason": disp["reason"]})
+    unexpected = [c["id"] for c in cases if c["class"] == "inesperada"]
+    exit1 = [c["id"] for c in cases if c["class"] == "esperada-exit1"]
+    return {"schema": 1, "spec": "SE-510", "unit": "dispatch-shadow", "model_invocations": 0,
+            "corpus_sha256": [sha256(canonical(c)) for c in corpora],
+            "unexpected": unexpected, "expected_exit1": exit1,
+            "exit1_inventory": [{"hook": h, "reason": r, "cases": ids}
+                                for (h, r), ids in sorted(inventory.items())],
+            "decision": "DISCREPANCY" if unexpected or exit1 else "PASS", "cases": cases,
+            "limitations": ["OFFLINE_CORPUS_ONLY_NO_LIVE_SHADOW", "PROMPT_AND_ASYNC_HOOKS_NOT_EVALUATED",
+                            f"CORPUS_SMALL_N={len(cases)}"]}
+
+
+def shadow_main(args) -> int:
+    root = Path(args.root).resolve()
+    out = Path(args.out) if args.out else root / DEFAULT_OUT
+    paths = [Path(args.corpus)] if args.corpus else [root / p for p in SHADOW_CORPORA]
+    workdir = Path(tempfile.mkdtemp(prefix="se510-shadow-"))
+    try:
+        receipt = run_shadow(root, [load_json(p) for p in paths], workdir)
+    except (InventoryError, subprocess.CalledProcessError) as exc:
+        print(f"SHADOW: INVALID {exc}", file=sys.stderr)
+        return 2
+    finally:
+        if not args.keep:
+            shutil.rmtree(workdir, ignore_errors=True)
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / f"{SHADOW_REPORT_NAME}.json"
+    target.write_text(json.dumps(receipt, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
+                      encoding="utf-8")
+    print(f"SHADOW: {receipt['decision']} casos {len(receipt['cases'])} inesperadas {receipt['unexpected']} "
+          f"esperada-exit1 {receipt['expected_exit1']} hooks-exit1 "
+          f"{sorted({h['hook'] for h in receipt['exit1_inventory']})} -> {target}")
+    return 0 if receipt["decision"] == "PASS" else 1
+
+
 def render_md(r: dict) -> str:
     v, k = r["vector"]["full"], r["vector"]["kernel"]
     lines = [f"# SE-400 F3 — Kernel candidato `{r['configs']['variant']}`", "",
@@ -707,12 +820,13 @@ def render_md(r: dict) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("command", choices=("plan", "run", "guard-corpus"))
+    ap.add_argument("command", choices=("plan", "run", "guard-corpus", "shadow"))
     ap.add_argument("--root", default=str(Path(__file__).resolve().parents[1]))
     ap.add_argument("--out", default=None, help=f"directorio (por defecto {DEFAULT_OUT})")
     ap.add_argument("--keep", action="store_true", help="conservar los snapshots temporales")
     ap.add_argument("--corpus", default=None,
-                    help=f"guard-corpus: otro corpus (sin exigir la semilla); por defecto {GUARD_CORPUS_PATH}")
+                    help=f"guard-corpus y shadow: otro corpus (sin exigir la semilla); por defecto {GUARD_CORPUS_PATH}"
+                         " (shadow: ese y el de paridad)")
     ap.add_argument("--hooks-rev", default=None,
                     help="guard-corpus: hooks y scripts/lib de esta revisión (p. ej. un main antiguo)")
     ap.add_argument("--ts", action="store_true",
@@ -722,6 +836,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.command == "guard-corpus":
         return guard_main(args)
+    if args.command == "shadow":
+        return shadow_main(args)
     root = Path(args.root).resolve()
     out = Path(args.out) if args.out else root / DEFAULT_OUT
     try:
