@@ -131,6 +131,40 @@ assert_sovereignty_result() {
 # sin leer: una tubería a grep -q muere por SIGPIPE siempre, no solo casi siempre como con 70 KB.
 @test "data sovereignty bloquea credencial en medio de 1 MB multilínea" { assert_sovereignty_result 1048576 middle many 2; }
 
+# Doble lento de Ollama en un puerto libre: $1 segundos por tramo. Deja la dirección en MODEL_URL.
+start_slow_model() {
+  printf '%s\n' \
+    'import http.server, json, sys, time' \
+    'delay = float(sys.argv[2])' \
+    'class H(http.server.BaseHTTPRequestHandler):' \
+    '    def reply(self, obj):' \
+    '        body = json.dumps(obj).encode()' \
+    '        self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()' \
+    '        self.wfile.write(body)' \
+    '    def do_GET(self): self.reply({})' \
+    '    def do_POST(self):' \
+    '        self.rfile.read(int(self.headers.get("Content-Length", 0))); time.sleep(delay)' \
+    '        verdict = {"label": "public", "confidence": 0.9}' \
+    '        self.reply({"response": json.dumps(verdict), "prompt_eval_count": 100})' \
+    '    def log_message(self, *a): pass' \
+    's = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)' \
+    'open(sys.argv[1], "w").write(str(s.server_port))' \
+    's.serve_forever()' > "$TMP/model.py"
+  python3 -I "$TMP/model.py" "$TMP/model-port" "$1" 3>&- &
+  DAEMON_PID=$!
+  for _ in $(seq 50); do [ -s "$TMP/model-port" ] && break; sleep 0.1; done
+  [ -s "$TMP/model-port" ]
+  MODEL_URL="http://127.0.0.1:$(cat "$TMP/model-port")"
+  curl -sf "$MODEL_URL/api/tags" >/dev/null
+}
+
+@test "data sovereignty no consulta un modelo local del entorno" {
+  # Un modelo más lento que el plazo del control: el resultado de la suite no puede depender de él.
+  start_slow_model 20
+  export OLLAMA_URL="$MODEL_URL"
+  assert_sovereignty_result 1024 none one 0
+}
+
 @test "data sovereignty no consulta un daemon Shield del entorno" {
   # Daemon local que bloquea todo: el veredicto de la suite no puede depender de él.
   printf '%s\n' \
