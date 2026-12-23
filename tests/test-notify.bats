@@ -79,3 +79,44 @@ notify() { run env PATH="$BIN" "$BASH_BIN" "$SCRIPT" "$@" </dev/null; }
   [[ "$base" == *"on run argv"* ]]
   [ "$(sed '1,/^--$/d' "$SENT")" = "$msg"$'\n'"$title" ]
 }
+
+@test "mensaje empty (boundary): error de uso y no envía nada" {
+  stub notify-send 0
+  for args in "solo-titulo" "--message=" ""; do
+    notify ${args:+"$args"}
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"Usage:"* ]]
+    [ ! -e "$SENT" ]
+  done
+  notify Titulo ""
+  [ "$status" -eq 1 ]
+  [ ! -e "$SENT" ]
+}
+
+@test "--channel empty o nonexistent: error, lo dice y no envía nada" {
+  stub notify-send 0
+  notify --channel "" --message prueba
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"non-empty"* ]]
+  [ ! -e "$SENT" ]
+  notify --channel telegrama --message prueba
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"unknown channel type 'telegrama'"* ]]
+  [ ! -e "$SENT" ]
+}
+
+@test "opción final sin argumento (no arg): error y no envía nada" {
+  stub notify-send 0
+  for opt in --channel --urgency --message; do
+    notify Titulo hola "$opt"
+    [ "$status" -ne 0 ]
+    [ ! -e "$SENT" ]
+  done
+}
+
+@test "texto que empieza por guion (boundary): notify-send lo recibe como texto, no como opción" {
+  stub notify-send 0
+  notify -t --message "-x pendiente"
+  [ "$status" -eq 0 ]
+  [ "$(sed '1,/^--$/d' "$SENT")" = "-t"$'\n'"-x pendiente" ]
+}
