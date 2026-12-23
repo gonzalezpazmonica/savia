@@ -3,19 +3,22 @@
 Pulse lee el registro de decisiones del guard y publica una petición
 `PENDIENTE_MANANA`. Stdlib pura; cada comportamiento tiene su caso negativo.
 """
+import contextlib
 import datetime as dt
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from test_pulse import Base, leer, ts  # noqa: E402
 
-from pulse import backup, efectos, events, status, store  # noqa: E402
+from pulse import backup, cli, efectos, events, status, store  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 GUARD = os.path.join(REPO, ".claude", "hooks", "lib", "mcp_effect_guard.py")
@@ -247,6 +250,154 @@ class Ordenes(ConRegistro):
         self.env["PULSE_EFECTOS_REGISTRO"] = efectos.rutas({}, raiz)[0]
         self.publica_efectos()
         self.assertIn(MERGE_TXT, self.pendientes()[0]["que"])
+
+
+class Respaldo(ConRegistro):
+    """`deliver` sin Soul y con un notificador falso: nunca toca el del sistema."""
+
+    def setUp(self):
+        super().setUp()
+        falso = os.path.join(self._tmp.name, "bin")
+        os.makedirs(falso)
+        self.notificadas = os.path.join(self._tmp.name, "notificadas")
+        with open(os.path.join(falso, "notify-send"), "w") as fh:
+            fh.write('#!/bin/sh\nprintf "%%s\\n" "$3" >> "%s"\n' % self.notificadas)
+        os.chmod(os.path.join(falso, "notify-send"), 0o700)
+        self.env["PATH"] = falso + os.pathsep + self.env["PATH"]
+
+    def avisadas(self):
+        return leer(self.notificadas).splitlines() if os.path.exists(self.notificadas) else []
+
+
+class NadaImpideLaEntrega(Respaldo):
+    def test_un_ts_imposible_no_tumba_latido_ni_deliver(self):
+        self.publica(self.peticion("otra"))
+        self.registra(self.linea(ts="9999-12-31T23:59:59Z"))
+        r = self.cli("latido", "--pasada", "1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self.cli("deliver")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(len(self.avisadas()), 1, r.stdout)
+        self.assertIn("otra", self.avisadas()[0])
+        self.assertIn("No he podido leer", self.cli("inbox").stdout)
+
+    def test_worktrees_ilegibles_se_dicen_y_la_copia_principal_se_lee(self):
+        base = os.path.join(self._tmp.name, "repo")
+        metas = os.path.join(base, ".git", "worktrees")
+        os.makedirs(metas)
+        os.makedirs(os.path.join(base, "output", "mcp-effect-guard"))
+        self.registro = os.path.join(base, efectos.REGISTRO)
+        self.registra(self.linea())
+        os.chmod(metas, 0)
+        self.addCleanup(os.chmod, metas, 0o700)
+        efectos.publicar(self.root, env={}, base=base)
+        [p] = self.pendientes()
+        self.assertIn(MERGE_TXT, p["que"])
+        self.assertIn("No he podido leer 1 fichero", p["que"])
+
+    def test_un_fallo_inesperado_al_publicar_no_impide_la_entrega(self):
+        self.publica(self.peticion("otra"))
+        salida, errores = io.StringIO(), io.StringIO()
+        with mock.patch.object(efectos, "publicar", side_effect=RuntimeError("roto")), \
+                mock.patch.object(backup.shutil, "which", return_value=None), \
+                contextlib.redirect_stdout(salida), contextlib.redirect_stderr(errores):
+            rc = cli.main(["deliver"])
+        self.assertEqual(rc, 0)
+        self.assertEqual([e["ref"] for e in self.ledger()], ["otra"])
+        self.assertIn("no pude publicar los bloqueos", errores.getvalue())
+
+
+class SinSoul(Respaldo):
+    def test_el_aviso_de_la_manana_no_notifica_al_momento_ni_se_repite(self):
+        for n, extra in enumerate(({}, {"class": "write"}, {"class": "unknown"})):
+            self.registra(self.linea(delta_s=-60 + n, **extra))
+            r = self.cli("deliver")
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.avisadas(), [])
+        inbox = self.cli("inbox").stdout
+        self.assertIn(MERGE_TXT, inbox)
+        self.assertIn("1 herramienta sin clasificar", inbox)
+
+    def test_negativo_las_demas_peticiones_siguen_notificando(self):
+        self.registra(self.linea())
+        self.publica_efectos()
+        [p] = self.pendientes()
+        self.publica(p, self.peticion("otra"))
+        self.cli("deliver")
+        self.assertEqual(len(self.avisadas()), 1)
+        self.assertIn("otra", self.avisadas()[0])
+
+
+class FechasYAcuses(ConRegistro):
+    def acusa(self):
+        for p in self.pendientes():
+            with open(os.path.join(self.root, backup.ACUSES), "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"schema_version": "1", "id": p["id"], "canal": "movil", "at": ts()}) + "\n")
+            os.chmod(os.path.join(self.root, backup.ACUSES), 0o600)
+
+    def test_una_fecha_futura_no_silencia_los_bloqueos_posteriores(self):
+        self.registra(self.linea(ts="2099-01-01T00:00:00Z"))
+        self.publica_efectos()
+        self.acusa()
+        self.registra(self.linea())
+        self.publica_efectos()
+        [p] = self.pendientes()
+        self.assertIn(MERGE_TXT, p["que"])
+
+    def test_limite_un_reloj_algo_adelantado_cuenta(self):
+        self.registra(self.linea(delta_s=30))
+        self.publica_efectos()
+        [p] = self.pendientes()
+        self.assertIn(MERGE_TXT, p["que"])
+        self.assertNotIn("No he podido leer", p["que"])
+
+    def test_un_bloqueo_anterior_a_lo_acusado_tambien_se_avisa(self):
+        tarde = os.path.join(self._tmp.name, "otro.jsonl")
+        os.mkfifo(tarde)
+        self.env["PULSE_EFECTOS_REGISTRO"] = self.registro + os.pathsep + tarde
+        self.registra(self.linea(delta_s=-60))
+        self.publica_efectos()
+        self.acusa()
+        os.unlink(tarde)
+        self.registro = tarde
+        self.registra(self.linea(delta_s=-61, tool="WebFetch", kind="outside", host="web.ejemplo.test",
+                                 **{"class": "webfetch"}))
+        self.publica_efectos()
+        [p] = self.pendientes()
+        self.assertIn("web.ejemplo.test", p["que"])
+        self.assertNotIn("merge", p["que"])
+
+    def test_una_linea_identica_nueva_se_avisa_una_vez(self):
+        igual = self.linea()
+        self.registra(igual)
+        self.publica_efectos()
+        self.acusa()
+        self.registra(igual)
+        self.publica_efectos()
+        [p] = self.pendientes()
+        self.assertIn(MERGE_TXT, p["que"])
+        self.acusa()
+        self.assertIsNone(self.publica_efectos())
+        self.assertEqual(self.pendientes(), [])
+
+    def test_negativo_memoria_de_entregados_rota_repite_en_vez_de_callar(self):
+        self.registra(self.linea())
+        self.publica_efectos()
+        self.acusa()
+        self.write("efectos.json", "{roto")
+        self.publica_efectos()
+        self.assertEqual(len(self.pendientes()), 0)  # mismo id: el acuse de Soul sigue valiendo
+        self.registra(self.linea(delta_s=-30))
+        self.publica_efectos()
+        [p] = self.pendientes()
+        self.assertIn("se bloquearon 2 merges", p["que"])
+
+    def test_solo_lineas_ilegibles_no_afirma_que_hubo_un_bloqueo(self):
+        self.registra("{roto")
+        self.publica_efectos()
+        [p] = self.pendientes()
+        self.assertNotIn("Pasó", p["por_que_ahora"])
+        self.assertNotIn("Lo bloqueado", p["si_no_contestas"])
 
 
 if __name__ == "__main__":
