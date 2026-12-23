@@ -62,6 +62,14 @@ commit_in() { (cd "$1" && git add -A && git commit -qm "$2"); }
   grep -qF '.sync-queue.jsonl' "$REPO_ROOT/docs/rules/domain/savia-hub-offline.md"
 }
 
+@test "docs: comando y skill no prometen el aborto del rebase cuando el aborto falla" {
+  local f
+  for f in .claude/commands/savia-hub.md .claude/skills/savia-hub-sync/SKILL.md; do
+    # las dos menciones de cada fichero (subcomando/flujo y conflictos) deben decir qué pasa si falla
+    [ "$(grep -c 'a medias' "$REPO_ROOT/$f")" -ge 2 ] || { echo "$f: promete abortar siempre"; return 1; }
+  done
+}
+
 @test "init local: estructura, commit inicial en main y árbol limpio en ruta con espacios" {
   run bash "$INIT"
   [ "$status" -eq 0 ]
