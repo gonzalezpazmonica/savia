@@ -146,7 +146,10 @@ def cmd_approve():
         fail(f"--valid-until needs an ISO date, got '{until}'", 2)
     if a.origin:
         t.origin = a.origin
-    seal.approve(t, approved_by=a.by or getpass.getuser(), valid_until=until)
+    try:
+        seal.approve(t, approved_by=a.by or getpass.getuser(), valid_until=until)
+    except (OSError, ValueError) as exc:
+        fail(f"no se pudo sellar {t.id}: {exc}")
     held = False
     if t.schedule.kind == "once" and t.last_status == RUN_BLOCKED:
         # Solo se rearma si consta que nunca paso de bloqueada; ante historial incompleto, no.
