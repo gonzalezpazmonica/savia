@@ -97,27 +97,30 @@ adónde va después lo que ya se leyó. Medido sobre `main` (0dd2ea30b):
 - **D2**: lista inicial de salidas (propuesta: la de S2).
 - **D3**: ¿la marca caduca antes que la sesión (por ejemplo, tras una compactación)? (propuesta: no).
 
+## Decisión de la operadora, 2026-12-23: empezar observando
+
+La regla arranca en modo observación durante una semana: no bloquea nada nuevo y anota cuándo habría bloqueado.
+Variable `SAVIA_DOME_RELAY` (`observar` por defecto, `bloquear`); un valor desconocido observa. Los AC2 a AC9 que
+hablan de «ask», «deny» o protección de marcas se cumplen en modo `bloquear`. Detalle en
+`docs/rules/domain/relay-sinks.md`.
+
 ## Evidencia por criterio
 
-Estado a 2026-12-23. S1 está en `main` (#1611). S2 a S4 están implementados y probados como un parche **sin aplicar**
-(toca `.claude/hooks/lib/dome_guard.py`); la spec no pasa a IMPLEMENTED. Los tests que se citan para S2 a S4 llegan
-con el parche.
+Estado a 2026-12-23. S1 está en `main` (#1611). De S2 a S4, la rama `agent/feat-20261223-se462` trae el gemelo de
+savia-gates, el resumen del registro y sus tests; el núcleo Python, el hook, `settings.json`, la suite de paridad y
+la CI van en el parche `se462-observar.patch`, **sin aplicar**. La spec no pasa a IMPLEMENTED.
 
-| AC | Dónde se comprueba | En `main` |
+| AC | Dónde se comprueba | En la rama sin el parche |
 |---|---|---|
-| AC1 | `tests/hooks/test-dome-read-marks.bats` | Sí |
-| AC2 | `tests/hooks/test-dome-relay.bats` (salidas del repositorio público y negativo sin marca) | No |
-| AC3 | `test-dome-relay.bats` (cúpula inferior; misma cúpula, como hoy) | No |
-| AC4 | `test-dome-relay.bats` (órdenes de red) | No |
-| AC5 | `test-dome-relay.bats` (cada caso compara decisión y motivo de los dos bindings) | No |
-| AC6 | `test-dome-read-marks.bats` (la marca) y `test-dome-relay.bats` (la regla no ve la de otra sesión) | Solo la marca |
-| AC7 | `test-dome-relay.bats` (borrar, mover, escribir; fichero en lugar del directorio; marca corrupta) | No |
-| AC8 | `test-dome-read-marks.bats` (lectura) y `test-dome-relay.bats` (salida) | Solo lectura |
-| AC9 | `test-dome-read-marks.bats` (marca) y `test-dome-relay.bats` (variable y rama `agent/*`) | Solo marca |
+| AC1 | `tests/hooks/test-dome-read-marks.bats` | Sí (ya en `main`) |
+| AC2 a AC4 | `tests/hooks/test-dome-relay.bats` (modo `bloquear`) | No; en savia-gates, `dome-relay.test.ts` |
+| AC5 | `test-dome-relay.bats` (decisión y motivo en bloqueo; línea del registro en observación) | No |
+| AC6 | `test-dome-relay.bats` (dos sesiones) y `test-dome-read-marks.bats` | Solo la marca |
+| AC7 | `test-dome-relay.bats` (borrar, mover, escribir; fichero en lugar del directorio; marca corrupta) | Solo savia-gates |
+| AC8 | `test-dome-relay.bats` (salida) y `test-dome-read-marks.bats` (lectura) | Solo lectura |
+| AC9 | `test-dome-relay.bats` (variable y rama `agent/*`) | Solo marca |
 
-El parche incluye además el matcher de `dome-guard.sh` con `WebFetch`, `WebSearch` y todas las herramientas MCP, y la
-suite `test-dome-relay.bats` en la CI; ninguna de las dos cosas está en `main`. D1 a D3 siguen con la propuesta de
-partida (D1, denegar N3+ hacia N1, no está implementada: se pregunta).
+D1 a D3 siguen con la propuesta de partida (D1, denegar N3+ hacia N1, no está implementada: se pregunta).
 
 ## OpenCode Implementation Plan
 
