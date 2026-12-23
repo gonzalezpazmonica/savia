@@ -10,12 +10,12 @@ phase: A
 risk: L2
 human_surface: false
 related_specs: [SE-457, SE-461, SE-477, SE-495, SE-531, SE-557]
-origin: "Decisión de la operadora por pregunta interactiva el 2026-12-19: excepción a la congelación del 2026-11-25, primero la spec y después la implementación por fases. Solo spec, sin implementar."
+origin: "Decisión de la operadora el 2026-12-19: excepción a la congelación del 2026-11-25, primero la spec y después la implementación por fases. Solo spec, sin implementar."
 timeline:
   - from: "2026-12-19"
     learned: "2026-12-19"
     value: "PROPOSED"
-    source: "operadora, decisión por pregunta interactiva, 2026-12-19"
+    source: "operadora, decisión del 2026-12-19"
 ---
 
 # SE-574 — Metaorquestación de CLI externos
