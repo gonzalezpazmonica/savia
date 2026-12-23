@@ -61,10 +61,13 @@ describe('SE-489 M6 — señales de los candidatos', () => {
     expect(chooseByCandidates(q, dispersed)).toEqual({ route: 'M0', motive: 'dispersed-no-budget' });
   });
   it('disperso con presupuesto declarado y suficiente: M4', () => {
-    expect(chooseByCandidates({ ...q, ...declared }, dispersed)).toEqual({ route: 'M4', motive: 'low-confidence-dispersed' });
+    expect(chooseByCandidates({ ...q, ...declared }, dispersed, { m4Routing: true })).toEqual({ route: 'M4', motive: 'low-confidence-dispersed' });
+  });
+  it('informe de M4: por defecto no se enruta a M4 aunque haya presupuesto', () => {
+    expect(chooseByCandidates({ ...q, ...declared }, dispersed)).toEqual({ route: 'M0', motive: 'dispersed-m4-withheld' });
   });
   it.each([{ maxModelCalls: 1 }, { maxInputTokens: 0 }])('presupuesto declarado sin margen para el modelo (%o): no M4', (b) => {
-    expect(chooseByCandidates({ ...q, ...declared, budget: { ...DEFAULT_BUDGET, ...b } }, dispersed).route).toBe('M0');
+    expect(chooseByCandidates({ ...q, ...declared, budget: { ...DEFAULT_BUDGET, ...b } }, dispersed, { m4Routing: true }).route).toBe('M0');
   });
 });
 
@@ -99,10 +102,18 @@ describe('SE-489 M6 — delegación', () => {
   });
 
   it('AC-7: M4 solo corre con presupuesto declarado', async () => {
-    await getRoute('M6').run(request('conservación de registros'), ctxFor(dispersed, [], []));
+    const router = createM6Router({ id: 'M6m4', m4Routing: true });
+    await router.run(request('conservación de registros'), ctxFor(dispersed, [], []));
     expect(ran).toEqual([]);
-    await getRoute('M6').run(request('conservación de registros', declared), ctxFor(dispersed, [], []));
+    await router.run(request('conservación de registros', declared), ctxFor(dispersed, [], []));
     expect(ran).toEqual(['M4']);
+  });
+
+  it('la ruta M6 registrada no corre M4 ni con presupuesto declarado', async () => {
+    const steps: string[] = [];
+    await getRoute('M6').run(request('conservación de registros', declared), ctxFor(dispersed, [], steps));
+    expect(ran).toEqual([]);
+    expect(steps).toContain('m6:route M0 dispersed-m4-withheld');
   });
 });
 
