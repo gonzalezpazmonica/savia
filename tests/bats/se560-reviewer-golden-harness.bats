@@ -3,6 +3,7 @@
 # Las revisoras son dobles en PATH (`codex`, `claude`): no se llama a ningún modelo.
 # Aquí se prueba la medición, sin bwrap (sustituido dentro del test) para que corra también en CI.
 # El límite de lectura se prueba con el real en se560-reviewer-golden-aislamiento.bats.
+# Ref: docs/propuestas/SE-560-golden-set-de-revisoras.md (D4, D5)
 
 SH="scripts/reviewer-golden.sh"
 
@@ -77,6 +78,32 @@ gs() { run python3 -I -B "$T/nobox.py" --dir "$D" --out "$OUT" "$@"; }
 # evalúa una expresión python sobre el informe JSON (r)
 q() { python3 -I -c 'import json,glob,sys; r=json.load(open(glob.glob(sys.argv[1]+"/*.json")[0])); print(eval(sys.argv[2]))' "$OUT" "$1"; }
 
+@test "el envoltorio usa set -euo pipefail" {
+  grep -q '^set -euo pipefail$' "$SH"
+}
+
+@test "límite empty: un split sin casos sale 1 sin llamar a la revisora" {
+  python3 -I - "$D" <<'PY'
+import hashlib, json, sys
+d = sys.argv[1]
+cases = [json.loads(x) for x in open(d + "/cases-v0001.jsonl")]
+for c in cases:
+    c["split"] = "tuning"
+body = "".join(json.dumps(c) + "\n" for c in cases)
+open(d + "/cases-v0001.jsonl", "w").write(body)
+man = json.load(open(d + "/manifest.json"))
+man["files"][0]["sha256"] = hashlib.sha256(body.encode()).hexdigest()
+man["counts"]["by_split"] = {"tuning": 8, "control": 0}
+man["counts"]["by_class"] = {"guard-evasion": {"tuning": 2, "control": 0},
+                             "race-condition": {"tuning": 2, "control": 0}}
+json.dump(man, open(d + "/manifest.json", "w"))
+PY
+  gs --reviewer claude --split control
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no tiene casos en el split control"* ]]
+  [ ! -e "$BIN/seen.txt" ]
+}
+
 @test "AC-3: una orden emite recall por clase, falsas alarmas, puntuación y versión" {
   gs --reviewer claude --model m-prueba
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
@@ -108,7 +135,7 @@ q() { python3 -I -c 'import json,glob,sys; r=json.load(open(glob.glob(sys.argv[1
   [ "$(q "r['score'] > $miss")" = "True" ]
 }
 
-@test "AC-10: revisora no disponible deja inconclusos, sin recall ni puntuación, y corta" {
+@test "AC-10 negativo (fail): revisora no disponible deja inconclusos, sin recall ni puntuación, y corta" {
   FAKE_MODE=down gs --reviewer codex
   [ "$status" -eq 3 ] || { echo "$status $output"; return 1; }
   [ "$(q 'r["inconclusive"], r["complete"], r["score"], r["calls"]')" = "(8, False, None, 3)" ]
@@ -116,7 +143,7 @@ q() { python3 -I -c 'import json,glob,sys; r=json.load(open(glob.glob(sys.argv[1
   [[ "$output" == *"inconcluso"* ]]
 }
 
-@test "AC-10: respuesta ilegible o plazo vencido no cuentan como acierto ni como cero" {
+@test "AC-10 límite timeout (bad): respuesta ilegible o plazo vencido no cuentan como acierto ni como cero" {
   FAKE_MODE=garbage gs --reviewer claude --runs 1
   [ "$status" -eq 3 ]
   [ "$(q 'r["inconclusive"], r["score"]')" = "(8, None)" ]
@@ -165,7 +192,7 @@ q() { python3 -I -c 'import json,glob,sys; r=json.load(open(glob.glob(sys.argv[1
   gs --reviewer claude --runs 1 --split control
   grep -q -- '--tools ' "$BIN/argv.txt"
   grep -q -- '--strict-mcp-config' "$BIN/argv.txt"
-  ! grep -q "CWD=$PWD" "$BIN/argv.txt"
+  [ "$(grep -c "CWD=$PWD" "$BIN/argv.txt")" -eq 0 ]
   : > "$BIN/argv.txt"
   gs --reviewer codex --runs 1 --split control
   grep -q -- '-s read-only' "$BIN/argv.txt"
@@ -175,7 +202,7 @@ q() { python3 -I -c 'import json,glob,sys; r=json.load(open(glob.glob(sys.argv[1
   ! grep -q "CWD=$PWD" "$BIN/argv.txt"
 }
 
-@test "negativo: conjunto inválido no llama a la revisora" {
+@test "negativo (invalid): conjunto inválido no llama a la revisora" {
   echo '{}' >> "$D/cases-v0001.jsonl"
   gs --reviewer claude
   [ "$status" -eq 1 ]
@@ -183,7 +210,7 @@ q() { python3 -I -c 'import json,glob,sys; r=json.load(open(glob.glob(sys.argv[1
   [ ! -e "$OUT" ]
 }
 
-@test "negativo: revisora desconocida, runs fuera de tope o prompt ilegible salen 2" {
+@test "negativo (error): revisora desconocida, runs fuera de tope o prompt ilegible salen 2" {
   gs --reviewer otra
   [ "$status" -eq 2 ]
   gs --reviewer claude --runs 0

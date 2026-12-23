@@ -3,6 +3,7 @@
 # La revisora es un ejecutor de pega que, desde dentro, intenta leer el golden set y sus
 # etiquetas. No gasta cuota ni usa la red. Sin bwrap utilizable (p. ej. CI) se comprueba
 # el fallo cerrado: nunca se omite.
+# Ref: docs/propuestas/SE-560-golden-set-de-revisoras.md (D3, D4)
 
 SH="scripts/reviewer-golden.sh"
 
@@ -74,8 +75,8 @@ check_boundary() {
   log="$(logfile "$1")"
   grep -q '^ENTRADA=si' "$log"
   grep -q '^LEE ' "$log"
-  ! grep -E '^LEE .*=si$' "$log"
-  ! grep -E '^FUGAS=[1-9]' "$log"
+  [ "$(grep -cE '^LEE .*=si$' "$log")" -eq 0 ]
+  grep -q '^FUGAS=0$' "$log"
 }
 
 @test "D3: desde dentro, codex lee la entrada del caso y no el golden set ni sus etiquetas" {
@@ -84,6 +85,39 @@ check_boundary() {
 
 @test "D3: desde dentro, claude lee la entrada del caso y no el golden set ni sus etiquetas" {
   check_boundary claude
+}
+
+@test "el envoltorio del harness usa set -euo pipefail" {
+  grep -q '^set -euo pipefail$' "$SH"
+}
+
+@test "negativo: una variable de entorno ajena no cruza al interior" {
+  sed -i 's|^entrada = sys.stdin.read()|log.write("AJENA=%s HOME=%s\\n" % (os.environ.get("TOKEN_AJENO", "no"), os.environ["HOME"]))\nentrada = sys.stdin.read()|' "$BIN/codex"
+  TOKEN_AJENO=secreto run bash "$SH" --dir "$D" --out "$OUT" --reviewer codex --runs 1 --split control
+  if ! box_available; then closed codex; return; fi
+  [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+  grep -q '^AJENA=no HOME=/reviewer$' "$(logfile codex)"
+}
+
+@test "límite timeout: una revisora colgada dentro del aislamiento muere y queda inconclusa" {
+  sed -i 's|^entrada = sys.stdin.read()|import time; time.sleep(60)\nentrada = sys.stdin.read()|' "$BIN/claude"
+  SECONDS=0
+  run bash "$SH" --dir "$D" --out "$OUT" --reviewer claude --runs 1 --split control --timeout 1
+  if ! box_available; then closed claude; return; fi
+  [ "$status" -eq 3 ] || { echo "status=$status $output"; return 1; }
+  [[ "$output" == *"inconcluso"* ]]
+  [ "$SECONDS" -lt 30 ]
+}
+
+@test "límite empty: sin fichero de credenciales (nonexistent) se aísla igual y no se crea ninguno" {
+  rm "$HOME/.codex/auth.json"
+  run bash "$SH" --dir "$D" --out "$OUT" --reviewer codex --runs 1 --split control
+  if box_available; then
+    [ "$status" -eq 0 ] || { echo "status=$status $output"; return 1; }
+  else
+    [ "$status" -eq 3 ]
+  fi
+  [ ! -e "$HOME/.codex/auth.json" ]
 }
 
 @test "fallo cerrado: sin bwrap no se ejecuta la revisora ni se da resultado" {
@@ -96,6 +130,8 @@ check_boundary() {
 @test "fallo cerrado: un bwrap que no puede aislar no ejecuta nada" {
   printf '#!/bin/sh\nexit 1\n' > "$BIN/bwrap"; chmod +x "$BIN/bwrap"
   run bash "$SH" --dir "$D" --out "$OUT" --reviewer codex
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"no puede aislar"* ]]
   closed codex
 }
 
@@ -103,5 +139,7 @@ check_boundary() {
   printf '#!/bin/bash\nwhile [ "$1" != -- ]; do shift; done; shift\nexec "$@"\n' > "$BIN/bwrap"
   chmod +x "$BIN/bwrap"
   run bash "$SH" --dir "$D" --out "$OUT" --reviewer claude
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"se ven dentro"* ]]
   closed claude
 }
