@@ -20,6 +20,12 @@ import { resolveProjectRoot } from "./root"
 import { domeGuardVerdict, NATIVE_TWIN_HOOKS, strictest } from "./dome-guard"
 import { MCP_NATIVE_TWIN_HOOKS, mcpEffectVerdict, productionEnv } from "./mcp-effect-guard"
 
+/** El comando es el gemelo bash de una regla nativa, con o sin argumentos (`--solo-retransmision`). */
+export function isNativeTwin(command: string): boolean {
+  const script = command.split(/\s+--/)[0]
+  return [...NATIVE_TWIN_HOOKS, ...MCP_NATIVE_TWIN_HOOKS].some((n) => script.endsWith(`/${n}`))
+}
+
 /** Providers the operator declared local (comma-separated). Anything else counts as cloud. */
 function localProviders(): Set<string> {
   return new Set((process.env.SAVIA_GATES_LOCAL_PROVIDERS ?? "").split(",").map((p) => p.trim()).filter(Boolean))
@@ -59,8 +65,7 @@ export async function createGates(init: GatesInit, flavor: Flavor) {
   const hookMap: HookMap = await loadHookMap(root, trusted ? `${trusted.copy}/${REGISTRY}` : undefined)
   // El gemelo bash de una regla nativa (lib/dome-guard.ts) daría la misma decisión otra vez y costaría un
   // proceso por llamada: el puente no lo ejecuta.
-  hookMap.PreToolUse = (hookMap.PreToolUse ?? []).filter((h) =>
-    !(h.type === "command" && [...NATIVE_TWIN_HOOKS, ...MCP_NATIVE_TWIN_HOOKS].some((n) => h.command.endsWith(`/${n}`))))
+  hookMap.PreToolUse = (hookMap.PreToolUse ?? []).filter((h) => !(h.type === "command" && isNativeTwin(h.command)))
   const runOpts = trusted ? { wrap: (command: string) => wrapCommand(trusted as TrustedGuards, command) } : {}
   let lastCwd: string | null = null
   // T1: además los guards se fijan por hash la primera vez que se carga este directorio y se
