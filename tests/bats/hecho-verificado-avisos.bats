@@ -118,3 +118,32 @@ aviso() { python3 "$HV" receipt "$R" | sed -n '2s/^aviso=//p'; }
   grep -qF 'el justificante no dice quién lo hizo' "$R5"
   grep -qF 'No cuenta hasta que la apruebes' "$R5"
 }
+
+# B1: una falla no independiente se nombra; si una independiente ya aprobó, no se pide otra revisora.
+DICE="Trabajo X: declarado, sin verificar. El trabajador dice que está hecho"
+OK_A() { v revision reviewer-a $S1 superada; }
+
+@test "B1: falla de la orquestadora con revisora aprobada: se nombra y no se pide revisora" {
+  rec $S1 "[$(OK_A),$(v revision savia-orquestadora $S1 fallida)]"
+  run aviso
+  [ "$output" = "$DICE. Falla \`ref-1\` (revision de savia-orquestadora), que no es independiente: no se verifica" ]
+}
+
+@test "B1: ci_propio en rojo con revisora aprobada: se nombra y no se pide revisora" {
+  rec $S1 "[$(OK_A),$(v ci_propio ci-bot $S1 fallida)]"
+  run aviso
+  [ "$output" = "$DICE. Falla \`ref-1\` (ci_propio de ci-bot), que no es independiente: no se verifica" ]
+}
+
+@test "B1: la prueba propuesta en rojo se dice antes de pedir que la apruebe" {
+  p="$(v postcondicion ci-bot $S1 fallida worker-1)"
+  rec $S1 "[$(OK_A),${p/ref-1/prop}]"
+  run aviso
+  [ "$output" = "$DICE. Falla \`prop\` (postcondicion de ci-bot), que no es independiente: no se verifica. El trabajador propone esta comprobación: \`prop\`. No cuenta hasta que la apruebes. Esa comprobación está en rojo" ]
+}
+
+@test "B1: solo ci_propio en rojo: sigue faltando revisora y el rojo se menciona" {
+  rec $S1 "[$(v ci_propio ci-bot $S1 fallida)]"
+  run aviso
+  [ "$output" = "$BASE. Falla \`ref-1\` (ci_propio de ci-bot), que no es independiente: no se verifica" ]
+}
