@@ -22,6 +22,9 @@ CRED = [
     (r'(192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)', 'internal_ip'),
 ]
 ner = None; mmap = {}; rmap = {}
+# Modelos de nombres que faltan con el analizador instalado. Sin ellos no se
+# puede revisar: no hay permiso, y el aviso dice qué instalar.
+ner_missing = []
 
 # Los patrones «A.*B» de CRED retroceden en O(n^2) con muchas «A» en una línea;
 # al escanear el contenido entero se comprueban en tiempo lineal.
@@ -121,7 +124,7 @@ NER_ALLOW_LIST, NER_ALLOW_LOWER = _load_allowlist()
 
 
 def init():
-    global ner, mmap, rmap
+    global ner, mmap, rmap, ner_missing
     t0 = time.time()
     for p in [f'{PROJ}/config.local/savia-shield/mask-map.json',
               f'{PROJ}/output/data-sovereignty-validation/mask-map.json']:
@@ -133,15 +136,18 @@ def init():
         from presidio_analyzer.nlp_engine import SpacyNlpEngine
         # Load both ES and EN models for better multilingual accuracy
         models = [{"lang_code":"es","model_name":"es_core_news_md"}]
+        ner_missing = []
         try:
             import spacy
             spacy.load("en_core_web_md")
             models.append({"lang_code":"en","model_name":"en_core_web_md"})
             print("  EN model: en_core_web_md loaded",file=sys.stderr)
         except Exception:
+            ner_missing = ["en_core_web_md"]
             print("  EN model: not available (install: python -m spacy download en_core_web_md)",file=sys.stderr)
         nlp=SpacyNlpEngine(models=models)
-        ner_eng=AnalyzerEngine(nlp_engine=nlp,supported_languages=["es","en"])
+        ner_eng=AnalyzerEngine(nlp_engine=nlp,
+                               supported_languages=[m["lang_code"] for m in models])
         for g in Path(PROJ).glob("projects/*/GLOSSARY-MASK.md"):
             cat=None; ents={}
             with open(g,'r') as f:
@@ -208,6 +214,10 @@ def scan(text, th=None, file_path=""):
             last = off + len(chunk) >= len(text)
             results = []
             for la in ["es", "en"]:
+                if la == "en" and ner_missing:
+                    errors.add(la)
+                    complete = False
+                    continue
                 try:
                     results += ner.analyze(text=chunk, language=la,
                                            score_threshold=0.4)
@@ -315,6 +325,8 @@ def scan(text, th=None, file_path=""):
         result["ner_complete"] = False
     if errors:
         result["errors"] = [la for la in ("es", "en") if la in errors]
+    if ner_missing and "en" in errors:
+        result["missing_models"] = list(ner_missing)
     return result
 
 def mask(text):
@@ -506,12 +518,20 @@ def gate(hook_input):
     verdict = "BLOCK" if result["verdict"] == "PII_DETECTED" else "ALLOW"
     # NER fallido o cortado: no hay permiso. La marca va como entidad de un tipo
     # que no es de nombre, así que el hook no le aplica las rebajas SH01 ni N3/N4.
+    missing = result.get("missing_models", [])
     if result.get("ner_complete") is False:
         verdict = "BLOCK"
-        entities = [{"type": "NER_INCOMPLETE", "text": "análisis NER incompleto",
+        # Falta un modelo (se arregla instalándolo) o el análisis falló o se cortó.
+        kind, why = "NER_INCOMPLETE", "análisis NER incompleto"
+        if missing and result.get("errors") == ["en"]:
+            kind, why = "NER_MODEL_MISSING", "falta el modelo de nombres en inglés"
+        entities = [{"type": kind, "text": why,
                      "score": 1.0, "action": "BLOCK", "layer": 1.5}] + entities
-    return {"verdict": verdict, "entities": entities,
-            "file": fp, "latency_ms": latency}
+    out = {"verdict": verdict, "entities": entities,
+           "file": fp, "latency_ms": latency}
+    if missing:
+        out["missing_models"] = missing
+    return out
 
 def _ollama_model_loaded():
     """Probe Ollama for classification model presence. Returns bool. Never raises."""
