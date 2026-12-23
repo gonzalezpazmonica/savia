@@ -115,7 +115,8 @@ assert_sovereignty_result() {
   # Proyecto temporal: el hook escribe su auditoría en él. scripts/ y config/ son los del repo (clasificador).
   mkdir -p "$TMP/home" "$TMP/ws"
   for dir in scripts config; do [ -e "$TMP/ws/$dir" ] || ln -s "$ROOT/$dir" "$TMP/ws/$dir"; done
-  run bash -c 'cd "$3" && cat "$1" | env HOME="$2" CLAUDE_PROJECT_DIR="$3" bash "$4"' _ \
+  # Puerto 1: sin servicio, así ningún daemon Shield de la máquina decide el resultado.
+  run bash -c 'cd "$3" && cat "$1" | env HOME="$2" CLAUDE_PROJECT_DIR="$3" SAVIA_SHIELD_PORT=1 bash "$4"' _ \
     "$TMP/sovereignty.json" "$TMP/home" "$TMP/ws" "$SOV_HOOK"
   [ "$status" -eq "$expected" ]
   # El registro de auditoría de un bloqueo va al proyecto temporal, no al output/ del repo.
