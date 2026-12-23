@@ -113,6 +113,22 @@ def redos_one_megabyte():
         assert elapsed < 8, (unit, elapsed)
 
 
+def measure_one_megabyte():
+    """Medición manual: gate() con 1 MB de texto corriente u hostil, NER simulado."""
+    daemon = load("savia-shield-daemon.py")
+    mb = 1024 * 1024
+    units = ["El equipo revisa el plan de la semana y anota lo pendiente.\n",
+             SRV, PWD, "-----BEG" + "IN ", "sk-", "10.", "A" * 41 + " ", "QUJD" * 20 + " "]
+    for ner in (None, NameNER()):
+        daemon.ner = ner
+        for unit in units:
+            content = (unit * (mb // len(unit) + 1))[:mb]
+            start = time.time()
+            verdict = gate(daemon, content)["verdict"]
+            print(f"ner={'simulado' if ner else 'no'} {unit[:14]!r}: "
+                  f"{time.time() - start:.2f}s {verdict}")
+
+
 def connection_and_key_still_block():
     daemon = load("savia-shield-daemon.py")
     server, pwd = SRV + "db;", PWD + "abc"
@@ -144,6 +160,24 @@ def budget_returns_existing_block():
     # Sin ningún BLOCK no hay atajo: se llega hasta el final.
     daemon.ner = NameNER(delay=0.02)
     result = gate(daemon, "palabra " * 20000 + NAME + " firma.")
+    assert result["verdict"] == "BLOCK", result
+
+
+def edge_empty_and_tiny():
+    daemon = load("savia-shield-daemon.py")
+    for content in ("", "x" * 9):
+        result = gate(daemon, content)
+        assert result["reason"] == "trivial_content", result
+
+
+def edge_chunk_limit():
+    daemon = load("savia-shield-daemon.py")
+    size = daemon.NER_CHUNK
+    assert [off for off, _ in daemon._ner_windows("x" * size)] == [0]
+    windows = list(daemon._ner_windows("x" * (size + 1)))
+    assert [off for off, _ in windows] == [0, size - daemon.NER_OVERLAP]
+    daemon.ner = NameNER()
+    result = gate(daemon, "y" * (size + 1 - len(NAME) - 1) + " " + NAME)
     assert result["verdict"] == "BLOCK", result
 
 

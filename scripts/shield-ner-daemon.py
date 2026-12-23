@@ -37,6 +37,13 @@ def init_presidio():
     print("Loading spaCy es_core_news_md...", file=sys.stderr)
     t0 = time.time()
     nlp_config = [{"lang_code": "es", "model_name": "es_core_news_md"}]
+    # Sin modelo inglés el análisis "en" falla y ningún resultado puede ser CLEAN.
+    import spacy
+    if spacy.util.is_package("en_core_web_md"):
+        nlp_config.append({"lang_code": "en", "model_name": "en_core_web_md"})
+    else:
+        print("  EN model: not available, scans will report UNKNOWN (install: "
+              "python -m spacy download en_core_web_md)", file=sys.stderr)
     nlp_engine = SpacyNlpEngine(models=nlp_config)
     analyzer = AnalyzerEngine(nlp_engine=nlp_engine,
                                supported_languages=["es", "en"])
@@ -85,16 +92,23 @@ def load_glossary_denylists(glossary_path):
 
 
 def scan_text(text, threshold=0.7):
-    """Scan text for PII. Returns dict with verdict + entities."""
+    """Scan text for PII. Returns dict with verdict + entities.
+
+    Verdict: PII_DETECTED, CLEAN, or UNKNOWN when some language could not be
+    analysed (listed in "errors") and nothing was detected. UNKNOWN is not clean.
+    """
     t0 = time.time()
     results = []
+    errors = []
     for lang in ["es", "en"]:
         try:
             r = analyzer.analyze(text=text, language=lang,
                                   score_threshold=0.4)
             results.extend(r)
-        except Exception:
-            continue
+        except Exception as e:
+            # Solo el tipo: el mensaje puede arrastrar el texto analizado.
+            print(f"  NER {lang} error: {type(e).__name__}", file=sys.stderr)
+            errors.append(lang)
 
     # Deduplicate overlapping spans
     if results:
@@ -121,11 +135,15 @@ def scan_text(text, threshold=0.7):
             pii_found = True
 
     latency = int((time.time() - t0) * 1000)
-    return {
-        "verdict": "PII_DETECTED" if pii_found else "CLEAN",
+    verdict = "PII_DETECTED" if pii_found else "UNKNOWN" if errors else "CLEAN"
+    result = {
+        "verdict": verdict,
         "entities": entities,
         "latency_ms": latency
     }
+    if errors:
+        result["errors"] = errors
+    return result
 
 
 class NERHandler(http.server.BaseHTTPRequestHandler):

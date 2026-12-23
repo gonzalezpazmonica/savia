@@ -3,10 +3,18 @@
 # gate() recortaba el contenido a 20 000 caracteres y el daemon NER daba CLEAN
 # cuando el análisis fallaba. No arranca servicios ni usa red: los módulos se
 # cargan en el proceso de test y curl se sustituye por un doble.
+# Ref: docs/rules/domain/data-sovereignty.md
+# Target: scripts/shield-ner-hook.sh, scripts/savia-shield-daemon.py,
+#         scripts/shield-ner-daemon.py
+
+teardown() {
+  rm -rf "$WORK"
+}
 
 setup() {
   REPO="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   HOOK="$REPO/scripts/shield-ner-hook.sh"
+  grep -q 'set -uo pipefail' "$HOOK"
   WORK="$(mktemp -d "${BATS_TEST_TMPDIR}/w.XXXXXX")"
   export HOME="$WORK/home"
   mkdir -p "$HOME" "$WORK/bin" "$WORK/proj/docs"
@@ -54,7 +62,7 @@ run_hook() {
   py b64_across_slice
 }
 
-@test "un archivo de 1 MB hostil a las expresiones regulares termina en segundos" {
+@test "large: 1 MB hostil a las expresiones regulares termina en segundos" {
   py redos_one_megabyte
 }
 
@@ -68,11 +76,11 @@ run_hook() {
 
 # ── Daemon NER: un análisis fallido nunca es CLEAN ───────────────────────────
 
-@test "NER: fallan los dos idiomas y el resultado no es CLEAN" {
+@test "NER error: fallan los dos idiomas y el resultado no es CLEAN" {
   py ner_both_fail
 }
 
-@test "NER: falla un idioma sin hallazgos y el resultado no es CLEAN" {
+@test "NER error: falla un idioma sin hallazgos y el resultado no es CLEAN" {
   py ner_one_fails
 }
 
@@ -86,6 +94,22 @@ run_hook() {
 
 @test "NER: carga el modelo inglés cuando está instalado" {
   py ner_loads_english
+}
+
+# ── Casos borde ──────────────────────────────────────────────────────────────
+
+@test "empty: contenido vacío o de menos de 10 caracteres sigue siendo ALLOW" {
+  py edge_empty_and_tiny
+}
+
+@test "boundary: longitud exacta del trozo y un carácter más" {
+  py edge_chunk_limit
+}
+
+@test "empty: hook NER sin entrada no hace nada" {
+  run env PATH="$WORK/bin:$PATH" bash "$HOOK" </dev/null
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
 }
 
 # ── Consumidor del daemon NER ────────────────────────────────────────────────

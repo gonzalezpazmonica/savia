@@ -58,7 +58,7 @@ if [[ -z "$RESULT" ]]; then
   exit 0  # daemon didn't respond, degrade gracefully
 fi
 
-VERDICT=$(echo "$RESULT" | python3 -c "import sys,json; print(json.load(sys.stdin).get('verdict','CLEAN'))" 2>/dev/null)
+VERDICT=$(echo "$RESULT" | python3 -c "import sys,json; print(json.load(sys.stdin).get('verdict',''))" 2>/dev/null) || VERDICT=""
 
 if [[ "$VERDICT" == "PII_DETECTED" ]]; then
   echo "BLOQUEADO [Capa 1.5 NER]: Entidades PII detectadas en: $FILE_PATH" >&2
@@ -70,6 +70,12 @@ for e in d.get('entities',[]):
     print(f\"  [{e['type']}] {e['text']} (score: {e['score']})\")
 " 2>/dev/null)
   echo "$ENTITIES" >&2
+  exit 2
+fi
+
+# Solo CLEAN es limpio: UNKNOWN o una respuesta ilegible son un análisis no hecho.
+if [[ "$VERDICT" != "CLEAN" ]]; then
+  echo "BLOQUEADO [Capa 1.5 NER]: el daemon no completó el análisis (veredicto: ${VERDICT:-ilegible}) en: $FILE_PATH" >&2
   exit 2
 fi
 
