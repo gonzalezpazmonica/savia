@@ -3,9 +3,11 @@
 
 Por tipo de tarea y modelo autor, sobre las mismas trazas y libros que csc-cadenas.py:
   a = coste de la ruta barata (todo hasta el primer veredicto)
-  b = coste extra de escalar (todo lo posterior, media de las cadenas con HOLD)
+  b = coste extra de escalar (todo lo posterior a un primer HOLD, media de las cadenas con
+      trabajo posterior; sin ese trabajo b es desconocido, nunca 0)
   p = probabilidad de APPROVE en el primer veredicto
   coste de la cascada = a + (1 - p)·b; ahorra solo si p > a/b.
+El trabajo posterior a un APPROVE inicial no entra en a ni en b: se cuenta aparte.
 Intervalos por remuestreo de cadenas. Sin prerregistro fechado no calcula nada.
 Solo lectura: no escribe ficheros, no cambia enrutado ni gates. Python estándar.
 
@@ -97,15 +99,18 @@ def observar(cadena, elementos):
     autor = dominante(autoras[-1]) if autoras else None
     if autor is None:
         return None
+    primera = veredicto == "APPROVE"
+    coste_despues = sum(e["coste_usd"] for e in despues) if despues else None
     return {
         "modelo": autor,
-        "primera": veredicto == "APPROVE",
+        "primera": primera,
         "satisfecha": cadena["estado"] == "satisfecha",
         "a": sum(e["coste_usd"] for e in antes),
-        "b": None if veredicto == "APPROVE" else sum(e["coste_usd"] for e in despues),
+        "b": None if primera else coste_despues,
+        "tras_approve": coste_despues if primera else None,
         "rondas": len(cadena["veredictos"]),
         "revisora": {dominante(e) for e in efectivos if e["_fase"] == "revisoras"} - {None},
-        "escalado": {dominante(e) for e in despues if e["_fase"] != "revisoras"} - {None},
+        "escalado": set() if primera else {dominante(e) for e in despues if e["_fase"] != "revisoras"} - {None},
     }
 
 
@@ -145,6 +150,8 @@ def decidir(obs, m, iv, n_min):
         return "inconcluyente", "sin ningún escalado: b desconocido"
     if not any(o["escalado"] - {o["modelo"]} for o in obs):
         return "inconcluyente", "ningún escalado usó un modelo distinto del autor"
+    if "p_menos_umbral" not in iv:
+        return "inconcluyente", "ningún remuestreo contiene un escalado: sin intervalo"
     if iv["p_menos_umbral"][0] > 0:
         return "supera el umbral", "el intervalo de p - a/b queda por encima de 0"
     if iv["p_menos_umbral"][1] < 0:
@@ -188,9 +195,14 @@ def calcular(trazas_dir, cadenas_dir, pre, hasta):
             k = str(o["rondas"]) if o["rondas"] < 3 else "3+"
             rondas[k] = rondas.get(k, 0) + 1
         modelos_del_tipo = sum(1 for t, _ in celdas if t == tipo)
+        tras = [o["tras_approve"] for o in obs if o["tras_approve"] is not None]
         salida.append({
             "tipo": tipo, "modelo": modelo, "n": len(obs),
-            "escaladas": sum(not o["primera"] for o in obs),
+            "con_hold": sum(not o["primera"] for o in obs),
+            "escaladas": sum(o["b"] is not None for o in obs),
+            "hold_sin_trabajo": sum(not o["primera"] and o["b"] is None for o in obs),
+            "escalados_otro_modelo": sum(bool(o["escalado"] - {o["modelo"]}) for o in obs),
+            "tras_approve_cadenas": len(tras), "tras_approve_usd": sum(tras) if tras else None,
             "tasa_satisfaccion": sum(o["satisfecha"] for o in obs) / len(obs), **m,
             "intervalos": iv, "rondas": dict(sorted(rondas.items())),
             "modelos_revisora": sorted(set().union(*(o["revisora"] for o in obs))),
@@ -226,7 +238,12 @@ def texto(i):
           f"Trazas huérfanas: {i['huerfanas']} · líneas malformadas: {i['malformadas']}"]
     for c in i["celdas"]:
         iv = c["intervalos"]
-        L += ["", f"{c['tipo']} · autora {c['modelo']} · n={c['n']} · escaladas {c['escaladas']}",
+        tras = f"{c['tras_approve_cadenas']} cadenas" + (
+            f", {c['tras_approve_usd']:.2f} USD (fuera de a y b)" if c["tras_approve_cadenas"] else "")
+        L += ["", f"{c['tipo']} · autora {c['modelo']} · n={c['n']} · escaladas {c['escaladas']} "
+                  f"(con otro modelo {c['escalados_otro_modelo']}) · HOLD sin trabajo posterior "
+                  f"{c['hold_sin_trabajo']}",
+              f"  tras APPROVE inicial: {tras}",
               f"  p={cifra(c['p'], iv.get('p'))} · umbral a/b={cifra(c['umbral'], iv.get('umbral'))}",
               f"  a={cifra(c['a_usd'], iv.get('a_usd'), ' USD')} · b={cifra(c['b_usd'], iv.get('b_usd'), ' USD')}",
               f"  coste esperado de la cascada={cifra(c['coste_cascada_usd'], iv.get('coste_cascada_usd'), ' USD')}",
