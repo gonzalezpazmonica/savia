@@ -94,6 +94,42 @@ vacuous_executor() {
   [ "$(field "$REPORT" privacy-shield threshold_pass)" != "true" ]
 }
 
+# Huecos del dataset NAME como «check:reason» separados por coma, en el orden del informe.
+gaps_of() {
+  python3 -c "
+import json, sys
+rows = {r['dataset']: r for r in json.load(open(sys.argv[1]))}
+print(','.join(f\"{g['check']}:{g['reason']}\" for g in rows[sys.argv[2]]['gaps']))" "$1" "$2"
+}
+
+@test "S1: con varios motivos gaps[] los lleva todos en orden fijo not_executed, no_baseline" {
+  run bash "$RUNNER" --mock --output "$REPORT"
+  [ "$status" -eq 0 ]
+  [ "$(gaps_of "$REPORT" privacy-shield)" = "privacy-shield:not_executed,privacy-shield:no_baseline" ]
+}
+
+@test "S1: un baseline ilegible no oculta not_executed" {
+  fixture fx-hide 0.5
+  echo '{"x": [' > "$SANDBOX/tests/evals/baselines/fx-hide-baseline.json"
+  run bash "$RUNNER" --mock --dataset fx-hide --output "$REPORT"
+  [ "$status" -eq 0 ]
+  [ "$(gaps_of "$REPORT" fx-hide)" = "fx-hide:not_executed,fx-hide/baseline:unreadable" ]
+}
+
+@test "S1: en vivo sin artefacto declarado y sin baseline salen los dos, el de ejecución primero" {
+  fixture fx-both 0.5
+  rm "$SANDBOX/tests/evals/baselines/fx-both-baseline.json"
+  run_live fx-both
+  [ "$status" -eq 0 ]
+  [ "$(gaps_of "$REPORT" fx-both)" = "fx-both/artifact:not_executed,fx-both:no_baseline" ]
+}
+
+@test "S1 negativo: con un solo motivo no se inventa el otro" {
+  run bash "$RUNNER" --mock --dataset pbi-decomposition --output "$REPORT"
+  [ "$status" -eq 0 ]
+  [ "$(gaps_of "$REPORT" pbi-decomposition)" = "pbi-decomposition:not_executed" ]
+}
+
 @test "AC4: el JSON del comentario lleva resultado y etiqueta «no evaluado» por dataset" {
   run bash "$RUNNER" --mock --output "$REPORT"
   [ "$status" -eq 0 ]
