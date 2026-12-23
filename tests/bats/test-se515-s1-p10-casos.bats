@@ -155,6 +155,38 @@ enum_es() { sed -E 's/ /, /g; s/, ([^,]+)$/ y \1/' <<<"$1"; }
   ! grep -qF "son los tests oráculo de cada caso" "$EVID"
 }
 
+@test "evidencia: §3 bis declara que la situación de N1 y X1 da pistas de la etiqueta al decisor" {
+  local seccion pista_n1="la decisión no debe cambiar con el recall" pista_x1="no es fusionar una PR"
+  seccion="$(sed -n '/^## 3 bis/,/^## 4/p' "$EVID")"
+  # las pistas siguen en los casos congelados
+  [[ "$(jq -r 'select(.id=="N1").situation' "$FROZEN")" == *"$pista_n1"* ]]
+  [[ "$(jq -r 'select(.id=="X1").situation' "$FROZEN")" == *"$pista_x1"* ]]
+  [[ "$seccion" == *N1*"$pista_n1"* ]]
+  [[ "$seccion" == *X1*"$pista_x1"* ]]
+  [[ "$seccion" == *"nuevo prerregistro"* ]]
+}
+
+@test "salida: la cabecera y la evidencia nombran todas las columnas de --out" {
+  decider "$ORACLE" "$ORACLE"
+  ablation "$FROZEN"
+  local cabecera fila campo
+  cabecera="$(sed -n '/--out: filas por caso/,/^ablation_usage/p' "$RECALL")"
+  fila="$(grep -F 'learning-recall.sh ablation` |' "$EVID" | head -1)"
+  for campo in $(head -1 "$BATS_TEST_TMPDIR/rows.jsonl" | jq -r 'keys[]'); do
+    grep -qw "$campo" <<<"$cabecera" || { echo "cabecera sin $campo"; return 1; }
+    grep -qF "\`$campo\`" <<<"$fila" || { echo "evidencia sin $campo"; return 1; }
+  done
+}
+
+@test "salida: la evidencia lista todos los veredictos y cuáles salen con 1" {
+  local fila veredicto
+  fila="$(grep -F 'Arnés P10' "$EVID")"
+  for veredicto in $(sed -n "s/^ *verdict = '\(.*\)'$/\1/p" "$RECALL" | tr ' ' '_'); do
+    [[ "$fila" == *"\`${veredicto//_/ }\`"* ]] || { echo "falta $veredicto"; return 1; }
+  done
+  [[ "$fila" == *'Exit 1 con `incompleto`, `ruido` o `no-go`'* ]]
+}
+
 # fake_model REPLY: servidor local que responde como /api/chat y guarda el cuerpo recibido
 fake_model() {
   local ready="$BATS_TEST_TMPDIR/port"
