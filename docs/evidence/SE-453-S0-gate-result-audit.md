@@ -32,16 +32,23 @@
 | `agent-git-discipline.sh` | 0 o 2 | sin `jq` el comando quedaba vacío y salía 0 | `timeout 3` al leer stdin | Degrada a `grep`; si no puede evaluar, 2 |
 | `validate-bash-global.sh` | 0 o 2 | sin `jq` el comando quedaba vacío y salía 0 | `timeout 3` al leer stdin | Degrada a `grep`; si no puede evaluar, 2 |
 | `android-adb-validate.sh` | 0 o 2 | no usa `jq` (lee `TOOL_INPUT`) | sin tope | Sin cambios |
-| `data-sovereignty-gate.sh` (excluido de `blocking`) | 0 o 2 | `jq` ausente: `\|\| exit 0` (fallo abierto) | `curl --max-time 2` y `10` al shield; si falla, sigue por el clasificador local | Fuera de S2 (no marcado). Parche preparado (2026-10-24, extracción con `grep` + no medido + sin override N3/N4 a ciegas); pendiente de aplicar: edición de `.claude/hooks/` requiere permiso de la operadora |
+| `data-sovereignty-gate.sh` (excluido de `blocking`) | 0 o 2 | Fallaba abierto (`\|\| exit 0`); hoy sin un `jq` de confianza sale 2 | `curl --max-time 2` y `10` al shield; si falla, sigue por el clasificador local | Cerrado: falla cerrado (revisado 2026-12-23) |
 
 ## Hooks no marcados que salen 0 sin `jq`
 
 | Hook | Vocabulario de códigos | Dependencia ausente | Tope o timeout | Estado tras SE-453 |
 |---|---|---|---|---|
-| `acm-turn-marker`, `acm-enforcement`, `block-sensitive-tracking`, `block-gitignored-references` | 0 o 2 | exit 0 sin `jq` | — | Sale 0 y añade línea a `output/unmeasured-gates.jsonl` |
+| `acm-turn-marker` | 0 | exit 0 sin `jq` | — | Sale 0 y añade línea a `output/unmeasured-gates.jsonl` |
+| `acm-enforcement`, `block-gitignored-references` | 0 o 2 | sin `jq` sale 2 (#1839) | — | Falla cerrado (revisado 2026-12-23) |
 | `config-snapshot-hook`, `context-greedy-inject`, `propuestas-index-refresh`, `twin-posttooluse` | 0 | exit 0 sin `jq` | — | Igual |
 | `sycophancy-strip`, `vault-frontmatter-gate` | 0 o 2 | exit 0 sin `jq` | — | Igual |
-| Resto de los 31 que citan `command -v jq` (p. ej. `tdd-gate`, `contract-test-guard`) | 0 o 2 | degradan o no son de seguridad | — | Por demanda |
+| `ast-quality-gate-hook`, `blast-radius-hook`, `context-sanitize-input`, `decision-trace-capture`, `learning-capture-hook` | 0 (o 2) | exit 0 sin `jq`, sin rastro | — | Igual (2026-12-23) |
+| `context-drop-after-use`, `context-origin-stamp`, `subagent-audience-filter` | 0 | devolvían la entrada sin tratar, sin rastro | — | La devuelven igual y registran (2026-12-23) |
+| `block-sensitive-tracking` | 0 o 2 | con `config/sensitive-paths.yaml`, sin `jq` sale 2 sin registro; sin ese fichero sale 0 | — | Falla cerrado (revisado 2026-12-23) |
+| `memory-write-sanitize` | 0 o 2 | sin `jq` no leía el resultado del normalizador: en `block` un texto bidi salía 0, sin aviso ni registro | `timeout 3` al leer stdin | Cerrado: sin `jq` lee el resultado con python3 (2026-12-23) |
+| `block-pat-file-write` | 0 o 2 | sin `jq` de confianza sale 2 si la entrada nombra un PAT, token o secreto o no puede leer la ruta; si no, evalúa la ruta literal (#1839) | — | Falla cerrado (revisado 2026-12-23) |
+| `contract-test-guard` | 0, 1 o 2 | sale 1 con error visible: no bloquea | — | **Pendiente**: no sale 0, pero tampoco registra |
+| Resto de los 31 que citan `command -v jq` (p. ej. `tdd-gate`) | 0 o 2 | degradan o no son de seguridad | — | Por demanda |
 
 ## Paridad OpenCode de los guards `blocking` (DUAL_BINDING, 2026-10-23)
 

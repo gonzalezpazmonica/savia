@@ -107,10 +107,12 @@ function payloadText(c: any, ws: string): string {
   return JSON.stringify(payload)
 }
 
+// SE-462 S3: la regla de retransmisión tiene estado; cada caso de la tabla parte sin marcas.
+let caseRuns = 0
 async function runCase(table: any, c: any): Promise<{ decision: string; reason: string }> {
   const ws = await workspace(table, c)
   const env = sub(c.env ?? {}, ws) as Record<string, string>
-  return decidePayload(payloadText(c, ws), ws, { ...env, SAVIA_SPACE_DOMES_FILE: env.SAVIA_SPACE_DOMES_FILE, SAVIA_DOME_READ_DIR: MARKS })
+  return decidePayload(payloadText(c, ws), ws, { ...env, SAVIA_SPACE_DOMES_FILE: env.SAVIA_SPACE_DOMES_FILE, SAVIA_DOME_READ_DIR: join(MARKS, `case-${caseRuns++}`) })
 }
 
 test("every shared case gives the expected decision and reason", async () => {
@@ -127,7 +129,7 @@ test("every shared case gives the expected decision and reason", async () => {
   }
   expect(failures).toEqual([])
   // Las lecturas N2+ de la tabla dejan su marca en el directorio de pruebas (sin él caerían en el HOME real).
-  expect(existsSync(join(MARKS, "s1"))).toBe(true)
+  expect(readdirSync(MARKS).some((d) => existsSync(join(MARKS, d, "s1")))).toBe(true)
   // ~500 casos, cada uno con su workspace en disco: el tope de 5 s de bun no alcanza con la máquina cargada.
 }, 60_000)
 

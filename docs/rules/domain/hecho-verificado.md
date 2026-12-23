@@ -37,6 +37,39 @@ La orquestadora no usa «terminado», «listo» ni «hecho» para un trabajo `de
 
 Un trabajo `declarado` se puede usar; lo que no se puede es llamarlo terminado.
 
+## Avisos confirmados (escenas 1 a 5)
+
+`receipt` los emite en su segunda línea (`aviso=`) y `savia-runs.sh derive` como `hv_aviso`. La orquestadora los traslada tal cual.
+
+| Caso | Aviso |
+|---|---|
+| Sin comprobación | Trabajo X: declarado, sin verificar. El trabajador dice que está hecho. Falta una revisora distinta o tus pruebas |
+| SHA anterior (se añade) | La verificación es de un SHA anterior |
+| Prueba propia sin aprobar (se añade) | El trabajador propone esta comprobación: `<ref>`. No cuenta hasta que la apruebes |
+| Verificado | Trabajo X: verificado por `<verificador>` sobre `<sha7>` |
+| Refutado | Trabajo X: refutado. El trabajador dijo OK; falla `<ref>` |
+| Falta quién | Trabajo X: declarado. No se puede comprobar: el justificante no dice quién lo hizo |
+
+`<ref>` amplía el texto de la escena 3; si está en blanco se usa la clase. Con varias propuestas, la frase se repite por cada una.
+
+## Avisos sin confirmar (pendientes del visto bueno de la operadora)
+
+Se emiten igual, pero no figuran en las escenas de la spec.
+
+| Caso | Aviso |
+|---|---|
+| Ilegible | Trabajo X: declarado. No se puede comprobar: el justificante no se puede leer |
+| Incompleto | Trabajo X: declarado. No se puede comprobar: el justificante está incompleto o no es válido |
+| Sin validador | Trabajo X: declarado. No se puede comprobar: falta la herramienta que valida el justificante |
+| Sin esquema | Trabajo X: declarado. No se puede comprobar: el esquema del justificante no se puede leer |
+| Comprobación propia en rojo, sale de D1 (se añade, también a `verificado`) | La comprobación propia del ejecutor falla |
+| Falla no independiente (se añade; si una independiente ya aprobó, no se dice «Falta una revisora distinta o tus pruebas») | Falla `<ref>` (`<clase>` de `<verificador>`), que no es independiente: no se verifica |
+| La propuesta está en rojo (se añade) | Esa comprobación está en rojo |
+
+Las identidades (ejecutor, verificador, proponente, aprobador y orquestadoras) se comparan normalizadas: NFKC, sin distinguir mayúsculas, sin caracteres invisibles y con los espacios de los extremos y repetidos reducidos. Lo guardado y lo mostrado no cambian. Vacía o ilegible (sin letras ni dígitos, o con `U+FFFD`) no identifica a nadie. No detecta letras parecidas de otro alfabeto.
+
+Un `ejecutor` ausente, vacío o ilegible es `declarado` (salida 2; 0 en un recibo anterior a S2). Un verificador o aprobador así no verifica ni aprueba. El aviso de `verificado` hereda el límite de confianza de S2.
+
 ## Uso
 
 ```

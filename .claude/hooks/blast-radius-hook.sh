@@ -38,6 +38,8 @@ if [[ -z "$INPUT_PATH" ]]; then
       .tool_input.filePath //
       .tool_input.path //
       empty' 2>/dev/null) || INPUT_PATH=""
+  elif [[ -n "$INPUT" ]]; then
+    source "$SCRIPT_DIR/lib/hook-input.sh" 2>/dev/null && hook_unmeasured_record blast-radius-hook
   fi
 fi
 

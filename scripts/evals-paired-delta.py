@@ -142,12 +142,6 @@ def evaluate_dataset(path: Path, root: Path, baselines_dir: Path, artifacts: dic
     name = path.stem
     gaps: list[dict] = []
     baseline_file = baselines_dir / f"{name}-baseline.json"
-    try:
-        baseline = load_scores(str(baseline_file)) if baseline_file.is_file() else {}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return _entry(name, "unknown", [{"check": f"{name}/baseline", "reason": "unreadable"}])
-    if not baseline:
-        gaps.append({"check": name, "reason": "no_baseline"})
     artifact_rel = artifacts.get(name)
     artifact_path = None
     if mode == "mock":
@@ -158,6 +152,14 @@ def evaluate_dataset(path: Path, root: Path, baselines_dir: Path, artifacts: dic
         artifact_path = (root / str(artifact_rel)).resolve()
         if not artifact_path.is_relative_to(root.resolve()) or not artifact_path.is_file():
             gaps.append({"check": f"{name}/artifact", "reason": "unreadable"})
+    # SE-468 S1: fixed order, execution gaps first and baseline gaps after; none hides another.
+    try:
+        baseline = load_scores(str(baseline_file)) if baseline_file.is_file() else {}
+        if not baseline:
+            gaps.append({"check": name, "reason": "no_baseline"})
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        baseline = {}
+        gaps.append({"check": f"{name}/baseline", "reason": "unreadable"})
     base_extra = {"baseline_score": _mean(list(baseline.values())) if baseline else None}
     if gaps:
         return _entry(name, "unknown", gaps, **base_extra)

@@ -21,9 +21,9 @@ timeline:
 
 > **Estado: PROPOSED. No implementada, no aprobada.**
 
-> **Ninguna respuesta de una pantalla es una autorización.** Solo hace que el núcleo
-> consulte la suya. El contrato transporta preguntas y respuestas; no concede
-> permisos, no amplía autonomía y no sustituye a ningún control existente.
+> **Este canal no pide ni recibe autorizaciones.** Se aprueba solo en Savia Space.
+> El contrato no concede permisos, no amplía autonomía y no sustituye a ningún
+> control existente.
 
 ## Qué problema resuelve
 
@@ -46,9 +46,9 @@ vacío o no muestra nada. Dos casos ya ocurridos en la web:
 Ambos se corrigen aparte. Los tests de cada lado no los vieron porque cada lado se
 probaba contra sus propios ejemplos.
 
-Además, «ha terminado» significa hoy varias cosas. Un turno completo, un turno
-cortado a medias y un turno que espera a la persona no se distinguen con garantías:
-el móvil, por ejemplo, da por terminado un flujo que se cierra sin aviso de fin.
+Además, «ha terminado» significa hoy varias cosas. Un turno completo y un turno
+cortado a medias no se distinguen con garantías: el móvil, por ejemplo, da por
+terminado un flujo que se cierra sin aviso de fin.
 
 ## Lo que se propone
 
@@ -74,7 +74,7 @@ abre la respuesta con `{"type": "start", "protocol": "1.0"}`. A quien no declara
 versión se le sigue sirviendo el formato actual. Una versión mayor que la pantalla
 no conoce es un error visible; una menor distinta, un aviso.
 
-### 3. Tres finales distintos
+### 3. Dos finales distintos
 
 Cada turno acaba en exactamente un evento `done` con su `outcome`:
 
@@ -82,7 +82,6 @@ Cada turno acaba en exactamente un evento `done` con su `outcome`:
 |---|---|---|
 | `finished` (acabado) | El asistente completó el turno | Cierra la respuesta |
 | `stopped` (parado) | Se cortó: fallo, cancelación, límite de tiempo | Muestra el motivo y que está incompleta |
-| `waiting` (esperando) | Hay una pregunta abierta | Muestra la pregunta |
 
 `error` explica el motivo y no sustituye a `done`. Un flujo que se cierra sin `done`
 es `stopped`, nunca `finished`.
@@ -96,17 +95,13 @@ es `stopped`, nunca `finished`.
   inventado como «unknown» o una cadena vacía.
 - Una línea que no se puede leer: igual que un evento mal formado.
 
-### 5. No se sigue con una pregunta abierta
+### 5. Sin preguntas ni respuestas
 
-- Con una pregunta abierta, un mensaje nuevo en la misma sesión se rechaza con un
-  código propio y la referencia de la pregunta.
-- **Contestar** y **abandonar** son operaciones distintas. Contestar lleva la
-  referencia de la pregunta y la respuesta. Abandonar cierra el turno como
-  `stopped` sin respuesta: no cuenta como «sí» ni como «no».
-- Agotar el plazo o perder la conexión equivale a abandonar.
-- Una pregunta admite una sola resolución; la segunda se rechaza.
-- En todos los casos, lo que la acción preguntada llegue a hacer lo decide el
-  control de autorización del núcleo, no el mensaje recibido.
+El canal interactivo está retirado por decisión de la operadora: el puente no tiene
+modo interactivo ni `POST /chat/permission`, y Web y Mobile no tienen botones para
+permitir o denegar. El esquema no define preguntas, respuestas ni un final de
+espera. Si a una pantalla le llega un `permission_request` (un puente anterior a la
+retirada), avisa de que hay que aprobarlo en Savia Space y no envía nada.
 
 ## Qué se reutiliza
 
@@ -116,13 +111,13 @@ es `stopped`, nunca `finished`.
   regla de que sin evento de fin verificado no hay éxito.
 - El directorio `schemas/` y las suites de test que ya tiene cada lado.
 - El ciclo de vida de las solicitudes de decisión es de SE-570 y las tarjetas de
-  aprobación son de SE-459. Este contrato solo fija cómo viajan por este canal.
+  aprobación son de SE-459. Ninguna de las dos viaja por este canal.
 
 ## Fuera de alcance
 
 - Adoptar AG-UI, su SDK o cualquier dependencia nueva.
-- Reactivar, reparar o retirar el canal de permisos interactivos del puente, hoy
-  dormido: lo decide la operadora.
+- Recuperar el canal de permisos interactivos del puente, retirado por decisión de
+  la operadora.
 - Crear permisos, grants o un segundo canal de autoridad.
 - Cambiar la autenticación o el transporte.
 
@@ -132,9 +127,9 @@ es `stopped`, nunca `finished`.
 |---|---|---|
 | S0 | Inventario de eventos reales, esquema y ejemplos; los tres lados los leen en test | No |
 | S1 | Puente: `start` con versión y un único `done` con `outcome` | Solo para quien declara versión |
-| S2 | Web: tres finales, avisos y fallos | Sí, Web |
+| S2 | Web: dos finales, avisos y fallos | Sí, Web |
 | S3 | Móvil: lo mismo | Sí, Móvil |
-| S4 | `waiting`, contestar y abandonar | Sí. Requiere antes la decisión de la operadora sobre el canal interactivo |
+| S4 | Retirado: `waiting`, contestar y abandonar dependían del canal interactivo | — |
 
 ## Criterios de aceptación
 
@@ -149,12 +144,9 @@ es `stopped`, nunca `finished`.
    pantalla.
 5. Cada ejemplo con un tipo desconocido termina y registra un aviso; cada ejemplo
    mal formado acaba en `stopped` con error visible. Cero valores de relleno.
-6. Con una pregunta abierta, el mensaje nuevo se rechaza; contestar, abandonar,
-   agotar el plazo y contestar dos veces tienen un ejemplo cada uno con resultado
-   distinto y comprobado.
-7. Un test demuestra que una respuesta afirmativa de la pantalla, con el control
-   del núcleo denegando, no ejecuta la acción.
-8. Un cliente que no declara versión recibe el mismo formato que antes de S1.
+6. Un ejemplo con `permission_request` muestra en Web y Mobile el aviso de aprobar
+   en Savia Space, sin ofrecer acción ni enviar nada al puente.
+7. Un cliente que no declara versión recibe el mismo formato que antes de S1.
 
 ## Vuelta atrás
 

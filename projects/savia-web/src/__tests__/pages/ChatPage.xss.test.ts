@@ -8,7 +8,6 @@ vi.mock('../../composables/useSSE', () => ({
   useSSE: () => ({
     isStreaming: { value: false },
     streamChat: vi.fn(),
-    sendPermission: vi.fn(),
     cancelStream: vi.fn(),
   }),
 }))

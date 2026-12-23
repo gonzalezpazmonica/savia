@@ -43,6 +43,8 @@ if command -v jq >/dev/null 2>&1; then
   TOOL_NAME=$(jq -r '.tool_name // ""' <<< "$INPUT" 2>/dev/null || true)
   TOOL_RESPONSE=$(jq -r '.tool_response // .output // ""' <<< "$INPUT" 2>/dev/null || true)
   AGENT_NAME=$(jq -r '.tool_input.agent // .agent // ""' <<< "$INPUT" 2>/dev/null || true)
+else
+  source "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh" 2>/dev/null && hook_unmeasured_record learning-capture-hook
 fi
 
 # Only act on Task tool outputs (agent completions)

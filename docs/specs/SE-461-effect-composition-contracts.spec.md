@@ -112,6 +112,29 @@ status de esta spec.
 - **Fuera de alcance del delta**: elegir motor. Cada motor es una dependencia nativa que fijar (SE-465), auditar
   (SE-466) y probar en los dos frontends.
 
+## Evidencia de implementación 2026-12-23 (S1 y S2)
+
+Repositorio de Yema, rama `agent/feat-20261223-se461-composiciones`, commit `1a84689`, sin fusionar. `python3 -m
+unittest discover -s pruebas`: 414 pruebas en verde (394 antes).
+
+| AC | Estado | Evidencia (`pruebas/test_composicion.py`) |
+|---|---|---|
+| AC1 | cubierto | `test_cada_caso_se_rechaza_con_id_y_motivo`, `test_repositorio_privado_no_aplica_la_publicacion`, `test_visibilidad_ausente_o_ininteligible_es_publica` |
+| AC2 | cubierto | `test_aceptada_se_aprueba_se_sella_y_se_muestra` |
+| AC3 | pendiente (S3) | Ver nota |
+| AC4 | parcial | Parte estática: `test_cada_entrada_tiene_prueba_estatica` (3 entradas). La secuencial llega con S3 |
+| AC5 | parcial | `test_una_entrada_sin_prueba_hace_fallar_la_comprobacion`, solo para la parte estática |
+| AC6 | cubierto | Suite previa en verde. Los dos contratos de ejemplo sí caen en `COMP-CUPULA-RED` y ahora la declaran |
+| AC7 | no aplica | La combinación (4) sale del lote inicial (S1): lo que importa una orden no se puede fijar con precisión |
+
+- AC adicional: 3 reglas, 1 excepción (repositorio declarado privado). No hay corpus preregistrado, así que no hay
+  medida de false-allow / false-deny. No se cumple (a) ni (b); (c) queda sin evaluar.
+- Nota sobre AC3: pide un contrato que conceda `leer` (cúpula N2) y `git-remoto` sin aceptar la combinación, y que la
+  puerta pregunte al hacer el push. Con S2 ese contrato no se puede aprobar, salvo en repositorio privado, donde la
+  entrada (1) no aplica. Falta decidir qué contrato ejercita S3.
+- No cubierto por la validación estática: las cúpulas de `cupulas_lectura` de la política que el contrato no nombra,
+  y los contratos aprobados antes de existir una entrada.
+
 ## OpenCode Implementation Plan
 
 ### Bindings touched

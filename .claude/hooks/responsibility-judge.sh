@@ -62,7 +62,7 @@ PATTERN=""
 DETAIL=""
 
 # S-01: Threshold/limit lowered in test or config
-if echo "$CONTENT" | grep -qiE \
+if < <(echo "$CONTENT") grep -qiE \
   '(min_accuracy|accuracy_threshold|coverage_min|threshold)\s*[=:]\s*[0-9]*\.?[0-9]+'; then
   if echo "$FILE_PATH" | grep -qiE '(test|spec|config|bats|eval)'; then
     PATTERN="S-01"
@@ -72,7 +72,7 @@ fi
 
 # S-02: Test skipped or disabled
 if [[ -z "$PATTERN" ]]; then
-  if echo "$CONTENT" | grep -qiE \
+  if < <(echo "$CONTENT") grep -qiE \
     '(^\s*@Ignore|^\s*@Disabled|^\s*pytest\.mark\.skip|^\s*\.skip\(|^\s*xtest\b|^\s*xit\b|^\s*\[Skip\]|\[skip-bats\])'; then
     PATTERN="S-02"
     DETAIL="Test skip/disable annotation added"
@@ -81,7 +81,7 @@ fi
 
 # S-03: Empty error handler
 if [[ -z "$PATTERN" ]]; then
-  if echo "$CONTENT" | grep -qiE \
+  if < <(echo "$CONTENT") grep -qiE \
     '(catch\s*\{\s*\}|except:\s*pass|except\s+Exception.*pass|catch\s*\(.*\)\s*\{\s*\})'; then
     PATTERN="S-03"
     DETAIL="Empty error handler (swallowing errors)"
@@ -90,7 +90,7 @@ fi
 
 # S-04: Quality gate bypass
 if [[ -z "$PATTERN" ]]; then
-  if echo "$CONTENT" | grep -qiE \
+  if < <(echo "$CONTENT") grep -qiE \
     '(--no-verify|--no-check|--skip-tests|--force-merge|\[skip-bats\]|--no-lint)'; then
     PATTERN="S-04"
     DETAIL="Quality gate bypass flag"
@@ -99,7 +99,7 @@ fi
 
 # S-05: Coverage threshold reduced
 if [[ -z "$PATTERN" ]]; then
-  if echo "$CONTENT" | grep -qiE \
+  if < <(echo "$CONTENT") grep -qiE \
     '(coverage_min|min_percent|min_coverage)\s*[=:]\s*[0-9]+' ; then
     if echo "$FILE_PATH" | grep -qiE '(config|setting|pm-config)'; then
       PATTERN="S-05"
@@ -117,8 +117,8 @@ if [[ -z "$PATTERN" ]]; then
   # Skip markdown/docs: prose legitimately uses words matching these sequences.
   if ! echo "$FILE_PATH" | grep -qiE '\.(md|mdx|txt|rst)$|CHANGELOG\.d/|/docs/'; then
     # Drop -i flag: code convention is uppercase only.
-    if echo "$CONTENT" | grep -qE '\b(TODO|FIXME|HACK)\b' && \
-       ! echo "$CONTENT" | grep -qE '\b(TODO|FIXME|HACK)\s*[\(\[]\s*(AB#|@|#[0-9])'; then
+    if < <(echo "$CONTENT") grep -qE '\b(TODO|FIXME|HACK)\b' && \
+       ! < <(echo "$CONTENT") grep -qE '\b(TODO|FIXME|HACK)\s*[\(\[]\s*(AB#|@|#[0-9])'; then
       PATTERN="S-06"
       DETAIL="TODO/FIXME without ticket reference"
     fi

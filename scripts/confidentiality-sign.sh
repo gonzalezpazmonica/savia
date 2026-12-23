@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -uo pipefail
 # confidentiality-sign.sh — Cryptographic signature for confidentiality audit
+# GIT_DIR y compañía mandan sobre -C y el cwd: el árbol y el commit verificados serían de otro repo.
+for _v in $(compgen -e GIT_); do unset "$_v"; done
+# Con CDPATH, `cd` puede ir a otro árbol y dejar ROOT_DIR vacío: git -C "" lee el directorio actual.
+unset CDPATH
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -140,9 +144,9 @@ do_verify_main() {
   done
   [ -n "$ref" ] || { echo "uso: confidentiality-sign.sh verify-main <sha|ref>" >&2; exit 2; }
   if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then sha="$ref"
-  else sha=$(git rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || { echo "FAIL: ref ilegible: $ref" >&2; exit 2; }; fi
+  else sha=$(git -C "$ROOT_DIR" rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || { echo "FAIL: ref ilegible: $ref" >&2; exit 2; }; fi
   if [ -z "$repo" ]; then
-    repo=$($gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) \
+    repo=$(cd "$ROOT_DIR" && $gh repo view --json nameWithOwner --jq .nameWithOwner 2>/dev/null) \
       || { echo "FAIL: no se pudo resolver el repo" >&2; exit 2; }
   fi
   raw=$($gh api "repos/$repo/actions/runs?head_sha=$sha&per_page=100" 2>/dev/null) \

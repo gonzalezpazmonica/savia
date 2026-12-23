@@ -98,13 +98,13 @@ esac
 has_citation=0
 
 # 1. file:path[:line] reference
-echo "$CONTENT" | grep -qE '\b[a-zA-Z0-9_/-]+\.(sh|py|md|ts|js|tsx|jsx|yaml|yml|json|bats|toml|tf)(\b|:[0-9]+\b)' && has_citation=1
+grep -qE '\b[a-zA-Z0-9_/-]+\.(sh|py|md|ts|js|tsx|jsx|yaml|yml|json|bats|toml|tf)(\b|:[0-9]+\b)' < <(echo "$CONTENT") && has_citation=1
 
 # 2. Markdown link to repo path
-[[ "$has_citation" -eq 0 ]] && echo "$CONTENT" | grep -qE '\[[^]]+\]\([^)]*\.[a-zA-Z0-9]+\)' && has_citation=1
+[[ "$has_citation" -eq 0 ]] && grep -qE '\[[^]]+\]\([^)]*\.[a-zA-Z0-9]+\)' < <(echo "$CONTENT") && has_citation=1
 
 # 3. explicit Source/Ref keyword (case-insensitive)
-[[ "$has_citation" -eq 0 ]] && echo "$CONTENT" | grep -qiE '(^|\n)[[:space:]]*(source|ref|see|@ref|reference)[[:space:]]*:' && has_citation=1
+[[ "$has_citation" -eq 0 ]] && grep -qiE '(^|\n)[[:space:]]*(source|ref|see|@ref|reference)[[:space:]]*:' < <(echo "$CONTENT") && has_citation=1
 
 # 4. frontmatter type: reference|feedback|user|project (implicit provenance)
 #    (top-level o anidado bajo `metadata:`, formato actual de la auto-memoria)
@@ -117,11 +117,11 @@ _frontmatter() {
        { buf = buf $0 "\n" }
        END { if (closed) printf "%s", buf }'
 }
-# grep sin -q: lee toda la entrada para que pipefail no convierta un SIGPIPE en «sin cita».
-[[ "$has_citation" -eq 0 ]] && printf '%s\n' "$CONTENT" | head -40 | _frontmatter | grep -E '^([[:space:]]+)?type:[[:space:]]*(reference|feedback|user|project)' >/dev/null && has_citation=1
+# Sustitución de procesos: `head` y awk cortan antes de tiempo y pipefail lo leía como «sin cita».
+[[ "$has_citation" -eq 0 ]] && grep -E '^([[:space:]]+)?type:[[:space:]]*(reference|feedback|user|project)' < <(printf '%s\n' "$CONTENT" | head -40 | _frontmatter) >/dev/null && has_citation=1
 
 # 5. URL reference (https://, github.com/, etc.)
-[[ "$has_citation" -eq 0 ]] && echo "$CONTENT" | grep -qE 'https?://[a-zA-Z0-9.-]+' && has_citation=1
+[[ "$has_citation" -eq 0 ]] && grep -qE 'https?://[a-zA-Z0-9.-]+' < <(echo "$CONTENT") && has_citation=1
 
 if [[ "$has_citation" -eq 0 ]]; then
   cat >&2 <<EOF
