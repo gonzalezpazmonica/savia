@@ -7,7 +7,8 @@
 #   0 → ambos daemons OK (status=running y ts <30 min).
 #   1 → alguno needs_auth / session_expired / error.
 #   2 → fichero(s) missing (tratar como needs_auth).
-#   3 → stale (ts >30 min, ausente, inválido o en el futuro, con status=running).
+#   3 → stale (ts >30 min, ausente, inválido o en el futuro, o `pid` ausente o
+#       muerto, con status=running). Un fichero que no es JSON válido es corrupto (1).
 # El campo es `ts` (UTC con sufijo Z; sin sufijo se lee como hora local);
 # `last_check` se acepta por compatibilidad.
 # Salida JSON estructurada en stdout y lineas human-readable en stderr.
@@ -64,14 +65,29 @@ for alias in "${ACCOUNTS[@]}"; do
     continue
   fi
 
-  # Leer JSON sin jq (minima dependencia)
-  content=$(cat "$file" 2>/dev/null | tr -d '\r')
-  status=$(printf '%s' "$content" | sed -n 's/.*"status"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
-  # El daemon escribe `ts`; `last_check` se acepta por compatibilidad.
-  last_check=$(printf '%s' "$content" | sed -n 's/.*"ts"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
-  if [ -z "$last_check" ]; then
-    last_check=$(printf '%s' "$content" | sed -n 's/.*"last_check"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)
-  fi
+  # JSON de verdad: lo que no parsea como objeto, o trae un status raro, es
+  # corrupto. El daemon escribe `ts`; `last_check` se acepta por compatibilidad.
+  fields=$(python3 -I - "$file" 2>/dev/null <<'PYEOF'
+import json, re, sys
+
+with open(sys.argv[1], encoding="utf-8") as fh:
+    data = json.load(fh)
+status = data.get("status")
+if not isinstance(status, str) or not re.fullmatch(r"[a-z_]+", status):
+    sys.exit(1)
+ts = data.get("ts") or data.get("last_check")
+ts = ts if isinstance(ts, str) and re.fullmatch(r"[0-9T:.+Z-]+", ts) else "-"
+pid = data.get("pid")
+if pid is None:
+    pid = "-"
+elif type(pid) is not int or pid <= 0:
+    sys.exit(1)
+print(status, ts, pid)
+PYEOF
+  ) || fields=""
+  status="" last_check="" pid="-"
+  [ -n "$fields" ] && read -r status last_check pid <<< "$fields"
+  [ "$last_check" = "-" ] && last_check=""
 
   if [ -z "$status" ]; then
     acct_status[$alias]="corrupt"
@@ -95,9 +111,14 @@ for alias in "${ACCOUNTS[@]}"; do
     fi
   fi
 
+  # running exige un pid vivo. Un estado sin pid (daemon anterior) no se puede
+  # comprobar: se trata como stale.
+  dead=0
+  if [ "$pid" = "-" ] || ! kill -0 "$pid" 2>/dev/null; then dead=1; fi
+
   if [ "$status" = "running" ]; then
-    # Stale: antiguo, o timestamp ausente/inválido (age_minutes=null).
-    if [ "$age_minutes" = "null" ] || [ "$age_minutes" -gt $(( STALE_THRESHOLD_SECONDS / 60 )) ]; then
+    # Stale: proceso muerto, antiguo, o timestamp ausente/inválido (null).
+    if [ "$dead" -eq 1 ] || [ "$age_minutes" = "null" ] || [ "$age_minutes" -gt $(( STALE_THRESHOLD_SECONDS / 60 )) ]; then
       acct_status[$alias]="stale"
       acct_age_minutes[$alias]="$age_minutes"
       acct_action[$alias]="$relaunch_cmd"

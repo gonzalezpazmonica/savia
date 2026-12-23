@@ -248,11 +248,12 @@ teardown() {
   [ "$status" -eq 0 ]
 }
 
-@test "edge: zero member tar is rejected by verify (aud3)" {
+@test "edge: zero member tar fails verification (aud3)" {
   python3 -c "import tarfile; tarfile.open('$TMPDIR/empty.tar.gz','w:gz').close()"
   sha256sum "$TMPDIR/empty.tar.gz" | cut -d' ' -f1 > "$TMPDIR/empty.tar.gz.sha256"
   run python3 "$SCRIPT" verify --src "$TMPDIR/empty.tar.gz" --json
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'"ok": false'* ]]
   [[ "$output" == *"no files"* ]]
 }
 
