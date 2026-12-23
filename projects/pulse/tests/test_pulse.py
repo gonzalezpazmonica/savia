@@ -40,7 +40,9 @@ class Base(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.root = os.path.join(self._tmp.name, "pulse")
         store.ensure_dir(self.root)
-        self.env = dict(os.environ, PULSE_DATA_DIR=self.root)
+        # Sin esto, `latido` y `deliver` leerían el registro real del guard de este repo.
+        self.env = dict(os.environ, PULSE_DATA_DIR=self.root,
+                        PULSE_EFECTOS_REGISTRO=os.path.join(self._tmp.name, "sin-registro.jsonl"))
         self._old = os.environ.get("PULSE_DATA_DIR")
         os.environ["PULSE_DATA_DIR"] = self.root
         self.addCleanup(self._restore)

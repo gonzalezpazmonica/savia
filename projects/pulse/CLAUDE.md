@@ -6,6 +6,10 @@
 
 Núcleo determinista, sin modelo en el camino crítico, que publica lo que pasa en la planta de trabajo (trabajos, propuestas, latido) mediante ficheros locales que lee Soul. Python estándar ≥ 3.9, sin dependencias (D2).
 
+## Bloqueos del guard de efectos (SE-508)
+
+`pulse latido` y `pulse deliver` publican como `PENDIENTE_MANANA` lo que el guard de MCP y web rechazó sin nadie delante en las últimas 24 h (`pulse/efectos.py`). Lee `output/mcp-effect-guard/decisions.jsonl` de la copia principal y sus worktrees; `PULSE_EFECTOS_REGISTRO` (rutas separadas por `:`) las sustituye. Solo lectura del registro. Este aviso no lanza notificación del sistema (no despierta a nadie): queda en `inbox` y `status`. Qué bloqueos iban en cada aviso se anota en `efectos.json` (solo lo escribe y lee Pulse) para no repetir lo que Soul acusó; ilegible, se repite. Una fecha a más de 5 minutos en el futuro es una línea ilegible. Pruebas: `tests/test_efectos.py`.
+
 ## Estado: slice S1
 
 Hecho: contratos con esquema y validador (`schemas/`, `pulse/schema.py`), lanzador que emite inicio, latido y fin con código y clase (`pulse run`), `pulse status`, `pulse inbox` y canal de respaldo (`pulse deliver`).

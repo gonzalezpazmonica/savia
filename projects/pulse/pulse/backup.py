@@ -100,6 +100,11 @@ def pendientes(root, ahora=None, incluir_respaldo=False):
             if store.parse_ts(p["caduca"]) > ahora and p["id"] not in acusados and p["id"] not in por_respaldo]
 
 
+def espera_al_resumen(p):
+    """Lo de la mañana no despierta a nadie: queda en `inbox` y `status`, sin notificación."""
+    return p["fuente"] == "PENDIENTE_MANANA" and not p["critica"]
+
+
 def es_aviso(p):
     """Fin correcto de un trabajo: informa, no pide nada (su propia petición dice que no hay que hacer nada)."""
     return p["fuente"] == "AVISO_RUN" and not p["id"].startswith("nocturna-") and not p["critica"] and p["si_no_contestas"] == events.NADA_QUE_HACER
@@ -159,7 +164,7 @@ def entregar(root, max_validez=MAX_VALIDEZ_DEFECTO, maximo=MAX_POR_PASADA, notif
         with store.lock(root):
             events._locked_ledger(root)
             _peticiones_legibles(root)  # la comprobación de fuera del cerrojo no basta: pudo romperse después
-            lista = pendientes(root)[:maximo]
+            lista = [p for p in pendientes(root) if not espera_al_resumen(p)][:maximo]
         for pet in lista:
             with store.lock(root):
                 events._locked_ledger(root)  # ilegible: ni se avisa ni se podría anotar

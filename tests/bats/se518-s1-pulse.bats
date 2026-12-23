@@ -9,6 +9,7 @@ PULSE="$REPO_ROOT/projects/pulse/bin/pulse"
 
 setup() {
   export PULSE_DATA_DIR="$BATS_TEST_TMPDIR/datos/pulse"
+  export PULSE_EFECTOS_REGISTRO="$BATS_TEST_TMPDIR/sin-registro.jsonl"
 }
 
 @test "batería unittest de Pulse S1 en verde" {
