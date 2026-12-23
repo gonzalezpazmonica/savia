@@ -178,3 +178,42 @@ body'
   run bash "$HOOK" <<< "$payload"
   [ "$status" -eq 2 ]
 }
+
+# ── N1 isolation in every vault layout the hook scopes (audit aud14 P1) ──────
+
+# vault_payload <path> <confidentiality> <project>
+vault_payload() {
+  jq -n --arg p "$1" --arg c "---
+entity_type: inbox
+project: $3
+title: x
+confidentiality: $2
+created: 2026-05-07
+updated: 2026-05-07
+---
+
+body" '{tool_input:{file_path:$p,content:$c}}'
+}
+
+@test "N1 blocks in projects/{slug}/vault" {
+  run bash "$HOOK" <<< "$(vault_payload projects/foo/vault/x.md N1 foo)"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"not allowed inside a project vault"* ]]
+}
+
+@test "N1 blocks in nested and uppercase vault layouts" {
+  for p in projects/foo/sub/vault/x.md projects/Foo/vault/x.md \
+           projects/Foo_main/foo-u/vault/x.md /srv/projects/ws/projects/foo/vault/a/x.md; do
+    slug=foo; [[ "$p" == *Foo* ]] && slug=Foo
+    run bash "$HOOK" <<< "$(vault_payload "$p" N1 "$slug")"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"not allowed inside a project vault"* ]]
+  done
+}
+
+@test "projects/{slug}/vault accepts N4 and blocks another project's note" {
+  run bash "$HOOK" <<< "$(vault_payload projects/foo/vault/x.md N4 foo)"
+  [ "$status" -eq 0 ]
+  run bash "$HOOK" <<< "$(vault_payload projects/foo/vault/x.md N4 other)"
+  [ "$status" -eq 2 ]
+}

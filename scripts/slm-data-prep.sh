@@ -183,7 +183,8 @@ cmd_format() {
   done
   [[ -z "$project" ]] && die "Usage: format --project NAME [--method sft|dpo]"
   [[ "$method" == "sft" || "$method" == "dpo" ]] || die "invalid --method '$method' (sft|dpo)"
-  [[ "$chunk_size" =~ ^[0-9]+$ && "$stride" =~ ^[0-9]+$ ]] || die "--chunk-size/--stride must be integers"
+  [[ "$chunk_size" =~ ^[0-9]+$ ]] || die "--chunk-size/--stride must be integers"
+  [[ "$stride" =~ ^[0-9]+$ ]] || die "--chunk-size/--stride must be integers"
   (( chunk_size > 0 && stride < chunk_size )) || die "need chunk-size > 0 and stride < chunk-size"
 
   local odir; odir=$(_output_dir "$project")

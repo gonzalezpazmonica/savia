@@ -16,6 +16,8 @@ set -u
 
 STATUS_DIR="${SAVIA_DAEMON_STATUS_DIR:-$HOME/.savia/outlook-inbox}"
 STALE_THRESHOLD_SECONDS="${SAVIA_STALE_THRESHOLD_SECONDS:-1800}"  # 30 min
+# El umbral entra en aritmética: un valor no numérico del entorno vuelve al valor por defecto.
+[[ "$STALE_THRESHOLD_SECONDS" =~ ^[0-9]+$ ]] || STALE_THRESHOLD_SECONDS=1800
 
 ACCOUNTS=("account1" "account2")
 

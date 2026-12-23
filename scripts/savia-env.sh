@@ -347,7 +347,8 @@ savia_autonomous_reviewer() {
 #
 # Returns:
 #   0 + parent name  — parent resolved (chain ends in manual by construction)
-#   5               — unknown mode: chain does NOT terminate in manual (invariant)
+#   5               — unknown mode or unknown SAVIA_HANDBACK_PARENT: chain does NOT
+#                     terminate in manual (invariant)
 savia_handback_chain() {
   local modo="${1:-}"
   case "$modo" in
@@ -360,8 +361,19 @@ savia_handback_chain() {
       return 0
       ;;
     subagent|subagente|delegado|delegate)
-      printf '%s\n' "${SAVIA_HANDBACK_PARENT:-orquestador}"
-      return 0
+      # Only nodes of the chain may be declared as parent. This rejects made-up
+      # names; it does not authenticate who actually invoked the subagent.
+      local padre="${SAVIA_HANDBACK_PARENT:-orquestador}"
+      case "$padre" in
+        orquestador|dev-orchestrator|\
+        overnight-sprint|code-improvement-loop|tech-research-agent|\
+        court-orchestrator|truth-tribunal-orchestrator|recommendation-tribunal-orchestrator)
+          printf '%s\n' "$padre"
+          return 0
+          ;;
+      esac
+      echo "savia-env: handback: SAVIA_HANDBACK_PARENT no es un nodo de la cadena de escalado (SE-332)" >&2
+      return 5
       ;;
     *)
       # Unknown mode: no guaranteed manual terminal — invariant violation.

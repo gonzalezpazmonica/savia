@@ -5,6 +5,8 @@ setup() {
   cd "$BATS_TEST_DIRNAME/../.." || exit 1
   ROOT="$PWD"
   TMPDIR=$(mktemp -d)
+  # El selector acepta el tier por entorno: sin esto, «sin argumentos» depende de la sesión.
+  unset SAVIA_MODEL_TIER
 }
 
 teardown() {
@@ -70,6 +72,21 @@ teardown() {
   ! echo "$output" | grep -q "SAVIA_CONTEXT_WINDOW=128000"
 }
 
+# claude-<id>:tier:umbral. Límites leídos en modelUsage de `claude -p` (2026-12-21).
+@test "resolver resolves the 5.x models with 1M window and their family tier" {
+  for spec in claude-opus-5-6:max:70 claude-sonnet-5-6:high:65 \
+    claude-haiku-5-5:fast:45 claude-fable-5-2:heavy:70; do
+    IFS=: read -r m tier pct <<< "$spec"
+    run bash -c "echo '' | $ROOT/scripts/model-capability-resolver.sh --model $m"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"SAVIA_CONTEXT_WINDOW=1000000"* ]]
+    [[ "$output" == *"SAVIA_MODEL_TIER=$tier"* ]]
+    [[ "$output" == *"SAVIA_COMPACT_THRESHOLD=$pct"* ]]
+    [[ "$output" == *"SAVIA_SUPPORTS_THINKING=true"* ]]
+    [[ "$output" == *"SAVIA_MODEL_METADATA_STATUS=verified"* ]]
+  done
+}
+
 @test "adaptive-strategy-selector.sh exists and is executable" {
   [ -x "$ROOT/scripts/adaptive-strategy-selector.sh" ]
 }
@@ -97,7 +114,6 @@ teardown() {
 }
 
 @test "strategy selector fails gracefully for unknown tier" {
-  [[ -n "${CI:-}" ]] && skip "needs model-capability-resolver"
   run bash -c "echo '' | $ROOT/scripts/adaptive-strategy-selector.sh banana 2>&1"
   [ "$status" -eq 1 ]
   echo "$output" | grep -qi "unknown tier"
@@ -112,7 +128,6 @@ teardown() {
 }
 
 @test "strategy selector fails with no arguments" {
-  [[ -n "${CI:-}" ]] && skip "needs model-capability-resolver"
   run bash -c "echo '' | $ROOT/scripts/adaptive-strategy-selector.sh 2>&1"
   [ "$status" -ne 0 ]
 }

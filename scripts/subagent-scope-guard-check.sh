@@ -27,7 +27,7 @@ guard_body() {
 }
 
 check_guard() {
-  local f="$1" body state
+  local f="$1" body state nlines
   [[ -f "$f" ]] || { echo "falta $f"; return 1; }
   [[ "$(first_heading "$f")" == "## Subagent Scope Guard" ]] \
     || { echo "el guard no es el primer heading: $f"; return 1; }
@@ -35,7 +35,8 @@ check_guard() {
   for state in DONE DONE_WITH_CONCERNS BLOCKED; do
     [[ "$body" == *"$state"* ]] || { echo "sin estado $state: $f"; return 1; }
   done
-  [[ "$(wc -l < "$f")" -le 150 ]] || { echo "más de 150 líneas: $f"; return 1; }
+  nlines="$(wc -l < "$f")"
+  [[ "$nlines" -le 150 ]] || { echo "más de 150 líneas: $f"; return 1; }
 }
 
 files=("$@")

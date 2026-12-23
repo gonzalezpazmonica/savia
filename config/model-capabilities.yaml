@@ -7,6 +7,32 @@
 
 models:
   # ── Anthropic Claude ──
+  # 5.x: contexto medido con `claude -p --output-format json` (2026-12-21); thinking
+  # adaptativo según la página pública de modelos de Anthropic.
+  claude-fable-5-2:
+    context_window: 1000000
+    tier: heavy
+    supports_extended_thinking: true
+    recommended_compact_threshold_pct: 70
+
+  claude-opus-5-6:
+    context_window: 1000000
+    tier: max
+    supports_extended_thinking: true
+    recommended_compact_threshold_pct: 70
+
+  claude-sonnet-5-6:
+    context_window: 1000000
+    tier: high
+    supports_extended_thinking: true
+    recommended_compact_threshold_pct: 65
+
+  claude-haiku-5-5:
+    context_window: 1000000
+    tier: fast
+    supports_extended_thinking: true
+    recommended_compact_threshold_pct: 45
+
   claude-opus-4-7:
     context_window: 1000000
     tier: max
