@@ -42,6 +42,13 @@ describe('SE-489 M6 — señales de la consulta', () => {
     expect(chooseByQuery(request(query, extra))).toEqual({ route, motive });
   });
 
+  it.each([
+    'qué norma sustituyó a la anterior', 'quién reemplazó la norma', 'qué cláusulas quedaron sustituidas',
+    'normas vigentes', 'versiones del contrato', 'revisiones anteriores', 'normas derogadas', 'normas reemplazadas',
+  ])('forma temporal «%s» → M5', (query) => {
+    expect(chooseByQuery(request(query))).toEqual({ route: 'M5', motive: 'temporal' });
+  });
+
   it('sin señal en la consulta no decide por texto', () => {
     expect(chooseByQuery(request('conservación de registros'))).toBeUndefined();
   });
@@ -56,6 +63,11 @@ describe('SE-489 M6 — señales de los candidatos', () => {
   });
   it('poca confianza y concentrado en dos documentos: M1', () => {
     expect(chooseByCandidates(q, concentrated)).toEqual({ route: 'M1', motive: 'low-confidence-concentrated' });
+  });
+  it('frontera de dispersión: 3 documentos es poca confianza, 4 es disperso', () => {
+    const spread = (docs: number) => dispersed.map((h, i) => ({ ...h, path: `${Math.min(i, docs - 1)}.md` }));
+    expect(chooseByCandidates(q, spread(3))).toEqual({ route: 'M0', motive: 'low-confidence' });
+    expect(chooseByCandidates(q, spread(4))).toEqual({ route: 'M0', motive: 'dispersed-no-budget' });
   });
   it('AC-7: disperso sin presupuesto declarado nunca es M4', () => {
     expect(chooseByCandidates(q, dispersed)).toEqual({ route: 'M0', motive: 'dispersed-no-budget' });
