@@ -22,6 +22,9 @@
 # Reference: docs/rules/domain/autonomous-safety.md
 
 set -uo pipefail
+# Los avisos van por una tubería al registrador. Si este no arranca, escribirlos no puede matar la
+# generación a medias y publicar un AGENTS.md sin filas.
+trap '' PIPE
 
 ROOT="${PROJECT_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 AGENTS_DIR="${AGENTS_DIR:-${ROOT}/.opencode/agents}"
@@ -134,16 +137,23 @@ extract_tools() {
   ' "$file"
 }
 
-# Truncate to 120 chars and escape pipes (so it survives a markdown table cell)
+# Truncate to 120 chars, then neutralise pipes and HTML: AGENTS.md se lee como instrucciones y un
+# comentario HTML no se ve al renderizar, pero el modelo sí lo lee.
 sanitise_description() {
   local s="$1"
   # Collapse whitespace
   s=$(echo "$s" | tr -s '[:space:]' ' ' | sed -E 's/^ +| +$//g')
-  # Escape pipes
-  s="${s//|/\\|}"
   if [[ ${#s} -gt 120 ]]; then
     s="${s:0:117}..."
   fi
+  # La barra invertida primero: `\|` de origen dejaría la columna abierta.
+  s="${s//\\/\\\\}"
+  s="${s//|/\\|}"
+  local next
+  while [[ "$s" =~ \<([A-Za-z!/?]) ]]; do
+    next="${BASH_REMATCH[1]}"
+    s="${s//"<$next"/"&lt;$next"}"
+  done
   echo "$s"
 }
 
@@ -209,12 +219,15 @@ the Stop hook `agents-md-auto-regenerate.sh` whenever an agent file changes.
 HEADER
   # Iterate agents alphabetically — sort -V for stable output
   local rows=""
+  local token='^[A-Za-z0-9][A-Za-z0-9_.-]*$'
+  local tool_list='^[A-Za-z0-9_.:*(), /-]+$'
   while IFS= read -r f; do
     [[ -f "$f" ]] || continue
     [[ "$(basename "$f")" == "README.md" ]] && continue
     local name perm desc tools model
     name=$(extract_field "$f" "name")
     [[ -z "$name" ]] && { echo "WARN: skipping ${f}: no name field" >&2; continue; }
+    [[ "$name" =~ $token ]] || { echo "WARN: skipping ${f}: invalid name field" >&2; continue; }
     perm=$(extract_field "$f" "permission_level")
     [[ -z "$perm" ]] && perm="—"
     model=$(extract_field "$f" "model_tier")
@@ -223,10 +236,17 @@ HEADER
     desc=$(sanitise_description "$desc")
     tools=$(extract_tools "$f")
     [[ -z "$tools" ]] && tools="—"
+    # AGENTS.md se lee como instrucciones: nada de `|`, HTML ni texto libre en estas celdas.
+    [[ "$perm" == "—" || "$perm" =~ $token ]] || { echo "WARN: ${f}: invalid permission_level" >&2; perm="invalid"; }
+    [[ "$model" == "—" || "$model" =~ $token ]] || { echo "WARN: ${f}: invalid model_tier" >&2; model="invalid"; }
+    [[ "$tools" == "—" || "$tools" =~ $tool_list ]] || { echo "WARN: ${f}: invalid tools" >&2; tools="invalid"; }
     rows+="| ${name} | ${model} | ${perm} | ${tools} | ${desc} |"$'\n'
   done < <(find "${AGENTS_DIR}" -maxdepth 1 -type f -name '*.md' | sort)
   printf '%s' "$rows"
 }
+
+# mv sobre un directorio (o un enlace a uno) metería el temporal dentro de él, quizá fuera del repo.
+[[ -d "$TARGET" ]] && { echo "ERROR: $TARGET is a directory; refusing" >&2; exit 2; }
 
 GENERATED=$(build)
 
@@ -238,8 +258,11 @@ case "$MODE" in
       # primitive, preserving any @user blocks present in the file.
       table_content=$(printf '%s' "$GENERATED" | awk '/^\| Name \| Tier \|/{flag=1} flag')
       [[ -f "$TARGET" ]] || {
-        # First-time bootstrap: write header-only file (without table)
-        printf '%s' "$GENERATED" | awk '/^\| Name \| Tier \|/{exit} {print}' > "$TARGET"
+        # First-time bootstrap: write header-only file (without table).
+        # Temporal + mv: `>` seguiría un enlace colgante y crearía su destino.
+        tmp=$(mktemp)
+        printf '%s' "$GENERATED" | awk '/^\| Name \| Tier \|/{exit} {print}' > "$tmp"
+        mv "$tmp" "$TARGET"
       }
       printf '%s' "$table_content" | bash "$(dirname "$0")/sentinel-regen.sh" inject "$TARGET" agents-table
       echo "wrote (sentinel) ${TARGET} ($(wc -l < "$TARGET") lines)"

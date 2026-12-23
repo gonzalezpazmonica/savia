@@ -29,18 +29,12 @@
 .claude/hooks/pre-llm-tabular-detect.sh	MD_LINES	TOTAL_TABULAR=$((CSV_LINES + MD_LINES))
 .claude/hooks/pre-llm-tabular-detect.sh	mode	if ((mode == "keep") == (t == 1)) print line[i]
 .claude/hooks/protected-job-guard.sh	SAVIA_DELEGATION_DEPTH	elif [[ "${SAVIA_DELEGATION_DEPTH:-0}" -ge 1 ]]; then
-.claude/hooks/re-anchor-redlines.sh	ANCHOR_INTERVAL	if [[ "$((TURN_COUNT % ANCHOR_INTERVAL))" -eq 0 ]] && [[ "$TURN_COUNT" -gt 0 ]]; then
 .claude/hooks/session-init.sh	LP_ACTIVE	if [ "${LP_ACTIVE:-0}" -gt 0 ]; then
 .claude/hooks/spec156-token-budget-projection.sh	CTX_TARGET	PROJECTED=$(( PROMPT_TOKENS + CTX_TARGET ))
-.claude/hooks/stop-quality-gate.sh	SECRETS_FOUND	if [ "$SECRETS_FOUND" -gt 0 ]; then
 .claude/hooks/token-tracker-middleware.sh	MAX	PCT=$(( USED * 100 / MAX ))
 .claude/hooks/token-tracker-middleware.sh	USED	PCT=$(( USED * 100 / MAX ))
 .claude/hooks/token-tracker-middleware.sh	USED	[[ "$USED" -eq 0 ]] && exit 0 # Variables no disponibles → fail-safe
 projects/savia-vaults/scripts/install.sh	NODE_VERSION	if [[ "$NODE_VERSION" -lt 22 ]]; then
-scripts/agent-depth-limit.sh	MAX_DEPTH	[[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]] && depth_ok="false"
-scripts/agent-depth-limit.sh	MAX_DEPTH	[[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]] && depth_status="FAIL"
-scripts/agent-depth-limit.sh	MAX_DEPTH	if [[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]]; then
-scripts/agent-depth-limit.sh	MAX_DEPTH	if [[ "$MAX_DEPTH_VAL" -gt "$MAX_DEPTH" ]]; then
 scripts/agent-run-logger.sh	status	.[$status] = ((.[$status] // 0) + 1)
 scripts/agent-run-logger.sh	tool	.tools_invoked[$tool] = ((.tools_invoked[$tool] // 0) + 1) |
 scripts/agent-run-report.sh	count	if [[ "$count" -eq 0 ]]; then
@@ -58,9 +52,6 @@ scripts/agent-size-remediation-plan.sh	block_count	if [[ "$block_count" -ge 3 ]]
 scripts/agent-size-remediation-plan.sh	BUDGET	if [[ "$size" -gt "$BUDGET" ]]; then
 scripts/agent-size-remediation-plan.sh	BUDGET	offenders_json+="{\"file\":\"$rel\",\"size_bytes\":$size,\"over_budget\":$((size - BUDGET)),\"extractable_blocks\":\"$blocks\",\"estimated_savings_bytes\":$savings},"
 scripts/agent-size-remediation-plan.sh	BUDGET	over=$((size - BUDGET))
-scripts/agent-wait-idle.sh	TIMEOUT	if [[ $ELAPSED -ge $TIMEOUT ]]; then
-scripts/agent-wait-idle.sh	IDLE_THRESHOLD	if [[ $IDLE_DURATION -ge $IDLE_THRESHOLD ]]; then
-scripts/agents-catalog-sync.sh	catalog_rows	[[ "$catalog_rows" -gt 0 ]] && catalog_rows=$((catalog_rows - 1))
 scripts/always-on/detectors/memory-consolidation.sh	THRESHOLD	if [[ "$TOTAL" -ge "$THRESHOLD" ]] || [[ "$DAYS_SINCE" -ge 7 ]]; then
 scripts/always-on/detectors/memory-consolidation.sh	TOTAL	if [[ "$TOTAL" -ge "$THRESHOLD" ]] || [[ "$DAYS_SINCE" -ge 7 ]]; then
 scripts/always-on/detectors/memory-consolidation.sh	TOTAL	if [[ -z "$TOTAL" ]] || [[ "$TOTAL" -eq 0 ]]; then
@@ -68,7 +59,6 @@ scripts/architectural-vocabulary-audit.sh	VIOLATIONS	if [ "$VIOLATIONS" -gt 0 ];
 scripts/audit-all-bats.sh	MIN_SCORE	if [[ "$score" -lt "$MIN_SCORE" ]]; then
 scripts/audit-all-bats.sh	MAX_PARALLEL	while [[ $(jobs -rp | wc -l) -ge $MAX_PARALLEL ]]; do
 scripts/audit-receipts.sh	seq	seq=$((seq + 1))
-scripts/backlog-pbi-crud.sh	counter	counter=$((counter + 1))
 scripts/baseline-tighten.sh	PREVIOUS	elif [[ "$CURRENT" -lt "$PREVIOUS" ]]; then
 scripts/baseline-tighten.sh	PREVIOUS	if [[ "$CURRENT" -gt "$PREVIOUS" ]]; then
 scripts/blast-radius.sh	max_depth	[[ "$cdepth" -gt "$max_depth" ]] && continue
@@ -80,7 +70,6 @@ scripts/blast-radius.sh	d	if [[ "$d" -eq 1 ]]; then echo "HIGH"
 scripts/blast-radius.sh	d	if [[ "$d" -eq 1 ]]; then echo 10
 scripts/blast-radius.sh	s	if [[ "$s" -le 20 ]]; then echo "LOW"
 scripts/changelog-consolidate.sh	first_header	sed -n "1,$((first_header-1))p" "$CHANGELOG"
-scripts/check-daemon-auth.sh	STALE_THRESHOLD_SECONDS	if [ "$age_minutes" != "null" ] && [ "$age_minutes" -gt $(( STALE_THRESHOLD_SECONDS / 60 )) ]; then
 scripts/ci-bats-deps.sh	bats_latest	if [[ "${bats_latest%.*}" -gt "${deps_latest%.*}" ]]; then
 scripts/ci-extended-checks.sh	compliance	if [[ "$compliance" -ge "$floor" ]]; then
 scripts/ci-extended-checks.sh	baseline_count	if [[ "$current_count" -le "$baseline_count" ]]; then
@@ -186,8 +175,6 @@ scripts/enterprise/governance-audit-trail.sh	1	[[ "$(tr -d '\000' < "$1" | wc -c
 scripts/enterprise/governance-audit-trail.sh	1	need_val() { [[ "$1" -ge 2 ]] || usage_err "$2 requires a value"; }
 scripts/enterprise/project-valuation.sh	1	elif (( $(echo "$strategic_value >= 4" | awk '{print ($1 >= 4)}') )); then
 scripts/enterprise/project-valuation.sh	1	if (( $(echo "$strategic_value >= 7" | awk '{print ($1 >= 7)}') )); then
-scripts/enterprise/rbac-check.sh	exit_code	**{'allowed': $([[ $exit_code -eq 0 ]] && echo 'True' || echo 'False')})
-scripts/enterprise/rbac-check.sh	exit_code	d['allowed'] = $([[ $exit_code -eq 0 ]] && echo 'True' || echo 'False')
 scripts/estimate-calibrate.sh	COUNT	elif [[ "$COUNT" -gt 0 ]]; then
 scripts/estimate-calibrate.sh	COUNT	if [[ "$COUNT" -ge "$MIN_SAMPLES" ]]; then
 scripts/estimate-calibrate.sh	MIN_SAMPLES	if [[ "$COUNT" -ge "$MIN_SAMPLES" ]]; then
@@ -207,7 +194,6 @@ scripts/executive-audit.sh	SEC_FINDINGS	SEC_CONTRIB=0; [ "$SEC_FINDINGS" -eq 0 ]
 scripts/executive-audit.sh	1	pct() { [ "$2" -eq 0 ] && echo 0 || echo $(( ($1 * 100) / $2 )); }
 scripts/executive-audit.sh	2	pct() { [ "$2" -eq 0 ] && echo 0 || echo $(( ($1 * 100) / $2 )); }
 scripts/exit-drill-execute.sh	t0	local duration=$((t1 - t0))
-scripts/fix-survival-check.sh	1	since_date() { date -u -d "$1 days ago" +"%Y-%m-%d" 2>/dev/null || python3 -c "from datetime import date, timedelta; print((date.today()-timedelta(days=$1)).isoformat())"; }
 scripts/focal-status.sh	switches	elif [[ $switches -le 6 ]]; then
 scripts/focal-status.sh	switches	if [[ $switches -le 3 ]]; then
 scripts/focal-status.sh	n	if [[ ${#s} -gt $n ]]; then
@@ -222,8 +208,6 @@ scripts/guardrail-audit.sh	SKILLS	echo "| **total guardrails** | **$((HOOKS + AG
 scripts/hashline-edit.sh	MATCH_LINENO	CENTER_LINENO=$(( MATCH_LINENO + CENTER_OFFSET ))
 scripts/hashline-guard.sh	anchor_line_count	file_section=$(sed -n "${match_lineno},$((match_lineno + anchor_line_count - 1))p" "$file")
 scripts/hashline-guard.sh	match_lineno	file_section=$(sed -n "${match_lineno},$((match_lineno + anchor_line_count - 1))p" "$file")
-scripts/hashline-guard.sh	match_lineno	local center_lineno=$(( match_lineno + center_offset ))
-scripts/hashline-guard.sh	anchor_line_count	local center_offset=$(( anchor_line_count / 2 ))
 scripts/hashline-guard.sh	lineno	local end=$(( lineno + 1 ))
 scripts/hashline-guard.sh	lineno	local start=$(( lineno - 1 ))
 scripts/hook-assignment-rule.sh	doc_score	elif [[ "$doc_score" -gt "$hook_score" ]]; then
@@ -261,7 +245,6 @@ scripts/learning-report.sh	ACTIVATED	if awk -v d="$DELTA" 'BEGIN{exit !(d<=0)}' 
 scripts/lib/adb-wrapper.sh	interval	if ! _adb_is_uint "$interval" || (( interval < 1 )); then
 scripts/lib/adb-wrapper.sh	timeout	local deadline=$(( SECONDS + timeout ))
 scripts/lib/adb-wrapper.sh	seconds	printf '%s.000' "$(( now - seconds ))"
-scripts/llm-training/prepare-training-data.sh	LIMIT	[[ $LIMIT -gt 0 && $count -ge $LIMIT ]] && break
 scripts/mcp-security-audit.sh	code	[[ "$code" -eq 0 ]] && { code=2; result=unknown; gap="osv-receipt:unreadable"; reason="recibo no escrito"; }
 scripts/mcp-security-audit.sh	MIN_SEVERITY	if [[ "$(sev_rank "$MIN_SEVERITY")" -eq 0 ]]; then
 scripts/memory-canary-check.sh	SOFT_CAP	[[ "$LINES" -gt "$SOFT_CAP" ]] && ERRORS+=("lines_over_cap:$LINES/$SOFT_CAP")
@@ -343,8 +326,6 @@ scripts/sagi-e2e.sh	steps_done	if (( steps_done >= 2 )); then quality=$(( qualit
 scripts/sagi-e2e.sh	steps_done	if (( steps_done >= 3 )); then quality=$(( quality + 20 )); fi # VALIDAR
 scripts/sagi-e2e.sh	steps_done	if (( steps_done >= 4 )); then quality=$(( quality + 20 )); fi # PERSISTIR
 scripts/sagi-e2e.sh	steps_done	if (( steps_done >= 5 )); then quality=$(( quality + 30 )); fi # MEDIR
-scripts/savia-flow-ops.sh	num	[ -n "$num" ] && [ "$num" -gt "$max_id" ] 2>/dev/null && max_id="$num"
-scripts/savia-flow-ops.sh	max_id	local next_id=$((max_id + 1))
 scripts/savia-flow-timesheet.sh	2	if (!(($2) in sum)) order[++n] = $2
 scripts/savia-flow-timesheet.sh	from	local y=$((10#${from:0:4})) m=$((10#${from:5:2})) ym all=""
 scripts/savia-hub-sync.sh	BR	[ "$(g rev-list --count "HEAD..origin/$BR")" -eq 0 ] || die 7 "El remote tiene cambios nuevos: ejecuta pull antes de push"
@@ -394,7 +375,6 @@ scripts/slm-train.sh	vram_mb	elif [[ "$vram_mb" -ge 6000 ]]; then
 scripts/slm-train.sh	vram_mb	elif [[ "$vram_mb" -ge 8000 ]]; then
 scripts/slm-train.sh	vram_mb	if [[ "$vram_mb" -ge 20000 ]]; then
 scripts/slm-train.sh	lora_rank	lora_alpha=$((lora_rank * 2)),
-scripts/sovereignty-pack.sh	TIER	[[ $TIER -ge 2 ]] && download_node
 scripts/spec-budget.sh	SEED	RANDOM=$((SEED % 32768))
 scripts/spec-budget.sh	hi	if [[ "$v" -gt "$hi" ]]; then v=$hi; fi
 scripts/spec-budget.sh	v	if [[ "$v" -gt "$hi" ]]; then v=$hi; fi
@@ -432,9 +412,6 @@ scripts/twin-load.sh	TOKEN_BUDGET	TWIN_CONTENT="${TWIN_CONTENT:0:$(( TOKEN_BUDGE
 scripts/twin-load.sh	TOKEN_BUDGET	if [[ "$TOKEN_EST" -gt "$TOKEN_BUDGET" ]]; then
 scripts/twin-refresh.sh	SLIP_NUM	if [[ "$SLIP_NUM" -ge 4 ]] || [[ "$NEXT_BLOCKER_VAL" != "no blockers detected" ]]; then
 scripts/twin-refresh.sh	SLIP_NUM	if [[ "$SLIP_NUM" -ge 6 ]]; then
-scripts/validate-ci-local.sh	DIRTY	if [[ "$DIRTY" -eq 0 ]]; then
-scripts/validate-critical-facts-cap.sh	l_end	if [[ "$n_start" -ne 1 || "$n_end" -ne 1 || "${l_start:-0}" -ge "${l_end:-0}" ]]; then
-scripts/validate-critical-facts-cap.sh	l_start	if [[ "$n_start" -ne 1 || "$n_end" -ne 1 || "${l_start:-0}" -ge "${l_end:-0}" ]]; then
 scripts/validate-devops-checks.sh	with_dates	elif [[ "$with_dates" -eq 0 ]]; then
 scripts/validate-devops-checks.sh	total	if [[ "$total" -eq 0 ]]; then
 scripts/validate-devops.sh	REPORT	[[ "$(jq '.summary.fail' <<<"$REPORT")" -eq 0 ]] || exit 1

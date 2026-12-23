@@ -62,30 +62,35 @@ command -v jq >/dev/null 2>&1 || { source "$(dirname "${BASH_SOURCE[0]}")/lib/ho
 FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null) || exit 0
 [[ -z "$FILE_PATH" ]] && exit 0
 
-# Normalize path (resolve ../ + Windows backslashes).
-NORM_PATH="$FILE_PATH"
-if command -v python3 >/dev/null 2>&1; then
-  NORM_PATH=$(python3 -c "import os,sys;print(os.path.normpath(sys.argv[1]).replace(chr(92),'/'))" "$FILE_PATH" 2>/dev/null) || NORM_PATH="$FILE_PATH"
+# Normalize path (resolve ../ + Windows backslashes) in two views: the lexical
+# one and the one the write lands on (symlinks resolved). Either of them can put
+# the note in scope, so a link into a vault or out of it does not skip the gate.
+command -v python3 >/dev/null 2>&1 || exit 0   # python3 absent → no-op (cannot validate)
+
+resolve_path() {   # $1: normpath | realpath
+  python3 -c 'import os,sys;print(getattr(os.path,sys.argv[1])(sys.argv[2].replace(chr(92),"/")).replace(chr(92),"/"))' "$1" "$FILE_PATH" 2>/dev/null
+}
+
+in_scope() {
+  # Only .md / .markdown
+  case "$1" in *.md|*.markdown) ;; *) return 1 ;; esac
+  # Only under projects/*/vault/
+  case "$1" in */projects/*/vault/*|projects/*/vault/*) ;; *) return 1 ;; esac
+  # SPEC-128 exemptions (path-based, no validation needed).
+  case "$1" in
+    */PROJECT_TEMPLATE/vault/*|PROJECT_TEMPLATE/vault/*) return 1 ;;
+    */vault/.obsidian/*|*/vault/README.md)                return 1 ;;
+  esac
+}
+
+if ! NORM_PATH=$(resolve_path normpath) || ! REAL_PATH=$(resolve_path realpath); then
+  echo "BLOCKED [vault-frontmatter-gate]: cannot resolve path $FILE_PATH" >&2
+  exit 2
 fi
-
-# Scope: only act on .md / .markdown
-case "$NORM_PATH" in
-  *.md|*.markdown) ;;
-  *) exit 0 ;;
-esac
-
-# Scope: only act under projects/*/vault/
-case "$NORM_PATH" in
-  */projects/*/vault/*|projects/*/vault/*) ;;
-  *) exit 0 ;;
-esac
-
-# SPEC-128 exemptions (path-based, no validation needed).
-case "$NORM_PATH" in
-  */PROJECT_TEMPLATE/vault/*|PROJECT_TEMPLATE/vault/*) exit 0 ;;
-  */vault/.obsidian/*)                                  exit 0 ;;
-  */vault/README.md)                                    exit 0 ;;
-esac
+GATED=()
+in_scope "$NORM_PATH" && GATED+=("$NORM_PATH")
+[[ "$REAL_PATH" != "$NORM_PATH" ]] && in_scope "$REAL_PATH" && GATED+=("$REAL_PATH")
+[[ ${#GATED[@]} -gt 0 ]] || exit 0
 
 # Resolve content from tool_input. Edit gives `new_string` (post-edit text);
 # Write/MultiEdit give `content`. We validate the post-write text.
@@ -99,13 +104,13 @@ CONTENT=$(printf '%s' "$INPUT" | jq -r '
 # Pass content via stdin to the validator with the path hint for inference.
 # vault-validate.py infers expected_slug from path → enables cross-project
 # block + N1-in-vault block automatically.
-if ! command -v python3 >/dev/null 2>&1; then
-  exit 0   # python3 absent → no-op (cannot validate)
-fi
-
-VALIDATOR_OUT=$(printf '%s' "$CONTENT" | python3 "$VALIDATOR" \
-  --check-text - --path "$NORM_PATH" --quiet 2>&1)
-RC=$?
+RC=0
+for NORM_PATH in "${GATED[@]}"; do
+  VALIDATOR_OUT=$(printf '%s' "$CONTENT" | python3 "$VALIDATOR" \
+    --check-text - --path "$NORM_PATH" --quiet 2>&1)
+  RC=$?
+  [[ $RC -eq 0 ]] || break
+done
 
 if [[ $RC -eq 0 ]]; then
   exit 0

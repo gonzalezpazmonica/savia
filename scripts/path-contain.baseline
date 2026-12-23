@@ -45,7 +45,6 @@ scripts/savia-branch.sh	lock
 scripts/savia-branch.sh	wt
 scripts/savia-branch.sh	wtdir
 scripts/savia-memory-migrate.sh	d
-scripts/savia-school.sh	SCHOOL_ROOT
 scripts/savia-travel-init.sh	tmp_dir
 scripts/savia-travel.sh	HOME
 scripts/savia-voice-chunk.sh	WORKDIR

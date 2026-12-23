@@ -141,18 +141,27 @@ do_remove() {
   fi
 
   if [[ -d "$nido_path" ]]; then
-    local dirty
-    dirty=$(git -C "$nido_path" status --porcelain 2>/dev/null | tr -d '\r')
-    if [[ -n "$dirty" ]] && [[ "$force" != true ]]; then
-      echo "Error: nido '$name' has uncommitted changes. Use --force to discard." >&2
-      echo "Dirty files:" >&2
-      echo "$dirty" >&2
-      exit 1
-    fi
     if [[ "$force" == true ]]; then
       git -C "$REPO_ROOT" worktree remove "$nido_path" --force 2>/dev/null || rm -rf "$nido_path"
     else
-      git -C "$REPO_ROOT" worktree remove "$nido_path" 2>/dev/null || rm -rf "$nido_path"
+      # A failed query is not a clean tree: without --force nothing is deleted
+      # unless git both answers the status and accepts the removal.
+      local dirty
+      if ! dirty=$(git -C "$nido_path" status --porcelain); then
+        echo "Error: 'git status' failed in nido '$name'; cannot verify it is clean. Nothing removed." >&2
+        exit 1
+      fi
+      dirty="${dirty//$'\r'/}"
+      if [[ -n "$dirty" ]]; then
+        echo "Error: nido '$name' has uncommitted changes. Use --force to discard." >&2
+        echo "Dirty files:" >&2
+        echo "$dirty" >&2
+        exit 1
+      fi
+      if ! git -C "$REPO_ROOT" worktree remove "$nido_path"; then
+        echo "Error: 'git worktree remove' failed for nido '$name'. Nothing removed." >&2
+        exit 1
+      fi
     fi
     git -C "$REPO_ROOT" worktree prune 2>/dev/null || true
   fi
