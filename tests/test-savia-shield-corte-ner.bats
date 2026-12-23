@@ -593,3 +593,31 @@ assert_too_large() {
   assert_too_large
   [ ! -f "$WORK/gate.log" ]
 }
+
+# ── El modelo inglés no bloquea por sí solo un texto español (r1 P1) ─────────
+
+@test "texto español sin nombres: el hallazgo del modelo inglés queda en aviso" {
+  py lang_spanish_noise_passes
+}
+
+@test "control: en texto inglés o de idioma dudoso el modelo inglés bloquea" {
+  py lang_english_still_blocks
+}
+
+@test "control: el modelo español, el glosario y las credenciales bloquean igual" {
+  py lang_spanish_model_still_blocks
+}
+
+@test "un aviso en una línea española no tapa el bloqueo del mismo nombre en otra" {
+  py lang_block_survives_dedupe
+}
+
+@test "daemon NER: el ruido inglés no bloquea y no tapa el nombre hallado en español" {
+  py lang_ner_daemon
+}
+
+@test "modelos reales: frases españolas pasan y los nombres bloquean" {
+  run "${SAVIA_SHIELD_NER_PYTHON:-python3}" -B "$REPO/tests/python/shield_corte_ner_cases.py" lang_real_models
+  [ "$status" -ne 3 ] || skip "sin Presidio y los dos modelos (SAVIA_SHIELD_NER_PYTHON)"
+  [ "$status" -eq 0 ]
+}
