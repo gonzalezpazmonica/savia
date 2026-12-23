@@ -6,22 +6,26 @@
 set -euo pipefail
 umask 077
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/lib/school-paths.sh"
 SCHOOL_BASE="${SCHOOL_BASE:-.}"
-SCHOOL_ROOT="${SCHOOL_BASE}/school-savia"
+SCHOOL_ROOT="$(school_resolve_root "${SCHOOL_BASE}")"
 SCHOOL_CONFIG="${SCHOOL_ROOT}/.school-config.md"
-SECURITY="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/savia-school-security.sh"
+SECURITY="${SCRIPT_DIR}/savia-school-security.sh"
 export SCHOOL_BASE
 
 die() { echo "❌ $*" >&2; exit 1; }
 usage() { echo "Usage: $0 {setup|enroll|project-create|submit|evaluate|progress|export|forget} ..." >&2; exit 2; }
 need() { [ "$1" -ge "$2" ] || usage; }
 valid_name() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$ ]] || die "Invalid ${2:-alias}: use [A-Za-z0-9_-], sin espacios ni barras"; }
-enrolled() { valid_name "$1"; [ -d "${SCHOOL_ROOT}/classroom/$1" ] || die "Student not enrolled: $1"; }
+safe() { school_require "${SCHOOL_ROOT}" "$@"; }  # antes de leer o escribir
+enrolled() { valid_name "$1"; safe "classroom/$1"; [ -d "${SCHOOL_ROOT}/classroom/$1" ] || die "Student not enrolled: $1"; }
 security() { bash "${SECURITY}" "$@"; }
 
 # ── School Setup ──────────────────────────────────────────────────────────────
 school_setup() {
   local school_name="$1" course="$2" subject="$3"
+  safe .school-config.md classroom teacher/{evaluations,rubrics} templates shared
   [ ! -e "${SCHOOL_CONFIG}" ] || die "School already set up: ${SCHOOL_CONFIG}"
   mkdir -p "${SCHOOL_ROOT}"/{classroom,teacher/{evaluations,rubrics},templates,shared}
   chmod 700 "${SCHOOL_ROOT}"
@@ -44,7 +48,7 @@ EOF
 # ── Student Enrollment ────────────────────────────────────────────────────────
 school_enroll() {
   local alias="$1"
-  valid_name "${alias}"
+  valid_name "${alias}"; safe "classroom/${alias}"/{projects,portfolio,portfolio.md,progress.md}
   [ -d "${SCHOOL_ROOT}/classroom" ] || die "School not set up: ${SCHOOL_ROOT}"
   mkdir -p "${SCHOOL_ROOT}/classroom/${alias}"/{projects,portfolio}
   chmod 700 "${SCHOOL_ROOT}/classroom/${alias}"
@@ -58,6 +62,7 @@ school_project_create() {
   local alias="$1" project_name="$2"
   enrolled "${alias}"; valid_name "${project_name}" "project name"
   local proj_dir="${SCHOOL_ROOT}/classroom/${alias}/projects/${project_name}"
+  safe "classroom/${alias}/projects/${project_name}/README.md"
   [ ! -e "${proj_dir}" ] || die "Project already exists: ${project_name}"
   mkdir -p "${proj_dir}"
   cat > "${proj_dir}/README.md" <<EOF
@@ -74,6 +79,7 @@ school_submit() {
   local alias="$1" project_name="$2"
   enrolled "${alias}"; valid_name "${project_name}" "project name"
   local proj_dir="${SCHOOL_ROOT}/classroom/${alias}/projects/${project_name}"
+  safe "classroom/${alias}/projects/${project_name}/.submitted"
   [ -d "${proj_dir}" ] || die "Project not found: ${project_name}"
   date -Iseconds > "${proj_dir}/.submitted"
   echo "✅ Submitted: ${project_name}"
@@ -91,10 +97,9 @@ school_evaluate() {
 # ── Show Student Progress ─────────────────────────────────────────────────────
 school_progress() {
   local alias="$1"
-  enrolled "${alias}"
+  enrolled "${alias}"; safe "classroom/${alias}/progress.md"
   echo "📊 Progress: ${alias}"
-  [ ! -f "${SCHOOL_ROOT}/classroom/${alias}/progress.md" ] || \
-    head -20 "${SCHOOL_ROOT}/classroom/${alias}/progress.md"
+  [ ! -f "${SCHOOL_ROOT}/classroom/${alias}/progress.md" ] || head -20 "${SCHOOL_ROOT}/classroom/${alias}/progress.md"
 }
 
 # ── GDPR Data Export (Art. 15): carpeta + evaluaciones cifradas, tar 0600 ─────
@@ -102,6 +107,8 @@ school_export() {
   local alias="$1" parts
   enrolled "${alias}"
   local export_file="${SCHOOL_EXPORT_DIR:-output}/gdpr-export-${alias}-$(date +%Y%m%d).tar.gz"
+  safe "teacher/evaluations/${alias}" .audit.log
+  [ ! -L "${export_file}" ] || die "Export target is a symlink: ${export_file}"
   parts=("classroom/${alias}")
   [ ! -d "${SCHOOL_ROOT}/teacher/evaluations/${alias}" ] || parts+=("teacher/evaluations/${alias}")
   security audit-access "${alias}" "gdpr-export" >/dev/null || die "Audit failed: nothing exported"
@@ -115,11 +122,12 @@ school_export() {
 # ── GDPR Right to Erasure (Art. 17): auditoría primero, falla en cerrado ──────
 school_forget() {
   local alias="$1"
-  valid_name "${alias}"
+  valid_name "${alias}"; safe "classroom/${alias}" "teacher/evaluations/${alias}" .audit.log
   [ -d "${SCHOOL_ROOT}/classroom/${alias}" ] || [ -d "${SCHOOL_ROOT}/teacher/evaluations/${alias}" ] || \
     die "Student not found: ${alias}"
   security audit-access "${alias}" "deletion" >/dev/null || die "Audit failed: nothing deleted"
-  rm -rf "${SCHOOL_ROOT}/classroom/${alias}" "${SCHOOL_ROOT}/teacher/evaluations/${alias}"
+  safe_rm_rf "${SCHOOL_ROOT}" "${SCHOOL_ROOT}/classroom/${alias}" && \
+    safe_rm_rf "${SCHOOL_ROOT}" "${SCHOOL_ROOT}/teacher/evaluations/${alias}" || die "Deletion failed: ${alias}"
   echo "✅ Deletion complete: ${alias}"
 }
 
