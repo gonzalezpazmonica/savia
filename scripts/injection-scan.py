@@ -10,14 +10,16 @@ Uso:
   injection-scan.py scan-file F   → JSON de veredicto del contenido de F (sin política de rutas)
   injection-scan.py scan-stdin    → JSON de veredicto del texto de stdin
 
-Veredicto: {"decision": "ALLOW|WARN|BLOCK", "category", "match", "line", "message", "stdout"}.
   injection-scan.py decide ID allow-once|deny
                                   → anota en el log la decisión de la persona sobre un hallazgo
+
+Veredicto: {"decision": "ALLOW|WARN|BLOCK", "category", "match", "line", "message", "stdout"}.
 
 Cada hallazgo del log lleva `id` (estable para la misma categoría, patrón, origen, línea y
 contenido) y `confidence` (SE-448 S3). La decisión es un registro: no cambia ningún veredicto.
 El texto imperativo dirigido a un agente en contenido de terceros se anota como
-`third-party-directive` (action RECORDED) y nunca bloquea.
+`third-party-directive` (action RECORDED): no cambia ningún veredicto. Su coste corre dentro
+del timeout del hook y por eso está acotado por llamada (DIRECTIVE_SCAN_CHARS).
 Ante cualquier error el proceso sale con código distinto de 0 y el hook bloquea (fail-closed).
 """
 import hashlib
@@ -274,7 +276,8 @@ def should_scan_path(path, workspace):
 # SE-448 S3: contenido de terceros al leer un fichero — external/ o fuera del workspace,
 # salvo los directorios propios de la persona y del arnés.
 OWN_HOME_DIRS = (".claude", ".savia", ".savia-memory")
-# Solo registro: se mira el principio para que no agote el timeout fail-closed del hook.
+# Solo registro: presupuesto por llamada, compartido por todas las rutas, para que no agote
+# el timeout fail-closed del hook. Lo que quede fuera no se anota.
 DIRECTIVE_SCAN_CHARS = 262144
 
 
@@ -520,11 +523,22 @@ def _tag(verdict, source, text):
     verdict["confidence"] = CONFIDENCE[verdict["category"]]
 
 
+def _unterminated(log):
+    """True si el log acaba en una línea sin cerrar (escritura cortada)."""
+    try:
+        with open(log, "rb") as fh:
+            fh.seek(-1, os.SEEK_END)
+            return fh.read(1) != b"\n"
+    except OSError:
+        return False  # no existe o está vacío
+
+
 def _append(log, row):
     try:
         os.makedirs(os.path.dirname(log), exist_ok=True)
+        sep = "\n" if _unterminated(log) else ""
         with open(log, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            fh.write(sep + json.dumps(row, ensure_ascii=False) + "\n")
         return True
     except OSError:
         return False
@@ -535,14 +549,15 @@ def _now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _record_directive(text, source):
-    """Anota texto imperativo dirigido a un agente. No devuelve veredicto: nunca bloquea."""
+def _record_directive(text, source, budget=DIRECTIVE_SCAN_CHARS):
+    """Anota texto imperativo dirigido a un agente en los primeros budget caracteres.
+    No devuelve veredicto."""
     try:
         spec = importlib.util.spec_from_file_location(
             "third_party_directives", os.path.join(HERE, "se448", "third-party-directives.py"))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        found = mod.first_directive(_norm_text(text[:DIRECTIVE_SCAN_CHARS]))
+        found = mod.first_directive(_norm_text(text[:budget]))
         if not found:
             return
         v = {"decision": "ALLOW", "category": "third-party-directive", "match": found[0], "line": found[1]}
@@ -554,11 +569,21 @@ def _record_directive(text, source):
 
 def decide(finding_id, decision, log):
     """Liga la decisión de la persona a un id ya registrado. False si el id no está."""
+    known = False
     try:
-        with open(log, encoding="utf-8") as fh:
-            known = any(json.loads(row).get("id") == finding_id for row in fh if finding_id in row)
-    except (OSError, ValueError):
-        known = False
+        with open(log, encoding="utf-8", errors="replace") as fh:
+            for row in fh:
+                if finding_id not in row:
+                    continue
+                try:
+                    entry = json.loads(row)
+                except ValueError:
+                    continue  # una línea rota no oculta las demás
+                if isinstance(entry, dict) and entry.get("id") == finding_id:
+                    known = True
+                    break
+    except OSError:
+        return False
     return known and _append(log, {"ts": _now(), "id": finding_id, "decision": decision})
 
 
@@ -671,12 +696,17 @@ def hook(data, workspace):
         return {"decision": "ALLOW"}
     v, src = scan_paths(paths, workspace)
     if v["decision"] != "BLOCK":
+        budget = DIRECTIVE_SCAN_CHARS
         for p in paths:
-            if not is_third_party(p if os.path.isabs(p) else os.path.join(cwd, p), workspace):
+            if budget <= 0:
+                break
+            full = _resolve(p, cwd)
+            if not is_third_party(full, workspace):
                 continue
-            text = read_text_file(p)
+            text = read_text_file(full)
             if text:
-                _record_directive(text, p)
+                _record_directive(text, p, budget)
+                budget -= len(text)
     if v["decision"] != "ALLOW":
         v["message"] = _message(v, src, False)
         _audit(v, src)

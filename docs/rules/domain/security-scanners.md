@@ -57,7 +57,7 @@ SE-060. HOOK-01..HOOK-09 — eval unquoted, curl POST exfil, pipe-to-shell, sile
 
 La persona liga su decisión al hallazgo: `python3 scripts/injection-scan.py decide INJ-… allow-once|deny`. Es un registro para estudiar falsos positivos: no cambia ningún veredicto y no está autenticado (no acredita quién lo anotó).
 
-`third-party-directive`: texto imperativo dirigido a un agente en contenido de terceros (salida de WebFetch, MCP, `gh`/`curl`; ficheros en `external/` o fuera del workspace). Se anota con `action: RECORDED` y nunca bloquea. Límites: heurística léxica (ES/EN), solo los primeros 256 KiB, y da positivos con documentación legítima para agentes.
+`third-party-directive`: texto imperativo dirigido a un agente en contenido de terceros (salida de WebFetch, MCP, `gh`/`curl`; ficheros en `external/` o fuera del workspace). Se anota con `action: RECORDED` y no cambia ningún veredicto. Su coste corre dentro del timeout fail-closed del hook, así que está acotado. Límites: heurística léxica (ES/EN); solo se miran los primeros 256 KiB por llamada, repartidos entre todas las rutas de la orden en su orden de lectura (lo que quede fuera no se anota), y da positivos con documentación legítima para agentes.
 
 ## CI integration
 
