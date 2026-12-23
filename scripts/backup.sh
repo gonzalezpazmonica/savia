@@ -460,6 +460,15 @@ do_restore() {
   fi
   log_ok "Integridad verificada"
 
+  # El manifiesto solo lista ficheros: un enlace no se verifica, pero tampoco
+  # invalida la copia (cp -rp conserva los que hubiera en el origen).
+  local links
+  links=$(cd "$restore_dir/data" && find . -type l | sed 's#^\./#  #')
+  if [ -n "$links" ]; then
+    log_warn "Enlaces simbólicos en la copia, no verificados (revísalos antes de copiar):"
+    printf '%s\n' "$links"
+  fi
+
   log_info "Ficheros restaurados en: $restore_dir/data/"
   log_info "Revisa y copia manualmente a sus ubicaciones originales."
   find "$restore_dir/data" -type f -not -name "MANIFEST.sha256" | while read -r f; do

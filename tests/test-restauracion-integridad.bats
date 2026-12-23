@@ -513,3 +513,20 @@ conflict_z() {
   [ ! -e "$HOME/claude" ]
   [ -z "$(find "$TMPDIR" -name 'savia-travel.*')" ]
 }
+
+@test "backup restore: un enlace simbólico sobrante se avisa y no rechaza la copia" {
+  payload; new_manifest
+  ln -s /nonexistent "$T/pl/data/perfil/enlace colado"
+  pack_backup
+  run_restore
+  assert_accepted
+  [[ "$output" == *"Enlaces simbólicos"* ]]
+  [[ "$output" == *"perfil/enlace colado"* ]]
+}
+
+@test "backup restore: sin enlaces simbólicos no hay aviso (zero)" {
+  payload; new_manifest; pack_backup
+  run_restore
+  assert_accepted
+  [[ "$output" != *"Enlaces simbólicos"* ]]
+}
