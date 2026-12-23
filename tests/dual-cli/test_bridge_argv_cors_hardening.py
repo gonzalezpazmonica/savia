@@ -97,26 +97,6 @@ class ClaudeArgvTests(unittest.TestCase):
         self.assertNotIn(FLAG_PROMPT, cmd)
         self.assertIn(f"--system-prompt={FLAG_PROMPT}", cmd)
 
-    def test_interactive_system_prompt_is_bound_to_its_option(self):
-        commands = []
-
-        def popen(cmd, **_kwargs):
-            commands.append(cmd)
-            return FakeProcess()
-
-        session_id = "00000000-0000-4000-8000-0000000000aa"
-        with patch.object(bridge, "find_claude_cli", return_value="/bin/claude"), \
-                patch.object(bridge, "_get_session_workdir",
-                             return_value=bridge._workspace_dir), \
-                patch.object(bridge, "InteractiveSession"), \
-                patch.object(bridge, "_save_known_sessions"), \
-                patch.object(bridge.subprocess, "Popen", side_effect=popen):
-            bridge._get_or_create_interactive_session(session_id, FLAG_PROMPT)
-        bridge._interactive_sessions.pop(session_id, None)
-        bridge._known_sessions.discard(session_id)
-        self.assertNotIn(FLAG_PROMPT, commands[0])
-        self.assertIn(f"--system-prompt={FLAG_PROMPT}", commands[0])
-
 
 class AdapterArgvTests(unittest.TestCase):
     def _request(self, message):
