@@ -1,10 +1,11 @@
 #!/usr/bin/env bats
 # Las variables GIT_* heredadas no cambian lo que un guion con autoridad lee de git.
 # Cada caso: repositorio temporal propio («real») y uno ajeno («otro»).
-# Ref: SE-343, SE-362, SE-501, autonomous-safety.md
+# Ref: SPEC-111 (firma por árbol), SE-343, SE-362, SE-501, autonomous-safety.md
 
 setup() {
   ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  SCRIPT="scripts/confidentiality-sign.sh"
   T="$(mktemp -d)"
   REAL="$T/real"; OTHER="$T/otro"
   # El runner puede traer GIT_* propias: los repos del test no deben verlas.
@@ -58,10 +59,12 @@ verify_setup() {
   new_repo "$REAL" https://github.com/test-org/repo-a.git
   echo ajeno > "$OTHER/f"; new_repo "$OTHER" https://github.com/test-org/repo-a.git
 }
-verify_with_foreign_git_dir() {
-  run env CONFIDENTIALITY_HMAC_KEY=clave-de-test CONFIDENTIALITY_SIG_FILE="$T/firma" GIT_DIR="$OTHER/.git" \
-    bash "$REAL/scripts/confidentiality-sign.sh" verify
+# verify_with VAR=valor ... — do_verify del repo real con esas variables heredadas.
+verify_with() {
+  run env CONFIDENTIALITY_HMAC_KEY=clave-de-test CONFIDENTIALITY_SIG_FILE="$T/firma" "$@" \
+    bash "$REAL/$SCRIPT" verify
 }
+verify_with_foreign_git_dir() { verify_with GIT_DIR="$OTHER/.git"; }
 
 @test "confidentiality-sign verify: GIT_DIR heredado no valida la firma de un árbol ajeno" {
   verify_setup
@@ -77,6 +80,67 @@ verify_with_foreign_git_dir() {
   verify_with_foreign_git_dir
   [ "$status" -eq 0 ]
   [[ "$output" == *"VERIFIED"* ]]
+}
+
+@test "confidentiality-sign verify: GIT_DIR vacío (empty) no impide verificar el árbol propio" {
+  verify_setup
+  sign_of "$REAL"
+  verify_with GIT_DIR=
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Diff: MATCH"* ]]
+}
+
+@test "confidentiality-sign verify: GIT_DIR inexistente (nonexistent) no cambia el hash del árbol" {
+  verify_setup
+  sign_of "$REAL"
+  verify_with GIT_DIR="$T/no-existe"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"HMAC: VERIFIED"* ]]
+}
+
+@test "confidentiality-sign get_diff_hash: la firma de un árbol vacío (empty) da error aunque GIT_OBJECT_DIRECTORY oculte los objetos" {
+  verify_setup
+  # Sin objetos legibles ls-tree no lista nada: el hash sería el de la entrada vacía.
+  local h s
+  h="$(printf '' | sha256sum | awk '{print $1}')"
+  s="$(python3 -I -c 'import hmac,hashlib,sys;print(hmac.new(b"clave-de-test",sys.argv[1].encode(),hashlib.sha256).hexdigest())' "$h")"
+  printf 'diff_hash=%s\nsignature=%s\n' "$h" "$s" > "$T/firma"
+  verify_with GIT_OBJECT_DIRECTORY="$T/no-existe"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Diff hash mismatch"* ]]
+}
+
+@test "confidentiality-sign hmac_key: firma HMAC ajena da error también con GIT_DIR heredado" {
+  verify_setup
+  sign_of "$REAL"
+  local h; h="$(grep '^diff_hash=' "$T/firma")"
+  printf '%s\nsignature=%064d\n' "$h" 0 > "$T/firma"
+  verify_with_foreign_git_dir
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HMAC mismatch"* ]]
+}
+
+@test "confidentiality-sign require_hmac: clave vacía (empty) con HMAC exigido da error con el árbol propio" {
+  verify_setup
+  sign_of "$REAL"
+  verify_with GIT_DIR="$OTHER/.git" CONFIDENTIALITY_HMAC_KEY= CONFIDENTIALITY_REQUIRE_HMAC=1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"HMAC requerido y sin clave"* ]]
+}
+
+@test "confidentiality-sign do_verify_main: ref inexistente (nonexistent) da error aunque exista en el GIT_DIR heredado" {
+  verify_setup
+  git -C "$OTHER" update-ref refs/heads/solo-ajena HEAD
+  printf '#!/bin/bash\necho %q\n' '{"workflow_runs":[]}' > "$T/gh"
+  chmod +x "$T/gh"
+  cd "$REAL"
+  run env SAVIA_GH="$T/gh" SAVIA_GH_REPO=test-org/repo-a GIT_DIR="$OTHER/.git" bash "$SCRIPT" verify-main solo-ajena
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"ref ilegible"* ]]
+}
+
+@test "confidentiality-sign: el guion mantiene set -uo pipefail" {
+  head -n 3 "$ROOT/$SCRIPT" | grep -q '^set -uo pipefail$'
 }
 
 # ── Huecos conocidos, pendientes y sin parche ──
