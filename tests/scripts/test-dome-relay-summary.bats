@@ -67,3 +67,10 @@ line() { printf '{"fecha":"%s","destino":"%s","nivel":"N2","autonoma":%s,"sesion
     head -n 8 "$doc" | grep -qF "$notice"
   fi
 }
+
+@test "«sin datos» avisa de que puede ser que la regla no esté activa o que no pudiera anotar" {
+  run python3 "$SCRIPT" --log "$TMP/no-existe"
+  [[ "$output" == *"no es un cero"* ]]
+  [[ "$output" == *"la regla puede no estar activa"* ]]
+  [[ "$output" == *"no haber podido anotar"* ]]
+}
