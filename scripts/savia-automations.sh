@@ -147,13 +147,21 @@ def cmd_approve():
     if a.origin:
         t.origin = a.origin
     seal.approve(t, approved_by=a.by or getpass.getuser(), valid_until=until)
+    held = False
     if t.schedule.kind == "once" and t.last_status == RUN_BLOCKED:
-        t.last_run = None  # la tarea puntual bloqueada no llego a ejecutarse: se rearma
+        # Solo se rearma si consta que nunca paso de bloqueada; ante historial incompleto, no.
+        runs = store.list_runs(t.id, limit=None)
+        if len(runs) == t.run_count and all(r.status == RUN_BLOCKED for r in runs):
+            t.last_run = None
+        else:
+            held = True
     store.save(t)
     data = t.to_dict()
     print(f"approved {t.id}: {t.name}")
     for name in seal.SEALED_FIELDS:
         print(f"  {name}: {json.dumps(data[name], ensure_ascii=False)}")
+    if held:
+        print("  aviso: puntual ya ejecutada o sin historial completo, no se rearma")
     if t.origin not in seal.TRUSTED_ORIGINS:
         print("  aviso: origin=untrusted, seguira bloqueada; reaprobar con --origin owner")
 
