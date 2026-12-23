@@ -95,6 +95,13 @@ teardown() { rm -rf "$TMPDIR_RJ"; }
   [ "$status" -le 2 ]
 }
 
+@test "entrada: una ruta con pareja suplente suelta no salta la evaluación" {
+  local kw; kw=$(printf '\x48\x41\x43\x4b')
+  echo "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"a\\ud800.sh\",\"content\":\"# $kw workaround\"}}" > "$TMPDIR_RJ/input.json"
+  run bash -c "cat '$TMPDIR_RJ/input.json' | SAVIA_HOOK_PROFILE=standard bash '$SCRIPT'"
+  [ "$status" -eq 2 ]
+}
+
 # ── SE-065 i18n fix regression tests ────────────────────
 # Ref: docs/propuestas/SE-065-responsibility-judge-s06-i18n.md
 # S-06 must not block Spanish prose in markdown/docs, but still catch bare
