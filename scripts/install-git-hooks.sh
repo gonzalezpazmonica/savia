@@ -82,13 +82,15 @@ export CLAUDE_PROJECT_DIR
 HOOKS_DIR="$CLAUDE_PROJECT_DIR/.claude/hooks"
 
 # 1. Revisión automática de código
-"$HOOKS_DIR/pre-commit-review.sh" < /dev/null
+"$HOOKS_DIR/pre-commit-review.sh" < /dev/null || exit 1
 
-# 2. Detección de secrets en cambios staged
-"$HOOKS_DIR/stop-quality-gate.sh" < /dev/null
-
-# Si algún hook falla (exit 2), bloqueamos el commit.
-# Los hooks anteriores solo emiten warnings (exit 0), pero mantenemos la estructura.
+# 2. Detección de secrets en cambios staged.
+# El gate pide bloquear con un JSON "decision: block" y sale con 0.
+gate_out="$("$HOOKS_DIR/stop-quality-gate.sh" < /dev/null)" || exit 1
+[ -n "$gate_out" ] && printf "%s\n" "$gate_out"
+case "$gate_out" in
+    *\"decision\":*\"block\"*) echo "Commit bloqueado por stop-quality-gate." >&2; exit 1 ;;
+esac
 '
 
 # ─── pre‑push ────────────────────────────────────────────────────────────
