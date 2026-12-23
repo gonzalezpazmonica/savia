@@ -401,10 +401,10 @@ El equipo revisa el plan de la semana y anota lo pendiente.
 ## Contexto y objetivo
 
 - Ejecutar pruebas locales
-- Falta confirmar horario
+- Pendiente de revisar
 """
 HEADINGS = [("ORGANIZATION", "Contexto"), ("ORGANIZATION", "Ejecutar"),
-            ("PERSON", "Falta confirmar horario")]
+            ("PERSON", "Pendiente de revisar")]
 
 
 def lang_headings_take_document_language():
@@ -412,6 +412,10 @@ def lang_headings_take_document_language():
     assert result["verdict"] == "ALLOW", result
     # Control: en un documento inglés la línea sin señal bloquea.
     english = "The plan of the week is ready.\n\n- " + NAME + "\n"
+    result = _verdict(_main_daemon(RecordedNER(en=[("PERSON", NAME)])), english)
+    assert result["verdict"] == "BLOCK", result
+    # Tampoco basta con partículas españolas sueltas en un documento inglés.
+    english = "The minutes of the meeting in Puerta de la Sierra were signed.\n\n- " + NAME + "\n"
     result = _verdict(_main_daemon(RecordedNER(en=[("PERSON", NAME)])), english)
     assert result["verdict"] == "BLOCK", result
 
