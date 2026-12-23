@@ -17,7 +17,8 @@
 #   {schema, hash, label, confidence, deterministic_matches[],
 #    llm_verdict, llm_confidence, cache_hit, model, seed, prompt_version}
 #
-# Exit codes: 0 ok, 1 Ollama indisponible (UNAVAILABLE), 2 usage, 3 veredicto no codificable (sin salida).
+# Exit codes: 0 ok, 1 Ollama indisponible (UNAVAILABLE), 2 usage, 3 veredicto no codificable (sin salida),
+# 4 el texto entero no cabe en SOVEREIGNTY_DEADLINE (sin salida).
 set -uo pipefail
 
 CONTEXT_PATH=""
@@ -50,7 +51,12 @@ if [[ ! -t 0 ]]; then
 fi
 [[ -z "$TEXT" ]] && TEXT="${1:-}"
 [[ -z "$TEXT" ]] && { echo "ERROR: No text provided. Usage: echo 'text' | $0" >&2; exit 1; }
-TEXT="${TEXT:0:20000}"
+# El texto se revisa ENTERO. El modelo lo lee por tramos (CHUNK, con solape para no partir un dato);
+# SOVEREIGNTY_DEADLINE (segundos, lo fija el gate) es el plazo total: si no caben todos, exit 4 sin veredicto.
+CHUNK=20000
+OVERLAP=500
+DEADLINE="${SOVEREIGNTY_DEADLINE:-0}"
+[[ "$DEADLINE" =~ ^[0-9]+$ ]] || DEADLINE=0
 
 # ── Hash de contenido (normalizado) ─────────────────────────────────────────
 NORM_TEXT="$(printf '%s' "$TEXT" | python3 -c "import sys,unicodedata;print(unicodedata.normalize('NFKC',sys.stdin.read()))" 2>/dev/null || printf '%s' "$TEXT")"
@@ -109,7 +115,29 @@ has_valid_spanish_id() {
   done
   return 1
 }
-if has_valid_spanish_id "$NORM_TEXT"; then
+# La misma regla en python: el bucle de bash es cuadrático y con cientos de KB no terminaba.
+# rc 0 = hay documento, 1 = no hay; cualquier otro = no se pudo revisar.
+spanish_id() {
+  command -v python3 >/dev/null 2>&1 || { has_valid_spanish_id "$1"; return; }
+  printf '%s' "$1" | python3 -c '
+import re, sys
+text = sys.stdin.buffer.read().decode("utf-8", "replace")
+L = "TRWAGMYFPDXBNJZSQVHLCKE"
+rx = re.compile(r"(?<![0-9A-Za-z])([XYZxyz])([0-9]{7})([A-Za-z])(?![0-9])|(?<![0-9])([0-9]{8})([A-Za-z])(?![0-9])")
+for m in rx.finditer(text):
+    if m.group(1):
+        num, letter = {"x": "0", "y": "1"}.get(m.group(1).lower(), "2") + m.group(2), m.group(3)
+    else:
+        num, letter = m.group(4), m.group(5)
+    if L[int(num) % 23] == letter.upper():
+        sys.exit(0)
+sys.exit(1)
+'
+}
+ID_RC=0
+spanish_id "$NORM_TEXT" || ID_RC=$?
+(( ID_RC > 1 )) && { echo "ERROR: no se pudo revisar el texto entero" >&2; exit 3; }
+if [[ "$ID_RC" -eq 0 ]]; then
   DETECTED+=("dni_nif")
   DET_COUNT=$((DET_COUNT + 1))
 fi
@@ -191,26 +219,59 @@ fi
 
 export SAVIA_CLASSIFY_PROMPT_FILE="$PROMPT_FILE"
 export OLLAMA_CLASSIFY_MODEL="$MODEL"
-PAYLOAD=$(printf '%s' "$NORM_TEXT" | python3 -c "
+out_of_time() {
+  echo "ERROR: el texto no cabe entero en el plazo de ${DEADLINE}s (tramo $((CHUNK_I + 1)) de $CHUNKS); sin veredicto" >&2
+  exit 4
+}
+CHUNKS=1
+if (( ${#NORM_TEXT} > CHUNK )); then
+CHUNKS=$(printf '%s' "$NORM_TEXT" | python3 -c "
+import sys
+n = len(sys.stdin.read())
+print(1 if n <= $CHUNK else 1 + -(-(n - $CHUNK) // ($CHUNK - $OVERLAP)))
+" 2>/dev/null)
+[[ "$CHUNKS" =~ ^[0-9]+$ ]] || { echo "ERROR: no se pudo trocear el texto" >&2; exit 3; }
+fi
+
+ge() { python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= float(sys.argv[2]) else 1)' "$1" "$2" 2>/dev/null; }
+# Acumulado: confidential (>=0.70) corta; si no, ambiguous gana a public; entre public, la confianza menor.
+LABEL=""; CONF=0.5; FINAL_LLM_LABEL=""; FINAL_LLM_CONF=0.5
+for (( CHUNK_I = 0; CHUNK_I < CHUNKS; CHUNK_I++ )); do
+CURL_MAX="$OLLAMA_TIMEOUT"
+if (( DEADLINE > 0 )); then
+  LEFT=$(( DEADLINE - SECONDS ))
+  (( LEFT < 1 )) && out_of_time
+  (( LEFT < CURL_MAX )) && CURL_MAX="$LEFT"
+fi
+CHUNK_TEXT="$NORM_TEXT"
+if (( CHUNKS > 1 )); then
+CHUNK_TEXT=$(printf '%s' "$NORM_TEXT" | python3 -c "
+import sys
+start = $CHUNK_I * ($CHUNK - $OVERLAP)
+sys.stdout.write(sys.stdin.read()[start:start + $CHUNK])
+" 2>/dev/null) || { echo "ERROR: no se pudo trocear el texto" >&2; exit 3; }
+fi
+PAYLOAD=$(printf '%s' "$CHUNK_TEXT" | python3 -c "
 import sys, json, os
-text = sys.stdin.read()[:20000]
+text = sys.stdin.read()
 with open(os.environ['SAVIA_CLASSIFY_PROMPT_FILE']) as f:
     prompt = f.read()
 prompt_full = prompt + '\n' + text + '\n[END DATA]'
 payload = {'model': os.environ.get('OLLAMA_CLASSIFY_MODEL','qwen2.5:3b'),
            'prompt': prompt_full, 'stream': False, 'format': 'json',
            'options': {'temperature': 0, 'seed': 42, 'top_k': 1, 'num_predict': 96, 'num_ctx': 8192}}
-print(json.dumps(payload))
+print(json.dumps(payload, ensure_ascii=False))
 " 2>/dev/null)
 
-RESPONSE=$(curl -s --max-time "$OLLAMA_TIMEOUT" "$OLLAMA_URL/api/generate" -d "$PAYLOAD" 2>/dev/null)
+RESPONSE=$(curl -s --max-time "$CURL_MAX" "$OLLAMA_URL/api/generate" -d "$PAYLOAD" 2>/dev/null)
 if [[ $? -ne 0 ]] || [[ -z "$RESPONSE" ]]; then
+  (( DEADLINE > 0 && SECONDS >= DEADLINE )) && out_of_time
   emit_json ambiguous 0.5 unavailable 0 "$CACHE_HIT"
   exit 1
 fi
 
 # ── Parsear salida LLM (JSON estricto con fallback) ─────────────────────────
-LLM_OUT=$(printf '%s' "$RESPONSE" | NORM_TEXT="$NORM_TEXT" python3 -c "
+LLM_OUT=$(printf '%s' "$RESPONSE" | NORM_TEXT="$CHUNK_TEXT" python3 -c "
 import sys, json, os, re
 def norm(t):
     return re.sub(r'\s+', ' ', t).strip().lower()
@@ -261,18 +322,19 @@ if ! [[ "$LLM_CONF" =~ ^-?[0-9]+([.][0-9]+)?([eE][-+]?[0-9]+)?$ ]]; then
   LLM_LABEL="ambiguous"; LLM_CONF=0.5
 fi
 
-# ── Decisión final por umbral (SE-314 S2) ───────────────────────────────────
-LABEL="public"; CONF=0.5
-ge() { python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= float(sys.argv[2]) else 1)' "$1" "$2" 2>/dev/null; }
-if [[ "$LLM_LABEL" == "confidential" ]]; then
-  if ge "$LLM_CONF" 0.70; then
-    LABEL="confidential"; CONF="$LLM_CONF"
-  else
-    LABEL="public"; CONF="$LLM_CONF"
-  fi
+# ── Decisión por umbral (SE-314 S2), acumulada entre tramos ─────────────────
+if [[ "$LLM_LABEL" == "confidential" ]] && ge "$LLM_CONF" 0.70; then
+  LABEL="confidential"; CONF="$LLM_CONF"; FINAL_LLM_LABEL="$LLM_LABEL"; FINAL_LLM_CONF="$LLM_CONF"
+  break
 elif [[ "$LLM_LABEL" == "ambiguous" ]]; then
-  LABEL="ambiguous"; CONF="$LLM_CONF"
+  if [[ "$LABEL" != "ambiguous" ]]; then
+    LABEL="ambiguous"; CONF="$LLM_CONF"; FINAL_LLM_LABEL="$LLM_LABEL"; FINAL_LLM_CONF="$LLM_CONF"
+  fi
+elif [[ -z "$LABEL" ]] || { [[ "$LABEL" == "public" ]] && ! ge "$LLM_CONF" "$CONF"; }; then
+  LABEL="public"; CONF="$LLM_CONF"; FINAL_LLM_LABEL="$LLM_LABEL"; FINAL_LLM_CONF="$LLM_CONF"
 fi
+done
+LLM_LABEL="$FINAL_LLM_LABEL"; LLM_CONF="$FINAL_LLM_CONF"
 
 RESULT="$(emit_json "$LABEL" "$CONF" "$LLM_LABEL" "$LLM_CONF" "$CACHE_HIT")" || exit 3
 
