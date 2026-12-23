@@ -219,6 +219,26 @@ error: failed to push some refs to 'https://example.invalid/repo.git'"
   [ "$output" -eq 0 ]
 }
 
+# Revisión r1 de tdd-codex-hallazgos (P2-4): git traduce el rechazo según el idioma.
+@test "A02: con git en español el rechazo divergente se sigue detectando" {
+  cat > "$STUB/git" <<EOF
+#!/usr/bin/env bash
+echo "git \$*" >> "$LOG"
+case "\$*" in
+  *force-with-lease*) exit 0 ;;
+  push*)
+    if [ "\${LC_ALL:-}" = "C" ]; then echo " ! [rejected] r -> r (non-fast-forward)"
+    else echo " ! [rechazado] r -> r (avance no rápido)"; fi
+    exit 1 ;;
+esac
+EOF
+  chmod +x "$STUB/git"
+  LC_ALL=es_ES.UTF-8 run run_push
+  [ "$status" -eq 0 ]
+  run grep -c 'force-with-lease origin rama-de-prueba' "$LOG"
+  [ "$output" -eq 1 ]
+}
+
 @test "A02 P2-2 contraprueba: la salida real de git con «fetch first» sí reintenta" {
   stub_git 1 "To https://example.invalid/repo.git
  ! [rejected]        rama-de-prueba -> rama-de-prueba (fetch first)

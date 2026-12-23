@@ -69,36 +69,69 @@ class MiniHTTPServer:
         except OSError:
             pass  # No connection waiting
         for conn in list(self.pending):
-            cl, data, since = conn
-            eof = False
             try:
-                chunk = cl.recv(self.MAX_REQUEST + 1 - len(data))
-                eof = not chunk
-                data = conn[1] = data + chunk
-            except OSError:
-                pass  # Nothing to read yet; the deadline bounds real errors
-            done = self._complete(data)
-            expired = time.ticks_diff(time.ticks_ms(), since) >= self.DEADLINE_MS
-            if done or eof or expired or len(data) > self.MAX_REQUEST:
-                self.pending.remove(conn)
-                if done and len(data) <= self.MAX_REQUEST:
-                    self._reply(cl, data)
-                cl.close()
-                gc.collect()
+                self._serve(conn)
+            except Exception:
+                # one bad request must never stall the others: drop it, unrun
+                if conn in self.pending:
+                    self.pending.remove(conn)
+                try:
+                    conn[0].close()
+                except Exception:
+                    pass
+
+    def _serve(self, conn):
+        """Read what one connection has; run and close it when it is over."""
+        cl, data, since = conn
+        eof = False
+        try:
+            chunk = cl.recv(self.MAX_REQUEST + 1 - len(data))
+            eof = not chunk
+            data = conn[1] = data + chunk
+        except OSError:
+            pass  # Nothing to read yet; the deadline bounds real errors
+        size = self._request_size(data)
+        done = size is not None
+        expired = time.ticks_diff(time.ticks_ms(), since) >= self.DEADLINE_MS
+        if done or eof or expired or len(data) > self.MAX_REQUEST:
+            self.pending.remove(conn)
+            if done and len(data) <= self.MAX_REQUEST:
+                self._reply(cl, data[:size])
+            cl.close()
+            gc.collect()
 
     def _complete(self, data):
         """Headers ended and Content-Length bytes of body received."""
+        return self._request_size(data) is not None
+
+    def _request_size(self, data):
+        """Bytes that make up the request, or None while it must not run."""
         end = data.find(b"\r\n\r\n")
         if end < 0:
-            return False
-        length = 0
+            return None
+        length = None
         for ln in data[:end].lower().split(b"\r\n")[1:]:
             if ln.startswith(b"content-length:"):
+                if length is not None:
+                    return None  # repeated: ambiguous framing, never dispatched
                 try:
                     length = int(ln[15:])
                 except ValueError:
-                    return False
-        return 0 <= length <= len(data) - end - 4  # negative never completes
+                    return None
+        if length is None:
+            # same decoding as _handle, so both read the same request line.
+            # MicroPython ignores 'ignore' and raises on a non-UTF-8 byte.
+            try:
+                line = data[:end].decode('utf-8', 'ignore').split('\r\n')[0]
+            except UnicodeError:
+                return None
+            if line.split(' ')[:2] == ["POST", "/cmd"]:
+                return None  # a command needs a declared length
+            return len(data)
+        # negative never completes
+        if not 0 <= length <= len(data) - end - 4:
+            return None
+        return end + 4 + length
 
     def _reply(self, cl, data):
         try:

@@ -95,3 +95,31 @@ sin_datos_de_equipo() {
   run bash "$ROOT/$SCRIPT" --root "$TMP/no-existe"
   [ "$status" -eq 2 ]
 }
+
+# Revisión r1 de tdd-codex-hallazgos (P2-1 y P2-5).
+fragmento_codex() {
+  local f="$ROOT/CHANGELOG.d/20261223-tdd-codex-hallazgos.md"
+  [[ -f "$f" ]] || f="$ROOT/CHANGELOG.md"
+  printf '%s' "$f"
+}
+
+@test "el texto de las suites de Codex declara que el hook va en la rama y qué cambia" {
+  local f
+  f="$(fragmento_codex)"
+  run grep -c 'va en un parche aparte' "$f"
+  [ "$output" -eq 0 ]
+  grep -q 'vault-frontmatter-gate.sh.*la ruta escrita y la resuelta' "$f"
+  grep -q 'bloquea si no puede resolver' "$f"
+}
+
+@test "la carrera conocida del cerrojo de savia-runs queda anotada para seguimiento" {
+  grep -q 'savia-runs.sh.*carrera' "$(fragmento_codex)"
+}
+
+@test "la evidencia de SE-537 no publica identificadores de sesión ni restos del trabajo" {
+  [ -s "$EVIDENCIA" ]
+  run grep -cE '[0-9a-f]{8}-…|[0-9a-f]{8}-[0-9a-f]{4}-' "$EVIDENCIA"
+  [ "$output" -eq 0 ]
+  run grep -c 'no puedo borrarlos' "$EVIDENCIA"
+  [ "$output" -eq 0 ]
+}
