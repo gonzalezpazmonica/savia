@@ -35,14 +35,19 @@ mid() { echo "m-$(date +%s%N)-$$" 2>/dev/null || echo "m-$$"; }
 _json_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n\t\r' '   '; }
 
 # Solo se escribe en ficheros regulares propios del bus: un enlace simbólico
-# desviaría la escritura fuera. Límite: no cubre una sustitución concurrente.
-writable_target() { [[ ! -L "$1" && ( ! -e "$1" || -f "$1" ) ]]; }
+# (del fichero o del directorio de bandejas) o un enlace duro desviaría la
+# escritura fuera. Límite: no cubre una sustitución concurrente.
+writable_target() { [[ ! -L "$1" && ( ! -e "$1" || ( -f "$1" && -n "$(find "$1" -prune -links 1 2>/dev/null)" ) ) ]]; }
+own_inbox_dir() {
+  [[ ! -L "$INBOX_DIR" ]] && return 0
+  echo "ERROR: el directorio de bandejas es un enlace simbólico" >&2; return 2
+}
 
 # Lista de receptores conocidos = ficheros regulares de inbox
 known_inboxes() {
   local f
   for f in "$INBOX_DIR"/*.jsonl; do
-    [[ -f "$f" && ! -L "$f" ]] && basename "$f" .jsonl
+    [[ -f "$f" ]] && writable_target "$f" && basename "$f" .jsonl
   done
 }
 
@@ -72,8 +77,9 @@ cmd_send() {
   msg="{\"id\":\"$id\",\"ts\":\"$(iso_now)\",\"from\":\"$(_json_esc "$from")\",\"to\":\"$(_json_esc "$to")\",\"role\":\"$role\",\"message\":\"$(_json_esc "$message")\",\"status\":\"queued\",\"ack_at\":\"\"}"
 
   # Destinos comprobados antes de escribir nada.
+  own_inbox_dir || return 2
   writable_target "$MSG_DIR/ledger.jsonl" \
-    || { echo "ERROR: ledger no es un fichero regular (enlace rechazado)" >&2; return 2; }
+    || { echo "ERROR: ledger no es un fichero regular propio (enlace rechazado)" >&2; return 2; }
   if ! $broadcast && [[ "$to" != "all" ]]; then
     writable_target "$INBOX_DIR/$to.jsonl" \
       || { echo "ERROR: bandeja '$to' no es un fichero regular (enlace rechazado)" >&2; return 2; }
@@ -140,13 +146,14 @@ cmd_ack() {
     esac
   done
   [[ -n "$id" ]] || { echo "ERROR: --id required" >&2; return 2; }
+  own_inbox_dir || return 2
   python3 - "$INBOX_DIR" "$MSG_DIR" "$id" "$(iso_now)" <<'PY'
 import json,sys,glob,os
 base,ledger_dir,mid,ts=sys.argv[1],sys.argv[2],sys.argv[3],sys.argv[4]
 found=False
 # 1) inbox del receptor: status -> read
 for f in glob.glob(base+'/*.jsonl'):
-    if os.path.islink(f) or not os.path.isfile(f): continue
+    if os.path.islink(f) or not os.path.isfile(f) or os.stat(f).st_nlink > 1: continue
     lines=[]
     for l in open(f):
         d=json.loads(l)
@@ -156,8 +163,8 @@ for f in glob.glob(base+'/*.jsonl'):
     open(f,'w').writelines(lines)
 # 2) ledger: mismo receipt (canónico para status --id)
 ledger=os.path.join(ledger_dir,'ledger.jsonl')
-if os.path.islink(ledger):
-    print("ERROR: ledger es un enlace simbólico", file=sys.stderr); sys.exit(2)
+if os.path.islink(ledger) or (os.path.isfile(ledger) and os.stat(ledger).st_nlink > 1):
+    print("ERROR: ledger es un enlace", file=sys.stderr); sys.exit(2)
 if os.path.exists(ledger):
     lines=[]
     for l in open(ledger):
