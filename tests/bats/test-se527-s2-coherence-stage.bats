@@ -102,3 +102,83 @@ PY
   grep -q "agents(${real})" "$REPO_ROOT/CLAUDE.md"
   grep -q "Catálogo ${real} agentes" "$REPO_ROOT/CLAUDE.md"
 }
+
+# check_counts <raíz>: todo total de catálogo (>= 20) en README*, docs/readme* y
+# llms-full.txt es el nº de agentes de <raíz>/.opencode/agents (AC-S1).
+check_counts() {
+  python3 - "$1" <<'PY'
+import glob, os, re, sys
+root = sys.argv[1]
+real = len([f for f in glob.glob(os.path.join(root, ".opencode/agents/*.md"))
+            if os.path.basename(f) != "README.md"])
+word = r"(?:sub)?(?:agenten|agentes|agents?|agenti|agente|axentes)\b"
+pats = [re.compile(r"(?<![\d.,-])(\d{2,})\s+(?:[^\W\d_]+\s+)?" + word, re.I),
+        re.compile(r"\bagents\((\d+)", re.I)]
+files = [f for g in ("README*.md", "docs/readme/*.md", "docs/readme_en/*.md", "docs/llms-full.txt")
+         for f in sorted(glob.glob(os.path.join(root, g)))]
+bad, seen = [], 0
+for f in files:
+    for i, line in enumerate(open(f, encoding="utf-8"), 1):
+        for p in pats:
+            for m in p.finditer(line):
+                n = int(m.group(1))
+                if n < 20:
+                    continue
+                seen += 1
+                if n != real:
+                    bad.append("%s:%d: %d (real %d)" % (os.path.relpath(f, root), i, n, real))
+for b in bad:
+    print(b)
+sys.exit(1 if bad or not seen else 0)
+PY
+}
+
+@test "AC-S1: README*, docs/readme* y llms-full.txt declaran el nº real de agentes" {
+  run check_counts "$REPO_ROOT"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "AC-S1 negativo: un recuento desfasado en una traducción falla" {
+  mkdir -p "$TMP/root/.opencode/agents" "$TMP/root/docs/readme"
+  touch "$TMP/root/.opencode/agents/uno.md"
+  printf '90 spezialisierte Agenten\n' > "$TMP/root/docs/readme/x.de.md"
+  run check_counts "$TMP/root"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x.de.md:1: 90 (real 1)"* ]]
+}
+
+@test "AC-S0: el árbol de decisión del orquestador no nombra sub-jueces retirados" {
+  tree="$REPO_ROOT/.claude/agents/decision-trees/coherence-court-orchestrator-decisions.md"
+  for n in "${RETIRED[@]}"; do
+    run grep -nF -- "$n" "$tree"
+    echo "$output"
+    [ "$status" -eq 1 ]
+  done
+  grep -qF 'coherence-stage-judge' "$tree"
+}
+
+@test "arnés: run usa TMPDIR y no crea rutas propias bajo HOME" {
+  mkdir -p "$TMP/home" "$TMP/tmpdir"
+  run env HOME="$TMP/home" TMPDIR="$TMP/tmpdir" PYTHONDONTWRITEBYTECODE=1 \
+    python3 - "$REPO_ROOT/tests/evals/se527-s2" <<'PY'
+import os, sys, tempfile, types
+sys.path.insert(0, sys.argv[1])
+import run
+seen = []
+fake = types.SimpleNamespace(call=None, run=lambda *a: seen.append(tempfile.gettempdir()))
+run.harness = lambda: fake
+sys.argv = ["run.py", "run"]
+run.main()
+assert seen == [os.environ["TMPDIR"]], seen
+assert not os.path.exists(os.path.join(os.environ["HOME"], ".cache"))
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "informe: declara que el caso SW es ambiguo y que falta el ejemplo de la spec" {
+  report="$REPO_ROOT/docs/evidence/SE-527-S2-validacion.md"
+  grep -qE 'SW.*ambiguo' "$report"
+  grep -qE 'premise-drift.*no está en el corpus' "$report"
+}
