@@ -2,6 +2,7 @@
 # data-sovereignty-gate.sh — Savia Shield unified gate hook (-e omitted: grep returns 1)
 # Profile tier: security
 set -uo pipefail
+_DSG_T0=$SECONDS
 source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
 export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 
@@ -163,18 +164,20 @@ if ! CONTENT=$(printf '%s' "$INPUT" | jq -r '.tool_input.content // .tool_input.
 fi
 
 # Try daemon /gate (fast path: one HTTP call does everything)
-# El daemon no autentica a quien responde en su puerto, recorta el contenido y exime projects/ por
+# El daemon no autentica a quien responde en su puerto y exime projects/ por
 # nombre. Por eso su permiso (o sus rebajas SH01 y N3/N4) no termina aquí: las comprobaciones
 # deterministas de secretos de abajo se aplican siempre; solo el clasificador se omite, porque el
 # daemon ya clasifica. Su BLOCK sí es definitivo.
 DAEMON_DECIDED=false
 if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
   # -f: un 403 (token ausente o distinto) o un 500 deja RESULT vacío.
-  RESULT=$(curl -sf --max-time 10 \
+  # El cuerpo va por la entrada estándar: como argumento, por encima de 131072 bytes curl no
+  # llegaba a ejecutarse, /gate no se llamaba y el contenido caía al respaldo, que no tiene NER.
+  RESULT=$(printf '%s' "$INPUT" | curl -sf --max-time 10 \
     -X POST "$SHIELD_URL/gate" \
     -H "Content-Type: application/json" \
     $TOKEN_HEADER \
-    -d "$INPUT" 2>/dev/null) || RESULT=""
+    --data-binary @- 2>/dev/null) || RESULT=""
   # Solo un veredicto ALLOW/BLOCK válido decide (PR #1672 P1-1). Cualquier otra
   # respuesta (error HTTP, JSON sin veredicto, cuerpo no JSON) cae al fallback.
   VERDICT=$(printf '%s' "$RESULT" | jq -r 'if type=="object" then (.verdict // "") else "" end' 2>/dev/null) || VERDICT=""
@@ -253,6 +256,17 @@ block_fallback() {
   exit 2
 }
 
+# has_match <texto> <opciones y patrón de grep>. grep -c capturado lee toda la entrada: con -q salía al
+# primer acierto, echo recibía SIGPIPE y pipefail convertía el acierto en «no hay» (SC2337). Un error
+# de grep bloquea.
+has_match() {
+  local text="$1" n rc=0
+  shift
+  n=$(printf '%s\n' "$text" | grep -c "$@") || rc=$?
+  (( rc > 1 )) && block_fallback "regex_check_failed"
+  return "$rc"
+}
+
 # NFKC normalize content if python3 available (catches fullwidth digits)
 NORM_CONTENT="$CONTENT"
 if command -v python3 >/dev/null 2>&1; then
@@ -266,7 +280,7 @@ if [[ -f "$FILE_PATH" ]]; then
   EXISTING=$(cat -- "$FILE_PATH" 2>/dev/null) || true
   if [[ -n "$EXISTING" ]]; then
     COMBINED="${EXISTING} ${NORM_CONTENT}"
-    if echo "$COMBINED" | grep -qiE "$CROSSWRITE_PAT"; then
+    if has_match "$COMBINED" -iE "$CROSSWRITE_PAT"; then
       block_fallback "split_write"
     fi
   fi
@@ -397,7 +411,7 @@ elif command -v base64 >/dev/null 2>&1; then
   fi
   for blob in $B64_BLOBS; do
     DECODED=$(echo "$blob" | base64 -d 2>/dev/null) || continue
-    if echo "$DECODED" | grep -qiE "$B64_SECRET_RE"; then
+    if has_match "$DECODED" -iE "$B64_SECRET_RE"; then
       block_fallback "base64_credential"
     fi
   done
@@ -405,21 +419,21 @@ fi
 
 # Inline regex on normalized content
 CRED_CONN='(jdbc:|mongodb[+]srv://)'
-if echo "$NORM_CONTENT" | grep -qiE "$CRED_CONN"; then
+if has_match "$NORM_CONTENT" -iE "$CRED_CONN"; then
   block_fallback "connection_string"
-elif echo "$NORM_CONTENT" | grep -qiE "$CROSSWRITE_PAT"; then
+elif has_match "$NORM_CONTENT" -iE "$CROSSWRITE_PAT"; then
   block_fallback "connection_string"
-elif echo "$NORM_CONTENT" | grep -qE "AKIA[0-9A-Z]{16}"; then
+elif has_match "$NORM_CONTENT" -E "AKIA[0-9A-Z]{16}"; then
   block_fallback "aws_key"
-elif echo "$NORM_CONTENT" | grep -qE '(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82,})'; then
+elif has_match "$NORM_CONTENT" -E '(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82,})'; then
   block_fallback "github_token"
-elif echo "$NORM_CONTENT" | grep -qE 'sk-(proj-)?[A-Za-z0-9]{32,}'; then
+elif has_match "$NORM_CONTENT" -E 'sk-(proj-)?[A-Za-z0-9]{32,}'; then
   block_fallback "openai_key"
-elif echo "$NORM_CONTENT" | grep -qE 'sv=20[0-9]{2}-'; then
+elif has_match "$NORM_CONTENT" -E 'sv=20[0-9]{2}-'; then
   block_fallback "azure_sas"
-elif echo "$NORM_CONTENT" | grep -qiE -- '-----BEGIN.*PRIV[AEIOU]*TE KEY-----'; then
+elif has_match "$NORM_CONTENT" -iE -- '-----BEGIN.*PRIV[AEIOU]*TE KEY-----'; then
   block_fallback "private_key"
-elif echo "$NORM_CONTENT" | grep -qE '(192\.168\.[0-9]+\.[0-9]+|10\.[0-9]+\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+)'; then
+elif has_match "$NORM_CONTENT" -E '(192\.168\.[0-9]+\.[0-9]+|10\.[0-9]+\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+)'; then
   if [[ "$IN_PUBLIC_PROJECT" == "true" ]]; then
     echo "WARNING [Savia Shield]: IP interna en $FILE_PATH (proyecto público; revisa que sea un dato de ejemplo)" >&2
   else
@@ -453,7 +467,15 @@ if [[ ${#CLASSIFY_INPUT} -gt 50 || -n "${FRAG_TEXT:-}" ]]; then
   CLASS_RC=0
   # El clasificador lee solo los primeros 20 000 caracteres (su propio tope de contexto); el resto
   # ya lo han recorrido las regex deterministas de arriba.
-  CLASS_OUT=$(printf '%s' "${CLASSIFY_INPUT:0:20000}" | "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
+  # El hook tiene 15 s (settings.json) y al agotarse la escritura sigue: el clasificador recibe lo que
+  # quede hasta los 13 s y, si no llega, se bloquea. Sin timeout de GNU no hay tope.
+  CLASS_LIMIT=()
+  if timeout --version >/dev/null 2>&1; then
+    CLASS_LEFT=$(( 13 - (SECONDS - _DSG_T0) ))
+    (( CLASS_LEFT < 1 )) && CLASS_LEFT=1
+    CLASS_LIMIT=(timeout -k 1 "$CLASS_LEFT")
+  fi
+  CLASS_OUT=$(printf '%s' "${CLASSIFY_INPUT:0:20000}" | ${CLASS_LIMIT[@]+"${CLASS_LIMIT[@]}"} "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
   # Fail-closed (L10): fallo, sin salida o JSON inválido = BLOCK.
   if [[ "$CLASS_RC" -ne 0 ]] || [[ -z "$CLASS_OUT" ]] || ! echo "$CLASS_OUT" | jq -e . >/dev/null 2>&1; then
     block_fallback "classifier_invalid_output"

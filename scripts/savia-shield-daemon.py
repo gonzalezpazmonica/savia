@@ -23,6 +23,63 @@ CRED = [
 ]
 ner = None; mmap = {}; rmap = {}
 
+# Los patrones «A.*B» de CRED retroceden en O(n^2) con muchas «A» en una línea;
+# al escanear el contenido entero se comprueban en tiempo lineal.
+_SRV = re.compile('Ser' + 'ver=', re.I)
+_PWD = re.compile('Pass' + 'word=', re.I)
+_PAIRS = {
+    'private_key': (re.compile('-----BEG' + 'IN', re.I),
+                    re.compile('PRIV' + 'ATE KEY-----', re.I)),
+    'connection_string': (_SRV, _PWD),
+}
+_CONN_PREFIX = 'jd' + r'bc:|mongodb\+srv://'
+
+
+def _span(head, tail, text):
+    """Equivale a re.finditer(head + '.*' + tail): un tramo por línea."""
+    for line in text.split("\n"):
+        first = head.search(line)
+        if not first:
+            continue
+        last = None
+        for last in tail.finditer(line, first.end()):
+            pass
+        if last:
+            yield line[first.start():last.end()]
+
+
+def _cred_matches(text):
+    """(tipo, texto) de cada credencial de CRED presente en text."""
+    for pattern, kind in CRED:
+        if kind in _PAIRS:
+            for found in _span(*_PAIRS[kind], text):
+                yield kind, found
+            if kind != 'connection_string':
+                continue
+            pattern = _CONN_PREFIX
+        for m in re.finditer(pattern, text, re.I):
+            yield kind, m.group()
+
+
+# El NER recorre el contenido entero por trozos solapados (spaCy tiene además un
+# tope de longitud por texto). El primer trozo son los primeros 20 000 caracteres.
+NER_CHUNK = 20000
+NER_OVERLAP = 1000
+# Pasado este tiempo, un BLOCK ya encontrado se entrega sin seguir: el hook solo
+# espera 10 s. Sin ningún BLOCK se recorre todo.
+NER_BUDGET_S = 6.0
+# Tramo de un fichero existente que se cruza con el contenido nuevo.
+CROSSWRITE_LIMIT = 10 * 1024 * 1024
+
+
+def _ner_windows(text):
+    start = 0
+    while True:
+        yield start, text[start:start + NER_CHUNK]
+        if start + NER_CHUNK >= len(text):
+            return
+        start += NER_CHUNK - NER_OVERLAP
+
 # NER false-positive mitigation (3 layers):
 # 1. Allow-list loaded from shield-ner-allowlist.txt (editable without code changes)
 # 2. Soft entity types (LOCATION/ORG) downgraded to WARN in docs/
@@ -109,6 +166,9 @@ def init():
 
 def scan(text, th=None, file_path=""):
     """Scan text for PII using regex (layer 1) + NER (layer 1.5).
+    Verdict: PII_DETECTED, CLEAN, or UNKNOWN when some language could not be
+    analysed (listed in "errors"). "ner_complete": False marks a text the NER
+    did not see in full. Neither UNKNOWN nor an incomplete result is clean.
     Three NER filters reduce false positives:
     1. Allow-list of technical terms (NER_ALLOW_LIST)
     2. Soft entity types (LOCATION/ORG) downgraded to WARN in docs
@@ -118,34 +178,50 @@ def scan(text, th=None, file_path=""):
         th = NER_BLOCK_THRESHOLD
     t0 = time.time()
     hits = []
+    complete = True
+    errors = set()
     # Layer 1: regex credentials (always block, score 1.0)
-    for p, t2 in CRED:
-        for m in re.finditer(p, text, re.I):
-            hits.append({"type": t2, "text": m.group(),
-                         "score": 1.0, "action": "BLOCK", "layer": 1})
-    # Layer 1b: base64-encoded credentials
-    for blob in re.findall(r'[A-Za-z0-9+/]{40,200}={0,2}', text)[:20]:
+    for t2, found in _cred_matches(text):
+        hits.append({"type": t2, "text": found,
+                     "score": 1.0, "action": "BLOCK", "layer": 1})
+    # Layer 1b: base64-encoded credentials. Todos los bloques y cada uno entero.
+    for blob in dict.fromkeys(re.findall(r'[A-Za-z0-9+/]{40,}={0,2}', text)):
+        body = blob.rstrip("=")
+        if len(body) % 4 == 1:
+            body = body[:-1]
         try:
-            dec = base64.b64decode(blob).decode('utf-8', errors='ignore')
+            dec = base64.b64decode(body + "=" * (-len(body) % 4)).decode('utf-8', errors='ignore')
         except (base64.binascii.Error, ValueError):
             continue
-        for p, t2 in CRED:
-            if re.search(p, dec, re.I):
-                hits.append({"type": f"b64_{t2}", "text": blob[:30] + "...",
-                             "score": 1.0, "action": "BLOCK", "layer": 1})
+        for t2 in dict.fromkeys(kind for kind, _ in _cred_matches(dec)):
+            hits.append({"type": f"b64_{t2}", "text": blob[:30] + "...",
+                         "score": 1.0, "action": "BLOCK", "layer": 1})
     # Layer 1.5: NER with 3 filters
     if ner and len(text) >= 10:
         fp_norm = file_path.replace("\\", "/")
         is_docs = "/docs/" in fp_norm or "/savia-models/" in fp_norm
-        for la in ["es", "en"]:
-            try:
-                results = ner.analyze(text=text, language=la,
-                                      score_threshold=0.4)
-            except Exception as e:
-                print(f"  NER {la} error: {e}", file=sys.stderr)
-                continue
+        for off, chunk in _ner_windows(text):
+            if off and time.time() - t0 > NER_BUDGET_S \
+                    and any(h["action"] == "BLOCK" for h in hits):
+                complete = False
+                break
+            last = off + len(chunk) >= len(text)
+            results = []
+            for la in ["es", "en"]:
+                try:
+                    results += ner.analyze(text=chunk, language=la,
+                                           score_threshold=0.4)
+                except Exception as e:
+                    # Solo el tipo: el mensaje puede arrastrar el texto analizado.
+                    print(f"  NER {la} error: {type(e).__name__}", file=sys.stderr)
+                    errors.add(la)
+                    complete = False
             for r in results:
-                entity_text = text[r.start:r.end]
+                # Una entidad cortada por el borde se ve entera en el trozo vecino.
+                if off and r.end - r.start < NER_OVERLAP and (
+                        r.start == 0 or (r.end == len(chunk) and not last)):
+                    continue
+                entity_text = chunk[r.start:r.end]
                 # Filter -1: skip very short alphanumeric tokens (H19, S3, M1)
                 if len(entity_text) <= 4 and re.match(r'^[A-Za-z0-9]+$', entity_text):
                     continue
@@ -165,8 +241,7 @@ def scan(text, th=None, file_path=""):
                 # Filter 0: skip entities that ARE URLs or are inside URLs
                 if entity_text.startswith(("http://", "https://")):
                     continue
-                ctx_start = max(0, r.start - 50)
-                context = text[ctx_start:r.end + 10]
+                context = text[max(0, off + r.start - 50):off + r.end + 10]
                 if re.search(r'https?://\S*' + re.escape(entity_text), context):
                     continue
                 # Filter 0a: public provider domains (MS, Google, GitHub, etc.)
@@ -227,12 +302,20 @@ def scan(text, th=None, file_path=""):
         if k not in seen:
             seen.add(k)
             dd.append(h)
-    return {
-        "verdict": "PII_DETECTED" if any(
-            h["action"] == "BLOCK" for h in dd) else "CLEAN",
+    if any(h["action"] == "BLOCK" for h in dd):
+        verdict = "PII_DETECTED"
+    else:
+        verdict = "UNKNOWN" if errors else "CLEAN"
+    result = {
+        "verdict": verdict,
         "entities": dd,
         "latency_ms": int((time.time() - t0) * 1000)
     }
+    if not complete:
+        result["ner_complete"] = False
+    if errors:
+        result["errors"] = [la for la in ("es", "en") if la in errors]
+    return result
 
 def mask(text):
     t0=time.time(); o=text
@@ -345,7 +428,7 @@ def gate(hook_input):
     t0 = time.time()
     ti = hook_input.get("tool_input", {})
     fp = ti.get("file_path", ti.get("path", ""))
-    content = ti.get("content", ti.get("new_string", ""))[:20000]
+    content = ti.get("content", ti.get("new_string", ""))
 
     if not fp:
         return {"verdict": "ALLOW", "reason": "no_file_path", "latency_ms": 0}
@@ -390,7 +473,6 @@ def gate(hook_input):
     # Only files inside the workspace are read (realpath + containment):
     # anything else would give a local caller a one-bit oracle over arbitrary
     # files. Outside the workspace the content alone is still scanned below.
-    crosswrite_pat = re.compile(r'Server=.*[Pp]assword=|[Pp]assword=.*Server=', re.I)
     # Resolve Git Bash paths on Windows (/tmp/... -> C:\Users\...\Temp\...)
     fp_disk = fp
     if sys.platform == 'win32' and fp.startswith('/'):
@@ -404,11 +486,11 @@ def gate(hook_input):
     fp_disk = _workspace_path(fp_disk)
     if fp_disk is not None and os.path.isfile(fp_disk):
         try:
-            existing = _read_contained(fp_disk, 10000)
+            existing = _read_contained(fp_disk, CROSSWRITE_LIMIT)
             if existing is None:
                 raise OSError("not readable inside the workspace")
             combined = existing + " " + content
-            if crosswrite_pat.search(combined):
+            if any(_span(_SRV, _PWD, combined)) or any(_span(_PWD, _SRV, combined)):
                 return {"verdict": "BLOCK",
                         "entities": [{"type": "split_write", "text": "credential split across writes",
                                       "score": 1.0, "action": "BLOCK", "layer": 1}],
@@ -420,8 +502,15 @@ def gate(hook_input):
     result = scan(content, file_path=fp_norm)
 
     latency = int((time.time() - t0) * 1000)
+    entities = result.get("entities", [])
     verdict = "BLOCK" if result["verdict"] == "PII_DETECTED" else "ALLOW"
-    return {"verdict": verdict, "entities": result.get("entities", []),
+    # NER fallido o cortado: no hay permiso. La marca va como entidad de un tipo
+    # que no es de nombre, así que el hook no le aplica las rebajas SH01 ni N3/N4.
+    if result.get("ner_complete") is False:
+        verdict = "BLOCK"
+        entities = [{"type": "NER_INCOMPLETE", "text": "análisis NER incompleto",
+                     "score": 1.0, "action": "BLOCK", "layer": 1.5}] + entities
+    return {"verdict": verdict, "entities": entities,
             "file": fp, "latency_ms": latency}
 
 def _ollama_model_loaded():
