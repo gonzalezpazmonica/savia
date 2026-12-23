@@ -600,6 +600,10 @@ assert_too_large() {
   py lang_spanish_noise_passes
 }
 
+@test "títulos y listas de un documento español heredan su idioma" {
+  py lang_headings_take_document_language
+}
+
 @test "control: en texto inglés o de idioma dudoso el modelo inglés bloquea" {
   py lang_english_still_blocks
 }

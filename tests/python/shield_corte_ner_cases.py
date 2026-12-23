@@ -393,10 +393,35 @@ def lang_spanish_noise_passes():
             assert daemon.mask(sentence)["safe"] is True, sentence
 
 
+# Líneas sin artículos ni preposiciones suficientes: heredan el idioma del texto.
+SPANISH_DOC = """## Resumen ejecutivo
+
+El equipo revisa el plan de la semana y anota lo pendiente.
+
+## Contexto y objetivo
+
+- Ejecutar pruebas locales
+- Falta confirmar horario
+"""
+HEADINGS = [("ORGANIZATION", "Contexto"), ("ORGANIZATION", "Ejecutar"),
+            ("PERSON", "Falta confirmar horario")]
+
+
+def lang_headings_take_document_language():
+    result = _verdict(_main_daemon(RecordedNER(en=HEADINGS)), SPANISH_DOC)
+    assert result["verdict"] == "ALLOW", result
+    # Control: en un documento inglés la línea sin señal bloquea.
+    english = "The plan of the week is ready.\n\n- " + NAME + "\n"
+    result = _verdict(_main_daemon(RecordedNER(en=[("PERSON", NAME)])), english)
+    assert result["verdict"] == "BLOCK", result
+
+
 def lang_english_still_blocks():
     """Control: en texto inglés, o de idioma dudoso, el hallazgo inglés bloquea."""
     for content in (NAME + " signed the minutes of the meeting",
                     "Contact: " + NAME, NAME,
+                    # Partículas españolas en una línea inglesa: manda la mayoría.
+                    "The minutes of the meeting in Puerta de la Sierra were signed by " + NAME,
                     "La reunión de la semana queda para el lunes.\n"
                     "The report was written by " + NAME + " for the board."):
         daemon = _main_daemon(RecordedNER(en=[("PERSON", NAME)]))
@@ -466,7 +491,7 @@ def lang_real_models():
         "si el proceso falla se vuelve a intentar pasados unos minutos",
         "la siguiente entrega incluye dos mejoras pequeñas en el formulario",
         "la lista se ordena por fecha y después por prioridad",
-        "cuando llega un aviso nuevo se muestra en la pantalla"]
+        "cuando llega un aviso nuevo se muestra en la pantalla", SPANISH_DOC]
     for path in _paths(daemon):
         for sentence in sentences:
             result = _verdict(daemon, sentence, path)
