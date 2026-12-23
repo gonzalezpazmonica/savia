@@ -30,7 +30,7 @@ school_setup() {
 school_name: ${school_name}
 course: ${course}
 subject: ${subject}
-teacher: ${USER:-$(id -un)}
+teacher: $(id -un)
 created_at: $(date -Iseconds)
 # GDPR/LOPD Compliance
 gdpr_enabled: true

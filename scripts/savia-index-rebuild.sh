@@ -60,7 +60,7 @@ rebuild_inboxes() {
   echo "$branches" | while read -r branch; do
     [ -z "$branch" ] && continue
     local handle; handle=$(echo "$branch" | sed 's|^user/||')
-    local inbox_list; inbox_list=$(do_list "$repo_dir" "$branch" "inbox/unread") || continue
+    local inbox_list; inbox_list=$(do_list "$repo_dir" "$branch" "inbox/unread") || exit 1
     local count; count=$(echo "$inbox_list" | grep -c "." || [ $? -eq 1 ] || echo 0)
     content="${content}
 ${handle}	${count}	user/${handle}/inbox"
@@ -80,7 +80,7 @@ rebuild_timesheets() {
   echo "$branches" | while read -r branch; do
     [ -z "$branch" ] && continue
     local handle; handle=$(echo "$branch" | sed 's|^user/||')
-    local ts_list; ts_list=$(do_list "$repo_dir" "$branch" "flow/timesheet") || continue
+    local ts_list; ts_list=$(do_list "$repo_dir" "$branch" "flow/timesheet") || exit 1
     echo "$ts_list" | while read -r ts_file; do
       [ -z "$ts_file" ] && continue
       local month; month=$(echo "$ts_file" | sed 's/\.md$//')

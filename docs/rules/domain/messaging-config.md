@@ -58,7 +58,6 @@ Transcripción local (Faster-Whisper) — audio NUNCA se envía a servicios exte
 WHISPER_MODEL: "small"          # tiny/base/small/medium/large-v3
 WHISPER_LANGUAGE: "auto"        # auto (detectar) / es / en / etc.
 WHISPER_DEVICE: "cpu"           # cpu o cuda (si GPU disponible)
-VOICE_AUTO_EXECUTE: false       # Pedir confirmación antes de ejecutar
 VOICE_SAVE_TRANSCRIPTIONS: true # Guardar en inbox/transcriptions/
 ```
 
@@ -99,8 +98,8 @@ Scripts: `company-repo.sh`, `savia-messaging.sh`, `savia-crypto.sh`, `privacy-ch
 - **Mensajes**: almacenados en SQLite local (WhatsApp) o ficheros locales (inbox)
 - **Credenciales**: tokens y secrets en este fichero, que está en `docs/rules/` (git-tracked).
   Para datos sensibles, usar variables de entorno o `config.local/` (git-ignored)
-- **Confirmación**: por defecto, SIEMPRE se pide confirmación antes de ejecutar un comando
-  detectado en un mensaje de voz (configurable con `VOICE_AUTO_EXECUTE`)
+- **Confirmación**: SIEMPRE se pide confirmación antes de ejecutar un comando
+  detectado en un mensaje de voz, sea cual sea la confianza; no es configurable
 
 ---
 
