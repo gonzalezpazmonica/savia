@@ -19,6 +19,9 @@ observable. Lo que añade:
 - Confinamiento: se ejecuta con `workspace-write` y red, igual que el lanzador
   antiguo. La ficha deja `aislamiento: no_medido`, así que `exec.confined` no se
   concede; «no confinado» NO bloquea `exec.run`, solo impide declararlo confinado.
+- Supervisión en el recibo (SE-531 D3): `corte` (None o motivo y última señal),
+  `descendientes` (con `limpieza: grupo_de_procesos` se comprueba el grupo; si no,
+  «sin garantia») y `bucle`: este lanzador no vigila llamadas repetidas.
 """
 import hashlib
 import json
@@ -156,6 +159,28 @@ def _worktree_state(workdir):
     return head, digest.hexdigest(), sigs
 
 
+def _group_alive(pgid):
+    """True si queda algún proceso vivo (no zombi) en el grupo. Sin /proc: lo que diga killpg."""
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        pids = [n for n in os.listdir("/proc") if n.isdigit()]
+    except OSError:
+        return True
+    for pid in pids:
+        try:  # tras el ")" del nombre: estado, ppid, pgrp
+            fields = Path(f"/proc/{pid}/stat").read_text(errors="replace").rpartition(")")[2].split()
+        except OSError:
+            continue
+        if fields[2] == str(pgid) and fields[0] != "Z":
+            return True
+    return False
+
+
 def _result(request_id, state, reason, effect=None, artifacts=()):
     return {"request_id": request_id, "state": state, "reason": reason,
             "artifacts": list(artifacts), "usage": None, "external_effect_observed": effect}
@@ -172,6 +197,7 @@ class CodexAdapter:
         self._seen = set()
         self._cancelled = set()
         self._done = {}
+        self._cuts = {}  # request_id -> (Event de corte terminado, {"senal": ...})
         self._lock = threading.Lock()
         caps = [BASE_CAPABILITY] + [cid for cid, reader in _CAPABILITY_FROM_FICHA if reader(self._runtime)]
         self._capabilities = caps
@@ -201,9 +227,17 @@ class CodexAdapter:
         with self._lock:
             self._cancelled.add(request_id)
             proc = self._procs.get(request_id)
-        if proc is None or proc.poll() is not None:
-            return {"request_id": request_id, "state": "unknown"}
-        self._kill_group(proc)
+            if proc is None or proc.poll() is not None:
+                return {"request_id": request_id, "state": "unknown"}
+            mine = request_id not in self._cuts
+            finished, cut = self._cuts.setdefault(request_id, (threading.Event(), {"senal": None}))
+        if not mine:  # otro hilo ya está cortando: esperar, no repetir señales
+            finished.wait()
+        else:
+            try:
+                cut["senal"] = self._kill_group(proc)
+            finally:
+                finished.set()
         return {"request_id": request_id, "state": "cancelled"}
 
     def wait(self, request_id, timeout):
@@ -213,21 +247,21 @@ class CodexAdapter:
         return True if ev is None else ev.wait(timeout)
 
     def _kill_group(self, proc):
-        """SIGTERM al grupo, gracia, SIGKILL. Un descendiente que se separó del grupo escapa (D4)."""
+        """SIGTERM al grupo, gracia para el grupo entero (no solo el líder), SIGKILL; devuelve
+        la última señal enviada. Un descendiente que se separó del grupo escapa (D4)."""
+        sent = None
         for sig, wait in ((signal.SIGTERM, self._grace), (signal.SIGKILL, 5.0)):
             try:
                 os.killpg(proc.pid, sig)
             except ProcessLookupError:
-                return
+                break
+            sent = sig.name
             end = time.monotonic() + wait
             while time.monotonic() < end:
-                if proc.poll() is not None:
-                    try:  # el líder ha muerto: retira lo que quede del grupo
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    return
+                if proc.poll() is not None and not _group_alive(proc.pid):
+                    return sent
                 time.sleep(0.05)
+        return sent
 
     def execute(self, request):
         rid = request["request_id"]
@@ -246,7 +280,7 @@ class CodexAdapter:
         argv = build_argv(self._binary, job)
         before = _worktree_state(job.workdir)
         log_path = Path(job.run_dir) / "log.txt"
-        rc, died = None, False
+        rc, died, proc = None, False, None
         try:
             with open(log_path, "ab") as log:
                 with self._lock:  # cancel no puede colarse entre la comprobación y el registro
@@ -258,6 +292,16 @@ class CodexAdapter:
                 rc = proc.wait()
         except OSError:
             died = True
+        with self._lock:
+            finished, cut = self._cuts.get(rid, (None, {"senal": None}))
+        if finished is not None:  # el recibo no se escribe con el corte a medias
+            finished.wait()
+        if not harness_ficha.cleanup_guaranteed(self._runtime) or proc is None:
+            descendants = "sin garantia"
+        elif _group_alive(proc.pid):
+            descendants = "quedan procesos en el grupo"
+        else:
+            descendants = "grupo sin procesos"
         after = _worktree_state(job.workdir)
         if rc is not None and rc < 0:
             died = True
@@ -283,8 +327,10 @@ class CodexAdapter:
             "efecto_observado_en_worktree": effect, "cambios": changes,
             "declarado": {"ultimo_mensaje": declared},
             "ficha_rc_en_error": harness_ficha.effective(self._runtime, "rc_en_error"),
-            "descendientes": ("sin garantia" if not harness_ficha.cleanup_guaranteed(self._runtime)
-                              else "grupo retirado"),
+            "descendientes": descendants,
+            "corte": (None if cut["senal"] is None
+                      else {"motivo": "cancelacion", "senal_final": cut["senal"]}),
+            "bucle": "no vigilado",
         }
         return _result(rid, state, reason, effect=effect, artifacts=artifacts)
 

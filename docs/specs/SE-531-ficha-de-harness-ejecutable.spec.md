@@ -141,6 +141,26 @@ El tier de cada PR se calcula con `scripts/risk-tier.py` sobre su diff final; S2
 | AC-X1 | Cada PR trae su tier calculado con `scripts/risk-tier.py` y la cifra antes/después de lo que mide (huérfanos, parches por runtime). Nada se declara «verificado» por la palabra del propio worker. | positivo |
 | AC-X2 | Reversión probada: `git revert --no-commit` de cada merge deja en verde los tests de la estructura. | positivo |
 
+## Evidencia por criterio (2026-12-23; la spec sigue APPROVED)
+
+Lo de Savia Labs no se puede comprobar desde este repo y figura como tal.
+
+| AC | Estado | Evidencia |
+|---|---|---|
+| S1a | parcial | El parche de OpenCode se cita en la `fuente` de `contracts/runtime/opencode.yaml`, por función y sin línea; el invocador está en Labs. |
+| S1b–S1e, S1h, S1i | cubierto | `scripts/harness_ficha.py`; `tests/bats/se531-s1-ficha-runtime.bats`. |
+| S1f | parcial | Fichas de Claude Code y OpenCode con datos medidos (PR #1568, con «antes → después»); Codex y Yema sin medir. |
+| S1g | parcial | Probado sobre `accept_exit` con un runtime ficticio; el cambio del invocador de Labs no consta aquí. |
+| S2a | pendiente | Medir contra cada runtime real consume cuota; el invocador de Labs no está en este repo. |
+| S2b | cubierto en el lanzador público | `scripts/dual-cli/codex_executor.py` (recibo `descendientes`); `ReciboDeSupervision` en `tests/dual-cli/test_codex_executor.py`. |
+| S2c | cubierto en el lanzador público | Gracia `--grace`, para el grupo entero; recibo `corte`; tolerancia del test: 5 s. |
+| S2d | pendiente | `codex` tiene `flujo_llamadas: no_medido`: un detector no tendría consumidor. |
+| S2e | parcial | El recibo dice `bucle: no vigilado`; la clase `limite_de_turno` depende de S2d. |
+| S2f | pendiente | El lanzador público no relanza: la regla no tendría consumidor. |
+| S2g | parcial | Con `reanudacion: no_medido` el plazo vencido queda `unknown` y no se relanza; `por_sesion` sin runtime medido. |
+| S3a–S3c | pendiente | Esperan S1, S2 y una semana de uso real (S3.4). |
+| X1, X2 | por PR | Se calculan al abrir y fusionar cada PR. |
+
 ## Puerta de comprensión
 
 **No hay interfaz humana nueva**: `human_surface: false`, sin escenas ni prototipo S0 (SE-505). Cambia, eso sí, lo que la persona lee en los recibos y en los informes de las rondas:
