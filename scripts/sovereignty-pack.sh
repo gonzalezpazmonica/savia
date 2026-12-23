@@ -35,12 +35,18 @@ download_kokoro
 download_ollama_binary
 download_ollama_models
 download_static_bins
-[[ $TIER -ge 2 ]] && download_node
+if [[ $TIER -ge 2 ]]; then download_node; fi
 download_workspace
 
 # ── Phase 2: Manifest ───────────────────────────────────────────────────
 echo -e "\n${BLUE}[2/5]${NC} Generating manifest..."
-$DRY_RUN || generate_manifest
+if ! $DRY_RUN; then generate_manifest; fi
+
+# ── Phase 2b: Verify required components (fail-closed) ──────────────────
+if ! $DRY_RUN; then
+  echo -e "\n${BLUE}[2b/5]${NC} Verifying components..."
+  verify_pack || { echo -e "${RED}✗ Sovereignty pack INCOMPLETE${NC}" >&2; exit 1; }
+fi
 
 # ── Phase 3: Size report ────────────────────────────────────────────────
 echo -e "\n${BLUE}[3/5]${NC} Calculating sizes..."
@@ -50,7 +56,7 @@ echo -e "  Total cache: ${CYAN}${TOTAL} MB${NC}"
 # ── Phase 4: Copy to USB ────────────────────────────────────────────────
 if [[ -n "$DEST" ]] && ! $DRY_RUN; then
   echo -e "\n${BLUE}[4/5]${NC} Copying to $DEST..."
-  copy_to_usb
+  copy_to_usb || { echo -e "${RED}✗ Copy to USB failed${NC}" >&2; exit 1; }
 else
   echo -e "\n${BLUE}[4/5]${NC} Skipped (no --dest or --dry-run)"
 fi
@@ -59,5 +65,5 @@ fi
 echo -e "\n${BLUE}[5/5]${NC} Summary"
 echo -e "  Tier: ${CYAN}$TIER${NC} | Arch: ${CYAN}$ARCH${NC}"
 echo -e "  Cache: ${CYAN}$CACHE_DIR${NC} (${TOTAL:-?} MB)"
-[[ -n "$DEST" ]] && echo -e "  USB: ${CYAN}$DEST/SAVIA-USB/${NC}"
+if [[ -n "$DEST" ]]; then echo -e "  USB: ${CYAN}$DEST/SAVIA-USB/${NC}"; fi
 echo -e "\n${GREEN}${BOLD}✓ Sovereignty pack complete${NC}"

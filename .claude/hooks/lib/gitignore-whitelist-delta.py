@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# tren-final: de main (tren A) escapes, clases y rutas con espacio; de la PR 1837 (tren B) clases POSIX/negadas, salida -z y fallo cerrado si la candidata no casa (superconjunto).
 """Decide si una llamada Edit/MultiEdit/Write sobre .gitignore AÑADE alguna línea de whitelist de proyecto.
 
 Lee el JSON del hook por stdin y evalúa el contenido RESULTANTE del fichero, no solo el texto nuevo:
@@ -75,57 +76,112 @@ def main():
 
 
 BASE = "pro" + "jects"
-# Clase de caracteres: el primer elemento puede ser un escape (\]) o un ] literal ([]x]); el resto, escapes
-# o cualquier carácter que no cierre la clase.
-CLASE = re.compile(r"\[(\\.|\]|[^\]\\])(?:\\.|[^\]\\])*\]")
+
+# Un carácter que pertenece a cada clase POSIX (git admite estas; el resto no casa con nada).
+POSIX = {"alpha": "a", "alnum": "a", "lower": "a", "upper": "A", "digit": "1", "xdigit": "a",
+         "graph": "a", "print": "a", "punct": ".", "space": " ", "blank": " "}
 
 
-def limpiar(line):
-    """Quita el salto de línea y los espacios finales NO escapados, como hace git (\\ + espacio al final
-    es un espacio literal del nombre y se conserva)."""
-    line = line.rstrip("\r\n")
-    while line.endswith(" ") or line.endswith("\t"):
-        barras = len(line[:-1]) - len(line[:-1].rstrip("\\"))
-        if line.endswith(" ") and barras % 2 == 1:
+def _clase(pat, i):
+    """Interpreta `[...]` desde pat[i] == '['. Devuelve (carácter_muestra, índice_siguiente) o None si no
+    está cerrada (git la trata como literal). `\\X` y `[:nombre:]` se resuelven dentro de la clase."""
+    n = len(pat)
+    j = i + 1
+    negada = j < n and pat[j] in "!^"
+    if negada:
+        j += 1
+    miembros = []
+    k = j
+    primero = True
+    while k < n:
+        c = pat[k]
+        if c == "]" and not primero:
             break
-        line = line[:-1]
-    return line.lstrip()
-
-
-def resolver(pat):
-    """Patrón de excepción -> ruta concreta que git casaría. Un carácter escapado (\\ espacio, \\#, \\!,
-    \\*...) es literal y pierde la barra; un * o ? sin escapar pasa a 'x'; la clase [abc] pasa a 'a'."""
-    out = []
-    i = 0
-    while i < len(pat):
-        c = pat[i]
-        if c == "\\" and i + 1 < len(pat):
-            out.append(pat[i + 1])
-            i += 2
-            continue
-        if c == "[":
-            m = CLASE.match(pat, i)
-            if m:
-                g = m.group(1)
-                out.append(g[1] if g.startswith("\\") else g)
-                i = m.end()
+        primero = False
+        if c == "[" and pat[k + 1:k + 2] == ":":
+            fin = pat.find(":]", k + 2)
+            if fin != -1:
+                miembros.append(POSIX.get(pat[k + 2:fin], "x"))
+                k = fin + 2
                 continue
-        out.append("x" if c in "*?" else c)
-        i += 1
+        if c == "\\" and k + 1 < n:
+            miembros.append(pat[k + 1])
+            k += 2
+            continue
+        miembros.append(c)
+        k += 1
+    if k >= n:
+        return None
+    if negada:
+        muestra = next((m for m in "xyzqQ9_" if m not in miembros), "x")
+    else:
+        muestra = miembros[0] if miembros else "x"
+    return muestra, k + 1
+
+
+def literal(pat):
+    """Ruta concreta que casa con un patrón de gitignore: `\\X` es el carácter X, `[...]` un carácter de la
+    clase (con `[!a]`/`[^a]`, `[]a]`, `[[:alpha:]]` y `\\X` dentro de la clase), `*` y `?` una `x`. Un escape
+    final sin carácter se descarta. Es una aproximación: `publicables_nuevas` comprueba con git que la
+    candidata casa con su patrón y, si no, falla cerrado."""
+    out, i, n = [], 0, len(pat)
+    while i < n:
+        c = pat[i]
+        if c == "\\":
+            if i + 1 < n:
+                out.append(pat[i + 1])
+            i += 2
+        elif c == "[":
+            r = _clase(pat, i)
+            if r is None:  # clase sin cerrar: git la trata como literal
+                out.append(c)
+                i += 1
+            else:
+                out.append(r[0])
+                i = r[1]
+        elif c in "*?":
+            out.append("x")
+            i += 1
+        else:
+            out.append(c)
+            i += 1
     return "".join(out)
+
+
+def sin_blancos_finales(line):
+    """Quita los espacios finales no escapados (como hace git; los tabuladores no se quitan) y los iniciales."""
+    line = line.lstrip()
+    while line.endswith(" ") and not _escapado(line, len(line) - 1):
+        line = line[:-1]
+    return line
+
+
+def _escapado(line, idx):
+    n = 0
+    while idx - 1 - n >= 0 and line[idx - 1 - n] == "\\":
+        n += 1
+    return n % 2 == 1
+
+
+def excepciones(*gitignores):
+    """Patrones de excepción (!) de los .gitignore, sin el `!`."""
+    out = []
+    for text in gitignores:
+        for line in text.splitlines():
+            line = sin_blancos_finales(line)
+            if line.startswith("!"):
+                out.append(line[1:])
+    return out
 
 
 def candidatas(root, *gitignores):
     """Rutas de proyecto a comprobar: las existentes (dos niveles), las que nombran las excepciones
-    (con escapes y clases de caracteres resueltos) y una sonda sintética."""
+    (con las clases de caracteres resueltas a un carácter) y una sonda sintética."""
     out = {f"{BASE}/__sonda__/dato.txt"}
-    for text in gitignores:
-        for line in text.splitlines():
-            line = limpiar(line)
-            if line.startswith("!"):
-                pat = resolver(line[1:]).strip("/")
-                if pat:
-                    out.add(f"{pat}/dato.txt")
+    for pat in excepciones(*gitignores):
+        pat = literal(pat).strip("/")
+        if pat:
+            out.add(f"{pat}/dato.txt")
     base = os.path.join(root, BASE)
     try:
         for name in os.listdir(base)[:500]:
@@ -148,11 +204,24 @@ def ignoradas(gitignore, paths, git):
         with open(os.path.join(d, ".gitignore"), "w") as fh:
             fh.write(gitignore)
         p = subprocess.run([git, "-C", d, "-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index",
-                            "--stdin"], input="\n".join(paths) + "\n", text=True, capture_output=True)
+                            "-z", "--stdin"], input="\0".join(paths) + "\0", text=True, capture_output=True)
         if p.returncode not in (0, 1):
             raise OSError("git check-ignore")
-        # Una ruta por línea: las rutas con espacio no se parten.
-        return set(p.stdout.splitlines())
+        return {x for x in p.stdout.split("\0") if x}
+
+
+def candidatas_validas(textos, git):
+    """Cada excepción con clase o escape debe casar, según git, con la candidata que se generó para ella.
+    Si no casa, el muestreo no representa al patrón y no se puede decidir: False (fallar cerrado)."""
+    for pat in excepciones(*textos):
+        if "[" not in pat and "\\" not in pat:
+            continue
+        cand = literal(pat).strip("/")
+        if not cand:
+            continue
+        if f"{cand}/dato.txt" not in ignoradas(pat + "\n", [f"{cand}/dato.txt"], git):
+            return False
+    return True
 
 
 def publicables_nuevas(current, result, root):
@@ -162,6 +231,8 @@ def publicables_nuevas(current, result, root):
         return 2
     paths = candidatas(root, current, result)
     try:
+        if not candidatas_validas((current, result), git):
+            return 2
         antes = ignoradas(current, paths, git)
         despues = ignoradas(result, paths, git)
     except OSError:

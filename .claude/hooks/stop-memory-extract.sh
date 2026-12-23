@@ -33,7 +33,8 @@ if [[ ! -f "$SESSION_HOT" ]] && [[ -f "$LEGACY_MEMORY_DIR/session-hot.md" ]]; th
 fi
 
 [[ ! -f "$SESSION_HOT" ]] && [[ ! -f "$ACTION_LOG" ]] && exit 0
-mkdir -p "$MEMORY_DIR"
+(umask 077; mkdir -p "$MEMORY_DIR")
+[[ -L "$MEMORY_DIR" ]] && exit 0
 
 TIMESTAMP=$(date +%Y-%m-%d)
 ITEMS_SAVED=0

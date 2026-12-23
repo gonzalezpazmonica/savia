@@ -39,7 +39,7 @@ import { posix, dirname, isAbsolute, resolve, join } from "node:path";
 import { existsSync, statSync, lstatSync, readlinkSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { bashExecutable } from "../lib/bash-runtime.ts";
-import { trustedBin, trustedDirs } from "../lib/trusted-bin.ts";
+import { trustedBin, trustedBinDirs, trustedDirs } from "../lib/trusted-bin.ts";
 
 // ── Daemon path REMOVED 2026-05-06 (OpenCode-native migration) ──────────
 // Shield daemons no longer run. Guard relies on inline regex + base64
@@ -96,8 +96,15 @@ function gitEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) if (!k.startsWith("GIT_")) env[k] = v;
   delete env.LANGUAGE;
-  return { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" };
+  const out: NodeJS.ProcessEnv = { ...env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", LC_ALL: "C" };
+  // PATH de confianza para el git que decide la exención (revisión #1698 r1, P2-3).
+  if (process.platform !== "win32") out.PATH = trustedBinDirs().join(":");
+  return out;
 }
+
+// excludesFile explícito vacío: sin él, git usa $XDG_CONFIG_HOME/git/ignore aunque no haya configuración
+// global, y esa ruta la puede escribir el agente.
+const NO_GLOBAL_EXCLUDES = ["-c", "core.excludesFile=/dev/null"];
 
 function gitExecutable(): string | null {
   return process.platform === "win32" ? "git" : trustedBin("git");
@@ -144,10 +151,10 @@ export function isGitIgnoredDestination(path: string): boolean {
   const git = gitExecutable();
   if (!git) return false; // sin git de confianza: escanear
   const env = gitEnv();
-  const top = spawnSync(git, ["-C", dir, "rev-parse", "--show-toplevel"], { env, encoding: "utf-8" });
+  const top = spawnSync(git, [...NO_GLOBAL_EXCLUDES, "-C", dir, "rev-parse", "--show-toplevel"], { env, encoding: "utf-8" });
   if (top.error) return false;
   if (top.status !== 0) return /not a git repository/i.test(String(top.stderr ?? ""));
-  const ign = spawnSync(git, ["-C", dir, "check-ignore", "-q", "--", abs], { env });
+  const ign = spawnSync(git, [...NO_GLOBAL_EXCLUDES, "-C", dir, "check-ignore", "-q", "--", abs], { env });
   return !ign.error && ign.status === 0;
 }
 
@@ -201,7 +208,7 @@ export function repoRelativePath(realPath: string): string | null {
       }
       dir = dirname(dir);
     }
-    const top = spawnSync(git, ["-C", dir, "rev-parse", "--show-toplevel"], { env: gitEnv(), encoding: "utf-8" });
+    const top = spawnSync(git, [...NO_GLOBAL_EXCLUDES, "-C", dir, "rev-parse", "--show-toplevel"], { env: gitEnv(), encoding: "utf-8" });
     if (!top.error && top.status === 0) {
       const root = resolveRealDestination(String(top.stdout).trim());
       if (root && root !== "/" && realPath.startsWith(root.replace(/\/$/, "") + "/")) {
@@ -464,6 +471,7 @@ export async function dataSovereigntyGate(
     if (!bash) blockMalformed(normPath, "bash");
     const cls = await runWithInput(bash, [classifyScript, "--context-path", normPath], classifyInput.slice(0, 20000), 25000);
     if (cls.error || cls.timedOut) blockMalformed(normPath, cls.timedOut ? "timeout" : "error");
+    if (cls.code !== 0) blockMalformed(normPath, "output");
     const classObj = parseObject(cls.stdout);
     if (!classObj) blockMalformed(normPath, "output");
     const label = String(classObj.label ?? "");
@@ -480,6 +488,8 @@ export async function dataSovereigntyGate(
     // aceptar ningún campo: exactamente action, reason, label, confidence y hard_block, con tipos y
     // rangos, y hard_block=false salvo en BLOCK.
     if (!decisionSchemaOk(decObj)) blockMalformed(normPath, "decision_schema");
+    // ALLOW/WARN con código de salida distinto de 0 (o cualquier código > 1) es una salida incoherente.
+    if ((action !== "BLOCK" && dec.code !== 0) || dec.code === null || dec.code > 1) blockMalformed(normPath, "decision");
 
     if (action === "BLOCK") {
       process.stderr.write(

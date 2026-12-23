@@ -29,13 +29,31 @@ for _v in $(compgen -e GIT_); do unset "$_v"; done
 # Exit: 0 salvo el bloqueo PreToolUse en modo autonomo (2)
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 GUARD="$PROJECT_DIR/scripts/repeat-tool-guard.py"
-[[ -f "$GUARD" ]] || exit 0
+
+# Modo autonomo (rama agent/* o SAVIA_AUTONOMOUS_RUN=1) y bloqueo activo: en ese caso el guard
+# falla CERRADO ante helper ausente, entrada ilegible/vacia, JSON invalido o herramienta sin
+# identificar (auditoria aud14). Fuera de modo autonomo nunca bloquea.
+_autonomous_block_on() {
+  [[ "${SAVIA_LOOP_BLOCK:-on}" == "off" ]] && return 1
+  [[ "${SAVIA_AUTONOMOUS_RUN:-}" == "1" ]] && return 0
+  local branch
+  branch=$(git -C "$PROJECT_DIR" branch --show-current 2>/dev/null || true)
+  [[ "$branch" == agent/* ]]
+}
+_fail_closed() {
+  echo "[loop-guard] BLOQUEADO: $1; sin contador fiable no se permite la llamada en modo autonomo." >&2
+  exit 2
+}
 
 INPUT=""
 if ! INPUT=$(timeout 3 cat 2>/dev/null); then
+  _autonomous_block_on && _fail_closed "no se pudo leer la entrada"
   exit 0
 fi
-[[ -z "$INPUT" ]] && exit 0
+if [[ -z "$INPUT" ]]; then
+  _autonomous_block_on && _fail_closed "entrada vacia"
+  exit 0
+fi
 
 # Deteccion barata del evento (sin lanzar python en cada llamada de herramienta).
 EVENT=""
@@ -44,14 +62,8 @@ if [[ "$INPUT" =~ \"hook_event_name\"[[:space:]]*:[[:space:]]*\"([A-Za-z]+)\" ]]
 fi
 
 if [[ "$EVENT" == "PreToolUse" ]]; then
-  [[ "${SAVIA_LOOP_BLOCK:-on}" == "off" ]] && exit 0
-  AUTONOMOUS=0
-  [[ "${SAVIA_AUTONOMOUS_RUN:-}" == "1" ]] && AUTONOMOUS=1
-  if [[ $AUTONOMOUS -eq 0 ]]; then
-    BRANCH=$(git -C "$PROJECT_DIR" branch --show-current 2>/dev/null || true)
-    [[ "$BRANCH" == agent/* ]] && AUTONOMOUS=1
-  fi
-  [[ $AUTONOMOUS -eq 1 ]] || exit 0
+  _autonomous_block_on || exit 0
+  [[ -f "$GUARD" ]] || _fail_closed "helper ausente ($GUARD)"
   PRE=$(printf '%s' "$INPUT" | python3 -c "
 import json, sys
 try:
@@ -62,9 +74,9 @@ try:
     print(json.dumps(d.get('tool_input', d.get('input', {}))))
 except Exception:
     pass
-" 2>/dev/null) || exit 0
+" 2>/dev/null) || _fail_closed "no se pudo analizar la entrada"
   { IFS= read -r P_SESSION; IFS= read -r P_AGENT; IFS= read -r P_TOOL; IFS= read -r P_ARGS; } <<<"$PRE"
-  [[ -z "$P_TOOL" ]] && exit 0
+  [[ -z "$P_TOOL" ]] && _fail_closed "entrada invalida o herramienta sin identificar"
   ARGS=(--mode pre --session "${P_SESSION:-${CLAUDE_SESSION_ID:-default}}" --tool "$P_TOOL" --args "${P_ARGS:-{\}}"
         --state-dir "$PROJECT_DIR/output/loop-guard")
   [[ -n "$P_AGENT" ]] && ARGS+=(--agent "$P_AGENT")
@@ -78,6 +90,7 @@ except Exception:
   exit 2
 fi
 
+[[ -f "$GUARD" ]] || exit 0
 # Modo post (SE-326): OFF por defecto — solo con SAVIA_LOOP_GUARD=1; nunca bloquea.
 [[ "${SAVIA_LOOP_GUARD:-}" == "1" ]] || exit 0
 [[ "$EVENT" == "PostToolUse" || -z "$EVENT" ]] || exit 0

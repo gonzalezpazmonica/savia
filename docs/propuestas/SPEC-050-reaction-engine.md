@@ -1,7 +1,7 @@
 ---
 id: SPEC-050
 title: SPEC-050: Reaction Engine for SDD Pipeline
-status: IMPLEMENTED
+status: RETIRED
 origin_date: "2026-03-30"
 migrated_at: "2026-04-19"
 migrated_from: body-prose
@@ -10,7 +10,8 @@ priority: media
 
 # SPEC-050: Reaction Engine for SDD Pipeline
 
-> Status: **DRAFT** | Fecha: 2026-03-30
+> Status: **RETIRED** | Fecha: 2026-03-30
+> Retirada el 2026-12-21 por decisión de la operadora: el motor daba por hechos intentos de modelos que nunca se habían ejecutado (a partir de un simple contador) y nadie lo usaba. Código recuperable del historial de git.
 > Origen: ComposioHQ/agent-orchestrator — declarative reaction system
 > Impacto: Cierre automatico del feedback loop CI/review en dev-sessions
 

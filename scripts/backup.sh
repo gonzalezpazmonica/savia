@@ -6,11 +6,13 @@
 # Rotación: máx 7 backups.
 
 set -euo pipefail
+umask 077
 
 # ── Constantes ──────────────────────────────────────────────────────
 WORKSPACE_DIR="${PM_WORKSPACE_ROOT:-$HOME/claude}"
 SCRIPTS_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPTS_DIR/savia-compat.sh"
+source "$SCRIPTS_DIR/lib/path-contain.sh"
 CONFIG_DIR="$HOME/.pm-workspace"
 BACKUP_CONFIG="$CONFIG_DIR/backup-config"
 BACKUP_DIR="$CONFIG_DIR/backups"
@@ -50,9 +52,23 @@ write_config() {
   else
     echo "${key}=${value}" >> "$BACKUP_CONFIG"
   fi
+  chmod 600 "$BACKUP_CONFIG"
 }
 
 # ── Qué respaldar ──────────────────────────────────────────────────
+# Solo raíces autorizadas (workspace o $HOME), comprobadas sobre la ruta
+# real: un enlace se archiva por los ficheros a los que apunta, y si apunta
+# fuera de las raíces se rechaza.
+path_authorized() {
+  local real
+  real=$(realpath -e -- "$1" 2>/dev/null) || return 1
+  case "$real" in
+    "$(realpath -m -- "$WORKSPACE_DIR")"/*|"$(realpath -m -- "$HOME")"/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Salida: una ruta por NUL (admite espacios).
 get_backup_paths() {
   local paths=()
 
@@ -78,34 +94,60 @@ get_backup_paths() {
   # Update config
   [ -f "$CONFIG_DIR/update-config" ] && paths+=("$CONFIG_DIR/update-config")
 
-  echo "${paths[@]}"
+  local p
+  for p in "${paths[@]}"; do
+    if path_authorized "$p"; then
+      printf '%s\0' "$p"
+    else
+      log_error "Ruta fuera de las raíces autorizadas, omitida: $p" >&2
+    fi
+  done
 }
 
 # ── Cifrar ──────────────────────────────────────────────────────────
+# Escribe en un temporal, verifica que descifra y lista, y publica sin
+# pisar nada. El nombre final puede llevar sufijo _N si ya existía y queda
+# en BACKUP_PUBLISHED.
+BACKUP_PUBLISHED=""
 do_encrypt() {
   local source_dir="$1"
   local output_file="$2"
   local passphrase="$3"
+  local tmp="${output_file}.tmp.$$"
 
-  local -a rc
-  # errexit fuera un instante: hay que leer PIPESTATUS, no morir en el pipeline.
-  set +e
-  tar czf - -C "$(dirname "$source_dir")" "$(basename "$source_dir")" 2>/dev/null | \
-    openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 \
-    -pass "pass:$passphrase" -out "$output_file" 2>/dev/null
-  rc=("${PIPESTATUS[@]}")
-  set -e
-
-  # Éxito solo si tar Y openssl terminaron bien y la salida no está vacía.
-  # Un .enc parcial nunca se conserva como backup válido.
-  if [ "${rc[0]}" -eq 0 ] && [ "${rc[1]}" -eq 0 ] && [ -s "$output_file" ]; then
-    log_ok "Cifrado: $(basename "$output_file") ($(du -h "$output_file" | cut -f1))"
-    return 0
-  else
-    rm -f "$output_file"
-    log_error "Error al cifrar (tar=${rc[0]} openssl=${rc[1]})"
+  if [ -z "$passphrase" ]; then
+    log_error "Passphrase vacía"
     return 1
   fi
+
+  if ! { tar czf - -C "$(dirname "$source_dir")" "$(basename "$source_dir")" | \
+      BK_PASS="$passphrase" openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 \
+      -pass env:BK_PASS -out "$tmp"; } 2>/dev/null; then
+    rm -f "$tmp"
+    log_error "Error al cifrar (tar u openssl fallaron)"
+    return 1
+  fi
+
+  # Verificación: debe descifrar y contener al menos un fichero
+  local n
+  n=$(BK_PASS="$passphrase" openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 \
+      -pass env:BK_PASS -in "$tmp" 2>/dev/null | tar tzf - 2>/dev/null | grep -vc '/$' || true)
+  if [ "${n:-0}" -lt 1 ]; then
+    rm -f "$tmp"
+    log_error "El archivo cifrado no supera la verificación (vacío o ilegible)"
+    return 1
+  fi
+
+  local final="$output_file" k=0
+  until ln "$tmp" "$final" 2>/dev/null; do
+    k=$((k + 1))
+    final="${output_file%.enc}_${k}.enc"
+    if [ "$k" -gt 100 ]; then rm -f "$tmp"; log_error "No se pudo reservar nombre"; return 1; fi
+  done
+  rm -f "$tmp"
+  BACKUP_PUBLISHED="$final"
+  log_ok "Cifrado: $(basename "$final") ($(du -h "$final" | cut -f1))"
+  return 0
 }
 
 # ── Descifrar ─────────────────────────────────────────────────────
@@ -115,17 +157,13 @@ do_decrypt() {
   local passphrase="$3"
 
   mkdir -p "$output_dir"
-  openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 \
-    -pass "pass:$passphrase" -in "$input_file" 2>/dev/null | \
-    tar xzf - -C "$output_dir" 2>/dev/null
-
-  if [ $? -eq 0 ]; then
-    log_ok "Descifrado en: $output_dir"
-    return 0
-  else
+  if ! { BK_PASS="$passphrase" openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 \
+      -pass env:BK_PASS -in "$input_file" | tar xzf - -C "$output_dir"; } 2>/dev/null; then
     log_error "Error al descifrar (¿passphrase incorrecta?)"
     return 1
   fi
+  log_ok "Descifrado en: $output_dir"
+  return 0
 }
 
 # ── Subir a NextCloud (WebDAV) ──────────────────────────────────────
@@ -146,22 +184,23 @@ upload_nextcloud() {
   local remote_path="$nc_url/remote.php/dav/files/$nc_user/pm-workspace-backups/$(basename "$file")"
   log_info "Subiendo a NextCloud: $(basename "$file")..."
 
-  # Crear directorio si no existe
-  curl -s -u "$nc_user:$nc_pass" -X MKCOL \
+  # Credenciales por stdin (no en argv)
+  # En el formato de config de curl, \ y " dentro de comillas se escapan con \.
+  local creds esc_user esc_pass
+  esc_user="${nc_user//\\/\\\\}"; esc_user="${esc_user//\"/\\\"}"
+  esc_pass="${nc_pass//\\/\\\\}"; esc_pass="${esc_pass//\"/\\\"}"
+  creds=$(printf 'user = "%s:%s"\n' "$esc_user" "$esc_pass")
+
+  # Crear directorio si no existe (405 si ya existe: se ignora)
+  printf '%s\n' "$creds" | curl -sS -K - -o /dev/null -X MKCOL \
     "$nc_url/remote.php/dav/files/$nc_user/pm-workspace-backups/" 2>/dev/null || true
 
-  # El código de salida de curl no basta: un HTTP 4xx/5xx sale con 0 sin --fail.
-  local http_code
-  http_code=$(curl -s -o /dev/null -w "%{http_code}" -u "$nc_user:$nc_pass" \
-    -T "$file" "$remote_path" 2>/dev/null) || http_code="000"
-  case "$http_code" in
-    2[0-9][0-9])
-      log_ok "Subido a NextCloud"
-      ;;
-    *)
-      log_error "Error al subir a NextCloud (HTTP $http_code)"
-      return 1
-      ;;
+  local code
+  code=$(printf '%s\n' "$creds" | curl -sS -K - -o /dev/null -w '%{http_code}' \
+    -T "$file" "$remote_path" 2>/dev/null) || code="000"
+  case "$code" in
+    2??) log_ok "Subido a NextCloud (HTTP $code)" ;;
+    *)   log_error "Error al subir a NextCloud (HTTP $code)"; return 1 ;;
   esac
 }
 
@@ -189,97 +228,102 @@ do_now() {
 
   log_info "Preparando backup..."
 
-  # Recopilar ficheros
-  local staging="$BACKUP_DIR/staging-$$"
+  STAGING="$BACKUP_DIR/staging-$$"
+  local staging="$STAGING"
+  # Limpieza garantizada (el staging contiene datos sin cifrar)
+  trap '[ -n "${STAGING:-}" ] && safe_rm_rf "$BACKUP_DIR" "$STAGING"' EXIT INT TERM HUP
   mkdir -p "$staging/data"
 
-  local backup_paths
-  backup_paths=$(get_backup_paths)
-  local file_count=0
+  local paths=() path
+  while IFS= read -r -d '' path; do paths+=("$path"); done < <(get_backup_paths)
 
-  for path in $backup_paths; do
+  local file_count=0
+  for path in "${paths[@]+"${paths[@]}"}"; do
     if [ -e "$path" ]; then
-      # FIX: Add -p flag to preserve permissions when copying
-      cp -rp "$path" "$staging/data/"
+      # -L: se archiva el contenido efectivo, no el enlace
+      cp -RLp "$path" "$staging/data/"
       file_count=$((file_count + 1))
     fi
   done
 
-  if [ "$file_count" -eq 0 ]; then
-    log_warn "No hay ficheros para respaldar"
-    rm -rf "$staging"
-    return 0
+  local real_files
+  real_files=$(find "$staging/data" -type f | wc -l)
+  if [ "$file_count" -eq 0 ] || [ "$real_files" -eq 0 ]; then
+    log_error "No hay ficheros para respaldar: no se crea backup"
+    return 1
   fi
 
-  log_info "Ficheros recopilados: $file_count"
+  log_info "Ficheros recopilados: $real_files"
 
-  # Generar SHA256 manifest
-  find "$staging/data" -type f -exec sha256sum {} \; > "$staging/data/MANIFEST.sha256"
+  # Manifiesto SHA256: rutas relativas, sin incluirse a sí mismo
+  ( cd "$staging/data" && find . -type f ! -name MANIFEST.sha256 -print0 | \
+      sort -z | xargs -0 sha256sum ) > "$staging/MANIFEST.sha256"
+  mv "$staging/MANIFEST.sha256" "$staging/data/MANIFEST.sha256"
 
-  # Timestamp
   local timestamp
   timestamp=$(date +%Y%m%d-%H%M%S)
   local backup_file="$BACKUP_DIR/pm-backup-$timestamp.enc"
 
-  # Pedir passphrase (o usar la guardada)
-  local passphrase
-  passphrase=$(read_config "passphrase_hash")
-  if [ -z "$passphrase" ]; then
+  # Passphrase: nunca vacía; si ya hay hash guardado, debe coincidir
+  local passphrase="" passphrase_confirm="" hash stored_hash
+  stored_hash=$(read_config "passphrase_hash")
+  if [ -z "$stored_hash" ]; then
     log_info "Primera vez: define una passphrase para cifrar el backup."
     log_info "IMPORTANTE: guárdala en un lugar seguro — sin ella no podrás restaurar."
     echo -n "Passphrase: "
-    read -rs passphrase
+    read -rs passphrase || true
     echo ""
     echo -n "Confirma: "
-    read -rs passphrase_confirm
+    read -rs passphrase_confirm || true
     echo ""
-    if [ "$passphrase" != "$passphrase_confirm" ]; then
-      log_error "Las passphrases no coinciden"
-      rm -rf "$staging"
+    if [ -z "$passphrase" ]; then
+      log_error "La passphrase no puede estar vacía"
       return 1
     fi
-    # Guardar hash (no la passphrase en sí)
-    local hash
-    hash=$(echo -n "$passphrase" | sha256sum | cut -d' ' -f1)
+    if [ "$passphrase" != "$passphrase_confirm" ]; then
+      log_error "Las passphrases no coinciden"
+      return 1
+    fi
+    hash=$(printf '%s' "$passphrase" | sha256sum | cut -d' ' -f1)
     write_config "passphrase_hash" "$hash"
   else
     echo -n "Passphrase: "
-    read -rs passphrase
+    read -rs passphrase || true
     echo ""
-    local hash
-    hash=$(echo -n "$passphrase" | sha256sum | cut -d' ' -f1)
-    # FIX: Compare computed hash to stored hash, not plaintext to hash
-    stored_hash=$(read_config "passphrase_hash")
-    if [ "$hash" != "$stored_hash" ]; then
-      log_warn "Passphrase diferente a la original (hash no coincide)"
-    fi
-  fi
-
-  # Cifrar
-  if do_encrypt "$staging/data" "$backup_file" "$passphrase"; then
-    write_config "last_backup" "$(date +%s)"
-    write_config "last_backup_file" "$backup_file"
-    rotate_backups
-
-    # Subir a cloud si configurado
-    local cloud_type upload_failed=0
-    cloud_type=$(read_config "cloud_type")
-    if [ "$cloud_type" = "nextcloud" ]; then
-      upload_nextcloud "$backup_file" || upload_failed=1
-    elif [ "$cloud_type" = "gdrive" ]; then
-      log_info "Google Drive: usa el MCP connector para subir $backup_file"
-    fi
-
-    rm -rf "$staging"
-    if [ "$upload_failed" -eq 1 ]; then
-      log_warn "Backup local completado ($backup_file) pero NO subido a la nube"
+    if [ -z "$passphrase" ]; then
+      log_error "La passphrase no puede estar vacía"
       return 1
     fi
-    log_ok "Backup completado: $backup_file"
-  else
-    rm -rf "$staging"
+    hash=$(printf '%s' "$passphrase" | sha256sum | cut -d' ' -f1)
+    if [ "$hash" != "$stored_hash" ]; then
+      log_error "Passphrase distinta de la original: no se crea backup (cifraría con otra clave)"
+      return 1
+    fi
+  fi
+
+  # Cifrar y publicar; solo después se rota
+  if ! do_encrypt "$staging/data" "$backup_file" "$passphrase"; then
     return 1
   fi
+  backup_file="$BACKUP_PUBLISHED"
+  write_config "last_backup" "$(date +%s)"
+  write_config "last_backup_file" "$backup_file"
+  rotate_backups
+  log_ok "Backup local completado: $backup_file"
+
+  # Remoto: estado separado del local (código 3 si la copia local está bien
+  # pero la subida falla)
+  local cloud_type
+  cloud_type=$(read_config "cloud_type")
+  if [ "$cloud_type" = "nextcloud" ]; then
+    if ! upload_nextcloud "$backup_file"; then
+      log_warn "Copia local correcta; la copia remota NO se hizo"
+      return 3
+    fi
+  elif [ "$cloud_type" = "gdrive" ]; then
+    log_info "Google Drive: usa el MCP connector para subir $backup_file"
+  fi
+  return 0
 }
 
 # ── Restaurar ──────────────────────────────────────────────────────
@@ -299,29 +343,38 @@ do_restore() {
   log_info "Último backup: $(basename "$latest")"
   log_info "Tamaño: $(du -h "$latest" | cut -f1)"
 
+  local passphrase=""
   echo -n "Passphrase: "
-  read -rs passphrase
+  read -rs passphrase || true
   echo ""
+  if [ -z "$passphrase" ]; then
+    log_error "La passphrase no puede estar vacía"
+    return 1
+  fi
 
   local restore_dir="$BACKUP_DIR/restore-$$"
-  if do_decrypt "$latest" "$restore_dir" "$passphrase"; then
-    log_info "Verificando SHA256..."
-    if [ -f "$restore_dir/data/MANIFEST.sha256" ]; then
-      cd "$restore_dir/data"
-      if sha256sum -c MANIFEST.sha256 --quiet 2>/dev/null; then
-        log_ok "Integridad verificada"
-      else
-        log_warn "Algunos ficheros no coinciden con el manifest"
-      fi
-      cd - >/dev/null
-    fi
-
-    log_info "Ficheros restaurados en: $restore_dir/data/"
-    log_info "Revisa y copia manualmente a sus ubicaciones originales."
-    find "$restore_dir/data" -type f -not -name "MANIFEST.sha256" | while read -r f; do
-      echo "  $(echo "$f" | sed "s|$restore_dir/data/||")"
-    done
+  if ! do_decrypt "$latest" "$restore_dir" "$passphrase"; then
+    safe_rm_rf "$BACKUP_DIR" "$restore_dir" || true
+    return 1
   fi
+
+  log_info "Verificando SHA256..."
+  if [ ! -f "$restore_dir/data/MANIFEST.sha256" ]; then
+    log_error "El backup no trae manifiesto: no se puede verificar la integridad"
+    return 1
+  fi
+  if ! ( cd "$restore_dir/data" && sha256sum -c MANIFEST.sha256 --quiet >/dev/null 2>&1 ); then
+    log_error "Hay ficheros que no coinciden con el manifiesto; restauración en $restore_dir/data/ NO fiable"
+    return 1
+  fi
+  log_ok "Integridad verificada"
+
+  log_info "Ficheros restaurados en: $restore_dir/data/"
+  log_info "Revisa y copia manualmente a sus ubicaciones originales."
+  find "$restore_dir/data" -type f -not -name "MANIFEST.sha256" | while read -r f; do
+    echo "  ${f#"$restore_dir"/data/}"
+  done
+  return 0
 }
 
 # ── Auto backup on/off ─────────────────────────────────────────────

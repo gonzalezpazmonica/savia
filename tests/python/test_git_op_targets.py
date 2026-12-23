@@ -285,11 +285,36 @@ class Targets(unittest.TestCase):
     def test_rev4_p1_2_git_alias_counts_as_commit(self):
         repo = self._alias_repo()
         self.assertEqual(self.run_git(f"git -C {repo} ci -m x"), [("commit", repo)])
-        self.assertEqual(self.run_git(f"git -C {repo} sh"), [("commit", repo)])
         self.assertEqual(self.run_git(f"git -C {repo} ci2 -m x"), [("commit", repo)])
         self.assertEqual(self.run_git(f"git -C {repo} gci -m x"), [("commit", repo)])  # global
         self.assertEqual(self.run_git(f"git -C {repo} flow finish"), [("commit", repo)])  # externa
         self.assertEqual(self.run_git("git -C $X ci -m x"), [("commit", "")])  # destino incierto
+
+    def test_aud13_shell_alias_destination_is_unknown(self):
+        # alias.redir=!git -C <otro repo> commit: el commit va al repo de OTRA
+        # rama; atribuirlo al repo invocador deja pasar el guard.
+        repo = self._alias_repo()
+        env = dict(os.environ, HOME=self.home, GIT_CONFIG_NOSYSTEM="1")
+        env.pop("GIT_CONFIG_GLOBAL", None)
+        subprocess.run(["git", "-C", repo, "config", "alias.redir",
+                        "!git -C " + self.base + " commit -m x"], check=True, env=env)
+        self.assertEqual(self.run_git(f"git -C {repo} redir"), [("commit", "")])
+        self.assertEqual(self.run_git(f"git -C {repo} sh"), [("commit", "")])
+
+    def test_aud13_r1_chained_alias_to_shell_alias_is_unknown(self):
+        # alias.x=redir y alias.redir=!git -C <otro> commit: git sigue la
+        # cadena hasta la shell; el destino es desconocido igual que en redir.
+        repo = self._alias_repo()
+        env = dict(os.environ, HOME=self.home, GIT_CONFIG_NOSYSTEM="1")
+        env.pop("GIT_CONFIG_GLOBAL", None)
+        for k, v in (("alias.redir2", "!git -C " + self.base + " commit -m x"),
+                     ("alias.x", "redir2"), ("alias.y", "x"),
+                     ("alias.loop1", "loop2"), ("alias.loop2", "loop1")):
+            subprocess.run(["git", "-C", repo, "config", k, v], check=True, env=env)
+        self.assertEqual(self.run_git(f"git -C {repo} x"), [("commit", "")])
+        self.assertEqual(self.run_git(f"git -C {repo} y"), [("commit", "")])
+        self.assertEqual(self.run_git(f"git -C {repo} loop1"), [("commit", "")])  # ciclo: cerrado
+        self.assertEqual(self.run_git(f"git -C {repo} ci2 -m x"), [("commit", repo)])  # cadena segura
 
     def test_rev4_p1_2_safe_alias_and_builtin_do_not_emit(self):
         repo = self._alias_repo()

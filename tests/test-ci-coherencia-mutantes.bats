@@ -69,7 +69,7 @@ with_registry() {
 }
 
 @test "C13: 'block' en minúsculas (al inicio o junto a coherence) no bloquea" {
-  # Sin un resultado de gate reconocible la puerta falla cerrado; el PASS aísla lo que se prueba.
+  # La salida real trae al menos una línea `PASS coherence/<gate>`; sin ella Coherence falla cerrado (#1809).
   printf 'PASS coherence/fixture\nblocklist de dependencias actualizada\nnota: block coherence pendiente de revisar\n' > "$COHERENCE_STDOUT"
   run_validation --quick
   [ "$status" -eq 0 ]

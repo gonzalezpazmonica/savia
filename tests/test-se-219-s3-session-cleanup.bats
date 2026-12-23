@@ -10,6 +10,8 @@ SCRIPT="scripts/session-cleanup.sh"
 setup() {
     export TMPDIR_TEST=$(mktemp -d)
     mkdir -p "$TMPDIR_TEST/output"
+    # El borrado del fichero de pids se confina a <PROJECT_ROOT>/output (r2 P2).
+    export PROJECT_ROOT="$TMPDIR_TEST"
     export SESSION_ACTION_SESSION="cleanup-test-$$"
     export SAVIA_PIDS_FILE="$TMPDIR_TEST/output/.session-pids-${SESSION_ACTION_SESSION}.json"
 }

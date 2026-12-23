@@ -3,7 +3,7 @@ set -uo pipefail
 # agent-tick.sh — SE-219 S5: light/heavy tick separation (abtop tick_no_summaries pattern)
 # Ref: docs/propuestas/SE-219-abtop-patterns.md
 # Usage: agent-tick.sh --mode light|heavy | --status
-# Exit: 0 always
+# Exit: 0 ok; 1 si no puede persistir el estado; 2 modo inválido
 
 AGENT_HEAVY_TICK_INTERVAL="${AGENT_HEAVY_TICK_INTERVAL:-300}"
 TICK_STATE_FILE="${AGENT_TICK_STATE:-output/.agent-tick-state.json}"
@@ -13,7 +13,7 @@ _ensure_state_dir() {
   local dir
   dir="$(dirname "$TICK_STATE_FILE")"
   if [[ -n "$dir" && "$dir" != "." ]]; then
-    mkdir -p "$dir" 2>/dev/null || true
+    mkdir -p "$dir" 2>/dev/null || { echo "ERROR: cannot create state dir $dir" >&2; return 1; }
   fi
 }
 
@@ -36,11 +36,11 @@ PY
 # ── Write state file ──────────────────────────────────────────────────────────
 _write_state() {
   local mode="$1" cost="$2" last_heavy="${3:-}"
-  _ensure_state_dir
+  _ensure_state_dir || return 1
   local ts
   ts=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "")
-  python3 - "$TICK_STATE_FILE" "$mode" "$cost" "$last_heavy" "$ts" <<'PY' 2>/dev/null
-import json, sys
+  python3 - "$TICK_STATE_FILE" "$mode" "$cost" "$last_heavy" "$ts" <<'PY' || { echo "ERROR: cannot persist tick state $TICK_STATE_FILE" >&2; return 1; }
+import json, os, sys
 path, mode, cost, last_heavy, ts = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
 state = {}
 try:
@@ -54,8 +54,18 @@ if last_heavy:
     state["last_heavy_ts"] = last_heavy
 elif "last_heavy_ts" not in state:
     state["last_heavy_ts"] = ""
-with open(path, "w") as f:
-    json.dump(state, f)
+tmp = path + ".tmp.%d" % os.getpid()
+try:
+    with open(tmp, "w") as f:
+        json.dump(state, f)
+    os.replace(tmp, path)
+except OSError as e:
+    print("ERROR: %s" % e, file=sys.stderr)
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    sys.exit(1)
 PY
 }
 
@@ -82,14 +92,18 @@ PY
 
 # ── Sub-commands ──────────────────────────────────────────────────────────────
 cmd_light() {
-  _ensure_state_dir
-  _write_state "light" "low" ""
+  _write_state "light" "low" "" || exit 1
   echo "TICK_MODE=light"
   echo "TICK_COST=low"
 }
 
 cmd_heavy() {
-  _ensure_state_dir
+  _ensure_state_dir || exit 1
+  # Serializa comprobación y escritura: dos ejecuciones simultáneas no pueden autorizar ambas
+  exec 9>"${TICK_STATE_FILE}.lock" || { echo "ERROR: cannot open tick lock" >&2; exit 1; }
+  if command -v flock >/dev/null 2>&1; then
+    flock 9 || { echo "ERROR: cannot lock tick state" >&2; exit 1; }
+  fi
   local last_heavy
   last_heavy=$(_read_last_heavy)
   local now
@@ -111,7 +125,7 @@ cmd_heavy() {
   # Proceed with heavy tick
   local new_ts
   new_ts=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "")
-  _write_state "heavy" "high" "$new_ts"
+  _write_state "heavy" "high" "$new_ts" || exit 1
   echo "TICK_MODE=heavy"
   echo "TICK_COST=high"
 }

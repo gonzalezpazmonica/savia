@@ -14,8 +14,9 @@
 #
 # Exit codes:
 #   0  All judges PASS
-#   1  At least one judge returned BLOCK
+#   1  At least one judge did not PASS (BLOCK, TIMEOUT, ERROR, unknown)
 #   2  Usage error
+#   3  NOT_EVALUABLE: no judges provided
 #
 # SPEC-159 — docs/propuestas/SPEC-159-async-tribunal-fanout.md
 
@@ -50,8 +51,8 @@ parse_args() {
   done
 
   if [[ "${#judges[@]}" -eq 0 ]]; then
-    echo "WARNING: No judges provided — nothing to run." >&2
-    exit 0
+    echo "WARNING: No judges provided — nothing to evaluate (NOT_EVALUABLE)." >&2
+    exit 3
   fi
 
   JUDGES=("${judges[@]}")
@@ -75,8 +76,9 @@ Environment:
 
 Exit codes:
   0  All judges PASS
-  1  At least one judge returned BLOCK
+  1  At least one judge did not PASS (BLOCK, TIMEOUT, ERROR, unknown)
   2  Usage error
+  3  NOT_EVALUABLE: no judges provided
 EOF
 }
 
@@ -104,9 +106,11 @@ run_judge() {
   local judge_run_script="$ROOT/scripts/run-judge.sh"
 
   if [[ -f "$judge_run_script" ]]; then
-    local run_output
-    if ! run_output=$(timeout "$TIMEOUT" bash "$judge_run_script" "$judge" 2>&1); then
-      local exit_code=$?
+    local run_output exit_code
+    # El código de salida real se captura sin «!»: dentro de «if ! cmd» $? vale 0.
+    run_output=$(timeout "$TIMEOUT" bash "$judge_run_script" "$judge" 2>&1)
+    exit_code=$?
+    if [[ $exit_code -ne 0 ]]; then
       if [[ $exit_code -eq 124 ]]; then
         echo "WARNING: judge '$judge' timed out after ${TIMEOUT}s" >&2
         verdict="TIMEOUT"
@@ -214,7 +218,9 @@ aggregate_results() {
 
     printf "  %-40s %s  (%sms)\n" "$judge" "$verdict" "$elapsed_ms"
 
-    if [[ "$verdict" == "BLOCK" || "$verdict" == "TIMEOUT" ]]; then
+    # Fail-closed: solo PASS pasa. ERROR, TIMEOUT, BLOCK y cualquier estado
+    # desconocido bloquean.
+    if [[ "$verdict" != "PASS" ]]; then
       any_block=1
     fi
   done

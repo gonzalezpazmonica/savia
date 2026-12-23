@@ -171,7 +171,8 @@ teardown() {
   "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
   printf '{"schema_version": 9, "hooks": {}}\n' > "$FIXTURES/contract-v1.json"
   "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
-  "$PIN" pin c2 --path "$FIXTURES/base.json" > /dev/null 2>&1 || true
+  printf '{"base": true}\n' > "$FIXTURES/base.json"
+  "$PIN" pin c2 --path "$FIXTURES/base.json" > /dev/null
   run "$PIN" --validate
   [ "$status" -eq 0 ]
   [[ "$output" == *"VALID"* ]]
@@ -295,17 +296,19 @@ pin_two_versions() {
   [ "$(jq -r 'keys | length' "$CONTRACT_DIGESTS_FILE")" = "2" ]
 }
 
-@test "check con fichero ausente devuelve FAIL y exit 1; --path alternativo se usa" {
+@test "check con fichero ausente devuelve FAIL y exit 1; --path solo reafirma la ruta fijada" {
   "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
-  run "$PIN" check c1 --path "$FIXTURES/no-existe.json"
+  cp "$FIXTURES/contract-v1.json" "$FIXTURES/copia.json"
+  # Una copia intacta en otra ruta ya no vale (auditoría 2026-12-11)
+  run "$PIN" check c1 --path "$FIXTURES/copia.json"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no coincide"* ]]
+  run "$PIN" check c1 --path "$FIXTURES/contract-v1.json"
+  [ "$status" -eq 0 ]
+  mv "$FIXTURES/contract-v1.json" "$FIXTURES/movido.json"
+  run "$PIN" check c1 --path "$FIXTURES/contract-v1.json"
   [ "$status" -eq 1 ]
   [[ "$output" == *"fichero ausente"* ]]
-  cp "$FIXTURES/contract-v1.json" "$FIXTURES/copia.json"
-  run "$PIN" check c1 --path "$FIXTURES/copia.json"
-  [ "$status" -eq 0 ]
-  printf 'distinto\n' > "$FIXTURES/copia.json"
-  run "$PIN" check c1 --path "$FIXTURES/copia.json"
-  [ "$status" -eq 1 ]
 }
 
 @test "check sin catálogo falla explicando que hay que pinear" {
@@ -497,4 +500,131 @@ pin_two_versions() {
   [[ "$output" == *"(2 violaciones)"* ]]
   [[ "$output" == *"c1: debe tener exactamente un current (objeto); encontrado: null"* ]]
   [[ "$output" == *"c2: debe tener exactamente un current (objeto); encontrado: string"* ]]
+}
+
+# ── Auditoría externa 2026-12-11 (contratos-pin) ──────────────────────────────
+
+@test "audit: check --path con una copia intacta de otra ruta se rechaza" {
+  "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
+  cp "$FIXTURES/contract-v1.json" "$FIXTURES/decoy.json"
+  printf '{"schema_version": 1, "hooks": {"pre_tool": "malo.sh"}}\n' > "$FIXTURES/contract-v1.json"
+  run "$PIN" check c1 --path "$FIXTURES/decoy.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"OK"* ]]
+  [[ "$output" == *"ruta"* ]]
+}
+
+@test "audit: check --path con la misma ruta del catálogo sigue funcionando" {
+  "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
+  run "$PIN" check c1 --path "$FIXTURES/contract-v1.json"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK"* ]]
+}
+
+@test "audit: additive-check rechaza claves duplicadas en base y en new" {
+  printf '{"policy":"deny","policy":"allow"}\n' > "$FIXTURES/dup.json"
+  printf '{"policy":"allow","new":true}\n' > "$FIXTURES/n.json"
+  run "$PIN" additive-check --base "$FIXTURES/dup.json" --new "$FIXTURES/n.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+  [[ "$output" == *"duplicad"* ]]
+  run "$PIN" additive-check --base "$FIXTURES/n.json" --new "$FIXTURES/dup.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"duplicad"* ]]
+}
+
+@test "audit: additive-check rechaza claves duplicadas anidadas" {
+  printf '{"a":{"x":1,"x":2}}\n' > "$FIXTURES/dup.json"
+  printf '{"a":{"x":2},"b":1}\n' > "$FIXTURES/n.json"
+  run "$PIN" additive-check --base "$FIXTURES/dup.json" --new "$FIXTURES/n.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"duplicad"* ]]
+}
+
+@test "audit: additive-check exige objetos en la raíz (arrays y escalares fallan)" {
+  printf '[1]\n' > "$FIXTURES/arr.json"
+  printf '[1,2]\n' > "$FIXTURES/arr2.json"
+  printf '{"a":1}\n' > "$FIXTURES/obj.json"
+  run "$PIN" additive-check --base "$FIXTURES/arr.json" --new "$FIXTURES/arr2.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+  run "$PIN" additive-check --base "$FIXTURES/obj.json" --new "$FIXTURES/arr.json"
+  [ "$status" -ne 0 ]
+  run "$PIN" additive-check --base "$FIXTURES/arr.json" --new "$FIXTURES/obj.json"
+  [ "$status" -ne 0 ]
+}
+
+@test "audit r1: additive-check rechaza claves duplicadas con BOM UTF-8" {
+  printf '\xEF\xBB\xBF{"policy":"deny","policy":"allow"}\n' > "$FIXTURES/bom-dup.json"
+  printf '{"policy":"allow","new":true}\n' > "$FIXTURES/n.json"
+  run "$PIN" additive-check --base "$FIXTURES/bom-dup.json" --new "$FIXTURES/n.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+}
+
+@test "audit r1: additive-check rechaza raíz array con BOM en ambos lados" {
+  printf '\xEF\xBB\xBF[1]\n' > "$FIXTURES/bom-arr.json"
+  printf '\xEF\xBB\xBF[1,2]\n' > "$FIXTURES/bom-arr2.json"
+  run "$PIN" additive-check --base "$FIXTURES/bom-arr.json" --new "$FIXTURES/bom-arr2.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+}
+
+@test "audit r1: additive-check rechaza varios documentos JSON en un fichero" {
+  printf '{"a":1}\n{"a":2,"a":3}\n' > "$FIXTURES/multi.json"
+  printf '{"a":1,"b":2}\n' > "$FIXTURES/n.json"
+  run "$PIN" additive-check --base "$FIXTURES/multi.json" --new "$FIXTURES/n.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+  run "$PIN" additive-check --base "$FIXTURES/n.json" --new "$FIXTURES/multi.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+}
+
+@test "audit r1: additive-check acepta un objeto válido con BOM" {
+  printf '\xEF\xBB\xBF{"a":1}\n' > "$FIXTURES/bom-ok.json"
+  printf '{"a":1,"b":2}\n' > "$FIXTURES/n.json"
+  run "$PIN" additive-check --base "$FIXTURES/bom-ok.json" --new "$FIXTURES/n.json"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ADITIVO"* ]]
+}
+
+@test "audit r2: additive-check rechaza claves con surrogados sueltos que jq colapsa (clave duplicada encubierta)" {
+  printf '{"\\udc00":"deny","\\udc01":"allow"}\n' > "$FIXTURES/sur-base.json"
+  printf '{"\xEF\xBF\xBD":"allow","x":1}\n' > "$FIXTURES/sur-new.json"
+  run "$PIN" additive-check --base "$FIXTURES/sur-base.json" --new "$FIXTURES/sur-new.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+}
+
+@test "audit r2: additive-check rechaza valores con surrogados sueltos que jq normaliza (cambio no detectado)" {
+  printf '{"a":"\\udc00"}\n' > "$FIXTURES/sur-base.json"
+  printf '{"a":"\\udc01","b":1}\n' > "$FIXTURES/sur-new.json"
+  run "$PIN" additive-check --base "$FIXTURES/sur-base.json" --new "$FIXTURES/sur-new.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ADITIVO"* ]]
+}
+
+@test "audit r1: check --path rechaza otra ruta aunque realpath no admita -m (macOS)" {
+  mkdir -p "$FIXTURES/shim"
+  cat > "$FIXTURES/shim/realpath" <<'SH'
+#!/bin/bash
+for a in "$@"; do [ "$a" = "-m" ] && exit 1; done
+exec /usr/bin/realpath "$@"
+SH
+  chmod +x "$FIXTURES/shim/realpath"
+  "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
+  cp "$FIXTURES/contract-v1.json" "$FIXTURES/decoy.json"
+  PATH="$FIXTURES/shim:$PATH" run "$PIN" check c1 --path "$FIXTURES/decoy.json"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"OK"* ]]
+}
+
+@test "audit: el escenario AC-5 con dos contratos pinea ambos de verdad" {
+  printf '{"base": true}\n' > "$FIXTURES/base.json"
+  "$PIN" pin c1 --path "$FIXTURES/contract-v1.json" > /dev/null
+  "$PIN" pin c2 --path "$FIXTURES/base.json" > /dev/null
+  run "$PIN" --validate
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"2 contratos"* ]]
 }

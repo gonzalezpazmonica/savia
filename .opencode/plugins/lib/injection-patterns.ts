@@ -9,7 +9,7 @@
 // Si el JSON no se puede cargar, detectInjection lanza (fail-closed): el guard bloquea.
 
 import { readFileSync, openSync, readSync, closeSync, statSync, lstatSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export type InjectionVerdict = {
@@ -116,6 +116,9 @@ function lineOf(starts: number[], offset: number): number {
   return line;
 }
 
+// Fichero que la política manda escanear y no se puede leer: no se da por limpio (fail-closed).
+export const UNREADABLE: InjectionVerdict = { blocked: true, warned: false, category: "unreadable", match: "file-not-readable", line: 0 };
+
 const TOO_LARGE: InjectionVerdict = { blocked: true, warned: false, category: "limit", match: "too-large-to-scan", line: 0 };
 
 function countNl(text: string, end: number): number {
@@ -191,9 +194,18 @@ function detectOne(content: string, binary = false): InjectionVerdict {
 
 // ── Ficheros y rutas ─────────────────────────────────────────────────────────
 
+/** Fichero regular existente cuya lectura falló: fail-closed (auditoría 2 P2). */
+export class UnreadableFile extends Error {}
+
 export function readTextFile(path: string): string | null {
   try {
     if (!statSync(path).isFile()) return null;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return null;
+    throw new UnreadableFile((e as Error).message);
+  }
+  try {
     // Hasta max_scan_bytes + 1: si hay más, detectFile lo bloquea por tamaño (fail-closed).
     const max = cfg().limits.max_scan_bytes + 1;
     const buf = Buffer.alloc(Math.min(max, statSync(path).size + 1));
@@ -209,8 +221,8 @@ export function readTextFile(path: string): string | null {
     // Un fichero con NUL también se devuelve (r3 P1-1): saltarlo era una evasión de un byte.
     // ignoreBOM: conservar U+FEFF como Python (el BOM inicial está exento; uno a mitad bloquea).
     return new TextDecoder("utf-8", { ignoreBOM: true }).decode(data);
-  } catch {
-    return null;
+  } catch (e) {
+    throw new UnreadableFile((e as Error).message);
   }
 }
 
@@ -298,8 +310,21 @@ function inside(real: string, root: string): boolean {
   return real === root || real.startsWith(root.replace(/\/+$/, "") + "/");
 }
 
+/** Escanear si la política lo exige para el destino real O para la ruta pedida (auditoría 2 P1:
+ *  un symlink de contexto hacia tests/ no hereda la exclusión). El último enlace no se sigue. */
 export function shouldScanPath(path: string, workspace: string): boolean {
-  const real = realpath(path);
+  if (policyScans(realpath(path), workspace)) return true;
+  const ap = resolve(path);
+  if (policyScans(join(realpath(dirname(ap)), basename(ap)), workspace)) return true;
+  // r1 P1-1: symlink de directorio intermedio: política sobre la ruta léxica (sin resolver enlaces).
+  if (workspace) {
+    const wsa = resolve(workspace);
+    if (inside(ap, wsa)) return policyScans(join(realpath(workspace), relative(wsa, ap)), workspace);
+  }
+  return policyScans(ap, workspace);
+}
+
+function policyScans(real: string, workspace: string): boolean {
   let ws = workspace ? realpath(workspace) : "";
   if (ws && !inside(real, ws)) {
     // P1-1: otro worktree (o el clon principal) del mismo repo cuenta como el workspace.

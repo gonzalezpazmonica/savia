@@ -267,3 +267,59 @@ teardown() {
   after=$(find . -maxdepth 2 -type f 2>/dev/null | wc -l)
   [[ "$before" == "$after" ]]
 }
+
+# ── Registro cerrado: si no se puede registrar, se bloquea ──────────────
+# Directorio de logs inservible = fichero regular donde debería ir ~/.claude/logs.
+
+_broken_log_home() { mkdir -p "$TEST_HOME/.claude"; : > "$TEST_HOME/.claude/logs"; }
+
+@test "log closed: risky op blocks (exit 2) when log write fails [opencode]" {
+  _broken_log_home
+  HOME="$TEST_HOME" run bash .opencode/hooks/android-adb-validate.sh <<< '{"tool_input":{"command":"adb shell pm uninstall com.example.app"}}'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"log"* ]]
+}
+
+@test "log closed: risky op blocks (exit 2) when log write fails [claude]" {
+  _broken_log_home
+  HOME="$TEST_HOME" run bash .claude/hooks/android-adb-validate.sh <<< '{"tool_input":{"command":"adb shell pm uninstall com.example.app"}}'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"log"* ]]
+}
+
+@test "log closed: safe op blocks when log write fails [both hooks]" {
+  _broken_log_home
+  for h in .opencode .claude; do
+    HOME="$TEST_HOME" run bash "$h/hooks/android-adb-validate.sh" <<< '{"tool_input":{"command":"adb devices"}}'
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "log closed: destructive op still blocks with exit 2 when log fails" {
+  _broken_log_home
+  for h in .opencode .claude; do
+    HOME="$TEST_HOME" run bash "$h/hooks/android-adb-validate.sh" <<< '{"tool_input":{"command":"adb shell format"}}'
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "log closed: non-ADB command unaffected by broken log dir" {
+  _broken_log_home
+  for h in .opencode .claude; do
+    HOME="$TEST_HOME" run bash "$h/hooks/android-adb-validate.sh" <<< '{"tool_input":{"command":"ls -la"}}'
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "log closed regression: writable log keeps allowing and logs RISKY/SAFE" {
+  for h in .opencode .claude; do
+    HOME="$TEST_HOME" run bash "$h/hooks/android-adb-validate.sh" <<< '{"tool_input":{"command":"adb shell pm uninstall com.example.app"}}'
+    [ "$status" -eq 0 ]
+    HOME="$TEST_HOME" run bash "$h/hooks/android-adb-validate.sh" <<< '{"tool_input":{"command":"adb devices"}}'
+    [ "$status" -eq 0 ]
+  done
+  run grep -c 'RISKY' "$TEST_HOME/.claude/logs/android-adb.log"
+  [ "$output" -eq 2 ]
+  run grep -c 'SAFE' "$TEST_HOME/.claude/logs/android-adb.log"
+  [ "$output" -eq 2 ]
+}

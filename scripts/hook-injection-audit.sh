@@ -77,6 +77,71 @@ is_exempt() {
   [[ ",$rules," == *",$rule,"* ]]
 }
 
+# ¿fail_closed() está definida en el fichero antes de la línea $2 y TODA definición acaba en error?
+# Forma exigida: `fail_closed() {` en columna 0, última sentencia `exit 1..255` incondicional,
+# sin `return` ni otro `exit`. Lo que no se puede comprobar no cuenta como cierre.
+fail_closed_ok() {
+  awk -v call="$2" '
+    function check(body,   n, i, st, prev, rest) {
+      n = split(body, st, /\n|;/)
+      while (n > 0 && st[n] ~ /^[[:space:]]*$/) n--
+      if (n == 0 || st[n] !~ ("^[[:space:]]*exit[[:space:]]+" code "[[:space:]]*$")) return 0
+      for (i = n - 1; i > 0 && st[i] ~ /^[[:space:]]*$/; i--) ;
+      if (i > 0 && st[i] ~ /(\|\||&&|\||\\)[[:space:]]*$/) return 0
+      rest = body
+      gsub("exit[[:space:]]+" code, "", rest)
+      return rest !~ /(^|[^A-Za-z0-9_])(exit|return|exec)([^A-Za-z0-9_]|$)/
+    }
+    BEGIN { code = "([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])" }
+    { line = $0; sub(/(^|[[:space:]])#.*$/, "", line) }
+    line ~ /(^|[^A-Za-z0-9_])unset[[:space:]]([^;|&]*[[:space:]])?fail_closed([^A-Za-z0-9_]|$)/ { bad = 1 }
+    !inside && line ~ /(^[[:space:]]*function[[:space:]]+fail_closed([^A-Za-z0-9_]|$))|(fail_closed[[:space:]]*\([[:space:]]*\))/ {
+      if (line !~ /^fail_closed\(\)[[:space:]]*\{/) { bad = 1; next }
+      if (NR < call) seen = 1
+      sub(/^fail_closed\(\)[[:space:]]*\{/, "", line)
+      if (line ~ /\}[[:space:]]*$/) { sub(/\}[[:space:]]*$/, "", line); if (!check(line)) bad = 1 }
+      else { inside = 1; body = line }
+      next
+    }
+    inside && line ~ /^\}[[:space:]]*$/ { inside = 0; if (!check(body)) bad = 1; next }
+    inside { body = body "\n" line }
+    END { exit !(seen && !bad && !inside) }
+  ' "$1"
+}
+
+# stderr a /dev/null (literal o entrecomillado) o cerrado.
+HOOK04_NULL='["'\'']?/dev/null["'\'']?'
+HOOK04_STDERR='2>[[:space:]]*'"$HOOK04_NULL"'|2>&[[:space:]]*-'
+# Además: append y redirección combinada con stdout. Solo cuentan seguidas de `||`:
+# `command -v x >/dev/null 2>&1; then` es una condición, no un fallo tragado.
+# Sin paréntesis: hook04_closed lee el cuerpo del grupo { …; } en BASH_REMATCH[2].
+HOOK04_COMBINED="2>>[[:space:]]*${HOOK04_NULL}|&>>?[[:space:]]*${HOOK04_NULL}|>[[:space:]]*${HOOK04_NULL}[[:space:]]+2>&1|>&[[:space:]]*${HOOK04_NULL}"
+HOOK04_QUIET="${HOOK04_STDERR}|${HOOK04_COMBINED}"
+
+# HOOK-04: ¿la línea $2 (nº $3) del fichero $1 termina en un fallo cerrado?
+hook04_closed() {
+  local code='([1-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])'
+  # Las mismas formas de silenciar stderr que filtra audit_hook (HOOK04_QUIET).
+  local head="(${HOOK04_QUIET})[[:space:]]*\|\|[[:space:]]*" tail='[[:space:]]*(#.*)?$'
+  local re_exit="${head}exit[[:space:]]+${code}${tail}"
+  local re_group="${head}\{([^}]*);[[:space:]]*exit[[:space:]]+${code}[[:space:]]*;?[[:space:]]*\}${tail}"
+  local re_func="${head}fail_closed([[:space:]][^|;&]*)?${tail}"
+  # El cierre solo vale si la línea silencia stderr una única vez: con más, alguno queda sin cerrar.
+  [[ "$2" =~ $HOOK04_QUIET ]] || return 1
+  [[ "${2#*"${BASH_REMATCH[0]}"}" =~ $HOOK04_QUIET ]] && return 1
+  # Ni eval ni una sustitución de órdenes (salvo la ruta del propio hook) cuentan como cierre:
+  # se ejecutan antes de que el `|| exit` decida nada.
+  local own='$(dirname "${BASH_SOURCE[0]}")' subst='\$\(|`'
+  local rest="${2//"$own"/}"
+  [[ "$rest" =~ $subst || "$rest" =~ (^|[^A-Za-z0-9_])eval([^A-Za-z0-9_]|$) ]] && return 1
+  [[ "$2" =~ $re_exit ]] && return 0
+  if [[ "$2" =~ $re_group ]]; then
+    [[ ! "${BASH_REMATCH[2]}" =~ (^|[^A-Za-z0-9_])(exit|return)([^A-Za-z0-9_]|$) ]]
+    return
+  fi
+  [[ "$2" =~ $re_func ]] && fail_closed_ok "$1" "$3"
+}
+
 # Audit a single hook file
 audit_hook() {
   local f="$1"
@@ -114,13 +179,20 @@ audit_hook() {
   fi
 
   # HOOK-04: silent suppression on critical logic (|| : or || true after risky ops)
-  # Heuristic: redirect to /dev/null AND failure-swallow on same line with network/eval
+  # Heuristic: redirect to /dev/null AND failure-swallow on same line with network/eval.
+  # No es silencio el fallo cerrado, solo como cierre terminal de la línea (un `|| true`, `;` o `&&`
+  # posterior reabre el silencio): `|| exit N` y `|| { ...; exit N; }` (N en 1..255), o
+  # `|| fail_closed ...` si el propio fichero la define y siempre termina en error (hook04_closed).
   if ! is_exempt "$exempt" "HOOK-04"; then
+    local found=0
     while IFS= read -r ln; do
       [[ -z "$ln" ]] && continue
       local lineno="${ln%%:*}"
+      hook04_closed "$f" "${ln#*:}" "$lineno" && continue
       add_finding "HOOK-04" "MEDIUM" "$rel" "$lineno" "Silent error suppression on risky op"
-    done < <(grep -nE '(curl|wget|eval|source).*2>/dev/null[[:space:]]*(\|\||;)' "$f" 2>/dev/null | head -3)
+      found=$((found + 1))
+      [[ $found -ge 3 ]] && break
+    done < <(grep -nE "(curl|wget|eval|source).*((${HOOK04_STDERR})[[:space:]]*(\|\||;)|(${HOOK04_COMBINED})[[:space:]]*\|\|)" "$f" 2>/dev/null)
   fi
 
   # HOOK-05: reverse shell pattern /dev/tcp

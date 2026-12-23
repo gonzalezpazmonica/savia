@@ -12,6 +12,7 @@ import {
   type ToolInput,
   type ToolOutput,
 } from "../lib/hook-input.ts";
+import { fileURLToPath } from "node:url";
 import { bashExecutable } from "../lib/bash-runtime.ts";
 
 export function isWatchedConfig(filePath: string, home: string): boolean {
@@ -23,6 +24,12 @@ export function isWatchedConfig(filePath: string, home: string): boolean {
     || p === `${home}/.savia/preferences.yaml`;
 }
 
+// Ruta de confianza: el script del propio repo instalado, no el del workspace activo
+// (SAVIA_WORKSPACE_DIR o cwd los controla quien abre el proyecto).
+export function snapshotScriptPath(): string {
+  return fileURLToPath(new URL("../../../scripts/config-snapshot.sh", import.meta.url));
+}
+
 export async function configSnapshot(input: ToolInput, output: ToolOutput): Promise<void> {
   const tool = extractToolName(input);
   if (tool !== "edit" && tool !== "write") return;
@@ -32,11 +39,13 @@ export async function configSnapshot(input: ToolInput, output: ToolOutput): Prom
     const { existsSync } = await import("node:fs");
     if (!existsSync(filePath)) return;
     const { spawnSync } = await import("node:child_process");
-    const root = process.env.SAVIA_WORKSPACE_DIR ?? process.cwd();
-    spawnSync(bashExecutable(), [root + "/scripts/config-snapshot.sh", "snapshot", filePath], {
+    const r = spawnSync(bashExecutable(), [snapshotScriptPath(), "snapshot", filePath], {
       encoding: "utf8",
       timeout: 3000,
     });
+    if (r.error || r.status !== 0) {
+      console.error(`config-snapshot: snapshot no realizado (${r.error?.message ?? "status " + r.status})`);
+    }
   } catch {
     // Non-blocking by design.
   }

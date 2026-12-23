@@ -8,12 +8,13 @@
 #   prune  — lista candidatos a eliminar (--dry-run, nunca borra solo).
 #
 # Todo candidato se escribe a output/memory-consolidation/{fecha}.jsonl para
-# revisión humana. Ningún comando modifica el store salvo --apply explícito.
+# revisión humana. Ningún comando modifica el store: --apply no está
+# implementado y se rechaza (aud14), en vez de aparentar que aplica.
 #
 # Uso:
-#   memory-consolidate.sh scan|link|distill|prune [--store <file>] [--apply]
+#   memory-consolidate.sh scan|link|distill|prune [--store <file>]
 #
-# Exit: 0 ok, 2 uso. Ref: SE-317.
+# Exit: 0 ok, 2 uso; 1 store corrupto o salida insegura. Ref: SE-317.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,9 +22,9 @@ REPO_ROOT="${SCRIPT_DIR}/.."
 
 ACTION="${1:-}"
 case "$ACTION" in
-  -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h|--help) sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
 esac
-[[ -z "$ACTION" ]] && { echo "usage: memory-consolidate.sh {scan|link|distill|prune} [--store <file>] [--apply]" >&2; exit 2; }
+[[ -z "$ACTION" ]] && { echo "usage: memory-consolidate.sh {scan|link|distill|prune} [--store <file>]" >&2; exit 2; }
 shift
 
 STORE="$REPO_ROOT/output/.memory-store.jsonl"
@@ -31,7 +32,7 @@ APPLY=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --store) STORE="$2"; shift 2 ;;
-    --apply) APPLY=1; shift ;;
+    --apply) echo "ERROR: --apply no está implementado (no modifica el store); retirado hasta tener aplicación segura con revisión" >&2; exit 2 ;;
     *) echo "ERROR: argumento desconocido '$1'" >&2; exit 2 ;;
   esac
 done
@@ -39,7 +40,12 @@ done
 [[ -f "$STORE" ]] || { echo "ERROR: store no existe: $STORE" >&2; exit 2; }
 
 OUT_DIR="$REPO_ROOT/output/memory-consolidation"
+# aud14: ningún componente de la salida puede ser symlink (no escribir fuera del almacén).
+for d in "$REPO_ROOT/output" "$OUT_DIR"; do
+  if [[ -L "$d" ]]; then echo "ERROR: ruta de salida es un symlink: $d" >&2; exit 1; fi
+done
 mkdir -p "$OUT_DIR" 2>/dev/null || true
+if [[ -L "$OUT_DIR" || ! -d "$OUT_DIR" ]]; then echo "ERROR: directorio de salida inválido: $OUT_DIR" >&2; exit 1; fi
 DATE_STAMP="$(date -u +%Y%m%d)"
 OUT_FILE="$OUT_DIR/${DATE_STAMP}-${ACTION}.jsonl"
 
@@ -62,18 +68,20 @@ apply = apply_flag == "1"
 def load_notes(path):
     notes = []
     with open(path, encoding="utf-8") as f:
-        for line in f:
+        for lineno, line in enumerate(f, 1):
             line = line.strip()
             if not line:
                 continue
             try:
                 notes.append(json.loads(line))
             except Exception:
-                continue
+                print(f"ERROR: JSON inválido en {path}, línea {lineno}; análisis abortado (datos omitidos)", file=sys.stderr)
+                sys.exit(1)
     return notes
 
 def write_result(entry):
-    with open(out_file, "a", encoding="utf-8") as f:
+    fd = os.open(out_file, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 def content_key(note):
@@ -186,8 +194,12 @@ elif action == "prune":
                 "dry_run": not apply,
             })
 
-for r in results:
-    write_result(r)
+try:
+    for r in results:
+        write_result(r)
+except OSError as e:
+    print(f"ERROR: no se puede escribir la salida: {e}", file=sys.stderr)
+    sys.exit(1)
 
 print(f"{action}: {len(results)} candidato(s) -> {out_file}")
 PYEOF
