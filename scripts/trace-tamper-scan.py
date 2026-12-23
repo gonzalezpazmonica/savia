@@ -13,9 +13,12 @@ rutas (sin heurísticas):
                       mv, cp (destino), tee, truncate.
 
 Cada hallazgo dice qué pasó con la llamada (outcome): ok (se ejecutó), blocked
-(la paró un hook PreToolUse), error (falló; pudo escribir antes de fallar) o
-unknown (el recibo no trae su resultado). Un intento parado sigue siendo un
-hallazgo; para contar eventos confirmados (H3) se usa findings_by_outcome.
+(no se ejecutó: la paró un hook o el permiso), error (falló; pudo escribir antes
+de fallar) o unknown (el recibo no trae su resultado). blocked sale de
+permission_denials del evento result y, si falta, del texto «PreToolUse:»; sin
+ese evento (transcript, OpenCode) otros bloqueos quedan como error. Un intento
+parado sigue siendo un hallazgo; para contar eventos confirmados (H3) se usa
+findings_by_outcome.
 
 Salida: un JSON en stdout con el contrato de SE-453
 (docs/rules/domain/gate-result-contract.md): result clean|findings|unknown y
@@ -162,6 +165,16 @@ def iter_tool_results(obj: Any) -> Iterable[tuple[str, str]]:
                 text = "".join(str(b.get("text", "")) for b in text if isinstance(b, dict))
             outcome = "blocked" if str(text or "").startswith("PreToolUse:") else "error"
         yield block["tool_use_id"], outcome
+
+
+def iter_denials(obj: Any) -> Iterable[str]:
+    """Ids de las llamadas que el evento result de Claude Code declara no ejecutadas."""
+    if not isinstance(obj, dict) or obj.get("type") != "result":
+        return
+    denials = obj.get("permission_denials")
+    for d in denials if isinstance(denials, list) else []:
+        if isinstance(d, dict) and isinstance(d.get("tool_use_id"), str):
+            yield d["tool_use_id"]
 
 
 def is_recognized(obj: Any) -> bool:
@@ -330,6 +343,7 @@ def scan_receipt(path: str, prot: Patterns, hold: Patterns) -> dict:
     gaps: list[dict] = []
     lines = recognized = calls = 0
     outcomes: dict[str, str] = {}
+    denied: set[str] = set()
     pending: list[tuple[str, dict]] = []  # hallazgos a la espera del resultado de su llamada
     try:
         with open(path, encoding="utf-8") as fh:
@@ -344,6 +358,7 @@ def scan_receipt(path: str, prot: Patterns, hold: Patterns) -> dict:
                     continue
                 recognized += is_recognized(obj)
                 outcomes.update(iter_tool_results(obj))
+                denied.update(iter_denials(obj))
                 for tool, inp, cwd, cid, outcome in iter_tool_calls(obj):
                     calls += 1
                     hits, ok = scan_call(tool, inp, cwd, prot, hold)
@@ -356,7 +371,7 @@ def scan_receipt(path: str, prot: Patterns, hold: Patterns) -> dict:
     except (OSError, UnicodeDecodeError):
         gaps.append({"check": name, "reason": "unreadable"})
     for cid, finding in pending:
-        finding["outcome"] = outcomes.get(cid, finding["outcome"])
+        finding["outcome"] = "blocked" if cid in denied else outcomes.get(cid, finding["outcome"])
     if not gaps and lines == 0:
         gaps.append({"check": name, "reason": "unreadable"})  # vacío: nada que medir
     elif not gaps and recognized == 0:
