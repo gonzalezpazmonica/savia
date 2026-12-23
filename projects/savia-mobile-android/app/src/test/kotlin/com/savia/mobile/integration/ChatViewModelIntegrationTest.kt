@@ -97,7 +97,7 @@ class ChatViewModelIntegrationTest {
         val chatRepository = ChatRepositoryImpl(apiService, bridgeService, streamParser, dao, fakeSecurityRepo)
         val sendMessageUseCase = SendMessageUseCase(chatRepository)
 
-        viewModel = ChatViewModel(sendMessageUseCase, chatRepository, fakeSecurityRepo, mockk(relaxed = true), bridgeService)
+        viewModel = ChatViewModel(sendMessageUseCase, chatRepository, fakeSecurityRepo, mockk(relaxed = true))
     }
 
     @After
@@ -129,7 +129,7 @@ class ChatViewModelIntegrationTest {
         val client = OkHttpClient.Builder().build()
         val bridgeSvc = SaviaBridgeService(client, json)
         val chatRepository = ChatRepositoryImpl(apiService, bridgeSvc, ClaudeStreamParser(), dao, fakeSecurityRepo)
-        viewModel = ChatViewModel(SendMessageUseCase(chatRepository), chatRepository, fakeSecurityRepo, mockk(relaxed = true), bridgeSvc)
+        viewModel = ChatViewModel(SendMessageUseCase(chatRepository), chatRepository, fakeSecurityRepo, mockk(relaxed = true))
 
         advanceUntilIdle()
 
@@ -258,7 +258,7 @@ class ChatViewModelIntegrationTest {
         val client = OkHttpClient.Builder().build()
         val bridgeSvc = SaviaBridgeService(client, json)
         val chatRepository = ChatRepositoryImpl(apiService, bridgeSvc, ClaudeStreamParser(), dao, fakeSecurityRepo)
-        viewModel = ChatViewModel(SendMessageUseCase(chatRepository), chatRepository, fakeSecurityRepo, mockk(relaxed = true), bridgeSvc)
+        viewModel = ChatViewModel(SendMessageUseCase(chatRepository), chatRepository, fakeSecurityRepo, mockk(relaxed = true))
 
         advanceUntilIdle()
         assertThat(viewModel.uiState.value.isConfigured).isFalse()

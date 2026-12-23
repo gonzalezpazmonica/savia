@@ -24,3 +24,4 @@ section: Fixed
 - El control registrado (`data-sovereignty-gate.sh`) envía la petición al daemon por la entrada estándar. Antes, por encima de 131 072 bytes no llegaba a consultarlo y un nombre pasaba.
 - Límite: el daemon atiende las peticiones de una en una. Si está ocupado y no contesta a la comprobación previa en 2 segundos, se aplica el respaldo sin NER.
 - El respaldo no detecta nombres y no equivale a la revisión del daemon, menos aún con contenidos grandes.
+- Límite: la prueba con los modelos reales no corre en CI, que no los instala. Se lanza a mano con `tests/python/shield_corte_ner_cases.py lang_real_models`.

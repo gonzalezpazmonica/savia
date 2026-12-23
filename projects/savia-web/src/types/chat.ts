@@ -21,15 +21,6 @@ export interface StreamEvent {
   model?: string
   /** Nombre de la herramienta en `tool_use`, tal como lo manda el puente. */
   tool?: string
-  toolName?: string
-  requestId?: string
-  toolInput?: Record<string, string>
-  description?: string
-}
-
-export interface PermissionInfo {
-  requestId: string
-  toolName: string
-  toolInput: Record<string, string>
-  description: string
+  /** Solo en `permission_request`: aquí no se responde, se avisa. */
+  tool_name?: string
 }

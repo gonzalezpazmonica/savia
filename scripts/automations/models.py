@@ -67,6 +67,11 @@ class ScheduledTask:
     next_run: Optional[str] = None
     created_at: str = ""
     updated_at: str = ""
+    # SE-460 S1: procedencia, aprobacion y vigencia. Sin ellos la tarea no se ejecuta.
+    origin: str = "untrusted"
+    approved_by: Optional[str] = None
+    valid_until: Optional[str] = None
+    approved_hmac: Optional[str] = None
 
     def to_dict(self) -> dict:
         return {
@@ -88,6 +93,10 @@ class ScheduledTask:
             "next_run": self.next_run,
             "created_at": self.created_at,
             "updated_at": self.updated_at,
+            "origin": self.origin,
+            "approved_by": self.approved_by,
+            "valid_until": self.valid_until,
+            "approved_hmac": self.approved_hmac,
         }
 
     @classmethod
@@ -111,6 +120,10 @@ class ScheduledTask:
             next_run=d.get("next_run"),
             created_at=d.get("created_at", ""),
             updated_at=d.get("updated_at", ""),
+            origin=d.get("origin", "untrusted"),
+            approved_by=d.get("approved_by"),
+            valid_until=d.get("valid_until"),
+            approved_hmac=d.get("approved_hmac"),
         )
 
 
@@ -122,7 +135,9 @@ RUN_COMPLETED = "completed"
 RUN_ERROR = "error"
 RUN_CANCELLED = "cancelled"
 RUN_FAILED = "failed"
-RUN_STATUSES = (RUN_RUNNING, RUN_RECORDED, RUN_COMPLETED, RUN_ERROR, RUN_CANCELLED, RUN_FAILED)
+RUN_BLOCKED = "blocked_revalidation"  # SE-460 S2: no se ejecuto; el motivo va en error
+RUN_STATUSES = (RUN_RUNNING, RUN_RECORDED, RUN_COMPLETED, RUN_ERROR, RUN_CANCELLED, RUN_FAILED,
+                RUN_BLOCKED)
 
 
 @dataclass

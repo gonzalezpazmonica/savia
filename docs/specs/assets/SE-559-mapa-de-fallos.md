@@ -18,7 +18,7 @@ Leyenda: **existe** (con fichero o criterio), **no existe** (hueco), **no aplica
 |---|---|---|
 | Caída antes de confirmar | existe | `test_pulse.py`: `test_senal_antes_de_lanzar_deja_fin_y_no_lanza`, `test_sin_inicio_registrado_no_se_lanza_la_orden`; `test-se498-f1-overnight-adapter.bats` («revoke mata la tarea en curso», «halt REVOKED no mata un PID ajeno») |
 | Caída después de confirmar | existe | `test_pulse.py`: `test_fin_anotado_sin_peticion_se_repara_al_reintentar`, `test_peticiones_ilegible_no_deja_fin_huerfano_y_el_reintento_completa`, `test_run_sin_poder_anotar_el_fin_da_la_orden_de_reparacion`; `test-savia-control-reconcile.bats` |
-| Disco lleno | **no existe** | Ningún test de `ENOSPC` ni de escritura corta en `store.py`. Ver hueco H1 |
+| Disco lleno | existe (desde 2026-12-23) | `test_nocturna_aud3.py`, clase `H3EscrituraParcial`: `test_escritura_corta_se_completa`, `test_cola_incompleta_status_no_dice_bien_y_el_reintento_se_lee`. Ver H1 |
 
 ## Grupo 2 — Identidad, contenido y mensaje venenoso
 
@@ -71,6 +71,20 @@ escritura completa o un truncado al estado previo.
 `main`, así que test y arreglo van juntos en un slice propio con revisión humana del PR concreto. Este mapa no los
 añade.
 
+### H1, estado a 2026-12-23: cerrado
+
+El texto anterior describe el código del 2026-12-09. El arreglo entró en `main` con la auditoría externa de Pulse
+(commit `09a24bf50`, PR #1836), no con un slice de SE-559:
+
+- `projects/pulse/pulse/store.py`: `_escribir_todo` continúa las escrituras cortas y falla si no hay progreso;
+  `append_jsonl` cierra con un salto una cola rota antes de añadir. `job_beat` escribe por `append_jsonl`.
+- Pruebas: `H3EscrituraParcial` (4 casos, por la vía de `pulse nocturna`, que comparte `append_jsonl`). Comprobado
+  contra el árbol anterior al arreglo (`09a24bf50~1`): los 4 fallan; con el actual, pasan. No hay un caso propio
+  para `job_beat`: un test que ya pasa no se añade (AC-6).
+- `test_nocturna_aud3.py` no lo ejecutaba ningún bats. Ahora lo ejecuta el `@test` de la batería nocturna de
+  `tests/bats/se518-s1-pulse.bats`, sin test nuevo.
+
 ## Cuenta de tests nuevos
 
-0 de 3 (AC-6). Candidato propuesto: 1 (H1). Los demás casos de la matriz tienen prueba o no aplican.
+Este mapa no añadió tests (AC-6). El presupuesto de 3 lo consume P1 (`tests/bats/se559-latencia-pulse.bats`). No queda
+ningún candidato: los casos de la matriz tienen prueba o no aplican.

@@ -3,7 +3,7 @@ name: mcp-recommend
 description: >
   Recommend MCP servers based on team profile, project stack, and workflow needs.
 argument-hint: "[--stack dotnet|python|node] [--role pm|dev|qa]"
-allowed-tools: [Read, Glob, Grep]
+allowed-tools: [Read, Glob, Grep, "Bash(bash scripts/mcp-security-audit.sh --osv:*)"]
 model_tier: fast
 context_cost: low
 tier: core
@@ -31,6 +31,27 @@ Recommend MCP servers based on your team profile and project stack.
 2. Read user profile for role
 3. Match against curated MCP catalog
 4. Present prioritized recommendations
+5. Before enabling any `npx`/`uvx` MCP, run the malware check below
+
+## Comprobación de malware antes de habilitar (SE-443 S2)
+
+Antes de dar por buena la instalación de un MCP `npx`/`uvx`, o de escribir su
+configuración, fija la versión exacta que se va a instalar (si no la hay, pídesela
+a la persona) y ejecuta desde la raíz del repo, sin las opciones `-y`:
+
+```bash
+bash scripts/mcp-security-audit.sh --osv <npx|uvx> <paquete@versión>
+```
+
+| Salida | Qué hacer |
+|---|---|
+| 0 | Sin avisos `MAL-*` en OSV: continuar, instalando esa misma versión |
+| 1 | NO habilitar. Nombrar el aviso `MAL-*` a la persona |
+| 2 | No se pudo comprobar: decir el motivo y no continuar sin confirmación expresa de la persona |
+
+Solo consulta OSV con el nombre y la versión públicos, y deja recibo. Un MCP que no
+es `npx`/`uvx` (URL, contenedor) queda fuera del chequeo: decirlo, no darlo por
+limpio. Un paquete aún no marcado en OSV (typosquatting reciente) sale limpio.
 
 ## Curated MCP Catalog
 
@@ -38,8 +59,8 @@ Recommend MCP servers based on your team profile and project stack.
 
 | MCP | Purpose | Install |
 |---|---|---|
-| **Context7** | Up-to-date library docs (prevents hallucinated APIs) | `npx context7-mcp` |
-| **DeepWiki** | GitHub repo documentation and analysis | `npx deepwiki-mcp` |
+| **Context7** | Up-to-date library docs (prevents hallucinated APIs) | `npx -y @upstash/context7-mcp@4.9.1` |
+| **DeepWiki** | GitHub repo documentation and analysis | `npx -y deepwiki-mcp@<versión>` |
 
 ### Development
 

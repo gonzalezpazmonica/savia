@@ -34,12 +34,11 @@ describe('useSSE', () => {
     expect(isStreaming.value).toBe(false)
   })
 
-  it('no envia bearer por http remoto (chat ni permisos)', async () => {
+  it('no envia bearer por http remoto (chat)', async () => {
     const auth = useAuthStore()
     auth.save('bridge.example.org', '8922', 'secreto', false)
-    const { streamChat, sendPermission, isStreaming } = useSSE()
+    const { streamChat, isStreaming } = useSSE()
     await streamChat('hola', 's1', () => {})
-    await sendPermission('r1', true)
     expect(mockFetch).not.toHaveBeenCalled()
     expect(isStreaming.value).toBe(false)
     auth.save('localhost', '8922', '', true) // la cookie de conexión persiste entre tests
@@ -113,23 +112,7 @@ describe('useSSE', () => {
     })
   })
 
-  describe('sendPermission', () => {
-    it('posts permission grant to /chat/permission', async () => {
-      mockFetch.mockResolvedValueOnce({})
-      const { sendPermission } = useSSE()
-      await sendPermission('req-1', true)
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('/chat/permission'),
-        expect.objectContaining({ method: 'POST' })
-      )
-      const body = JSON.parse(mockFetch.mock.calls[0][1].body)
-      expect(body).toEqual({ request_id: 'req-1', granted: true })
-    })
-
-    it('does not throw on network error', async () => {
-      mockFetch.mockRejectedValueOnce(new Error('fail'))
-      const { sendPermission } = useSSE()
-      await expect(sendPermission('req-1', false)).resolves.toBeUndefined()
-    })
+  it('no expone ninguna forma de responder a un permiso', () => {
+    expect(Object.keys(useSSE()).sort()).toEqual(['cancelStream', 'isStreaming', 'streamChat'])
   })
 })
