@@ -29,7 +29,7 @@ fi
 
 # Extract file_path and content
 FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null) || exit 0
-CONTENT=$(printf '%s' "$INPUT" | jq -r '(.tool_input.content // .tool_input.new_string // "")[:5000]' 2>/dev/null) || exit 0
+CONTENT=$(printf '%s' "$INPUT" | jq -r '.tool_input.content // .tool_input.new_string // ""' 2>/dev/null) || exit 0
 
 [[ -z "$FILE_PATH" ]] && exit 0
 [[ ${#CONTENT} -lt 20 ]] && exit 0
@@ -49,14 +49,16 @@ TOKEN_HEADER=""
 [[ -n "$SHIELD_TOKEN" ]] && TOKEN_HEADER="-H X-Shield-Token:$SHIELD_TOKEN"
 
 # Call NER daemon via HTTP (fast — model already in RAM)
-ESCAPED=$(printf '%s' "$CONTENT" | python3 -c "import sys,json; print(json.dumps(sys.stdin.read()))" 2>/dev/null)
-RESULT=$(curl -sf --max-time 5 -X POST "$NER_URL/scan" $TOKEN_HEADER \
-  -H "Content-Type: application/json" \
-  -d "{\"text\":${ESCAPED},\"threshold\":0.7}" 2>/dev/null)
+# Contenido entero y por la entrada estándar: como argumento, por encima de 131072 bytes
+# curl no llegaba a ejecutarse.
+RESULT=$(printf '%s' "$INPUT" \
+  | jq -c '{text:(.tool_input.content // .tool_input.new_string // ""), threshold:0.7}' 2>/dev/null \
+  | curl -sf --max-time 5 -X POST "$NER_URL/scan" $TOKEN_HEADER \
+      -H "Content-Type: application/json" \
+      --data-binary @- 2>/dev/null) || RESULT=""
 
-if [[ -z "$RESULT" ]]; then
-  exit 0  # daemon didn't respond, degrade gracefully
-fi
+# Sin respuesta de un daemon vivo (timeout, 403, más de 1 MiB) no hay análisis: el
+# veredicto vacío bloquea abajo.
 
 VERDICT=$(echo "$RESULT" | python3 -c "import sys,json; print(json.load(sys.stdin).get('verdict',''))" 2>/dev/null) || VERDICT=""
 

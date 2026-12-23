@@ -90,6 +90,17 @@ else
   python3 -m spacy download es_core_news_md 2>&1 | tail -3
   check_ok "spaCy modelo espanol descargado"
 fi
+# Sin el modelo inglés el daemon no completa el análisis y bloquea las escrituras públicas.
+if python3 -c "import spacy; spacy.load('en_core_web_md')" 2>/dev/null; then
+  check_ok "spaCy modelo ingles instalado"
+else
+  check_warn "Descargando spaCy modelo ingles..."
+  if python3 -m spacy download en_core_web_md 2>&1 | tail -3; then
+    check_ok "spaCy modelo ingles descargado"
+  else
+    check_fail "No se pudo descargar en_core_web_md"
+  fi
+fi
 
 # 6. Verificar hooks
 echo -e "${BOLD}[6/8]${NC} Hooks registrados..."
