@@ -56,10 +56,10 @@ teardown() {
   [[ -z "$output" ]]
 }
 
-@test "pass-through: nonexistent file exits 0" {
+@test "pass-through: nonexistent file exits 0 with explicit warning (AUD14)" {
   run bash "$HOOK" <<< '{"tool_input":{"file_path":"/nonexistent/file.spec.md"}}'
   [ "$status" -eq 0 ]
-  [[ -z "$output" ]]
+  [[ "$output" == *"Dual Estimation"* ]]
 }
 
 # ── No estimation (draft stage) ─────────────────────────
@@ -216,11 +216,11 @@ EOF
 
 # ── Edge cases ──────────────────────────────────────────
 
-@test "edge: empty spec file exits silent" {
+@test "edge: empty spec file exits 0 with explicit warning (AUD14)" {
   touch "$TEST_DIR/empty.spec.md"
   run bash "$HOOK" <<< "{\"tool_input\":{\"file_path\":\"$TEST_DIR/empty.spec.md\"}}"
   [ "$status" -eq 0 ]
-  [[ -z "${stderr:-$output}" ]]
+  [[ "$output" == *"Dual Estimation"* ]]
 }
 
 @test "edge: estimation keyword in comment only" {

@@ -166,7 +166,13 @@ case "$VERDICT" in
     TOKENS_SAVED=$(( (ORIG_BYTES - ${#ABSTRACT} - 200) / 4 ))
     [[ "$TOKENS_SAVED" -lt 0 ]] && TOKENS_SAVED=0
     audit_log "$TOKENS_SAVED"
-    NEW_OUTPUT="<stub origin=\"$FILE_PATH\" tier=\"$TIER\" full-content-at=\"$FILE_PATH\" abstract=\"$ABSTRACT\"/>"
+    # El abstract viene de contenido no confiable: se sanea otra vez aqui
+    # (defensa en profundidad) y se marca como no confiable.
+    SAFE_ABSTRACT="${ABSTRACT//[[:cntrl:]]/ }"
+    SAFE_ABSTRACT="${SAFE_ABSTRACT//\"/\'}"
+    SAFE_ABSTRACT="${SAFE_ABSTRACT//</(}"
+    SAFE_ABSTRACT="${SAFE_ABSTRACT//>/)}"
+    NEW_OUTPUT="<stub origin=\"$FILE_PATH\" tier=\"$TIER\" full-content-at=\"$FILE_PATH\" abstract-untrusted=\"true\" abstract=\"$SAFE_ABSTRACT\"/>"
     printf '%s' "$INPUT" | jq --arg new "$NEW_OUTPUT" '
       if .tool_response.output then .tool_response.output = $new
       elif .tool_response.content then .tool_response.content = $new

@@ -139,18 +139,18 @@ export -f invoke_gate 2>/dev/null || true
   grep -q '"verdict":"BLOCK"' "$FAKE_ROOT/output/tenant-audit.jsonl"
 }
 
-@test "edge: malformed JSON stdin handled gracefully" {
+@test "edge: malformed JSON stdin is blocked with active tenant (fail-closed)" {
   enable_module
   export SAVIA_TENANT=tenant-a
   run invoke_gate '{not valid json'
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -eq 2 ]]
 }
 
-@test "edge: empty stdin handled gracefully" {
+@test "edge: empty stdin is blocked with active tenant (fail-closed)" {
   enable_module
   export SAVIA_TENANT=tenant-a
   run invoke_gate ''
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -eq 2 ]]
 }
 
 @test "resolver: env var SAVIA_TENANT takes precedence" {

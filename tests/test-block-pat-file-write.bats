@@ -28,6 +28,12 @@ teardown() {
   grep -q "SPEC-SE-036" "$SCRIPT"
 }
 
+@test "header: no atribuye el fail-closed a jq, que el hook no usa" {
+  run grep -c 'jq ausente' "$SCRIPT"
+  [ "$output" = 0 ]
+  grep -q '^# .*python3 ausente' "$SCRIPT"
+}
+
 # --- positive: non-PAT paths pass through ---
 
 @test "positive: write to README.md is allowed" {
@@ -93,7 +99,12 @@ teardown() {
 }
 
 @test "coverage: uses git check-ignore" {
-  grep -q "git.*check-ignore" "$SCRIPT"
+  # La consulta vive en savia_git_repo_state: el hook la llama (no vale en un comentario)
+  # y esa función es la que ejecuta check-ignore.
+  grep -qE '^[^#]*\$\(savia_git_repo_state "\$ANC" "\$RESOLVED"\)' "$SCRIPT"
+  run bash -c 'source "$1"; declare -f savia_git_repo_state' _ "$(dirname "$SCRIPT")/lib/safe-env.sh"
+  [[ "$status" -eq 0 ]]
+  [[ "$output" == *'"$g" '*' check-ignore -q -- "$abs"'* ]]
 }
 
 @test "boundary: pat as a mid-name token (a_pat_b) is blocked" {

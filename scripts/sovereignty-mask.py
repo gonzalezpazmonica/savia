@@ -18,6 +18,7 @@ AUDITABILITY: every mask/unmask operation is logged to mask-audit.jsonl
 
 import sys
 import json
+import tempfile
 import re
 import os
 import hashlib
@@ -228,13 +229,18 @@ def main():
 
         # Save map
         os.makedirs(os.path.dirname(map_path), exist_ok=True)
-        old_umask = os.umask(0o177)
-        tmp_path = map_path + '.tmp'
-        with open(tmp_path, 'w', encoding='utf-8') as f:
-            json.dump(mask_map, f, indent=2, ensure_ascii=False)
-        os.replace(tmp_path, map_path)  # atomic rename
-        os.umask(old_umask)
-        os.chmod(map_path, 0o600)
+        # Temporal único y 0600 desde su creación (mkstemp usa O_EXCL: no sigue
+        # symlinks preplantados); el destino solo se reemplaza tras escribirlo.
+        fd, tmp_path = tempfile.mkstemp(prefix='.mask-map.', suffix='.tmp',
+                                        dir=os.path.dirname(map_path) or '.')
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(mask_map, f, indent=2, ensure_ascii=False)
+            os.replace(tmp_path, map_path)  # atomic rename
+        except BaseException:
+            try: os.unlink(tmp_path)
+            except OSError: pass
+            raise
 
         audit_log('mask', text[:200], len(mask_map), map_path)
         print(masked_text)
@@ -243,7 +249,7 @@ def main():
         text = sys.stdin.read()
         if not os.path.exists(map_path):
             print("ERROR: mask-map.json not found at", map_path, file=sys.stderr)
-            print(text)  # Return original if no map
+            # Nunca devolver la entrada recibida: solo el error por stderr.
             sys.exit(1)
 
         with open(map_path, 'r', encoding='utf-8') as f:

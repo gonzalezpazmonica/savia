@@ -38,19 +38,20 @@ validate() {
 
 jira_api() {
   local path="$1"
-  local token; token=$(cat "$JIRA_TOKEN_FILE")
-  curl -s -u "${JIRA_EMAIL}:${token}" \
+  api_curl "$JIRA_EMAIL" "$(cat "$JIRA_TOKEN_FILE")" \
     -H "Content-Type: application/json" \
-    "${JIRA_BASE}/rest/api/3/${path}" 2>/dev/null
+    "${JIRA_BASE}/rest/api/3/${path}"
 }
 
 do_pull() {
   echo "Pulling from Jira: ${JIRA_PROJECT}..."
   local jql="project=${JIRA_PROJECT}+ORDER+BY+created+DESC"
   local response
-  response=$(jira_api "search?jql=${jql}&maxResults=100" 2>/dev/null || echo '{"total":0}')
+  response=$(jira_api "search?jql=${jql}&maxResults=100") \
+    || { echo "Error: fallo de la API de Jira" >&2; exit 1; }
   local count
-  count=$(echo "$response" | python3 -c "import json,sys; print(json.load(sys.stdin).get('total',0))" 2>/dev/null || echo 0)
+  count=$(printf '%s' "$response" | json_check "d['total'] if isinstance(d.get('total'),int) else (_ for _ in ()).throw(ValueError())") \
+    || { echo "Error: respuesta de Jira no valida (no JSON o sin total)" >&2; exit 1; }
   echo "Found $count issues in Jira"
   sync_log "pull" "$PROVIDER" "all" "found_${count}"
 }

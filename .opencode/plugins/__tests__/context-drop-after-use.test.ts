@@ -134,6 +134,23 @@ test("STUB: N4b lazy-on-demand without future reference becomes stub", async () 
   }
 });
 
+test("STUB: el abstract va marcado como no confiable y sin comillas ni < >", async () => {
+  const input = makeInput("read", { filePath: `${WORKSPACE}/docs/rules/domain/critical-rules-extended.md` });
+  const output = makeOutput(makeLongOutput(600));
+  const prev = process.env.CONTEXT_DROP_NEXT_TASK;
+  process.env.CONTEXT_DROP_NEXT_TASK = "unrelated next task here";
+  try {
+    await contextDropAfterUse(input as any, output);
+    expect(output.output).toContain('abstract-untrusted="true"');
+    const m = output.output.match(/abstract="([^]*)"\/>$/);
+    expect(m).not.toBeNull();
+    expect(m![1]).not.toMatch(/["<>]/);
+  } finally {
+    if (prev === undefined) delete process.env.CONTEXT_DROP_NEXT_TASK;
+    else process.env.CONTEXT_DROP_NEXT_TASK = prev;
+  }
+});
+
 test("Idempotency: re-running on a stub does not re-stub it", async () => {
   const input = makeInput("read", { filePath: `${WORKSPACE}/docs/rules/domain/critical-rules-extended.md` });
   const output = makeOutput(makeLongOutput(600));

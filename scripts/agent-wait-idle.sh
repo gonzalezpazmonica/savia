@@ -94,6 +94,17 @@ if [[ "$PID" -eq 0 ]]; then
   exit 3
 fi
 
+# Los intervalos son enteros (nunca se evalúan como expresión aritmética): timeout y sondeo >= 1, umbral >= 0
+for _pair in "timeout:$TIMEOUT:1" "poll-interval:$POLL_INTERVAL:1" "idle-threshold:$IDLE_THRESHOLD:0"; do
+  IFS=: read -r _n _v _min <<<"$_pair"
+  if ! [[ "$_v" =~ ^[0-9]{1,9}$ ]] || [[ "$((10#$_v))" -lt "$_min" ]]; then
+    echo "ERROR: --$_n must be an integer >= $_min, got: $_v" >&2
+    exit 3
+  fi
+done
+TIMEOUT=$((10#$TIMEOUT)); POLL_INTERVAL=$((10#$POLL_INTERVAL)); IDLE_THRESHOLD=$((10#$IDLE_THRESHOLD))
+PROC_ROOT="${AGENT_WAIT_IDLE_PROC_ROOT:-/proc}"
+
 # ── Helper: emit result ──────────────────────────────────────────────────────
 emit_result() {
   local status="$1"
@@ -130,21 +141,27 @@ fi
 _get_activity_value() {
   if [[ -n "$LOG_FILE" ]]; then
     # Mode A: log file mtime as seconds since epoch
+    # -L: sigue enlaces simbólicos (el mtime del enlace no cambia cuando se escribe en su destino)
     if [[ -e "$LOG_FILE" ]]; then
-      stat -c '%Y' "$LOG_FILE" 2>/dev/null || echo "0"
+      stat -L -c '%Y.%y' "$LOG_FILE" 2>/dev/null || echo "UNOBSERVABLE"
     else
-      # Log file does not yet exist — no activity
-      echo "0"
+      # El log no existe (aún o nunca): sin observación no se puede afirmar inactividad.
+      # Un marcador constante "0" acababa declarando idle a un proceso vivo (auditoría 2, P2b).
+      echo "UNOBSERVABLE"
     fi
   else
-    # Mode B: sum of fd position values from /proc/PID/fdinfo
-    # A write advances the pos counter; sum change signals I/O activity
-    local fdinfo_dir="/proc/$PID/fdinfo"
-    if [[ -d "$fdinfo_dir" ]]; then
-      awk '/^pos:/{sum+=$2} END{print sum+0}' "$fdinfo_dir"/* 2>/dev/null || echo "0"
-    else
-      echo "0"
+    # Mode B: fd positions (ficheros regulares) + bytes escritos por el proceso (/proc/PID/io wchar),
+    # que cubre también tuberías y sockets, donde pos vale siempre 0.
+    # Si los contadores no se pueden leer la muestra es indeterminada: nunca se declara idle.
+    local fdinfo_dir="$PROC_ROOT/$PID/fdinfo" io_file="$PROC_ROOT/$PID/io" pos wchar
+    if [[ ! -d "$fdinfo_dir" || ! -r "$io_file" ]]; then
+      echo "UNOBSERVABLE"
+      return
     fi
+    pos=$(awk '/^pos:/{sum+=$2} END{print sum+0}' "$fdinfo_dir"/* 2>/dev/null) || { echo "UNOBSERVABLE"; return; }
+    wchar=$(awk '/^wchar:/{print $2}' "$io_file" 2>/dev/null)
+    [[ -n "$wchar" ]] || { echo "UNOBSERVABLE"; return; }
+    echo "$pos:$wchar"
   fi
 }
 
@@ -172,7 +189,11 @@ while true; do
   # Sample current activity marker
   CURRENT_VAL=$(_get_activity_value)
 
-  if [[ "$CURRENT_VAL" != "$LAST_ACTIVITY_VAL" ]]; then
+  if [[ "$CURRENT_VAL" == "UNOBSERVABLE" ]]; then
+    # Muestra no observable: indeterminado. Reinicia el reloj de inactividad; solo puede acabar en timeout.
+    LAST_ACTIVITY_VAL=""
+    IDLE_SINCE=$NOW
+  elif [[ "$CURRENT_VAL" != "$LAST_ACTIVITY_VAL" ]]; then
     # Activity detected — reset idle clock
     LAST_ACTIVITY_VAL="$CURRENT_VAL"
     IDLE_SINCE=$NOW
@@ -187,5 +208,9 @@ while true; do
     fi
   fi
 
-  sleep "$POLL_INTERVAL"
+  # La pausa nunca supera el tiempo restante del límite global
+  REMAINING=$(( TIMEOUT - (  $(date +%s) - START_EPOCH ) ))
+  PAUSE=$POLL_INTERVAL
+  [[ $REMAINING -lt $PAUSE ]] && PAUSE=$REMAINING
+  [[ $PAUSE -gt 0 ]] && sleep "$PAUSE"
 done

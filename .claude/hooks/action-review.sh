@@ -28,7 +28,7 @@ fail_closed() {
 # python3 de un directorio del sistema no escribible: uno plantado delante en PATH
 # decidiría por el revisor. Solo se fija el intérprete; el PATH del revisor no cambia (lanza el CLI).
 # shellcheck source=/dev/null
-source "$(dirname "${BASH_SOURCE[0]}")/lib/safe-env.sh" 2>/dev/null || fail_closed "falta lib/safe-env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/lib/safe-env.sh" 2>/dev/null || { echo "[action-review] falta lib/safe-env.sh; fail-closed." >&2; exit 2; }
 PY=$(savia_trusted_bin python3) || fail_closed "python3 no disponible"  # en los directorios de confianza
 unset PYTHONPATH PYTHONHOME PYTHONSTARTUP
 exec "$PY" "$REVIEWER" "$@"

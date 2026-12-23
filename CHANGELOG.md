@@ -7,6 +7,95 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [7.0.0] — AAAA-MM-DD
+
+Primera versión mayor desde la 6.17.13 (2026-09-14). Reúne 680 commits (612 PR numeradas, de la #1125 a la #1814), un cambio de identidad y una limpieza deliberada de lo que no se usaba. La fecha se rellena en el corte; mientras diga `AAAA-MM-DD`, `auto-tag.yml` no etiqueta.
+
+### Qué cambia para quien usa Savia
+
+**Savia deja de presentarse como asistente de gestión de proyectos y pasa a ser una metaorquestadora agéntica de I+D+i.** Coordina agentes y harnesses especializados, líneas de investigación, cúpulas de conocimiento gobernado y proyectos, y la autoridad sigue siendo siempre de la persona. La gestión de proyectos (Azure DevOps, sprints, informes) sigue ahí, pero como una capacidad más y ya no como la definición del producto.
+
+- **Identidad con fuente única** (SE-483, #1425): un solo origen y generadores para el núcleo de arranque, `critical-facts` y los README. Las comprobaciones de identidad de la CI impiden que los textos vuelvan a divergir.
+- **Onboarding adaptativo** (SE-484, #1424): el catálogo de capacidades y un motor determinista deciden qué enseñar a cada persona; ya no hay un recorrido único.
+- **Arranque neutral en clon limpio** (SE-487, #1428, #1429): `CLAUDE.md`, `AGENTS.md` y `docs/critical-facts.md` no contienen perfiles, nombres ni rutas personales; un guardián de clon limpio falla si aparecen. En Windows, Savia detecta Git Bash y fija `CLAUDE_CODE_GIT_BASH_PATH`.
+- **Fusiones por lote en lugar de PR a PR** (SE-433, #1289, #1290): `scripts/merge-sprint.sh` es la vía para fusionar, con plan ordenado y colisiones previstas (SE-500), juez de cambios y re-sincronización con `main` dentro de la ejecución.
+- **Cifras**: 402 ficheros de especificación `SE-*` frente a 245; 1238 suites BATS frente a 926; el README declara 557 comandos, 86 agentes, 140 skills y 137 hooks (antes 567, 89, 136 y 124).
+
+### Cambios incompatibles y cómo migrar
+
+Búsqueda hecha sobre `git diff v6.17.13..origin/main` y los mensajes de commit. No se encontró ningún renombrado de variable de entorno; lo que cambia son semánticas y valores obligatorios.
+
+**Comandos y componentes retirados (sin sustituto directo)**
+
+- Órdenes `/marketplace-install`, `/marketplace-publish` y `/marketplace-search` (SE-535 S1, #1658). No tenían implementación. Quien las tuviera en un flujo propio debe quitarlas.
+- Siete órdenes `/ua-*` (`ua-analyze`, `ua-chat`, `ua-dashboard`, `ua-diff`, `ua-domain`, `ua-install`, `ua-onboard`) y la integración externa Understand-Anything (SE-535 S2, #1660).
+- Cuatro agentes de `.opencode/agents`: `configurator`, `fiction-framing-judge`, `structural-framing-judge` y `tabular-analyst` (SE-527 S1, #1563). Se eliminan también sus filas en `judge-routing.yaml`; quien los invoque por nombre recibirá un error.
+- Daemon de voz de ZeroClaw (`zeroclaw/savia-voice`) y su fallback a edge-tts (#1677). La conversación por voz pasa a Sonora (SE-537).
+- Plantillas de skill: de `.claude/skills/_template*` a `templates/skills/` (#1359). Los scripts propios que apunten a la ruta vieja deben actualizarse.
+- Libro de efectos y `effect-reservation.sh` (SE-493, #1579, #1581), admisión duradera de la cola SE-075 (SE-513, #1582), vigencia de autoridad nocturna sin consumidor (SE-472 S1 antiguo, #1621), persistencia del perfil de hooks en fichero (#1623), `guardRead`/`guardWrite` de Vaults (#1626), hash de 32 bits de Vaults (#1624), `memory-experiments.py` (#1657) y el skills lock que nadie verificaba (#1150). Los programas de specs sin consumidor se podaron en tres lotes (#1607, #1608, #1609).
+- La spec de telemetría SE-334 pasa a ser SE-534 (#1572); los enlaces antiguos dejan de resolver.
+
+**Generados que ya no se versionan (SE-501, #1472)**
+
+La firma de confidencialidad, `.scm/`, `INDEX.md` y `rule-manifest.json` dejan de ir en las PR. Se generan en local con `bash scripts/derived.sh ensure`; el gate G20 bloquea una PR que los incluya. `push-pr`, `pr-rebase` y `resolve-pr-conflicts` ya no firman. Migración: tras actualizar, ejecutar `bash scripts/derived.sh ensure` (sin eso `release-invariants.sh` falla con `GENERATED_VIEW_DRIFT`).
+
+**Autorizaciones más estrictas**
+
+- El grant de fusión exige prueba de persona (escribir `MERGE` en la terminal, o un ticket de un solo uso ligado al diálogo del arnés) y va firmado con HMAC; sin prueba, `operator-grant.sh` sale con código 4 y no escribe nada (SE-343, #1401). Los grants antiguos sin firma dejan de valer. `operator-grant` falla cerrado (#1153).
+- `credential-egress` falla cerrado sin `--dest` y recibe el secreto por stdin (#1457); `egress-gate` falla cerrado (#1460).
+- Los escáneres y guards devuelven `clean`/`findings`/`unknown` y no PASS cuando no pudieron analizar (SE-453, #1333, #1348, #1355, #1374, #1385); `ast-quality-gate` e `iac-security-scanner` dejan de dar PASS sin análisis (#1254, #1255). Cualquier script que tratara «sin salida» como éxito debe adaptarse.
+- El gate OSV se pone en rojo ante avisos nuevos y las dependencias quedan sin avisos altos (#1794); el lint de fail-open solo puede encoger su lista base (#1777).
+- El clasificador de confidencialidad exige citar el dato para marcar «confidencial» (#1162).
+
+**Hooks y `settings.json`**
+
+- Los matchers de `.claude/settings.json` pasan de `Task` a `Agent|Task` y de patrones del tipo `Bash(git commit*)` a `Bash` con el filtrado dentro del hook. Quien mantenga un `settings.json` local debe volver a sincronizarlo con el del repo.
+- Hooks nuevos: `dome-guard`, `mcp-effect-guard`, `prompt-injection-guard`, `repeat-tool-guard`, `config-snapshot-hook`, `turn-budget-inject` y el guard de `operator-grant`; `action-review` es opt-in. Los guards de seguridad llevan `blocking: true` para el fallo cerrado de Space (#1265) y `savia-gates` fija los guards al cargar en modo mediado (#1264).
+- Despachador `PreToolUse` con fallo cerrado y tabla generada desde `settings.json` (SE-510, #1616): un matcher inválido bloquea; `DISPATCH_HOOK_TIMEOUT` solo admite enteros de 1 a 100.
+- `PM_WORKSPACE_ROOT` apunta a la raíz real del repo (#1324); 16 scripts fijan `LC_NUMERIC=C` (#1154); `SOUL_NAVEGADOR` falla cerrado (#1451); `SAVIA_LOOP_EXCLUDE` no distingue mayúsculas (SE-445).
+
+### Gobernanza y fusiones
+
+- Merge-sprint v1/v2 (#1289, #1290), plan ordenado (#1526), registros y derivados en línea (#1469), cola de fusión de GitHub con `merge_group` en los checks obligatorios (#1577), grant de política nocturno (SE-512, #1597) y vigencia del grant comprobada antes de cada tarea nocturna (SE-472, #1578), HOLD sobre la cabeza revisada (#1653).
+- Kernel de autoridad, ontología operativa y batería de denegaciones (SE-496, #1528, #1617); artefacto de aprobación y recibo de fusión sin red (SE-488, #1524); plano de control local con época de revocación (SE-498, #1593, #1713); recibo del trabajador con fallo cerrado (SE-530, #1589).
+- Fricción de proceso: puerta de comprensión antes de spec y prototipo (SE-505, #1476), G13 v2 con Fix-trace (#1170), `LOG.md` y WIP de la ruta en `roadmap validate` (SE-378, #1143), DCO (SE-451, #1331), Court con veredicto tripartito de seguridad (#1779).
+- Dual CLI: adaptador de Codex para los 12 eventos y primer adaptador real de ejecución con recibo (SE-392, #1383, #1580), OpenCode 2 con compatibilidad V1/Claude/Codex (#1323, #1326).
+
+### Seguridad y auditorías
+
+- Cadena de suministro: acciones fijadas por SHA, Dependabot, CodeQL, Scorecard y requisitos con hashes (SE-442), lockfiles de npm y `npm ci` (SE-425, #1220), checker de instalaciones sin fijar (SE-465, #1615), auditoría OSV de lockfiles (SE-466, #1612), avisos de malware MAL-* antes de habilitar un MCP (SE-443, #1500), vigilancia de intercambio de claves TLS postcuántico (#1789).
+- Rondas de auditoría integradas con puertas que fallan cerradas: #1773, #1774, #1775, #1800, #1803, #1804, #1808, #1809, #1812; endurecimiento de guards (#1782, #1395, #1239, #1242), guard de inyección de prompts (#1773), borrado seguro de rutas y lint de contención (#1797), revisora autónoma solo desde fuera del workspace (#1796).
+- Mutación de seguridad y control: 14 auditorías (#1767), tests que no pueden fallar con ratchet (SE-455/456, #1350, #1354).
+- Redacción de `<private>` multilínea y fail-closed (#1545), firma humana de lecciones con formato cerrado (SE-497, #1667, #1758), identidad mínima con credenciales con caducidad y revocación (SE-423, #1216, #1218).
+
+### Cúpulas y Vaults
+
+- RAG autónomo y recarga del registro (SE-480, #1418), clasificación con cierre seguro (SE-481, #1419), búsqueda híbrida paralela (SE-410, #1188), reranker cross-encoder local (SE-489 M2, #1439), grafo de referencias en la recuperación (#1437), banco de evidencia de 302 casos (#1433).
+- Guard de cúpulas como hook (SE-436 S5, #1319), marca de sesión de lecturas N2+ (SE-462, #1611), concesión diaria de acceso respetada por el guard (#1784), cortacircuitos en la búsqueda federada (#1627), avisos no bloqueantes en `vault_write` (#1650), cuatro críticas de dependencias cerradas (#1603).
+- Savia Files: almacén en streaming de hasta 10 GiB con antivirus por stdin (#1201, #1202), cifrado en reposo y borrado criptográfico (SE-417, #1197), ledger privado y recibos firmados (SE-418, #1198), permisos por documento (#1199), instalador sin consola ni administrador (#1196).
+
+### Cortex
+
+Sin cambios en este repositorio: Savia Cortex vive en su propio repositorio y esta versión no toca su código. Lo único relacionado que entra aquí es el contrato de Yema (SE-548, #1776), la ejecutora por contratos.
+
+### Space
+
+- Specs de Savia Space: orquestador, interoperabilidad, móvil y Soul (SE-428 a SE-432), modo mediado con sandbox propio (SE-434), distribución agnóstica (SE-435), proyectos y cúpulas desde Space (SE-436), sesión gráfica sobre Linux (SE-439); deltas en #1232, #1234, #1262, #1298, #1300, #1302, #1306, #1317, #1320.
+- Plantilla desactivada para conectar Space como servidor MCP (#1314), guards bloqueantes para el fallo cerrado de Space (#1265), puente con sesión opaca y credenciales solo por cabecera o sesión (SE-528, #1562), rutas de cliente contenidas bajo el workspace (#1357). La app Android antigua queda congelada a favor de Space (#1310).
+
+### Soul, Sonora y voz
+
+- Soul Continuidad (SE-490): contrato, núcleo, CLI y API local (#1440), política de atención (#1441), adaptadores de solo lectura para M365, Google, Jira, Azure DevOps y GitHub (#1442), adaptador web con cortafuegos de tres capas (#1443), integración con almacén único y canal con DPoP (#1447), instalación en un paso (#1475), resumen de la mañana y acciones propuestas (#1477), `soul source add|list` (#1584), doctor fail-closed en macOS (#1592).
+- Cola única de atención (SE-514, #1519, #1534), capa Pulse con estado legible para una persona no técnica (SE-518, #1576, #1591, #1602).
+- Sonora conversa con Claude, con cara 2D de Savia (SE-537/538, #1670, #1676), una orden que comprueba Sonora en el Mac (#1680) y conversaciones guardadas con caché fría igual para las dos voces (#1685, #1782).
+- Compactación con resumen con procedencia y reinyección acotada (SE-529, #1552, #1558, #1561, #1566); medición del contexto fijo por turno con trinquete (SE-511, #1509, #1527).
+
+### CI y calidad
+
+- Suite BATS completa cada noche (#1182), llevada de 31 suites rojas a 814/816 en el runner (#1599); CI sombra piloto (#1786), duración, preflight dirigido y pruebas propias de la PR (#1788), detector de comprobaciones que fallan en silencio (#1777).
+- `validate-ci-local.sh` comprueba los generados y ofrece `--clean-state` (SE-407, #1208, #1209); `spec-approval-gate` 15 veces más rápido (#1179); hooks de memoria sin forks en el camino común (#1422).
+- Etiquetado: hasta ahora ninguna versión nueva llegó a etiquetarse porque `changelog-consolidate.yml` actualizaba su rama pero no conseguía abrir la PR, y `auto-tag.yml` solo reacciona a una cabecera nueva en `CHANGELOG.md`. Esta versión hace visible ese fallo y añade una puerta de fecha a `auto-tag.yml`.
+
 ## [6.17.13] — 2026-09-14
 
 ### Added
@@ -13222,6 +13311,7 @@ Initial public release of PM-Workspace.
 
 - **Documentation** with methodology
 
+[7.0.0]: https://github.com/gonzalezpazmonica/pm-workspace/compare/v6.17.13...v7.0.0
 [6.17.13]: https://github.com/gonzalezpazmonica/pm-workspace/compare/v6.17.12...v6.17.13
 [6.17.12]: https://github.com/gonzalezpazmonica/pm-workspace/compare/v6.17.11...v6.17.12
 [6.17.11]: https://github.com/gonzalezpazmonica/pm-workspace/compare/v6.17.10...v6.17.11
