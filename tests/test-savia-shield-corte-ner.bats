@@ -192,3 +192,76 @@ run_gate_hook() {
 @test "gate: el cruce con un fichero existente lee más allá de 10 000 caracteres" {
   py crosswrite_past_ten_thousand
 }
+
+# ── Camino real hook -> curl -> /gate con contenido grande: revisión r2 ──────
+
+# curl doble: apunta cada llamada a /gate con los bytes del cuerpo recibido (como
+# argumento o por la entrada estándar) y bloquea solo si el nombre viene dentro.
+gate_curl_double() {
+  cat > "$WORK/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+url="" body=""
+while (( $# )); do
+  case "$1" in
+    -d|--data|--data-binary) body="$2"; shift ;;
+    http://*) url="$1" ;;
+  esac
+  shift
+done
+case "$url" in
+  */health) echo '{"status":"ok"}' ;;
+  */gate)
+    out="${0%/*}/../gate.body"
+    if [[ "$body" == "@-" ]]; then cat > "$out"; else printf '%s' "$body" > "$out"; fi
+    wc -c < "$out" >> "${0%/*}/../gate.log"
+    if grep -q 'Zyxal Quorvane' "$out"; then
+      echo '{"verdict":"BLOCK","entities":[{"type":"PERSON","text":"Zyxal Quorvane"}]}'
+    else
+      echo '{"verdict":"ALLOW","entities":[]}'
+    fi ;;
+esac
+EOF
+  chmod +x "$WORK/bin/curl"
+  # Clasificador y decisor dobles sin hallazgos: el respaldo no tiene NER y no
+  # debe tocar Ollama desde un test.
+  mkdir -p "$WORK/proj/scripts"
+  cat > "$WORK/proj/scripts/sovereignty-classify.sh" <<'EOF'
+#!/usr/bin/env bash
+cat >/dev/null
+echo '{"label":"public","confidence":0.9}'
+EOF
+  cat > "$WORK/proj/scripts/sovereignty-decide.sh" <<'EOF'
+#!/usr/bin/env bash
+cat >/dev/null
+echo '{"action":"ALLOW","reason":"stub","label":"public","confidence":0.9,"hard_block":false}'
+EOF
+  chmod +x "$WORK/proj/scripts/"sovereignty-*.sh
+}
+
+# $1: repeticiones de relleno (8 bytes cada una); $2: cola del contenido.
+run_gate_hook_big() {
+  awk -v n="$1" -v tail="$2" 'BEGIN { for (i = 0; i < n; i++) printf "palabra "; printf "%s", tail }' \
+    > "$WORK/content"
+  jq -nc --arg p "$WORK/proj/docs/n.md" --rawfile c "$WORK/content" \
+    '{tool_name:"Write",tool_input:{file_path:$p,content:$c}}' | tr -d '\n' > "$WORK/input.json"
+  run env SAVIA_TRUSTED_BIN_DIRS="$WORK/bin:/usr/bin:/bin" \
+    SAVIA_WORKSPACE_DIR="$WORK/proj" SAVIA_HOOK_PROFILE=security SAVIA_SHIELD_ENABLED=true \
+    bash "$REPO/.claude/hooks/data-sovereignty-gate.sh" < "$WORK/input.json"
+}
+
+@test "gate hook: más de 131072 bytes llegan enteros a /gate y el nombre del final bloquea" {
+  gate_curl_double
+  run_gate_hook_big 17000 "Zyxal Quorvane firma."
+  [ "$(wc -c < "$WORK/input.json")" -gt 131072 ]
+  [ -f "$WORK/gate.log" ]
+  [ "$(cat "$WORK/gate.log")" -eq "$(wc -c < "$WORK/input.json")" ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"PII detectado"* ]]
+}
+
+@test "gate hook: contenido grande sin hallazgos se sigue permitiendo" {
+  gate_curl_double
+  run_gate_hook_big 17000 "fin del acta."
+  [ -f "$WORK/gate.log" ]
+  [ "$status" -eq 0 ]
+}
