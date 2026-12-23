@@ -184,7 +184,13 @@ generate_index() {
     fi
     if [[ -z "$spec_id" ]]; then
       # Use filename as ID (truncated to 25 chars)
-      spec_id="$(basename "$file" .md | cut -c1-25)"
+      spec_id="$(basename "$file" .md)"
+      spec_id="$(printf '%s' "${spec_id//[[:cntrl:]]/ }" | cut -c1-25)"
+      spec_id="${spec_id//\\/\\\\}"
+      spec_id="${spec_id//\[/\\[}"
+      spec_id="${spec_id//\]/\\]}"
+      spec_id="${spec_id//\`/\\\`}"
+      spec_id="${spec_id//>/"&gt;"}"
     fi
 
     # Fallback: derive status
@@ -197,7 +203,13 @@ generate_index() {
     clean_cell "$effort"; effort="$REPLY"
     clean_cell "$era"; era="$REPLY"
 
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$status_norm" "$spec_id" "$title" "$priority" "$effort" "$era" "$basename_f" >> "$tmp"
+    # Un salto o un tabulador en el nombre partiría el registro: viajan codificados y python los recupera.
+    local fname="${basename_f//%/%25}"
+    fname="${fname//$'\t'/%09}"
+    fname="${fname//$'\n'/%0A}"
+    fname="${fname//$'\r'/%0D}"
+
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$status_norm" "$spec_id" "$title" "$priority" "$effort" "$era" "$fname" >> "$tmp"
     total_count=$((total_count + 1))
   done < <(find "$PROPUESTAS_DIR" -maxdepth 2 -type f -name "*.md" -print0 | sort -z)
 
@@ -210,7 +222,20 @@ generate_index() {
     printf '| ID | Title | Priority | Effort | Era | File |\n'
     printf '|---|---|---|---|---|---|\n'
     awk -F'\t' -v s="$st" '$1==s' "$tmp" | sort | python3 -c '
-import sys
+import os, re, sys
+
+# El nombre de fichero es dato ajeno. Uno normal (también con acentos) sale tal cual.
+def pct(c):
+    return "".join("%%%02X" % b for b in os.fsencode(c))
+
+def link_text(name):
+    name = "".join(c if c.isprintable() else pct(c) for c in name)
+    name = re.sub(r"([\\\[\]`|])", r"\\\1", name)
+    return name.replace("<", "&lt;").replace(">", "&gt;")
+
+def link_dest(name):
+    return "".join(pct(c) if c in " %|<>()[]\\`\"#?&" or not c.isprintable() else c for c in name)
+
 for line in sys.stdin:
     parts = line.rstrip("\n").split("\t")
     while len(parts) < 7:
@@ -221,7 +246,8 @@ for line in sys.stdin:
     eff = eff or "—"
     era = era or "—"
     if fname:
-        print(f"| {sid} | {title} | {prio} | {eff} | {era} | [{fname}](./{fname}) |")
+        fname = re.sub("%(25|09|0A|0D)", lambda m: chr(int(m[1], 16)), fname)
+        print(f"| {sid} | {title} | {prio} | {eff} | {era} | [{link_text(fname)}](./{link_dest(fname)}) |")
     else:
         print(f"| {sid} | {title} | {prio} | {eff} | {era} | — |")
 '
@@ -230,7 +256,10 @@ for line in sys.stdin:
 
   printf -- '---\n\n'
   printf '**Total specs**: %d\n' "$total_count"
-  printf '**Source**: `%s`\n' "${PROPUESTAS_DIR#$PROJECT_ROOT/}"
+  # En un tramo de código solo escapan el acento grave y el salto de línea.
+  local source_dir="${PROPUESTAS_DIR#"$PROJECT_ROOT"/}"
+  source_dir="${source_dir//\`/\'}"
+  printf '**Source**: `%s`\n' "${source_dir//[[:cntrl:]]/ }"
 
   rm -f "$tmp"
 }
