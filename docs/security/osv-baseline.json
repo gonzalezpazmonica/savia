@@ -8,26 +8,6 @@
       "caduca": "2027-02-26"
     },
     {
-      "id": "CVE-2025-55551",
-      "motivo": "pendiente de subida: PyPI:torch@2.8.0, PyPI:torch@2.8.0+cpu (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "CVE-2025-55552",
-      "motivo": "pendiente de subida: PyPI:torch@2.8.0, PyPI:torch@2.8.0+cpu (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "CVE-2026-4538",
-      "motivo": "pendiente de subida: PyPI:torch@2.8.0, PyPI:torch@2.8.0+cpu (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
-      "id": "GHSA-63cw-57p8-fm3p",
-      "motivo": "pendiente de subida: PyPI:torch@2.8.0, PyPI:torch@2.8.0+cpu (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
-      "caduca": "2027-02-26"
-    },
-    {
       "id": "GHSA-752w-5fwx-jx9f",
       "motivo": "pendiente de subida: PyPI:pyjwt@2.10.1 (high; SE-466 S2/S5, línea base inicial 2026-11-28)",
       "caduca": "2027-02-26"
