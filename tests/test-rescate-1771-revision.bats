@@ -5,13 +5,19 @@
 
 REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
 SCRIPT="$REPO_ROOT/scripts/sonora-tests.sh"
-CHANGELOG="$REPO_ROOT/CHANGELOG.d/20261218-rescate-1771-sonora-tests-local.md"
+FRAGMENT="$REPO_ROOT/CHANGELOG.d/20261218-rescate-1771-sonora-tests-local.md"
 SONORA_BATS="$REPO_ROOT/tests/test-sonora-tests.bats"
 PROPUESTAS="$REPO_ROOT/docs/propuestas"
 
 setup() {
   TMP="$(mktemp -d)"
   mkdir -p "$TMP/bin"
+  # La consolidación borra el fragmento y pasa sus 4 viñetas a CHANGELOG.md.
+  CHANGELOG="$FRAGMENT"
+  if [ ! -f "$FRAGMENT" ]; then
+    CHANGELOG="$TMP/entrada.md"
+    grep -A3 -m1 'Rescate de la PR #1771' "$REPO_ROOT/CHANGELOG.md" > "$CHANGELOG" || true
+  fi
 }
 
 teardown() {

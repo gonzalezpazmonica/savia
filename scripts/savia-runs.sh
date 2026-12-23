@@ -813,20 +813,44 @@ shift || true
 # Implementación: flock sobre <ledger>.lock; sin flock (macOS) o con SAVIA_RUNS_LOCK_IMPL=mkdir,
 # un directorio <ledger>.lockdir con el PID del dueño. Un lockdir huérfano (PID muerto, o sin PID
 # y con más de LOCKDIR_STALE_MIN minutos) se rompe: un SIGKILL no deja el ledger bloqueado.
+# Quien excluye es la creación con noclobber del fichero pid, no mkdir: el de uutils 0.10.0 puede
+# dar éxito a dos procesos a la vez. Romper un huérfano exige además el candado de kernel
+# <lockdir>.guard (python fcntl, se libera solo si el proceso muere). Sin fcntl no se rompe nada.
 LOCKDIR_STALE_MIN=2
+_claim_file() {
+  ( set -C; echo "$$" > "$1" ) 2>/dev/null
+}
 _lockdir_is_stale() {
   local dir="$1" pid=""
   [[ -d "$dir" ]] || return 1
   pid="$(cat "$dir/pid" 2>/dev/null || true)"
   if [[ "$pid" =~ ^[0-9]+$ ]]; then
     kill -0 "$pid" 2>/dev/null && return 1
-    return 0
+    # El dueño puede haber soltado el cerrojo y terminado tras la lectura: solo es huérfano
+    # si el cerrojo sigue siendo suyo.
+    [[ "$(cat "$dir/pid" 2>/dev/null || true)" == "$pid" ]]
+    return
   fi
   [[ -n "$(find "$dir" -maxdepth 0 -mmin +"$LOCKDIR_STALE_MIN" 2>/dev/null)" ]]
 }
 _remove_lockdir() {
   rm -f "$1/pid" 2>/dev/null
   rmdir "$1" 2>/dev/null || true
+}
+# Juzgar y retirar un huérfano de uno en uno. Con el candado se vuelve a juzgar: otro pudo
+# romperlo y un proceso vivo tomar el cerrojo entre el primer juicio y este. 1 = no ha roto nada.
+_break_stale_lockdir() {
+  local dir="$1"
+  (
+    exec 8>>"$dir.guard" || exit 1
+    python3 -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null || exit 1
+    _lockdir_is_stale "$dir" || exit 1
+    # Rename atómico y después se limpia.
+    graveyard="$dir.stale.$$"
+    mv "$dir" "$graveyard" 2>/dev/null || exit 1
+    echo "WARN: cerrojo huérfano roto ($dir, dueño $(cat "$graveyard/pid" 2>/dev/null || echo '?'))" >&2
+    _remove_lockdir "$graveyard"
+  )
 }
 _acquire_lock() {
   local wait_s="$1"
@@ -839,20 +863,11 @@ _acquire_lock() {
   fi
   local dir="$LEDGER.lockdir" deadline=$(( SECONDS + ${wait_s%.*} + 1 ))
   while :; do
-    if mkdir "$dir" 2>/dev/null; then
-      echo "$$" > "$dir/pid"
+    if mkdir "$dir" 2>/dev/null && _claim_file "$dir/pid"; then
       trap '_remove_lockdir "$LEDGER.lockdir"' EXIT
       return 0
     fi
-    if _lockdir_is_stale "$dir"; then
-      # Rename atómico: solo un proceso se queda con el huérfano; el resto reintenta mkdir.
-      local graveyard="$dir.stale.$$"
-      if mv "$dir" "$graveyard" 2>/dev/null; then
-        echo "WARN: cerrojo huérfano roto ($dir, dueño $(cat "$graveyard/pid" 2>/dev/null || echo '?'))" >&2
-        _remove_lockdir "$graveyard"
-      fi
-      continue
-    fi
+    _lockdir_is_stale "$dir" && _break_stale_lockdir "$dir" && continue
     (( SECONDS >= deadline )) && break
     sleep 0.1
   done

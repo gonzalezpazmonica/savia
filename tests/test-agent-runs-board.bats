@@ -231,6 +231,28 @@ assert d['runs'][0]['derived_status']=='merged', d['runs'][0]
   [ "$(cat "$LOCK/pid")" = "$LIVE" ]
 }
 
+@test "mkdir fallback: a lock reacquired while judged under the guard is not stolen" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" GONE=999999 LIVE=$$ SEEN="$TMPDIR/seen"
+  mkdir "$LOCK"
+  echo "$GONE" > "$LOCK/pid"
+  # El cambio de dueño cae en el segundo juicio: quien toma un cerrojo libre no pide el candado.
+  kill() {
+    if [[ "$1" == "-0" && "$2" == "$GONE" ]]; then
+      [[ -e "$SEEN" ]] && echo "$LIVE" > "$LOCK/pid"
+      : > "$SEEN"
+      return 1
+    fi
+    builtin kill "$@"
+  }
+  export -f kill
+  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" pr "$R" 7 --state open
+  unset -f kill
+  [ "$status" -ne 0 ]
+  [ "$(cat "$LOCK/pid")" = "$LIVE" ]
+}
+
 @test "mkdir fallback: a non-exclusive mkdir does not give a second process the lock" {
   export SAVIA_RUNS_LOCK_IMPL=mkdir
   R=$(start_run)

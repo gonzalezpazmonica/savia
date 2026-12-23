@@ -15,12 +15,12 @@ fi
 TIER="${1:-${SAVIA_MODEL_TIER:-fast}}"
 
 case "$TIER" in
-  max)
+  max|heavy)
     cat <<'EOF'
 {"tier":"max","lazy_loading":"relaxed","agent_budget":5000,"autocompact_pct":70,"load_dormant_rules":5,"load_full_sprint":true}
 EOF
     ;;
-  high)
+  high|mid)
     cat <<'EOF'
 {"tier":"high","lazy_loading":"moderate","agent_budget":3000,"autocompact_pct":65,"load_dormant_rules":0,"load_full_sprint":false}
 EOF
@@ -31,7 +31,7 @@ EOF
 EOF
     ;;
   *)
-    echo "ERROR: Unknown tier '${TIER}'. Valid: max, high, fast" >&2
+    echo "ERROR: Unknown tier '${TIER}'. Valid: max, high, fast (heavy=max, mid=high)" >&2
     exit 1
     ;;
 esac
