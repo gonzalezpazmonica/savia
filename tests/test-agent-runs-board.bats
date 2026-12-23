@@ -209,6 +209,79 @@ assert d['runs'][0]['derived_status']=='merged', d['runs'][0]
   [ ! -e "$SAVIA_RUNS_LEDGER.lockdir" ]
 }
 
+@test "mkdir fallback: a lock reacquired while being judged orphan is not stolen" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" GONE=999999 LIVE=$$
+  mkdir "$LOCK"
+  echo "$GONE" > "$LOCK/pid"
+  # Intercalado fijo: entre leer el PID y comprobarlo, el dueño suelta el cerrojo,
+  # termina, y otro proceso vivo lo toma.
+  kill() {
+    if [[ "$1" == "-0" && "$2" == "$GONE" ]]; then
+      echo "$LIVE" > "$LOCK/pid"
+      return 1
+    fi
+    builtin kill "$@"
+  }
+  export -f kill
+  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" pr "$R" 7 --state open
+  unset -f kill
+  [ "$status" -ne 0 ]
+  [ "$(cat "$LOCK/pid")" = "$LIVE" ]
+}
+
+@test "mkdir fallback: only one process at a time may break an orphan lock" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" CLI R RIVAL="$TMPDIR/rival"
+  mkdir "$LOCK"
+  echo 999999 > "$LOCK/pid"
+  # Intercalado fijo: el primero ya ha decidido romper y, antes de hacerlo, llega un rival.
+  mv() {
+    if [[ "$1" == "$LOCK" ]]; then
+      unset -f mv
+      SAVIA_RUNS_LOCK_WAIT=0 bash "$CLI" pr "$R" 8 --state open >/dev/null 2>&1
+      echo "$?" > "$RIVAL"
+    fi
+    command mv "$@"
+  }
+  export -f mv
+  SAVIA_RUNS_LOCK_WAIT=3 run bash "$CLI" pr "$R" 7 --state open
+  unset -f mv
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RIVAL")" -ne 0 ]
+  [ ! -e "$LOCK" ]
+}
+
+@test "mkdir fallback: a breaker killed mid-break does not leave the ledger locked" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  mkdir "$SAVIA_RUNS_LEDGER.lockdir"
+  echo 999999 > "$SAVIA_RUNS_LEDGER.lockdir/pid"
+  echo 999998 > "$SAVIA_RUNS_LEDGER.lockdir/break.1"
+  SAVIA_RUNS_LOCK_WAIT=3 run bash "$CLI" state "$R" active
+  [ "$status" -eq 0 ]
+  [ ! -e "$SAVIA_RUNS_LEDGER.lockdir" ]
+}
+
+@test "mkdir fallback: a non-exclusive mkdir does not give a second process the lock" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir"
+  mkdir "$LOCK"
+  echo "$$" > "$LOCK/pid"
+  # uutils mkdir puede dar éxito a dos a la vez: se fija ese resultado para el cerrojo.
+  mkdir() {
+    if [[ "$1" == "$LOCK" ]]; then command mkdir -p "$@"; else command mkdir "$@"; fi
+  }
+  export -f mkdir
+  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" pr "$R" 7 --state open
+  unset -f mkdir
+  [ "$status" -ne 0 ]
+  [ "$(cat "$LOCK/pid")" = "$$" ]
+}
+
 @test "mkdir fallback: an orphan lock whose owner PID is dead is broken" {
   export SAVIA_RUNS_LOCK_IMPL=mkdir
   R=$(start_run)
