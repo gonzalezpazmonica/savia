@@ -136,6 +136,15 @@ JSON
   create_task --origin owner
   bash "$CLI" approve "$TASK_ID" >/dev/null
   : > "$HOME/.savia/automations/seal.key"
+  PYTHONPATH="$REPO_ROOT/scripts" python3 - <<'PY'
+import os
+from automations import seal
+from automations.store import TaskStore
+store = TaskStore(os.environ["SAVIA_AUTOMATIONS_DIR"])
+task = store.all()[0]
+task.approved_hmac = seal._mac(b"", task)  # sello falsificado con la clave vacia
+store.save(task)
+PY
   run bash "$CLI" run "$TASK_ID"
   [ "$status" -eq 1 ]
   [[ "$output" == *"error: huella"* ]]
