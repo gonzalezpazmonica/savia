@@ -209,3 +209,11 @@ create_once() { # crea una puntual vencida y aprobada; deja el id en TASK_ID
   run bash "$CLI" run-due
   [[ "$output" == *"no due tasks"* ]]
 }
+
+@test "approve: opcion mal escrita (invalid) sale con 2 y no sella" {
+  create_task --origin owner
+  run bash "$CLI" approve "$TASK_ID" --valid-untl 2020-01-01
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--valid-untl"* ]]
+  [ ! -e "$HOME/.savia/automations/seal.key" ]
+}
