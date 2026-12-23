@@ -211,6 +211,25 @@ body" '{tool_input:{file_path:$p,content:$c}}'
   done
 }
 
+# ── Symlinks: the lexical path and the resolved one both decide the scope ────
+
+@test "symlinked note pointing into a vault is gated by its target" {
+  mkdir -p "$BATS_TEST_TMPDIR/projects/foo/vault"
+  : > "$BATS_TEST_TMPDIR/projects/foo/vault/x.md"
+  ln -s "$BATS_TEST_TMPDIR/projects/foo/vault/x.md" "$BATS_TEST_TMPDIR/alias.txt"
+  run bash "$HOOK" <<< "$(vault_payload "$BATS_TEST_TMPDIR/alias.txt" N1 foo)"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"not allowed inside a project vault"* ]]
+}
+
+@test "vault directory symlinked outside projects stays gated" {
+  mkdir -p "$BATS_TEST_TMPDIR/projects/foo" "$BATS_TEST_TMPDIR/elsewhere"
+  ln -s "$BATS_TEST_TMPDIR/elsewhere" "$BATS_TEST_TMPDIR/projects/foo/vault"
+  run bash "$HOOK" <<< "$(vault_payload "$BATS_TEST_TMPDIR/projects/foo/vault/x.md" N1 foo)"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"not allowed inside a project vault"* ]]
+}
+
 @test "projects/{slug}/vault accepts N4 and blocks another project's note" {
   run bash "$HOOK" <<< "$(vault_payload projects/foo/vault/x.md N4 foo)"
   [ "$status" -eq 0 ]
