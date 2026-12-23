@@ -147,3 +147,9 @@ OK_A() { v revision reviewer-a $S1 superada; }
   run aviso
   [ "$output" = "$BASE. Falla \`ref-1\` (ci_propio de ci-bot), que no es independiente: no se verifica" ]
 }
+
+@test "N1: verificado con la comprobación propia en rojo lo dice" {
+  rec $S1 "[$(OK_A),$(v revision worker-1 $S1 fallida)]"
+  run aviso
+  [ "$output" = "Trabajo X: verificado por reviewer-a sobre \`aaaaaaa\`. La comprobación propia del ejecutor falla" ]
+}
