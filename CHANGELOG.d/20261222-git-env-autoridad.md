@@ -27,5 +27,6 @@ Revisión de la misma clase en otros guiones y hooks con autoridad (los de la ta
 | `.githooks/pre-commit` | índice y rama del commit en curso | lee el repositorio en el que git está commiteando (lectura del código) | sin cambios |
 | `.claude/hooks`: `block-branch-switch-dirty`, `block-commit-to-main`, `block-credential-leak`, `block-gitignored-references`, `block-infra-destructive`, `block-pat-file-write`, `block-sensitive-tracking`, `validate-bash-global`, `data-sovereignty-gate`, `memory-verified-gate` | decisión de bloqueo | los toca la PR #1838 | sin cambios, sin probar aquí |
 | `.claude/hooks/block-force-push.sh` | no llama a git (lectura del código) | no aplica | sin cambios |
-| `.claude/hooks`: `scope-guard`, `pre-commit-review`, `savia-budget-guard` | solo avisan, no bloquean (lectura del código) | no aplica | sin cambios |
+| `.claude/hooks/scope-guard.sh` (hook Stop; en modo court rechaza con salida 1) | raíz donde busca `.review.crc` | reproducido fuera de la rama | pendiente, sin parche |
+| `.claude/hooks`: `pre-commit-review`, `savia-budget-guard` | solo avisan, no bloquean (lectura del código) | no aplica | sin cambios |
 | `lib/mcp_effect_guard.py` | guard del `main` remoto | usa entorno propio (lectura del código) | sin cambios |
