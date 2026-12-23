@@ -139,8 +139,58 @@ verify_with_foreign_git_dir() { verify_with GIT_DIR="$OTHER/.git"; }
   [[ "$output" == *"ref ilegible"* ]]
 }
 
-@test "confidentiality-sign: el guion mantiene set -uo pipefail" {
+@test "confidentiality-sign: el guion mantiene set -uo pipefail y descarta también GIT_COMMON_DIR" {
   head -n 3 "$ROOT/$SCRIPT" | grep -q '^set -uo pipefail$'
+  # GIT_COMMON_DIR solo, sin GIT_DIR, también cambia de qué repo salen refs y objetos.
+  verify_setup
+  sign_of "$OTHER"
+  verify_with GIT_COMMON_DIR="$OTHER/.git"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Diff hash mismatch"* ]]
+}
+
+# ── confidentiality-sign.sh: el repositorio es el del guion, no el del directorio actual ──
+# from_other — repo «real» (con el guion) y «otro» con remoto distinto; directorio actual en «otro»
+# y ninguna GIT_* definida. gh simulado: como el real, `repo view` sale del remoto del directorio
+# actual; `api` anota la ruta pedida y no devuelve ejecuciones.
+from_other() {
+  verify_setup
+  git -C "$OTHER" remote set-url origin https://github.com/test-org/repo-b.git
+  real_sha="$(git -C "$REAL" rev-parse HEAD)"
+  cat > "$T/gh" <<EOF
+#!/bin/bash
+case "\$1" in
+  repo) url="\$(git remote get-url origin)"; url="\${url#https://github.com/}"; echo "\${url%.git}" ;;
+  api) echo "\$2" >> "$T/api.log"; echo '{"workflow_runs":[]}' ;;
+esac
+EOF
+  chmod +x "$T/gh"
+  for _v in $(compgen -e GIT_); do unset "$_v"; done
+  cd "$OTHER"
+}
+
+@test "confidentiality-sign verify-main: desde otro repo busca el commit del repo del guion" {
+  from_other
+  run env SAVIA_GH="$T/gh" SAVIA_GH_REPO=test-org/repo-a bash "$REAL/$SCRIPT" verify-main main
+  [ "$status" -eq 1 ]
+  grep -q "head_sha=$real_sha&" "$T/api.log"
+}
+
+@test "confidentiality-sign verify-main: desde otro repo pregunta por el repositorio del guion" {
+  from_other
+  run env -u SAVIA_GH_REPO SAVIA_GH="$T/gh" bash "$REAL/$SCRIPT" verify-main "$real_sha"
+  [ "$status" -eq 1 ]
+  grep -q "^repos/test-org/repo-a/actions/runs" "$T/api.log"
+}
+
+@test "confidentiality-sign verify-main: CDPATH heredado no cambia el repositorio" {
+  from_other
+  # Ruta relativa al guion desde «otro»: con CDPATH, `cd` iría a la trampa y la raíz quedaría vacía.
+  ln -s "$REAL" "$OTHER/r"
+  mkdir -p "$T/trampa/r/scripts"
+  run env CDPATH="$T/trampa" SAVIA_GH="$T/gh" SAVIA_GH_REPO=test-org/repo-a bash "r/$SCRIPT" verify-main main
+  [ "$status" -eq 1 ]
+  grep -q "head_sha=$real_sha&" "$T/api.log"
 }
 
 # ── Huecos conocidos, pendientes y sin parche ──
