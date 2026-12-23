@@ -180,6 +180,55 @@ todas() {
   [ "$status" -eq 2 ]
 }
 
+# ── Revisión r1, P2-2: sin `timeout` en el PATH (macOS sin coreutils) ──────────
+# PATH con lo que usan los hooks y sin `timeout`.
+sin_timeout() {
+  local b="$BATS_TEST_TMPDIR/sin-timeout" t
+  mkdir -p "$b"
+  for t in bash sh cat python3 grep sed awk tr head tail sort dirname basename mkdir date git jq env wc cut; do
+    ln -sf "$(command -v "$t")" "$b/$t"
+  done
+  printf '%s' "$b"
+}
+
+@test "sin timeout: solo lectura y juez de atajos siguen leyendo y bloquean" {
+  local b; b=$(sin_timeout)
+  printf '{"tool_name":"Write","tool_input":{"file_path":"%s/scripts/n.sh","content":"limpio"}}' "$WS" > "$BATS_TEST_TMPDIR/in.json"
+  SAVIA_PERMISSION_MODE=read-only PATH="$b" run hook permission-mode-gate.sh
+  echo "$status $output"
+  [ "$status" -eq 2 ]
+  echo 'git push --no-''verify' | escritura "$WS/scripts/nuevo.sh"
+  PATH="$b" run hook responsibility-judge.sh
+  echo "$status $output"
+  [ "$status" -eq 2 ]
+}
+
+@test "control: sin timeout, lo limpio sigue pasando" {
+  local b; b=$(sin_timeout)
+  printf 'git status' | ro
+  SAVIA_PERMISSION_MODE=read-only PATH="$b" run hook permission-mode-gate.sh
+  echo "$status $output"
+  [ "$status" -eq 0 ]
+  echo limpio | escritura "$WS/scripts/nuevo.sh"
+  PATH="$b" run hook responsibility-judge.sh
+  echo "$status $output"
+  [ "$status" -eq 0 ]
+}
+
+@test "una lectura de la entrada que falla bloquea" {
+  local b="$BATS_TEST_TMPDIR/cat-roto" h
+  mkdir -p "$b"
+  printf '#!/bin/sh\nexit 1\n' > "$b/cat"
+  chmod +x "$b/cat"
+  echo limpio | escritura "$WS/scripts/nuevo.sh"
+  for h in permission-mode-gate responsibility-judge; do
+    SAVIA_PERMISSION_MODE=read-only PATH="$b:$PATH" run hook "$h.sh"
+    echo "$h $status $output"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"no llegó entera"* ]]
+  done
+}
+
 # ── Revisión r1, P2-1: un content que no es texto no se deja sin medir ─────────
 contenido_json() { jq -nc --arg p "$WS/scripts/nuevo.sh" --argjson c "$1" '{tool_name:"Write",tool_input:{file_path:$p,content:$c}}' > "$BATS_TEST_TMPDIR/in.json"; }
 
