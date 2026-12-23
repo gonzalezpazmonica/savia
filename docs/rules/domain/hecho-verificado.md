@@ -50,7 +50,23 @@ Un trabajo `declarado` se puede usar; lo que no se puede es llamarlo terminado.
 | Refutado | Trabajo X: refutado. El trabajador dijo OK; falla `<ref>` |
 | Falta quién | Trabajo X: declarado. No se puede comprobar: el justificante no dice quién lo hizo |
 
-Un `ejecutor` ausente o en blanco es `declarado` (salida 2; 0 en un recibo anterior a S2). El aviso de `verificado` hereda el límite de confianza de S2.
+`<ref>` amplía el texto de la escena 3; si está en blanco se usa la clase. Con varias propuestas, la frase se repite por cada una.
+
+## Avisos sin confirmar (pendientes del visto bueno de la operadora)
+
+Se emiten igual, pero no figuran en las escenas de la spec.
+
+| Caso | Aviso |
+|---|---|
+| Ilegible | Trabajo X: declarado. No se puede comprobar: el justificante no se puede leer |
+| Incompleto | Trabajo X: declarado. No se puede comprobar: el justificante está incompleto o no es válido |
+| Sin validador | Trabajo X: declarado. No se puede comprobar: falta la herramienta que valida el justificante |
+| Sin esquema | Trabajo X: declarado. No se puede comprobar: el esquema del justificante no se puede leer |
+| Comprobación propia en rojo, sale de D1 (se añade, también a `verificado`) | La comprobación propia del ejecutor falla |
+| Falla no independiente (se añade; si una independiente ya aprobó, no se dice «Falta una revisora distinta o tus pruebas») | Falla `<ref>` (`<clase>` de `<verificador>`), que no es independiente: no se verifica |
+| La propuesta está en rojo (se añade) | Esa comprobación está en rojo |
+
+Un `ejecutor` ausente, en blanco o sin caracteres imprimibles es `declarado` (salida 2; 0 en un recibo anterior a S2). Un verificador o aprobador así no verifica ni aprueba. El aviso de `verificado` hereda el límite de confianza de S2.
 
 ## Uso
 

@@ -145,7 +145,8 @@ def aprobada(r, ejec, orch):
     return isinstance(ap, str) and linea(ap) != "" and ap != ejec and ap not in orch and isinstance(h, str) and h != "" and ah == h
 
 
-# Textos confirmados por la operadora (SE-530, escenas 1 a 5): no se reescriben.
+# Los textos de las escenas 1 a 5 (SE-530) están confirmados y no se reescriben. Los añadidos sin confirmar
+# figuran aparte en docs/rules/domain/hecho-verificado.md.
 SIN_QUIEN = "el justificante no dice quién lo hizo"
 
 
