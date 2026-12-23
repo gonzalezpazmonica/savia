@@ -352,11 +352,14 @@ def mask(text):
             return False
         et = str(h.get("text", "")).strip().lower()
         return bool(et) and et in subs
-    residual = [h["type"] for h in scan(text).get("entities", [])
+    rescan = scan(text)
+    residual = [h["type"] for h in rescan.get("entities", [])
                 if h.get("action") == "BLOCK" and not _is_substitute(h)]
     if EMAIL_RE.search(text): residual.append("EMAIL")
-    safe = ner is not None and not residual
-    return {"masked":text,"changed":text!=o,"safe":safe,"verified":ner is not None,
+    # Un NER fallido, cortado o sin un modelo no ha verificado nada.
+    verified = ner is not None and rescan.get("ner_complete") is not False
+    safe = verified and not residual
+    return {"masked":text,"changed":text!=o,"safe":safe,"verified":verified,
             "residual":sorted(set(residual)),"latency_ms":int((time.time()-t0)*1000)}
 
 def unmask(text):
