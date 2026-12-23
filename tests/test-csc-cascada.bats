@@ -11,9 +11,9 @@ setup() {
   prerreg 3
 }
 
-prerreg() { # n_min [fecha]
-  printf '{"fecha": "%s", "n_min": %s, "remuestreos": 200, "semilla": 557, "margen_no_inferioridad": 0.1, "tipos": [["auditoria", "^aud"], ["otro", "."]]}\n' \
-    "${2:-2026-01-01T00:00:00+01:00}" "$1" > "$PRE"
+prerreg() { # n_min [fecha] [remuestreos] [semilla]
+  printf '{"fecha": "%s", "n_min": %s, "remuestreos": %s, "semilla": %s, "margen_no_inferioridad": 0.1, "tipos": [["auditoria", "^aud"], ["otro", "."]]}\n' \
+    "${2:-2026-01-01T00:00:00+01:00}" "$1" "${3:-200}" "${4:-557}" > "$PRE"
 }
 
 traza() { # cadena fase mmss coste modelo
@@ -43,6 +43,15 @@ escalada() { # cadena mm [modelo_fix] [coste_fix]
   traza "$1" fix1 "${2}30" "${4:-3.0}" "${3:-pesado}"
   traza "$1" rev2 "${2}40" 0.5 pesado
   ev "$1" "${2}50" APPROVE ronda 2
+}
+
+# HOLD y tope de rondas sin ningún trabajo posterior
+topada() { # cadena mm
+  ev "$1" "${2}00" INICIO rama=x
+  traza "$1" maker "${2}00" 1.0 barato
+  traza "$1" rev1 "${2}10" 0.5 pesado
+  ev "$1" "${2}20" HOLD ronda 1
+  ev "$1" "${2}30" TOPE_RONDAS x
 }
 
 run_cas() { run env TZ=CET-1 python3 "$SCRIPT" --trazas "$T" --cadenas "$C" --prerregistro "$PRE" "$@"; }
@@ -164,4 +173,67 @@ celda() { echo "$output" | pj "[c for c in d['celdas'] if c['tipo']=='$1'][0]$2"
   [ "$(git status --porcelain | wc -l)" = "$before" ]
   run grep -En "/home/|/Users/|open\(.*['\"][wa]|write_text|subprocess|os\.system" "$SCRIPT"
   [ "$status" -eq 1 ]
+}
+
+@test "SE-557 AC-6: un HOLD sin trabajo posterior no es un escalado gratis: b desconocido" {
+  primera aud-a 01; primera aud-b 02; topada aud-c 03
+  run_cas --formato json
+  [ "$status" -eq 0 ]
+  [ "$(celda auditoria "['b_usd']")" = "None" ]
+  [ "$(celda auditoria "['coste_cascada_usd']")" = "None" ]
+  [ "$(celda auditoria "['con_hold']")" = "1" ]
+  [ "$(celda auditoria "['escaladas']")" = "0" ]
+  [ "$(celda auditoria "['hold_sin_trabajo']")" = "1" ]
+  [[ "$(celda auditoria "['motivo']")" == *"b desconocido"* ]]
+}
+
+@test "SE-557 AC-6: la media de b solo usa escalados con trabajo y los demás se cuentan" {
+  primera aud-a 01; escalada aud-b 02; topada aud-c 03
+  run_cas --formato json
+  [ "$(celda auditoria "['b_usd']")" = "3.5" ]
+  [ "$(celda auditoria "['con_hold']")" = "2" ]
+  [ "$(celda auditoria "['escaladas']")" = "1" ]
+  [ "$(celda auditoria "['hold_sin_trabajo']")" = "1" ]
+  run_cas
+  [[ "$output" == *"escaladas 1"*"HOLD sin trabajo posterior 1"* ]]
+}
+
+@test "SE-557: el trabajo tras un APPROVE inicial se cuenta aparte y no entra en a ni en b" {
+  primera aud-a 01; escalada aud-b 02; primera aud-c 03
+  traza aud-c fix1 0330 3.0 pesado
+  traza aud-c rev2 0340 0.5 pesado
+  run_cas --formato json
+  [ "$(celda auditoria "['a_usd']")" = "1.5" ]
+  [ "$(celda auditoria "['b_usd']")" = "3.5" ]
+  [ "$(celda auditoria "['tras_approve_cadenas']")" = "1" ]
+  [ "$(celda auditoria "['tras_approve_usd']")" = "3.5" ]
+  run_cas
+  [[ "$output" == *"tras APPROVE inicial: 1 cadenas, 3.50 USD"* ]]
+}
+
+@test "SE-557: el trabajo tras un APPROVE inicial no es un escalado de modelo" {
+  primera aud-a 01; escalada aud-b 02 barato; primera aud-c 03
+  traza aud-c fix1 0330 3.0 pesado
+  run_cas --formato json
+  [ "$(celda auditoria "['modelos_escalado']")" = "['barato']" ]
+  [ "$(celda auditoria "['decision']")" = "inconcluyente" ]
+  [[ "$(celda auditoria "['motivo']")" == *"modelo distinto"* ]]
+}
+
+@test "SE-557: la salida dice cuántos escalados cambiaron de modelo" {
+  primera aud-a 01; escalada aud-b 02 barato; escalada aud-c 03 pesado
+  run_cas --formato json
+  [ "$(celda auditoria "['escaladas']")" = "2" ]
+  [ "$(celda auditoria "['escalados_otro_modelo']")" = "1" ]
+  run_cas
+  [[ "$output" == *"escaladas 2 (con otro modelo 1)"* ]]
+}
+
+@test "SE-557: si ningún remuestreo contiene un escalado es inconcluyente, sin traza de Python" {
+  prerreg 3 2026-01-01T00:00:00+01:00 1 3
+  primera aud-a 01; primera aud-b 02; primera aud-c 03; primera aud-d 04; escalada aud-z 05
+  run_cas --formato json
+  [ "$status" -eq 0 ]
+  [ "$(celda auditoria "['decision']")" = "inconcluyente" ]
+  [[ "$(celda auditoria "['motivo']")" == *"remuestreo"* ]]
 }
