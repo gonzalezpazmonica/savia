@@ -17,8 +17,9 @@
 #   {schema, hash, label, confidence, deterministic_matches[],
 #    llm_verdict, llm_confidence, cache_hit, model, seed, prompt_version}
 #
-# Exit codes: 0 ok, 1 Ollama indisponible (UNAVAILABLE), 2 usage, 3 veredicto no codificable (sin salida),
-# 4 el texto entero no cabe en SOVEREIGNTY_DEADLINE (sin salida).
+# Exit codes: 0 ok (label ambiguous = dudoso), 1 sin texto, 2 usage, 3 sin veredicto (no se pudo leer
+# entero o codificar; sin salida), 4 no terminó a tiempo: SOVEREIGNTY_DEADLINE o el máximo de una
+# llamada al modelo (sin salida).
 set -uo pipefail
 
 CONTEXT_PATH=""
@@ -234,7 +235,7 @@ fi
 export SAVIA_CLASSIFY_PROMPT_FILE="$PROMPT_FILE"
 export OLLAMA_CLASSIFY_MODEL="$MODEL"
 out_of_time() {
-  echo "ERROR: el texto no cabe entero en el plazo de ${DEADLINE}s (tramo $((CHUNK_I + 1)) de ${#SEGMENTS[@]}); sin veredicto" >&2
+  echo "ERROR: el texto no se leyó entero a tiempo (llamada de ${CURL_MAX:-0}s, plazo total ${DEADLINE}s; tramo $((CHUNK_I + 1)) de ${#SEGMENTS[@]}); sin veredicto" >&2
   exit 4
 }
 # Tramos «inicio fin» (en caracteres) que quedan por leer; los que no caben en el modelo se añaden partidos.
@@ -278,11 +279,13 @@ payload = {'model': os.environ.get('OLLAMA_CLASSIFY_MODEL','qwen2.5:3b'),
 print(json.dumps(payload, ensure_ascii=False))
 " "$NUM_PREDICT" "$NUM_CTX" 2>/dev/null)
 
-RESPONSE=$(curl -s --max-time "$CURL_MAX" "$OLLAMA_URL/api/generate" -d "$PAYLOAD" 2>/dev/null)
-if [[ $? -ne 0 ]] || [[ -z "$RESPONSE" ]]; then
-  (( DEADLINE > 0 && SECONDS >= DEADLINE )) && out_of_time
-  emit_json ambiguous 0.5 unavailable 0 "$CACHE_HIT"
-  exit 1
+# Un tramo sin respuesta es «no terminé», no «dudoso»: sin veredicto, y los controles bloquean.
+CURL_RC=0
+RESPONSE=$(curl -s --max-time "$CURL_MAX" "$OLLAMA_URL/api/generate" -d "$PAYLOAD" 2>/dev/null) || CURL_RC=$?
+(( CURL_RC == 28 )) && out_of_time   # 28: agotó --max-time
+if (( CURL_RC != 0 )) || [[ -z "$RESPONSE" ]]; then
+  echo "ERROR: el modelo local no respondió a un tramo (curl ${CURL_RC}); sin veredicto" >&2
+  exit 3
 fi
 
 # ── ¿Leyó el tramo entero? Al truncar, Ollama devuelve num_ctx tokens leídos ─

@@ -23,7 +23,13 @@ if "/api/tags" in url:
 if "/api/generate" not in url:
     sys.exit(7)
 prompt = json.loads(a[a.index("-d") + 1])["prompt"]
-time.sleep(float(os.environ.get("FAKE_DELAY", "0")))
+# Como curl: si el modelo tarda más que --max-time, corta a ese plazo y sale con 28.
+delay, limit_s = float(os.environ.get("FAKE_DELAY", "0")), float(a[a.index("--max-time") + 1])
+time.sleep(min(delay, limit_s))
+if delay > limit_s:
+    sys.exit(28)
+if os.environ.get("FAKE_FAIL"):
+    sys.exit(int(os.environ["FAKE_FAIL"]))
 # FAKE_CTX_CHARS: como Ollama al truncar, solo lee ese tramo y devuelve num_ctx tokens leídos.
 limit = int(os.environ.get("FAKE_CTX_CHARS", "0"))
 data = prompt[len(open(os.environ["SAVIA_CLASSIFY_PROMPT_FILE"]).read()) + 1:-len("\n[END DATA]")]
@@ -40,7 +46,7 @@ PY
   export PATH="$BIN:$PATH" HOME="$BATS_TEST_TMPDIR/home" CLAUDE_PROJECT_DIR="$WS" SAVIA_WORKSPACE_DIR="$WS"
   export SAVIA_TRUSTED_BIN_DIRS="$BIN:/usr/bin:/bin" SAVIA_SHIELD_PORT=1 SAVIA_SHIELD_ENABLED=true
   export SAVIA_MVD=on SAVIA_MVD_MODE=block SAVIA_MVD_LOG="$BATS_TEST_TMPDIR/mvd.jsonl"
-  unset FAKE_DELAY FAKE_CTX_CHARS SOVEREIGNTY_DEADLINE
+  unset FAKE_DELAY FAKE_FAIL FAKE_CTX_CHARS OLLAMA_TIMEOUT SOVEREIGNTY_DEADLINE
   cd "$WS"
 }
 
@@ -95,6 +101,20 @@ classify() { bash "$WS/scripts/sovereignty-classify.sh" --no-cache; }
   export FAKE_DELAY=2 SOVEREIGNTY_DEADLINE=3
   run --separate-stderr classify <<<"$(text 100000 fin nada)"
   [ "$status" -eq 4 ]
+  [ -z "$output" ]
+}
+
+@test "clasificador: un tramo que agota el tiempo del modelo no es un tramo dudoso: sale con 4 y sin veredicto" {
+  export FAKE_DELAY=3 OLLAMA_TIMEOUT=1
+  run --separate-stderr classify <<<"$(text 45000 fin nada)"
+  [ "$status" -eq 4 ] || { echo "$status $output"; false; }
+  [ -z "$output" ]
+}
+
+@test "clasificador: una llamada al modelo que falla no deja veredicto" {
+  export FAKE_FAIL=7
+  run --separate-stderr classify <<<"$(text 45000 fin nada)"
+  [ "$status" -eq 3 ] || { echo "$status $output"; false; }
   [ -z "$output" ]
 }
 

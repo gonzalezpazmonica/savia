@@ -32,7 +32,10 @@ url = " ".join(a)
 if "/api/tags" in url:
     print("{}"); sys.exit(0)
 prompt = json.loads(a[a.index("-d") + 1])["prompt"]
-time.sleep(float(os.environ.get("FAKE_DELAY", "0")))
+delay, limit_s = float(os.environ.get("FAKE_DELAY", "0")), float(a[a.index("--max-time") + 1])
+time.sleep(min(delay, limit_s))
+if delay > limit_s:
+    sys.exit(28)
 hit = "MARCA privada" in prompt
 print(json.dumps({"response": json.dumps({"label": "confidential" if hit else "public", "confidence": 0.9, "evidence": "MARCA privada" if hit else ""})}))
 `);
@@ -71,4 +74,10 @@ test("texto largo sin datos pasa", async () => {
 test("lo que no cabe en el plazo se bloquea y lo dice", async () => {
   process.env.FAKE_DELAY = "4";
   await expect(write(text(200000, "fin", "nada"))).rejects.toThrow("no se pudo clasificar en el tiempo");
+}, 60000);
+
+// Una sola llamada agota su máximo (15 s), menor que el plazo total: no es un veredicto «dudoso».
+test("un tramo que agota el tiempo del modelo bloquea", async () => {
+  process.env.FAKE_DELAY = "30";
+  await expect(write(text(45000, "fin", "nada"))).rejects.toThrow("no se pudo clasificar en el tiempo");
 }, 60000);
