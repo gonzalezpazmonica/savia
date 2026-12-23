@@ -41,7 +41,8 @@ setup() { TMP="$BATS_TEST_TMPDIR/fx"; mkdir -p "$TMP/docs/rules/domain"; }
   [ -z "$output" ]
 }
 
-@test "SE-501: ninguna regla manda firmar la PR" {
+# El control caza órdenes (sign, resign, git add de la firma), no prosa que describa la firma.
+@test "SE-501: ninguna regla manda ejecutar sign/resign ni versionar la firma" {
   run offenders "$ROOT"
   [ -z "$output" ] || { echo "$output"; false; }
 }
@@ -114,6 +115,12 @@ step_of() {
   title="$(sed -n 's/^# //p' "$ROOT/docs/rules/domain/pr-signing-protocol.md" | head -1)"
   [ -n "$title" ]
   grep -F '[`pr-signing-protocol.md`]' "$ROOT/docs/rules/domain/INDEX.md" | grep -qF "| $title |"
+}
+
+@test "SE-501: comentarios y mensajes de push-pr no dicen que firme la PR" {
+  run grep -nE 'sign \+|→ Sign|re-sign|firma \+|CHANGELOG, firma|publicada y firmada|publicada, firmada|no firma|nunca firma|firmar o empujar' "$ROOT/scripts/push-pr.sh"
+  echo "$output"
+  [ "$status" -eq 1 ]
 }
 
 @test "SE-501: el cuerpo de PR de push-pr no afirma que se haya firmado" {
