@@ -1,6 +1,7 @@
 ### Fixed
 
 - `scripts/usage-report.py` comparaba rutas del registry con nombres de skill y daba todas por no usadas.
+- El informe falla con error si no hay registry o no trae skills (antes daba 0) y lee las anotaciones de `skill-feedback-log.sh`.
 
 ### Added
 
