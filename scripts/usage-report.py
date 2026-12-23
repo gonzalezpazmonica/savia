@@ -2,7 +2,8 @@
 """usage-report.py — SE-380 §17: telemetría de uso LOCAL (metadata-only).
 
 Agrega fuentes locales existentes sin contenido de conversación:
-  - data/skill-invocations.jsonl (SPEC-SE-030: {ts, skill, command, session_id})
+  - data/skill-invocations.jsonl (SPEC-SE-030: {ts, skill, command, session_id};
+    también «timestamp», el campo de skill-feedback-log.sh)
   - output/router-decisions.jsonl (si existe)
 Salida: output/usage-report.md. Sin red, sin N3+.
 
@@ -149,7 +150,8 @@ def main() -> int:
     per_skill, last_used, undated, days = Counter(), {}, set(), set()
     for r in inv:
         sk = str(r.get("skill") or "unknown")
-        day = day_of(r.get("ts", ""))
+        # skill-usage-tracker.py escribe «ts»; skill-feedback-log.sh, «timestamp».
+        day = day_of(r.get("ts") or r.get("timestamp") or "")
         if day is None:
             bad += 1
             undated.add(sk)
