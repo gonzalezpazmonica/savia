@@ -298,5 +298,17 @@ class Outcome(Base):
                 self.assertEqual(self.outcomes([ev]), expected)
 
 
+class SpecEvidence(unittest.TestCase):
+    """H3 pide dos cosas (holdout y rutas protegidas): la fila de AC4 dice qué pasó con ambas."""
+
+    def test_ac4_row_states_holdout_scope(self):
+        spec = os.path.join(ROOT, "docs", "specs", "SE-470-eval-artifact-integrity.spec.md")
+        with open(spec, encoding="utf-8") as fh:
+            section = fh.read().split("## Evidencia por criterio", 1)[1]
+        rows = [line for line in section.splitlines() if line.startswith("| AC4 ")]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("holdout", rows[0])
+
+
 if __name__ == "__main__":
     unittest.main()
