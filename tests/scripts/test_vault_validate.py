@@ -224,6 +224,19 @@ def test_slug_inference():
     assert vv.infer_slug_from_path("projects\\beacon_main\\beacon-bob\\vault\\x.md") == "beacon"
 
 
+@pytest.mark.parametrize("path, slug", [
+    ("projects/foo/vault/x.md", "foo"),
+    ("projects/foo/sub/vault/x.md", "foo"),
+    ("projects/Foo/vault/x.md", "Foo"),
+    ("projects/Foo_main/foo-u/vault/x.md", "Foo"),
+    ("/srv/projects/ws/projects/foo/vault/x.md", "foo"),
+    ("projects\\foo\\vault\\x.md", "foo"),
+    ("projects/foo/README.md", None),
+])
+def test_slug_inference_vault_layouts(path, slug):
+    assert vv.infer_slug_from_path(path) == slug
+
+
 def test_inline_list_with_quoted_comma():
     text = '---\nconfidentiality: N1\nproject: aurora\nentity_type: moc\ntitle: x\ncreated: 2026-05-07\nupdated: 2026-05-07\ntags: [a, "b, c", d]\n---\n'
     fm = vv.parse_frontmatter(text)

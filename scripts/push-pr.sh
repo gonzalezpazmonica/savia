@@ -82,11 +82,13 @@ echo -e "\n=== Step 5: Push ==="; export SAVIA_PUSH_PR=1
 # El reintento forzado solo procede cuando el remoto rechaza por historia divergente
 # (rama rebasada). Ante cualquier otro fallo (red, permisos, hook, rama protegida)
 # no se fuerza: se informa y se sale. Antes se forzaba ante cualquier fallo (ruta A02).
+# Solo cuenta la línea «! [rejected] … (motivo)» que escribe el propio git: las
+# líneas «remote:» las redacta el servidor y no deciden un forzado (review-1662 P2-2).
 _push_branch() {
   local out
   if out=$(git push origin "$1" 2>&1); then printf '%s\n' "$out" | tail -3; return 0; fi
   printf '%s\n' "$out" | tail -3
-  if grep -qE 'non-fast-forward|\(fetch first\)' <<<"$out"; then
+  if grep -qE '^[[:space:]]*! \[rejected\][[:space:]].*\((non-fast-forward|fetch first)\)[[:space:]]*$' <<<"$out"; then
     echo "  Retrying (historia divergente)..."
     git push --force-with-lease origin "$1" 2>&1 | tail -3
     return "${PIPESTATUS[0]}"

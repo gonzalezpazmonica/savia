@@ -166,7 +166,7 @@ assert d['runs'][0]['derived_status']=='merged', d['runs'][0]
 " "$output" "$R"
   run bash "$CLI" status
   [ "$status" -eq 0 ]
-  [[ "$output" == *"READY TO MERGE (0)"* ]]
+  [[ "$output" == *"REVIEW APPROVED (0)"* ]]
   [[ "$output" == *"DONE (1)"* ]]
   run bash "$CLI" show "$R"
   [ "$status" -eq 0 ]
@@ -207,6 +207,246 @@ assert d['runs'][0]['derived_status']=='merged', d['runs'][0]
   wait
   [ "$(python3 -c "import json,sys; print(sum(1 for l in open(sys.argv[1]) if json.loads(l)['pr']))" "$SAVIA_RUNS_LEDGER")" -eq 8 ]
   [ ! -e "$SAVIA_RUNS_LEDGER.lockdir" ]
+}
+
+@test "mkdir fallback: a lock reacquired while being judged orphan is not stolen" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" GONE=999999 LIVE=$$
+  mkdir "$LOCK"
+  echo "$GONE" > "$LOCK/pid"
+  # Intercalado fijo: entre leer el PID y comprobarlo, el dueño suelta el cerrojo,
+  # termina, y otro proceso vivo lo toma.
+  kill() {
+    if [[ "$1" == "-0" && "$2" == "$GONE" ]]; then
+      echo "$LIVE" > "$LOCK/pid"
+      return 1
+    fi
+    builtin kill "$@"
+  }
+  export -f kill
+  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" pr "$R" 7 --state open
+  unset -f kill
+  [ "$status" -ne 0 ]
+  [ "$(cat "$LOCK/pid")" = "$LIVE" ]
+}
+
+@test "mkdir fallback: a lock reacquired while judged under the guard is not stolen" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" GONE=999999 LIVE=$$ SEEN="$TMPDIR/seen"
+  mkdir "$LOCK"
+  echo "$GONE" > "$LOCK/pid"
+  # El cambio de dueño cae en el segundo juicio: quien toma un cerrojo libre no pide el candado.
+  kill() {
+    if [[ "$1" == "-0" && "$2" == "$GONE" ]]; then
+      [[ -e "$SEEN" ]] && echo "$LIVE" > "$LOCK/pid"
+      : > "$SEEN"
+      return 1
+    fi
+    builtin kill "$@"
+  }
+  export -f kill
+  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" pr "$R" 7 --state open
+  unset -f kill
+  [ "$status" -ne 0 ]
+  [ "$(cat "$LOCK/pid")" = "$LIVE" ]
+}
+
+@test "mkdir fallback: a non-exclusive mkdir does not give a second process the lock" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir"
+  mkdir "$LOCK"
+  echo "$$" > "$LOCK/pid"
+  # uutils mkdir puede dar éxito a dos a la vez: se fija ese resultado para el cerrojo.
+  mkdir() {
+    if [[ "$1" == "$LOCK" ]]; then command mkdir -p "$@"; else command mkdir "$@"; fi
+  }
+  export -f mkdir
+  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" pr "$R" 7 --state open
+  unset -f mkdir
+  [ "$status" -ne 0 ]
+  [ "$(cat "$LOCK/pid")" = "$$" ]
+}
+
+@test "mkdir fallback: only one process at a time may break an orphan lock" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" CLI R RIVAL="$TMPDIR/rival"
+  mkdir "$LOCK"
+  echo 999999 > "$LOCK/pid"
+  # Intercalado fijo: el primero ya ha decidido romper y, antes de hacerlo, llega un rival.
+  mv() {
+    if [[ "$1" == "$LOCK" ]]; then
+      unset -f mv
+      SAVIA_RUNS_LOCK_WAIT=0 bash "$CLI" pr "$R" 8 --state open >/dev/null 2>&1
+      echo "$?" > "$RIVAL"
+    fi
+    command mv "$@"
+  }
+  export -f mv
+  SAVIA_RUNS_LOCK_WAIT=3 run bash "$CLI" pr "$R" 7 --state open
+  unset -f mv
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RIVAL")" -ne 0 ]
+  [ ! -e "$LOCK" ]
+}
+
+@test "mkdir fallback: an orphan is judged again once the breaking guard is held" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" LIVE=$$
+  mkdir "$LOCK"
+  echo 999999 > "$LOCK/pid"
+  # Mientras se pide el candado, otro rompe el huérfano y un proceso vivo toma el cerrojo.
+  python3() {
+    [[ "$*" == *fcntl* ]] && echo "$LIVE" > "$LOCK/pid"
+    command python3 "$@"
+  }
+  export -f python3
+  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" pr "$R" 7 --state open
+  unset -f python3
+  [ "$status" -ne 0 ]
+  [ "$(cat "$LOCK/pid")" = "$LIVE" ]
+}
+
+@test "mkdir fallback: the breaking guard is exclusive and dies with its holder" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  L="$SAVIA_RUNS_LEDGER.lockdir"
+  mkdir "$L"
+  echo 999999 > "$L/pid"
+  python3 -c 'import fcntl, sys, time
+f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX)
+open(sys.argv[2], "w").close(); time.sleep(60)' "$L.guard" "$TMPDIR/held" 3>&- &
+  holder=$!
+  for _ in $(seq 1 100); do [ -e "$TMPDIR/held" ] && break; sleep 0.1; done
+  [ -e "$TMPDIR/held" ]
+  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" state "$R" active
+  held_status=$status
+  kill -9 "$holder"
+  wait "$holder" || true
+  [ "$held_status" -ne 0 ]
+  SAVIA_RUNS_LOCK_WAIT=3 run bash "$CLI" state "$R" active
+  [ "$status" -eq 0 ]
+  [ ! -e "$L" ]
+}
+
+@test "mkdir fallback: an ownerless orphan claimed between judgment and rename is not stolen" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" CLI R RIVAL="$TMPDIR/rival"
+  mkdir "$LOCK"
+  touch -d '5 minutes ago' "$LOCK"
+  # Con el huérfano ya juzgado y antes del rename, un rival intenta una adquisición normal
+  # con el mkdir no exclusivo de uutils (el directorio existe y aún no tiene dueño).
+  mv() {
+    if [[ "$1" == "$LOCK" ]]; then
+      unset -f mv
+      mkdir() {
+        if [[ "$1" == "$LOCK" ]]; then command mkdir -p "$@"; else command mkdir "$@"; fi
+      }
+      export -f mkdir
+      SAVIA_RUNS_LOCK_WAIT=0 bash "$CLI" pr "$R" 8 --state open >/dev/null 2>&1
+      echo "$?" > "$RIVAL"
+      unset -f mkdir
+    fi
+    command mv "$@"
+  }
+  export -f mv
+  SAVIA_RUNS_LOCK_WAIT=3 run bash "$CLI" pr "$R" 7 --state open
+  unset -f mv
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RIVAL")" -ne 0 ]
+}
+
+@test "mkdir fallback: a free lock is not taken while the guard is held" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  L="$SAVIA_RUNS_LEDGER.lockdir"
+  python3 -c 'import fcntl, sys, time
+f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX)
+open(sys.argv[2], "w").close(); time.sleep(60)' "$L.guard" "$TMPDIR/held" 3>&- &
+  holder=$!
+  for _ in $(seq 1 100); do [ -e "$TMPDIR/held" ] && break; sleep 0.1; done
+  [ -e "$TMPDIR/held" ]
+  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" state "$R" active
+  kill -9 "$holder"
+  wait "$holder" || true
+  [ "$status" -ne 0 ]
+  [ "$(column_of "$R")" = "idle" ]
+}
+
+@test "mkdir fallback: release leaves a lock that now belongs to another process" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" LIVE=$$
+  # Dentro de la sección crítica el cerrojo cambia de dueño.
+  python3() {
+    [[ "$*" != *fcntl* && -e "$LOCK/pid" ]] && echo "$LIVE" > "$LOCK/pid"
+    command python3 "$@"
+  }
+  export -f python3
+  run bash "$CLI" state "$R" active
+  unset -f python3
+  [ "$status" -eq 0 ]
+  [ "$(cat "$LOCK/pid")" = "$LIVE" ]
+}
+
+@test "mkdir fallback: release does not touch the lockdir while the guard is held" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" HELD="$TMPDIR/held" HPID="$TMPDIR/hpid"
+  # El candado se toma desde fuera ya dentro de la sección crítica.
+  python3() {
+    if [[ "$*" != *fcntl* && -e "$LOCK/pid" && ! -e "$HELD" ]]; then
+      command python3 -c 'import fcntl, sys, time
+f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX)
+open(sys.argv[2], "w").close(); time.sleep(60)' "$LOCK.guard" "$HELD" >/dev/null 2>&1 3>&- &
+      echo "$!" > "$HPID"
+      local i; for i in $(seq 1 100); do [[ -e "$HELD" ]] && break; sleep 0.1; done
+    fi
+    command python3 "$@"
+  }
+  export -f python3
+  run bash "$CLI" state "$R" active
+  unset -f python3
+  kill -9 "$(cat "$HPID")"
+  [ "$status" -eq 0 ]
+  [ -s "$LOCK/pid" ]
+}
+
+@test "mkdir fallback: without fcntl a free lock is still taken and released" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  python3() {
+    [[ "$*" == *fcntl* ]] && return 2
+    command python3 "$@"
+  }
+  export -f python3
+  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" state "$R" active
+  unset -f python3
+  [ "$status" -eq 0 ]
+  [ "$(column_of "$R")" = "working" ]
+  [ ! -e "$SAVIA_RUNS_LEDGER.lockdir" ]
+}
+
+@test "mkdir fallback: without a kernel guard an orphan is left alone, with a hint" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  mkdir "$SAVIA_RUNS_LEDGER.lockdir"
+  echo 999999 > "$SAVIA_RUNS_LEDGER.lockdir/pid"
+  python3() {
+    [[ "$*" == *fcntl* ]] && return 1
+    command python3 "$@"
+  }
+  export -f python3
+  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" state "$R" active
+  unset -f python3
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"$SAVIA_RUNS_LEDGER.lockdir"* ]]
+  [ -d "$SAVIA_RUNS_LEDGER.lockdir" ]
 }
 
 @test "mkdir fallback: an orphan lock whose owner PID is dead is broken" {
@@ -258,4 +498,121 @@ assert d['runs'][0]['derived_status']=='merged', d['runs'][0]
   [ "$status" -ne 0 ]
   run bash "$CLI" finish no-existe
   [ "$status" -ne 0 ]
+}
+
+# 144 combinaciones sintéticas: actividad(2) × estado PR(2) × CI(4) × revisión(3) × mergeable(3).
+matrix_ledger() {
+  mkdir -p "$TMPDIR/data"
+  python3 -c '
+import itertools, json, sys
+with open(sys.argv[1], "w") as f:
+    for act, st, ci, rv, mg in itertools.product(("active","waiting_input"), ("open","draft"),
+            ("unknown","pending","passing","failing"), ("requested","changes_requested","approved"),
+            ("unknown","true","false")):
+        f.write(json.dumps({"schema_version":"1", "run_id":"-".join((act,st,ci,rv,mg)), "mode":"overnight",
+            "agent":"dev", "task":"t", "activity_state":act, "is_terminated":False,
+            "started_at":"2026-01-01T00:00:00Z",
+            "pr":{"number":1, "state":st, "ci":ci, "review":rv, "mergeable":mg, "url":None}}) + "\n")
+' "$SAVIA_RUNS_LEDGER"
+}
+
+# Lee la vista de stdin y comprueba la línea de factores de cada una de las 144.
+CHECK_VIEW='
+import sys
+out = sys.stdin.read()
+assert "READY TO MERGE" not in out.upper()
+lines = {}
+for l in out.splitlines():
+    if " · CI: " in l:
+        lines[l.split()[0]] = l
+assert len(lines) == 144, len(lines)
+CI = {"unknown":"desconocida", "pending":"pendiente", "passing":"superada", "failing":"fallida"}
+MG = {"unknown":"desconocido", "true":"ninguno detectado", "false":"hay conflictos"}
+both = 0
+for rid, l in lines.items():
+    act, st, ci, rv, mg = rid.split("-")
+    f = l.split(" · ")
+    assert "CI: " + CI[ci] in f, l
+    assert "conflictos: " + MG[mg] in f, l
+    assert "vigencia de la revisión: desconocida" in f, l
+    assert "autoridad: desconocida" in f, l
+    assert ("espera humana" in f) == (act == "waiting_input"), l
+    both += act == "waiting_input" and ci == "failing"
+assert both == 18, both
+'
+
+@test "matrix 144: status shows each pending factor and never presents unknown or pending CI as ready" {
+  matrix_ledger
+  run bash "$CLI" status
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"REVIEW APPROVED (6)"* ]]
+  python3 -c "$CHECK_VIEW" <<< "$output"
+}
+
+@test "matrix 144: list table shows the same factors" {
+  matrix_ledger
+  run bash "$CLI" list
+  [ "$status" -eq 0 ]
+  python3 -c "$CHECK_VIEW" <<< "$output"
+}
+
+@test "matrix 144: JSON keeps derived states and columns, and only adds factors" {
+  matrix_ledger
+  run bash "$CLI" status --json
+  [ "$status" -eq 0 ]
+  python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert set(d) == {"as_of", "columns", "runs"}, sorted(d)
+assert len(d["columns"]) == 12 and len(d["runs"]) == 144
+assert len(d["columns"]["approved"]) == 6, d["columns"]["approved"]
+src = {r["run_id"]: r for r in map(json.loads, open(sys.argv[1]))}
+for r in d["runs"]:
+    old = dict(r); f = old.pop("factors"); old.pop("derived_status")
+    assert old == src[r["run_id"]], r
+    pr = r["pr"]
+    assert f == {"ci": pr["ci"],
+                 "conflicts": {"true": "none", "false": "present", "unknown": "unknown"}[pr["mergeable"]],
+                 "review_currency": "unknown", "authority": "unknown",
+                 "human_wait": r["activity_state"] == "waiting_input"}, (r["run_id"], f)
+' "$SAVIA_RUNS_LEDGER" <<< "$output"
+  run bash "$CLI" list --json
+  [ "$status" -eq 0 ]
+  python3 -c 'import json,sys; d=json.load(sys.stdin); assert len(d)==144 and all("factors" in r for r in d)' <<< "$output"
+}
+
+@test "show reports human wait and failing CI together" {
+  R=$(start_run)
+  bash "$CLI" pr "$R" 5 --ci failing >/dev/null
+  bash "$CLI" state "$R" waiting_input >/dev/null
+  run bash "$CLI" show "$R"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"derived_status : needs_input"* ]]
+  [[ "$output" == *"espera humana · CI: fallida"* ]]
+}
+
+# La skill es lo que leen los agentes para interpretar el tablero.
+SKILL=".claude/skills/agent-runs-board/SKILL.md"
+
+@test "skill names the approved column as the CLI does and never claims readiness" {
+  run grep -i "ready to merge" "$SKILL"
+  [ "$status" -eq 1 ]
+  grep -q '^  savia.summary: .*/In review/Review approved/Done\.' "$SKILL"
+  row=$(grep '^| REVIEW APPROVED |' "$SKILL")
+  [[ "$row" == *"la revisión está aprobada"* ]]
+  [[ "$row" == *"no dice nada de CI, conflictos, vigencia ni autoridad"* ]]
+  [[ "$row" != *"mergeable"* ]]
+}
+
+@test "skill board section tells readers to look at the separate factors" {
+  section=$(awk '/^## Lectura del board/{on=1; next} /^## /{on=0} on' "$SKILL")
+  for word in '`factors`' "espera humana" "CI" "conflictos" "vigencia de la revisión" "autoridad" "desconocid"; do
+    [[ "$section" == *"$word"* ]]
+  done
+}
+
+@test "SE-349 amendment declares an admitted version reason" {
+  run bash scripts/document-cycle-check.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"SE-349-agent-runs-ledger"* ]]
 }

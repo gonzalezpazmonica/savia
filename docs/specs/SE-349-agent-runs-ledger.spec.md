@@ -14,8 +14,8 @@ Crear un **ledger operativo de runs autónomos** con dos propiedades heredadas d
 Agent Orchestrator: (1) **el estado de display nunca se almacena, se deriva en
 lectura** de hechos durables; y (2) **guardrail de terminación conservadora** —
 un run que aún posee un PR vivo no es terminable ("failed probes are NOT proof
-of death"). Entrega un board operativo (Working / Needs you / In review / Ready
-to merge / Done) computado al vuelo, consultable por CLI y por agentes.
+of death"). Entrega un board operativo (Working / Needs you / In review / Review
+approved / Done) computado al vuelo, consultable por CLI y por agentes.
 
 ## Contexto
 
@@ -105,10 +105,36 @@ toma si hay `SAVIA_RUN_ID` y espera como mucho 5 s antes de rendirse con exit 0.
 | WORKING | `working` |
 | NEEDS YOU | `needs_input`, `ci_failed`, `changes_requested`, `merge_conflict`, `blocked` |
 | IN REVIEW | `draft`, `review_pending`, `pr_open` |
-| READY TO MERGE | `approved` |
+| REVIEW APPROVED | `approved` |
 | DONE | `merged` |
 | TERMINATED | `terminated` |
 | (footer) | `idle` (sin actividad; no ocupa columna) |
+
+### Enmienda 2026-12-21: la columna solo afirma que la revisión está aprobada
+
+Motivo de la versión: dato nuevo (un run con CI pendiente y posibilidad de integración
+desconocida salía como listo para fusionar).
+
+La columna de `approved` miraba únicamente `pr.review` y su nombre anterior daba a
+entender que la PR estaba lista: admitía CI pendiente o desconocida y posibilidad de
+integración desconocida. Pasa a llamarse REVIEW APPROVED. El estado derivado
+`approved`, su precedencia y los campos JSON existentes no cambian. El tablero no
+calcula si una PR está lista.
+
+`status`, `list` y `show` muestran bajo la tabla, para cada run con PR que no esté
+en DONE ni TERMINATED, los factores por separado. `status --json` y `list --json`
+añaden `factors` (objeto, o `null` sin PR):
+
+| Campo | Valores | Origen |
+|---|---|---|
+| `ci` | `passing\|pending\|failing\|unknown` | `pr.ci` |
+| `conflicts` | `none\|present\|unknown` | `pr.mergeable` (`true`, `false`, resto) |
+| `review_currency` | `unknown` | el ledger no registra qué commit se revisó |
+| `authority` | `unknown` | el ledger no registra autorizaciones |
+| `human_wait` | boolean | `activity_state` en `waiting_input\|blocked` |
+
+Lo desconocido se muestra como desconocido, nunca como superado. Con espera humana
+y CI fallida el estado sigue siendo `needs_input` y la línea muestra ambas.
 
 ## Guardrail de terminación (AO load-bearing rule #2)
 
@@ -153,7 +179,7 @@ Reglas de implementación:
 - AC-3: `finish` sin PR marca `is_terminated=true` y `ended_at`; estado derivado = `terminated`.
 - AC-4: `finish` con PR `open|draft` y sin `--force` falla (exit≠0) con mensaje de guardrail; con `--force` termina.
 - AC-5: `pr <run_id> clear` desposee el PR y deja pasar `finish`.
-- AC-6: `status` renderiza board con columnas WORKING/NEEDS YOU/IN REVIEW/READY TO MERGE/DONE/TERMINATED y contadores; derivación en lectura, sin campo de estado en el ledger.
+- AC-6: `status` renderiza board con columnas WORKING/NEEDS YOU/IN REVIEW/REVIEW APPROVED/DONE/TERMINATED y contadores; derivación en lectura, sin campo de estado en el ledger.
 - AC-7: `status --json` devuelve JSON con `as_of`, columnas y runs con `derived_status`.
 - AC-8: `show` imprime hechos + estado derivado + traza de precedencia (por qué se derivó ese estado).
 - AC-9: `list --json` respeta `--mode`; salida JSON parseable.
