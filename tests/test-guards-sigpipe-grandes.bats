@@ -314,6 +314,89 @@ repo_con_alta() {
   [[ "$output" == *"CHANGELOG enlace faltante"* ]]
 }
 
+# ── Modo court y hook de ramas con PR abierta ────────────────────────────────
+# repo_court FICHERO → repositorio con FICHERO modificado y revisión congelada: a.txt y >64 KB de rutas.
+repo_court() {
+  git -C "$BATS_TEST_TMPDIR" init -q -b agent/x court
+  cd "$BATS_TEST_TMPDIR/court" || return 1
+  echo uno > "$1"
+  git add "$1"
+  git -c user.name=t -c user.email=t@t.invalid commit -q -m base
+  echo dos > "$1"
+  { echo 'status: frozen'; echo 'paths:'; echo '  - a.txt'; local i
+    for ((i = 0; i < 3000; i++)); do echo "  - relleno/ruta-inofensiva-numero-$i"; done; } > .review.crc
+  echo '{}' > "$BATS_TEST_TMPDIR/in.json"
+}
+
+@test "scope-guard en modo court: una ruta congelada al principio de una lista grande se reconoce" {
+  repo_court a.txt
+  productor_lento
+  run hook scope-guard.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"COURT SCOPE GUARD"* ]]
+}
+
+@test "scope-guard control: en modo court una ruta fuera de la lista bloquea" {
+  repo_court fuera.txt
+  productor_lento
+  run hook scope-guard.sh
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"fuera.txt"* ]]
+}
+
+# repo_con_pr → rama agent/x con PR abierta (gh simulado); origin/main tiene packages/aaa, tests/aaa
+# y detrás más de 64 KB de nombres, para que `git ls-tree` siga escribiendo tras el acierto.
+repo_con_pr() {
+  local i blob
+  mkdir -p "$BATS_TEST_TMPDIR/gh-bin"
+  printf '#!/bin/sh\necho 7\n' > "$BATS_TEST_TMPDIR/gh-bin/gh"
+  chmod +x "$BATS_TEST_TMPDIR/gh-bin/gh"
+  export PATH="$BATS_TEST_TMPDIR/gh-bin:$PATH"
+  git -C "$BATS_TEST_TMPDIR" init -q -b agent/x pr
+  cd "$BATS_TEST_TMPDIR/pr" || return 1
+  blob=$(git hash-object -w --stdin </dev/null)
+  { builtin printf "100644 $blob\t%s\n" packages/aaa/x tests/aaa/x
+    for ((i = 0; i < 6000; i++)); do builtin printf "100644 $blob\tzzz/nombre-de-relleno-bastante-largo-%s\n" "$i"; done
+  } | git update-index --index-info
+  git -c user.name=t -c user.email=t@t.invalid commit -q -m base
+  git update-ref refs/remotes/origin/main HEAD
+  echo '{}' > "$BATS_TEST_TMPDIR/in.json"
+}
+
+# preparado RUTA → añade RUTA al índice.
+preparado() { git update-index --add --cacheinfo "100644,$(git hash-object -w --stdin <<<x),$1"; }
+
+@test "PR abierta: directorios que ya están en un origin/main grande no bloquean" {
+  repo_con_pr
+  preparado packages/aaa/nuevo.txt
+  preparado tests/aaa/nuevo.bats
+  run hook pre-commit-no-new-features.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"BLOCKED"* ]]
+}
+
+@test "PR abierta control: un directorio que no está en origin/main bloquea" {
+  repo_con_pr
+  preparado packages/nuevo/a.txt
+  preparado tests/nuevo/a.bats
+  run hook pre-commit-no-new-features.sh
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"packages/nuevo/"* && "$output" == *"tests/nuevo/"* ]]
+}
+
+# ── El changelog no promete más de lo que los hooks inspeccionan ─────────────
+@test "changelog: declara los cuatro recortes y que OpenCode no tiene la regla de perfiles" {
+  local f t n
+  f=$(grep -l 'texto corto que con uno largo' "$ROOT"/CHANGELOG.d/*.md "$ROOT/CHANGELOG.md")
+  t=$(cat $f)
+  run grep -F 'Ahora deciden igual con un texto corto' <<<"$t"
+  [ "$status" -ne 0 ]
+  for n in 600 3000 8000 30000; do
+    grep -qF "$n caracteres" <<<"$t"
+  done
+  grep -qF 'OpenCode no tiene' <<<"$t"
+}
+
 # ── Controles: los guards no bloquean por tamaño ─────────────────────────────
 teardown() { cd "$ROOT" || return 1; }
 
