@@ -111,6 +111,8 @@ assert_sovereignty_result() {
   run bash -c 'cat "$1" | env HOME="$2" CLAUDE_PROJECT_DIR="$3" bash "$4"' _ \
     "$TMP/sovereignty.json" "$TMP/home" "$ROOT" "$SOV_HOOK"
   [ "$status" -eq "$expected" ]
+  # El registro de auditoría de un bloqueo va al proyecto temporal, no al output/ del repo.
+  [ "$expected" -ne 2 ] || [ -s "$TMP/ws/output/data-sovereignty-audit.jsonl" ]
 }
 
 @test "data sovereignty bloquea credencial al inicio de 1 KB" { assert_sovereignty_result 1024 start one 2; }
