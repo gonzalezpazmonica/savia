@@ -179,3 +179,41 @@ todas() {
   run hook block-gitignored-references.sh
   [ "$status" -eq 2 ]
 }
+
+# ── Revisión r1, P2-1: un content que no es texto no se deja sin medir ─────────
+contenido_json() { jq -nc --arg p "$WS/scripts/nuevo.sh" --argjson c "$1" '{tool_name:"Write",tool_input:{file_path:$p,content:$c}}' > "$BATS_TEST_TMPDIR/in.json"; }
+
+@test "juez de atajos: un content en lista se mide igual que el texto" {
+  contenido_json '["git push --no-''verify"]'
+  run hook responsibility-judge.sh
+  [ "$status" -eq 2 ]
+  contenido_json '[{"type":"text","text":"git push --no-''verify"}]'
+  run hook responsibility-judge.sh
+  [ "$status" -eq 2 ]
+}
+
+@test "juez de atajos: en una lista, un ticket en un elemento no exime a otro" {
+  contenido_json '["# TO''DO arreglar","# TO''DO(#12) con ticket"]'
+  run hook responsibility-judge.sh
+  [ "$status" -eq 2 ]
+}
+
+@test "juez de atajos: un content de otro tipo no nulo bloquea" {
+  local c
+  for c in 7 true '{"a":"b"}'; do
+    contenido_json "$c"
+    run hook responsibility-judge.sh
+    echo "$c $status"
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "control: juez de atajos deja pasar una lista limpia y un content nulo" {
+  local c
+  for c in '["limpio","# TO''DO(#12) con ticket"]' null '[]'; do
+    contenido_json "$c"
+    run hook responsibility-judge.sh
+    echo "$c $status"
+    [ "$status" -eq 0 ]
+  done
+}
