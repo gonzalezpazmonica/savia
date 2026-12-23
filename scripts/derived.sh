@@ -134,30 +134,79 @@ preflight() {  # preflight <grupo> → falla cerrado si falta git, python3 o un 
   done
 }
 
-key() {  # key <grupo> → clave de frescura
-  local g specs=() f xy
+key() {  # key <grupo> → clave de frescura; ≠ 0 (sin clave) si falla cualquier consulta de git
+  local g specs=() f xy h head tree st rc
   mapfile -t specs < <(derived_pathspecs | sed 's/^:(literal)/:(exclude,literal)/')
+  head=$(git -C "$ROOT" rev-parse HEAD) || { echo "derived: git rev-parse HEAD falló" >&2; return 1; }
+  tree=$(git -C "$ROOT" rev-parse 'HEAD^{tree}') || { echo "derived: git rev-parse HEAD^{tree} falló" >&2; return 1; }
+  st=$(mktemp) || return 1
+  # aud14: un fallo de git status no puede parecer «árbol limpio»; se vuelca a un fichero y se comprueba.
+  git -C "$ROOT" status --porcelain=v1 -z --untracked-files=all -- . "${specs[@]}" > "$st" 2>/dev/null \
+    || { echo "derived: git status falló" >&2; command rm -f "$st"; return 1; }
   {
     echo "group $1"
-    echo "head $(git -C "$ROOT" rev-parse HEAD)"
-    echo "tree $(git -C "$ROOT" rev-parse 'HEAD^{tree}')"
-    git -C "$ROOT" status --porcelain=v1 -z --untracked-files=all -- . "${specs[@]}" 2>/dev/null
+    echo "head $head"
+    echo "tree $tree"
+    cat "$st"
     echo
     # Entradas -z: «XY ruta\0»; en renombrados y copias (X o Y = R/C) sigue la ruta de origen sin prefijo,
     # que se consume aparte. Rutas con espacios o saltos de línea llegan intactas.
-    git -C "$ROOT" status --porcelain=v1 -z --untracked-files=all -- . "${specs[@]}" 2>/dev/null \
-      | while IFS= read -r -d '' f; do
-          xy=${f:0:2}; f=${f:3}
-          [[ "$xy" == *[RC]* ]] && IFS= read -r -d '' _
-          [[ -f "$ROOT/$f" && ! -L "$ROOT/$f" ]] && printf '%s %s\n' "$(git -C "$ROOT" hash-object -- "$f")" "$f"
-        done
+    while IFS= read -r -d '' f; do
+      xy=${f:0:2}; f=${f:3}
+      [[ "$xy" == *[RC]* ]] && IFS= read -r -d '' _
+      if [[ -f "$ROOT/$f" && ! -L "$ROOT/$f" ]]; then
+        # aud14: capturar antes de imprimir; «printf "$(cmd)" || exit» comprueba printf, no cmd.
+        h=$(git -C "$ROOT" hash-object -- "$f") || exit 1
+        printf '%s %s\n' "$h" "$f"
+      fi
+    done < "$st"
     for g in $(group_code "$1"); do
-      [[ -f "$ROOT/$g" ]] && printf 'gen %s %s\n' "$(git -C "$ROOT" hash-object -- "$g")" "$g"
+      if [[ -f "$ROOT/$g" ]]; then
+        h=$(git -C "$ROOT" hash-object -- "$g") || exit 1
+        printf 'gen %s %s\n' "$h" "$g"
+      fi
     done
     if [[ "$1" == scm ]]; then
-      for f in $(group_required rules); do [[ -f "$ROOT/$f" ]] && printf 'in %s %s\n' "$(git -C "$ROOT" hash-object -- "$f")" "$f"; done
+      for f in $(group_required rules); do
+        if [[ -f "$ROOT/$f" ]]; then
+          h=$(git -C "$ROOT" hash-object -- "$f") || exit 1
+          printf 'in %s %s\n' "$h" "$f"
+        fi
+      done
     fi
+    exit 0
   } | sha256sum | cut -d' ' -f1
+  rc=${PIPESTATUS[0]}
+  command rm -f "$st"
+  (( rc == 0 )) || { echo "derived: no se pudo calcular la clave de $1" >&2; return 1; }
+}
+
+# aud14 P1: las salidas del grupo y su sello se escriben bajo ROOT; ningún componente de esas rutas puede ser
+# un enlace (un «.scm» → /fuera haría escribir a los generadores fuera del repo), ni lo que cuelga de un
+# directorio de D.
+outputs_safe() {  # outputs_safe <grupo> → 0 si ninguna ruta de salida atraviesa un enlace
+  local rel d comp acc part
+  local -a parts
+  for rel in "$(group_stamp "$1")" $(group_required "$1") $(for d in "${DERIVED_PATHS[@]}"; do
+      [[ "$d" == "$(group_prefix "$1")"* ]] && echo "$d"; done); do
+    acc="$ROOT"
+    IFS=/ read -r -a parts <<< "${rel%/}"
+    for part in "${parts[@]}"; do
+      acc="$acc/$part"
+      if [[ -L "$acc" ]]; then
+        echo "derived: la ruta de salida $rel atraviesa un enlace simbólico ($acc): se rechaza" >&2
+        return 1
+      fi
+    done
+    if [[ "$rel" == */ && -d "$ROOT/$rel" ]]; then
+      comp=$(find "$ROOT/${rel%/}" -type l -print -quit 2>/dev/null) || return 1
+      if [[ -n "$comp" ]]; then
+        echo "derived: $comp es un enlace simbólico dentro de las salidas: se rechaza" >&2
+        return 1
+      fi
+    fi
+  done
+  return 0
 }
 
 outputs_present() { local f; for f in $(group_required "$1"); do [[ -f "$ROOT/$f" ]] || return 1; done; }
@@ -165,23 +214,27 @@ outputs_present() { local f; for f in $(group_required "$1"); do [[ -f "$ROOT/$f
 # stamp_body <grupo> → clave de entradas + resumen de las salidas presentes. Si alguien borra o edita a mano
 # una salida (también en views/, reports/ o categories/), el sello deja de coincidir y ensure regenera.
 stamp_body() {
-  local f
-  key "$1"
+  local f k
+  k=$(key "$1") || return 1   # aud14 P2: sin clave no hay cuerpo de sello
+  echo "$k"
   printf 'out '
   group_outputs "$1" | while IFS= read -r f; do printf '%s %s\n' "$(sha256sum < "$ROOT/$f" | cut -d' ' -f1)" "$f"; done \
     | sha256sum | cut -d' ' -f1
 }
 
 ensure_group() {  # ensure_group <grupo>
-  local st k
+  local st k body
   preflight "$1" || return 1
+  outputs_safe "$1" || return 1
   st="$ROOT/$(group_stamp "$1")"
-  k=$(stamp_body "$1")
+  k=$(stamp_body "$1") || { echo "derived: no se pudo calcular el sello de $1; no se genera" >&2; return 1; }
   if outputs_present "$1" && [[ -f "$st" && "$(cat "$st")" == "$k" ]]; then return 0; fi
   run_gens "$1" || { echo "derived: falló la generación de $1" >&2; rm -f "$st"; return 1; }
   outputs_present "$1" || { echo "derived: $1 no produjo todas sus salidas" >&2; rm -f "$st"; return 1; }
+  outputs_safe "$1" || { rm -f "$st"; return 1; }
+  body=$(stamp_body "$1") || { echo "derived: no se pudo sellar $1" >&2; rm -f "$st"; return 1; }
   mkdir -p "$(dirname "$st")"
-  stamp_body "$1" > "$st"
+  printf '%s\n' "$body" > "$st"
   echo "derived: $1 generado"
 }
 
@@ -216,6 +269,7 @@ snapshot() {  # snapshot <grupo> <dir>
 verify_group() {  # verify_group <grupo> → 0 generación correcta, válida y determinista
   local t f rc=0 out
   preflight "$1" || return 1
+  outputs_safe "$1" || return 1
   t=$(mktemp -d) || return 2
   # shellcheck disable=SC2064
   trap "restore_prior '$1' '$t/a'; rm -rf '$t'; trap - RETURN" RETURN
@@ -382,7 +436,7 @@ case "$CMD" in
     lock
     for g in $GROUPS_SEL; do verify_group "$g" || rc=1; done ;;
   key)
-    for g in $GROUPS_SEL; do echo "$g $(key "$g")"; done ;;
+    for g in $GROUPS_SEL; do k=$(key "$g") && echo "$g $k" || rc=1; done ;;
   *) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 exit $rc

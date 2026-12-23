@@ -76,6 +76,14 @@ if [[ -z "$SKILL_DESC" ]]; then
   SKILL_DESC="Usar cuando se necesita $HUMAN_NAME. Describe propósito concreto, triggers, y outputs."
 fi
 
+# La descripción es dato no confiable: se serializa como escalar YAML entre
+# comillas dobles (JSON es YAML válido). Saltos de línea, comillas y barras
+# quedan escapados; no puede cerrar el valor ni añadir claves al frontmatter.
+if ! DESC_YAML="$(printf '%s' "$SKILL_DESC" | python3 -c 'import json,sys; sys.stdout.write(json.dumps(sys.stdin.read(), ensure_ascii=False))')"; then
+  echo "ERROR: no se pudo serializar la descripción (python3 requerido)" >&2
+  exit 1
+fi
+
 DATE_STAMP="$(date +%Y-%m-%d)"
 
 # ── Create directory structure ────────────────────────────────────────────────
@@ -86,7 +94,7 @@ echo "Created: $SKILL_DIR/"
 cat > "$SKILL_DIR/SKILL.md" <<SKILLEOF
 ---
 name: $SKILL_NAME
-description: "$SKILL_DESC"
+description: $DESC_YAML
 metadata:
   savia.maturity: "stub"
   savia.context: "standalone"

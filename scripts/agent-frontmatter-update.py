@@ -18,6 +18,43 @@ import re
 import shutil
 from pathlib import Path
 
+try:
+    import yaml
+except ImportError:  # sin PyYAML no se puede verificar el resultado: no se escribe nada
+    print("ERROR: PyYAML is required (pip install pyyaml)", file=sys.stderr)
+    sys.exit(2)
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader que rechaza claves duplicadas (PyYAML conserva en silencio la última)."""
+
+
+def _construct_unique(loader, node, deep=False):
+    seen = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in seen:
+            raise ValueError(f"duplicate key in frontmatter: {key!r}")
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
+
+
+_UniqueKeyLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique)
+
+
+def load_yaml_strict(yaml_text):
+    """Carga el frontmatter con YAML real; falla ante claves duplicadas."""
+    data = yaml.load(yaml_text, Loader=_UniqueKeyLoader)
+    return data if isinstance(data, dict) else {}
+
+
+def has_permission_task(data):
+    """True si existe la clave plana 'permission.task' o el anidado permission: {task: ...}."""
+    if 'permission.task' in data:
+        return True
+    perm = data.get('permission')
+    return isinstance(perm, dict) and 'task' in perm
+
 REPO_ROOT = os.environ.get("REPO_ROOT", os.getcwd())
 AGENTS_DIR = os.path.join(REPO_ROOT, ".opencode", "agents")
 BACKUP_DIR = os.path.join(REPO_ROOT, "output", "agent-frontmatter-backup")
@@ -61,7 +98,7 @@ def parse_yaml_simple(text):
                 nested_lines = []
 
         # Match key: value (simple scalar)
-        m = re.match(r'^(\w[\w_-]*):\s*(.*)', stripped)
+        m = re.match(r'^(\w[\w_.-]*):\s*(.*)', stripped)
         if not m:
             if in_nested:
                 nested_lines.append(stripped)
@@ -120,7 +157,7 @@ def render_frontmatter(entries, existing_yaml_text):
         stripped = line.rstrip()
         indent = len(line) - len(line.lstrip())
 
-        m = re.match(r'^(\w[\w_-]*):', stripped)
+        m = re.match(r'^(\w[\w_.-]*):', stripped)
         if m:
             key = m.group(1)
 
@@ -177,17 +214,43 @@ def get_max_steps(model, max_turns):
         return None  # Will be inferred below
     return None
 
+# Autorización explícita de delegación por identidad del orquestador.
+ORCHESTRATOR_ALLOWLISTS = {
+    "court-orchestrator": [
+        "architecture-judge", "cognitive-judge", "correctness-judge",
+        "security-judge", "spec-judge", "fix-assigner", "pr-agent-judge"
+    ],
+    "truth-tribunal-orchestrator": [
+        "factuality-judge", "coherence-judge", "completeness-judge",
+        "compliance-judge", "calibration-judge", "hallucination-judge",
+        "source-traceability-judge"
+    ],
+    "recommendation-tribunal-orchestrator": [
+        "sycophancy-judge", "concession-judge", "repetition-truth-judge",
+        "authority-claim-judge", "hallucination-fast-judge",
+        "memory-conflict-judge", "rule-violation-judge",
+        "expertise-asymmetry-judge"
+    ],
+    "dev-orchestrator": [
+        "dotnet-developer", "java-developer", "python-developer",
+        "typescript-developer", "go-developer", "rust-developer",
+        "frontend-developer", "mobile-developer", "php-developer",
+        "ruby-developer", "cobol-developer", "terraform-developer",
+        "test-architect", "test-engineer", "sdd-spec-writer"
+    ],
+}
+
 def get_allowlist(agent_name, model, permission_level, description):
     """Determine reasonable subagent allowlist based on agent role and type."""
     # Fast agents: minimal delegation
     # Mid agents: moderate delegation based on role
     # Heavy agents: broader delegation for orchestrators
 
-    is_orchestrator = any(kw in description.lower() for kw in [
-        'orchestrator', 'orchestrat', 'convene', 'convenes',
-        'orquestación', 'orquestador'
-    ])
-    is_judge = 'judge' in agent_name
+    # Los orquestadores se identifican por nombre exacto, nunca por palabras de la descripción:
+    # un juez que dice "use when X-orchestrator convenes..." no es un orquestador.
+    if agent_name in ORCHESTRATOR_ALLOWLISTS:
+        return list(ORCHESTRATOR_ALLOWLISTS[agent_name])
+    is_judge = agent_name.endswith('-judge') or 'judge' in agent_name
     is_developer = any(kw in agent_name for kw in [
         'developer', 'engineer'
     ]) and agent_name not in ('architect', 'diagram-architect')
@@ -201,35 +264,7 @@ def get_allowlist(agent_name, model, permission_level, description):
         'architect', 'diagram'
     ])
 
-    if is_orchestrator:
-        # Orchestrators can call their pool of judges/workers
-        if 'court' in agent_name:
-            return [
-                "architecture-judge", "cognitive-judge", "correctness-judge",
-                "security-judge", "spec-judge", "fix-assigner", "pr-agent-judge"
-            ]
-        elif 'truth' in agent_name:
-            return [
-                "factuality-judge", "coherence-judge", "completeness-judge",
-                "compliance-judge", "calibration-judge", "hallucination-judge",
-                "source-traceability-judge"
-            ]
-        elif 'recommendation' in agent_name:
-            return [
-                "sycophancy-judge", "concession-judge", "repetition-truth-judge",
-                "authority-claim-judge", "hallucination-fast-judge",
-                "memory-conflict-judge", "rule-violation-judge",
-                "expertise-asymmetry-judge"
-            ]
-        elif 'dev' in agent_name:
-            return [
-                "dotnet-developer", "java-developer", "python-developer",
-                "typescript-developer", "go-developer", "rust-developer",
-                "frontend-developer", "mobile-developer", "php-developer",
-                "ruby-developer", "cobol-developer", "terraform-developer",
-                "test-architect", "test-engineer", "sdd-spec-writer"
-            ]
-    elif is_judge:
+    if is_judge:
         return []
     elif is_developer:
         targets = set(["test-engineer", "test-architect"])
@@ -265,6 +300,7 @@ def process_agents(dry_run=False):
         print(f"ERROR: agents directory not found: {AGENTS_DIR}", file=sys.stderr)
         sys.exit(2)
 
+    agents_root = agents_dir.resolve()
     agent_files = sorted(agents_dir.glob("*.md"))
     if not agent_files:
         print(f"ERROR: no agents found in {AGENTS_DIR}", file=sys.stderr)
@@ -281,18 +317,23 @@ def process_agents(dry_run=False):
         agent_name = agent_file.stem
 
         try:
+            # Identidad: solo ficheros regulares cuya ruta real está dentro del catálogo.
+            if agent_file.is_symlink():
+                raise ValueError(f"refusing symlink in catalog (enlace/symlink): {agent_file}")
+            if agents_root not in agent_file.resolve().parents:
+                raise ValueError(f"path resolves outside the catalog: {agent_file}")
+
             with open(agent_file, 'r', encoding='utf-8') as f:
                 content = f.read()
 
             yaml_text, body = parse_frontmatter(content)
-            fm = parse_yaml_simple(yaml_text)
+            fm = load_yaml_strict(yaml_text)
 
             model = fm.get('model_tier', fm.get('model', 'unknown'))
             max_turns = fm.get('maxTurns', None)
             has_max_steps = 'maxSteps' in fm
-            has_permission_task = 'permission.task' in fm
-            has_task = 'task' in fm
-            description = fm.get('description', '')
+            has_permission_task_key = has_permission_task(fm)
+            description = fm.get('description', '') or ''
 
             permission_level = fm.get('permission_level', 'L1')
 
@@ -313,7 +354,7 @@ def process_agents(dry_run=False):
             updates = {}
             if not has_max_steps and max_steps is not None:
                 updates['maxSteps'] = max_steps
-            if not has_permission_task:
+            if not has_permission_task_key:
                 updates['permission.task'] = allowlist
 
             if not updates:
@@ -324,14 +365,18 @@ def process_agents(dry_run=False):
             dry_max_steps = updates.get('maxSteps', None)
             dry_allowlist = updates.get('permission.task', None)
 
-            # Backup original
-            if not dry_run:
-                backup_path = os.path.join(BACKUP_DIR, f"{agent_name}.md.bak")
-                shutil.copy2(str(agent_file), backup_path)
-
             # Render new frontmatter
             new_yaml, consumed = render_frontmatter(updates, yaml_text)
             new_content = f"---\n{new_yaml}\n---\n{body}"
+
+            # Verificación: el resultado se analiza con YAML real; sin claves duplicadas y con los
+            # valores previos intactos (salvo maxTurns, que pasa a maxSteps).
+            new_fm = load_yaml_strict(new_yaml)
+            for k, v in fm.items():
+                if k == 'maxTurns' and 'maxSteps' in updates:
+                    continue
+                if new_fm.get(k) != v:
+                    raise ValueError(f"update would change existing key {k!r}; not written")
 
             if dry_run:
                 print(f"[DRY-RUN] Would update: {agent_name}")
@@ -341,6 +386,9 @@ def process_agents(dry_run=False):
                     print(f"  + permission.task.allowlist: {dry_allowlist}")
                 modified += 1
             else:
+                # Backup original (solo tras verificar el resultado)
+                backup_path = os.path.join(BACKUP_DIR, f"{agent_name}.md.bak")
+                shutil.copy2(str(agent_file), backup_path)
                 with open(agent_file, 'w', encoding='utf-8') as f:
                     f.write(new_content)
                 modified += 1

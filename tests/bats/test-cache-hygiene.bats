@@ -10,15 +10,19 @@ setup() {
     set -o pipefail
     TMPD="$(mktemp -d)"
     # manifest temporal con un fichero controlado
-    echo "data/cache-test-prefix/alpha.md" > "$TMPD/manifest.txt"
-    echo "data/cache-test-prefix/beta.md" >> "$TMPD/manifest.txt"
-    mkdir -p "data/cache-test-prefix"
-    echo "alpha v1" > data/cache-test-prefix/alpha.md
-    echo "beta v1" > data/cache-test-prefix/beta.md
+    # Directorio unico por ejecucion: nunca pisa ni borra contenido previo de data/
+    # (auditoria 2026-12-11). Las rutas del manifest son relativas al repo, asi que
+    # el fixture vive bajo data/ pero con nombre propio.
+    mkdir -p data
+    CTP="$(mktemp -d data/cache-test-prefix.XXXXXX)"
+    echo "$CTP/alpha.md" > "$TMPD/manifest.txt"
+    echo "$CTP/beta.md" >> "$TMPD/manifest.txt"
+    echo "alpha v1" > "$CTP/alpha.md"
+    echo "beta v1" > "$CTP/beta.md"
 }
 
 teardown() {
-    rm -rf "$TMPD" data/cache-test-prefix data/cache-metrics.test.jsonl
+    rm -rf "$TMPD" "$CTP" data/cache-metrics.test.jsonl
 }
 
 @test "SE-371 AC-0: snapshot genera fichero con hashes" {
@@ -37,10 +41,10 @@ teardown() {
 
 @test "SE-371 AC-1b: check detecta mutacion del prefijo → exit 1" {
     env CACHE_PREFIX_MANIFEST="$TMPD/manifest.txt" bash scripts/cache-hygiene.sh snapshot --out "$TMPD/snap.txt" >/dev/null
-    echo "alpha v2 mutada" > data/cache-test-prefix/alpha.md
+    echo "alpha v2 mutada" > "$CTP/alpha.md"
     run env CACHE_PREFIX_MANIFEST="$TMPD/manifest.txt" bash scripts/cache-hygiene.sh check --out "$TMPD/snap.txt"
     [ "$status" -eq 1 ]
-    echo "$output" | grep -q 'MUTATED data/cache-test-prefix/alpha.md'
+    echo "$output" | grep -q "MUTATED $CTP/alpha.md"
 }
 
 @test "SE-371 AC-2: --validate falla si un path del manifest no existe" {

@@ -1,2 +1,5 @@
 pytest
 pyyaml
+numpy
+scikit-learn
+scipy

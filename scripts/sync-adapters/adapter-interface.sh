@@ -16,6 +16,25 @@ sync_log() {
     >> "$SYNC_LOG"
 }
 
+# ── HTTP con credenciales fuera de argv ──
+# api_curl <user> <secret> <curl args...>
+# La credencial viaja por stdin como configuracion de curl (-K -); printf es
+# builtin, asi que no aparece en el argv de ningun proceso hijo.
+# Falla (rc != 0) ante error de transporte o HTTP >= 400.
+api_curl() {
+  local user="$1" secret="$2"; shift 2
+  case "$user$secret" in *$'\n'*|*$'\r'*) echo "Error: credencial con salto de linea" >&2; return 2 ;; esac
+  user=${user//\\/\\\\}; user=${user//\"/\\\"}
+  secret=${secret//\\/\\\\}; secret=${secret//\"/\\\"}
+  printf 'user = "%s:%s"\n' "$user" "$secret" | curl -sS -f -K - "$@"
+}
+
+# json_check <python-expr-sobre-d> : lee JSON de stdin; imprime el valor de la
+# expresion. rc != 0 si no es JSON o la expresion falla.
+json_check() {
+  python3 -c 'import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]))' "$1" 2>/dev/null
+}
+
 # ── Extract frontmatter field from PBI file ──
 get_pbi_field() {
   local file="$1" field="$2"

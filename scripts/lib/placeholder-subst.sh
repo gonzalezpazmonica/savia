@@ -20,10 +20,17 @@
 # analizar. Para pasar datos a una shell anidada, usar la variable de entorno
 # directamente ("\$VAR" dentro del guion anidado), no el marcador.
 #
-# Uso: placeholder_subst <plantilla> <nombre-sin-llaves> <VARIABLE>
+# Uso: placeholder_subst <plantilla> <nombre-sin-llaves> <VARIABLE> [required]
+# Con "required", si el marcador no aparece devuelve 1 (y avisa por stderr) en
+# vez de devolver la plantilla intacta: un marcador perdido por un cambio de
+# plantilla no pasa inadvertido (auditoria 2026-12-17).
 
 placeholder_subst() {
-  local s="$1" tok="{$2}" var="$3"
+  local s="$1" tok="{$2}" var="$3" req="${4:-}"
+  if [[ "$req" == required && "$s" != *"$tok"* ]]; then
+    echo "placeholder_subst: falta el marcador requerido $tok en la plantilla" >&2
+    return 1
+  fi
   local out="" state=n i=0 n=${#s} c
   while (( i < n )); do
     if [[ "${s:i:${#tok}}" == "$tok" ]]; then

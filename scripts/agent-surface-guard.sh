@@ -127,25 +127,50 @@ cmd_verify() {
       echo "ERROR: No surface.json found for run '${run_id}' at ${surface_file}" >&2
       exit 1
     fi
-    editable="$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1])).get("editable", [])))' "$surface_file")"
-    readonly_list="$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1])).get("readonly", [])))' "$surface_file")"
-    forbidden="$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1])).get("forbidden", [])))' "$surface_file")"
+    # One read, full type validation: a malformed list must never degrade to
+    # "no prohibitions" while editable stays in force (audit P1-4).
+    local parsed
+    parsed="$(python3 -c '
+import json, sys
+try:
+    d = json.load(open(sys.argv[1]))
+except (OSError, ValueError) as e:
+    sys.stderr.write("ERROR: unreadable surface.json: %s\n" % e); sys.exit(1)
+if not isinstance(d, dict):
+    sys.stderr.write("ERROR: surface.json is not an object\n"); sys.exit(1)
+for k in ("editable", "readonly", "forbidden"):
+    v = d.get(k)
+    if not isinstance(v, list) or not all(isinstance(x, str) and x and len(x.split()) == 1 for x in v):
+        sys.stderr.write("ERROR: surface.json field %r must be a list of path patterns\n" % k); sys.exit(1)
+    print(" ".join(v))
+' "$surface_file")" || exit 1
+    local -a _lists
+    mapfile -t _lists <<< "$parsed"
+    editable="${_lists[0]-}"
+    readonly_list="${_lists[1]-}"
+    forbidden="${_lists[2]-}"
   fi
 
-  local staged_files
-  if ! staged_files="$(git -C "$WORKSPACE_DIR" diff --cached --name-only 2>/dev/null)"; then
-    echo "ERROR: git diff --cached failed in '${WORKSPACE_DIR}'; cannot verify surface (fail-closed)" >&2
+  # Staged paths: --no-renames reports both ends of a move (so the removal of a
+  # protected origin is checked too), -z keeps odd names intact, and the git
+  # status is checked before deciding "nothing staged" (audit P1-4/P1-5).
+  local staged_tmp
+  staged_tmp="$(mktemp)" || { echo "ERROR: cannot create temp file" >&2; exit 1; }
+  if ! git -C "$WORKSPACE_DIR" diff --cached --name-only --no-renames -z > "$staged_tmp" 2>/dev/null; then
+    rm -f "$staged_tmp"
+    echo "ERROR: cannot read staged changes in ${WORKSPACE_DIR} (git failed) — refusing to approve" >&2
     exit 1
   fi
 
-  if [[ -z "$staged_files" ]]; then
+  if [[ ! -s "$staged_tmp" ]]; then
+    rm -f "$staged_tmp"
     exit 0
   fi
 
   local exit_code=0
   local file
 
-  while IFS= read -r file; do
+  while IFS= read -r -d '' file; do
     [[ -z "$file" ]] && continue
 
     if _matches_surface "$file" "$forbidden"; then
@@ -166,8 +191,9 @@ cmd_verify() {
       exit_code=1
     fi
 
-  done <<< "$staged_files"
+  done < "$staged_tmp"
 
+  rm -f "$staged_tmp"
   exit $exit_code
 }
 

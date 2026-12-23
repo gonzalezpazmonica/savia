@@ -45,6 +45,7 @@ def _write(root: Path, rel: str, text: str, mode: int = 0o644) -> None:
 
 
 def make_repo(root: Path, extra_hooks: dict | None = None) -> None:
+    _write(root, "scripts/derived-paths.txt", "# D\n.scm/sam.json\n")
     _write(root, ".claude/hooks/lib/profile-gate.sh", GATE_LIB)
     _write(root, ".claude/hooks/block-danger.sh", BLOCK_HOOK, 0o755)
     _write(root, ".claude/hooks/advisory.sh", ADVISORY_HOOK, 0o755)
@@ -187,6 +188,22 @@ class KernelTests(unittest.TestCase):
         with self.assertRaises(kernel.InventoryError) as ctx:
             kernel.plan_kernel(self.root, self.files, self.candidate)
         self.assertEqual(ctx.exception.code, "KERNEL_SEED_MISSING")
+
+    def test_missing_or_empty_derived_list_fails_closed(self) -> None:
+        # Auditoría aud14 P2: sin lista legible «nada es derivado» dejaba pasar una semilla de D.
+        cand = json.loads(json.dumps(self.candidate))
+        cand["areas"]["authority"].append(".scm/sam.json")
+        lst = self.root / "scripts/derived-paths.txt"
+        for body in (None, "", "# solo comentarios\n\n", b"\xff\xfe\x00bad"):
+            if body is None:
+                lst.unlink()
+            elif isinstance(body, bytes):
+                lst.write_bytes(body)
+            else:
+                lst.write_text(body, encoding="utf-8")
+            with self.assertRaises(kernel.InventoryError) as ctx:
+                kernel.plan_kernel(self.root, self.files, cand)
+            self.assertEqual(ctx.exception.code, "KERNEL_DERIVED_LIST")
 
     def test_settings_projection_keeps_only_kernel_hooks(self) -> None:
         settings = json.loads((self.root / ".claude/settings.json").read_text())

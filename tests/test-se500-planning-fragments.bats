@@ -427,10 +427,10 @@ commit_all() { git -C "$FX" add -A && git -C "$FX" commit -qm "${1:-change}"; }
   printf -- '---\nspec_id: SE-376\ntitle: "dos"\nstatus: PROPOSED\n---\n' > "$FX/docs/specs/SE-376-example.spec.md"
   git -C "$FX" add -A && git -C "$FX" commit -qm spec
   run env PROPUESTAS_DIR_OVERRIDE="$P" bash "$ROOT_REAL/scripts/spec-lifecycle.sh" \
-    --spec "$FX/docs/specs/SE-376-example.spec.md" --status APPROVED --note "aprobada" --no-timeline
+    --spec "$FX/docs/specs/SE-376-example.spec.md" --status DEFERRED --note "aplazada" --no-timeline
   [ "$status" -eq 0 ]
   run git -C "$FX" status --porcelain --untracked-files=all
-  [ "$output" = "$(printf ' M docs/specs/SE-376-example.spec.md\n?? docs/propuestas/LOG.d/SE-376-APPROVED.md')" ]
+  [ "$output" = "$(printf ' M docs/specs/SE-376-example.spec.md\n?? docs/propuestas/LOG.d/SE-376-DEFERRED.md')" ]
 }
 
 @test "AC-6: two branches registering different specs merge in any order without conflict" {

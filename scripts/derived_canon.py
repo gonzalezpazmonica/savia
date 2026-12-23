@@ -112,14 +112,25 @@ def ensure(root, rels, group="scm"):
 DERIVED_LIST = "scripts/derived-paths.txt"
 
 
+class DerivedListError(Exception):
+    """La lista D falta, es ilegible o está vacía: quien decide con ella no puede seguir (fail-closed)."""
+
+
 def derived_entries(root):
-    """Entradas de la lista cerrada D de `root` (exactas, o prefijos si acaban en «/»). Sin lista: ()."""
+    """Entradas de la lista cerrada D de `root` (exactas, o prefijos si acaban en «/»).
+
+    Sin lista legible o sin entradas lanza DerivedListError: «nada es derivado» nunca es una respuesta válida.
+    """
     import os
+    path = os.path.join(os.fspath(root), DERIVED_LIST)
     try:
-        with open(os.path.join(os.fspath(root), DERIVED_LIST), encoding="utf-8") as fh:
-            return tuple(l.strip() for l in fh if l.strip() and not l.lstrip().startswith("#"))
-    except OSError:
-        return ()
+        with open(path, encoding="utf-8") as fh:
+            entries = tuple(l.strip() for l in fh if l.strip() and not l.lstrip().startswith("#"))
+    except (OSError, UnicodeDecodeError) as exc:
+        raise DerivedListError(f"{DERIVED_LIST} ilegible: {exc}") from exc
+    if not entries:
+        raise DerivedListError(f"{DERIVED_LIST} sin entradas")
+    return entries
 
 
 def is_derived(path, entries):

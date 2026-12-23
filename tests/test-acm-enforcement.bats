@@ -139,9 +139,9 @@ teardown() {
   [[ "$status" -eq 0 ]]
 }
 
-@test "negative: malformed JSON input returns exit 0 (fail open)" {
+@test "negative: malformed JSON input returns exit 2 (fail closed, AUD13)" {
   run bash "$SCRIPT" <<< "not valid json"
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -eq 2 ]]
 }
 
 @test "negative: missing tool_name exits 0" {
@@ -325,4 +325,113 @@ teardown() {
   run bash "$SCRIPT" <<< "$input"
   [[ "$status" -eq 2 ]]
   [[ "$output" == *".acm-enforce-skip"* ]]
+}
+
+# ── AUD13 (auditoría Codex 2026-12-16): ruta con ./ y entrada no evaluable ──
+
+@test "aud13 P1: ./projects/alpha is classified like projects/alpha (block)" {
+  export SAVIA_ACM_ENFORCE=block
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects/alpha"}}'
+  [[ "$status" -eq 2 ]]
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"./projects/alpha"}}'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 P1: absolute and traversal paths into a project are classified (block)" {
+  export SAVIA_ACM_ENFORCE=block
+  run bash "$SCRIPT" <<< "{\"tool_name\":\"Grep\",\"tool_input\":{\"pattern\":\".*\",\"path\":\"$CLAUDE_PROJECT_DIR/projects/alpha\"}}"
+  [[ "$status" -eq 2 ]]
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"docs/../projects/alpha"}}'
+  [[ "$status" -eq 2 ]]
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects//alpha/"}}'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 P1: ./ path still honours the marker bypass" {
+  export SAVIA_ACM_ENFORCE=block
+  MARKER_DIR="$TMP_DIR/savia-turn-$CLAUDE_TURN_ID"
+  mkdir -p "$MARKER_DIR"; : > "$MARKER_DIR/acm-read-alpha"
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"./projects/alpha"}}'
+  [[ "$status" -eq 0 ]]
+}
+
+@test "aud13 P2: malformed JSON is blocked (fail closed)" {
+  run bash "$SCRIPT" <<< "not valid json"
+  [[ "$status" -eq 2 ]]
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 P2: missing jq is blocked (fail closed)" {
+  local bindir="$TMP_DIR/nojq"; mkdir -p "$bindir"
+  for t in bash cat dirname timeout awk sed date mkdir grep realpath readlink printf env; do
+    p=$(command -v "$t") && ln -s "$p" "$bindir/$t"
+  done
+  PATH="$bindir" run "$bindir/bash" "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects/alpha"}}'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 P2: SAVIA_ACM_ENFORCE=off still bypasses malformed input" {
+  export SAVIA_ACM_ENFORCE=off
+  run bash "$SCRIPT" <<< "not valid json"
+  [[ "$status" -eq 0 ]]
+}
+
+# ── AUD13 revisión r1 ───────────────────────────────────────────────────
+
+@test "aud13 r1 P2: project symlinked outside the workspace is still enforced" {
+  export SAVIA_ACM_ENFORCE=block
+  local ext="$TMP_DIR/external-pb"
+  mkdir -p "$ext/.agent-maps"; : > "$ext/.agent-maps/INDEX.acm"
+  ln -s "$ext" "$CLAUDE_PROJECT_DIR/projects/pb"
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects/pb"}}'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 r1 P2: JSON array is not evaluable and fails closed" {
+  run bash "$SCRIPT" <<< '[]'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 r1 P2: JSON string is not evaluable and fails closed" {
+  run bash "$SCRIPT" <<< '"x"'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 r1 P2: Grep with non-object tool_input fails closed" {
+  run bash "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":"x"}'
+  [[ "$status" -eq 2 ]]
+}
+
+# ── AUD13 revisión Codex: realpath ausente o fallido ─────────────────────
+
+@test "aud13 codex P2: missing realpath is blocked (fail closed)" {
+  export SAVIA_ACM_ENFORCE=block
+  local bindir="$TMP_DIR/norealpath"; mkdir -p "$bindir"
+  for t in bash cat dirname timeout awk sed date mkdir grep readlink printf env jq; do
+    p=$(command -v "$t") && ln -s "$p" "$bindir/$t"
+  done
+  PATH="$bindir" run "$bindir/bash" "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects/alpha"}}'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 codex P2: failing realpath is blocked (fail closed)" {
+  export SAVIA_ACM_ENFORCE=block
+  local bindir="$TMP_DIR/badrealpath"; mkdir -p "$bindir"
+  for t in bash cat dirname timeout awk sed date mkdir grep readlink printf env jq; do
+    p=$(command -v "$t") && ln -s "$p" "$bindir/$t"
+  done
+  printf '#!/bin/sh\nexit 1\n' > "$bindir/realpath"; chmod +x "$bindir/realpath"
+  PATH="$bindir" run "$bindir/bash" "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects/alpha"}}'
+  [[ "$status" -eq 2 ]]
+}
+
+@test "aud13 codex P2: SAVIA_ACM_ENFORCE=off bypasses missing realpath" {
+  export SAVIA_ACM_ENFORCE=off
+  local bindir="$TMP_DIR/norealpath2"; mkdir -p "$bindir"
+  for t in bash cat dirname timeout awk sed date mkdir grep readlink printf env jq; do
+    p=$(command -v "$t") && ln -s "$p" "$bindir/$t"
+  done
+  PATH="$bindir" run "$bindir/bash" "$SCRIPT" <<< '{"tool_name":"Grep","tool_input":{"pattern":".*","path":"projects/alpha"}}'
+  [[ "$status" -eq 0 ]]
 }

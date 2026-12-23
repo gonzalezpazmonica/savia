@@ -72,13 +72,13 @@ teardown() {
   [[ "$output" != *"Plan Gate"* ]]
 }
 
-@test "allow: no projects directory — skip silently" {
+@test "allow: no projects directory — exits 0 with explicit warning (AUD14)" {
   cd "$BATS_TEST_DIRNAME/.."
   # TEST_TMPDIR has no projects/ dir
   export CLAUDE_TOOL_INPUT_FILE="src/handler.py"
   run bash "$SCRIPT"
   [[ "$status" -eq 0 ]]
-  [[ -z "$output" ]]
+  [[ "$output" == *"Plan Gate"* ]]
 }
 
 @test "never blocks: always exits 0 even with warning" {

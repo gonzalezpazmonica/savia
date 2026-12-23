@@ -117,6 +117,7 @@ hook() {
 @test "Write/Edit sin file_path falla cerrado; otras herramientas sin file_path pasan" {
   run bash -c "printf '%s' '{\"tool_name\":\"Write\",\"tool_input\":{}}' | bash '$SCRIPT'"
   [ "$status" -eq 2 ]
+  [[ "$output" == *"malformada"* ]]
   run bash -c "printf '%s' '{\"tool_name\":\"Bash\",\"tool_input\":{}}' | bash '$SCRIPT'"
   [ "$status" -eq 0 ]
 }
