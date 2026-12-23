@@ -413,6 +413,18 @@ verify_manifest() {
 }
 
 # ── Restaurar ──────────────────────────────────────────────────────
+# Lo descifrado a medias es texto en claro: se borra si la restauración falla
+# o se interrumpe.
+discard_restore() {
+  trap - EXIT INT TERM HUP
+  if safe_rm_rf "$BACKUP_DIR" "$RESTORE_DIR"; then
+    log_info "Borrados los datos parciales de esta restauración."
+  else
+    log_error "No se pudieron borrar los datos parciales sin cifrar: bórralos a mano en $RESTORE_DIR/"
+  fi
+  log_info "La copia cifrada no se ha tocado: puedes reintentar."
+}
+
 do_restore() {
   ensure_config
 
@@ -442,15 +454,17 @@ do_restore() {
   # y si algo falla solo se borra lo creado por esta ejecución.
   local restore_dir
   restore_dir=$(mktemp -d "$BACKUP_DIR/restore-XXXXXX")
+  RESTORE_DIR="$restore_dir"
+  trap 'discard_restore' EXIT
+  trap 'discard_restore; exit 129' HUP
+  trap 'discard_restore; exit 130' INT
+  trap 'discard_restore; exit 143' TERM
   if ! do_decrypt "$latest" "$restore_dir" "$passphrase"; then
-    if safe_rm_rf "$BACKUP_DIR" "$restore_dir"; then
-      log_info "Borrados los datos parciales de esta restauración."
-    else
-      log_error "No se pudieron borrar los datos parciales sin cifrar: bórralos a mano en $restore_dir/"
-    fi
-    log_info "La copia cifrada no se ha tocado: puedes reintentar."
+    discard_restore
     return 1
   fi
+  # Descifrado entero: desde aquí se conserva aunque se interrumpa.
+  trap - EXIT INT TERM HUP
 
   log_info "Verificando SHA256..."
   if ! verify_manifest "$restore_dir/data"; then

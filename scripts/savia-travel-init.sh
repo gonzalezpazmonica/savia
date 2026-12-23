@@ -124,10 +124,19 @@ main() {
     return 1
   fi
 
-  mkdir -p "$HOME/claude"
-  if ! tar xzf "$tmp_dir/savia.tar.gz" -C "$HOME/claude" --strip-components=1; then
-    echo "❌ Extraction failed: $HOME/claude/ may be incomplete."
-    return 1
+  # Junto a savia-travel-ops.sh, lo parcial se borra como en unpack; copiado
+  # suelto, el script sigue funcionando y avisa de lo incompleto.
+  local ops
+  ops="$(dirname "${BASH_SOURCE[0]}")/savia-travel-ops.sh"
+  if [[ -f "$ops" ]]; then
+    source "$ops"
+    safe_extract "$tmp_dir/savia.tar.gz" "$HOME/claude" || return 1
+  else
+    mkdir -p "$HOME/claude"
+    if ! tar xzf "$tmp_dir/savia.tar.gz" -C "$HOME/claude" --strip-components=1; then
+      echo "❌ Extraction failed: $HOME/claude/ may be incomplete."
+      return 1
+    fi
   fi
 
   mkdir -p "$HOME/.claude" "$HOME/.pm-workspace"
