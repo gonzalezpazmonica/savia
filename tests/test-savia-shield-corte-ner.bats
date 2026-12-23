@@ -159,6 +159,10 @@ run_gate_hook() {
   py main_gate_ner_fails
 }
 
+@test "mask no declara seguro un texto que el NER no analizó" {
+  py main_mask_ner_incomplete
+}
+
 @test "NER error: el log no arrastra el texto analizado" {
   py main_ner_error_hides_text
 }

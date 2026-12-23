@@ -274,6 +274,21 @@ def main_ner_error_hides_text():
     assert "RuntimeError" in err.getvalue() and NAME not in err.getvalue(), err.getvalue()
 
 
+def main_mask_ner_incomplete():
+    clean = "texto sin nada que detectar"
+    for fail in (("es", "en"), ("es",), ("en",)):
+        result = _main_daemon(NameNER(fail=fail)).mask(NAME + " firma el acta")
+        assert result["safe"] is False and result["verified"] is False, (fail, result)
+        result = _main_daemon(NameNER(fail=fail)).mask(clean)
+        assert result["safe"] is False and result["verified"] is False, (fail, result)
+    with contextlib.redirect_stderr(io.StringIO()):
+        result = _missing_model_daemon().mask(clean)
+    assert result["safe"] is False and result["verified"] is False, result
+    # Control: con el análisis completo, un texto limpio sigue siendo seguro.
+    result = _main_daemon(NameNER()).mask(clean)
+    assert result["safe"] is True and result["verified"] is True, result
+
+
 def crosswrite_past_ten_thousand():
     daemon = load("savia-shield-daemon.py")
     target = Path(daemon.PROJ) / "docs" / "cfg.md"
