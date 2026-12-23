@@ -1,0 +1,106 @@
+#!/usr/bin/env bats
+
+setup() {
+  ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
+  PAT_HOOK="$ROOT/.claude/hooks/block-pat-file-write.sh"
+  ISO_HOOK="$ROOT/.claude/hooks/project-isolation-gate.sh"
+  SOV_HOOK="$ROOT/.claude/hooks/data-sovereignty-gate.sh"
+  TMP="$BATS_TEST_TMPDIR"
+}
+
+make_pat_input() {
+  local size="$1" placement="$2" lines="$3" filler left right credential content
+  credential=$(printf '%052d' 0 | tr '0' 'a')
+  filler=$(head -c "$size" /dev/zero | tr '\000' x)
+  left="${filler:0:size/2}"; right="${filler:size/2}"
+  if [[ "$lines" == many ]]; then
+    left=$(printf '%s' "$left" | fold -w 80 | sed ':a;N;$!ba;s/\n/\\n/g')
+    right=$(printf '%s' "$right" | fold -w 80 | sed ':a;N;$!ba;s/\n/\\n/g')
+  fi
+  case "$placement" in
+    start) content="!$credential!$left$right" ;;
+    middle) content="$left!$credential!$right" ;;
+    end) content="$left$right!$credential!" ;;
+    none) content="$left$right" ;;
+  esac
+  printf '{"tool_input":{"file_path":"src/example.txt","content":"%s"}}' "$content"
+}
+
+assert_pat_result() {
+  local size="$1" placement="$2" lines="$3" expected="$4"
+  make_pat_input "$size" "$placement" "$lines" > "$TMP/input.json"
+  run bash -c 'cat "$1" | env CLAUDE_PROJECT_DIR="$2" bash "$3"' _ \
+    "$TMP/input.json" "$ROOT" "$PAT_HOOK"
+  [ "$status" -eq "$expected" ]
+}
+
+@test "PAT al inicio bloquea con 1 KB en una línea" { assert_pat_result 1024 start one 2; }
+@test "PAT en medio bloquea con 70 KB en muchas líneas" { assert_pat_result 71680 middle many 2; }
+@test "PAT al final bloquea con 1 MB en una línea" { assert_pat_result 1048576 end one 2; }
+@test "PAT al inicio bloquea con 70 KB en una línea" { assert_pat_result 71680 start one 2; }
+@test "PAT en medio bloquea con 1 MB en muchas líneas" { assert_pat_result 1048576 middle many 2; }
+@test "PAT al final bloquea con 1 KB en muchas líneas" { assert_pat_result 1024 end many 2; }
+@test "1 KB sin credencial pasa" { assert_pat_result 1024 none one 0; }
+@test "70 KB sin credencial pasa" { assert_pat_result 71680 none many 0; }
+@test "1 MB sin credencial pasa" { assert_pat_result 1048576 none one 0; }
+
+@test "PAT bloquea incluso al final de 1 MB sin jq ni python3" {
+  make_pat_input 1048576 end many > "$TMP/input.json"
+  mkdir -p "$TMP/minimal-bin"
+  for tool in jq python3; do printf '#!/bin/sh\nexit 127\n' > "$TMP/minimal-bin/$tool"; chmod +x "$TMP/minimal-bin/$tool"; done
+  run bash -c 'cat "$1" | env PATH="$2:/usr/bin:/bin" CLAUDE_PROJECT_DIR="$3" bash "$4"' _ \
+    "$TMP/input.json" "$TMP/minimal-bin" "$ROOT" "$PAT_HOOK"
+  [ "$status" -eq 2 ]
+}
+
+@test "JSON no objeto bloquea PAT sin jq ni python3" {
+  mkdir -p "$TMP/minimal-bin"
+  for tool in jq python3; do printf '#!/bin/sh\nexit 127\n' > "$TMP/minimal-bin/$tool"; chmod +x "$TMP/minimal-bin/$tool"; done
+  run bash -c 'printf "%s" "[]" | env PATH="$1:/usr/bin:/bin" CLAUDE_PROJECT_DIR="$2" bash "$3"' _ \
+    "$TMP/minimal-bin" "$ROOT" "$PAT_HOOK"
+  [ "$status" -eq 2 ]
+}
+
+@test "proyecto distinto se bloquea con proyecto activo" {
+  local ws input
+  ws="$TMP/ws"; mkdir -p "$ws/projects/alpha" "$ws/projects/beta"
+  input='{"tool_input":{"content":"referencia projects/beta/docs/"}}'
+  run bash -c 'printf "%s" "$1" | env SAVIA_WORKSPACE_DIR="$2" SAVIA_ACTIVE_PROJECT=alpha bash "$3"' _ "$input" "$ws" "$ISO_HOOK"
+  [ "$status" -eq 2 ]
+}
+
+@test "proyecto activo pasa con proyecto activo" {
+  local ws input
+  ws="$TMP/ws"; mkdir -p "$ws/projects/alpha" "$ws/projects/beta"
+  input='{"tool_input":{"content":"referencia projects/alpha/docs/"}}'
+  run bash -c 'printf "%s" "$1" | env SAVIA_WORKSPACE_DIR="$2" SAVIA_ACTIVE_PROJECT=alpha bash "$3"' _ "$input" "$ws" "$ISO_HOOK"
+  [ "$status" -eq 0 ]
+}
+
+make_sovereignty_input() {
+  local size="$1" placement="$2" lines="$3" filler credential content
+  filler=$(head -c "$size" /dev/zero | tr '\000' x)
+  credential="AKIA$(printf '%016d' 0)"
+  case "$placement" in
+    start) content="$credential $filler" ;;
+    middle) content="${filler:0:size/2} $credential ${filler:size/2}" ;;
+    end) content="$filler $credential" ;;
+    none) content="$filler" ;;
+  esac
+  if [[ "$lines" == many ]]; then content=$(printf '%s' "$content" | fold -w 80 | sed ':a;N;$!ba;s/\n/\\n/g'); fi
+  printf '{"tool_input":{"file_path":"src/example.txt","content":"%s"}}' "$content"
+}
+
+assert_sovereignty_result() {
+  local size="$1" placement="$2" lines="$3" expected="$4"
+  make_sovereignty_input "$size" "$placement" "$lines" > "$TMP/sovereignty.json"
+  mkdir -p "$TMP/home"
+  run bash -c 'cat "$1" | env HOME="$2" CLAUDE_PROJECT_DIR="$3" bash "$4"' _ \
+    "$TMP/sovereignty.json" "$TMP/home" "$ROOT" "$SOV_HOOK"
+  [ "$status" -eq "$expected" ]
+}
+
+@test "data sovereignty bloquea credencial al inicio de 1 KB" { assert_sovereignty_result 1024 start one 2; }
+@test "data sovereignty bloquea credencial en medio de 70 KB multilínea" { assert_sovereignty_result 71680 middle many 2; }
+@test "data sovereignty bloquea credencial al final de 1 MB multilínea" { assert_sovereignty_result 1048576 end many 2; }
+@test "data sovereignty permite 1 MB sin credencial" { assert_sovereignty_result 1048576 none one 0; }
