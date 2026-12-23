@@ -46,6 +46,9 @@ esac
 # Queda fuera de `search --min-origin agent|owner`, no se fija tras compactar (con proyecto
 # aún puede salir como reciente) y `consolidate` lo pasa a cuarentena.
 CMD=(bash "$STORE" save --type "$MEMORY_TYPE" --title "$TITLE" --origin untrusted)
+# El upsert va por topic_key sin mirar el origen: con prefijo propio, un título ajeno
+# no sustituye una entrada propia del mismo tipo.
+CMD+=(--topic "$(bash "$STORE" suggest-topic "digest/$MEMORY_TYPE" "$TITLE")")
 [[ -n "$PROJECT" ]] && CMD+=(--project "$PROJECT")
 [[ -n "$WHAT" ]] && CMD+=(--what "$WHAT")
 [[ -n "$WHY" ]] && CMD+=(--why "$WHY")
