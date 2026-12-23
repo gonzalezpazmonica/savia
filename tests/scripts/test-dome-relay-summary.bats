@@ -74,3 +74,7 @@ line() { printf '{"fecha":"%s","destino":"%s","nivel":"N2","autonoma":%s,"sesion
   [[ "$output" == *"la regla puede no estar activa"* ]]
   [[ "$output" == *"no haber podido anotar"* ]]
 }
+
+@test "relay-sinks.md dice que un caso sin identificador de sesión no prueba una lectura" {
+  grep -qF '`sin-id` no prueban que la sesión leyera nada' "$REPO_ROOT/docs/rules/domain/relay-sinks.md"
+}
