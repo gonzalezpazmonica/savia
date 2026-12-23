@@ -7,8 +7,12 @@
 Entrada de `report` ({"prs": [...]}), una PR por elemento:
   number, ready_at (o null), merged_at (o null), closed_at, main_updates (int o null),
   runs: [{check, sha, ts}]
-Registro local (opcional, N3, solo lectura): ficheros *.jsonl con {"pr": N, "ready_at": ISO};
-solo rellena ready_at ausente. Ausente, vacio o ilegible -> "sin datos" (nunca cero).
+Registro local (opcional, N3, solo lectura): directorio de ficheros *.jsonl del mismo repositorio.
+  - ledger.jsonl del merge-sprint (SE-433): {"event": "MERGED"|"RESYNC", "pr": "N", "ts": ISO, ...};
+    da las puestas al dia del sprint (RESYNC) de cada PR que el sprint fusiono. Eventos tras --as-of ignorados.
+  - {"pr": N, "ready_at": ISO}: solo rellena ready_at ausente.
+Ausente, vacio o ilegible -> "sin datos" (nunca cero); con alguna linea ilegible el recuento de RESYNC
+tampoco se da, porque la linea perdida podia ser uno.
 
 Metricas por PR fusionada: espera (lista -> fusionada, horas), repeticiones de CI (por commit nuevo /
 relanzamiento sin commit), puestas al dia con main. Ventanas antes/despues de --cutoff-date por fecha de fusion.
@@ -47,9 +51,9 @@ def stat(vals, excluded):
             "median": rank(vals, 0.5), "p90": rank(vals, 0.9)}
 
 
-def read_registry(path):
-    """Devuelve ({pr: ready_at}, estado). Nunca lanza: lo ilegible cuenta como sin datos."""
-    ready, bad = {}, 0
+def read_registry(path, lim):
+    """Devuelve ({pr: ready_at}, estado, {pr fusionada por el sprint: n RESYNC}). Nunca lanza."""
+    ready, merged, resyncs, bad = {}, set(), {}, 0
     try:
         names = sorted(n for n in os.listdir(path) if n.endswith(".jsonl")) if path else []
     except OSError:
@@ -66,15 +70,25 @@ def read_registry(path):
                 continue
             try:
                 o = json.loads(ln)
-                if isinstance(o.get("pr"), int) and ts(o.get("ready_at")):
+                if o.get("event") in ("MERGED", "RESYNC"):
+                    pr, when = int(o["pr"]), ts(o["ts"])
+                    if when is None:
+                        bad += 1
+                    elif when > lim:
+                        continue
+                    elif o["event"] == "MERGED":
+                        merged.add(pr)
+                    else:
+                        resyncs[pr] = resyncs.get(pr, 0) + 1
+                elif isinstance(o.get("pr"), int) and ts(o.get("ready_at")):
                     ready.setdefault(o["pr"], o["ready_at"])
-                else:
-                    bad += 1
-            except (ValueError, AttributeError):
+            except (ValueError, AttributeError, KeyError, TypeError):
                 bad += 1
-    if not ready:
-        return {}, {"status": "sin datos", "records": None, "unreadable": None}
-    return ready, {"status": "ok", "records": len(ready), "unreadable": bad}
+    known = len(merged | set(ready))
+    if not known:
+        return {}, {"status": "sin datos", "records": None, "unreadable": None}, {}
+    sprint = {pr: resyncs.get(pr, 0) for pr in merged}
+    return ready, {"status": "ok", "records": known, "unreadable": bad}, sprint
 
 
 def ci_repeats(runs):
@@ -91,10 +105,11 @@ def ci_repeats(runs):
 
 
 def build(prs, cutoff, as_of, registry):
-    reg, reg_state = registry
+    reg, reg_state, sprint = (*registry, {})[:3]
     cut = ts(cutoff + "T00:00:00Z")
     lim = ts(as_of)
-    win = {k: {"wait": [], "wx": {}, "cm": [], "rl": [], "cx": {}, "up": [], "ux": {}, "closed": 0}
+    win = {k: {"wait": [], "wx": {}, "cm": [], "rl": [], "cx": {}, "up": [], "ux": {}, "rs": [], "rx": {},
+               "closed": 0}
            for k in ("before", "after")}
     after_as_of = 0
     for p in prs:
@@ -128,6 +143,12 @@ def build(prs, cutoff, as_of, registry):
             w["up"].append(p["main_updates"])
         else:
             w["ux"]["sin_dato"] = w["ux"].get("sin_dato", 0) + 1
+        why = ("sin_registro" if not sprint else "registro_incompleto" if reg_state.get("unreadable")
+               else None if p.get("number") in sprint else "fuera_del_registro")
+        if why:
+            w["rx"][why] = w["rx"].get(why, 0) + 1
+        else:
+            w["rs"].append(sprint[p["number"]])
     out = {"as_of": as_of, "cutoff_date": cutoff, "excluded_after_as_of": after_as_of,
            "registry": reg_state, "windows": {}, "comparison": {}}
     for k, w in win.items():
@@ -135,11 +156,13 @@ def build(prs, cutoff, as_of, registry):
                              "wait_hours": stat(w["wait"], w["wx"]),
                              "ci_repeats": {"by_commit": stat(w["cm"], w["cx"]),
                                             "relaunch": stat(w["rl"], w["cx"])},
-                             "main_updates": stat(w["up"], w["ux"])}
+                             "main_updates": stat(w["up"], w["ux"]),
+                             "sprint_resyncs": stat(w["rs"], w["rx"])}
     for name, get in (("wait_hours", lambda x: x["wait_hours"]),
                       ("ci_by_commit", lambda x: x["ci_repeats"]["by_commit"]),
                       ("ci_relaunch", lambda x: x["ci_repeats"]["relaunch"]),
-                      ("main_updates", lambda x: x["main_updates"])):
+                      ("main_updates", lambda x: x["main_updates"]),
+                      ("sprint_resyncs", lambda x: x["sprint_resyncs"])):
         b, a = get(out["windows"]["before"]), get(out["windows"]["after"])
         ok = b["n"] >= MIN_N and a["n"] >= MIN_N
         out["comparison"][name] = {
@@ -163,7 +186,8 @@ def fmt_md(d):
     for k in ("before", "after"):
         w = d["windows"][k]
         for label, s in (("espera (h)", w["wait_hours"]), ("CI por commit", w["ci_repeats"]["by_commit"]),
-                         ("CI relanzamiento", w["ci_repeats"]["relaunch"]), ("puestas al día", w["main_updates"])):
+                         ("CI relanzamiento", w["ci_repeats"]["relaunch"]), ("puestas al día", w["main_updates"]),
+                         ("puestas al día del sprint", w["sprint_resyncs"])):
             ex = ", ".join(f"{a}: {b}" for a, b in s["excluded"].items()) or "ninguna"
             L.append(f"| {label} | {k} | {s['n']} | {nd(s['median'])} | {nd(s['p90'])} | {ex} |")
         L.append(f"| cerradas sin fusionar | {k} | {w['closed_unmerged']} | | | |")
@@ -175,6 +199,8 @@ def fmt_md(d):
           "- Repeticiones de CI: por comprobación; «por commit» = commits nuevos con ejecución, «relanzamiento» = "
           "ejecuciones repetidas sobre el mismo commit; ambas son el máximo entre comprobaciones.",
           "- Puesta al día con main: merge de main en la rama (commit de merge). Las reescrituras de la rama no se cuentan.",
+          "- Puestas al día del sprint: eventos RESYNC del registro local por PR fusionada por el merge-sprint; "
+          "cota inferior (no ve las hechas fuera del sprint) y no se suma a la serie de GitHub.",
           "- Truncada: PR con más commits, suites, ejecuciones o eventos de los que la consulta devuelve; "
           "se excluye de CI y puestas al día.",
           "", "## Lectura", "",
@@ -193,7 +219,7 @@ def cmd_report(a):
     if ts(a.as_of) is None or ts(a.cutoff_date + "T00:00:00Z") is None:
         print("error: --as-of o --cutoff-date no válidos", file=sys.stderr)
         return 2
-    d = build(prs, a.cutoff_date, a.as_of, read_registry(a.registry_dir))
+    d = build(prs, a.cutoff_date, a.as_of, read_registry(a.registry_dir, ts(a.as_of)))
     sys.stdout.write(fmt_md(d) if a.format == "md" else json.dumps(d, indent=2, sort_keys=True) + "\n")
     return 0
 
@@ -254,6 +280,23 @@ def fetch_pr(owner, name, n):
     return ready, runs, ups, truncated
 
 
+NAME_QUERY = """query($o:String!,$r:String!){repository(owner:$o,name:$r){nameWithOwner}}"""
+
+
+def empty_is_real(owner, name):
+    """La busqueda con el nombre antiguo de un repo renombrado devuelve cero sin error: comprobar el nombre."""
+    r = run_gh(NAME_QUERY, {"o": owner, "r": name})
+    try:
+        current = r["data"]["repository"]["nameWithOwner"]
+    except (TypeError, KeyError):
+        print("error: consulta a GitHub fallida", file=sys.stderr)
+        return False
+    if current.lower() != f"{owner}/{name}".lower():
+        print(f"error: el repositorio ahora es {current}; repite con --repo {current}", file=sys.stderr)
+        return False
+    return True
+
+
 def cmd_fetch(a):
     owner, _, name = a.repo.partition("/")
     prs, cur = [], None
@@ -277,6 +320,8 @@ def cmd_fetch(a):
         if not more["hasNextPage"]:
             break
         cur = more["endCursor"]
+    if not prs and not empty_is_real(owner, name):
+        return 2
     with open(a.out, "w", encoding="utf-8") as f:
         json.dump({"prs": prs}, f, sort_keys=True)
     return 0
