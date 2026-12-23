@@ -3,7 +3,7 @@
 Implements A2A v1.0 protocol (JSON-RPC 2.0 + SSE) with 5 federation skills.
 Bind-gate enforced: refuses to start on non-declared interfaces.
 """
-import json, os, sys, time, uuid, hashlib, threading
+import json, math, os, re, socket, sys, time, uuid, hashlib, threading
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -22,10 +22,68 @@ SKILLS_V1 = {
 
 ALLOWLIST = set(SKILLS_V1.keys())
 
+# ── Límites de lectura (el servidor atiende las conexiones de una en una) ──
+MAX_BODY_BYTES = 1024 * 1024
+DEFAULT_READ_TIMEOUT = 10.0  # segundos por conexión; A2A_READ_TIMEOUT lo cambia
+
 class A2AHandler(BaseHTTPRequestHandler):
+    read_timeout = DEFAULT_READ_TIMEOUT
+
+    def setup(self):
+        self.timeout = self.read_timeout  # tope por operación (lectura y escritura)
+        super().setup()
+        # Plazo total de lectura: el timeout del socket se reinicia con cada byte,
+        # así que un cliente a gotas solo lo corta este temporizador.
+        self._expired = False
+        self._deadline = threading.Timer(self.read_timeout, self._expire)
+        self._deadline.daemon = True
+        self._deadline.start()
+
+    def finish(self):
+        self._deadline.cancel()
+        super().finish()
+
+    def _expire(self):
+        self._expired = True
+        try:
+            self.connection.shutdown(socket.SHUT_RD)
+        except OSError:
+            pass  # la conexión ya estaba cerrada
+
+    def _read_body(self):
+        """Cuerpo de la petición, o None si ya se ha respondido con un rechazo."""
+        if self._expired:
+            return self._reject(408, "Read timeout")
+        values = self.headers.get_all("Content-Length", [])
+        if not values:
+            return self._reject(411, "Content-Length required")
+        value = values[0].strip(" \t")
+        if len(values) > 1 or not re.fullmatch(r"[0-9]+", value):
+            return self._reject(400, "Invalid Content-Length")
+        digits = value.lstrip("0") or "0"
+        # La longitud va primero: int() falla con miles de cifras.
+        if len(digits) > len(str(MAX_BODY_BYTES)) or int(digits) > MAX_BODY_BYTES:
+            return self._reject(413, f"Request body exceeds {MAX_BODY_BYTES} bytes")
+        try:
+            body = self.rfile.read(int(digits))
+        except TimeoutError:
+            return self._reject(408, "Read timeout")
+        self._deadline.cancel()
+        if self._expired:
+            return self._reject(408, "Read timeout")
+        if len(body) != int(digits):
+            return self._reject(400, "Incomplete body")
+        return body
+
+    def _reject(self, status, message):
+        self.close_connection = True
+        self._jsonrpc_error(None, -32600, message, status)
+        return None
+
     def do_POST(self):
-        length = int(self.headers.get("Content-Length", 0))
-        body = self.rfile.read(length)
+        body = self._read_body()
+        if body is None:
+            return
         try:
             req = json.loads(body)
         except json.JSONDecodeError:
@@ -73,8 +131,8 @@ class A2AHandler(BaseHTTPRequestHandler):
         resp = {"jsonrpc": "2.0", "id": msg_id, "result": result}
         self.wfile.write(json.dumps(resp).encode())
 
-    def _jsonrpc_error(self, msg_id, code, message):
-        self.send_response(200)
+    def _jsonrpc_error(self, msg_id, code, message, status=200):
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
         resp = {"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": message}}
@@ -95,6 +153,15 @@ def main():
     if args.allowed_interface and args.host != args.allowed_interface:
         print(f"BIND-GATE ABORT: host={args.host} not in declared interface {args.allowed_interface}", file=sys.stderr)
         sys.exit(1)
+
+    try:
+        read_timeout = float(os.environ.get("A2A_READ_TIMEOUT", DEFAULT_READ_TIMEOUT))
+    except ValueError:
+        read_timeout = 0.0
+    if not (math.isfinite(read_timeout) and 0 < read_timeout <= 3600):
+        print("ABORT: A2A_READ_TIMEOUT must be a number of seconds in (0, 3600]", file=sys.stderr)
+        sys.exit(1)
+    A2AHandler.read_timeout = read_timeout
 
     server = HTTPServer((args.host, args.port), A2AHandler)
     print(f"A2A server: {args.host}:{args.port} (skills={len(ALLOWLIST)})")
