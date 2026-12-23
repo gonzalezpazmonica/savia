@@ -35,9 +35,9 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 #   Con modelo local para P10: tests/fixtures/se515-s1/p10-decider.py.
 # Salida: cases, emitting_cases, changed, changed_controls, errors, verdict
 #   (cambio | sin efecto | sin muestra | no-go | ruido | incompleto); ruido = cambió un control.
-#   --out: filas por caso legibles por S09 (case_id, control, decision_off, decision_on, changed,
-#   injector_failed, emitted_criteria, cost_ms_off, cost_ms_on, context_chars_on), nunca el texto
-#   del prompt. Exit: 0 · 1 incompleto, ruido o no-go · 2 entrada.
+#   --out: filas por caso legibles por S09 (case_id, control, expected_decision, decision_off,
+#   decision_on, changed, injector_failed, emitted_criteria, cost_ms_off, cost_ms_on,
+#   context_chars_on), nunca el texto del prompt. Exit: 0 · 1 incompleto, ruido o no-go · 2 entrada.
 ablation_usage() { echo "Usage: learning-recall.sh ablation --cases F --injector X --decider X [--root D] [--out F]" >&2; exit 2; }
 ablation() {
   local CASES="" DECIDER="" INJECTOR="" TARGET_ROOT="$ROOT" OUT=""
