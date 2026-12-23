@@ -22,11 +22,13 @@ token_budget: 560
 1. TERMINAR el trabajo (código, docs, tests, fragmento en CHANGELOG.d/)
 2. GENERAR derivados: bash scripts/derived.sh ensure   (sin commit)
 3. VERIFICAR CI local: bash scripts/validate-ci-local.sh
-4. ESCANEAR: bash scripts/confidentiality-scan.sh --pr
-5. COMMIT, push de la rama agent/* y PR Draft (/pr-plan)
+4. COMMIT en la rama agent/*
+5. ESCANEAR lo commiteado: bash scripts/confidentiality-scan.sh --pr
+6. PUBLICAR: push de la rama y PR Draft (/pr-plan)
 ```
 
-Un commit posterior no exige re-firma: repite los pasos 3 y 4.
+`--pr` solo mira `origin/main...HEAD`: antes del commit da CLEAN sin haber visto el
+trabajo. Un commit posterior no exige re-firma: repite los pasos 3, 4 y 5.
 
 Si la PR lleva un derivado en su diff: `bash scripts/derived.sh drop`.
 
