@@ -115,9 +115,9 @@ con el parche.
 | AC8 | `test-dome-read-marks.bats` (lectura) y `test-dome-relay.bats` (salida) | Solo lectura |
 | AC9 | `test-dome-read-marks.bats` (marca) y `test-dome-relay.bats` (variable y rama `agent/*`) | Solo marca |
 
-Pendiente fuera del parche: el matcher de `dome-guard.sh` en la configuración no incluye conectores de correo o chat,
-`WebFetch` ni `WebSearch`, así que en Claude Code la regla no los ve; la suite nueva no está en la CI; D1 a D3 siguen
-con la propuesta de partida (D1, denegar N3+ hacia N1, no está implementada: se pregunta).
+El parche incluye además el matcher de `dome-guard.sh` con `WebFetch`, `WebSearch` y todas las herramientas MCP, y la
+suite `test-dome-relay.bats` en la CI; ninguna de las dos cosas está en `main`. D1 a D3 siguen con la propuesta de
+partida (D1, denegar N3+ hacia N1, no está implementada: se pregunta).
 
 ## OpenCode Implementation Plan
 
