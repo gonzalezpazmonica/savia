@@ -6,7 +6,8 @@
 # más de 64 KB detrás (salvo donde el hook recorta el contenido, que se indica).
 
 ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
-HOOKS="$ROOT/.claude/hooks"
+# SIGPIPE_HOOKS_DIR mide la misma suite contra otra copia de los hooks (rojo antes, verde después).
+HOOKS="${SIGPIPE_HOOKS_DIR:-$ROOT/.claude/hooks}"
 
 setup() {
   export WS="$BATS_TEST_TMPDIR/ws" HOME="$BATS_TEST_TMPDIR/home" TMPDIR="$BATS_TEST_TMPDIR"
@@ -203,19 +204,14 @@ repo_savia_en_main() {
   [[ "$output" == *"PROTECTED_JOB_NAMES"* ]]
 }
 
-@test "solo lectura: un rm seguido de muchas líneas cortas bloquea y la orden no llega a grep por tubería" {
-  # El hook recorta a 600 caracteres: cabe en la tubería y el fallo es una carrera (medido: 3 de 200
-  # con la máquina cargada). No se puede forzar en un test, así que el rojo determinista es la forma:
-  # la orden no puede ir a `grep -q` por tubería.
+@test "solo lectura: un rm al principio de una orden de varias líneas bloquea" {
   export SAVIA_PERMISSION_MODE=read-only
+  # El hook recorta a 600 caracteres: cabe en la tubería. El productor lento fuerza la carrera.
   { echo 'rm fichero'; repite x 280; } | orden
-  local i
-  for ((i = 0; i < 20; i++)); do
-    run hook permission-mode-gate.sh
-    [ "$status" -eq 2 ]
-  done
-  run grep -cE '"\$TOOL_INPUT" *\| *grep' "$HOOKS/permission-mode-gate.sh"
-  [ "$output" = "0" ]
+  productor_lento
+  run hook permission-mode-gate.sh
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"SE-354"* ]]
 }
 
 # ── Regla 4: ruta de perfil de usuario real ──────────────────────────────────
@@ -316,4 +312,50 @@ repo_con_alta() {
   run hook prompt-hook-commit.sh
   [ "$status" -eq 2 ]
   [[ "$output" == *"CHANGELOG enlace faltante"* ]]
+}
+
+# ── Controles: los guards no bloquean por tamaño ─────────────────────────────
+teardown() { cd "$ROOT" || return 1; }
+
+@test "control (large, no block): escrituras grandes sin nada prohibido pasan" {
+  local h
+  grande 'una linea cualquiera' 'relleno inofensivo' | escritura "$WS/scripts/nuevo.sh"
+  for h in block-gitignored-references.sh validate-layer-contract.sh responsibility-judge.sh; do
+    run hook "$h"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "control (large, no block): órdenes grandes inofensivas pasan también en solo lectura" {
+  local h
+  export SAVIA_PERMISSION_MODE=read-only
+  grande 'echo hola' | orden
+  for h in agent-git-discipline.sh validate-bash-global.sh permission-mode-gate.sh; do
+    run hook "$h"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "control (empty, no block): una orden vacía pasa" {
+  local h
+  export SAVIA_PERMISSION_MODE=read-only
+  printf '' | orden
+  for h in agent-git-discipline.sh validate-bash-global.sh permission-mode-gate.sh; do
+    run hook "$h"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "control (large, no block): respuesta y encargo grandes sin promesas ni aplazamientos pasan" {
+  cd "$BATS_TEST_TMPDIR/vacio"
+  grande 'una linea cualquiera' 'relleno inofensivo' | respuesta
+  local h
+  for h in postponement-judge.sh stop-dod-gate.sh; do
+    run hook "$h"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *'"decision"'* ]]
+  done
+  grande 'una linea cualquiera' 'relleno inofensivo' | agente
+  run hook agent-dispatch-validate.sh
+  [ "$status" -eq 0 ]
 }
