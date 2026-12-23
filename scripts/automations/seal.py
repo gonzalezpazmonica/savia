@@ -1,7 +1,11 @@
 """SE-460 S1+S2 — sello de aprobacion y revalidacion en cada disparo.
 
-El sello es un HMAC-SHA256 de todos los campos que deciden si una tarea se
-ejecuta, cuando y con que autoridad. La clave vive fuera de tasks.json.
+El sello es un HMAC-SHA256 de los campos de SEALED_FIELDS: que se ejecuta, con
+que planificacion y con que autoridad. La clave vive fuera de tasks.json.
+
+No cubre todo lo que decide una ejecucion: enabled, next_run y last_run quedan
+fuera (se recalculan o cambian en cada guardado). Quien edite tasks.json puede
+reactivar o adelantar una tarea ya aprobada sin romper el sello.
 
 Limite declarado: un proceso del mismo usuario que lea la clave puede sellar.
 El sello es higiene de vigencia y procedencia, no prueba de aprobacion humana,

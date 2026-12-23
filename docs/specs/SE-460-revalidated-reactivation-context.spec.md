@@ -154,6 +154,8 @@ S2 es el consumidor de S1, por eso van juntos. El estado de la spec no cambia.
 
 - Código: `scripts/automations/seal.py` (sello y revalidación), `runner.py::run_with_checks` (camino de `run`, `execute` y `run-due`), `savia-automations.sh approve`.
 - El sello cubre además de los campos de S1: `id`, `workspace`, `schedule`, `always_allowed_tools`, `success_checks` (son órdenes de shell) y `max_retries`.
+- **Límite del sello:** `enabled`, `next_run` y `last_run` deciden también si y cuándo se ejecuta una tarea y no se sellan (`next_run` se recalcula en cada guardado). Quien edite `tasks.json` puede reactivar o adelantar una tarea ya aprobada.
+- `approve` rearma una tarea puntual solo si su historial completo está bloqueado; si ya se ejecutó, no la repite.
 - **Ruta protegida de la clave (S1): no está en `main` con este cambio.** Se entrega como parche de guards aparte.
 - «Cuenta como fallo para SE-445»: el run bloqueado no es éxito (exit 1 en `run`, ✗ en `history`, sin reintentos). Las automatizaciones no tienen contador de fallos consecutivos.
 - `AutomationScheduler` recibe un ejecutor del llamante y no tiene consumidor en producción: solo revalida si ese ejecutor es `run_with_checks`.
