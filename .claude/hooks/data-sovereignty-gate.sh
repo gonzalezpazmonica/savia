@@ -169,15 +169,31 @@ fi
 # deterministas de secretos de abajo se aplican siempre; solo el clasificador se omite, porque el
 # daemon ya clasifica. Su BLOCK sí es definitivo.
 DAEMON_DECIDED=false
+# Cuando Shield no puede analizar bien, en destinos públicos bloquea y explica (2026-12-23).
+# En los destinos protegidos N3/N4 se sigue permitiendo lo que ya se permitía.
+IS_PUBLIC_DEST=true
+is_protected_tier_dest "$NORM_PATH" && IS_PUBLIC_DEST=false
+# Plazo vencido o petición por encima del máximo del daemon.
+UNREVIEWABLE=false
+SHIELD_MAX_BYTES=1048576
 if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
   # -f: un 403 (token ausente o distinto) o un 500 deja RESULT vacío.
   # El cuerpo va por la entrada estándar: como argumento, por encima de 131072 bytes curl no
   # llegaba a ejecutarse, /gate no se llamaba y el contenido caía al respaldo, que no tiene NER.
-  RESULT=$(printf '%s' "$INPUT" | curl -sf --max-time 10 \
-    -X POST "$SHIELD_URL/gate" \
-    -H "Content-Type: application/json" \
-    $TOKEN_HEADER \
-    --data-binary @- 2>/dev/null) || RESULT=""
+  RESULT=""
+  CURL_RC=0
+  # LC_ALL=C: longitud en bytes, que es lo que cuenta el daemon.
+  if (( $(LC_ALL=C; printf '%s' "${#INPUT}") > SHIELD_MAX_BYTES )); then
+    UNREVIEWABLE=true
+  else
+    RESULT=$(printf '%s' "$INPUT" | curl -sf --max-time 10 \
+      -X POST "$SHIELD_URL/gate" \
+      -H "Content-Type: application/json" \
+      $TOKEN_HEADER \
+      --data-binary @- 2>/dev/null) || { CURL_RC=$?; RESULT=""; }
+    # 28: curl agotó su plazo.
+    (( CURL_RC == 28 )) && UNREVIEWABLE=true
+  fi
   # Solo un veredicto ALLOW/BLOCK válido decide (PR #1672 P1-1). Cualquier otra
   # respuesta (error HTTP, JSON sin veredicto, cuerpo no JSON) cae al fallback.
   VERDICT=$(printf '%s' "$RESULT" | jq -r 'if type=="object" then (.verdict // "") else "" end' 2>/dev/null) || VERDICT=""
@@ -188,6 +204,15 @@ if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
       # If BLOCK was caused only by code-like tokens (kwargs, method names,
       # framework types) in a script file, downgrade to WARN.
       SH01_ALLOW=false
+      # Falta un modelo de nombres: en destino protegido la marca no cuenta.
+      if [[ "$IS_PUBLIC_DEST" != "true" ]] && FILTERED=$(printf '%s' "$RESULT" | jq -ce '
+          select(any(.entities[]?; .type == "NER_MODEL_MISSING"))
+          | .entities |= map(select(.type != "NER_MODEL_MISSING"))' 2>/dev/null); then
+        RESULT="$FILTERED"
+        if printf '%s' "$RESULT" | jq -e 'any(.entities[]?; (.action // "BLOCK") == "BLOCK") | not' >/dev/null 2>&1; then
+          DAEMON_DECIDED=true
+        fi
+      fi
       case "$NORM_PATH" in
         *.py|*.sh|*.ps1|*.js|*.mjs|*.ts|*.tsx|*.tool|*/scripts/*|*/hooks/*|*/tools/*|*/tests/*)
           # SE-453 S6: cada patrón casa con la entidad ENTERA, solo tipos NER de nombre y fail-closed
@@ -227,8 +252,23 @@ if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
         fi
       fi
       if [[ "$DAEMON_DECIDED" != "true" ]]; then
-        echo "$RESULT" | jq -r '.entities[]? | "  [\(.type)] \(.text)"' 2>/dev/null | head -5 >&2
-        echo "BLOQUEADO [Savia Shield]: PII detectado en fichero publico" >&2
+        # Un fallo del analizador no es un hallazgo: cada uno con su mensaje.
+        FINDINGS=$(printf '%s' "$RESULT" | jq -r '.entities[]?
+          | select((.type | IN("NER_MODEL_MISSING","NER_INCOMPLETE") | not) and (.action // "BLOCK") == "BLOCK")
+          | "  [\(.type)] \(.text)"' 2>/dev/null)
+        FAILURES=$(printf '%s' "$RESULT" | jq -r '.entities[]?.type
+          | select(. == "NER_MODEL_MISSING" or . == "NER_INCOMPLETE")' 2>/dev/null)
+        MISSING=$(printf '%s' "$RESULT" | jq -r '.missing_models // [] | join(" ")' 2>/dev/null)
+        if [[ -n "$FINDINGS" || -z "$FAILURES" ]]; then
+          printf '%s\n' "$FINDINGS" | head -5 >&2
+          echo "BLOQUEADO [Savia Shield]: PII detectado en fichero publico" >&2
+        fi
+        if [[ -n "$MISSING" ]]; then
+          echo "BLOQUEADO [Savia Shield]: no se puede revisar, falta el modelo de nombres en inglés $MISSING. Instálalo con «python3 -m spacy download $MISSING» y reinicia el daemon de Shield. No es un hallazgo en tu contenido." >&2
+        fi
+        if [[ "$FAILURES" == *NER_INCOMPLETE* ]]; then
+          echo "BLOQUEADO [Savia Shield]: [NER_INCOMPLETE] el analizador falló o no terminó; no se ha podido revisar. No es un hallazgo en tu contenido." >&2
+        fi
         echo "$RESULT" | jq -c '. + {ts:now|todate,layer:"gate"}' >> "$AUDIT_LOG" 2>/dev/null
         exit 2
       fi
@@ -236,7 +276,7 @@ if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
     # Un ALLOW/WARN del daemon nunca omite el clasificador local: el daemon no se autentica y
     # cualquier proceso en su puerto puede responder ALLOW (P1 fusion8). Solo su BLOCK es definitivo.
   fi
-  echo "WARNING [Savia Shield]: el daemon no dio veredicto válido (¿token?); se aplica el fallback regex" >&2
+  [[ "$UNREVIEWABLE" == "true" ]] || echo "WARNING [Savia Shield]: el daemon no dio veredicto válido (¿token?); se aplica el fallback regex" >&2
 fi
 
 # Deterministic layer (daemon down, or daemon allowed): inline regex (path + private skip already done above)
@@ -255,6 +295,12 @@ block_fallback() {
     >> "$AUDIT_LOG" 2>/dev/null
   exit 2
 }
+
+# Público y sin análisis posible: bloquea ya, sin agotar el plazo del propio hook.
+if [[ "$UNREVIEWABLE" == "true" && "$IS_PUBLIC_DEST" == "true" ]]; then
+  echo "BLOQUEADO [Savia Shield]: el fichero es demasiado grande para revisarlo. Pártelo en ficheros más pequeños y vuelve a escribirlos. No es un hallazgo en tu contenido." >&2
+  block_fallback "content_unreviewable"
+fi
 
 # has_match <texto> <opciones y patrón de grep>. grep -c capturado lee toda la entrada: con -q salía al
 # primer acierto, echo recibía SIGPIPE y pipefail convertía el acierto en «no hay» (SC2337). Un error
