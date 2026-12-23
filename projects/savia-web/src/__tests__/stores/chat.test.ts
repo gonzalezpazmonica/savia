@@ -37,10 +37,11 @@ describe('useChatStore', () => {
     expect(store.sessionId).toBe('alice-default')
   })
 
-  it('starts with null currentTool and pendingPermission', () => {
+  it('starts with null currentTool and no approval notice', () => {
     const store = useChatStore()
     expect(store.currentTool).toBeNull()
-    expect(store.pendingPermission).toBeNull()
+    expect(store.approvalNotice).toBeNull()
+    expect(store).not.toHaveProperty('pendingPermission')
   })
 
   describe('addMessage', () => {

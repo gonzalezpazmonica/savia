@@ -118,4 +118,6 @@
     <string name="notification_channel_chat_desc">Notifications when Savia finishes responding</string>
     <string name="notification_response_ready">Savia response ready</string>
     <string name="notification_response_ready_desc">Your assistant has finished responding</string>
+    <string name="approve_in_space">Savia needs permission to use %1$s. It cannot be approved or rejected here: do it in Savia Space.</string>
+    <string name="unknown_tool">a tool</string>
 </resources>

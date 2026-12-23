@@ -135,15 +135,16 @@ task_assign() {
 }
 
 task_list() {
-  local repo_dir="${1:?}" team="${2:?}" project="${3:?}" f c
+  local repo_dir="${1:?}" team="${2:?}" project="${3:?}" f c names
   do_fetch_branch "$repo_dir" "team/$team"
+  names=$(do_list "$repo_dir" "team/$team" "$(_backlog "$project")") || return 1
   echo "📋 Tasks in $project via team/$team"
   while IFS= read -r f; do
     [[ "$(basename "$f")" =~ ^pbi-[0-9]+\.md$ ]] || continue
     c=$(do_read "$repo_dir" "team/$team" "$(_backlog "$project")/$(basename "$f")") || continue
     printf '  %s\n' "$(echo "$c" | awk -F': ' '/^(id|status|assigned|title):/ { gsub(/"/, "", $2); v[$1] = $2 }
       END { printf "%s  %-11s @%-10s %s", v["id"], v["status"], v["assigned"], v["title"] }')"
-  done < <(do_list "$repo_dir" "team/$team" "$(_backlog "$project")")
+  done <<< "$names"
 }
 
 cmd="${1:-help}"

@@ -12,6 +12,8 @@ FILE_PATH=""
 if [[ -n "$INPUT" ]]; then
   if command -v jq &>/dev/null; then
     FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty' 2>/dev/null) || FILE_PATH=""
+  else
+    source "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh" 2>/dev/null && hook_unmeasured_record ast-quality-gate-hook
   fi
 fi
 

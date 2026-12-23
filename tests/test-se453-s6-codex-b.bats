@@ -36,11 +36,12 @@ case "${*: -1}" in
     while [[ $# -gt 0 ]]; do
       case "$1" in
         -X) method="$2"; shift 2 ;;
-        -d) payload="$2"; shift 2 ;;
+        -d|--data-binary) payload="$2"; shift 2 ;;
         http://127.0.0.1:*/gate) url="$1"; shift ;;
         *) shift ;;
       esac
     done
+    [[ "$payload" != "@-" ]] || payload="$(cat)"
     [[ "$method" == POST && -n "$url" ]]
     printf '%s' "$payload" | jq -ce . > "$SH01_REQUEST"
     printf 'gate\n' >> "$SH01_CALLS"

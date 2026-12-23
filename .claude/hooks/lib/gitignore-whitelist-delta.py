@@ -12,6 +12,10 @@ import os
 import re
 import sys
 
+# GIT_* heredadas (plantilla, GIT_DIR...) cambian lo que el repo simulado considera ignorado.
+for _k in [k for k in os.environ if k.startswith("GIT_")]:
+    del os.environ[_k]
+
 WL = re.compile(r"^\s*!\s*/?projects/")
 
 

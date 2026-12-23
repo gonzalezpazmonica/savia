@@ -32,6 +32,7 @@ Ninguno — AC-2.2 satisfecho.
 | PostToolUse | repeat-tool-guard.sh | no | NONE | bloqueante | degradacion_documentada: solo Claude Code |
 | PostToolUse | sycophancy-strip.sh | si | TS_GUARD | bloqueante | sycophancyGuard |
 | PostToolUse | agent-trace-log.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
+| PostToolUse | ast-quality-gate-hook.sh | no | CI_JOB | telemetria | CI validate-ci-local.sh |
 | PostToolUse | bash-output-compress.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PostToolUse | cognitive-debt-check.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PostToolUse | cognitive-debt-telemetry.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
@@ -59,7 +60,6 @@ Ninguno — AC-2.2 satisfecho.
 | PostToolUse | speculative-skill-preload.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PostToolUse | token-tracker-middleware.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PostToolUse | acm-turn-marker.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
-| PostToolUse | ast-quality-gate-hook.sh | no | CI_JOB | warning | CI validate-ci-local.sh |
 | PostToolUse | bus-factor-warn.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
 | PostToolUse | compress-agent-output.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
 | PostToolUse | post-digestion-kg-extract.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
@@ -108,6 +108,7 @@ Ninguno — AC-2.2 satisfecho.
 | PreToolUse | validate-bash-global.sh | si | TS_GUARD | bloqueante | validateBashGlobal |
 | PreToolUse | validate-layer-contract.sh | no | NONE | bloqueante | degradacion_documentada: solo Claude Code; layer contract no portado en OpenCode |
 | PreToolUse | vault-frontmatter-gate.sh | no | NONE | bloqueante | degradacion_documentada: solo Claude Code; vault gate no portado en OpenCode |
+| PreToolUse | blast-radius-hook.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PreToolUse | cognitive-debt-hypothesis-first.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PreToolUse | contract-test-guard.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PreToolUse | live-progress-hook.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
@@ -117,7 +118,6 @@ Ninguno — AC-2.2 satisfecho.
 | PreToolUse | ast-comprehend-hook.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
 | PreToolUse | auto-grill-me.sh | si | TS_GUARD | warning | autoGrillMe |
 | PreToolUse | auto-zoom-out.sh | si | TS_GUARD | warning | autoZoomOut |
-| PreToolUse | blast-radius-hook.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
 | PreToolUse | compliance-gate.sh | no | GIT_HOOK | warning | sin efecto (exit 0); compliance en git pre-commit + CI Validate workspace |
 | PreToolUse | config-snapshot-hook.sh | no | NONE | warning | degradacion_documentada: solo Claude Code |
 | PreToolUse | dome-guard.sh | si | TS_GUARD | warning | savia-gates domeGuardVerdict |

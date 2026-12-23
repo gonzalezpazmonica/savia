@@ -84,6 +84,24 @@ verifican contra el código de `space-server` cuando exista (SE-428 sigue IMPLEM
 AC3–AC9 que dependan de `space-server` se cierran contra su código real, no contra un doble: ese
 es el sentido de SE-444.
 
+## Evidencia por criterio (inventario 2026-12-23)
+
+El alcance aprobado es S1-S2 (frontmatter `approved_by`). S3-S5 no están aprobadas y el alta de
+conectores de Space sobre la que se verifican no existe en el repositorio.
+
+| AC | Estado | Evidencia |
+|---|---|---|
+| AC1 | Cumple | `docs/rules/domain/mcp-tool-design.md` (105 líneas); `tests/test-mcp-tool-design.bats` (requiere `npm ci` en `projects/savia-vaults`) |
+| AC2 | Cumple | `scripts/mcp-security-audit.sh:117` (`osv_main`); `tests/test-mcp-osv-check.bats` |
+| AC3 | Parcial | El script sale 2 (`ASK`) sin OSV. Falta la confirmación en el alta mediada (Space) |
+| AC4 | Cumple | `scripts/mcp-security-audit.sh:167`; `tests/test-mcp-osv-check.bats` |
+| AC5-AC9 | Sin empezar | S3-S5, fuera del alcance aprobado |
+| AC10 | Por PR | `capability-entropy.py --check` PASS en esta rama; `validate-ci-local.sh --quick` se pasa en cada cambio |
+
+Pendiente de S2: solo la invocación desde el alta de conectores de Space, que no está en este
+repositorio. `/mcp-recommend` ya invoca `--osv` antes de habilitar un MCP `npx`/`uvx`
+(`.claude/commands/mcp-recommend.md`; `tests/test-mcp-recommend-osv.bats`).
+
 ## Riesgos
 
 - Salida de red a `osv.dev` al habilitar: debe constar en el entorno de red de SE-434.

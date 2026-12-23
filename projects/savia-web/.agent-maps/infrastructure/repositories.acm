@@ -14,9 +14,9 @@
 ### useSSE
 - **File**: `src/composables/useSSE.ts`
 - **Purpose**: Server-Sent Events streaming for chat (cancelable)
-- **Methods**: streamChat(message, sessionId, onEvent), sendPermission(requestId, granted), cancelStream()
+- **Methods**: streamChat(message, sessionId, onEvent), cancelStream()
 - **Events**: StreamEvent (text|start|done|error|tool_use|permission_request)
-- **Pattern**: POST to /chat with interactive=true, parse SSE events
+- **Pattern**: POST to /chat, parse SSE events
 
 ### useReportData<T>
 - **File**: `src/composables/useReportData.ts`
