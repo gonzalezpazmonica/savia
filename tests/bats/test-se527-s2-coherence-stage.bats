@@ -47,6 +47,26 @@ check_modes() {
   [ "$status" -eq 1 ]
 }
 
+@test "AC-S0 negativo: el comprobador ve los retirados en una lista en prosa con comas" {
+  mkdir -p "$TMP/root/.opencode/agents" "$TMP/root/docs"
+  # Forma exacta del árbol de decisión: viñeta con comas y último nombre en la línea siguiente.
+  printf -- '- %s, %s, %s,\n  %s.\n' "${RETIRED[@]}" > "$TMP/root/docs/arbol.md"
+  run python3 "$CHECKER" --root "$TMP/root" "${RETIRED[@]}"
+  echo "$output"
+  [ "$status" -eq 1 ]
+  for n in "${RETIRED[@]}"; do
+    [[ "$output" == *"'$n'"* ]]
+  done
+}
+
+@test "AC-S0 límite: una palabra común entre comas en prosa no es referencia" {
+  mkdir -p "$TMP/root/.opencode/agents" "$TMP/root/docs"
+  printf 'Un proceso lento, reconciler, y poco más.\n' > "$TMP/root/docs/prosa.md"
+  run python3 "$CHECKER" --root "$TMP/root" reconciler
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
 @test "modos: el agente fusionado declara los cuatro modos, ids y abstenciones" {
   run check_modes "$AGENT"
   echo "$output"
