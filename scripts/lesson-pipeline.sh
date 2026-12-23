@@ -10,6 +10,8 @@ set -uo pipefail
 #   bash scripts/lesson-pipeline.sh search  --query "keyword" [--domain domain]
 #   bash scripts/lesson-pipeline.sh stats
 #   bash scripts/lesson-pipeline.sh status
+#   bash scripts/lesson-pipeline.sh measure [--root DIR] [--vault DIR] [--lessons-dir DIR] [--sample N] [--seed S]
+#     SE-473 S0: solo lectura; JSON con % de activas sin scope, evidencia y fecha.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -226,5 +228,7 @@ case "${1:-status}" in
   search)  shift; cmd_search "$@"  ;;
   stats)   cmd_stats   ;;
   status)  cmd_status  ;;
-  *)       echo "Usage: lesson-pipeline.sh {extract|search|stats|status}" >&2; exit 1 ;;
+  # Un --root posterior del llamante prevalece sobre el del repo.
+  measure) shift; exec python3 "$SCRIPT_DIR/lib/lesson_measure.py" --root "$REPO_ROOT" "$@" ;;
+  *)       echo "Usage: lesson-pipeline.sh {extract|search|stats|status|measure}" >&2; exit 1 ;;
 esac
