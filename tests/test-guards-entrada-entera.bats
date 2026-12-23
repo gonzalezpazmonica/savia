@@ -180,6 +180,20 @@ todas() {
   [ "$status" -eq 2 ]
 }
 
+# ── Revisión r1, P2-3: referencias privadas con la entrada muda ───────────────
+@test "referencias privadas: si la entrada no llega a tiempo, bloquea" {
+  run bash -c 'sleep 3.5 | timeout 8 bash "$1"' _ "$HOOKS/block-gitignored-references.sh"
+  echo "$status $output"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no llegó entera"* ]]
+}
+
+@test "control: referencias privadas sin entrada sigue pasando" {
+  : > "$BATS_TEST_TMPDIR/in.json"
+  run hook block-gitignored-references.sh
+  [ "$status" -eq 0 ]
+}
+
 # ── Revisión r1, P2-2: sin `timeout` en el PATH (macOS sin coreutils) ──────────
 # PATH con lo que usan los hooks y sin `timeout`.
 sin_timeout() {
