@@ -23,14 +23,14 @@ probe() {
 
 @test "petición normal: misma respuesta" { probe normal; }
 @test "cuerpo justo en el tope (boundary): se atiende" { probe cl-exact-limit; }
-@test "Content-Length ausente: 411 sin leer el cuerpo" { probe cl-absent; }
-@test "Content-Length repetido: 400 sin leer el cuerpo" { probe cl-repeated; }
-@test "Content-Length negativo: 400 sin leer el cuerpo" { probe cl-negative; }
-@test "Content-Length no numérico: 400 sin leer el cuerpo" { probe cl-text; }
+@test "Content-Length ausente: 411 decidido sin esperar al cuerpo" { probe cl-absent; }
+@test "Content-Length repetido: 400 decidido sin esperar al cuerpo" { probe cl-repeated; }
+@test "Content-Length negativo: 400 decidido sin esperar al cuerpo" { probe cl-negative; }
+@test "Content-Length no numérico: 400 decidido sin esperar al cuerpo" { probe cl-text; }
 @test "Content-Length vacío: 400" { probe cl-empty; }
 @test "Content-Length con signo más: 400" { probe cl-plus; }
 @test "Content-Length con dígito no ASCII: 400" { probe cl-superscript; }
-@test "Content-Length por encima del tope: 413 sin leer el cuerpo" { probe cl-over-limit; }
+@test "Content-Length por encima del tope: 413 decidido sin esperar al cuerpo" { probe cl-over-limit; }
 @test "cuerpo large ya enviado: el cliente recibe el 413 (reject)" { probe cl-over-limit-sent; }
 @test "rechazado y mudo: no bloquea a la siguiente conexión" { probe mute-after-413; }
 @test "rechazado y a gotas: el plazo suelta la conexión (timeout)" { probe slow-after-413; }

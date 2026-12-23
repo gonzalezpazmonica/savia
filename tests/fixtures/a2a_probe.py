@@ -82,7 +82,7 @@ def check_normal(port):
 
 
 def check_rejected(port, length_headers, expected):
-    # Solo cabeceras: si el servidor intenta leer el cuerpo, no hay respuesta.
+    # Solo cabeceras: si el rechazo esperase al cuerpo, no llegaría respuesta.
     status, _, body = parse(exchange(port, request(b"", length_headers)))
     assert status == expected, f"HTTP {status}, se esperaba {expected}"
     assert json.loads(body)["error"]["code"] == -32600, body
@@ -238,7 +238,7 @@ def main():
         print(f"OK {case}")
         return
     # Casos de lentitud: plazo corto. El resto: largo, para que un rechazo
-    # no pueda deberse al plazo y solo pase si no se lee el cuerpo.
+    # no pueda deberse al plazo y solo pase si se decide sin esperar al cuerpo.
     env = {"A2A_READ_TIMEOUT": "1" if case.startswith("slow") else "30"}
     proc, port = start(server, env)
     try:

@@ -3,7 +3,7 @@
 Implements A2A v1.0 protocol (JSON-RPC 2.0 + SSE) with 5 federation skills.
 Bind-gate enforced: refuses to start on non-declared interfaces.
 """
-import json, math, os, re, socket, sys, time, uuid, hashlib, threading
+import io, json, math, os, re, select, socket, sys, time, uuid, hashlib, threading
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
@@ -27,33 +27,41 @@ MAX_BODY_BYTES = 1024 * 1024
 DEFAULT_READ_TIMEOUT = 10.0  # segundos por conexión; A2A_READ_TIMEOUT lo cambia
 LINGER_SECONDS = 1.0  # silencio máximo al descartar un cuerpo rechazado
 
+class _DeadlineReader(io.RawIOBase):
+    """Lectura del socket con un plazo total: el único reloj que la termina.
+
+    Al vencer marca `expired`, entrega lo que ya hubiera recibido (una lectura)
+    y después da fin de fichero, así el rechazo 408 se puede responder."""
+
+    def __init__(self, sock, seconds):
+        self.sock = sock
+        self.deadline = time.monotonic() + seconds
+        self.expired = False
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        if self.expired:
+            return 0
+        left = max(0.0, self.deadline - time.monotonic())
+        ready = select.select([self.sock], [], [], left)[0]
+        self.expired = left == 0 or not ready
+        return self.sock.recv_into(buffer) if ready else 0
+
 class A2AHandler(BaseHTTPRequestHandler):
     read_timeout = DEFAULT_READ_TIMEOUT
 
     def setup(self):
-        self.timeout = self.read_timeout  # tope por operación (lectura y escritura)
+        self.timeout = self.read_timeout  # tope de escritura; la lectura no depende de él
         super().setup()
-        # Plazo total de lectura: el timeout del socket se reinicia con cada byte,
-        # así que un cliente a gotas solo lo corta este temporizador.
-        self._expired = False
-        self._deadline = threading.Timer(self.read_timeout, self._expire)
-        self._deadline.daemon = True
-        self._deadline.start()
-
-    def finish(self):
-        self._deadline.cancel()
-        super().finish()
-
-    def _expire(self):
-        self._expired = True
-        try:
-            self.connection.shutdown(socket.SHUT_RD)
-        except OSError:
-            pass  # la conexión ya estaba cerrada
+        self.rfile.close()
+        self._reader = _DeadlineReader(self.connection, self.read_timeout)
+        self.rfile = io.BufferedReader(self._reader)
 
     def _read_body(self):
         """Cuerpo de la petición, o None si ya se ha respondido con un rechazo."""
-        if self._expired:
+        if self._reader.expired:
             return self._reject(408, "Read timeout")
         values = self.headers.get_all("Content-Length", [])
         if not values:
@@ -65,12 +73,8 @@ class A2AHandler(BaseHTTPRequestHandler):
         # La longitud va primero: int() falla con miles de cifras.
         if len(digits) > len(str(MAX_BODY_BYTES)) or int(digits) > MAX_BODY_BYTES:
             return self._reject(413, f"Request body exceeds {MAX_BODY_BYTES} bytes")
-        try:
-            body = self.rfile.read(int(digits))
-        except TimeoutError:
-            return self._reject(408, "Read timeout")
-        self._deadline.cancel()
-        if self._expired:
+        body = self.rfile.read(int(digits))
+        if self._reader.expired:
             return self._reject(408, "Read timeout")
         if len(body) != int(digits):
             return self._reject(400, "Incomplete body")
@@ -88,11 +92,13 @@ class A2AHandler(BaseHTTPRequestHandler):
         No guarda nada; lo acotan LINGER_SECONDS de silencio y el plazo total."""
         try:
             self.connection.shutdown(socket.SHUT_WR)
-            self.connection.settimeout(LINGER_SECONDS)
-            while self.rfile.read1(65536):
-                pass
+            while (left := self._reader.deadline - time.monotonic()) > 0:
+                if not select.select([self.connection], [], [], min(left, LINGER_SECONDS))[0]:
+                    return  # silencio
+                if not self.connection.recv(65536):
+                    return  # el cliente cerró
         except OSError:
-            pass  # silencio, o el cliente ya cerró
+            pass  # el cliente ya no está
 
     def do_POST(self):
         body = self._read_body()
