@@ -65,3 +65,25 @@ lint_repo() {
   [ ! -e "$M/PWNED" ]
   [[ "$output" == *"FAILED"* ]]
 }
+
+# Tren A 2026-12-23 (revisión r1, P2-1): los cinco hallazgos que trae #1839.
+@test "lint: agent-wait-idle.sh sin hallazgos nuevos" {
+  lint_repo
+  ! grep -q '^scripts/agent-wait-idle\.sh:' <<<"$output"
+}
+@test "lint: render-unit.sh sin hallazgos nuevos" {
+  lint_repo
+  ! grep -q '^scripts/lib/render-unit\.sh:' <<<"$output"
+}
+@test "lint: sovereignty-pack.sh sin hallazgos nuevos" {
+  lint_repo
+  ! grep -q '^scripts/sovereignty-pack\.sh:' <<<"$output"
+}
+
+@test "sovereignty-pack: --tier hostil no ejecuta ordenes y falla" {
+  run env HOME="$M" SAVIA_SOVEREIGNTY_CACHE="$M/cache" \
+    bash "$REPO/scripts/sovereignty-pack.sh" --dry-run --tier "HOME[\$(touch $M/PWNED)]"
+  [ ! -e "$M/PWNED" ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--tier"* ]]
+}
