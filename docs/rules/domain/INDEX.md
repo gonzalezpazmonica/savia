@@ -1,6 +1,6 @@
 ---
 context_tier: L3
-token_budget: 9743
+token_budget: 9740
 ---
 
 # INDEX
@@ -284,7 +284,7 @@ Auto-generated. 328 files / 39 cats. Regen: `bash scripts/rules-domain-index.sh`
 | PR Process | [`pr-natural-language-summary.md`](./pr-natural-language-summary.md) | PR Natural-Language Summary — Rule |
 | PR Process | [`pr-plan-gates.md`](./pr-plan-gates.md) | pr-plan Gates Reference |
 | PR Process | [`pr-plan-scope-trace.md`](./pr-plan-scope-trace.md) | G13 Scope-trace audit — pr-plan gate |
-| PR Process | [`pr-signing-protocol.md`](./pr-signing-protocol.md) | PR Signing Protocol — Zero re-sign commits |
+| PR Process | [`pr-signing-protocol.md`](./pr-signing-protocol.md) | Cierre de PR sin firma (SE-501) |
 | Profile | [`client-profile-config.md`](./client-profile-config.md) | Regla: Configuración de Perfiles de Cliente |
 | Profile | [`profile-onboarding.md`](./profile-onboarding.md) | <!-- context_tier: L3 token_budget: 1380 --> |
 | Radical Honesty | [`radical-honesty-enforcement.md`](./radical-honesty-enforcement.md) | Radical Honesty — Enforcement (SPEC-192) |
