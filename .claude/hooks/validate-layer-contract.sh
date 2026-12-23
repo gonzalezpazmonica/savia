@@ -13,6 +13,9 @@ if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
   source "$LIB_DIR/profile-gate.sh" && profile_gate "standard"
 fi
 
+source "$LIB_DIR/analysis-deadline.sh" 2>/dev/null || { echo "BLOCKED: SE-001 falta lib/analysis-deadline.sh; no se puede evaluar." >&2; exit 2; }
+savia_deadline "${BASH_SOURCE[0]}" "SE-001"
+
 # Read hook input from stdin with explicit timeout
 INPUT=""
 if [[ ! -t 0 ]]; then
@@ -50,15 +53,17 @@ try:
         v = src.get('file_path', src.get('path', ''))
     else:
         v = src.get('content', src.get('new_string', src.get('new_str', src.get('file_text', ''))))
-    print(str(v)[:8000])
+    v = str(v)
 except (ValueError, KeyError, AttributeError, TypeError):
-    print('')
+    v = ''
+# Texto entero; una pareja suplente suelta se sustituye en vez de abortar la extraccion.
+sys.stdout.buffer.write(v.encode('utf-8', 'replace'))
 " "$1" 2>/dev/null
 }
 FILE_PATH=$(parse_field path)
 [[ -z "$FILE_PATH" ]] && layer_fail "JSON invalido o sin ruta (tool_input.file_path / toolArgs.path)"
 
-CONTENT=$(parse_field content)
+CONTENT=$(parse_field content) || layer_fail "no se puede leer el contenido completo"
 [[ -z "$CONTENT" ]] && exit 0
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"

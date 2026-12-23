@@ -22,6 +22,9 @@ set -uo pipefail
 SAVIA_PERMISSION_MODE="${SAVIA_PERMISSION_MODE:-full}"
 [[ "$SAVIA_PERMISSION_MODE" != "read-only" ]] && exit 0
 
+source "$(dirname "${BASH_SOURCE[0]}")/lib/analysis-deadline.sh" 2>/dev/null || { echo "BLOQUEADO [SE-354]: falta lib/analysis-deadline.sh; no se puede evaluar." >&2; exit 2; }
+savia_deadline "${BASH_SOURCE[0]}" "SE-354"
+
 # Tools de mutación — denegadas por diseño en read-only
 MUTATION_TOOLS="Write|Edit|MultiEdit|apply_patch|create_file|modify_file"
 
@@ -32,10 +35,7 @@ MUTATION_CMDS='git[[:space:]]+(push|commit|merge|rebase|reset --hard|checkout \.
 WHITELIST_READ_SAFE='git[[:space:]]+(status|log|diff|show|fetch|rev-parse|branch|remote|ls-files|check-ignore)|^(ls|cat|grep|rg|find|wc|head|tail|sed -n|awk|jq|python3? -c|bash -n|wc -l)[[:space:]]'
 
 # ── Leer entrada PreToolUse (JSON) ────────────────────────────────────────────
-INPUT=""
-if [[ ! -t 0 ]]; then
-  INPUT=$(timeout 2 cat 2>/dev/null) || true
-fi
+savia_read_input 2 "SE-354"
 [[ -z "$INPUT" ]] && exit 0
 
 if ! echo "$INPUT" | python3 -c "import sys,json; json.load(sys.stdin)" 2>/dev/null; then
@@ -51,8 +51,16 @@ TOOL_INPUT=$(echo "$INPUT" | python3 -c "
 import sys, json
 d = json.load(sys.stdin)
 ti = d.get('tool_input', {}) or {}
-print(str(ti.get('command', ti.get('path', ti.get('file_path', ''))))[:600])
-" 2>/dev/null) || TOOL_INPUT=""
+v = str(ti.get('command', ti.get('path', ti.get('file_path', ''))))
+# Texto entero; una pareja suplente suelta se sustituye en vez de abortar la extraccion.
+sys.stdout.buffer.write(v.encode('utf-8', 'replace'))
+" 2>/dev/null) || {
+  if [[ "$TOOL_NAME" == "Bash" ]]; then
+    echo "BLOQUEADO [SE-354]: no se puede leer el comando completo; no se puede evaluar en read-only." >&2
+    exit 2
+  fi
+  TOOL_INPUT=""
+}
 
 # ── Verificación 1: tool de mutación directa ──────────────────────────────────
 if echo "$TOOL_NAME" | grep -qE "^($MUTATION_TOOLS)$"; then
@@ -62,13 +70,12 @@ fi
 
 # ── Verificación 2: Bash con comando de mutación ──────────────────────────────
 if [[ "$TOOL_NAME" == "Bash" ]]; then
-  # Comando read-safe → permitido
-  if grep -qE "$WHITELIST_READ_SAFE" < <(echo "$TOOL_INPUT"); then
-    exit 0
-  fi
-  # Comando de mutación → bloqueado
-  if grep -qE "$MUTATION_CMDS" < <(echo "$TOOL_INPUT"); then
-    echo "BLOQUEADO [SE-354]: comando de mutación en sesión read-only: $TOOL_INPUT" >&2
+  # Línea a línea sobre el comando entero: bloquea la primera que mute y no sea read-safe. Una línea
+  # de consulta no exime a las demás.
+  OFFENDING=$(printf '%s\n' "$TOOL_INPUT" | grep -aE "$MUTATION_CMDS" | grep -avE "$WHITELIST_READ_SAFE")
+  if [[ -n "$OFFENDING" ]]; then
+    OFFENDING="${OFFENDING%%$'\n'*}"
+    echo "BLOQUEADO [SE-354]: comando de mutación en sesión read-only: ${OFFENDING:0:200}" >&2
     exit 2
   fi
 fi

@@ -14,11 +14,11 @@ fi
 
 [[ "${RESPONSIBILITY_JUDGE_ENABLED:-true}" == "false" ]] && exit 0
 
+source "$LIB_DIR/analysis-deadline.sh" 2>/dev/null || { echo "RESPONSIBILITY JUDGE: falta lib/analysis-deadline.sh; bloqueado sin evaluar." >&2; exit 2; }
+savia_deadline "${BASH_SOURCE[0]}" "responsibility-judge"
+
 # Read hook input from stdin
-INPUT=""
-if [[ ! -t 0 ]]; then
-  INPUT=$(timeout 3 cat 2>/dev/null) || true
-fi
+savia_read_input 3 "responsibility-judge"
 [[ -z "$INPUT" ]] && exit 0
 
 # Extract file path and content from hook JSON
@@ -38,9 +38,12 @@ try:
     d = json.load(sys.stdin)
     p = d.get('tool_input', {})
     c = p.get('content', p.get('new_string', ''))
-    print(c[:3000])
-except: pass
-" 2>/dev/null)
+    c = c if isinstance(c, str) else ''
+except (ValueError, AttributeError):
+    c = ''
+# Texto entero; una pareja suplente suelta se sustituye en vez de abortar la extraccion.
+sys.stdout.buffer.write(c.encode('utf-8', 'replace'))
+" 2>/dev/null) || { echo "RESPONSIBILITY JUDGE: no se puede leer entero $FILE_PATH; bloqueado." >&2; exit 2; }
 [[ -z "$CONTENT" ]] && exit 0
 
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
@@ -113,12 +116,13 @@ fi
 # Spanish prose uses common words (e.g. "todo"=everything) that match the sequence
 # when grep is case-insensitive. Uppercase-only + file-type narrowing removes the
 # false positive without weakening real shortcut detection.
+# Line by line over the whole content: a ticket on one line does not exempt another line.
 if [[ -z "$PATTERN" ]]; then
   # Skip markdown/docs: prose legitimately uses words matching these sequences.
   if ! echo "$FILE_PATH" | grep -qiE '\.(md|mdx|txt|rst)$|CHANGELOG\.d/|/docs/'; then
     # Drop -i flag: code convention is uppercase only.
-    if < <(echo "$CONTENT") grep -qE '\b(TODO|FIXME|HACK)\b' && \
-       ! < <(echo "$CONTENT") grep -qE '\b(TODO|FIXME|HACK)\s*[\(\[]\s*(AB#|@|#[0-9])'; then
+    if grep -qE '\b(TODO|FIXME|HACK)\b' \
+       < <(printf '%s\n' "$CONTENT" | grep -avE '\b(TODO|FIXME|HACK)\s*[\(\[]\s*(AB#|@|#[0-9])'); then
       PATTERN="S-06"
       DETAIL="TODO/FIXME without ticket reference"
     fi
