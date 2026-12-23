@@ -17,7 +17,8 @@ export interface RouteChoice {
   motive: string;
 }
 
-const TEMPORAL = /\b(vigente|vigencia|revisi[oó]n|versi[oó]n|derogad[oa]|sustituy\w*|sustituid[oa]|reemplaz\w*|superseded?)(?![\p{L}])/iu;
+// Límites con `\p{L}`: `\b` y `\w` no cuentan las vocales acentuadas («sustituyó»).
+const TEMPORAL = /(?<![\p{L}])(vigentes?|vigencias?|revisi(?:[oó]n|ones)|versi(?:[oó]n|ones)|derog\p{L}*|sustitu\p{L}*|reempla[zc]\p{L}*|superseded?)(?![\p{L}])/iu;
 const EXACT_ID = /\b[A-Z]{2,6}-(?:\d{4}-)?\d{1,5}\b/;
 const NEGATION = /(?<![\p{L}])(no|nunca|sin|salvo|excepto|tampoco|ni)(?![\p{L}])/iu;
 /** Candidatos mirados para medir la dispersión, y documentos distintos que la definen. */
