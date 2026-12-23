@@ -295,7 +295,12 @@ block_fallback() {
 
 # Público y sin análisis posible: bloquea ya, sin agotar el plazo del propio hook.
 if [[ "$UNREVIEWABLE" == "true" && "$IS_PUBLIC_DEST" == "true" ]]; then
-  echo "BLOQUEADO [Savia Shield]: el fichero es demasiado grande para revisarlo. Pártelo en ficheros más pequeños y vuelve a escribirlos. No es un hallazgo en tu contenido." >&2
+  # 28: venció el plazo de curl; no prueba que el fichero sea grande.
+  if (( ${CURL_RC:-0} == 28 )); then
+    echo "BLOQUEADO [Savia Shield]: el daemon de Shield no respondió dentro del plazo y no se ha podido revisar. Reintenta. Si vuelve a pasar, el daemon va lento o el fichero es demasiado grande para revisarlo a tiempo: Pártelo en ficheros más pequeños si es grande. No es un hallazgo en tu contenido." >&2
+  else
+    echo "BLOQUEADO [Savia Shield]: el fichero es demasiado grande para revisarlo. Pártelo en ficheros más pequeños y vuelve a escribirlos. No es un hallazgo en tu contenido." >&2
+  fi
   block_fallback "content_unreviewable"
 fi
 
