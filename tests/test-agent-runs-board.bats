@@ -333,6 +333,105 @@ open(sys.argv[2], "w").close(); time.sleep(60)' "$L.guard" "$TMPDIR/held" 3>&- &
   [ ! -e "$L" ]
 }
 
+@test "mkdir fallback: an ownerless orphan claimed between judgment and rename is not stolen" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" CLI R RIVAL="$TMPDIR/rival"
+  mkdir "$LOCK"
+  touch -d '5 minutes ago' "$LOCK"
+  # Con el huérfano ya juzgado y antes del rename, un rival intenta una adquisición normal
+  # con el mkdir no exclusivo de uutils (el directorio existe y aún no tiene dueño).
+  mv() {
+    if [[ "$1" == "$LOCK" ]]; then
+      unset -f mv
+      mkdir() {
+        if [[ "$1" == "$LOCK" ]]; then command mkdir -p "$@"; else command mkdir "$@"; fi
+      }
+      export -f mkdir
+      SAVIA_RUNS_LOCK_WAIT=0 bash "$CLI" pr "$R" 8 --state open >/dev/null 2>&1
+      echo "$?" > "$RIVAL"
+      unset -f mkdir
+    fi
+    command mv "$@"
+  }
+  export -f mv
+  SAVIA_RUNS_LOCK_WAIT=3 run bash "$CLI" pr "$R" 7 --state open
+  unset -f mv
+  [ "$status" -eq 0 ]
+  [ "$(cat "$RIVAL")" -ne 0 ]
+}
+
+@test "mkdir fallback: a free lock is not taken while the guard is held" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  L="$SAVIA_RUNS_LEDGER.lockdir"
+  python3 -c 'import fcntl, sys, time
+f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX)
+open(sys.argv[2], "w").close(); time.sleep(60)' "$L.guard" "$TMPDIR/held" 3>&- &
+  holder=$!
+  for _ in $(seq 1 100); do [ -e "$TMPDIR/held" ] && break; sleep 0.1; done
+  [ -e "$TMPDIR/held" ]
+  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" state "$R" active
+  kill -9 "$holder"
+  wait "$holder" || true
+  [ "$status" -ne 0 ]
+  [ "$(column_of "$R")" = "idle" ]
+}
+
+@test "mkdir fallback: release leaves a lock that now belongs to another process" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" LIVE=$$
+  # Dentro de la sección crítica el cerrojo cambia de dueño.
+  python3() {
+    [[ "$*" != *fcntl* && -e "$LOCK/pid" ]] && echo "$LIVE" > "$LOCK/pid"
+    command python3 "$@"
+  }
+  export -f python3
+  run bash "$CLI" state "$R" active
+  unset -f python3
+  [ "$status" -eq 0 ]
+  [ "$(cat "$LOCK/pid")" = "$LIVE" ]
+}
+
+@test "mkdir fallback: release does not touch the lockdir while the guard is held" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  export LOCK="$SAVIA_RUNS_LEDGER.lockdir" HELD="$TMPDIR/held" HPID="$TMPDIR/hpid"
+  # El candado se toma desde fuera ya dentro de la sección crítica.
+  python3() {
+    if [[ "$*" != *fcntl* && -e "$LOCK/pid" && ! -e "$HELD" ]]; then
+      command python3 -c 'import fcntl, sys, time
+f = open(sys.argv[1], "a"); fcntl.flock(f, fcntl.LOCK_EX)
+open(sys.argv[2], "w").close(); time.sleep(60)' "$LOCK.guard" "$HELD" >/dev/null 2>&1 3>&- &
+      echo "$!" > "$HPID"
+      local i; for i in $(seq 1 100); do [[ -e "$HELD" ]] && break; sleep 0.1; done
+    fi
+    command python3 "$@"
+  }
+  export -f python3
+  run bash "$CLI" state "$R" active
+  unset -f python3
+  kill -9 "$(cat "$HPID")"
+  [ "$status" -eq 0 ]
+  [ -s "$LOCK/pid" ]
+}
+
+@test "mkdir fallback: without fcntl a free lock is still taken and released" {
+  export SAVIA_RUNS_LOCK_IMPL=mkdir
+  R=$(start_run)
+  python3() {
+    [[ "$*" == *fcntl* ]] && return 2
+    command python3 "$@"
+  }
+  export -f python3
+  SAVIA_RUNS_LOCK_WAIT=1 run bash "$CLI" state "$R" active
+  unset -f python3
+  [ "$status" -eq 0 ]
+  [ "$(column_of "$R")" = "working" ]
+  [ ! -e "$SAVIA_RUNS_LEDGER.lockdir" ]
+}
+
 @test "mkdir fallback: without a kernel guard an orphan is left alone, with a hint" {
   export SAVIA_RUNS_LOCK_IMPL=mkdir
   R=$(start_run)
