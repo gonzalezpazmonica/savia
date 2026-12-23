@@ -176,3 +176,54 @@ teardown() {
   grep -qi "no concede" .claude/skills/agent-messaging/SKILL.md
   grep -qi "no autentica" .claude/skills/agent-messaging/SKILL.md
 }
+
+# ── Enlaces simbólicos en la escritura (auditoría 2026-12-23) ────────────────
+
+enlazar_fuera() { # nombre → bandeja enlazada a un fichero externo
+  mkdir -p "$TMPD/fuera" "$SAVIA_MSG_DIR/inbox"
+  printf '%s\n' '{"id":"m-ext","from":"x","to":"y","role":"child","message":"ajeno","status":"queued","ack_at":""}' > "$TMPD/fuera/$1.jsonl"
+  cp "$TMPD/fuera/$1.jsonl" "$TMPD/original.jsonl"
+  ln -s "$TMPD/fuera/$1.jsonl" "$SAVIA_MSG_DIR/inbox/$1.jsonl"
+}
+
+@test "send a una bandeja enlazada fuera se rechaza sin escribir nada" {
+  enlazar_fuera victima
+  run bash "$SCRIPT" send --to victima --message "desvio"
+  [ "$status" -ne 0 ]
+  cmp "$TMPD/fuera/victima.jsonl" "$TMPD/original.jsonl"
+  [ ! -e "$SAVIA_MSG_DIR/ledger.jsonl" ]
+}
+
+@test "broadcast omite las bandejas enlazadas y entrega al resto" {
+  bash "$SCRIPT" send --to a --message "init" >/dev/null 2>&1
+  enlazar_fuera victima
+  run bash "$SCRIPT" send --to all --broadcast --message "parad"
+  [ "$status" -eq 0 ]
+  grep -q '"message":"parad"' "$SAVIA_MSG_DIR/inbox/a.jsonl"
+  cmp "$TMPD/fuera/victima.jsonl" "$TMPD/original.jsonl"
+}
+
+@test "ack no reescribe una bandeja enlazada fuera" {
+  enlazar_fuera victima
+  run bash "$SCRIPT" ack --id m-ext
+  [ "$status" -ne 0 ]
+  cmp "$TMPD/fuera/victima.jsonl" "$TMPD/original.jsonl"
+}
+
+@test "ledger enlazado fuera: send y ack fallan sin tocar el destino" {
+  mkdir -p "$SAVIA_MSG_DIR"
+  printf 'intacto\n' > "$TMPD/ajeno.txt"
+  ln -s "$TMPD/ajeno.txt" "$SAVIA_MSG_DIR/ledger.jsonl"
+  run bash "$SCRIPT" send --to worker --message "x"
+  [ "$status" -ne 0 ]
+  run bash "$SCRIPT" ack --id m-ext
+  [ "$status" -ne 0 ]
+  [ "$(cat "$TMPD/ajeno.txt")" = "intacto" ]
+}
+
+@test "status marca el remitente como no verificado" {
+  local id; id=$(bash "$SCRIPT" send --to worker --from savia --message "x" 2>/dev/null)
+  run bash "$SCRIPT" status --id "$id"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"from=savia(no verificado)"* ]]
+}

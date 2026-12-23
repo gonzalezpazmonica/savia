@@ -37,13 +37,19 @@ do_read_at() {
 }
 
 # ── List directory contents on branch ──────────────────────────
+# Rama o carpeta inexistente: lista vacía (rc 0). Repositorio inválido o rama
+# que existe y no se puede leer: rc 1, nunca una lista vacía.
 do_list() {
-  local repo_dir="$1" branch="$2" dir="$3"
-  git -C "$repo_dir" ls-tree --name-only \
-    "origin/${branch}" -- "${dir}/" 2>/dev/null \
-    || git -C "$repo_dir" ls-tree --name-only \
-    "${branch}" -- "${dir}/" 2>/dev/null \
-    || echo ""
+  local repo_dir="$1" branch="$2" dir="$3" ref
+  git -C "$repo_dir" rev-parse --git-dir >/dev/null 2>&1 \
+    || { echo "savia-branch: not a git repository: $repo_dir" >&2; return 1; }
+  for ref in "refs/remotes/origin/${branch}" "refs/heads/${branch}"; do
+    git -C "$repo_dir" show-ref --verify --quiet "$ref" || continue
+    git -C "$repo_dir" ls-tree --name-only "$ref" -- "${dir}/" 2>/dev/null \
+      || { echo "savia-branch: cannot list $dir on $branch" >&2; return 1; }
+    return 0
+  done
+  return 0
 }
 
 # ── Commit a change on a branch through a temporary worktree ──
@@ -424,7 +430,7 @@ do_fetch_messages() {
   git -C "$repo_dir" fetch -q origin "+refs/heads/user/${handle}:refs/remotes/origin/user/${handle}" \
     >/dev/null 2>&1 || true   # user branch may only exist locally
   local files
-  files=$(do_list "$repo_dir" exchange "pending") || return 0
+  files=$(do_list "$repo_dir" exchange "pending") || return 1
   [ -z "$files" ] && return 0
   local count=0
   while IFS= read -r fpath; do

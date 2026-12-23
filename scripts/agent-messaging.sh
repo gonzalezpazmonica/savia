@@ -34,8 +34,17 @@ mid() { echo "m-$(date +%s%N)-$$" 2>/dev/null || echo "m-$$"; }
 # Escapa comillas dobles para JSONL (aproximación suficiente para textos cortos)
 _json_esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n\t\r' '   '; }
 
-# Lista de receptores conocidos = ficheros de inbox + 'all'
-known_inboxes() { ls "$INBOX_DIR"/*.jsonl 2>/dev/null | xargs -r -n1 basename | sed 's/\.jsonl$//'; }
+# Solo se escribe en ficheros regulares propios del bus: un enlace simbólico
+# desviaría la escritura fuera. Límite: no cubre una sustitución concurrente.
+writable_target() { [[ ! -L "$1" && ( ! -e "$1" || -f "$1" ) ]]; }
+
+# Lista de receptores conocidos = ficheros regulares de inbox
+known_inboxes() {
+  local f
+  for f in "$INBOX_DIR"/*.jsonl; do
+    [[ -f "$f" && ! -L "$f" ]] && basename "$f" .jsonl
+  done
+}
 
 cmd_send() {
   local to="" role="follow_up" message="" from="${SAVIA_MSG_FROM:-savia}" broadcast=false
@@ -61,6 +70,14 @@ cmd_send() {
   id=$(mid)
   local msg
   msg="{\"id\":\"$id\",\"ts\":\"$(iso_now)\",\"from\":\"$(_json_esc "$from")\",\"to\":\"$(_json_esc "$to")\",\"role\":\"$role\",\"message\":\"$(_json_esc "$message")\",\"status\":\"queued\",\"ack_at\":\"\"}"
+
+  # Destinos comprobados antes de escribir nada.
+  writable_target "$MSG_DIR/ledger.jsonl" \
+    || { echo "ERROR: ledger no es un fichero regular (enlace rechazado)" >&2; return 2; }
+  if ! $broadcast && [[ "$to" != "all" ]]; then
+    writable_target "$INBOX_DIR/$to.jsonl" \
+      || { echo "ERROR: bandeja '$to' no es un fichero regular (enlace rechazado)" >&2; return 2; }
+  fi
 
   # ledger (append-only, receipt = queued)
   echo "$msg" >> "$MSG_DIR/ledger.jsonl"
@@ -129,6 +146,7 @@ base,ledger_dir,mid,ts=sys.argv[1],sys.argv[2],sys.argv[3],sys.argv[4]
 found=False
 # 1) inbox del receptor: status -> read
 for f in glob.glob(base+'/*.jsonl'):
+    if os.path.islink(f) or not os.path.isfile(f): continue
     lines=[]
     for l in open(f):
         d=json.loads(l)
@@ -138,6 +156,8 @@ for f in glob.glob(base+'/*.jsonl'):
     open(f,'w').writelines(lines)
 # 2) ledger: mismo receipt (canónico para status --id)
 ledger=os.path.join(ledger_dir,'ledger.jsonl')
+if os.path.islink(ledger):
+    print("ERROR: ledger es un enlace simbólico", file=sys.stderr); sys.exit(2)
 if os.path.exists(ledger):
     lines=[]
     for l in open(ledger):
@@ -169,7 +189,7 @@ f,mid=sys.argv[1],sys.argv[2]
 for l in open(f):
     d=json.loads(l)
     if d.get('id')==mid:
-        print(f"{d['id']} from={d['from']} to={d['to']} role={d['role']} status={d['status']} ack_at={d.get('ack_at','')}")
+        print(f"{d['id']} from={d['from']}(no verificado) to={d['to']} role={d['role']} status={d['status']} ack_at={d.get('ack_at','')}")
         sys.exit(0)
 print('no encontrado'); sys.exit(1)
 PY
