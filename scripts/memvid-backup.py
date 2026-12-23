@@ -172,6 +172,8 @@ def verify_backup(src_file):
     try:
         with tarfile.open(src, "r:gz") as tar:
             members = tar.getmembers()
+        if not members:
+            return {"ok": False, "error": "empty archive: no members"}
         return {
             "ok": True,
             "format": "tar-gzip",

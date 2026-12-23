@@ -206,9 +206,9 @@ do_now() {
   done
 
   if [ "$file_count" -eq 0 ]; then
-    log_warn "No hay ficheros para respaldar"
+    log_warn "No hay ficheros para respaldar: no se ha creado ningún backup"
     rm -rf "$staging"
-    return 0
+    return 1
   fi
 
   log_info "Ficheros recopilados: $file_count"

@@ -247,11 +247,11 @@ teardown() {
   [ "$status" -eq 0 ]
 }
 
-@test "edge: zero member tar detected as empty" {
+@test "edge: zero member tar fails verification" {
   python3 -c "import tarfile; tarfile.open('$TMPDIR/empty.tar.gz','w:gz').close()"
   run python3 "$SCRIPT" verify --src "$TMPDIR/empty.tar.gz" --json
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"members": 0'* ]]
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'"ok": false'* ]]
 }
 
 # --- Isolation ---
