@@ -23,9 +23,20 @@ setup() {
 }
 
 @test "check-daemon-auth: SAVIA_STALE_THRESHOLD_SECONDS hostil no ejecuta nada" {
-  printf '{"status":"running","ts":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$BATS_TEST_TMPDIR/account1-status.json"
+  # pid vivo: sin él el estado es stale y el umbral no llega a la aritmética.
+  printf '{"status":"running","pid":%d,"ts":"%s"}\n' "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$BATS_TEST_TMPDIR/account1-status.json"
   cp "$BATS_TEST_TMPDIR/account1-status.json" "$BATS_TEST_TMPDIR/account2-status.json"
   run env SAVIA_DAEMON_STATUS_DIR="$BATS_TEST_TMPDIR" SAVIA_STALE_THRESHOLD_SECONDS="$PAYLOAD" \
+    bash "$REPO/scripts/check-daemon-auth.sh"
+  [ ! -e "$MARK" ]
+  [ "$status" -eq 0 ]
+}
+
+@test "check-daemon-auth: un subíndice sobre un array ya definido tampoco ejecuta nada" {
+  # Con `set -u`, `x[...]` aborta antes de ejecutar; un array existente no.
+  printf '{"status":"running","pid":%d,"ts":"%s"}\n' "$$" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$BATS_TEST_TMPDIR/account1-status.json"
+  cp "$BATS_TEST_TMPDIR/account1-status.json" "$BATS_TEST_TMPDIR/account2-status.json"
+  run env SAVIA_DAEMON_STATUS_DIR="$BATS_TEST_TMPDIR" SAVIA_STALE_THRESHOLD_SECONDS="BASH_VERSINFO[\$(touch $MARK)]" \
     bash "$REPO/scripts/check-daemon-auth.sh"
   [ ! -e "$MARK" ]
   [ "$status" -eq 0 ]
