@@ -1,0 +1,206 @@
+"""Casos de test-savia-shield-corte-ner.bats. Uso: shield_corte_ner_cases.py <caso>.
+
+Credenciales y nombres sintéticos, compuestos en tiempo de ejecución.
+"""
+import base64
+import importlib.util
+import sys
+import time
+import types
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+AWS = "AK" + "IA" + "0" * 16
+NAME = "Zyxal " + "Quorvane"
+SRV = "Ser" + "ver="
+PWD = "Pass" + "word="
+JDBC = "jd" + "bc:"
+
+
+def load(filename):
+    spec = importlib.util.spec_from_file_location(filename.replace("-", "_")[:-3],
+                                                  SCRIPTS / filename)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class Hit:
+    def __init__(self, start, end, entity_type="PERSON", score=0.99):
+        self.start, self.end = start, end
+        self.entity_type, self.score = entity_type, score
+
+
+class NameNER:
+    """Detecta NAME y recuerda el trozo más largo que se le ha pasado."""
+
+    def __init__(self, fail=(), delay=0.0):
+        self.fail, self.delay, self.longest = fail, delay, 0
+
+    def analyze(self, text, language, score_threshold):
+        self.longest = max(self.longest, len(text))
+        if language in self.fail:
+            raise RuntimeError("synthetic failure")
+        time.sleep(self.delay)
+        out, at = [], text.find(NAME)
+        while at >= 0:
+            out.append(Hit(at, at + len(NAME)))
+            at = text.find(NAME, at + 1)
+        return out
+
+
+def gate(daemon, content):
+    return daemon.gate({"tool_input": {"file_path": "docs/nota.md", "content": content}})
+
+
+def types_of(result):
+    return {e["type"] for e in result["entities"]}
+
+
+# ── gate / scan ──────────────────────────────────────────────────────────────
+
+def gate_tail_credential():
+    result = gate(load("savia-shield-daemon.py"), "x" * 20000 + AWS)
+    assert result["verdict"] == "BLOCK", result
+
+
+def gate_tail_entity():
+    daemon = load("savia-shield-daemon.py")
+    daemon.ner = NameNER()
+    result = gate(daemon, "palabra " * 4000 + NAME + " firma.")
+    assert result["verdict"] == "BLOCK", result
+
+
+def gate_boundary_entity():
+    daemon = load("savia-shield-daemon.py")
+    filler = "palabra " * 6000
+    for offset in (20000 - 6, 20000, 20000 - len(NAME), 39000 - 6):
+        daemon.ner = NameNER()
+        content = filler[:offset - 1] + " " + NAME + " " + filler[:30000]
+        assert content.index(NAME) == offset
+        result = gate(daemon, content)
+        assert result["verdict"] == "BLOCK", (offset, result)
+        assert daemon.ner.longest <= 20000, daemon.ner.longest
+
+
+def _blob(text):
+    return base64.b64encode(text.encode()).decode()
+
+
+def b64_after_twentieth():
+    daemon = load("savia-shield-daemon.py")
+    harmless = " ".join(_blob(f"texto inocuo numero {i:03d} " * 2) for i in range(25))
+    result = daemon.scan(harmless + " " + _blob("relleno relleno relleno " + AWS))
+    assert result["verdict"] == "PII_DETECTED", result
+
+
+def b64_across_slice():
+    daemon = load("savia-shield-daemon.py")
+    # La credencial ocupa los caracteres base64 188..216 del bloque.
+    result = daemon.scan(_blob("." * 141 + AWS + "." * 40))
+    assert result["verdict"] == "PII_DETECTED", result
+
+
+def redos_one_megabyte():
+    daemon = load("savia-shield-daemon.py")
+    mb = 1024 * 1024
+    for unit in (SRV, PWD, "-----BEG" + "IN ", "sk-", "10.", "A" * 41 + " "):
+        content = (unit * (mb // len(unit) + 1))[:mb]
+        start = time.time()
+        gate(daemon, content)
+        elapsed = time.time() - start
+        print(f"{unit[:12]!r}: {elapsed:.2f}s")
+        assert elapsed < 8, (unit, elapsed)
+
+
+def connection_and_key_still_block():
+    daemon = load("savia-shield-daemon.py")
+    server, pwd = SRV + "db;", PWD + "abc"
+    pad = "x" * 30000 + "\n"
+    for content, kind in (
+        (pad + server + pwd, "connection_string"),
+        (pad + "-----BEG" + "IN RSA PRIV" + "ATE KEY-----", "private_key"),
+        (pad + JDBC + "postgresql://db", "connection_string"),
+    ):
+        result = gate(daemon, content)
+        assert result["verdict"] == "BLOCK" and kind in types_of(result), (kind, result)
+    # Orden inverso: solo lo cubre el cruce con un fichero ya existente.
+    target = Path(daemon.PROJ) / "docs" / "cfg.md"
+    target.write_text(pwd + ";", encoding="utf-8")
+    result = daemon.gate({"tool_input": {"file_path": "docs/cfg.md",
+                                         "content": server + "x" * 20}})
+    assert result["verdict"] == "BLOCK" and "split_write" in types_of(result), result
+    # En líneas distintas no casa, igual que antes.
+    assert gate(daemon, server + "\n" + pwd)["verdict"] == "ALLOW"
+
+
+def budget_returns_existing_block():
+    daemon = load("savia-shield-daemon.py")
+    daemon.NER_BUDGET_S = 0.2
+    daemon.ner = NameNER(delay=0.15)
+    start = time.time()
+    result = gate(daemon, NAME + " firma. " + "palabra " * 100000)
+    assert result["verdict"] == "BLOCK" and time.time() - start < 3, result
+    # Sin ningún BLOCK no hay atajo: se llega hasta el final.
+    daemon.ner = NameNER(delay=0.02)
+    result = gate(daemon, "palabra " * 20000 + NAME + " firma.")
+    assert result["verdict"] == "BLOCK", result
+
+
+# ── daemon NER ───────────────────────────────────────────────────────────────
+
+def _ner_scan(fail, text):
+    daemon = load("shield-ner-daemon.py")
+    daemon.analyzer = NameNER(fail=fail)
+    return daemon.scan_text(text)
+
+
+def ner_both_fail():
+    result = _ner_scan(("es", "en"), NAME)
+    assert result["verdict"] == "UNKNOWN" and result["errors"] == ["es", "en"], result
+
+
+def ner_one_fails():
+    for lang in ("es", "en"):
+        result = _ner_scan((lang,), "texto sin nada que detectar")
+        assert result["verdict"] == "UNKNOWN" and result["errors"] == [lang], result
+
+
+def ner_one_fails_with_pii():
+    result = _ner_scan(("en",), NAME)
+    assert result["verdict"] == "PII_DETECTED" and result["errors"] == ["en"], result
+
+
+def ner_clean():
+    result = _ner_scan((), "texto sin nada que detectar")
+    assert result["verdict"] == "CLEAN" and "errors" not in result, result
+
+
+def ner_loads_english():
+    seen = {}
+    pa = types.ModuleType("presidio_analyzer")
+    nlp = types.ModuleType("presidio_analyzer.nlp_engine")
+    spacy = types.ModuleType("spacy")
+    spacy.util = types.SimpleNamespace(is_package=lambda name: True)
+
+    class Engine:
+        def __init__(self, models):
+            seen["langs"] = [m["lang_code"] for m in models]
+
+    class Analyzer:
+        def __init__(self, nlp_engine, supported_languages):
+            self.registry = types.SimpleNamespace(recognizers=[])
+
+    nlp.SpacyNlpEngine = Engine
+    pa.AnalyzerEngine, pa.PatternRecognizer = Analyzer, object
+    sys.modules.update({"presidio_analyzer": pa, "presidio_analyzer.nlp_engine": nlp,
+                        "spacy": spacy})
+    load("shield-ner-daemon.py").init_presidio()
+    assert seen["langs"] == ["es", "en"], seen
+    spacy.util.is_package = lambda name: False
+    load("shield-ner-daemon.py").init_presidio()
+    assert seen["langs"] == ["es"], seen
+
+
+if __name__ == "__main__":
+    globals()[sys.argv[1]]()
