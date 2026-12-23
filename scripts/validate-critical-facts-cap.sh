@@ -185,7 +185,8 @@ n_start=$(grep -oF -- "$S" "$FILE" | wc -l); n_end=$(grep -oF -- "$E" "$FILE" | 
 l_start=$(grep -nxF -- "$S" "$FILE" | head -1 | cut -d: -f1)
 l_end=$(grep -nxF -- "$E" "$FILE" | head -1 | cut -d: -f1)
 n_start=${n_start//[[:space:]]/}; n_end=${n_end//[[:space:]]/}
-if [[ "$n_start" != 1 || "$n_end" != 1 || -z "$l_start" || -z "$l_end" || "$l_start" -ge "$l_end" ]]; then
+if [[ "$n_start" != 1 || "$n_end" != 1 ]] || ! [[ "$l_start" =~ ^[0-9]+$ ]] || ! [[ "$l_end" =~ ^[0-9]+$ ]] \
+  || [[ "$l_start" -ge "$l_end" ]]; then
   echo "ERROR: markers <!-- CRITICAL_FACTS_START --> / <!-- CRITICAL_FACTS_END --> not found in $FILE (need one of each on their own line, START before END)" >&2
   exit 1
 fi

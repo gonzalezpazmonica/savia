@@ -765,6 +765,8 @@ Aplica la enmienda propuesta el 2026-11-09 (repriorización tras Savia Viva R6).
 
 ## Enmienda propuesta — delegación permanente y revocable (SE-512 ampliada, 2026-12-05)
 
+**Motivo de la versión:** consumidor nuevo — el relevo, que con delegación vigente inicia `merge-sprint.sh run` sin grant por lote (AC-D8) y con la vía anterior no puede.
+
 Esta sección sustituye el límite de 12 horas y los tiers 1/2 para la vía de delegación permanente. Requiere aprobación de esta enmienda antes de habilitar fusiones autónomas. La autorización se acredita solo con recibos verificados en el repositorio de aprobaciones por `approval-receipt.py`; el aviso remoto y cualquier registro local son informativos.
 
 ### AC-D — Delegación

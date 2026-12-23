@@ -12,7 +12,7 @@ OUT=$(sed $'s/\x1b\\[[0-9;]*m//g')
 PASSED=$(grep -oE '^[[:space:]]*Passed:[[:space:]]*[0-9]+' <<<"$OUT" | tail -1 | grep -oE '[0-9]+$')
 FAILED=$(grep -oE '^[[:space:]]*Failed:[[:space:]]*[0-9]+' <<<"$OUT" | tail -1 | grep -oE '[0-9]+$')
 
-if [[ -z "$PASSED" || -z "$FAILED" ]]; then
+if [[ -z "$PASSED" ]] || ! [[ "$FAILED" =~ ^[0-9]+$ ]]; then
   echo "FAIL: la suite no imprimió los contadores Passed/Failed (exit $RC)"; exit 1
 fi
 if [[ "$RC" -ne 0 || "$FAILED" -ne 0 ]]; then

@@ -65,10 +65,12 @@ needs_modules() {
 @test "informe de horas xlsx se genera con exceljs y uuid forzado" {
   needs_modules
   printf '[{"fields":{"System.Title":"T1","System.AssignedTo":{"displayName":"Ana"},"Microsoft.VSTS.Scheduling.CompletedWork":3}}]' > "$T/items.json"
-  run node "$ROOT/scripts/report-generator.js" --type hours --input "$T/items.json" --output "$T/h.xlsx"
+  # El generador solo escribe bajo output/ del directorio desde el que se lanza (#1836).
+  mkdir -p "$T/output" && cd "$T"
+  run node "$ROOT/scripts/report-generator.js" --type hours --input "$T/items.json" --output "$T/output/h.xlsx"
   [ "$status" -eq 0 ]
-  [ -s "$T/h.xlsx" ]
-  run bash -c "head -c2 '$T/h.xlsx'"
+  [ -s "$T/output/h.xlsx" ]
+  run bash -c "head -c2 '$T/output/h.xlsx'"
   [ "$output" = "PK" ]
 }
 
@@ -86,7 +88,11 @@ needs_modules() {
 
 @test "informe ejecutivo pptx se genera con pptxgenjs e image-size forzado" {
   needs_modules
-  run node "$ROOT/scripts/report-generator.js" --type executive --format pptx --output "$T/e.pptx"
+  # El generador solo escribe bajo output/ del directorio desde el que se lanza (#1836).
+  mkdir -p "$T/output" && cd "$T"
+  # El informe ejecutivo exige datos reales (#1836): sin --datos sale con error.
+  printf '[{"nombre":"P1"}]' > "$T/proyectos.json"
+  run node "$ROOT/scripts/report-generator.js" --type executive --format pptx --datos "$T/proyectos.json" --output "$T/output/e.pptx"
   [ "$status" -eq 0 ]
-  [ -s "$T/e.pptx" ]
+  [ -s "$T/output/e.pptx" ]
 }
