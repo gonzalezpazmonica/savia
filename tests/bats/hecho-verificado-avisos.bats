@@ -200,3 +200,16 @@ OK_A() { v revision reviewer-a $S1 superada; }
   run aviso
   [ "$output" = "$BASE. Falla \`postcondicion\` (postcondicion de ci-bot), que no es independiente: no se verifica. El trabajador propone esta comprobación: \`postcondicion\`. No cuenta hasta que la apruebes. Esa comprobación está en rojo" ]
 }
+
+@test "N3: la regla separa los textos sin confirmar de los confirmados" {
+  doc="$ROOT/docs/rules/domain/hecho-verificado.md"
+  ok="$(sed -n '/^## Avisos confirmados/,/^## Avisos sin confirmar/p' "$doc")"
+  pend="$(sed -n '/^## Avisos sin confirmar/,/^## Uso/p' "$doc")"
+  for t in "el justificante no se puede leer" "el justificante está incompleto o no es válido" \
+    "falta la herramienta que valida el justificante" "el esquema del justificante no se puede leer" \
+    "La comprobación propia del ejecutor falla" "que no es independiente: no se verifica" \
+    "Esa comprobación está en rojo"; do
+    [[ "$pend" == *"$t"* ]]
+    [[ "$ok" != *"$t"* ]]
+  done
+}
