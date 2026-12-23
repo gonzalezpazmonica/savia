@@ -15,7 +15,7 @@ function renderMd(text: string): string {
 
 const store = useChatStore()
 const auth = useAuthStore()
-const { isStreaming, streamChat, sendPermission, cancelStream } = useSSE()
+const { isStreaming, streamChat, cancelStream } = useSSE()
 
 // Expose cancelStream to store for session switching
 store.$onAction(({ name }) => {
@@ -46,6 +46,7 @@ async function send() {
   const text = input.value.trim()
   if (!text || isStreaming.value) return
   input.value = ''
+  store.approvalNotice = null
   store.addMessage({ id: crypto.randomUUID(), role: 'user', content: text, timestamp: Date.now(), isStreaming: false })
   const assistantId = crypto.randomUUID()
   store.addMessage({ id: assistantId, role: 'assistant', content: '', timestamp: Date.now(), isStreaming: true })
@@ -53,13 +54,15 @@ async function send() {
 
   const originSession = store.sessionId // Capture at send time
   await streamChat(text, originSession, (ev: StreamEvent) => {
+    // Un permiso nunca se descarta: el aviso queda ligado a su sesión
+    if (ev.type === 'permission_request') {
+      store.approvalNotice = { sessionId: originSession, tool: ev.tool_name ?? ev.tool ?? '' }
+      return
+    }
     // Guard: drop events if user switched to a different session
     if (store.sessionId !== originSession) return
     if (ev.type === 'text') { store.clearToolActivity(); store.updateLastAssistant(ev.text); scrollBottom() }
     else if (ev.type === 'tool_use') { store.addToolActivity(ev.tool ?? 'unknown'); scrollBottom() }
-    else if (ev.type === 'permission_request') {
-      store.pendingPermission = { requestId: ev.requestId ?? '', toolName: ev.toolName ?? '', toolInput: ev.toolInput ?? {}, description: ev.description ?? '' }
-    }
     else if (ev.type === 'error') {
       const errorText = ev.text?.includes('Session conflict')
         ? 'Session sync — please resend your message.'
@@ -69,12 +72,6 @@ async function send() {
     }
     else if (ev.type === 'done') store.finishStreaming()
   })
-}
-
-async function handlePermission(granted: boolean) {
-  if (!store.pendingPermission) return
-  await sendPermission(store.pendingPermission.requestId, granted)
-  store.pendingPermission = null
 }
 
 function formatTime(ts: number) {
@@ -113,10 +110,8 @@ function formatTime(ts: number) {
         </div>
       </div>
     </div>
-    <div v-if="store.pendingPermission" class="permission-bar">
-      <span>{{ store.pendingPermission.toolName }}: {{ store.pendingPermission.description }}</span>
-      <button class="btn-allow" @click="handlePermission(true)">Allow</button>
-      <button class="btn-deny" @click="handlePermission(false)">Deny</button>
+    <div v-if="store.approvalNotice?.sessionId === store.sessionId" class="approval-notice" role="alert">
+      {{ $t('chat.approveInSpace', { tool: store.approvalNotice.tool || $t('chat.unknownTool') }) }}
     </div>
     <form class="input-bar" @submit.prevent="send">
       <input v-model="input" placeholder="Send a message to Savia..." :disabled="isStreaming" />
@@ -161,9 +156,7 @@ function formatTime(ts: number) {
 .tool-elapsed { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-weight: 500; color: var(--savia-primary); }
 .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--savia-primary); animation: pulse 1.5s infinite; }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
-.permission-bar { display: flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--savia-warning); font-size: 13px; border-radius: var(--savia-radius); margin: 0 16px; }
-.permission-bar span { flex: 1; } .btn-allow, .btn-deny { padding: 4px 12px; border-radius: 4px; font-size: 12px; color: white; }
-.btn-allow { background: #155724; } .btn-deny { background: var(--savia-error); }
+.approval-notice { padding: 8px 16px; margin: 0 16px; background: var(--savia-warning); font-size: 13px; border-radius: var(--savia-radius); }
 .input-bar { display: flex; gap: 8px; padding: 16px; background: var(--savia-surface); border-top: 1px solid var(--savia-surface-variant); }
 .input-bar input { flex: 1; padding: 10px 14px; border: 1px solid var(--savia-outline); border-radius: var(--savia-radius); font-size: 14px; background: var(--savia-background); color: var(--savia-on-surface); }
 .input-bar button { padding: 10px 20px; background: var(--savia-primary); color: white; border-radius: var(--savia-radius); font-size: 14px; font-weight: 600; }

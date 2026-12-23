@@ -7,7 +7,6 @@ vi.mock('../../composables/useSSE', () => ({
   useSSE: () => ({
     isStreaming: { value: false },
     streamChat: vi.fn(),
-    sendPermission: vi.fn(),
   }),
 }))
 
@@ -44,16 +43,13 @@ describe('ChatPage', () => {
     expect(wrapper.findAll('.msg').length).toBe(2)
   })
 
-  it('renders permission bar when pending permission exists', () => {
+  it('ya no tiene barra ni botones de permitir o denegar', () => {
     const store = useChatStore()
-    store.pendingPermission = {
-      requestId: 'req1',
-      toolName: 'Bash',
-      toolInput: {},
-      description: 'Run a command',
-    }
+    store.approvalNotice = { sessionId: store.sessionId, tool: 'Bash' }
     const wrapper = mount(ChatPage)
-    expect(wrapper.find('.permission-bar').exists()).toBe(true)
-    expect(wrapper.find('.permission-bar').text()).toContain('Bash')
+    expect(wrapper.find('.permission-bar, .btn-allow, .btn-deny').exists()).toBe(false)
+    expect(wrapper.find('.approval-notice button').exists()).toBe(false)
+    expect(wrapper.text()).not.toMatch(/\b(Allow|Deny|Permitir|Denegar)\b/)
+    expect(store).not.toHaveProperty('pendingPermission')
   })
 })

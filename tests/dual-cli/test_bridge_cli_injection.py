@@ -140,10 +140,15 @@ class BridgeCliInjectionTests(unittest.TestCase):
         self.assertNotIn("done", [event["type"] for event in events])
         self.assertNotIn(("codex", "bridge-1"), bridge._adapter_native_sessions)
 
-    def test_interactive_support_remains_claude_only(self):
-        self.assertTrue(bridge.cli_adapter_supports_interactive("claude"))
-        self.assertFalse(bridge.cli_adapter_supports_interactive("codex"))
-        self.assertFalse(bridge.cli_adapter_supports_interactive("opencode"))
+    def test_interactive_permission_mode_is_gone(self):
+        for name in ("InteractiveSession", "stream_interactive_response",
+                     "cli_adapter_supports_interactive",
+                     "_get_or_create_interactive_session", "_interactive_sessions"):
+            self.assertFalse(hasattr(bridge, name), name)
+        source = (ROOT / "scripts" / "savia-bridge.py").read_text(encoding="utf-8")
+        for text in ("/chat/permission", "permission_request", "control_response",
+                     'data.get("interactive"'):
+            self.assertNotIn(text, source)
 
 
 if __name__ == "__main__":
