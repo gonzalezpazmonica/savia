@@ -60,7 +60,10 @@ _extract_ollama() { # usage: _extract_ollama <archive> <tar_flags>
 if [[ -f "$OLLAMA_BIN" ]]; then echo -e "  ${GREEN}✓${NC} Binario Ollama ya en caché"
 elif [[ "$OS" == "Linux" ]]; then
   DL_ARCH="$ARCH"; [[ "$ARCH" == "x86_64" ]] && DL_ARCH="amd64"; [[ "$ARCH" == "aarch64" ]] && DL_ARCH="arm64"
-  curl -fsSL https://ollama.ai/install.sh -o "$CACHE_DIR/ollama-install.sh" && chmod +x "$CACHE_DIR/ollama-install.sh"
+  # SE-465 S2: el instalador que queda en caché es el de una etiqueta fija y verificado.
+  source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/verified-installer.sh"
+  savia_download_verified "$OLLAMA_INSTALLER_URL" "$OLLAMA_INSTALLER_SHA256" "$CACHE_DIR/ollama-install.sh" \
+    || echo -e "  ${YELLOW}⚠${NC} Instalador de Ollama no cacheado (ver error)"
   TMP_TAR="$CACHE_DIR/ollama.tar.zst"
   echo -e "  ${YELLOW}→${NC} Descargando ollama-linux-${DL_ARCH}.tar.zst..."
   curl -fSL "https://ollama.com/download/ollama-linux-${DL_ARCH}.tar.zst" -o "$TMP_TAR" && {
