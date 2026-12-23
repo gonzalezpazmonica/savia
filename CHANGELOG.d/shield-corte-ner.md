@@ -10,6 +10,8 @@ section: Fixed
 - El daemon que se usa a diario (`savia-shield-daemon.py`) tampoco responde «limpio» si el análisis de nombres falla o se corta a mitad: bloquea la escritura con la marca `NER_INCOMPLETE`, que no se rebaja ni en carpetas privadas ni en ficheros de código. El mensaje dice que falló el analizador, no que haya un hallazgo.
 - Con Presidio instalado y sin el modelo `en_core_web_md`, las escrituras de 10 o más caracteres a destinos públicos se bloquean, y el mensaje dice cómo instalarlo. En los destinos privados se permite lo mismo que antes. Sin Presidio instalado no cambia nada: esa capa no se ejecuta.
 - Con el daemon en marcha, si el análisis pasa de 10 segundos o la petición supera 1 MiB (1 048 576 bytes, contando el JSON entero), el control bloquea las escrituras a destinos públicos y pide partir el fichero. Antes las daba por buenas sin revisar los nombres. En los destinos privados no cambia nada.
+- El enmascarado (`/mask`) ya no declara seguro un texto cuyos nombres no se han podido analizar: responde `safe: false` y `verified: false`.
+- Cuando el daemon no responde a tiempo, el mensaje lo dice; ya no afirma que el fichero sea demasiado grande.
 - `shield-ner-hook.sh` revisa el contenido entero (antes, 5000 caracteres) y bloquea si un daemon vivo no responde, incluidas las peticiones de más de 1 MiB.
 - El clasificador ya no pierde un secreto detectado cuando detrás quedan más de 64 KiB de texto.
 - El instalador (`savia-shield-setup.sh`) descarga el modelo inglés `en_core_web_md`.
