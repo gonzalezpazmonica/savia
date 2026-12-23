@@ -133,6 +133,9 @@ if [[ -n "$SPEC_PATH" ]]; then
   SPEC_LINE="Spec de referencia: ${SPEC_PATH}"
 fi
 
+# La ruta aparece dentro de una orden: escapada para que sea un único argumento literal.
+WORKTREE_Q="$(printf '%q' "$WORKTREE")"
+
 TIMESTAMP="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 
 # Generate adversarial prompt
@@ -169,7 +172,7 @@ RECHAZA si detectas CUALQUIERA de:
   - Violaciones de autonomous-safety.md
 
 PASOS OBLIGATORIOS de verificación:
-  1. cd ${WORKTREE}
+  1. cd -- ${WORKTREE_Q}
   2. Listar archivos modificados: git diff --name-only HEAD~1
   3. Ejecutar tests: bats tests/ o el comando de test del proyecto
   4. Revisar cada archivo tocado en busca de scope drift

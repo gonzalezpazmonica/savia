@@ -9,13 +9,21 @@ CHECK_INTERVAL="${SAVIA_WATCHDOG_INTERVAL:-300}"
 FAIL_THRESHOLD="${SAVIA_WATCHDOG_THRESHOLD:-3}"
 API_URL="${SAVIA_API_UPSTREAM:-https://api.anthropic.com}"
 BACKUP_URL="https://google.com"
-STATE_DIR="/tmp/savia-watchdog"
+# Directorio privado del usuario del servicio: en una ruta compartida otra
+# cuenta local podría precrear el estado y anular el modo de emergencia.
+STATE_DIR="${HOME:?}/.savia/watchdog"
 STATE_FILE="$STATE_DIR/state"
 LOG_FILE="$STATE_DIR/watchdog.log"
 OLLAMA_MODEL="${SAVIA_EMERGENCY_MODEL:-qwen2.5:3b}"
 NOTIFY_FILE="$STATE_DIR/last-notify"
 
+umask 077
 mkdir -p "$STATE_DIR"
+if [[ -L "$STATE_DIR" || ! -d "$STATE_DIR" || ! -O "$STATE_DIR" ]]; then
+  echo "savia-watchdog: directorio de estado no fiable: $STATE_DIR" >&2
+  exit 1
+fi
+chmod 700 "$STATE_DIR"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "$LOG_FILE"; }
 

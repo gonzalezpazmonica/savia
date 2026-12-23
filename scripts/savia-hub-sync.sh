@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # savia-hub-sync.sh — status / push / pull / flight de SaviaHub (skill savia-hub-sync)
 # Uso: bash scripts/savia-hub-sync.sh {status | push [--yes] [--force] | pull [--force] | flight on|off}
-# Exit: 0 ok · 1 uso · 2 hub no inicializado · 3 sin remote · 4 modo vuelo activo
+# Exit: 0 ok · 1 uso o fallo local de git · 2 hub no inicializado · 3 sin remote · 4 modo vuelo activo
 #       5 remote inalcanzable · 6 fichero local o ignorado rastreado (fuga) · 7 remote por delante · 8 conflicto
 #       9 posible secreto en el contenido a subir (control fail-closed, también en la vista previa)
 set -uo pipefail
@@ -125,10 +125,15 @@ pull)
   if [ -n "$(g status --porcelain)" ]; then
     g add -A && g commit -q -m "[savia-hub] local: cambios previos al pull" || die 1 "no se pudo commitear lo local"
   fi
-  if ! g rebase -q "origin/$BR" >/dev/null 2>&1; then
+  if ! rebase_err=$(g rebase -q "origin/$BR" 2>&1); then
+    if ! (cd "$HUB" && { [ -d "$(git rev-parse --git-path rebase-merge)" ] || [ -d "$(git rev-parse --git-path rebase-apply)" ]; }); then
+      echo "$rebase_err" >&2
+      die 1 "git rebase no llegó a empezar: nada bajado y tu versión local sigue commiteada."
+    fi
     conflicts=$(g diff --name-only --diff-filter=U)
-    g rebase --abort || echo "AVISO: rebase --abort falló; revisa $HUB a mano" >&2
+    aborted=1; g rebase --abort || aborted=0
     echo "Conflicto en:"; echo "$conflicts" | sed 's/^/  /'
+    [ "$aborted" = 1 ] || die 8 "Conflicto y rebase --abort falló: el rebase puede seguir a medias. Antes de tocar nada, mira git -C \"$HUB\" status. NUNCA se auto-resuelve; decide el PM."
     die 8 "Conflicto: NUNCA se auto-resuelve. Rebase abortado; tu versión local intacta. El PM decide (local, remoto o merge manual)."
   fi
   mark_synced; echo "Actualizado desde origin/$BR" ;;
