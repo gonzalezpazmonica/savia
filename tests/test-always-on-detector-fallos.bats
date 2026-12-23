@@ -171,6 +171,23 @@ assert_error() {
   [ "$output" = '{"triggered":true,"count":2}' ]
 }
 
+# ── enfriamiento ────────────────────────────────────────────────────────────
+
+@test "un fallo conserva last_alert: la pasada siguiente sigue en cooldown" {
+  detector '{"triggered":true}' 0
+  runner
+  [[ "$output" == *'"status":"alert"'* ]]
+  alerted="$(jq -r .last_alert "$STATE")"
+  detector '' 7
+  runner
+  assert_error 7 1
+  [ "$(jq -r .last_alert "$STATE")" = "$alerted" ]
+  detector '{"triggered":true}' 0
+  runner
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"status":"cooldown"'* ]]
+}
+
 # ── detector memory-consolidation ───────────────────────────────────────────
 
 @test "memory-consolidation con dos fechas: usa la más reciente y da JSON válido" {
