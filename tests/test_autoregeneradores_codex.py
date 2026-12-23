@@ -109,10 +109,24 @@ def test_agent_hook_logger_start_failure_preserves_agents_file(tmp_path: Path) -
     log = root / "output/agent-runs/agents-md-regen.log"
     log.parent.mkdir(parents=True)
     log.mkdir()
-    result = run(["bash", str(root / ".claude/hooks/agents-md-auto-regenerate.sh")],
-                 cwd=root, env=os.environ | {"CLAUDE_PROJECT_DIR": str(root)}, input_text='{"stop":true}')
+    env = os.environ | {"CLAUDE_PROJECT_DIR": str(root), "PROJECT_ROOT": str(root), "SAVIA_SESSION_ACTIVE": "0"}
+    for name in ("AGENTS_MD", "AGENTS_DIR"):
+        env.pop(name, None)
+    hook = ["bash", str(root / ".claude/hooks/agents-md-auto-regenerate.sh")]
+    # Perfil standard: el hook de automatización no se ejecuta y no toca nada.
+    result = run(hook, cwd=root, env=env | {"SAVIA_HOOK_PROFILE": "standard"}, input_text='{"stop":true}')
     assert result.returncode == 0
     assert (root / "AGENTS.md").read_text() == "previous published file\n"
+    # Perfil strict: el hook regenera aunque el registrador falle, y el fichero queda entero.
+    # El agente sin nombre hace que el generador escriba un aviso antes de llegar a `changed`.
+    (root / ".opencode/agents/0-sin-nombre.md").write_text("---\ndescription: x\n---\n")
+    result = run(hook, cwd=root, env=env | {"SAVIA_HOOK_PROFILE": "strict"}, input_text='{"stop":true}')
+    assert result.returncode == 0
+    assert "cannot write log" in result.stderr, result.stderr
+    expected = run(["bash", str(root / "scripts/agents-md-generate.sh")], cwd=root, env=env)
+    assert expected.returncode == 0, expected.stderr
+    assert "| changed |" in expected.stdout
+    assert (root / "AGENTS.md").read_text() == expected.stdout
 
 
 def test_hook_registry_does_not_receive_control_sequences(tmp_path: Path) -> None:
