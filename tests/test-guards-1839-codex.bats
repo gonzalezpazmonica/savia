@@ -107,9 +107,11 @@ make_sovereignty_input() {
 assert_sovereignty_result() {
   local size="$1" placement="$2" lines="$3" expected="$4"
   make_sovereignty_input "$size" "$placement" "$lines" > "$TMP/sovereignty.json"
-  mkdir -p "$TMP/home"
-  run bash -c 'cat "$1" | env HOME="$2" CLAUDE_PROJECT_DIR="$3" bash "$4"' _ \
-    "$TMP/sovereignty.json" "$TMP/home" "$ROOT" "$SOV_HOOK"
+  # Proyecto temporal: el hook escribe su auditoría en él. scripts/ y config/ son los del repo (clasificador).
+  mkdir -p "$TMP/home" "$TMP/ws"
+  for dir in scripts config; do [ -e "$TMP/ws/$dir" ] || ln -s "$ROOT/$dir" "$TMP/ws/$dir"; done
+  run bash -c 'cd "$3" && cat "$1" | env HOME="$2" CLAUDE_PROJECT_DIR="$3" bash "$4"' _ \
+    "$TMP/sovereignty.json" "$TMP/home" "$TMP/ws" "$SOV_HOOK"
   [ "$status" -eq "$expected" ]
   # El registro de auditoría de un bloqueo va al proyecto temporal, no al output/ del repo.
   [ "$expected" -ne 2 ] || [ -s "$TMP/ws/output/data-sovereignty-audit.jsonl" ]
