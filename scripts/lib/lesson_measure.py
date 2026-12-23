@@ -9,7 +9,8 @@ Activa: LP con `lifecycle: active`; instinto sin `enabled: false`; todo .md de
 primer nivel de lesson-pipeline; CRIT con `provenance: human_authored`.
 Plasticidad (D3): activas cuyo evidence_hash, evidence_refs, refuted_by o seccion
 `## Evidencia` cambio entre versiones del historial git. El texto reescrito se
-cuenta aparte. No mide la evidencia nueva registrada como otra leccion.
+cuenta aparte; con historial incompleto (clon superficial, version ilegible) la
+activa cuenta como sin historial. No mide la evidencia nueva registrada como otra leccion.
 """
 import argparse
 import json
@@ -184,13 +185,36 @@ def git(directory, *args):
     return run.stdout if run.returncode == 0 else None
 
 
+def identity(text):
+    parts = frontmatter(text)
+    return field(parts[0], "id") if parts else ""
+
+
 def versions(path):
-    """Versiones de la nota, de la mas antigua a la actual; [] sin historial."""
-    log = git(path.parent, "log", "--reverse", "--format=%H", "--", path.name)
+    """Versiones de la nota; [] si el historial falta o no esta entero."""
+    here = path.parent
+    if git(here, "rev-parse", "--is-shallow-repository") != "false\n":
+        return []
+    log = git(here, "-c", "core.quotePath=false", "log", "--follow", "--name-status",
+              "--format=%x01%H", "--", path.name)
     if not log:
         return []
-    old = [git(path.parent, "show", f"{sha}:./{path.name}") for sha in log.split()]
-    return [t for t in old if t is not None] + [path.read_text(encoding="utf-8")]
+    texts = [path.read_text(encoding="utf-8")]
+    own = identity(texts[0])
+    for entry in log.split("\x01")[1:]:
+        sha, *changes = [x for x in entry.split("\n") if x]
+        for change in changes:
+            status, *names = change.split("\t")
+            if status == "D":
+                continue
+            old = git(here, "show", f"{sha}:{names[-1]}")
+            # Ilegible, o `--follow` salto a otra leccion parecida: no se sabe.
+            if old is None or (own and identity(old) not in ("", own)):
+                return []
+            texts.append(old)
+            if status.startswith("C"):  # nacio como copia: lo anterior no es suyo
+                return texts
+    return texts
 
 
 def signature(text):
