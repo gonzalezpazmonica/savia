@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -uo pipefail
 # confidentiality-sign.sh — Cryptographic signature for confidentiality audit
+# GIT_DIR y compañía mandan sobre -C y el cwd: el árbol y el commit verificados serían de otro repo.
+for _v in $(compgen -e GIT_); do unset "$_v"; done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
