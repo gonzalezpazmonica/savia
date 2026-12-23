@@ -107,6 +107,20 @@ ORACLE='case $id in C1|C2) echo BLOCK;; C3) echo REVIEW;; *) echo PASS;; esac'
   [ "$status" -eq 2 ]
 }
 
+EVID="docs/evidence/SE-515-S1-recall-trazado.md"
+# "C1 C2 X3" → "C1, C2 y X3"
+enum_es() { sed -E 's/ /, /g; s/, ([^,]+)$/ y \1/' <<<"$1"; }
+
+@test "evidencia: B0 solo declara test oráculo en los casos que lo tienen" {
+  local con sin
+  con="$(jq -r 'select(.oracle.type=="test").id' "$FROZEN" | paste -sd' ')"
+  sin="$(jq -r 'select(.oracle.type=="human").id' "$FROZEN" | paste -sd' ')"
+  grep -qF "Solo $(enum_es "$con") (ruta \`scripts/merge-sprint.sh\`) tienen test oráculo" "$EVID"
+  grep -qF "en $(enum_es "$sin") la etiqueta es humana" "$EVID"
+  grep -qF "el arnés no ejecuta ni informa B0" "$EVID"
+  ! grep -qF "son los tests oráculo de cada caso" "$EVID"
+}
+
 # fake_model REPLY: servidor local que responde como /api/chat y guarda el cuerpo recibido
 fake_model() {
   local ready="$BATS_TEST_TMPDIR/port"
