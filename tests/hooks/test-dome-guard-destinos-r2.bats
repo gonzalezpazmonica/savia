@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# Guard de cúpulas, hallazgos B1, B2 y N1 de la revisión. Pasa solo con el parche del guard aplicado;
-# el parche de CI que añade test-dome-guard-destinos.bats añade también esta suite.
+# Guard de cúpulas, hallazgos B1, B2 y N1 de la revisión: EN ROJO hasta que exista su parche.
+# No está en CI. Al aplicar el arreglo, se une a test-dome-guard-destinos.bats.
 # Ref: docs/specs/SE-436-savia-space-projects-and-domes.spec.md (§5, DUAL_BINDING)
 
 setup() {
