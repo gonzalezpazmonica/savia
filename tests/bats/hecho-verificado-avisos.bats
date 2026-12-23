@@ -153,3 +153,33 @@ OK_A() { v revision reviewer-a $S1 superada; }
   run aviso
   [ "$output" = "Trabajo X: verificado por reviewer-a sobre \`aaaaaaa\`. La comprobación propia del ejecutor falla" ]
 }
+
+# N2: un identificador en blanco o invisible no identifica a nadie.
+@test "N2: verificador en blanco o invisible no verifica" {
+  for quien in ' ' '\u200b'; do
+    rec $S1 "[$(v revision "$quien" $S1 superada)]"
+    run aviso
+    [ "$output" = "$BASE" ]
+  done
+}
+
+@test "N2: ejecutor invisible no queda verificado" {
+  printf '{"version":1,"job":"X","ejecutor":"%s","sha":"%s","verificaciones":[%s]}\n' '\u200b' $S1 "$(OK_A)" > "$R"
+  run python3 "$HV" receipt "$R"
+  [ "$status" -eq 2 ]
+  [ "${lines[1]}" = "aviso=$SIN_QUIEN" ]
+}
+
+@test "N2: aprobada_por en blanco o invisible no aprueba" {
+  for quien in ' ' '\u200b'; do
+    rec $S1 '[{"clase":"postcondicion","ref":"ref-1","sha":"'$S1'","verificador":"ci-bot","propuesta_por":"worker-1","aprobada_por":"'"$quien"'","contenido_hash":"h","aprobada_hash":"h","resultado":"superada"}]'
+    run aviso
+    [ "$output" = "$BASE. El trabajador propone esta comprobación: \`ref-1\`. No cuenta hasta que la apruebes" ]
+  done
+}
+
+@test "N2 negativo: una falla con verificador en blanco sigue refutando (no se silencia)" {
+  rec $S1 "[$(OK_A),$(v revision ' ' $S1 fallida)]"
+  run python3 "$HV" receipt "$R"
+  [ "$status" -eq 1 ]
+}
