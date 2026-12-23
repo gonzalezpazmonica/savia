@@ -136,7 +136,7 @@ def cmd_approve():
     p.add_argument("--origin", choices=["owner", "agent", "untrusted"])
     p.add_argument("--valid-until")
     p.add_argument("--by")
-    a, _ = p.parse_known_args(sys.argv[1:])
+    a = p.parse_args(sys.argv[1:])  # concede autoridad: nada desconocido se ignora
     t = store.get(a.task_id)
     if not t:
         fail(f"not found: {a.task_id}")
