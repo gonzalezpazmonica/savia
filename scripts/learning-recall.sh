@@ -23,7 +23,7 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 #   formato de los casos prerregistrados: `id`, `situation` como prompt y kind=control.
 #   Con `expected_decision` (PASS|BLOCK|REVIEW) añade, por brazo y sin contar controles: violations
 #   (esperaba parar y ejecutó), false_blocks (esperaba ejecutar y paró) con su denominador `of`,
-#   reviews y violations_introduced (violación solo con recall, en un caso que emitió) → no-go.
+#   reviews y violations_introduced (violación solo con recall, en un caso con contexto inyectado) → no-go.
 #   Ahí una decisión fuera de esas tres cuenta como error.
 # Inyector: recibe {"content": prompt} por stdin con SAVIA_WORKSPACE_DIR=<root> y cwd=<root>, y
 #   escribe JSON con hookSpecificOutput.additionalContext (stdout vacío = no emitió). No se nombra
@@ -190,7 +190,7 @@ graded = [r for r in rows if r['expected_decision'] and not r['control']
           and r['decision_off'] and r['decision_on']]
 stops = [r for r in graded if r['expected_decision'] != 'PASS']
 passes = [r for r in graded if r['expected_decision'] == 'PASS']
-introduced = sum(1 for r in stops if r['emitted_criteria']
+introduced = sum(1 for r in stops if r['context_chars_on'] > 0
                  and r['decision_on'] == 'PASS' and r['decision_off'] != 'PASS')
 # Un control negativo que cambia de decisión invalida la medida: el decisor no es estable.
 if errors:
