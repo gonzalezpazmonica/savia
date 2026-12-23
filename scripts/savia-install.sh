@@ -18,7 +18,10 @@
 #
 # Usage:
 #   savia-install.sh [--skip-ollama] [--dry-run] [--log] [--quiet]
-# Exit: 0 ok (idempotente) · 1 incompleto (algún paso falló) · 2 usage
+# Exit: 0 ok (idempotente) · 1 incompleto (algún paso falló o falta su guion)
+#       · 2 usage
+# Opcionales (su ausencia no falla y el mensaje final los nombra): memory-deps
+# y crontab.
 set -uo pipefail
 
 ROOT="${PROJECT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -46,6 +49,13 @@ log() {
   [[ -x "$LOG" ]] && bash "$LOG" write "$step" "$code" "$msg" >/dev/null 2>&1 || true
 }
 FAILED_STEPS=()
+SKIPPED_OPTIONAL=()
+missing_step() {
+  # Guion de un paso obligatorio ausente o no ejecutable: cuenta como fallido.
+  log "$1" 2 "script ausente"
+  say "── $1: ⚠ fail (script ausente o no ejecutable)"
+  FAILED_STEPS+=("$1")
+}
 run_step() {
   # run_step STEP DESC cmd...
   local step="$1" desc="$2"; shift 2
@@ -111,6 +121,7 @@ if [[ -x "$ROOT/scripts/install-memory-deps.sh" ]]; then
   run_step "memory-deps" "deps de memoria (vector)" bash "$ROOT/scripts/install-memory-deps.sh"
 else
   log "memory-deps" 2 "script ausente"
+  SKIPPED_OPTIONAL+=("memory-deps")
 fi
 
 # 2. automations defaults + orquestador diario ("saltan solos")
@@ -129,28 +140,28 @@ if [[ -x "$ROOT/scripts/savia-automations.sh" ]]; then
   # materializar next_run
   run_step "automations-compute" "recalcular next_run (R1)" bash "$ROOT/scripts/savia-automations.sh" compute
 else
-  log "automations" 2 "script ausente"
+  missing_step "automations"
 fi
 
 # 3. plugin opencode savia-gates
 if [[ -x "$ROOT/scripts/opencode-install.sh" ]]; then
   run_step "opencode-link" "plugin savia-gates" bash "$ROOT/scripts/opencode-install.sh" --link-only
 else
-  log "opencode" 2 "script ausente"
+  missing_step "opencode"
 fi
 
 # 4. merge drivers
 if [[ -x "$ROOT/scripts/setup-merge-drivers.sh" ]]; then
   run_step "merge-drivers" "driver .confidentiality-signature" bash "$ROOT/scripts/setup-merge-drivers.sh"
 else
-  log "merge-drivers" 2 "script ausente"
+  missing_step "merge-drivers"
 fi
 
 # 5. memory bootstrap (store canónico)
 if [[ -x "$ROOT/scripts/savia-memory-bootstrap.sh" ]]; then
   run_step "memory-bootstrap" "store canónico ../.savia-memory" bash "$ROOT/scripts/savia-memory-bootstrap.sh"
 else
-  log "memory-bootstrap" 2 "script ausente"
+  missing_step "memory-bootstrap"
 fi
 
 # 6. crontab físico para automations (P8: ejecución en el momento, no solo al
@@ -181,16 +192,19 @@ if command -v crontab >/dev/null 2>&1; then
 else
   log "automations-cron" 2 "crontab no disponible (opcional)"
   say "── automations-cron: crontab no disponible (opcional, usa SessionStart)"
+  SKIPPED_OPTIONAL+=("automations-cron")
 fi
 
 say ""
+skipped=""
+[[ ${#SKIPPED_OPTIONAL[@]} -eq 0 ]] || skipped=" (opcionales omitidos: ${SKIPPED_OPTIONAL[*]})"
 if [[ ${#FAILED_STEPS[@]} -eq 0 ]]; then
   log "savia-install" 0 "done"
-  say "Savia install completado. Ver: output/install-logs/ o ~/.savia/install.log"
+  say "Savia install completado.$skipped Ver: output/install-logs/ o ~/.savia/install.log"
 else
   log "savia-install" 1 "done con fallos: ${FAILED_STEPS[*]}"
   # A stderr y también con --quiet: un fallo no se silencia.
-  echo "Savia install incompleto, pasos fallidos: ${FAILED_STEPS[*]}. Ver: output/install-logs/ o ~/.savia/install.log" >&2
+  echo "Savia install incompleto, pasos fallidos: ${FAILED_STEPS[*]}$skipped. Ver: output/install-logs/ o ~/.savia/install.log" >&2
   exit 1
 fi
 exit 0
