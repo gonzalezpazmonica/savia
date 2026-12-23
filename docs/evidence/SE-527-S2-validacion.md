@@ -44,10 +44,6 @@ Las dos detectan las mismas cuatro contradicciones (módulo ya existente, depend
 
 Condiciones que limitan la prueba: `.claude/agents/` no contiene los agentes del tribunal (ya era así en `origin/main`), así que se inyectaron con `--agents` desde `.opencode/agents/` (jueces en Sonnet, orquestador en Opus). No prueba el despacho en OpenCode: el intento allí (1.19.6) no llegó a ejecutar ningún juez, por un tier sin modelo en el proveedor y falta de saldo en los proveedores configurados.
 
-## Pendiente
-
-- El árbol de decisión `.claude/agents/decision-trees/coherence-court-orchestrator-decisions.md` se entrega como parche aparte; hasta aplicarlo, sus líneas nombran a los sub-jueces retirados y ese test queda en rojo.
-
 ## Límites
 
 Solo texto, sin herramientas ni sistema de ficheros, reglas léxicas, dos modelos de Claude, A y B no medidas simultáneamente. 16 casos de cumplimiento y 8 limpios. El caso `invalid-mode` no se mide.
