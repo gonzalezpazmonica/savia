@@ -237,7 +237,7 @@ Cada componente es un fichero de texto plano legible por humanos:
 - Python 3.12+ (para masking y NER)
 - Presidio (`pip install presidio-analyzer`) — para Capa 2 NER
 - spaCy modelo espanol (`python3 -m spacy download es_core_news_md`)
-- spaCy modelo ingles (`python3 -m spacy download en_core_web_md`): el script de instalacion no lo descarga. Sin el, con Presidio instalado, el daemon bloquea las escrituras de 10 o mas caracteres que revisa
+- spaCy modelo ingles (`python3 -m spacy download en_core_web_md`): lo descarga el script de instalacion. Sin el, con Presidio instalado, el daemon bloquea las escrituras de 10 o mas caracteres que revisa
 - 8 GB RAM mínimo (16+ recomendado)
 
 

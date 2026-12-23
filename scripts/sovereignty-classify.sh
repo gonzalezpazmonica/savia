@@ -52,9 +52,13 @@ fi
 [[ -z "$TEXT" ]] && TEXT="${1:-}"
 [[ -z "$TEXT" ]] && { echo "ERROR: No text provided. Usage: echo 'text' | $0" >&2; exit 1; }
 # El texto se revisa ENTERO. El modelo lo lee por tramos (CHUNK, con solape para no partir un dato);
+# si un tramo llena NUM_CTX el modelo no lo leyó entero y se parte en dos (hasta MIN_SPLIT).
 # SOVEREIGNTY_DEADLINE (segundos, lo fija el gate) es el plazo total: si no caben todos, exit 4 sin veredicto.
 CHUNK=20000
 OVERLAP=500
+NUM_CTX=8192
+NUM_PREDICT=96
+MIN_SPLIT=2000
 DEADLINE="${SOVEREIGNTY_DEADLINE:-0}"
 [[ "$DEADLINE" =~ ^[0-9]+$ ]] || DEADLINE=0
 
@@ -123,14 +127,24 @@ spanish_id() {
 import re, sys
 text = sys.stdin.buffer.read().decode("utf-8", "replace")
 L = "TRWAGMYFPDXBNJZSQVHLCKE"
-rx = re.compile(r"(?<![0-9A-Za-z])([XYZxyz])([0-9]{7})([A-Za-z])(?![0-9])|(?<![0-9])([0-9]{8})([A-Za-z])(?![0-9])")
-for m in rx.finditer(text):
+rx = re.compile(r"([XYZxyz])([0-9]{7})([A-Za-z])(?![0-9])|([0-9]{8})([A-Za-z])(?![0-9])")
+pos = end = 0  # end: final del candidato anterior, que vale como borde izquierdo (documentos pegados)
+while True:
+    m = rx.search(text, pos)
+    if not m:
+        break
+    i = m.start()
+    glued = "0123456789" + ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" if m.group(1) else "")
+    if i != end and i > 0 and text[i - 1] in glued:
+        pos = i + 1
+        continue
     if m.group(1):
         num, letter = {"x": "0", "y": "1"}.get(m.group(1).lower(), "2") + m.group(2), m.group(3)
     else:
         num, letter = m.group(4), m.group(5)
     if L[int(num) % 23] == letter.upper():
         sys.exit(0)
+    pos = end = m.end()
 sys.exit(1)
 '
 }
@@ -220,37 +234,37 @@ fi
 export SAVIA_CLASSIFY_PROMPT_FILE="$PROMPT_FILE"
 export OLLAMA_CLASSIFY_MODEL="$MODEL"
 out_of_time() {
-  echo "ERROR: el texto no cabe entero en el plazo de ${DEADLINE}s (tramo $((CHUNK_I + 1)) de $CHUNKS); sin veredicto" >&2
+  echo "ERROR: el texto no cabe entero en el plazo de ${DEADLINE}s (tramo $((CHUNK_I + 1)) de ${#SEGMENTS[@]}); sin veredicto" >&2
   exit 4
 }
-CHUNKS=1
-if (( ${#NORM_TEXT} > CHUNK )); then
-CHUNKS=$(printf '%s' "$NORM_TEXT" | python3 -c "
+# Tramos «inicio fin» (en caracteres) que quedan por leer; los que no caben en el modelo se añaden partidos.
+SEGMENT_LIST=$(printf '%s' "$NORM_TEXT" | python3 -c "
 import sys
-n = len(sys.stdin.read())
-print(1 if n <= $CHUNK else 1 + -(-(n - $CHUNK) // ($CHUNK - $OVERLAP)))
-" 2>/dev/null)
-[[ "$CHUNKS" =~ ^[0-9]+$ ]] || { echo "ERROR: no se pudo trocear el texto" >&2; exit 3; }
-fi
+n, start = len(sys.stdin.read()), 0
+while True:
+    print(start, min(start + $CHUNK, n))
+    if start + $CHUNK >= n:
+        break
+    start += $CHUNK - $OVERLAP
+" 2>/dev/null) || { echo "ERROR: no se pudo trocear el texto" >&2; exit 3; }
+mapfile -t SEGMENTS <<<"$SEGMENT_LIST"
+[[ "${SEGMENTS[0]}" =~ ^[0-9]+\ [0-9]+$ ]] || { echo "ERROR: no se pudo trocear el texto" >&2; exit 3; }
 
 ge() { python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= float(sys.argv[2]) else 1)' "$1" "$2" 2>/dev/null; }
 # Acumulado: confidential (>=0.70) corta; si no, ambiguous gana a public; entre public, la confianza menor.
 LABEL=""; CONF=0.5; FINAL_LLM_LABEL=""; FINAL_LLM_CONF=0.5
-for (( CHUNK_I = 0; CHUNK_I < CHUNKS; CHUNK_I++ )); do
+for (( CHUNK_I = 0; CHUNK_I < ${#SEGMENTS[@]}; CHUNK_I++ )); do
+read -r SEG_START SEG_END <<<"${SEGMENTS[CHUNK_I]}"
 CURL_MAX="$OLLAMA_TIMEOUT"
 if (( DEADLINE > 0 )); then
   LEFT=$(( DEADLINE - SECONDS ))
   (( LEFT < 1 )) && out_of_time
   (( LEFT < CURL_MAX )) && CURL_MAX="$LEFT"
 fi
-CHUNK_TEXT="$NORM_TEXT"
-if (( CHUNKS > 1 )); then
 CHUNK_TEXT=$(printf '%s' "$NORM_TEXT" | python3 -c "
 import sys
-start = $CHUNK_I * ($CHUNK - $OVERLAP)
-sys.stdout.write(sys.stdin.read()[start:start + $CHUNK])
+sys.stdout.write(sys.stdin.read()[$SEG_START:$SEG_END])
 " 2>/dev/null) || { echo "ERROR: no se pudo trocear el texto" >&2; exit 3; }
-fi
 PAYLOAD=$(printf '%s' "$CHUNK_TEXT" | python3 -c "
 import sys, json, os
 text = sys.stdin.read()
@@ -259,7 +273,7 @@ with open(os.environ['SAVIA_CLASSIFY_PROMPT_FILE']) as f:
 prompt_full = prompt + '\n' + text + '\n[END DATA]'
 payload = {'model': os.environ.get('OLLAMA_CLASSIFY_MODEL','qwen2.5:3b'),
            'prompt': prompt_full, 'stream': False, 'format': 'json',
-           'options': {'temperature': 0, 'seed': 42, 'top_k': 1, 'num_predict': 96, 'num_ctx': 8192}}
+           'options': {'temperature': 0, 'seed': 42, 'top_k': 1, 'num_predict': $NUM_PREDICT, 'num_ctx': $NUM_CTX}}
 print(json.dumps(payload, ensure_ascii=False))
 " 2>/dev/null)
 
@@ -268,6 +282,19 @@ if [[ $? -ne 0 ]] || [[ -z "$RESPONSE" ]]; then
   (( DEADLINE > 0 && SECONDS >= DEADLINE )) && out_of_time
   emit_json ambiguous 0.5 unavailable 0 "$CACHE_HIT"
   exit 1
+fi
+
+# ── ¿Leyó el tramo entero? Al truncar, Ollama devuelve num_ctx tokens leídos ─
+READ_TOKENS=$(printf '%s' "$RESPONSE" | jq -r '.prompt_eval_count // 0' 2>/dev/null)
+if [[ "$READ_TOKENS" =~ ^[0-9]+$ ]] && (( READ_TOKENS > NUM_CTX - NUM_PREDICT )); then
+  SEG_LEN=$(( SEG_END - SEG_START ))
+  if (( SEG_LEN < MIN_SPLIT )); then
+    echo "ERROR: el modelo local no puede leer entero un tramo de ${SEG_LEN} caracteres; sin veredicto" >&2
+    exit 3
+  fi
+  SEG_MID=$(( SEG_START + SEG_LEN / 2 ))
+  SEGMENTS+=("$SEG_START $(( SEG_MID + OVERLAP / 2 ))" "$(( SEG_MID - OVERLAP / 2 )) $SEG_END")
+  continue
 fi
 
 # ── Parsear salida LLM (JSON estricto con fallback) ─────────────────────────
