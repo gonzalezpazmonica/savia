@@ -115,10 +115,10 @@ la CI van en el parche `se462-observar.patch`, **sin aplicar**. La spec no pasa 
 | AC1 | `tests/hooks/test-dome-read-marks.bats` | Sí (ya en `main`) |
 | AC2 a AC4 | `tests/hooks/test-dome-relay.bats` (modo `bloquear`) | No; en savia-gates, `dome-relay.test.ts` |
 | AC5 | `test-dome-relay.bats` (decisión y motivo en bloqueo; línea del registro en observación) | No |
-| AC6 | `test-dome-relay.bats` (dos sesiones) y `test-dome-read-marks.bats` | Solo la marca |
-| AC7 | `test-dome-relay.bats` (borrar, mover, escribir; fichero en lugar del directorio; marca corrupta) | Solo savia-gates |
-| AC8 | `test-dome-relay.bats` (salida) y `test-dome-read-marks.bats` (lectura) | Solo lectura |
-| AC9 | `test-dome-relay.bats` (variable y rama `agent/*`) | Solo marca |
+| AC6 | `test-dome-relay.bats` (dos sesiones) y `test-dome-read-marks.bats` | La marca; la salida, en savia-gates (`dome-relay.test.ts`) |
+| AC7 | `test-dome-relay.bats` (borrar, mover, escribir; fichero en lugar del directorio; marca corrupta) | Solo savia-gates (`dome-relay.test.ts`) |
+| AC8 | `test-dome-relay.bats` (salida) y `test-dome-read-marks.bats` (lectura) | La lectura; la salida, en savia-gates (`dome-relay.test.ts`) |
+| AC9 | `test-dome-relay.bats` (variable y rama `agent/*`) | La marca; la salida, en savia-gates (`dome-relay.test.ts`) |
 
 D1 a D3 siguen con la propuesta de partida (D1, denegar N3+ hacia N1, no está implementada: se pregunta).
 
