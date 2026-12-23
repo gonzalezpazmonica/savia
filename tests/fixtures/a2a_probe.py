@@ -109,6 +109,32 @@ def check_slow(port, prefix, dripping):
         slow.close()
 
 
+def check_short_body(port):
+    """El cliente cierra la escritura antes de completar el cuerpo: no se procesa."""
+    with socket.create_connection((HOST, port), timeout=4) as s:
+        s.sendall(request(NORMAL, [len(NORMAL) + 10]))
+        s.shutdown(socket.SHUT_WR)
+        data = b""
+        while chunk := s.recv(4096):
+            data += chunk
+    status, _, body = parse(data)
+    assert status == 400, f"HTTP {status}, se esperaba 400"
+    assert "result" not in json.loads(body), body
+
+
+def check_chunked(port):
+    raw = b"POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n"
+    status, _, body = parse(exchange(port, raw))
+    assert status == 411, f"HTTP {status}, se esperaba 411"
+    assert json.loads(body)["error"]["code"] == -32600, body
+
+
+def check_headers_status(port):
+    status, _, body = parse(exchange(port, b"POST / HTTP/1.1\r\nHost: x\r\n"))
+    assert status == 408, f"HTTP {status}, se esperaba 408"
+    assert "result" not in json.loads(body), body
+
+
 CASES = {
     "normal": check_normal,
     "cl-exact-limit": lambda p: check_exact_limit(p),
@@ -125,6 +151,9 @@ CASES = {
     "slow-headers": lambda p: check_slow(p, b"POST / HTTP/1.1\r\nX-Slow: ", True),
     "slow-idle": lambda p: check_slow(p, b"", False),
     "slow-status": lambda p: check_timeout_status(p),
+    "slow-headers-status": check_headers_status,
+    "short-body": check_short_body,
+    "cl-chunked": check_chunked,
 }
 
 
