@@ -814,8 +814,9 @@ shift || true
 # un directorio <ledger>.lockdir con el PID del dueño. Un lockdir huérfano (PID muerto, o sin PID
 # y con más de LOCKDIR_STALE_MIN minutos) se rompe: un SIGKILL no deja el ledger bloqueado.
 # Quien excluye es la creación con noclobber del fichero pid, no mkdir: el de uutils 0.10.0 puede
-# dar éxito a dos procesos a la vez. Romper un huérfano exige además el candado de kernel
-# <lockdir>.guard (python fcntl, se libera solo si el proceso muere). Sin fcntl no se rompe nada.
+# dar éxito a dos procesos a la vez. Crear, soltar y romper el lockdir se hace además bajo el
+# candado de kernel <lockdir>.guard (python fcntl, se libera solo si el proceso muere): entre el
+# juicio de un huérfano y su rename el directorio no cambia. Sin fcntl no se rompe nada.
 LOCKDIR_STALE_MIN=2
 _claim_file() {
   ( set -C; echo "$$" > "$1" ) 2>/dev/null
@@ -837,13 +838,53 @@ _remove_lockdir() {
   rm -f "$1/pid" 2>/dev/null
   rmdir "$1" 2>/dev/null || true
 }
+# Pide sin esperar el candado sobre el fd 8. 0 = tomado, 1 = ocupado, 2 = no hay fcntl.
+_guard_take() {
+  python3 -c '
+import sys
+try:
+    import fcntl
+except ImportError:
+    sys.exit(2)
+try:
+    fcntl.flock(8, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError:
+    sys.exit(1)' 2>/dev/null
+}
+# 0 = el cerrojo es nuestro. Sin fcntl se crea sin candado: en ese caso nadie rompe nada.
+_claim_lockdir() {
+  local dir="$1"
+  (
+    exec 8>>"$dir.guard" || exit 1
+    _guard_take
+    case $? in 0|2) ;; *) exit 1 ;; esac
+    mkdir "$dir" 2>/dev/null && _claim_file "$dir/pid"
+  )
+}
+# Solo retira un cerrojo propio. Si el candado no llega, el lockdir queda con nuestro PID y se
+# romperá como huérfano cuando este proceso haya terminado.
+_release_lockdir() {
+  local dir="$1"
+  (
+    exec 8>>"$dir.guard" || exit 1
+    deadline=$(( SECONDS + 3 ))
+    while :; do
+      _guard_take
+      case $? in 0|2) break ;; esac
+      (( SECONDS >= deadline )) && exit 1
+      sleep 0.02
+    done
+    [[ "$(cat "$dir/pid" 2>/dev/null || true)" == "$$" ]] || exit 0
+    _remove_lockdir "$dir"
+  )
+}
 # Juzgar y retirar un huérfano de uno en uno. Con el candado se vuelve a juzgar: otro pudo
 # romperlo y un proceso vivo tomar el cerrojo entre el primer juicio y este. 1 = no ha roto nada.
 _break_stale_lockdir() {
   local dir="$1"
   (
     exec 8>>"$dir.guard" || exit 1
-    python3 -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>/dev/null || exit 1
+    _guard_take || exit 1
     _lockdir_is_stale "$dir" || exit 1
     # Rename atómico y después se limpia.
     graveyard="$dir.stale.$$"
@@ -863,8 +904,8 @@ _acquire_lock() {
   fi
   local dir="$LEDGER.lockdir" deadline=$(( SECONDS + ${wait_s%.*} + 1 ))
   while :; do
-    if mkdir "$dir" 2>/dev/null && _claim_file "$dir/pid"; then
-      trap '_remove_lockdir "$LEDGER.lockdir"' EXIT
+    if _claim_lockdir "$dir"; then
+      trap '_release_lockdir "$LEDGER.lockdir"' EXIT
       return 0
     fi
     _lockdir_is_stale "$dir" && _break_stale_lockdir "$dir" && continue
