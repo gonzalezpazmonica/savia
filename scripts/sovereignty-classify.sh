@@ -287,6 +287,11 @@ if (( CURL_RC != 0 )) || [[ -z "$RESPONSE" ]]; then
   echo "ERROR: el modelo local no respondió a un tramo (curl ${CURL_RC}); sin veredicto" >&2
   exit 3
 fi
+# curl va sin -f: un error del modelo llega como cuerpo sin el campo «response» y tampoco es un veredicto.
+if ! printf '%s' "$RESPONSE" | jq -e 'type == "object" and (.response | type == "string")' >/dev/null 2>&1; then
+  echo "ERROR: el modelo local contestó con un error a un tramo; sin veredicto" >&2
+  exit 3
+fi
 
 # ── ¿Leyó el tramo entero? Al truncar, Ollama devuelve num_ctx tokens leídos ─
 READ_TOKENS=$(printf '%s' "$RESPONSE" | jq -r '.prompt_eval_count // 0' 2>/dev/null)
