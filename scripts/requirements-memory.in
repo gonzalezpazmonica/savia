@@ -4,7 +4,7 @@
 #     --extra-index-url https://download.pytorch.org/whl/cpu \
 #     -o scripts/requirements-memory.lock.txt
 # torch: wheel CPU del indice oficial de PyTorch (Linux/Windows); macOS usa PyPI.
-# macOS se queda en 2.11.0: desde 2.12.0 la wheel exige macOS 14 (2.11.0 admite macOS 11).
+# macOS: el stack exige macOS 14 o posterior (wheels de faiss-cpu y torch).
 -r requirements-memory.txt
-torch==2.11.0; sys_platform == "darwin"
+torch==2.13.0; sys_platform == "darwin"
 torch==2.13.0+cpu; sys_platform != "darwin"
