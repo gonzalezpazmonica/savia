@@ -137,7 +137,7 @@ commit_in_wt() {
   git -C "$REPO" branch espejo main
   git -C "$WT" branch -q --set-upstream-to=espejo
   install_failing_git
-  FAIL_GIT=' log espejo..HEAD ' PATH="$BASE/bin:$PATH" run bash "$CLEANUP" prune --confirm
+  FAIL_GIT=' espejo..HEAD' PATH="$BASE/bin:$PATH" run bash "$CLEANUP" prune --confirm
   [ -d "$WT" ]
   [[ "$output" == *"git log espejo..HEAD failed"* ]]
 }
