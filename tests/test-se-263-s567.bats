@@ -37,11 +37,9 @@ assert d['default'] == 'deny'
 }
 
 @test "S5-T06: A2A server starts on declared interface" {
-  timeout 3 python3 scripts/a2a-server.py --host 127.0.0.1 --port 19877 2>&1 &
-  local pid=$!
-  sleep 1
-  kill $pid 2>/dev/null || true
-  wait $pid 2>/dev/null || true
+  run timeout 20 python3 tests/fixtures/a2a_probe.py scripts/a2a-server.py normal
+  echo "$output"
+  [ "$status" -eq 0 ]
 }
 
 @test "S5-T07: allowlist has only 5 skills (closed set)" {
