@@ -108,8 +108,9 @@ sprint_board() {
 }
 
 sprint_velocity() {
-  local repo_dir="${1:?}" team="${2:?}" f id content
+  local repo_dir="${1:?}" team="${2:?}" f id content names
   do_fetch_branch "$repo_dir" "team/$team"
+  names=$(do_list "$repo_dir" "team/$team" "$SPRINTS_DIR") || return 1
   echo "📈 Historical Velocity (via team/$team)"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -117,7 +118,7 @@ sprint_velocity() {
     content=$(do_read "$repo_dir" "team/$team" "$SPRINTS_DIR/$id/sprint.md") || continue
     printf '  %-12s %-7s velocity=%s capacity_h=%s\n' "$id" "$(_sprint_field status "$content")" \
       "$(_sprint_field velocity "$content")" "$(_sprint_field capacity_h "$content")"
-  done < <(do_list "$repo_dir" "team/$team" "$SPRINTS_DIR")
+  done <<< "$names"
 }
 
 # ── CLI (solo si se ejecuta directamente) ──────────────────────────

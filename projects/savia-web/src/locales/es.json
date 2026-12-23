@@ -140,6 +140,8 @@
   },
   "chat": {
     "placeholder": "Escribe un mensaje...",
+    "approveInSpace": "Savia pide permiso para usar {tool}. Desde aquí no se puede aprobar ni rechazar: hazlo en Savia Space.",
+    "unknownTool": "una herramienta",
     "rejected": "El puente ha rechazado el mensaje (error HTTP {status})"
   }
 }

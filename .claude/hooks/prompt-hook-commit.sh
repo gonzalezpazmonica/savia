@@ -54,12 +54,12 @@ DELETED=$(git diff --cached --diff-filter=D --name-only 2>/dev/null | wc -l)
 ISSUES=""
 
 # Check: "fix" in message but only additions
-if echo "$COMMIT_MSG" | grep -qi "^fix" && [[ "$ADDED" -gt 0 && "$MODIFIED" -eq 0 ]]; then
+if grep -qi "^fix" < <(echo "$COMMIT_MSG") && [[ "$ADDED" -gt 0 && "$MODIFIED" -eq 0 ]]; then
   ISSUES+="Message says 'fix' but only new files added (no modifications). "
 fi
 
 # Check: "add" in message but only deletions
-if echo "$COMMIT_MSG" | grep -qi "^feat\|^add" && [[ "$DELETED" -gt 0 && "$ADDED" -eq 0 ]]; then
+if grep -qi "^feat\|^add" < <(echo "$COMMIT_MSG") && [[ "$DELETED" -gt 0 && "$ADDED" -eq 0 ]]; then
   ISSUES+="Message says 'add/feat' but only deletions detected. "
 fi
 
@@ -75,7 +75,7 @@ if [[ ${#FIRST_LINE} -gt 72 ]]; then
 fi
 
 # Check: CHANGELOG version links when CHANGELOG is staged
-if git diff --cached --name-only 2>/dev/null | grep -q "CHANGELOG.md"; then
+if grep -q "CHANGELOG.md" < <(git diff --cached --name-only 2>/dev/null); then
   VALIDATOR="${CLAUDE_PROJECT_DIR:-.}/scripts/validate-changelog-links.sh"
   if [[ -x "$VALIDATOR" ]]; then
     LINK_ERR=$("$VALIDATOR" "${CLAUDE_PROJECT_DIR:-.}/CHANGELOG.md" 2>&1) || \

@@ -76,4 +76,22 @@ describe('ChatPage contra el puente', () => {
     expect(reply.content).not.toContain('<html>')
     expect(reply.isStreaming).toBe(false)
   })
+
+  it('un permiso que llega avisa de que se aprueba en Space, sin botones', async () => {
+    mockFetch.mockResolvedValueOnce(
+      sse({ type: 'permission_request', request_id: 'r1', tool_name: 'Bash' }, { type: 'done' }),
+    )
+    const wrapper = await sendMessage()
+    const notice = wrapper.find('.approval-notice[role="alert"]')
+    expect(notice.text()).toContain('Bash')
+    expect(notice.text()).toContain('Savia Space')
+    expect(notice.find('button').exists()).toBe(false)
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('el aviso sale también si el evento no nombra la herramienta', async () => {
+    mockFetch.mockResolvedValueOnce(sse({ type: 'permission_request' }, { type: 'done' }))
+    const wrapper = await sendMessage()
+    expect(wrapper.find('.approval-notice').text()).toContain('Savia Space')
+  })
 })

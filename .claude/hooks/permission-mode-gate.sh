@@ -63,11 +63,11 @@ fi
 # ── Verificación 2: Bash con comando de mutación ──────────────────────────────
 if [[ "$TOOL_NAME" == "Bash" ]]; then
   # Comando read-safe → permitido
-  if echo "$TOOL_INPUT" | grep -qE "$WHITELIST_READ_SAFE"; then
+  if grep -qE "$WHITELIST_READ_SAFE" < <(echo "$TOOL_INPUT"); then
     exit 0
   fi
   # Comando de mutación → bloqueado
-  if echo "$TOOL_INPUT" | grep -qE "$MUTATION_CMDS"; then
+  if grep -qE "$MUTATION_CMDS" < <(echo "$TOOL_INPUT"); then
     echo "BLOQUEADO [SE-354]: comando de mutación en sesión read-only: $TOOL_INPUT" >&2
     exit 2
   fi

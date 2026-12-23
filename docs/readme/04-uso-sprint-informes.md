@@ -325,6 +325,14 @@ bash scripts/savia-automations.sh init-defaults
 
 Crea 6 tareas: morning-brief (9AM lab), pr-stale-check (10AM diario), drift-daily (7AM diario), memory-consolidation (2AM diario), weekly-report (8AM viernes), dependency-cve-scan (8AM lunes).
 
+Ninguna tarea se ejecuta hasta aprobarla: tanto las creadas con `init-defaults` o `create` como las que ya estuvieran guardadas quedan `blocked_revalidation` hasta un `approve`:
+
+```bash
+bash scripts/savia-automations.sh approve <task-id> --origin owner
+```
+
+La aprobacion caduca a los 90 dias y se pierde si cambian las instrucciones, la planificacion u otro campo sellado.
+
 ### Gestion
 
 | Comando | Que hace |
@@ -332,6 +340,7 @@ Crea 6 tareas: morning-brief (9AM lab), pr-stale-check (10AM diario), drift-dail
 | `list [--enabled] [--due]` | Listar tareas programadas |
 | `show <task-id>` | Ver detalle JSON de una tarea |
 | `create --name <n> --schedule "<cron>" --instructions "<text>" [--skill <s>] [--agent <a>]` | Crear nueva |
+| `approve <task-id> [--origin owner\|agent\|untrusted] [--valid-until <ISO>] [--by <nombre>]` | Aprobar y sellar; necesario antes de ejecutar |
 | `run <task-id>` | Ejecutar manualmente ahora |
 | `disable <task-id>` | Deshabilitar sin borrar |
 | `enable <task-id>` | Re-activar |
@@ -348,6 +357,8 @@ bash scripts/savia-automations.sh create \
   --instructions "Genera un informe ejecutivo con velocity del sprint, PRs abiertos, bloqueos activos y riesgos." \
   --skill "weekly-report" \
   --agent "azure-devops-operator"
+# create imprime el id; sin este paso la tarea no se ejecuta
+bash scripts/savia-automations.sh approve <task-id> --origin owner
 ```
 
 ### Scoped approvals

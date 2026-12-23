@@ -68,6 +68,16 @@ def scan_text(text):
     return counts
 
 
+def first_directive(text):
+    """(categoría, línea) de la primera orden a un agente, o None. Para el guard (S3):
+    no salta bloques vallados, que en contenido hostil serían la forma de esconderla."""
+    for number, line in enumerate(text.split("\n"), 1):
+        for cat, pats in COMPILED.items():
+            if any(p.search(line) for p in pats):
+                return cat, number
+    return None
+
+
 def scan_roots(roots):
     files = []
     for root in roots:

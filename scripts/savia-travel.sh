@@ -77,9 +77,13 @@ travel_unpack() {
   check_package "$src" || return 1
   make_tmp; local tmp="$TMP_LAST"
   crypt dec "$pass" "$src/savia-backup.enc" "$tmp" \
-    || { echo "❌ Decryption failed"; return 1; }
-  mkdir -p "$HOME/claude"
-  tar xzf "$tmp" -C "$HOME/claude" --strip-components=1
+    || {
+      echo "❌ Decryption failed"
+      rm -f -- "$tmp" || echo "❌ Could not delete partial decrypted data: $tmp" >&2
+      echo "The encrypted copy was not touched; you can retry."
+      return 1
+    }
+  safe_extract "$tmp" "$HOME/claude" || return 1
   mkdir -p "$HOME/.claude" "$HOME/.pm-workspace"
   [[ -d "$HOME/claude/.claude" ]] && cp -r "$HOME/claude/.claude"/* "$HOME/.claude/" 2>/dev/null || true
   echo "✅ Unpack complete"

@@ -94,42 +94,45 @@ fi
 VIOLATIONS=""
 
 # 1. Explicit output/ paths with dates (internal reports)
-if echo "$CONTENT" | grep -qE 'output/[0-9]{8}'; then
+if grep -qE 'output/[0-9]{8}' < <(echo "$CONTENT"); then
   VIOLATIONS="${VIOLATIONS}\n  - Ruta output/ con fecha (informe interno)"
 fi
 
 # 2. Private agent memory paths
-if echo "$CONTENT" | grep -qE 'private-agent-memory/[a-z]'; then
+if grep -qE 'private-agent-memory/[a-z]' < <(echo "$CONTENT"); then
   VIOLATIONS="${VIOLATIONS}\n  - Referencia a private-agent-memory/ (N2 gitignored)"
 fi
 
 # 3. config.local/ paths
-if echo "$CONTENT" | grep -qE 'config\.local/'; then
+if grep -qE 'config\.local/' < <(echo "$CONTENT"); then
   VIOLATIONS="${VIOLATIONS}\n  - Referencia a config.local/ (secrets, N2)"
 fi
 
 # 4. User profile paths with real slugs (not template)
-if echo "$CONTENT" | grep -qE '\.claude/profiles/users/[a-z][a-z0-9-]+/' | grep -qvE 'template|{slug}|\{usuario\}'; then
+#    Se compara la ruta, no la línea: nombrar la plantilla al lado no exime a un perfil real.
+#    Los marcadores {slug} y {usuario} no casan con el patrón.
+if grep -qvxF '.claude/profiles/users/template/' \
+   < <(echo "$CONTENT" | grep -oE '\.claude/profiles/users/[a-z][a-z0-9-]+/'); then
   VIOLATIONS="${VIOLATIONS}\n  - Ruta de perfil de usuario real (N3)"
 fi
 
 # 5. Audit scores (internal metrics: X.Y/10, XX/100)
-if echo "$CONTENT" | grep -qE '[0-9]+\.[0-9]/10 score|score [0-9]+/100|([0-9]+/100)'; then
+if grep -qE '[0-9]+\.[0-9]/10 score|score [0-9]+/100|([0-9]+/100)' < <(echo "$CONTENT"); then
   VIOLATIONS="${VIOLATIONS}\n  - Score de auditoría interna (métrica derivada)"
 fi
 
 # 6. Debt-score with concrete values per project
-if echo "$CONTENT" | grep -qE 'debt-score: [0-9]+/10'; then
+if grep -qE 'debt-score: [0-9]+/10' < <(echo "$CONTENT"); then
   VIOLATIONS="${VIOLATIONS}\n  - Debt-score concreto por proyecto (métrica interna)"
 fi
 
 # 7. Vulnerability counts (security audit results)
-if echo "$CONTENT" | grep -qiE '[0-9]+ vulnerabilit(ies|y) found|[0-9]+ resolved.*score'; then
+if grep -qiE '[0-9]+ vulnerabilit(ies|y) found|[0-9]+ resolved.*score' < <(echo "$CONTENT"); then
   VIOLATIONS="${VIOLATIONS}\n  - Conteo de vulnerabilidades (resultado de auditoría interna)"
 fi
 
 # 8. .human-maps with project-specific content
-if echo "$CONTENT" | grep -qE 'projects/[a-z][a-z0-9-]+/\.human-maps/'; then
+if grep -qE 'projects/[a-z][a-z0-9-]+/\.human-maps/' < <(echo "$CONTENT"); then
   VIOLATIONS="${VIOLATIONS}\n  - Ruta .human-maps/ de proyecto (contenido interno)"
 fi
 

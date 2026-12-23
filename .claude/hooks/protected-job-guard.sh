@@ -83,7 +83,7 @@ print("\n".join(x.strip() for x in lst))
 PY
 ) || block_config "protected-jobs.yaml invalid (parse error, protected_agents missing/empty/not a list of names)"
 
-if printf '%s\n' "$PROTECTED" | grep -qxF "$SUBAGENT"; then
+if grep -qxF "$SUBAGENT" < <(printf '%s\n' "$PROTECTED"); then
   cat >&2 <<MSG
 BLOCKED [protected-job-guard]: agent '$SUBAGENT' is in PROTECTED_JOB_NAMES.
   Autonomous context detected (SAVIA_AUTONOMOUS_MODE=${SAVIA_AUTONOMOUS_MODE:-unset}, SAVIA_AUTONOMOUS_SKILL=${SAVIA_AUTONOMOUS_SKILL:-unset}, depth=${SAVIA_DELEGATION_DEPTH:-0}).

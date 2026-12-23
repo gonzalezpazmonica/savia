@@ -98,7 +98,7 @@ POSTPONE_PATTERNS=(
 
 POSTPONE_HIT=""
 for pat in "${POSTPONE_PATTERNS[@]}"; do
-  if printf '%s' "$NORMALIZED" | grep -qE "$pat"; then
+  if grep -qE "$pat" < <(printf '%s' "$NORMALIZED"); then
     POSTPONE_HIT="$pat"
     break
   fi
@@ -135,7 +135,7 @@ JUSTIFY_PATTERNS=(
 )
 
 for pat in "${JUSTIFY_PATTERNS[@]}"; do
-  if printf '%s' "$NORMALIZED" | grep -qE "$pat"; then
+  if grep -qE "$pat" < <(printf '%s' "$NORMALIZED"); then
     # Legitimate reason → allow stop
     exit 0
   fi

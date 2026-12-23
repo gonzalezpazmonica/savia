@@ -389,6 +389,8 @@ class ProjectRepositoryImpl @Inject constructor(
                 when (delta) {
                     is com.savia.domain.model.StreamDelta.Text -> emit(delta.text)
                     is com.savia.domain.model.StreamDelta.Error -> emit("Error: ${delta.message}")
+                    is com.savia.domain.model.StreamDelta.ApprovalInSpace ->
+                        emit("\nHay un permiso pendiente (${delta.toolName.ifEmpty { "herramienta" }}): apruébalo en Savia Space.\n")
                     else -> {}
                 }
             }

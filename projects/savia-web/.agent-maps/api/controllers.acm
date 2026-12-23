@@ -71,7 +71,7 @@ User navigates to route
 1. User types message → ChatPage dispatches to useChatStore
 2. Store calls useSSE().streamChat() with session context
 3. SSE events arrive: text → updateLastAssistant(), tool_use → addToolActivity()
-4. Permission requests: UI shows dialog → sendPermission() back to Bridge
+4. Permission requests: warning to approve in Savia Space; the web never answers them
 5. Stream ends: finishStreaming() → persist to localStorage
 
 ### Backlog (most data-heavy)

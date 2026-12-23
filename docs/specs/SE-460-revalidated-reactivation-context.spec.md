@@ -136,3 +136,29 @@ alguien la cambió después de aprobarla. Medido sobre `main` (0dd2ea30b):
 **DECISION D4 (decidida 2026-12-03 por la operadora: «Fuera, a SE-486»).** `vault_rag` y las cúpulas también sirven copias derivadas (fragmentos indexados), pero esta spec trata memoria y automatizaciones, no cúpulas. Decidido: las cúpulas quedan fuera de SE-460 y el mismo caso se lleva a la spec de admisión de Vaults (SE-486) cuando se apruebe.
 
 **DECISION D5 (decidida 2026-12-03 por la operadora: «No, de momento»).** ¿Cuenta como revocada una entrada sustituida (`supersedes`, SE-366)? A favor: una entrada sustituida que vuelve por la caché es el mismo hueco. En contra: S3 no la excluye hoy y añadirla amplía un slice aprobado. Decidido: no se incluye en AC10–AC12 de momento.
+
+## Evidencia de implementación (S1 y S2, 2026-12-23)
+
+S2 es el consumidor de S1, por eso van juntos. El estado de la spec no cambia.
+
+| AC | Estado | Evidencia |
+|---|---|---|
+| AC1 | cumplido | `tests/python/test_automations_seal.py::test_ac1_*`; BATS `test-automation-revalidation.bats` «AC1» |
+| AC2 | cumplido | `test_ac2_change_after_approval_blocks` (con espía); BATS «AC2» |
+| AC2b | cumplido | `test_ac2b_*`, incluido sha256 sin clave |
+| AC3 | cumplido | `test_ac3_*`; BATS «AC3» |
+| AC4 | cumplido | `test_ac4_*`; BATS «AC4» |
+| AC5 | cumplido | `test_ac5_*`; BATS «AC5» |
+| AC6–AC9b | pendiente | S3, sin implementar |
+| AC10–AC12 | pendiente | S3 y S4, sin implementar |
+
+- Código: `scripts/automations/seal.py` (sello y revalidación), `runner.py::run_with_checks` (camino de `run`, `execute` y `run-due`), `savia-automations.sh approve`.
+- El sello cubre además de los campos de S1: `id`, `workspace`, `schedule`, `always_allowed_tools`, `success_checks` (son órdenes de shell) y `max_retries`.
+- **Límite del sello:** `enabled`, `next_run` y `last_run` deciden también si y cuándo se ejecuta una tarea y no se sellan (`next_run` se recalcula en cada guardado). Quien edite `tasks.json` puede reactivar o adelantar una tarea ya aprobada.
+- `approve` rearma una tarea puntual solo si su historial completo está bloqueado; si ya se ejecutó, no la repite.
+- **Ruta protegida de la clave (S1): no está en `main` con este cambio.** Se entrega como parche de guards aparte.
+- «Cuenta como fallo para SE-445»: el run bloqueado no es éxito (exit 1 en `run`, ✗ en `history`, sin reintentos). Las automatizaciones no tienen contador de fallos consecutivos.
+- `AutomationScheduler` recibe un ejecutor del llamante y no tiene consumidor en producción: solo revalida si ese ejecutor es `run_with_checks`.
+- La herramienta de lectura no está restringida sobre la clave: el límite declarado en S1 sigue en pie.
+- D2: se aplica la propuesta (90 días).
+- La skill `automation-scheduler` aún no describe `approve`: su cambio se entrega como parche aparte.
