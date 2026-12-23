@@ -735,3 +735,31 @@ $PW"
   [ "$status" -ne 0 ]
   [[ "$output" == *"may be incomplete"* ]]
 }
+
+# Corte por señal a mitad de extracción: la recibe todo el grupo, como Ctrl-C.
+@test "unpack interrumpido a mitad de tar borra solo lo parcial que creó" {
+  local real sig d
+  real="$(command -v tar)"
+  for sig in INT TERM HUP; do
+    d="$BATS_TEST_TMPDIR/corte-$sig"
+    mkdir -p "$d/src" "$d/pkg" "$d/home/claude" "$d/bin"
+    echo nuevo > "$d/src/new.txt"
+    echo intacto > "$d/home/claude/keep.txt"
+    "$real" czf "$d/plain.tgz" -C "$d/src" .
+    openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -pass pass:fixture \
+      -in "$d/plain.tgz" -out "$d/pkg/savia-backup.enc"
+    sha256sum "$d/pkg/savia-backup.enc" | cut -d' ' -f1 > "$d/pkg/savia-backup.manifest"
+    printf '#!/bin/sh\ncase "$1" in xzf) printf parcial > "$HOME/claude/new.txt"; kill -%s 0; exit 23 ;; *) exec "%s" "$@" ;; esac\n' \
+      "$sig" "$real" > "$d/bin/tar"
+    chmod +x "$d/bin/tar"
+
+    # Grupo propio para no señalar a bats, que además puede lanzar con INT ignorada.
+    run env HOME="$d/home" PATH="$d/bin:$PATH" python3 -c \
+      'import os,signal,sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.setpgrp(); os.execvp("bash", ["bash"] + sys.argv[1:])' \
+      "$BATS_TEST_DIRNAME/../scripts/savia-travel.sh" unpack "$d/pkg" fixture
+
+    [ "$status" -ne 0 ]
+    [ "$(cat "$d/home/claude/keep.txt")" = "intacto" ]
+    [ ! -e "$d/home/claude/new.txt" ]
+  done
+}

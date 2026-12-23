@@ -92,7 +92,7 @@ travel_discard() {  # travel_discard <raíz resuelta> <destino ya existía: 0|1>
 
 # Lee el tar entero antes de extraer: uno roto o vacío no debe tocar el destino.
 # Vacío = nada bajo el primer componente, que es lo que descarta --strip-components.
-# Si la extracción falla a mitad, lo parcial se borra (travel_discard).
+# Si la extracción falla o se interrumpe, lo parcial se borra (travel_discard).
 safe_extract() {  # safe_extract <tar.gz> <destino>
   local list root existed=0 retry="The encrypted copy was not touched; you can retry."
   local -a TRAVEL_ENTRIES
@@ -104,19 +104,30 @@ safe_extract() {  # safe_extract <tar.gz> <destino>
     echo "❌ Extraction failed: cannot use $2. $retry" >&2; return 1
   fi
   travel_snapshot "$root" "$list"
-  tar xzf "$1" -C "$root" --strip-components=1 && return 0
-  if ! travel_discard "$root" "$existed"; then
+  # Una señal a mitad de extracción también deja parcial: mismo borrado.
+  trap 'travel_abort "$1" "$2" "$root" "$existed" "$list"; exit 129' HUP
+  trap 'travel_abort "$1" "$2" "$root" "$existed" "$list"; exit 130' INT
+  trap 'travel_abort "$1" "$2" "$root" "$existed" "$list"; exit 143' TERM
+  if tar xzf "$1" -C "$root" --strip-components=1; then trap - HUP INT TERM; return 0; fi
+  travel_abort "$1" "$2" "$root" "$existed" "$list"
+  trap - HUP INT TERM
+  return 1
+}
+
+# Deshace una extracción a medias. Usa TRAVEL_ENTRIES de safe_extract.
+travel_abort() {  # travel_abort <tar.gz> <destino> <raíz> <ya existía: 0|1> <lista del tar>
+  trap '' HUP INT TERM  # una segunda señal no debe cortar el borrado
+  if ! travel_discard "$3" "$4"; then
     echo "❌ Extraction failed: some partial files could NOT be deleted (listed above)." >&2
-  elif travel_list_exact "$1" "$list"; then
+  elif travel_list_exact "$1" "$5"; then
     echo "❌ Extraction failed: files created by this run were deleted." >&2
   else
     echo "❌ Extraction failed: some names in the archive cannot be read back; partial files may remain in $2." >&2
   fi
-  if [[ "$existed" == 1 ]]; then
+  if [[ "$4" == 1 ]]; then
     echo "⚠️  $2 may be incomplete: files that already existed may have been overwritten." >&2
   fi
-  echo "$retry" >&2
-  return 1
+  echo "The encrypted copy was not touched; you can retry." >&2
 }
 
 # ── Pack: create portable package ───────────────────────────────────
