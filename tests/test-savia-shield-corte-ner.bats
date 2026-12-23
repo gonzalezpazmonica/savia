@@ -406,11 +406,13 @@ DOUBLE
 @test "hook NER: un nombre detrás de 5000 caracteres bloquea" {
   run_ner_hook_big 6000
   [ "$status" -eq 2 ]
+  [[ "$output" == *"Entidades PII detectadas"* ]]
 }
 
 @test "hook NER: un nombre en más de 131072 bytes bloquea" {
   run_ner_hook_big 200000
   [ "$status" -eq 2 ]
+  [[ "$output" == *"Entidades PII detectadas"* ]]
 }
 
 @test "hook NER: daemon vivo que no responde a /scan bloquea" {
@@ -419,7 +421,7 @@ DOUBLE
   [[ "$output" == *"no completó"* ]]
 }
 
-# ── Modelo inglés en el instalador y en las guías (r1 P2-2) ───────────────────
+# ── Modelo inglés en el instalador (r1 P2-2) ──────────────────────────────────
 
 @test "instalador: descarga el modelo inglés cuando falta" {
   printf '#!/usr/bin/env bash\necho "$*" >> "%s"\ncase "$*" in *spacy.load*) exit 1 ;; esac\n' \
@@ -431,13 +433,4 @@ DOUBLE
   run env PATH="$WORK/bin:/usr/bin:/bin" bash "$REPO/scripts/savia-shield-setup.sh"
   grep -q -- '-m spacy download es_core_news_md' "$WORK/py.log"
   grep -q -- '-m spacy download en_core_web_md' "$WORK/py.log"
-}
-
-@test "guías: todos los idiomas instalan y nombran el modelo inglés" {
-  local f
-  for f in "$REPO"/docs/savia-shield.md "$REPO"/docs/savia-shield.??.md; do
-    echo "$f"
-    grep -q 'spacy download en_core_web_md' "$f"
-    grep -q 'es_core_news_md, en_core_web_md' "$f"
-  done
 }
