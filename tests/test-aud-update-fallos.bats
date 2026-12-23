@@ -118,7 +118,7 @@ install_with() {
 
 @test "savia-install: un paso fallido se nombra al final y done no es 0" {
   run install_with 1
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 1 ]
   [[ "$output" != *"Savia install completado."* ]]
   [[ "$output" == *"incompleto"*"opencode-link"* ]]
   grep -qx "savia-install 1" <(tail -1 "$W/log")
@@ -126,6 +126,7 @@ install_with() {
 
 @test "savia-install: un crontab que rechaza la entrada no se da por instalado" {
   CRON_RC=1 run install_with 0
+  [ "$status" -eq 1 ]
   [[ "$output" == *"incompleto"*"automations-cron"* ]]
   grep -qx "automations-cron 1" "$W/log"
 }
