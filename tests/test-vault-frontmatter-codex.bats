@@ -96,6 +96,16 @@ NOTE
   [ "$status" -eq 2 ]
 }
 
+@test "bloquea si no puede resolver la ruta" {
+  mkdir -p "$BATS_TEST_TMPDIR/bin"
+  printf '#!/bin/sh\nexit 1\n' > "$BATS_TEST_TMPDIR/bin/python3"
+  chmod +x "$BATS_TEST_TMPDIR/bin/python3"
+  PATH="$BATS_TEST_TMPDIR/bin:$PATH" \
+    run_gate "$BATS_TEST_TMPDIR/projects/alpha/vault/note.md" "$(valid_note)"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"cannot resolve path"* ]]
+}
+
 @test "nota válida pasa" {
   run_gate "$BATS_TEST_TMPDIR/projects/alpha/vault/note.md" "$(valid_note)"
   [ "$status" -eq 0 ]

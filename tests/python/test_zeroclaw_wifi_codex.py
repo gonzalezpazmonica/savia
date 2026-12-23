@@ -65,6 +65,31 @@ class Listener:
         raise BlockingIOError()
 
 
+class MicroBytes(bytes):
+    """bytes cuyo decode falla como en MicroPython: ignora 'errors' y lanza UnicodeError."""
+
+    def __add__(self, other):
+        return MicroBytes(bytes(self) + bytes(other))
+
+    def __radd__(self, other):
+        return MicroBytes(bytes(other) + bytes(self))
+
+    def __getitem__(self, key):
+        item = bytes(self)[key]
+        return MicroBytes(item) if isinstance(key, slice) else item
+
+    def decode(self, encoding="utf-8", errors="strict"):
+        try:
+            return bytes(self).decode(encoding)
+        except UnicodeDecodeError:
+            raise UnicodeError()
+
+
+def command(body):
+    return (b"POST /cmd HTTP/1.0\r\nX-Zeroclaw-Token: " + TOKEN.encode()
+            + b"\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+
+
 class WifiCodexTests(unittest.TestCase):
     def setUp(self):
         # Otras suites sacan el módulo de sys.modules: se importa en cada test
@@ -133,6 +158,63 @@ class WifiCodexTests(unittest.TestCase):
         server, handler = self.make_server([peer])
         self.poll_until_closed(server, peer, [0, 1000])
         self.assertEqual(handler.calls, [])
+
+    def poll_like_main(self, server, now):
+        """Una vuelta de main.py, que se traga lo que salga de poll()."""
+        clock = types.SimpleNamespace(ticks_ms=lambda: now, ticks_diff=lambda a, b: a - b)
+        with mock.patch.object(self.module, "time", clock):
+            try:
+                server.poll()
+            except Exception:
+                pass
+
+    def test_non_utf8_request_without_token_is_closed_and_next_one_served(self):
+        bad = Peer([MicroBytes(b"GET /\xff HTTP/1.0\r\n\r\n")])
+        good = Peer([command(b"info")])
+        server, handler = self.make_server([bad, good])
+        self.poll_like_main(server, 0)
+        self.poll_like_main(server, 0)
+        self.assertEqual(handler.calls, ["info"])
+        self.poll_like_main(server, server.DEADLINE_MS)
+        self.assertTrue(bad.closed)
+        self.assertEqual(bad.sent, b"")
+        self.assertEqual(server.pending, [])
+
+    def test_no_held_command_runs_later_in_a_burst(self):
+        bad = Peer([MicroBytes(b"GET /\xff HTTP/1.0\r\n\r\n")])
+        names = ["c%d" % i for i in range(self.module.MiniHTTPServer.MAX_PENDING)]
+        server, handler = self.make_server([bad] + [Peer([command(n.encode())]) for n in names])
+        self.poll_like_main(server, 0)
+        for index in range(len(names)):
+            self.poll_like_main(server, 0)
+            self.assertEqual(handler.calls, names[:index + 1])
+
+    def test_any_error_while_processing_drops_only_that_connection(self):
+        class Broken(Peer):
+            def recv(self, size):
+                raise MemoryError()
+
+        bad = Broken([])
+        good = Peer([command(b"info")])
+        server, handler = self.make_server([bad, good])
+        self.poll_like_main(server, 0)
+        self.assertTrue(bad.closed)
+        self.poll_like_main(server, 0)
+        self.assertEqual(handler.calls, ["info"])
+        self.assertEqual(server.pending, [])
+
+    def test_error_sizing_a_request_never_dispatches_it(self):
+        peer = Peer([command(b"info")])
+        server, handler = self.make_server([peer])
+        with mock.patch.object(server, "_request_size", side_effect=RuntimeError()):
+            self.poll_like_main(server, 0)
+        self.assertTrue(peer.closed)
+        self.assertEqual(handler.calls, [])
+        self.assertEqual(server.pending, [])
+
+    def test_request_size_treats_unicode_error_as_invalid(self):
+        server, _ = self.make_server()
+        self.assertIsNone(server._request_size(MicroBytes(b"GET /\xff HTTP/1.0\r\n\r\n")))
 
     def test_body_is_cut_to_declared_content_length(self):
         self.assertEqual(self.run_body(b"Content-Length: 2\r\n", b"info"), ["in"])
