@@ -338,6 +338,9 @@ class FechasYAcuses(ConRegistro):
     def test_una_fecha_futura_no_silencia_los_bloqueos_posteriores(self):
         self.registra(self.linea(ts="2099-01-01T00:00:00Z"))
         self.publica_efectos()
+        [p] = self.pendientes()
+        self.assertIn("No he podido leer", p["que"])
+        self.assertLess(p["caduca"], ts(25 * 3600))  # no un aviso que dure hasta 2099
         self.acusa()
         self.registra(self.linea())
         self.publica_efectos()

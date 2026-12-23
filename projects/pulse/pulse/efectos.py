@@ -14,21 +14,23 @@ Rutas: `PULSE_EFECTOS_REGISTRO` (separadas por `:`); sin ella, la copia principa
 del repositorio de Pulse y todas sus copias de trabajo (worktrees).
 """
 import datetime as dt
+import hashlib
 import json
 import os
 import re
 import stat
 
-from . import backup, events, store
+from . import SCHEMA_VERSION, backup, events, store
 
 ENV_REGISTRO = "PULSE_EFECTOS_REGISTRO"
 REGISTRO = os.path.join("output", "mcp-effect-guard", "decisions.jsonl")
 VENTANA = dt.timedelta(hours=24)
+MARGEN = dt.timedelta(minutes=5)  # una fecha más adelantada que esto no es un reloj impreciso: no se cree
+MEMORIA = "efectos.json"  # qué bloqueos iban en cada aviso: lo acusado no se repite
 MAX_BYTES = 1024 * 1024  # solo la cola: el registro crece sin rotación
 PREFIJO = "efectos-"
 MAX_SITIOS = 3
 _SITIO = re.compile(r"[a-z0-9.-]{1,80}")
-_ID_ACUSADO = re.compile(r"efectos-(\d{8}T\d{6}Z)-(\d+)(-r\d+)?")
 _ID_TS = "%Y%m%dT%H%M%SZ"
 # clase del guard → (singular, plural)
 _CLASES = {"write": ("escritura por MCP", "escrituras por MCP"),
@@ -48,8 +50,11 @@ def _leer(path):
         return None
 
 
-def rutas(env=None, base=None):
-    """Registros a mirar: los de `PULSE_EFECTOS_REGISTRO`, o los de la copia principal y sus worktrees."""
+def rutas(env=None, base=None, fallos=None):
+    """Registros a mirar: los de `PULSE_EFECTOS_REGISTRO`, o los de la copia principal y sus worktrees.
+
+    Si no se puede listar los worktrees, se anota en `fallos` y se devuelve lo que sí se sabe.
+    """
     env = os.environ if env is None else env
     propias = [p for p in (env.get(ENV_REGISTRO) or "").split(os.pathsep) if p]
     if propias:
@@ -66,7 +71,15 @@ def rutas(env=None, base=None):
         if os.path.basename(git) == ".git":
             copias.append(os.path.dirname(git))
         metas = os.path.join(git, "worktrees")
-        for nombre in sorted(os.listdir(metas)) if os.path.isdir(metas) else ():
+        try:
+            nombres = sorted(os.listdir(metas))
+        except (FileNotFoundError, NotADirectoryError):
+            nombres = []
+        except OSError:
+            nombres = []
+            if fallos is not None:
+                fallos.append(metas)
+        for nombre in nombres:
             destino = _leer(os.path.join(metas, nombre, "gitdir"))
             if destino:
                 copias.append(os.path.dirname(destino))
@@ -112,6 +125,7 @@ def leer_bloqueos(paths, ahora):
     """(bloqueos [(momento, registro)] ordenados, líneas ilegibles, ficheros ilegibles, recortado)."""
     desde = ahora - VENTANA
     bloqueos, lineas, ficheros, recortado = [], 0, 0, False
+    repetidas = {}
     for path in paths:
         try:
             leido = _cola(path, desde)
@@ -125,7 +139,7 @@ def leer_bloqueos(paths, ahora):
             if not linea.strip():
                 continue
             par = _entrada(linea)
-            if par is None:
+            if par is None or par[0] > ahora + MARGEN:
                 sueltas += 1
                 continue
             at, e = par
@@ -133,6 +147,9 @@ def leer_bloqueos(paths, ahora):
             if at >= desde:
                 lineas += sueltas  # una ilegible cuenta si lo que la sigue es reciente
                 if e["autonomous"] and e["decision"] == "deny":
+                    base = hashlib.sha256(linea.strip()).hexdigest()[:24]
+                    repetidas[base] = repetidas.get(base, 0) + 1  # dos líneas idénticas son dos bloqueos
+                    e["huella"] = "%s#%d" % (base, repetidas[base])
                     bloqueos.append(par)
             sueltas = 0
         lineas += sueltas  # cola rota de un fichero tocado hace poco
@@ -141,22 +158,18 @@ def leer_bloqueos(paths, ahora):
     return bloqueos, lineas, ficheros, recortado
 
 
-def _sin_entregados(root, bloqueos):
-    """Quita los bloqueos que ya iban en un aviso que Soul acusó (marca: último momento y cuántos en él)."""
+def _memoria(root):
+    """Avisos anotados. Ilegible: ninguno, así que se repite en vez de callar."""
+    estado, data = store.read_json(root + "/" + MEMORIA, "efectos")
+    return data["avisos"] if estado == store.OK else []
+
+
+def _sin_entregados(root, bloqueos, avisos):
+    """Quita los bloqueos que iban en un aviso que Soul acusó."""
     estado, acuses, _ = store.read_jsonl(root + "/" + backup.ACUSES, "acuse")
-    marcas = [_ID_ACUSADO.fullmatch(a["id"]) for a in acuses] if estado == store.OK else []
-    marcas = [(m.group(1), int(m.group(2))) for m in marcas if m]
-    if not marcas:
-        return bloqueos
-    corte, vistos = max(marcas)
-    nuevos = []
-    for at, e in bloqueos:
-        marca = at.strftime(_ID_TS)
-        if marca == corte and vistos:
-            vistos -= 1
-        elif marca >= corte:
-            nuevos.append((at, e))
-    return nuevos
+    acusados = {a["id"] for a in acuses} if estado == store.OK else set()
+    vistos = {h for a in avisos if a["id"] in acusados for h in a["huellas"]}
+    return [(at, e) for at, e in bloqueos if e["huella"] not in vistos]
 
 
 def _frases(bloqueos):
@@ -192,8 +205,8 @@ def _frases(bloqueos):
     return out
 
 
-def _peticion(ahora, bloqueos, todos, lineas, ficheros, recortado):
-    """`bloqueos`: los que aún no se entregaron. `todos`: los de la ventana, para que la marca del id no se repita."""
+def _peticion(ahora, bloqueos, lineas, ficheros, recortado):
+    """`bloqueos`: los que aún no se entregaron."""
     frases = _frases(bloqueos)
     rotas = []
     if lineas:
@@ -209,37 +222,50 @@ def _peticion(ahora, bloqueos, todos, lineas, ficheros, recortado):
         que += "."
     if bloqueos:
         ultimo = bloqueos[-1][0]
-        pid = "%s%s-%d" % (PREFIJO, ultimo.strftime(_ID_TS), sum(1 for at, _ in todos if at == ultimo))
-        if rotas:
-            pid += "-r%d" % (lineas + ficheros)
+        contenido = "\n".join(sorted(e["huella"] for _, e in bloqueos) + ["%d %d" % (lineas, ficheros)])
+        pid = "%s%s-%s" % (PREFIJO, ultimo.strftime(_ID_TS), hashlib.sha256(contenido.encode()).hexdigest()[:12])
         caduca = ultimo + VENTANA
     else:
         pid = PREFIJO + "ilegible-" + ahora.strftime("%Y%m%d")
         caduca = ahora + VENTANA
+    if frases:
+        porque = "Pasó en las últimas 24 horas sin nadie que pudiera contestar."
+        sin_respuesta = "Lo bloqueado no se ejecutó y sigue sin ejecutarse."
+    else:
+        porque = "El registro de decisiones del guard no se ha podido leer entero en las últimas 24 horas."
+        sin_respuesta = "Seguirá sin saberse si se bloqueó algo."
     return {"id": pid, "fuente": "PENDIENTE_MANANA", "nivel": "N4", "critica": False, "desde": store.fmt(ahora),
             "que": que[:300],
-            "por_que_ahora": "Pasó en las últimas 24 horas sin nadie que pudiera contestar. Detalle: %s." % REGISTRO,
-            "si_no_contestas": "Lo bloqueado no se ejecutó y sigue sin ejecutarse.",
+            "por_que_ahora": "%s Detalle: %s." % (porque, REGISTRO),
+            "si_no_contestas": sin_respuesta,
             "si_aplazas": "No pasa nada: el aviso sigue en la cola hasta que caduque.",
             "caduca": store.fmt(caduca)}
 
 
-def publicar(root, env=None, ahora=None):
+def publicar(root, env=None, ahora=None, base=None):
     """Publica (o sustituye) el aviso de bloqueos. Devuelve la petición escrita, o None si no hay cambios.
 
     peticiones.json ilegible: PulseError y no se sobrescribe.
     """
     ahora = ahora or store.now()
-    todos, lineas, ficheros, recortado = leer_bloqueos(rutas(env), ahora)
+    fallos = []
+    todos, lineas, ficheros, recortado = leer_bloqueos(rutas(env, base, fallos), ahora)
+    ficheros += len(fallos)
     if not todos and not lineas and not ficheros:
         return None
     with store.lock(root):
-        bloqueos = _sin_entregados(root, todos)
+        avisos = _memoria(root)
+        bloqueos = _sin_entregados(root, todos, avisos)
         if not bloqueos and not lineas and not ficheros:
             return None
-        pet = _peticion(ahora, bloqueos, todos, lineas, ficheros, recortado)
+        pet = _peticion(ahora, bloqueos, lineas, ficheros, recortado)
         actuales = events._peticiones_vigentes(root)
         if any(p["id"] == pet["id"] for p in actuales):
             return None
+        if bloqueos:  # antes que la petición: un aviso publicado siempre tiene su memoria
+            corte = (ahora - VENTANA).strftime(_ID_TS)
+            vivos = [a for a in avisos if a["id"][len(PREFIJO):][:len(corte)] >= corte and a["id"] != pet["id"]]
+            vivos.append({"id": pet["id"], "huellas": [e["huella"] for _, e in bloqueos]})
+            store.write_json_atomic(root, MEMORIA, {"schema_version": SCHEMA_VERSION, "avisos": vivos}, "efectos")
         events._write_peticiones(root, [p for p in actuales if not p["id"].startswith(PREFIJO)], pet)
     return pet

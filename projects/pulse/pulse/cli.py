@@ -150,8 +150,9 @@ def _publicar_efectos(root):
     """Bloqueos del guard de efectos al aviso de la mañana (SE-508). Si falla, se dice y la pasada sigue."""
     try:
         efectos.publicar(root)
-    except PulseError as exc:
-        print("pulse: no pude publicar los bloqueos del guard de efectos: %s" % exc, file=sys.stderr)
+    except Exception as exc:  # lee ficheros ajenos: ningún fallo suyo puede impedir la entrega
+        print("pulse: no pude publicar los bloqueos del guard de efectos: %s: %s" % (type(exc).__name__, exc),
+              file=sys.stderr)
 
 
 def _validate(a):
