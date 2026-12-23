@@ -79,6 +79,25 @@ Casos negativos:
 - **AC-9.** El guion no escribe en GitHub, no relanza CI y no modifica el registro local (prueba: el árbol de entrada queda byte a byte igual).
 - **AC-10.** El informe no atribuye causa a la cadencia: una diferencia entre ventanas se presenta como asociación, con las variables que cambiaron a la vez (volumen de PR, tamaño, entrada de la delegación).
 
+## Evidencia por criterio (S0, 2026-12-23)
+
+Guion: `scripts/merge-queue-measure.py`. Tests: `tests/python/test_merge_queue_{measure,fetch,ledger}.py`. La evidencia es de tests con entradas sintéticas; el informe de Labs sigue pendiente, así que la spec no está implementada.
+
+| Criterio | Evidencia |
+|---|---|
+| AC-1 | `test_ac1_reproducible`; `test_events_after_as_of_are_ignored` (el registro crece y el corte no cambia) |
+| AC-2 | `test_ac2_denominator_exclusions_cutoff_n` |
+| AC-3 | `test_ac3_median_p90_and_inconclusive`, `test_p90_nearest_rank` |
+| AC-4 | `test_ac4_ci_commit_vs_relaunch`, `test_p2_1_relaunch_is_per_check_not_summed` |
+| AC-5 | `test_ac5_registry_missing_empty_unreadable`, `test_no_registry_is_no_data_never_zero`, `test_corrupt_line_makes_the_count_no_data` |
+| AC-6 | `test_ac6_no_ready_is_excluded_not_estimated`, `test_ac6_no_ready_event_is_not_replaced_by_created_at` |
+| AC-7 | `test_ac7_ac8_public_report_has_no_individual_or_private_data`, `test_report_has_no_pr_numbers_and_declares_the_source` |
+| AC-8 | Entradas y salidas fuera del repositorio; el test anterior comprueba el guion y el informe |
+| AC-9 | `test_ac9_inputs_untouched_and_no_writes` |
+| AC-10 | `test_ac10_association_not_cause` |
+
+Pendiente: informe de Labs con PR en borrador que fusiona la operadora, y decidir el consumidor (sin consumidor confirmado, la spec se cierra sin construir nada).
+
 ## Esfuerzo
 
 S. Una tarde de lectura de datos y un informe; sin código de producto.

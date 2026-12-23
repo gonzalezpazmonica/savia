@@ -139,6 +139,7 @@
     "title": "Perfil"
   },
   "chat": {
-    "placeholder": "Escribe un mensaje..."
+    "placeholder": "Escribe un mensaje...",
+    "rejected": "El puente ha rechazado el mensaje (error HTTP {status})"
   }
 }

@@ -19,6 +19,8 @@ export interface StreamEvent {
   text: string
   messageId?: string
   model?: string
+  /** Nombre de la herramienta en `tool_use`, tal como lo manda el puente. */
+  tool?: string
   toolName?: string
   requestId?: string
   toolInput?: Record<string, string>

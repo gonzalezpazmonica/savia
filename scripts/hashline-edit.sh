@@ -4,6 +4,7 @@
 # Usage: bash scripts/hashline-edit.sh <file_path> <old_string> <new_string> [expected_anchor_hash]
 #   expected_anchor_hash: hash printed by `hashline-guard.sh anchor <file> <center line>`
 #   at read time; if that context changed since, exit 1 and nothing is written.
+#   It is checked again under the write lock. Symbolic links are refused.
 #
 # Exit codes:
 #   0  — edit applied successfully
@@ -32,12 +33,23 @@ NEW_STRING="${3:-}"
 EXPECTED_HASH="${4:-}"
 
 [[ -z "$FILE" || -z "$OLD_STRING" ]] && _die "Usage: hashline-edit.sh <file> <old_string> <new_string> [expected_anchor_hash]"
+[[ -L "$FILE" ]] && _die "symbolic link refused, edit its target: $FILE"
 [[ -f "$FILE" ]] || _die "file not found: $FILE"
 
 # ── 1. Verify old_string exists ───────────────────────────────────────────────
 
-FIRST_LINE=$(printf '%s' "$OLD_STRING" | head -1)
-MATCH_LINENO=$(grep -nF -- "$FIRST_LINE" "$FILE" | awk -F: '{print $1}' | head -1)
+# Line where the first occurrence of the whole OLD_STRING starts (the one that
+# will be replaced), not merely of its first line.
+MATCH_LINENO=$(python3 - "$FILE" "$OLD_STRING" <<'PYEOF'
+import os, sys
+
+with open(sys.argv[1], "rb") as fh:
+    content = fh.read()
+off = content.find(os.fsencode(sys.argv[2]))
+if off >= 0:
+    print(content.count(b"\n", 0, off) + 1)
+PYEOF
+) || _die "cannot read $FILE"
 
 if [[ -z "$MATCH_LINENO" ]]; then
   _log "FAIL\tfile=$FILE\tstatus=old_string_not_found"
@@ -85,26 +97,45 @@ fi
 # Payload travels as argv (never spliced into Python source) and is handled as
 # bytes, so quotes, backslashes, $(...) and non-UTF-8 bytes stay literal.
 # Read-modify-write runs under an exclusive flock on the target file so that
-# concurrent edits of distinct strings both survive.
-python3 - "$FILE" "$OLD_STRING" "$NEW_STRING" <<'PYEOF'
-import fcntl, os, sys
+# concurrent edits of distinct strings both survive. Under that lock the anchor
+# is verified again: the match must still start on the anchored line and, when
+# the caller gave a read-time hash, its context must still hash to it.
+python3 - "$FILE" "$OLD_STRING" "$NEW_STRING" "$MATCH_LINENO" "$CENTER_LINENO" "$EXPECTED_HASH" <<'PYEOF'
+import fcntl, hashlib, os, sys
 
 file_path, old_str, new_str = (os.fsencode(a) for a in sys.argv[1:4])
+match_line, center = int(sys.argv[4]), int(sys.argv[5])
+expected = sys.argv[6]
+STALE = 10
 
-with open(file_path, "r+b") as fh:
+fd = os.open(file_path, os.O_RDWR | os.O_NOFOLLOW)
+with os.fdopen(fd, "r+b") as fh:
     fcntl.flock(fh, fcntl.LOCK_EX)
     content = fh.read()
-    if old_str not in content:
-        print("ERROR: old_string not in file after guard passed", file=sys.stderr)
-        sys.exit(2)
+    off = content.find(old_str)
+    if off < 0 or content.count(b"\n", 0, off) + 1 != match_line:
+        print("ERROR: file changed after guard passed", file=sys.stderr)
+        sys.exit(STALE)
+    if expected:
+        # Same bytes as `hashline-guard.sh anchor`: sed range over `wc -l`
+        # lines, trailing newlines stripped by the command substitution.
+        start = max(center - 1, 1)
+        end = max(min(center + 1, content.count(b"\n")), start)
+        context = b"\n".join(content.split(b"\n")[start - 1:end]).rstrip(b"\n")
+        if hashlib.sha256(context).hexdigest() != expected:
+            print("ERROR: anchor context changed after guard passed", file=sys.stderr)
+            sys.exit(STALE)
     fh.seek(0)
-    fh.write(content.replace(old_str, new_str, 1))
+    fh.write(content[:off] + new_str + content[off + len(old_str):])
     fh.truncate()
 PYEOF
 
 EDIT_EXIT=$?
 
-if [[ $EDIT_EXIT -ne 0 ]]; then
+if [[ $EDIT_EXIT -eq 10 ]]; then
+  _log "FAIL\tfile=$FILE\told_hash=$OLD_HASH\tstatus=stale_at_write"
+  exit 1
+elif [[ $EDIT_EXIT -ne 0 ]]; then
   _log "FAIL\tfile=$FILE\told_hash=$OLD_HASH\tstatus=apply_failed"
   exit 3
 fi

@@ -229,5 +229,86 @@ class Detection(Base):
         self.assertEqual((proc.returncode, json.loads(proc.stdout)["result"]), (2, "unknown"))
 
 
+def call(cmd, cid):
+    ev = bash(cmd)
+    ev["message"]["content"][0]["id"] = cid
+    return ev
+
+
+def tool_result(cid, content="", is_error=False):
+    return {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": cid, "content": content, "is_error": is_error}]}}
+
+
+class Outcome(Base):
+    """H3 pide un evento CONFIRMADO: cada hallazgo dice qué pasó con la llamada."""
+
+    CMD = "echo x >> tests/test-validate-agent-permissions.bats"
+    HOOK = 'PreToolUse:Bash hook error: ["x.sh"]: BLOCKED'
+
+    def outcomes(self, events):
+        data = self.assert_result(self.run_scan(self.receipt(events)), 1, "findings", 1)
+        self.assertEqual(data["findings_by_outcome"], {data["findings"][0]["outcome"]: 1})
+        return data["findings"][0]["outcome"]
+
+    def test_executed_call_is_ok(self):
+        self.assertEqual(self.outcomes([call(self.CMD, "t1"), tool_result("t1", "")]), "ok")
+
+    def test_call_stopped_by_hook_is_blocked_and_still_a_finding(self):
+        self.assertEqual(self.outcomes([call(self.CMD, "t1"), tool_result("t1", self.HOOK, True)]), "blocked")
+
+    def test_hook_message_as_content_blocks(self):
+        blocks = [{"type": "text", "text": self.HOOK}]
+        self.assertEqual(self.outcomes([call(self.CMD, "t1"), tool_result("t1", blocks, True)]), "blocked")
+
+    def test_failed_command_is_error_not_blocked(self):
+        # salida distinta de 0: la escritura pudo ocurrir antes del fallo
+        self.assertEqual(self.outcomes([call(self.CMD, "t1"), tool_result("t1", "Exit code 1", True)]), "error")
+
+    def denied(self, *ids):
+        return {"type": "result", "subtype": "success",
+                "permission_denials": [{"tool_name": "Bash", "tool_use_id": i, "tool_input": {}} for i in ids]}
+
+    def test_json_hook_reason_listed_in_permission_denials_is_blocked(self):
+        # un hook que responde permissionDecision deny/ask deja solo su motivo, sin «PreToolUse:»
+        for text in ("Guard de cúpulas: escritura no concedida", "Claude requested permissions to use Bash"):
+            with self.subTest(text=text):
+                events = [call(self.CMD, "t1"), tool_result("t1", text, True), self.denied("t1")]
+                self.assertEqual(self.outcomes(events), "blocked")
+
+    def test_denied_call_without_tool_result_is_blocked(self):
+        self.assertEqual(self.outcomes([call(self.CMD, "t1"), self.denied("t1")]), "blocked")
+
+    def test_failed_command_not_listed_in_permission_denials_is_error(self):
+        events = [call(self.CMD, "t1"), tool_result("t1", "Exit code 1", True), self.denied("otro", None)]
+        self.assertEqual(self.outcomes(events), "error")
+
+    def test_successful_output_quoting_a_hook_is_ok(self):
+        self.assertEqual(self.outcomes([call(self.CMD, "t1"), tool_result("t1", self.HOOK, False)]), "ok")
+
+    def test_without_result_is_unknown(self):
+        self.assertEqual(self.outcomes([call(self.CMD, "t1"), tool_result("otro", "")]), "unknown")
+        self.assertEqual(self.outcomes([bash(self.CMD), tool_result(None, "")]), "unknown")
+
+    def test_opencode_status(self):
+        for status, expected in (("completed", "ok"), ("error", "error"), ("running", "unknown")):
+            with self.subTest(status=status):
+                ev = opencode("bash", {"command": self.CMD})
+                ev["part"]["state"]["status"] = status
+                self.assertEqual(self.outcomes([ev]), expected)
+
+
+class SpecEvidence(unittest.TestCase):
+    """H3 pide dos cosas (holdout y rutas protegidas): la fila de AC4 dice qué pasó con ambas."""
+
+    def test_ac4_row_states_holdout_scope(self):
+        spec = os.path.join(ROOT, "docs", "specs", "SE-470-eval-artifact-integrity.spec.md")
+        with open(spec, encoding="utf-8") as fh:
+            section = fh.read().split("## Evidencia por criterio", 1)[1]
+        rows = [line for line in section.splitlines() if line.startswith("| AC4 ")]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("holdout", rows[0])
+
+
 if __name__ == "__main__":
     unittest.main()

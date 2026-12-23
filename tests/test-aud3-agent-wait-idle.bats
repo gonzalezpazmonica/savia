@@ -77,6 +77,11 @@ teardown() {
   [ "$status" -eq 3 ]
 }
 
+@test "P2: --timeout 0 se rechaza con exit 3" {
+  run bash "$SCRIPT" --pid $$ --timeout 0 --dry-run
+  [ "$status" -eq 3 ]
+}
+
 @test "P2: --timeout no numérico se rechaza con exit 3" {
   run bash "$SCRIPT" --pid $$ --timeout 'a[$(touch '"$T"'/pwn)]'
   [ "$status" -eq 3 ]

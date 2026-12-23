@@ -122,6 +122,73 @@ first_backup() {
 
 # ── Nombres y limpieza ─────────────────────────────────────────────────
 
+# Perfil del usuario activo con enlaces dentro
+mk_profile() {
+  P="$PM_WORKSPACE_ROOT/.claude/profiles/users/ana"
+  mkdir -p "$P"
+  printf -- '---\nactive_slug: "ana"\n---\n' > "$PM_WORKSPACE_ROOT/.claude/profiles/active-user.md"
+  printf 'identidad\n' > "$P/identity.md"
+}
+
+restored() {
+  printf 'pw1\n' | bash "$SCRIPT" restore >/dev/null
+  find "$BK" -maxdepth 1 -name 'restore-*' | head -1
+}
+
+@test "enlace colgante anidado: avisa, lo omite y hace la copia" {
+  mk_profile
+  ln -s "$T/no-existe" "$P/roto.md"
+  run first_backup
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"colgante"*"roto.md"* ]]
+  d=$(restored)
+  [ "$(cat "$d/data/ana/identity.md")" = "identidad" ]
+  [ ! -e "$d/data/ana/roto.md" ]
+  [ ! -L "$d/data/ana/roto.md" ]
+}
+
+@test "enlace anidado fuera de las raices: avisa y no copia su contenido" {
+  mk_profile
+  mkdir -p "$T/fuera/dir"
+  printf 'ajeno\n' > "$T/fuera/dir/ajeno.md"
+  ln -s "$T/fuera/dir/ajeno.md" "$P/fichero-fuera.md"
+  mkdir -p "$P/sub"
+  ln -s "$T/fuera/dir" "$P/sub/dir-fuera"
+  run first_backup
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"fuera de las raíces"*"fichero-fuera.md"* ]]
+  [[ "$output" == *"fuera de las raíces"*"dir-fuera"* ]]
+  d=$(restored)
+  [ -f "$d/data/ana/identity.md" ]
+  [ -z "$(grep -rl ajeno "$d/data")" ]
+}
+
+@test "enlaces anidados dentro de las raices: se archiva el contenido, ocultos incluidos" {
+  mk_profile
+  mkdir -p "$HOME/notas/.oculto"
+  printf 'nota\n' > "$HOME/notas/.oculto/n.md"
+  ln -s "$HOME/notas" "$P/notas"
+  printf 'punto\n' > "$P/.env local"
+  run first_backup
+  [ "$status" -eq 0 ]
+  d=$(restored)
+  [ "$(cat "$d/data/ana/notas/.oculto/n.md")" = "nota" ]
+  [ ! -L "$d/data/ana/notas" ]
+  [ "$(cat "$d/data/ana/.env local")" = "punto" ]
+}
+
+@test "enlaces en bucle o hacia las copias: se omiten y la copia termina" {
+  mk_profile
+  ln -s "$P" "$P/bucle"
+  ln -s "$HOME/.pm-workspace" "$P/copias"
+  run timeout 30 bash -c "printf 'pw1\npw1\n' | bash '$SCRIPT' now"
+  [ "$status" -eq 0 ]
+  d=$(restored)
+  [ -f "$d/data/ana/identity.md" ]
+  [ ! -e "$d/data/ana/bucle" ]
+  [ ! -e "$d/data/ana/copias" ]
+}
+
 @test "dos copias en el mismo segundo no se pisan" {
   mk_shim date 'if [ "$1" = "+%Y%m%d-%H%M%S" ]; then echo 20260101-000000; else exec /bin/date "$@"; fi'
   PATH="$T/shim:$PATH" bash -c "printf 'pw1\npw1\n' | bash '$SCRIPT' now"

@@ -28,10 +28,16 @@ Output format:
 import sys, json, csv, io, math, os
 from collections import Counter
 from datetime import datetime
+from itertools import islice
 
 MAX_SAMPLE = 10_000
 TOKEN_BUDGET = 200
 RELATION_SAMPLE = 2_000  # SE-324: cap de valores unicos por columna (AC-2.4)
+MAX_JSON_BYTES = 100 * 1024 * 1024  # json.load carga el fichero entero
+
+
+class InputTooLarge(RuntimeError):
+    """Raised when a JSON source exceeds MAX_JSON_BYTES."""
 
 
 class ExcelUnsupported(RuntimeError):
@@ -249,9 +255,7 @@ def read_tables(sources, sample_size):
                 tables.append({"name": "stdin", "rows": rows, "source": "-"})
             else:
                 reader = csv.DictReader(io.StringIO(text))
-                rows = list(reader)
-                if sample_size is not None:
-                    rows = rows[:sample_size]
+                rows = list(islice(reader, sample_size))
                 tables.append({"name": "stdin", "rows": rows, "source": "-"})
             continue
 
@@ -262,6 +266,9 @@ def read_tables(sources, sample_size):
                 t["sheet"] = t["name"]
                 tables.append(t)
         elif ext == ".json":
+            if os.path.getsize(source) > MAX_JSON_BYTES:
+                raise InputTooLarge(
+                    f"JSON too large: over {MAX_JSON_BYTES} bytes")
             with open(source, encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
@@ -272,9 +279,7 @@ def read_tables(sources, sample_size):
         else:
             with open(source, newline="", encoding="utf-8") as f:
                 reader = csv.DictReader(f)
-                rows = list(reader)
-            if sample_size:
-                rows = rows[:sample_size]
+                rows = list(islice(reader, sample_size or None))
             tables.append({"name": os.path.basename(source),
                            "rows": rows, "source": source})
     return tables
@@ -447,7 +452,7 @@ def run_predict(argv):
 
     try:
         tables = read_tables(files, MAX_SAMPLE)
-    except ExcelUnsupported as exc:
+    except (ExcelUnsupported, InputTooLarge) as exc:
         print(_json.dumps({"error": str(exc)}))
         return 1
     table = next((t for t in tables if t["rows"]), None)
@@ -575,7 +580,7 @@ def run_monitor(argv):
         files = ["-"]
     try:
         tables = read_tables(files, MAX_SAMPLE)
-    except ExcelUnsupported as exc:
+    except (ExcelUnsupported, InputTooLarge) as exc:
         print(_json.dumps({"error": str(exc)}))
         return 1
     table = next((t for t in tables if t["rows"]), None)
@@ -683,7 +688,7 @@ def main():
     cap = min(sample, MAX_SAMPLE)
     try:
         tables = read_tables(sources, cap)
-    except ExcelUnsupported as exc:
+    except (ExcelUnsupported, InputTooLarge) as exc:
         print(json.dumps({"error": str(exc), "fallback": "raw"}))
         return 1
 

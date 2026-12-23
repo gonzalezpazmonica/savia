@@ -10,7 +10,7 @@ metadata:
   savia.loop_level: L0  # L0=draft | L1=report-only | L2=assisted | L3=unattended — ver docs/rules/domain/loop-phasing.md
   savia.maturity: beta
   savia.priority: medium
-  savia.summary: "Ledger operativo de runs autónomos (SE-349): hechos durables + estado derivado en lectura + board Working/Needs you/In review/Ready to merge/Done. Guardrail: un run con PR vivo no es terminable."
+  savia.summary: "Ledger operativo de runs autónomos (SE-349): hechos durables + estado derivado en lectura + board Working/Needs you/In review/Review approved/Done. Guardrail: un run con PR vivo no es terminable."
   savia.tags: "autonomous, observability, ledger, board, se-349"
 ---
 
@@ -100,9 +100,13 @@ bash scripts/savia-runs.sh show "$R"       # hechos + derivado + traza de preced
 | WORKING | run activo sin señales de bloqueo | observar |
 | NEEDS YOU | `needs_input`, `ci_failed`, `changes_requested`, `merge_conflict`, `blocked` | **aquí está el trabajo**: input, fix CI, resolver cambios o conflicto |
 | IN REVIEW | PR abierto/draft esperando review | revisar o esperar revisores |
-| READY TO MERGE | PR aprobado y mergeable | merge humano |
+| REVIEW APPROVED | la revisión está aprobada; no dice nada de CI, conflictos, vigencia ni autoridad | mirar los factores del run antes de fusionar |
 | DONE | PR merged (aunque el run no haya hecho `finish`) | archivar |
 | TERMINATED | run terminado sin merge | revisar por qué |
+
+`status`, `list` y `show` añaden, por run con PR fuera de DONE y TERMINATED (en JSON, `factors`):
+espera humana, CI, conflictos, vigencia de la revisión y autoridad. Las dos últimas salen
+siempre como desconocidas: el ledger no las registra. Lo desconocido no cuenta como superado.
 
 ## Reglas de datos (CRIT-001)
 

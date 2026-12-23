@@ -125,7 +125,8 @@ def run_daemon(alias, auth_mode=False):
             browser.close(); p.stop(); return
 
     status = {"account": alias, "status": "running",
-              "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+              "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              "pid": os.getpid()}
     with open(OUTPUT_DIR / f"{alias}-status.json", "w") as f:
         json.dump(status, f)
 
