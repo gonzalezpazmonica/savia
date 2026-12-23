@@ -46,6 +46,40 @@ setup() { TMP="$BATS_TEST_TMPDIR/fx"; mkdir -p "$TMP/docs/rules/domain"; }
   [ -z "$output" ] || { echo "$output"; false; }
 }
 
+@test "SE-501 negativo: reject de variantes — resign, ruta entre comillas y --sign-only fallan el control" {
+  printf '%s\n' 'confidentiality-sign.sh resign' 'bash "$ROOT/scripts/confidentiality-sign.sh" sign' \
+    '/confidentiality-check --sign-only' > "$TMP/docs/rules/domain/v.md"
+  run offenders "$TMP"
+  [ "$(grep -c 'v\.md:' <<<"$output")" -eq 3 ]
+}
+
+@test "SE-501 negativo: un argumento inválido o missing de la firma falla sin escribir nada" {
+  CONFIDENTIALITY_SIG_FILE="$TMP/sig" run bash "$ROOT/scripts/confidentiality-sign.sh" firma-invalida
+  [ "$status" -ne 0 ]
+  CONFIDENTIALITY_SIG_FILE="$TMP/sig" run bash "$ROOT/scripts/confidentiality-sign.sh" resign
+  [ "$status" -eq 2 ]
+  [ ! -e "$TMP/sig" ]
+}
+
+@test "SE-501 borde: árbol empty y directorio nonexistent no producen hallazgos ni error" {
+  run offenders "$TMP"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  run offenders "$TMP/nonexistent"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "SE-501 borde: un fichero de cero bytes (zero) no produce hallazgos" {
+  : > "$TMP/docs/rules/domain/vacio.md"
+  run offenders "$TMP"
+  [ -z "$output" ]
+}
+
+@test "SE-501: el script de firma mantiene set -uo pipefail" {
+  grep -q '^set -uo pipefail' "$ROOT/scripts/confidentiality-sign.sh"
+}
+
 @test "SE-501: la regla de cierre de PR usa el escaneo vigente" {
   grep -q 'confidentiality-scan\.sh --pr' "$ROOT/docs/rules/domain/pr-signing-protocol.md"
 }
