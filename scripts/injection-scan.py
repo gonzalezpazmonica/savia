@@ -11,8 +11,17 @@ Uso:
   injection-scan.py scan-stdin    → JSON de veredicto del texto de stdin
 
 Veredicto: {"decision": "ALLOW|WARN|BLOCK", "category", "match", "line", "message", "stdout"}.
+  injection-scan.py decide ID allow-once|deny
+                                  → anota en el log la decisión de la persona sobre un hallazgo
+
+Cada hallazgo del log lleva `id` (estable para la misma categoría, patrón, origen, línea y
+contenido) y `confidence` (SE-448 S3). La decisión es un registro: no cambia ningún veredicto.
+El texto imperativo dirigido a un agente en contenido de terceros se anota como
+`third-party-directive` (action RECORDED) y nunca bloquea.
 Ante cualquier error el proceso sale con código distinto de 0 y el hook bloquea (fail-closed).
 """
+import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -239,7 +248,8 @@ def _inside(real, root):
     return real == root or real.startswith(root.rstrip("/") + "/")
 
 
-def should_scan_path(path, workspace):
+def _resolve_workspace(path, workspace):
+    """(ruta real, raíz del workspace que la contiene, o la original si queda fuera)."""
     real = os.path.realpath(path)
     ws = os.path.realpath(workspace) if workspace else ""
     if ws and not _inside(real, ws):
@@ -248,12 +258,33 @@ def should_scan_path(path, workspace):
         common = git_common_dir(ws) if root else None
         if common and git_common_dir(root) == common:
             ws = root
+    return real, ws
+
+
+def should_scan_path(path, workspace):
+    real, ws = _resolve_workspace(path, workspace)
     if not (ws and _inside(real, ws)):
         return not real.startswith(OPENCODE_TMP)
     rel = "/" + os.path.relpath(real, ws)
     if any(rx.search(rel) for rx in SKIP):
         return False
     return any(rx.search(rel) for rx in CONTEXT)
+
+
+# SE-448 S3: contenido de terceros al leer un fichero — external/ o fuera del workspace,
+# salvo los directorios propios de la persona y del arnés.
+OWN_HOME_DIRS = (".claude", ".savia", ".savia-memory")
+# Solo registro: se mira el principio para que no agote el timeout fail-closed del hook.
+DIRECTIVE_SCAN_CHARS = 262144
+
+
+def is_third_party(path, workspace):
+    real, ws = _resolve_workspace(path, workspace)
+    if ws and _inside(real, ws):
+        return os.path.relpath(real, ws).startswith("external/")
+    home = os.path.realpath(os.path.expanduser("~"))
+    own = any(_inside(real, os.path.join(home, d)) for d in OWN_HOME_DIRS)
+    return not own and not real.startswith(OPENCODE_TMP)
 
 
 def tokenize(cmd):
@@ -446,7 +477,7 @@ def _where(source, verdict):
 
 
 def _message(verdict, source, post):
-    where = _where(source, verdict)
+    where = _where(source, verdict) + f" [hallazgo {verdict['id']}]"
     if verdict["decision"] == "BLOCK":
         if post:
             return (f"BLOCKED [Prompt Injection Guard]: {verdict['category']} '{verdict['match']}' en la salida de "
@@ -476,21 +507,71 @@ def redact(text):
     return text
 
 
-def _audit(verdict, source):
-    log = os.environ.get("INJECTION_AUDIT_LOG")
-    if not log or verdict["decision"] == "ALLOW":
-        return
-    import datetime
-    row = {"ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-           "file": source, "category": verdict.get("category"), "pattern": verdict.get("match"),
-           "line": verdict.get("line") or 0,
-           "action": "BLOCKED" if verdict["decision"] == "BLOCK" else "WARNED"}
+CONFIDENCE = {"override": "high", "hidden": "high", "social": "medium",
+              "limit": "low", "third-party-directive": "low"}
+DECISIONS = ("allow-once", "deny")
+
+
+def _tag(verdict, source, text):
+    """Pone id y confidence al hallazgo. Mismo contenido y origen → mismo id."""
+    digest = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
+    key = json.dumps([verdict.get("category"), verdict.get("match"), source, verdict.get("line") or 0, digest])
+    verdict["id"] = "INJ-" + hashlib.sha256(key.encode("ascii")).hexdigest()[:16]
+    verdict["confidence"] = CONFIDENCE[verdict["category"]]
+
+
+def _append(log, row):
     try:
         os.makedirs(os.path.dirname(log), exist_ok=True)
         with open(log, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        return True
     except OSError:
-        pass
+        return False
+
+
+def _now():
+    import datetime
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _record_directive(text, source):
+    """Anota texto imperativo dirigido a un agente. No devuelve veredicto: nunca bloquea."""
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "third_party_directives", os.path.join(HERE, "se448", "third-party-directives.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        found = mod.first_directive(_norm_text(text[:DIRECTIVE_SCAN_CHARS]))
+        if not found:
+            return
+        v = {"decision": "ALLOW", "category": "third-party-directive", "match": found[0], "line": found[1]}
+        _tag(v, source, text)
+        _audit(v, source)
+    except Exception as e:  # una señal de solo registro no puede tumbar la herramienta
+        print(f"third-party-directive no evaluado: {e}", file=sys.stderr)
+
+
+def decide(finding_id, decision, log):
+    """Liga la decisión de la persona a un id ya registrado. False si el id no está."""
+    try:
+        with open(log, encoding="utf-8") as fh:
+            known = any(json.loads(row).get("id") == finding_id for row in fh if finding_id in row)
+    except (OSError, ValueError):
+        known = False
+    return known and _append(log, {"ts": _now(), "id": finding_id, "decision": decision})
+
+
+def _audit(verdict, source):
+    log = os.environ.get("INJECTION_AUDIT_LOG")
+    if not log or "id" not in verdict:
+        return
+    action = {"BLOCK": "BLOCKED", "WARN": "WARNED", "ALLOW": "RECORDED"}[verdict["decision"]]
+    row = {"ts": _now(), "id": verdict["id"], "confidence": verdict["confidence"],
+           "file": source, "category": verdict.get("category"), "pattern": verdict.get("match"),
+           "line": verdict.get("line") or 0,
+           "action": action}
+    _append(log, row)
 
 
 def _resolve(path, cwd):
@@ -508,6 +589,7 @@ def scan_paths(paths, workspace):
             continue
         v = detect_file(p, text)
         if v["decision"] != "ALLOW":
+            _tag(v, p, text)
             return v, p
     return {"decision": "ALLOW"}, ""
 
@@ -540,8 +622,10 @@ def _scan_write(ti):
     fp = str(ti.get("file_path") or ti.get("filePath") or "")
     if not fp or any(rx.search(fp) for rx in SKIP) or not any(rx.search(fp) for rx in CONTEXT):
         return {"decision": "ALLOW"}
-    v = detect(write_content(ti))
+    content = write_content(ti)
+    v = detect(content)
     if v["decision"] != "ALLOW":
+        _tag(v, fp, content)
         v["message"] = _message(v, fp, False)
         _audit(v, fp)
     return v
@@ -561,9 +645,13 @@ def hook(data, workspace):
         if not post_should_scan(tool, cmd, workspace, cwd):
             return {"decision": "ALLOW"}
         source = f"{tool} ({redact(cmd)[:80]})" if cmd else tool
-        v = detect(response_text(data.get("tool_response")))
+        text = response_text(data.get("tool_response"))
+        v = detect(text)
+        if v["decision"] != "BLOCK" and (tool.lower() != "bash" or FETCHERS.search(cmd.lower())):
+            _record_directive(text, source)
         if v["decision"] == "ALLOW":
             return v
+        _tag(v, source, text)
         v["message"] = _message(v, source, True)
         if v["decision"] == "WARN":
             v["stdout"] = json.dumps({"hookSpecificOutput": {
@@ -582,6 +670,13 @@ def hook(data, workspace):
     else:
         return {"decision": "ALLOW"}
     v, src = scan_paths(paths, workspace)
+    if v["decision"] != "BLOCK":
+        for p in paths:
+            if not is_third_party(p if os.path.isabs(p) else os.path.join(cwd, p), workspace):
+                continue
+            text = read_text_file(p)
+            if text:
+                _record_directive(text, p)
     if v["decision"] != "ALLOW":
         v["message"] = _message(v, src, False)
         _audit(v, src)
@@ -602,6 +697,16 @@ def main(argv):
         print(json.dumps(detect_file(argv[2], text) if text else detect(""), ensure_ascii=False))
     elif mode == "scan-stdin":
         print(json.dumps(detect(sys.stdin.read()), ensure_ascii=False))
+    elif mode == "decide":
+        if len(argv) != 4 or argv[3] not in DECISIONS:
+            print("uso: injection-scan.py decide ID " + "|".join(DECISIONS), file=sys.stderr)
+            return 64
+        root = os.environ.get("CLAUDE_PROJECT_DIR") or os.path.dirname(HERE)
+        log = os.environ.get("INJECTION_AUDIT_LOG") or os.path.join(root, "output", "injection-audit.jsonl")
+        if not decide(argv[2], argv[3], log):
+            print(f"hallazgo {argv[2]} no está en {log}: no se anota nada", file=sys.stderr)
+            return 1
+        print(f"{argv[2]}: {argv[3]} anotado")
     else:
         print(f"modo desconocido: {mode}", file=sys.stderr)
         return 64

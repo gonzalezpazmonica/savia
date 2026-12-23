@@ -51,6 +51,14 @@ SE-059. PERM-01..PERM-08 — wildcard Bash/Write/WebFetch sin deny, defaultMode 
 
 SE-060. HOOK-01..HOOK-09 — eval unquoted, curl POST exfil, pipe-to-shell, silent error suppression, reverse shell /dev/tcp, sudo sin -n, redirect a SSH/auth files, unquoted $() en comandos críticos, rm sin validación.
 
+## Hallazgos del guard de inyección (SE-448 S3)
+
+`output/injection-audit.jsonl` (lo escribe `scripts/injection-scan.py`). Cada hallazgo lleva `id` (`INJ-…`, el mismo para igual categoría, patrón, origen, línea y contenido; el aviso lo cita) y `confidence`: `high` (override, hidden), `medium` (social), `low` (limit, third-party-directive).
+
+La persona liga su decisión al hallazgo: `python3 scripts/injection-scan.py decide INJ-… allow-once|deny`. Es un registro para estudiar falsos positivos: no cambia ningún veredicto y no está autenticado (no acredita quién lo anotó).
+
+`third-party-directive`: texto imperativo dirigido a un agente en contenido de terceros (salida de WebFetch, MCP, `gh`/`curl`; ficheros en `external/` o fuera del workspace). Se anota con `action: RECORDED` y nunca bloquea. Límites: heurística léxica (ES/EN), solo los primeros 256 KiB, y da positivos con documentación legítima para agentes.
+
 ## CI integration
 
 ```yaml
