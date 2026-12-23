@@ -1,6 +1,7 @@
 """Shield daemon: EMAIL_RE no debe ser vulnerable a ReDoS (CodeQL py/polynomial-redos)
 y debe detectar exactamente lo mismo que la expresión anterior."""
 import importlib.util
+import itertools
 import pathlib
 import random
 import re
@@ -17,6 +18,7 @@ OLD = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+')
 NEW = daemon.EMAIL_RE
 THRESHOLD_S = 0.5
 N = 30000
+REPS = 3
 
 
 def _time(rx, s):
@@ -33,14 +35,31 @@ class ShieldEmailRedosTest(unittest.TestCase):
     def test_old_regex_is_quadratic_on_same_input(self):
         # Reproduce el defecto midiendo crecimiento, no segundos: con 4 veces más
         # entrada, lo lineal tarda ~4 veces más y lo cuadrático ~16.
-        small = min(_time(OLD, "%" * (N // 6)) for _ in range(3))
-        big = min(_time(OLD, "%" * (4 * N // 6)) for _ in range(3))
+        small = min(_time(OLD, "%" * (N // 6)) for _ in range(REPS))
+        big = min(_time(OLD, "%" * (4 * N // 6)) for _ in range(REPS))
         self.assertGreater(big / small, 8)
 
     def test_quadratic_detection_does_not_depend_on_machine_speed(self):
         # Reloj 4 veces más lento en avanzar = máquina 4 veces más rápida.
         real = time.perf_counter
         with mock.patch.object(time, "perf_counter", lambda: real() / 4):
+            self.test_old_regex_is_quadratic_on_same_input()
+
+    def test_quadratic_detection_ignores_wall_clock(self):
+        # Con carga, el reloj de pared mide la espera del planificador: aquí cada
+        # intervalo vale 1 sea cual sea la entrada. La medida no puede leerlo.
+        ticks = itertools.count()
+        with mock.patch.object(time, "perf_counter", lambda: next(ticks)):
+            self.test_old_regex_is_quadratic_on_same_input()
+
+    def test_quadratic_detection_survives_load_change_between_sizes(self):
+        # Carga que afloja a mitad de la medida: las primeras REPS medidas (dos
+        # lecturas de reloj cada una) salen 4 veces más lentas.
+        def loaded(real, calls):
+            return lambda: real() * (4 if next(calls) < 2 * REPS else 1)
+
+        with mock.patch.object(time, "perf_counter", loaded(time.perf_counter, itertools.count())), \
+             mock.patch.object(time, "process_time", loaded(time.process_time, itertools.count())):
             self.test_old_regex_is_quadratic_on_same_input()
 
     def test_mask_adversarial_input_under_threshold(self):
