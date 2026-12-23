@@ -212,6 +212,15 @@ no_registry() {
   [[ "$(candidates)" != *ghost* ]]
 }
 
+@test "edge: a record written by skill-feedback-log.sh (timestamp field) is read" {
+  logger="$PWD/scripts/skill-feedback-log.sh"
+  (cd "$R" && bash "$logger" --skill beta --command c --outcome success)
+  run python3 "$R/scripts/usage-report.py"
+  [ "$status" -eq 0 ]
+  grep -q '^| beta | 1 |' "$R/output/usage-report.md"
+  grep -q 'Líneas ilegibles o sin fecha: 0' "$R/output/usage-report.md"
+}
+
 @test "edge: a record with invalid ts protects its skill and is counted" {
   cover
   use alpha "$OLD"
