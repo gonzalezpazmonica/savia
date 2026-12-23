@@ -170,11 +170,13 @@ fi
 DAEMON_DECIDED=false
 if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
   # -f: un 403 (token ausente o distinto) o un 500 deja RESULT vacío.
-  RESULT=$(curl -sf --max-time 10 \
+  # El cuerpo va por la entrada estándar: como argumento, por encima de 131072 bytes curl no
+  # llegaba a ejecutarse, /gate no se llamaba y el contenido caía al respaldo, que no tiene NER.
+  RESULT=$(printf '%s' "$INPUT" | curl -sf --max-time 10 \
     -X POST "$SHIELD_URL/gate" \
     -H "Content-Type: application/json" \
     $TOKEN_HEADER \
-    -d "$INPUT" 2>/dev/null) || RESULT=""
+    --data-binary @- 2>/dev/null) || RESULT=""
   # Solo un veredicto ALLOW/BLOCK válido decide (PR #1672 P1-1). Cualquier otra
   # respuesta (error HTTP, JSON sin veredicto, cuerpo no JSON) cae al fallback.
   VERDICT=$(printf '%s' "$RESULT" | jq -r 'if type=="object" then (.verdict // "") else "" end' 2>/dev/null) || VERDICT=""
