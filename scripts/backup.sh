@@ -288,6 +288,8 @@ do_now() {
 # Falla ante cualquier discrepancia y nombra los ficheros afectados.
 # Los backups anteriores guardaban rutas absolutas del staging
 # (.../staging-PID/data/x) y el manifiesto se listaba a sí mismo: se traducen.
+# Se recalculan las líneas y se comparan enteras, sin "sha256sum -c": uutils
+# no admite ahí los nombres escapados (línea que empieza por "\").
 verify_manifest() {
   local dir="$1"
   if [ ! -f "$dir/MANIFEST.sha256" ]; then
@@ -296,27 +298,27 @@ verify_manifest() {
     return 1
   fi
 
-  local entries listed actual output bad status=0
+  local entries actual bad
+  local text_mode='s/^\(\\\{0,1\}[0-9a-f]\{64\}\) \*/\1  /'
   entries=$(sed \
-    -e 's#^\(\\\{0,1\}[0-9a-f]\{64\} [ *]\).*/staging-[0-9]*/data/#\1./#' \
-    -e '\#^[0-9a-f]\{64\} [ *]\./MANIFEST\.sha256$#d' "$dir/MANIFEST.sha256")
-  listed=$(printf '%s\n' "$entries" | sed 's/^\\\{0,1\}[0-9a-f]\{64\} [ *]//' | LC_ALL=C sort)
-  actual=$(cd "$dir" && find . -type f ! -path ./MANIFEST.sha256 | LC_ALL=C sort)
-  output=$(cd "$dir" && printf '%s\n' "$entries" | LC_ALL=C sha256sum -c --strict --quiet - 2>&1) || status=1
+    -e 's#^\(\\\{0,1\}[0-9a-f]\{64\} [ *]\)/.*/\.pm-workspace/backups/staging-[0-9]\{1,\}/data/#\1./#' \
+    -e "$text_mode" \
+    -e '\#^[0-9a-f]\{64\}  \./MANIFEST\.sha256$#d' "$dir/MANIFEST.sha256")
+  if [ -z "$entries" ] || grep -qv '^\\\{0,1\}[0-9a-f]\{64\}  \./' <<< "$entries"; then
+    log_error "MANIFEST.sha256 vacío o con formato inválido."
+    return 1
+  fi
+  actual=$(cd "$dir" && find . -type f ! -path ./MANIFEST.sha256 -exec sha256sum {} + |
+    sed "$text_mode")
 
   # Alterados, ausentes (o que ya no son ficheros) y sobrantes.
-  bad=$({
-    printf '%s\n' "$output" | sed -n 's/: FAILED.*$//p'
-    LC_ALL=C comm -3 <(printf '%s\n' "$listed") <(printf '%s\n' "$actual") | tr -d '\t'
-  } | sed '/^$/d; s#^\./##' | LC_ALL=C sort -u)
+  bad=$(LC_ALL=C comm -3 <(printf '%s\n' "$entries" | LC_ALL=C sort) \
+    <(printf '%s\n' "$actual" | LC_ALL=C sort) |
+    sed 's/^\t//; s/^\\\{0,1\}[0-9a-f]\{64\}  //; s#^\./##' | LC_ALL=C sort -u)
 
-  [ "$status" -eq 0 ] && [ -z "$bad" ] && return 0
-  if [ -n "$bad" ]; then
-    log_error "Ficheros que no coinciden con el manifiesto:"
-    printf '%s\n' "$bad" | sed 's/^/  /'
-  else
-    log_error "MANIFEST.sha256 vacío o con formato inválido."
-  fi
+  [ -z "$bad" ] && return 0
+  log_error "Ficheros que no coinciden con el manifiesto:"
+  printf '%s\n' "$bad" | sed 's/^/  /'
   return 1
 }
 
@@ -344,7 +346,12 @@ do_restore() {
   # Directorio nuevo: restos de otra restauración contarían como sobrantes.
   local restore_dir
   restore_dir=$(mktemp -d "$BACKUP_DIR/restore-XXXXXX")
-  do_decrypt "$latest" "$restore_dir" "$passphrase" || return 1
+  if ! do_decrypt "$latest" "$restore_dir" "$passphrase"; then
+    if [ -n "$(find "$restore_dir" -type f -print -quit)" ]; then
+      log_warn "Quedan datos parciales sin cifrar en $restore_dir/; bórralos si no vas a rescatarlos."
+    fi
+    return 1
+  fi
 
   log_info "Verificando SHA256..."
   if ! verify_manifest "$restore_dir/data"; then

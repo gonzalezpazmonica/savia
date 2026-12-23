@@ -2,10 +2,15 @@
 # savia-travel-ops.sh — Pack and init operations for savia-travel.sh
 # Sourced by savia-travel.sh. Do not run directly.
 
-# Lee el tar entero antes de extraer: uno roto no debe tocar el destino.
+# Lee el tar entero antes de extraer: uno roto o vacío no debe tocar el destino.
+# Vacío = nada bajo el primer componente, que es lo que descarta --strip-components.
 safe_extract() {  # safe_extract <tar.gz> <destino>
-  if ! tar tzf "$1" >/dev/null || ! { mkdir -p "$2" && tar xzf "$1" -C "$2" --strip-components=1; }; then
-    echo "❌ Extraction failed: damaged archive or unwritable $2" >&2; return 1
+  local list
+  if ! list=$(tar tzf "$1") || ! grep -q '/.' <<< "$list"; then
+    echo "❌ Extraction failed: damaged or empty archive. $2 was not modified." >&2; return 1
+  fi
+  if ! { mkdir -p "$2" && tar xzf "$1" -C "$2" --strip-components=1; }; then
+    echo "❌ Extraction failed: $2 may be incomplete." >&2; return 1
   fi
 }
 
