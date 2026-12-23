@@ -293,3 +293,10 @@ assert m.positive('3') == 3 and callable(m.main)"
 @test "consumer: the skill lifecycle rule runs the report" {
   grep -q 'scripts/usage-report.py' docs/rules/domain/skill-lifecycle.md
 }
+
+@test "consumer: the rule attributes archival candidates to the report, not to hub-audit" {
+  run grep -c 'hub-audit.*archival' docs/rules/domain/skill-lifecycle.md
+  [ "$output" = "0" ]
+  grep -q '^- \*\*usage-report\*\*: detecta skills candidatos a archival' \
+    docs/rules/domain/skill-lifecycle.md
+}
