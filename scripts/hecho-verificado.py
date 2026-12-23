@@ -142,7 +142,7 @@ def linea(x):
 def aprobada(r, ejec, orch):
     """D3: la aprobó alguien que no es el ejecutor ni la orquestadora, sobre el mismo contenido."""
     ap, h, ah = r.get("aprobada_por"), r.get("contenido_hash"), r.get("aprobada_hash")
-    return isinstance(ap, str) and ap != "" and ap != ejec and ap not in orch and isinstance(h, str) and h != "" and ah == h
+    return isinstance(ap, str) and linea(ap) != "" and ap != ejec and ap not in orch and isinstance(h, str) and h != "" and ah == h
 
 
 # Textos confirmados por la operadora (SE-530, escenas 1 a 5): no se reescriben.
@@ -220,6 +220,10 @@ def evaluar(estado, prr, job, ev, orch, repo=None, det=None):
         if not (isinstance(ejec, str) and ejec and isinstance(ver, str) and ver):
             anom.append("registro sin ejecutor o verificador: no cuenta")
             continue
+        # un nombre en blanco o invisible no puede verificar; una falla así sigue contando (fail-closed)
+        if res == "superada" and not (linea(ejec) and linea(ver)):
+            anom.append("registro con ejecutor o verificador en blanco: no cuenta")
+            continue
         indep = ver != ejec and (clase in MECANICAS or ver not in orch) and clase != "ci_propio"
         # D3: si la comprobación la propuso alguien que no es el verificador, exige aprobación de la
         # persona. Sin `propuesta_por` en una clase no mecánica no se sabe quién la propuso: se trata
@@ -294,7 +298,7 @@ def cmd_receipt(a):
         return 2
     job = rec.get("job") if isinstance(rec.get("job"), str) and rec["job"].strip() else nombre
     ejecutor = rec.get("ejecutor")
-    sin_quien = not (isinstance(ejecutor, str) and ejecutor.strip())  # el esquema admite blancos: aquí no
+    sin_quien = not (isinstance(ejecutor, str) and linea(ejecutor))  # el esquema admite blancos: aquí no
     incompleto = SIN_QUIEN if sin_quien else "el justificante está incompleto o no es válido"
     if "version" not in rec:  # recibo anterior a S2 (AC-2.8, D7): legible, sin campos nuevos, estado conservador
         print("declarado: recibo anterior a S2, sin ejecutor ni verificaciones")
