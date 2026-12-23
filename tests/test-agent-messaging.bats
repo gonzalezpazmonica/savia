@@ -227,3 +227,47 @@ enlazar_fuera() { # nombre → bandeja enlazada a un fichero externo
   [ "$status" -eq 0 ]
   [[ "$output" == *"from=savia(no verificado)"* ]]
 }
+
+# ── Directorio enlazado y enlaces duros (revisión 2026-12-23) ────────────────
+
+@test "directorio de bandejas enlazado: send, broadcast y ack no escriben fuera" {
+  mkdir -p "$TMPD/fuera" "$SAVIA_MSG_DIR"
+  printf '%s\n' '{"id":"m-ext","from":"x","to":"y","role":"child","message":"ajeno","status":"queued","ack_at":""}' > "$TMPD/fuera/b.jsonl"
+  cp "$TMPD/fuera/b.jsonl" "$TMPD/original.jsonl"
+  ln -s "$TMPD/fuera" "$SAVIA_MSG_DIR/inbox"
+  run bash "$SCRIPT" send --to a --message "desvio"
+  [ "$status" -eq 2 ]
+  [ ! -e "$TMPD/fuera/a.jsonl" ]
+  run bash "$SCRIPT" send --to all --broadcast --message "desvio"
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" ack --id m-ext
+  [ "$status" -eq 2 ]
+  cmp "$TMPD/fuera/b.jsonl" "$TMPD/original.jsonl"
+  [ ! -e "$SAVIA_MSG_DIR/ledger.jsonl" ]
+}
+
+@test "bandeja con enlace duro: send, broadcast y ack no la escriben" {
+  mkdir -p "$TMPD/fuera" "$SAVIA_MSG_DIR/inbox"
+  printf '%s\n' '{"id":"m-ext","from":"x","to":"y","role":"child","message":"ajeno","status":"queued","ack_at":""}' > "$TMPD/fuera/real.jsonl"
+  cp "$TMPD/fuera/real.jsonl" "$TMPD/original.jsonl"
+  ln "$TMPD/fuera/real.jsonl" "$SAVIA_MSG_DIR/inbox/duro.jsonl"
+  run bash "$SCRIPT" send --to duro --message "desvio"
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" send --to all --broadcast --message "desvio"
+  [ "$status" -eq 0 ]
+  run bash "$SCRIPT" ack --id m-ext
+  [ "$status" -ne 0 ]
+  cmp "$TMPD/fuera/real.jsonl" "$TMPD/original.jsonl"
+}
+
+@test "ledger con enlace duro: send y ack fallan sin tocar el destino" {
+  mkdir -p "$SAVIA_MSG_DIR"
+  printf '{"id":"m-ext","status":"queued"}\n' > "$TMPD/ajeno.jsonl"
+  cp "$TMPD/ajeno.jsonl" "$TMPD/original.jsonl"
+  ln "$TMPD/ajeno.jsonl" "$SAVIA_MSG_DIR/ledger.jsonl"
+  run bash "$SCRIPT" send --to worker --message "x"
+  [ "$status" -eq 2 ]
+  run bash "$SCRIPT" ack --id m-ext
+  [ "$status" -eq 2 ]
+  cmp "$TMPD/ajeno.jsonl" "$TMPD/original.jsonl"
+}
