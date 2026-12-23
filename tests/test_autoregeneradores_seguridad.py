@@ -94,6 +94,46 @@ class SeguridadRegeneradores(unittest.TestCase):
         fila = next(l for l in result.stdout.splitlines() if l.startswith('| SE-001'))
         self.assertEqual(fila, '| SE-001-&lt;b> | a &lt;!-- oculto --> <4KB | &lt;i> | &lt;/td> | 9-&lt;script> | [SE-001-x.md](./SE-001-x.md) |')
 
+    def _filas(self, nombre, **extra):
+        directorio = self.repo / 'docs/propuestas'
+        directorio.mkdir(parents=True, exist_ok=True)
+        (directorio / nombre).write_text('---\nstatus: DRAFT\n---\n')
+        result = self._indice('--dry-run', **extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('## DRAFT (1)', result.stdout)
+        return [l for l in result.stdout.split('\n') if l.startswith('| ') and not l.startswith('| ID ')]
+
+    def test_nombre_con_separador_y_comentario(self):
+        self.assertEqual(self._filas('SE-001|<!--x-->.md'), [
+            '| SE-001 | — | — | — | — | [SE-001\\|&lt;!--x--&gt;.md](./SE-001%7C%3C!--x--%3E.md) |'])
+
+    def test_nombre_con_corchetes_y_parentesis(self):
+        self.assertEqual(self._filas('SE-002](x:y)[z.md'), [
+            '| SE-002 | — | — | — | — | [SE-002\\](x:y)\\[z.md](./SE-002%5D%28x:y%29%5Bz.md) |'])
+
+    def test_nombre_con_salto_de_linea_tabulador_y_retorno(self):
+        self.assertEqual(self._filas('SE-003\nSE-999\tx\r.md'), [
+            '| SE-003 | — | — | — | — | [SE-003%0ASE-999%09x%0D.md](./SE-003%0ASE-999%09x%0D.md) |'])
+
+    def test_nombre_con_acento_grave_espacio_y_porcentaje(self):
+        self.assertEqual(self._filas('SE-004 `a` %0A\\.md'), [
+            '| SE-004 | — | — | — | — | [SE-004 \\`a\\` %0A\\\\.md](./SE-004%20%60a%60%20%250A%5C.md) |'])
+
+    def test_id_derivado_del_nombre_neutralizado(self):
+        fila, = self._filas('[a](b)`|<i>\n\\.md')
+        self.assertEqual(fila.split(' | ')[0], '| \\[a\\](b)\\`-&lt;i&gt; \\\\')
+
+    def test_nombre_normal_conserva_su_enlace(self):
+        self.assertEqual(self._filas('SE-005_año-v1.2.md'), [
+            '| SE-005 | — | — | — | — | [SE-005_año-v1.2.md](./SE-005_año-v1.2.md) |'])
+
+    def test_ruta_de_origen_neutralizada(self):
+        directorio = self.base / 'a`<!--b\nc'
+        self._spec(directorio, spec_id='SE-001', status='DRAFT')
+        result = self._indice('--dry-run', PROPUESTAS_DIR_OVERRIDE=str(directorio))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split('\n')[-2], f"**Source**: `{self.base}/a'<!--b c`")
+
     def _repo_agents_md(self):
         for f in ('scripts/agents-md-generate.sh', 'scripts/docs-identity-check.sh', '.claude/profiles/savia.md'):
             (self.repo / f).parent.mkdir(parents=True, exist_ok=True)
