@@ -37,10 +37,11 @@ import json
 try:
     with open('$ROOT/.claude/settings.local.json') as f:
         d = json.load(f)
-    print(d.get('session_id', d.get('session', 'unknown')))
-except:
-    print('unknown')
-" 2>/dev/null || echo "unknown")
+    s = d.get('session_id', d.get('session', ''))
+    print(s if isinstance(s, str) else '')
+except Exception:
+    print('')
+" 2>/dev/null || echo "")
 fi
 
 # ── Emitir atestacion ──────────────────────────────────────────────────
@@ -49,16 +50,24 @@ echo "  Principal declarado: $PRINCIPAL"
 echo "  Sesion actual:       ${CURRENT_SESSION:-desconocida}"
 echo ""
 
-KNOWN_SESSIONS=$(find "$SESSION_DIR" -name "*.session" -type f 2>/dev/null | wc -l)
-
-if [[ "$KNOWN_SESSIONS" -eq 0 ]]; then
-  echo "  Estado: sin sesiones registradas (primer arranque?)"
-  echo "  Registrar esta sesion:"
-  echo "    echo '$(date -u +%Y-%m-%dT%H:%M:%SZ)' > ~/.savia/sessions/session-\$(date +%s).session"
-else
-  echo "  Sesiones conocidas: $KNOWN_SESSIONS"
-  echo "  Principal verificado: $PRINCIPAL"
+# Fail-closed: la verificación exige sesión actual identificable Y registrada.
+# El id solo puede ser un nombre simple (nada de rutas) para no salir de SESSION_DIR.
+if [[ -z "$PRINCIPAL" ]]; then
+  echo "  ERROR: fichero de identidad vacío: $IDENTITY_FILE" >&2
+  exit 1
 fi
+if [[ ! "$CURRENT_SESSION" =~ ^[A-Za-z0-9_-]{1,128}$ ]]; then
+  echo "  ERROR: sesión actual no identificable; el principal no se verifica" >&2
+  exit 1
+fi
+if [[ ! -f "$SESSION_DIR/$CURRENT_SESSION.session" ]]; then
+  echo "  ERROR: la sesión $CURRENT_SESSION no está registrada; el principal no se verifica" >&2
+  echo "  Registrarla (solo la operadora, desde su terminal):" >&2
+  echo "    date -u +%Y-%m-%dT%H:%M:%SZ > ~/.savia/sessions/$CURRENT_SESSION.session" >&2
+  exit 1
+fi
+echo "  Sesión registrada: $CURRENT_SESSION"
+echo "  Principal verificado: $PRINCIPAL"
 
 echo ""
 echo "  ART-16: La operadora es el principal unico de Savia."

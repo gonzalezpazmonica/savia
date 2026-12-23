@@ -16,7 +16,15 @@ setup() {
 
 @test "session-init exporta ~/.savia/node/bin al PATH si existe" {
   grep -q '\.savia/node/bin/node' .claude/hooks/session-init.sh
-  grep -q 'export PATH=' .claude/hooks/session-init.sh
+  # Contrato real: con node local y CLAUDE_ENV_FILE, el hook escribe un `export PATH=` con node/bin al frente
+  # (`_env_export` lo emite con %q; el literal del fuente ya no lo contiene).
+  local h="$BATS_TEST_TMPDIR/home" envf="$BATS_TEST_TMPDIR/claude-env"
+  mkdir -p "$h/.savia/node/bin"
+  printf '#!/bin/sh\n' > "$h/.savia/node/bin/node"
+  chmod +x "$h/.savia/node/bin/node"
+  : > "$envf"
+  echo '{}' | HOME="$h" CLAUDE_ENV_FILE="$envf" CLAUDE_PROJECT_DIR="$PWD" timeout 60 bash .claude/hooks/session-init.sh >/dev/null 2>&1
+  grep -qE "^export PATH=$h/\.savia/node/bin:" "$envf"
 }
 
 @test "savia-install y session-init sintácticamente válidos" {

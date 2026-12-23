@@ -15,6 +15,9 @@ TARGET="${1:-}"
 
 # Evaluación propia contra .saviaignore (no contra .gitignore): la última regla
 # que casa decide; `!patron` re-incluye, `dir/` excluye todo lo que hay dentro.
+# Diferencias conocidas con gitignore (no es una implementación completa): `*` también casa `/`
+# (`output/*.tsv` ignora `output/sub/x.tsv`), `dir/` casa también un fichero con ese nombre y un
+# patrón anclado `/foo` no casa nunca.
 _matches() {
   local pat="$1" t="$2"
   pat="${pat%/}"

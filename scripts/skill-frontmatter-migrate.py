@@ -208,7 +208,21 @@ def migrate_block(entries):
     return out, report
 
 
+def unsafe_reason(skill_md: Path):
+    """Motivo por el que SKILL.md no se puede tocar, o None si es seguro."""
+    if skill_md.is_symlink():
+        return "enlace simbólico"
+    try:
+        skill_md.resolve(strict=True).relative_to(SKILLS_DIR.resolve())
+    except (ValueError, OSError):
+        return "destino fuera del catálogo"
+    return None
+
+
 def process(skill_md: Path, apply: bool):
+    reason = unsafe_reason(skill_md)
+    if reason:
+        return skill_md, "SKIPPED_UNSAFE", [reason]
     text = skill_md.read_text(encoding="utf-8")
     fm, body, end = parse_frontmatter(text)
     if fm is None:
@@ -226,6 +240,7 @@ def main():
     apply = "--apply" in sys.argv
     total = changed = 0
     problems = []
+    skipped = []
     for skill_md in sorted(SKILLS_DIR.rglob("SKILL.md")):
         if TEMPLATE_DIR in skill_md.parents:
             continue
@@ -239,9 +254,13 @@ def main():
             for r in report:
                 if not r.endswith("UNTOUCHED"):
                     print(f"          {r}")
+        elif status == "SKIPPED_UNSAFE":
+            skipped.append(f"{path} ({report[0]})")
         elif status == "NO_FRONTMATTER":
             problems.append(str(path))
     print(f"\nTotal={total} Changed={changed} Apply={apply}")
+    if skipped:
+        print("SKIPPED_UNSAFE (no se modifican):", *skipped, sep="\n  ")
     if problems:
         print("NO_FRONTMATTER:", *problems, sep="\n  ")
 

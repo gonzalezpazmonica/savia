@@ -1,12 +1,15 @@
 #!/bin/bash
 set -uo pipefail
+# tren-final: de main (tren A) los saltos de enlace intermedios; de la PR 1837 (tren B) el evento estricto y el registro con sensitive-registry.py que bloquea si no se interpreta.
+# La 1838 (tren C) no añade reglas en este guard: las suyas ya estaban en la versión de la 1837.
 # block-sensitive-tracking.sh — SE-258 Slice 1
 # Bloquea Write / Edit de rutas declaradas N3+ (el índice de git lo cubre scripts/check-staged-sensitive.sh)
 # Perfil: security
 # aud3: la ruta se normaliza (../, absoluta) y se compara con el registro tanto en su forma lógica
 # (la que escribe el agente, sin seguir enlaces) como en su forma física (enlaces resueltos); basta que
 # una de las dos sea una ruta protegida para bloquear. La entrada ilegible o la ausencia de jq bloquean
-# (exit 2) en lugar de permitir.
+# (exit 2) en lugar de permitir. Un evento sin los campos esperados también bloquea; el stdin vacío
+# (no hay evento) sale 0.
 
 LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
 if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
@@ -18,9 +21,12 @@ if [[ "${SAVIA_SENSITIVE_TRACKING:-on}" == "off" ]]; then
   exit 0
 fi
 
-# Sin registro no hay nada que aplicar (decisión de diseño vigente; ver nota de la auditoría).
+# Sin registro no hay nada que aplicar (decisión de diseño vigente; ver nota de la auditoría). Un
+# registro presente que no se pueda leer o interpretar (enlace roto, directorio, YAML inválido,
+# esquema incompleto) bloquea.
 CONFIG="${CLAUDE_PROJECT_DIR:-.}/config/sensitive-paths.yaml"
-if [[ ! -f "$CONFIG" ]]; then
+CONFIG_DIR="${CONFIG%/*}"
+if [[ ! -e "$CONFIG" && ! -L "$CONFIG" ]] && [[ ! -d "$CONFIG_DIR" || -x "$CONFIG_DIR" ]]; then
   exit 0
 fi
 
@@ -38,7 +44,18 @@ if ! command -v jq &>/dev/null; then
   exit 2
 fi
 
-if ! PARSED=$(printf '%s' "$INPUT" | jq -er '[(.tool_name // ""), (.tool_input.file_path // "")] | map(if type == "string" then . else error("no textual") end) | join("\u0001")' 2>/dev/null); then
+# Un evento incompleto no es un permiso (HOLD PR 1825): se exige un único objeto JSON con tool_name y,
+# en Edit/Write, tool_input.file_path, ambos texto no vacío. Los campos ausentes nunca se rellenan.
+# shellcheck disable=SC2016
+if ! PARSED=$(printf '%s' "$INPUT" | jq -ers '
+  def text: if type == "string" and . != "" then . else error("campo ausente o no textual") end;
+  if length != 1 or (.[0] | type) != "object" then error("se espera un único objeto") else .[0] end
+  | (.tool_name | text) as $tool
+  | if $tool == "Edit" or $tool == "Write"
+    then [$tool, (.tool_input.file_path | text)]
+    else [$tool, ""]
+    end
+  | join("\u0001")' 2>/dev/null); then
   echo "BLOQUEADO [sensitive-tracking]: entrada del hook malformada; no se puede evaluar." >&2
   exit 2
 fi
@@ -47,11 +64,6 @@ FILE_PATH="${PARSED#*$'\x01'}"
 
 if [ "$TOOL" != "Edit" ] && [ "$TOOL" != "Write" ]; then
   exit 0
-fi
-
-if [ -z "$FILE_PATH" ]; then
-  echo "BLOQUEADO [sensitive-tracking]: evento $TOOL sin file_path; no se puede clasificar la ruta." >&2
-  exit 2
 fi
 
 # Rutas relativas a la raíz del proyecto, en forma lógica (sin seguir enlaces) y física (enlaces
@@ -105,18 +117,20 @@ done
 # Ninguna forma cae dentro del proyecto: no hay seguimiento que proteger.
 [[ ${#CANDIDATES[@]} -eq 0 ]] && exit 0
 
-ALLOWLIST_PATTERNS=$(sed -n '/^allowlist:/,/^$/p' "$CONFIG" | grep '^[[:space:]]*-[[:space:]]' | sed 's/^[[:space:]]*-[[:space:]]*//' | sed 's/[[:space:]]*$//' | sed 's/^"//; s/"$//' || true)
-
-# Extract patterns from all N-level sections individually to avoid false matches
-# when new keys are added between levels and allowlist sections
-collect_level_paths() {
-  local level="$1"
-  sed -n "/^  ${level}:/,/^  [A-Za-z]/p" "$CONFIG" | grep '^[[:space:]]*-[[:space:]]' | sed 's/^[[:space:]]*-[[:space:]]*//' | sed 's/[[:space:]]*$//' | sed 's/^"//; s/"$//'
-}
+if [[ ! -f "$CONFIG" || ! -r "$CONFIG" ]] ||
+  ! RECORDS=$(timeout 5 python3 "$LIB_DIR/sensitive-registry.py" "$CONFIG"); then
+  echo "BLOQUEADO [sensitive-tracking]: registro '$CONFIG' ilegible o no interpretable; no se puede evaluar (requiere python3 y PyYAML)." >&2
+  exit 2
+fi
+ALLOWLIST_PATTERNS=""
 PROTECTED_PATTERNS=""
-for level in N4 N3 N2; do
-  PROTECTED_PATTERNS+="$(collect_level_paths "$level")"$'\n'
-done
+while IFS=$'\t' read -r level pattern; do
+  if [[ "$level" == ALLOW ]]; then
+    ALLOWLIST_PATTERNS+="$pattern"$'\n'
+  else
+    PROTECTED_PATTERNS+="$pattern"$'\n'
+  fi
+done <<< "$RECORDS"
 
 # Una forma de la ruta queda exenta si coincide con la lista de permitidos; bloquea si, sin estar
 # exenta, coincide con una ruta protegida.

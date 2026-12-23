@@ -33,20 +33,23 @@ if [[ ! -f "$DEPS_FILE" ]]; then
   exit 1
 fi
 
+full() { echo "ERROR: $1" >&2; echo "FULL"; exit 1; }
+
+# Rutas como registros NUL (git diff -z): un nombre con salto de línea no se fragmenta.
+# Cualquier fallo de diff o de merge-base es FULL (antes se leía como «sin cambios»).
+CHANGED_FILE=$(mktemp) || full "mktemp falló"
+trap 'rm -f "$CHANGED_FILE"' EXIT
 if ! git rev-parse "$BASE_REF" >/dev/null 2>&1; then
   log "WARNING: $BASE_REF not found, falling back to HEAD~1"
-  CHANGED=$(git diff --name-only HEAD~1 2>/dev/null || true)
+  git diff -z --name-only HEAD~1 > "$CHANGED_FILE" 2>/dev/null || full "git diff HEAD~1 falló"
 else
-  CHANGED=$(git diff --name-only "$BASE_REF"...HEAD 2>/dev/null || true)
-fi
-
-PR_BASE=$(git merge-base HEAD "$BASE_REF" 2>/dev/null || echo "")
-if [[ -n "$PR_BASE" ]]; then
-  CHANGED=$(git diff --name-only "$PR_BASE" HEAD 2>/dev/null || true)
+  PR_BASE=$(git merge-base HEAD "$BASE_REF" 2>/dev/null) || full "sin merge-base entre HEAD y $BASE_REF"
+  [[ -n "$PR_BASE" ]] || full "merge-base vacío para $BASE_REF"
+  git diff -z --name-only "$PR_BASE" HEAD > "$CHANGED_FILE" 2>/dev/null || full "git diff $PR_BASE..HEAD falló"
   log "Using merge-base: $PR_BASE"
 fi
 
-if [[ -z "${CHANGED// /}" ]]; then
+if [[ ! -s "$CHANGED_FILE" ]]; then
   log "No file changes detected"
   SELECTED=$(python3 -c "import sys; import json; print(' '.join(json.load(open(sys.argv[1]))['core_tests']))" "$DEPS_FILE")
   echo "$SELECTED"
@@ -54,12 +57,12 @@ if [[ -z "${CHANGED// /}" ]]; then
 fi
 
 log "Changed files:"
-$VERBOSE && echo "$CHANGED" | sed 's/^/  /' >&2
+$VERBOSE && tr '\0' '\n' < "$CHANGED_FILE" | sed 's/^/  /' >&2
 
 TOTAL_TESTS=$(python3 -c "import sys; import json; print(json.load(open(sys.argv[1]))['total_tests'])" "$DEPS_FILE")
 SELECTED=""
 
-while IFS= read -r file; do
+while IFS= read -r -d '' file; do
   [[ -z "$file" ]] && continue
 
   matched=$(python3 -c "import sys
@@ -88,7 +91,7 @@ for t in sorted(tests):
       [[ -n "$t" ]] && SELECTED="$SELECTED $t"
     done <<< "$matched"
   fi
-done <<< "$CHANGED"
+done < "$CHANGED_FILE"
 
 CORE=$(python3 -c "import sys; import json; print(' '.join(json.load(open(sys.argv[1]))['core_tests']))" "$DEPS_FILE")
 SELECTED="$SELECTED $CORE"
@@ -98,13 +101,17 @@ SELECTED="$SELECTED $CORE"
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -f "$SELF_DIR/ci-changed-suites.sh" ]]; then
   # Si el listado falla no se sabe qué suites tocó la PR: se pide la suite completa (como sin .deps.json).
-  if ! OWN_ALL=$(bash "$SELF_DIR/ci-changed-suites.sh" --base "$BASE_REF"); then
-    echo "ERROR: ci-changed-suites.sh falló; no se puede saber qué suites tocó la PR" >&2
-    echo "FULL"
-    exit 1
-  fi
-  OWN=$(printf '%s\n' "$OWN_ALL" | sed -n 's#^tests/bats/##p')
-  [[ -n "$OWN" ]] && SELECTED="$SELECTED $(echo "$OWN" | tr '\n' ' ')"
+  OWN_FILE=$(mktemp) || full "mktemp falló"
+  trap 'rm -f "$CHANGED_FILE" "$OWN_FILE"' EXIT
+  bash "$SELF_DIR/ci-changed-suites.sh" --base "$BASE_REF" --nul > "$OWN_FILE" ||
+    full "ci-changed-suites.sh falló; no se puede saber qué suites tocó la PR"
+  while IFS= read -r -d '' own; do
+    [[ "$own" == tests/bats/* ]] || continue
+    name="${own#tests/bats/}"
+    # El nombre acaba en el código de un paso de CI: solo caracteres inertes; si no, suite completa.
+    [[ "$name" =~ ^[A-Za-z0-9._+@-]+\.bats$ ]] || full "nombre de suite no seguro: ${name//[^[:print:]]/?}"
+    SELECTED="$SELECTED $name"
+  done < "$OWN_FILE"
 fi
 
 SELECTED=$(echo "$SELECTED" | tr ' ' '\n' | sort -u | tr '\n' ' ')

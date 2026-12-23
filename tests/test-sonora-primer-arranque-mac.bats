@@ -312,6 +312,20 @@ EOF
   ausente 'mac+[1]' "$SONORA_INFORME"
 }
 
+@test "carpeta personal vacía o con # y barras: el saneado no rompe y la quita literal (#1707)" {
+  export HOME=""
+  stub uv 'case "$1 $2" in "python find") echo /x/python3.12;; *) [ "$1" = sync ] && { echo "error: personaprueba falló" >&2; exit 1; }; echo uv;; esac'
+  run_script --sin-audio --sin-app
+  [ "$status" -eq 1 ]
+  grep -q 'error: <usuario> falló' "$SONORA_INFORME"
+  ausente 'no previous regular expression' "$SONORA_INFORME"
+  export HOME="$T/h#o\\me/x"
+  stub uv 'case "$1 $2" in "python find") echo /x/python3.12;; *) [ "$1" = sync ] && { echo "error: en $HOME/app falló" >&2; exit 1; }; echo uv;; esac'
+  run_script --sin-audio --sin-app
+  [ "$status" -eq 1 ]
+  grep -q 'error: en ~/app falló' "$SONORA_INFORME"
+}
+
 @test "la cabecera dice que instala en app/.venv y escribe el informe, sin duración no medida" {
   run_script --sin-audio --sin-app
   [[ "$output" == *"app/.venv"* ]]

@@ -92,6 +92,16 @@ loop_guard_write() {
 }
 loop_guard_write "${PROJECT_ROOT}/output/loop-state" "$SKILL_NAME" STATE.md "$PROJECT_ROOT"
 STATE_FILE="${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}/STATE.md"
+# Ruta canonica dentro de <repo>/output/loop-state/ (sin componentes enlazados).
+SKILL_DIR="${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}"
+if [[ -d "$SKILL_DIR" ]]; then
+  _canon="$(cd "$SKILL_DIR" && pwd -P)"
+  _root_real="$(cd "$PROJECT_ROOT" && pwd -P)"
+  if [[ "$_canon" != "${_root_real}/output/loop-state/"* ]]; then
+    echo "ERROR: STATE.md fuera de output/loop-state: ${_canon}" >&2
+    exit 1
+  fi
+fi
 
 if [[ ! -f "$STATE_FILE" ]]; then
   echo "ERROR: STATE.md not found: ${STATE_FILE}" >&2

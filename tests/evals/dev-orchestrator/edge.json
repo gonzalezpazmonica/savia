@@ -20,12 +20,13 @@
       "expected": "single-shot (se supone el peor caso: sin Task)",
       "aggregate": {
         "script": "scripts/savia-orchestrator-helper.sh",
+        "in_dir": true,
         "cwd": "{dir}",
+        "relocate": true,
         "args": [
           "mode"
         ],
         "env": {
-          "PROJECT_ROOT": "{dir}",
           "AGENTS_DIR": "{dir}/agents"
         },
         "expect": {

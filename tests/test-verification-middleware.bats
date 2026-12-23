@@ -654,3 +654,58 @@ SRC
 @test "coverage: SQL injection detection pattern" {
   grep -q 'SELECT\|sql_injection' "$SCRIPT"
 }
+
+# ── Auditoría verificacion-hechos P1-3: fallos no se borran por cobertura ──
+
+@test "tests gate: cobertura 80% con un fichero sin test NO da tests.pass" {
+  cd "$REPO_ROOT"
+  local files=""
+  for n in a b c d e; do
+    echo "// REQ-01 REQ-02 REQ-03 Validate unique email Return 201 on success Hash password before storing" > "$SRC_DIR/f$n.ts"
+    files="$files,$SRC_DIR/f$n.ts"
+    if [[ "$n" != "e" ]]; then
+      printf "import {f$n} from './f$n';\ndescribe('f$n', () => { it('works', () => {}); });\n" > "$SRC_DIR/f$n.test.ts"
+    fi
+  done
+  export VERIFICATION_COVERAGE_THRESHOLD=80
+  run bash "$SCRIPT" --spec-slice "$SPEC_FILE" --files "${files#,}" \
+    --project "$PROJECT" --session-id "$SESSION_ID" --slice-number "$SLICE_NUMBER"
+  [[ "$output" == *"No test file found"* ]]
+  [[ "$output" != *"PASS"* ]]
+  [[ "$status" -ne 0 ]]
+}
+
+@test "tests gate: fichero de test que solo referencia la fuente en un comentario no cuenta como aprobado" {
+  cd "$REPO_ROOT"
+  echo "// UserController" > "$SRC_DIR/UserController.test.ts"
+  export VERIFICATION_COVERAGE_THRESHOLD=50
+  export VERIFICATION_TRACEABILITY_THRESHOLD=40
+  export VERIFICATION_CONSISTENCY_THRESHOLD=50
+  run bash "$SCRIPT" --spec-slice "$SPEC_FILE" --files "$FILES_CSV" \
+    --project "$PROJECT" --session-id "$SESSION_ID" --slice-number "$SLICE_NUMBER"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" != *"PASS"* ]]
+}
+
+# Regresión: pasa también con el código anterior; el test que discrimina el arreglo
+# es el de «solo comentario» de arriba.
+@test "tests gate: fichero de test de 0 bytes no cuenta como aprobado" {
+  cd "$REPO_ROOT"
+  : > "$SRC_DIR/UserController.test.ts"
+  export VERIFICATION_COVERAGE_THRESHOLD=50
+  export VERIFICATION_TRACEABILITY_THRESHOLD=40
+  export VERIFICATION_CONSISTENCY_THRESHOLD=50
+  run bash "$SCRIPT" --spec-slice "$SPEC_FILE" --files "$FILES_CSV" \
+    --project "$PROJECT" --session-id "$SESSION_ID" --slice-number "$SLICE_NUMBER"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" != *"PASS"* ]]
+}
+
+@test "tests gate: test con referencia y aserciones sigue contando (describe/it)" {
+  cd "$REPO_ROOT"
+  export VERIFICATION_COVERAGE_THRESHOLD=50
+  run bash "$SCRIPT" --spec-slice "$SPEC_FILE" --files "$FILES_CSV" \
+    --project "$PROJECT" --session-id "$SESSION_ID" --slice-number "$SLICE_NUMBER"
+  [[ "$output" != *"does not reference"* ]]
+  [[ "$output" != *"no assertions"* ]]
+}

@@ -81,8 +81,13 @@ if ! command -v node >/dev/null 2>&1 && [[ ! -x "$HOME/.savia/node/bin/node" ]];
   node_tmp_clean() {
     [[ -n "$NODE_TMP" ]] || return 0
     # shellcheck source=lib/path-contain.sh
-    source "$(dirname "${BASH_SOURCE[0]}")/lib/path-contain.sh" 2>/dev/null \
-      && safe_rm_rf "$NODE_TMP_ROOT" "$NODE_TMP" || true
+    if source "$(dirname "${BASH_SOURCE[0]}")/lib/path-contain.sh" 2>/dev/null; then
+      safe_rm_rf "$NODE_TMP_ROOT" "$NODE_TMP" \
+        || echo "WARN: no se pudo limpiar el temporal $NODE_TMP (safe_rm_rf falló o lo rechazó)" >&2
+    else
+      echo "WARN: path-contain.sh no disponible; temporal $NODE_TMP sin limpiar" >&2
+    fi
+    return 0  # la instalación no se aborta por la limpieza
   }
   if [[ -n "$NODE_TMP" ]] \
      && curl -fsSL --max-time 90 "https://nodejs.org/dist/v22.14.0/node-v22.14.0-linux-x64.tar.xz" -o "$NODE_TMP/node.tar.xz" 2>/dev/null \

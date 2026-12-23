@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # azure-devops-adapter.sh — Sync local backlog with Azure DevOps
 # Usage: ./scripts/sync-adapters/azure-devops-adapter.sh <pull|push|diff> [options]
-# Options: --project X --backlog DIR --iteration "Proj\Sprint" | --all-iterations
-#   pull filtra por @CurrentIteration por defecto (Rule 2); --iteration fija otra;
-#   cross-sprint solo con --all-iterations explícito.
+# Options: --project X --backlog DIR [--iteration "Proj\Sprint" | --iteration-path RAIZ | --all-iterations]
+#   pull exige filtro de iteración (Rule 2): --iteration (exacta), --iteration-path,
+#   AZURE_DEVOPS_ITERATION_PATH o ITERATION_PATH_ROOT; cross-sprint solo con --all-iterations.
 # Requires: AZURE_DEVOPS_ORG_URL, PAT file, project name
 # ─────────────────────────────────────────────────────────────────
 set -uo pipefail
@@ -17,16 +17,18 @@ PROVIDER="azure-devops"
 PAT_FILE="${HOME}/.azure/devops-pat"
 ORG_URL="${AZURE_DEVOPS_ORG_URL:-}"
 PROJECT="" BACKLOG="" ITERATION="" ALL_ITERATIONS=false
+ITERATION_PATH="${AZURE_DEVOPS_ITERATION_PATH:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     pull|push|diff) ACTION="$1"; shift ;;
-    --project|--backlog|--iteration)
+    --project|--backlog|--iteration|--iteration-path)
       [[ $# -ge 2 ]] || { echo "Error: $1 requiere valor" >&2; exit 2; }
       case "$1" in
         --project) PROJECT="$2" ;;
         --backlog) BACKLOG="$2" ;;
         --iteration) ITERATION="$2" ;;
+        --iteration-path) ITERATION_PATH="$2" ;;
       esac
       shift 2 ;;
     --all-iterations) ALL_ITERATIONS=true; shift ;;
@@ -43,36 +45,52 @@ validate() {
   [ ! -d "$BACKLOG" ] && { echo "Error: Backlog not found: $BACKLOG" >&2; exit 1; }
 }
 
-# ── API call helper ──
+# ── API call helper (PAT por stdin, nunca en argv; Regla 1) ──
 az_api() {
   local path="$1"
-  local pat; pat=$(cat "$PAT_FILE")
-  curl -s -u ":${pat}" \
+  api_curl "" "$(cat "$PAT_FILE")" \
     -H "Content-Type: application/json" \
-    "${ORG_URL}/${PROJECT}/_apis/${path}&api-version=7.1" 2>/dev/null
+    "${ORG_URL}/${PROJECT}/_apis/${path}&api-version=7.1"
+}
+
+# ── Ruta de iteracion (Regla 2): parametro > env > ITERATION_PATH_ROOT del proyecto ──
+resolve_iteration_path() {
+  if [ -z "$ITERATION_PATH" ]; then
+    local cfg="${ROOT}/projects/${PROJECT}/CLAUDE.md"
+    if [ -f "$cfg" ]; then
+      ITERATION_PATH=$(grep -E '^ITERATION_PATH_ROOT[[:space:]]*=' "$cfg" | head -1 \
+        | sed -E 's/^[^=]*=[[:space:]]*"([^"]*)".*/\1/; s/\\\\/\\/g')
+    fi
+  fi
+  if [ -z "$ITERATION_PATH" ]; then
+    echo "Error: iteration path requerida (Regla 2): usa --iteration-path, AZURE_DEVOPS_ITERATION_PATH o ITERATION_PATH_ROOT en projects/${PROJECT}/CLAUDE.md" >&2
+    return 1
+  fi
 }
 
 # ── Pull: download work items to local backlog ──
 do_pull() {
+  # Sin --iteration ni --all-iterations se exige una ruta de iteración explícita (Rule 2).
+  if ! $ALL_ITERATIONS && [[ -z "$ITERATION" ]]; then resolve_iteration_path || exit 1; fi
   echo "Pulling from Azure DevOps: ${PROJECT}..."
-  # Rule 2: filtro de iteración por defecto; cross-sprint solo con --all-iterations explícito.
+  # Rule 2: filtro de iteración siempre; cross-sprint solo con --all-iterations explícito.
   local iter_clause=""
   if ! $ALL_ITERATIONS; then
     if [[ -n "$ITERATION" ]]; then
       iter_clause=" AND [System.IterationPath] = '${ITERATION//\'/\'\'}'"
     else
-      iter_clause=" AND [System.IterationPath] UNDER @CurrentIteration"
+      iter_clause=" AND [System.IterationPath] UNDER '${ITERATION_PATH//\'/\'\'}'"
     fi
   fi
   local wiql
   wiql=$(jq -n --arg c "$iter_clause" '{query: ("SELECT [System.Id],[System.Title],[System.State] FROM WorkItems WHERE [System.WorkItemType] = '"'"'Product Backlog Item'"'"'" + $c + " ORDER BY [System.CreatedDate] DESC")}') \
     || { echo "Error: no se pudo construir la consulta WIQL" >&2; return 1; }
   local raw response http_code
-  raw=$(curl -sS -u ":$(cat "$PAT_FILE")" \
+  raw=$(api_curl "" "$(cat "$PAT_FILE")" \
     -H "Content-Type: application/json" \
     -w '\n%{http_code}' \
     -d "$wiql" \
-    "${ORG_URL}/${PROJECT}/_apis/wit/wiql?api-version=7.1" 2>/dev/null) \
+    "${ORG_URL}/${PROJECT}/_apis/wit/wiql?api-version=7.1") \
     || { echo "Error: fallo de red/curl consultando Azure DevOps" >&2; sync_log "pull" "$PROVIDER" "all" "error_curl"; return 1; }
   http_code="${raw##*$'\n'}"
   response="${raw%$'\n'*}"
@@ -82,8 +100,8 @@ do_pull() {
     return 1
   fi
   local count
-  count=$(echo "$response" | python3 -c "import json,sys; d=json.load(sys.stdin); print(len(d['workItems']))" 2>/dev/null) \
-    || { echo "Error: respuesta de Azure DevOps sin workItems" >&2; sync_log "pull" "$PROVIDER" "all" "error_respuesta"; return 1; }
+  count=$(printf '%s' "$response" | json_check "len(d['workItems']) if isinstance(d.get('workItems'),list) else (_ for _ in ()).throw(ValueError())") \
+    || { echo "Error: respuesta de Azure DevOps no valida (no JSON o sin workItems)" >&2; sync_log "pull" "$PROVIDER" "all" "error_respuesta"; return 1; }
   echo "Found $count work items in Azure DevOps"
   echo "Pull complete. Items would be merged into: $BACKLOG/pbi/"
   sync_log "pull" "$PROVIDER" "all" "found_${count}"

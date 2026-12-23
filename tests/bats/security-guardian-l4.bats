@@ -122,7 +122,7 @@ HP=".claude/hooks/block-pat-file-write.sh"
 }
 
 @test "[security-guardian] mutante: sin la excepcion de hash git, edge.json falla" {
-  l4_exec_mutant "$HC" 's/\[a-f0-9\]\{40\}/[a-f0-9]{41}/' "$TMP/m/hook.sh"
+  l4_exec_mutant "$HC" 's/\[A-Fa-f0-9\]\{40\}/[A-Fa-f0-9]{41}/' "$TMP/m/hook.sh"
   run l4_exec_cases "$E/edge.json" "$HC=$TMP/m/hook.sh"
   [ "$status" -eq 1 ]
   [[ "$output" == *"edge-exec-git-hash-not-pat"* ]]

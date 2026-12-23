@@ -130,7 +130,13 @@ teardown() {
   CLAUDE_PROJECT_DIR="$TEST_REPO" run bash "$HOOK" <<< '{"file_path":null}'
   [ "$status" -eq 0 ]
   # null jq output is empty string after // empty filter
-  [[ ! -f "$TEST_REPO/.claude/.maps-stale" ]] || [[ -f "$TEST_REPO/.claude/.maps-stale" ]]
+  [[ ! -f "$TEST_REPO/.claude/.maps-stale" ]]
+}
+
+@test "edge: non-null file_path does create the marker (positive control)" {
+  CLAUDE_PROJECT_DIR="$TEST_REPO" run bash "$HOOK" <<< '{"file_path":"/x.py"}'
+  [ "$status" -eq 0 ]
+  [[ -f "$TEST_REPO/.claude/.maps-stale" ]]
 }
 
 # ── Coverage ──────────────────────────────────────────
