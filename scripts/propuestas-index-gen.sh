@@ -191,6 +191,10 @@ generate_index() {
       spec_id="${spec_id//\]/\\]}"
       spec_id="${spec_id//\`/\\\`}"
       spec_id="${spec_id//>/"&gt;"}"
+      # GFM enlaza solo `www.`, correos, `mailto:` y `xmpp:` (`://` no cabe en un nombre, no hay `/`).
+      # Un U+2060 invisible corta el patrón.
+      spec_id="$(printf '%s' "$spec_id" | sed -E \
+        -e $'s/(www)\\./\\1\u2060./Ig' -e $'s/(mailto|xmpp):/\\1\u2060:/Ig' -e $'s/@/\u2060@/g')"
     fi
 
     # Fallback: derive status

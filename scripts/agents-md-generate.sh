@@ -22,6 +22,9 @@
 # Reference: docs/rules/domain/autonomous-safety.md
 
 set -uo pipefail
+# Los avisos van por una tubería al registrador. Si este no arranca, escribirlos no puede matar la
+# generación a medias y publicar un AGENTS.md sin filas.
+trap '' PIPE
 
 ROOT="${PROJECT_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 AGENTS_DIR="${AGENTS_DIR:-${ROOT}/.opencode/agents}"
