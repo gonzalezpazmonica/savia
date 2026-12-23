@@ -57,6 +57,7 @@ passthrough() {
 
 # Si jq no disponible → passthrough
 if ! command -v jq >/dev/null 2>&1; then
+  source "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh" 2>/dev/null && hook_unmeasured_record context-origin-stamp
   passthrough
 fi
 
