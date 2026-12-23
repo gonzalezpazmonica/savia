@@ -193,6 +193,19 @@ EOF
   grep -q "head_sha=$real_sha&" "$T/api.log"
 }
 
+# ── La tabla del CHANGELOG no da por inofensivo a un hook que rechaza ──
+# Vale también tras consolidar el fragmento en CHANGELOG.md.
+@test "CHANGELOG: ningún hook con salida de error figura como que solo avisa" {
+  local hook bad=""
+  for hook in $(grep -rhF 'solo avisan, no bloquean' "$ROOT/CHANGELOG.md" "$ROOT/CHANGELOG.d" \
+      | cut -d'|' -f2 | grep -oE '`[a-z0-9-]+`' | tr -d '`'); do
+    [ -f "$ROOT/.claude/hooks/$hook.sh" ] || bad+=" $hook(no existe)"
+    ! grep -qE '^[[:space:]]*exit [1-9]' "$ROOT/.claude/hooks/$hook.sh" || bad+=" $hook"
+  done
+  echo "filas falsas:$bad"
+  [ -z "$bad" ]
+}
+
 # ── Huecos conocidos, pendientes y sin parche ──
 # Evidencia de las filas «pendiente, sin parche» del fragmento de CHANGELOG. Cada caso fija el
 # comportamiento ACTUAL: sin la variable el hook bloquea (2), con ella deja pasar (0). Al corregir
