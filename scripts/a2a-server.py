@@ -25,6 +25,7 @@ ALLOWLIST = set(SKILLS_V1.keys())
 # ── Límites de lectura (el servidor atiende las conexiones de una en una) ──
 MAX_BODY_BYTES = 1024 * 1024
 DEFAULT_READ_TIMEOUT = 10.0  # segundos por conexión; A2A_READ_TIMEOUT lo cambia
+LINGER_SECONDS = 1.0  # silencio máximo al descartar un cuerpo rechazado
 
 class A2AHandler(BaseHTTPRequestHandler):
     read_timeout = DEFAULT_READ_TIMEOUT
@@ -78,7 +79,20 @@ class A2AHandler(BaseHTTPRequestHandler):
     def _reject(self, status, message):
         self.close_connection = True
         self._jsonrpc_error(None, -32600, message, status)
+        if status != 408:
+            self._discard_input()
         return None
+
+    def _discard_input(self):
+        """Tira lo que el cliente aún envía: cerrar antes le impide ver el rechazo.
+        No guarda nada; lo acotan LINGER_SECONDS de silencio y el plazo total."""
+        try:
+            self.connection.shutdown(socket.SHUT_WR)
+            self.connection.settimeout(LINGER_SECONDS)
+            while self.rfile.read1(65536):
+                pass
+        except OSError:
+            pass  # silencio, o el cliente ya cerró
 
     def do_POST(self):
         body = self._read_body()
