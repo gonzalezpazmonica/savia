@@ -563,3 +563,15 @@ assert_too_large() {
   run_gate_on "$WORK/proj/docs/n.md"
   [ "$status" -eq 0 ]
 }
+
+# El límite cuenta bytes: menos de 1 MiB en caracteres y más en bytes (UTF-8).
+@test "más de 1 MiB en bytes y menos en caracteres: bloquea y no se envía al daemon" {
+  export LC_ALL=C.UTF-8
+  gate_curl_double
+  awk 'BEGIN { for (i = 0; i < 600000; i++) printf "á" }' > "$WORK/content"
+  run_gate_on "$WORK/proj/docs/n.md"
+  [ "$(wc -m < "$WORK/input.json")" -lt 1048576 ]
+  [ "$(wc -c < "$WORK/input.json")" -gt 1048576 ]
+  assert_too_large
+  [ ! -f "$WORK/gate.log" ]
+}
