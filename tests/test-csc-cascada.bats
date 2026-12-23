@@ -275,3 +275,12 @@ celda() { echo "$output" | pj "[c for c in d['celdas'] if c['tipo']=='$1'][0]$2"
   [ "$(celda auditoria "['a_usd']")" = "1.5" ]
   [ "$(celda auditoria "['b_usd']")" = "3.0" ]
 }
+
+@test "SE-557 AC-4: la spec dice el resultado de P2 y fija el prerregistro por huella" {
+  local spec=docs/propuestas/SE-557-coste-por-cadena-con-procedencia.md
+  grep -q "Resultado: inconcluyente" "$spec"
+  grep -q "ningún escalado pasó a un modelo más pesado" "$spec"
+  grep -q "sin cohorte comparadora" "$spec"
+  grep -q "solo por número de veredictos" "$spec"
+  grep -q "cf2e4a2340f357a72f19bac97fb37db55d5cec4efd8dc1c492ce443429491211" "$spec"
+}
