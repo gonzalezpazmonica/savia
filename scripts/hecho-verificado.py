@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 from collections import Counter
 
 ORCH_DEFAULT = "savia-orchestrator savia-orquestadora"  # misma lista que merge-sprint.sh
@@ -29,8 +30,23 @@ SCHEMA_RECIBO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
+# Imprimibles que no se ven: rellenos hangul, grapheme joiner, vocales jemer, braille en blanco y selectores.
+INVISIBLES_RE = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
+
+
+def identidad(x):
+    """Forma de comparar una identidad (nunca se guarda ni se muestra). "" = vacía o ilegible: no identifica."""
+    if not isinstance(x, str):
+        return ""
+    s = " ".join(unicodedata.normalize("NFKC", x).split())  # antes de filtrar: tabulador o salto son espacios
+    s = INVISIBLES_RE.sub("", "".join(c for c in s if c.isprintable()))  # fuera antes de recomponer
+    s = " ".join(unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", s).casefold()).split())
+    return s if "\ufffd" not in s and any(c.isalnum() for c in s) else ""
+
+
 def orch_ids(arg):
-    return set((arg or os.environ.get("HECHO_VERIFICADO_ORCH") or ORCH_DEFAULT).split())
+    raw = (arg or os.environ.get("HECHO_VERIFICADO_ORCH") or ORCH_DEFAULT).split()
+    return {identidad(o) for o in raw} - {""}
 
 
 def parse_done(path):
@@ -142,7 +158,8 @@ def linea(x):
 def aprobada(r, ejec, orch):
     """D3: la aprobó alguien que no es el ejecutor ni la orquestadora, sobre el mismo contenido."""
     ap, h, ah = r.get("aprobada_por"), r.get("contenido_hash"), r.get("aprobada_hash")
-    return isinstance(ap, str) and linea(ap) != "" and ap != ejec and ap not in orch and isinstance(h, str) and h != "" and ah == h
+    ap = identidad(ap)
+    return ap != "" and ap != identidad(ejec) and ap not in orch and isinstance(h, str) and h != "" and ah == h
 
 
 # Los textos de las escenas 1 a 5 (SE-530) están confirmados y no se reescriben. Los añadidos sin confirmar
@@ -222,22 +239,26 @@ def evaluar(estado, prr, job, ev, orch, repo=None, det=None):
         if not (isinstance(ejec, str) and ejec and isinstance(ver, str) and ver):
             anom.append("registro sin ejecutor o verificador: no cuenta")
             continue
-        # un nombre en blanco o invisible no puede verificar; una falla así sigue contando (fail-closed)
-        if res == "superada" and not (linea(ejec) and linea(ver)):
+        # solo para comparar; lo mostrado sigue siendo lo guardado
+        id_ejec, id_ver = identidad(ejec), identidad(ver)
+        # un nombre en blanco o ilegible no puede verificar; una falla así sigue contando (fail-closed)
+        if res == "superada" and not (id_ejec and id_ver):
             anom.append("registro con ejecutor o verificador en blanco: no cuenta")
             continue
-        indep = ver != ejec and (clase in MECANICAS or ver not in orch) and clase != "ci_propio"
+        propia = id_ver != "" and id_ver == id_ejec
+        indep = not propia and (clase in MECANICAS or id_ver not in orch) and clase != "ci_propio"
         # D3: si la comprobación la propuso alguien que no es el verificador, exige aprobación de la
         # persona. Sin `propuesta_por` en una clase no mecánica no se sabe quién la propuso: se trata
         # como propuesta del ejecutor (fail-closed). Las mecánicas las recoge el recolector.
         pp = r.get("propuesta_por", None if clase not in MECANICAS else ver)
         # solo si aprobarla la haría contar: nunca ci_propio ni verificada por el propio ejecutor
-        if pp == ejec and ver != ejec and clase != "ci_propio" and not aprobada(r, ejec, orch):
+        id_pp = identidad(pp)
+        if id_pp and id_pp == id_ejec and not propia and clase != "ci_propio" and not aprobada(r, ejec, orch):
             det.setdefault("propone", []).append((nombre, res == "fallida"))
-        if indep and pp != ver:
+        if indep and (pp is None or id_pp != id_ver):
             indep = aprobada(r, ejec, orch)
         if not indep:
-            if res == "fallida" and ver == ejec:
+            if res == "fallida" and propia:
                 propia_falla = det["propia_falla"] = True
             elif res == "fallida":
                 ajena_falla = ajena_falla or (clase, ver)
@@ -299,7 +320,7 @@ def cmd_receipt(a):
         return 2
     job = rec.get("job") if isinstance(rec.get("job"), str) and rec["job"].strip() else nombre
     ejecutor = rec.get("ejecutor")
-    sin_quien = not (isinstance(ejecutor, str) and linea(ejecutor))  # el esquema admite blancos: aquí no
+    sin_quien = not identidad(ejecutor)  # el esquema admite blancos e ilegibles: aquí no
     incompleto = SIN_QUIEN if sin_quien else "el justificante está incompleto o no es válido"
     if "version" not in rec:  # recibo anterior a S2 (AC-2.8, D7): legible, sin campos nuevos, estado conservador
         print("declarado: recibo anterior a S2, sin ejecutor ni verificaciones")

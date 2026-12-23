@@ -66,7 +66,9 @@ Se emiten igual, pero no figuran en las escenas de la spec.
 | Falla no independiente (se añade; si una independiente ya aprobó, no se dice «Falta una revisora distinta o tus pruebas») | Falla `<ref>` (`<clase>` de `<verificador>`), que no es independiente: no se verifica |
 | La propuesta está en rojo (se añade) | Esa comprobación está en rojo |
 
-Un `ejecutor` ausente, en blanco o sin caracteres imprimibles es `declarado` (salida 2; 0 en un recibo anterior a S2). Un verificador o aprobador así no verifica ni aprueba. El aviso de `verificado` hereda el límite de confianza de S2.
+Las identidades (ejecutor, verificador, proponente, aprobador y orquestadoras) se comparan normalizadas: NFKC, sin distinguir mayúsculas, sin caracteres invisibles y con los espacios de los extremos y repetidos reducidos. Lo guardado y lo mostrado no cambian. Vacía o ilegible (sin letras ni dígitos, o con `U+FFFD`) no identifica a nadie. No detecta letras parecidas de otro alfabeto.
+
+Un `ejecutor` ausente, vacío o ilegible es `declarado` (salida 2; 0 en un recibo anterior a S2). Un verificador o aprobador así no verifica ni aprueba. El aviso de `verificado` hereda el límite de confianza de S2.
 
 ## Uso
 
