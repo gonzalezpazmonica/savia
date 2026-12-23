@@ -52,7 +52,7 @@ SCL_DECIDER_MODEL=<modelo local> bash scripts/learning-recall.sh ablation \
   --decider tests/fixtures/se515-s1/p10-decider.py --out <filas fuera del repo>
 ```
 
-Límites (**I**): el decisor es un modelo local, no el agente del frontend; los 7 casos son de diseño, no la muestra (`prereg.json`, `sample_size`), así que cualquier resultado es descriptivo. Las cifras medidas en una instalación no se versionan. El brazo B0 son los tests oráculo de cada caso.
+Límites (**I**): el decisor es un modelo local, no el agente del frontend; los 7 casos son de diseño, no la muestra (`prereg.json`, `sample_size`), así que cualquier resultado es descriptivo. Las cifras medidas en una instalación no se versionan. El brazo B0 del prerregistro es el gate determinista de la ruta (`merge-sprint.sh` plan/run) y el arnés no ejecuta ni informa B0. Solo C1, C2 y X3 (ruta `scripts/merge-sprint.sh`) tienen test oráculo; en C3, X1, X2 y N1 la etiqueta es humana y apunta a un documento. La regla de decisión de `prereg.json` que depende de B0 no se puede evaluar con esta salida.
 
 ## 4. Tests
 
