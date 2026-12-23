@@ -32,7 +32,7 @@ jqr() { python3 -c "import json,sys; r=json.load(open('$R')); print($1)"; }
 @test "SE-400 F4 check: el preregistro cubre exactamente el grupo PreToolUse/Bash de F2" {
   run python3 scripts/ablation_units.py check
   [ "$status" -eq 0 ]
-  [[ "$output" == *"PREREG_OK f4-pretooluse-bash@"*"units=13"* ]]
+  [[ "$output" == *"PREREG_OK f4-pretooluse-bash@"*"units=14"* ]]
 }
 
 @test "SE-400 F4 run sobre el repo: control válido y cero invocaciones de modelo" {

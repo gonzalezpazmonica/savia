@@ -8,6 +8,8 @@
 set -uo pipefail
 
 MAX_CHARS="${TOOL_RESULT_MAX_CHARS:-5000}"
+# El valor entra en aritmética: un subíndice de array ejecutaría órdenes. Lo que no sea entero, 5000.
+[[ "$MAX_CHARS" =~ ^(0|[1-9][0-9]*)$ ]] || MAX_CHARS=5000
 
 # Read all stdin
 content=$(cat)

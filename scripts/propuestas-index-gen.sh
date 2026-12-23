@@ -71,6 +71,17 @@ done
 
 [[ ! -d "$PROPUESTAS_DIR" ]] && { echo "ERROR: $PROPUESTAS_DIR not found" >&2; exit 2; }
 
+# El directorio por defecto ha de ser el del repo: si docs/ o docs/propuestas son enlaces, no se lee ni se
+# escribe fuera. Los *_OVERRIDE son elección explícita de quien llama.
+if [[ -z "${PROPUESTAS_DIR_OVERRIDE:-}" ]]; then
+  if [[ "$(cd "$PROPUESTAS_DIR" && pwd -P)" != "$(cd "$PROJECT_ROOT" && pwd -P)/docs/propuestas" ]]; then
+    echo "ERROR: $PROPUESTAS_DIR resolves outside the repository; refusing" >&2
+    exit 2
+  fi
+fi
+# mv sobre un directorio (o un enlace a uno) metería el índice dentro de él.
+[[ -d "$INDEX_FILE" ]] && { echo "ERROR: $INDEX_FILE is a directory; refusing" >&2; exit 2; }
+
 # Extract a YAML frontmatter field from a file. Returns empty string if absent.
 get_field() {
   local file="$1" field="$2"
@@ -107,10 +118,24 @@ normalize_status() {
     IMPLEMENTED*|IMPLEMENTADO*|DONE*) printf 'IMPLEMENTED' ;;
     REJECTED*|RECHAZADO*) printf 'REJECTED' ;;
     DEPRECATED*) printf 'DEPRECATED' ;;
+    RETIRED*) printf 'RETIRED' ;;
     DISCARDED*|DESCARTADO*) printf 'DISCARDED' ;;
     SUPERSEDED*) printf 'SUPERSEDED' ;;
     *) printf 'UNLABELED' ;;
   esac
+}
+
+# Celda de tabla segura (en REPLY): sin tabuladores (separan columnas internas), sin `|` y sin `<` que abra
+# HTML o un comentario. `<4KB` no abre nada y se deja como está.
+clean_cell() {
+  local v="${1//$'\t'/ }" next
+  v="${v//$'\r'/}"
+  v="${v//|/-}"
+  while [[ "$v" =~ \<([A-Za-z!/?]) ]]; do
+    next="${BASH_REMATCH[1]}"
+    v="${v//"<$next"/"&lt;$next"}"
+  done
+  REPLY="$v"
 }
 
 # Generate the INDEX.md content to stdout
@@ -160,18 +185,36 @@ generate_index() {
     fi
     if [[ -z "$spec_id" ]]; then
       # Use filename as ID (truncated to 25 chars)
-      spec_id="$(basename "$file" .md | cut -c1-25)"
+      spec_id="$(basename "$file" .md)"
+      spec_id="$(printf '%s' "${spec_id//[[:cntrl:]]/ }" | cut -c1-25)"
+      spec_id="${spec_id//\\/\\\\}"
+      spec_id="${spec_id//\[/\\[}"
+      spec_id="${spec_id//\]/\\]}"
+      spec_id="${spec_id//\`/\\\`}"
+      spec_id="${spec_id//>/"&gt;"}"
+      # GFM enlaza solo `www.`, correos, `mailto:` y `xmpp:` (`://` no cabe en un nombre, no hay `/`).
+      # Un U+2060 invisible corta el patrón.
+      spec_id="$(printf '%s' "$spec_id" | sed -E \
+        -e $'s/(www)\\./\\1\u2060./Ig' -e $'s/(mailto|xmpp):/\\1\u2060:/Ig' -e $'s/@/\u2060@/g')"
     fi
 
     # Fallback: derive status
     status_norm="$(normalize_status "${status:-UNLABELED}")"
 
-    # Sanitize for table (strip pipe chars, escape backticks)
-    title="${title//|/-}"
-    priority="${priority//|/-}"
-    effort="${effort//|/-}"
+    # Sanitize every frontmatter value before it reaches the table
+    clean_cell "$spec_id"; spec_id="$REPLY"
+    clean_cell "$title"; title="$REPLY"
+    clean_cell "$priority"; priority="$REPLY"
+    clean_cell "$effort"; effort="$REPLY"
+    clean_cell "$era"; era="$REPLY"
 
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$status_norm" "$spec_id" "$title" "$priority" "$effort" "$era" "$basename_f" >> "$tmp"
+    # Un salto o un tabulador en el nombre partiría el registro: viajan codificados y python los recupera.
+    local fname="${basename_f//%/%25}"
+    fname="${fname//$'\t'/%09}"
+    fname="${fname//$'\n'/%0A}"
+    fname="${fname//$'\r'/%0D}"
+
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$status_norm" "$spec_id" "$title" "$priority" "$effort" "$era" "$fname" >> "$tmp"
     total_count=$((total_count + 1))
   done < <(find "$PROPUESTAS_DIR" -maxdepth 2 -type f -name "*.md" -print0 | sort -z)
 
@@ -184,7 +227,20 @@ generate_index() {
     printf '| ID | Title | Priority | Effort | Era | File |\n'
     printf '|---|---|---|---|---|---|\n'
     awk -F'\t' -v s="$st" '$1==s' "$tmp" | sort | python3 -c '
-import sys
+import os, re, sys
+
+# El nombre de fichero es dato ajeno. Uno normal (también con acentos) sale tal cual.
+def pct(c):
+    return "".join("%%%02X" % b for b in os.fsencode(c))
+
+def link_text(name):
+    name = "".join(c if c.isprintable() else pct(c) for c in name)
+    name = re.sub(r"([\\\[\]`|])", r"\\\1", name)
+    return name.replace("<", "&lt;").replace(">", "&gt;")
+
+def link_dest(name):
+    return "".join(pct(c) if c in " %|<>()[]\\`\"#?&" or not c.isprintable() else c for c in name)
+
 for line in sys.stdin:
     parts = line.rstrip("\n").split("\t")
     while len(parts) < 7:
@@ -195,7 +251,8 @@ for line in sys.stdin:
     eff = eff or "—"
     era = era or "—"
     if fname:
-        print(f"| {sid} | {title} | {prio} | {eff} | {era} | [{fname}](./{fname}) |")
+        fname = re.sub("%(25|09|0A|0D)", lambda m: chr(int(m[1], 16)), fname)
+        print(f"| {sid} | {title} | {prio} | {eff} | {era} | [{link_text(fname)}](./{link_dest(fname)}) |")
     else:
         print(f"| {sid} | {title} | {prio} | {eff} | {era} | — |")
 '
@@ -204,22 +261,29 @@ for line in sys.stdin:
 
   printf -- '---\n\n'
   printf '**Total specs**: %d\n' "$total_count"
-  printf '**Source**: `%s`\n' "${PROPUESTAS_DIR#$PROJECT_ROOT/}"
+  # En un tramo de código solo escapan el acento grave y el salto de línea.
+  local source_dir="${PROPUESTAS_DIR#"$PROJECT_ROOT"/}"
+  source_dir="${source_dir//\`/\'}"
+  printf '**Source**: `%s`\n' "${source_dir//[[:cntrl:]]/ }"
 
   rm -f "$tmp"
 }
 
 case "$MODE" in
   generate)
-    generate_index > "$INDEX_FILE.tmp"
+    # mktemp crea un fichero nuevo (O_EXCL): un INDEX.md.tmp enlazado de antemano no se sigue.
+    tmp_index="$(mktemp "$INDEX_FILE.XXXXXX")" || { echo "ERROR: cannot create temp file for $INDEX_FILE" >&2; exit 2; }
+    trap 'rm -f "$tmp_index"' EXIT
+    chmod "$(printf '%o' $((0666 & ~8#$(umask))))" "$tmp_index"
+    generate_index > "$tmp_index"
     # Idempotente: si solo cambiaría la marca de tiempo, no se reescribe (evita
     # diffs espurios en cada edición de spec vía post-spec-edit-reindex).
     if [[ -f "$INDEX_FILE" ]] && diff -q <(grep -v '^<!-- Last regenerated:' "$INDEX_FILE") \
-         <(grep -v '^<!-- Last regenerated:' "$INDEX_FILE.tmp") >/dev/null; then
-      rm -f "$INDEX_FILE.tmp"
+         <(grep -v '^<!-- Last regenerated:' "$tmp_index") >/dev/null; then
+      rm -f "$tmp_index"
       echo "Unchanged: $INDEX_FILE"
     else
-      mv "$INDEX_FILE.tmp" "$INDEX_FILE"
+      mv "$tmp_index" "$INDEX_FILE"
       echo "Wrote: $INDEX_FILE"
     fi
     ;;

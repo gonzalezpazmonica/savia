@@ -60,6 +60,7 @@ if [[ "$MAX_RANK" -eq 99 ]]; then
   exit 2
 fi
 CFG_RANK=$(level_rank "${CONFIGURED_LEVEL:-N2}")
+[[ "$CFG_RANK" =~ ^[0-9]+$ ]] || CFG_RANK=99
 if [[ "$CFG_RANK" -eq 99 ]]; then
   echo "ERROR: max_confidentiality configurado no válido: ${CONFIGURED_LEVEL}" >&2
   exit 1
@@ -75,6 +76,10 @@ FILTERED=0
 # devolviese una lista vacía con rc=0 y se emitiría manifiesto y "Export Complete".
 root_rc=0
 python3 -I "$ROOT/scripts/vaults-export-copy.py" --check-root "$VAULT_PATH" 2>/dev/null || root_rc=$?
+if [[ "$root_rc" -eq 6 ]]; then
+  echo "ERROR: falta PyYAML en python3 (python3 -I no ve los paquetes de --user); export abortado" >&2
+  exit 1
+fi
 if [[ "$root_rc" -ne 0 ]]; then
   echo "ERROR: la raíz de la cúpula o un ancestro es un enlace simbólico o ilegible (rc=$root_rc); export abortado" >&2
   exit 1

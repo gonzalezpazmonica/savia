@@ -22,7 +22,10 @@ if [[ -z "$SOURCE" || -z "$QUESTION" ]]; then
 fi
 
 # Step 1: Generate statistical profile
-PROFILE=$("$SCRIPT_DIR/tabular-summarize.sh" "$SOURCE" 2>/dev/null || echo '{"error":"profile failed"}')
+# A failing summarizer already prints its own JSON error: keep just that one.
+if ! PROFILE=$("$SCRIPT_DIR/tabular-summarize.sh" "$SOURCE" 2>/dev/null); then
+  [[ -n "$PROFILE" ]] || PROFILE='{"error":"profile failed"}'
+fi
 
 # Step 2: Combine question + profile for the LLM
 # The LLM should receive this as context, not use it to compute

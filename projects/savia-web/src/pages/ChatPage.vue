@@ -56,7 +56,7 @@ async function send() {
     // Guard: drop events if user switched to a different session
     if (store.sessionId !== originSession) return
     if (ev.type === 'text') { store.clearToolActivity(); store.updateLastAssistant(ev.text); scrollBottom() }
-    else if (ev.type === 'tool_use') { store.addToolActivity(ev.toolName ?? 'unknown'); scrollBottom() }
+    else if (ev.type === 'tool_use') { store.addToolActivity(ev.tool ?? 'unknown'); scrollBottom() }
     else if (ev.type === 'permission_request') {
       store.pendingPermission = { requestId: ev.requestId ?? '', toolName: ev.toolName ?? '', toolInput: ev.toolInput ?? {}, description: ev.description ?? '' }
     }

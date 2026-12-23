@@ -1,7 +1,8 @@
 ---
 id: SE-224
 title: Headroom effort routing + verbosity ladder para reducir output tokens
-status: IMPLEMENTED
+status: RETIRED
+retired_at: "2026-12-04"
 priority: P2
 effort: S (3h)
 origin: Research 2026-06-24 — github.com/chopratejas/headroom
@@ -11,12 +12,24 @@ proposed_at: "2026-06-24"
 applied_at: "2026-06-25"
 era: 235
 slice_1_status: IMPLEMENTED
-slice_2_status: IMPLEMENTED
+slice_2_status: RETIRED
 slice_3_status: DEFERRED
-note: Slice 1 + Slice 2 implemented 2026-06-25. Slice 3 (ContentRouter) deferred.
+note: Slice 1 + Slice 2 implemented 2026-06-25. Slice 2 (effort router) retirada 2026-12-04 por no tener efecto; Slice 1 se conserva. Slice 3 (ContentRouter) deferred.
 ---
 
 # SE-224 — Headroom: effort routing + verbosity ladder
+
+## RETIRED (2026-12-04)
+
+Decisión de la operadora: retirar el hook `output-effort-router.sh`. Nunca tuvo efecto.
+
+Evidencia:
+- Es un hook PreToolUse que sale siempre con 0 y solo escribe `[EFFORT: low ...]` en stderr. Claude Code no pasa ese stderr al modelo y un hook no puede cambiar el esfuerzo de la llamada.
+- Clasifica leyendo `.previous_tool_result.output`, campo que no existe en el payload de PreToolUse. Salida: `output_len` siempre 0, así que todo cae en MECHANICAL.
+- `output/verbosity-telemetry.jsonl` (medido el 2026-12-04 a las 07:50 UTC en el repo principal, con unas 156 460 líneas; el fichero seguía creciendo con el hook registrado): 156 415 de 156 417 registros MECHANICAL tienen `output_len` 0; solo hay 3 ERROR y 1 NEW_ASK. El fichero ya no parsea entero (línea 66 707 corrupta).
+- El hook era además asíncrono, con lo que ni siquiera podía condicionar la llamada.
+
+Conclusión: el ahorro de ~29 % de output tokens que justificaba la spec nunca se materializó. Si se quiere esfuerzo menor, se fija al lanzar cada agente o cadena, no con un hook. La Slice 1 (`output-verbosity-sentinel.sh`, solo observabilidad), registrado en `.claude/settings.json` como PostToolUse, se conserva; su telemetría no tiene hoy ningún consumidor en scripts, y queda como candidata a retirada aparte si nadie la lee. La Slice 2 queda retirada: el registro del router en `.claude/settings.json`, `.github/hooks/savia.json` y `hooks/routing-pretooluse.tsv`, y el script, se quitaron en la retirada. La Slice 3 sigue diferida.
 
 ## Problema
 
@@ -47,7 +60,7 @@ cualquier message.role == "user" con texto → NEW_ASK → effort intacto
 tool_result con is_error == true → ERROR → effort intacto
 ```
 
-Implementación: hook `output-effort-router.sh` que inspecciona el último bloque del contexto y ajusta parámetros de la llamada.
+Implementación: retirada. El diseño preveía un hook `output-effort-router.sh` que ajustara los parámetros de la llamada, algo que un hook no puede hacer.
 
 ### Verbosity ladder en cola system prompt
 
@@ -79,13 +92,15 @@ Implementado como función en el hook de compactación existente.
 - Hook `output-verbosity-sentinel.sh` (PostToolUse) creado en `.opencode/hooks/`
 - Clasifica turns como MECHANICAL / ERROR / NEW_ASK
 - Emite `<!-- VERBOSITY_LEVEL:L2 -->` como `hookSpecificOutput` en stderr (solo MECHANICAL)
-- BATS: `tests/test-se224-verbosity-sentinel.bats` (22 tests, todos pasados)
+- BATS: `tests/test-se224-verbosity-sentinel.bats` (cubre solo la Slice 1)
 - Criterio: prefix cache no se invalida (instrucción en cola, no cabeza)
 - Registrado en `.claude/settings.json` como PostToolUse matcher `.*`, async, timeout 3s
 
-### Slice 2 — Effort router hook (S, 2h) — IMPLEMENTED 2026-06-25
+### Slice 2 — Effort router hook (S, 2h) — RETIRED 2026-12-04
 
-- Hook `output-effort-router.sh` (PreToolUse) creado en `.opencode/hooks/`
+Se entregó el 2026-06-25 y se retiró por no tener efecto. Lo que sigue es registro histórico; ni el hook ni sus tests existen ya.
+
+- Hook `output-effort-router.sh` (PreToolUse, retirado) creado en `.opencode/hooks/`
 - Clasificación: inspecciona TOOL_OUTPUT + TOOL_RESULT_IS_ERROR del turno previo
 - Allowlist Edit/Write/Task → siempre NEW_ASK (protección calidad)
 - Integrado en `.claude/settings.json` como PreToolUse matcher `.*`, async, timeout 3s
@@ -113,7 +128,7 @@ Implementado como función en el hook de compactación existente.
 | Componente | Claude Code | OpenCode v1.14 |
 |---|---|---|
 | Verbosity sentinel | Hook PostToolUse appends sentinel | Plugin TS `onAfterToolCall` appends |
-| Effort router | Hook PreToolUse ajusta params | Plugin TS `onBeforeModelCall` |
+| Effort router | Retirado (2026-12-04) | No se porta |
 
 ### Portability classification
 

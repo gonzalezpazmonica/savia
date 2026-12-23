@@ -30,9 +30,13 @@ else
 fi
 
 if detect_tabular "$INPUT_DATA"; then
-  echo "$INPUT_DATA" | python3 "$PROFILER" 2>/dev/null || {
-    echo '{"error":"profiling failed","fallback":"raw"}'
-  }
+  # Fail closed: a single error object and rc 1, never a hint to use raw data.
+  if PROFILE=$(echo "$INPUT_DATA" | python3 "$PROFILER" 2>/dev/null); then
+    echo "$PROFILE"
+  else
+    echo '{"error":"profiling failed"}'
+    exit 1
+  fi
 else
   echo '{"detected":false,"reason":"no tabular data found"}'
 fi

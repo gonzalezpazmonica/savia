@@ -59,6 +59,47 @@ EOF
 die() { echo "ERROR: $*" >&2; exit 1; }
 info() { echo "$*"; }
 
+# Guard único de escritura (rediseño r3 aud4). Idéntico en loop-run-log.sh,
+# loop-state-init.sh y loop-state-prune.sh (un test lo verifica). Rechaza, con exit 1,
+# un symlink en la base (con o sin barra final), en cada ancestro de la base dentro
+# de la raíz del proyecto (p. ej. output/) o, si la base es externa, hasta «/»,
+# en el directorio de la skill y en el
+# fichero destino. Todo punto que cree, escriba o trunque estado pasa por aquí.
+loop_guard_write() {
+  local base="$1" skill="$2" fname="$3" root="$4" p
+  while [[ "$base" == */ && "$base" != "/" ]]; do base="${base%/}"; done
+  for p in "$base" "$base/$skill" "$base/$skill/$fname"; do
+    if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+  done
+  [[ "$base" == /* ]] || base="$PWD/$base"
+  p="$base"
+  if [[ "$base" == "$root"/* ]]; then
+    # Base dentro del proyecto: ancestros hasta la raíz (la raíz puede colgar de un symlink legítimo).
+    while [[ "$p" == "$root"/* ]]; do
+      p="$(dirname "$p")"
+      if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+    done
+  else
+    # Base personalizada fuera del proyecto: todos los ancestros hasta «/».
+    while [[ "$p" != "/" && "$p" != "." ]]; do
+      p="$(dirname "$p")"
+      if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+    done
+  fi
+}
+
+# Cerrojo exclusivo por skill durante todo el ciclo leer → calcular → escribir.
+# Se bloquea el descriptor del propio directorio (sin fichero de cerrojo).
+lock_skill() {
+  exec 9< "$1" || die "cannot open $1 for locking"
+  if command -v flock >/dev/null 2>&1; then
+    flock -w 30 9 || die "budget lock timeout for $1"
+  else
+    python3 -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX)' 2>/dev/null \
+      || die "no locking available (needs flock or python3 fcntl)"
+  fi
+}
+
 # Parse a scalar YAML value from a loop-budget.md file
 # parse_field <file> <field_name>
 parse_field() {
@@ -138,9 +179,14 @@ fi
 [[ "$SKILL" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$SKILL" != *..* ]] || die "invalid --skill name (allowed: letters, digits, . _ -; no '..' or '/')"
 BUDGET_FILE="$LOOP_BUDGET_DIR/$SKILL/loop-budget.md"
 
+# Ni lectura ni escritura a través de symlinks (base, ancestros, skill, ficheros).
+loop_guard_write "$LOOP_BUDGET_DIR" "$SKILL" loop-budget.md "$PROJECT_ROOT"
+loop_guard_write "$LOOP_BUDGET_DIR" "$SKILL" .loop-ci-red-streak "$PROJECT_ROOT"
+
 if [[ ! -f "$BUDGET_FILE" ]]; then
   die "Budget file not found: $BUDGET_FILE"
 fi
+lock_skill "$LOOP_BUDGET_DIR/$SKILL"
 
 DAILY_TOKEN_CAP="$(parse_field "$BUDGET_FILE" "daily_token_cap")"
 TOKENS_USED_TODAY="$(parse_field "$BUDGET_FILE" "tokens_used_today")"

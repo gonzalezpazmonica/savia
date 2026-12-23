@@ -38,7 +38,8 @@ line_of() { grep -nxF -- "$1" "$FILE" | cut -d: -f1; }
 n_start=$(count_of "$START_RE") || { echo "ERROR: no se pudo leer $FILE" >&2; exit 2; }
 n_end=$(count_of "$END_RE") || { echo "ERROR: no se pudo leer $FILE" >&2; exit 2; }
 l_start=$(line_of "$START_RE" | head -1); l_end=$(line_of "$END_RE" | head -1)
-if [[ "$n_start" != 1 || "$n_end" != 1 || -z "$l_start" || -z "$l_end" || "$l_start" -ge "$l_end" ]]; then
+if [[ "$n_start" != 1 || "$n_end" != 1 ]] || ! [[ "$l_start" =~ ^[0-9]+$ ]] || ! [[ "$l_end" =~ ^[0-9]+$ ]] \
+  || [[ "$l_start" -ge "$l_end" ]]; then
   echo "ERROR: $FILE necesita exactamente un $START_RE y un $END_RE, cada uno en su línea y START antes de END" >&2
   exit 2
 fi

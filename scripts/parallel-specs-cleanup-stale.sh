@@ -81,9 +81,18 @@ threshold_minutes=$((THRESHOLD_HOURS * 60))
 
 # Returns 0 if the worktree is safe to remove. Sets REASON for logging.
 REASON=""
+GIT_FAILED=0
+
+# A query git could not answer says nothing about the work in the tree.
+git_failed() {
+  REASON="$1 failed; cannot verify there is no pending work"
+  GIT_FAILED=1
+}
+
 is_safe_to_remove() {
   local wt="$1"
   REASON=""
+  GIT_FAILED=0
 
   # Path traversal guard: must be inside WORKTREES_DIR. Symlinks are refused
   # and the canonical path is checked against the canonical root, so a link
@@ -107,9 +116,11 @@ is_safe_to_remove() {
   # Active worker pidfile
   # (kept in the worktree's git dir, written by the orchestrator)
   local gitdir pidfile
-  gitdir=$(git -C "${wt}" rev-parse --absolute-git-dir 2>/dev/null || true)
-  pidfile="${gitdir:+${gitdir}/parallel-spec-running.pid}"
-  if [[ -n "$pidfile" && -f "$pidfile" ]]; then
+  if ! gitdir=$(git -C "${wt}" rev-parse --absolute-git-dir 2>/dev/null); then
+    git_failed "git rev-parse --absolute-git-dir"; return 1
+  fi
+  pidfile="${gitdir}/parallel-spec-running.pid"
+  if [[ -f "$pidfile" ]]; then
     local pid; pid=$(cat "$pidfile" 2>/dev/null || echo "")
     if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
       REASON="active worker pid=${pid}"; return 1
@@ -134,14 +145,18 @@ is_safe_to_remove() {
 
   # Uncommitted changes
   local dirty
-  dirty=$(git -C "${wt}" status --porcelain 2>/dev/null || true)
+  if ! dirty=$(git -C "${wt}" status --porcelain 2>/dev/null); then
+    git_failed "git status"; return 1
+  fi
   if [[ -n "$dirty" ]]; then
     REASON="uncommitted changes"; return 1
   fi
 
   # Commits ahead of main (work that would be lost)
   local ahead
-  ahead=$(git -C "${wt}" log "${MAIN_BRANCH}..HEAD" --oneline 2>/dev/null | head -1 || true)
+  if ! ahead=$(git -C "${wt}" log -n 1 --oneline "${MAIN_BRANCH}..HEAD" 2>/dev/null); then
+    git_failed "git log ${MAIN_BRANCH}..HEAD"; return 1
+  fi
   if [[ -n "$ahead" ]]; then
     # Worktree has unmerged commits — only OK if they exist on a remote branch
     local upstream
@@ -150,7 +165,9 @@ is_safe_to_remove() {
       REASON="commits ahead of ${MAIN_BRANCH} with no upstream"; return 1
     fi
     local unpushed
-    unpushed=$(git -C "${wt}" log "${upstream}..HEAD" --oneline 2>/dev/null | head -1 || true)
+    if ! unpushed=$(git -C "${wt}" log -n 1 --oneline "${upstream}..HEAD" 2>/dev/null); then
+      git_failed "git log ${upstream}..HEAD"; return 1
+    fi
     if [[ -n "$unpushed" ]]; then
       REASON="commits not pushed to ${upstream}"; return 1
     fi
@@ -220,7 +237,12 @@ for wt in "${WORKTREES_DIR}"/*/; do
       echo "  stale: $wt"
     fi
   else
-    [[ "$MODE" == "list" ]] && echo "  keep: $wt — ${REASON}"
+    if [[ "$MODE" == "list" ]]; then
+      echo "  keep: $wt — ${REASON}"
+    elif [[ "$GIT_FAILED" -eq 1 ]]; then
+      echo "  SKIP (${REASON}): $wt"
+      skipped_count=$((skipped_count + 1))
+    fi
   fi
 done
 
