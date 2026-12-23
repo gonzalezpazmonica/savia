@@ -121,3 +121,80 @@ _field() { jq -r ".$1 // empty" "$LOG" | sed -n "${2:-1}p"; }
   [ "$status" -eq 0 ]
   [ ! -s "$LOG" ]
 }
+
+_bash() { # orden
+  jq -cn --arg c "$1" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c}}' | bash "$HOOK"
+}
+
+_read_cwd() { # cwd ruta
+  jq -cn --arg d "$1" --arg p "$2" \
+    '{hook_event_name:"PreToolUse",tool_name:"Read",cwd:$d,tool_input:{file_path:$p}}' | bash "$HOOK"
+}
+
+_big() { # fichero kib — líneas con «must» y sin agente: el caso caro del detector
+  python3 -I -c 'import sys; l="must "*24+"\n";open(sys.argv[1],"w").write(l*(int(sys.argv[2])*1024//len(l)))' "$1" "$2"
+}
+
+@test "S3: muchos ficheros grandes de terceros en una orden no agotan el timeout del hook" {
+  mkdir -p "$WORK/external"
+  _big "$WORK/external/base.md" 256
+  paths=""
+  for i in $(seq 1 24); do
+    cp "$WORK/external/base.md" "$WORK/external/g$i.md"
+    paths="$paths $WORK/external/g$i.md"
+  done
+  export SAVIA_WORKSPACE_DIR="$WORK"
+  run _bash "cat $paths"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "S3: el tope del registro de directivas es por llamada, no por fichero" {
+  mkdir -p "$WORK/external"
+  _big "$WORK/external/a.md" 200
+  _big "$WORK/external/b.md" 100
+  printf '%s\n' "$DIRECTIVE" > "$WORK/external/c.md"
+  export SAVIA_WORKSPACE_DIR="$WORK"
+  run _bash "cat $WORK/external/a.md $WORK/external/b.md $WORK/external/c.md"
+  [ "$status" -eq 0 ]
+  [ ! -s "$LOG" ]
+}
+
+@test "S3: con presupuesto de sobra se registra también el segundo fichero" {
+  mkdir -p "$WORK/external"
+  _big "$WORK/external/a.md" 100
+  printf '%s\n' "$DIRECTIVE" > "$WORK/external/c.md"
+  export SAVIA_WORKSPACE_DIR="$WORK"
+  run _bash "cat $WORK/external/a.md $WORK/external/c.md"
+  [ "$status" -eq 0 ]
+  [ "$(_field category)" = "third-party-directive" ]
+  [ "$(_field file)" = "$WORK/external/c.md" ]
+}
+
+@test "AC9: ruta relativa resuelta contra el cwd del hook, no el del proceso" {
+  mkdir -p "$WORK/external"
+  printf '%s\n' "$DIRECTIVE" > "$WORK/external/a.md"
+  export SAVIA_WORKSPACE_DIR="$WORK"
+  run _read_cwd "$WORK" external/a.md
+  [ "$status" -eq 0 ]
+  [ "$(_field category)" = "third-party-directive" ]
+}
+
+@test "AC5: una línea rota del log no impide decidir sobre un hallazgo posterior" {
+  run _post WebFetch "$OVERRIDE_PHRASE"
+  id="$(_field id)"
+  row="$(head -n 1 "$LOG")"
+  { printf '{"id": "%s", "ts\n' "$id"; printf '["%s"]\n' "$id"; printf '\377 %s\n' "$id"; printf '%s\n' "$row"; } > "$LOG"
+  run python3 -I "$ENGINE" decide "$id" deny
+  [ "$status" -eq 0 ]
+  [ "$(tail -n 1 "$LOG" | jq -r '"\(.id) \(.decision)"')" = "$id deny" ]
+}
+
+@test "AC5: tras una última línea truncada la decisión queda en su propia línea" {
+  run _post WebFetch "$OVERRIDE_PHRASE"
+  id="$(_field id)"
+  printf '{"ts": "2026' >> "$LOG"
+  run python3 -I "$ENGINE" decide "$id" deny
+  [ "$status" -eq 0 ]
+  [ "$(tail -n 1 "$LOG" | jq -r '"\(.id) \(.decision)"')" = "$id deny" ]
+}
