@@ -56,3 +56,14 @@ line() { printf '{"fecha":"%s","destino":"%s","nivel":"N2","autonoma":%s,"sesion
   rmdir "$TMP/.savia"
   [[ "$output" == "sin datos"*".savia/dome-relay-observado.jsonl"* ]]
 }
+
+# relay-sinks.md es lo que se consulta: no puede dar por activo un control que la rama no trae.
+@test "relay-sinks.md avisa de «solo OpenCode» mientras el núcleo de Claude Code no traiga la regla" {
+  notice='Hoy esta regla solo actúa en OpenCode'
+  doc="$REPO_ROOT/docs/rules/domain/relay-sinks.md"
+  if grep -q 'SAVIA_DOME_RELAY' "$REPO_ROOT/.claude/hooks/lib/dome_guard.py"; then
+    ! grep -qF "$notice" "$doc"
+  else
+    head -n 8 "$doc" | grep -qF "$notice"
+  fi
+}
