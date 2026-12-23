@@ -5,7 +5,7 @@ section: Security
 
 - **`scripts/confidentiality-sign.sh`**: descarta las variables `GIT_*` heredadas antes de leer con git, así `verify` y `verify-main` se refieren siempre a su propio repositorio. Test en `tests/test-git-env-autoridad.bats`.
 
-Revisión de la misma clase en el resto de guiones y hooks con autoridad. Las piezas del núcleo y los hooks no van en esta rama: quedan pendientes de la operadora, con parche preparado o, donde se indica, todavía sin él.
+Revisión de la misma clase en el resto de guiones y hooks con autoridad. Las piezas del núcleo y los hooks no van en esta rama: quedan pendientes de la operadora, con parche preparado o, donde se indica, todavía sin él. Las filas «pendiente, sin parche» se reproducen en `tests/test-git-env-autoridad.bats` (casos `pendiente:`), que fijan el comportamiento actual y fallan cuando el hook se corrija.
 
 | Pieza | Qué lee con git | Resultado | Estado |
 |---|---|---|---|
