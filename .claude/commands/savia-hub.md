@@ -26,7 +26,7 @@ Each subcommand runs a deterministic script; exit codes and edge cases are in th
 `bash scripts/savia-hub-sync.sh push` previews the file list without pushing; after the PM confirms, `push --yes`. Exit 3 without remote, 4 in flight mode, 5 unreachable, 7 if the remote is ahead (pull first).
 
 ### `/savia-hub pull`
-`bash scripts/savia-hub-sync.sh pull`. Rebase onto the remote; on conflict lists files, aborts the rebase (local data intact) and exits 8 — the PM resolves by hand. Updates `last_sync`.
+`bash scripts/savia-hub-sync.sh pull`. Rebase onto the remote; on conflict lists files, aborts the rebase (local data intact) and exits 8 — the PM resolves by hand. If the abort itself fails, it says the rebase may be half done (`a medias`): check `git status` in the hub first. Updates `last_sync` only on success.
 
 ### `/savia-hub flight-mode on|off`
 `bash scripts/savia-hub-sync.sh flight on|off`. ON blocks push and pull (exit 4). OFF only clears the flag; run pull and push afterwards.
@@ -68,7 +68,7 @@ savia-hub/
 2. Check flight mode → block if ON (exit 4) unless --force
 3. Fetch remote → error if unreachable (exit 5), never report "synced"
 4. Show pending files (push preview) → confirm with PM → push --yes
-5. Handle conflicts: list files, abort rebase, PM resolves by hand
+5. Handle conflicts: list files, abort rebase (if the abort fails, say it is `a medias`), PM resolves by hand
 6. Update last_sync in .savia-hub-config.md
 ```
 
