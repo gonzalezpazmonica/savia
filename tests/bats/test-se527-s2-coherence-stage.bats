@@ -61,7 +61,7 @@ check_modes() {
 
 @test "AC-S0 límite: una palabra común entre comas en prosa no es referencia" {
   mkdir -p "$TMP/root/.opencode/agents" "$TMP/root/docs"
-  printf 'Un proceso lento, reconciler, y poco más.\n' > "$TMP/root/docs/prosa.md"
+  printf 'Un proceso paso-a-paso, reconciler, y poco más.\n' > "$TMP/root/docs/prosa.md"
   run python3 "$CHECKER" --root "$TMP/root" reconciler
   echo "$output"
   [ "$status" -eq 0 ]
@@ -176,6 +176,13 @@ PY
     [ "$status" -eq 1 ]
   done
   grep -qF 'coherence-stage-judge' "$tree"
+}
+
+@test "informe: no deja pendiente el árbol de decisión una vez aplicado su parche" {
+  report="$REPO_ROOT/docs/evidence/SE-527-S2-validacion.md"
+  run grep -nE '^## Pendiente|se entrega como parche' "$report"
+  echo "$output"
+  [ "$status" -eq 1 ]
 }
 
 @test "arnés: run usa TMPDIR y no crea rutas propias bajo HOME" {
