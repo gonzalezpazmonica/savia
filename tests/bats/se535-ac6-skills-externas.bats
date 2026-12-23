@@ -78,6 +78,58 @@ PYEOF
   [ "$status" -eq 0 ]
 }
 
+@test "AC-6 sembrado: el instalador retirado (líneas 6, 8, 30 y 50) se detecta" {
+  f="$BATS_TEST_TMPDIR/ua.sh"
+  cat > "$f" <<'EOF'
+UA_REPO="https://github.com/Lum1104/Understand-Anything"
+SKILLS_DIR="$HOME/.agents/skills"
+  git clone --depth 1 "$UA_REPO" "$UA_DIR"
+  ln -sfn "$skill_dir" "$SKILLS_DIR/$skill_name" 2>/dev/null && \
+EOF
+  run detect "$f"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ua.sh:3: SKILL_CLONE_UNPINNED"* ]]
+  [[ "$output" == *"ua.sh:4: SKILL_SYMLINK"* ]]
+}
+
+@test "AC-6 sembrado: enlace al directorio de skills guardado en una variable" {
+  f="$BATS_TEST_TMPDIR/v.sh"
+  printf 'DEST="${DEST:-$HOME/.agents/skills}"\nln -sfn "$d" "$DEST/$n"\n' > "$f"
+  run detect "$f"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"v.sh:2: SKILL_SYMLINK"* ]]
+}
+
+@test "AC-6 sembrado: enlace a una variable de skills definida fuera del fichero" {
+  f="$BATS_TEST_TMPDIR/w.sh"
+  printf 'ln -sfn "$d" "$SKILLS_DIR/$n"\n' > "$f"
+  run detect "$f"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"w.sh:1: SKILL_SYMLINK"* ]]
+}
+
+@test "AC-6 sembrado: clone de una URL de skills guardada en una variable" {
+  f="$BATS_TEST_TMPDIR/u.sh"
+  printf 'export REPO=https://example.invalid/acme/agent-skills\ngit clone "$REPO" x\n' > "$f"
+  run detect "$f"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"u.sh:2: SKILL_CLONE_UNPINNED"* ]]
+}
+
+@test "AC-6 limpio: commit de 40 hex guardado en una variable cuenta como fijado" {
+  f="$BATS_TEST_TMPDIR/p.sh"
+  printf 'REV=0123456789abcdef0123456789abcdef01234567\ngit clone https://example.invalid/skills.git x\ngit -C x checkout "$REV"\n' > "$f"
+  run detect "$f"
+  [ "$status" -eq 0 ]
+}
+
+@test "AC-6 limpio: clone ajeno sin enlaces a skills no se reporta" {
+  f="$BATS_TEST_TMPDIR/q.sh"
+  printf 'REPO=https://example.invalid/acme/tool\ngit clone "$REPO" x\nln -s "$x" "$HOME/bin/tool"\n' > "$f"
+  run detect "$f"
+  [ "$status" -eq 0 ]
+}
+
 @test "AC-6 repositorio: ningún guion versionado enlaza o clona skills sin fijar" {
   cd "$REPO_ROOT"
   mapfile -t files < <(git ls-files '*.sh' '*.bash')
