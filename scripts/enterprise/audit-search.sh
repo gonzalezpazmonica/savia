@@ -37,7 +37,7 @@ Usage:
   audit-search.sh --tenant <uuid> --table <name> [options]
 
 Options:
-  --tenant <uuid>   Filter by tenant_id
+  --tenant <uuid>   Tenant to read (required; RLS isolates per tenant)
   --table  <name>   Filter by table_name
   --agent  <id>     Filter by agent_id
   --since  <val>    Time window: 7d, 30d, 90d, or YYYY-MM-DD (default: 7d)
@@ -99,6 +99,29 @@ parse_since() {
     echo "'${since}'::timestamptz"
   fi
 }
+
+# Validación estricta: solo Nd/Nh/Nm, YYYY-MM-DD o YYYY-MM-DDTHH:MM:SS[Z]; límite entero 1..10000.
+if ! [[ "$SINCE" =~ ^[0-9]{1,6}[dhm]$ \
+     || "$SINCE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ \
+     || "$SINCE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}[T\ ][0-9]{2}:[0-9]{2}(:[0-9]{2})?Z?$ ]]; then
+  echo "ERROR: invalid --since: use Nd|Nh|Nm, YYYY-MM-DD or ISO-8601 timestamp." >&2
+  exit 2
+fi
+if ! [[ "$LIMIT" =~ ^[0-9]{1,5}$ ]] || (( 10#$LIMIT < 1 || 10#$LIMIT > 10000 )); then
+  echo "ERROR: invalid --limit: integer 1..10000 required." >&2
+  exit 2
+fi
+LIMIT=$((10#$LIMIT))
+# La RLS de audit_log es fail-closed por tenant: sin --tenant uuid no hay filas.
+UUID_RE='^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+if [[ -z "$TENANT" ]]; then
+  echo "ERROR: --tenant <uuid> is required (audit_log is row-level isolated per tenant)." >&2
+  exit 2
+fi
+if ! [[ "$TENANT" =~ $UUID_RE ]]; then
+  echo "ERROR: invalid --tenant: UUID required." >&2
+  exit 2
+fi
 
 SINCE_SQL="$(parse_since "$SINCE")"
 
@@ -163,4 +186,13 @@ if ! command -v psql >/dev/null 2>&1; then
   exit 1
 fi
 
-psql "${SAVIA_ENTERPRISE_DSN}" -P pager=off -P border=2 -c "$SQL"
+# USAGE (no MEMBER): en PG16 quien crea el rol tiene membresía sin herencia y no lee. Un rol que no sea lector vería (0 rows) por la RLS fail-closed: falla explícito.
+IS_READER="$(psql "${SAVIA_ENTERPRISE_DSN}" -qAt -c "SELECT pg_has_role(current_user,'savia_audit_reader','USAGE')" 2>/dev/null || true)"
+if [[ "$IS_READER" == "f" ]]; then
+  echo "ERROR: the connected role is not a member of savia_audit_reader; audit_log would appear empty (RLS). Connect as a reader role." >&2
+  exit 3
+fi
+
+# Fija savia.tenant_id en la sesión (lo que lee la política RLS del lector).
+PGOPTIONS="${PGOPTIONS:+${PGOPTIONS} }-c savia.tenant_id=${TENANT}" \
+  psql "${SAVIA_ENTERPRISE_DSN}" -P pager=off -P border=2 -c "$SQL"

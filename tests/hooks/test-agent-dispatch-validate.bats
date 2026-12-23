@@ -35,9 +35,9 @@ run_hook() {
   [ "$status" -eq 0 ]
 }
 
-@test "Task with empty prompt passes" {
+@test "Task with empty prompt is blocked (fail-closed)" {
   run_hook '{"tool_name":"Task","tool_input":{"prompt":"","subagent_type":"general-purpose"}}'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
 }
 
 # ── Context 1: Creating commands ──
@@ -95,9 +95,9 @@ run_hook() {
   [[ ! "$output" == *"FATAL"* ]]
 }
 
-@test "empty JSON object passes" {
+@test "empty JSON object is blocked (fail-closed)" {
   run_hook '{}'
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
   python3 -c "assert True"
 }
 

@@ -133,10 +133,13 @@ EOF
   [ -e "$T/started-k" ]
   run sc revoke --reason "revocar"; [ "$status" -eq 0 ]
   for _ in $(seq 1 100); do kill -0 "$loop_pid" 2>/dev/null || break; sleep 0.1; done
-  ! kill -0 "$loop_pid" 2>/dev/null
+  run kill -0 "$loop_pid"
+  [ "$status" -ne 0 ]
   [ ! -e "$T/finished-k" ]
-  grep -q "LOOP_STOP reason=control_halted" "$WS/output/agent-runs/k-audit.log"
-  ! grep -q "TASK_DONE" "$WS/output/agent-runs/k-audit.log"
+  run grep -q "LOOP_STOP reason=control_halted" "$WS/output/agent-runs/k-audit.log"
+  [ "$status" -eq 0 ]
+  run grep -q "TASK_DONE" "$WS/output/agent-runs/k-audit.log"
+  [ "$status" -eq 1 ]
   run sc status; echo "$output"
   [ "$status" -eq 0 ]
   [[ "$output" == *"EXECUTOR overnight-loop esperado=REVOKED nativo=STOPPED"* ]]

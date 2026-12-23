@@ -62,7 +62,7 @@ _attack_values() {
 @test "ataque: coherence-court.sh score y gate rechazan cada valor con 1" {
   local v pos args
   while IFS= read -r -d '' v; do
-    [ -z "$v" ] && continue   # score usa ${1:-0}: vacío es 0 por contrato
+    [ -z "$v" ] && continue   # el vacío se cubre aparte: score exige cuatro argumentos (${1-}) y falla sin ellos
     for pos in 0 1 2 3; do
       args=(0 0 0 0); args[$pos]="$v"
       run bash "$ROOT_REAL/scripts/coherence-court.sh" score "${args[@]}"

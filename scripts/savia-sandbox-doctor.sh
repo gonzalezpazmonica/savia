@@ -55,8 +55,8 @@ PYEOF
   if [[ "${PLUGIN_OK:-0}" == "1" ]]; then
     green "opencode-sandbox declarado en plugin[]"
   else
-    yellow "opencode-sandbox NO en plugin[] -- Capa B desactivada"
-    WARNINGS=$((WARNINGS+1))
+    red "opencode-sandbox NO en plugin[] -- Capa B desactivada (la Capa A requiere la B)"
+    ERRORS=$((ERRORS+1))
   fi
 fi
 
@@ -66,11 +66,11 @@ if [[ "$(uname)" == "Linux" ]]; then
     if bwrap --ro-bind / / --dev /dev --proc /proc -- echo "ok" &>/dev/null 2>&1; then
       green "bwrap namespace isolation funcional"
     else
-      yellow "bwrap namespace isolation falla"
+      red "bwrap namespace isolation falla -- Capa B no funcional (la Capa A requiere la B)"
       info "Ubuntu 24.04 fix: sudo apt install apparmor-profiles"
       info "  sudo ln -s /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/force-complain/bwrap-userns-restrict"
       info "  sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict"
-      WARNINGS=$((WARNINGS+1))
+      ERRORS=$((ERRORS+1))
     fi
   else
     red "bubblewrap NO instalado -- sudo apt install bubblewrap socat"
@@ -103,7 +103,7 @@ section "Resumen"
 if [[ $ERRORS -eq 0 && $WARNINGS -eq 0 ]]; then
   green "sandbox completamente operativo (3 capas activas)"
 elif [[ $ERRORS -eq 0 ]]; then
-  printf '\033[33m  Capa A funcional. %d advertencia(s) -- Capa B/C opcionales\033[0m\n' "$WARNINGS"
+  printf '\033[33m  Capa A y B funcionales. %d advertencia(s) -- solo la Capa C es opcional\033[0m\n' "$WARNINGS"
 else
   red "$ERRORS error(es), $WARNINGS advertencia(s) -- sandbox NO completamente operativo"
   exit 1

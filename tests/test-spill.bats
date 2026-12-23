@@ -52,17 +52,32 @@ teardown() {
   [[ ! -f "$TMPD/../evil" ]]
 }
 
-@test "S2.5: symlink plantado → escritura falla seguro (AC-S2.5)" {
+@test "S2.5: symlink de sesion plantado -> rechazo explicito, nada escrito fuera (AC-S2.5)" {
   python3 -c "print('z' * 200)" > "$TMPD/big.txt"
-  mkdir -p "$SPILL_ROOT/sessE"
-  # plantamos un destino que apunta fuera (adivinando el nombre no es posible por random,
-  # pero si existe un symlink en el dir destino el open 'wx' sigue fallando si colisiona)
-  RAND=$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')
-  ln -s /etc/passwd "$SPILL_ROOT/sessE/${RAND}-name.txt" 2>/dev/null || true
+  mkdir -p "$TMPD/ext" "$SPILL_ROOT"
+  ln -s "$TMPD/ext" "$SPILL_ROOT/sessE"
   run bash "$SPILL" --session sessE --name "name.txt" --file "$TMPD/big.txt"
-  [[ $status -eq 0 ]] || [[ $status -eq 1 ]]
-  # el /etc/passwd original no fue sobrescrito
-  [[ "$(head -1 /etc/passwd)" != "z"* ]]
+  [[ $status -eq 1 ]]
+  [[ -z "$(ls -A "$TMPD/ext")" ]]
+}
+
+@test "S2.5b: SPILL_ROOT symlink a directorio externo -> rechazo, nada escrito fuera" {
+  python3 -c "print('z' * 200)" > "$TMPD/big.txt"
+  mkdir -p "$TMPD/ext" "$TMPD/out"
+  ln -s "$TMPD/ext" "$TMPD/out/spill"
+  SPILL_ROOT="$TMPD/out/spill" run bash "$SPILL" --session s --name n.txt --file "$TMPD/big.txt"
+  [[ $status -eq 1 ]]
+  [[ -z "$(find "$TMPD/ext" -type f)" ]]
+}
+
+@test "S2.5c: padre de SPILL_ROOT (output) symlink -> rechazo, nada escrito fuera" {
+  python3 -c "print('z' * 200)" > "$TMPD/big.txt"
+  mkdir -p "$TMPD/ext"
+  ln -s "$TMPD/ext" "$TMPD/out"
+  SPILL_ROOT="$TMPD/out/spill" run bash "$SPILL" --session s --name n.txt --file "$TMPD/big.txt"
+  [[ $status -eq 1 ]]
+  [[ -z "$(find "$TMPD/ext" -type f)" ]]
+  [[ ! -e "$TMPD/ext/spill" ]]
 }
 
 @test "S2.6: stdin feed funciona (AC-S2.1 vía stdin)" {
@@ -237,4 +252,21 @@ _dest() { echo "$output" | grep -o "${SPILL_ROOT}/[^ ]*" | head -1; }
   [ "$status" -eq 1 ]
   [[ "$output" == *"no se pudo escribir"* ]]
   [[ "$output" != *"preview"* ]]
+}
+
+@test "S2.race: symlink plantado tras la última comprobación no redirige la escritura" {
+  mkdir -p "$TMPD/attacker" "$TMPD/shim"
+  cat > "$TMPD/shim/chmod" <<SH
+#!/usr/bin/env bash
+if [[ "\$*" == *"/sessRace"* ]]; then
+  d="\${@: -1}"
+  mv "\$d" "\$d.orig"; ln -s "$TMPD/attacker" "\$d"
+fi
+exec /bin/chmod "\$@"
+SH
+  /bin/chmod +x "$TMPD/shim/chmod"
+  echo "secreto" > "$TMPD/src.txt"
+  PATH="$TMPD/shim:$PATH" run bash "$SPILL" --session sessRace --name x.txt --file "$TMPD/src.txt"
+  [[ "$status" -ne 0 ]]
+  [[ -z "$(ls -A "$TMPD/attacker")" ]]
 }

@@ -15,13 +15,16 @@ set -uo pipefail
 # Zero dependency on Savia runtime to read the package.
 #
 # Usage:
-#   bash scripts/exit-package-generate.sh generate --engagement NAME [--dest DIR]
+#   bash scripts/exit-package-generate.sh generate --engagement NAME [--dest DIR] [--include-operational]
 #   bash scripts/exit-package-generate.sh validate --package DIR
 #   bash scripts/exit-package-generate.sh --help
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib/path-contain.sh
+source "$ROOT/scripts/lib/path-contain.sh"
 DEFAULT_DEST="$ROOT/output/exit-packages"
 DEST=""
+INCLUDE_OPERATIONAL=0
 
 die() { echo "ERROR: $*" >&2; exit 2; }
 warn() { echo "WARN:  $*" >&2; }
@@ -32,7 +35,9 @@ usage() {
   sed -n '2,18p' "$0" | sed 's/^# //'
   echo ""
   echo "Commands:"
-  echo "  generate --engagement NAME [--dest DIR]   Generate exit package"
+  echo "  generate --engagement NAME [--dest DIR] [--include-operational]"
+  echo "                                             Generate exit package (the KG dump is operational"
+  echo "                                             data and is omitted unless --include-operational)"
   echo "  validate --package DIR                     Validate structure and completeness"
   echo ""
   echo "Package structure produced:"
@@ -59,21 +64,34 @@ generate_specs() {
   local specs_root="$ROOT/docs/specs"
   local specs_archive="$ROOT/docs/specs-archive"
 
-  if [[ -d "$specs_root" ]]; then
-    find "$specs_root" -name "*.spec.md" -print0 2>/dev/null | while IFS= read -r -d '' spec; do
-      local rel="${spec#$specs_root/}"
-      mkdir -p "$(dirname "$dir/$rel")"
-      cp "$spec" "$dir/$rel"
-    done
-  fi
-
-  if [[ -d "$specs_archive" ]]; then
-    find "$specs_archive" -name "*.spec.md" -print0 2>/dev/null | while IFS= read -r -d '' spec; do
-      local rel="archive/${spec#$specs_archive/}"
-      mkdir -p "$(dirname "$dir/$rel")"
-      cp "$spec" "$dir/$rel"
-    done
-  fi
+  # Solo ficheros regulares: un spec enlace simbólico (su destino puede estar fuera del repo
+  # y ser confidencial) aborta. El recorrido va a fichero para que un fallo de find no pase.
+  local list rc=0 spec rel src root_dir prefix
+  list="$(mktemp)"
+  for src in "$specs_root:" "$specs_archive:archive/"; do
+    root_dir="${src%%:*}"
+    prefix="${src#*:}"
+    [[ -d "$root_dir" ]] || continue
+    rc=0
+    find "$root_dir" -name "*.spec.md" ! -type d -print0 > "$list" 2>/dev/null || rc=$?
+    if [[ "$rc" -ne 0 ]]; then
+      rm -f "$list"
+      echo "ERROR: el recorrido de specs falló (rc=$rc); paquete abortado" >&2
+      return 1
+    fi
+    while IFS= read -r -d '' spec; do
+      rel="$prefix${spec#$root_dir/}"
+      mkdir -p "$(dirname "$dir/$rel")" || { rm -f "$list"; return 1; }
+      # Sin carrera check/copia: el helper abre con O_NOFOLLOW por componente, hace fstat y
+      # copia los mismos bytes. Enlace, no regular o ilegible => aborta.
+      if ! python3 -I "$ROOT/scripts/exit-package-copy.py" "$root_dir" "${spec#$root_dir/}" "$dir/$rel"; then
+        rm -f "$list"
+        echo "ERROR: spec no regular, enlace simbólico o ilegible: $spec; paquete abortado" >&2
+        return 1
+      fi
+    done < "$list"
+  done
+  rm -f "$list"
 
   local count
   count=$(find "$dir" -name "*.spec.md" 2>/dev/null | wc -l)
@@ -161,7 +179,12 @@ generate_kg() {
 
   info "Exporting knowledge graph"
 
-  if [[ -f "$ROOT/output/knowledge-graph.db" ]]; then
+  # El grafo contiene datos de personas y N3 sin clasificar: solo se exporta
+  # con --include-operational (decisión explícita de la operadora).
+  if [[ "$INCLUDE_OPERATIONAL" -ne 1 ]]; then
+    warn "Knowledge graph not exported by default (use --include-operational)"
+    echo "# Knowledge graph not exported: it is unclassified (personal data / N3). Regenerate with --include-operational to include it." > "$dir/README.md"
+  elif [[ -f "$ROOT/output/knowledge-graph.db" ]]; then
     # Try kg-export.sh first
     if [[ -x "$ROOT/scripts/kg-export.sh" ]]; then
       bash "$ROOT/scripts/kg-export.sh" export --mode best 2>/dev/null || true
@@ -295,7 +318,7 @@ KPIHEADER
   fi
 
   # Any rate-limiting or usage logs
-  if [[ -f "$ROOT/output/usage-log.jsonl" ]]; then
+  if [[ "$INCLUDE_OPERATIONAL" -eq 1 && -f "$ROOT/output/usage-log.jsonl" ]]; then
     cp "$ROOT/output/usage-log.jsonl" "$dir/usage-log.jsonl"
   fi
 
@@ -316,7 +339,7 @@ generate_provenance() {
 
 > Generated: $(date -Iseconds)
 > Engagement: $engagement
-> Workspace: $ROOT
+> Workspace: (ruta omitida)
 
 ## Agents catalog (what agents were available)
 
@@ -335,13 +358,13 @@ HEREDOC
   fi
 
   # Agent run log
-  if [[ -d "$ROOT/output/agent-runs" ]]; then
+  if [[ "$INCLUDE_OPERATIONAL" -eq 1 && -d "$ROOT/output/agent-runs" ]]; then
     mkdir -p "$dir/agent-runs"
     cp -r "$ROOT/output/agent-runs"/* "$dir/agent-runs/" 2>/dev/null || true
   fi
 
   # Session registry
-  if [[ -f "$ROOT/output/session-registry.jsonl" ]]; then
+  if [[ "$INCLUDE_OPERATIONAL" -eq 1 && -f "$ROOT/output/session-registry.jsonl" ]]; then
     cp "$ROOT/output/session-registry.jsonl" "$dir/session-registry.jsonl"
   fi
 
@@ -349,7 +372,7 @@ HEREDOC
   echo "## File map" >> "$dir/PROVENANCE.md"
   echo "" >> "$dir/PROVENANCE.md"
   echo '```' >> "$dir/PROVENANCE.md"
-  echo "This package was generated from workspace: $ROOT" >> "$dir/PROVENANCE.md"
+  echo "This package was generated from a Savia workspace (path omitted)" >> "$dir/PROVENANCE.md"
   echo "Branch: $(git -C "$ROOT" branch --show-current 2>/dev/null || echo 'unknown')" >> "$dir/PROVENANCE.md"
   echo "HEAD:   $(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo 'unknown')" >> "$dir/PROVENANCE.md"
   echo '```' >> "$dir/PROVENANCE.md"
@@ -414,6 +437,47 @@ generate_manifest() {
     sha256sum "$f" | sed "s|$pkg/||"
   done > "$pkg/MANIFEST.sha256"
   ok "Manifest generated ($(wc -l < "$pkg/MANIFEST.sha256") files)"
+}
+
+# ── Sanitization (fail-closed) ─────────────────────────────────────────────────
+
+# Returns 1 if a secret pattern is present; redacts personal home paths.
+sanitize_package() {
+  local pkg="$1"
+  local secret_re='(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIV''ATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10,})'
+  # 05-qa/tests son .bats versionados del repo (fixtures deliberadas de detección
+  # de secretos, ya cubiertas por el escáner del repo); no son fuentes operativas.
+  # Falla cerrado: si el recorrido o el escaneo fallan no se puede afirmar que el
+  # paquete esté limpio. Códigos: 1 = secreto hallado; 2 = escaneo no completado.
+  local hits rc_find rc_xargs
+  hits=$(find "$pkg" -path "$pkg/05-qa/tests" -prune -o -type f -print0 2>/dev/null \
+    | xargs -0 -r bash -c 'LC_ALL=C grep -alE -e "$0" -- "$@";rc=$?; [[ $rc -le 1 ]] || exit "$rc"' "$secret_re" 2>/dev/null; \
+    printf '\n%s %s' "${PIPESTATUS[0]}" "${PIPESTATUS[1]}")
+  read -r rc_find rc_xargs <<<"${hits##*$'\n'}"
+  hits="${hits%$'\n'*}"
+  if [[ -n "$hits" ]]; then
+    echo "$hits" | sed 's/^/  [SECRET] /' >&2
+    return 1
+  fi
+  # El envoltorio de grep normaliza 1 (sin coincidencias) a 0; cualquier otro
+  # estado de xargs (123 = grep con 2 o más, 124-127...) es un escaneo fallido.
+  if [[ "$rc_find" != 0 || "$rc_xargs" != 0 ]]; then
+    echo "  [SCAN-ERROR] el escaneo de secretos no se completó (find=$rc_find xargs=$rc_xargs)" >&2
+    return 2
+  fi
+  local files rc
+  files=$(grep -rIlE '/(home|Users)/[A-Za-z0-9._-]+' "$pkg" 2>/dev/null)
+  rc=$?
+  if [[ "$rc" -gt 1 ]]; then
+    echo "  [SCAN-ERROR] la redacción de rutas personales falló (rc=$rc)" >&2
+    return 2
+  fi
+  local f
+  while IFS= read -r f; do
+    [[ -z "$f" ]] && continue
+    sed -i -E 's#/(home|Users)/[A-Za-z0-9._-]+#/\1/<redacted>#g' "$f" || return 2
+  done <<<"$files"
+  return 0
 }
 
 # ── Validate subcommand ───────────────────────────────────────────────────────
@@ -483,6 +547,7 @@ cmd_generate() {
     case "$1" in
       --engagement) engagement="$2"; shift 2 ;;
       --dest) dest="$2"; shift 2 ;;
+      --include-operational) INCLUDE_OPERATIONAL=1; shift ;;
       *) shift ;;
     esac
   done
@@ -509,7 +574,10 @@ cmd_generate() {
   local t0
   t0=$(date +%s)
 
-  generate_specs "$engagement" "$pkg"
+  if ! generate_specs "$engagement" "$pkg"; then
+    safe_rm_rf "$(dirname -- "$pkg")" "$pkg" >/dev/null 2>&1 || true
+    die "specs collection failed (fail-closed); package removed"
+  fi
   generate_criterion "$engagement" "$pkg"
   generate_decisions "$engagement" "$pkg"
   generate_kg "$engagement" "$pkg"
@@ -517,6 +585,16 @@ cmd_generate() {
   generate_kpi "$engagement" "$pkg"
   generate_provenance "$engagement" "$pkg"
   generate_index "$engagement" "$pkg"
+  local san_rc=0
+  sanitize_package "$pkg" || san_rc=$?
+  if [[ "$san_rc" -ne 0 ]]; then
+    local why="secret detected in export sources"
+    [[ "$san_rc" -ne 1 ]] && why="secret scan could not complete (fail-closed)"
+    if safe_rm_rf "$(dirname -- "$pkg")" "$pkg"; then
+      die "$why; package removed"
+    fi
+    die "$why; package NOT removed (delete $pkg manually)"
+  fi
   generate_manifest "$pkg"
 
   local t1

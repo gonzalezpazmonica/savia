@@ -69,7 +69,8 @@ with_registry() {
 }
 
 @test "C13: 'block' en minúsculas (al inicio o junto a coherence) no bloquea" {
-  printf 'blocklist de dependencias actualizada\nnota: block coherence pendiente de revisar\n' > "$COHERENCE_STDOUT"
+  # Sin un resultado de gate reconocible la puerta falla cerrado; el PASS aísla lo que se prueba.
+  printf 'PASS coherence/fixture\nblocklist de dependencias actualizada\nnota: block coherence pendiente de revisar\n' > "$COHERENCE_STDOUT"
   run_validation --quick
   [ "$status" -eq 0 ]
   assert_coherence_result OK
@@ -130,4 +131,12 @@ with_registry() {
   with_registry '# sin entradas todavía\n'
   run_validation --quick
   [[ "$output" != *"Gates sin cobertura del detector de vacuidad"* ]]
+}
+
+@test "A07: una última fila del registro sin salto de línea final no se pierde" {
+  with_registry '.github/workflows/x.yaml\tGate X\tSE-1\tmotivo x\n.github/workflows/y.yaml\tGate Y\tSE-2\tmotivo y'
+  [ -n "$(tail -c 1 "$SAVIA_UNVERIFIED_GATES_FOR_TESTS")" ]
+  run_validation --quick
+  [[ "$output" == *"    Gate X (.github/workflows/x.yaml, SE-1): motivo x"* ]]
+  [[ "$output" == *"    Gate Y (.github/workflows/y.yaml, SE-2): motivo y"* ]]
 }

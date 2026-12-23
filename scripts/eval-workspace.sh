@@ -364,20 +364,17 @@ section "9. Test Suite (mock mode)"
 
 if [[ -f "scripts/test-workspace.sh" ]]; then
     log "   Ejecutando test suite en modo mock..."
-    TEST_OUT=$(bash scripts/test-workspace.sh --mock 2>&1 || true)
-    TEST_EXIT=$?
+    TEST_RC=0
+    TEST_OUT=$(bash scripts/test-workspace.sh --mock 2>&1) || TEST_RC=$?
 
     # Guardar output completo
     echo "$TEST_OUT" > "$EVAL_DIR/test-suite-output.txt"
 
-    # Extraer resumen
-    TESTS_PASSED=$(echo "$TEST_OUT" | grep -oP '\d+(?= passed)' | tail -1 || echo "?")
-    TESTS_FAILED=$(echo "$TEST_OUT" | grep -oP '\d+(?= failed)' | tail -1 || echo "?")
-
-    if echo "$TEST_OUT" | grep -qi "PASA\|passed\|All.*pass"; then
-        pass "Test suite mock: $TESTS_PASSED passed, $TESTS_FAILED failed"
+    # PASS solo con exit real 0 y Failed == 0 (auditoría 2026-12-11)
+    if SUITE_VERDICT=$(echo "$TEST_OUT" | bash scripts/eval-suite-verdict.sh "$TEST_RC"); then
+        pass "Test suite mock: ${SUITE_VERDICT#PASS: }"
     else
-        fail "Test suite mock" "fallos detectados (ver $EVAL_DIR/test-suite-output.txt)"
+        fail "Test suite mock" "${SUITE_VERDICT#FAIL: } (ver $EVAL_DIR/test-suite-output.txt)"
     fi
 else
     fail "test-workspace.sh" "no encontrado"

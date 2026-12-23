@@ -288,6 +288,27 @@ def c_no_check():
     return bad
 
 
+def c_check_error():
+    """operator-grant.sh sale con un código fuera de su contrato (127, 126, señal): error de invocación,
+    no «grant no vigente». La pasada es incompleta (exit 2), nunca vigentes 0 / no_vigentes 1 con exit 0."""
+    bad = []
+    for code, how in ((127, "exit 127"), (126, "exit 126"), (None, "señal")):
+        w = ShadowWorld()
+        w.merge_grant()
+        body = "kill -KILL $$\n" if code is None else "exit %d\n" % code
+        with open(os.path.join(w.root, "scripts", "operator-grant.sh"), "w") as f:
+            f.write("#!/usr/bin/env bash\n" + body)
+        rc, rows, err = w.shadow("run", "--delegate", "commit-guardian")
+        g = grant_rows(rows)
+        summ = [r["summary"] for r in rows if "summary" in r]
+        expect(bad, rc == 2, "%s: exit %s (%s)" % (how, rc, err))
+        expect(bad, len(g) == 1 and g[0].get("projected") is False, "%s: fila %s" % (how, g))
+        expect(bad, summ and summ[0].get("incompletos") == 1 and summ[0].get("no_vigentes") == 0,
+               "%s: summary %s" % (how, summ))
+        w.close()
+    return bad
+
+
 def c_corrupt_grant():
     """Un grant ilegible no se pierde en silencio: el resto se evalúa, pero la pasada sale con exit 2."""
     bad, w = [], ShadowWorld()
@@ -340,7 +361,7 @@ def c_report_runs():
 CASES = {"allow": c_allow, "draft": c_draft, "revoked": c_revoked, "not-vigente": c_not_vigente,
          "unmapped": c_unmapped, "default-delegate": c_default_delegate, "fail-closed": c_fail_closed,
          "reserved-extra": c_reserved_extra,
-         "no-check": c_no_check, "corrupt-grant": c_corrupt_grant, "report-runs": c_report_runs}
+         "no-check": c_no_check, "check-error": c_check_error, "corrupt-grant": c_corrupt_grant, "report-runs": c_report_runs}
 
 if __name__ == "__main__":
     bad = []

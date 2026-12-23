@@ -28,6 +28,36 @@ usage() {
   echo "  --strict          Fail on warnings too"
 }
 
+# Cada check_* devuelve 0 (pasa) o 1 (falla), nunca el recuento: el estado de
+# salida se trunca a módulo 256 y 256 fallos contarían como cero.
+
+# ── Check 0: Package fully traversable, no symlinks ───────────────────────────
+
+check_traversable() {
+  local pkg="$1" errors=0 errfile links rc
+  echo ""
+  echo "=== Check 0: Traversable, no symlinks ==="
+
+  errfile="$(mktemp)" || { echo "  [FAIL] cannot create temp file"; return 1; }
+  links=$(find "$pkg" -type l -print 2>"$errfile")
+  rc=$?
+  if [[ "$rc" -ne 0 || -s "$errfile" ]]; then
+    echo "  [FAIL] Cannot traverse package completely:"
+    sed 's/^/         /' "$errfile"
+    errors=$((errors + 1))
+  fi
+  unlink "$errfile"
+  if [[ -n "$links" ]]; then
+    while IFS= read -r l; do
+      echo "  [FAIL] Symbolic link (not portable): $l"
+      errors=$((errors + 1))
+    done <<< "$links"
+  fi
+
+  [[ "$errors" -eq 0 ]] && ok "Package fully traversable, no symlinks"
+  return $((errors > 0))
+}
+
 # ── Check 1: All files readable without Savia ─────────────────────────────────
 
 check_open_formats() {
@@ -75,7 +105,7 @@ check_open_formats() {
   else
     echo "  Found $errors binary file(s)"
   fi
-  return "$errors"
+  return $((errors > 0))
 }
 
 # ── Check 2: No Savia runtime references ──────────────────────────────────────
@@ -96,9 +126,16 @@ check_no_savia_runtime() {
     'source ~/.savia'
   )
 
+  # 05-qa/tests y 01-specs: documentación histórica de Savia exportada como
+  # evidencia (texto inerte, no se ejecuta en el paquete); describen Savia por
+  # naturaleza y se omiten. DECISIÓN DE DISEÑO PENDIENTE: dependencias reales
+  # declaradas vs. menciones descriptivas (ver informe de la auditoría).
   while IFS= read -r -d '' f; do
     local content
     if ! content=$(cat "$f" 2>/dev/null); then
+      # Fail-closed: un fichero que no se puede analizar no es independiente.
+      echo "  [FAIL] Cannot read file for scanning: $f"
+      errors=$((errors + 1))
       continue
     fi
     for pat in "${patterns[@]}"; do
@@ -107,14 +144,19 @@ check_no_savia_runtime() {
         errors=$((errors + 1))
       fi
     done
-  done < <(find "$pkg" -type f -name "*.md" -o -name "*.txt" -o -name "*.json" -print0 2>/dev/null)
+  done < <(find "$pkg" \( -path "$pkg/05-qa/tests" -o -path "$pkg/01-specs" \) -prune -o -type f -not -name MANIFEST.sha256 -print0 2>/dev/null)
+  # Fail-closed: si find no pudo recorrer el paquete, el análisis está incompleto.
+  if ! wait $!; then
+    echo "  [FAIL] Cannot enumerate package files (unreadable directory?)"
+    errors=$((errors + 1))
+  fi
 
   if [[ "$errors" -eq 0 ]]; then
     ok "No Savia runtime references found"
   else
     echo "  Found $errors Savia runtime reference(s)"
   fi
-  return "$errors"
+  return $((errors > 0))
 }
 
 # ── Check 3: All sections have readable content ───────────────────────────────
@@ -157,7 +199,7 @@ check_section_content() {
   else
     echo "  $errors section(s) empty or missing"
   fi
-  return "$errors"
+  return $((errors > 0))
 }
 
 # ── Check 4: Index is standalone readable ─────────────────────────────────────
@@ -201,7 +243,7 @@ check_index_readable() {
   else
     echo "  $errors issue(s) with index"
   fi
-  return "$errors"
+  return $((errors > 0))
 }
 
 # ── Check 5: Manifest integrity ───────────────────────────────────────────────
@@ -245,7 +287,7 @@ check_manifest_integrity() {
     echo "  $failed manifest issue(s)"
     errors=$((errors + 1))
   fi
-  return "$errors"
+  return $((errors > 0))
 }
 
 # ── Main ──────────────────────────────────────────────────────────────────────
@@ -271,6 +313,7 @@ main() {
 
   local total_errors=0
 
+  check_traversable "$pkg"; total_errors=$((total_errors + $?))
   check_open_formats "$pkg"; total_errors=$((total_errors + $?))
   check_no_savia_runtime "$pkg"; total_errors=$((total_errors + $?))
   check_section_content "$pkg"; total_errors=$((total_errors + $?))
@@ -283,7 +326,7 @@ main() {
     echo "Result: INDEPENDENT — package is readable without Savia"
     return 0
   else
-    echo "Result: DEPENDENT — $total_errors issue(s) found"
+    echo "Result: DEPENDENT — $total_errors check(s) failed"
     return 1
   fi
 }

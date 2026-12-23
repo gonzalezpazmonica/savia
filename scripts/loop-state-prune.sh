@@ -40,6 +40,7 @@ while [[ $# -gt 0 ]]; do
     --max-resolved)
       [[ -z "${2:-}" ]] && { echo "ERROR: --max-resolved requires a number" >&2; exit 1; }
       MAX_RESOLVED="$2"
+      [[ "$MAX_RESOLVED" =~ ^[0-9]{1,6}$ ]] || { echo "ERROR: --max-resolved requires a non-negative integer" >&2; exit 1; }
       shift 2
       ;;
     --help|-h)
@@ -58,6 +59,38 @@ if [[ -z "$SKILL_NAME" ]]; then
   exit 1
 fi
 
+# Nombre de skill: un solo componente, sin «..» ni separadores (evita path traversal)
+[[ "$SKILL_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$SKILL_NAME" != *..* ]] || { echo "ERROR: invalid --skill name (allowed: letters, digits, . _ -; no '..' or '/')" >&2; exit 1; }
+
+# Guard único de escritura (rediseño r3 aud4). Idéntico en loop-run-log.sh,
+# loop-state-init.sh y loop-state-prune.sh (un test lo verifica). Rechaza, con exit 1,
+# un symlink en la base (con o sin barra final), en cada ancestro de la base dentro
+# de la raíz del proyecto (p. ej. output/) o, si la base es externa, hasta «/»,
+# en el directorio de la skill y en el
+# fichero destino. Todo punto que cree, escriba o trunque estado pasa por aquí.
+loop_guard_write() {
+  local base="$1" skill="$2" fname="$3" root="$4" p
+  while [[ "$base" == */ && "$base" != "/" ]]; do base="${base%/}"; done
+  for p in "$base" "$base/$skill" "$base/$skill/$fname"; do
+    if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+  done
+  [[ "$base" == /* ]] || base="$PWD/$base"
+  p="$base"
+  if [[ "$base" == "$root"/* ]]; then
+    # Base dentro del proyecto: ancestros hasta la raíz (la raíz puede colgar de un symlink legítimo).
+    while [[ "$p" == "$root"/* ]]; do
+      p="$(dirname "$p")"
+      if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+    done
+  else
+    # Base personalizada fuera del proyecto: todos los ancestros hasta «/».
+    while [[ "$p" != "/" && "$p" != "." ]]; do
+      p="$(dirname "$p")"
+      if [[ -L "$p" ]]; then echo "ERROR: ruta de estado es un symlink: $p" >&2; exit 1; fi
+    done
+  fi
+}
+loop_guard_write "${PROJECT_ROOT}/output/loop-state" "$SKILL_NAME" STATE.md "$PROJECT_ROOT"
 STATE_FILE="${PROJECT_ROOT}/output/loop-state/${SKILL_NAME}/STATE.md"
 
 if [[ ! -f "$STATE_FILE" ]]; then
@@ -88,8 +121,14 @@ branch_is_resolved() {
   if git -C "$PROJECT_ROOT" branch --list "$branch_name" 2>/dev/null | grep -q .; then
     return 1
   fi
-  # branch present on remote → not resolved yet
-  if git -C "$PROJECT_ROOT" ls-remote --heads origin "$branch_name" 2>/dev/null | grep -q .; then
+  # branch present on remote → not resolved yet. Un fallo de ls-remote no es
+  # «rama inexistente»: sin verificación posible, la poda aborta (fallo cerrado).
+  local remote_out
+  if ! remote_out="$(git -C "$PROJECT_ROOT" ls-remote --heads origin "$branch_name" 2>/dev/null)"; then
+    echo "ERROR: cannot verify remote branch '$branch_name' (git ls-remote failed); aborting prune" >&2
+    exit 1
+  fi
+  if [[ -n "$remote_out" ]]; then
     return 1
   fi
   # branch not found anywhere → resolved
@@ -139,7 +178,7 @@ while IFS= read -r line; do
       ;;
     "- [ ] "*)
       # Active item — check if resolved
-      item_text="${line#- [ ] }"
+      item_text="${line#- \[ \] }"
 
       # Extract identifier: PR number (#NNN) or branch name (agent/*)
       resolved=false
@@ -222,6 +261,7 @@ ALL_RESOLVED=("${NEW_RESOLVED_ENTRIES[@]}"  "${RECENTLY_RESOLVED_EXISTING[@]+"${
 TRIMMED_RESOLVED=("${ALL_RESOLVED[@]:0:${MAX_RESOLVED}}")
 
 # ── Rebuild STATE.md ──────────────────────────────────────────────────────────
+loop_guard_write "${PROJECT_ROOT}/output/loop-state" "$SKILL_NAME" STATE.md "$PROJECT_ROOT"
 {
   # Header
   for h in "${HEADER_LINES[@]}"; do

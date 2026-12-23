@@ -168,7 +168,7 @@ gates_fixture() {
   G="$R/gates-repo"
   mkdir -p "$G/scripts" "$G/tests/chaos" "$G/output"
   cp "$REPO_ROOT/scripts/coherence-gates.sh" "$G/scripts/"
-  cp "$R/scripts/coherence-gate-policy.yaml" "$G/scripts/"
+  cp "$REPO_ROOT/scripts/coherence-gate-policy.yaml" "$G/scripts/"
   local f
   for f in guardrail-negative-tests.sh contract-check.sh law-check.sh frontend-probe.sh \
            grounding-verify.sh validate-handoff.sh validate-handoff-integrity.sh checkpoint.sh \
@@ -216,4 +216,20 @@ gates_fixture() {
   [ -f "$V/output/coherence-closure-status.json" ]
   run python3 -c "import json; d=json.load(open('$V/output/coherence-closure-status.json')); print(d['sections']['harness']['status'], d['sections']['generated_truth']['status'])"
   [ "$output" = "DECLARED OK" ]
+}
+
+@test "procedencia: criterio met derivado del log sin verificar queda abierto" {
+  gen --gates-log "$R/gates.log" --fresh-log "$R/fresh.log"
+  run jq_py "d['definition_of_closed']['f3_handoff_active']['met'], 'f3_handoff_active' in d['open_criteria']"
+  [ "$output" = "True True" ]
+}
+
+@test "procedencia: todos met pero con evidencia sin verificar, closed es false" {
+  run python3 -c "
+import importlib.util
+sp=importlib.util.spec_from_file_location('c','$REPO_ROOT/$GEN')
+mod=importlib.util.module_from_spec(sp); sp.loader.exec_module(mod)
+print(mod.closure_state({'a':{'met':True,'verified':False},'b':{'met':True}}))
+"
+  [ "$output" = "(False, ['a'])" ]
 }

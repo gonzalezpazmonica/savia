@@ -113,7 +113,7 @@ def cp_aliases(code):
 
 def call_regex(names):
     alt = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
-    return re.compile(rf"(?<![\w$])({alt})\s*\(")
+    return re.compile(rf"(?<![\w$])({alt})\s*(?:\?\.\s*)?\(")
 
 
 def in_scope(rel):

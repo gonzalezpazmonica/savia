@@ -69,12 +69,23 @@ WEEK=$(week_label)
 # Match commits with subject starting with fix(, fix:, hotfix(, hotfix:, revert "fix
 # BRANCH va como revisión: `--branches=main` sin comodín significa `refs/heads/main/*`
 # y no devuelve nada, así que el recuento salía siempre en cero.
-FIX_COMMITS=$(git -C "$REPO_ROOT" log \
+# Fallo cerrado: una ref inexistente o un error de git log no es «cero fixes»
+# (tasa 1.0); sale con código distinto de 0 y mensaje en stderr.
+if ! git -C "$REPO_ROOT" rev-parse --verify --quiet "${BRANCH}^{commit}" >/dev/null; then
+  echo "ERROR: la ref '${BRANCH}' no existe o no apunta a un commit" >&2
+  exit 1
+fi
+
+if ! LOG_SUBJECTS=$(git -C "$REPO_ROOT" log \
   --since="$SINCE" \
   --format="%H %s" \
-  "$BRANCH" -- \
-  2>/dev/null \
-  | grep -E '^[0-9a-f]{40} (fix[:(]|hotfix[:(]|bugfix[:(])' \
+  "$BRANCH" --); then
+  echo "ERROR: git log falló sobre '${BRANCH}'" >&2
+  exit 1
+fi
+
+# grep sin coincidencias devuelve 1 (válido: ningún fix); por eso va aparte de git log.
+FIX_COMMITS=$(grep -E '^[0-9a-f]{40} (fix[:(]|hotfix[:(]|bugfix[:(])' <<< "$LOG_SUBJECTS" \
   | awk '{print $1}' \
   | head -200 \
   || true)
@@ -84,7 +95,10 @@ SURVIVED=0
 REVERTED_LIST=""
 WINDOW_BODIES=""
 if [[ -n "$FIX_COMMITS" ]]; then
-  WINDOW_BODIES=$(git -C "$REPO_ROOT" log --since="$SINCE" --format="%B" "$BRANCH" -- 2>/dev/null || true)
+  if ! WINDOW_BODIES=$(git -C "$REPO_ROOT" log --since="$SINCE" --format="%B" "$BRANCH" --); then
+    echo "ERROR: git log falló sobre '${BRANCH}'" >&2
+    exit 1
+  fi
 fi
 
 if [[ -n "$FIX_COMMITS" ]]; then
