@@ -91,7 +91,7 @@ PROMISE_PATTERNS=(
 )
 PROMISE_HIT=""
 for pat in "${PROMISE_PATTERNS[@]}"; do
-  if printf '%s' "$NORMALIZED" | grep -qE "$pat"; then
+  if grep -qE "$pat" < <(printf '%s' "$NORMALIZED"); then
     PROMISE_HIT="$pat"
     break
   fi
@@ -137,8 +137,8 @@ STATUS_RE='(esta|sigue|queda|va) (en marcha|en curso|corriendo)|ya esta listo|es
 PROSE_Q_RE='[?][[:space:]]*$'
 PROSE_Q_WORDS='quieres|prefieres|lo lanzo|espero|sigo con|te parece|lo hago|confirmas|procedo|empiezo|lanzas|hago'
 HIT_STATUS=""; HIT_PROSE=""
-printf '%s' "$NORMALIZED" | grep -qE "$STATUS_RE" && HIT_STATUS=1
-printf '%s' "$NORMALIZED" | grep -E "$PROSE_Q_WORDS" | grep -qE "$PROSE_Q_RE" && HIT_PROSE=1
+grep -qE "$STATUS_RE" < <(printf '%s' "$NORMALIZED") && HIT_STATUS=1
+grep -qE "$PROSE_Q_RE" < <(printf '%s' "$NORMALIZED" | grep -E "$PROSE_Q_WORDS") && HIT_PROSE=1
 if [[ -n "$HIT_STATUS$HIT_PROSE" ]]; then
   # Herramientas usadas en el turno actual (desde el último mensaje de texto del usuario).
   TURN_TOOLS=$(python3 - "$TRANSCRIPT" <<'PYEOF' 2>/dev/null || true
@@ -177,8 +177,8 @@ fi
 # ── DOD-002: afirmación de resultado con cifras sin referencia verificable ───
 # Solo WARN (RN-03). Heurística conservadora: cifras de resultado + ausencia
 # de file:line, rutas de test/scripts/docs o comando bash en el propio texto.
-if printf '%s' "$NORMALIZED" | grep -qE '[0-9]+ */ *[0-9]+ *(tests?|verde|green|pass)|[0-9]+ (de|/) [0-9]+ (passing|pasando|pasan)'; then
-  if ! printf '%s' "$LAST_TEXT" | grep -qE ':[0-9]+|tests/[a-zA-Z0-9._-]+|scripts/[a-zA-Z0-9._-]+|docs/[a-zA-Z0-9._/-]+|\.bats|\.sh|bash |output/[a-zA-Z0-9._/-]+'; then
+if grep -qE '[0-9]+ */ *[0-9]+ *(tests?|verde|green|pass)|[0-9]+ (de|/) [0-9]+ (passing|pasando|pasan)' < <(printf '%s' "$NORMALIZED"); then
+  if ! grep -qE ':[0-9]+|tests/[a-zA-Z0-9._-]+|scripts/[a-zA-Z0-9._-]+|docs/[a-zA-Z0-9._/-]+|\.bats|\.sh|bash |output/[a-zA-Z0-9._/-]+' < <(printf '%s' "$LAST_TEXT"); then
     log_event "DOD-002" "warn" "result-claim without verifiable reference"
     echo '{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"DoD Gate [DOD-002]: has afirmado resultados con cifras sin referencia verificable (file:line, ruta de test, comando). Cita la fuente de cada cifra antes de entregar."}}'
     exit 0

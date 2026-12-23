@@ -112,9 +112,9 @@ guard_main_target() {
 _PLAIN="${COMMAND//$'\\\r\n'/}"; _PLAIN="${_PLAIN//$'\\\n'/}"
 _PLAIN=$(printf '%s' "$_PLAIN" | tr -d "\"'\\\\")
 _HAS_GIT=""; _HAS_OP=""
-echo "$_PLAIN" | grep -iqE '(^|[^[:alnum:]_])git([^[:alnum:]_]|$)' && _HAS_GIT=1
-echo "$_PLAIN" | grep -iqE '(^|[^[:alnum:]_-])(commit(-tree)?|add|stage)([^[:alnum:]_-]|$)' && _HAS_OP=1
-if [[ -n "$_HAS_GIT" ]] || echo "$_PLAIN" | grep -iqE '(^|[^[:alnum:]_-])commit(-tree)?([^[:alnum:]_-]|$)'; then
+grep -iqE '(^|[^[:alnum:]_])git([^[:alnum:]_]|$)' < <(echo "$_PLAIN") && _HAS_GIT=1
+grep -iqE '(^|[^[:alnum:]_-])(commit(-tree)?|add|stage)([^[:alnum:]_-]|$)' < <(echo "$_PLAIN") && _HAS_OP=1
+if [[ -n "$_HAS_GIT" ]] || grep -iqE '(^|[^[:alnum:]_-])commit(-tree)?([^[:alnum:]_-]|$)' < <(echo "$_PLAIN"); then
   GIT_DIR_TARGET="${CLAUDE_PROJECT_DIR:-${OPENCODE_PROJECT_DIR:-$PWD}}"
   if git -C "$ENTRY_PWD" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     # SE-383 P8 (worktree-aware): el cwd de entrada manda sobre el proyecto.
@@ -142,7 +142,7 @@ if [[ -n "$_HAS_GIT" ]] || echo "$_PLAIN" | grep -iqE '(^|[^[:alnum:]_-])commit(
       fi
     done <<< "$OP_TARGETS"
   elif [[ -n "$_HAS_GIT" && -n "$_HAS_OP" ]] \
-       || echo "$_PLAIN" | grep -iqE '(^|[^[:alnum:]_-])commit(-tree)?([^[:alnum:]_-]|$)'; then
+       || grep -iqE '(^|[^[:alnum:]_-])commit(-tree)?([^[:alnum:]_-]|$)' < <(echo "$_PLAIN"); then
     # Sin Python, timeout o fallo del resolvedor: fail-closed con git y commit|add|stage,
     # o con `commit` solo (`"$x" -C … commit`, x=git). `git status` sigue pasando.
     echo "BLOQUEADO: resolvedor de destino no disponible para git commit/add (fail-closed). Forma admitida: git -C <ruta> commit …" >&2

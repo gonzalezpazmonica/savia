@@ -89,7 +89,7 @@ case "$REL_PATH" in
 esac
 
 # Check for forbidden pattern in the new content
-if echo "$CONTENT" | grep -qE '@\.claude/enterprise/|\.claude/enterprise/' 2>/dev/null; then
+if grep -qE '@\.claude/enterprise/|\.claude/enterprise/' < <(echo "$CONTENT") 2>/dev/null; then
   echo "BLOCKED: SE-001 layer contract violation" >&2
   echo "File: $REL_PATH" >&2
   echo "Core must never reference .claude/enterprise/ (unidirectional dependency)." >&2
