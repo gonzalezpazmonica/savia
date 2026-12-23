@@ -45,10 +45,20 @@ esac
 # SE-352: lo digerido es contenido de terceros -> untrusted siempre, sin opción para subirlo.
 # Queda fuera de `search --min-origin agent|owner`, no se fija tras compactar (con proyecto
 # aún puede salir como reciente) y `consolidate` lo pasa a cuarentena.
-CMD=(bash "$STORE" save --type "$MEMORY_TYPE" --title "$TITLE" --origin untrusted)
 # El upsert va por topic_key sin mirar el origen: con prefijo propio, un título ajeno
 # no sustituye una entrada propia del mismo tipo.
-CMD+=(--topic "$(bash "$STORE" suggest-topic "digest/$MEMORY_TYPE" "$TITLE")")
+# Título en una línea y clave en locale C (ASCII): así su longitud es predecible.
+TITLE_LINE=$(printf '%s' "$TITLE" | LC_ALL=C tr '\000-\037\177' ' ')
+TOPIC=$(LC_ALL=C bash "$STORE" suggest-topic "digest/$MEMORY_TYPE" "$TITLE_LINE")
+
+# El índice de arranque corta la línea a 150: se recorta el título para que la clave
+# y la marca de origen queden enteras. Se cuentan bytes (vale en cualquier locale) e
+# iconv descarta el carácter que quede partido.
+FIXED="- $MEMORY_TYPE:  [$TOPIC] · src:untrusted"
+ROOM=$((150 - $(printf '%s' "$FIXED" | wc -c)))
+SHORT_TITLE=$(printf '%s' "$TITLE_LINE" | head -c "$((ROOM > 1 ? ROOM : 1))" | iconv -c -f UTF-8 -t UTF-8)
+
+CMD=(bash "$STORE" save --type "$MEMORY_TYPE" --title "$SHORT_TITLE" --origin untrusted --topic "$TOPIC")
 [[ -n "$PROJECT" ]] && CMD+=(--project "$PROJECT")
 [[ -n "$WHAT" ]] && CMD+=(--what "$WHAT")
 [[ -n "$WHY" ]] && CMD+=(--why "$WHY")
