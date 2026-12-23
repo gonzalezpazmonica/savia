@@ -114,7 +114,7 @@ S para la medición y el mapeo; M solo si el mapeo revela un defecto real (su ar
 | AC-1, AC-2 | `docs/specs/assets/SE-559-latencia-pulse.md` («Método», «Datos»); `scripts/pulse-latencia.py`; `tests/bats/se559-latencia-pulse.bats`, tests 1 y 2. Los tramos de CI y fusión quedan «sin datos»: el ledger no los registra |
 | AC-3 | `docs/specs/assets/SE-559-mapa-de-fallos.md`, cinco grupos |
 | AC-4 | Los tres tests de latencia, sobre una herramienta que no existía; `H3EscrituraParcial` falla sin el arreglo y pasa con él |
-| AC-5 | Test 2 (la salida no lleva ids ni rutas); los dos informes solo publican agregados |
+| AC-5 | Test 2 (la salida no lleva ids ni rutas); los dos informes publican los datos medidos solo como agregados. La exclusión de identificadores se refiere a esos datos: la PR #1836 y el commit que cita el mapa son referencias a cambios públicos de este repo, no salen del ledger |
 | AC-6, AC-7 | 3 tests nuevos; ningún guard ni umbral tocado |
 | AC-8 | Sin infraestructura ni escucha de red |
 | AC-9, AC-10 | Tests 1 y 3 |
