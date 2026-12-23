@@ -97,6 +97,28 @@ adónde va después lo que ya se leyó. Medido sobre `main` (0dd2ea30b):
 - **D2**: lista inicial de salidas (propuesta: la de S2).
 - **D3**: ¿la marca caduca antes que la sesión (por ejemplo, tras una compactación)? (propuesta: no).
 
+## Evidencia por criterio
+
+Estado a 2026-12-23. S1 está en `main` (#1611). S2 a S4 están implementados y probados como un parche **sin aplicar**
+(toca `.claude/hooks/lib/dome_guard.py`); la spec no pasa a IMPLEMENTED. Los tests que se citan para S2 a S4 llegan
+con el parche.
+
+| AC | Dónde se comprueba | En `main` |
+|---|---|---|
+| AC1 | `tests/hooks/test-dome-read-marks.bats` | Sí |
+| AC2 | `tests/hooks/test-dome-relay.bats` (salidas del repositorio público y negativo sin marca) | No |
+| AC3 | `test-dome-relay.bats` (cúpula inferior; misma cúpula, como hoy) | No |
+| AC4 | `test-dome-relay.bats` (órdenes de red) | No |
+| AC5 | `test-dome-relay.bats` (cada caso compara decisión y motivo de los dos bindings) | No |
+| AC6 | `test-dome-read-marks.bats` (la marca) y `test-dome-relay.bats` (la regla no ve la de otra sesión) | Solo la marca |
+| AC7 | `test-dome-relay.bats` (borrar, mover, escribir; fichero en lugar del directorio; marca corrupta) | No |
+| AC8 | `test-dome-read-marks.bats` (lectura) y `test-dome-relay.bats` (salida) | Solo lectura |
+| AC9 | `test-dome-read-marks.bats` (marca) y `test-dome-relay.bats` (variable y rama `agent/*`) | Solo marca |
+
+Pendiente fuera del parche: el matcher de `dome-guard.sh` en la configuración no incluye conectores de correo o chat,
+`WebFetch` ni `WebSearch`, así que en Claude Code la regla no los ve; la suite nueva no está en la CI; D1 a D3 siguen
+con la propuesta de partida (D1, denegar N3+ hacia N1, no está implementada: se pregunta).
+
 ## OpenCode Implementation Plan
 
 ### Bindings touched
