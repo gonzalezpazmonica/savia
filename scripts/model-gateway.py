@@ -156,7 +156,8 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0") or 0)
         body = self.rfile.read(length) if length else b""
         if self.path == "/v1/chat/completions":
-            self._handle(body, OLLAMA + "/api/chat" if "/api/chat" in OLLAMA else OLLAMA + "/v1/chat/completions", "chat")
+            base = OLLAMA.rstrip("/")
+            self._handle(body, base if base.endswith("/api/chat") else base + "/v1/chat/completions", "chat")
         elif self.path == "/v1/embeddings":
             self._handle(body, EMBED + "/embed", "embed")
         else:

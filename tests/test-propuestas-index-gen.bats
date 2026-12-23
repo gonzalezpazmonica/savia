@@ -255,3 +255,13 @@ EOF
   [ "$(sha256sum "$INDEX_FILE_OVERRIDE")" != "$before" ]
   grep -q "Renamed spec" "$INDEX_FILE_OVERRIDE"
 }
+
+# ── RETIRED ────────────────────────────────────────────────────────────────
+
+@test "una spec RETIRED se agrupa como RETIRED y no como UNLABELED" {
+  printf -- '---\nspec_id: SE-RET\ntitle: Retired spec\nstatus: RETIRED\n---\n' > "$TMPDIR_IDX/SE-RET.md"
+  run bash "$SCRIPT" --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"## RETIRED (1)"* ]]
+  [[ "$output" != *"## UNLABELED"* ]]
+}

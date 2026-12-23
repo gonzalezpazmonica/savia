@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 from datetime import datetime, timezone
 
 
@@ -100,6 +101,30 @@ def cmd_status(manifest_path: str) -> None:
     print(json.dumps(result, indent=2))
 
 
+def _write_manifest_atomic(manifest_path: str, data: dict) -> None:
+    """Temporal en el mismo directorio + os.replace; rechaza symlinks (auditoría aud14)."""
+    if os.path.islink(manifest_path) or (
+        os.path.exists(manifest_path) and not os.path.isfile(manifest_path)
+    ):
+        print(json.dumps({"error": f"manifest no es un fichero regular: {manifest_path}"}))
+        sys.exit(1)
+    directory = os.path.dirname(os.path.abspath(manifest_path))
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".manifest.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, manifest_path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def cmd_enable(manifest_path: str, module: str) -> None:
     with open(manifest_path) as f:
         d = json.load(f)
@@ -117,9 +142,7 @@ def cmd_enable(manifest_path: str, module: str) -> None:
     was_enabled = modules[module].get("enabled", False)
     modules[module]["enabled"] = True
     d["modules"] = modules
-    with open(manifest_path, "w") as f:
-        json.dump(d, f, indent=2)
-        f.write("\n")
+    _write_manifest_atomic(manifest_path, d)
     print(
         json.dumps(
             {

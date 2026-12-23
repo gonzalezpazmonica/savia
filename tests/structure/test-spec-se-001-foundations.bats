@@ -186,9 +186,16 @@ assert found, 'validate-layer-contract.sh not registered as PreToolUse Edit|Writ
 
 # ── Edge cases ──────────────────────────────────────────────────────────────
 
-@test "edge: validator with nonexistent file is graceful (no crash)" {
+@test "edge: validator with nonexistent file fails closed with exit 2 (no crash)" {
   run bash "$VALIDATOR" "$TMPDIR_F/nonexistent.md"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"1 path(s) not found"* ]]
+}
+
+@test "edge: one missing file among existing ones still fails closed" {
+  run bash "$VALIDATOR" CLAUDE.md "$TMPDIR_F/nonexistent.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"1 path(s) not found"* ]]
 }
 
 @test "edge: empty manifest modules object (boundary) is still valid JSON" {

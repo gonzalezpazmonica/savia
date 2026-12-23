@@ -306,7 +306,7 @@ elif op == "check":
         sys.exit(1)
     if scope != "merge":
         g, ee = rec.get("grantor"), rec.get("expires_epoch")
-        ok = (isinstance(g, str) and g != "" and g != "self" and (not slug or g == slug)
+        ok = (isinstance(g, str) and g != "" and g != "self" and bool(slug) and g == slug
               and isinstance(ee, int) and ee >= time.time())
         sys.exit(0 if ok else 1)
     ok = (rec.get("source") == "operator-signature"
@@ -675,8 +675,13 @@ case "$ACTION" in
     fi
     # Fail-closed: sin operadora identificable no se emite un grant (antes se
     # escribía uno con grantor vacío que check rechazaba después).
-    if [[ -z "$GRANTOR" && -z "$SLUG" ]]; then
+    if [[ -z "$SLUG" ]]; then
       echo "ERROR: no active operator (active_slug in $ACTIVE_USER_FILE) — grant not issued" >&2
+      exit 2
+    fi
+    # --grantor es solo una aserción: declarar otra identidad no autoriza nada.
+    if [[ -n "$GRANTOR" && "$GRANTOR" != "$SLUG" ]]; then
+      echo "ERROR: --grantor '$GRANTOR' no coincide con la operadora activa '$SLUG' — grant not issued" >&2
       exit 2
     fi
     if [[ "$SCOPE" == "merge" ]]; then

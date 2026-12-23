@@ -105,10 +105,21 @@ printf '%s\n' "$@" >> "$FAKE_LOG/curl.argv"
 cat >/dev/null
 EOF
   chmod +x "$TMP/bin/curl"
-  PATH="$TMP/bin:$PATH" run bash "$CP" api-call azdo "-o$TMP/salida" GET
+  url="https://dev.azure.com/o/_apis/projects"
+  PATH="$TMP/bin:$PATH" run bash "$CP" api-call azdo "$url" GET
   [ "$status" -eq 0 ]
   [ "$(tail -n 2 "$TMP/curl.argv" | head -n 1)" = "--" ]
-  [ "$(tail -n 1 "$TMP/curl.argv")" = "-o$TMP/salida" ]
+  [ "$(tail -n 1 "$TMP/curl.argv")" = "$url" ]
+}
+
+@test "api-call azdo: un endpoint que empieza por - se rechaza sin llamar a curl" {
+  mkdir -p "$TMP/bin"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$@" >> "$FAKE_LOG/curl.argv"\ncat >/dev/null\n' > "$TMP/bin/curl"
+  chmod +x "$TMP/bin/curl"
+  PATH="$TMP/bin:$PATH" run bash "$CP" api-call azdo "-o$TMP/salida" GET
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"endpoint rechazado"* ]]
+  [ ! -e "$TMP/curl.argv" ]
 }
 
 @test "api-call azdo: curl real envía Basic base64(':PAT') en una línea con un PAT de 84 caracteres" {
@@ -130,7 +141,18 @@ s.handle_request()
 PY
   for _ in $(seq 50); do [ -s "$TMP/port" ] && break; sleep 0.1; done
   port=$(cat "$TMP/port")
-  run bash "$CP" api-call azdo "http://127.0.0.1:$port/_apis/projects" GET
+  # El proxy solo admite https en hosts autorizados. Este envoltorio cambia el
+  # destino ya validado por el servidor local y ejecuta el curl real, que lee
+  # la cabecera de --config como en producción.
+  mkdir -p "$TMP/bin"
+  cat > "$TMP/bin/curl" <<EOF
+#!/usr/bin/env bash
+args=("\$@")
+args[\$((\$# - 1))]="http://127.0.0.1:$port/_apis/projects"
+exec $(command -v curl) --noproxy '*' "\${args[@]}"
+EOF
+  chmod +x "$TMP/bin/curl"
+  PATH="$TMP/bin:$PATH" run bash "$CP" api-call azdo "https://dev.azure.com/o/_apis/projects" GET
   wait
   [ "$status" -eq 0 ]
   [ "$(cat "$TMP/auth")" = "Basic $(printf ':%s' "$long" | base64 -w0)" ]

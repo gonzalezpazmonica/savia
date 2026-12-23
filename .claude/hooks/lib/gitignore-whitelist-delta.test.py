@@ -96,5 +96,30 @@ class Delta(unittest.TestCase):
             p = subprocess.run([sys.executable, SCRIPT], input=inp, text=True, capture_output=True, env=env)
             self.assertEqual(p.returncode, 0)
 
+    def _quitar_exclusion_fina(self, nombre):
+        # Auditoría 14: la excepción ya existe y solo una exclusión fina oculta el fichero; borrarla lo publica.
+        base = "pro" + "jects"
+        fina = f"{base}/{nombre}dato.txt\n"
+        cur = f"{base}/*\n!{base}/{nombre}\n{fina}"
+        return run({"file_path": ".gitignore", "old_string": fina, "new_string": ""}, cur)
+
+    def test_quitar_exclusion_fina_con_espacio_escapado_bloquea(self):
+        self.assertEqual(self._quitar_exclusion_fina("secreto\\ proyecto/"), 1)
+
+    def test_quitar_exclusion_fina_con_corchete_escapado_bloquea(self):
+        self.assertEqual(self._quitar_exclusion_fina("a\\[b\\]c/"), 1)
+
+    def test_quitar_exclusion_fina_con_asterisco_escapado_bloquea(self):
+        self.assertEqual(self._quitar_exclusion_fina("a\\*b/"), 1)
+
+    def test_quitar_exclusion_fina_con_clase_y_escape_bloquea(self):
+        self.assertEqual(self._quitar_exclusion_fina("[s]ecreto\\ x/"), 1)
+
+    def test_quitar_exclusion_irrelevante_no_bloquea(self):
+        base = "pro" + "jects"
+        cur = f"{base}/*\n*.log\n"
+        self.assertEqual(run({"file_path": ".gitignore", "old_string": "*.log\n", "new_string": ""}, cur), 0)
+
+
 if __name__ == "__main__":
     unittest.main()

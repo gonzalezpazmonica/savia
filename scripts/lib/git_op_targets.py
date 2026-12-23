@@ -699,11 +699,15 @@ def do_git(argv, ctx):
                 ctx.uncertain = True
             else:
                 ctx.out.append((OPS[a], target))
-        elif a not in GIT_BUILTINS and a not in COMMIT_OPS and not alias_is_safe(a, target):
+        elif a not in GIT_BUILTINS and a not in COMMIT_OPS:
             # alias (`git ci` con alias.ci=commit, también global) u orden
             # externa git-<a>: puede hacer commit → se trata como commit en el
-            # destino, sin exigir que el texto diga `commit`.
-            ctx.out.append((PRIMARY[1], "" if target is UNKNOWN else target))
+            # destino, sin exigir que el texto diga `commit`. Alias de shell
+            # (también encadenado): destino desconocido.
+            kind = "commit" if target is UNKNOWN else alias_kind(a, target)
+            if kind != "safe":
+                ctx.out.append((PRIMARY[1], "" if target is UNKNOWN or kind == "shell"
+                                else target))
         return
 
 
@@ -723,22 +727,43 @@ def is_restore(args):
     return False
 
 
-def alias_is_safe(name, target):
-    """True si `name` es un alias de git cuyo subcomando es integrado y no hace
-    commit (p. ej. alias.st=status). Alias de shell (`!…`), alias de alias,
-    órdenes externas, destino desconocido o cualquier error → False."""
+ALIAS_MAX_DEPTH = 5
+
+
+def alias_kind(name, target):
+    """Clasifica `git <name>` resolviendo la cadena de alias una vez por nivel:
+    "safe"    alias que acaba en un subcomando integrado sin commit (alias.st=status);
+    "shell"   la cadena llega a un alias de shell (`!…`), un ciclo, supera la
+              profundidad o falla la consulta: destino desconocido (fail-closed);
+    "commit"  cualquier otro caso (alias a commit, orden externa git-<name>, no
+              resoluble): se trata como commit en el destino."""
     if target is UNKNOWN or not os.path.isdir(target):
-        return False
-    try:
-        res = subprocess.run(["git", "-C", target, "config", "--get", "alias." + name],
-                             capture_output=True, text=True, timeout=2)
-    except Exception:
-        return False
-    if res.returncode != 0:
-        return False
-    words = res.stdout.split()
-    return bool(words) and (words[0] in GIT_BUILTINS or words[0] in COMMIT_OPS) \
-        and words[0] not in OPS
+        return "commit"
+    seen = set()
+    for _ in range(ALIAS_MAX_DEPTH):
+        if name in seen:
+            return "shell"  # ciclo
+        seen.add(name)
+        try:
+            res = subprocess.run(["git", "-C", target, "config", "--get", "alias." + name],
+                                 capture_output=True, text=True, timeout=2)
+        except Exception:
+            return "shell"
+        if res.returncode != 0:
+            return "commit"  # no es alias: orden externa
+        value = res.stdout.strip()
+        if value.startswith("!"):
+            return "shell"
+        words = value.split()
+        if not words:
+            return "commit"
+        first = words[0]
+        if first in OPS:
+            return "commit"
+        if first in GIT_BUILTINS or first in COMMIT_OPS:
+            return "safe"
+        name = first  # alias de alias u orden externa: seguir la cadena
+    return "shell"  # demasiado profunda
 
 
 def main():

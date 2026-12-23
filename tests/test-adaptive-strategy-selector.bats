@@ -89,3 +89,21 @@ teardown() {
   run bash "$SCRIPT"
   [ "$status" -ne 0 ]
 }
+
+@test "heavy y mid (vocabulario del catálogo) son aceptados" {
+  run bash "$SCRIPT" heavy
+  [ "$status" -eq 0 ]
+  echo "$output" | python3 -c "import sys,json; json.load(sys.stdin)"
+  run bash "$SCRIPT" mid
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"tier":"mid"'* ]]
+}
+
+@test "todo tier del catálogo model-capabilities.yaml es aceptado" {
+  tiers=$(grep -hE '^\s*tier:' "$REPO_ROOT/config/model-capabilities.yaml" | awk '{print $2}' | sort -u)
+  [ -n "$tiers" ]
+  for t in $tiers; do
+    run bash "$SCRIPT" "$t"
+    [ "$status" -eq 0 ] || { echo "tier rechazado: $t"; false; }
+  done
+}

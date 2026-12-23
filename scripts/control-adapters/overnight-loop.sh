@@ -56,6 +56,8 @@ _scan_tasks() {
 }
 
 ack_incomplete() {  # el efecto puede seguir vivo: no se acusa STOPPED
+  # Congelado en lint-dato-en-filtro: $1 solo es texto fijo de este fichero y PID ya
+  # validados con ^[1-9][0-9]{0,9}$; jq puede faltar y este acuse tiene que salir igual.
   printf '{"native_state":"RUNNING","pending_manual":"%s"}\n' "$1"
 }
 
