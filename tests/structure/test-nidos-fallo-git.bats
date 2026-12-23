@@ -206,16 +206,27 @@ SHIM
 @test "orchestrator: de ocho arranques simultáneos solo uno lanza worker" {
   setup_orch
   export PARALLEL_RUN_TS=estampida
-  local pids=() i
+  local pids=() i rc winner="" refused=0
   for i in $(seq 8); do
     bash "$ORCH" SE-200 > "$BASE/run-$i.log" 2>&1 3>&- &
     pids+=("$!")
   done
   sleep 3
   touch "$GATE"
-  wait "${pids[@]}" || true
+  # Cada estado se recoge por separado: el que gana sale 0, los demás 1.
+  for i in $(seq 8); do
+    rc=0
+    wait "${pids[i - 1]}" || rc=$?
+    case "$rc" in
+      0) [ -z "$winner" ]; winner="$BASE/run-$i.log" ;;
+      1) grep -q 'already reserved' "$BASE/run-$i.log"; refused=$((refused + 1)) ;;
+      *) echo "arranque $i: estado $rc" >&2; return 1 ;;
+    esac
+  done
+  [ -n "$winner" ]
+  [ "$refused" -eq 7 ]
   [ "$(ls -A "$STARTED" | wc -l)" -eq 1 ]
-  [ "$(grep -l 'already reserved' "$BASE"/run-*.log | wc -l)" -eq 7 ]
+  grep -q "failures       : 0" "$winner"
 }
 
 @test "orchestrator: la reserva se libera y el mismo nombre vale en otra ejecución" {
