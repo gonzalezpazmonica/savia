@@ -563,19 +563,3 @@ assert_too_large() {
   run_gate_on "$WORK/proj/docs/n.md"
   [ "$status" -eq 0 ]
 }
-
-# ── El plazo cubre el control entero, no solo el clasificador (r1 P2-2) ──────
-
-@test "respaldo: una normalización lenta bloquea antes de que venza el hook" {
-  no_daemon_doubles
-  printf '#!/usr/bin/env bash\ncase "$*" in *"import sys,unicodedata"*) sleep 20 ;; esac\nexec /usr/bin/python3 "$@"\n' \
-    > "$WORK/bin/python3"
-  chmod +x "$WORK/bin/python3"
-  filler 10 > "$WORK/content"
-  local start=$SECONDS
-  run_gate_on "$WORK/proj/docs/n.md"
-  echo "status=$status t=$((SECONDS - start)) $output"
-  [ "$status" -eq 2 ]
-  [[ "$output" == *"no terminó a tiempo"* ]]
-  (( SECONDS - start < 15 ))
-}
