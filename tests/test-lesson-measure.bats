@@ -1,12 +1,13 @@
 #!/usr/bin/env bats
 # BATS tests for SE-473 S0 — medicion de almacenes de lecciones (solo lectura)
-# SPEC: docs/specs/SE-473-contestable-lessons.spec.md (AC1, AC2 primer requisito, D3)
+# Ref: docs/specs/SE-473-contestable-lessons.spec.md (AC1, AC2 primer requisito, D3)
 # SCRIPT: scripts/lesson-pipeline.sh measure -> scripts/lib/lesson_measure.py
 # Safety: cada test usa una raiz temporal propia; el script no escribe en ella.
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  SCRIPT="$REPO_ROOT/scripts/lesson-pipeline.sh"
+  SCRIPT="scripts/lesson-pipeline.sh"
+  SCRIPT="$REPO_ROOT/$SCRIPT"
   unset SCL_VAULT_DIR LESSONS_DIR GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
   WS="$(mktemp -d)"
   VAULT="$WS/vaults/SaviaLearning/learning"
@@ -62,7 +63,7 @@ vault_git() {
   [[ "$output" != *"$WS"* ]]
 }
 
-@test "negativo: una leccion no activa no cuenta en los porcentajes" {
+@test "negativo (skip): una leccion no activa no cuenta en los porcentajes" {
   lp "$VAULT" LP-1 proposed
   lp "$VAULT" LP-2 canary
   measure
@@ -71,7 +72,7 @@ vault_git() {
   [ "$(q "d['almacenes']['savialearning']['pct_sin_scope']")" = "None" ]
 }
 
-@test "negativo: scope vacio, lista vacia o bloque sin hijos cuentan como ausentes" {
+@test "empty: scope vacio, lista vacia o bloque sin hijos cuentan como ausentes" {
   lp "$VAULT" LP-1 active '  scope: {}\n  evidence_refs: []'
   lp "$VAULT" LP-2 active '  scope:\n  evidence_refs:\n  target: criterio'
   measure
@@ -79,7 +80,7 @@ vault_git() {
   [ "$(q "d['almacenes']['savialearning']['pct_sin_evidence_refs']")" = "100.0" ]
 }
 
-@test "negativo: scope citado en el cuerpo no cuenta como metadato" {
+@test "invalid: scope citado en el cuerpo no cuenta como metadato" {
   lp "$VAULT" LP-1 active
   printf '\nscope: todo\nevidence_refs: [x]\n' >> "$VAULT/LP-1.md"
   measure
@@ -87,7 +88,7 @@ vault_git() {
   [ "$(q "d['almacenes']['savialearning']['pct_sin_evidence_refs']")" = "100.0" ]
 }
 
-@test "almacen ausente se informa como ausente, nunca como cero por ciento" {
+@test "missing: almacen ausente se informa como ausente, nunca como cero por ciento" {
   rm -rf "$WS/output/lessons"
   measure
   [ "$status" -eq 0 ]
@@ -112,7 +113,7 @@ vault_git() {
   [ "$(q "d['almacenes']['lesson_pipeline']['inferred']")" = "0" ]
 }
 
-@test "negativo: fichero sin frontmatter o registro roto salen con 4, sin resultado favorable" {
+@test "error: fichero sin frontmatter o registro roto salen con 4, sin resultado favorable" {
   printf 'sin cabecera\n' > "$VAULT/LP-9.md"
   measure
   [ "$status" -eq 4 ]
@@ -190,9 +191,31 @@ vault_git() {
   [ "$(find "$WS" -type f -exec sha256sum {} + | sort)" = "$before" ]
 }
 
-@test "uso: argumento desconocido o raiz inexistente salen con 2" {
+@test "invalid: argumento desconocido o raiz nonexistent salen con 2" {
   measure --nope
   [ "$status" -eq 2 ]
   run bash "$SCRIPT" measure --root "$WS/no-existe"
   [ "$status" -eq 2 ]
+}
+
+@test "el envoltorio mantiene set -uo pipefail" {
+  head -3 "$SCRIPT" | grep -q "set -uo pipefail"
+}
+
+@test "zero: almacenes empty dan porcentajes null y muestra empty" {
+  measure
+  [ "$status" -eq 0 ]
+  [ "$(q "d['activas_unicas']")" = "0" ]
+  [ "$(q "d['pct_con_scope_y_evidencia']")" = "None" ]
+  [ "$(q "d['muestra']")" = "[]" ]
+}
+
+@test "boundary: muestra zero es valida y negativa es un error de uso" {
+  lp "$VAULT" LP-1 active
+  measure --sample 0
+  [ "$status" -eq 0 ]
+  [ "$(q "d['muestra']")" = "[]" ]
+  measure --sample -1
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--sample"* ]]
 }
