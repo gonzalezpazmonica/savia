@@ -21,3 +21,10 @@ setup() { cd "$BATS_TEST_DIRNAME/.." || exit 1; }
   [ "$output" = "0" ]
   grep -qi 'sea cual sea la confianza' "$SKILL"
 }
+
+@test "ningún documento de voz permite ejecutar sin confirmación" {
+  run grep -l 'VOICE_AUTO_EXECUTE' "$SKILL" .claude/commands/inbox-check.md docs/rules/domain/messaging-config.md
+  [ "$status" -eq 1 ]
+  grep -qi 'sea cual sea la confianza' .claude/commands/inbox-check.md
+  grep -qi 'sea cual sea la confianza' docs/rules/domain/messaging-config.md
+}
