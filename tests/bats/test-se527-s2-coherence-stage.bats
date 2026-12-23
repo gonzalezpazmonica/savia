@@ -182,3 +182,12 @@ PY
   grep -qE 'SW.*ambiguo' "$report"
   grep -qE 'premise-drift.*no está en el corpus' "$report"
 }
+
+@test "informe: recoge la ejecución real de /coherence-court antes y después (Q2)" {
+  report="$REPO_ROOT/docs/evidence/SE-527-S2-validacion.md"
+  grep -qE '^## Ejecución real de `/coherence-court`' "$report"
+  grep -qE '^\| Antes .*coherence-factual-judge.*FAIL' "$report"
+  grep -qE '^\| Después .*coherence-stage-judge.*factual, scope, objectives, premise-drift.*FAIL' "$report"
+  run grep -nF 'Sigue pendiente, o la dispensa la operadora' "$report"
+  [ "$status" -eq 1 ]
+}
