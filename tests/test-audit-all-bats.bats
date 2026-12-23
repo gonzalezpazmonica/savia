@@ -294,6 +294,45 @@ mk_sweep_root() {
   [ "$status" -ne 0 ]
 }
 
+# ── El paso del workflow propaga el fallo del barrido ───────────────────────
+
+# Extrae el bloque run del paso «Run full audit sweep» y lo deja en el repo de prueba.
+mk_workflow_step() {
+  mk_sweep_root
+  cp "$SCRIPT" "$SWEEP/scripts/"
+  python3 -I - .github/workflows/bats-audit-sweep.yml "$SWEEP/step.sh" <<'EOF'
+import re, sys, textwrap
+text = open(sys.argv[1], encoding="utf-8").read()
+step = re.search(r"- name: Run full audit sweep\n(.*?)(?=\n      - |\Z)", text, re.S).group(1)
+assert "shell:" not in step, "con shell: propio cambian las opciones; revisar este test"
+body = textwrap.dedent(step.split("run: |\n", 1)[1])
+open(sys.argv[2], "w").write(body.replace("${{ inputs.min_score || '80' }}", "80"))
+EOF
+  echo '@test "x" { :; }' > "$SWEEP/tests/a.bats"
+}
+
+@test "workflow: un barrido con auditor roto deja el paso en rojo (bash -e, el de GitHub)" {
+  mk_workflow_step
+  printf '#!/usr/bin/env bash\nexit 42\n' > "$SWEEP/scripts/test-auditor.sh"
+  chmod +x "$SWEEP/scripts/test-auditor.sh"
+  cd "$SWEEP"
+  REPO_ROOT="$SWEEP" GITHUB_OUTPUT="$SWEEP/gh_output" run bash -e step.sh
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"auditor falló en a.bats"* ]]
+  [[ "$output" != *"::notice::"* ]]
+}
+
+@test "workflow: un barrido que muere sin resumen deja el paso en rojo" {
+  mk_workflow_step   # sin test-auditor.sh: el guion sale antes de imprimir el resumen
+  cd "$SWEEP"
+  REPO_ROOT="$SWEEP" GITHUB_OUTPUT="$SWEEP/gh_output" run bash -e step.sh
+  [ "$status" -ne 0 ]
+  # control: sin -e el mismo bloque acabaría en verde, así que la protección es el -e
+  REPO_ROOT="$SWEEP" GITHUB_OUTPUT="$SWEEP/gh_output" run bash step.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"0% compliance"* || "$output" == *"(0%)"* ]]
+}
+
 @test "sweep: si no puede escribir los resultados por fichero el barrido falla" {
   mk_sweep_root
   mkdir -p "$SWEEP/tmp"
