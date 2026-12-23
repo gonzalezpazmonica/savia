@@ -111,4 +111,19 @@ describe('SE-489 vault_rag con route', () => {
       }
     } finally { await client.close(); }
   }, 60_000);
+
+  it('route M6 elige una ruta, la registra en la traza y respeta AC-7', async () => {
+    const client = await start();
+    try {
+      await client.callTool({ name: 'vault_rag_sync', arguments: { dome: 'docs' } });
+      const ask = async (query: string) => JSON.parse(text(await client.callTool({ name: 'vault_rag', arguments: { query, domes: ['docs'], route: 'M6' } })));
+      for (const [query, chosen] of [['SE-481', 'M0 exact-identifier'], ['norma vigente de merge', 'M5 temporal'], ['anexo II del merge', 'M3 structural-reference']]) {
+        const [r] = (await ask(query)).results;
+        expect(r.trace.route).toBe('M6');
+        expect(r.trace.steps.find((s: any) => s.step === 'm6:route').detail).toBe(chosen);
+      }
+      const [r] = (await ask('confianza del equipo')).results;
+      expect(r.trace.steps.find((s: any) => s.step === 'm6:route').detail).not.toMatch(/^M4/);
+    } finally { await client.close(); }
+  }, 60_000);
 });

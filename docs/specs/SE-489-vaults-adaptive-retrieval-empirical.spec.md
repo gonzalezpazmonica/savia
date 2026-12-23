@@ -135,3 +135,17 @@ Rutas opt-in: el revert de la PR o el parámetro `route` ausente devuelven el co
 ### Portability classification
 
 - [x] **PURE_BASH** (equivalente: lógica en el servidor y su CLI, independiente del frontend)
+
+## Evidencia por criterio (inventario a 2026-12-23)
+
+La spec sigue APPROVED: AC-5 y AC-6 no se cumplen. Rutas relativas a `projects/savia-vaults/`.
+
+| AC | Estado | Evidencia y lo que falta |
+|---|---|---|
+| AC-1 | Hecho | `eval/evidence-bench/cases.jsonl`, `eval/evidence-bench/schema.json`, `tests/bats/se489-evidence-bench.bats` (en la raíz). |
+| AC-2 | M1–M6 hechas; M7 parcial | `src/retrieval/routes/` y `tests/retrieval/security-battery.ts`; M6 en `src/retrieval/routes/m6-router.ts` y `tests/retrieval/m6-router.test.ts`. M7 (`src/rag/quantized-search.ts`) no está registrada como ruta: solo la usa `scripts/bench-quantization.ts`, sin batería. |
+| AC-3 | Hecho | `src/rag/structure-index.ts`, `src/rag/binary-store.ts`; `tests/unit/rag/structure-index.test.ts`, `tests/unit/rag/binary-store.test.ts`. |
+| AC-4 | Hecho | `tests/e2e/mcp-rag-route.test.ts`. |
+| AC-5 | Parcial | Informes sueltos por ruta en `docs/audits/20261030-se489-m*.md` (M7 en `docs/audits/` de la raíz). Falta M6, el informe consolidado y la segunda fase de R2 (generador y *oracle evidence*). |
+| AC-6 | Parcial | Decisión propuesta en M1–M5 y M7. Falta M6 y el informe final. |
+| AC-7 | Hecho | `src/retrieval/runner.ts` (`BUDGET_REQUIRED`); M6 en `chooseByCandidates` (`src/retrieval/routes/m6-router.ts`). |

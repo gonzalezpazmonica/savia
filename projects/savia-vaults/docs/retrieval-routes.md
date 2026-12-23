@@ -216,3 +216,25 @@ Fuera del alcance de la base, pendiente de las rutas que lo necesiten:
 
 Medición: `scripts/bench-m34.ts` (una ruta por proceso, y `compare` con la regla de AC-6).
 
+## 8. M6: el router
+
+`routes/m6-router.ts`. Determinista, sin modelo. Elige otra ruta y se la delega; el motivo queda en la traza como el paso `m6:route <ruta> <motivo>`. Gana la primera señal de esta tabla:
+
+| Orden | Señal | Ruta | Motivo |
+|---|---|---|---|
+| 1 | La petición lleva `asOf` | M5 | `as-of` |
+| 2 | La consulta pide vigencia, revisión, versión o sustitución | M5 | `temporal` |
+| 3 | Cita cláusula, anexo, artículo o § con número | M3 | `structural-reference` |
+| 4 | Lleva un identificador con forma de código (`SE-489`, `CT-2026-014`) | M0 | `exact-identifier` |
+| 5 | Lleva una negación | M0 | `negation` |
+| 6 | Sin candidatos, o el primero lo es en los dos recuperadores | M0 | `no-candidates`, `confident` |
+| 7 | Poca confianza y los 5 primeros en 1 o 2 documentos | M1 | `low-confidence-concentrated` |
+| 8 | Poca confianza y 3 documentos | M0 | `low-confidence` |
+| 9 | Poca confianza y 4 o 5 documentos, con `budget` declarado, `maxModelCalls ≥ 2` y `maxInputTokens ≥ 1` | M4 | `low-confidence-dispersed` |
+| 10 | Como la 9, sin ese presupuesto | M0 | `dispersed-no-budget`, `dispersed-no-model-budget` |
+
+- **AC-7:** M4 solo se elige si la petición declara presupuesto. Cualquier `budget` cuenta, también el que solo fija `maxHops`: el resto toma los valores por defecto.
+- Los candidatos del sondeo (filas 6 a 10) se reutilizan en la ruta elegida: no se buscan ni se descuentan dos veces.
+- Elige la petición, nunca el contenido de las notas.
+- **Sin medir:** las señales y los umbrales son hipótesis de diseño. Los informes de M1 y M4 proponen no adoptarlas tal como están; el router las incluye porque la spec lo pide y sigue siendo opt-in. La decisión sobre M6 necesita su medición en el banco (AC-5, AC-6).
+

@@ -6,3 +6,4 @@ import './m3-structure.js';
 import './m4-llm-nav.js';
 import './m5-graph.js';
 import './m2-rerank.js';
+import './m6-router.js';
