@@ -88,7 +88,7 @@ get_field() {
 }
 
 # Status categories (display order)
-STATUSES=(PROPOSED DRAFT APPROVED ACCEPTED IN_PROGRESS IMPLEMENTED DONE DEPRECATED REJECTED DISCARDED SUPERSEDED UNLABELED)
+STATUSES=(PROPOSED DRAFT APPROVED ACCEPTED IN_PROGRESS IMPLEMENTED DONE DEPRECATED RETIRED REJECTED DISCARDED SUPERSEDED UNLABELED)
 
 # Normalize a status string to one of the canonical categories (case-insensitive)
 normalize_status() {
@@ -107,6 +107,7 @@ normalize_status() {
     IMPLEMENTED*|IMPLEMENTADO*|DONE*) printf 'IMPLEMENTED' ;;
     REJECTED*|RECHAZADO*) printf 'REJECTED' ;;
     DEPRECATED*) printf 'DEPRECATED' ;;
+    RETIRED*) printf 'RETIRED' ;;
     DISCARDED*|DESCARTADO*) printf 'DISCARDED' ;;
     SUPERSEDED*) printf 'SUPERSEDED' ;;
     *) printf 'UNLABELED' ;;
