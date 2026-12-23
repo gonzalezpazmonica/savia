@@ -40,9 +40,23 @@ El JSON se parsea una vez; cada hook recibe la misma entrada por stdin. Primero 
 - Tiempo por hook: 100 s uniforme (el mayor `timeout` de settings.json); el generador rechaza un settings con un timeout mayor o no numérico. `DISPATCH_HOOK_TIMEOUT` solo admite un entero de 1 a 100: `0` desactivaría el límite.
 - El exit 1 de un hook suelto es no bloqueante en Claude Code y bloqueante aquí: esa diferencia es buscada y es lo que el modo sombra (S3 restante) debe inventariar antes de sustituir registros (AC-9).
 
+## Sombra offline (SE-510 AC-9)
+
+`python3 scripts/ablation_kernel.py shadow` da la misma entrada (los dos corpus de guardas) a los hooks sueltos y al despachador, y clasifica cada veredicto distinto (ALLOW, ASK, BLOCK):
+
+- `esperada-exit1`: el hook suelto salió 1 y el despachador bloqueó culpándole de ello.
+- `inesperada`: cualquier otra.
+
+El recibo (`output/ablation/se510-shadow-receipt.json`) lleva el inventario de hooks que salieron 1, con motivo y casos. Exit 0 sin discrepancias, 1 con alguna, 2 si no se puede medir. La CI la corre sobre el corpus D1 (`tests/bats/test-se510-dispatch-shadow.bats`); sin `--corpus` corre los dos y tarda varios minutos.
+
+Lo que no mide: órdenes de uso real, herramientas distintas de Bash, hooks `prompt` y `async`. Con estos corpus da 0 discrepancias y el inventario sale vacío; eso no cumple AC-9 por sí solo.
+
 ## Pendiente antes de registrar el despachador (S3 restante / S4)
 
 Señalado en la revisión de #1616; no bloquea mientras el despachador no esté registrado:
+
+- **Sombra en uso real (AC-9).** La semana de sombra exige registrar en `settings.json` un hook que compare sin bloquear, aislando los efectos de ejecutar cada hook dos veces (contadores, telemetría).
+- **Registro de bloqueos (D3.3).** El despachador todavía no anota en `output/guard-blocks.jsonl` el bloqueo que hace en nombre de una guarda.
 
 - **Timeout exterior.** Si Claude Code mata al despachador por su propio `timeout`, lo trata como error no bloqueante y la acción pasa. El `timeout` del registro debe cubrir la suma de los bloqueantes y medirse con el bench de latencia (AC-8).
 - **Semántica del matcher.** La regex anclada `^(m)$` se asume igual a la de Claude Code; el modo sombra (AC-9) debe confirmarlo antes de sustituir registros.
