@@ -109,7 +109,7 @@ Conclusión: el hueco es real. Se reutiliza el patrón de `dome-guard.sh` con su
 - los datos medidos son estado operativo: se quedan fuera del repo; a la PR solo llegan cifras agregadas.
 - convivencia: el `PostToolUse` de `prompt-injection-guard` (WebFetch, WebSearch, Bash, `mcp__.*`) escanea lo que vuelve; esta medida no añade hook y el `PreToolUse` de S1 mira la llamada antes de salir. Son eventos distintos y no se pisan.
 - escenas de la medida: confirmadas por la operadora el 2026-11-28 («Sí, es eso»), con la lista de webs «Documentación + GitHub + claude.com». Con persona, una web fuera de la lista pregunta «Savia quiere abrir una web que no está en tu lista. Sitio: X. ¿La abro?»; sin persona se rechaza sin pregunta y queda la línea «se bloqueó una web fuera de tu lista: X» en el registro de decisiones (`output/mcp-effect-guard/decisions.jsonl`). Si el registro no se puede escribir, el rechazo lo dice («No se pudo guardar en el registro de decisiones») en vez de darla por guardada.
-- entrega al aviso de la mañana: **pendiente**. En S1 nadie lee ese registro, así que la parte «se deja un aviso para la mañana» de la escena 2 (y la del merge, punto 8) no llega todavía a la persona; el texto del rechazo dice solo lo que es cierto. Motivo: el canal es `pulse inbox` (SE-518), cuyos contratos tienen un único escritor por fichero (`peticiones.json` es de Pulse); el guard no puede escribir ahí, y que Pulse lea este registro como fuente `PENDIENTE_MANANA` es un cambio de SE-518 que queda para una slice propia.
+- entrega al aviso de la mañana (2026-12-23): `projects/pulse/pulse/efectos.py` lee el registro de decisiones de la copia principal y de sus worktrees (o las rutas de `PULSE_EFECTOS_REGISTRO`) y publica los rechazos sin persona de las últimas 24 h como petición `PENDIENTE_MANANA` en `peticiones.json`; lo llaman `pulse latido` (cada pasada) y `pulse deliver`, y se ve en `pulse status`, `pulse inbox` y en Soul. El guard no cambia y Pulse sigue siendo el único escritor de ese fichero. Un registro ilegible es un aviso («no sé si se bloqueó algo»), no silencio; ningún texto libre del registro pasa al aviso. Límite: un worktree borrado antes de la pasada se lleva su registro.
 - lista por instalación: `config/webfetch-allow-hosts` es la lista por defecto; si existe `~/.savia/webfetch-allow-hosts`, la sustituye como lista local. La intersección con el `main` remoto del punto 2 se mantiene, así que la lista de la persona solo puede quitar hosts; vacía, ilegible, de más de 64 KiB o que no sea un fichero normal, ninguno pasa. Sin `HOME` en el entorno se busca en el directorio de la cuenta; un proceso con otro `HOME` (sandbox, entorno limpio) no ve el recorte de la persona y usa la lista por defecto, que nunca pasa de la del `main` remoto. La línea del registro sin persona se elige por el tipo de rechazo (`kind`) que pone la comprobación de la dirección, no por el texto del motivo.
 
 ## Criterios de aceptación
@@ -134,6 +134,20 @@ Conclusión: el hueco es real. Se reutiliza el patrón de `dome-guard.sh` con su
 | AC-10 | Ningún test puede pasar sin el guard. Los que esperan `ask` o `deny` (AC-2..8c) se ejecutan contra el árbol sin el hook y fallan. Los que esperan «pasa» o «no decide» (AC-1, el positivo de AC-6, el «sí autoriza» de AC-7, el «endurecer» de AC-2b, la delegación de AC-8, el WebSearch que pasa en AC-8b) darían lo mismo sin hook, así que se ejecutan contra un mutante del núcleo que responde `ask` a todo, y fallan | revisión | evidencia en el PR de S1 (las dos ejecuciones) |
 | AC-11 | Medida de S1: decisiones que habrían sido `ask` por día en modo `observe`, sobre una semana de uso, publicada antes de que la operadora decida el paso a `enforce`. Si no se publica antes de `OBSERVE_UNTIL`, el paso automático ocurre igual: la medida informa la decisión, no la retrasa | experimento | informe en `output/` |
 | AC-12 | `capability-entropy.py --check` PASS; `validate-ci-local.sh --quick` verde | CI | — |
+
+## Evidencia por criterio (2026-12-23)
+
+La spec sigue APPROVED. Comprobado en local sobre `origin/main` 763bcf11e más el aviso de la mañana.
+
+| AC | Estado | Evidencia |
+|---|---|---|
+| AC-1..AC-8c | cubiertos | `tests/hooks/test-se508-mcp-effect-guard.bats` y `tests/hooks/test-se508-s1-control.bats`; binding: `scripts/opencode-plugin/savia-gates/__tests__/mcp-effect-guard.test.ts` |
+| AC-9 | cubierto | `tests/hooks/test-se508-mcp-guard-parity.bats` |
+| AC-10 | evidenciado | las dos ejecuciones, en la descripción de la PR #1525 |
+| AC-11 | **pendiente** | no consta informe de la medida; `OBSERVE_UNTIL` (2026-11-24) ya pasó y el núcleo está en `enforce` |
+| AC-12 | cubierto | `capability-entropy.py --check` y `validate-ci-local.sh --quick` |
+| Escena 2 / punto 8 (aviso de la mañana) | cubierto | `projects/pulse/tests/test_efectos.py`, `tests/bats/se508-s1-aviso-manana.bats` |
+| Punto 4, premisa de redirecciones (S1) | **sin verificar** | la PR #1525 lo declara; `enforce` deja pasar hosts permitidos sin que la premisa esté comprobada |
 
 ## Plan por slices
 

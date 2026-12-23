@@ -11,7 +11,7 @@ import signal
 import subprocess
 import sys
 
-from . import backup, catalogo, events, nocturna, schema, status, store
+from . import backup, catalogo, efectos, events, nocturna, schema, status, store
 from .store import EntradaInvalida, PulseError
 
 
@@ -146,6 +146,14 @@ def _run(root, a):
     return rc
 
 
+def _publicar_efectos(root):
+    """Bloqueos del guard de efectos al aviso de la mañana (SE-508). Si falla, se dice y la pasada sigue."""
+    try:
+        efectos.publicar(root)
+    except PulseError as exc:
+        print("pulse: no pude publicar los bloqueos del guard de efectos: %s" % exc, file=sys.stderr)
+
+
 def _validate(a):
     sch = schema.load_schema(a.contrato)
     try:
@@ -190,7 +198,9 @@ def main(argv=None):
         elif a.cmd == "latido":
             events.write_latido(root, a.pasada, a.ttl, a.duracion, a.fuente_vencida)
             print("latido publicado (pasada %d)" % a.pasada)
+            _publicar_efectos(root)
         elif a.cmd == "deliver":
+            _publicar_efectos(root)
             try:
                 r = backup.entregar(root, a.max_validez)
             except backup.PasadaEnCurso as exc:
