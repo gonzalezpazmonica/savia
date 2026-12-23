@@ -124,6 +124,13 @@ undetermined() {
   undetermined
 }
 
+@test "AC4: negative — a hole at the start of the window yields no candidates" {
+  use alpha "$OLD"
+  cover "2026-04-16"
+  run report
+  undetermined
+}
+
 @test "AC4: negative — no activity inside a window shorter than the gap yields no candidates" {
   use alpha "2026-06-20T10:00:00Z"
   run report --days 7
