@@ -20,29 +20,80 @@ import subprocess
 import sys
 from pathlib import Path
 
-VACIOS = ("", "[]", "{}", "null", "~", "''", '""')
+VACIOS = ("", "null", "~")
 FECHAS = ("date", "created_utc", "created", "autorizado_utc")
+CLAVE = re.compile(r"""(?:"[^"]*"|'[^']*'|[^"'\[\]{}:]+):(?:[ \t]+|$)""")
+
+
+def strip_comment(text):
+    """Quita el comentario YAML; una almohadilla entre comillas no lo es."""
+    quote = ""
+    for i, ch in enumerate(text):
+        if quote:
+            quote = "" if ch == quote else quote
+        elif ch in "\"'" and (i == 0 or text[i - 1] in " \t[{,:"):
+            quote = ch
+        elif ch == "#" and (i == 0 or text[i - 1] in " \t"):
+            return text[:i].rstrip()
+    return text.rstrip()
+
+
+def scalar(value):
+    """El valor sin comillas, o "" si no dice nada (null, [ ], [''], {k: ~})."""
+    value = value.strip()
+    if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1].strip()
+    if value[:1] + value[-1:] in ("[]", "{}"):
+        return value if any(map(content, value[1:-1].split(","))) else ""
+    return "" if value.lower() in VACIOS else value
+
+
+def content(item):
+    """Lo que aporta un elemento de lista o un par clave: valor."""
+    item = item.strip()
+    while item == "-" or item.startswith("- "):
+        item = item[1:].lstrip()
+    key = CLAVE.match(item)
+    return scalar(item[key.end():] if key else item)
+
+
+def depth(line):
+    return len(line) - len(line.lstrip())
+
+
+def children(lines, i, indent):
+    """Lineas que cuelgan de lines[i], incluida la lista a su misma altura."""
+    block = []
+    for child in lines[i + 1:]:
+        s = child.strip()
+        if not s:
+            continue
+        item = depth(child) == indent and (s == "-" or s.startswith("- "))
+        if depth(child) <= indent and not item and not s.startswith("#"):
+            break
+        block.append(child)
+    return block
 
 
 def field(meta, name):
-    """Valor de `name` en un bloque clave: valor, incluido el bloque sangrado."""
+    """Valor de `name` al nivel de la entidad, incluido su bloque sangrado."""
     lines = meta.splitlines()
     for i, line in enumerate(lines):
-        m = re.match(r"([ \t]*)" + name + r":(?:[ \t]+(.*))?[ \t]*$", line)
-        if not m:
+        if re.match(r"entity:[ \t]*(?:#.*)?$", line):
+            lines = children(lines, i, 0)
+            break
+    level = next((depth(x) for x in lines if re.match(r"[ \t]*[^\s#-][^:]*:", x)), 0)
+    for i, line in enumerate(lines):
+        m = re.match(r"[ \t]*" + name + r":(?:[ \t]+(.*))?$", line.rstrip())
+        if not m or depth(line) != level:
             continue
-        value = (m.group(2) or "").strip()
+        value = strip_comment((m.group(1) or "").strip())
+        if re.match(r"[|>][-+0-9]*$", value):  # bloque literal: todo es texto
+            return "\n".join(x.strip() for x in children(lines, i, level))
         if value:
-            return "" if value in VACIOS else value
-        indent, block = len(m.group(1)), []
-        for child in lines[i + 1:]:
-            stripped = child.strip()
-            depth = len(child) - len(child.lstrip())
-            if stripped and (depth > indent or (depth == indent and stripped.startswith("- "))):
-                block.append(stripped)
-            elif stripped:
-                break
-        return "\n".join(block)
+            return scalar(value)
+        kept = (strip_comment(x.strip()) for x in children(lines, i, level))
+        return "\n".join(x for x in kept if content(x))
     return ""
 
 
@@ -88,8 +139,8 @@ def instinct_store(path):
         raise ValueError("registro de instintos sin lista")
     rows = []
     for i, item in enumerate(entries):
-        meta = "\n".join(f"{k}: {json.dumps(v) if not isinstance(v, str) else v}"
-                         for k, v in item.items())
+        # Todo como JSON: un texto multilinea no puede inyectar otras claves.
+        meta = "\n".join(f"{k}: {json.dumps(v)}" for k, v in item.items())
         rows.append(lesson(str(item.get("id", i)), meta, item.get("enabled") is not False))
     return rows, 0
 
