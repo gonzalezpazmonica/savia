@@ -175,3 +175,37 @@ PY
   [ "$status" -eq 1 ]
   [[ "$output" == *"error: caducada"* ]]
 }
+
+create_once() { # crea una puntual vencida y aprobada; deja el id en TASK_ID
+  run bash "$CLI" create --name unica --schedule "2020-01-01T10:00:00" --instructions x --origin owner
+  [ "$status" -eq 0 ]
+  TASK_ID=$(printf '%s\n' "$output" | sed -n 's/^created \([^:]*\):.*/\1/p')
+  bash "$CLI" approve "$TASK_ID" >/dev/null
+}
+
+@test "once ya ejecutada y bloqueada despues: approve no la rearma" {
+  create_once
+  run bash "$CLI" run-due
+  [[ "$output" == *"recorded"* ]]
+  edit_task 't["instructions"] = "otra"'
+  run bash "$CLI" run "$TASK_ID"
+  [[ "$output" == *"blocked_revalidation"* ]]
+  run bash "$CLI" approve "$TASK_ID"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no se rearma"* ]]
+  run bash "$CLI" run-due
+  [[ "$output" == *"no due tasks"* ]]
+}
+
+@test "once con historial ilegible o incompleto (missing): approve no la rearma" {
+  create_once
+  run bash "$CLI" run-due
+  [[ "$output" == *"recorded"* ]]
+  for f in "$SAVIA_AUTOMATIONS_DIR/runs/$TASK_ID"/*.json; do : > "$f"; done
+  edit_task 't["instructions"] = "otra"'
+  run bash "$CLI" run "$TASK_ID"
+  [[ "$output" == *"blocked_revalidation"* ]]
+  bash "$CLI" approve "$TASK_ID" >/dev/null
+  run bash "$CLI" run-due
+  [[ "$output" == *"no due tasks"* ]]
+}
