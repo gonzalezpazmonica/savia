@@ -7,10 +7,11 @@ Agrega fuentes locales existentes sin contenido de conversación:
 Salida: output/usage-report.md. Sin red, sin N3+.
 
 SE-409 S2: candidatas a DEPRECATED = skills sin uso en los últimos N días (90).
-Solo propone; no borra ni edita nada. Falla cerrado: si el registro no cubre la
-ventana entera no hay candidatas, y una skill más nueva que la ventana o de
-antigüedad desconocida (git) tampoco lo es. Mismo --as-of, mismo árbol y mismo
-registro dan el mismo informe.
+Solo propone; no borra ni edita nada. Falla cerrado: no hay candidatas si el
+registro no empieza antes de la ventana, si no anota nada dentro de ella o si deja
+más de 14 días seguidos sin anotar (contando hasta --as-of). Una skill más nueva
+que la ventana o de antigüedad desconocida (git) tampoco lo es. Mismo --as-of,
+mismo árbol y mismo registro dan el mismo informe.
 """
 from __future__ import annotations
 
@@ -21,6 +22,9 @@ import subprocess
 import sys
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
+
+# Con más días seguidos sin ninguna anotación, el anotador se da por parado.
+MAX_GAP_DAYS = 14
 
 
 def read_jsonl(path: str) -> tuple[list, int]:
@@ -90,6 +94,23 @@ def registry_skills(root: str) -> dict:
     return skills
 
 
+def coverage_problem(days: set, cutoff: date, as_of: date) -> str:
+    """Motivo por el que el registro no cubre [cutoff, as_of]; vacío si la cubre."""
+    if not days:
+        return "el registro está vacío o no existe"
+    if min(days) > cutoff:
+        return f"el registro empieza el {min(days)} y hace falta que cubra desde {cutoff}"
+    inside = sorted(d for d in days if d >= cutoff)
+    if not inside:
+        return f"el registro no anota nada desde {cutoff}"
+    points = [cutoff, *inside, as_of]
+    for before, after in zip(points, points[1:]):
+        if (after - before).days > MAX_GAP_DAYS:
+            return (f"el registro tiene un hueco de {(after - before).days} días "
+                    f"entre {before} y {after}")
+    return ""
+
+
 def positive(value: str) -> int:
     number = int(value)
     if number < 1:
@@ -111,7 +132,7 @@ def main() -> int:
     inv, bad = read_jsonl(os.path.join(root, "data", "skill-invocations.jsonl"))
     router, _ = read_jsonl(os.path.join(root, "output", "router-decisions.jsonl"))
 
-    per_skill, last_used, undated, first = Counter(), {}, set(), None
+    per_skill, last_used, undated, days = Counter(), {}, set(), set()
     for r in inv:
         sk = str(r.get("skill") or "unknown")
         day = day_of(r.get("ts", ""))
@@ -121,16 +142,16 @@ def main() -> int:
             continue
         if day > args.as_of:
             continue
-        first = day if first is None else min(first, day)
+        days.add(day)
         per_skill[sk] += 1
         last_used[sk] = max(day, last_used.get(sk, day))
 
     skills = registry_skills(root)
     unused = sorted(s for s in skills
                     if s not in undated and (s not in last_used or last_used[s] < cutoff))
-    covered = first is not None and first <= cutoff
+    problem = coverage_problem(days, cutoff, args.as_of)
     candidates, recent = [], []
-    if covered:
+    if not problem:
         added = added_days(root, sorted({skills[s] for s in unused}))
         for s in unused:
             day = added.get(skills[s])
@@ -146,11 +167,11 @@ def main() -> int:
     for sk, n in sorted(per_skill.items(), key=lambda kv: (-kv[1], kv[0])):
         lines.append(f"| {sk} | {n} | {last_used[sk]} |")
 
-    lines += ["", f"## Candidatas a DEPRECATED (sin uso en {args.days} días)", ""]
-    if not covered:
-        since = f"empieza el {first}" if first else "está vacío o no existe"
-        lines.append(f"No determinable: el registro {since} y hace falta que "
-                     f"cubra desde {cutoff}. Sin candidatas.")
+    lines += ["", f"## Candidatas a DEPRECATED (sin uso en {args.days} días)", "",
+              f"Cobertura exigida dentro de la ventana y hasta el corte: hueco máximo "
+              f"admitido: {MAX_GAP_DAYS} días entre anotaciones.", ""]
+    if problem:
+        lines.append(f"No determinable: {problem}. Sin candidatas.")
         summary = "candidatas no determinable (registro insuficiente)"
     else:
         lines += [f"- {s}" for s in candidates] or ["(ninguna)"]
