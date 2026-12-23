@@ -97,7 +97,7 @@ repo_savia_en_main() {
   # El hook recorta a 30000 caracteres: el relleno es de 4 bytes por carácter.
   local d fallos=""
   for d in "ver out""put/20260101-x.md" "ver private-agent-""memory/a" "ver config"".local/x" \
-    "sco""re 90/""100" "debt-sco""re: 7/""10" "3 vulnerabilities ""found" "projects/p/.human""-maps/m"; do
+    "sco""re 90/""100" "debt-sco""re: 7/""10" "3 vulnerabilities ""found" "projects/pp/.human""-maps/m"; do
     { printf '%s\n' "$d"; repite '🌿🌿🌿🌿🌿🌿🌿🌿' 3300; } | escritura "$WS/scripts/nuevo.sh"
     run hook block-gitignored-references.sh
     [[ "$status" -eq 2 && "$output" == *"Contenido gitignored"* ]] || fallos="$fallos «$d»($status)"
