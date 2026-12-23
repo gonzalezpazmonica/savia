@@ -121,15 +121,20 @@ if [[ $DETECT_EXIT -ne 0 || $PARSE_EXIT -ne 0 ]]; then
     new_disabled="true"
   fi
   # Datos por argv a un programa constante (L2); el estado conserva el formato de json.dumps.
+  # last_alert se conserva: un fallo no reinicia el enfriamiento. Estado ilegible: null.
   new_state=$(python3 -c '
 import json, sys
+try:
+    last_alert = json.loads(sys.argv[4]).get("last_alert")
+except (ValueError, AttributeError):
+    last_alert = None
 print(json.dumps({
     "last_run": sys.argv[1],
-    "last_alert": None,
+    "last_alert": last_alert,
     "consecutive_failures": int(sys.argv[2]),
     "disabled": sys.argv[3] == "true"
 }))
-' "$now_iso" "$failures" "$new_disabled" 2>/dev/null)
+' "$now_iso" "$failures" "$new_disabled" "$state" 2>/dev/null)
   write_state "$new_state"
   jq -nc --arg d "$DETECTOR_ID" --argjson f "$failures" --argjson x "$new_disabled" \
     '{detector:$d,status:"error",failures:$f,disabled:$x}'
