@@ -57,6 +57,21 @@ ops() {
   [[ "$output" != *"Sovereignty pack complete"* ]]
 }
 
+@test "pack: hostile --tier is rejected and never executed" {
+  run env HOME="$T" PATH="$STUB:$PATH" SAVIA_SOVEREIGNTY_CACHE="$T/c3" \
+    bash "$PACK" --tier "HOME[\$(touch $T/pwned)]" --dry-run
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/pwned" ]
+  [[ "$output" == *"--tier must be 1, 2 or 3"* ]]
+  [[ "$output" != *"Sovereignty pack complete"* ]]
+}
+
+@test "pack: --tier 2 dry-run is still accepted" {
+  run env HOME="$T" PATH="$STUB:$PATH" SAVIA_SOVEREIGNTY_CACHE="$T/c4" bash "$PACK" --tier 2 --dry-run
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Node.js"* ]]
+}
+
 @test "verify_pack: empty cache is rejected" {
   run ops 'verify_pack'
   [ "$status" -ne 0 ]
