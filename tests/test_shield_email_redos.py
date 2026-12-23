@@ -18,13 +18,20 @@ OLD = re.compile(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+')
 NEW = daemon.EMAIL_RE
 THRESHOLD_S = 0.5
 N = 30000
-REPS = 3
+REPS = 5
 
 
 def _time(rx, s):
     t = time.perf_counter()
     rx.search(s)
     return time.perf_counter() - t
+
+
+def _cpu_time(rx, s):
+    # CPU del proceso: no cuenta la espera del planificador en máquinas cargadas.
+    t = time.process_time()
+    rx.search(s)
+    return time.process_time() - t
 
 
 class ShieldEmailRedosTest(unittest.TestCase):
@@ -35,14 +42,19 @@ class ShieldEmailRedosTest(unittest.TestCase):
     def test_old_regex_is_quadratic_on_same_input(self):
         # Reproduce el defecto midiendo crecimiento, no segundos: con 4 veces más
         # entrada, lo lineal tarda ~4 veces más y lo cuadrático ~16.
-        small = min(_time(OLD, "%" * (N // 6)) for _ in range(REPS))
-        big = min(_time(OLD, "%" * (4 * N // 6)) for _ in range(REPS))
+        # Se alternan los dos tamaños para que un cambio de carga afecte a ambos.
+        small_s, big_s = "%" * (N // 6), "%" * (4 * N // 6)
+        small, big = [], []
+        for _ in range(REPS):
+            small.append(_cpu_time(OLD, small_s))
+            big.append(_cpu_time(OLD, big_s))
+        small, big = min(small), min(big)
         self.assertGreater(big / small, 8)
 
     def test_quadratic_detection_does_not_depend_on_machine_speed(self):
         # Reloj 4 veces más lento en avanzar = máquina 4 veces más rápida.
-        real = time.perf_counter
-        with mock.patch.object(time, "perf_counter", lambda: real() / 4):
+        real = time.process_time
+        with mock.patch.object(time, "process_time", lambda: real() / 4):
             self.test_old_regex_is_quadratic_on_same_input()
 
     def test_quadratic_detection_ignores_wall_clock(self):
