@@ -82,7 +82,7 @@ while IFS= read -r seg; do
 done < <(echo "$NORMALIZED" | grep -oE "${AT}rm[[:space:]]+${SEG}")
 
 # ─── Truncado destructivo de archivos (> file, :> file) ────────────────
-if echo "$NORMALIZED" | grep -qE "${AT}"'(cat[[:space:]]+/dev/null|true|:)[[:space:]]*>[[:space:]]*(~|/home|/etc|/boot|/root)'; then
+if grep -qE "${AT}"'(cat[[:space:]]+/dev/null|true|:)[[:space:]]*>[[:space:]]*(~|/home|/etc|/boot|/root)' < <(echo "$NORMALIZED"); then
   echo "BLOCKED [agent-git-discipline]: truncado de archivos del sistema/usuario." >&2
   exit 2
 fi
@@ -90,19 +90,19 @@ fi
 # ─── Escritura directa a dispositivos de bloque ────────────────────────
 # Cualquier destino en /dev salvo los pseudodispositivos inocuos: sd, hd, nvme, mmcblk, vd, xvd, md,
 # dm-*, mapper/, disk/by-* y los que vengan. Una lista de discos siempre se queda corta.
-if echo "$NORMALIZED" | grep -oE "${AT}dd[[:space:]]+${SEG}" | grep -oE 'of=/dev/[^[:space:]]*' \
-   | grep -qvE '^of=/dev/(null|zero|stdout|stderr|tty|fd/[0-9]+)$'; then
+if grep -qvE '^of=/dev/(null|zero|stdout|stderr|tty|fd/[0-9]+)$' \
+   < <(echo "$NORMALIZED" | grep -oE "${AT}dd[[:space:]]+${SEG}" | grep -oE 'of=/dev/[^[:space:]]*'); then
   echo "BLOCKED [agent-git-discipline]: dd escribiendo a dispositivo de bloque." >&2
   exit 2
 fi
 
-if echo "$NORMALIZED" | grep -qE "${AT}"'mkfs\.'; then
+if grep -qE "${AT}"'mkfs\.' < <(echo "$NORMALIZED"); then
   echo "BLOCKED [agent-git-discipline]: mkfs (formateo de disco)." >&2
   exit 2
 fi
 
 # ─── chown recursivo sobre home del usuario ────────────────────────────
-if echo "$NORMALIZED" | grep -qE "${AT}chown[[:space:]]+-R[[:space:]]+${SEG}"'(~|/home|/root)'; then
+if grep -qE "${AT}chown[[:space:]]+-R[[:space:]]+${SEG}"'(~|/home|/root)' < <(echo "$NORMALIZED"); then
   echo "BLOCKED [agent-git-discipline]: chown -R sobre home del usuario." >&2
   exit 2
 fi
@@ -111,12 +111,12 @@ fi
 # GIT destructive operations (SE-266 original, Pi-inspired)
 # ═══════════════════════════════════════════════════════════════════════
 
-if ! echo "$NORMALIZED" | grep -qE "$GIT_AT"; then
+if ! grep -qE "$GIT_AT" < <(echo "$NORMALIZED"); then
   exit 0
 fi
 
 # ─── git reset --hard ───────────────────────────────────────────────────
-if echo "$NORMALIZED" | grep -qE "${GIT_AT}reset[[:space:]]+${SEG}--hard"; then
+if grep -qE "${GIT_AT}reset[[:space:]]+${SEG}--hard" < <(echo "$NORMALIZED"); then
   echo "BLOCKED [agent-git-discipline]: git reset --hard — destruye todo el trabajo no commiteado." >&2
   exit 2
 fi
@@ -132,14 +132,14 @@ while IFS= read -r seg; do
 done < <(echo "$NORMALIZED" | grep -oE "${GIT_AT}clean([[:space:]]${SEG})?")
 
 # ─── git stash ──────────────────────────────────────────────────────────
-if echo "$NORMALIZED" | grep -qE "${GIT_AT}stash"; then
+if grep -qE "${GIT_AT}stash" < <(echo "$NORMALIZED"); then
   echo "BLOCKED [agent-git-discipline]: git stash oculta cambios staged de otros agentes." >&2
   echo "  Alternativa: commitea a tu rama agent/*." >&2
   exit 2
 fi
 
 # ─── git checkout . / git checkout -- . ─────────────────────────────────
-if echo "$NORMALIZED" | grep -qE "${GIT_AT}"'checkout[[:space:]]+(--[[:space:]]+)?\.([[:space:]]|$|[;&|)])'; then
+if grep -qE "${GIT_AT}"'checkout[[:space:]]+(--[[:space:]]+)?\.([[:space:]]|$|[;&|)])' < <(echo "$NORMALIZED"); then
   echo "BLOCKED [agent-git-discipline]: git checkout . destruye el working tree de todos los agentes." >&2
   exit 2
 fi
@@ -171,7 +171,7 @@ while IFS= read -r seg; do
 done < <(echo "$NORMALIZED" | grep -oE "${GIT_AT}push([[:space:]]${SEG})?")
 
 # ─── git add -A / git add . (warn, no block) ────────────────────────────
-if echo "$NORMALIZED" | grep -qE "${GIT_AT}"'add[[:space:]]+(-A|\.)[[:space:]]*$'; then
+if grep -qE "${GIT_AT}"'add[[:space:]]+(-A|\.)[[:space:]]*$' < <(echo "$NORMALIZED"); then
   echo "WARN [agent-git-discipline]: git add -A/. stagea archivos de otros agentes." >&2
   echo "  Usa: git add <path1> <path2>" >&2
 fi

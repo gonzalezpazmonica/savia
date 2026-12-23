@@ -88,7 +88,7 @@ ERRORS=""
 
 # ── Helper: comprobar si el prompt menciona un patrón ──────────────────
 prompt_contains() {
-  echo "$PROMPT" | grep -qiE "$1"
+  grep -qiE "$1" < <(echo "$PROMPT")
 }
 
 # ── Intención de solo lectura: marca explícita ───────────────────────────
