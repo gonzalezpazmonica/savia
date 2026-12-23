@@ -4,7 +4,7 @@
 savia/
 ├── .claude/
 │   ├── commands/       ← 557 comandos
-│   ├── agents/         ← 65 agentes especializados (7 con decision trees: SPEC-147)
+│   ├── agents/         ← 83 agentes especializados (7 con decision trees: SPEC-147)
 │   ├── skills/         ← 86 skills de dominio
 │   ├── hooks/          ← 58 hooks deterministas
 │   └── rules/          ← reglas de contexto y lenguaje

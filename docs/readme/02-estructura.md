@@ -36,7 +36,7 @@
 │   │       ├── spec-template.md
 │   │       └── ... (11 ficheros)
 │   │
-│   ├── agents/                  ← 27 subagentes especializados
+│   ├── agents/                  ← 83 subagentes especializados
 │   │   ├── business-analyst.md
 │   │   ├── architect.md
 │   │   ├── code-reviewer.md
@@ -76,7 +76,7 @@
 │       ├── file-size-limit.md   ← Regla 150 líneas (auto-cargado)
 │       ├── readme-update.md     ← Regla 12: actualizar READMEs (auto-cargado)
 │       ├── language-packs.md    ← Tabla de 16 lenguajes (auto-cargado)
-│       ├── agents-catalog.md    ← Tabla de 27 agentes (auto-cargado)
+│       ├── agents-catalog.md    ← Tabla de 83 agentes (auto-cargado)
 │       ├── context-health.md   ← Gestión de contexto y output-first (auto-cargado)
 │       ├── domain/              ← Reglas por dominio (bajo demanda, excluidas de auto-carga)
 │       │   ├── infrastructure-as-code.md

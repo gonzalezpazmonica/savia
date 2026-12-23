@@ -3,7 +3,7 @@
 | Bereich | Was es macht |
 |---|---|
 | Projektmanagement | Sprints, Burndown, Kapazitaet, Dailies, Retros, KPIs. Berichte in Excel und PowerPoint. Monte-Carlo-Prognose. Abrechnung. |
-| Spec-Driven Development | Aufgaben werden zu ausfuehrbaren Specs. 90 Agenten implementieren in 16 Sprachen (C#, TypeScript, Python, Java, Go, Rust, PHP, Ruby, Swift, Kotlin, Flutter, COBOL...) in isolierten Worktrees. Automatisches Code-Review + obligatorisches menschliches Review. Kompatibel mit `github/spec-kit`. |
+| Spec-Driven Development | Aufgaben werden zu ausfuehrbaren Specs. 83 Agenten implementieren in 16 Sprachen (C#, TypeScript, Python, Java, Go, Rust, PHP, Ruby, Swift, Kotlin, Flutter, COBOL...) in isolierten Worktrees. Automatisches Code-Review + obligatorisches menschliches Review. Kompatibel mit `github/spec-kit`. |
 | Sicherheit | SAST gegen OWASP Top 10, Red Team / Blue Team / Auditor-Pipeline, dynamisches Pentesting, SBOM, Branchen-Compliance (12 Sektoren). Savia Shield: lokale Datenklassifizierung mit On-Premise-LLM, reversible Maskierung, kryptographische PR-Signierung. |
 | Code Review Court | 5 spezialisierte Richter (Correctness, Architecture, Security, Cognitive, Spec) pruefen parallel mit Scoring 0-100 und einem 400-LOC-Gate. |
 | Inferenzsouveraenitaet | Anthropic-API als Standard. Automatisches Fallback auf lokales Ollama (Gemma 4) bei Netzwerkfehler, HTTP 5xx, HTTP 429 oder Timeout. Integrierter Circuit Breaker. |
