@@ -250,10 +250,12 @@ no_registry() {
 }
 
 @test "AC4: deletes and modifies nothing outside output/" {
+  cover
   use alpha "$OLD"
   before="$(cd "$R" && find . -type f -not -path './output/*' -not -path './.git/*' -exec sha256sum {} + | sort)"
   report >/dev/null
   after="$(cd "$R" && find . -type f -not -path './output/*' -not -path './.git/*' -exec sha256sum {} + | sort)"
+  [[ "$(candidates)" == *alpha* ]]
   [ "$before" = "$after" ]
 }
 
