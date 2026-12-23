@@ -28,3 +28,8 @@ setup() { cd "$BATS_TEST_DIRNAME/.." || exit 1; }
   grep -qi 'sea cual sea la confianza' .claude/commands/inbox-check.md
   grep -qi 'sea cual sea la confianza' docs/rules/domain/messaging-config.md
 }
+
+@test "el skill de voz no tiene espacios sobrantes al final de línea" {
+  run grep -c ' $' "$SKILL"
+  [ "$output" = "0" ]
+}
