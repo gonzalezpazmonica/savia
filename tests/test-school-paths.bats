@@ -3,6 +3,8 @@
 # Ref: .claude/skills/savia-school/references/school-safety-config.md
 # Datos sintéticos; HOME, clave y escuela viven en un directorio temporal.
 
+set -uo pipefail
+
 SCRIPT="scripts/savia-school-security.sh"
 CORE="scripts/savia-school.sh"
 
@@ -258,4 +260,48 @@ refused() {
   core forget alumno1 >/dev/null
   [ ! -e "$TMPD/disco/school/classroom/alumno1" ]
   [ -L "$ROOT" ]
+}
+
+# ── Enlaces que no salen de School ───────────────────────────────────────────
+
+@test "enroll, progress and forget refuse a student link that stays inside School" {
+  school_with a2
+  ln -s a2 "$ROOT/classroom/a3"
+  refused core enroll a3
+  refused core progress a3
+  [[ "$output" != *"# Student: a2"* ]]
+  refused core forget a3
+}
+
+# ── Límites de la entrada ────────────────────────────────────────────────────
+
+@test "school_path_ok rejects empty, null-root, absolute, traversal and newline paths" {
+  school_with alumno1
+  run bash -c '
+    die() { echo "$*"; exit 1; }
+    source "$1/scripts/lib/school-paths.sh"
+    school_path_ok "$2" classroom/alumno1 || exit 10
+    ! school_path_ok "$2" "" || exit 11
+    ! school_path_ok "" classroom || exit 12
+    ! school_path_ok "$2" "$2/classroom" || exit 13
+    ! school_path_ok "$2" classroom/../teacher || exit 14
+    ! school_path_ok "$2" "classroom/alumno1${3}x" || exit 15
+  ' _ "$REPO" "$ROOT" $'\n'
+  [ "$status" -eq 0 ]
+}
+
+@test "encrypt-eval with an empty alias fails and stores nothing" {
+  school_with alumno1
+  refused sec encrypt-eval "" "Nota 7"
+}
+
+@test "export of a nonexistent student writes no tarball and no audit entry" {
+  school_with alumno1
+  refused core export nadie
+  [ ! -e "$SCHOOL_EXPORT_DIR" ]
+}
+
+@test "forget of a nonexistent student fails and changes nothing" {
+  school_with alumno1
+  refused core forget nadie
 }
