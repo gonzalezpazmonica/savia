@@ -109,6 +109,13 @@ step_of() {
   grep -qF "repite los pasos $ci, $commit y $scan" "$ROOT/docs/rules/domain/pr-signing-protocol.md"
 }
 
+@test "SE-501: el índice de reglas anuncia el título vigente del protocolo de cierre" {
+  local title
+  title="$(sed -n 's/^# //p' "$ROOT/docs/rules/domain/pr-signing-protocol.md" | head -1)"
+  [ -n "$title" ]
+  grep -F '[`pr-signing-protocol.md`]' "$ROOT/docs/rules/domain/INDEX.md" | grep -qF "| $title |"
+}
+
 @test "SE-501: el cuerpo de PR de push-pr no afirma que se haya firmado" {
   run grep -c '\] Signed' "$ROOT/scripts/push-pr.sh"
   [ "$output" = "0" ]
