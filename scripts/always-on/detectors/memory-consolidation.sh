@@ -27,7 +27,8 @@ fi
 MEMORY_FILE="$HOME/.savia-memory/auto/MEMORY.md"
 LAST_CONSOLIDATION="unknown"
 if [[ -f "$MEMORY_FILE" ]]; then
-  LAST_CONSOLIDATION=$(grep -oP 'Última consolidación.*?\K\d{4}-\d{2}-\d{2}' "$MEMORY_FILE" 2>/dev/null || echo "unknown")
+  # Puede haber varias líneas: vale la fecha más reciente, una sola.
+  LAST_CONSOLIDATION=$(grep -oP 'Última consolidación.*?\K\d{4}-\d{2}-\d{2}' "$MEMORY_FILE" 2>/dev/null | sort | tail -n 1 || echo "unknown")
 fi
 
 DAYS_SINCE=999

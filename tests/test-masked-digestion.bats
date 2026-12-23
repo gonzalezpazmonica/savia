@@ -83,6 +83,28 @@ daemon_available() {
   [[ "$output" != *"test-org"* ]]
 }
 
+# Prueba offline adicional: el módulo del demonio se importa con un mapa sintético
+# (sin demonio, sin red). Sin skips: si el texto sale sin enmascarar, falla.
+daemon_mask_py() {
+  python3 -I - "$PROJECT_DIR/scripts/savia-shield-daemon.py" "$@" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("d", sys.argv[1]); d = importlib.util.module_from_spec(spec); spec.loader.exec_module(d)
+d.mmap = {"bob": "Persona-Uno", "test-org": "Org-Ficticia"}
+d.rmap = {v: k for k, v in d.mmap.items()}
+src = "bob worked with test-org"
+m = d.mask(src)
+assert m["masked"] == "Persona-Uno worked with Org-Ficticia", m
+assert m["changed"] is True
+assert "bob" not in m["masked"] and "test-org" not in m["masked"], m
+assert d.unmask(m["masked"])["unmasked"] == src
+PY
+}
+
+@test "mask hides original entities and roundtrips (offline, sin skip)" {
+  run daemon_mask_py
+  [ "$status" -eq 0 ]
+}
+
 @test "mask is consistent: same entity maps to same fake" {
   daemon_available
   local f1 f2
@@ -125,9 +147,21 @@ daemon_available() {
 
 @test "dry-run blocks actual file writing" {
   daemon_available
-  local input="alice confirmed sprint 25"
-  output=$(echo "$input" | bash "$SCRIPT" --dry-run 2>&1)
-  [[ "$output" == *"DRY RUN"* ]] || [[ "$output" == *"Masked"* ]]
+  local input="alice confirmed sprint 25" verified
+  verified=$(curl -s --max-time 5 -X POST "$SHIELD_URL/mask" \
+    -H "Content-Type: application/json" $TOKEN_HEADER \
+    -d "{\"text\":\"$input\"}" \
+    | python3 -c "import sys,json; print(json.load(sys.stdin).get('safe'))")
+  run bash -c 'echo "$1" | bash "$2" --dry-run 2>&1' _ "$input" "$SCRIPT"
+  if [[ "$verified" == "True" ]]; then
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"DRY RUN"* ]]
+  else
+    # Demonio sin NER (suite aislada): fail-closed, nada se entrega (changed != seguro).
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"no garantiza"* ]]
+    [[ "$output" != *"DRY RUN"* ]]
+  fi
 }
 
 # --- Edge: empty, nonexistent, boundary ---

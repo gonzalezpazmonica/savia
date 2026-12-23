@@ -111,7 +111,7 @@ HIGH_SEV=',"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S
 }
 
 @test "AC3 CLI: el mismo aviso con excepción vigente sale 0" {
-  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable: test","caduca":"2027-01-31"}'
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","ecosystem":"PyPI","package":"pillow","version":"9.0.0","motivo":"no alcanzable: test","caduca":"2027-01-31"}'
   run run_gate
   [ "$status" -eq 0 ]
 }
@@ -123,7 +123,7 @@ HIGH_SEV=',"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S
 }
 
 @test "excepción caducada vuelve a bloquear (CLI)" {
-  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable: test","caduca":"2026-11-27"}'
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","ecosystem":"PyPI","package":"pillow","version":"9.0.0","motivo":"no alcanzable: test","caduca":"2026-11-27"}'
   run run_gate
   [ "$status" -eq 1 ]
   [[ "$output" == *"CADUCADA"* ]]
@@ -153,11 +153,11 @@ HIGH_SEV=',"severity":[{"type":"CVSS_V3","score":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S
 }
 
 @test "P1-2 CLI: el ratchet bloquea una excepción nueva respecto a la base de git y lo dice" {
-  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable: test","caduca":"2027-01-31"}'
+  gate_fixture GHSA-aaaa-bbbb-cccc "$HIGH_SEV" '{"id":"GHSA-aaaa-bbbb-cccc","ecosystem":"PyPI","package":"pillow","version":"9.0.0","motivo":"no alcanzable: test","caduca":"2027-01-31"}'
   git -C "$G" init -q
   git -C "$G" add -A
   git -C "$G" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m base
-  printf '{"version":1,"exceptions":[{"id":"GHSA-aaaa-bbbb-cccc","motivo":"no alcanzable: test","caduca":"2027-01-31"},{"id":"GHSA-zzzz-zzzz-zzzz","motivo":"no alcanzable: otro","caduca":"2027-01-31"}]}' > "$G/base.json"
+  printf '{"version":1,"exceptions":[{"id":"GHSA-aaaa-bbbb-cccc","ecosystem":"PyPI","package":"pillow","version":"9.0.0","motivo":"no alcanzable: test","caduca":"2027-01-31"},{"id":"GHSA-zzzz-zzzz-zzzz","ecosystem":"PyPI","package":"pillow","version":"9.0.0","motivo":"no alcanzable: otro","caduca":"2027-01-31"}]}' > "$G/base.json"
   run run_gate --ratchet-base HEAD
   [ "$status" -eq 1 ]
   [[ "$output" == *"EXCEPCIÓN NUEVA GHSA-zzzz-zzzz-zzzz"* ]]
@@ -200,6 +200,7 @@ for e in ajenas:
             g.load_baseline(p, today=date(2026, 12, 5), root=sys.argv[4])
         except g.AuditError as exc_:
             malos.append(e["id"])
+            print(exc_)
 ajenos = sorted(ajenos + malos)
 print(len(ids), len(lista), "ajenos:", ajenos[:5])
 sys.exit(1 if len(ids) != 143 or ajenos or len(lista) != len(base) or not lista else 0)' \
@@ -217,7 +218,8 @@ campo, valor, src, fot, dst = sys.argv[1:6]
 ids = {l.strip() for l in open(fot) if l.strip() and not l.startswith("#")}
 d = json.load(open(src))
 e = {"id": "GHSA-aaaa-bbbb-cccc", "motivo": "sin versión corregida: ajena de prueba",
-     "caduca": "2026-12-31", "lockfiles": ["projects/savia-sonora/app/uv.lock"]}
+     "caduca": "2026-12-31", "lockfiles": ["projects/savia-sonora/app/uv.lock"],
+     "ecosystem": "PyPI", "package": "pillow", "version": "9.0.0"}
 assert e["id"] not in ids
 d["exceptions"].append(e)
 if not campo:
@@ -245,24 +247,32 @@ json.dump(d, open(dst, "w"))' "${1:-}" "${2:-}" "$ROOT/docs/security/osv-baselin
   mutar_ajena lockfiles '"x"'
   run foto_base "$BATS_TEST_TMPDIR/mut.json"
   [ "$status" -ne 0 ]
+  [[ "$output" == *"«lockfiles» debe ser una lista"* ]]
 }
 
 @test "P1-1 mutación: una excepción ajena con caduca mal formada (\"x\") no pasa la foto" {
   mutar_ajena caduca '"x"'
   run foto_base "$BATS_TEST_TMPDIR/mut.json"
   [ "$status" -ne 0 ]
+  [[ "$output" == *"«caduca» debe ser AAAA-MM-DD"* ]]
 }
 
 @test "P1-1 mutación: una excepción ajena sin lockfiles (global) no pasa la foto" {
   mutar_ajena lockfiles -
   run foto_base "$BATS_TEST_TMPDIR/mut.json"
   [ "$status" -ne 0 ]
+  # Rechazada por el filtro de alcance y caducidad; el validador no tiene nada que objetar.
+  [[ "$output" == *"ajenos: ['GHSA-aaaa-bbbb-cccc']"* ]]
+  [[ "$output" != *"excepción GHSA-aaaa-bbbb-cccc"* ]]
 }
 
 @test "P1-1 mutación: una excepción ajena sin caduca no pasa la foto" {
   mutar_ajena caduca -
   run foto_base "$BATS_TEST_TMPDIR/mut.json"
   [ "$status" -ne 0 ]
+  # Rechazada por el filtro de alcance y caducidad; el validador no tiene nada que objetar.
+  [[ "$output" == *"ajenos: ['GHSA-aaaa-bbbb-cccc']"* ]]
+  [[ "$output" != *"excepción GHSA-aaaa-bbbb-cccc"* ]]
 }
 
 @test "P1-1: la línea base versionada pasa la validación estricta del gate" {

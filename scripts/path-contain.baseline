@@ -5,7 +5,6 @@
 scripts/ado-bridge.sh	CACHE_DIR
 scripts/ast-quality-gate.sh	WORK_TMP
 scripts/audit-all-bats.sh	WORK
-scripts/backup.sh	staging
 scripts/build-azdo-schema-graph.sh	WORK_DIR
 scripts/check-pinned-installs.sh	TMP
 scripts/context-dome-generate.sh	TMP_WORK
@@ -46,7 +45,6 @@ scripts/savia-branch.sh	lock
 scripts/savia-branch.sh	wt
 scripts/savia-branch.sh	wtdir
 scripts/savia-memory-migrate.sh	d
-scripts/savia-school.sh	SCHOOL_ROOT
 scripts/savia-travel-init.sh	tmp_dir
 scripts/savia-travel.sh	HOME
 scripts/savia-voice-chunk.sh	WORKDIR
@@ -78,7 +76,6 @@ scripts/tribunal-async-runner.sh	TMPDIR_RUN
 scripts/tribunal-tiered-runner.sh	TMPDIR_RUN
 scripts/validate-ci-local.sh	TMPDIR_CI
 scripts/vault-ops.sh	WORKSPACE_ROOT
-scripts/vault-ops.sh	dst
 scripts/vault-ops.sh	profile_src
 scripts/verification-middleware.sh	tmpdir
 scripts/web-guidance-import.sh	WORK

@@ -324,3 +324,20 @@ JSON
     ws "$WDIR" >/dev/null
     grep -q 'ñandú-api' "$SV/savia-setup.json"
 }
+
+@test "audit orquestador-entorno: --dry-run no crea el directorio de estado" {
+    mk_repos product-a-api product-a-web
+    NEW="$TMPD/inexistente"
+    run env SAVIA_HOME_OVERRIDE="$NEW" $W "$WDIR" --dry-run
+    [ "$status" -eq 0 ]
+    [ ! -e "$NEW" ]
+}
+
+@test "audit orquestador-entorno: estado symlink se rechaza y no escribe al destino" {
+    mk_repos product-a-api product-a-web
+    echo '{}' > "$TMPD/externo.json"
+    ln -s "$TMPD/externo.json" "$SV/savia-setup.json"
+    run env SAVIA_HOME_OVERRIDE="$SV" $W "$WDIR"
+    [ "$status" -eq 2 ]
+    [ "$(cat "$TMPD/externo.json")" = "{}" ]
+}

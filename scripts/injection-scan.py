@@ -108,6 +108,8 @@ def _line_of(starts, offset):
 
 
 TOO_LARGE = {"decision": "BLOCK", "category": "limit", "match": "too-large-to-scan", "line": 0}
+# Un fichero que la política manda escanear y no se puede leer no se da por limpio (fail-closed).
+UNREADABLE = {"decision": "BLOCK", "category": "unreadable", "match": "file-not-readable", "line": 0}
 
 
 def detect(text, binary=False):
@@ -159,18 +161,30 @@ def _detect_one(text, binary=False):
     return {"decision": "ALLOW"}
 
 
+class UnreadableFile(OSError):
+    """Fichero regular existente cuya lectura falló: fail-closed."""
+
+
 def read_text_file(path):
-    """Texto del fichero, o None si no existe o no se puede leer.
+    """Texto del fichero, o None si no existe (ENOENT/ENOTDIR).
+    Si existe (o no se puede comprobar) y la lectura falla, lanza UnreadableFile (fail-closed).
 
     Un fichero con NUL también se devuelve (r3 P1-1): saltarlo era una evasión de un byte.
     Lee hasta MAX_SCAN + 1 bytes: si hay más, detect() lo bloquea por tamaño (fail-closed)."""
     try:
         if not os.path.isfile(path):
+            os.stat(path)  # distingue «no existe» de «sin permiso»
             return None
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as e:
+        raise UnreadableFile(str(e)) from e
+    try:
         with open(path, "rb") as fh:
             data = fh.read(MAX_SCAN + 1)
-    except OSError:
-        return None
+    except OSError as e:
+        # Auditoría 2 P2: un fichero regular que existe pero no se puede leer no es «nada que escanear».
+        raise UnreadableFile(str(e)) from e
     return data.decode("utf-8", errors="replace")
 
 
@@ -240,7 +254,25 @@ def _inside(real, root):
 
 
 def should_scan_path(path, workspace):
-    real = os.path.realpath(path)
+    """Escanear si la política lo exige para el destino real O para la ruta pedida.
+
+    Auditoría 2 P1: un symlink en una ruta de contexto hacia tests/ heredaba la exclusión del
+    destino. La ruta pedida se resuelve solo hasta su directorio padre (el último enlace no se sigue)."""
+    if _policy_scans(os.path.realpath(path), workspace):
+        return True
+    ap = os.path.abspath(path)
+    requested = os.path.join(os.path.realpath(os.path.dirname(ap)), os.path.basename(ap))
+    if _policy_scans(requested, workspace):
+        return True
+    # r1 P1-1: un symlink de directorio intermedio: política sobre la ruta léxica (sin resolver enlaces).
+    if workspace:
+        wsa = os.path.abspath(workspace)
+        if _inside(ap, wsa):
+            return _policy_scans(os.path.join(os.path.realpath(workspace), os.path.relpath(ap, wsa)), workspace)
+    return _policy_scans(ap, workspace)
+
+
+def _policy_scans(real, workspace):
     ws = os.path.realpath(workspace) if workspace else ""
     if ws and not _inside(real, ws):
         # P1-1: otro worktree (o el checkout principal) del mismo repo cuenta como el workspace.
@@ -498,15 +530,31 @@ def _resolve(path, cwd):
     return p if os.path.isabs(p) else os.path.join(cwd or os.getcwd(), p)
 
 
+def _no_existe(path):
+    """True solo si la ruta no existe: no hay contenido que inyectar (decisión de la operadora, 2026-12-22).
+    Un enlace roto o un error distinto (sin permiso) no cuentan como inexistente."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def scan_paths(paths, workspace):
     """Primer veredicto no ALLOW de los ficheros que la política manda escanear."""
     for p in paths:
-        if not should_scan_path(p, workspace):
+        if _no_existe(p) or not should_scan_path(p, workspace):
             continue
-        text = read_text_file(p)
-        if text is None:
-            continue
-        v = detect_file(p, text)
+        if os.path.exists(p) and not os.path.isfile(p):
+            continue  # directorio, /dev/null, FIFO: no es un fichero regular leído
+        try:
+            text = read_text_file(p)
+        except UnreadableFile:
+            text = None
+        # Existía al empezar: si no se puede leer o desaparece por el camino, no se da por limpio.
+        v = dict(UNREADABLE) if text is None else detect_file(p, text)
         if v["decision"] != "ALLOW":
             return v, p
     return {"decision": "ALLOW"}, ""
@@ -598,8 +646,13 @@ def main(argv):
         ws = os.environ.get("INJECTION_WORKSPACE") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
         print(json.dumps(hook(data, ws), ensure_ascii=False))
     elif mode == "scan-file":
-        text = read_text_file(argv[2])
-        print(json.dumps(detect_file(argv[2], text) if text else detect(""), ensure_ascii=False))
+        try:
+            text = read_text_file(argv[2])
+        except UnreadableFile:
+            v = dict(UNREADABLE)
+        else:
+            v = detect_file(argv[2], text) if text else detect("")
+        print(json.dumps(v, ensure_ascii=False))
     elif mode == "scan-stdin":
         print(json.dumps(detect(sys.stdin.read()), ensure_ascii=False))
     else:

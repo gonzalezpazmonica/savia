@@ -7,7 +7,8 @@ set -euo pipefail
 umask 077
 
 SCHOOL_BASE="${SCHOOL_BASE:-${SCHOOL_ROOT:-.}}"  # SCHOOL_ROOT: compatibilidad
-SCHOOL_DIR="${SCHOOL_BASE}/school-savia"
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib/school-paths.sh"
+SCHOOL_DIR="$(school_resolve_root "${SCHOOL_BASE}")"
 ENCRYPTION_KEY_FILE="${SCHOOL_KEY_FILE:-${HOME}/.school-keys/encryption.key}"
 AUDIT_LOG="${SCHOOL_DIR}/.audit.log"
 KDF_ITER=200000
@@ -17,15 +18,16 @@ usage() { echo "Usage: $0 {verify-role|check-isolation|encrypt-eval|decrypt-eval
 need() { [ "$1" -ge "$2" ] || usage; }
 valid_alias() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$ ]] || die "Invalid alias"; }
 current_user() { printf '%s' "${USER:-$(id -un)}" | tr -cd 'A-Za-z0-9._-'; }
-teacher_of() { sed -n 's/^teacher:[[:space:]]*//p' "${SCHOOL_DIR}/.school-config.md" 2>/dev/null | head -1; }
+safe() { school_require "${SCHOOL_DIR}" "$@"; }  # antes de leer o escribir
+teacher_of() { school_path_ok "${SCHOOL_DIR}" .school-config.md && sed -n 's/^teacher:[[:space:]]*//p' "${SCHOOL_DIR}/.school-config.md" 2>/dev/null | head -1; }
 
 # ── Verify Role ───────────────────────────────────────────────────────────────
 verify_role() {
   local handle="$1" teacher
-  teacher="$(teacher_of)"
+  teacher="$(teacher_of)" || teacher=""
   if [ -n "${teacher}" ] && [ "${handle}" = "${teacher}" ]; then echo "teacher"
   elif [[ "${handle}" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$ ]] && \
-       [ -d "${SCHOOL_DIR}/classroom/${handle}" ]; then echo "student"
+       school_path_ok "${SCHOOL_DIR}" "classroom/${handle}" && [ -d "${SCHOOL_DIR}/classroom/${handle}" ]; then echo "student"
   else echo "unknown"; fi
 }
 
@@ -33,7 +35,7 @@ verify_role() {
 check_student_isolation() {
   valid_alias "$1"
   local d="${SCHOOL_DIR}/classroom/$1"
-  [ -d "$d" ] && [ ! -L "$d" ] || die "Access denied: $1"
+  school_path_ok "${SCHOOL_DIR}" "classroom/$1" && [ -d "$d" ] || die "Access denied: $1"
   [[ "$(stat -c %a "$d")" == *00 ]] || die "Isolation broken: $1 readable by group/others"
   echo "✅ Student isolation verified: $1"
 }
@@ -67,7 +69,7 @@ hmac_hex() {
 
 # ── Encrypt Evaluation: AES-256-CBC (PBKDF2) + HMAC-SHA256, contenido por stdin ─
 encrypt_evaluation() {
-  valid_alias "$1"; load_key
+  valid_alias "$1"; safe "teacher/evaluations/$1" .audit.log; load_key  # sin log no hay nota
   local dir="${SCHOOL_DIR}/teacher/evaluations/$1" f tag
   [ -d "${SCHOOL_DIR}" ] || die "School not set up: ${SCHOOL_DIR}"
   mkdir -p "${dir}"
@@ -86,6 +88,7 @@ decrypt_evaluation() {
   valid_alias "$1"
   local file="$2" dir real want got
   [ "$(verify_role "$(current_user)")" = "teacher" ] || die "Access denied: teacher only"
+  safe "teacher/evaluations/$1" .audit.log
   dir="$(realpath -e "${SCHOOL_DIR}/teacher/evaluations/$1" 2>/dev/null)" || die "No evaluations for $1"
   real="$(realpath -e "${file}" 2>/dev/null)" || die "Evaluation not found"
   [[ "${real}" == "${dir}/"*.enc ]] || die "Access denied: file outside evaluations of $1"
@@ -103,7 +106,7 @@ decrypt_evaluation() {
 audit_access() {
   valid_alias "$1"
   [[ "$2" =~ ^[a-z0-9][a-z0-9_-]{0,40}$ ]] || die "Invalid audit action"
-  [ -d "${SCHOOL_DIR}" ] || die "School not set up: ${SCHOOL_DIR}"
+  safe .audit.log; [ -d "${SCHOOL_DIR}" ] || die "School not set up: ${SCHOOL_DIR}"
   [ ! -e "${AUDIT_LOG}" ] || [ -f "${AUDIT_LOG}" ] || die "Audit log is not a regular file"
   echo "[$(date -Iseconds)] $(current_user) - $2 - $1" >> "${AUDIT_LOG}" || die "Audit log not writable"
   chmod 600 "${AUDIT_LOG}"
@@ -113,7 +116,7 @@ audit_access() {
 # ── GDPR Consent Check ────────────────────────────────────────────────────────
 gdpr_consent_check() {
   valid_alias "$1"
-  [ -f "${SCHOOL_DIR}/classroom/$1/.consent" ] || die "No parental consent found"
+  safe "classroom/$1/.consent"; [ -f "${SCHOOL_DIR}/classroom/$1/.consent" ] || die "No parental consent found"
   echo "✅ Consent verified"
 }
 

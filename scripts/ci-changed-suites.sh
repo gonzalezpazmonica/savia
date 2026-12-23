@@ -7,13 +7,16 @@ set -euo pipefail
 #
 # Uso: ci-changed-suites.sh [--base <ref>] [--outside-bats]
 #   --outside-bats  omite tests/bats/: esas las elige ci-select-bats.sh.
+#   --nul           separa las rutas con NUL en vez de salto de línea (rutas con saltos de línea no se fragmentan).
 
 BASE_REF="origin/main"
 OUTSIDE_BATS=false
+NUL=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base) BASE_REF="$2"; shift 2 ;;
     --outside-bats) OUTSIDE_BATS=true; shift ;;
+    --nul) NUL=true; shift ;;
     *) echo "ci-changed-suites: opción desconocida: $1" >&2; exit 2 ;;
   esac
 done
@@ -28,11 +31,20 @@ else
   FROM="HEAD~1"
 fi
 
-git diff --name-only --diff-filter=AMR "$FROM" HEAD 2>/dev/null | while IFS= read -r f; do
+# -z: las rutas llegan como registros NUL; un nombre con salto de línea no se parte en fragmentos.
+LISTA=$(mktemp) || exit 2
+trap 'rm -f "$LISTA"' EXIT
+git diff -z --name-only --diff-filter=AMR "$FROM" HEAD > "$LISTA" 2>/dev/null || {
+  echo "ci-changed-suites: git diff falló" >&2; exit 2; }
+while IFS= read -r -d '' f; do
   [[ -f "$f" ]] || continue
   case "$f" in
-    tests/bats/*.bats) $OUTSIDE_BATS && continue; echo "$f" ;;
-    tests/*.bats) echo "$f" ;;
-    tests/python/test_*.py) echo "$f" ;;
+    tests/bats/*.bats) $OUTSIDE_BATS && continue ;;
+    tests/*.bats) ;;
+    tests/python/test_*.py) ;;
+    *) continue ;;
   esac
-done | sort -u
+  printf '%s\0' "$f"
+done < "$LISTA" | sort -z -u | {
+  if $NUL; then cat; else tr '\0' '\n'; fi
+}

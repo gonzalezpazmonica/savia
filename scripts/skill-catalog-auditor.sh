@@ -313,6 +313,18 @@ else
   mapfile -t skill_dirs < <(find "$SKILLS_DIR" -maxdepth 1 -mindepth 1 -type d | sort)
 fi
 
+# Catálogo vacío = auditoría sin objetivos: nunca es un pase.
+audit_targets=0
+for dir in "${skill_dirs[@]}"; do
+  bname="$(basename "$dir")"
+  [[ -z "$FILTER_SKILL" && "$bname" == "_template" ]] && continue
+  audit_targets=$((audit_targets + 1))
+done
+if [[ "$audit_targets" -eq 0 ]]; then
+  echo "FAIL: catálogo vacío — 0 skills que auditar en ${SKILLS_DIR}" >&2
+  exit 2
+fi
+
 # ── Run audit ────────────────────────────────────────────────────────────────
 if ! $MODE_JSON; then
   printf "%-42s  %-6s  %s\n" "SKILL" "STATUS" "REASON"

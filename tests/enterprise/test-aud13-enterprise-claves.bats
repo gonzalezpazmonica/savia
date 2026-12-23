@@ -30,7 +30,7 @@ teardown() { rm -rf "$T"; }
 @test "audit-search acepta filtros válidos" {
   run "$R/scripts/enterprise/audit-search.sh" --since 30d --limit 10 --tenant 123e4567-e89b-12d3-a456-426614174000
   [ "$status" -eq 0 ]
-  grep -q "LIMIT 10" "$PSQL_LOG"
+  grep -q "limit_n=10" "$PSQL_LOG"
 }
 
 @test "audit-trigger.sql redacta claves sensibles antes de copiar filas al rastro" {

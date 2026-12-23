@@ -1,5 +1,11 @@
 #!/bin/bash
 set -uo pipefail
+# Binarios solo de directorios del sistema no escribibles (barrido-rutas 3): un jq o un python3
+# plantado delante en PATH salía 0 sin escribir nada y el guard leía «nada que evaluar». Sin la
+# librería no se puede garantizar: fallo cerrado.
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/lib/safe-env.sh" 2>/dev/null || { echo "BLOQUEADO [validate-bash-global]: falta lib/safe-env.sh; no se puede evaluar." >&2; exit 2; }
+savia_safe_path
 ENTRY_PWD="$PWD"  # SE-383 P8: cwd de entrada, capturado antes de que las libs puedan cambiarlo
 # validate-bash-global.sh — Validación global de comandos Bash peligrosos
 # Usado por: settings.json (PreToolUse hook para toda la sesión)

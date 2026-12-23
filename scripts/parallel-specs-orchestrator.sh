@@ -143,7 +143,8 @@ resolve_cmd() {
   # la variable que spawn_worker exporta (SPEC_WORKER_*), nunca por el valor:
   # un id de spec como 'SE-9$(orden)' no entra como código, tampoco si la
   # plantilla entrecomilla el marcador (barrido 2026-11-27, revisión
-  # 2026-11-28). Los valores se reciben para mantener la firma.
+  # 2026-11-28). Los valores se reciben para mantener la firma. {worktree} es
+  # opcional: el worker siempre recibe SPEC_WORKER_WORKTREE por entorno.
   : "$worktree" "$spec_id" "$budget" "$ports"
   cmd=$(placeholder_subst "$cmd" worktree SPEC_WORKER_WORKTREE)
   cmd=$(placeholder_subst "$cmd" spec_id SPEC_WORKER_ID)
@@ -201,6 +202,36 @@ if [[ "${DRY_RUN}" == "1" ]]; then
   exit 0
 fi
 
+# Reserve every worktree name before spawning: two runs (same PARALLEL_RUN_TS,
+# or same second) compute the same path. noclobber creates the file with
+# O_EXCL, so exactly one wins (mkdir is not reliable here: uutils 0.10.0).
+# A reservation is released only after its worker has been reaped; if this
+# process is killed with workers running it stays behind, on purpose.
+RESERVATIONS_DIR="${WORKTREES_DIR}/.reservations"
+declare -A RESERVED
+release_unspawned() {
+  local name
+  for name in "${!RESERVED[@]}"; do
+    [[ "${RESERVED[${name}]}" == "unspawned" ]] && rm -f "${RESERVATIONS_DIR}/${name}"
+  done
+}
+trap release_unspawned EXIT
+mkdir -p "${RESERVATIONS_DIR}"
+for spec_id in "${SPEC_LIST[@]}"; do
+  name="${SPEC_WORKTREE_NAMES[${spec_id}]}"
+  reservation="${RESERVATIONS_DIR}/${name}"
+  if ! ( set -o noclobber; echo "pid=$$" > "${reservation}" ) 2>/dev/null; then
+    if [[ -e "${reservation}" ]]; then
+      echo "ERROR: worktree ${name} already reserved by another run ($(cat "${reservation}" 2>/dev/null)). No workers spawned." >&2
+      echo "       If that run is dead and no worker is left in the worktree, delete ${reservation}" >&2
+    else
+      echo "ERROR: cannot create reservation ${reservation}. No workers spawned." >&2
+    fi
+    exit 1
+  fi
+  RESERVED["${name}"]="unspawned"
+done
+
 # Spawn workers with bounded concurrency
 echo ""
 echo "  Spawning workers..."
@@ -227,6 +258,7 @@ spawn_worker() {
   local log_file="${log_dir}/session.log"
 
   mkdir -p "${log_dir}" "${tmp_dir}"
+  RESERVED["${worktree_name}"]="running"
 
   local resolved; resolved=$(resolve_cmd "${SPEC_WORKER_CMD}" "${worktree}" "${spec_id}" "${budget}" "${ports}")
 
@@ -324,12 +356,15 @@ wait_one_slot() {
   fi
   # Cleanup tmp dir
   [[ -d "${WORKER_TMP[${finished_pid}]}" ]] && rm -rf "${WORKER_TMP[${finished_pid}]}"
+  local spec_id_done="${WORKER_SPEC[${finished_pid}]}"
+  local wt_name="${SPEC_WORKTREE_NAMES[${spec_id_done}]}"
   # Slice 3: drop the DB sandbox best-effort (idempotent on missing).
   if [[ -x "${ROOT}/scripts/parallel-specs-db-sandbox.sh" ]]; then
-    local spec_id_done="${WORKER_SPEC[${finished_pid}]}"
-    local wt_name="${SPEC_WORKTREE_NAMES[${spec_id_done}]:-}"
-    [[ -n "${wt_name}" ]] && bash "${ROOT}/scripts/parallel-specs-db-sandbox.sh" destroy "${wt_name}" >/dev/null 2>&1 || true
+    bash "${ROOT}/scripts/parallel-specs-db-sandbox.sh" destroy "${wt_name}" >/dev/null 2>&1 || true
   fi
+  # Release last: tmp dir and DB sandbox are keyed by the same name.
+  rm -f "${RESERVATIONS_DIR}/${wt_name}"
+  RESERVED["${wt_name}"]="released"
 }
 
 for spec_id in "${SPEC_LIST[@]}"; do

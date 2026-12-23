@@ -22,7 +22,8 @@ idx="${1:?uso: ci-bats-sombra-grupo.sh <indice> <num_grupos> <seleccion> | --pla
 n="${2:?falta num_grupos}"
 sel="${3-}"
 
-[[ "$idx" =~ ^[0-9]+$ && "$n" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: indice y num_grupos deben ser enteros" >&2; exit 2; }
+[[ "$idx" =~ ^[0-9]+$ ]] || { echo "ERROR: indice y num_grupos deben ser enteros" >&2; exit 2; }
+[[ "$n" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: indice y num_grupos deben ser enteros" >&2; exit 2; }
 (( idx < n )) || { echo "ERROR: indice $idx fuera de rango (< $n)" >&2; exit 2; }
 [[ -n "${sel// /}" ]] || { echo "ERROR: selección vacía; el job original tampoco ejecutaría nada" >&2; exit 2; }
 
@@ -31,7 +32,8 @@ cd "$root" || exit 2
 
 lista() {  # lista ordenada de rutas relativas, en el orden en que la recorre el job original
   if [[ "$sel" == "FULL" ]]; then
-    find "$root/tests" -name "*.bats" -type f | sort | sed "s#^$root/##"
+    # El cwd es la raíz: rutas ya relativas, sin meter la ruta del repo en ningún programa.
+    find tests -name "*.bats" -type f ! -name "test-browser-daemon-chromium.bats" | sort
   else
     local t
     for t in $sel; do

@@ -115,7 +115,10 @@ def plan_kernel(root: Path, files: dict, candidate: dict) -> dict:
     seeds = sorted({p for paths in candidate["areas"].values() for p in paths})
     # SE-501: D no se versiona, así que nunca está en el snapshot. Una semilla de D es un error propio
     # (sembrar su generador), no un «falta» que haga pensar en un fichero borrado.
-    entries = derived_canon.derived_entries(root)
+    try:
+        entries = derived_canon.derived_entries(root)
+    except derived_canon.DerivedListError as exc:
+        raise InventoryError("KERNEL_DERIVED_LIST", str(exc)) from exc
     derived = [p for p in seeds if derived_canon.is_derived(p, entries)]
     if derived:
         raise InventoryError("KERNEL_SEED_DERIVED",

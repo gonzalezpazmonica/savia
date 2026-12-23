@@ -35,10 +35,15 @@ FORBIDDEN_PATTERN='@\.claude/enterprise/|\.claude/enterprise/'
 
 violations=0
 scanned=0
+missing=0
 
 scan_file() {
   local file="$1"
-  [[ ! -f "$file" ]] && return 0
+  if [[ ! -f "$file" ]]; then
+    echo "ERROR: fichero a escanear no existe: $file" >&2
+    missing=$((missing + 1))
+    return 0
+  fi
   scanned=$((scanned + 1))
 
   # Skip the hook and script themselves (they legitimately mention the path)
@@ -78,6 +83,16 @@ else
   while IFS= read -r f; do
     scan_file "$f"
   done < <(find "${CORE_PATHS[@]}" -type f \( -name "*.md" -o -name "*.sh" -o -name "*.json" \) 2>/dev/null)
+fi
+
+# Un escaneo que no ha mirado nada no es conformidad (fail-closed).
+if [[ $missing -gt 0 ]]; then
+  echo "Layer contract NOT verified: $missing path(s) not found." >&2
+  exit 2
+fi
+if [[ $scanned -eq 0 ]]; then
+  echo "Layer contract NOT verified: 0 files scanned (is CLAUDE_PROJECT_DIR=$PROJECT_DIR the repo root?)." >&2
+  exit 2
 fi
 
 if [[ $violations -gt 0 ]]; then

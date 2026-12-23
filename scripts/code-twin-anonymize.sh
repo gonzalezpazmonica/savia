@@ -84,7 +84,7 @@ if not anon_names:
     fail(f"anonymization list has no names: {anon_list}")
 
 EMAIL_RE = re.compile(r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+')
-TEXT_EXTS = {".md", ".jsonl", ".json", ".txt", ".yaml", ".yml", ".csv", ".sql"}
+TEXT_EXTS = {".md", ".json", ".jsonl", ".yaml", ".yml", ".txt"}
 
 ABS_PATH_RE = re.compile(r'(?<![{])(?:/(?:home|Users|var|opt|srv|workspace|root)/[^\s`"\'\n]*|/[a-zA-Z0-9_.\-]+(?:/[a-zA-Z0-9_.\-]+){2,})')
 
@@ -105,8 +105,20 @@ def contained(path, base):
     real = os.path.realpath(path)
     return real == base or real.startswith(base + os.sep)
 
-os.makedirs(out_dir, exist_ok=True)
+# Pasada previa: un formato no admitido aborta antes de escribir nada
+# (nunca se copia sin inspección).
+unsupported = sorted(
+    os.path.relpath(os.path.join(r, f), twin_dir)
+    for r, _d, fs in os.walk(twin_dir) for f in fs
+    if os.path.splitext(f)[1].lower() not in TEXT_EXTS
+)
+if unsupported:
+    fail("formatos no admitidos (no se copian sin anonimizar; solo "
+         + ", ".join(sorted(TEXT_EXTS)) + "; los ficheros sin extensión, como .gitkeep, "
+         "también se rechazan; quítalos o conviértelos): "
+         + ", ".join(unsupported))
 
+os.makedirs(out_dir, exist_ok=True)
 count = 0
 for root, dirs, files in os.walk(twin_dir):
     rel_root = os.path.relpath(root, twin_dir)

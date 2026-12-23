@@ -86,3 +86,34 @@ cl_verify_checkpoint() {
   fi
   return 0
 }
+
+# cl_assert_regular <ruta>: falla si la ruta es un symlink o existe y no es fichero regular
+# (rutas del ledger y del anclaje configurables: no se escribe a través de enlaces; aud14).
+cl_assert_regular() {
+  local f="$1"
+  if [[ -L "$f" ]]; then
+    echo "ERROR: $f es un symlink; se rechaza escribir a través de enlaces." >&2
+    return 1
+  fi
+  if [[ -e "$f" && ! -f "$f" ]]; then
+    echo "ERROR: $f no es un fichero regular." >&2
+    return 1
+  fi
+  return 0
+}
+
+# cl_locked_append <ledger> <función>: ejecuta <función> <ledger> con exclusión mutua.
+# La función lee prev_hash, añade el registro y actualiza el anclaje dentro del lock, de modo
+# que dos procesos no pueden enlazar con el mismo registro anterior (aud14 P1).
+cl_locked_append() {
+  local ledger="$1" fn="$2" lock cp
+  command -v flock >/dev/null 2>&1 || { echo "ERROR: flock no disponible; no se puede serializar el ledger." >&2; return 1; }
+  mkdir -p "$(dirname "$ledger")" || return 1
+  cp=$(cl_checkpoint_path "$ledger")
+  lock="$ledger.lock"
+  cl_assert_regular "$ledger" && cl_assert_regular "$cp" && cl_assert_regular "$lock" || return 1
+  (
+    flock -x 9 || exit 1
+    "$fn" "$ledger"
+  ) 9>>"$lock"
+}

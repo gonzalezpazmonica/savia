@@ -256,15 +256,14 @@ _dest() { echo "$output" | grep -o "${SPILL_ROOT}/[^ ]*" | head -1; }
 
 @test "S2.race: symlink plantado tras la última comprobación no redirige la escritura" {
   mkdir -p "$TMPD/attacker" "$TMPD/shim"
-  cat > "$TMPD/shim/chmod" <<SH
+  # od (sufijo aleatorio) es la primera orden tras la última comprobación de enlaces.
+  cat > "$TMPD/shim/od" <<SH
 #!/usr/bin/env bash
-if [[ "\$*" == *"/sessRace"* ]]; then
-  d="\${@: -1}"
-  mv "\$d" "\$d.orig"; ln -s "$TMPD/attacker" "\$d"
-fi
-exec /bin/chmod "\$@"
+d="$SPILL_ROOT/sessRace"
+mv "\$d" "\$d.orig"; ln -s "$TMPD/attacker" "\$d"
+exec $(command -v od) "\$@"
 SH
-  /bin/chmod +x "$TMPD/shim/chmod"
+  chmod +x "$TMPD/shim/od"
   echo "secreto" > "$TMPD/src.txt"
   PATH="$TMPD/shim:$PATH" run bash "$SPILL" --session sessRace --name x.txt --file "$TMPD/src.txt"
   [[ "$status" -ne 0 ]]
