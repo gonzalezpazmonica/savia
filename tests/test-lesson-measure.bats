@@ -329,6 +329,12 @@ desconocido() {
   [ "$(q "d['plasticidad']['evidencia_actualizada']")" = "1" ]
 }
 
+@test "spec: la evidencia de S0 declara lo que no se hizo y lo que D3 no mide" {
+  spec="$REPO_ROOT/docs/specs/SE-473-contestable-lessons.spec.md"
+  grep -q '^| AC2 |.*muestra manual de contraejemplos está incompleta' "$spec"
+  grep -q '^| D3 |.*## Evidencia.*No mide la evidencia registrada como otra lección' "$spec"
+}
+
 @test "solo lectura: medir no modifica ningun fichero" {
   lp "$VAULT" LP-1 active
   before="$(find "$WS" -type f -exec sha256sum {} + | sort)"
