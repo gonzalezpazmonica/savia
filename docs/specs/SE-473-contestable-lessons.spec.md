@@ -146,7 +146,7 @@ SE-449 (estado epistémico).
 | AC | Evidencia |
 |---|---|
 | AC1 | `scripts/lesson-pipeline.sh measure` (`scripts/lib/lesson_measure.py`), `tests/test-lesson-measure.bats`: porcentajes por almacén, salida idéntica con la misma entrada, almacén ausente o ilegible nunca cuenta como favorable. |
-| AC2 | Evaluada en informe privado (2026-11-14 y 2026-12-23). La decisión sobre S1 y S2 es de la operadora. |
-| D3 | El mismo script cuenta las activas cuyo `evidence_hash`, `evidence_refs` o `refuted_by` cambió en el historial git. |
+| AC2 | Evaluada en informe privado (2026-11-14 y 2026-12-23); la muestra manual de contraejemplos está incompleta: noviembre revisó solo parte de las activas y no se repitió. La spec no se cierra porque ya falla la condición del 80 %. La decisión sobre S1 y S2 es de la operadora. |
+| D3 | El mismo script cuenta las activas cuyo `evidence_hash`, `evidence_refs`, `refuted_by` o sección `## Evidencia` cambió en el historial git; con historial incompleto cuentan como sin historial. No mide la evidencia registrada como otra lección (el generador crea una por cada `evidence_hash`), así que un 0 no prueba que no haya habido evidencia nueva. |
 | AC7 | Subcomando de un script existente; `capability-entropy.py --check` PASS. |
 | AC3-AC6, AC8-AC10 | Sin hacer: S1 y S2 no aprobados. |
