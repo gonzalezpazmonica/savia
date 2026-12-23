@@ -7,13 +7,18 @@
 # Uso: savia_deadline "${BASH_SOURCE[0]}" NOMBRE   (antes de leer stdin)
 #      savia_read_input SEGUNDOS NOMBRE            (deja stdin en INPUT)
 
-# Una lectura cortada por tiempo deja el JSON a medias y parecería «nada que evaluar»: bloquea.
+# Una lectura cortada o fallida deja INPUT a medias o vacío y parecería «nada que evaluar»: bloquea.
+# Sin `timeout` (macOS sin coreutils) se lee con `cat`; no hay plazo propio, aquí ni en savia_deadline.
 savia_read_input() {
   INPUT=""
   [[ -t 0 ]] && return 0
-  INPUT=$(timeout "$1" cat 2>/dev/null)
-  [[ $? -ne 124 ]] && return 0
-  echo "BLOQUEADO [$2]: la entrada no llegó entera a tiempo; no se puede evaluar." >&2
+  if command -v timeout >/dev/null 2>&1; then
+    INPUT=$(timeout "$1" cat 2>/dev/null)
+  else
+    INPUT=$(cat 2>/dev/null)
+  fi
+  [[ $? -eq 0 ]] && return 0
+  echo "BLOQUEADO [$2]: la entrada no llegó entera; no se puede evaluar." >&2
   exit 2
 }
 

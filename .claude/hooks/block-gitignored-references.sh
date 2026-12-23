@@ -25,14 +25,7 @@ source "$LIB_DIR/analysis-deadline.sh" 2>/dev/null || { echo "BLOQUEADO [block-g
 savia_deadline "${BASH_SOURCE[0]}" "block-gitignored-references"
 
 # Read hook input from stdin
-INPUT=""
-if [[ ! -t 0 ]]; then
-  if command -v timeout >/dev/null 2>&1; then
-    INPUT=$(timeout 3 cat 2>/dev/null) || true
-  else
-    INPUT=$(cat 2>/dev/null) || true
-  fi
-fi
+savia_read_input 3 "block-gitignored-references"
 [[ -z "$INPUT" ]] && exit 0
 
 # Sin un jq de confianza que responda no hay extracción fiable: fallo cerrado (antes salía 0 «sin medir»).

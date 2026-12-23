@@ -38,7 +38,8 @@ try:
     d = json.load(sys.stdin)
     p = d.get('tool_input', {})
     c = p.get('content', p.get('new_string', ''))
-    c = c if isinstance(c, str) else ''
+    # Lista: su texto y sus cadenas, una por linea. Otro tipo no nulo: sale con error y bloquea.
+    c = '\n'.join([str(c)] + [x for x in c if isinstance(x, str)]) if isinstance(c, list) else '' if c is None else c if isinstance(c, str) else sys.exit(1)
 except (ValueError, AttributeError):
     c = ''
 # Texto entero; una pareja suplente suelta se sustituye en vez de abortar la extraccion.
