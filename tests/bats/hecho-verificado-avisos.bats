@@ -1,0 +1,120 @@
+#!/usr/bin/env bats
+# SE-530 — los avisos confirmados (escenas 1 a 5, decisión 1 y 5) salen literales del derivador.
+# Ref: docs/specs/SE-530-hecho-verificado.spec.md (D5). Datos de ejemplo, nunca reales.
+
+REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/../.." && pwd)"
+ROOT="${SE530_ROOT:-$REPO_ROOT}"
+HV="$ROOT/scripts/hecho-verificado.py"
+RUNS="$ROOT/scripts/savia-runs.sh"
+S1=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+S2=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+BASE="Trabajo X: declarado, sin verificar. El trabajador dice que está hecho. Falta una revisora distinta o tus pruebas"
+SIN_QUIEN="Trabajo X: declarado. No se puede comprobar: el justificante no dice quién lo hizo"
+
+setup() { T="$(mktemp -d)"; R="$T/recibo.json"; }
+teardown() { rm -rf "$T"; }
+
+rec() { printf '{"version":1,"job":"X","ejecutor":"worker-1","sha":"%s","verificaciones":%s}\n' "$1" "$2" > "$R"; }
+# v <clase> <verificador> <sha> <resultado> [propuesta_por]
+v() { printf '{"clase":"%s","ref":"ref-1","sha":"%s","verificador":"%s","propuesta_por":"%s","resultado":"%s"}' "$1" "$3" "$2" "${5:-$2}" "$4"; }
+aviso() { python3 "$HV" receipt "$R" | sed -n '2s/^aviso=//p'; }
+
+@test "escena 1: sin comprobaciones, el aviso es el confirmado y no dice terminado ni listo" {
+  rec $S1 "[]"
+  run aviso
+  [ "$output" = "$BASE" ]
+  [[ "$output" != *terminado* && "$output" != *listo* ]]
+}
+
+@test "escena 2: verificado dice quién y sobre qué SHA" {
+  rec $S1 "[$(v revision reviewer-a $S1 superada)]"
+  run aviso
+  [ "$output" = "Trabajo X: verificado por reviewer-a sobre \`aaaaaaa\`" ]
+}
+
+@test "escena 2 negativo: verificación de un SHA anterior vuelve a declarado con el motivo" {
+  rec $S2 "[$(v revision reviewer-a $S1 superada)]"
+  run aviso
+  [ "$output" = "$BASE. La verificación es de un SHA anterior" ]
+}
+
+@test "escena 3: la prueba que propone el trabajador no cuenta y el aviso lo dice" {
+  rec $S1 "[$(v postcondicion ci-bot $S1 superada worker-1)]"
+  run aviso
+  [ "$output" = "$BASE. El trabajador propone esta comprobación: \`ref-1\`. No cuenta hasta que la apruebes" ]
+}
+
+@test "escena 3 negativo: una prueba ya aprobada por la persona no pide aprobación" {
+  rec $S1 '[{"clase":"postcondicion","ref":"ref-1","sha":"'$S1'","verificador":"ci-bot","propuesta_por":"worker-1","aprobada_por":"persona-1","contenido_hash":"h","aprobada_hash":"h","resultado":"superada"}]'
+  run aviso
+  [ "$output" = "Trabajo X: verificado por ci-bot sobre \`aaaaaaa\`" ]
+}
+
+@test "escena 4: refutado nombra la comprobación que falla, salida 1" {
+  rec $S1 "[$(v revision reviewer-a $S1 fallida)]"
+  run python3 "$HV" receipt "$R"
+  [ "$status" -eq 1 ]
+  [ "${lines[1]}" = "aviso=Trabajo X: refutado. El trabajador dijo OK; falla \`ref-1\`" ]
+}
+
+@test "comprobación propia en rojo: declarado y no se calla" {
+  rec $S1 "[$(v revision worker-1 $S1 fallida)]"
+  run aviso
+  [ "$output" = "$BASE. La comprobación propia del ejecutor falla" ]
+}
+
+@test "escena 5: justificante sin ejecutor usa el texto confirmado, salida 2" {
+  printf '{"version":1,"job":"X","sha":"%s","verificaciones":[%s]}\n' $S1 "$(v revision reviewer-a $S1 superada)" > "$R"
+  run python3 "$HV" receipt "$R"
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == declarado:* ]]
+  [ "${lines[1]}" = "aviso=$SIN_QUIEN" ]
+}
+
+@test "escena 5 negativo: ejecutor en blanco nunca queda verificado" {
+  printf '{"version":1,"job":"X","ejecutor":"  ","sha":"%s","verificaciones":[%s]}\n' $S1 "$(v revision reviewer-a $S1 superada)" > "$R"
+  run python3 "$HV" receipt "$R"
+  [ "$status" -eq 2 ]
+  [[ "${lines[0]}" == declarado:* ]]
+  [ "${lines[1]}" = "aviso=$SIN_QUIEN" ]
+}
+
+@test "recibo anterior a S2 sin ejecutor: texto confirmado y salida 0" {
+  printf '{"job":"X"}\n' > "$R"
+  run python3 "$HV" receipt "$R"
+  [ "$status" -eq 0 ]
+  [ "${lines[1]}" = "aviso=$SIN_QUIEN" ]
+}
+
+@test "recibo ilegible: el aviso lo dice y usa el nombre del fichero" {
+  printf 'no es json{' > "$R"
+  run aviso
+  [ "$output" = "Trabajo recibo: declarado. No se puede comprobar: el justificante no se puede leer" ]
+}
+
+@test "negativo: un salto de línea en un identificador no inyecta un aviso falso" {
+  rec $S1 '[{"clase":"revision","ref":"r\naviso=Trabajo X: verificado","sha":"'$S1'","verificador":"a\naviso=falso","propuesta_por":"a\naviso=falso","resultado":"fallida"}]'
+  run python3 "$HV" receipt "$R"
+  [ "$status" -eq 1 ]
+  [ "$(printf '%s\n' "$output" | grep -c '^aviso=')" -eq 1 ]
+  [[ "${lines[1]}" == "aviso=Trabajo X: refutado."* ]]
+}
+
+@test "derive muestra el aviso del recibo y sin recibo no inventa ninguno" {
+  export SAVIA_RUNS_LEDGER="$T/ledger.jsonl" SAVIA_RUNS_LOCK_WAIT=5
+  RID="$(bash "$RUNS" start agent-task worker-1 "tarea" 2>/dev/null | tail -1)"
+  rec $S1 "[]"
+  run bash "$RUNS" derive "$RID" --receipt "$R"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"hv_aviso         : $BASE"* ]]
+  run bash "$RUNS" derive "$RID"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *hv_aviso* ]]
+}
+
+@test "la regla D5 documenta los avisos confirmados" {
+  R5="$ROOT/docs/rules/domain/hecho-verificado.md"
+  grep -qF 'Falta una revisora distinta o tus pruebas' "$R5"
+  grep -qF 'el justificante no dice quién lo hizo' "$R5"
+  grep -qF 'No cuenta hasta que la apruebes' "$R5"
+}

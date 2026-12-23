@@ -37,6 +37,21 @@ La orquestadora no usa «terminado», «listo» ni «hecho» para un trabajo `de
 
 Un trabajo `declarado` se puede usar; lo que no se puede es llamarlo terminado.
 
+## Avisos confirmados (escenas 1 a 5)
+
+`receipt` los emite en su segunda línea (`aviso=`) y `savia-runs.sh derive` como `hv_aviso`. La orquestadora los traslada tal cual.
+
+| Caso | Aviso |
+|---|---|
+| Sin comprobación | Trabajo X: declarado, sin verificar. El trabajador dice que está hecho. Falta una revisora distinta o tus pruebas |
+| SHA anterior (se añade) | La verificación es de un SHA anterior |
+| Prueba propia sin aprobar (se añade) | El trabajador propone esta comprobación: `<ref>`. No cuenta hasta que la apruebes |
+| Verificado | Trabajo X: verificado por `<verificador>` sobre `<sha7>` |
+| Refutado | Trabajo X: refutado. El trabajador dijo OK; falla `<ref>` |
+| Falta quién | Trabajo X: declarado. No se puede comprobar: el justificante no dice quién lo hizo |
+
+Un `ejecutor` ausente o en blanco es `declarado` (salida 2; 0 en un recibo anterior a S2). El aviso de `verificado` hereda el límite de confianza de S2.
+
 ## Uso
 
 ```

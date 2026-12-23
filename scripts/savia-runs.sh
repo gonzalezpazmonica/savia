@@ -684,6 +684,9 @@ cmd_derive() {
   echo "hecho_verificado : $hv"
   local hv_first="${hv_out%%$'\n'*}"   # motivo = primera línea; clase=/anomalia= van aparte
   echo "hv_motivo        : ${hv_first#*: }"
+  # el aviso es exactamente la segunda línea del derivador (SE-530, textos confirmados)
+  local hv_aviso; hv_aviso="$(printf '%s\n' "$hv_out" | sed -n '2s/^aviso=//p')"
+  [[ -n "$hv_aviso" ]] && echo "hv_aviso         : $hv_aviso"
   echo "recibo_valido    : $hv_valid"
   [[ -n "$hv_rc" ]] && echo "hv_exit          : $hv_rc"
   printf '%s\n' "$hv_out" | sed -n '2,$p' | grep -E '^(clase|anomalia)=' | sed 's/^/hv_detalle       : /'

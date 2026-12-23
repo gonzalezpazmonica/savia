@@ -134,8 +134,45 @@ def repo_ok(repo, owner, name):
     return name == want[-1] and (len(want) < 2 or owner == want[0])
 
 
-def evaluar(estado, prr, job, ev, orch, repo=None):
-    """Deriva (estado_hv, motivo, clases_vistas, clases_independientes, anomalias, propia_falla)."""
+def linea(x):
+    """Una sola línea imprimible: un identificador o ref del recibo no puede inyectar líneas de salida."""
+    return "".join(c for c in " ".join(str(x).split()) if c.isprintable()).replace("`", "'")
+
+
+def aprobada(r, ejec, orch):
+    """D3: la aprobó alguien que no es el ejecutor ni la orquestadora, sobre el mismo contenido."""
+    ap, h, ah = r.get("aprobada_por"), r.get("contenido_hash"), r.get("aprobada_hash")
+    return isinstance(ap, str) and ap != "" and ap != ejec and ap not in orch and isinstance(h, str) and h != "" and ah == h
+
+
+# Textos confirmados por la operadora (SE-530, escenas 1 a 5): no se reescriben.
+SIN_QUIEN = "el justificante no dice quién lo hizo"
+
+
+def aviso_sin_comprobar(job, razon):
+    return "aviso=Trabajo %s: declarado. No se puede comprobar: %s" % (linea(job), razon)
+
+
+def aviso_estado(job, st, sha, det):
+    job = linea(job)
+    if st == "verificado":
+        return "aviso=Trabajo %s: verificado por %s sobre `%s`" % (job, linea(det["pasa"]), sha[:7])
+    if st == "refutado":
+        return "aviso=Trabajo %s: refutado. El trabajador dijo OK; falla `%s`" % (job, linea(det["falla"]))
+    txt = "Trabajo %s: declarado, sin verificar. El trabajador dice que está hecho. Falta una revisora distinta o tus pruebas" % job
+    if det.get("viejas"):
+        txt += ". La verificación es de un SHA anterior"
+    if det.get("propone"):
+        txt += ". El trabajador propone esta comprobación: `%s`. No cuenta hasta que la apruebes" % linea(det["propone"])
+    if det.get("propia_falla"):
+        txt += ". La comprobación propia del ejecutor falla"
+    return "aviso=" + txt
+
+
+def evaluar(estado, prr, job, ev, orch, repo=None, det=None):
+    """Deriva (estado_hv, motivo, clases_vistas, clases_independientes, anomalias, propia_falla).
+    `det`, si se pasa, recibe lo que necesita el aviso: pasa, falla, propone, viejas, propia_falla."""
+    det = {} if det is None else det
     anom = list(ev.anom)
     if prr == "multiple":
         return "declarado", "la marca cita varias PR distintas: ambiguo, sin evidencia comparable", set(), set(), anom, False
@@ -164,6 +201,7 @@ def evaluar(estado, prr, job, ev, orch, repo=None):
             anom.append("clase desconocida %r ignorada" % (r.get("clase"),))
             continue
         if r.get("sha") != head:
+            det["viejas"] = True
             viejas += 1
             continue
         res = r.get("resultado")
@@ -180,18 +218,20 @@ def evaluar(estado, prr, job, ev, orch, repo=None):
         # persona. Sin `propuesta_por` en una clase no mecánica no se sabe quién la propuso: se trata
         # como propuesta del ejecutor (fail-closed). Las mecánicas las recoge el recolector.
         pp = r.get("propuesta_por", None if clase not in MECANICAS else ver)
+        # solo si aprobarla la haría contar: nunca ci_propio ni verificada por el propio ejecutor
+        if pp == ejec and ver != ejec and clase != "ci_propio" and not aprobada(r, ejec, orch):
+            det["propone"] = r.get("ref") or clase
         if indep and pp != ver:
-            ap, h, ah = r.get("aprobada_por"), r.get("contenido_hash"), r.get("aprobada_hash")
-            indep = (isinstance(ap, str) and ap != "" and ap != ejec and ap not in orch
-                     and isinstance(h, str) and h != "" and ah == h)
+            indep = aprobada(r, ejec, orch)
         if not indep:
             if res == "fallida" and ver == ejec:
-                propia_falla = True
+                propia_falla = det["propia_falla"] = True
             elif res == "fallida" and ajena_falla is None:
                 ajena_falla = (clase, ver)
             continue
         indeps.add(clase)
         (pasan if res == "superada" else fallan).append((clase, ver))
+        det.setdefault(*(("pasa", ver) if res == "superada" else ("falla", r.get("ref") or clase)))
     if fallan:
         c, v = fallan[0]
         return "refutado", "falla %s de %s sobre %s" % (c, v, head[:8]), vistas, indeps, anom, propia_falla
@@ -229,19 +269,27 @@ def cmd_classify(a):
 
 
 def cmd_receipt(a):
-    """SE-530 S2. Estado de un recibo, derivado en lectura (D1, nunca guardado).
+    """SE-530 S2. Estado de un recibo, derivado en lectura (D1, nunca guardado). La segunda línea es `aviso=`.
     Salida: 0 verificado o declarado con recibo legible · 1 refutado · 2 recibo ilegible o que no valida (declarado)."""
+    nombre = os.path.splitext(os.path.basename(a.receipt))[0]
     try:
         with open(a.receipt, encoding="utf-8") as f:
             rec = json.load(f)
     except (OSError, UnicodeDecodeError, ValueError) as e:
         print("declarado: recibo ilegible (%s)" % type(e).__name__)
+        print(aviso_sin_comprobar(nombre, "el justificante no se puede leer"))
         return 2
     if not isinstance(rec, dict):
         print("declarado: el recibo no es un objeto")
+        print(aviso_sin_comprobar(nombre, "el justificante no se puede leer"))
         return 2
+    job = rec.get("job") if isinstance(rec.get("job"), str) and rec["job"].strip() else nombre
+    ejecutor = rec.get("ejecutor")
+    sin_quien = not (isinstance(ejecutor, str) and ejecutor.strip())  # el esquema admite blancos: aquí no
+    incompleto = SIN_QUIEN if sin_quien else "el justificante está incompleto o no es válido"
     if "version" not in rec:  # recibo anterior a S2 (AC-2.8, D7): legible, sin campos nuevos, estado conservador
         print("declarado: recibo anterior a S2, sin ejecutor ni verificaciones")
+        print(aviso_sin_comprobar(job, incompleto))
         for k in ("ejecutor", "verificaciones", "sha"):  # campos S2 sin version: no se validan, se anotan
             if k in rec:
                 print("anomalia=campo '%s' sin 'version': el recibo no se valida" % k)
@@ -269,14 +317,21 @@ def cmd_receipt(a):
         jsonschema.validate(clean, schema)
     except ImportError:
         print("declarado: no se puede validar el recibo contra el esquema (falta jsonschema)")
+        print(aviso_sin_comprobar(job, "falta la herramienta que valida el justificante"))
         return 2
     except (OSError, ValueError) as e:
         print("declarado: esquema del recibo ilegible (%s)" % type(e).__name__)
+        print(aviso_sin_comprobar(job, "el esquema del justificante no se puede leer"))
         return 2
     except jsonschema.ValidationError as e:
-        print("declarado: el recibo no valida contra el esquema (%s)" % (e.message[:120]))
+        print("declarado: el recibo no valida contra el esquema (%s)" % linea(e.message[:120]))
+        print(aviso_sin_comprobar(job, incompleto))
         for x in sorted(set(anom)):
-            print("anomalia=%s" % x)
+            print("anomalia=%s" % linea(x))
+        return 2
+    if sin_quien:
+        print("declarado: %s" % SIN_QUIEN)
+        print(aviso_sin_comprobar(job, SIN_QUIEN))
         return 2
     ev = Evidencia([], [])
     ev.anom = anom
@@ -288,15 +343,18 @@ def cmd_receipt(a):
         ev.checks.append(d)
     if not clean.get("verificaciones"):
         print("declarado: el recibo no trae verificaciones")
+        print(aviso_estado(job, "declarado", clean["sha"], {}))
         for x in sorted(set(anom)):
-            print("anomalia=%s" % x)
+            print("anomalia=%s" % linea(x))
         return 0
-    st, motivo, vistas, _, an, _ = evaluar("OK", (None, "", ""), clean["job"], ev, orch_ids(a.orchestrator))
-    print("%s: %s" % (st, motivo))
+    det = {}
+    st, motivo, vistas, _, an, _ = evaluar("OK", (None, "", ""), clean["job"], ev, orch_ids(a.orchestrator), det=det)
+    print("%s: %s" % (st, linea(motivo)))
+    print(aviso_estado(job, st, clean["sha"], det))
     for c in sorted(vistas):
         print("clase=%s" % c)
     for x in sorted(set(an)):
-        print("anomalia=%s" % x)
+        print("anomalia=%s" % linea(x))
     return 1 if st == "refutado" else 0
 
 
