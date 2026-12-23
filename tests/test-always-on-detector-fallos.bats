@@ -3,8 +3,12 @@
 # limpia. Se conserva su código de salida, no se ponen los fallos a cero y una
 # salida vacía o que no es un objeto JSON es error aunque salga con 0.
 # Detectores falsos, estado y HOME en un directorio temporal.
+# Ref: SE-279
+
+SCRIPT="scripts/always-on-runner.sh"
 
 setup() {
+  set -uo pipefail
   REPO="$BATS_TEST_DIRNAME/.."
   TMP="$(mktemp -d "${BATS_TMPDIR:?}/detector-XXXXXX")"
   export HOME="$TMP/home" PROJECT_ROOT="$TMP/root"
@@ -36,6 +40,7 @@ runner() {
 # $1 = código de salida esperado, $2 = fallos acumulados esperados.
 assert_error() {
   [ "$status" -eq "$1" ]
+  [[ "$output" == *'"status":"error"'* ]]
   [ "$(jq -r .status <<<"$output")" = "error" ]
   [ "$(jq -r .failures <<<"$output")" = "$2" ]
   [ "$(jq -r .consecutive_failures "$STATE")" = "$2" ]
@@ -113,6 +118,28 @@ assert_error() {
   runner
   [ "$status" -eq 0 ]
   [ "$(jq -r .status <<<"$output")" = "disabled" ]
+}
+
+# ── casos límite ────────────────────────────────────────────────────────────
+
+@test "detector cortado por timeout: conserva el 124 y suma un fallo" {
+  printf '#!/usr/bin/env bash\ntimeout 0.1 sleep 5\n' > "$TMP/scripts/always-on/detectors/fake.sh"
+  prior_failures 1
+  runner
+  assert_error 124 2
+}
+
+@test "JSON null con salida 0: error" {
+  detector 'null' 0
+  runner
+  assert_error 1 1
+}
+
+@test "fichero de estado vacío (empty): el fallo cuenta como el primero" {
+  detector '' 0
+  : > "$STATE"
+  runner
+  assert_error 1 1
 }
 
 # ── detector sano: sin cambios ──────────────────────────────────────────────
