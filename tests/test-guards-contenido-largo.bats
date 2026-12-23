@@ -30,6 +30,10 @@ if delay > limit_s:
     sys.exit(28)
 if os.environ.get("FAKE_FAIL"):
     sys.exit(int(os.environ["FAKE_FAIL"]))
+# FAKE_BODY: curl sin -f entrega el cuerpo de un error HTTP y sale con 0.
+if os.environ.get("FAKE_BODY"):
+    print(os.environ["FAKE_BODY"])
+    sys.exit(0)
 # FAKE_CTX_CHARS: como Ollama al truncar, solo lee ese tramo y devuelve num_ctx tokens leídos.
 limit = int(os.environ.get("FAKE_CTX_CHARS", "0"))
 data = prompt[len(open(os.environ["SAVIA_CLASSIFY_PROMPT_FILE"]).read()) + 1:-len("\n[END DATA]")]
@@ -46,7 +50,7 @@ PY
   export PATH="$BIN:$PATH" HOME="$BATS_TEST_TMPDIR/home" CLAUDE_PROJECT_DIR="$WS" SAVIA_WORKSPACE_DIR="$WS"
   export SAVIA_TRUSTED_BIN_DIRS="$BIN:/usr/bin:/bin" SAVIA_SHIELD_PORT=1 SAVIA_SHIELD_ENABLED=true
   export SAVIA_MVD=on SAVIA_MVD_MODE=block SAVIA_MVD_LOG="$BATS_TEST_TMPDIR/mvd.jsonl"
-  unset FAKE_DELAY FAKE_FAIL FAKE_CTX_CHARS OLLAMA_TIMEOUT SOVEREIGNTY_DEADLINE
+  unset FAKE_DELAY FAKE_FAIL FAKE_BODY FAKE_CTX_CHARS OLLAMA_TIMEOUT SOVEREIGNTY_DEADLINE
   cd "$WS"
 }
 
@@ -116,6 +120,16 @@ classify() { bash "$WS/scripts/sovereignty-classify.sh" --no-cache; }
   run --separate-stderr classify <<<"$(text 45000 fin nada)"
   [ "$status" -eq 3 ] || { echo "$status $output"; false; }
   [ -z "$output" ]
+}
+
+@test "clasificador: un error del modelo en vez de respuesta no es un tramo dudoso: sin veredicto" {
+  local body
+  for body in '{"error":"model not found"}' '<html>502 Bad Gateway</html>' '{"response":null}'; do
+    export FAKE_BODY="$body"
+    run --separate-stderr classify <<<"$(text 45000 fin nada)"
+    [ "$status" -eq 3 ] || { echo "$body: $status $output"; false; }
+    [ -z "$output" ]
+  done
 }
 
 @test "soberanía: lo que no cabe en el plazo se bloquea y lo dice" {
