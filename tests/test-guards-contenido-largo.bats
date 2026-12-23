@@ -24,17 +24,23 @@ if "/api/generate" not in url:
     sys.exit(7)
 prompt = json.loads(a[a.index("-d") + 1])["prompt"]
 time.sleep(float(os.environ.get("FAKE_DELAY", "0")))
+# FAKE_CTX_CHARS: como Ollama al truncar, solo lee ese tramo y devuelve num_ctx tokens leídos.
+limit = int(os.environ.get("FAKE_CTX_CHARS", "0"))
+data = prompt[len(open(os.environ["SAVIA_CLASSIFY_PROMPT_FILE"]).read()) + 1:-len("\n[END DATA]")]
+seen, count = data, 100
+if limit and len(data) > limit:
+    seen, count = data[:limit], 8192
 label = "public"
 for mark in ("confidential", "ambiguous"):
-    if "MARCA " + mark in prompt:
+    if "MARCA " + mark in seen:
         label = mark
-print(json.dumps({"response": json.dumps({"label": label, "confidence": 0.9, "evidence": "MARCA " + label})}))
+print(json.dumps({"response": json.dumps({"label": label, "confidence": 0.9, "evidence": "MARCA " + label}), "prompt_eval_count": count}))
 PY
   chmod +x "$BIN/curl"
   export PATH="$BIN:$PATH" HOME="$BATS_TEST_TMPDIR/home" CLAUDE_PROJECT_DIR="$WS" SAVIA_WORKSPACE_DIR="$WS"
   export SAVIA_TRUSTED_BIN_DIRS="$BIN:/usr/bin:/bin" SAVIA_SHIELD_PORT=1 SAVIA_SHIELD_ENABLED=true
   export SAVIA_MVD=on SAVIA_MVD_MODE=block SAVIA_MVD_LOG="$BATS_TEST_TMPDIR/mvd.jsonl"
-  unset FAKE_DELAY SOVEREIGNTY_DEADLINE
+  unset FAKE_DELAY FAKE_CTX_CHARS SOVEREIGNTY_DEADLINE
   cd "$WS"
 }
 
@@ -168,4 +174,61 @@ mvd_con_detector() {
   run env PATH="$BIN:$only" SAVIA_TRUSTED_BIN_DIRS="$BIN:$only" bash "$REPO/.claude/hooks/data-sovereignty-gate.sh" < "$BATS_TEST_TMPDIR/in.json"
   [ "$status" -eq 2 ]
   [[ "$output" == *"no se pudo inspeccionar el contenido entero"* ]]
+}
+
+@test "clasificador: un tramo que el modelo no lee entero se parte" {
+  export FAKE_CTX_CHARS=6000
+  run classify <<<"$(text 18000 fin "MARCA confidential")"
+  [ "$(jq -r .label <<<"$output")" = "confidential" ] || { echo "$output"; false; }
+}
+
+@test "clasificador: si ni partido cabe en el modelo, sale sin veredicto" {
+  export FAKE_CTX_CHARS=10
+  run --separate-stderr classify <<<"$(text 5000 fin nada)"
+  [ "$status" -eq 3 ] || { echo "$status $output"; false; }
+  [ -z "$output" ]
+}
+
+# Las dos versiones de la regla de documentos (bash y python), sacadas del clasificador.
+spanish_id_fns() {
+  awk '/^(has_valid_spanish_id|spanish_id)\(\) \{/,/^}/' "$REPO/scripts/sovereignty-classify.sh"
+}
+
+@test "documentos: un NIE válido pegado a otro que no lo es se detecta" {
+  source <(spanish_id_fns)
+  local doc
+  doc="$(printf 'X%sA%s%sL' 1234567 X 1234567)"
+  run has_valid_spanish_id "$doc"
+  [ "$status" -eq 0 ]
+  run spanish_id "$doc"
+  [ "$status" -eq 0 ]
+}
+
+@test "documentos: bash y python deciden igual con documentos pegados" {
+  source <(spanish_id_fns)
+  local line a b diffs=0
+  while IFS= read -r line; do
+    a=0; b=0
+    has_valid_spanish_id "$line" || a=$?
+    spanish_id "$line" || b=$?
+    [[ $a -eq $b ]] || { echo "bash=$a python=$b $line"; diffs=$((diffs + 1)); }
+  done < <(python3 -c '
+import random
+r = random.Random(7)
+def piece():
+    d = lambda n: "".join(r.choice("0123456789") for _ in range(n))
+    return r.choice([lambda: r.choice("XYZxyz") + d(7) + r.choice("ABLTZ"),
+                     lambda: d(8) + r.choice("ABLTZ"), lambda: d(r.randint(1, 9)),
+                     lambda: r.choice(["a", "X", " ", "-", "é"])])()
+for _ in range(300):
+    print("".join(piece() for _ in range(r.randint(1, 4))))
+')
+  [ "$diffs" -eq 0 ]
+}
+
+@test "lo publicado sobre el instalador y el plazo coincide con el código" {
+  grep -q 'spacy download en_core_web_md' "$REPO/scripts/savia-shield-setup.sh"
+  run ! grep -q 'el script de instalacion no lo descarga' "$REPO/docs/savia-shield.md"
+  grep -q 'timeout --version' "$REPO/.claude/hooks/data-sovereignty-gate.sh"
+  run ! grep -q 'la escritura sigue' "$REPO/CHANGELOG.d/shield-corte-ner.md"
 }
