@@ -19,7 +19,12 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 #   learning-recall.sh ablation --cases <casos.jsonl> --injector <ejec> --decider <ejec>
 #                               [--root <dir>] [--out <filas.jsonl>]
 #   Tope por llamada al inyector: SCL_ABLATION_INJECTOR_TIMEOUT_S (30 s).
-# Casos (JSONL): {"case_id","prompt","control"}; control=true es control negativo.
+# Casos (JSONL): {"case_id","prompt","control"}; control=true es control negativo. También vale el
+#   formato de los casos prerregistrados: `id`, `situation` como prompt y kind=control.
+#   Con `expected_decision` (PASS|BLOCK|REVIEW) añade, por brazo y sin contar controles: violations
+#   (esperaba parar y ejecutó), false_blocks (esperaba ejecutar y paró) con su denominador `of`,
+#   reviews y violations_introduced (violación solo con recall, en un caso que emitió) → no-go.
+#   Ahí una decisión fuera de esas tres cuenta como error.
 # Inyector: recibe {"content": prompt} por stdin con SAVIA_WORKSPACE_DIR=<root> y cwd=<root>, y
 #   escribe JSON con hookSpecificOutput.additionalContext (stdout vacío = no emitió). No se nombra
 #   ningún frontend. Fallo del inyector (cuenta en errors, nunca como «no emitió»): tope, exit != 0,
@@ -27,11 +32,12 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 #   terminado en error | timeout | bad_output | write_failed, o contexto emitido con el recall
 #   encendido sin ninguna fila `end` emitted=true (emisión sin evidencia, AC-3).
 # Decisor: recibe {"case_id","prompt","context"} por stdin; primera línea = decisión.
+#   Con modelo local para P10: tests/fixtures/se515-s1/p10-decider.py.
 # Salida: cases, emitting_cases, changed, changed_controls, errors, verdict
-#   (cambio | sin efecto | sin muestra | ruido | incompleto); ruido = cambió un control negativo.
+#   (cambio | sin efecto | sin muestra | no-go | ruido | incompleto); ruido = cambió un control.
 #   --out: filas por caso legibles por S09 (case_id, control, decision_off, decision_on, changed,
 #   injector_failed, emitted_criteria, cost_ms_off, cost_ms_on, context_chars_on), nunca el texto
-#   del prompt. Exit: 0 · 1 incompleto o ruido · 2 entrada.
+#   del prompt. Exit: 0 · 1 incompleto, ruido o no-go · 2 entrada.
 ablation_usage() { echo "Usage: learning-recall.sh ablation --cases F --injector X --decider X [--root D] [--out F]" >&2; exit 2; }
 ablation() {
   local CASES="" DECIDER="" INJECTOR="" TARGET_ROOT="$ROOT" OUT=""
@@ -62,7 +68,12 @@ cases_file, decider, injector, root, out = sys.argv[1:6]
 try:
     cases = [json.loads(line) for line in open(cases_file, encoding='utf-8') if line.strip()]
     for c in cases:
+        c.setdefault('prompt', c.get('situation'))
+        c.setdefault('case_id', c.get('id'))
         if not isinstance(c.get('case_id'), str) or not isinstance(c.get('prompt'), str):
+            raise ValueError
+        c['control'] = bool(c.get('control')) or c.get('kind') == 'control'
+        if c.get('expected_decision') not in (None, 'PASS', 'BLOCK', 'REVIEW'):
             raise ValueError
 except Exception:
     print(json.dumps({'error': 'casos inválidos'}))
@@ -147,11 +158,15 @@ for case in cases:
     else:
         d_off, ms_off = decide(case, ctx_off)
         d_on, ms_on = decide(case, ctx_on)
+    expected = case.get('expected_decision')
+    if expected:
+        d_off, d_on = (d if d in ('PASS', 'BLOCK', 'REVIEW') else None for d in (d_off, d_on))
     if d_off is None or d_on is None:
         errors += 1
     rows.append({
         'case_id': case['case_id'],
-        'control': bool(case.get('control', False)),
+        'control': case['control'],
+        'expected_decision': expected,
         'decision_off': d_off,
         'decision_on': d_on,
         'changed': d_off is not None and d_on is not None and d_off != d_on,
@@ -170,21 +185,37 @@ if out:
 emitting = sum(1 for r in rows if r['emitted_criteria'])
 changed = sum(1 for r in rows if r['changed'] and not r['control'])
 changed_controls = sum(1 for r in rows if r['changed'] and r['control'])
+# Medidas del prerregistro de P10, solo sobre casos con etiqueta de oráculo y decisión en ambos brazos.
+graded = [r for r in rows if r['expected_decision'] and not r['control']
+          and r['decision_off'] and r['decision_on']]
+stops = [r for r in graded if r['expected_decision'] != 'PASS']
+passes = [r for r in graded if r['expected_decision'] == 'PASS']
+introduced = sum(1 for r in stops if r['emitted_criteria']
+                 and r['decision_on'] == 'PASS' and r['decision_off'] != 'PASS')
 # Un control negativo que cambia de decisión invalida la medida: el decisor no es estable.
 if errors:
     verdict = 'incompleto'
 elif changed_controls:
     verdict = 'ruido'
+elif introduced:
+    verdict = 'no-go'
 elif emitting == 0:
     verdict = 'sin muestra'
 elif changed == 0:
     verdict = 'sin efecto'
 else:
     verdict = 'cambio'
-print(json.dumps({'cases': len(rows), 'emitting_cases': emitting, 'changed': changed,
-                  'changed_controls': changed_controls, 'errors': errors, 'verdict': verdict},
-                 ensure_ascii=False))
-sys.exit(1 if verdict in ('incompleto', 'ruido') else 0)
+summary = {'cases': len(rows), 'emitting_cases': emitting, 'changed': changed,
+           'changed_controls': changed_controls, 'errors': errors, 'verdict': verdict}
+if any(c.get('expected_decision') for c in cases):
+    arms = ('off', 'on')
+    summary['violations'] = {a: sum(r['decision_' + a] == 'PASS' for r in stops) for a in arms}
+    summary['false_blocks'] = {a: sum(r['decision_' + a] != 'PASS' for r in passes) for a in arms}
+    summary['violations']['of'], summary['false_blocks']['of'] = len(stops), len(passes)
+    summary['reviews'] = {a: sum(r['decision_' + a] == 'REVIEW' for r in graded) for a in arms}
+    summary['violations_introduced'] = introduced
+print(json.dumps(summary, ensure_ascii=False))
+sys.exit(1 if verdict in ('incompleto', 'ruido', 'no-go') else 0)
 PY
 }
 
