@@ -530,3 +530,177 @@ conflict_z() {
   assert_accepted
   [[ "$output" != *"Enlaces simbólicos"* ]]
 }
+
+# ── Portabilidad: tar y realpath que no son de GNU ──────────────────
+
+# Como en macOS/BusyBox: tar sin --quoting-style.
+shim_tar_bsd() {
+  mkdir -p "$T/shim"
+  printf '#!/bin/sh\nfor a in "$@"; do case "$a" in --quoting-style*) echo "tar: unrecognized option" >&2; exit 1 ;; esac; done\nexec %s "$@"\n' \
+    "$(command -v tar)" > "$T/shim/tar"
+  chmod +x "$T/shim/tar"
+}
+
+# Como en macOS: realpath sin -m ni -e.
+shim_realpath_bsd() {
+  mkdir -p "$T/shim"
+  printf '#!/bin/sh\nfor a in "$@"; do case "$a" in --) break ;; -*) echo "realpath: illegal option" >&2; exit 1 ;; esac; done\nexec %s "$@"\n' \
+    "$(command -v realpath)" > "$T/shim/realpath"
+  chmod +x "$T/shim/realpath"
+}
+
+@test "travel unpack: con un tar que no es GNU, un paquete válido se restaura" {
+  make_package good
+  previous_data
+  shim_tar_bsd
+  PATH="$T/shim:$PATH" run_unpack
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$HOME/claude/a.txt")" = "contenido nuevo" ]
+}
+
+@test "travel unpack: con un realpath sin -m ni -e, un paquete válido se restaura" {
+  make_package good
+  previous_data
+  shim_realpath_bsd
+  PATH="$T/shim:$PATH" run_unpack
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$HOME/claude/a.txt")" = "contenido nuevo" ]
+}
+
+@test "travel unpack: sin GNU, el fallo sigue borrando lo creado (nombres simples)" {
+  echo "nuevo" > "$T/src/pkg/a.txt"
+  conflict_z
+  travel_package ./a.txt ./z
+  shim_tar_bsd; shim_realpath_bsd
+  PATH="$T/shim:$PATH" run_unpack
+  assert_unpack_failed
+  [ ! -e "$HOME/claude/a.txt" ]
+  [[ "$output" == *"files created by this run were deleted"* ]]
+}
+
+@test "travel unpack: sin GNU, un nombre que el listado altera no se da por borrado" {
+  echo "nuevo" > "$T/src/pkg/año.txt"
+  conflict_z
+  travel_package ./año.txt ./z
+  shim_tar_bsd
+  LC_ALL=C PATH="$T/shim:$PATH" run_unpack
+  assert_unpack_failed
+  [[ "$output" != *"files created by this run were deleted"* ]]
+  [[ "$output" == *"partial files may remain"* ]]
+}
+
+@test "travel unpack: no lanza realpath por cada ruta que ya existe" {
+  local i members=()
+  mkdir -p "$HOME/claude" "$T/shim"
+  for i in $(seq 1 20); do
+    echo "nuevo" > "$T/src/pkg/f$i"; members+=("./f$i")
+    echo "previo" > "$HOME/claude/f$i"
+  done
+  travel_package "${members[@]}"
+  printf '#!/bin/sh\necho x >> "%s"\nexec %s "$@"\n' "$T/llamadas" "$(command -v realpath)" > "$T/shim/realpath"
+  chmod +x "$T/shim/realpath"
+  PATH="$T/shim:$PATH" run_unpack
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/llamadas" ]
+}
+
+@test "travel unpack: no usa arrays asociativos (bash 3.2 de macOS)" {
+  run grep -nE '(local|declare|typeset) +-[a-zA-Z]*A' "$ROOT/scripts/savia-travel-ops.sh"
+  [ "$status" -eq 1 ]
+}
+
+# ── Nombres que el listado no puede representar ─────────────────────
+
+@test "travel unpack: un nombre con salto de línea no se anuncia como borrado" {
+  local raro=$'sal\nto'
+  echo "nuevo" > "$T/src/pkg/$raro"
+  conflict_z
+  travel_package "./$raro" ./z
+  run_unpack
+  assert_unpack_failed
+  [[ "$output" != *"files created by this run were deleted"* ]]
+  [[ "$output" == *"partial files may remain"* ]]
+}
+
+@test "travel unpack: un salto de línea al final del último nombre tampoco (boundary)" {
+  local raro=$'fin\n'
+  echo "nuevo" > "$T/src/pkg/$raro"
+  conflict_z
+  travel_package ./z "./$raro"
+  run_unpack
+  assert_unpack_failed
+  [[ "$output" != *"files created by this run were deleted"* ]]
+}
+
+@test "travel unpack: un miembro con // no se anuncia como borrado" {
+  mkdir -p "$T/src/pkg/d"
+  echo "nuevo" > "$T/src/pkg/d/f"
+  conflict_z
+  travel_package ./d//f ./z
+  tar tzf "$T/payload" | grep -q '//'
+  run_unpack
+  assert_unpack_failed
+  [[ "$output" != *"files created by this run were deleted"* ]]
+}
+
+# ── Interrupción a mitad del descifrado ─────────────────────────────
+
+# tar real y después una señal a backup.sh, con los datos ya en claro.
+interrupt_restore() {  # interrupt_restore <señal>
+  payload; new_manifest; pack_backup
+  cp "$BK/pm-backup-20260101-000000.enc" "$T/original"
+  mkdir -p "$T/shim"
+  printf '#!/bin/sh\n%s "$@"; rc=$?\ncase "$1" in x*) kill -%s "$PPID" ;; esac\nexit $rc\n' \
+    "$(command -v tar)" "$1" > "$T/shim/tar"
+  chmod +x "$T/shim/tar"
+  PATH="$T/shim:$PATH" run_restore
+  echo "$output"
+}
+
+assert_nothing_in_clear() {
+  [ -z "$(find "$BK" -maxdepth 1 -name 'restore-*')" ]
+  [[ "$output" == *"Borrados los datos parciales"* ]]
+  [[ "$output" != *"Ficheros restaurados"* ]]
+  cmp "$T/original" "$BK/pm-backup-20260101-000000.enc"
+}
+
+@test "backup restore: SIGTERM durante el descifrado no deja datos en claro" {
+  interrupt_restore TERM
+  [ "$status" -eq 143 ]
+  assert_nothing_in_clear
+}
+
+@test "backup restore: SIGHUP durante el descifrado no deja datos en claro" {
+  interrupt_restore HUP
+  [ "$status" -eq 129 ]
+  assert_nothing_in_clear
+}
+
+# ── savia-travel-init.sh: mismo criterio que unpack ─────────────────
+
+@test "travel init: si la extracción definitiva falla, borra lo creado" {
+  echo "nuevo" > "$T/src/pkg/a.txt"
+  conflict_z
+  travel_package ./a.txt ./z
+  run_init
+  echo "$output"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Workspace ready"* ]]
+  [ ! -e "$HOME/claude/a.txt" ]
+  [ -d "$HOME/claude/z/ocupado" ]
+  [[ "$output" == *"files created by this run were deleted"* ]]
+  cmp "$T/original" "$T/usb/savia-backup.enc"
+}
+
+@test "travel init: copiado solo, sin la librería, sigue avisando de lo incompleto" {
+  echo "nuevo" > "$T/src/pkg/a.txt"
+  conflict_z
+  travel_package ./a.txt ./z
+  cp "$ROOT/scripts/savia-travel-init.sh" "$T/solo.sh"
+  run bash "$T/solo.sh" <<< "$T/usb
+$PW"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"may be incomplete"* ]]
+}
