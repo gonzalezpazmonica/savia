@@ -514,6 +514,20 @@ assert_too_large() {
   assert_too_large
 }
 
+@test "tiempo límite: el mensaje dice que el daemon no respondió a tiempo" {
+  gate_curl_fails 28
+  filler 10 > "$WORK/content"
+  run_gate_on "$WORK/proj/docs/n.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no respondió dentro del plazo"* ]]
+  # Control: por tamaño no se culpa al daemon.
+  gate_curl_double
+  filler 45000 > "$WORK/content"
+  run_gate_on "$WORK/proj/docs/n.md"
+  assert_too_large
+  [[ "$output" != *"no respondió"* ]]
+}
+
 @test "tiempo límite: destino privado sigue pasando" {
   gate_curl_fails 28
   filler 10 > "$WORK/content"
