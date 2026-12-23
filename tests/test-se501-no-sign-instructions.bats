@@ -84,6 +84,31 @@ setup() { TMP="$BATS_TEST_TMPDIR/fx"; mkdir -p "$TMP/docs/rules/domain"; }
   grep -q 'confidentiality-scan\.sh --pr' "$ROOT/docs/rules/domain/pr-signing-protocol.md"
 }
 
+# step_of <regex> — número del primer paso del protocolo cuya línea casa con <regex>.
+step_of() {
+  awk -v re="$1" '/^[0-9]+\. / && $0 ~ re { sub(/\..*/, ""); print; exit }' \
+    "$ROOT/docs/rules/domain/pr-signing-protocol.md"
+}
+
+@test "SE-501: el protocolo hace commit antes de escanear (--pr no ve lo no commiteado) y publica después" {
+  local commit scan push
+  commit="$(step_of 'COMMIT')"
+  scan="$(step_of 'confidentiality-scan\\.sh --pr')"
+  push="$(step_of 'push')"
+  echo "commit=$commit scan=$scan push=$push"
+  [ -n "$commit" ] && [ -n "$scan" ] && [ -n "$push" ]
+  [ "$commit" -lt "$scan" ]
+  [ "$scan" -lt "$push" ]
+}
+
+@test "SE-501: tras un commit posterior se manda repetir CI, commit y escaneo" {
+  local ci commit scan
+  ci="$(step_of 'validate-ci-local')"
+  commit="$(step_of 'COMMIT')"
+  scan="$(step_of 'confidentiality-scan\\.sh --pr')"
+  grep -qF "repite los pasos $ci, $commit y $scan" "$ROOT/docs/rules/domain/pr-signing-protocol.md"
+}
+
 @test "SE-501: el cuerpo de PR de push-pr no afirma que se haya firmado" {
   run grep -c '\] Signed' "$ROOT/scripts/push-pr.sh"
   [ "$output" = "0" ]
