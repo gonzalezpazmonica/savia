@@ -23,7 +23,7 @@ timeline:
 ---
 # SE-560 — Golden set de revisoras
 
-> **Estado: APPROVED (2026-12-09). Implementación en curso: S1 (formato, validador y conjunto inicial, ver «Evidencia por criterio»). S2 y S3 pendientes.** Convierte cada hallazgo grave ya confirmado de una revisora en un caso que se puede volver a ejecutar. Hoy cada ronda de revisión inventa sus casos; no hay forma de saber si cambiar el modelo o el prompt de una revisora la mejora o la degrada.
+> **Estado: APPROVED (2026-12-09). Implementación en curso: S1 (formato, validador y conjunto inicial, ver «Evidencia por criterio»). S2 (harness `scripts/reviewer-golden.sh`, probado solo con revisoras dobles). S3 pendiente.** Convierte cada hallazgo grave ya confirmado de una revisora en un caso que se puede volver a ejecutar. Hoy cada ronda de revisión inventa sus casos; no hay forma de saber si cambiar el modelo o el prompt de una revisora la mejora o la degrada.
 
 ## Problema
 
@@ -115,16 +115,24 @@ Casos negativos:
 
 ## Evidencia por criterio
 
-Pruebas en `tests/bats/se560-reviewer-golden-validate.bats`; conjunto en `tests/golden/reviewer-golden/`; validador en `scripts/reviewer-golden-validate.py`.
+Pruebas en `tests/bats/se560-reviewer-golden-validate.bats` (S1) y `tests/bats/se560-reviewer-golden-harness.bats` (S2); conjunto en `tests/golden/reviewer-golden/`; validador en `scripts/reviewer-golden-validate.py`; harness en `scripts/reviewer-golden.sh` y `reviewer-golden.py`.
 
 | Criterio | Estado | Evidencia |
 |---|---|---|
 | AC-1 | cubierto | validador y pruebas `AC-1:*` |
 | AC-2 | cubierto | versión 2: cinco casos `HOLD` P1 (uno por clase; PR #1288, #1432, #1566, #1783, #1786) y tres `PASS`; pruebas `AC-2:*` |
-| AC-3, AC-4, AC-5, AC-10, AC-12 (harness) | pendiente | S2, `reviewer-golden.sh` no existe. La prueba `AC-12` actual solo cubre el validador |
-| AC-6, AC-8 | pendiente | S3 |
+| AC-3 | cubierto con dobles | prueba `AC-3:*`; sin ejecutar contra revisoras reales |
+| AC-4, AC-5 | cubierto | pruebas `AC-4:*`, `AC-5:*` |
+| AC-6 | pendiente | S3; no hay ninguna línea base medida |
 | AC-7, AC-9 | cubierto en el validador | los nombres de persona (AC-9) no se detectan de forma automática |
-| AC-11 | parcial | el validador avisa; falta que lo diga el informe del harness (S2) |
+| AC-8 | pendiente | S3 |
+| AC-10 | cubierto | pruebas `AC-10:*` (no disponible, ilegible, plazo vencido, fallo de un solo caso) |
+| AC-11 | cubierto | pruebas `AC-11:*` del validador y del harness |
+| AC-12 | cubierto | pruebas `AC-12:*` |
+
+Decisiones de S2: un caso se marca por mayoría de sus `runs` y el empate va contra la revisora; una sola llamada sin medir deja el caso `inconcluso`; con algún inconcluso no hay puntuación, y la clase afectada no da recall; tres fallos seguidos cortan las llamadas. La puntuación es `100 × (1 − coste / coste máximo)`. El intervalo es de Wilson al 95 % sobre casos.
+
+Límites del harness: la revisora corre en un directorio vacío, `claude` sin herramientas y `codex` en solo lectura, pero ese modo de `codex` permite leer el resto del disco, incluido el conjunto con sus etiquetas. El harness no puede impedirlo. El prompt por defecto es genérico: para medir una revisora concreta hay que pasar el suyo con `--prompt`. El consumo se da en llamadas y segundos, no en tokens.
 
 Límites del conjunto inicial: ninguna clase alcanza `min_control_per_class` (2), así que ninguna permite declarar mejora todavía. No hay casos P0 ni `missed`. La proporción de negativos que exige la prueba (al menos un tercio) es provisional. Los pesos siguen sin confirmar (`confirmed_by_operator: false`).
 
