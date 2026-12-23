@@ -116,8 +116,9 @@ pull)
   fi
   if ! g rebase -q "origin/$BR" >/dev/null 2>&1; then
     conflicts=$(g diff --name-only --diff-filter=U)
-    g rebase --abort || echo "AVISO: rebase --abort falló; revisa $HUB a mano" >&2
+    aborted=1; g rebase --abort || aborted=0
     echo "Conflicto en:"; echo "$conflicts" | sed 's/^/  /'
+    [ "$aborted" = 1 ] || die 8 "Conflicto y rebase --abort falló: el rebase puede seguir a medias. Antes de tocar nada, mira git -C \"$HUB\" status. NUNCA se auto-resuelve; decide el PM."
     die 8 "Conflicto: NUNCA se auto-resuelve. Rebase abortado; tu versión local intacta. El PM decide (local, remoto o merge manual)."
   fi
   mark_synced; echo "Actualizado desde origin/$BR" ;;

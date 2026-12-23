@@ -44,7 +44,7 @@ normativa (§3.2).
 | Pieza | Qué hay | Hueco |
 |---|---|---|
 | `docs/rules/domain/messaging-whatsapp.md` | Configuración para `lharries/whatsapp-mcp` (whatsmeow, cliente no oficial, cuenta personal por QR) | Documenta un camino no oficial sobre la cuenta personal; sin implementación activa en scripts |
-| `scripts/notify.sh --channel whatsapp` | Acepta el nombre de canal | No envía nada por WhatsApp |
+| `scripts/notify.sh --channel whatsapp` | Rechaza el canal con error (no implementado) | No envía nada por WhatsApp |
 | `/notify-whatsapp`, `/whatsapp-search` | Comandos que dependen del MCP | Requieren sesión humana; no hay emisor de eventos |
 | `voice-inbox` | Transcripción local (Faster-Whisper) → intención | No conectado a un canal de entrada |
 | `savia-runs.sh` (SE-349) | Estados de runs: `waiting_input`, `blocked`, CI, PR | Nadie avisa a la operadora de las transiciones |
