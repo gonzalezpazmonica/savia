@@ -14,6 +14,8 @@ setup() {
   export SAVIA_AUTOMATIONS_DIR="$WORK/automations"
   export SAVIA_AUTOMATIONS_OUTPUT="$WORK/output"
   export TZ="Europe/Madrid"
+  export HOME="$WORK/home"   # SE-460: la clave del sello no toca la real
+  mkdir -p "$HOME"
 }
 
 teardown() { rm -rf "$WORK"; }
@@ -23,12 +25,18 @@ create_task() { # extra args...
   [ "$status" -eq 0 ]
   TASK_ID=$(printf '%s\n' "$output" | sed -n 's/^created \([^:]*\):.*/\1/p')
   [ -n "$TASK_ID" ]
+  bash "$CLI" approve "$TASK_ID" --origin owner >/dev/null   # SE-460: sin sello no se ejecuta
 }
 
 # py <code> : ejecuta python con scripts/ en el path; el codigo recibe WORK como argv[1].
 py() { python3 - "$WORK" <<PY
 import sys, asyncio
 sys.path.insert(0, "$REPO_ROOT/scripts")
+def approved(t):
+    from automations import seal
+    t.origin = "owner"
+    seal.approve(t, approved_by="fixture", valid_until="2999-01-01T00:00:00+00:00")
+    return t
 $1
 PY
 }
@@ -87,7 +95,7 @@ async def executor(task, trigger, *, output_dir, instructions):
     seen.append(instructions)
     from automations.runner import run_scheduled_task
     return await run_scheduled_task(task, trigger, output_dir=output_dir, instructions=instructions)
-res = asyncio.run(run_with_checks(t, "manual", output_dir=work + "/o", check_cwd=work, executor=executor))
+res = asyncio.run(run_with_checks(approved(t), "manual", output_dir=work + "/o", check_cwd=work, executor=executor))
 print("status=" + res.status, "attempts=" + str(res.attempts), "calls=" + str(len(seen)))
 print("first_has_feedback=" + str("Fallo del criterio" in seen[0]))
 print("retry1_has_feedback=" + str("Fallo del criterio" in seen[1] and "intento-0" in seen[1]))
@@ -107,7 +115,7 @@ from automations.runner import run_with_checks
 work = sys.argv[1]
 t = ScheduledTask(id="t2", name="fx", description="", instructions="genera out.md",
                   schedule=Schedule(kind="once"), success_checks=["echo mismo-fallo; false"], max_retries=3)
-res = asyncio.run(run_with_checks(t, "manual", output_dir=work + "/o", check_cwd=work))
+res = asyncio.run(run_with_checks(approved(t), "manual", output_dir=work + "/o", check_cwd=work))
 print("status=" + res.status, "attempts=" + str(res.attempts))
 print("rejected=" + str("entrada identica" in (res.error or "")))
 '
@@ -129,7 +137,7 @@ async def executor(task, trigger, *, output_dir, instructions):
     return r
 t = ScheduledTask(id="t3", name="fx", description="", instructions="genera out.md",
                   schedule=Schedule(kind="once"), success_checks=[f"test -f {work}/out.md"], max_retries=2)
-res = asyncio.run(run_with_checks(t, "manual", output_dir=work + "/o", check_cwd=work, executor=executor))
+res = asyncio.run(run_with_checks(approved(t), "manual", output_dir=work + "/o", check_cwd=work, executor=executor))
 print("status=" + res.status, "attempts=" + str(res.attempts))
 '
   [ "$status" -eq 0 ]
@@ -143,7 +151,7 @@ from automations.runner import run_with_checks
 work = sys.argv[1]
 t = ScheduledTask(id="t4", name="fx", description="", instructions="x",
                   schedule=Schedule(kind="once"), success_checks=["sleep 30"], max_retries=0)
-res = asyncio.run(run_with_checks(t, "manual", output_dir=work + "/o", check_cwd=work, check_timeout=1))
+res = asyncio.run(run_with_checks(approved(t), "manual", output_dir=work + "/o", check_cwd=work, check_timeout=1))
 print("status=" + res.status, "timeout=" + str("timeout" in (res.error or "")))
 '
   [ "$status" -eq 0 ]

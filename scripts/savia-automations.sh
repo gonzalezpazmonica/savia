@@ -23,8 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(_root, "scripts"))
-from automations.models import MAX_RETRIES_CAP, ScheduledTask, TaskRun, Schedule, now_iso
-from automations.store import TaskStore
+from automations.models import MAX_RETRIES_CAP, RUN_BLOCKED, ScheduledTask, TaskRun, Schedule, now_iso
+from automations.store import TaskStore, parse_datetime
 
 store = TaskStore(str(_data))
 
@@ -90,6 +90,7 @@ def cmd_create():
     p.add_argument("--timezone", default="local")
     p.add_argument("--success-check", action="append", default=[], dest="success_checks")
     p.add_argument("--max-retries", default="0")
+    p.add_argument("--origin", default="untrusted", choices=["owner", "agent", "untrusted"])
     a, _ = p.parse_known_args(sys.argv[1:])
     try:
         max_retries = int(a.max_retries)
@@ -115,6 +116,7 @@ def cmd_create():
         agent=a.agent,
         success_checks=a.success_checks,
         max_retries=max_retries,
+        origin=a.origin,
         created_at=now_iso(),
         updated_at=now_iso(),
     )
@@ -122,6 +124,38 @@ def cmd_create():
     store.save(t)
     print(f"created {t.id}: {t.name}")
     print(f"  next run: {t.next_run}")
+    print(f"  no se ejecuta hasta aprobarla: savia-automations.sh approve {t.id}")
+
+def cmd_approve():
+    """SE-460 S1: sella los campos que deciden la ejecucion y los muestra."""
+    import argparse, getpass
+    from datetime import timedelta
+    from automations import seal
+    p = argparse.ArgumentParser(prog="approve")
+    p.add_argument("task_id")
+    p.add_argument("--origin", choices=["owner", "agent", "untrusted"])
+    p.add_argument("--valid-until")
+    p.add_argument("--by")
+    a, _ = p.parse_known_args(sys.argv[1:])
+    t = store.get(a.task_id)
+    if not t:
+        fail(f"not found: {a.task_id}")
+    until = a.valid_until or (
+        datetime.now(timezone.utc) + timedelta(days=seal.DEFAULT_VALID_DAYS)).isoformat()
+    if parse_datetime(until, "UTC") is None:
+        fail(f"--valid-until needs an ISO date, got '{until}'", 2)
+    if a.origin:
+        t.origin = a.origin
+    seal.approve(t, approved_by=a.by or getpass.getuser(), valid_until=until)
+    if t.schedule.kind == "once" and t.last_status == RUN_BLOCKED:
+        t.last_run = None  # la tarea puntual bloqueada no llego a ejecutarse: se rearma
+    store.save(t)
+    data = t.to_dict()
+    print(f"approved {t.id}: {t.name}")
+    for name in seal.SEALED_FIELDS:
+        print(f"  {name}: {json.dumps(data[name], ensure_ascii=False)}")
+    if t.origin not in seal.TRUSTED_ORIGINS:
+        print("  aviso: origin=untrusted, seguira bloqueada; reaprobar con --origin owner")
 
 def cmd_run():
     t = need_task("run <task-id>")
@@ -135,6 +169,8 @@ def cmd_run():
         print(f"  output: {result.output}")
     if result.error:
         print(f"  error: {result.error}")
+    if result.status == RUN_BLOCKED:
+        print(f"  revisar y reaprobar: savia-automations.sh approve {t.id}")
     if result.status not in ("completed", "recorded"):
         sys.exit(1)
 
@@ -215,7 +251,7 @@ def cmd_history():
     if not runs:
         print("(no runs)")
         return
-    icons = {"completed": "\u2713", "recorded": "\u25A1", "running": "\u25CB", "error": "\u2717", "failed": "\u2717", "cancelled": "\u2298"}
+    icons = {"completed": "\u2713", "recorded": "\u25A1", "running": "\u25CB", "error": "\u2717", "failed": "\u2717", RUN_BLOCKED: "\u2717", "cancelled": "\u2298"}
     for r in runs:
         icon = icons.get(r.status, "?")
         print(f"[{icon}] {r.id}  {r.status}  {r.trigger}  {r.started_at}{NOT_EXECUTED.get(r.status, '')}")
@@ -271,6 +307,7 @@ cmds = {
     "list": cmd_list, "ls": cmd_list,
     "show": cmd_show, "inspect": cmd_show,
     "create": cmd_create, "add": cmd_create,
+    "approve": cmd_approve,
     "run": cmd_run, "execute": cmd_run,
     "run-due": cmd_run_due, "due-run": cmd_run_due,
     "compute": cmd_compute, "recompute": cmd_compute,
@@ -296,6 +333,9 @@ else:
     print("  create --name <n> --schedule <cron|ISO datetime> --instructions <text>")
     print("         [--timezone <IANA>] [--skill <s>] [--agent <a>]")
     print("         [--success-check <cmd>]... [--max-retries 0..3]   (SE-445)")
+    print("         [--origin owner|agent|untrusted]                    (SE-460)")
+    print("  approve <task-id> [--origin <o>] [--valid-until <ISO>] [--by <name>]")
+    print("                                 Seal a task; required before it can run")
     print("  run <task-id>                  Execute a task immediately")
     print("  run-due [--max N]             Run all due enabled tasks")
     print("  compute                       Recompute next_run for all tasks")
