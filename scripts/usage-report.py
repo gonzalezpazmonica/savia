@@ -129,6 +129,20 @@ def main() -> int:
     cutoff = args.as_of - timedelta(days=args.days)
 
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+    # SE-501 AC-11: el registry es D (no versionado). Sin catálogo no hay nada que
+    # evaluar: error, nunca «0 candidatas».
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.dont_write_bytecode = True
+    import derived_canon
+    gone = derived_canon.ensure(root, [".scm/registry.json"])
+    skills = {} if gone else registry_skills(root)
+    if not skills:
+        why = "registry ausente o sin verificar" if gone else "registry sin skills activas"
+        print(f"usage-report: No determinable: {why} — {derived_canon.ENSURE_HINT}",
+              file=sys.stderr)
+        return 2
+
     inv, bad = read_jsonl(os.path.join(root, "data", "skill-invocations.jsonl"))
     router, _ = read_jsonl(os.path.join(root, "output", "router-decisions.jsonl"))
 
@@ -146,7 +160,6 @@ def main() -> int:
         per_skill[sk] += 1
         last_used[sk] = max(day, last_used.get(sk, day))
 
-    skills = registry_skills(root)
     unused = sorted(s for s in skills
                     if s not in undated and (s not in last_used or last_used[s] < cutoff))
     problem = coverage_problem(days, cutoff, args.as_of)
