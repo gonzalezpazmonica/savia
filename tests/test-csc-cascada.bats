@@ -264,16 +264,33 @@ celda() { echo "$output" | pj "[c for c in d['celdas'] if c['tipo']=='$1'][0]$2"
   [ "$(echo "$output" | pj "d['cohorte']['cadenas']")" = "1" ]
 }
 
-@test "SE-557: una traza en el mismo segundo que el primer veredicto es ruta barata, no escalado" {
+@test "SE-557: HOLD y arreglo en el mismo segundo: el arreglo es escalado, no ruta barata" {
   ev aud-a 0100 INICIO rama=x
   traza aud-a maker 0100 1.0 barato
-  traza aud-a rev1 0120 0.5 pesado
+  traza aud-a rev1 0110 0.5 pesado
   ev aud-a 0120 HOLD ronda 1
-  traza aud-a fix1 0130 3.0 pesado
+  traza aud-a fix1 0120 3.0 pesado
+  traza aud-a rev2 0140 0.5 pesado
   ev aud-a 0150 APPROVE ronda 2
   run_cas --formato json
   [ "$(celda auditoria "['a_usd']")" = "1.5" ]
-  [ "$(celda auditoria "['b_usd']")" = "3.0" ]
+  [ "$(celda auditoria "['b_usd']")" = "3.5" ]
+  [ "$(celda auditoria "['escaladas']")" = "1" ]
+  [ "$(celda auditoria "['hold_sin_trabajo']")" = "0" ]
+}
+
+@test "SE-557: un tope de rondas con arreglo deja b como cota inferior y se cuenta por celda" {
+  primera aud-a 01; escalada aud-b 02; topada aud-c 03
+  ev aud-d 0400 INICIO rama=x
+  traza aud-d maker 0400 1.0 barato
+  traza aud-d rev1 0410 0.5 pesado
+  ev aud-d 0420 HOLD ronda 1
+  traza aud-d fix1 0430 3.0 pesado
+  ev aud-d 0440 TOPE_RONDAS x
+  run_cas --formato json
+  [ "$(celda auditoria "['tope_b_incompleto']")" = "1" ]
+  run_cas
+  [[ "$output" == *"en tope de rondas con b incompleto (cota inferior): 1"* ]]
 }
 
 @test "SE-557 AC-4: la spec dice el resultado de P2 y fija el prerregistro por huella" {
@@ -282,5 +299,6 @@ celda() { echo "$output" | pj "[c for c in d['celdas'] if c['tipo']=='$1'][0]$2"
   grep -q "ningún escalado pasó a un modelo más pesado" "$spec"
   grep -q "sin cohorte comparadora" "$spec"
   grep -q "solo por número de veredictos" "$spec"
+  grep -q "no recomienda cascada.*cambio de versión" "$spec"
   grep -q "cf2e4a2340f357a72f19bac97fb37db55d5cec4efd8dc1c492ce443429491211" "$spec"
 }

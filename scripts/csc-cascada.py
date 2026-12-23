@@ -93,8 +93,8 @@ def observar(cadena, elementos):
     _, efectivos = csc.resumir(elementos)
     if not efectivos or any(e["coste_usd"] is None for e in efectivos):
         return None
-    antes = [e for e in efectivos if e["_marca"] <= instante]
-    despues = [e for e in efectivos if e["_marca"] > instante]
+    antes = [e for e in efectivos if e["_marca"] < instante]
+    despues = [e for e in efectivos if e["_marca"] >= instante]
     autoras = sorted((e for e in antes if e["_fase"] == "maker"), key=lambda e: e["coste_usd"])
     autor = dominante(autoras[-1]) if autoras else None
     if autor is None:
@@ -107,6 +107,7 @@ def observar(cadena, elementos):
         "satisfecha": cadena["estado"] == "satisfecha",
         "a": sum(e["coste_usd"] for e in antes),
         "b": None if primera else coste_despues,
+        "tope_b_incompleto": not primera and cadena["estado"] == "tope" and coste_despues is not None,
         "tras_approve": coste_despues if primera else None,
         "rondas": len(cadena["veredictos"]),
         "revisora": {dominante(e) for e in efectivos if e["_fase"] == "revisoras"} - {None},
@@ -202,6 +203,7 @@ def calcular(trazas_dir, cadenas_dir, pre, hasta):
             "escaladas": sum(o["b"] is not None for o in obs),
             "hold_sin_trabajo": sum(not o["primera"] and o["b"] is None for o in obs),
             "escalados_otro_modelo": sum(bool(o["escalado"] - {o["modelo"]}) for o in obs),
+            "tope_b_incompleto": sum(o["tope_b_incompleto"] for o in obs),
             "tras_approve_cadenas": len(tras), "tras_approve_usd": sum(tras) if tras else None,
             "tasa_satisfaccion": sum(o["satisfecha"] for o in obs) / len(obs), **m,
             "intervalos": iv, "rondas": dict(sorted(rondas.items())),
@@ -244,6 +246,7 @@ def texto(i):
                   f"(con otro modelo {c['escalados_otro_modelo']}) · HOLD sin trabajo posterior "
                   f"{c['hold_sin_trabajo']}",
               f"  tras APPROVE inicial: {tras}",
+              f"  en tope de rondas con b incompleto (cota inferior): {c['tope_b_incompleto']}",
               f"  p={cifra(c['p'], iv.get('p'))} · umbral a/b={cifra(c['umbral'], iv.get('umbral'))}",
               f"  a={cifra(c['a_usd'], iv.get('a_usd'), ' USD')} · b={cifra(c['b_usd'], iv.get('b_usd'), ' USD')}",
               f"  coste esperado de la cascada={cifra(c['coste_cascada_usd'], iv.get('coste_cascada_usd'), ' USD')}",
