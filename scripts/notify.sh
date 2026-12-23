@@ -45,7 +45,7 @@ not_delivered() {  # not_delivered <herramienta>: respaldo de terminal, sin dar 
 
 # ── Linux (notify-send) ──
 if command -v notify-send >/dev/null 2>&1; then
-  notify-send -u "$URGENCY" "$TITLE" "$MESSAGE" 2>/dev/null || not_delivered notify-send
+  notify-send -u "$URGENCY" -- "$TITLE" "$MESSAGE" 2>/dev/null || not_delivered notify-send
   exit 0
 fi
 
