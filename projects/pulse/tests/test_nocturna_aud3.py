@@ -202,10 +202,6 @@ class H8CierreInterrumpido(NocturnaBase):
         self.assertEqual(len(self.cerradas()), 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class R3PeticionesPorConfiguracion(NocturnaBase):
     """Revisión 3 (Codex, P2 bloqueante): un verde de otra configuración no borra el aviso rojo no resuelto."""
     ENV_REL = dict(ENV, PULSE_NOCTURNA_RAMA="release")
@@ -235,3 +231,7 @@ class R3PeticionesPorConfiguracion(NocturnaBase):
         self.rojo()
         self.verde(dias=1)
         self.assertEqual(self._noct(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
