@@ -431,6 +431,7 @@ DOUBLE
   chmod +x "$WORK/bin/"*
   cd "$WORK/proj"
   run env PATH="$WORK/bin:/usr/bin:/bin" bash "$REPO/scripts/savia-shield-setup.sh"
+  cd "$REPO" # teardown borra $WORK
   grep -q -- '-m spacy download es_core_news_md' "$WORK/py.log"
   grep -q -- '-m spacy download en_core_web_md' "$WORK/py.log"
 }
