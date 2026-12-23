@@ -80,6 +80,61 @@ vault_git() {
   [ "$(q "d['almacenes']['savialearning']['pct_sin_evidence_refs']")" = "100.0" ]
 }
 
+# vacio <valor frontmatter>: la leccion no debe contar con ambito ni con evidencia
+vacio() {
+  lp "$VAULT" LP-1 active "$1"
+  measure
+  [ "$status" -eq 0 ]
+  [ "$(q "d['almacenes']['savialearning']['pct_sin_scope']")" = "100.0" ]
+  [ "$(q "d['almacenes']['savialearning']['pct_sin_evidence_refs']")" = "100.0" ]
+}
+
+@test "empty: un comentario no es un valor" {
+  vacio '  scope: # pendiente\n  evidence_refs: []  # ninguna'
+}
+
+@test "empty: solo comentarios en el bloque sangrado" {
+  vacio '  scope:\n    # pendiente\n  evidence_refs:\n# nada todavia\n    - # caso'
+}
+
+@test "empty: null en cualquier grafia, comillas y listas con espacios o elementos vacios" {
+  vacio "  scope: Null\n  evidence_refs: [ ]"
+  vacio "  scope: \"NULL\"\n  evidence_refs:\n    - ''\n    - null"
+  vacio "  scope: { frontend: ~ }\n  evidence_refs: ['', \"\"]"
+  vacio "  scope:\n    frontend:\n    dominio: null\n  evidence_refs: |\n"
+}
+
+@test "invalid: scope dentro de otro campo, bloque literal o fuera de la entidad no cuenta" {
+  vacio '  origen:\n    scope: x\n    evidence_refs: [x]'
+  vacio '  nota: |\n    scope: x\n    evidence_refs: [x]'
+  vacio 'relations:\n  scope: x\n  evidence_refs: [x]'
+}
+
+@test "invalid: un texto multilinea de un instinto no inyecta metadatos" {
+  echo '{"entries":[{"id":"i1","nota":"a\nscope: x\nevidence_refs: [x]"}]}' \
+    > "$WS/.claude/instincts/registry.json"
+  measure
+  [ "$status" -eq 0 ]
+  [ "$(q "d['almacenes']['instintos']['pct_sin_scope']")" = "100.0" ]
+  [ "$(q "d['almacenes']['instintos']['pct_sin_evidence_refs']")" = "100.0" ]
+}
+
+@test "boundary: valores reales con comillas, comentario o almohadilla si cuentan" {
+  lp "$VAULT" LP-1 active '  scope: "proyecto # 1"  # nota\n  evidence_refs: ["#1"]'
+  lp "$VAULT" LP-2 active "  scope: # dimensiones\n    frontend: x\n  evidence_refs:\n  - caso  # uno"
+  measure
+  [ "$(q "d['almacenes']['savialearning']['pct_sin_scope']")" = "0.0" ]
+  [ "$(q "d['almacenes']['savialearning']['pct_sin_evidence_refs']")" = "0.0" ]
+}
+
+@test "lifecycle entrecomillado o con comentario sigue siendo activa" {
+  lp "$VAULT" LP-1 '"active"'
+  lp "$VAULT" LP-2 'active  # nota'
+  lp "$VAULT" LP-3 "'active'"
+  measure
+  [ "$(q "d['almacenes']['savialearning']['activas']")" = "3" ]
+}
+
 @test "invalid: scope citado en el cuerpo no cuenta como metadato" {
   lp "$VAULT" LP-1 active
   printf '\nscope: todo\nevidence_refs: [x]\n' >> "$VAULT/LP-1.md"
