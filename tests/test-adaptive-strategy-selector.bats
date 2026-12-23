@@ -43,6 +43,24 @@ teardown() {
   [[ "$output" == *'"tier":"max"'* ]]
 }
 
+@test "every tier used by the model catalog is accepted" {
+  tiers=$(awk '$1 == "tier:" {print $2}' "$REPO_ROOT/config/model-capabilities.yaml" | sort -u)
+  [ -n "$tiers" ]
+  for t in $tiers; do
+    run bash "$SCRIPT" "$t"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "heavy selects the max strategy and mid the high one" {
+  run bash "$SCRIPT" heavy
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"tier":"max"'* ]]
+  run bash "$SCRIPT" mid
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"tier":"high"'* ]]
+}
+
 @test "JSON contains lazy_loading field" {
   run bash "$SCRIPT" high
   [ "$status" -eq 0 ]

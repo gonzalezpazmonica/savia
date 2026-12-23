@@ -33,6 +33,30 @@ fake_node() {
   grep -q 'tier 4' "$CHANGELOG"
 }
 
+# Árbol de mentira tal como queda tras consolidar: sin fragmento, el texto en CHANGELOG.md.
+consolidated_tree() {
+  mkdir -p "$TMP/repo/tests" "$TMP/repo/CHANGELOG.d" "$TMP/repo/.github/workflows"
+  cp "$BATS_TEST_FILENAME" "$TMP/repo/tests/consolidado.bats"
+  : > "$TMP/repo/.github/workflows/sonora-tests.yml"
+  printf '%s\n' '## [9.9.9]' '' '### Added' '' "$@" '- Otra entrada.' > "$TMP/repo/CHANGELOG.md"
+}
+
+@test "P2-1 CHANGELOG: sigue comprobando tras consolidar el fragmento" {
+  consolidated_tree '- Rescate de la PR #1771: tests de Sonora.' '- Evidencia.' \
+    '- El workflow sonora-tests.yml es tier 4 y SÍ va en esta rama.' '- Node.'
+  run bats --filter '^P2-1 CHANGELOG: no afirma' "$TMP/repo/tests/consolidado.bats"
+  [ "$status" -eq 0 ]
+}
+
+@test "P2-1 CHANGELOG: tras consolidar, una entrada que miente sigue fallando" {
+  consolidated_tree '- Rescate de la PR #1771: tests de Sonora.' '- Evidencia.' \
+    '- El workflow sonora-tests.yml (tier 4): no van en esta rama.' '- Node.'
+  run bats --filter '^P2-1 CHANGELOG: no afirma' "$TMP/repo/tests/consolidado.bats"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not ok 1 P2-1"* ]]
+  [[ "$output" != *"No such file"* ]]
+}
+
 @test "P2-2 cabecera de test-sonora-tests.bats: no dice que el workflow viaja aparte" {
   run grep -q 'viaja aparte' <(head -8 "$SONORA_BATS")
   [ "$status" -ne 0 ]
