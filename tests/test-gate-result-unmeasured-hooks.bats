@@ -166,7 +166,7 @@ row_hooks() { printf '%s' "$1" | cut -d'|' -f2 | grep -oE '`[a-z0-9-]+`' | tr -d
 # memory-write-sanitize normaliza con un script del proyecto: se enlaza el real en el proyecto temporal.
 memory_input() {
   mkdir -p "$PROJ/scripts/context-sanitize"
-  cp "$REPO_ROOT/scripts/context-sanitize/normalize.py" "$PROJ/scripts/context-sanitize/"
+  cp "$REPO_ROOT"/scripts/context-sanitize/*.py "$PROJ/scripts/context-sanitize/"
   INPUT=$(printf '{"tool_name":"Bash","tool_input":{"command":"bash scripts/memory-store.sh save k \\"%s\\""}}' "$1")
 }
 
