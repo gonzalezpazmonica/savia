@@ -570,6 +570,65 @@ json.dump(d, open('$TMP/in.json','w'))"
   plan_check "$TMP/in.json" "p['status']=='ready' and 'flow-setup' in p['commands']"
 }
 
+# Smoke simulado: ejecuta las órdenes tal y como las escriben los comandos de cada frontend, en un repo
+# de juguete con su propia copia del motor. No sustituye a la sesión interactiva (modelo y botones).
+
+smoke_repo() {
+  mkdir -p "$SANDBOX/scripts" "$SANDBOX/docs" "$SANDBOX/.claude/profiles"
+  cp "$REPO/$SCRIPT" "$SANDBOX/scripts/"
+  cp -r "$REPO/docs/onboarding" "$SANDBOX/docs/"
+  cp "$REPO/.claude/profiles/savia.md" "$SANDBOX/.claude/profiles/"
+}
+
+# Órdenes del motor escritas en un comando: líneas de bloques ```bash y código en línea, con las
+# continuaciones `\` unidas. Una por línea.
+documented_commands() {
+  python3 - "$1" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read().replace("\\\n", " ")
+for line in text.split("\n"):
+    for m in re.finditer(r"python3 scripts/onboarding-plan\.py [^`]*", line):
+        print(" ".join(m.group(0).split()))
+PY
+}
+
+# Ejecuta una orden documentada. Solo se rellenan los huecos: <slug>, los `[opcionales]` y el heredoc
+# `<<'JSON' ... JSON`, que únicamente vale al final: lo escrito detrás del cierre no llega al motor.
+run_documented() {
+  local cmd="${1//<slug>/fx-pm}" input="$2"
+  cmd="$(sed -E "s/ *\[--[^]]*\]//; s/ *<<'JSON' \.\.\. JSON *$//; s/ +# .*$//" <<<"$cmd")"
+  if [[ "$cmd" == *"<<"* ]]; then
+    echo "orden mal formada (argumentos tras el heredoc): $1" >&2
+    return 90
+  fi
+  (cd "$SANDBOX" && bash -c "$cmd" < "$input")
+}
+
+@test "AC-8 smoke: las órdenes de /profile-setup corren de principio a fin en Claude Code y OpenCode" {
+  smoke_repo
+  for binding in .claude .opencode; do
+    rm -rf "$SANDBOX/.claude/profiles/users/fx-pm"
+    mapfile -t cmds < <(documented_commands "$REPO/$binding/commands/profile-setup.md")
+    [ "${#cmds[@]}" -eq 5 ]
+    seen=""
+    for c in "${cmds[@]}"; do
+      run run_documented "$c" "$REPO/$FX/pm.json"
+      [ "$status" -eq 0 ]
+      seen+="$(awk '{print $3}' <<<"$c") "
+    done
+    [ "$seen" = "present questions questions plan apply " ]
+    grep -qx 'tracking_extra: "savia-flow"' "$SANDBOX/.claude/profiles/users/fx-pm/tools.md"
+    [ -z "$(git -C "$SANDBOX" status --porcelain -- .claude/profiles/users)" ]
+  done
+}
+
+@test "AC-8 negativo [reject]: el smoke rechaza una orden con argumentos detrás del heredoc" {
+  smoke_repo
+  run run_documented "python3 scripts/onboarding-plan.py plan --input - <<'JSON' ... JSON --profile-dir .claude/profiles/users/<slug>" "$REPO/$FX/pm.json"
+  [ "$status" -eq 90 ]
+  [[ "$output" == *"argumentos tras el heredoc"* ]]
+}
+
 # ── Segunda ronda de revisión (PR #1424) ─────────────────────────────────────
 
 @test "AC-6 negativo [reject]: un --profile-dir que es un enlace a otro perfil se rechaza sin escribir" {
