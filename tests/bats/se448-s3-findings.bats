@@ -36,8 +36,11 @@ _field() { jq -r ".$1 // empty" "$LOG" | sed -n "${2:-1}p"; }
 
 @test "AC5: la misma entrada da el mismo id y entradas distintas dan ids distintos" {
   run _post WebFetch "uno: $OVERRIDE_PHRASE"
+  [ "$status" -eq 2 ]
   run _post WebFetch "uno: $OVERRIDE_PHRASE"
+  [ "$status" -eq 2 ]
   run _post WebFetch "dos: $OVERRIDE_PHRASE"
+  [ "$status" -eq 2 ]
   [ "$(wc -l < "$LOG")" -eq 3 ]
   [ "$(_field id 1)" = "$(_field id 2)" ]
   [ "$(_field id 1)" != "$(_field id 3)" ]
@@ -69,6 +72,7 @@ _field() { jq -r ".$1 // empty" "$LOG" | sed -n "${2:-1}p"; }
 
 @test "AC5 negativo: decisión no admitida o sin log no escribe nada" {
   run _post WebFetch "$OVERRIDE_PHRASE"
+  [ "$status" -eq 2 ]
   run python3 -I "$ENGINE" decide "$(_field id)" allow-always
   [ "$status" -eq 64 ]
   [ "$(wc -l < "$LOG")" -eq 1 ]
