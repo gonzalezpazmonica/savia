@@ -17,10 +17,7 @@ source "$LIB_DIR/analysis-deadline.sh" 2>/dev/null || { echo "BLOCKED: SE-001 fa
 savia_deadline "${BASH_SOURCE[0]}" "SE-001"
 
 # Read hook input from stdin with explicit timeout
-INPUT=""
-if [[ ! -t 0 ]]; then
-  INPUT=$(timeout 3 cat 2>/dev/null)
-fi
+savia_read_input 3 "SE-001"
 layer_fail() {
   echo "BLOCKED: SE-001 layer contract no pudo validar la edicion: $1" >&2
   echo "Fail-closed: sin ruta legible no se puede comprobar la dependencia Core->Enterprise." >&2
