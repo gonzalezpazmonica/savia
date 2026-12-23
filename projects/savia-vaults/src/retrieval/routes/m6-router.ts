@@ -51,27 +51,38 @@ export function chooseByCandidates(req: RetrievalRequest, hits: readonly RagHit[
   return { route: 'M4', motive: 'low-confidence-dispersed' };
 }
 
-export const M6_ROUTER: RetrievalRoute = {
-  id: 'M6',
-  description: 'Router determinista entre M0, M1, M3, M4 y M5 según señales de la consulta y los candidatos',
-  contractVersion: ROUTE_CONTRACT_VERSION,
-  // Con `asOf` siempre delega en M5, que lo soporta.
-  supportsAsOf: true,
-  requiresDeclaredBudget: false,
-  async run(req, ctx) {
-    // Los candidatos del sondeo se reutilizan en la ruta elegida: no se buscan ni se pagan dos veces.
-    const cache = new Map<string, Promise<RagHit[]>>();
-    const candidates: RouteContext['candidates'] = async (q, opts = {}) => {
-      const key = JSON.stringify([q, opts.k ?? req.k, opts.mode ?? req.mode]);
-      let found = cache.get(key);
-      if (!found) cache.set(key, (found = ctx.candidates(q, opts)));
-      return [...await found];
-    };
-    const choice = chooseByQuery(req)
-      ?? chooseByCandidates(req, await candidates(req.query, { k: req.k, mode: req.mode }));
-    ctx.step('m6:route', `${choice.route} ${choice.motive}`);
-    return getRoute(choice.route).run(req, { ...ctx, candidates });
-  },
-};
+export interface M6Options {
+  id?: string;
+  /** Solo tests: sustituye el destino ya decidido, para ejercitar la delegación a cada ruta. */
+  override?: (choice: RouteChoice) => RouteChoice;
+}
+
+export function createM6Router(o: M6Options = {}): RetrievalRoute {
+  return {
+    id: o.id ?? 'M6',
+    description: 'Router determinista entre M0, M1, M3, M4 y M5 según señales de la consulta y los candidatos',
+    contractVersion: ROUTE_CONTRACT_VERSION,
+    // Con `asOf` siempre delega en M5, que lo soporta.
+    supportsAsOf: true,
+    requiresDeclaredBudget: false,
+    async run(req, ctx) {
+      // Los candidatos del sondeo se reutilizan en la ruta elegida: no se buscan ni se pagan dos veces.
+      const cache = new Map<string, Promise<RagHit[]>>();
+      const candidates: RouteContext['candidates'] = async (q, opts = {}) => {
+        const key = JSON.stringify([q, opts.k ?? req.k, opts.mode ?? req.mode]);
+        let found = cache.get(key);
+        if (!found) cache.set(key, (found = ctx.candidates(q, opts)));
+        return [...await found];
+      };
+      const decided = chooseByQuery(req)
+        ?? chooseByCandidates(req, await candidates(req.query, { k: req.k, mode: req.mode }));
+      const choice = o.override ? o.override(decided) : decided;
+      ctx.step('m6:route', `${choice.route} ${choice.motive}`);
+      return getRoute(choice.route).run(req, { ...ctx, candidates });
+    },
+  };
+}
+
+export const M6_ROUTER = createM6Router();
 
 registerRoute(M6_ROUTER);
