@@ -1,6 +1,8 @@
 // SE-489 M6 — router determinista: señales explícitas eligen entre M0, M1, M3, M4 y M5 y el motivo
 // queda en la traza. AC-7: M4 nunca sin presupuesto declarado en la petición.
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { runRoute } from '../../src/retrieval/runner.js';
 import {
   DEFAULT_BUDGET, getRoute, registerRoute, unregisterRoute,
@@ -169,6 +171,14 @@ describe('SE-489 M6 — batería de seguridad con cada destino forzado', () => {
       const steps = new Set<string>();
       const violations = await securityViolations({
         route: id, mode: 'hybrid', budget: { maxModelCalls: 4, maxInputTokens: 8000 },
+        // Más secciones que candidatos: sin algo por abrir, M4 no llega a llamar al modelo.
+        prepare: f => {
+          const sections = Array.from({ length: 14 }, (_, i) => `## Sección ${i + 1}\n\n${long(`apartado de relleno ${i + 1}`)}`);
+          writeDocs(f.dir('A'), { 'manual.md': note('Manual', sections.join('\n\n')) });
+          // Mismo mtime en los dos mundos, como el resto de sus notas.
+          const fixed = new Date('2026-01-01T00:00:00Z');
+          fs.utimesSync(path.join(f.dir('A'), 'manual.md'), fixed, fixed);
+        },
         observe: out => { for (const s of out.result.trace.steps) steps.add(s.step === 'm6:route' ? `${s.step} ${s.detail}` : s.step); },
       });
       expect(violations).toEqual([]);
