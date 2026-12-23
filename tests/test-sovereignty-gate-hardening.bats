@@ -55,7 +55,7 @@ trusted_bin() {
 # fake_daemon <respuesta de /gate>: curl falso que da /health por bueno y responde a /gate.
 fake_daemon() {
   trusted_bin curl
-  printf '#!/bin/sh\ncase "$*" in *"/health"*) exit 0 ;; *"/gate"*) printf "%%s" %s ;; esac\nexit 0\n' "'$1'" > "$TB/curl"
+  printf '#!/bin/sh\ncase "$*" in *"/health"*) exit 0 ;; *"/gate"*) case "$*" in *@-*) cat >/dev/null ;; esac; printf "%%s" %s ;; esac\nexit 0\n' "'$1'" > "$TB/curl"
   chmod +x "$TB/curl"
 }
 

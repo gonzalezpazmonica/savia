@@ -24,7 +24,8 @@ setup() {
 #!/usr/bin/env bash
 case "$*" in
   */health*) echo '{"status":"ok"}' ;;
-  *) printf '%s' "${FAKE_SCAN:-}" ;;
+  *) case "$*" in *@-*) cat >/dev/null ;; esac
+     printf '%s' "${FAKE_SCAN:-}" ;;
 esac
 EOF
   chmod +x "$WORK/bin/curl"
