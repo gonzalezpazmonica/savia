@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # Ref: PR #1839, P1-1 · segunda tanda: otros guards que bloquean. No es el censo completo de tuberías
-# de .claude/hooks: quedan las que leen una sola línea (no hay carrera) y las de hooks que no bloquean.
+# de .claude/hooks: quedan las que leen una sola línea (no hay carrera), las de hooks que no bloquean y
+# una de delegation-guard que no se alcanza (con profundidad >= 1 el hook ya ha bloqueado antes).
 # Con `set -o pipefail`, `printf … | grep -q` acaba en 141 cuando grep acierta antes de que el
 # productor termine, y el acierto se lee como «nada». Cada caso pone el dato en la primera línea y
 # más de 64 KB detrás (salvo donde el hook recorta el contenido, que se indica).
