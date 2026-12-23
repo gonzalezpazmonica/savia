@@ -3,7 +3,10 @@
 Credenciales y nombres sintéticos, compuestos en tiempo de ejecución.
 """
 import base64
+import contextlib
 import importlib.util
+import io
+import json
 import sys
 import time
 import types
@@ -236,5 +239,64 @@ def ner_loads_english():
     assert seen["langs"] == ["es"], seen
 
 
+# ── daemon unificado: NER fallido o incompleto ───────────────────────────────
+
+def _main_daemon(ner):
+    daemon = load("savia-shield-daemon.py")
+    daemon.ner = ner
+    return daemon
+
+
+def main_scan_ner_fails():
+    for fail in (("es", "en"), ("es",), ("en",)):
+        result = _main_daemon(NameNER(fail=fail)).scan("texto sin nada que detectar")
+        assert result["verdict"] == "UNKNOWN", (fail, result)
+        assert result["errors"] == list(fail) and result["ner_complete"] is False, result
+    result = _main_daemon(NameNER(fail=("en",))).scan(NAME + " firma el acta")
+    assert result["verdict"] == "PII_DETECTED" and result["errors"] == ["en"], result
+
+
+def main_gate_ner_fails():
+    for fail in (("es", "en"), ("es",), ("en",)):
+        result = gate(_main_daemon(NameNER(fail=fail)), NAME + " firma el acta")
+        assert result["verdict"] == "BLOCK", (fail, result)
+        assert "NER_INCOMPLETE" in types_of(result), (fail, result)
+
+
+def main_ner_error_hides_text():
+    class Leaky:
+        def analyze(self, text, language, score_threshold):
+            raise RuntimeError(text)
+
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        _main_daemon(Leaky()).scan(NAME + " firma el acta")
+    assert "RuntimeError" in err.getvalue() and NAME not in err.getvalue(), err.getvalue()
+
+
+def crosswrite_past_ten_thousand():
+    daemon = load("savia-shield-daemon.py")
+    target = Path(daemon.PROJ) / "docs" / "cfg.md"
+    target.write_text("x" * 30000 + "\n" + PWD + "abc;", encoding="utf-8")
+    result = daemon.gate({"tool_input": {"file_path": "docs/cfg.md",
+                                         "content": SRV + "db;" + "x" * 20}})
+    assert result["verdict"] == "BLOCK" and "split_write" in types_of(result), result
+
+
+def emit(endpoint, mode):
+    """JSON real del daemon para alimentar a un hook. mode: budget, fail u ok."""
+    text = NAME + " firma. " + "palabra " * 5000
+    daemon = _main_daemon(NameNER(fail=("es", "en") if mode == "fail" else ()))
+    if mode == "budget":
+        daemon.NER_BUDGET_S = -1.0
+    with contextlib.redirect_stderr(io.StringIO()):
+        if endpoint == "gate":
+            result = daemon.gate({"tool_input": {"file_path": "vaults/nota.md",
+                                                 "content": text}})
+        else:
+            result = daemon.scan(text)
+    print(json.dumps(result))
+
+
 if __name__ == "__main__":
-    globals()[sys.argv[1]]()
+    globals()[sys.argv[1]](*sys.argv[2:])

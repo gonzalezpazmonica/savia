@@ -136,3 +136,59 @@ run_hook() {
   run_hook '{"verdict":"PII_DETECTED","entities":[]}'
   [ "$status" -eq 2 ]
 }
+
+# ── Daemon unificado (el registrado): revisión r1 ────────────────────────────
+
+# data-sovereignty-gate.sh real; curl doble que devuelve el JSON de gate().
+run_gate_hook() {
+  local dest="$1" verdict_json="$2" input
+  input="$(jq -nc --arg p "$dest" \
+    '{tool_name:"Write",tool_input:{file_path:$p,content:"nota breve"}}')"
+  mkdir -p "$(dirname "$dest")"
+  run env SAVIA_TRUSTED_BIN_DIRS="$WORK/bin:/usr/bin:/bin" FAKE_SCAN="$verdict_json" \
+    SAVIA_WORKSPACE_DIR="$WORK/proj" SAVIA_HOOK_PROFILE=security SAVIA_SHIELD_ENABLED=true \
+    bash "$REPO/.claude/hooks/data-sovereignty-gate.sh" <<<"$input"
+}
+
+@test "scan del daemon unificado: NER fallido es UNKNOWN, no CLEAN" {
+  py main_scan_ner_fails
+}
+
+@test "gate bloquea cuando el NER falla en uno o en los dos idiomas" {
+  py main_gate_ner_fails
+}
+
+@test "NER error: el log no arrastra el texto analizado" {
+  py main_ner_error_hides_text
+}
+
+@test "shield-ner-hook bloquea la respuesta real de /scan con el NER fallido" {
+  run_hook "$(py emit scan fail)"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"UNKNOWN"* ]]
+}
+
+@test "gate hook: destino N3 con NER completo sigue permitiendo nombres" {
+  run_gate_hook "$WORK/proj/vaults/nota.md" "$(py emit gate ok)"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"nombres propios permitidos"* ]]
+}
+
+@test "gate hook: destino N3 no rebaja un análisis cortado por presupuesto" {
+  run_gate_hook "$WORK/proj/vaults/nota.md" "$(py emit gate budget)"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"NER_INCOMPLETE"* ]]
+}
+
+@test "gate hook: SH01 no rebaja un análisis cortado por presupuesto" {
+  local json
+  # Las entidades vistas son código: solo la marca de análisis incompleto lo frena.
+  json="$(py emit gate budget | jq -c '.entities |= map(if .type == "PERSON" then .text = "timeout=30" else . end)')"
+  run_gate_hook "$WORK/proj/scripts/util.py" "$json"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"NER_INCOMPLETE"* ]]
+}
+
+@test "gate: el cruce con un fichero existente lee más allá de 10 000 caracteres" {
+  py crosswrite_past_ten_thousand
+}
