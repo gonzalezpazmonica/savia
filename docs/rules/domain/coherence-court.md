@@ -17,10 +17,10 @@ spec_ref: SE-350
 
 | Judge | Focus | Agent |
 |-------|-------|-------|
-| factual | Stage output contradicts facts fixed earlier | `coherence-factual-judge` L1 |
-| scope | Violates scope/constraints fixed earlier | `coherence-scope-judge` L1 |
-| objectives | Contradicts declared objectives of the flow | `coherence-objectives-judge` L1 |
-| premise-drift | Silent premise drift between stages | `coherence-premise-drift-judge` L1 |
+| factual | Stage output contradicts facts fixed earlier | `coherence-stage-judge` `mode: factual` L1 |
+| scope | Violates scope/constraints fixed earlier | `coherence-stage-judge` `mode: scope` L1 |
+| objectives | Contradicts declared objectives of the flow | `coherence-stage-judge` `mode: objectives` L1 |
+| premise-drift | Silent premise drift between stages | `coherence-stage-judge` `mode: premise-drift` L1 |
 
 Orchestrator: `coherence-court-orchestrator` (L4) — convenes, consolidates, gates.
 

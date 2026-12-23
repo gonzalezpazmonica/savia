@@ -42,8 +42,8 @@ check_modes() {
 
 @test "AC-S0 negativo: el comprobador falla si vuelve un nombre retirado" {
   mkdir -p "$TMP/root/.opencode/agents" "$TMP/root/scripts"
-  printf 'agent: coherence-scope-judge\n' > "$TMP/root/scripts/x.yaml"
-  run python3 "$CHECKER" --root "$TMP/root" coherence-scope-judge
+  printf 'agent: %s\n' "${RETIRED[2]}" > "$TMP/root/scripts/x.yaml"
+  run python3 "$CHECKER" --root "$TMP/root" "${RETIRED[2]}"
   [ "$status" -eq 1 ]
 }
 

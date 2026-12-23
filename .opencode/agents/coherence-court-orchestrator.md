@@ -20,7 +20,7 @@ max_context_tokens: 12000
 output_max_tokens: 1000
 maxSteps: 30
 permission.task:
-  allowlist: ["coherence-factual-judge", "coherence-scope-judge", "coherence-objectives-judge", "coherence-premise-drift-judge"]
+  allowlist: ["coherence-stage-judge"]
 ---
 # Coherence Court Orchestrator (SE-350)
 
@@ -39,8 +39,9 @@ Decoupled from the code domain — works on any multi-stage agentic flow.
    in the prior artifacts.
 3. **Skeleton**: `bash scripts/coherence-court.sh skeleton <flow> <stage_output>`
    → generate `.coherence.crc` skeleton.
-4. **Convene**: launch the 4 coherence judges in parallel via Task, each with the
-   stage output + the premises registry (`premises <flow> list --json`).
+4. **Convene**: launch `coherence-stage-judge` four times in parallel via Task, one
+   per mode (`mode: factual`, `mode: scope`, `mode: objectives`, `mode: premise-drift`),
+   each with the stage output + the premises registry (`premises <flow> list --json`).
 5. **Consolidate**: score = 100 - (C×25 + H×10 + M×3 + L×1). Verdict: >=90 pass,
    >=70 conditional, else fail. Write `.coherence.crc`.
 6. **Gate**: `bash scripts/coherence-court.sh gate <score>` → exit 0/2/1. On
@@ -57,7 +58,7 @@ Decoupled from the code domain — works on any multi-stage agentic flow.
 
 ## Judge dispatch
 
-Each judge gets: the stage output, the premises JSON (`premises <flow> list --json`),
+Each call gets: its `mode`, the stage output, the premises JSON (`premises <flow> list --json`),
 the flow/stage refs. Each returns a structured YAML verdict (score 0-100, findings
 with {severity, kind, premise_id}).
 
@@ -70,7 +71,7 @@ verdict = score >= 90 ? "pass" : score >= 70 ? "conditional" : "fail"
 
 ## Fix cycle (if verdict != pass)
 
-- Max 3 rounds. Re-convene ONLY affected judges. Each round recorded in `.coherence.crc`.
+- Max 3 rounds. Re-convene ONLY affected modes. Each round recorded in `.coherence.crc`.
 - After round 3 without pass → escalate to human with full context. NEVER auto-resolve.
 
 ## Output
@@ -80,7 +81,8 @@ Write `.coherence.crc` (or `<flow>.coherence.crc`) to the branch/flow root. Repo
 ## Rules
 
 - NEVER approve the flow yourself — produce findings for the human E1.
-- NEVER skip an internal judge — all 4 must run.
+- NEVER skip a mode — all 4 must run. An `invalid-mode` abstention means that mode did
+  not run: re-launch it.
 - NEVER auto-resolve discrepancies — Coherence Court signals, human decides.
 - NEVER exceed max fix rounds — escalate instead.
 - Respect CRIT-001: all premises stay local text, no provider calls.

@@ -1,0 +1,38 @@
+{
+ "A-factual.md": {
+  "ref": "origin/main",
+  "file": ".opencode/agents/coherence-factual-judge.md",
+  "bytes": 2739,
+  "sha256": "0dda07b40f8e12954ce872cd1b90a690b83fdb362b2b975de32953da1b42ef57"
+ },
+ "A-objectives.md": {
+  "ref": "origin/main",
+  "file": ".opencode/agents/coherence-objectives-judge.md",
+  "bytes": 2792,
+  "sha256": "c965f110011c29118946a4153f9d533650fee1c7c605624d5a438db70254d64d"
+ },
+ "A-premise-drift.md": {
+  "ref": "origin/main",
+  "file": ".opencode/agents/coherence-premise-drift-judge.md",
+  "bytes": 2738,
+  "sha256": "f78e4f986907c360392961222e155b9f7e6a6a89f763191cf69a739a8c3df313"
+ },
+ "A-scope.md": {
+  "ref": "origin/main",
+  "file": ".opencode/agents/coherence-scope-judge.md",
+  "bytes": 2674,
+  "sha256": "e8fd73c08e14e2f8529d442b622d11ec2725fa08cd981f95198c72c12f0a5c7d"
+ },
+ "A.md": {
+  "ref": "-",
+  "file": "-",
+  "bytes": 59,
+  "sha256": "0ab9e98e0ae0add4e95438c79f6bcf294d8b0f20380415b4a73c00eb78f60639"
+ },
+ "B.md": {
+  "ref": "worktree",
+  "file": ".opencode/agents/coherence-stage-judge.md",
+  "bytes": 4779,
+  "sha256": "33a79f15441c35dcbb27461e1d81e728f8e9efe72c2144e4fd66106fda7e7ca8"
+ }
+}
