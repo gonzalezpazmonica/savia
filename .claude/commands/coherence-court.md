@@ -26,11 +26,12 @@ gate when the score falls under threshold.
    `bash scripts/coherence-court.sh premises F add <kind> <content>` (kind:
    fact|constraint|objective|decision).
 3. **Skeleton**: `bash scripts/coherence-court.sh skeleton F FILE` → `.coherence.crc`.
-4. **Judges**: launch 4 subagents in parallel via `coherence-court-orchestrator`:
-   - `coherence-factual-judge`: fact contradictions with prior stages
-   - `coherence-scope-judge`: scope/constraint violations
-   - `coherence-objectives-judge`: declared-objective contradictions
-   - `coherence-premise-drift-judge`: silent premise drift
+4. **Judges**: `coherence-court-orchestrator` launches `coherence-stage-judge` four times
+   in parallel, one mode per call:
+   - `mode: factual`: fact contradictions with prior stages
+   - `mode: scope`: scope/constraint violations
+   - `mode: objectives`: declared-objective contradictions
+   - `mode: premise-drift`: silent premise drift
 5. **Consolidate**: score = 100 - (C×25 + H×10 + M×3 + L×1). Write `.coherence.crc`.
 6. **Gate**: `bash scripts/coherence-court.sh gate <score>` → PASS/CONDITIONAL/FAIL.
 7. **Report**: discrepancies summary to the user.
