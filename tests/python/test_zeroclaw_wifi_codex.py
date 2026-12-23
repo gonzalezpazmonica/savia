@@ -111,6 +111,28 @@ class WifiCodexTests(unittest.TestCase):
         self.assertTrue(hanging[0].closed)
         self.assertEqual(handler.calls, ["info"])
 
+    def run_body(self, headers, body):
+        head = b"POST /cmd HTTP/1.0\r\nX-Zeroclaw-Token: " + TOKEN.encode() + b"\r\n"
+        peer = Peer([head + headers + b"\r\n" + body])
+        server, handler = self.make_server([peer])
+        self.poll_until_closed(server, peer, [0, 1000])
+        self.assertTrue(peer.closed)
+        return handler.calls
+
+    def test_post_without_recognised_content_length_never_dispatches(self):
+        for headers in (b"", b"Content-Length : 10\r\n", b"Transfer-Encoding: chunked\r\n"):
+            with self.subTest(headers=headers):
+                self.assertEqual(self.run_body(headers, b"4\r\nled "), [])
+
+    def test_undecodable_byte_in_request_line_does_not_skip_length_check(self):
+        peer = Peer([b"PO\xffST /cmd HTTP/1.0\r\nX-Zeroclaw-Token: " + TOKEN.encode() + b"\r\n\r\nled "])
+        server, handler = self.make_server([peer])
+        self.poll_until_closed(server, peer, [0, 1000])
+        self.assertEqual(handler.calls, [])
+
+    def test_body_is_cut_to_declared_content_length(self):
+        self.assertEqual(self.run_body(b"Content-Length: 2\r\n", b"info"), ["in"])
+
     def test_wrong_token_never_dispatches_command(self):
         handler = Handler()
         server = MiniHTTPServer(handler, token=TOKEN)

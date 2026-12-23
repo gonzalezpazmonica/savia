@@ -5,7 +5,7 @@
 #      (el workflow sonora-tests.yml es gobernanza tier 4: va en la rama, aplicado por la orquestadora)
 
 REPO_ROOT="$(cd "$(dirname "$BATS_TEST_FILENAME")/.." && pwd)"
-SCRIPT="$REPO_ROOT/scripts/sonora-tests.sh"
+SCRIPT="${SONORA_SCRIPT_UNDER_TEST:-$REPO_ROOT/scripts/sonora-tests.sh}"
 PLUGIN_DIR="$REPO_ROOT/scripts/lib"
 WEIGHTS="$REPO_ROOT/scripts/sonora-tests-weights.txt"
 WORKFLOW="$REPO_ROOT/.github/workflows/sonora-tests.yml"
@@ -63,6 +63,15 @@ EOF
   ! grep -E 'uv sync' "$SCRIPT" | grep -vq -- '--frozen'
   # ya no se ignora el fichero entero: se salta test a test con motivo
   ! grep -q -- '--ignore=src-pyloid/tests/test_transcription.py' "$SCRIPT"
+}
+
+@test "SE-537 negativo: un uv sync sin --frozen pone en rojo el test de lockfiles" {
+  cp "$SCRIPT" "$TMP/mutado.sh"
+  printf 'uv sync --all-extras\n' >> "$TMP/mutado.sh"
+  run env SONORA_SCRIPT_UNDER_TEST="$TMP/mutado.sh" \
+    bats --filter 'instala solo desde lockfiles' "$BATS_TEST_FILENAME"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"not ok 1"* ]]
 }
 
 @test "SE-537 script: python 3.12 y pnpm fijados a versión exacta" {
