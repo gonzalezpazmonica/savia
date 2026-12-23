@@ -19,7 +19,8 @@ import sys
 SKIP_DIRS = {".git", "node_modules", "__pycache__", "output", "target", ".venv"}
 HISTORY_PREFIX = (
     "CHANGELOG", "docs/specs-archive/", "docs/specs/", "docs/propuestas/", "docs/evidence/",
-    "docs/ROADMAP.md", "tests/evals/se511-d4/", "tests/evals/se527-s1/", "tests/se527_retired_refs.py",
+    "docs/ROADMAP.md", "tests/evals/se511-d4/", "tests/evals/se527-s1/", "tests/evals/se527-s2/",
+    "tests/se527_retired_refs.py",
     "tests/bats/test-se527-s1-retire-unused.bats", "tests/bats/se527-spec-coherence.bats",
 )
 HISTORY_RE = re.compile(r"^projects/[^/]+/specs/")
@@ -37,6 +38,13 @@ def patterns(name):
         re.compile(a + r"agent[\"']?\s*:\s*[\"']?" + n + b),
         re.compile(r"(?:Task|Agent)\(\s*[\"']?" + n + b),
     ]
+    # Lista en prosa separada por comas. Solo para nombres compuestos (con guion) junto a
+    # otro compuesto: así una palabra común entre comas no cuenta.
+    if "-" in name:
+        other = r"[a-z0-9]+(?:-[a-z0-9]+)+"
+        multi.append(re.compile(a + n + r"`?\s*,\s*`?" + other + b))
+        # `\K` no existe en `re`: el grupo 1 marca la línea del nombre retirado.
+        multi.append(re.compile(a + other + r"`?\s*,\s*`?(" + n + r")" + b))
     line_pats = [
         re.compile(r"^\s*-\s+[\"']?" + n + r"[\"']?\s*$"),
         re.compile(r"\|\s*`?" + n + r"`?\s*\|"),
@@ -91,7 +99,7 @@ def scan(root, names):
         for name, (multi, ctx, lit) in pats.items():
             for p in multi:
                 for m in p.finditer(text):
-                    seen.add((text.count("\n", 0, m.start()) + 1, name))
+                    seen.add((text.count("\n", 0, m.start(p.groups)) + 1, name))
             for i, line in enumerate(lines, 1):
                 if (literal_file and lit.search(line)) or any(p.search(line) for p in ctx):
                     seen.add((i, name))

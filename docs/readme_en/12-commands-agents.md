@@ -288,7 +288,7 @@ scripts/confidentiality-scan.sh   7-check scanner: blocklist, credentials, email
 
 ## Specialized Agent Team
 
-The workspace includes 43 specialized agents organized in 5 groups, each optimized for its task with the most suitable LLM model:
+The workspace includes 83 specialized agents, each optimized for its task with the most suitable LLM model. The main ones are listed here in 5 groups:
 
 ### Management & Architecture Agents
 

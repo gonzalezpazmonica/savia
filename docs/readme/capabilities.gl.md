@@ -3,7 +3,7 @@
 | Area | Que fai |
 |---|---|
 | Xestion de proxectos | Sprints, burndown, capacidade, dailies, retros, KPIs. Informes en Excel e PowerPoint. Prediccion con Monte Carlo. Facturacion. |
-| Spec-Driven Development | Tarefas convirtense en specs executabeis. 90 axentes implementan en 16 linguaxes (C#, TypeScript, Python, Java, Go, Rust, PHP, Ruby, Swift, Kotlin, Flutter, COBOL...) en worktrees illados. Code review automatico + revision humana obrigatoria. Compatible con `github/spec-kit`. |
+| Spec-Driven Development | Tarefas convirtense en specs executabeis. 83 axentes implementan en 16 linguaxes (C#, TypeScript, Python, Java, Go, Rust, PHP, Ruby, Swift, Kotlin, Flutter, COBOL...) en worktrees illados. Code review automatico + revision humana obrigatoria. Compatible con `github/spec-kit`. |
 | Seguridade | SAST contra OWASP Top 10, pipeline Red Team / Blue Team / Auditor, pentesting dinamico, SBOM, compliance sectorial (12 sectores). Savia Shield: clasificacion local de datos con LLM on-premise, enmascaramento reversibel, sinatura criptografica de PRs. |
 | Code Review Court | 5 xuices especializados (correctness, architecture, security, cognitive, spec) revisan en paralelo con scoring 0-100 e gate de 400 LOC. |
 | Soberania de inferencia | API Anthropic por defecto. Fallback automatico a Ollama local (Gemma 4) en caso de erro de rede, HTTP 5xx, HTTP 429 ou timeout. Circuit breaker integrado. |
