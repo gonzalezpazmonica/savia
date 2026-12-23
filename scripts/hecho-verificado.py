@@ -156,7 +156,8 @@ def aviso_sin_comprobar(job, razon):
 def aviso_estado(job, st, sha, det):
     job = linea(job)
     if st == "verificado":
-        return "aviso=Trabajo %s: verificado por %s sobre `%s`" % (job, linea(det["pasa"]), sha[:7])
+        propia = ". La comprobación propia del ejecutor falla" if det.get("propia_falla") else ""
+        return "aviso=Trabajo %s: verificado por %s sobre `%s`%s" % (job, linea(det["pasa"]), sha[:7], propia)
     if st == "refutado":
         return "aviso=Trabajo %s: refutado. El trabajador dijo OK; falla `%s`" % (job, linea(det["falla"]))
     txt = "Trabajo %s: declarado, sin verificar. El trabajador dice que está hecho" % job
