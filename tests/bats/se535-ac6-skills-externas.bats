@@ -2,7 +2,11 @@
 # SE-535 AC-6 (RESTO-535-a) — ningún guion enlaza con `ln -s` un directorio de
 # skills ni clona un repositorio de skills sin commit fijado (40 hex en la misma
 # orden o en la línea siguiente). El detector se prueba sobre casos sembrados y
-# después sobre los guiones versionados del repositorio.
+# después sobre los guiones versionados del repositorio. Resuelve las variables
+# asignadas en el mismo fichero, y en un guion que enlaza skills exige commit fijado
+# a todos sus clones, lleve o no «skill» la URL.
+# Límites: análisis línea a línea, sin seguir flujo, `source` ni continuaciones
+# `\`; un clone sin «skill» en un guion que no enlaza skills no se detecta.
 # Ref: docs/specs/SE-535-*.spec.md (AC-6)
 
 setup_file() {
@@ -15,25 +19,47 @@ detect() {
   python3 -I - "$@" <<'PYEOF'
 import re, sys
 POS = r"(?:^|[;&|(`\s]|\$\()"
-LN = re.compile(POS + r"ln\s+-[A-Za-z]*s[A-Za-z]*\s.*skills?(?:[/\s\"']|$)")
-CLONE = re.compile(POS + r"git(?:\s+-C\s+\S+)?\s+clone\s.*skill")
+LN = re.compile(POS + r"ln\s+-[A-Za-z]*s[A-Za-z]*\s.*(?:skills?(?:[/\s\"']|$)|\$\{?\w*(?i:skill))")
+CLONE = re.compile(POS + r"git(?:\s+-C\s+\S+)?\s+clone\s")
+SKILL = re.compile(r"(?i:skill)")
+ASSIGN = re.compile(r"^(?:(?:export|local|readonly|declare)\s+(?:-\w+\s+)?)?([A-Za-z_]\w*)=(\"[^\"]*\"|'[^']*'|[^\s;&|]*)")
+VAR = re.compile(r"\$(?:\{([A-Za-z_]\w*)(?::?-([^}]*))?\}|([A-Za-z_]\w*))")
 SHA = re.compile(r"\b[0-9a-f]{40}\b")
 SKIP = re.compile(r"^(?:#|(?:echo|printf|log_[a-z_]+)\s)")
+def expand(text, env):
+    def one(m):
+        name = m.group(1) or m.group(3)
+        if name in env:
+            return env[name]
+        return m.group(2) if m.group(2) is not None else m.group(0)
+    return VAR.sub(one, text)
+
 found = False
 for path in sys.argv[1:]:
     try:
         lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
     except OSError as e:
         print(f"{path}: ERROR {e}"); found = True; continue
+    env, code = {}, []
     for i, raw in enumerate(lines):
         line = raw.strip()
         if SKIP.match(line):
             continue
-        if LN.search(line):
+        m = ASSIGN.match(line)
+        if m:
+            value = m.group(2)
+            if value[:1] in ('"', "'"):
+                value = value[1:-1]
+            env[m.group(1)] = expand(value, env)
+        code.append((i, expand(line, env)))
+    expanded = dict(code)
+    links = [i for i, line in code if LN.search(line)]
+    for i, line in code:
+        if i in links:
             print(f"{path}:{i+1}: SKILL_SYMLINK"); found = True
-        if CLONE.search(line) and not SHA.search(line):
-            nxt = lines[i + 1].strip() if i + 1 < len(lines) else ""
-            if not SHA.search(nxt):
+        clone = CLONE.search(line)
+        if clone and (links or SKILL.search(line[clone.end():])) and not SHA.search(line):
+            if not SHA.search(expanded.get(i + 1, "")):
                 print(f"{path}:{i+1}: SKILL_CLONE_UNPINNED"); found = True
 sys.exit(1 if found else 0)
 PYEOF
