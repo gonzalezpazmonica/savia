@@ -28,7 +28,7 @@ Data source: `GET /dashboard` -> `DashboardData`.
 
 ### FR-02: Chat with Claude (`/chat`)
 SSE-streamed conversation. Supports `text`, `tool_use`, `permission_request` events.
-User can approve/deny tool permissions inline. `POST /chat` + `POST /chat/permission`.
+Permissions are never answered here: a `permission_request` shows a warning to approve it in Savia Space. `POST /chat`.
 
 ### FR-03: Command Explorer (`/commands`)
 Browse slash commands grouped by family. Each shows name, description, usage.
@@ -85,7 +85,6 @@ Auth: `Authorization: Bearer {token}` header. Response: JSON.
 |---|---|---|---|
 | GET | `/dashboard` | Yes | `DashboardData` |
 | POST | `/chat` | Yes | SSE stream (`StreamEvent`) |
-| POST | `/chat/permission` | Yes | `{ok: boolean}` |
 | GET | `/commands` | Yes | `CommandFamily[]` |
 | GET | `/board` | Yes | `BoardColumn[]` |
 | GET | `/approvals` | Yes | `ApprovalRequest[]` |
@@ -129,8 +128,8 @@ Auth: `Authorization: Bearer {token}` header. Response: JSON.
 **Then** SSE stream opens via `POST /chat` and tokens render incrementally.
 
 **Given** a `permission_request` event arrives during chat,
-**When** user clicks "Allow" or "Deny",
-**Then** `POST /chat/permission` sends the decision and streaming continues.
+**When** the page receives it,
+**Then** it warns that it must be approved in Savia Space, with no allow or deny button.
 
 **Given** user clicks the dark/light toggle in the sidebar,
 **When** the theme changes,

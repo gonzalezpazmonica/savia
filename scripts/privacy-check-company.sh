@@ -77,7 +77,8 @@ scan_branch_dir() {
       || { echo "$label $bdir: cannot list the branch contents"; return 0; }
   else
     [ ! -f "$savia_script" ] && return 0
-    items=$(bash "$savia_script" list "$repo_dir" "user/$handle" "$bdir" 2>/dev/null || echo "")
+    items=$(bash "$savia_script" list "$repo_dir" "user/$handle" "$bdir" 2>/dev/null) \
+      || { echo "$label $bdir: cannot list the branch contents (not verified)"; return 0; }
   fi
   while IFS= read -r file; do
     [ -z "$file" ] && continue

@@ -55,7 +55,7 @@
 
 ### chat.ts
 - **File**: `src/types/chat.ts`
-- **Types**: ChatMessage, StreamEvent (text|start|done|error|tool_use|permission_request), PermissionInfo
+- **Types**: ChatMessage, StreamEvent (text|start|done|error|tool_use|permission_request)
 
 ### reports.ts
 - **File**: `src/types/reports.ts`

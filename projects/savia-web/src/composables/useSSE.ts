@@ -49,7 +49,6 @@ export function useSSE() {
           'Accept': 'text/event-stream',
           ...(auth.token ? { 'Authorization': `Bearer ${auth.token}` } : {})
         },
-        // Sin `interactive`: el puente responde siempre en un solo turno
         body: JSON.stringify({ message, session_id: sessionId })
       })
       if (!res.ok) { onEvent({ type: 'error', text: await rejectionText(res) }); return }
@@ -86,21 +85,5 @@ export function useSSE() {
     }
   }
 
-  async function sendPermission(requestId: string, granted: boolean) {
-    const auth = useAuthStore()
-    if (!isTransportAllowed(baseUrl())) return
-    try {
-      await fetch(`${baseUrl()}/chat/permission`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(auth.token ? { 'Authorization': `Bearer ${auth.token}` } : {})
-        },
-        body: JSON.stringify({ request_id: requestId, granted })
-      })
-    } catch { /* silent */ }
-  }
-
-  return { isStreaming, streamChat, sendPermission, cancelStream }
+  return { isStreaming, streamChat, cancelStream }
 }

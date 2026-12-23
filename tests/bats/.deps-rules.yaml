@@ -46,6 +46,13 @@ rules:
       - test-contract-pin.bats
       - test-se510-s3-dispatcher.bats
 
+  # SE-559: las suites de Pulse ejecutan sus baterías Python y solo citan bin/pulse y los test_*.py;
+  # sin esta regla, un cambio en el núcleo (p. ej. pulse/store.py) no las elegía en la PR.
+  - dir: "projects/pulse/"
+    tests:
+      - se518-s1-pulse.bats
+      - se532-s3-catalogo-deriva.bats
+
   # SE-369: el catálogo pinea .claude/settings.json; cambiar uno sin el otro
   # rompe AC-6 de contract-pin (regresión de #1168, no detectada por CI).
   - file: "config/contract-digests.json"
