@@ -1,17 +1,12 @@
-FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+# node:22-bookworm-slim por digest: claude-code exige node >= 22 (SE-465 S1/S2).
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 
 ENV DEBIAN_FRONTEND=noninteractive \
-    LANG=C.UTF-8 \
-    NODE_VERSION=20
+    LANG=C.UTF-8
 
 # Base deps
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl ca-certificates git jq bc && \
-    rm -rf /var/lib/apt/lists/*
-
-# Node.js (for Claude Code CLI)
-RUN curl -fsSL https://deb.nodesource.com/setup_${NODE_VERSION}.x | bash - && \
-    apt-get install -y nodejs && \
     rm -rf /var/lib/apt/lists/*
 
 # Claude Code CLI

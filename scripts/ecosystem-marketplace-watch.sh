@@ -43,6 +43,7 @@ trap 'safe_rm_rf "$tmproot" "$tmp"; rmdir "$tmproot" 2>/dev/null' EXIT
 gh api "repos/$REPO/commits?since=$SINCE&per_page=100" > "$tmp/commits.json" 2>/dev/null \
   || unavailable "gh api commits falló"
 n=$(jq 'length' "$tmp/commits.json" 2>/dev/null) || unavailable "respuesta de commits ilegible"
+[[ "$n" =~ ^[0-9]+$ ]] || unavailable "respuesta de commits ilegible"
 
 if [[ "$n" -eq 0 ]]; then
   echo "- señales de manifiesto: sin commits en la ventana"

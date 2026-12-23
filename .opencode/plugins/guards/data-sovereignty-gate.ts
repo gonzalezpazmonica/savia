@@ -314,6 +314,12 @@ export function resultingContent(
   isEdit: boolean, existing: string, content: string, oldString: string | null, replaceAll: boolean,
 ): string[] | null {
   if (!isEdit || oldString === null || oldString === "" || existing === "") return [content];
+  // Saltos normalizados en los tres textos antes de comparar (como el modo texto del gate bash): un
+  // fichero CRLF con un oldString en LF no es un Edit imposible de calcular.
+  const lf = (s: string) => s.replace(/\r\n?/g, "\n");
+  existing = lf(existing);
+  content = lf(content);
+  oldString = lf(oldString);
   const first = existing.indexOf(oldString);
   if (first < 0) return null;
   const pieces = replaceAll

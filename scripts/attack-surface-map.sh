@@ -104,6 +104,7 @@ check_authorization() {
 # alguna requerida falla o falta (auditoría Codex bc04e00, P1).
 # $1 = nombre, $2 = rc; imprime Done/FAILED.
 report_rc() {
+  [[ "$2" =~ ^[0-9]+$ ]] || { echo "[$1] FAILED (rc no numerico)"; return 0; }
   [[ "$2" -eq 0 ]] && echo "[$1] Done ($3)" || echo "[$1] FAILED (rc=$2)"
 }
 

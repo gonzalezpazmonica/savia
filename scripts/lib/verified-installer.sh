@@ -7,6 +7,7 @@
 #
 # Uso (tras `source`):
 #   savia_run_verified_installer <url> <sha256> [VAR=valor ...]
+#   savia_download_verified <url> <sha256> <destino>   # solo descarga verificada
 #   savia_install_ollama_pinned        # Linux: instalador oficial de una etiqueta fija
 #
 # Para subir de versión de Ollama: cambiar OLLAMA_PINNED_VERSION, descargar
@@ -23,17 +24,17 @@ _savia_sha256() {
   fi
 }
 
-savia_run_verified_installer() {
-  local url="${1:-}" want="${2:-}"
-  shift 2 2>/dev/null || true
-  if [[ -z "$url" || ! "$want" =~ ^[0-9a-f]{64}$ ]]; then
-    echo "ERROR: savia_run_verified_installer <url> <sha256 de 64 hex> [VAR=valor ...]" >&2
+# savia_download_verified <url> <sha256> <destino>
+# Deja en <destino> (modo 700) solo un fichero cuyo SHA-256 cuadra. Si falla la
+# descarga o el hash, <destino> no queda: ni el nuevo ni uno anterior.
+savia_download_verified() {
+  local url="${1:-}" want="${2:-}" dest="${3:-}"
+  if [[ -z "$url" || -z "$dest" || ! "$want" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "ERROR: savia_download_verified <url> <sha256 de 64 hex> <destino>" >&2
     return 2
   fi
-  local tmp got rc a
-  for a in "$@"; do
-    [[ "$a" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || { echo "ERROR: argumento no es VAR=valor: $a" >&2; return 2; }
-  done
+  local tmp got
+  rm -f "$dest" || return 2
   tmp="$(mktemp)" || return 2
   if ! curl -fsSL -o "$tmp" "$url"; then
     rm -f "$tmp"; echo "ERROR: no se pudo descargar $url" >&2; return 3
@@ -46,6 +47,24 @@ savia_run_verified_installer() {
     echo "ERROR: SHA-256 de $url no coincide (esperado $want, obtenido $got); no se ejecuta" >&2
     return 4
   fi
+  if ! mv "$tmp" "$dest" || ! chmod 700 "$dest"; then
+    rm -f "$tmp" "$dest"; return 2
+  fi
+}
+
+savia_run_verified_installer() {
+  local url="${1:-}" want="${2:-}"
+  shift 2 2>/dev/null || true
+  if [[ -z "$url" || ! "$want" =~ ^[0-9a-f]{64}$ ]]; then
+    echo "ERROR: savia_run_verified_installer <url> <sha256 de 64 hex> [VAR=valor ...]" >&2
+    return 2
+  fi
+  local tmp rc a
+  for a in "$@"; do
+    [[ "$a" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] || { echo "ERROR: argumento no es VAR=valor: $a" >&2; return 2; }
+  done
+  tmp="$(mktemp)" || return 2
+  savia_download_verified "$url" "$want" "$tmp" || return
   env "$@" sh "$tmp"
   rc=$?
   rm -f "$tmp"

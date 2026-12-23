@@ -31,6 +31,7 @@ cd "$TMPDIR_BASE"
 mkdir -p scripts
 cp "$SCRIPTS_DIR/savia-school.sh" scripts/
 cp "$SCRIPTS_DIR/savia-school-security.sh" scripts/ 2>/dev/null || true
+cp -r "$SCRIPTS_DIR/lib" scripts/
 
 echo "━━━ Test: Savia School ━━━"
 echo "Temp: $TMPDIR_BASE"

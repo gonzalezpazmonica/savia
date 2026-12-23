@@ -48,6 +48,7 @@ describe('useSSE', () => {
   describe('streamChat', () => {
     it('sets isStreaming to true during stream, false after', async () => {
       mockFetch.mockResolvedValueOnce({
+        ok: true,
         body: makeReadableStream([]),
       })
       const { isStreaming, streamChat } = useSSE()
@@ -60,6 +61,7 @@ describe('useSSE', () => {
       const event = { type: 'text', text: 'Hello' }
       const line = `data: ${JSON.stringify(event)}\n`
       mockFetch.mockResolvedValueOnce({
+        ok: true,
         body: makeReadableStream([line]),
       })
       const onEvent = vi.fn()
@@ -71,6 +73,7 @@ describe('useSSE', () => {
     it('skips malformed SSE lines', async () => {
       const lines = ['data: invalid-json\n', `data: ${JSON.stringify({ type: 'done', text: '' })}\n`]
       mockFetch.mockResolvedValueOnce({
+        ok: true,
         body: makeReadableStream(lines),
       })
       const onEvent = vi.fn()
@@ -91,7 +94,7 @@ describe('useSSE', () => {
     })
 
     it('returns early when response body is null', async () => {
-      mockFetch.mockResolvedValueOnce({ body: null })
+      mockFetch.mockResolvedValueOnce({ ok: true, body: null })
       const onEvent = vi.fn()
       const { isStreaming, streamChat } = useSSE()
       await streamChat('hi', 'session-1', onEvent)
@@ -102,7 +105,7 @@ describe('useSSE', () => {
     it('sends auth token in headers when present', async () => {
       const auth = useAuthStore()
       auth.token = 'tok-123'
-      mockFetch.mockResolvedValueOnce({ body: makeReadableStream([]) })
+      mockFetch.mockResolvedValueOnce({ ok: true, body: makeReadableStream([]) })
       const { streamChat } = useSSE()
       await streamChat('msg', 'sess', vi.fn())
       const callArgs = mockFetch.mock.calls[0][1]

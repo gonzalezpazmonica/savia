@@ -19,9 +19,6 @@ if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
 fi
 
 ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
-LOG_DIR="${ROOT}/output/agent-runs"
-LOG_FILE="${LOG_DIR}/agents-md-regen.log"
-mkdir -p "${LOG_DIR}"
 
 cd "${ROOT}" 2>/dev/null || exit 0
 
@@ -48,6 +45,6 @@ fi
     rows=$(echo "$diff_out" | grep -c '^[+-]| ' || [ $? -eq 1 ] || echo 0)
     echo "agents-md: regenerated, ${rows} row(s) changed" >&2
   fi
-} >> "${LOG_FILE}" 2>&1
+} 2>&1 | python3 "${ROOT}/scripts/agents-md-safe-log.py" "$ROOT"
 
 exit 0

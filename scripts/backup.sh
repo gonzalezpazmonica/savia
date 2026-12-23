@@ -58,7 +58,8 @@ write_config() {
 # ── Qué respaldar ──────────────────────────────────────────────────
 # Solo raíces autorizadas (workspace o $HOME), comprobadas sobre la ruta
 # real: un enlace se archiva por los ficheros a los que apunta, y si apunta
-# fuera de las raíces se rechaza.
+# fuera de las raíces se rechaza. copy_tree repite la comprobación en cada
+# enlace anidado.
 path_authorized() {
   local real
   real=$(realpath -e -- "$1" 2>/dev/null) || return 1
@@ -101,6 +102,51 @@ get_backup_paths() {
     else
       log_error "Ruta fuera de las raíces autorizadas, omitida: $p" >&2
     fi
+  done
+}
+
+# ── Copiar al staging ──────────────────────────────────────────────
+# Recorre entrada a entrada: un enlace colgante, fuera de las raíces, en bucle
+# o hacia las propias copias se omite con aviso, sin perder el resto.
+# Args: origen destino [directorios reales ya abiertos]. Requiere dotglob y nullglob.
+copy_tree() {
+  local src="$1" dest="$2" real backups seen entry
+  shift 2
+  if [ -L "$src" ]; then
+    if [ ! -e "$src" ]; then
+      log_warn "Enlace colgante, omitido: $src"
+      return 0
+    fi
+    if ! path_authorized "$src"; then
+      log_warn "Enlace fuera de las raíces autorizadas, omitido: $src"
+      return 0
+    fi
+  fi
+  if [ ! -d "$src" ]; then
+    cp -RLp -- "$src" "$dest"
+    return
+  fi
+
+  real=$(realpath -e -- "$src")
+  backups=$(realpath -m -- "$BACKUP_DIR")
+  if [[ "$real/" == "$backups/"* || "$backups/" == "$real/"* ]]; then
+    log_warn "Contiene las propias copias, omitido: $src"
+    return 0
+  fi
+  for seen in "$@"; do
+    if [ "$seen" = "$real" ]; then
+      log_warn "Enlace en bucle, omitido: $src"
+      return 0
+    fi
+  done
+  # Un directorio ilegible daría una copia incompleta en silencio.
+  if [ ! -r "$src" ] || [ ! -x "$src" ]; then
+    log_error "Directorio sin permiso de lectura: $src"
+    return 1
+  fi
+  mkdir -p -- "$dest"
+  for entry in "$src"/*; do
+    copy_tree "$entry" "$dest/${entry##*/}" "$@" "$real"
   done
 }
 
@@ -238,13 +284,15 @@ do_now() {
   while IFS= read -r -d '' path; do paths+=("$path"); done < <(get_backup_paths)
 
   local file_count=0
+  shopt -s dotglob nullglob
   for path in "${paths[@]+"${paths[@]}"}"; do
     if [ -e "$path" ]; then
-      # -L: se archiva el contenido efectivo, no el enlace
-      cp -RLp "$path" "$staging/data/"
+      # Se archiva el contenido efectivo, no el enlace
+      copy_tree "$path" "$staging/data/${path##*/}"
       file_count=$((file_count + 1))
     fi
   done
+  shopt -u dotglob nullglob
 
   local real_files
   real_files=$(find "$staging/data" -type f | wc -l)
@@ -255,10 +303,10 @@ do_now() {
 
   log_info "Ficheros recopilados: $real_files"
 
-  # Manifiesto SHA256: rutas relativas, sin incluirse a sí mismo
-  ( cd "$staging/data" && find . -type f ! -name MANIFEST.sha256 -print0 | \
-      sort -z | xargs -0 sha256sum ) > "$staging/MANIFEST.sha256"
-  mv "$staging/MANIFEST.sha256" "$staging/data/MANIFEST.sha256"
+  # Generar SHA256 manifest
+  # Rutas relativas y sin autolistarse: el staging ya no existe al restaurar.
+  (cd "$staging/data" && find . -type f ! -path ./MANIFEST.sha256 -exec sha256sum {} +) \
+    > "$staging/data/MANIFEST.sha256"
 
   local timestamp
   timestamp=$(date +%Y%m%d-%H%M%S)
@@ -326,6 +374,44 @@ do_now() {
   return 0
 }
 
+# ── Verificar integridad ───────────────────────────────────────────
+# Falla ante cualquier discrepancia y nombra los ficheros afectados.
+# Los backups anteriores guardaban rutas absolutas del staging
+# (.../staging-PID/data/x) y el manifiesto se listaba a sí mismo: se traducen.
+# Se recalculan las líneas y se comparan enteras, sin "sha256sum -c": uutils
+# no admite ahí los nombres escapados (línea que empieza por "\").
+verify_manifest() {
+  local dir="$1"
+  if [ ! -f "$dir/MANIFEST.sha256" ]; then
+    log_error "Falta MANIFEST.sha256: no se puede comprobar ningún fichero."
+    log_error "backup.sh lo ha escrito siempre: la copia está incompleta o no la generó él."
+    return 1
+  fi
+
+  local entries actual bad
+  local text_mode='s/^\(\\\{0,1\}[0-9a-f]\{64\}\) \*/\1  /'
+  entries=$(sed \
+    -e 's#^\(\\\{0,1\}[0-9a-f]\{64\} [ *]\)/.*/\.pm-workspace/backups/staging-[0-9]\{1,\}/data/#\1./#' \
+    -e "$text_mode" \
+    -e '\#^[0-9a-f]\{64\}  \./MANIFEST\.sha256$#d' "$dir/MANIFEST.sha256")
+  if [ -z "$entries" ] || grep -qv '^\\\{0,1\}[0-9a-f]\{64\}  \./' <<< "$entries"; then
+    log_error "MANIFEST.sha256 vacío o con formato inválido."
+    return 1
+  fi
+  actual=$(cd "$dir" && find . -type f ! -path ./MANIFEST.sha256 -exec sha256sum {} + |
+    sed "$text_mode")
+
+  # Alterados, ausentes (o que ya no son ficheros) y sobrantes.
+  bad=$(LC_ALL=C comm -3 <(printf '%s\n' "$entries" | LC_ALL=C sort) \
+    <(printf '%s\n' "$actual" | LC_ALL=C sort) |
+    sed 's/^\t//; s/^\\\{0,1\}[0-9a-f]\{64\}  //; s#^\./##' | LC_ALL=C sort -u)
+
+  [ -z "$bad" ] && return 0
+  log_error "Ficheros que no coinciden con el manifiesto:"
+  printf '%s\n' "$bad" | sed 's/^/  /'
+  return 1
+}
+
 # ── Restaurar ──────────────────────────────────────────────────────
 do_restore() {
   ensure_config
@@ -352,19 +438,18 @@ do_restore() {
     return 1
   fi
 
-  local restore_dir="$BACKUP_DIR/restore-$$"
+  # Directorio nuevo: restos de otra restauración contarían como sobrantes.
+  local restore_dir
+  restore_dir=$(mktemp -d "$BACKUP_DIR/restore-XXXXXX")
   if ! do_decrypt "$latest" "$restore_dir" "$passphrase"; then
     safe_rm_rf "$BACKUP_DIR" "$restore_dir" || true
     return 1
   fi
 
   log_info "Verificando SHA256..."
-  if [ ! -f "$restore_dir/data/MANIFEST.sha256" ]; then
-    log_error "El backup no trae manifiesto: no se puede verificar la integridad"
-    return 1
-  fi
-  if ! ( cd "$restore_dir/data" && sha256sum -c MANIFEST.sha256 --quiet >/dev/null 2>&1 ); then
-    log_error "Hay ficheros que no coinciden con el manifiesto; restauración en $restore_dir/data/ NO fiable"
+  if ! verify_manifest "$restore_dir/data"; then
+    log_error "La restauración ha fallado: integridad no comprobada."
+    log_info "Lo descifrado se conserva en $restore_dir/ para rescatarlo a mano; no lo des por bueno."
     return 1
   fi
   log_ok "Integridad verificada"

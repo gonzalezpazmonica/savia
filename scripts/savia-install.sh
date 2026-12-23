@@ -18,7 +18,10 @@
 #
 # Usage:
 #   savia-install.sh [--skip-ollama] [--dry-run] [--log] [--quiet]
-# Exit: 0 ok (idempotente) · 2 usage · 3 fallo crítico con log
+# Exit: 0 ok (idempotente) · 1 incompleto (algún paso falló o falta su guion)
+#       · 2 usage
+# Opcionales (su ausencia no falla y el mensaje final los nombra): memory-deps
+# y crontab.
 set -uo pipefail
 
 ROOT="${PROJECT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -45,6 +48,14 @@ log() {
   local step="$1" code="$2" msg="${3:-}"
   [[ -x "$LOG" ]] && bash "$LOG" write "$step" "$code" "$msg" >/dev/null 2>&1 || true
 }
+FAILED_STEPS=()
+SKIPPED_OPTIONAL=()
+missing_step() {
+  # Guion de un paso obligatorio ausente o no ejecutable: cuenta como fallido.
+  log "$1" 2 "script ausente"
+  say "── $1: ⚠ fail (script ausente o no ejecutable)"
+  FAILED_STEPS+=("$1")
+}
 run_step() {
   # run_step STEP DESC cmd...
   local step="$1" desc="$2"; shift 2
@@ -60,6 +71,7 @@ run_step() {
   else
     say "   ⚠ fail (registrado, no bloquea)"
     log "$step" 1 "$desc"
+    FAILED_STEPS+=("$step")
   fi
 }
 
@@ -99,6 +111,7 @@ if ! command -v node >/dev/null 2>&1 && [[ ! -x "$HOME/.savia/node/bin/node" ]];
     node_tmp_clean
     say "── node-detect: no se pudo descargar node (sin red) — recall/grafo degradados hasta instalar node"
     log "node-detect" 3 "node ausente y descarga no disponible"
+    FAILED_STEPS+=("node-detect")
   fi
 else
   log "node-detect" 0 "node ya disponible ($(node --version 2>/dev/null || echo 'local'))"
@@ -113,6 +126,7 @@ if [[ -x "$ROOT/scripts/install-memory-deps.sh" ]]; then
   run_step "memory-deps" "deps de memoria (vector)" bash "$ROOT/scripts/install-memory-deps.sh"
 else
   log "memory-deps" 2 "script ausente"
+  SKIPPED_OPTIONAL+=("memory-deps")
 fi
 
 # 2. automations defaults + orquestador diario ("saltan solos")
@@ -131,28 +145,28 @@ if [[ -x "$ROOT/scripts/savia-automations.sh" ]]; then
   # materializar next_run
   run_step "automations-compute" "recalcular next_run (R1)" bash "$ROOT/scripts/savia-automations.sh" compute
 else
-  log "automations" 2 "script ausente"
+  missing_step "automations"
 fi
 
 # 3. plugin opencode savia-gates
 if [[ -x "$ROOT/scripts/opencode-install.sh" ]]; then
   run_step "opencode-link" "plugin savia-gates" bash "$ROOT/scripts/opencode-install.sh" --link-only
 else
-  log "opencode" 2 "script ausente"
+  missing_step "opencode"
 fi
 
 # 4. merge drivers
 if [[ -x "$ROOT/scripts/setup-merge-drivers.sh" ]]; then
   run_step "merge-drivers" "driver .confidentiality-signature" bash "$ROOT/scripts/setup-merge-drivers.sh"
 else
-  log "merge-drivers" 2 "script ausente"
+  missing_step "merge-drivers"
 fi
 
 # 5. memory bootstrap (store canónico)
 if [[ -x "$ROOT/scripts/savia-memory-bootstrap.sh" ]]; then
   run_step "memory-bootstrap" "store canónico ../.savia-memory" bash "$ROOT/scripts/savia-memory-bootstrap.sh"
 else
-  log "memory-bootstrap" 2 "script ausente"
+  missing_step "memory-bootstrap"
 fi
 
 # 6. crontab físico para automations (P8: ejecución en el momento, no solo al
@@ -166,22 +180,36 @@ if command -v crontab >/dev/null 2>&1; then
   entry="*/30 * * * * cd $q_root && bash scripts/savia-automations.sh run-due --max 2 >> $q_log 2>&1"
   if [[ "$DRY_RUN" -eq 1 ]]; then
     log "automations-cron" 0 "dry-run"
-  else
-    # Remove old block then append new (idempotente)
-    ( crontab -l 2>/dev/null | awk -v s="$marker" -v e="$end_marker" '
+    say "── automations-cron: crontab run-due (idempotente) ✓"
+  # Remove old block then append new (idempotente)
+  elif ( crontab -l 2>/dev/null | awk -v s="$marker" -v e="$end_marker" '
         $0==s {skip=1; next} $0==e {skip=0; next} skip==0 {print}
       '
       printf '%s\n%s\n%s\n' "$marker" "$entry" "$end_marker"
-    ) | crontab - 2>/dev/null
+    ) | crontab - 2>/dev/null; then
     log "automations-cron" 0 "crontab run-due cada 30 min instalado"
+    say "── automations-cron: crontab run-due (idempotente) ✓"
+  else
+    log "automations-cron" 1 "crontab rechazó la entrada run-due"
+    say "── automations-cron: ⚠ fail (crontab rechazó la entrada)"
+    FAILED_STEPS+=("automations-cron")
   fi
-  say "── automations-cron: crontab run-due (idempotente) ✓"
 else
   log "automations-cron" 2 "crontab no disponible (opcional)"
   say "── automations-cron: crontab no disponible (opcional, usa SessionStart)"
+  SKIPPED_OPTIONAL+=("automations-cron")
 fi
 
-log "savia-install" 0 "done"
 say ""
-say "Savia install completado. Ver: output/install-logs/ o ~/.savia/install.log"
+skipped=""
+[[ ${#SKIPPED_OPTIONAL[@]} -eq 0 ]] || skipped=" (opcionales omitidos: ${SKIPPED_OPTIONAL[*]})"
+if [[ ${#FAILED_STEPS[@]} -eq 0 ]]; then
+  log "savia-install" 0 "done"
+  say "Savia install completado.$skipped Ver: output/install-logs/ o ~/.savia/install.log"
+else
+  log "savia-install" 1 "done con fallos: ${FAILED_STEPS[*]}"
+  # A stderr y también con --quiet: un fallo no se silencia.
+  echo "Savia install incompleto, pasos fallidos: ${FAILED_STEPS[*]}$skipped. Ver: output/install-logs/ o ~/.savia/install.log" >&2
+  exit 1
+fi
 exit 0
