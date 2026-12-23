@@ -240,13 +240,14 @@ out_of_time() {
 # Tramos «inicio fin» (en caracteres) que quedan por leer; los que no caben en el modelo se añaden partidos.
 SEGMENT_LIST=$(printf '%s' "$NORM_TEXT" | python3 -c "
 import sys
+chunk, overlap = int(sys.argv[1]), int(sys.argv[2])
 n, start = len(sys.stdin.read()), 0
 while True:
-    print(start, min(start + $CHUNK, n))
-    if start + $CHUNK >= n:
+    print(start, min(start + chunk, n))
+    if start + chunk >= n:
         break
-    start += $CHUNK - $OVERLAP
-" 2>/dev/null) || { echo "ERROR: no se pudo trocear el texto" >&2; exit 3; }
+    start += chunk - overlap
+" "$CHUNK" "$OVERLAP" 2>/dev/null) || { echo "ERROR: no se pudo trocear el texto" >&2; exit 3; }
 mapfile -t SEGMENTS <<<"$SEGMENT_LIST"
 [[ "${SEGMENTS[0]}" =~ ^[0-9]+\ [0-9]+$ ]] || { echo "ERROR: no se pudo trocear el texto" >&2; exit 3; }
 
@@ -263,8 +264,8 @@ if (( DEADLINE > 0 )); then
 fi
 CHUNK_TEXT=$(printf '%s' "$NORM_TEXT" | python3 -c "
 import sys
-sys.stdout.write(sys.stdin.read()[$SEG_START:$SEG_END])
-" 2>/dev/null) || { echo "ERROR: no se pudo trocear el texto" >&2; exit 3; }
+sys.stdout.write(sys.stdin.read()[int(sys.argv[1]):int(sys.argv[2])])
+" "$SEG_START" "$SEG_END" 2>/dev/null) || { echo "ERROR: no se pudo trocear el texto" >&2; exit 3; }
 PAYLOAD=$(printf '%s' "$CHUNK_TEXT" | python3 -c "
 import sys, json, os
 text = sys.stdin.read()
@@ -273,9 +274,9 @@ with open(os.environ['SAVIA_CLASSIFY_PROMPT_FILE']) as f:
 prompt_full = prompt + '\n' + text + '\n[END DATA]'
 payload = {'model': os.environ.get('OLLAMA_CLASSIFY_MODEL','qwen2.5:3b'),
            'prompt': prompt_full, 'stream': False, 'format': 'json',
-           'options': {'temperature': 0, 'seed': 42, 'top_k': 1, 'num_predict': $NUM_PREDICT, 'num_ctx': $NUM_CTX}}
+           'options': {'temperature': 0, 'seed': 42, 'top_k': 1, 'num_predict': int(sys.argv[1]), 'num_ctx': int(sys.argv[2])}}
 print(json.dumps(payload, ensure_ascii=False))
-" 2>/dev/null)
+" "$NUM_PREDICT" "$NUM_CTX" 2>/dev/null)
 
 RESPONSE=$(curl -s --max-time "$CURL_MAX" "$OLLAMA_URL/api/generate" -d "$PAYLOAD" 2>/dev/null)
 if [[ $? -ne 0 ]] || [[ -z "$RESPONSE" ]]; then
