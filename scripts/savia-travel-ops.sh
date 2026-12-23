@@ -2,6 +2,13 @@
 # savia-travel-ops.sh — Pack and init operations for savia-travel.sh
 # Sourced by savia-travel.sh. Do not run directly.
 
+# Lee el tar entero antes de extraer: uno roto no debe tocar el destino.
+safe_extract() {  # safe_extract <tar.gz> <destino>
+  if ! tar tzf "$1" >/dev/null || ! { mkdir -p "$2" && tar xzf "$1" -C "$2" --strip-components=1; }; then
+    echo "❌ Extraction failed: damaged archive or unwritable $2" >&2; return 1
+  fi
+}
+
 # ── Pack: create portable package ───────────────────────────────────
 do_pack() {
   local ts pkg_dir version size
