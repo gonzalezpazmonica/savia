@@ -58,7 +58,8 @@ NEW_DIRS=$(echo "$STAGED" | grep -E '^(src/|packages/)\w+/' | sed 's|/[^/]*$||' 
 if [ -n "$NEW_DIRS" ]; then
   for d in $NEW_DIRS; do
     # Check if this directory existed before the PR
-    if ! git ls-tree -r "origin/main" --name-only 2>/dev/null | grep -q "^$d/"; then
+    # Sin tubería: con pipefail, `ls-tree | grep -q` daba por nuevo un directorio existente.
+    if [[ $(git cat-file -t "origin/main:$d" 2>/dev/null) != tree ]]; then
       BLOCKED=1
       REASONS+="  New directory: $d/ (not in main)\n"
     fi
@@ -69,7 +70,7 @@ fi
 NEW_TEST_DIRS=$(echo "$STAGED" | grep '^tests/' | sed 's|/[^/]*$||' | sort -u || true)
 if [ -n "$NEW_TEST_DIRS" ]; then
   for d in $NEW_TEST_DIRS; do
-    if ! git ls-tree -r "origin/main" --name-only 2>/dev/null | grep -q "^$d/"; then
+    if [[ $(git cat-file -t "origin/main:$d" 2>/dev/null) != tree ]]; then
       BLOCKED=1
       REASONS+="  New test dir: $d/ (not in main)\n"
     fi
