@@ -276,6 +276,25 @@ commit_in() { (cd "$1" && git add -A && git commit -qm "$2"); }
   [ "$(cat "$SAVIA_HUB_PATH/company/identity.md")" = "LOCAL" ]
 }
 
+@test "pull con conflicto y rebase --abort fallido: no afirma abortado ni local intacto" {
+  hub_with_remote; bash "$SY" push --yes >/dev/null
+  other_clone; echo REMOTO > "$TMP/other hub/company/identity.md"
+  SAVIA_HUB_PATH="$TMP/other hub" bash "$SY" push --yes >/dev/null
+  echo LOCAL > "$SAVIA_HUB_PATH/company/identity.md"
+  # git simulado: solo «rebase --abort» falla; el resto va al git real
+  mkdir -p "$TMP/bin"
+  printf '#!/usr/bin/env bash\ncase "$*" in *"rebase --abort"*) exit 1 ;; esac\nexec "%s" "$@"\n' \
+    "$(command -v git)" > "$TMP/bin/git"
+  chmod +x "$TMP/bin/git"
+  PATH="$TMP/bin:$PATH" run bash "$SY" pull
+  [ "$status" -eq 8 ]
+  [ -d "$SAVIA_HUB_PATH/.git/rebase-merge" ] || [ -d "$SAVIA_HUB_PATH/.git/rebase-apply" ]
+  [[ "$output" != *"Rebase abortado"* ]]
+  [[ "$output" != *"intacta"* ]]
+  [[ "$output" == *"puede seguir a medias"* ]]
+  [[ "$output" == *"git -C \"$SAVIA_HUB_PATH\" status"* ]]
+}
+
 @test "pull sin conflicto con cambios locales sin commit: integra ambos y exit 0" {
   hub_with_remote; bash "$SY" push --yes >/dev/null
   other_clone; echo r > "$TMP/other hub/users/r.md"
