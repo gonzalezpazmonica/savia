@@ -83,3 +83,73 @@ romper_rama() {
   [[ "$output" == *"Inbox:"*"unknown"* ]]
   [[ "$output" != *"0 unread"* ]]
 }
+
+# ── Resto de consumidores de do_list (revisión 2026-12-23) ───────────────────
+
+# Copia de los scripts donde listar falla siempre; el resto funciona igual.
+listado_roto() {
+  mkdir -p "$TMPD/roto"
+  cp "$REPO_ROOT"/scripts/savia-{flow,flow-ops,flow-board,flow-sprint,flow-tasks,flow-templates,compat,index-rebuild}.sh "$TMPD/roto/"
+  cp "$REPO_ROOT/$BRANCH" "$TMPD/roto/savia-branch-real.sh"
+  cp -r "$REPO_ROOT/scripts/lib" "$TMPD/roto/lib"
+  cat > "$TMPD/roto/savia-branch.sh" <<'STUB'
+source "$(dirname "${BASH_SOURCE[0]}")/savia-branch-real.sh"
+do_list() { echo "savia-branch: cannot list" >&2; return 1; }
+STUB
+  printf 'LOCAL_PATH=%s\nUSER_HANDLE=bob\nTEAM_NAME=backend\n' "$REPO" > "$HOME/.pm-workspace/company-repo"
+  mkdir -p "$REPO/projects/webapp"
+}
+
+@test "control: con la copia sin romper los comandos terminan bien" {
+  listado_roto
+  cp "$REPO_ROOT/$BRANCH" "$TMPD/roto/savia-branch.sh"
+  git -C "$REPO" update-ref refs/remotes/origin/user/bob HEAD
+  run bash "$TMPD/roto/savia-flow-sprint.sh" velocity
+  [ "$status" -eq 0 ]
+  run bash "$TMPD/roto/savia-flow-tasks.sh" list
+  [ "$status" -eq 0 ]
+  run bash "$TMPD/roto/savia-flow.sh" board webapp
+  [ "$status" -eq 0 ]
+  local modo
+  for modo in inboxes timesheets; do
+    run bash "$TMPD/roto/savia-index-rebuild.sh" "$modo" "$REPO"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Rebuilt"* ]]
+  done
+}
+
+@test "flow velocity: un fallo del listado es un error" {
+  listado_roto
+  run bash "$TMPD/roto/savia-flow-sprint.sh" velocity
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot list"* ]]
+}
+
+@test "flow task list: un fallo del listado es un error" {
+  listado_roto
+  run bash "$TMPD/roto/savia-flow-tasks.sh" list
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot list"* ]]
+}
+
+@test "flow board: un fallo del listado no se presenta como tablero vacío" {
+  listado_roto
+  run bash "$TMPD/roto/savia-flow.sh" board webapp
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot list"* ]]
+  [[ "$output" != *"(empty)"* ]]
+}
+
+@test "index rebuild: un fallo del listado no se anuncia como reconstruido" {
+  listado_roto
+  git -C "$REPO" update-ref refs/remotes/origin/user/bob HEAD
+  local antes; antes=$(git -C "$REPO" rev-parse main)
+  local modo
+  for modo in inboxes timesheets; do
+    run bash "$TMPD/roto/savia-index-rebuild.sh" "$modo" "$REPO"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"cannot list"* ]]
+    [[ "$output" != *"Rebuilt"* ]]
+  done
+  [ "$(git -C "$REPO" rev-parse main)" = "$antes" ]
+}
