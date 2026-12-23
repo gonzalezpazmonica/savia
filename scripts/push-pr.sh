@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# push-pr.sh — CI + sign + push + create PR + release (zero re-sign commits)
+# push-pr.sh — CI + escaneo + push + create PR + release (SE-501: sin firma)
 # Usage: push-pr.sh [--title "title"] [--body "body"] [--no-draft] [--merge]
 # Default: PR is created as DRAFT (safer). Use --no-draft for ready-for-review.
 # (--draft kept for backward compat; it's a no-op since draft is now default.)
@@ -7,9 +7,9 @@ set -euo pipefail
 cd "$(dirname "$(dirname "${BASH_SOURCE[0]}")")"
 # Raíz del repo (los pasos F5 la usan; sin definir, `set -u` abortaba el --merge).
 ROOT="$PWD"
-# --merge (SE-343) no firma, no empuja ni toca el PR: mergea la cabeza ya
-# publicada y firmada con el grant que la operadora firmó para esa cabeza.
-# Flujo: push-pr.sh (firma + push + PR) → grant de pr:<n> → push-pr.sh --merge.
+# --merge (SE-343) no empuja ni toca el PR: mergea la cabeza ya publicada
+# con el grant que la operadora firmó para esa cabeza.
+# Flujo: push-pr.sh (escaneo + push + PR) → grant de pr:<n> → push-pr.sh --merge.
 
 TITLE="" BODY="" DRAFT=true MERGE=false SKIP_CL=false SKIP_CI=false FROM_PR_PLAN=false
 while [[ $# -gt 0 ]]; do
@@ -37,8 +37,8 @@ if [[ -z "$TOKEN" ]] && command -v gh >/dev/null 2>&1 && gh auth status >/dev/nu
   USE_GH_CLI=true
 else USE_GH_CLI=false; fi
 
-# Pasos 0-6 (gate, CI, CHANGELOG, firma, push y PR): solo sin --merge. Con
-# --merge, firmar o empujar movería la cabeza que firmó la operadora (SE-343).
+# Pasos 0-6 (gate, CI, CHANGELOG, escaneo, push y PR): solo sin --merge. Con
+# --merge, empujar movería la cabeza que firmó la operadora (SE-343).
 if ! $MERGE; then
 # ── Step 0: pr-plan gate ──────────────────────────────────────────────────
 if ! $FROM_PR_PLAN && [[ ! -f ".pr-plan-ok" ]]; then
@@ -53,7 +53,7 @@ if ! $FROM_PR_PLAN && [[ -f ".pr-plan-ok" ]]; then
 fi
 
 
-# ── Steps 1-5: Validate → CI → CHANGELOG → Sign → Push ──────────────────
+# ── Steps 1-5: Validate → CI → CHANGELOG → Scan → Push ──────────────────
 _supervisor() { local d="$1"; bash scripts/session-action-log.sh log "push-pr" "$BRANCH" "fail" "$d" >/dev/null 2>&1 || true; bash scripts/execution-supervisor.sh "push-pr" "$BRANCH" "$d" 2>&1 || true; }
 echo "=== Step 1: Working tree ==="
 if $FROM_PR_PLAN; then
@@ -193,7 +193,7 @@ fi
 rm -f "$BODY_FILE" "$PWD/.pr-summary.md"; echo "  $PR_URL"
 fi  # fin de los pasos 0-6 (sin --merge)
 
-# ── Merge (--merge): solo verifica y mergea; nunca firma ni empuja ───────
+# ── Merge (--merge): solo verifica y mergea; nunca empuja ───────
 MERGED=false
 # local_blocklist <base> <raíz> <salida> — blocklist del merge local (revisión de #1488, P1-1): generador y lista
 # estática de la BASE, ejecutados en un directorio aparte ($LB_DIR) que recibe las fuentes locales del checkout
@@ -282,7 +282,7 @@ local_blocklist() {
 }
 
 if $MERGE; then
-  echo "=== Merge (SE-343): rama publicada, firmada y con grant ==="
+  echo "=== Merge (SE-343): rama publicada y con grant ==="
   # Revisión de #1490 (P2-2): las copias de las fuentes locales ($LB_DIR) y la blocklist ($SCAN_BL) llevan
   # nombres privados; se borran también si el proceso se interrumpe (INT/TERM) o sale por un error.
   SCAN_TMP="" SCAN_BL=""
@@ -292,7 +292,7 @@ if $MERGE; then
   trap '_merge_cleanup; trap - EXIT; exit 143' TERM
   merge_prep_fail() {
     echo "ERROR: $1" >&2
-    echo "  --merge no firma ni empuja: prepara antes la rama con push-pr.sh (sin --merge)," >&2
+    echo "  --merge no empuja: prepara antes la rama con push-pr.sh (sin --merge)," >&2
     echo "  pide el grant de pr:<n> para la cabeza publicada (operator-grant.sh grant --scope merge" >&2
     echo "  --resource pr:<n> --context \"...\"), que la operadora lo firme, y ejecuta push-pr.sh --merge." >&2
     exit 1
