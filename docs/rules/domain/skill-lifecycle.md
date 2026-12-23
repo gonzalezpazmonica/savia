@@ -67,5 +67,5 @@ Efectividad calculada por `scripts/skill-feedback-rank.sh`. Ver con `/skill-rank
 - **skill-feedback**: datos reales de invocaciones alimentan maturity progression
 - **skill-auto-activation**: prioriza skills `stable` sobre `experimental`
 - **skill-optimize**: prioriza skills `beta` con ratings bajos
-- **hub-audit**: detecta skills candidatos a archival
+- **usage-report**: detecta skills candidatos a archival (paso 5)
 - **/help**: muestra maturity badge junto a cada skill
