@@ -135,6 +135,23 @@ def check_headers_status(port):
     assert "result" not in json.loads(body), body
 
 
+def check_large_sent(port):
+    """El cliente envía el cuerpo entero antes de leer y aun así recibe el 413."""
+    body = b" " * (20 * 1024 * 1024)
+    try:
+        data = exchange(port, request(body, [len(body)]), timeout=8)
+    except OSError as e:
+        sys.exit(f"FALLO: el cliente no llega a ver el 413 ({type(e).__name__})")
+    status, _, reply = parse(data)
+    assert status == 413, f"HTTP {status}, se esperaba 413"
+    assert json.loads(reply)["error"]["code"] == -32600, reply
+
+
+def check_after_rejection(port, dripping):
+    """Descartar el cuerpo rechazado no puede retener el servidor."""
+    check_slow(port, request(b"", [1024 * 1024 + 1]), dripping)
+
+
 CASES = {
     "normal": check_normal,
     "cl-exact-limit": lambda p: check_exact_limit(p),
@@ -154,6 +171,10 @@ CASES = {
     "slow-headers-status": check_headers_status,
     "short-body": check_short_body,
     "cl-chunked": check_chunked,
+    "cl-over-limit-sent": check_large_sent,
+    # Plazo de 30 s: solo pasa si el silencio tras el rechazo suelta la conexión.
+    "mute-after-413": lambda p: check_after_rejection(p, False),
+    "slow-after-413": lambda p: check_after_rejection(p, True),
 }
 
 

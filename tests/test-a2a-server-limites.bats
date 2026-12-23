@@ -31,6 +31,9 @@ probe() {
 @test "Content-Length con signo más: 400" { probe cl-plus; }
 @test "Content-Length con dígito no ASCII: 400" { probe cl-superscript; }
 @test "Content-Length por encima del tope: 413 sin leer el cuerpo" { probe cl-over-limit; }
+@test "cuerpo large ya enviado: el cliente recibe el 413 (reject)" { probe cl-over-limit-sent; }
+@test "rechazado y mudo: no bloquea a la siguiente conexión" { probe mute-after-413; }
+@test "rechazado y a gotas: el plazo suelta la conexión (timeout)" { probe slow-after-413; }
 @test "Content-Length de miles de cifras: 413" { probe cl-huge; }
 @test "cuerpo a gotas: no bloquea a la siguiente conexión" { probe slow-body; }
 @test "cabeceras a gotas: no bloquean a la siguiente conexión" { probe slow-headers; }
