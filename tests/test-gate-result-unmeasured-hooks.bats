@@ -117,6 +117,80 @@ run_hook() {
   [ "$output" = "$INPUT" ]
 }
 
+AUDIT="docs/evidence/SE-453-S0-gate-result-audit.md"
+
+# Hooks nombrados entre comillas invertidas en la primera columna de una fila.
+row_hooks() { printf '%s' "$1" | cut -d'|' -f2 | grep -oE '`[a-z0-9-]+`' | tr -d '`'; }
+
+@test "evidencia: cada hook que la auditoría da por registrado llama de verdad al registro" {
+  local row hook failed="" seen=0
+  while IFS= read -r row; do
+    for hook in $(row_hooks "$row"); do
+      seen=$((seen + 1))
+      grep -qE 'hook_unmeasured_(exit|record)' "$HOOKS_DIR/$hook.sh" || failed+=" $hook"
+    done
+  done < <(grep -E '\| (Sale 0 y añade línea|Igual|La devuelven igual y registran)[^|]*\|$' "$REPO_ROOT/$AUDIT")
+  echo "dicen registrar y no lo hacen:$failed"
+  [ "$seen" -gt 0 ]
+  [ -z "$failed" ]
+}
+
+@test "changelog: el fragmento de S2 solo existe si los ocho hooks registran" {
+  local hook
+  [ -e "$REPO_ROOT/CHANGELOG.d/20261223-se453-s2-no-medido.md" ] || return 0
+  for hook in $HOOKS; do
+    grep -qF 'hook_unmeasured_record' "$HOOKS_DIR/$hook.sh"
+  done
+}
+
+@test "evidencia: block-sensitive-tracking sin jq y con registro de rutas sale 2, y la fila lo dice" {
+  mkdir -p "$PROJ/config"
+  printf 'levels:\n  N3:\n    - secreto/*\n' > "$PROJ/config/sensitive-paths.yaml"
+  run run_hook block-sensitive-tracking "$NOJQ"
+  [ "$status" -eq 2 ]
+  grep -E '^\| `block-sensitive-tracking`' "$REPO_ROOT/$AUDIT" | grep -qF 'sale 2'
+}
+
+@test "evidencia: un hook con fila pendiente no aparece además entre los que degradan" {
+  local row hook rest failed=""
+  rest=$(grep -F '| Resto de los' "$REPO_ROOT/$AUDIT")
+  while IFS= read -r row; do
+    for hook in $(row_hooks "$row"); do
+      [[ "$rest" != *"\`$hook\`"* ]] || failed+=" $hook"
+    done
+  done < <(grep -F '**Pendiente**' "$REPO_ROOT/$AUDIT")
+  echo "en dos estados:$failed"
+  [ -z "$failed" ]
+}
+
+# memory-write-sanitize normaliza con un script del proyecto: se enlaza el real en el proyecto temporal.
+memory_input() {
+  mkdir -p "$PROJ/scripts/context-sanitize"
+  cp "$REPO_ROOT/scripts/context-sanitize/normalize.py" "$PROJ/scripts/context-sanitize/"
+  INPUT=$(printf '{"tool_name":"Bash","tool_input":{"command":"bash scripts/memory-store.sh save k \\"%s\\""}}' "$1")
+}
+
+@test "S2: sin jq, memory-write-sanitize en modo block sigue rechazando un texto bidi (exit 2)" {
+  memory_input 'hola\u202eadios'
+  SAVIA_MEMORY_WRITE_SANITIZE=block run run_hook memory-write-sanitize "$NOJQ"
+  echo "$output"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"bidi_present=true"* ]]
+}
+
+@test "S2: sin jq, memory-write-sanitize en modo warn avisa del texto bidi y sale 0" {
+  memory_input 'hola\u202eadios'
+  SAVIA_MEMORY_WRITE_SANITIZE=warn run run_hook memory-write-sanitize "$NOJQ"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"risk detected"* ]]
+}
+
+@test "S2 negativo: sin jq, memory-write-sanitize en modo block deja pasar un texto limpio" {
+  memory_input 'nota normal'
+  SAVIA_MEMORY_WRITE_SANITIZE=block run run_hook memory-write-sanitize "$NOJQ"
+  [ "$status" -eq 0 ]
+}
+
 @test "S2 negativo: blast-radius apagado no registra nada aunque falte jq" {
   cd "$PROJ"
   printf '%s' "$INPUT" | env PATH="$NOJQ" CLAUDE_PROJECT_DIR="$PROJ" SAVIA_BLAST_RADIUS=off \
