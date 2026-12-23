@@ -80,6 +80,9 @@ Si el rebase del pull choca, el script lista los ficheros en conflicto, **aborta
 el rebase** (el hub queda con lo local commiteado e intacto) y sale con exit 8.
 El PM decide: repetir el pull con rebase a mano en el hub y resolver cada
 fichero (local, remoto o merge manual), o descartar una de las versiones.
+Si el propio aborto falla, lo dice (el rebase puede seguir a medias): mirar
+`git status` en el hub antes de tocar nada. Si el rebase falla sin llegar a
+empezar, no hay conflicto: exit 1 con el error de git.
 
 ## 3. Flight mode y cola
 
@@ -91,12 +94,12 @@ sync automático: init sigue escribiendo `sync_interval_seconds` y
 
 ## Exit codes de savia-hub-sync.sh
 
-0 ok · 1 uso · 2 hub no inicializado · 3 sin remote · 4 modo vuelo · 5 remote
+0 ok · 1 uso o fallo local de git · 2 hub no inicializado · 3 sin remote · 4 modo vuelo · 5 remote
 inalcanzable o push rechazado · 6 fichero local rastreado · 7 remote por delante · 8 conflicto
 
 ## Reglas de seguridad
 
-1. NUNCA auto-resolver conflictos en datos de clientes (el script aborta el rebase)
+1. NUNCA auto-resolver conflictos en datos de clientes (el script aborta el rebase; si no puede, avisa de que sigue a medias)
 2. NUNCA pushear sin confirmación del PM (`push` sin `--yes` es solo vista previa)
 3. `.savia-hub-config.md` SIEMPRE local (`.git/info/exclude` + bloqueo exit 6)
 4. PATs y secrets NUNCA en SaviaHub: el script no escanea contenido; pasar `git-secret-scanner` antes de `push --yes`

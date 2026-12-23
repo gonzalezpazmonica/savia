@@ -152,7 +152,9 @@ def _base_entries(base):
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     try:
         r = subprocess.run(["git", "-C", root, "show", f"{base}:scripts/derived-paths.txt"],
-                           capture_output=True, text=True, timeout=20)
+                           capture_output=True, text=True, timeout=20,
+                           # GIT_DIR y compañía mandan sobre -C: la lista saldría de otro repo.
+                           env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
     except (OSError, subprocess.SubprocessError):
         return None
     return r.stdout.splitlines() if r.returncode == 0 else None

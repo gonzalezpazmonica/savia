@@ -64,7 +64,10 @@ detect() {
   local pat="$1"
   # Soporte para '--' como separador (patrones que empiezan por guion)
   [[ "$pat" == "--" ]] && pat="$2"
-  if printf '%s' "$NORM_TEXT" | grep -qiE -- "$pat" 2>/dev/null; then
+  # grep -c capturado: lee toda la entrada. Con -q (o con la salida a /dev/null) salía
+  # al primer acierto, printf recibía SIGPIPE (más de 64 KiB) y pipefail perdía el acierto.
+  local n
+  if n=$(printf '%s' "$NORM_TEXT" | grep -ciE -- "$pat" 2>/dev/null); then
     DETECTED+=("$kind")
     DET_COUNT=$((DET_COUNT + 1))
   fi

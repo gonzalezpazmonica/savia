@@ -2,6 +2,7 @@
 # data-sovereignty-gate.sh — Savia Shield unified gate hook (-e omitted: grep returns 1)
 # Profile tier: security
 set -uo pipefail
+_DSG_T0=$SECONDS
 source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
 export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 
@@ -160,18 +161,36 @@ if ! CONTENT=$(printf '%s' "$INPUT" | jq -r '.tool_input.content // .tool_input.
 fi
 
 # Try daemon /gate (fast path: one HTTP call does everything)
-# El daemon no autentica a quien responde en su puerto, recorta el contenido y exime projects/ por
+# El daemon no autentica a quien responde en su puerto y exime projects/ por
 # nombre. Por eso su permiso (o sus rebajas SH01 y N3/N4) no termina aquí: las comprobaciones
 # deterministas de secretos de abajo se aplican siempre; solo el clasificador se omite, porque el
 # daemon ya clasifica. Su BLOCK sí es definitivo.
 DAEMON_DECIDED=false
+# Cuando Shield no puede analizar bien, en destinos públicos bloquea y explica (2026-12-23).
+# En los destinos protegidos N3/N4 se sigue permitiendo lo que ya se permitía.
+IS_PUBLIC_DEST=true
+is_protected_tier_dest "$NORM_PATH" && IS_PUBLIC_DEST=false
+# Plazo vencido o petición por encima del máximo del daemon.
+UNREVIEWABLE=false
+SHIELD_MAX_BYTES=1048576
 if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
   # -f: un 403 (token ausente o distinto) o un 500 deja RESULT vacío.
-  RESULT=$(curl -sf --max-time 10 \
-    -X POST "$SHIELD_URL/gate" \
-    -H "Content-Type: application/json" \
-    $TOKEN_HEADER \
-    -d "$INPUT" 2>/dev/null) || RESULT=""
+  # El cuerpo va por la entrada estándar: como argumento, por encima de 131072 bytes curl no
+  # llegaba a ejecutarse, /gate no se llamaba y el contenido caía al respaldo, que no tiene NER.
+  RESULT=""
+  CURL_RC=0
+  # LC_ALL=C: longitud en bytes, que es lo que cuenta el daemon.
+  if (( $(LC_ALL=C; printf '%s' "${#INPUT}") > SHIELD_MAX_BYTES )); then
+    UNREVIEWABLE=true
+  else
+    RESULT=$(printf '%s' "$INPUT" | curl -sf --max-time 10 \
+      -X POST "$SHIELD_URL/gate" \
+      -H "Content-Type: application/json" \
+      $TOKEN_HEADER \
+      --data-binary @- 2>/dev/null) || { CURL_RC=$?; RESULT=""; }
+    # 28: curl agotó su plazo.
+    (( CURL_RC == 28 )) && UNREVIEWABLE=true
+  fi
   # Solo un veredicto ALLOW/BLOCK válido decide (PR #1672 P1-1). Cualquier otra
   # respuesta (error HTTP, JSON sin veredicto, cuerpo no JSON) cae al fallback.
   VERDICT=$(printf '%s' "$RESULT" | jq -r 'if type=="object" then (.verdict // "") else "" end' 2>/dev/null) || VERDICT=""
@@ -182,6 +201,15 @@ if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
       # If BLOCK was caused only by code-like tokens (kwargs, method names,
       # framework types) in a script file, downgrade to WARN.
       SH01_ALLOW=false
+      # Falta un modelo de nombres: en destino protegido la marca no cuenta.
+      if [[ "$IS_PUBLIC_DEST" != "true" ]] && FILTERED=$(printf '%s' "$RESULT" | jq -ce '
+          select(any(.entities[]?; .type == "NER_MODEL_MISSING"))
+          | .entities |= map(select(.type != "NER_MODEL_MISSING"))' 2>/dev/null); then
+        RESULT="$FILTERED"
+        if printf '%s' "$RESULT" | jq -e 'any(.entities[]?; (.action // "BLOCK") == "BLOCK") | not' >/dev/null 2>&1; then
+          DAEMON_DECIDED=true
+        fi
+      fi
       case "$NORM_PATH" in
         *.py|*.sh|*.ps1|*.js|*.mjs|*.ts|*.tsx|*.tool|*/scripts/*|*/hooks/*|*/tools/*|*/tests/*)
           # SE-453 S6: cada patrón casa con la entidad ENTERA, solo tipos NER de nombre y fail-closed
@@ -221,8 +249,23 @@ if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
         fi
       fi
       if [[ "$DAEMON_DECIDED" != "true" ]]; then
-        echo "$RESULT" | jq -r '.entities[]? | "  [\(.type)] \(.text)"' 2>/dev/null | head -5 >&2
-        echo "BLOQUEADO [Savia Shield]: PII detectado en fichero publico" >&2
+        # Un fallo del analizador no es un hallazgo: cada uno con su mensaje.
+        FINDINGS=$(printf '%s' "$RESULT" | jq -r '.entities[]?
+          | select((.type | IN("NER_MODEL_MISSING","NER_INCOMPLETE") | not) and (.action // "BLOCK") == "BLOCK")
+          | "  [\(.type)] \(.text)"' 2>/dev/null)
+        FAILURES=$(printf '%s' "$RESULT" | jq -r '.entities[]?.type
+          | select(. == "NER_MODEL_MISSING" or . == "NER_INCOMPLETE")' 2>/dev/null)
+        MISSING=$(printf '%s' "$RESULT" | jq -r '.missing_models // [] | join(" ")' 2>/dev/null)
+        if [[ -n "$FINDINGS" || -z "$FAILURES" ]]; then
+          printf '%s\n' "$FINDINGS" | head -5 >&2
+          echo "BLOQUEADO [Savia Shield]: PII detectado en fichero publico" >&2
+        fi
+        if [[ -n "$MISSING" ]]; then
+          echo "BLOQUEADO [Savia Shield]: no se puede revisar, falta el modelo de nombres en inglés $MISSING. Instálalo con «python3 -m spacy download $MISSING» y reinicia el daemon de Shield. No es un hallazgo en tu contenido." >&2
+        fi
+        if [[ "$FAILURES" == *NER_INCOMPLETE* ]]; then
+          echo "BLOQUEADO [Savia Shield]: [NER_INCOMPLETE] el analizador falló o no terminó; no se ha podido revisar. No es un hallazgo en tu contenido." >&2
+        fi
         echo "$RESULT" | jq -c '. + {ts:now|todate,layer:"gate"}' >> "$AUDIT_LOG" 2>/dev/null
         exit 2
       fi
@@ -230,7 +273,7 @@ if curl -sf --max-time 2 "$SHIELD_URL/health" >/dev/null 2>&1; then
     # Un ALLOW/WARN del daemon nunca omite el clasificador local: el daemon no se autentica y
     # cualquier proceso en su puerto puede responder ALLOW (P1 fusion8). Solo su BLOCK es definitivo.
   fi
-  echo "WARNING [Savia Shield]: el daemon no dio veredicto válido (¿token?); se aplica el fallback regex" >&2
+  [[ "$UNREVIEWABLE" == "true" ]] || echo "WARNING [Savia Shield]: el daemon no dio veredicto válido (¿token?); se aplica el fallback regex" >&2
 fi
 
 # Deterministic layer (daemon down, or daemon allowed): inline regex (path + private skip already done above)
@@ -250,13 +293,35 @@ block_fallback() {
   exit 2
 }
 
+# Público y sin análisis posible: bloquea ya, sin agotar el plazo del propio hook.
+if [[ "$UNREVIEWABLE" == "true" && "$IS_PUBLIC_DEST" == "true" ]]; then
+  # 28: venció el plazo de curl; no prueba que el fichero sea grande.
+  if (( ${CURL_RC:-0} == 28 )); then
+    echo "BLOQUEADO [Savia Shield]: el daemon de Shield no respondió dentro del plazo y no se ha podido revisar. Reintenta. Si vuelve a pasar, el daemon va lento o el fichero es demasiado grande para revisarlo a tiempo: Pártelo en ficheros más pequeños si es grande. No es un hallazgo en tu contenido." >&2
+  else
+    echo "BLOQUEADO [Savia Shield]: el fichero es demasiado grande para revisarlo. Pártelo en ficheros más pequeños y vuelve a escribirlos. No es un hallazgo en tu contenido." >&2
+  fi
+  block_fallback "content_unreviewable"
+fi
+
+# has_match <texto> <opciones y patrón de grep>. grep -c capturado lee toda la entrada: con -q salía al
+# primer acierto, echo recibía SIGPIPE y pipefail convertía el acierto en «no hay» (SC2337). Un error
+# de grep bloquea.
+has_match() {
+  local text="$1" n rc=0
+  shift
+  n=$(printf '%s\n' "$text" | grep -c "$@") || rc=$?
+  (( rc > 1 )) && block_fallback "regex_check_failed"
+  return "$rc"
+}
+
 # NFKC normalize content if python3 available (catches fullwidth digits)
 NORM_CONTENT="$CONTENT"
 if command -v python3 >/dev/null 2>&1; then
   NORM_CONTENT=$(printf '%s' "$CONTENT" | python3 -c "import sys,unicodedata;print(unicodedata.normalize('NFKC',sys.stdin.read()))" 2>/dev/null) || NORM_CONTENT="$CONTENT"
 fi
 
-# Las búsquedas de abajo leen por sustitución de procesos, nunca por tubería: con pipefail, grep -q
+# Las búsquedas de abajo van por has_match, nunca por tubería a grep -q: con pipefail, grep -q
 # cerraba al acertar, el productor moría por SIGPIPE y un secreto al principio de un texto de más de
 # 64 KB no bloqueaba.
 # Cross-write: if file exists, combine existing + new content for split detection
@@ -266,7 +331,7 @@ if [[ -f "$FILE_PATH" ]]; then
   EXISTING=$(cat -- "$FILE_PATH" 2>/dev/null) || true
   if [[ -n "$EXISTING" ]]; then
     COMBINED="${EXISTING} ${NORM_CONTENT}"
-    if grep -qiE "$CROSSWRITE_PAT" < <(printf '%s\n' "$COMBINED"); then
+    if has_match "$COMBINED" -iE "$CROSSWRITE_PAT"; then
       block_fallback "split_write"
     fi
   fi
@@ -290,6 +355,11 @@ import base64, json, os, re, sys, unicodedata
 ti = (json.load(open(sys.argv[1], encoding="utf-8")).get("tool_input") or {})
 content = ti.get("content", ti.get("new_string", "")) or ""
 old_s = ti.get("old_string")
+# Saltos normalizados en los textos del Edit, como el fichero leído en modo texto y el gate TS.
+lf = lambda s: s.replace("\r\n", "\n").replace("\r", "\n")
+content = lf(content)
+if isinstance(old_s, str):
+    old_s = lf(old_s)
 fp = sys.argv[2]
 existing = ""
 if os.path.isfile(fp):
@@ -406,7 +476,7 @@ elif command -v base64 >/dev/null 2>&1; then
   fi
   for blob in $B64_BLOBS; do
     DECODED=$(echo "$blob" | base64 -d 2>/dev/null) || continue
-    if grep -qiE "$B64_SECRET_RE" < <(printf '%s\n' "$DECODED"); then
+    if has_match "$DECODED" -iE "$B64_SECRET_RE"; then
       block_fallback "base64_credential"
     fi
   done
@@ -414,21 +484,21 @@ fi
 
 # Inline regex on normalized content
 CRED_CONN='(jdbc:|mongodb[+]srv://)'
-if grep -qiE "$CRED_CONN" < <(printf '%s\n' "$NORM_CONTENT"); then
+if has_match "$NORM_CONTENT" -iE "$CRED_CONN"; then
   block_fallback "connection_string"
-elif grep -qiE "$CROSSWRITE_PAT" < <(printf '%s\n' "$NORM_CONTENT"); then
+elif has_match "$NORM_CONTENT" -iE "$CROSSWRITE_PAT"; then
   block_fallback "connection_string"
-elif grep -qE "AKIA[0-9A-Z]{16}" < <(printf '%s\n' "$NORM_CONTENT"); then
+elif has_match "$NORM_CONTENT" -E "AKIA[0-9A-Z]{16}"; then
   block_fallback "aws_key"
-elif grep -qE '(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82,})' < <(printf '%s\n' "$NORM_CONTENT"); then
+elif has_match "$NORM_CONTENT" -E '(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82,})'; then
   block_fallback "github_token"
-elif grep -qE 'sk-(proj-)?[A-Za-z0-9]{32,}' < <(printf '%s\n' "$NORM_CONTENT"); then
+elif has_match "$NORM_CONTENT" -E 'sk-(proj-)?[A-Za-z0-9]{32,}'; then
   block_fallback "openai_key"
-elif grep -qE 'sv=20[0-9]{2}-' < <(printf '%s\n' "$NORM_CONTENT"); then
+elif has_match "$NORM_CONTENT" -E 'sv=20[0-9]{2}-'; then
   block_fallback "azure_sas"
-elif grep -qiE -- '-----BEGIN.*PRIV[AEIOU]*TE KEY-----' < <(printf '%s\n' "$NORM_CONTENT"); then
+elif has_match "$NORM_CONTENT" -iE -- '-----BEGIN.*PRIV[AEIOU]*TE KEY-----'; then
   block_fallback "private_key"
-elif grep -qE '(192\.168\.[0-9]+\.[0-9]+|10\.[0-9]+\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+)' < <(printf '%s\n' "$NORM_CONTENT"); then
+elif has_match "$NORM_CONTENT" -E '(192\.168\.[0-9]+\.[0-9]+|10\.[0-9]+\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+)'; then
   if [[ "$IN_PUBLIC_PROJECT" == "true" ]]; then
     echo "WARNING [Savia Shield]: IP interna en $FILE_PATH (proyecto público; revisa que sea un dato de ejemplo)" >&2
   else
@@ -462,7 +532,15 @@ if [[ ${#CLASSIFY_INPUT} -gt 50 || -n "${FRAG_TEXT:-}" ]]; then
   CLASS_RC=0
   # El clasificador lee solo los primeros 20 000 caracteres (su propio tope de contexto); el resto
   # ya lo han recorrido las regex deterministas de arriba.
-  CLASS_OUT=$(printf '%s' "${CLASSIFY_INPUT:0:20000}" | "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
+  # El hook tiene 15 s (settings.json) y al agotarse la escritura sigue: el clasificador recibe lo que
+  # quede hasta los 13 s y, si no llega, se bloquea. Sin timeout de GNU no hay tope.
+  CLASS_LIMIT=()
+  if timeout --version >/dev/null 2>&1; then
+    CLASS_LEFT=$(( 13 - (SECONDS - _DSG_T0) ))
+    (( CLASS_LEFT < 1 )) && CLASS_LEFT=1
+    CLASS_LIMIT=(timeout -k 1 "$CLASS_LEFT")
+  fi
+  CLASS_OUT=$(printf '%s' "${CLASSIFY_INPUT:0:20000}" | ${CLASS_LIMIT[@]+"${CLASS_LIMIT[@]}"} "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
   # Fail-closed (L10): fallo, sin salida o JSON inválido = BLOCK.
   if [[ "$CLASS_RC" -ne 0 ]] || [[ -z "$CLASS_OUT" ]] || ! echo "$CLASS_OUT" | jq -e . >/dev/null 2>&1; then
     block_fallback "classifier_invalid_output"

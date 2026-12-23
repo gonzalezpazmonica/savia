@@ -99,8 +99,8 @@ remote_home() {
 
 # ── savia-install.sh ────────────────────────────────────────────────────────
 
-# PROJECT_ROOT en un directorio con nombre hostil; solo existe el stub de
-# savia-automations.sh, que registra sus argumentos y su entorno.
+# PROJECT_ROOT en un directorio con nombre hostil, con todos los guiones de paso;
+# el stub de savia-automations.sh registra sus argumentos y su entorno.
 install_in() {
   local name="$1" root
   root="$W/$name"
@@ -113,7 +113,11 @@ case "${1:-}" in
 esac
 exit 0
 EOF
-  chmod +x "$root/scripts/savia-automations.sh"
+  local s
+  for s in install-memory-deps opencode-install setup-merge-drivers savia-memory-bootstrap; do
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$root/scripts/$s.sh"
+  done
+  chmod +x "$root/scripts/"*.sh
   printf '#!/usr/bin/env bash\n[[ "${1:-}" == -l ]] && exit 1\ncat > "%s/crontab.txt"; exit 0\n' "$W" > "$W/bin/crontab"
   printf '#!/usr/bin/env bash\necho v22.0.0\n' > "$W/bin/node"
   printf '#!/usr/bin/env bash\nexit 7\n' > "$W/bin/curl"

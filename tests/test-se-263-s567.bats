@@ -1,6 +1,16 @@
-
 #!/usr/bin/env bats
 # tests/test-se-263-s567.bats — Tests for SE-263 S5+S6+S7
+# Ref: docs/specs/SE-263-federacion.spec.md
+
+setup() {
+  set -uo pipefail
+  cd "$BATS_TEST_DIRNAME/.."
+  SCRIPT="scripts/exchange-ledger.sh"
+}
+
+teardown() {
+  cd /
+}
 
 # ── S5: A2A Server ──
 
@@ -37,11 +47,9 @@ assert d['default'] == 'deny'
 }
 
 @test "S5-T06: A2A server starts on declared interface" {
-  timeout 3 python3 scripts/a2a-server.py --host 127.0.0.1 --port 19877 2>&1 &
-  local pid=$!
-  sleep 1
-  kill $pid 2>/dev/null || true
-  wait $pid 2>/dev/null || true
+  run timeout 20 python3 tests/fixtures/a2a_probe.py scripts/a2a-server.py normal
+  echo "$output"
+  [ "$status" -eq 0 ]
 }
 
 @test "S5-T07: allowlist has only 5 skills (closed set)" {
@@ -88,6 +96,33 @@ assert len(d['skills']) == 5
   run bash scripts/exchange-ledger.sh show --instance s-test
   rm -f coordinacion/exchange/s-test.jsonl
   [[ "$output" =~ "genesis" ]]
+}
+
+@test "S6-T05: cmd_append without --type fails with error" {
+  run bash "$SCRIPT" append --instance test --project "$BATS_TEST_TMPDIR"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"--type required"* ]]
+  [[ ! -s "$BATS_TEST_TMPDIR/coordinacion/exchange/test.jsonl" ]]
+}
+
+@test "S6-T06: missing --instance is rejected and usage shown without command" {
+  run bash "$SCRIPT" verify
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"--instance required"* ]]
+  run bash "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Usage:"* ]]
+}
+
+@test "S6-T07: cmd_show of a nonexistent ledger says so; cmd_verify of an intact chain passes" {
+  run bash "$SCRIPT" show --instance nadie --project "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No ledger for nadie"* ]]
+  bash "$SCRIPT" append --instance ok --type t --content a --project "$BATS_TEST_TMPDIR"
+  bash "$SCRIPT" append --instance ok --type t --content b --project "$BATS_TEST_TMPDIR"
+  run bash "$SCRIPT" verify --instance ok --project "$BATS_TEST_TMPDIR"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"INTACT (2 entries)"* ]]
 }
 
 @test "S7-T04: exchange ledger verify works on empty ledger" {

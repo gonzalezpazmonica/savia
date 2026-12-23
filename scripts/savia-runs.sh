@@ -147,6 +147,42 @@ def derive(r):
             return "needs_input", "stale: activity_state=active but updated_at older than %ds (no heartbeat)" % limit
         return "working", "activity_state=active"
     return "idle", "no pr and activity_state=" + act
+
+# Factores por separado junto al estado derivado. No deciden nada: lo que el ledger
+# no registra (vigencia de la revisión, autoridad) queda siempre como unknown.
+def factors(r):
+    pr = r.get("pr")
+    if not pr:
+        return None
+    ci = pr.get("ci")
+    return {"ci": ci if ci in ("pending", "passing", "failing") else "unknown",
+            "conflicts": {"true": "none", "false": "present"}.get(pr.get("mergeable"), "unknown"),
+            "review_currency": "unknown",
+            "authority": "unknown",
+            "human_wait": r.get("activity_state") in ("waiting_input", "blocked")}
+
+# Línea de la vista; None si no hay PR o el run ya está en DONE o TERMINATED.
+def factor_line(r):
+    f = factors(r)
+    if not f or derive(r)[0] in ("merged", "terminated"):
+        return None
+    parts = [str(r.get("run_id", "?"))]
+    if f["human_wait"]: parts.append("espera humana")
+    parts.append("CI: " + {"passing": "superada", "pending": "pendiente", "failing": "fallida"}.get(f["ci"], "desconocida"))
+    parts.append("conflictos: " + {"none": "ninguno detectado", "present": "hay conflictos"}.get(f["conflicts"], "desconocido"))
+    parts.append("vigencia de la revisión: desconocida")
+    parts.append("autoridad: desconocida")
+    state = r["pr"].get("state")
+    if state in ("closed", "merged"): parts.append("PR: " + {"closed": "cerrada", "merged": "integrada"}[state])
+    return " · ".join(parts)
+
+def print_factors(runs):
+    lines = [x for x in map(factor_line, runs) if x]
+    if lines:
+        print("")
+        print("Factores por run (REVIEW APPROVED solo indica que la revisión está aprobada):")
+        for x in lines:
+            print("  " + x)
 '
 export SAVIA_RUNS_DERIVE_PY="$_DERIVE_PY"
 _RUN_COLUMNS="working needs_input ci_failed changes_requested merge_conflict draft review_pending pr_open approved merged terminated idle"
@@ -444,6 +480,7 @@ with open(sys.argv[1], encoding="utf-8", errors="replace") as fh:
             sys.stderr.write("ERROR: ledger corrupt at line %d: %s\n" % (lineno, line[:80]))
             sys.exit(2)
         r["derived_status"] = derive(r)[0]
+        r["factors"] = factors(r)
         runs.append(r)
 
 out = {"as_of": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -467,7 +504,7 @@ COLUMN_ORDER = [
     ("IN REVIEW",       "draft"),
     ("IN REVIEW",       "review_pending"),
     ("IN REVIEW",       "pr_open"),
-    ("READY TO MERGE",  "approved"),
+    ("REVIEW APPROVED", "approved"),
     ("DONE",            "merged"),
     ("TERMINATED",      "terminated"),
 ]
@@ -507,7 +544,7 @@ for label, st in COLUMN_ORDER:
     columns[label] += [r for r in runs if r["derived_status"] == st]
 idle = [r for r in runs if r["derived_status"] == "idle"]
 
-header = ["WORKING", "NEEDS YOU", "IN REVIEW", "READY TO MERGE", "DONE", "TERMINATED"]
+header = ["WORKING", "NEEDS YOU", "IN REVIEW", "REVIEW APPROVED", "DONE", "TERMINATED"]
 widths = {h: max(len(h), 4) for h in header}
 as_of = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -527,6 +564,7 @@ for i in range(nrows):
     print()
 if not runs:
     print("(no runs)")
+print_factors(runs)
 if idle:
     print("")
     print("idle (sin actividad): %d" % len(idle))
@@ -573,6 +611,7 @@ with open(ledger, encoding="utf-8", errors="replace") as fh:
         r["derived_status"] = derive(r)[0]
         if r.get("pr"):
             r["pr"]["ci_source"] = "evidence" if r["pr"].get("ci_evidence") else "declared"
+        r["factors"] = factors(r)
         rows.append(r)
 rows.sort(key=lambda x: x.get("started_at", ""))
 
@@ -590,6 +629,7 @@ for r in rows:
     print("%-38s %-10s %-18s %-12s %-28s %s" % (
         rid[:38], (r.get("mode") or "")[:10], (r.get("agent") or "")[:18],
         r["derived_status"], (r.get("branch") or "")[:28], (r.get("started_at") or "")[:19]))
+print_factors(rows)
 PY
   [[ $? -eq 0 ]] || exit 1
 }
@@ -640,6 +680,12 @@ else:
   echo ""
   echo "derived_status : $derived"
   echo "trace          : $trace"
+  python3 -c '
+import os, sys, json
+exec(os.environ["SAVIA_RUNS_DERIVE_PY"])
+line = factor_line(json.loads(sys.stdin.read()))
+if line: print("factors        : " + line)
+' <<< "$existing"
 }
 
 # ── Subcommand: derive (SE-530 S2) ───────────────────────────────────────
@@ -684,6 +730,9 @@ cmd_derive() {
   echo "hecho_verificado : $hv"
   local hv_first="${hv_out%%$'\n'*}"   # motivo = primera línea; clase=/anomalia= van aparte
   echo "hv_motivo        : ${hv_first#*: }"
+  # el aviso es exactamente la segunda línea del derivador (SE-530, textos confirmados)
+  local hv_aviso; hv_aviso="$(printf '%s\n' "$hv_out" | sed -n '2s/^aviso=//p')"
+  [[ -n "$hv_aviso" ]] && echo "hv_aviso         : $hv_aviso"
   echo "recibo_valido    : $hv_valid"
   [[ -n "$hv_rc" ]] && echo "hv_exit          : $hv_rc"
   printf '%s\n' "$hv_out" | sed -n '2,$p' | grep -E '^(clase|anomalia)=' | sed 's/^/hv_detalle       : /'
@@ -793,20 +842,85 @@ shift || true
 # Implementación: flock sobre <ledger>.lock; sin flock (macOS) o con SAVIA_RUNS_LOCK_IMPL=mkdir,
 # un directorio <ledger>.lockdir con el PID del dueño. Un lockdir huérfano (PID muerto, o sin PID
 # y con más de LOCKDIR_STALE_MIN minutos) se rompe: un SIGKILL no deja el ledger bloqueado.
+# Quien excluye es la creación con noclobber del fichero pid, no mkdir: el de uutils 0.10.0 puede
+# dar éxito a dos procesos a la vez. Crear, soltar y romper el lockdir se hace además bajo el
+# candado de kernel <lockdir>.guard (python fcntl, se libera solo si el proceso muere): entre el
+# juicio de un huérfano y su rename el directorio no cambia. Sin fcntl no se rompe nada.
 LOCKDIR_STALE_MIN=2
+_claim_file() {
+  ( set -C; echo "$$" > "$1" ) 2>/dev/null
+}
 _lockdir_is_stale() {
   local dir="$1" pid=""
   [[ -d "$dir" ]] || return 1
   pid="$(cat "$dir/pid" 2>/dev/null || true)"
   if [[ "$pid" =~ ^[0-9]+$ ]]; then
     kill -0 "$pid" 2>/dev/null && return 1
-    return 0
+    # El dueño puede haber soltado el cerrojo y terminado tras la lectura: solo es huérfano
+    # si el cerrojo sigue siendo suyo.
+    [[ "$(cat "$dir/pid" 2>/dev/null || true)" == "$pid" ]]
+    return
   fi
   [[ -n "$(find "$dir" -maxdepth 0 -mmin +"$LOCKDIR_STALE_MIN" 2>/dev/null)" ]]
 }
 _remove_lockdir() {
   rm -f "$1/pid" 2>/dev/null
   rmdir "$1" 2>/dev/null || true
+}
+# Pide sin esperar el candado sobre el fd 8. 0 = tomado, 1 = ocupado, 2 = no hay fcntl.
+_guard_take() {
+  python3 -c '
+import sys
+try:
+    import fcntl
+except ImportError:
+    sys.exit(2)
+try:
+    fcntl.flock(8, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError:
+    sys.exit(1)' 2>/dev/null
+}
+# 0 = el cerrojo es nuestro. Sin fcntl se crea sin candado: en ese caso nadie rompe nada.
+_claim_lockdir() {
+  local dir="$1"
+  (
+    exec 8>>"$dir.guard" || exit 1
+    _guard_take
+    case $? in 0|2) ;; *) exit 1 ;; esac
+    mkdir "$dir" 2>/dev/null && _claim_file "$dir/pid"
+  )
+}
+# Solo retira un cerrojo propio. Si el candado no llega, el lockdir queda con nuestro PID y se
+# romperá como huérfano cuando este proceso haya terminado.
+_release_lockdir() {
+  local dir="$1"
+  (
+    exec 8>>"$dir.guard" || exit 1
+    deadline=$(( SECONDS + 3 ))
+    while :; do
+      _guard_take
+      case $? in 0|2) break ;; esac
+      (( SECONDS >= deadline )) && exit 1
+      sleep 0.02
+    done
+    [[ "$(cat "$dir/pid" 2>/dev/null || true)" == "$$" ]] || exit 0
+    _remove_lockdir "$dir"
+  )
+}
+# Juzgar y retirar un huérfano de uno en uno. Con el candado se vuelve a juzgar: otro pudo
+# romperlo y un proceso vivo tomar el cerrojo entre el primer juicio y este. 1 = no ha roto nada.
+_break_stale_lockdir() {
+  local dir="$1"
+  (
+    exec 8>>"$dir.guard" || exit 1
+    _guard_take || exit 1
+    _lockdir_is_stale "$dir" || exit 1
+    # Rename atómico y después se limpia.
+    graveyard="$dir.stale.$$"
+    mv "$dir" "$graveyard" 2>/dev/null || exit 1
+    echo "WARN: cerrojo huérfano roto ($dir, dueño $(cat "$graveyard/pid" 2>/dev/null || echo '?'))" >&2
+    _remove_lockdir "$graveyard"
+  )
 }
 _acquire_lock() {
   local wait_s="$1"
@@ -819,20 +933,11 @@ _acquire_lock() {
   fi
   local dir="$LEDGER.lockdir" deadline=$(( SECONDS + ${wait_s%.*} + 1 ))
   while :; do
-    if mkdir "$dir" 2>/dev/null; then
-      echo "$$" > "$dir/pid"
-      trap '_remove_lockdir "$LEDGER.lockdir"' EXIT
+    if _claim_lockdir "$dir"; then
+      trap '_release_lockdir "$LEDGER.lockdir"' EXIT
       return 0
     fi
-    if _lockdir_is_stale "$dir"; then
-      # Rename atómico: solo un proceso se queda con el huérfano; el resto reintenta mkdir.
-      local graveyard="$dir.stale.$$"
-      if mv "$dir" "$graveyard" 2>/dev/null; then
-        echo "WARN: cerrojo huérfano roto ($dir, dueño $(cat "$graveyard/pid" 2>/dev/null || echo '?'))" >&2
-        _remove_lockdir "$graveyard"
-      fi
-      continue
-    fi
+    _lockdir_is_stale "$dir" && _break_stale_lockdir "$dir" && continue
     (( SECONDS >= deadline )) && break
     sleep 0.1
   done

@@ -139,6 +139,7 @@
     "title": "Profile"
   },
   "chat": {
-    "placeholder": "Type a message..."
+    "placeholder": "Type a message...",
+    "rejected": "The bridge rejected the message (HTTP error {status})"
   }
 }

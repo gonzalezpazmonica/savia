@@ -55,6 +55,22 @@ FAKE = textwrap.dedent("""\
         nieto = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
         open(os.environ["FAKE_CODEX_PIDS"], "w").write(f"{os.getpid()} {nieto.pid}")
         time.sleep(60)
+    if "MODO:nieto-cierra" in prompt:
+        # el líder muere con SIGTERM al instante; el nieto tarda 0,3 s en cerrar bien
+        marca = os.environ["FAKE_CODEX_PIDS"] + ".cerrado"
+        codigo = ("import signal, sys, time\\n"
+                  "def fin(*a):\\n"
+                  "    time.sleep(0.3); open(sys.argv[1], 'w').write('ok'); sys.exit(0)\\n"
+                  "signal.signal(signal.SIGTERM, fin); print('listo', flush=True); time.sleep(60)\\n")
+        nieto = subprocess.Popen([sys.executable, "-c", codigo, marca], stdout=subprocess.PIPE)
+        nieto.stdout.readline()
+        open(os.environ["FAKE_CODEX_PIDS"], "w").write(f"{os.getpid()} {nieto.pid}")
+        time.sleep(60)
+    if "MODO:nieto-queda" in prompt or "MODO:nieto-separado" in prompt:
+        nieto = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                                 start_new_session="MODO:nieto-separado" in prompt)
+        open(os.environ["FAKE_CODEX_PIDS"], "w").write(f"{nieto.pid}")
+        sys.exit(0)
     if "MODO:ignora-term" in prompt:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         open(os.environ["FAKE_CODEX_PIDS"], "w").write(f"{os.getpid()}")
@@ -401,6 +417,66 @@ class Plazo(Base):
         rec = a.observe("r1")
         self.assertIsNotNone(rec, "el recibo parcial debe existir tras cancelar")
         self.assertLess(rec["rc"], 0)
+
+
+class ReciboDeSupervision(Base):
+    """SE-531 S2 (D3, D4): el recibo dice qué se cortó, qué quedó y qué no se vigiló."""
+
+    def cortar(self, prompt, grace_s, ficha=FICHA_REAL):
+        a = self.adapter(self.job(prompt), ficha=ficha, grace_s=grace_s)
+        with self.assertRaises(ProtocolError):
+            _execute_with_deadline(a, self.request(deadline_ms=1500))
+        self.assertTrue(a.wait("r1", 30))
+        return a.observe("r1")
+
+    def terminar(self, prompt, ficha=FICHA_REAL):
+        a = self.adapter(self.job(prompt), ficha=ficha)
+        a.execute(self.request())
+        return a.observe("r1")
+
+    def test_sin_corte_no_registra_corte_y_el_bucle_no_se_vigila(self):
+        rec = self.terminar("MODO:ok")
+        self.assertIsNone(rec["corte"])
+        self.assertEqual(rec["bucle"], "no vigilado")
+
+    def test_no_dice_vigilado_aunque_la_ficha_emita_eventos(self):
+        rec = self.terminar("MODO:ok", ficha=self.ficha_medida(flujo_llamadas="json"))
+        self.assertEqual(rec["bucle"], "no vigilado")
+
+    def test_corte_que_acaba_con_sigterm(self):
+        rec = self.cortar("MODO:cuelga", grace_s=5)
+        self.assertEqual(rec["corte"], {"motivo": "cancelacion", "senal_final": "SIGTERM"})
+
+    def test_corte_que_necesita_sigkill_tras_la_gracia_configurada(self):
+        t0 = time.monotonic()
+        rec = self.cortar("MODO:ignora-term", grace_s=1.0)
+        self.assertEqual(rec["corte"]["senal_final"], "SIGKILL")
+        # plazo 1,5 s + gracia 1 s; tolerancia declarada: hasta 5 s por encima
+        self.assertGreaterEqual(time.monotonic() - t0, 2.5)
+        self.assertLess(time.monotonic() - t0, 7.5)
+
+    def test_la_gracia_es_del_grupo_no_solo_del_lider(self):
+        rec = self.cortar("MODO:nieto-cierra", grace_s=5)
+        self.assertTrue(Path(str(self.pids) + ".cerrado").exists(), "el nieto no tuvo su plazo de gracia")
+        self.assertEqual(rec["corte"]["senal_final"], "SIGTERM")
+
+    def test_limpieza_no_medida_nunca_declara_limpio(self):
+        rec = self.terminar("MODO:ok")
+        self.assertEqual(rec["descendientes"], "sin garantia")
+
+    def test_grupo_de_procesos_se_verifica_vacio(self):
+        rec = self.terminar("MODO:ok", ficha=self.ficha_medida(limpieza="grupo_de_procesos"))
+        self.assertEqual(rec["descendientes"], "grupo sin procesos")
+
+    def test_grupo_de_procesos_con_un_nieto_vivo_no_declara_limpio(self):
+        rec = self.terminar("MODO:nieto-queda", ficha=self.ficha_medida(limpieza="grupo_de_procesos"))
+        self.assertTrue(vivo(int(self.pids.read_text())))
+        self.assertEqual(rec["descendientes"], "quedan procesos en el grupo")
+
+    def test_nieto_separado_del_grupo_escapa_y_el_recibo_no_lo_declara_limpio(self):
+        rec = self.terminar("MODO:nieto-separado")
+        self.assertTrue(vivo(int(self.pids.read_text())), "D4: escapa al grupo")
+        self.assertEqual(rec["descendientes"], "sin garantia")
 
 
 class Equivalencia(Base):

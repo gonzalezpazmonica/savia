@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
+# GIT_* heredadas mandan sobre el cwd: el stage validado sería el de otro repo.
+for _v in $(compgen -e GIT_); do unset "$_v"; done
 source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
 export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 # ── Prompt Hook: Commit Message Semantic Validation ──

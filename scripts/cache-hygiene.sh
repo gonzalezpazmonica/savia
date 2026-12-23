@@ -57,7 +57,12 @@ cmd_check() {
   local out="$DEFAULT_SNAPSHOT"
   [[ "${1:-}" == "--out" ]] && { out="$2"; shift 2; }
   [[ -f "$out" ]] || { echo "ERROR: no hay snapshot: $out — ejecuta snapshot primero" >&2; exit 2; }
-  local mutated=0 p cur snap
+  [[ -f "$MANIFEST" && -r "$MANIFEST" ]] || { echo "ERROR: manifest no encontrado o ilegible: $MANIFEST" >&2; return 2; }
+  local mutated=0 p cur snap paths
+  if ! paths="$(manifest_paths)" || [[ -z "$paths" ]]; then
+    echo "ERROR: manifest sin paths o ilegible: $MANIFEST" >&2
+    return 2
+  fi
   while IFS= read -r p; do
     [[ -z "$p" ]] && continue
     cur="$(file_hash "$REPO_ROOT/$p")"
@@ -69,7 +74,7 @@ cmd_check() {
       echo "MUTATED $p"
       mutated=1
     fi
-  done < <(manifest_paths)
+  done <<< "$paths"
   if [[ "$mutated" -eq 0 ]]; then
     echo "check: prefijo estable (0 ficheros mutados)"
     return 0
