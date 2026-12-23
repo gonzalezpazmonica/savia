@@ -115,9 +115,10 @@ assert_sovereignty_result() {
   # Proyecto temporal: el hook escribe su auditoría en él. scripts/ y config/ son los del repo (clasificador).
   mkdir -p "$TMP/home" "$TMP/ws"
   for dir in scripts config; do [ -e "$TMP/ws/$dir" ] || ln -s "$ROOT/$dir" "$TMP/ws/$dir"; done
-  # Puerto 1: sin servicio, así ningún daemon Shield de la máquina decide el resultado.
-  run bash -c 'cd "$3" && cat "$1" | env HOME="$2" CLAUDE_PROJECT_DIR="$3" SAVIA_SHIELD_PORT=1 bash "$4"' _ \
-    "$TMP/sovereignty.json" "$TMP/home" "$TMP/ws" "$SOV_HOOK"
+  # Puerto 1: sin servicio, así ni el daemon Shield ni el modelo local de la máquina deciden el resultado.
+  # Un test que quiera un modelo pone el suyo en SOV_MODEL_URL.
+  run bash -c 'cd "$3" && cat "$1" | env HOME="$2" CLAUDE_PROJECT_DIR="$3" SAVIA_SHIELD_PORT=1 OLLAMA_URL="$5" bash "$4"' _ \
+    "$TMP/sovereignty.json" "$TMP/home" "$TMP/ws" "$SOV_HOOK" "${SOV_MODEL_URL:-http://127.0.0.1:1}"
   [ "$status" -eq "$expected" ]
   # El registro de auditoría de un bloqueo va al proyecto temporal, no al output/ del repo.
   [ "$expected" -ne 2 ] || [ -s "$TMP/ws/output/data-sovereignty-audit.jsonl" ]
@@ -163,6 +164,13 @@ start_slow_model() {
   start_slow_model 20
   export OLLAMA_URL="$MODEL_URL"
   assert_sovereignty_result 1024 none one 0
+}
+
+@test "data sovereignty con modelo local bloquea 1 MB limpio que no cabe en el plazo y lo dice" {
+  # Con modelo, el contenido se clasifica entero: 3 s por tramo no caben en el plazo del control.
+  start_slow_model 3
+  SOV_MODEL_URL="$MODEL_URL" assert_sovereignty_result 1048576 none one 2
+  [[ "$output" == *"no se pudo clasificar en el tiempo"* ]]
 }
 
 @test "data sovereignty no consulta un daemon Shield del entorno" {
