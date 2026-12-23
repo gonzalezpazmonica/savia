@@ -156,6 +156,36 @@ EOF
   [ "$status" -eq 0 ]
 }
 
+@test "AC-6 sembrado: el nombre de la variable delata skills aunque su valor sea opaco" {
+  # Las dos primeras semillas las detectaba el detector anterior a resolver variables.
+  local seeds=(
+    'skills="$1"|ln -s "$d" "$skills"|SKILL_SYMLINK'
+    'agent_skills_repo="$1"|git clone "$agent_skills_repo" x|SKILL_CLONE_UNPINNED'
+    'SKILLS_DIR="$1"|ln -sfn "$d" "$SKILLS_DIR/$n"|SKILL_SYMLINK'
+    'SKILLS_DIR="${1:-$HOME/.agents/skills}"|ln -sfn "$d" "$SKILLS_DIR/$n"|SKILL_SYMLINK'
+    'SKILLS_DIR="$(get_dir)"|ln -sfn "$d" "$SKILLS_DIR/$n"|SKILL_SYMLINK'
+  )
+  local seed assign cmd kind missed=0
+  f="$BATS_TEST_TMPDIR/n.sh"
+  for seed in "${seeds[@]}"; do
+    IFS='|' read -r assign cmd kind <<< "$seed"
+    printf '%s\n%s\n' "$assign" "$cmd" > "$f"
+    run detect "$f"
+    if [[ "$status" -ne 1 || "$output" != *"n.sh:2: $kind"* ]]; then
+      echo "no detectado: $assign ; $cmd"; missed=1
+    fi
+  done
+  [ "$missed" -eq 0 ]
+}
+
+@test "AC-6 sembrado: valor por defecto de un parámetro posicional" {
+  f="$BATS_TEST_TMPDIR/x.sh"
+  printf 'DEST="${1:-$HOME/.agents/skills}"\nln -sfn "$d" "$DEST/$n"\n' > "$f"
+  run detect "$f"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"x.sh:2: SKILL_SYMLINK"* ]]
+}
+
 @test "AC-6 repositorio: ningún guion versionado enlaza o clona skills sin fijar" {
   cd "$REPO_ROOT"
   mapfile -t files < <(git ls-files '*.sh' '*.bash')
