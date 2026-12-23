@@ -86,8 +86,11 @@ Casos negativos:
 
 - **P1 hecho** en `scripts/csc-cadenas.py` y `tests/test-csc-cadenas.bats` (AC-1, 2, 3, 6, 7, 10, 11, 12). `contrastado` queda reservado: sin contador contra el que cotejar solo se emiten `estimado` y `desconocido`.
 - **Añadido por decisión de la operadora (2026-12-09):** tope de gasto por trabajo en **modo aviso** (inspirado en `budget_reached` de Managed Agents). `--umbral-trabajo USD` o `SAVIA_COSTE_AVISO_USD`: mide el coste de cada trabajo (cadena) y avisa por encima del umbral; no corta, no cambia el enrutado ni el código de salida. Un mínimo conocido ya por encima del umbral avisa con su rotulo. Lo que lo conecta al relevo vive fuera del repo.
-- **P2 ejecutado (2026-12-23)** con `scripts/csc-cascada.py` y `tests/test-csc-cascada.bats`; prerregistro e informe en Labs (`labs/research/20261223-se557-cascada/`, privado). Evidencia por criterio:
-  - AC-4: prerregistro en el commit `06aac47` de Labs, anterior al cálculo; el informe cita su fecha y huella, y el programa no calcula sin él ni con fecha futura.
+- **P2 ejecutado (2026-12-23)** con `scripts/csc-cascada.py` y `tests/test-csc-cascada.bats`; prerregistro e informe en Labs (`labs/research/20261223-se557-cascada/`, privado).
+  - **Resultado: inconcluyente, no cambiar nada.** En la cohorte posterior al 2026-12-07 ningún escalado pasó a un modelo más pesado y quedó sin cohorte comparadora (no inferioridad no evaluable). La dificultad se repartió solo por número de veredictos, descriptivo; el tamaño de la PR no está en las trazas. No hay base para decidir un cambio de modelo.
+  - Para el siguiente prerregistro: regla para el trabajo posterior a un APPROVE inicial (hoy se cuenta aparte, fuera de a y b) y para dos versiones del mismo nivel (hoy cuentan como modelos distintos).
+  - Evidencia por criterio:
+  - AC-4: prerregistro en el commit `06aac47` de Labs (07:53:55), anterior al informe; el orden lo prueba git, no el campo `fecha` del fichero (07:55:00, posterior a su propio commit). Huella sha256 de `prerregistro.json`, válida aunque la rama se fusione aplastando: `cf2e4a2340f357a72f19bac97fb37db55d5cec4efd8dc1c492ce443429491211`. El informe cita su fecha y huella, y el programa no calcula sin él ni con fecha futura.
   - AC-5: por tipo y modelo autor, p, a, b, coste esperado de la cascada, intervalo y n (test «SE-557 AC-5»).
   - AC-8: test «si siempre hubo que escalar no se recomienda la cascada».
   - AC-9: test «n por debajo del mínimo prerregistrado es inconcluyente».
