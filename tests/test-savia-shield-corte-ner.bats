@@ -266,3 +266,178 @@ run_gate_hook_big() {
   [ -f "$WORK/gate.log" ]
   [ "$status" -eq 0 ]
 }
+
+# ── Respaldo sin daemon: el acierto no se pierde en contenidos grandes (r1 P1) ─
+# `echo … | grep -q` con pipefail: grep salía al primer acierto, echo recibía
+# SIGPIPE y la tubería daba falso. La credencial va en el carácter 30 000 (el
+# clasificador solo lee 20 000) y detrás quedan más de 200 000.
+
+filler() { awk -v n="$1" 'BEGIN { for (i = 0; i < n; i++) print "palabra palabra palabra" }'; }
+
+# curl doble sin daemon, y clasificador y decisor sin hallazgos.
+no_daemon_doubles() {
+  gate_curl_double
+  printf '#!/usr/bin/env bash\nexit 7\n' > "$WORK/bin/curl"
+}
+
+# Fichero $WORK/content -> hook real sobre docs/n.md.
+run_gate_fallback() {
+  jq -nc --arg p "$WORK/proj/docs/n.md" --rawfile c "$WORK/content" \
+    '{tool_name:"Write",tool_input:{file_path:$p,content:$c}}' > "$WORK/input.json"
+  run env SAVIA_TRUSTED_BIN_DIRS="${TRUSTED:-$WORK/bin:/usr/bin:/bin}" \
+    SAVIA_WORKSPACE_DIR="$WORK/proj" SAVIA_HOOK_PROFILE=security SAVIA_SHIELD_ENABLED=true \
+    bash "$REPO/.claude/hooks/data-sovereignty-gate.sh" < "$WORK/input.json"
+}
+
+# $1: línea con la credencial; $2: razón esperada del bloqueo.
+assert_buried_blocks() {
+  { filler 1250; printf '%s\n' "$1"; filler 9000; } > "$WORK/content"
+  [ "$(wc -c < "$WORK/content")" -gt 200000 ]
+  run_gate_fallback
+  echo "$2: status=$status $output"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"$2"* ]]
+}
+
+@test "respaldo grande: una clave AWS en el carácter 30000 bloquea" {
+  no_daemon_doubles
+  assert_buried_blocks "AK""IA0000000000000000" "aws_key"
+}
+
+@test "respaldo grande: una cadena de conexión en el carácter 30000 bloquea" {
+  no_daemon_doubles
+  assert_buried_blocks "jd""bc:postgresql://h/db" "connection_string"
+  assert_buried_blocks "Ser""ver=h;Pass""word=x" "connection_string"
+}
+
+@test "respaldo grande: token, clave privada, SAS e IP interna bloquean" {
+  no_daemon_doubles
+  assert_buried_blocks "gh""p_000000000000000000000000000000000000" "github_token"
+  assert_buried_blocks "s""k-00000000000000000000000000000000" "openai_key"
+  assert_buried_blocks "s""v=2024-01-01" "azure_sas"
+  assert_buried_blocks "-----BEG""IN RSA PRIV""ATE KEY-----" "private_key"
+  assert_buried_blocks "192.""168.1.10" "internal_ip"
+}
+
+@test "respaldo grande: una cadena partida entre fichero y escritura bloquea" {
+  no_daemon_doubles
+  printf 'Ser''ver=h;' > "$WORK/proj/docs/n.md"
+  { printf 'Pass''word=x\n'; filler 9000; } > "$WORK/content"
+  run_gate_fallback
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"split_write"* ]]
+}
+
+@test "respaldo grande sin python3: la credencial dentro de un base64 largo bloquea" {
+  no_daemon_doubles
+  mkdir -p "$WORK/nopy"
+  local t
+  for t in bash cat timeout jq dirname mkdir grep sort base64 date mktemp rm head tr realpath git env sed; do
+    ln -s "$(command -v "$t")" "$WORK/nopy/$t"
+  done
+  ln -s "$WORK/bin/curl" "$WORK/nopy/curl"
+  { printf 'AK''IA0000000000000000\n'; filler 9000; } | base64 -w0 > "$WORK/content"
+  TRUSTED="$WORK/nopy" run_gate_fallback
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"base64_credential"* ]]
+}
+
+@test "respaldo: si grep falla no se da por limpio" {
+  no_daemon_doubles
+  printf '#!/usr/bin/env bash\ncase "$*" in *AKIA*) exit 2 ;; esac\nexec /usr/bin/grep "$@"\n' > "$WORK/bin/grep"
+  chmod +x "$WORK/bin/grep"
+  printf 'nota breve sin nada\n' > "$WORK/content"
+  run_gate_fallback
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"regex_check_failed"* ]]
+}
+
+# El hook tiene 15 s en settings.json; si se agotan, la escritura sigue adelante.
+@test "respaldo: un clasificador lento bloquea antes de que venza el hook" {
+  no_daemon_doubles
+  printf '#!/usr/bin/env bash\ncat >/dev/null\nsleep 20\necho %s\n' \
+    "'{\"label\":\"public\",\"confidence\":0.9}'" > "$WORK/proj/scripts/sovereignty-classify.sh"
+  filler 10 > "$WORK/content"
+  local start=$SECONDS
+  run_gate_fallback
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"classifier_invalid_output"* ]]
+  (( SECONDS - start < 15 ))
+}
+
+@test "clasificador: detecta una clave seguida de más de 64 KiB" {
+  local f="$WORK/text"
+  { printf 'AK''IA0000000000000000\n'
+    awk 'BEGIN { for (i = 0; i < 400; i++) { for (j = 0; j < 30; j++) printf "€€"; print "" } }'
+  } > "$f"
+  [ "$(wc -c < "$f")" -gt 70000 ]
+  run env CLAUDE_PROJECT_DIR="$WORK/proj" OLLAMA_URL=http://127.0.0.1:1 LC_ALL=C.UTF-8 \
+    bash "$REPO/scripts/sovereignty-classify.sh" --no-cache < "$f"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .label <<<"$output")" = "confidential" ]
+  [[ "$(jq -c .deterministic_matches <<<"$output")" == *"aws_key"* ]]
+}
+
+# ── shield-ner-hook: contenido entero y sin respuesta no es limpio (r1 P2-4) ──
+
+# $1: relleno en caracteres antes del nombre.
+run_ner_hook_big() {
+  cat > "$WORK/bin/curl" <<'DOUBLE'
+#!/usr/bin/env bash
+body=""
+while (( $# )); do
+  case "$1" in -d|--data|--data-binary) body="$2"; shift ;; esac
+  shift
+done
+[[ -z "$body" ]] && { echo '{"status":"ok"}'; exit 0; }
+if [[ "$body" == "@-" ]]; then body="$(cat)"; fi
+if grep -q 'Zyxal Quorvane' <<<"$body"; then
+  echo '{"verdict":"PII_DETECTED","entities":[]}'
+else
+  echo '{"verdict":"CLEAN","entities":[]}'
+fi
+DOUBLE
+  chmod +x "$WORK/bin/curl"
+  { head -c "$1" /dev/zero | tr '\0' 'a'; printf ' Zyxal Quorvane'; } > "$WORK/content"
+  jq -nc --rawfile c "$WORK/content" '{tool_input:{file_path:"docs/nota.md",content:$c}}' > "$WORK/input.json"
+  run env PATH="$WORK/bin:$PATH" bash "$HOOK" < "$WORK/input.json"
+}
+
+@test "hook NER: un nombre detrás de 5000 caracteres bloquea" {
+  run_ner_hook_big 6000
+  [ "$status" -eq 2 ]
+}
+
+@test "hook NER: un nombre en más de 131072 bytes bloquea" {
+  run_ner_hook_big 200000
+  [ "$status" -eq 2 ]
+}
+
+@test "hook NER: daemon vivo que no responde a /scan bloquea" {
+  run_hook ''
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no completó"* ]]
+}
+
+# ── Modelo inglés en el instalador y en las guías (r1 P2-2) ───────────────────
+
+@test "instalador: descarga el modelo inglés cuando falta" {
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\ncase "$*" in *spacy.load*) exit 1 ;; esac\n' \
+    "$WORK/py.log" > "$WORK/bin/python3"
+  printf '#!/usr/bin/env bash\necho qwen2.5:7b\n' > "$WORK/bin/curl"
+  printf '#!/usr/bin/env bash\necho ollama-double\n' > "$WORK/bin/ollama"
+  chmod +x "$WORK/bin/"*
+  cd "$WORK/proj"
+  run env PATH="$WORK/bin:/usr/bin:/bin" bash "$REPO/scripts/savia-shield-setup.sh"
+  grep -q -- '-m spacy download es_core_news_md' "$WORK/py.log"
+  grep -q -- '-m spacy download en_core_web_md' "$WORK/py.log"
+}
+
+@test "guías: todos los idiomas instalan y nombran el modelo inglés" {
+  local f
+  for f in "$REPO"/docs/savia-shield.md "$REPO"/docs/savia-shield.??.md; do
+    echo "$f"
+    grep -q 'spacy download en_core_web_md' "$f"
+    grep -q 'es_core_news_md, en_core_web_md' "$f"
+  done
+}
