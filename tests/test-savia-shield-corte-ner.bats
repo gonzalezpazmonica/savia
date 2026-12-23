@@ -620,8 +620,10 @@ assert_too_large() {
   py lang_ner_daemon
 }
 
-@test "modelos reales: frases españolas pasan y los nombres bloquean" {
-  run "${SAVIA_SHIELD_NER_PYTHON:-python3}" -B "$REPO/tests/python/shield_corte_ner_cases.py" lang_real_models
-  [ "$status" -ne 3 ] || skip "sin Presidio y los dos modelos (SAVIA_SHIELD_NER_PYTHON)"
-  [ "$status" -eq 0 ]
+# La comprobación con los modelos de verdad no corre en CI, que no los instala. A mano, con un Python que
+# tenga Presidio, es_core_news_md y en_core_web_md:
+#   <python> -B tests/python/shield_corte_ner_cases.py lang_real_models   (0 = pasa, 3 = sin modelos)
+@test "modelos reales: sin los modelos el caso sale 3, nunca da por bueno" {
+  run python3 -S -B "$REPO/tests/python/shield_corte_ner_cases.py" lang_real_models
+  [ "$status" -eq 3 ]
 }
