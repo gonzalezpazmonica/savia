@@ -7,6 +7,9 @@
 # a todos sus clones, lleve o no «skill» la URL.
 # Límites: análisis línea a línea, sin seguir flujo, `source` ni continuaciones
 # `\`; un clone sin «skill» en un guion que no enlaza skills no se detecta.
+# Tampoco se resuelven: una asignación que no es la primera de su línea
+# (`local a=1 DEST=…/skills`), una tras un operador (`[ … ] || DEST=…/skills`)
+# ni se reconoce la opción larga `ln --symbolic`.
 # Ref: docs/specs/SE-535-*.spec.md (AC-6)
 
 setup_file() {
@@ -23,7 +26,7 @@ LN = re.compile(POS + r"ln\s+-[A-Za-z]*s[A-Za-z]*\s.*(?:skills?(?:[/\s\"']|$)|\$
 CLONE = re.compile(POS + r"git(?:\s+-C\s+\S+)?\s+clone\s")
 SKILL = re.compile(r"(?i:skill)")
 ASSIGN = re.compile(r"^(?:(?:export|local|readonly|declare)\s+(?:-\w+\s+)?)?([A-Za-z_]\w*)=(\"[^\"]*\"|'[^']*'|[^\s;&|]*)")
-VAR = re.compile(r"\$(?:\{([A-Za-z_]\w*)(?::?-([^}]*))?\}|([A-Za-z_]\w*))")
+VAR = re.compile(r"\$(?:\{(\w+)(?::?-([^}]*))?\}|([A-Za-z_]\w*))")
 SHA = re.compile(r"\b[0-9a-f]{40}\b")
 SKIP = re.compile(r"^(?:#|(?:echo|printf|log_[a-z_]+)\s)")
 def expand(text, env):
@@ -51,7 +54,8 @@ for path in sys.argv[1:]:
             if value[:1] in ('"', "'"):
                 value = value[1:-1]
             env[m.group(1)] = expand(value, env)
-        code.append((i, expand(line, env)))
+        # La original se conserva: expandir borra el nombre de la variable, que delata skills.
+        code.append((i, expand(line, env) + " ;; " + line))
     expanded = dict(code)
     links = [i for i, line in code if LN.search(line)]
     for i, line in code:
