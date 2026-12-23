@@ -183,6 +183,29 @@ vault_git() {
   [ "$(q "d['plasticidad']['evidencia_actualizada']")" = "None" ]
 }
 
+@test "D3: un caso nuevo en la seccion Evidencia cuenta como evidencia actualizada" {
+  git -C "$VAULT" init -q
+  lp "$VAULT" LP-1 active
+  lp "$VAULT" LP-2 active
+  printf '\n## Evidencia\n\nruta/a.md:111\n' >> "$VAULT/LP-1.md"
+  printf '\n## Evidencia\n\nruta/b.md:222\n' >> "$VAULT/LP-2.md"
+  vault_git add -A
+  vault_git commit -qm alta
+  printf 'ruta/c.md:333\n' >> "$VAULT/LP-1.md"
+  vault_git commit -qam caso
+  measure
+  [ "$status" -eq 0 ]
+  [ "$(q "d['plasticidad']['evidencia_actualizada']")" = "1" ]
+  [ "$(q "d['plasticidad']['solo_texto_reescrito']")" = "0" ]
+}
+
+@test "D3: la salida declara que la evidencia llegada como otra leccion no se mide" {
+  lp "$VAULT" LP-1 active
+  measure
+  [ "$status" -eq 0 ]
+  [ "$(q "'evidencia_registrada_como_otra_leccion' in d['plasticidad']['no_medido']")" = "True" ]
+}
+
 @test "solo lectura: medir no modifica ningun fichero" {
   lp "$VAULT" LP-1 active
   before="$(find "$WS" -type f -exec sha256sum {} + | sort)"
