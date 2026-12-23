@@ -214,7 +214,9 @@ do_now() {
   log_info "Ficheros recopilados: $file_count"
 
   # Generar SHA256 manifest
-  find "$staging/data" -type f -exec sha256sum {} \; > "$staging/data/MANIFEST.sha256"
+  # Rutas relativas y sin autolistarse: el staging ya no existe al restaurar.
+  (cd "$staging/data" && find . -type f ! -path ./MANIFEST.sha256 -exec sha256sum {} +) \
+    > "$staging/data/MANIFEST.sha256"
 
   # Timestamp
   local timestamp
@@ -282,6 +284,44 @@ do_now() {
   fi
 }
 
+# ── Verificar integridad ───────────────────────────────────────────
+# Falla ante cualquier discrepancia y nombra los ficheros afectados.
+# Los backups anteriores guardaban rutas absolutas del staging
+# (.../staging-PID/data/x) y el manifiesto se listaba a sí mismo: se traducen.
+# Se recalculan las líneas y se comparan enteras, sin "sha256sum -c": uutils
+# no admite ahí los nombres escapados (línea que empieza por "\").
+verify_manifest() {
+  local dir="$1"
+  if [ ! -f "$dir/MANIFEST.sha256" ]; then
+    log_error "Falta MANIFEST.sha256: no se puede comprobar ningún fichero."
+    log_error "backup.sh lo ha escrito siempre: la copia está incompleta o no la generó él."
+    return 1
+  fi
+
+  local entries actual bad
+  local text_mode='s/^\(\\\{0,1\}[0-9a-f]\{64\}\) \*/\1  /'
+  entries=$(sed \
+    -e 's#^\(\\\{0,1\}[0-9a-f]\{64\} [ *]\)/.*/\.pm-workspace/backups/staging-[0-9]\{1,\}/data/#\1./#' \
+    -e "$text_mode" \
+    -e '\#^[0-9a-f]\{64\}  \./MANIFEST\.sha256$#d' "$dir/MANIFEST.sha256")
+  if [ -z "$entries" ] || grep -qv '^\\\{0,1\}[0-9a-f]\{64\}  \./' <<< "$entries"; then
+    log_error "MANIFEST.sha256 vacío o con formato inválido."
+    return 1
+  fi
+  actual=$(cd "$dir" && find . -type f ! -path ./MANIFEST.sha256 -exec sha256sum {} + |
+    sed "$text_mode")
+
+  # Alterados, ausentes (o que ya no son ficheros) y sobrantes.
+  bad=$(LC_ALL=C comm -3 <(printf '%s\n' "$entries" | LC_ALL=C sort) \
+    <(printf '%s\n' "$actual" | LC_ALL=C sort) |
+    sed 's/^\t//; s/^\\\{0,1\}[0-9a-f]\{64\}  //; s#^\./##' | LC_ALL=C sort -u)
+
+  [ -z "$bad" ] && return 0
+  log_error "Ficheros que no coinciden con el manifiesto:"
+  printf '%s\n' "$bad" | sed 's/^/  /'
+  return 1
+}
+
 # ── Restaurar ──────────────────────────────────────────────────────
 do_restore() {
   ensure_config
@@ -303,25 +343,29 @@ do_restore() {
   read -rs passphrase
   echo ""
 
-  local restore_dir="$BACKUP_DIR/restore-$$"
-  if do_decrypt "$latest" "$restore_dir" "$passphrase"; then
-    log_info "Verificando SHA256..."
-    if [ -f "$restore_dir/data/MANIFEST.sha256" ]; then
-      cd "$restore_dir/data"
-      if sha256sum -c MANIFEST.sha256 --quiet 2>/dev/null; then
-        log_ok "Integridad verificada"
-      else
-        log_warn "Algunos ficheros no coinciden con el manifest"
-      fi
-      cd - >/dev/null
+  # Directorio nuevo: restos de otra restauración contarían como sobrantes.
+  local restore_dir
+  restore_dir=$(mktemp -d "$BACKUP_DIR/restore-XXXXXX")
+  if ! do_decrypt "$latest" "$restore_dir" "$passphrase"; then
+    if [ -n "$(find "$restore_dir" -type f -print -quit)" ]; then
+      log_warn "Quedan datos parciales sin cifrar en $restore_dir/; bórralos si no vas a rescatarlos."
     fi
-
-    log_info "Ficheros restaurados en: $restore_dir/data/"
-    log_info "Revisa y copia manualmente a sus ubicaciones originales."
-    find "$restore_dir/data" -type f -not -name "MANIFEST.sha256" | while read -r f; do
-      echo "  $(echo "$f" | sed "s|$restore_dir/data/||")"
-    done
+    return 1
   fi
+
+  log_info "Verificando SHA256..."
+  if ! verify_manifest "$restore_dir/data"; then
+    log_error "La restauración ha fallado: integridad no comprobada."
+    log_info "Lo descifrado se conserva en $restore_dir/ para rescatarlo a mano; no lo des por bueno."
+    return 1
+  fi
+  log_ok "Integridad verificada"
+
+  log_info "Ficheros restaurados en: $restore_dir/data/"
+  log_info "Revisa y copia manualmente a sus ubicaciones originales."
+  find "$restore_dir/data" -type f -not -name "MANIFEST.sha256" | while read -r f; do
+    echo "  $(echo "$f" | sed "s|$restore_dir/data/||")"
+  done
 }
 
 # ── Auto backup on/off ─────────────────────────────────────────────
