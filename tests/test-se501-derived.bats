@@ -1060,6 +1060,7 @@ ensure scripts/dual-cli/config.py
 ensure scripts/eval-coverage-matrix.py
 ensure scripts/release-invariants.sh
 ensure scripts/se397-f4-corpus.sh
+ensure scripts/usage-report.py
 '
 AC11_SCOPE=(scripts .claude/hooks config .github/workflows)
 
