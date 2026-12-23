@@ -30,6 +30,12 @@ teardown() {
   [[ "$output" != *"skipped"* ]]
 }
 
+@test "autoregeneradores: la suite cruzada de Codex pasa entera" {
+  run env PYTHONDONTWRITEBYTECODE=1 python3 "$REPO_ROOT/tests/test_autoregeneradores_codex.py"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"FAIL "* ]]
+}
+
 @test "autoregeneradores: el registrador guarda lo que recibe" {
   run bash -c 'printf registro | python3 "$0" "$1"' "$SAFE_LOG" "$TMP"
   [ "$status" -eq 0 ]

@@ -239,5 +239,26 @@ class SeguridadRegeneradores(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(target.read_text(), 'intacto')
 
+    def _registrar(self, entrada):
+        logger = ['python3', str(self.repo / 'scripts/agents-md-safe-log.py'), str(self.repo)]
+        result = subprocess.run(logger, input=entrada, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return (self.repo / 'output/agent-runs/agents-md-regen.log').read_bytes()
+
+    def test_log_quita_controles_c0_y_c1(self):
+        c0 = bytes(b for b in range(32) if b not in (9, 10))
+        c1 = ''.join(map(chr, range(0x80, 0xA0))).encode()
+        self.assertEqual(self._registrar(b'a' + c0 + c1 + b'\t\nz'), b'a\t\nz')
+
+    def test_log_conserva_utf8(self):
+        # La primera línea parte una ñ entre dos bloques de lectura de 64 KiB.
+        texto = ('a' * 65535 + 'ñ\nRegeneración: añadidas 3 filas — Ñandú, pingüino, €, 🦉\tfin\n').encode()
+        self.assertEqual(self._registrar(texto), texto)
+
+    def test_log_con_bytes_que_no_son_utf8(self):
+        # Latin-1 (e9, f1) y secuencia cortada se conservan; los C1 sueltos de 8 bits (9b, 9d, 85) no.
+        entrada = b'caf\xe9 a\xf1o \xff\xfe \x9b31mrojo \x9d0;t \x85 \xc2\x1b\x9b fin \xc3'
+        self.assertEqual(self._registrar(entrada), b'caf\xe9 a\xf1o \xff\xfe 31mrojo 0;t  \xc2 fin \xc3')
+
 if __name__ == '__main__':
     unittest.main()
