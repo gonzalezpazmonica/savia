@@ -45,9 +45,12 @@ assert_pat_result() {
 @test "1 MB sin credencial pasa" { assert_pat_result 1048576 none one 0; }
 
 run_pat_sin_herramientas() {
+  # savia_safe_path sustituye PATH: solo SAVIA_TRUSTED_BIN_DIRS deja al hook sin jq ni python3.
   mkdir -p "$TMP/minimal-bin"
-  for tool in jq python3; do printf '#!/bin/sh\nexit 127\n' > "$TMP/minimal-bin/$tool"; chmod +x "$TMP/minimal-bin/$tool"; done
-  run bash -c 'cat "$1" | env PATH="$2:/usr/bin:/bin" CLAUDE_PROJECT_DIR="$3" bash "$4"' _ \
+  for tool in bash cat grep sed tr timeout realpath dirname basename head cut git env mktemp rm; do
+    ln -sf "$(command -v "$tool")" "$TMP/minimal-bin/$tool"
+  done
+  run bash -c 'cat "$1" | env SAVIA_TRUSTED_BIN_DIRS="$2" CLAUDE_PROJECT_DIR="$3" bash "$4"' _ \
     "$1" "$TMP/minimal-bin" "$ROOT" "$PAT_HOOK"
 }
 
