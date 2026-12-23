@@ -213,3 +213,84 @@ OK_A() { v revision reviewer-a $S1 superada; }
     [[ "$ok" != *"$t"* ]]
   done
 }
+
+# P2 (Codex): las identidades se comparan normalizadas; lo guardado no se reescribe.
+# recq <ejecutor> <verificaciones>
+recq() { printf '{"version":1,"job":"X","ejecutor":"%s","sha":"%s","verificaciones":%s}\n' "$1" $S1 "$2" > "$R"; }
+
+@test "P2: el ejecutor escrito de otra forma no cuenta como revisor distinto" {
+  # espacios, mayúsculas, ancho completo (NFKC) e invisibles
+  for quien in 'worker-1 ' ' worker-1' 'worker-1\t' 'worker-1\u00a0' 'Worker-1' 'WORKER-1' '\uff57orker-1' \
+    'worker-1\u200b' 'work\u00ader-1' '\ufeffworker-1' 'worker-1\u3164' 'worker-1\ufe0f' 'worker-1\u034f'; do
+    rec $S1 "[$(v revision "$quien" $S1 superada)]"
+    run python3 "$HV" receipt "$R"
+    [[ "${lines[0]}" == declarado:* ]] || { echo "cuenta: $quien"; false; }
+    [ "${lines[1]}" = "aviso=$BASE" ]
+  done
+}
+
+@test "P2: espacios repetidos y forma compuesta o descompuesta son la misma identidad" {
+  for par in 'equipo uno|equipo   uno' 'jos\u00e9|jose\u0301' 'jos\u00e9|jose\u200b\u0301'; do
+    recq "${par%|*}" "[$(v revision "${par#*|}" $S1 superada)]"
+    run python3 "$HV" receipt "$R"
+    [[ "${lines[0]}" == declarado:* ]] || { echo "cuenta: $par"; false; }
+  done
+}
+
+@test "P2: identidad ilegible tras normalizar no verifica" {
+  for quien in '---' '.' '\ufffd' 'rev\ufffd' '\u2800' '\u3164' '\ud800'; do
+    rec $S1 "[$(v revision "$quien" $S1 superada)]"
+    run python3 "$HV" receipt "$R"
+    [[ "${lines[0]}" == declarado:* ]] || { echo "cuenta: $quien"; false; }
+    recq "$quien" "[$(v revision reviewer-a $S1 superada)]"
+    run python3 "$HV" receipt "$R"
+    [ "$status" -eq 2 ]
+    [ "${lines[1]}" = "aviso=$SIN_QUIEN" ]
+  done
+}
+
+@test "P2: proponente, aprobadora y orquestadora también se comparan normalizadas" {
+  rec $S1 "[$(v postcondicion ci-bot $S1 superada 'Worker-1 ')]"
+  run aviso
+  [ "$output" = "$BASE. El trabajador propone esta comprobación: \`ref-1\`. No cuenta hasta que la apruebes" ]
+  for quien in 'Worker-1 ' 'savia-orquestadora\u200b'; do
+    rec $S1 '[{"clase":"postcondicion","ref":"ref-1","sha":"'$S1'","verificador":"ci-bot","propuesta_por":"worker-1","aprobada_por":"'"$quien"'","contenido_hash":"h","aprobada_hash":"h","resultado":"superada"}]'
+    run python3 "$HV" receipt "$R"
+    [[ "${lines[0]}" == declarado:* ]] || { echo "aprueba: $quien"; false; }
+  done
+  rec $S1 "[$(v revision 'Savia-Orquestadora ' $S1 superada)]"
+  run python3 "$HV" receipt "$R"
+  [[ "${lines[0]}" == declarado:* ]]
+}
+
+@test "P2: la falla propia escrita de otra forma sigue siendo propia" {
+  rec $S1 "[$(v revision 'Worker-1 ' $S1 fallida)]"
+  run aviso
+  [ "$output" = "$BASE. La comprobación propia del ejecutor falla" ]
+}
+
+@test "P2 control: dos identidades distintas verifican y se muestran como están guardadas" {
+  for quien in worker-2 worker-11 'worker 1'; do
+    rec $S1 "[$(v revision "$quien" $S1 superada)]"
+    run aviso
+    [ "$output" = "Trabajo X: verificado por $quien sobre \`aaaaaaa\`" ] || { echo "no cuenta: $quien"; false; }
+  done
+  # la misma revisora con otra caja como proponente no pide aprobación
+  rec $S1 "[$(v revision Reviewer-A $S1 superada 'reviewer-a ')]"
+  cp "$R" "$T/antes.json"
+  run aviso
+  [ "$output" = "Trabajo X: verificado por Reviewer-A sobre \`aaaaaaa\`" ]
+  cmp "$R" "$T/antes.json"
+}
+
+@test "P2: en el registro de revisiones, la autora con un espacio tampoco es revisora" {
+  mkdir "$T/job"
+  printf 'ESTADO: OK\nhttps://github.com/o/r/pull/7\n' > "$T/job/done"
+  printf '{"pr":7,"head":"%s"}\n' $S1 > "$T/ev.jsonl"
+  printf '{"pr":7,"sha":"%s","reviewer":"%s","author":"worker-1","verdict":"APPROVE"}\n' $S1 'Worker-1 ' > "$T/rev.jsonl"
+  run python3 "$HV" classify "$T/job/done" --repo r --evidence "$T/ev.jsonl" --reviews "$T/rev.jsonl"
+  [[ "${lines[0]}" == declarado:* ]]
+  sed -i 's/Worker-1 /reviewer-a/' "$T/rev.jsonl"
+  run python3 "$HV" classify "$T/job/done" --repo r --evidence "$T/ev.jsonl" --reviews "$T/rev.jsonl"
+  [[ "${lines[0]}" == verificado:* ]]
+}
