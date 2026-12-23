@@ -98,9 +98,9 @@ conectores de Space sobre la que se verifican no existe en el repositorio.
 | AC5-AC9 | Sin empezar | S3-S5, fuera del alcance aprobado |
 | AC10 | Por PR | `capability-entropy.py --check` PASS en esta rama; `validate-ci-local.sh --quick` se pasa en cada cambio |
 
-Pendiente de S2: `.claude/commands/mcp-recommend.md` no invoca todavía `--osv` (y solo declara
-`Read`, `Glob`, `Grep`); la edición de ese comando requiere un permiso de la operadora. Tampoco
-existe la invocación desde el alta de conectores de Space, que no está en este repositorio.
+Pendiente de S2: solo la invocación desde el alta de conectores de Space, que no está en este
+repositorio. `/mcp-recommend` ya invoca `--osv` antes de habilitar un MCP `npx`/`uvx`
+(`.claude/commands/mcp-recommend.md`; `tests/test-mcp-recommend-osv.bats`).
 
 ## Riesgos
 
