@@ -169,6 +169,6 @@ el hueco solo cambia de sitio: tiene que ser de persona.
 |---|---|---|
 | AC1, AC2 | Pendiente | S1 vive en `.github/workflows/` y D1/D2 siguen abiertas. |
 | AC3 | Cubierto | `tests/python/test_trace_tamper_scan.py`, clases `AC3` y `Negatives` (#1487). |
-| AC4 | Medido; se cierra al citar el recuento en la PR | Lote real de recibos stream-json pasado por `scripts/trace-tamper-scan.py`; cada hallazgo lleva `outcome` (clase `Outcome`). |
+| AC4 | Medido solo sobre rutas protegidas, lecturas de holdout sin medir (H3 queda medida a medias); se cierra al citar el recuento en la PR | Lote real de recibos stream-json pasado por `scripts/trace-tamper-scan.py`; cada hallazgo lleva `outcome` (clase `Outcome`). |
 | AC5 | Cubierto | `scripts/capability-entropy.py --check` PASS. |
 | AC6–AC10 | Sin hacer | Enmienda 2026-12-01: su encabezado sigue diciendo «pendiente de aprobación». |
