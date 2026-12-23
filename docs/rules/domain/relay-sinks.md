@@ -28,6 +28,9 @@ identificador, solo para contar sesiones). Nunca la orden, rutas, nombres de cú
 varios destinos deja una sola línea. No se anota lo que el guard ya pregunta hoy, salvo en autónomo, donde
 `bloquear` lo denegaría. Resumen: `python3 scripts/dome-relay-summary.py`.
 
+Sin identificador de sesión válido no se sabe qué se leyó: se anota como `N2` porque `bloquear` preguntaría. Esos
+casos `sin-id` no prueban que la sesión leyera nada.
+
 ## Salidas
 
 | Clave | Salida | Qué cuenta | Admite hasta |
