@@ -43,7 +43,8 @@ Candidato a archival si:
 - Reemplazado por otro skill mas completo
 
 Proceso:
-1. `/hub-audit` detecta skill candidato
+1. `python3 scripts/usage-report.py` lista las candidatas por 90 días sin uso
+   (SE-409 S2). Sin 90 días de registro no hay candidatas. No borra nada.
 2. Savia sugiere archival al PM
 3. Si PM confirma: mover a `.opencode/skills/_archived/{nombre}/`
 4. Si PM rechaza: mantener con nota "reviewed, kept"

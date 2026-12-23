@@ -1,0 +1,179 @@
+#!/usr/bin/env bats
+# Ref: docs/specs/SE-409-experience-to-skill-loop.spec.md — S2, AC4
+# scripts/usage-report.py: candidatas a DEPRECATED por 90 días sin uso.
+
+SCRIPT="scripts/usage-report.py"
+AS_OF="2026-06-30"
+OLD="2026-01-01T10:00:00Z"
+
+setup() {
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid
+  export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+  R="$(mktemp -d "${BATS_TEST_TMPDIR}/repo.XXXXXX")"
+  mkdir -p "$R/scripts" "$R/.scm" "$R/data"
+  cp "$SCRIPT" "$R/scripts/usage-report.py"
+  git -C "$R" init -q
+  registry alpha beta gamma
+  add_skill "$OLD" alpha beta gamma
+}
+
+registry() {
+  python3 - "$R/.scm/registry.json" "$@" <<'PY'
+import json, sys
+caps = [{"kind": "skill", "id": f"skill:.claude/skills/{n}/SKILL",
+         "source": f".claude/skills/{n}/SKILL.md", "status": "active"} for n in sys.argv[2:]]
+json.dump({"capabilities": caps}, open(sys.argv[1], "w"))
+PY
+}
+
+add_skill() {
+  local date="$1" n; shift
+  for n in "$@"; do
+    mkdir -p "$R/.claude/skills/$n"
+    echo "# $n" > "$R/.claude/skills/$n/SKILL.md"
+  done
+  git -C "$R" add -A .claude
+  GIT_AUTHOR_DATE="$date" GIT_COMMITTER_DATE="$date" git -C "$R" commit -qm "add $*"
+}
+
+use() { echo "{\"ts\":\"$2\",\"skill\":\"$1\",\"command\":\"c\",\"session_id\":\"s\"}" >> "$R/data/skill-invocations.jsonl"; }
+
+report() { python3 "$R/scripts/usage-report.py" --as-of "$AS_OF" "$@"; }
+
+# Líneas de la sección de candidatas
+candidates() { awk '/^## /{f=/Candidatas a DEPRECATED/} f && /^- /' "$R/output/usage-report.md"; }
+
+@test "script has valid python syntax and strict exit via sys.exit" {
+  run python3 -c "import ast; ast.parse(open('$SCRIPT').read())"
+  [ "$status" -eq 0 ]
+  grep -q 'sys.exit(main())' "$SCRIPT"
+}
+
+@test "AC4: a skill used inside the window is not a candidate, matched by skill name" {
+  use alpha "$OLD"
+  use beta "2026-06-01T10:00:00Z"
+  run report
+  [ "$status" -eq 0 ]
+  [ "$(candidates)" = $'- alpha\n- gamma' ]
+}
+
+@test "AC4: negative — a log younger than the window yields no candidates" {
+  use beta "2026-06-01T10:00:00Z"
+  run report
+  [ "$status" -eq 0 ]
+  grep -q 'No determinable' "$R/output/usage-report.md"
+  [ -z "$(candidates)" ]
+  [[ "$output" == *"no determinable"* ]]
+}
+
+@test "AC4: negative — missing log yields no candidates" {
+  run report
+  [ "$status" -eq 0 ]
+  grep -q 'No determinable' "$R/output/usage-report.md"
+  [ -z "$(candidates)" ]
+}
+
+@test "AC4: negative — empty log file yields no candidates" {
+  : > "$R/data/skill-invocations.jsonl"
+  run report
+  [ "$status" -eq 0 ]
+  [ -z "$(candidates)" ]
+}
+
+@test "edge: boundary — a use exactly 90 days before as-of still counts" {
+  use alpha "$OLD"
+  use beta "2026-04-01T00:00:00Z"
+  run report
+  [ "$status" -eq 0 ]
+  [[ "$(candidates)" != *beta* ]]
+}
+
+@test "edge: a skill added inside the window is not a candidate" {
+  registry alpha beta gamma fresh
+  add_skill "2026-06-10T10:00:00Z" fresh
+  use alpha "$OLD"
+  run report
+  [ "$status" -eq 0 ]
+  [[ "$(candidates)" != *fresh* ]]
+  grep -q 'fresh' "$R/output/usage-report.md"
+}
+
+@test "edge: a skill with unknown age (never committed) is not a candidate" {
+  registry alpha beta gamma ghost
+  use alpha "$OLD"
+  run report
+  [ "$status" -eq 0 ]
+  [[ "$(candidates)" != *ghost* ]]
+}
+
+@test "edge: a record with invalid ts protects its skill and is counted" {
+  use alpha "$OLD"
+  use beta "not-a-date"
+  echo 'esto no es json' >> "$R/data/skill-invocations.jsonl"
+  run report
+  [ "$status" -eq 0 ]
+  [[ "$(candidates)" != *beta* ]]
+  grep -q 'Líneas ilegibles o sin fecha: 2' "$R/output/usage-report.md"
+}
+
+@test "AC4: reproducible — same inputs give byte-identical report, records after as-of ignored" {
+  use alpha "$OLD"
+  report >/dev/null
+  cp "$R/output/usage-report.md" "$R/first.md"
+  use gamma "2026-12-01T10:00:00Z"
+  report >/dev/null
+  cmp "$R/first.md" "$R/output/usage-report.md"
+}
+
+@test "AC4: deletes and modifies nothing outside output/" {
+  use alpha "$OLD"
+  before="$(cd "$R" && find . -type f -not -path './output/*' -not -path './.git/*' -exec sha256sum {} + | sort)"
+  report >/dev/null
+  after="$(cd "$R" && find . -type f -not -path './output/*' -not -path './.git/*' -exec sha256sum {} + | sort)"
+  [ "$before" = "$after" ]
+}
+
+@test "negative: invalid --days and --as-of are rejected" {
+  run report --days 0
+  [ "$status" -eq 2 ]
+  run python3 "$R/scripts/usage-report.py" --as-of ayer
+  [ "$status" -eq 2 ]
+}
+
+unit() {
+  python3 - "$SCRIPT" <<PY
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("usage_report", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+$1
+PY
+}
+
+teardown() { rm -rf "${R:?}"; }
+
+@test "unit: read_jsonl counts invalid lines, day_of rejects bad dates" {
+  printf '%s\n' '{"skill":"a"}' '[1]' 'roto' > "$R/log.jsonl"
+  run unit "assert m.read_jsonl('$R/log.jsonl') == ([{'skill': 'a'}], 2)
+assert m.day_of('2026-01-01T23:30:00-02:00').isoformat() == '2026-01-02'
+assert m.day_of('ayer') is None and m.day_of(None) is None"
+  [ "$status" -eq 0 ]
+}
+
+@test "unit: registry_skills skips deprecated; added_days fails closed without history" {
+  python3 - "$R/.scm/registry.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["capabilities"][0]["status"] = "deprecated"
+json.dump(d, open(sys.argv[1], "w"))
+PY
+  run unit "assert sorted(m.registry_skills('$R')) == ['beta', 'gamma']
+assert m.added_days('$R', ['nope']) == {}
+assert m.positive('3') == 3 and callable(m.main)"
+  [ "$status" -eq 0 ]
+}
+
+@test "consumer: the skill lifecycle rule runs the report" {
+  grep -q 'scripts/usage-report.py' docs/rules/domain/skill-lifecycle.md
+}

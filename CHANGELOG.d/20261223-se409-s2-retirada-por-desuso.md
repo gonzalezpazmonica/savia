@@ -1,0 +1,7 @@
+### Fixed
+
+- `scripts/usage-report.py` comparaba rutas del registry con nombres de skill y daba todas por no usadas.
+
+### Added
+
+- SE-409 S2: candidatas a DEPRECATED por 90 días sin uso. Solo propone; sin 90 días de registro no hay candidatas, y las skills nuevas o de antigüedad desconocida quedan fuera.
