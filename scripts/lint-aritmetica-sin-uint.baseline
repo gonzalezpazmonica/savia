@@ -207,7 +207,6 @@ scripts/guardrail-audit.sh	AGENTS	echo "| **total guardrails** | **$((HOOKS + AG
 scripts/guardrail-audit.sh	HOOKS	echo "| **total guardrails** | **$((HOOKS + AGENTS + RULES + SKILLS))** |"
 scripts/guardrail-audit.sh	RULES	echo "| **total guardrails** | **$((HOOKS + AGENTS + RULES + SKILLS))** |"
 scripts/guardrail-audit.sh	SKILLS	echo "| **total guardrails** | **$((HOOKS + AGENTS + RULES + SKILLS))** |"
-scripts/hashline-edit.sh	MATCH_LINENO	CENTER_LINENO=$(( MATCH_LINENO + CENTER_OFFSET ))
 scripts/hashline-guard.sh	anchor_line_count	file_section=$(sed -n "${match_lineno},$((match_lineno + anchor_line_count - 1))p" "$file")
 scripts/hashline-guard.sh	match_lineno	file_section=$(sed -n "${match_lineno},$((match_lineno + anchor_line_count - 1))p" "$file")
 scripts/hashline-guard.sh	lineno	local end=$(( lineno + 1 ))
