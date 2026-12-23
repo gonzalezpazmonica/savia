@@ -290,6 +290,11 @@ import base64, json, os, re, sys, unicodedata
 ti = (json.load(open(sys.argv[1], encoding="utf-8")).get("tool_input") or {})
 content = ti.get("content", ti.get("new_string", "")) or ""
 old_s = ti.get("old_string")
+# Saltos normalizados en los textos del Edit, como el fichero leído en modo texto y el gate TS.
+lf = lambda s: s.replace("\r\n", "\n").replace("\r", "\n")
+content = lf(content)
+if isinstance(old_s, str):
+    old_s = lf(old_s)
 fp = sys.argv[2]
 existing = ""
 if os.path.isfile(fp):
