@@ -77,31 +77,44 @@ class MiniHTTPServer:
                 data = conn[1] = data + chunk
             except OSError:
                 pass  # Nothing to read yet; the deadline bounds real errors
-            done = self._complete(data)
+            size = self._request_size(data)
+            done = size is not None
             expired = time.ticks_diff(time.ticks_ms(), since) >= self.DEADLINE_MS
             if done or eof or expired or len(data) > self.MAX_REQUEST:
                 self.pending.remove(conn)
                 if done and len(data) <= self.MAX_REQUEST:
-                    self._reply(cl, data)
+                    self._reply(cl, data[:size])
                 cl.close()
                 gc.collect()
 
     def _complete(self, data):
         """Headers ended and Content-Length bytes of body received."""
+        return self._request_size(data) is not None
+
+    def _request_size(self, data):
+        """Bytes that make up the request, or None while it must not run."""
         end = data.find(b"\r\n\r\n")
         if end < 0:
-            return False
+            return None
         length = None
         for ln in data[:end].lower().split(b"\r\n")[1:]:
             if ln.startswith(b"content-length:"):
                 if length is not None:
-                    return False  # repeated: ambiguous framing, never dispatched
+                    return None  # repeated: ambiguous framing, never dispatched
                 try:
                     length = int(ln[15:])
                 except ValueError:
-                    return False
+                    return None
+        if length is None:
+            # same decoding as _handle, so both read the same request line
+            line = data[:end].decode('utf-8', 'ignore').split('\r\n')[0]
+            if line.split(' ')[:2] == ["POST", "/cmd"]:
+                return None  # a command needs a declared length
+            return len(data)
         # negative never completes
-        return 0 <= (length or 0) <= len(data) - end - 4
+        if not 0 <= length <= len(data) - end - 4:
+            return None
+        return end + 4 + length
 
     def _reply(self, cl, data):
         try:

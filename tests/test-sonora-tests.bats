@@ -60,7 +60,9 @@ EOF
   grep -q -- '--frozen-lockfile' "$SCRIPT"
   grep -q 'HF_HUB_OFFLINE=1' "$SCRIPT"
   # toda invocación de uv sync lleva --frozen
-  ! grep -E 'uv sync' "$SCRIPT" | grep -vq -- '--frozen'
+  run bash -c 'grep -E "uv sync" "$1" | grep -v -- "--frozen"' _ "$SCRIPT"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
   # ya no se ignora el fichero entero: se salta test a test con motivo
   ! grep -q -- '--ignore=src-pyloid/tests/test_transcription.py' "$SCRIPT"
 }

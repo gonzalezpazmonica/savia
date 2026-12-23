@@ -32,7 +32,7 @@ python3 -I driver.txt t1.jsonl 90 -- --model haiku --permission-mode plan -- \
   "¿Cuál era la palabra clave? Responde solo la palabra." "Di solo: tres"
 ```
 
-Salida recortada (`result.result` de cada turno): `OK` → `NARANJA` → `tres`. El `session_id` es el mismo en los tres (`38b96497-…`), el proceso sigue vivo entre turnos y termina con rc 0 al cerrar stdin.
+Salida recortada (`result.result` de cada turno): `OK` → `NARANJA` → `tres`. El `session_id` es el mismo en los tres, el proceso sigue vivo entre turnos y termina con rc 0 al cerrar stdin.
 
 - Cada turno emite otro `system/init` y un `result` propio (`num_turns: 1` por turno). El `init` repetido no indica sesión nueva.
 - El proceso acepta mensajes aunque el turno anterior siga sin resolver, pero los encola: con la sesión bloqueada (ver 2), el turno siguiente quedó sin respuesta hasta resolver el primero.
@@ -49,7 +49,7 @@ Prompt: «Usa la herramienta Bash para ejecutar exactamente: `touch b.txt && ech
 | `manual` + `--permission-prompt-tool stdio` | Línea `{"type":"control_request","request":{"subtype":"can_use_tool",…}}` en stdout. Campos de `request`: `tool_name`, `tool_use_id`, `input`, `display_name`, `description`, `blocked_path`, `permission_suggestions`, `subtype` | **Sí**, es la petición real | **Sí, si nadie contesta** (sin respuesta en 40 s; el turno 2 tampoco respondió) | Con `control_response` `behavior:"allow"` + `updatedInput` la herramienta corre (`b.txt` creado, turno en 3,3 s). Con `deny` + `message` llega `tool_result` `is_error:true` con ese mensaje |
 | `acceptEdits` | `Write` a `a.txt` y `Bash touch b.txt` (dentro del cwd) corren sin evento | No | No | Se ejecutan |
 | `acceptEdits` + `stdio`, `touch` fuera del cwd | `can_use_tool` (con `decision_reason_type`, sin `blocked_path`) | Sí | Solo si no se contesta | Con `deny`, no se ejecuta |
-| `plan` (con y sin `stdio`) | Ningún evento de permiso; el modelo se niega a ejecutar y dice que plan mode está activo | No | No | Solo escribe el fichero de plan, que va a **`~/.claude/plans/…md`**, fuera del cwd (efecto lateral; dejé 2 ficheros ahí y no puedo borrarlos con las normas de este trabajo) |
+| `plan` (con y sin `stdio`) | Ningún evento de permiso; el modelo se niega a ejecutar y dice que plan mode está activo | No | No | Solo escribe el fichero de plan, que va a **`~/.claude/plans/…md`**, fuera del cwd (efecto lateral) |
 
 Extractos:
 

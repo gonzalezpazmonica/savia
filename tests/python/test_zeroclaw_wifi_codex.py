@@ -12,8 +12,6 @@ from unittest import mock
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 FIRMWARE_LIB = ROOT / "zeroclaw" / "firmware"
 sys.path.insert(0, str(FIRMWARE_LIB))
-sys.modules.pop("lib.wifi_server", None)
-from lib.wifi_server import MiniHTTPServer
 
 HOST_MODULE = ROOT / "zeroclaw" / "host" / "esp32_wifi.py"
 spec = importlib.util.spec_from_file_location("zeroclaw_esp32_wifi_codex", HOST_MODULE)
@@ -68,9 +66,14 @@ class Listener:
 
 
 class WifiCodexTests(unittest.TestCase):
+    def setUp(self):
+        # Otras suites sacan el módulo de sys.modules: se importa en cada test
+        # para que la clase usada y el reloj parcheado sean del mismo módulo.
+        self.module = importlib.import_module("lib.wifi_server")
+
     def make_server(self, peers=()):
         handler = Handler()
-        server = MiniHTTPServer(handler, token=TOKEN)
+        server = self.module.MiniHTTPServer(handler, token=TOKEN)
         server.sock = Listener(peers)
         return server, handler
 
@@ -79,7 +82,7 @@ class WifiCodexTests(unittest.TestCase):
             ticks_ms=mock.Mock(side_effect=ticks),
             ticks_diff=lambda now, since: now - since,
         )
-        with mock.patch("lib.wifi_server.time", clock):
+        with mock.patch.object(self.module, "time", clock):
             for _ in ticks:
                 server.poll()
                 if peer.closed:
@@ -102,11 +105,12 @@ class WifiCodexTests(unittest.TestCase):
                 self.assertEqual(handler.calls, [])
 
     def test_pending_limit_drops_oldest_and_later_valid_request_runs(self):
-        hanging = [Peer([]) for _ in range(MiniHTTPServer.MAX_PENDING)]
+        limit = self.module.MiniHTTPServer.MAX_PENDING
+        hanging = [Peer([]) for _ in range(limit)]
         good = Peer([b"POST /cmd HTTP/1.0\r\nX-Zeroclaw-Token: " + TOKEN.encode() + b"\r\nContent-Length: 4\r\n\r\ninfo"])
         server, handler = self.make_server(hanging + [good])
-        with mock.patch("lib.wifi_server.time", types.SimpleNamespace(ticks_ms=lambda: 0, ticks_diff=lambda now, since: now - since)):
-            for _ in range(MiniHTTPServer.MAX_PENDING + 1):
+        with mock.patch.object(self.module, "time", types.SimpleNamespace(ticks_ms=lambda: 0, ticks_diff=lambda now, since: now - since)):
+            for _ in range(limit + 1):
                 server.poll()
         self.assertTrue(hanging[0].closed)
         self.assertEqual(handler.calls, ["info"])
@@ -135,8 +139,8 @@ class WifiCodexTests(unittest.TestCase):
 
     def test_wrong_token_never_dispatches_command(self):
         handler = Handler()
-        server = MiniHTTPServer(handler, token=TOKEN)
-        request = "POST /cmd HTTP/1.0\r\nX-Zeroclaw-Token: wrong-invented-token\r\n\r\nrun"
+        server = self.module.MiniHTTPServer(handler, token=TOKEN)
+        request ="POST /cmd HTTP/1.0\r\nX-Zeroclaw-Token: wrong-invented-token\r\n\r\nrun"
         server._handle(request)
         self.assertEqual(handler.calls, [])
 
