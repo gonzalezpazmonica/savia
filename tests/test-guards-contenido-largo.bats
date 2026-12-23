@@ -153,3 +153,19 @@ mvd_con_detector() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"8 s"* ]]
 }
+
+@test "sin timeout de GNU los controles siguen inspeccionando y con plazo propio" {
+  local only="$BATS_TEST_TMPDIR/sin-timeout" b
+  mkdir -p "$only"
+  for b in /usr/bin/* /bin/*; do
+    [[ ! -f "$b" || "${b##*/}" == timeout || -e "$only/${b##*/}" ]] || ln -s "$b" "$only/${b##*/}"
+  done
+  write_json "$WS/memoria/m.md" <<<"$(directive)" > "$BATS_TEST_TMPDIR/in.json"
+  run env PATH="$only" bash "$REPO/.claude/hooks/mind-virus-write-gate.sh" < "$BATS_TEST_TMPDIR/in.json"
+  [ "$status" -eq 2 ] || { echo "$status $output"; false; }
+  printf '#!/usr/bin/env bash\nsleep 30\n' > "$WS/scripts/sovereignty-decide.sh"
+  text 200 fin nada | write_json "$WS/docs/a.md" > "$BATS_TEST_TMPDIR/in.json"
+  run env PATH="$BIN:$only" SAVIA_TRUSTED_BIN_DIRS="$BIN:$only" bash "$REPO/.claude/hooks/data-sovereignty-gate.sh" < "$BATS_TEST_TMPDIR/in.json"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no se pudo inspeccionar el contenido entero"* ]]
+}
