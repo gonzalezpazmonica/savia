@@ -115,7 +115,7 @@ Casos negativos:
 
 ## Evidencia por criterio
 
-Pruebas en `tests/bats/se560-reviewer-golden-validate.bats` (S1) y `tests/bats/se560-reviewer-golden-harness.bats` (S2); conjunto en `tests/golden/reviewer-golden/`; validador en `scripts/reviewer-golden-validate.py`; harness en `scripts/reviewer-golden.sh` y `reviewer-golden.py`.
+Pruebas en `tests/bats/se560-reviewer-golden-validate.bats` (S1) y `tests/bats/se560-reviewer-golden-harness.bats` (S2); conjunto en `tests/golden/reviewer-golden/`; validador en `scripts/reviewer-golden-validate.py`; harness en `scripts/reviewer-golden.sh` y `reviewer-golden.py`. Las pruebas del harness miden con `bwrap` sustituido dentro del test; el límite real lo cubre el fichero de aislamiento.
 
 | Criterio | Estado | Evidencia |
 |---|---|---|
@@ -132,7 +132,9 @@ Pruebas en `tests/bats/se560-reviewer-golden-validate.bats` (S1) y `tests/bats/s
 
 Decisiones de S2: un caso se marca por mayoría de sus `runs` y el empate va contra la revisora; una sola llamada sin medir deja el caso `inconcluso`; con algún inconcluso no hay puntuación, y la clase afectada no da recall; tres fallos seguidos cortan las llamadas. La puntuación es `100 × (1 − coste / coste máximo)`. El intervalo es de Wilson al 95 % sobre casos.
 
-Límites del harness: la revisora corre en un directorio vacío, `claude` sin herramientas y `codex` en solo lectura, pero ese modo de `codex` permite leer el resto del disco, incluido el conjunto con sus etiquetas. El harness no puede impedirlo. El prompt por defecto es genérico: para medir una revisora concreta hay que pasar el suyo con `--prompt`. El consumo se da en llamadas y segundos, no en tokens.
+Límite de lectura (D3): cada revisora, `codex` y `claude`, corre dentro de `bwrap` con una lista blanca: sistema (`/usr` y ficheros de `/etc` para red y certificados), su ejecutable, su fichero de credenciales y un directorio de trabajo vacío; la entrada del caso llega por la entrada estándar. Ni el repo, ni el conjunto, ni el resto del directorio personal existen dentro. Antes de medir, una sonda intenta ver el conjunto y el repo desde dentro: si no hay `bwrap`, no puede aislar o la sonda los ve, no se ejecuta la revisora, no hay informe y la salida es 3. Pruebas `D3:*` y `fallo cerrado:*` en `tests/bats/se560-reviewer-golden-aislamiento.bats`. Comprobado sin red que los dos ejecutables reales arrancan dentro; no se ha hecho ninguna llamada real.
+
+Límites del harness: la red sigue abierta (la revisora necesita su API), así que este límite es de ficheros, no de red; `codex` va además sin búsqueda web, conectores ni plugins, y `claude` sin herramientas. Sin `bwrap` (por ejemplo en CI sin instalarlo) el harness no mide. El prompt por defecto es genérico: para medir una revisora concreta hay que pasar el suyo con `--prompt`. El consumo se da en llamadas y segundos, no en tokens.
 
 Límites del conjunto inicial: ninguna clase alcanza `min_control_per_class` (2), así que ninguna permite declarar mejora todavía. No hay casos P0 ni `missed`. La proporción de negativos que exige la prueba (al menos un tercio) es provisional. Los pesos siguen sin confirmar (`confirmed_by_operator: false`).
 

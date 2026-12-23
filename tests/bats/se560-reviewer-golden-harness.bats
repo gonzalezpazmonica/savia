@@ -1,6 +1,8 @@
 #!/usr/bin/env bats
 # SE-560 S2 — harness reviewer-golden.sh (AC-3, AC-4, AC-5, AC-10, AC-11, AC-12).
 # Las revisoras son dobles en PATH (`codex`, `claude`): no se llama a ningún modelo.
+# Aquí se prueba la medición, sin bwrap (sustituido dentro del test) para que corra también en CI.
+# El límite de lectura se prueba con el real en se560-reviewer-golden-aislamiento.bats.
 
 SH="scripts/reviewer-golden.sh"
 
@@ -58,10 +60,20 @@ PY
   chmod +x "$BIN/fake.py"
   cp "$BIN/fake.py" "$BIN/codex"; cp "$BIN/fake.py" "$BIN/claude"
   export PATH="$BIN:$PATH"
+  cat > "$T/nobox.py" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("rg", "scripts/reviewer-golden.py")
+rg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rg)
+rg.sandbox = lambda reviewer, argv, cwd: (argv, None)
+rg.no_isolation = lambda reviewer, hidden: None
+sys.argv[0] = "reviewer-golden.py"
+sys.exit(rg.main())
+PY
 }
 teardown() { rm -rf "$T"; }
 
-gs() { run bash "$SH" --dir "$D" --out "$OUT" "$@"; }
+gs() { run python3 -I -B "$T/nobox.py" --dir "$D" --out "$OUT" "$@"; }
 # evalúa una expresión python sobre el informe JSON (r)
 q() { python3 -I -c 'import json,glob,sys; r=json.load(open(glob.glob(sys.argv[1]+"/*.json")[0])); print(eval(sys.argv[2]))' "$OUT" "$1"; }
 
@@ -157,6 +169,8 @@ q() { python3 -I -c 'import json,glob,sys; r=json.load(open(glob.glob(sys.argv[1
   : > "$BIN/argv.txt"
   gs --reviewer codex --runs 1 --split control
   grep -q -- '-s read-only' "$BIN/argv.txt"
+  grep -q -- 'web_search="disabled"' "$BIN/argv.txt"
+  grep -q -- '--disable apps --disable plugins --disable remote_plugin' "$BIN/argv.txt"
   grep -q -- '--ephemeral' "$BIN/argv.txt"
   ! grep -q "CWD=$PWD" "$BIN/argv.txt"
 }
