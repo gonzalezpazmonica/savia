@@ -3,6 +3,8 @@
 # Blocks Edit/Write to allowlisted paths from agent/* branches.
 # See: docs/specs/SPEC-188-P3-sealed-contract-tests.spec.md
 set -uo pipefail
+# GIT_* heredadas mandan sobre -C: rama y último commit serían los de otro repo.
+for _v in $(compgen -e GIT_); do unset "$_v"; done
 
 REPO_ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 ALLOWLIST="${SAVIA_CONTRACT_ALLOWLIST:-${REPO_ROOT}/.claude/contracts/allowlist.txt}"

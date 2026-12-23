@@ -4,6 +4,11 @@
 # Default: PR is created as DRAFT (safer). Use --no-draft for ready-for-review.
 # (--draft kept for backward compat; it's a no-op since draft is now default.)
 set -euo pipefail
+# GIT_DIR y compañía mandan sobre el directorio actual: rama, cabeza y diff saldrían de otro
+# repo. Solo se conservan la identidad de commit y el askpass, que no redirigen nada.
+for _v in $(compgen -e GIT_); do
+  case "$_v" in GIT_AUTHOR_*|GIT_COMMITTER_*|GIT_ASKPASS) ;; *) unset "$_v" ;; esac
+done
 cd "$(dirname "$(dirname "${BASH_SOURCE[0]}")")"
 # Raíz del repo (los pasos F5 la usan; sin definir, `set -u` abortaba el --merge).
 ROOT="$PWD"

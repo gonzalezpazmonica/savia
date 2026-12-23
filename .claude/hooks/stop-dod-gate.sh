@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
+# GIT_* heredadas mandan sobre el cwd: el diff que respalda la promesa sería de otro repo.
+for _v in $(compgen -e GIT_); do unset "$_v"; done
 # stop-dod-gate.sh — SE-336 S2: DoD gate determinista sobre la respuesta final.
 #
 # Lee el último mensaje de texto del assistant (mismo parser que
