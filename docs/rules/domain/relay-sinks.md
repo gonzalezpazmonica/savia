@@ -1,5 +1,9 @@
 # Salidas de menor nivel (SE-462 S2)
 
+> **Hoy esta regla solo actúa en OpenCode.** En Claude Code `dome-guard.sh` todavía no la trae (parche
+> `se462-observar.patch` sin aplicar): con `SAVIA_DOME_RELAY=bloquear` no pregunta ni deniega, y no anota nada.
+> Lo que sigue describe el comportamiento con el parche aplicado.
+
 Leer una cúpula N2 o superior no autoriza a retransmitir lo leído. El guard de cúpulas (`dome-guard.sh` y su gemelo
 en savia-gates) vigila cuándo una sesión con una lectura de nivel mayor que el que admite el destino intenta sacar
 algo por él. Sin lectura previa no pasa nada.
