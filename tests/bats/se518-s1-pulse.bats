@@ -98,6 +98,23 @@ setup() {
   local definidas
   definidas="$(grep -c '^    def test_' "$REPO_ROOT/projects/pulse/tests/test_nocturna_aud3.py")"
   [[ "$output" == *"Ran $definidas tests"* ]]
+  # Y una PR que solo cambie el ledger (store.py) tiene que elegir esta suite en el selector de CI.
+  local fix="$BATS_TEST_TMPDIR/sel" cambiado="projects/pulse/pulse/store.py" base
+  (cd "$REPO_ROOT" && bash scripts/ci-bats-deps.sh --generate >/dev/null)
+  mkdir -p "$fix/tests/bats" "$fix/$(dirname "$cambiado")"
+  cp "$REPO_ROOT/tests/bats/.deps.json" "$fix/tests/bats/.deps.json"
+  git -C "$fix" init -q
+  git -C "$fix" -c user.email=t@t -c user.name=t add -A
+  git -C "$fix" -c user.email=t@t -c user.name=t commit -q -m base
+  base="$(git -C "$fix" rev-parse HEAD)"
+  echo "# cambio" > "$fix/$cambiado"
+  git -C "$fix" add -A
+  git -C "$fix" -c user.email=t@t -c user.name=t commit -q -m cambio
+  run env SAVIA_BATS_FULL_THRESHOLD_PCT=50 bash -c 'cd "$1" && bash "$2" --base "$3"' _ \
+    "$fix" "$REPO_ROOT/scripts/ci-select-bats.sh" "$base"
+  [ "$status" -eq 0 ]
+  [[ " $output " == *" se518-s1-pulse.bats "* ]]
+  [[ " $output " == *" se532-s3-catalogo-deriva.bats "* ]]
 }
 
 @test "SE-518 A1 S1n negativo: sin configuración nocturna sale con 1 y no consulta" {
