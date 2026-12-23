@@ -95,14 +95,24 @@ if [[ "$disabled" == "True" ]] && ! $ONCE; then
 fi
 
 # Phase 1: Run detector (bash, no LLM)
-DETECT_OUTPUT=$(bash "$DETECTOR_SCRIPT" 2>/dev/null || echo '{"error":"detector failed"}')
+# Sin fallback en la sustitución: DETECT_EXIT es el código real del detector.
+DETECT_OUTPUT=$(bash "$DETECTOR_SCRIPT" 2>/dev/null)
 DETECT_EXIT=$?
 
-TRIGGERED=$(echo "$DETECT_OUTPUT" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('triggered',False))" 2>/dev/null || echo "False")
+# Solo un objeto JSON sin `error` es una pasada válida; salida vacía, texto o
+# JSON de otra forma es un fallo, aunque el detector salga con 0.
+TRIGGERED=$(printf '%s' "$DETECT_OUTPUT" | python3 -c '
+import sys, json
+d = json.load(sys.stdin)
+if not isinstance(d, dict) or d.get("error"):
+    sys.exit(1)
+print(d.get("triggered", False))
+' 2>/dev/null)
+PARSE_EXIT=$?
 
 # Update state
 now_iso=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-if [[ $DETECT_EXIT -ne 0 ]] || echo "$DETECT_OUTPUT" | python3 -c "import sys,json; d=json.load(sys.stdin); exit(0 if d.get('error') else 1)" 2>/dev/null; then
+if [[ $DETECT_EXIT -ne 0 || $PARSE_EXIT -ne 0 ]]; then
   # Detector failed
   failures=$(echo "$state" | python3 -c "import sys,json; print(json.load(sys.stdin).get('consecutive_failures',0)+1)" 2>/dev/null || echo 1)
   [[ "$failures" =~ ^[0-9]+$ ]] || failures=1
@@ -123,7 +133,9 @@ print(json.dumps({
   write_state "$new_state"
   jq -nc --arg d "$DETECTOR_ID" --argjson f "$failures" --argjson x "$new_disabled" \
     '{detector:$d,status:"error",failures:$f,disabled:$x}'
-  exit $DETECT_EXIT
+  # Un fallo nunca sale con 0, tampoco si el detector lo hizo.
+  [[ $DETECT_EXIT -ne 0 ]] || DETECT_EXIT=1
+  exit "$DETECT_EXIT"
 fi
 
 # Reset failures on success
