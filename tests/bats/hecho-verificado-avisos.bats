@@ -183,3 +183,20 @@ OK_A() { v revision reviewer-a $S1 superada; }
   run python3 "$HV" receipt "$R"
   [ "$status" -eq 1 ]
 }
+
+# N4: no se pierde ninguna propuesta ni sale un nombre de comprobación vacío.
+@test "N4: con dos pruebas propuestas se nombran las dos, cada una con su estado" {
+  a="$(v postcondicion ci-bot $S1 fallida worker-1)"; b="$(v postcondicion ci-bot $S1 superada worker-1)"
+  rec $S1 "[${a/ref-1/prop-a},${b/ref-1/prop-b}]"
+  run aviso
+  [[ "$output" == *"comprobación: \`prop-a\`. No cuenta hasta que la apruebes. Esa comprobación está en rojo. El trabajador propone esta comprobación: \`prop-b\`. No cuenta hasta que la apruebes" ]]
+}
+
+@test "N4: un ref en blanco se sustituye por la clase en refutado, ajena y propuesta" {
+  f="$(v revision reviewer-a $S1 fallida)"; rec $S1 "[${f/ref-1/   }]"
+  run aviso
+  [ "$output" = "Trabajo X: refutado. El trabajador dijo OK; falla \`revision\`" ]
+  p="$(v postcondicion ci-bot $S1 fallida worker-1)"; rec $S1 "[${p/ref-1/   }]"
+  run aviso
+  [ "$output" = "$BASE. Falla \`postcondicion\` (postcondicion de ci-bot), que no es independiente: no se verifica. El trabajador propone esta comprobación: \`postcondicion\`. No cuenta hasta que la apruebes. Esa comprobación está en rojo" ]
+}
