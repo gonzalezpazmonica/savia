@@ -51,6 +51,8 @@ Sin herramienta de notificación del sistema (`notify-send` u `osascript`), el a
 
 Cerrojos: `.lock` (escritor) solo dura lo que se tarda en leer y escribir; `deliver` notifica fuera de él y usa `.deliver.lock` para que dos pasadas no avisen dos veces. El fin de un trabajo y su petición van juntos: si `peticiones.json` es ilegible no se anota el fin, y un reintento regenera la petición que falte.
 
+Lectura del registro de eventos: cada proceso lo comprueba entero con un predicado compilado desde el esquema (`schema.compile_schema`); lo que el predicado rechaza lo decide `validate`. Solo se omite lo ya validado por ese mismo proceso, mientras los bytes anteriores sigan idénticos. No hay marca en disco: sin revalidar no se podría saber si miente. Al añadir una palabra clave al validador, añádela también al compilador (`test_lectura.py` compara ambos).
+
 ## Pruebas
 
-`python3 -I projects/pulse/tests/test_pulse.py` (también desde `tests/bats/se518-s1-pulse.bats`); `test_catalogo.py`, `test_status.py` y `test_nocturna.py` (S1n) en la misma carpeta.
+`python3 -I projects/pulse/tests/test_pulse.py` (también desde `tests/bats/se518-s1-pulse.bats`); `test_catalogo.py`, `test_status.py`, `test_nocturna.py` (S1n) y `test_lectura.py` en la misma carpeta.

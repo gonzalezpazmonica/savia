@@ -92,10 +92,11 @@ def pendientes(root, ahora=None, incluir_respaldo=False):
     est_a, acuses, _ = store.read_jsonl(root + "/" + ACUSES, "acuse")
     # acuses ilegibles: no se sabe qué entregó Soul; se informa (mejor repetir que callar)
     acusados = {a["id"] for a in acuses} if est_a == store.OK else set()
-    est_e, evs, _ = events.read_ledger(root)
     por_respaldo = set()
-    if est_e == store.OK and not incluir_respaldo:
-        por_respaldo = {e["ref"] for e in evs if e["tipo"] == "aviso_respaldo"}
+    if not incluir_respaldo:  # el ledger solo hace falta para descontar lo ya avisado
+        est_e, evs, _ = events.read_ledger(root)
+        if est_e == store.OK:
+            por_respaldo = {e["ref"] for e in evs if e["tipo"] == "aviso_respaldo"}
     return [p for p in snap["peticiones"]
             if store.parse_ts(p["caduca"]) > ahora and p["id"] not in acusados and p["id"] not in por_respaldo]
 

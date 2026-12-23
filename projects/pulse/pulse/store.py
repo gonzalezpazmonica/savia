@@ -120,11 +120,15 @@ def read_json(path, schema_name):
     return OK, data
 
 
-def parse_jsonl(raw, schema_name):
-    """(registros válidos, motivos de líneas rechazadas) de unos bytes ya leídos."""
+def parse_jsonl(raw, schema_name, primera=1):
+    """(registros válidos, motivos de líneas rechazadas) de unos bytes ya leídos.
+
+    `primera` es el número de línea con el que empiezan esos bytes.
+    """
     sch = schema.load_schema(schema_name)
+    valido = schema.compile_schema(sch)
     records, rejected = [], []
-    for n, line in enumerate(raw.split(b"\n"), 1):
+    for n, line in enumerate(raw.split(b"\n"), primera):
         if not line.strip():
             continue
         if len(line) > MAX_LINE_BYTES:
@@ -135,7 +139,7 @@ def parse_jsonl(raw, schema_name):
         except (ValueError, UnicodeDecodeError, RecursionError):
             rejected.append("línea %d: no es JSON válido" % n)
             continue
-        errors = schema.validate(rec, sch)
+        errors = [] if valido(rec) else schema.validate(rec, sch)
         if errors:
             rejected.append("línea %d: %s" % (n, errors[0]))
             continue
@@ -143,12 +147,33 @@ def parse_jsonl(raw, schema_name):
     return records, rejected
 
 
+# Lo ya validado por ESTE proceso: (ruta, contrato) -> (bytes, registros, rechazadas).
+# Solo en memoria y comparando los bytes enteros: nada que falsificar ni que caduque.
+_VALIDADO = {}
+
+
+def _parse_sin_repetir(path, raw, schema_name):
+    """Como `parse_jsonl`, pero solo valida lo añadido desde la lectura anterior de este proceso.
+
+    Si cambia un solo byte de lo ya visto (reescrito o truncado) o aquello quedó a
+    media línea, se valida todo otra vez.
+    """
+    antes, records, rejected = _VALIDADO.get((path, schema_name), (b"", [], []))
+    if not (raw == antes or (antes.endswith(b"\n") and raw.startswith(antes))):
+        antes, records, rejected = b"", [], []
+    if raw != antes:
+        nuevos, malos = parse_jsonl(raw[len(antes):], schema_name, antes.count(b"\n") + 1)
+        records, rejected = records + nuevos, rejected + malos
+        _VALIDADO[(path, schema_name)] = (raw, records, rejected)
+    return list(records), list(rejected)
+
+
 def read_jsonl_snapshot(path, schema_name):
     """(estado, registros, rechazadas, bytes): una sola lectura; todo se deriva de esos bytes."""
     estado, raw = _read_bytes_checked(path, 256 * 1024 * 1024)
     if estado != OK:
         return estado, [], ([raw] if estado == FALLIDA else []), b""
-    records, rejected = parse_jsonl(raw, schema_name)
+    records, rejected = _parse_sin_repetir(path, raw, schema_name)
     return OK, records, rejected, raw
 
 

@@ -18,6 +18,12 @@ setup() {
   [[ "$output" == *"OK"* ]]
 }
 
+@test "lectura del registro: una vez por orden y sin perder el fallo cerrado" {
+  run python3 -I "$REPO_ROOT/projects/pulse/tests/test_lectura.py"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK"* ]]
+}
+
 @test "sin latido, status dice sin señales y nunca todo bien" {
   run "$PULSE" status
   [ "$status" -eq 0 ]
