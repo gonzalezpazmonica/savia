@@ -151,6 +151,10 @@ cmd_ack() {
 import json,sys,glob,os
 base,ledger_dir,mid,ts=sys.argv[1],sys.argv[2],sys.argv[3],sys.argv[4]
 found=False
+# Ledger comprobado antes de escribir nada: un ack no puede quedar a medias.
+ledger=os.path.join(ledger_dir,'ledger.jsonl')
+if os.path.islink(ledger) or (os.path.isfile(ledger) and os.stat(ledger).st_nlink > 1):
+    print("ERROR: ledger es un enlace", file=sys.stderr); sys.exit(2)
 # 1) inbox del receptor: status -> read
 for f in glob.glob(base+'/*.jsonl'):
     if os.path.islink(f) or not os.path.isfile(f) or os.stat(f).st_nlink > 1: continue
@@ -162,9 +166,6 @@ for f in glob.glob(base+'/*.jsonl'):
         lines.append(json.dumps(d)+'\n')
     open(f,'w').writelines(lines)
 # 2) ledger: mismo receipt (canónico para status --id)
-ledger=os.path.join(ledger_dir,'ledger.jsonl')
-if os.path.islink(ledger) or (os.path.isfile(ledger) and os.stat(ledger).st_nlink > 1):
-    print("ERROR: ledger es un enlace", file=sys.stderr); sys.exit(2)
 if os.path.exists(ledger):
     lines=[]
     for l in open(ledger):
