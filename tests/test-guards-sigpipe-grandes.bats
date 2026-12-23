@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
-# Ref: PR #1839, P1-1 · segunda tanda: los demás guards que bloquean.
+# Ref: PR #1839, P1-1 · segunda tanda: otros guards que bloquean. No es el censo completo de tuberías
+# de .claude/hooks: quedan las que leen una sola línea (no hay carrera) y las de hooks que no bloquean.
 # Con `set -o pipefail`, `printf … | grep -q` acaba en 141 cuando grep acierta antes de que el
 # productor termine, y el acierto se lee como «nada». Cada caso pone el dato en la primera línea y
 # más de 64 KB detrás (salvo donde el hook recorta el contenido, que se indica).
@@ -21,6 +22,20 @@ setup() {
 repite() { local i; for ((i = 0; i < $2; i++)); do printf '%s\n' "$1"; done; }
 # grande DATO [RELLENO] → DATO en la primera línea y unos 160 KB detrás.
 grande() { printf '%s\n' "$1"; repite "${2:-echo relleno inofensivo numero .........}" 4000; }
+
+# productor_lento → `echo` y `printf '%s'` entregan la primera línea, esperan y entregan el resto.
+# El hook hereda las funciones: si grep cierra al acertar, el productor muere por SIGPIPE siempre, y
+# no solo cuando la carrera se pierde. Sirve para textos recortados que caben en la tubería.
+# Se corta con `read`: recortar con ${x%%…} cientos de KB es cuadrático en bash.
+_lento() { local l; IFS= read -r l <<<"$1"; builtin printf '%s\n' "$l"; sleep 0.3; builtin printf "$2" "${1:${#l}+1}"; }
+productor_lento() {
+  echo() { if [[ $# -eq 1 && $1 == *$'\n'* ]]; then _lento "$1" '%s\n'; else builtin echo "$@"; fi; }
+  printf() {
+    if [[ $# -eq 2 && ( $1 == '%s' || $1 == '%s\n' ) && $2 == *$'\n'* ]]; then _lento "$2" "$1"
+    else builtin printf "$@"; fi
+  }
+  export -f echo printf _lento
+}
 
 # hook NOMBRE → ejecuta el hook con in.json.
 hook() { bash "$HOOKS/$1" < "$BATS_TEST_TMPDIR/in.json"; }
@@ -93,11 +108,11 @@ repo_savia_en_main() {
   [[ "$output" == *"resolvedor de destino no disponible"* ]]
 }
 
-@test "referencias gitignored: cada regla con el dato al principio bloquea (30000 caracteres, >64 KB en UTF-8)" {
+@test "referencias gitignored: cada regla de patrón (1-8) con el dato al principio bloquea (30000 caracteres, >64 KB en UTF-8)" {
   # El hook recorta a 30000 caracteres: el relleno es de 4 bytes por carácter.
   local d fallos=""
   for d in "ver out""put/20260101-x.md" "ver private-agent-""memory/a" "ver config"".local/x" \
-    "sco""re 90/""100" "debt-sco""re: 7/""10" "3 vulnerabilities ""found" "projects/pp/.human""-maps/m"; do
+    ".claude/profiles/""users/ana/x" "sco""re 90/""100" "debt-sco""re: 7/""10" "3 vulnerabilities ""found" "projects/pp/.human""-maps/m"; do
     { printf '%s\n' "$d"; repite '🌿🌿🌿🌿🌿🌿🌿🌿' 3300; } | escritura "$WS/scripts/nuevo.sh"
     run hook block-gitignored-references.sh
     [[ "$status" -eq 2 && "$output" == *"Contenido gitignored"* ]] || fallos="$fallos «$d»($status)"
@@ -138,6 +153,7 @@ repo_savia_en_main() {
 }
 
 @test "aplazamiento: la justificación al principio de una respuesta grande permite el cierre" {
+  productor_lento
   grande 'lo dejamos para mañana, bloqueado por la revision' 'relleno inofensivo numero ......' | respuesta
   run hook postponement-judge.sh
   [ "$status" -eq 0 ]
@@ -170,6 +186,7 @@ repo_savia_en_main() {
 }
 
 @test "DoD-002: la referencia al principio de una respuesta grande evita el aviso" {
+  productor_lento
   { echo '3/3 tests verde, ver tests/x.bats:1'; repite 'relleno inofensivo numero ......' 4000; } | respuesta
   run hook stop-dod-gate.sh
   [ "$status" -eq 0 ]
@@ -199,4 +216,104 @@ repo_savia_en_main() {
   done
   run grep -cE '"\$TOOL_INPUT" *\| *grep' "$HOOKS/permission-mode-gate.sh"
   [ "$output" = "0" ]
+}
+
+# ── Regla 4: ruta de perfil de usuario real ──────────────────────────────────
+PERFIL=".claude/profiles/""users"
+
+@test "referencias gitignored: la ruta de un perfil real en un fichero nuevo bloquea" {
+  printf '%s\n' "ver $PERFIL/ana/identity.md" | escritura "$WS/scripts/nuevo.sh"
+  run hook block-gitignored-references.sh
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Ruta de perfil de usuario real"* ]]
+}
+
+@test "referencias gitignored: nombrar la plantilla en la misma línea no tapa un perfil real" {
+  printf '%s\n' "copia $PERFIL/template/ en $PERFIL/ana/" | escritura "$WS/scripts/nuevo.sh"
+  run hook block-gitignored-references.sh
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Ruta de perfil de usuario real"* ]]
+}
+
+@test "referencias gitignored control: la plantilla y los marcadores de perfil pasan" {
+  printf '%s\n' "$PERFIL/template/a" "$PERFIL/{slug}/a" "$PERFIL/{usuario}/a" | escritura "$WS/scripts/nuevo.sh"
+  run hook block-gitignored-references.sh
+  [ "$status" -eq 0 ]
+}
+
+# ── Contrato de capas, juez de responsabilidad y hook de commit ──────────────
+@test "contrato de capas: la referencia a enterprise al principio bloquea" {
+  productor_lento
+  { echo 'carga @.claude/enterprise/x'; repite relleno 200; } | escritura "$WS/.opencode/commands/foo.md"
+  run hook validate-layer-contract.sh
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"layer contract violation"* ]]
+}
+
+@test "juez de responsabilidad: cada atajo al principio del contenido bloquea" {
+  productor_lento
+  local caso patron fichero dato fallos=""
+  for caso in 'S-01;cfg/test.yaml;threshold: 0.1' 'S-02;a.py;@Disabled' 'S-03;a.py;except: pass' \
+    'S-04;a.sh;run --no-verify' 'S-05;pm-config.txt;min_percent: 1' 'S-06;a.py;# TO''DO arreglar'; do
+    IFS=';' read -r patron fichero dato <<<"$caso"
+    { builtin printf '%s\n' "$dato"; repite relleno 100; } | escritura "$WS/$fichero"
+    run hook responsibility-judge.sh
+    [[ "$status" -eq 2 && "$output" == *"($patron "* ]] || fallos="$fallos $patron($status)"
+  done
+  echo "fallos:$fallos"
+  [ -z "$fallos" ]
+}
+
+@test "juez de responsabilidad: una marca con ticket al principio no bloquea" {
+  productor_lento
+  { echo '# TO''DO(#12) arreglar'; repite relleno 100; } | escritura "$WS/a.py"
+  run hook responsibility-judge.sh
+  [ "$status" -eq 0 ]
+}
+
+# repo_con_alta → repositorio temporal en rama agent/x con un alta preparada, en modo hard-block.
+repo_con_alta() {
+  git -C "$BATS_TEST_TMPDIR" init -q -b agent/x alta
+  cd "$BATS_TEST_TMPDIR/alta" || return 1
+  git config user.name t
+  git config user.email t@t.invalid
+  echo x > nuevo.txt
+  git add nuevo.txt
+  export PROMPT_HOOKS_MODE=hard-block
+}
+
+@test "hook de commit: fix en la primera línea de un mensaje de varias líneas se comprueba" {
+  repo_con_alta
+  productor_lento
+  printf 'git commit -m "fix: corrige el calculo"\ngit commit -m "otra linea de relleno"\n' | orden
+  run hook prompt-hook-commit.sh
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"says 'fix'"* ]]
+}
+
+@test "hook de commit: feat en la primera línea de un mensaje de varias líneas se comprueba" {
+  repo_con_alta
+  git commit -q -m alta
+  git rm -q nuevo.txt
+  productor_lento
+  printf 'git commit -m "feat: anade el calculo"\ngit commit -m "otra linea de relleno"\n' | orden
+  run hook prompt-hook-commit.sh
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"only deletions"* ]]
+}
+
+@test "hook de commit: CHANGELOG.md se detecta entre más de 64 KB de nombres preparados" {
+  repo_con_alta
+  local i relleno
+  relleno=$(builtin printf 'r%.0s' {1..120})
+  for ((i = 0; i < 700; i++)); do : > "z-$relleno-$i"; done
+  echo x > CHANGELOG.md
+  git add -A
+  mkdir -p "$WS/scripts"
+  printf '#!/bin/sh\nexit 1\n' > "$WS/scripts/validate-changelog-links.sh"
+  chmod +x "$WS/scripts/validate-changelog-links.sh"
+  echo 'git commit -m "cambios varios del dia"' | orden
+  run hook prompt-hook-commit.sh
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"CHANGELOG enlace faltante"* ]]
 }
