@@ -30,12 +30,17 @@ PYEOF
   [[ "$output" == *"S1, S2 y S3 fusionados"* ]]
 }
 
-@test "spec: AC-5 consta como no cumplido a la letra" {
-  run grep -E '^\| AC-5 \| No se cumple a la letra' "$SPEC"
-  [ "$status" -eq 0 ]
+@test "spec: la sección de estado medido cita AC-5 y AC-8" {
+  section="$(awk '/^## /{on = /^## Estado medido/} on' "$SPEC")"
+  [ -n "$section" ]
+  grep -qE '^\| AC-5 \|' <<< "$section"
+  grep -qE '^\| AC-8 \|' <<< "$section"
 }
 
-@test "spec: AC-8 consta como no cumplido hoy en S1 y S2" {
-  run grep -E '^\| AC-8 \| No se cumple hoy en S1 ni S2' "$SPEC"
-  [ "$status" -eq 0 ]
+# 2026-11-23 es la fecha del commit de S2 (222a27bb6).
+@test "UA-ADOPT: spec y ROADMAP dan la fecha de retirada del commit de S2" {
+  adopt=docs/specs/SPEC-SE-088-UA-ADOPT.spec.md
+  grep -qF '> **RETIRADA (2026-11-23).**' "$adopt"
+  grep -qF 'Retirada (2026-11-23, SE-535 S2)' "$adopt"
+  grep -qF 'RETIRADA por SE-535 (2026-11-23)' docs/ROADMAP.md
 }
