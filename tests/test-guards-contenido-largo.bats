@@ -194,6 +194,22 @@ mvd_con_detector() {
   [[ "$output" == *"8 s"* ]]
 }
 
+@test "memoria: un detector sin veredicto legible bloquea, también en modo warn" {
+  local mode out
+  for mode in warn block; do
+    export SAVIA_MVD_MODE="$mode"
+    for out in 'no es json' '' '{}' '[]' '{"verdict":"otro"}' '{"verdict":null}'; do
+      run mvd_con_detector "print('$out')"
+      [ "$status" -eq 2 ] || { echo "$mode «$out»: $status $output"; false; }
+      [[ "$output" == *"veredicto legible"* ]]
+    done
+    for out in clean suspect; do
+      run mvd_con_detector "print('{\"verdict\":\"$out\"}')"
+      [ "$status" -eq 0 ] || { echo "$mode $out: $status $output"; false; }
+    done
+  done
+}
+
 @test "sin timeout de GNU los controles siguen inspeccionando y con plazo propio" {
   local only="$BATS_TEST_TMPDIR/sin-timeout" b
   mkdir -p "$only"
