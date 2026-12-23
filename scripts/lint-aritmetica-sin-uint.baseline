@@ -205,7 +205,6 @@ scripts/guardrail-audit.sh	AGENTS	echo "| **total guardrails** | **$((HOOKS + AG
 scripts/guardrail-audit.sh	HOOKS	echo "| **total guardrails** | **$((HOOKS + AGENTS + RULES + SKILLS))** |"
 scripts/guardrail-audit.sh	RULES	echo "| **total guardrails** | **$((HOOKS + AGENTS + RULES + SKILLS))** |"
 scripts/guardrail-audit.sh	SKILLS	echo "| **total guardrails** | **$((HOOKS + AGENTS + RULES + SKILLS))** |"
-scripts/hashline-edit.sh	MATCH_LINENO	CENTER_LINENO=$(( MATCH_LINENO + CENTER_OFFSET ))
 scripts/hashline-guard.sh	anchor_line_count	file_section=$(sed -n "${match_lineno},$((match_lineno + anchor_line_count - 1))p" "$file")
 scripts/hashline-guard.sh	match_lineno	file_section=$(sed -n "${match_lineno},$((match_lineno + anchor_line_count - 1))p" "$file")
 scripts/hashline-guard.sh	lineno	local end=$(( lineno + 1 ))
@@ -405,7 +404,6 @@ scripts/test-stress-hooks.sh	LINES	[ "$LINES" -eq 151 ] && ok "151 lines (no tra
 scripts/test-stress-runner.sh	f	TOTAL_FAIL=$((TOTAL_FAIL + f))
 scripts/test-stress-runner.sh	p	TOTAL_PASS=$((TOTAL_PASS + p))
 scripts/test-trace-intelligence.sh	max_lines	if [ "$lines" -gt "$max_lines" ]; then
-scripts/tool-result-trim.sh	MAX_CHARS	if [[ -z "$content" ]] || [[ ${#content} -le $MAX_CHARS ]]; then
 scripts/tribunal-critic.sh	THRESHOLD	[[ $TOTAL_SCORE -ge $THRESHOLD ]] && PASS_BOOL="true"
 scripts/twin-linter.sh	now_epoch	delta_days=$(( (now_epoch - ref_epoch) / 86400 ))
 scripts/twin-load.sh	TOKEN_BUDGET	TWIN_CONTENT="${TWIN_CONTENT:0:$(( TOKEN_BUDGET * 4 ))}"

@@ -193,7 +193,6 @@ L5-printf	.claude/hooks/memory-feedback-task.sh	printf '{"ts":"%s","source":"mem
 L5-printf	.claude/hooks/memory-feedback-task.sh	printf '{"ts":"%s","source":"memory-feedback-task","outcome":"%s","agent":"%s","written":true,"reason_skip":null}\n' \
 L5-printf	.claude/hooks/memory-feedback-task.sh	printf '{"ts":"%s","source":"memory-feedback-task","outcome":"unknown","written":false,"reason_skip":"extractor_failed"}\n' \
 L5-printf	.claude/hooks/mind-virus-write-gate.sh	printf '{"ts":"%s","hook":"mind-virus-write-gate","verdict":"%s","score":%s,"signals":["%s"],"file":"%s"}\n' \
-L5-printf	.claude/hooks/output-effort-router.sh	printf '{"ts":"%s","hook":"effort-router","classification":"%s","output_len":%d,"tool":"%s"}\n' \
 L5-printf	.claude/hooks/output-verbosity-sentinel.sh	printf '{"ts":"%s","hook":"verbosity-sentinel","classification":"%s","verbosity":"%s","output_len":%d,"tool":"%s"}\n' \
 L5-printf	.claude/hooks/project-isolation-gate.sh	printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"CROSS-PROJECT (override allowed): %s while active is %s"}}\n' "$pname" "$ACTIVE"
 L5-printf	.claude/hooks/project-isolation-gate.sh	printf '{"ts":"%s","active":"%s","cross_ref":"%s","override":true}\n' \

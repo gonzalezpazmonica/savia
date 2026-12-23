@@ -102,6 +102,21 @@ S1 S, S2 M, S3 S, S4 S, S5 M, S6 S. Total M.
 PR #1363 (triaje), SE-442 (acciones por SHA, requisitos con hashes, Dependabot), SE-425 (lockfiles
 npm), SE-450 (instaladores aditivos e idempotentes), SE-466 (vulnerabilidades en dependencias).
 
+## Evidencia de implementación (estado al 2026-12-23; la spec no está IMPLEMENTED)
+
+| Criterio | Estado | Evidencia |
+|---|---|---|
+| AC1 | Cumplido | `tests/test-check-pinned-installs.bats` pasa. |
+| AC2 | Cumplido en S5 (#1615) | Fixtures negativos y recuento 5 + 4 + 12 + 5 en el mismo BATS. |
+| AC3 | Cumplido, con un hueco conocido | Casos G3 en el mismo BATS. La rama `agent/fix-20261211-aud-pinned-installs`, sin fusionar, cierra `python -c` literal que ejecuta la entrada estándar. |
+| AC4 | Pendiente | Con S2 cerrado, `--no-exceptions` da G1=0 G2=0 G4=5 G5=8. Faltan S3 (resto de G4) y S4 (G5). |
+| AC5 | Sin verificar aquí | Depende de la CI. |
+| AC6 | Pendiente | Requiere el análisis de Scorecard sobre `main` tras el merge. |
+
+S1: los cinco `FROM` llevan digest; falta el ecosistema `docker` en `.github/dependabot.yml`.
+S2: `tests/test-se465-s2-remote-installers.bats` y `tests/test-se442-alertas-medias.bats`. La imagen de
+`docker/savia-test` no se ha construido (sin acceso al demonio de Docker).
+
 ## OpenCode Implementation Plan
 
 ### Bindings touched

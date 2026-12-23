@@ -63,6 +63,12 @@ consolidated_tree() {
   [[ "$output" != *"No such file"* ]]
 }
 
+@test "CHANGELOG: describe el cambio, no el reparto del trabajo ni el encargo de revisión" {
+  grep -q 'Rescate de la PR #1771' "$CHANGELOG"
+  run grep -Eq 'orquestadora|trabajador|revisión humana debe|la PR debe' "$CHANGELOG"
+  [ "$status" -eq 1 ]
+}
+
 @test "P2-2 cabecera de test-sonora-tests.bats: no dice que el workflow viaja aparte" {
   run grep -q 'viaja aparte' <(head -8 "$SONORA_BATS")
   [ "$status" -ne 0 ]

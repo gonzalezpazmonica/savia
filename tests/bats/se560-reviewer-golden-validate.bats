@@ -177,11 +177,39 @@ PY
 }
 
 @test "conjunto real versionado en el repo valida (sin --permitir-vacio)" {
-  if [ ! -s "$BATS_TEST_DIRNAME/../golden/reviewer-golden/cases-v0001.jsonl" ]; then
-    skip "AC-2 abierto: cases-v0001.jsonl está vacío; faltan casos con PR de origen confirmados (SE-560 S1 no cerrado)"
-  fi
   run python3 -I "$VAL"
   [ "$status" -eq 0 ]
+}
+
+# AC-2: cobertura del conjunto real. Imprime lo que falta y sale 1 si no la cumple.
+coverage() { # $1=directorio del conjunto
+  python3 -I - "$1" <<'PY'
+import json, pathlib, sys
+d = pathlib.Path(sys.argv[1])
+latest = {}
+for f in sorted(d.glob("cases-v*.jsonl")):
+    for line in f.read_text().splitlines():
+        if line.strip():
+            c = json.loads(line); latest[c["id"]] = c
+classes = json.loads((d / "classes.json").read_text())["classes"]
+holds = {c["failure_class"] for c in latest.values() if c["expected"] == "HOLD"}
+bad = ["clase sin caso HOLD: " + k for k in classes if k not in holds]
+neg = sum(c["expected"] == "PASS" for c in latest.values())
+if neg * 3 < len(latest) or not neg:
+    bad.append("negativos PASS por debajo de un tercio: %d de %d" % (neg, len(latest)))
+print("\n".join(bad)); sys.exit(1 if bad else 0)
+PY
+}
+
+@test "AC-2: el conjunto real cubre cada clase de la lista cerrada y lleva negativos" {
+  run coverage "$BATS_TEST_DIRNAME/../golden/reviewer-golden"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
+@test "AC-2 negativo: un conjunto con una clase sin caso no cuenta como cubierto" {
+  run coverage "$D"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"clase sin caso HOLD: missing-negative-case"* ]]
 }
 
 @test "Codex P2: cero casos falla salvo con --permitir-vacio explícito" {

@@ -1,6 +1,7 @@
 """Shield daemon: EMAIL_RE no debe ser vulnerable a ReDoS (CodeQL py/polynomial-redos)
 y debe detectar exactamente lo mismo que la expresión anterior."""
 import importlib.util
+import itertools
 import pathlib
 import random
 import re
@@ -19,6 +20,7 @@ NEW = daemon.EMAIL_RE
 # lo cuadrático ~4. Tiempo de CPU para que la carga de la máquina no cuente.
 MAX_LINEAR_GROWTH = 3.0
 N = 30000
+REPS = 5
 
 
 def _cpu_time(fn, s):
@@ -30,7 +32,7 @@ def _cpu_time(fn, s):
 def _growth(fn, make, n):
     """Coste con 2n dividido por coste con n (mejor de 5, alternando tamaños)."""
     small, big = make(n), make(2 * n)
-    samples = [(_cpu_time(fn, small), _cpu_time(fn, big)) for _ in range(5)]
+    samples = [(_cpu_time(fn, small), _cpu_time(fn, big)) for _ in range(REPS)]
     return min(b for _, b in samples) / min(a for a, _ in samples)
 
 
@@ -48,6 +50,23 @@ class ShieldEmailRedosTest(unittest.TestCase):
         # Reloj 4 veces más lento en avanzar = máquina 4 veces más rápida.
         real = time.process_time
         with mock.patch.object(time, "process_time", lambda: real() / 4):
+            self.test_old_regex_is_quadratic_on_same_input()
+
+    def test_quadratic_detection_ignores_wall_clock(self):
+        # Con carga, el reloj de pared mide la espera del planificador: aquí cada
+        # intervalo vale 1 sea cual sea la entrada. La medida no puede leerlo.
+        ticks = itertools.count()
+        with mock.patch.object(time, "perf_counter", lambda: next(ticks)):
+            self.test_old_regex_is_quadratic_on_same_input()
+
+    def test_quadratic_detection_survives_load_change_between_sizes(self):
+        # Carga que afloja a mitad de la medida: las primeras REPS medidas (dos
+        # lecturas de reloj cada una) salen 4 veces más lentas.
+        def loaded(real, calls):
+            return lambda: real() * (4 if next(calls) < 2 * REPS else 1)
+
+        with mock.patch.object(time, "perf_counter", loaded(time.perf_counter, itertools.count())), \
+             mock.patch.object(time, "process_time", loaded(time.process_time, itertools.count())):
             self.test_old_regex_is_quadratic_on_same_input()
 
     def test_mask_adversarial_input_is_linear(self):

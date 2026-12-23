@@ -25,6 +25,6 @@ systemctl start savia-watchdog
 
 echo "savia-watchdog installed and running"
 echo "  Status:  systemctl status savia-watchdog"
-echo "  Logs:    cat /tmp/savia-watchdog/watchdog.log"
+echo "  Logs:    cat $TARGET_HOME/.savia/watchdog/watchdog.log"
 echo "  Stop:    sudo systemctl stop savia-watchdog"
 echo "  Config:  edit $DEST [Environment lines]"

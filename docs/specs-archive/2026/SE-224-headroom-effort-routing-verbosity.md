@@ -13,12 +13,15 @@ proposed_at: "2026-06-24"
 applied_at: "2026-06-25"
 era: 235
 slice_1_status: IMPLEMENTED
-slice_2_status: IMPLEMENTED
+slice_2_status: RETIRED
 slice_3_status: DEFERRED
-note: Slice 1 + Slice 2 implemented 2026-06-25. Slice 3 (ContentRouter) deferred.
+retired_at: "2026-12-04"
+note: Slice 1 + Slice 2 implemented 2026-06-25. Slice 2 (effort router) retirada 2026-12-04 por no tener efecto. Slice 3 (ContentRouter) deferred.
 ---
 
 # SE-224 — Headroom: effort routing + verbosity ladder
+
+> RETIRED parcialmente (2026-12-04): la Slice 2 (`output-effort-router.sh`) nunca tuvo efecto y se retira. Esta copia archivada describe el diseño original; la fuente viva es `docs/propuestas/SE-224-headroom-effort-routing-verbosity.md`.
 
 ## Problema
 
@@ -49,7 +52,7 @@ cualquier message.role == "user" con texto → NEW_ASK → effort intacto
 tool_result con is_error == true → ERROR → effort intacto
 ```
 
-Implementación: hook `output-effort-router.sh` que inspecciona el último bloque del contexto y ajusta parámetros de la llamada.
+Implementación: retirada. El diseño preveía un hook `output-effort-router.sh` que ajustara los parámetros de la llamada, algo que un hook no puede hacer.
 
 ### Verbosity ladder en cola system prompt
 
@@ -81,13 +84,15 @@ Implementado como función en el hook de compactación existente.
 - Hook `output-verbosity-sentinel.sh` (PostToolUse) creado en `.opencode/hooks/`
 - Clasifica turns como MECHANICAL / ERROR / NEW_ASK
 - Emite `<!-- VERBOSITY_LEVEL:L2 -->` como `hookSpecificOutput` en stderr (solo MECHANICAL)
-- BATS: `tests/test-se224-verbosity-sentinel.bats` (22 tests, todos pasados)
+- BATS: `tests/test-se224-verbosity-sentinel.bats` (cubre solo la Slice 1)
 - Criterio: prefix cache no se invalida (instrucción en cola, no cabeza)
 - Registrado en `.claude/settings.json` como PostToolUse matcher `.*`, async, timeout 3s
 
-### Slice 2 — Effort router hook (S, 2h) — IMPLEMENTED 2026-06-25
+### Slice 2 — Effort router hook (S, 2h) — RETIRED 2026-12-04
 
-- Hook `output-effort-router.sh` (PreToolUse) creado en `.opencode/hooks/`
+Se entregó el 2026-06-25 y se retiró por no tener efecto. Lo que sigue es registro histórico; ni el hook ni sus tests existen ya.
+
+- Hook `output-effort-router.sh` (PreToolUse, retirado) creado en `.opencode/hooks/`
 - Clasificación: inspecciona TOOL_OUTPUT + TOOL_RESULT_IS_ERROR del turno previo
 - Allowlist Edit/Write/Task → siempre NEW_ASK (protección calidad)
 - Integrado en `.claude/settings.json` como PreToolUse matcher `.*`, async, timeout 3s
@@ -115,7 +120,7 @@ Implementado como función en el hook de compactación existente.
 | Componente | Claude Code | OpenCode v1.14 |
 |---|---|---|
 | Verbosity sentinel | Hook PostToolUse appends sentinel | Plugin TS `onAfterToolCall` appends |
-| Effort router | Hook PreToolUse ajusta params | Plugin TS `onBeforeModelCall` |
+| Effort router | Retirado (2026-12-04) | No se porta |
 
 ### Portability classification
 

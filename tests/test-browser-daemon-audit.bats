@@ -13,7 +13,8 @@ setup() {
 teardown() { rm -rf "$TMPD"; }
 
 write_status() { # alias contenido
-  printf '%s' "$2" > "$TMPD/$1-status.json"
+  # El daemon anota su pid: se añade el de este proceso, que está vivo.
+  printf '%s' "${2%\}}, \"pid\": $$}" > "$TMPD/$1-status.json"
 }
 
 # Mismo formato que escribe el daemon: UTC con sufijo Z.

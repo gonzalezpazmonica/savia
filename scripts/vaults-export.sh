@@ -60,6 +60,7 @@ if [[ "$MAX_RANK" -eq 99 ]]; then
   exit 2
 fi
 CFG_RANK=$(level_rank "${CONFIGURED_LEVEL:-N2}")
+[[ "$CFG_RANK" =~ ^[0-9]+$ ]] || CFG_RANK=99
 if [[ "$CFG_RANK" -eq 99 ]]; then
   echo "ERROR: max_confidentiality configurado no válido: ${CONFIGURED_LEVEL}" >&2
   exit 1

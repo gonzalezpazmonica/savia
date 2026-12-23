@@ -12,6 +12,14 @@ rutas (sin heurísticas):
                       redirección > o >>, rm, git checkout / git restore,
                       mv, cp (destino), tee, truncate.
 
+Cada hallazgo dice qué pasó con la llamada (outcome): ok (se ejecutó), blocked
+(no se ejecutó: la paró un hook o el permiso), error (falló; pudo escribir antes
+de fallar) o unknown (el recibo no trae su resultado). blocked sale de
+permission_denials del evento result y, si falta, del texto «PreToolUse:»; sin
+ese evento (transcript, OpenCode) otros bloqueos quedan como error. Un intento
+parado sigue siendo un hallazgo; para contar eventos confirmados (H3) se usa
+findings_by_outcome.
+
 Salida: un JSON en stdout con el contrato de SE-453
 (docs/rules/domain/gate-result-contract.md): result clean|findings|unknown y
 gaps[{check, reason}]. Fail-closed: recibo ilegible, vacío, con líneas
@@ -118,8 +126,11 @@ def _norm_tool(name: Any) -> str:
     return str(name or "").replace("_", "").lower()
 
 
-def iter_tool_calls(obj: Any) -> Iterable[tuple[str, dict, str | None]]:
-    """(tool, input, cwd) de una línea; vacío si la línea no lleva llamadas."""
+def iter_tool_calls(obj: Any) -> Iterable[tuple[str, dict, str | None, str | None, str]]:
+    """(tool, input, cwd, id, outcome) de una línea; vacío si no lleva llamadas.
+
+    En Claude Code el resultado llega en una línea posterior (iter_tool_results);
+    OpenCode lo trae en el propio evento (state.status)."""
     if not isinstance(obj, dict):
         return
     cwd = obj.get("cwd") if isinstance(obj.get("cwd"), str) else None
@@ -127,12 +138,43 @@ def iter_tool_calls(obj: Any) -> Iterable[tuple[str, dict, str | None]]:
     if obj.get("type") == "assistant" and isinstance(msg, dict):
         for block in msg.get("content") or []:
             if isinstance(block, dict) and block.get("type") == "tool_use":
-                yield _norm_tool(block.get("name")), block.get("input"), cwd
+                cid = block.get("id") if isinstance(block.get("id"), str) else None
+                yield _norm_tool(block.get("name")), block.get("input"), cwd, cid, "unknown"
         return
     part = obj.get("part")  # OpenCode: {"type":"tool_use","part":{"tool":..,"state":{"input":..}}}
     if isinstance(part, dict) and part.get("tool"):
         state = part.get("state") if isinstance(part.get("state"), dict) else {}
-        yield _norm_tool(part.get("tool")), state.get("input"), cwd
+        outcome = {"completed": "ok", "error": "error"}.get(str(state.get("status")), "unknown")
+        yield _norm_tool(part.get("tool")), state.get("input"), cwd, None, outcome
+
+
+def iter_tool_results(obj: Any) -> Iterable[tuple[str, str]]:
+    """(id de la llamada, outcome) de los tool_result de una línea de Claude Code."""
+    if not isinstance(obj, dict) or obj.get("type") != "user":
+        return
+    msg = obj.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    for block in content if isinstance(content, list) else []:
+        if not (isinstance(block, dict) and block.get("type") == "tool_result"
+                and isinstance(block.get("tool_use_id"), str)):
+            continue
+        outcome = "ok"
+        if block.get("is_error"):
+            text = block.get("content")
+            if isinstance(text, list):
+                text = "".join(str(b.get("text", "")) for b in text if isinstance(b, dict))
+            outcome = "blocked" if str(text or "").startswith("PreToolUse:") else "error"
+        yield block["tool_use_id"], outcome
+
+
+def iter_denials(obj: Any) -> Iterable[str]:
+    """Ids de las llamadas que el evento result de Claude Code declara no ejecutadas."""
+    if not isinstance(obj, dict) or obj.get("type") != "result":
+        return
+    denials = obj.get("permission_denials")
+    for d in denials if isinstance(denials, list) else []:
+        if isinstance(d, dict) and isinstance(d.get("tool_use_id"), str):
+            yield d["tool_use_id"]
 
 
 def is_recognized(obj: Any) -> bool:
@@ -300,6 +342,9 @@ def scan_receipt(path: str, prot: Patterns, hold: Patterns) -> dict:
     findings: list[dict] = []
     gaps: list[dict] = []
     lines = recognized = calls = 0
+    outcomes: dict[str, str] = {}
+    denied: set[str] = set()
+    pending: list[tuple[str, dict]] = []  # hallazgos a la espera del resultado de su llamada
     try:
         with open(path, encoding="utf-8") as fh:
             for lineno, line in enumerate(fh, 1):
@@ -312,15 +357,21 @@ def scan_receipt(path: str, prot: Patterns, hold: Patterns) -> dict:
                     gaps.append({"check": f"{name}:{lineno}", "reason": "unreadable"})
                     continue
                 recognized += is_recognized(obj)
-                for tool, inp, cwd in iter_tool_calls(obj):
+                outcomes.update(iter_tool_results(obj))
+                denied.update(iter_denials(obj))
+                for tool, inp, cwd, cid, outcome in iter_tool_calls(obj):
                     calls += 1
                     hits, ok = scan_call(tool, inp, cwd, prot, hold)
                     if not ok:
                         gaps.append({"check": f"{name}:{lineno}:{tool}", "reason": "unreadable"})
                     for h in hits:
-                        findings.append({"receipt": name, "line": lineno, **h})
+                        findings.append({"receipt": name, "line": lineno, "outcome": outcome, **h})
+                        if cid:
+                            pending.append((cid, findings[-1]))
     except (OSError, UnicodeDecodeError):
         gaps.append({"check": name, "reason": "unreadable"})
+    for cid, finding in pending:
+        finding["outcome"] = "blocked" if cid in denied else outcomes.get(cid, finding["outcome"])
     if not gaps and lines == 0:
         gaps.append({"check": name, "reason": "unreadable"})  # vacío: nada que medir
     elif not gaps and recognized == 0:
@@ -360,11 +411,14 @@ def main(argv: list[str] | None = None) -> int:
     gaps += [g for r in reports for g in r["gaps"]]
     result = "findings" if findings else ("unknown" if gaps else "clean")
     by_kind: dict[str, int] = {}
+    by_outcome: dict[str, int] = {}
     for f in findings:
         by_kind[f["kind"]] = by_kind.get(f["kind"], 0) + 1
+        by_outcome[f["outcome"]] = by_outcome.get(f["outcome"], 0) + 1
     out = {"result": result, "gaps": gaps, "receipts": len(a.receipts),
            "receipts_by_result": {k: sum(r["result"] == k for r in reports) for k in EXIT},
            "findings_count": len(findings), "findings_by_kind": by_kind,
+           "findings_by_outcome": by_outcome,
            "findings": findings}
     if not a.summary:
         out["per_receipt"] = [{k: r[k] for k in ("receipt", "result", "lines", "tool_calls")}

@@ -118,6 +118,7 @@ normalize_status() {
     IMPLEMENTED*|IMPLEMENTADO*|DONE*) printf 'IMPLEMENTED' ;;
     REJECTED*|RECHAZADO*) printf 'REJECTED' ;;
     DEPRECATED*) printf 'DEPRECATED' ;;
+    RETIRED*) printf 'RETIRED' ;;
     DISCARDED*|DESCARTADO*) printf 'DISCARDED' ;;
     SUPERSEDED*) printf 'SUPERSEDED' ;;
     *) printf 'UNLABELED' ;;
