@@ -636,6 +636,18 @@ run_documented() {
   done
 }
 
+@test "AC-8 smoke: la orden de /onboard sobre un perfil existente solo propone cambios" {
+  smoke_repo
+  sandbox_apply --input "$FX/pm.json" --profile-dir "$SANDBOX/.claude/profiles/users/fx-pm" --confirm >/dev/null
+  for binding in .claude .opencode; do
+    mapfile -t cmds < <(documented_commands "$REPO/$binding/commands/onboard.md")
+    [ "${#cmds[@]}" -eq 1 ]
+    run --separate-stderr run_documented "${cmds[0]}" "$REPO/$FX/pm.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | python3 -c "import json,sys; p=json.load(sys.stdin); sys.exit(0 if p['writes']==[] and p['unchanged']>0 else 1)"
+  done
+}
+
 @test "AC-8 negativo [reject]: el smoke rechaza una orden con argumentos detrás del heredoc" {
   smoke_repo
   run run_documented "python3 scripts/onboarding-plan.py plan --input - <<'JSON' ... JSON --profile-dir .claude/profiles/users/<slug>" "$REPO/$FX/pm.json"
