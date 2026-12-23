@@ -16,6 +16,8 @@ setup() {
   export SAVIA_AUTOMATIONS_OUTPUT="$WORK/output"
   # Hora local fija: el cron se interpreta en hora local (CEST = UTC+2 en octubre).
   export TZ="Europe/Madrid"
+  export HOME="$WORK/home"   # SE-460: la clave del sello no toca la real
+  mkdir -p "$HOME"
 }
 
 teardown() { rm -rf "$WORK"; }
@@ -44,6 +46,8 @@ task_field() {  # task_field <id> <campo>
   python3 -c 'import json,sys; t=[x for x in json.load(open(sys.argv[1])) if x["id"]==sys.argv[2]][0]; print(t[sys.argv[3]])' \
     "$SAVIA_AUTOMATIONS_DIR/tasks.json" "$1" "$2"
 }
+
+approve() { bash "$CLI" approve "$1" --origin owner >/dev/null; }  # SE-460: sin sello no se ejecuta
 
 created_id() { sed -n 's/^created \([^:]*\):.*/\1/p' <<<"$output"; }
 
@@ -198,6 +202,7 @@ created_id() { sed -n 's/^created \([^:]*\):.*/\1/p' <<<"$output"; }
   run bash "$CLI" create --name cada-cuarto --schedule "*/15 * * * *" --instructions x
   [ "$status" -eq 0 ]
   id="$(created_id)"
+  approve "$id"
   python3 - "$SAVIA_AUTOMATIONS_DIR/tasks.json" <<'PY'
 import json, sys
 p = sys.argv[1]; d = json.load(open(p))
@@ -221,6 +226,7 @@ PY
   run bash "$CLI" create --name una-vez --schedule "2026-01-01T09:00:00" --instructions x
   [ "$status" -eq 0 ]
   id="$(created_id)"
+  approve "$id"
   run bash "$CLI" run-due
   [[ "$output" == *"1/1 tasks processed, 1 recorded without execution"* ]]
   [ "$(task_field "$id" next_run)" = "None" ]
@@ -231,6 +237,7 @@ PY
 @test "run: ejecución manual actualiza run_count y deja el run en history" {
   run bash "$CLI" create --name manual --schedule "0 8 * * 1" --instructions x
   id="$(created_id)"
+  approve "$id"
   run bash "$CLI" run "$id"
   [ "$status" -eq 0 ]
   [ "$(task_field "$id" run_count)" = "1" ]
@@ -246,6 +253,7 @@ PY
 @test "run: sin ejecución real el run queda 'recorded', nunca 'completed', en run, history, list y salida" {
   run bash "$CLI" create --name honesto --schedule "0 8 * * 1" --instructions "haz algo"
   id="$(created_id)"
+  approve "$id"
   run bash "$CLI" run "$id"
   [ "$status" -eq 0 ]
   [[ "$output" == *": recorded"* ]]
@@ -268,6 +276,7 @@ PY
 @test "run error: directorio de salida imposible ⇒ status 'error', exit 1 y nunca 'recorded'" {
   run bash "$CLI" create --name rota --schedule "0 8 * * 1" --instructions x
   id="$(created_id)"
+  approve "$id"
   : > "$WORK/no-es-dir"
   SAVIA_AUTOMATIONS_OUTPUT="$WORK/no-es-dir" run bash "$CLI" run "$id"
   [ "$status" -eq 1 ]

@@ -20,7 +20,10 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from .models import RUN_ERROR, RUN_FAILED, RUN_RECORDED, RUN_RUNNING, ScheduledTask, TaskRun, now_iso
+from .models import (
+    RUN_BLOCKED, RUN_ERROR, RUN_FAILED, RUN_RECORDED, RUN_RUNNING, ScheduledTask, TaskRun, now_iso,
+)
+from .seal import revalidate
 
 logger = logging.getLogger("savia.automations.runner")
 
@@ -159,6 +162,13 @@ async def run_with_checks(
     reintento recibe el fallo como entrada nueva. Repetir con una entrada identica a la del
     intento anterior es el patron prohibido n3 de feedback_root_cause_always: se rechaza.
     """
+    # SE-460 S2: revalidar antes de ejecutar nada (ni la tarea ni sus success_checks).
+    motive = revalidate(task)
+    if motive:
+        stamp = now_iso()
+        return TaskRun(id=str(uuid.uuid4()), task_id=task.id, status=RUN_BLOCKED, started_at=stamp,
+                       finished_at=stamp, trigger=trigger, error=motive, attempts=0)
+
     executor = executor or run_scheduled_task
     cwd = check_cwd or (task.workspace or None)
     attempts = 0
