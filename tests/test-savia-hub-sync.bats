@@ -295,6 +295,27 @@ commit_in() { (cd "$1" && git add -A && git commit -qm "$2"); }
   [[ "$output" == *"git -C \"$SAVIA_HUB_PATH\" status"* ]]
 }
 
+@test "pull con rebase que falla sin empezar: error propio, sin hablar de conflicto ni de rebase a medias" {
+  hub_with_remote; bash "$SY" push --yes >/dev/null
+  other_clone; echo r > "$TMP/other hub/users/r.md"
+  SAVIA_HUB_PATH="$TMP/other hub" bash "$SY" push --yes >/dev/null
+  echo l > "$SAVIA_HUB_PATH/users/l.md"
+  # git simulado: «rebase» falla antes de crear rebase-merge; el resto va al git real
+  mkdir -p "$TMP/bin"
+  printf '#!/usr/bin/env bash\ncase "$*" in *"rebase --abort"*) echo "fatal: no rebase in progress" >&2; exit 128 ;; *" rebase "*) echo "fatal: hook rechazado" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' \
+    "$(command -v git)" > "$TMP/bin/git"
+  chmod +x "$TMP/bin/git"
+  before="$(sed -n 's/^last_sync: *//p' "$SAVIA_HUB_PATH/.savia-hub-config.md")"
+  PATH="$TMP/bin:$PATH" run bash "$SY" pull
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no llegó a empezar"* ]]
+  [[ "$output" == *"hook rechazado"* ]]
+  [[ "$output" != *"Conflicto"* ]]
+  [[ "$output" != *"a medias"* ]]
+  [ "$(cat "$SAVIA_HUB_PATH/users/l.md")" = "l" ]
+  [ "$(sed -n 's/^last_sync: *//p' "$SAVIA_HUB_PATH/.savia-hub-config.md")" = "$before" ]
+}
+
 @test "pull sin conflicto con cambios locales sin commit: integra ambos y exit 0" {
   hub_with_remote; bash "$SY" push --yes >/dev/null
   other_clone; echo r > "$TMP/other hub/users/r.md"
