@@ -217,3 +217,31 @@ create_once() { # crea una puntual vencida y aprobada; deja el id en TASK_ID
   [[ "$output" == *"--valid-untl"* ]]
   [ ! -e "$HOME/.savia/automations/seal.key" ]
 }
+
+assert_key_error() { # approve falla con mensaje, sin traza y sin sellar
+  run bash "$CLI" approve "$TASK_ID"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no se pudo sellar"* ]]
+  [[ "$output" != *"Traceback"* ]]
+  run bash "$CLI" show "$TASK_ID"
+  [[ "$output" == *'"approved_hmac": null'* ]]
+}
+
+@test "approve: clave corta (invalid) falla con mensaje y sin sellar" {
+  create_task --origin owner
+  mkdir -p "$HOME/.savia/automations"
+  printf 'corta' > "$HOME/.savia/automations/seal.key"
+  assert_key_error
+}
+
+@test "approve: clave ilegible (error) falla con mensaje y sin sellar" {
+  create_task --origin owner
+  mkdir -p "$HOME/.savia/automations/seal.key"
+  assert_key_error
+}
+
+@test "approve: directorio de la clave no creable (error) falla con mensaje" {
+  create_task --origin owner
+  : > "$HOME/.savia"
+  assert_key_error
+}
