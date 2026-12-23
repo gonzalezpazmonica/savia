@@ -285,3 +285,39 @@ for _ in range(300):
   run bash -c "grep '30 000 y 60 000' '$REPO/CHANGELOG.d/20261223-guards-recorte-2.md' 2>/dev/null | grep -v prosa"
   [ -z "$output" ] || { echo "$output"; false; }
 }
+
+audit() { cat "$WS/output/data-sovereignty-audit.jsonl" 2>/dev/null; }
+
+@test "soberanía: el corte del vigilante deja registro" {
+  printf '#!/usr/bin/env bash\nsleep 30\n' > "$WS/scripts/sovereignty-decide.sh"
+  run gate "$(text 200 fin nada | write_json "$WS/docs/a.md")"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no se pudo inspeccionar el contenido entero"* ]]
+  [ "$(audit | jq -r 'select(.reason == "watchdog_deadline") | .file')" = "$WS/docs/a.md" ] || { audit; false; }
+}
+
+@test "soberanía: la entrada que no llega entera deja registro" {
+  run bash -c "{ printf '{\"tool_input\":'; sleep 5; } | bash '$REPO/.claude/hooks/data-sovereignty-gate.sh'"
+  [ "$status" -eq 2 ]
+  [ "$(audit | jq -r .reason)" = "input_incomplete" ] || { audit; false; }
+}
+
+@test "soberanía: si el vigilante corta durante la clasificación, lo dice y lo registra" {
+  # El clasificador deja la salida abierta más allá de su tope: solo el vigilante puede cortar.
+  printf '#!/usr/bin/env bash\nsetsid sleep 20 3>&- &\n' > "$WS/scripts/sovereignty-classify.sh"
+  run gate "$(text 200 fin nada | write_json "$WS/docs/a.md")"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no se pudo clasificar en el tiempo"* ]] || { echo "$output"; false; }
+  [ "$(audit | jq -r 'select(.reason == "watchdog_deadline") | .file')" = "$WS/docs/a.md" ] || { audit; false; }
+}
+
+@test "clasificador: una respuesta sin etiqueta reconocible queda en dudoso y el changelog declara el límite" {
+  local body
+  for body in '{"response":""}' '{"response":"no es json"}' '{"response":"{}"}'; do
+    export FAKE_BODY="$body"
+    run classify <<<"$(text 200 fin nada)"
+    [ "$status" -eq 0 ] || { echo "$body: $status $output"; false; }
+    [ "$(jq -r .label <<<"$output")" = "ambiguous" ]
+  done
+  grep -q 'Límite: .*sin etiqueta reconocible' "$REPO/CHANGELOG.d/20261223-guards-recorte-2.md"
+}
