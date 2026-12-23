@@ -2,6 +2,8 @@
 // deciden, de los candidatos de M0 eligen entre M0, M1, M3, M4 y M5. El motivo queda en la traza
 // (`m6:route <ruta> <motivo>`). La consulta decide; el contenido de las notas no elige ruta.
 // AC-7: M4 solo con presupuesto declarado en la petición y con margen para llamar al modelo.
+// El informe de M4 pide que M6 no enrute a M4 hasta medir sus hipótesis de reapertura
+// (docs/audits/20261030-se489-m4.md): por defecto ese caso va a M0. Lo decide la operadora.
 // Los umbrales son hipótesis de diseño: su medición sobre el banco está pendiente (AC-5, AC-6).
 import type { RagHit } from '../../rag/types.js';
 import {
@@ -33,8 +35,13 @@ export function chooseByQuery(req: RetrievalRequest): RouteChoice | undefined {
   return undefined;
 }
 
+export interface ChoiceOptions {
+  /** Enruta a M4 el caso disperso. Apagado: ver la condición del informe de M4. */
+  m4Routing?: boolean;
+}
+
 /** Confianza (acuerdo de los recuperadores en el primer puesto) y dispersión (documentos distintos). */
-export function chooseByCandidates(req: RetrievalRequest, hits: readonly RagHit[]): RouteChoice {
+export function chooseByCandidates(req: RetrievalRequest, hits: readonly RagHit[], o: ChoiceOptions = {}): RouteChoice {
   const top = hits[0];
   if (!top) return { route: 'M0', motive: 'no-candidates' };
   const dense = hits.some(h => h.signals.denseRank !== undefined);
@@ -48,10 +55,11 @@ export function chooseByCandidates(req: RetrievalRequest, hits: readonly RagHit[
   if (!req.budgetDeclared) return { route: 'M0', motive: 'dispersed-no-budget' };
   // Una llamada para los candidatos y al menos otra para el modelo.
   if (req.budget.maxModelCalls < 2 || req.budget.maxInputTokens < 1) return { route: 'M0', motive: 'dispersed-no-model-budget' };
+  if (!o.m4Routing) return { route: 'M0', motive: 'dispersed-m4-withheld' };
   return { route: 'M4', motive: 'low-confidence-dispersed' };
 }
 
-export interface M6Options {
+export interface M6Options extends ChoiceOptions {
   id?: string;
   /** Solo tests: sustituye el destino ya decidido, para ejercitar la delegación a cada ruta. */
   override?: (choice: RouteChoice) => RouteChoice;
@@ -60,7 +68,7 @@ export interface M6Options {
 export function createM6Router(o: M6Options = {}): RetrievalRoute {
   return {
     id: o.id ?? 'M6',
-    description: 'Router determinista entre M0, M1, M3, M4 y M5 según señales de la consulta y los candidatos',
+    description: 'Router determinista entre M0, M1, M3 y M5 (M4 apagado) según señales de la consulta y los candidatos',
     contractVersion: ROUTE_CONTRACT_VERSION,
     // Con `asOf` siempre delega en M5, que lo soporta.
     supportsAsOf: true,
@@ -75,7 +83,7 @@ export function createM6Router(o: M6Options = {}): RetrievalRoute {
         return [...await found];
       };
       const decided = chooseByQuery(req)
-        ?? chooseByCandidates(req, await candidates(req.query, { k: req.k, mode: req.mode }));
+        ?? chooseByCandidates(req, await candidates(req.query, { k: req.k, mode: req.mode }), o);
       const choice = o.override ? o.override(decided) : decided;
       ctx.step('m6:route', `${choice.route} ${choice.motive}`);
       return getRoute(choice.route).run(req, { ...ctx, candidates });
