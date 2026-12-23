@@ -223,18 +223,21 @@ Medición: `scripts/bench-m34.ts` (una ruta por proceso, y `compare` con la regl
 | Orden | Señal | Ruta | Motivo |
 |---|---|---|---|
 | 1 | La petición lleva `asOf` | M5 | `as-of` |
-| 2 | La consulta pide vigencia, revisión, versión o sustitución | M5 | `temporal` |
+| 2 | La consulta nombra vigencia, revisión, versión, derogación o sustitución (también en plural y con el verbo conjugado) | M5 | `temporal` |
 | 3 | Cita cláusula, anexo, artículo o § con número | M3 | `structural-reference` |
 | 4 | Lleva un identificador con forma de código (`SE-489`, `CT-2026-014`) | M0 | `exact-identifier` |
 | 5 | Lleva una negación | M0 | `negation` |
 | 6 | Sin candidatos, o el primero lo es en los dos recuperadores | M0 | `no-candidates`, `confident` |
 | 7 | Poca confianza y los 5 primeros en 1 o 2 documentos | M1 | `low-confidence-concentrated` |
 | 8 | Poca confianza y 3 documentos | M0 | `low-confidence` |
-| 9 | Poca confianza y 4 o 5 documentos, con `budget` declarado, `maxModelCalls ≥ 2` y `maxInputTokens ≥ 1` | M4 | `low-confidence-dispersed` |
-| 10 | Como la 9, sin ese presupuesto | M0 | `dispersed-no-budget`, `dispersed-no-model-budget` |
+| 9 | Poca confianza y 4 o 5 documentos, sin `budget` declarado o sin `maxModelCalls ≥ 2` y `maxInputTokens ≥ 1` | M0 | `dispersed-no-budget`, `dispersed-no-model-budget` |
+| 10 | Como la 9, con ese presupuesto | M0 | `dispersed-m4-withheld` |
 
-- **AC-7:** M4 solo se elige si la petición declara presupuesto. Cualquier `budget` cuenta, también el que solo fija `maxHops`: el resto toma los valores por defecto.
+- **M4 apagado.** El informe de M4 (`docs/audits/20261030-se489-m4.md`) propone descartarla como ruta servible: su única ganancia sale de abrir revisiones prohibidas (+1,0 evidencias prohibidas por caso en D), una regresión de gobernanza. Dice que «M6 no debe enrutar a M4 hasta que eso se mida». La spec sí la incluye entre los destinos; lo decide la operadora. Mientras tanto la fila 10 va a M0 y el enrutado a M4 queda tras la opción `m4Routing` de `createM6Router`, que ninguna petición puede activar. `route: "M4"` explícita no cambia.
+- **AC-7:** con `m4Routing`, M4 solo se elige si la petición declara presupuesto. Cualquier `budget` cuenta, también el que solo fija `maxHops`: el resto toma los valores por defecto.
+- Los identificadores solo se reconocen en mayúsculas: `se-489` no cuenta; `COVID-19` o `UTF-8` sí.
 - Los candidatos del sondeo (filas 6 a 10) se reutilizan en la ruta elegida: no se buscan ni se descuentan dos veces.
 - Elige la petición, nunca el contenido de las notas.
+- **Señales sobre el banco** (solo la consulta, sin índice; 302 casos): los 50 de C salen `M0 exact-identifier` porque llevan `CT-2026-nnn`, y M3 no se elige en ninguna categoría: con estas señales M6 equivale a M0 en C, donde M3 tiene su ganancia medida. Hay falsos positivos temporales (B-012 «historial de versiones», B-036 «revisión de código», F-042 «revisión de control») que van a M5.
 - **Sin medir:** las señales y los umbrales son hipótesis de diseño. Los informes de M1 y M4 proponen no adoptarlas tal como están; el router las incluye porque la spec lo pide y sigue siendo opt-in. La decisión sobre M6 necesita su medición en el banco (AC-5, AC-6).
 
