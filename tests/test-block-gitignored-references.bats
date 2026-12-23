@@ -128,9 +128,10 @@ make_input() {
   [[ "$status" -eq 0 ]]
 }
 
-@test "edge: malformed JSON exits 0 gracefully" {
+@test "edge: unreadable input blocks" {
   run bash -c "echo 'not valid json at all' | bash $HOOK"
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -eq 2 ]]
+  [[ "$output" == *"malformada"* ]]
 }
 
 @test "edge: missing file_path field exits 0" {

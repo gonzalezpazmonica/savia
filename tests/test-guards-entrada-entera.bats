@@ -280,3 +280,43 @@ contenido_json() { jq -nc --arg p "$WS/scripts/nuevo.sh" --argjson c "$1" '{tool
     [ "$status" -eq 0 ]
   done
 }
+
+# ── Revisión de f586242: sin `timeout` de confianza, safe-env.sh define una función que no corta ──
+# El directorio de confianza es aquí el propio PATH sin `timeout`, para que la función exista.
+# $1: orden que escribe en la entrada del hook.
+sin_confianza() {
+  local b real; b=$(sin_timeout); real=$(command -v timeout)
+  ln -sf "$(command -v sleep)" "$b/sleep"
+  ln -sf "$(command -v realpath)" "$b/realpath"
+  run bash -c "$1"' | SAVIA_TRUSTED_BIN_DIRS="$1" PATH="$1" "$2" 8 "$1/bash" "$3"' _ \
+    "$b" "$real" "$HOOKS/block-gitignored-references.sh"
+  echo "$status $output"
+}
+
+@test "sin timeout de confianza: una entrada que llega tarde bloquea" {
+  sin_confianza 'sleep 3.5'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no llegó entera"* ]]
+}
+
+@test "sin timeout de confianza: una entrada a medias que no se cierra bloquea" {
+  sin_confianza '{ printf "{"; sleep 4.5; }'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no se pudo analizar"* ]]
+}
+
+@test "sin timeout de confianza: una entrada cortada o ilegible bloquea" {
+  local e
+  for e in '{"tool_input":{"file_path":' 'tool_input content: cortado'; do
+    sin_confianza "printf '%s' '$e'"
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "control: sin timeout de confianza, lo limpio y la entrada vacía pasan" {
+  echo limpio | escritura "$WS/scripts/nuevo.sh"
+  sin_confianza "cat '$BATS_TEST_TMPDIR/in.json'"
+  [ "$status" -eq 0 ]
+  sin_confianza ':'
+  [ "$status" -eq 0 ]
+}
