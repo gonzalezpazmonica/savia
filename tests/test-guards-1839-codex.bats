@@ -44,21 +44,31 @@ assert_pat_result() {
 @test "70 KB sin credencial pasa" { assert_pat_result 71680 none many 0; }
 @test "1 MB sin credencial pasa" { assert_pat_result 1048576 none one 0; }
 
-@test "PAT bloquea incluso al final de 1 MB sin jq ni python3" {
-  make_pat_input 1048576 end many > "$TMP/input.json"
+run_pat_sin_herramientas() {
   mkdir -p "$TMP/minimal-bin"
   for tool in jq python3; do printf '#!/bin/sh\nexit 127\n' > "$TMP/minimal-bin/$tool"; chmod +x "$TMP/minimal-bin/$tool"; done
   run bash -c 'cat "$1" | env PATH="$2:/usr/bin:/bin" CLAUDE_PROJECT_DIR="$3" bash "$4"' _ \
-    "$TMP/input.json" "$TMP/minimal-bin" "$ROOT" "$PAT_HOOK"
+    "$1" "$TMP/minimal-bin" "$ROOT" "$PAT_HOOK"
+}
+
+# El mismo entorno debe llegar al modo degradado: sin esto, el 2 puede venir de la rama con python3.
+assert_modo_degradado() {
+  printf '%s' '[]' > "$TMP/probe.json"
+  run_pat_sin_herramientas "$TMP/probe.json"
   [ "$status" -eq 2 ]
+  [[ "$output" == *"jq no disponible"* ]]
+}
+
+@test "PAT bloquea incluso al final de 1 MB sin jq ni python3" {
+  assert_modo_degradado
+  make_pat_input 1048576 end many > "$TMP/input.json"
+  run_pat_sin_herramientas "$TMP/input.json"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"credential-shaped content"* ]]
 }
 
 @test "JSON no objeto bloquea PAT sin jq ni python3" {
-  mkdir -p "$TMP/minimal-bin"
-  for tool in jq python3; do printf '#!/bin/sh\nexit 127\n' > "$TMP/minimal-bin/$tool"; chmod +x "$TMP/minimal-bin/$tool"; done
-  run bash -c 'printf "%s" "[]" | env PATH="$1:/usr/bin:/bin" CLAUDE_PROJECT_DIR="$2" bash "$3"' _ \
-    "$TMP/minimal-bin" "$ROOT" "$PAT_HOOK"
-  [ "$status" -eq 2 ]
+  assert_modo_degradado
 }
 
 @test "proyecto distinto se bloquea con proyecto activo" {
