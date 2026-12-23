@@ -261,6 +261,74 @@ vacio() {
   [ "$(q "'evidencia_registrada_como_otra_leccion' in d['plasticidad']['no_medido']")" = "True" ]
 }
 
+# historial <evidencia>: la leccion LP-1 con dos versiones de evidence_hash
+historial() {
+  git -C "$VAULT" init -q
+  lp "$VAULT" LP-1 active
+  vault_git add -A
+  vault_git commit -qm alta
+  sed -i 's/evidence_hash: aaa/evidence_hash: bbb/' "$VAULT/LP-1.md"
+  vault_git commit -qam evidencia
+}
+
+desconocido() {
+  [ "$status" -eq 0 ]
+  [ "$(q "d['plasticidad']['activas_con_historial']")" = "0" ]
+  [ "$(q "d['plasticidad']['activas_sin_historial']")" = "1" ]
+  [ "$(q "d['plasticidad']['evidencia_actualizada']")" = "None" ]
+}
+
+@test "D3: renombrar la nota no borra su cambio de evidencia" {
+  historial
+  vault_git mv LP-1.md LP-1-nombre-nuevo.md
+  vault_git commit -qm renombre
+  measure
+  [ "$(q "d['plasticidad']['activas_con_historial']")" = "1" ]
+  [ "$(q "d['plasticidad']['evidencia_actualizada']")" = "1" ]
+}
+
+@test "D3: un clon superficial es historial desconocido, no cero cambios" {
+  historial
+  git clone -q --depth 1 "file://$VAULT" "$WS/clon"
+  mkdir -p "$WS/otra"
+  mv "$WS/clon" "$WS/otra/learning"
+  measure --vault "$WS/otra"
+  desconocido
+}
+
+@test "D3: una version ilegible es historial desconocido, no cero cambios" {
+  historial
+  blob="$(git -C "$VAULT" rev-parse HEAD~1:LP-1.md)"
+  rm -f "$VAULT/.git/objects/${blob:0:2}/${blob:2}"
+  measure
+  desconocido
+}
+
+@test "D3: el historial de otra leccion seguido como renombre no cuenta como propio" {
+  git -C "$VAULT" init -q
+  lp "$VAULT" LP-1 active
+  vault_git add -A
+  vault_git commit -qm alta
+  vault_git rm -q LP-1.md
+  lp "$VAULT" LP-2 active
+  sed -i 's/evidence_hash: aaa/evidence_hash: bbb/' "$VAULT/LP-2.md"
+  vault_git add -A
+  vault_git commit -qm sustitucion
+  measure
+  desconocido
+}
+
+@test "D3: una nota copiada de otra no hereda su historial" {
+  historial
+  cp "$VAULT/LP-1.md" "$VAULT/LP-2.md"
+  sed -i 's/id: LP-1/id: LP-2/' "$VAULT/LP-2.md"
+  vault_git add -A
+  vault_git commit -qm copia
+  measure
+  [ "$(q "d['plasticidad']['activas_con_historial']")" = "2" ]
+  [ "$(q "d['plasticidad']['evidencia_actualizada']")" = "1" ]
+}
+
 @test "solo lectura: medir no modifica ningun fichero" {
   lp "$VAULT" LP-1 active
   before="$(find "$WS" -type f -exec sha256sum {} + | sort)"
