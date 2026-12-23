@@ -58,7 +58,8 @@ write_config() {
 # ── Qué respaldar ──────────────────────────────────────────────────
 # Solo raíces autorizadas (workspace o $HOME), comprobadas sobre la ruta
 # real: un enlace se archiva por los ficheros a los que apunta, y si apunta
-# fuera de las raíces se rechaza.
+# fuera de las raíces se rechaza. copy_tree repite la comprobación en cada
+# enlace anidado.
 path_authorized() {
   local real
   real=$(realpath -e -- "$1" 2>/dev/null) || return 1
@@ -101,6 +102,51 @@ get_backup_paths() {
     else
       log_error "Ruta fuera de las raíces autorizadas, omitida: $p" >&2
     fi
+  done
+}
+
+# ── Copiar al staging ──────────────────────────────────────────────
+# Recorre entrada a entrada: un enlace colgante, fuera de las raíces, en bucle
+# o hacia las propias copias se omite con aviso, sin perder el resto.
+# Args: origen destino [directorios reales ya abiertos]. Requiere dotglob y nullglob.
+copy_tree() {
+  local src="$1" dest="$2" real backups seen entry
+  shift 2
+  if [ -L "$src" ]; then
+    if [ ! -e "$src" ]; then
+      log_warn "Enlace colgante, omitido: $src"
+      return 0
+    fi
+    if ! path_authorized "$src"; then
+      log_warn "Enlace fuera de las raíces autorizadas, omitido: $src"
+      return 0
+    fi
+  fi
+  if [ ! -d "$src" ]; then
+    cp -RLp -- "$src" "$dest"
+    return
+  fi
+
+  real=$(realpath -e -- "$src")
+  backups=$(realpath -m -- "$BACKUP_DIR")
+  if [[ "$real/" == "$backups/"* || "$backups/" == "$real/"* ]]; then
+    log_warn "Contiene las propias copias, omitido: $src"
+    return 0
+  fi
+  for seen in "$@"; do
+    if [ "$seen" = "$real" ]; then
+      log_warn "Enlace en bucle, omitido: $src"
+      return 0
+    fi
+  done
+  # Un directorio ilegible daría una copia incompleta en silencio.
+  if [ ! -r "$src" ] || [ ! -x "$src" ]; then
+    log_error "Directorio sin permiso de lectura: $src"
+    return 1
+  fi
+  mkdir -p -- "$dest"
+  for entry in "$src"/*; do
+    copy_tree "$entry" "$dest/${entry##*/}" "$@" "$real"
   done
 }
 
@@ -238,13 +284,15 @@ do_now() {
   while IFS= read -r -d '' path; do paths+=("$path"); done < <(get_backup_paths)
 
   local file_count=0
+  shopt -s dotglob nullglob
   for path in "${paths[@]+"${paths[@]}"}"; do
     if [ -e "$path" ]; then
-      # -L: se archiva el contenido efectivo, no el enlace
-      cp -RLp "$path" "$staging/data/"
+      # Se archiva el contenido efectivo, no el enlace
+      copy_tree "$path" "$staging/data/${path##*/}"
       file_count=$((file_count + 1))
     fi
   done
+  shopt -u dotglob nullglob
 
   local real_files
   real_files=$(find "$staging/data" -type f | wc -l)
