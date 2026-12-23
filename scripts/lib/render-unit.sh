@@ -67,7 +67,8 @@ render_unit() {
       if (mode == 3) {
         # systemd no aplica escapes C en *Paths=: el elemento de la lista que lleva
         # la ruta sustituida va entre comillas dobles si la ruta contiene espacios.
-        if ((index($0, "/home/savia/savia") && index(R, "\"")) || (index($0, "/home/savia") && index(H, "\""))) {
+        # && liga antes que ||; sin "((", que el lint aritmético lee como bash
+        if (index($0, "/home/savia/savia") && index(R, "\"") || index($0, "/home/savia") && index(H, "\"")) {
           print "render_unit: comillas dobles no permitidas en rutas de *Paths=" > "/dev/stderr"; bad = 1; exit 1
         }
         eq = index($0, "=")

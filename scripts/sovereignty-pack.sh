@@ -22,6 +22,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# TIER entra en comparaciones aritméticas, que evalúan su contenido
+[[ "$TIER" =~ ^[123]$ ]] || { echo "ERROR: --tier must be 1, 2 or 3" >&2; exit 2; }
+
 echo -e "\n${BOLD}${CYAN}Savia Sovereignty Pack${NC} — Tier $TIER"
 echo -e "Cache: ${CYAN}$CACHE_DIR${NC}\n"
 mkdir -p "$CACHE_DIR"/{python,wheels,models,ollama,bin,node,workspace}

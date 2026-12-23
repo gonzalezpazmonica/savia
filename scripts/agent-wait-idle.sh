@@ -95,14 +95,14 @@ if [[ "$PID" -eq 0 ]]; then
 fi
 
 # Los intervalos son enteros (nunca se evalúan como expresión aritmética): timeout y sondeo >= 1, umbral >= 0
-for _pair in "timeout:$TIMEOUT:1" "poll-interval:$POLL_INTERVAL:1" "idle-threshold:$IDLE_THRESHOLD:0"; do
-  IFS=: read -r _n _v _min <<<"$_pair"
-  if ! [[ "$_v" =~ ^[0-9]{1,9}$ ]] || [[ "$((10#$_v))" -lt "$_min" ]]; then
-    echo "ERROR: --$_n must be an integer >= $_min, got: $_v" >&2
-    exit 3
-  fi
-done
+_bad_interval() { echo "ERROR: --$1 must be an integer >= $2, got: $3" >&2; exit 3; }
+# Una validación por variable: así lint-aritmetica-sin-uint la reconoce
+[[ "$TIMEOUT" =~ ^[0-9]{1,9}$ ]] || _bad_interval timeout 1 "$TIMEOUT"
+[[ "$POLL_INTERVAL" =~ ^[0-9]{1,9}$ ]] || _bad_interval poll-interval 1 "$POLL_INTERVAL"
+[[ "$IDLE_THRESHOLD" =~ ^[0-9]{1,9}$ ]] || _bad_interval idle-threshold 0 "$IDLE_THRESHOLD"
 TIMEOUT=$((10#$TIMEOUT)); POLL_INTERVAL=$((10#$POLL_INTERVAL)); IDLE_THRESHOLD=$((10#$IDLE_THRESHOLD))
+[[ $TIMEOUT -ge 1 ]] || _bad_interval timeout 1 "$TIMEOUT"
+[[ $POLL_INTERVAL -ge 1 ]] || _bad_interval poll-interval 1 "$POLL_INTERVAL"
 PROC_ROOT="${AGENT_WAIT_IDLE_PROC_ROOT:-/proc}"
 
 # ── Helper: emit result ──────────────────────────────────────────────────────
