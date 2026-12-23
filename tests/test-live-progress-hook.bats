@@ -106,10 +106,15 @@ teardown() {
 }
 
 @test "Skill: skill name logged" {
+  local reg="data/skill-invocations.jsonl" before after
+  before=$(cat "$reg" 2>/dev/null | sha256sum)
   HOME="$TEST_HOME" run bash "$HOOK" <<< '{"tool_name":"Skill","tool_input":{"skill":"pr-plan"}}'
+  after=$(cat "$reg" 2>/dev/null | sha256sum)
   run cat "$TEST_HOME/.savia/live.log"
   [[ "$output" == *"Skill"* ]]
   [[ "$output" == *"pr-plan"* ]]
+  # SE-409 S2: la suite no anota usos falsos en el registro del repo
+  [ "$before" = "$after" ]
 }
 
 # ── Task* pattern ───────────────────────────────────────
