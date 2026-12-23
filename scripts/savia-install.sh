@@ -45,6 +45,7 @@ log() {
   local step="$1" code="$2" msg="${3:-}"
   [[ -x "$LOG" ]] && bash "$LOG" write "$step" "$code" "$msg" >/dev/null 2>&1 || true
 }
+FAILED_STEPS=()
 run_step() {
   # run_step STEP DESC cmd...
   local step="$1" desc="$2"; shift 2
@@ -60,6 +61,7 @@ run_step() {
   else
     say "   ⚠ fail (registrado, no bloquea)"
     log "$step" 1 "$desc"
+    FAILED_STEPS+=("$step")
   fi
 }
 
@@ -94,6 +96,7 @@ if ! command -v node >/dev/null 2>&1 && [[ ! -x "$HOME/.savia/node/bin/node" ]];
     node_tmp_clean
     say "── node-detect: no se pudo descargar node (sin red) — recall/grafo degradados hasta instalar node"
     log "node-detect" 3 "node ausente y descarga no disponible"
+    FAILED_STEPS+=("node-detect")
   fi
 else
   log "node-detect" 0 "node ya disponible ($(node --version 2>/dev/null || echo 'local'))"
@@ -161,22 +164,32 @@ if command -v crontab >/dev/null 2>&1; then
   entry="*/30 * * * * cd $q_root && bash scripts/savia-automations.sh run-due --max 2 >> $q_log 2>&1"
   if [[ "$DRY_RUN" -eq 1 ]]; then
     log "automations-cron" 0 "dry-run"
-  else
-    # Remove old block then append new (idempotente)
-    ( crontab -l 2>/dev/null | awk -v s="$marker" -v e="$end_marker" '
+    say "── automations-cron: crontab run-due (idempotente) ✓"
+  # Remove old block then append new (idempotente)
+  elif ( crontab -l 2>/dev/null | awk -v s="$marker" -v e="$end_marker" '
         $0==s {skip=1; next} $0==e {skip=0; next} skip==0 {print}
       '
       printf '%s\n%s\n%s\n' "$marker" "$entry" "$end_marker"
-    ) | crontab - 2>/dev/null
+    ) | crontab - 2>/dev/null; then
     log "automations-cron" 0 "crontab run-due cada 30 min instalado"
+    say "── automations-cron: crontab run-due (idempotente) ✓"
+  else
+    log "automations-cron" 1 "crontab rechazó la entrada run-due"
+    say "── automations-cron: ⚠ fail (crontab rechazó la entrada)"
+    FAILED_STEPS+=("automations-cron")
   fi
-  say "── automations-cron: crontab run-due (idempotente) ✓"
 else
   log "automations-cron" 2 "crontab no disponible (opcional)"
   say "── automations-cron: crontab no disponible (opcional, usa SessionStart)"
 fi
 
-log "savia-install" 0 "done"
 say ""
-say "Savia install completado. Ver: output/install-logs/ o ~/.savia/install.log"
+if [[ ${#FAILED_STEPS[@]} -eq 0 ]]; then
+  log "savia-install" 0 "done"
+  say "Savia install completado. Ver: output/install-logs/ o ~/.savia/install.log"
+else
+  log "savia-install" 1 "done con fallos: ${FAILED_STEPS[*]}"
+  # A stderr y también con --quiet: un fallo no se silencia.
+  echo "Savia install incompleto, pasos fallidos: ${FAILED_STEPS[*]}. Ver: output/install-logs/ o ~/.savia/install.log" >&2
+fi
 exit 0
