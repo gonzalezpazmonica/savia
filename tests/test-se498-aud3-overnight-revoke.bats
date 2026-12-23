@@ -11,7 +11,7 @@ load fixtures/savia-control/setup
 setup() {
   setup_control
   export OVERNIGHT_COHERENCE_GATE=off
-  for f in overnight-sprint-loop.sh overnight-sprint-state.sh recursion-guard-export.sh; do
+  for f in overnight-sprint-loop.sh overnight-sprint-state.sh recursion-guard-export.sh savia-double-optin-check.sh; do
     cp "$SRC_ROOT/scripts/$f" "$R/scripts/"
   done
   mkdir -p "$R/scripts/control-adapters"
@@ -19,6 +19,9 @@ setup() {
   LOOP="$R/scripts/overnight-sprint-loop.sh"
   ADP="$R/scripts/control-adapters/overnight-loop.sh"
   WS="$T/ws"
+  # Puertas del bucle (opt-in SPEC-186 y rama agent/*) satisfechas: aquí se prueba la revocación.
+  git init -q -b agent/x "$WS"
+  export OVERNIGHT_SPRINT_ENABLED=true
   mkdir -p "$SAVIA_CONTROL_DIR"
   printf '{"overnight-loop":{"adapter":"%s"}}' "$ADP" > "$SAVIA_CONTROL_DIR/executors.json"
 }
@@ -42,7 +45,7 @@ _tasks() {
     echo "source \"$LOOP\""
     echo "STATE_SCRIPT=\"$T/state-wrap.sh\""
     echo "run_agent_task() { echo ran > \"$T/ran-r1\"; return 0; }"
-    echo "SPRINT_ID=r1; TASKS_FILE=\"$T/tasks-r1.json\"; MAX_TASKS=2"
+    echo "CONFIRM_AUTONOMOUS=1; SPRINT_ID=r1; TASKS_FILE=\"$T/tasks-r1.json\"; MAX_TASKS=2"
     echo "run_loop"
   } > "$T/caller.sh"
   run env SAVIA_WORKSPACE_DIR="$WS" bash "$T/caller.sh"
@@ -60,7 +63,7 @@ _tasks() {
   {
     echo "source \"$LOOP\""
     echo "run_agent_task() { echo ran > \"$T/ran-r4\"; return 0; }"
-    echo "SPRINT_ID=r4; TASKS_FILE=\"$T/tasks-r4.json\"; MAX_TASKS=1"
+    echo "CONFIRM_AUTONOMOUS=1; SPRINT_ID=r4; TASKS_FILE=\"$T/tasks-r4.json\"; MAX_TASKS=1"
     echo "run_loop"
   } > "$T/caller.sh"
   run env SAVIA_WORKSPACE_DIR="$WS" bash "$T/caller.sh"

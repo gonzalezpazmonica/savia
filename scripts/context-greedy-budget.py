@@ -467,7 +467,9 @@ def adapter_scm(path: Path) -> dict[str, Any]:
     return {"nodes": nodes}
 
 
-def adapter_acm(path: Path, _seen: set[str] | None = None) -> dict[str, Any]:
+def adapter_acm(
+    path: Path, _seen: set[str] | None = None, _root: Path | None = None
+) -> dict[str, Any]:
     """Parse a .acm markdown file into the canonical graph form.
 
     Each ``## Heading`` or ``### Heading`` line becomes a node. Body lines
@@ -480,12 +482,19 @@ def adapter_acm(path: Path, _seen: set[str] | None = None) -> dict[str, Any]:
     instead of one file at a time.
 
     Cycle guard: ``_seen`` carries already-visited canonical paths.
+
+    Confinement: includes are only followed when their canonical path (after
+    resolving ``..``, absolute paths and symlinks) stays inside ``_root``, the
+    directory of the root file. Anything outside is ignored, so an .acm cannot
+    pull arbitrary files into the injected context.
     """
     if _seen is None:
         _seen = set()
     if not path.exists():
         raise FileNotFoundError(f"ACM file not found: {path}")
     canonical = path.resolve()
+    if _root is None:
+        _root = canonical.parent
     if str(canonical) in _seen:
         return {"nodes": {}}
     _seen.add(str(canonical))
@@ -513,7 +522,11 @@ def adapter_acm(path: Path, _seen: set[str] | None = None) -> dict[str, Any]:
             nbrs.append(_slugify(ref))
         for ref in re.findall(r"@include\s+([^\s|]+)", body):
             target = (canonical.parent / ref).resolve()
-            if target.exists() and target.suffix.lower() == ".acm":
+            if (
+                target.is_relative_to(_root)
+                and target.is_file()
+                and target.suffix.lower() == ".acm"
+            ):
                 include_targets.append(target)
                 nbrs.append(target.stem.lower())
         for ref in re.findall(r"→\s+([A-Za-z][\w\-]*)", body):
@@ -551,7 +564,7 @@ def adapter_acm(path: Path, _seen: set[str] | None = None) -> dict[str, Any]:
         }
 
     for target in include_targets:
-        sub = adapter_acm(target, _seen=_seen)
+        sub = adapter_acm(target, _seen=_seen, _root=_root)
         for sub_id, sub_attrs in sub["nodes"].items():
             if sub_id not in nodes:
                 nodes[sub_id] = sub_attrs

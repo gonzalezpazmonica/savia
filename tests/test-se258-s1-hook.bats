@@ -50,21 +50,25 @@ teardown() {
 
 @test "se258-s1: Write on sensitive path triggers error" {
   run bash "$HOOK" <<< '{"tool_name":"Write","tool_input":{"file_path":"data/relacion/ledger.jsonl"}}'
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"protected path"* ]]
 }
 
 @test "se258-s1: Edit on sensitive path with large payload rejects" {
   big_path="data/relacion/$(python3 -c "print('x'*200)").jsonl"
   run bash "$HOOK" <<< "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$big_path\"}}"
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"protected path"* ]]
 }
 
-@test "se258-s1: invalid JSON input fails closed (exit 2, contrato Codex caso 10)" {
+@test "se258-s1: invalid JSON input fails closed (exit 2), no se permite sin evaluar (aud3 P2 #6)" {
   run bash "$HOOK" <<< "not-json"
   [[ "$status" -eq 2 ]]
+  [[ "$output" == *"malformada"* ]]
 }
 
-@test "se258-s1: Write sin file_path falla cerrado (exit 2)" {
+@test "se258-s1: Write without file_path fails closed (HOLD PR 1825)" {
   run bash "$HOOK" <<< '{"tool_name":"Write","tool_input":{}}'
   [[ "$status" -eq 2 ]]
+  [[ "$output" == *"malformada"* ]]
 }

@@ -27,7 +27,9 @@ from browser_helpers import (  # noqa: E402
     click_teams_chat, load_teams_extractor_js,
     list_teams_items, open_chat_by_deep_link,
 )
-from nav_url_guard import resolve_nav_urls  # noqa: E402
+from nav_url_guard import (  # noqa: E402
+    resolve_nav_urls, install_route_guard, pinned_launch_options,
+)
 
 
 def resolve_cdp_port(alias, cfg):
@@ -62,7 +64,9 @@ def run_daemon(alias, auth_mode=False):
     COMMANDS_DIR.mkdir(parents=True, exist_ok=True)
 
     # Build base Chromium args. CDP port is opt-in (0 disables it).
-    base_args = []
+    # Toda conexión del navegador sale por el proxy que fija la IP validada.
+    pin = pinned_launch_options()
+    base_args = list(pin["args"])
     if cdp_port:
         base_args.append(f"--remote-debugging-port={cdp_port}")
 
@@ -72,10 +76,11 @@ def run_daemon(alias, auth_mode=False):
         if SIGNAL.exists():
             SIGNAL.unlink()
         browser = p.chromium.launch_persistent_context(
-            session_dir, headless=False,
+            session_dir, headless=False, proxy=pin["proxy"],
             args=base_args + ["--start-maximized"],
             viewport=None, timeout=0,
         )
+        install_route_guard(browser)
         page = browser.pages[0] if browser.pages else browser.new_page()
         page.goto(mail_url, wait_until="commit")
         print(f"Auth mode: authenticate {alias} in browser. Signal when done.")
@@ -99,13 +104,14 @@ def run_daemon(alias, auth_mode=False):
         print(f"Auth OK. Daemon {alias} active (off-screen). CDP port: {cdp_port or 'disabled'}")
     else:
         browser = p.chromium.launch_persistent_context(
-            session_dir, headless=False,
+            session_dir, headless=False, proxy=pin["proxy"],
             args=base_args + [
                 "--window-position=-2000,-2000",
                 "--window-size=1200,800",
             ],
             viewport={"width": 1200, "height": 800}, timeout=0,
         )
+        install_route_guard(browser)
         page = browser.pages[0] if browser.pages else browser.new_page()
         page.goto(mail_url)
         page.wait_for_timeout(5000)

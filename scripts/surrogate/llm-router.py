@@ -19,18 +19,23 @@ import os
 import sys
 import datetime
 
-import numpy as np
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-from gp_surrogate import GPSurrogate  # noqa: E402
-from storage import History  # noqa: E402
 
 TASK_TYPES = ["routing", "code", "audit", "report"]
 THRESHOLD_BARATO = float(os.environ.get("SURROGATE_THRESHOLD_BARATO", "0.10"))
 THRESHOLD_CARO = float(os.environ.get("SURROGATE_THRESHOLD_CARO", "0.30"))
 HISTORY_DEFAULT = os.path.join(os.environ.get("WORKSPACE_DIR", os.getcwd()), "output", "surrogate-history.csv")
 TELEMETRY_DEFAULT = os.path.join(os.environ.get("WORKSPACE_DIR", os.getcwd()), "output", "surrogate-telemetry.jsonl")
+
+
+def resolve_telemetry_path(path: str) -> str:
+    """Ruta real de telemetría; debe quedar bajo <workspace>/output/. Lanza ValueError si no."""
+    ws = os.path.realpath(os.environ.get("WORKSPACE_DIR", os.getcwd()))
+    out_dir = os.path.realpath(os.path.join(ws, "output"))
+    real = os.path.realpath(path)
+    if os.path.commonpath([real, out_dir]) != out_dir or real == out_dir:
+        raise ValueError(f"--telemetry debe quedar bajo {out_dir}/ (ruta real: {real})")
+    return real
 
 
 def features_for(task_type: str, n_files: float = 0.3, n_specs: float = 0.2,
@@ -52,6 +57,8 @@ def default_profiles() -> dict:
 
 def seed_history():
     """Historial sintético determinista para arrancar el GP (sin datos reales)."""
+    import numpy as np
+    from storage import History
     rng = np.random.default_rng(7)
     items = []
     for t in TASK_TYPES:
@@ -98,6 +105,22 @@ def main():
 
     t_barato, t_caro = (float(x) for x in args.thresholds.split(","))
 
+    try:
+        telemetry = resolve_telemetry_path(args.telemetry)
+    except ValueError as e:
+        print(f"llm-router: {e}", file=sys.stderr)
+        sys.exit(3)
+
+    try:
+        os.makedirs(os.path.dirname(telemetry), exist_ok=True)
+        tel_f = open(telemetry, "a")
+    except OSError as e:
+        print(f"llm-router: error abriendo telemetría en {telemetry}: {e}", file=sys.stderr)
+        sys.exit(4)
+
+    from gp_surrogate import GPSurrogate
+    from storage import History
+
     hist = History.from_csv(args.history) if os.path.exists(args.history) else seed_history()
     gp = GPSurrogate(random_state=0).fit(hist)
 
@@ -115,16 +138,16 @@ def main():
 
     # Telemetría local (output/, gitignored — read-only respecto al repo)
     try:
-        os.makedirs(os.path.dirname(args.telemetry), exist_ok=True)
-        with open(args.telemetry, "a") as f:
+        with tel_f as f:
             f.write(json.dumps({
                 "ts": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "event": "llm-router-check",
                 "thresholds": [t_barato, t_caro],
                 "results": results,
             }) + "\n")
-    except Exception:
-        pass
+    except OSError as e:
+        print(f"llm-router: error escribiendo telemetría en {telemetry}: {e}", file=sys.stderr)
+        sys.exit(4)
 
     print(json.dumps({"mode": "check", "thresholds": [t_barato, t_caro], "results": results},
                      ensure_ascii=False, indent=2))

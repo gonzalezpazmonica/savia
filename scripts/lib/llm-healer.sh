@@ -23,6 +23,15 @@ set -uo pipefail
 #   LLM_HEALER_LLM_CMD       default "claude -p" (or set to opencode CLI)
 #   LLM_HEALER_STATS_FILE    default ${ROOT}/output/llm-healer-stats.jsonl
 #   LLM_HEALER_DEBUG         set to 1 for verbose stderr trace
+#   LLM_HEALER_DATA_LEVEL    nivel N1..N4b de la consulta. N3/N4/N4b: el heal solo
+#                            va a un proveedor local (ollama, llama-cli...); si no,
+#                            falla cerrado sin enviar nada. Solo N1/N2 (sin distinguir
+#                            mayusculas ni espacios) pasan; cualquier otro valor definido
+#                            se trata como N3+. Sin definir: sin control.
+#                            DECISION DE LA OPERADORA (aud13 r1 P1-2): que sin
+#                            LLM_HEALER_DATA_LEVEL el valor por defecto falle cerrado
+#                            (solo local) cambia el comportamiento de los llamadores; ver
+#                            el bloque `case "$(_data_level)"` de heal_run. No se hace aqui.
 #
 # Exit codes:
 #   0 ok (initial success or recovered after healing)
@@ -40,11 +49,133 @@ LLM_HEALER_DEBUG="${LLM_HEALER_DEBUG:-0}"
 
 _dbg() { [[ "$LLM_HEALER_DEBUG" == "1" ]] && echo "llm-healer: $*" >&2 || true; }
 
+
+# Lista de PERMITIDOS (aud13 r2 P1-1). Devuelve 0 si el runner NO es seguro:
+# la palabra de orden de cada segmento debe estar en la lista literal de
+# ejecutores que tratan stdin como datos; todo lo demas (interpretes, envoltorios
+# como env/nice/busybox, ${IFS}, $var, comillas partidas, redirecciones a ficheros)
+# se rechaza. `bash|sh -c X` solo se admite revisando X como orden; sin -c lee
+# stdin como codigo y se rechaza. `timeout [opc] N` se salta y se revisa la orden.
+# Nombre historico: _runner_executes_stdin (cierra en fallo: duda = rechazo).
+_runner_executes_stdin() {
+  # Sin python3 no hay filtro: cerrar (rechazar) en vez de abrir.
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 -I -c '
+import re, sys
+ALLOW = {"cat","grep","egrep","fgrep","head","tail","sort","uniq","wc","tr","cut","jq",
+         "read","echo","printf","true","false","test","[","[[","exit","return",":","sleep","date"}
+SKIP = {"fi","done","esac","then","else","do","in","!","time","if","elif","while","until"}
+WHOLE = {"for","case","select"}
+ARITH = {"-eq","-ne","-lt","-le","-gt","-ge"}
+VARTEST = {"-v","-R"}
+DENYVAR = {"BASH_ENV","ENV","SHELLOPTS","BASHOPTS","PS4","PROMPT_COMMAND","BASH_XTRACEFD","IFS","PATH","LD_PRELOAD"}
+s = sys.argv[1]
+s = s.replace("\"", " ").replace("\x27", " ")
+s = re.sub(r"[0-9]*[<>]&[0-9-]+", " ", s)
+s = re.sub(r"[0-9]*>>?\s*/dev/null", " ", s)
+segs, cur, depth = [], "", 0
+for ch in s:
+    if ch in "|&;\n`{}<>":
+        segs.append((cur, False)); cur = ""
+    elif ch == "(":
+        depth += 1; segs.append((cur, False)); cur = ""
+    elif ch == ")":
+        if depth > 0:
+            depth -= 1; segs.append((cur, False))
+        else:
+            segs.append((cur, True))
+        cur = ""
+    else:
+        cur += ch
+segs.append((cur, False))
+def unsafe(w):
+    i = 0
+    assigned = False
+    while i < len(w):
+        t = w[i]
+        m = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)=\S*", t)
+        if m:
+            # BASH_ENV/ENV/SHELLOPTS... hacen que un bash hijo cargue o ejecute
+            # stdin antes de su -c; se rechazan siempre, y cualquier asignacion
+            # delante de bash/sh.
+            if m.group(1) in DENYVAR:
+                return True
+            assigned = True
+            i += 1; continue
+        if t in SKIP:
+            i += 1; continue
+        if t in WHOLE:
+            return False
+        if t == "timeout":
+            i += 1
+            while i < len(w) and (w[i].startswith("-") or re.fullmatch(r"[0-9.]+[smhd]?", w[i])):
+                i += 1
+            continue
+        if t in ("bash", "sh"):
+            if assigned:
+                return True
+            if i + 1 < len(w) and w[i+1] == "-c":
+                w = w[i+2:]; i = 0
+                if not w: return True
+                continue
+            return True
+        if t not in ALLOW:
+            return True
+        args = w[i+1:]
+        # Estas ordenes evaluan como aritmetica (subindices a[$(...)]) lo que
+        # reciben en comparaciones numericas, -v/-R y printf -v.
+        if t == "[[" and any(a in ARITH or a in VARTEST for a in args):
+            return True
+        if t in ("test", "[") and any(a in VARTEST for a in args):
+            return True
+        if t == "printf" and "-v" in args:
+            return True
+        # sort -o/--output escribe en disco; --compress-program ejecuta un programa.
+        if t == "sort" and any(re.match(r"-[^-]*o|--(o|comp)", a) for a in args):
+            return True
+        return False
+    return False
+for seg, pattern in segs:
+    if pattern: continue
+    if unsafe(seg.split()): sys.exit(0)
+sys.exit(1)
+' "$1"
+}
+
+_llm_cmd_is_local() {
+  local -a w; read -ra w <<<"$LLM_HEALER_LLM_CMD"
+  local b="${w[0]:-}"; b="${b##*/}"
+  case "$b" in
+    ollama)
+      # Modelos en la nube de ollama (sufijo -cloud / :cloud) o servidor remoto: no es local.
+      [[ "$LLM_HEALER_LLM_CMD" == *-cloud* || "$LLM_HEALER_LLM_CMD" == *:cloud* ]] && return 1
+      local h="${OLLAMA_HOST:-}"
+      h="${h#*://}"; h="${h%%/*}"
+      # Coincidencia del host completo (IP o nombre) con puerto opcional: un
+      # prefijo como 127.0.0.1.nip.io o 0.0.0.0.evil.example no es local.
+      [[ -z "$h" || "$h" == "::1" ]] && return 0
+      [[ "$h" =~ ^(localhost|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|0\.0\.0\.0|\[::1\])(:[0-9]+)?$ ]] && return 0
+      return 1 ;;
+    llama-cli|llama-server|llamafile|llama.cpp) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Nivel de dato normalizado (minusculas, sin espacios). Vacio = sin declarar.
+_data_level() {
+  local l="${LLM_HEALER_DATA_LEVEL:-}"
+  l="${l,,}"; l="${l//[[:space:]]/}"
+  printf '%s' "$l"
+}
+
 _record_stat() {
   local healed="$1" attempts="$2" runner="$3"
   mkdir -p "$(dirname "$LLM_HEALER_STATS_FILE")" 2>/dev/null || true
   local ts; ts=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-  printf '{"ts":"%s","healed":%s,"attempts":%s,"runner":"%s"}\n' \
+  # Los datos van por argv: nunca dentro de una plantilla JSON (lint-dato-en-filtro).
+  python3 -I -c 'import json,sys
+ts,healed,attempts,runner=sys.argv[1:]
+print(json.dumps({"ts":ts,"healed":json.loads(healed),"attempts":json.loads(attempts),"runner":runner},separators=(",",":")))' \
     "$ts" "$healed" "$attempts" "$runner" \
     >> "$LLM_HEALER_STATS_FILE" 2>/dev/null || true
 }
@@ -70,6 +201,12 @@ Original input was:
 This is attempt {attempt}. Produce a corrected version that addresses the error. Return ONLY the corrected query/code, no commentary.'
   fi
 
+  if _runner_executes_stdin "$runner"; then
+    echo "ERROR: runner '${runner%% *}' ejecutaria la salida del modelo como codigo; usa un ejecutor que trate stdin como datos" >&2
+    _record_stat "false" 0 "${runner%% *}"
+    return 2
+  fi
+
   local current="$query"
   local last_stderr=""
   local attempt=0
@@ -91,6 +228,15 @@ This is attempt {attempt}. Produce a corrected version that addresses the error.
     if (( attempt >= LLM_HEALER_MAX_ATTEMPTS )); then
       break
     fi
+    case "$(_data_level)" in
+      ""|n1|n2) ;;
+      *)
+        if ! _llm_cmd_is_local; then
+          echo "ERROR: datos ${LLM_HEALER_DATA_LEVEL} (N3+ o nivel no reconocido): heal solo con proveedor local; sin egress" >&2
+          _record_stat "false" "$attempt" "${runner%% *}"
+          return 1
+        fi ;;
+    esac
     # Build heal prompt and ask the LLM for a corrected query
     local heal_prompt
     heal_prompt="${tpl//\{error\}/$last_stderr}"

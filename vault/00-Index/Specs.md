@@ -10,7 +10,7 @@ tags: [moc, index, specs]
 
 # Indice de Specs
 
-231 especificaciones tecnicas.
+230 especificaciones tecnicas.
 
 ## Propuestas
 
@@ -126,7 +126,6 @@ tags: [moc, index, specs]
 - ![[docs/propuestas/SPEC-047-requirement-pushback]]
 - ![[docs/propuestas/SPEC-048-dev-session-discard]]
 - ![[docs/propuestas/SPEC-049-depth-adjustable-review]]
-- ![[docs/propuestas/SPEC-050-reaction-engine]]
 - ![[docs/propuestas/SPEC-051-session-state-machine]]
 - ![[docs/propuestas/SPEC-052-recursive-task-decomposition]]
 - ![[docs/propuestas/SPEC-053-savia-capability-map]]

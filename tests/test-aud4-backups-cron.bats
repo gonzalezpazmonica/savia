@@ -86,6 +86,39 @@ run_upload() {
   [[ "$output" == *"Subido a NextCloud"* ]]
 }
 
+# curl falso que vuelca la config recibida por stdin (-K -)
+fake_curl_capture() {
+  cat > "$T/bin/curl" <<'EOS'
+#!/bin/bash
+[[ "$*" == *MKCOL* ]] && { cat >/dev/null; exit 0; }
+cat > "$CAPTURE_DIR/put.cfg"
+for a in "$@"; do [[ "$a" == *http_code* ]] && printf '201'; done
+exit 0
+EOS
+  chmod +x "$T/bin/curl"
+}
+
+@test "backup.sh upload: contrasena con comilla y barra invertida llega intacta a curl" {
+  fake_curl_capture
+  export CAPTURE_DIR="$T"
+  local pass='pa"ss\w\\x"'
+  printf 'cloud_type=nextcloud\nnextcloud_url=http://x.invalid\nnextcloud_user=u\nnextcloud_pass=%s\n' "$pass" > "$HOME/.pm-workspace/backup-config"
+  echo data > "$T/f.enc"
+  load_backup_lib
+  PATH="$T/bin:$PATH" run bash -c "source '$T/b.sh'; upload_nextcloud '$T/f.enc'"
+  [ "$status" -eq 0 ]
+  # Decodifica la config como lo hace curl: valor entre comillas, \\ y \" escapados
+  run python3 -I -c '
+import re, sys
+line = open(sys.argv[1]).read().rstrip("\n")
+m = re.fullmatch(r"user = \"((?:[^\"\\]|\\.)*)\"", line)
+assert m, "config de curl mal formada: " + line
+print(re.sub(r"\\(.)", r"\1", m.group(1)), end="")
+' "$T/put.cfg"
+  [ "$status" -eq 0 ]
+  [ "$output" = "u:$pass" ]
+}
+
 # ── P1-3 backup.sh do_encrypt con tar parcial ───────────────────────
 fake_tar_fail() {
   cat > "$T/bin/tar" <<'EOS'

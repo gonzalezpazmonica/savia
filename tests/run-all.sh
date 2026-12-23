@@ -42,7 +42,8 @@ TOTAL_FAIL=0
 TOTAL_SKIP=0
 
 # Find all .bats files
-BATS_FILES=$(find "$SCRIPT_DIR" -name "*.bats" -type f | sort)
+# La suite de Chromium exige Playwright y corre en su job dedicado (ci.yml, «Browser Chromium Tests»).
+BATS_FILES=$(find "$SCRIPT_DIR" -name "*.bats" -type f ! -name "test-browser-daemon-chromium.bats" | sort)
 
 if [ -n "$FILTER" ]; then
   BATS_FILES=$(echo "$BATS_FILES" | grep -i "$FILTER" || true)

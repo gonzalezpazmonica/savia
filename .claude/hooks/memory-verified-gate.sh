@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 set -uo pipefail
+# Binarios solo de directorios del sistema no escribibles (barrido-rutas 3): un jq o un python3
+# plantado delante en PATH salía 0 sin escribir nada y el guard leía «nada que evaluar». Sin la
+# librería no se puede garantizar: fallo cerrado.
+# shellcheck source=/dev/null
+source "$(dirname "${BASH_SOURCE[0]}")/lib/safe-env.sh" 2>/dev/null || { echo "BLOQUEADO [memory-verified-gate]: falta lib/safe-env.sh; no se puede evaluar." >&2; exit 2; }
+savia_safe_path
 # memory-verified-gate.sh — SE-072 Verified Memory axiom (No Execution, No Memory)
 # Event: PreToolUse | Matcher: Write | Tier: standard
 #
@@ -32,6 +38,23 @@ LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
 # Read tool call JSON.
 INPUT=$(timeout 2 cat 2>/dev/null) || true
 [[ -z "$INPUT" ]] && exit 0
+
+# Sin un jq de confianza no se sabe si el destino es la memoria: si la entrada la menciona, fallo cerrado.
+if ! savia_jq_ok; then
+  case "$INPUT" in
+    *"/memory/"*) echo "BLOQUEADO [memory-verified-gate]: jq no disponible en un directorio de confianza; no se puede evaluar." >&2; exit 2 ;;
+    *) exit 0 ;;
+  esac
+fi
+
+# Entrada que no es JSON válido: si menciona la memoria, fallo cerrado (paridad con
+# block-gitignored-references). Antes `jq … || exit 0` dejaba pasar la entrada rota.
+if ! printf '%s' "$INPUT" | jq empty >/dev/null 2>&1; then
+  case "$INPUT" in
+    *"/memory/"*) echo "BLOQUEADO [memory-verified-gate]: entrada del hook malformada; no se puede evaluar." >&2; exit 2 ;;
+    *) exit 0 ;;
+  esac
+fi
 
 TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
 [[ "$TOOL" != "Write" ]] && exit 0
@@ -94,7 +117,8 @@ _frontmatter() {
        { buf = buf $0 "\n" }
        END { if (closed) printf "%s", buf }'
 }
-[[ "$has_citation" -eq 0 ]] && printf '%s\n' "$CONTENT" | head -40 | _frontmatter | grep -qE '^([[:space:]]+)?type:[[:space:]]*(reference|feedback|user|project)' && has_citation=1
+# grep sin -q: lee toda la entrada para que pipefail no convierta un SIGPIPE en «sin cita».
+[[ "$has_citation" -eq 0 ]] && printf '%s\n' "$CONTENT" | head -40 | _frontmatter | grep -E '^([[:space:]]+)?type:[[:space:]]*(reference|feedback|user|project)' >/dev/null && has_citation=1
 
 # 5. URL reference (https://, github.com/, etc.)
 [[ "$has_citation" -eq 0 ]] && echo "$CONTENT" | grep -qE 'https?://[a-zA-Z0-9.-]+' && has_citation=1

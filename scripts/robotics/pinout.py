@@ -46,6 +46,9 @@ RPI_PICO = {
     ],
 }
 
+# Pines de alimentación/masa: admiten varios dispositivos por diseño.
+POWER_PINS = {"GND", "3V3", "5V", "VIN", "VBUS", "VSYS", "IOREF"}
+
 BOARDS = {
     "esp32": ESP32_DEVKIT_V1,
     "arduino-uno": ARDUINO_UNO,
@@ -67,16 +70,33 @@ def generate_pinout(board_key, connections=None):
     if not board:
         return f"Board '{board_key}' not found. Available: {list(BOARDS.keys())}"
 
+    valid = {a for side in ("left", "right") for p in board[side]
+             for a in p.upper().split("/") if a}
+
     conn_map = {}
     if connections:
         for c in connections:
-            pin = c.get("pin", "").upper().replace("GPIO", "G")
+            if not isinstance(c, dict):
+                raise ValueError(f"Conexión no es un diccionario: {c!r}")
+            raw = c.get("pin")
+            if not isinstance(raw, str) or not raw.strip():
+                raise ValueError(f"Conexión sin pin válido: {c!r}")
+            pin = raw.strip().upper().replace("GPIO", "G")
+            if pin not in valid:
+                raise ValueError(
+                    f"Pin '{raw}' no existe en {board['name']}")
+            shared = pin in POWER_PINS
+            if pin in conn_map and not shared:
+                raise ValueError(f"Pin '{raw}' conectado más de una vez")
             label = c.get("label", c.get("device", ""))
             color = c.get("color", "")
-            suffix = f" ── {label}"
+            suffix = f"{label}"
             if color:
                 suffix += f" ({color})"
-            conn_map[pin] = suffix
+            if pin in conn_map:
+                conn_map[pin] += f", {suffix}"
+            else:
+                conn_map[pin] = f" ── {suffix}"
 
     name = board["name"]
     left = board["left"]
@@ -97,8 +117,10 @@ def generate_pinout(board_key, connections=None):
     for i in range(rows):
         lp = left[i]
         rp = right[i]
-        l_conn = conn_map.get(lp.upper(), "")
-        r_conn = conn_map.get(rp.upper(), "")
+        l_conn = next((conn_map[a] for a in lp.upper().split("/")
+                       if a in conn_map), "")
+        r_conn = next((conn_map[a] for a in rp.upper().split("/")
+                       if a in conn_map), "")
         l_label = f"{l_conn} " if l_conn else ""
         r_label = r_conn if r_conn else ""
         l_str = f"{l_label}{lp:>4}" if lp else "    "

@@ -151,7 +151,7 @@ synthesize_chunk() {
   # corre en su propio subproceso, así que el export no se pisa entre trozos.
   export SAVIA_TTS_OUT="$out_wav" SAVIA_TTS_TEXT="$chunk_text"
   local cmd
-  cmd=$(placeholder_subst "$TTS_CMD" out SAVIA_TTS_OUT)
+  cmd=$(placeholder_subst "$TTS_CMD" out SAVIA_TTS_OUT required) || { echo "ERROR: SAVIA_TTS_CMD sin marcador {out}" >&2; return 1; }
   cmd=$(placeholder_subst "$cmd" text SAVIA_TTS_TEXT)
   if ! eval "$cmd" >/dev/null 2>"$WORKDIR/chunk_${idx}.err"; then
     echo "ERROR: TTS failed for chunk $idx" >&2
