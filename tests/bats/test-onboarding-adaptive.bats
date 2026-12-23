@@ -570,6 +570,91 @@ json.dump(d, open('$TMP/in.json','w'))"
   plan_check "$TMP/in.json" "p['status']=='ready' and 'flow-setup' in p['commands']"
 }
 
+# Smoke simulado: ejecuta las órdenes tal y como las escriben los comandos de cada frontend, en un repo
+# de juguete con su propia copia del motor. No sustituye a la sesión interactiva (modelo y botones).
+
+smoke_repo() {
+  mkdir -p "$SANDBOX/scripts" "$SANDBOX/docs" "$SANDBOX/.claude/profiles"
+  cp "$REPO/$SCRIPT" "$SANDBOX/scripts/"
+  cp -r "$REPO/docs/onboarding" "$SANDBOX/docs/"
+  cp "$REPO/.claude/profiles/savia.md" "$SANDBOX/.claude/profiles/"
+}
+
+# Órdenes del motor escritas en un comando: líneas de bloques ```bash y código en línea, con las
+# continuaciones `\` unidas. Una por línea.
+documented_commands() {
+  python3 - "$1" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read().replace("\\\n", " ")
+for line in text.split("\n"):
+    for m in re.finditer(r"python3 scripts/onboarding-plan\.py [^`]*", line):
+        print(" ".join(m.group(0).split()))
+PY
+}
+
+# Ejecuta una orden documentada. Solo se rellenan los huecos: <slug>, los `[opcionales]` y el heredoc
+# `<<'JSON' ... JSON`, que únicamente vale al final: lo escrito detrás del cierre no llega al motor.
+run_documented() {
+  local cmd="${1//<slug>/fx-pm}" input="$2"
+  cmd="$(sed -E "s/ *\[--[^]]*\]//; s/ *<<'JSON' \.\.\. JSON *$//; s/ +# .*$//" <<<"$cmd")"
+  if [[ "$cmd" == *"<<"* ]]; then
+    echo "orden mal formada (argumentos tras el heredoc): $1" >&2
+    return 90
+  fi
+  (cd "$SANDBOX" && bash -c "$cmd" < "$input")
+}
+
+@test "AC-8 smoke: las órdenes de /profile-setup corren de principio a fin en Claude Code y OpenCode" {
+  smoke_repo
+  # Con todo respondido `questions` no pregunta nada: esas dos órdenes reciben las respuestas vacías.
+  python3 -c "import json; d=json.load(open('$REPO/$FX/pm.json')); d['answers']={}; json.dump(d, open('$TMP/pending.json','w'))"
+  for binding in .claude .opencode; do
+    rm -rf "$SANDBOX/.claude/profiles/users/fx-pm"
+    mapfile -t cmds < <(documented_commands "$REPO/$binding/commands/profile-setup.md")
+    [ "${#cmds[@]}" -eq 5 ]
+    seen="" askuser=0 text=0
+    for c in "${cmds[@]}"; do
+      input="$REPO/$FX/pm.json"
+      [[ "$c" != *" questions "* ]] || input="$TMP/pending.json"
+      run run_documented "$c" "$input"
+      [ "$status" -eq 0 ]
+      case "$c" in
+        *"--render askuser"*)
+          echo "$output" | python3 -c "import json,sys; q=json.load(sys.stdin)['questions']; sys.exit(0 if q and all(x['question'] and x['options'] for x in q) else 1)"
+          askuser=1 ;;
+        *"--render text"*)
+          grep -q '^1\. ' <<<"$output"
+          grep -q '^   a) ' <<<"$output"
+          text=1 ;;
+      esac
+      seen+="$(awk '{print $3}' <<<"$c") "
+    done
+    [ "$seen" = "present questions questions plan apply " ]
+    [ "$askuser$text" = "11" ]
+    grep -qx 'tracking_extra: "savia-flow"' "$SANDBOX/.claude/profiles/users/fx-pm/tools.md"
+    [ -z "$(git -C "$SANDBOX" status --porcelain -- .claude/profiles/users)" ]
+  done
+}
+
+@test "AC-8 smoke: la orden de /onboard sobre un perfil existente solo propone cambios" {
+  smoke_repo
+  sandbox_apply --input "$FX/pm.json" --profile-dir "$SANDBOX/.claude/profiles/users/fx-pm" --confirm >/dev/null
+  for binding in .claude .opencode; do
+    mapfile -t cmds < <(documented_commands "$REPO/$binding/commands/onboard.md")
+    [ "${#cmds[@]}" -eq 1 ]
+    run --separate-stderr run_documented "${cmds[0]}" "$REPO/$FX/pm.json"
+    [ "$status" -eq 0 ]
+    echo "$output" | python3 -c "import json,sys; p=json.load(sys.stdin); sys.exit(0 if p['writes']==[] and p['unchanged']>0 else 1)"
+  done
+}
+
+@test "AC-8 negativo [reject]: el smoke rechaza una orden con argumentos detrás del heredoc" {
+  smoke_repo
+  run run_documented "python3 scripts/onboarding-plan.py plan --input - <<'JSON' ... JSON --profile-dir .claude/profiles/users/<slug>" "$REPO/$FX/pm.json"
+  [ "$status" -eq 90 ]
+  [[ "$output" == *"argumentos tras el heredoc"* ]]
+}
+
 # ── Segunda ronda de revisión (PR #1424) ─────────────────────────────────────
 
 @test "AC-6 negativo [reject]: un --profile-dir que es un enlace a otro perfil se rechaza sin escribir" {
