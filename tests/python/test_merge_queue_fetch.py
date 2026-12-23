@@ -114,6 +114,25 @@ class TestFetch(unittest.TestCase):
         self.assertEqual(w["n"], 0)
         self.assertEqual(w["excluded"].get("sin_hora_lista"), 1)
 
+    def test_empty_search_on_renamed_or_unknown_repo_fails_closed(self):
+        # la busqueda con el nombre antiguo de un repo devuelve cero sin error: no es «no hay PR»
+        for name in ("o/nuevo", None):
+            def gh(query, variables, name=name):
+                if "search(" in query:
+                    return {"data": {"search": page([])}}
+                return {"data": {"repository": {"nameWithOwner": name} if name else None}}
+            rc, d = run_fetch(gh, self.t.name)
+            self.assertEqual(rc, 2, name)
+            self.assertIsNone(d, name)
+
+    def test_empty_search_on_current_name_is_a_valid_empty_result(self):
+        def gh(query, variables):
+            if "search(" in query:
+                return {"data": {"search": page([])}}
+            return {"data": {"repository": {"nameWithOwner": "O/R"}}}
+        rc, d = run_fetch(gh, self.t.name)
+        self.assertEqual((rc, d), (0, {"prs": []}))
+
     def test_p1_2_truncation_flagged(self):
         for kw in ({"suites_more": True}, {"runs_more": True}):
             gh = FakeGh([[basic(1)]], {1: detail([[commit("a", **kw)]])})
