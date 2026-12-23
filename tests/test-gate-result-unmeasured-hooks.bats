@@ -135,12 +135,15 @@ row_hooks() { printf '%s' "$1" | cut -d'|' -f2 | grep -oE '`[a-z0-9-]+`' | tr -d
   [ -z "$failed" ]
 }
 
-@test "changelog: el fragmento de S2 solo existe si los ocho hooks registran" {
-  local hook
-  [ -e "$REPO_ROOT/CHANGELOG.d/20261223-se453-s2-no-medido.md" ] || return 0
+# El anuncio vive en CHANGELOG.d hasta que se consolida en CHANGELOG.md.
+@test "changelog: S2 se anuncia si y solo si los ocho hooks registran" {
+  local hook announced=0 registered=1
+  grep -rqsF 'SE-453 S2: ocho hooks' "$REPO_ROOT/CHANGELOG.d" "$REPO_ROOT/CHANGELOG.md" && announced=1
   for hook in $HOOKS; do
-    grep -qF 'hook_unmeasured_record' "$HOOKS_DIR/$hook.sh"
+    grep -qE '^[^#]*hook_unmeasured_record' "$HOOKS_DIR/$hook.sh" || registered=0
   done
+  echo "anunciado=$announced registran=$registered"
+  [ "$announced" -eq "$registered" ]
 }
 
 @test "evidencia: block-sensitive-tracking sin jq y con registro de rutas sale 2, y la fila lo dice" {
