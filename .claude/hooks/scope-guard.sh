@@ -45,7 +45,8 @@ except: pass
         [[ -z "$f" ]] && continue
         # Skip excluded patterns
         [[ "$f" =~ ^(CHANGELOG\.md|\.scm/|\.pr-summary\.md|output/receipts/) ]] && continue
-        if ! echo "$PATH_SET" | grep -qF "$f"; then
+        # Sin tubería: con pipefail, un acierto temprano en una lista grande se leía como «nada».
+        if ! grep -qF -- "$f" <<<"$PATH_SET"; then
           OUT_OF_COURT+="  $f\n"
         fi
       done <<< "$MODIFIED"
