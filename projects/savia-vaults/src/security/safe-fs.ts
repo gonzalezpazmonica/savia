@@ -57,6 +57,16 @@ function assertParentContained(abs: string, realRoot: string): void {
   }
 }
 
+/** `writeSync` puede escribir de menos: repite hasta el final o falla, para no firmar lo que no está. */
+function writeAll(fd: number, data: Buffer): void {
+  let done = 0;
+  while (done < data.length) {
+    const n = fs.writeSync(fd, data, done, data.length - done, done);
+    if (n <= 0) throw new Error(`escritura incompleta: ${done} de ${data.length} bytes`);
+    done += n;
+  }
+}
+
 /**
  * Escribe `abs` (ya dentro de `root`) sin seguir enlaces; no trunca nada hasta verificar el descriptor.
  * Revisión R1-3: el directorio padre se valida con realpath antes de abrir y un fichero creado por
@@ -82,7 +92,7 @@ export function writeContainedFile(root: string, abs: string, content: string | 
     assertParentContained(abs, realRoot);
     assertContained(fd, abs, realRoot);
     fs.ftruncateSync(fd, 0);
-    fs.writeSync(fd, typeof content === 'string' ? Buffer.from(content) : content, 0, undefined, 0);
+    writeAll(fd, typeof content === 'string' ? Buffer.from(content) : content);
   } catch (e) {
     if (created) { try { fs.unlinkSync(abs); } catch { /* ya no está */ } }
     throw e;
