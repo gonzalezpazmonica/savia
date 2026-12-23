@@ -6,7 +6,7 @@
 // libres. No usa el puente de la máquina y no se salta: si no arranca, falla.
 import { test, expect, type Page } from '@playwright/test'
 import { spawn, type ChildProcess } from 'child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { request } from 'https'
 import { createServer } from 'net'
 import { tmpdir } from 'os'
@@ -31,9 +31,12 @@ function freePort(): Promise<number> {
   })
 }
 
+/** Solo se fía del certificado que el puente genera en el HOME temporal; hasta que existe, no hay respuesta. */
 function answers(url: string): Promise<boolean> {
+  const cert = join(home, '.savia/bridge/cert.pem')
+  if (!existsSync(cert)) return Promise.resolve(false)
   return new Promise(done => {
-    const req = request(url, { rejectUnauthorized: false, timeout: 1000 }, res => {
+    const req = request(url, { ca: readFileSync(cert), timeout: 1000 }, res => {
       res.resume()
       done(res.statusCode === 200)
     })
