@@ -2,6 +2,85 @@
 # savia-travel-ops.sh — Pack and init operations for savia-travel.sh
 # Sourced by savia-travel.sh. Do not run directly.
 
+# El padre de la ruta cuelga de la raíz sin atravesar ningún enlace simbólico.
+travel_direct() {  # travel_direct <raíz resuelta> <ruta relativa>
+  local parent=""
+  [[ "$2" == */* ]] && parent="/${2%/*}"
+  [[ "$(realpath -m -- "$1$parent" 2>/dev/null)" == "$1$parent" ]]
+}
+
+# Estado previo de cada ruta que el tar puede crear (incluidos los padres):
+# 0 no existía, 1 existía, 2 existía a través de un enlace simbólico.
+travel_snapshot() {  # travel_snapshot <raíz resuelta> <lista del tar>; rellena TRAVEL_SEEN
+  local member rel
+  TRAVEL_SEEN=()
+  while IFS= read -r member; do
+    [[ "$member" == */* ]] || continue
+    rel="${member#*/}"; rel="${rel%/}"
+    case "/$rel/" in *//*|*/../*|*/./*) continue ;; esac
+    while :; do
+      if [[ -z "${TRAVEL_SEEN[$rel]:-}" ]]; then
+        if [[ ! -e "$1/$rel" && ! -L "$1/$rel" ]]; then TRAVEL_SEEN[$rel]=0
+        elif travel_direct "$1" "$rel"; then TRAVEL_SEEN[$rel]=1
+        else TRAVEL_SEEN[$rel]=2
+        fi
+      fi
+      [[ "$rel" == */* ]] || break
+      rel="${rel%/*}"
+    done
+  done <<< "$2"
+}
+
+# Borra solo lo que ha creado esta ejecución: nada que ya existiera y nada
+# fuera del destino. Los directorios, solo con rmdir (nunca recursivo).
+travel_discard() {  # travel_discard <raíz resuelta> <destino ya existía: 0|1>
+  local root="$1" rel path rc=0
+  while IFS= read -r rel; do
+    [[ -n "$rel" ]] || continue
+    path="$root/$rel"
+    [[ "${TRAVEL_SEEN[$rel]}" != 1 && ( -e "$path" || -L "$path" ) ]] || continue
+    if ! travel_direct "$root" "$rel"; then
+      [[ "${TRAVEL_SEEN[$rel]}" == 2 ]] && continue
+      echo "❌ Written through a symlink, not deleted: $path" >&2; rc=1
+    elif [[ -d "$path" && ! -L "$path" ]]; then
+      rmdir -- "$path" || { echo "❌ Could not delete: $path" >&2; rc=1; }
+    else
+      rm -f -- "$path" || { echo "❌ Could not delete: $path" >&2; rc=1; }
+    fi
+  done < <(printf '%s\n' "${!TRAVEL_SEEN[@]}" | LC_ALL=C sort -r)
+  if [[ "$2" == 0 && -d "$root" ]]; then
+    rmdir -- "$root" || { echo "❌ Could not delete: $root" >&2; rc=1; }
+  fi
+  return "$rc"
+}
+
+# Lee el tar entero antes de extraer: uno roto o vacío no debe tocar el destino.
+# Vacío = nada bajo el primer componente, que es lo que descarta --strip-components.
+# Si la extracción falla a mitad, lo parcial se borra (travel_discard).
+safe_extract() {  # safe_extract <tar.gz> <destino>
+  local list root existed=0 retry="The encrypted copy was not touched; you can retry."
+  local -A TRAVEL_SEEN
+  if ! list=$(tar --quoting-style=literal -tzf "$1") || ! grep -q '/.' <<< "$list"; then
+    echo "❌ Extraction failed: damaged or empty archive. $2 was not modified. $retry" >&2; return 1
+  fi
+  [[ -d "$2" ]] && existed=1
+  if ! { mkdir -p "$2" && root=$(realpath -e -- "$2"); }; then
+    echo "❌ Extraction failed: cannot use $2. $retry" >&2; return 1
+  fi
+  travel_snapshot "$root" "$list"
+  tar xzf "$1" -C "$root" --strip-components=1 && return 0
+  if travel_discard "$root" "$existed"; then
+    echo "❌ Extraction failed: files created by this run were deleted." >&2
+  else
+    echo "❌ Extraction failed: some partial files could NOT be deleted (listed above)." >&2
+  fi
+  if [[ "$existed" == 1 ]]; then
+    echo "⚠️  $2 may be incomplete: files that already existed may have been overwritten." >&2
+  fi
+  echo "$retry" >&2
+  return 1
+}
+
 # ── Pack: create portable package ───────────────────────────────────
 do_pack() {
   local ts pkg_dir version size

@@ -104,7 +104,8 @@ main() {
 
   # Unpack
   echo "📦 Unpacking workspace..."
-  local tmp_dir=$(mktemp -d)
+  # Global: el trap EXIT se ejecuta cuando main ya ha retornado.
+  tmp_dir=$(mktemp -d)
   trap 'rm -rf "$tmp_dir"' EXIT
 
   if ! SAVIA_TRAVEL_PASS="$passphrase" openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 \
@@ -115,9 +116,19 @@ main() {
     return 1
   fi
 
+  # Ensayo en un directorio aparte: un tar roto no debe tocar el destino.
+  mkdir "$tmp_dir/check"
+  if ! tar xzf "$tmp_dir/savia.tar.gz" -C "$tmp_dir/check" --strip-components=1 ||
+    [[ -z "$(ls -A "$tmp_dir/check")" ]]; then
+    echo "❌ Extraction failed: damaged or empty archive. $HOME/claude/ was not modified."
+    return 1
+  fi
+
   mkdir -p "$HOME/claude"
-  tar xzf "$tmp_dir/savia.tar.gz" -C "$HOME/claude" \
-    --strip-components=1 2>/dev/null || true
+  if ! tar xzf "$tmp_dir/savia.tar.gz" -C "$HOME/claude" --strip-components=1; then
+    echo "❌ Extraction failed: $HOME/claude/ may be incomplete."
+    return 1
+  fi
 
   mkdir -p "$HOME/.claude" "$HOME/.pm-workspace"
   [[ -d "$HOME/claude/.claude" ]] && \

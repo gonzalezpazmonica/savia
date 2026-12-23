@@ -303,10 +303,10 @@ do_now() {
 
   log_info "Ficheros recopilados: $real_files"
 
-  # Manifiesto SHA256: rutas relativas, sin incluirse a sí mismo
-  ( cd "$staging/data" && find . -type f ! -name MANIFEST.sha256 -print0 | \
-      sort -z | xargs -0 sha256sum ) > "$staging/MANIFEST.sha256"
-  mv "$staging/MANIFEST.sha256" "$staging/data/MANIFEST.sha256"
+  # Manifiesto SHA256: rutas relativas (el staging ya no existe al restaurar) y
+  # sin autolistarse; un MANIFEST.sha256 anidado es un fichero más.
+  (cd "$staging/data" && find . -type f ! -path ./MANIFEST.sha256 -exec sha256sum {} +) \
+    > "$staging/data/MANIFEST.sha256"
 
   local timestamp
   timestamp=$(date +%Y%m%d-%H%M%S)
@@ -374,6 +374,44 @@ do_now() {
   return 0
 }
 
+# ── Verificar integridad ───────────────────────────────────────────
+# Falla ante cualquier discrepancia y nombra los ficheros afectados.
+# Los backups anteriores guardaban rutas absolutas del staging
+# (.../staging-PID/data/x) y el manifiesto se listaba a sí mismo: se traducen.
+# Se recalculan las líneas y se comparan enteras, sin "sha256sum -c": uutils
+# no admite ahí los nombres escapados (línea que empieza por "\").
+verify_manifest() {
+  local dir="$1"
+  if [ ! -f "$dir/MANIFEST.sha256" ]; then
+    log_error "Falta MANIFEST.sha256: no se puede comprobar ningún fichero."
+    log_error "backup.sh lo ha escrito siempre: la copia está incompleta o no la generó él."
+    return 1
+  fi
+
+  local entries actual bad
+  local text_mode='s/^\(\\\{0,1\}[0-9a-f]\{64\}\) \*/\1  /'
+  entries=$(sed \
+    -e 's#^\(\\\{0,1\}[0-9a-f]\{64\} [ *]\)/.*/\.pm-workspace/backups/staging-[0-9]\{1,\}/data/#\1./#' \
+    -e "$text_mode" \
+    -e '\#^[0-9a-f]\{64\}  \./MANIFEST\.sha256$#d' "$dir/MANIFEST.sha256")
+  if [ -z "$entries" ] || grep -qv '^\\\{0,1\}[0-9a-f]\{64\}  \./' <<< "$entries"; then
+    log_error "MANIFEST.sha256 vacío o con formato inválido."
+    return 1
+  fi
+  actual=$(cd "$dir" && find . -type f ! -path ./MANIFEST.sha256 -exec sha256sum {} + |
+    sed "$text_mode")
+
+  # Alterados, ausentes (o que ya no son ficheros) y sobrantes.
+  bad=$(LC_ALL=C comm -3 <(printf '%s\n' "$entries" | LC_ALL=C sort) \
+    <(printf '%s\n' "$actual" | LC_ALL=C sort) |
+    sed 's/^\t//; s/^\\\{0,1\}[0-9a-f]\{64\}  //; s#^\./##' | LC_ALL=C sort -u)
+
+  [ -z "$bad" ] && return 0
+  log_error "Ficheros que no coinciden con el manifiesto:"
+  printf '%s\n' "$bad" | sed 's/^/  /'
+  return 1
+}
+
 # ── Restaurar ──────────────────────────────────────────────────────
 do_restore() {
   ensure_config
@@ -400,19 +438,24 @@ do_restore() {
     return 1
   fi
 
-  local restore_dir="$BACKUP_DIR/restore-$$"
+  # Directorio nuevo: restos de otra restauración contarían como sobrantes,
+  # y si algo falla solo se borra lo creado por esta ejecución.
+  local restore_dir
+  restore_dir=$(mktemp -d "$BACKUP_DIR/restore-XXXXXX")
   if ! do_decrypt "$latest" "$restore_dir" "$passphrase"; then
-    safe_rm_rf "$BACKUP_DIR" "$restore_dir" || true
+    if safe_rm_rf "$BACKUP_DIR" "$restore_dir"; then
+      log_info "Borrados los datos parciales de esta restauración."
+    else
+      log_error "No se pudieron borrar los datos parciales sin cifrar: bórralos a mano en $restore_dir/"
+    fi
+    log_info "La copia cifrada no se ha tocado: puedes reintentar."
     return 1
   fi
 
   log_info "Verificando SHA256..."
-  if [ ! -f "$restore_dir/data/MANIFEST.sha256" ]; then
-    log_error "El backup no trae manifiesto: no se puede verificar la integridad"
-    return 1
-  fi
-  if ! ( cd "$restore_dir/data" && sha256sum -c MANIFEST.sha256 --quiet >/dev/null 2>&1 ); then
-    log_error "Hay ficheros que no coinciden con el manifiesto; restauración en $restore_dir/data/ NO fiable"
+  if ! verify_manifest "$restore_dir/data"; then
+    log_error "La restauración ha fallado: integridad no comprobada."
+    log_info "Lo descifrado se conserva en $restore_dir/ para rescatarlo a mano; no lo des por bueno."
     return 1
   fi
   log_ok "Integridad verificada"
