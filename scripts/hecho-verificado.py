@@ -159,11 +159,17 @@ def aviso_estado(job, st, sha, det):
         return "aviso=Trabajo %s: verificado por %s sobre `%s`" % (job, linea(det["pasa"]), sha[:7])
     if st == "refutado":
         return "aviso=Trabajo %s: refutado. El trabajador dijo OK; falla `%s`" % (job, linea(det["falla"]))
-    txt = "Trabajo %s: declarado, sin verificar. El trabajador dice que está hecho. Falta una revisora distinta o tus pruebas" % job
+    txt = "Trabajo %s: declarado, sin verificar. El trabajador dice que está hecho" % job
+    if "pasa" not in det:  # si una independiente ya aprobó, no falta revisora
+        txt += ". Falta una revisora distinta o tus pruebas"
     if det.get("viejas"):
         txt += ". La verificación es de un SHA anterior"
+    for ref, clase, ver in det.get("ajenas", []):
+        txt += ". Falla `%s` (%s de %s), que no es independiente: no se verifica" % (linea(ref), clase, linea(ver))
     if det.get("propone"):
         txt += ". El trabajador propone esta comprobación: `%s`. No cuenta hasta que la apruebes" % linea(det["propone"])
+    if det.get("propone_rojo"):
+        txt += ". Esa comprobación está en rojo"
     if det.get("propia_falla"):
         txt += ". La comprobación propia del ejecutor falla"
     return "aviso=" + txt
@@ -221,13 +227,15 @@ def evaluar(estado, prr, job, ev, orch, repo=None, det=None):
         # solo si aprobarla la haría contar: nunca ci_propio ni verificada por el propio ejecutor
         if pp == ejec and ver != ejec and clase != "ci_propio" and not aprobada(r, ejec, orch):
             det["propone"] = r.get("ref") or clase
+            det["propone_rojo"] = res == "fallida"
         if indep and pp != ver:
             indep = aprobada(r, ejec, orch)
         if not indep:
             if res == "fallida" and ver == ejec:
                 propia_falla = det["propia_falla"] = True
-            elif res == "fallida" and ajena_falla is None:
-                ajena_falla = (clase, ver)
+            elif res == "fallida":
+                ajena_falla = ajena_falla or (clase, ver)
+                det.setdefault("ajenas", []).append((r.get("ref") or clase, clase, ver))
             continue
         indeps.add(clase)
         (pasan if res == "superada" else fallan).append((clase, ver))
