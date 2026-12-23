@@ -80,7 +80,7 @@ else
   # palabra (no letra a ambos lados): antes casaba en la clave «file_path» y bloqueaba todo Write/Edit
   # (revisión r1 #1698, P2-3). Si no lo nombra, solo se evalúa una ruta literal simple; lo demás bloquea.
   if [[ -n "$INPUT" ]] && ! savia_jq_ok; then
-    if printf '%s' "$INPUT" | grep -qiE '(^|[^a-z])pat([^a-z]|$)|token|secret' \
+    if grep -qiE '(^|[^a-z])pat([^a-z]|$)|token|secret' < <(printf '%s' "$INPUT") \
       || ! INPUT_PATH=$(_literal_path "$INPUT"); then
       echo "BLOQUEADO [block-pat-file-write]: jq no disponible en un directorio de confianza; no se puede evaluar." >&2
       exit 2
@@ -254,7 +254,9 @@ _CONTENT_CRED_RE='(^|[^A-Za-z0-9])[a-z2-7]{52}([^A-Za-z0-9]|$)|gh[pousr]_[A-Za-z
 _content_has_credential() {
   local content="$1"
   [[ -z "$content" ]] && return 1
-  printf '%s' "$content" | grep -Eq "$_CONTENT_CRED_RE"
+  # Sin tubería: con pipefail, grep -q cerraba al acertar, printf moría por SIGPIPE y un contenido de
+  # más de 64 KB con la credencial al principio pasaba.
+  grep -Eq "$_CONTENT_CRED_RE" < <(printf '%s' "$content")
 }
 
 # Exception de contenido, estrecha: solo tests/ y *.bats pueden llevar valores

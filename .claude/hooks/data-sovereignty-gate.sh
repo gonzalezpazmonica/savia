@@ -256,6 +256,9 @@ if command -v python3 >/dev/null 2>&1; then
   NORM_CONTENT=$(printf '%s' "$CONTENT" | python3 -c "import sys,unicodedata;print(unicodedata.normalize('NFKC',sys.stdin.read()))" 2>/dev/null) || NORM_CONTENT="$CONTENT"
 fi
 
+# Las búsquedas de abajo leen por sustitución de procesos, nunca por tubería: con pipefail, grep -q
+# cerraba al acertar, el productor moría por SIGPIPE y un secreto al principio de un texto de más de
+# 64 KB no bloqueaba.
 # Cross-write: if file exists, combine existing + new content for split detection
 CROSSWRITE_PAT='Server=.*[Pp]assword=|[Pp]assword=.*Server='
 if [[ -f "$FILE_PATH" ]]; then
@@ -263,7 +266,7 @@ if [[ -f "$FILE_PATH" ]]; then
   EXISTING=$(cat -- "$FILE_PATH" 2>/dev/null) || true
   if [[ -n "$EXISTING" ]]; then
     COMBINED="${EXISTING} ${NORM_CONTENT}"
-    if echo "$COMBINED" | grep -qiE "$CROSSWRITE_PAT"; then
+    if grep -qiE "$CROSSWRITE_PAT" < <(printf '%s\n' "$COMBINED"); then
       block_fallback "split_write"
     fi
   fi
@@ -403,7 +406,7 @@ elif command -v base64 >/dev/null 2>&1; then
   fi
   for blob in $B64_BLOBS; do
     DECODED=$(echo "$blob" | base64 -d 2>/dev/null) || continue
-    if echo "$DECODED" | grep -qiE "$B64_SECRET_RE"; then
+    if grep -qiE "$B64_SECRET_RE" < <(printf '%s\n' "$DECODED"); then
       block_fallback "base64_credential"
     fi
   done
@@ -411,21 +414,21 @@ fi
 
 # Inline regex on normalized content
 CRED_CONN='(jdbc:|mongodb[+]srv://)'
-if echo "$NORM_CONTENT" | grep -qiE "$CRED_CONN"; then
+if grep -qiE "$CRED_CONN" < <(printf '%s\n' "$NORM_CONTENT"); then
   block_fallback "connection_string"
-elif echo "$NORM_CONTENT" | grep -qiE "$CROSSWRITE_PAT"; then
+elif grep -qiE "$CROSSWRITE_PAT" < <(printf '%s\n' "$NORM_CONTENT"); then
   block_fallback "connection_string"
-elif echo "$NORM_CONTENT" | grep -qE "AKIA[0-9A-Z]{16}"; then
+elif grep -qE "AKIA[0-9A-Z]{16}" < <(printf '%s\n' "$NORM_CONTENT"); then
   block_fallback "aws_key"
-elif echo "$NORM_CONTENT" | grep -qE '(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82,})'; then
+elif grep -qE '(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{82,})' < <(printf '%s\n' "$NORM_CONTENT"); then
   block_fallback "github_token"
-elif echo "$NORM_CONTENT" | grep -qE 'sk-(proj-)?[A-Za-z0-9]{32,}'; then
+elif grep -qE 'sk-(proj-)?[A-Za-z0-9]{32,}' < <(printf '%s\n' "$NORM_CONTENT"); then
   block_fallback "openai_key"
-elif echo "$NORM_CONTENT" | grep -qE 'sv=20[0-9]{2}-'; then
+elif grep -qE 'sv=20[0-9]{2}-' < <(printf '%s\n' "$NORM_CONTENT"); then
   block_fallback "azure_sas"
-elif echo "$NORM_CONTENT" | grep -qiE -- '-----BEGIN.*PRIV[AEIOU]*TE KEY-----'; then
+elif grep -qiE -- '-----BEGIN.*PRIV[AEIOU]*TE KEY-----' < <(printf '%s\n' "$NORM_CONTENT"); then
   block_fallback "private_key"
-elif echo "$NORM_CONTENT" | grep -qE '(192\.168\.[0-9]+\.[0-9]+|10\.[0-9]+\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+)'; then
+elif grep -qE '(192\.168\.[0-9]+\.[0-9]+|10\.[0-9]+\.[0-9]+\.[0-9]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]+\.[0-9]+)' < <(printf '%s\n' "$NORM_CONTENT"); then
   if [[ "$IN_PUBLIC_PROJECT" == "true" ]]; then
     echo "WARNING [Savia Shield]: IP interna en $FILE_PATH (proyecto público; revisa que sea un dato de ejemplo)" >&2
   else

@@ -84,7 +84,8 @@ for proj_dir in "$PROJECTS_DIR"/*/; do
   [[ -d "$proj_dir" ]] || continue
   pname=$(basename "$proj_dir")
   [[ "$pname" == "$ACTIVE" || "$pname" == "savia-web" ]] && continue
-  if printf '%s' "$HOOK_INPUT" | grep -q "projects/${pname}/" 2>/dev/null; then
+  # Sin tubería: con pipefail, el SIGPIPE de grep -q escondía el acierto en entradas de más de 64 KB.
+  if grep -q "projects/${pname}/" < <(printf '%s' "$HOOK_INPUT") 2>/dev/null; then
     CANDIDATES["$pname"]=1
   fi
 done
