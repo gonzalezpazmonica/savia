@@ -59,8 +59,9 @@ Proceso:
 
 ## Data Pipeline (SPEC-SKILL-FEEDBACK)
 
-Invocaciones en `data/skill-invocations.jsonl` via `scripts/skill-feedback-log.sh`.
-Efectividad calculada por `scripts/skill-feedback-rank.sh`. Ver con `/skill-rank`.
+Invocaciones en `data/skill-invocations.jsonl`: cada uso lo anota `live-progress-hook.sh`
+(sin resultado) y `scripts/skill-feedback-log.sh` anota resultado y valoración.
+`scripts/skill-feedback-rank.sh` puntúa solo las entradas con resultado. Ver con `/skill-rank`.
 
 ## Integracion
 
