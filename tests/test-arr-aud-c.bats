@@ -127,6 +127,46 @@ WRAP
   [[ "$output" == *"No hay ficheros"* ]]
 }
 
+# Copia cifrada sintética. $1: integra | alterada | sin-manifiesto | formato-anterior
+restore_backup() {
+  local d="$T/pl/data" pw="clave-inventada-123" bk="$T/home/.pm-workspace/backups"
+  mkdir -p "$d" "$bk" "$T/ws"
+  echo uno > "$d/uno.txt"
+  (cd "$d" && sha256sum ./uno.txt) > "$T/manifest"
+  case "$1" in
+    integra)  cp "$T/manifest" "$d/MANIFEST.sha256" ;;
+    alterada) cp "$T/manifest" "$d/MANIFEST.sha256"; echo otro > "$d/uno.txt" ;;
+    formato-anterior)
+      sed 's#  \./#  /home/otra/.pm-workspace/backups/staging-42/data/#' \
+        "$T/manifest" > "$d/MANIFEST.sha256" ;;
+  esac
+  tar czf - -C "$T/pl" data | openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 \
+    -pass "pass:$pw" -out "$bk/pm-backup-20260101-000000.enc"
+  HOME="$T/home" PM_WORKSPACE_ROOT="$T/ws" run bash "$ROOT/scripts/backup.sh" restore <<< "$pw"
+}
+
+@test "backup: restore con un fichero alterado falla, lo nombra y no anuncia éxito" {
+  restore_backup alterada
+  [ "$status" -ne 0 ]
+  [[ "$output" == *uno.txt* ]]
+  [[ "$output" != *"Ficheros restaurados"* ]]
+}
+
+@test "backup: restore sin MANIFEST.sha256 falla" {
+  restore_backup sin-manifiesto
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Ficheros restaurados"* ]]
+}
+
+@test "backup: restore de una copia íntegra, también con el manifiesto anterior" {
+  restore_backup integra
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Integridad verificada"* ]]
+  restore_backup formato-anterior
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Integridad verificada"* ]]
+}
+
 # ── watchdog ────────────────────────────────────────────────────────────────
 
 # Una vuelta del bucle con red caída. La ruta compartida antigua se redirige a
@@ -166,7 +206,7 @@ status_files() { # contenido account1 (account2 siempre sano)
   export SAVIA_DAEMON_STATUS_DIR="$T"
   NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   printf '%s' "${1//@NOW@/$NOW}" > "$T/account1-status.json"
-  printf '{"status":"running","ts":"%s"}' "$NOW" > "$T/account2-status.json"
+  printf '{"status":"running","ts":"%s","pid":%s}' "$NOW" "$$" > "$T/account2-status.json"
 }
 
 @test "daemon-auth: running reciente con proceso muerto no es ok" {
@@ -181,6 +221,12 @@ status_files() { # contenido account1 (account2 siempre sano)
   status_files "{\"status\":\"running\",\"ts\":\"@NOW@\",\"pid\":$$}"
   run bash "$ROOT/scripts/check-daemon-auth.sh"
   [ "$status" -eq 0 ]
+}
+
+@test "daemon-auth: running reciente sin pid no es ok" {
+  status_files '{"status":"running","ts":"@NOW@"}'
+  run bash "$ROOT/scripts/check-daemon-auth.sh"
+  [ "$status" -eq 3 ]
 }
 
 @test "daemon-auth: texto que no es JSON es corrupto" {
