@@ -167,3 +167,34 @@ hook_in_real() {
   hook_in_real project-isolation-gate.sh "$json" "${sin[@]}" GIT_DIR="$REAL/.git" GIT_WORK_TREE="$OTHER"
   [ "$status" -eq 2 ]
 }
+
+# ── Casos límite: GIT_DIR vacío o inexistente no apaga el bloqueo ──
+@test "agent-hook-premerge: GIT_DIR vacío (empty) sigue bloqueando el secreto en stage" {
+  printf 'k=AKIA%s\n' ABCDEFGHIJKLMNOP > src/k.txt
+  git add src/k.txt
+  run bash -c 'printf %s "$1" | AGENT_HOOKS_MODE=hard-block GIT_DIR= bash "$2"' _ \
+    "$(cmd_event 'git merge rama')" "$H/agent-hook-premerge.sh"
+  [ "$status" -eq 2 ]
+}
+
+@test "prompt-hook-commit: GIT_DIR inexistente (nonexistent) sigue bloqueando el mensaje inválido" {
+  echo x > src/a.txt
+  git add src/a.txt
+  run bash -c 'printf %s "$1" | PROMPT_HOOKS_MODE=hard-block GIT_DIR="$2" bash "$3"' _ \
+    "$(cmd_event 'git commit -m "corto"')" "$T/no-existe" "$H/prompt-hook-commit.sh"
+  [ "$status" -eq 2 ]
+}
+
+@test "contract-test-guard: GIT_DIR inexistente (nonexistent) sigue bloqueando el contrato sellado" {
+  sealed_setup
+  hook_in_real contract-test-guard.sh "$SEALED" GIT_DIR="$T/no-existe"
+  [ "$status" -eq 2 ]
+}
+
+@test "hooks con autoridad: ninguno falla en abierto por perder set -uo pipefail" {
+  local f
+  for f in agent-hook-premerge block-project-whitelist contract-test-guard project-isolation-gate \
+    prompt-hook-commit repeat-tool-guard stop-dod-gate stop-quality-gate tdd-gate; do
+    head -n 8 "$H/$f.sh" | grep -q '^set -uo pipefail$'
+  done
+}

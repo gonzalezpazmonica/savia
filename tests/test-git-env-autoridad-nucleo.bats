@@ -198,3 +198,39 @@ print(m.repo_de_origin(sys.argv[2]))' "$ROOT/scripts/merge-sprint-policy.py" "$R
   [ "$status" -eq 4 ]
   grep -q '"repo":"github.com/test-org/repo-a"' "$T/grants/merge.request"
 }
+
+# ── Casos límite: GIT_DIR vacío o inexistente no deja a ningún guion sin leer su repo ──
+@test "operator-grant: firma inválida (invalid) de clave ajena se rechaza con GIT_DIR vacío y no emite grant" {
+  grant_setup
+  request_and_sign "$T/foreign"
+  run env GIT_DIR= bash "$GRANT" grant --scope merge --signature "$T/req.sig"
+  [ "$status" -ne 0 ]
+  [ ! -e "$T/grants/merge.json" ]
+  # El rechazo es por la firma, no porque el guion se quede sin repositorio.
+  run env GIT_DIR= bash "$GRANT" grant --scope merge --resource pr:1 --context t --ttl-hours 1
+  [ "$status" -eq 4 ]
+}
+
+@test "operator-grant: GIT_DIR inexistente (nonexistent) no deja la petición sin identidad" {
+  grant_setup
+  run env GIT_DIR="$T/no-existe" bash "$GRANT" grant --scope merge --resource pr:1 --context t --ttl-hours 1
+  [ "$status" -eq 4 ]
+  grep -q '"repo":"github.com/test-org/repo-a"' "$T/grants/merge.request"
+}
+
+@test "confidentiality-scan --pr: GIT_DIR vacío (empty) da error por el hallazgo, no por falta de repo" {
+  scan_setup
+  git -C "$REAL" add nuevo.txt; git -C "$REAL" commit -qm pr
+  run env GIT_DIR= bash "$SCAN" --pr --blocklist "$T/bl"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *'"result":"findings"'* || "$output" == *"resultado: findings"* ]]
+}
+
+@test "push-pr: GIT_DIR inexistente (nonexistent) sigue bloqueando el merge desde main" {
+  mkdir -p "$REAL/scripts"
+  cp "$ROOT/scripts/push-pr.sh" "$REAL/scripts/"
+  new_repo "$REAL" https://github.com/test-org/repo-a.git
+  run env GIT_DIR="$T/no-existe" bash "$REAL/scripts/push-pr.sh" --merge
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"On main"* ]]
+}
