@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# Guard de cúpulas, hallazgos B1, B2 y N3 de la revisión: EN ROJO hasta que exista su parche.
-# No está en CI. Al aplicar el arreglo, se une a test-dome-guard-destinos.bats.
+# Guard de cúpulas, hallazgos B1, B2 y N1 de la revisión. Pasa solo con el parche del guard aplicado;
+# el parche de CI que añade test-dome-guard-destinos.bats añade también esta suite.
 # Ref: docs/specs/SE-436-savia-space-projects-and-domes.spec.md (§5, DUAL_BINDING)
 
 setup() {
@@ -52,22 +52,26 @@ expect() {
   expect ask "bash -c \"sort -o '\$f' src/a\"" "bash -c \"tee '\$f'\"" "sh -c \"echo x > '\$f'\"" \
     "bash -c \"cp src/a '\$f'\"" "bash -c \"rm '\$f'\"" "eval \"tee '\$f'\"" "bash -c \"tee '\${f}'\"" \
     "bash -c \"tee '\$(echo z)'\"" "bash -c \"tee '\$1'\"" "bash -c \"sort -o'\$f' src/a\"" \
-    'bash -c "tee \\$f"' "sh -c \"bash -c \\\"tee '\$f'\\\"\"" "bash -c \"tee '\$HOME/notas/a'\""
+    'bash -c "tee \\$f"' "sh -c \"bash -c \\\"tee '\$f'\\\"\"" "bash -c \"tee '\$HOME/notas/a'\"" \
+    "bash -c \"tee 'src/\$f'\""
   expect pass "bash -c \"sort '\$f'\"" "eval \"echo '\$f'\"" "bash -c \"cat '\$f' > src/out\"" \
-    "bash -c \"tee '\$HOME/x'\""
+    "bash -c \"tee '\$HOME/x'\"" "bash -c \"grep '\$f' src/a\""
 }
 
 @test "after an unreadable cd, deleting, moving, wrapped writes and git changes on relative paths ask" {
   expect ask 'cd "$d" && rm a' 'cd "$d" && rm -f a b' 'cd "$d" && mv a b' 'cd "$d" && timeout 5 tee a' \
     'cd "$d" && git rm a' 'cd "$d" && git checkout -- a' 'cd "$d" && nice -n 5 mv a b' 'pushd "$d"; rm -r .' \
     'cd "$d" && ls | xargs rm' 'cd "$d" && find . -delete' 'cd "$d" && find -delete' \
-    'cd "$d" && git -C src commit -m x' 'cd "$d" && env A=1 cp src/a b'
+    'cd "$d" && git -C src commit -m x' 'cd "$d" && env A=1 cp src/a b' \
+    'cd "$d" && timeout -s KILL 5 tee a' 'cd "$d" && xargs -a /nonexistent/l rm'
   expect pass 'cd "$d" && rm /nonexistent/x' 'cd "$d" && rm -f /nonexistent/x' 'cd "$d" && git status' \
     'cd "$d" && git log --oneline' 'cd "$d" && timeout 5 grep x a' 'cd "$d" && git -C /nonexistent commit -m x' \
-    'cd src && rm /nonexistent/x'
+    'cd src && rm /nonexistent/x' 'cd "$d" && chmod 600 /nonexistent/x' 'cd "$d" && find /nonexistent -delete' \
+    'cd "$d" && timeout 5 tee /nonexistent/x'
 }
 
 @test "a redirection attached to a directory change is checked" {
-  expect ask 'cd src > "$f"' 'pushd src >> "$f"' 'popd > "$f"' 'cd src > vaults/gallinero/a'
-  expect pass 'cd src > /dev/null' 'cd vaults/gallinero > /dev/null' 'popd > src/out'
+  expect ask 'cd src > "$f"' 'pushd src >> "$f"' 'popd > "$f"' 'cd src > vaults/gallinero/a' \
+    'cd vaults/gallinero' 'cd vaults/gallinero > /dev/null'
+  expect pass 'cd src > /dev/null' 'popd > src/out'
 }
