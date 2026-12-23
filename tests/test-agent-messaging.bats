@@ -271,3 +271,13 @@ enlazar_fuera() { # nombre → bandeja enlazada a un fichero externo
   [ "$status" -eq 2 ]
   cmp "$TMPD/ajeno.jsonl" "$TMPD/original.jsonl"
 }
+
+@test "ack con ledger inválido falla sin marcar leída la bandeja (sin escritura a medias)" {
+  local id; id=$(bash "$SCRIPT" send --to worker --message "x" 2>/dev/null)
+  cp "$SAVIA_MSG_DIR/inbox/worker.jsonl" "$TMPD/bandeja.jsonl"
+  mv "$SAVIA_MSG_DIR/ledger.jsonl" "$TMPD/ajeno.jsonl"
+  ln -s "$TMPD/ajeno.jsonl" "$SAVIA_MSG_DIR/ledger.jsonl"
+  run bash "$SCRIPT" ack --id "$id"
+  [ "$status" -eq 2 ]
+  cmp "$SAVIA_MSG_DIR/inbox/worker.jsonl" "$TMPD/bandeja.jsonl"
+}
