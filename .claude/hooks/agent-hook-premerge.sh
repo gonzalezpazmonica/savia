@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
+# GIT_* heredadas mandan sobre el cwd: el stage revisado sería el de otro repo.
+for _v in $(compgen -e GIT_); do unset "$_v"; done
 # ── Agent Hook: Pre-Merge Security & Quality Gate ──
 # Runs lightweight security checks on staged files before merge.
 # Does NOT invoke LLM — uses deterministic pattern matching.

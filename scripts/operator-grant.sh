@@ -74,6 +74,9 @@ if [[ -n "${SAVIA_GH_BIN:-}" ]]; then
   fi
 fi
 unset GH_REPO GH_HOST
+# GIT_DIR y compañía mandan sobre -C: sin limpiarlas, los firmantes y la identidad del
+# repositorio saldrían de un repo que elige el entorno.
+for _v in $(compgen -e GIT_); do unset "$_v"; done
 git() { "$GIT_BIN" "$@"; }
 GRANTS_DIR="${SAVIA_GRANTS_DIR:-$HOME/.savia/grants}"
 # Raíz de confianza del grant de merge: clave(s) pública(s) de la operadora en

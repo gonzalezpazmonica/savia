@@ -1,5 +1,7 @@
 #!/bin/bash
 set -uo pipefail
+# GIT_* heredadas mandan sobre -C y el cwd: la decisión saldría de otro repo.
+for _v in $(compgen -e GIT_); do unset "$_v"; done
 source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
 export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 # tdd-gate.sh — Verifica que existen tests antes de permitir edición de código de producción

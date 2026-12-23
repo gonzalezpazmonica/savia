@@ -1,5 +1,7 @@
 #!/bin/bash
 set -uo pipefail
+# GIT_* heredadas mandan sobre -C: la rama leída sería la de otro repo.
+for _v in $(compgen -e GIT_); do unset "$_v"; done
 # repeat-tool-guard.sh — SE-326 S1 PostToolUse hook
 #
 # Detecta llamadas de tool repetidas idénticas (tool + args canonicalizados)
