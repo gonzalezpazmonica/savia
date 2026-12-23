@@ -41,6 +41,19 @@ use() { echo "{\"ts\":\"$2\",\"skill\":\"$1\",\"command\":\"c\",\"session_id\":\
 
 report() { python3 "$R/scripts/usage-report.py" --as-of "$AS_OF" "$@"; }
 
+# Registro continuo: una anotación cada 14 días desde $1 hasta AS_OF, de una
+# skill ajena al registry (no altera las candidatas).
+cover() {
+  python3 - "${1:-$OLD}" "$AS_OF" >> "$R/data/skill-invocations.jsonl" <<'PY'
+import sys
+from datetime import date, timedelta
+day, end = date.fromisoformat(sys.argv[1][:10]), date.fromisoformat(sys.argv[2])
+while day <= end:
+    print('{"ts":"%sT12:00:00Z","skill":"zz-latido"}' % day)
+    day += timedelta(days=14)
+PY
+}
+
 # Líneas de la sección de candidatas
 candidates() { awk '/^## /{f=/Candidatas a DEPRECATED/} f && /^- /' "$R/output/usage-report.md"; }
 
@@ -51,6 +64,7 @@ candidates() { awk '/^## /{f=/Candidatas a DEPRECATED/} f && /^- /' "$R/output/u
 }
 
 @test "AC4: a skill used inside the window is not a candidate, matched by skill name" {
+  cover
   use alpha "$OLD"
   use beta "2026-06-01T10:00:00Z"
   run report
@@ -81,16 +95,65 @@ candidates() { awk '/^## /{f=/Candidatas a DEPRECATED/} f && /^- /' "$R/output/u
   [ -z "$(candidates)" ]
 }
 
+# Sin candidatas: el informe lo declara y la sección queda vacía
+undetermined() {
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no determinable"* ]]
+  grep -q 'No determinable' "$R/output/usage-report.md"
+  [ -z "$(candidates)" ]
+}
+
+@test "AC4: negative — one old entry and nothing after yields no candidates" {
+  use beta "2026-01-01T10:00:00Z"
+  run report
+  undetermined
+}
+
+@test "AC4: negative — a log that stopped before as-of yields no candidates" {
+  AS_OF="2026-05-30" cover
+  run report
+  undetermined
+}
+
+@test "AC4: negative — a hole inside the window yields no candidates" {
+  use alpha "$OLD"
+  for d in 04-10 04-24 05-08 06-05 06-19; do use zz "2026-${d}T12:00:00Z"; done
+  run report
+  undetermined
+}
+
+@test "AC4: negative — no activity inside a window shorter than the gap yields no candidates" {
+  use alpha "2026-06-20T10:00:00Z"
+  run report --days 7
+  undetermined
+}
+
+@test "edge: a gap of exactly 14 days is covered, 15 is not; the limit is shown" {
+  use alpha "$OLD"
+  for d in 04-15 04-29 05-13 05-27 06-10 06-24; do use zz "2026-${d}T12:00:00Z"; done
+  run report
+  [ "$status" -eq 0 ]
+  [[ "$(candidates)" == *beta* ]]
+  grep -q 'hueco máximo admitido: 14 días' "$R/output/usage-report.md"
+  sed -i 's/2026-05-13/2026-05-14/' "$R/data/skill-invocations.jsonl"
+  run report
+  undetermined
+  grep -q 'hueco máximo admitido: 14 días' "$R/output/usage-report.md"
+}
+
 @test "edge: boundary — a use exactly 90 days before as-of still counts" {
+  cover
   use alpha "$OLD"
   use beta "2026-04-01T00:00:00Z"
   run report
   [ "$status" -eq 0 ]
+  [[ "$(candidates)" == *alpha* ]]
   [[ "$(candidates)" != *beta* ]]
 }
 
 @test "edge: a skill added inside the window is not a candidate" {
   registry alpha beta gamma fresh
+  cover
   add_skill "2026-06-10T10:00:00Z" fresh
   use alpha "$OLD"
   run report
@@ -101,6 +164,7 @@ candidates() { awk '/^## /{f=/Candidatas a DEPRECATED/} f && /^- /' "$R/output/u
 
 @test "edge: a skill with unknown age (never committed) is not a candidate" {
   registry alpha beta gamma ghost
+  cover
   use alpha "$OLD"
   run report
   [ "$status" -eq 0 ]
@@ -108,6 +172,7 @@ candidates() { awk '/^## /{f=/Candidatas a DEPRECATED/} f && /^- /' "$R/output/u
 }
 
 @test "edge: a record with invalid ts protects its skill and is counted" {
+  cover
   use alpha "$OLD"
   use beta "not-a-date"
   echo 'esto no es json' >> "$R/data/skill-invocations.jsonl"
@@ -118,6 +183,7 @@ candidates() { awk '/^## /{f=/Candidatas a DEPRECATED/} f && /^- /' "$R/output/u
 }
 
 @test "AC4: reproducible — same inputs give byte-identical report, records after as-of ignored" {
+  cover
   use alpha "$OLD"
   report >/dev/null
   cp "$R/output/usage-report.md" "$R/first.md"
