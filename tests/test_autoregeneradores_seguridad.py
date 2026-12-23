@@ -164,6 +164,43 @@ class SeguridadRegeneradores(unittest.TestCase):
         self._assert_agents_md_integro()
         self.assertEqual(list(self.outside.iterdir()), [])
 
+    def test_agents_md_integro_si_el_registrador_no_arranca(self):
+        self._repo_agents_md()
+        (self.repo / 'scripts/agents-md-safe-log.py').unlink()
+        self.assertEqual(self._hook(self.repo).returncode, 0)
+        self._assert_agents_md_integro()
+
+    def test_agents_md_integro_si_nadie_lee_los_avisos(self):
+        self._repo_agents_md()
+        lectura, escritura = os.pipe()
+        os.close(lectura)
+        env = dict(os.environ, PROJECT_ROOT=str(self.repo), SAVIA_SESSION_ACTIVE='0')
+        env.pop('AGENTS_DIR', None)
+        env.pop('AGENTS_MD', None)
+        try:
+            subprocess.run(['bash', str(self.repo / 'scripts/agents-md-generate.sh'), '--apply'], env=env,
+                           stdout=subprocess.DEVNULL, stderr=escritura, timeout=30)
+        finally:
+            os.close(escritura)
+        self._assert_agents_md_integro()
+
+    def test_id_derivado_del_nombre_no_crea_autoenlaces(self):
+        casos = {
+            'www.evil.com.md': 'www\u2060.evil.com',
+            'WWW.evil.com.md': 'WWW\u2060.evil.com',
+            'a@evil.com.md': 'a\u2060@evil.com',
+            'mailto:a.md': 'mailto\u2060:a',
+            'xmpp:a.md': 'xmpp\u2060:a',
+        }
+        for i, (nombre, esperado) in enumerate(casos.items()):
+            directorio = self.base / f'auto{i}'
+            directorio.mkdir()
+            (directorio / nombre).write_text('---\nstatus: DRAFT\n---\n')
+            result = self._indice('--dry-run', PROPUESTAS_DIR_OVERRIDE=str(directorio))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            fila = next(l for l in result.stdout.split('\n') if l.endswith(') |'))
+            self.assertEqual(fila.split(' | ')[0], f'| {esperado}', nombre)
+
     def test_raiz_abierta_por_enlace_registra(self):
         self._repo_agents_md()
         enlace = self.base / 'enlace'
