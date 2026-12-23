@@ -94,6 +94,10 @@ setup() {
   run python3 -I "$REPO_ROOT/projects/pulse/tests/test_nocturna_aud3.py"
   [ "$status" -eq 0 ]
   [[ "$output" == *"OK"* ]]
+  # Todas las definidas: una clase escrita después de unittest.main() no llega a ejecutarse.
+  local definidas
+  definidas="$(grep -c '^    def test_' "$REPO_ROOT/projects/pulse/tests/test_nocturna_aud3.py")"
+  [[ "$output" == *"Ran $definidas tests"* ]]
 }
 
 @test "SE-518 A1 S1n negativo: sin configuración nocturna sale con 1 y no consulta" {
