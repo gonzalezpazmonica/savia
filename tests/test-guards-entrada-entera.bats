@@ -182,10 +182,11 @@ todas() {
 
 # ── Revisión r1, P2-3: referencias privadas con la entrada muda ───────────────
 @test "referencias privadas: si la entrada no llega a tiempo, bloquea" {
-  run bash -c 'sleep 3.5 | timeout 8 bash "$1"' _ "$HOOKS/block-gitignored-references.sh"
+  # 6 s: pasa del límite de lectura (3 s) y del plazo propio (4 s), que manda sin `timeout`.
+  run bash -c 'sleep 6 | timeout 8 bash "$1"' _ "$HOOKS/block-gitignored-references.sh"
   echo "$status $output"
   [ "$status" -eq 2 ]
-  [[ "$output" == *"no llegó entera"* ]]
+  [[ "$output" == *"no llegó entera"* || "$output" == *"no se pudo analizar"* ]]
 }
 
 @test "control: referencias privadas sin entrada sigue pasando" {
@@ -294,13 +295,13 @@ sin_confianza() {
 }
 
 @test "sin timeout de confianza: una entrada que llega tarde bloquea" {
-  sin_confianza 'sleep 3.5'
+  sin_confianza 'sleep 6'
   [ "$status" -eq 2 ]
-  [[ "$output" == *"no llegó entera"* ]]
+  [[ "$output" == *"no se pudo analizar"* ]]
 }
 
 @test "sin timeout de confianza: una entrada a medias que no se cierra bloquea" {
-  sin_confianza '{ printf "{"; sleep 4.5; }'
+  sin_confianza '{ printf "{"; sleep 6; }'
   [ "$status" -eq 2 ]
   [[ "$output" == *"no se pudo analizar"* ]]
 }
