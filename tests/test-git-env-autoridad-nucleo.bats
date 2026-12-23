@@ -179,3 +179,22 @@ print(m.repo_de_origin(sys.argv[2]))' "$ROOT/scripts/merge-sprint-policy.py" "$R
   [ "$status" -eq 1 ]
   [[ "$output" == *"On main"* ]]
 }
+
+# ── operator-grant.sh: entorno exportado que no debe romper el guion ──
+@test "operator-grant: GIT_BIN exportada no deja sin git al guion (identidad del remoto)" {
+  grant_setup
+  run env GIT_BIN=/usr/bin/git bash "$GRANT" grant --scope merge --resource pr:1 --context t --ttl-hours 1
+  [ "$status" -eq 4 ]
+  grep -q '"repo":"github.com/test-org/repo-a"' "$T/grants/merge.request"
+}
+
+@test "operator-grant: CDPATH heredado no cambia la raíz al invocarlo por ruta relativa" {
+  grant_setup
+  ln -s "$REAL" "$T/r"
+  mkdir -p "$T/trampa/r/scripts"
+  cd "$T"
+  run env CDPATH="$T/trampa" bash r/scripts/operator-grant.sh grant --scope merge --resource pr:1 --context t --ttl-hours 1
+  cd "$ROOT"
+  [ "$status" -eq 4 ]
+  grep -q '"repo":"github.com/test-org/repo-a"' "$T/grants/merge.request"
+}
