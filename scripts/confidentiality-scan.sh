@@ -36,6 +36,8 @@ pr_base_scan() {
     esac
   done
   [[ -n "$base" ]] || { echo "confidentiality-scan: falta el commit de --pr-base" >&2; exit 2; }
+  # GIT_DIR y compañía mandan sobre -C: el diff escaneado sería el de otro repo.
+  for f in $(compgen -e GIT_); do unset "$f"; done
   git -C "$root" cat-file -e "$base^{commit}" 2>/dev/null || { echo "FAIL: commit base desconocido: $base" >&2; exit 2; }
   gitdir=$(git -C "$root" rev-parse --absolute-git-dir) || exit 2
   # Código del escáner que se toma de la base. Sin cualquiera de los obligatorios: FAIL (no se escanea con nada).
@@ -86,6 +88,18 @@ unset _a
 grep() { command grep -a "$@"; }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+# En un checkout se ignoran las GIT_* heredadas (mandan sobre el cwd). La copia que --pr-base
+# ejecuta fuera de un checkout conserva las que recibe de él. El índice temporal del propio
+# repo (commit -a o de rutas sueltas) se respeta: es lo que va en el commit.
+if [[ -e "$ROOT_DIR/.git" ]]; then
+  _idx="${GIT_INDEX_FILE:-}"
+  for _v in $(compgen -e GIT_); do unset "$_v"; done
+  if [[ -n "$_idx" ]]; then
+    [[ "$_idx" == /* ]] || _idx="$ROOT_DIR/$_idx"
+    _gd="$(git -C "$ROOT_DIR" rev-parse --absolute-git-dir 2>/dev/null)" \
+      && [[ "$(dirname "$_idx")" -ef "$_gd" ]] && export GIT_INDEX_FILE="$_idx"
+  fi
+fi
 ALLOWLIST="$ROOT_DIR/scripts/confidentiality-allowlist.txt"
 FAILS=0; WARNS=0; MODE="--staged"; DYN_BLOCKLIST=""
 # shellcheck source=../.claude/hooks/lib/gate-result.sh

@@ -36,15 +36,24 @@ rules:
 
   - dir: ".opencode/hooks/"
     tests:
+      - test-se510-dispatch-shadow.bats
       - test-se253-hooks-coverage.bats
       - test-se510-s3-dispatcher.bats
 
   - file: ".claude/settings.json"
     tests:
+      - test-se510-dispatch-shadow.bats
       - test-opencode-config-validate.bats
       - test-se253-hooks-coverage.bats
       - test-contract-pin.bats
       - test-se510-s3-dispatcher.bats
+
+  # SE-559: las suites de Pulse ejecutan sus baterías Python y solo citan bin/pulse y los test_*.py;
+  # sin esta regla, un cambio en el núcleo (p. ej. pulse/store.py) no las elegía en la PR.
+  - dir: "projects/pulse/"
+    tests:
+      - se518-s1-pulse.bats
+      - se532-s3-catalogo-deriva.bats
 
   # SE-369: el catálogo pinea .claude/settings.json; cambiar uno sin el otro
   # rompe AC-6 de contract-pin (regresión de #1168, no detectada por CI).
@@ -70,15 +79,30 @@ rules:
   # reglas el control de deriva de AC-6 y los casos de fallo cerrado no llegaban a una PR normal.
   - dir: "hooks/dispatchers/"
     tests:
+      - test-se510-dispatch-shadow.bats
       - test-se253-dispatcher.bats
       - test-se510-s3-dispatcher.bats
   - file: "hooks/routing-pretooluse.tsv"
     tests:
+      - test-se510-dispatch-shadow.bats
       - test-se253-dispatcher.bats
       - test-se510-s3-dispatcher.bats
   - file: "scripts/dispatch-table.py"
     tests:
+      - test-se510-dispatch-shadow.bats
       - test-se510-s3-dispatcher.bats
+  - file: "scripts/ablation_kernel.py"
+    tests:
+      - test-se510-dispatch-shadow.bats
+  - file: "config/guard-allow-corpus.json"
+    tests:
+      - test-se510-dispatch-shadow.bats
+  - file: "config/guard-parity-corpus.json"
+    tests:
+      - test-se510-dispatch-shadow.bats
+  - file: "tests/bats/test-se510-dispatch-shadow.bats"
+    tests:
+      - test-se510-dispatch-shadow.bats
   - file: "tests/fixtures/se510-async-vs-table.py"
     tests:
       - test-se510-s3-dispatcher.bats

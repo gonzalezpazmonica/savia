@@ -30,6 +30,9 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# GIT_DIR y compañía mandan sobre -C: política, workflows y origin saldrían de otro repo.
+for _v in [k for k in os.environ if k.startswith("GIT_")]:
+    del os.environ[_v]
 TIPO = "savia-politica"
 CAMPOS = {"kind", "id", "not_before", "not_after", "repos", "tiers", "max_merges",
           "max_parks_in_row", "universe", "frozen_prs", "reviewers", "max_reviews_per_pr",

@@ -99,7 +99,7 @@ Sala "equipo-sala-reservas":
 
 ## Restricciones
 
-- Comandos detectados en audio SIEMPRE requieren confirmación del PM
-  (salvo `VOICE_AUTO_EXECUTE = true` con confianza alta)
+- Comandos detectados en audio SIEMPRE requieren confirmación del PM,
+  sea cual sea la confianza
 - No responde automáticamente a mensajes — solo informa al PM
 - Audio se procesa local (Faster-Whisper), nunca en APIs externas

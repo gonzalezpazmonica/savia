@@ -1,6 +1,7 @@
 package com.savia.mobile
 
 import com.google.common.truth.Truth.assertThat
+import com.savia.data.api.SaviaBridgeService
 import com.savia.domain.model.Conversation
 import com.savia.domain.model.Message
 import com.savia.domain.model.MessageRole
@@ -41,8 +42,7 @@ class ChatViewModelTest {
             sendMessageUseCase = SendMessageUseCase(fakeChatRepo),
             chatRepository = fakeChatRepo,
             securityRepository = fakeSecurityRepo,
-            notificationManager = mockk(relaxed = true),
-            bridgeService = mockk(relaxed = true)
+            notificationManager = mockk(relaxed = true)
         )
     }
 
@@ -80,8 +80,7 @@ class ChatViewModelTest {
             sendMessageUseCase = SendMessageUseCase(fakeChatRepo),
             chatRepository = fakeChatRepo,
             securityRepository = fakeSecurityRepo,
-            notificationManager = mockk(relaxed = true),
-            bridgeService = mockk(relaxed = true)
+            notificationManager = mockk(relaxed = true)
         )
         advanceUntilIdle()
 
@@ -99,6 +98,27 @@ class ChatViewModelTest {
         viewModel.clearError()
 
         assertThat(viewModel.uiState.value.error).isNull()
+    }
+
+    @Test
+    fun `a permission event warns that it must be approved in Space`() = runTest {
+        fakeChatRepo.streamResponse = flowOf(StreamDelta.ApprovalInSpace("Bash"), StreamDelta.Done)
+
+        viewModel.sendMessage("hola")
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertThat(state.approvalNotice?.toolName).isEqualTo("Bash")
+        assertThat(state.approvalNotice?.conversationId).isEqualTo(state.currentConversationId)
+    }
+
+    @Test
+    fun `there is no way to answer a permission from the app`() {
+        val viewModelMethods = ChatViewModel::class.java.methods.map { it.name }
+        val bridgeMethods = SaviaBridgeService::class.java.methods.map { it.name }
+
+        assertThat(viewModelMethods).doesNotContain("respondToPermission")
+        assertThat(bridgeMethods.filter { it.startsWith("sendPermissionResponse") }).isEmpty()
     }
 }
 

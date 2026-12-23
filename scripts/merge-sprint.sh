@@ -19,6 +19,11 @@
 # Límite: un kill -9 o la caída del host no ejecutan el trap y dejan PR en la cola sin vigilar. Tras una caída,
 # revisar la cola de main en GitHub y sacar a mano las PR del sprint (o dejar que el siguiente run las reconcilie).
 set -uo pipefail
+# GIT_DIR y compañía mandan sobre -C: política, base y grant saldrían del repo que elija el
+# entorno. Solo se conservan la identidad de commit y el askpass, que no redirigen nada.
+for _v in $(compgen -e GIT_); do
+  case "$_v" in GIT_AUTHOR_*|GIT_COMMITTER_*|GIT_ASKPASS) ;; *) unset "$_v" ;; esac
+done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TEST_MODE="${MERGE_SPRINT_TEST_MODE:-0}"

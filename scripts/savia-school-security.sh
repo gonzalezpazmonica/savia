@@ -17,7 +17,7 @@ die() { echo "❌ $*" >&2; exit 1; }
 usage() { echo "Usage: $0 {verify-role|check-isolation|encrypt-eval|decrypt-eval|audit-access|gdpr-consent|filter-content} ..." >&2; exit 2; }
 need() { [ "$1" -ge "$2" ] || usage; }
 valid_alias() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$ ]] || die "Invalid alias"; }
-current_user() { printf '%s' "${USER:-$(id -un)}" | tr -cd 'A-Za-z0-9._-'; }
+current_user() { id -un | tr -cd 'A-Za-z0-9._-'; }  # nunca $USER: lo fija quien invoca
 safe() { school_require "${SCHOOL_DIR}" "$@"; }  # antes de leer o escribir
 teacher_of() { school_path_ok "${SCHOOL_DIR}" .school-config.md && sed -n 's/^teacher:[[:space:]]*//p' "${SCHOOL_DIR}/.school-config.md" 2>/dev/null | head -1; }
 

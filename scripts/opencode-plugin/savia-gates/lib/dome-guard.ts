@@ -45,8 +45,9 @@
 
 import {
   chmodSync, closeSync, fstatSync, futimesSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, realpathSync,
-  statSync, unlinkSync, writeSync, constants as fsc,
+  statSync, unlinkSync, writeSync, fchmodSync, constants as fsc,
 } from "node:fs"
+import { createHash } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { homedir } from "node:os"
 import { join as pathJoin } from "node:path"
@@ -128,7 +129,9 @@ function grantMentionIsRead(cmds: Cmd[]): boolean {
 
 /** Aviso del fichero protegido que se toca: la concesión diaria tiene el suyo; el resto es el registro. */
 let protectedGrantsDir = ""
+let protectedMarksDir = ""
 function fileNotice(f: string): string {
+  if (protectedMarksDir !== "" && f === protectedMarksDir) return MARKS_NOTICE
   return protectedGrantsDir !== "" && f === protectedGrantsDir ? GRANT_NOTICE : REGISTRY_NOTICE
 }
 
@@ -1757,6 +1760,268 @@ export function activeGrants(domes: Dome[], env: Record<string, string | undefin
 }
 
 
+// ── Retransmisión (SE-462 S2/S3) ─────────────────────────────────────────────
+// Gemelo de `relay_reason` de lib/dome_guard.py: mismas salidas, mismo motivo. La tabla es la de
+// docs/rules/domain/relay-sinks.md. Es léxica: un programa que envía desde dentro de un guion no se ve.
+
+export const RELAY_SINKS: Record<string, [string, number]> = {
+  repo: ["el repositorio público (push, PR o comentario)", 1],
+  red: ["la red", 1],
+  mensajeria: ["un mensaje o documento saliente", 1],
+}
+const NETWORK_PROGS = new Set(["curl", "wget", "http", "https", "xh", "ssh", "scp", "sftp", "ftp", "nc", "ncat", "netcat",
+  "socat", "telnet", "ping", "dig", "nslookup", "aws", "az", "gcloud", "gsutil", "rclone"])
+const MAIL_PROGS = new Set(["mail", "mailx", "mutt", "sendmail", "msmtp"])
+const PUBLISHERS = new Map([["npm", "publish"], ["pnpm", "publish"], ["yarn", "publish"], ["cargo", "publish"],
+  ["docker", "push"], ["podman", "push"], ["twine", "upload"]])
+const RELAY_SCRIPTS = new Set(["push-pr.sh", "pr-plan.sh"])
+const GH_READ_GROUPS = new Set(["pr", "issue", "run", "release", "repo", "workflow"])
+const GH_READ_ACTIONS = new Set(["view", "list", "status", "diff", "checks"])
+const EXEC_FLAGS = new Set(["-exec", "-execdir", "-ok", "-okdir"])
+// Herramientas de conectores (correo, chat, calendario, documentos, repositorio alojado).
+const SERVICE_TOOL =
+  /(gmail|mail|slack|teams|telegram|whatsapp|discord|nctalk|nextcloud|calendar|drive|miro|notion|jira|confluence|github|gitlab|claude[-_]docs)[a-z0-9]*?(?:__|_)([a-z0-9_-]+)$/
+const READ_VERBS = new Set(["get", "list", "search", "read", "download", "suggest", "fetch"])
+const SEND_VERBS = new Set(["send", "create", "update", "share", "reply", "forward", "post", "upload", "delete", "move"])
+export const MARKS_NOTICE =
+  "las marcas de lectura de cúpulas (~/.savia/dome-read) no las toca el motor: sin ellas lo leído podría salir sin aviso"
+const RELAY_BAD_SESSION = "la llamada no trae un identificador de sesión válido: no se sabe qué leyó la sesión"
+const RELAY_UNREADABLE = "no se puede leer el registro de lecturas de la sesión, así que cuenta como leída una cúpula N2"
+
+// Dos modos (SAVIA_DOME_RELAY): «observar» (por defecto y ante cualquier otro valor) solo anota en local cuándo
+// habría bloqueado; «bloquear» pregunta o deniega y protege las marcas.
+export const RELAY_MODE_ENV = "SAVIA_DOME_RELAY"
+export const RELAY_LOG_NAME = "dome-relay-observado.jsonl"
+export function relayMode(env: Record<string, string | undefined>): "observar" | "bloquear" {
+  return env[RELAY_MODE_ENV] === "bloquear" ? "bloquear" : "observar"
+}
+
+/** Salida de la regla y clase de destino que se anota en modo observar. */
+type Sink = [kind: string, clase: string]
+/** Orden de preferencia cuando una llamada tiene varios destinos: se anota una sola línea. */
+const SINK_CLASSES = ["subida", "PR", "web", "correo", "cupula"]
+
+function programSink(words: string[]): Sink | null {
+  const prog = baseName(words[0])
+  const args = words.slice(1)
+  if (prog === "$") return ["red", "web"] // el programa no se sabe hasta que corre
+  if (NETWORK_PROGS.has(prog)) return ["red", "web"]
+  if (prog === "rsync") return args.some((a) => a.includes(":") && !a.startsWith("-")) ? ["red", "web"] : null
+  if (MAIL_PROGS.has(prog)) return ["mensajeria", "correo"]
+  const publish = PUBLISHERS.get(prog)
+  if (publish !== undefined) return args.includes(publish) ? ["red", "subida"] : null
+  if (prog === "git") {
+    const [sub, rest] = gitSubcommand(words)
+    if (sub === "send-email") return ["repo", "correo"]
+    return sub === "push" || sub === "$" || (sub === "lfs" && rest[0] === "push") ? ["repo", "subida"] : null
+  }
+  if (prog === "gh") {
+    if (args.every((a) => a === "--version" || a === "--help")) return null
+    const head = args.slice(0, 2)
+    const read = head.join(" ") === "auth status" ||
+      (head.length === 2 && GH_READ_GROUPS.has(head[0]) && GH_READ_ACTIONS.has(head[1]))
+    return read ? null : ["repo", "PR"]
+  }
+  if (RELAY_SCRIPTS.has(prog) || ((SHELLS.has(prog) || prog === "source" || prog === ".") && args.some((a) => RELAY_SCRIPTS.has(baseName(a))))) {
+    return ["repo", "PR"]
+  }
+  return null
+}
+
+function bashSinks(command: string): Sink[] {
+  let cmds: Cmd[]
+  try {
+    cmds = flatten(parseShell(command))
+  } catch (e) {
+    if (e instanceof ShellParseError) return [["red", "web"]] // no se sabe qué hace: puede enviar
+    throw e
+  }
+  const out: Sink[] = []
+  for (const c of cmds) {
+    const words = c.words.map(litOrDollar)
+    for (const r of c.redirs) {
+      const target = literal(r.target) ?? ""
+      if (target.startsWith("/dev/tcp/") || target.startsWith("/dev/udp/")) out.push(["red", "web"])
+    }
+    if (words.length === 0) continue
+    // Tras un envoltorio o una palabra de control no se sabe dónde empieza el programa: cualquiera puede serlo.
+    const starts = c.control || WRAPPERS.has(baseName(words[0]))
+      ? words.map((_, i) => i).filter((i) => words[i] !== "$" || i === 0)
+      : [0]
+    if (baseName(words[0]) === "find") {
+      words.slice(0, -1).forEach((w, i) => {
+        if (EXEC_FLAGS.has(w)) starts.push(i + 1)
+      })
+    }
+    for (const i of starts) {
+      const sink = programSink(words.slice(i))
+      if (sink !== null) out.push(sink)
+    }
+  }
+  return out
+}
+
+function toolSinks(permission: string): Sink[] {
+  if (permission === "webfetch" || permission === "websearch") return [["red", "web"]]
+  const m = SERVICE_TOOL.exec(permission)
+  if (!m) return []
+  const tokens = m[2].split(/[_-]/)
+  if (tokens.some((t) => READ_VERBS.has(t)) && !tokens.some((t) => SEND_VERBS.has(t))) return []
+  return [m[1] === "github" || m[1] === "gitlab" ? ["repo", "PR"] : ["mensajeria", "correo"]]
+}
+
+/** Cúpulas en las que la llamada puede escribir. */
+function writtenDomes(registry: Registry, project: string, permission: string, rawInput: unknown, cwdKnown: boolean): Dome[] {
+  const domes = "error" in registry ? [] : registry.domes
+  const input = rawInput && typeof rawInput === "object" && !Array.isArray(rawInput) ? (rawInput as Record<string, unknown>) : {}
+  if (vaultsTool(permission) === "vault_write") return "error" in registry ? [] : (vaultsTargets(registry, "vault_write", rawInput) ?? [])
+  if (WRITE_TOOLS.has(permission)) {
+    const paths = WRITE_PATH_KEYS.map((k) => input[k]).filter(isStr)
+    for (const k of ["patchText", "patch"]) {
+      const v = input[k]
+      if (isStr(v)) paths.push(...patchPathsOf(v))
+    }
+    return domes.filter((d) => paths.some((p) => touches(d.root, project, p, false)))
+  }
+  const command = input.command
+  if ((permission !== "bash" && permission !== "") || !isStr(command)) return []
+  let script: Cmd[]
+  let cmds: Cmd[]
+  try {
+    script = parseShell(command)
+    cmds = flatten(script)
+  } catch (e) {
+    if (e instanceof ShellParseError) return [] // ya cuenta como salida a la red (bashSinks)
+    throw e
+  }
+  if (bashReadsOnly(script)) return []
+  const cwd = cwdKnown ? effectiveCwd(project, rawInput) : null
+  if (cwd === null) return writes(cmds) ? domes : []
+  const base = cwd[0]
+  return domes.filter((d) => writesReach(cmds, base, d.root) || (writes(cmds) && touches(d.root, base, ".", false)))
+}
+
+type Read = [number, string | null]
+
+/**
+ * Nivel más alto leído en la sesión y su cúpula. Sin directorio o sin fichero, limpia (0). Cualquier otra duda (no se
+ * puede leer, no es lo que debe, vacío o corrupto) cuenta como N2 sin cúpula conocida.
+ */
+function sessionMarks(root: string, sessionId: string): Read {
+  const path = pathJoin(root, sessionId)
+  try {
+    if (!lstatSync(root).isDirectory()) return [2, null]
+    lstatSync(path)
+  } catch (e) {
+    return (e as { code?: string }).code === "ENOENT" ? [0, null] : [2, null]
+  }
+  let lines: string[]
+  try {
+    const fd = openSync(path, fsc.O_RDONLY | fsc.O_NOFOLLOW | fsc.O_NONBLOCK)
+    try {
+      if (!fstatSync(fd).isFile()) return [2, null]
+      lines = readFileSync(fd, "utf8").split("\n")
+    } finally {
+      closeSync(fd)
+    }
+  } catch {
+    return [2, null]
+  }
+  if (lines[lines.length - 1] === "") lines.pop()
+  const found: Read[] = lines.map((line): Read => {
+    try {
+      const m = JSON.parse(line)
+      const level = m && isStr(m.nivel) ? parseLevel(m.nivel) : null
+      return level !== null && isStr(m.cupula) ? [level, m.cupula] : [2, null]
+    } catch {
+      return [2, null]
+    }
+  })
+  return highestRead(found.length > 0 ? found : [[2, null]])
+}
+
+/** El de mayor nivel; a igualdad, uno con cúpula conocida y el primer id. */
+function highestRead(found: Read[]): Read {
+  return [...found].sort((a, b) =>
+    b[0] - a[0] || Number(a[1] === null) - Number(b[1] === null) || ((a[1] ?? "") < (b[1] ?? "") ? -1 : (a[1] ?? "") > (b[1] ?? "") ? 1 : 0))[0]
+}
+
+type Relay = { reason: string; level: number; clase: string }
+
+/** Motivo si la llamada lleva a un destino de menor nivel que lo leído en la sesión (o en ella misma). */
+function relayCheck(registry: Registry, req: DomeRequest, ctx: Ctx): Relay | null {
+  if (!("error" in registry) && registry.domes.length === 0) return null // sin cúpulas no hay nada que haber leído
+  const permission = toolPermission(req.tool)
+  const input = req.input && typeof req.input === "object" && !Array.isArray(req.input) ? (req.input as Record<string, unknown>) : {}
+  const found = toolSinks(permission)
+  if ((permission === "bash" || permission === "") && isStr(input.command)) found.push(...bashSinks(input.command))
+  const sinks: [string, number, string][] = []
+  for (const [kind, [where, max]] of Object.entries(RELAY_SINKS)) {
+    for (const [k, clase] of found) if (k === kind) sinks.push([where, max, clase])
+  }
+  const valid = validSession(req.sessionId)
+  // Con directorio desconocido, lo que la llamada lee y dónde escribe son conjeturas: las marcas de esta llamada (todas
+  // las N2+) no prueban que lea nada (cuentan para las siguientes) y, sin sesión válida, una cúpula conjeturada no
+  // cuenta como destino (la llamada ya pregunta por el directorio).
+  const guessed = (permission === "bash" || permission === "") &&
+    (!(req.cwdKnown ?? true) || effectiveCwd(req.project, req.input) === null)
+  if (valid || !guessed) {
+    for (const d of writtenDomes(registry, req.project, permission, req.input, req.cwdKnown ?? true)) {
+      sinks.push([`la cúpula «${d.id}»`, d.level, "cupula"])
+    }
+  }
+  if (sinks.length === 0) return null
+  let level: number
+  let source: string
+  if (!valid) {
+    level = 2
+    source = RELAY_BAD_SESSION
+  } else {
+    const read: Read[] = guessed ? [] : (ctx.marks ?? []).map((m): Read => [m.level, m.id])
+    const stored = sessionMarks(marksRoot(req.env), req.sessionId)
+    if (stored[0]) read.push(stored)
+    if (read.length === 0) return null
+    const [top, dome] = highestRead(read)
+    level = top
+    source = dome === null ? RELAY_UNREADABLE : `esta sesión leyó la cúpula «${dome}» (${levelName(top)})`
+  }
+  const lower = sinks.filter((s) => s[1] < level).sort((a, b) => a[1] - b[1])
+  if (lower.length === 0) return null
+  const [where, limit] = lower[0]
+  const reason = `Retransmisión: ${source}. Destino: ${where} (admite hasta ${levelName(limit)}). ` +
+    "Reversible: no; lo enviado no se retira con certeza."
+  return { reason, level, clase: SINK_CLASSES.find((c) => lower.some((s) => s[2] === c)) ?? "web" }
+}
+
+/**
+ * Modo observar: una línea por caso en un registro local, hermano del directorio de marcas (~/.savia), con
+ * permisos 600. Solo fecha, clase de destino, nivel, si era autónoma y una huella de la sesión para contar
+ * sesiones: nunca la orden, rutas, nombres de cúpula ni contenido.
+ */
+function relayObserve(req: DomeRequest, relay: Relay, autonomous: boolean): void {
+  const d = new Date()
+  const two = (n: number) => String(n).padStart(2, "0")
+  const line = JSON.stringify({
+    fecha: `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`,
+    destino: relay.clase,
+    nivel: levelName(relay.level),
+    autonoma: autonomous,
+    sesion: validSession(req.sessionId)
+      ? createHash("sha256").update(String(req.sessionId)).digest("hex").slice(0, 12) : "sin-id",
+  })
+  const root = dirName(marksRoot(req.env))
+  mkdirSync(root, { recursive: true, mode: 0o700 })
+  const flags = fsc.O_WRONLY | fsc.O_APPEND | fsc.O_CREAT | fsc.O_NOFOLLOW | fsc.O_NONBLOCK
+  const fd = openSync(pathJoin(root, RELAY_LOG_NAME), flags, 0o600)
+  try {
+    if (!fstatSync(fd).isFile()) return
+    fchmodSync(fd, 0o600)
+    writeSync(fd, line + "\n")
+  } finally {
+    closeSync(fd)
+  }
+}
+
 // ── Marca de sesión (SE-462 S1) ──────────────────────────────────────────────
 // Gemelo de `write_marks` de lib/dome_guard.py: mismo formato (una línea JSON por cúpula y nivel), mismo
 // directorio, misma validación del identificador. El PreToolUse no sabe si la persona aprobó un «ask»: se
@@ -1842,7 +2107,11 @@ export function decideDome(req: DomeRequest): DomeVerdict {
   const loaded = loadRegistry(file, env !== "")
   // La concesión baja un `ask` a `pass`: su directorio se protege como el registro.
   protectedGrantsDir = grantsDir(req.env)
-  const registry: Registry = "error" in loaded ? loaded : { ...loaded, files: [...loaded.files, protectedGrantsDir] }
+  // Las marcas de lectura (SE-462) solo se protegen en modo bloquear: observar no añade ninguna prohibición.
+  const blocking = relayMode(req.env) === "bloquear"
+  protectedMarksDir = blocking ? marksRoot(req.env) : ""
+  const registry: Registry = "error" in loaded ? loaded
+    : { ...loaded, files: [...loaded.files, protectedGrantsDir, ...(blocking ? [protectedMarksDir] : [])] }
   if (!("error" in registry)) {
     try {
       ctx.granted = [...ctx.granted, ...activeGrants(registry.domes, req.env)]
@@ -1850,8 +2119,29 @@ export function decideDome(req: DomeRequest): DomeVerdict {
       /* sin concesión se decide como antes (falla cerrado) */
     }
   }
-  const verdict = decide(registry, req.project, req.tool, req.input, ctx, req.cwdKnown ?? true)
-  if (verdict.reason === GRANT_NOTICE && verdict.decision === "ask" && autonomousRun(req.env, req.project)) return { decision: "deny", reason: GRANT_NOTICE }
+  let verdict = decide(registry, req.project, req.tool, req.input, ctx, req.cwdKnown ?? true)
+  if ((verdict.reason === GRANT_NOTICE || verdict.reason === MARKS_NOTICE) && verdict.decision === "ask" && autonomousRun(req.env, req.project)) {
+    return { decision: "deny", reason: verdict.reason }
+  }
+  if (verdict.decision !== "deny") { // SE-462 S3
+    if (blocking) {
+      const relay = relayCheck(registry, req, ctx)
+      if (relay !== null) {
+        verdict = { decision: autonomousRun(req.env, req.project) ? "deny" : "ask", reason: relay.reason }
+      }
+    } else {
+      try {
+        const relay = relayCheck(registry, req, ctx)
+        if (relay !== null) {
+          const autonomous = autonomousRun(req.env, req.project)
+          // «Habría bloqueado»: solo si la regla endurece lo que la llamada ya recibe.
+          if (autonomous || verdict.decision === "pass") relayObserve(req, relay, autonomous)
+        }
+      } catch {
+        /* observar no cambia nunca el veredicto */
+      }
+    }
+  }
   if (verdict.decision === "deny" || !ctx.marks || ctx.marks.length === 0) return verdict
   // SE-462 S1: lectura N2+ permitida o preguntada → constancia en la sesión. Sin constancia posible, falla cerrado.
   const valid = validSession(req.sessionId)

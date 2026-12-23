@@ -32,6 +32,7 @@
 # Ref: SE-343, SE-433 D7, SPEC-186, autonomous-safety.md
 
 set -uo pipefail
+unset CDPATH   # heredado, `cd` por ruta relativa iría a otro directorio
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # PATH fijo de sistema: python3, ssh-keygen y git no se resuelven por un PATH que
@@ -49,10 +50,10 @@ export PATH="$SAFE_PATH"
 # (BASH_ENV, funciones exportadas llamadas exit, builtin…) controla el código
 # de salida de cualquier script Bash; el exit de check no es frontera frente a
 # un llamante hostil. La frontera es GitHub (autonomous-safety-merge-grant.md).
-PY3="" GIT_BIN=""
+PY3="" SYSTEM_GIT=""   # sin prefijo GIT_: la limpieza de abajo la borraría
 for _d in ${SAFE_PATH//:/ }; do
   [[ -z "$PY3" && -x "$_d/python3" ]] && PY3="$_d/python3"
-  [[ -z "$GIT_BIN" && -x "$_d/git" ]] && GIT_BIN="$_d/git"
+  [[ -z "$SYSTEM_GIT" && -x "$_d/git" ]] && SYSTEM_GIT="$_d/git"
 done
 python3() { "$PY3" "$@"; }
 # gh para leer la cabeza actual del PR (head_sha), solo desde SAFE_PATH.
@@ -74,7 +75,10 @@ if [[ -n "${SAVIA_GH_BIN:-}" ]]; then
   fi
 fi
 unset GH_REPO GH_HOST
-git() { "$GIT_BIN" "$@"; }
+# GIT_DIR y compañía mandan sobre -C: sin limpiarlas, los firmantes y la identidad del
+# repositorio saldrían de un repo que elige el entorno.
+for _v in $(compgen -e GIT_); do unset "$_v"; done
+git() { "$SYSTEM_GIT" "$@"; }
 GRANTS_DIR="${SAVIA_GRANTS_DIR:-$HOME/.savia/grants}"
 # Raíz de confianza del grant de merge: clave(s) pública(s) de la operadora en
 # formato allowed_signers de OpenSSH. Versionada y sin override: si una variable

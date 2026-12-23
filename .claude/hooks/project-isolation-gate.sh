@@ -13,6 +13,8 @@ set -uo pipefail
 # projects/<activo>. Entrada no evaluable (JSON roto, sin python3) → fail-closed.
 #
 # Override: export SAVIA_ALLOW_CROSS_PROJECT=1 before running the tool call.
+# GIT_* heredadas mandan sobre el cwd: la raíz del workspace sería la de otro repo.
+for _v in $(compgen -e GIT_); do unset "$_v"; done
 source "$(dirname "${BASH_SOURCE[0]}")/../../scripts/savia-env.sh"
 export CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$SAVIA_WORKSPACE_DIR}"
 

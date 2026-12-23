@@ -18,7 +18,8 @@ do_inbox() {
   local unread_count=0
   echo -e "\n${YELLOW}📬 Unread:${NC}"
   local unread_files
-  unread_files=$(bash "$SCRIPTS_DIR/savia-branch.sh" list "$repo_dir" "user/$handle" "inbox/unread") || unread_files=""
+  unread_files=$(bash "$SCRIPTS_DIR/savia-branch.sh" list "$repo_dir" "user/$handle" "inbox/unread") \
+    || { log_error "Cannot list the inbox: unread messages unknown"; return 1; }
   if [ -n "$unread_files" ]; then
     while IFS= read -r msg_file; do
       # list returns full paths; .gitkeep and other non-messages are skipped
@@ -48,7 +49,8 @@ do_inbox() {
   local ann_count=0
   touch "$READ_LOG"
   local ann_files
-  ann_files=$(bash "$SCRIPTS_DIR/savia-branch.sh" list "$repo_dir" main "company/inbox") || ann_files=""
+  ann_files=$(bash "$SCRIPTS_DIR/savia-branch.sh" list "$repo_dir" main "company/inbox") \
+    || { log_error "Cannot list company announcements"; return 1; }
   if [ -n "$ann_files" ]; then
     while IFS= read -r ann_file; do
       ann_file=$(basename "$ann_file")

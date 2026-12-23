@@ -64,8 +64,11 @@ do_status() {
   local unread=0
   if [ -f "$SCRIPTS_DIR/savia-branch.sh" ]; then
     local inbox_items
-    inbox_items=$(bash "$SCRIPTS_DIR/savia-branch.sh" list "$local_path" "user/$handle" "inbox/unread" 2>/dev/null || echo "")
-    unread=$(echo "$inbox_items" | grep -c '\.md$' 2>/dev/null || [ $? -eq 1 ] || echo 0)
+    if inbox_items=$(bash "$SCRIPTS_DIR/savia-branch.sh" list "$local_path" "user/$handle" "inbox/unread" 2>/dev/null); then
+      unread=$(echo "$inbox_items" | grep -c '\.md$' 2>/dev/null || [ $? -eq 1 ] || echo 0)
+    else
+      unread="unknown (cannot list)"
+    fi
   fi
   echo -e "  Inbox:   $unread unread message(s)"
 

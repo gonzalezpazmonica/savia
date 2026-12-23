@@ -118,4 +118,6 @@
     <string name="notification_channel_chat_desc">Notificaciones cuando Savia termina de responder</string>
     <string name="notification_response_ready">Respuesta de Savia lista</string>
     <string name="notification_response_ready_desc">Tu asistente ha terminado de responder</string>
+    <string name="approve_in_space">Savia pide permiso para usar %1$s. Desde aquí no se puede aprobar ni rechazar: hazlo en Savia Space.</string>
+    <string name="unknown_tool">una herramienta</string>
 </resources>

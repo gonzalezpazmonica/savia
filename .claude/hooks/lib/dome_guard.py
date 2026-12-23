@@ -1530,6 +1530,7 @@ def autonomous_run(env: dict, project: str) -> bool:
         return True
     try:
         out = subprocess.run(["git", "-C", project, "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True,
+                             env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
                              text=True, timeout=3, check=False).stdout.strip()
     except (OSError, ValueError, subprocess.SubprocessError):
         return False
