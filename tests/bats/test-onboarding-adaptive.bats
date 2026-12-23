@@ -606,17 +606,31 @@ run_documented() {
 
 @test "AC-8 smoke: las órdenes de /profile-setup corren de principio a fin en Claude Code y OpenCode" {
   smoke_repo
+  # Con todo respondido `questions` no pregunta nada: esas dos órdenes reciben las respuestas vacías.
+  python3 -c "import json; d=json.load(open('$REPO/$FX/pm.json')); d['answers']={}; json.dump(d, open('$TMP/pending.json','w'))"
   for binding in .claude .opencode; do
     rm -rf "$SANDBOX/.claude/profiles/users/fx-pm"
     mapfile -t cmds < <(documented_commands "$REPO/$binding/commands/profile-setup.md")
     [ "${#cmds[@]}" -eq 5 ]
-    seen=""
+    seen="" askuser=0 text=0
     for c in "${cmds[@]}"; do
-      run run_documented "$c" "$REPO/$FX/pm.json"
+      input="$REPO/$FX/pm.json"
+      [[ "$c" != *" questions "* ]] || input="$TMP/pending.json"
+      run run_documented "$c" "$input"
       [ "$status" -eq 0 ]
+      case "$c" in
+        *"--render askuser"*)
+          echo "$output" | python3 -c "import json,sys; q=json.load(sys.stdin)['questions']; sys.exit(0 if q and all(x['question'] and x['options'] for x in q) else 1)"
+          askuser=1 ;;
+        *"--render text"*)
+          grep -q '^1\. ' <<<"$output"
+          grep -q '^   a) ' <<<"$output"
+          text=1 ;;
+      esac
       seen+="$(awk '{print $3}' <<<"$c") "
     done
     [ "$seen" = "present questions questions plan apply " ]
+    [ "$askuser$text" = "11" ]
     grep -qx 'tracking_extra: "savia-flow"' "$SANDBOX/.claude/profiles/users/fx-pm/tools.md"
     [ -z "$(git -C "$SANDBOX" status --porcelain -- .claude/profiles/users)" ]
   done
