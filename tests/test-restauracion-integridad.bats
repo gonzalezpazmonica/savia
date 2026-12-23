@@ -2,6 +2,9 @@
 # Una restauración rota no puede anunciarse como buena:
 # savia-travel-init.sh, savia-travel.sh unpack y backup.sh restore.
 # Todo en un HOME temporal, con datos sintéticos y contraseñas inventadas.
+# Ref: .claude/commands/backup.md (restore verifica la integridad).
+
+set -uo pipefail
 
 ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
 PW="clave-inventada-123"
@@ -21,7 +24,7 @@ enc() {  # enc <in> <out>
   openssl enc -aes-256-cbc -salt -pbkdf2 -iter 100000 -pass "pass:$PW" -in "$1" -out "$2"
 }
 
-# Paquete de Travel: good | truncated | garbage
+# Paquete de Travel: good | truncated | garbage | empty
 make_package() {
   echo "contenido nuevo" > "$T/src/pkg/a.txt"
   head -c 200000 /dev/urandom > "$T/src/pkg/b.bin"
@@ -30,6 +33,7 @@ make_package() {
     good)      cp "$T/good.tar.gz" "$T/payload" ;;
     truncated) head -c 100000 "$T/good.tar.gz" > "$T/payload" ;;
     garbage)   echo "esto no es un tar" > "$T/payload" ;;
+    empty)     tar czf "$T/payload" -T /dev/null ;;
   esac
   enc "$T/payload" "$T/usb/savia-backup.enc"
   sha256sum "$T/usb/savia-backup.enc" | cut -d' ' -f1 > "$T/usb/savia-backup.manifest"
@@ -85,6 +89,30 @@ $PW"
   [[ "$output" != *"Unpack complete"* ]]
   [ "$(cat "$HOME/claude/a.txt")" = "dato previo" ]
   [ ! -e "$HOME/claude/b.bin" ]
+}
+
+@test "travel unpack: tar vacío (empty) falla, no anuncia éxito y conserva lo previo" {
+  make_package empty
+  previous_data
+  run bash "$ROOT/scripts/savia-travel.sh" unpack "$T/usb" "$PW"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Unpack complete"* ]]
+  [[ "$output" == *"was not modified"* ]]
+  [ "$(cat "$HOME/claude/a.txt")" = "dato previo" ]
+}
+
+@test "travel unpack: fallo a mitad de extracción avisa de que el destino puede estar incompleto" {
+  mkdir -p "$HOME/claude/z/ocupado"
+  echo "nuevo" > "$T/src/pkg/a.txt"
+  echo "choca" > "$T/src/pkg/z"
+  tar czf "$T/payload" -C "$T/src/pkg" ./a.txt ./z
+  enc "$T/payload" "$T/usb/savia-backup.enc"
+  sha256sum "$T/usb/savia-backup.enc" | cut -d' ' -f1 > "$T/usb/savia-backup.manifest"
+  run bash "$ROOT/scripts/savia-travel.sh" unpack "$T/usb" "$PW"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Unpack complete"* ]]
+  [[ "$output" == *"may be incomplete"* ]]
+  [[ "$output" != *"was not modified"* ]]
 }
 
 @test "travel: el test del área ejercita el script real y pasa" {
@@ -210,4 +238,66 @@ $PW"
   run_restore
   [ "$status" -eq 0 ]
   [[ "$output" == *"Integridad verificada"* ]]
+}
+
+# Casos límite de la traducción del manifiesto.
+add_file() {  # add_file <ruta relativa a data>
+  mkdir -p "$(dirname "$T/pl/data/$1")"
+  echo "contenido" > "$T/pl/data/$1"
+}
+
+assert_accepted() {
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Integridad verificada"* ]]
+}
+
+@test "backup restore: ruta propia x/staging-2/data no se reescribe (boundary)" {
+  payload; add_file "x/staging-2/data/f"; new_manifest; pack_backup
+  run_restore
+  assert_accepted
+}
+
+@test "backup restore: carpeta staging- con zero dígitos no se reescribe" {
+  payload; add_file "x/staging-/data/f"; new_manifest; pack_backup
+  run_restore
+  assert_accepted
+}
+
+@test "backup restore: formato anterior con un staging-2/data propio se verifica" {
+  payload; add_file "x/staging-2/data/f"; legacy_manifest; pack_backup
+  run_restore
+  assert_accepted
+}
+
+@test "backup restore: nombre con barra invertida (sha256sum lo escapa) se verifica" {
+  payload; add_file 'a\b.txt'; new_manifest; pack_backup
+  run_restore
+  assert_accepted
+}
+
+@test "backup restore: nombre con barra invertida alterado falla y lo nombra" {
+  payload; add_file 'a\b.txt'; new_manifest
+  echo "alterado" > "$T/pl/data/a\b.txt"
+  pack_backup
+  run_restore
+  assert_rejected
+  [[ "$output" == *'a\'*'b.txt'* ]]
+}
+
+@test "backup restore: .enc truncado de una copia large dice dónde queda lo parcial" {
+  payload
+  head -c 2000000 /dev/urandom > "$T/pl/data/grande.bin"
+  new_manifest; pack_backup
+  enc_file="$BK/pm-backup-20260101-000000.enc"
+  head -c 1000000 "$enc_file" > "$T/cortado"
+  cp "$T/cortado" "$enc_file"
+  run_restore
+  echo "$output"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"Ficheros restaurados"* ]]
+  dir="$(find "$BK" -maxdepth 1 -type d -name 'restore-*')"
+  [ -n "$(find "$dir" -type f)" ]
+  [[ "$output" == *"$dir"* ]]
+  [[ "$output" == *"sin cifrar"* ]]
 }
