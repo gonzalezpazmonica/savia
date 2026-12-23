@@ -6,7 +6,8 @@ set -uo pipefail
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
-  CLI="$REPO_ROOT/scripts/savia-automations.sh"
+  SCRIPT="scripts/savia-automations.sh"
+  CLI="$REPO_ROOT/$SCRIPT"
   WORK="$(mktemp -d -p "$BATS_TEST_TMPDIR")"
   export HOME="$WORK/home"
   export SAVIA_AUTOMATIONS_DIR="$WORK/automations"
@@ -129,4 +130,39 @@ JSON
   run bash "$CLI" approve nope
   [ "$status" -eq 1 ]
   [ ! -e "$HOME/.savia/automations/seal.key" ]
+}
+
+@test "edge: empty seal key bloquea la tarea ya aprobada con huella" {
+  create_task --origin owner
+  bash "$CLI" approve "$TASK_ID" >/dev/null
+  : > "$HOME/.savia/automations/seal.key"
+  run bash "$CLI" run "$TASK_ID"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"error: huella"* ]]
+}
+
+@test "edge: tasks.json empty (0 bytes) -> run-due sin tareas y sin crear clave" {
+  mkdir -p "$SAVIA_AUTOMATIONS_DIR"
+  : > "$SAVIA_AUTOMATIONS_DIR/tasks.json"
+  run bash "$CLI" run-due
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no due tasks"* ]]
+  [ ! -e "$HOME/.savia/automations/seal.key" ]
+}
+
+@test "edge: valid_until null con sello valido -> caducada" {
+  create_task --origin owner
+  bash "$CLI" approve "$TASK_ID" >/dev/null
+  PYTHONPATH="$REPO_ROOT/scripts" python3 - <<'PY'
+import os
+from automations import seal
+from automations.store import TaskStore
+store = TaskStore(os.environ["SAVIA_AUTOMATIONS_DIR"])
+task = store.all()[0]
+seal.approve(task, approved_by="t", valid_until=None)
+store.save(task)
+PY
+  run bash "$CLI" run "$TASK_ID"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"error: caducada"* ]]
 }
