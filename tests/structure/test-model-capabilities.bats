@@ -5,6 +5,8 @@ setup() {
   cd "$BATS_TEST_DIRNAME/../.." || exit 1
   ROOT="$PWD"
   TMPDIR=$(mktemp -d)
+  # El selector acepta el tier por entorno: sin esto, «sin argumentos» depende de la sesión.
+  unset SAVIA_MODEL_TIER
 }
 
 teardown() {
@@ -112,7 +114,6 @@ teardown() {
 }
 
 @test "strategy selector fails gracefully for unknown tier" {
-  [[ -n "${CI:-}" ]] && skip "needs model-capability-resolver"
   run bash -c "echo '' | $ROOT/scripts/adaptive-strategy-selector.sh banana 2>&1"
   [ "$status" -eq 1 ]
   echo "$output" | grep -qi "unknown tier"
@@ -127,7 +128,6 @@ teardown() {
 }
 
 @test "strategy selector fails with no arguments" {
-  [[ -n "${CI:-}" ]] && skip "needs model-capability-resolver"
   run bash -c "echo '' | $ROOT/scripts/adaptive-strategy-selector.sh 2>&1"
   [ "$status" -ne 0 ]
 }

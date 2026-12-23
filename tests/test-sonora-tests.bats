@@ -13,9 +13,13 @@ APP="$REPO_ROOT/projects/savia-sonora/app"
 
 setup() {
   TMP="$(mktemp -d)"
-  # Python con pytest: el del entorno de Sonora si existe; si no, se saltan
-  # solo los casos que ejecutan el plugin (los estáticos corren siempre).
+  # Python con pytest: el del entorno de Sonora si existe; si no, el del runner
+  # (la CI instala pytest en python3; el plugin no necesita nada más). Sin
+  # ninguno se saltan solo los casos que ejecutan el plugin.
   PY="${SONORA_PYTHON:-${SONORA_VENV:-$HOME/.cache/savia-sonora-tests/venv312}/bin/python}"
+  if [ -z "${SONORA_PYTHON:-}" ] && [ ! -x "$PY" ]; then
+    PY="${CI_PYTHON:-python3}"
+  fi
 }
 
 teardown() {
@@ -23,7 +27,7 @@ teardown() {
 }
 
 need_pytest() {
-  [ -x "$PY" ] && "$PY" -c 'import pytest' 2>/dev/null || skip "sin pytest en $PY (ejecuta scripts/sonora-tests.sh backend una vez)"
+  "$PY" -c 'import pytest' 2>/dev/null || skip "sin pytest en $PY (ejecuta scripts/sonora-tests.sh backend una vez)"
 }
 
 mk_suite() {
