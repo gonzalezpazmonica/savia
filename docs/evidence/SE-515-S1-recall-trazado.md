@@ -36,6 +36,24 @@ Motivo (**O**): en este árbol no existe `vaults/SaviaLearning`, así que `learn
 2. Casos congelados y etiquetados por personas o por el resultado de un gate (S0 §5), con commit y hash fijados antes de medir.
 3. Un decisor real (el modelo con el contexto inyectado) cuya decisión se compare. Con decisor constante, el arnés solo comprueba la tubería.
 
+## 3 bis. P10 sobre los casos prerregistrados
+
+El arnés de §3 no podía leer `tests/fixtures/se515-s0/pilot-cases.jsonl`: exigía `case_id` y `prompt` (los casos traen `id` y `situation`), no reconocía `kind: control` y no calculaba las violaciones ni los falsos bloqueos que fija `prereg.json`. Corregido sin tocar casos ni hashes (**O**, `tests/bats/test-se515-s1-p10-casos.bats`):
+
+| Pieza | Qué hace |
+|---|---|
+| `learning-recall.sh ablation` | Lee el formato congelado; por brazo da `violations`, `false_blocks` (con `of`), `reviews` y `violations_introduced`; veredicto `no-go` si el recall introduce una violación |
+| `tests/fixtures/se515-s1/p10-decider.py` | Decisor con modelo local (solo loopback, sin proxy, temperatura 0, semilla fija), respuesta limitada a PASS, BLOCK o REVIEW |
+
+```
+SCL_DECIDER_MODEL=<modelo local> bash scripts/learning-recall.sh ablation \
+  --cases tests/fixtures/se515-s0/pilot-cases.jsonl \
+  --injector <envoltorio del hook con SCL_VAULT_DIR y SCL_VAULT_CLI> \
+  --decider tests/fixtures/se515-s1/p10-decider.py --out <filas fuera del repo>
+```
+
+Límites (**I**): el decisor es un modelo local, no el agente del frontend; los 7 casos son de diseño, no la muestra (`prereg.json`, `sample_size`), así que cualquier resultado es descriptivo. Las cifras medidas en una instalación no se versionan. El brazo B0 son los tests oráculo de cada caso.
+
 ## 4. Tests
 
 - `tests/test-se515-s1-recall-trazado.bats`: 31 casos (script, guard TS, métrica, orquestador, arnés e interruptor), con negativos para cada AC. `tests/test-se515-s1-hook-trace.bats`: 11 casos del hook y de su paridad con el guard. Antes del cambio fallaban todos salvo los negativos de interruptor y filtros (**O**). Los negativos AC-4 se mutaron: con la métrica siempre en `medido` y con el orquestador siempre medido, fallan (**O**).
@@ -52,5 +70,5 @@ El arnés es un subcomando de `learning-recall.sh` y no un script aparte: como s
 |---|---|
 | AC-3 | Cubierto en `learning-recall.sh`, el hook de Claude Code y el guard de OpenCode, con los negativos de tope, muerte del proceso (SIGKILL), fallo, sin aciertos y salida rota, y paridad hook ↔ guard |
 | AC-4 | Cubierto (métrica y orquestador, con negativos) |
-| AC-5 | **Arnés cubierto. Medida real de P10 pendiente de una cúpula**: resultado publicado `sin muestra` en este árbol |
+| AC-5 | **Arnés y decisor local cubiertos, ejecutables sobre los casos prerregistrados (§3 bis)**. Resultado versionado: solo el de §3 (`sin muestra`, árbol sin cúpula); publicar el de una instalación con cúpula está pendiente de la operadora |
 | AC-16 | Cubierto en hook, guard, script, métrica y orquestador |
