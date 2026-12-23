@@ -39,6 +39,32 @@ lanzar() {
   [ "$(jq -r .session_id "$REG" | sort -u | wc -l)" -eq 6 ]
 }
 
+ranking() {
+  (cd "$T" && bash "$REPO/scripts/skill-feedback-rank.sh")
+}
+
+@test "el ranking no falla con las líneas del hook y no las puntúa" {
+  for i in 1 2 3; do
+    lanzar '{"tool_name":"Skill","session_id":"s-1","tool_input":{"skill":"codegraph"}}'
+  done
+  run ranking
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"ERROR"* ]]
+  [[ "$output" == *"No scored invocations"* ]]
+  [[ "$output" != *"weak"* ]]
+}
+
+@test "el ranking puntúa solo las entradas con outcome, mezcladas con las del hook" {
+  for i in 1 2 3; do
+    lanzar '{"tool_name":"Skill","session_id":"s-1","tool_input":{"skill":"codegraph"}}'
+    (cd "$T" && bash "$REPO/scripts/skill-feedback-log.sh" --skill codegraph --command c --outcome success)
+  done
+  run ranking
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Total invocations: 3"* ]]
+  [[ "$output" == *"healthy"* ]]
+}
+
 @test "si el registro falla, el hook no molesta: sale con 0 y sin salida" {
   printf 'raise SystemExit(3)\n' > "$T/scripts/skill-usage-tracker.py"
   run lanzar '{"tool_name":"Skill","session_id":"s-1","tool_input":{"skill":"codegraph"}}'
