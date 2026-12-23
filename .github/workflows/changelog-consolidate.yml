@@ -102,10 +102,17 @@ jobs:
             Threshold: 20
 
             Merge this PR when CI passes to keep CHANGELOG.md up to date."
-            gh pr create --base main --head "$BRANCH" \
+            # Antes: `2>/dev/null || true`. Si Actions no puede crear PR (ajuste del repo
+            # «Allow GitHub Actions to create and approve pull requests» apagado), el
+            # fallo era invisible: la rama se actualizaba, no había PR y CHANGELOG.md
+            # nunca recibía versión nueva (sin etiqueta ni release desde v6.17.13).
+            if ! PR_ERR=$(gh pr create --base main --head "$BRANCH" \
               --title "chore(changelog): auto-consolidate ${COUNT} fragments [skip consolidate]" \
               --body "$BODY" \
-              --label "chore" 2>/dev/null || true
+              --label "chore" 2>&1); then
+              echo "::warning title=Consolidación sin PR::gh pr create falló: ${PR_ERR}. La rama ${BRANCH} está actualizada pero CHANGELOG.md no avanzará hasta abrir la PR a mano o permitir que Actions cree PR."
+              echo "- ATENCIÓN: no se pudo abrir la PR de consolidación: ${PR_ERR}" >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
 
           # Attempt auto-merge (only merges when required status checks pass).

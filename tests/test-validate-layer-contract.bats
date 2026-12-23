@@ -35,9 +35,9 @@ teardown() {
 
 # ── Hook: positive cases (should allow) ─────────────────────────────────────
 
-@test "hook allows: empty stdin (no hook input)" {
+@test "hook blocks: empty stdin (fail-closed, AUD14)" {
   run bash "$HOOK" < /dev/null
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -eq 2 ]]
 }
 
 @test "hook allows: file outside Core paths" {
@@ -178,4 +178,31 @@ assert 'properties' in s
 @test "extension-points.md documents the 6 extension points" {
   [[ -f "docs/propuestas/savia-enterprise/extension-points.md" ]]
   grep -c "^## EP-" "docs/propuestas/savia-enterprise/extension-points.md" | grep -q "^6$"
+}
+
+# ── Auditoría externa 2026-12-11: un escaneo vacío no es conformidad ────────
+
+@test "audit: full scan sin rutas Core falla (no da OK con 0 ficheros)" {
+  local d="$BATS_TEST_TMPDIR/vacio"
+  mkdir -p "$d"
+  run env CLAUDE_PROJECT_DIR="$d" bash "$BATS_TEST_DIRNAME/../scripts/validate-layer-contract.sh"
+  [[ "$status" -ne 0 ]]
+  [[ "$output" != *"Layer contract OK"* ]]
+}
+
+@test "audit: fichero explícito inexistente falla con exit 2" {
+  run bash "$SCRIPT" scripts/no-existe-audit.sh
+  [[ "$status" -eq 2 ]]
+  [[ "$output" != *"Layer contract OK"* ]]
+}
+
+@test "audit r1: una ruta existente y otra inexistente falla con exit 2" {
+  run bash "$SCRIPT" README.md scripts/no-existe-audit.sh
+  [[ "$status" -eq 2 ]]
+  [[ "$output" != *"Layer contract OK"* ]]
+}
+
+@test "audit: fichero explícito existente fuera de Core sigue dando OK" {
+  run bash "$SCRIPT" README.md
+  [[ "$status" -eq 0 ]]
 }

@@ -60,7 +60,7 @@ mk_repo() { # mk_repo [rama]
   mkdir -p "$FX/scripts/lib" "$FX/.claude/hooks/lib" "$FX/.opencode/commands" "$FX/.claude" "$FX/docs"
   cp "$ROOT/scripts/validate-ci-local.sh" "$FX/scripts/"
   cp "$ROOT/scripts/lib/mock-env.sh" "$ROOT/scripts/lib/planning-completion.sh" "$FX/scripts/lib/"
-  printf '#!/usr/bin/env bash\necho ok\n' > "$FX/scripts/coherence-gates.sh"
+  printf '#!/usr/bin/env bash\necho "PASS coherence/fixture"\n' > "$FX/scripts/coherence-gates.sh"
   # SE-532 S1: el validador del catálogo (fail-closed sin .opencode/agents) se sustituye por un stub; su propio test lo cubre.
   printf '#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n' > "$FX/scripts/validate-agent-catalog.py"
   printf '#!/usr/bin/env bash\nexit 0\n' > "$FX/.claude/hooks/lib/gate-result.sh"
@@ -354,7 +354,7 @@ otro|false # scripts|y' SAVIA_LOCK_DIRS_FOR_TESTS=' ' SAVIA_AUTHORITY_REPORT=off
 
 @test "S03k ci: coherence en advisory se resume en un aviso con el recuento" {
   mk_repo
-  printf '#!/usr/bin/env bash\necho "WARN coherence a"\necho "WARN coherence b"\n' > "$FX/scripts/coherence-gates.sh"
+  printf '#!/usr/bin/env bash\necho "WARN coherence/a"\necho "WARN coherence/b"\n' > "$FX/scripts/coherence-gates.sh"
   run ci
   [[ "$output" == *"Coherence: 2 gate(s) en advisory"* ]]
   [ "$status" -eq 0 ]

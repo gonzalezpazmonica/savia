@@ -159,6 +159,10 @@ run_gate_hook() {
   py main_gate_ner_fails
 }
 
+@test "mask no declara seguro un texto que el NER no analizó" {
+  py main_mask_ner_incomplete
+}
+
 @test "NER error: el log no arrastra el texto analizado" {
   py main_ner_error_hides_text
 }
@@ -510,6 +514,20 @@ assert_too_large() {
   assert_too_large
 }
 
+@test "tiempo límite: el mensaje dice que el daemon no respondió a tiempo" {
+  gate_curl_fails 28
+  filler 10 > "$WORK/content"
+  run_gate_on "$WORK/proj/docs/n.md"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"no respondió dentro del plazo"* ]]
+  # Control: por tamaño no se culpa al daemon.
+  gate_curl_double
+  filler 45000 > "$WORK/content"
+  run_gate_on "$WORK/proj/docs/n.md"
+  assert_too_large
+  [[ "$output" != *"no respondió"* ]]
+}
+
 @test "tiempo límite: destino privado sigue pasando" {
   gate_curl_fails 28
   filler 10 > "$WORK/content"
@@ -561,5 +579,49 @@ assert_too_large() {
   [[ "$output" == *"aws_key"* ]]
   filler 9000 > "$WORK/content"
   run_gate_on "$WORK/proj/docs/n.md"
+  [ "$status" -eq 0 ]
+}
+
+# El límite cuenta bytes: menos de 1 MiB en caracteres y más en bytes (UTF-8).
+@test "más de 1 MiB en bytes y menos en caracteres: bloquea y no se envía al daemon" {
+  export LC_ALL=C.UTF-8
+  gate_curl_double
+  awk 'BEGIN { for (i = 0; i < 600000; i++) printf "á" }' > "$WORK/content"
+  run_gate_on "$WORK/proj/docs/n.md"
+  [ "$(wc -m < "$WORK/input.json")" -lt 1048576 ]
+  [ "$(wc -c < "$WORK/input.json")" -gt 1048576 ]
+  assert_too_large
+  [ ! -f "$WORK/gate.log" ]
+}
+
+# ── El modelo inglés no bloquea por sí solo un texto español (r1 P1) ─────────
+
+@test "texto español sin nombres: el hallazgo del modelo inglés queda en aviso" {
+  py lang_spanish_noise_passes
+}
+
+@test "títulos y listas de un documento español heredan su idioma" {
+  py lang_headings_take_document_language
+}
+
+@test "control: en texto inglés o de idioma dudoso el modelo inglés bloquea" {
+  py lang_english_still_blocks
+}
+
+@test "control: el modelo español, el glosario y las credenciales bloquean igual" {
+  py lang_spanish_model_still_blocks
+}
+
+@test "un aviso en una línea española no tapa el bloqueo del mismo nombre en otra" {
+  py lang_block_survives_dedupe
+}
+
+@test "daemon NER: el ruido inglés no bloquea y no tapa el nombre hallado en español" {
+  py lang_ner_daemon
+}
+
+@test "modelos reales: frases españolas pasan y los nombres bloquean" {
+  run "${SAVIA_SHIELD_NER_PYTHON:-python3}" -B "$REPO/tests/python/shield_corte_ner_cases.py" lang_real_models
+  [ "$status" -ne 3 ] || skip "sin Presidio y los dos modelos (SAVIA_SHIELD_NER_PYTHON)"
   [ "$status" -eq 0 ]
 }

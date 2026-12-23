@@ -60,10 +60,12 @@ ledger() { printf '%s\n' "$@" > "$SAVIA_EFFECT_LEDGER"; }
 }
 
 @test "R5: los efectos de ámbitos en RUNNING no entran en el informe ni en el exit" {
-  ledger '{"effect_id":"pa","state":"PREPARED","executor":"a"}' '{"effect_id":"ok","state":"SUCCEEDED","receipt":"r","executor":"b"}'
+  # El id lleva guiones: la salida incluye la ruta del informe, con sufijos aleatorios alfanuméricos.
+  ledger '{"effect_id":"efecto-de-a-en-marcha","state":"PREPARED","executor":"a"}' '{"effect_id":"ok","state":"SUCCEEDED","receipt":"r","executor":"b"}'
   sc pause --scope executor:b --reason x
   run sc reconcile; echo "$output"; [ "$status" -eq 0 ]
-  [[ "$output" != *pa* ]]
+  [[ "$output" == *"CONFIRMED ok"* ]]
+  [[ "$output" != *efecto-de-a-en-marcha* ]]
 }
 
 @test "R5: con 5, el diario registra el reconcile con sus ámbitos, su stop_seq y los inciertos" {

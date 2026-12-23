@@ -58,6 +58,26 @@ teardown() { command rm -rf "$TMP"; }
   grep -q "User=ana" "$TMP/dest.service"
 }
 
+@test "render_unit rechaza salto de linea o retorno de carro en usuario, repo y home sin escribir la unidad" {
+  local nl=$'\n' cr=$'\r' field val r u h
+  for field in repo user home; do
+    for val in "x${nl}ExecStartPre=/bin/evil" "x${cr}y"; do
+      r=/opt/repo; u=ana; h=/home/ana
+      case "$field" in
+        repo) r="/opt/$val" ;;
+        user) u="$val" ;;
+        home) h="/home/$val" ;;
+      esac
+      run bash -c "source '$LIB'; render_unit_to '$TMP/out.service' '$TMP/u.service' \"\$1\" \"\$2\" \"\$3\"" _ "$r" "$u" "$h"
+      [ "$status" -ne 0 ]
+      [ ! -e "$TMP/out.service" ]
+      run bash -c "source '$LIB'; render_unit '$TMP/u.service' \"\$1\" \"\$2\" \"\$3\"" _ "$r" "$u" "$h"
+      [ "$status" -ne 0 ]
+      [[ "$output" != *"ExecStartPre"* ]]
+    done
+  done
+}
+
 @test "los instaladores usan render_unit_to, no redirect directo" {
   grep -q "render_unit_to" "$ROOT/install.sh"
   grep -q "render_unit_to" "$ROOT/scripts/install-watchdog.sh"
@@ -82,4 +102,74 @@ teardown() { command rm -rf "$TMP"; }
   ! grep -qE '^[[:space:]]*generic="[a-z]+\|' "$ROOT/tests/structure/test-script-safety.bats"
   # el escaner usa su propia lista (no una copia en un case)
   grep -q '\$HOME_GENERIC_USERS' "$ROOT/scripts/confidentiality-scan.sh"
+}
+
+# --- aud14 render-placeholder (auditoría Codex 2026-12-17) ---
+
+@test "render_unit: salto de linea en repo no inyecta directivas (P1)" {
+  run bash -c "source '$LIB'; render_unit '$TMP/u.service' \$'/opt/r\nExecStartPre=/bin/evil' ana /home/ana"
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"ExecStartPre=/bin/evil"* ]]
+}
+
+@test "render_unit: salto de linea en usuario o home se rechaza (P1)" {
+  run bash -c "source '$LIB'; render_unit '$TMP/u.service' /opt/r \$'ana\nExecStartPre=/bin/evil' /home/ana"
+  [ "$status" -ne 0 ]
+  run bash -c "source '$LIB'; render_unit '$TMP/u.service' /opt/r ana \$'/home/a\nX=1'"
+  [ "$status" -ne 0 ]
+}
+
+@test "render_unit: usuario con caracteres no validos se rechaza" {
+  run bash -c "source '$LIB'; render_unit '$TMP/u.service' /opt/r 'a b' /home/ana"
+  [ "$status" -ne 0 ]
+}
+
+@test "render_unit: espacios en la ruta no parten ExecStart (P2)" {
+  printf '[Service]\nExecStart=/usr/bin/python3 /home/savia/savia/x.py --a\nWorkingDirectory=/home/savia/savia\n' > "$TMP/e.service"
+  run bash -c "source '$LIB'; render_unit '$TMP/e.service' '/opt/mi repo' ana /home/ana"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'ExecStart=/usr/bin/python3 /opt/mi\srepo/x.py --a'* ]]
+  [[ "$output" == *'WorkingDirectory=/opt/mi repo'* ]]
+}
+
+@test "render_unit: % se duplica para systemd (P2)" {
+  run bash -c "source '$LIB'; render_unit '$TMP/u.service' '/opt/100%x' ana /home/ana"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WorkingDirectory=/opt/100%%x"* ]]
+}
+
+@test "render_unit: unidad sin ningun marcador falla (P2)" {
+  printf '[Service]\nExecStart=/bin/true\n' > "$TMP/n.service"
+  run bash -c "source '$LIB'; render_unit '$TMP/n.service' /opt/r ana /home/ana"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"marcador"* ]]
+}
+
+@test "render_unit: el valor no se reinterpreta como sed ni como marcador" {
+  run bash -c "source '$LIB'; render_unit '$TMP/u.service' '/opt/a\\1/home/savia' ana /home/ana"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'WorkingDirectory=/opt/a\1/home/savia'* ]]
+}
+
+@test "render_unit: savia-bridge.service real con espacios: *Paths= y Documentation= escapados (P2)" {
+  run bash -c "source '$LIB'; render_unit '$ROOT/scripts/savia-bridge.service' '/opt/a b' ana '/home/a b'"
+  [ "$status" -eq 0 ]
+  # systemd no aplica escapes C en *Paths=: la ruta con espacio va entre comillas dobles
+  [[ "$output" == *'ReadOnlyPaths="/opt/a b"'* ]]
+  [[ "$output" == *'ReadWritePaths="/home/a b/.savia/bridge"'* ]]
+  [[ "$output" != *'\x20'* ]]
+  [[ "$output" == *'Documentation=file:///opt/a%%20b/scripts/savia-bridge.py'* ]]
+}
+
+@test "render_unit: *Paths= con ruta sin espacios no lleva comillas" {
+  run bash -c "source '$LIB'; render_unit '$ROOT/scripts/savia-bridge.service' /opt/repo ana /home/ana"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *$'\nReadOnlyPaths=/opt/repo\n'* ]]
+  [[ "$output" == *$'\nReadWritePaths=/home/ana/.savia/bridge\n'* ]]
+}
+
+@test "render_unit: *Paths= con comilla doble en la ruta se rechaza" {
+  run bash -c "source '$LIB'; render_unit '$ROOT/scripts/savia-bridge.service' '/opt/a\"b c' ana /home/ana"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"comillas"* ]]
 }

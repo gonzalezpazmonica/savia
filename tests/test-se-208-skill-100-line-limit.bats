@@ -175,10 +175,11 @@ SKILLEOF
   [ "$status" -le 2 ]
 }
 
-@test "SE-208 edge: empty skills directory returns PASS with 0 total" {
+@test "SE-208 edge: empty skills directory is an error, never a PASS" {
   mkdir -p "$TMPDIR_TEST/empty_skills"
   run env SAVIA_SKILLS_DIR="$TMPDIR_TEST/empty_skills" bash "$ROOT/$AUDITOR" 2>&1
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"catálogo vacío"* ]]
 }
 
 @test "SE-208 coverage: skill-template-protocol.md exists" {

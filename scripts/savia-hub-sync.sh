@@ -45,15 +45,18 @@ guard_ignored_tracked() {  # rastreado o preparado a la fuerza pese a estar igno
   local bad; bad=$(g ls-files -ci --exclude-standard) || die 6 "no se pudo comprobar los ficheros ignorados"
   [ -z "$bad" ] || die 6 "Ficheros ignorados pero rastreados/preparados a la fuerza: $(echo "$bad" | tr '\n' ' ')— git rm --cached"
 }
-scan_content() {  # scan_content "$files" <base>: ficheros a subir + commits sin subir (base..HEAD)
+scan_content() {  # scan_content <fichero-con-rutas-NUL> <base>: ficheros a subir + commits sin subir (base..HEAD)
   local f hits="" d
-  while IFS= read -r f; do
-    [ -n "$f" ] && [ -f "$HUB/$f" ] || continue
+  while IFS= read -r -d '' f; do
+    [ -n "$f" ] || continue
+    # borrado en el árbol de trabajo: nada que leer; cualquier otra ruta ilegible es fallo, nunca «continue»
+    [ -e "$HUB/$f" ] || [ -L "$HUB/$f" ] || continue
+    [ -d "$HUB/$f" ] && continue
     grep -aEiq -e "$SECRET_RX" -- "$HUB/$f"
     case $? in 0) hits="$hits $f" ;; 1) ;; *) die 9 "no se pudo escanear $f: push bloqueado" ;; esac
-  done <<< "$1"
+  done < "$1"
   d=$(g diff -U0 --no-color "$2" HEAD) || die 9 "no se pudo escanear los commits sin subir: push bloqueado"
-  printf '%s\n' "$d" | grep -aE '^\+[^+]' | grep -aEiq -e "$SECRET_RX"
+  grep -aE '^\+[^+]' <<< "$d" | grep -aEiq -e "$SECRET_RX"
   case $? in 0) hits="$hits (commits sin subir)" ;; 1) ;; *) die 9 "escaneo de commits fallido: push bloqueado" ;; esac
   [ -z "$hits" ] || die 9 "Posible secreto/credencial en:$hits. Nada subido. Retíralo (los secretos no van al SaviaHub)."
 }
@@ -87,14 +90,22 @@ push)
   require_remote "$FORCE"
   guard_local_only
   guard_ignored_tracked
+  # Lista NUL-separada y sin entrecomillar (nombres con espacios o no ASCII): es lo que `git add -A` va a confirmar.
+  FL="$(mktemp)" || die 9 "no se pudo crear el fichero temporal del escaneo: push bloqueado"
+  trap 'rm -f "$FL"' EXIT
   if remote_branch; then
     [ "$(g rev-list --count "HEAD..origin/$BR")" -eq 0 ] || die 7 "El remote tiene cambios nuevos: ejecuta pull antes de push"
-    files=$( { g diff --name-only "origin/$BR..HEAD"; g status --porcelain --untracked-files=all | cut -c4-; } | sort -u)
+    BASE="origin/$BR"
+    { g diff -z --name-only "origin/$BR..HEAD" && g diff -z --name-only HEAD && g ls-files -z --others --exclude-standard; } > "$FL" \
+      || die 9 "no se pudo listar lo que se va a subir: push bloqueado"
   else
-    files=$( { g ls-tree -r --name-only HEAD; g status --porcelain --untracked-files=all | cut -c4-; } | sort -u)
+    BASE=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+    { g ls-tree -r -z --name-only HEAD && g diff -z --name-only HEAD && g ls-files -z --others --exclude-standard; } > "$FL" \
+      || die 9 "no se pudo listar lo que se va a subir: push bloqueado"
   fi
+  files=$(tr '\0' '\n' < "$FL" | sort -u)
   if [ -z "$files" ]; then echo "Nada que sincronizar"; mark_synced; exit 0; fi
-  if remote_branch; then scan_content "$files" "origin/$BR"; else scan_content "$files" 4b825dc642cb6eb9a060e54bf8d69288fbee4904; fi
+  scan_content "$FL" "$BASE"
   echo "Se van a subir $(echo "$files" | wc -l) ficheros a origin/$BR:"; echo "$files" | sed 's/^/  /'
   if [ "$YES" != 1 ]; then echo "Vista previa: nada subido. Confirma con el PM y repite con --yes."; exit 0; fi
   g add -A || die 1 "git add -A falló (¿index.lock?): nada confirmado ni subido; last_sync sin tocar"

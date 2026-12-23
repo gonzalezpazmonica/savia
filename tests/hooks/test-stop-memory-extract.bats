@@ -145,3 +145,61 @@ teardown() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"items extracted to memory"* ]]
 }
+
+# ── Audit 14: confidentiality filter + safe writes ──────
+
+@test "confidentiality: credential in session URL decision not persisted" {
+  local v="secret$((1+2))23"
+  echo "Decisions: Store this credential at https://example.test/session/abc?x=$v for the production deployment" > "$MEMORY_DIR/session-hot.md"
+  run bash "$HOOK" <<< ""
+  [ "$status" -eq 0 ]
+  [ "$(find "$MEMORY_DIR" -name 'session_*_*.md' | wc -l)" -eq 0 ]
+  ! grep -rq "$v" "$MEMORY_DIR" --exclude=session-hot.md
+}
+
+@test "confidentiality: signed reference URL not persisted" {
+  echo "See https://example.test/docs/page?sig=abcdef0123456789 and https://example.test/other/page for the full details here" > "$MEMORY_DIR/session-hot.md"
+  run bash "$HOOK" <<< ""
+  [ "$status" -eq 0 ]
+  ! grep -rq "abcdef0123456789" "$MEMORY_DIR" --exclude=session-hot.md
+}
+
+@test "confidentiality: personal path in decision not persisted" {
+  echo "Decisions: We decided to keep the notes under /home/alice/private/notes for the whole team setup" > "$MEMORY_DIR/session-hot.md"
+  run bash "$HOOK" <<< ""
+  [ "$status" -eq 0 ]
+  [ "$(find "$MEMORY_DIR" -name 'session_decisions_*.md' | wc -l)" -eq 0 ]
+}
+
+@test "confidentiality: provider key pattern in discovery not persisted" {
+  local k="ghp""_$(printf 'a%.0s' {1..36})"
+  echo "The root cause was a leaked key $k committed to the repo yesterday" > "$MEMORY_DIR/session-hot.md"
+  run bash "$HOOK" <<< ""
+  [ "$status" -eq 0 ]
+  ! grep -rq "$k" "$MEMORY_DIR" --exclude=session-hot.md
+}
+
+@test "safe write: pre-existing symlink target is not followed" {
+  local day; day=$(date +%Y-%m-%d)
+  echo "ORIGINAL" > "$TMPDIR_TEST/victim"
+  ln -s "$TMPDIR_TEST/victim" "$MEMORY_DIR/session_decisions_${day}.md"
+  echo "Decisions: We decided to use PostgreSQL instead of MySQL for the new service architecture" > "$MEMORY_DIR/session-hot.md"
+  run bash "$HOOK" <<< ""
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TMPDIR_TEST/victim")" = "ORIGINAL" ]
+}
+
+@test "safe write: symlinked MEMORY.md index is not followed" {
+  echo "ORIGINAL" > "$TMPDIR_TEST/victim"
+  ln -s "$TMPDIR_TEST/victim" "$MEMORY_DIR/MEMORY.md"
+  echo "Decisions: We decided to use PostgreSQL instead of MySQL for the new service architecture" > "$MEMORY_DIR/session-hot.md"
+  run bash "$HOOK" <<< ""
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TMPDIR_TEST/victim")" = "ORIGINAL" ]
+}
+
+@test "safe write: no temp files left behind" {
+  echo "Decisions: We decided to use PostgreSQL instead of MySQL for the new service architecture" > "$MEMORY_DIR/session-hot.md"
+  run bash "$HOOK" <<< ""
+  [ -z "$(find "$MEMORY_DIR" -name '.extract.*')" ]
+}

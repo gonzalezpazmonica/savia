@@ -42,18 +42,28 @@ echo ""
 
 # Collect all skill IDs
 declare -a SKILL_IDS=()
+INVALID_COUNT=0
 while IFS= read -r f; do
   name=$(extract_field "$f" "name")
   [[ -z "$name" ]] && name=$(basename "$(dirname "$f")")
   [[ "$name" == "_template" ]] && continue
+  if ! [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$name" != *..* ]]; then
+    echo "    SKIP nombre de skill invalido: $f" >&2
+    INVALID_COUNT=$((INVALID_COUNT + 1))
+    continue
+  fi
   SKILL_IDS+=("$name")
 done < <(find -L "${SKILLS_DIR}" -mindepth 2 -maxdepth 4 -name "SKILL.md" -type f ! -path '*/_template/*' | LC_ALL=C sort)
 
 TOTAL=${#SKILL_IDS[@]}
 echo "    Skills to evaluate: $TOTAL"
 echo ""
+if [[ "$TOTAL" -eq 0 ]]; then
+  echo "ERROR: no skills evaluated (found 0 valid skills in $SKILLS_DIR)" >&2
+  exit 1
+fi
 
-PASS_COUNT=0; WARN_COUNT=0; BLOCK_COUNT=0; ERROR_COUNT=0; CACHED_COUNT=0
+PASS_COUNT=0; WARN_COUNT=0; BLOCK_COUNT=0; ERROR_COUNT=$INVALID_COUNT; CACHED_COUNT=0
 declare -a RESULTS=()
 
 i=0
@@ -137,28 +147,24 @@ done
 
 } > "$REPORT_FILE"
 
-# Generate JSON summary
-python3 -c "
-import json
+# Generate JSON summary (datos por fichero temporal: nunca se interpolan en codigo)
+RESULTS_TMP=$(mktemp)
+trap 'rm -f "$RESULTS_TMP"' EXIT
+printf '%s\n' "${RESULTS[@]}" > "$RESULTS_TMP"
+python3 - "$RESULTS_TMP" "$JSON_FILE" "$(date +%Y-%m-%d)" "$TOTAL" "$PASS_COUNT" "$WARN_COUNT" "$BLOCK_COUNT" "$ERROR_COUNT" "$CACHED_COUNT" <<'PY' || { echo "ERROR: JSON summary failed" >&2; exit 1; }
+import json, sys
+src, out, date, total, p, w, b, e, c = sys.argv[1:10]
 results = []
-for r in '''$(printf '%s\n' "${RESULTS[@]}")'''.strip().split('\n'):
+for r in open(src, encoding='utf-8').read().strip().split('\n'):
     if r:
         parts = r.split('|')
         results.append({'skill': parts[0], 'score': parts[1], 'gate': parts[2], 'maturity': parts[3]})
-summary = {
-    'date': '$(date +%Y-%m-%d)',
-    'total': $TOTAL,
-    'pass': $PASS_COUNT,
-    'warn': $WARN_COUNT,
-    'block': $BLOCK_COUNT,
-    'error': $ERROR_COUNT,
-    'cached': $CACHED_COUNT,
-    'results': results
-}
-with open('$JSON_FILE', 'w') as f:
+summary = {'date': date, 'total': int(total), 'pass': int(p), 'warn': int(w),
+           'block': int(b), 'error': int(e), 'cached': int(c), 'results': results}
+with open(out, 'w') as f:
     json.dump(summary, f, indent=2, ensure_ascii=False)
-print(f'JSON written to $JSON_FILE')
-" 2>/dev/null
+print(f'JSON written to {out}')
+PY
 
 echo ""
 echo "    Report: $REPORT_FILE"

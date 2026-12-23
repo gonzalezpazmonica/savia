@@ -274,6 +274,21 @@ def main_ner_error_hides_text():
     assert "RuntimeError" in err.getvalue() and NAME not in err.getvalue(), err.getvalue()
 
 
+def main_mask_ner_incomplete():
+    clean = "texto sin nada que detectar"
+    for fail in (("es", "en"), ("es",), ("en",)):
+        result = _main_daemon(NameNER(fail=fail)).mask(NAME + " firma el acta")
+        assert result["safe"] is False and result["verified"] is False, (fail, result)
+        result = _main_daemon(NameNER(fail=fail)).mask(clean)
+        assert result["safe"] is False and result["verified"] is False, (fail, result)
+    with contextlib.redirect_stderr(io.StringIO()):
+        result = _missing_model_daemon().mask(clean)
+    assert result["safe"] is False and result["verified"] is False, result
+    # Control: con el análisis completo, un texto limpio sigue siendo seguro.
+    result = _main_daemon(NameNER()).mask(clean)
+    assert result["safe"] is True and result["verified"] is True, result
+
+
 def crosswrite_past_ten_thousand():
     daemon = load("savia-shield-daemon.py")
     target = Path(daemon.PROJ) / "docs" / "cfg.md"
@@ -327,6 +342,168 @@ def main_gate_model_missing():
     # Control: con el análisis completo no hay marca ni campo.
     result = gate(_main_daemon(NameNER()), "texto sin nada que detectar")
     assert result["verdict"] == "ALLOW" and "missing_models" not in result, result
+
+
+# ── modelo inglés sobre texto español ────────────────────────────────────────
+# Entidades grabadas de Presidio 2.2.366 + es/en_core_web_md sobre frases sin
+# nombres: el modelo inglés las toma por personas u organizaciones.
+
+SPANISH_NOISE = {
+    "la tarea queda pendiente para otro momento": [("PERSON", "otro momento")],
+    "el equipo revisa el plan de la semana y anota lo pendiente": [
+        ("ORGANIZATION", "el equipo"), ("PERSON", "y anota lo pendiente")],
+    "se añade una nota con el motivo del retraso": [("PERSON", "se añade una nota")],
+    "conviene partir los ficheros grandes en trozos más pequeños": [
+        ("ORGANIZATION", "conviene partir los ficheros grandes en trozos más pequeños")],
+    "queda por decidir quién escribe la documentación": [
+        ("ORGANIZATION", "por"), ("LOCATION", "documentación")],
+    "- se añade una nota\n- y anota lo pendiente": [("PERSON", "y anota lo pendiente")],
+}
+OTHER = "Brelin " + "Vastorne"
+
+
+class RecordedNER:
+    """Devuelve, por idioma, las entidades grabadas que aparezcan en el texto."""
+
+    def __init__(self, es=(), en=()):
+        self.found = {"es": list(es), "en": list(en)}
+
+    def analyze(self, text, language, score_threshold):
+        return [Hit(text.find(part), text.find(part) + len(part), kind, 0.85)
+                for kind, part in self.found[language] if part in text]
+
+
+def _paths(daemon):
+    return ("docs/n.md", "README.md", str(Path(daemon.PROJ) / "docs" / "n.md"))
+
+
+def _verdict(daemon, content, path="README.md"):
+    return daemon.gate({"tool_input": {"file_path": path, "content": content}})
+
+
+def lang_spanish_noise_passes():
+    for sentence, found in SPANISH_NOISE.items():
+        daemon = _main_daemon(RecordedNER(en=found))
+        for path in _paths(daemon):
+            result = _verdict(daemon, sentence, path)
+            assert result["verdict"] == "ALLOW", (path, sentence, result)
+            # No se oculta: queda como aviso.
+            assert {e["action"] for e in result["entities"]} == {"WARN"}, result
+        with contextlib.redirect_stderr(io.StringIO()):
+            assert daemon.mask(sentence)["safe"] is True, sentence
+
+
+# Líneas sin artículos ni preposiciones suficientes: heredan el idioma del texto.
+SPANISH_DOC = """## Resumen ejecutivo
+
+El equipo revisa el plan de la semana y anota lo pendiente.
+
+## Contexto y objetivo
+
+- Ejecutar pruebas locales
+- Pendiente de revisar
+"""
+HEADINGS = [("ORGANIZATION", "Contexto"), ("ORGANIZATION", "Ejecutar"),
+            ("PERSON", "Pendiente de revisar")]
+
+
+def lang_headings_take_document_language():
+    result = _verdict(_main_daemon(RecordedNER(en=HEADINGS)), SPANISH_DOC)
+    assert result["verdict"] == "ALLOW", result
+    # Control: en un documento inglés la línea sin señal bloquea.
+    english = "The plan of the week is ready.\n\n- " + NAME + "\n"
+    result = _verdict(_main_daemon(RecordedNER(en=[("PERSON", NAME)])), english)
+    assert result["verdict"] == "BLOCK", result
+    # Tampoco basta con partículas españolas sueltas en un documento inglés.
+    english = "The minutes of the meeting in Puerta de la Sierra were signed.\n\n- " + NAME + "\n"
+    result = _verdict(_main_daemon(RecordedNER(en=[("PERSON", NAME)])), english)
+    assert result["verdict"] == "BLOCK", result
+
+
+def lang_english_still_blocks():
+    """Control: en texto inglés, o de idioma dudoso, el hallazgo inglés bloquea."""
+    for content in (NAME + " signed the minutes of the meeting",
+                    "Contact: " + NAME, NAME,
+                    # Partículas españolas en una línea inglesa: manda la mayoría.
+                    "The minutes of the meeting in Puerta de la Sierra were signed by " + NAME,
+                    "La reunión de la semana queda para el lunes.\n"
+                    "The report was written by " + NAME + " for the board."):
+        daemon = _main_daemon(RecordedNER(en=[("PERSON", NAME)]))
+        assert _verdict(daemon, content)["verdict"] == "BLOCK", content
+
+
+def lang_spanish_model_still_blocks():
+    """El modelo español y lo que no es un nombre del modelo bloquean igual."""
+    content = "el equipo de " + NAME + " revisa el plan de la semana"
+    for ner in (RecordedNER(es=[("PERSON", NAME)],
+                            en=[("ORGANIZATION", "el equipo de " + NAME)]),
+                RecordedNER(es=[("PERSON", NAME)], en=[("PERSON", NAME)]),
+                RecordedNER(en=[("CUSTOM_CLIENTES", NAME)])):
+        assert _verdict(_main_daemon(ner), content)["verdict"] == "BLOCK", ner.found
+    daemon = _main_daemon(RecordedNER(en=[("PERSON", "la clave")]))
+    result = _verdict(daemon, "la clave de la cuenta es " + AWS + " y no se comparte")
+    assert result["verdict"] == "BLOCK" and "aws_key" in types_of(result), result
+
+
+def lang_block_survives_dedupe():
+    """El mismo nombre avisado en una línea española bloquea en la inglesa."""
+    class PerLine(RecordedNER):
+        def analyze(self, text, language, score_threshold):
+            out, at = [], text.find(NAME)
+            while language == "en" and at >= 0:
+                out.append(Hit(at, at + len(NAME), "PERSON", 0.85))
+                at = text.find(NAME, at + 1)
+            return out
+
+    content = ("el acta de la reunión es para " + NAME + " y no para el equipo\n"
+               "The report was signed by " + NAME + " for the board.")
+    result = _verdict(_main_daemon(PerLine()), content)
+    assert result["verdict"] == "BLOCK", result
+
+
+def lang_ner_daemon():
+    daemon = load("shield-ner-daemon.py")
+    for sentence, found in SPANISH_NOISE.items():
+        daemon.analyzer = RecordedNER(en=found)
+        result = daemon.scan_text(sentence)
+        assert result["verdict"] == "CLEAN", (sentence, result)
+    daemon.analyzer = RecordedNER(en=[("PERSON", OTHER)])
+    assert daemon.scan_text(OTHER + " signed the minutes")["verdict"] == "PII_DETECTED"
+    # El tramo inglés que solapa al nombre hallado en español no lo tapa.
+    daemon.analyzer = RecordedNER(es=[("PERSON", OTHER)],
+                                  en=[("ORGANIZATION", "el equipo de " + OTHER)])
+    result = daemon.scan_text("el equipo de " + OTHER + " revisa el plan")
+    assert result["verdict"] == "PII_DETECTED", result
+    assert OTHER in [e["text"] for e in result["entities"] if e["action"] == "BLOCK"], result
+
+
+def lang_real_models():
+    """Con Presidio y los dos modelos. Sale 3 si no están instalados."""
+    try:
+        import presidio_analyzer  # noqa: F401
+        import spacy
+        spacy.load("es_core_news_md")
+        spacy.load("en_core_web_md")
+    except (ImportError, OSError):
+        sys.exit(3)
+    daemon = load("savia-shield-daemon.py")
+    with contextlib.redirect_stderr(io.StringIO()):
+        daemon.init()
+    sentences = [s for s in SPANISH_NOISE] + [
+        "el equipo revisa el plan de la semana y anota lo pendiente",
+        "hay que comprobar que los ficheros se guardan bien antes de seguir",
+        "si el proceso falla se vuelve a intentar pasados unos minutos",
+        "la siguiente entrega incluye dos mejoras pequeñas en el formulario",
+        "la lista se ordena por fecha y después por prioridad",
+        "cuando llega un aviso nuevo se muestra en la pantalla", SPANISH_DOC]
+    for path in _paths(daemon):
+        for sentence in sentences:
+            result = _verdict(daemon, sentence, path)
+            assert result["verdict"] == "ALLOW", (path, sentence, result)
+    for content in ("John Smith signed the minutes of the meeting yesterday",
+                    "hablé ayer con John Smith sobre el plan de la semana",
+                    "Contact: Mary Johnson"):
+        assert _verdict(daemon, content)["verdict"] == "BLOCK", content
 
 
 def emit(endpoint, mode):

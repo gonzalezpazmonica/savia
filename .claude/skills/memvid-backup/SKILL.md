@@ -47,7 +47,7 @@ python3 scripts/memvid-backup.py pack \
   --json
 ```
 
-Output: `format`, `size_bytes`, `sha256`, `latency_ms`.
+Output: `format`, `size_bytes`, `sha256`, `encrypted`, `warning`, `latency_ms`.
 
 ### restore
 
@@ -75,6 +75,21 @@ python3 scripts/memvid-backup.py verify \
 ```
 
 Output: `format`, `size_bytes`, `sha256`, `members`.
+
+`verify` (y `restore`, que verifica antes) exige el fichero de referencia
+`<archivo>.sha256` junto al archivo; `pack` lo escribe. Sin él falla.
+
+**Migración de archivos antiguos** (creados antes de aud3, sin sidecar): si
+confías en el archivo, genera la referencia a mano con
+`sha256sum ARCHIVO | cut -d' ' -f1 > ARCHIVO.sha256` y vuelve a verificar.
+Al copiar un archivo, copia también su `.sha256`.
+
+## Cifrado: pendiente
+
+El archivo queda sin cifrar: solo permisos 0600. `pack` lo declara
+(`encrypted: false` y `warning`). No lo subas a almacenamiento compartido o
+remoto sin cifrarlo antes (por ejemplo `openssl enc -aes-256-cbc -pbkdf2`,
+como `backup.sh`, o `age`). Cifrado integrado: decisión de diseño pendiente.
 
 ## Formato automatico
 

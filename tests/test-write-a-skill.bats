@@ -167,10 +167,10 @@ gen() {
   [[ "$output" == *"151 lines > 150"* ]]
 }
 
-@test "auditor: empty catalog reports zero total and exit 0" {
+@test "auditor: empty catalog is an error with exit 2" {
   audit
-  [ "$status" -eq 0 ]
-  [[ "$output" == *"TOTAL: 0"* ]]
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"catálogo vacío"* ]]
 }
 
 @test "auditor: --json stays valid JSON with quotes and backslashes in names" {

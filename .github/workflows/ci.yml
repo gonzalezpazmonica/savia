@@ -314,6 +314,29 @@ jobs:
           echo "::notice::Vault graph: ${NEDGES} aristas extraídas (SE-325)"
           bash scripts/vault-links.sh validate /tmp/vault-links.jsonl || true
 
+  browser-chromium:
+    name: Browser Chromium Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bats-core/bats-core
+          ref: 6636e2c2ef5ffe361535cb45fc61682c5ef46b71 # v1.9.0
+          path: .ci-bats
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11.11'
+      - name: Install pinned browser dependencies
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r .github/requirements/ci-playwright.lock.txt
+          # Playwright 1.51.0 fixes Chromium 134.0.6998.35, revision 1161.
+          python -m playwright install --with-deps chromium
+          echo "$GITHUB_WORKSPACE/.ci-bats/bin" >> "$GITHUB_PATH"
+      - name: Run Chromium suite without skips
+        run: bash scripts/ci-run-suites.sh tests/test-browser-daemon-chromium.bats
+
   bats-tests:
     timeout-minutes: 90
     name: BATS Hook Tests
@@ -498,8 +521,11 @@ jobs:
 
       - name: "Run selected BATS tests (dynamic)"
         if: steps.select.outputs.tests != 'FULL'
+        env:
+          # La selección llega como dato de entorno, nunca interpolada en el código del paso (inyección de shell).
+          SELECTED_TESTS: ${{ steps.select.outputs.tests }}
         run: |
-          for test in ${{ steps.select.outputs.tests }}; do
+          for test in $SELECTED_TESTS; do
             bats "tests/bats/$test" || { echo "FAIL: $test"; exit 1; }
           done
 
@@ -512,13 +538,22 @@ jobs:
           SELECT_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
         run: |
           # Asignación aparte: si el listado falla, el paso falla (mapfile con < <(...) descartaba su código).
-          LIST=$(bash scripts/ci-changed-suites.sh --base "$SELECT_BASE" --outside-bats)
-          if [ -z "$LIST" ]; then
+          # Rutas separadas por NUL: un nombre con salto de línea no se fragmenta.
+          bash scripts/ci-changed-suites.sh --base "$SELECT_BASE" --outside-bats --nul > "$RUNNER_TEMP/own-suites.nul"
+          mapfile -d '' OWN < "$RUNNER_TEMP/own-suites.nul"
+          if [ "${#OWN[@]}" -eq 0 ]; then
             echo "No suites added or modified outside tests/bats/"
             exit 0
           fi
-          mapfile -t OWN <<< "$LIST"
-          bash scripts/ci-run-suites.sh "${OWN[@]}"
+          GENERAL=()
+          for suite in "${OWN[@]}"; do
+            if [[ "$suite" != tests/test-browser-daemon-chromium.bats ]]; then
+              GENERAL+=("$suite")
+            fi
+          done
+          if (( ${#GENERAL[@]} )); then
+            bash scripts/ci-run-suites.sh "${GENERAL[@]}"
+          fi
 
       - name: "Run full BATS test suite (fallback)"
         if: steps.select.outputs.tests == 'FULL'

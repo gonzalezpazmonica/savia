@@ -117,6 +117,12 @@ process_file() {
 
   # Check frontmatter presence
   if head -1 "$f" | grep -q "^---$"; then
+    # Frontmatter abierto sin delimitador de cierre: malformado, no se normaliza
+    # ni cuenta como PASS aunque el estado ya esté en mayúsculas (needs_fix=2).
+    if ! awk 'NR>1 && $0=="---" {ok=1; exit} END {exit ok?0:1}' "$f"; then
+      echo "2|1|0|0||unclosed"
+      return 0
+    fi
     has_frontmatter=1
     # Extract status + id from frontmatter
     current_status=$(awk 'NR==1 && $0=="---" {inside=1; next} inside && $0=="---" {exit} inside && /^status:/ {sub(/^status:[[:space:]]*/, ""); print; exit}' "$f" 2>/dev/null)
@@ -204,6 +210,7 @@ done < <(find "$PROPUESTAS_DIR" -maxdepth 3 -name "*.md" -type f 2>/dev/null | s
 processed=0
 drift=0
 fixed=0
+malformed=0
 
 for f in "${FILES[@]}"; do
   [[ "$LIMIT" -gt 0 && "$processed" -ge "$LIMIT" ]] && break
@@ -212,7 +219,10 @@ for f in "${FILES[@]}"; do
   info=$(process_file "$f")
   IFS='|' read -r needs_fix _ _ _ _ _ <<< "$info"
 
-  if [[ "$needs_fix" -eq 1 ]]; then
+  if [[ "$needs_fix" -eq 2 ]]; then
+    malformed=$((malformed + 1))
+    echo "MALFORMED (frontmatter sin cierre): $f" >&2
+  elif [[ "$needs_fix" -eq 1 ]]; then
     drift=$((drift + 1))
     if [[ "$MODE" == "apply" ]]; then
       apply_file "$f" "$info"
@@ -223,10 +233,11 @@ done
 
 EXIT_CODE=0
 [[ "$MODE" == "scan" && "$drift" -gt 0 ]] && EXIT_CODE=1
+[[ "$malformed" -gt 0 ]] && EXIT_CODE=1
 
 if [[ "$JSON" -eq 1 ]]; then
   cat <<JSON
-{"mode":"$MODE","processed":$processed,"drift":$drift,"fixed":$fixed,"limit":$LIMIT,"total_files":${#FILES[@]}}
+{"mode":"$MODE","processed":$processed,"drift":$drift,"fixed":$fixed,"malformed":$malformed,"limit":$LIMIT,"total_files":${#FILES[@]}}
 JSON
 else
   echo "=== SE-054 Specs Frontmatter Normalize ==="
@@ -235,9 +246,12 @@ else
   echo "Total files:     ${#FILES[@]}"
   echo "Processed:       $processed"
   echo "Drift found:     $drift"
+  echo "Malformed:       $malformed (unclosed frontmatter)"
   [[ "$MODE" == "apply" ]] && echo "Fixed:           $fixed"
   echo ""
-  if [[ "$MODE" == "scan" ]]; then
+  if [[ "$malformed" -gt 0 ]]; then
+    echo "VERDICT: FAIL ($malformed files with unclosed frontmatter; fix by hand, not normalized)"
+  elif [[ "$MODE" == "scan" ]]; then
     if [[ "$drift" -eq 0 ]]; then
       echo "VERDICT: PASS (no drift)"
     else

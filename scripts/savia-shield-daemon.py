@@ -8,6 +8,9 @@ import http.server, json, os, re, sys, time, base64
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from savia_shield_lang import foreign_model_noise
+
 PORT = int(os.environ.get("SAVIA_SHIELD_PORT", "8444"))
 PROJ = os.environ.get("CLAUDE_PROJECT_DIR", str(Path(__file__).resolve().parent.parent))
 CRED = [
@@ -82,6 +85,12 @@ def _ner_windows(text):
         if start + NER_CHUNK >= len(text):
             return
         start += NER_CHUNK - NER_OVERLAP
+
+
+# Misma detección que r'[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+' (la
+# parte local con '+' era polynomial-redos: O(n^2) sobre cadenas sin '@'). Para
+# un booleano de búsqueda basta un carácter local justo antes de la '@'.
+EMAIL_RE = re.compile(r'(?<=[A-Za-z0-9._%+-])@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+')
 
 # NER false-positive mitigation (3 layers):
 # 1. Allow-list loaded from shield-ner-allowlist.txt (editable without code changes)
@@ -219,14 +228,14 @@ def scan(text, th=None, file_path=""):
                     complete = False
                     continue
                 try:
-                    results += ner.analyze(text=chunk, language=la,
-                                           score_threshold=0.4)
+                    results += [(la, r) for r in ner.analyze(
+                        text=chunk, language=la, score_threshold=0.4)]
                 except Exception as e:
                     # Solo el tipo: el mensaje puede arrastrar el texto analizado.
                     print(f"  NER {la} error: {type(e).__name__}", file=sys.stderr)
                     errors.add(la)
                     complete = False
-            for r in results:
+            for la, r in results:
                 # Una entidad cortada por el borde se ve entera en el trozo vecino.
                 if off and r.end - r.start < NER_OVERLAP and (
                         r.start == 0 or (r.end == len(chunk) and not last)):
@@ -293,8 +302,10 @@ def scan(text, th=None, file_path=""):
                 words = [w for w in words if w]
                 if words and all(w in NER_ALLOW_LOWER for w in words):
                     continue
-                # Filter 2: soft types in docs — warn only
-                if is_docs and r.entity_type in NER_SOFT_TYPES:
+                # Filter 2: soft types in docs, and English-model names on
+                # Spanish text (the Spanish model covers it) — warn only
+                if (is_docs and r.entity_type in NER_SOFT_TYPES) \
+                        or foreign_model_noise(chunk, r, la):
                     hits.append({"type": r.entity_type, "text": entity_text,
                                  "score": round(r.score, 2),
                                  "action": "WARN", "layer": 1.5})
@@ -304,14 +315,13 @@ def scan(text, th=None, file_path=""):
                 hits.append({"type": r.entity_type, "text": entity_text,
                              "score": round(r.score, 2),
                              "action": action, "layer": 1.5})
-    # Deduplicate
-    seen = set()
-    dd = []
+    # Deduplicate: un aviso nunca tapa el bloqueo del mismo hallazgo.
+    seen = {}
     for h in hits:
         k = (h["text"], h["type"])
-        if k not in seen:
-            seen.add(k)
-            dd.append(h)
+        if k not in seen or (h["action"] == "BLOCK" != seen[k]["action"]):
+            seen[k] = h
+    dd = list(seen.values())
     if any(h["action"] == "BLOCK" for h in dd):
         verdict = "PII_DETECTED"
     else:
@@ -333,7 +343,28 @@ def mask(text):
     t0=time.time(); o=text
     for t in sorted(mmap.keys(),key=len,reverse=True): text=re.sub(re.escape(t),mmap[t],text,flags=re.I)
     for p,t2 in CRED: text=re.sub(p,f'[REDACTED_{t2.upper()}]',text,flags=re.I)
-    return {"masked":text,"changed":text!=o,"latency_ms":int((time.time()-t0)*1000)}
+    # "changed=false" no prueba que el texto sea seguro: solo que nada coincidió
+    # con el mapa ni con los patrones de credenciales. Se reescanea el resultado;
+    # sin NER no se puede verificar y el texto se declara no seguro (fail-closed).
+    # Los sustitutos del propio mapa (nombres realistas) no son fuga: el NER los
+    # marcaría como PERSON y el texto bien enmascarado nunca sería "safe".
+    # Igualdad exacta (nunca contención: "Alice" o "Chen" reales no son el
+    # sustituto "Alice Chen") y solo para los tipos del NER.
+    subs = {v.strip().lower() for v in mmap.values() if v and len(v.strip()) > 1}
+    def _is_substitute(h):
+        if h.get("type") not in ("PERSON", "ORG", "LOC", "ORGANIZATION", "LOCATION"):
+            return False
+        et = str(h.get("text", "")).strip().lower()
+        return bool(et) and et in subs
+    rescan = scan(text)
+    residual = [h["type"] for h in rescan.get("entities", [])
+                if h.get("action") == "BLOCK" and not _is_substitute(h)]
+    if EMAIL_RE.search(text): residual.append("EMAIL")
+    # Un NER fallido, cortado o sin un modelo no ha verificado nada.
+    verified = ner is not None and rescan.get("ner_complete") is not False
+    safe = verified and not residual
+    return {"masked":text,"changed":text!=o,"safe":safe,"verified":verified,
+            "residual":sorted(set(residual)),"latency_ms":int((time.time()-t0)*1000)}
 
 def unmask(text):
     t0=time.time()

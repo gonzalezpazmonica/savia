@@ -18,7 +18,9 @@
 set -uo pipefail
 
 # ── OFF por defecto ─────────────────────────────────────────────────────────
-if [[ "${SAVIA_SCRUB_ENV:-}" != "1" ]]; then
+# `check` solo inspecciona (no cambia el entorno): corre siempre. Con el gate
+# apagado, aprobar sin mirar el comando era un falso OK (auditoría 2026-12-11).
+if [[ "${SAVIA_SCRUB_ENV:-}" != "1" && "${1:-}" != "check" ]]; then
   exit 0
 fi
 

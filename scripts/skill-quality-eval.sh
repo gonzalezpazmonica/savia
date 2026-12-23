@@ -43,6 +43,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -z "$SKILL_ID" ]] && die "skill-id required"
+# Solo identificadores simples: sin barras ni '..' (evita traversal en lectura, cache e informe).
+[[ "$SKILL_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$SKILL_ID" != *..* ]] || die "invalid skill-id: $SKILL_ID"
 [[ -f "$RUBRIC_FILE" ]] || die "Rubric file not found: $RUBRIC_FILE"
 
 SKILL_FILE="${SKILLS_DIR}/${SKILL_ID}/SKILL.md"

@@ -331,8 +331,11 @@ _mk_probe() {
   local CLI="$REPO_ROOT/.opencode/plugins/__tests__/prompt-injection-cli.ts"
   _mk_probe
   local P="$TMPDIR_INJ/probe"
+  # El cwd del hook (.opencode/plugins) tiene un README.md limpio: «(cd P); cat README.md» lo lee a él,
+  # no al envenenado de P.
+  printf '%s\n' "$POISON" >"$P/README.md"
   local -a cmds=("(cd $P && cat poison.md)" "{ cd $P; cat poison.md; }" "( cd $P && cat poison.md )" \
-                 "(cd $P && cat ok.md)" "(cd $P); cat poison.md" "{ cd $P; }; cat poison.md")
+                 "(cd $P && cat ok.md)" "(cd $P); cat README.md" "{ cd $P; }; cat README.md")
   local -a want=(BLOCK BLOCK BLOCK ALLOW ALLOW BLOCK)
   local jobs="[]" expected=() i x
   for i in "${!cmds[@]}"; do
@@ -365,6 +368,7 @@ _mk_probe() {
   [ "$status" -eq 2 ]
 }
 @test "fusion5-P2: entrada válida benigna sigue pasando" {
-  run bash -c 'jq -cn "{hook_event_name:\"PreToolUse\",tool_name:\"Read\",tool_input:{file_path:\"/nonexistent/x.txt\"}}" | bash "$1"' _ "$HOOK"
+  printf 'hola\n' >"$TMPDIR_INJ/benigno.txt"
+  run bash -c 'jq -cn --arg f "$2" "{hook_event_name:\"PreToolUse\",tool_name:\"Read\",tool_input:{file_path:\$f}}" | bash "$1"' _ "$HOOK" "$TMPDIR_INJ/benigno.txt"
   [ "$status" -eq 0 ]
 }

@@ -302,6 +302,27 @@ print(json.dumps({'tool_name':'Task','tool_input':{'subagent_type':'block-agent'
   [ "$result" -eq 2 ]
 }
 
+@test "H5 hook falla cerrado con ENFORCE=block si el agente no existe" {
+  input='{"tool_name":"Task","tool_input":{"subagent_type":"agent-that-does-not-exist","prompt":"hola"}}'
+  result=0
+  echo "$input" | SAVIA_PREFLIGHT=on SAVIA_BUDGET_ENFORCEMENT=block CLAUDE_PROJECT_DIR="$TMP" bash "$HOOK" 2>/dev/null || result=$?
+  [ "$result" -eq 2 ]
+}
+
+@test "H6 hook falla cerrado con ENFORCE=block si el agente no declara presupuesto" {
+  input='{"tool_name":"Task","tool_input":{"subagent_type":"no-budget-agent","prompt":"hola"}}'
+  result=0
+  echo "$input" | SAVIA_PREFLIGHT=on SAVIA_BUDGET_ENFORCEMENT=block CLAUDE_PROJECT_DIR="$TMP" bash "$HOOK" 2>/dev/null || result=$?
+  [ "$result" -eq 2 ]
+}
+
+@test "H7 hook con error del estimador y ENFORCE=warn avisa pero no bloquea" {
+  input='{"tool_name":"Task","tool_input":{"subagent_type":"agent-that-does-not-exist","prompt":"hola"}}'
+  result=0
+  echo "$input" | SAVIA_PREFLIGHT=on SAVIA_BUDGET_ENFORCEMENT=warn CLAUDE_PROJECT_DIR="$TMP" bash "$HOOK" 2>/dev/null || result=$?
+  [ "$result" -eq 0 ]
+}
+
 # ── I. Output correctness ─────────────────────────────────────────────────────
 
 @test "I1 budget field matches per_invocation in agent frontmatter" {
