@@ -8,7 +8,7 @@ set -euo pipefail
 # el shell actual.
 _pbi_names() {  # _pbi_names <repo> <team> <project>
   local out f
-  out=$(do_list "$1" "team/$2" "projects/$3/backlog") || out=""
+  out=$(do_list "$1" "team/$2" "projects/$3/backlog") || return 1
   while IFS= read -r f; do
     f="${f##*/}"
     [[ "$f" =~ ^pbi-[0-9]+\.md$ ]] && printf '%s\n' "$f"
@@ -18,13 +18,14 @@ _pbi_names() {  # _pbi_names <repo> <team> <project>
 
 # Busca el fichero de un PBI por su id en el shell actual (sin subshell).
 _pbi_find_file() {  # _pbi_find_file <repo> <team> <project> <pbi_id>
-  local f content id
+  local f content id names
+  names=$(_pbi_names "$1" "$2" "$3") || return 1
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     content=$(do_read "$1" "team/$2" "projects/$3/backlog/$f") || continue
     id=$(echo "$content" | grep "^id:" | cut -d: -f2 | xargs)
     if [ "$id" = "$4" ]; then printf '%s\n' "$f"; return 0; fi
-  done < <(_pbi_names "$1" "$2" "$3")
+  done <<< "$names"
   return 1
 }
 

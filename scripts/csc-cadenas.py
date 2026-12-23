@@ -150,8 +150,8 @@ def con_zona(dt):
 
 
 def leer_cadena(ruta):
-    """Estado e instante de inicio de un libro `<cadena>.cadena`."""
-    inicio, aprobada, tope = None, False, False
+    """Estado, instante de inicio y veredictos de un libro `<cadena>.cadena`."""
+    inicio, aprobada, tope, veredictos = None, False, False, []
     for linea in ruta.read_text(encoding="utf-8", errors="replace").splitlines():
         partes = linea.split(None, 2)
         if len(partes) < 2:
@@ -166,8 +166,13 @@ def leer_cadena(ruta):
             aprobada = True
         elif ev == "TOPE_RONDAS":
             tope = True
+        if ev in ("APPROVE", "HOLD"):
+            try:
+                veredictos.append((con_zona(datetime.fromisoformat(ts)), ev))
+            except ValueError:
+                pass
     estado = "satisfecha" if aprobada else ("tope" if tope else "abierta")
-    return {"inicio": inicio, "estado": estado}
+    return {"inicio": inicio, "estado": estado, "veredictos": veredictos}
 
 
 def resumir(elementos):

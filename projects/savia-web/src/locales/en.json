@@ -140,6 +140,8 @@
   },
   "chat": {
     "placeholder": "Type a message...",
+    "approveInSpace": "Savia needs permission to use {tool}. It cannot be approved or rejected here: do it in Savia Space.",
+    "unknownTool": "a tool",
     "rejected": "The bridge rejected the message (HTTP error {status})"
   }
 }

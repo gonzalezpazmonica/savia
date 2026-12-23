@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { bridgeInit } from '../utils/bridgeAuth'
 import { ref, watch } from 'vue'
 import { useAuthStore } from './auth'
-import type { ChatMessage, PermissionInfo } from '../types/chat'
+import type { ChatMessage } from '../types/chat'
 
 export interface SessionInfo {
   id: string
@@ -32,7 +32,8 @@ export const useChatStore = defineStore('chat', () => {
   const currentTool = ref<string | null>(null)
   const toolActivity = ref<string[]>([])
   const toolStartTime = ref(0)
-  const pendingPermission = ref<PermissionInfo | null>(null)
+  /** Permiso que esta pantalla no puede resolver: se aprueba en Savia Space. */
+  const approvalNotice = ref<{ sessionId: string; tool: string } | null>(null)
   const sessions = ref<SessionInfo[]>(loadFromStorage(SESSIONS_KEY, []))
 
   function initSession(username: string) {
@@ -183,7 +184,7 @@ export const useChatStore = defineStore('chat', () => {
   watch(sessionId, (id) => { if (id) saveToStorage(ACTIVE_KEY, id) })
 
   return {
-    messages, sessionId, currentTool, toolActivity, toolStartTime, pendingPermission, sessions,
+    messages, sessionId, currentTool, toolActivity, toolStartTime, approvalNotice, sessions,
     initSession, addMessage, updateLastAssistant, finishStreaming, addToolActivity, clearToolActivity,
     newSession, switchSession, deleteSession, loadSessions,
   }

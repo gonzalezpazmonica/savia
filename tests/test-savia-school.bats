@@ -19,6 +19,11 @@ setup() {
   mkdir -p "$SCHOOL_BASE"
   unset SCHOOL_ROOT SCHOOL_KEY_FILE
   export USER="profe"
+  # La identidad sale del sistema (id -un): se sustituye solo esa orden.
+  mkdir -p "$TMPD/bin"
+  printf '#!/bin/sh\n[ "$*" = "-un" ] && { echo "${FAKE_LOGIN:-profe}"; exit 0; }\nexec %s "$@"\n' "$(command -v id)" > "$TMPD/bin/id"
+  chmod +x "$TMPD/bin/id"
+  export PATH="$TMPD/bin:$PATH"
   ROOT="$SCHOOL_BASE/school-savia"
   KEY="$HOME/.school-keys/encryption.key"
 }
@@ -161,10 +166,24 @@ first_eval() { ls "$ROOT/teacher/evaluations/$1/"*.enc | head -1; }
 @test "decrypt is denied to a user that is not the configured teacher" {
   school_with alu01
   sec encrypt-eval alu01 "Nota 6" >/dev/null
-  run env USER=intruso bash "$REPO/$SCRIPT" decrypt-eval alu01 "$(first_eval alu01)"
+  run env FAKE_LOGIN=intruso USER=intruso bash "$REPO/$SCRIPT" decrypt-eval alu01 "$(first_eval alu01)"
   [ "$status" -ne 0 ]
   [[ "$output" == *"denied"* ]]
   [[ "$output" != *"Nota 6"* ]]
+}
+
+@test "USER=<teacher> does not grant decryption to another system login" {
+  school_with alu01
+  sec encrypt-eval alu01 "Nota 6" >/dev/null
+  run env FAKE_LOGIN=intruso USER=profe bash "$REPO/$SCRIPT" decrypt-eval alu01 "$(first_eval alu01)"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"denied"* ]]
+  [[ "$output" != *"Nota 6"* ]]
+}
+
+@test "setup records the system login as teacher, not the USER variable" {
+  USER=otro core setup "IES Sintetico" 1ESO Matematicas >/dev/null
+  grep -q "^teacher: profe$" "$ROOT/.school-config.md"
 }
 
 @test "decrypt rejects a file outside the student's evaluation folder" {
