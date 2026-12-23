@@ -68,6 +68,8 @@ NER_OVERLAP = 1000
 # Pasado este tiempo, un BLOCK ya encontrado se entrega sin seguir: el hook solo
 # espera 10 s. Sin ningún BLOCK se recorre todo.
 NER_BUDGET_S = 6.0
+# Tramo de un fichero existente que se cruza con el contenido nuevo.
+CROSSWRITE_LIMIT = 10 * 1024 * 1024
 
 
 def _ner_windows(text):
@@ -164,6 +166,9 @@ def init():
 
 def scan(text, th=None, file_path=""):
     """Scan text for PII using regex (layer 1) + NER (layer 1.5).
+    Verdict: PII_DETECTED, CLEAN, or UNKNOWN when some language could not be
+    analysed (listed in "errors"). "ner_complete": False marks a text the NER
+    did not see in full. Neither UNKNOWN nor an incomplete result is clean.
     Three NER filters reduce false positives:
     1. Allow-list of technical terms (NER_ALLOW_LIST)
     2. Soft entity types (LOCATION/ORG) downgraded to WARN in docs
@@ -174,6 +179,7 @@ def scan(text, th=None, file_path=""):
     t0 = time.time()
     hits = []
     complete = True
+    errors = set()
     # Layer 1: regex credentials (always block, score 1.0)
     for t2, found in _cred_matches(text):
         hits.append({"type": t2, "text": found,
@@ -206,7 +212,10 @@ def scan(text, th=None, file_path=""):
                     results += ner.analyze(text=chunk, language=la,
                                            score_threshold=0.4)
                 except Exception as e:
-                    print(f"  NER {la} error: {e}", file=sys.stderr)
+                    # Solo el tipo: el mensaje puede arrastrar el texto analizado.
+                    print(f"  NER {la} error: {type(e).__name__}", file=sys.stderr)
+                    errors.add(la)
+                    complete = False
             for r in results:
                 # Una entidad cortada por el borde se ve entera en el trozo vecino.
                 if off and r.end - r.start < NER_OVERLAP and (
@@ -293,14 +302,19 @@ def scan(text, th=None, file_path=""):
         if k not in seen:
             seen.add(k)
             dd.append(h)
+    if any(h["action"] == "BLOCK" for h in dd):
+        verdict = "PII_DETECTED"
+    else:
+        verdict = "UNKNOWN" if errors else "CLEAN"
     result = {
-        "verdict": "PII_DETECTED" if any(
-            h["action"] == "BLOCK" for h in dd) else "CLEAN",
+        "verdict": verdict,
         "entities": dd,
         "latency_ms": int((time.time() - t0) * 1000)
     }
     if not complete:
         result["ner_complete"] = False
+    if errors:
+        result["errors"] = [la for la in ("es", "en") if la in errors]
     return result
 
 def mask(text):
@@ -472,7 +486,7 @@ def gate(hook_input):
     fp_disk = _workspace_path(fp_disk)
     if fp_disk is not None and os.path.isfile(fp_disk):
         try:
-            existing = _read_contained(fp_disk, 10000)
+            existing = _read_contained(fp_disk, CROSSWRITE_LIMIT)
             if existing is None:
                 raise OSError("not readable inside the workspace")
             combined = existing + " " + content
@@ -488,8 +502,15 @@ def gate(hook_input):
     result = scan(content, file_path=fp_norm)
 
     latency = int((time.time() - t0) * 1000)
+    entities = result.get("entities", [])
     verdict = "BLOCK" if result["verdict"] == "PII_DETECTED" else "ALLOW"
-    return {"verdict": verdict, "entities": result.get("entities", []),
+    # NER fallido o cortado: no hay permiso. La marca va como entidad de un tipo
+    # que no es de nombre, así que el hook no le aplica las rebajas SH01 ni N3/N4.
+    if result.get("ner_complete") is False:
+        verdict = "BLOCK"
+        entities = [{"type": "NER_INCOMPLETE", "text": "análisis NER incompleto",
+                     "score": 1.0, "action": "BLOCK", "layer": 1.5}] + entities
+    return {"verdict": verdict, "entities": entities,
             "file": fp, "latency_ms": latency}
 
 def _ollama_model_loaded():
