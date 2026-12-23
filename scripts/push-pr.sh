@@ -136,7 +136,7 @@ ${COMMITS}
 ### Stats
 ${FILES} files changed across $(echo "$COMMITS" | wc -l) commits.
 ## Test plan
-- [x] CI passed  - [x] Signed"
+- [x] CI passed  - [x] Confidentiality scan clean"
 fi
 BODY_FILE=$(mktemp); echo "$BODY" > "$BODY_FILE"
 if $USE_GH_CLI; then
