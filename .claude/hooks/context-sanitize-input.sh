@@ -74,6 +74,8 @@ if command -v jq &>/dev/null; then
       ' 2>/dev/null)
       ;;
   esac
+else
+  source "$SCRIPT_DIR/lib/hook-input.sh" 2>/dev/null && hook_unmeasured_record context-sanitize-input
 fi
 
 # Nothing to check

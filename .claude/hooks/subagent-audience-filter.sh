@@ -53,6 +53,7 @@ passthrough() {
 
 # Necesitamos jq y python3
 if ! command -v jq >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+  source "$(dirname "${BASH_SOURCE[0]}")/lib/hook-input.sh" 2>/dev/null && hook_unmeasured_record subagent-audience-filter
   passthrough
 fi
 

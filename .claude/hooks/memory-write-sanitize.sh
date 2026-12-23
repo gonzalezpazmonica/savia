@@ -94,6 +94,10 @@ BIDI="false"
 if command -v jq &>/dev/null; then
   SCORE=$(printf '%s' "$RESULT" | jq -r '.homoglyph_score // 0' 2>/dev/null)
   BIDI=$(printf '%s' "$RESULT"  | jq -r '.bidi_present // false' 2>/dev/null)
+else
+  # Sin jq el resultado se lee con python3 (ya presente si hay RESULT): no perder el veredicto.
+  FIELDS=$(python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(d.get("homoglyph_score", 0), "true" if d.get("bidi_present") else "false")' <<< "$RESULT" 2>/dev/null) \
+    && read -r SCORE BIDI <<< "$FIELDS"
 fi
 
 # ── Telemetry ─────────────────────────────────────────────────────────────────
