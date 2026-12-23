@@ -91,14 +91,17 @@ class MiniHTTPServer:
         end = data.find(b"\r\n\r\n")
         if end < 0:
             return False
-        length = 0
+        length = None
         for ln in data[:end].lower().split(b"\r\n")[1:]:
             if ln.startswith(b"content-length:"):
+                if length is not None:
+                    return False  # repeated: ambiguous framing, never dispatched
                 try:
                     length = int(ln[15:])
                 except ValueError:
                     return False
-        return 0 <= length <= len(data) - end - 4  # negative never completes
+        # negative never completes
+        return 0 <= (length or 0) <= len(data) - end - 4
 
     def _reply(self, cl, data):
         try:
