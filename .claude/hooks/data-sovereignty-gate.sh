@@ -16,7 +16,8 @@ savia_safe_path
 # El arnés mata el hook a los 15 s (settings.json) y un hook muerto NO bloquea: el hook se vigila solo,
 # se corta a los 14 s y bloquea.
 if [[ "${1:-}" != "--vigilado" ]]; then
-  if timeout --version >/dev/null 2>&1; then
+  # «command»: sin un timeout de confianza, safe-env.sh define una función «timeout» que no corta nada.
+  if command timeout --version >/dev/null 2>&1; then
     _dsg_w=(timeout -k 0.5 14)
   elif command -v python3 >/dev/null 2>&1; then
     _dsg_w=(python3 -I -c 'import os, signal, subprocess, sys
@@ -57,7 +58,7 @@ mkdir -p "$(dirname "$AUDIT_LOG")" 2>/dev/null
 # Read hook input from stdin
 INPUT=""
 if [[ ! -t 0 ]]; then
-  if command -v timeout >/dev/null 2>&1 && timeout --version >/dev/null 2>&1; then
+  if command timeout --version >/dev/null 2>&1; then
     _dsg_rc=0
     INPUT=$(timeout 3 cat 2>/dev/null) || _dsg_rc=$?
     if [[ $_dsg_rc -eq 124 ]]; then
@@ -564,7 +565,7 @@ if [[ ${#CLASSIFY_INPUT} -gt 50 || -n "${FRAG_TEXT:-}" ]]; then
   CLASS_LIMIT=()
   CLASS_LEFT=$(( 13 - (SECONDS - _DSG_T0) ))
   (( CLASS_LEFT < 1 )) && CLASS_LEFT=1
-  if timeout --version >/dev/null 2>&1; then
+  if command timeout --version >/dev/null 2>&1; then
     CLASS_LIMIT=(timeout -k 1 "$CLASS_LEFT")
   fi
   CLASS_OUT=$(printf '%s' "$CLASSIFY_INPUT" | SOVEREIGNTY_DEADLINE="$CLASS_LEFT" ${CLASS_LIMIT[@]+"${CLASS_LIMIT[@]}"} "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
