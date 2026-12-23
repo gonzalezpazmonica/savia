@@ -18,7 +18,7 @@
 #
 # Usage:
 #   savia-install.sh [--skip-ollama] [--dry-run] [--log] [--quiet]
-# Exit: 0 ok (idempotente) · 2 usage · 3 fallo crítico con log
+# Exit: 0 ok (idempotente) · 1 incompleto (algún paso falló) · 2 usage
 set -uo pipefail
 
 ROOT="${PROJECT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -191,5 +191,6 @@ else
   log "savia-install" 1 "done con fallos: ${FAILED_STEPS[*]}"
   # A stderr y también con --quiet: un fallo no se silencia.
   echo "Savia install incompleto, pasos fallidos: ${FAILED_STEPS[*]}. Ver: output/install-logs/ o ~/.savia/install.log" >&2
+  exit 1
 fi
 exit 0
