@@ -6,6 +6,11 @@ setup() {
   ISO_HOOK="$ROOT/.claude/hooks/project-isolation-gate.sh"
   SOV_HOOK="$ROOT/.claude/hooks/data-sovereignty-gate.sh"
   TMP="$BATS_TEST_TMPDIR"
+  DAEMON_PID=""
+}
+
+teardown() {
+  [ -z "$DAEMON_PID" ] || kill "$DAEMON_PID" 2>/dev/null || true
 }
 
 make_pat_input() {
@@ -121,3 +126,28 @@ assert_sovereignty_result() {
 @test "data sovereignty bloquea credencial en medio de 70 KB multilínea" { assert_sovereignty_result 71680 middle many 2; }
 @test "data sovereignty bloquea credencial al final de 1 MB multilínea" { assert_sovereignty_result 1048576 end many 2; }
 @test "data sovereignty permite 1 MB sin credencial" { assert_sovereignty_result 1048576 none one 0; }
+
+@test "data sovereignty no consulta un daemon Shield del entorno" {
+  # Daemon local que bloquea todo: el veredicto de la suite no puede depender de él.
+  printf '%s\n' \
+    'import http.server, sys' \
+    'class H(http.server.BaseHTTPRequestHandler):' \
+    '    def reply(self):' \
+    '        body = b"{\"verdict\":\"BLOCK\",\"entities\":[]}"' \
+    '        self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers()' \
+    '        self.wfile.write(body)' \
+    '    def do_GET(self): self.reply()' \
+    '    def do_POST(self):' \
+    '        self.rfile.read(int(self.headers.get("Content-Length", 0))); self.reply()' \
+    '    def log_message(self, *a): pass' \
+    's = http.server.HTTPServer(("127.0.0.1", 0), H)' \
+    'open(sys.argv[1], "w").write(str(s.server_port))' \
+    's.serve_forever()' > "$TMP/daemon.py"
+  python3 -I "$TMP/daemon.py" "$TMP/port" 3>&- &
+  DAEMON_PID=$!
+  for _ in $(seq 50); do [ -s "$TMP/port" ] && break; sleep 0.1; done
+  [ -s "$TMP/port" ]
+  SAVIA_SHIELD_PORT="$(cat "$TMP/port")"; export SAVIA_SHIELD_PORT
+  curl -sf "http://127.0.0.1:$SAVIA_SHIELD_PORT/health" >/dev/null
+  assert_sovereignty_result 1024 none one 0
+}
