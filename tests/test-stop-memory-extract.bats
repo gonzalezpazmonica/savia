@@ -63,9 +63,10 @@ EOF
   [ "$status" -eq 0 ]
   # A decision memory file should be created
   local created
-  created=$(find "$MEMORY_DIR" -name "session_decisions_*.md" 2>/dev/null | wc -l)
-  # May be 0 if quality gate rejected (gate depends on lib); accept 0 or 1
-  [[ "$created" -ge 0 ]]
+  local canon="$HOME/.savia-memory/sessions/$(date +%Y-%m-%d)"
+  created=$(find "$canon" -name "session_decisions_*.md" 2>/dev/null | wc -l)
+  [[ "$created" -eq 1 ]]
+  grep -q "PostgreSQL" "$(find "$canon" -name 'session_decisions_*.md' | head -1)"
 }
 
 @test "extract: corrections from session-hot parsed (separate from decisions)" {
@@ -105,7 +106,9 @@ EOF
   run bash "$HOOK" <<< ""
   [ "$status" -eq 0 ]
   # Hook archives action-log post-extraction
-  ! [[ -f "$ACTION_LOG" ]] || true  # may be archived
+  [[ ! -f "$ACTION_LOG" ]]
+  [[ "$(find "$HOME/.savia" -name 'session-actions-*.jsonl' | wc -l)" -eq 1 ]]
+  grep -q '"attempt":3' "$(find "$HOME/.savia" -name 'session-actions-*.jsonl' | head -1)"
 }
 
 @test "extract: action-log below threshold (attempt<3) not flagged" {
@@ -128,7 +131,8 @@ EOF
   # Original should be gone, archive should exist
   local archived
   archived=$(find "$HOME/.savia" -name "session-actions-*.jsonl" 2>/dev/null | wc -l)
-  [[ "$archived" -ge 0 ]]  # archive step uses `mv ... || true`
+  [[ "$archived" -eq 1 ]]
+  [[ ! -f "$ACTION_LOG" ]]
 }
 
 # ── Negative cases ──────────────────────────────────────

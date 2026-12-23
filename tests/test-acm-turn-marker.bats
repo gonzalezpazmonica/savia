@@ -14,6 +14,15 @@ setup() {
   TEST_DIR=$(mktemp -d "$TMPDIR/atm-XXXXXX")
   export CLAUDE_TURN_ID="test-turn-$$"
   MARKER_DIR="$TMPDIR/savia-turn-$CLAUDE_TURN_ID"
+  # Workspace real: el marcador solo se crea para un INDEX.acm existente dentro de él (AUD13)
+  export CLAUDE_PROJECT_DIR="$TEST_DIR/workspace"
+  mkdir -p "$CLAUDE_PROJECT_DIR"
+}
+# rd <proyecto> [fichero]: crea el fichero en el workspace e imprime el JSON del Read
+rd() {
+  local f="$CLAUDE_PROJECT_DIR/projects/$1/.agent-maps/${2:-INDEX.acm}"
+  mkdir -p "$(dirname "$f")"; : > "$f"
+  printf '{"tool_name":"Read","tool_input":{"file_path":"%s"}}' "$f"
 }
 teardown() {
   rm -rf "$TEST_DIR" "$MARKER_DIR" 2>/dev/null || true
@@ -97,25 +106,25 @@ teardown() {
 # ── Valid ACM read triggers marker ──────────────────────
 
 @test "acm: Read .agent-maps/INDEX.acm creates marker" {
-  run bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/repo/projects/alpha/.agent-maps/INDEX.acm"}}'
+  run bash "$HOOK" <<< "$(rd alpha)"
   [ "$status" -eq 0 ]
   [[ -f "$MARKER_DIR/acm-read-alpha" ]]
 }
 
-@test "acm: Read subdir file in .agent-maps creates marker" {
-  run bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/repo/projects/beta/.agent-maps/modules/core.acm"}}'
+@test "acm: Read subdir file in .agent-maps does not create marker (solo INDEX.acm)" {
+  run bash "$HOOK" <<< "$(rd beta modules/core.acm)"
   [ "$status" -eq 0 ]
-  [[ -f "$MARKER_DIR/acm-read-beta" ]]
+  [[ ! -e "$MARKER_DIR/acm-read-beta" ]]
 }
 
 @test "acm: marker name matches project name" {
-  run bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/repo/projects/my-proj-123/.agent-maps/x.acm"}}'
+  run bash "$HOOK" <<< "$(rd my-proj-123)"
   [ "$status" -eq 0 ]
   [[ -f "$MARKER_DIR/acm-read-my-proj-123" ]]
 }
 
 @test "acm: marker file is empty" {
-  bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/repo/projects/gamma/.agent-maps/INDEX.acm"}}' >/dev/null
+  bash "$HOOK" <<< "$(rd gamma)" >/dev/null
   [[ -f "$MARKER_DIR/acm-read-gamma" ]]
   local size
   size=$(stat -c '%s' "$MARKER_DIR/acm-read-gamma" 2>/dev/null || stat -f '%z' "$MARKER_DIR/acm-read-gamma")
@@ -123,16 +132,16 @@ teardown() {
 }
 
 @test "acm: multiple ACM reads update same marker (idempotent)" {
-  bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/repo/projects/delta/.agent-maps/a.acm"}}' >/dev/null
-  bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/repo/projects/delta/.agent-maps/b.acm"}}' >/dev/null
+  bash "$HOOK" <<< "$(rd delta)" >/dev/null
+  bash "$HOOK" <<< "$(rd delta)" >/dev/null
   local markers
   markers=$(ls "$MARKER_DIR" 2>/dev/null | grep -c "acm-read-delta")
   [[ "$markers" -eq 1 ]]
 }
 
 @test "acm: different projects create different markers" {
-  bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/repo/projects/a/.agent-maps/x.acm"}}' >/dev/null
-  bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/repo/projects/b/.agent-maps/x.acm"}}' >/dev/null
+  bash "$HOOK" <<< "$(rd a)" >/dev/null
+  bash "$HOOK" <<< "$(rd b)" >/dev/null
   [[ -f "$MARKER_DIR/acm-read-a" ]]
   [[ -f "$MARKER_DIR/acm-read-b" ]]
 }
@@ -143,7 +152,7 @@ teardown() {
   export CLAUDE_TURN_ID="my-turn-xyz"
   local my_marker="$TMPDIR/savia-turn-my-turn-xyz"
   rm -rf "$my_marker"
-  bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/repo/projects/x/.agent-maps/i.acm"}}' >/dev/null
+  bash "$HOOK" <<< "$(rd x)" >/dev/null
   [[ -d "$my_marker" ]]
   [[ -f "$my_marker/acm-read-x" ]]
   rm -rf "$my_marker"
@@ -155,7 +164,7 @@ teardown() {
   export CLAUDE_SESSION_ID="session-abc"
   local sess_marker="$TMPDIR/savia-turn-session-abc"
   rm -rf "$sess_marker"
-  bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/repo/projects/s/.agent-maps/i.acm"}}' >/dev/null
+  bash "$HOOK" <<< "$(rd s)" >/dev/null
   [[ -d "$sess_marker" ]]
   rm -rf "$sess_marker"
   unset CLAUDE_SESSION_ID
@@ -165,7 +174,7 @@ teardown() {
   unset CLAUDE_TURN_ID CLAUDE_SESSION_ID
   local default_marker="$TMPDIR/savia-turn-default"
   rm -rf "$default_marker"
-  bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/repo/projects/d/.agent-maps/i.acm"}}' >/dev/null
+  bash "$HOOK" <<< "$(rd d)" >/dev/null
   [[ -d "$default_marker" ]]
   rm -rf "$default_marker"
 }
@@ -199,15 +208,17 @@ teardown() {
   # should still match because * matches empty. But we don't assert marker here — just no crash.
 }
 
-@test "edge: deeply nested .agent-maps file" {
-  bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/a/b/c/projects/z/.agent-maps/d/e/f/deep.acm"}}' >/dev/null
-  [[ -f "$MARKER_DIR/acm-read-z" ]]
+@test "edge: deeply nested .agent-maps file does not create marker" {
+  bash "$HOOK" <<< "$(rd z d/e/f/deep.acm)" >/dev/null
+  [[ ! -e "$MARKER_DIR/acm-read-z" ]]
 }
 
 @test "edge: large JSON input does not crash" {
   local big
   big=$(python3 -c 'print("x" * 5000)')
-  run bash "$HOOK" <<< "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"/p/projects/big/.agent-maps/x.acm\",\"pad\":\"$big\"}}"
+  local f="$CLAUDE_PROJECT_DIR/projects/big/.agent-maps/INDEX.acm"
+  mkdir -p "$(dirname "$f")"; : > "$f"
+  run bash "$HOOK" <<< "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$f\",\"pad\":\"$big\"}}"
   [ "$status" -eq 0 ]
   [[ -f "$MARKER_DIR/acm-read-big" ]]
 }
@@ -226,8 +237,8 @@ teardown() {
   [[ "$output" -ge 1 ]]
 }
 
-@test "coverage: PROJECT_NAME extraction via sed" {
-  run grep -c 'sed.*projects.*\.agent-maps' "$HOOK"
+@test "coverage: INDEX.acm canonical check" {
+  run grep -c 'projects/\*/\.agent-maps/INDEX\.acm' "$HOOK"
   [[ "$output" -ge 1 ]]
 }
 
@@ -261,4 +272,65 @@ teardown() {
   bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/p/projects/a/.agent-maps/x.acm"}}' >/dev/null 2>&1
   after=$(find . -maxdepth 2 -type f 2>/dev/null | wc -l)
   [[ "$before" == "$after" ]]
+}
+
+# ── AUD13 (auditoría Codex 2026-12-16): marcador falsificable ───────────
+
+@test "aud13 P1: forged Read of a nonexistent .agent-maps path creates no marker" {
+  local ws="$TEST_DIR/ws"; mkdir -p "$ws"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"/fake/projects/alpha/.agent-maps/no-such-file.acm"}}'
+  [ "$status" -eq 0 ]
+  [[ ! -e "$MARKER_DIR/acm-read-alpha" ]]
+}
+
+@test "aud13 P1: Read of a real file outside the workspace creates no marker" {
+  local ws="$TEST_DIR/ws" other="$TEST_DIR/other"
+  mkdir -p "$ws" "$other/projects/alpha/.agent-maps"
+  : > "$other/projects/alpha/.agent-maps/INDEX.acm"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$other/projects/alpha/.agent-maps/INDEX.acm\"}}"
+  [ "$status" -eq 0 ]
+  [[ ! -e "$MARKER_DIR/acm-read-alpha" ]]
+}
+
+@test "aud13 P1: Read of a non-INDEX file in .agent-maps creates no marker" {
+  local ws="$TEST_DIR/ws"; mkdir -p "$ws/projects/alpha/.agent-maps"
+  : > "$ws/projects/alpha/.agent-maps/api.acm"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ws/projects/alpha/.agent-maps/api.acm\"}}"
+  [ "$status" -eq 0 ]
+  [[ ! -e "$MARKER_DIR/acm-read-alpha" ]]
+}
+
+@test "aud13 P1: successful Read of the canonical INDEX.acm creates the marker" {
+  local ws="$TEST_DIR/ws"; mkdir -p "$ws/projects/alpha/.agent-maps"
+  : > "$ws/projects/alpha/.agent-maps/INDEX.acm"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ws/projects/alpha/.agent-maps/INDEX.acm\"}}"
+  [ "$status" -eq 0 ]
+  [[ -f "$MARKER_DIR/acm-read-alpha" ]]
+}
+
+@test "aud13 P1: relative ./ INDEX.acm path is resolved against the workspace" {
+  local ws="$TEST_DIR/ws"; mkdir -p "$ws/projects/alpha/.agent-maps"
+  : > "$ws/projects/alpha/.agent-maps/INDEX.acm"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< '{"tool_name":"Read","tool_input":{"file_path":"./projects/alpha/.agent-maps/INDEX.acm"}}'
+  [ "$status" -eq 0 ]
+  [[ -f "$MARKER_DIR/acm-read-alpha" ]]
+}
+
+# ── AUD13 revisión r1 ───────────────────────────────────────────────────
+
+@test "aud13 r1 P2: nested INDEX.acm inside a project subdir does not mark the parent project" {
+  local ws="$TEST_DIR/ws"; mkdir -p "$ws/projects/alpha/sub/.agent-maps"
+  : > "$ws/projects/alpha/sub/.agent-maps/INDEX.acm"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ws/projects/alpha/sub/.agent-maps/INDEX.acm\"}}"
+  [ "$status" -eq 0 ]
+  [[ ! -e "$MARKER_DIR/acm-read-alpha" ]]
+}
+
+@test "aud13 r1 P2: Read of INDEX.acm in a symlinked project creates the marker" {
+  local ws="$TEST_DIR/ws" ext="$TEST_DIR/ext-pb"
+  mkdir -p "$ws/projects" "$ext/.agent-maps"; : > "$ext/.agent-maps/INDEX.acm"
+  ln -s "$ext" "$ws/projects/pb"
+  CLAUDE_PROJECT_DIR="$ws" run bash "$HOOK" <<< "{\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ws/projects/pb/.agent-maps/INDEX.acm\"}}"
+  [ "$status" -eq 0 ]
+  [[ -f "$MARKER_DIR/acm-read-pb" ]]
 }

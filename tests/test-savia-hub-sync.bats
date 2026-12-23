@@ -356,6 +356,24 @@ commit_in() { (cd "$1" && git add -A && git commit -qm "$2"); }
   [ -z "$(remote_files | grep notes.md)" ]
 }
 
+@test "push scan: secreto en un nombre con espacios o no ASCII aborta exit 9 y no sube (fail-closed)" {
+  hub_with_remote
+  printf 'password: SuperSecreta123\n' > "$SAVIA_HUB_PATH/mis notas.md"
+  printf 'password: SuperSecreta123\n' > "$SAVIA_HUB_PATH/notas-año.md"
+  run bash "$SY" push --yes
+  [ "$status" -eq 9 ]
+  [ -z "$(remote_files | grep -E 'notas')" ]
+}
+
+@test "push scan: nombres con espacios o no ASCII sin secreto siguen subiendo" {
+  hub_with_remote
+  echo "cliente: Acme" > "$SAVIA_HUB_PATH/mis notas.md"
+  echo "cliente: Acme" > "$SAVIA_HUB_PATH/notas-año.md"
+  run bash "$SY" push --yes
+  [ "$status" -eq 0 ]
+  [ "$(git -C "$SAVIA_HUB_PATH" -c core.quotepath=false ls-tree -r --name-only HEAD | grep -c notas)" -eq 2 ]
+}
+
 @test "push scan: contenido limpio sigue subiendo" {
   hub_with_remote
   mkdir -p "$SAVIA_HUB_PATH/clients/acme"; echo "cliente: Acme" > "$SAVIA_HUB_PATH/clients/acme/profile.md"

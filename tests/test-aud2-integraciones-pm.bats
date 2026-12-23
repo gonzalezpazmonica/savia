@@ -332,7 +332,7 @@ run_pull() {
 }
 
 @test "adaptador: pull filtra por iteración por defecto (Rule 2)" {
-  run_pull
+  AZURE_DEVOPS_ITERATION_PATH='Demo\Sprints' run_pull
   [ "$status" -eq 0 ]
   grep -q 'System.IterationPath' "$W/curl.args"
 }

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # vault-ops.sh — Personal Vault operations library (N3). Sourced by vault.sh.
 set -uo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/lib/path-contain.sh"
 
 # ── Helpers de seguridad (aud2 personal-vault) ──────────────────────────────
 # El slug es un nombre, nunca una ruta: sin separadores ni '..'.
@@ -189,6 +190,25 @@ do_restore() {
   if [[ -L "$tmp/instincts" || ! -d "$tmp/instincts" || "$(realpath -- "$tmp/instincts")" != "$tmp_real/instincts" ]]; then
     _rb_rm "$tmp"; echo "ERROR: vault sin instincts/ valido (ausente o symlink); local intacto, clon retirado."; return 1
   fi
+  # Sin enlaces DENTRO de profile/ e instincts/: un symlink interno apuntaria
+  # a una ruta externa y entraria en el perfil local (fail-closed).
+  if [[ -n "$slug" ]] && ! tree_has_no_links "$tmp/profile"; then
+    _rb_rm "$tmp"; echo "ERROR: enlace simbolico dentro de profile/ (o no se pudo comprobar); local intacto, clon retirado."; return 1
+  fi
+  if ! tree_has_no_links "$tmp/instincts"; then
+    _rb_rm "$tmp"; echo "ERROR: enlace simbolico dentro de instincts/ (o no se pudo comprobar); local intacto, clon retirado."; return 1
+  fi
+  # Confirmación explícita antes de apartar los originales (fail-closed: sin
+  # respuesta «si» no se toca nada).
+  local ptarget="" itarget="$WORKSPACE_ROOT/.claude/instincts" answer=""
+  [[ -n "$slug" ]] && ptarget="$WORKSPACE_ROOT/.claude/profiles/users/$slug"
+  echo "Restore apartará (copia en $VAULT_PATH.restore-bak.*) y sustituirá por el vault:"
+  [[ -n "$ptarget" && ( -e "$ptarget" || -L "$ptarget" ) ]] && echo "  $ptarget"
+  [[ -e "$itarget" || -L "$itarget" ]] && echo "  $itarget"
+  echo -n "Escribe 'si' para continuar: "; read -r answer || true
+  if [[ "$answer" != "si" ]]; then
+    _rb_rm "$tmp"; echo "Abortado. No se modificó nada."; return 1
+  fi
   mv "$tmp" "$VAULT_PATH" || { _rb_rm "$tmp"; echo "ERROR: no se pudo colocar el vault."; return 1; }
 
   # Las copias van FUERA del repo (junto al vault): son datos N3.
@@ -245,7 +265,8 @@ _rb_rm() {
 do_export() {
   vault_exists || { echo "ERROR: No vault"; return 1; }
   local dest="${1:-$HOME/pm-vault-export.enc}"
-  echo "Passphrase (will NOT be stored):"; read -rs PASSPHRASE; echo
+  local PASSPHRASE=""
+  echo "Passphrase (will NOT be stored):"; read -rs PASSPHRASE || true; echo
   [[ -z "$PASSPHRASE" ]] && { echo "ERROR: Empty passphrase."; return 1; }
 
   # La passphrase va por fd 3, nunca por argv; la salida parcial se descarta.
@@ -259,5 +280,4 @@ do_export() {
   mv -f -- "$tmp" "$dest"
 
   echo "Exported: $dest ($(du -sh "$dest" 2>/dev/null | cut -f1), AES-256-CBC)"
-  unset PASSPHRASE
 }

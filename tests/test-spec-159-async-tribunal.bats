@@ -56,14 +56,14 @@ teardown() {
 # ─── 4. --mode sync flag accepted (no error) ──────────────────────────────────
 @test "--mode sync flag is accepted without error" {
   run bash "$RUNNER" --mode sync
-  # Empty judge list exits 0 with warning — no usage error
-  [[ "$status" -eq 0 ]]
+  # Empty judge list is NOT_EVALUABLE (3), never success and never a usage error (2)
+  [[ "$status" -eq 3 ]]
 }
 
 # ─── 5. --mode async flag accepted ────────────────────────────────────────────
 @test "--mode async flag is accepted without error" {
   run bash "$RUNNER" --mode async
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -eq 3 ]]
 }
 
 # ─── 6. SAVIA_TRIBUNAL_TIMEOUT env var referenced in script ───────────────────
@@ -167,9 +167,9 @@ EOF
 }
 
 # ─── 14. Empty judge list exits 0 (graceful) ──────────────────────────────────
-@test "empty judge list exits 0 with warning" {
+@test "empty judge list exits 3 (NOT_EVALUABLE) with warning" {
   run bash "$RUNNER"
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -eq 3 ]]
   echo "$output" | grep -qi "warning\|noth\|nada\|warn" || \
     echo "$output" | grep -qi "No judges"
 }
@@ -201,7 +201,7 @@ EOF
 # ─── 16. SAVIA_TRIBUNAL_MODE=sync respected ───────────────────────────────────
 @test "SAVIA_TRIBUNAL_MODE=sync activates sync mode" {
   run env SAVIA_TRIBUNAL_MODE=sync bash "$RUNNER"
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -eq 3 ]]
 }
 
 # ─── 17. Results section appears in output ────────────────────────────────────

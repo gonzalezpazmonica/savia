@@ -28,7 +28,8 @@ Cada excepción lleva `id` (el aviso o uno de sus alias), `motivo` y `caduca`
 (AAAA-MM-DD, vigente hasta ese día incluido); una caducada no cubre nada y
 el aviso vuelve a bloquear. Una excepción puede llevar `lockfiles: [rutas]`: entonces solo cubre el aviso si
 todos los lockfiles donde aparece están en esa lista (el mismo id en otro lockfile bloquea);
-una ruta inexistente es error de formato. El ratchet trata ampliar el ámbito como ampliar la caducidad.
+una ruta inexistente es error de formato. El ratchet trata ampliar el ámbito como ampliar la caducidad, y lo mismo cambiar `ecosystem`/`package` o añadir
+`version`.
 Una línea base ausente, rota o con entradas
 incompletas o duplicadas sale 2 (falla cerrado), igual que la red.
 
@@ -507,6 +508,29 @@ def _check_scope(vid: str, scope, root: Path) -> list[str]:
     return out
 
 
+def _check_package(vid: str, e: dict) -> dict:
+    """Identidad obligatoria del paquete afectado: `ecosystem`, `package` y `version` (cadena o lista)."""
+    ver = e.get("version")
+    vers = [ver] if isinstance(ver, str) else ver
+    if (not isinstance(vers, list) or not vers
+            or not all(isinstance(v, str) and v.strip() for v in vers)):
+        raise AuditError(f"excepción {vid}: falta «version» (cadena o lista no vacía de versiones)")
+    for k in ("ecosystem", "package"):
+        if not isinstance(e.get(k), str) or not e[k].strip():
+            raise AuditError(f"excepción {vid}: falta «{k}»")
+    return {"ecosystem": e["ecosystem"].strip(), "package": e["package"].strip(),
+            "version": sorted({v.strip() for v in vers})}
+
+
+def _covers_packages(m: dict, packages: list[str]) -> bool:
+    """La excepción cubre el aviso solo si TODOS sus paquetes afectados son los que ella declara."""
+    if not all(k in m for k in ("ecosystem", "package", "version")):
+        return False
+    vers = [m["version"]] if isinstance(m["version"], str) else m["version"]
+    allowed = {f"{m['ecosystem']}:{m['package']}@{v}" for v in vers}
+    return bool(packages) and set(packages) <= allowed
+
+
 def load_baseline(path: Path, today: date | None = None, root: Path | None = None) -> list[dict]:
     """Lee y valida la línea base de excepciones; cualquier defecto -> AuditError.
 
@@ -548,6 +572,8 @@ def load_baseline(path: Path, today: date | None = None, root: Path | None = Non
         entry = {"id": vid, "motivo": motivo, "caduca": expires}
         if "lockfiles" in e:
             entry["lockfiles"] = _check_scope(vid, e["lockfiles"], root)
+        if not vid.startswith("unpinned:"):
+            entry.update(_check_package(vid, e))
         out.append(entry)
     return out
 
@@ -559,8 +585,16 @@ def _git(root: Path, *args: str) -> subprocess.CompletedProcess:
         raise AuditError(f"ratchet: no se pudo ejecutar git: {exc}") from exc
 
 
-def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, tuple[str, list[str] | None]] | None:
-    """{id: (caduca, lockfiles|None)} de la línea base tal como está en `ref`.
+def _identity(e: dict) -> tuple[str, str, frozenset[str]] | None:
+    """(ecosystem, package, versiones) de una excepción; None si no los declara (no restringe)."""
+    if not all(k in e for k in ("ecosystem", "package", "version")):
+        return None
+    ver = e["version"] if isinstance(e["version"], list) else [e["version"]]
+    return str(e["ecosystem"]).strip(), str(e["package"]).strip(), frozenset(str(v).strip() for v in ver)
+
+
+def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, tuple] | None:
+    """{id: (caduca, lockfiles|None, identidad|None)} de la línea base tal como está en `ref`.
 
     Sin fichero en `ref` -> None (arranque): la PR que instala la línea base no puede compararse con
     una rama destino que aún no la tiene; tratar todo como alta bloquearía esa única PR para siempre.
@@ -581,7 +615,8 @@ def load_ratchet_base(root: Path, baseline: Path, ref: str) -> dict[str, tuple[s
         data = json.loads(shown.stdout) if shown.returncode == 0 else None
         entries = data["exceptions"]
         return {str(e["id"]).strip(): (str(e.get("caduca", "")),
-                                       sorted(map(str, e["lockfiles"])) if isinstance(e.get("lockfiles"), list) else None)
+                                       sorted(map(str, e["lockfiles"])) if isinstance(e.get("lockfiles"), list) else None,
+                                       _identity(e))
                 for e in entries}
     except (ValueError, KeyError, TypeError) as exc:
         raise AuditError(f"ratchet: la línea base en {ref} es ilegible") from exc
@@ -594,13 +629,21 @@ def _scope_widened(old: list[str] | None, new: list[str] | None) -> bool:
     return new is None or not set(new) <= set(old)
 
 
-def apply_ratchet(exceptions: list[dict], base: dict[str, tuple[str, list[str] | None]] | None, ref: str) -> dict:
+def _identity_widened(old, new) -> bool:
+    """Ampliar = cambiar de paquete, añadir versiones o dejar de declararlos. Quitar versiones acota."""
+    if old is None:
+        return False
+    return new is None or new[:2] != old[:2] or not new[2] <= old[2]
+
+
+def apply_ratchet(exceptions: list[dict], base: dict[str, tuple] | None, ref: str) -> dict:
     if base is None:
         return {"base": ref, "new": [], "extended": [], "bootstrap": True}
     new = sorted(e["id"] for e in exceptions if e["id"] not in base)
     extended = sorted(e["id"] for e in exceptions
                       if e["id"] in base and (e["caduca"].isoformat() > base[e["id"]][0]
-                                              or _scope_widened(base[e["id"]][1], e.get("lockfiles"))))
+                                              or _scope_widened(base[e["id"]][1], e.get("lockfiles"))
+                                              or _identity_widened(base[e["id"]][2], _identity(e))))
     return {"base": ref, "new": new, "extended": extended}
 
 
@@ -621,6 +664,8 @@ def apply_gate(rep: dict, exceptions: list[dict], fail_on: str, today: date, rat
         used.update(m["id"] for m in matches)
         # excepción acotada: solo cubre si TODOS los lockfiles donde aparece el aviso están en su ámbito
         matches = [m for m in matches if "lockfiles" not in m or set(adv.get("lockfiles", [])) <= set(m["lockfiles"])]
+        # ... y solo si todos los paquetes afectados son los que la excepción declara (ecosistema, nombre, versión)
+        matches = [m for m in matches if _covers_packages(m, adv["packages"])]
         live = [m for m in matches if m["caduca"] >= today]
         row = {"id": adv["id"], "severity": adv["severity"], "cvss": adv["cvss"], "packages": adv["packages"]}
         if live:
@@ -724,7 +769,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fail-on", choices=sorted(FAIL_ON_RANK), help="gate: sale 1 ante avisos de esta severidad o peor")
     ap.add_argument("--baseline", metavar="EXCEPCIONES.json", help="gate: línea base de excepciones (obligatoria con --fail-on)")
     ap.add_argument("--ratchet-base", metavar="REF", help="gate: ref de git cuya línea base solo puede encoger "
-                    "(una excepción nueva o una caducidad ampliada sale 1)")
+                    "(una excepción nueva, o una caducidad, ámbito o paquete ampliados, sale 1)")
     ap.add_argument("--today", metavar="AAAA-MM-DD", help="fecha para la caducidad de excepciones (por defecto hoy, UTC)")
     args = ap.parse_args(argv)
     if args.fail_on and not args.baseline:

@@ -34,9 +34,11 @@ validate() {
 do_pull() {
   echo "Pulling from GitHub Issues: ${REPO}..."
   local issues
-  issues=$(gh issue list --repo "$REPO" --limit 100 --json number,title,state 2>/dev/null || echo "[]")
+  issues=$(gh issue list --repo "$REPO" --limit 100 --json number,title,state) \
+    || { echo "Error: fallo de gh issue list" >&2; exit 1; }
   local count
-  count=$(echo "$issues" | python3 -c "import json,sys; print(len(json.load(sys.stdin)))" 2>/dev/null || echo 0)
+  count=$(printf '%s' "$issues" | json_check "len(d) if isinstance(d,list) else (_ for _ in ()).throw(ValueError())") \
+    || { echo "Error: respuesta de gh no valida (no JSON de lista)" >&2; exit 1; }
   echo "Found $count issues"
   sync_log "pull" "$PROVIDER" "all" "found_${count}"
 }

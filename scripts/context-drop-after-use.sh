@@ -101,9 +101,21 @@ extract_abstract() {
   echo ""
 }
 
+# El abstract sale de contenido no confiable: se sanea para que no pueda cerrar
+# el atributo ni abrir otra etiqueta en el stub (sin " < > ni control).
+sanitize_abstract() {
+  local s="$1"
+  s="${s//[[:cntrl:]]/ }"
+  s="${s//\"/\'}"
+  s="${s//</(}"
+  s="${s//>/)}"
+  printf '%s' "$s"
+}
+
 VERDICT=""
 REASON=""
 ABSTRACT=""
+ABSTRACT_ORIGIN=""
 
 # === Heuristica de decision ===
 
@@ -143,7 +155,10 @@ else
     else
       ABSTRACT=$(extract_abstract "$PATH_ARG")
     fi
+    ABSTRACT=$(sanitize_abstract "$ABSTRACT")
     [[ -z "$ABSTRACT" ]] && ABSTRACT="(abstract no disponible)"
+    ABSTRACT_ORIGIN="file-content"
+    [[ -n "$ABSTRACT_OVERRIDE" ]] && ABSTRACT_ORIGIN="override"
   fi
 fi
 
@@ -159,8 +174,8 @@ if [[ "$JSON" -eq 1 ]]; then
     s="${s//[[:cntrl:]]/}"
     printf '"%s"' "$s"
   }
-  printf '{"verdict":%s,"reason":%s,"abstract":%s,"tier":%s,"path":%s}\n' \
-    "$(json_str "$VERDICT")" "$(json_str "$REASON")" "$(json_str "$ABSTRACT")" \
+  printf '{"verdict":%s,"reason":%s,"abstract":%s,"abstract_origin":%s,"tier":%s,"path":%s}\n' \
+    "$(json_str "$VERDICT")" "$(json_str "$REASON")" "$(json_str "$ABSTRACT")" "$(json_str "$ABSTRACT_ORIGIN")" \
     "$(json_str "$TIER")" "$(json_str "$PATH_ARG")"
 else
   echo "$VERDICT: $REASON"

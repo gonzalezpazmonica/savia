@@ -18,7 +18,8 @@ setup() {
     # El bucle consulta el plano de control (SE-498 F1) desde la ubicación del script:
     # se ejecuta una copia en un repo temporal, nunca contra ~/.savia ni la marca real.
     setup_control
-    for f in overnight-sprint-loop.sh overnight-sprint-state.sh recursion-guard-export.sh; do
+    agent_branch_fixture
+    for f in overnight-sprint-loop.sh overnight-sprint-state.sh recursion-guard-export.sh savia-double-optin-check.sh; do
         cp "$SRC_ROOT/scripts/$f" "$R/scripts/"
     done
     LOOP="$R/scripts/overnight-sprint-loop.sh"
@@ -35,7 +36,7 @@ _loop() {
     local envs=() extra=()
     while [[ $# -gt 0 && "$1" != "--" ]]; do envs+=("$1"); shift; done
     [[ "${1:-}" == "--" ]] && { shift; extra=("$@"); }
-    run env SAVIA_WORKSPACE_DIR="$T/ws-$sid" "${envs[@]}" \
+    run env GIT_DIR="$AGENT_GIT_DIR" SAVIA_WORKSPACE_DIR="$T/ws-$sid" "${envs[@]}" \
         bash "$LOOP" --sprint-id "$sid" --tasks "$T/tasks.json" --dry-run "${extra[@]}" --max-tasks "${MT:-1}"
 }
 

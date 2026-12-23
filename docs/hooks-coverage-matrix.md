@@ -78,6 +78,7 @@ Ninguno — AC-2.2 satisfecho.
 | PreToolUse | agent-tool-call-validate.sh | no | NONE | bloqueante | degradacion_documentada: solo Claude Code; tool call validation en OpenCode via toolCallHealing TS (parcial) |
 | PreToolUse | android-adb-validate.sh | no | NONE | bloqueante | degradacion_documentada: solo Claude Code; adb commands no usados en sesiones OpenCode normales |
 | PreToolUse | block-branch-switch-dirty.sh | si | TS_GUARD | bloqueante | blockBranchSwitchDirty |
+| PreToolUse | block-commit-to-main.sh | si | TS_GUARD | bloqueante | blockCommitToMain |
 | PreToolUse | block-credential-leak.sh | si | TS_GUARD | bloqueante | blockCredentialLeak |
 | PreToolUse | block-force-push.sh | si | TS_GUARD | bloqueante | blockForcePush |
 | PreToolUse | block-gitignored-references.sh | si | TS_GUARD | bloqueante | blockGitignoredReferences |
@@ -107,7 +108,6 @@ Ninguno — AC-2.2 satisfecho.
 | PreToolUse | validate-bash-global.sh | si | TS_GUARD | bloqueante | validateBashGlobal |
 | PreToolUse | validate-layer-contract.sh | no | NONE | bloqueante | degradacion_documentada: solo Claude Code; layer contract no portado en OpenCode |
 | PreToolUse | vault-frontmatter-gate.sh | no | NONE | bloqueante | degradacion_documentada: solo Claude Code; vault gate no portado en OpenCode |
-| PreToolUse | block-commit-to-main.sh | si | TS_GUARD | telemetria | blockCommitToMain |
 | PreToolUse | cognitive-debt-hypothesis-first.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PreToolUse | contract-test-guard.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |
 | PreToolUse | live-progress-hook.sh | no | NONE | telemetria | degradacion_documentada: solo Claude Code |

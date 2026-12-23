@@ -19,7 +19,8 @@ setup() {
   mkdir -p "$CLAUDE_PROJECT_DIR/output" "$CLAUDE_PROJECT_DIR/docs/rules/domain" "$TMPDIR_INJ/fuera"
 }
 teardown() {
-  [[ -n "${TMPDIR_INJ:-}" ]] && rm -rf "$TMPDIR_INJ"
+  # Con `[[ ]] && cmd` un skip en setup (TMPDIR_INJ vacío) dejaba rc=1 y bats lo convertía en fallo.
+  if [[ -n "${TMPDIR_INJ:-}" ]]; then rm -rf "$TMPDIR_INJ"; fi
 }
 
 # Decisión del hook bash: rc=2 → BLOCK; rc=0 con WARNING/additionalContext → WARN; si no ALLOW
