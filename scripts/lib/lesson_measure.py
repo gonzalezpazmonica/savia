@@ -7,8 +7,9 @@ informa como tal (nunca como 0 %). Exit: 0 ok, 2 uso, 4 algun dato ilegible.
 
 Activa: LP con `lifecycle: active`; instinto sin `enabled: false`; todo .md de
 primer nivel de lesson-pipeline; CRIT con `provenance: human_authored`.
-Plasticidad (D3): activas cuyo evidence_hash, evidence_refs o refuted_by cambio
-entre versiones del historial git. El texto reescrito se cuenta aparte.
+Plasticidad (D3): activas cuyo evidence_hash, evidence_refs, refuted_by o seccion
+`## Evidencia` cambio entre versiones del historial git. El texto reescrito se
+cuenta aparte. No mide la evidencia nueva registrada como otra leccion.
 """
 import argparse
 import json
@@ -144,6 +145,9 @@ def versions(path):
 def signature(text):
     meta, body = frontmatter(text) or ("", text)
     evidence = tuple(field(meta, k) for k in ("evidence_hash", "evidence_refs", "refuted_by"))
+    # Las propuestas guardan sus casos en el cuerpo, no en el frontmatter.
+    cases = re.findall(r"(?ms)^## Evidencia[ \t]*\n(.*?)(?=^## |\Z)", body)
+    evidence += (" ".join(" ".join(cases).split()),)
     prose = re.findall(r"(?ms)^## (?:Diagnóstico|Cambio propuesto)\n(.*?)(?=^## |\Z)", body)
     return evidence, " ".join(" ".join(prose).split())
 
@@ -162,7 +166,9 @@ def plasticity(active):
             rewritten += 1
     return {"activas_con_historial": known, "activas_sin_historial": len(active) - known,
             "evidencia_actualizada": updated if known else None,
-            "solo_texto_reescrito": rewritten if known else None}
+            "solo_texto_reescrito": rewritten if known else None,
+            # El generador crea otra LP por cada evidence_hash: ese caso no se ve aqui.
+            "no_medido": ["evidencia_registrada_como_otra_leccion"]}
 
 
 def main():
