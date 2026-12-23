@@ -1,14 +1,15 @@
 // SE-489 M6 — router determinista: señales explícitas eligen entre M0, M1, M3, M4 y M5 y el motivo
 // queda en la traza. AC-7: M4 nunca sin presupuesto declarado en la petición.
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { runRoute } from '../../src/retrieval/runner.js';
 import {
   DEFAULT_BUDGET, getRoute, registerRoute, unregisterRoute,
   type RetrievalRequest, type RetrievalRoute, type RouteContext,
 } from '../../src/retrieval/route.js';
-import { chooseByCandidates, chooseByQuery } from '../../src/retrieval/routes/m6-router.js';
+import { chooseByCandidates, chooseByQuery, createM6Router, type RouteChoice } from '../../src/retrieval/routes/m6-router.js';
+import { createM4Route } from '../../src/retrieval/routes/m4-llm-nav.js';
 import type { RagHit } from '../../src/rag/types.js';
-import { describeSecurityBattery } from './security-battery.js';
+import { describeSecurityBattery, securityViolations } from './security-battery.js';
 import { fixture, long, note, writeDocs, type Fixture } from './helpers.js';
 
 const request = (query: string, extra: Partial<RetrievalRequest> = {}): RetrievalRequest => ({
@@ -144,3 +145,34 @@ describe('SE-489 M6 — sobre un índice real', () => {
 
 describeSecurityBattery({ route: 'M6' });
 describeSecurityBattery({ route: 'M6', budget: { maxModelCalls: 4, maxInputTokens: 4000 } });
+
+// Con las señales reales, los mundos de la batería casi siempre acaban en M0. Aquí se fuerza cada
+// destino para que la batería pase por la delegación de M6 hacia las rutas que expanden.
+describe('SE-489 M6 — batería de seguridad con cada destino forzado', () => {
+  let m4: RetrievalRoute;
+  beforeAll(() => {
+    m4 = getRoute('M4');
+    unregisterRoute('M4');
+    // El peor caso: un navegador que abre todo lo que se le ofrece.
+    const all = (user: string): number[] => [...user.matchAll(/^(\d+)\. \[/gm)].map(m => Number(m[1]));
+    registerRoute(createM4Route({ navigator: { model: 'abre-todo', choose: async (_s, user) => ({ text: JSON.stringify({ open: all(user) }) }) } }));
+  });
+  afterAll(() => { unregisterRoute('M4'); registerRoute(m4); });
+
+  it.each([
+    ['M1', 'm1:expand'], ['M3', 'm3:candidates'], ['M4', 'm4:llm'], ['M5', 'm5:seeds'],
+  ] as const)('delegando en %s: se ejecuta y 0 violaciones', async (to, step) => {
+    const id = `M6to${to}`;
+    const choice: RouteChoice = { route: to, motive: 'forced' };
+    registerRoute(createM6Router({ id, override: () => choice }));
+    try {
+      const steps = new Set<string>();
+      const violations = await securityViolations({
+        route: id, mode: 'hybrid', budget: { maxModelCalls: 4, maxInputTokens: 8000 },
+        observe: out => { for (const s of out.result.trace.steps) steps.add(s.step === 'm6:route' ? `${s.step} ${s.detail}` : s.step); },
+      });
+      expect(violations).toEqual([]);
+      expect([...steps]).toEqual(expect.arrayContaining([`m6:route ${to} forced`, step]));
+    } finally { unregisterRoute(id); }
+  }, 60_000);
+});
