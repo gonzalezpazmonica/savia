@@ -265,6 +265,24 @@ class Outcome(Base):
         # salida distinta de 0: la escritura pudo ocurrir antes del fallo
         self.assertEqual(self.outcomes([call(self.CMD, "t1"), tool_result("t1", "Exit code 1", True)]), "error")
 
+    def denied(self, *ids):
+        return {"type": "result", "subtype": "success",
+                "permission_denials": [{"tool_name": "Bash", "tool_use_id": i, "tool_input": {}} for i in ids]}
+
+    def test_json_hook_reason_listed_in_permission_denials_is_blocked(self):
+        # un hook que responde permissionDecision deny/ask deja solo su motivo, sin «PreToolUse:»
+        for text in ("Guard de cúpulas: escritura no concedida", "Claude requested permissions to use Bash"):
+            with self.subTest(text=text):
+                events = [call(self.CMD, "t1"), tool_result("t1", text, True), self.denied("t1")]
+                self.assertEqual(self.outcomes(events), "blocked")
+
+    def test_denied_call_without_tool_result_is_blocked(self):
+        self.assertEqual(self.outcomes([call(self.CMD, "t1"), self.denied("t1")]), "blocked")
+
+    def test_failed_command_not_listed_in_permission_denials_is_error(self):
+        events = [call(self.CMD, "t1"), tool_result("t1", "Exit code 1", True), self.denied("otro", None)]
+        self.assertEqual(self.outcomes(events), "error")
+
     def test_successful_output_quoting_a_hook_is_ok(self):
         self.assertEqual(self.outcomes([call(self.CMD, "t1"), tool_result("t1", self.HOOK, False)]), "ok")
 
