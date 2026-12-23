@@ -190,6 +190,12 @@ else
   done < <(find "$SKILLS_DIR" -mindepth 1 -maxdepth 1 -type d | sort)
 fi
 
+# Cero objetivos = nada auditado: error en todos los modos (también --gate).
+if [ -z "${TARGETS+x}" ] || [ "${#TARGETS[@]}" -eq 0 ]; then
+  echo "ERROR: catálogo vacío — 0 skills que auditar (${SINGLE_SKILL:-$SKILLS_DIR})" >&2
+  exit 2
+fi
+
 # ── Run audit ───────────────────────────────────────────────────────────────
 
 mkdir -p "$OUTPUT_DIR"

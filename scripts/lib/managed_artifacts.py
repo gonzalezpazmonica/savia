@@ -5,6 +5,7 @@ init, install, sync, uninstall, probe, backup.
 """
 
 import os
+import re
 import sys
 import shutil
 import hashlib
@@ -20,15 +21,37 @@ def _marker(artifact_id: str, version: str = "1") -> str:
     return f"{MARKER_PREFIX} {artifact_id} v{version} {ts}"
 
 
+class ArtifactPathError(ValueError):
+    """Target rejected: outside the root or a symlink."""
+
+
+def _check_target(root: Path, target: Path) -> None:
+    """Confine target to root: no symlink, and real path inside the real root."""
+    if os.path.islink(target):
+        raise ArtifactPathError(f"{target} is a symlink — refusing to follow it")
+    real_root = Path(os.path.realpath(root))
+    real_target = Path(os.path.realpath(target))
+    if real_target != real_root and real_root not in real_target.parents:
+        raise ArtifactPathError(f"{target} resolves outside root {real_root} — refusing")
+
+
 def _has_our_marker(path: Path, artifact_id: str) -> bool:
-    """Check if file has our marker for the given artifact."""
+    """True only if a whole line is exactly our marker for this artifact.
+
+    Accepted line: `# managed-by: savia <id>` optionally followed by
+    ` v<version> <timestamp>` (the format written by _marker). A substring
+    inside another line, or another artifact id sharing a prefix, does not count.
+    """
     if not path.exists():
         return False
     try:
         content = path.read_text()
-        return f"{MARKER_PREFIX} {artifact_id}" in content
     except Exception:
         return False
+    pattern = re.compile(
+        r"^" + re.escape(f"{MARKER_PREFIX} {artifact_id}") + r"(?: v\S+ \S+)?$"
+    )
+    return any(pattern.match(line.rstrip("\r")) for line in content.split("\n"))
 
 
 def _backup_dir(root: Path, artifact_id: str) -> Path:
@@ -47,6 +70,7 @@ def install_artifact(
     root: Path, artifact_id: str, target: Path, template: Path, version: str = "1"
 ) -> bool:
     """Install artifact to target, respecting ownership."""
+    _check_target(root, target)
     # Ownership check
     if target.exists():
         if _has_our_marker(target, artifact_id):
@@ -70,6 +94,7 @@ def install_artifact(
 
 def sync_artifact(root: Path, artifact_id: str, target: Path, template: Path) -> bool:
     """Sync installed artifact with template. Returns True if reinstall was needed."""
+    _check_target(root, target)
     if not target.exists():
         return install_artifact(root, artifact_id, target, template)
 
@@ -95,6 +120,7 @@ def sync_artifact(root: Path, artifact_id: str, target: Path, template: Path) ->
 
 def uninstall_artifact(root: Path, artifact_id: str, target: Path) -> bool:
     """Uninstall artifact and restore backup if available."""
+    _check_target(root, target)
     if not target.exists():
         return True
 
@@ -118,6 +144,7 @@ def uninstall_artifact(root: Path, artifact_id: str, target: Path) -> bool:
 
 def probe_artifact(root: Path, artifact_id: str, target: Path, template: Path) -> int:
     """Health probe. Returns: 0=healthy, 1=degraded, 2=missing."""
+    _check_target(root, target)
     if not target.exists():
         return 2
 
@@ -141,6 +168,7 @@ def probe_artifact(root: Path, artifact_id: str, target: Path, template: Path) -
 
 def backup_artifact(root: Path, artifact_id: str, target: Path) -> bool:
     """Create pre-mutation backup."""
+    _check_target(root, target)
     if not target.exists():
         return True
     bd = _backup_dir(root, artifact_id)
@@ -166,21 +194,25 @@ if __name__ == "__main__":
     args = parser.parse_args()
     root = Path(args.root).resolve()
 
-    if args.cmd == "init":
-        ok = init_artifact(root)
-        sys.exit(0 if ok else 1)
-    elif args.cmd == "install":
-        ok = install_artifact(root, args.artifact_id, Path(args.target), Path(args.template), args.version)
-        sys.exit(0 if ok else 1)
-    elif args.cmd == "sync":
-        needed = sync_artifact(root, args.artifact_id, Path(args.target), Path(args.template))
-        sys.exit(0 if not needed else 1)
-    elif args.cmd == "uninstall":
-        ok = uninstall_artifact(root, args.artifact_id, Path(args.target))
-        sys.exit(0 if ok else 1)
-    elif args.cmd == "probe":
-        code = probe_artifact(root, args.artifact_id, Path(args.target), Path(args.template))
-        sys.exit(code)
-    elif args.cmd == "backup":
-        ok = backup_artifact(root, args.artifact_id, Path(args.target))
-        sys.exit(0 if ok else 1)
+    try:
+        if args.cmd == "init":
+            ok = init_artifact(root)
+            sys.exit(0 if ok else 1)
+        elif args.cmd == "install":
+            ok = install_artifact(root, args.artifact_id, Path(args.target), Path(args.template), args.version)
+            sys.exit(0 if ok else 1)
+        elif args.cmd == "sync":
+            needed = sync_artifact(root, args.artifact_id, Path(args.target), Path(args.template))
+            sys.exit(0 if not needed else 1)
+        elif args.cmd == "uninstall":
+            ok = uninstall_artifact(root, args.artifact_id, Path(args.target))
+            sys.exit(0 if ok else 1)
+        elif args.cmd == "probe":
+            code = probe_artifact(root, args.artifact_id, Path(args.target), Path(args.template))
+            sys.exit(code)
+        elif args.cmd == "backup":
+            ok = backup_artifact(root, args.artifact_id, Path(args.target))
+            sys.exit(0 if ok else 1)
+    except ArtifactPathError as exc:
+        print(f"ABORT: {exc}", file=sys.stderr)
+        sys.exit(3)

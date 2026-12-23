@@ -1,0 +1,19 @@
+name: control-epoch-canary
+
+# EXPERIMENTO TEMPORAL del incidente H1 (control-epoch-monotonic en startup_failure
+# desde 2026-12-02T23:14Z). Discrimina plataforma/ajuste frente a contenido del fichero:
+# si este canario minimo tambien da startup_failure con pull_request_target, la causa
+# no es control-epoch.yml. Se RETIRA al cerrar el incidente H1.
+# Sin checkout, sin secretos, sin permisos: no ejecuta nada de la PR.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ok

@@ -234,10 +234,11 @@ teardown() {
 
 # --- Edge cases ---
 
-@test "edge: empty source directory packs ok" {
+@test "edge: empty source directory is refused (aud3: copia vacia no es copia)" {
   mkdir -p "$TMPDIR/empty-src"
   run python3 "$SCRIPT" pack --src "$TMPDIR/empty-src" --out "$TMPDIR/e.tar.gz" --json
-  [ "$status" -eq 0 ]
+  [ "$status" -ne 0 ]
+  [ ! -e "$TMPDIR/e.tar.gz" ]
 }
 
 @test "edge: large filename boundary accepted" {
@@ -247,11 +248,12 @@ teardown() {
   [ "$status" -eq 0 ]
 }
 
-@test "edge: zero member tar detected as empty" {
+@test "edge: zero member tar is rejected by verify (aud3)" {
   python3 -c "import tarfile; tarfile.open('$TMPDIR/empty.tar.gz','w:gz').close()"
+  sha256sum "$TMPDIR/empty.tar.gz" | cut -d' ' -f1 > "$TMPDIR/empty.tar.gz.sha256"
   run python3 "$SCRIPT" verify --src "$TMPDIR/empty.tar.gz" --json
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"members": 0'* ]]
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"no files"* ]]
 }
 
 # --- Isolation ---
@@ -270,6 +272,8 @@ teardown() {
 }
 
 # --- Restore hardening (auditoría Codex bc04e00, P1) ---
+# Restaurado tras la revisión r1: mk_evil_tar escribe el sidecar sha256 para que
+# restore llegue a _unsafe_member y no se rechace antes por falta de referencia.
 
 mk_evil_tar() {
   # $1 = salida; $2 = tipo (traversal|absolute|symlink|device)
@@ -289,6 +293,7 @@ with tarfile.open(out, "w:gz") as t:
     elif kind == "device":
         m.name = "src/dev"; m.type = tarfile.CHRTYPE; m.devmajor = 1; m.devminor = 3; t.addfile(m)
 PY
+  sha256sum "$1" | cut -d' ' -f1 > "$1.sha256"
 }
 
 @test "restore-hardening: traversal member rejected with JSON error and nothing written outside" {
@@ -296,6 +301,8 @@ PY
   run python3 "$SCRIPT" restore --src "$TMPDIR/evil.tar.gz" --out "$TMPDIR/dest/inner" --json
   [ "$status" -eq 1 ]
   [[ "$output" == *'"ok": false'* ]]
+  [[ "$output" == *"unsafe member"* ]]
+  [[ "$output" == *"path traversal"* ]]
   [ ! -e "$TMPDIR/dest/escaped.md" ]
   [ ! -e "$TMPDIR/dest/inner/src/ok.md" ]
 }
@@ -305,6 +312,8 @@ PY
   run python3 "$SCRIPT" restore --src "$TMPDIR/evil.tar.gz" --out "$TMPDIR/dest" --json
   [ "$status" -eq 1 ]
   [[ "$output" == *'"ok": false'* ]]
+  [[ "$output" == *"unsafe member"* ]]
+  [[ "$output" == *"absolute path"* ]]
   [ ! -e "$TMPDIR/evil.tar.gz.abs-escaped.md" ]
 }
 
@@ -313,6 +322,8 @@ PY
   run python3 "$SCRIPT" restore --src "$TMPDIR/evil.tar.gz" --out "$TMPDIR/dest" --json
   [ "$status" -eq 1 ]
   [[ "$output" == *'"ok": false'* ]]
+  [[ "$output" == *"unsafe member"* ]]
+  [[ "$output" == *"link not allowed"* ]]
   [ ! -e "$TMPDIR/dest/src/link" ]
 }
 
@@ -321,6 +332,8 @@ PY
   run python3 "$SCRIPT" restore --src "$TMPDIR/evil.tar.gz" --out "$TMPDIR/dest" --json
   [ "$status" -eq 1 ]
   [[ "$output" == *'"ok": false'* ]]
+  [[ "$output" == *"unsafe member"* ]]
+  [[ "$output" == *"special file not allowed"* ]]
 }
 
 @test "restore-hardening: existing file is not overwritten without --overwrite" {
@@ -330,6 +343,7 @@ PY
   run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest" --json
   [ "$status" -eq 1 ]
   [[ "$output" == *'"ok": false'* ]]
+  [[ "$output" == *"would overwrite"* ]]
   [ "$(cat "$TMPDIR/dest/src/e1.md")" = "local data" ]
 }
 
@@ -340,4 +354,53 @@ PY
   run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest" --overwrite --json
   [ "$status" -eq 0 ]
   [ "$(cat "$TMPDIR/dest/src/e1.md")" = "engram 1" ]
+}
+
+@test "restore-hardening: --overwrite sobre hard link externo no toca el inode compartido" {
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  mkdir -p "$TMPDIR/dest/src"
+  echo "externo intacto" > "$TMPDIR/externo.md"
+  ln "$TMPDIR/externo.md" "$TMPDIR/dest/src/e1.md"
+  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest" --overwrite --json
+  [ "$(cat "$TMPDIR/externo.md")" = "externo intacto" ]
+  # o falla cerrado o reemplaza el destino por un fichero independiente
+  if [ "$status" -eq 0 ]; then
+    [ "$(cat "$TMPDIR/dest/src/e1.md")" = "engram 1" ]
+  fi
+}
+
+@test "restore-hardening: --overwrite rechaza destino existente que es symlink" {
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  mkdir -p "$TMPDIR/dest/src"
+  echo "externo intacto" > "$TMPDIR/externo.md"
+  ln -s "$TMPDIR/externo.md" "$TMPDIR/dest/src/e1.md"
+  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest" --overwrite --json
+  [ "$status" -eq 1 ]
+  [ "$(cat "$TMPDIR/externo.md")" = "externo intacto" ]
+}
+
+@test "restore-hardening: restore normal a destino nuevo sigue funcionando" {
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest2" --json
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TMPDIR/dest2/src/sub/n.md")" = "nested" ]
+}
+
+@test "restore-hardening: directorios conservan su modo (0700 no pasa a 0755)" {
+  chmod 700 "$TMPDIR/src/sub"
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  chmod 755 "$TMPDIR/src/sub"
+  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest3" --json
+  [ "$status" -eq 0 ]
+  [ "$(stat -c %a "$TMPDIR/dest3/src/sub")" = "700" ]
+}
+
+@test "restore-hardening: directorio 0500 con ficheros se restaura sin fallar" {
+  chmod 500 "$TMPDIR/src/sub"
+  python3 "$SCRIPT" pack --src "$TMPDIR/src" --out "$TMPDIR/b.tar.gz" --json >/dev/null
+  chmod 755 "$TMPDIR/src/sub"
+  run python3 "$SCRIPT" restore --src "$TMPDIR/b.tar.gz" --out "$TMPDIR/dest4" --json
+  chmod 755 "$TMPDIR/dest4/src/sub" 2>/dev/null || true
+  [ "$status" -eq 0 ]
+  [ "$(cat "$TMPDIR/dest4/src/sub/n.md")" = "nested" ]
 }

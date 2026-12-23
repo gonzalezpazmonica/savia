@@ -143,7 +143,8 @@ resolve_cmd() {
   # la variable que spawn_worker exporta (SPEC_WORKER_*), nunca por el valor:
   # un id de spec como 'SE-9$(orden)' no entra como código, tampoco si la
   # plantilla entrecomilla el marcador (barrido 2026-11-27, revisión
-  # 2026-11-28). Los valores se reciben para mantener la firma.
+  # 2026-11-28). Los valores se reciben para mantener la firma. {worktree} es
+  # opcional: el worker siempre recibe SPEC_WORKER_WORKTREE por entorno.
   : "$worktree" "$spec_id" "$budget" "$ports"
   cmd=$(placeholder_subst "$cmd" worktree SPEC_WORKER_WORKTREE)
   cmd=$(placeholder_subst "$cmd" spec_id SPEC_WORKER_ID)

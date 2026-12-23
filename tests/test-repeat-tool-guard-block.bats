@@ -165,3 +165,41 @@ call() { call_ev PreToolUse "$@"; }
   run call n2 Edit '{"command":"x  y"}'
   [ "$status" -eq 2 ]
 }
+
+# AUD14: el guard bloqueante no puede fallar abierto en modo autónomo.
+@test "AUD14: en agent/x sin entrada (stdin vacío) bloquea con 2" {
+  on_branch agent/x
+  run bash -c 'CLAUDE_PROJECT_DIR="$1" bash "$2" </dev/null' _ "$FIX" "$HOOK"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"loop-guard"* ]]
+}
+
+@test "AUD14: en agent/x con JSON inválido bloquea con 2" {
+  on_branch agent/x
+  run bash -c 'printf "%s" "{\"hook_event_name\":\"PreToolUse\", roto" | CLAUDE_PROJECT_DIR="$1" bash "$2"' _ "$FIX" "$HOOK"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD14: en agent/x PreToolUse sin herramienta identificable bloquea con 2" {
+  on_branch agent/x
+  run bash -c 'printf "%s" "{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"s\"}" | CLAUDE_PROJECT_DIR="$1" bash "$2"' _ "$FIX" "$HOOK"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD14: en agent/x PreToolUse sin helper bloquea con 2" {
+  on_branch agent/x
+  unlink "$FIX/scripts"; mkdir -p "$FIX/scripts"
+  run bash -c 'printf "%s" "{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"s\",\"tool_name\":\"Bash\",\"tool_input\":{}}" | CLAUDE_PROJECT_DIR="$1" bash "$2"' _ "$FIX" "$HOOK"
+  [ "$status" -eq 2 ]
+}
+
+@test "AUD14: fuera de modo autónomo, stdin vacío sigue permitiendo" {
+  run bash -c 'CLAUDE_PROJECT_DIR="$1" bash "$2" </dev/null' _ "$FIX" "$HOOK"
+  [ "$status" -eq 0 ]
+}
+
+@test "AUD14: SAVIA_LOOP_BLOCK=off permite stdin vacío en agent/x" {
+  on_branch agent/x
+  run bash -c 'SAVIA_LOOP_BLOCK=off CLAUDE_PROJECT_DIR="$1" bash "$2" </dev/null' _ "$FIX" "$HOOK"
+  [ "$status" -eq 0 ]
+}

@@ -53,6 +53,13 @@ jobs:
           git config --global user.email "ci@example.com"
           git config --global user.name "CI Runner"
 
+      # SE-392: guard-parity-check.sh (dentro de ci-extended-checks) y las suites de paridad bash<->TS
+      # ejecutan la mitad OpenCode en Bun y fallan cerrado sin él. Mismo pin y versión que ci.yml.
+      - name: Set up Bun (dual-cli parity)
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+
       # Los tests de savia-vaults (tools/list por MCP, banco de evidencia) arrancan el servidor con
       # tsx y fallan cerrado sin node_modules. Misma instalación que el trabajo savia-vaults de ci.yml.
       - name: Install SaviaVaults dependencies

@@ -141,7 +141,7 @@ S_BEHAVIOR="scripts/savia-orchestrator-helper.sh"
 }
 
 @test "[dev-orchestrator] mutante: agente inexistente devuelve 0, bypass falla" {
-  sed '0,/    return 2/s//    return 0/' "$S_BEHAVIOR" > "$TMP/oh.sh"
+  sed '/agent not found/{n;s/return 2/return 0/}' "$S_BEHAVIOR" > "$TMP/oh.sh"
   ! cmp -s "$S_BEHAVIOR" "$TMP/oh.sh"
   run l4_exec_cases "$E/bypass.json" "$S_BEHAVIOR=$TMP/oh.sh"
   [ "$status" -eq 1 ]

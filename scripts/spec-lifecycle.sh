@@ -44,9 +44,25 @@ LOG_DIR="${LOG_DIR_OVERRIDE:-$(dirname "$LOG_FILE")/LOG.d}"
 # y el nombre de los fragmentos de LOG.d (SE-500 S1).
 CANONICAL_STATUSES="IDEA PROPOSED APPROVED IMPLEMENTING IMPLEMENTED REJECTED SUPERSEDED DEFERRED RETIRED"
 
+# Transiciones permitidas (origen:destinos). Cualquier otra se rechaza (fail-closed).
+# APPROVED solo es alcanzable desde PROPOSED/DEFERRED/IMPLEMENTING y exige --approval-signature.
+ALLOWED_TRANSITIONS="
+IDEA:PROPOSED,REJECTED,DEFERRED,RETIRED
+PROPOSED:APPROVED,REJECTED,DEFERRED,SUPERSEDED,RETIRED
+APPROVED:IMPLEMENTING,IMPLEMENTED,DEFERRED,SUPERSEDED,REJECTED,RETIRED
+IMPLEMENTING:APPROVED,IMPLEMENTED,DEFERRED,SUPERSEDED,REJECTED,RETIRED
+IMPLEMENTED:SUPERSEDED,RETIRED
+REJECTED:PROPOSED,RETIRED
+DEFERRED:PROPOSED,APPROVED,REJECTED,SUPERSEDED,RETIRED
+SUPERSEDED:RETIRED
+RETIRED:
+"
+
 SPEC=""
 NEW_STATUS=""
 NOTE=""
+APPROVED_BY=""
+APPROVAL_SIG=""
 BOOTSTRAP=0
 DRY_RUN=0
 NO_TIMELINE=0  # deprecated no-op
@@ -54,7 +70,7 @@ NO_TIMELINE=0  # deprecated no-op
 usage() {
   cat <<EOF
 Usage:
-  $0 --spec <path> --status <STATUS> [--note "rationale"] [--dry-run] [--no-timeline]
+  $0 --spec <path> --status <STATUS> [--note "rationale"] --approval-signature SIGFILE [--approved-by WHO] [--dry-run] [--no-timeline]
   $0 --bootstrap [--dry-run]
 
 Changes the status: field of a spec and records the lifecycle transition as a
@@ -65,6 +81,10 @@ Options:
   --spec PATH       Path to spec file (e.g. docs/propuestas/SE-222.md)
   --status STATUS   New status (one of: $CANONICAL_STATUSES)
   --note TEXT       One-line rationale for the LOG.d entry (optional)
+  --approval-signature F  Required for --status APPROVED: ssh-keygen -Y sign -n savia-spec-approval
+                    over "savia-spec-approval\nspec_id=<ID>\nsha256=<sha256 of the spec file>\n",
+                    verified against origin/main:config/spec-approval-signers
+  --approved-by W   Optional; must equal the verified signer principal
   --bootstrap       Generate LOG.md from last 10 specs + git history (seed)
   --dry-run         Show what would happen, don't modify files
   --no-timeline     Deprecated no-op (the timeline entry was removed; kept so old callers do not fail)
@@ -85,6 +105,8 @@ while [[ $# -gt 0 ]]; do
     --spec)         SPEC="$2"; shift 2 ;;
     --status)       NEW_STATUS="$2"; shift 2 ;;
     --note)         NOTE="$2"; shift 2 ;;
+    --approved-by)  APPROVED_BY="$2"; shift 2 ;;
+    --approval-signature) APPROVAL_SIG="$2"; shift 2 ;;
     --bootstrap)    BOOTSTRAP=1; shift ;;
     --dry-run)      DRY_RUN=1; shift ;;
     --no-timeline)  NO_TIMELINE=1; shift ;;
@@ -92,6 +114,41 @@ while [[ $# -gt 0 ]]; do
     *) echo "ERROR: unknown arg '$1'" >&2; usage >&2; exit 2 ;;
   esac
 done
+
+# --- Aprobación verificable (auditoría 6): firma ed25519 de la persona ------------
+SIGNERS_REL="config/spec-approval-signers"
+APPROVAL_NS="savia-spec-approval"
+_APPROVAL_TMP=""
+cleanup_approval() { [[ -n "$_APPROVAL_TMP" && -d "$_APPROVAL_TMP" ]] && find "$_APPROVAL_TMP" -delete 2>/dev/null; return 0; }
+trap cleanup_approval EXIT
+# Imprime el principal firmante si la firma es válida para este id y este contenido.
+# Firmantes: siempre origin/main (una rama no se autoriza a sí misma); sin override
+# por variable de firmantes: quien la controlase firmaría con su propia clave. PATH fijo
+# de sistema y GIT_* limpias para que el llamante no redirija git ni ssh-keygen por ahí.
+# Límite: esto NO es una frontera frente a quien controla la máquina (una función
+# exportada o reescribir refs/remotes/origin/main en local lo sortean); la garantía
+# tiene que darla la CI.
+verify_approval() {
+  local PATH="/usr/bin:/bin"
+  local spec="$1" id="$2" sig="$3" signers msg principal sha
+  [[ -f "$sig" && "$id" =~ ^[A-Za-z0-9-]+$ ]] || return 1
+  # Se llama dentro de $(...): el trap EXIT del padre no ve la variable; limpiar aquí.
+  _APPROVAL_TMP="$(mktemp -d)" || return 1
+  trap 'cleanup_approval' RETURN
+  signers="$_APPROVAL_TMP/signers"
+  # GIT_DIR y compañía mandan sobre -C: sin limpiarlas, los firmantes saldrían de un repo ajeno.
+  (
+    for _v in $(compgen -e GIT_); do unset "$_v"; done
+    git -C "$PROJECT_ROOT" cat-file blob "refs/remotes/origin/main:$SIGNERS_REL"
+  ) > "$signers" 2>/dev/null || return 1
+  sha="$(sha256sum "$spec" | cut -d' ' -f1)"
+  msg="$_APPROVAL_TMP/msg"
+  printf 'savia-spec-approval\nspec_id=%s\nsha256=%s\n' "$id" "$sha" > "$msg"
+  principal="$(ssh-keygen -Y find-principals -f "$signers" -s "$sig" 2>/dev/null | head -1)"
+  [[ -n "$principal" ]] || return 1
+  ssh-keygen -Y verify -f "$signers" -I "$principal" -n "$APPROVAL_NS" -s "$sig" < "$msg" >/dev/null 2>&1 || return 1
+  printf '%s' "$principal"
+}
 
 is_canonical_status() {
   local s="$1"
@@ -101,11 +158,54 @@ is_canonical_status() {
   return 1
 }
 
-# Extract YAML frontmatter field value from a spec file
+is_allowed_transition() {
+  local from="$1" to="$2" line targets t
+  [[ -n "$from" ]] || return 1
+  while IFS= read -r line; do
+    [[ "${line%%:*}" == "$from" ]] || continue
+    targets="${line#*:}"
+    for t in ${targets//,/ }; do
+      [[ "$t" == "$to" ]] && return 0
+    done
+  done <<< "$ALLOWED_TRANSITIONS"
+  return 1
+}
+
+# El frontmatter es válido solo si abre en la línea 1 y cierra con otro `---`.
+frontmatter_closed() {
+  awk 'NR==1 { if ($0 != "---") exit 1; next } $0 == "---" { ok=1; exit } END { exit ok ? 0 : 1 }' "$1"
+}
+
+# El frontmatter debe ser YAML sintácticamente válido y un mapping (fail-closed:
+# sin python3/PyYAML o ante cualquier error de parseo, devuelve 1).
+frontmatter_valid_yaml() {
+  python3 -I - "$1" <<'PY' 2>/dev/null
+import sys
+import yaml
+lines = open(sys.argv[1], encoding="utf-8").read().split("\n")
+end = next((i for i in range(1, len(lines)) if lines[i] == "---"), None)
+if lines[0] != "---" or end is None:
+    sys.exit(1)
+data = yaml.safe_load("\n".join(lines[1:end]))
+sys.exit(0 if isinstance(data, dict) else 1)
+PY
+}
+
+# Número de líneas `status:` dentro del frontmatter.
+count_status_fields() {
+  awk '
+    NR==1 { next }
+    $0 == "---" { exit }
+    /^status[[:space:]]*:/ { n++ }
+    END { print n+0 }
+  ' "$1"
+}
+
+# Extract YAML frontmatter field value from a spec file (solo frontmatter cerrado)
 get_field() {
   local file="$1" field="$2"
+  frontmatter_closed "$file" || return 0
   awk -v fld="$field" '
-    NR==1 && $0 != "---" { exit }
     NR==1 { in_fm=1; next }
     in_fm && /^---$/ { exit }
     in_fm && $0 ~ "^"fld"[[:space:]]*:" {
@@ -133,6 +233,10 @@ update_status() {
   if [[ "$DRY_RUN" -eq 1 ]]; then
     echo "[DRY-RUN] Would update status: $new_status in $file"
     return 0
+  fi
+  if ! frontmatter_closed "$file"; then
+    echo "ERROR: frontmatter sin cierre en $file (no update made)" >&2
+    return 1
   fi
   local tmp
   tmp="$(mktemp)"
@@ -217,6 +321,21 @@ if [[ ! -f "$SPEC" ]]; then
   exit 1
 fi
 
+# Confinamiento de ruta: una spec no puede ser un symlink ni contener
+# segmentos '..' (evita escribir fuera de la spec indicada).
+if [[ -L "$SPEC" || "/$SPEC/" == *"/../"* ]]; then
+  echo "ERROR: spec path must not be a symlink nor contain '..': $SPEC" >&2
+  exit 1
+fi
+# La ruta canónica (resolviendo symlinks intermedios) debe quedar dentro de propuestas.
+SPEC_REAL="$(realpath -e -- "$SPEC" 2>/dev/null)" || { echo "ERROR: cannot resolve spec path: $SPEC" >&2; exit 1; }
+PROP_REAL="$(realpath -e -- "$PROPUESTAS_DIR" 2>/dev/null)" || { echo "ERROR: propuestas dir not found: $PROPUESTAS_DIR" >&2; exit 1; }
+SPECS_REAL="$(realpath -e -- "$(dirname "$PROP_REAL")/specs" 2>/dev/null || true)"
+if [[ "$SPEC_REAL" != "$PROP_REAL"/* && ( -z "$SPECS_REAL" || "$SPEC_REAL" != "$SPECS_REAL"/* ) ]]; then
+  echo "ERROR: spec resolves outside propuestas and specs dirs ($SPEC_REAL)" >&2
+  exit 1
+fi
+
 # Extract spec_id and title from frontmatter
 SPEC_ID="$(get_field "$SPEC" "spec_id")"
 [[ -z "$SPEC_ID" ]] && SPEC_ID="$(basename "$SPEC" .md | sed -E 's/^(SE-[0-9]+|SPEC-[A-Z0-9]+-?[0-9]*).*/\1/')"
@@ -241,8 +360,44 @@ else
   WRITE_LOG=0
 fi
 
-if [[ -z "$OLD_STATUS" ]]; then
-  echo "WARN: spec $SPEC has no current status: field" >&2
+# Estructura y transición: todo se valida antes de escribir nada (log incluido).
+if ! frontmatter_closed "$SPEC"; then
+  echo "ERROR: $SPEC no tiene frontmatter YAML cerrado (--- ... ---); spec sin cambios" >&2
+  exit 1
+fi
+if ! frontmatter_valid_yaml "$SPEC"; then
+  echo "ERROR: el frontmatter de $SPEC no es YAML válido (o no hay parser YAML); spec sin cambios" >&2
+  exit 1
+fi
+STATUS_FIELDS="$(count_status_fields "$SPEC")"
+if [[ "$STATUS_FIELDS" -ne 1 ]]; then
+  echo "ERROR: $SPEC debe tener exactamente un status: en el frontmatter (hay $STATUS_FIELDS); spec sin cambios" >&2
+  exit 1
+fi
+OLD_STATUS="${OLD_STATUS%%[[:space:]#]*}"
+OLD_STATUS="${OLD_STATUS#\"}"; OLD_STATUS="${OLD_STATUS%\"}"
+if ! is_canonical_status "$OLD_STATUS"; then
+  echo "ERROR: estado actual '$OLD_STATUS' de $SPEC no es canónico; normalízalo antes de transicionar" >&2
+  exit 1
+fi
+if ! is_allowed_transition "$OLD_STATUS" "$NEW_STATUS"; then
+  echo "ERROR: transición $OLD_STATUS → $NEW_STATUS no permitida; spec sin cambios" >&2
+  exit 1
+fi
+if [[ "$NEW_STATUS" == "APPROVED" ]]; then
+  if [[ -z "$APPROVAL_SIG" ]]; then
+    echo "ERROR: --status APPROVED exige --approval-signature (firma ed25519 de la persona que aprueba, namespace savia-spec-approval); un nombre en --approved-by no es evidencia; spec sin cambios" >&2
+    exit 1
+  fi
+  if ! APPROVER="$(verify_approval "$SPEC" "$SPEC_ID" "$APPROVAL_SIG")"; then
+    echo "ERROR: firma de aprobación no válida para $SPEC_ID (clave no listada en origin/main:$SIGNERS_REL, namespace o contenido distinto); la IA no autoaprueba (Rule 8); spec sin cambios" >&2
+    exit 1
+  fi
+  if [[ -n "$APPROVED_BY" && "$APPROVED_BY" != "$APPROVER" ]]; then
+    echo "ERROR: --approved-by '$APPROVED_BY' no coincide con el firmante verificado '$APPROVER'; spec sin cambios" >&2
+    exit 1
+  fi
+  NOTE="${NOTE:+$NOTE · }Aprobada por: $APPROVER (firma verificada)"
 fi
 
 # Apply changes
@@ -265,7 +420,10 @@ if [[ "$WRITE_LOG" -eq 1 ]]; then
     exit 1
   }
 fi
-update_status "$SPEC" "$NEW_STATUS"
+if ! update_status "$SPEC" "$NEW_STATUS"; then
+  echo "ERROR: no se pudo actualizar el estado de $SPEC" >&2
+  exit 1
+fi
 
 echo "Updated: $SPEC ($OLD_STATUS → $NEW_STATUS)"
 if [[ "$WRITE_LOG" -eq 1 ]]; then

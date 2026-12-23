@@ -230,10 +230,12 @@ assert ("a1", "c3") not in kinds and ("b2", "c3") not in kinds, rows
 PY
 }
 
-@test "MC-T16: scan ignores empty-content notes and malformed lines" {
+@test "MC-T16: scan ignores empty-content notes and blank lines; malformed line aborts (aud14)" {
+  echo 'not json at all' > "$STORE.bad"
+  run bash "$SH" scan --store "$STORE.bad"
+  [ "$status" -eq 1 ]
   cat > "$STORE" <<'J'
 {"hash":"a1","content":""}
-not json at all
 {"hash":"b2","content":""}
 {"hash":"c3"}
 
@@ -315,14 +317,10 @@ assert [(r["hash"], r["reason"], r["dry_run"]) for r in rows] == [
 PY
 }
 
-@test "MC-T21: prune with --apply marks candidates as not dry-run" {
+@test "MC-T21: prune with --apply is rejected (not implemented, aud14)" {
   echo '{"hash":"a","title":"A","quality":"absorbed"}' > "$STORE"
   run bash "$SH" prune --store "$STORE" --apply
-  [ "$status" -eq 0 ]
-  python3 - "$(out_file prune)" <<'PY'
-import json, sys
-assert json.loads(open(sys.argv[1]).readline())["dry_run"] is False
-PY
+  [ "$status" -eq 2 ]
 }
 
 @test "MC-T22: results are appended to a dated file named after the action" {

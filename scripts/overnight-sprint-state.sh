@@ -32,6 +32,15 @@ _err() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
 _jq_available() { command -v jq &>/dev/null; }
 
+# sprint-id: un único componente de ruta bajo AGENT_RUNS_DIR (sin separadores, ni . / .. / ocultos).
+_validate_sprint_id() {
+  local id="$1"
+  if [[ -z "$id" || "$id" == .* || "$id" == */* || "$id" == *$'\n'* ]]; then
+    printf 'ERROR: sprint-id inválido (un solo componente de ruta, sin "/" ni punto inicial): %q\n' "$id" >&2
+    return 1
+  fi
+}
+
 _state_file() {
   local sprint_id="$1"
   echo "$AGENT_RUNS_DIR/$sprint_id/state.json"
@@ -82,7 +91,8 @@ _update_state() {
   shift
   local new_json
   if _jq_available; then
-    new_json="$(jq "$@" "$state_file")"
+    # Si jq falla (estado corrupto) no se escribe nada: antes se volcaba una cadena vacía sobre el estado.
+    new_json="$(jq "$@" "$state_file")" && [[ -n "$new_json" ]] || _err "no se pudo actualizar $state_file (estado ilegible)"
   else
     _err "jq required for state updates (python3 fallback not implemented for mutations)"
   fi
@@ -103,6 +113,7 @@ cmd_init() {
   done
 
   [[ -n "$sprint_id" ]] || _err "init: --sprint-id required"
+  _validate_sprint_id "$sprint_id" || exit 1
   [[ -n "$tasks_file" ]] || _err "init: --tasks-file required"
   [[ -f "$tasks_file" ]] || _err "init: tasks file not found: $tasks_file"
 
@@ -111,6 +122,10 @@ cmd_init() {
 
   # If state already exists, preserve it (idempotent)
   if [[ -f "$state_file" ]]; then
+    # Un estado existente corrupto no se acepta en silencio (fail-closed).
+    if _jq_available; then jq -e . "$state_file" >/dev/null 2>&1
+    else python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$state_file" >/dev/null 2>&1
+    fi || _err "init: state existente ilegible o corrupto: $state_file"
     printf 'INFO: state already exists at %s — skipping init\n' "$state_file" >&2
     return 0
   fi
@@ -538,6 +553,7 @@ cmd_self_test() {
 # ── Dispatch ─────────────────────────────────────────────────────────────────
 COMMAND="${1:-}"
 shift || true
+[[ -z "${OVERNIGHT_SPRINT_ID:-}" ]] || _validate_sprint_id "$OVERNIGHT_SPRINT_ID" || exit 1
 
 case "$COMMAND" in
   init)        cmd_init "$@" ;;

@@ -34,7 +34,6 @@ scripts/pr-rebase.sh	git -c core.editor=true rebase --continue >>/tmp/pr-rebase-
 scripts/pr-rebase.sh	git -c core.editor=true rebase --skip >>/tmp/pr-rebase-output.log 2>&1 || true
 scripts/pr-rebase.sh	git rebase origin/main >/tmp/pr-rebase-output.log 2>&1 || true
 scripts/recover-savia.sh	SANDBOX="${TMPDIR:-/tmp}/savia-recovery-$TS"
-scripts/restore-checkpoint.sh	checkpoint_file="/tmp/savia-checkpoint.json"
 scripts/savia-voice-speak.sh	OUT_WAV="/tmp/savia-voice-${HASH}.wav"
 scripts/savia-watchdog.sh	STATE_DIR="/tmp/savia-watchdog"
 scripts/setup-savia-dual.sh	run "nohup ollama serve >/tmp/ollama.log 2>&1 &"
