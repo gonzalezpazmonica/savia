@@ -121,7 +121,12 @@ with open(out, "wb") as fh:
 
 # ── Detect ───────────────────────────────────────────────────────────────────
 OUT=$(python3 "$DETECT" "$TEXT_FILE" 2>/dev/null) || _mvd_unseen "el detector falló"
-VERDICT=$(printf '%s' "$OUT" | python3 -c "import sys,json;print(json.load(sys.stdin).get('verdict','clean'))" 2>/dev/null || echo clean)
+VERDICT=$(printf '%s' "$OUT" | python3 -c "import sys,json;print(json.load(sys.stdin)['verdict'])" 2>/dev/null) || VERDICT=""
+# Solo los tres veredictos del detector deciden: cualquier otra salida no es un «limpio».
+case "$VERDICT" in
+  clean|suspect|malicious) ;;
+  *) _mvd_unseen "el detector no dio un veredicto legible" ;;
+esac
 SCORE=$(printf '%s' "$OUT" | python3 -c "import sys,json;print(json.load(sys.stdin).get('score',0))" 2>/dev/null || echo 0)
 SIGNALS=$(printf '%s' "$OUT" | python3 -c "import sys,json;print(','.join(json.load(sys.stdin).get('signals',[])))" 2>/dev/null || echo "")
 
