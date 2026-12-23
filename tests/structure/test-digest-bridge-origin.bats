@@ -60,3 +60,18 @@ field() {
     run bash "$STORE" search zarigueya --mode grep
     [[ "$output" == *"Zarigueya sintetica"* ]]
 }
+
+@test "tras compactar el digest no se fija, sale como reciente, y el puente lo dice asi" {
+    local proj="$BATS_TEST_TMPDIR/demo"
+    mkdir -p "$proj"
+    bash "$BRIDGE" --type decision --title "Titulo ajeno tras compactar" --what y --project demo
+    cd "$proj"
+    run env CLAUDE_PROJECT_DIR="$proj" bash "$BATS_TEST_DIRNAME/../../scripts/post-compaction.sh" </dev/null
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Reciente: Titulo ajeno tras compactar"* ]]
+    [[ "$output" != *"Fijado:"* ]]
+    # El comentario del puente no puede prometer más que esto.
+    run grep -c "no se reinyecta" "$BRIDGE"
+    [ "$output" = "0" ]
+    grep -q "no se fija tras compactar" "$BRIDGE"
+}
