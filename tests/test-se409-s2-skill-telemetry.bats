@@ -65,6 +65,17 @@ ranking() {
   [[ "$output" == *"healthy"* ]]
 }
 
+@test "los textos dicen quién anota los usos y no niegan el anotador" {
+  run grep -c 'ningún hook anota' "$REPO/docs/specs/SE-409-experience-to-skill-loop.spec.md"
+  [ "$output" = "0" ]
+  for f in docs/specs/SE-409-experience-to-skill-loop.spec.md \
+    docs/rules/domain/skill-lifecycle.md .claude/commands/skill-rank.md; do
+    grep -q 'live-progress-hook.sh' "$REPO/$f"
+  done
+  grep -q 'test-se409-s2-skill-telemetry.bats' "$REPO/docs/specs/SE-409-experience-to-skill-loop.spec.md"
+  grep -q '/hub-audit' "$REPO/docs/specs/SE-409-experience-to-skill-loop.spec.md"
+}
+
 @test "si el registro falla, el hook no molesta: sale con 0 y sin salida" {
   printf 'raise SystemExit(3)\n' > "$T/scripts/skill-usage-tracker.py"
   run lanzar '{"tool_name":"Skill","session_id":"s-1","tool_input":{"skill":"codegraph"}}'
