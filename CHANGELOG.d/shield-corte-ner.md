@@ -11,6 +11,8 @@ section: Fixed
 - `shield-ner-hook.sh` revisa el contenido entero (antes, 5000 caracteres) y bloquea si un daemon vivo no responde, incluidas las peticiones de más de 1 MiB.
 - El clasificador ya no pierde un secreto detectado cuando detrás quedan más de 64 KiB de texto.
 - El instalador (`savia-shield-setup.sh`) descarga el modelo inglés `en_core_web_md`.
+- El respaldo del control ya no pierde una credencial cuando el contenido es grande: antes, una clave seguida de mucho texto podía pasar.
+- El control bloquea si el clasificador no termina antes de que venza el plazo del propio control.
 - El cruce con un fichero ya existente lee hasta 10 millones de caracteres, no 10 000.
 - El control registrado (`data-sovereignty-gate.sh`) envía la petición al daemon por la entrada estándar. Antes, por encima de 131 072 bytes no llegaba a consultarlo y un nombre pasaba.
 - Límite: el daemon rechaza las peticiones de más de 1 MiB (1 048 576 bytes, contando el JSON entero). Se revisan con el respaldo sin NER.
