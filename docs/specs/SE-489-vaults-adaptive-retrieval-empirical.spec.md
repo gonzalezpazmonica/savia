@@ -148,4 +148,4 @@ La spec sigue APPROVED: AC-5 y AC-6 no se cumplen. Rutas relativas a `projects/s
 | AC-4 | Hecho | `tests/e2e/mcp-rag-route.test.ts`. |
 | AC-5 | Parcial | Informes sueltos por ruta en `docs/audits/20261030-se489-m*.md` (M7 en `docs/audits/` de la raíz). Falta M6, el informe consolidado y la segunda fase de R2 (generador y *oracle evidence*). |
 | AC-6 | Parcial | Decisión propuesta en M1–M5 y M7. Falta M6 y el informe final. |
-| AC-7 | Hecho | `src/retrieval/runner.ts` (`BUDGET_REQUIRED`); M6 en `chooseByCandidates` (`src/retrieval/routes/m6-router.ts`). |
+| AC-7 | Hecho | `src/retrieval/runner.ts` (`BUDGET_REQUIRED`); M6 en `m4BudgetBlock` (`src/retrieval/routes/m6-choice.ts`), aplicado al elegir y al delegar (`m6-router.ts`); regresiones negativas en `tests/retrieval/m6-router.test.ts`. |

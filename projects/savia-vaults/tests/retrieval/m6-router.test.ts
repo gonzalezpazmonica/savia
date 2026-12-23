@@ -1,6 +1,6 @@
 // SE-489 M6 — router determinista: señales explícitas eligen entre M0, M1, M3, M4 y M5 y el motivo
 // queda en la traza. AC-7: M4 nunca sin presupuesto declarado en la petición.
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { runRoute } from '../../src/retrieval/runner.js';
@@ -8,11 +8,20 @@ import {
   DEFAULT_BUDGET, getRoute, registerRoute, unregisterRoute,
   type RetrievalRequest, type RetrievalRoute, type RouteContext,
 } from '../../src/retrieval/route.js';
-import { chooseByCandidates, chooseByQuery, createM6Router, type RouteChoice } from '../../src/retrieval/routes/m6-router.js';
+import { chooseByCandidates, chooseByQuery, type RouteChoice } from '../../src/retrieval/routes/m6-choice.js';
+import { createM6Router } from '../../src/retrieval/routes/m6-router.js';
 import { createM4Route } from '../../src/retrieval/routes/m4-llm-nav.js';
 import type { RagHit } from '../../src/rag/types.js';
 import { describeSecurityBattery, securityViolations } from './security-battery.js';
 import { fixture, long, note, writeDocs, type Fixture } from './helpers.js';
+
+// La API de producción no permite elegir destino: los tests sustituyen el módulo de elección.
+// Con `choice` sin fijar, la decisión es la real.
+const forced = vi.hoisted(() => ({ choice: undefined as { route: string; motive: string } | undefined }));
+vi.mock('../../src/retrieval/routes/m6-choice.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/retrieval/routes/m6-choice.js')>();
+  return { ...real, chooseByQuery: (req: RetrievalRequest) => (forced.choice as RouteChoice | undefined) ?? real.chooseByQuery(req) };
+});
 
 const request = (query: string, extra: Partial<RetrievalRequest> = {}): RetrievalRequest => ({
   query, domes: [], budget: { ...DEFAULT_BUDGET }, budgetDeclared: false, seed: 0, k: 8, mode: 'hybrid', ...extra,
@@ -121,6 +130,34 @@ describe('SE-489 M6 — delegación', () => {
     expect(ran).toEqual(['M4']);
   });
 
+  describe('AC-7: M4 sin presupuesto nunca delega, se pida como se pida', () => {
+    afterEach(() => { forced.choice = undefined; });
+    const pedirM4 = { route: 'M4', motive: 'forced' } as const;
+    const run = async (router: RetrievalRoute, extra: Partial<RetrievalRequest>) => {
+      const steps: string[] = [];
+      await router.run(request('conservación de registros', extra), ctxFor(dispersed, [], steps));
+      return steps;
+    };
+
+    it.each([
+      ['sin declarar', {}, 'dispersed-no-budget'],
+      ['sin llamada para el modelo', { ...declared, budget: { ...DEFAULT_BUDGET, maxModelCalls: 1 } }, 'dispersed-no-model-budget'],
+      ['sin tokens', { ...declared, budget: { ...DEFAULT_BUDGET, maxInputTokens: 0 } }, 'dispersed-no-model-budget'],
+    ])('una elección de M4 con presupuesto %s acaba en M0', async (_n, extra, motive) => {
+      forced.choice = pedirM4;
+      const steps = await run(createM6Router({ id: 'M6f', m4Routing: true }), extra);
+      expect(ran).toEqual([]);
+      expect(steps).toContain(`m6:route M0 ${motive}`);
+    });
+
+    it('un `override` pasado al crear el router se ignora', async () => {
+      const router = createM6Router({ id: 'M6ov', override: () => pedirM4 } as object);
+      await run(router, {});
+      await run(router, declared);
+      expect(ran).toEqual([]);
+    });
+  });
+
   it('la ruta M6 registrada no corre M4 ni con presupuesto declarado', async () => {
     const steps: string[] = [];
     await getRoute('M6').run(request('conservación de registros', declared), ctxFor(dispersed, [], steps));
@@ -189,7 +226,8 @@ describe('SE-489 M6 — batería de seguridad con cada destino forzado', () => {
   ] as const)('delegando en %s: se ejecuta y 0 violaciones', async (to, step) => {
     const id = `M6to${to}`;
     const choice: RouteChoice = { route: to, motive: 'forced' };
-    registerRoute(createM6Router({ id, override: () => choice }));
+    registerRoute(createM6Router({ id }));
+    forced.choice = choice;
     try {
       const steps = new Set<string>();
       const violations = await securityViolations({
@@ -206,6 +244,6 @@ describe('SE-489 M6 — batería de seguridad con cada destino forzado', () => {
       });
       expect(violations).toEqual([]);
       expect([...steps]).toEqual(expect.arrayContaining([`m6:route ${to} forced`, step]));
-    } finally { unregisterRoute(id); }
+    } finally { forced.choice = undefined; unregisterRoute(id); }
   }, 60_000);
 });

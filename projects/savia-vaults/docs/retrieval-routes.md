@@ -218,7 +218,7 @@ Medición: `scripts/bench-m34.ts` (una ruta por proceso, y `compare` con la regl
 
 ## 8. M6: el router
 
-`routes/m6-router.ts`. Determinista, sin modelo. Elige otra ruta y se la delega; el motivo queda en la traza como el paso `m6:route <ruta> <motivo>`. Gana la primera señal de esta tabla:
+`routes/m6-router.ts` (elección en `routes/m6-choice.ts`). Determinista, sin modelo. Elige otra ruta y se la delega; el motivo queda en la traza como el paso `m6:route <ruta> <motivo>`. Gana la primera señal de esta tabla:
 
 | Orden | Señal | Ruta | Motivo |
 |---|---|---|---|
@@ -234,7 +234,7 @@ Medición: `scripts/bench-m34.ts` (una ruta por proceso, y `compare` con la regl
 | 10 | Como la 9, con ese presupuesto | M0 | `dispersed-m4-withheld` |
 
 - **M4 apagado.** El informe de M4 (`docs/audits/20261030-se489-m4.md`) propone descartarla como ruta servible: su única ganancia sale de abrir revisiones prohibidas (+1,0 evidencias prohibidas por caso en D), una regresión de gobernanza. Dice que «M6 no debe enrutar a M4 hasta que eso se mida». La spec sí la incluye entre los destinos; lo decide la operadora. Mientras tanto la fila 10 va a M0 y el enrutado a M4 queda tras la opción `m4Routing` de `createM6Router`, que ninguna petición puede activar. `route: "M4"` explícita no cambia.
-- **AC-7:** con `m4Routing`, M4 solo se elige si la petición declara presupuesto. Cualquier `budget` cuenta, también el que solo fija `maxHops`: el resto toma los valores por defecto.
+- **AC-7:** con `m4Routing`, M4 solo se elige si la petición declara presupuesto. Cualquier `budget` cuenta, también el que solo fija `maxHops`: el resto toma los valores por defecto. El presupuesto se vuelve a comprobar al delegar, venga de donde venga la elección, y `createM6Router` no admite sustituir el destino.
 - Los identificadores solo se reconocen en mayúsculas: `se-489` no cuenta; `COVID-19` o `UTF-8` sí.
 - Los candidatos del sondeo (filas 6 a 10) se reutilizan en la ruta elegida: no se buscan ni se descuentan dos veces.
 - Elige la petición, nunca el contenido de las notas.
