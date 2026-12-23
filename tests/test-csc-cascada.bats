@@ -89,6 +89,7 @@ celda() { echo "$output" | pj "[c for c in d['celdas'] if c['tipo']=='$1'][0]$2"
   [ "$status" -eq 0 ]
   [ "$(celda auditoria "['p']")" = "0.0" ]
   [ "$(celda auditoria "['decision']")" = "no recomienda cascada" ]
+  [[ "$(celda auditoria "['motivo']")" == *"p = 0"* ]]
   run_cas
   [[ "$output" != *"supera el umbral"* ]]
 }
@@ -107,6 +108,7 @@ celda() { echo "$output" | pj "[c for c in d['celdas'] if c['tipo']=='$1'][0]$2"
   [ "$(celda auditoria "['b_usd']")" = "None" ]
   [ "$(celda auditoria "['coste_cascada_usd']")" = "None" ]
   [ "$(celda auditoria "['decision']")" = "inconcluyente" ]
+  [[ "$(celda auditoria "['motivo']")" == *"b desconocido"* ]]
 }
 
 @test "SE-557: un escalado con el mismo modelo que la autora no es cascada de modelos" {
@@ -200,15 +202,15 @@ celda() { echo "$output" | pj "[c for c in d['celdas'] if c['tipo']=='$1'][0]$2"
 
 @test "SE-557: el trabajo tras un APPROVE inicial se cuenta aparte y no entra en a ni en b" {
   primera aud-a 01; escalada aud-b 02; primera aud-c 03
-  traza aud-c fix1 0330 3.0 pesado
+  traza aud-c fix1 0330 5.0 pesado
   traza aud-c rev2 0340 0.5 pesado
   run_cas --formato json
   [ "$(celda auditoria "['a_usd']")" = "1.5" ]
   [ "$(celda auditoria "['b_usd']")" = "3.5" ]
   [ "$(celda auditoria "['tras_approve_cadenas']")" = "1" ]
-  [ "$(celda auditoria "['tras_approve_usd']")" = "3.5" ]
+  [ "$(celda auditoria "['tras_approve_usd']")" = "5.5" ]
   run_cas
-  [[ "$output" == *"tras APPROVE inicial: 1 cadenas, 3.50 USD"* ]]
+  [[ "$output" == *"tras APPROVE inicial: 1 cadenas, 5.50 USD"* ]]
 }
 
 @test "SE-557: el trabajo tras un APPROVE inicial no es un escalado de modelo" {
@@ -236,4 +238,40 @@ celda() { echo "$output" | pj "[c for c in d['celdas'] if c['tipo']=='$1'][0]$2"
   [ "$status" -eq 0 ]
   [ "$(celda auditoria "['decision']")" = "inconcluyente" ]
   [[ "$(celda auditoria "['motivo']")" == *"remuestreo"* ]]
+}
+
+@test "SE-557: un intervalo de p - a/b que incluye el 0 no recomienda nada" {
+  primera aud-a 01; primera aud-b 02; escalada aud-c 03
+  run_cas --formato json
+  [ "$(celda auditoria "['intervalos']['p_menos_umbral'][0] < 0 < [c for c in d['celdas']][0]['intervalos']['p_menos_umbral'][1]")" = "True" ]
+  [ "$(celda auditoria "['decision']")" = "inconcluyente" ]
+  [[ "$(celda auditoria "['motivo']")" == *"incluye el 0"* ]]
+}
+
+@test "SE-557: un intervalo entero por debajo de 0 no recomienda la cascada aunque p sea mayor que 0" {
+  primera aud-a 01; primera aud-b 02; escalada aud-c 03 pesado 0.1; escalada aud-d 04 pesado 0.1
+  run_cas --formato json
+  [ "$(celda auditoria "['p']")" = "0.5" ]
+  [ "$(celda auditoria "['decision']")" = "no recomienda cascada" ]
+  [[ "$(celda auditoria "['motivo']")" == *"por debajo de 0"* ]]
+}
+
+@test "SE-557 AC-6: una cadena con la autora medida y otra fase sin medir queda excluida" {
+  primera aud-a 01; primera aud-b 02
+  echo '{"type": "result", "session_id": "q", "terminal_reason": "api_error", "total_cost_usd": 0}' > "$T/aud-b-rev2-20261201T100215.jsonl"
+  run_cas --formato json
+  [ "$(echo "$output" | pj "d['excluidas']['coste_sin_medir']")" = "1" ]
+  [ "$(echo "$output" | pj "d['cohorte']['cadenas']")" = "1" ]
+}
+
+@test "SE-557: una traza en el mismo segundo que el primer veredicto es ruta barata, no escalado" {
+  ev aud-a 0100 INICIO rama=x
+  traza aud-a maker 0100 1.0 barato
+  traza aud-a rev1 0120 0.5 pesado
+  ev aud-a 0120 HOLD ronda 1
+  traza aud-a fix1 0130 3.0 pesado
+  ev aud-a 0150 APPROVE ronda 2
+  run_cas --formato json
+  [ "$(celda auditoria "['a_usd']")" = "1.5" ]
+  [ "$(celda auditoria "['b_usd']")" = "3.0" ]
 }
