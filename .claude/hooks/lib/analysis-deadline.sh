@@ -8,12 +8,14 @@
 #      savia_read_input SEGUNDOS NOMBRE            (deja stdin en INPUT)
 
 # Una lectura cortada o fallida deja INPUT a medias o vacío y parecería «nada que evaluar»: bloquea.
-# Sin `timeout` (macOS sin coreutils) se lee con `cat`; el plazo lo pone savia_deadline.
+# Sin un `timeout` que responda (macOS sin coreutils) se lee con `cat` y manda el plazo de
+# savia_deadline; SEGUNDOS no se aplica.
+# `command`: sin un timeout de confianza, safe-env.sh define una función `timeout` que no corta.
 savia_read_input() {
   INPUT=""
   [[ -t 0 ]] && return 0
-  if command -v timeout >/dev/null 2>&1; then
-    INPUT=$(timeout "$1" cat 2>/dev/null)
+  if command timeout --version >/dev/null 2>&1; then
+    INPUT=$(command timeout "$1" cat 2>/dev/null)
   else
     INPUT=$(cat 2>/dev/null)
   fi

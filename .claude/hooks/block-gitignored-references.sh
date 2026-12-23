@@ -34,14 +34,10 @@ if ! savia_jq_ok; then
   exit 2
 fi
 
-# Extract file path. Si parece JSON y no se puede leer, fallo cerrado; texto plano no trae ruta.
+# Extract file path. Una entrada que no se puede leer (cortada o que no es JSON): fallo cerrado.
 if ! FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null); then
-  _trimmed="${INPUT#"${INPUT%%[![:space:]]*}"}"
-  if [[ "$_trimmed" == \{* || "$_trimmed" == \[* ]]; then
-    echo "BLOQUEADO [block-gitignored-references]: entrada del hook malformada; no se puede evaluar." >&2
-    exit 2
-  fi
-  exit 0
+  echo "BLOQUEADO [block-gitignored-references]: entrada del hook malformada; no se puede evaluar." >&2
+  exit 2
 fi
 [[ -z "$FILE_PATH" ]] && exit 0
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
