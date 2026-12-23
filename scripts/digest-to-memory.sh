@@ -42,7 +42,10 @@ case "$TYPE" in
         ;;
 esac
 
-CMD=(bash "$STORE" save --type "$MEMORY_TYPE" --title "$TITLE")
+# SE-352: lo digerido es contenido de terceros -> untrusted siempre, sin opción para subirlo.
+# Queda fuera de `search --min-origin agent|owner`, no se reinyecta tras compactar y
+# `consolidate` lo pasa a cuarentena.
+CMD=(bash "$STORE" save --type "$MEMORY_TYPE" --title "$TITLE" --origin untrusted)
 [[ -n "$PROJECT" ]] && CMD+=(--project "$PROJECT")
 [[ -n "$WHAT" ]] && CMD+=(--what "$WHAT")
 [[ -n "$WHY" ]] && CMD+=(--why "$WHY")
