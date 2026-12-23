@@ -13,7 +13,8 @@
 #   learning-rollback.sh --file <path> --reason <motivo> \
 #     [--p-before <L>] [--p-after <L>] [--ledger <path>] [--no-git]
 #
-# Exit codes: 0 ok, 2 usage, 3 file missing/unchanged
+# Exit codes: 0 ok, 2 usage, 3 file missing/unchanged,
+#             6 rollback aplicado pero sin registro escrito
 #
 # Ref: docs/specs/SCL-001-aprendizaje-continuo.spec.md (S2, AC-2.3)
 
@@ -116,13 +117,21 @@ PY
 fi
 
 # ── Record rollback (feedback for the loop) ──
-mkdir -p "$(dirname "$LEDGER")"
-{
-  printf '%s' '{"id":"'"$ID"'","event":"rollback","reason":"'"$REASON"'",'
-  printf '%s' '"p_consistent_before":"'"$P_BEFORE"'","p_consistent_after":"'"$P_AFTER"'",'
-  printf '%s' '"ts":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","actor":"agent"}'
-  echo ""
-} >> "$LEDGER"
+# La fila la codifica python3 con los valores como argumentos: nada se concatena en JSON.
+# Si no se puede escribir, el rollback ya está aplicado pero no se informa éxito.
+if ! { mkdir -p "$(dirname "$LEDGER")" && python3 -I - "$LEDGER" "$ID" "$REASON" "$P_BEFORE" "$P_AFTER" <<'PY'
+import json, sys, time
+led, lid, reason, pb, pa = sys.argv[1:6]
+d = {"id": lid, "event": "rollback", "reason": reason,
+     "p_consistent_before": pb, "p_consistent_after": pa,
+     "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "actor": "agent"}
+with open(led, "a", encoding="utf-8", errors="replace") as f:
+    f.write(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n")
+PY
+} 2>/dev/null; then
+  echo "ERROR [learning-rollback]: rollback aplicado a $FILE pero no se pudo escribir el registro $LEDGER" >&2
+  exit 6
+fi
 
 echo "ROLLBACK: $ID — $REASON"
 exit 0
