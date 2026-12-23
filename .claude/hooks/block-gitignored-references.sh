@@ -109,7 +109,10 @@ if grep -qE 'config\.local/' < <(echo "$CONTENT"); then
 fi
 
 # 4. User profile paths with real slugs (not template)
-if echo "$CONTENT" | grep -qE '\.claude/profiles/users/[a-z][a-z0-9-]+/' | grep -qvE 'template|{slug}|\{usuario\}'; then
+#    Se compara la ruta, no la línea: nombrar la plantilla al lado no exime a un perfil real.
+#    Los marcadores {slug} y {usuario} no casan con el patrón.
+if grep -qvxF '.claude/profiles/users/template/' \
+   < <(echo "$CONTENT" | grep -oE '\.claude/profiles/users/[a-z][a-z0-9-]+/'); then
   VIOLATIONS="${VIOLATIONS}\n  - Ruta de perfil de usuario real (N3)"
 fi
 
