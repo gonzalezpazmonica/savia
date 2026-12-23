@@ -81,6 +81,15 @@ Cada slice va en su PR. Los recuentos de órdenes y skills que citan `CLAUDE.md`
 
 La aprobación y el registro de esta spec tocan, además de este fichero: `docs/propuestas/planning.d/SE-535.json`, `docs/propuestas/LOG.d/SE-535-PROPOSED.md`, `docs/propuestas/LOG.d/SE-535-APPROVED.md` y la vista generada `docs/propuestas/ROADMAP-CURRENT.md` (salida de `scripts/roadmap.sh render`; no se edita a mano).
 
+## Estado medido (2026-12-23, sobre 763bcf11e)
+
+Los tres slices están fusionados. Dos criterios no se cumplen hoy a la letra; el pase a IMPLEMENTED espera una decisión sobre ellos.
+
+| AC | Estado | Medida |
+|---|---|---|
+| AC-5 | No se cumple a la letra | La excepción ya no está y la suite del comprobador pasa (46/46), pero `scripts/check-pinned-installs.sh` sale con rc=1 y 10 hallazgos, ninguno de `ua-*`. |
+| AC-8 | No se cumple hoy en S1 ni S2 | Reversión simulada con `git merge-tree`: S1 (`6693ab59e`) deja 23 ficheros en conflicto y S2 (`222a27bb6`) 15, entre ellos los README y `CLAUDE.md`; S3 (`c1088d824`) revierte limpio. Cada commit revertido sobre su propio árbol es limpio: los conflictos vienen de cambios posteriores. |
+
 ## Fuera de alcance
 
 - Servidores MCP y conectores (SE-443), salvo corregir su punto de invocación.

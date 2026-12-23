@@ -435,7 +435,7 @@ Era exprés (1 día). Trigger: tras Era 186 hook ratchet closure, audit profunda
 - **SE-086** Ubiquitous-language extractor — **IMPLEMENTED** priority media (M 5h, 2 slices) — DDD glossary + memory-graph bridge
 - **SE-087** Design-an-interface parallel skill — **IMPLEMENTED** priority media (M 4h) — N=3 alternativas vía sub-agentes paralelos
 
-**Era 192 — Knowledge Graph Adoption (proposed 2026-05-02)**:
+**Era 192 — Knowledge Graph Adoption (proposed 2026-05-02; retirada por SE-535)**:
 
 Analyze any codebase into an interactive knowledge graph via Understand-Anything
 plugin (OpenCode-compatible, MIT, TypeScript/pnpm). Extends SCM mapping beyond
@@ -443,7 +443,7 @@ Savia's own workspace to ANY project. 1 spec, ~90 min agente.
 
 | Spec | Titulo | Agent time | Prioridad | Depende de |
 |---|---|---|---|---|
-| **SPEC-SE-088-UA-ADOPT** | Integrar Understand-Anything como skill de analisis de codebase | ~90 min | ALTA | SPEC-OPC-CROSS-AUDIT |
+| **SPEC-SE-088-UA-ADOPT** | Integrar Understand-Anything como skill de analisis de codebase | ~90 min | RETIRADA por SE-535 (2026-11-23) | SPEC-OPC-CROSS-AUDIT |
 
 - 8 comandos wrapper (`/ua-analyze`, `/ua-domain`, `/ua-diff`, `/ua-chat`, `/ua-dashboard`, `/ua-onboard`, `/ua-install`)
 - Bridge SCM ↔ knowledge-graph (intents ↔ nodos)
@@ -581,6 +581,7 @@ Post-auditoria de alineacion OpenCode (inicio de sesion 2026-05-02). 4 gaps dete
 
 **Eje 0.3 — Zero Project Leakage (CRITICAL, subido 2026-05-02)**: SE-093-ZERO-LEAK sube a slot 11 tras detectar fuga de contexto en SaviaClaw Talk: OpenCode carga todo el workspace y el LLM mezcla proyectos ("Savia Web" vs pm-workspace). Aislar contextos por proyecto es urgente para evitar que SaviaClaw responda con datos del proyecto equivocado.
 
+> SE-088-UA-ADOPT está retirada por SE-535: este eje queda como histórico.
 **Eje 0.5 — Knowledge Graph (multiplicador de contexto)**: SE-088-UA-ADOPT (~90 min) se coloca pronto porque genera un knowledge graph del propio pm-workspace que enriquece todos los specs posteriores: SE-084 (auditor de skills) puede usar el grafo para validar consistencia, SE-082 (vocabulario) extrae terminos del grafo, y el memory-agent gana edges `DOMAIN_TERM` desde el primer dia.
 
 **Eje 1 — Compliance enterprise** (P1 hard-gates): SPEC-SE-036 (JWT mint) + SPEC-SE-037 (audit JSONB) son P1 (~140 min agente). Coste de no hacerlas: PAT en fichero (Rule #1 hoy en runtime, debe migrar a infraestructura) + ausencia de evidence ISO-42001/EU AI Act/GDPR bloqueante para Savia Enterprise sales.
@@ -603,7 +604,7 @@ Post-auditoria de alineacion OpenCode (inicio de sesion 2026-05-02). 4 gaps dete
 | 4 | SE-089-SC-DEEPSEEK | Slices 1-4 | ~120 min | 193 | CRITICAL: provider-agnostic LLM + fix SOS bug + DeepSeek migration |
 | 5 | SPEC-OPC-VENDOR-REFS | full | ~45 min | 191 | Eliminar referencias exclusivas Claude Code en docs/scripts |
 | 6 | SE-090-TOLARIA | full | ~45 min | 194 | Tolaria visual knowledge base para Context As Code de Savia |
-| 7 | SE-088-UA-ADOPT | full | ~90 min | 192 | Integrar Understand-Anything: knowledge graphs + dashboard + diff impact |
+| 7 | SE-088-UA-ADOPT | full | ~90 min | 192 | RETIRADA por SE-535; no ejecutar. Antes: integrar Understand-Anything |
 | 8 | SE-081 | full | ~25 min | 190 | Quick win, zero deps. Caveman + zoom-out + grill-me |
 | 9 | SE-084 | Slice 1 | ~30 min | 190 | Auditor establece baseline (SCM 100%+check ya funcional) |
 | 10 | SE-091-CAVEMAN-ALWAYS | full | ~30 min | 195 | Caveman always-on + auto tribunal hooks |
@@ -646,6 +647,7 @@ Post-auditoria de alineacion OpenCode (inicio de sesion 2026-05-02). 4 gaps dete
 - **SPEC-SCM-COVERAGE + SPEC-SCM-FRESHCHECK + SE-084**: SCM 100% coverage + check mode funcional → auditor de skills puede validar consistencia SCM como parte del gate G14
 - **SPEC-OPC-AGENTSYNC + SPEC-OPC-CROSS-AUDIT**: sync script arregla el gap actual, cross-audit previene recurrencia
 - **SPEC-OPC-CROSS-AUDIT + pr-plan**: G15 gate (WARN) activa cross-audit cuando se tocan recursos de `.claude/` que tienen mirror en `.opencode/`
+- SE-088-UA-ADOPT está retirada por SE-535: las sinergias de abajo que la citan quedan como histórico.
 - **SE-088-UA-ADOPT + memory-agent + SE-076**: knowledge-graph nodes alimentan `DOMAIN_TERM` edges en el grafo episodic existente, enriqueciendo el sistema de memoria con conceptos extraidos de cualquier codebase (no solo Savia)
 - **SE-088-UA-ADOPT + SCM**: bridge bidireccional — intents del SCM ↔ nodos del knowledge graph para busqueda semantica cruzada. `/ua-chat` usa tanto el grafo UA como el SCM INDEX
 - **SE-089-SC-DEEPSEEK + SE-088-UA-ADOPT**: memory_vector de SaviaClaw se integra con `/ua-recall` para busqueda semantica unificada desde OpenCode
