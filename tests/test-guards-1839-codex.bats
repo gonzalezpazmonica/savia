@@ -127,6 +127,9 @@ assert_sovereignty_result() {
 @test "data sovereignty bloquea credencial en medio de 70 KB multilínea" { assert_sovereignty_result 71680 middle many 2; }
 @test "data sovereignty bloquea credencial al final de 1 MB multilínea" { assert_sovereignty_result 1048576 end many 2; }
 @test "data sovereignty permite 1 MB sin credencial" { assert_sovereignty_result 1048576 none one 0; }
+# En medio de 1 MB la credencial queda fuera de los 20 000 caracteres del clasificador y aún hay ~500 KB
+# sin leer: una tubería a grep -q muere por SIGPIPE siempre, no solo casi siempre como con 70 KB.
+@test "data sovereignty bloquea credencial en medio de 1 MB multilínea" { assert_sovereignty_result 1048576 middle many 2; }
 
 @test "data sovereignty no consulta un daemon Shield del entorno" {
   # Daemon local que bloquea todo: el veredicto de la suite no puede depender de él.
