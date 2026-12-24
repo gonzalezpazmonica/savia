@@ -254,6 +254,35 @@ EOF
   [[ "$output" == *$'malo.yml\totro\t#2\tscripts/z.sh\tno'* ]]
 }
 
+@test "lista base: las líneas «#» son causas; una entrada comentada no congela nada" {
+  cat > "$W/malo.yml" <<'EOF'
+on: [pull_request]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Corre el gate
+        run: bash scripts/x.sh
+EOF
+  local b="$BATS_TEST_TMPDIR/b.tsv" fila=$'malo.yml\tgate\tCorre el gate\tscripts/x.sh\tdesconocido'
+  printf 'workflow\tjob\tpaso\tguion\tobligatorio\n# causa: piloto\n%s\n' "$fila" > "$b"
+  lint --baseline "$b"
+  [ "$status" -eq 0 ]
+  printf 'workflow\tjob\tpaso\tguion\tobligatorio\n# %s\n' "$fila" > "$b"
+  lint --baseline "$b"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"NUEVO"*"scripts/x.sh"* ]]
+}
+
+@test "repo real: los jobs congelados después del alta llevan causa en la lista base" {
+  run awk -F'\t' '/^# causa:/ {causa=1; next}
+    ($1=="bats-sombra.yml" || $1=="sonora-tests.yml" || $2=="browser-chromium" || $2=="dependency-audit") {
+      n++; if (!causa) print "sin causa: " $1 ":" $2 ":" $4 }
+    END { if (!n) print "ninguna entrada congelada" }' "$BASELINE"
+  [ -z "$output" ]
+}
+
 @test "repo real: contra la lista base sale 0" {
   run python3 "$LINT" --workflows "$SRC_ROOT/.github/workflows" --baseline "$BASELINE"
   [ "$status" -eq 0 ]

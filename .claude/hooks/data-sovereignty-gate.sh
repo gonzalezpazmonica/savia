@@ -17,8 +17,11 @@ savia_safe_path
 _dsg_log() {
   local log="${CLAUDE_PROJECT_DIR:-$(pwd)}/output/data-sovereignty-audit.jsonl"
   mkdir -p "${log%/*}" 2>/dev/null
-  printf '{"ts":"%s","layer":"hook","verdict":"BLOCKED","reason":"%s","file":"%s"}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")" "$1" "${2:-}" >> "$log" 2>/dev/null
+  # El destino es dato ajeno: jq lo escapa. Sin jq queda constancia del bloqueo, sin datos.
+  jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")" \
+    --arg reason "$1" --arg file "${2:-}" \
+    '{ts:$ts,layer:"hook",verdict:"BLOCKED",reason:$reason,file:$file}' >> "$log" 2>/dev/null \
+    || echo '{"layer":"hook","verdict":"BLOCKED","reason":"registro_sin_jq"}' >> "$log" 2>/dev/null
 }
 
 # El arnés mata el hook a los 15 s (settings.json) y un hook muerto NO bloquea: el hook se vigila solo,
