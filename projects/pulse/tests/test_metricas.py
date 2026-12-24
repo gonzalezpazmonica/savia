@@ -201,7 +201,10 @@ class SinDatosAjenos(Base):
         for salida in (status.render(d), json.dumps(d)):
             for ajeno in ("/home", "persona", "acme", "/srv"):
                 self.assertNotIn(ajeno, salida)
-        self.assertEqual(d["trabajos"][0]["fase"], "leyendo (ruta oculta) y file:(ruta oculta)")
+        self.assertEqual(d["trabajos"][0]["fase"], "leyendo (ruta oculta)")
+
+    def test_ruta_tras_dos_puntos(self):
+        self.assertEqual(self.fase_exportada("y file:/srv/y"), "y file:(ruta oculta)")
 
     def fase_exportada(self, fase):
         events.job_start(self.root, "w1")

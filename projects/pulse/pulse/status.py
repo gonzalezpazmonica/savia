@@ -11,8 +11,16 @@ from . import backup, catalogo, events, metricas, nocturna, store
 from .store import PulseError
 
 LOCAL = "%H:%M"
-# Ruta absoluta dentro de un texto del lanzador: una «/» que no sigue a un nombre (AC-27).
-_RUTA = re.compile(r"(?<![A-Za-z0-9._-])/[^ ]*")
+# Dónde puede empezar una ruta absoluta en un texto del lanzador (AC-27): «/» que no sigue a un nombre,
+# «/» pegada a una opción (-I/…) o carpeta de cuentas tras un nombre (x_/home/…).
+_RUTA = re.compile(r"(?<![A-Za-z0-9._-])(?:-[A-Za-z0-9._-]*)?/|/(?=(?:home|Users|root)(?![A-Za-z0-9._-]))")
+_ENLACE = re.compile(r"https?://\S*?(?=\.?(?:\s|$))")
+
+
+def _sin_ruta(texto):
+    """Desde la primera ruta posible se oculta todo: una ruta puede llevar espacios (falla cerrado)."""
+    m = _RUTA.search(texto)
+    return texto if m is None else texto[:m.start()] + "(ruta oculta)"
 
 
 MODO = "observar"
@@ -131,7 +139,7 @@ def collect(root, ahora=None, env=None):
                 senal = "da_senales" if (ahora - last).total_seconds() < ttl else "sin_senales"
             jobs.append({"job_id": jid, "edad_s": int((ahora - started).total_seconds()),
                          "ultima_senal_s": int((ahora - last).total_seconds()),
-                         "fase": _RUTA.sub("(ruta oculta)", j["last_beat"]["fase"]) if j["last_beat"] else None,
+                         "fase": _sin_ruta(j["last_beat"]["fase"]) if j["last_beat"] else None,
                          "senal": senal})
     elif est_l == store.FALLIDA:
         out["problemas"].append("no puedo leer el registro de eventos")
@@ -151,7 +159,8 @@ def collect(root, ahora=None, env=None):
         out["pendientes_error"] = str(exc)
         out["problemas"].append("no puedo leer la lista de pendientes (%s)" % exc)
     out["avisos"] = sum(1 for p in todas if backup.es_aviso(p))
-    out["pendientes"] = [{"que": p["que"], "critica": p["critica"]} for p in todas if not backup.es_aviso(p)]
+    out["pendientes"] = [{"que": _ENLACE.sub("(enlace en pulse inbox)", p["que"]), "critica": p["critica"]}
+                         for p in todas if not backup.es_aviso(p)]
     out["modo"] = MODO
     vigente, motivo = backup.presencia(root)
     out["soul"] = {"presente": vigente, "motivo": motivo}
