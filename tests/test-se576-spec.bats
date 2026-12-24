@@ -128,6 +128,35 @@ row() { grep -E -m1 -- "$1" "$SPEC"; }
   row '^\| `memory-auto-capture\.sh' | grep -qi 'límite de frecuencia'
 }
 
+@test "CC-1: Claude Code es el caso principal y va antes del inventario" {
+  local cc inv
+  cc=$(grep -n -m1 '^## En Claude Code' "$SPEC" | cut -d: -f1)
+  inv=$(grep -n -m1 '^## 1\. Inventario' "$SPEC" | cut -d: -f1)
+  [ -n "$cc" ]
+  [ "$cc" -lt "$inv" ]
+  section '## En Claude Code' '## 1\.' | grep -qF '«¿Cómo lo planteas para cuando operemos por aquí, por Claude Code'
+  section '## En Claude Code' '## 1\.' | grep -q 'no capturas'
+}
+
+@test "CC-2: sin nadie delante no se pregunta ni se guarda" {
+  section '### Sesiones sin nadie delante' '### Una sola' | grep -q 'claude -p'
+  row '^\| AC-22 ' | grep -q 'Negativo'
+  row '^\| AC-21 ' | grep -qi 'turno que arranca solo'
+}
+
+@test "CC-3: lo no probado se declara y S1 nace apagado" {
+  section '### Comprobado y por comprobar' '### Prueba' | grep -q 'Sin probar'
+  section '## Slice S1' '## Criterios' | grep -qi 'apagado de fábrica'
+  section '## Slice S1' '## Criterios' | grep -qi 'vuelta atrás'
+  section '## Slice S1' '## Criterios' | grep -q 'No empieza hasta'
+}
+
+@test "CC-4: S1 no deja hooks registrados mientras la spec siga PROPOSED" {
+  grep -q '^status: PROPOSED' "$SPEC"
+  run grep -q 'cortex-memory' "$REPO_ROOT/.claude/settings.json"
+  [ "$status" -ne 0 ]
+}
+
 @test "R2-7: el prototipo no pone frases por la persona ni va a la red" {
   local proto="$REPO_ROOT/docs/specs/assets/SE-576-prototipo.html"
   grep -q "default-src 'none'" "$proto"

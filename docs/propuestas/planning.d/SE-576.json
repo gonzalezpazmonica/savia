@@ -5,5 +5,5 @@
   "phase": "A",
   "title": "Cortex como memoria de Savia",
   "evidence": "docs/specs/SE-576-cortex-memoria-de-savia.spec.md",
-  "note": "Cortex como memoria de Savia: inventario comprobado, reparto y precedencia, camino de un recuerdo con aprobación desde el móvil sin aceptación por MCP, niveles de datos y slices. Solo spec; decisiones D1 a D5 pendientes."
+  "note": "Cortex como memoria de Savia: inventario comprobado, reparto y precedencia, camino de un recuerdo con aprobación desde el móvil sin aceptación por MCP, niveles de datos y slices, con Claude Code como caso principal. Spec, sonda y prototipo, sin código de producto; D2 tomada, resto pendiente, prototipo sin confirmar."
 }
