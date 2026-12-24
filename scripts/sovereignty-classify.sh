@@ -44,8 +44,8 @@ PROMPT_VERSION="${PROMPT_VERSION}+l1-$(sha256sum "${BASH_SOURCE[0]}" 2>/dev/null
 SEED=42
 OLLAMA_URL="${OLLAMA_URL:-http://127.0.0.1:11434}"
 OLLAMA_TIMEOUT="${OLLAMA_TIMEOUT:-15}"
-# Llega a (( )), que ejecuta órdenes escritas dentro del valor: solo un entero positivo.
-[[ "$OLLAMA_TIMEOUT" =~ ^[1-9][0-9]{0,5}$ ]] || OLLAMA_TIMEOUT=15
+# Llega a (( )), que ejecuta órdenes escritas dentro del valor: solo un entero de 1 a 600 (segundos).
+[[ "$OLLAMA_TIMEOUT" =~ ^[1-9][0-9]{0,2}$ ]] && (( OLLAMA_TIMEOUT <= 600 )) || OLLAMA_TIMEOUT=15
 
 # Leer texto de stdin (o argumento)
 TEXT=""
