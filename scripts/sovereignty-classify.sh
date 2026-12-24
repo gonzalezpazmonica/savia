@@ -18,7 +18,7 @@
 #    llm_verdict, llm_confidence, cache_hit, model, seed, prompt_version}
 #
 # Exit codes: 0 ok (label ambiguous = dudoso), 1 sin texto, 2 usage, 3 sin veredicto (no se pudo leer
-# entero o codificar; sin salida), 4 no terminó a tiempo: SOVEREIGNTY_DEADLINE o el máximo de una
+# entero o codificar, o OLLAMA_TIMEOUT fuera de 1-600; sin salida), 4 no terminó a tiempo: SOVEREIGNTY_DEADLINE o el máximo de una
 # llamada al modelo (sin salida).
 set -uo pipefail
 
@@ -210,6 +210,11 @@ if [[ ${#TEXT} -lt 50 ]]; then
   emit_json public 0.65 public 0.65 "$CACHE_HIT"
   exit $?
 fi
+
+# El plazo de cada llamada al modelo entra en aritmética de bash: entero de 1 a 600 segundos o no hay
+# veredicto (los controles bloquean). Lo decidido arriba sin modelo no depende de él.
+[[ "$OLLAMA_TIMEOUT" =~ ^[1-9][0-9]{0,2}$ ]] && (( OLLAMA_TIMEOUT <= 600 )) ||
+  { echo "ERROR: OLLAMA_TIMEOUT no válido (entero de 1 a 600 segundos); sin veredicto" >&2; exit 3; }
 
 # Verificar Ollama
 if ! curl -s --max-time 5 "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then
