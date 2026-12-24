@@ -13,8 +13,8 @@
 #   - Bash con comandos de mutación (git push/commit/merge, rm, mv, cp,
 #     install, apply_patch) — ver WHITELIST_READ_SAFE para excepciones
 #
-# Fail-soft: exit 0 si el modo no es read-only; exit 2 si se bloquea una tool
-# de mutación (bloqueo real). Jamás bloquea la sesión entera.
+# exit 0 si el modo no es read-only o la entrada está vacía; exit 2 si se bloquea una
+# tool de mutación o si, en read-only, la entrada no se puede leer.
 #
 # Ref: SE-354 — Read-Only Permission Mode
 set -uo pipefail
@@ -38,8 +38,15 @@ WHITELIST_READ_SAFE='git[[:space:]]+(status|log|diff|show|fetch|rev-parse|branch
 savia_read_input 2 "SE-354"
 [[ -z "$INPUT" ]] && exit 0
 
-if ! echo "$INPUT" | python3 -c "import sys,json; json.load(sys.stdin)" 2>/dev/null; then
-  exit 0
+# Sin un objeto con un tool_input objeto (o sin él) no hay nada fiable que mirar: fallo cerrado.
+if ! echo "$INPUT" | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+if not (isinstance(d, dict) and isinstance(d.get('tool_input', {}), dict)):
+    sys.exit(1)
+" 2>/dev/null; then
+  echo "BLOQUEADO [SE-354]: no se pudo leer la entrada del hook; no se puede evaluar en read-only." >&2
+  exit 2
 fi
 
 TOOL_NAME=$(echo "$INPUT" | python3 -c "
