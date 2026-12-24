@@ -176,6 +176,11 @@ passes() {
   passes $'grep -c x <<< y # $(gh pr merge 1)'
 }
 
+@test "orden no tokenizable: la continuación al final de un comentario no esconde la línea siguiente" {
+  both_block $'# nota\\\ngh pr merge 1\ncat <<EOF\nit\'s\nEOF'
+  both_block $'# nota\\\ngh pr merge 1\necho "'
+}
+
 @test "negativo: el texto de un comentario no bloquea" {
   passes 'gh pr view 1 # luego: gh pr merge 1'
   passes $'# no ejecutar gh pr merge\ngh pr view 1'
