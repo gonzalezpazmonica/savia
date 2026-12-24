@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # SE-576 (PROPOSED): la spec debe decir lo que el código hace y declarar sus límites.
 # Hallazgos de la revisión independiente r1. Se retira o actualiza al pasar a APPROVED.
+# Ref: docs/specs/SE-576-cortex-memoria-de-savia.spec.md
 
 setup() {
   set -uo pipefail
@@ -9,6 +10,10 @@ setup() {
   export HOME="$BATS_TEST_TMPDIR/home" PROJECT_ROOT="$BATS_TEST_TMPDIR/proj"
   export SAVIA_TEST_MODE=true
   mkdir -p "$HOME" "$PROJECT_ROOT"
+}
+
+teardown() {
+  rm -rf "${BATS_TEST_TMPDIR:?}/home" "${BATS_TEST_TMPDIR:?}/proj"
 }
 
 # Imprime el tramo de la spec entre dos encabezados.
