@@ -48,6 +48,17 @@ absent() {
   [[ -d "$d" && -x "$d" ]]
 }
 
+# SE-459 S3: sin núcleo no se sabe qué hace la llamada, y la tarjeta lo dice. `\n` va literal: es el salto del JSON.
+CARD='\nEfecto: no se sabe; puede leer o escribir una cúpula\nDónde: la orden de esta llamada; no se puede precisar la ruta\nReversible: no se sabe; trátalo como no reversible'
+
+ask() {
+  local reason="$1"
+  reason="${reason//\\/\\\\}"; reason="${reason//\"/\\\"}"
+  reason="$reason$CARD"
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: %s"}}\n' "$reason"
+  exit 0
+}
+
 # Camino rápido: sin registro no hay cúpulas que proteger, salvo la concesión diaria: una llamada que menciona
 # `dome-grant` (el guion o su directorio) pasa por el núcleo, que pregunta si la crea o la escribe (r8).
 # La llamada se guarda en un fichero temporal para poder dársela luego al núcleo byte a byte.
@@ -60,8 +71,7 @@ if [[ -z "${SAVIA_SPACE_DOMES_FILE:-}" ]] && absent "$BASE" && absent "${BASE%.j
   # Si la copia falla, la entrada ya está consumida y no se puede dar intacta al núcleo: pregunta (falla
   # cerrado; contra-evaluación de Codex de #1784, r3c).
   if ! cat > "$PAYLOAD_TMP"; then
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: no se pudo leer la llamada entera; no se sabe si toca una cúpula o la concesión"}}\n'
-    exit 0
+    ask "no se pudo leer la llamada entera; no se sabe si toca una cúpula o la concesión"
   fi
   # Solo «no aparece» (grep 1) deja pasar; un error de grep (2 o más, o grep ausente) pregunta (falla cerrado;
   # contra-evaluación de Codex de #1784, r3d).
@@ -73,14 +83,12 @@ if [[ -z "${SAVIA_SPACE_DOMES_FILE:-}" ]] && absent "$BASE" && absent "${BASE%.j
     grep -qaF -- "$SAVIA_DOME_GRANTS_DIR" "$PAYLOAD_TMP"; rc=$?
   fi
   if [[ $rc -gt 1 ]]; then
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: no se pudo comprobar si la llamada toca la concesión"}}\n'
-    exit 0
+    ask "no se pudo comprobar si la llamada toca la concesión"
   fi
   [[ $rc -eq 1 ]] && exit 0
   # Si no se puede reabrir el temporal, el núcleo leería una entrada vacía: pregunta (falla cerrado; r3e).
   if ! exec < "$PAYLOAD_TMP"; then
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: no se pudo releer la llamada"}}\n'
-    exit 0
+    ask "no se pudo releer la llamada"
   fi
 fi
 
@@ -88,12 +96,6 @@ fi
 # El núcleo lee el payload directamente de stdin (sys.stdin.buffer.read): pasarlo por una variable de bash quitaría los NUL y los
 # saltos de línea finales, y una llamada ilegible podría volverse legible.
 
-ask() {
-  local reason="$1"
-  reason="${reason//\\/\\\\}"; reason="${reason//\"/\\\"}"
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"Guard de cúpulas: %s"}}\n' "$reason"
-  exit 0
-}
 
 # Falla cerrado: con un registro presente, sin núcleo no se sabe qué toca la orden.
 command -v python3 >/dev/null 2>&1 || ask "python3 no disponible; no se puede comprobar si la orden toca una cúpula"

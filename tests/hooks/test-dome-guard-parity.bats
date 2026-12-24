@@ -82,7 +82,7 @@ for case in entries:
         if bash_v != ts_v:
             problems.append(f"{case['name']}: bash={bash_v} ts={ts_v}")
         else:
-            problems += [f"{case['name']}: {e}" for e in t.check(table, case, bash_v)]
+            problems += [f"{case['name']}: {e}" for e in t.check(table, case, {**bash_v, "reason": bash_v["reason"].split("\n")[0]})]
     finally:
         t.cleanup(ws)
 print(f"entradas={len(entries)} diferencias={len(problems)}")
