@@ -133,6 +133,26 @@ passes() {
   both_block 'echo $(date)#; gh pr merge 1'
 }
 
+@test "bloquea comentario y continuación de línea juntos en la misma orden" {
+  both_block $'echo a # nota \\\ngh pr mer\\\nge 1'
+  both_block $'# nota \\\ngh pr \\\nmerge 1'
+  both_block $'echo a\\\\\ngh pr mer\\\nge 1'
+  both_block $'# x \\\ngh api -X PUT repos/o/r/pulls/1/mer\\\nge'
+  both_block $'# x \\\ngh pr review 1 --app\\\nrove'
+}
+
+@test "bloquea la continuación entre \$ y lo que abre, con o sin comentario delante" {
+  both_block $'gh pr $\\\n\'merge\' 1'
+  both_block $'# x \\\ngh pr $\\\n\'merge\' 1'
+  both_block $'# x \\\necho $\\\n(gh pr mer\\\nge 1)'
+}
+
+@test "bloquea la continuación con CRLF sin perder el salto que separa órdenes" {
+  both_block $'gh pr mer\\\r\nge 1'
+  both_block $'echo a\\\r\ngh pr merge 1'
+  both_block $'# x \\\r\ngh pr mer\\\r\nge 1'
+}
+
 @test "negativo: el texto de un comentario no bloquea" {
   passes 'gh pr view 1 # luego: gh pr merge 1'
   passes $'# no ejecutar gh pr merge\ngh pr view 1'
