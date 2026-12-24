@@ -166,6 +166,14 @@ sin_clasificar() {
   [ -z "$output" ]
 }
 
+@test "repo real: ninguna suite global repite el barrido entero de ci-extended-checks (ya corre en cada CI)" {
+  run awk '$1=="global" {print $2}' "$MANIFEST"
+  [ -n "$output" ]
+  while read -r s; do
+    ! grep -HnE 'bash "\$[A-Za-z_]+/scripts/ci-extended-checks\.sh"' "$REPO_SRC/$s" || false
+  done <<< "$output"
+}
+
 @test "un lint nuevo sin apuntar hace fallar la clasificación (script, suite y lista base)" {
   fixture_repo
   : > scripts/ci-global-suites.txt
