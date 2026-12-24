@@ -179,3 +179,11 @@ with e.egress("codex") as d:
   [[ "$output" == *"403"* ]] || { echo "$output"; return 1; }
   [ ! -s "$T/pedidos" ]
 }
+
+@test "confidencialidad: el proxy no añade líneas que el escáner de la PR tome por correo" {
+  # La misma tubería del Check 3, sacada del escáner; sin extraerla, el centinela hace fallar.
+  EMAILS=sin-extraer
+  ADDED_LINES="$(sed 's/^/+/' scripts/lib/reviewer_egress.py)"
+  eval "$(sed -n '/^EMAILS=\$(/,/|| true)$/p' scripts/confidentiality-scan.sh)"
+  [ -z "$EMAILS" ] || { echo "$EMAILS"; return 1; }
+}

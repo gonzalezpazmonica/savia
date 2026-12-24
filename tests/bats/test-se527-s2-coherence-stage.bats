@@ -116,6 +116,14 @@ PY
   [[ "$output" == *"MISSING ROW: coherence-stage-judge"* ]]
 }
 
+@test "arnés: los casos de routing no dependen del directorio de lanzamiento" {
+  cd "$TMP"
+  run env -u PROJECT_ROOT bats -f '^routing' "$BATS_TEST_FILENAME"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^ok ' <<<"$output")" -eq 2 ]
+}
+
 @test "AC-S1: CLAUDE.md declara el nº real de agentes (83)" {
   real=$(find "$REPO_ROOT/.opencode/agents" -maxdepth 1 -type f -name '*.md' ! -name README.md | wc -l)
   [ "$real" -eq 83 ]
