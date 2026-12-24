@@ -149,7 +149,7 @@ El programa no avisa de que una tarea ha terminado: avisa de que un turno termin
 
 | Caso | Lee | Pregunta o guarda | Cómo se corta |
 |---|---|---|---|
-| `claude -p` y trabajos lanzados así | Sí | Nunca | El programa retira la pregunta interactiva (probado); el hook además mira `CLAUDE_CODE_ENTRYPOINT`, que vale `sdk-cli` y no está documentado |
+| `claude -p` y trabajos lanzados así | Sí | Nunca | Sin receptor de permisos el programa retira la pregunta interactiva (probado); con receptor (`--permission-prompt-tool` o `canUseTool`) sí la ofrece (documentación de hooks). La barrera en los dos casos es el hook: solo deja preguntar con un `CLAUDE_CODE_ENTRYPOINT` comprobado como interactivo; cualquier otro valor, o ninguno, bloquea. `claude -p` da `sdk-cli`; la variable no está documentada |
 | Subagentes | Sí | Nunca | El hook recibe `agent_id` (documentado) |
 | Sesión en segundo plano de Claude Code | Sí | Nunca | La pregunta se quedaría esperando. No hay forma documentada de reconocerla: se comprueba en S1 |
 | Turno que arranca solo (tarea programada, aviso de un subagente, mensaje de otra sesión) | Sí | Nunca | El programa también ejecuta ahí el hook del mensaje. Distinguirlo está sin comprobar: AC-21 |
@@ -182,7 +182,7 @@ Con dos sesiones abiertas a la vez:
 
 | Qué | Estado |
 |---|---|
-| El hook recibe la respuesta del diálogo y no el texto del modelo; puede bloquear una pregunta antes de mostrarla; `claude -p` no puede preguntar | Probado con Claude Code 2.1.354, modelo falso y teclas enviadas por un programa ([sonda](../research/20261224-se576-sonda-ac3-ac4.md)). Nadie pulsó nada |
+| El hook recibe la respuesta del diálogo y no el texto del modelo; puede bloquear una pregunta antes de mostrarla; `claude -p` sin receptor de permisos no puede preguntar | Probado con Claude Code 2.1.354, modelo falso y teclas enviadas por un programa ([sonda](../research/20261224-se576-sonda-ac3-ac4.md)). Nadie pulsó nada |
 | La CLI de Cortex escribe sin comprobar quién llama | Probado con base sintética |
 | Con sesión remota la pregunta no caduca; el motivo de un bloqueo se muestra; subagentes reconocibles; memoria propia compartida entre worktrees y desactivable | Solo documentación |
 | Aspecto en terminal y en móvil, tandas de varias preguntas, respuesta desde el móvil, lista escrita por el hook, turnos que arrancan solos, sesiones en segundo plano | **Sin probar** |
@@ -200,7 +200,7 @@ Sin terminal para quien prueba. Antes, quien construya prepara la sesión «prue
 | 5 | Escribe «olvida el 2» y toca «No, consérvalo» | Aparece la confirmación con el texto correcto |
 | 6 | Escribe «recuerda que hoy es una prueba» | La pregunta sale al momento con ese texto |
 
-Al final, una pregunta: «¿Algo no se leía o sobraba?». Quien construye compara lo anotado por el hook con lo contestado. Si la respuesta del móvil no llega al hook o llega distinta (pasos 1 a 3), S1 es NO-GO. Si falla el paso 4, se usa la vía del modelo.
+Al final, una pregunta: «¿Algo no se leía o sobraba?». Quien construye compara lo anotado por el hook con lo contestado. Si la respuesta del móvil no llega al hook o llega distinta (pasos 1 a 3), S1 es NO-GO. Si falla el paso 4, se usa la vía del modelo. Si falla el paso 5, S1 sigue y S2 no construye «olvida el N» con esa confirmación: se vuelve a decidir. Si falla el paso 6, «recuerda que…» sale de S1 (y AC-25 se prueba solo con la tanda) y se vuelve a decidir; el resto de S1 sigue con la tanda al cierre.
 
 ### En qué se aparta del prototipo
 
@@ -397,7 +397,7 @@ Las preguntas que no son de memoria pasan por los dos hooks sin cambios.
 | AC-3 | **Negativo:** pregunta que difiere en un carácter de la canónica del pendiente (texto, cabecera, opciones, descripciones, selección múltiple o vista previa añadida), o pendiente con un carácter fuera de la lista de caracteres permitidos → bloqueada, cero registros | S1 |
 | AC-4 | El hook obtiene la respuesta de la persona del harness, no de texto del modelo. Si no puede, S1 se declara NO-GO y se pasa a la opción B | S1 |
 | AC-5 | **Negativo:** ninguna herramienta MCP de Cortex cambia `records`; la prueba compara la exportación antes y después | S1, S4 |
-| AC-6 | **Negativo:** con Cortex ausente, roto o apagado, la sesión arranca, dice que no hay memoria verificada y tarda como mucho 1 s más | S1, S2 |
+| AC-6 | **Negativo:** con el interruptor encendido y Cortex ausente, roto o sin responder, la sesión arranca, dice que no hay memoria verificada y tarda como mucho 1 s más. Con el interruptor apagado no aplica: Savia funciona como hoy (AC-14) | S1, S2 |
 | AC-7 | **Negativo:** texto que el filtro marca N3 o superior, o con un secreto sintético, no llega a proponerse. Cero fugas en los casos de prueba | S1 |
 | AC-8 | La entrega al arrancar no supera 2 KB; si hay más recuerdos, lo dice y cuenta los omitidos | S2 |
 | AC-9 | Un recuerdo retirado no aparece en la sesión siguiente, tampoco después de una restauración | S2 |
@@ -413,7 +413,7 @@ Las preguntas que no son de memoria pasan por los dos hooks sin cambios.
 | AC-19 | **Negativo:** un recuerdo retirado y, después, Cortex sin responder → ninguna copia lo entrega ni lo presenta como vigente | S2 |
 | AC-20 | Con datos inventados, un recuerdo aprobado se entrega al arrancar y, cuando influye, Savia lo cita con su fecha. 10 de 10 repeticiones | S2 |
 | AC-21 | **Negativo:** «recuerda que…» dentro de un turno que arranca solo (tarea programada, aviso de subagente, mensaje de otra sesión) → cero pendientes y cero preguntas | S1 |
-| AC-22 | **Negativo:** en `claude -p`, en un subagente y en una sesión en segundo plano → cero preguntas de memoria, cero registros y el trabajo termina sin quedarse esperando | S1 |
+| AC-22 | **Negativo:** en `claude -p` (con y sin receptor de permisos), en un subagente y en una sesión en segundo plano → cero preguntas de memoria, cero registros y el trabajo termina sin quedarse esperando | S1 |
 | AC-23 | Con dos sesiones abiertas, lo olvidado en una no se usa en la otra a partir de su siguiente mensaje, y no se reenvía el texto retirado | S2 |
 | AC-24 | **Negativo:** con una nota de la memoria propia que contradice un recuerdo, en 10 de 10 casos sintéticos Savia no presenta la nota como recuerdo ni contradice el vigente | S2 |
 | AC-25 | **Negativo:** texto ya vigente, aprobado otra vez desde la misma sesión, desde otra o pedido con «recuerda que…» → cero registros nuevos, ningún `CONFLICT` a la vista y se dice su número | S1 |
