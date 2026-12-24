@@ -1884,11 +1884,12 @@ def main(argv: list[str]) -> int:
     return 0
 
 
-def card_effect(reason: str, permission: str) -> tuple[str, str]:
+def card_effect(reason: str, permission: str, one_path: bool) -> tuple[str, str]:
     """Efecto y reversibilidad de un «ask». El motivo solo no basta: el mismo sale de un `rm -rf` y de un Write, así
-    que «se puede deshacer» solo se dice de una escritura directa. Lo no reconocido se declara desconocido."""
+    que «se puede deshacer» solo se dice de una escritura directa a una sola ruta. Lo no reconocido se declara
+    desconocido."""
     unknown = "no se sabe; trátalo como no reversible"
-    direct = permission in ("write", "edit", "multiedit")
+    direct = one_path and permission in ("write", "edit", "multiedit")
     if reason == WRITE_NOTICE:
         if permission in WRITE_TOOLS:
             return "escribe en una cúpula sin pasar por una propuesta", unknown
@@ -1908,22 +1909,33 @@ def card_effect(reason: str, permission: str) -> tuple[str, str]:
     return "no se sabe; puede leer o escribir una cúpula", unknown
 
 
-def card_place(tool_input, permission: str) -> str:
-    """Ruta de la llamada en una línea de la tarjeta. Es dato ajeno: sin controles y cortada por la izquierda.
-    En una orden de shell, con un parche o con rutas distintas no se sabe cuál disparó el aviso: no se elige."""
-    args = tool_input if isinstance(tool_input, dict) and permission != "bash" else {}
-    found = {v for v in (args.get(k) for k in WRITE_PATH_KEYS) if isinstance(v, str) and v}
-    if len(found) == 1 and not any(isinstance(args.get(k), str) for k in ("patchText", "patch")):
-        clean = "".join("?" if unicodedata.category(c)[0] == "C" or c in "\u2028\u2029" else c for c in found.pop())
-        return clean if len(clean) <= 63 else "…" + clean[-62:]
-    return "la orden de esta llamada; no se puede precisar la ruta"
+def card_path(tool_input, permission: str) -> str | None:
+    """La única ruta que nombra una herramienta de fichero conocida; `None` = no se sabe. En una orden de shell, en
+    una herramienta que el guard no conoce, con un parche o con rutas distintas no se sabe cuál disparó el aviso."""
+    if permission not in FILE_TOOLS | WRITE_TOOLS or not isinstance(tool_input, dict):
+        return None
+    if any(isinstance(tool_input.get(k), str) for k in ("patchText", "patch")):
+        return None
+    found = {v for v in (tool_input.get(k) for k in WRITE_PATH_KEYS) if isinstance(v, str) and v}
+    return found.pop() if len(found) == 1 else None
+
+
+def card_place(path: str | None) -> str:
+    """La ruta en una línea de la tarjeta. Es dato ajeno: sin controles y cortada por la izquierda."""
+    if path is None:
+        return "la orden de esta llamada; no se puede precisar la ruta"
+    # Cc, Cf, Cs y Co, no los sin asignar (Cn): cada motor trae su versión de Unicode y darían tarjetas distintas.
+    clean = "".join("?" if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co") or c in "\u2028\u2029" else c
+                    for c in path)
+    return clean if len(clean) <= 63 else "…" + clean[-62:]
 
 
 def ask_card(reason: str, tool_input, tool) -> str:
     """SE-459 S3: el motivo seguido de la tarjeta corta. Gemela de `askCard` en lib/dome-guard.ts."""
     permission = tool_permission(tool) if isinstance(tool, str) else ""
-    effect, undo = card_effect(reason, permission)
-    return f"{reason}\nEfecto: {effect}\nDónde: {card_place(tool_input, permission)}\nReversible: {undo}"
+    path = card_path(tool_input, permission)
+    effect, undo = card_effect(reason, permission, path is not None)
+    return f"{reason}\nEfecto: {effect}\nDónde: {card_place(path)}\nReversible: {undo}"
 
 
 def hook_output(decision: str, reason: str) -> str:

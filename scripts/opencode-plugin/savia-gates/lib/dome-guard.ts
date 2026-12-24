@@ -2153,9 +2153,9 @@ export function decideDome(req: DomeRequest): DomeVerdict {
   return strictest([verdict, failure])
 }
 
-function cardEffect(reason: string, permission: string): [string, string] {
+function cardEffect(reason: string, permission: string, onePath: boolean): [string, string] {
   const unknown = "no se sabe; trátalo como no reversible"
-  const direct = permission === "write" || permission === "edit" || permission === "multiedit"
+  const direct = onePath && (permission === "write" || permission === "edit" || permission === "multiedit")
   if (reason === WRITE_NOTICE) {
     return [WRITE_TOOLS.has(permission) ? "escribe en una cúpula sin pasar por una propuesta"
       : "puede escribir, borrar o sacar contenido de una cúpula", unknown]
@@ -2175,18 +2175,25 @@ function cardEffect(reason: string, permission: string): [string, string] {
 }
 
 /**
- * Ruta de la llamada en una línea de la tarjeta. Es dato ajeno: sin controles y cortada por la izquierda.
- * En una orden de shell, con un parche o con rutas distintas no se sabe cuál disparó el aviso: no se elige.
+ * La única ruta que nombra una herramienta de fichero conocida; `null` = no se sabe. En una orden de shell, en
+ * una herramienta que el guard no conoce, con un parche o con rutas distintas no se sabe cuál disparó el aviso.
  */
-function cardPlace(input: unknown, permission: string): string {
-  const args = permission !== "bash" && input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {}
+function cardPath(input: unknown, permission: string): string | null {
+  if (!(FILE_TOOLS.has(permission) || WRITE_TOOLS.has(permission))) return null
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null
+  const args = input as Record<string, unknown>
+  if (isStr(args.patchText) || isStr(args.patch)) return null
   const found = [...new Set(WRITE_PATH_KEYS.map((k) => args[k]).filter(isStr).filter((v) => v !== ""))]
-  if (found.length === 1 && !isStr(args.patchText) && !isStr(args.patch)) {
-    // Por puntos de código, como el núcleo Python: la misma ruta se corta igual en los dos.
-    const clean = Array.from(found[0].replace(/[\p{C}\u2028\u2029]/gu, "?"))
-    return clean.length <= 63 ? clean.join("") : "…" + clean.slice(-62).join("")
-  }
-  return "la orden de esta llamada; no se puede precisar la ruta"
+  return found.length === 1 ? found[0] : null
+}
+
+/** La ruta en una línea de la tarjeta. Es dato ajeno: sin controles y cortada por la izquierda. */
+function cardPlace(path: string | null): string {
+  if (path === null) return "la orden de esta llamada; no se puede precisar la ruta"
+  // Cc, Cf, Cs y Co, no los sin asignar (Cn): cada motor trae su versión de Unicode y darían tarjetas distintas.
+  // Por puntos de código, como el núcleo Python: la misma ruta se corta igual en los dos.
+  const clean = Array.from(path.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Co}\u2028\u2029]/gu, "?"))
+  return clean.length <= 63 ? clean.join("") : "…" + clean.slice(-62).join("")
 }
 
 /**
@@ -2196,8 +2203,9 @@ function cardPlace(input: unknown, permission: string): string {
 export function askCard(verdict: DomeVerdict, input: unknown, tool: unknown): string {
   if (verdict.decision !== "ask" || verdict.reason.startsWith("Retransmisión: ")) return verdict.reason
   const permission = isStr(tool) ? toolPermission(tool) : ""
-  const [effect, undo] = cardEffect(verdict.reason, permission)
-  return `${verdict.reason}\nEfecto: ${effect}\nDónde: ${cardPlace(input, permission)}\nReversible: ${undo}`
+  const path = cardPath(input, permission)
+  const [effect, undo] = cardEffect(verdict.reason, permission, path !== null)
+  return `${verdict.reason}\nEfecto: ${effect}\nDónde: ${cardPlace(path)}\nReversible: ${undo}`
 }
 
 /**
