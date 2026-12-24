@@ -226,23 +226,56 @@ bash_payload() { payload Bash "$(jq -cn --arg c "$1" '{command:$c}')"; }
   grep -qE 'sha256 del parche: `[0-9a-f]{64}`' "$doc"
 }
 
-# Mientras la evidencia no está en main (la rama que la escribe), lo que afirma tiene que ser cierto aquí.
-# Fusionada, es un registro fechado y el código puede seguir cambiando.
-@test "P1-1: while unmerged, the evidence names the objects and patch of the code in this branch" {
-  cd "$REPO_ROOT"
-  doc="docs/evidence/SE-459-S3-tarjeta-dome-guard.md"
-  fork="$(git merge-base HEAD origin/main)" || skip "sin origin/main"
-  git cat-file -e "$fork:$doc" 2>/dev/null && skip "la evidencia ya está en main"
-  files=()
-  while read -r name after; do
-    f="$(git ls-files "*/$name" | grep -E '^(\.claude/hooks|scripts/opencode-plugin)/' | head -1)"
-    files+=("$f")
-    have="$(git hash-object "$f")"
-    echo "$f: evidencia $after, rama ${have:0:9}"
-    [[ "$have" == "$after"* ]]
-  done < <(sed -nE 's/^\| `([^`]+)` \| `[0-9a-f]+\.\.([0-9a-f]+)` \|$/\1 \2/p' "$doc" | sed -E 's#^.*/##')
-  [[ "${#files[@]}" -eq 5 ]]
+# Lo que la evidencia afirma se comprueba siempre. Sin fusionar, contra el código de esta rama. Ya en main
+# es un registro fechado y el código puede seguir cambiando: se comprueba contra el commit que la metió.
+# evidence_matches DOC [COMMIT]: sin COMMIT compara con la copia de trabajo.
+evidence_matches() {
+  local doc="$1" at="${2:-}" name before after f have old base want got n=0
+  local files=()
   base="$(sed -nE 's/^Base: `([0-9a-f]{40})`.*/\1/p' "$doc")"
   want="$(grep -oE 'sha256 del parche: `[0-9a-f]{64}`' "$doc" | grep -oE '[0-9a-f]{64}')"
-  [[ "$(git diff --no-color --no-ext-diff --full-index "$base" -- "${files[@]}" | sha256sum | cut -d' ' -f1)" == "$want" ]]
+  [[ -n "$base" && -n "$want" ]] || { echo "sin base o sin sha256"; return 1; }
+  while read -r name before after; do
+    f="$(git ls-files "*/$name" | grep -E '^(\.claude/hooks|scripts/opencode-plugin)/' | head -1)"
+    [[ -n "$f" ]] || { echo "$name: no está en el árbol"; return 1; }
+    files+=("$f")
+    if [[ -n "$at" ]]; then have="$(git rev-parse "$at:$f")"; else have="$(git hash-object "$f")"; fi
+    old="$(git rev-parse "$base:$f")"
+    echo "$f: evidencia $before..$after, git ${old:0:9}..${have:0:9}"
+    [[ "$old" == "$before"* && "$have" == "$after"* ]] || return 1
+    n=$((n + 1))
+  done < <(sed -nE 's/^\| `([^`]+)` \| `([0-9a-f]+)\.\.([0-9a-f]+)` \|$/\1 \2 \3/p' "$doc" | sed -E 's#^[^ ]*/##')
+  [[ "$n" -eq 5 ]] || { echo "se esperaban 5 ficheros, hay $n"; return 1; }
+  got="$(git diff --no-color --no-ext-diff --full-index "$base" ${at:+"$at"} -- "${files[@]}" | sha256sum | cut -d' ' -f1)"
+  echo "sha256: evidencia $want, git $got"
+  [[ "$got" == "$want" ]]
+}
+
+@test "P1-1: the evidence names the objects and patch of the code it was written about" {
+  cd "$REPO_ROOT"
+  doc="docs/evidence/SE-459-S3-tarjeta-dome-guard.md"
+  fork="$(git merge-base HEAD origin/main)" || { echo "sin origin/main no se sabe si está fusionada"; return 1; }
+  at=""
+  if git cat-file -e "$fork:$doc" 2>/dev/null; then
+    at="$(git log --diff-filter=A --format=%H "$fork" -- "$doc" | tail -n 1)"
+    [[ -n "$at" ]]
+  fi
+  evidence_matches "$doc" "$at"
+}
+
+@test "negative: a merged evidence record that names another object or patch is rejected" {
+  cd "$REPO_ROOT"
+  doc="docs/evidence/SE-459-S3-tarjeta-dome-guard.md"
+  fork="$(git merge-base HEAD origin/main)"
+  at="$(git log --diff-filter=A --format=%H "$fork" -- "$doc" | tail -n 1)"
+  # En la rama que escribe la evidencia no hay commit de entrada: la base sirve, porque no tiene el cambio.
+  [[ -n "$at" ]] || at="$(sed -nE 's/^Base: `([0-9a-f]{40})`.*/\1/p' "$doc")"
+  sed -E 's/\.\.[0-9a-f]{9}` \|$/..000000000` |/' "$doc" > "$WS/objeto.md"
+  ! cmp -s "$doc" "$WS/objeto.md"
+  run evidence_matches "$WS/objeto.md" "$at"
+  [[ "$status" -ne 0 ]]
+  sed -E "s/(sha256 del parche: \`)[0-9a-f]{64}/\\1$(printf '0%.0s' {1..64})/" "$doc" > "$WS/parche.md"
+  ! cmp -s "$doc" "$WS/parche.md"
+  run evidence_matches "$WS/parche.md" "$at"
+  [[ "$status" -ne 0 ]]
 }
