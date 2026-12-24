@@ -80,8 +80,8 @@ seed_premises() {
   grep -q "conditional_threshold: 70" "$RULES"
 }
 
-@test "all 5 coherence agents exist and are <=150 lines" {
-  for agent in coherence-court-orchestrator coherence-factual-judge coherence-scope-judge coherence-objectives-judge coherence-premise-drift-judge; do
+@test "both coherence agents exist and are <=150 lines" {
+  for agent in coherence-court-orchestrator coherence-stage-judge; do
     [[ -f "$AGENTS_DIR/$agent.md" ]]
     local lines
     lines=$(wc -l < "$AGENTS_DIR/$agent.md")

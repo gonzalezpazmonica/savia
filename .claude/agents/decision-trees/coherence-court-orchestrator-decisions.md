@@ -25,10 +25,9 @@ El coherence-court-orchestrator **NO acepta** y delega si:
 
 ## Despliegue de jueces (fan-out paralelo)
 
-4 jueces en paralelo via Task (aislados):
-- coherence-factual-judge, coherence-scope-judge, coherence-objectives-judge,
-  coherence-premise-drift-judge.
-- Cada juez recibe: stage output + `premises <flow> list --json` + flow/stage refs.
+4 llamadas en paralelo via Task (aisladas) a coherence-stage-judge, una por modo:
+- factual, scope, objectives, premise-drift.
+- Cada llamada recibe: mode + stage output + `premises <flow> list --json` + flow/stage refs.
 - Abstention permitida si el juez no tiene premisas de su tipo que verificar.
 
 ## Gate y puerta humana

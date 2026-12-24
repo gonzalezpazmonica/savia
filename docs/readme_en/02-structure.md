@@ -35,7 +35,7 @@
 │   │       ├── command-catalog.md
 │   │       └── ... (11 files)
 │   │
-│   ├── agents/                  ← 27 specialized subagents
+│   ├── agents/                  ← 83 specialized subagents
 │   │   ├── business-analyst.md
 │   │   ├── architect.md
 │   │   ├── code-reviewer.md
@@ -75,7 +75,7 @@
 │       ├── file-size-limit.md   ← 150 lines rule (auto-loaded)
 │       ├── readme-update.md     ← Rule 12: update READMEs (auto-loaded)
 │       ├── language-packs.md    ← 16 supported languages table (auto-loaded)
-│       ├── agents-catalog.md    ← 27 agents table (auto-loaded)
+│       ├── agents-catalog.md    ← 83 agents table (auto-loaded)
 │       ├── context-health.md   ← Context management and output-first (auto-loaded)
 │       ├── domain/              ← Domain-specific rules (on-demand, excluded from auto-loading)
 │       │   ├── infrastructure-as-code.md

@@ -43,7 +43,9 @@ Candidato a archival si:
 - Reemplazado por otro skill mas completo
 
 Proceso:
-1. `/hub-audit` detecta skill candidato
+1. `python3 scripts/usage-report.py` lista las candidatas por 90 días sin uso
+   (SE-409 S2). Sin candidatas si no hay 90 días de registro o si este deja más
+   de 14 días seguidos sin anotar. No borra nada.
 2. Savia sugiere archival al PM
 3. Si PM confirma: mover a `.opencode/skills/_archived/{nombre}/`
 4. Si PM rechaza: mantener con nota "reviewed, kept"
@@ -57,13 +59,14 @@ Proceso:
 
 ## Data Pipeline (SPEC-SKILL-FEEDBACK)
 
-Invocaciones en `data/skill-invocations.jsonl` via `scripts/skill-feedback-log.sh`.
-Efectividad calculada por `scripts/skill-feedback-rank.sh`. Ver con `/skill-rank`.
+Invocaciones en `data/skill-invocations.jsonl`: cada uso lo anota `live-progress-hook.sh`
+(sin resultado) y `scripts/skill-feedback-log.sh` anota resultado y valoración.
+`scripts/skill-feedback-rank.sh` puntúa solo las entradas con resultado. Ver con `/skill-rank`.
 
 ## Integracion
 
 - **skill-feedback**: datos reales de invocaciones alimentan maturity progression
 - **skill-auto-activation**: prioriza skills `stable` sobre `experimental`
 - **skill-optimize**: prioriza skills `beta` con ratings bajos
-- **hub-audit**: detecta skills candidatos a archival
+- **usage-report**: detecta skills candidatos a archival (paso 5)
 - **/help**: muestra maturity badge junto a cada skill

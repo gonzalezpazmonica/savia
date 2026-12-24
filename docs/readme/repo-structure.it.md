@@ -4,7 +4,7 @@
 pm-workspace/
 ├── .claude/
 │   ├── commands/       ← 557 comandi
-│   ├── agents/         ← 86 agenti specializzati (7 con decision trees: SPEC-147)
+│   ├── agents/         ← 83 agenti specializzati (7 con decision trees: SPEC-147)
 │   ├── skills/         ← 139 skill di dominio
 │   ├── hooks/          ← 134 hook deterministici
 │   └── rules/          ← regole di contesto e linguaggio

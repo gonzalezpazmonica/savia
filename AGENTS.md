@@ -74,11 +74,8 @@ the Stop hook `agents-md-auto-regenerate.sh` whenever an agent file changes.
 | code-twin-agent | mid | L1 | — | Agente especializado en consultar el Application Code Twin de un proyecto. Usa code-twin-load.sh, code-twin-sync-chec... |
 | cognitive-judge | mid | L1 | — | Code Review Court judge — debuggability at 3AM, naming, complexity, logs. Use when the Code Review Court (court-orche... |
 | coherence-court-orchestrator | heavy | L4 | — | Convenes the Coherence Court, consolidates .coherence.crc, applies human gate. Use when a multi-stage flow finishes a... |
-| coherence-factual-judge | mid | L1 | — | Coherence Court judge — stage output contradicts facts fixed in earlier stages. Use when coherence-court-orchestrator... |
 | coherence-judge | mid | L1 | — | Truth Tribunal judge — internal consistency (sums, dates, entities). Use when the Truth Tribunal (truth-tribunal-orch... |
-| coherence-objectives-judge | mid | L1 | — | Coherence Court judge — stage output contradicts declared objectives of the flow. Use when coherence-court-orchestrat... |
-| coherence-premise-drift-judge | mid | L1 | — | Coherence Court judge — silent premise drift between stages of a flow. Use when coherence-court-orchestrator reviews ... |
-| coherence-scope-judge | mid | L1 | — | Coherence Court judge — stage output violates scope/constraints fixed earlier. Use when coherence-court-orchestrator ... |
+| coherence-stage-judge | mid | L1 | — | Coherence Court judge — stage output against premises fixed earlier, one mode per call (factual, scope, objectives, p... |
 | coherence-validator | mid | L0 | — | Verifies that generated outputs (specs, reports, code) actually match the stated objective. Use PROACTIVELY post-SDD,... |
 | commit-guardian | mid | L4 | — | Guardian de commits: verifica que todos los cambios staged cumplen las reglas del workspace ANTES de hacer el commit.... |
 | completeness-judge | mid | L1 | — | Truth Tribunal judge — report covers what its title/abstract promises. Use when the Truth Tribunal (truth-tribunal-or... |

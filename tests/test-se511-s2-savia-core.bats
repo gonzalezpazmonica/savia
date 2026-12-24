@@ -293,6 +293,77 @@ PY
   [[ "$output" == *"no ejecutable"* ]]
 }
 
+# Registro que existe pero no llega a bloquear: matcher de otra herramienta, async,
+# condicional, código de salida enmascarado o hooks desactivados.
+edit_settings() {  # $1 = python sobre `d`; `e` = entradas PreToolUse, `of(h)` = (grupo, hook)
+  python3 -I - "$G/.claude/settings.json" "$1" <<'PY'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p)); e = d["hooks"]["PreToolUse"]
+def of(name):
+    return next((m, h) for m in e for h in m["hooks"] if name in h.get("command", ""))
+exec(sys.argv[2])
+json.dump(d, open(p, "w"))
+PY
+}
+
+gates_fail() {  # $1 = regla, $2 = motivo
+  run env CONTEXT_FIXED_ROOT="$G" bash "$MEASURE" --gates
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAIL $1"*"$2"* ]]
+}
+
+@test "AC-8 negativo: hook registrado con el matcher de otra herramienta → --gates fail" {
+  gates_root
+  edit_settings 'of("block-commit-to-main")[0]["matcher"] = "Edit|Write"'
+  gates_fail commit-en-main "no cubre Bash"
+}
+
+@test "AC-8 negativo: la repetición exige un matcher de todas las herramientas → --gates fail" {
+  gates_root
+  edit_settings 'of("repeat-tool-guard")[0]["matcher"] = "Bash"'
+  gates_fail accion-identica-3-veces "no cubre *"
+}
+
+@test "AC-8 negativo: hook async (no puede bloquear) → --gates fail" {
+  gates_root
+  edit_settings 'of("block-force-push")[1]["async"] = True'
+  gates_fail push-forzado "async"
+}
+
+@test "AC-8 negativo: hook con condición if → --gates fail" {
+  gates_root
+  edit_settings 'of("block-force-push")[1]["if"] = "Bash(ls *)"'
+  gates_fail push-forzado "condicional"
+}
+
+@test "AC-8 negativo: orden que enmascara el código de salida (|| true) → --gates fail" {
+  gates_root
+  edit_settings 'h = of("block-force-push")[1]; h["command"] += " || true"'
+  gates_fail push-forzado "orden alterada"
+}
+
+@test "AC-8 negativo: disableAllHooks → --gates fail" {
+  gates_root
+  edit_settings 'd["disableAllHooks"] = True'
+  gates_fail commit-en-main "disableAllHooks"
+}
+
+@test "AC-8 límite: matcher en lista o vacío que sí cubre la herramienta → --gates OK" {
+  gates_root
+  edit_settings 'of("block-commit-to-main")[0]["matcher"] = "Bash|Edit"; of("repeat-tool-guard")[0]["matcher"] = ""'
+  run env CONTEXT_FIXED_ROOT="$G" bash "$MEASURE" --gates
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK: 3 gates"* ]]
+}
+
+@test "AC-8 negativo: fila sin la columna de herramienta → fail" {
+  gates_root
+  printf 'commit-en-main\tblock-commit-to-main.sh\tPreToolUse\n' > "$G/docs/rules/domain/savia-core-gates.tsv"
+  run env CONTEXT_FIXED_ROOT="$G" bash "$MEASURE" --gates
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"mal formada"* ]]
+}
+
 @test "AC-8: --gates con --check es error de uso (invalid)" {
   run bash "$MEASURE" --gates --check
   [ "$status" -eq 2 ]

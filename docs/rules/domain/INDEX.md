@@ -1,11 +1,11 @@
 ---
 context_tier: L3
-token_budget: 9743
+token_budget: 9762
 ---
 
 # INDEX
 
-Auto-generated. 328 files / 39 cats. Regen: `bash scripts/rules-domain-index.sh`. CI check: `--check`. SPEC-115.
+Auto-generated. 329 files / 39 cats. Regen: `bash scripts/rules-domain-index.sh`. CI check: `--check`. SPEC-115.
 
 | Cat | File | Description |
 |---|---|---|
@@ -234,6 +234,7 @@ Auto-generated. 328 files / 39 cats. Regen: `bash scripts/rules-domain-index.sh`
 | Other | [`readme-update.md`](./readme-update.md) | Regla: Mantener README.md actualizado |
 | Other | [`reconciliation-decision-tree.md`](./reconciliation-decision-tree.md) | Reconciliation 3-bucket Decision Tree — SPEC-183 |
 | Other | [`recursion-guard-protocol.md`](./recursion-guard-protocol.md) | Qué es |
+| Other | [`relay-sinks.md`](./relay-sinks.md) | Salidas de menor nivel (SE-462 S2) |
 | Other | [`remedy-ladder.md`](./remedy-ladder.md) | Escalera de remedios |
 | Other | [`research-stack.md`](./research-stack.md) | Research Stack — Backend Chain |
 | Other | [`resolver-protocol.md`](./resolver-protocol.md) | Resolver Protocol — SE-160 |
@@ -284,7 +285,7 @@ Auto-generated. 328 files / 39 cats. Regen: `bash scripts/rules-domain-index.sh`
 | PR Process | [`pr-natural-language-summary.md`](./pr-natural-language-summary.md) | PR Natural-Language Summary — Rule |
 | PR Process | [`pr-plan-gates.md`](./pr-plan-gates.md) | pr-plan Gates Reference |
 | PR Process | [`pr-plan-scope-trace.md`](./pr-plan-scope-trace.md) | G13 Scope-trace audit — pr-plan gate |
-| PR Process | [`pr-signing-protocol.md`](./pr-signing-protocol.md) | PR Signing Protocol — Zero re-sign commits |
+| PR Process | [`pr-signing-protocol.md`](./pr-signing-protocol.md) | Cierre de PR sin firma (SE-501) |
 | Profile | [`client-profile-config.md`](./client-profile-config.md) | Regla: Configuración de Perfiles de Cliente |
 | Profile | [`profile-onboarding.md`](./profile-onboarding.md) | <!-- context_tier: L3 token_budget: 1380 --> |
 | Radical Honesty | [`radical-honesty-enforcement.md`](./radical-honesty-enforcement.md) | Radical Honesty — Enforcement (SPEC-192) |

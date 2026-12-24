@@ -296,8 +296,8 @@ scripts/confidentiality-scan.sh   Scanner de 7 checks: blocklist, credentials, e
 
 ## Equipo de Subagentes Especializados
 
-El workspace incluye 43 subagentes que Claude puede invocar en paralelo o en secuencia,
-cada uno optimizado para su tarea con el modelo LLM más adecuado:
+El workspace incluye 83 subagentes que Claude puede invocar en paralelo o en secuencia,
+cada uno optimizado para su tarea con el modelo LLM más adecuado. Aquí se listan los principales:
 
 **Agentes de gestión y arquitectura:**
 
