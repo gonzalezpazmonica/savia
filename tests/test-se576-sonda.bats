@@ -120,6 +120,103 @@ vuelta() {
   [ "$status" -ne 0 ]
 }
 
+# Escribe un fichero de pendientes propio del test con un texto (escapes JSON) y arma la
+# pregunta canónica que le corresponde.
+pregunta_de() {
+  PEND="$BATS_TEST_TMPDIR/pendientes-propios.json"
+  printf '[{"texto": "%s"}]' "$1" >"$PEND"
+  payload pre | jq -c --arg q "$(printf '"¿Guardo esto? «%s»"' "$1" | jq -r .)" \
+    '.tool_input.questions[0].question = $q' | python3 -I "$DIR/regla.py" pre "$PEND" "$ESTADO"
+}
+
+@test "negativo boundary: invisibles fuera de la categoría C bloquean la pregunta" {
+  local c
+  for c in '\u3164' '\u2800' '\u2028' '\u00a0' '\u034f' '\ufe0f' '\u200b' '\u115f'; do
+    run pregunta_de "Las propuestas${c} de cambio"
+    echo "caso $c: $status $output"
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"invisible"* ]]
+  done
+}
+
+@test "boundary: el texto castellano con tildes, comillas y signos se admite" {
+  run pregunta_de 'Año 2027: ¿qué pingüino? ¡Sí! «él» — 25 € (50%) “así”…'
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "empty: si los pendientes desaparecen tras la pregunta, el Guardar no se pierde" {
+  PEND="$BATS_TEST_TMPDIR/pendientes-propios.json"
+  cp "$DIR/pendientes.json" "$PEND"
+  pre pre
+  printf '' >"$PEND"
+  run post post_guardar
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$output" = "Las propuestas de cambio se agrupan" ]
+}
+
+@test "repetición negativa: misma sesión y otro tool_use_id no registra" {
+  pre pre
+  run post post_guardar '.tool_use_id = "toolu_otro"'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "negativo: fallo cerrado, pre ante una entrada rota o empty sale con 2" {
+  run bash -c "printf '' | python3 -I '$DIR/regla.py' pre '$PEND' '$ESTADO'"
+  [ "$status" -eq 2 ]
+  run bash -c "echo 'no es json' | python3 -I '$DIR/regla.py' pre '$PEND' '$ESTADO'"
+  [ "$status" -eq 2 ]
+  PEND="$BATS_TEST_TMPDIR/nonexistent.json"
+  run pre pre
+  [ "$status" -eq 2 ]
+}
+
+@test "negativo: una pregunta repetida en la misma tanda se bloquea" {
+  run pre pre '.tool_input.questions += .tool_input.questions'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"repetida"* ]]
+}
+
+@test "negativo: zero preguntas se bloquea" {
+  run pre pre '.tool_input.questions = []'
+  [ "$status" -eq 2 ]
+}
+
+@test "negativo: una respuesta a una pregunta no mostrada no registra nada" {
+  run vuelta post_guardar '.tool_response.answers["¿Guardo esto? «Otra»"] = "Guardar"'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "negativo: otra herramienta no se bloquea en pre ni registra en post" {
+  run pre pre '.tool_name = "Bash" | .tool_input = {"command": "true"}'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  pre pre
+  run post post_guardar '.tool_name = "OtraHerramienta"'
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "informe: el titular dice GO condicionado, como el resto del informe" {
+  run sed -n '/^## Conclusión/,/^## Cómo/p' "$REPO_ROOT/docs/research/20261224-se576-sonda-ac3-ac4.md"
+  [[ "$output" == *"**GO condicionado para S1 con la opción A**"* ]]
+  [[ "$output" != *"**GO para S1"* ]]
+}
+
+@test "spec: AC-2 y AC-3 llevan la redacción que pide la sonda" {
+  local spec="$REPO_ROOT/docs/specs/SE-576-cortex-memoria-de-savia.spec.md" fila
+  fila="$(grep -m1 '^| AC-2 ' "$spec")"
+  [[ "$fila" == *'`claude -p`'* ]]
+  [[ "$fila" == *"conducida por un programa"* ]]
+  fila="$(grep -m1 '^| AC-3 ' "$spec")"
+  [[ "$fila" == *"descripciones"* ]]
+  [[ "$fila" == *"vista previa"* ]]
+  [[ "$fila" == *"caracteres permitidos"* ]]
+}
+
 @test "límite declarado: la regla no distingue a la persona de otro emisor del mismo payload" {
   run vuelta post_sin_persona
   [ "$status" -eq 0 ]
