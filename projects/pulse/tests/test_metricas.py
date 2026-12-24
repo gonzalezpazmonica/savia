@@ -112,6 +112,18 @@ class Cifras(Base):
         self.assertEqual((m["terminadas"], m["relanzamientos"], m["duracion_total_s"]), (1, None, None))
         self.assertIn("relanzamientos, sin datos.", lineas[0])
 
+    def test_con_dos_fines_del_mismo_intento_manda_el_primero(self):
+        self.ledger([ev(1, "job_started", 0, "a"), ev(2, "job_finished", 10, "a", rc=0),
+                     ev(3, "job_finished", 50, "a", rc=1)])
+        m, _, _ = self.mirar()
+        self.assertEqual((m["terminadas"], m["bien"], m["fallidas"], m["duracion_total_s"]), (1, 1, 0, 600))
+
+    def test_con_dos_inicios_del_mismo_intento_manda_el_primero(self):
+        self.ledger([ev(1, "job_started", 0, "a"), ev(2, "job_started", 5, "a"),
+                     ev(3, "job_finished", 10, "a", rc=0)])
+        m, _, _ = self.mirar()
+        self.assertEqual((m["relanzamientos"], m["duracion_total_s"]), (0, 600))
+
     def test_fin_anterior_al_inicio_no_da_duracion(self):
         self.ledger([ev(1, "job_started", 30, "a"), ev(2, "job_finished", 10, "a", rc=0)])
         m, _, _ = self.mirar()
@@ -190,6 +202,28 @@ class SinDatosAjenos(Base):
             for ajeno in ("/home", "persona", "acme", "/srv"):
                 self.assertNotIn(ajeno, salida)
         self.assertEqual(d["trabajos"][0]["fase"], "leyendo (ruta oculta) y file:(ruta oculta)")
+
+    def fase_exportada(self, fase):
+        events.job_start(self.root, "w1")
+        events.job_beat(self.root, "w1", fase)
+        d = status.collect(self.root, env={})
+        self.assertIn("(fase: %s)" % d["trabajos"][0]["fase"], status.render(d))
+        return d["trabajos"][0]["fase"]
+
+    def test_ruta_pegada_a_una_opcion(self):
+        self.assertEqual(self.fase_exportada("cc -I/home/ana/include"), "cc (ruta oculta)")
+
+    def test_ruta_pegada_a_una_opcion_fuera_de_las_cuentas(self):
+        self.assertEqual(self.fase_exportada("cc -L/srv/acme/lib"), "cc (ruta oculta)")
+
+    def test_ruta_de_cuentas_pegada_a_un_nombre(self):
+        for raiz in ("home", "Users", "root"):
+            with self.subTest(raiz):
+                self.setUp()
+                self.assertEqual(self.fase_exportada("x_/%s/ana" % raiz), "x_(ruta oculta)")
+
+    def test_ruta_con_espacios_no_deja_el_resto(self):
+        self.assertEqual(self.fase_exportada("cd /Users/Ana Lopez/acme"), "cd (ruta oculta)")
 
     def test_una_fase_con_nombres_relativos_se_conserva(self):
         events.job_start(self.root, "w1")

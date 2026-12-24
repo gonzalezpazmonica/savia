@@ -148,6 +148,15 @@ class Rojo(NocturnaBase):  # AC-34
         self.assertEqual(len(d["pendientes"]), 1)
         self.assertIn("Esperan algo de ti: 1", status.render(d))
 
+    def test_status_no_exporta_la_organizacion_ni_el_repositorio_del_enlace(self):  # AC-27
+        self.rojo()
+        d = status.collect(self.root, ahora=T0, env=ENV)
+        for salida in (json.dumps(d), status.render(d)):
+            for ajeno in ("acme", "widgets", "forge.example"):
+                self.assertNotIn(ajeno, salida)
+        self.assertIn("(enlace en pulse inbox).", d["pendientes"][0]["que"])
+        self.assertIn(URL, self.peticiones_noct()[0]["que"])  # el detalle sigue en la bandeja
+
     def test_cancelada_cuenta_igual_que_fallo(self):
         accion, ev = self.rojo(conclusion="cancelled")
         self.assertEqual((ev["resultado"], ev["racha"], ev["conclusion"]), ("rojo", 1, "cancelled"))
