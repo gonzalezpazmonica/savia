@@ -349,7 +349,7 @@ function pintar() {
   var demo = el("div", "", "demo");
   var mandos = [boton("Pasar al día siguiente", function () { hacer(manana, "", true); })];
   if (lote) mandos.push(boton("Cerrar sin contestar", function () { hacer(cerrarSinContestar, "", true); }));
-  mandos.push(boton("Volver a empezar", function () { empezar(); pintar(); charla.scrollTop = 0; }));
+  mandos.push(boton("Volver a empezar", abrir));
   grupo(demo, "Mandos del ejemplo (no los dices tú)", mandos);
   ayuda.appendChild(demo);
 }
@@ -364,7 +364,8 @@ function entender(dicho) {
   }
   if (confirmando && /^si\b/.test(t)) return function () { olvidar(true); };
   if (confirmando && /^no$/.test(t)) return function () { olvidar(false); };
-  if (/\bolvid/.test(t)) return numeroDicho ? function () { confirmarOlvido(Number(numeroDicho)); } : pedirOlvido;
+  /* Solo abre el olvido una petición; preguntar «¿se te ha olvidado algo?» no lo es. */
+  if (/^(por favor )?(olvida|olvidalo|olvidar|(quiero|puedes) (olvidar|que olvides))\b/.test(t)) return numeroDicho ? function () { confirmarOlvido(Number(numeroDicho)); } : pedirOlvido;
   if (espera && espera.que === "cual") {
     if (/^(el )?\d+$/.test(t)) return function () { confirmarOlvido(Number(numeroDicho)); };
     if (/^ninguno/.test(t)) return dejar;
@@ -396,8 +397,13 @@ document.getElementById("escribir").addEventListener("submit", function (e) {
   hacer(entender(dicho), dicho, false);
 });
 
-empezar();
-pintar();
+/* En un móvil pequeño el saludo ocupa toda la conversación: se abre por la pregunta. */
+function abrir() {
+  empezar();
+  pintar();
+  charla.scrollTop = charla.children[charla.children.length - 1].offsetTop - charla.offsetTop - 8;
+}
+abrir();
 </script>
 </body>
 </html>

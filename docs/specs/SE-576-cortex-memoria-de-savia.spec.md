@@ -360,6 +360,7 @@ Pendiente de volver a ver.
 
 - 2026-12-24, primera versión. Observación de la operadora: «Si pregunto qué recuerdas, ¿por qué me sugiere "olvida el 2"?». Los botones hacían de guion y parecía que Savia proponía borrar.
 - Cambio: la regla de la sección 3 (Savia no sugiere olvidar nada) y el prototipo separa lo que dice Savia de lo que la persona puede decir. Sin revisar todavía por ella.
+- Corregido antes de volver a enseñarlo: preguntar por un olvido ya no lo abre (solo pedirlo) y en una pantalla de 360x640 se abre con la primera pregunta a la vista (comprobado en un navegador de escritorio, no en un móvil).
 
 ## Slice S1 — Aprobar y leer en Claude Code
 
