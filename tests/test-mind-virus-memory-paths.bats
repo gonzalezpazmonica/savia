@@ -165,3 +165,65 @@ silent() { [ "$status" -eq 0 ] && [ -z "$output" ]; }
     blocked
   done
 }
+
+# raw <json-de-tool_input>: entradas cuya ruta no es un texto corriente.
+raw() {
+  local in
+  in=$(python3 -c 'import json,sys; ti=json.loads(sys.argv[1]); print(json.dumps({"tool_input":ti}))' "$1")
+  run bash "$GATE" <<< "$in"
+}
+
+@test "ruta que no es texto (lista) con file_path de memoria sigue bloqueando" {
+  raw "{\"file_path\":[\"$MEM/MEMORY.md\"],\"content\":\"$BAD\"}"
+  blocked
+}
+
+@test "ruta que no es texto (objeto) con path de memoria sigue bloqueando" {
+  raw "{\"path\":{\"p\":\"$MEM/MEMORY.md\"},\"content\":\"$BAD\"}"
+  blocked
+}
+
+@test "command en forma de lista que nombra el índice sigue bloqueando" {
+  raw "{\"command\":[\"bash\",\"-lc\",\"echo x > $MEM/MEMORY.md\"],\"content\":\"$BAD\"}"
+  blocked
+}
+
+@test "ruta que no es texto fuera de memoria → exit 0 sin salida" {
+  raw "{\"file_path\":[\"$W/output/x.md\"],\"content\":\"$BAD\"}"
+  silent
+}
+
+@test "ruta que no es texto no tapa el fichero de un filePath de memoria" {
+  printf '%s\n' "$BAD" > "$MEM/nota.md"
+  raw "{\"file_path\":[\"$MEM/MEMORY.md\"],\"filePath\":\"$MEM/nota.md\"}"
+  blocked
+}
+
+# ── Ruta que no se puede analizar: no se deja pasar ──────────────────────────
+
+@test "carácter sustituto suelto en el nombre de una nota → exit 2" {
+  raw "{\"file_path\":\"$MEM/n\\ud800.md\",\"content\":\"$BAD\"}"
+  blocked
+}
+
+@test "carácter sustituto suelto en la ruta del índice → exit 2" {
+  raw "{\"file_path\":\"$W/\\ud800/.claude/projects/p/memory/MEMORY.md\",\"content\":\"$BAD\"}"
+  blocked
+}
+
+@test "NUL en file_path no tapa un filePath de memoria → exit 2" {
+  raw "{\"file_path\":\"output/x\\u0000.md\",\"filePath\":\"$MEM/nota.md\",\"content\":\"$BAD\"}"
+  blocked
+}
+
+# ── CLAUDE_CONFIG_DIR a través de un enlace ──────────────────────────────────
+
+@test "CLAUDE_CONFIG_DIR enlace simbólico: nota escrita por la ruta real → exit 2" {
+  mkdir -p "$W/real-cfg/projects/p/memory"
+  ln -s "$W/real-cfg" "$W/cfg-link"
+  export CLAUDE_CONFIG_DIR="$W/cfg-link"
+  gate file_path "$W/real-cfg/projects/p/memory/nota.md" "$(content "$BAD")"
+  blocked
+  gate file_path "$W/cfg-link/projects/p/memory/nota.md" "$(content "$BAD")"
+  blocked
+}
