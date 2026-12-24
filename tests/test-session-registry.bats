@@ -509,6 +509,12 @@ active_on() {
   [ "$(active_on rama)" = "b" ]
 }
 
+@test "SE-392 el protocolo dice que register también necesita python3" {
+  run grep -E '`python3` es necesario para .*`register`' \
+    "$BATS_TEST_DIRNAME/../docs/rules/domain/parallel-session-protocol.md"
+  [ "$status" -eq 0 ]
+}
+
 @test "SE-392 con el cerrojo ocupado claim falla cerrado y no escribe" {
   local holder
   flock "$SAVIA_DIR/active-sessions.lock" sleep 25 3>&- & holder=$!
