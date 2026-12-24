@@ -107,7 +107,7 @@ log() { cat "$HOME/.codex/auth.json"; }
   [ "$(sort -u "$T/pedidos")" = "CONNECT api.openai.com:443 HTTP/1.1" ] || { cat "$T/pedidos"; return 1; }
 }
 
-@test "D3 red, fallo cerrado: un bwrap que deja la red abierta se detecta y no ejecuta" {
+@test "D3 red, fail cerrado: un bwrap que deja la red abierta se detecta y no ejecuta" {
   box_available || skip "sin bwrap utilizable"
   printf '#!/bin/bash\na=()\nwhile [ "$1" != -- ]; do a+=("$1"); shift; done\nexec %q "${a[@]}" --share-net "$@"\n' \
     "$(command -v bwrap)" > "$BIN/bwrap"
@@ -132,7 +132,7 @@ assert not any(h == "otra.example" for h, _ in e.allowed("claude"))
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
 }
 
-@test "proxy: negativo, destino ajeno, método distinto y petición ilegible no salen" {
+@test "proxy: negativo invalid, destino ajeno, método distinto y petición ilegible se rechazan (reject)" {
   HTTPS_PROXY="http://127.0.0.1:$PORT" run python3 -I -B -c '
 import socket, sys; sys.path.insert(0, "scripts/lib")
 import reviewer_egress as e
@@ -144,5 +144,38 @@ with e.egress("codex") as d:
         assert s.recv(100).startswith(b"HTTP/1.1 403"), req
 '
   [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ ! -s "$T/pedidos" ]
+}
+
+@test "el envoltorio del harness usa set -euo pipefail" {
+  grep -q '^set -euo pipefail$' "$SH"
+}
+
+# Pide por el proxy de codex y deja en `output` la primera línea de cada respuesta.
+ask_proxy() {
+  run python3 -I -B -c '
+import socket, sys; sys.path.insert(0, "scripts/lib")
+import reviewer_egress as e
+with e.egress("codex") as d:
+    s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect(d + "/s")
+    s.sendall(sys.argv[1].encode().decode("unicode_escape").encode("latin-1"))
+    s.shutdown(socket.SHUT_WR)
+    print(s.recv(100).split(b"\r\n")[0].decode())
+' "$1"
+}
+
+@test "proxy: fail cerrado si el proxy del anfitrión no contesta o no es http (no sale directo)" {
+  HTTPS_PROXY="http://127.0.0.1:1" ask_proxy 'CONNECT api.openai.com:443 HTTP/1.1\r\n\r\n'
+  [[ "$output" == *"502"* ]] || { echo "$output"; return 1; }
+  HTTPS_PROXY="socks5://127.0.0.1:$PORT" ask_proxy 'CONNECT api.openai.com:443 HTTP/1.1\r\n\r\n'
+  [[ "$output" == *"502"* ]] || { echo "$output"; return 1; }
+  [ ! -s "$T/pedidos" ]
+}
+
+@test "proxy: límite empty y large, una petición vacía o sin fin de cabecera se rechaza" {
+  HTTPS_PROXY="http://127.0.0.1:$PORT" ask_proxy ''
+  [[ "$output" == *"403"* ]] || { echo "$output"; return 1; }
+  HTTPS_PROXY="http://127.0.0.1:$PORT" ask_proxy "CONNECT api.openai.com:443 HTTP/1.1\r\nX: $(printf 'a%.0s' $(seq 4000))"
+  [[ "$output" == *"403"* ]] || { echo "$output"; return 1; }
   [ ! -s "$T/pedidos" ]
 }
