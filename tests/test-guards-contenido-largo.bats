@@ -381,3 +381,23 @@ body_con_contador() {
   done
   grep -q 'Límite: .*sin etiqueta reconocible' "$REPO/CHANGELOG.d/20261223-guards-recorte-2.md"
 }
+
+# ── Revisión r1 del tren L, P2-1: OLLAMA_TIMEOUT llega a (( )) y a curl ───────
+@test "clasificador: una orden dentro de OLLAMA_TIMEOUT no se ejecuta" {
+  export SOVEREIGNTY_DEADLINE=60 OLLAMA_TIMEOUT="EUID[\$(touch $BATS_TEST_TMPDIR/ejecutada)]"
+  run --separate-stderr classify <<<"$(text 200 fin nada)"
+  [ ! -e "$BATS_TEST_TMPDIR/ejecutada" ]
+  [ "$status" -eq 0 ] || { echo "$status $stderr"; false; }
+  [ "$(jq -r .label <<<"$output")" = "public" ]
+}
+
+@test "clasificador: un OLLAMA_TIMEOUT que no es un entero positivo usa el plazo por defecto" {
+  export FAKE_DELAY=1
+  local v
+  for v in abc 0 -1 ""; do
+    export OLLAMA_TIMEOUT="$v"
+    run --separate-stderr classify <<<"$(text 200 fin nada)"
+    [ "$status" -eq 0 ] || { echo "«$v»: $status $stderr"; false; }
+    [ "$(jq -r .label <<<"$output")" = "public" ]
+  done
+}
