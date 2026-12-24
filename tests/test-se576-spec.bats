@@ -91,3 +91,47 @@ row() { grep -E -m1 -- "$1" "$SPEC"; }
   run grep -i 'codex' "$SPEC"
   [ "$status" -ne 0 ]
 }
+
+@test "R2-1: Savia no sugiere olvidar; olvidar solo lo empieza la persona" {
+  section '## 3\.' '## 4\.' | grep -q 'Savia no sugiere olvidar nada'
+  row '^\| AC-17 ' | grep -q 'Negativo'
+  run grep -E 'propone corregir|propuesta de corrección' "$SPEC"
+  [ "$status" -ne 0 ]
+}
+
+@test "R2-2: el sí queda ligado al texto, a la sesión y a un solo uso" {
+  row '^\| AC-18 ' | grep -q 'Negativo'
+  row '^\| AC-18 ' | grep -qi 'otra sesión'
+  row '^\| AC-18 ' | grep -qi 'segunda vez'
+}
+
+@test "R2-3: con Cortex caído no se entregan copias" {
+  row '^6\. Cortex no disponible' | grep -qi 'no se entregan copias'
+  run grep -F 'sin verificar»' "$SPEC"
+  [ "$status" -ne 0 ]
+  row '^\| AC-19 ' | grep -q 'Negativo'
+}
+
+@test "R2-4: la utilidad se mide contra la misma tarea sin memoria" {
+  row '^\| AC-11 ' | grep -qi 'misma tarea sin memoria'
+}
+
+@test "R2-5: S1 propone, aprueba, guarda y lee; la entrega al arrancar es de S2" {
+  run bash -c "grep -E '^\| S1 ' '$SPEC' | awk -F'|' '{print \$3}'"
+  [[ "$output" == *"sin entrega al arrancar"* ]]
+  row '^\| S2 ' | grep -qi 'entrega al arrancar'
+  row '^\| AC-20 ' | grep -q 'S2'
+}
+
+@test "R2-6: el inventario dice que el fallo de la captura además frena el reintento" {
+  grep -q 'date +%s > "$RATE_LIMIT_FILE"' "$REPO_ROOT/.claude/hooks/memory-auto-capture.sh"
+  row '^\| `memory-auto-capture\.sh' | grep -qi 'límite de frecuencia'
+}
+
+@test "R2-7: el prototipo no pone frases por la persona ni va a la red" {
+  local proto="$REPO_ROOT/docs/specs/assets/SE-576-prototipo.html"
+  grep -q "default-src 'none'" "$proto"
+  grep -q 'Tú puedes decir' "$proto"
+  run grep -E 'Olvida el |Gracias, ya está|https?://' "$proto"
+  [ "$status" -ne 0 ]
+}

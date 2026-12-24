@@ -10,48 +10,59 @@
   :root {
     color-scheme: light dark;
     --fondo: #f6f6f4; --caja: #ffffff; --texto: #1b1d1c; --suave: #535955;
-    --borde: #c9cec9; --mio: #dcebe3; --acento: #1f6a4a;
+    --borde: #c9cec9; --mio: #dcebe3; --acento: #1f6a4a; --ayuda: #e7e5de; --trazo: #6f746f;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --fondo: #121413; --caja: #1d201e; --texto: #eceeec; --suave: #b0b8b2;
-      --borde: #3b423d; --mio: #213b2f; --acento: #7fd0a9;
+      --borde: #3b423d; --mio: #213b2f; --acento: #7fd0a9; --ayuda: #2a2924; --trazo: #8d948e;
     }
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body {
     background: var(--fondo); color: var(--texto);
-    font: 1.125rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font: 1.0625rem/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     display: flex; flex-direction: column; height: 100vh; height: 100dvh;
     max-width: 34rem; margin: 0 auto;
   }
-  header { padding: 0.6rem 1rem; border-bottom: 1px solid var(--borde); }
-  h1 { font-size: 1.25rem; margin: 0; }
-  header p { margin: 0; font-size: 0.9rem; color: var(--suave); }
-  main { flex: 1; min-height: 6rem; overflow-y: auto; padding: 0.75rem 1rem; }
-  .msg { position: relative; max-width: 90%; margin: 0 0 0.6rem; padding: 0.6rem 0.8rem; border-radius: 0.9rem; overflow-wrap: anywhere; }
-  .msg p { margin: 0 0 0.4rem; }
+  header { padding: 0.5rem 1rem; border-bottom: 1px solid var(--borde); }
+  h1 { font-size: 1.2rem; margin: 0; }
+  header p { margin: 0; font-size: 0.85rem; color: var(--suave); }
+  main { flex: 1; min-height: 7rem; overflow-y: auto; padding: 0.75rem 1rem; }
+  .msg { max-width: 90%; margin: 0 0 0.6rem; padding: 0.55rem 0.75rem; border-radius: 0.9rem; overflow-wrap: anywhere; }
+  .msg p { margin: 0 0 0.35rem; }
   .msg p:last-child { margin: 0; }
+  .quien { display: block; font-size: 0.8rem; font-weight: 700; color: var(--suave); }
   .savia { background: var(--caja); border: 1px solid var(--borde); }
   .tu { background: var(--mio); margin-left: auto; width: fit-content; }
-  .nota, .dia { text-align: center; color: var(--suave); font-size: 0.95rem; margin: 0.9rem 0; }
-  .dia { font-weight: 600; font-size: 1rem; }
-  blockquote { margin: 0.3rem 0 0.5rem; padding-left: 0.7rem; border-left: 4px solid var(--acento); font-weight: 600; }
-  .origen { color: var(--suave); font-size: 1rem; }
+  .nota, .dia { text-align: center; color: var(--suave); font-size: 0.9rem; margin: 0.8rem 0; }
+  .dia { font-weight: 600; font-size: 0.95rem; }
+  blockquote { margin: 0.3rem 0 0.45rem; padding-left: 0.7rem; border-left: 4px solid var(--acento); font-weight: 600; }
+  .origen { color: var(--suave); font-size: 0.95rem; }
   ol { margin: 0.4rem 0 0; padding-left: 1.6rem; }
   li { margin-bottom: 0.5rem; }
-  #respuestas {
-    border-top: 1px solid var(--borde); padding: 0.6rem 1rem max(0.6rem, env(safe-area-inset-bottom));
-    display: flex; flex-direction: column; gap: 0.5rem; max-height: 55dvh; overflow-y: auto;
+  form { display: flex; gap: 0.5rem; padding: 0.5rem 1rem; border-top: 1px solid var(--borde); }
+  input {
+    flex: 1; min-width: 0; min-height: 46px; padding: 0.4rem 0.75rem; font: inherit;
+    color: var(--texto); background: var(--caja); border: 1px solid var(--trazo); border-radius: 0.75rem;
   }
+  /* La ayuda no es parte de la conversación: otro fondo, otro borde, otra letra. */
+  aside {
+    background: var(--ayuda); border-top: 3px dashed var(--trazo);
+    padding: 0.5rem 1rem max(0.6rem, env(safe-area-inset-bottom));
+    max-height: 42dvh; overflow-y: auto; font-size: 0.95rem;
+  }
+  aside h2 { margin: 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--suave); }
+  aside h3 { margin: 0.55rem 0 0.3rem; font-size: 0.95rem; font-weight: 600; }
+  .fila { display: flex; flex-wrap: wrap; gap: 0.4rem; }
   button {
-    flex: none; min-height: 48px; width: 100%; padding: 0.5rem 1rem;
-    font: inherit; font-weight: 600; color: var(--texto); background: var(--caja);
-    border: 2px solid var(--acento); border-radius: 0.75rem; cursor: pointer;
+    min-height: 44px; padding: 0.35rem 0.8rem; font: inherit; color: var(--texto);
+    background: var(--caja); border: 1px solid var(--trazo); border-radius: 0.6rem;
+    cursor: pointer; text-align: left;
   }
-  button.aparte { border-style: dashed; border-color: var(--borde); color: var(--suave); font-weight: 400; }
-  button:focus-visible, .msg:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+  .demo { margin-top: 0.7rem; padding-top: 0.2rem; border-top: 1px solid var(--trazo); }
+  button:focus-visible, input:focus-visible, .msg:focus-visible, main:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
   .solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>
 </head>
@@ -61,15 +72,22 @@
   <p>Ejemplo con datos inventados. No envía ni guarda nada.</p>
 </header>
 <main id="charla" role="log" aria-live="polite" aria-label="Conversación con Savia" tabindex="0"></main>
-<div id="respuestas" role="group" aria-label="Tus respuestas"></div>
+<form id="escribir" autocomplete="off">
+  <label class="solo-lector" for="texto">Tu mensaje</label>
+  <input id="texto" type="text" placeholder="Escribe a Savia" enterkeyhint="send">
+  <button type="submit">Enviar</button>
+</form>
+<aside id="ayuda" aria-label="Ayuda de la demostración"></aside>
 <noscript><p>Para ver el ejemplo hace falta abrir este fichero en un navegador con JavaScript.</p></noscript>
 <script>
 "use strict";
 var charla = document.getElementById("charla");
-var respuestas = document.getElementById("respuestas");
+var ayuda = document.getElementById("ayuda");
+var caja = document.getElementById("texto");
 var TOPE = 4;
 var SEMANA = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
-var dia, ideas, numero, pintadoEn, hecho, avisado;
+/* lote: la pregunta «¿Guardo esto?» abierta. espera: un diálogo que ha empezado la persona. */
+var dia, ideas, numero, lote, espera, preguntado, avisado, pintadoEn;
 
 function fecha(d) {
   var f = new Date(2026, 11, 24 + d);
@@ -91,40 +109,18 @@ function el(tag, texto, clase) {
   return e;
 }
 function burbuja(quien, partes) {
-  var caja = el("div", "", "msg " + quien);
-  caja.tabIndex = -1;
-  caja.appendChild(el("span", quien === "tu" ? "Tú: " : "Savia: ", "solo-lector"));
+  var b = el("div", "", "msg " + quien);
+  b.tabIndex = -1;
+  b.appendChild(el("span", quien === "tu" ? "Tú" : "Savia", "quien"));
   partes.forEach(function (p) {
-    caja.appendChild(typeof p === "string" ? el("p", p) : p);
+    b.appendChild(typeof p === "string" ? el("p", p) : p);
   });
-  charla.appendChild(caja);
-  return caja;
+  charla.appendChild(b);
+  return b;
 }
 function savia() { return burbuja("savia", [].slice.call(arguments)); }
 function tu(texto) { return burbuja("tu", [texto]); }
 function nota(texto, clase) { charla.appendChild(el("p", texto, clase || "nota")); }
-
-/* Cada opción: [texto, qué hace, es un gesto y no una frase]. */
-function opciones(lista) {
-  respuestas.textContent = "";
-  pintadoEn = Date.now();
-  lista.forEach(function (o) {
-    var b = el("button", o[0], o[2] ? "aparte" : "");
-    b.type = "button";
-    b.addEventListener("click", function () {
-      /* Un doble toque no debe contestar la pregunta siguiente. */
-      if (Date.now() - pintadoEn < 400) return;
-      if (!o[2]) tu(o[0]);
-      var antes = charla.children.length;
-      o[1]();
-      var nuevo = charla.children[antes];
-      charla.scrollTop = charla.scrollHeight;
-      if (nuevo && nuevo.tabIndex === -1) nuevo.focus({ preventScroll: true });
-      else charla.focus({ preventScroll: true });
-    });
-    respuestas.appendChild(b);
-  });
-}
 
 function pendientes() { return ideas.filter(function (i) { return i.estado === "pendiente"; }); }
 function guardados() {
@@ -132,72 +128,55 @@ function guardados() {
     .sort(function (a, b) { return a.n - b.n; });
 }
 
-/* Preguntas del día: una tanda, cuatro como mucho. */
-function tanda(intro) {
-  var lote = pendientes().slice(0, TOPE);
-  var fuera = pendientes().length - lote.length;
-  if (!lote.length) { menu(0); return; }
-  var texto = intro(lote.length);
-  if (fuera) texto += " Como mucho pregunto " + (TOPE === 4 ? "cuatro" : TOPE) +
-    " al día, así que " + (fuera === 1 ? "la que falta queda" : "las que faltan quedan") + " para otro día.";
+/* Preguntas de Savia: una tanda al día, cuatro como mucho, al cerrar una tarea. */
+function tanda() {
+  var items = pendientes().slice(0, TOPE);
+  if (!items.length) return;
+  var fuera = pendientes().length - items.length;
+  var quedo = ideas.some(function (i) { return i.sinContestar && i.estado === "pendiente"; });
+  ideas.forEach(function (i) { i.sinContestar = false; });
+  var texto = (quedo ? "La última vez te quedó una pregunta sin contestar; no guardé nada. " : "") +
+    (items.length === 1 ? "Me queda una cosa por preguntarte." :
+      "Antes de cerrar, te pregunto " + (items.length === 4 ? "cuatro" : items.length) + " cosas para otros días.");
+  if (fuera) texto += " Como mucho pregunto cuatro al día, así que " +
+    (fuera === 1 ? "la que falta queda" : "las que faltan quedan") + " para otro día.";
+  preguntado = true;
+  lote = { items: items, k: 0 };
   savia(texto);
-  preguntar(lote, 0, fuera);
+  preguntar();
 }
-function preguntar(lote, k, fuera) {
-  var idea = lote[k];
-  var frase = el("blockquote", "«" + idea.texto + "»");
+function preguntar() {
+  var idea = lote.items[lote.k];
   savia(
-    el("p", lote.length > 1 ? "¿Guardo esto? (" + (k + 1) + " de " + lote.length + ")" : "¿Guardo esto?"),
-    frase,
+    el("p", lote.items.length > 1 ? "¿Guardo esto? (" + (lote.k + 1) + " de " + lote.items.length + ")" : "¿Guardo esto?"),
+    el("blockquote", "«" + idea.texto + "»"),
     el("p", "Sale de " + idea.sale + " " + cuando(0) + ": «" + idea.dijiste + "»", "origen")
   );
-  function seguir() {
-    if (k + 1 < lote.length) preguntar(lote, k + 1, fuera);
-    else { savia("Ya está. No tengo más preguntas por hoy."); menu(fuera); }
+}
+/* La respuesta vale solo para el texto preguntado y una sola vez. */
+function contestar(que) {
+  if (!lote) return;
+  var idea = lote.items[lote.k];
+  espera = null;
+  if (que === "guardar") {
+    idea.estado = "guardado"; idea.n = ++numero; idea.aprobado = dia;
+    savia("Guardado. Es el recuerdo " + idea.n + ".");
+  } else if (que === "no") {
+    idea.estado = "rechazado";
+    savia("No lo guardo. Borro la frase y no te la vuelvo a proponer con estas mismas palabras.");
+  } else {
+    savia("Vale. No lo guardo; te lo preguntaré otro día.");
   }
-  opciones([
-    ["Guardar", function () {
-      idea.estado = "guardado"; idea.n = ++numero; idea.aprobado = dia;
-      savia("Guardado. Es el recuerdo " + idea.n + "."); seguir();
-    }],
-    ["No guardar", function () {
-      idea.estado = "rechazado";
-      savia("No lo guardo. Borro la frase y no te la vuelvo a proponer con estas mismas palabras."); seguir();
-    }],
-    ["Ahora no", function () {
-      savia("Vale. No lo guardo; te lo preguntaré otro día."); seguir();
-    }],
-    ["Cerrar sin contestar", function () {
-      idea.sinContestar = true;
-      nota("Cierras el móvil sin contestar. No se guarda nada y Savia no insiste hoy.");
-      opciones([["Pasar al día siguiente", manana, true]]);
-    }, true]
-  ]);
+  lote.k += 1;
+  if (lote.k < lote.items.length) preguntar();
+  else { lote = null; savia("Ya está. No tengo más preguntas por hoy."); }
 }
 
-function menu(fuera) {
-  var o = [];
-  if (fuera) o.push(["¿Y lo que falta por preguntar?", function () {
-    savia("Hoy ya te he preguntado cuatro cosas. No pregunto más hasta otro día.");
-    menu(0);
-  }]);
-  if (!hecho) o.push(["Prepara los cambios de hoy", trabajar]);
-  o.push(["¿Qué recuerdas?", function () { recordar(fuera); }]);
-  opciones(o.concat(gestos()));
-}
-function gestos() {
-  var g = [["Pasar al día siguiente", manana, true]];
-  if (dia >= 2) g.push(["Volver a empezar", empezar, true]);
-  return g;
-}
-
-function recordar(fuera) {
+/* Enseña la lista y no añade nada: ni ofrece olvidar ni corregir. */
+function recordar() {
+  espera = null;
   var lista = guardados();
-  if (!lista.length) {
-    savia("No tengo ningún recuerdo guardado.");
-    menu(fuera);
-    return;
-  }
+  if (!lista.length) { savia("No tengo ningún recuerdo guardado."); return; }
   var ol = el("ol");
   lista.forEach(function (i) {
     var li = el("li", "«" + i.texto + "». Lo aprobaste " + cuando(i.aprobado) + ".");
@@ -205,70 +184,76 @@ function recordar(fuera) {
     ol.appendChild(li);
   });
   savia("Recuerdo esto:", ol);
-  var elegido = lista.filter(function (i) { return i.n === 2; })[0] || lista[0];
-  var o = [["Olvida el " + elegido.n, function () { olvidar(elegido, fuera); }]];
-  if (!hecho) o.push(["Prepara los cambios de hoy", trabajar]);
-  opciones(o.concat(gestos()));
 }
-
-function olvidar(idea, fuera) {
+function pedirOlvido() {
+  espera = null;
+  if (!guardados().length) { savia("No tengo ningún recuerdo guardado."); return; }
+  espera = { que: "cual" };
+  savia("¿Cuál? Dime el número.");
+}
+function confirmarOlvido(n) {
+  espera = null;
+  var idea = guardados().filter(function (i) { return i.n === n; })[0];
+  if (!idea) { savia("No tengo ningún recuerdo con el número " + n + "."); return; }
+  espera = { que: "confirmar", idea: idea };
   savia(el("p", "¿Olvido el recuerdo " + idea.n + "?"), el("blockquote", "«" + idea.texto + "»"));
-  opciones([
-    ["Sí, olvídalo", function () {
-      idea.estado = "olvidado";
-      savia("Olvidado. Desde ahora no lo uso. Lo que ya se habló en conversaciones anteriores no se borra.");
-      menu(fuera);
-    }],
-    ["No, déjalo", function () { savia("Lo dejo como estaba."); menu(fuera); }]
-  ]);
+}
+function olvidar(si) {
+  if (!espera || espera.que !== "confirmar") return;
+  var idea = espera.idea;
+  espera = null;
+  if (!si) { savia("No lo olvido."); return; }
+  idea.estado = "olvidado";
+  savia("Olvidado. Desde ahora no lo uso. Lo que ya se habló en conversaciones anteriores no se borra.");
+}
+/* «Déjalo así»: si no había nada a medias, Savia no contesta. */
+function dejar() {
+  var habia = espera && espera.que !== "formato";
+  espera = null;
+  if (habia) savia("No olvido nada.");
 }
 
-function manana() {
-  dia += 1;
-  hecho = false;
-  var f = fecha(dia);
-  nota(f.semana + ", " + f.corta, "dia");
-  nota("Conversación nueva.");
-  menu(0);
-}
-
-/* Se pregunta al cerrar una tarea, nunca a mitad, y una sola vez al día. */
 function trabajar() {
+  espera = null;
   var agrupar = ideas[0];
-  hecho = true;
-  /* La respuesta se queda sola en pantalla; las preguntas llegan cuando la tarea se cierra. */
-  function despues() {
-    if (!pendientes().length) { cerrar(); return; }
-    opciones([["Gracias, ya está", cerrar]]);
-  }
-  function cerrar() {
-    if (!avisado && ideas.some(function (i) { return i.estado === "rechazado"; })) {
-      avisado = true;
-      savia("Lo que me dijiste que no guardara no vuelvo a preguntártelo.");
-    }
-    tanda(function (n) {
-      var sin = ideas.some(function (i) { return i.sinContestar && i.estado === "pendiente"; });
-      ideas.forEach(function (i) { i.sinContestar = false; });
-      return (sin ? "La última vez te quedó una pregunta sin contestar; no guardé nada. " : "") +
-        (n === 1 ? "Me queda una cosa por preguntarte." : "Me quedan " + n + " cosas por preguntarte.");
-    });
-  }
   if (agrupar.estado === "guardado") {
     savia("Hecho: van juntos en una sola propuesta.",
       el("p", "Lo hago así porque lo aprobaste " + cuando(agrupar.aprobado) + ": «" +
         agrupar.texto + "» (recuerdo " + agrupar.n + ").", "origen"));
-    despues();
+    cerrarTarea();
     return;
   }
+  espera = { que: "formato" };
   savia("No tengo guardado cómo quieres los cambios. ¿Juntos o por separado?");
-  opciones([
-    ["Juntos", function () { savia("Hecho: van en una sola propuesta. Solo por esta vez."); despues(); }],
-    ["Por separado", function () { savia("Hecho: van por separado. Solo por esta vez."); despues(); }]
-  ]);
+}
+function formato(juntos) {
+  espera = null;
+  savia(juntos ? "Hecho: van en una sola propuesta. Solo por esta vez." : "Hecho: van por separado. Solo por esta vez.");
+  cerrarTarea();
+}
+function cerrarTarea() {
+  if (preguntado || !pendientes().length) return;
+  if (!avisado && ideas.some(function (i) { return i.estado === "rechazado"; })) {
+    avisado = true;
+    savia("Lo que me dijiste que no guardara no vuelvo a preguntártelo.");
+  }
+  tanda();
 }
 
+function cerrarSinContestar() {
+  lote.items[lote.k].sinContestar = true;
+  lote = null; espera = null;
+  nota("Cierras el móvil sin contestar. No se guarda nada y Savia no insiste hoy.");
+}
+function manana() {
+  dia += 1;
+  lote = null; espera = null; preguntado = false;
+  var f = fecha(dia);
+  nota(f.semana + ", " + f.corta, "dia");
+  nota("Conversación nueva.");
+}
 function empezar() {
-  dia = 0; numero = 0; hecho = true; avisado = false;
+  dia = 0; numero = 0; lote = null; espera = null; preguntado = false; avisado = false;
   ideas = [
     ["Las propuestas de cambio se agrupan, no se abren sueltas", "lo que decidiste", "Junta los cambios, no me abras propuestas sueltas."],
     ["Antes de publicar se repasan las pruebas", "lo que pediste", "Repasa las pruebas antes de publicar nada."],
@@ -279,13 +264,140 @@ function empezar() {
   charla.textContent = "";
   var f = fecha(0);
   nota(f.semana + ", " + f.corta, "dia");
-  ideas.forEach(function (i) { tu(i.dijiste); });
-  savia("Hecho, todo como me has pedido.");
-  tanda(function (n) { return "Antes de cerrar, te pregunto " + (n === 4 ? "cuatro" : n) + " cosas para otros días."; });
-  charla.scrollTop = charla.scrollHeight;
+  nota("Parte inventada del ejemplo: la tarea de hoy ya está terminada.");
+  tanda();
 }
 
+/* Ejecuta algo y deja a la vista el principio de lo nuevo. */
+function hacer(accion, dicho, desdeAyuda) {
+  var antes = charla.children.length;
+  if (dicho) tu(dicho);
+  accion();
+  pintar();
+  var primero = charla.children[antes];
+  if (!primero) return;
+  charla.scrollTop = primero.offsetTop - charla.offsetTop - 8;
+  if (desdeAyuda) {
+    var respuesta = dicho ? charla.children[antes + 1] : primero;
+    ((respuesta && respuesta.tabIndex === -1) ? respuesta : charla).focus({ preventScroll: true });
+  }
+}
+
+/* Todas las frases se pintan igual: ninguna va destacada ni marcada como la esperada. */
+function boton(texto, alTocar) {
+  var b = el("button", texto);
+  b.type = "button";
+  b.addEventListener("click", function () {
+    /* Un doble toque no debe contestar la pregunta siguiente. */
+    if (Date.now() - pintadoEn < 400) return;
+    alTocar();
+  });
+  return b;
+}
+function frase(texto, accion) {
+  return boton(texto, function () { hacer(accion, texto, true); });
+}
+function grupo(destino, titulo, botones) {
+  if (titulo) destino.appendChild(el("h3", titulo));
+  var fila = el("div", "", "fila");
+  botones.forEach(function (b) { fila.appendChild(b); });
+  destino.appendChild(fila);
+}
+
+function pintar() {
+  pintadoEn = Date.now();
+  ayuda.textContent = "";
+  ayuda.scrollTop = 0;
+  ayuda.appendChild(el("h2", "Ayuda de la demostración · Tú puedes decir…"));
+
+  if (espera && espera.que === "confirmar") {
+    grupo(ayuda, "Sobre olvidar el recuerdo " + espera.idea.n, [
+      frase("Sí, olvídalo", function () { olvidar(true); }),
+      frase("No, no lo olvides", function () { olvidar(false); })
+    ]);
+  }
+  if (espera && espera.que === "cual") {
+    grupo(ayuda, "Cuál quieres olvidar", guardados().map(function (i) {
+      return frase("El " + i.n + ": «" + i.texto + "»", function () { confirmarOlvido(i.n); });
+    }).concat([frase("Ninguno", dejar)]));
+  }
+  if (espera && espera.que === "formato") {
+    grupo(ayuda, "Sobre los cambios", [
+      frase("Juntos", function () { formato(true); }),
+      frase("Por separado", function () { formato(false); })
+    ]);
+  }
+  if (lote) {
+    grupo(ayuda, "Sobre «" + lote.items[lote.k].texto + "»", [
+      frase("Guardar", function () { contestar("guardar"); }),
+      frase("No guardar", function () { contestar("no"); }),
+      frase("Ahora no", function () { contestar("luego"); })
+    ]);
+  }
+
+  var otras = [
+    frase("Prepara los cambios de hoy", trabajar),
+    frase("¿Qué recuerdas?", recordar),
+    boton("Preguntar otra cosa…", function () { caja.focus(); }),
+    frase("Déjalo así", dejar)
+  ];
+  if (guardados().length && !(espera && (espera.que === "cual" || espera.que === "confirmar"))) {
+    otras.push(frase("Quiero olvidar uno", pedirOlvido));
+  }
+  grupo(ayuda, "Cuando quieras", otras);
+
+  var demo = el("div", "", "demo");
+  var mandos = [boton("Pasar al día siguiente", function () { hacer(manana, "", true); })];
+  if (lote) mandos.push(boton("Cerrar sin contestar", function () { hacer(cerrarSinContestar, "", true); }));
+  mandos.push(boton("Volver a empezar", function () { empezar(); pintar(); charla.scrollTop = 0; }));
+  grupo(demo, "Mandos del ejemplo (no los dices tú)", mandos);
+  ayuda.appendChild(demo);
+}
+
+/* Lo que la persona escribe. Se entiende poco: es un ejemplo. */
+function entender(dicho) {
+  var t = dicho.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[¿?¡!.,]/g, "").trim();
+  var numeroDicho = (t.match(/\d+/) || [])[0];
+  var confirmando = espera && espera.que === "confirmar";
+  if (/\bno\b.*\bolvid/.test(t)) {
+    return confirmando ? function () { olvidar(false); } : function () { espera = null; savia("No olvido nada."); };
+  }
+  if (confirmando && /^si\b/.test(t)) return function () { olvidar(true); };
+  if (confirmando && /^no$/.test(t)) return function () { olvidar(false); };
+  if (/\bolvid/.test(t)) return numeroDicho ? function () { confirmarOlvido(Number(numeroDicho)); } : pedirOlvido;
+  if (espera && espera.que === "cual") {
+    if (/^(el )?\d+$/.test(t)) return function () { confirmarOlvido(Number(numeroDicho)); };
+    if (/^ninguno/.test(t)) return dejar;
+  }
+  if (/que recuerdas|que tienes guardado/.test(t)) return recordar;
+  if (lote) {
+    if (/^no (lo )?guard/.test(t)) return function () { contestar("no"); };
+    if (/^guarda(r|lo)?$/.test(t)) return function () { contestar("guardar"); };
+    if (/^ahora no$/.test(t)) return function () { contestar("luego"); };
+  }
+  if (espera && espera.que === "formato") {
+    if (/junt/.test(t)) return function () { formato(true); };
+    if (/separad/.test(t)) return function () { formato(false); };
+  }
+  if (/^prepara/.test(t)) return trabajar;
+  if (/^dejalo/.test(t)) return dejar;
+  return function () {
+    espera = null;
+    savia(lote && /^(si|no|vale|ok)$/.test(t) ?
+      "Para la pregunta que te hice, dime «guardar», «no guardar» o «ahora no»." :
+      "En este ejemplo no sé contestar a eso.");
+  };
+}
+document.getElementById("escribir").addEventListener("submit", function (e) {
+  e.preventDefault();
+  var dicho = caja.value.trim();
+  if (!dicho) return;
+  caja.value = "";
+  hacer(entender(dicho), dicho, false);
+});
+
 empezar();
+pintar();
 </script>
 </body>
 </html>

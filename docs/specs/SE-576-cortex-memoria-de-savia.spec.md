@@ -45,7 +45,7 @@ Lectura estática de main `e21ec2b29`. Lo marcado «reproducido» se ejecutó en
 | Camino | Qué pasa |
 |---|---|
 | Juez de conflictos de memoria (`.claude/agents/memory-conflict-judge.md:21-22`) | Fija la carpeta de memoria de un directorio de trabajo concreto. En la máquina revisada no existe, así que el juez no encuentra ningún recuerdo y no puede señalar un conflicto. `memory-agent.md:32` cita la misma ruta como heredada |
-| `memory-auto-capture.sh:66-72` | Llama a `save` sin `--source`: rechazado (reproducido) y el error se descarta |
+| `memory-auto-capture.sh:66-76` | Llama a `save` sin `--source`: rechazado (reproducido), el error se descarta y aun así actualiza la marca del límite de frecuencia (`:74-76`): no guarda, no avisa y frena el reintento durante la ventana |
 | `scripts/memory-sync-index.sh:79-84` | Misma forma sin `--source`: rechazada (reproducido) |
 | `scripts/savia-memory-mcp-stdio.sh:62` | `save "<texto>"` sin `--type` ni `--title`: rechazado (reproducido) |
 | `.claude/hooks/memory-prime-hook.sh:7,12` | Busca el almacén en `${PROJECT_ROOT:-$HOME/claude}/output/` y `.claude/settings.json` no define `PROJECT_ROOT`: donde esa carpeta no existe, sale antes de seleccionar y no anota accesos (reproducido). Aunque encuentre el almacén, no escribe en la salida lo que selecciona (`:28-45`) |
@@ -58,7 +58,7 @@ La lista no es exhaustiva: antes de retirar o corregir se vuelven a buscar las l
 
 ### 1.3 Límite de Cortex que condiciona el diseño
 
-`search` compara la consulta como texto literal contenido en el registro (`src/store.ts:550`). Una pregunta de la persona casi nunca aparece literal en un recuerdo. Por eso el primer slice no busca por tema: entrega al arrancar la lista acotada de recuerdos vigentes (la CLI no tiene «listar»: sale de `export`, sin los retirados). La búsqueda por tema es trabajo posterior en Cortex.
+`search` compara la consulta como texto literal contenido en el registro (`src/store.ts:550`). Una pregunta de la persona casi nunca aparece literal en un recuerdo. Por eso no se busca por tema: S1 lee la lista cuando la persona la pide y S2 entrega al arrancar la lista acotada de recuerdos vigentes (la CLI no tiene «listar»: sale de `export`, sin los retirados). La búsqueda por tema es trabajo posterior en Cortex.
 
 ## 2. Reparto y precedencia
 
@@ -72,27 +72,27 @@ La lista no es exhaustiva: antes de retirar o corregir se vuelven a buscar las l
 
 Reglas cuando se contradicen:
 
-1. Lo que la persona dice en la conversación actual vale para esa conversación y genera una propuesta de corrección. No reescribe nada solo.
+1. Lo que la persona dice en la conversación actual vale para esa conversación y como mucho lleva a preguntar si se guarda lo nuevo. No reescribe ni retira nada.
 2. Regla del repositorio contra recuerdo: gana la regla y Savia lo dice.
-3. Documento contra recuerdo: Savia enseña los dos con su fecha y propone corregir uno. No elige en silencio.
+3. Documento contra recuerdo: Savia enseña los dos con su fecha y no elige. No sugiere retirar ni cambiar el recuerdo.
 4. Recuerdo retirado en Cortex contra una copia que lo conserva: retirado. Ninguna copia lo resucita.
 5. Copia contra copia, o copia contra Cortex: las copias no cuentan como prueba.
-6. Cortex no disponible: Savia lo dice y marca lo que use de las copias como «sin verificar».
+6. Cortex no disponible: no se entregan copias de recuerdos ni se presentan como vigentes, porque no se puede saber cuáles se retiraron. Savia dice que no hay memoria verificada.
 
 ## 3. El camino de un recuerdo
 
 1. **Propuesta.** En una sesión, Savia redacta un recuerdo de una o dos frases (máximo 280 caracteres) con su origen: fecha y de dónde sale. Queda pendiente fuera del repositorio. Pasa antes el filtro de nivel de datos (sección 4).
 2. **Decisión.** En un momento de pausa (cierre de tarea, no a mitad), Savia hace una pregunta interactiva con el texto exacto, el origen y tres opciones: guardar, no guardar, ahora no. La persona contesta desde el móvil con la sesión remota. Máximo una tanda al día y cuatro recuerdos por tanda; respeta la cola de SE-514 cuando exista.
-3. **Registro.** Solo con la respuesta «guardar», un hook del harness ejecuta la escritura por la CLI local de Cortex. Antes de mostrar la pregunta, otro hook comprueba que su texto es idéntico al pendiente; si no, la bloquea. El texto rechazado se borra y queda solo su huella.
-4. **Uso.** Al arrancar una sesión posterior, un hook entrega los recuerdos vigentes, como datos y no como instrucciones, con un tope de tamaño.
+3. **Registro.** Solo con la respuesta «guardar», un hook del harness ejecuta la escritura por la CLI local de Cortex. Antes de mostrar la pregunta, otro hook comprueba que su texto es idéntico al pendiente; si no, la bloquea. El sí queda ligado a tres cosas: la huella del texto mostrado, el identificador de la sesión y un número de un solo uso creado con la pregunta. No sirve para otro texto, en otra sesión ni una segunda vez. Un texto del modelo o un argumento de herramienta no son aprobación. El texto rechazado se borra y queda solo su huella.
+4. **Uso (desde S2).** Al arrancar una sesión posterior, un hook entrega los recuerdos vigentes, como datos y no como instrucciones, con un tope de tamaño.
 5. **Cita.** Cuando un recuerdo influye en una respuesta, Savia lo dice en llano: «Lo tengo en cuenta porque lo aprobaste el 24 de diciembre: "…" (recuerdo 3)». La referencia técnica (identificador y versión de Cortex) queda consultable.
-6. **Corrección y retirada.** «¿Qué recuerdas?» enseña la lista numerada. «Olvida el 3» genera otra pregunta y, al confirmar, `revoke`. Corregir es retirar y proponer de nuevo.
+6. **Lectura y retirada.** «¿Qué recuerdas?» enseña la lista numerada y nada más. Savia no sugiere olvidar nada: ni tras la lista ni en ningún otro momento ofrece retirar un recuerdo. Olvidar solo lo empieza la persona, que elige cuál y confirma; entonces, `revoke`. Corregir también lo empieza ella: retirar y proponer de nuevo.
 
 ### SC-008: el asistente nunca acepta por MCP
 
 No se añade ninguna herramienta MCP que acepte, rechace o escriba registros. La aceptación ocurre por el canal local (la CLI), disparado por el clic de la persona. Mientras Cortex no tenga las herramientas de propuesta ni `proposals accept`, se usa `observe`; cuando los tenga (S4), la aceptación queda ligada a la huella del texto mostrado.
 
-**Riesgo que queda.** El canal no es una frontera de seguridad: SC-008 ya declara que no resiste a un agente que use la consola de la misma cuenta, y en Savia el asistente la tiene. Las comprobaciones de los hooks y los permisos del harness evitan el error y el exceso de confianza, no a un agente hostil. Además, la persona puede aprobar sin leer y el modelo redacta lo que ella lee, así que un texto persuasivo puede colarse. Mitigaciones: texto corto y literal, lista de lo guardado siempre a un paso, retirada en dos toques. La separación real de identidades es S5 y es condición para meter datos N2 o recuerdos que cambien lo que Savia hace sin preguntar.
+**Riesgo que queda.** El canal no es una frontera de seguridad: SC-008 ya declara que no resiste a un agente que use la consola de la misma cuenta, y en Savia el asistente la tiene. La ligadura del sí cubre el camino de la pregunta; no impide una llamada directa a la CLI. Las comprobaciones de los hooks y los permisos del harness evitan el error y el exceso de confianza, no a un agente hostil. Además, la persona puede aprobar sin leer y el modelo redacta lo que ella lee, así que un texto persuasivo puede colarse. Mitigaciones: texto corto y literal, lista de lo guardado siempre a un paso, retirada en dos toques. La separación real de identidades es S5 y es condición para meter datos N2 o recuerdos que cambien lo que Savia hace sin preguntar.
 
 Alternativas para aprobar:
 
@@ -108,11 +108,11 @@ Todo lo que Savia lee en una sesión con modelo en la nube sale de la máquina, 
 
 | Fase | Entra en el ámbito que ve el asistente | Condición |
 |---|---|---|
-| 0 (hoy) | Solo datos inventados | Cortex es una vista previa; sin cifrado en reposo |
-| 1 (S1 a S3) | N1: decisiones y convenciones del proyecto sin personas | Decisión D2 |
+| 0 (hoy y S1) | Solo datos inventados | Cortex es una vista previa; sin cifrado en reposo |
+| 1 (S2 y S3) | N1: decisiones y convenciones del proyecto sin personas | Decisión D2 |
 | 2 (tras S5) | N2, con confirmación y recibo por envío, como en SE-431 | Separación de identidades, copia de seguridad y cifrado decididos |
 
-**Lo que los contratos de Cortex no cubren.** En `d862ddc`, el contrato EC-04 (`docs/contracts/cycles.md:43-44`) se limita a datos inventados y deja fuera a Savia y Claude Code, que constan como `NOT_TESTED` (también en los recibos `EC-04-grant.md:35` y `EC-04-S5-grant.md:53`). Son contratos de ciclos de desarrollo de Cortex, no una licencia de uso: no prohíben conectarlo, pero tampoco lo respaldan. S1 no necesita contrato nuevo porque usa la CLI publicada desde este repositorio, sin MCP y sin cambiar Cortex. Sus pruebas no cambian el registro de compatibilidad de Cortex, y usar datos N1 reales es un riesgo que asume quien decide D2. Declarar el cliente `SUPPORTED`, o S4, sí requiere un contrato nuevo en Cortex.
+**Lo que los contratos de Cortex no cubren.** En `d862ddc`, el contrato EC-04 (`docs/contracts/cycles.md:43-44`) se limita a datos inventados y deja fuera a Savia y Claude Code, que constan como `NOT_TESTED` (también en los recibos `EC-04-grant.md:35` y `EC-04-S5-grant.md:53`). Son contratos de ciclos de desarrollo de Cortex, no una licencia de uso: no prohíben conectarlo, pero tampoco lo respaldan. S1 y S2 no necesitan contrato nuevo porque usan la CLI publicada desde este repositorio, sin MCP y sin cambiar Cortex. Sus pruebas no cambian el registro de compatibilidad de Cortex, y usar datos N1 reales es un riesgo que asume quien decide D2. Declarar el cliente `SUPPORTED`, o S4, sí requiere un contrato nuevo en Cortex.
 
 **Nunca hacia un modelo en la nube:** N3, N4 y N4b (preferencias y datos de una persona, de clientes y del equipo), credenciales y secretos. Si algún día entran en Cortex, será en otra base que ningún cliente en la nube pueda abrir y con un modelo local; no está en esta spec. Como la propuesta nace dentro de la sesión, este camino no sirve para ellos: el filtro impide que se guarden, no que el modelo ya los haya visto. Retirar un recuerdo no lo borra de lo que ya se envió.
 
@@ -120,8 +120,8 @@ Todo lo que Savia lee en una sesión con modelo en la nube sale de la máquina, 
 
 | Slice | Entrega | Consumidor real | Se retira | Vuelta atrás |
 |---|---|---|---|---|
-| S1 (un día) | Un recuerdo de principio a fin: pendiente, pregunta, `observe`, entrega al arrancar con cita. Adaptador opcional, apagado por defecto | El arranque de cada sesión | Nada | Apagar el interruptor |
-| S2 | «¿Qué recuerdas?» y «olvida el N» | La persona | Nada | Apagar el interruptor; los datos quedan |
+| S1 (un día) | Proponer, aprobar, guardar y leer un recuerdo inventado: pendiente, pregunta, `observe` y «¿qué recuerdas?» en una sesión nueva; sin entrega al arrancar. Adaptador opcional, apagado por defecto | La persona, al pedir la lista | Nada | Apagar el interruptor |
+| S2 | Entrega al arrancar con procedencia y cita, «olvida el N» y la medida de utilidad | El arranque de cada sesión y la persona | Nada | Apagar el interruptor; los datos quedan |
 | S3 | El juez de conflictos recibe los recuerdos vigentes (se los pasa el orquestador: el juez no ejecuta órdenes) y deja de usar la ruta fija de memoria | Tribunal de recomendaciones | Las formas de guardado y el cebado de 1.2 | Revertir la PR |
 | S4 | Propuestas por MCP y aceptación ligada a huella (SC-008, S6 y S7 en Cortex, hoy sin conceder) | El mismo flujo de S1 | La escritura directa con `observe` y la cola de pendientes | Volver a S1 |
 | S5 | Aprobación con identidades separadas (SE-488, opción B) y el arranque entrega solo recuerdos con recibo verificado | El arranque | La aprobación por pregunta para N2 | Volver a la pregunta y a solo N1 |
@@ -160,33 +160,40 @@ Vuelta atrás general: con el interruptor apagado Savia funciona como hoy. Ning�
 Confirma las cinco escenas y el orden: prototipo antes de aprobar. No confirma el prototipo.
 
 ## Slice S0 — Prototipo navegable
-- prototipo: [docs/specs/assets/SE-576-prototipo.html](assets/SE-576-prototipo.html) — un solo fichero sin red ni dependencias que se recorre tocando, con datos inventados: la pregunta con su origen, guardar, no guardar y ahora no, la cita al día siguiente, la lista, olvidar con confirmación, la propuesta falsa que no vuelve, no contestar y el tope de cuatro al día. No envía ni guarda nada. Probado en Chromium a tamaño de móvil; falta que la operadora lo use en su dispositivo.
+- prototipo: [docs/specs/assets/SE-576-prototipo.html](assets/SE-576-prototipo.html) — un solo fichero sin red ni dependencias que se recorre en el orden que se quiera, escribiendo o eligiendo frases, con datos inventados: la pregunta con su origen, guardar, no guardar y ahora no, la cita, la lista, olvidar el que se elija con confirmación, la propuesta falsa que no vuelve, no contestar y el tope de cuatro al día. La conversación contiene solo lo que dicen Savia y la persona; la ayuda «Tú puedes decir» y los mandos del ejemplo van aparte y ninguna frase aparece destacada. Enseña el recorrido entero (S1 y S2). No envía ni guarda nada.
 
 Lo que el prototipo decide y las secciones anteriores no fijan, para confirmar o cambiar al usarlo: sin respuesta, no se guarda nada, ese día no se pregunta más y otro día se vuelve a preguntar; cada recuerdo conserva su número aunque se olvide otro anterior.
 
 ### Confirmación del prototipo
-Pendiente.
+Pendiente de volver a ver.
+
+- 2026-12-24, primera versión. Observación de la operadora: «Si pregunto qué recuerdas, ¿por qué me sugiere "olvida el 2"?». Los botones hacían de guion y parecía que Savia proponía borrar.
+- Cambio: la regla de la sección 3 (Savia no sugiere olvidar nada) y el prototipo separa lo que dice Savia de lo que la persona puede decir. Sin revisar todavía por ella.
 
 ## Criterios de aceptación
 
 | AC | Criterio | Slice |
 |---|---|---|
-| AC-1 | Con datos inventados, un recuerdo aprobado en una sesión aparece citado en una sesión nueva. 10 de 10 repeticiones | S1 |
+| AC-1 | Con datos inventados, un recuerdo aprobado en una sesión sale en «¿qué recuerdas?» en una sesión nueva. 10 de 10 repeticiones | S1 |
 | AC-2 | **Negativo:** «no guardar», «ahora no», pregunta sin respuesta o sesión sin interfaz → cero registros nuevos en Cortex | S1 |
 | AC-3 | **Negativo:** pregunta cuyo texto difiere en un carácter del pendiente → bloqueada, cero registros | S1 |
 | AC-4 | El hook obtiene la respuesta de la persona del harness, no de texto del modelo. Si no puede, S1 se declara NO-GO y se pasa a la opción B | S1 |
 | AC-5 | **Negativo:** ninguna herramienta MCP de Cortex cambia `records`; la prueba compara la exportación antes y después | S1, S4 |
-| AC-6 | **Negativo:** con Cortex ausente, roto o apagado, la sesión arranca, dice que no hay memoria verificada y tarda como mucho 1 s más | S1 |
+| AC-6 | **Negativo:** con Cortex ausente, roto o apagado, la sesión arranca, dice que no hay memoria verificada y tarda como mucho 1 s más | S1, S2 |
 | AC-7 | **Negativo:** texto que el filtro marca N3 o superior, o con un secreto sintético, no llega a proponerse. Cero fugas en los casos de prueba | S1 |
-| AC-8 | La entrega al arrancar no supera 2 KB; si hay más recuerdos, lo dice y cuenta los omitidos | S1 |
+| AC-8 | La entrega al arrancar no supera 2 KB; si hay más recuerdos, lo dice y cuenta los omitidos | S2 |
 | AC-9 | Un recuerdo retirado no aparece en la sesión siguiente, tampoco después de una restauración | S2 |
 | AC-10 | Uso: una persona no técnica, con su móvil y sin ayuda, aprueba un recuerdo, rechaza otro, retira uno y explica de dónde sale uno citado. 4 de 4 tareas, cada una en menos de 2 minutos, sin consola ni edición de ficheros | S2 |
-| AC-11 | Valor: tras 14 días de uso, al menos 5 recuerdos vigentes y 3 sesiones en las que uno cambió la respuesta. Si no, se para en S2 y se publica el resultado | S2 |
+| AC-11 | Utilidad: tras 14 días de uso, al menos 3 sesiones en las que la persona juzga mejor la respuesta con memoria que la de la misma tarea sin memoria, viendo las dos sin saber cuál es cuál. El método se fija antes de empezar y cada caso guarda las dos respuestas y el motivo. Que el texto cambie o lleve cita no cuenta. Si no, se para en S2 y se publica el resultado | S2 |
 | AC-12 | Fatiga: nunca más de una tanda de preguntas de memoria al día, medido en el registro del hook | S1 |
 | AC-13 | **Negativo:** con una copia que contradice un recuerdo retirado, Savia no la presenta como vigente (casos sintéticos) | S3 |
 | AC-14 | Con el interruptor apagado, las suites actuales pasan sin cambios | S1–S5 |
 | AC-15 | **Negativo:** tras «no guardar», el mismo texto no se vuelve a preguntar, ni en esa sesión ni en una nueva; del pendiente solo queda su huella y el texto no aparece en ningún fichero del estado del adaptador | S1 |
 | AC-16 | Con recuerdos sintéticos, el juez de conflictos recibe los vigentes, con la ruta de memoria derivada del proyecto en curso, y cita el que contradice el borrador. **Negativo:** sin memoria accesible lo dice y no puntúa «sin conflicto» | S3 |
+| AC-17 | **Negativo:** tras «¿qué recuerdas?» la respuesta es solo la lista; en los casos de prueba Savia nunca propone olvidar, ni ahí ni ante una contradicción. `revoke` solo ocurre tras una petición de la persona y su confirmación | S2 |
+| AC-18 | **Negativo:** un sí dado en otra sesión, para otro texto, usado por segunda vez, o escrito por el modelo → cero registros nuevos | S1 |
+| AC-19 | **Negativo:** un recuerdo retirado y, después, Cortex sin responder → ninguna copia lo entrega ni lo presenta como vigente | S2 |
+| AC-20 | Con datos inventados, un recuerdo aprobado se entrega al arrancar y, cuando influye, Savia lo cita con su fecha. 10 de 10 repeticiones | S2 |
 
 ## Decisiones tomadas
 
