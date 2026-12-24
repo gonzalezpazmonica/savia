@@ -1,8 +1,9 @@
 # Suites que juzgan el repo entero: scripts/ci-changed-suites.sh las añade en cada CI, cambie lo que cambie.
-# Todo lint (fichero con «lint» en el nombre bajo scripts/ o tests/) y toda lista base tienen que estar aquí;
-# tests/test-ci-global-suites.bats falla si no.
+# Todo lint (fichero con «lint» en el nombre bajo scripts/ o tests/) y toda lista base (scripts/*.baseline,
+# tests/baselines/lint-* y tests/baselines/*.tsv) tienen que estar aquí; tests/test-ci-global-suites.bats falla si no.
+# Una suite que barre el árbol real sin lint propio se apunta a mano: el control no la detecta.
 #
-#   global <suite> <lint que ejercita, o ->
+#   global <suite> <lint o lista base que ejercita, o ->
 #   local  <lint o suite> <por qué no corre siempre>
 
 global tests/test-ci-global-suites.bats -
@@ -23,6 +24,10 @@ global tests/test-se483-identity.bats -
 global tests/test-spec050-retirada.bats -
 global tests/test-gitignore-scanner-exceptions.bats -
 global tests/bats/se535-ac6-skills-externas.bats -
+global tests/test-gates-basura-bloquea.bats tests/baselines/gates-basura-permite.tsv
+global tests/test-vi-enmiendas-20261201.bats -
+global tests/test-check-pinned-installs.bats -
+global tests/test-se442-alertas-medias.bats -
 
 local scripts/code-twin-lint.sh sin barrido del repo: sus suites juzgan fixtures y el piloto
 local scripts/context-jit-lint.sh sin suite que juzgue el árbol real
