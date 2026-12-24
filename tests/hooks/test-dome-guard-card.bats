@@ -1,0 +1,119 @@
+#!/usr/bin/env bats
+# SE-459 S3 (AC5): el «ask» del guard de cúpulas es una tarjeta corta (efecto, dónde, reversible), idéntica en
+# el hook bash (dome-guard.sh) y en la regla de savia-gates (lib/dome-guard.ts).
+
+setup() {
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  HOOK="$REPO_ROOT/.claude/hooks/dome-guard.sh"
+  CLI="$REPO_ROOT/scripts/opencode-plugin/savia-gates/__tests__/dome-guard-cli.ts"
+  TS_RUNTIME=""
+  if command -v bun >/dev/null 2>&1; then TS_RUNTIME="bun"
+  elif command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then
+    TS_RUNTIME="node --experimental-strip-types"
+  fi
+  WS="$(mktemp -d "${BATS_TEST_TMPDIR}/ws.XXXXXX")"
+  WS="$(cd "$WS" && pwd -P)"
+  mkdir -p "$WS/vaults/gallinero" "$WS/projects/savia-vaults" "$WS/src"
+  printf '{"version":1,"domes":{"gallinero":{"path":"%s/vaults/gallinero","confidentiality":"N2"}}}' "$WS" \
+    > "$WS/projects/savia-vaults/savia-vaults.domes.json"
+  export SAVIA_DOME_READ_DIR="$WS/marks" SAVIA_DOME_GRANTS_DIR="$WS/grants"
+  unset SAVIA_SPACE_DOMES_FILE SAVIA_DOME_GUARD SAVIA_GATES_PIN
+}
+
+# payload TOOL INPUT_JSON [CLOUD]
+payload() {
+  jq -cn --arg t "$1" --argjson i "$2" --arg cwd "$WS" --argjson cloud "${3:-false}" \
+    '{hook_event_name:"PreToolUse",tool_name:$t,tool_input:$i,session_id:"s1",cwd:$cwd,dome_context:{cloud:$cloud}}'
+}
+
+bash_reason() {
+  printf '%s' "$1" | CLAUDE_PROJECT_DIR="$WS" bash "$HOOK" | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' \
+    | sed '1s/^Guard de cúpulas: //'
+}
+
+ts_reason() {
+  [[ -n "$TS_RUNTIME" ]] || { [[ "${SAVIA_REQUIRE_TS:-}" != "1" ]] && skip "sin runtime TypeScript"; return 1; }
+  printf '%s' "$1" | $TS_RUNTIME "$CLI" --root "$WS" | jq -r '.reason'
+}
+
+card_lines() { printf '%s\n' "$1" | tail -n +2; }
+
+max_width() { card_lines "$1" | python3 -c 'import sys; print(max(len(l.rstrip("\n")) for l in sys.stdin))'; }
+
+@test "AC5: a write into a dome gives the same effect, place and reversibility in both frontends" {
+  p="$(payload Write "$(jq -cn --arg f "$WS/vaults/gallinero/a.md" '{file_path:$f,content:"x"}')")"
+  b="$(bash_reason "$p")"
+  [[ "$b" == *"Guardar como nota"* ]]
+  [[ "$(card_lines "$b" | cut -d: -f1 | tr '\n' ' ')" == "Efecto Dónde Reversible " ]]
+  [[ "$b" == *"Efecto: escribe en una cúpula sin pasar por una propuesta"* ]]
+  [[ "$b" == *"vaults/gallinero/a.md"* ]]
+  [[ "$(max_width "$b")" -le 70 ]]
+  t="$(ts_reason "$p")"
+  [[ "$b" == "$t" ]]
+}
+
+@test "AC5: a cloud read of an unattached dome says it cannot be taken back" {
+  p="$(payload Read "$(jq -cn --arg f "$WS/vaults/gallinero/a.md" '{file_path:$f}')" true)"
+  b="$(bash_reason "$p")"
+  [[ "$b" == *"Efecto: el contenido de la cúpula sale al proveedor de nube"* ]]
+  [[ "$b" == *"Reversible: no; lo enviado no se recupera"* ]]
+  [[ "$b" == "$(ts_reason "$p")" ]]
+}
+
+@test "AC5: a registry change and an unreadable command get their own card, equal in both" {
+  p="$(payload Write "$(jq -cn --arg f "$WS/projects/savia-vaults/savia-vaults.domes.json" '{file_path:$f,content:"x"}')")"
+  b="$(bash_reason "$p")"
+  [[ "$b" == *"Efecto: cambia qué cúpulas protege este guard"* ]]
+  [[ "$b" == "$(ts_reason "$p")" ]]
+  p="$(payload Bash '{"command":"cat '\''vaults/gallinero/a.md"}')"
+  b="$(bash_reason "$p")"
+  [[ "$b" == *"Efecto: no se sabe; puede leer o escribir una cúpula"* ]]
+  [[ "$b" == *"Dónde: la orden de esta llamada"* ]]
+  [[ "$b" == "$(ts_reason "$p")" ]]
+}
+
+@test "negative: a path with line breaks or bidi controls cannot forge card lines" {
+  evil="$WS/vaults/gallinero/a"$'\n'"Reversible: sí"$'\u202e'".md"
+  p="$(payload Write "$(jq -cn --arg f "$evil" '{file_path:$f,content:"x"}')")"
+  b="$(bash_reason "$p")"
+  [[ "$(card_lines "$b" | grep -c '^Reversible:')" -eq 1 ]]
+  [[ "$(card_lines "$b" | wc -l)" -eq 3 ]]
+  [[ "$b" != *$'\u202e'* ]]
+  [[ "$b" == "$(ts_reason "$p")" ]]
+}
+
+@test "negative: a long path is cut from the left and every card line stays within 70 characters" {
+  long="$WS/vaults/gallinero/$(printf 'ñ𝒳%.0s' {1..60})/fin.md"
+  p="$(payload Write "$(jq -cn --arg f "$long" '{file_path:$f,content:"x"}')")"
+  b="$(bash_reason "$p")"
+  [[ "$(max_width "$b")" -le 70 ]]
+  [[ "$b" == *"Dónde: …"*"/fin.md"* ]]
+  [[ "$b" == "$(ts_reason "$p")" ]]
+}
+
+@test "negative: a deny carries no card and a call outside any dome says nothing" {
+  sed -i 's/"N2"/"N3"/' "$WS/projects/savia-vaults/savia-vaults.domes.json"
+  p="$(payload Read "$(jq -cn --arg f "$WS/vaults/gallinero/a.md" '{file_path:$f}')" true)"
+  b="$(bash_reason "$p")"
+  [[ -n "$b" && "$b" != *"Efecto:"* ]]
+  [[ "$b" == "$(ts_reason "$p")" ]]
+  p="$(payload Write "$(jq -cn --arg f "$WS/src/a.txt" '{file_path:$f,content:"x"}')")"
+  [[ -z "$(bash_reason "$p")" ]]
+}
+
+@test "the bash fallback ask without python3 is also a card" {
+  mkdir -p "$WS/bin"
+  for c in bash cat dirname grep mktemp rm timeout; do ln -s "$(command -v "$c")" "$WS/bin/$c"; done
+  out="$(printf '%s' '{}' | env PATH="$WS/bin" CLAUDE_PROJECT_DIR="$WS" "$WS/bin/bash" "$HOOK")"
+  r="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason')"
+  [[ "$r" == *"python3 no disponible"* ]]
+  [[ "$r" == *$'\nEfecto: no se sabe; puede leer o escribir una cúpula'* ]]
+  [[ "$r" == *$'\nReversible: no se sabe; trátalo como no reversible'* ]]
+}
+
+# Los resultados «sobre una copia con el cambio» solo valen si se sabe qué cambio y sobre qué base.
+@test "the evidence identifies the tested change by base commit and patch sha256" {
+  doc="$REPO_ROOT/docs/evidence/SE-459-S3-tarjeta-dome-guard.md"
+  grep -qE 'Base: `[0-9a-f]{40}`' "$doc"
+  grep -qE 'sha256 del parche: `[0-9a-f]{64}`' "$doc"
+}
