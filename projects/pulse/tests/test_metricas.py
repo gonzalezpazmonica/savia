@@ -6,6 +6,7 @@ import ast
 import glob
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -47,7 +48,17 @@ ESPERADO = {"estado": "ok", "terminadas": 4, "bien": 2, "fallidas": 1, "interrum
 
 def puertas_traseras(arbol):
     """Usos que saltan la lista de importaciones: órdenes por `os` e `__import__`."""
-    return []
+    orden = re.compile(r"system|popen|exec\w+|spawn\w+|posix_spawn\w*")
+    hallados = []
+    for nodo in ast.walk(arbol):
+        if isinstance(nodo, ast.Attribute) and isinstance(nodo.value, ast.Name) and nodo.value.id == "os":
+            if orden.fullmatch(nodo.attr):
+                hallados.append("os." + nodo.attr)
+        elif isinstance(nodo, ast.ImportFrom) and nodo.module == "os":
+            hallados += ["os." + a.name for a in nodo.names if a.name == "*" or orden.fullmatch(a.name)]
+        elif isinstance(nodo, ast.Name) and nodo.id == "__import__":
+            hallados.append("__import__")
+    return hallados
 
 
 class Base(unittest.TestCase):
