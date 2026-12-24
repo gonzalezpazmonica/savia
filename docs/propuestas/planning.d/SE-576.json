@@ -1,0 +1,9 @@
+{
+  "id": "SE-576",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "Cortex como memoria de Savia",
+  "evidence": "docs/specs/SE-576-cortex-memoria-de-savia.spec.md",
+  "note": "Cortex como memoria de Savia: inventario comprobado, reparto y precedencia, camino de un recuerdo con aprobación desde el móvil sin aceptación por MCP, niveles de datos y slices. Solo spec; decisiones D1 a D5 pendientes."
+}
