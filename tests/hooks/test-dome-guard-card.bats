@@ -180,9 +180,68 @@ bash_payload() { payload Bash "$(jq -cn --arg c "$1" '{command:$c}')"; }
   [[ "$(bash_reason "$p")" == *"Dónde: "*"vaults/gallinero/a.md"* ]]
 }
 
+# El «Dónde» solo puede salir de una herramienta cuyas claves de ruta conoce el guard.
+@test "P2-2: a tool the guard does not know, or no tool at all, gets no place" {
+  dome="$WS/vaults/gallinero"
+  for c in "mcp__fs__move_file $(jq -cn --arg f "$WS/src/a" --arg d "$dome/a" '{path:$f,destination:$d}')" \
+    " $(jq -cn --arg c "rm -rf $dome" --arg f "$WS/src/a" '{command:$c,file_path:$f}')"; do
+    p="$(payload "${c%% *}" "${c#* }")"
+    b="$(bash_reason "$p")"
+    echo "$b"
+    [[ "$b" == *"Dónde: la orden de esta llamada; no se puede precisar la ruta"* ]]
+    [[ "$b" == "$(ts_reason "$p")" ]]
+  done
+}
+
+@test "P2-3: a code point one engine does not know yet is kept by both, controls are not" {
+  # U+088F y U+1FAEA: sin asignar en Unicode 16, asignados en 17. U+E000 (privado) y U+200B (formato) se tapan.
+  odd="$WS/vaults/gallinero/a"$'\u088f\U0001faea\ue000\u200b'".md"
+  p="$(payload Write "$(jq -cn --arg f "$odd" '{file_path:$f,content:"x"}')")"
+  b="$(bash_reason "$p")"
+  echo "$b"
+  [[ "$b" == *"vaults/gallinero/a"$'\u088f\U0001faea'"??.md"* ]]
+  [[ "$b" == "$(ts_reason "$p")" ]]
+}
+
+@test "P2-4: a direct write naming two paths is not declared reversible" {
+  reg="$WS/projects/savia-vaults/savia-vaults.domes.json"
+  patch="*** Begin Patch"$'\n'"*** Delete File: $WS/src/a"$'\n'"*** End Patch"
+  for i in "$(jq -cn --arg f "$reg" --arg p "$WS/src/x" '{file_path:$f,path:$p,content:"x"}')" \
+    "$(jq -cn --arg f "$WS/grants/gallinero.json" --arg p "$WS/src/x" '{file_path:$f,path:$p,content:"x"}')" \
+    "$(jq -cn --arg f "$reg" --arg x "$patch" '{file_path:$f,patchText:$x}')"; do
+    p="$(payload Write "$i")"
+    b="$(bash_reason "$p")"
+    echo "$b"
+    [[ "$b" == *"Reversible: no se sabe; trátalo como no reversible"* ]]
+    [[ "$b" == *"; puede tocar más"* ]]
+    [[ "$b" == "$(ts_reason "$p")" ]]
+  done
+}
+
 # Los resultados «sobre una copia con el cambio» solo valen si se sabe qué cambio y sobre qué base.
 @test "the evidence identifies the tested change by base commit and patch sha256" {
   doc="$REPO_ROOT/docs/evidence/SE-459-S3-tarjeta-dome-guard.md"
   grep -qE 'Base: `[0-9a-f]{40}`' "$doc"
   grep -qE 'sha256 del parche: `[0-9a-f]{64}`' "$doc"
+}
+
+# Mientras la evidencia no está en main (la rama que la escribe), lo que afirma tiene que ser cierto aquí.
+# Fusionada, es un registro fechado y el código puede seguir cambiando.
+@test "P1-1: while unmerged, the evidence names the objects and patch of the code in this branch" {
+  cd "$REPO_ROOT"
+  doc="docs/evidence/SE-459-S3-tarjeta-dome-guard.md"
+  fork="$(git merge-base HEAD origin/main)" || skip "sin origin/main"
+  git cat-file -e "$fork:$doc" 2>/dev/null && skip "la evidencia ya está en main"
+  files=()
+  while read -r name after; do
+    f="$(git ls-files "*/$name" | grep -E '^(\.claude/hooks|scripts/opencode-plugin)/' | head -1)"
+    files+=("$f")
+    have="$(git hash-object "$f")"
+    echo "$f: evidencia $after, rama ${have:0:9}"
+    [[ "$have" == "$after"* ]]
+  done < <(sed -nE 's/^\| `([^`]+)` \| `[0-9a-f]+\.\.([0-9a-f]+)` \|$/\1 \2/p' "$doc" | sed -E 's#^.*/##')
+  [[ "${#files[@]}" -eq 5 ]]
+  base="$(sed -nE 's/^Base: `([0-9a-f]{40})`.*/\1/p' "$doc")"
+  want="$(grep -oE 'sha256 del parche: `[0-9a-f]{64}`' "$doc" | grep -oE '[0-9a-f]{64}')"
+  [[ "$(git diff --no-color --no-ext-diff --full-index "$base" -- "${files[@]}" | sha256sum | cut -d' ' -f1)" == "$want" ]]
 }
