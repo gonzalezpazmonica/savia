@@ -37,7 +37,7 @@ time.sleep(min(delay, limit_s))
 if delay > limit_s:
     sys.exit(28)
 hit = "MARCA privada" in prompt
-print(json.dumps({"response": json.dumps({"label": "confidential" if hit else "public", "confidence": 0.9, "evidence": "MARCA privada" if hit else ""})}))
+print(json.dumps({"response": json.dumps({"label": "confidential" if hit else "public", "confidence": 0.9, "evidence": "MARCA privada" if hit else ""}), "prompt_eval_count": 100}))
 `);
   chmodSync(join(bin, "curl"), 0o755);
   process.env.CLAUDE_PROJECT_DIR = ws;

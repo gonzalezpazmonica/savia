@@ -254,7 +254,7 @@ mapfile -t SEGMENTS <<<"$SEGMENT_LIST"
 
 ge() { python3 -c 'import sys; sys.exit(0 if float(sys.argv[1]) >= float(sys.argv[2]) else 1)' "$1" "$2" 2>/dev/null; }
 # Acumulado: confidential (>=0.70) corta; si no, ambiguous gana a public; entre public, la confianza menor.
-LABEL=""; CONF=0.5; FINAL_LLM_LABEL=""; FINAL_LLM_CONF=0.5
+LABEL=""; CONF=0.5; FINAL_LLM_LABEL=""; FINAL_LLM_CONF=0.5; UNPROVEN=0
 for (( CHUNK_I = 0; CHUNK_I < ${#SEGMENTS[@]}; CHUNK_I++ )); do
 read -r SEG_START SEG_END <<<"${SEGMENTS[CHUNK_I]}"
 CURL_MAX="$OLLAMA_TIMEOUT"
@@ -294,8 +294,10 @@ if ! printf '%s' "$RESPONSE" | jq -e 'type == "object" and (.response | type == 
 fi
 
 # ── ¿Leyó el tramo entero? Al truncar, Ollama devuelve num_ctx tokens leídos ─
-READ_TOKENS=$(printf '%s' "$RESPONSE" | jq -r '.prompt_eval_count // 0' 2>/dev/null)
-if [[ "$READ_TOKENS" =~ ^[0-9]+$ ]] && (( READ_TOKENS > NUM_CTX - NUM_PREDICT )); then
+# Sin un contador entero mayor que cero no hay prueba de lectura: ese tramo solo puede sumar confidential.
+READ_TOKENS=$(printf '%s' "$RESPONSE" | jq -r '.prompt_eval_count | numbers' 2>/dev/null)
+[[ "$READ_TOKENS" =~ ^[1-9][0-9]{0,8}$ ]] || { READ_TOKENS=0; UNPROVEN=1; }
+if (( READ_TOKENS > NUM_CTX - NUM_PREDICT )); then
   SEG_LEN=$(( SEG_END - SEG_START ))
   if (( SEG_LEN < MIN_SPLIT )); then
     echo "ERROR: el modelo local no puede leer entero un tramo de ${SEG_LEN} caracteres; sin veredicto" >&2
@@ -370,6 +372,11 @@ elif [[ -z "$LABEL" ]] || { [[ "$LABEL" == "public" ]] && ! ge "$LLM_CONF" "$CON
   LABEL="public"; CONF="$LLM_CONF"; FINAL_LLM_LABEL="$LLM_LABEL"; FINAL_LLM_CONF="$LLM_CONF"
 fi
 done
+# Se decide al final para que un confidential de cualquier tramo conserve su fuerza.
+if (( UNPROVEN )) && [[ "$LABEL" != "confidential" ]]; then
+  echo "ERROR: el modelo local no dijo cuánto leyó de un tramo; sin veredicto" >&2
+  exit 3
+fi
 LLM_LABEL="$FINAL_LLM_LABEL"; LLM_CONF="$FINAL_LLM_CONF"
 
 RESULT="$(emit_json "$LABEL" "$CONF" "$LLM_LABEL" "$LLM_CONF" "$CACHE_HIT")" || exit 3
