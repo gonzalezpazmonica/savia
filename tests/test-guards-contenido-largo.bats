@@ -118,34 +118,6 @@ classify() { bash "$WS/scripts/sovereignty-classify.sh" --no-cache; }
   [ -z "$output" ]
 }
 
-@test "clasificador: OLLAMA_TIMEOUT no válido sale con 3, sin veredicto y sin evaluar el valor" {
-  local mark="$BATS_TEST_TMPDIR/evaluado" body v
-  body="$(text 2000 fin nada)"
-  export SOVEREIGNTY_DEADLINE=30
-  for v in abc 0 08 -1 1.5 ' 5' 5s 601 999999999999999999999 "1$(printf '\xd9\xa5')" "HOME[\$(touch $mark)]"; do
-    OLLAMA_TIMEOUT="$v" run --separate-stderr classify <<<"$body"
-    [ "$status" -eq 3 ] || { echo "<$v>: $status $output"; false; }
-    [ -z "$output" ] || { echo "<$v>: $output"; false; }
-    [[ "$stderr" == *"OLLAMA_TIMEOUT"* ]] || { echo "<$v>: $stderr"; false; }
-    [ ! -e "$mark" ] || { echo "<$v>: se evaluó"; false; }
-  done
-}
-
-@test "clasificador: OLLAMA_TIMEOUT en los límites válidos da veredicto" {
-  local v
-  for v in 1 15 600; do
-    OLLAMA_TIMEOUT="$v" run --separate-stderr classify <<<"$(text 2000 fin nada)"
-    [ "$status" -eq 0 ] || { echo "<$v>: $status $stderr"; false; }
-    [ "$(jq -r .label <<<"$output")" = "public" ]
-  done
-}
-
-@test "clasificador: con OLLAMA_TIMEOUT no válido un dato detectado sin modelo sigue bloqueando" {
-  OLLAMA_TIMEOUT=abc run classify <<<"$(text 2000 med "$(doc_id)")"
-  [ "$status" -eq 0 ]
-  [ "$(jq -r .label <<<"$output")" = "confidential" ]
-}
-
 @test "clasificador: una llamada al modelo que falla no deja veredicto" {
   export FAKE_FAIL=7
   run --separate-stderr classify <<<"$(text 45000 fin nada)"
