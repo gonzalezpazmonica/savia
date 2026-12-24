@@ -73,6 +73,8 @@ fi
 # Ruta: file_path / file / path / command (Claude Code) y filePath (otros arneses).
 # Es superficie de memoria si casa con MEMORY_PATHS (por texto) o si es una nota .md de la
 # memoria automática (por componentes de ruta; nunca sobre command).
+# Una ruta que no es texto casa con MEMORY_PATHS por su forma escrita. Si el análisis falla
+# (NUL, carácter sustituto suelto) no hay veredicto sobre la ruta: se bloquea.
 FILE_PATH=$(printf '%s' "$INPUT" | python3 -c '
 import json, os, sys
 try:
@@ -81,7 +83,8 @@ except Exception:
     raise SystemExit
 def auto_note(s):
     cfg = os.environ.get("CLAUDE_CONFIG_DIR") or ""
-    base = os.path.abspath(cfg).split(os.sep) if cfg else None
+    # CLAUDE_CONFIG_DIR tal como se da y resuelto: puede ser un enlace.
+    bases = [f(cfg).split(os.sep) for f in (os.path.abspath, os.path.realpath)] if cfg else []
     for c in (os.path.normpath(s), os.path.realpath(s)):
         if not c.lower().endswith(".md"):
             continue
@@ -91,8 +94,8 @@ def auto_note(s):
                 return True
             if d[i:i + 3] == [".claude", "external-memory", "auto"]:
                 return True
-        if base:
-            a = os.path.abspath(c).split(os.sep)[:-1]
+        a = os.path.abspath(c).split(os.sep)[:-1]
+        for base in bases:
             n = len(base)
             if a[:n] == base and a[n:n + 1] == ["projects"] and a[n + 2:n + 3] == ["memory"]:
                 return True
@@ -103,18 +106,22 @@ def text(key):
 # Primero la clave que ya se miraba y filePath, con las dos reglas; después el resto de claves de
 # ruta, solo con la regla de notas.
 legacy = next((k for k in ("file_path", "file", "path", "command") if ti.get(k)), None)
-for key in (legacy, "filePath"):
-    s = text(key)
-    if s and (any(p in s for p in sys.argv[1:]) or (key != "command" and auto_note(s))):
-        print(s)
-        break
-else:
+def listed(s):
+    return any(p in s for p in sys.argv[1:])
+def pick():
+    for key in (legacy, "filePath"):
+        s = text(key)
+        if s and (listed(s) or (key != "command" and auto_note(s))):
+            return s
     for key in ("file_path", "file", "path"):
         s = text(key)
         if s and auto_note(s):
-            print(s)
-            break
-' "${MEMORY_PATHS[@]}" 2>/dev/null) || FILE_PATH=""
+            return s
+    # Al final, para no tapar un filePath cuyo fichero sí se puede leer.
+    v = ti.get(legacy) if legacy else None
+    return str(v) if v and not isinstance(v, str) and listed(str(v)) else ""
+print(pick())
+' "${MEMORY_PATHS[@]}" 2>/dev/null) || _mvd_unseen "no se pudo analizar la ruta de destino"
 [[ -z "$FILE_PATH" ]] && exit 0
 
 # ── Content: lo que se escribe y lo que queda en el fichero, enteros ────────
