@@ -149,7 +149,7 @@ row() { grep -E -m1 -- "$1" "$SPEC"; }
   section '### Comprobado y por comprobar' '### Prueba' | grep -q 'Sin probar'
   section '## Slice S1' '## Criterios' | grep -qi 'apagado de fábrica'
   section '## Slice S1' '## Criterios' | grep -qi 'vuelta atrás'
-  section '## Slice S1' '## Criterios' | grep -q 'queda fuera por la regla de parada'
+  section '### «Recuerda que…»' '### Cuándo pregunta' | grep -qF 'lo aprobó expresamente el 2026-12-24'
 }
 
 @test "CC-4 negativo: la aprobación alcanza solo a S1 y consta la respuesta" {
@@ -222,4 +222,29 @@ row() { grep -E -m1 -- "$1" "$SPEC"; }
   prueba="$(section '### Prueba de cinco minutos' '### En qué se aparta')"
   [[ "$prueba" == *"Si falla el paso 5,"* ]]
   [[ "$prueba" == *"Si falla el paso 6,"* ]]
+}
+
+@test "R4-1 negativo: recuerda que programado queda sin contestar, no se guarda y tiene tope" {
+  local r
+  r="$(section '### «Recuerda que…»' '### Cuándo pregunta')"
+  [[ "$r" == *"tarea programada"* ]]
+  [[ "$r" == *"sin contestar y no se guarda"* ]]
+  [[ "$r" == *"la sesión queda esperando"* ]]
+  [[ "$r" == *"tres preguntas al día"* ]]
+  [[ "$r" == *"mismo filtro"* ]]
+  row '^\| AC-21 ' | grep -qF 'sin «Guardar»'
+  row '^\| AC-28 ' | grep -q 'Negativo'
+  row '^\*\*Pruebas negativas obligatorias' | grep -qF 'AC-28'
+  row '^\| D6 ' | grep -qF '2026-12-24'
+}
+
+@test "R4-2 negativo: AC-22 dice qué señales corta y qué queda sin cubrir" {
+  row '^\| AC-22 ' | grep -qF 'CLAUDE_CODE_SESSION_ATTENDED'
+  row '^\| AC-22 ' | grep -qF 'CLAUDE_JOB_DIR'
+  local resto
+  resto="$(section '#### Lo que AC-22 no cubre' '### Una sola')"
+  [[ "$resto" == *"programad"* ]]
+  [[ "$resto" == *"attach"* ]]
+  [[ "$resto" == *"programa que maneja un terminal"* ]]
+  [[ "$resto" == *"no están documentadas"* ]]
 }

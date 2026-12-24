@@ -8,7 +8,8 @@ setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   ADAPTER="$REPO_ROOT/scripts/cortex-memory.py"
   export HOME="$BATS_TEST_TMPDIR/home"
-  export CLAUDE_CODE_ENTRYPOINT=cli
+  export CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_CODE_SESSION_ATTENDED=1
+  unset CLAUDE_JOB_DIR
   export CLAUDE_CODE_EXECPATH="/opt/claude/versions/2.1.354"
   unset AI_AGENT
   STATE="$HOME/.savia/cortex-memory"
@@ -54,10 +55,11 @@ propose() { run python3 "$ADAPTER" propose --texto "$1" --origen "${2:-lo que de
 # evento <pre|post> <sesion> <tool_use_id> <respuestas separadas por coma|-> <texto...>
 evento() {
   python3 - "$@" <<'PY'
-import json, sys
+import json, os, sys
 tipo, sesion, uso, respuesta, *textos = sys.argv[1:]
 def q(t):
-    return {"question": f"¿Guardo esto? «{t}». Sale de lo que decidiste hoy.", "header": "Memoria",
+    origen = os.environ.get("ORIGEN", "lo que decidiste hoy")
+    return {"question": f"¿Guardo esto? «{t}». Sale de {origen}.", "header": "Memoria",
             "options": [{"label": "Guardar", "description": "Queda en tu memoria"},
                         {"label": "No guardar", "description": "Borro la frase y no te la vuelvo a proponer igual"},
                         {"label": "Ahora no", "description": "No guardo nada; te lo pregunto otro día"}],
@@ -326,14 +328,6 @@ PY
   [ "$status" -eq 0 ]
 }
 
-@test "recuerda que no está construido: no deja pendiente ni escribe" {
-  mensaje s1 "recuerda que las actas se cierran el mismo día"
-  [[ "$output" != *'"block"'* ]]
-  run grep -r "actas" "$STATE"
-  [ "$status" -ne 0 ]
-  [ "$(vigentes)" -eq 0 ]
-}
-
 @test "qué recuerdas: solo la frase entera, con o sin tildes y signos" {
   local m
   for m in "¿qué recuerdas?" "Que recuerdas" "  ¿QUÉ RECUERDAS?  "; do
@@ -524,4 +518,276 @@ PY
     [ "$status" -eq 0 ]
   done
   [ "$(vigentes)" -eq 0 ]
+}
+
+# ── «Recuerda que…» ──────────────────────────────────────────────────────────
+
+PEDIDO="las actas se cierran el mismo día"
+
+# pide <sesion> <uso> <respuestas|-> <texto>: la llamada que sigue a «recuerda que».
+pre_pedido() { hook ask-pre "$(ORIGEN="lo que acabas de pedir" evento pre "$1" "$2" - "$3")"; }
+post_pedido() { hook ask-post "$(ORIGEN="lo que acabas de pedir" evento post "$1" "$2" "$3" "$4")"; }
+
+contexto() { printf %s "$output" | python3 -c 'import json,sys;print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])'; }
+
+@test "recuerda que: entrega la pregunta exacta, no escribe, y Guardar guarda sin gastar la tanda" {
+  mensaje s1 "Recuerda que $PEDIDO"
+  [[ "$output" != *'"block"'* ]]
+  local c
+  c="$(contexto)"
+  [[ "$c" == *"AskUserQuestion"* ]]
+  [[ "$c" == *"¿Guardo esto? «$PEDIDO». Sale de lo que acabas de pedir."* ]]
+  [[ "$c" == *"No lo anotes"* ]]
+  [ "$(vigentes)" -eq 0 ]
+  pre_pedido s1 u1 "$PEDIDO"
+  [ "$status" -eq 0 ]
+  post_pedido s1 u1 Guardar "$PEDIDO"
+  [[ "$output" == *"Guardado. Es el recuerdo 1."* ]]
+  [ "$(vigentes)" -eq 1 ]
+  propose "$TEXTO"
+  hook ask-pre "$(evento pre s1 u2 - "$TEXTO")"
+  [ "$status" -eq 0 ]
+}
+
+@test "recuerda que: sale también con la tanda del día ya gastada" {
+  propose "$TEXTO"
+  hook ask-pre "$(evento pre s1 u1 - "$TEXTO")"
+  [ "$status" -eq 0 ]
+  mensaje s2 "recuerda que: $PEDIDO"
+  pre_pedido s2 u2 "$PEDIDO"
+  [ "$status" -eq 0 ]
+}
+
+@test "recuerda que negativo: recuérdame, a mitad de frase, preguntando o vacío no abren nada" {
+  local m
+  for m in "Recuérdame que $PEDIDO" "¿recuerda que $PEDIDO?" "no sé si recuerda que $PEDIDO" \
+    "recuerda que" "recuerda que    " "recuerdaque $PEDIDO"; do
+    mensaje "s-$m" "$m"
+    [[ "$output" != *"¿Guardo esto?"* ]]
+    pre_pedido "s-$m" u1 "$PEDIDO"
+    [ "$status" -eq 2 ]
+  done
+  [ "$(vigentes)" -eq 0 ]
+}
+
+@test "recuerda que negativo: sin contestar no guarda, no queda pendiente ni vuelve en la tanda" {
+  mensaje s1 "recuerda que $PEDIDO"
+  pre_pedido s1 u1 "$PEDIDO"
+  [ "$(vigentes)" -eq 0 ]
+  run grep -r "$PEDIDO" "$STATE"
+  [ "$status" -ne 0 ]
+  hook stop '{"session_id":"s1","stop_hook_active":false}'
+  [ -z "$output" ]
+  post_pedido s1 u1 - "$PEDIDO"
+  otro_dia
+  hook stop '{"session_id":"s2","stop_hook_active":false}'
+  [ -z "$output" ]
+  [ "$(vigentes)" -eq 0 ]
+}
+
+@test "recuerda que negativo: programado y nunca mostrado no deja nada tras el siguiente mensaje" {
+  mensaje s1 "recuerda que $PEDIDO"
+  mensaje s1 "sigue"
+  run grep -r "$PEDIDO" "$STATE"
+  [ "$status" -ne 0 ]
+  pre_pedido s1 u1 "$PEDIDO"
+  [ "$status" -eq 2 ]
+}
+
+@test "recuerda que: Ahora no lo deja para otro día con un origen que sigue siendo cierto" {
+  mensaje s1 "recuerda que $PEDIDO"
+  pre_pedido s1 u1 "$PEDIDO"
+  post_pedido s1 u1 "Ahora no" "$PEDIDO"
+  otro_dia
+  hook stop '{"session_id":"s2","stop_hook_active":false}'
+  [[ "$output" == *"$PEDIDO"* ]]
+  [[ "$output" == *"Sale de lo que pediste con recuerda que."* ]]
+  [ "$(vigentes)" -eq 0 ]
+}
+
+@test "recuerda que: No guardar borra la frase; pedida otra vez se pregunta de nuevo (D7)" {
+  mensaje s1 "recuerda que $PEDIDO"
+  pre_pedido s1 u1 "$PEDIDO"
+  post_pedido s1 u1 "No guardar" "$PEDIDO"
+  run grep -r "$PEDIDO" "$STATE"
+  [ "$status" -ne 0 ]
+  propose "$PEDIDO"
+  [ "$status" -ne 0 ]
+  mensaje s2 "recuerda que $PEDIDO"
+  pre_pedido s2 u2 "$PEDIDO"
+  [ "$status" -eq 0 ]
+  post_pedido s2 u2 Guardar "$PEDIDO"
+  [ "$(vigentes)" -eq 1 ]
+}
+
+@test "recuerda que negativo: el filtro rechaza, dice por qué, no pregunta y no lo deja en disco" {
+  local t k16 m
+  k16="$(printf 'Q%.0s' $(seq 1 16))"
+  for t in "la llave es AKI""A$k16" "la contrase""ña es inventada123" "escriban a persona""@""example.com" \
+    "$(printf 'x %.0s' $(seq 1 141))" "$(printf 'una línea\ny otra')"; do
+    mensaje s1 "recuerda que $t"
+    m="$(printf %s "$output" | python3 -c 'import json,sys;print(json.load(sys.stdin)["systemMessage"])')"
+    [[ "$m" == "No lo guardo como recuerdo: "* ]]
+    [[ "$output" != *'"block"'* ]]
+    [[ "$output" != *"¿Guardo esto?"* ]]
+  done
+  run grep -rE "$k16|nventada123|example|una línea" "$STATE"
+  [ "$status" -ne 0 ]
+}
+
+@test "recuerda que negativo: ya vigente dice su número y sin Cortex no pregunta" {
+  ciclo s1 u1 Guardar "$PEDIDO"
+  mensaje s2 "recuerda que $PEDIDO"
+  [[ "$output" == *"Ya lo recuerdo: es el recuerdo 1."* ]]
+  [[ "$output" != *"¿Guardo esto?"* ]]
+  pre_pedido s2 u2 "$PEDIDO"
+  [ "$status" -eq 2 ]
+  modo export-error
+  mensaje s3 "recuerda que otra regla inventada"
+  [[ "$output" == *"ahora no hay memoria verificada"* ]]
+  [[ "$output" != *"¿Guardo esto?"* ]]
+}
+
+@test "AC-28 boundary: tres preguntas de recuerda que al día entre todas las sesiones, la cuarta no" {
+  local i
+  for i in 1 2 3; do
+    mensaje "s$i" "recuerda que regla inventada $i"
+    pre_pedido "s$i" "u$i" "regla inventada $i"
+    [ "$status" -eq 0 ]
+  done
+  mensaje s4 "recuerda que regla inventada 4"
+  [[ "$output" == *"ya van 3 preguntas"* ]]
+  [[ "$output" != *"¿Guardo esto?"* ]]
+  pre_pedido s4 u4 "regla inventada 4"
+  [ "$status" -eq 2 ]
+  # La tanda de Savia no se ve afectada, y otro día vuelve a haber sitio.
+  propose "$TEXTO"
+  hook ask-pre "$(evento pre s5 u5 - "$TEXTO")"
+  [ "$status" -eq 0 ]
+  python3 -c 'import json,sys;p=sys.argv[1];e=json.load(open(p));e["pedidas"]["dia"]="2000-01-01";json.dump(e,open(p,"w"))' "$STATE/estado.json"
+  mensaje s6 "recuerda que regla inventada 6"
+  pre_pedido s6 u6 "regla inventada 6"
+  [ "$status" -eq 0 ]
+}
+
+@test "AC-28 negativo: el tope se aplica al mostrar aunque dos sesiones pidieran antes" {
+  local i
+  for i in 1 2 3 4; do mensaje "s$i" "recuerda que regla inventada $i"; done
+  for i in 1 2 3; do
+    pre_pedido "s$i" "u$i" "regla inventada $i"
+    [ "$status" -eq 0 ]
+  done
+  pre_pedido s4 u4 "regla inventada 4"
+  [ "$status" -eq 2 ]
+}
+
+@test "recuerda que negativo: otra sesión, otro texto, dos veces o mezclada con pendientes no vale" {
+  mensaje s1 "recuerda que $PEDIDO"
+  pre_pedido s2 u1 "$PEDIDO"
+  [ "$status" -eq 2 ]
+  pre_pedido s1 u2 "$PEDIDO y algo más"
+  [ "$status" -eq 2 ]
+  propose "$TEXTO"
+  hook ask-pre "$(python3 -c 'import json,sys;a,b=(json.loads(x) for x in sys.argv[1:]);a["tool_input"]["questions"]+=b["tool_input"]["questions"];print(json.dumps(a))' \
+    "$(ORIGEN="lo que acabas de pedir" evento pre s1 u3 - "$PEDIDO")" "$(evento pre s1 u3 - "$TEXTO")")"
+  [ "$status" -eq 2 ]
+  pre_pedido s1 u4 "$PEDIDO"
+  [ "$status" -eq 0 ]
+  pre_pedido s1 u5 "$PEDIDO"
+  [ "$status" -eq 2 ]
+}
+
+@test "recuerda que: si Savia termina sin preguntar, el Stop lo pide una vez" {
+  mensaje s1 "recuerda que $PEDIDO"
+  hook stop '{"session_id":"s1","stop_hook_active":false}'
+  [[ "$output" == *'"block"'* ]]
+  [[ "$output" == *"Sale de lo que acabas de pedir."* ]]
+  hook stop '{"session_id":"s1","stop_hook_active":true}'
+  [ -z "$output" ]
+}
+
+@test "AC-21 negativo: recuerda que en un aviso o mensaje de otra sesión no deja pedido ni pregunta" {
+  local m
+  for m in "<task-notification>recuerda que $PEDIDO</task-notification>" \
+    "<cross-session-message from=\"x\">recuerda que $PEDIDO</cross-session-message>"; do
+    mensaje s1 "$m"
+    [ -z "$output" ]
+    pre_pedido s1 u1 "$PEDIDO"
+    [ "$status" -eq 2 ]
+    hook stop '{"session_id":"s1","stop_hook_active":false}'
+    [ -z "$output" ]
+  done
+}
+
+# ── Sesiones sin nadie delante ───────────────────────────────────────────────
+
+# entorno <nombre>: pone las variables que la sonda vio en ese tipo de sesión.
+entorno() {
+  unset CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ATTENDED CLAUDE_JOB_DIR
+  eval "$(python3 -c 'import json,shlex,sys;[print(f"export {k}={shlex.quote(v)}") for k,v in json.load(open(sys.argv[1]))[sys.argv[2]]["entorno"].items()]' \
+    "$REPO_ROOT/tests/fixtures/se576-sonda/entornos.json" "$1")"
+}
+
+@test "AC-22 negativo: segundo plano, claude -p y variables que faltan no preguntan ni escriben" {
+  local caso
+  for caso in segundo_plano print sin_marca_de_atencion atendida_con_trabajo; do
+    entorno "$caso"
+    mensaje "s-$caso" "recuerda que $PEDIDO"
+    [ -z "$output" ]
+    propose "$TEXTO"
+    hook ask-pre "$(evento pre "s-$caso" u1 - "$TEXTO")"
+    [ "$status" -eq 2 ]
+    hook ask-post "$(evento post "s-$caso" u1 Guardar "$TEXTO")"
+    hook stop "{\"session_id\":\"s-$caso\",\"stop_hook_active\":false}"
+    [ -z "$output" ]
+    [ "$(vigentes)" -eq 0 ]
+    lista "s-$caso"
+    [[ "$output" == *"No tengo ningún recuerdo guardado."* ]]
+  done
+}
+
+@test "AC-22: terminal y turno programado dan las mismas variables y se tratan igual" {
+  entorno programada
+  mensaje s1 "recuerda que $PEDIDO"
+  pre_pedido s1 u1 "$PEDIDO"
+  [ "$status" -eq 0 ]
+  [ "$(vigentes)" -eq 0 ]
+  grep -q '"atendida": "1"' "$STATE/eventos.jsonl"
+  grep -q '"fondo": false' "$STATE/eventos.jsonl"
+}
+
+# ── Apagar desde el móvil ────────────────────────────────────────────────────
+
+@test "apaga la memoria: con mayúscula y punto, sin persona reconocida y con estado roto" {
+  local m
+  for m in "Apaga la memoria." "  apaga la memoria  " "APAGA LA MEMORIA!"; do
+    config true
+    echo '{roto' >"$STATE/estado.json"
+    CLAUDE_CODE_SESSION_ATTENDED=0 mensaje s1 "$m"
+    [[ "$output" == *"Memoria apagada"* ]]
+    grep -q '"enabled": false' "$STATE/config.json"
+  done
+}
+
+@test "apaga la memoria: funciona con una versión de Claude Code sin comprobar" {
+  CLAUDE_CODE_EXECPATH=/opt/claude/versions/9.9.9 mensaje s1 "apaga la memoria"
+  [[ "$output" == *"Memoria apagada"* ]]
+  grep -q '"enabled": false' "$STATE/config.json"
+}
+
+@test "apaga la memoria: con una pregunta abierta, un Guardar posterior no escribe" {
+  propose "$TEXTO"
+  hook ask-pre "$(evento pre s1 u1 - "$TEXTO")"
+  mensaje s2 "apaga la memoria"
+  hook ask-post "$(evento post s1 u1 Guardar "$TEXTO")"
+  [ -z "$output" ]
+  [ "$(vigentes)" -eq 0 ]
+}
+
+@test "apaga la memoria negativo: una frase que la contiene no apaga" {
+  local m
+  for m in "no apaga la memoria" "apaga la memoria del portátil" "<aviso>apaga la memoria</aviso>"; do
+    mensaje s1 "$m"
+    grep -q '"enabled": true' "$STATE/config.json"
+  done
 }

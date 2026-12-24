@@ -8,7 +8,8 @@ setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   HOOKS="${CORTEX_HOOKS_DIR:-$REPO_ROOT/.claude/hooks}"
   export HOME="$BATS_TEST_TMPDIR/home"
-  export CLAUDE_CODE_ENTRYPOINT=cli
+  export CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_CODE_SESSION_ATTENDED=1
+  unset CLAUDE_JOB_DIR
   export CLAUDE_CODE_EXECPATH="/opt/claude/versions/2.1.354"
   unset AI_AGENT
   STATE="$HOME/.savia/cortex-memory"
@@ -114,4 +115,13 @@ enciende() {
     [ "$status" -eq 0 ]
   done
   [ ! -e "$STATE/cortex.sqlite" ]
+}
+
+@test "registro: por la ruta .opencode/hooks del parche, apaga la memoria apaga" {
+  enciende
+  HOOKS="$REPO_ROOT/.opencode/hooks"
+  hook prompt '{"session_id":"s","prompt":"Apaga la memoria."}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Memoria apagada"* ]]
+  grep -q '"enabled": false' "$STATE/config.json"
 }
