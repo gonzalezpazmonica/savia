@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
-# SE-576 (PROPOSED): la spec debe decir lo que el código hace y declarar sus límites.
-# Hallazgos de la revisión independiente r1. Se retira o actualiza al pasar a APPROVED.
+# SE-576 (APPROVED solo S1): la spec debe decir lo que el código hace y declarar sus límites.
+# Hallazgos de la revisión independiente r1, actualizados al aprobar S1.
 # Ref: docs/specs/SE-576-cortex-memoria-de-savia.spec.md
 
 setup() {
@@ -149,13 +149,14 @@ row() { grep -E -m1 -- "$1" "$SPEC"; }
   section '### Comprobado y por comprobar' '### Prueba' | grep -q 'Sin probar'
   section '## Slice S1' '## Criterios' | grep -qi 'apagado de fábrica'
   section '## Slice S1' '## Criterios' | grep -qi 'vuelta atrás'
-  section '## Slice S1' '## Criterios' | grep -q 'No empieza hasta'
+  section '## Slice S1' '## Criterios' | grep -q 'queda fuera por la regla de parada'
 }
 
-@test "CC-4: S1 no deja hooks registrados mientras la spec siga PROPOSED" {
-  grep -q '^status: PROPOSED' "$SPEC"
-  run grep -q 'cortex-memory' "$REPO_ROOT/.claude/settings.json"
-  [ "$status" -ne 0 ]
+@test "CC-4 negativo: la aprobación alcanza solo a S1 y consta la respuesta" {
+  grep -q '^status: APPROVED' "$SPEC"
+  grep -q '^approved_slices: \[S1\]' "$SPEC"
+  section '### Confirmación del prototipo' '## Slice S1' | grep -qF '«Sí, construirlo»'
+  grep -qF 'S2 a S5 no están aprobados' "$SPEC"
 }
 
 @test "R2-7: el prototipo no pone frases por la persona ni va a la red" {

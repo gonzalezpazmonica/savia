@@ -7,7 +7,6 @@ setup() {
   set -uo pipefail
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
   ADAPTER="$REPO_ROOT/scripts/cortex-memory.py"
-  HOOKS="$REPO_ROOT/.claude/hooks"
   export HOME="$BATS_TEST_TMPDIR/home"
   export CLAUDE_CODE_ENTRYPOINT=cli
   export CLAUDE_CODE_EXECPATH="/opt/claude/versions/2.1.354"
@@ -47,8 +46,8 @@ EOF
 
 modo() { echo "$1" >"$CORTEX_FALSO_MODO"; }
 
-# hook <nombre> <json>
-hook() { run bash -c 'printf %s "$2" | bash "$1"' _ "$HOOKS/cortex-memory-$1.sh" "$2"; }
+# hook <nombre> <json>. Los .sh de los hooks ejecutan exactamente esta orden.
+hook() { run bash -c 'printf %s "$3" | python3 "$1" hook "$2"' _ "$ADAPTER" "$1" "$2"; }
 
 propose() { run python3 "$ADAPTER" propose --texto "$1" --origen "${2:-lo que decidiste hoy}"; }
 
@@ -245,6 +244,26 @@ PY
   [ "$status" -ne 0 ]
 }
 
+@test "boundary: 280 caracteres se proponen y 281 no" {
+  propose "$(printf 'ab %.0s' $(seq 1 93))x"
+  [ "$status" -eq 0 ]
+  propose "$(printf 'ab %.0s' $(seq 1 93))xy"
+  [ "$status" -ne 0 ]
+}
+
+@test "empty negativo: texto u origen vacíos o con comillas angulares en el origen no se proponen" {
+  local t
+  for t in "" "   "; do
+    propose "$t"
+    [ "$status" -ne 0 ]
+  done
+  run python3 "$ADAPTER" propose --texto "$TEXTO" --origen ""
+  [ "$status" -ne 0 ]
+  propose "$TEXTO" "lo «decidido»"
+  [ "$status" -ne 0 ]
+  [ "$(vigentes)" -eq 0 ]
+}
+
 @test "AC-15 negativo: tras no guardar no se vuelve a proponer y el texto no queda en disco" {
   ciclo s1 u1 "No guardar" "$TEXTO"
   otro_dia
@@ -397,7 +416,7 @@ PY
   [ "$(vigentes)" -eq 1 ]
 }
 
-@test "AC-6 negativo: Cortex roto, ausente, colgado o con basura se dice y no tarda" {
+@test "AC-6 timeout negativo: Cortex roto, ausente, colgado o con basura se dice y no tarda" {
   local m
   for m in export-error export-basura export-cuelga; do
     modo "$m"

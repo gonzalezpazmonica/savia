@@ -1,9 +1,10 @@
 {
   "id": "SE-576",
-  "status": "PROPOSED",
+  "status": "APPROVED",
   "priority": "P1",
   "phase": "A",
+  "approval": "Operadora 2026-12-24, preguntas interactivas: «Sí, construirlo» (solo S1, apagado de fábrica)",
   "title": "Cortex como memoria de Savia",
   "evidence": "docs/specs/SE-576-cortex-memoria-de-savia.spec.md",
-  "note": "Cortex como memoria de Savia: inventario comprobado, reparto y precedencia, camino de un recuerdo con aprobación desde el móvil sin aceptación por MCP, niveles de datos y slices, con Claude Code como caso principal. Spec, sonda y prototipo, sin código de producto; D2 tomada, resto pendiente, prototipo sin confirmar."
+  "note": "APPROVED solo para S1 (2026-12-24): escenas, D2 = N1 y prototipo confirmados («Sí, construirlo»). S1 construido y apagado de fábrica, con los hooks en parche y sin registrar; falta la prueba del móvil. «Recuerda que…» fuera: no se distingue un turno que arranca solo. S2 a S5 sin aprobar."
 }

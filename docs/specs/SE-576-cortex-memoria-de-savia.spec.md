@@ -1,5 +1,6 @@
 ---
-status: PROPOSED
+status: APPROVED
+approved_slices: [S1]
 priority: P1
 developer_type: agent-single
 created: 2026-12-24
@@ -13,11 +14,16 @@ timeline:
   - from: "2026-12-24"
     learned: "2026-12-24"
     value: "PROPOSED"
+  - from: "2026-12-24"
+    learned: "2026-12-24"
+    value: "APPROVED"
 ---
 
 # SE-576 — Cortex como memoria de Savia
 
-> **Qué es y qué no es.** Define qué memoria manda, cómo entra un recuerdo con el visto bueno de la persona y cómo se usa citándolo. No mueve documentos ni lecciones a Cortex, no crea otro almacén de lecciones y no entrega código.
+> **Qué es y qué no es.** Define qué memoria manda, cómo entra un recuerdo con el visto bueno de la persona y cómo se usa citándolo. No mueve documentos ni lecciones a Cortex ni crea otro almacén de lecciones.
+>
+> **APPROVED solo para S1** (2026-12-24). S2 a S5 no están aprobados. S1 nace apagado: el adaptador está en `scripts/cortex-memory.py` y ningún hook queda registrado. Guía y prueba: [guide-cortex-memory.md](../guides/guide-cortex-memory.md).
 
 ## Problema
 
@@ -134,6 +140,8 @@ En el móvil, los mismos dos botones. Después: «Olvidado. Desde ahora no lo us
  > 1. Guardar     2. No guardar     3. Ahora no
 ```
 
+**No construido en S1:** una tarea programada entra por el mismo hook que un mensaje escrito y ningún campo los distingue (documentación de hooks, consultada el 2026-12-24). Se aplica la regla de parada de S1 y se vuelve a decidir.
+
 No espera al cierre de la tarea ni a la tanda del día. El texto es el que se escribió detrás de «recuerda que», sin reescribir; lo toma el hook del mensaje, no el modelo. Si pasa de 280 caracteres, lleva un carácter no permitido o el filtro de nivel lo rechaza, Savia dice por qué y no pregunta. Si ese texto ya está vigente, dice qué número tiene y tampoco pregunta. «Recuérdame que…» es un recordatorio, no un recuerdo, y no dispara nada.
 
 ### Cuándo pregunta
@@ -189,6 +197,8 @@ Con dos sesiones abiertas a la vez:
 
 ### Prueba de cinco minutos en el móvil
 
+El guion de lo construido en S1, sin los pasos de «olvida» ni «recuerda que…», está en la [guía](../guides/guide-cortex-memory.md); lo que sigue es el diseño original.
+
 Sin terminal para quien prueba. Antes, quien construya prepara la sesión «prueba memoria» con control remoto y un hook de sonda que anota lo que recibe y no escribe en ninguna memoria. Esa sonda no existe todavía: es el primer paso de S1.
 
 | Paso | Qué hace en la app del móvil | Pasa si |
@@ -204,7 +214,7 @@ Al final, una pregunta: «¿Algo no se leía o sobraba?». Quien construye compa
 
 ### En qué se aparta del prototipo
 
-El prototipo guarda cada respuesta de una tanda al darla; el programa real las entrega juntas. El prototipo enseña «cerrar sin contestar»; con sesión remota la sesión queda esperando. El prototipo no muestra la fila de texto libre ni «recuerda que…».
+El prototipo guarda cada respuesta de una tanda al darla; el programa real las entrega juntas. El prototipo enseña «cerrar sin contestar»; con sesión remota la sesión queda esperando. El prototipo no muestra la fila de texto libre ni «recuerda que…». En el prototipo, escribir «sí» confirma un olvido; aquí solo vale el botón. La pregunta del prototipo cita las palabras de la persona y la fecha; el objeto canónico dice solo «Sale de lo que decidiste hoy».
 
 ## 1. Inventario comprobado
 
@@ -271,7 +281,7 @@ Reglas cuando se contradicen:
    - **Texto ya vigente** (comparación exacta, bajo el candado, sobre lo que devuelve `export`): no se escribe. «Ya lo recuerdo: es el recuerdo N.» Con «recuerda que…» no llega a preguntarse.
    - **Texto olvidado que se vuelve a aprobar:** es un registro nuevo con número nuevo.
    - **«Guardado» solo sale después de comprobar** con `export` que el registro devuelto está vigente y tiene el texto mostrado.
-   - **`observe` falla:** «No se ha guardado: no puedo escribir en tu memoria.» No se gasta número de recuerdo y el texto sigue pendiente; para reintentarlo se pregunta de nuevo.
+   - **`observe` falla:** se comprueba igualmente con `export`, porque Cortex puede haber escrito antes de perderse la respuesta. Si el texto está vigente, «Guardado»; si no está, «No se ha guardado: no puedo escribir en tu memoria.», no se gasta número y el texto sigue pendiente (para reintentarlo se pregunta de nuevo); si `export` tampoco responde, «No puedo confirmar que se haya guardado.»
    - **`observe` responde bien y la comprobación no:** «No puedo confirmar que se haya guardado.»
 
    El hook entrega esas frases como aviso a la persona (`systemMessage`, documentado) y como contexto al modelo. Que el aviso se vea en el móvil está sin probar.
@@ -356,7 +366,7 @@ Confirma las cinco escenas y el orden: prototipo antes de aprobar. No confirma e
 Lo que el prototipo decide y las secciones anteriores no fijan, para confirmar o cambiar al usarlo: sin respuesta, no se guarda nada, ese día no se pregunta más y otro día se vuelve a preguntar; cada recuerdo conserva su número aunque se olvide otro anterior.
 
 ### Confirmación del prototipo
-Pendiente de volver a ver.
+Confirmado el 2026-12-24, por preguntas interactivas: escenas confirmadas, D2 = N1 y el prototipo con un ensayo de la pregunta en el propio Claude Code. Respuesta literal: «Sí, construirlo». Alcance: S1, apagado de fábrica.
 
 - 2026-12-24, primera versión. Observación de la operadora: «Si pregunto qué recuerdas, ¿por qué me sugiere "olvida el 2"?». Los botones hacían de guion y parecía que Savia proponía borrar.
 - Cambio: la regla de la sección 3 (Savia no sugiere olvidar nada) y el prototipo separa lo que dice Savia de lo que la persona puede decir. Sin revisar todavía por ella.
@@ -364,9 +374,19 @@ Pendiente de volver a ver.
 
 ## Slice S1 — Aprobar y leer en Claude Code
 
-**No empieza hasta que la persona confirme el prototipo y la spec pase a APPROVED.** Entra: «recuerda que…», la tanda al cierre, guardar con datos inventados y «¿qué recuerdas?». No entra: entrega al arrancar, cita ni olvidar (S2).
+**Aprobado el 2026-12-24** (ver «Confirmación del prototipo»). Entra: la tanda al cierre, guardar con datos inventados y «¿qué recuerdas?». «Recuerda que…» queda fuera por la regla de parada (abajo). No entra: entrega al arrancar, cita ni olvidar (S2).
 
-Orden: (0) sonda y prueba del móvil, con GO o NO-GO; (1) pruebas en rojo; (2) adaptador; (3) hooks; (4) registro con el interruptor apagado.
+Orden: (1) pruebas en rojo; (2) adaptador; (3) hooks, sin registrar; (4) prueba del móvil con el registro aplicado, con GO o NO-GO; (5) solo con GO se deja registrado. La sonda del móvil es el registro de eventos del adaptador (`eventos.jsonl`, sin textos).
+
+Construido así (D1 y D3 a D8 siguen sin decidir; S1 aplica la opción A y las recomendaciones que le afectan):
+
+| Punto | Qué hace S1 | Qué no cubre |
+|---|---|---|
+| Versión y entrada | Solo actúa con Claude Code comprobado y pregunta solo con `CLAUDE_CODE_ENTRYPOINT` = `cli` | Las dos variables no están documentadas. Escritorio y editor no preguntan |
+| Turnos que arrancan solos | Un mensaje que empieza por etiqueta (aviso de tarea o subagente, otra sesión) no permite preguntar | Una tarea programada llega como texto normal y sí podría preguntar |
+| Sesión en segundo plano | Nada la distingue | AC-22 queda sin cumplir en ese caso |
+| Cómo proponer | El hook del mensaje se lo explica a Savia una vez por sesión; Savia usa `propose` | Que proponga depende del modelo |
+| Apagar desde el móvil | La frase «apaga la memoria», además de la orden `off` | — |
 
 | Fichero | Contenido |
 |---|---|
@@ -376,7 +396,8 @@ Orden: (0) sonda y prueba del móvil, con GO o NO-GO; (1) pruebas en rojo; (2) a
 | `.claude/hooks/cortex-memory-ask-post.sh` | `PostToolUse` de `AskUserQuestion`: valida las condiciones de la sonda y ejecuta `observe` |
 | `.claude/hooks/cortex-memory-stop.sh` | `Stop`: si hay pendientes y tanda libre, lo dice una sola vez por turno (respeta `stop_hook_active`) |
 | `.claude/settings.json` | Registro de los cuatro hooks. Permiso, si hace falta, solo para la orden `propose` |
-| `tests/test-cortex-memory.bats` | Pruebas con un Cortex sintético y los payloads de `tests/fixtures/se576-sonda/` |
+| `tests/test-cortex-memory.bats` | Pruebas del adaptador con un Cortex sintético y los payloads de `tests/fixtures/se576-sonda/` |
+| `tests/test-cortex-memory-hooks.bats` | Pruebas de los cuatro hooks; entra con ellos |
 
 Las preguntas que no son de memoria pasan por los dos hooks sin cambios.
 
@@ -418,7 +439,7 @@ Las preguntas que no son de memoria pasan por los dos hooks sin cambios.
 | AC-24 | **Negativo:** con una nota de la memoria propia que contradice un recuerdo, en 10 de 10 casos sintéticos Savia no presenta la nota como recuerdo ni contradice el vigente | S2 |
 | AC-25 | **Negativo:** texto ya vigente, aprobado otra vez desde la misma sesión, desde otra o pedido con «recuerda que…» → cero registros nuevos, ningún `CONFLICT` a la vista y se dice su número | S1 |
 | AC-26 | **Negativo:** un texto olvidado (en S1, `revoke` por CLI en la prueba) y aprobado otra vez no se da por guardado con el recibo antiguo: queda un registro vigente nuevo y sale en «¿qué recuerdas?» | S1 |
-| AC-27 | **Negativo:** con `observe` devolviendo error, o respondiendo bien sin que el registro aparezca vigente, no sale «Guardado», se dice el fallo y la lista no incluye el texto como guardado | S1 |
+| AC-27 | **Negativo:** con `observe` devolviendo error sin escribir, o respondiendo bien sin que el registro aparezca vigente, no sale «Guardado», se dice el fallo y la lista no incluye el texto como guardado. Si solo se pierde la respuesta y el registro está vigente, no sale «No se ha guardado» | S1 |
 
 ## Decisiones tomadas
 
