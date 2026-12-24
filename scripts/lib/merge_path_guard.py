@@ -546,7 +546,7 @@ class Analyzer:
             # Comillas sin cerrar: no hay tokenizado fiable; se juzga el texto plano.
             # La barra final de un comentario no continúa la línea y aquí no se sabe
             # dónde hay comentarios: se juzga unida y también con un salto de línea.
-            for lectura in dict.fromkeys((text, re.sub(r"\\+\r?\n", "\n", text))):
+            for lectura in dict.fromkeys((text, re.sub(r"(?<!\\)\\+\r?\n", "\n", text))):
                 self.text_check(lectura, "orden no tokenizable")
             return
         self.subs_all.extend(subs)
