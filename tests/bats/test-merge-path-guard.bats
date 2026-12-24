@@ -111,6 +111,34 @@ passes() {
   blocks "g'h' p'r' mer''ge 1"
 }
 
+@test "bloquea la fusión partida con continuación de línea (bash la une antes de ejecutar)" {
+  both_block $'g\\\nh pr merge 1'
+  both_block $'gh pr mer\\\nge 1'
+  both_block $'gh pr \\\nmerge 1'
+  both_block $'gh api -X PUT repos/o/r/pulls/1/mer\\\nge'
+}
+
+@test "negativo: continuaciones legítimas pasan y un comentario acabado en \\ no esconde la línea siguiente" {
+  passes $'gh pr view \\\n 1'
+  passes $'gh pr create --draft \\\n --title x --body y'
+  both_block $'echo a # nota \\\ngh pr merge 1'
+}
+
+@test "bloquea la fusión en la línea siguiente a un comentario (el salto sigue separando órdenes)" {
+  both_block $'echo a # nota\ngh pr merge 1'
+  both_block $'# paso 1\ngh pr merge 1'
+  both_block $'ls # x\ngh api -X PUT repos/o/r/pulls/1/merge'
+  both_block 'echo a#b; gh pr merge 1'
+  both_block 'echo \ #; gh pr merge 1'
+  both_block 'echo $(date)#; gh pr merge 1'
+}
+
+@test "negativo: el texto de un comentario no bloquea" {
+  passes 'gh pr view 1 # luego: gh pr merge 1'
+  passes $'# no ejecutar gh pr merge\ngh pr view 1'
+  passes $'(ls)# gh pr merge 1\ngh pr view 1'
+}
+
 @test "bloquea exec, timeout, nohup, nice, xargs" {
   blocks 'exec gh pr merge 1'
   blocks 'timeout 30 gh pr merge 1'

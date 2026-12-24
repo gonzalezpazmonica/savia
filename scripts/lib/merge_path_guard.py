@@ -393,11 +393,13 @@ def prepare(text: str) -> tuple[str, list[str]]:
             out.append(text[i:i + 2])
             i += 2
             continue
-        if state is None and c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
+        # El comentario se descarta AQUÍ y su salto de línea se conserva: si lo quitara
+        # shlex, se comería el salto y la orden siguiente pasaría por texto de la anterior.
+        # Solo al inicio de palabra: tras `\ ` o `$(…)` el # es parte de la palabra.
+        if (state is None and c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()")
+                and not (out and (out[-1] == SUBST or (len(out[-1]) == 2 and out[-1][0] == "\\")))):
             j = text.find("\n", i)
-            j = n if j < 0 else j
-            out.append(text[i:j])
-            i = j
+            i = n if j < 0 else j
             continue
         if state is None and c == "'":
             state = "'"
@@ -440,7 +442,7 @@ def tokenize(text: str) -> list[str]:
     lex = shlex.shlex(text, posix=True, punctuation_chars=PUNCT)
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
-    lex.commenters = "#"
+    lex.commenters = ""  # los comentarios ya los quitó prepare()
     return list(lex)
 
 
@@ -1435,21 +1437,30 @@ class Analyzer:
             self.rest(path, writes, [], data, github)
 
 
+def judge(text: str) -> None:
+    """Lanza Blocked si la orden puede fusionar o aprobar una PR."""
+    an = Analyzer()
+    an.text = text
+    an.check(text)
+    an.finish()
+    if an.stdin_shell:
+        if ENCODED_RE.search(plain(text)):
+            raise Blocked("texto decodificado hacia una shell: no se puede inspeccionar (fail-closed)")
+        an.text_check(text, "shell que lee de stdin, source o at")
+
+
 def main() -> int:
     raw = sys.stdin.buffer.read()
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         text = raw.decode("utf-8", "replace")
-    an = Analyzer()
-    an.text = text
+    # bash une las líneas partidas con `\` antes de ejecutar: se juzga también el texto
+    # unido. Además del original, no en su lugar (en un comentario la `\` no une).
+    unido = text.replace("\\\r\n", "").replace("\\\n", "")
     try:
-        an.check(text)
-        an.finish()
-        if an.stdin_shell:
-            if ENCODED_RE.search(plain(text)):
-                raise Blocked("texto decodificado hacia una shell: no se puede inspeccionar (fail-closed)")
-            an.text_check(text, "shell que lee de stdin, source o at")
+        for variante in dict.fromkeys((text, unido)):
+            judge(variante)
     except Blocked as exc:
         print(str(exc))
         return 3
