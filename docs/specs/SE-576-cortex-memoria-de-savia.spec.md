@@ -140,16 +140,21 @@ En el móvil, los mismos dos botones. Después: «Olvidado. Desde ahora no lo us
  > 1. Guardar     2. No guardar     3. Ahora no
 ```
 
-**No construido en S1:** una tarea programada entra por el mismo hook que un mensaje escrito y ningún campo los distingue (documentación de hooks, consultada el 2026-12-24). Se aplica la regla de parada de S1 y se vuelve a decidir.
+**Construido en S1.** La operadora lo aprobó expresamente el 2026-12-24: «Si escribes "recuerda que…", saldría en ese momento». La garantía no está en saber quién escribió el mensaje sino en la pregunta: ese texto solo abre la pregunta, y sin un «Guardar» de la persona no se guarda nada.
 
-No espera al cierre de la tarea ni a la tanda del día. El texto es el que se escribió detrás de «recuerda que», sin reescribir; lo toma el hook del mensaje, no el modelo. Si pasa de 280 caracteres, lleva un carácter no permitido o el filtro de nivel lo rechaza, Savia dice por qué y no pregunta. Si ese texto ya está vigente, dice qué número tiene y tampoco pregunta. «Recuérdame que…» es un recordatorio, no un recuerdo, y no dispara nada.
+- **Qué lo dispara:** un mensaje que empieza por «recuerda que», en un terminal interactivo y atendido. El hook toma el texto escrito detrás, sin reescribir; el modelo solo hace la llamada con ese objeto, y si termina sin hacerla el `Stop` se lo pide una vez. «Recuérdame que…» es un recordatorio y no dispara nada.
+- **Pasa el mismo filtro que las propuestas de Savia:** si pasa de 280 caracteres, lleva un carácter no permitido o el filtro de nivel lo rechaza, Savia dice por qué y no pregunta. Si ya está vigente, dice su número y tampoco pregunta. El mensaje sigue su camino: no se bloquea ni se recorta.
+- **Vale para su turno:** con el siguiente mensaje, lo pedido y no mostrado se descarta. «Sin contestar» no deja pendiente ni vuelve en la tanda. «Ahora no» sí lo deja pendiente, con el origen «lo que pediste con recuerda que».
+- **No gasta la tanda del día y tiene tope propio:** tres preguntas al día por «recuerda que», entre todas las sesiones, contadas al mostrarlas.
+- **Si llega de una tarea programada:** entra igual que un mensaje tecleado (comprobado, mismos campos y mismas variables). La pregunta se abre, queda sin contestar y no se guarda. Cuesta dos cosas: la sesión queda esperando hasta que alguien conteste o la cierre, y esa pregunta cuenta para el tope. Si alguien la ve y pulsa «Guardar», es el sí de una persona.
+- **Texto rechazado antes:** pedido con «recuerda que» se vuelve a preguntar (recomendación de D7); Savia por su cuenta sigue sin proponerlo.
 
 ### Cuándo pregunta
 
 | Quién lo empieza | Momento | Tope |
 |---|---|---|
 | Savia | Al cerrar una tarea que la persona pidió, nunca en medio | Una tanda al día, de hasta cuatro |
-| La persona, con «recuerda que…» | En el momento | No cuenta para la tanda (D6) |
+| La persona, con «recuerda que…» | En el momento | Tres al día; no cuenta para la tanda (D6) |
 
 El programa no avisa de que una tarea ha terminado: avisa de que un turno termina (`Stop`). El hook solo recuerda que hay algo pendiente; si la tarea está cerrada lo juzga el modelo. Y la pregunta **no caduca con sesión remota**: la sesión queda esperando hasta que alguien conteste. Por eso va al final. Sin respuesta no se guarda nada, ese día no se pregunta más y otro día se vuelve a preguntar.
 
@@ -157,12 +162,20 @@ El programa no avisa de que una tarea ha terminado: avisa de que un turno termin
 
 | Caso | Lee | Pregunta o guarda | Cómo se corta |
 |---|---|---|---|
-| `claude -p` y trabajos lanzados así | Sí | Nunca | Sin receptor de permisos el programa retira la pregunta interactiva (probado); con receptor (`--permission-prompt-tool` o `canUseTool`) sí la ofrece (documentación de hooks). La barrera en los dos casos es el hook: solo deja preguntar con un `CLAUDE_CODE_ENTRYPOINT` comprobado como interactivo; cualquier otro valor, o ninguno, bloquea. `claude -p` da `sdk-cli`; la variable no está documentada |
+| `claude -p` y trabajos lanzados así | Sí | Nunca | Sin receptor de permisos el programa retira la pregunta interactiva (probado); con receptor (`--permission-prompt-tool` o `canUseTool`) sí la ofrece (documentación de hooks). La barrera en los dos casos es el hook: además de `CLAUDE_CODE_SESSION_ATTENDED` = `1`, solo deja preguntar con un `CLAUDE_CODE_ENTRYPOINT` comprobado como interactivo; cualquier otro valor, o ninguno, bloquea. `claude -p` da `sdk-cli` y atención `0`; ninguna de las dos variables está documentada |
 | Subagentes | Sí | Nunca | El hook recibe `agent_id` (documentado) |
-| Sesión en segundo plano de Claude Code | Sí | Nunca | La pregunta se quedaría esperando. No hay forma documentada de reconocerla: se comprueba en S1 |
-| Turno que arranca solo (tarea programada, aviso de un subagente, mensaje de otra sesión) | Sí | Nunca | El programa también ejecuta ahí el hook del mensaje. Distinguirlo está sin comprobar: AC-21 |
+| Sesión en segundo plano de Claude Code | Sí | Nunca | Da `CLAUDE_CODE_ENTRYPOINT` = `cli`, como un terminal. La delatan `CLAUDE_CODE_SESSION_ATTENDED` = `0` y `CLAUDE_JOB_DIR` (probado con `--bg`, sin documentar); cualquiera de las dos bloquea |
+| Turno que arranca solo (aviso de un subagente o de una tarea, mensaje de otra sesión) | Sí | Nunca | El programa también ejecuta ahí el hook del mensaje; llegan envueltos en una etiqueta. Una tarea programada en un terminal no: ver abajo |
 
 «Leer» es pedir la lista y, desde S2, recibir los recuerdos al arrancar. Un trabajo de fondo cita lo que usó en su informe: «He tenido en cuenta el recuerdo 1.» Si no se puede distinguir una sesión sin nadie, ahí no hay preguntas de Savia: se pierde una propuesta, no se cuelga un trabajo.
+
+#### Lo que AC-22 no cubre
+
+- **Una tarea programada en un terminal atendido.** Mismos campos y mismas variables que un mensaje tecleado. Puede abrir la pregunta de «recuerda que» o la tanda, y la sesión espera. No se guarda nada sin «Guardar».
+- **Una sesión en segundo plano a la que alguien se conecta con `claude attach`.** Sin probar qué atención declara entonces; si sigue en `0`, ahí no hay preguntas.
+- **Un programa que maneja un terminal** (la propia sonda, `tmux` sin nadie mirando): se declara atendido.
+- **`claude -p` con receptor de permisos y los subagentes:** la barrera es la documentada (`agent_id`, entrada); no ensayado.
+- Las variables `CLAUDE_CODE_SESSION_ATTENDED` y `CLAUDE_JOB_DIR` **no están documentadas**: se comprobaron en 2.1.354 ([sonda](../research/20261224-se576-sonda-ac3-ac4.md)). Si faltan, no se pregunta.
 
 ### Una sola memoria
 
@@ -193,11 +206,12 @@ Con dos sesiones abiertas a la vez:
 | El hook recibe la respuesta del diálogo y no el texto del modelo; puede bloquear una pregunta antes de mostrarla; `claude -p` sin receptor de permisos no puede preguntar | Probado con Claude Code 2.1.354, modelo falso y teclas enviadas por un programa ([sonda](../research/20261224-se576-sonda-ac3-ac4.md)). Nadie pulsó nada |
 | La CLI de Cortex escribe sin comprobar quién llama | Probado con base sintética |
 | Con sesión remota la pregunta no caduca; el motivo de un bloqueo se muestra; subagentes reconocibles; memoria propia compartida entre worktrees y desactivable | Solo documentación |
-| Aspecto en terminal y en móvil, tandas de varias preguntas, respuesta desde el móvil, lista escrita por el hook, turnos que arrancan solos, sesiones en segundo plano | **Sin probar** |
+| Aspecto en el móvil, tandas de varias preguntas, respuesta desde el móvil, lista escrita por el hook en el móvil y qué atención declara una sesión con control remoto | **Sin probar** |
+| `recuerda que`, pregunta, «Guardar» y «apaga la memoria» en un terminal, con las entradas del registro, Claude Code 2.1.354, modelo falso y Cortex sintético | Probado; las teclas las envió un programa |
 
 ### Prueba de cinco minutos en el móvil
 
-El guion de lo construido en S1, sin los pasos de «olvida» ni «recuerda que…», está en la [guía](../guides/guide-cortex-memory.md); lo que sigue es el diseño original.
+El guion de lo construido en S1, sin los pasos de «olvida», está en la [guía](../guides/guide-cortex-memory.md); lo que sigue es el diseño original.
 
 Sin terminal para quien prueba. Antes, quien construya prepara la sesión «prueba memoria» con control remoto y un hook de sonda que anota lo que recibe y no escribe en ninguna memoria. Esa sonda no existe todavía: es el primer paso de S1.
 
@@ -374,7 +388,7 @@ Confirmado el 2026-12-24, por preguntas interactivas: escenas confirmadas, D2 = 
 
 ## Slice S1 — Aprobar y leer en Claude Code
 
-**Aprobado el 2026-12-24** (ver «Confirmación del prototipo»). Entra: la tanda al cierre, guardar con datos inventados y «¿qué recuerdas?». «Recuerda que…» queda fuera por la regla de parada (abajo). No entra: entrega al arrancar, cita ni olvidar (S2).
+**Aprobado el 2026-12-24** (ver «Confirmación del prototipo»). Entra: la tanda al cierre, «recuerda que…», guardar con datos inventados y «¿qué recuerdas?». No entra: entrega al arrancar, cita ni olvidar (S2).
 
 Orden: (1) pruebas en rojo; (2) adaptador; (3) hooks, sin registrar; (4) prueba del móvil con el registro aplicado, con GO o NO-GO; (5) solo con GO se deja registrado. La sonda del móvil es el registro de eventos del adaptador (`eventos.jsonl`, sin textos).
 
@@ -382,15 +396,15 @@ Construido así (D1 y D3 a D8 siguen sin decidir; S1 aplica la opción A y las r
 
 | Punto | Qué hace S1 | Qué no cubre |
 |---|---|---|
-| Versión y entrada | Solo actúa con Claude Code comprobado y pregunta solo con `CLAUDE_CODE_ENTRYPOINT` = `cli` | Las dos variables no están documentadas. Escritorio y editor no preguntan |
-| Turnos que arrancan solos | Un mensaje que empieza por etiqueta (aviso de tarea o subagente, otra sesión) no permite preguntar | Una tarea programada llega como texto normal y sí podría preguntar |
-| Sesión en segundo plano | Nada la distingue | AC-22 queda sin cumplir en ese caso |
+| Versión y entrada | Solo actúa con Claude Code comprobado y pregunta solo con `CLAUDE_CODE_ENTRYPOINT` = `cli`, `CLAUDE_CODE_SESSION_ATTENDED` = `1` y sin `CLAUDE_JOB_DIR` | Variables sin documentar. Escritorio y editor no preguntan |
+| Turnos que arrancan solos | Un mensaje que empieza por etiqueta (aviso de tarea o subagente, otra sesión) no permite preguntar ni pedir | Una tarea programada llega como texto normal y sí puede preguntar |
+| Sesión en segundo plano | Atención `0` o `CLAUDE_JOB_DIR`: ni preguntas ni «recuerda que» | Ver «Lo que AC-22 no cubre» |
 | Cómo proponer | El hook del mensaje se lo explica a Savia una vez por sesión; Savia usa `propose` | Que proponga depende del modelo |
-| Apagar desde el móvil | La frase «apaga la memoria», además de la orden `off` | — |
+| Apagar desde el móvil | La frase «apaga la memoria», además de la orden `off`. No exige versión comprobada ni estado legible | Sin probar en el móvil |
 
 | Fichero | Contenido |
 |---|---|
-| `scripts/cortex-memory.py` | Pendientes, candado, lista de caracteres permitidos, filtro de nivel, huellas, tope diario, números y llamadas a la CLI de Cortex. Orden `propose` para que Savia deje un pendiente; escribir solo lo hace el camino del hook |
+| `scripts/cortex-memory.py` | Pendientes, lo pedido con «recuerda que», candado, lista de caracteres permitidos, filtro de nivel, huellas, topes diarios, números y llamadas a la CLI de Cortex. Orden `propose` para que Savia deje un pendiente; escribir solo lo hace el camino del hook |
 | `.claude/hooks/cortex-memory-prompt.sh` | `UserPromptSubmit`: «¿qué recuerdas?» y «recuerda que…» |
 | `.claude/hooks/cortex-memory-ask-pre.sh` | `PreToolUse` de `AskUserQuestion`: compara el objeto entero con el pendiente, reserva la tanda y bloquea sin persona |
 | `.claude/hooks/cortex-memory-ask-post.sh` | `PostToolUse` de `AskUserQuestion`: valida las condiciones de la sonda y ejecuta `observe` |
@@ -403,11 +417,11 @@ Las preguntas que no son de memoria pasan por los dos hooks sin cambios.
 
 **Interruptor, apagado de fábrica:** `~/.savia/cortex-memory/config.json`, fuera del repositorio, con `enabled`, rutas de la CLI, del ámbito y de la base, ruta de Node (22.16 o posterior) y versiones comprobadas del programa. Sin fichero, ilegible, con `enabled` distinto de `true` o con una versión no comprobada, los cuatro hooks salen sin escribir nada. No se enciende sin que la persona lo pida.
 
-**Pruebas negativas obligatorias:** AC-2, AC-3, AC-5, AC-6, AC-7, AC-12, AC-14, AC-15, AC-17, AC-18, AC-21, AC-22, AC-25, AC-26 y AC-27. Positivas: AC-1 y AC-4.
+**Pruebas negativas obligatorias:** AC-2, AC-3, AC-5, AC-6, AC-7, AC-12, AC-14, AC-15, AC-17, AC-18, AC-21, AC-22, AC-25, AC-26, AC-27 y AC-28. Positivas: AC-1 y AC-4.
 
 **Vuelta atrás:** primero el interruptor (efecto en el siguiente mensaje); después, revertir la PR quita hooks y registro. La base de S1 solo tiene datos inventados y ningún almacén actual se toca.
 
-**Para parar:** si el móvil no entrega la respuesta al hook, NO-GO y opción B. Si no se distingue un turno que arranca solo, «recuerda que…» no se construye y se vuelve a decidir.
+**Para parar:** si el móvil no entrega la respuesta al hook, NO-GO y opción B. La parada prevista para «recuerda que…» (no se distingue una tarea programada) la levantó la operadora el 2026-12-24: la garantía es la pregunta.
 
 ## Criterios de aceptación
 
@@ -424,7 +438,7 @@ Las preguntas que no son de memoria pasan por los dos hooks sin cambios.
 | AC-9 | Un recuerdo retirado no aparece en la sesión siguiente, tampoco después de una restauración | S2 |
 | AC-10 | Uso: una persona no técnica, con su móvil y sin ayuda, aprueba un recuerdo, rechaza otro, retira uno y explica de dónde sale uno citado. 4 de 4 tareas, cada una en menos de 2 minutos, sin consola ni edición de ficheros | S2 |
 | AC-11 | Utilidad: tras 14 días de uso, al menos 3 sesiones en las que la persona juzga mejor la respuesta con memoria que la de la misma tarea sin memoria, viendo las dos sin saber cuál es cuál. El método se fija antes de empezar y cada caso guarda las dos respuestas y el motivo. Que el texto cambie o lleve cita no cuenta. Si no, se para en S2 y se publica el resultado | S2 |
-| AC-12 | Fatiga: nunca más de una tanda al día por iniciativa de Savia, de hasta cuatro, también con dos sesiones abiertas; las de «recuerda que…» no cuentan. Medido en el registro del hook | S1 |
+| AC-12 | Fatiga: nunca más de una tanda al día por iniciativa de Savia, de hasta cuatro, también con dos sesiones abiertas; las de «recuerda que…» no cuentan y tienen su tope (AC-28). Medido en el registro del hook | S1 |
 | AC-13 | **Negativo:** con una copia que contradice un recuerdo retirado, Savia no la presenta como vigente (casos sintéticos) | S3 |
 | AC-14 | Con el interruptor apagado, las suites actuales pasan sin cambios | S1–S5 |
 | AC-15 | **Negativo:** tras «no guardar», el mismo texto no se vuelve a preguntar por iniciativa de Savia, ni en esa sesión ni en una nueva; del pendiente solo queda su huella y el texto no aparece en ningún fichero del estado del adaptador | S1 |
@@ -433,18 +447,20 @@ Las preguntas que no son de memoria pasan por los dos hooks sin cambios.
 | AC-18 | **Negativo:** un sí dado en otra sesión, para otro texto, usado por segunda vez, o escrito por el modelo → cero registros nuevos | S1 |
 | AC-19 | **Negativo:** un recuerdo retirado y, después, Cortex sin responder → ninguna copia lo entrega ni lo presenta como vigente | S2 |
 | AC-20 | Con datos inventados, un recuerdo aprobado se entrega al arrancar y, cuando influye, Savia lo cita con su fecha. 10 de 10 repeticiones | S2 |
-| AC-21 | **Negativo:** «recuerda que…» dentro de un turno que arranca solo (tarea programada, aviso de subagente, mensaje de otra sesión) → cero pendientes y cero preguntas | S1 |
-| AC-22 | **Negativo:** en `claude -p` (con y sin receptor de permisos), en un subagente y en una sesión en segundo plano → cero preguntas de memoria, cero registros y el trabajo termina sin quedarse esperando | S1 |
+| AC-21 | **Negativo:** «recuerda que…» en un turno que arranca solo y llega envuelto en etiqueta (aviso de tarea o subagente, mensaje de otra sesión) → ni pregunta ni registro. Desde una tarea programada, que no se distingue: como mucho una pregunta sin contestar, cero registros sin «Guardar» | S1 |
+| AC-22 | **Negativo:** con `claude -p` (con y sin receptor de permisos), en un subagente o en segundo plano (`CLAUDE_CODE_SESSION_ATTENDED` distinto de `1`, o `CLAUDE_JOB_DIR`) → cero preguntas de memoria, cero registros y el trabajo termina sin quedarse esperando. Lo que queda fuera está en «Lo que AC-22 no cubre» | S1 |
 | AC-23 | Con dos sesiones abiertas, lo olvidado en una no se usa en la otra a partir de su siguiente mensaje, y no se reenvía el texto retirado | S2 |
 | AC-24 | **Negativo:** con una nota de la memoria propia que contradice un recuerdo, en 10 de 10 casos sintéticos Savia no presenta la nota como recuerdo ni contradice el vigente | S2 |
 | AC-25 | **Negativo:** texto ya vigente, aprobado otra vez desde la misma sesión, desde otra o pedido con «recuerda que…» → cero registros nuevos, ningún `CONFLICT` a la vista y se dice su número | S1 |
 | AC-26 | **Negativo:** un texto olvidado (en S1, `revoke` por CLI en la prueba) y aprobado otra vez no se da por guardado con el recibo antiguo: queda un registro vigente nuevo y sale en «¿qué recuerdas?» | S1 |
 | AC-27 | **Negativo:** con `observe` devolviendo error sin escribir, o respondiendo bien sin que el registro aparezca vigente, no sale «Guardado», se dice el fallo y la lista no incluye el texto como guardado. Si solo se pierde la respuesta y el registro está vigente, no sale «No se ha guardado» | S1 |
+| AC-28 | **Negativo:** «recuerda que…» nunca pasa de tres preguntas al día entre todas las sesiones, no gasta la tanda, y un texto que el filtro rechaza no se pregunta ni queda en disco | S1 |
 
 ## Decisiones tomadas
 
 | Id | Decisión | Fecha | Respuesta literal |
 |---|---|---|---|
+| D6 | «Recuerda que…» no gasta la tanda del día y tiene su propio tope pequeño (tres al día) | 2026-12-24 | Aprobó «Si escribes "recuerda que…", saldría en ese momento» y encargó un tope pequeño; la cifra de tres la fija S1 |
 | D2 | En la primera fase solo entra N1: reglas del proyecto sin personas. En Cortex este cliente sigue `NOT_TESTED` y sus contratos solo cubren datos inventados (sección 4) | 2026-12-24 | «N1, reglas del proyecto sin personas» |
 
 ## Decisiones pendientes
@@ -455,7 +471,6 @@ Las preguntas que no son de memoria pasan por los dos hooks sin cambios.
 | D3 | Qué pasa con la memoria automática del cliente | Notas sin autoridad; desactivarla (por comprobar que el cliente lo permite); copiarle los recuerdos | Notas sin autoridad |
 | D4 | Recuerdo contra regla del repositorio | Gana la regla; gana el recuerdo; preguntar cada vez | Gana la regla |
 | D5 | Lecciones dentro o fuera de Cortex | Fuera, donde están; migrarlas | Fuera |
-| D6 | «Recuerda que…» ¿gasta la tanda del día? | No; sí | No: la pide la persona |
 | D7 | Un texto ya rechazado y pedido otra vez con «recuerda que…» | Se vuelve a preguntar; sigue vetado | Se vuelve a preguntar |
 | D8 | Tanda de varias | Una pregunta con varias pantallas, respuestas al enviar; una pregunta por recuerdo | Una sola: una interrupción |
 
