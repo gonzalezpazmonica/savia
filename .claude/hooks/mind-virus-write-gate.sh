@@ -72,13 +72,12 @@ fi
 # tool_input.file_path (Claude Code style) or tool_input.command / file
 FILE_PATH=$(printf '%s' "$INPUT" | python3 -c "
 import sys, json
-try:
-    d = json.load(sys.stdin)
-except Exception:
-    print(''); raise SystemExit
-ti = d.get('tool_input') or {}
-print(ti.get('file_path') or ti.get('file') or ti.get('path') or ti.get('command') or '')
-" 2>/dev/null) || FILE_PATH=""
+d = json.load(sys.stdin)
+ti = d.get('tool_input', {}) if isinstance(d, dict) else None
+if not isinstance(ti, dict): sys.exit(1)
+p = ti.get('file_path') or ti.get('file') or ti.get('path') or ti.get('command') or ''
+sys.stdout.buffer.write(str(p).encode('utf-8', 'replace'))
+" 2>/dev/null) || _mvd_unseen "no se pudo leer la entrada"
 [[ -z "$FILE_PATH" ]] && exit 0
 
 # ── Does the target file live on a protected memory surface? ────────────────

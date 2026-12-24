@@ -89,11 +89,12 @@ run_hook() {
   [[ "$status" -eq 0 ]]
 }
 
-# ── T5: fail-soft ─────────────────────────────────────────────────────────────
+# ── T5: entrada ilegible y casos vacíos ───────────────────────────────────────
 
-@test "JSON inválido → exit 0 (fail-soft)" {
+@test "read-only: JSON inválido → exit 2 (no se puede evaluar)" {
   run env SAVIA_PERMISSION_MODE=read-only bash "$HOOK" <<< "NOT JSON"
-  [[ "$status" -eq 0 ]]
+  [[ "$status" -eq 2 ]]
+  [[ "$output" == *"no se pudo leer"* ]]
 }
 
 @test "modo vacío → exit 0 (default full)" {
