@@ -495,6 +495,20 @@ active_on() {
   [ "$(field a focal_state_path)" = "$TEST_HOME/.savia/focal-state/n1.json" ]
 }
 
+@test "SE-392 register con rama no quita la reserva hecha antes por otra sesión" {
+  bash "$REGISTRY" register --session a --nido na
+  run bash "$REGISTRY" claim --branch rama --session b
+  [ "$status" -eq 0 ]
+  run bash "$REGISTRY" register --session a --branch rama
+  [ "$status" -eq 0 ]
+  run bash "$REGISTRY" claim --branch rama --session b
+  [ "$status" -eq 0 ]
+  run bash "$REGISTRY" claim --branch rama --session a
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"claimed by session 'b'"* ]]
+  [ "$(active_on rama)" = "b" ]
+}
+
 @test "SE-392 con el cerrojo ocupado claim falla cerrado y no escribe" {
   local holder
   flock "$SAVIA_DIR/active-sessions.lock" sleep 25 3>&- & holder=$!
