@@ -147,7 +147,7 @@ mini_root() {
 
 @test "AC-S1: CLAUDE.md declara el nº real de agentes de .opencode/agents" {
   real=$(find "$REPO_ROOT/.opencode/agents" -maxdepth 1 -type f -name '*.md' ! -name README.md | wc -l)
-  [ "$real" -eq 86 ]
+  [ "$real" -eq 83 ]
   grep -q "agents(${real})" "$REPO_ROOT/CLAUDE.md"
   grep -q "Catálogo ${real} agentes" "$REPO_ROOT/CLAUDE.md"
   run grep -nE 'agents\(90\)|Catálogo 90 agentes' "$REPO_ROOT/CLAUDE.md"

@@ -29,7 +29,8 @@ Show skill effectiveness ranking based on real invocation data.
 ## Data source
 
 - `data/skill-invocations.jsonl` (append-only, gitignored)
-- Populated by `scripts/skill-feedback-log.sh` after each skill activation
+- Each skill use is recorded by `.claude/hooks/live-progress-hook.sh` (no outcome); `scripts/skill-feedback-log.sh` records outcome and feedback
+- Only entries with an outcome are ranked
 
 ## Scoring formula
 

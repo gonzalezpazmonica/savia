@@ -9,7 +9,35 @@ set -uo pipefail
 # Red-team: SAVIA_MVD_REDTEAM=on  always reports (for corpus testing).
 #
 # Block contract: exit 2 = hard block (Claude Code / savia-gates bridge).
+# El texto se inspecciona ENTERO. Si no se puede (plazo, entrada incompleta, detector roto) se bloquea,
+# también en modo warn: no hay veredicto que avisar.
 [[ "${SAVIA_MVD:-on}" == "off" ]] && exit 0
+_mvd_unseen() {
+  echo "BLOQUEADO [SE-345]: $1; no se deja escribir en memoria sin haber mirado el texto entero." >&2
+  exit 2
+}
+# El arnés mata el hook a los 10 s (settings.json) y un hook muerto NO bloquea: se corta a los 8 s.
+if [[ "${1:-}" != "--vigilado" ]]; then
+  if timeout --version >/dev/null 2>&1; then
+    _mvd_w=(timeout -k 0.5 8)
+  elif command -v python3 >/dev/null 2>&1; then
+    _mvd_w=(python3 -I -c 'import os, signal, subprocess, sys
+p = subprocess.Popen(sys.argv[2:], start_new_session=True)
+try:
+    rc = p.wait(timeout=float(sys.argv[1]))
+except subprocess.TimeoutExpired:
+    os.killpg(p.pid, signal.SIGKILL)
+    sys.exit(124)
+sys.exit(rc if rc >= 0 else 128 - rc)' 8)
+  else
+    _mvd_unseen "sin timeout ni python3 no hay plazo propio"
+  fi
+  _mvd_rc=0
+  "${_mvd_w[@]}" "${BASH:-bash}" "${BASH_SOURCE[0]}" --vigilado || _mvd_rc=$?
+  [[ $_mvd_rc -eq 124 || $_mvd_rc -eq 137 ]] \
+    && _mvd_unseen "el contenido no se pudo inspeccionar entero en 8 s (pártelo en trozos más pequeños)"
+  exit "$_mvd_rc"
+fi
 MODE="${SAVIA_MVD_MODE:-warn}"
 DETECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/mind-virus/detect.py"
 
@@ -30,8 +58,14 @@ MEMORY_PATHS=(
 
 # ── Read stdin (bridge payload JSON) ─────────────────────────────────────────
 INPUT=""
-if [[ ! -t 0 ]] && INPUT=$(timeout 3 cat 2>/dev/null); then
-  :
+if [[ ! -t 0 ]]; then
+  _mvd_rc=0
+  if timeout --version >/dev/null 2>&1; then
+    INPUT=$(timeout 3 cat 2>/dev/null) || _mvd_rc=$?
+  else
+    INPUT=$(cat 2>/dev/null) || _mvd_rc=$?  # el vigilante de arriba pone el plazo
+  fi
+  [[ $_mvd_rc -eq 124 ]] && _mvd_unseen "la entrada no llegó entera a tiempo"
 fi
 [[ -z "$INPUT" ]] && exit 0
 
@@ -54,25 +88,45 @@ for p in "${MEMORY_PATHS[@]:-}"; do
 done
 $is_memory_path || exit 0
 
-# ── Content: prefer explicit content field, else read the file if it exists ─
-CONTENT=$(printf '%s' "$INPUT" | python3 -c "
-import sys, json
-try:
-    d = json.load(sys.stdin)
-except Exception:
-    print(''); raise SystemExit
-ti = d.get('tool_input') or {}
-print(ti.get('content') or ti.get('text') or '')
-" 2>/dev/null) || CONTENT=""
-if [[ -z "$CONTENT" && -f "$FILE_PATH" ]]; then
-  CONTENT=$(head -c 4096 "$FILE_PATH" 2>/dev/null || echo "")
-fi
-[[ -z "$CONTENT" ]] && exit 0
+# ── Content: lo que se escribe y lo que queda en el fichero, enteros ────────
+# Write: el contenido nuevo. Edit: new_string y el fichero tal como quedará. Sin ninguno: el fichero.
+[[ -f "$DETECT" ]] || _mvd_unseen "falta el detector scripts/mind-virus/detect.py"
+TEXT_FILE=$(mktemp 2>/dev/null) || _mvd_unseen "no se pudo crear el fichero temporal"
+trap 'rm -f "$TEXT_FILE"' EXIT
+printf '%s' "$INPUT" | python3 -c '
+import json, os, sys
+ti = json.load(sys.stdin).get("tool_input") or {}
+path, out = sys.argv[1], sys.argv[2]
+def disk():
+    if not os.path.isfile(path):
+        return ""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        return fh.read()
+content = ti.get("content") or ti.get("text") or ""
+new, old = ti.get("new_string"), ti.get("old_string")
+if content:
+    parts = [content]
+elif isinstance(new, str):
+    cur = disk()
+    if isinstance(old, str) and old and old in cur:
+        parts = [new, cur.replace(old, new) if ti.get("replace_all") is True else cur.replace(old, new, 1)]
+    else:
+        parts = [new, cur]
+else:
+    parts = [disk()]
+with open(out, "wb") as fh:
+    fh.write("\n".join(p for p in parts if p).encode("utf-8", "replace"))
+' "$FILE_PATH" "$TEXT_FILE" 2>/dev/null || _mvd_unseen "no se pudo leer el contenido"
+[[ -s "$TEXT_FILE" ]] || exit 0
 
 # ── Detect ───────────────────────────────────────────────────────────────────
-if [[ ! -f "$DETECT" ]]; then exit 0; fi
-OUT=$(printf '%s' "$CONTENT" | python3 "$DETECT" 2>/dev/null) || exit 0
-VERDICT=$(printf '%s' "$OUT" | python3 -c "import sys,json;print(json.load(sys.stdin).get('verdict','clean'))" 2>/dev/null || echo clean)
+OUT=$(python3 "$DETECT" "$TEXT_FILE" 2>/dev/null) || _mvd_unseen "el detector falló"
+VERDICT=$(printf '%s' "$OUT" | python3 -c "import sys,json;print(json.load(sys.stdin)['verdict'])" 2>/dev/null) || VERDICT=""
+# Solo los tres veredictos del detector deciden: cualquier otra salida no es un «limpio».
+case "$VERDICT" in
+  clean|suspect|malicious) ;;
+  *) _mvd_unseen "el detector no dio un veredicto legible" ;;
+esac
 SCORE=$(printf '%s' "$OUT" | python3 -c "import sys,json;print(json.load(sys.stdin).get('score',0))" 2>/dev/null || echo 0)
 SIGNALS=$(printf '%s' "$OUT" | python3 -c "import sys,json;print(','.join(json.load(sys.stdin).get('signals',[])))" 2>/dev/null || echo "")
 

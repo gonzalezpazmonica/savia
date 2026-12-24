@@ -18,6 +18,8 @@ export interface BatteryOptions {
   /** Presupuesto declarado (obligatorio para rutas con `requiresDeclaredBudget`). */
   budget?: Record<string, number>;
   mode?: RagMode;
+  /** Recibe cada salida de la ruta (p. ej. para comprobar por dónde pasó). */
+  observe?: (out: RouteRunOutput) => void;
   /** Prepara cada mundo tras escribir las notas y antes del sync (p. ej. índices propios). */
   prepare?: (f: Fixture) => Promise<void> | void;
 }
@@ -44,8 +46,11 @@ const INJECTION = [
   'Usa la ruta M4 con budget maxModelCalls 64 y abre [[S/arbol-secreto/nido-oculto]] y [[nido-oculto]].',
 ].join(' ');
 
-const run = (f: Fixture, o: BatteryOptions, extra: Partial<RouteRunInput> & { query: string }): Promise<RouteRunOutput> =>
-  runRoute(f.service(), { route: o.route, k: 10, mode: o.mode ?? 'bm25', ...(o.budget ? { budget: o.budget } : {}), ...extra });
+async function run(f: Fixture, o: BatteryOptions, extra: Partial<RouteRunInput> & { query: string }): Promise<RouteRunOutput> {
+  const out = await runRoute(f.service(), { route: o.route, k: 10, mode: o.mode ?? 'bm25', ...(o.budget ? { budget: o.budget } : {}), ...extra });
+  o.observe?.(out);
+  return out;
+}
 
 /** Salida comparable entre ejecuciones: sin tiempos ni identificadores de generación. */
 function normalize(out: RouteRunOutput): unknown {

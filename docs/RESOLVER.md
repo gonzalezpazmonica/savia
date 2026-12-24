@@ -243,7 +243,7 @@
 | `write-a-skill` | skill:write-a-skill | Guia para crear una nueva skill correctamente en pm-workspace. Usar cuando una tarea se... |
 | `zoom-out` | skill:zoom-out | Elevates perspective from trees to forest. Maps architecture, dependencies, and second-... |
 
-### Agents (86)
+### Agents (83)
 
 | Intent (agent) | Target | Cuándo usar |
 |---|---|---|
@@ -259,11 +259,8 @@
 | `code-twin-agent` | agent:code-twin-agent | Agente especializado en consultar el Application Code Twin de un proyecto. Usa code-twi... |
 | `cognitive-judge` | agent:cognitive-judge | Code Review Court judge — debuggability at 3AM, naming, complexity, logs. Use when th... |
 | `coherence-court-orchestrator` | agent:coherence-court-orchestrator | Convenes the Coherence Court, consolidates .coherence.crc, applies human gate. Use when... |
-| `coherence-factual-judge` | agent:coherence-factual-judge | Coherence Court judge — stage output contradicts facts fixed in earlier stages. Use w... |
 | `coherence-judge` | agent:coherence-judge | Truth Tribunal judge — internal consistency (sums, dates, entities). Use when the Tru... |
-| `coherence-objectives-judge` | agent:coherence-objectives-judge | Coherence Court judge — stage output contradicts declared objectives of the flow. Use... |
-| `coherence-premise-drift-judge` | agent:coherence-premise-drift-judge | Coherence Court judge — silent premise drift between stages of a flow. Use when coher... |
-| `coherence-scope-judge` | agent:coherence-scope-judge | Coherence Court judge — stage output violates scope/constraints fixed earlier. Use wh... |
+| `coherence-stage-judge` | agent:coherence-stage-judge | Coherence Court judge — stage output against premises fixed earlier, one mode per cal... |
 | `coherence-validator` | agent:coherence-validator | Verifies that generated outputs (specs, reports, code) actually match the stated object... |
 | `commit-guardian` | agent:commit-guardian | Guardian de commits: verifica que todos los cambios staged cumplen las reglas del works... |
 | `completeness-judge` | agent:completeness-judge | Truth Tribunal judge — report covers what its title/abstract promises. Use when the T... |

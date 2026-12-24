@@ -138,3 +138,15 @@ SE-449 (estado epistémico).
 **DECISION D3 (decidida 2026-12-03 por la operadora: «Añadir el dato»).** El criterio de cierre AC2 de S0 (aprobado) mide un solo lado: lecciones sin ámbito o con contraejemplo. No se cambia aquí. Decidido: el informe de S0 añade, solo como dato, cuántas lecciones activas se actualizaron alguna vez tras evidencia nueva (lado de plasticidad), sin tocar el umbral de AC2.
 
 **DECISION D5 (decidida 2026-12-03 por la operadora: «A: conservar autoría»; elegida la opción A).** AC5 (S2) hace que `refuted_by` (plano epistémico) devuelva una lección `human_authored` a `INFERRED` (plano normativo): es la derivación que los cuatro planos excluyen y choca con AC8, que conserva el registro de quién la autorizó. Opción A: S2 deja de tocar `INFERRED`/`human_authored`; refutar puebla `refuted_by` y saca la lección de recall, y reactivarla exige revisión humana (AC8); AC5 se reescribe así al aprobar S2. A favor: planos independientes y autoría intacta. En contra: el registro normativo dice `human_authored` de una lección refutada y quien lea solo ese campo se equivoca. Opción B: se mantiene AC5 y AC9 declara esa única derivación. A favor: S2 queda como estaba escrita y un solo campo basta para saber si la lección vale. En contra: se pierde la independencia que esta enmienda propone. Decidido: opción A. AC5 se reescribe según la opción A al aprobar S2; S2 no se reescribe ahora porque no está aprobada. Mientras tanto, AC9 conserva su salvedad sobre la derivación de AC5.
+
+## Evidencia de S0 (2026-12-23)
+
+> Anotación; no cambia el estado ni el alcance. Las cifras medidas quedan fuera del repo público.
+
+| AC | Evidencia |
+|---|---|
+| AC1 | `scripts/lesson-pipeline.sh measure` (`scripts/lib/lesson_measure.py`), `tests/test-lesson-measure.bats`: porcentajes por almacén, salida idéntica con la misma entrada, almacén ausente o ilegible nunca cuenta como favorable. |
+| AC2 | Evaluada en informe privado (2026-11-14 y 2026-12-23); la muestra manual de contraejemplos está incompleta: noviembre revisó solo parte de las activas y no se repitió. La spec no se cierra porque ya falla la condición del 80 %. La decisión sobre S1 y S2 es de la operadora. |
+| D3 | El mismo script cuenta las activas cuyo `evidence_hash`, `evidence_refs`, `refuted_by` o sección `## Evidencia` cambió en el historial git; con historial incompleto cuentan como sin historial. No mide la evidencia registrada como otra lección (el generador crea una por cada `evidence_hash`), así que un 0 no prueba que no haya habido evidencia nueva. |
+| AC7 | Subcomando de un script existente; `capability-entropy.py --check` PASS. |
+| AC3-AC6, AC8-AC10 | Sin hacer: S1 y S2 no aprobados. |

@@ -33,7 +33,8 @@ OUT_FILE="$OUT_DIR/${DATE}-skill-rank.md"
 
 # Compute per-skill stats with jq
 STATS=$(jq -s -r --argjson d90 "$D90" --argjson d30 "$D30" '
-  map(. + {epoch: ((.timestamp | split("T")[0] | split("-") | .[0] + .[1] + .[2]) | tonumber // 0)}) |
+  # SE-409 S2: el hook anota usos sin outcome en el mismo fichero; no se puntúan.
+  map(select(.outcome != null)) |
   group_by(.skill) | map({
     skill: .[0].skill,
     total: length,
@@ -43,6 +44,10 @@ STATS=$(jq -s -r --argjson d90 "$D90" --argjson d30 "$D30" '
     label: (if length < 3 then "insufficient_data" elif length == 0 then "dormant" else "ranked" end)
   }) | sort_by(-.total)
 ' "$LOG") || { echo "ERROR: cannot parse $LOG" >&2; exit 1; }
+
+if [[ "$STATS" == "[]" ]]; then
+  echo "No scored invocations (with outcome) found. Usage without outcome is not ranked."; exit 0
+fi
 
 # Generate output
 TOTAL=$(echo "$STATS" | jq 'map(.total) | add // 0' 2>/dev/null || echo 0)

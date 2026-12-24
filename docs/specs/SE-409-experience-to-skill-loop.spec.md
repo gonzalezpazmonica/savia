@@ -65,6 +65,15 @@ hecho. Es un aviso, no una escritura automática.
 
 - AC5: el recordatorio no se dispara si en la sesión ya hubo un `save` con el mismo tema.
 
+## Evidencia por criterio
+
+Estado a 2026-12-23. La spec sigue APPROVED.
+
+- AC1 (S0): pendiente. Hace falta permiso de lectura de la guía y el código de hermes-agent.
+- AC2, AC3 (S1): pendientes. Van por el camino de LP (enmienda) y dependen de SE-497, aprobada solo en S0 y parte de S7, y del disparador de AC1.
+- AC4 (S2): `scripts/usage-report.py`, `tests/test-se409-s2-usage-retirement.bats` y `tests/test-se409-s2-skill-telemetry.bats`. Los usos los anota `.claude/hooks/live-progress-hook.sh` en cada llamada a `Skill`. Consumidores: `docs/rules/domain/skill-lifecycle.md` §5 y `/hub-audit`. Límite: hoy el informe responde «No determinable» porque faltan 90 días de registro sin huecos de más de 14 días; el tope de 1000 entradas de `skill-usage-tracker.py` puede impedir cubrirlos.
+- AC5 (S3): pendiente. Su disparador es un hook.
+
 ## Fuera de alcance
 
 Gateway multicanal: ya lo cubre SE-406. Automodificación sin revisión humana.

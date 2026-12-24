@@ -1,4 +1,5 @@
-# SE-511 D5: regla<TAB>hook (.claude/hooks)<TAB>evento. Una regla solo puede salir del texto fijo si figura aquí y --gates da OK.
-commit-en-main	block-commit-to-main.sh	PreToolUse
-push-forzado	block-force-push.sh	PreToolUse
-accion-identica-3-veces	repeat-tool-guard.sh	PreToolUse
+# SE-511 D5: regla<TAB>hook (.claude/hooks)<TAB>evento<TAB>herramienta que el matcher debe cubrir (* = todas).
+# Una regla solo puede salir del texto fijo si figura aquí y --gates da OK.
+commit-en-main	block-commit-to-main.sh	PreToolUse	Bash
+push-forzado	block-force-push.sh	PreToolUse	Bash
+accion-identica-3-veces	repeat-tool-guard.sh	PreToolUse	*

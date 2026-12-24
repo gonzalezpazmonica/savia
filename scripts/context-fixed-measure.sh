@@ -405,16 +405,37 @@ elif MODE == "gates":
     except Exception as e:
         die("settings.json ilegible: %s" % type(e).__name__)
     fails = []; out = []
+    def covers(matcher, tool):
+        """¿El matcher del registro alcanza a la herramienta? `*` en la tabla exige todas."""
+        if matcher in (None, "", "*", ".*"): return True
+        if tool == "*": return False
+        try: return re.fullmatch(matcher, tool) is not None
+        except (re.error, TypeError): return False
     for r in rows:
-        if len(r) != 3: die("fila mal formada en savia-core-gates.tsv: %r" % "\t".join(r))
-        rule, hook, event = r
+        if len(r) != 4: die("fila mal formada en savia-core-gates.tsv: %r" % "\t".join(r))
+        rule, hook, event, tool = r
         path = os.path.join(ROOT, ".claude/hooks", hook)
         why = []
         if "/" in hook or not os.path.isfile(path): why.append("hook ausente")
         elif not os.access(path, os.X_OK): why.append("hook no ejecutable")
-        cmds = [h.get("command", "") for m in settings.get("hooks", {}).get(event, []) for h in m.get("hooks", [])]
-        if not any(re.search(r"/hooks/%s\"?(\s|$)" % re.escape(hook), c) for c in cmds):
-            why.append("no registrado en %s" % event)
+        regs = [(m.get("matcher"), h) for m in settings.get("hooks", {}).get(event, []) for h in m.get("hooks", [])
+                if re.search(r"/hooks/%s\b" % re.escape(hook), h.get("command", ""))]
+        # Basta un registro que de verdad bloquee; si ninguno vale, se dice por qué no vale cada uno.
+        # La orden debe ser el hook y nada más: `|| true`, una tubería o `;` se comen el exit 2.
+        plain = r'(?:bash\s+)?"?\$\{?CLAUDE_PROJECT_DIR\}?"?/\.(?:claude|opencode)/hooks/%s"?' % re.escape(hook)
+        bad_regs = []
+        for matcher, h in regs:
+            bad_reg = []
+            if not covers(matcher, tool): bad_reg.append("matcher %r no cubre %s" % (matcher, tool))
+            if h.get("type", "command") != "command" or not re.fullmatch(plain, h.get("command", "").strip()):
+                bad_reg.append("orden alterada")
+            if h.get("async"): bad_reg.append("async (no puede bloquear)")
+            if h.get("if"): bad_reg.append("condicional (if)")
+            if not bad_reg: break
+            bad_regs += bad_reg
+        else:
+            why += sorted(set(bad_regs)) or ["no registrado en %s" % event]
+        if settings.get("disableAllHooks"): why.append("disableAllHooks")
         if os.path.isfile(path):
             tiers = re.findall(r'profile_gate\s+"?(\w+)', open(path, encoding="utf-8", errors="replace").read())
             bad = sorted(set(t for t in tiers if t != "security"))

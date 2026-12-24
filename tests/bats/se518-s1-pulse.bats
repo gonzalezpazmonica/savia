@@ -9,10 +9,17 @@ PULSE="$REPO_ROOT/projects/pulse/bin/pulse"
 
 setup() {
   export PULSE_DATA_DIR="$BATS_TEST_TMPDIR/datos/pulse"
+  export PULSE_EFECTOS_REGISTRO="$BATS_TEST_TMPDIR/sin-registro.jsonl"
 }
 
 @test "batería unittest de Pulse S1 en verde" {
   run python3 -I "$REPO_ROOT/projects/pulse/tests/test_pulse.py"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK"* ]]
+}
+
+@test "lectura del registro: una vez por orden y sin perder el fallo cerrado" {
+  run python3 -I "$REPO_ROOT/projects/pulse/tests/test_lectura.py"
   [ "$status" -eq 0 ]
   [[ "$output" == *"OK"* ]]
 }
