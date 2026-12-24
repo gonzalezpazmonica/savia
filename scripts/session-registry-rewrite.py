@@ -70,7 +70,9 @@ def main():
                 update(row, heartbeat_at=now.strftime(FMT))
     elif op == "register":
         nido, task, worktree, focal = extra
-        given = {"nido": nido, "branch": branch, "task": task, "worktree": worktree}
+        # Never the branch: the entry keeps its old started_at and would take
+        # it from a session that claimed it later. Only claim sets a branch.
+        given = {"nido": nido, "task": task, "worktree": worktree}
         for row in mine:
             if row[1].get("status") != "active":
                 continue
