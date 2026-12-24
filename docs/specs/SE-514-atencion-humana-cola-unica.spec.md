@@ -45,7 +45,7 @@ Savia Viva R6 añade un cuarto caso: cuando una lección obliga a revisar algo a
 
 ## Qué decide esta spec
 
-- **Una cola, no una bandeja nueva.** La cola es una vista derivada sobre las fuentes de la tabla más las preguntas de agentes. Se muestra en la app de SE-504 y la gobierna la política de atención de SE-490. No se crea otro buzón ni otro planificador. Si la lista «Esperan algo de ti» de SE-504 ya cubre la necesidad con las fuentes unidas, no se construye nada más (criterio de retirada).
+- **Una cola, no una bandeja nueva.** La cola es una vista derivada sobre las fuentes de la tabla más las preguntas de agentes. Se muestra en la app de SE-504 y la gobierna la política de atención de SE-490. No se crea otro buzón ni otro planificador. Si la lista «Esperan algo de ti» de SE-504 ya cubre la necesidad con las fuentes unidas, no se construye nada más (criterio de retirada). **Alternativa añadida al criterio (propuesta 2026-12-24, pendiente de la operadora):** `pulse inbox`. Si lo que la persona necesita ver junto es solo lo que Pulse publica, no se conecta la cola y se usa `pulse inbox`; si añadir a Pulse los productores que faltan cubre la lista sin conectar `cola.ts`, la vista S1 se retira. No sirve para retirar S2: no contesta ni tiene versión, permiso o `DEFER` (ver «¿Sustituye `pulse inbox` a la cola?»).
 - **Cada petición dice cinco cosas:** qué se pide, por qué ahora, qué alternativa tiene el sistema si no contestas, qué pasa si se aplaza y hasta cuándo vale. Cuando viene de una lección: qué regla aplica y qué prueba falta.
 - **El silencio no aprueba nada.** Una pregunta sin respuesta deja el trabajo en espera (`DEFER`). No se repregunta en bucle ni se toma una opción por defecto que tenga efectos.
 - **Antes de preguntar, mirar.** Si una lectura permitida y barata resuelve la duda, se hace esa lectura y no se pregunta.
@@ -121,7 +121,7 @@ Savia Viva R6 añade un cuarto caso: cuando una lección obliga a revisar algo a
 
 ## Riesgos
 
-- **Otra bandeja más.** Si la vista no sustituye a las listas parciales, añade ruido. Por eso S1 es de solo lectura y tiene criterio de retirada.
+- **Otra bandeja más.** Si la vista no sustituye a las listas parciales, añade ruido. Por eso S1 es de solo lectura y tiene criterio de retirada, que incluye compararla con `pulse inbox`, una lista parcial que ya existe.
 - **Agrupar de más.** Unir preguntas que parecen iguales puede ocultar una diferencia de permiso. AC-4 es el control.
 - **Dependencia de la app.** Sin SE-504 en uso, S1 no tiene dónde mostrarse.
 
@@ -162,7 +162,7 @@ S2 tenía como entrada «S1; SE-513 S1». SE-513 S1 aportaba la admisión durade
 |---|---|---|---|
 | Registro de runs (SE-349) | `scripts/savia-runs.sh:25` (`data/agent-runs-ledger.jsonl`, fuera de git) | Un registro por run: `run_id`, `mode`, `agent`, `task`, `activity_state` (`spawning`, `active`, `waiting_input`, `blocked`, `exited`; `:217`), `is_terminated`, `pr`. Escritura con cerrojo (`:766-818`, aplicado a `start`, `state`, `pr`, `finish`, `cost` en `:819-821`) y reescritura atómica por renombrado (`:72-106`). El estado visible se **deriva al leer**, nunca se guarda (`:108-133`): `waiting_input` y `blocked` dan la columna `needs_input` | La pregunta en sí: identificador, qué se pide, caducidad, versión de lo enseñado, permiso, respuesta |
 | Bus de mensajes (SE-347) | `scripts/agent-messaging.sh` (`ledger.jsonl` e inboxes bajo `$SAVIA_MSG_DIR`) | `id`, `ts`, `from`, `to`, `role`, `message`, `status`, `ack_at` | Escribe dos ficheros sin cerrojo ni transacción (es el punto 1 del Problema de SE-513). No sirve como fuente de verdad de una pregunta que bloquea |
-| Peticiones de Pulse (SE-518 S1) | Contrato `peticiones.json` en SE-518 «Contratos Pulse ↔ Soul» | Ya define las cinco cosas de esta spec por petición | Sin implementar: ningún script del repo lo escribe hoy. Es fuente de S1, no de S2 |
+| Peticiones de Pulse (SE-518 S1) | Contrato `peticiones.json` en SE-518 «Contratos Pulse ↔ Soul» | Ya define las cinco cosas de esta spec por petición | Corregido 2026-12-24: ya en `main` (#1576, #1591). Pulse lo escribe (`projects/pulse/pulse/events.py`, `nocturna.py`, `efectos.py`) con fuente `AVISO_RUN` y, desde #1847, `PENDIENTE_MANANA` (solo lo que el guard de efectos de SE-508 bloqueó sin nadie delante), y lo enseña con `pulse inbox`. El contrato va sin versión, permiso ni respuesta: es fuente de S1, no basta para S2 |
 
 Se elige el registro de runs: ya es duradero, ya tiene cerrojo, ya modela «este trabajo espera a la persona» (`needs_input`) y su regla «derivar al leer» encaja con «el silencio no aprueba nada». No se crea almacén nuevo.
 
@@ -192,6 +192,24 @@ Se elige el registro de runs: ya es duradero, ya tiene cerrojo, ya modela «este
 4. **Escala.** El registro reescribe el fichero completo en cada cambio. Con muchos runs y preguntas, el coste crece; S2 lo mide y, si pasa de un umbral que fija S0, se reabre la decisión.
 5. **Repregunta.** AC-3 original («no se repregunta más de una vez por ventana») se debilita a «mismo `id` ⇒ una entrada» (AC-14). El `id` lo deriva el registro, no el agente: hash completo (sha256) de `asunto` + `permission` normalizados, con comprobación de igualdad del asunto normalizado al deduplicar (un hash truncado permitiría colisiones deliberadas entre asuntos distintos), para que un agente que reformule la misma pregunta no eluda la deduplicación con un `id` nuevo. Una pregunta con asunto distinto sigue contando como otra; esa repregunta semántica no se detecta.
 
+### ¿Sustituye `pulse inbox` a la cola? (evaluado 2026-12-24)
+
+No. Cubre una parte de S1 y nada de S2.
+
+| Necesidad de la spec | `pulse inbox` hoy | Cola en `main` (`projects/soul-continuity/src/attention/`) |
+|---|---|---|
+| Las cinco cosas por petición | Sí: `inbox_text` (`projects/pulse/pulse/backup.py`) | Sí, y marca lo que la fuente no dice: `cola.ts:125-149`, `:266-285` |
+| Las siete fuentes | Con productor: `AVISO_RUN`, fines de trabajo (`projects/pulse/pulse/events.py`) y comprobación nocturna (`nocturna.py`); `PENDIENTE_MANANA`, solo los bloqueos del guard de efectos de SE-508 (`efectos.py`), no todos los pendientes de la mañana de SE-512 R6. Sin productor: `PR_REVISION`. El contrato no admite más fuentes (`projects/pulse/schemas/peticiones.schema.json`) | Admite las siete (`cola.ts:28-31`), con adaptador para Soul (`deBandejaSoul`), relevo nocturno (`deRelevoNocturno`), PRs (`dePrsEnRevision`) y «Esperan algo de ti» (`dePreguntasAgentes`, `preguntas.ts`) |
+| Decir qué fuentes faltan | No: con la lista vacía dice «No hay nada pendiente de ti» aunque solo mire Pulse (`inbox_text`) | Sí: `cola.ts:179-215`, `:311-314` |
+| Orden y caducidad | Orden del fichero (`inbox_text`); lo caducado desaparece sin aviso (`pendientes`, `backup.py`); un fin de trabajo vale 24 h (`events.py`) | Críticas y caducidad primero; lo caducado se enseña aparte (`cola.ts:151-164`, `:303-306`) |
+| Contestar, versión, permiso, `DEFER` (S2) | No: la orden `inbox` solo imprime (`projects/pulse/pulse/cli.py`) y el contrato no tiene esos campos (`peticiones.schema.json`) | `preguntas.ts` los tiene, sin llamante |
+| Dónde se ve | Terminal | La spec pide la app de SE-504; hoy no hay vista |
+
+Ninguna de las dos tiene un consumidor que junte las fuentes: `construirCola` no tiene llamantes fuera de su módulo y sus pruebas (`docs/evidence/SE-514-S0-medicion.md`, NG-4), y nada fuera de `projects/pulse` lee `peticiones.json`. La medición de S0 dio `MORE_EVIDENCE` y AC-7 no medible. Las preguntas de agentes y las PRs, las dos fuentes con más volumen que midió, no salen en `pulse inbox`.
+
+**Recomendación:** `pulse inbox` no sustituye la cola, pero hoy tampoco hay motivo para construir más cola. Para lo que publica Pulse basta `pulse inbox`. No conectar `cola.ts` ni abrir S3 hasta que haga falta juntar al menos una fuente que Pulse no publique y se pueda medir si reduce interrupciones (AC-7).
+
 ### Decisión para la operadora
 
-- **D5 — S2.** (a) Aprobar el rediseño sobre el registro de runs, con las pérdidas declaradas (recomendada: ya es duradero, tiene cerrojo y modela la espera). (b) Esperar a que SE-518 S1 implemente `peticiones.json` y usarlo como fuente de S2 (más coherente con Pulse; hoy no existe). (c) Retirar S2 y quedarse con la vista de solo lectura de S1 más `needs_input` del registro de runs, sin identificador ni caducidad por pregunta.
+- **D5 — S2.** (a) Aprobar el rediseño sobre el registro de runs, con las pérdidas declaradas (recomendada: ya es duradero, tiene cerrojo y modela la espera). (b) Usar el `peticiones.json` de Pulse como fuente de S2 (más coherente con Pulse; corregido 2026-12-24: existe, pero solo lleva `AVISO_RUN` y los bloqueos del guard como `PENDIENTE_MANANA`, sin versión, permiso ni respuesta, así que habría que ampliar su contrato y añadir el productor de preguntas de agentes). (c) Retirar S2 y quedarse con la vista de solo lectura de S1 más `needs_input` del registro de runs, sin identificador ni caducidad por pregunta. La recomendación (a) dice sobre qué se construiría S2; no pide construirlo ahora (ver D6).
+- **D6 — `pulse inbox` frente a la cola.** (a) No construir más cola por ahora y usar `pulse inbox` para lo de Pulse, con la condición de reapertura de arriba (recomendada: no hay consumidor ni mejora medible). (b) Conectar `cola.ts` leyendo `peticiones.json` como fuente `AVISO_RUN` y `PENDIENTE_MANANA`. (c) Añadir a Pulse el productor `PR_REVISION`, ampliar `PENDIENTE_MANANA` a SE-512 R6 y retirar la vista S1. Con (c), Pulse cubre tres de las siete fuentes: el contrato no admite tarjeta de aprobación, Soul, relevo nocturno ni «Esperan algo de ti», así que AC-2 quedaría sin cumplir.
