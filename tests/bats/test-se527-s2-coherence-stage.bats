@@ -12,6 +12,8 @@ setup() {
   AGENT="$REPO_ROOT/.opencode/agents/coherence-stage-judge.md"
   ORCH="$REPO_ROOT/.opencode/agents/coherence-court-orchestrator.md"
   TMP="$BATS_TEST_TMPDIR"
+  # El verificador deduce la raíz del directorio actual si no se le dice.
+  export PROJECT_ROOT="$REPO_ROOT"
 }
 
 # check_modes <fichero>: cada modo tiene su sección, su prefijo de hallazgo y su abstención.

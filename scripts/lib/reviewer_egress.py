@@ -5,7 +5,8 @@ acepta los destinos de la API de esa revisora; dentro, `BRIDGE` lo publica en la
 y arranca la revisora con HTTPS_PROXY apuntando a él. El proxy del anfitrión, si lo hay, se usa
 desde fuera: ni su dirección ni su credencial cruzan.
 """
-import base64, contextlib, os, socket, socketserver, tempfile, threading
+import base64, os, socket, socketserver, tempfile, threading
+from contextlib import contextmanager, suppress
 from urllib.parse import unquote, urlsplit
 from urllib.request import getproxies, proxy_bypass
 
@@ -103,7 +104,7 @@ def pump(a, b):
 
 class Connect(socketserver.BaseRequestHandler):
     def reply(self, status):
-        with contextlib.suppress(OSError):
+        with suppress(OSError):
             self.request.sendall(f"HTTP/1.1 {status}\r\n\r\n".encode())
 
     def handle(self):
@@ -125,7 +126,7 @@ class Connect(socketserver.BaseRequestHandler):
             self.request.settimeout(None)
             remote.settimeout(None)
             self.reply("200 Connection established")
-            with contextlib.suppress(OSError):
+            with suppress(OSError):
                 remote.sendall(early)
                 self.request.sendall(rest)
             back = threading.Thread(target=pump, args=(remote, self.request), daemon=True)
@@ -138,7 +139,7 @@ class Server(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
 
 
-@contextlib.contextmanager
+@contextmanager
 def egress(reviewer):
     """Carpeta con el socket `s` del proxy mientras dura el bloque."""
     # En /tmp: la ruta de un socket Unix no admite más de ~107 bytes.

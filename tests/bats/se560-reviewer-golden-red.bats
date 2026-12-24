@@ -2,8 +2,8 @@
 # SE-560 S2 — límite de red de la revisora evaluada (D3): sin red propia; solo sale, por un
 # proxy del harness, hacia la API de esa revisora. La revisora es un doble y el «proxy de la
 # empresa» un doble local: no se usa la red ni se gasta cuota.
-# Las pruebas `proxy:*` no necesitan bwrap (corren en CI); el resto, sin bwrap utilizable,
-# comprueba el fallo cerrado.
+# Las pruebas `proxy:*` no necesitan bwrap (corren en CI). Sin bwrap utilizable, las `D3 red`
+# comprueban el fallo cerrado, salvo la de --share-net, que se salta.
 # Ref: docs/propuestas/SE-560-golden-set-de-revisoras.md (D3, D4)
 
 SH="scripts/reviewer-golden.sh"
