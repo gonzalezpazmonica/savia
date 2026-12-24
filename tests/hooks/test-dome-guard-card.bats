@@ -169,6 +169,12 @@ bash_payload() { payload Bash "$(jq -cn --arg c "$1" '{command:$c}')"; }
   b="$(bash_reason "$p")"
   [[ "$b" == *"Dónde: la orden de esta llamada"* ]]
   [[ "$b" == "$(ts_reason "$p")" ]]
+  # Un parche junto a una clave de ruta son dos rutas.
+  patch="*** Begin Patch"$'\n'"*** Delete File: $dome/a.md"$'\n'"*** End Patch"
+  p="$(payload apply_patch "$(jq -cn --arg f "$other" --arg x "$patch" '{file_path:$f,patchText:$x}')")"
+  b="$(bash_reason "$p")"
+  [[ "$b" == *"Dónde: la orden de esta llamada"* ]]
+  [[ "$b" == "$(ts_reason "$p")" ]]
   # La misma ruta repetida en dos claves sigue siendo una.
   p="$(payload Write "$(jq -cn --arg f "$dome/a.md" '{file_path:$f,filePath:$f,content:"x"}')")"
   [[ "$(bash_reason "$p")" == *"Dónde: "*"vaults/gallinero/a.md"* ]]
