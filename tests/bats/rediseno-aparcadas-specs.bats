@@ -207,3 +207,27 @@ pulse_readme_ok() {
   run pulse_readme_ok "$m"
   [ "$status" -eq 1 ]
 }
+
+# pulse inbox como sustituto de la cola: evaluado en la decisión y en el criterio de retirada.
+# inbox_ok <spec>
+inbox_ok() {
+  grep -qF '¿Sustituye `pulse inbox` a la cola?' "$1" &&
+    grep -qF 'projects/pulse/pulse/backup.py:180-203' "$1" &&
+    grep -F -- '- **Una cola, no una bandeja nueva.**' "$1" | grep -qF 'pulse inbox' &&
+    grep -qF -- '- **D6 — `pulse inbox` frente a la cola.**' "$1"
+}
+
+@test "SE-514: la decisión y el criterio de retirada evalúan pulse inbox" {
+  grep -qF 'def inbox_text' "$REPO_ROOT/projects/pulse/pulse/backup.py"
+  run inbox_ok "$S514"
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-514 negativo: un criterio de retirada sin pulse inbox se detecta" {
+  m="$BATS_TEST_TMPDIR/s.md"
+  sed '/^- \*\*Una cola, no una bandeja nueva\.\*\*/s/pulse inbox/otra cosa/g' "$S514" > "$m"
+  run cmp -s "$S514" "$m"
+  [ "$status" -eq 1 ]
+  run inbox_ok "$m"
+  [ "$status" -eq 1 ]
+}
