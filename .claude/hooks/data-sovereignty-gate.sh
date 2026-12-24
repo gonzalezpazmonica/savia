@@ -13,6 +13,14 @@ LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
 source "$LIB_DIR/safe-env.sh" 2>/dev/null || { echo "BLOQUEADO [Savia Shield]: falta lib/safe-env.sh; no se puede evaluar." >&2; exit 2; }
 savia_safe_path
 
+# Los bloqueos anteriores a block_fallback también quedan en el registro. $1 motivo, $2 destino.
+_dsg_log() {
+  local log="${CLAUDE_PROJECT_DIR:-$(pwd)}/output/data-sovereignty-audit.jsonl"
+  mkdir -p "${log%/*}" 2>/dev/null
+  printf '{"ts":"%s","layer":"hook","verdict":"BLOCKED","reason":"%s","file":"%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")" "$1" "${2:-}" >> "$log" 2>/dev/null
+}
+
 # El arnés mata el hook a los 15 s (settings.json) y un hook muerto NO bloquea: el hook se vigila solo,
 # se corta a los 14 s y bloquea.
 if [[ "${1:-}" != "--vigilado" ]]; then
@@ -33,13 +41,27 @@ sys.exit(rc if rc >= 0 else 128 - rc)' 14)
     exit 2
   fi
   _dsg_rc=0
-  "${_dsg_w[@]}" "${BASH:-bash}" "${BASH_SOURCE[0]}" --vigilado || _dsg_rc=$?
+  # El hijo apunta aquí el destino y si está clasificando, para que el corte pueda decirlo.
+  _dsg_stage=$(mktemp 2>/dev/null) || _dsg_stage=""
+  "${_dsg_w[@]}" "${BASH:-bash}" "${BASH_SOURCE[0]}" --vigilado "$_dsg_stage" || _dsg_rc=$?
+  _dsg_file="" _dsg_last=""
+  if [[ -n "$_dsg_stage" && -f "$_dsg_stage" ]]; then
+    { IFS= read -r _dsg_file; while IFS= read -r _dsg_l; do _dsg_last="$_dsg_l"; done; } < "$_dsg_stage"
+    rm -f "$_dsg_stage"
+  fi
   if [[ $_dsg_rc -eq 124 || $_dsg_rc -eq 137 ]]; then
-    echo "BLOQUEADO [Savia Shield]: no se pudo inspeccionar el contenido entero en 14 s; no se deja pasar sin mirarlo. Parte la escritura en trozos más pequeños." >&2
+    if [[ "$_dsg_last" == "clasificando" ]]; then
+      echo "BLOQUEADO [Savia Shield]: el contenido entero no se pudo clasificar en el tiempo del control (14 s); no se deja pasar a medias. Parte la escritura en trozos más pequeños." >&2
+    else
+      echo "BLOQUEADO [Savia Shield]: no se pudo inspeccionar el contenido entero en 14 s; no se deja pasar sin mirarlo. Parte la escritura en trozos más pequeños." >&2
+    fi
+    _dsg_log watchdog_deadline "$_dsg_file"
     exit 2
   fi
   exit "$_dsg_rc"
 fi
+_DSG_STAGE="${2:-}"
+_dsg_mark() { [[ -z "$_DSG_STAGE" ]] || printf '%s\n' "$1" >> "$_DSG_STAGE"; }
 
 if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
   # shellcheck source=/dev/null
@@ -63,6 +85,7 @@ if [[ ! -t 0 ]]; then
     INPUT=$(timeout 3 cat 2>/dev/null) || _dsg_rc=$?
     if [[ $_dsg_rc -eq 124 ]]; then
       echo "BLOQUEADO [Savia Shield]: la entrada no llegó entera a tiempo; no se puede evaluar." >&2
+      _dsg_log input_incomplete
       exit 2
     fi
   else
@@ -95,6 +118,7 @@ if ! FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_in
   exit 0
 fi
 [[ -z "$FILE_PATH" ]] && exit 0
+_dsg_mark "$FILE_PATH"
 TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)
 
 # Destino N3/N4 (local protegido): en estos destinos los nombres propios son
@@ -568,7 +592,9 @@ if [[ ${#CLASSIFY_INPUT} -gt 50 || -n "${FRAG_TEXT:-}" ]]; then
   if command timeout --version >/dev/null 2>&1; then
     CLASS_LIMIT=(timeout -k 1 "$CLASS_LEFT")
   fi
+  _dsg_mark clasificando
   CLASS_OUT=$(printf '%s' "$CLASSIFY_INPUT" | SOVEREIGNTY_DEADLINE="$CLASS_LEFT" ${CLASS_LIMIT[@]+"${CLASS_LIMIT[@]}"} "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
+  _dsg_mark clasificado
   if [[ "$CLASS_RC" -eq 4 || "$CLASS_RC" -eq 124 || "$CLASS_RC" -eq 137 ]]; then
     echo "Savia Shield: el contenido entero no se pudo clasificar en el tiempo del control; no se deja pasar a medias. Parte la escritura en trozos más pequeños." >&2
     block_fallback "classifier_invalid_output"
