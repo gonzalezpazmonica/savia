@@ -212,7 +212,7 @@ pulse_readme_ok() {
 # inbox_ok <spec>
 inbox_ok() {
   grep -qF '¿Sustituye `pulse inbox` a la cola?' "$1" &&
-    grep -qF 'projects/pulse/pulse/backup.py:180-203' "$1" &&
+    grep -qF '`inbox_text` (`projects/pulse/pulse/backup.py`)' "$1" &&
     grep -F -- '- **Una cola, no una bandeja nueva.**' "$1" | grep -qF 'pulse inbox' &&
     grep -qF -- '- **D6 — `pulse inbox` frente a la cola.**' "$1"
 }
@@ -229,5 +229,112 @@ inbox_ok() {
   run cmp -s "$S514" "$m"
   [ "$status" -eq 1 ]
   run inbox_ok "$m"
+  [ "$status" -eq 1 ]
+}
+
+# Fuentes que Pulse emite de verdad, leídas del código: la spec y el README no pueden negar ninguna.
+# pulse_fuentes <dir-de-pulse>
+pulse_fuentes() {
+  grep -ohE '"fuente": "[A-Z_]+"' "$1"/*.py | cut -d'"' -f4 | sort -u
+}
+
+# fuentes_ok <dir-de-pulse> <spec> <readme>
+fuentes_ok() {
+  local f fuentes fila con sin tabla readme
+  fuentes="$(pulse_fuentes "$1")"
+  [ -n "$fuentes" ] || return 2
+  fila="$(grep -F '| Las siete fuentes |' "$2")" || return 1
+  grep -qF 'Sin productor:' <<<"$fila" || return 1
+  con="${fila%%Sin productor:*}"
+  sin="${fila#*Sin productor:}"
+  sin="${sin%%|*}"
+  tabla="$(grep -F '| Peticiones de Pulse (SE-518 S1) |' "$2")" || return 1
+  readme="$(grep -F 'Sin adaptador no significa sin productor' "$3")" || return 1
+  for f in $fuentes; do
+    grep -qF "\`$f\`" <<<"$con" || return 1
+    grep -qF "\`$f\`" <<<"$sin" && return 1
+    grep -qF "\`$f\`" <<<"$tabla" || return 1
+    grep -qF "\`$f\`" <<<"$readme" || return 1
+  done
+  absent 'solo lleva avisos de runs' "$2" && absent 'hoy solo con fuente' "$2"
+}
+
+@test "SE-514: la spec y el README nombran cada fuente que Pulse emite" {
+  [ "$(pulse_fuentes "$REPO_ROOT/projects/pulse/pulse" | wc -l)" -ge 2 ]
+  run fuentes_ok "$REPO_ROOT/projects/pulse/pulse" "$S514" "$RATT"
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-514 negativo: un productor nuevo en Pulse que la spec niega se detecta" {
+  d="$BATS_TEST_TMPDIR/pulse"
+  mkdir -p "$d"
+  cp "$REPO_ROOT"/projects/pulse/pulse/*.py "$d/"
+  printf 'x = {"fuente": "PR_REVISION"}\n' > "$d/nuevo.py"
+  run fuentes_ok "$d" "$S514" "$RATT"
+  [ "$status" -eq 1 ]
+}
+
+# Las citas al código de Pulse van por nombre: los números de línea se desplazan con cada cambio.
+# citas_ok <spec>
+citas_ok() {
+  [ -f "$1" ] || return 2
+  grep -qE '(backup|events|nocturna|cli)\.py:[0-9]+|peticiones\.schema\.json:[0-9]+' "$1" && return 1
+  grep -qF '`inbox_text` (`projects/pulse/pulse/backup.py`)' "$1"
+}
+
+@test "SE-514: la spec cita el código de Pulse por nombre, no por línea" {
+  run citas_ok "$S514"
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-514 negativo: una cita a Pulse por línea se detecta" {
+  m="$BATS_TEST_TMPDIR/s.md"
+  { cat "$S514"; printf 'ver `backup.py:180`\n'; } > "$m"
+  run citas_ok "$m"
+  [ "$status" -eq 1 ]
+}
+
+# D6.c retira la vista S1: la opción declara lo que se pierde.
+# perdida_ok <spec>
+perdida_ok() {
+  local d6 x
+  d6="$(grep -F -- '- **D6 — ' "$1")" || return 1
+  d6="${d6#*(c)}"
+  for x in 'tres de las siete fuentes' 'tarjeta de aprobación' 'Soul' 'relevo nocturno' 'Esperan algo de ti' 'AC-2'; do
+    grep -qF -- "$x" <<<"$d6" || return 1
+  done
+}
+
+@test "SE-514: la opción D6.c declara las fuentes que se pierden y AC-2" {
+  run perdida_ok "$S514"
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-514 negativo: D6.c sin la pérdida de AC-2 se detecta" {
+  m="$BATS_TEST_TMPDIR/s.md"
+  sed '/^- \*\*D6 — /s/AC-2/AC-x/g' "$S514" > "$m"
+  run perdida_ok "$m"
+  [ "$status" -eq 1 ]
+}
+
+# Fuentes sin adaptador = siete menos los adaptadores de*() de la cola.
+# adaptadores_ok <spec> <readme>
+adaptadores_ok() {
+  local a="$REPO_ROOT/projects/soul-continuity/src/attention" n
+  n="$(cat "$a/cola.ts" "$a/preguntas.ts" | grep -cE '^export function de(BandejaSoul|RelevoNocturno|PrsEnRevision|PreguntasAgentes)\(')"
+  [ "$n" -eq 4 ] || return 2
+  grep -qF 'las otras tres fuentes no tienen adaptador propio' "$2" || return 1
+  grep -F '| Las siete fuentes |' "$1" | grep -qF 'dePreguntasAgentes'
+}
+
+@test "SE-514: README y spec cuentan los cuatro adaptadores de la cola" {
+  run adaptadores_ok "$S514" "$RATT"
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-514 negativo: un README que cuenta cuatro fuentes sin adaptador se detecta" {
+  m="$BATS_TEST_TMPDIR/r.md"
+  sed 's/las otras tres fuentes/las otras cuatro fuentes/' "$RATT" > "$m"
+  run adaptadores_ok "$S514" "$m"
   [ "$status" -eq 1 ]
 }
