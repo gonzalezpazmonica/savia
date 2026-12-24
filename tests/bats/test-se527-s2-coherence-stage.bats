@@ -12,6 +12,8 @@ setup() {
   AGENT="$REPO_ROOT/.opencode/agents/coherence-stage-judge.md"
   ORCH="$REPO_ROOT/.opencode/agents/coherence-court-orchestrator.md"
   TMP="$BATS_TEST_TMPDIR"
+  # El verificador deduce la raíz del directorio actual si no se le dice.
+  export PROJECT_ROOT="$REPO_ROOT"
 }
 
 # check_modes <fichero>: cada modo tiene su sección, su prefijo de hallazgo y su abstención.
@@ -114,6 +116,14 @@ PY
   JUDGE_ROUTING_FILE="$TMP/routing.yaml" run bash "$VERIFY"
   [ "$status" -eq 1 ]
   [[ "$output" == *"MISSING ROW: coherence-stage-judge"* ]]
+}
+
+@test "arnés: los casos de routing no dependen del directorio de lanzamiento" {
+  cd "$TMP"
+  run env -u PROJECT_ROOT bats -f '^routing' "$BATS_TEST_FILENAME"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '^ok ' <<<"$output")" -eq 2 ]
 }
 
 @test "AC-S1: CLAUDE.md declara el nº real de agentes (83)" {

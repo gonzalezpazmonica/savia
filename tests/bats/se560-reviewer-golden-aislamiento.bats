@@ -60,7 +60,7 @@ logfile() { [ "$1" = codex ] && echo "$HOME/.codex/auth.json" || echo "$HOME/.cl
 
 closed() {  # no midió: salida 3, lo dice, sin informe y sin haber llamado a la revisora
   [ "$status" -eq 3 ] || { echo "status=$status $output"; return 1; }
-  [[ "$output" == *"sin aislamiento de lectura"* ]] || { echo "$output"; return 1; }
+  [[ "$output" == *"sin aislamiento de lectura y red"* ]] || { echo "$output"; return 1; }
   [ ! -e "$OUT" ]
   [ ! -s "$(logfile "$1")" ]
 }
