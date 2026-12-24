@@ -389,6 +389,7 @@ def prepare(text: str) -> tuple[str, list[str]]:
     # En un heredoc sin comillas el # tampoco comenta y la sustitución se ejecuta. No se
     # delimita el cuerpo: con uno presente, ningún comentario con sustitución se descarta.
     heredoc = bool(HEREDOC_LIVE.search(text))
+    cond = False  # dentro de [[ … ]]: en `=~ (#)` el # es parte de la expresión
     while i < n:
         c = text[i]
         if state == "'":
@@ -408,7 +409,10 @@ def prepare(text: str) -> tuple[str, list[str]]:
         # shlex, se comería el salto y la orden siguiente pasaría por texto de la anterior.
         # Solo al inicio de palabra, mirando lo ya emitido (sin las continuaciones): tras
         # `\ ` o `$(…)` el # es parte de la palabra.
-        if state is None and c == "#" and not braces and (not out or out[-1] in list(" \t\n;&|()")):
+        word_start = not out or out[-1] in list(" \t\n;&|()")
+        if state is None and word_start and text.startswith(("[[", "]]"), i):
+            cond = c == "["
+        if state is None and c == "#" and not braces and not cond and word_start:
             j = text.find("\n", i)
             j = n if j < 0 else j
             if not (heredoc and ("$(" in text[i:j] or "`" in text[i:j])):
