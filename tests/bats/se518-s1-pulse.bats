@@ -24,6 +24,12 @@ setup() {
   [[ "$output" == *"OK"* ]]
 }
 
+@test "SE-518 S5: métricas de ejecuciones desde el ledger (AC-26, AC-27)" {
+  run python3 -I "$REPO_ROOT/projects/pulse/tests/test_metricas.py"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK"* ]]
+}
+
 @test "sin latido, status dice sin señales y nunca todo bien" {
   run "$PULSE" status
   [ "$status" -eq 0 ]

@@ -5,11 +5,22 @@ ilegible es «sin señales».
 """
 import datetime as dt
 import json
+import re
 
-from . import backup, catalogo, events, nocturna, store
+from . import backup, catalogo, events, metricas, nocturna, store
 from .store import PulseError
 
 LOCAL = "%H:%M"
+# Dónde puede empezar una ruta absoluta en un texto del lanzador (AC-27): «/» que no sigue a un nombre,
+# «/» pegada a una opción (-I/…) o carpeta de cuentas tras un nombre (x_/home/…).
+_RUTA = re.compile(r"(?<![A-Za-z0-9._-])(?:-[A-Za-z0-9._-]*)?/|/(?=(?:home|Users|root)(?![A-Za-z0-9._-]))")
+_ENLACE = re.compile(r"https?://\S*?(?=\.?(?:\s|$))")
+
+
+def _sin_ruta(texto):
+    """Desde la primera ruta posible se oculta todo: una ruta puede llevar espacios (falla cerrado)."""
+    m = _RUTA.search(texto)
+    return texto if m is None else texto[:m.start()] + "(ruta oculta)"
 
 
 MODO = "observar"
@@ -128,7 +139,8 @@ def collect(root, ahora=None, env=None):
                 senal = "da_senales" if (ahora - last).total_seconds() < ttl else "sin_senales"
             jobs.append({"job_id": jid, "edad_s": int((ahora - started).total_seconds()),
                          "ultima_senal_s": int((ahora - last).total_seconds()),
-                         "fase": j["last_beat"]["fase"] if j["last_beat"] else None, "senal": senal})
+                         "fase": _sin_ruta(j["last_beat"]["fase"]) if j["last_beat"] else None,
+                         "senal": senal})
     elif est_l == store.FALLIDA:
         out["problemas"].append("no puedo leer el registro de eventos")
     if rechazadas:
@@ -138,6 +150,7 @@ def collect(root, ahora=None, env=None):
     out["nocturna"] = _nocturna(evs if est_l == store.OK else None, ahora, env,
                                 est_l == store.OK and (_rechazo_sin_superar(raw, rechazadas, env) or (len(raw) > 0 and not raw.endswith(b"\n"))))
     out["trabajos"], out["terminados_hoy"] = jobs, fin_hoy
+    out["metricas"] = metricas.calcular(est_l, evs, rechazadas)
     try:
         todas = backup.pendientes(root, ahora, incluir_respaldo=True)
         out["pendientes_error"] = None
@@ -146,7 +159,8 @@ def collect(root, ahora=None, env=None):
         out["pendientes_error"] = str(exc)
         out["problemas"].append("no puedo leer la lista de pendientes (%s)" % exc)
     out["avisos"] = sum(1 for p in todas if backup.es_aviso(p))
-    out["pendientes"] = [{"que": p["que"], "critica": p["critica"]} for p in todas if not backup.es_aviso(p)]
+    out["pendientes"] = [{"que": _ENLACE.sub("(enlace en pulse inbox)", p["que"]), "critica": p["critica"]}
+                         for p in todas if not backup.es_aviso(p)]
     out["modo"] = MODO
     vigente, motivo = backup.presencia(root)
     out["soul"] = {"presente": vigente, "motivo": motivo}
@@ -187,6 +201,32 @@ def _linea_nocturna(n):
     return "Comprobación nocturna: no he podido mirarla, no sé si está bien.%s" % sufijo
 
 
+def _cuantos(n, uno, varios):
+    return "%d %s" % (n, uno if n == 1 else varios)
+
+
+def _lineas_metricas(m):
+    if m["estado"] == "sin_datos":
+        return ["Ejecuciones: sin datos (no consta ningún trabajo lanzado ni terminado)."]
+    if m["estado"] == "ilegible":
+        causa = ("tiene líneas ilegibles (%d)" % m["lineas"]) if "lineas" in m else "no se puede leer"
+        return ["Ejecuciones: no las calculo, el registro de eventos %s." % causa]
+    if m["terminadas"] is None:
+        fin = "terminadas, sin datos"
+    else:
+        fin = "%s (%d bien, %d con fallo, %s)" % (
+            _cuantos(m["terminadas"], "terminada", "terminadas"), m["bien"], m["fallidas"],
+            _cuantos(m["interrumpidas"], "interrumpida", "interrumpidas"))
+    rel = ("relanzamientos, sin datos" if m["relanzamientos"] is None
+           else _cuantos(m["relanzamientos"], "relanzamiento", "relanzamientos"))
+    if m["duracion_total_s"] is None:
+        dur = "sin datos"
+    else:
+        dur = "la del medio, %s; entre todas, %s" % (
+            _hace(dt.timedelta(seconds=m["duracion_mediana_s"])), _hace(dt.timedelta(seconds=m["duracion_total_s"])))
+    return ["Ejecuciones desde que hay registro: %s; %s." % (fin, rel), "Duración de las terminadas: %s." % dur]
+
+
 def render(d):
     L = []
     p = d["pulse"]
@@ -219,6 +259,7 @@ def render(d):
             L.append("  - %s: lleva %s; %s%s." % (j["job_id"], _hace(dt.timedelta(seconds=j["edad_s"])), s, fase))
         t = d["terminados_hoy"]
         L.append("Terminados hoy: %d bien, %d con fallo, %d interrumpidos." % (t["ok"], t["fallo"], t["interrumpido"]))
+    L.extend(_lineas_metricas(d["metricas"]))
     if d["avisos"]:
         L.append("Avisos: %d (trabajos terminados bien, no piden nada). Detalle: pulse inbox." % d["avisos"])
     if d["pendientes"]:

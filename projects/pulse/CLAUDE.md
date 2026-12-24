@@ -13,7 +13,20 @@ Núcleo determinista, sin modelo en el camino crítico, que publica lo que pasa 
 ## Estado: slice S1
 
 Hecho: contratos con esquema y validador (`schemas/`, `pulse/schema.py`), lanzador que emite inicio, latido y fin con código y clase (`pulse run`), `pulse status`, `pulse inbox` y canal de respaldo (`pulse deliver`).
-No hecho (slices posteriores): planificador, política de integración (S2), señales tipadas (S3), freno y volante (S4), ledger completo y métricas (S5), servicio de usuario y configuración (S7).
+No hecho (slices posteriores): planificador, política de integración (S2), señales tipadas (S3), freno y volante (S4), el resto de S5 (abajo), servicio de usuario y configuración (S7).
+
+## S5: en parte (no está hecho)
+
+Hecho: `pulse status` enseña, en dos líneas, las ejecuciones terminadas (bien, con fallo, interrumpidas), los relanzamientos y la duración (la del medio y la suma) de todo el registro (`pulse/metricas.py`; en `--json`, clave `metricas`). Una ejecución es un lanzamiento (`job_id`, `intento`); la empezada y sin terminar no cuenta. Sin el evento necesario: «sin datos», nunca 0. Con una sola línea ilegible, o el fichero entero, no se calcula nada y se dice (AC-26, parte de ejecuciones). De las métricas solo salen cifras. En `status`, la fase de un latido se oculta desde la primera ruta absoluta posible hasta el final («/» que no sigue a un nombre, «/» pegada a una opción, o `home`, `Users`, `root` tras un nombre), y los enlaces de las peticiones pendientes se cambian por «(enlace en pulse inbox)». Una prueba estática comprueba que el núcleo no importa ninguna biblioteca de red (AC-27). Pruebas: `tests/test_metricas.py`.
+
+Falta:
+- Propuestas fusionadas por día y tiempo de creación a fusión: `pr_created` y `pr_merged` tienen orden (`pulse pr-event`), pero en este repo nadie la llama.
+- Horas por modelo y por propuesta, y coste real: `job_started` admite `modelo` y `propuesta`; sin desglose todavía.
+- Sin evento emisor, «sin datos»: `review_hold`, `review_advisory`, `pr_closed_unmerged`, `quota_error`, `review_opened_by_operator`; con ellos, rondas, HOLD por familia, consultivos abiertos, arreglos, espera por revisión y peticiones sin abrir (AC-22 a AC-25, AC-28 a AC-31).
+- Avisos e interrupciones por día.
+- AC-27: `job_id` y `fase` son texto que elige quien lanza; un nombre de persona u organización escrito ahí no se detecta (hace falta la lista privada de términos, S7). El `job_id` sale también en el texto de las peticiones pendientes, y el aviso de bloqueos del guard lleva los nombres de los sitios web bloqueados.
+- AC-27: una ruta pegada a un nombre fuera de las carpetas de cuentas (`x_/srv/…`) no se distingue de una relativa y sale entera. El fichero del registro no se filtra al escribir.
+- Una sola línea ilegible apaga las métricas hasta que alguien la aparte a mano de `eventos.jsonl` (guardando copia): el registro es de solo añadir y no hay orden para hacerlo.
 
 ## Contratos (raíz de datos del usuario: `$PULSE_DATA_DIR` o `<datos de usuario>/savia/pulse`)
 
@@ -55,4 +68,4 @@ Lectura del registro de eventos: cada proceso lo comprueba entero con un predica
 
 ## Pruebas
 
-`python3 -I projects/pulse/tests/test_pulse.py` (también desde `tests/bats/se518-s1-pulse.bats`); `test_catalogo.py`, `test_status.py`, `test_nocturna.py` (S1n) y `test_lectura.py` en la misma carpeta.
+`python3 -I projects/pulse/tests/test_pulse.py` (también desde `tests/bats/se518-s1-pulse.bats`); `test_catalogo.py`, `test_status.py`, `test_nocturna.py` (S1n), `test_metricas.py` (S5) y `test_lectura.py` en la misma carpeta.
