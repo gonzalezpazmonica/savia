@@ -21,15 +21,11 @@ if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
   source "$LIB_DIR/profile-gate.sh" && profile_gate "security"
 fi
 
+source "$LIB_DIR/analysis-deadline.sh" 2>/dev/null || { echo "BLOQUEADO [block-gitignored-references]: falta lib/analysis-deadline.sh; no se puede evaluar." >&2; exit 2; }
+savia_deadline "${BASH_SOURCE[0]}" "block-gitignored-references"
+
 # Read hook input from stdin
-INPUT=""
-if [[ ! -t 0 ]]; then
-  if command -v timeout >/dev/null 2>&1; then
-    INPUT=$(timeout 3 cat 2>/dev/null) || true
-  else
-    INPUT=$(cat 2>/dev/null) || true
-  fi
-fi
+savia_read_input 3 "block-gitignored-references"
 [[ -z "$INPUT" ]] && exit 0
 
 # Sin un jq de confianza que responda no hay extracción fiable: fallo cerrado (antes salía 0 «sin medir»).
@@ -38,14 +34,11 @@ if ! savia_jq_ok; then
   exit 2
 fi
 
-# Extract file path. Si parece JSON y no se puede leer, fallo cerrado; texto plano no trae ruta.
-if ! FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.path // empty' 2>/dev/null); then
-  _trimmed="${INPUT#"${INPUT%%[![:space:]]*}"}"
-  if [[ "$_trimmed" == \{* || "$_trimmed" == \[* ]]; then
-    echo "BLOQUEADO [block-gitignored-references]: entrada del hook malformada; no se puede evaluar." >&2
-    exit 2
-  fi
-  exit 0
+# Extract file path. Una entrada que no se puede leer (cortada, que no es JSON, o cuyo JSON o
+# tool_input no es un objeto): fallo cerrado.
+if ! FILE_PATH=$(printf '%s' "$INPUT" | jq -rs 'if length == 1 and (.[0] | type == "object" and ((has("tool_input") | not) or (.tool_input | type == "object"))) then .[0].tool_input.file_path // .[0].tool_input.path // empty else error("ilegible") end' 2>/dev/null); then
+  echo "BLOQUEADO [block-gitignored-references]: entrada del hook malformada; no se puede evaluar." >&2
+  exit 2
 fi
 [[ -z "$FILE_PATH" ]] && exit 0
 PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
@@ -82,8 +75,9 @@ esac
 [[ "$DEST_STATE" == "ignored" ]] && exit 0
 
 # Extract content being written
-# Un content que no es texto hacía fallar el recorte y `|| exit 0` dejaba pasar sin medir (revisión r1 #1698, P2-3).
-if ! CONTENT=$(printf '%s' "$INPUT" | jq -r '(.tool_input.content // .tool_input.new_string // "")[:30000]' 2>/dev/null); then
+# Se mide entero. Un content que no es texto (ni lista) bloquea: no se deja pasar sin medir
+# (revisión r1 #1698, P2-3).
+if ! CONTENT=$(printf '%s' "$INPUT" | jq -r '(.tool_input.content // .tool_input.new_string // "") | if type == "string" or type == "array" then . else error("no es texto") end' 2>/dev/null); then
   echo "BLOQUEADO [block-gitignored-references]: contenido del hook ilegible; no se puede evaluar." >&2
   exit 2
 fi
@@ -153,18 +147,27 @@ GITIGNORE_ROOT="${REPO_ROOT:-$PROJECT_DIR}"
 AUTH_FILE=""
 [[ -n "$REPO_ROOT" ]] && AUTH_FILE="$REPO_ROOT/.claude/.project-authorizations"
 
-project_allowed() {
-  grep -qxF -- "$1" <<<"$WHITELISTED" && return 0
-  [[ -n "$AUTH_FILE" && -f "$AUTH_FILE" && -r "$AUTH_FILE" ]] && grep -qxF -- "$1" "$AUTH_FILE" 2>/dev/null
+# De los nombres que llegan por stdin, deja los que ni la whitelist ni las autorizaciones listan.
+# Por conjuntos y no uno a uno: con miles de nombres distintos el bucle no terminaba a tiempo.
+projects_denied() {
+  grep -vxF -f <(
+    printf '%s\n' "$WHITELISTED"
+    [[ -f "$AUTH_FILE" && -r "$AUTH_FILE" ]] && cat -- "$AUTH_FILE" 2>/dev/null
+  )
 }
 
 if [[ -f "$GITIGNORE_ROOT/.gitignore" ]]; then
   WHITELISTED=$(grep '^!projects/' "$GITIGNORE_ROOT/.gitignore" 2>/dev/null | sed 's|^!projects/||;s|/$||')
   if [[ -n "$WHITELISTED" ]]; then
-    for proj in $(echo "$CONTENT" | grep -oE 'projects/[a-z][a-z0-9_-]+/' | sed 's|projects/||;s|/||' | sort -u); do
-      project_allowed "$proj" \
-        || VIOLATIONS="${VIOLATIONS}\n  - Referencia a projects/$proj/ (proyecto no whitelisteado ni autorizado)"
-    done
+    DENIED=$(printf '%s\n' "$CONTENT" | grep -aoE 'projects/[a-z][a-z0-9_-]+/' | sed 's|projects/||;s|/||' | sort -u | projects_denied)
+    shown=0
+    while IFS= read -r proj; do
+      [[ -z "$proj" ]] && continue
+      shown=$((shown + 1))
+      # El aviso nombra 20; el bloqueo ya está decidido.
+      ((shown > 20)) && { VIOLATIONS="${VIOLATIONS}\n  - ... y más proyectos no autorizados"; break; }
+      VIOLATIONS="${VIOLATIONS}\n  - Referencia a projects/$proj/ (proyecto no whitelisteado ni autorizado)"
+    done <<<"$DENIED"
   fi
 fi
 
