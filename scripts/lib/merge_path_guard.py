@@ -390,14 +390,17 @@ def prepare(text: str) -> tuple[str, list[str]]:
             i += 1
             continue
         if c == "\\" and i + 1 < n:
-            out.append(text[i:i + 2])
+            # bash quita la continuación de línea antes de tokenizar (no entre comillas
+            # simples ni en un comentario, que ya se tratan aparte).
+            if text[i + 1] != "\n":
+                out.append(text[i:i + 2])
             i += 2
             continue
         # El comentario se descarta AQUÍ y su salto de línea se conserva: si lo quitara
         # shlex, se comería el salto y la orden siguiente pasaría por texto de la anterior.
-        # Solo al inicio de palabra: tras `\ ` o `$(…)` el # es parte de la palabra.
-        if (state is None and c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()")
-                and not (out and (out[-1] == SUBST or (len(out[-1]) == 2 and out[-1][0] == "\\")))):
+        # Solo al inicio de palabra, mirando lo ya emitido (sin las continuaciones): tras
+        # `\ ` o `$(…)` el # es parte de la palabra.
+        if state is None and c == "#" and (not out or out[-1] in list(" \t\n;&|()")):
             j = text.find("\n", i)
             i = n if j < 0 else j
             continue
@@ -411,16 +414,20 @@ def prepare(text: str) -> tuple[str, list[str]]:
             out.append(c)
             i += 1
             continue
-        nxt = text[i + 1] if i + 1 < n else ""
+        # Lo que abre `$`, `<` o `>` puede venir en la línea siguiente (`$\` + salto + `(`).
+        j = i + 1
+        while text.startswith("\\\n", j):
+            j += 2
+        nxt = text[j] if j < n else ""
         if c == "$" and state is None and nxt == "'":
-            dec, i = _ansi_c(text, i + 2)
+            dec, i = _ansi_c(text, j + 1)
             out.append("'" + dec.replace("'", "'\\''") + "'")
             continue
         if c == "$" and state is None and nxt == '"':
-            i += 1  # $"…" es "…"
+            i = j  # $"…" es "…"
             continue
         if (c == "$" or (c in "<>" and state is None)) and nxt == "(":
-            inner, i = _paren(text, i + 2)
+            inner, i = _paren(text, j + 1)
             subs.append(inner)
             out.append(SUBST)
             continue
@@ -431,7 +438,7 @@ def prepare(text: str) -> tuple[str, list[str]]:
             continue
         if c == "$" and (nxt == "{" or nxt.isalnum() or (nxt and nxt in "_@*#?$!-")):
             out.append(MARK + "$")
-            i += 1
+            i = j
             continue
         out.append(c)
         i += 1
@@ -1455,11 +1462,10 @@ def main() -> int:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         text = raw.decode("utf-8", "replace")
-    # bash une las líneas partidas con `\` antes de ejecutar: se juzga también el texto
-    # unido. Además del original, no en su lugar (en un comentario la `\` no une).
-    unido = text.replace("\\\r\n", "").replace("\\\n", "")
+    # Con CRLF, un bash de Linux trata el \r como texto y uno que lo ignora (Git Bash con
+    # igncr) une las líneas partidas: se juzgan las dos lecturas, cada una entera.
     try:
-        for variante in dict.fromkeys((text, unido)):
+        for variante in dict.fromkeys((text, text.replace("\r\n", "\n"))):
             judge(variante)
     except Blocked as exc:
         print(str(exc))

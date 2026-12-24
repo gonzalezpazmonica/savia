@@ -139,6 +139,8 @@ passes() {
   both_block $'echo a\\\\\ngh pr mer\\\nge 1'
   both_block $'# x \\\ngh api -X PUT repos/o/r/pulls/1/mer\\\nge'
   both_block $'# x \\\ngh pr review 1 --app\\\nrove'
+  # El `#` que la continuación pega a una palabra no abre comentario.
+  both_block $'echo a\\\n#b; gh pr merge 1'
 }
 
 @test "bloquea la continuación entre \$ y lo que abre, con o sin comentario delante" {
