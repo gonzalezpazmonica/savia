@@ -74,6 +74,13 @@ class MergePathGuardText(unittest.TestCase):
         mpg.prepare(payload)
         self.assertLess(time.process_time() - t0, 0.5)
 
+    def test_muchas_barras_en_una_orden_no_tokenizable_en_tiempo_lineal(self):
+        # La vía de reserva recorría la racha de barras desde cada barra: era cuadrática.
+        payload = "echo '" + "\\" * 16_000
+        t0 = time.process_time()
+        mpg.Analyzer().check(payload)
+        self.assertLess(time.process_time() - t0, 0.5)
+
     def test_casos_de_bloqueo_se_mantienen(self):
         for text in BLOQUEA:
             with self.subTest(text=text[:40]):
