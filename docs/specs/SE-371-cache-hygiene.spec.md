@@ -142,3 +142,22 @@ bash scripts/cache-metrics.sh report
 ## Referencias
 - Análisis caché 2026-09-03 (artículo prompt caching + aider caching + OpenCode rules)
 - Savia: `docs/harness-map.md` (L28, rol cache), `.claude/skills/context-caching/SKILL.md`, `config/model-capabilities.yaml`, CRIT-001
+
+## Evidencia por criterio (2026-12-25)
+
+El estado sigue en APPROVED. `T` es `tests/bats/test-cache-hygiene.bats`.
+
+| Criterio | Evidencia |
+|---|---|
+| AC-0 | `scripts/cache-hygiene.sh` (`cmd_snapshot`); T «AC-0» |
+| AC-1, AC-1b | `cmd_check`; T «AC-1» y «AC-1b» |
+| AC-2 | `cmd_validate`; T «AC-2» a «AC-2e» |
+| AC-3 | `scripts/agents-md-generate.sh` y `scripts/skills-md-generate.sh`; T «AC-3», «AC-3b», «AC-8» |
+| AC-4 | `opencode.json`; T «AC-4», «AC-4b» |
+| AC-5, AC-6 | `scripts/cache-metrics.sh`; T «AC-5», «AC-6», «AC-10» |
+| AC-7 | T «AC-7» (se355, se364) y `tests/test-context-caching.bats` |
+| §5.2 coherencia del manifest | `check_frontends`; `tests/bats/test-cache-hygiene-manifest.bats` |
+| §5.6 activación | `.claude/hooks/cache-hygiene-hook.sh` en `.claude/settings.json`; T «AC-9» |
+
+Abierto: `CLAUDE.md` importa `MEMORY.md`, que cambia con cada guardado. AC-4 solo
+cubre `opencode.json`; `--validate` lo avisa y no falla.
