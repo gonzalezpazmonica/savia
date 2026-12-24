@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SE-576 S1. UserPromptSubmit: «¿qué recuerdas?», «apaga la memoria» y cómo proponer.
+# SE-576 S1. UserPromptSubmit: «¿qué recuerdas?», «recuerda que…», «apaga la memoria», cómo proponer.
 # Apagado de fábrica: sin ~/.savia/cortex-memory/config.json no hace nada.
 # Ref: docs/specs/SE-576-cortex-memoria-de-savia.spec.md
 set -uo pipefail
