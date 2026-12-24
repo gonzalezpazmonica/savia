@@ -6,6 +6,10 @@
 
 Núcleo determinista, sin modelo en el camino crítico, que publica lo que pasa en la planta de trabajo (trabajos, propuestas, latido) mediante ficheros locales que lee Soul. Python estándar ≥ 3.9, sin dependencias (D2).
 
+## Bloqueos del guard de efectos (SE-508)
+
+`pulse latido` y `pulse deliver` publican como `PENDIENTE_MANANA` lo que el guard de MCP y web rechazó sin nadie delante en las últimas 24 h (`pulse/efectos.py`). Lee `output/mcp-effect-guard/decisions.jsonl` de la copia principal y sus worktrees; `PULSE_EFECTOS_REGISTRO` (rutas separadas por `:`) las sustituye. Solo lectura del registro. Este aviso no lanza notificación del sistema (no despierta a nadie): queda en `inbox` y `status`. Qué bloqueos iban en cada aviso se anota en `efectos.json` (solo lo escribe y lee Pulse) para no repetir lo que Soul acusó; ilegible, se repite. Una fecha a más de 5 minutos en el futuro es una línea ilegible. Pruebas: `tests/test_efectos.py`.
+
 ## Estado: slice S1
 
 Hecho: contratos con esquema y validador (`schemas/`, `pulse/schema.py`), lanzador que emite inicio, latido y fin con código y clase (`pulse run`), `pulse status`, `pulse inbox` y canal de respaldo (`pulse deliver`).
@@ -47,6 +51,8 @@ Sin herramienta de notificación del sistema (`notify-send` u `osascript`), el a
 
 Cerrojos: `.lock` (escritor) solo dura lo que se tarda en leer y escribir; `deliver` notifica fuera de él y usa `.deliver.lock` para que dos pasadas no avisen dos veces. El fin de un trabajo y su petición van juntos: si `peticiones.json` es ilegible no se anota el fin, y un reintento regenera la petición que falte.
 
+Lectura del registro de eventos: cada proceso lo comprueba entero con un predicado compilado desde el esquema (`schema.compile_schema`); lo que el predicado rechaza lo decide `validate`. Solo se omite lo ya validado por ese mismo proceso, mientras los bytes anteriores sigan idénticos. No hay marca en disco: sin revalidar no se podría saber si miente. Al añadir una palabra clave al validador, añádela también al compilador (`test_lectura.py` compara ambos).
+
 ## Pruebas
 
-`python3 -I projects/pulse/tests/test_pulse.py` (también desde `tests/bats/se518-s1-pulse.bats`); `test_catalogo.py`, `test_status.py` y `test_nocturna.py` (S1n) en la misma carpeta.
+`python3 -I projects/pulse/tests/test_pulse.py` (también desde `tests/bats/se518-s1-pulse.bats`); `test_catalogo.py`, `test_status.py`, `test_nocturna.py` (S1n) y `test_lectura.py` en la misma carpeta.

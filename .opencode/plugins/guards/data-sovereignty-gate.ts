@@ -230,7 +230,9 @@ function inWorkspaceProject(normPath: string): boolean {
 
 interface RunResult { code: number | null; stdout: string; error?: Error; timedOut: boolean }
 
-function runWithInput(bash: string, args: string[], input: string, timeoutMs: number): Promise<RunResult> {
+function runWithInput(
+  bash: string, args: string[], input: string, timeoutMs: number, extraEnv: NodeJS.ProcessEnv = {},
+): Promise<RunResult> {
   return new Promise((done) => {
     let stdout = "";
     let timedOut = false;
@@ -238,7 +240,7 @@ function runWithInput(bash: string, args: string[], input: string, timeoutMs: nu
     const finish = (r: RunResult) => { if (!settled) { settled = true; done(r); } };
     let child;
     try {
-      child = spawn(bash, args, { stdio: ["pipe", "pipe", "ignore"], env: classifierEnv() });
+      child = spawn(bash, args, { stdio: ["pipe", "pipe", "ignore"], env: { ...classifierEnv(), ...extraEnv } });
     } catch (e) {
       finish({ code: null, stdout: "", error: e as Error, timedOut: false });
       return;
@@ -290,14 +292,15 @@ function blockMalformed(normPath: string, what: string): never {
 // al clasificador porque el contenido en bruto no pasaba de 50 caracteres. Aquí se decodifica todo
 // bloque de 24+ caracteres (del contenido nuevo y de la unión existente+nuevo) y el texto legible
 // resultante se pone DELANTE del contenido que ve el clasificador (si fuera detrás, el relleno en
-// bruto lo empujaría fuera del tope de 20 000 caracteres), cortado en ese tope.
+// bruto quedaría fuera del primer tramo del clasificador). No se recorta nada.
 //
 // El contenido a juzgar es el RESULTADO de la escritura (revisión r1): en Write, el contenido nuevo
 // (reemplaza el fichero); en Edit, el fichero existente con oldString→newString (todas las apariciones
 // con replaceAll). Unir «existente + nuevo» no modela ninguna de las dos: un Edit al principio o en medio
 // evadía el gate y un Write que reemplazaba daba falsos positivos.
 const FRAG_B64_RX = /[A-Za-z0-9+/]{24,}={0,2}/g;
-const FRAG_B64_MAX_TEXT = 20000;
+// Plazo total del clasificador (s): recorre el contenido entero por tramos y, si no le cabe, sale con 4.
+const CLASSIFY_DEADLINE_S = 22;
 
 // Contenido del fichero tras la escritura: el resultado literal y, por cada costura de la edición, tres
 // variantes con los espacios en blanco de esa costura quitados (por la izquierda, por la derecha y por
@@ -351,7 +354,6 @@ export function decodedBase64Fragments(sources: string[]): { text: string } {
   const blobs = [...found].sort(); // mismo orden que el gate bash: los dos truncan los mismos bloques
   const dec = new TextDecoder("utf-8", { fatal: true });
   const out: string[] = [];
-  let total = 0;
   for (const blob of blobs) {
     let txt: string;
     try {
@@ -362,11 +364,9 @@ export function decodedBase64Fragments(sources: string[]): { text: string } {
     if (txt.length < 8) continue;
     const printable = [...txt].filter((c) => c >= " " || c === "\n" || c === "\t").length;
     if (printable / txt.length < 0.9) continue;
-    total += txt.length;
     out.splice(out.length, 0, txt);
-    if (total > FRAG_B64_MAX_TEXT) break; // el clasificador solo lee 20 000 caracteres
   }
-  return { text: out.join("\n").slice(0, FRAG_B64_MAX_TEXT) };
+  return { text: out.join("\n") };
 }
 
 // ── Main guard ────────────────────────────────────────────────────────────
@@ -452,8 +452,7 @@ export async function dataSovereigntyGate(
   // (determinista + umbral). Paridad con el gate bash (AC-S5.1).
   // N1 destinations: WARN en ambiguous/confianza media, BLOCK solo con
   // confianza alta o hard-block determinista.
-  // El clasificador lee solo los primeros 20 000 caracteres (su tope de contexto); el resto ya lo han
-  // recorrido las regex deterministas. Antes no recibía el contenido por stdin (execFile sin entrada)
+  // El clasificador recibe el contenido entero y lo recorre por tramos. Antes no recibía el contenido por stdin (execFile sin entrada)
   // y cualquier error se leía como «permitido»: ahora una salida vacía, no JSON o sin acción
   // reconocible bloquea, igual que en el gate bash.
   const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
@@ -475,8 +474,16 @@ export async function dataSovereigntyGate(
     if (!existsSync(classifyScript) || !existsSync(decideScript)) blockMalformed(normPath, "classifier_unavailable");
     const bash = classifierBash();
     if (!bash) blockMalformed(normPath, "bash");
-    const cls = await runWithInput(bash, [classifyScript, "--context-path", normPath], classifyInput.slice(0, 20000), 25000);
-    if (cls.error || cls.timedOut) blockMalformed(normPath, cls.timedOut ? "timeout" : "error");
+    const cls = await runWithInput(bash, [classifyScript, "--context-path", normPath], classifyInput, 25000,
+      { SOVEREIGNTY_DEADLINE: String(CLASSIFY_DEADLINE_S) });
+    if (cls.code === 4 || cls.timedOut) {
+      auditLog({ layer: "fallback", verdict: "BLOCKED", reason: "classifier_deadline", file: normPath });
+      throw new Error(
+        `BLOCKED [Savia Shield]: el contenido entero de ${normPath} no se pudo clasificar en el tiempo del control; ` +
+          `no se deja pasar a medias. Parte la escritura en trozos más pequeños.`,
+      );
+    }
+    if (cls.error) blockMalformed(normPath, "error");
     if (cls.code !== 0) blockMalformed(normPath, "output");
     const classObj = parseObject(cls.stdout);
     if (!classObj) blockMalformed(normPath, "output");

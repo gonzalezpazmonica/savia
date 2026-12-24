@@ -19,7 +19,7 @@ section: Fixed
 - El clasificador ya no pierde un secreto detectado cuando detrás quedan más de 64 KiB de texto.
 - El instalador (`savia-shield-setup.sh`) descarga el modelo inglés `en_core_web_md`.
 - El respaldo del control ya no pierde una credencial cuando el contenido es grande: antes, una clave seguida de mucho texto podía pasar.
-- El control bloquea si el clasificador no termina antes de que venza el plazo del propio control. Límite: ese tope solo cubre al clasificador y necesita el `timeout` de GNU; sin él no hay tope, y si los demás pasos agotan el plazo, la escritura sigue.
+- El control bloquea si el clasificador, o cualquier otro de sus pasos, no termina antes de que venza el plazo del propio control. Sin el `timeout` de GNU el plazo lo pone python3; sin ninguno de los dos, bloquea.
 - El cruce con un fichero ya existente lee hasta 10 millones de caracteres, no 10 000.
 - El control registrado (`data-sovereignty-gate.sh`) envía la petición al daemon por la entrada estándar. Antes, por encima de 131 072 bytes no llegaba a consultarlo y un nombre pasaba.
 - Límite: el daemon atiende las peticiones de una en una. Si está ocupado y no contesta a la comprobación previa en 2 segundos, se aplica el respaldo sin NER.
