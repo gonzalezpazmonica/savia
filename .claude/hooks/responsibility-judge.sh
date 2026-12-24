@@ -24,12 +24,11 @@ savia_read_input 3 "responsibility-judge"
 # Extract file path and content from hook JSON
 FILE_PATH=$(echo "$INPUT" | python3 -c "
 import sys, json
-try:
-    d = json.load(sys.stdin)
-    p = d.get('tool_input', {})
-    print(p.get('file_path', p.get('path', '')))
-except: pass
-" 2>/dev/null)
+d = json.load(sys.stdin)
+p = d.get('tool_input', {}) if isinstance(d, dict) else None
+if not isinstance(p, dict): sys.exit(1)
+sys.stdout.buffer.write(str(p.get('file_path', p.get('path', ''))).encode('utf-8', 'replace'))
+" 2>/dev/null) || { echo "RESPONSIBILITY JUDGE: no se pudo leer la entrada del hook; bloqueado." >&2; exit 2; }
 [[ -z "$FILE_PATH" ]] && exit 0
 
 CONTENT=$(echo "$INPUT" | python3 -c "
