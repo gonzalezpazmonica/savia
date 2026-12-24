@@ -146,6 +146,15 @@ bash_payload() { payload Bash "$(jq -cn --arg c "$1" '{command:$c}')"; }
   [[ "$b" == "$(ts_reason "$p")" ]]
 }
 
+@test "P2-1: a copy out of a dome is not described as a plain write into it" {
+  p="$(bash_payload "cp $WS/vaults/gallinero/a.md $WS/src/b.md")"
+  b="$(bash_reason "$p")"
+  [[ "$b" == *"Efecto: puede escribir, borrar o sacar contenido de una cúpula"* ]]
+  [[ "$b" == *"Reversible: no se sabe; trátalo como no reversible"* ]]
+  [[ "$(max_width "$b")" -le 70 ]]
+  [[ "$b" == "$(ts_reason "$p")" ]]
+}
+
 # Los resultados «sobre una copia con el cambio» solo valen si se sabe qué cambio y sobre qué base.
 @test "the evidence identifies the tested change by base commit and patch sha256" {
   doc="$REPO_ROOT/docs/evidence/SE-459-S3-tarjeta-dome-guard.md"
