@@ -163,6 +163,12 @@ passes() {
   both_block $'cat <<EOF\n# $(gh pr me\\\nrge 1)\nEOF'
 }
 
+@test "bloquea tras un # dentro de la expresión de [[ =~ ]]" {
+  both_block '[[ x =~ (#) ]]; gh pr merge 1'
+  both_block '[[ x =~ ( #) ]] || gh pr merge 1'
+  passes $'[[ x == y ]] # gh pr merge 1'
+}
+
 @test "negativo: comentarios tras \${…} y junto a un heredoc siguen sin bloquear" {
   passes 'echo ${X} # gh pr merge 1'
   passes $'cat <<EOF\n# titulo, can\'t stop\nEOF\ngh pr view 1 # gh pr merge 1'
