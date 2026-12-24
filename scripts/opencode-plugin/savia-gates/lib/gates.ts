@@ -141,7 +141,7 @@ export async function createGates(init: GatesInit, flavor: Flavor) {
         domeGuardVerdict({ root, project: cwd, tool, input: v, sessionId: a.sessionID, env: process.env })))
       if (dome.decision !== "pass") {
         await auditLog({ event: "dome-guard", tool, decision: dome.decision, reason: dome.reason })
-        throw new Error(`savia-gates: DOME_${dome.decision.toUpperCase()}: ${askCard(dome, args)}`)
+        throw new Error(`savia-gates: DOME_${dome.decision.toUpperCase()}: ${askCard(dome, args, tool)}`)
       }
       // SE-508 S1: guard previo de efectos MCP/WebFetch/WebSearch, gemelo del hook mcp-effect-guard.sh (mismo
       // núcleo Python). Como en cúpulas, `ask` se aplica como bloqueo con el motivo. La delegación en Space

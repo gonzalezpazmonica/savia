@@ -2153,26 +2153,38 @@ export function decideDome(req: DomeRequest): DomeVerdict {
   return strictest([verdict, failure])
 }
 
-function cardEffect(reason: string): [string, string] {
-  if (reason === WRITE_NOTICE) return ["escribe en una cúpula sin pasar por una propuesta", "no se sabe; trátalo como no reversible"]
+function cardEffect(reason: string, permission: string): [string, string] {
+  const unknown = "no se sabe; trátalo como no reversible"
+  const direct = permission === "write" || permission === "edit" || permission === "multiedit"
+  if (reason === WRITE_NOTICE) {
+    return [WRITE_TOOLS.has(permission) ? "escribe en una cúpula sin pasar por una propuesta"
+      : "puede escribir, borrar o sacar contenido de una cúpula", unknown]
+  }
   if (reason.endsWith("proveedor de nube")) return ["el contenido de la cúpula sale al proveedor de nube", "no; lo enviado no se recupera"]
-  if (reason === GRANT_NOTICE) return ["abre hoy una cúpula sin volver a preguntar", "sí, retirando la concesión; lo ya hecho con ella no"]
-  if (reason === REGISTRY_NOTICE) return ["cambia qué cúpulas protege este guard", "sí, si vuelves a dejar el registro como estaba"]
+  if (reason === GRANT_NOTICE) {
+    return direct ? ["abre hoy una cúpula sin volver a preguntar", "sí, retirando la concesión; lo ya hecho con ella no"]
+      : ["toca la concesión de cúpulas o su guion; puede tocar más", unknown]
+  }
+  if (reason === REGISTRY_NOTICE) {
+    return direct ? ["cambia qué cúpulas protege este guard", "sí, si vuelves a dejar el registro como estaba"]
+      : ["toca el registro de cúpulas; puede tocar más", unknown]
+  }
   if (reason === MARK_FAILED || reason === MARK_BAD_SESSION) return ["lee una cúpula sin dejar constancia", "no; lo leído no se puede retirar"]
   if (reason === MARKS_NOTICE) return ["altera la constancia de las cúpulas leídas", "no; la constancia borrada no se reconstruye"]
-  return ["no se sabe; puede leer o escribir una cúpula", "no se sabe; trátalo como no reversible"]
+  return ["no se sabe; puede leer o escribir una cúpula", unknown]
 }
 
-/** Ruta de la llamada en una línea de la tarjeta. Es dato ajeno: sin controles y cortada por la izquierda. */
-function cardPlace(input: unknown): string {
-  const args = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {}
-  for (const key of ["file_path", "filePath", "notebook_path", "path"]) {
-    const value = args[key]
-    if (isStr(value) && value !== "") {
-      // Por puntos de código, como el núcleo Python: la misma ruta se corta igual en los dos.
-      const clean = Array.from(value.replace(/[\p{C}\u2028\u2029]/gu, "?"))
-      return clean.length <= 63 ? clean.join("") : "…" + clean.slice(-62).join("")
-    }
+/**
+ * Ruta de la llamada en una línea de la tarjeta. Es dato ajeno: sin controles y cortada por la izquierda.
+ * En una orden de shell, con un parche o con rutas distintas no se sabe cuál disparó el aviso: no se elige.
+ */
+function cardPlace(input: unknown, permission: string): string {
+  const args = permission !== "bash" && input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {}
+  const found = [...new Set(WRITE_PATH_KEYS.map((k) => args[k]).filter(isStr).filter((v) => v !== ""))]
+  if (found.length === 1 && !isStr(args.patchText) && !isStr(args.patch)) {
+    // Por puntos de código, como el núcleo Python: la misma ruta se corta igual en los dos.
+    const clean = Array.from(found[0].replace(/[\p{C}\u2028\u2029]/gu, "?"))
+    return clean.length <= 63 ? clean.join("") : "…" + clean.slice(-62).join("")
   }
   return "la orden de esta llamada; no se puede precisar la ruta"
 }
@@ -2181,10 +2193,11 @@ function cardPlace(input: unknown): string {
  * SE-459 S3: el motivo de un «ask» seguido de la tarjeta corta (gemela de `ask_card`). Un aviso de
  * retransmisión ya dice destino y reversibilidad (SE-462), así que va tal cual, como todo lo que no es «ask».
  */
-export function askCard(verdict: DomeVerdict, input: unknown): string {
+export function askCard(verdict: DomeVerdict, input: unknown, tool: unknown): string {
   if (verdict.decision !== "ask" || verdict.reason.startsWith("Retransmisión: ")) return verdict.reason
-  const [effect, undo] = cardEffect(verdict.reason)
-  return `${verdict.reason}\nEfecto: ${effect}\nDónde: ${cardPlace(input)}\nReversible: ${undo}`
+  const permission = isStr(tool) ? toolPermission(tool) : ""
+  const [effect, undo] = cardEffect(verdict.reason, permission)
+  return `${verdict.reason}\nEfecto: ${effect}\nDónde: ${cardPlace(input, permission)}\nReversible: ${undo}`
 }
 
 /**

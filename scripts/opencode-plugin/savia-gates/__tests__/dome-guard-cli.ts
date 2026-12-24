@@ -16,9 +16,12 @@ try {
 const verdict = decidePayload(raw, root, process.env)
 // El motivo que ve la persona: con la tarjeta corta del «ask», como la salida del hook.
 let input: unknown
+let tool: unknown
 try {
-  input = JSON.parse(raw)?.tool_input
+  const payload = JSON.parse(raw)
+  input = payload?.tool_input
+  tool = payload?.tool_name
 } catch {
   input = undefined
 }
-process.stdout.write(JSON.stringify({ decision: verdict.decision, reason: askCard(verdict, input) }) + "\n")
+process.stdout.write(JSON.stringify({ decision: verdict.decision, reason: askCard(verdict, input, tool) }) + "\n")

@@ -1877,40 +1877,53 @@ def main(argv: list[str]) -> int:
                 payload = json.loads(raw, parse_constant=reject_constant)
             except (ValueError, RecursionError):
                 payload = None
-            reason = ask_card(reason, payload.get("tool_input") if isinstance(payload, dict) else None)
+            if not isinstance(payload, dict):
+                payload = {}
+            reason = ask_card(reason, payload.get("tool_input"), payload.get("tool_name"))
         print(hook_output(decision, reason))
     return 0
 
 
-def card_effect(reason: str) -> tuple[str, str]:
-    """Efecto y reversibilidad de un «ask» según su motivo. Lo no reconocido se declara desconocido."""
+def card_effect(reason: str, permission: str) -> tuple[str, str]:
+    """Efecto y reversibilidad de un «ask». El motivo solo no basta: el mismo sale de un `rm -rf` y de un Write, así
+    que «se puede deshacer» solo se dice de una escritura directa. Lo no reconocido se declara desconocido."""
+    unknown = "no se sabe; trátalo como no reversible"
+    direct = permission in ("write", "edit", "multiedit")
     if reason == WRITE_NOTICE:
-        return "escribe en una cúpula sin pasar por una propuesta", "no se sabe; trátalo como no reversible"
+        if permission in WRITE_TOOLS:
+            return "escribe en una cúpula sin pasar por una propuesta", unknown
+        return "puede escribir, borrar o sacar contenido de una cúpula", unknown
     if reason.endswith("proveedor de nube"):
         return "el contenido de la cúpula sale al proveedor de nube", "no; lo enviado no se recupera"
     if reason == GRANT_NOTICE:
-        return "abre hoy una cúpula sin volver a preguntar", "sí, retirando la concesión; lo ya hecho con ella no"
+        if direct:
+            return "abre hoy una cúpula sin volver a preguntar", "sí, retirando la concesión; lo ya hecho con ella no"
+        return "toca la concesión de cúpulas o su guion; puede tocar más", unknown
     if reason == REGISTRY_NOTICE:
-        return "cambia qué cúpulas protege este guard", "sí, si vuelves a dejar el registro como estaba"
+        if direct:
+            return "cambia qué cúpulas protege este guard", "sí, si vuelves a dejar el registro como estaba"
+        return "toca el registro de cúpulas; puede tocar más", unknown
     if reason in (MARK_FAILED, MARK_BAD_SESSION):
         return "lee una cúpula sin dejar constancia", "no; lo leído no se puede retirar"
-    return "no se sabe; puede leer o escribir una cúpula", "no se sabe; trátalo como no reversible"
+    return "no se sabe; puede leer o escribir una cúpula", unknown
 
 
-def card_place(tool_input) -> str:
-    """Ruta de la llamada en una línea de la tarjeta. Es dato ajeno: sin controles y cortada por la izquierda."""
-    for key in ("file_path", "filePath", "notebook_path", "path"):
-        value = tool_input.get(key) if isinstance(tool_input, dict) else None
-        if isinstance(value, str) and value:
-            clean = "".join("?" if unicodedata.category(c)[0] == "C" or c in "\u2028\u2029" else c for c in value)
-            return clean if len(clean) <= 63 else "…" + clean[-62:]
+def card_place(tool_input, permission: str) -> str:
+    """Ruta de la llamada en una línea de la tarjeta. Es dato ajeno: sin controles y cortada por la izquierda.
+    En una orden de shell, con un parche o con rutas distintas no se sabe cuál disparó el aviso: no se elige."""
+    args = tool_input if isinstance(tool_input, dict) and permission != "bash" else {}
+    found = {v for v in (args.get(k) for k in WRITE_PATH_KEYS) if isinstance(v, str) and v}
+    if len(found) == 1 and not any(isinstance(args.get(k), str) for k in ("patchText", "patch")):
+        clean = "".join("?" if unicodedata.category(c)[0] == "C" or c in "\u2028\u2029" else c for c in found.pop())
+        return clean if len(clean) <= 63 else "…" + clean[-62:]
     return "la orden de esta llamada; no se puede precisar la ruta"
 
 
-def ask_card(reason: str, tool_input) -> str:
+def ask_card(reason: str, tool_input, tool) -> str:
     """SE-459 S3: el motivo seguido de la tarjeta corta. Gemela de `askCard` en lib/dome-guard.ts."""
-    effect, undo = card_effect(reason)
-    return f"{reason}\nEfecto: {effect}\nDónde: {card_place(tool_input)}\nReversible: {undo}"
+    permission = tool_permission(tool) if isinstance(tool, str) else ""
+    effect, undo = card_effect(reason, permission)
+    return f"{reason}\nEfecto: {effect}\nDónde: {card_place(tool_input, permission)}\nReversible: {undo}"
 
 
 def hook_output(decision: str, reason: str) -> str:
