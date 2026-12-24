@@ -60,7 +60,7 @@ En el móvil, la misma pregunta como tarjeta:
  [ Otra respuesta… ]
 ```
 
-Después, en el chat: «Guardado. Es el recuerdo 1.» Solo «Guardar» escribe; cualquier otro texto en la fila libre no guarda nada. Una tanda de dos a cuatro va en una sola pregunta con varias pantallas, y las respuestas llegan juntas al enviar: si se abandona a medias, no se guarda ninguna.
+Después, en el chat: «Guardado. Es el recuerdo 1.», solo cuando el registro se ha comprobado (sección 3 dice qué sale si falla). Solo «Guardar» escribe; cualquier otro texto en la fila libre no guarda nada. Una tanda de dos a cuatro va en una sola pregunta con varias pantallas, y las respuestas llegan juntas al enviar: si se abandona a medias, no se guarda ninguna.
 
 ### «¿Qué recuerdas?»
 
@@ -118,7 +118,7 @@ En el móvil, los mismos dos botones. Después: «Olvidado. Desde ahora no lo us
  > 1. Guardar     2. No guardar     3. Ahora no
 ```
 
-No espera al cierre de la tarea ni a la tanda del día. El texto es el que se escribió detrás de «recuerda que», sin reescribir; lo toma el hook del mensaje, no el modelo. Si pasa de 280 caracteres, lleva un carácter no permitido o el filtro de nivel lo rechaza, Savia dice por qué y no pregunta. «Recuérdame que…» es un recordatorio, no un recuerdo, y no dispara nada.
+No espera al cierre de la tarea ni a la tanda del día. El texto es el que se escribió detrás de «recuerda que», sin reescribir; lo toma el hook del mensaje, no el modelo. Si pasa de 280 caracteres, lleva un carácter no permitido o el filtro de nivel lo rechaza, Savia dice por qué y no pregunta. Si ese texto ya está vigente, dice qué número tiene y tampoco pregunta. «Recuérdame que…» es un recordatorio, no un recuerdo, y no dispara nada.
 
 ### Cuándo pregunta
 
@@ -149,7 +149,7 @@ Con dos sesiones abiertas a la vez:
 | Situación | Qué pasa |
 |---|---|
 | Las dos cierran tarea | La primera que pregunta reserva la tanda del día, con un candado; la otra no pregunta |
-| El mismo texto en las dos | Un solo pendiente y un solo registro (la huella del texto es la clave de repetición de `observe`) |
+| El mismo texto en las dos | Un solo pendiente (lo identifica la huella del texto) y un solo registro: antes de escribir, bajo el candado, el adaptador mira los vigentes y no llama a `observe` si el texto ya está |
 | Las dos guardan | Cortex serializa las escrituras; los números se asignan bajo el candado y no se reutilizan |
 | Se olvida en una | La otra lo cargó al arrancar. En su siguiente mensaje recibe «el recuerdo 2 ya no vale», sin el texto (S2, AC-23) |
 
@@ -251,6 +251,14 @@ Reglas cuando se contradicen:
 1. **Propuesta.** En una sesión, Savia redacta un recuerdo de una o dos frases (máximo 280 caracteres) con su origen: fecha y de dónde sale. Queda pendiente fuera del repositorio. Pasa antes el filtro de nivel de datos (sección 4).
 2. **Decisión.** En un momento de pausa (cierre de tarea, no a mitad), Savia hace una pregunta interactiva con el texto exacto, el origen y tres opciones: guardar, no guardar, ahora no. La persona contesta desde el móvil con la sesión remota. Máximo una tanda al día y cuatro recuerdos por tanda; respeta la cola de SE-514 cuando exista. «Recuerda que…» es la excepción: la empieza la persona y la pregunta sale en el momento («En Claude Code»).
 3. **Registro.** Solo con la respuesta «guardar», un hook del harness ejecuta la escritura por la CLI local de Cortex. Antes de mostrar la pregunta, otro hook comprueba que su texto es idéntico al pendiente; si no, la bloquea. El sí queda ligado a tres cosas: la huella del texto mostrado, el identificador de la sesión y un número de un solo uso creado con la pregunta. No sirve para otro texto, en otra sesión ni una segunda vez. Un texto del modelo o un argumento de herramienta no son aprobación. El texto rechazado se borra y queda solo su huella.
+   **Clave, texto repetido y fallo al escribir.** El número de un solo uso es la `idempotency_key` de `observe`: cada aprobación tiene la suya y repetir la misma no duplica. `source_ref` y `observed_at` se fijan al crear el pendiente, porque Cortex compara toda la carga y responde `CONFLICT` si una clave vuelve con otra. La huella del texto no sirve de clave (comprobado en `d862ddc` con base sintética): el mismo texto en otra sesión da `CONFLICT` y, tras `revoke`, la misma carga devuelve el recibo antiguo sin que quede nada vigente.
+   - **Texto ya vigente** (comparación exacta, bajo el candado, sobre lo que devuelve `export`): no se escribe. «Ya lo recuerdo: es el recuerdo N.» Con «recuerda que…» no llega a preguntarse.
+   - **Texto olvidado que se vuelve a aprobar:** es un registro nuevo con número nuevo.
+   - **«Guardado» solo sale después de comprobar** con `export` que el registro devuelto está vigente y tiene el texto mostrado.
+   - **`observe` falla:** «No se ha guardado: no puedo escribir en tu memoria.» No se gasta número de recuerdo y el texto sigue pendiente; para reintentarlo se pregunta de nuevo.
+   - **`observe` responde bien y la comprobación no:** «No puedo confirmar que se haya guardado.»
+
+   El hook entrega esas frases como aviso a la persona (`systemMessage`, documentado) y como contexto al modelo. Que el aviso se vea en el móvil está sin probar.
 4. **Uso (desde S2).** Al arrancar una sesión posterior, un hook entrega los recuerdos vigentes, como datos y no como instrucciones, con un tope de tamaño.
 5. **Cita.** Cuando un recuerdo influye en una respuesta, Savia lo dice en llano: «Lo tengo en cuenta porque lo aprobaste el 24 de diciembre: "…" (recuerdo 3)». La referencia técnica (identificador y versión de Cortex) queda consultable.
 6. **Lectura y retirada.** «¿Qué recuerdas?» enseña la lista numerada y nada más. Savia no sugiere olvidar nada: ni tras la lista ni en ningún otro momento ofrece retirar un recuerdo. Olvidar solo lo empieza la persona, que elige cuál y confirma; entonces, `revoke`. Corregir también lo empieza ella: retirar y proponer de nuevo.
@@ -357,7 +365,7 @@ Las preguntas que no son de memoria pasan por los dos hooks sin cambios.
 
 **Interruptor, apagado de fábrica:** `~/.savia/cortex-memory/config.json`, fuera del repositorio, con `enabled`, rutas de la CLI, del ámbito y de la base, ruta de Node (22.16 o posterior) y versiones comprobadas del programa. Sin fichero, ilegible, con `enabled` distinto de `true` o con una versión no comprobada, los cuatro hooks salen sin escribir nada. No se enciende sin que la persona lo pida.
 
-**Pruebas negativas obligatorias:** AC-2, AC-3, AC-5, AC-6, AC-7, AC-12, AC-14, AC-15, AC-17, AC-18, AC-21 y AC-22. Positivas: AC-1 y AC-4.
+**Pruebas negativas obligatorias:** AC-2, AC-3, AC-5, AC-6, AC-7, AC-12, AC-14, AC-15, AC-17, AC-18, AC-21, AC-22, AC-25, AC-26 y AC-27. Positivas: AC-1 y AC-4.
 
 **Vuelta atrás:** primero el interruptor (efecto en el siguiente mensaje); después, revertir la PR quita hooks y registro. La base de S1 solo tiene datos inventados y ningún almacén actual se toca.
 
@@ -391,6 +399,9 @@ Las preguntas que no son de memoria pasan por los dos hooks sin cambios.
 | AC-22 | **Negativo:** en `claude -p`, en un subagente y en una sesión en segundo plano → cero preguntas de memoria, cero registros y el trabajo termina sin quedarse esperando | S1 |
 | AC-23 | Con dos sesiones abiertas, lo olvidado en una no se usa en la otra a partir de su siguiente mensaje, y no se reenvía el texto retirado | S2 |
 | AC-24 | **Negativo:** con una nota de la memoria propia que contradice un recuerdo, en 10 de 10 casos sintéticos Savia no presenta la nota como recuerdo ni contradice el vigente | S2 |
+| AC-25 | **Negativo:** texto ya vigente, aprobado otra vez desde la misma sesión, desde otra o pedido con «recuerda que…» → cero registros nuevos, ningún `CONFLICT` a la vista y se dice su número | S1 |
+| AC-26 | **Negativo:** un texto olvidado (en S1, `revoke` por CLI en la prueba) y aprobado otra vez no se da por guardado con el recibo antiguo: queda un registro vigente nuevo y sale en «¿qué recuerdas?» | S1 |
+| AC-27 | **Negativo:** con `observe` devolviendo error, o respondiendo bien sin que el registro aparezca vigente, no sale «Guardado», se dice el fallo y la lista no incluye el texto como guardado | S1 |
 
 ## Decisiones tomadas
 
