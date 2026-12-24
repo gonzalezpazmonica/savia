@@ -39,6 +39,7 @@ rm x' 'mv a b # git status'
     'bash -c "git status; rm x"' 'eval "git status; rm x"' 'git status; sudo rm x' \
     'ls; env A=1 mv a b' 'ls | xargs rm' 'git log -1; /bin/rm x' 'ls; X=1 rm x' \
     'if git status; then rm x; fi' 'git status; git -C d commit -m x' \
+    'ls; timeout -s KILL 5 rm x' 'ls; nice -n 5 mv a b' 'ls; flock l -c "rm x"' 'ls; env -i $CMD' \
     'bash <<EOF
 git status; rm x
 EOF'
@@ -66,7 +67,8 @@ EOF'
     'git log --format="%h > %s" -3' 'echo "$(git rev-parse HEAD)"' '(cd d && git status)' \
     'diff <(git show a:f) <(git show b:f)' 'for f in a b; do cat "$f"; done' \
     '[[ -f a ]] && cat a' 'N=$(ls | wc -l); echo $N' '"$ROOT/scripts/roadmap.sh" current' \
-    'bash scripts/validate-ci-local.sh --quick' 'git -C d status; git -C d log -1'
+    'bash scripts/validate-ci-local.sh --quick' 'git -C d status; git -C d log -1' \
+    'ls | xargs -I{} basename {}' 'timeout 9 bun test "$f"; ls' 'env A=1 sort "$f" | head'
 }
 
 @test "full: nada cambia" {

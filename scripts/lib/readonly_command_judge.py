@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from git_op_targets import ASSIGN_RE, ParseError, lex  # noqa: E402
+from merge_path_guard import VALUE_OPTS  # noqa: E402
 
 MAX_DEPTH = 6
 DYN = "\x00"  # parte de una palabra cuyo valor no se ve
@@ -131,13 +132,13 @@ def literal(text):
 
 
 def argv(words, depth, piped, stdin):
-    """Juzga una orden ya troceada. Devuelve True si es de consulta."""
+    """Juzga una orden ya troceada."""
     if depth > MAX_DEPTH:
         raise Unreadable("demasiados niveles de subórdenes")
     name, args = program(words[0]), words[1:]
     if name == "eval":
         judge(literal(" ".join(args)), depth + 1)
-        return False
+        return
     if name in SHELLS:
         shell(name, args, depth, piped, stdin)
     elif name in (".", "source") and args and args[0] == DYN:
@@ -162,11 +163,8 @@ def argv(words, depth, piped, stdin):
         if args and DYN in args[0]:
             raise Unreadable("subcomando de git no literal")
     line = " ".join([name] + args).replace(DYN, "$…") + " "
-    if CONSULTA.match(line):
-        return True
-    if MUTACION.search(line):
+    if not CONSULTA.match(line) and MUTACION.search(line):
         raise Mutates(line.strip())
-    return False
 
 
 def shell(name, args, depth, piped, stdin):
@@ -193,15 +191,22 @@ def shell(name, args, depth, piped, stdin):
 def wrapper(name, args, depth, piped, stdin):
     if name == "command" and args and args[0] in ("-v", "-V"):
         return
-    for k, a in enumerate(args):
-        if name == "env" and (a == "-S" or a.startswith("--split-string")):
+    takes_value, k, positionals = VALUE_OPTS.get(name, set()), 0, int(name in ("timeout", "flock"))
+    while k < len(args):
+        a = args[k]
+        if (name == "env" and (a == "-S" or a.startswith("--split-string"))) \
+                or (name == "flock" and a in ("-c", "--command")):
             judge(literal(" ".join(args[k + 1:]) or a.partition("=")[2]), depth + 1)
             return
-        if a.startswith("-") or ASSIGN_RE.match(a) or re.fullmatch(r"[\d.]+[smhd]?", a):
-            continue
-        # El primer posicional puede ser el valor de una opción (`sudo -u x rm`):
-        # se sigue probando hasta dar con una consulta.
-        if argv(args[k:], depth + 1, piped, stdin):
+        if a.startswith("-"):
+            k += 2 if a in takes_value else 1
+        elif ASSIGN_RE.match(a):
+            k += 1
+        elif positionals:  # duración de timeout, fichero de flock
+            positionals -= 1
+            k += 1
+        else:  # la orden envuelta; lo que la sigue son sus argumentos
+            argv(args[k:], depth + 1, piped, stdin)
             return
 
 
