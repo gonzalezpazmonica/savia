@@ -90,7 +90,7 @@ $is_memory_path || exit 0
 
 # ── Content: lo que se escribe y lo que queda en el fichero, enteros ────────
 # Write: el contenido nuevo. Edit: new_string y el fichero tal como quedará. Sin ninguno: el fichero.
-[[ -f "$DETECT" ]] || exit 0
+[[ -f "$DETECT" ]] || _mvd_unseen "falta el detector scripts/mind-virus/detect.py"
 TEXT_FILE=$(mktemp 2>/dev/null) || _mvd_unseen "no se pudo crear el fichero temporal"
 trap 'rm -f "$TEXT_FILE"' EXIT
 printf '%s' "$INPUT" | python3 -c '

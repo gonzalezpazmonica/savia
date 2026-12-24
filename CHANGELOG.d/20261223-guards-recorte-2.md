@@ -12,5 +12,6 @@ section: Fixed
 - Si el modelo local no dice cuántos tokens leyó de un tramo (sin el dato, o no es un entero mayor que cero), el texto no puede salir como público ni como «dudoso»: se bloquea. Un resultado confidencial se mantiene.
 - Límite: si el modelo local contesta, pero sin etiqueta reconocible (vacío, texto suelto u objeto sin ella), el texto sigue contando como «dudoso», que en destino público avisa y no bloquea. Ya era así antes.
 - Cambia un caso que las pruebas daban por permitido: 1 MB de texto limpio sigue pasando sin modelo local, pero con un modelo en marcha no cabe en el plazo y se bloquea.
+- Si falta el detector de la memoria, la escritura en memoria se bloquea, también en modo aviso (antes, pasaba).
 - Una entrada que no llega entera a tiempo, o un detector que falla o no da un veredicto legible, bloquean.
 - El corte por plazo del propio control y la entrada incompleta quedan en el registro de auditoría; si el corte llega mientras se clasifica, el mensaje lo dice.
