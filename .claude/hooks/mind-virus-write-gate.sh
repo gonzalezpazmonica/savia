@@ -69,24 +69,59 @@ if [[ ! -t 0 ]]; then
 fi
 [[ -z "$INPUT" ]] && exit 0
 
-# tool_input.file_path (Claude Code style) or tool_input.command / file
-FILE_PATH=$(printf '%s' "$INPUT" | python3 -c "
-import sys, json
-try:
-    d = json.load(sys.stdin)
-except Exception:
-    print(''); raise SystemExit
-ti = d.get('tool_input') or {}
-print(ti.get('file_path') or ti.get('file') or ti.get('path') or ti.get('command') or '')
-" 2>/dev/null) || FILE_PATH=""
-[[ -z "$FILE_PATH" ]] && exit 0
-
 # ── Does the target file live on a protected memory surface? ────────────────
-is_memory_path=false
-for p in "${MEMORY_PATHS[@]:-}"; do
-  if [[ "$FILE_PATH" == *"$p"* ]]; then is_memory_path=true; break; fi
-done
-$is_memory_path || exit 0
+# Ruta: file_path / file / path / command (Claude Code) y filePath (otros arneses).
+# Es superficie de memoria si casa con MEMORY_PATHS (por texto) o si es una nota .md de la
+# memoria automática (por componentes de ruta; nunca sobre command).
+# Una ruta que no es texto casa con MEMORY_PATHS por su forma escrita. Si la entrada no se puede
+# leer o el análisis falla (NUL, carácter sustituto suelto) no hay veredicto: se bloquea.
+FILE_PATH=$(printf '%s' "$INPUT" | python3 -c '
+import json, os, sys
+d = json.load(sys.stdin)
+ti = d.get("tool_input", {}) if isinstance(d, dict) else None
+if not isinstance(ti, dict): sys.exit(1)
+def auto_note(s):
+    cfg = os.environ.get("CLAUDE_CONFIG_DIR") or ""
+    # CLAUDE_CONFIG_DIR tal como se da y resuelto: puede ser un enlace.
+    bases = [f(cfg).split(os.sep) for f in (os.path.abspath, os.path.realpath)] if cfg else []
+    for c in (os.path.normpath(s), os.path.realpath(s)):
+        if not c.lower().endswith(".md"):
+            continue
+        d = c.split(os.sep)[:-1]
+        for i in range(len(d)):
+            if d[i:i + 2] == [".claude", "projects"] and d[i + 3:i + 4] == ["memory"]:
+                return True
+            if d[i:i + 3] == [".claude", "external-memory", "auto"]:
+                return True
+        a = os.path.abspath(c).split(os.sep)[:-1]
+        for base in bases:
+            n = len(base)
+            if a[:n] == base and a[n:n + 1] == ["projects"] and a[n + 2:n + 3] == ["memory"]:
+                return True
+    return False
+def text(key):
+    s = ti.get(key) if key else None
+    return s if isinstance(s, str) else ""
+# Primero la clave que ya se miraba y filePath, con las dos reglas; después el resto de claves de
+# ruta, solo con la regla de notas.
+legacy = next((k for k in ("file_path", "file", "path", "command") if ti.get(k)), None)
+def listed(s):
+    return any(p in s for p in sys.argv[1:])
+def pick():
+    for key in (legacy, "filePath"):
+        s = text(key)
+        if s and (listed(s) or (key != "command" and auto_note(s))):
+            return s
+    for key in ("file_path", "file", "path"):
+        s = text(key)
+        if s and auto_note(s):
+            return s
+    # Al final, para no tapar un filePath cuyo fichero sí se puede leer.
+    v = ti.get(legacy) if legacy else None
+    return str(v) if v and not isinstance(v, str) and listed(str(v)) else ""
+print(pick())
+' "${MEMORY_PATHS[@]}" 2>/dev/null) || _mvd_unseen "no se pudo leer la entrada o analizar la ruta de destino"
+[[ -z "$FILE_PATH" ]] && exit 0
 
 # ── Content: lo que se escribe y lo que queda en el fichero, enteros ────────
 # Write: el contenido nuevo. Edit: new_string y el fichero tal como quedará. Sin ninguno: el fichero.
@@ -104,14 +139,21 @@ def disk():
         return fh.read()
 content = ti.get("content") or ti.get("text") or ""
 new, old = ti.get("new_string"), ti.get("old_string")
+every, before = ti.get("replace_all"), []
+# Edit con las claves de otros arneses (newString/oldString/replaceAll).
+if not isinstance(new, str) and isinstance(ti.get("newString"), str):
+    new, old, every = ti.get("newString"), ti.get("oldString"), ti.get("replaceAll")
+    # Con una clave de ruta de antes, el fichero actual ya se miraba: se sigue mirando.
+    if any(ti.get(k) for k in ("file_path", "file", "path", "command")):
+        before = [disk()]
 if content:
     parts = [content]
 elif isinstance(new, str):
     cur = disk()
     if isinstance(old, str) and old and old in cur:
-        parts = [new, cur.replace(old, new) if ti.get("replace_all") is True else cur.replace(old, new, 1)]
+        parts = before + [new, cur.replace(old, new) if every is True else cur.replace(old, new, 1)]
     else:
-        parts = [new, cur]
+        parts = before + [new, cur]
 else:
     parts = [disk()]
 with open(out, "wb") as fh:

@@ -57,6 +57,7 @@ import re
 import stat
 import subprocess
 import sys
+import unicodedata
 import time
 
 WRITE_NOTICE = ("Usa una propuesta: Guardar como nota. El motor no escribe en una cúpula; "
@@ -1871,8 +1872,70 @@ def main(argv: list[str]) -> int:
     if "--hook" not in argv:
         print(json.dumps({"decision": decision, "reason": reason}, ensure_ascii=False))
     elif decision != "pass":
+        if decision == "ask":
+            try:
+                payload = json.loads(raw, parse_constant=reject_constant)
+            except (ValueError, RecursionError):
+                payload = None
+            if not isinstance(payload, dict):
+                payload = {}
+            reason = ask_card(reason, payload.get("tool_input"), payload.get("tool_name"))
         print(hook_output(decision, reason))
     return 0
+
+
+def card_effect(reason: str, permission: str, one_path: bool) -> tuple[str, str]:
+    """Efecto y reversibilidad de un «ask». El motivo solo no basta: el mismo sale de un `rm -rf` y de un Write, así
+    que «se puede deshacer» solo se dice de una escritura directa a una sola ruta. Lo no reconocido se declara
+    desconocido."""
+    unknown = "no se sabe; trátalo como no reversible"
+    direct = one_path and permission in ("write", "edit", "multiedit")
+    if reason == WRITE_NOTICE:
+        if permission in WRITE_TOOLS:
+            return "escribe en una cúpula sin pasar por una propuesta", unknown
+        return "puede escribir, borrar o sacar contenido de una cúpula", unknown
+    if reason.endswith("proveedor de nube"):
+        return "el contenido de la cúpula sale al proveedor de nube", "no; lo enviado no se recupera"
+    if reason == GRANT_NOTICE:
+        if direct:
+            return "abre hoy una cúpula sin volver a preguntar", "sí, retirando la concesión; lo ya hecho con ella no"
+        return "toca la concesión de cúpulas o su guion; puede tocar más", unknown
+    if reason == REGISTRY_NOTICE:
+        if direct:
+            return "cambia qué cúpulas protege este guard", "sí, si vuelves a dejar el registro como estaba"
+        return "toca el registro de cúpulas; puede tocar más", unknown
+    if reason in (MARK_FAILED, MARK_BAD_SESSION):
+        return "lee una cúpula sin dejar constancia", "no; lo leído no se puede retirar"
+    return "no se sabe; puede leer o escribir una cúpula", unknown
+
+
+def card_path(tool_input, permission: str) -> str | None:
+    """La única ruta que nombra una herramienta de fichero conocida; `None` = no se sabe. En una orden de shell, en
+    una herramienta que el guard no conoce, con un parche o con rutas distintas no se sabe cuál disparó el aviso."""
+    if permission not in FILE_TOOLS | WRITE_TOOLS or not isinstance(tool_input, dict):
+        return None
+    if any(isinstance(tool_input.get(k), str) for k in ("patchText", "patch")):
+        return None
+    found = {v for v in (tool_input.get(k) for k in WRITE_PATH_KEYS) if isinstance(v, str) and v}
+    return found.pop() if len(found) == 1 else None
+
+
+def card_place(path: str | None) -> str:
+    """La ruta en una línea de la tarjeta. Es dato ajeno: sin controles y cortada por la izquierda."""
+    if path is None:
+        return "la orden de esta llamada; no se puede precisar la ruta"
+    # Cc, Cf, Cs y Co, no los sin asignar (Cn): cada motor trae su versión de Unicode y darían tarjetas distintas.
+    clean = "".join("?" if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Co") or c in "\u2028\u2029" else c
+                    for c in path)
+    return clean if len(clean) <= 63 else "…" + clean[-62:]
+
+
+def ask_card(reason: str, tool_input, tool) -> str:
+    """SE-459 S3: el motivo seguido de la tarjeta corta. Gemela de `askCard` en lib/dome-guard.ts."""
+    permission = tool_permission(tool) if isinstance(tool, str) else ""
+    path = card_path(tool_input, permission)
+    effect, undo = card_effect(reason, permission, path is not None)
+    return f"{reason}\nEfecto: {effect}\nDónde: {card_place(path)}\nReversible: {undo}"
 
 
 def hook_output(decision: str, reason: str) -> str:
