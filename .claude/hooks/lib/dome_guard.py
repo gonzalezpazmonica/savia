@@ -57,6 +57,7 @@ import re
 import stat
 import subprocess
 import sys
+import unicodedata
 import time
 
 WRITE_NOTICE = ("Usa una propuesta: Guardar como nota. El motor no escribe en una cúpula; "
@@ -1871,8 +1872,45 @@ def main(argv: list[str]) -> int:
     if "--hook" not in argv:
         print(json.dumps({"decision": decision, "reason": reason}, ensure_ascii=False))
     elif decision != "pass":
+        if decision == "ask":
+            try:
+                payload = json.loads(raw, parse_constant=reject_constant)
+            except (ValueError, RecursionError):
+                payload = None
+            reason = ask_card(reason, payload.get("tool_input") if isinstance(payload, dict) else None)
         print(hook_output(decision, reason))
     return 0
+
+
+def card_effect(reason: str) -> tuple[str, str]:
+    """Efecto y reversibilidad de un «ask» según su motivo. Lo no reconocido se declara desconocido."""
+    if reason == WRITE_NOTICE:
+        return "escribe en una cúpula sin pasar por una propuesta", "no se sabe; trátalo como no reversible"
+    if reason.endswith("proveedor de nube"):
+        return "el contenido de la cúpula sale al proveedor de nube", "no; lo enviado no se recupera"
+    if reason == GRANT_NOTICE:
+        return "abre hoy una cúpula sin volver a preguntar", "sí, retirando la concesión; lo ya hecho con ella no"
+    if reason == REGISTRY_NOTICE:
+        return "cambia qué cúpulas protege este guard", "sí, si vuelves a dejar el registro como estaba"
+    if reason in (MARK_FAILED, MARK_BAD_SESSION):
+        return "lee una cúpula sin dejar constancia", "no; lo leído no se puede retirar"
+    return "no se sabe; puede leer o escribir una cúpula", "no se sabe; trátalo como no reversible"
+
+
+def card_place(tool_input) -> str:
+    """Ruta de la llamada en una línea de la tarjeta. Es dato ajeno: sin controles y cortada por la izquierda."""
+    for key in ("file_path", "filePath", "notebook_path", "path"):
+        value = tool_input.get(key) if isinstance(tool_input, dict) else None
+        if isinstance(value, str) and value:
+            clean = "".join("?" if unicodedata.category(c)[0] == "C" or c in "\u2028\u2029" else c for c in value)
+            return clean if len(clean) <= 63 else "…" + clean[-62:]
+    return "la orden de esta llamada; no se puede precisar la ruta"
+
+
+def ask_card(reason: str, tool_input) -> str:
+    """SE-459 S3: el motivo seguido de la tarjeta corta. Gemela de `askCard` en lib/dome-guard.ts."""
+    effect, undo = card_effect(reason)
+    return f"{reason}\nEfecto: {effect}\nDónde: {card_place(tool_input)}\nReversible: {undo}"
 
 
 def hook_output(decision: str, reason: str) -> str:

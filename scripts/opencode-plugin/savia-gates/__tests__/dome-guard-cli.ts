@@ -2,7 +2,7 @@
 // (tests/hooks/test-dome-guard-parity.bats). Misma entrada que el hook: el payload PreToolUse por
 // stdin y `--root`; imprime {"decision", "reason"}. Corre con bun o con node --experimental-strip-types.
 import { readFileSync } from "node:fs"
-import { decidePayload } from "../lib/dome-guard.ts"
+import { askCard, decidePayload } from "../lib/dome-guard.ts"
 
 const argv = process.argv.slice(2)
 const root = argv.includes("--root") ? argv[argv.indexOf("--root") + 1] : process.cwd()
@@ -13,4 +13,12 @@ try {
 } catch {
   raw = ""
 }
-process.stdout.write(JSON.stringify(decidePayload(raw, root, process.env)) + "\n")
+const verdict = decidePayload(raw, root, process.env)
+// El motivo que ve la persona: con la tarjeta corta del «ask», como la salida del hook.
+let input: unknown
+try {
+  input = JSON.parse(raw)?.tool_input
+} catch {
+  input = undefined
+}
+process.stdout.write(JSON.stringify({ decision: verdict.decision, reason: askCard(verdict, input) }) + "\n")

@@ -8,7 +8,7 @@ Fecha: 2026-12-24. La spec sigue APPROVED; nada de esto la marca como implementa
 |---|---|
 | S1 (esquema y `approval-card.sh`) | Sin empezar. No existen el script ni `approval-card.md`. Hoy no tiene consumidor: SE-514 declara la fuente «Tarjeta de aprobación» (`projects/soul-continuity/src/attention/cola.ts:36`) sin nada que la alimente desde este script |
 | S2 (grant de merge-sprint) | Fuera: la enmienda de 2026-11-09 la deja en SE-488 R1 |
-| S3 (motivos de `dome-guard` bash y TS) | Preparado y probado en una copia temporal, **sin entregar**: ni en esta rama ni como parche. La rama solo lleva sus tests, que fallan |
+| S3 (motivos de `dome-guard` bash y TS) | Aplicado en esta rama, con los mismos objetos git que se probaron en la copia temporal |
 | S4 (lint de «ask») | Sin empezar |
 
 ## Estado por criterio
@@ -17,7 +17,7 @@ Fecha: 2026-12-24. La spec sigue APPROVED; nada de esto la marca como implementa
 |---|---|
 | AC1, AC2 | Pendientes (S1) |
 | AC3, AC4 | Fuera (S2, en SE-488) |
-| AC5 | Pasó en la copia temporal; no se cumple en esta rama ni en `main` |
+| AC5 | Se cumple en esta rama (`tests/hooks/test-dome-guard-card.bats`) |
 | AC6 | Pendiente (S4) |
 
 ## Qué hace el cambio
@@ -32,8 +32,8 @@ que la tarjeta se ve en el mensaje de error.
 
 ## Pruebas, sobre una copia con el cambio
 
-Base: `8538419c619947798e235ac90d9343aa93c9749e`. No hay sha256 de parche porque el parche no se ha
-generado; el test que lo exige falla a propósito. Objetos git probados (antes..después):
+Base: `8538419c619947798e235ac90d9343aa93c9749e`. sha256 del parche: `5d0f6f59e109ba60015c991eef4db55faded50c18f12b4baf5c60a9b3cd64032`
+(salida de `git diff` de los cinco ficheros sobre la rama). Objetos git probados y aplicados (antes..después):
 
 | Fichero | Objetos |
 |---|---|
@@ -43,7 +43,7 @@ generado; el test que lo exige falla a propósito. Objetos git probados (antes..
 | `savia-gates/lib/dome-guard.ts` | `07883be43..cd3522209` |
 | `savia-gates/lib/gates.ts` | `05b509e14..1ac42be87` |
 
-Las cifras siguientes son de la copia temporal, no de esta rama.
+Las cifras siguientes son de la copia temporal; los objetos aplicados aquí son idénticos.
 
 - `tests/hooks/test-dome-guard-card.bats` (nuevo): 6 de 7 en rojo antes, 7 de 7 después.
 - Las cinco suites `test-dome-guard*.bats`: 60 de 61. El fallo es del pin `settings-hooks`, que
