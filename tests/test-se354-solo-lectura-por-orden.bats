@@ -115,6 +115,13 @@ EOF'
     'setsid -w ls' 'flock -n l ls'
 }
 
+@test "solo lectura: una palabra muy larga no dispara el coste del análisis" {
+  # Margen amplio: en coste lineal tarda menos de 1 s; en cuadrático, minutos.
+  run bash -c 'python3 -c "print(\"ls \" + \"a\" * 3145728)" | timeout 60 python3 -I "$0"' \
+    "$ROOT/scripts/lib/readonly_command_judge.py"
+  [ "$status" -eq 0 ]
+}
+
 @test "full: nada cambia" {
   todas 0 full 'git log -1; rm -f x' 'git log > f' '$CMD x' 'git status "sin cerrar'
 }
