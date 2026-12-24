@@ -31,7 +31,7 @@ echo "=== Memory Liveness Check ==="
 
 mapfile -d '' MEMORY_SCRIPTS < <(
   find "$ROOT/scripts" -type f \( -name "*memory*" -o -name "*memor*" -o -name "*bitemporal*" \) \
-    ! -name "*.pyc" ! -name "test-*" ! -name "*.test.py" ! -path "*_legacy*" -print0 | sort -z
+    ! -name "*.pyc" ! -name "test-*" ! -name "*.test.py" ! -name "*.test.ts" ! -path "*_legacy*" -print0 | sort -z
 )
 ORPHANS=0
 OK=0
