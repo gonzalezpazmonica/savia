@@ -28,6 +28,9 @@ CONFIG, ESTADO, EVENTOS = BASE / "config.json", BASE / "estado.json", BASE / "ev
 VERSIONES_PROBADAS = ["2.1.354"]
 ENTRADAS_CON_PERSONA = ("cli",)
 TOPE_TANDA, TOPE_TEXTO, TOPE_ORIGEN = 4, 280, 80
+# «Recuerda que…»: preguntas al día, entre todas las sesiones, aparte de la tanda.
+TOPE_PEDIDAS = 3
+ORIGEN_PEDIDO, ORIGEN_APLAZADO = "lo que acabas de pedir", "lo que pediste con recuerda que"
 NODE_MINIMO = (22, 16, 0)
 
 OPCIONES = [{"label": "Guardar", "description": "Queda en tu memoria"},
@@ -62,7 +65,11 @@ COMO_PROPONER = (
     "solo datos inventados), déjala pendiente con: python3 scripts/cortex-memory.py propose "
     "--texto \"...\" --origen \"lo que decidiste hoy\". No la guardes por tu cuenta ni la anotes en otra "
     "memoria: la guarda un hook solo si la persona pulsa «Guardar». No digas «guardado» si el hook no lo "
-    "ha dicho. «Recuerda que…» todavía no está conectado a esta memoria.")
+    "ha dicho. «Recuerda que…» lo recoge el propio hook: no lo propongas tú.")
+COMO_PREGUNTAR = (
+    "Memoria de Savia (SE-576): la persona ha escrito «recuerda que». Antes de terminar, llama una vez a "
+    "AskUserQuestion con exactamente esta pregunta, sin cambiar ni un carácter. No lo anotes en otra "
+    "memoria y no digas «guardado» si el hook no lo ha dicho. Si la llamada se bloquea, no insistas.\n")
 
 
 class Fallo(Exception):
@@ -111,7 +118,8 @@ def estado():
         fcntl.flock(candado, fcntl.LOCK_EX)
         e = json.loads(ESTADO.read_text(encoding="utf-8")) if ESTADO.exists() else {}
         for clave, vacio in (("pendientes", []), ("rechazados", []), ("numeros", {}), ("armadas", {}),
-                             ("automaticos", {}), ("avisadas", []), ("tanda", ""), ("siguiente", 1)):
+                             ("automaticos", {}), ("avisadas", []), ("tanda", ""), ("siguiente", 1),
+                             ("pedidos", {}), ("pedidas", {})):
             e.setdefault(clave, vacio)
         yield e
         privado(ESTADO, json.dumps(e, ensure_ascii=False))
@@ -125,7 +133,9 @@ def anota(hook, p, resultado, **extra):
     """Registro sin textos: es la sonda de la prueba del móvil y la medida de AC-12."""
     fila = {"cuando": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "hook": hook,
             "resultado": resultado, "entrada": os.environ.get("CLAUDE_CODE_ENTRYPOINT", ""),
-            "version": version_harness(), "sesion": huella(p.get("session_id", ""))[:8], **extra}
+            "version": version_harness(), "sesion": huella(p.get("session_id", ""))[:8],
+            "atendida": os.environ.get("CLAUDE_CODE_SESSION_ATTENDED", ""),
+            "fondo": bool(os.environ.get("CLAUDE_JOB_DIR")), **extra}
     with contextlib.suppress(OSError):
         privado(EVENTOS, json.dumps(fila, ensure_ascii=False) + "\n", "a")
 
@@ -223,11 +233,27 @@ def es_de_memoria(pregunta):
 
 
 def hay_persona(p):
-    return os.environ.get("CLAUDE_CODE_ENTRYPOINT", "") in ENTRADAS_CON_PERSONA and not p.get("agent_id")
+    """Terminal interactivo y atendido. Si falta una señal, no hay nadie (sonda SE-576, AC-22).
+
+    Segundo plano da `cli` como un terminal: lo delatan la atención a 0 y CLAUDE_JOB_DIR.
+    Un turno programado en un terminal no se distingue.
+    """
+    return (os.environ.get("CLAUDE_CODE_ENTRYPOINT", "") in ENTRADAS_CON_PERSONA
+            and os.environ.get("CLAUDE_CODE_SESSION_ATTENDED", "") == "1"
+            and not os.environ.get("CLAUDE_JOB_DIR") and not p.get("agent_id"))
 
 
 def hoy():
     return datetime.date.today().isoformat()
+
+
+def preguntas_pedidas(e):
+    return e["pedidas"].get("n", 0) if e["pedidas"].get("dia") == hoy() else 0
+
+
+def pendiente(texto, origen):
+    ahora = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"texto": texto, "origen": origen, "observed_at": ahora, "source_ref": f"savia:{uuid.uuid4()}"}
 
 
 # ── Hooks ───────────────────────────────────────────────────────────────────
@@ -259,26 +285,77 @@ def bloquea(motivo):
             "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "suppressOriginalPrompt": True}}
 
 
+def apaga_por_frase(p):
+    """«apaga la memoria». No lee el estado ni exige versión comprobada: apagar siempre se puede."""
+    if frase(str(p.get("prompt", ""))) != "apaga la memoria":
+        return None
+    try:
+        apaga()
+    except OSError:
+        return bloquea("No he podido apagar la memoria: no puedo escribir su configuración.")
+    anota("prompt", p, "apagada")
+    return bloquea("Memoria apagada. Lo guardado no se borra.")
+
+
+def avisa(aviso):
+    """El mensaje sigue su camino: la persona ve el aviso y Savia sabe que no hay pregunta."""
+    return {"systemMessage": aviso, "hookSpecificOutput": {
+        "hookEventName": "UserPromptSubmit",
+        "additionalContext": "Memoria: no preguntes ni lo anotes en otra memoria. Dilo tal cual:\n" + aviso}}
+
+
+def pide_recordar(p, texto):
+    """«Recuerda que…»: solo deja pedida una pregunta. Guardar sigue exigiendo el botón.
+
+    Una tarea programada llega igual que un mensaje tecleado: su pregunta queda sin contestar.
+    """
+    if not texto:
+        return None
+    motivo = motivo_texto(texto, ORIGEN_PEDIDO)
+    if motivo:
+        anota("prompt", p, "pedido_rechazado")
+        return avisa(f"No lo guardo como recuerdo: {motivo}.")
+    with estado() as e:
+        if preguntas_pedidas(e) >= TOPE_PEDIDAS:
+            anota("prompt", p, "pedido_sobre_tope")
+            return avisa(f"No te lo pregunto: hoy ya van {TOPE_PEDIDAS} preguntas por «recuerda que».")
+        try:
+            previo = next((r for r in vigentes() if r["text"] == texto), None)
+        except Fallo as f:
+            return avisa(f"No te lo pregunto: ahora no hay memoria verificada. Motivo: {f}.")
+        if previo:
+            return avisa(f"Ya lo recuerdo: es el recuerdo {numero(e, previo['id'])}.")
+        e["pedidos"][p.get("session_id", "")] = pendiente(texto, ORIGEN_PEDIDO)
+    anota("prompt", p, "pedido")
+    pregunta = {"questions": [canonica(texto, ORIGEN_PEDIDO)]}
+    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
+                                   COMO_PREGUNTAR + json.dumps(pregunta, ensure_ascii=False)}}
+
+
 def hook_prompt(p):
+    apagada = apaga_por_frase(p)
+    if apagada:
+        return apagada
     texto = p.get("prompt", "")
     sesion = p.get("session_id", "")
     # Avisos de tareas, subagentes y otras sesiones llegan envueltos en etiquetas. Una tarea
-    # programada llega como texto normal y no se distingue: por eso «recuerda que…» no existe.
+    # programada llega como texto normal y no se distingue.
     automatico = texto.lstrip().startswith("<")
     with estado() as e:
         e["automaticos"][sesion] = automatico
+        if not automatico:
+            # Lo pedido vale para su turno: sin mostrar, no queda nada.
+            e["pedidos"].pop(sesion, None)
     if automatico:
         return None
-    dicho = frase(texto)
-    if dicho == "que recuerdas":
+    if frase(texto) == "que recuerdas":
         anota("prompt", p, "lista")
         return bloquea(lista())
-    if dicho == "apaga la memoria":
-        apaga()
-        anota("prompt", p, "apagada")
-        return bloquea("Memoria apagada. Lo guardado no se borra.")
     if not hay_persona(p):
         return None
+    pedido = re.match(r"(?is)\s*recuerda\s+que(?=[\s:,])[\s:,]*(.*)", texto)
+    if pedido:
+        return pide_recordar(p, pedido.group(1).strip())
     with estado() as e:
         if sesion in e["avisadas"]:
             return None
@@ -297,6 +374,15 @@ def motivo_pre(p, e):
         return "este turno ha arrancado solo"
     if set(entrada) != {"questions"}:
         return "la llamada trae campos que solo pone la persona"
+    sesion = p.get("session_id", "")
+    pedido = e["pedidos"].get(sesion)
+    if pedido and preguntas == [canonica(pedido["texto"], pedido["origen"])]:
+        if preguntas_pedidas(e) >= TOPE_PEDIDAS:
+            return f"hoy ya van {TOPE_PEDIDAS} preguntas por «recuerda que»"
+        e["pedidas"] = {"dia": hoy(), "n": preguntas_pedidas(e) + 1}
+        del e["pedidos"][sesion]
+        arma(p, e, preguntas, {preguntas[0]["question"]: pedido}, pedida=True)
+        return None
     por_pregunta = {canonica(x["texto"], x["origen"])["question"]: x for x in e["pendientes"]
                     if not motivo_texto(x["texto"], x["origen"])}
     validas = [canonica(x["texto"], x["origen"]) for x in por_pregunta.values()]
@@ -307,14 +393,18 @@ def motivo_pre(p, e):
     if e["tanda"] == hoy():
         return "ya se ha preguntado hoy; los pendientes esperan a otro día"
     e["tanda"] = hoy()
-    # La marca guarda huellas y claves, nunca el texto.
-    e["armadas"][huella([p.get("session_id"), p.get("tool_use_id")])] = {
-        "preguntas": huella(preguntas),
-        "claves": {huella(q["question"]): {"clave": str(uuid.uuid4()),
-                                           "source_ref": por_pregunta[q["question"]]["source_ref"],
-                                           "observed_at": por_pregunta[q["question"]]["observed_at"]}
-                   for q in preguntas}}
+    arma(p, e, preguntas, por_pregunta)
     return None
+
+
+def arma(p, e, preguntas, origenes, pedida=False):
+    """La marca de la pregunta mostrada guarda huellas y claves, nunca el texto."""
+    e["armadas"][huella([p.get("session_id"), p.get("tool_use_id")])] = {
+        "preguntas": huella(preguntas), "pedida": pedida,
+        "claves": {huella(q["question"]): {"clave": str(uuid.uuid4()),
+                                           "source_ref": origenes[q["question"]]["source_ref"],
+                                           "observed_at": origenes[q["question"]]["observed_at"]}
+                   for q in preguntas}}
 
 
 def hook_ask_pre(p):
@@ -397,7 +487,15 @@ def hook_ask_post(p):
                 e["rechazados"].append(huella(texto))
                 frases.append("No lo guardo y no te lo vuelvo a proponer igual.")
             elif contestado == "Guardar" and not motivo_texto(texto, "harness"):
+                # D7: pedido de nuevo y aprobado, deja de estar rechazado.
+                e["rechazados"] = [h for h in e["rechazados"] if h != huella(texto)]
                 frases.append(guarda(e, texto, armada["claves"][huella(pregunta)]))
+            elif contestado == "Ahora no" and armada.get("pedida"):
+                if all(x["texto"] != texto for x in e["pendientes"]):
+                    marca = armada["claves"][huella(pregunta)]
+                    e["pendientes"].append({"texto": texto, "origen": ORIGEN_APLAZADO,
+                                            "source_ref": marca["source_ref"],
+                                            "observed_at": marca["observed_at"]})
     if not frases:
         return None
     aviso = "\n".join(frases)
@@ -409,29 +507,42 @@ def hook_ask_post(p):
 def hook_stop(p):
     if p.get("stop_hook_active") or not hay_persona(p):
         return None
+    sesion = p.get("session_id", "")
     with estado() as e:
-        if e["tanda"] == hoy() or e["automaticos"].get(p.get("session_id", "")):
+        if e["automaticos"].get(sesion):
             return None
-        preguntas = [canonica(x["texto"], x["origen"]) for x in e["pendientes"]][:TOPE_TANDA]
+        pedido = e["pedidos"].get(sesion) if preguntas_pedidas(e) < TOPE_PEDIDAS else None
+        if pedido:
+            preguntas = [canonica(pedido["texto"], pedido["origen"])]
+        elif e["tanda"] == hoy():
+            return None
+        else:
+            preguntas = [canonica(x["texto"], x["origen"]) for x in e["pendientes"]][:TOPE_TANDA]
     if not preguntas:
         return None
     anota("stop", p, "recordado", preguntas=len(preguntas))
+    aviso = ("La persona ha pedido con «recuerda que» que guardes algo y no se lo has preguntado. Llama "
+             if pedido else
+             "Hay recuerdos pendientes de decidir. Solo si la tarea que pidió la persona está cerrada, llama ")
+    cierre = "" if pedido else " Si no está cerrada, no preguntes y termina."
     return {"decision": "block", "reason": (
-        "Hay recuerdos pendientes de decidir. Solo si la tarea que pidió la persona está cerrada, llama "
-        "una vez a AskUserQuestion con exactamente estas preguntas, sin cambiar ni un carácter. Si no está "
-        "cerrada, no preguntes y termina.\n" + json.dumps({"questions": preguntas}, ensure_ascii=False))}
+        f"{aviso}una vez a AskUserQuestion con exactamente estas preguntas, sin cambiar ni un carácter."
+        f"{cierre}\n" + json.dumps({"questions": preguntas}, ensure_ascii=False))}
 
 
 HOOKS = {"prompt": hook_prompt, "ask-pre": hook_ask_pre, "ask-post": hook_ask_post, "stop": hook_stop}
 
 
 def corre_hook(nombre):
-    if not encendida(configuracion()):
+    c = configuracion()
+    # Con una versión sin comprobar no hace nada, salvo dejarse apagar.
+    solo_apagar = nombre == "prompt" and c.get("enabled") is True and not encendida(c)
+    if not encendida(c) and not solo_apagar:
         return 0
     try:
         p = json.load(sys.stdin)
         if isinstance(p, dict):
-            salida = HOOKS[nombre](p)
+            salida = apaga_por_frase(p) if solo_apagar else HOOKS[nombre](p)
             if salida:
                 print(json.dumps(salida, ensure_ascii=False))
     except Exception as error:  # sys.exit(2) de ask-pre no es Exception y pasa
@@ -462,9 +573,7 @@ def propone(texto, origen):
             print(f"Ya lo recuerdo: es el recuerdo {numero(e, previo['id'])}.")
             return 0
         if all(x["texto"] != texto for x in e["pendientes"]):
-            ahora = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-            e["pendientes"].append({"texto": texto, "origen": origen, "observed_at": ahora,
-                                    "source_ref": f"savia:{uuid.uuid4()}"})
+            e["pendientes"].append(pendiente(texto, origen))
     print("Queda pendiente. No está guardado: se preguntará al cerrar la tarea.")
     return 0
 
