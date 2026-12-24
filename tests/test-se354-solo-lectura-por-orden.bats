@@ -71,6 +71,50 @@ EOF'
     'ls | xargs -I{} basename {}' 'timeout 9 bun test "$f"; ls' 'env A=1 sort "$f" | head'
 }
 
+@test "solo lectura: un [[ como argumento no exime las redirecciones siguientes" {
+  todas 2 read-only \
+    "grep '[[' a; git log > f" "echo '[[' ; git log > f" 'echo [[ ; git log > f' \
+    "ls '[[' > f"
+}
+
+@test "solo lectura: lo que sigue a time, function o coproc se juzga" {
+  todas 2 read-only \
+    'git status; time -p rm a' 'git status; time -- rm a' 'git status; time { rm a; }' \
+    'git status; time ! rm a' 'git status; function g { rm a; }; g' \
+    'git status; function g() { rm a; }; g' 'git status; coproc N { rm a; }; wait' \
+    'git status; coproc rm a' 'git status; coproc N while true; do rm a; done' \
+    'git status; time -x ls' 'ls; eval -- "rm a"'
+}
+
+@test "solo lectura: opciones y entradas de un shell no esconden la orden" {
+  todas 2 read-only \
+    "bash +n -c 'rm a'" "bash -n +n -c 'rm a'" "bash -n +o noexec -c 'rm a'" \
+    "bash -n -i -c 'rm a'" "bash --rcfile /dev/null -c 'rm a'" \
+    "bash --init-file /dev/null -c 'rm a'" "bash --rcfile /dev/stdin -i -c ls <<< 'rm a'" \
+    "bash -eo pipefail -c 'rm a'" "bash /dev/stdin <<< 'rm a'" "echo 'rm a' | bash /dev/stdin" \
+    "source /dev/stdin <<< 'rm a'" ". /dev/fd/0 <<< 'rm a'" "echo 'rm a' | source /dev/stdin" \
+    "bash /proc/self/fd/0 <<< 'rm a'" "echo 'rm a' | (bash)" "echo 'rm a' | xargs -0 bash -c" \
+    "bash --opcion-nueva -c ls" "bash -Z -c ls"
+}
+
+@test "solo lectura: opciones de envoltorio pegadas o desconocidas" {
+  todas 2 read-only \
+    "env -S'rm a'" "env -iS'rm a'" "env --split-string='rm a'" "ls; flock l -c'rm a'" \
+    'ls; sudo --opcion-nueva ls' 'ls; env -Z ls' 'ls; timeout --rara 5 ls' \
+    'ls; /usr/bin/time -o f ls' 'ls; sudo -e f'
+}
+
+@test "solo lectura: las formas legítimas de esas opciones siguen pasando" {
+  todas 0 read-only \
+    'time ls' 'time -p git log -1' 'function g { ls; }; g' 'coproc cat a' \
+    'bash -n a.sh' 'bash --norc --noprofile -c "git status"' 'bash -eo pipefail a.sh' \
+    'bash -euo pipefail -c "ls"' 'bash --version' "bash /dev/stdin <<< 'git status'" \
+    'env -i -u X ls' "env -S'ls -la'" 'ls | xargs -0r grep x' 'ls | xargs -n1 -P4 cat' \
+    'timeout -k 5 -sKILL 9 ls' 'timeout --preserve-status 9 ls' 'nice -5 ls' \
+    'stdbuf -oL cat a' 'ionice -c3 ls' 'sudo -n -u root ls' 'sudo -E ls' 'command -v rm' \
+    'setsid -w ls' 'flock -n l ls'
+}
+
 @test "full: nada cambia" {
   todas 0 full 'git log -1; rm -f x' 'git log > f' '$CMD x' 'git status "sin cerrar'
 }
