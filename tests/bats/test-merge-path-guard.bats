@@ -111,6 +111,109 @@ passes() {
   blocks "g'h' p'r' mer''ge 1"
 }
 
+@test "bloquea la fusión partida con continuación de línea (bash la une antes de ejecutar)" {
+  both_block $'g\\\nh pr merge 1'
+  both_block $'gh pr mer\\\nge 1'
+  both_block $'gh pr \\\nmerge 1'
+  both_block $'gh api -X PUT repos/o/r/pulls/1/mer\\\nge'
+}
+
+@test "negativo: continuaciones legítimas pasan y un comentario acabado en \\ no esconde la línea siguiente" {
+  passes $'gh pr view \\\n 1'
+  passes $'gh pr create --draft \\\n --title x --body y'
+  both_block $'echo a # nota \\\ngh pr merge 1'
+}
+
+@test "bloquea la fusión en la línea siguiente a un comentario (el salto sigue separando órdenes)" {
+  both_block $'echo a # nota\ngh pr merge 1'
+  both_block $'# paso 1\ngh pr merge 1'
+  both_block $'ls # x\ngh api -X PUT repos/o/r/pulls/1/merge'
+  both_block 'echo a#b; gh pr merge 1'
+  both_block 'echo \ #; gh pr merge 1'
+  both_block 'echo $(date)#; gh pr merge 1'
+}
+
+@test "bloquea comentario y continuación de línea juntos en la misma orden" {
+  both_block $'echo a # nota \\\ngh pr mer\\\nge 1'
+  both_block $'# nota \\\ngh pr \\\nmerge 1'
+  both_block $'echo a\\\\\ngh pr mer\\\nge 1'
+  both_block $'# x \\\ngh api -X PUT repos/o/r/pulls/1/mer\\\nge'
+  both_block $'# x \\\ngh pr review 1 --app\\\nrove'
+  # El `#` que la continuación pega a una palabra no abre comentario.
+  both_block $'echo a\\\n#b; gh pr merge 1'
+}
+
+@test "bloquea la continuación entre \$ y lo que abre, con o sin comentario delante" {
+  both_block $'gh pr $\\\n\'merge\' 1'
+  both_block $'# x \\\ngh pr $\\\n\'merge\' 1'
+  both_block $'# x \\\necho $\\\n(gh pr mer\\\nge 1)'
+}
+
+@test "bloquea la continuación con CRLF sin perder el salto que separa órdenes" {
+  both_block $'gh pr mer\\\r\nge 1'
+  both_block $'echo a\\\r\ngh pr merge 1'
+  both_block $'# x \\\r\ngh pr mer\\\r\nge 1'
+}
+
+@test "bloquea tras un # que no abre comentario: dentro de \${…} y en un heredoc" {
+  both_block 'echo ${X/ #/}; gh pr merge 1'
+  both_block 'echo "${X:- #}" ${Y:-${Z} #}; gh pr merge 1'
+  both_block $'cat <<EOF\n# $(gh pr merge 1)\nEOF'
+  both_block $'cat <<-EOF\n\t# `gh pr merge 1`\n\tEOF'
+  both_block $'cat <<EOF\n# $(gh pr me\\\nrge 1)\nEOF'
+}
+
+@test "bloquea tras un # dentro de la expresión de [[ =~ ]]" {
+  both_block '[[ x =~ (#) ]]; gh pr merge 1'
+  both_block '[[ x =~ ( #) ]] || gh pr merge 1'
+  passes $'[[ x == y ]] # gh pr merge 1'
+}
+
+@test "negativo: comentarios tras \${…} y junto a un heredoc siguen sin bloquear" {
+  passes 'echo ${X} # gh pr merge 1'
+  passes $'cat <<EOF\n# titulo, can\'t stop\nEOF\ngh pr view 1 # gh pr merge 1'
+  passes $'cat <<\'EOF\'\n# $(date) no ejecutar\nEOF'
+  passes $'grep -c x <<< y # $(gh pr merge 1)'
+}
+
+@test "orden no tokenizable: la continuación al final de un comentario no esconde la línea siguiente" {
+  both_block $'# nota\\\ngh pr merge 1\ncat <<EOF\nit\'s\nEOF'
+  both_block $'# nota\\\ngh pr merge 1\necho "'
+}
+
+@test "orden no tokenizable: comentario acabado en barra y fusión partida a la vez" {
+  both_block $'# nota\\\ngh pr mer\\\nge 1\ncat <<EOF\nit\'s\nEOF'
+  both_block $'echo a # nota\\\r\ngh pr mer\\\r\nge 1\necho "'
+}
+
+@test "un comentario conservado con apóstrofo no esconde la fusión de la línea siguiente" {
+  both_block $'cat <<EOF\nhola\nEOF\n# it\'s $(date)\ngh pr merge 1\n# it\'s'
+  both_block $'cat <<EOF\nhola\nEOF\n# it\'s $(date)\ngh pr merge 1 # it\'s $(date)'
+  both_block $'echo [[ x\n# it\'s\ngh pr merge 1\n# it\'s'
+  both_block $'cat <<EOF\nhola\nEOF\n# it\'s $(date)\ngh pr review 1 --approve\n# it\'s'
+}
+
+@test "negativo: comentarios con apóstrofo junto a heredoc o [[ sin fusión pasan" {
+  passes $'cat <<EOF\nhola\nEOF\n# it\'s $(date)\ngh pr view 1\n# it\'s'
+  passes $'echo [[ x\n# it\'s\ngh pr view 1 # gh pr merge 1\n# it\'s'
+}
+
+@test "bloquea tras un # pegado a una palabra con un apóstrofo detrás (lo que main bloquea)" {
+  both_block $'cat <<EOF\nrepo#12 isn\'t ready\nEOF\ngh pr merge 1\n# it\'s done'
+  both_block $'cat <<\'EOF\'\nrepo#12 isn\'t ready\nEOF\ngh pr merge 1\n# it\'s done'
+  both_block $'${X/ #}gh pr merge 1\n$e'
+}
+
+@test "negativo: consulta junto a un repo citado con # y apóstrofos pasa" {
+  passes $'cat <<EOF\nrepo#12 isn\'t ready\nEOF\ngh pr view 1\n# it\'s done'
+}
+
+@test "negativo: el texto de un comentario no bloquea" {
+  passes 'gh pr view 1 # luego: gh pr merge 1'
+  passes $'# no ejecutar gh pr merge\ngh pr view 1'
+  passes $'(ls)# gh pr merge 1\ngh pr view 1'
+}
+
 @test "bloquea exec, timeout, nohup, nice, xargs" {
   blocks 'exec gh pr merge 1'
   blocks 'timeout 30 gh pr merge 1'
@@ -803,6 +906,13 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
 @test "py/redos: la detección de gh pr merge en texto es lineal y conserva los bloqueos" {
   # Cierra P2-1 de la r1: este bats sí lo elige la CI; el unittest solo existía en local.
   run python3 tests/python/test_merge_path_guard_redos.py
+  echo "$output" >&2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK"* ]]
+}
+
+@test "invariante SE-488 R3: todo lo que main bloquea se bloquea" {
+  run python3 tests/python/test_merge_path_guard_invariant.py
   echo "$output" >&2
   [ "$status" -eq 0 ]
   [[ "$output" == *"OK"* ]]
