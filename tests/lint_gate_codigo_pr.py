@@ -182,7 +182,8 @@ def default_rules():
 def load_baseline(path):
     rows = set()
     for n, line in enumerate(pathlib.Path(path).read_text(encoding="utf-8").splitlines(), 1):
-        if not line.strip() or n == 1 and line.split("\t")[0] == "workflow":
+        # «#» al inicio: causa de las entradas que siguen; una entrada comentada no congela nada.
+        if not line.strip() or line.startswith("#") or n == 1 and line.split("\t")[0] == "workflow":
             continue
         cols = line.split("\t")
         if len(cols) != len(HEADER):
