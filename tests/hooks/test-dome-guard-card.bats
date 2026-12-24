@@ -111,6 +111,41 @@ max_width() { card_lines "$1" | python3 -c 'import sys; print(max(len(l.rstrip("
   [[ "$r" == *$'\nReversible: no se sabe; trátalo como no reversible'* ]]
 }
 
+bash_payload() { payload Bash "$(jq -cn --arg c "$1" '{command:$c}')"; }
+
+@test "P1: a shell command on the registry or the grant is never declared reversible" {
+  reg="$WS/projects/savia-vaults"
+  for c in "rm -rf $WS/projects" "rm -rf $reg" "rm -rf scripts/dome-grant.sh $WS/src" \
+    "rm $WS/grants/gallinero.json" "sed -i s/a/b/ scripts/dome-grant.sh"; do
+    p="$(bash_payload "$c")"
+    b="$(bash_reason "$p")"
+    echo "$c => $b"
+    [[ "$b" == *"Reversible: no se sabe; trátalo como no reversible"* ]]
+    [[ "$b" == *"Efecto: toca "*"; puede tocar más"* ]]
+    [[ "$b" != *"abre hoy"* && "$b" != *"cambia qué cúpulas"* ]]
+    [[ "$(max_width "$b")" -le 70 ]]
+    [[ "$b" == "$(ts_reason "$p")" ]]
+  done
+}
+
+@test "P1: only a direct Write or Edit on the registry or the grant says it can be undone" {
+  for t in Write Edit; do
+    p="$(payload "$t" "$(jq -cn --arg f "$WS/projects/savia-vaults/savia-vaults.domes.json" '{file_path:$f,content:"x"}')")"
+    b="$(bash_reason "$p")"
+    [[ "$b" == *"Reversible: sí, si vuelves a dejar el registro como estaba"* ]]
+    [[ "$b" == "$(ts_reason "$p")" ]]
+    p="$(payload "$t" "$(jq -cn --arg f "$WS/grants/gallinero.json" '{file_path:$f,content:"x"}')")"
+    b="$(bash_reason "$p")"
+    [[ "$b" == *"Reversible: sí, retirando la concesión"* ]]
+    [[ "$b" == "$(ts_reason "$p")" ]]
+  done
+  patch="*** Begin Patch"$'\n'"*** Delete File: $WS/projects/savia-vaults/savia-vaults.domes.json"$'\n'"*** End Patch"
+  p="$(payload apply_patch "$(jq -cn --arg x "$patch" '{patchText:$x}')")"
+  b="$(bash_reason "$p")"
+  [[ "$b" == *"Reversible: no se sabe; trátalo como no reversible"* ]]
+  [[ "$b" == "$(ts_reason "$p")" ]]
+}
+
 # Los resultados «sobre una copia con el cambio» solo valen si se sabe qué cambio y sobre qué base.
 @test "the evidence identifies the tested change by base commit and patch sha256" {
   doc="$REPO_ROOT/docs/evidence/SE-459-S3-tarjeta-dome-guard.md"
