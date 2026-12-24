@@ -44,13 +44,16 @@ label = "public"
 for mark in ("confidential", "ambiguous"):
     if "MARCA " + mark in seen:
         label = mark
-print(json.dumps({"response": json.dumps({"label": label, "confidence": 0.9, "evidence": "MARCA " + label}), "prompt_eval_count": count}))
+reply = {"response": json.dumps({"label": label, "confidence": 0.9, "evidence": "MARCA " + label}), "prompt_eval_count": count}
+if os.environ.get("FAKE_NO_COUNT"):
+    del reply["prompt_eval_count"]
+print(json.dumps(reply))
 PY
   chmod +x "$BIN/curl"
   export PATH="$BIN:$PATH" HOME="$BATS_TEST_TMPDIR/home" CLAUDE_PROJECT_DIR="$WS" SAVIA_WORKSPACE_DIR="$WS"
   export SAVIA_TRUSTED_BIN_DIRS="$BIN:/usr/bin:/bin" SAVIA_SHIELD_PORT=1 SAVIA_SHIELD_ENABLED=true
   export SAVIA_MVD=on SAVIA_MVD_MODE=block SAVIA_MVD_LOG="$BATS_TEST_TMPDIR/mvd.jsonl"
-  unset FAKE_DELAY FAKE_FAIL FAKE_BODY FAKE_CTX_CHARS OLLAMA_TIMEOUT SOVEREIGNTY_DEADLINE
+  unset FAKE_DELAY FAKE_FAIL FAKE_BODY FAKE_CTX_CHARS FAKE_NO_COUNT OLLAMA_TIMEOUT SOVEREIGNTY_DEADLINE
   cd "$WS"
 }
 
@@ -311,9 +314,51 @@ audit() { cat "$WS/output/data-sovereignty-audit.jsonl" 2>/dev/null; }
   [ "$(audit | jq -r 'select(.reason == "watchdog_deadline") | .file')" = "$WS/docs/a.md" ] || { audit; false; }
 }
 
+# respuesta del modelo con el veredicto $1 y el contador tal cual en $2 (vacío: sin el campo)
+body_con_contador() {
+  jq -cn --arg l "$1" '{response: ({label:$l, confidence:0.9, evidence:"MARCA \($l)"} | tojson)}' |
+    if [[ -n "$2" ]]; then sed "s/}\$/,\"prompt_eval_count\":$2}/"; else cat; fi
+}
+
+@test "clasificador: sin un contador entero mayor que cero no hay veredicto public ni dudoso" {
+  local count label
+  for label in public ambiguous; do
+    for count in '' null '"500"' true -3 12.5 500.0 0 99999999999999999999; do
+      export FAKE_BODY="$(body_con_contador "$label" "$count")"
+      run --separate-stderr classify <<<"$(text 200 fin nada)"
+      [ "$status" -eq 3 ] || { echo "$label «$count»: $status $output"; false; }
+      [ -z "$output" ]
+    done
+  done
+}
+
+@test "clasificador: con un contador válido el veredicto public se mantiene" {
+  export FAKE_BODY="$(body_con_contador public 500)"
+  run classify <<<"$(text 200 fin nada)"
+  [ "$status" -eq 0 ] || { echo "$status $output"; false; }
+  [ "$(jq -r .label <<<"$output")" = "public" ]
+}
+
+@test "clasificador: confidential no pierde fuerza aunque falte el contador" {
+  local count
+  for count in '' null 0; do
+    export FAKE_BODY="$(body_con_contador confidential "$count")"
+    run classify <<<"$(text 200 fin "MARCA confidential")"
+    [ "$status" -eq 0 ] || { echo "«$count»: $status $output"; false; }
+    [ "$(jq -r .label <<<"$output")" = "confidential" ]
+  done
+}
+
+@test "clasificador: un tramo sin contador no impide ver confidential en un tramo posterior" {
+  export FAKE_NO_COUNT=1
+  run classify <<<"$(text 45000 fin "MARCA confidential")"
+  [ "$status" -eq 0 ] || { echo "$status $output"; false; }
+  [ "$(jq -r .label <<<"$output")" = "confidential" ]
+}
+
 @test "clasificador: una respuesta sin etiqueta reconocible queda en dudoso y el changelog declara el límite" {
   local body
-  for body in '{"response":""}' '{"response":"no es json"}' '{"response":"{}"}'; do
+  for body in '{"response":"","prompt_eval_count":100}' '{"response":"no es json","prompt_eval_count":100}' '{"response":"{}","prompt_eval_count":100}'; do
     export FAKE_BODY="$body"
     run classify <<<"$(text 200 fin nada)"
     [ "$status" -eq 0 ] || { echo "$body: $status $output"; false; }
