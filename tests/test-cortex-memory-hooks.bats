@@ -125,3 +125,23 @@ enciende() {
   [[ "$output" == *"Memoria apagada"* ]]
   grep -q '"enabled": false' "$STATE/config.json"
 }
+
+# ── Revisión r1 ──────────────────────────────────────────────────────────────
+
+@test "cabecera: el hook de mensajes declara que recoge «recuerda que…»" {
+  sed -n '1,/^set /p' "$HOOKS/cortex-memory-prompt.sh" | grep -qi 'recuerda que'
+}
+
+@test "confidencialidad: el adaptador pasa el escáner del repositorio" {
+  local t="$BATS_TEST_TMPDIR/escaner"
+  mkdir -p "$t/scripts" "$t/.claude/hooks/lib"
+  cp "$REPO_ROOT/scripts/confidentiality-scan.sh" "$REPO_ROOT/scripts/confidentiality-allowlist.txt" "$t/scripts/"
+  cp "$REPO_ROOT/.claude/hooks/lib/gate-result.sh" "$t/.claude/hooks/lib/"
+  git -C "$t" init -q
+  cp "$REPO_ROOT/scripts/cortex-memory.py" "$t/scripts/cortex-memory.py"
+  git -C "$t" add scripts/cortex-memory.py
+  run bash "$t/scripts/confidentiality-scan.sh" --staged
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"Credentials detected"* ]]
+  [[ "$output" != *"Real emails found"* ]]
+}

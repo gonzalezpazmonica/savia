@@ -791,3 +791,38 @@ entorno() {
     grep -q '"enabled": true' "$STATE/config.json"
   done
 }
+
+# ── Revisión r1 ──────────────────────────────────────────────────────────────
+
+@test "recuerda que negativo: la sesión acaba sin mostrarlo y al otro día el texto no queda en disco" {
+  mensaje s1 "recuerda que $PEDIDO"
+  mensaje s2 "recuerda que otra regla inventada"
+  python3 - "$STATE/estado.json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as f:
+    e = json.load(f)
+e["pedidos"]["s1"]["dia"] = "2000-01-01"
+with open(sys.argv[1], "w") as f:
+    json.dump(e, f, ensure_ascii=False)
+PY
+  mensaje s3 "sigue"
+  run grep -r "$PEDIDO" "$STATE"
+  [ "$status" -ne 0 ]
+  # Lo pedido hoy por otra sesión sigue en pie.
+  pre_pedido s2 u2 "otra regla inventada"
+  [ "$status" -eq 0 ]
+}
+
+@test "AC-15 negativo: No guardar, pedido otra vez y Ahora no: Savia no lo vuelve a preguntar" {
+  mensaje s1 "recuerda que $PEDIDO"
+  pre_pedido s1 u1 "$PEDIDO"
+  post_pedido s1 u1 "No guardar" "$PEDIDO"
+  mensaje s2 "recuerda que $PEDIDO"
+  pre_pedido s2 u2 "$PEDIDO"
+  post_pedido s2 u2 "Ahora no" "$PEDIDO"
+  otro_dia
+  hook stop '{"session_id":"s3","stop_hook_active":false}'
+  [ -z "$output" ]
+  run grep -r "$PEDIDO" "$STATE"
+  [ "$status" -ne 0 ]
+}

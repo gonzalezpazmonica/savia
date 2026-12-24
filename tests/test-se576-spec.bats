@@ -248,3 +248,23 @@ row() { grep -E -m1 -- "$1" "$SPEC"; }
   [[ "$resto" == *"programa que maneja un terminal"* ]]
   [[ "$resto" == *"no están documentadas"* ]]
 }
+
+@test "revisión r1: el LOG, la guía y la nota de plan dicen lo construido" {
+  run grep -E 'queda fuera por la regla de parada' "$REPO_ROOT/docs/propuestas/LOG.d/SE-576-APPROVED.md"
+  [ "$status" -ne 0 ]
+  local guia="$REPO_ROOT/docs/guides/guide-cortex-memory.md"
+  run grep -E 'se entregan aparte|poner los cuatro hooks' "$guia"
+  [ "$status" -ne 0 ]
+  grep -qF 'ya vienen en la rama' "$guia"
+  local plan="$REPO_ROOT/docs/propuestas/planning.d/SE-576.json"
+  run grep -F 'con los hooks en parche' "$plan"
+  [ "$status" -ne 0 ]
+  grep -qF 'registro' "$plan"
+}
+
+@test "revisión r1: la spec dice cuándo caduca lo pedido y qué hace Ahora no tras un rechazo" {
+  local r
+  r="$(section '### «Recuerda que…»' '### Cuándo pregunta')"
+  [[ "$r" == *"caduca al cambiar el día"* ]]
+  [[ "$r" == *"«Ahora no» sobre un texto ya rechazado no lo deja pendiente"* ]]
+}
