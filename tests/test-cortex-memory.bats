@@ -9,6 +9,8 @@ setup() {
   ADAPTER="$REPO_ROOT/scripts/cortex-memory.py"
   export HOME="$BATS_TEST_TMPDIR/home"
   export CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_CODE_SESSION_ATTENDED=1
+  # El adaptador dice la fecha en hora local; el Cortex sintético la fija a las 12:00Z.
+  export TZ=UTC
   unset CLAUDE_JOB_DIR
   export CLAUDE_CODE_EXECPATH="/opt/claude/versions/2.1.354"
   unset AI_AGENT
