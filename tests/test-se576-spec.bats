@@ -198,3 +198,27 @@ row() { grep -E -m1 -- "$1" "$SPEC"; }
     row "^\| $ac " | grep -q "| S1 |"
   done
 }
+
+@test "R3-3 negativo: claude -p solo está sin preguntar si no hay receptor de permisos" {
+  row '^\| `claude -p` y trabajos' | grep -qF 'receptor de permisos'
+  row '^\| `claude -p` y trabajos' | grep -qF 'cualquier otro valor, o ninguno, bloquea'
+  row '^\| El hook recibe la respuesta' | grep -qF '`claude -p` sin receptor de permisos no puede preguntar'
+  row '^\| AC-22 ' | grep -qF 'con y sin receptor de permisos'
+  grep -F 'Sin interfaz (`claude -p`' "$REPO_ROOT/docs/research/20261224-se576-sonda-ac3-ac4.md" |
+    grep -qF 'sin receptor de permisos'
+}
+
+@test "R3-4 negativo: AC-6 habla de Cortex caído con el interruptor encendido" {
+  local ac6
+  ac6="$(row '^\| AC-6 ')"
+  [[ "$ac6" == *"interruptor encendido"* ]]
+  [[ "$ac6" != *"o apagado"* ]]
+  [[ "$ac6" == *"Con el interruptor apagado no aplica"* ]]
+}
+
+@test "R3-6: la prueba del móvil dice qué pasa si fallan los pasos 5 y 6" {
+  local prueba
+  prueba="$(section '### Prueba de cinco minutos' '### En qué se aparta')"
+  [[ "$prueba" == *"Si falla el paso 5,"* ]]
+  [[ "$prueba" == *"Si falla el paso 6,"* ]]
+}
