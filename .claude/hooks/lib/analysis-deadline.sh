@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # analysis-deadline.sh — plazo propio para hooks que bloquean.
 #
 # El arnés mata a los 5 s (settings.json) y un hook muerto por tiempo NO bloquea: la herramienta
