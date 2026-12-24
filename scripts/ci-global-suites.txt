@@ -48,6 +48,7 @@ local tests/test-knowledge-lint-mutantes.bats fixtures
 local tests/test-knowledge-lint-sed-injection.bats fixtures
 local tests/test-lint-execsync-mutantes.bats prueba el lint sobre fixtures
 local tests/test-lint-falla-cerrado-fix1797-r2.bats prueba el lint sobre fixtures
+local tests/test-lint-fail-open-ratchet.bats ejecuta ci-extended-checks entero; su barrido ya corre en cada CI
 local tests/test-lint-gate-pr-mutantes.bats prueba el lint sobre fixtures
 local tests/test-lint-regexp-mutantes.bats prueba el lint sobre fixtures
 local tests/test-path-contain-lint-comando-variable.bats prueba el lint sobre fixtures
