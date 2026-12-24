@@ -181,6 +181,11 @@ passes() {
   both_block $'# nota\\\ngh pr merge 1\necho "'
 }
 
+@test "orden no tokenizable: comentario acabado en barra y fusión partida a la vez" {
+  both_block $'# nota\\\ngh pr mer\\\nge 1\ncat <<EOF\nit\'s\nEOF'
+  both_block $'echo a # nota\\\r\ngh pr mer\\\r\nge 1\necho "'
+}
+
 @test "un comentario conservado con apóstrofo no esconde la fusión de la línea siguiente" {
   both_block $'cat <<EOF\nhola\nEOF\n# it\'s $(date)\ngh pr merge 1\n# it\'s'
   both_block $'cat <<EOF\nhola\nEOF\n# it\'s $(date)\ngh pr merge 1 # it\'s $(date)'
