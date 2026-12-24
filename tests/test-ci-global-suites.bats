@@ -3,6 +3,7 @@
 # Hueco medido 2026-12-24: tests/test-lint-aritmetica-sin-uint.bats estaba en rojo en main y la CI de la
 # #1847 salió verde, porque la selección por cambios solo ejecutaba la suite si cambiaba ella.
 # Lista: scripts/ci-global-suites.txt. La añade scripts/ci-changed-suites.sh.
+# Ref: SPEC-055 (puerta de calidad de tests), docs/rules/domain/critical-rules-extended.md (CI).
 
 setup() {
   REPO_SRC="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
@@ -93,6 +94,45 @@ sin_clasificar() {
   echo 'gobal tests/x.bats' >> scripts/ci-global-suites.txt
   run bash scripts/ci-changed-suites.sh --base main
   [ "$status" -ne 0 ]
+}
+
+@test "el selector es estricto (set -euo pipefail)" {
+  grep -q '^set -euo pipefail' "$REPO_SRC/scripts/ci-changed-suites.sh"
+}
+
+@test "boundary: la última línea sin salto final también cuenta" {
+  fixture_repo
+  printf 'global tests/test-ultima.bats -' > scripts/ci-global-suites.txt
+  run bash scripts/ci-changed-suites.sh --base main
+  [ "$status" -eq 0 ]
+  [ "$output" = "tests/test-ultima.bats" ]
+}
+
+@test "empty: lista vacía o solo comentarios no añade nada" {
+  fixture_repo
+  printf '# nada\n\n' > scripts/ci-global-suites.txt
+  run bash scripts/ci-changed-suites.sh --base main
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "nonexistent: una global que no existe sale igual y ci-run-suites la da por fallo" {
+  fixture_repo
+  cp "$REPO_SRC/scripts/ci-run-suites.sh" scripts/
+  echo 'global tests/test-fantasma.bats -' > scripts/ci-global-suites.txt
+  run bash scripts/ci-changed-suites.sh --base main
+  [ "$output" = "tests/test-fantasma.bats" ]
+  run bash scripts/ci-run-suites.sh "$output"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"AUSENTE"* ]]
+}
+
+@test "invalid: «global» sin suite falla en cerrado" {
+  fixture_repo
+  echo 'global' > scripts/ci-global-suites.txt
+  run bash scripts/ci-changed-suites.sh --base main
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"sin suite"* ]]
 }
 
 @test "repo real: cada suite global existe" {
