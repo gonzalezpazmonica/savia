@@ -156,3 +156,54 @@ ac14_ok() {
   grep -q 'condicionada a la enmienda a S2' "$S515"
   grep -q 'precondición de S4' "$S515"
 }
+
+# Pulse (SE-518 S1) ya publica peticiones.json: ningún documento de SE-514 puede negarlo.
+RATT="$REPO_ROOT/projects/soul-continuity/src/attention/README.md"
+
+# Ancla en código: Pulse emite AVISO_RUN y escribe peticiones.json.
+pulse_publica() {
+  grep -qF '"fuente": "AVISO_RUN"' "$REPO_ROOT/projects/pulse/pulse/events.py" &&
+    grep -qF 'PETICIONES = "peticiones.json"' "$REPO_ROOT/projects/pulse/pulse/events.py"
+}
+
+# pulse_spec_ok <spec>
+pulse_spec_ok() {
+  absent 'ningún script del repo lo escribe hoy' "$1" &&
+    absent 'hoy no existe' "$1" &&
+    grep -qF 'projects/pulse/pulse/events.py' "$1" &&
+    grep -qF 'sin versión, permiso ni respuesta' "$1"
+}
+
+# pulse_readme_ok <readme>
+pulse_readme_ok() {
+  absent 'las otras cuatro fuentes aún no tienen productor' "$1" &&
+    grep -qF 'projects/pulse' "$1" && grep -qF 'AVISO_RUN' "$1"
+}
+
+@test "SE-514: la spec reconoce que Pulse ya publica peticiones.json" {
+  pulse_publica
+  run pulse_spec_ok "$S514"
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-514 negativo: volver a negar el productor de peticiones.json se detecta" {
+  for frase in 'ningún script del repo lo escribe hoy' 'hoy no existe'; do
+    m="$BATS_TEST_TMPDIR/s.md"
+    { cat "$S514"; printf '%s\n' "$frase"; } > "$m"
+    run pulse_spec_ok "$m"
+    [ "$status" -eq 1 ]
+  done
+}
+
+@test "SE-514: el README de la cola nombra a Pulse como productor de AVISO_RUN" {
+  pulse_publica
+  run pulse_readme_ok "$RATT"
+  [ "$status" -eq 0 ]
+}
+
+@test "SE-514 negativo: un README que niega el productor se detecta" {
+  m="$BATS_TEST_TMPDIR/r.md"
+  { cat "$RATT"; printf 'las otras cuatro fuentes aún no tienen productor\n'; } > "$m"
+  run pulse_readme_ok "$m"
+  [ "$status" -eq 1 ]
+}
