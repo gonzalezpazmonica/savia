@@ -1,6 +1,7 @@
 """One-pass rewrite of the session registry. The caller holds the registry lock.
 
-usage: session-registry-rewrite.py FILE STALE_SECONDS claim|release|heartbeat|gc SESSION BRANCH
+usage: session-registry-rewrite.py FILE STALE_SECONDS claim|register|release|heartbeat|gc SESSION BRANCH
+       register takes four more: NIDO TASK WORKTREE FOCAL_STATE_PATH
 exit: 0 done (claim: already held by SESSION) · 1 claim refused · 10 claim: branch free.
 Lines that are not a JSON object are kept untouched.
 """
@@ -23,7 +24,7 @@ def parse(line):
 
 
 def main():
-    path, stale, op, session, branch = sys.argv[1:]
+    path, stale, op, session, branch, *extra = sys.argv[1:]
     now = datetime.now(timezone.utc).replace(microsecond=0)
 
     def fresh(entry):
@@ -67,6 +68,16 @@ def main():
         else:
             for row in mine:
                 update(row, heartbeat_at=now.strftime(FMT))
+    elif op == "register":
+        nido, task, worktree, focal = extra
+        given = {"nido": nido, "branch": branch, "task": task, "worktree": worktree}
+        for row in mine:
+            if row[1].get("status") != "active":
+                continue
+            fields = {key: value for key, value in given.items() if value and not row[1].get(key)}
+            if "nido" in fields:
+                fields["focal_state_path"] = focal
+            update(row, heartbeat_at=now.strftime(FMT), **fields)
     elif op == "release":
         for row in mine:
             update(row, status="released", heartbeat_at=now.strftime(FMT))

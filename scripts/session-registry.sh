@@ -82,8 +82,8 @@ _with_lock() {
 }
 
 # One python3 pass per command: a jq per line held the lock past its own timeout.
-_rewrite() {  # $1 = claim|release|heartbeat|gc  $2 = session  $3 = branch
-  python3 -I -S "$REWRITE" "$SESSIONS_FILE" "$STALE_SECONDS" "$1" "${2:-}" "${3:-}"
+_rewrite() {  # $1 = claim|register|release|heartbeat|gc  $2 = session  $3 = branch  rest: op args
+  python3 -I -S "$REWRITE" "$SESSIONS_FILE" "$STALE_SECONDS" "$1" "${2:-}" "${3:-}" "${@:4}"
 }
 
 # ── Subcommand: register ──────────────────────────────────────────────────────
@@ -112,9 +112,11 @@ cmd_register() {
       local existing_status
       existing_status=$(_json_get "$existing" status)
       if [[ "$existing_status" == "active" ]]; then
-        # Update heartbeat_at in-place
-        cmd_heartbeat --session "$session_id"
-        return 0
+        # Heartbeat, and fill what a previous claim left empty.
+        local fsp=""
+        [[ -n "$nido" ]] && fsp="${HOME}/.savia/focal-state/${nido}.json"
+        _rewrite register "$session_id" "$branch" "$nido" "$task" "$worktree" "$fsp"
+        return
       fi
     fi
   fi
