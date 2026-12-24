@@ -8,7 +8,7 @@ Fecha: 2026-12-24. La spec sigue APPROVED; nada de esto la marca como implementa
 |---|---|
 | S1 (esquema y `approval-card.sh`) | Sin empezar. No existen el script ni `approval-card.md`. Hoy no tiene consumidor: SE-514 declara la fuente «Tarjeta de aprobación» (`projects/soul-continuity/src/attention/cola.ts:36`) sin nada que la alimente desde este script |
 | S2 (grant de merge-sprint) | Fuera: la enmienda de 2026-11-09 la deja en SE-488 R1 |
-| S3 (motivos de `dome-guard` bash y TS) | Preparado y probado, **sin aplicar**: toca `.claude/hooks/` y va como parche aparte |
+| S3 (motivos de `dome-guard` bash y TS) | Preparado y probado en una copia temporal, **sin entregar**: ni en esta rama ni como parche. La rama solo lleva sus tests, que fallan |
 | S4 (lint de «ask») | Sin empezar |
 
 ## Estado por criterio
@@ -17,10 +17,10 @@ Fecha: 2026-12-24. La spec sigue APPROVED; nada de esto la marca como implementa
 |---|---|
 | AC1, AC2 | Pendientes (S1) |
 | AC3, AC4 | Fuera (S2, en SE-488) |
-| AC5 | Pasa con el parche aplicado; no se cumple en `main` |
+| AC5 | Pasó en la copia temporal; no se cumple en esta rama ni en `main` |
 | AC6 | Pendiente (S4) |
 
-## Qué hace el parche
+## Qué hace el cambio
 
 Todo «ask» de `dome-guard` añade al motivo tres líneas de 70 caracteres como máximo: `Efecto`,
 `Dónde` y `Reversible`. Lo que el guard no reconoce se declara desconocido y no reversible. La ruta
@@ -31,6 +31,19 @@ En OpenCode un «ask» se aplica como bloqueo (el motor no pasa `permission.ask`
 que la tarjeta se ve en el mensaje de error.
 
 ## Pruebas, sobre una copia con el cambio
+
+Base: `8538419c619947798e235ac90d9343aa93c9749e`. No hay sha256 de parche porque el parche no se ha
+generado; el test que lo exige falla a propósito. Objetos git probados (antes..después):
+
+| Fichero | Objetos |
+|---|---|
+| `.claude/hooks/dome-guard.sh` | `7e1eb4ba7..1569afc52` |
+| `.claude/hooks/lib/dome_guard.py` | `5fd1f8c22..fed43be69` |
+| `savia-gates/__tests__/dome-guard-cli.ts` | `9b8a9e0db..2cc95e9a3` |
+| `savia-gates/lib/dome-guard.ts` | `07883be43..cd3522209` |
+| `savia-gates/lib/gates.ts` | `05b509e14..1ac42be87` |
+
+Las cifras siguientes son de la copia temporal, no de esta rama.
 
 - `tests/hooks/test-dome-guard-card.bats` (nuevo): 6 de 7 en rojo antes, 7 de 7 después.
 - Las cinco suites `test-dome-guard*.bats`: 60 de 61. El fallo es del pin `settings-hooks`, que
