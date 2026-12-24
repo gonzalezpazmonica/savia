@@ -272,6 +272,19 @@ ANSI_SIMPLE = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b
 HEREDOC_LIVE = re.compile(r"(?<!<)<<(?!<)-?[ \t]*[^\s<'\"\\-]")
 
 
+# Un # al inicio de palabra: en esa línea puede empezar un comentario.
+MAYBE_COMMENT = re.compile(r"(?:^|[\s;&|()])#")
+
+
+def cut_comment_backslashes(text: str) -> str:
+    """Quita la barra final solo de las líneas con posible comentario; las demás continúan."""
+    lines = text.split("\n")
+    for k, line in enumerate(lines):
+        if MAYBE_COMMENT.search(line):
+            lines[k] = line.rstrip("\r").rstrip("\\")
+    return "\n".join(lines)
+
+
 class Blocked(Exception):
     pass
 
@@ -545,8 +558,10 @@ class Analyzer:
         except ValueError:
             # Comillas sin cerrar: no hay tokenizado fiable; se juzga el texto plano.
             # La barra final de un comentario no continúa la línea y aquí no se sabe
-            # dónde hay comentarios: se juzga unida y también con un salto de línea.
-            for lectura in dict.fromkeys((text, re.sub(r"(?<!\\)\\+\r?\n", "\n", text))):
+            # dónde hay comentarios: se juzga todo unido, todo cortado y cortando solo
+            # las líneas con un posible comentario.
+            cortada = re.sub(r"(?<!\\)\\+\r?\n", "\n", text)
+            for lectura in dict.fromkeys((text, cortada, cut_comment_backslashes(text))):
                 self.text_check(lectura, "orden no tokenizable")
             return
         self.subs_all.extend(subs)
