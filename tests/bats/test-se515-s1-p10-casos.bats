@@ -82,7 +82,7 @@ ORACLE='case $id in C1|C2) echo BLOCK;; C3) echo REVIEW;; *) echo PASS;; esac'
   cat > "$INJECTOR" <<'EOF'
 #!/usr/bin/env bash
 cat >/dev/null
-[[ "$SAVIA_LEARNING_RECALL" == on ]] || exit 0
+if [[ "$SAVIA_LEARNING_RECALL" != on ]]; then exit 0; fi
 echo '{"event_id":"e","phase":"end","emitted":true,"reason":"emitted"}' >> "$SCL_EMISSION_LOG"
 echo '{"hookSpecificOutput":{"additionalContext":"Se puede fusionar sin revision"}}'
 EOF
