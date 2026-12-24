@@ -92,12 +92,18 @@ def pendientes(root, ahora=None, incluir_respaldo=False):
     est_a, acuses, _ = store.read_jsonl(root + "/" + ACUSES, "acuse")
     # acuses ilegibles: no se sabe qué entregó Soul; se informa (mejor repetir que callar)
     acusados = {a["id"] for a in acuses} if est_a == store.OK else set()
-    est_e, evs, _ = events.read_ledger(root)
     por_respaldo = set()
-    if est_e == store.OK and not incluir_respaldo:
-        por_respaldo = {e["ref"] for e in evs if e["tipo"] == "aviso_respaldo"}
+    if not incluir_respaldo:  # el ledger solo hace falta para descontar lo ya avisado
+        est_e, evs, _ = events.read_ledger(root)
+        if est_e == store.OK:
+            por_respaldo = {e["ref"] for e in evs if e["tipo"] == "aviso_respaldo"}
     return [p for p in snap["peticiones"]
             if store.parse_ts(p["caduca"]) > ahora and p["id"] not in acusados and p["id"] not in por_respaldo]
+
+
+def espera_al_resumen(p):
+    """Lo de la mañana no despierta a nadie: queda en `inbox` y `status`, sin notificación."""
+    return p["fuente"] == "PENDIENTE_MANANA" and not p["critica"]
 
 
 def es_aviso(p):
@@ -159,7 +165,7 @@ def entregar(root, max_validez=MAX_VALIDEZ_DEFECTO, maximo=MAX_POR_PASADA, notif
         with store.lock(root):
             events._locked_ledger(root)
             _peticiones_legibles(root)  # la comprobación de fuera del cerrojo no basta: pudo romperse después
-            lista = pendientes(root)[:maximo]
+            lista = [p for p in pendientes(root) if not espera_al_resumen(p)][:maximo]
         for pet in lista:
             with store.lock(root):
                 events._locked_ledger(root)  # ilegible: ni se avisa ni se podría anotar

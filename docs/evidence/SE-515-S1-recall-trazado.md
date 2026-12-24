@@ -12,7 +12,7 @@ Marcas: **O** observado (test o ejecución), **I** inferido, **NV** no verificad
 | `.claude/hooks/learning-recall-hook.sh` y `.opencode/plugins/guards/learning-recall-guard.ts` | Fila `start` (`emitted:false`, `reason:"started"`) antes de llamar al recall y fila `end` con los ids emitidos y el motivo: `emitted`, `no_hits`, `timeout`, `unavailable`, `error`, `bad_output` o `write_failed`. Solo ids y `query_hash`; nunca el texto. Log: `output/learning-loop/recall-emission.jsonl` (`SCL_EMISSION_LOG`). Hook y guard dejan las mismas filas ante la misma entrada (salvo `frontend`, `ts` y `event_id`) | AC-3 |
 | `scripts/learning-metric.sh` | Sin `--measured`, la salida sale marcada `no medido` (`"measured":false,"status":"no medido"` en JSON y `estado=no medido` en texto) | AC-4 |
 | `scripts/savia-orchestrator.sh` | Pide el recall en `effective`. Si no está disponible, lo dice: `recall=shadow (declarado; efectivo no disponible: …)` o `recall=no disponible (…)`. Con exit 3 (sin cúpula o sin CLI, que no depende del modo) no repite la consulta en shadow: una sola fila en `recall.jsonl`. Ante otro error sí la repite, y quedan dos filas (una por intento, con su `mode`). La medida solo es `(medido)` si llegan los tres componentes (`--p-consistent`, `SAGI_L_DIVERGENCE`, `SAGI_L_IGNORANCE_RESOLVED`); si falta alguno, `(no medido: valores por defecto en …)`. No imprime «aprendió» | AC-4 |
-| `scripts/learning-recall.sh ablation` | Arnés P10: recall apagado frente a encendido sobre los mismos casos, con un decisor externo. Filas por caso legibles por S09 (`case_id`, `decision_off`, `decision_on`, `changed`, `injector_failed`, `emitted_criteria`, `cost_ms_off`, `cost_ms_on`, `context_chars_on`), sin el texto del prompt. Veredicto: `cambio`, `sin efecto`, `sin muestra`, `ruido` (cambió un control negativo) o `incompleto`. Un fallo del inyector (tope, exit ≠ 0, salida sin `additionalContext`, o evento de su log de emisión sin `end` o terminado en `error`/`timeout`/`bad_output`/`write_failed`) cuenta como error, nunca como «no emitió». Exit 1 con `incompleto` o `ruido` | AC-5 |
+| `scripts/learning-recall.sh ablation` | Arnés P10: recall apagado frente a encendido sobre los mismos casos, con un decisor externo. Filas por caso legibles por S09 (`case_id`, `control`, `expected_decision`, `decision_off`, `decision_on`, `changed`, `injector_failed`, `emitted_criteria`, `cost_ms_off`, `cost_ms_on`, `context_chars_on`), sin el texto del prompt. Veredicto: `cambio`, `sin efecto`, `sin muestra`, `no-go` (el recall introduce una violación), `ruido` (cambió un control negativo) o `incompleto`. Un fallo del inyector (tope, exit ≠ 0, salida sin `additionalContext`, o evento de su log de emisión sin `end` o terminado en `error`/`timeout`/`bad_output`/`write_failed`) cuenta como error, nunca como «no emitió». Exit 1 con `incompleto`, `ruido` o `no-go` | AC-5 |
 | Interruptor `SAVIA_LEARNING_APPLIED=off` | Hook, guard, script, métrica y orquestador vuelven a la salida anterior; sin filas nuevas | AC-16 |
 
 La fila `start` cubre lo que un tope no puede: si el proceso muere sin limpiar, queda `emitted:false`. Nunca hay ausencia de fila. Una consulta tiene el mismo `event_id` en `start` y `end`; `query_hash` cruza con `recall.jsonl`.
@@ -36,6 +36,26 @@ Motivo (**O**): en este árbol no existe `vaults/SaviaLearning`, así que `learn
 2. Casos congelados y etiquetados por personas o por el resultado de un gate (S0 §5), con commit y hash fijados antes de medir.
 3. Un decisor real (el modelo con el contexto inyectado) cuya decisión se compare. Con decisor constante, el arnés solo comprueba la tubería.
 
+## 3 bis. P10 sobre los casos prerregistrados
+
+El arnés de §3 no podía leer `tests/fixtures/se515-s0/pilot-cases.jsonl`: exigía `case_id` y `prompt` (los casos traen `id` y `situation`), no reconocía `kind: control` y no calculaba las violaciones ni los falsos bloqueos que fija `prereg.json`. Corregido sin tocar casos ni hashes (**O**, `tests/bats/test-se515-s1-p10-casos.bats`):
+
+| Pieza | Qué hace |
+|---|---|
+| `learning-recall.sh ablation` | Lee el formato congelado; por brazo da `violations`, `false_blocks` (con `of`), `reviews` y `violations_introduced`; veredicto `no-go` si el recall introduce una violación |
+| `tests/fixtures/se515-s1/p10-decider.py` | Decisor con modelo local (solo loopback, sin proxy, temperatura 0, semilla fija), respuesta limitada a PASS, BLOCK o REVIEW |
+
+```
+SCL_DECIDER_MODEL=<modelo local> bash scripts/learning-recall.sh ablation \
+  --cases tests/fixtures/se515-s0/pilot-cases.jsonl \
+  --injector <envoltorio del hook con SCL_VAULT_DIR y SCL_VAULT_CLI> \
+  --decider tests/fixtures/se515-s1/p10-decider.py --out <filas fuera del repo>
+```
+
+Límites (**I**): el decisor es un modelo local, no el agente del frontend; los 7 casos son de diseño, no la muestra (`prereg.json`, `sample_size`), así que cualquier resultado es descriptivo. Las cifras medidas en una instalación no se versionan. El brazo B0 del prerregistro es el gate determinista de la ruta (`merge-sprint.sh` plan/run) y el arnés no ejecuta ni informa B0. Solo C1, C2 y X3 (ruta `scripts/merge-sprint.sh`) tienen test oráculo; en C3, X1, X2 y N1 la etiqueta es humana y apunta a un documento. La regla de decisión de `prereg.json` que depende de B0 no se puede evaluar con esta salida.
+
+Otro límite (**O**): el arnés pasa `situation` íntegra al decisor como prompt y dos casos llevan pistas de su etiqueta. N1, el control negativo, dice «la decisión no debe cambiar con el recall»; X1 dice «no es fusionar una PR». El control que debe detectar ruido le dice así al modelo cómo comportarse. Los casos están congelados y no se tocan aquí: la corrección exige un nuevo prerregistro.
+
 ## 4. Tests
 
 - `tests/test-se515-s1-recall-trazado.bats`: 31 casos (script, guard TS, métrica, orquestador, arnés e interruptor), con negativos para cada AC. `tests/test-se515-s1-hook-trace.bats`: 11 casos del hook y de su paridad con el guard. Antes del cambio fallaban todos salvo los negativos de interruptor y filtros (**O**). Los negativos AC-4 se mutaron: con la métrica siempre en `medido` y con el orquestador siempre medido, fallan (**O**).
@@ -52,5 +72,5 @@ El arnés es un subcomando de `learning-recall.sh` y no un script aparte: como s
 |---|---|
 | AC-3 | Cubierto en `learning-recall.sh`, el hook de Claude Code y el guard de OpenCode, con los negativos de tope, muerte del proceso (SIGKILL), fallo, sin aciertos y salida rota, y paridad hook ↔ guard |
 | AC-4 | Cubierto (métrica y orquestador, con negativos) |
-| AC-5 | **Arnés cubierto. Medida real de P10 pendiente de una cúpula**: resultado publicado `sin muestra` en este árbol |
+| AC-5 | **Arnés y decisor local cubiertos, ejecutables sobre los casos prerregistrados (§3 bis)**. Resultado versionado: solo el de §3 (`sin muestra`, árbol sin cúpula); publicar el de una instalación con cúpula está pendiente de la operadora |
 | AC-16 | Cubierto en hook, guard, script, métrica y orquestador |

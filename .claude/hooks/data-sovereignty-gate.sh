@@ -13,6 +13,56 @@ LIB_DIR="$(dirname "${BASH_SOURCE[0]}")/lib"
 source "$LIB_DIR/safe-env.sh" 2>/dev/null || { echo "BLOQUEADO [Savia Shield]: falta lib/safe-env.sh; no se puede evaluar." >&2; exit 2; }
 savia_safe_path
 
+# Los bloqueos anteriores a block_fallback también quedan en el registro. $1 motivo, $2 destino.
+_dsg_log() {
+  local log="${CLAUDE_PROJECT_DIR:-$(pwd)}/output/data-sovereignty-audit.jsonl"
+  mkdir -p "${log%/*}" 2>/dev/null
+  printf '{"ts":"%s","layer":"hook","verdict":"BLOCKED","reason":"%s","file":"%s"}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "unknown")" "$1" "${2:-}" >> "$log" 2>/dev/null
+}
+
+# El arnés mata el hook a los 15 s (settings.json) y un hook muerto NO bloquea: el hook se vigila solo,
+# se corta a los 14 s y bloquea.
+if [[ "${1:-}" != "--vigilado" ]]; then
+  # «command»: sin un timeout de confianza, safe-env.sh define una función «timeout» que no corta nada.
+  if command timeout --version >/dev/null 2>&1; then
+    _dsg_w=(timeout -k 0.5 14)
+  elif command -v python3 >/dev/null 2>&1; then
+    _dsg_w=(python3 -I -c 'import os, signal, subprocess, sys
+p = subprocess.Popen(sys.argv[2:], start_new_session=True)
+try:
+    rc = p.wait(timeout=float(sys.argv[1]))
+except subprocess.TimeoutExpired:
+    os.killpg(p.pid, signal.SIGKILL)
+    sys.exit(124)
+sys.exit(rc if rc >= 0 else 128 - rc)' 14)
+  else
+    echo "BLOQUEADO [Savia Shield]: sin timeout ni python3 no hay plazo propio; no se puede evaluar." >&2
+    exit 2
+  fi
+  _dsg_rc=0
+  # El hijo apunta aquí el destino y si está clasificando, para que el corte pueda decirlo.
+  _dsg_stage=$(mktemp 2>/dev/null) || _dsg_stage=""
+  "${_dsg_w[@]}" "${BASH:-bash}" "${BASH_SOURCE[0]}" --vigilado "$_dsg_stage" || _dsg_rc=$?
+  _dsg_file="" _dsg_last=""
+  if [[ -n "$_dsg_stage" && -f "$_dsg_stage" ]]; then
+    { IFS= read -r _dsg_file; while IFS= read -r _dsg_l; do _dsg_last="$_dsg_l"; done; } < "$_dsg_stage"
+    rm -f "$_dsg_stage"
+  fi
+  if [[ $_dsg_rc -eq 124 || $_dsg_rc -eq 137 ]]; then
+    if [[ "$_dsg_last" == "clasificando" ]]; then
+      echo "BLOQUEADO [Savia Shield]: el contenido entero no se pudo clasificar en el tiempo del control (14 s); no se deja pasar a medias. Parte la escritura en trozos más pequeños." >&2
+    else
+      echo "BLOQUEADO [Savia Shield]: no se pudo inspeccionar el contenido entero en 14 s; no se deja pasar sin mirarlo. Parte la escritura en trozos más pequeños." >&2
+    fi
+    _dsg_log watchdog_deadline "$_dsg_file"
+    exit 2
+  fi
+  exit "$_dsg_rc"
+fi
+_DSG_STAGE="${2:-}"
+_dsg_mark() { [[ -z "$_DSG_STAGE" ]] || printf '%s\n' "$1" >> "$_DSG_STAGE"; }
+
 if [[ -f "$LIB_DIR/profile-gate.sh" ]]; then
   # shellcheck source=/dev/null
   source "$LIB_DIR/profile-gate.sh" && profile_gate "security"
@@ -30,8 +80,14 @@ mkdir -p "$(dirname "$AUDIT_LOG")" 2>/dev/null
 # Read hook input from stdin
 INPUT=""
 if [[ ! -t 0 ]]; then
-  if command -v timeout >/dev/null 2>&1 && timeout --version >/dev/null 2>&1; then
-    INPUT=$(timeout 3 cat 2>/dev/null) || true
+  if command timeout --version >/dev/null 2>&1; then
+    _dsg_rc=0
+    INPUT=$(timeout 3 cat 2>/dev/null) || _dsg_rc=$?
+    if [[ $_dsg_rc -eq 124 ]]; then
+      echo "BLOQUEADO [Savia Shield]: la entrada no llegó entera a tiempo; no se puede evaluar." >&2
+      _dsg_log input_incomplete
+      exit 2
+    fi
   else
     INPUT=$(cat 2>/dev/null) || true
   fi
@@ -62,6 +118,7 @@ if ! FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_in
   exit 0
 fi
 [[ -z "$FILE_PATH" ]] && exit 0
+_dsg_mark "$FILE_PATH"
 TOOL_NAME=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null)
 
 # Destino N3/N4 (local protegido): en estos destinos los nombres propios son
@@ -344,7 +401,7 @@ fi
 # (reemplaza el fichero); en Edit, el fichero con old_string→new_string (todas las apariciones con
 # replace_all), también con los espacios de cada costura quitados (izquierda, derecha y ambos lados).
 # Si un Edit no se puede calcular (old_string ausente del fichero, o más de 200 apariciones) se bloquea. El texto decodificado va DELANTE del bruto (detrás, el
-# relleno lo empujaba fuera del tope) y se corta en 20 000 caracteres, el tope del clasificador.
+# relleno lo empujaba fuera del primer tramo del clasificador). No se recorta nada.
 CLASSIFY_INPUT="$NORM_CONTENT"
 if command -v python3 >/dev/null 2>&1; then
   _frag_in=$(mktemp 2>/dev/null) || block_fallback "base64_fragments_failed"
@@ -400,7 +457,7 @@ rx = re.compile(r"[A-Za-z0-9+/]{24,}={0,2}")
 blobs = set()
 for s in sources:
     blobs.update(rx.findall(s))
-out, total = [], 0
+out = []
 for b in sorted(blobs):
     s = b.rstrip("=")
     if len(s) % 4 == 1:
@@ -413,11 +470,8 @@ for b in sorted(blobs):
         continue
     if sum(1 for c in txt if c >= " " or c in "\n\t") / len(txt) < 0.9:
         continue
-    total += len(txt)
     out.append(txt)
-    if total > 20000:
-        break  # el clasificador solo lee 20 000 caracteres: no hace falta decodificar más
-sys.stdout.write("\n".join(out)[:20000])
+sys.stdout.write("\n".join(out))
 ' "$_frag_in" "$FILE_PATH" 2>/dev/null) || FRAG_RC=$?
   rm -f "$_frag_in"
   if [[ "$FRAG_RC" -eq 3 ]]; then
@@ -530,17 +584,21 @@ if [[ ${#CLASSIFY_INPUT} -gt 50 || -n "${FRAG_TEXT:-}" ]]; then
     block_fallback "classifier_unavailable"
   fi
   CLASS_RC=0
-  # El clasificador lee solo los primeros 20 000 caracteres (su propio tope de contexto); el resto
-  # ya lo han recorrido las regex deterministas de arriba.
-  # El hook tiene 15 s (settings.json) y al agotarse la escritura sigue: el clasificador recibe lo que
-  # quede hasta los 13 s y, si no llega, se bloquea. Sin timeout de GNU no hay tope.
+  # El clasificador recibe el contenido ENTERO y lo recorre por tramos. Tiene lo que quede hasta los
+  # 13 s (SOVEREIGNTY_DEADLINE, y timeout de GNU si lo hay); si no le llega, se bloquea.
   CLASS_LIMIT=()
-  if timeout --version >/dev/null 2>&1; then
-    CLASS_LEFT=$(( 13 - (SECONDS - _DSG_T0) ))
-    (( CLASS_LEFT < 1 )) && CLASS_LEFT=1
+  CLASS_LEFT=$(( 13 - (SECONDS - _DSG_T0) ))
+  (( CLASS_LEFT < 1 )) && CLASS_LEFT=1
+  if command timeout --version >/dev/null 2>&1; then
     CLASS_LIMIT=(timeout -k 1 "$CLASS_LEFT")
   fi
-  CLASS_OUT=$(printf '%s' "${CLASSIFY_INPUT:0:20000}" | ${CLASS_LIMIT[@]+"${CLASS_LIMIT[@]}"} "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
+  _dsg_mark clasificando
+  CLASS_OUT=$(printf '%s' "$CLASSIFY_INPUT" | SOVEREIGNTY_DEADLINE="$CLASS_LEFT" ${CLASS_LIMIT[@]+"${CLASS_LIMIT[@]}"} "$HOOK_BASH" "$CLASSIFY" --context-path "$NORM_PATH" 2>/dev/null) || CLASS_RC=$?
+  _dsg_mark clasificado
+  if [[ "$CLASS_RC" -eq 4 || "$CLASS_RC" -eq 124 || "$CLASS_RC" -eq 137 ]]; then
+    echo "Savia Shield: el contenido entero no se pudo clasificar en el tiempo del control; no se deja pasar a medias. Parte la escritura en trozos más pequeños." >&2
+    block_fallback "classifier_invalid_output"
+  fi
   # Fail-closed (L10): fallo, sin salida o JSON inválido = BLOCK.
   if [[ "$CLASS_RC" -ne 0 ]] || [[ -z "$CLASS_OUT" ]] || ! echo "$CLASS_OUT" | jq -e . >/dev/null 2>&1; then
     block_fallback "classifier_invalid_output"
