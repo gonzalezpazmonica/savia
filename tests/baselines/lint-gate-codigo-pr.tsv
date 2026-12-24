@@ -1,4 +1,17 @@
 workflow	job	paso	guion	obligatorio
+bats-sombra.yml	plan	Generate BATS dependency map	scripts/ci-bats-deps.sh	desconocido
+bats-sombra.yml	plan	Select BATS tests based on changes	scripts/ci-select-bats.sh	desconocido
+bats-sombra.yml	grupo	Generate derived artifacts (SE-501)	scripts/derived.sh	desconocido
+bats-sombra.yml	grupo	Derived generation verified (SE-501)	scripts/derived.sh	desconocido
+bats-sombra.yml	grupo	Agent permission levels gate	scripts/validate-agent-permissions.sh	desconocido
+bats-sombra.yml	grupo	Generated artifacts fresh	scripts/validate-ci-local.sh	desconocido
+bats-sombra.yml	grupo	Generate BATS dependency map	scripts/ci-bats-deps.sh	desconocido
+bats-sombra.yml	grupo	Run test quality audit	scripts/audit-test-quality.sh	desconocido
+bats-sombra.yml	grupo	Gate: Test Quality (SPEC-055 — all tests >= 80)	scripts/ci-test-quality-gate.sh	desconocido
+bats-sombra.yml	grupo	Run coverage report	scripts/coverage-report.sh	desconocido
+bats-sombra.yml	grupo	Run security scan	scripts/security-scan.sh	desconocido
+bats-sombra.yml	grupo	Run vulnerability scan	scripts/vuln-scan.sh	desconocido
+bats-sombra.yml	grupo	Run extended CI checks	scripts/ci-extended-checks.sh	desconocido
 ci.yml	validate	SE-487: clon limpio neutral (ficheros de arranque)	scripts/validate-critical-facts-cap.sh	desconocido
 ci.yml	validate	SE-487: clon limpio neutral (ficheros de arranque)	scripts/generate-critical-facts.sh	desconocido
 ci.yml	validate	Generate derived artifacts (SE-501)	scripts/derived.sh	desconocido
@@ -12,6 +25,7 @@ ci.yml	scope-creep	Run scope-creep-check (SE-315)	scripts/scope-creep-check.sh	d
 ci.yml	incident-rca-eval	Run RCA synthetic suite (SE-323 S3)	scripts/rca-eval-runner.sh	desconocido
 ci.yml	blast-radius	Run blast-radius on PR diff (SE-318 S2)	scripts/blast-radius.sh	desconocido
 ci.yml	vault-graph	Run vault-links extract+validate (SE-325)	scripts/vault-links.sh	desconocido
+ci.yml	browser-chromium	Run Chromium suite without skips	scripts/ci-run-suites.sh	desconocido
 ci.yml	bats-tests	Generate derived artifacts (SE-501)	scripts/derived.sh	desconocido
 ci.yml	bats-tests	Derived generation verified (SE-501)	scripts/derived.sh	desconocido
 ci.yml	bats-tests	Agent permission levels gate	scripts/validate-agent-permissions.sh	desconocido
@@ -33,3 +47,5 @@ ci.yml	standards-compliance	SE-311 Standards Compliance Gate (determinista, diff
 evals-ci.yaml	deepeval-skills	Run paired-delta vs baseline	scripts/evals-runner.sh	desconocido
 evals-ci.yaml	deepeval-skills	Check delta threshold	scripts/evals-paired-delta.py	desconocido
 savia-e2e.yml	e2e-mock	Run structure tests	scripts/test-savia-e2e-harness.sh	desconocido
+sonora-tests.yml	backend	Backend tests	scripts/sonora-tests.sh	desconocido
+sonora-tests.yml	frontend	Frontend tests and typecheck	scripts/sonora-tests.sh	desconocido

@@ -2,6 +2,7 @@
 # L7 — un gate de PR no debe ejecutar scripts/* del checkout de la propia PR (la PR rebajaría su gate).
 # Prueba tests/lint_gate_codigo_pr.py con fixtures y contra los workflows reales y su lista base.
 # Ref: docs/rules/domain/gate-result-contract.md · lección L7; patrón bueno en confidentiality-gate.yml y control-epoch.yml.
+# Motivos de las entradas revisadas de la lista base: docs/evidence/lint-gate-codigo-pr-lista-base.md
 
 SRC_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
 LINT="$SRC_ROOT/tests/lint_gate_codigo_pr.py"
@@ -62,37 +63,52 @@ EOF
   done
 }
 
-@test "paso con git show \"\$BASE_SHA: sale 0" {
-  cat > "$W/bueno.yml" <<'EOF'
-on: pull_request
-jobs:
-  gate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Escáner de la base
-        run: |
-          git show "$BASE_SHA:scripts/scan.sh" > "$RUNNER_TEMP/scan.sh"
-          bash scripts/scan.sh --pr
-EOF
+# paso_run <líneas del run:> : job de pull_request con checkout de la PR y un paso «g»
+paso_run() {
+  { printf 'on: pull_request\njobs:\n  gate:\n    runs-on: ubuntu-latest\n    steps:\n'
+    printf '      - uses: actions/checkout@v4\n      - name: g\n        run: |\n'
+    printf '          %s\n' "$@"; } > "$W/paso.yml"
+}
+
+@test "cargar el guion de la base sobre su ruta antes de ejecutarlo sale 0" {
+  paso_run 'set -euo pipefail' '# el de la base' 'git show "$BASE_SHA:scripts/scan.sh" > scripts/scan.sh' 'bash scripts/scan.sh --pr'
   lint
   [ "$status" -eq 0 ]
   [[ "$output" == *"hallazgos: 0"* ]]
-}
-
-@test "paso con origin/\${{ github.base_ref }} sale 0" {
-  cat > "$W/baseref.yml" <<'EOF'
-on: pull_request
-jobs:
-  gate:
-    runs-on: ubuntu-latest
-    steps:
-      - run: |
-          git show origin/${{ github.base_ref }}:scripts/scan.sh > /tmp/s.sh
-          bash scripts/scan.sh
-EOF
+  paso_run 'git show origin/${{ github.base_ref }}:scripts/scan.sh > ./scripts/scan.sh' 'bash scripts/scan.sh'
   lint
   [ "$status" -eq 0 ]
+}
+
+@test "ejecutar la copia cargada de la base fuera del checkout sale 0" {
+  paso_run 'git show "$BASE_SHA:scripts/scan.sh" > "$RUNNER_TEMP/scan.sh"' 'bash "$RUNNER_TEMP/scan.sh" --pr'
+  lint
+  [ "$status" -eq 0 ]
+}
+
+@test "traer el guion de la base y ejecutar el del checkout sale 1" {
+  for carga in 'git show "$BASE_SHA:scripts/scan.sh" > "$RUNNER_TEMP/scan.sh"' \
+               'git show origin/${{ github.base_ref }}:scripts/scan.sh > /tmp/s.sh' \
+               'git show "$BASE_SHA:scripts/scan.sh" > /dev/null' \
+               'git show "$BASE_SHA:scripts/scan.sh" > scripts/otra.sh'; do
+    paso_run "$carga" 'bash scripts/scan.sh'
+    lint
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"paso.yml:gate:g:scripts/scan.sh"* ]]
+  done
+}
+
+@test "una carga de la base posterior o condicionada no da el paso por seguro" {
+  local show='git show "$BASE_SHA:scripts/scan.sh" > scripts/scan.sh'
+  paso_run 'bash scripts/scan.sh' "$show"
+  lint
+  [ "$status" -eq 1 ]
+  paso_run 'if false; then' "$show" 'fi' 'bash scripts/scan.sh'
+  lint
+  [ "$status" -eq 1 ]
+  paso_run "false && $show" 'bash scripts/scan.sh'
+  lint
+  [ "$status" -eq 1 ]
 }
 
 @test "pull_request_target con checkout de la base sale 0" {
