@@ -246,3 +246,16 @@ por `gates.py` y por `shell-bridge.ts`: decisiones y contextos idénticos.
 
 Pendiente: activar estos eventos en `.codex/hooks.json` (revisión nativa de
 confianza en Codex), binario Codex en vivo y despacho por el socket del runtime.
+
+## Reserva de rama atómica (S5, parte de AC4)
+
+`scripts/session-registry.sh claim` consultaba la ocupación sin reservar: dos
+sesiones obtenían la rama (100 de 100 carreras). Ahora comprobar y reservar es un
+paso bajo cerrojo, y `release`, `heartbeat` y `gc` ya no reescriben desde una
+lectura hecha fuera de él. Evidencia en `tests/test-session-registry.bats`
+(casos `SE-392`): 100 carreras con un único ganador, escrituras concurrentes sin
+reservas perdidas, titular caducado que no vuelve, cerrojo ocupado que deniega.
+
+No cubre: reserva de workspace o índice Git, symlinks, renombrados, parches ni
+shells persistentes (AC4); la caducidad sigue siendo por heartbeat, sin verificar
+que el escritor anterior haya muerto (AC5); no es todavía fachada de `state.py`.
