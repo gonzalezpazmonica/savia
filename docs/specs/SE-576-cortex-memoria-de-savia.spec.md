@@ -62,6 +62,22 @@ En el móvil, la misma pregunta como tarjeta:
 
 Después, en el chat: «Guardado. Es el recuerdo 1.», solo cuando el registro se ha comprobado (sección 3 dice qué sale si falla). Solo «Guardar» escribe; cualquier otro texto en la fila libre no guarda nada. Una tanda de dos a cuatro va en una sola pregunta con varias pantallas, y las respuestas llegan juntas al enviar: si se abandona a medias, no se guarda ninguna.
 
+### El objeto canónico
+
+Cada pregunta de la llamada a `AskUserQuestion` es exactamente este objeto. Solo cambian `TEXTO` y `ORIGEN`, que salen del pendiente; el hook lo compara entero (AC-3).
+
+```json
+{"question": "¿Guardo esto? «TEXTO». Sale de ORIGEN.",
+ "header": "Memoria",
+ "options": [
+  {"label": "Guardar", "description": "Queda en tu memoria"},
+  {"label": "No guardar", "description": "Borro la frase y no te la vuelvo a proponer igual"},
+  {"label": "Ahora no", "description": "No guardo nada; te lo pregunto otro día"}],
+ "multiSelect": false}
+```
+
+`ORIGEN` es una frase como «lo que decidiste hoy» o «lo que acabas de pedir», con la misma lista de caracteres permitidos y sin « ni ». El texto que se registra es el que hay entre la primera « y el último «». Sale de ».
+
 ### «¿Qué recuerdas?»
 
 Terminal y móvil, igual:

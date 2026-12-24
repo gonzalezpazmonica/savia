@@ -124,8 +124,8 @@ vuelta() {
 # pregunta canónica que le corresponde.
 pregunta_de() {
   PEND="$BATS_TEST_TMPDIR/pendientes-propios.json"
-  printf '[{"texto": "%s"}]' "$1" >"$PEND"
-  payload pre | jq -c --arg q "$(printf '"¿Guardo esto? «%s»"' "$1" | jq -r .)" \
+  printf '[{"texto": "%s", "origen": "lo que decidiste hoy"}]' "$1" >"$PEND"
+  payload pre | jq -c --arg q "$(printf '"¿Guardo esto? «%s». Sale de lo que decidiste hoy."' "$1" | jq -r .)" \
     '.tool_input.questions[0].question = $q' | python3 -I "$DIR/regla.py" pre "$PEND" "$ESTADO"
 }
 

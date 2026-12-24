@@ -17,7 +17,8 @@ teardown() {
 }
 
 # Imprime el tramo de la spec entre dos encabezados.
-section() { sed -n "/^$1/,/^$2/p" "$SPEC"; }
+# grep -q cierra la tubería al primer acierto: ese SIGPIPE (141) de sed no es un fallo.
+section() { sed -n "/^$1/,/^$2/p" "$SPEC" || [ $? -eq 141 ]; }
 
 # Primera línea de la spec que casa con el patrón.
 row() { grep -E -m1 -- "$1" "$SPEC"; }
