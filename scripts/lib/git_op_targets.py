@@ -107,7 +107,8 @@ class ParseError(Exception):
 # ── Lexer ────────────────────────────────────────────────────────────────────
 # Palabra = lista de segmentos: ("lit", s) | ("var", nombre) | ("sub", texto)
 # | ("tilde", usuario). Tokens: ("word", segs) | ("op", s) | ("redir", s)
-# | ("heredoc", holder) | ("procsub",).
+# | ("heredoc", holder) | ("procsub", texto). Un var que empieza por "?" no es un
+# nombre; "?arith:" y "?complex:" llevan detrás su texto (readonly_command_judge).
 
 def _skip_squote(s, i):
     j = s.find("'", i)
@@ -190,7 +191,7 @@ def _read_dollar(s, i, segs):
     if c == "(":
         j = _close_paren(s, i + 2)
         if s[i + 2:i + 3] == "(":  # $(( aritmética )): valor desconocido
-            segs.append(("var", "?arith"))
+            segs.append(("var", "?arith:" + s[i + 2:j]))
         else:
             segs.append(("sub", s[i + 2:j]))
         return j + 1
@@ -200,7 +201,7 @@ def _read_dollar(s, i, segs):
             raise ParseError("llave sin cerrar")
         inner = s[i + 2:j]
         ok = re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", inner)
-        segs.append(("var", inner if ok else "?complex"))
+        segs.append(("var", inner if ok else "?complex:" + inner))
         return j + 1
     m = re.match(r"[A-Za-z_][A-Za-z0-9_]*", s[i + 1:])
     if m:
@@ -347,8 +348,9 @@ def lex(s):
                     i += 1
                 continue
             if s[i + 1:i + 2] == "(":  # <( … ) / >( … )
-                i = _close_paren(s, i + 2) + 1
-                tokens.append(("procsub",))
+                j = _close_paren(s, i + 2)
+                tokens.append(("procsub", s[i + 2:j]))
+                i = j + 1
                 continue
             m = re.match(r">>|>&|>\||<&|<>|>|<", s[i:])
             tokens.append(("redir", m.group(0)))
