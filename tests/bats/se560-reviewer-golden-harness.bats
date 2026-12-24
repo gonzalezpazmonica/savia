@@ -66,7 +66,7 @@ import importlib.util, sys
 spec = importlib.util.spec_from_file_location("rg", "scripts/reviewer-golden.py")
 rg = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rg)
-rg.sandbox = lambda reviewer, argv, cwd: (argv, None)
+rg.sandbox = lambda reviewer, argv, cwd, egress: (argv, None)
 rg.no_isolation = lambda reviewer, hidden: None
 sys.argv[0] = "reviewer-golden.py"
 sys.exit(rg.main())

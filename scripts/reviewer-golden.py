@@ -2,15 +2,18 @@
 """SE-560 S2 — harness del golden set de revisoras (D4, D5). Ver reviewer-golden.sh.
 
 La revisora recibe solo la entrada del caso: ni etiqueta, ni razonamiento, ni id (D3).
-Corre dentro de bwrap y solo ve su entrada y lo mínimo para arrancar; sin ese aislamiento
+Corre dentro de bwrap y solo ve su entrada y lo mínimo para arrancar, sin red propia: solo
+sale, por un proxy del harness, hacia su API (lib/reviewer_egress.py). Sin ese aislamiento
 no se ejecuta. Además, claude va sin herramientas y codex en solo lectura, sin web ni conectores.
 Lo que no se midió queda `inconcluso`: nunca cuenta como acierto ni como cero.
 """
 import argparse, datetime, hashlib, json, math, os, re, shutil, signal, subprocess, sys
-import tempfile, time
+import socket, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "lib"))  # con -I el directorio del script no está en el path
+import reviewer_egress
 ROOT = HERE.parent
 MAX_RUNS = 10
 MAX_FAILURES = 3  # llamadas fallidas seguidas: se deja de gastar cuota
@@ -26,8 +29,7 @@ SYSTEM = ("/etc/ssl", "/etc/pki", "/etc/ca-certificates", "/etc/resolv.conf", "/
           "/etc/alternatives")
 # Lo único del entorno que cruza. Va por el entorno de bwrap, no por sus argumentos (visibles en ps).
 PASSED = ("LANG", "LC_ALL", "OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY",
-          "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
-          "http_proxy", "https_proxy", "no_proxy")
+          "ANTHROPIC_BASE_URL", "CLAUDE_CODE_OAUTH_TOKEN")
 CREDENTIALS = {"codex": ("CODEX_HOME", ".codex", "auth.json"),
                "claude": ("CLAUDE_CONFIG_DIR", ".claude", ".credentials.json")}
 
@@ -45,10 +47,10 @@ def program(exe):
     return [exe], []
 
 
-def sandbox(reviewer, argv, cwd):
+def sandbox(reviewer, argv, cwd, egress):
     """(argv, entorno) de bwrap: lista blanca, lo que no se nombra aquí no existe dentro."""
     mounts, path = program(Path(shutil.which(reviewer)).resolve())
-    box = [shutil.which("bwrap"), "--unshare-all", "--share-net", "--die-with-parent",
+    box = [shutil.which("bwrap"), "--unshare-all", "--die-with-parent",
            "--ro-bind", "/usr", "/usr"]
     for d in ("/bin", "/sbin", "/lib", "/lib32", "/lib64"):
         if os.path.islink(d):
@@ -69,27 +71,37 @@ def sandbox(reviewer, argv, cwd):
     box += ["--dir", f"{BOX_HOME}/{folder}", "--bind-try", str(source), f"{BOX_HOME}/{folder}/{name}"]
     if reviewer == "codex":
         env["CODEX_HOME"] = f"{BOX_HOME}/{folder}"
-    return box + ["--bind", cwd, cwd, "--chdir", cwd, "--", *argv], env
+    else:
+        env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
+    bridge = ["/usr/bin/python3", "-I", "-S", "-c", reviewer_egress.BRIDGE]
+    return box + ["--ro-bind", egress, reviewer_egress.INSIDE,
+                  "--bind", cwd, cwd, "--chdir", cwd, "--", *bridge, *argv], env
 
 
 def no_isolation(reviewer, hidden):
-    """Motivo por el que no se puede aislar, o None. La sonda mira desde dentro si ve `hidden`."""
+    """Motivo por el que no se puede aislar, o None. La sonda mira desde dentro si ve `hidden`
+    o si alcanza un puerto abierto por el harness en el anfitrión."""
     if not shutil.which("bwrap"):
         return "no hay bwrap"
     exe = shutil.which(reviewer)
     if not exe:
         return None  # nada que ejecutar: ask() lo declara no disponible
-    probe = 'test -x "$1" || exit 4; shift; for p; do test ! -e "$p" || exit 5; done'
-    with tempfile.TemporaryDirectory(prefix="reviewer-golden-") as cwd:
-        argv, env = sandbox(reviewer, ["/bin/sh", "-c", probe, "sh", str(Path(exe).resolve()),
-                                       *map(str, hidden)], os.path.realpath(cwd))
+    probe = ('test -x "$1" || exit 4; port=$2; shift 2; for p; do test ! -e "$p" || exit 5; done;'
+             ' if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then exit 6; fi')
+    with tempfile.TemporaryDirectory(prefix="reviewer-golden-") as cwd, \
+            socket.create_server(("127.0.0.1", 0)) as host, \
+            reviewer_egress.egress(reviewer) as net:
+        argv, env = sandbox(reviewer, ["/bin/bash", "-c", probe, "sh", str(Path(exe).resolve()),
+                                       str(host.getsockname()[1]), *map(str, hidden)],
+                            os.path.realpath(cwd), net)
         try:
             code = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, capture_output=True,
                                   timeout=30).returncode
         except (OSError, subprocess.TimeoutExpired):
             return "bwrap no responde"
     reasons = {0: None, 4: "el ejecutable de la revisora no se ve dentro",
-               5: "el golden set o el repo se ven dentro"}
+               5: "el golden set o el repo se ven dentro",
+               6: "la red del anfitrión se ve dentro"}
     return reasons.get(code, f"bwrap no puede aislar en este sistema (salida {code})")
 
 
@@ -111,11 +123,12 @@ def ask(reviewer, model, prompt, timeout):
     exe = shutil.which(reviewer)
     if not exe:
         return None, "revisora no disponible"
-    with tempfile.TemporaryDirectory(prefix="reviewer-golden-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="reviewer-golden-") as tmp, \
+            reviewer_egress.egress(reviewer) as net:
         cwd = os.path.realpath(tmp)
         last = os.path.join(cwd, "last.md")
         cmd = command(reviewer, model, cwd, last)
-        argv, env = sandbox(reviewer, [str(Path(exe).resolve()), *cmd[1:]], cwd)
+        argv, env = sandbox(reviewer, [str(Path(exe).resolve()), *cmd[1:]], cwd, net)
         try:
             proc = subprocess.Popen(argv, env=env, cwd=cwd, text=True,
                                     encoding="utf-8", errors="replace", stdin=subprocess.PIPE,
@@ -295,7 +308,7 @@ def main():
 
     blocked = no_isolation(a.reviewer, [d / "manifest.json", HERE / "reviewer-golden.py"])
     if blocked:
-        print(f"ERROR: sin aislamiento de lectura: {blocked}. No se ejecuta la revisora y no hay "
+        print(f"ERROR: sin aislamiento de lectura y red: {blocked}. No se ejecuta la revisora y no hay "
               "resultado.")
         return 3
 
