@@ -181,6 +181,18 @@ passes() {
   both_block $'# nota\\\ngh pr merge 1\necho "'
 }
 
+@test "un comentario conservado con apóstrofo no esconde la fusión de la línea siguiente" {
+  both_block $'cat <<EOF\nhola\nEOF\n# it\'s $(date)\ngh pr merge 1\n# it\'s'
+  both_block $'cat <<EOF\nhola\nEOF\n# it\'s $(date)\ngh pr merge 1 # it\'s $(date)'
+  both_block $'echo [[ x\n# it\'s\ngh pr merge 1\n# it\'s'
+  both_block $'cat <<EOF\nhola\nEOF\n# it\'s $(date)\ngh pr review 1 --approve\n# it\'s'
+}
+
+@test "negativo: comentarios con apóstrofo junto a heredoc o [[ sin fusión pasan" {
+  passes $'cat <<EOF\nhola\nEOF\n# it\'s $(date)\ngh pr view 1\n# it\'s'
+  passes $'echo [[ x\n# it\'s\ngh pr view 1 # gh pr merge 1\n# it\'s'
+}
+
 @test "negativo: el texto de un comentario no bloquea" {
   passes 'gh pr view 1 # luego: gh pr merge 1'
   passes $'# no ejecutar gh pr merge\ngh pr view 1'
