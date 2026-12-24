@@ -45,6 +45,11 @@ ESPERADO = {"estado": "ok", "terminadas": 4, "bien": 2, "fallidas": 1, "interrum
             "relanzamientos": 1, "duracion_mediana_s": 900, "duracion_total_s": 3840}
 
 
+def puertas_traseras(arbol):
+    """Usos que saltan la lista de importaciones: órdenes por `os` e `__import__`."""
+    return []
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -233,6 +238,14 @@ class SinDatosAjenos(Base):
         events.job_beat(self.root, "w1", "pruebas de tests/unit")
         self.assertEqual(status.collect(self.root, env={})["trabajos"][0]["fase"], "pruebas de tests/unit")
 
+    def test_la_prueba_estatica_ve_ordenes_del_sistema_e_importaciones_dinamicas(self):
+        for trampa in ("import os\nos.system('x')", "import os\nos.popen('x')", "from os import system",
+                       "import os\nos.execvp('x', [])", "import os\nos.posix_spawn('x', [], {})",
+                       "__import__('socket')"):
+            with self.subTest(trampa):
+                self.assertTrue(puertas_traseras(ast.parse(trampa)))
+        self.assertFalse(puertas_traseras(ast.parse("import os\nos.path.join('a', 'b')\nos.stat('a')")))
+
     def test_prueba_estatica_sin_destino_de_red(self):
         red = {"socket", "socketserver", "ssl", "http", "urllib", "ftplib", "smtplib", "xmlrpc", "asyncio",
                "requests", "httpx", "aiohttp", "websockets", "telnetlib", "poplib", "imaplib", "webbrowser"}
@@ -252,6 +265,7 @@ class SinDatosAjenos(Base):
                     modulos.add(nodo.module.split(".")[0])
             self.assertFalse(modulos & red, "%s importa red: %s" % (path, modulos & red))
             self.assertFalse(modulos & {"importlib", "ctypes"}, path)
+            self.assertEqual(puertas_traseras(ast.parse(texto)), [], path)
             if os.path.basename(path) not in lanzan_procesos:
                 self.assertNotIn("subprocess", modulos, path)
 
