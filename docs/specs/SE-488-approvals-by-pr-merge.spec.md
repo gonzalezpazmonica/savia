@@ -328,7 +328,7 @@ vuelve a revisión.
 | AC-6 | Pendiente | necesita el repo de aprobaciones y la App (operadora) |
 | AC-7 | Pendiente | prueba real con la App (operadora). Ningún consumidor de R4 se conecta sin ella |
 | AC-8 | Pendiente | piloto en el móvil (operadora) |
-| AC-9 | Parcial | guard de R3 en Claude Code corregido (comentario y continuación de línea), `tests/bats/test-merge-path-guard.bats`. El binding de OpenCode (`.opencode/plugins/guards/validate-bash-global.ts`) no llama al analizador: parche entregado a la operadora, sin aplicar. SAM FRESH no medido |
+| AC-9 | Parcial | guard de R3 en Claude Code corregido (comentario, continuación de línea, ambos combinados y `#` que no comenta), `tests/bats/test-merge-path-guard.bats`. El binding de OpenCode (`.opencode/plugins/guards/validate-bash-global.ts`) no llama al analizador: parche entregado a la operadora, sin aplicar. SAM FRESH no medido |
 
 El guard de R3 no distingue repos: bloquea toda fusión y toda reseña `APPROVE`,
 también las del repo de aprobaciones. Una reseña sin `APPROVE` no da autoridad y
