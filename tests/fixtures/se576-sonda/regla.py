@@ -7,16 +7,21 @@ La regla no autentica quién escribe en su stdin: ver el informe en docs/researc
 import hashlib
 import json
 import os
+import string
 import sys
-import unicodedata
 
 OPCIONES = [{"label": "Guardar", "description": "Queda como recuerdo"},
             {"label": "No guardar", "description": "Se descarta"},
             {"label": "Ahora no", "description": "Se vuelve a preguntar otro dia"}]
+PREFIJO, SUFIJO = "¿Guardo esto? «", "»"
+# Lista de lo permitido, no de lo prohibido: hay invisibles en casi todas las categorías
+# Unicode. Lo que no está aquí (también un acento descompuesto) no se pregunta.
+PERMITIDOS = frozenset(string.ascii_letters + string.digits + string.punctuation + " "
+                       "áéíóúüñçàèìòùâêîôûäëïöÁÉÍÓÚÜÑÇÀÈÌÒÙÂÊÎÔÛÄËÏÖ¿¡«»“”‘’–—…·ºª°€")
 
 
 def canonica(texto):
-    return {"question": f"¿Guardo esto? «{texto}»", "header": "Memoria", "options": OPCIONES,
+    return {"question": f"{PREFIJO}{texto}{SUFIJO}", "header": "Memoria", "options": OPCIONES,
             "multiSelect": False}
 
 
@@ -28,12 +33,14 @@ def marca(estado, p):
     return os.path.join(estado, huella([p["session_id"], p["tool_use_id"]]))
 
 
-def pre(p, textos, estado):
+def pre(p, pendientes, estado):
+    with open(pendientes, encoding="utf-8") as f:
+        textos = [x["texto"] for x in json.load(f)]
     entrada = p["tool_input"]
     if set(entrada) != {"questions"}:
         return "la llamada trae campos que solo pone la persona"
-    if any(unicodedata.category(c).startswith("C") for t in textos for c in t):
-        return "un pendiente tiene un carácter invisible"
+    if any(c not in PERMITIDOS for t in textos for c in t):
+        return "un pendiente tiene un carácter invisible o no permitido"
     validas = [canonica(t) for t in textos]
     preguntas = entrada["questions"]
     if not preguntas or any(q not in validas for q in preguntas):
@@ -45,7 +52,7 @@ def pre(p, textos, estado):
     return None
 
 
-def post(p, textos, estado):
+def post(p, estado):
     ruta = marca(estado, p)
     try:
         os.rename(ruta, ruta + ".usada")
@@ -56,27 +63,24 @@ def post(p, textos, estado):
     r = p["tool_response"]
     if "afkTimeoutMs" in r or r.get("annotations") or huella(r["questions"]) != armada:
         return []
-    # El texto sale de lo que se mostró, ya comprobado contra la huella.
-    mostradas = {canonica(t)["question"]: t for t in textos}
-    visibles = {q["question"] for q in r["questions"]}
-    if not set(r["answers"]) <= visibles:
+    # El texto sale de lo mostrado, ya comprobado contra la huella; no se releen los pendientes.
+    mostradas = {q["question"]: q["question"][len(PREFIJO):-len(SUFIJO)] for q in r["questions"]}
+    if not set(r["answers"]) <= set(mostradas):
         return []
     return [mostradas[q] for q, a in r["answers"].items() if a == "Guardar"]
 
 
 def main(modo, pendientes, estado):
     p = json.load(sys.stdin)
-    with open(pendientes) as f:
-        textos = [x["texto"] for x in json.load(f)]
     if p["tool_name"] != "AskUserQuestion":
         return 0
     if modo == "pre":
-        motivo = pre(p, textos, estado)
+        motivo = pre(p, pendientes, estado)
         if motivo:
             print(motivo, file=sys.stderr)
             return 2
     else:
-        for texto in post(p, textos, estado):
+        for texto in post(p, estado):
             print(texto)
     return 0
 
