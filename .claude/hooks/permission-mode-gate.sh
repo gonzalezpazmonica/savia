@@ -85,6 +85,16 @@ if [[ "$TOOL_NAME" == "Bash" ]]; then
     echo "BLOQUEADO [SE-354]: comando de mutación en sesión read-only: ${OFFENDING:0:200}" >&2
     exit 2
   fi
+
+  # El filtro por líneas deja que una consulta exima a la línea entera: cada orden se juzga
+  # además por separado. Solo añade bloqueos; cualquier fallo del analizador bloquea.
+  JUDGE="$(dirname "${BASH_SOURCE[0]}")/../../scripts/lib/readonly_command_judge.py"
+  VERDICT=$(printf '%s' "$TOOL_INPUT" | python3 -I "$JUDGE" 2>/dev/null)
+  case $? in
+    0) ;;
+    3) echo "BLOQUEADO [SE-354]: comando de mutación en sesión read-only: $VERDICT" >&2; exit 2 ;;
+    *) echo "BLOQUEADO [SE-354]: en read-only no se puede analizar la orden: ${VERDICT:-el analizador no respondió}. Lanza cada consulta por separado y con texto literal." >&2; exit 2 ;;
+  esac
 fi
 
 exit 0
