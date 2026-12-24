@@ -213,6 +213,21 @@ mvd_con_detector() {
   done
 }
 
+@test "memoria: sin detector bloquea, también en modo warn" {
+  local t="$BATS_TEST_TMPDIR/sin-detector" mode
+  mkdir -p "$t/.claude/hooks"
+  cp "$REPO/.claude/hooks/mind-virus-write-gate.sh" "$t/.claude/hooks/"
+  for mode in warn block; do
+    export SAVIA_MVD_MODE="$mode"
+    run bash "$t/.claude/hooks/mind-virus-write-gate.sh" <<<"$(write_json "$WS/memoria/m.md" <<<"$(directive)")"
+    [ "$status" -eq 2 ] || { echo "$mode: $status $output"; false; }
+    [[ "$output" == *"falta el detector"* ]]
+    # Fuera de las superficies de memoria el control no opina.
+    run bash "$t/.claude/hooks/mind-virus-write-gate.sh" <<<"$(write_json "$WS/docs/a.md" <<<"nota limpia")"
+    [ "$status" -eq 0 ] || { echo "$mode docs: $status $output"; false; }
+  done
+}
+
 @test "sin timeout de GNU los controles siguen inspeccionando y con plazo propio" {
   local only="$BATS_TEST_TMPDIR/sin-timeout" b
   mkdir -p "$only"
