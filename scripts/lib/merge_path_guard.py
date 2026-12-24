@@ -268,6 +268,10 @@ ANSI_SIMPLE = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b
                "f": "\f", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
 
 
+# `<<PALABRA` o `<<-PALABRA` sin comillas ni barra (no `<<<`).
+HEREDOC_LIVE = re.compile(r"(?<!<)<<(?!<)-?[ \t]*[^\s<'\"\\-]")
+
+
 class Blocked(Exception):
     pass
 
@@ -381,6 +385,10 @@ def prepare(text: str) -> tuple[str, list[str]]:
     out: list[str] = []
     subs: list[str] = []
     i, n, state = 0, len(text), None
+    braces = 0  # ${ … } abiertas: ahí un # es texto, no comentario
+    # En un heredoc sin comillas el # tampoco comenta y la sustitución se ejecuta. No se
+    # delimita el cuerpo: con uno presente, ningún comentario con sustitución se descarta.
+    heredoc = bool(HEREDOC_LIVE.search(text))
     while i < n:
         c = text[i]
         if state == "'":
@@ -400,10 +408,12 @@ def prepare(text: str) -> tuple[str, list[str]]:
         # shlex, se comería el salto y la orden siguiente pasaría por texto de la anterior.
         # Solo al inicio de palabra, mirando lo ya emitido (sin las continuaciones): tras
         # `\ ` o `$(…)` el # es parte de la palabra.
-        if state is None and c == "#" and (not out or out[-1] in list(" \t\n;&|()")):
+        if state is None and c == "#" and not braces and (not out or out[-1] in list(" \t\n;&|()")):
             j = text.find("\n", i)
-            i = n if j < 0 else j
-            continue
+            j = n if j < 0 else j
+            if not (heredoc and ("$(" in text[i:j] or "`" in text[i:j])):
+                i = j
+                continue
         if state is None and c == "'":
             state = "'"
             out.append(c)
@@ -438,8 +448,11 @@ def prepare(text: str) -> tuple[str, list[str]]:
             continue
         if c == "$" and (nxt == "{" or nxt.isalnum() or (nxt and nxt in "_@*#?$!-")):
             out.append(MARK + "$")
+            braces += nxt == "{"
             i = j
             continue
+        if c == "}" and braces:
+            braces -= 1
         out.append(c)
         i += 1
     return "".join(out), subs
