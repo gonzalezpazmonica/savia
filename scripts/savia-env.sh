@@ -95,7 +95,9 @@ _resolve_project_slug() {
     local entry
     for entry in "$ws/projects"/*/; do
       [[ -d "$entry" ]] || continue
-      subdirs+=("$(basename "$entry")")
+      # Sin `basename`: decenas de hooks cargan este fichero y sería un proceso por proyecto y llamada.
+      entry="${entry%/}"
+      subdirs+=("${entry##*/}")
     done
     if [[ ${#subdirs[@]} -eq 1 ]]; then
       echo "${subdirs[0]}"
