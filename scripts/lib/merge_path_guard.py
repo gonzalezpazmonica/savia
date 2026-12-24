@@ -268,6 +268,23 @@ ANSI_SIMPLE = {"n": "\n", "t": "\t", "r": "\r", "a": "\a", "b": "\b", "e": "\x1b
                "f": "\f", "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
 
 
+# `<<PALABRA` o `<<-PALABRA` sin comillas ni barra (no `<<<`).
+HEREDOC_LIVE = re.compile(r"(?<!<)<<(?!<)-?[ \t]*[^\s<'\"\\-]")
+
+
+# Un # al inicio de palabra: en esa línea puede empezar un comentario.
+MAYBE_COMMENT = re.compile(r"(?:^|[\s;&|()])#")
+
+
+def cut_comment_backslashes(text: str) -> str:
+    """Quita la barra final solo de las líneas con posible comentario; las demás continúan."""
+    lines = text.split("\n")
+    for k, line in enumerate(lines):
+        if MAYBE_COMMENT.search(line):
+            lines[k] = line.rstrip("\r").rstrip("\\")
+    return "\n".join(lines)
+
+
 class Blocked(Exception):
     pass
 
@@ -376,8 +393,102 @@ def _backtick(s: str, i: int) -> tuple[str, int]:
     raise ValueError("acento grave sin cerrar")
 
 
-def prepare(text: str) -> tuple[str, list[str]]:
-    """Decodifica $'…', extrae sustituciones y marca expansiones vivas."""
+def prepare(text: str, protect: bool = True) -> tuple[str, list[str]]:
+    """Decodifica $'…', extrae sustituciones y marca expansiones vivas.
+
+    ``protect``: un # dentro de ${…}, de [[ … ]] o junto a un heredoc no comenta. Sin ella,
+    todo # al inicio de palabra comenta."""
+    out: list[str] = []
+    subs: list[str] = []
+    i, n, state = 0, len(text), None
+    braces = 0  # ${ … } abiertas: ahí un # es texto, no comentario
+    # En un heredoc sin comillas el # tampoco comenta y la sustitución se ejecuta. No se
+    # delimita el cuerpo: con uno presente, ningún comentario con sustitución se descarta.
+    heredoc = protect and bool(HEREDOC_LIVE.search(text))
+    cond = False  # dentro de [[ … ]]: en `=~ (#)` el # es parte de la expresión
+    # Final de la línea en curso y posición de su última sustitución: se calculan una vez
+    # por línea, no en cada # (una línea larga de # costaba tiempo cuadrático).
+    eol, last_sub = -1, -1
+    while i < n:
+        c = text[i]
+        if state == "'":
+            out.append(c)
+            if c == "'":
+                state = None
+            i += 1
+            continue
+        if c == "\\" and i + 1 < n:
+            # bash quita la continuación de línea antes de tokenizar (no entre comillas
+            # simples ni en un comentario, que ya se tratan aparte).
+            if text[i + 1] != "\n":
+                out.append(text[i:i + 2])
+            i += 2
+            continue
+        # El comentario se descarta AQUÍ y su salto de línea se conserva: si lo quitara
+        # shlex, se comería el salto y la orden siguiente pasaría por texto de la anterior.
+        # Solo al inicio de palabra, mirando lo ya emitido (sin las continuaciones): tras
+        # `\ ` o `$(…)` el # es parte de la palabra.
+        word_start = not out or out[-1] in list(" \t\n;&|()")
+        if state is None and word_start and text.startswith(("[[", "]]"), i):
+            cond = c == "["
+        if state is None and c == "#" and word_start and not (protect and (braces or cond)):
+            if i >= eol:
+                eol = text.find("\n", i)
+                eol = n if eol < 0 else eol
+                if heredoc:
+                    last_sub = max(text.rfind("$(", i, eol), text.rfind("`", i, eol))
+            if last_sub < i:  # sin heredoc queda en -1
+                i = eol
+                continue
+        if state is None and c == "'":
+            state = "'"
+            out.append(c)
+            i += 1
+            continue
+        if c == '"':
+            state = None if state == '"' else '"'
+            out.append(c)
+            i += 1
+            continue
+        # Lo que abre `$`, `<` o `>` puede venir en la línea siguiente (`$\` + salto + `(`).
+        j = i + 1
+        while text.startswith("\\\n", j):
+            j += 2
+        nxt = text[j] if j < n else ""
+        if c == "$" and state is None and nxt == "'":
+            dec, i = _ansi_c(text, j + 1)
+            out.append("'" + dec.replace("'", "'\\''") + "'")
+            continue
+        if c == "$" and state is None and nxt == '"':
+            i = j  # $"…" es "…"
+            continue
+        if (c == "$" or (c in "<>" and state is None)) and nxt == "(":
+            inner, i = _paren(text, j + 1)
+            subs.append(inner)
+            out.append(SUBST)
+            continue
+        if c == "`":
+            inner, i = _backtick(text, i + 1)
+            subs.append(inner)
+            out.append(SUBST)
+            continue
+        if c == "$" and (nxt == "{" or nxt.isalnum() or (nxt and nxt in "_@*#?$!-")):
+            out.append(MARK + "$")
+            braces += nxt == "{"
+            i = j
+            continue
+        if c == "}" and braces:
+            braces -= 1
+        out.append(c)
+        i += 1
+    return "".join(out), subs
+
+
+def prepare_main(text: str) -> tuple[str, list[str]]:
+    """El prepare() anterior a SE-488 R3, tal cual: es la lectura que ya estaba en main.
+
+    No se corrige ni se refactoriza: garantiza que todo lo que aquella bloqueaba se siga
+    bloqueando (tests/python/test_merge_path_guard_invariant.py)."""
     out: list[str] = []
     subs: list[str] = []
     i, n, state = 0, len(text), None
@@ -436,11 +547,11 @@ def prepare(text: str) -> tuple[str, list[str]]:
     return "".join(out), subs
 
 
-def tokenize(text: str) -> list[str]:
+def tokenize(text: str, commenters: str = "") -> list[str]:
     lex = shlex.shlex(text, posix=True, punctuation_chars=PUNCT)
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
-    lex.commenters = "#"
+    lex.commenters = commenters  # vacío: los comentarios ya los quitó prepare()
     return list(lex)
 
 
@@ -481,7 +592,9 @@ def plain(text: str) -> str:
 
 
 class Analyzer:
-    def __init__(self) -> None:
+    def __init__(self, protect: bool = True, as_main: bool = False) -> None:
+        self.protect = protect  # lectura de los # (ver prepare)
+        self.as_main = as_main  # lectura anterior a R3 (ver prepare_main)
         self.stdin_shell = False
         # Ejecución a ciegas (HOLD r1 P1-1/P1-2): la orden sale de una variable o de
         # la salida de una sustitución. Se guardan los valores visibles en la orden
@@ -504,11 +617,23 @@ class Analyzer:
         if depth > MAX_DEPTH:
             raise Blocked("anidamiento de shells demasiado profundo para inspeccionarlo")
         try:
-            prepared, subs = prepare(text)
-            toks = tokenize(prepared)
+            if self.as_main:
+                prepared, subs = prepare_main(text)
+                toks = tokenize(prepared, "#")
+            else:
+                prepared, subs = prepare(text, self.protect)
+                toks = tokenize(prepared)
         except ValueError:
+            if self.as_main:
+                self.text_check(text, "orden no tokenizable")
+                return
             # Comillas sin cerrar: no hay tokenizado fiable; se juzga el texto plano.
-            self.text_check(text, "orden no tokenizable")
+            # La barra final de un comentario no continúa la línea y aquí no se sabe
+            # dónde hay comentarios: se juzga todo unido, todo cortado y cortando solo
+            # las líneas con un posible comentario.
+            cortada = re.sub(r"(?<!\\)\\+\r?\n", "\n", text)
+            for lectura in dict.fromkeys((text, cortada, cut_comment_backslashes(text))):
+                self.text_check(lectura, "orden no tokenizable")
             return
         self.subs_all.extend(subs)
         self.collect_values(toks, depth)
@@ -1435,21 +1560,35 @@ class Analyzer:
             self.rest(path, writes, [], data, github)
 
 
+def judge(text: str, protect: bool = True, as_main: bool = False) -> None:
+    """Lanza Blocked si la orden puede fusionar o aprobar una PR."""
+    an = Analyzer(protect, as_main)
+    an.text = text
+    an.check(text)
+    an.finish()
+    if an.stdin_shell:
+        if ENCODED_RE.search(plain(text)):
+            raise Blocked("texto decodificado hacia una shell: no se puede inspeccionar (fail-closed)")
+        an.text_check(text, "shell que lee de stdin, source o at")
+
+
 def main() -> int:
     raw = sys.stdin.buffer.read()
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         text = raw.decode("utf-8", "replace")
-    an = Analyzer()
-    an.text = text
+    # Con CRLF, un bash de Linux trata el \r como texto y uno que lo ignora (Git Bash con
+    # igncr) une las líneas partidas: se juzgan las dos lecturas, cada una entera.
     try:
-        an.check(text)
-        an.finish()
-        if an.stdin_shell:
-            if ENCODED_RE.search(plain(text)):
-                raise Blocked("texto decodificado hacia una shell: no se puede inspeccionar (fail-closed)")
-            an.text_check(text, "shell que lee de stdin, source o at")
+        # Invariante: primero la lectura de main, sobre la orden sin tocar. Las demás solo
+        # pueden añadir bloqueos; ninguna de ellas puede retirar uno de esta.
+        judge(text, as_main=True)
+        for variante in dict.fromkeys((text, text.replace("\r\n", "\n"))):
+            # Proteger un # deja su texto a la vista: si era un comentario, un apóstrofo
+            # suyo se traga las líneas siguientes. Se juzgan las dos lecturas.
+            for protect in (True, False) if "#" in variante else (True,):
+                judge(variante, protect)
     except Blocked as exc:
         print(str(exc))
         return 3

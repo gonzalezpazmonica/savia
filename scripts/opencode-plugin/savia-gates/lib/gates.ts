@@ -17,7 +17,7 @@ import { patchPaths, pinFor, protectsPath, verifyPin } from "./guard-pin"
 import { REGISTRY, trustedFor, verifyTrusted, wrapCommand } from "./trusted-guards"
 import type { TrustedGuards } from "./trusted-guards"
 import { resolveProjectRoot } from "./root"
-import { domeGuardVerdict, NATIVE_TWIN_HOOKS, strictest } from "./dome-guard"
+import { askCard, domeGuardVerdict, NATIVE_TWIN_HOOKS, strictest } from "./dome-guard"
 import { MCP_NATIVE_TWIN_HOOKS, mcpEffectVerdict, productionEnv } from "./mcp-effect-guard"
 
 /** El comando es el gemelo bash de una regla nativa, con o sin argumentos (`--solo-retransmision`). */
@@ -141,7 +141,7 @@ export async function createGates(init: GatesInit, flavor: Flavor) {
         domeGuardVerdict({ root, project: cwd, tool, input: v, sessionId: a.sessionID, env: process.env })))
       if (dome.decision !== "pass") {
         await auditLog({ event: "dome-guard", tool, decision: dome.decision, reason: dome.reason })
-        throw new Error(`savia-gates: DOME_${dome.decision.toUpperCase()}: ${dome.reason}`)
+        throw new Error(`savia-gates: DOME_${dome.decision.toUpperCase()}: ${askCard(dome, args, tool)}`)
       }
       // SE-508 S1: guard previo de efectos MCP/WebFetch/WebSearch, gemelo del hook mcp-effect-guard.sh (mismo
       // núcleo Python). Como en cúpulas, `ask` se aplica como bloqueo con el motivo. La delegación en Space

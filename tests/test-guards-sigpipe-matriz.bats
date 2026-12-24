@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # Ref: PR #1839, revisión de Codex (P2): matriz 1/70/300 KB × principio/final × una/varias líneas ×
-# SIGPIPE_REPS repeticiones (5 por defecto) para cada guard convertido. «final» es el final de lo que
-# el hook inspecciona: si recorta (TOPE, en caracteres), el dato queda justo antes del corte y el resto
-# del tamaño va detrás. Lo que cae pasado el corte no se mira: es un límite de esos hooks, no de aquí.
+# SIGPIPE_REPS repeticiones (5 por defecto) para cada guard convertido. «final»: con TOPE (caracteres)
+# el dato queda dentro de ese margen y el resto del tamaño va detrás. Las posiciones más allá las
+# cubre test-guards-entrada-entera.bats.
 # La matriz mide la carrera real; las reproducciones deterministas están en
 # test-guards-sigpipe-grandes.bats.
 

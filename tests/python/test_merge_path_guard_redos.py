@@ -63,9 +63,23 @@ class MergePathGuardText(unittest.TestCase):
         for payload in PATHOLOGICAL:
             with self.subTest(payload=payload[:20]):
                 self.assertGreaterEqual(len(payload), 49_000)
-                t0 = time.perf_counter()
+                t0 = time.process_time()  # CPU propia: la carga ajena no cuenta
                 _blocks(payload)
-                self.assertLess(time.perf_counter() - t0, 0.1)
+                self.assertLess(time.process_time() - t0, 0.1)
+
+    def test_muchas_almohadillas_en_un_heredoc_se_preparan_en_tiempo_lineal(self):
+        # Una sola línea: buscar su final y su sustitución en cada # era cuadrático.
+        payload = "cat <<EOF\n" + "# " * 50_000 + "$(x)\nEOF"
+        t0 = time.process_time()
+        mpg.prepare(payload)
+        self.assertLess(time.process_time() - t0, 0.5)
+
+    def test_muchas_barras_en_una_orden_no_tokenizable_en_tiempo_lineal(self):
+        # La vía de reserva recorría la racha de barras desde cada barra: era cuadrática.
+        payload = "echo '" + "\\" * 16_000
+        t0 = time.process_time()
+        mpg.Analyzer().check(payload)
+        self.assertLess(time.process_time() - t0, 0.5)
 
     def test_casos_de_bloqueo_se_mantienen(self):
         for text in BLOQUEA:

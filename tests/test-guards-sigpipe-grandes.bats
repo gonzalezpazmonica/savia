@@ -386,15 +386,14 @@ preparado() { git update-index --add --cacheinfo "100644,$(git hash-object -w --
 }
 
 # ── El changelog no promete más de lo que los hooks inspeccionan ─────────────
-@test "changelog: declara los cuatro recortes y que OpenCode no tiene la regla de perfiles" {
-  local f t n
+@test "changelog: declara la lectura entera, el plazo y que OpenCode no tiene la regla de perfiles" {
+  local f t
   f=$(grep -l 'texto corto que con uno largo' "$ROOT"/CHANGELOG.d/*.md "$ROOT/CHANGELOG.md")
   t=$(cat $f)
   run grep -F 'Ahora deciden igual con un texto corto' <<<"$t"
   [ "$status" -ne 0 ]
-  for n in 600 3000 8000 30000; do
-    grep -qF "$n caracteres" <<<"$t"
-  done
+  grep -qF 'Ahora lo miran entero' <<<"$t"
+  grep -qF '4 segundos' <<<"$t"
   grep -qF 'OpenCode no tiene' <<<"$t"
 }
 

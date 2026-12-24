@@ -381,3 +381,40 @@ body_con_contador() {
   done
   grep -q 'Límite: .*sin etiqueta reconocible' "$REPO/CHANGELOG.d/20261223-guards-recorte-2.md"
 }
+
+# ── Revisión r1 del tren L, P2-1: OLLAMA_TIMEOUT llega a (( )) y a curl ───────
+@test "clasificador: una orden dentro de OLLAMA_TIMEOUT no se ejecuta" {
+  export SOVEREIGNTY_DEADLINE=60 OLLAMA_TIMEOUT="EUID[\$(touch $BATS_TEST_TMPDIR/ejecutada)]"
+  run --separate-stderr classify <<<"$(text 200 fin nada)"
+  [ ! -e "$BATS_TEST_TMPDIR/ejecutada" ]
+  [ "$status" -eq 0 ] || { echo "$status $stderr"; false; }
+  [ "$(jq -r .label <<<"$output")" = "public" ]
+}
+
+@test "clasificador: un OLLAMA_TIMEOUT que no es un entero positivo usa el plazo por defecto" {
+  export FAKE_DELAY=1
+  local v
+  for v in abc 0 -1 ""; do
+    export OLLAMA_TIMEOUT="$v"
+    run --separate-stderr classify <<<"$(text 200 fin nada)"
+    [ "$status" -eq 0 ] || { echo "«$v»: $status $stderr"; false; }
+    [ "$(jq -r .label <<<"$output")" = "public" ]
+  done
+}
+
+@test "clasificador: un OLLAMA_TIMEOUT de más de 600 segundos usa el plazo por defecto" {
+  # El doble del modelo, envuelto para anotar con qué --max-time se le llama.
+  mv "$BIN/curl" "$BIN/curl.doble"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' \
+    "$BATS_TEST_TMPDIR/curl.args" "$BIN/curl.doble" > "$BIN/curl"
+  chmod +x "$BIN/curl"
+  local par v want
+  for par in 600:600 601:15 999999:15; do
+    v="${par%:*}" want="${par#*:}"
+    : > "$BATS_TEST_TMPDIR/curl.args"
+    OLLAMA_TIMEOUT="$v" run --separate-stderr classify <<<"$(text 200 fin nada)"
+    [ "$status" -eq 0 ] || { echo "«$v»: $status $stderr"; false; }
+    grep -a -- "/api/generate" "$BATS_TEST_TMPDIR/curl.args" | grep -aqF -- "--max-time $want " ||
+      { echo "«$v»: no se usó $want"; grep -ao -- "--max-time [0-9]*" "$BATS_TEST_TMPDIR/curl.args"; false; }
+  done
+}

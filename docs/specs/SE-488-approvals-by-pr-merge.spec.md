@@ -315,6 +315,25 @@ vuelve a revisión.
   de cambios de repo, email y clave, aceptación de la configuración exacta y
   rechazo por ausencia del fichero.
 
+## Evidencia por criterio — 2026-12-24
+
+| Criterio | Estado | Evidencia o bloqueo |
+|---|---|---|
+| AC-1 | En main (S1, #1524) | `scripts/approval-receipt.py`; `tests/python/test_approval_receipt.py`, clases `R1Artefacto` y `R2Recibo` |
+| AC-1b | En main (S1) | clase `AC1bConsumo` del mismo test |
+| AC-2 | En main (S1) | clases `AC2FailClosed` y `AC3Auditoria2` |
+| AC-3 | Pendiente | cambia `scripts/operator-grant.sh` (núcleo de gobernanza) y depende de AC-7. Hay consumidores del verificador en `scripts/merge-sprint-policy.py` (SE-512 S1), no este |
+| AC-4 | Sin cambios | `block-force-push.sh` no se toca |
+| AC-5 | Pendiente | PR de Yema |
+| AC-6 | Pendiente | necesita el repo de aprobaciones y la App (operadora) |
+| AC-7 | Pendiente | prueba real con la App (operadora). Ningún consumidor de R4 se conecta sin ella |
+| AC-8 | Pendiente | piloto en el móvil (operadora) |
+| AC-9 | Parcial | guard de R3 en Claude Code corregido solo para los casos probados en `tests/bats/test-merge-path-guard.bats` (comentarios, continuación de línea y algunos `#` que no comentan). No interpreta la gramática completa de la shell: el análisis de texto es una ayuda y la barrera es el ruleset de GitHub. El binding de OpenCode (`.opencode/plugins/guards/validate-bash-global.ts`) no llama al analizador: parche entregado a la operadora, sin aplicar. SAM FRESH no medido |
+
+El guard de R3 no distingue repos: bloquea toda fusión y toda reseña `APPROVE`,
+también las del repo de aprobaciones. Una reseña sin `APPROVE` no da autoridad y
+pasa.
+
 ## OpenCode Implementation Plan
 
 ### Bindings touched
