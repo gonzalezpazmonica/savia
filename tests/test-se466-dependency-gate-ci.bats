@@ -83,6 +83,44 @@ job_block() {
   [ "$status" -eq 0 ]
 }
 
+# Ejecuta el `run:` real del paso del gate en un repo de juguete: la rama destino trae un gate que sale
+# $1 y el árbol de trabajo (la PR) uno que sale $2. $1 = «-»: la rama destino no trae el gate.
+run_step_gate() {
+  local R="$BATS_TEST_TMPDIR/repo" T="$BATS_TEST_TMPDIR/runner"
+  mkdir -p "$R/scripts" "$T"
+  python3 -I -c 'import sys,yaml
+steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["dependency-audit"]["steps"]
+print(next(s["run"] for s in steps if s.get("name", "").startswith("Gate OSV")))' "$CI" > "$T/step.sh"
+  git -C "$R" init -q
+  : > "$R/README"
+  [ "$1" = "-" ] || printf 'import sys\nprint("gate-destino"); sys.exit(%s)\n' "$1" > "$R/scripts/osv-lockfile-audit.py"
+  git -C "$R" add -A
+  git -C "$R" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m destino
+  git -C "$R" fetch -q . HEAD
+  mkdir -p "$R/scripts"
+  printf 'import sys\nprint("gate-pr"); sys.exit(%s)\n' "$2" > "$R/scripts/osv-lockfile-audit.py"
+  (cd "$R" && RUNNER_TEMP="$T" bash -e "$T/step.sh")
+}
+
+@test "el gate de la PR es el de la rama destino: la copia de la PR no cambia un bloqueo" {
+  run run_step_gate 1 0
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"gate-destino"* ]]
+  [[ "$output" != *"gate-pr"* ]]
+}
+
+@test "el gate de la rama destino en verde pasa aunque la copia de la PR falle" {
+  run run_step_gate 0 1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"gate-destino"* ]]
+}
+
+@test "sin gate en la rama destino falla cerrado y no usa el de la PR" {
+  run run_step_gate - 0
+  [ "$status" -ne 0 ]
+  [[ "$output" != *"gate-pr"* ]]
+}
+
 @test "la línea base versionada existe y es JSON con lista de excepciones" {
   run python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert isinstance(d["exceptions"], list)' \
     "$ROOT/docs/security/osv-baseline.json"
