@@ -198,6 +198,16 @@ passes() {
   passes $'echo [[ x\n# it\'s\ngh pr view 1 # gh pr merge 1\n# it\'s'
 }
 
+@test "bloquea tras un # pegado a una palabra con un apóstrofo detrás (lo que main bloquea)" {
+  both_block $'cat <<EOF\nrepo#12 isn\'t ready\nEOF\ngh pr merge 1\n# it\'s done'
+  both_block $'cat <<\'EOF\'\nrepo#12 isn\'t ready\nEOF\ngh pr merge 1\n# it\'s done'
+  both_block $'${X/ #}gh pr merge 1\n$e'
+}
+
+@test "negativo: consulta junto a un repo citado con # y apóstrofos pasa" {
+  passes $'cat <<EOF\nrepo#12 isn\'t ready\nEOF\ngh pr view 1\n# it\'s done'
+}
+
 @test "negativo: el texto de un comentario no bloquea" {
   passes 'gh pr view 1 # luego: gh pr merge 1'
   passes $'# no ejecutar gh pr merge\ngh pr view 1'
