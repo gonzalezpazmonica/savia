@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="light dark">
+<title>Savia: lo que recuerdo</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --fondo: #f6f6f4; --caja: #ffffff; --texto: #1b1d1c; --suave: #535955;
+    --borde: #c9cec9; --mio: #dcebe3; --acento: #1f6a4a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fondo: #121413; --caja: #1d201e; --texto: #eceeec; --suave: #b0b8b2;
+      --borde: #3b423d; --mio: #213b2f; --acento: #7fd0a9;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--fondo); color: var(--texto);
+    font: 1.125rem/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; height: 100vh; height: 100dvh;
+    max-width: 34rem; margin: 0 auto;
+  }
+  header { padding: 0.6rem 1rem; border-bottom: 1px solid var(--borde); }
+  h1 { font-size: 1.25rem; margin: 0; }
+  header p { margin: 0; font-size: 0.9rem; color: var(--suave); }
+  main { flex: 1; min-height: 6rem; overflow-y: auto; padding: 0.75rem 1rem; }
+  .msg { position: relative; max-width: 90%; margin: 0 0 0.6rem; padding: 0.6rem 0.8rem; border-radius: 0.9rem; overflow-wrap: anywhere; }
+  .msg p { margin: 0 0 0.4rem; }
+  .msg p:last-child { margin: 0; }
+  .savia { background: var(--caja); border: 1px solid var(--borde); }
+  .tu { background: var(--mio); margin-left: auto; width: fit-content; }
+  .nota, .dia { text-align: center; color: var(--suave); font-size: 0.95rem; margin: 0.9rem 0; }
+  .dia { font-weight: 600; font-size: 1rem; }
+  blockquote { margin: 0.3rem 0 0.5rem; padding-left: 0.7rem; border-left: 4px solid var(--acento); font-weight: 600; }
+  .origen { color: var(--suave); font-size: 1rem; }
+  ol { margin: 0.4rem 0 0; padding-left: 1.6rem; }
+  li { margin-bottom: 0.5rem; }
+  #respuestas {
+    border-top: 1px solid var(--borde); padding: 0.6rem 1rem max(0.6rem, env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 0.5rem; max-height: 55dvh; overflow-y: auto;
+  }
+  button {
+    flex: none; min-height: 48px; width: 100%; padding: 0.5rem 1rem;
+    font: inherit; font-weight: 600; color: var(--texto); background: var(--caja);
+    border: 2px solid var(--acento); border-radius: 0.75rem; cursor: pointer;
+  }
+  button.aparte { border-style: dashed; border-color: var(--borde); color: var(--suave); font-weight: 400; }
+  button:focus-visible, .msg:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+  .solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Savia</h1>
+  <p>Ejemplo con datos inventados. No envía ni guarda nada.</p>
+</header>
+<main id="charla" role="log" aria-live="polite" aria-label="Conversación con Savia" tabindex="0"></main>
+<div id="respuestas" role="group" aria-label="Tus respuestas"></div>
+<noscript><p>Para ver el ejemplo hace falta abrir este fichero en un navegador con JavaScript.</p></noscript>
+<script>
+"use strict";
+var charla = document.getElementById("charla");
+var respuestas = document.getElementById("respuestas");
+var TOPE = 4;
+var SEMANA = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+var dia, ideas, numero, pintadoEn, hecho, avisado;
+
+function fecha(d) {
+  var f = new Date(2026, 11, 24 + d);
+  var meses = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+    "septiembre", "octubre", "noviembre", "diciembre"];
+  return { corta: f.getDate() + " de " + meses[f.getMonth()], semana: SEMANA[f.getDay()] };
+}
+function cuando(d) {
+  var c = fecha(d).corta;
+  if (d === dia) return "hoy, " + c;
+  if (d === dia - 1) return "ayer, " + c;
+  return "el " + c;
+}
+
+function el(tag, texto, clase) {
+  var e = document.createElement(tag);
+  if (texto) e.textContent = texto;
+  if (clase) e.className = clase;
+  return e;
+}
+function burbuja(quien, partes) {
+  var caja = el("div", "", "msg " + quien);
+  caja.tabIndex = -1;
+  caja.appendChild(el("span", quien === "tu" ? "Tú: " : "Savia: ", "solo-lector"));
+  partes.forEach(function (p) {
+    caja.appendChild(typeof p === "string" ? el("p", p) : p);
+  });
+  charla.appendChild(caja);
+  return caja;
+}
+function savia() { return burbuja("savia", [].slice.call(arguments)); }
+function tu(texto) { return burbuja("tu", [texto]); }
+function nota(texto, clase) { charla.appendChild(el("p", texto, clase || "nota")); }
+
+/* Cada opción: [texto, qué hace, es un gesto y no una frase]. */
+function opciones(lista) {
+  respuestas.textContent = "";
+  pintadoEn = Date.now();
+  lista.forEach(function (o) {
+    var b = el("button", o[0], o[2] ? "aparte" : "");
+    b.type = "button";
+    b.addEventListener("click", function () {
+      /* Un doble toque no debe contestar la pregunta siguiente. */
+      if (Date.now() - pintadoEn < 400) return;
+      if (!o[2]) tu(o[0]);
+      var antes = charla.children.length;
+      o[1]();
+      var nuevo = charla.children[antes];
+      charla.scrollTop = charla.scrollHeight;
+      if (nuevo && nuevo.tabIndex === -1) nuevo.focus({ preventScroll: true });
+      else charla.focus({ preventScroll: true });
+    });
+    respuestas.appendChild(b);
+  });
+}
+
+function pendientes() { return ideas.filter(function (i) { return i.estado === "pendiente"; }); }
+function guardados() {
+  return ideas.filter(function (i) { return i.estado === "guardado"; })
+    .sort(function (a, b) { return a.n - b.n; });
+}
+
+/* Preguntas del día: una tanda, cuatro como mucho. */
+function tanda(intro) {
+  var lote = pendientes().slice(0, TOPE);
+  var fuera = pendientes().length - lote.length;
+  if (!lote.length) { menu(0); return; }
+  var texto = intro(lote.length);
+  if (fuera) texto += " Como mucho pregunto " + (TOPE === 4 ? "cuatro" : TOPE) +
+    " al día, así que " + (fuera === 1 ? "la que falta queda" : "las que faltan quedan") + " para otro día.";
+  savia(texto);
+  preguntar(lote, 0, fuera);
+}
+function preguntar(lote, k, fuera) {
+  var idea = lote[k];
+  var frase = el("blockquote", "«" + idea.texto + "»");
+  savia(
+    el("p", lote.length > 1 ? "¿Guardo esto? (" + (k + 1) + " de " + lote.length + ")" : "¿Guardo esto?"),
+    frase,
+    el("p", "Sale de " + idea.sale + " " + cuando(0) + ": «" + idea.dijiste + "»", "origen")
+  );
+  function seguir() {
+    if (k + 1 < lote.length) preguntar(lote, k + 1, fuera);
+    else { savia("Ya está. No tengo más preguntas por hoy."); menu(fuera); }
+  }
+  opciones([
+    ["Guardar", function () {
+      idea.estado = "guardado"; idea.n = ++numero; idea.aprobado = dia;
+      savia("Guardado. Es el recuerdo " + idea.n + "."); seguir();
+    }],
+    ["No guardar", function () {
+      idea.estado = "rechazado";
+      savia("No lo guardo. Borro la frase y no te la vuelvo a proponer con estas mismas palabras."); seguir();
+    }],
+    ["Ahora no", function () {
+      savia("Vale. No lo guardo; te lo preguntaré otro día."); seguir();
+    }],
+    ["Cerrar sin contestar", function () {
+      idea.sinContestar = true;
+      nota("Cierras el móvil sin contestar. No se guarda nada y Savia no insiste hoy.");
+      opciones([["Pasar al día siguiente", manana, true]]);
+    }, true]
+  ]);
+}
+
+function menu(fuera) {
+  var o = [];
+  if (fuera) o.push(["¿Y lo que falta por preguntar?", function () {
+    savia("Hoy ya te he preguntado cuatro cosas. No pregunto más hasta otro día.");
+    menu(0);
+  }]);
+  if (!hecho) o.push(["Prepara los cambios de hoy", trabajar]);
+  o.push(["¿Qué recuerdas?", function () { recordar(fuera); }]);
+  opciones(o.concat(gestos()));
+}
+function gestos() {
+  var g = [["Pasar al día siguiente", manana, true]];
+  if (dia >= 2) g.push(["Volver a empezar", empezar, true]);
+  return g;
+}
+
+function recordar(fuera) {
+  var lista = guardados();
+  if (!lista.length) {
+    savia("No tengo ningún recuerdo guardado.");
+    menu(fuera);
+    return;
+  }
+  var ol = el("ol");
+  lista.forEach(function (i) {
+    var li = el("li", "«" + i.texto + "». Lo aprobaste " + cuando(i.aprobado) + ".");
+    li.value = i.n;
+    ol.appendChild(li);
+  });
+  savia("Recuerdo esto:", ol);
+  var elegido = lista.filter(function (i) { return i.n === 2; })[0] || lista[0];
+  var o = [["Olvida el " + elegido.n, function () { olvidar(elegido, fuera); }]];
+  if (!hecho) o.push(["Prepara los cambios de hoy", trabajar]);
+  opciones(o.concat(gestos()));
+}
+
+function olvidar(idea, fuera) {
+  savia(el("p", "¿Olvido el recuerdo " + idea.n + "?"), el("blockquote", "«" + idea.texto + "»"));
+  opciones([
+    ["Sí, olvídalo", function () {
+      idea.estado = "olvidado";
+      savia("Olvidado. Desde ahora no lo uso. Lo que ya se habló en conversaciones anteriores no se borra.");
+      menu(fuera);
+    }],
+    ["No, déjalo", function () { savia("Lo dejo como estaba."); menu(fuera); }]
+  ]);
+}
+
+function manana() {
+  dia += 1;
+  hecho = false;
+  var f = fecha(dia);
+  nota(f.semana + ", " + f.corta, "dia");
+  nota("Conversación nueva.");
+  menu(0);
+}
+
+/* Se pregunta al cerrar una tarea, nunca a mitad, y una sola vez al día. */
+function trabajar() {
+  var agrupar = ideas[0];
+  hecho = true;
+  /* La respuesta se queda sola en pantalla; las preguntas llegan cuando la tarea se cierra. */
+  function despues() {
+    if (!pendientes().length) { cerrar(); return; }
+    opciones([["Gracias, ya está", cerrar]]);
+  }
+  function cerrar() {
+    if (!avisado && ideas.some(function (i) { return i.estado === "rechazado"; })) {
+      avisado = true;
+      savia("Lo que me dijiste que no guardara no vuelvo a preguntártelo.");
+    }
+    tanda(function (n) {
+      var sin = ideas.some(function (i) { return i.sinContestar && i.estado === "pendiente"; });
+      ideas.forEach(function (i) { i.sinContestar = false; });
+      return (sin ? "La última vez te quedó una pregunta sin contestar; no guardé nada. " : "") +
+        (n === 1 ? "Me queda una cosa por preguntarte." : "Me quedan " + n + " cosas por preguntarte.");
+    });
+  }
+  if (agrupar.estado === "guardado") {
+    savia("Hecho: van juntos en una sola propuesta.",
+      el("p", "Lo hago así porque lo aprobaste " + cuando(agrupar.aprobado) + ": «" +
+        agrupar.texto + "» (recuerdo " + agrupar.n + ").", "origen"));
+    despues();
+    return;
+  }
+  savia("No tengo guardado cómo quieres los cambios. ¿Juntos o por separado?");
+  opciones([
+    ["Juntos", function () { savia("Hecho: van en una sola propuesta. Solo por esta vez."); despues(); }],
+    ["Por separado", function () { savia("Hecho: van por separado. Solo por esta vez."); despues(); }]
+  ]);
+}
+
+function empezar() {
+  dia = 0; numero = 0; hecho = true; avisado = false;
+  ideas = [
+    ["Las propuestas de cambio se agrupan, no se abren sueltas", "lo que decidiste", "Junta los cambios, no me abras propuestas sueltas."],
+    ["Antes de publicar se repasan las pruebas", "lo que pediste", "Repasa las pruebas antes de publicar nada."],
+    ["Los informes se entregan siempre en Word", "lo que pediste", "Hoy el informe en Word, que lo quiero imprimir."],
+    ["Las fechas se escriben con el mes en letra", "lo que pediste", "En las fechas pon el mes en letra."],
+    ["Los documentos empiezan con un resumen de tres líneas", "lo que pediste", "Empieza el documento con un resumen de tres líneas."]
+  ].map(function (d) { return { texto: d[0], sale: d[1], dijiste: d[2], estado: "pendiente" }; });
+  charla.textContent = "";
+  var f = fecha(0);
+  nota(f.semana + ", " + f.corta, "dia");
+  ideas.forEach(function (i) { tu(i.dijiste); });
+  savia("Hecho, todo como me has pedido.");
+  tanda(function (n) { return "Antes de cerrar, te pregunto " + (n === 4 ? "cuatro" : n) + " cosas para otros días."; });
+  charla.scrollTop = charla.scrollHeight;
+}
+
+empezar();
+</script>
+</body>
+</html>

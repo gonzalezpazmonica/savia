@@ -142,7 +142,7 @@ Vuelta atrás general: con el interruptor apagado Savia funciona como hoy. Ning�
 5. Savia propone algo que no es verdad. Tocas «No guardar» y no vuelve a proponértelo con el mismo texto.
 
 ### Palabras de la persona
-Pendiente. No hay cita literal; se recoge al enseñar las escenas.
+«Sí, prototipo primero» (2026-12-24, al enseñarle las cinco escenas por pregunta interactiva).
 
 ### Qué SÍ será
 - Recuerdos que tú apruebas, con su origen, y que puedes ver y retirar.
@@ -154,10 +154,15 @@ Pendiente. No hay cita literal; se recoge al enseñar las escenas.
 - No es otra aplicación.
 
 ### Confirmación
-Pendiente. SE-505 la exige antes de pasar a APPROVED.
+- fecha: 2026-12-24
+- respuesta: «Sí, prototipo primero»
+
+Confirma las cinco escenas y el orden: prototipo antes de aprobar. No confirma el prototipo.
 
 ## Slice S0 — Prototipo navegable
-- prototipo: pendiente. La pregunta y la lista, con datos inventados, probadas en el móvil.
+- prototipo: [docs/specs/assets/SE-576-prototipo.html](assets/SE-576-prototipo.html) — un solo fichero sin red ni dependencias que se recorre tocando, con datos inventados: la pregunta con su origen, guardar, no guardar y ahora no, la cita al día siguiente, la lista, olvidar con confirmación, la propuesta falsa que no vuelve, no contestar y el tope de cuatro al día. No envía ni guarda nada. Probado en Chromium a tamaño de móvil; falta que la operadora lo use en su dispositivo.
+
+Lo que el prototipo decide y las secciones anteriores no fijan, para confirmar o cambiar al usarlo: sin respuesta, no se guarda nada, ese día no se pregunta más y otro día se vuelve a preguntar; cada recuerdo conserva su número aunque se olvide otro anterior.
 
 ### Confirmación del prototipo
 Pendiente.
@@ -183,12 +188,17 @@ Pendiente.
 | AC-15 | **Negativo:** tras «no guardar», el mismo texto no se vuelve a preguntar, ni en esa sesión ni en una nueva; del pendiente solo queda su huella y el texto no aparece en ningún fichero del estado del adaptador | S1 |
 | AC-16 | Con recuerdos sintéticos, el juez de conflictos recibe los vigentes, con la ruta de memoria derivada del proyecto en curso, y cita el que contradice el borrador. **Negativo:** sin memoria accesible lo dice y no puntúa «sin conflicto» | S3 |
 
+## Decisiones tomadas
+
+| Id | Decisión | Fecha | Respuesta literal |
+|---|---|---|---|
+| D2 | En la primera fase solo entra N1: reglas del proyecto sin personas. En Cortex este cliente sigue `NOT_TESTED` y sus contratos solo cubren datos inventados (sección 4) | 2026-12-24 | «N1, reglas del proyecto sin personas» |
+
 ## Decisiones pendientes
 
 | Id | Pregunta | Opciones | Recomendación |
 |---|---|---|---|
 | D1 | Cómo se aprueba en la primera fase | A pregunta en la sesión; B fusionar PR; C pantalla propia | A, con B antes de N2 |
-| D2 | Qué datos reales pueden entrar en la primera fase | Solo inventados; N1; N1 y N2 | N1, sabiendo que en Cortex este cliente está `NOT_TESTED` y sus contratos solo cubren datos inventados |
 | D3 | Qué pasa con la memoria automática del cliente | Notas sin autoridad; desactivarla (por comprobar que el cliente lo permite); copiarle los recuerdos | Notas sin autoridad |
 | D4 | Recuerdo contra regla del repositorio | Gana la regla; gana el recuerdo; preguntar cada vez | Gana la regla |
 | D5 | Lecciones dentro o fuera de Cortex | Fuera, donde están; migrarlas | Fuera |
