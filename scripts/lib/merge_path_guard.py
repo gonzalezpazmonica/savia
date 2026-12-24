@@ -380,15 +380,18 @@ def _backtick(s: str, i: int) -> tuple[str, int]:
     raise ValueError("acento grave sin cerrar")
 
 
-def prepare(text: str) -> tuple[str, list[str]]:
-    """Decodifica $'…', extrae sustituciones y marca expansiones vivas."""
+def prepare(text: str, protect: bool = True) -> tuple[str, list[str]]:
+    """Decodifica $'…', extrae sustituciones y marca expansiones vivas.
+
+    ``protect``: un # dentro de ${…}, de [[ … ]] o junto a un heredoc no comenta. Sin ella,
+    todo # al inicio de palabra comenta."""
     out: list[str] = []
     subs: list[str] = []
     i, n, state = 0, len(text), None
     braces = 0  # ${ … } abiertas: ahí un # es texto, no comentario
     # En un heredoc sin comillas el # tampoco comenta y la sustitución se ejecuta. No se
     # delimita el cuerpo: con uno presente, ningún comentario con sustitución se descarta.
-    heredoc = bool(HEREDOC_LIVE.search(text))
+    heredoc = protect and bool(HEREDOC_LIVE.search(text))
     cond = False  # dentro de [[ … ]]: en `=~ (#)` el # es parte de la expresión
     # Final de la línea en curso y posición de su última sustitución: se calculan una vez
     # por línea, no en cada # (una línea larga de # costaba tiempo cuadrático).
@@ -415,7 +418,7 @@ def prepare(text: str) -> tuple[str, list[str]]:
         word_start = not out or out[-1] in list(" \t\n;&|()")
         if state is None and word_start and text.startswith(("[[", "]]"), i):
             cond = c == "["
-        if state is None and c == "#" and not braces and not cond and word_start:
+        if state is None and c == "#" and word_start and not (protect and (braces or cond)):
             if i >= eol:
                 eol = text.find("\n", i)
                 eol = n if eol < 0 else eol
@@ -513,7 +516,8 @@ def plain(text: str) -> str:
 
 
 class Analyzer:
-    def __init__(self) -> None:
+    def __init__(self, protect: bool = True) -> None:
+        self.protect = protect  # lectura de los # (ver prepare)
         self.stdin_shell = False
         # Ejecución a ciegas (HOLD r1 P1-1/P1-2): la orden sale de una variable o de
         # la salida de una sustitución. Se guardan los valores visibles en la orden
@@ -536,7 +540,7 @@ class Analyzer:
         if depth > MAX_DEPTH:
             raise Blocked("anidamiento de shells demasiado profundo para inspeccionarlo")
         try:
-            prepared, subs = prepare(text)
+            prepared, subs = prepare(text, self.protect)
             toks = tokenize(prepared)
         except ValueError:
             # Comillas sin cerrar: no hay tokenizado fiable; se juzga el texto plano.
@@ -1470,9 +1474,9 @@ class Analyzer:
             self.rest(path, writes, [], data, github)
 
 
-def judge(text: str) -> None:
+def judge(text: str, protect: bool) -> None:
     """Lanza Blocked si la orden puede fusionar o aprobar una PR."""
-    an = Analyzer()
+    an = Analyzer(protect)
     an.text = text
     an.check(text)
     an.finish()
@@ -1492,7 +1496,10 @@ def main() -> int:
     # igncr) une las líneas partidas: se juzgan las dos lecturas, cada una entera.
     try:
         for variante in dict.fromkeys((text, text.replace("\r\n", "\n"))):
-            judge(variante)
+            # Proteger un # deja su texto a la vista: si era un comentario, un apóstrofo
+            # suyo se traga las líneas siguientes. Se juzgan las dos lecturas.
+            for protect in (True, False) if "#" in variante else (True,):
+                judge(variante, protect)
     except Blocked as exc:
         print(str(exc))
         return 3
