@@ -390,6 +390,9 @@ def prepare(text: str) -> tuple[str, list[str]]:
     # delimita el cuerpo: con uno presente, ningún comentario con sustitución se descarta.
     heredoc = bool(HEREDOC_LIVE.search(text))
     cond = False  # dentro de [[ … ]]: en `=~ (#)` el # es parte de la expresión
+    # Final de la línea en curso y posición de su última sustitución: se calculan una vez
+    # por línea, no en cada # (una línea larga de # costaba tiempo cuadrático).
+    eol, last_sub = -1, -1
     while i < n:
         c = text[i]
         if state == "'":
@@ -413,10 +416,13 @@ def prepare(text: str) -> tuple[str, list[str]]:
         if state is None and word_start and text.startswith(("[[", "]]"), i):
             cond = c == "["
         if state is None and c == "#" and not braces and not cond and word_start:
-            j = text.find("\n", i)
-            j = n if j < 0 else j
-            if not (heredoc and ("$(" in text[i:j] or "`" in text[i:j])):
-                i = j
+            if i >= eol:
+                eol = text.find("\n", i)
+                eol = n if eol < 0 else eol
+                if heredoc:
+                    last_sub = max(text.rfind("$(", i, eol), text.rfind("`", i, eol))
+            if last_sub < i:  # sin heredoc queda en -1
+                i = eol
                 continue
         if state is None and c == "'":
             state = "'"
@@ -534,7 +540,10 @@ class Analyzer:
             toks = tokenize(prepared)
         except ValueError:
             # Comillas sin cerrar: no hay tokenizado fiable; se juzga el texto plano.
-            self.text_check(text, "orden no tokenizable")
+            # La barra final de un comentario no continúa la línea y aquí no se sabe
+            # dónde hay comentarios: se juzga unida y también con un salto de línea.
+            for lectura in dict.fromkeys((text, re.sub(r"\\+\r?\n", "\n", text))):
+                self.text_check(lectura, "orden no tokenizable")
             return
         self.subs_all.extend(subs)
         self.collect_values(toks, depth)
