@@ -194,12 +194,13 @@ bash_payload() { payload Bash "$(jq -cn --arg c "$1" '{command:$c}')"; }
 }
 
 @test "P2-3: a code point one engine does not know yet is kept by both, controls are not" {
-  # U+088F y U+1FAEA: sin asignar en Unicode 16, asignados en 17. U+E000 (privado) y U+200B (formato) se tapan.
-  odd="$WS/vaults/gallinero/a"$'\u088f\U0001faea\ue000\u200b'".md"
+  # U+088F y U+1FAEA: sin asignar en Unicode 16, asignados en 17; U+0378 sigue sin asignar en los dos.
+  # U+E000 (privado) y U+200B (formato) se tapan.
+  odd="$WS/vaults/gallinero/a"$'\u088f\U0001faea\u0378\ue000\u200b'".md"
   p="$(payload Write "$(jq -cn --arg f "$odd" '{file_path:$f,content:"x"}')")"
   b="$(bash_reason "$p")"
   echo "$b"
-  [[ "$b" == *"vaults/gallinero/a"$'\u088f\U0001faea'"??.md"* ]]
+  [[ "$b" == *"vaults/gallinero/a"$'\u088f\U0001faea\u0378'"??.md"* ]]
   [[ "$b" == "$(ts_reason "$p")" ]]
 }
 
