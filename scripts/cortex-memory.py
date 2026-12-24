@@ -44,8 +44,8 @@ PERMITIDOS = frozenset(string.ascii_letters + string.digits + string.punctuation
 # Filtro determinista de nivel. Para secretos y datos con forma reconocible; no sabe
 # si una frase habla de una persona.
 PROHIBIDOS = [
-    # Los prefijos van partidos para que el escáner de confidencialidad no tome el filtro por una clave.
-    ("una clave o un token", r"AK" r"IA[0-9A-Z]{16}|gh" r"[pousr]_[A-Za-z0-9]{20,}|github" r"_pat_|sk-[A-Za-z0-9_-]{16,}|"
+    # Un prefijo va partido para que el escáner de confidencialidad no tome el filtro por una clave.
+    ("una clave o un token", r"AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|github" r"_pat_|sk-[A-Za-z0-9_-]{16,}|"
                              r"xox[bap]-|eyJ[A-Za-z0-9_-]{10,}\.|-----BEGIN|(?=[A-Za-z0-9+/_=-]*\d)"
                              r"(?=[A-Za-z0-9+/_=-]*[A-Za-z])[A-Za-z0-9+/_=-]{32,}"),
     ("una contraseña", r"(?i)\b(password|passwd|contrase[ñn]a|clave|token|secreto|secret|api[_-]?key|pat|pin)\b"

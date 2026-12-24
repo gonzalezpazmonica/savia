@@ -826,3 +826,9 @@ PY
   run grep -r "$PEDIDO" "$STATE"
   [ "$status" -ne 0 ]
 }
+
+@test "filtro negativo: el prefijo de un token fino de GitHub se sigue rechazando" {
+  propose "el token es github""_pat_inventado"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"una clave o un token"* ]]
+}
