@@ -82,6 +82,19 @@ ilegibles() { todos 2 "$CORTADO" "$SUELTO" "$LISTA" "$TEXTO"; }
   H=block-gitignored-references todos 0 "${SIN_RUTA[@]}" '' "$EDICION"
 }
 
+@test "memoria: JSON cortado, texto suelto, lista y tool_input texto bloquean" {
+  H=mind-virus-write-gate AVISO='no se pudo leer la entrada' ilegibles
+}
+
+@test "memoria: otras raíces y tool_input que no son objeto bloquean" {
+  H=mind-virus-write-gate AVISO='no se pudo leer la entrada' todos 2 "${OTROS[@]}"
+}
+
+@test "memoria: sin ruta, entrada vacía, edición normal y orden de consola pasan" {
+  H=mind-virus-write-gate todos 0 "${SIN_RUTA[@]}" '' "$EDICION" \
+    '{"tool_name":"Bash","tool_input":{"command":"git status"}}'
+}
+
 @test "contrato de capas: las cuatro entradas ilegibles ya bloqueaban" {
   H=validate-layer-contract AVISO='SE-001' ilegibles
 }
