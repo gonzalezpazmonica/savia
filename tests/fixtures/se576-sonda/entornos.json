@@ -1,0 +1,45 @@
+{
+ "terminal": {
+  "observado": true,
+  "entorno": {
+   "CLAUDE_CODE_ENTRYPOINT": "cli",
+   "CLAUDE_CODE_SESSION_ATTENDED": "1"
+  }
+ },
+ "programada": {
+  "observado": true,
+  "entorno": {
+   "CLAUDE_CODE_ENTRYPOINT": "cli",
+   "CLAUDE_CODE_SESSION_ATTENDED": "1"
+  }
+ },
+ "print": {
+  "observado": true,
+  "entorno": {
+   "CLAUDE_CODE_ENTRYPOINT": "sdk-cli",
+   "CLAUDE_CODE_SESSION_ATTENDED": "0"
+  }
+ },
+ "segundo_plano": {
+  "observado": true,
+  "entorno": {
+   "CLAUDE_CODE_ENTRYPOINT": "cli",
+   "CLAUDE_CODE_SESSION_ATTENDED": "0",
+   "CLAUDE_JOB_DIR": "/inventado/jobs/x"
+  }
+ },
+ "sin_marca_de_atencion": {
+  "observado": false,
+  "entorno": {
+   "CLAUDE_CODE_ENTRYPOINT": "cli"
+  }
+ },
+ "atendida_con_trabajo": {
+  "observado": false,
+  "entorno": {
+   "CLAUDE_CODE_ENTRYPOINT": "cli",
+   "CLAUDE_CODE_SESSION_ATTENDED": "1",
+   "CLAUDE_JOB_DIR": "/inventado/jobs/x"
+  }
+ }
+}

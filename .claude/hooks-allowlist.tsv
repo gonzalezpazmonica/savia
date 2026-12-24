@@ -8,3 +8,7 @@ block-sensitive-tracking.sh	SE-258 Slice 1 — WIRE-READY. Blocks Write/Edit on 
 pre-llm-tabular-detect.sh	SE-296/SE-324 — OpenCode-only PreLLM event, retirado de settings.json en 74ce287e por no ser soportado por Claude Code; activo via OpenCode, sin registro en settings.json.
 post-turn-tabular-audit.sh	SE-296 — OpenCode-only PostTurn event, retirado de settings.json en 74ce287e por no ser soportado por Claude Code; activo via OpenCode, sin registro en settings.json.
 pre-commit-no-new-features.sh	SE-291 — OpenCode-only PreCommit event, retirado de settings.json en 74ce287e por no ser soportado por Claude Code; activo via OpenCode, sin registro en settings.json.
+cortex-memory-ask-post.sh	SE-576 S1 — WIRE-READY, memoria apagada de fábrica. Sin registrar hasta la prueba del móvil; al aplicar el registro, quitar esta línea.
+cortex-memory-ask-pre.sh	SE-576 S1 — WIRE-READY, memoria apagada de fábrica. Sin registrar hasta la prueba del móvil; al aplicar el registro, quitar esta línea.
+cortex-memory-prompt.sh	SE-576 S1 — WIRE-READY, memoria apagada de fábrica. Sin registrar hasta la prueba del móvil; al aplicar el registro, quitar esta línea.
+cortex-memory-stop.sh	SE-576 S1 — WIRE-READY, memoria apagada de fábrica. Sin registrar hasta la prueba del móvil; al aplicar el registro, quitar esta línea.

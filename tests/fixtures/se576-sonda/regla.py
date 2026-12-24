@@ -10,18 +10,18 @@ import os
 import string
 import sys
 
-OPCIONES = [{"label": "Guardar", "description": "Queda como recuerdo"},
-            {"label": "No guardar", "description": "Se descarta"},
-            {"label": "Ahora no", "description": "Se vuelve a preguntar otro dia"}]
-PREFIJO, SUFIJO = "¿Guardo esto? «", "»"
+OPCIONES = [{"label": "Guardar", "description": "Queda en tu memoria"},
+            {"label": "No guardar", "description": "Borro la frase y no te la vuelvo a proponer igual"},
+            {"label": "Ahora no", "description": "No guardo nada; te lo pregunto otro día"}]
+PREFIJO, CORTE = "¿Guardo esto? «", "». Sale de "
 # Lista de lo permitido, no de lo prohibido: hay invisibles en casi todas las categorías
 # Unicode. Lo que no está aquí (también un acento descompuesto) no se pregunta.
 PERMITIDOS = frozenset(string.ascii_letters + string.digits + string.punctuation + " "
                        "áéíóúüñçàèìòùâêîôûäëïöÁÉÍÓÚÜÑÇÀÈÌÒÙÂÊÎÔÛÄËÏÖ¿¡«»“”‘’–—…·ºª°€")
 
 
-def canonica(texto):
-    return {"question": f"{PREFIJO}{texto}{SUFIJO}", "header": "Memoria", "options": OPCIONES,
+def canonica(texto, origen):
+    return {"question": f"{PREFIJO}{texto}{CORTE}{origen}.", "header": "Memoria", "options": OPCIONES,
             "multiSelect": False}
 
 
@@ -35,13 +35,17 @@ def marca(estado, p):
 
 def pre(p, pendientes, estado):
     with open(pendientes, encoding="utf-8") as f:
-        textos = [x["texto"] for x in json.load(f)]
+        lista = json.load(f)
+    textos = [x["texto"] for x in lista]
     entrada = p["tool_input"]
     if set(entrada) != {"questions"}:
         return "la llamada trae campos que solo pone la persona"
     if any(c not in PERMITIDOS for t in textos for c in t):
         return "un pendiente tiene un carácter invisible o no permitido"
-    validas = [canonica(t) for t in textos]
+    # Sin «» el origen no puede imitar el corte, así que el texto se recupera por el último corte.
+    if any(c not in PERMITIDOS or c in "«»" for x in lista for c in x["origen"]):
+        return "un pendiente tiene un origen no permitido"
+    validas = [canonica(x["texto"], x["origen"]) for x in lista]
     preguntas = entrada["questions"]
     if not preguntas or any(q not in validas for q in preguntas):
         return "la pregunta no coincide con ningún pendiente"
@@ -64,7 +68,7 @@ def post(p, estado):
     if "afkTimeoutMs" in r or r.get("annotations") or huella(r["questions"]) != armada:
         return []
     # El texto sale de lo mostrado, ya comprobado contra la huella; no se releen los pendientes.
-    mostradas = {q["question"]: q["question"][len(PREFIJO):-len(SUFIJO)] for q in r["questions"]}
+    mostradas = {q["question"]: q["question"][len(PREFIJO):].rpartition(CORTE)[0] for q in r["questions"]}
     if not set(r["answers"]) <= set(mostradas):
         return []
     return [mostradas[q] for q, a in r["answers"].items() if a == "Guardar"]
