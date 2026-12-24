@@ -1,0 +1,309 @@
+{
+ "pre": {
+  "session_id": "sesion-inventada",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "AskUserQuestion",
+  "tool_input": {
+   "questions": [
+    {
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "header": "Memoria",
+     "options": [
+      {
+       "label": "Guardar",
+       "description": "Queda como recuerdo"
+      },
+      {
+       "label": "No guardar",
+       "description": "Se descarta"
+      },
+      {
+       "label": "Ahora no",
+       "description": "Se vuelve a preguntar otro dia"
+      }
+     ],
+     "multiSelect": false
+    }
+   ]
+  },
+  "permission_mode": "auto",
+  "tool_use_id": "toolu_sonda01"
+ },
+ "pre_modelo_rellena": {
+  "session_id": "sesion-inventada",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "AskUserQuestion",
+  "tool_input": {
+   "questions": [
+    {
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "header": "Memoria",
+     "options": [
+      {
+       "label": "Guardar",
+       "description": "Queda como recuerdo"
+      },
+      {
+       "label": "No guardar",
+       "description": "Se descarta"
+      },
+      {
+       "label": "Ahora no",
+       "description": "Se vuelve a preguntar otro dia"
+      }
+     ],
+     "multiSelect": false
+    }
+   ],
+   "answers": {
+    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "Guardar"
+   }
+  },
+  "permission_mode": "auto",
+  "tool_use_id": "toolu_sonda01"
+ },
+ "post_guardar": {
+  "session_id": "sesion-inventada",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "AskUserQuestion",
+  "tool_input": {
+   "questions": [
+    {
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "header": "Memoria",
+     "options": [
+      {
+       "label": "Guardar",
+       "description": "Queda como recuerdo"
+      },
+      {
+       "label": "No guardar",
+       "description": "Se descarta"
+      },
+      {
+       "label": "Ahora no",
+       "description": "Se vuelve a preguntar otro dia"
+      }
+     ],
+     "multiSelect": false
+    }
+   ],
+   "answers": {
+    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "Guardar"
+   },
+   "annotations": {}
+  },
+  "tool_response": {
+   "questions": [
+    {
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "header": "Memoria",
+     "options": [
+      {
+       "label": "Guardar",
+       "description": "Queda como recuerdo"
+      },
+      {
+       "label": "No guardar",
+       "description": "Se descarta"
+      },
+      {
+       "label": "Ahora no",
+       "description": "Se vuelve a preguntar otro dia"
+      }
+     ],
+     "multiSelect": false
+    }
+   ],
+   "answers": {
+    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "Guardar"
+   },
+   "annotations": {}
+  },
+  "permission_mode": "auto",
+  "tool_use_id": "toolu_sonda01",
+  "duration_ms": 5
+ },
+ "post_no_guardar": {
+  "session_id": "sesion-inventada",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "AskUserQuestion",
+  "tool_input": {
+   "questions": [
+    {
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "header": "Memoria",
+     "options": [
+      {
+       "label": "Guardar",
+       "description": "Queda como recuerdo"
+      },
+      {
+       "label": "No guardar",
+       "description": "Se descarta"
+      },
+      {
+       "label": "Ahora no",
+       "description": "Se vuelve a preguntar otro dia"
+      }
+     ],
+     "multiSelect": false
+    }
+   ],
+   "answers": {
+    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "No guardar"
+   },
+   "annotations": {}
+  },
+  "tool_response": {
+   "questions": [
+    {
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "header": "Memoria",
+     "options": [
+      {
+       "label": "Guardar",
+       "description": "Queda como recuerdo"
+      },
+      {
+       "label": "No guardar",
+       "description": "Se descarta"
+      },
+      {
+       "label": "Ahora no",
+       "description": "Se vuelve a preguntar otro dia"
+      }
+     ],
+     "multiSelect": false
+    }
+   ],
+   "answers": {
+    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "No guardar"
+   },
+   "annotations": {}
+  },
+  "permission_mode": "auto",
+  "tool_use_id": "toolu_sonda01",
+  "duration_ms": 1
+ },
+ "post_tiempo_agotado": {
+  "session_id": "sesion-inventada",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "AskUserQuestion",
+  "tool_input": {
+   "questions": [
+    {
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "header": "Memoria",
+     "options": [
+      {
+       "label": "Guardar",
+       "description": "Queda como recuerdo"
+      },
+      {
+       "label": "No guardar",
+       "description": "Se descarta"
+      },
+      {
+       "label": "Ahora no",
+       "description": "Se vuelve a preguntar otro dia"
+      }
+     ],
+     "multiSelect": false
+    }
+   ],
+   "answers": {},
+   "annotations": {},
+   "afkTimeoutMs": 60000
+  },
+  "tool_response": {
+   "questions": [
+    {
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "header": "Memoria",
+     "options": [
+      {
+       "label": "Guardar",
+       "description": "Queda como recuerdo"
+      },
+      {
+       "label": "No guardar",
+       "description": "Se descarta"
+      },
+      {
+       "label": "Ahora no",
+       "description": "Se vuelve a preguntar otro dia"
+      }
+     ],
+     "multiSelect": false
+    }
+   ],
+   "answers": {},
+   "annotations": {},
+   "afkTimeoutMs": 60000
+  },
+  "permission_mode": "auto",
+  "tool_use_id": "toolu_sonda01",
+  "duration_ms": 1
+ },
+ "post_sin_persona": {
+  "session_id": "sesion-inventada",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "AskUserQuestion",
+  "tool_input": {
+   "questions": [
+    {
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "header": "Memoria",
+     "options": [
+      {
+       "label": "Guardar",
+       "description": "Queda como recuerdo"
+      },
+      {
+       "label": "No guardar",
+       "description": "Se descarta"
+      },
+      {
+       "label": "Ahora no",
+       "description": "Se vuelve a preguntar otro dia"
+      }
+     ],
+     "multiSelect": false
+    }
+   ],
+   "answers": {
+    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "Guardar"
+   }
+  },
+  "tool_response": {
+   "questions": [
+    {
+     "question": "¿Guardo esto? «Las propuestas de cambio se agrupan»",
+     "header": "Memoria",
+     "options": [
+      {
+       "label": "Guardar",
+       "description": "Queda como recuerdo"
+      },
+      {
+       "label": "No guardar",
+       "description": "Se descarta"
+      },
+      {
+       "label": "Ahora no",
+       "description": "Se vuelve a preguntar otro dia"
+      }
+     ],
+     "multiSelect": false
+    }
+   ],
+   "answers": {
+    "¿Guardo esto? «Las propuestas de cambio se agrupan»": "Guardar"
+   }
+  },
+  "permission_mode": "default",
+  "tool_use_id": "toolu_sonda01",
+  "duration_ms": 1
+ }
+}

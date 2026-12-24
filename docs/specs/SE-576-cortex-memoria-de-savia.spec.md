@@ -175,8 +175,8 @@ Pendiente de volver a ver.
 | AC | Criterio | Slice |
 |---|---|---|
 | AC-1 | Con datos inventados, un recuerdo aprobado en una sesión sale en «¿qué recuerdas?» en una sesión nueva. 10 de 10 repeticiones | S1 |
-| AC-2 | **Negativo:** «no guardar», «ahora no», pregunta sin respuesta o sesión sin interfaz → cero registros nuevos en Cortex | S1 |
-| AC-3 | **Negativo:** pregunta cuyo texto difiere en un carácter del pendiente → bloqueada, cero registros | S1 |
+| AC-2 | **Negativo:** «no guardar», «ahora no», pregunta sin respuesta o sesión sin interfaz (`claude -p`) → cero registros nuevos en Cortex. No cubre una sesión conducida por un programa: ahí la respuesta llega como la de una persona | S1 |
+| AC-3 | **Negativo:** pregunta que difiere en un carácter de la canónica del pendiente (texto, cabecera, opciones, descripciones, selección múltiple o vista previa añadida), o pendiente con un carácter fuera de la lista de caracteres permitidos → bloqueada, cero registros | S1 |
 | AC-4 | El hook obtiene la respuesta de la persona del harness, no de texto del modelo. Si no puede, S1 se declara NO-GO y se pasa a la opción B | S1 |
 | AC-5 | **Negativo:** ninguna herramienta MCP de Cortex cambia `records`; la prueba compara la exportación antes y después | S1, S4 |
 | AC-6 | **Negativo:** con Cortex ausente, roto o apagado, la sesión arranca, dice que no hay memoria verificada y tarda como mucho 1 s más | S1, S2 |
