@@ -33,7 +33,7 @@ Escribe **apaga la memoria**. Lo guardado no se borra.
 
 **Antes (quien la prepara, en el ordenador, una sola vez):**
 
-1. En la copia de Savia que se vaya a probar, poner los cuatro hooks `cortex-memory-*` y registrarlos en `.claude/settings.json` (se entregan aparte; no vienen activados).
+1. En la copia de Savia que se vaya a probar, registrar en `.claude/settings.json` los cuatro hooks `cortex-memory-*`: ya vienen en la rama, sin registrar. El parche del registro se entrega aparte.
 2. `python3 scripts/cortex-memory.py on` y luego `python3 scripts/cortex-memory.py status`: tiene que decir «encendida» y «Cortex: responde». La versión de Claude Code solo se comprueba dentro de una sesión: si es otra distinta de 2.1.354, los hooks no hacen nada.
 3. Abrir una sesión nueva de Claude Code en el terminal, llamarla «prueba memoria» y activar el control remoto.
 

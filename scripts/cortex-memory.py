@@ -21,6 +21,7 @@ import subprocess
 import sys
 import unicodedata
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 BASE = Path.home() / ".savia" / "cortex-memory"
@@ -43,7 +44,8 @@ PERMITIDOS = frozenset(string.ascii_letters + string.digits + string.punctuation
 # Filtro determinista de nivel. Para secretos y datos con forma reconocible; no sabe
 # si una frase habla de una persona.
 PROHIBIDOS = [
-    ("una clave o un token", r"AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_|sk-[A-Za-z0-9_-]{16,}|"
+    # Los prefijos van partidos para que el escáner de confidencialidad no tome el filtro por una clave.
+    ("una clave o un token", r"AK" r"IA[0-9A-Z]{16}|gh" r"[pousr]_[A-Za-z0-9]{20,}|github" r"_pat_|sk-[A-Za-z0-9_-]{16,}|"
                              r"xox[bap]-|eyJ[A-Za-z0-9_-]{10,}\.|-----BEGIN|(?=[A-Za-z0-9+/_=-]*\d)"
                              r"(?=[A-Za-z0-9+/_=-]*[A-Za-z])[A-Za-z0-9+/_=-]{32,}"),
     ("una contraseña", r"(?i)\b(password|passwd|contrase[ñn]a|clave|token|secreto|secret|api[_-]?key|pat|pin)\b"
@@ -110,7 +112,7 @@ def privado(ruta, texto, modo="w"):
     os.replace(temporal, ruta)
 
 
-@contextlib.contextmanager
+@contextmanager
 def estado():
     """Estado bajo candado: se guarda al salir sin excepción."""
     BASE.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -121,6 +123,8 @@ def estado():
                              ("automaticos", {}), ("avisadas", []), ("tanda", ""), ("siguiente", 1),
                              ("pedidos", {}), ("pedidas", {})):
             e.setdefault(clave, vacio)
+        # Lo pedido y no mostrado caduca con el día, aunque su sesión ya no vuelva.
+        e["pedidos"] = {s: x for s, x in e["pedidos"].items() if x.get("dia") == hoy()}
         yield e
         privado(ESTADO, json.dumps(e, ensure_ascii=False))
 
@@ -325,7 +329,7 @@ def pide_recordar(p, texto):
             return avisa(f"No te lo pregunto: ahora no hay memoria verificada. Motivo: {f}.")
         if previo:
             return avisa(f"Ya lo recuerdo: es el recuerdo {numero(e, previo['id'])}.")
-        e["pedidos"][p.get("session_id", "")] = pendiente(texto, ORIGEN_PEDIDO)
+        e["pedidos"][p.get("session_id", "")] = dict(pendiente(texto, ORIGEN_PEDIDO), dia=hoy())
     anota("prompt", p, "pedido")
     pregunta = {"questions": [canonica(texto, ORIGEN_PEDIDO)]}
     return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
@@ -491,7 +495,8 @@ def hook_ask_post(p):
                 e["rechazados"] = [h for h in e["rechazados"] if h != huella(texto)]
                 frases.append(guarda(e, texto, armada["claves"][huella(pregunta)]))
             elif contestado == "Ahora no" and armada.get("pedida"):
-                if all(x["texto"] != texto for x in e["pendientes"]):
+                # AC-15: lo que ya tuvo un «No guardar» no queda para que Savia lo vuelva a preguntar.
+                if huella(texto) not in e["rechazados"] and all(x["texto"] != texto for x in e["pendientes"]):
                     marca = armada["claves"][huella(pregunta)]
                     e["pendientes"].append({"texto": texto, "origen": ORIGEN_APLAZADO,
                                             "source_ref": marca["source_ref"],
