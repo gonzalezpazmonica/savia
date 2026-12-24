@@ -5,8 +5,9 @@ Por cada workflow que se dispara con pull_request o pull_request_target, lista l
 `run:` que ejecutan un scripts/* desde el checkout de la PR (bash|sh|python3|source scripts/…,
 ./scripts/…, $GITHUB_WORKSPACE/scripts/…). Una PR que toque ese guion rebaja el gate que la juzga.
 
-Seguro: el paso carga ese mismo guion de la base (`git show "$BASE_SHA:<guion>"` u
-`origin/${{ github.base_ref }}:<guion>`),
+Seguro: el paso escribe la versión de la base de ese guion sobre su ruta antes de cualquier otra orden
+(`git show "$BASE_SHA:<guion>" > <guion>` u `origin/${{ github.base_ref }}:<guion>`); traerla a otro sitio
+y ejecutar la del checkout es hallazgo (ejecutar la copia traída no lo es: no invoca el checkout),
 o el job no tiene en la raíz un checkout de la PR (pull_request_target sin ref de la cabeza,
 checkout con ref de la base, o sin checkout en la raíz).
 
@@ -65,10 +66,21 @@ def pr_events_of(cond, events):
 
 
 def base_loaded(run, script):
-    """True si el paso carga ese guion concreto de la base."""
+    """True si el paso deja el guion de la base en su ruta del checkout antes de cualquier otra orden.
+
+    Solo cuentan las órdenes iniciales (comentarios, `set …` y `git show <base>:<guion> > <guion>`): con
+    cualquier otra por delante no se puede saber que la carga ocurra antes de la ejecución, ni siempre."""
     s = re.escape(script)
-    return bool(re.search(r"""git show "\$\{?BASE_SHA\}?:""" + s + r"""["\s]""", run + "\n")
-                or re.search(r"""origin/\$\{\{\s*github\.base_ref\s*\}\}:""" + s + r"""(?![\w.\-/])""", run))
+    overwrite = re.compile(
+        r"""git show ["']?(?:\$\{?BASE_SHA\}?|origin/\$\{\{\s*github\.base_ref\s*\}\}):""" + s
+        + r"""["']?\s*>\|?\s*["']?(?:\$\{?GITHUB_WORKSPACE\}?/|\./)?""" + s + r"""["']?""")
+    for cmd in re.split(r"[\n;]", run):
+        cmd = cmd.strip()
+        if overwrite.fullmatch(cmd):
+            return True
+        if cmd and not cmd.startswith("#") and not re.fullmatch(r"set [-+\w ]+", cmd):
+            break
+    return False
 
 
 def root_checkout_is_pr(steps, default_is_base):
