@@ -29,7 +29,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         req = self.rfile.read(int(self.headers["Content-Length"]))
         open(os.path.join(d, "last-request.json"), "wb").write(req)
-        self._send({"response": open(os.path.join(d, "response.txt")).read()})
+        self._send({"response": open(os.path.join(d, "response.txt")).read(), "prompt_eval_count": 100})
 http.server.HTTPServer(("127.0.0.1", int(os.environ["PORT"])), H).serve_forever()
 ' &
   FAKE_PID=$!

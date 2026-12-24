@@ -61,7 +61,7 @@ _fake_curl() {
 for a in "$@"; do
   case "$a" in
     */api/tags) echo '{"models":[]}'; exit 0 ;;
-    */api/generate) echo '{"response":"{\"label\":\"confidential\",\"confidence\":0.9,\"evidence\":\"Proyecto Zeta factura\"}"}'; exit 0 ;;
+    */api/generate) echo '{"response":"{\"label\":\"confidential\",\"confidence\":0.9,\"evidence\":\"Proyecto Zeta factura\"}","prompt_eval_count":100}'; exit 0 ;;
   esac
 done
 exit 7
