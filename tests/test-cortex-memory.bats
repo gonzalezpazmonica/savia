@@ -133,6 +133,13 @@ PY
   [[ "$output" == *'"block"'* ]]
 }
 
+@test "AC-4: la fecha de aprobación se dice en la hora local de quien pregunta" {
+  ciclo s1 u1 Guardar "$TEXTO"
+  export TZ=Pacific/Auckland # UTC+13: las 12:00Z del 24 ya son del 25
+  lista
+  [[ "$output" == *"Lo aprobaste el 25 de diciembre."* ]]
+}
+
 @test "AC-2 negativo: no guardar, ahora no, sin respuesta y tiempo agotado no escriben" {
   local r
   for r in "No guardar" "Ahora no" "-" "texto libre"; do
