@@ -1,0 +1,137 @@
+#!/usr/bin/env bats
+# SE-576 (PROPOSED): la spec debe decir lo que el código hace y declarar sus límites.
+# Hallazgos de la revisión independiente r1. Se retira o actualiza al pasar a APPROVED.
+# Ref: docs/specs/SE-576-cortex-memoria-de-savia.spec.md
+
+setup() {
+  set -uo pipefail
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/.." && pwd)"
+  SPEC="$REPO_ROOT/docs/specs/SE-576-cortex-memoria-de-savia.spec.md"
+  export HOME="$BATS_TEST_TMPDIR/home" PROJECT_ROOT="$BATS_TEST_TMPDIR/proj"
+  export SAVIA_TEST_MODE=true
+  mkdir -p "$HOME" "$PROJECT_ROOT"
+}
+
+teardown() {
+  rm -rf "${BATS_TEST_TMPDIR:?}/home" "${BATS_TEST_TMPDIR:?}/proj"
+}
+
+# Imprime el tramo de la spec entre dos encabezados.
+section() { sed -n "/^$1/,/^$2/p" "$SPEC"; }
+
+# Primera línea de la spec que casa con el patrón.
+row() { grep -E -m1 -- "$1" "$SPEC"; }
+
+@test "P1-1: el juez de conflictos figura como lector ciego (ruta fija de otro directorio)" {
+  grep -qE 'projects/-[A-Za-z0-9-]+/memory/' "$REPO_ROOT/.claude/agents/memory-conflict-judge.md"
+  row '^\| Memoria automática del cliente' | grep -qi 'ruta fija'
+  section '### 1.2' '## 2\.' | grep -F 'memory-conflict-judge.md:21-22' | grep -qi 'ningún recuerdo'
+}
+
+@test "P1-1: S3 corrige la ruta del juez y un AC prueba que recibe los recuerdos" {
+  row '^\| S3 ' | grep -qi 'ruta'
+  row '^\| AC-16 ' | grep -qi 'juez'
+  row '^\| AC-16 ' | grep -q 'S3'
+}
+
+@test "P1-1: la spec no publica rutas personales ni ligadas a una máquina" {
+  row '^\| AC-16 ' | grep -q 'proyecto en curso'
+  run grep -E '/home/|projects/-' "$SPEC"
+  [ "$status" -ne 0 ]
+}
+
+@test "P2-1: la sección 4 declara lo que los contratos de Cortex no cubren" {
+  section '## 4\.' '## 5\.' | grep -q 'docs/contracts/cycles.md:43-44'
+  section '## 4\.' '## 5\.' | grep -q 'NOT_TESTED'
+  section '## 4\.' '## 5\.' | grep -qi 'contrato nuevo'
+}
+
+@test "P2-1: D2 lo dice a quien decide" {
+  row '^\| D2 ' | grep -q 'NOT_TESTED'
+}
+
+@test "P2-2: el hook de cebado sale sin almacén en la ruta por defecto, y la spec lo dice" {
+  run env -u PROJECT_ROOT bash -c "echo consulta | bash '$REPO_ROOT/.claude/hooks/memory-prime-hook.sh'"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  row '^\| `\.claude/hooks/memory-prime-hook\.sh' | grep -q 'PROJECT_ROOT'
+  run row '^\| `\.claude/hooks/memory-prime-hook\.sh.*solo anota accesos'
+  [ "$status" -ne 0 ]
+}
+
+@test "P2-3: la CLI de Cortex que escribe incluye restore" {
+  row '^\| Cortex \(repositorio aparte' | grep -q '`restore`'
+}
+
+@test "P2-4: save sin --source se rechaza y la spec no da la lista por cerrada" {
+  run bash "$REPO_ROOT/scripts/memory-store.sh" save --type decision --title t --content c
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"--source required"* ]]
+  section '### 1.2' '## 2\.' | grep -qi 'no es exhaustiva'
+  for f in eval-workspace.sh:267 session-save.md:86 memory-save.md:57 entity-recall.md:62 \
+    memory-feedback-task.sh:87 test-context-eng-improvements.sh:63; do
+    section '### 1.2' '## 2\.' | grep -qF "$f"
+  done
+}
+
+@test "P2-5: ningún slice de entrega queda sin consumidor" {
+  run bash -c "grep -E '^\| S[0-9] ' '$SPEC' | awk -F'|' '\$4 ~ /^ *(—|-)? *\$/'"
+  [ -z "$output" ]
+  section '## 5\.' '## Lo que he entendido' | grep -qi '^Retirada posterior'
+}
+
+@test "P2-6: un AC negativo cubre no repetir lo rechazado y borrar el texto" {
+  row '^\| AC-15 ' | grep -q 'Negativo'
+  row '^\| AC-15 ' | grep -qi 'no se vuelve a preguntar'
+  row '^\| AC-15 ' | grep -qi 'huella'
+}
+
+@test "P2-7: la spec no corrige un análisis que no está en el repositorio" {
+  grep -q '^### 1\.3 Límite de Cortex' "$SPEC"
+  run grep -i 'codex' "$SPEC"
+  [ "$status" -ne 0 ]
+}
+
+@test "R2-1: Savia no sugiere olvidar; olvidar solo lo empieza la persona" {
+  section '## 3\.' '## 4\.' | grep -q 'Savia no sugiere olvidar nada'
+  row '^\| AC-17 ' | grep -q 'Negativo'
+  run grep -E 'propone corregir|propuesta de corrección' "$SPEC"
+  [ "$status" -ne 0 ]
+}
+
+@test "R2-2: el sí queda ligado al texto, a la sesión y a un solo uso" {
+  row '^\| AC-18 ' | grep -q 'Negativo'
+  row '^\| AC-18 ' | grep -qi 'otra sesión'
+  row '^\| AC-18 ' | grep -qi 'segunda vez'
+}
+
+@test "R2-3: con Cortex caído no se entregan copias" {
+  row '^6\. Cortex no disponible' | grep -qi 'no se entregan copias'
+  run grep -F 'sin verificar»' "$SPEC"
+  [ "$status" -ne 0 ]
+  row '^\| AC-19 ' | grep -q 'Negativo'
+}
+
+@test "R2-4: la utilidad se mide contra la misma tarea sin memoria" {
+  row '^\| AC-11 ' | grep -qi 'misma tarea sin memoria'
+}
+
+@test "R2-5: S1 propone, aprueba, guarda y lee; la entrega al arrancar es de S2" {
+  run bash -c "grep -E '^\| S1 ' '$SPEC' | awk -F'|' '{print \$3}'"
+  [[ "$output" == *"sin entrega al arrancar"* ]]
+  row '^\| S2 ' | grep -qi 'entrega al arrancar'
+  row '^\| AC-20 ' | grep -q 'S2'
+}
+
+@test "R2-6: el inventario dice que el fallo de la captura además frena el reintento" {
+  grep -q 'date +%s > "$RATE_LIMIT_FILE"' "$REPO_ROOT/.claude/hooks/memory-auto-capture.sh"
+  row '^\| `memory-auto-capture\.sh' | grep -qi 'límite de frecuencia'
+}
+
+@test "R2-7: el prototipo no pone frases por la persona ni va a la red" {
+  local proto="$REPO_ROOT/docs/specs/assets/SE-576-prototipo.html"
+  grep -q "default-src 'none'" "$proto"
+  grep -q 'Tú puedes decir' "$proto"
+  run grep -E 'Olvida el |Gracias, ya está|https?://' "$proto"
+  [ "$status" -ne 0 ]
+}
