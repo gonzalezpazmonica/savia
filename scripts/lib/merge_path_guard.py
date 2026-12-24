@@ -484,11 +484,74 @@ def prepare(text: str, protect: bool = True) -> tuple[str, list[str]]:
     return "".join(out), subs
 
 
-def tokenize(text: str) -> list[str]:
+def prepare_main(text: str) -> tuple[str, list[str]]:
+    """El prepare() anterior a SE-488 R3, tal cual: es la lectura que ya estaba en main.
+
+    No se corrige ni se refactoriza: garantiza que todo lo que aquella bloqueaba se siga
+    bloqueando (tests/python/test_merge_path_guard_invariant.py)."""
+    out: list[str] = []
+    subs: list[str] = []
+    i, n, state = 0, len(text), None
+    while i < n:
+        c = text[i]
+        if state == "'":
+            out.append(c)
+            if c == "'":
+                state = None
+            i += 1
+            continue
+        if c == "\\" and i + 1 < n:
+            out.append(text[i:i + 2])
+            i += 2
+            continue
+        if state is None and c == "#" and (i == 0 or text[i - 1] in " \t\n;&|()"):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(text[i:j])
+            i = j
+            continue
+        if state is None and c == "'":
+            state = "'"
+            out.append(c)
+            i += 1
+            continue
+        if c == '"':
+            state = None if state == '"' else '"'
+            out.append(c)
+            i += 1
+            continue
+        nxt = text[i + 1] if i + 1 < n else ""
+        if c == "$" and state is None and nxt == "'":
+            dec, i = _ansi_c(text, i + 2)
+            out.append("'" + dec.replace("'", "'\\''") + "'")
+            continue
+        if c == "$" and state is None and nxt == '"':
+            i += 1  # $"…" es "…"
+            continue
+        if (c == "$" or (c in "<>" and state is None)) and nxt == "(":
+            inner, i = _paren(text, i + 2)
+            subs.append(inner)
+            out.append(SUBST)
+            continue
+        if c == "`":
+            inner, i = _backtick(text, i + 1)
+            subs.append(inner)
+            out.append(SUBST)
+            continue
+        if c == "$" and (nxt == "{" or nxt.isalnum() or (nxt and nxt in "_@*#?$!-")):
+            out.append(MARK + "$")
+            i += 1
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out), subs
+
+
+def tokenize(text: str, commenters: str = "") -> list[str]:
     lex = shlex.shlex(text, posix=True, punctuation_chars=PUNCT)
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
-    lex.commenters = ""  # los comentarios ya los quitó prepare()
+    lex.commenters = commenters  # vacío: los comentarios ya los quitó prepare()
     return list(lex)
 
 
@@ -529,8 +592,9 @@ def plain(text: str) -> str:
 
 
 class Analyzer:
-    def __init__(self, protect: bool = True) -> None:
+    def __init__(self, protect: bool = True, as_main: bool = False) -> None:
         self.protect = protect  # lectura de los # (ver prepare)
+        self.as_main = as_main  # lectura anterior a R3 (ver prepare_main)
         self.stdin_shell = False
         # Ejecución a ciegas (HOLD r1 P1-1/P1-2): la orden sale de una variable o de
         # la salida de una sustitución. Se guardan los valores visibles en la orden
@@ -553,9 +617,16 @@ class Analyzer:
         if depth > MAX_DEPTH:
             raise Blocked("anidamiento de shells demasiado profundo para inspeccionarlo")
         try:
-            prepared, subs = prepare(text, self.protect)
-            toks = tokenize(prepared)
+            if self.as_main:
+                prepared, subs = prepare_main(text)
+                toks = tokenize(prepared, "#")
+            else:
+                prepared, subs = prepare(text, self.protect)
+                toks = tokenize(prepared)
         except ValueError:
+            if self.as_main:
+                self.text_check(text, "orden no tokenizable")
+                return
             # Comillas sin cerrar: no hay tokenizado fiable; se juzga el texto plano.
             # La barra final de un comentario no continúa la línea y aquí no se sabe
             # dónde hay comentarios: se juzga todo unido, todo cortado y cortando solo
@@ -1489,9 +1560,9 @@ class Analyzer:
             self.rest(path, writes, [], data, github)
 
 
-def judge(text: str, protect: bool) -> None:
+def judge(text: str, protect: bool = True, as_main: bool = False) -> None:
     """Lanza Blocked si la orden puede fusionar o aprobar una PR."""
-    an = Analyzer(protect)
+    an = Analyzer(protect, as_main)
     an.text = text
     an.check(text)
     an.finish()
@@ -1510,6 +1581,9 @@ def main() -> int:
     # Con CRLF, un bash de Linux trata el \r como texto y uno que lo ignora (Git Bash con
     # igncr) une las líneas partidas: se juzgan las dos lecturas, cada una entera.
     try:
+        # Invariante: primero la lectura de main, sobre la orden sin tocar. Las demás solo
+        # pueden añadir bloqueos; ninguna de ellas puede retirar uno de esta.
+        judge(text, as_main=True)
         for variante in dict.fromkeys((text, text.replace("\r\n", "\n"))):
             # Proteger un # deja su texto a la vista: si era un comentario, un apóstrofo
             # suyo se traga las líneas siguientes. Se juzgan las dos lecturas.
