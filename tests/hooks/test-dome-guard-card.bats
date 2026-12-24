@@ -155,6 +155,25 @@ bash_payload() { payload Bash "$(jq -cn --arg c "$1" '{command:$c}')"; }
   [[ "$b" == "$(ts_reason "$p")" ]]
 }
 
+@test "P2-2: with more than one path the card does not pick one" {
+  other="$WS/src/a.txt"
+  dome="$WS/vaults/gallinero"
+  for c in "Write $(jq -cn --arg f "$other" --arg p "$dome/a.md" '{file_path:$f,path:$p,content:"x"}')" \
+    "Grep $(jq -cn --arg f "$other" --arg p "$dome" '{file_path:$f,path:$p,pattern:"x"}')"; do
+    p="$(payload "${c%% *}" "${c#* }" true)"
+    b="$(bash_reason "$p")"
+    [[ "$b" == *"Dónde: la orden de esta llamada; no se puede precisar la ruta"* ]]
+    [[ "$b" == "$(ts_reason "$p")" ]]
+  done
+  p="$(payload Bash "$(jq -cn --arg c "cp $dome/a.md $other" --arg p "$other" '{command:$c,path:$p}')")"
+  b="$(bash_reason "$p")"
+  [[ "$b" == *"Dónde: la orden de esta llamada"* ]]
+  [[ "$b" == "$(ts_reason "$p")" ]]
+  # La misma ruta repetida en dos claves sigue siendo una.
+  p="$(payload Write "$(jq -cn --arg f "$dome/a.md" '{file_path:$f,filePath:$f,content:"x"}')")"
+  [[ "$(bash_reason "$p")" == *"Dónde: "*"vaults/gallinero/a.md"* ]]
+}
+
 # Los resultados «sobre una copia con el cambio» solo valen si se sabe qué cambio y sobre qué base.
 @test "the evidence identifies the tested change by base commit and patch sha256" {
   doc="$REPO_ROOT/docs/evidence/SE-459-S3-tarjeta-dome-guard.md"
