@@ -95,3 +95,30 @@ JS
   [ "$vista" -ge $((pregunta - 16)) ]
   [ "$vista" -le "$pregunta" ]
 }
+
+@test "negativo boundary: olvidar un número que no existe no abre confirmación" {
+  run charlar "olvida el 9"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No tengo ningún recuerdo con el número 9."* ]]
+  [[ "$output" != *"¿Olvido el recuerdo"* ]]
+}
+
+@test "negativo empty: un mensaje vacío no añade nada a la conversación" {
+  run charlar "   "
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}
+
+@test "negativo: un sí suelto no olvida el recuerdo guardado" {
+  run charlar "sí" "¿qué recuerdas?"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"Olvidado."* ]]
+  [[ "$output" == *"Las propuestas de cambio se agrupan"* ]]
+}
+
+@test "boundary large: tras la cuarta pregunta del día no hay quinta" {
+  run charlar "guardar" "no guardar" "ahora no"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No tengo más preguntas por hoy."* ]]
+  [[ "$output" != *"Los documentos empiezan con un resumen"* ]]
+}
