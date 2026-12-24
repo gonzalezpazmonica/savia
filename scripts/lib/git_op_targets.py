@@ -46,6 +46,7 @@ texto no las contiene, la orden no hace commit: no se emite nada.
 
 Sin dependencias externas; sin red.
 """
+import itertools
 import os
 import re
 import subprocess
@@ -214,6 +215,11 @@ def _read_dollar(s, i, segs):
     return i + 1
 
 
+# Tramos sin ningún carácter especial: se toman enteros (coste lineal).
+PLAIN_RUN = re.compile(r"""[^\\'"$`<>&|;() \t\n]+""")
+QUOTED_RUN = re.compile(r"""[^"$`\\]+""")
+
+
 def lex(s):
     tokens, segs = [], []
     has_word = quoted = False
@@ -225,11 +231,11 @@ def lex(s):
         nonlocal segs, has_word, want_delim, quoted
         if has_word:
             merged = []  # fundir literales contiguos: `W=/x` es un solo literal
-            for seg in segs:
-                if seg[0] == "lit" and merged and merged[-1][0] == "lit":
-                    merged[-1] = ("lit", merged[-1][1] + seg[1])
+            for is_lit, group in itertools.groupby(segs, lambda seg: seg[0] == "lit"):
+                if is_lit:
+                    merged.append(("lit", "".join(v for _, v in group)))
                 else:
-                    merged.append(seg)
+                    merged.extend(group)
             if want_delim is not None:
                 holder = {"delim": "".join(v for k, v in merged if k == "lit"),
                           "strip": want_delim, "quoted": quoted, "body": None}
@@ -286,8 +292,10 @@ def lex(s):
                         segs.append(("sub", s[i + 1:j]))
                         i = j + 1
                     continue
-                buf.append(d)
-                i += 1
+                m = QUOTED_RUN.match(s, i)  # None: `\` que no escapa nada
+                chunk = m.group(0) if m else d
+                buf.append(chunk)
+                i += len(chunk)
             if buf:
                 segs.append(("lit", "".join(buf)))
             continue
@@ -385,9 +393,10 @@ def lex(s):
             tokens.append(("op", c))
             i += 1
             continue
-        segs.append(("lit", c))
+        chunk = PLAIN_RUN.match(s, i).group(0)  # `c` no es especial aquí
+        segs.append(("lit", chunk))
         has_word = True
-        i += 1
+        i += len(chunk)
     flush()
     if want_delim is not None or any(h["body"] is None for h in heredocs):
         raise ParseError("heredoc sin cuerpo")
