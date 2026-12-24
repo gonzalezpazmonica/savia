@@ -910,3 +910,10 @@ both_block() { guard_blocks "$1" && blocks "$1"; }
   [ "$status" -eq 0 ]
   [[ "$output" == *"OK"* ]]
 }
+
+@test "invariante SE-488 R3: todo lo que main bloquea se bloquea" {
+  run python3 tests/python/test_merge_path_guard_invariant.py
+  echo "$output" >&2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"OK"* ]]
+}
