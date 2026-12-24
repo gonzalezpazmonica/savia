@@ -164,3 +164,36 @@ row() { grep -E -m1 -- "$1" "$SPEC"; }
   run grep -E 'Olvida el |Gracias, ya está|https?://' "$proto"
   [ "$status" -ne 0 ]
 }
+
+@test "R3-1 negativo: la huella del texto no es la clave de repetición de observe" {
+  run grep -F "la huella del texto es la clave de repetición" "$SPEC"
+  [ "$status" -ne 0 ]
+  section "## 3\." "## 4\." | grep -qF 'El número de un solo uso es la `idempotency_key` de `observe`'
+  section "## 3\." "## 4\." | grep -qF '`source_ref` y `observed_at` se fijan al crear el pendiente'
+}
+
+@test "R3-1: el texto repetido se resuelve mirando los vigentes, bajo el candado" {
+  row "^\| El mismo texto en las dos" | grep -qF "mira los vigentes"
+  row "^\| El mismo texto en las dos" | grep -qF "candado"
+  section "## 3\." "## 4\." | grep -qF "«Ya lo recuerdo: es el recuerdo N.»"
+}
+
+@test "R3-1 negativo: Guardado solo sale tras comprobar el registro y el fallo se dice" {
+  local paso
+  paso="$(section "## 3\." "## 4\.")"
+  [[ "$paso" == *"«Guardado» solo sale después de comprobar"* ]]
+  [[ "$paso" == *"«No se ha guardado: no puedo escribir en tu memoria.»"* ]]
+  [[ "$paso" == *"«No puedo confirmar que se haya guardado.»"* ]]
+}
+
+@test "R3-1 negativo: AC-25 a AC-27 cubren texto vigente, olvidado y observe con error" {
+  row "^\| AC-25 " | grep -q "Negativo.*ya vigente"
+  row "^\| AC-26 " | grep -q "Negativo.*olvidado"
+  row "^\| AC-27 " | grep -q "Negativo.*observe.*error"
+  local obligatorias ac
+  obligatorias="$(row "^\*\*Pruebas negativas obligatorias")"
+  for ac in AC-25 AC-26 AC-27; do
+    [[ "$obligatorias" == *"$ac"* ]]
+    row "^\| $ac " | grep -q "| S1 |"
+  done
+}
