@@ -45,10 +45,11 @@ sin_clasificar() {
     grep -E '(^|/)[^/]*lint[^/]*\.(sh|py|bats)$' | grep -v '/fixtures/')
   # Una lista base es de un lint que juzga el repo: necesita su línea global.
   while IFS= read -r f; do
+    local p="$f"
     f="${f##*/}"; f="${f%.baseline}"; f="${f%.tsv}"
-    awk -v s="$f" '$1=="global" { n=$3; sub(/.*\//, "", n); sub(/\.(sh|py)$/, "", n); gsub(/_/, "-", n)
-      if (n==s || n==s "-lint") found=1 } END {exit !found}' "$list" || echo "lista base sin suite global: $f"
-  done < <(git -C "$root" ls-files -co --exclude-standard -- 'scripts/*.baseline' 'tests/baselines/lint-*')
+    awk -v s="$f" -v p="$p" '$1=="global" { n=$3; sub(/.*\//, "", n); sub(/\.(sh|py)$/, "", n); gsub(/_/, "-", n)
+      if ($3==p || n==s || n==s "-lint") found=1 } END {exit !found}' "$list" || echo "lista base sin suite global: $f"
+  done < <(git -C "$root" ls-files -co --exclude-standard -- 'scripts/*.baseline' 'tests/baselines/lint-*' 'tests/baselines/*.tsv')
 }
 
 @test "un cambio en scripts/ selecciona las suites globales sin tocarlas" {
@@ -144,6 +145,24 @@ sin_clasificar() {
 @test "repo real: ningún lint ni lista base queda sin clasificar" {
   run sin_clasificar "$REPO_SRC"
   echo "$output"
+  [ -z "$output" ]
+}
+
+@test "repo real: las suites que barren el árbol real son globales" {
+  for s in test-vi-enmiendas-20261201 test-gates-basura-bloquea test-check-pinned-installs test-se442-alertas-medias; do
+    awk -v p="tests/$s.bats" '$1=="global" && $2==p {f=1} END {exit !f}' "$MANIFEST" || { echo "no es global: $s"; false; }
+  done
+}
+
+@test "una lista base .tsv de tests/baselines sin suite global falla; apuntada por su ruta, pasa" {
+  fixture_repo
+  mkdir -p tests/baselines
+  : > tests/baselines/barrido-permite.tsv
+  : > scripts/ci-global-suites.txt
+  run sin_clasificar "$FIX"
+  [[ "$output" == *"lista base sin suite global: barrido-permite"* ]]
+  echo 'global tests/test-barrido.bats tests/baselines/barrido-permite.tsv' > scripts/ci-global-suites.txt
+  run sin_clasificar "$FIX"
   [ -z "$output" ]
 }
 
