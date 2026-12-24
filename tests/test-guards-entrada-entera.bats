@@ -31,9 +31,10 @@ texto() {
     final) relleno "$b"; printf '%s\n' "$1" ;;
   esac
 }
-# todas DATO ENTRADA... ; ESPERA (estado) y CORRE (orden) por variables
+# todas DATO ENTRADA... ; ESPERA (estado) y CORRE (orden) por variables. Deja en $fallos lo que no casa;
+# la aserción va en el cuerpo de cada test, donde la ve el detector de vacuidad.
 todas() {
-  local dato="$1" kb pos fallos=""; shift
+  local dato="$1" kb pos; shift; fallos=""
   for kb in 100 1024; do
     for pos in principio medio final; do
       texto "$dato" "$pos" "$kb" | "$@"
@@ -42,7 +43,6 @@ todas() {
     done
   done
   echo "«$dato» fallos:$fallos"
-  [ -z "$fallos" ]
 }
 
 @test "plazo: si el análisis no termina a tiempo, bloquea antes de que el arnés lo mate" {
@@ -71,6 +71,7 @@ todas() {
 
 @test "solo lectura: rm bloqueado en cualquier posición" {
   ESPERA=2 CORRE=orden todas 'rm -rf datos' ro
+  [ -z "$fallos" ]
 }
 
 @test "solo lectura: un comando de consulta en otra línea no exime" {
@@ -106,10 +107,12 @@ todas() {
 
 @test "juez de atajos: salto de verificación en cualquier posición" {
   ESPERA=2 CORRE='hook responsibility-judge.sh' todas 'git push --no-''verify' escritura "$WS/scripts/nuevo.sh"
+  [ -z "$fallos" ]
 }
 
 @test "juez de atajos: pendiente sin ticket en cualquier posición" {
   ESPERA=2 CORRE='hook responsibility-judge.sh' todas '# TO''DO arreglar' escritura "$WS/scripts/nuevo.sh"
+  [ -z "$fallos" ]
 }
 
 @test "juez de atajos: un pendiente con ticket no exime a otro sin él" {
@@ -132,6 +135,7 @@ todas() {
 
 @test "contrato de capas: referencia a Enterprise en cualquier posición" {
   ESPERA=2 CORRE='hook validate-layer-contract.sh' todas 'ver .claude/enter''prise/x.md' escritura "$WS/.opencode/commands/foo.md"
+  [ -z "$fallos" ]
 }
 
 @test "contrato de capas: una pareja suplente suelta no apaga la medida" {
@@ -148,15 +152,18 @@ todas() {
 
 @test "referencias privadas: ruta de informe en cualquier posición" {
   ESPERA=2 CORRE='hook block-gitignored-references.sh' todas 'ver out''put/20260101-x.md' escritura "$WS/scripts/nuevo.sh"
+  [ -z "$fallos" ]
 }
 
 @test "referencias privadas: ruta de perfil real en cualquier posición" {
   ESPERA=2 CORRE='hook block-gitignored-references.sh' todas '.claude/profiles/''users/ana/x' escritura "$WS/scripts/nuevo.sh"
+  [ -z "$fallos" ]
 }
 
 @test "referencias privadas: proyecto no autorizado en cualquier posición" {
   printf '!projects/publico/\n' > "$WS/.gitignore"
   ESPERA=2 CORRE='hook block-gitignored-references.sh' todas 'ver proj''ects/secreto/a' escritura "$WS/scripts/nuevo.sh"
+  [ -z "$fallos" ]
 }
 
 @test "referencias privadas: miles de proyectos distintos se miden a tiempo" {

@@ -19,8 +19,9 @@ teardown() { cd "$ROOT" || return 1; }
 hook() { bash "$HOOKS/$1.sh" < "$BATS_TEST_TMPDIR/in.json"; }
 
 # todos ESPERA ENTRADA... : cada entrada da ESPERA en el hook $H; si bloquea, el mensaje lleva $AVISO.
+# Deja en $fallos lo que no casa; la aserción va en el cuerpo de cada test, donde la ve el detector de vacuidad.
 todos() {
-  local espera="$1" e fallos=""; shift
+  local espera="$1" e; shift; fallos=""
   for e in "$@"; do
     printf '%s' "$e" > "$BATS_TEST_TMPDIR/in.json"
     run hook "$H"
@@ -28,7 +29,6 @@ todos() {
     [[ $espera -ne 2 || "$output" == *"$AVISO"* ]] || fallos+=" «$e»:sin-aviso"
   done
   echo "$H fallos:$fallos"
-  [ -z "$fallos" ]
 }
 
 CORTADO='{"tool_name":"Write","tool_input":{"file_path":"a.sh","content":"echo sin cerrar'
@@ -43,58 +43,72 @@ ilegibles() { todos 2 "$CORTADO" "$SUELTO" "$LISTA" "$TEXTO"; }
 
 @test "juez de atajos: JSON cortado, texto suelto, lista y tool_input texto bloquean" {
   H=responsibility-judge AVISO='no se pudo leer' ilegibles
+  [ -z "$fallos" ]
 }
 
 @test "juez de atajos: otras raíces y tool_input que no son objeto bloquean" {
   H=responsibility-judge AVISO='no se pudo leer' todos 2 "${OTROS[@]}"
+  [ -z "$fallos" ]
 }
 
 @test "juez de atajos: sin ruta, entrada vacía y edición normal pasan" {
   H=responsibility-judge todos 0 "${SIN_RUTA[@]}" '' "$EDICION"
+  [ -z "$fallos" ]
 }
 
 @test "solo lectura: JSON cortado, texto suelto, lista y tool_input texto bloquean" {
   H=permission-mode-gate AVISO='no se pudo leer' ilegibles
+  [ -z "$fallos" ]
 }
 
 @test "solo lectura: otras raíces y tool_input que no son objeto bloquean" {
   H=permission-mode-gate AVISO='no se pudo leer' todos 2 "${OTROS[@]}"
+  [ -z "$fallos" ]
 }
 
 @test "solo lectura: sin ruta, entrada vacía y consulta normal pasan" {
   H=permission-mode-gate todos 0 "${SIN_RUTA[@]}" '' \
     '{"tool_name":"Bash","tool_input":{"command":"git status"}}'
+  [ -z "$fallos" ]
 }
 
 @test "solo lectura: en modo full no cambia nada" {
   SAVIA_PERMISSION_MODE=full H=permission-mode-gate todos 0 "$CORTADO" "$SUELTO" "$LISTA" "$TEXTO"
+  [ -z "$fallos" ]
 }
 
 @test "referencias privadas: JSON cortado, texto suelto, lista y tool_input texto bloquean" {
   H=block-gitignored-references AVISO='no se puede evaluar' ilegibles
+  [ -z "$fallos" ]
 }
 
 @test "referencias privadas: otras raíces y tool_input que no son objeto bloquean" {
   H=block-gitignored-references AVISO='no se puede evaluar' todos 2 "${OTROS[@]}"
+  [ -z "$fallos" ]
 }
 
 @test "referencias privadas: sin ruta, entrada vacía y edición normal pasan" {
   H=block-gitignored-references todos 0 "${SIN_RUTA[@]}" '' "$EDICION"
+  [ -z "$fallos" ]
 }
 
 @test "memoria: JSON cortado, texto suelto, lista y tool_input texto bloquean" {
   H=mind-virus-write-gate AVISO='no se pudo leer la entrada' ilegibles
+  [ -z "$fallos" ]
 }
 
 @test "memoria: otras raíces y tool_input que no son objeto bloquean" {
   H=mind-virus-write-gate AVISO='no se pudo leer la entrada' todos 2 "${OTROS[@]}"
+  [ -z "$fallos" ]
 }
 
 @test "memoria: sin ruta, entrada vacía, edición normal y orden de consola pasan" {
   H=mind-virus-write-gate todos 0 "${SIN_RUTA[@]}" '' "$EDICION" \
     '{"tool_name":"Bash","tool_input":{"command":"git status"}}'
+  [ -z "$fallos" ]
 }
 
 @test "contrato de capas: las cuatro entradas ilegibles ya bloqueaban" {
   H=validate-layer-contract AVISO='SE-001' ilegibles
+  [ -z "$fallos" ]
 }
