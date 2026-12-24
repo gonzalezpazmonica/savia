@@ -7,7 +7,9 @@
 #
 #   snapshot [--out FILE]   guarda sha256 de cada fichero del manifest
 #   check    [--out FILE]   detecta qué fichero mutó desde el snapshot
-#   --validate              manifest coherente (paths existen) y MEMORY.md fuera
+#   --validate              manifest coherente y MEMORY.md fuera: paths existen;
+#                           el del repo abre con instructions de opencode.json en
+#                           orden e incluye los @imports de CLAUDE.md
 #
 # Manifest: config/cache-prefix.txt (orden canónico del prefijo).
 # CRIT-001: 100% local, sin red, determinista.
@@ -20,7 +22,7 @@ MANIFEST="${CACHE_PREFIX_MANIFEST:-$REPO_ROOT/config/cache-prefix.txt}"
 DEFAULT_SNAPSHOT="$REPO_ROOT/data/cache-prefix.snapshot"
 
 usage() {
-  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -83,6 +85,33 @@ cmd_check() {
   return 1
 }
 
+# §5.2: contrasta el manifest del repo con lo que cargan los dos frontends.
+# Los @imports no necesitan orden; MEMORY.md queda fuera por AC-4.
+check_frontends() {
+  python3 - "$REPO_ROOT" "$MANIFEST" <<'PY'
+import json, re, sys
+from pathlib import Path
+root, manifest = Path(sys.argv[1]), Path(sys.argv[2])
+paths = [l.strip() for l in manifest.read_text().splitlines()
+         if l.strip() and not l.strip().startswith("#")]
+try:
+    ins = json.loads((root / "opencode.json").read_text())["instructions"]
+    assert ins and all(isinstance(i, str) for i in ins)
+    claude = (root / "CLAUDE.md").read_text()
+except (OSError, ValueError, KeyError, TypeError, AssertionError) as e:
+    sys.exit(f"FAIL no se puede leer opencode.json/CLAUDE.md: {e!r}")
+fail = [f"FAIL instruction ausente del manifest: {i}" for i in ins if i not in paths]
+if not fail and paths[:len(ins)] != ins:
+    fail.append("FAIL orden del manifest distinto de instructions de opencode.json")
+fail += [f"FAIL @import de CLAUDE.md ausente del manifest: {i}"
+         for i in re.findall(r"^@(\S+)", claude, re.M)
+         if i not in paths and not i.endswith("MEMORY.md")]
+if fail:
+    print("\n".join(fail))
+    sys.exit(1)
+PY
+}
+
 cmd_validate() {
   local fail=0 p
   [[ -f "$MANIFEST" ]] || { echo "ERROR: manifest no encontrado: $MANIFEST" >&2; exit 2; }
@@ -112,6 +141,10 @@ cmd_validate() {
   if grep -q 'MEMORY.md' "$REPO_ROOT/opencode.json"; then
     echo "FAIL MEMORY.md no debe estar en instructions de opencode.json (SE-371 AC-4)"
     fail=1
+  fi
+  # Un manifest alternativo (CACHE_PREFIX_MANIFEST) no es el contrato del repo.
+  if [[ "$MANIFEST" == "$REPO_ROOT/config/cache-prefix.txt" ]]; then
+    check_frontends || fail=1
   fi
   # MEMORY.md solo puede aparecer como comentario de documentacion
   if grep -q 'external-memory/auto/MEMORY.md' "$REPO_ROOT/CLAUDE.md"; then

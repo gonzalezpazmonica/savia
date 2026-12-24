@@ -27,3 +27,62 @@ setup() {
     [ "$status" -eq 2 ]
     [[ "$output" != *"prefijo estable"* ]]
 }
+
+# §5.2: el manifest del repo debe describir el prefijo que cargan los dos frontends.
+# Repo de juguete: el script resuelve su raíz desde su propia ubicación.
+fixture_repo() {
+    repo="$BATS_TEST_TMPDIR/repo"
+    mkdir -p "$repo/scripts" "$repo/config" "$repo/docs"
+    cp scripts/cache-hygiene.sh "$repo/scripts/"
+    printf 'a\n' > "$repo/A.md"
+    printf '@docs/imported.md\n' > "$repo/CLAUDE.md"
+    printf 'c\n' > "$repo/docs/core.md"
+    printf 'i\n' > "$repo/docs/imported.md"
+    printf '{"instructions":["A.md","CLAUDE.md","docs/core.md"]}\n' > "$repo/opencode.json"
+    printf '%s\n' '# manifest' A.md CLAUDE.md docs/core.md docs/imported.md > "$repo/config/cache-prefix.txt"
+}
+
+validate_fixture() {
+    run env -u CACHE_PREFIX_MANIFEST bash "$repo/scripts/cache-hygiene.sh" --validate
+}
+
+@test "validate acepta instructions en orden y las importaciones al final" {
+    fixture_repo
+    validate_fixture
+    [ "$status" -eq 0 ]
+}
+
+@test "validate rechaza una instruction ausente del manifest" {
+    fixture_repo
+    printf '%s\n' A.md CLAUDE.md docs/imported.md > "$repo/config/cache-prefix.txt"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"docs/core.md"* ]]
+}
+
+@test "validate rechaza un orden distinto del de instructions" {
+    fixture_repo
+    printf '%s\n' CLAUDE.md A.md docs/core.md docs/imported.md > "$repo/config/cache-prefix.txt"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"orden"* ]]
+}
+
+@test "validate rechaza una importacion de CLAUDE.md ausente del manifest" {
+    fixture_repo
+    printf '%s\n' A.md CLAUDE.md docs/core.md > "$repo/config/cache-prefix.txt"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"docs/imported.md"* ]]
+}
+
+@test "validate falla cerrado con opencode.json ilegible o sin instructions" {
+    fixture_repo
+    printf '{roto\n' > "$repo/opencode.json"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    printf '{}\n' > "$repo/opencode.json"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" != *"validate: OK"* ]]
+}
