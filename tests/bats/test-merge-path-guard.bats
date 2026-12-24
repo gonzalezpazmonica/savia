@@ -155,6 +155,21 @@ passes() {
   both_block $'# x \\\r\ngh pr mer\\\r\nge 1'
 }
 
+@test "bloquea tras un # que no abre comentario: dentro de \${…} y en un heredoc" {
+  both_block 'echo ${X/ #/}; gh pr merge 1'
+  both_block 'echo "${X:- #}" ${Y:-${Z} #}; gh pr merge 1'
+  both_block $'cat <<EOF\n# $(gh pr merge 1)\nEOF'
+  both_block $'cat <<-EOF\n\t# `gh pr merge 1`\n\tEOF'
+  both_block $'cat <<EOF\n# $(gh pr me\\\nrge 1)\nEOF'
+}
+
+@test "negativo: comentarios tras \${…} y junto a un heredoc siguen sin bloquear" {
+  passes 'echo ${X} # gh pr merge 1'
+  passes $'cat <<EOF\n# titulo, can\'t stop\nEOF\ngh pr view 1 # gh pr merge 1'
+  passes $'cat <<\'EOF\'\n# $(date) no ejecutar\nEOF'
+  passes $'grep -c x <<< y # $(gh pr merge 1)'
+}
+
 @test "negativo: el texto de un comentario no bloquea" {
   passes 'gh pr view 1 # luego: gh pr merge 1'
   passes $'# no ejecutar gh pr merge\ngh pr view 1'
