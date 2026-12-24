@@ -63,9 +63,9 @@ class MergePathGuardText(unittest.TestCase):
         for payload in PATHOLOGICAL:
             with self.subTest(payload=payload[:20]):
                 self.assertGreaterEqual(len(payload), 49_000)
-                t0 = time.perf_counter()
+                t0 = time.process_time()  # CPU propia: la carga ajena no cuenta
                 _blocks(payload)
-                self.assertLess(time.perf_counter() - t0, 0.1)
+                self.assertLess(time.process_time() - t0, 0.1)
 
     def test_casos_de_bloqueo_se_mantienen(self):
         for text in BLOQUEA:
