@@ -354,7 +354,7 @@ def judge_order(words):
 
 def redirect(op, target):
     """Solo se escribe en /dev/null o en un descriptor. /dev/tcp y /dev/udp abren conexiones."""
-    descriptor = re.fullmatch(r"\d+-?|-", target)
+    descriptor = re.fullmatch(r"[0-9]{1,3}-?|-", target)  # `\d` admite cifras que bash toma por fichero
     if op == "<<<":
         return
     if op == "<":
