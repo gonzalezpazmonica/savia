@@ -842,9 +842,9 @@ URL_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*)(::|://)")
 URL_SCHEMES = {"http", "https", "ftp", "ftps", "ssh", "git", "file", "git+ssh", "ssh+git"}
 # Texto que delata una de estas formas dentro de algo que no se puede seguir.
 RISK_TEXT = re.compile(
-    r"--(upl|rece|exec(?!-path)|ext-|textc|output(?![-\w])|open-f|op(?![\w-])|extcmd|"
-    r"config|template|filters)|(^|\s)-(O|c|u)(?=\S|\s)|ext::|GIT_[A-Z_]+=|PAGER=|"
-    r"submodule\s+foreach|difftool")
+    r"--(upl|rece|exec(?!-path)|ext-|textc|output(?![-\w])|open-f|op(?![\w-])|extcmd|template)|"
+    r"(core\.(sshcommand|pager|fsmonitor|hookspath|editor)|diff\.external)\s*=|ext::|"
+    r"GIT_[A-Z_]+=|PAGER=|submodule\s+foreach|difftool", re.I)
 SHELL_WORDS = {"if", "then", "else", "elif", "while", "until", "do", "!", "{", "time", "coproc"}
 RUNNERS = {"bash", "sh", "zsh", "dash", "ksh", "eval", "ssh", "su", "watch", "script", "flock",
            "xargs", "parallel", "env", "source", "."}
@@ -946,7 +946,10 @@ def git_args(sc, sub, words):
                 sc.hit("git pull: estrategia que ejecuta un programa externo")
             continue
         if not literal:
-            if any(k == "sub" and RISK_TEXT.search(t) for k, t in segs):
+            short = SHORT_BAD.get(sub)
+            if any(k == "sub" and (RISK_TEXT.search(t)
+                                   or short and re.search(r"(^|\s)-\w*[%s]" % short, t))
+                   for k, t in segs):
                 sc.hit("sustitución que produce una opción que ejecuta o escribe")
             if not (options and a.startswith("-")):
                 if sub in SEND_RECV:
