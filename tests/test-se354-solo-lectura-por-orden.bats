@@ -103,6 +103,7 @@ juzga() { # «pasa»|«bloquea» orden...
   local limite=(
     'git merge-base HEAD origin/main' 'git stash list' 'git stash show -p' 'git stash show stash@{0}'
     'gh pr view 12 2>/dev/null | head' 'uniq a1 2>/dev/null'
+    "echo 'a > b'" "git -C . log --format='%h > %s' -1"
   )
   juzga pasa "${limite[@]}"
   todas 2 read-only "${limite[@]}"
