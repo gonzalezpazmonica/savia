@@ -201,6 +201,35 @@ assert_nothing_done() {
   [[ "$output" != *"instalado y operativo"* ]]
 }
 
+# ── Los propios tests detectan una instalación indebida ──────────────────────
+
+# Ejecuta los tests de este fichero que casen con $2 contra una copia del
+# instalador a la que se añade la línea $3 delante de la primera que case con $1.
+run_against_mutant() {
+  local mut="$WORK/mut"
+  mkdir -p "$mut/tests" "$mut/scripts"
+  cp "$BATS_TEST_FILENAME" "$mut/tests/floor.bats"
+  cp -r "$ROOT/scripts/lib" "$mut/scripts/"
+  awk -v pat="$1" -v add="$3" '!done && $0 ~ pat { print add; done=1 } { print }' \
+    "$ROOT/$SCRIPT" > "$mut/$SCRIPT"
+  grep -qF -- "$3" "$mut/$SCRIPT"
+  run env -i HOME="$WORK/home" PATH="$PATH" TMPDIR="$WORK" "$BATS_ROOT/bin/bats" -f "$2" "$mut/tests/floor.bats"
+  echo "$output"
+}
+
+@test "mutante: instalar antes de comprobar la versión pone en rojo el caso 3.10" {
+  run_against_mutant '^# 1[.] Python' 'con Python 3[.]10 para antes' \
+    'pip install algo; python3 -m pip install algo'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not ok 1 "* ]]
+}
+
+@test "mutante: un pip suelto en la rama 3.11 pone en rojo el caso 3.11" {
+  run_against_mutant '^# 2[.] jq' 'con Python 3[.]11 sigue' 'pip install algo'
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"not ok 1 "* ]]
+}
+
 # Sin pipefail, «pip ... | tail» devolvería 0 y el fallo de pip pasaría por bueno.
 @test "el instalador mantiene set -uo pipefail" {
   grep -q '^set -uo pipefail' "$ROOT/$SCRIPT"
