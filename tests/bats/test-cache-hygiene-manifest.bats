@@ -138,3 +138,100 @@ DECLARED=".claude/external-memory/auto/MEMORY.md"
     [ "$status" -eq 0 ]
     [[ "$output" == *"EXCEPCION $DECLARED"* ]]
 }
+
+# Claude Code carga un import en cualquier posición de la línea, no solo al inicio.
+assert_declared_printed() {
+    fixture_repo
+    printf '%s\n' "$1" >> "$repo/CLAUDE.md"
+    validate_fixture
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"EXCEPCION $DECLARED"* ]]
+    [[ "$output" == *"1 excepción declarada"* ]]
+}
+
+@test "validate declara la excepción importada en mitad de línea" {
+    assert_declared_printed "Memoria: @$DECLARED"
+}
+
+@test "validate declara la excepción importada en lista o con sangría" {
+    assert_declared_printed "- @$DECLARED"
+    assert_declared_printed "    @$DECLARED"
+}
+
+@test "validate rechaza una fuente mutable importada en mitad de línea o con sangría" {
+    for line in 'Ver @data/estado.md' '  @output/x.md' '- @data/estado.' \
+                'Estado (@data/estado.md).'; do
+        fixture_repo
+        printf '%s\n' "$line" >> "$repo/CLAUDE.md"
+        validate_fixture
+        [ "$status" -eq 1 ]
+        [[ "$output" == *"FAIL fuente mutable"* ]]
+    done
+}
+
+@test "validate rechaza un import en mitad de línea ausente del manifest" {
+    fixture_repo
+    printf 'Ver @docs/otro.md, y sigue.\n' >> "$repo/CLAUDE.md"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"ausente del manifest: docs/otro.md"* ]]
+}
+
+@test "validate no toma por rutas las menciones, los correos ni el código" {
+    fixture_repo
+    printf '%s\n' 'Pregunta a @usuario o a @org/equipo.' 'Correo: a@ejemplo.com' \
+        'NO usar `@data/x.md`.' '```' '@output/y.md' '```' >> "$repo/CLAUDE.md"
+    validate_fixture
+    [ "$status" -eq 0 ]
+}
+
+@test "validate no deja que unas comillas triples sueltas oculten un import" {
+    fixture_repo
+    printf '%s\n' 'Escribe ``` para abrir código.' '@data/estado.md' '```' 'x' '```' >> "$repo/CLAUDE.md"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"data/estado.md"* ]]
+}
+
+@test "validate rechaza una regla de .claude/rules ausente del manifest" {
+    fixture_repo
+    mkdir -p "$repo/.claude/rules/domain"
+    printf -- '---\nname: r\n---\nr\n' > "$repo/.claude/rules/domain/r.md"
+    validate_fixture
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"ausente del manifest: .claude/rules/domain/r.md"* ]]
+    printf '.claude/rules/domain/r.md\n' >> "$repo/config/cache-prefix.txt"
+    validate_fixture
+    [ "$status" -eq 0 ]
+}
+
+@test "validate no exige reglas condicionales por paths ni locales gitignored" {
+    fixture_repo
+    git -C "$repo" init -q
+    printf '.claude/rules/*.local.md\n' > "$repo/.gitignore"
+    mkdir -p "$repo/.claude/rules"
+    printf -- '---\npaths:\n  - "src/**"\n---\nr\n' > "$repo/.claude/rules/cond.md"
+    printf 'l\n' > "$repo/.claude/rules/pm.local.md"
+    validate_fixture
+    [ "$status" -eq 0 ]
+}
+
+@test "validate contrasta el manifest del repo aunque se pase por ruta relativa" {
+    fixture_repo
+    printf '%s\n' CLAUDE.md A.md docs/core.md docs/imported.md > "$repo/config/cache-prefix.txt"
+    cd "$repo"
+    run env CACHE_PREFIX_MANIFEST=config/cache-prefix.txt bash scripts/cache-hygiene.sh --validate
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"orden"* ]]
+}
+
+@test "la spec SE-371 §5.1 no lista paths ajenos al manifest" {
+    section="$(sed -n '/^### 5\.1 /,/^### 5\.2 /p' docs/specs/SE-371-cache-hygiene.spec.md)"
+    [[ "$section" == *"config/cache-prefix.txt"* ]]
+    stale=""
+    while IFS= read -r p; do
+        grep -qxF "$p" config/cache-prefix.txt || stale="$stale $p"
+    done < <(sed -n '/^```/,/^```/{/^```/!p}' <<<"$section")
+    echo "obsoletos:$stale"
+    [ -z "$stale" ]
+}
