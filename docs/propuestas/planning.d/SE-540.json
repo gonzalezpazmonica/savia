@@ -1,0 +1,9 @@
+{
+  "id": "SE-540",
+  "status": "PROPOSED",
+  "priority": "P2",
+  "phase": "D",
+  "title": "El TDD gate exige rojo antes de verde (S0 medición + 2 slices)",
+  "evidence": "docs/specs/SE-540-tdd-gate-rojo-verde.spec.md",
+  "note": "Nace del análisis de davila7/claude-code-templates del 2026-11-28 (commit 0f656c8787, MIT; su tdd-gate deriva del nuestro). Hoy tdd-gate.sh solo comprueba que exista un fichero de test, ignora las escrituras por Bash y no mira el cierre. Máquina de estados por sesión idle-test-red-green, escrituras por Bash, Stop con suite verde, interruptor .claude/tdd-gate.off que solo crea la persona y port TS con corpus de paridad. Adopción decidida por la operadora por pregunta interactiva el 2026-11-28 («Guard de solo lectura L1, tdd-gate rojo-verde, Nota de la puerta en Labs»). Sigue PROPOSED: decidir la adopción no es aprobar."
+}

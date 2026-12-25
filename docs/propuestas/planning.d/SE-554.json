@@ -1,0 +1,9 @@
+{
+  "id": "SE-554",
+  "status": "PROPOSED",
+  "priority": "P2",
+  "phase": "A",
+  "title": "Skills canónicas con manifiestos finos por cliente",
+  "evidence": "docs/propuestas/SE-554-skills-canonicas-con-manifiestos-finos-por-cliente.md",
+  "note": "Una fuente canónica y un manifiesto fino por cliente en vez de copias; hoy skills y comandos de .opencode son enlaces y solo los agentes son copias generadas. Declara lo que no se sabe. Sin implementar; escenas sin confirmar."
+}

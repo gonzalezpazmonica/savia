@@ -1,0 +1,10 @@
+{
+  "id": "SE-493",
+  "status": "RETIRED",
+  "priority": "P0",
+  "phase": "A",
+  "title": "Effect Ledger y reconciliación de efectos ambiguos",
+  "evidence": "docs/specs/SE-493-effect-ledger-ambiguous-reconciliation.spec.md",
+  "note": "Retirada por la operadora el 2026-11-14 (pregunta interactiva, regla «conectar antes de construir»): 132 fusiones en un mes sin ninguna de resultado incierto y ningún consumidor de effect-ledger.py. El contrato vivo de reservas de fusión es scripts/f5-state.sh. Código y pruebas recuperables del historial de git. Reabrir solo si aparece un caso real de fusión incierta.",
+  "approval": "Operadora, pregunta interactiva 2026-11-09 («Savia Viva + tokens y efectos»), con escenas confirmadas («Confirmo las escenas»); se formaliza al fusionar la PR (SE-488)"
+}

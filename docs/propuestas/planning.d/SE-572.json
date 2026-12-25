@@ -1,0 +1,9 @@
+{
+  "id": "SE-572",
+  "status": "PROPOSED",
+  "priority": "P3",
+  "phase": "A",
+  "title": "Delta a SE-506: afirmaciones cuantitativas verificables con recibo, condicionado a reactivar SE-506",
+  "evidence": "docs/propuestas/SE-572-delta-se506-afirmaciones-cuantitativas-verificables.md",
+  "note": "Solo cifras medidas con recibo en informes de Labs; no reactiva SE-506 ni crea gate global. Sin implementar."
+}

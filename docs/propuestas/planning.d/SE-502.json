@@ -1,0 +1,9 @@
+{
+  "id": "SE-502",
+  "status": "DEFERRED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "Modelo formal de autorización y efectos: TLA+ mínimo de grant, efecto, STOP y reintento",
+  "evidence": "docs/specs/SE-502-formal-authorization-effects-model.spec.md",
+  "note": "Decisión de la operadora, pregunta interactiva 2026-11-09 (podas). Aplazada hasta tener SE-493, SE-496 y SE-498 implementadas y la herramienta de modelado disponible."
+}

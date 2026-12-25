@@ -1,0 +1,9 @@
+{
+  "id": "SE-544",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "Identidad de agentes con prueba e integridad del servidor de las cúpulas (S0 prueba + 4 slices)",
+  "evidence": "docs/specs/SE-544-identidad-de-agentes-e-integridad-mcp.spec.md",
+  "note": "Cierra P1-6 y P1-7 del mapa de amenazas del 2026-11-28. P1-7: sobres del bus firmados con ed25519 por identidad (claves que emite el lanzador, ocultas por aislar.sh) y verificados al leer; parent y steer solo del padre registrado; ningún mensaje transporta autoridad. Subagentes en el mismo proceso: guard por metadatos del harness si S0 los confirma, si no residual declarado. P1-6: savia-vaults instalado fuera del workspace desde origin/main, lanzador que verifica hash y node absoluto y no arranca si no coincide, y recompilar y comparar como prueba fuerte. Suplantación reproducida en main 16575017e. Sigue PROPOSED."
+}

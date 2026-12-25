@@ -1,0 +1,9 @@
+{
+  "id": "SE-543",
+  "status": "PROPOSED",
+  "priority": "P2",
+  "phase": "D",
+  "title": "Avisos de dependencias ordenados por explotación real (KEV y EPSS en local) y vigía diaria en Pulse (S0 + 3 slices)",
+  "evidence": "docs/specs/SE-543-kev-epss-y-vigia-diaria-de-dependencias.spec.md",
+  "note": "Extiende SE-466. Nace del análisis de ExploitRadar del 2026-11-28 (P2 y P3) y de las decisiones de la operadora «Priorizar con KEV y EPSS» y «Vigía diaria en Pulse». Volcados públicos completos de CISA y FIRST, descargados una vez al día y cruzados en local, sin consultas por CVE; verificación de forma y coherencia porque ninguna fuente publica suma ni firma. EPSS solo ordena y KEV solo endurece el gate. Vigía por instalación con `pulse dependencias`, que avisa en `pulse inbox` solo de lo nuevo en KEV o alto; el temporizador lo instala la persona. Medido hoy: 255 avisos, ninguno en KEV, EPSS máximo 0,026. Sigue PROPOSED."
+}

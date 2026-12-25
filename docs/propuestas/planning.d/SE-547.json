@@ -1,0 +1,9 @@
+{
+  "id": "SE-547",
+  "status": "PROPOSED",
+  "priority": "P1",
+  "phase": "A",
+  "title": "La decisión sobre una acción del gemelo de Soul va ligada a lo que la persona vio (S0 + 2 slices)",
+  "evidence": "docs/specs/SE-547-decision-del-gemelo-ligada-a-lo-visto.spec.md",
+  "note": "Ficha S-VI-1 del contraste de la tesis de ejecución verificable. La petición de decisión solo lleva {decision}; las acciones no mutan dentro de un estado, pero tras reiniciar un gemelo ilegible los ids se reutilizan con la misma época y se aprueba otra acción (test en rojo en main eb5ce0fe9). Patrón de Space: hash visto en la petición y 409 sin efectos; ids que no se repiten tras un reinicio. Sigue PROPOSED."
+}
