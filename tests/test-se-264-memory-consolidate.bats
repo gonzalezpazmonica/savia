@@ -331,3 +331,30 @@ PY
   [[ "$f" == "$OUTD/$(date -u +%Y%m%d)-prune.jsonl" ]]
   [ "$(wc -l < "$f")" -eq 2 ]
 }
+
+# ── seguridad de la salida ────────────────────────────────────────────────
+
+@test "MC-T23: security, sh runs with set -uo pipefail" {
+  grep -q '^set -uo pipefail' "$SH"
+}
+
+@test "MC-T24: sh rejects a symlinked output directory and writes nothing through it" {
+  echo '{"hash":"a","quality":"absorbed"}' > "$STORE"
+  mkdir -p "$TMP/fuera" "$TMP/output"
+  ln -s "$TMP/fuera" "$OUTD"
+  run bash "$SH" prune --store "$STORE"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"ruta de salida es un symlink"* ]]
+  [ -z "$(ls -A "$TMP/fuera")" ]
+}
+
+@test "MC-T25: sh rejects a symlinked output file and leaves its target intact" {
+  echo '{"hash":"a","quality":"absorbed"}' > "$STORE"
+  mkdir -p "$OUTD"
+  echo 'intacto' > "$TMP/victima"
+  ln -s "$TMP/victima" "$OUTD/$(date -u +%Y%m%d)-prune.jsonl"
+  run bash "$SH" prune --store "$STORE"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"no se puede escribir la salida"* ]]
+  [ "$(cat "$TMP/victima")" = "intacto" ]
+}

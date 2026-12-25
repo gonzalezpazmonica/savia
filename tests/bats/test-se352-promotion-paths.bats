@@ -17,6 +17,16 @@ setup() {
   S="$PROJECT_ROOT/output/.memory-store.jsonl"
 }
 
+teardown() {
+  [[ -z "${sid:-}" ]] || rm -f "/tmp/savia-memory-taint/$sid"
+}
+
+# Marca de turno de la sesión $1, escrita hace $2 segundos.
+_taint() {
+  mkdir -p "$SAVIA_MEMORY_TAINT_DIR"
+  echo $(( $(date -u +%s) - $2 )) > "$SAVIA_MEMORY_TAINT_DIR/$1"
+}
+
 _save() { "$STORE" save --type discovery "$@"; }
 _last() { tail -n1 "$S" | grep -o '"origin":"[^"]*"' | cut -d'"' -f4; }
 
@@ -128,4 +138,110 @@ J
   t0=$(date +%s%N); run "$STORE" audit-origins; t1=$(date +%s%N)
   [[ "$output" == *"Total: 5000"* && "$output" == *"owner:      2500 (50.0%)"* ]]
   [[ $(( (t1 - t0) / 1000000 )) -lt 2000 ]]
+}
+
+# ── rechazos, entradas rotas y límites ────────────────────────────────────────
+
+@test "seguridad: el guardado y la promoción corren con set -uo pipefail" {
+  grep -q '^set -uo pipefail' "$REPO_ROOT/scripts/memory-save.sh"
+  grep -q '^set -uo pipefail' "$REPO_ROOT/scripts/memory-consolidate.sh"
+}
+
+@test "invalid --origin se rechaza y no escribe nada" {
+  local o
+  for o in root OWNER "owner "; do
+    run _save --title "Mal" --content "dato f" --source "tool:Bash" --origin "$o"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"--origin"*"inválido"* ]]
+  done
+  [ ! -s "$S" ]
+}
+
+@test "missing --source: --origin owner no evita el rechazo" {
+  run _save --title "Sin" --content "dato g" --origin owner
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"--source required"* ]]
+  [ ! -s "$S" ]
+}
+
+@test "reject: source especulativo o con formato inválido no se guarda" {
+  local src
+  for src in speculation draft "user:implicit" "WebFetch"; do
+    run _save --title "Esp" --content "dato h" --source "$src" --origin owner
+    [ "$status" -eq 1 ]
+  done
+  [ ! -s "$S" ]
+}
+
+@test "empty content se rechaza" {
+  run _save --title "Vacio" --content "" --source "user:explicit"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"--content or --what required"* ]]
+  [ ! -s "$S" ]
+}
+
+@test "una entrada previa con origin missing cuenta como untrusted" {
+  printf '{"title":"v","content":"dato legado","topic_key":"t/legado"}\n' > "$S"
+  _save --title "Legado" --topic "t/legado" --content "dato legado" --source "tool:Bash" >/dev/null
+  [ "$(_last)" = "untrusted" ]
+}
+
+@test "una línea rota (invalid JSON) se conserva y no permite subir de clase" {
+  printf 'esto no es json\n' > "$S"
+  _save --title "Roto" --topic "t/roto" --content "dato i" --source "tool:Bash" --origin untrusted >/dev/null
+  _save --title "Roto" --topic "t/roto" --content "dato i" --source "tool:Bash" >/dev/null
+  [ "$(_last)" = "untrusted" ]
+  grep -qx 'esto no es json' "$S"
+}
+
+@test "boundary de la marca de turno: vigente antes de 30 min, caducada a los 1800 s" {
+  export CLAUDE_CODE_SESSION_ID="limite"
+  _taint limite 1740
+  _save --title "Antes" --content "dato j" --source "tool:Bash" >/dev/null
+  [ "$(_last)" = "untrusted" ]
+  _taint limite 1800
+  _save --title "Despues" --content "dato k" --source "tool:Bash" >/dev/null
+  [ "$(_last)" = "agent" ]
+}
+
+@test "empty: una marca de turno vacía falla cerrado" {
+  export CLAUDE_CODE_SESSION_ID="rota"
+  mkdir -p "$SAVIA_MEMORY_TAINT_DIR"
+  : > "$SAVIA_MEMORY_TAINT_DIR/rota"
+  _save --title "Marca" --content "dato l" --source "tool:Bash" --origin owner >/dev/null
+  [ "$(_last)" = "untrusted" ]
+}
+
+@test "audit-origins con almacén empty da zero entradas sin dividir por cero" {
+  : > "$S"
+  run "$STORE" audit-origins
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Total: 0 entradas"* && "$output" == *"owner:      0 (0.0%)"* ]]
+}
+
+@test "audit-origins con almacén nonexistent lo dice" {
+  run "$STORE" audit-origins
+  [ "$status" -eq 0 ]
+  [ "$output" = "No hay memory store" ]
+}
+
+@test "AC-2 distill con una línea rota falla y no promueve nada" {
+  printf '%s\n' '{"hash":"h1","topic_key":"t/z","origin":"owner"}' \
+    '{"hash":"h2","topic_key":"t/z","origin":"owner"}' '{roto' > "$S"
+  _distill
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"JSON inválido"*"línea 3"* ]]
+  [ -z "$(ls -A "$PROJECT_ROOT/output/memory-consolidation")" ]
+}
+
+@test "AC-2 distill no acepta un origin invalid, null ni con otra mayúscula" {
+  cat > "$S" <<'J'
+{"hash":"h1","topic_key":"t/w","origin":"OWNER"}
+{"hash":"h2","topic_key":"t/w","origin":null}
+{"hash":"h3","topic_key":"t/w","origin":""}
+{"hash":"h4","topic_key":"t/w","origin":["owner"]}
+J
+  _distill
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"distill: 0 candidato"* && "$output" == *"4 excluida(s) por origen"* ]]
 }
