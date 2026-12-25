@@ -154,7 +154,10 @@ elif action == "link":
 elif action == "distill":
     # AC-S3.1: agrupar por topic_key → insight con citas; AC-S3.2: fuentes absorbed.
     groups = {}
-    for n in notes:
+    # SE-352: el insight es promoción; solo owner/agent entran (sin origin = untrusted).
+    trusted = [n for n in notes if n.get("origin") in ("owner", "agent")]
+    excluded = len(notes) - len(trusted)
+    for n in trusted:
         tk = n.get("topic_key") or n.get("domain") or "uncategorized"
         groups.setdefault(tk, []).append(n)
     for tk, grp in groups.items():
@@ -202,4 +205,6 @@ except OSError as e:
     sys.exit(1)
 
 print(f"{action}: {len(results)} candidato(s) -> {out_file}")
+if action == "distill" and excluded:
+    print(f"distill: {excluded} excluida(s) por origen (untrusted/system/sin origin)")
 PYEOF

@@ -59,7 +59,8 @@ Cada entrada de memoria lleva una clase de origen que gobierna su confianza:
 - `system` — hooks/scripts de infraestructura
 
 Regla: NUNCA `owner` por defecto. Turno tainted por tool de red → `untrusted`.
-Consolidación (`memory-store.sh consolidate`) excluye `untrusted`/`system`.
+Consolidación (`memory-store.sh consolidate`, `memory-consolidate.sh distill`) excluye `untrusted`/`system`.
+Reguardar contenido idéntico no sube su clase; solo `--source user:explicit`.
 
 ## When Agents Write Memory
 
