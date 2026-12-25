@@ -167,7 +167,7 @@ juzga() { # «pasa»|«bloquea» orden...
   )
   todas 2 read-only "${forma[@]}"
   juzga bloquea "${forma[@]}"
-  juzga pasa 'git -C "1000"<x log' 'git -C 100<x log' 'git -C 1000 log'
+  juzga pasa 'git -C "1000"<x log' 'git -C d 100<x log' 'git -C 1000 log'
 }
 
 # ── Lo que se bloquea ────────────────────────────────────────────────────────

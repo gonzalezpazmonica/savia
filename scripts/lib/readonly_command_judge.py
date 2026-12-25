@@ -91,7 +91,10 @@ def tokens_of(s):
         else:
             if value == "(" and s[i:i + 1] == "(":  # aritmética: las comillas simples no protegen
                 raise Unreadable("«((», que ejecuta sustituciones entre comillas. Separa los paréntesis: «( (».")
-            if kind == "redir" and not quoted and re.fullmatch(r"[0-9]{1,3}", "".join(parts)):
+            if kind == "redir" and not quoted and "".join(parts).isdigit():
+                if not re.fullmatch(r"[0-9]{1,3}", "".join(parts)):  # según el valor, bash lo toma o no
+                    raise Unreadable("un número pegado a una redirección que puede no ser un descriptor. "
+                                     "Sepáralo con un espacio o entrecomíllalo.")
                 parts.clear()  # descriptor: `2>`
             flush()
             if kind in ("redir", "op"):
