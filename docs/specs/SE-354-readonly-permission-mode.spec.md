@@ -189,7 +189,7 @@ Sustituye, para `Bash`, al enfoque de lista de órdenes prohibidas del §Diseño
 
 ### Qué pasa
 
-La tabla es lo que admite el juez. El hook completo aplica además el filtro antiguo, que todavía bloquea algunas de estas consultas (ver Límites).
+El juez es el único que decide sobre `Bash`: la tabla es lo que admite el hook. Si el juez falta, falla, sale con un código que no conoce o no responde en 4 s, el hook bloquea.
 
 | Grupo | Órdenes | Opciones |
 |---|---|---|
@@ -213,7 +213,7 @@ Una entrada en el juez, su caso que pasa y sus casos negativos en `tests/test-se
 
 ### Límites
 
-- **Pendiente de parche en el hook:** `permission-mode-gate.sh` aún pasa antes un filtro antiguo por líneas que bloquea consultas de la lista: `git merge-base`, `git stash list`, `git stash show`, `gh pr view 12 2>/dev/null | head` y, en general, redirecciones a `/dev/null`, un `>` aunque vaya entre comillas (`echo 'a > b'`, `git -C . log --format='%h > %s'`) u órdenes con «install», siempre en líneas fuera de su lista de excepciones.
+- **No hay segunda barrera.** Un hueco del juez es un hueco del modo. El hook se fía del código de salida 0 sin mirar lo que el juez escribe: un fichero del juez vaciado o sustituido dejaría pasar cualquier orden.
 - **No es un aislamiento.** Juzga el texto de la orden; no ejecuta ni vigila procesos.
 - **La configuración ya existente manda.** Alias y funciones del perfil de shell, `PATH`, variables de entorno y la configuración de git, gh o rg de la máquina o del repositorio consultado pueden hacer que una consulta de la lista ejecute un programa. La sesión no puede crearlas desde `Bash`, pero no se comprueban. No usar este modo como defensa frente a un repositorio no fiable.
 - `git status` puede refrescar el índice; las consultas de `gh` y `git remote show` usan la red.

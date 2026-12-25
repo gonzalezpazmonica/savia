@@ -140,6 +140,8 @@ promesa al modelo, mediante el hook `permission-mode-gate.sh` (PreToolUse):
   consultas** (`scripts/lib/readonly_command_judge.py`): ficheros y texto
   (`ls`, `cat`, `grep`, `rg`, `find` sin `-exec`/`-delete`…), consultas de
   `git` y de `gh`. Opción desconocida o línea que no se puede analizar: bloqueo.
+  Es el único juez de las órdenes de Bash, sin segundo filtro: si falta, falla
+  o no responde a tiempo, el hook bloquea.
   La lista, sus límites y cómo ampliarla (con prueba y por PR) están en SE-354.
 - `SAVIA_PERMISSION_MODE=full` (default) → sin cambios de comportamiento.
 

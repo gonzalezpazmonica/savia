@@ -30,6 +30,7 @@ todas() { # exit-esperado modo orden...
   return $bad
 }
 
+# «bloquea» exige además que el hook completo salga con 2: el juez es la única barrera.
 juzga() { # «pasa»|«bloquea» orden...
   local want="$1" c rc bad=0
   shift
@@ -37,6 +38,8 @@ juzga() { # «pasa»|«bloquea» orden...
     rc=0; juez "$c" >/dev/null 2>&1 || rc=$?
     if [[ $want == bloquea ]]; then
       [[ $rc -eq 3 || $rc -eq 4 ]] || { printf 'exit %s (debía bloquear): %q\n' "$rc" "$c"; bad=1; }
+      rc=0; veredicto read-only "$c" || rc=$?
+      [[ $rc -eq 2 ]] || { printf 'hook exit %s (debía bloquear): %q\n' "$rc" "$c"; bad=1; }
     else
       [[ $rc -eq 0 ]] || { printf 'exit %s (debía pasar): %q\n' "$rc" "$c"; bad=1; }
     fi
@@ -97,16 +100,14 @@ juzga() { # «pasa»|«bloquea» orden...
     'cat a | grep x' 'rg -n foo src' 'gh pr view 12' "find . -name '*.py'" 'cd d && git status'
 }
 
-# Límite conocido (spec, §Límites): el juez las admite y el filtro antiguo del hook las bloquea.
-# Cuando ese filtro se retire, pasan a las tablas «pasan por el hook completo».
-@test "pasan solo el juez: el hook completo aún las bloquea (límite)" {
-  local limite=(
+@test "pasan por el hook completo: consultas que el filtro por líneas rechazaba" {
+  local consultas=(
     'git merge-base HEAD origin/main' 'git stash list' 'git stash show -p' 'git stash show stash@{0}'
     'gh pr view 12 2>/dev/null | head' 'uniq a1 2>/dev/null'
-    "echo 'a > b'" "git -C . log --format='%h > %s' -1"
+    "echo 'a > b'" "git -C . log --format='%h > %s' -1" 'gh pr list --search install'
   )
-  juzga pasa "${limite[@]}"
-  todas 2 read-only "${limite[@]}"
+  juzga pasa "${consultas[@]}"
+  todas 0 read-only "${consultas[@]}"
 }
 
 # ── Huecos de la revisión r1 ─────────────────────────────────────────────────
@@ -344,9 +345,67 @@ PY
   todas 0 full 'git log -1; rm -f x' 'git log > f' '$CMD x' 'git status "sin cerrar' 'touch f'
 }
 
-@test "solo lectura: sin el analizador, bloquea" {
-  mkdir -p copia/.claude
-  cp -r "$ROOT/.claude/hooks" copia/.claude/hooks
-  HOOK="$PWD/copia/.claude/hooks/permission-mode-gate.sh"
+@test "bloquean (block): las formas que cubría el filtro por líneas, sin él" {
+  todas 2 read-only \
+    'git push' 'git commit -m x' 'git merge x' 'git rebase main' 'git reset --hard' 'git checkout .' \
+    'git clean -fd' 'git stash' 'git stash push' 'git stash pop' 'git stash apply' 'git stash drop' \
+    'git stash clear' 'git stash branch r' 'git stash -u' 'git -C d stash' 'rm x' 'mv a b' 'cp a b' \
+    'install a b' 'npm i x' 'npm install' 'pip install x' 'apt-get install x' 'apply_patch x' \
+    'echo a > f' 'echo a>f' $'git status\nrm x' $'git stash list\ngit stash' 'git stash list > f' \
+    'git merge-base HEAD main > f' 'gh pr view 12 2>/dev/null | tee f' "echo 'a > b' > f"
+}
+
+# copia → hooks en un árbol aparte, sin analizador; un juez falso se escribe en $FALSO.
+copia() {
+  mkdir -p "$BATS_TEST_TMPDIR/copia/.claude" "$BATS_TEST_TMPDIR/copia/scripts/lib"
+  cp -r "$ROOT/.claude/hooks" "$BATS_TEST_TMPDIR/copia/.claude/hooks"
+  HOOK="$BATS_TEST_TMPDIR/copia/.claude/hooks/permission-mode-gate.sh"
+  FALSO="$BATS_TEST_TMPDIR/copia/$SCRIPT"
+}
+
+@test "solo lectura (block): sin el analizador, bloquea" {
+  copia
   todas 2 read-only 'git status'
+}
+
+@test "solo lectura (block, invalid): un analizador que falla o sale con un código raro bloquea" {
+  local cuerpo
+  copia
+  for cuerpo in 'def (' 'raise RuntimeError("x")' 'raise SystemExit(1)' 'raise SystemExit(2)' \
+    'raise SystemExit(4)' 'raise SystemExit(5)' 'raise SystemExit(255)' \
+    'import os; os.kill(os.getpid(), 9)' 'import os; os.kill(os.getpid(), 15)' \
+    'print("ok"); raise SystemExit(7)'; do
+    printf '%s\n' "$cuerpo" > "$FALSO"
+    echo "juez: $cuerpo"
+    todas 2 read-only 'git status'
+  done
+  rm "$FALSO" && mkdir "$FALSO"
+  todas 2 read-only 'git status'
+}
+
+@test "solo lectura (block): un analizador que tarda más que el plazo bloquea" {
+  copia
+  printf 'import time\ntime.sleep(30)\n' > "$FALSO"
+  run bash -c 'printf %s "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"ls\"}}" | SAVIA_PERMISSION_MODE=read-only bash "$0"' "$HOOK"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"4 s"* ]]
+}
+
+@test "solo lectura (block): las herramientas de escritura bloquean y en full pasan" {
+  local tool json
+  for tool in Write Edit MultiEdit apply_patch create_file modify_file; do
+    json="{\"tool_name\":\"$tool\",\"tool_input\":{\"file_path\":\"a\"}}"
+    run env SAVIA_PERMISSION_MODE=read-only bash "$HOOK" <<< "$json"
+    echo "$tool read-only → $status"
+    [ "$status" -eq 2 ]
+    run env SAVIA_PERMISSION_MODE=full bash "$HOOK" <<< "$json"
+    echo "$tool full → $status"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "la ruta registrada en settings encuentra el analizador" {
+  HOOK="$ROOT/.opencode/hooks/permission-mode-gate.sh"
+  todas 0 read-only 'git status'
+  todas 2 read-only 'touch f'
 }
