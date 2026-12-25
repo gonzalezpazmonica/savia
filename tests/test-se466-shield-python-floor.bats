@@ -233,6 +233,16 @@ run_against_mutant() {
   [[ "$output" == *"not ok 1 "* ]]
 }
 
+# ── Spec ─────────────────────────────────────────────────────────────────────
+
+@test "spec: SE-466 ya no cuenta el filelock de Shield entre los pendientes" {
+  run awk '/^Pendiente de /{p=1} p && /^$/{exit} p' \
+    "$ROOT/docs/specs/SE-466-dependency-vulnerability-triage.spec.md"
+  echo "$output"
+  [[ "$output" == "Pendiente de los 14:"* ]]
+  [[ "$output" != *"filelock"* ]]
+}
+
 # Sin pipefail, «pip ... | tail» devolvería 0 y el fallo de pip pasaría por bueno.
 @test "el instalador mantiene set -uo pipefail" {
   grep -q '^set -uo pipefail' "$ROOT/$SCRIPT"
