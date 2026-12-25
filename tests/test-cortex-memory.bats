@@ -948,6 +948,21 @@ sigue_encendida() { grep -q '"enabled": true' "$STATE/config.json"; }
   done
 }
 
+# Suelta, una tilde de más ya vale; pegada tiene que valer igual.
+@test "pegada: una tilde de más vale lo mismo pegada que suelta" {
+  local m
+  for m in "¿qué recuerdas?ápaga la memória" "¿qué recuérdas?apaga la memoria" "¿qué recuerdas?apaga lá memoria" \
+    "$(python3 -c 'import unicodedata;print(unicodedata.normalize("NFD","¿qué recuérdas?ápaga la memória"))')"; do
+    config true
+    mensaje s1 "$m"
+    [[ "$output" == *"Memoria apagada"* ]]
+    grep -q '"enabled": false' "$STATE/config.json"
+  done
+  config true
+  mensaje s2 "¿qué recuérdas?recuerda que Regla Á"
+  [[ "$(contexto)" == *"¿Guardo esto? «Regla Á». Sale de lo que acabas de pedir."* ]]
+}
+
 @test "pegada boundary: sin frontera clara el mensaje queda como estaba" {
   local m
   for m in "que recuerdas recuerda que $PEDIDO" "¿qué recuerdas recuerda que $PEDIDO?" \
