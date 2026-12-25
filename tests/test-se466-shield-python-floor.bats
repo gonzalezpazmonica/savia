@@ -200,6 +200,8 @@ assert_nothing_done() {
   [[ "$output" == *"WARN"*"Descargando spaCy modelo espanol"* ]]
   [[ "$output" == *"FAIL"*"No se pudo descargar es_core_news_md"* ]]
   [[ "$output" != *"instalado y operativo"* ]]
+  [[ "$output" == *"errores encontrados"* ]]
+  [ "$status" -eq 1 ]
 }
 
 # ── Los propios tests detectan una instalación indebida ──────────────────────
