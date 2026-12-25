@@ -234,6 +234,11 @@ PY
 
 idle() { touch -d '2 hours ago' "$@"; } # fichero sin escrituras recientes: su sesión ya no lo usa
 
+scrub_in_order() { # ficheros… → la limpieza, en ese orden
+  python3 -c 'import runpy, sys
+runpy.run_path(sys.argv[1])["scrub_idle"](sys.argv[2:], b"k" * 32)' "$GUARD" "$@"
+}
+
 @test "estados antiguos inactivos de otras sesiones: pierden la orden al escribir otra, sin borrarse" {
   legacy "$ST/o1.pre.json" 2
   cp "$ST/o1.pre.json" "$ST/o2.json"; cp "$ST/o1.pre.json" "$ST/o3.pre.json.tmp"
@@ -325,7 +330,7 @@ PY
 @test "boundary: un estado inactivo que no se puede convertir no gasta el tope" {
   legacy "$ST/base.json" 1
   for i in $(seq 1 200); do echo '["canonical"]' > "$ST/a$i.json"; done
-  mv "$ST/base.json" "$ST/z.json"; idle "$ST"/*.json
-  pre otra
+  mv "$ST/base.json" "$ST/z.json"
+  scrub_in_order "$ST"/a*.json "$ST/z.json" # el convertible, el último
   if grep -q '"canonical"' "$ST/z.json"; then return 1; fi
 }

@@ -48,6 +48,7 @@ PRE_REMIND_AT = 2
 PRE_BLOCK_AT = 3
 PRE_WINDOW_SECONDS = 600
 IDLE_SECONDS = 3600  # sin escrituras en este tiempo (o en --window, si es mayor): estado sin uso
+SCRUB_BATCH = 200  # conversiones por llamada: el hook tiene un plazo de 5 s
 
 
 def safe_name(raw: str) -> str:
@@ -111,7 +112,10 @@ def scrub_idle(paths: list[str], key: bytes | None) -> None:
     está; nunca altera el veredicto de la llamada en curso."""
     if key is None:
         return
+    done = 0  # solo las conversiones hechas: un fichero que no se puede convertir no gasta el tope
     for path in paths:
+        if done >= SCRUB_BATCH:
+            break
         lock = None
         try:
             # Sin la clave "canonical" no hay orden que quitar: ni se bloquea ni se analiza.
@@ -129,7 +133,7 @@ def scrub_idle(paths: list[str], key: bytes | None) -> None:
             if not all(isinstance(c, dict) for c in state.values()):
                 continue
             if any(isinstance(c.get("canonical"), str) for c in state.values()):
-                save_state(path, scrub(state, key), unchanged=before)
+                done += save_state(path, scrub(state, key), unchanged=before)
         except Exception:  # es limpieza: el fichero queda como estaba
             pass
         finally:
