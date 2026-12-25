@@ -114,6 +114,10 @@ def scrub_idle(paths: list[str], key: bytes | None) -> None:
     for path in paths:
         lock = None
         try:
+            # Sin la clave "canonical" no hay orden que quitar: ni se bloquea ni se analiza.
+            with open(path, "rb") as fh:
+                if b'"canonical"' not in fh.read():
+                    continue
             if ".pre.json" in path:  # el modo pre escribe con este bloqueo: si está tomado, se deja
                 import fcntl
 
